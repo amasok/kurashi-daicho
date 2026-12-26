@@ -363,9 +363,14 @@ PDF は、鍵のない**部屋**で PDF.js が描く。
 
 確かめたもの: [R2 の料金](https://developers.cloudflare.com/r2/pricing/)と[始め方](https://developers.cloudflare.com/r2/get-started/)、[R2 の一貫性](https://developers.cloudflare.com/r2/reference/consistency/)、[Workers](https://developers.cloudflare.com/workers/platform/limits/) と [D1](https://developers.cloudflare.com/d1/platform/pricing/) の制限、[支出の上限](https://developers.cloudflare.com/billing/manage/spend-management/)、[ブラウザの保存容量](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)、[Safari の決まり](https://webkit.org/blog/14403/updates-to-storage-policy/)、[Service Worker](https://w3c.github.io/ServiceWorker/) と [CSP](https://w3c.github.io/webappsec-csp/) の仕様、PDF.js 6.5.438 のコード。
 
+3-1 の試し (`e2e/room/`) で分かったこと:
+
+- 部屋の Worker は、module ではなく、ただのスクリプトとして動かす。Chromium は、CSP がなくても、origin のない部屋では `blob:` の module の Worker を動かせない
+- WebKit では、`<link rel="preconnect">` が CSP で止まらず、ほかのサイトへの接続だけができる。要求は送られないが、乗っ取られた部屋が名前の問い合わせなどで少しずつ漏らすおそれがある。届くのは WebRTC と同じく、開いている PDF だけ
+
 まだのもの:
 
-- `srcdoc` の部屋・ハッシュ・`blob:` の Worker の組み合わせが、実際のブラウザで動くこと (3-1)。実機の Safari は 3-6 の後
+- 部屋の、実機の Safari での動き (3-6 の後)
 - 4 MiB を流すときの CPU 時間と、片付けと見回りが Cron の 10 ミリ秒に収まること (3-4)。収まらなければ、1 日に処理する数を減らす
 - R2 の binding が、失敗したときに中で送り直すか。書かれていないので、上限を無料の枠の 1 割ほどに置いて余裕を持たせる
 - ブラウザから撮った写真が、iPhone や Android の写真アプリに残るか (3-5)
