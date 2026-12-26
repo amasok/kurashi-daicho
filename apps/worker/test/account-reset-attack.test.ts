@@ -209,6 +209,15 @@ describe('越権', () => {
     await expectUsable();
   });
 
+  it('切り離していないアカウントは、付け戻せず、知らせも出ない', async () => {
+    const { sent, server } = setUp();
+    const { browser, account } = await register(server, sent);
+    const { authKey } = account.request;
+    await expectError(await browser.post(RESTORE, { authKey }), 403, 'proof_rejected');
+    expect(subjects(sent)).toEqual([]);
+    expect(await count('accounts', 'detached_at IS NULL AND counterpart_id IS NULL')).toBe(1);
+  });
+
   it('鍵待ちのセッションは、様子・付け戻し・鍵の変更のどれにも届かない', async () => {
     const { sent, server } = setUp();
     const { before } = await remake(server, sent);
