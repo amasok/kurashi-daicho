@@ -17,7 +17,7 @@ export function NewRecoveryKeyScreen({ identity, view, state }: ScreenProps<'new
           控えてください
         </Heading>
         <p className="text">
-          次の画面で確かめると、こちらに替わります。前の復旧キーは、それまで捨てないでください。
+          次の画面で確かめると、こちらに替わります。いま使っている復旧キーは、それまで捨てないでください。
         </p>
         <RecoveryKeyNote text={view.text} />
         <form
@@ -80,7 +80,7 @@ export function NewRecoveryKeyCheckScreen({
             新しい復旧キーをもう一度見る
           </button>
           <div className="stack push-down">
-            <p className="aside">まだ替わっていません。前の復旧キーがそのまま使えます。</p>
+            <p className="aside">まだ替わっていません。いま控えたものは、替わるまで使えません。</p>
             <ProblemText id={`${id}-problem`} problem={state.problem} />
             <MainButton busy={state.busy}>この復旧キーに替える</MainButton>
           </div>
@@ -164,9 +164,9 @@ export function NewRecoveryKeyVoidScreen({
       {view.reason === 'not-replaced' ? (
         <>
           <p className="text">
-            途中でログインが切れたので、作り直せませんでした。前の復旧キーがそのまま使えます。
+            途中でログインが切れたので、作り直せませんでした。ほかの端末で作り直していなければ、前の復旧キーがそのまま使えます。
           </p>
-          <p className="note">いま控えたほうは捨て、前のものを残してください。</p>
+          <p className="note">捨てるのは、いま控えたものだけにしてください。</p>
         </>
       ) : (
         <>

@@ -219,6 +219,8 @@ export function ReplacesOther() {
 function saveFile(text: string): void {
   const lines = [
     'トリセツの復旧キー',
+    // 作り直したときに、前のものと見分ける
+    `控えた日時: ${new Date().toLocaleString('ja-JP')}`,
     '',
     text,
     '',

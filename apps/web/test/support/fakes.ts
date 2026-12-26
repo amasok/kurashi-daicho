@@ -68,8 +68,8 @@ export class FakeServer {
   }
 
   /** 次の 1 回は、サーバーでは済み、応答だけが届かない */
-  lose(method: Method) {
-    this.#faults.push({ method, when: 'after', code: 'unreachable' });
+  lose(method: Method, code: ApiErrorCode = 'unreachable') {
+    this.#faults.push({ method, when: 'after', code });
   }
 
   /** 次の 1 回を、返した関数を呼ぶまで待たせる */
@@ -352,7 +352,7 @@ export class MemoryStore implements DeviceStore {
   current: RememberedDevice | null = null;
   candidate: RememberedDevice | null = null;
   logoutPending = false;
-  idleLock: { lastUsedAt: number } | null = null;
+  idleLock: { lastUsedAt: number; locked: boolean } | null = null;
   /** 書き込みだけを失敗させる */
   broken = false;
   unreadable: StorageErrorCode | null = null;
@@ -370,8 +370,10 @@ export class MemoryStore implements DeviceStore {
   }
   settle(deviceId: string) {
     return this.#write(() => {
-      if (this.candidate?.deviceId === deviceId) this.current = this.candidate;
-      else if (this.current?.deviceId !== deviceId) return;
+      if (this.candidate?.deviceId === deviceId) {
+        this.current = this.candidate;
+        this.#unlock();
+      } else if (this.current?.deviceId !== deviceId) return;
       this.candidate = null;
     });
   }
@@ -383,6 +385,7 @@ export class MemoryStore implements DeviceStore {
   }
   clear() {
     return this.#write(() => {
+      this.#unlock();
       this.current = null;
       this.candidate = null;
     });
@@ -392,6 +395,14 @@ export class MemoryStore implements DeviceStore {
       this.current = null;
       this.candidate = null;
       this.logoutPending = true;
+      this.#unlock();
+    });
+  }
+  lockIdle() {
+    return this.#write(() => {
+      this.current = null;
+      this.candidate = null;
+      if (this.idleLock) this.idleLock = { ...this.idleLock, locked: true };
     });
   }
   logoutSent() {
@@ -401,13 +412,16 @@ export class MemoryStore implements DeviceStore {
   }
   setIdleLock(lastUsedAt: number | null) {
     return this.#write(() => {
-      this.idleLock = lastUsedAt === null ? null : { lastUsedAt };
+      this.idleLock = lastUsedAt === null ? null : { lastUsedAt, locked: false };
     });
   }
   markUsed(at: number) {
     return this.#write(() => {
-      if (this.idleLock) this.idleLock = { lastUsedAt: at };
+      if (this.idleLock) this.idleLock = { ...this.idleLock, lastUsedAt: at };
     });
+  }
+  #unlock() {
+    if (this.idleLock) this.idleLock = { ...this.idleLock, locked: false };
   }
   async #write(work: () => void) {
     await Promise.resolve();

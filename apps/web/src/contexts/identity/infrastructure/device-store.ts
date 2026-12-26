@@ -49,11 +49,13 @@ export function deviceStore(): DeviceStore {
       }),
 
     settle: (deviceId) =>
-      transact('readwrite', async ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         const current = await read(devices, 'current');
         const candidate = await read(devices, 'candidate');
-        if (candidate?.deviceId === deviceId) write(devices, 'current', candidate);
-        else if (current?.deviceId !== deviceId) return;
+        if (candidate?.deviceId === deviceId) {
+          write(devices, 'current', candidate);
+          await unlock(flags);
+        } else if (current?.deviceId !== deviceId) return;
         devices.delete('candidate' satisfies Slot);
       }),
 
@@ -65,14 +67,23 @@ export function deviceStore(): DeviceStore {
       }),
 
     clear: () =>
-      transact('readwrite', ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
+        await unlock(flags);
       }),
 
     signOut: () =>
-      transact('readwrite', ({ devices, flags }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
         flags.put(true, LOGOUT_PENDING);
+        await unlock(flags);
+      }),
+
+    lockIdle: () =>
+      transact('readwrite', async ({ devices, flags }) => {
+        devices.clear();
+        const idleLock = await readIdleLock(flags);
+        if (idleLock) writeIdleLock(flags, { ...idleLock, locked: true });
       }),
 
     logoutSent: () =>
@@ -83,12 +94,13 @@ export function deviceStore(): DeviceStore {
     setIdleLock: (lastUsedAt) =>
       transact('readwrite', ({ flags }) => {
         if (lastUsedAt === null) flags.delete(IDLE_LOCK);
-        else flags.put({ lastUsedAt } satisfies IdleLock, IDLE_LOCK);
+        else writeIdleLock(flags, { lastUsedAt, locked: false });
       }),
 
     markUsed: (at) =>
       transact('readwrite', async ({ flags }) => {
-        if (await readIdleLock(flags)) flags.put({ lastUsedAt: at } satisfies IdleLock, IDLE_LOCK);
+        const idleLock = await readIdleLock(flags);
+        if (idleLock) writeIdleLock(flags, { ...idleLock, lastUsedAt: at });
       }),
   };
 }
@@ -174,6 +186,16 @@ async function read(devices: IDBObjectStore, slot: Slot): Promise<RememberedDevi
 /** 1 つ前の画面は、この印を知らない。読まずに残すので、形の版は上げなくてよい */
 async function readIdleLock(flags: IDBObjectStore): Promise<IdleLock | null> {
   return ((await done(flags.get(IDLE_LOCK))) as IdleLock | undefined) ?? null;
+}
+
+function writeIdleLock(flags: IDBObjectStore, idleLock: IdleLock): void {
+  flags.put(idleLock, IDLE_LOCK);
+}
+
+/** 新しい鍵を置いたか、本人が鍵を消した。閉じた理由は、もう伝えなくてよい */
+async function unlock(flags: IDBObjectStore): Promise<void> {
+  const idleLock = await readIdleLock(flags);
+  if (idleLock?.locked) writeIdleLock(flags, { ...idleLock, locked: false });
 }
 
 function write(devices: IDBObjectStore, slot: Slot, device: RememberedDevice): void {

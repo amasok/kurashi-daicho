@@ -114,7 +114,7 @@ export type View =
   /** いま控えた新しい復旧キーは使えない。知らずに保管されないよう、必ず見せる */
   | {
       readonly screen: 'new-recovery-key-void';
-      /** 前のものがそのまま使えるか、ほかの端末が先に作り直したか */
+      /** この端末からは替えていないか、ほかの端末が先に作り直したか */
       readonly reason: 'not-replaced' | 'replaced-elsewhere';
     }
   | {

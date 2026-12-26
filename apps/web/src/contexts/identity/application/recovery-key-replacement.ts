@@ -18,12 +18,12 @@ export type ReplacementResult =
   | { readonly result: 'replaced' }
   /** ほかの端末が先に替えた。この復旧キーが有効になることは、もうない */
   | { readonly result: 'superseded' }
-  /** 替わっていないことが分かっている。前の復旧キーがそのまま使える */
+  /** 送ったものは通っていない。いま控えたものは使えない */
   | { readonly result: 'not-replaced'; readonly problem: ApiErrorCode }
   /** 送ったものが通ったかどうかが分からない */
   | { readonly result: 'unknown'; readonly problem: ApiErrorCode };
 
-/** 替える前に、サーバーが断ったときの答え。1 度目に返れば、替わっていない */
+/** 替える前に、サーバーが断ったときの答え。1 度目に返り、版も同じなら、替わっていない */
 const REFUSED: readonly ApiErrorCode[] = [
   'too-many-requests',
   'unauthenticated',
@@ -106,15 +106,14 @@ export class RecoveryKeyReplacement {
       return { result: 'replaced' };
     } catch (error) {
       const problem = codeOf(error);
-      const refused = !resending && REFUSED.includes(problem);
       try {
         const found = await this.#check(api);
         if (found) return found;
       } catch {
-        // `proof-rejected` は、ブラウザが自動で送り直した分への答えかもしれない
-        if (!refused || problem === 'proof-rejected') return { result: 'unknown', problem };
+        // 断られていても、先に届いた分が通っていて、ブラウザが自動で送り直した分への答えかもしれない
+        return { result: 'unknown', problem };
       }
-      if (!refused) return { result: 'unknown', problem };
+      if (resending || !REFUSED.includes(problem)) return { result: 'unknown', problem };
       this.#sent = false;
       return { result: 'not-replaced', problem };
     }

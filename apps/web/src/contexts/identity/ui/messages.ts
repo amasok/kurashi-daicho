@@ -40,7 +40,7 @@ export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
   'device-removed': '端末を外しました。',
   'other-sessions-ended': 'ほかの端末をすべてログアウトしました。',
   'recovery-key-abandoned':
-    '作り直しをやめました。前の復旧キーがそのまま使えます。新しいほうを控えていたら、捨ててください。',
+    '作り直しをやめました。いま見せた復旧キーは使えません。ほかの端末で作り直していなければ、前の復旧キーがそのまま使えます。',
   'recovery-key-uncertain':
     '復旧キーを作り直せたかどうかを、まだ確かめていません。新しいものも前のものも捨てないでください。',
 };

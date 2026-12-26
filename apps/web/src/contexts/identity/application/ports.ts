@@ -178,8 +178,12 @@ export interface StoredDevices {
   readonly candidate: RememberedDevice | null;
   /** ログアウトしたが、サーバーにまだ伝えていない */
   readonly logoutPending: boolean;
-  /** 「使わないときは鍵を閉じる」を選んでいれば、最後に使った日時 */
-  readonly idleLock: { readonly lastUsedAt: number } | null;
+  /** 「使わないときは鍵を閉じる」を選んでいなければ null */
+  readonly idleLock: {
+    readonly lastUsedAt: number;
+    /** 使わない間に鍵を消し、まだ新しい鍵を置いていない */
+    readonly locked: boolean;
+  } | null;
 }
 
 /**
@@ -214,6 +218,8 @@ export interface DeviceStore {
   clear(): Promise<void>;
   /** 鍵をすべて消し、サーバーにまだ伝えていないことを残す */
   signOut(): Promise<void>;
+  /** 使わないまま時間がたったので、鍵をすべて消し、その理由を残す */
+  lockIdle(): Promise<void>;
   /** サーバーに伝え終わった */
   logoutSent(): Promise<void>;
   /** 「使わないときは鍵を閉じる」を選ぶ。やめるなら null。鍵を消しても、この設定は残す */

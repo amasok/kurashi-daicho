@@ -76,8 +76,6 @@ export function createIdentity(ports: IdentityPorts) {
   let interruptible = false;
   /** ほかのタブがログアウトした回数 */
   let signOutsElsewhere = 0;
-  /** 使わない間に鍵を閉じた。次にログインするまで、入口で伝える */
-  let idleLocked = false;
   let usedAt: number | null = null;
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
@@ -166,11 +164,10 @@ export function createIdentity(ports: IdentityPorts) {
   async function loadDevices(): Promise<StoredDevices> {
     const stored = await store.load();
     if (!isIdle(stored)) return stored;
-    await store.clear();
+    await store.lockIdle();
     if (opened?.deviceId) opened = null;
-    idleLocked = true;
     tabs.announce('signed-out');
-    return { ...stored, current: null, candidate: null };
+    return store.load();
   }
 
   /** 開いたままの画面でも、使わないまま時間がたっていたら鍵を閉じる。閉じるときなら true */
@@ -256,7 +253,7 @@ export function createIdentity(ports: IdentityPorts) {
     } catch (error) {
       return withoutServer(error, null);
     }
-    return { view: entryView(idleLocked ? 'idle-locked' : 'keys-lost') };
+    return { view: entryView(stored.idleLock?.locked ? 'idle-locked' : 'keys-lost') };
   }
 
   async function arriveKeyPending(
@@ -300,7 +297,9 @@ export function createIdentity(ports: IdentityPorts) {
       tabs.announce('signed-out');
       return { view: entryView('device-removed') };
     }
-    return { view: entryView(candidate ? 'unfinished' : idleLocked ? 'idle-locked' : null) };
+    return {
+      view: entryView(candidate ? 'unfinished' : stored.idleLock?.locked ? 'idle-locked' : null),
+    };
   }
 
   /** サーバーに聞けなかった。鍵があれば、それで見せる */
@@ -409,7 +408,6 @@ export function createIdentity(ports: IdentityPorts) {
   /** サーバーで開けた。覚える端末なら置いた鍵を本物にし、覚えない端末なら何も残さない */
   async function finish(session: Session, account: OpenedAccount): Promise<Outcome> {
     openedBy(session, account);
-    idleLocked = false;
     try {
       if (account.deviceId === null) {
         await store.clear();
@@ -859,7 +857,6 @@ export function createIdentity(ports: IdentityPorts) {
       dropDraft();
       closeSetup();
       keys.interrupt();
-      idleLocked = false;
       tabs.announce('signed-out');
       if (mine === epoch) update({ busy: false, view: entryView('signed-out') });
       await sendLogoutLater();

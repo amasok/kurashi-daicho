@@ -150,7 +150,7 @@ describe('復旧キーを作り直す', () => {
     ]);
   });
 
-  it('送る前にやめたら、前のものが使えると伝える', async () => {
+  it('送る前にやめたら、いま見せたものは使えないと伝える', async () => {
     const { identity, server, recoveryKey } = await signUp();
     await noteNewKey(identity);
     await identity.keys.leave();
@@ -230,6 +230,18 @@ describe('復旧キーを作り直す', () => {
     viewOf(identity, 'recovery-key-replaced');
   });
 
+  it('済んでいるのに断られ、確かめることもできなければ、使えないと言わない', async () => {
+    const { identity, server } = await signUp();
+    const next = await noteNewKey(identity);
+    server.lose('replaceRecoveryKey', 'too-many-requests');
+    server.fail('recoveryKeyWrap', 'too-many-requests');
+    await identity.keys.replaceRecoveryKey(next.slice(-4));
+    expect(identity.state().view.screen).toBe('recovery-key-unknown');
+    await identity.keys.retryRecoveryKey();
+    viewOf(identity, 'recovery-key-replaced');
+    expect(await opensWith(server, next)).toBe(true);
+  });
+
   it.each([
     ['ログインが切れて', (server: FakeServer) => (server.session = null)],
     [
@@ -242,7 +254,7 @@ describe('復旧キーを作り直す', () => {
           deviceId: null,
         }),
     ],
-  ])('%s いたら、送らずに、前のものが使えると伝える', async (_name, replaceSession) => {
+  ])('%s いたら、送らずに、控えたものは使えないと伝える', async (_name, replaceSession) => {
     const { identity, server } = await signUp();
     const next = await noteNewKey(identity);
     replaceSession(server);

@@ -166,6 +166,6 @@ test('幅 320 でも、横にはみ出さない', async ({ page }) => {
   await noteNewKey(page);
   await fits(page);
   await page.getByRole('button', { name: '戻る' }).click();
-  await expect(page.getByText('前の復旧キーがそのまま使えます')).toBeVisible();
+  await expect(page.getByText('作り直しをやめました')).toBeVisible();
   await fits(page);
 });
