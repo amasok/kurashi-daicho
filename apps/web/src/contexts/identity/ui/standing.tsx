@@ -51,7 +51,7 @@ export function StandingSection({
           <p className="text">
             このメールアドレスのアカウントは、新しく作り直されました。こちらは{' '}
             {dateOf(detached.deletedAt)}
-            に消えます。それまでは、メールのコードでログインし、復旧キーかパスキーで鍵を開けば、元に戻せます。
+            に消えます。それまでは、メールのコードでログインし直し、復旧キーかパスキーで鍵を開けば、元に戻せます。
           </p>
           <button
             type="button"

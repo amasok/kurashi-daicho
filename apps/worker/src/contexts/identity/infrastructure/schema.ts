@@ -55,6 +55,7 @@ export const sessions = sqliteTable('sessions', {
   deviceId: text('device_id'),
   expiresAt: integer('expires_at').notNull(),
   passkeyId: text('passkey_id'),
+  emailVerifiedAt: integer('email_verified_at'),
 });
 
 export const emailCodes = sqliteTable('email_codes', {

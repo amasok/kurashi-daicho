@@ -24,6 +24,7 @@ import {
   accountsOf,
   AUTH_KEY,
   CONFIRM,
+  comeBack,
   confirmReset,
   DAY,
   enter,
@@ -518,19 +519,110 @@ describe('切り離したアカウント', () => {
     );
   });
 
+  /** 申し込みから 7 日たち、確定を待っている。`old` は、登録から続いているセッション */
+  async function waiting() {
+    const { sent, server } = setUp();
+    const { browser: old, account } = await register(server, sent);
+    await requestReset(server, sent);
+    server.time += 7 * DAY;
+    const confirmer = await enter(server, sent);
+    const { body } = await resetBody();
+    const confirm = async () => sessionOf(await confirmer.post(CONFIRM, body));
+    const { accountId, authKey } = account.request;
+    const attached = () => count('accounts', `id = '${accountId}' AND detached_at IS NULL`);
+    const expectRefused = async (browser: Browser) => {
+      expect(await (await browser.get(RESTORE)).json()).toEqual({ emailCodeRequired: true });
+      await expectError(await browser.post(RESTORE, { authKey }), 403, 'proof_rejected');
+      expect(await attached()).toBe(0);
+    };
+    const expectRestored = async (browser: Browser) => {
+      expect(await (await browser.get(RESTORE)).json()).toEqual({ emailCodeRequired: false });
+      expect((await browser.post(RESTORE, { authKey })).status).toBe(204);
+      expect(await attached()).toBe(1);
+    };
+    return { sent, server, old, account, authKey, confirm, expectRefused, expectRestored };
+  }
+
+  it('切り離しより前から開いているセッションからは付け戻せない', async () => {
+    const { old, confirm, expectRefused } = await waiting();
+    await confirm();
+    await expectRefused(old);
+  });
+
+  it.each([
+    ['1 ミリ秒前', 1, 'refused'],
+    ['ちょうど', 0, 'refused'],
+    ['1 ミリ秒後', -1, 'restored'],
+  ] as const)('コードで入ったのが切り離しの%sのとき', async (_name, gap, expected) => {
+    const context = await waiting();
+    const { sent, server, account, confirm } = context;
+    let browser: Browser;
+    if (gap < 0) {
+      await confirm();
+      server.time -= gap;
+      browser = await openAccount(server, sent, account);
+    } else {
+      browser = await enter(server, sent);
+      server.time += gap;
+      await confirm();
+      // 鍵を開くのが後でも、数えるのはコードで入った日時
+      server.time += 60_000;
+      await sessionOf(await unlock(browser, account));
+    }
+    await context[expected === 'refused' ? 'expectRefused' : 'expectRestored'](browser);
+  });
+
+  it('切り離しの前に鍵待ちになり、後から端末の署名で開いても付け戻せない', async () => {
+    const { sent, server, account, confirm, expectRefused } = await waiting();
+    const browser = await enter(server, sent);
+    server.time += 1;
+    await confirm();
+    server.time += 1;
+    const { accountId } = account.request;
+    // 相手を選び直しても、コードで入った日時は変わらない
+    const session = await sessionOf(await browser.post(SELECT, { accountId }));
+    const proof = await signUnlock(session, account, await browser.unlockChallenge());
+    await sessionOf(await browser.post('/api/identity/unlock/device', proof));
+    await expectRefused(browser);
+  });
+
+  it('前のコードが作った、入った日時のないセッションからは付け戻せない', async () => {
+    const { sent, server, account, confirm, expectRefused } = await waiting();
+    await confirm();
+    const browser = await comeBack(server, sent, account);
+    await env.DB.prepare('UPDATE sessions SET email_verified_at = NULL').run();
+    await expectRefused(browser);
+  });
+
+  it('付け戻した後にもう一度作り直されたら、前に付け戻したセッションからは戻せない', async () => {
+    const { sent, server, account, confirm, expectRefused, expectRestored } = await waiting();
+    await confirm();
+    server.time += 10 * 60_000;
+    // 次の作り直しまで続くように、覚えた端末で開く
+    const browser = await enter(server, sent);
+    const { accountId } = account.request;
+    const session = await sessionOf(await browser.post(SELECT, { accountId }));
+    const proof = await signUnlock(session, account, await browser.unlockChallenge());
+    await sessionOf(await browser.post('/api/identity/unlock/device', proof));
+    await expectRestored(browser);
+    server.time += 10 * 60_000;
+    await requestReset(server, sent);
+    server.time += 7 * DAY;
+    await confirmReset(server, sent);
+    await expectRefused(browser);
+    await expectRestored(await comeBack(server, sent, account));
+  });
+
   it('付け戻しには authKey が要り、2 度は通らない', async () => {
     const { sent, server } = setUp();
     const { before, after } = await remake(server, sent);
     const { authKey } = before.account.request;
     const wrong = after.account.request.authKey;
-    await expectError(
-      await before.browser.post(RESTORE, { authKey: wrong }),
-      403,
-      'proof_rejected',
-    );
+    const owner = await comeBack(server, sent, before.account);
+    await expectError(await owner.post(RESTORE, { authKey: wrong }), 403, 'proof_rejected');
     const responses = await Promise.all([
-      before.browser.copy().post(RESTORE, { authKey }),
-      before.browser.copy().post(RESTORE, { authKey }),
+      owner.copy().post(RESTORE, { authKey }),
+      owner.copy().post(RESTORE, { authKey }),
     ]);
     expect(responses.map(({ status }) => status).sort()).toEqual([204, 403]);
     expect(await count('accounts', 'detached_at IS NULL')).toBe(1);
@@ -540,7 +632,9 @@ describe('切り離したアカウント', () => {
     const { sent, server } = setUp();
     const { before, after } = await remake(server, sent);
     const { authKey } = after.account.request;
-    await before.browser.post(RESTORE, { authKey: before.account.request.authKey });
+    const owner = await comeBack(server, sent, before.account);
+    const restored = await owner.post(RESTORE, { authKey: before.account.request.authKey });
+    expect(restored.status).toBe(204);
     const mails = subjects(sent).length;
 
     expect((await standingOf(after.browser)).detached).toEqual({
@@ -562,6 +656,9 @@ describe('切り離したアカウント', () => {
     const { request: device } = await newDevice();
     await expectError(await again.post(AUTH_KEY, { authKey, device }), 403, 'proof_rejected');
     await sessionOf(await unlock(again, after.account));
+    // 切り離された後にメールのコードで入り直しても、同じ
+    const back = await comeBack(server, sent, after.account);
+    await expectError(await back.post(RESTORE, { authKey }), 403, 'proof_rejected');
     expect(subjects(sent)).toHaveLength(mails);
   });
 
@@ -571,8 +668,8 @@ describe('切り離したアカウント', () => {
     await requestReset(server, sent);
     server.time += 7 * DAY;
     const last = await confirmReset(server, sent);
-    const restore = ({ browser, account }: typeof before) =>
-      browser.post(RESTORE, { authKey: account.request.authKey });
+    const restore = async ({ account }: typeof before) =>
+      (await comeBack(server, sent, account)).post(RESTORE, { authKey: account.request.authKey });
     expect((await restore(before)).status).toBe(204);
     for (const other of [middle, last]) {
       await expectError(await restore(other), 403, 'proof_rejected');
@@ -583,11 +680,12 @@ describe('切り離したアカウント', () => {
   it('いまのアカウントを運営者が無効にしていたら、付け戻せない', async () => {
     const { sent, server } = setUp();
     const { before, after } = await remake(server, sent);
+    const owner = await comeBack(server, sent, before.account);
     await env.DB.prepare('UPDATE accounts SET disabled_at = 1 WHERE id = ?')
       .bind(after.account.request.accountId)
       .run();
     const { authKey } = before.account.request;
-    await expectError(await before.browser.post(RESTORE, { authKey }), 403, 'proof_rejected');
+    await expectError(await owner.post(RESTORE, { authKey }), 403, 'proof_rejected');
   });
 
   it('30 日で、保管庫も含めて消える。1 ミリ秒前なら残る', async () => {
@@ -714,10 +812,10 @@ describe('0003 のマイグレーション', () => {
       .bind(account.request.accountId)
       .run();
     const current = await rowsOf(TABLES);
-    // 0002 までの DB に同じ行を入れてから、0003 を流す
+    // 0002 までの DB に同じ行を入れてから、残りを流す
     await resetStorage();
     await applyD1Migrations(env.DB, env.MIGRATIONS.slice(0, 2));
-    const added = ['detached_at', 'detached_by', 'counterpart_id'];
+    const added = ['email_verified_at', 'detached_at', 'detached_by', 'counterpart_id'];
     const insert = async (table: string, row: object) => {
       const columns = Object.entries(row).filter(([name]) => !added.includes(name));
       await env.DB.prepare(
@@ -732,7 +830,12 @@ describe('0003 のマイグレーション', () => {
     await applyD1Migrations(env.DB, env.MIGRATIONS);
 
     for (const rows of Object.values(current)) expect(rows.length).toBeGreaterThan(0);
-    expect(await rowsOf(TABLES)).toEqual(current);
+    // 前からあるセッションには、コードで入った日時がない
+    const sessions = current.sessions?.map((row) => ({
+      ...(row as object),
+      email_verified_at: null,
+    }));
+    expect(await rowsOf(TABLES)).toEqual({ ...current, sessions });
     await sessionOf(await browser.get('/api/identity/session'));
     const [row] = current.accounts ?? [];
     await insert('accounts', { ...(row as object), id: 'old-code', email_hmac: 'other' });

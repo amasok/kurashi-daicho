@@ -224,6 +224,7 @@ describe('使えないセッション', () => {
         accountId,
         deviceId: row.device_id,
         verifiedBy: 'email-code',
+        emailVerifiedAt: server.time,
       },
       authKeyHash: stored.hash,
       notice: newNotice('other-sessions-ended', accountId, server.time),

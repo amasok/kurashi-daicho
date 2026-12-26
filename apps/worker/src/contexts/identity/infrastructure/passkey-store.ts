@@ -74,7 +74,7 @@ export function passkeyStore(d1: D1Database): PasskeyStore {
         db
           .insert(sessions)
           .select(
-            sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${session.accountId}, NULL, NULL, ${session.expiresAt}, ${passkeys.id} FROM ${passkeys} JOIN ${accounts} ON ${accounts.id} = ${passkeys.accountId} WHERE ${and(
+            sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${session.accountId}, NULL, NULL, ${session.expiresAt}, ${passkeys.id}, NULL FROM ${passkeys} JOIN ${accounts} ON ${accounts.id} = ${passkeys.accountId} WHERE ${and(
               eq(passkeys.id, passkey.id),
               eq(passkeys.accountId, session.accountId),
               eq(passkeys.publicKey, passkey.publicKey),

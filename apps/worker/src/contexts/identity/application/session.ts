@@ -14,6 +14,7 @@ export interface RegistrationSession extends SessionBase {
   readonly state: 'registration';
   /** コードで確かめたアドレス */
   readonly emailHmac: string;
+  readonly emailVerifiedAt: number | null;
 }
 
 /**
@@ -22,16 +23,20 @@ export interface RegistrationSession extends SessionBase {
  */
 export type VerifiedBy = 'email-code' | 'passkey';
 
-export interface KeyPendingSession extends SessionBase {
-  readonly state: 'key-pending';
-  readonly accountId: string;
+interface Verification {
   readonly verifiedBy: VerifiedBy;
+  /** メールのコードで入った日時。パスキーで入ったときと、1 つ前のコードが作ったセッションでは null */
+  readonly emailVerifiedAt: number | null;
 }
 
-export interface OpenSession extends SessionBase {
+export interface KeyPendingSession extends SessionBase, Verification {
+  readonly state: 'key-pending';
+  readonly accountId: string;
+}
+
+export interface OpenSession extends SessionBase, Verification {
   readonly state: 'open';
   readonly accountId: string;
-  readonly verifiedBy: VerifiedBy;
   /** 覚えない端末では null */
   readonly deviceId: string | null;
 }
@@ -81,7 +86,7 @@ export async function issueRegistrationSession(
   now: number,
 ): Promise<IssuedSession<RegistrationSession>> {
   const { token, base } = await issue(now + SESSION_LIFETIME.registration);
-  return { token, session: { ...base, state: 'registration', emailHmac } };
+  return { token, session: { ...base, state: 'registration', emailHmac, emailVerifiedAt: now } };
 }
 
 export async function issueKeyPendingSession(
@@ -90,13 +95,17 @@ export async function issueKeyPendingSession(
   now: number,
 ): Promise<IssuedSession<KeyPendingSession>> {
   const { token, base } = await issue(now + SESSION_LIFETIME.keyPending);
-  return { token, session: { ...base, state: 'key-pending', accountId, verifiedBy } };
+  const emailVerifiedAt = verifiedBy === 'email-code' ? now : null;
+  return {
+    token,
+    session: { ...base, state: 'key-pending', accountId, verifiedBy, emailVerifiedAt },
+  };
 }
 
 export async function issueOpenSession(
   accountId: string,
   deviceId: string | null,
-  verifiedBy: VerifiedBy,
+  { verifiedBy, emailVerifiedAt }: Verification,
   now: number,
 ): Promise<IssuedSession<OpenSession>> {
   const lifetime =
@@ -104,7 +113,10 @@ export async function issueOpenSession(
       ? SESSION_LIFETIME.openOnOtherDevice
       : SESSION_LIFETIME.openOnRememberedDevice;
   const { token, base } = await issue(now + lifetime);
-  return { token, session: { ...base, state: 'open', accountId, deviceId, verifiedBy } };
+  return {
+    token,
+    session: { ...base, state: 'open', accountId, deviceId, verifiedBy, emailVerifiedAt },
+  };
 }
 
 async function issue(expiresAt: number): Promise<{ token: string; base: SessionBase }> {

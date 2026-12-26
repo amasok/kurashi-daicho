@@ -78,8 +78,8 @@ async function open(
   proof: OpenProof,
 ): Promise<Unlocked | undefined> {
   const at = now();
-  const { accountId, verifiedBy } = pending;
-  const issued = await issueOpenSession(accountId, deviceId, verifiedBy, at);
+  const { accountId } = pending;
+  const issued = await issueOpenSession(accountId, deviceId, pending, at);
   const notices = await sessions.open(
     issued.session,
     pending,

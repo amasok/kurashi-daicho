@@ -1,6 +1,6 @@
 import { DETACHED_LIFETIME, type DetachReason, resetPhase } from '@torisetsu/domain/identity';
 import type { Detachment, IdentityDependencies } from './ports.ts';
-import type { KeyPendingSession } from './session.ts';
+import type { KeyPendingSession, OpenSession } from './session.ts';
 
 export interface DetachedAccount {
   readonly reason: DetachReason;
@@ -39,6 +39,16 @@ export async function accountStanding(
           ? { state: 'cancelled', cancelledAt: phase.cancelledAt }
           : { state: 'requested' },
   };
+}
+
+/** 付け戻す前に、メールのコードで入り直してもらうか。画面の案内に使う。守るのは、書く文の条件 */
+export async function restoreNeedsEmailCode(
+  { accounts, now }: Pick<IdentityDependencies, 'accounts' | 'now'>,
+  { accountId, emailVerifiedAt }: OpenSession,
+): Promise<boolean> {
+  if (emailVerifiedAt === null) return true;
+  const detachment = (await accounts.findRecord(accountId, now()))?.detachment;
+  return detachment ? emailVerifiedAt <= detachment.detachedAt : false;
 }
 
 export async function openableAccounts(

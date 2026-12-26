@@ -12,7 +12,12 @@ import { Hono } from 'hono';
 import { restoreAccount } from '../application/key-change.ts';
 import { requestReset, resetStatus } from '../application/reset.ts';
 import { hasState } from '../application/session.ts';
-import { accountStanding, openableAccounts, selectAccount } from '../application/standing.ts';
+import {
+  accountStanding,
+  openableAccounts,
+  restoreNeedsEmailCode,
+  selectAccount,
+} from '../application/standing.ts';
 import { toResponse } from './cookies.ts';
 import { fail, type IdentityEnv, refuseSession, respondToChange } from './env.ts';
 import { readJson } from './json.ts';
@@ -60,12 +65,12 @@ export function resetRoutes() {
     return standing ? c.json<AccountStandingResponse>(standing) : fail(c, 404, 'not_found');
   });
 
-  // 鍵を開いてもらう前に、入り直しが要るかを画面が確かめる。守るのは、書く文の条件
-  routes.get('/restore', (c) => {
-    const { session } = c.var;
+  // 鍵を開いてもらう前に、入り直しが要るかを画面が確かめる
+  routes.get('/restore', async (c) => {
+    const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     return c.json<RestoreStatusResponse>({
-      emailCodeRequired: session.verifiedBy !== 'email-code',
+      emailCodeRequired: await restoreNeedsEmailCode(identity, session),
     });
   });
 

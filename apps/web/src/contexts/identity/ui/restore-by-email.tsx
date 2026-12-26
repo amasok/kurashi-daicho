@@ -2,7 +2,7 @@ import type { ScreenProps } from './entry.tsx';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 
-/** パスキーで入っている人が、アカウントを元に戻そうとしたとき */
+/** パスキーか、作り直される前からのログインで、アカウントを元に戻そうとしたとき */
 export function RestoreByEmailScreen({
   identity,
   state,
@@ -17,7 +17,7 @@ export function RestoreByEmailScreen({
           入り直してください
         </Heading>
         <p className="text">
-          いまは、パスキーでログインしています。なくした端末のパスキーでメールアドレスを取られないように、元に戻すときは、メールのコードでのログインも確かめます。
+          元に戻せるのは、作り直された後に、メールのコードでログインしたときだけです。なくした端末に残っているログインやパスキーで、メールアドレスを取られないようにするためです。
         </p>
         <p className="note">
           コードを入れた後に鍵を聞かれたら、「作り直す前のアカウントを開く」を選んでください。開いたら、設定の「ログインと鍵」で、もう一度「このアカウントに戻す」を押します。

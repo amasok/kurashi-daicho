@@ -340,3 +340,33 @@ it('パスキーで入っていたら、コードで入り直してから申し�
   await identity.leaveUnlock();
   viewOf(identity, 'entry');
 });
+
+it('作り直される前からログインしていたら、付け戻す前に、メールのコードで入り直してもらう', async () => {
+  const server = new FakeServer();
+  const owner = await new FakeBrowser(server).open();
+  await enter(owner);
+  const { text: recoveryKey } = viewOf(owner, 'recovery-key');
+  await owner.recoveryKeySaved();
+  await owner.register(recoveryKey.slice(-4), true);
+  const { accountId } = viewOf(owner, 'open').account;
+  const before = { session: server.session, emailVerifiedAt: server.emailVerifiedAt };
+
+  // ほかの端末で作り直された。こちらのログインは続いている
+  server.session = null;
+  const other = await new FakeBrowser(server).open();
+  await enter(other);
+  await other.register((await begin({ server, identity: other })).slice(-4), true);
+  viewOf(other, 'open');
+  Object.assign(server, before);
+
+  await owner.wake();
+  await owner.keys.start({ kind: 'restore-account' });
+  viewOf(owner, 'restore-by-email');
+  owner.signIn();
+  await enter(owner);
+  expect(viewOf(owner, 'open').account.accountId).toBe(accountId);
+  await owner.keys.start({ kind: 'restore-account' });
+  await owner.keys.open({ recoveryKey });
+  expect(owner.state().notice).toBe('account-restored');
+  expect(server.accounts.get(HANAKO)?.id).toBe(accountId);
+});
