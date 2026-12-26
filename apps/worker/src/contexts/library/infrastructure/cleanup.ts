@@ -1,7 +1,7 @@
+import { DELETED_LIFETIME } from '@torisetsu/domain/library';
 import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import { DELETED_LIFETIME } from '../application/limits.ts';
 import { ALL, byteLength, dayOf } from './product-store.ts';
 import {
   productCounts,

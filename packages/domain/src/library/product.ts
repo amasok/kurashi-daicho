@@ -6,6 +6,9 @@ export const PRODUCT_FORMAT = 1;
 /** 1 つの製品に付けられるファイルの数。断るのはサーバー */
 export const MAX_FILES = 40;
 
+/** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
+export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
+
 export type WarrantyType = 'maker' | 'extended';
 export type DocumentType = 'manual' | 'warranty' | 'receipt' | 'other';
 export type FileType = 'pdf' | 'jpeg';

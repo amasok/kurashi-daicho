@@ -21,6 +21,3 @@ export const PAGE = { products: 100, recordBytes: 512 * 1024 } as const;
 
 /** 送信の ID を残す長さ */
 export const WRITE_ID_LIFETIME = 90 * DAY;
-
-/** 消したものを戻せる長さ */
-export const DELETED_LIFETIME = 30 * DAY;
