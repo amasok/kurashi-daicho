@@ -1,0 +1,203 @@
+import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+
+/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる */
+export const PRODUCT_FORMAT = 1;
+
+/** 1 つの製品に付けられるファイルの数。断るのはサーバー */
+export const MAX_FILES = 40;
+
+export type WarrantyType = 'maker' | 'extended';
+export type DocumentType = 'manual' | 'warranty' | 'receipt' | 'other';
+export type FileType = 'pdf' | 'jpeg';
+
+/** 終わりは、長さ (月) か、終わりの日のどちらかで持つ */
+export type Warranty = {
+  readonly id: string;
+  readonly type: WarrantyType;
+  /** なければ、製品の購入日から数える */
+  readonly startsOn?: CalendarDate;
+} & (
+  | { readonly months: number; readonly endsOn?: never }
+  | { readonly endsOn: CalendarDate; readonly months?: never }
+);
+
+export interface ProductFile {
+  readonly id: string;
+  /** ファイルの鍵 (32 バイトの base64url) */
+  readonly key: string;
+  readonly type: FileType;
+  /** 元の大きさ (バイト) */
+  readonly size: number;
+  readonly pages: number;
+}
+
+export interface ProductDocument {
+  readonly id: string;
+  readonly type: DocumentType;
+  readonly name: string;
+  readonly files: readonly ProductFile[];
+  /** 消した日時 (ミリ秒)。戻せる間だけ残る */
+  readonly deletedAt?: number;
+}
+
+/**
+ * 製品の記録。JSON にして暗号化する。
+ * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
+ */
+export interface Product {
+  readonly format: typeof PRODUCT_FORMAT;
+  readonly name: string;
+  readonly maker?: string;
+  readonly model?: string;
+  readonly purchasedOn?: CalendarDate;
+  readonly warranties: readonly Warranty[];
+  readonly documents: readonly ProductDocument[];
+  /** 端末の時計での日時 (ミリ秒) */
+  readonly editedAt: number;
+  readonly deletedAt?: number;
+}
+
+/** 新しい画面が書いた記録。`format` の型が違うので、直す関数や、まとめる関数には渡せない */
+export type NewerProduct = Omit<Product, 'format'> & { readonly format: number };
+
+export type ParsedProduct =
+  | { readonly status: 'editable'; readonly product: Product }
+  /** 知らない `format`。読むだけにして、更新を促す。いまの形として読めなければ product はない */
+  | { readonly status: 'newer'; readonly product: NewerProduct | undefined }
+  | { readonly status: 'invalid' };
+
+type Fields = Readonly<Record<string, unknown>>;
+type Check = (value: unknown) => boolean;
+
+const MAX_TEXT_LENGTH = 100;
+const MAX_MONTHS = 1200;
+const MAX_FILE_SIZE = 30_000_000;
+const MAX_PAGES = 100_000;
+const MAX_TIME = 8.64e15;
+/** 知らない項目も、たどる処理があふれない深さまでにする */
+const MAX_DEPTH = 32;
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+
+const optional =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
+const matches =
+  (pattern: RegExp): Check =>
+  (value) =>
+    typeof value === 'string' && pattern.test(value);
+const oneOf =
+  (names: readonly string[]): Check =>
+  (value) =>
+    typeof value === 'string' && names.includes(value);
+const integer =
+  (min: number, max: number): Check =>
+  (value) =>
+    Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+/** ID で 1 つに決まる、checks に合うものの並び */
+const listOf =
+  (checks: Record<string, Check>, also: (fields: Fields) => boolean = () => true): Check =>
+  (value) =>
+    Array.isArray(value) &&
+    value.every((item) => isFields(item) && conforms(item, checks) && also(item)) &&
+    new Set(value.map((item: Fields) => item.id)).size === value.length;
+
+const isId = matches(ID);
+const isTime = integer(0, MAX_TIME);
+const isDate: Check = (value) =>
+  typeof value === 'string' && parseCalendarDate(value) !== undefined;
+const isText: Check = (value) =>
+  typeof value === 'string' &&
+  value.length <= MAX_TEXT_LENGTH &&
+  value.trim() !== '' &&
+  value.isWellFormed();
+
+const FILE = {
+  id: isId,
+  key: matches(KEY),
+  type: oneOf(['pdf', 'jpeg'] satisfies FileType[]),
+  size: integer(1, MAX_FILE_SIZE),
+  pages: integer(1, MAX_PAGES),
+} satisfies Record<keyof ProductFile, Check>;
+
+const WARRANTY = {
+  id: isId,
+  type: oneOf(['maker', 'extended'] satisfies WarrantyType[]),
+  startsOn: optional(isDate),
+  months: optional(integer(1, MAX_MONTHS)),
+  endsOn: optional(isDate),
+} satisfies Record<keyof Warranty, Check>;
+
+const DOCUMENT = {
+  id: isId,
+  type: oneOf(['manual', 'warranty', 'receipt', 'other'] satisfies DocumentType[]),
+  name: isText,
+  files: listOf(FILE),
+  deletedAt: optional(isTime),
+} satisfies Record<keyof ProductDocument, Check>;
+
+const PRODUCT = {
+  format: integer(1, Number.MAX_SAFE_INTEGER),
+  name: isText,
+  maker: optional(isText),
+  model: optional(isText),
+  purchasedOn: optional(isDate),
+  warranties: listOf(
+    WARRANTY,
+    ({ months, endsOn }) => (months === undefined) !== (endsOn === undefined),
+  ),
+  documents: listOf(DOCUMENT),
+  editedAt: isTime,
+  deletedAt: optional(isTime),
+} satisfies Record<keyof Product, Check>;
+
+/** この版が知っている項目の名前。これ以外は、知らない項目として残す */
+export const KNOWN_FIELDS = {
+  product: Object.keys(PRODUCT),
+  warranty: Object.keys(WARRANTY),
+  document: Object.keys(DOCUMENT),
+  file: Object.keys(FILE),
+} as const;
+
+/** 復号した JSON を読む。形と長さを確かめ、値は作り変えない */
+export function parseProduct(json: string): ParsedProduct {
+  const value = parseJson(json);
+  if (!isFields(value) || !PRODUCT.format(value.format)) return { status: 'invalid' };
+  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT);
+  if (value.format !== PRODUCT_FORMAT) {
+    return { status: 'newer', product: readable ? (value as unknown as NewerProduct) : undefined };
+  }
+  return readable
+    ? { status: 'editable', product: value as unknown as Product }
+    : { status: 'invalid' };
+}
+
+/** 製品が使っているファイル。消した書類の分は入れない。サーバーに送る並びと、数の上限に使う */
+export function filesInUse(product: Product): ProductFile[] {
+  return product.documents.flatMap(({ files, deletedAt }) =>
+    deletedAt === undefined ? files : [],
+  );
+}
+
+function parseJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function conforms(fields: Fields, checks: Record<string, Check>): boolean {
+  return Object.entries(checks).every(([name, check]) => check(fields[name]));
+}
+
+function isWithin(value: unknown, depth: number): boolean {
+  if (typeof value !== 'object' || value === null) return true;
+  return depth > 0 && Object.values(value).every((child) => isWithin(child, depth - 1));
+}
