@@ -115,25 +115,23 @@ async function draw(request: Request) {
   return Array.from(context.getImageData(0, 0, 1, 1).data);
 }
 
-addEventListener(
-  'message',
-  ({ ports: [port] }) => {
-    if (!port) return;
-    port.onmessage = ({ data }: MessageEvent<Request>) => {
-      if (data.type === 'probe') {
-        void probe(data).catch(() => undefined);
-        return;
-      }
-      const answer = () => (data.type === 'draw' ? draw(data) : reach());
-      answer().then(
-        (value) => {
-          port.postMessage({ value });
-        },
-        (error: unknown) => {
-          port.postMessage({ error: String(error) });
-        },
-      );
-    };
-  },
-  { once: true },
-);
+addEventListener('message', function connect({ source, ports: [port] }) {
+  // 口は、アプリから 1 度だけ受け取る
+  if (source !== parent || !port) return;
+  removeEventListener('message', connect);
+  port.onmessage = ({ data }: MessageEvent<Request>) => {
+    if (data.type === 'probe') {
+      void probe(data).catch(() => undefined);
+      return;
+    }
+    const answer = () => (data.type === 'draw' ? draw(data) : reach());
+    answer().then(
+      (value) => {
+        port.postMessage({ value });
+      },
+      (error: unknown) => {
+        port.postMessage({ error: String(error) });
+      },
+    );
+  };
+});

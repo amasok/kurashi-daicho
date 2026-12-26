@@ -120,3 +120,8 @@ it('使っているファイルに、消した書類の分を入れない', () =
   const removed = { ...document, id: id(22), files: [{ ...file, id: id(32) }], deletedAt: 1 };
   expect(filesInUse({ ...product, documents: [removed, document] })).toEqual([file]);
 });
+
+it('2 つの書類が同じファイルを指していても、1 つと数える', () => {
+  const copy = { ...document, id: id(22) };
+  expect(filesInUse({ ...product, documents: [document, copy] })).toEqual([file]);
+});

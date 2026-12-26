@@ -59,9 +59,13 @@ export function mergeProducts(versions: ProductVersions, choices: Choices = {}):
   if (deletion.deletedBy && !deletionChoice) {
     conflicts.push({ key: 'deletion', item: 'deletion', deletedBy: deletion.deletedBy });
   }
+
   const deletedAt = discarded ? versions[deletion.deletedBy].deletedAt : deletion.deletedAt;
 
-  /** 人が選んだ側。まだなら重なりに加える。捨てるときは、中身を選んでもらわず、消した側にそろえる */
+  /**
+   * 人が選んだ側。まだなら重なりに加える。
+   * 製品を捨てるときは聞かずに、重なった項目だけを消した側にそろえる。重ならない変更は、「消したもの」から戻したときのために残す
+   */
   const choose = (conflict: Conflict): Side => {
     const side = discarded ? deletion.deletedBy : choiceOf(choices, conflict.key);
     if (!side) conflicts.push(conflict);
@@ -98,7 +102,7 @@ export function mergeProducts(versions: ProductVersions, choices: Choices = {}):
   );
 
   const documents = mergeItems(
-    mapVersions(versions, (product) => product.documents),
+    alignDeletions(mapVersions(versions, (product) => product.documents)),
     (values) => {
       const side =
         changedSide(values) ??
@@ -134,7 +138,7 @@ function changedSide({ base, mine, theirs }: Versions<unknown>): Side | undefine
 }
 
 /**
- * 両方が変えたもののうち、片方が消していれば、直したほう。両方が直していれば undefined。
+ * 両方が変えたもののうち、片方が消していれば、直したほう。両方が直しているか、同じ日時に消していれば undefined。
  * deletedAt は、消していなければ undefined、並びから完全に消えたものは Infinity を返す。
  * 完全に消えたものは戻せないので、両方が消していれば、そちらに合わせる。
  */
@@ -144,7 +148,24 @@ function keptSide<T>(
 ): Side | undefined {
   const [mine, theirs] = [deletedAt(values.mine), deletedAt(values.theirs)];
   if (mine === undefined) return theirs === undefined ? undefined : 'mine';
-  return theirs === undefined || theirs >= mine ? 'theirs' : 'mine';
+  if (theirs === undefined) return 'theirs';
+  return theirs === mine ? undefined : theirs > mine ? 'theirs' : 'mine';
+}
+
+/** 両方が印を付けて消した書類は、日時を後のほうにそろえる。残りの違いを、消していない書類と同じに比べるため */
+function alignDeletions(lists: Versions<readonly ProductDocument[]>) {
+  const times = mapVersions(
+    lists,
+    (list) => new Map(list.map(({ id, deletedAt }) => [id, deletedAt])),
+  );
+  return mapVersions(lists, (list) =>
+    list.map((document) => {
+      const [mine, theirs] = [times.mine.get(document.id), times.theirs.get(document.id)];
+      return mine === undefined || theirs === undefined
+        ? document
+        : { ...document, deletedAt: Math.max(mine, theirs) };
+    }),
+  );
 }
 
 /** 製品を消したかどうか。片方が新しく消し、もう片方が直していれば、deletedBy に消した側を入れる */

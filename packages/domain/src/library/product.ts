@@ -174,11 +174,15 @@ export function parseProduct(json: string): ParsedProduct {
     : { status: 'invalid' };
 }
 
-/** 製品が使っているファイル。消した書類の分は入れない。サーバーに送る並びと、数の上限に使う */
+/**
+ * 製品が使っているファイル。消した書類の分は入れない。サーバーに送る並びと、数の上限に使う。
+ * ファイルは書類の間で移さない。それでも 2 つの書類が同じファイルを指していたら、1 つと数える。
+ */
 export function filesInUse(product: Product): ProductFile[] {
-  return product.documents.flatMap(({ files, deletedAt }) =>
-    deletedAt === undefined ? files : [],
+  const files = product.documents.flatMap((document) =>
+    document.deletedAt === undefined ? document.files : [],
   );
+  return [...new Map(files.map((file) => [file.id, file])).values()];
 }
 
 function parseJson(json: string): unknown {

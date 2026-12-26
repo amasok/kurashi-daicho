@@ -51,6 +51,7 @@ const PROBES = [
   'worker-xhr',
   'worker-websocket',
   'worker-import',
+  'worker-import-scripts',
   'worker-nested',
 ];
 
@@ -81,15 +82,21 @@ test('サーバーが止まっていても、部屋の Worker と WebAssembly �
   expect(await page.evaluate(() => window.violations)).toEqual([]);
 });
 
-test('部屋から、アプリの画面・保存したもの・文字列の実行に届かない', async ({ page }) => {
-  await page.goto(app.url);
-  const reached = await page.evaluate(async () => {
+const reach = async (page: Page, url: string) => {
+  await page.goto(url);
+  return page.evaluate(async () => {
     document.cookie = 'app=1';
     localStorage.setItem('app', '1');
     await window.openRoom();
     return window.askRoom({ type: 'reach' });
   });
-  expect(reached).toEqual({
+};
+
+test('部屋から、アプリの画面・保存したもの・文字列の実行に届かない', async ({ page }) => {
+  // 守りがなければ、すべてに届く試し方であること
+  expect(Object.values((await reach(page, unguarded.url)) as object)).not.toContain('断られた');
+
+  expect(await reach(page, app.url)).toEqual({
     origin: 'null',
     parent: '断られた',
     top: '断られた',

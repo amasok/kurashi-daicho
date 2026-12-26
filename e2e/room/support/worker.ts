@@ -15,6 +15,9 @@ const probes: Record<string, (url: string) => unknown> = {
   },
   'worker-websocket': (url) => new WebSocket(url.replace('http', 'ws')),
   'worker-import': (url) => import(url),
+  'worker-import-scripts': (url) => {
+    (self as unknown as { importScripts(url: string): void }).importScripts(url);
+  },
   // 中でもう 1 つ Worker を作っても、守りは引き継がれる
   'worker-nested': (url) => {
     const code = `fetch(${JSON.stringify(url)}, { mode: 'no-cors' })`;

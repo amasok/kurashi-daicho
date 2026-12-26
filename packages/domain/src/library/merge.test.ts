@@ -160,6 +160,17 @@ describe('片方が書類や保証を消し、もう片方が直した', () => {
     }
   });
 
+  it('両方が消していても、一緒に直した中身を黙って落とさない', () => {
+    const added = { ...removedDocument, files: [file, { ...file, id: id(32) }] };
+    const later = { ...document, deletedAt: 1800 };
+    const expected = merged({ documents: [{ ...added, deletedAt: 1800 }] });
+    expect(merge({ documents: [added] }, { documents: [later] })).toEqual(expected);
+    expect(merge({ documents: [later] }, { documents: [added] })).toEqual(expected);
+    expect(
+      merge({ documents: [added] }, { documents: [{ ...later, name: '相手の名前' }] }),
+    ).toMatchObject({ conflicts: [{ item: 'document' }] });
+  });
+
   it('消えていた書類を片方が戻したら、戻す', () => {
     const from = { ...base, documents: [removedDocument] };
     expect(merge({ documents: [document] }, { name: '相手の名前' }, {}, from)).toEqual(
