@@ -31,6 +31,7 @@ export function emailProtector(keys: EmailKeys): EmailProtector {
       joined.set(new Uint8Array(sealed), IV_LENGTH);
       return { ciphertext: toBase64Url(joined), keyVersion };
     },
+    decrypt: (email, accountId) => decryptEmail(keys, email, accountId),
   };
 }
 

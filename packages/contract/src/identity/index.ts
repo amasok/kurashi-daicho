@@ -106,3 +106,7 @@ export const deviceStatusRequestSchema = z.strictObject({
 /** 端末のデータを消してよいのは、`removed` とはっきり返ったときだけ */
 export const deviceStatusResponseSchema = z.strictObject({ status: z.enum(['active', 'removed']) });
 export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
+
+/** 設定画面に出す、自分のアカウント */
+export const accountResponseSchema = z.strictObject({ email: emailSchema });
+export type AccountResponse = z.infer<typeof accountResponseSchema>;

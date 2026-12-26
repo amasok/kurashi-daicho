@@ -193,6 +193,30 @@ describe('登録', () => {
   });
 });
 
+describe('自分のアカウント', () => {
+  it('メールアドレスは、鍵を開いた本人にだけ返す', async () => {
+    const sent = captureMail();
+    const server = new Server();
+    const { browser } = await register(server, sent);
+
+    const response = await browser.get('/api/identity/account');
+    expect([response.status, await response.json()]).toEqual([200, { email: ALLOWED }]);
+
+    await expectError(
+      await new Browser(server).get('/api/identity/account'),
+      401,
+      'unauthenticated',
+    );
+    const pending = new Browser(server);
+    await pending.signIn(sent);
+    await expectError(await pending.get('/api/identity/account'), 403, 'forbidden');
+    const other = await register(server, sent, OTHER_ALLOWED);
+    expect(await (await other.browser.get('/api/identity/account')).json()).toEqual({
+      email: OTHER_ALLOWED,
+    });
+  });
+});
+
 describe('ログイン', () => {
   it('覚えた端末は、メールのコードと端末の署名だけで開く', async () => {
     const sent = captureMail();
