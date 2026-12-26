@@ -64,6 +64,13 @@ export async function openAccount(server: Server, sent: Sent, account: Account):
   return browser;
 }
 
+/** 作り直された後に、メールのコードで入り直して、前のアカウントを開く。付け戻せるのは、このセッションから */
+export function comeBack(server: Server, sent: Sent, account: Account): Promise<Browser> {
+  // 1 つのアドレスに送れるのは 10 分に 3 通まで
+  server.time += 10 * 60_000;
+  return openAccount(server, sent, account);
+}
+
 /** メールのコードだけで入った人が申し込む */
 export async function requestReset(server: Server, sent: Sent, email = ALLOWED): Promise<void> {
   const browser = await enter(server, sent, email);

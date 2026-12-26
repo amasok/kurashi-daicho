@@ -19,7 +19,7 @@ import {
 } from '../application/passkey.ts';
 import { hasState } from '../application/session.ts';
 import { respondWithIssued, sessionToken } from './cookies.ts';
-import { fail, type IdentityEnv, refuseSession, respondToChange } from './env.ts';
+import { fail, type IdentityEnv, refuseForToday, refuseSession, respondToChange } from './env.ts';
 import { readJson } from './json.ts';
 
 /** `/api/identity/passkeys` の下に置く */
@@ -85,10 +85,10 @@ export function passkeyRoutes() {
   routes.post('/login/challenges', async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const { identity } = c.var;
-    return c.json<PasskeyLoginChallengeResponse>({
-      challenge: await issuePasskeyLoginChallenge(identity),
-      rpId: identity.passkeyVerifier.rpId,
-    });
+    const challenge = await issuePasskeyLoginChallenge(identity);
+    if (challenge === undefined) return refuseForToday(c);
+    const { rpId } = identity.passkeyVerifier;
+    return c.json<PasskeyLoginChallengeResponse>({ challenge, rpId });
   });
 
   routes.post('/login', async (c) => {

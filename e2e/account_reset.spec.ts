@@ -2,12 +2,14 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { ageReset } from './support/days.ts';
 import {
+  addAuthenticator,
   enterByEmail,
   fits,
   heading,
   HOME,
   noteRecoveryKey,
   openSecurity,
+  PASSKEY,
   press,
   signUp,
   skipPasskey,
@@ -82,6 +84,54 @@ test('7 日待って作り直し、見つかった復旧キーで元に戻す', 
     'aria-disabled',
     'true',
   );
+});
+
+test('パスキーで入っているときは、メールのコードで入り直してから元に戻す', async ({
+  browser,
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await addAuthenticator(page);
+  const email = 'e2e-65@example.com';
+  await page.goto('/');
+  const code = await enterByEmail(page, email);
+  await noteRecoveryKey(page);
+  await press(page, '登録する');
+  await expect(heading(page, PASSKEY)).toBeVisible();
+  await press(page, 'パスキーを作る');
+  await expect(heading(page, HOME)).toBeVisible();
+  const [accountId = ''] = (await storedOnDevice(page)).accounts;
+  await page.goto('/icon.svg');
+
+  const other = await newDevice(browser);
+  const used = await enterByEmail(other, email, code);
+  await press(other, 'どちらもなくしたとき');
+  await press(other, '作り直しを申し込む');
+  await expect(heading(other, '申し込みました')).toBeVisible();
+  await ageReset(other, accountId, 7);
+  await other.reload();
+  await press(other, 'どちらもなくしたとき');
+  await press(other, '作り直しを始める');
+  await noteRecoveryKey(other);
+  await press(other, 'この復旧キーで作り直す');
+  await skipPasskey(other);
+
+  await page.context().clearCookies();
+  await page.goto('/');
+  await press(page, 'ログイン');
+  await press(page, 'パスキーでログイン');
+  await page.getByRole('link', { name: 'くわしく' }).click();
+  await fits(page);
+  await press(page, 'このアカウントに戻す');
+  await expect(heading(page, 'メールのコードで入り直してください')).toBeVisible();
+  await fits(page);
+  await press(page, 'メールのコードでログインする');
+  await enterByEmail(page, email, used);
+  await page.getByRole('link', { name: 'くわしく' }).click();
+  await press(page, 'このアカウントに戻す');
+  await press(page, 'パスキーで開く');
+  await expect(page.getByText('メールアドレスをこのアカウントに戻しました')).toBeVisible();
+  expect((await storedOnDevice(page)).accounts).toEqual([accountId]);
 });
 
 test('作り直した後、新しい端末からも、前のアカウントを選んで開ける', async ({ browser, page }) => {

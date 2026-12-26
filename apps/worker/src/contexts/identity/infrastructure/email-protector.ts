@@ -16,7 +16,7 @@ const IV_LENGTH = 12;
 
 export function emailProtector(keys: EmailKeys): EmailProtector {
   return {
-    lookupHmac: (email) => hmac(keys.lookup, ['torisetsu/v1/email-lookup', email]),
+    lookupHmac: (email) => emailLookupHmac(keys.lookup, email),
     codeHmac: (requestId, code) => hmac(keys.code, ['torisetsu/v1/email-code', requestId, code]),
     async encrypt(email, accountId) {
       const keyVersion = Math.max(...keys.encryption.keys());
@@ -33,6 +33,11 @@ export function emailProtector(keys: EmailKeys): EmailProtector {
     },
     decrypt: (email, accountId) => decryptEmail(keys, email, accountId),
   };
+}
+
+/** アドレスを探すための値。運営者がアカウントを無効にする道具 (tools/disable-account/) も使う */
+export function emailLookupHmac(key: Bytes, email: EmailAddress): Promise<string> {
+  return hmac(key, ['torisetsu/v1/email-lookup', email]);
 }
 
 /** アドレスを開く。メールを送るときと、本人に見せるときだけに使う */

@@ -45,7 +45,7 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
       {view.detached && (
         <p className="note">
           {view.detached.reason === 'reset'
-            ? `作り直す前のアカウントです。${dateOf(view.detached.deletedAt)}に消えます。鍵を開くと、元に戻せます。`
+            ? `作り直す前のアカウントです。${dateOf(view.detached.deletedAt)}に消えます。メールのコードでログインして鍵を開くと、元に戻せます。`
             : `作り直したほうのアカウントです。見ることだけができ、${dateOf(view.detached.deletedAt)}に消えます。`}
         </p>
       )}

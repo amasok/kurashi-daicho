@@ -398,7 +398,13 @@ describe('0002 のマイグレーション', () => {
     await applyD1Migrations(env.DB, env.MIGRATIONS.slice(0, 1));
     for (const [index, table] of tables.entries()) {
       for (const row of before[index] ?? []) {
-        const added = ['passkey_id', 'detached_at', 'detached_by', 'counterpart_id'];
+        const added = [
+          'passkey_id',
+          'email_verified_at',
+          'detached_at',
+          'detached_by',
+          'counterpart_id',
+        ];
         const columns = Object.entries(row).filter(([name]) => !added.includes(name));
         await env.DB.prepare(
           `INSERT INTO ${table} (${columns.map(([name]) => name).join()}) VALUES (${columns.map(() => '?').join()})`,
@@ -421,6 +427,18 @@ describe('0002 のマイグレーション', () => {
     await sessionOf(await browser.get('/api/identity/session'));
     const { authenticator } = await addPasskey(browser, account);
     await sessionOf(await browser.logInWithPasskey(authenticator, account.request.accountId));
+  });
+
+  it('パスキーのセッションには、メールのコードで入った日時を置けない', async () => {
+    const sent = captureMail();
+    const { browser, account } = await register(new Server(), sent);
+    const { authenticator } = await addPasskey(browser, account);
+    await browser.logInWithPasskey(authenticator, account.request.accountId);
+    await expect(
+      env.DB.prepare(
+        'UPDATE sessions SET email_verified_at = 1 WHERE passkey_id IS NOT NULL',
+      ).run(),
+    ).rejects.toThrow('CHECK');
   });
 
   it('登録用のセッションにはパスキーを結べない', async () => {

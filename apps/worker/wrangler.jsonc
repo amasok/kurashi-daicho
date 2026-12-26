@@ -27,6 +27,9 @@
     "EMAIL_MONTHLY_LIMIT": "10000",
     "EMAIL_NOTICE_DAILY_LIMIT": "1000",
     "EMAIL_NOTICE_MONTHLY_LIMIT": "10000",
+    // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
+    "ANONYMOUS_CODE_DAILY_LIMIT": "10000",
+    "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "10000",
     // 順に、dev:worker・dev:web・画面のテスト
     "PASSKEY_RP_ID": "localhost",
     "PASSKEY_ORIGINS": "http://localhost:8787,http://localhost:5173,http://localhost:8790",
@@ -66,6 +69,9 @@
         "EMAIL_MONTHLY_LIMIT": "300",
         "EMAIL_NOTICE_DAILY_LIMIT": "4",
         "EMAIL_NOTICE_MONTHLY_LIMIT": "100",
+        // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
+        "ANONYMOUS_CODE_DAILY_LIMIT": "50",
+        "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "100",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "torisetsu-dev.kounoco.net",
         "PASSKEY_ORIGINS": "https://torisetsu-dev.kounoco.net",
@@ -109,6 +115,9 @@
         "EMAIL_MONTHLY_LIMIT": "2100",
         "EMAIL_NOTICE_DAILY_LIMIT": "15",
         "EMAIL_NOTICE_MONTHLY_LIMIT": "450",
+        // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
+        "ANONYMOUS_CODE_DAILY_LIMIT": "280",
+        "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "torisetsu.kounoco.net",
         "PASSKEY_ORIGINS": "https://torisetsu.kounoco.net",

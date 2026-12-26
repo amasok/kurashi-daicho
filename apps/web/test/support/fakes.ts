@@ -63,7 +63,7 @@ export class FakeServer {
   /** 切り離したアカウント。鍵は accounts と同じ形で持つ */
   readonly detached = new Map<
     string,
-    Account & { id: string; email: string; detached: Detached }
+    Account & { id: string; email: string; detached: Detached; detachedAt: number }
   >();
   /** いまのアカウントの、作り直しの申し込みの様子。鍵を開くと取り消す */
   reset: ResetStatus = { phase: 'available' };
@@ -76,7 +76,12 @@ export class FakeServer {
   session: Session | null = null;
   /** いまのセッションを始めたパスキー */
   startedBy: string | null = null;
+  /** いまのセッションにメールのコードで入った順番。パスキーで入ったら null */
+  emailVerifiedAt: number | null = null;
+  #clock = 0;
   offline = false;
+  /** おかしなサーバー。保管庫の鍵の包みを、1 つも返さない */
+  withoutVaults = false;
   #verified = '';
   #emails = new Map<string, string>();
   #challenges: Bytes[] = [];
@@ -116,6 +121,7 @@ export class FakeServer {
         if (email === undefined || code !== CODE) throw new ApiError('code-rejected');
         this.#emails.delete(id);
         this.startedBy = null;
+        this.emailVerifiedAt = ++this.#clock;
         this.#verified = email;
         const account = this.accounts.get(email);
         return this.#start(
@@ -156,6 +162,7 @@ export class FakeServer {
           ...found,
           email,
           detached: { reason: 'reset', deletedAt: 1 },
+          detachedAt: ++this.#clock,
         });
         this.accounts.set(email, toAccount(request, authKeyHash));
         this.reset = { phase: 'available' };
@@ -189,15 +196,17 @@ export class FakeServer {
         return this.#start({ ...session, accountId });
       },
       standing: () => Promise.resolve(this.#standing(this.#account().id)),
+      restoreNeedsEmailCode: () => Promise.resolve(this.#restoreNeedsEmailCode()),
       restoreAccount: async (authKey) => {
         const { accountId } = await this.#proven(authKey);
+        if (this.#restoreNeedsEmailCode()) throw new ApiError('proof-rejected');
         const found = this.detached.get(accountId);
         if (found?.detached.reason !== 'reset') throw new ApiError('proof-rejected');
         const { email } = found;
         const current = this.accounts.get(email);
         if (current) {
           const detached = { reason: 'restore' as const, deletedAt: 1 };
-          this.detached.set(current.id, { ...current, email, detached });
+          this.detached.set(current.id, { ...current, email, detached, detachedAt: ++this.#clock });
         }
         this.detached.delete(accountId);
         this.accounts.set(email, found);
@@ -206,7 +215,7 @@ export class FakeServer {
         const { recoveryKeyVersion: version, recoveryKeyWrap: wrap } = this.#account();
         return Promise.resolve({ version, wrap });
       },
-      vaultKeyWraps: () => Promise.resolve([this.#account().vault]),
+      vaultKeyWraps: () => Promise.resolve(this.withoutVaults ? [] : [this.#account().vault]),
       unlockChallenge: () => this.#challenge(),
       unlockWithDevice: async (proof) => {
         const { session } = this;
@@ -298,6 +307,7 @@ export class FakeServer {
         }
         const { accountId } = passkey;
         this.startedBy = assertion.id;
+        this.emailVerifiedAt = null;
         return this.#start({ state: 'key-pending', sessionId: crypto.randomUUID(), accountId });
       },
       deviceStatusChallenge: () => this.#challenge(),
@@ -370,6 +380,11 @@ export class FakeServer {
         .map(({ id, detached }) => ({ accountId: id, detached })),
     ];
     return this.startedBy ? all.filter((account) => account.accountId === accountId) : all;
+  }
+
+  #restoreNeedsEmailCode(): boolean {
+    const detachedAt = this.detached.get(this.#account().id)?.detachedAt ?? 0;
+    return this.emailVerifiedAt === null || this.emailVerifiedAt <= detachedAt;
   }
 
   #standing(accountId: string): AccountStanding {

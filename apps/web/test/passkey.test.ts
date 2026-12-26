@@ -384,6 +384,7 @@ describe('ブラウザの認証器', () => {
       return Promise.resolve(credential);
     };
     vi.stubGlobal('window', { PublicKeyCredential: () => undefined, location: {} });
+    vi.stubGlobal('location', { hostname: 'torisetsu.example' });
     vi.stubGlobal('PublicKeyCredential', () => undefined);
     vi.stubGlobal('navigator', { credentials: { create: answer, get: answer } });
     const bodies: string[] = [];
@@ -395,6 +396,26 @@ describe('ブラウザの認証器', () => {
   }
 
   const request = { challenge: new Uint8Array(32), rpId: 'torisetsu.example' };
+
+  it.each(['example', 'sub.torisetsu.example', 'other.example', 'torisetsu.example.', ''])(
+    'rp.id が、開いているホスト名と違う (%j) なら、認証器を呼ばない',
+    async (rpId) => {
+      const { options } = stubBrowser({ enabled: true });
+      const signal = vi.fn(() => Promise.resolve());
+      vi.stubGlobal('PublicKeyCredential', { signalUnknownCredential: signal });
+      const authenticator = browserAuthenticator();
+      const own = { accountId: 'account', name: HANAKO, registeredIds: [] };
+      await expect(authenticator.create({ ...request, ...own, rpId })).rejects.toMatchObject({
+        code: 'passkey-failed',
+      });
+      await expect(authenticator.get({ ...request, rpId, ids: [] })).rejects.toMatchObject({
+        code: 'passkey-failed',
+      });
+      authenticator.forgetUnknown(rpId, 'Y3JlZGVudGlhbC1pZC0wMQ');
+      expect(options).toEqual([]);
+      expect(signal).not.toHaveBeenCalled();
+    },
+  );
 
   it('PRF の結果は、サーバーに送る項目に入らない', async () => {
     const first = SECRET.slice().buffer;

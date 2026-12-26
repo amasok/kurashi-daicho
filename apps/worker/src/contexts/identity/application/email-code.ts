@@ -20,13 +20,19 @@ export interface RequestedEmailCode {
 /**
  * コードを申し込む。許可や上限で送らないときも、同じ手順で同じ形の結果を返す。
  * 送ったかどうかで応答や手順を変えないこと。許可の有無が外から分かってしまう。
+ *
+ * アプリ全体の 1 日の数に達していたら、アドレスによらず、何も書かずに undefined を返す。
  */
 export async function requestEmailCode(
-  deps: Pick<IdentityDependencies, 'allowlist' | 'protector' | 'mailer' | 'emailCodes' | 'now'>,
+  deps: Pick<
+    IdentityDependencies,
+    'allowlist' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
+  >,
   email: EmailAddress,
   previousCookie: string | undefined,
-): Promise<RequestedEmailCode> {
+): Promise<RequestedEmailCode | undefined> {
   const now = deps.now();
+  if (!(await deps.anonymousWrites.reserve('email-code', now))) return undefined;
   const requestId = crypto.randomUUID();
   const cookie = randomToken();
   const code = randomCode();

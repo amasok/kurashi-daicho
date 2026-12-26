@@ -20,6 +20,7 @@ import {
   accountsOf,
   AUTH_KEY,
   CONFIRM,
+  comeBack,
   confirmReset,
   DAY,
   enter,
@@ -72,9 +73,10 @@ async function twiceReady(server: Server, sent: ReturnType<typeof captureMail>) 
   const context = await remake(server, sent);
   await requestReset(server, sent);
   server.time += 7 * DAY;
+  const owner = await comeBack(server, sent, context.before.account);
   const browser = await enter(server, sent);
   const next = await resetBody();
-  return { ...context, confirm: () => browser.post(CONFIRM, next.body), next };
+  return { ...context, owner, confirm: () => browser.post(CONFIRM, next.body), next };
 }
 
 describe('付け戻しと、作り直しの重ね', () => {
@@ -82,9 +84,8 @@ describe('付け戻しと、作り直しの重ね', () => {
     '%s が先に済めば、後の片方は自分の条件で通るか断られ、鍵は残る',
     async (first) => {
       const { sent, server } = setUp();
-      const { before, confirm } = await twiceReady(server, sent);
-      const restore = () =>
-        before.browser.post(RESTORE, { authKey: before.account.request.authKey });
+      const { before, owner, confirm } = await twiceReady(server, sent);
+      const restore = () => owner.post(RESTORE, { authKey: before.account.request.authKey });
       if (first === 'restore') {
         expect((await restore()).status).toBe(204);
         // 断り方は、確定に使ったセッションのアカウントが切り離されたかで変わる
@@ -92,7 +93,12 @@ describe('付け戻しと、作り直しの重ね', () => {
         expect(await count('accounts')).toBe(2);
       } else {
         expect((await confirm()).status).toBe(200);
-        expect((await restore()).status).toBe(204);
+        // 最後の切り離しより前のセッションからは戻せない。入り直せば戻せる
+        expect((await restore()).status).toBe(403);
+        const { account } = before;
+        const again = await comeBack(server, sent, account);
+        const { authKey } = account.request;
+        expect((await again.post(RESTORE, { authKey })).status).toBe(204);
         expect(await count('accounts', "detached_by = 'restore'")).toBe(2);
       }
       await expectUsable();
@@ -100,16 +106,20 @@ describe('付け戻しと、作り直しの重ね', () => {
     },
   );
 
-  it.each([0, 1])('同時に流しても、元のアカウントがアドレスを持って終わる (順 %i)', async (by) => {
+  it.each([0, 1])('同時に流しても、片方だけが通る (順 %i)', async (by) => {
     const { sent, server } = setUp();
-    const { before, confirm } = await twiceReady(server, sent);
+    const { before, owner, confirm } = await twiceReady(server, sent);
     const { accountId, authKey } = before.account.request;
-    const work = [() => before.browser.post(RESTORE, { authKey }), confirm];
+    const work = [() => owner.post(RESTORE, { authKey }), confirm];
     const responses = await Promise.all(rotate(work, by).map((run) => run()));
     const [restored, confirmed] = rotate(responses, by);
-    expect(restored?.status).toBe(204);
-    expect([200, 403, 409]).toContain(confirmed?.status);
-    expect(await count('accounts', `id = '${accountId}' AND detached_at IS NULL`)).toBe(1);
+    const attached = await count('accounts', `id = '${accountId}' AND detached_at IS NULL`);
+    if (restored?.status === 204) {
+      expect([403, 409]).toContain(confirmed?.status);
+      expect(attached).toBe(1);
+    } else {
+      expect([restored?.status, confirmed?.status, attached]).toEqual([403, 200, 0]);
+    }
     await expectUsable();
   });
 });
@@ -130,6 +140,8 @@ describe('鍵の変更と端末を、まとめて同時に流す', () => {
     await confirmReset(server, sent);
     await requestReset(server, sent);
     server.time += 7 * DAY;
+    const owner = await comeBack(server, sent, account);
+    server.time += 10 * 60_000;
     const confirmer = await enter(server, sent);
     const next = await resetBody();
     const unlocker = await openAccountPending(server, sent, account.request.accountId);
@@ -140,7 +152,7 @@ describe('鍵の変更と端末を、まとめて同時に流す', () => {
 
     const work = [
       () => confirmer.post(CONFIRM, next.body),
-      () => old.copy().post(RESTORE, { authKey }),
+      () => owner.copy().post(RESTORE, { authKey }),
       () => old.copy().addPasskey(addition),
       () => old.copy().post(`${PASSKEYS}/remove`, { authKey, passkeyId: authenticator.id }),
       () => old.copy().post(RECOVERY, { authKey, version: 1, wrap: recoveryKeyWrap }),
@@ -179,7 +191,8 @@ describe('越権', () => {
       added,
       await after.browser.passkeyChallenge(),
     );
-    const restored = await before.browser.post(RESTORE, {
+    const owner = await comeBack(server, sent, before.account);
+    const restored = await owner.post(RESTORE, {
       authKey: before.account.request.authKey,
     });
     expect(restored.status).toBe(204);

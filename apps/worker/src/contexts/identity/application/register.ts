@@ -6,7 +6,6 @@ import {
   type KeyPendingSession,
   type OpenSession,
   type RegistrationSession,
-  type Session,
 } from './session.ts';
 import { hashOf } from './unlock.ts';
 
@@ -22,7 +21,8 @@ export interface NewAccount {
 
 /** 確かめ終わり、あとは書くだけの登録。作り直しでは、鍵待ちのセッションから登録する */
 export interface PreparedRegistration<
-  VerifiedBy extends Session = RegistrationSession | KeyPendingSession,
+  VerifiedBy extends RegistrationSession | KeyPendingSession =
+    RegistrationSession | KeyPendingSession,
 > {
   readonly registrationId: string;
   readonly accountId: string;
@@ -51,7 +51,7 @@ export async function prepareRegistration(
 }
 
 /** 許可リストを確かめ終わったアドレスで、書く内容を組み立てる */
-export async function prepare<VerifiedBy extends Session>(
+export async function prepare<VerifiedBy extends RegistrationSession | KeyPendingSession>(
   deps: Pick<IdentityDependencies, 'protector' | 'now'>,
   verifiedBy: VerifiedBy,
   input: NewAccount,
@@ -68,7 +68,12 @@ export async function prepare<VerifiedBy extends Session>(
     device: input.device,
     createdAt: now,
     verifiedBy,
-    issued: await issueOpenSession(input.accountId, input.device?.id ?? null, now),
+    issued: await issueOpenSession(
+      input.accountId,
+      input.device?.id ?? null,
+      { verifiedBy: 'email-code', emailVerifiedAt: verifiedBy.emailVerifiedAt },
+      now,
+    ),
   };
 }
 

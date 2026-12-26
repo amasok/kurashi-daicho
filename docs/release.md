@@ -52,17 +52,20 @@
 - Terraform の plan と apply は CI で行わない。出力に ID などが出るため
 - D1 の ID は設定ファイルに書かず、デプロイのときに渡す。`tools/deploy/write-config.ts` が、秘密の値 `D1_DATABASE_ID` を足した設定 (`wrangler.deploy.json`。コミットしない) を作り、マイグレーションとデプロイの両方がそれを使う
 - アカウントの ID も秘密の値として渡し、ログに出ても伏せられるようにする。Wrangler の `--dry-run` の出力に ID は出ない。実際に出したときのログは、はじめの 1 回で確かめる
-- 秘密の値は、要る手順 (設定を作る、マイグレーション、デプロイ) にだけ渡す。依存のパッケージの install スクリプトは `.npmrc` で止める
+- 秘密の値は、要る手順 (設定を作る、マイグレーション、デプロイ) にだけ渡す。画面の build は、秘密の値のない別のジョブで行い、成果物だけをデプロイのジョブに渡す。デプロイのジョブには、Worker のパッケージと wrangler (と、それらが指すもの) だけを入れ、画面の build やテストのためのほかのパッケージは入れない。依存のパッケージの install スクリプトは `.npmrc` で止める
 
 ## はじめの設定
 
-GitHub:
+GitHub (上から順に行う):
 
 1. Environment `development` を作り、使えるブランチを `main` だけにする
 2. Environment `production` を作り、使えるタグを `v*` だけにし、運営者の承認を必須にする
 3. それぞれに、秘密の値 `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`D1_DATABASE_ID` を置く。リポジトリ全体の秘密の値にはしない
 4. ruleset で、`v*` のタグを作る・動かす・消すのを運営者だけにする。`main` には CI の `check` を必須にする
-5. リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。それまではデプロイだけを飛ばす
+5. Dependabot のアラートと、非公開の脆弱性報告 (Private vulnerability reporting) を有効にする
+6. 最後に、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。それまではデプロイだけを飛ばす
+
+順番を変えない。とくに、Environment より先に `DEPLOY_ENABLED` を `true` にしない。ジョブが使う Environment がないと、GitHub は制限のないものを自動で作る。そのまま秘密の値を置くと、`production` が、承認も、使えるタグの制限もないまま動いてしまう。
 
 Cloudflare:
 
@@ -91,6 +94,19 @@ Cloudflare:
 - 鍵は作り直せないので、Cloudflare のほかにも、運営者だけが読める場所に控えておく
 - 送信数の上限 (コードの `EMAIL_DAILY_LIMIT`・`EMAIL_MONTHLY_LIMIT` と、知らせの `EMAIL_NOTICE_DAILY_LIMIT`・`EMAIL_NOTICE_MONTHLY_LIMIT`) は秘密ではないので、`wrangler.jsonc` に書く。Resend の無料の枠 (1 日 100 通、1 か月 3,000 通。UTC の日付で区切る) は 1 つのチームで分け合うので、2 つの環境の、コードと知らせの合計をそれより小さくする (`tools/deploy/config.test.ts` で確かめる)。同じチームでほかのアプリも送るなら、その分も引く
 - パスキーを使える場所 (`PASSKEY_RP_ID`・`PASSKEY_ORIGINS`) も `wrangler.jsonc` に書く。後から変えると、すべてのパスキーが使えなくなる
+
+## アカウントを無効にする
+
+止めたい人がいるときに、運営者が行う。無効にすると、続いているセッションもすぐに使えなくなる。
+
+1. `EMAIL_RECIPIENT_ALLOWLIST` から、そのアドレスを外す
+2. `npm run account:disable` を動かし、聞かれたら、控えておいたその環境の `EMAIL_LOOKUP_KEY` と、アドレスを貼り付ける。どちらも画面には出ない。引数やファイルでは渡さない (履歴に残るため)
+3. 出てきた SQL を、Cloudflare のダッシュボードで、その環境の D1 のコンソールに貼って流す。道具は DB につながない
+4. 無効にしたアカウントの ID が返る。同じアドレスの、作り直しなどで切り離したものもまとめて無効になる。1 行も返らなければ、環境・鍵・アドレスのどれかが違うか、もう無効になっている
+
+- 切り離したものを残すと、そちらのセッションやパスキーで使い続けられる。アカウントを 1 つずつ選んで無効にしない
+- SQL に入っているのは、アドレスそのものではなく HMAC。それでも Issue や PR には貼らない
+- 後から作り直されることはない。無効にしたアカウントがアドレスを持ち続け、コードで入ることも断る
 
 ## 手元で動かす
 

@@ -8,7 +8,10 @@ interface Counter {
   readonly period: CountingPeriod;
 }
 
-/** caps のどれも上限に達していないときだけ、counters をまとめて増やす。1 つの文で行う */
+/**
+ * caps のどれも上限に達していないときだけ、counters をまとめて増やす。1 つの文で行う。
+ * 達していたら読むだけで、1 行も書かない。
+ */
 export async function countSend(
   db: DrizzleD1Database,
   counters: readonly Counter[],
