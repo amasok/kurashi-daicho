@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deviceLabel } from '../src/contexts/identity/infrastructure/browser.ts';
 import { fromBase64Url, toBase64Url } from '../src/contexts/identity/infrastructure/base64-url.ts';
+import { httpClient } from '../src/contexts/identity/infrastructure/http.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('端末の種類', () => {
   it.each([
@@ -26,4 +31,13 @@ it.each([
 ])('base64url: %j', (bytes, text) => {
   expect(toBase64Url(Uint8Array.from(bytes))).toBe(text);
   expect([...fromBase64Url(text)]).toEqual(bytes);
+});
+
+it('200 で返った HTML を、済んだことにしない', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>')));
+  await expect(httpClient().post('/api/identity/logout')).rejects.toMatchObject({
+    code: 'trouble',
+  });
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 204 })));
+  await expect(httpClient().post('/api/identity/logout')).resolves.toBeUndefined();
 });

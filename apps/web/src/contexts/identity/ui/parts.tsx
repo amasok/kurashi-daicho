@@ -87,6 +87,7 @@ export function CharacterField({
   label,
   length,
   value,
+  clean = (text) => text.normalize('NFKC').replace(/\s/g, '').toUpperCase(),
   onChange,
   problemId,
   invalid,
@@ -95,6 +96,8 @@ export function CharacterField({
   label: string;
   length: number;
   value: string;
+  /** 打たれた文字を、枠に見せる形にする */
+  clean?: (text: string) => string;
   onChange: (value: string) => void;
   problemId: string;
   invalid: boolean;
@@ -103,7 +106,7 @@ export function CharacterField({
     'autoComplete' | 'inputMode' | 'autoCapitalize' | 'name'
   >;
 }) {
-  const characters = Array.from(value.normalize('NFKC').toUpperCase());
+  const characters = Array.from(clean(value));
   return (
     <div className="characters" data-length={length}>
       <input
@@ -114,8 +117,13 @@ export function CharacterField({
         autoCorrect="off"
         spellCheck={false}
         value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
+        onChange={({ target, nativeEvent }) => {
+          // 日本語入力の変換の途中で書き換えると、文字が重なる
+          const composing = nativeEvent instanceof InputEvent && nativeEvent.isComposing;
+          onChange(composing ? target.value : clean(target.value));
+        }}
+        onCompositionEnd={(event) => {
+          onChange(clean(event.currentTarget.value));
         }}
       />
       {Array.from({ length }, (_, index) => (

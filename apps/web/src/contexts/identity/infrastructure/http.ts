@@ -47,7 +47,11 @@ async function send(path: string, init: RequestInit): Promise<unknown> {
     throw new ApiError('unreachable');
   }
   if (!response.ok) throw new ApiError(errorCode(response.status, parseJson(text)));
-  return text === '' ? undefined : parseJson(text);
+  if (text === '') return undefined;
+  // API の代わりに、画面や接続業者のページが 200 で返ることがある。済んだことにしない
+  const parsed = parseJson(text);
+  if (parsed === undefined) throw new ApiError('trouble');
+  return parsed;
 }
 
 function errorCode(status: number, body: unknown): ApiErrorCode {

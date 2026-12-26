@@ -97,7 +97,7 @@ test('登録が届かないまま時間が切れても、同じ復旧キーで�
   const recoveryKey = await noteRecoveryKey(page);
   await context.clearCookies();
   await press(page, '登録する');
-  await expect(page.getByText('時間が切れました')).toBeVisible();
+  await expect(page.getByText('時間が切れたか')).toBeVisible();
 
   await enterByEmail(page, email, code);
   expect(await noteRecoveryKey(page)).toBe(recoveryKey);

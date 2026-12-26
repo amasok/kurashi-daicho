@@ -42,8 +42,7 @@ export type EntryNotice =
   | 'keys-lost'
   | 'session-expired'
   /** 登録か「開く」を送ったが、通ったかどうかが分からない */
-  | 'unfinished'
-  | 'already-registered';
+  | 'unfinished';
 
 export type View =
   | { readonly screen: 'starting' }
@@ -74,6 +73,8 @@ export type View =
       readonly replacesOther: boolean;
     }
   | { readonly screen: 'registration-unknown' }
+  /** ほかで登録が済んでいて、いま控えた復旧キーは使えない。知らずに保管されないよう、必ず見せる */
+  | { readonly screen: 'recovery-key-void' }
   | {
       readonly screen: 'unlock';
       readonly accountId: string;
@@ -103,6 +104,8 @@ export interface IdentityState {
   readonly view: View;
   readonly busy: boolean;
   readonly problem: Problem | null;
+  /** 作りかけの登録がメモリにある。読み直すと、控えた復旧キーが使えなくなる */
+  readonly drafting: boolean;
 }
 
 interface Outcome {
@@ -123,31 +126,64 @@ export type Identity = ReturnType<typeof createIdentity>;
 export function createIdentity(ports: IdentityPorts) {
   const { api, store, exclusive, tabs, now } = ports;
   const listeners = new Set<() => void>();
-  let state: IdentityState = { view: { screen: 'starting' }, busy: false, problem: null };
+  let state: IdentityState = {
+    view: { screen: 'starting' },
+    busy: false,
+    problem: null,
+    drafting: false,
+  };
   /** 人の操作のたびに進める */
   let epoch = 0;
   let opened: OpenedAccount | null = null;
   let draft: RegistrationDraft | null = null;
   let codeRequest: { email: EmailAddress; id: string; at: number; resent: number } | null = null;
+  /** 起動の確かめのように、ログアウトなどで途中でやめてよい操作をしている */
+  let interruptible = false;
+  /** ほかのタブがログアウトした回数 */
+  let signOutsElsewhere = 0;
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
   let lookAgain: ((view: View) => boolean) | null = null;
 
   const update = (change: Partial<IdentityState>) => {
-    state = { ...state, ...change };
+    state = { ...state, ...change, drafting: draft !== null };
     if (change.view?.screen === 'open') opened = change.view.account;
     for (const listener of listeners) listener();
   };
 
+  const blocked = () => state.busy && !interruptible;
+
+  /**
+   * ほかのタブがログアウトしたのと重なったら、開いた結果を使わずに確かめ直す。
+   * 消えたはずの鍵を、メモリに持ったまま見せないため
+   */
+  async function settled(work: () => Promise<Outcome>): Promise<Outcome> {
+    let seen = signOutsElsewhere;
+    let outcome = await exclusive(work);
+    while (
+      seen !== signOutsElsewhere &&
+      (outcome.view.screen === 'open' || outcome.view.screen === 'unlock')
+    ) {
+      seen = signOutsElsewhere;
+      opened = null;
+      outcome = await exclusive(look);
+    }
+    return outcome;
+  }
+
   /** 人の操作。続けて押されても 1 つだけ行う */
-  async function act(work: () => Promise<Outcome>): Promise<void> {
+  async function act(
+    work: () => Promise<Outcome>,
+    options: { interruptible?: boolean } = {},
+  ): Promise<void> {
     if (state.busy) return;
+    interruptible = options.interruptible ?? false;
     epoch += 1;
     const mine = epoch;
     update({ busy: true, problem: null });
     let change: Partial<IdentityState>;
     try {
-      const { view, problem = null } = await exclusive(work);
+      const { view, problem = null } = await settled(work);
       change = { view, problem };
     } catch (error) {
       const problem = problemOf(error);
@@ -166,7 +202,7 @@ export function createIdentity(ports: IdentityPorts) {
     looking = true;
     const mine = epoch;
     try {
-      const { view } = await exclusive(look);
+      const { view } = await settled(look);
       if (mine === epoch && accept(view)) update({ view });
     } finally {
       looking = false;
@@ -320,7 +356,10 @@ export function createIdentity(ports: IdentityPorts) {
   async function afterCode(session: Session, email: EmailAddress): Promise<Outcome> {
     const stored = await store.load();
     if (session.state !== 'registration') {
+      const superseded = draft?.email === email && draft.accountId !== session.accountId;
       dropDraft();
+      // 続きは、読んでもらってから確かめ直して進める
+      if (superseded) return { view: { screen: 'recovery-key-void' } };
       return arrive(session, stored);
     }
     // 同じアドレスの作りかけがあれば続ける。控えてもらった復旧キーを、そのまま使えるようにするため
@@ -332,6 +371,7 @@ export function createIdentity(ports: IdentityPorts) {
 
   async function submit(current: RegistrationDraft): Promise<Outcome> {
     try {
+      await sendPendingLogout();
       const session = await api.session();
       if (session?.state === 'open' && session.accountId === current.accountId) {
         // 前に送った分で登録でき、応答だけが届いていなかった
@@ -347,7 +387,7 @@ export function createIdentity(ports: IdentityPorts) {
         case 'already-registered':
           if (current.device) await store.forget(current.device.deviceId);
           dropDraft();
-          return { view: entryView('already-registered') };
+          return { view: { screen: 'recovery-key-void' } };
         case 'unauthenticated':
         case 'forbidden':
           return interrupted(current);
@@ -358,7 +398,7 @@ export function createIdentity(ports: IdentityPorts) {
     }
   }
 
-  /** 登録用のセッションが切れた。作りかけは残し、コードから続ける */
+  /** 登録用のセッションが切れたか、ほかのタブで別に入った。作りかけは残し、コードから続ける */
   function interrupted(current: RegistrationDraft): Outcome {
     return { view: entryView(current.sent ? 'unfinished' : 'session-expired') };
   }
@@ -398,6 +438,7 @@ export function createIdentity(ports: IdentityPorts) {
     const recoveryKey = await parseRecoveryKey(text);
     let authKey: AuthKey | undefined;
     try {
+      await sendPendingLogout();
       const session = await api.session();
       const stored = await store.load();
       if (session === null || session.state === 'registration') {
@@ -441,6 +482,7 @@ export function createIdentity(ports: IdentityPorts) {
   function onTabMessage(message: TabMessage): void {
     const { screen } = state.view;
     if (message === 'signed-out') {
+      signOutsElsewhere += 1;
       opened = null;
       if (screen !== 'open' && screen !== 'unlock') return;
       epoch += 1;
@@ -448,7 +490,7 @@ export function createIdentity(ports: IdentityPorts) {
       void lookQuietly();
     } else if (screen === 'open' || screen === 'unlock' || screen === 'unreachable') {
       void lookQuietly();
-    } else if (screen === 'entry') {
+    } else if (screen === 'entry' && draft === null) {
       void lookQuietly((view) => view.screen === 'open' && view.connection === 'online');
     }
   }
@@ -464,12 +506,13 @@ export function createIdentity(ports: IdentityPorts) {
     state: (): IdentityState => state,
 
     /** 起動したときと、つながらなかった後に、もう一度確かめる */
-    start: (): Promise<void> => act(look),
+    start: (): Promise<void> => act(look, { interruptible: true }),
 
     /** 電波が戻った、画面に戻ってきた、など */
     async wake(): Promise<void> {
       switch (state.view.screen) {
         case 'open':
+        case 'closed':
         case 'unreachable':
           return lookQuietly();
         case 'entry':
@@ -480,9 +523,9 @@ export function createIdentity(ports: IdentityPorts) {
 
     /** 鍵は端末にあるが、セッションが切れている人がログインし直す */
     signIn: (): void => {
-      if (state.busy) return;
+      if (blocked()) return;
       epoch += 1;
-      update({ view: entryView(null, opened !== null), problem: null });
+      update({ view: entryView(null, opened !== null), busy: false, problem: null });
     },
 
     async requestCode(input: string): Promise<void> {
@@ -566,17 +609,20 @@ export function createIdentity(ports: IdentityPorts) {
       return act(() => unlock(view.accountId, text, remember && view.canRemember));
     },
 
-    /** 鍵を開かずにやめる。端末にある鍵には触らない */
+    /** 鍵を開かずにやめる。途中まで置いた鍵だけを片付け、前から使えている鍵には触らない */
     leaveUnlock: (): Promise<void> =>
       act(async () => {
         await api.logOut();
         opened = null;
-        return { view: entryView(null) };
+        const { current, candidate } = await store.load();
+        if (candidate) await store.forget(candidate.deviceId);
+        return { view: entryView(null, current !== null) };
       }),
 
     /** 端末の鍵をすぐに消す。サーバーには、つながったときに伝える */
     async signOut(): Promise<void> {
-      if (state.busy) return;
+      if (blocked()) return;
+      interruptible = false;
       epoch += 1;
       const mine = epoch;
       update({ busy: true, problem: null });

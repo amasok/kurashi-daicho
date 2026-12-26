@@ -166,8 +166,28 @@ describe('登録', () => {
 
     await identity.register(text.slice(-4), true);
 
-    expect(viewOf(identity, 'entry').notice).toBe('already-registered');
+    viewOf(identity, 'recovery-key-void');
+    expect(identity.state().drafting).toBe(false);
     expect(browser.store.candidate).toBeNull();
+    await identity.start();
+    viewOf(identity, 'entry');
+  });
+
+  it('ほかのタブで登録が済んでいたら、開く前に、控えた復旧キーが使えないことを伝える', async () => {
+    const browser = new FakeBrowser();
+    const identity = await browser.open();
+    await enter(identity);
+    const text = await note(identity);
+    expect(identity.state().drafting).toBe(true);
+    await signUp(await browser.open());
+
+    await identity.register(text.slice(-4), true);
+    expect(viewOf(identity, 'entry').notice).toBe('session-expired');
+    await enter(identity);
+
+    viewOf(identity, 'recovery-key-void');
+    await identity.start();
+    viewOf(identity, 'open');
   });
 });
 
@@ -393,16 +413,105 @@ describe('違うアカウント', () => {
     expect(browser.store.current).toBeNull();
   });
 
-  it('コードを入れた後につながらなくなっても、前の人の中身を見せない', async () => {
-    const { browser, identity } = await shared();
+  it('前の人の中身を見ていたタブで別のアカウントに入ると、確かめ直しに失敗しても戻らない', async () => {
+    const browser = new FakeBrowser();
+    const { server } = browser;
+    const first = await browser.open();
+    const taro = await signUp(first, { email: TARO });
+    await first.signOut();
+    await signUp(first);
+    server.session = null;
+    await first.wake();
+    first.signIn();
+    // 太郎の「開く」が、端末の鍵を置いた後で途切れた
+    await enter(first, TARO);
+    server.lose('unlockWithAuthKey');
+    await first.unlockWithRecoveryKey(taro, true);
+    await first.unlockWithRecoveryKey(taro, true);
+    expect(viewOf(first, 'entry').notice).toBe('unfinished');
+    await first.requestCode(TARO);
+    server.fail('unlockChallenge');
+    await first.verifyCode(CODE);
+    expect(viewOf(first, 'unreachable').reason).toBe('offline');
+    await first.start();
+    viewOf(first, 'open');
+    expect(browser.store.current?.accountId).toBe(server.accounts.get(TARO)?.id);
+  });
+
+  it('やめたときは、途中まで置いた鍵だけを消し、前の人の中身には戻れる', async () => {
+    const { browser, identity, taro, hanako } = await shared();
     await enter(identity, TARO);
-    browser.server.offline = true;
-    await identity.unlockWithRecoveryKey('x', true);
-    expect(identity.state().view.screen).toBe('unlock');
+    browser.server.fail('unlockWithAuthKey', 'too-many-requests');
+    await identity.unlockWithRecoveryKey(taro, true);
+    expect(browser.store.candidate).not.toBeNull();
+    await identity.leaveUnlock();
+    expect(viewOf(identity, 'entry').canReturn).toBe(true);
+    expect(browser.store).toMatchObject({ current: hanako, candidate: null });
   });
 });
 
 describe('ログアウト', () => {
+  it.each(['signOut', 'signIn'] as const)('起動の確かめを待たずに %s できる', async (action) => {
+    const browser = new FakeBrowser();
+    await signUp(await browser.open());
+    const release = browser.server.hold('session');
+    const identity = browser.tab();
+    const starting = identity.start();
+    await vi.waitFor(() => {
+      expect(viewOf(identity, 'open').connection).toBe('checking');
+    });
+    const done = identity[action]();
+    await vi.waitFor(() => {
+      viewOf(identity, 'entry');
+    });
+    if (action === 'signOut') expect(browser.store.current).toBeNull();
+    release();
+    await Promise.all([starting, done]);
+    expect(identity.state()).toMatchObject({ view: { screen: 'entry' }, busy: false });
+  });
+
+  it('コードを確かめる前にも、伝えていないログアウトを送る', async () => {
+    const browser = new FakeBrowser();
+    const identity = await browser.open();
+    await identity.requestCode(HANAKO);
+    browser.store.logoutPending = true;
+    browser.server.calls.length = 0;
+    await identity.verifyCode(CODE);
+    expect(browser.server.calls).toEqual(['logOut', 'verifyEmailCode']);
+  });
+
+  it.each([true, false])(
+    '登録の途中でほかのタブがログアウトしたら、開かない (覚える: %s)',
+    async (remember) => {
+      const browser = new FakeBrowser();
+      const { server, store } = browser;
+      await signUp(await browser.open());
+      server.session = null;
+      const other = await browser.open();
+      const identity = await browser.open();
+      identity.signIn();
+      await enter(identity, TARO);
+      const text = await note(identity);
+      const release = server.hold('register');
+      const registering = identity.register(text.slice(-4), remember);
+      await vi.waitFor(() => {
+        expect(server.calls.at(-1)).toBe('register');
+      });
+      const leaving = other.signOut();
+      await vi.waitFor(() => {
+        viewOf(other, 'entry');
+      });
+      release();
+      await Promise.all([registering, leaving]);
+      await browser.idle();
+      viewOf(identity, 'entry');
+      await identity.start();
+      viewOf(identity, 'entry');
+      expect(server.session).toBeNull();
+      expect(store).toMatchObject({ current: null, candidate: null, logoutPending: false });
+    },
+  );
+
   it('つながらなくても鍵をすぐに消し、次のログインより前にサーバーに伝える', async () => {
     const browser = new FakeBrowser();
     const { server, store } = browser;

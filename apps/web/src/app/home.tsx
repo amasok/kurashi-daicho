@@ -27,7 +27,11 @@ export function Home({
       <span className="brand home-brand">トリセツ</span>
       <div className="home-content">
         <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
-        {path === '/' ? <EmptyList /> : <Settings identity={identity} view={view} state={state} />}
+        {path === '/' ? (
+          <EmptyList />
+        ) : (
+          <Settings key={view.account.accountId} identity={identity} view={view} state={state} />
+        )}
       </div>
       <nav className="tabs" aria-label="メイン">
         {TABS.map((tab) => (

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Identity, View } from '../contexts/identity/index.ts';
+import type { Identity } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import { Cover } from './cover.tsx';
 import { Home } from './home.tsx';
@@ -8,13 +8,6 @@ import { goTo } from './use-path.ts';
 
 const noSubscription = () => () => undefined;
 const noUpdate = () => false;
-
-/** 更新で読み直すと、作りかけの鍵が消える画面 */
-const UNSAFE_TO_RELOAD: readonly View['screen'][] = [
-  'recovery-key',
-  'recovery-key-check',
-  'registration-unknown',
-];
 
 export function App({ identity, updates }: { identity: Identity; updates: Updates | null }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
@@ -40,7 +33,7 @@ export function App({ identity, updates }: { identity: Identity; updates: Update
         <IdentityScreens identity={identity} state={state} />
       )}
       <div role="status">
-        {updateReady && !UNSAFE_TO_RELOAD.includes(view.screen) && (
+        {updateReady && !state.drafting && (
           <div className="update">
             <p>新しい版があります</p>
             <button type="button" onClick={updates?.apply}>

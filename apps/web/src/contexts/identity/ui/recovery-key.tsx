@@ -176,6 +176,32 @@ export function RegistrationUnknownScreen({
   );
 }
 
+/** 控えてもらった復旧キーが、使えなくなった */
+export function RecoveryKeyVoidScreen({ identity, state }: ScreenProps<'recovery-key-void'>) {
+  return (
+    <main className="column screen">
+      <Heading>
+        いま控えた復旧キーは
+        <br />
+        使えません
+      </Heading>
+      <p className="text">
+        このメールアドレスは、ほかの端末かタブで登録が済んでいました。中身を開けるのは、そのとき控えた復旧キーだけです。
+      </p>
+      <p className="note">いま控えたほうは捨て、登録したときのものを残してください。</p>
+      <form
+        className="stack push-down"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void identity.start();
+        }}
+      >
+        <MainButton busy={state.busy}>わかりました</MainButton>
+      </form>
+    </main>
+  );
+}
+
 export function ReplacesOther() {
   return (
     <p className="note">

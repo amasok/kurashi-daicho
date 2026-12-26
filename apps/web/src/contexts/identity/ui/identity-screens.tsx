@@ -4,6 +4,7 @@ import { EntryScreen } from './entry.tsx';
 import {
   RecoveryKeyCheckScreen,
   RecoveryKeyScreen,
+  RecoveryKeyVoidScreen,
   RegistrationUnknownScreen,
 } from './recovery-key.tsx';
 import { UnlockScreen } from './unlock.tsx';
@@ -22,6 +23,8 @@ export function IdentityScreens({ identity, state }: { identity: Identity; state
       return <RecoveryKeyCheckScreen identity={identity} view={view} state={state} />;
     case 'registration-unknown':
       return <RegistrationUnknownScreen identity={identity} view={view} state={state} />;
+    case 'recovery-key-void':
+      return <RecoveryKeyVoidScreen identity={identity} view={view} state={state} />;
     case 'unlock':
       return <UnlockScreen identity={identity} view={view} state={state} />;
     default:

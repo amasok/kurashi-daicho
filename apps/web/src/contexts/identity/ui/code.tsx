@@ -4,6 +4,13 @@ import { BackBar, CharacterField, Heading, MainButton, ProblemText } from './par
 
 const LENGTH = 6;
 
+/** 全角や空白を含む文字から、6 桁の数字を取り出す */
+const digitsOf = (text: string) =>
+  text
+    .normalize('NFKC')
+    .replace(/[^0-9]/g, '')
+    .slice(0, LENGTH);
+
 /** メールで届いた 6 桁のコード */
 export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
   const id = useId();
@@ -34,20 +41,16 @@ export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            void identity.verifyCode(code);
+            void identity.verifyCode(digitsOf(code));
           }}
         >
           <CharacterField
             label="6 桁のコード"
             length={LENGTH}
             value={code}
+            clean={digitsOf}
             onChange={(value) => {
-              setCode(
-                value
-                  .normalize('NFKC')
-                  .replace(/[^0-9]/g, '')
-                  .slice(0, LENGTH),
-              );
+              setCode(value);
             }}
             problemId={`${id}-problem`}
             invalid={state.problem === 'code-rejected' || state.problem === 'invalid-code'}

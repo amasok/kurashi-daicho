@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { readEmailCode } from './support/email.ts';
 import {
   enterByEmail,
+  ENTRY,
   heading,
   HOME,
   noteRecoveryKey,
@@ -301,4 +302,47 @@ test('端末に置けない・壊れた DB では、登録せずに止まる', a
   await page.reload();
   await expect(page.getByText('この端末に置いた鍵を読めません')).toBeVisible();
   await expect(page.getByRole('textbox')).toHaveCount(0);
+});
+
+test('日本語入力で全角のまま打っても、コードの数字が重ならない', async ({ context, page }) => {
+  await page.goto('/');
+  await page.getByLabel('メールアドレス').fill('e2e-25@example.com');
+  await press(page, 'ログイン用のコードを送る');
+  const input = page.getByLabel('6 桁のコード');
+  await input.focus();
+  const ime = await context.newCDPSession(page);
+  for (const text of ['１', '１２', '１２３']) {
+    await ime.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  }
+  await ime.send('Input.insertText', { text: '１２３' });
+  await expect(input).toHaveValue('123');
+});
+
+test('「開く」の途中で、ほかのタブがログアウトしたら開かない', async ({ context, page }) => {
+  const email = 'e2e-29@example.com';
+  const { code, other } = await twoSignedOutTabs(page, email);
+  await press(page, 'ログイン');
+  const { promise: held, resolve: release } = Promise.withResolvers<undefined>();
+  let arrived = false;
+  await page.route('**/unlock/device', async (route) => {
+    arrived = true;
+    await held;
+    await route.continue();
+  });
+  await enterByEmail(page, email, code);
+  await expect.poll(() => arrived).toBe(true);
+  const revoked = context.waitForEvent('response', (response) =>
+    response.url().endsWith('/logout'),
+  );
+  await signOut(other);
+  release(undefined);
+  await revoked;
+
+  await expect.poll(async () => (await storedOnDevice(other)).flags).toEqual([]);
+  // ログアウトしたので、このタブにも中身を出さない
+  await expect(heading(page, ENTRY)).toBeVisible();
 });

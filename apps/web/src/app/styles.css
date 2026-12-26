@@ -104,10 +104,10 @@ footer.version {
   padding: 12px 20px max(20px, env(safe-area-inset-bottom));
 }
 
-/* まだ何も伝えていない知らせの場所に、すき間を空けない */
-.screen > [role='status']:empty,
+/* まだ何も伝えていない知らせの場所に、すき間を空けない。消すと、出たときに読み上げられない */
+.screen > [role='status']:empty:not(.status-line),
 .stack > [role='alert']:empty {
-  display: none;
+  margin-top: -18px;
 }
 
 .screen > :first-child:is(.heading) {
