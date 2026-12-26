@@ -1,0 +1,107 @@
+# コードの構成
+
+TypeScript の 1 つのリポジトリ (npm workspaces) に、画面とサーバーを置く。DDD の考え方で業務のまとまり (コンテキスト) ごとに分け、機能を足すときに触る場所が 1 か所にまとまるようにする。
+
+## コンテキスト
+
+| 名前 | 受け持つもの | 主な言葉 | 段階 |
+|---|---|---|---|
+| `identity` | だれか。登録・ログインと、本人の鍵 | アカウント、メールアドレス、コード、パスキー、復旧キー、アカウントの鍵、端末 | 2 |
+| `vault` | だれがどの保管庫を開けるか | 保管庫、保管庫の鍵、包み | 2 |
+| `library` | 保管庫の中身 | 製品、書類、保証 | 3 |
+| `agent` | 外部のエージェント | トークン、許可 | 4 |
+| `household` | 家族との共有 | 家族、メンバー、家族への招待 | 5 |
+| `reminder` | 期限の通知 | 通知する日 | 6 |
+
+フォルダは、その段階で要るものだけを作る。
+
+### 保管庫にまとめる
+
+製品は、必ず 1 つの**保管庫**に入る。個人のデータは「自分だけの保管庫」、家族と共有するデータは「家族の保管庫」に入れる。暗号化と MCP の許可は保管庫を単位にし、個人用と共有用で仕組みを分けない。容量だけは、ファイルを入れた人ごとに数える。そのため、書類には入れた人を記録する。
+
+## フォルダ
+
+```
+apps/
+  web/                      画面 (React の PWA)
+    src/
+      contexts/<名前>/
+        application/        端末のユースケース (登録する、鍵を開く)
+        infrastructure/     WebAuthn・IndexedDB・送信待ち・API の呼び出し
+        ui/                 画面の部品
+      app/                  起動、組み立て、画面の切り替え、Service Worker
+  worker/                   サーバー (Cloudflare Workers)
+    src/
+      contexts/<名前>/
+        application/        サーバーのユースケースと、ポート (interface)
+        infrastructure/     D1・R2・メール送信の実装
+        http/               ルートと入力の検証
+      app/                  起動、組み立て、共通のミドルウェア
+    migrations/             D1 のマイグレーション
+packages/
+  domain/src/<名前>/        業務のルール。端末とサーバーで共有する
+  crypto/src/               暗号の部品。端末とサーバーで共有する
+  contract/src/<名前>/      API の入出力の形 (zod)
+infra/                      D1 などの Terraform
+docs/
+```
+
+## 依存の向き
+
+```
+ui / http ──▶ application ──▶ packages/domain
+                   ▲               packages/crypto
+                   │ ポートを実装
+             infrastructure
+```
+
+1. `packages/domain` は何も import しない。React・Cloudflare・DB・WebCrypto を知らない
+2. `packages/crypto` は Web 標準の WebCrypto だけを使う。業務の言葉を知らない
+3. `application` は、外とのやりとりを自分で定義したポート越しに行う。D1 や IndexedDB を直接呼ばない
+4. 実装をポートにつなぐのは `app/` だけ
+5. ほかのコンテキストは、その `index.ts` が公開したものだけを使う。中のファイルを直接 import しない
+6. `apps/web` と `apps/worker` は互いを import しない。共有は `packages/contract` で行う
+
+この向きは lint で CI が確かめ、破ると落ちるようにする。
+
+### 2 つのコンテキストをまとめて書くとき
+
+登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す。相手の表は直接触らない。この形は、同時に書かないと壊れる所だけに使う。
+
+## E2EE と DDD の折り合い
+
+サーバーは暗号文しか持たないので、「製品名は空にできない」のような中身のルールをサーバーでは確かめられない。確かめる場所を分ける。
+
+| ルール | 確かめる所 |
+|---|---|
+| 中身 (名前、保証期限の計算、重なった編集のまとめ方など) | `packages/domain`。端末と、鍵が開いている間の MCP で使う |
+| 権限、容量、暗号文の形と大きさ、版 | サーバーの `application` |
+
+## 作りすぎない決まり
+
+- エンティティは、守るルールがあるものだけに作る。読むだけの画面には、形を決めた値をそのまま返す
+- ポートは、外とのやりとりがあるものだけに作る
+- イベントやメッセージの仕組みは、2 つ以上のコンテキストが同じ出来事を必要とするまで入れない
+
+## 機能を足すとき
+
+例: 製品に「修理の記録」を足す。
+
+1. `packages/domain/src/library` にルールを足す
+2. `apps/web/src/contexts/library` に、ユースケースと画面を足す
+3. サーバーは、暗号文の種類が増えないなら変えない
+
+## 使うもの
+
+| 用途 | 選んだもの |
+|---|---|
+| 画面 | React、Vite |
+| API | Hono |
+| 入力の検証 | zod |
+| パスキー | SimpleWebAuthn |
+| メールの送信 | Resend (HTTP の API を直接呼ぶ) |
+| オフライン | Service Worker (vite-plugin-pwa)、IndexedDB |
+| D1 の読み書き | Drizzle |
+| 単体・結合テスト | Vitest (サーバーは Workers の実行環境で動かす) |
+| 画面のテスト | Playwright (仮想のパスキー) |
+| デプロイ | Wrangler |
