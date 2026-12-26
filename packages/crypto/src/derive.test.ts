@@ -109,13 +109,29 @@ describe('鍵の種類', () => {
     }
   });
 
-  it('VK は、取り出せず、暗号化と復号だけに使える鍵になる', async () => {
+  it('VK は、取り出せず、鍵の導出だけに使える鍵になる', async () => {
     const key = await importVaultKey(sequence(32) as VaultKey);
     expect(key.extractable).toBe(false);
-    expect([...key.usages].sort()).toEqual(['decrypt', 'encrypt']);
-    expect(key.algorithm).toMatchObject({ name: 'AES-GCM', length: 256 });
-    await expectSameAesKey(key, toHex(sequence(32)));
+    expect([...key.usages]).toEqual(['deriveKey']);
+    expect(key.algorithm.name).toBe('HKDF');
     await expect(crypto.subtle.exportKey('raw', key)).rejects.toThrow();
+    await expect(
+      crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, new Uint8Array(1)),
+    ).rejects.toThrow();
+
+    // 導いた鍵は、VK そのものから導いたものと同じになる
+    const info = new TextEncoder().encode('test');
+    const derived = await crypto.subtle.deriveKey(
+      { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
+      key,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt'],
+    );
+    await expectSameAesKey(
+      derived,
+      toHex(await hkdfSha256(sequence(32), new Uint8Array(0), info, 32)),
+    );
     await expect(importVaultKey(sequence(16) as VaultKey)).rejects.toThrow('invalid-input');
   });
 

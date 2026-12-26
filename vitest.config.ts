@@ -1,3 +1,4 @@
+import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -6,6 +7,11 @@ export default defineConfig({
       'apps/worker',
       {
         test: { name: 'node', include: ['{tools,packages,apps/web/src}/**/*.test.ts'] },
+      },
+      // 暗号は端末とサーバーの両方で動かすので、Workers の実行環境でも同じテストを流す
+      {
+        plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-12-17' } })],
+        test: { name: 'crypto-workers', include: ['packages/crypto/src/**/*.test.ts'] },
       },
     ],
   },

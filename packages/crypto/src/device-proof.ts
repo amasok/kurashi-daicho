@@ -1,21 +1,30 @@
 import { type Bytes, encodeFields, uint32, utf8 } from './bytes.ts';
 import { CryptoError } from './error.ts';
 
-/** `unlock` は覚えた端末で「開いた」にする、`device-status` は端末が外されたかを聞く */
-export type DeviceProofPurpose = 'unlock' | 'device-status';
-
-/** 署名の対象。確かめる側は、受け取った値ではなく自分が知っている値で組み立てる */
-export interface DeviceProofStatement {
-  readonly purpose: DeviceProofPurpose;
+interface StatementBase {
   /** アカウントの ID */
   readonly account: string;
   /** 端末の ID */
   readonly device: string;
-  /** セッションの ID。トークンそのものは入れない */
-  readonly session: string;
   /** サーバーが出した使い捨ての値 (16 バイト以上) */
   readonly challenge: Bytes;
 }
+
+/** 覚えた端末で「開いた」にする */
+export interface UnlockStatement extends StatementBase {
+  readonly purpose: 'unlock';
+  /** セッションの ID。トークンそのものは入れない */
+  readonly session: string;
+}
+
+/** 端末が外されたかを聞く。セッションが切れた後にも使うので、セッションを持たない */
+export interface DeviceStatusStatement extends StatementBase {
+  readonly purpose: 'device-status';
+  readonly session?: never;
+}
+
+/** 署名の対象。確かめる側は、受け取った値ではなく自分が知っている値で組み立てる */
+export type DeviceProofStatement = UnlockStatement | DeviceStatusStatement;
 
 export interface DeviceKeyPair {
   /** 取り出せない署名鍵。このまま IndexedDB に置ける */
@@ -70,7 +79,7 @@ export function encodeStatement(statement: DeviceProofStatement): Bytes {
     utf8(statement.purpose),
     utf8(statement.account),
     utf8(statement.device),
-    utf8(statement.session),
+    ...(statement.purpose === 'unlock' ? [utf8(statement.session)] : []),
     statement.challenge,
   );
 }

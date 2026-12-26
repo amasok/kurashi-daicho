@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
   type DeviceProofStatement,
+  type DeviceStatusStatement,
   encodeStatement,
   generateDeviceKeyPair,
   signDeviceProof,
+  type UnlockStatement,
   verifyDeviceProof,
 } from './device-proof.ts';
 import { flip, hex, sequence, toHex } from './test-support.ts';
 
-const statement: DeviceProofStatement = {
+const statement: UnlockStatement = {
   purpose: 'unlock',
   account: 'account-1',
   device: 'device-1',
   session: 'session-1',
+  challenge: sequence(32),
+};
+const statusStatement: DeviceStatusStatement = {
+  purpose: 'device-status',
+  account: 'account-1',
+  device: 'device-1',
   challenge: sequence(32),
 };
 
@@ -21,6 +29,14 @@ describe('既知の値', () => {
     expect(toHex(encodeStatement(statement))).toBe(
       '00000016746f726973657473752f6465766963652d70726f6f66000000040000000100000006756e6c6f636b' +
         '000000096163636f756e742d31000000086465766963652d310000000973657373696f6e2d31' +
+        '00000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f',
+    );
+  });
+
+  it('端末の状態を聞く署名の対象には、セッションの項目がない', () => {
+    expect(toHex(encodeStatement(statusStatement))).toBe(
+      '00000016746f726973657473752f6465766963652d70726f6f6600000004000000010000000d6465766963652d737461747573' +
+        '000000096163636f756e742d31000000086465766963652d31' +
         '00000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f',
     );
   });
@@ -55,7 +71,7 @@ describe('端末の署名鍵', () => {
     expect(await verifyDeviceProof(publicKey, statement, signature)).toBe(true);
 
     const others: DeviceProofStatement[] = [
-      { ...statement, purpose: 'device-status' },
+      statusStatement,
       { ...statement, account: 'account-2' },
       { ...statement, device: 'device-2' },
       { ...statement, session: 'session-2' },
@@ -66,6 +82,24 @@ describe('端末の署名鍵', () => {
     for (const other of others) {
       expect(await verifyDeviceProof(publicKey, other, signature)).toBe(false);
     }
+  });
+
+  it('端末の状態を聞く署名では、開けない', async () => {
+    const { privateKey, publicKey } = await generateDeviceKeyPair();
+    const signature = await signDeviceProof(privateKey, statusStatement);
+    expect(await verifyDeviceProof(publicKey, statusStatement, signature)).toBe(true);
+    expect(await verifyDeviceProof(publicKey, statement, signature)).toBe(false);
+  });
+
+  it('セッションの有無の取り違えは、型で断る', () => {
+    const { account, device, challenge } = statusStatement;
+    const misuse: DeviceProofStatement[] = [
+      // @ts-expect-error 開くときは、セッションが要る
+      { purpose: 'unlock', account, device, challenge },
+      // @ts-expect-error 状態を聞くときは、セッションを持てない
+      { purpose: 'device-status', account, device, challenge, session: 'session-1' },
+    ];
+    expect(misuse).toHaveLength(2);
   });
 
   it('別の端末の鍵と、改ざんした署名を断る', async () => {

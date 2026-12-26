@@ -9,10 +9,11 @@ export {
 } from './derive.ts';
 export {
   type DeviceKeyPair,
-  type DeviceProofPurpose,
   type DeviceProofStatement,
+  type DeviceStatusStatement,
   generateDeviceKeyPair,
   signDeviceProof,
+  type UnlockStatement,
   verifyDeviceProof,
 } from './device-proof.ts';
 export { CryptoError, type CryptoErrorCode } from './error.ts';
