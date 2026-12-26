@@ -44,7 +44,7 @@ async function requestReset(browser: Browser, page: Page, email: string) {
 test('7 日待って作り直し、見つかった復旧キーで元に戻す', async ({ browser, page }) => {
   const email = 'e2e-60@example.com';
   const { recoveryKey, accountId, other, code } = await requestReset(browser, page, email);
-  await ageReset(accountId, 7);
+  await ageReset(other, accountId, 7);
   await other.reload();
   await press(other, 'どちらもなくしたとき');
   await expect(heading(other, '作り直せます')).toBeVisible();
@@ -87,7 +87,7 @@ test('7 日待って作り直し、見つかった復旧キーで元に戻す', 
 test('作り直した後、新しい端末からも、前のアカウントを選んで開ける', async ({ browser, page }) => {
   const email = 'e2e-61@example.com';
   const { recoveryKey, accountId, other, code } = await requestReset(browser, page, email);
-  await ageReset(accountId, 8);
+  await ageReset(other, accountId, 8);
   await other.reload();
   await press(other, 'どちらもなくしたとき');
   await press(other, '作り直しを始める');
@@ -109,7 +109,7 @@ test('作り直した後、新しい端末からも、前のアカウントを�
 
 test('使い続けている人がいれば、申し込みは取り消される', async ({ browser, page }) => {
   const { accountId, other } = await requestReset(browser, page, 'e2e-62@example.com');
-  await ageReset(accountId, 7);
+  await ageReset(other, accountId, 7);
   await page.goto('/');
   await expect(page.getByText('作り直しの申し込みを取り消しました')).toBeVisible();
   await page.getByRole('link', { name: 'くわしく' }).click();

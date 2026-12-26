@@ -84,7 +84,7 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
               void identity.selectAccount(account.accountId);
             }}
           >
-            {nameOf(account)}を開く
+            {nameOf(account, view.others)}を開く
           </button>
         ))}
         {view.canReset && (
@@ -114,10 +114,13 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
   );
 }
 
-function nameOf({ detached }: OpenableAccount): string {
+/** 作り直しを重ねていて同じ名前が並ぶときだけ、消える日で見分ける */
+function nameOf({ detached }: OpenableAccount, all: readonly OpenableAccount[]): string {
   if (!detached) return 'いまのアカウント';
-  const name = detached.reason === 'reset' ? '作り直す前' : '作り直したほう';
-  return `${name}のアカウント (${dateOf(detached.deletedAt)}まで) `;
+  const { reason, deletedAt } = detached;
+  const name = reason === 'reset' ? '作り直す前のアカウント' : '作り直したほうのアカウント';
+  const alone = all.filter((other) => other.detached?.reason === reason).length === 1;
+  return alone ? name : `${name} (${dateOf(deletedAt)}まで) `;
 }
 
 /** 鍵を開く手段。パスキーがあれば、先に勧める */
