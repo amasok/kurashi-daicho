@@ -17,6 +17,8 @@
 
 `develop` やリリース用のブランチは作らない。
 
+3 と 4 は `.github/workflows/release.yml` が行う。CI が通った後に出し、`/api/health` が新しい版を返すまで確かめる。
+
 ## 決まり
 
 - **できていない機能**: 画面と API の両方をスイッチの裏に置いて `main` に入れる。既定は切。出し終わったらスイッチを消す
@@ -44,4 +46,22 @@
 - 本番の Environment は、`v*` のタグからだけ使え、運営者の承認を必須にする。`v*` のタグは、運営者だけが作れる
 - CI で使う外部の Action は、コミットの SHA で固定する
 - Terraform の plan と apply は CI で行わない。出力に ID などが出るため
-- Wrangler の出力に接続先の ID や URL が出ないかを、段階 2-1 で確かめる。D1 の ID は設定ファイルに書かず、デプロイのときに渡す
+- D1 の ID は設定ファイルに書かず、デプロイのときに渡す
+- アカウントの ID も秘密の値として渡し、ログに出ても伏せられるようにする。Wrangler の `--dry-run` の出力に ID は出ない。実際に出したときのログは、はじめの 1 回で確かめる
+- 秘密の値は、デプロイの手順 1 つにだけ渡す。依存のパッケージの install スクリプトは `.npmrc` で止める
+
+## はじめの設定
+
+GitHub:
+
+1. Environment `development` を作り、使えるブランチを `main` だけにする
+2. Environment `production` を作り、使えるタグを `v*` だけにし、運営者の承認を必須にする
+3. それぞれに、秘密の値 `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` を置く。リポジトリ全体の秘密の値にはしない
+4. ruleset で、`v*` のタグを作る・動かす・消すのを運営者だけにする。`main` には CI の `check` を必須にする
+5. リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。それまではデプロイだけを飛ばす
+
+Cloudflare:
+
+- API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。独自ドメインは Worker ごとの権限に対応していないとも書かれているので、絞って出せなければ Workers 全体の Editor にする。どちらにも、`kounoco.net` だけの Workers Routes の書き込みを付ける
+- HTTP で来た要求を HTTPS に送るのは、ゾーンの「Always Use HTTPS」で行う
+- ゾーンの設定で、HTML やスクリプトを書き換える機能 (Email Obfuscation、Web Analytics の自動挿入、Rocket Loader など) を切る。Service Worker は中身のハッシュを確かめてから端末に置くので、書き換わると新しい版が入らなくなる

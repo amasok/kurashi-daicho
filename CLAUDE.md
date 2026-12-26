@@ -11,3 +11,11 @@
 ## 設計
 
 - 方針は `docs/design.md`。変えるときは、コードと同じ PR で直す
+
+## よく使うコマンド
+
+- 確かめる: `npm run format:check && npm run typecheck && npm run lint && npm run build && npm test`
+- 画面のテスト: `npm run test:e2e` (中で build する)
+- 1 つだけ: `npx vitest run --project worker`、`npx playwright test e2e/offline.spec.ts`
+- 依存の向き: `npm run lint:deps`。規則は `.dependency-cruiser.mjs`、違反の見本は `tools/boundaries/`
+- デプロイは CI だけが行う。手元から `wrangler deploy` をしない

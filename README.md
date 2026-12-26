@@ -9,6 +9,34 @@ AI のエージェントに「これ買ったから登録しといて」と頼�
 - 設計: [docs/design.md](docs/design.md)
 - 公開先 (予定): https://torisetsu.kounoco.net
 
+## 動かし方
+
+Node.js は `.node-version` の版を使う。
+
+```sh
+npm ci
+npm run build        # 画面を apps/web/dist に作る
+npm run dev:worker   # http://localhost:8787 (本番と同じ配り方。画面は build したもの)
+npm run dev:web      # http://localhost:5173 (画面を直しながら見る。API は dev:worker に渡す)
+```
+
+`dev:web` では Service Worker を動かさない。オフラインや更新を見るときは、`build` してから `dev:worker` で開く。
+
+## テスト
+
+```sh
+npm run format:check   # 整形。直すときは npm run format
+npm run typecheck      # 型
+npm run lint           # ESLint と、依存の向き
+npm test               # 単体・結合 (サーバーは Workers の実行環境で動く)
+npx playwright install chromium   # はじめの 1 回だけ
+npm run test:e2e       # 画面 (オフラインでの起動、更新、ヘッダ)
+```
+
+アイコンは `apps/web/public/icon.svg` を直し、`npm run icons` で PNG を作り直す。
+
+出し方は [docs/release.md](docs/release.md)。
+
 ## ライセンス
 
 MIT

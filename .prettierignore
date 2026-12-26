@@ -1,0 +1,10 @@
+package-lock.json
+worker-configuration.d.ts
+*.tsbuildinfo
+dist
+.wrangler
+.worktrees
+playwright-report
+test-results
+# 日本語の表の幅を崩すので、文書は対象にしない
+*.md

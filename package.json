@@ -1,0 +1,39 @@
+{
+  "name": "torisetsu",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^26.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @torisetsu/web",
+    "dev:worker": "npm run dev -w @torisetsu/worker",
+    "build": "npm run build -w @torisetsu/web",
+    "typegen": "npm run typegen -w @torisetsu/worker",
+    "typecheck": "npm run typegen && npm run typecheck --workspaces && tsc -p tsconfig.json",
+    "lint": "npm run typegen && eslint . && npm run lint:deps",
+    "lint:deps": "depcruise --config .dependency-cruiser.mjs apps packages",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "icons": "node tools/icons/generate.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

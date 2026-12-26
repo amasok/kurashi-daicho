@@ -1,0 +1,97 @@
+:root {
+  --ink: #1d2f8a;
+  --marker: #ffd02e;
+  --paper: #ffffff;
+  color-scheme: light;
+  font-family:
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', Meiryo, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.cover {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.cover-title {
+  margin: 0;
+  font-size: clamp(3rem, 16vw, 6rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+
+.cover-status {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  background: var(--marker);
+}
+
+.version {
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.update {
+  position: fixed;
+  right: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 0.5rem;
+}
+
+.update p {
+  margin: 0;
+}
+
+.update button {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--marker);
+  border: 0;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.update button:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: 2px;
+}
