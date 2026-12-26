@@ -34,11 +34,21 @@ export function respondToChange<E extends IdentityEnv>(
   refusal: ErrorResponse['error'] = 'proof_rejected',
 ) {
   if (!notice) return fail(c, 403, refusal);
-  const { identity, reportMailFailure }: IdentityVariables = c.var;
-  c.executionCtx.waitUntil(
-    afterResponse(() => sendNotice(identity, notice)).catch(reportMailFailure),
-  );
+  sendAfterResponse(c, [notice]);
   return c.body(null, 204);
+}
+
+/** 書き終えた知らせを、応答の後に送る */
+export function sendAfterResponse<E extends IdentityEnv>(
+  c: Context<E>,
+  notices: readonly Notice[],
+) {
+  const { identity, reportMailFailure }: IdentityVariables = c.var;
+  for (const notice of notices) {
+    c.executionCtx.waitUntil(
+      afterResponse(() => sendNotice(identity, notice)).catch(reportMailFailure),
+    );
+  }
 }
 
 /** セッションがなければ 401、あっても状態が合わなければ 403 */

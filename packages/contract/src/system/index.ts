@@ -30,6 +30,8 @@ export const errorResponseSchema = z.strictObject({
     // パスキーで入れない・足せない。知らないパスキーなのか、無効なのかなどは返さない
     'passkey_rejected',
     'already_registered',
+    // 作り直しを申し込めない・確定できない。待つ間・取り消した・期限切れなど
+    'reset_refused',
     'internal_error',
   ]),
 });

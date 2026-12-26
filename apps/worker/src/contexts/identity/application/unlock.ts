@@ -1,7 +1,8 @@
 import { hashAuthKey, toAuthKey, verifyDeviceProof } from '@torisetsu/crypto';
 import { issueChallenge } from './challenge.ts';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
-import type { Device, IdentityDependencies, OpenProof } from './ports.ts';
+import { newNotice } from './notice.ts';
+import type { Device, IdentityDependencies, Notice, OpenProof } from './ports.ts';
 import {
   type IssuedSession,
   issueOpenSession,
@@ -22,12 +23,18 @@ export function issueUnlockChallenge(
   return issueChallenge(deps, { purpose: 'unlock', sessionId: session.id });
 }
 
+/** 開いたセッションと、本人に送る知らせ */
+export interface Unlocked {
+  readonly issued: IssuedSession<OpenSession>;
+  readonly notices: readonly Notice[];
+}
+
 /** 覚えた端末の署名で開く */
 export async function unlockWithDevice(
   deps: Pick<IdentityDependencies, 'challenges' | 'devices' | 'sessions' | 'now'>,
   session: KeyPendingSession,
   { deviceId, challenge, signature }: SignedChallenge,
-): Promise<IssuedSession<OpenSession> | undefined> {
+): Promise<Unlocked | undefined> {
   const use = { purpose: 'unlock', sessionId: session.id } as const;
   if (!(await deps.challenges.consume(challenge, use, deps.now()))) return undefined;
   const device = await deps.devices.find(session.accountId, deviceId);
@@ -51,7 +58,7 @@ export async function unlockWithAuthKey(
   deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
   session: KeyPendingSession,
   input: { authKey: string; device: Device | null },
-): Promise<IssuedSession<OpenSession> | undefined> {
+): Promise<Unlocked | undefined> {
   return open(deps, session, input.device?.id ?? null, {
     kind: 'auth-key',
     authKeyHash: await hashOf(input.authKey),
@@ -69,10 +76,21 @@ async function open(
   pending: KeyPendingSession,
   deviceId: string | null,
   proof: OpenProof,
-): Promise<IssuedSession<OpenSession> | undefined> {
+): Promise<Unlocked | undefined> {
   const at = now();
-  const issued = await issueOpenSession(pending.accountId, deviceId, at);
-  return (await sessions.open(issued.session, pending, proof, at)) ? issued : undefined;
+  const { accountId } = pending;
+  const issued = await issueOpenSession(accountId, deviceId, at);
+  const notices = await sessions.open(
+    issued.session,
+    pending,
+    proof,
+    {
+      deviceAdded: newNotice('device-added', accountId, at),
+      resetCancelled: newNotice('reset-cancelled', accountId, at),
+    },
+    at,
+  );
+  return notices && { issued, notices };
 }
 
 /** セッションが切れた後にも使うので、だれでも受け取れる */

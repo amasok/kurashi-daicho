@@ -1,6 +1,7 @@
 import { SESSION_LIFETIME, type SessionState } from '@torisetsu/domain/identity';
 import { hashToken, randomToken } from './encoding.ts';
-import type { IdentityDependencies } from './ports.ts';
+import { newNotice } from './notice.ts';
+import type { IdentityDependencies, Notice } from './ports.ts';
 
 interface SessionBase {
   /** トークンとは無関係の乱数。端末の署名の対象に入れる */
@@ -18,6 +19,8 @@ export interface RegistrationSession extends SessionBase {
 export interface KeyPendingSession extends SessionBase {
   readonly state: 'key-pending';
   readonly accountId: string;
+  /** だれかを確かめた手段。作り直しの申し込みと確定は、メールのコードで入ったときだけできる */
+  readonly verifiedBy: 'email-code' | 'passkey';
 }
 
 export interface OpenSession extends SessionBase {
@@ -42,11 +45,22 @@ export function hasState<State extends SessionState>(
   return session !== undefined && (states as SessionState[]).includes(session.state);
 }
 
+/**
+ * セッションを確かめる。鍵を開いた人が使っているアカウントの作り直しは、ここで取り消す。
+ * 「開いた」要求のすべてに効かせるため、API の入口からだけ呼ぶ。取り消せなければ要求も失敗させる。
+ */
 export async function authenticate(
-  { sessions, now }: Pick<IdentityDependencies, 'sessions' | 'now'>,
+  { sessions, resets, now }: Pick<IdentityDependencies, 'sessions' | 'resets' | 'now'>,
   token: string | undefined,
-): Promise<Session | undefined> {
-  return token === undefined ? undefined : sessions.find(await hashToken(token), now());
+): Promise<{ session?: Session; notice?: Notice }> {
+  if (token === undefined) return {};
+  const at = now();
+  const found = await sessions.find(await hashToken(token), at);
+  if (!found) return {};
+  const { session, resetPending } = found;
+  if (session.state !== 'open' || !resetPending) return { session };
+  const notice = newNotice('reset-cancelled', session.accountId, at);
+  return (await resets.cancel(notice)) ? { session, notice } : { session };
 }
 
 export async function logOut(
@@ -66,10 +80,11 @@ export async function issueRegistrationSession(
 
 export async function issueKeyPendingSession(
   accountId: string,
+  verifiedBy: KeyPendingSession['verifiedBy'],
   now: number,
 ): Promise<IssuedSession<KeyPendingSession>> {
   const { token, base } = await issue(now + SESSION_LIFETIME.keyPending);
-  return { token, session: { ...base, state: 'key-pending', accountId } };
+  return { token, session: { ...base, state: 'key-pending', accountId, verifiedBy } };
 }
 
 export async function issueOpenSession(

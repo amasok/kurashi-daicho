@@ -6,6 +6,7 @@ import { localMailer, resendMailer } from '../contexts/identity/infrastructure/m
 import { noticeStore } from '../contexts/identity/infrastructure/notice-store.ts';
 import { passkeyStore } from '../contexts/identity/infrastructure/passkey-store.ts';
 import { passkeyVerifier } from '../contexts/identity/infrastructure/passkey-verifier.ts';
+import { resetStore } from '../contexts/identity/infrastructure/reset-store.ts';
 import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
 import { readAllowlist, readEmailKeys, readEmailLimits, readPasskeySettings } from './settings.ts';
 
@@ -28,6 +29,7 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),
     notices: noticeStore(DB, limits),
+    resets: resetStore(DB),
     now,
   };
 }

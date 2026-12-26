@@ -1,4 +1,4 @@
-import type { EmailAddress } from '@torisetsu/domain/identity';
+import type { DetachReason, EmailAddress, ResetRequest } from '@torisetsu/domain/identity';
 import type { KeyPendingSession, OpenSession, Session } from './session.ts';
 
 /** サーバーの鍵で守る値。鍵は用途ごとに別のものを使う */
@@ -66,9 +66,40 @@ export interface AccountSummary {
   readonly authKeyHash: string;
 }
 
+/** 切り離したアカウント */
+export interface Detachment {
+  readonly reason: DetachReason;
+  readonly detachedAt: number;
+}
+
+export interface OpenableAccount {
+  readonly id: string;
+  readonly detachment: Detachment | null;
+}
+
+/** 切り離しと作り直しの様子 */
+export interface AccountRecord {
+  readonly detachment: Detachment | null;
+  /** 同じアドレスで、付け戻せるアカウントのうち、いちばん後に切り離したものの日時 */
+  readonly previousDetachedAt: number | null;
+  readonly reset: ResetRequest | undefined;
+}
+
 export interface AccountStore {
+  /** 切り離したものは返さない */
   findByEmail(emailHmac: string): Promise<AccountSummary | undefined>;
   findEmail(accountId: string): Promise<EncryptedEmail | undefined>;
+  findRecord(accountId: string, now: number): Promise<AccountRecord | undefined>;
+  /**
+   * 鍵待ちの人が、鍵を開けばよいアカウント。メールのコードで入った人には、同じアドレスの
+   * 切り離したものも返す。パスキーで入った人には、そのパスキーの持ち主だけを返す。
+   */
+  listOpenable(session: KeyPendingSession, now: number): Promise<OpenableAccount[]>;
+  /**
+   * 作り直しで切り離されたアカウントに、アドレスを付け戻す。いまアドレスを持っているほうは、
+   * 奪い返せないように切り離す。付け戻せなければ、何も変えずに false を返す。
+   */
+  restore(change: KeyChange): Promise<boolean>;
   /** いまの版の復旧キーで包んだ AK */
   findRecoveryKeyWrap(
     accountId: string,
@@ -124,20 +155,30 @@ export interface DeviceStore {
 }
 
 export interface SessionStore {
-  /** 期限切れ、無効にしたアカウント、外した端末のセッションは返さない */
-  find(tokenHash: string, now: number): Promise<Session | undefined>;
+  /**
+   * 期限切れ、無効にしたアカウント、残す日数を過ぎたアカウント、外した端末のセッションは返さない。
+   * `resetPending` は、そのアカウントの作り直しが申し込まれているか。
+   */
+  find(
+    tokenHash: string,
+    now: number,
+  ): Promise<{ session: Session; resetPending: boolean } | undefined>;
+  /** 鍵待ちのセッションの相手を、同じアドレスの別のアカウントに替える (`listOpenable` のもの) */
+  selectAccount(session: KeyPendingSession, accountId: string, now: number): Promise<boolean>;
   /** 新しいセッションを置き、前のものを消す */
   start(session: Session, previousTokenHash: string | undefined): Promise<void>;
   /**
    * 鍵待ちのセッションを、開いたものに替える。鍵待ちのセッションが続いていること、アカウントが
-   * 有効なこと、証しが合うことを、書く文の条件で確かめる。書けなかったら false を返す。
+   * 有効なこと、証しが合うことを、書く文の条件で確かめる。書けなかったら undefined を返す。
+   * 作り直しが申し込まれていれば、取り消す。書いた知らせだけを返す。
    */
   open(
     session: OpenSession,
     pending: KeyPendingSession,
     proof: OpenProof,
+    notices: { readonly deviceAdded: Notice; readonly resetCancelled: Notice },
     now: number,
-  ): Promise<boolean>;
+  ): Promise<Notice[] | undefined>;
   /** 同じ端末のセッションも、まとめて消す */
   end(tokenHash: string): Promise<void>;
   /** 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消す */
@@ -234,6 +275,7 @@ export interface PasskeyStore {
     passkey: { id: string; publicKey: string },
     newSignCount: number,
     previousTokenHash: string | undefined,
+    now: number,
   ): Promise<boolean>;
 }
 
@@ -243,6 +285,11 @@ export const NOTICE_KINDS = [
   'recovery-key-replaced',
   'device-removed',
   'other-sessions-ended',
+  'device-added',
+  'reset-requested',
+  'reset-cancelled',
+  'account-reset',
+  'account-restored',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -262,6 +309,17 @@ export interface NoticeStore {
   /** 送る枠を 1 つ取る。アドレスごとの数と、コードの全体の数には入れない */
   reserveSend(now: number): Promise<boolean>;
   remove(id: string): Promise<void>;
+  /** 送れた知らせを消す。作り直しの申し込みの知らせなら、待つ日数を数え始める */
+  markSent(notice: Notice, now: number): Promise<void>;
+}
+
+/** 作り直しの申し込み。日時の条件は domain の `resetPhase` と同じで、書く文の中で確かめる */
+export interface ResetStore {
+  find(accountId: string): Promise<ResetRequest | undefined>;
+  /** メールのコードで入った鍵待ちのセッションから申し込む。日時は知らせと同じにする */
+  request(session: KeyPendingSession, notice: Notice): Promise<boolean>;
+  /** 申し込まれていれば取り消し、知らせを書く */
+  cancel(notice: Notice): Promise<boolean>;
 }
 
 export interface IdentityDependencies {
@@ -276,5 +334,6 @@ export interface IdentityDependencies {
   readonly passkeys: PasskeyStore;
   readonly passkeyVerifier: PasskeyVerifier;
   readonly notices: NoticeStore;
+  readonly resets: ResetStore;
   readonly now: () => number;
 }

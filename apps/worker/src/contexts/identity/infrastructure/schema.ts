@@ -12,6 +12,17 @@ export const accounts = sqliteTable('accounts', {
   registrationId: text('registration_id').notNull(),
   createdAt: integer('created_at').notNull(),
   disabledAt: integer('disabled_at'),
+  detachedAt: integer('detached_at'),
+  detachedBy: text('detached_by', { enum: ['reset', 'restore'] }),
+  counterpartId: text('counterpart_id'),
+});
+
+export const resets = sqliteTable('resets', {
+  accountId: text('account_id').primaryKey(),
+  requestedAt: integer('requested_at').notNull(),
+  notifiedAt: integer('notified_at'),
+  cancelledAt: integer('cancelled_at'),
+  blockedUntil: integer('blocked_until'),
 });
 
 export const recoveryKeys = sqliteTable(

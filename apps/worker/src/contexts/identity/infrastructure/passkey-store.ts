@@ -1,7 +1,8 @@
 import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
-import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { PasskeyStore } from '../application/ports.ts';
+import { usable } from './account-conditions.ts';
 import { keyChange } from './key-change.ts';
 import { accounts, passkeys, sessions } from './schema.ts';
 
@@ -67,7 +68,7 @@ export function passkeyStore(d1: D1Database): PasskeyStore {
       return noticed.length === 1;
     },
 
-    async logIn(session, passkey, newSignCount, previousTokenHash) {
+    async logIn(session, passkey, newSignCount, previousTokenHash, now) {
       const started = sql`EXISTS (SELECT 1 FROM sessions AS started WHERE started.token_hash = ${session.tokenHash})`;
       const [rows] = await db.batch([
         db
@@ -77,7 +78,7 @@ export function passkeyStore(d1: D1Database): PasskeyStore {
               eq(passkeys.id, passkey.id),
               eq(passkeys.accountId, session.accountId),
               eq(passkeys.publicKey, passkey.publicKey),
-              isNull(accounts.disabledAt),
+              usable(now),
               // 同じ回数の応答が並行して届いても、1 つだけを通す
               or(
                 sql`${passkeys.signCount} < ${newSignCount}`,

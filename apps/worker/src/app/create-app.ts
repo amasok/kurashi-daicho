@@ -7,7 +7,7 @@ import { Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { authenticate } from '../contexts/identity/application/session.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
-import type { IdentityVariables } from '../contexts/identity/http/env.ts';
+import { type IdentityVariables, sendAfterResponse } from '../contexts/identity/http/env.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
@@ -15,7 +15,7 @@ import { apiHeaders } from './api-headers.ts';
 import { identityDependencies } from './dependencies.ts';
 import { limitBody, limitRate, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
-import { register } from './registration.ts';
+import { confirmReset, register } from './registration.ts';
 
 interface AppEnv {
   Bindings: Env;
@@ -46,7 +46,9 @@ export function createApp(now: () => number = Date.now) {
     c.set('identity', identityDependencies(c.env, now));
     c.set('vaults', vaultStore(c.env.DB));
     c.set('reportMailFailure', logMailFailure);
-    c.set('session', await authenticate(c.var.identity, sessionToken(c)));
+    const { session, notice } = await authenticate(c.var.identity, sessionToken(c));
+    c.set('session', session);
+    if (notice) sendAfterResponse(c, [notice]);
     return next();
   });
 
@@ -58,12 +60,18 @@ export function createApp(now: () => number = Date.now) {
   ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }
-  for (const path of ['/api/identity/*', '/api/vault/*', '/api/registration']) {
+  for (const path of [
+    '/api/identity/*',
+    '/api/vault/*',
+    '/api/registration',
+    '/api/registration/reset',
+  ]) {
     app.use(path, limitRate('API_LIMITER'), wire);
   }
   app.route('/api/identity', identityRoutes());
   app.route('/api/vault', vaultRoutes());
   app.post('/api/registration', register);
+  app.post('/api/registration/reset', confirmReset);
 
   app.notFound((c) => c.json<ErrorResponse>({ error: 'not_found' }, 404));
 

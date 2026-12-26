@@ -1,17 +1,25 @@
-import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import { FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
-import type { AccountStore, DeviceStore } from '../application/ports.ts';
+import { alias } from 'drizzle-orm/sqlite-core';
+import { DETACHED_LIFETIME, FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
+import type { AccountStore, Detachment, DeviceStore } from '../application/ports.ts';
 import type { PreparedRegistration } from '../application/register.ts';
-import { keyChange } from './key-change.ts';
-import { accounts, devices, recoveryKeys, sessions } from './schema.ts';
+import type { PreparedReset } from '../application/reset.ts';
+import type { RegistrationSession } from '../application/session.ts';
+import { usable } from './account-conditions.ts';
+import { keyChange, recordNotice } from './key-change.ts';
+import { resetConfirmable, verifiedByEmail } from './reset-store.ts';
+import { accounts, devices, recoveryKeys, resets, sessions } from './schema.ts';
 
 export function accountStore(d1: D1Database): AccountStore {
   const db = drizzle(d1);
   return {
     async findByEmail(emailHmac) {
-      const [account] = await db.select().from(accounts).where(eq(accounts.emailHmac, emailHmac));
+      const [account] = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.emailHmac, emailHmac), isNull(accounts.detachedAt)));
       return (
         account && {
           id: account.id,
@@ -20,6 +28,92 @@ export function accountStore(d1: D1Database): AccountStore {
           authKeyHash: account.authKeyHash,
         }
       );
+    },
+
+    async findRecord(accountId, now) {
+      const previous = alias(accounts, 'previous');
+      const [found] = await db
+        .select({
+          reason: accounts.detachedBy,
+          detachedAt: accounts.detachedAt,
+          reset: resets,
+          previousDetachedAt: sql<
+            number | null
+          >`(SELECT max(${previous.detachedAt}) FROM ${accounts} AS previous WHERE ${and(
+            eq(previous.emailHmac, accounts.emailHmac),
+            eq(previous.detachedBy, 'reset'),
+            isNull(previous.disabledAt),
+            gt(previous.detachedAt, now - DETACHED_LIFETIME),
+          )})`,
+        })
+        .from(accounts)
+        .leftJoin(resets, eq(resets.accountId, accounts.id))
+        .where(eq(accounts.id, accountId));
+      return (
+        found && {
+          detachment: toDetachment(found),
+          previousDetachedAt: found.previousDetachedAt,
+          reset: found.reset ?? undefined,
+        }
+      );
+    },
+
+    async listOpenable({ accountId, verifiedBy }, now) {
+      const found = await db
+        .select({
+          id: accounts.id,
+          reason: accounts.detachedBy,
+          detachedAt: accounts.detachedAt,
+        })
+        .from(accounts)
+        .where(
+          and(
+            verifiedBy === 'email-code'
+              ? sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`
+              : eq(accounts.id, accountId),
+            usable(now),
+          ),
+        )
+        // 切り離していないものを先に、あとは新しく切り離した順
+        .orderBy(sql`${accounts.detachedAt} DESC NULLS FIRST`, accounts.id);
+      return found.map((account) => ({ id: account.id, detachment: toDetachment(account) }));
+    },
+
+    async restore(change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        // いまのアカウントを運営者が無効にしていたら、それを避ける道にしない
+        sql`${accounts.detachedBy} = 'reset' AND NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL AND attached.disabled_at IS NOT NULL)`,
+      );
+      const sameEmail = sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`;
+      const [noticed] = await db.batch([
+        record,
+        // 作り直しを重ねていたら、間のアカウントからも奪い返せないようにする
+        db
+          .update(accounts)
+          .set({ detachedBy: 'restore' })
+          .where(
+            and(
+              sameEmail,
+              eq(accounts.detachedBy, 'reset'),
+              ne(accounts.id, accountId),
+              sql`${accounts.createdAt} >= (SELECT detached_at FROM accounts AS own WHERE own.id = ${accountId})`,
+              recorded,
+            ),
+          ),
+        // アドレスは切り離していないものの中で一意なので、先に外す
+        db
+          .update(accounts)
+          .set({ detachedAt: change.now, detachedBy: 'restore', counterpartId: accountId })
+          .where(and(sameEmail, isNull(accounts.detachedAt), recorded)),
+        db
+          .update(accounts)
+          .set({ detachedAt: null, detachedBy: null, counterpartId: null })
+          .where(and(eq(accounts.id, accountId), recorded)),
+      ]);
+      return noticed.length === 1;
     },
 
     async findEmail(accountId) {
@@ -130,26 +224,75 @@ export function deviceStore(d1: D1Database): DeviceStore {
   };
 }
 
+type Statements = [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]];
+
 /**
  * 登録で identity の表に書く文。ほかのコンテキストの文と 1 つの batch で流す (docs/architecture.md)。
  * 登録用のセッションが切れていればアカウントの行ができず、続く文が外部キーで失敗して、全体が戻る。
  */
 export function registrationStatements(
   d1: D1Database,
-  registration: PreparedRegistration,
-): [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] {
+  registration: PreparedRegistration<RegistrationSession>,
+): Statements {
+  const { createdAt, emailHmac, verifiedBy } = registration;
+  return newAccountStatements(
+    drizzle(d1),
+    registration,
+    sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${and(
+      eq(sessions.tokenHash, verifiedBy.tokenHash),
+      eq(sessions.state, 'registration'),
+      eq(sessions.emailHmac, emailHmac),
+      gt(sessions.expiresAt, createdAt),
+    )})`,
+  );
+}
+
+/**
+ * 作り直しの確定で identity の表に書く文。前のアカウントを切り離し、同じアドレスで登録する。
+ * 申し込みが取り消されているか、日数の外なら、登録と同じように全体が戻る。
+ */
+export function resetStatements(
+  d1: D1Database,
+  { registration, notice }: PreparedReset,
+): Statements {
   const db = drizzle(d1);
-  const { accountId, createdAt, device, verifiedBy, issued } = registration;
+  const { accountId, createdAt, emailHmac, verifiedBy } = registration;
+  const previousId = verifiedBy.accountId;
+  const { record, recorded } = recordNotice(
+    db,
+    notice,
+    sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} JOIN ${resets} ON ${resets.accountId} = ${accounts.id}`,
+    and(
+      verifiedByEmail(verifiedBy, createdAt),
+      eq(accounts.emailHmac, emailHmac),
+      isNull(accounts.disabledAt),
+      isNull(accounts.detachedAt),
+      resetConfirmable(createdAt),
+    ),
+  );
+  return [
+    record,
+    db
+      .update(accounts)
+      .set({ detachedAt: createdAt, detachedBy: 'reset', counterpartId: accountId })
+      .where(and(eq(accounts.id, previousId), recorded)),
+    db.delete(resets).where(and(eq(resets.accountId, previousId), recorded)),
+    ...newAccountStatements(db, registration, recorded),
+  ];
+}
+
+/** @param allowed 成り立たなければアカウントの行ができず、続く文が外部キーで失敗する */
+function newAccountStatements(
+  db: ReturnType<typeof drizzle>,
+  registration: PreparedRegistration,
+  allowed: SQL,
+): Statements {
+  const { accountId, createdAt, device, email, issued } = registration;
   return [
     db
       .insert(accounts)
       .select(
-        sql`SELECT ${accountId}, ${sessions.emailHmac}, ${registration.email.ciphertext}, ${registration.email.keyVersion}, ${registration.authKeyHash}, ${registration.registrationId}, ${createdAt}, NULL FROM ${sessions} WHERE ${and(
-          eq(sessions.tokenHash, verifiedBy.tokenHash),
-          eq(sessions.state, 'registration'),
-          eq(sessions.emailHmac, registration.emailHmac),
-          sql`${sessions.expiresAt} > ${createdAt}`,
-        )}`,
+        sql`SELECT ${accountId}, ${registration.emailHmac}, ${email.ciphertext}, ${email.keyVersion}, ${registration.authKeyHash}, ${registration.registrationId}, ${createdAt}, NULL, NULL, NULL, NULL WHERE ${allowed}`,
       ),
     db.insert(recoveryKeys).values({
       accountId,
@@ -162,4 +305,14 @@ export function registrationStatements(
       : []),
     db.insert(sessions).values(issued.session),
   ];
+}
+
+function toDetachment({
+  reason,
+  detachedAt,
+}: {
+  reason: Detachment['reason'] | null;
+  detachedAt: number | null;
+}): Detachment | null {
+  return reason === null || detachedAt === null ? null : { reason, detachedAt };
 }

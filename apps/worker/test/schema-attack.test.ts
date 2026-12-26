@@ -55,7 +55,8 @@ describe('schema.ts とマイグレーション', () => {
 
 describe('制約', () => {
   const run = (statement: string) => env.DB.prepare(statement).run();
-  const account = () => run("INSERT INTO accounts VALUES ('a', 'h', 'c', 1, 'k', 'r', 0, NULL)");
+  const account = () =>
+    run("INSERT INTO accounts VALUES ('a', 'h', 'c', 1, 'k', 'r', 0, NULL, NULL, NULL, NULL)");
 
   it.each([
     ["'registration', NULL, NULL, NULL"],
@@ -77,7 +78,11 @@ describe('制約', () => {
   });
 
   it.each([
-    "INSERT INTO accounts VALUES ('b', 'h', 'c', 1, 'k', 'r', 0, NULL)",
+    "INSERT INTO accounts VALUES ('b', 'h', 'c', 1, 'k', 'r', 0, NULL, NULL, NULL, NULL)",
+    "INSERT INTO accounts VALUES ('b', 'x', 'c', 1, 'k', 'r', 0, NULL, 1, NULL, NULL)",
+    "INSERT INTO accounts VALUES ('b', 'x', 'c', 1, 'k', 'r', 0, NULL, NULL, 'reset', NULL)",
+    "INSERT INTO resets VALUES ('missing', 0, NULL, NULL, NULL)",
+    "INSERT INTO resets VALUES ('a', 0, NULL, 1, NULL)",
     "INSERT INTO recovery_keys VALUES ('a', 0, 'w', 0)",
     "INSERT INTO recovery_keys VALUES ('missing', 1, 'w', 0)",
     "INSERT INTO email_codes VALUES ('c', 'r', 'h', 'x', 2, 0, 0, 1)",

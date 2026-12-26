@@ -82,6 +82,66 @@ export const registerRequestSchema = z.strictObject({
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
+/** 作り直しを確定する。アドレスは、申し込んだアカウントのものを使う。送り直しの決まりは登録と同じ */
+export const confirmResetRequestSchema = registerRequestSchema.omit({ email: true });
+export type ConfirmResetRequest = z.infer<typeof confirmResetRequestSchema>;
+
+/** 作り直しの申し込みの様子。鍵待ちのセッションにだけ返す */
+export const resetResponseSchema = z.discriminatedUnion('phase', [
+  /** 切り離したアカウント。申し込みの対象ではない */
+  z.strictObject({ phase: z.literal('not-applicable') }),
+  /** パスキーだけで入っている。申し込むには、メールのコードで入り直す */
+  z.strictObject({ phase: z.literal('email-code-required') }),
+  z.strictObject({ phase: z.literal('available') }),
+  /** 知らせを、まだ送れていない */
+  z.strictObject({ phase: z.literal('requested') }),
+  z.strictObject({
+    phase: z.literal('waiting'),
+    confirmableAt: timestampSchema,
+    expiresAt: timestampSchema,
+  }),
+  z.strictObject({ phase: z.literal('confirmable'), expiresAt: timestampSchema }),
+  z.strictObject({
+    phase: z.literal('cancelled'),
+    cancelledAt: timestampSchema,
+    blockedUntil: timestampSchema,
+  }),
+]);
+export type ResetResponse = z.infer<typeof resetResponseSchema>;
+
+/** 切り離したアカウントは、`deletedAt` に消える。`restore` は、見ることだけができる */
+const detachmentSchema = z.strictObject({
+  reason: z.enum(['reset', 'restore']),
+  deletedAt: timestampSchema,
+});
+
+/** 同じアドレスの、鍵を開けばよいアカウント。鍵待ちのセッションにだけ返す */
+export const openableAccountsResponseSchema = z.strictObject({
+  accounts: z.array(z.strictObject({ accountId: idSchema, detached: detachmentSchema.nullable() })),
+});
+export type OpenableAccountsResponse = z.infer<typeof openableAccountsResponseSchema>;
+
+export const selectAccountRequestSchema = z.strictObject({ accountId: idSchema });
+export type SelectAccountRequest = z.infer<typeof selectAccountRequestSchema>;
+
+/** 切り離しと作り直しの様子。鍵を開けることを示した人にだけ返す */
+export const accountStandingSchema = z.strictObject({
+  detached: detachmentSchema.nullable(),
+  /** 作り直す前のアカウントが残っていれば、それが消える日時 */
+  previousDeletedAt: timestampSchema.nullable(),
+  /** 申し込まれているか、取り消してからまだ受け付けない間 */
+  reset: z
+    .discriminatedUnion('state', [
+      z.strictObject({ state: z.literal('requested') }),
+      z.strictObject({ state: z.literal('cancelled'), cancelledAt: timestampSchema }),
+    ])
+    .nullable(),
+});
+export type AccountStandingResponse = z.infer<typeof accountStandingSchema>;
+
+export const restoreAccountRequestSchema = z.strictObject({ authKey: authKeySchema });
+export type RestoreAccountRequest = z.infer<typeof restoreAccountRequestSchema>;
+
 export const recoveryKeyWrapResponseSchema = z.strictObject({
   version: z.int().positive(),
   wrap: wrappedKeySchema,
@@ -119,9 +179,16 @@ export const deviceStatusRequestSchema = z.strictObject({
   deviceId: idSchema,
   challenge: challengeSchema,
   signature: signatureSchema,
+  /** アカウントの様子も受け取る。1 つ前の画面は、知らない項目が付いた応答を読めないので、頼まれたときだけ返す */
+  withStanding: z.literal(true).optional(),
 });
+export type DeviceStatusRequest = z.infer<typeof deviceStatusRequestSchema>;
 /** 端末のデータを消してよいのは、`removed` とはっきり返ったときだけ */
-export const deviceStatusResponseSchema = z.strictObject({ status: z.enum(['active', 'removed']) });
+export const deviceStatusResponseSchema = z.strictObject({
+  status: z.enum(['active', 'removed']),
+  /** 外した端末には返さない */
+  standing: accountStandingSchema.optional(),
+});
 export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
 
 /** 設定画面に出す、自分のアカウント */

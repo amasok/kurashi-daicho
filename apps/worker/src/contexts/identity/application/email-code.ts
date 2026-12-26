@@ -76,7 +76,7 @@ export async function verifyEmailCode(
   const account = await deps.accounts.findByEmail(emailHmac);
   if (account?.disabled) return undefined;
   const issued = account
-    ? await issueKeyPendingSession(account.id, now)
+    ? await issueKeyPendingSession(account.id, 'email-code', now)
     : await issueRegistrationSession(emailHmac, now);
   await deps.sessions.start(
     issued.session,

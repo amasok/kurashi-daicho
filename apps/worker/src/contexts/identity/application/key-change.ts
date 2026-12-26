@@ -57,6 +57,17 @@ export function removeDevice(
   );
 }
 
+/** 作り直しで切り離されたアカウントに、メールアドレスを付け戻す */
+export function restoreAccount(
+  deps: Pick<IdentityDependencies, 'accounts' | 'now'>,
+  session: OpenSession,
+  input: Proof,
+): Promise<Notice | undefined> {
+  return changeKeys(deps, session, input, 'account-restored', (change) =>
+    deps.accounts.restore(change),
+  );
+}
+
 export function endOtherSessions(
   deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
   session: OpenSession,
