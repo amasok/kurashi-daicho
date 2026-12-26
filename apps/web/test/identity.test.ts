@@ -399,7 +399,10 @@ describe('サーバーの答えだけでは、覚えた端末の鍵を失わな�
     });
   });
 
-  it('前に「覚えない」を選んだ画面でも、その後に覚えた鍵は消さない', async () => {
+  it.each([
+    ['覚えた端末で開き直した後でも', true],
+    ['まだ確かめ直していなくても', false],
+  ])('前に「覚えない」を選んだ画面は、その後に覚えた鍵を消さない: %s', async (_name, reopened) => {
     const { browser, server, store, text } = await claimedOpen();
     await store.clear();
     server.session = null;
@@ -413,13 +416,19 @@ describe('サーバーの答えだけでは、覚えた端末の鍵を失わな�
     await enter(second);
     await second.unlockWithRecoveryKey(text, true);
     const { accountId } = viewOf(second, 'open').account;
-    await browser.idle();
-    await first.start();
-    viewOf(first, 'open');
     const device = store.current;
     expect(device).not.toBeNull();
-
-    server.session = { state: 'open', sessionId: crypto.randomUUID(), accountId, deviceId: null };
+    const deceive = () => {
+      server.session = { state: 'open', sessionId: crypto.randomUUID(), accountId, deviceId: null };
+    };
+    // ほかのタブの知らせで確かめ直すより先に、おかしな答えに替える
+    if (!reopened) deceive();
+    await browser.idle();
+    if (reopened) {
+      await first.start();
+      viewOf(first, 'open');
+      deceive();
+    }
     await first.start();
     expect(store.current).toBe(device);
   });

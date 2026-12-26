@@ -80,8 +80,11 @@ export function createIdentity(ports: IdentityPorts) {
   /** ほかのタブがログアウトした回数 */
   let signOutsElsewhere = 0;
   let usedAt: number | null = null;
-  /** この画面で「覚えない」を選んで開こうとしたアカウント。応答が届かなくても、次に開いたと分かったときに消す */
-  let notRemembered: string | null = null;
+  /**
+   * この画面で「覚えない」を選んで開こうとしたアカウントと、そのとき端末にあった鍵。
+   * 応答が届かなくても、次に開いたと分かったときに消す。後から覚えた鍵は消さない。
+   */
+  let notRemembered: { accountId: string; deviceIds: readonly string[] } | null = null;
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
   let lookAgain: ((view: View) => boolean) | null = null;
@@ -240,19 +243,27 @@ export function createIdentity(ports: IdentityPorts) {
     notRemembered = null;
   }
 
-  /** 「覚えない」を選んで開いた。前に覚えた分が残っていたら消す */
-  async function eraseRemembered(): Promise<void> {
-    await store.clear();
-    notRemembered = null;
+  async function chooseNotToRemember(accountId: string): Promise<void> {
+    const { current, candidate } = await store.load();
+    const deviceIds = [current, candidate].flatMap((device) => device?.deviceId ?? []);
+    notRemembered = { accountId, deviceIds };
   }
 
-  /** 覚えずに開いた。本人が選んだときのほかは、この端末に残っている別のアカウントの分だけを消す */
+  /** 覚えずに開いた。消すのは、別のアカウントの分と、「覚えない」を選んだときにあった分だけ */
   async function openedWithoutDevice(accountId: string): Promise<void> {
-    if (notRemembered === accountId) return eraseRemembered();
+    const chosen = notRemembered?.accountId === accountId ? notRemembered.deviceIds : null;
     const { current, candidate } = await store.load();
-    for (const device of [current, candidate]) {
-      if (device && device.accountId !== accountId) await store.forget(device.deviceId);
+    const devices = [current, candidate].filter((device) => device !== null);
+    const unwanted = devices.filter(
+      (device) => device.accountId !== accountId || chosen?.includes(device.deviceId),
+    );
+    if (chosen && unwanted.length === devices.length) {
+      // 1 つも残らないなら、使わない間に鍵を閉じた印も一緒に戻す
+      await store.clear();
+    } else {
+      for (const device of unwanted) await store.forget(device.deviceId);
     }
+    if (chosen) notRemembered = null;
   }
 
   async function arriveOpen(session: OpenSession, stored: StoredDevices): Promise<Outcome> {
@@ -264,7 +275,7 @@ export function createIdentity(ports: IdentityPorts) {
     }
     if (deviceId === null) {
       // サーバーの答えだけでは、覚えた鍵を消さない
-      if (notRemembered === accountId) await eraseRemembered();
+      if (notRemembered?.accountId === accountId) await openedWithoutDevice(accountId);
       if (opened?.accountId === accountId && opened.deviceId === null) {
         return { view: openView(opened, 'online') };
       }
@@ -438,7 +449,8 @@ export function createIdentity(ports: IdentityPorts) {
       }
       if (!current.canSendWith(session)) return interrupted(current);
       if (current.device) await saveCandidate(current.device);
-      notRemembered = current.device ? null : current.accountId;
+      if (current.device) notRemembered = null;
+      else await chooseNotToRemember(current.accountId);
       return await finishRegistration(current, await current.send(api));
     } catch (error) {
       const problem = problemOf(error);
@@ -546,7 +558,8 @@ export function createIdentity(ports: IdentityPorts) {
       const vaults = await openVaults(accountId, accountKey, await api.vaultKeyWraps());
       authKey = await deriveAuthKey(accountKey);
       accountKey.fill(0);
-      if (remember !== null) notRemembered = remember ? null : accountId;
+      if (remember) notRemembered = null;
+      else if (remember === false) await chooseNotToRemember(accountId);
       if (session.state === 'open') {
         return await finish(session, { accountId, deviceId: null, vaults });
       }
