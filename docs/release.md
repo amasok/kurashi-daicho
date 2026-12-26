@@ -19,7 +19,7 @@
 
 3 と 4 は `.github/workflows/release.yml` が行う。CI が通った後に出し、`/api/health` が新しい版を返すまで確かめる。出す前に、D1 のマイグレーション (`apps/worker/migrations/`) を流す。流せなければ出さない。
 
-いまスイッチの裏にあるもの: ログインの API (`wrangler.jsonc` の `IDENTITY_ENABLED`)。本番では切で、API がないのと同じ 404 を返す。
+いまスイッチの裏にあるもの: ログイン (`wrangler.jsonc` の `IDENTITY_ENABLED`)。本番では切で、API がないのと同じ 404 を返す。画面は、API が 404 のときに「準備中」だけを出すので、画面用のスイッチは持たない。
 
 ## 決まり
 
@@ -92,6 +92,7 @@ Cloudflare:
 ## 手元で動かす
 
 - `npm run dev:worker` は、手元の D1 にマイグレーションを流してから始まる。秘密の値は要らない。`wrangler.jsonc` のいちばん上の `vars` に、手元だけの架空の値がある
+- 画面は、別の画面で `npm run dev:web` を動かして開く。API は `dev:worker` につなぐ。Service Worker は build した画面でだけ動くので、オフラインは `npm run build` の後に `dev:worker` のほうを開いて確かめる
 - メールは外に送らない。別の画面で `npm run dev:mail` を動かしておくと、届いたコードがそこに出る。`http://127.0.0.1:8791/emails?to=<アドレス>` でも読める
 - 手元で使えるアドレスは `user@example.com`
 - 画面のテスト (Playwright) は、両方を自分で動かす。コードは `e2e/support/email.ts` の `readEmailCode` で読む
