@@ -1,0 +1,157 @@
+import { type ReactNode, useDeferredValue, useMemo, useState, useSyncExternalStore } from 'react';
+import type { Library } from '../application/library.ts';
+import { listProducts, search } from '../application/lists.ts';
+import type { LibraryState } from '../application/state.ts';
+import { DeadlinesScreen } from './deadlines.tsx';
+import { DeletedScreen } from './deleted.tsx';
+import { ListPane, SearchPane } from './list.tsx';
+import { type Navigation, routeOf } from './navigation.ts';
+import { Heading } from './parts.tsx';
+import { ProductForm } from './product-form.tsx';
+import { ProductScreen } from './product.tsx';
+import { useToday } from './use-today.ts';
+
+/** どの画面にも渡すもの */
+export interface ScreenProps {
+  readonly library: Library;
+  readonly state: LibraryState;
+  readonly navigation: Navigation;
+  /** つながっていて、書いてよい */
+  readonly writable: boolean;
+}
+
+/** 一覧と製品を横に並べる幅。styles.css と同じ値 */
+const WIDE = matchMedia('(min-width: 1040px)');
+const useWide = () =>
+  useSyncExternalStore(
+    (listener) => {
+      WIDE.addEventListener('change', listener);
+      return () => {
+        WIDE.removeEventListener('change', listener);
+      };
+    },
+    () => WIDE.matches,
+  );
+
+/** 製品の画面。場所 (path) から選ぶ */
+export function LibraryScreens({
+  path,
+  bars,
+  online,
+  ...screen
+}: ScreenProps & {
+  path: string;
+  /** つながりなどの知らせ */
+  bars: ReactNode;
+  online: boolean;
+}) {
+  const { state, navigation } = screen;
+  const route = routeOf(path) ?? { screen: 'list' };
+  const wide = useWide();
+  const today = useToday();
+  const [query, setQuery] = useState('');
+  const [pane, setPane] = useState<'list' | 'search'>('list');
+  /** 一覧に戻ったときに伝えること。一覧から離れたら消す */
+  const [notice, setNotice] = useState<string | null>(null);
+  const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
+  // 数が多いときも、打つのを待たせない
+  const searched = useDeferredValue(query);
+  const found = useMemo(
+    () => (searched.trim() === '' ? [] : search(items, searched)),
+    [items, searched],
+  );
+  // 製品を開いている間は、その前に見ていたほうを横に残す
+  if ((route.screen === 'list' || route.screen === 'search') && route.screen !== pane) {
+    setPane(route.screen);
+  }
+  if (route.screen !== 'list' && notice !== null) setNotice(null);
+
+  if (state.status === 'unavailable') {
+    return (
+      <>
+        {bars}
+        <main className="column screen">
+          <Heading className="heading cover-status">準備中</Heading>
+        </main>
+      </>
+    );
+  }
+  if (route.screen === 'deadlines') {
+    return (
+      <DeadlinesScreen entries={state.entries} today={today} navigation={navigation} bars={bars} />
+    );
+  }
+  if (route.screen === 'deleted') {
+    return (
+      <>
+        {bars}
+        <DeletedScreen {...screen} />
+      </>
+    );
+  }
+
+  const selected = 'id' in route ? route.id : null;
+  const list =
+    pane === 'list' ? (
+      <ListPane
+        {...screen}
+        items={items}
+        selected={selected}
+        bars={bars}
+        online={online}
+        notice={notice}
+      />
+    ) : (
+      <SearchPane
+        query={query}
+        onQuery={setQuery}
+        found={found}
+        settled={query === searched}
+        selected={selected}
+        navigation={navigation}
+        bars={bars}
+      />
+    );
+  const entry = state.entries.find(({ id }) => id === selected) ?? null;
+  const detail =
+    route.screen === 'product' ? (
+      <ProductScreen
+        {...screen}
+        key={route.id}
+        entry={entry}
+        today={today}
+        onRemoved={({ product }) => {
+          navigation.goTo('/', { replace: true });
+          setNotice(
+            `「${product.name}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
+          );
+        }}
+      />
+    ) : route.screen === 'edit' ? (
+      <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} />
+    ) : route.screen === 'new' ? (
+      <ProductForm {...screen} key="new" entry={null} isNew />
+    ) : null;
+
+  const Pane = wide ? 'section' : 'main';
+  // 端末を回して幅が替わっても、入力の途中の画面を作り直さない
+  return (
+    <div className="panes">
+      {(wide || !detail) && (
+        <Pane key="list" className="list-pane" aria-label={wide ? '製品の一覧' : undefined}>
+          {list}
+        </Pane>
+      )}
+      {(wide || detail) && (
+        <div key="detail" className="detail-pane">
+          {!wide && bars}
+          {detail ?? (
+            <main className="column screen">
+              {items.length > 0 && <p className="aside">製品を選ぶと、ここに出ます。</p>}
+            </main>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

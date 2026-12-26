@@ -236,7 +236,7 @@ export function RecoveryKeyVoidScreen({ identity, view, state }: ScreenProps<'re
 export function ReplacesOther() {
   return (
     <p className="note">
-      この端末には、別のアカウントの鍵が残っています。進むと、その鍵をこの端末から消します。
+      この端末には、別のアカウントの鍵が残っています。進むと、その鍵と製品の控えを、この端末から消します。
     </p>
   );
 }

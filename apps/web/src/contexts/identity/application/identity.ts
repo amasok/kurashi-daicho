@@ -983,6 +983,17 @@ export function createIdentity(ports: IdentityPorts) {
       await sendLogoutLater();
     },
 
+    /**
+     * この端末に鍵を置いているアカウントを渡す。渡した先が終わるまで、ログインやログアウトで変わらない。
+     * null は、使わない間に鍵を閉じていて、だれが戻ってくるかが分からない
+     */
+    withRemembered: <T>(work: (accountIds: readonly string[] | null) => Promise<T>): Promise<T> =>
+      exclusive(async () => {
+        const { current, candidate, idleLock } = await store.load();
+        if (idleLock?.locked) return work(null);
+        return work([current, candidate].flatMap((device) => device?.accountId ?? []));
+      }),
+
     /** 設定画面に出す。端末には置かない */
     email: (): Promise<string> => api.email(),
   };

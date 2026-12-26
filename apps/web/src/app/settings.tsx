@@ -3,6 +3,8 @@ import type { Connection, Identity, IdentityState, View } from '../contexts/iden
 import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
+import { isDeleted, type LibraryState } from '../contexts/library/index.ts';
+import { DELETED_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
 
 const LOGIN: Record<Connection, string> = {
@@ -17,10 +19,13 @@ export function Settings({
   identity,
   view,
   state,
+  products,
 }: {
   identity: Identity;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
+  /** 製品の機能が切なら null */
+  products: LibraryState | null;
 }) {
   const { connection, account } = view;
   const online = connection === 'online';
@@ -45,6 +50,18 @@ export function Settings({
             <Icon name="forward" size={20} />
           </Link>
         </li>
+        {products && (
+          <li>
+            <Link to={DELETED_PATH}>
+              <Icon name="trash" />
+              <div>
+                <strong>消したもの</strong>
+                <span>{products.entries.filter(isDeleted).length} 件。30 日の間は戻せます</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
         <li>
           <Icon name="mail" />
           <div>
@@ -82,7 +99,7 @@ export function Settings({
         <button type="submit" className="button" aria-disabled={state.busy}>
           ログアウト
         </button>
-        <p className="aside centered">ログアウトすると、この端末の鍵を消します。</p>
+        <p className="aside centered">ログアウトすると、この端末の鍵と製品の控えを消します。</p>
         <p className="version">版 {__APP_VERSION__}</p>
       </form>
     </main>

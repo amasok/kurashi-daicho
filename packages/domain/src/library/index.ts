@@ -7,6 +7,7 @@ export {
   type Side,
 } from './merge.ts';
 export {
+  DELETED_LIFETIME,
   type DocumentType,
   filesInUse,
   type FileType,
@@ -21,4 +22,5 @@ export {
   type Warranty,
   type WarrantyType,
 } from './product.ts';
+export { matchesSearch, searchKeys } from './search.ts';
 export { nearestWarranty, warrantyExpiry, type WarrantyState, warrantyState } from './warranty.ts';

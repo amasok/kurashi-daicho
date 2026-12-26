@@ -2,7 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { readEmailCode } from './email.ts';
 
 export const ENTRY = '家のものの説明書を';
-export const HOME = 'まだ何も入っていません';
+/** 製品が 1 つもない一覧。端末の控えを置き終わってから出る */
+export const HOME = '最近買ったものから入れてみましょう';
 export const PASSKEY = '次から、指紋や顔で';
 
 /** 見出しは途中で折り返しているので、空白を無視して探す */
@@ -102,7 +103,10 @@ export function storedOnDevice(page: Page): Promise<{
         };
       });
     const databases = (await indexedDB.databases()).map(({ name }) => name);
-    if (databases.some((name) => name !== 'torisetsu')) throw new Error('知らない DB がある');
+    // 製品の控えは、e2e/library.spec.ts で確かめる
+    if (databases.some((name) => name !== 'torisetsu' && name !== 'torisetsu-library')) {
+      throw new Error('知らない DB がある');
+    }
     const database = await done(indexedDB.open('torisetsu'));
     const transaction = database.transaction(['devices', 'flags']);
     const devices = transaction.objectStore('devices');
@@ -168,12 +172,14 @@ export async function becomeNewDevice(page: Page) {
   await page.context().clearCookies();
   await page.goto('/icon.svg');
   await page.evaluate(async () => {
-    await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase('torisetsu');
-      request.onsuccess = resolve;
-      request.onerror = reject;
-      request.onblocked = reject;
-    });
+    for (const name of ['torisetsu', 'torisetsu-library']) {
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(name);
+        request.onsuccess = resolve;
+        request.onerror = reject;
+        request.onblocked = reject;
+      });
+    }
   });
   await page.goto('/');
   await expect(heading(page, ENTRY)).toBeVisible();
