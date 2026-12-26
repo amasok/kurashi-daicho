@@ -25,7 +25,8 @@ export function sessionStore(d1: D1Database): SessionStore {
     },
 
     async start(session, previousTokenHash) {
-      const insert = db.insert(sessions).values(session);
+      // 登録の応答だけが D1 から届かなかったときは、同じ行がもうある
+      const insert = db.insert(sessions).values(session).onConflictDoNothing();
       if (previousTokenHash === undefined) {
         await insert;
       } else {

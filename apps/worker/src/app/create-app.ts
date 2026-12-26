@@ -69,10 +69,13 @@ export function createApp(now: () => number = Date.now) {
     return next();
   });
 
+  // だれでも行を書ける API は、少なめにする
+  for (const path of ['/api/identity/email-codes', '/api/identity/device-status/challenges']) {
+    app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
+  }
   for (const path of ['/api/identity/*', '/api/vault/*', '/api/registration']) {
     app.use(path, limitRate('API_LIMITER'), wire);
   }
-  app.on('POST', '/api/identity/email-codes', limitRate('EMAIL_CODE_LIMITER'));
   app.route('/api/identity', identityRoutes());
   app.route('/api/vault', vaultRoutes());
   app.post('/api/registration', register);

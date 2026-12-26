@@ -78,6 +78,8 @@ export interface DeviceStore {
     accountId: string,
     deviceId: string,
   ): Promise<{ publicKey: string; removed: boolean } | undefined>;
+  /** 外したものも含めて、端末を登録したことがあるか */
+  hasAny(accountId: string): Promise<boolean>;
 }
 
 export interface SessionStore {

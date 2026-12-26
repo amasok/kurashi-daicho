@@ -29,7 +29,7 @@ export const limitBody = bodyLimit({
 });
 
 /** 接続元ごとの回数の上限。Cloudflare の拠点ごとに数える、おおよその数 */
-export function limitRate(name: 'API_LIMITER' | 'EMAIL_CODE_LIMITER') {
+export function limitRate(name: 'API_LIMITER' | 'ANONYMOUS_WRITE_LIMITER') {
   return defineMiddleware<{ Bindings: Env }>(async (c, next) => {
     const { success } = await c.env[name].limit({
       key: clientKey(c.req.header('CF-Connecting-IP')),

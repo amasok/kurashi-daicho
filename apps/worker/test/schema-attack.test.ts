@@ -85,7 +85,6 @@ describe('制約', () => {
     "INSERT INTO challenges VALUES ('v', 'unlock', NULL, 1)",
     "INSERT INTO challenges VALUES ('v', 'device-status', 's', 1)",
     "INSERT INTO challenges VALUES ('v', 'other', NULL, 1)",
-    "INSERT INTO vaults VALUES ('v', 'shared', 1, 0)",
     "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
   ])('%s は置けない', async (statement) => {

@@ -43,6 +43,15 @@ export function deviceStore(d1: D1Database): DeviceStore {
         .where(and(eq(devices.id, deviceId), eq(devices.accountId, accountId)));
       return device && { publicKey: device.publicKey, removed: device.removedAt !== null };
     },
+
+    async hasAny(accountId) {
+      const found = await db
+        .select({ id: devices.id })
+        .from(devices)
+        .where(eq(devices.accountId, accountId))
+        .limit(1);
+      return found.length > 0;
+    },
   };
 }
 

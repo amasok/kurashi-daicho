@@ -110,6 +110,7 @@ describe('登録', () => {
       { ...request, authKey: other.authKey },
       { ...request, accountId: other.accountId },
       { ...request, device: other.device },
+      { ...request, device: null },
     ]) {
       await expectError(
         await retry.copy().post('/api/registration', changed),
@@ -118,6 +119,31 @@ describe('登録', () => {
       );
     }
     for (const table of TABLES) expect([table, await count(table)]).toEqual([table, 1]);
+  });
+
+  it('書けた後に D1 の応答だけが失われても、成功を返す', async () => {
+    const sent = captureMail();
+    let lost = false;
+    const flaky = new Proxy(env.DB, {
+      get(target, name) {
+        if (name !== 'batch') return (Reflect.get(target, name) as () => unknown).bind(target);
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          lost ||= statements.length > 4;
+          if (lost) throw new Error('connection lost');
+          return results;
+        };
+      },
+    });
+    const browser = new Browser(new Server({ DB: flaky }));
+    await browser.signIn(sent);
+    const { request } = await newAccount();
+
+    await sessionOf(await browser.post('/api/registration', request));
+
+    expect(lost).toBe(true);
+    await sessionOf(await browser.get('/api/identity/session'));
+    expect(await count('accounts')).toBe(1);
   });
 
   it('登録用のセッションが切れたら、送り直しも受け付けない', async () => {

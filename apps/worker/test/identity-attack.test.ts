@@ -487,10 +487,10 @@ describe('片付けの境界', () => {
   const run = (scheduledTime: number) =>
     worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), env);
 
-  it('期限ちょうどの行は消し、1 回で消すのは表ごとに 5,000 行まで', async () => {
+  it('期限ちょうどの行は消し、1 回で消すのは表ごとに 10,000 行まで', async () => {
     await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5002)
-       INSERT INTO challenges SELECT 'v' || i, 'device-status', NULL, CASE WHEN i = 5002 THEN 1001 ELSE 1000 END FROM n`,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10002)
+       INSERT INTO challenges SELECT 'v' || i, 'device-status', NULL, CASE WHEN i = 10002 THEN 1001 ELSE 1000 END FROM n`,
     ).run();
 
     await run(1000);

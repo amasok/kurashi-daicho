@@ -85,7 +85,7 @@ describe('要求の形', () => {
 
   it('接続元ごとの上限を超えたら、DB に触る前に断る', async () => {
     const limit = vi.fn(() => Promise.resolve({ success: false }));
-    const server = new Server({ EMAIL_CODE_LIMITER: { limit } });
+    const server = new Server({ ANONYMOUS_WRITE_LIMITER: { limit } });
     const browser = new Browser(server);
     const ip = { 'CF-Connecting-IP': '2001:db8:0:1:2:3:4:5' };
     const response = await browser.post('/api/identity/email-codes', { email: ALLOWED }, ip);

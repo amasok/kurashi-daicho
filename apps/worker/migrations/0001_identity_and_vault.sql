@@ -90,13 +90,14 @@ CREATE TABLE challenges (
 
 CREATE TABLE vaults (
   id TEXT NOT NULL PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('personal')),
+  -- 値はコードの型で決める。CHECK にすると、種類を足すときに表の作り直しが要り、包みを巻き込む
+  kind TEXT NOT NULL,
   key_version INTEGER NOT NULL CHECK (key_version >= 1),
   created_at INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE vault_key_wraps (
-  holder_kind TEXT NOT NULL CHECK (holder_kind IN ('account')),
+  holder_kind TEXT NOT NULL,
   holder_id TEXT NOT NULL,
   vault_id TEXT NOT NULL REFERENCES vaults (id) ON DELETE CASCADE,
   key_version INTEGER NOT NULL CHECK (key_version >= 1),

@@ -84,7 +84,7 @@ async function hasSameDevice(
   { devices }: Pick<IdentityDependencies, 'devices'>,
   { accountId, device }: PreparedRegistration,
 ): Promise<boolean> {
-  if (device === null) return true;
+  if (device === null) return !(await devices.hasAny(accountId));
   const stored = await devices.find(accountId, device.id);
   return stored !== undefined && !stored.removed && stored.publicKey === device.publicKey;
 }
