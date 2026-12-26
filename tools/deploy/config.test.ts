@@ -72,7 +72,7 @@ describe('デプロイの設定', () => {
     // 1 回で書く行の数は apps/worker/test/anonymous-limit.test.ts で測る
     const rows = Object.values(env).map(
       ({ vars }) =>
-        Number(vars.ANONYMOUS_CODE_DAILY_LIMIT) * 19 +
+        Number(vars.ANONYMOUS_CODE_DAILY_LIMIT) * 20 +
         Number(vars.ANONYMOUS_CHALLENGE_DAILY_LIMIT) * 3,
     );
     expect(rows).toHaveLength(2);

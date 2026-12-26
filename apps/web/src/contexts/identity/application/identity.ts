@@ -234,6 +234,12 @@ export function createIdentity(ports: IdentityPorts) {
     }
   }
 
+  /** 覚えた端末で開けた。前に「覚えない」を選んだことは、もう効かせない */
+  async function settleDevice(deviceId: string): Promise<void> {
+    await store.settle(deviceId);
+    notRemembered = null;
+  }
+
   /** 「覚えない」を選んで開いた。前に覚えた分が残っていたら消す */
   async function eraseRemembered(): Promise<void> {
     await store.clear();
@@ -253,7 +259,7 @@ export function createIdentity(ports: IdentityPorts) {
     const { accountId, deviceId } = session;
     const device = devicesOf(stored, accountId).find((found) => found.deviceId === deviceId);
     if (device) {
-      await store.settle(device.deviceId);
+      await settleDevice(device.deviceId);
       return { view: openView(device, 'online') };
     }
     if (deviceId === null) {
@@ -293,7 +299,7 @@ export function createIdentity(ports: IdentityPorts) {
       for (const device of [accountId, ...others].flatMap((id) => devicesOf(stored, id))) {
         selected = await select(selected, device.accountId);
         if (await openWithDevice(api, device, selected)) {
-          await store.settle(device.deviceId);
+          await settleDevice(device.deviceId);
           tabs.announce('signed-in');
           return { view: openView(device, 'online') };
         }
@@ -483,7 +489,7 @@ export function createIdentity(ports: IdentityPorts) {
       if (account.deviceId === null) {
         await openedWithoutDevice(account.accountId);
       } else {
-        await store.settle(account.deviceId);
+        await settleDevice(account.deviceId);
         ports.keepStorage();
       }
     } catch (error) {
@@ -930,6 +936,7 @@ export function createIdentity(ports: IdentityPorts) {
       act(async () => {
         await api.logOut();
         opened = null;
+        notRemembered = null;
         const { current, candidate } = await store.load();
         if (candidate) await store.forget(candidate.deviceId);
         return { view: entryView(null, current !== null) };

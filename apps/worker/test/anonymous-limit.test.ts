@@ -128,7 +128,7 @@ describe('1 回で書く行の数。1 日 1 回の片付けも含める', () => 
       server.env,
     );
 
-  it('コードの申し込みと、5 回の間違いで 19 行まで', async () => {
+  it('コードの申し込みと、5 回の間違いで 19 行まで。日をまたぐと 1 行増える', async () => {
     const { server, written } = setUp({});
     // 区切りごとの行がもうある、2 回目以降で数える
     await new Browser(server).requestCode('first@example.com');

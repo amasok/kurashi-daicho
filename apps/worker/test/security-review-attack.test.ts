@@ -240,7 +240,7 @@ describe('だれでも書ける API の、1 日の上限', () => {
   });
 });
 
-describe('1 回で書く行は、片付けまで入れて 19 行・3 行まで', () => {
+describe('1 回で書く行は、片付けまで入れて 20 行・3 行まで', () => {
   const NIGHT = Date.UTC(2026, 11, 26, 23, 59);
 
   /**
@@ -302,10 +302,10 @@ describe('1 回で書く行は、片付けまで入れて 19 行・3 行まで',
     expect(of(empty)).toBeLessThanOrEqual(2 * 19);
   });
 
-  it('日が変わってから間違えても 19 行まで', async () => {
+  it('日が変わってから間違えると、数える行が 1 つ増えて 20 行まで', async () => {
     const empty = await baseline(NIGHT);
     const of = await cost(NIGHT, guess(2 * 60_000));
-    expect(of(empty)).toBeLessThanOrEqual(19);
+    expect(of(empty)).toBeLessThanOrEqual(20);
   });
 
   it('使い捨ての値は、使おうとして失敗しても、同時に何度使っても 3 行まで', async () => {

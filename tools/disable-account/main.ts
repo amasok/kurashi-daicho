@@ -25,6 +25,7 @@ async function readSecrets(prompts: readonly string[]): Promise<string[]> {
     process.stderr.write(prompts[answers.length] ?? '');
   }
   lines.close();
+  if (answers.length < prompts.length) throw new Error('入力が足りないので、やめました');
   return answers;
 }
 

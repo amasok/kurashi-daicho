@@ -116,7 +116,7 @@
         "EMAIL_NOTICE_DAILY_LIMIT": "15",
         "EMAIL_NOTICE_MONTHLY_LIMIT": "450",
         // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
-        "ANONYMOUS_CODE_DAILY_LIMIT": "300",
+        "ANONYMOUS_CODE_DAILY_LIMIT": "280",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "torisetsu.kounoco.net",

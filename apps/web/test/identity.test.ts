@@ -399,6 +399,31 @@ describe('サーバーの答えだけでは、覚えた端末の鍵を失わな�
     });
   });
 
+  it('前に「覚えない」を選んだ画面でも、その後に覚えた鍵は消さない', async () => {
+    const { browser, server, store, text } = await claimedOpen();
+    await store.clear();
+    server.session = null;
+    const first = await browser.open();
+    await enter(first);
+    server.lose('unlockWithAuthKey', 'trouble');
+    await first.unlockWithRecoveryKey(text, false);
+    expect(first.state().problem).toBe('trouble');
+
+    const second = await browser.open();
+    await enter(second);
+    await second.unlockWithRecoveryKey(text, true);
+    const { accountId } = viewOf(second, 'open').account;
+    await browser.idle();
+    await first.start();
+    viewOf(first, 'open');
+    const device = store.current;
+    expect(device).not.toBeNull();
+
+    server.session = { state: 'open', sessionId: crypto.randomUUID(), accountId, deviceId: null };
+    await first.start();
+    expect(store.current).toBe(device);
+  });
+
   it('外されたと返れば消す', async () => {
     const { browser, server, store } = await claimedOpen();
     server.removeDevices();
