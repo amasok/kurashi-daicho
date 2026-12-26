@@ -540,7 +540,25 @@ describe('切り離したアカウント', () => {
       expect((await browser.post(RESTORE, { authKey })).status).toBe(204);
       expect(await attached()).toBe(1);
     };
-    return { sent, server, old, account, authKey, confirm, expectRefused, expectRestored };
+    /** 切り離された後に、覚えた端末で入り直す。次の作り直しまでセッションが続く */
+    const comeBackOnDevice = async () => {
+      server.time += 10 * 60_000;
+      const browser = await enter(server, sent);
+      const session = await sessionOf(await browser.post(SELECT, { accountId }));
+      const proof = await signUnlock(session, account, await browser.unlockChallenge());
+      await sessionOf(await browser.post('/api/identity/unlock/device', proof));
+      return browser;
+    };
+    return {
+      sent,
+      server,
+      old,
+      account,
+      confirm,
+      comeBackOnDevice,
+      expectRefused,
+      expectRestored,
+    };
   }
 
   it('切り離しより前から開いているセッションからは付け戻せない', async () => {
@@ -595,15 +613,11 @@ describe('切り離したアカウント', () => {
   });
 
   it('付け戻した後にもう一度作り直されたら、前に付け戻したセッションからは戻せない', async () => {
-    const { sent, server, account, confirm, expectRefused, expectRestored } = await waiting();
+    const context = await waiting();
+    const { sent, server, account, confirm, comeBackOnDevice } = context;
+    const { expectRefused, expectRestored } = context;
     await confirm();
-    server.time += 10 * 60_000;
-    // 次の作り直しまで続くように、覚えた端末で開く
-    const browser = await enter(server, sent);
-    const { accountId } = account.request;
-    const session = await sessionOf(await browser.post(SELECT, { accountId }));
-    const proof = await signUnlock(session, account, await browser.unlockChallenge());
-    await sessionOf(await browser.post('/api/identity/unlock/device', proof));
+    const browser = await comeBackOnDevice();
     await expectRestored(browser);
     server.time += 10 * 60_000;
     await requestReset(server, sent);
@@ -611,6 +625,31 @@ describe('切り離したアカウント', () => {
     await confirmReset(server, sent);
     await expectRefused(browser);
     await expectRestored(await comeBack(server, sent, account));
+  });
+
+  it('作り直しを重ねたら、最後の切り離しより前から続くセッションからは戻せない', async () => {
+    const context = await waiting();
+    const { sent, server, account, confirm, comeBackOnDevice } = context;
+    await confirm();
+    // 元のアカウントの切り離しより後だが、次の切り離しより前
+    const browser = await comeBackOnDevice();
+    server.time += 10 * 60_000;
+    await requestReset(server, sent);
+    server.time += 7 * DAY;
+    await confirmReset(server, sent);
+    await context.expectRefused(browser);
+    await context.expectRestored(await comeBack(server, sent, account));
+  });
+
+  it('ほかのアドレスの切り離しとは比べない', async () => {
+    const { server, confirm, comeBackOnDevice, expectRestored, sent } = await waiting();
+    await confirm();
+    const { account: other } = await register(server, sent, OTHER_ALLOWED);
+    const browser = await comeBackOnDevice();
+    await env.DB.prepare("UPDATE accounts SET detached_at = ?, detached_by = 'reset' WHERE id = ?")
+      .bind(server.time + 1, other.request.accountId)
+      .run();
+    await expectRestored(browser);
   });
 
   it('付け戻しには authKey が要り、2 度は通らない', async () => {

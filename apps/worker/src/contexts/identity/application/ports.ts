@@ -96,6 +96,8 @@ export interface AccountRecord {
   readonly detachment: Detachment | null;
   /** 同じアドレスで、付け戻せるアカウントのうち、いちばん後に切り離したものの日時 */
   readonly previousDetachedAt: number | null;
+  /** 同じアドレスのアカウントが、最後に切り離された日時。付け戻しは、この後にコードで入った人に限る */
+  readonly lastDetachedAt: number | null;
   readonly reset: ResetRequest | undefined;
 }
 

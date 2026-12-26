@@ -12,6 +12,11 @@ import { keyChange, recordNotice } from './key-change.ts';
 import { resetConfirmable, verifiedByEmail } from './reset-store.ts';
 import { accounts, devices, recoveryKeys, resets, sessions } from './schema.ts';
 
+/** `accounts` の行と同じアドレスのアカウントが、最後に切り離された日時 */
+const lastDetachedAt = sql<
+  number | null
+>`(SELECT max(latest.detached_at) FROM accounts AS latest WHERE latest.email_hmac = ${accounts.emailHmac})`;
+
 export function accountStore(d1: D1Database): AccountStore {
   const db = drizzle(d1);
   return {
@@ -45,6 +50,7 @@ export function accountStore(d1: D1Database): AccountStore {
             isNull(previous.disabledAt),
             gt(previous.detachedAt, now - DETACHED_LIFETIME),
           )})`,
+          lastDetachedAt,
         })
         .from(accounts)
         .leftJoin(resets, eq(resets.accountId, accounts.id))
@@ -53,6 +59,7 @@ export function accountStore(d1: D1Database): AccountStore {
         found && {
           detachment: toDetachment(found),
           previousDetachedAt: found.previousDetachedAt,
+          lastDetachedAt: found.lastDetachedAt,
           reset: found.reset ?? undefined,
         }
       );
@@ -85,9 +92,10 @@ export function accountStore(d1: D1Database): AccountStore {
         db,
         change,
         // なくした端末のパスキーや、続いているセッションでアドレスを奪われないように、切り離した後に
-        // メールのコードで入ったことも求める。入った日時が NULL なら、比べた結果も NULL で、通らない。
+        // メールのコードで入ったことも求める。作り直しを重ねていたら、最後の切り離しと比べる。
+        // 入った日時が NULL なら、比べた結果も NULL で、通らない。
         // いまのアカウントを運営者が無効にしていたら、それを避ける道にしない
-        sql`${sessions.emailVerifiedAt} > ${accounts.detachedAt} AND ${accounts.detachedBy} = 'reset' AND NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL AND attached.disabled_at IS NOT NULL)`,
+        sql`${sessions.emailVerifiedAt} > ${lastDetachedAt} AND ${accounts.detachedBy} = 'reset' AND NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL AND attached.disabled_at IS NOT NULL)`,
       );
       const sameEmail = sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`;
       const [noticed] = await db.batch([

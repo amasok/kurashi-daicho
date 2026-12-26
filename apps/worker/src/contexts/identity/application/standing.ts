@@ -47,8 +47,9 @@ export async function restoreNeedsEmailCode(
   { accountId, emailVerifiedAt }: OpenSession,
 ): Promise<boolean> {
   if (emailVerifiedAt === null) return true;
-  const detachment = (await accounts.findRecord(accountId, now()))?.detachment;
-  return detachment ? emailVerifiedAt <= detachment.detachedAt : false;
+  const record = await accounts.findRecord(accountId, now());
+  if (!record?.detachment || record.lastDetachedAt === null) return false;
+  return emailVerifiedAt <= record.lastDetachedAt;
 }
 
 export async function openableAccounts(

@@ -93,7 +93,12 @@ describe('付け戻しと、作り直しの重ね', () => {
         expect(await count('accounts')).toBe(2);
       } else {
         expect((await confirm()).status).toBe(200);
-        expect((await restore()).status).toBe(204);
+        // 最後の切り離しより前のセッションからは戻せない。入り直せば戻せる
+        expect((await restore()).status).toBe(403);
+        const { account } = before;
+        const again = await comeBack(server, sent, account);
+        const { authKey } = account.request;
+        expect((await again.post(RESTORE, { authKey })).status).toBe(204);
         expect(await count('accounts', "detached_by = 'restore'")).toBe(2);
       }
       await expectUsable();
@@ -101,16 +106,20 @@ describe('付け戻しと、作り直しの重ね', () => {
     },
   );
 
-  it.each([0, 1])('同時に流しても、元のアカウントがアドレスを持って終わる (順 %i)', async (by) => {
+  it.each([0, 1])('同時に流しても、片方だけが通る (順 %i)', async (by) => {
     const { sent, server } = setUp();
     const { before, owner, confirm } = await twiceReady(server, sent);
     const { accountId, authKey } = before.account.request;
     const work = [() => owner.post(RESTORE, { authKey }), confirm];
     const responses = await Promise.all(rotate(work, by).map((run) => run()));
     const [restored, confirmed] = rotate(responses, by);
-    expect(restored?.status).toBe(204);
-    expect([200, 403, 409]).toContain(confirmed?.status);
-    expect(await count('accounts', `id = '${accountId}' AND detached_at IS NULL`)).toBe(1);
+    const attached = await count('accounts', `id = '${accountId}' AND detached_at IS NULL`);
+    if (restored?.status === 204) {
+      expect([403, 409]).toContain(confirmed?.status);
+      expect(attached).toBe(1);
+    } else {
+      expect([restored?.status, confirmed?.status, attached]).toEqual([403, 200, 0]);
+    }
     await expectUsable();
   });
 });
