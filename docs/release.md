@@ -62,5 +62,6 @@ GitHub:
 
 Cloudflare:
 
-- API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。どちらにも、`kounoco.net` だけの Workers Routes の書き込みを付ける
+- API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。独自ドメインは Worker ごとの権限に対応していないとも書かれているので、絞って出せなければ Workers 全体の Editor にする。どちらにも、`kounoco.net` だけの Workers Routes の書き込みを付ける
 - HTTP で来た要求を HTTPS に送るのは、ゾーンの「Always Use HTTPS」で行う
+- ゾーンの設定で、HTML やスクリプトを書き換える機能 (Email Obfuscation、Web Analytics の自動挿入、Rocket Loader など) を切る。Service Worker は中身のハッシュを確かめてから端末に置くので、書き換わると新しい版が入らなくなる

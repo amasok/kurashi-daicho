@@ -106,7 +106,7 @@ test('ほかのサイトの枠には入らない', async ({ baseURL, page }) => 
   });
 });
 
-for (const path of ['/api', '/api/unknown', '/api/health?x=1']) {
+for (const path of ['/api', '/api?x=1', '/api/unknown', '/api/health?x=1']) {
   test(`Service Worker がいても、${path} を開くと API が答える`, async ({ page }) => {
     await page.goto('/');
     await page.evaluate(() => navigator.serviceWorker.ready);

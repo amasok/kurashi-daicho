@@ -26,6 +26,8 @@ let origin: string;
 let current: string;
 /** /assets の JS に返すエラー */
 let broken: 404 | 500 | null;
+/** 新旧が混ざって配られる間の、前の版が答えるファイル。前の版にないものには画面が返る */
+let stale: RegExp | null;
 
 test.beforeAll(async () => {
   builds = await mkdtemp(join(tmpdir(), 'torisetsu-update-attack-'));
@@ -50,6 +52,7 @@ test.afterAll(async () => {
 test.beforeEach(async () => {
   current = 'v1';
   broken = null;
+  stale = null;
   server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     if (broken && /^\/assets\/.*\.js$/.test(pathname)) {
@@ -57,15 +60,19 @@ test.beforeEach(async () => {
       response.end();
       return;
     }
-    const file = join(current, pathname === '/' ? 'index.html' : pathname);
-    readFile(join(builds, file)).then(
+    const version = stale?.test(pathname) ? 'v1' : current;
+    const send = (file: string, body: Buffer) => {
+      response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream');
+      response.end(body);
+    };
+    const file = pathname === '/' ? 'index.html' : pathname;
+    // 本番と同じく、ないファイルの代わりに 200 で画面を返す
+    void readFile(join(builds, version, file)).then(
       (body) => {
-        response.setHeader('Content-Type', TYPES[extname(file)] ?? 'application/octet-stream');
-        response.end(body);
+        send(file, body);
       },
-      () => {
-        response.statusCode = 404;
-        response.end();
+      async () => {
+        send('index.html', await readFile(join(builds, version, 'index.html')));
       },
     );
   });
@@ -123,6 +130,27 @@ for (const failure of [404, 500] as const) {
     await expect(page.getByText('版 v1')).toBeVisible();
 
     broken = null;
+    expect(await checkForUpdate(page)).toBe('installed');
+    await page.getByRole('button', { name: '更新する' }).click();
+    await expect(page.getByText('版 v2')).toBeVisible();
+  });
+}
+
+for (const [name, files] of [
+  ['sw.js だけが新しい', /^\/(?!sw\.js$)/],
+  ['画面だけが古い', /^\/(?:index\.html)?$/],
+  ['JS と CSS だけが古い', /^\/assets\//],
+] as const) {
+  test(`配り直しの途中で新旧が混ざっても、壊れた版を端末に置かない (${name})`, async ({ page }) => {
+    await open(page);
+    current = 'v2';
+    stale = files;
+
+    expect(await checkForUpdate(page)).toBe('redundant');
+    await page.reload();
+    await expect(page.getByText('版 v1')).toBeVisible();
+
+    stale = null;
     expect(await checkForUpdate(page)).toBe('installed');
     await page.getByRole('button', { name: '更新する' }).click();
     await expect(page.getByText('版 v2')).toBeVisible();
