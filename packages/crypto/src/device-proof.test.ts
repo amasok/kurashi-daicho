@@ -86,6 +86,10 @@ describe('端末の署名鍵', () => {
     for (const bad of [new Uint8Array(0), publicKey.slice(0, 64), zeroPoint, flip(publicKey, 64)]) {
       expect(await verifyDeviceProof(bad, statement, signature)).toBe(false);
     }
+    // 同じ鍵でも、圧縮した点 (33 バイト) は受け付けない。WebCrypto は読めてしまう
+    const compressed = publicKey.slice(0, 33);
+    compressed[0] = 2 + (Number(publicKey.at(64)) % 2);
+    expect(await verifyDeviceProof(compressed, statement, signature)).toBe(false);
     for (const bad of [new Uint8Array(0), signature.slice(0, 63), new Uint8Array(64)]) {
       expect(await verifyDeviceProof(publicKey, statement, bad)).toBe(false);
     }

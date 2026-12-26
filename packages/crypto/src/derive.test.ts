@@ -100,6 +100,15 @@ describe('鍵の種類', () => {
     expect(() => toAuthKey(sequence(length))).toThrow('invalid-input');
   });
 
+  it('PRF の出力と authKey は、大きいバッファの一部からその範囲だけを写し取る', () => {
+    for (const convert of [toPrfOutput, toAuthKey]) {
+      const buffer = sequence(48);
+      const converted = convert(buffer.subarray(8, 40));
+      buffer.fill(0);
+      expect(toHex(converted)).toBe(toHex(sequence(32, 8)));
+    }
+  });
+
   it('VK は、取り出せず、暗号化と復号だけに使える鍵になる', async () => {
     const key = await importVaultKey(sequence(32) as VaultKey);
     expect(key.extractable).toBe(false);

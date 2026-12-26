@@ -60,6 +60,14 @@ describe('読む', () => {
     }
   });
 
+  it('U は V として読む', async () => {
+    // 1 を 16 個並べた鍵。V を含む
+    const withV = '0156-PR7W-VMXA-MP23-R4HF-505F-EE72-5390';
+    for (const u of ['U', 'u']) {
+      expect(toHex(await parseRecoveryKey(withV.replace('V', u)))).toBe('01'.repeat(16));
+    }
+  });
+
   it('1 文字の打ち間違いと、隣どうしの入れ替えを断る', async () => {
     const plain = text.replaceAll('-', '');
     for (let index = 0; index < plain.length; index++) {

@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { hashAuthKey, verifyAuthKey } from './auth-key.ts';
 import {
+  deriveAuthKey,
   wrappingKeyFromAccountKey,
   wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,
 } from './derive.ts';
+import { generateDeviceKeyPair, signDeviceProof, verifyDeviceProof } from './device-proof.ts';
 import { CryptoError } from './error.ts';
-import { type AccountKey, type RecoveryKey, toPrfOutput, type VaultKey } from './secrets.ts';
+import { formatRecoveryKey } from './recovery-key.ts';
+import {
+  type AccountKey,
+  type AuthKey,
+  type RecoveryKey,
+  toPrfOutput,
+  type VaultKey,
+} from './secrets.ts';
 import { flip, hex, sequence, toHex } from './test-support.ts';
 import { additionalData, unwrapSecret, type WrapContext, wrapSecret } from './wrap.ts';
 
@@ -92,6 +102,47 @@ describe('包む', () => {
       await wrapSecret(await vaultWrappingKey(), context, accountKey),
     ];
     expect(misuse).toBeTypeOf('function');
+  });
+});
+
+describe('大きいバッファの一部', () => {
+  /** 前後に別のバイトがあるバッファの、まん中を指す形にする */
+  const inside = (bytes: Uint8Array) => {
+    const buffer = new Uint8Array(bytes.length + 14).fill(0xee);
+    buffer.set(bytes, 7);
+    return buffer.subarray(7, 7 + bytes.length);
+  };
+
+  it('導出・包み・authKey・署名の確かめが、その範囲だけを使う', async () => {
+    const account = inside(sequence(32)) as AccountKey;
+    const key = await wrappingKeyFromAccountKey(account);
+    const wrapped = await wrapSecret(await vaultWrappingKey(), context, vaultKey);
+    expect(toHex(await unwrapSecret(key, context, inside(wrapped)))).toBe(toHex(vaultKey));
+    const rewrapped = await wrapSecret(key, context, inside(vaultKey) as VaultKey);
+    expect(toHex(await unwrapSecret(key, context, rewrapped))).toBe(toHex(vaultKey));
+
+    const authKey = await deriveAuthKey(sequence(32) as AccountKey);
+    const hash = await hashAuthKey(authKey);
+    expect(await verifyAuthKey(inside(authKey) as AuthKey, inside(hash))).toBe(true);
+
+    const { privateKey, publicKey } = await generateDeviceKeyPair();
+    const statement = {
+      purpose: 'unlock',
+      account: 'account-1',
+      device: 'device-1',
+      session: 'session-1',
+      challenge: sequence(16),
+    } as const;
+    const signature = await signDeviceProof(privateKey, {
+      ...statement,
+      challenge: inside(statement.challenge),
+    });
+    expect(await verifyDeviceProof(inside(publicKey), statement, inside(signature))).toBe(true);
+
+    const recovery = sequence(16) as RecoveryKey;
+    expect(await formatRecoveryKey(inside(recovery) as RecoveryKey)).toBe(
+      await formatRecoveryKey(recovery),
+    );
   });
 });
 
