@@ -100,6 +100,7 @@ describe('入力', () => {
 const entry = (name: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
   id: name,
   version: 1,
+  generation: 1,
   locked: null,
   deletedAt,
   product: { format: 1, name, warranties: [], documents: [], editedAt: 1, ...part },

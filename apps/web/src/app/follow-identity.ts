@@ -11,8 +11,9 @@ export function followIdentity(identity: Identity, library: Library): void {
     if (view.screen === 'open') {
       const { accountId, deviceId, vaults } = view.account;
       library.open({ accountId, remembered: deviceId !== null, vaults });
+      // 覚えるかどうかが替わると開き直すので、そのときも受け取る
       const online = view.connection === 'online';
-      const next = online ? `${accountId} ${String(checks)}` : '';
+      const next = online ? [accountId, deviceId, checks].join(' ') : '';
       if (online && next !== received) void library.sync();
       received = next;
     } else {

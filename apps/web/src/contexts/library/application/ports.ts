@@ -82,6 +82,8 @@ export interface LibraryApi {
 /** 受け取った版と、それを返したサーバーの世代。版の番号は、同じ世代の中でだけ比べられる */
 export interface Copy {
   readonly generation: number;
+  /** 自分が書いた。サーバーからは、まだ受け取っていない */
+  readonly written?: true;
   readonly state: ProductState;
 }
 

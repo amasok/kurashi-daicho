@@ -1,6 +1,6 @@
 import { DELETED_LIFETIME, type Product } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
-import { type Attempt, isConflict, mayHaveWritten } from './attempt.ts';
+import { type Attempt, type Base, isConflict, mayHaveWritten } from './attempt.ts';
 import { createEditor, type ProductEditor } from './editor.ts';
 import { discard, receive, receiveAll, type Received, replaceAll, written } from './held.ts';
 import {
@@ -54,8 +54,8 @@ interface Opened {
   vaults: readonly Vault[];
   /** 端末の控えを開き終わった */
   ready: Promise<void>;
-  /** 端末に控えを置けるようになった。置かないか、置けなければ false */
-  storable: Promise<boolean>;
+  /** 端末に控えを置けるようになった。置かない人なら false */
+  storable: Promise<boolean | 'failed'>;
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -104,6 +104,9 @@ export function createLibrary(ports: LibraryPorts) {
     opened = mine;
     update({ ...CLOSED, status: 'opening' });
     mine.ready = openHeld(mine);
+    void mine.storable.then((storable) => {
+      if (storable === 'failed' && mine === opened) update({ storageFailed: true });
+    });
   }
 
   /** ログアウトした、鍵を閉じた、など。中身をメモリから捨てる */
@@ -137,14 +140,13 @@ export function createLibrary(ports: LibraryPorts) {
         return true;
       });
     } catch {
-      return false;
+      return remembered && 'failed';
     }
   }
 
   /** 端末の控えを開く。電波を待たずに見せる */
   async function openHeld(mine: Opened): Promise<void> {
     const { accountId, remembered } = mine.account;
-    let storageFailed = false;
     const vaults = await Promise.all(
       mine.account.vaults.map(async (openedVault): Promise<Vault> => {
         const vault = await recordVault(openedVault);
@@ -159,14 +161,14 @@ export function createLibrary(ports: LibraryPorts) {
           }
           return { ...vault, ...found };
         } catch {
-          storageFailed = true;
+          if (mine === opened) update({ storageFailed: true });
           return empty;
         }
       }),
     );
     if (mine !== opened) return;
     mine.vaults = vaults;
-    show(mine, { status: 'open', storageFailed });
+    show(mine, { status: 'open' });
   }
 
   async function openStored(vault: RecordVault, stored: StoredVault) {
@@ -229,19 +231,21 @@ export function createLibrary(ports: LibraryPorts) {
     let more = true;
     while (more && mine === opened) {
       const { position } = vault;
-      const page = await listAfter(vault, position?.after ?? 0);
-      if (position && page.generation !== position.generation) return replaceVault(mine, vault);
+      const from = position?.after ?? 0;
+      const page = await listAfter(vault, from);
+      const known = generationOf(vault);
+      if (known !== null && page.generation !== known) return replaceVault(mine, vault, known);
       ({ more } = page);
       const { generation, after, received } = page;
       const complete = position?.complete ?? false;
       await keep(mine, vault, received, (stored) =>
-        receiveAll(stored, { generation, after, complete: complete || !more }, received),
+        receiveAll(stored, from, { generation, after, complete: complete || !more }, received),
       );
     }
   }
 
   /** 運営者が、サーバーを前の時点に戻した。途中のものを混ぜないように、全部そろってから置き換える */
-  async function replaceVault(mine: Opened, vault: Vault): Promise<void> {
+  async function replaceVault(mine: Opened, vault: Vault, replaced: number): Promise<void> {
     const received: OpenedVersion[] = [];
     let page = await listAfter(vault, 0);
     const { generation } = page;
@@ -253,12 +257,22 @@ export function createLibrary(ports: LibraryPorts) {
       received.push(...page.received);
     }
     const position = { generation, after: page.after, complete: true };
-    await keep(mine, vault, received, (stored) => replaceAll(stored, position, received), 'all');
+    await keep(
+      mine,
+      vault,
+      received,
+      (stored) => replaceAll(stored, replaced, position, received),
+      'all',
+    );
   }
 
   async function listAfter(vault: Vault, after: number) {
     const page = await api.list(vault.id, after);
     let last = after;
+    // 同じ製品が 2 つあると、新しいほうを古いほうで上書きしてしまう
+    if (new Set(page.products.map(({ id }) => id)).size < page.products.length) {
+      throw new LibraryError('trouble');
+    }
     for (const { change } of page.products) {
       // 番号が進まないと、同じ所をいつまでも受け取り続ける
       if (change <= last) throw new LibraryError('trouble');
@@ -277,7 +291,7 @@ export function createLibrary(ports: LibraryPorts) {
     change: (stored: StoredVault) => StoredChange | null,
     ids: readonly string[] | 'all' = received.map(({ state: { id } }) => id),
   ): Promise<void> {
-    if (await mine.storable) {
+    if ((await mine.storable) === true) {
       if (mine !== opened) return;
       try {
         await store.update(mine.account.accountId, vault.id, ids, change);
@@ -301,13 +315,17 @@ export function createLibrary(ports: LibraryPorts) {
     show(mine);
   }
 
+  /** 書き始めた人が、いまも開いている。待つ間にアカウントが替わったら、ほかの人の保管庫に書かない */
+  const openedBy = (accountId: string) => (opened?.account.accountId === accountId ? opened : null);
+
   /** 新しい版を暗号化して、送れる形にする */
   async function prepare(
+    accountId: string,
     id: string,
-    baseVersion: number,
+    base: Base | null,
     product: Product,
   ): Promise<Attempt | WriteProblem> {
-    const mine = opened;
+    const mine = openedBy(accountId);
     await mine?.ready;
     const vault = mine?.vaults.find(({ products }) => products.has(id)) ?? mine?.vaults[0];
     if (!mine || !vault) return 'trouble';
@@ -317,6 +335,9 @@ export function createLibrary(ports: LibraryPorts) {
     }
     if (!vault.position || mine !== opened) return 'trouble';
     const { generation } = vault.position;
+    // 同じ版の番号が、別の中身に付き直されているかもしれない
+    if (base && base.generation !== generation) return 'generation-changed';
+    const baseVersion = base?.version ?? 0;
     const deleted = product.deletedAt !== undefined;
     const record = await sealRecord(vault, id, baseVersion + 1, product);
     // 消す印の分は空けてあるので、消すときは確かめない
@@ -324,12 +345,16 @@ export function createLibrary(ports: LibraryPorts) {
     const writeId = crypto.randomUUID();
     const { keyVersion } = vault;
     const target = { productId: id, generation, writeId, baseVersion, keyVersion };
+    if (mine !== opened) return 'trouble';
     return { vaultId: vault.id, product, write: { ...target, record, deleted } };
   }
 
   /** @returns 書けたら null */
-  async function send({ vaultId, write, product }: Attempt): Promise<LibraryErrorCode | null> {
-    const mine = opened;
+  async function send(
+    accountId: string,
+    { vaultId, write, product }: Attempt,
+  ): Promise<LibraryErrorCode | null> {
+    const mine = openedBy(accountId);
     const vault = mine?.vaults.find(({ id }) => id === vaultId);
     if (!mine || !vault) return 'trouble';
     try {
@@ -371,28 +396,36 @@ export function createLibrary(ports: LibraryPorts) {
     return code;
   }
 
+  async function syncFor(accountId: string): Promise<LibraryErrorCode | null> {
+    const problem = openedBy(accountId) ? await sync({ fresh: true }) : null;
+    return openedBy(accountId) ? problem : 'trouble';
+  }
+
   /** ほかの端末で変わっていた。新しい内容を受け取る */
-  async function refresh(): Promise<WriteProblem> {
-    return (await sync({ fresh: true })) ?? 'changed';
+  async function refresh(accountId: string): Promise<WriteProblem> {
+    return (await syncFor(accountId)) ?? 'changed';
   }
 
   /** サーバーにある、いまの記録に、消す印だけを付けるか外す */
   async function mark(entry: ProductEntry, deleted: boolean): Promise<WriteProblem | null> {
     if (entry.locked || entry.product.format !== 1) return 'locked';
-    const { id, version } = entry;
-    const key = `${id} ${String(version)} ${String(deleted)}`;
+    const accountId = opened?.account.accountId;
+    if (accountId === undefined) return 'trouble';
+    const { id, version, generation } = entry;
+    const key = [id, generation, version, deleted].join(' ');
     let attempt = unanswered.get(key);
     if (!attempt) {
       const product = withDeletion(entry.product as Product, deleted ? now() : null);
-      const prepared = await prepare(id, version, product);
+      const prepared = await prepare(accountId, id, entry, product);
+      if (prepared === 'generation-changed') return refresh(accountId);
       if (typeof prepared === 'string') return prepared;
       attempt = prepared;
       unanswered.set(key, attempt);
     }
-    const problem = await send(attempt);
+    const problem = await send(accountId, attempt);
     if (problem === null || !mayHaveWritten(problem)) unanswered.delete(key);
     if (problem === null || !isConflict(problem)) return problem;
-    return refresh();
+    return refresh(accountId);
   }
 
   return {
@@ -409,8 +442,17 @@ export function createLibrary(ports: LibraryPorts) {
     sync,
 
     /** 製品の登録か編集を始める。開いた後の変更を、上書きしない */
-    edit: (id?: string): ProductEditor =>
-      createEditor({ find, prepare, send, sync: () => sync({ fresh: true }), now }, id),
+    edit(id?: string): ProductEditor {
+      const accountId = opened?.account.accountId ?? '';
+      const editing = {
+        find: (product: string) => (openedBy(accountId) ? find(product) : null),
+        prepare: prepare.bind(null, accountId),
+        send: send.bind(null, accountId),
+        sync: () => syncFor(accountId),
+        now,
+      };
+      return createEditor(editing, id);
+    },
 
     /** 「消したもの」に移す */
     remove: (entry: ProductEntry): Promise<WriteProblem | null> => mark(entry, true),
@@ -420,14 +462,15 @@ export function createLibrary(ports: LibraryPorts) {
     async purge(entry: ProductEntry): Promise<WriteProblem | null> {
       const mine = opened;
       const vault = mine?.vaults.find(({ products }) => products.has(entry.id));
-      if (!mine || !vault?.position || !isDeleted(entry)) return 'trouble';
-      const { id, version } = entry;
-      const { generation } = vault.position;
+      if (!mine || !vault || !isDeleted(entry)) return 'trouble';
+      // 見せていない変更があるときは、消さない
+      if (entry.locked === 'unread') return 'locked';
+      const { id, version, generation } = entry;
       try {
         await api.purge(vault.id, { id, generation, version });
       } catch (error) {
         const problem = failed(error);
-        return isConflict(problem) ? refresh() : problem;
+        return isConflict(problem) ? refresh(mine.account.accountId) : problem;
       }
       await keepWritten(mine, vault, generation, {
         state: { id, version: version + 1, change: 0, changedAt: now(), record: null },
@@ -442,6 +485,13 @@ export function createLibrary(ports: LibraryPorts) {
 /** 完全に消える日時。まだ分からなければ null */
 export const purgedAt = ({ deletedAt }: ProductEntry): number | null =>
   deletedAt === null ? null : deletedAt + DELETED_LIFETIME;
+
+/** 控えの世代。位置を捨てていても、残した製品から分かる */
+function generationOf({ position, products }: Vault): number | null {
+  if (position) return position.generation;
+  const [held] = products.values();
+  return (held?.copy ?? held?.unread)?.generation ?? null;
+}
 
 interface OpenedVersion extends Received {
   readonly product: OpenedProduct | null;
@@ -458,15 +508,16 @@ async function openVersion(vault: RecordVault, state: ProductState): Promise<Ope
  * @param before 控えが替わらなかったときに、中身を引き継ぐもの
  */
 function toShown(held: HeldProduct, opened: OpenedProduct | null, before?: Shown): Shown {
-  const state = held.copy?.state;
-  if (!state || state.record === null) return { ...held, entry: null };
+  const { copy } = held;
+  if (!copy || copy.state.record === null) return { ...held, entry: null };
+  const { generation, state } = copy;
   const kept = before?.copy?.state === state ? before.entry : null;
   const product = kept?.product ?? opened?.product;
   if (!product) return { ...held, entry: null };
   const newer = kept ? kept.locked === 'newer' : opened?.status === 'newer';
   const { id, version, deletedAt } = state;
   const locked = newer ? 'newer' : held.unread ? 'unread' : null;
-  return { ...held, entry: { id, version, product, locked, deletedAt } };
+  return { ...held, entry: { id, version, generation, product, locked, deletedAt } };
 }
 
 /** ほかの項目には触らない。直した日時も変えない */

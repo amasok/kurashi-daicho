@@ -5,8 +5,14 @@ import { Confirm } from './confirm.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, removalProblemText, WARRANTY_NAMES } from './messages.ts';
 import { DELETED_PATH, productPath } from './navigation.ts';
-import { BackBar, Heading, Stamp } from './parts.tsx';
+import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
+
+const LOCKED = {
+  newer:
+    '新しい版のアプリで書かれています。見ることはできます。直すときは、アプリを新しくしてください。',
+  unread: 'この製品には、まだ読めない変更があります。いま出ているのは、その前の内容です。',
+};
 
 /** 1 つの製品 */
 export function ProductScreen({
@@ -22,6 +28,7 @@ export function ProductScreen({
   today: CalendarDate;
   onRemoved: (entry: ProductEntry) => void;
 }) {
+  const shown = useShown();
   const back = () => {
     navigation.goBack('/');
   };
@@ -57,13 +64,7 @@ export function ProductScreen({
           </div>
           {nearest && <Stamp state={nearest} size="large" />}
         </div>
-        {locked && (
-          <p className="note">
-            {locked === 'newer'
-              ? '新しい版のアプリで書かれています。見ることはできます。直すときは、アプリを新しくしてください。'
-              : 'この製品には、まだ読めない変更があります。いま出ているのは、その前の内容です。'}
-          </p>
-        )}
+        {locked && <p className="note">{LOCKED[locked]}</p>}
         <dl className="facts">
           <div>
             <dt>購入日</dt>
@@ -109,7 +110,7 @@ export function ProductScreen({
             problemText={removalProblemText}
             action={async () => {
               const problem = await library.remove(entry);
-              if (!problem) onRemoved(entry);
+              if (!problem && shown()) onRemoved(entry);
               return problem;
             }}
           />
@@ -119,7 +120,7 @@ export function ProductScreen({
   );
 }
 
-/** 消したか、まだ受け取っていないか、ない */
+/** 消したか、直せないか、まだ受け取っていないか、ない */
 export function Missing({
   state,
   entry,
@@ -133,7 +134,12 @@ export function Missing({
     <>
       <BackBar onBack={onBack} />
       <main className="column screen">
-        {entry ? (
+        {entry?.locked && !isDeleted(entry) ? (
+          <>
+            <Heading key="locked">いまは直せません</Heading>
+            <p className="text">{LOCKED[entry.locked]}</p>
+          </>
+        ) : entry ? (
           <>
             <Heading key="deleted">この製品は消してあります</Heading>
             <p className="text">

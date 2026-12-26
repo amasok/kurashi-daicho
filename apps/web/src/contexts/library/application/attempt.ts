@@ -1,6 +1,12 @@
 import type { Product } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, ProductWrite } from './ports.ts';
 
+/** 直す元になった版。版の番号は、同じ世代の中でだけ比べられる */
+export interface Base {
+  readonly version: number;
+  readonly generation: number;
+}
+
 /** 送る内容。応答が届かなければ、同じものを送り直す */
 export interface Attempt {
   readonly vaultId: string;

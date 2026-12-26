@@ -14,7 +14,7 @@ import { isDeleted, type ProductEntry } from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, ITEM_NAMES, itemText, monthsText, WARRANTY_NAMES } from './messages.ts';
 import { productPath } from './navigation.ts';
-import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
+import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './product.tsx';
 
@@ -69,6 +69,7 @@ function Form({
   /** 直してもらう欄の名前 */
   const [mistake, setMistake] = useState<string | null>(null);
   const [busy, problem, run] = useAction();
+  const shown = useShown();
   const form = useRef<HTMLFormElement>(null);
   const problemId = useId();
 
@@ -103,7 +104,10 @@ function Form({
       const result = await editor.save(input);
       if (result.status === 'failed') return result.problem;
       if (result.status === 'saved') {
-        navigation.goTo(productPath(result.id), { replace: true });
+        if (!shown()) return null;
+        // 直したときは、開く前に見ていた製品の画面に戻る
+        if (result.id === id) navigation.goBack(productPath(id));
+        else navigation.goTo(productPath(result.id), { replace: true });
         return null;
       }
       setChange(result);
@@ -202,7 +206,11 @@ function Form({
                 />
                 <TermField label="長さ" warranty={warranty} onChange={setWarranty} />
               </div>
-              <p className="aside">始まりの日を入れなければ、購入日から数えます。</p>
+              <p className="aside">
+                {warranty.term === 'none'
+                  ? '長さを選ぶと、保存されます。'
+                  : '始まりの日を入れなければ、購入日から数えます。'}
+              </p>
               <WarrantyDates
                 warranty={warranty}
                 purchasedOn={purchasedOn}
@@ -293,6 +301,8 @@ function ChangeNotice({
               className="button"
               onClick={() => {
                 onUse(toInput(latest));
+                // 押したボタンは消える
+                heading.current?.focus();
               }}
             >
               新しい内容に入れ替える

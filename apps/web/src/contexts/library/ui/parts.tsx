@@ -77,6 +77,18 @@ export function Stamp({ state, size }: { state: WarrantyState; size: 'small' | '
   );
 }
 
+/** まだこの画面が出ているか。待つ間にほかの画面へ移っていたら、引き戻さない */
+export function useShown(): () => boolean {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  return () => shown.current;
+}
+
 /** 押している間の、2 度押しを防ぐ */
 export function useAction(): [
   busy: boolean,

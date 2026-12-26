@@ -5,6 +5,8 @@ import type { LibraryErrorCode } from './ports.ts';
 export interface ProductEntry {
   readonly id: string;
   readonly version: number;
+  /** 版を受け取ったときの、サーバーの世代 */
+  readonly generation: number;
   readonly product: Product | NewerProduct;
   /**
    * 直せない理由。

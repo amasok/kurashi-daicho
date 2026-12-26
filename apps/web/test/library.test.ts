@@ -176,6 +176,54 @@ describe('控え', () => {
     expect(names(library)).toHaveLength(1);
   });
 
+  it.each(['admit', 'update'] as const)(
+    '1 度だけ置けなくても伝え、開き直すと直る: %s',
+    async (name) => {
+      const writer = await new FakeDevice(server, ['hanako']).open(hanako);
+      await add(writer, { name: '1 つ目' });
+      const { store } = device;
+      const work = store[name].bind(store);
+      store[name] = () => {
+        store[name] = work as never;
+        return Promise.reject(new Error('quota'));
+      };
+      const library = await device.open(hanako);
+      await add(writer, { name: '2 つ目' });
+      await library.sync();
+      expect(library.state().storageFailed).toBe(true);
+      expect(names(library)).toEqual(['1 つ目', '2 つ目']);
+      await device.open(hanako);
+      server.offline = true;
+      expect(names(await device.open(hanako))).toEqual(['1 つ目', '2 つ目']);
+    },
+  );
+
+  it('壊れた控えを捨てた後に、ほかのタブが続きを書いても、抜けたままにならない', async () => {
+    const library = await device.open(hanako);
+    await add(library, { name: '1 つ目' });
+    for (const { products } of device.store.vaults.values()) {
+      for (const { copy } of products.values()) copy?.state.record?.fill(1, 20);
+    }
+    server.offline = true;
+    await device.open(hanako);
+    server.offline = false;
+    await add(library, { name: '2 つ目' });
+    expect(names(await device.open(hanako))).toEqual(['1 つ目', '2 つ目']);
+  });
+
+  it('控えが壊れている間に世代が変わっても、サーバーにないものを残さない', async () => {
+    const library = await device.open(hanako);
+    await add(library, { name: '1 つ目' });
+    await add(library, { name: '2 つ目' });
+    for (const { products } of device.store.vaults.values()) {
+      const [first] = products.values();
+      first?.copy?.state.record?.fill(1, 20);
+    }
+    server.rollBack(new Map());
+    expect(names(await device.open(hanako))).toEqual([]);
+    expect(device.store.held()).toEqual([]);
+  });
+
   it('控えが壊れていたら、はじめから受け取り直す', async () => {
     await add(await device.open(hanako));
     for (const { products } of device.store.vaults.values()) {
@@ -250,6 +298,19 @@ describe('おかしな記録', () => {
     expect(await library.remove(only(library))).toBe('locked');
   });
 
+  it('同じ製品が 2 つある応答を断る', async () => {
+    const library = await device.open(hanako);
+    await add(library);
+    const [state] = server.products.values();
+    if (!state) throw new Error('製品がない');
+    const twice = [6, 7].map((change): [string, never] => [
+      String(change),
+      { ...state, change } as never,
+    ]);
+    server.products = new Map(twice);
+    expect(await library.sync()).toBe('trouble');
+  });
+
   it('番号が進まない応答を、いつまでも受け取り続けない', async () => {
     const library = device.tab();
     library.open(hanako);
@@ -260,6 +321,55 @@ describe('おかしな記録', () => {
 });
 
 describe('世代', () => {
+  it('見ていない中身は、版の番号が同じでも、完全に消せず、上書きもしない', async () => {
+    const library = await device.open(hanako);
+    await add(library);
+    const editor = library.edit(only(library).id);
+    await library.remove(only(library));
+    await library.sync({ fresh: true });
+    const shown = only(library);
+    const [state] = server.products.values();
+    if (!state) throw new Error('製品がない');
+    const swap = async (json: object) => {
+      const record = await seal(hanako, state.id, 2, JSON.stringify(json));
+      server.rollBack(new Map([[state.id, { ...state, record } as never]]));
+      await library.sync();
+    };
+
+    await swap({ format: 2, title: '読めない' });
+    expect(await library.purge(only(library))).toBe('locked');
+    await swap({ ...shown.product, name: '別の中身' });
+    expect(await library.purge(shown)).toBe('changed');
+    expect(await library.restore(shown)).toBe('changed');
+    expect(await editor.save(input({ name: '古い画面の入力' }))).toMatchObject({
+      status: 'changed',
+      latest: { name: '別の中身' },
+    });
+    expect([...server.products.values()]).toMatchObject([{ version: 2 }]);
+  });
+
+  it('受け取り直す間に、ほかのタブがもっと新しい世代に替えたら、古いほうで戻さない', async () => {
+    const library = await device.open(hanako);
+    await add(library, { name: '前' });
+    const other = await device.open(hanako);
+    const before = new Map(server.products);
+    server.rollBack(before);
+    const update = device.store.update.bind(device.store);
+    let raced = false;
+    device.store.update = async (...args) => {
+      if (!raced) {
+        raced = true;
+        server.rollBack(new Map());
+        await other.sync();
+      }
+      return update(...args);
+    };
+    await library.sync();
+    expect(device.store.held()).toEqual([]);
+    await library.sync();
+    expect(names(library)).toEqual([]);
+  });
+
   it('変わったら、はじめから受け取り直し、サーバーにないものは控えからも消す', async () => {
     const library = await device.open(hanako);
     await add(library, { name: '残る製品' });
@@ -288,6 +398,39 @@ describe('世代', () => {
 });
 
 describe('保存', () => {
+  it('待つ間にアカウントが替わったら、次の人の保管庫に書かない', async () => {
+    const library = await device.open(hanako);
+    const editor = library.edit();
+    const entry = input();
+    server.lose('put');
+    await editor.save(entry);
+    server.products.clear();
+    const taro = await newAccount('taro');
+    server.fail('put', 'storage-full');
+    const saving = editor.save(entry);
+    device.remembered = ['taro'];
+    library.open(taro);
+    expect(await saving).toMatchObject({ status: 'failed' });
+    await library.sync();
+    expect(await editor.save(entry)).toEqual({ status: 'failed', problem: 'trouble' });
+    expect(names(library)).toEqual([]);
+    expect(server.products.size).toBe(0);
+  });
+
+  it('続けて保存する間に、前の一覧が遅れて届いても、読めない変更にしない', async () => {
+    const library = await device.open(hanako);
+    const { id } = (await library.edit().save(input())) as { id: string };
+    const old = [...server.products.values()];
+    await library.edit(id).save(input({ name: '次の名前' }));
+    const latest = server.products;
+    server.products = new Map(old.map((state) => [state.id, state]));
+    await library.sync({ fresh: true });
+    expect(only(library)).toMatchObject({ locked: null, product: { name: '次の名前' } });
+    server.products = latest;
+    await library.sync();
+    expect(only(library)).toMatchObject({ locked: null, version: 2 });
+  });
+
   it('応答が届かなければ、同じ送信の ID で送り直し、2 つにしない', async () => {
     const library = await device.open(hanako);
     const editor = library.edit();

@@ -280,6 +280,83 @@ test('保存の応答が届かなくても、もう一度押せば 1 つだけ�
   await expect(row(page, '炊飯器')).toHaveCount(1);
 });
 
+test('保存したら前の画面に戻り、待つ間に移った画面からは引き戻さない', async ({ page }) => {
+  test.setTimeout(SLOW);
+  await signUp(page, 'e2e-76@example.com');
+  await add(page, { 製品の名前: '炊飯器' });
+  await pressReady(page, '編集');
+  await fill(page, { 型番: 'RC-55K' });
+  await pressReady(page, '保存する');
+  await expect(page.getByText('RC-55K').last()).toBeVisible();
+  await button(page, '戻る').click();
+  await expect(title(page, '一覧')).toBeAttached();
+  expect(new URL(page.url()).pathname).toBe('/');
+
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(PRODUCTS, async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.continue();
+  });
+  await pressReady(page, '登録');
+  await fill(page, { 製品の名前: '洗濯機' });
+  await pressReady(page, '保存する');
+  await button(page, '戻る').click();
+  await pressReady(page, '登録');
+  await fill(page, { 製品の名前: '加湿器' });
+  const saved = page.waitForResponse((response) => response.request().method() === 'PUT');
+  answer();
+  await saved;
+  // 広い画面では、横の一覧で、書けたことが分かる
+  await expect(row(page, '洗濯機')).toBeVisible();
+  await expect(page.getByLabel('製品の名前')).toHaveValue('加湿器');
+});
+
+test('入力中にログインが切れても、別のタブでログインすれば、続けて保存できる', async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(SLOW);
+  const email = 'e2e-77@example.com';
+  const { code } = await signUp(page, email);
+  await pressReady(page, '登録');
+  await fill(page, { 製品の名前: '炊飯器' });
+  await context.clearCookies();
+  await pressReady(page, '保存する');
+  await expect(page.getByText('ここでログインすると、入力は消えます')).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.getByRole('button', { name: 'ログイン', exact: true }).click();
+  await enterByEmail(other, email, code);
+  await expect(heading(other, HOME)).toBeVisible();
+  await expect(page.getByLabel('製品の名前')).toHaveValue('炊飯器');
+  await pressReady(page, '保存する');
+  await expect(title(page, '炊飯器')).toBeVisible();
+});
+
+test('読めない変更がある製品の編集を直接開いても、消したとは言わない', async ({ page }) => {
+  await signUp(page, 'e2e-78@example.com');
+  await add(page, { 製品の名前: '炊飯器' });
+  const id = page.url().split('/').at(-1);
+  await page.route(PRODUCTS, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    const record = Buffer.alloc(66, 1).toString('base64url');
+    const state = { id, version: 9, change: 99, changedAt: 1, keyVersion: 1, deletedAt: null };
+    await route.fulfill({ response, json: { ...body, products: [{ ...state, record }] } });
+  });
+  await page.reload();
+  await expect(page.getByText('まだ読めない変更があります')).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.goto(`${page.url()}/edit`);
+  await expect(title(page, 'いまは直せません')).toBeVisible();
+  await expect(page.getByText('まだ読めない変更があります')).toBeVisible();
+  await expect(page.getByText('消してあります')).toHaveCount(0);
+});
+
 test('製品の機能が切のときは「準備中」だけを出し、ログアウトはできる', async ({ page }) => {
   await page.route(PRODUCTS, (route) =>
     route.fulfill({ status: 404, json: { error: 'not_found' } }),

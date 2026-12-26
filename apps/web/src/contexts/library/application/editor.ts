@@ -1,5 +1,5 @@
 import type { Product } from '@torisetsu/domain/library';
-import { type Attempt, isConflict, mayHaveWritten } from './attempt.ts';
+import { type Attempt, type Base, isConflict, mayHaveWritten } from './attempt.ts';
 import type { LibraryErrorCode } from './ports.ts';
 import { applyInput, differences, type ProductInput } from './product-input.ts';
 import type { ProductEntry, WriteProblem } from './state.ts';
@@ -17,7 +17,7 @@ interface EditorPorts {
   readonly find: (id: string) => ProductEntry | null;
   readonly prepare: (
     id: string,
-    baseVersion: number,
+    base: Base | null,
     product: Product,
   ) => Promise<Attempt | WriteProblem>;
   readonly send: (attempt: Attempt) => Promise<LibraryErrorCode | null>;
@@ -45,8 +45,10 @@ export function createEditor(ports: EditorPorts, existing?: string): ProductEdit
   async function send(attempt: Attempt, input: string): Promise<LibraryErrorCode | null> {
     unanswered = { attempt, input };
     const problem = await ports.send(attempt);
-    if (problem === null)
-      base = { version: attempt.write.baseVersion + 1, product: attempt.product };
+    if (problem === null) {
+      const { baseVersion, generation } = attempt.write;
+      base = { version: baseVersion + 1, generation, product: attempt.product };
+    }
     if (problem === null || !mayHaveWritten(problem)) unanswered = null;
     return problem;
   }
@@ -54,7 +56,8 @@ export function createEditor(ports: EditorPorts, existing?: string): ProductEdit
   async function write(input: ProductInput, retried: boolean): Promise<SaveResult> {
     const product = applyInput(base?.product ?? null, input, ports.now());
     if (!product) return { status: 'failed', problem: 'invalid' };
-    const attempt = await ports.prepare(id, base?.version ?? 0, product);
+    const attempt = await ports.prepare(id, base, product);
+    if (attempt === 'generation-changed') return rebase(input, product, retried);
     if (typeof attempt === 'string') return { status: 'failed', problem: attempt };
     const problem = await send(attempt, JSON.stringify(input));
     if (problem === null) return { status: 'saved', id };
@@ -103,9 +106,10 @@ export function createEditor(ports: EditorPorts, existing?: string): ProductEdit
   };
 }
 
-function editable(entry: ProductEntry | null): { version: number; product: Product } | null {
+function editable(entry: ProductEntry | null): (Base & { product: Product }) | null {
   if (!entry || entry.locked) return null;
-  return { version: entry.version, product: entry.product as Product };
+  const { version, generation } = entry;
+  return { version, generation, product: entry.product as Product };
 }
 
 const same = (a: Product, b: Product) => JSON.stringify(a) === JSON.stringify(b);

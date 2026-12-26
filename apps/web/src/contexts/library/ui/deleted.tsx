@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { purgedAt } from '../application/library.ts';
 import { listDeleted } from '../application/lists.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
@@ -13,6 +13,11 @@ export function DeletedScreen({ library, state, navigation, writable }: ScreenPr
   const entries = listDeleted(state.entries);
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // 押したボタンは、行ごと消える
+    if (notice !== null) result.current?.focus();
+  }, [notice]);
   const act = async (
     { product }: ProductEntry,
     done: string,
@@ -38,7 +43,13 @@ export function DeletedScreen({ library, state, navigation, writable }: ScreenPr
         <p className="text">
           消してから 30 日の間は戻せます。「完全に消す」と、すぐに消えて、戻せなくなります。
         </p>
-        <div role="status">{notice && <p className="note">{notice}</p>}</div>
+        <div role="status">
+          {notice && (
+            <p ref={result} tabIndex={-1} className="note">
+              {notice}
+            </p>
+          )}
+        </div>
         {entries.length === 0 && state.complete && <p className="note">いまは何もありません。</p>}
         <ul className="items deleted">
           {entries.map((entry) => (
