@@ -1,0 +1,80 @@
+import { errorResponseSchema, healthResponseSchema } from '@torisetsu/contract/system';
+import { env, exports } from 'cloudflare:workers';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app/create-app.ts';
+
+const ORIGIN = 'https://example.com';
+
+function expectSafeHeaders(response: Response) {
+  const { headers } = response;
+  expect(headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+  expect(headers.get('x-frame-options')).toBe('DENY');
+  expect(headers.get('x-content-type-options')).toBe('nosniff');
+  expect(headers.get('referrer-policy')).toBe('no-referrer');
+  expect(headers.get('strict-transport-security')).toMatch(/^max-age=\d{8,}/);
+  expect(headers.get('cache-control')).toBe('no-store');
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('GET /api/health', () => {
+  it('環境の名前と版を、決めた形で返す', async () => {
+    const response = await exports.default.fetch(`${ORIGIN}/api/health`);
+
+    expect(response.status).toBe(200);
+    expect(healthResponseSchema.parse(await response.json())).toEqual({
+      status: 'ok',
+      environment: 'local',
+      version: 'dev',
+    });
+    expectSafeHeaders(response);
+  });
+});
+
+describe('知らない API', () => {
+  it.each([
+    ['GET', '/api'],
+    ['GET', '/api/'],
+    ['GET', '/api/unknown'],
+    ['POST', '/api/health'],
+  ])('%s %s は JSON の 404 を返す', async (method, path) => {
+    const response = await exports.default.fetch(`${ORIGIN}${path}`, { method });
+
+    expect(response.status).toBe(404);
+    expect(errorResponseSchema.parse(await response.json())).toEqual({ error: 'not_found' });
+    expectSafeHeaders(response);
+  });
+});
+
+describe('例外', () => {
+  it('中身を応答にもログにも出さない', async () => {
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined),
+    );
+    const app = createApp();
+    app.get('/api/boom', () => {
+      throw new Error('secret-in-exception');
+    });
+
+    const response = await app.request('/api/boom', {}, env);
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('{"error":"internal_error"}');
+    expectSafeHeaders(response);
+    expect(logs.flatMap((spy) => spy.mock.calls)).toEqual([['unhandled_error']]);
+  });
+
+  it('設定の環境の名前が知らないものなら、そのまま返さずに失敗する', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await createApp().request(
+      '/api/health',
+      {},
+      { ...env, APP_ENV: 'staging' as never },
+    );
+
+    expect(response.status).toBe(500);
+  });
+});

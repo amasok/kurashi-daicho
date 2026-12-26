@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // 環境を付けずに出しても、どこにも公開されない名前と設定にしておく
+  "name": "torisetsu-local",
+  "main": "src/app/index.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"],
+  },
+  // 要求の URL やヘッダが入るので、呼び出しごとのログは残さない
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false },
+  },
+  // APP_VERSION は、デプロイのときに --var で渡す
+  "vars": { "APP_ENV": "local", "APP_VERSION": "dev" },
+  "env": {
+    "development": {
+      "name": "torisetsu-dev",
+      "routes": [{ "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true }],
+      "vars": { "APP_ENV": "development", "APP_VERSION": "unknown" },
+    },
+    "production": {
+      "name": "torisetsu",
+      "routes": [{ "pattern": "torisetsu.kounoco.net", "custom_domain": true }],
+      "vars": { "APP_ENV": "production", "APP_VERSION": "unknown" },
+    },
+  },
+}

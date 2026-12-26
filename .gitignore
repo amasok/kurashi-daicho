@@ -19,3 +19,9 @@ coverage
 backend.hcl
 *_override.tf
 crash.log
+
+# 道具が作るもの
+worker-configuration.d.ts
+*.tsbuildinfo
+playwright-report
+test-results
