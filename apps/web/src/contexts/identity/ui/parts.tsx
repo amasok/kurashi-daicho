@@ -1,0 +1,134 @@
+import { type ReactNode, useEffect, useId, useRef } from 'react';
+import type { Problem } from '../application/identity.ts';
+import { PROBLEMS } from './messages.ts';
+import { Icon } from './pictures.tsx';
+
+/** 画面の見出し。画面が替わったことが読み上げで分かるように、出たときにここへ移る */
+export function Heading({ children }: { children: ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  return (
+    <h1 className="heading" tabIndex={-1} ref={heading}>
+      {children}
+    </h1>
+  );
+}
+
+export function BackBar({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <header className="back-bar">
+      <button type="button" aria-label="戻る" onClick={onBack}>
+        <Icon name="back" size={26} />
+      </button>
+      <span>{title}</span>
+    </header>
+  );
+}
+
+/** 失敗を伝える。出たときに読み上げられるように、いつも置いておく */
+export function ProblemText({ id, problem }: { id?: string; problem: Problem | null }) {
+  return (
+    <div id={id} role="alert">
+      {problem && <p className="problem">{PROBLEMS[problem]}</p>}
+    </div>
+  );
+}
+
+/** 待っている間も押せる見た目を残し、フォーカスを失わせない。2 度押しは application が防ぐ */
+export function MainButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <>
+      <button type="submit" className="button button-main" aria-disabled={busy}>
+        {children}
+      </button>
+      <span role="status" className="visually-hidden">
+        {busy && '処理しています'}
+      </span>
+    </>
+  );
+}
+
+export function RememberChoice({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="choice">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        aria-describedby={`${id}-note`}
+        onChange={(event) => {
+          onChange(event.target.checked);
+        }}
+      />
+      <div>
+        <label htmlFor={id}>この端末を覚える</label>
+        <p id={`${id}-note`}>{children}</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 1 文字ずつの枠に見せる入力欄。本物の入力欄は 1 つだけにして、
+ * 貼り付け・メールからの自動入力・読み上げがそのまま効くようにする。
+ */
+export function CharacterField({
+  label,
+  length,
+  value,
+  onChange,
+  problemId,
+  invalid,
+  input,
+}: {
+  label: string;
+  length: number;
+  value: string;
+  onChange: (value: string) => void;
+  problemId: string;
+  invalid: boolean;
+  input: Pick<
+    React.ComponentProps<'input'>,
+    'autoComplete' | 'inputMode' | 'autoCapitalize' | 'name'
+  >;
+}) {
+  const characters = Array.from(value.normalize('NFKC').toUpperCase());
+  return (
+    <div className="characters" data-length={length}>
+      <input
+        {...input}
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={problemId}
+        autoCorrect="off"
+        spellCheck={false}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+      {Array.from({ length }, (_, index) => (
+        <span
+          key={index}
+          aria-hidden="true"
+          className="character"
+          data-filled={index < characters.length}
+          data-next={index === Math.min(characters.length, length - 1)}
+        >
+          {characters[index]}
+        </span>
+      ))}
+    </div>
+  );
+}
