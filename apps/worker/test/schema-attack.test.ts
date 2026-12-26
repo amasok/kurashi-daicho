@@ -4,9 +4,12 @@ import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { describe, expect, it } from 'vitest';
 import * as identity from '../src/contexts/identity/infrastructure/schema.ts';
+import * as library from '../src/contexts/library/infrastructure/schema.ts';
 import * as vault from '../src/contexts/vault/infrastructure/schema.ts';
 
-const tables = Object.values({ ...identity, ...vault }).filter((value) => is(value, SQLiteTable));
+const tables = Object.values({ ...identity, ...library, ...vault }).filter((value) =>
+  is(value, SQLiteTable),
+);
 
 interface ColumnInfo {
   name: string;

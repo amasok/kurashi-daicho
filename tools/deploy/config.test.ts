@@ -81,6 +81,24 @@ describe('デプロイの設定', () => {
     expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(10_000);
   });
 
+  it('製品を書く API が 1 日に書く行は、2 つの環境を足しても D1 の無料の枠 (10 万行) の 2 割に収まる', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    // 1 回で書く行の数は apps/worker/test/library-cost.test.ts で測る
+    const rows = Object.values(env).map(({ vars }) => Number(vars.LIBRARY_WRITE_DAILY_LIMIT) * 7);
+    expect(rows).toHaveLength(2);
+    expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(20_000);
+  });
+
+  it('製品の API は、本番では切っておく', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    expect(env.development?.vars.LIBRARY_ENABLED).toBe('true');
+    expect(env.production?.vars.LIBRARY_ENABLED).toBe('false');
+  });
+
   // 変えると、作ったパスキーがすべて使えなくなる
   it.each([
     ['development', 'torisetsu-dev.kounoco.net'],

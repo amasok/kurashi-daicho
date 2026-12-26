@@ -30,8 +30,8 @@ export async function deleteExpiredRows(d1: D1Database, now: number): Promise<vo
   ]);
 }
 
-/** 切り離したアカウントを 1 回で消す数。中身もまとめて消えるので、少なめにする */
-const MAX_ACCOUNTS = 100;
+/** 切り離したアカウントを 1 回で消す数。製品など、1 つで数千行が一緒に消えるので、少なめにする */
+const MAX_ACCOUNTS = 10;
 
 /**
  * 切り離して、残す日数を過ぎたアカウントを消す文。鍵・端末・セッションなどの行も一緒に消える。

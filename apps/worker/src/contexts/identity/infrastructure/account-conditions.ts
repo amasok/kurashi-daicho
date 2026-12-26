@@ -1,6 +1,6 @@
 import { DETACHED_LIFETIME } from '@torisetsu/domain/identity';
-import { and, gt, isNull, ne, or, type SQL } from 'drizzle-orm';
-import { accounts } from './schema.ts';
+import { and, eq, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { accounts, devices, sessions } from './schema.ts';
 
 /** 使えるアカウント。無効にしたものと、切り離して残す日数を過ぎたものは使えない */
 export function usable(now: number): SQL {
@@ -16,3 +16,29 @@ export function kept(now: number): SQL {
 export function writable(): SQL {
   return or(isNull(accounts.detachedBy), ne(accounts.detachedBy, 'restore')) as SQL;
 }
+
+/** `openSession` の条件で読む表 */
+export const OPEN_SESSION_TABLES = sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} LEFT JOIN ${devices} ON ${devices.id} = ${sessions.deviceId}`;
+
+/** 開いたセッションが続いていて、アカウントも端末もまだ使える */
+export function openSession(session: { tokenHash: string; accountId: string }, now: number): SQL {
+  return and(
+    eq(sessions.tokenHash, session.tokenHash),
+    eq(sessions.state, 'open'),
+    gt(sessions.expiresAt, now),
+    eq(accounts.id, session.accountId),
+    usable(now),
+    isNull(devices.removedAt),
+  ) as SQL;
+}
+
+/**
+ * ほかのコンテキストの文に入れる、開いたセッションの条件。確かめた後に、ログアウトや
+ * 無効にする操作が割り込んでも書かせない。app/ が渡す (docs/architecture.md)
+ */
+export const sessionConditions = {
+  sessionOpen: (session: { tokenHash: string; accountId: string }, now: number): SQL =>
+    sql`EXISTS (SELECT 1 FROM ${OPEN_SESSION_TABLES} WHERE ${openSession(session, now)})`,
+  sessionWritable: (session: { tokenHash: string; accountId: string }, now: number): SQL =>
+    sql`EXISTS (SELECT 1 FROM ${OPEN_SESSION_TABLES} WHERE ${and(openSession(session, now), writable())})`,
+};

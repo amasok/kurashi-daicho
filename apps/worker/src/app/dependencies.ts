@@ -1,4 +1,5 @@
 import type { IdentityDependencies } from '../contexts/identity/application/ports.ts';
+import { sessionConditions } from '../contexts/identity/infrastructure/account-conditions.ts';
 import { accountStore, deviceStore } from '../contexts/identity/infrastructure/account-store.ts';
 import { anonymousWrites } from '../contexts/identity/infrastructure/anonymous-writes.ts';
 import { emailCodeStore } from '../contexts/identity/infrastructure/email-code-store.ts';
@@ -9,11 +10,15 @@ import { passkeyStore } from '../contexts/identity/infrastructure/passkey-store.
 import { passkeyVerifier } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 import { resetStore } from '../contexts/identity/infrastructure/reset-store.ts';
 import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
+import type { LibraryDependencies } from '../contexts/library/application/ports.ts';
+import { productStore } from '../contexts/library/infrastructure/product-store.ts';
+import { vaultOpenable } from '../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
   readEmailLimits,
+  readLibrarySettings,
   readPasskeySettings,
 } from './settings.ts';
 
@@ -40,4 +45,11 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     resets: resetStore(DB),
     now,
   };
+}
+
+/** library のポートに実装をつなぐ。だれが保管庫を開けるかの条件は、identity と vault が組み立てる */
+export function libraryDependencies(env: Env, now: () => number): LibraryDependencies {
+  const { generation, writesPerDay } = readLibrarySettings(env);
+  const access = { ...sessionConditions, vaultOpenable };
+  return { products: productStore(env.DB, access, writesPerDay), generation, now };
 }

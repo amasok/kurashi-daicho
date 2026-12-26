@@ -36,6 +36,13 @@ export function readAnonymousWriteLimits(env: Env): AnonymousWriteLimits {
   };
 }
 
+export function readLibrarySettings(env: Env): { generation: number; writesPerDay: number } {
+  return {
+    generation: readLimit('LIBRARY_GENERATION', env.LIBRARY_GENERATION),
+    writesPerDay: readLimit('LIBRARY_WRITE_DAILY_LIMIT', env.LIBRARY_WRITE_DAILY_LIMIT),
+  };
+}
+
 export function readAllowlist(env: Env): EmailAddress[] {
   return parseAllowlist(text(env.EMAIL_RECIPIENT_ALLOWLIST));
 }
