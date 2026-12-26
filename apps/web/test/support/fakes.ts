@@ -77,6 +77,8 @@ export class FakeServer {
   /** いまのセッションを始めたパスキー */
   startedBy: string | null = null;
   offline = false;
+  /** おかしなサーバー。保管庫の鍵の包みを、1 つも返さない */
+  withoutVaults = false;
   #verified = '';
   #emails = new Map<string, string>();
   #challenges: Bytes[] = [];
@@ -189,8 +191,10 @@ export class FakeServer {
         return this.#start({ ...session, accountId });
       },
       standing: () => Promise.resolve(this.#standing(this.#account().id)),
+      restoreNeedsEmailCode: () => Promise.resolve(this.startedBy !== null),
       restoreAccount: async (authKey) => {
         const { accountId } = await this.#proven(authKey);
+        if (this.startedBy) throw new ApiError('proof-rejected');
         const found = this.detached.get(accountId);
         if (found?.detached.reason !== 'reset') throw new ApiError('proof-rejected');
         const { email } = found;
@@ -206,7 +210,7 @@ export class FakeServer {
         const { recoveryKeyVersion: version, recoveryKeyWrap: wrap } = this.#account();
         return Promise.resolve({ version, wrap });
       },
-      vaultKeyWraps: () => Promise.resolve([this.#account().vault]),
+      vaultKeyWraps: () => Promise.resolve(this.withoutVaults ? [] : [this.#account().vault]),
       unlockChallenge: () => this.#challenge(),
       unlockWithDevice: async (proof) => {
         const { session } = this;

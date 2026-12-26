@@ -370,6 +370,65 @@ describe('復旧キーで開く', () => {
   });
 });
 
+describe('サーバーの答えだけでは、覚えた端末の鍵を失わない', () => {
+  /** 覚えた端末に、サーバーが「開いた・端末なし」と答える */
+  async function claimedOpen() {
+    const browser = new FakeBrowser();
+    const { server, store } = browser;
+    const text = await signUp(await browser.open());
+    const device = store.current;
+    const accountId = device?.accountId ?? '';
+    server.session = { state: 'open', sessionId: crypto.randomUUID(), accountId, deviceId: null };
+    return { browser, server, store, text, device };
+  }
+
+  it('「開いた・端末なし」と答えても残し、鍵を開き直しても消さない', async () => {
+    const { browser, server, store, text, device } = await claimedOpen();
+    const identity = await browser.open();
+    expect(viewOf(identity, 'unlock').canRemember).toBe(false);
+    expect(store.current).toBe(device);
+    await identity.unlockWithRecoveryKey(text, true);
+    viewOf(identity, 'open');
+    await identity.wake();
+    expect(store.current).toBe(device);
+
+    server.offline = true;
+    expect(viewOf(await browser.open(), 'open')).toMatchObject({
+      connection: 'offline',
+      account: { deviceId: device?.deviceId },
+    });
+  });
+
+  it('外されたと返れば消す', async () => {
+    const { browser, server, store } = await claimedOpen();
+    server.removeDevices();
+    expect(viewOf(await browser.open(), 'entry').notice).toBe('device-removed');
+    expect(store.current).toBeNull();
+  });
+
+  it('保管庫の鍵の包みが 1 つもなければ開かず、端末の保存を変えない', async () => {
+    const browser = new FakeBrowser();
+    const { server, store } = browser;
+    const identity = await browser.open();
+    const text = await signUp(identity);
+    const device = store.current;
+    // 端末の署名を受け付けず、鍵を開き直させる
+    for (const known of server.devices.values()) known.accountId = 'other';
+    server.session = null;
+    server.withoutVaults = true;
+    const again = await browser.open();
+    again.signIn();
+    await enter(again);
+    viewOf(again, 'unlock');
+    for (const remember of [true, false]) {
+      await again.unlockWithRecoveryKey(text, remember);
+      expect(again.state()).toMatchObject({ view: { screen: 'unlock' }, problem: 'trouble' });
+    }
+    expect([store.current, store.candidate]).toEqual([device, null]);
+    expect(server.calls).not.toContain('unlockWithAuthKey');
+  });
+});
+
 describe('違うアカウント', () => {
   async function shared() {
     const browser = new FakeBrowser();
@@ -400,7 +459,7 @@ describe('違うアカウント', () => {
     expect(browser.store.current?.accountId).toBe(account.accountId);
   });
 
-  it('覚えずに開いたら、前の人の鍵を消す。途中で閉じても、次に開いたときに消す', async () => {
+  it('覚えずに開いたら、前の人の鍵を消す。消せなければ、同じ画面で確かめ直したときに消す', async () => {
     const { browser, identity, taro, hanako } = await shared();
     await enter(identity, TARO);
     browser.store.broken = true;
@@ -409,7 +468,26 @@ describe('違うアカウント', () => {
     expect(browser.store.current).toBe(hanako);
     browser.store.broken = false;
 
-    viewOf(await browser.open(), 'unlock');
+    // ほかの画面は、本人が選んだことを知らない。消すことを伝え、鍵を開いてから消す
+    const other = await browser.open();
+    expect(viewOf(other, 'unlock').replacesOther).toBe(true);
+    expect(browser.store.current).toBe(hanako);
+
+    await identity.start();
+    viewOf(identity, 'unlock');
+    expect(browser.store.current).toBeNull();
+  });
+
+  it('覚えられない画面で開いても、前の人の鍵を消す', async () => {
+    const { browser, identity, taro, hanako } = await shared();
+    await enter(identity, TARO);
+    browser.store.broken = true;
+    await identity.unlockWithRecoveryKey(taro, false);
+    browser.store.broken = false;
+    const other = await browser.open();
+    expect(browser.store.current).toBe(hanako);
+    await other.unlockWithRecoveryKey(taro, true);
+    viewOf(other, 'open');
     expect(browser.store.current).toBeNull();
   });
 

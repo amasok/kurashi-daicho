@@ -33,6 +33,20 @@ export interface EmailLimits {
   readonly noticesPerMonth: number;
 }
 
+/** ログインしていない人の要求で DB に書くもの */
+export type AnonymousWrite = 'email-code' | 'challenge';
+
+/** アプリ全体で、1 日 (UTC) に受け付ける数 */
+export type AnonymousWriteLimits = Readonly<Record<AnonymousWrite, number>>;
+
+export interface AnonymousWrites {
+  /**
+   * 1 回分の枠を取る。だれの要求でも同じに数える。達していたら、1 行も書かずに false を返す。
+   * DB の無料の枠を、だれでも呼べる API だけで使い切られないようにするため (docs/cost.md)。
+   */
+  reserve(write: AnonymousWrite, now: number): Promise<boolean>;
+}
+
 export interface EmailCodeRequest {
   readonly requestId: string;
   readonly cookieHash: string;
@@ -97,7 +111,8 @@ export interface AccountStore {
   listOpenable(session: KeyPendingSession, now: number): Promise<OpenableAccount[]>;
   /**
    * 作り直しで切り離されたアカウントに、アドレスを付け戻す。いまアドレスを持っているほうは、
-   * 奪い返せないように切り離す。付け戻せなければ、何も変えずに false を返す。
+   * 奪い返せないように切り離す。メールのコードで入ったセッションだけができる。
+   * 付け戻せなければ、何も変えずに false を返す。
    */
   restore(change: KeyChange): Promise<boolean>;
   /** いまの版の復旧キーで包んだ AK */
@@ -325,6 +340,7 @@ export interface IdentityDependencies {
   readonly allowlist: readonly EmailAddress[];
   readonly protector: EmailProtector;
   readonly mailer: Mailer;
+  readonly anonymousWrites: AnonymousWrites;
   readonly emailCodes: EmailCodeStore;
   readonly accounts: AccountStore;
   readonly devices: DeviceStore;

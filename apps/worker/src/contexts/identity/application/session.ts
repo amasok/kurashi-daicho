@@ -16,16 +16,22 @@ export interface RegistrationSession extends SessionBase {
   readonly emailHmac: string;
 }
 
+/**
+ * だれかを確かめた手段。鍵を開いても引き継ぐ。作り直しの申し込みと確定、付け戻しは、
+ * メールのコードで入ったときだけできる
+ */
+export type VerifiedBy = 'email-code' | 'passkey';
+
 export interface KeyPendingSession extends SessionBase {
   readonly state: 'key-pending';
   readonly accountId: string;
-  /** だれかを確かめた手段。作り直しの申し込みと確定は、メールのコードで入ったときだけできる */
-  readonly verifiedBy: 'email-code' | 'passkey';
+  readonly verifiedBy: VerifiedBy;
 }
 
 export interface OpenSession extends SessionBase {
   readonly state: 'open';
   readonly accountId: string;
+  readonly verifiedBy: VerifiedBy;
   /** 覚えない端末では null */
   readonly deviceId: string | null;
 }
@@ -80,7 +86,7 @@ export async function issueRegistrationSession(
 
 export async function issueKeyPendingSession(
   accountId: string,
-  verifiedBy: KeyPendingSession['verifiedBy'],
+  verifiedBy: VerifiedBy,
   now: number,
 ): Promise<IssuedSession<KeyPendingSession>> {
   const { token, base } = await issue(now + SESSION_LIFETIME.keyPending);
@@ -90,6 +96,7 @@ export async function issueKeyPendingSession(
 export async function issueOpenSession(
   accountId: string,
   deviceId: string | null,
+  verifiedBy: VerifiedBy,
   now: number,
 ): Promise<IssuedSession<OpenSession>> {
   const lifetime =
@@ -97,7 +104,7 @@ export async function issueOpenSession(
       ? SESSION_LIFETIME.openOnOtherDevice
       : SESSION_LIFETIME.openOnRememberedDevice;
   const { token, base } = await issue(now + lifetime);
-  return { token, session: { ...base, state: 'open', accountId, deviceId } };
+  return { token, session: { ...base, state: 'open', accountId, deviceId, verifiedBy } };
 }
 
 async function issue(expiresAt: number): Promise<{ token: string; base: SessionBase }> {

@@ -4,6 +4,7 @@ import {
   type OpenableAccountsResponse,
   type ResetResponse,
   restoreAccountRequestSchema,
+  type RestoreStatusResponse,
   selectAccountRequestSchema,
   type SessionResponse,
 } from '@torisetsu/contract/identity';
@@ -57,6 +58,15 @@ export function resetRoutes() {
     if (!hasState(session, 'open')) return refuseSession(c);
     const standing = await accountStanding(identity, session.accountId);
     return standing ? c.json<AccountStandingResponse>(standing) : fail(c, 404, 'not_found');
+  });
+
+  // 鍵を開いてもらう前に、入り直しが要るかを画面が確かめる。守るのは、書く文の条件
+  routes.get('/restore', (c) => {
+    const { session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    return c.json<RestoreStatusResponse>({
+      emailCodeRequired: session.verifiedBy !== 'email-code',
+    });
   });
 
   routes.post('/restore', async (c) => {

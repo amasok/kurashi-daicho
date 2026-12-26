@@ -433,13 +433,13 @@ describe('切り離したアカウント', () => {
     await expectError(await late.post(SELECT, { accountId: oldId }), 403, 'forbidden');
   });
 
-  it('覚えた端末・復旧キー・パスキーのどれからも開いて、authKey を示せば付け戻せる', async () => {
-    for (const method of ['device', 'recovery-key', 'passkey'] as const) {
+  it('メールのコードで入れば、覚えた端末からも復旧キーからも開いて、authKey を示せば付け戻せる', async () => {
+    for (const method of ['device', 'recovery-key'] as const) {
       await resetStorage();
       await applyD1Migrations(env.DB, env.MIGRATIONS);
       const { sent, server } = setUp();
       const { browser: old, account } = await register(server, sent);
-      const { authenticator } = await addPasskey(old, account);
+      await addPasskey(old, account);
       await requestReset(server, sent);
       server.time += 7 * DAY;
       const { browser: remade } = await confirmReset(server, sent);
@@ -451,11 +451,7 @@ describe('切り離したアカウント', () => {
 
       const { accountId, authKey } = account.request;
       let browser = new Browser(server);
-      if (method === 'passkey') {
-        await sessionOf(await browser.logInWithPasskey(authenticator, accountId));
-        expect(await accountsOf(browser)).toHaveLength(1);
-        await sessionOf(await unlock(browser, account));
-      } else if (method === 'recovery-key') {
+      if (method === 'recovery-key') {
         browser = await openAccount(server, sent, account);
       } else {
         await browser.signIn(sent);
@@ -473,6 +469,53 @@ describe('切り離したアカウント', () => {
       expect(await new Browser(server).signIn(sent)).toMatchObject({ accountId });
       expect((await standingOf(remade)).detached?.reason).toBe('restore');
     }
+  });
+
+  it('なくした端末のパスキーだけでは付け戻せず、本人がメールのコードで入れば戻せる', async () => {
+    const { sent, server } = setUp();
+    const { browser: old, account } = await register(server, sent);
+    const { authenticator } = await addPasskey(old, account);
+    await requestReset(server, sent);
+    server.time += 7 * DAY;
+    const { browser: remade, account: current } = await confirmReset(server, sent);
+    const { accountId, authKey } = account.request;
+    const mails = subjects(sent).length;
+
+    // パスキーでログインし、authKey で開く。端末を覚えさせても、入り直しても同じ
+    const thief = new Browser(server);
+    await sessionOf(await thief.logInWithPasskey(authenticator, accountId));
+    expect(await accountsOf(thief)).toHaveLength(1);
+    const device = await newDevice();
+    await sessionOf(await thief.post(AUTH_KEY, { authKey, device: device.request }));
+    expect(await (await thief.get(RESTORE)).json()).toEqual({ emailCodeRequired: true });
+    await expectError(await thief.post(RESTORE, { authKey }), 403, 'proof_rejected');
+    const again = new Browser(server);
+    const session = await sessionOf(await again.logInWithPasskey(authenticator, accountId));
+    const proof = await signUnlock(
+      session,
+      { ...account, device: device.keys, request: { ...account.request, device: device.request } },
+      await again.unlockChallenge(),
+    );
+    await sessionOf(await again.post('/api/identity/unlock/device', proof));
+    await expectError(await again.post(RESTORE, { authKey }), 403, 'proof_rejected');
+
+    expect((await standingOf(remade)).detached).toBeNull();
+    // 1 つのアドレスに送れるのは 10 分に 3 通まで
+    server.time += 10 * 60_000;
+    expect(await new Browser(server).signIn(sent)).toMatchObject({
+      accountId: current.request.accountId,
+    });
+    expect(subjects(sent).slice(mails)).not.toContain(RESTORED);
+
+    const owner = await openAccount(server, sent, account);
+    expect(await (await owner.get(RESTORE)).json()).toEqual({ emailCodeRequired: false });
+    expect((await owner.post(RESTORE, { authKey })).status).toBe(204);
+    expect(await new Browser(server).signIn(sent)).toMatchObject({ accountId });
+    await expectError(
+      await remade.post(RESTORE, { authKey: current.request.authKey }),
+      403,
+      'proof_rejected',
+    );
   });
 
   it('付け戻しには authKey が要り、2 度は通らない', async () => {

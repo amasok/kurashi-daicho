@@ -52,7 +52,7 @@ export function createApp(now: () => number = Date.now) {
     return next();
   });
 
-  // だれでも行を書ける API は、少なめにする
+  // だれでも行を書ける API は、少なめにする。アプリ全体の 1 日の数は、AnonymousWrites が数える
   for (const path of [
     '/api/identity/email-codes',
     '/api/identity/device-status/challenges',

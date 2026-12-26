@@ -1,5 +1,5 @@
 import { hashAuthKey, toAuthKey, verifyDeviceProof } from '@torisetsu/crypto';
-import { issueChallenge } from './challenge.ts';
+import { issueAnonymousChallenge, issueChallenge } from './challenge.ts';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import { newNotice } from './notice.ts';
 import type { Device, IdentityDependencies, Notice, OpenProof } from './ports.ts';
@@ -78,8 +78,8 @@ async function open(
   proof: OpenProof,
 ): Promise<Unlocked | undefined> {
   const at = now();
-  const { accountId } = pending;
-  const issued = await issueOpenSession(accountId, deviceId, at);
+  const { accountId, verifiedBy } = pending;
+  const issued = await issueOpenSession(accountId, deviceId, verifiedBy, at);
   const notices = await sessions.open(
     issued.session,
     pending,
@@ -95,9 +95,9 @@ async function open(
 
 /** セッションが切れた後にも使うので、だれでも受け取れる */
 export function issueDeviceStatusChallenge(
-  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
-): Promise<string> {
-  return issueChallenge(deps, { purpose: 'device-status' });
+  deps: Pick<IdentityDependencies, 'anonymousWrites' | 'challenges' | 'now'>,
+): Promise<string | undefined> {
+  return issueAnonymousChallenge(deps, 'device-status');
 }
 
 /** 端末が外されたか。端末を知らない・署名が合わないときは undefined で、外されたとは区別する */

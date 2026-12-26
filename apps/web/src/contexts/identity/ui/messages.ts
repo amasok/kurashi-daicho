@@ -4,6 +4,8 @@ import type { EntryNotice, KeyChangeNotice, Problem } from '../application/state
 export const PROBLEMS: Record<Problem, string> = {
   unreachable: 'つながりませんでした。電波を確かめて、もう一度押してください。',
   'too-many-requests': '短い間に何度も試したので、少し止めています。1 分ほど待ってください。',
+  'daily-limit':
+    '今日は、受け付けられる数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
   closed: 'いまは使えません。',
   unauthenticated: '時間が切れました。もう一度ログインしてください。',
   forbidden: 'いまの状態ではできません。もう一度ログインしてください。',

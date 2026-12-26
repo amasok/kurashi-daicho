@@ -43,6 +43,7 @@ import {
 import {
   fail,
   type IdentityEnv,
+  refuseForToday,
   refuseSession,
   respondToChange,
   sendAfterResponse,
@@ -61,6 +62,7 @@ export function identityRoutes() {
     if (email === undefined) return fail(c, 400, 'invalid_request');
 
     const requested = await requestEmailCode(c.var.identity, email, emailCodeCookie(c));
+    if (!requested) return refuseForToday(c);
     c.executionCtx.waitUntil(afterResponse(requested.deliver).catch(c.var.reportMailFailure));
     setEmailCodeCookie(c, requested.cookie);
     return c.json<RequestEmailCodeResponse>({ requestId: requested.requestId }, 202);
@@ -176,9 +178,8 @@ export function identityRoutes() {
 
   routes.post('/device-status/challenges', async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
-    return c.json<ChallengeResponse>({
-      challenge: await issueDeviceStatusChallenge(c.var.identity),
-    });
+    const challenge = await issueDeviceStatusChallenge(c.var.identity);
+    return challenge === undefined ? refuseForToday(c) : c.json<ChallengeResponse>({ challenge });
   });
 
   routes.post('/device-status', async (c) => {

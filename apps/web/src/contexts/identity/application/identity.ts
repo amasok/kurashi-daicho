@@ -80,6 +80,8 @@ export function createIdentity(ports: IdentityPorts) {
   /** ほかのタブがログアウトした回数 */
   let signOutsElsewhere = 0;
   let usedAt: number | null = null;
+  /** この画面で「覚えない」を選んで開こうとしたアカウント。応答が届かなくても、次に開いたと分かったときに消す */
+  let notRemembered: string | null = null;
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
   let lookAgain: ((view: View) => boolean) | null = null;
@@ -232,6 +234,21 @@ export function createIdentity(ports: IdentityPorts) {
     }
   }
 
+  /** 「覚えない」を選んで開いた。前に覚えた分が残っていたら消す */
+  async function eraseRemembered(): Promise<void> {
+    await store.clear();
+    notRemembered = null;
+  }
+
+  /** 覚えずに開いた。本人が選んだときのほかは、この端末に残っている別のアカウントの分だけを消す */
+  async function openedWithoutDevice(accountId: string): Promise<void> {
+    if (notRemembered === accountId) return eraseRemembered();
+    const { current, candidate } = await store.load();
+    for (const device of [current, candidate]) {
+      if (device && device.accountId !== accountId) await store.forget(device.deviceId);
+    }
+  }
+
   async function arriveOpen(session: OpenSession, stored: StoredDevices): Promise<Outcome> {
     const { accountId, deviceId } = session;
     const device = devicesOf(stored, accountId).find((found) => found.deviceId === deviceId);
@@ -240,8 +257,8 @@ export function createIdentity(ports: IdentityPorts) {
       return { view: openView(device, 'online') };
     }
     if (deviceId === null) {
-      // 覚えないことを選んで開いた。前に覚えた分が残っていたら消す
-      if (stored.current || stored.candidate) await store.clear();
+      // サーバーの答えだけでは、覚えた鍵を消さない
+      if (notRemembered === accountId) await eraseRemembered();
       if (opened?.accountId === accountId && opened.deviceId === null) {
         return { view: openView(opened, 'online') };
       }
@@ -364,6 +381,7 @@ export function createIdentity(ports: IdentityPorts) {
   }
 
   async function afterCode(session: Session, email: EmailAddress): Promise<Outcome> {
+    notRemembered = null;
     const stored = await loadDevices();
     // 作りかけがあれば続ける。控えてもらった復旧キーを、そのまま使えるようにするため
     if (draft?.continuesWith(session, email)) {
@@ -414,6 +432,7 @@ export function createIdentity(ports: IdentityPorts) {
       }
       if (!current.canSendWith(session)) return interrupted(current);
       if (current.device) await saveCandidate(current.device);
+      notRemembered = current.device ? null : current.accountId;
       return await finishRegistration(current, await current.send(api));
     } catch (error) {
       const problem = problemOf(error);
@@ -457,12 +476,12 @@ export function createIdentity(ports: IdentityPorts) {
     return outcome;
   }
 
-  /** サーバーで開けた。覚える端末なら置いた鍵を本物にし、覚えない端末なら何も残さない */
+  /** サーバーで開けた。覚える端末なら、置いた鍵を本物にする */
   async function finish(session: Session, account: OpenedAccount): Promise<Outcome> {
     openedBy(session, account);
     try {
       if (account.deviceId === null) {
-        await store.clear();
+        await openedWithoutDevice(account.accountId);
       } else {
         await store.settle(account.deviceId);
         ports.keepStorage();
@@ -495,9 +514,10 @@ export function createIdentity(ports: IdentityPorts) {
     return { session };
   }
 
+  /** @param remember 選べない画面では null */
   async function unlock(
     accountId: string,
-    remember: boolean,
+    remember: boolean | null,
     openKey: () => Promise<AccountKey>,
   ): Promise<Outcome> {
     const ready = await readyToUnlock(accountId);
@@ -505,11 +525,14 @@ export function createIdentity(ports: IdentityPorts) {
     return openWithAccountKey(ready.session, await openKey(), remember);
   }
 
-  /** AK が開けた後の、残り。AK は、使い終わったらここで消す */
+  /**
+   * AK が開けた後の、残り。AK は、使い終わったらここで消す。
+   * @param remember 選べない画面では null
+   */
   async function openWithAccountKey(
     session: KeyPendingSession | OpenSession,
     accountKey: AccountKey,
-    remember: boolean,
+    remember: boolean | null,
   ): Promise<Outcome> {
     const { accountId } = session;
     let authKey: AuthKey | undefined;
@@ -517,6 +540,7 @@ export function createIdentity(ports: IdentityPorts) {
       const vaults = await openVaults(accountId, accountKey, await api.vaultKeyWraps());
       authKey = await deriveAuthKey(accountKey);
       accountKey.fill(0);
+      if (remember !== null) notRemembered = remember ? null : accountId;
       if (session.state === 'open') {
         return await finish(session, { accountId, deviceId: null, vaults });
       }
@@ -540,6 +564,7 @@ export function createIdentity(ports: IdentityPorts) {
     prf: PrfOutput | null,
     remember: boolean,
   ): Promise<Outcome> {
+    notRemembered = null;
     // 覚えた端末なら、端末の署名で開く。端末を二重に登録しないため
     const outcome = await arrive(session, await loadDevices());
     const { view } = outcome;
@@ -552,7 +577,7 @@ export function createIdentity(ports: IdentityPorts) {
       const wrap = passkeys.find(({ id }) => id === passkeyId);
       const accountKey = wrap && (await openAccountKeyWithPrf(prf, session.accountId, wrap));
       return accountKey
-        ? await openWithAccountKey(session, accountKey, remember && view.canRemember)
+        ? await openWithAccountKey(session, accountKey, view.canRemember ? remember : null)
         : outcome;
     } catch (error) {
       // ログインはできているので、「鍵を開く」から続ける
@@ -835,7 +860,7 @@ export function createIdentity(ports: IdentityPorts) {
       return act(async () => {
         // 打ち間違いは、サーバーに聞く前に伝える
         (await parseRecoveryKey(text)).fill(0);
-        return unlock(accountId, remember && canRemember, () =>
+        return unlock(accountId, canRemember ? remember : null, () =>
           opener.withRecoveryKey(accountId, text),
         );
       });
@@ -854,7 +879,7 @@ export function createIdentity(ports: IdentityPorts) {
         const accountKey = await opener.withPasskey(accountId, ready.offered, current);
         try {
           return await settled(() =>
-            unlock(accountId, remember && canRemember, () => Promise.resolve(accountKey)),
+            unlock(accountId, canRemember ? remember : null, () => Promise.resolve(accountKey)),
           );
         } finally {
           accountKey.fill(0);
@@ -924,6 +949,7 @@ export function createIdentity(ports: IdentityPorts) {
         return;
       }
       opened = null;
+      notRemembered = null;
       codeRequest = null;
       dropDraft();
       closeSetup();

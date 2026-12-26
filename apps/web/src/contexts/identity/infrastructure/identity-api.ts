@@ -22,6 +22,7 @@ import {
   requestEmailCodeResponseSchema,
   resetResponseSchema,
   type RestoreAccountRequest,
+  restoreStatusResponseSchema,
   securityResponseSchema,
   type SelectAccountRequest,
   sessionResponseSchema,
@@ -155,6 +156,8 @@ export function identityApi(
       const request: EndOtherSessionsRequest = { authKey: toBase64Url(authKey) };
       await http.post(`${ROOT}/sessions/end-others`, request);
     },
+    restoreNeedsEmailCode: async () =>
+      restoreStatusResponseSchema.parse(await http.get(`${ROOT}/restore`)).emailCodeRequired,
     async restoreAccount(authKey) {
       const request: RestoreAccountRequest = { authKey: toBase64Url(authKey) };
       await http.post(`${ROOT}/restore`, request);

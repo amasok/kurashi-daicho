@@ -180,7 +180,7 @@ describe('片付け', () => {
     });
 
     await run(server.time);
-    expect(await counts()).toEqual({ sessions: 2, codes: 2, challenges: 1, sends: 4 });
+    expect(await counts()).toEqual({ sessions: 2, codes: 2, challenges: 1, sends: 6 });
     await run(server.time + 24 * 3_600_000);
     // 残るのは、30 日のセッションと、1 か月の送信数
     expect(await counts()).toEqual({ sessions: 1, codes: 0, challenges: 0, sends: 1 });

@@ -185,6 +185,9 @@ export function createKeyChanges(host: KeyChangesHost) {
       act(async () => {
         const account = host.account();
         if (!account || !(await host.stillOpen(account.accountId))) return look();
+        if (change.kind === 'restore-account' && (await api.restoreNeedsEmailCode())) {
+          return { view: { screen: 'restore-by-email' } };
+        }
         return {
           view: { screen: 'key-unlock', change, canUsePasskey: await opener.canUsePasskey() },
         };

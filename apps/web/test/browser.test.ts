@@ -33,6 +33,15 @@ it.each([
   expect([...fromBase64Url(text)]).toEqual(bytes);
 });
 
+it('1 日の上限で断られたら、少し待てばよい失敗と区別する', async () => {
+  const refuse = (error: string) => {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ error }, { status: 429 })));
+    return httpClient().post('/api/identity/email-codes');
+  };
+  await expect(refuse('daily_limit_reached')).rejects.toMatchObject({ code: 'daily-limit' });
+  await expect(refuse('too_many_requests')).rejects.toMatchObject({ code: 'too-many-requests' });
+});
+
 it('200 で返った HTML を、済んだことにしない', async () => {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>')));
   await expect(httpClient().post('/api/identity/logout')).rejects.toMatchObject({

@@ -1,4 +1,4 @@
-import { issueChallenge } from './challenge.ts';
+import { issueAnonymousChallenge, issueChallenge } from './challenge.ts';
 import { hashToken, toBase64Url } from './encoding.ts';
 import { changeKeys } from './key-change.ts';
 import type {
@@ -53,9 +53,9 @@ export async function addPasskey(
 
 /** だれが入るのかはまだ分からないので、だれでも受け取れる */
 export function issuePasskeyLoginChallenge(
-  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
-): Promise<string> {
-  return issueChallenge(deps, { purpose: 'passkey-login' });
+  deps: Pick<IdentityDependencies, 'anonymousWrites' | 'challenges' | 'now'>,
+): Promise<string | undefined> {
+  return issueAnonymousChallenge(deps, 'passkey-login');
 }
 
 /** パスキーの署名を確かめ、鍵待ちのセッションを始める。失敗の理由は返さない */

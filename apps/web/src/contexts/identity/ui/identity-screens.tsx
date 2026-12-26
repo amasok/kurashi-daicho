@@ -18,6 +18,7 @@ import {
   RecoveryKeyVoidScreen,
   RegistrationUnknownScreen,
 } from './recovery-key.tsx';
+import { RestoreByEmailScreen } from './restore-by-email.tsx';
 import { UnlockScreen } from './unlock.tsx';
 
 /** 登録とログインの画面。どれでもなければ null */
@@ -42,6 +43,8 @@ export function IdentityScreens({ identity, state }: { identity: Identity; state
       return <LostKeyScreen identity={identity} view={view} state={state} />;
     case 'key-unlock':
       return <KeyUnlockScreen identity={identity} view={view} state={state} />;
+    case 'restore-by-email':
+      return <RestoreByEmailScreen identity={identity} state={state} />;
     case 'new-recovery-key':
       return <NewRecoveryKeyScreen identity={identity} view={view} state={state} />;
     case 'new-recovery-key-check':

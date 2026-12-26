@@ -223,6 +223,7 @@ describe('使えないセッション', () => {
         expiresAt: row.expires_at,
         accountId,
         deviceId: row.device_id,
+        verifiedBy: 'email-code',
       },
       authKeyHash: stored.hash,
       notice: newNotice('other-sessions-ended', accountId, server.time),

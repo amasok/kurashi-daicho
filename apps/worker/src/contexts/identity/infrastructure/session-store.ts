@@ -211,16 +211,12 @@ export function challengeStore(d1: D1Database): ChallengeStore {
 function toSession(row: typeof sessions.$inferSelect): Session | undefined {
   const { id, tokenHash, expiresAt, accountId, emailHmac, deviceId } = row;
   const base = { id, tokenHash, expiresAt };
+  const verifiedBy = row.passkeyId === null ? 'email-code' : 'passkey';
   if (row.state === 'registration') {
     return emailHmac === null ? undefined : { ...base, state: row.state, emailHmac };
   }
   if (accountId === null) return undefined;
   return row.state === 'open'
-    ? { ...base, state: row.state, accountId, deviceId }
-    : {
-        ...base,
-        state: row.state,
-        accountId,
-        verifiedBy: row.passkeyId === null ? 'email-code' : 'passkey',
-      };
+    ? { ...base, state: row.state, accountId, deviceId, verifiedBy }
+    : { ...base, state: row.state, accountId, verifiedBy };
 }

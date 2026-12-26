@@ -68,7 +68,7 @@ export async function prepare<VerifiedBy extends Session>(
     device: input.device,
     createdAt: now,
     verifiedBy,
-    issued: await issueOpenSession(input.accountId, input.device?.id ?? null, now),
+    issued: await issueOpenSession(input.accountId, input.device?.id ?? null, 'email-code', now),
   };
 }
 

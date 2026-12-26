@@ -84,8 +84,9 @@ export function accountStore(d1: D1Database): AccountStore {
       const { record, recorded } = keyChange(
         db,
         change,
+        // なくした端末のパスキーだけでアドレスを奪われないように、メールのコードで入ったことも求める。
         // いまのアカウントを運営者が無効にしていたら、それを避ける道にしない
-        sql`${accounts.detachedBy} = 'reset' AND NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL AND attached.disabled_at IS NOT NULL)`,
+        sql`${sessions.passkeyId} IS NULL AND ${accounts.detachedBy} = 'reset' AND NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL AND attached.disabled_at IS NOT NULL)`,
       );
       const sameEmail = sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`;
       const [noticed] = await db.batch([
