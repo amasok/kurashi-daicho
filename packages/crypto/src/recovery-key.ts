@@ -68,9 +68,11 @@ function normalize(input: string): string {
 
 async function encode(recoveryKey: RecoveryKey): Promise<string> {
   if (recoveryKey.length !== RANDOM_LENGTH) throw new CryptoError('invalid-input');
-  const checksum = await sha256(encodeFields(utf8('torisetsu/v1/recovery-key'), recoveryKey));
+  // 待つ間に元のバッファが消されても、確認の 2 バイトと食い違わないように写す
+  const random = new Uint8Array(recoveryKey);
+  const checksum = await sha256(encodeFields(utf8('torisetsu/v1/recovery-key'), random));
   let value = 0n;
-  for (const byte of concatBytes(recoveryKey, checksum.slice(0, CHECKSUM_LENGTH))) {
+  for (const byte of concatBytes(random, checksum.slice(0, CHECKSUM_LENGTH))) {
     value = (value << 8n) | BigInt(byte);
   }
   let text = '';

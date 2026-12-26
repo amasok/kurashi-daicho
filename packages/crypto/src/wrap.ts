@@ -6,7 +6,7 @@ import { type AccountKey, KEY_LENGTH, type VaultKey } from './secrets.ts';
 export type WrapKind = 'passkey' | 'recovery' | 'vault';
 
 /** 包む鍵。種類を鍵と一緒に持ち、包みの種類との取り違えを防ぐ */
-export interface WrappingKey<Kind extends WrapKind = WrapKind> {
+export interface WrappingKey<Kind extends WrapKind> {
   readonly kind: Kind;
   readonly key: CryptoKey;
 }
@@ -21,9 +21,9 @@ type SecretOf<Kind extends WrapKind> = {
 export interface WrapContext {
   /** アカウントの ID */
   readonly account: string;
-  /** 対象の ID。パスキーは認証器の ID、復旧キーはアカウントの ID、保管庫は保管庫の ID */
+  /** 対象の ID。種類ごとの決まりは docs/stage-2.md の「鍵」 */
   readonly target: string;
-  /** 鍵の版。1 から始める */
+  /** 版。1 から始める */
   readonly version: number;
 }
 

@@ -22,6 +22,13 @@ describe('表示', () => {
     expect(toHex(await parseRecoveryKey(expected))).toBe(toHex(bytes));
   });
 
+  it('呼んだ直後に元のバッファを消しても、読める文字列になる', async () => {
+    const erased = sequence(16) as RecoveryKey;
+    const formatting = formatRecoveryKey(erased);
+    erased.fill(0);
+    expect(await formatting).toBe(text);
+  });
+
   it('作るたびに違い、4 文字ずつ 8 つに区切って、読むと元に戻る', async () => {
     const texts = new Set<string>();
     for (let count = 0; count < 100; count++) {
