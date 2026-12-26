@@ -269,6 +269,53 @@ describe('上限', () => {
     expect((await library.purge(id, 4)).status).toBe(204);
   });
 
+  it.each([
+    ['1 人', 20_000_000, 2_000_000],
+    ['全体', 200_000_000, 20_000_000],
+  ])(
+    '%s の上限で、消す印の分だけは予備を使え、消して戻すのを繰り返しても予備を超えない',
+    async (name, limit, reserve) => {
+      const { library, accountId } = await setUp();
+      const scope = name === '全体' ? 'all' : accountId;
+      const id = await library.add({ record: recordOf(100) });
+      await setUsage(scope, limit);
+      const deletion = (bytes: number) => ({ record: recordOf(bytes), deleted: true });
+      await expectRefusal(
+        () => library.put(id, 1, deletion(100 + 1025)),
+        409,
+        'record_storage_full',
+      );
+      await library.write(id, 1, deletion(100 + 1024));
+
+      // 予備の残りを 2 回分と少しにして、繰り返す
+      await setUsage(scope, limit + reserve - 2 * 1024 - 1);
+      let [version, bytes] = [2, 100 + 1024];
+      for (let round = 0; round < 2; round++) {
+        version = await library.write(id, version, { record: recordOf(bytes) });
+        bytes += 1024;
+        version = await library.write(id, version, deletion(bytes));
+      }
+      version = await library.write(id, version, { record: recordOf(bytes) });
+      await expectRefusal(
+        () => library.put(id, version, deletion(bytes + 2)),
+        409,
+        'record_storage_full',
+      );
+      version = await library.write(id, version, deletion(bytes + 1));
+      expect(
+        await count(
+          'storage_usage',
+          `scope = '${scope}' AND record_bytes = ${String(limit + reserve)}`,
+        ),
+      ).toBe(1);
+
+      // 使い切っていても、大きくならない削除と、完全な削除はできる
+      version = await library.write(id, version, { record: recordOf(bytes + 1) });
+      version = await library.write(id, version, deletion(bytes + 1));
+      expect((await library.purge(id, version)).status).toBe(204);
+    },
+  );
+
   it('1 日に書く回数に達しても、消すことと完全に消すことはできる。次の日には、また書ける', async () => {
     const { library, server } = await setUp({ LIBRARY_WRITE_DAILY_LIMIT: '2' });
     const write = { writeId: crypto.randomUUID() };

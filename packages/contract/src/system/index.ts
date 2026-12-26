@@ -42,7 +42,7 @@ export const errorResponseSchema = z.strictObject({
     'vault_key_changed',
     // 保管庫の製品の数が上限に達した
     'product_limit_reached',
-    // 記録の合計が、1 人か全体の上限に達した
+    // 記録の合計が、1 人か全体の上限に達した。消すときに、記録を 1 KiB より大きくしたときも返す
     'record_storage_full',
     'internal_error',
   ]),

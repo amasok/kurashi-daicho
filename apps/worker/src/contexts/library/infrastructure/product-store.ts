@@ -1,6 +1,7 @@
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import {
+  DELETION_RESERVE,
   MAX_PRODUCTS,
   MAX_RECORD_BYTES_TOTAL,
   PAGE,
@@ -108,7 +109,9 @@ export function productStore(
       const growth = sql`(${Math.floor((record.length * 3) / 4)} - coalesce((${current(byteLength(sql`record`))}), 0))`;
       const fits = (scope: SQL, limit: number) =>
         sql`coalesce((SELECT record_bytes FROM storage_usage WHERE scope = ${scope}), 0) + ${growth} <= ${limit}`;
-      // 消すことは、どの上限に達していてもできる。もう消したものを書き直すのは、これに入れない
+      const fitsAll = (reserve = { perAccount: 0, all: 0 }) =>
+        sql`(${fits(owner, MAX_RECORD_BYTES_TOTAL.perAccount + reserve.perAccount)} AND ${fits(sql`${ALL}`, MAX_RECORD_BYTES_TOTAL.all + reserve.all)})`;
+      // 消すことは、上限に達していてもできる。もう消したものを書き直すのは、これに入れない
       const deleting = deleted ? sql`(${current(sql`deleted_at IS NULL`)})` : sql`0`;
 
       const outcome = firstUnmet<'done' | Refusal>([
@@ -127,7 +130,7 @@ export function productStore(
         ],
         [
           'storage-full',
-          sql`${deleting} OR ${growth} <= 0 OR (${fits(owner, MAX_RECORD_BYTES_TOTAL.perAccount)} AND ${fits(sql`${ALL}`, MAX_RECORD_BYTES_TOTAL.all)})`,
+          sql`${growth} <= 0 OR CASE WHEN ${deleting} THEN ${growth} <= ${DELETION_RESERVE.perProduct} AND ${fitsAll(DELETION_RESERVE)} ELSE ${fitsAll()} END`,
         ],
         ['daily-limit', sql`${deleting} OR ${writtenToday(now)} < ${writesPerDay}`],
       ]);
