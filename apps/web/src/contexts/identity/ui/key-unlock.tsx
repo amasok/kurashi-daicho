@@ -127,6 +127,26 @@ function describe(
           </>
         ),
       };
+    case 'restore-account':
+      return {
+        title: 'アカウントを元に戻す',
+        heading: (
+          <>
+            このアカウントに
+            <br />
+            戻す
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              メールアドレスを、このアカウントに戻します。作り直したほうは見ることだけができるようになり、30
+              日後に消えます。
+            </p>
+            <p className="note">確かめるために、鍵を開いてください。開くと、すぐに戻します。</p>
+          </>
+        ),
+      };
     case 'end-other-sessions':
       return {
         title: 'ほかの端末をログアウト',

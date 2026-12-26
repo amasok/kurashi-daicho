@@ -3,9 +3,13 @@ import type { EmailAddress } from '@torisetsu/domain/identity';
 import type { OpenedVault } from '../../vault/index.ts';
 import {
   ApiError,
+  type AccountStanding,
   type ApiErrorCode,
+  type Detached,
+  type OpenableAccount,
   PasskeyError,
   type PasskeyErrorCode,
+  type ResetStatus,
   StorageError,
   type StorageErrorCode,
   type StoredDevices,
@@ -46,15 +50,20 @@ export type KeyChange =
   | { readonly kind: 'replace-recovery-key' }
   | { readonly kind: 'remove-device'; readonly id: string; readonly label: string }
   /** いまのほかを、すべてログアウトする */
-  | { readonly kind: 'end-other-sessions' };
+  | { readonly kind: 'end-other-sessions' }
+  /** 作り直しで切り離されたこのアカウントに、アドレスを付け戻す */
+  | { readonly kind: 'restore-account' };
 
 /** 設定に戻ったときに伝えること */
 export type KeyChangeNotice =
   | 'passkey-removed'
   | 'device-removed'
   | 'other-sessions-ended'
+  | 'account-restored'
   /** 復旧キーの作り直しを、送る前にやめた */
   | 'recovery-key-abandoned'
+  /** 新しい復旧キーを見せた後、アカウントの作り直しをやめた */
+  | 'reset-abandoned'
   /** 作り直せたかどうかを確かめないまま、やめた */
   | 'recovery-key-uncertain';
 
@@ -80,15 +89,24 @@ export type View =
       /** 送り直した回数 */
       readonly resent: number;
     }
-  | { readonly screen: 'recovery-key'; readonly text: string }
+  | {
+      readonly screen: 'recovery-key';
+      readonly purpose: 'registration' | 'reset';
+      readonly text: string;
+    }
   | {
       readonly screen: 'recovery-key-check';
+      readonly purpose: 'registration' | 'reset';
       /** この端末に、別のアカウントの鍵が残っている。進むと消える */
       readonly replacesOther: boolean;
     }
-  | { readonly screen: 'registration-unknown' }
-  /** ほかで登録が済んでいて、いま控えた復旧キーは使えない。知らずに保管されないよう、必ず見せる */
-  | { readonly screen: 'recovery-key-void' }
+  | { readonly screen: 'registration-unknown'; readonly purpose: 'registration' | 'reset' }
+  /** いま控えた復旧キーは使えない。知らずに保管されないよう、必ず見せる */
+  | {
+      readonly screen: 'recovery-key-void';
+      /** ほかで登録か作り直しが済んでいたか、作り直しが取り消されていたか */
+      readonly reason: 'registered-elsewhere' | 'reset-elsewhere' | 'reset-refused';
+    }
   | {
       readonly screen: 'unlock';
       readonly accountId: string;
@@ -98,7 +116,15 @@ export type View =
       readonly deviceRemoved: boolean;
       /** 鍵を開けるパスキーがある */
       readonly canUsePasskey: boolean;
+      /** 鍵をすべてなくしたとき、作り直しに進めるか */
+      readonly canReset: boolean;
+      /** 切り離したアカウントを選んでいる */
+      readonly detached: Detached | null;
+      /** ほかに選べる、同じアドレスのアカウント */
+      readonly others: readonly OpenableAccount[];
     }
+  /** 鍵をすべてなくした。作り直しを申し込むか、待つか、始める */
+  | { readonly screen: 'lost-key'; readonly accountId: string; readonly reset: ResetStatus }
   /** 鍵を変える前に、復旧キーかパスキーで AK を開く */
   | {
       readonly screen: 'key-unlock';
@@ -131,6 +157,8 @@ export type View =
       readonly screen: 'open';
       readonly account: OpenedAccount;
       readonly connection: Connection;
+      /** セッションが切れていて、端末の署名で聞いたとき。つながっている間は、画面が聞く */
+      readonly standing: AccountStanding | null;
     };
 
 export type Problem =
@@ -154,6 +182,8 @@ export interface IdentityState {
   readonly busy: boolean;
   readonly problem: Problem | null;
   readonly notice: KeyChangeNotice | null;
+  /** 画面に戻ってきて確かめ直した回数。サーバーに聞いて出しているものを、聞き直す合図 */
+  readonly checks: number;
   /** 登録か復旧キーの作り直しの途中で、控えてもらった復旧キーがメモリにある。読み直すと、控えた復旧キーが使えなくなる */
   readonly drafting: boolean;
 }
@@ -170,6 +200,7 @@ export const RESEND_INTERVAL = 60_000;
 export const PRIVATE_SCREENS: readonly View['screen'][] = [
   'open',
   'unlock',
+  'lost-key',
   'key-unlock',
   'new-recovery-key',
   'new-recovery-key-check',
@@ -206,8 +237,9 @@ export function problemOf(error: unknown): Problem {
 export function openView(
   { accountId, deviceId, vaults }: OpenedAccount,
   connection: Connection,
+  standing: AccountStanding | null = null,
 ): View {
-  return { screen: 'open', account: { accountId, deviceId, vaults }, connection };
+  return { screen: 'open', account: { accountId, deviceId, vaults }, connection, standing };
 }
 
 export function entryView(notice: EntryNotice | null, canReturn = false): View {
@@ -226,13 +258,25 @@ export function unlockView(
     canUsePasskey,
     canRemember = true,
     deviceRemoved = false,
-  }: { canUsePasskey: boolean; canRemember?: boolean; deviceRemoved?: boolean },
-): View {
+    openable = [],
+  }: {
+    canUsePasskey: boolean;
+    canRemember?: boolean;
+    deviceRemoved?: boolean;
+    openable?: readonly OpenableAccount[];
+  },
+): Extract<View, { screen: 'unlock' }> {
+  const detached = openable.find((account) => account.accountId === accountId)?.detached ?? null;
   return {
     screen: 'unlock',
     accountId,
-    canRemember,
+    // 見るだけのアカウントには、端末を登録できない
+    canRemember: canRemember && detached?.reason !== 'restore',
+    // canRemember でないのは、もう開いているセッションの続き。作り直しは、入り直してから申し込む
+    canReset: canRemember && detached === null,
     canUsePasskey,
+    detached,
+    others: openable.filter((account) => account.accountId !== accountId),
     replacesOther: current !== null && current.accountId !== accountId,
     deviceRemoved,
   };

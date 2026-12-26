@@ -1,11 +1,15 @@
 import {
   accountResponseSchema,
+  accountStandingSchema,
   type AddPasskeyRequest,
   challengeResponseSchema,
+  type ConfirmResetRequest,
+  type DeviceStatusRequest,
   deviceStatusResponseSchema,
   type EndOtherSessionsRequest,
   type LogInWithPasskeyRequest,
   type NewDevice as NewDeviceBody,
+  openableAccountsResponseSchema,
   passkeyKeyWrapsResponseSchema,
   passkeyLoginChallengeResponseSchema,
   passkeyRegistrationChallengeResponseSchema,
@@ -16,7 +20,10 @@ import {
   type RemovePasskeyRequest,
   type ReplaceRecoveryKeyRequest,
   requestEmailCodeResponseSchema,
+  resetResponseSchema,
+  type RestoreAccountRequest,
   securityResponseSchema,
+  type SelectAccountRequest,
   sessionResponseSchema,
 } from '@torisetsu/contract/identity';
 import type { VaultKeyWrap } from '../../vault/index.ts';
@@ -24,6 +31,7 @@ import {
   ApiError,
   type DeviceProof,
   type IdentityApi,
+  type NewAccountRequest,
   type NewDevice,
   type Session,
 } from '../application/ports.ts';
@@ -45,6 +53,14 @@ export function identityApi(
 ): IdentityApi {
   const deviceBody = (device: NewDevice | null): NewDeviceBody | null =>
     device && { id: device.id, publicKey: toBase64Url(device.publicKey), label: deviceLabel };
+  const newAccountBody = (account: NewAccountRequest): ConfirmResetRequest => ({
+    registrationId: account.registrationId,
+    accountId: account.accountId,
+    authKey: toBase64Url(account.authKey),
+    recoveryKeyWrap: toBase64Url(account.recoveryKeyWrap),
+    vault: { id: account.vault.id, keyWrap: toBase64Url(account.vault.wrap) },
+    device: deviceBody(account.device),
+  });
 
   return {
     async session() {
@@ -61,18 +77,23 @@ export function identityApi(
     },
     verifyEmailCode: async (requestId, code) =>
       toSession(await http.post(`${ROOT}/email-codes/verify`, { requestId, code })),
-    async register({ registrationId, email, accountId, authKey, recoveryKeyWrap, vault, device }) {
-      const request: RegisterRequest = {
-        registrationId,
-        email,
-        accountId,
-        authKey: toBase64Url(authKey),
-        recoveryKeyWrap: toBase64Url(recoveryKeyWrap),
-        vault: { id: vault.id, keyWrap: toBase64Url(vault.wrap) },
-        device: deviceBody(device),
-      };
+    async register({ email, ...account }) {
+      const request: RegisterRequest = { ...newAccountBody(account), email };
       return toSession(await http.post('/api/registration', request));
     },
+    confirmReset: async (account) =>
+      toSession(await http.post('/api/registration/reset', newAccountBody(account))),
+    resetStatus: async () => resetResponseSchema.parse(await http.get(`${ROOT}/reset`)),
+    async requestReset() {
+      await http.post(`${ROOT}/reset`);
+    },
+    openableAccounts: async () =>
+      openableAccountsResponseSchema.parse(await http.get(`${ROOT}/accounts`)).accounts,
+    async selectAccount(accountId) {
+      const request: SelectAccountRequest = { accountId };
+      return toSession(await http.post(`${ROOT}/accounts/select`, request));
+    },
+    standing: async () => accountStandingSchema.parse(await http.get(`${ROOT}/standing`)),
     async recoveryKeyWrap() {
       const body = await http.get(`${ROOT}/recovery-key`);
       const { version, wrap } = recoveryKeyWrapResponseSchema.parse(body);
@@ -134,6 +155,10 @@ export function identityApi(
       const request: EndOtherSessionsRequest = { authKey: toBase64Url(authKey) };
       await http.post(`${ROOT}/sessions/end-others`, request);
     },
+    async restoreAccount(authKey) {
+      const request: RestoreAccountRequest = { authKey: toBase64Url(authKey) };
+      await http.post(`${ROOT}/restore`, request);
+    },
     security: async () => securityResponseSchema.parse(await http.get(`${ROOT}/security`)),
     async passkeyLoginChallenge() {
       const body = await http.post(`${PASSKEYS}/login/challenges`);
@@ -151,8 +176,10 @@ export function identityApi(
     deviceStatusChallenge: async () =>
       toChallenge(await http.post(`${ROOT}/device-status/challenges`)),
     async deviceStatus(accountId, proof) {
-      const body = await http.post(`${ROOT}/device-status`, { accountId, ...proofBody(proof) });
-      return deviceStatusResponseSchema.parse(body).status;
+      const request: DeviceStatusRequest = { accountId, ...proofBody(proof), withStanding: true };
+      const body = await http.post(`${ROOT}/device-status`, request);
+      const { status, standing = null } = deviceStatusResponseSchema.parse(body);
+      return { status, standing };
     },
     async logOut() {
       await http.post(`${ROOT}/logout`);

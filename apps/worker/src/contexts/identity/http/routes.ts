@@ -17,14 +17,16 @@ import {
   verifyEmailCodeRequestSchema,
 } from '@torisetsu/contract/identity';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { requestEmailCode, verifyEmailCode } from '../application/email-code.ts';
 import { endOtherSessions, removeDevice, replaceRecoveryKey } from '../application/key-change.ts';
 import { hasState, logOut } from '../application/session.ts';
+import { accountStanding } from '../application/standing.ts';
 import {
   deviceStatus,
   issueDeviceStatusChallenge,
   issueUnlockChallenge,
+  type Unlocked,
   unlockWithAuthKey,
   unlockWithDevice,
 } from '../application/unlock.ts';
@@ -38,9 +40,16 @@ import {
   setEmailCodeCookie,
   toResponse,
 } from './cookies.ts';
-import { fail, type IdentityEnv, refuseSession, respondToChange } from './env.ts';
+import {
+  fail,
+  type IdentityEnv,
+  refuseSession,
+  respondToChange,
+  sendAfterResponse,
+} from './env.ts';
 import { readJson } from './json.ts';
 import { passkeyRoutes } from './passkey-routes.ts';
+import { resetRoutes } from './reset-routes.ts';
 
 /** `/api/identity` の下に置く */
 export function identityRoutes() {
@@ -152,8 +161,8 @@ export function identityRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
-    const issued = await unlockWithDevice(identity, session, body);
-    return issued ? respondWithIssued(c, issued) : fail(c, 403, 'proof_rejected');
+    const unlocked = await unlockWithDevice(identity, session, body);
+    return respondToUnlock(c, unlocked);
   });
 
   routes.post('/unlock/auth-key', async (c) => {
@@ -161,8 +170,8 @@ export function identityRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
-    const issued = await unlockWithAuthKey(identity, session, body);
-    return issued ? respondWithIssued(c, issued) : fail(c, 403, 'proof_rejected');
+    const unlocked = await unlockWithAuthKey(identity, session, body);
+    return respondToUnlock(c, unlocked);
   });
 
   routes.post('/device-status/challenges', async (c) => {
@@ -175,11 +184,24 @@ export function identityRoutes() {
   routes.post('/device-status', async (c) => {
     const body = await readJson(c, deviceStatusRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
-    const status = await deviceStatus(c.var.identity, body);
-    return status ? c.json<DeviceStatusResponse>({ status }) : fail(c, 403, 'proof_rejected');
+    const { identity } = c.var;
+    const status = await deviceStatus(identity, body);
+    if (!status) return fail(c, 403, 'proof_rejected');
+    const standing =
+      body.withStanding && status === 'active'
+        ? await accountStanding(identity, body.accountId)
+        : undefined;
+    return c.json<DeviceStatusResponse>({ status, ...(standing && { standing }) });
   });
 
   routes.route('/passkeys', passkeyRoutes());
+  routes.route('/', resetRoutes());
 
   return routes;
+}
+
+function respondToUnlock(c: Context<IdentityEnv>, unlocked: Unlocked | undefined) {
+  if (!unlocked) return fail(c, 403, 'proof_rejected');
+  sendAfterResponse(c, unlocked.notices);
+  return respondWithIssued(c, unlocked.issued);
 }

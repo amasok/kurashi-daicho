@@ -1,5 +1,5 @@
 import type { AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
-import type { EmailAddress } from '@torisetsu/domain/identity';
+import type { DetachReason, EmailAddress, ResetPhase } from '@torisetsu/domain/identity';
 import type { OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
 
 export type ApiErrorCode =
@@ -16,6 +16,8 @@ export type ApiErrorCode =
   /** パスキーで入れない・足せない。理由は分からない */
   | 'passkey-rejected'
   | 'already-registered'
+  /** 作り直しを申し込めない・確定できない */
+  | 'reset-refused'
   | 'trouble';
 
 /** 種類だけを持つ。送った値や、応答の中身は入れない */
@@ -50,14 +52,55 @@ export interface NewDevice {
   readonly publicKey: Bytes;
 }
 
-export interface RegistrationRequest {
+/** 端末で作った、新しいアカウント */
+export interface NewAccountRequest {
   readonly registrationId: string;
-  readonly email: EmailAddress;
   readonly accountId: string;
   readonly authKey: AuthKey;
   readonly recoveryKeyWrap: Bytes;
   readonly vault: VaultKeyWrap;
   readonly device: NewDevice | null;
+}
+
+export interface RegistrationRequest extends NewAccountRequest {
+  readonly email: EmailAddress;
+}
+
+/** 切り離したアカウント。`restore` は、付け戻しで切り離したもので、見ることだけができる */
+export interface Detached {
+  readonly reason: DetachReason;
+  /** 消える日時 */
+  readonly deletedAt: number;
+}
+
+/** 同じアドレスの、鍵を開けばよいアカウント */
+export interface OpenableAccount {
+  readonly accountId: string;
+  readonly detached: Detached | null;
+}
+
+/** 作り直しの申し込みの様子 */
+export type ResetStatus =
+  | ResetPhase
+  /** 切り離したアカウントを選んでいる */
+  | { readonly phase: 'not-applicable' }
+  /** パスキーだけで入っている */
+  | { readonly phase: 'email-code-required' };
+
+/** 自分のアカウントの、切り離しと作り直しの様子 */
+export interface AccountStanding {
+  readonly detached: Detached | null;
+  /** 作り直す前のアカウントが消える日時 */
+  readonly previousDeletedAt: number | null;
+  readonly reset:
+    | { readonly state: 'requested' }
+    | { readonly state: 'cancelled'; readonly cancelledAt: number }
+    | null;
+}
+
+export interface DeviceStatus {
+  readonly status: 'active' | 'removed';
+  readonly standing: AccountStanding | null;
 }
 
 export interface DeviceProof {
@@ -138,6 +181,14 @@ export interface IdentityApi {
   requestEmailCode(email: EmailAddress): Promise<string>;
   verifyEmailCode(requestId: string, code: string): Promise<Session>;
   register(request: RegistrationRequest): Promise<Session>;
+  /** 作り直しを確定し、新しいアカウントで開く。アドレスは、前のアカウントのものを使う */
+  confirmReset(request: NewAccountRequest): Promise<Session>;
+  resetStatus(): Promise<ResetStatus>;
+  requestReset(): Promise<void>;
+  /** 鍵を開く相手に選べるアカウント。切り離していないものが先 */
+  openableAccounts(): Promise<OpenableAccount[]>;
+  selectAccount(accountId: string): Promise<Session>;
+  standing(): Promise<AccountStanding>;
   recoveryKeyWrap(): Promise<{ version: number; wrap: Bytes }>;
   vaultKeyWraps(): Promise<VaultKeyWrap[]>;
   unlockChallenge(): Promise<Bytes>;
@@ -148,17 +199,19 @@ export interface IdentityApi {
   passkeyKeyWraps(): Promise<PasskeyKeyWraps>;
   passkeyRegistrationChallenge(): Promise<PasskeyChallenge & { registeredIds: string[] }>;
   addPasskey(authKey: AuthKey, challenge: Bytes, passkey: NewPasskey): Promise<void>;
-  /** ここから 4 つは、その場で開いた鍵の証しが要る */
+  /** ここから 5 つは、その場で開いた鍵の証しが要る */
   removePasskey(authKey: AuthKey, id: string): Promise<void>;
   /** @param version いまの版。`wrap` は、その次の版として包む */
   replaceRecoveryKey(authKey: AuthKey, version: number, wrap: Bytes): Promise<void>;
   removeDevice(authKey: AuthKey, id: string): Promise<void>;
   endOtherSessions(authKey: AuthKey): Promise<void>;
+  /** 作り直しで切り離されたアカウントに、アドレスを付け戻す */
+  restoreAccount(authKey: AuthKey): Promise<void>;
   security(): Promise<SecuritySummary>;
   passkeyLoginChallenge(): Promise<PasskeyChallenge>;
   logInWithPasskey(challenge: Bytes, assertion: PasskeyAssertion): Promise<Session>;
   deviceStatusChallenge(): Promise<Bytes>;
-  deviceStatus(accountId: string, proof: DeviceProof): Promise<'active' | 'removed'>;
+  deviceStatus(accountId: string, proof: DeviceProof): Promise<DeviceStatus>;
   logOut(): Promise<void>;
   email(): Promise<string>;
 }

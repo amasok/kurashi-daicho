@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
+import type { OpenableAccount } from '../application/ports.ts';
 import type { ScreenProps } from './entry.tsx';
+import { dateOf, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { ReplacesOther } from './recovery-key.tsx';
@@ -32,13 +34,23 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
         <br />
         中身を開く
       </Heading>
+      <div role="status">
+        {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
+      </div>
       {view.deviceRemoved && (
         <p className="note">
           この端末は、ほかの端末から外されました。続けて使うには、もう一度鍵を開いてください。
         </p>
       )}
+      {view.detached && (
+        <p className="note">
+          {view.detached.reason === 'reset'
+            ? `作り直す前のアカウントです。${dateOf(view.detached.deletedAt)}に消えます。鍵を開くと、元に戻せます。`
+            : `作り直したほうのアカウントです。見ることだけができ、${dateOf(view.detached.deletedAt)}に消えます。`}
+        </p>
+      )}
       <p className="text">
-        {view.canRemember
+        {view.canRemember || view.detached
           ? 'ログインできました。製品や説明書は暗号化しているので、初めての端末では鍵が要ります。'
           : 'この端末は覚えていないので、画面を開き直すと鍵が要ります。'}
       </p>
@@ -58,8 +70,38 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
         </RememberChoice>
       )}
       {view.replacesOther && <ReplacesOther />}
+      {!view.canReset && !view.detached && (
+        <p className="aside">
+          どちらもなくしたときは、下のボタンでログアウトし、メールのコードで入り直してください。
+        </p>
+      )}
       <div className="stack push-down">
         <ProblemText problem={state.problem} />
+        {view.others.map((account) => (
+          <button
+            key={account.accountId}
+            type="button"
+            className="button"
+            aria-disabled={state.busy}
+            onClick={() => {
+              void identity.selectAccount(account.accountId);
+            }}
+          >
+            {nameOf(account, view.others)}を開く
+          </button>
+        ))}
+        {view.canReset && (
+          <button
+            type="button"
+            className="button button-text"
+            aria-disabled={state.busy}
+            onClick={() => {
+              void identity.reset.show();
+            }}
+          >
+            どちらもなくしたとき
+          </button>
+        )}
         <button
           type="button"
           className="button button-text"
@@ -73,6 +115,15 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
       </div>
     </main>
   );
+}
+
+/** 作り直しを重ねていて同じ名前が並ぶときだけ、消える日で見分ける */
+function nameOf({ detached }: OpenableAccount, all: readonly OpenableAccount[]): string {
+  if (!detached) return 'いまのアカウント';
+  const { reason, deletedAt } = detached;
+  const name = reason === 'reset' ? '作り直す前のアカウント' : '作り直したほうのアカウント';
+  const alone = all.filter((other) => other.detached?.reason === reason).length === 1;
+  return alone ? name : `${name} (${dateOf(deletedAt)}まで) `;
 }
 
 /** 鍵を開く手段。パスキーがあれば、先に勧める */

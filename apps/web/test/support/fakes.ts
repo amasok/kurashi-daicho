@@ -8,20 +8,25 @@ import {
   verifyDeviceProof,
 } from '@torisetsu/crypto';
 import {
+  type AccountStanding,
   ApiError,
   type ApiErrorCode,
   type Authenticator,
+  type Detached,
   type DeviceProof,
   type DeviceStore,
   type IdentityApi,
   type IdentityPorts,
+  type NewAccountRequest,
   type NewDevice,
   type NewPasskey,
+  type OpenableAccount,
   type OpenSession,
   PasskeyError,
   type PasskeyErrorCode,
   type RegistrationRequest,
   type RememberedDevice,
+  type ResetStatus,
   type Session,
   StorageError,
   type StorageErrorCode,
@@ -43,13 +48,30 @@ interface Account {
 
 type Method = keyof IdentityApi;
 
+const toAccount = (request: NewAccountRequest, authKeyHash: string) => ({
+  id: request.accountId,
+  registrationId: request.registrationId,
+  authKeyHash,
+  recoveryKeyWrap: request.recoveryKeyWrap,
+  recoveryKeyVersion: 1,
+  vault: request.vault,
+});
+
 /** 本物と同じ決まりで答えるサーバー。1 つの Cookie を持つブラウザから使う */
 export class FakeServer {
   readonly accounts = new Map<string, Account & { id: string }>();
+  /** 切り離したアカウント。鍵は accounts と同じ形で持つ */
+  readonly detached = new Map<
+    string,
+    Account & { id: string; email: string; detached: Detached }
+  >();
+  /** いまのアカウントの、作り直しの申し込みの様子。鍵を開くと取り消す */
+  reset: ResetStatus = { phase: 'available' };
   readonly devices = new Map<string, NewDevice & { accountId: string; removed: boolean }>();
   readonly passkeys = new Map<string, NewPasskey & { accountId: string }>();
   readonly calls: Method[] = [];
   readonly registrations: RegistrationRequest[] = [];
+  readonly resets: NewAccountRequest[] = [];
   readonly authKeys: Bytes[] = [];
   session: Session | null = null;
   /** いまのセッションを始めたパスキー */
@@ -114,15 +136,71 @@ export class FakeServer {
           found.registrationId === request.registrationId &&
           found.authKeyHash === authKeyHash;
         if (found && !same) throw new ApiError('already-registered');
-        this.accounts.set(request.email, {
-          id: request.accountId,
-          registrationId: request.registrationId,
-          authKeyHash,
-          recoveryKeyWrap: request.recoveryKeyWrap,
-          recoveryKeyVersion: 1,
-          vault: request.vault,
-        });
+        this.accounts.set(request.email, toAccount(request, authKeyHash));
         return this.#open(request.accountId, request.device);
+      },
+      confirmReset: async (request) => {
+        this.resets.push(structuredClone(request));
+        this.authKeys.push(request.authKey);
+        const { session } = this;
+        if (session?.state !== 'key-pending') throw new ApiError('unauthenticated');
+        const authKeyHash = String(await hashAuthKey(request.authKey));
+        const email = this.#emailOf(session.accountId);
+        const found = this.accounts.get(email);
+        if (found?.registrationId === request.registrationId) {
+          return this.#open(request.accountId, request.device);
+        }
+        if (found?.id !== session.accountId) throw new ApiError('already-registered');
+        if (this.reset.phase !== 'confirmable') throw new ApiError('reset-refused');
+        this.detached.set(found.id, {
+          ...found,
+          email,
+          detached: { reason: 'reset', deletedAt: 1 },
+        });
+        this.accounts.set(email, toAccount(request, authKeyHash));
+        this.reset = { phase: 'available' };
+        return this.#open(request.accountId, request.device);
+      },
+      resetStatus: () => {
+        const { session } = this;
+        if (session?.state !== 'key-pending') throw new ApiError('forbidden');
+        if (this.detached.has(session.accountId)) {
+          return Promise.resolve({ phase: 'not-applicable' });
+        }
+        return Promise.resolve(this.startedBy ? { phase: 'email-code-required' } : this.reset);
+      },
+      requestReset: () => {
+        if (this.session?.state !== 'key-pending') throw new ApiError('forbidden');
+        if (this.reset.phase !== 'available') throw new ApiError('reset-refused');
+        this.reset = { phase: 'waiting', confirmableAt: 7, expiresAt: 14 };
+        return Promise.resolve();
+      },
+      openableAccounts: () => {
+        const { session } = this;
+        if (session?.state !== 'key-pending') throw new ApiError('forbidden');
+        return Promise.resolve(this.#openable(session.accountId));
+      },
+      selectAccount: (accountId) => {
+        const { session } = this;
+        if (session?.state !== 'key-pending') throw new ApiError('forbidden');
+        if (!this.#openable(session.accountId).some((account) => account.accountId === accountId)) {
+          throw new ApiError('forbidden');
+        }
+        return this.#start({ ...session, accountId });
+      },
+      standing: () => Promise.resolve(this.#standing(this.#account().id)),
+      restoreAccount: async (authKey) => {
+        const { accountId } = await this.#proven(authKey);
+        const found = this.detached.get(accountId);
+        if (found?.detached.reason !== 'reset') throw new ApiError('proof-rejected');
+        const { email } = found;
+        const current = this.accounts.get(email);
+        if (current) {
+          const detached = { reason: 'restore' as const, deletedAt: 1 };
+          this.detached.set(current.id, { ...current, email, detached });
+        }
+        this.detached.delete(accountId);
+        this.accounts.set(email, found);
       },
       recoveryKeyWrap: () => {
         const { recoveryKeyVersion: version, recoveryKeyWrap: wrap } = this.#account();
@@ -226,7 +304,9 @@ export class FakeServer {
       deviceStatus: async (accountId, proof) => {
         const device = await this.#proved(accountId, proof);
         if (!device) throw new ApiError('proof-rejected');
-        return device.removed ? 'removed' : 'active';
+        return device.removed
+          ? { status: 'removed', standing: null }
+          : { status: 'active', standing: this.#standing(accountId) };
       },
       logOut: () => {
         this.session = null;
@@ -274,7 +354,33 @@ export class FakeServer {
     return Promise.resolve(session);
   }
 
+  #emailOf(accountId: string): string {
+    const [email] = [...this.accounts].find(([, { id }]) => id === accountId) ?? [];
+    return email ?? this.detached.get(accountId)?.email ?? '';
+  }
+
+  /** メールのコードで入った人には、同じアドレスの切り離したものも返す */
+  #openable(accountId: string): OpenableAccount[] {
+    const email = this.#emailOf(accountId);
+    const attached = this.accounts.get(email);
+    const all = [
+      ...(attached ? [{ accountId: attached.id, detached: null }] : []),
+      ...[...this.detached.values()]
+        .filter((account) => account.email === email)
+        .map(({ id, detached }) => ({ accountId: id, detached })),
+    ];
+    return this.startedBy ? all.filter((account) => account.accountId === accountId) : all;
+  }
+
+  #standing(accountId: string): AccountStanding {
+    const detached = this.detached.get(accountId)?.detached ?? null;
+    return { detached, previousDeletedAt: null, reset: null };
+  }
+
   #open(accountId: string, device: NewDevice | null): Promise<OpenSession> {
+    if (this.reset.phase !== 'available' && !this.detached.has(accountId)) {
+      this.reset = { phase: 'cancelled', cancelledAt: 0, blockedUntil: 30 };
+    }
     if (device && !this.devices.has(device.id)) {
       this.devices.set(device.id, { ...device, accountId, removed: false });
     }
@@ -299,7 +405,8 @@ export class FakeServer {
 
   #account() {
     const id = this.session && 'accountId' in this.session ? this.session.accountId : undefined;
-    const account = [...this.accounts.values()].find((found) => found.id === id);
+    const accounts = [...this.accounts.values(), ...this.detached.values()];
+    const account = accounts.find((found) => found.id === id);
     if (!account) throw new ApiError('unauthenticated');
     return account;
   }

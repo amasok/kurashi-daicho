@@ -1,4 +1,9 @@
-import { EMAIL_CODE, type EmailAddress } from '@torisetsu/domain/identity';
+import {
+  DETACHED_LIFETIME,
+  EMAIL_CODE,
+  type EmailAddress,
+  RESET,
+} from '@torisetsu/domain/identity';
 import type { Mailer, Notice } from '../application/ports.ts';
 
 const RESEND_URL = 'https://api.resend.com/emails';
@@ -66,6 +71,8 @@ function codeEmail(from: string, to: EmailAddress, code: string): Email {
   };
 }
 
+const days = (duration: number) => String(duration / (24 * 60 * 60_000));
+
 const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
   'passkey-added': {
     subject: 'トリセツにパスキーを追加しました',
@@ -86,6 +93,35 @@ const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
   'other-sessions-ended': {
     subject: 'トリセツのほかの端末をログアウトしました',
     text: 'あなたのアカウントで、1 つの端末を残して、ほかをすべてログアウトしました。',
+  },
+  'device-added': {
+    subject: 'トリセツに新しい端末を覚えました',
+    text: 'あなたのアカウントの鍵を新しい端末で開き、その端末を覚えました。',
+  },
+  'reset-requested': {
+    subject: 'トリセツの作り直しの申し込みがありました',
+    text: [
+      '鍵をなくしたときの、アカウントの作り直しの申し込みがありました。',
+      `${days(RESET.wait)} 日たってから ${days(RESET.lifetime)} 日たつまでの間に、もう一度メールのコードでログインすると、空の状態から作り直せます。`,
+      '',
+      '申し込んでいなければ、覚えた端末でアプリを開いてください。ログインが切れていたら、ログインしてください。それで、申し込みを取り消します。',
+    ].join('\n'),
+  },
+  'reset-cancelled': {
+    subject: 'トリセツの作り直しの申し込みを取り消しました',
+    text: `ログインが続いている端末からアカウントが使われたか、鍵が開かれたので、作り直しの申し込みを取り消しました。${days(RESET.blockAfterCancel)} 日の間は、新しい申し込みを受け付けません。`,
+  },
+  'account-reset': {
+    subject: 'トリセツのアカウントを作り直しました',
+    text: [
+      `アカウントを空の状態から作り直しました。前のアカウントは ${days(DETACHED_LIFETIME)} 日後に消えます。`,
+      '',
+      'それまでは、前の復旧キー・パスキー・覚えた端末のどれかで、前のアカウントを開けます。復旧キーかパスキーがあれば、設定の「ログインと鍵」から元に戻せます。',
+    ].join('\n'),
+  },
+  'account-restored': {
+    subject: 'トリセツのアカウントを元に戻しました',
+    text: `メールアドレスを、作り直す前のアカウントに戻しました。作り直したほうのアカウントは、見ることだけができ、${days(DETACHED_LIFETIME)} 日後に消えます。`,
   },
 };
 

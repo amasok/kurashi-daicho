@@ -1,25 +1,29 @@
-import { parseEmailAddress } from '@torisetsu/domain/identity';
+import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
 import type { Device, EncryptedEmail, IdentityDependencies } from './ports.ts';
 import {
   type IssuedSession,
   issueOpenSession,
+  type KeyPendingSession,
   type OpenSession,
   type RegistrationSession,
+  type Session,
 } from './session.ts';
 import { hashOf } from './unlock.ts';
 
-export interface RegistrationInput {
+/** 端末で作った、新しいアカウント */
+export interface NewAccount {
   /** 端末が作った、この登録の ID。送り直しを見分ける */
   readonly registrationId: string;
-  readonly email: string;
   readonly accountId: string;
   readonly authKey: string;
   readonly recoveryKeyWrap: string;
   readonly device: Device | null;
 }
 
-/** 確かめ終わり、あとは書くだけの登録 */
-export interface PreparedRegistration {
+/** 確かめ終わり、あとは書くだけの登録。作り直しでは、鍵待ちのセッションから登録する */
+export interface PreparedRegistration<
+  VerifiedBy extends Session = RegistrationSession | KeyPendingSession,
+> {
   readonly registrationId: string;
   readonly accountId: string;
   readonly emailHmac: string;
@@ -28,8 +32,8 @@ export interface PreparedRegistration {
   readonly recoveryKeyWrap: string;
   readonly device: Device | null;
   readonly createdAt: number;
-  /** 登録用のセッション。続いていることを、書く文の条件でも確かめる */
-  readonly verifiedBy: RegistrationSession;
+  /** アドレスを確かめたセッション。続いていることを、書く文の条件でも確かめる */
+  readonly verifiedBy: VerifiedBy;
   /** 登録と一緒に始めるセッション */
   readonly issued: IssuedSession<OpenSession>;
 }
@@ -38,22 +42,32 @@ export interface PreparedRegistration {
 export async function prepareRegistration(
   deps: Pick<IdentityDependencies, 'allowlist' | 'protector' | 'now'>,
   session: RegistrationSession,
-  input: RegistrationInput,
-): Promise<PreparedRegistration | undefined> {
+  input: NewAccount & { email: string },
+): Promise<PreparedRegistration<RegistrationSession> | undefined> {
   const email = parseEmailAddress(input.email);
   if (email === undefined || !deps.allowlist.includes(email)) return undefined;
   if ((await deps.protector.lookupHmac(email)) !== session.emailHmac) return undefined;
+  return prepare(deps, session, input, email);
+}
+
+/** 許可リストを確かめ終わったアドレスで、書く内容を組み立てる */
+export async function prepare<VerifiedBy extends Session>(
+  deps: Pick<IdentityDependencies, 'protector' | 'now'>,
+  verifiedBy: VerifiedBy,
+  input: NewAccount,
+  email: EmailAddress,
+): Promise<PreparedRegistration<VerifiedBy>> {
   const now = deps.now();
   return {
     registrationId: input.registrationId,
     accountId: input.accountId,
-    emailHmac: session.emailHmac,
+    emailHmac: await deps.protector.lookupHmac(email),
     email: await deps.protector.encrypt(email, input.accountId),
     authKeyHash: await hashOf(input.authKey),
     recoveryKeyWrap: input.recoveryKeyWrap,
     device: input.device,
     createdAt: now,
-    verifiedBy: session,
+    verifiedBy,
     issued: await issueOpenSession(input.accountId, input.device?.id ?? null, now),
   };
 }
@@ -75,7 +89,7 @@ export async function resumeRegistration(
     account.authKeyHash === registration.authKeyHash &&
     (await hasSameDevice(deps, registration));
   if (!same) return 'already-registered';
-  // 登録用のセッションは期限まで残す。この応答も届かないことがあるため
+  // アドレスを確かめたセッションは、期限まで残す。この応答も届かないことがあるため
   await deps.sessions.start(registration.issued.session, undefined);
   return 'resumed';
 }

@@ -72,7 +72,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 ### 2 つのコンテキストをまとめて書くとき
 
-登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。この形は、同時に書かないと壊れる所だけに使う。
+登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。
 
 ## E2EE と DDD の折り合い
 

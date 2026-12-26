@@ -1,8 +1,9 @@
+import { RESET } from '@torisetsu/domain/identity';
 import type { IdentityDependencies, Notice } from './ports.ts';
 
 const MINUTE = 60_000;
-/** 送り直しをあきらめるまで */
-const LIFETIME = 7 * 24 * 60 * MINUTE;
+/** 送り直しをあきらめるまで。作り直しの申し込みは、送れなければ同時に無効になる */
+const LIFETIME = RESET.noticeWithin;
 /** 応答の後の送信と重ならないように、少し待ってから送り直す */
 const RETRY_AFTER = 10 * MINUTE;
 const MAX_RETRIES_AT_ONCE = 10;
@@ -24,6 +25,7 @@ export async function sendNotice(deps: NoticeDependencies, notice: Notice): Prom
   if (email !== undefined && deps.allowlist.includes(email)) {
     if (!(await deps.notices.reserveSend(deps.now()))) return;
     await deps.mailer.sendNotice(email, notice);
+    return deps.notices.markSent(notice, deps.now());
   }
   await deps.notices.remove(notice.id);
 }

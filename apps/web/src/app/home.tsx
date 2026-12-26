@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react';
-import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
+import type {
+  AccountStanding,
+  Connection,
+  Identity,
+  IdentityState,
+  View,
+} from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon, Picture } from '../contexts/identity/ui/pictures.tsx';
-import { SecurityScreen } from '../contexts/identity/ui/security.tsx';
+import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
+import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import { Link } from './link.tsx';
 import { Settings } from './settings.tsx';
 import { goTo, usePath } from './use-path.ts';
@@ -27,11 +34,21 @@ export function Home({
   // 知らない場所は、一覧にする
   const current = usePath();
   const path = PATHS.find((known) => known === current) ?? '/';
+  const online = view.connection === 'online';
+  const asked = useRemote(
+    identity.keys.standing,
+    online,
+    // 開いたままの画面に戻ってきたときと、「ログインと鍵」を開いたときに聞き直す
+    `${String(state.checks)} ${String(path === '/settings/security')}`,
+  );
+  // ログインが切れているときは、端末の署名で聞いたものを出す
+  const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
   return (
     <div className="home" data-path={path}>
       <span className="brand home-brand">トリセツ</span>
       <div className="home-content">
         <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
+        {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
         {path === '/' && <EmptyList />}
         {path === '/settings' && (
           <Settings key={view.account.accountId} identity={identity} view={view} state={state} />
@@ -42,7 +59,8 @@ export function Home({
             identity={identity}
             state={state}
             deviceId={view.account.deviceId}
-            online={view.connection === 'online'}
+            online={online}
+            standing={standing}
             onBack={() => {
               goTo('/settings');
             }}
@@ -61,6 +79,20 @@ export function Home({
           </Link>
         ))}
       </nav>
+    </div>
+  );
+}
+
+function StandingBar({ standing, online }: { standing: AccountStanding | null; online: boolean }) {
+  const message = standing && standingMessage(standing);
+  return (
+    <div role="status">
+      {message && (
+        <div className="connection">
+          <p>{message}</p>
+          {online && <Link to="/settings/security">くわしく</Link>}
+        </div>
+      )}
     </div>
   );
 }

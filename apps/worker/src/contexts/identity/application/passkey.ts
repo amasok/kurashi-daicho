@@ -76,12 +76,14 @@ export async function logInWithPasskey(
   if (!found || signCount === undefined) return undefined;
   if (passkey.userHandle !== userHandleOf(found.accountId)) return undefined;
 
-  const issued = await issueKeyPendingSession(found.accountId, deps.now());
+  const now = deps.now();
+  const issued = await issueKeyPendingSession(found.accountId, 'passkey', now);
   const started = await deps.passkeys.logIn(
     issued.session,
     { id: passkey.id, publicKey: found.publicKey },
     signCount,
     previousToken === undefined ? undefined : await hashToken(previousToken),
+    now,
   );
   return started ? issued : undefined;
 }

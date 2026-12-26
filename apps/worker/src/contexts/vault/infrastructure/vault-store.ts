@@ -1,5 +1,5 @@
 import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import type { NewPersonalVault, VaultStore } from '../application/ports.ts';
@@ -46,4 +46,16 @@ export function personalVaultStatements(
       createdAt,
     }),
   ];
+}
+
+/**
+ * 消えるアカウントの、自分だけの保管庫を消す文。鍵の包みも一緒に消える。
+ * @param accountIds アカウントの ID を選ぶ問い合わせ。identity が組み立てる
+ */
+export function deletePersonalVaults(d1: D1Database, accountIds: SQL): BatchItem<'sqlite'> {
+  return drizzle(d1)
+    .delete(vaults)
+    .where(
+      sql`${vaults.kind} = 'personal' AND ${vaults.id} IN (SELECT held.vault_id FROM vault_key_wraps AS held WHERE held.holder_kind = 'account' AND held.holder_id IN (${accountIds}))`,
+    );
 }

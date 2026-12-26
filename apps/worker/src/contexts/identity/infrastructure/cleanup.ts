@@ -1,6 +1,8 @@
+import { DETACHED_LIFETIME } from '@torisetsu/domain/identity';
 import { type SQL, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import { challenges, emailCodes, emailSends, notices, sessions } from './schema.ts';
+import { accounts, challenges, emailCodes, emailSends, notices, sessions } from './schema.ts';
 
 // 1 つの表から 1 回で消す数。溜まりすぎても、D1 の無料の枠 (1 日 10 万行の書き込み) を
 // 片付けだけで使い切らない
@@ -26,4 +28,26 @@ export async function deleteExpiredRows(d1: D1Database, now: number): Promise<vo
     deleteExpired(emailSends, sql`scope, period`),
     deleteExpired(notices, sql`id`),
   ]);
+}
+
+/** 切り離したアカウントを 1 回で消す数。中身もまとめて消えるので、少なめにする */
+const MAX_ACCOUNTS = 100;
+
+/**
+ * 切り離して、残す日数を過ぎたアカウントを消す文。鍵・端末・セッションなどの行も一緒に消える。
+ *
+ * ほかのコンテキストの中身も同じ batch で消せるように、消すアカウントの ID を選ぶ問い合わせも返す。
+ * 付け戻しと重なっても、先に書いたほうだけが通る。`remove` は最後に置く。
+ */
+export function deleteDetachedAccounts(
+  d1: D1Database,
+  now: number,
+): { accountIds: SQL; remove: BatchItem<'sqlite'> } {
+  const accountIds = sql`SELECT expired.id FROM accounts AS expired WHERE expired.detached_at <= ${now - DETACHED_LIFETIME} ORDER BY expired.detached_at, expired.id LIMIT ${MAX_ACCOUNTS}`;
+  return {
+    accountIds,
+    remove: drizzle(d1)
+      .delete(accounts)
+      .where(sql`${accounts.id} IN (${accountIds})`),
+  };
 }

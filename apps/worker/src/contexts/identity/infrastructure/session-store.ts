@@ -1,28 +1,55 @@
 import { and, eq, exists, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { ChallengeStore, SessionStore } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
-import { keyChange } from './key-change.ts';
-import { accounts, challenges, devices, sessions } from './schema.ts';
+import { usable, writable } from './account-conditions.ts';
+import { keyChange, recordNotice } from './key-change.ts';
+import { cancelReset, resetPending, verifiedByEmail } from './reset-store.ts';
+import { accounts, challenges, devices, resets, sessions } from './schema.ts';
 
 export function sessionStore(d1: D1Database): SessionStore {
   const db = drizzle(d1);
   return {
     async find(tokenHash, now) {
       const [row] = await db
-        .select({ session: sessions })
+        .select({ session: sessions, resetPending: sql<number | null>`${resetPending(now)}` })
         .from(sessions)
         .leftJoin(accounts, eq(accounts.id, sessions.accountId))
         .leftJoin(devices, eq(devices.id, sessions.deviceId))
+        .leftJoin(resets, eq(resets.accountId, sessions.accountId))
         .where(
           and(
             eq(sessions.tokenHash, tokenHash),
             gt(sessions.expiresAt, now),
-            isNull(accounts.disabledAt),
+            // 登録用のセッションには、アカウントがまだない
+            usable(now),
             isNull(devices.removedAt),
           ),
         );
-      return row && toSession(row.session);
+      const session = row && toSession(row.session);
+      // 申し込みの行がなければ、条件は NULL になる
+      return session && { session, resetPending: row.resetPending === 1 };
+    },
+
+    async selectAccount(session, accountId, now) {
+      const own = alias(accounts, 'own');
+      const selected = await db
+        .update(sessions)
+        .set({ accountId })
+        .where(
+          and(
+            verifiedByEmail(session, now),
+            sql`EXISTS (SELECT 1 FROM ${accounts} JOIN ${accounts} AS own ON ${own.emailHmac} = ${accounts.emailHmac} WHERE ${and(
+              eq(own.id, session.accountId),
+              isNull(own.disabledAt),
+              eq(accounts.id, accountId),
+              usable(now),
+            )})`,
+          ),
+        )
+        .returning({ id: sessions.id });
+      return selected.length === 1;
     },
 
     async start(session, previousTokenHash) {
@@ -38,14 +65,14 @@ export function sessionStore(d1: D1Database): SessionStore {
       }
     },
 
-    async open(session, pending, proof, now) {
+    async open(session, pending, proof, { deviceAdded, resetCancelled }, now) {
       const { accountId } = pending;
       const mayOpen = and(
         eq(sessions.tokenHash, pending.tokenHash),
         eq(sessions.state, 'key-pending'),
         gt(sessions.expiresAt, now),
         eq(accounts.id, accountId),
-        isNull(accounts.disabledAt),
+        usable(now),
         ...(proof.kind === 'auth-key' ? [eq(accounts.authKeyHash, proof.authKeyHash)] : []),
       ) as SQL;
       const device =
@@ -78,30 +105,53 @@ export function sessionStore(d1: D1Database): SessionStore {
         .delete(sessions)
         .where(and(eq(sessions.tokenHash, pending.tokenHash), opened));
 
+      // 鍵を開けた人がいるので、作り直しの申し込みは取り消す
+      const cancel = cancelReset(db, resetCancelled, opened);
+
       if (proof.kind === 'auth-key' && proof.device) {
         const { id, publicKey, label } = proof.device;
-        const [, rows] = await db.batch([
+        const mayRegister = and(mayOpen, writable()) as SQL;
+        const [added, , rows, , cancelled] = await db.batch([
+          // もう登録してある端末なら、知らせない
+          recordNotice(
+            db,
+            deviceAdded,
+            sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId}`,
+            and(
+              mayRegister,
+              sql`NOT EXISTS (SELECT 1 FROM devices AS known WHERE known.id = ${id})`,
+            ),
+          ).record,
           // 同じ端末の登録の送り直しは受け付ける。ほかの端末の行は変えない
           db
             .insert(devices)
             .select(
-              sql`SELECT ${id}, ${accountId}, ${publicKey}, ${label}, ${now}, ${now}, NULL ${from} WHERE ${mayOpen}`,
+              sql`SELECT ${id}, ${accountId}, ${publicKey}, ${label}, ${now}, ${now}, NULL ${from} WHERE ${mayRegister}`,
             )
             .onConflictDoNothing({ target: devices.id }),
           openSession,
           endPending,
+          cancel.record,
+          ...cancel.rest,
         ]);
-        return rows.length === 1;
+        if (rows.length === 0) return undefined;
+        return [
+          ...(added.length === 1 ? [deviceAdded] : []),
+          ...(cancelled.length === 1 ? [resetCancelled] : []),
+        ];
       }
-      const [rows] = await db.batch([
+      const [rows, , cancelled] = await db.batch([
         openSession,
         endPending,
+        cancel.record,
+        ...cancel.rest,
         db
           .update(devices)
           .set({ lastUsedAt: now })
           .where(and(eq(devices.id, session.deviceId ?? ''), opened)),
       ]);
-      return rows.length === 1;
+      if (rows.length === 0) return undefined;
+      return cancelled.length === 1 ? [resetCancelled] : [];
     },
 
     async end(tokenHash) {
@@ -167,5 +217,10 @@ function toSession(row: typeof sessions.$inferSelect): Session | undefined {
   if (accountId === null) return undefined;
   return row.state === 'open'
     ? { ...base, state: row.state, accountId, deviceId }
-    : { ...base, state: row.state, accountId };
+    : {
+        ...base,
+        state: row.state,
+        accountId,
+        verifiedBy: row.passkeyId === null ? 'email-code' : 'passkey',
+      };
 }

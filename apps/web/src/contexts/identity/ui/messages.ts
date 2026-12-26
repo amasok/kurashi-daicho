@@ -21,6 +21,7 @@ export const PROBLEMS: Record<Problem, string> = {
     'パスキーは、これ以上足せません。使わないものを消してから、もう一度足してください。',
   'key-not-changed': '変えられませんでした。設定に戻って、いまの状態を確かめてください。',
   'already-registered': 'このアドレスは、もう登録されています。',
+  'reset-refused': 'いまは作り直せません。申し込みの様子を確かめてください。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   outdated: 'この画面が古いので進めません。アプリを新しくしてください。',
   storage:
@@ -39,8 +40,12 @@ export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
   'passkey-removed': 'パスキーを消しました。',
   'device-removed': '端末を外しました。',
   'other-sessions-ended': 'ほかの端末をすべてログアウトしました。',
+  'account-restored':
+    'メールアドレスをこのアカウントに戻しました。次からは、メールのコードでこのアカウントに入れます。',
   'recovery-key-abandoned':
     '作り直しをやめました。いま見せた復旧キーは使えません。ほかの端末で作り直していなければ、前の復旧キーがそのまま使えます。',
+  'reset-abandoned':
+    '作り直しをやめました。いま見せた復旧キーは使えません。前のアカウントは、そのまま残っています。',
   'recovery-key-uncertain':
     '復旧キーを作り直せたかどうかを、まだ確かめていません。新しいものも前のものも捨てないでください。',
 };
@@ -72,3 +77,20 @@ export const NOTICES: Record<EntryNotice, string> = {
   unfinished:
     '前の操作が済んだかどうかを、まだ確かめられていません。同じメールアドレスで、もう一度ログインしてください。復旧キーは捨てないでください。',
 };
+
+/** 今年なら、年を省く */
+const thisYear = (date: Date) => date.getFullYear() === new Date().getFullYear();
+
+export function dateOf(time: number): string {
+  const date = new Date(time);
+  return date.toLocaleDateString('ja-JP', {
+    ...(!thisYear(date) && { year: 'numeric' }),
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+export function dateTimeOf(time: number): string {
+  const date = new Date(time);
+  return `${dateOf(time)} ${date.toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' })}`;
+}

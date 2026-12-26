@@ -43,6 +43,7 @@ const RECOVERY_KEY = `${ROOT}/recovery-key`;
 const REMOVE_DEVICE = `${ROOT}/devices/remove`;
 const END_OTHERS = `${ROOT}/sessions/end-others`;
 const HOUR = 60 * 60_000;
+const DEVICE_ADDED = 'トリセツに新しい端末を覚えました';
 
 async function setUp() {
   const sent = captureMail();
@@ -195,7 +196,7 @@ describe('復旧キーを作り直す', () => {
     expect(await opens(browser, account, won.recoveryKey)).toBe(true);
     expect(await opens(browser, account, lost.recoveryKey)).toBe(false);
     expect(await count('recovery_keys', 'wrap IS NOT NULL')).toBe(1);
-    expect(subjects(sent)).toHaveLength(1);
+    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツの復旧キーを作り直しました']);
   });
 
   it.each([2, 7])('いまの版と違う版 (%i) を付けたら断る', async (version) => {
@@ -259,7 +260,7 @@ describe('端末', () => {
       signature: base64Url(signature),
     });
     expect(await asked.json()).toEqual({ status: 'removed' });
-    expect(subjects(sent)).toEqual(['トリセツから端末を外しました']);
+    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツから端末を外しました']);
   });
 
   it('ログアウトした端末は、ログインしていないと分かる', async () => {
@@ -290,7 +291,7 @@ it('ほかをすべてログアウトすると、鍵待ちと覚えない端末�
   );
   expect(statuses).toEqual([401, 401, 401, 200, 200]);
   expect(await count('devices', 'removed_at IS NOT NULL')).toBe(0);
-  expect(subjects(sent)).toEqual(['トリセツのほかの端末をログアウトしました']);
+  expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツのほかの端末をログアウトしました']);
 });
 
 describe('断る', () => {

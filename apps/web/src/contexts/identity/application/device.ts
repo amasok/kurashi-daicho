@@ -3,6 +3,7 @@ import type { OpenedVault } from '../../vault/index.ts';
 import {
   ApiError,
   type DeviceProof,
+  type DeviceStatus,
   type IdentityApi,
   type KeyPendingSession,
   type NewDevice,
@@ -49,14 +50,16 @@ export async function openWithDevice(
   }
 }
 
-/**
- * サーバーが「外された」とはっきり答えたときだけ true。
- * つながらない・知らない端末・署名が合わない、はどれも false にし、端末のデータを残す。
- */
-export async function isRemoved(
+/** サーバーが「外された」とはっきり答えたときだけ true。それ以外では、端末のデータを残す */
+export async function isRemoved(api: IdentityApi, device: RememberedDevice): Promise<boolean> {
+  return (await deviceStatus(api, device))?.status === 'removed';
+}
+
+/** 覚えた端末の様子。つながらない・知らない端末・署名が合わない、はどれも null にする */
+export async function deviceStatus(
   api: IdentityApi,
   { accountId, deviceId, privateKey }: RememberedDevice,
-): Promise<boolean> {
+): Promise<DeviceStatus | null> {
   try {
     const challenge = await api.deviceStatusChallenge();
     const signature = await signDeviceProof(privateKey, {
@@ -66,9 +69,9 @@ export async function isRemoved(
       challenge,
     });
     const proof: DeviceProof = { deviceId, challenge, signature };
-    return (await api.deviceStatus(accountId, proof)) === 'removed';
+    return await api.deviceStatus(accountId, proof);
   } catch {
-    return false;
+    return null;
   }
 }
 
