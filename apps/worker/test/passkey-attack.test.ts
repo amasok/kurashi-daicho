@@ -435,3 +435,12 @@ describe('0002 のマイグレーション', () => {
     ).rejects.toThrow('CHECK');
   });
 });
+
+it('断った追加は、同じミリ秒でも知らせを残さない', async () => {
+  const { browser, account } = await register(new Server(), captureMail());
+  const passkey = await addPasskey(browser, account);
+  const before = await count('notices');
+  const body = await passkeyRequest(account, passkey, await browser.passkeyChallenge());
+  await expectError(await browser.addPasskey(body), 403, 'passkey_rejected');
+  expect(await count('notices')).toBe(before);
+});

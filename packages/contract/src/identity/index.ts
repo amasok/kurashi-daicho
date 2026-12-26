@@ -181,7 +181,8 @@ export const passkeysResponseSchema = z.strictObject({
   passkeys: z.array(
     z.strictObject({
       id: passkeyIdSchema,
-      label: passkeyLabelSchema,
+      /** 知らない種類があっても、一覧は出す */
+      label: z.string(),
       createdAt: timestampSchema,
       /** 鍵も開けるか。false なら、ログインだけに使える */
       opensKeys: z.boolean(),

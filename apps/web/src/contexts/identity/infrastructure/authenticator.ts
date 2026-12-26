@@ -79,17 +79,9 @@ export function browserAuthenticator(): Authenticator {
     },
 
     forgetUnknown(rpId, id) {
-      signal(() => sendSignal({ signalName: 'unknownCredential', rpID: rpId, credentialID: id }));
-    },
-
-    keepOnly(rpId, accountId, ids) {
-      signal(() =>
-        sendSignal({
-          signalName: 'allAcceptedCredentials',
-          rpID: rpId,
-          userID: toBase64Url(utf8(accountId)),
-          allAcceptedCredentialIDs: [...ids],
-        }),
+      // 片付けの合図は、届かなくても困らない
+      sendSignal({ signalName: 'unknownCredential', rpID: rpId, credentialID: id }).catch(
+        () => undefined,
       );
     },
   };
@@ -129,9 +121,4 @@ async function attempt<T>(work: () => Promise<T>): Promise<T> {
         throw new PasskeyError('passkey-failed');
     }
   }
-}
-
-/** 片付けの合図は、届かなくても困らない */
-function signal(send: () => Promise<unknown>): void {
-  send().catch(() => undefined);
 }

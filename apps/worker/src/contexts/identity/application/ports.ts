@@ -159,11 +159,11 @@ export interface PasskeyVerifier {
     attestation: PasskeyAttestation,
     challenge: string,
   ): Promise<PasskeyCredential | undefined>;
-  /** 新しい署名の回数を返す。前から増えていなければ断る (数えない認証器の 0 のままは通す) */
+  /** 新しい署名の回数を返す。前から増えているかは、`PasskeyStore.logIn` が確かめる */
   verifyAssertion(
     assertion: PasskeyAssertion,
     challenge: string,
-    credential: PasskeyCredential,
+    publicKey: string,
   ): Promise<number | undefined>;
 }
 
@@ -203,7 +203,7 @@ export interface PasskeyStore {
    */
   logIn(
     session: KeyPendingSession,
-    passkey: PasskeyCredential & { id: string },
+    passkey: { id: string; publicKey: string },
     newSignCount: number,
     previousTokenHash: string | undefined,
   ): Promise<boolean>;

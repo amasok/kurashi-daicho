@@ -19,6 +19,7 @@ export function passkeyVerifier({ rpId, origins }: PasskeySettings): PasskeyVeri
 
     async verifyAttestation({ id, clientDataJSON, attestationObject }, challenge) {
       try {
+        if (isFramed(clientDataJSON)) return undefined;
         const { verified, registrationInfo } = await verifyRegistrationResponse({
           ...expected,
           expectedChallenge: challenge,
@@ -44,13 +45,16 @@ export function passkeyVerifier({ rpId, origins }: PasskeySettings): PasskeyVeri
     async verifyAssertion(
       { id, clientDataJSON, authenticatorData, signature, userHandle },
       challenge,
-      { publicKey, signCount },
+      publicKey,
     ) {
       try {
+        if (isFramed(clientDataJSON)) return undefined;
         const { verified, authenticationInfo } = await verifyAuthenticationResponse({
           ...expected,
           expectedChallenge: challenge,
-          credential: { id, publicKey: fromBase64Url(publicKey), counter: signCount },
+          // 回数は、書く文の条件で比べる。ここで比べると、署名を確かめる前に終わり、
+          // かかる時間から、知っているパスキーかどうかが分かる
+          credential: { id, publicKey: fromBase64Url(publicKey), counter: 0 },
           response: {
             id,
             rawId: id,
@@ -65,4 +69,10 @@ export function passkeyVerifier({ rpId, origins }: PasskeySettings): PasskeyVeri
       }
     },
   };
+}
+
+/** 別のサイトの枠の中で作った応答か。SimpleWebAuthn は、枠の外の origin があるときしか断らない */
+function isFramed(clientDataJSON: string): boolean {
+  const text = new TextDecoder().decode(fromBase64Url(clientDataJSON));
+  return (JSON.parse(text) as { crossOrigin?: unknown }).crossOrigin === true;
 }

@@ -238,8 +238,6 @@ export interface Authenticator {
   }): Promise<{ assertion: PasskeyAssertion; prf: PrfOutput | null }>;
   /** サーバーにないパスキーを、端末から消すよう伝える。対応していない端末では何もしない */
   forgetUnknown(rpId: string, id: string): void;
-  /** サーバーにあるパスキーの一覧を伝え、ほかを端末から消してもらう */
-  keepOnly(rpId: string, accountId: string, ids: readonly string[]): void;
 }
 
 export type TabMessage = 'signed-in' | 'signed-out';

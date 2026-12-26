@@ -360,7 +360,6 @@ export class FakeAuthenticator implements Authenticator {
   prf: 'on-create' | 'on-get' | 'none' = 'on-create';
   readonly passkeys = new Map<string, { accountId: string; secret: Bytes | null }>();
   readonly forgotten: string[] = [];
-  readonly kept: (readonly string[])[] = [];
   /** 渡した PRF の出力。使い終わったら、受け取った側が 0 にする */
   readonly outputs: PrfOutput[] = [];
   readonly asked: ('create' | 'get')[] = [];
@@ -416,10 +415,6 @@ export class FakeAuthenticator implements Authenticator {
     this.passkeys.delete(id);
   }
 
-  keepOnly(_rpId: string, _accountId: string, ids: readonly string[]) {
-    this.kept.push(ids);
-  }
-
   #output(secret: Bytes | null): PrfOutput | null {
     if (!secret) return null;
     const output = toPrfOutput(secret.slice());
@@ -444,7 +439,6 @@ const noAuthenticator: Authenticator = {
   create: () => Promise.reject(new PasskeyError('passkey-failed')),
   get: () => Promise.reject(new PasskeyError('passkey-failed')),
   forgetUnknown: () => undefined,
-  keepOnly: () => undefined,
 };
 
 /** 1 つのブラウザ。タブを開くたびに、メモリは空から始まる */

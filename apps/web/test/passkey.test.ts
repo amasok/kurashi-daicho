@@ -137,6 +137,50 @@ describe('パスキーを作る', () => {
     expect(server.passkeys.size).toBe(1);
   });
 
+  it.each(['too-many-requests', 'forbidden'] as const)(
+    '%s ではっきり断られたら、去るときに端末からも消す',
+    async (code) => {
+      const { identity, server, authenticator } = await signUp();
+      server.fail('addPasskey', code);
+      await identity.createPasskey();
+      await identity.leavePasskeySetup();
+      expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
+    },
+  );
+
+  it('断られても、先に届いた分で足せていたら、端末から消さない', async () => {
+    const { identity, server, authenticator } = await signUp();
+    const { api } = server;
+    // ブラウザが切れた接続の要求を自動で送り直すと、応答は 2 回目のものになる
+    const twice = vi.spyOn(server.passkeys, 'has').mockImplementationOnce((id) => {
+      const [created] = authenticator.passkeys;
+      server.passkeys.set(id, {
+        accountId: created?.[1].accountId ?? '',
+        attestation: { id, clientDataJSON: '', attestationObject: '' },
+        place: 'this-device',
+        keyWrap: new Uint8Array(61),
+      });
+      return true;
+    });
+    await identity.createPasskey();
+    expect(twice).toHaveBeenCalledOnce();
+    viewOf(identity, 'open');
+    expect((await api.passkeys()).passkeys).toHaveLength(1);
+    expect(authenticator.passkeys.size).toBe(1);
+  });
+
+  it('作っている途中に、ほかのタブが設定の一覧を開いても、消えない', async () => {
+    const authenticator = new FakeAuthenticator();
+    authenticator.prf = 'on-get';
+    const { browser, identity, server } = await signUp(authenticator);
+    authenticator.fail('get');
+    await identity.createPasskey();
+    expect(await (await browser.open()).passkeys()).toEqual([]);
+    await identity.createPasskey();
+    viewOf(identity, 'open');
+    expect([...authenticator.passkeys.keys()]).toEqual([...server.passkeys.keys()]);
+  });
+
   it('操作を待つ間にほかのタブでログアウトしたら、足さず、端末にも残さない', async () => {
     const { browser, identity, authenticator, server } = await signUp();
     const other = await browser.open();

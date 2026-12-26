@@ -6,7 +6,6 @@ import type {
   Notice,
   PasskeyAssertion,
   PasskeyAttestation,
-  PasskeyCredential,
 } from './ports.ts';
 import {
   type IssuedSession,
@@ -20,11 +19,8 @@ import { hashOf } from './unlock.ts';
  * 知らないパスキーのときに、代わりに確かめる公開鍵 (P-256 の基点)。署名の確認にかかる時間から、
  * 知っているパスキーかどうかを分からせないため。通っても使わない。
  */
-const DECOY: PasskeyCredential = {
-  publicKey:
-    'pQECAyYgASFYIGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWIlggT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU',
-  signCount: 0,
-};
+const DECOY =
+  'pQECAyYgASFYIGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWIlggT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU';
 
 export function issuePasskeyRegistrationChallenge(
   deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
@@ -79,14 +75,18 @@ export async function logInWithPasskey(
     return undefined;
   }
   const found = await deps.passkeys.find(passkey.id);
-  const signCount = await deps.passkeyVerifier.verifyAssertion(passkey, challenge, found ?? DECOY);
+  const signCount = await deps.passkeyVerifier.verifyAssertion(
+    passkey,
+    challenge,
+    found?.publicKey ?? DECOY,
+  );
   if (!found || signCount === undefined) return undefined;
   if (passkey.userHandle !== userHandleOf(found.accountId)) return undefined;
 
   const issued = await issueKeyPendingSession(found.accountId, deps.now());
   const started = await deps.passkeys.logIn(
     issued.session,
-    { id: passkey.id, publicKey: found.publicKey, signCount: found.signCount },
+    { id: passkey.id, publicKey: found.publicKey },
     signCount,
     previousToken === undefined ? undefined : await hashToken(previousToken),
   );

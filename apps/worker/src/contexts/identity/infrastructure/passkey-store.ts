@@ -32,32 +32,29 @@ export function passkeyStore(d1: D1Database): PasskeyStore {
 
     async add({ id, publicKey, signCount, label, wrap }, session, authKeyHash, notice, now) {
       const { accountId } = session;
-      const [added] = await db.batch([
-        db
-          .insert(passkeys)
-          .select(
-            sql`SELECT ${id}, ${accountId}, ${publicKey}, ${signCount}, ${label}, ${wrap}, ${now} FROM ${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} LEFT JOIN ${devices} ON ${devices.id} = ${sessions.deviceId} WHERE ${and(
-              eq(sessions.tokenHash, session.tokenHash),
-              eq(sessions.state, 'open'),
-              gt(sessions.expiresAt, now),
-              eq(accounts.id, accountId),
-              isNull(accounts.disabledAt),
-              eq(accounts.authKeyHash, authKeyHash),
-              isNull(devices.removedAt),
-            )}`,
-          )
-          .onConflictDoNothing()
-          .returning({ id: passkeys.id }),
-        // 足せたときだけ、知らせを残す
+      const allowed = sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} LEFT JOIN ${devices} ON ${devices.id} = ${sessions.deviceId} WHERE ${and(
+        eq(sessions.tokenHash, session.tokenHash),
+        eq(sessions.state, 'open'),
+        gt(sessions.expiresAt, now),
+        eq(accounts.id, accountId),
+        isNull(accounts.disabledAt),
+        eq(accounts.authKeyHash, authKeyHash),
+        isNull(devices.removedAt),
+        sql`NOT EXISTS (SELECT 1 FROM passkeys AS known WHERE known.id = ${id})`,
+      )}`;
+      const [, added] = await db.batch([
+        // 同じ条件なので、足せるときだけ知らせが残る。足した後では、前からあったものと区別できない
         db
           .insert(notices)
           .select(
-            sql`SELECT ${notice.id}, ${accountId}, ${notice.kind}, ${notice.createdAt}, ${notice.expiresAt} FROM ${passkeys} WHERE ${and(
-              eq(passkeys.id, id),
-              eq(passkeys.accountId, accountId),
-              eq(passkeys.createdAt, now),
-            )}`,
+            sql`SELECT ${notice.id}, ${accountId}, ${notice.kind}, ${notice.createdAt}, ${notice.expiresAt} FROM ${allowed}`,
           ),
+        db
+          .insert(passkeys)
+          .select(
+            sql`SELECT ${id}, ${accountId}, ${publicKey}, ${signCount}, ${label}, ${wrap}, ${now} FROM ${allowed}`,
+          )
+          .returning({ id: passkeys.id }),
       ]);
       return added.length === 1;
     },

@@ -891,18 +891,15 @@ export function createIdentity(ports: IdentityPorts) {
       return lookQuietly();
     },
 
-    /** 設定画面の一覧。端末に残っている、もうないパスキーも片付けてもらう */
+    /** 設定画面の一覧 */
     async passkeys(): Promise<PasskeySummary[]> {
       const accountId = opened?.accountId;
       return exclusive(async () => {
-        // 別のアカウントの一覧で、使えるパスキーを消させない
+        // ほかのタブで入った、別のアカウントの一覧を見せない
         if (accountId === undefined || !(await stillOpen(accountId))) {
           throw new ApiError('unauthenticated');
         }
-        const { rpId, passkeys } = await api.passkeys();
-        const ids = passkeys.map(({ id }) => id);
-        if (!setup) authenticator.keepOnly(rpId, accountId, ids);
-        return passkeys;
+        return (await api.passkeys()).passkeys;
       });
     },
 

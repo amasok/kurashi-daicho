@@ -138,9 +138,14 @@ export class PasskeySetup {
     try {
       await this.#api.addPasskey(authKey, challenge, { attestation, place, keyWrap });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'passkey-rejected') {
-        // 前に送った分が、いま届いたところかもしれない
-        if (resending && (await this.#isRegistered(attestation.id))) return;
+      const code = error instanceof ApiError ? error.code : undefined;
+      // 確かめる前に断られたので、足せていない
+      if (!resending && (code === 'too-many-requests' || code === 'forbidden')) {
+        created.sent = false;
+      }
+      if (code === 'passkey-rejected') {
+        // 前に送った分か、ブラウザが自動で送り直した分が、先に届いていたのかもしれない
+        if (await this.#isRegistered(attestation.id)) return;
         // サーバーがはっきり断った。作り直せるように、端末に残ったほうは消してもらう
         this.#abandon();
       }

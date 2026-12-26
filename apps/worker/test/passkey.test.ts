@@ -54,6 +54,7 @@ const BROKEN: [string, Overrides][] = [
   ['UV なし', { userVerified: false }],
   ['UP なし', { userPresent: false }],
   ['別の使い捨ての値', { challenge: base64Url(new Uint8Array(32)) }],
+  ['別のサイトの枠の中 (枠の外の origin なし)', { crossOrigin: true }],
   ['別のサイトの枠の中', { crossOrigin: true, topOrigin: 'https://evil.example' }],
 ];
 
