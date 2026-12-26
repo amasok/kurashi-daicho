@@ -376,6 +376,7 @@ describe('送信の ID の使い回し', () => {
     expect((await library.page()).products.map((each) => each.id)).toEqual([id, second]);
     expect((await other.page()).products).toHaveLength(1);
     expect(await expectExactUsage()).toBe(700);
+    expect(await count('product_writes')).toBe(3);
   });
 
   it('90 日を過ぎて片付けた後の送り直しは、書き直さず、版の衝突になる', async () => {
