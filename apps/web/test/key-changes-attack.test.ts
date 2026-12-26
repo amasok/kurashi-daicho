@@ -218,6 +218,20 @@ describe('「分からない」の後', () => {
     await assertTruthful(identity, server, recoveryKey, next);
   });
 
+  it.each(['too-many-requests', 'unauthenticated', 'forbidden'] as const)(
+    '送り直しが %s で断られ、確かめられなければ、「前のものが使える」と言わない',
+    async (code) => {
+      const { identity, server } = await stuck();
+      server.plan('replaceRecoveryKey', { lost: false, code });
+      server.dropSessionAfterSend = true;
+      await identity.keys.retryRecoveryKey();
+      expect(identity.state()).toMatchObject({
+        view: { screen: 'recovery-key-unknown' },
+        problem: code,
+      });
+    },
+  );
+
   it('ほかの端末が割り込んで替えたら、控えたものは使えないと伝え、鍵を消す', async () => {
     const { identity, server, browser, next } = await stuck();
     const other = await browser.open();
@@ -265,6 +279,7 @@ describe('「分からない」の後', () => {
     release();
     await Promise.all([retrying, signingOut]);
     await browser.idle();
+    viewOf(identity, 'recovery-key-replaced');
     await assertTruthful(identity, server, recoveryKey, next);
     expect(allZero(server.authKeys)).toBe(true);
   });

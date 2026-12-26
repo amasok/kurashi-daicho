@@ -13,6 +13,8 @@ import {
 } from '@torisetsu/contract/identity';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
+import { newNotice } from '../src/contexts/identity/application/notice.ts';
+import { sessionStore } from '../src/contexts/identity/infrastructure/session-store.ts';
 import {
   type Account,
   addPasskey,
@@ -181,6 +183,55 @@ describe('要求の形', () => {
 });
 
 describe('使えないセッション', () => {
+  it('authKey が違えば、どの変更も、ほかのセッションを含めて何も変えない', async () => {
+    const { sent, browser, changes } = await twoDevices();
+    const before = await snapshot();
+    const mails = sent.length;
+    for (const [path, body] of changes.slice(1)) {
+      const wrong = { ...body, authKey: base64Url(new Uint8Array(32)) };
+      await expectError(await browser.post(path, wrong), 403, 'proof_rejected');
+    }
+    expect(await snapshot()).toEqual(before);
+    expect(sent).toHaveLength(mails);
+  });
+
+  // 要求を読んだ後、書く前に変わったときの守り。HTTP からは順番を作れないので、保存を直接呼ぶ
+  it.each([
+    ['端末が外れた', 'UPDATE devices SET removed_at = 1'],
+    ['アカウントが無効になった', 'UPDATE accounts SET disabled_at = 1'],
+    ['セッションが切れた', 'UPDATE sessions SET expires_at = 1'],
+    ['セッションが消えた', "DELETE FROM sessions WHERE state = 'open' AND device_id IS NOT NULL"],
+  ])('読んだ後に%sら、書く文の条件で断る', async (_why, sql) => {
+    const { server, account } = await twoDevices();
+    const row = await env.DB.prepare(
+      "SELECT token_hash, id, expires_at, device_id FROM sessions WHERE state = 'open' AND device_id = ?",
+    )
+      .bind(account.request.device?.id)
+      .first<{ token_hash: string; id: string; expires_at: number; device_id: string }>();
+    const stored = await env.DB.prepare('SELECT auth_key_hash AS hash FROM accounts').first<{
+      hash: string;
+    }>();
+    if (!row || !stored) throw new Error('unexpected');
+    await env.DB.prepare(sql).run();
+    const before = await snapshot();
+    const { accountId } = account.request;
+    const changed = await sessionStore(env.DB).endOthers({
+      session: {
+        state: 'open',
+        id: row.id,
+        tokenHash: row.token_hash,
+        expiresAt: row.expires_at,
+        accountId,
+        deviceId: row.device_id,
+      },
+      authKeyHash: stored.hash,
+      notice: newNotice('other-sessions-ended', accountId, server.time),
+      now: server.time,
+    });
+    expect(changed).toBe(false);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it.each(['無効にしたアカウント', '期限ちょうど', '外した端末'])(
     '%s では、どの変更も通らず、知らせもしない',
     async (why) => {
