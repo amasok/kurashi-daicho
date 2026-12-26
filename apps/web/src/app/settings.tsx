@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react';
+import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
+import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
+import { Icon } from '../contexts/identity/ui/pictures.tsx';
+
+const LOGIN: Record<Connection, string> = {
+  checking: '確かめています',
+  online: 'ログインしています',
+  offline: 'オフラインです',
+  trouble: 'いまは確かめられません',
+  'signed-out': 'ログインが切れています',
+};
+
+export function Settings({
+  identity,
+  view,
+  state,
+}: {
+  identity: Identity;
+  view: Extract<View, { screen: 'open' }>;
+  state: IdentityState;
+}) {
+  const { connection, account } = view;
+  const email = useEmail(identity, connection === 'online');
+  const remembered = account.deviceId !== null;
+  return (
+    <main className="column screen">
+      <Heading>設定</Heading>
+      <ul className="rows">
+        <li>
+          <Icon name="mail" />
+          <div>
+            <strong>メールアドレス</strong>
+            <span className="email">{email ?? 'つながっているときに出ます'}</span>
+          </div>
+        </li>
+        <li>
+          <Icon name="link" />
+          <div>
+            <strong>ログイン</strong>
+            <span>{LOGIN[connection]}</span>
+          </div>
+        </li>
+        <li>
+          <Icon name="device" />
+          <div>
+            <strong>この端末</strong>
+            <span>
+              {remembered
+                ? '覚えています。次からは、メールのコードだけで開けます'
+                : '覚えていません。画面を閉じると、鍵を消します'}
+            </span>
+          </div>
+        </li>
+      </ul>
+      <form
+        className="stack push-down"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void identity.signOut();
+        }}
+      >
+        <ProblemText problem={state.problem} />
+        <button type="submit" className="button" aria-disabled={state.busy}>
+          ログアウト
+        </button>
+        <p className="aside centered">ログアウトすると、この端末の鍵を消します。</p>
+        <p className="version">版 {__APP_VERSION__}</p>
+      </form>
+    </main>
+  );
+}
+
+/** 端末には置かないので、出すたびにサーバーに聞く */
+function useEmail(identity: Identity, online: boolean): string | null {
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    if (!online) return;
+    let stale = false;
+    identity.email().then(
+      (found) => {
+        if (!stale) setEmail(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [identity, online]);
+  return email;
+}

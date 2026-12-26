@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+// zod は速くするために new Function を試す。画面の CSP はそれを断り、違反として記録するので、試させない。
+// 形を組み立てるときに見る設定なので、どの形よりも先に読まれるここに置く
+z.config({ jitless: true });
+
 const LETTERS = 'A-Za-z0-9_-';
 // 最後の文字の余ったビットが 0 のものだけを通し、同じバイト列の書き方を 1 つにする
 const LAST_LETTER = ['', '[AQgw]', '[AEIMQUYcgkosw048]'] as const;

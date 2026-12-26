@@ -1,0 +1,112 @@
+import type { ReactNode } from 'react';
+import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
+import { Heading } from '../contexts/identity/ui/parts.tsx';
+import { Icon, Picture } from '../contexts/identity/ui/pictures.tsx';
+import { Settings } from './settings.tsx';
+import { goTo, usePath } from './use-path.ts';
+
+const TABS = [
+  { path: '/', label: '一覧', icon: 'list' },
+  { path: '/settings', label: '設定', icon: 'settings' },
+] as const;
+
+/** ログインした後の画面 */
+export function Home({
+  identity,
+  view,
+  state,
+}: {
+  identity: Identity;
+  view: Extract<View, { screen: 'open' }>;
+  state: IdentityState;
+}) {
+  // 知らない場所は、一覧にする
+  const path = usePath() === '/settings' ? '/settings' : '/';
+  return (
+    <div className="home" data-path={path}>
+      <span className="brand home-brand">トリセツ</span>
+      <div className="home-content">
+        <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
+        {path === '/' ? (
+          <EmptyList />
+        ) : (
+          <Settings key={view.account.accountId} identity={identity} view={view} state={state} />
+        )}
+      </div>
+      <nav className="tabs" aria-label="メイン">
+        {TABS.map((tab) => (
+          <a
+            key={tab.path}
+            href={tab.path}
+            aria-current={tab.path === path ? 'page' : undefined}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              goTo(tab.path);
+            }}
+          >
+            <Icon name={tab.icon} />
+            {tab.label}
+          </a>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function EmptyList() {
+  return (
+    <main className="column screen">
+      <div className="empty">
+        <Picture name="riceCooker" width={150} />
+        <Heading>
+          まだ何も
+          <br />
+          入っていません
+        </Heading>
+      </div>
+      <p className="aside">説明書や保証書の登録は、これから使えるようになります。</p>
+    </main>
+  );
+}
+
+const CONNECTIONS: Record<Connection, ReactNode> = {
+  checking: null,
+  online: null,
+  offline: (
+    <p>
+      <strong>オフラインです</strong>
+      この端末にあるものは見られます
+    </p>
+  ),
+  trouble: (
+    <p>
+      <strong>いまはつながりません</strong>
+      この端末にあるものは見られます
+    </p>
+  ),
+  'signed-out': (
+    <p>
+      <strong>ログインが切れています</strong>
+      この端末にあるものは見られます
+    </p>
+  ),
+};
+
+function ConnectionBar({ connection, onSignIn }: { connection: Connection; onSignIn: () => void }) {
+  const message = CONNECTIONS[connection];
+  return (
+    <div role="status">
+      {message && (
+        <div className="connection">
+          {message}
+          {connection === 'signed-out' && (
+            <button type="button" className="button" onClick={onSignIn}>
+              ログイン
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

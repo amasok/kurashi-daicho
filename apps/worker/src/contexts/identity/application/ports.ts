@@ -8,6 +8,8 @@ export interface EmailProtector {
   /** 申し込みの ID と結び付けた、コードの HMAC */
   codeHmac(requestId: string, code: string): Promise<string>;
   encrypt(email: EmailAddress, accountId: string): Promise<EncryptedEmail>;
+  /** アドレスを開く。メールを送るときと、本人に見せるときだけに使う */
+  decrypt(email: EncryptedEmail, accountId: string): Promise<EmailAddress>;
 }
 
 export interface EncryptedEmail {
@@ -62,6 +64,7 @@ export interface AccountSummary {
 
 export interface AccountStore {
   findByEmail(emailHmac: string): Promise<AccountSummary | undefined>;
+  findEmail(accountId: string): Promise<EncryptedEmail | undefined>;
   /** いまの版の復旧キーで包んだ AK */
   findRecoveryKeyWrap(accountId: string): Promise<{ version: number; wrap: string } | undefined>;
 }

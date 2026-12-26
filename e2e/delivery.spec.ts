@@ -3,14 +3,15 @@ import { expect, test } from '@playwright/test';
 test('画面が開き、CSP に断られるものがない', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (message) => {
+    // ログインしていないときの 401 は、ブラウザが自分で書く
+    if (message.location().url.endsWith('/api/identity/session')) return;
     if (message.type() === 'error') problems.push(message.text());
   });
   page.on('pageerror', (error) => problems.push(error.message));
 
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'トリセツ' })).toBeVisible();
-  await expect(page.getByText('準備中')).toBeVisible();
+  await expect(page.getByLabel('メールアドレス')).toBeVisible();
   await page.evaluate(() => navigator.serviceWorker.ready);
   expect(problems).toEqual([]);
 });
@@ -37,7 +38,7 @@ test('画面の知らない URL には、画面を返す', async ({ page }) => {
   const response = await page.goto('/products/unknown');
 
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole('heading', { name: 'トリセツ' })).toBeVisible();
+  await expect(page.getByLabel('メールアドレス')).toBeVisible();
 });
 
 for (const mode of ['navigate', 'cors']) {

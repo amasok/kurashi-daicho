@@ -21,6 +21,14 @@ export function accountStore(d1: D1Database): AccountStore {
       );
     },
 
+    async findEmail(accountId) {
+      const [account] = await db
+        .select({ ciphertext: accounts.emailCiphertext, keyVersion: accounts.emailKeyVersion })
+        .from(accounts)
+        .where(eq(accounts.id, accountId));
+      return account;
+    },
+
     async findRecoveryKeyWrap(accountId) {
       const [latest] = await db
         .select({ version: recoveryKeys.version, wrap: recoveryKeys.wrap })

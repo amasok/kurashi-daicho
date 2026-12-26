@@ -1,4 +1,5 @@
 import {
+  type AccountResponse,
   type ChallengeResponse,
   type DeviceStatusResponse,
   deviceStatusRequestSchema,
@@ -66,6 +67,16 @@ export function identityRoutes() {
   routes.get('/session', (c) => {
     const { session } = c.var;
     return session ? c.json<SessionResponse>(toResponse(session)) : refuseSession(c);
+  });
+
+  // 鍵を開いた本人にだけ見せる。コードだけで入った人には返さない
+  routes.get('/account', async (c) => {
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    const found = await identity.accounts.findEmail(session.accountId);
+    if (!found) return fail(c, 404, 'not_found');
+    const email = await identity.protector.decrypt(found, session.accountId);
+    return c.json<AccountResponse>({ email });
   });
 
   routes.post('/logout', async (c) => {
