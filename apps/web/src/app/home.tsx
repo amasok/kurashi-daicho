@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon, Picture } from '../contexts/identity/ui/pictures.tsx';
+import { SecurityScreen } from '../contexts/identity/ui/security.tsx';
+import { Link } from './link.tsx';
 import { Settings } from './settings.tsx';
 import { goTo, usePath } from './use-path.ts';
 
@@ -9,6 +11,8 @@ const TABS = [
   { path: '/', label: '一覧', icon: 'list' },
   { path: '/settings', label: '設定', icon: 'settings' },
 ] as const;
+
+const PATHS = ['/', '/settings', '/settings/security'] as const;
 
 /** ログインした後の画面 */
 export function Home({
@@ -21,33 +25,39 @@ export function Home({
   state: IdentityState;
 }) {
   // 知らない場所は、一覧にする
-  const path = usePath() === '/settings' ? '/settings' : '/';
+  const current = usePath();
+  const path = PATHS.find((known) => known === current) ?? '/';
   return (
     <div className="home" data-path={path}>
       <span className="brand home-brand">トリセツ</span>
       <div className="home-content">
         <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
-        {path === '/' ? (
-          <EmptyList />
-        ) : (
+        {path === '/' && <EmptyList />}
+        {path === '/settings' && (
           <Settings key={view.account.accountId} identity={identity} view={view} state={state} />
+        )}
+        {path === '/settings/security' && (
+          <SecurityScreen
+            key={view.account.accountId}
+            identity={identity}
+            state={state}
+            online={view.connection === 'online'}
+            onBack={() => {
+              goTo('/settings');
+            }}
+          />
         )}
       </div>
       <nav className="tabs" aria-label="メイン">
         {TABS.map((tab) => (
-          <a
+          <Link
             key={tab.path}
-            href={tab.path}
-            aria-current={tab.path === path ? 'page' : undefined}
-            onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-              event.preventDefault();
-              goTo(tab.path);
-            }}
+            to={tab.path}
+            aria-current={tab.path === `/${path.split('/')[1] ?? ''}` ? 'page' : undefined}
           >
             <Icon name={tab.icon} />
             {tab.label}
-          </a>
+          </Link>
         ))}
       </nav>
     </div>

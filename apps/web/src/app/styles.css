@@ -201,6 +201,10 @@ footer.version {
   cursor: pointer;
 }
 
+.back-bar .heading {
+  font-size: 18px;
+}
+
 .steps {
   display: flex;
   gap: 6px;
@@ -463,6 +467,39 @@ footer.version {
   padding-top: max(36px, env(safe-area-inset-top));
 }
 
+.passkey-picture {
+  align-self: center;
+  display: flex;
+  padding: 18px 0;
+}
+
+.divider {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.divider::before,
+.divider::after {
+  flex: 1;
+  height: 1px;
+  content: '';
+  background: var(--line);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
 /* ログインした後 */
 
 .home {
@@ -569,6 +606,21 @@ footer.version {
   border-bottom: 1px solid var(--line);
 }
 
+.rows a {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  align-items: center;
+  margin: -12px 0;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.rows a div {
+  flex: 1;
+}
+
 .rows div {
   display: flex;
   flex-direction: column;
@@ -640,11 +692,11 @@ footer.version {
 
 /* 狭い画面の設定には、アプリの名前を出さない */
 @media (max-width: 799px) {
-  .home[data-path='/settings'] .home-brand {
+  .home[data-path^='/settings'] .home-brand {
     display: none;
   }
 
-  .home[data-path='/settings'] .screen {
+  .home[data-path^='/settings'] .screen {
     padding-top: max(20px, env(safe-area-inset-top));
   }
 }
@@ -676,7 +728,8 @@ footer.version {
     grid-column: 2;
   }
 
-  .home-content .column {
+  .home-content .column,
+  .home-content .back-bar {
     max-width: 40rem;
   }
 

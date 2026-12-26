@@ -1,6 +1,7 @@
 import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
 import type { EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
+import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
 const KEY_LENGTH = 32;
 
@@ -23,11 +24,28 @@ export function readEmailLimits(env: Env): EmailLimits {
   return {
     perDay: readLimit('EMAIL_DAILY_LIMIT', env.EMAIL_DAILY_LIMIT),
     perMonth: readLimit('EMAIL_MONTHLY_LIMIT', env.EMAIL_MONTHLY_LIMIT),
+    noticesPerDay: readLimit('EMAIL_NOTICE_DAILY_LIMIT', env.EMAIL_NOTICE_DAILY_LIMIT),
+    noticesPerMonth: readLimit('EMAIL_NOTICE_MONTHLY_LIMIT', env.EMAIL_NOTICE_MONTHLY_LIMIT),
   };
 }
 
 export function readAllowlist(env: Env): EmailAddress[] {
   return parseAllowlist(text(env.EMAIL_RECIPIENT_ALLOWLIST));
+}
+
+/**
+ * パスキーを使える場所。要求のヘッダからは決めない。手元のほかは `https://<rp.id>` だけにし、
+ * 親やほかのサブドメインのページで作った応答を受け付けない。
+ */
+export function readPasskeySettings(env: Env): PasskeySettings {
+  const rpId = text(env.PASSKEY_RP_ID);
+  const origins = text(env.PASSKEY_ORIGINS).split(',');
+  if (rpId === '') throw invalid('PASSKEY_RP_ID');
+  const own = (origin: string) =>
+    origin === `https://${rpId}` ||
+    (env.APP_ENV === 'local' && /^http:\/\/localhost:[0-9]+$/.test(origin));
+  if (!origins.every(own)) throw invalid('PASSKEY_ORIGINS');
+  return { rpId, origins };
 }
 
 // 型の上では必ずあるが、秘密の値を置き忘れると undefined になる

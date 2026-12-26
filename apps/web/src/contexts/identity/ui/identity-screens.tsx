@@ -1,6 +1,7 @@
 import type { Identity, IdentityState } from '../application/identity.ts';
 import { CodeScreen } from './code.tsx';
 import { EntryScreen } from './entry.tsx';
+import { PasskeyLoginOnlyScreen, PasskeySetupScreen, PasskeyUnlockScreen } from './passkey.tsx';
 import {
   RecoveryKeyCheckScreen,
   RecoveryKeyScreen,
@@ -27,6 +28,12 @@ export function IdentityScreens({ identity, state }: { identity: Identity; state
       return <RecoveryKeyVoidScreen identity={identity} view={view} state={state} />;
     case 'unlock':
       return <UnlockScreen identity={identity} view={view} state={state} />;
+    case 'passkey-unlock':
+      return <PasskeyUnlockScreen identity={identity} view={view} state={state} />;
+    case 'passkey-setup':
+      return <PasskeySetupScreen identity={identity} view={view} state={state} />;
+    case 'passkey-login-only':
+      return <PasskeyLoginOnlyScreen identity={identity} view={view} state={state} />;
     default:
       return null;
   }

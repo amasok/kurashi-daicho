@@ -4,7 +4,7 @@ const SINK = 'http://127.0.0.1:8791/emails';
 
 /**
  * 手元のメールの受け皿 (tools/mail-sink) に、いちばん新しく届いたコードを返す。
- * 使えるアドレスは e2e-1@example.com 〜 e2e-30@example.com。1 つのアドレスに送れるのは
+ * 使えるアドレスは e2e-1@example.com 〜 e2e-50@example.com。1 つのアドレスに送れるのは
  * 10 分で 3 通までなので、テストごとに違うアドレスを使う。
  */
 export async function readEmailCode(email: string, previous?: string): Promise<string> {
@@ -13,7 +13,8 @@ export async function readEmailCode(email: string, previous?: string): Promise<s
     .poll(async () => {
       const response = await fetch(`${SINK}?to=${encodeURIComponent(email)}`);
       const emails = (await response.json()) as { text: string }[];
-      code = /[0-9]{6}/.exec(emails.at(-1)?.text ?? '')?.[0];
+      // パスキーを足した知らせも、同じ受け皿に届く
+      code = emails.flatMap(({ text }) => /[0-9]{6}/.exec(text)?.[0] ?? []).at(-1);
       return code !== undefined && code !== previous;
     })
     .toBe(true);

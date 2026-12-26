@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
+import { usePasskeys } from '../contexts/identity/ui/security.tsx';
+import { Link } from './link.tsx';
 
 const LOGIN: Record<Connection, string> = {
   checking: '確かめています',
@@ -21,12 +23,28 @@ export function Settings({
   state: IdentityState;
 }) {
   const { connection, account } = view;
-  const email = useEmail(identity, connection === 'online');
+  const online = connection === 'online';
+  const email = useEmail(identity, online);
+  const passkeys = usePasskeys(identity, online);
   const remembered = account.deviceId !== null;
   return (
     <main className="column screen">
       <Heading>設定</Heading>
       <ul className="rows">
+        <li>
+          <Link to="/settings/security">
+            <Icon name="key" />
+            <div>
+              <strong>ログインと鍵</strong>
+              <span>
+                {online && Array.isArray(passkeys)
+                  ? `パスキー ${passkeys.length === 0 ? 'なし' : `${String(passkeys.length)} つ`}、復旧キーあり`
+                  : 'パスキーと復旧キー'}
+              </span>
+            </div>
+            <Icon name="forward" size={20} />
+          </Link>
+        </li>
         <li>
           <Icon name="mail" />
           <div>

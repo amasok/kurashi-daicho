@@ -1,6 +1,12 @@
 import { EMAIL_CODE } from '@torisetsu/domain/identity';
 import { z } from 'zod';
-import { base64Url, idSchema, timestampSchema, wrappedKeySchema } from '../encoding/index.ts';
+import {
+  base64Url,
+  base64UrlBetween,
+  idSchema,
+  timestampSchema,
+  wrappedKeySchema,
+} from '../encoding/index.ts';
 
 const emailSchema = z.string().max(320);
 const authKeySchema = base64Url(32);
@@ -110,3 +116,84 @@ export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
 /** 設定画面に出す、自分のアカウント */
 export const accountResponseSchema = z.strictObject({ email: emailSchema });
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
+
+/** 使える署名の種類 (COSE の番号)。望ましい順に ES256、EdDSA、RS256 */
+export const PASSKEY_ALGORITHMS = [-7, -8, -257];
+
+/** 認証器が決める、パスキーの ID */
+const passkeyIdSchema = base64UrlBetween(16, 1023);
+// 要求の全体は 8 KB まで
+const webAuthnDataSchema = base64UrlBetween(1, 6000);
+
+/** 認証器を足したときの種類。`external` は、操作した端末の外にあるもの (ほかの端末、セキュリティキー) */
+export const passkeyLabelSchema = z.enum([...deviceLabelSchema.options, 'external']);
+export type PasskeyLabel = z.infer<typeof passkeyLabelSchema>;
+
+export const passkeyRegistrationChallengeResponseSchema = z.strictObject({
+  challenge: challengeSchema,
+  rpId: z.string().min(1),
+  /** 登録済みのパスキー。同じ認証器に 2 つ作らせない */
+  registeredIds: z.array(passkeyIdSchema),
+});
+export type PasskeyRegistrationChallengeResponse = z.infer<
+  typeof passkeyRegistrationChallengeResponseSchema
+>;
+
+/**
+ * 認証器の応答は、確かめるのに要るものだけを決めて受け取る。PRF の結果
+ * (`clientExtensionResults`) が付いていたら、形が違うものとして断る。
+ */
+export const addPasskeyRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  challenge: challengeSchema,
+  passkey: z.strictObject({
+    id: passkeyIdSchema,
+    clientDataJSON: webAuthnDataSchema,
+    attestationObject: webAuthnDataSchema,
+  }),
+  label: passkeyLabelSchema,
+  /** PRF の出力で包んだ AK。PRF が使えないパスキーでは null */
+  keyWrap: wrappedKeySchema.nullable(),
+});
+export type AddPasskeyRequest = z.infer<typeof addPasskeyRequestSchema>;
+
+export const passkeyLoginChallengeResponseSchema = z.strictObject({
+  challenge: challengeSchema,
+  rpId: z.string().min(1),
+});
+export type PasskeyLoginChallengeResponse = z.infer<typeof passkeyLoginChallengeResponseSchema>;
+
+export const logInWithPasskeyRequestSchema = z.strictObject({
+  challenge: challengeSchema,
+  passkey: z.strictObject({
+    id: passkeyIdSchema,
+    clientDataJSON: webAuthnDataSchema,
+    authenticatorData: webAuthnDataSchema,
+    signature: webAuthnDataSchema,
+    userHandle: base64UrlBetween(1, 64),
+  }),
+});
+export type LogInWithPasskeyRequest = z.infer<typeof logInWithPasskeyRequestSchema>;
+
+/** 設定画面の一覧。鍵を開いた本人にだけ返す */
+export const passkeysResponseSchema = z.strictObject({
+  rpId: z.string().min(1),
+  passkeys: z.array(
+    z.strictObject({
+      id: passkeyIdSchema,
+      /** 知らない種類があっても、一覧は出す */
+      label: z.string(),
+      createdAt: timestampSchema,
+      /** 鍵も開けるか。false なら、ログインだけに使える */
+      opensKeys: z.boolean(),
+    }),
+  ),
+});
+export type PasskeysResponse = z.infer<typeof passkeysResponseSchema>;
+
+/** 鍵を開けるパスキーと、その PRF の出力で包んだ AK */
+export const passkeyKeyWrapsResponseSchema = z.strictObject({
+  rpId: z.string().min(1),
+  passkeys: z.array(z.strictObject({ id: passkeyIdSchema, keyWrap: wrappedKeySchema })),
+});
+export type PasskeyKeyWrapsResponse = z.infer<typeof passkeyKeyWrapsResponseSchema>;

@@ -9,7 +9,9 @@ import {
   noteRecoveryKey,
   press,
   signOut,
+  register,
   signUp,
+  skipPasskey,
   storedOnDevice,
 } from './support/identity.ts';
 
@@ -141,7 +143,7 @@ test('二度押ししても 1 回だけ送り、秘密は端末のどこにも�
   const code = await enterByEmail(page, email);
   const recoveryKey = await noteRecoveryKey(page);
   await page.getByRole('button', { name: '登録する' }).dblclick();
-  await expect(heading(page, HOME)).toBeVisible();
+  await skipPasskey(page);
   expect(sent.filter(({ url }) => url === '/api/registration')).toHaveLength(1);
 
   await signOut(page);
@@ -218,8 +220,7 @@ test('全角のコードと 4 文字、空白を挟んだ貼り付けを読む',
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   const recoveryKey = await noteRecoveryKey(page);
   await page.getByLabel('復旧キーの最後の 4 文字').fill(` ${wide(recoveryKey.slice(-4))} `);
-  await press(page, '登録する');
-  await expect(heading(page, HOME)).toBeVisible();
+  await register(page);
 });
 
 /** この端末を覚えたまま、セッションだけが切れた 2 つのタブ */
@@ -276,8 +277,7 @@ test('ほかのタブが「覚えない」で別のアカウントを登録し�
   await press(other, 'ログイン');
   await enterByEmail(other, 'e2e-28@example.com');
   await noteRecoveryKey(other, { remember: false });
-  await press(other, '登録する');
-  await expect(heading(other, HOME)).toBeVisible();
+  await register(other);
   // 前の人のタブは、前の人の中身を出し続けない
   await expect(heading(page, 'この端末で中身を開く')).toBeVisible();
   await expect.poll(async () => (await storedOnDevice(other)).slots).toEqual([]);

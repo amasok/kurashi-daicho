@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { clientKey } from '../src/app/guards.ts';
 import worker from '../src/app/index.ts';
-import { readEmailKeys, readEmailLimits } from '../src/app/settings.ts';
+import { readEmailKeys, readEmailLimits, readPasskeySettings } from '../src/app/settings.ts';
 import {
   decryptEmail,
   type EmailKeys,
@@ -94,6 +94,31 @@ describe('設定', () => {
     const response = await browser.post('/api/identity/email-codes', { email: ALLOWED });
     expect(response.status).toBe(500);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('パスキーの設定', () => {
+  const RP_ID = 'torisetsu.example';
+  const read = (vars: Partial<Record<keyof Env, unknown>>) =>
+    readPasskeySettings({ APP_ENV: 'production', PASSKEY_RP_ID: RP_ID, ...vars } as Env);
+
+  it('rp.id と同じ https の origin だけを受け付ける。手元だけは localhost も使える', () => {
+    const own = `https://${RP_ID}`;
+    expect(read({ PASSKEY_ORIGINS: own })).toEqual({ rpId: RP_ID, origins: [own] });
+    for (const origins of [
+      undefined,
+      '',
+      `http://${RP_ID}`,
+      `https://sub.${RP_ID}`,
+      `${own},https://evil.example`,
+      'http://localhost:8787',
+    ]) {
+      expect(() => read({ PASSKEY_ORIGINS: origins })).toThrow('PASSKEY_ORIGINS');
+    }
+    expect(() => read({ PASSKEY_RP_ID: '', PASSKEY_ORIGINS: 'https://' })).toThrow('PASSKEY_RP_ID');
+    const local = { APP_ENV: 'local', PASSKEY_RP_ID: 'localhost' };
+    expect(read({ ...local, PASSKEY_ORIGINS: 'http://localhost:8787' }).origins).toHaveLength(1);
+    expect(() => read({ ...local, PASSKEY_ORIGINS: 'http://evil.example:80' })).toThrow();
   });
 });
 

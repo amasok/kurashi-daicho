@@ -42,6 +42,7 @@ export const sessions = sqliteTable('sessions', {
   emailHmac: text('email_hmac'),
   deviceId: text('device_id'),
   expiresAt: integer('expires_at').notNull(),
+  passkeyId: text('passkey_id'),
 });
 
 export const emailCodes = sqliteTable('email_codes', {
@@ -69,7 +70,27 @@ export const emailSends = sqliteTable(
 
 export const challenges = sqliteTable('challenges', {
   value: text().primaryKey(),
-  purpose: text({ enum: ['unlock', 'device-status'] }).notNull(),
+  purpose: text({
+    enum: ['unlock', 'device-status', 'passkey-registration', 'passkey-login'],
+  }).notNull(),
   sessionId: text('session_id'),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const passkeys = sqliteTable('passkeys', {
+  id: text().primaryKey(),
+  accountId: text('account_id').notNull(),
+  publicKey: text('public_key').notNull(),
+  signCount: integer('sign_count').notNull(),
+  label: text().notNull(),
+  wrap: text(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const notices = sqliteTable('notices', {
+  id: text().primaryKey(),
+  accountId: text('account_id').notNull(),
+  kind: text({ enum: ['passkey-added'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
   expiresAt: integer('expires_at').notNull(),
 });

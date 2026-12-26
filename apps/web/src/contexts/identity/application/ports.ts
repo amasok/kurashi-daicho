@@ -1,4 +1,4 @@
-import type { AuthKey, Bytes } from '@torisetsu/crypto';
+import type { AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
 import type { EmailAddress } from '@torisetsu/domain/identity';
 import type { OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
 
@@ -13,6 +13,8 @@ export type ApiErrorCode =
   | 'forbidden'
   | 'code-rejected'
   | 'proof-rejected'
+  /** パスキーで入れない・足せない。理由は分からない */
+  | 'passkey-rejected'
   | 'already-registered'
   | 'trouble';
 
@@ -64,6 +66,55 @@ export interface DeviceProof {
   readonly signature: Bytes;
 }
 
+/** 使い捨ての値と、パスキーを使う場所。どちらもサーバーが決める */
+export interface PasskeyChallenge {
+  readonly challenge: Bytes;
+  readonly rpId: string;
+}
+
+/** 認証器の応答のうち、サーバーに送るもの。中身は見ないので、受け取った文字列のまま渡す */
+export interface PasskeyAttestation {
+  readonly id: string;
+  readonly clientDataJSON: string;
+  readonly attestationObject: string;
+}
+
+export interface PasskeyAssertion {
+  readonly id: string;
+  readonly clientDataJSON: string;
+  readonly authenticatorData: string;
+  readonly signature: string;
+  readonly userHandle: string;
+}
+
+/** 操作した端末の中にあるか、外 (ほかの端末、セキュリティキー) にあるか */
+export type PasskeyPlace = 'this-device' | 'external';
+
+export interface NewPasskey {
+  readonly attestation: PasskeyAttestation;
+  readonly place: PasskeyPlace;
+  /** PRF の出力で包んだ AK。PRF が使えなければ null */
+  readonly keyWrap: Bytes | null;
+}
+
+export interface PasskeySummary {
+  readonly id: string;
+  readonly label: string;
+  readonly createdAt: number;
+  /** false なら、ログインだけに使える */
+  readonly opensKeys: boolean;
+}
+
+export interface PasskeyKeyWrap {
+  readonly id: string;
+  readonly keyWrap: Bytes;
+}
+
+export interface PasskeyKeyWraps {
+  readonly rpId: string;
+  readonly passkeys: readonly PasskeyKeyWrap[];
+}
+
 /** 失敗はすべて ApiError */
 export interface IdentityApi {
   /** セッションがなければ null */
@@ -77,6 +128,13 @@ export interface IdentityApi {
   unlockChallenge(): Promise<Bytes>;
   unlockWithDevice(proof: DeviceProof): Promise<Session>;
   unlockWithAuthKey(authKey: AuthKey, device: NewDevice | null): Promise<Session>;
+  passkeys(): Promise<{ rpId: string; passkeys: PasskeySummary[] }>;
+  /** 鍵を開けるパスキーだけ */
+  passkeyKeyWraps(): Promise<PasskeyKeyWraps>;
+  passkeyRegistrationChallenge(): Promise<PasskeyChallenge & { registeredIds: string[] }>;
+  addPasskey(authKey: AuthKey, challenge: Bytes, passkey: NewPasskey): Promise<void>;
+  passkeyLoginChallenge(): Promise<PasskeyChallenge>;
+  logInWithPasskey(challenge: Bytes, assertion: PasskeyAssertion): Promise<Session>;
   deviceStatusChallenge(): Promise<Bytes>;
   deviceStatus(accountId: string, proof: DeviceProof): Promise<'active' | 'removed'>;
   logOut(): Promise<void>;
@@ -136,11 +194,58 @@ export interface DeviceStore {
   logoutSent(): Promise<void>;
 }
 
+export type PasskeyErrorCode =
+  /** やめた・時間が切れた・使えるパスキーがない。ブラウザはどれなのかを教えない */
+  | 'passkey-cancelled'
+  /** この認証器には、もうパスキーがある */
+  | 'passkey-exists'
+  | 'passkey-failed';
+
+export class PasskeyError extends Error {
+  readonly code: PasskeyErrorCode;
+
+  constructor(code: PasskeyErrorCode) {
+    super(code);
+    this.name = 'PasskeyError';
+    this.code = code;
+  }
+}
+
+/**
+ * 端末の認証器。本人確認 (指紋や PIN) は必ず求める。失敗はすべて PasskeyError。
+ * PRF の出力は応答から分けて返し、受け取った側が使い終わったら消す。
+ */
+export interface Authenticator {
+  readonly supported: boolean;
+  /** `prf` は、使えれば出力、作った直後の認証でなら受け取れそうなら 'ask-again'、使えなければ null */
+  create(options: {
+    readonly challenge: Bytes;
+    readonly rpId: string;
+    readonly accountId: string;
+    /** 認証器の一覧に出る名前 */
+    readonly name: string;
+    readonly registeredIds: readonly string[];
+  }): Promise<{
+    attestation: PasskeyAttestation;
+    place: PasskeyPlace;
+    prf: PrfOutput | 'ask-again' | null;
+  }>;
+  /** @param ids 使ってよいパスキー。空なら、端末にあるものから本人が選ぶ */
+  get(options: {
+    readonly challenge: Bytes;
+    readonly rpId: string;
+    readonly ids: readonly string[];
+  }): Promise<{ assertion: PasskeyAssertion; prf: PrfOutput | null }>;
+  /** サーバーにないパスキーを、端末から消すよう伝える。対応していない端末では何もしない */
+  forgetUnknown(rpId: string, id: string): void;
+}
+
 export type TabMessage = 'signed-in' | 'signed-out';
 
 export interface IdentityPorts {
   readonly api: IdentityApi;
   readonly store: DeviceStore;
+  readonly authenticator: Authenticator;
   /** ほかのタブも含めて、1 つずつ行う */
   readonly exclusive: <T>(work: () => Promise<T>) => Promise<T>;
   /** ほかのタブに知らせる */

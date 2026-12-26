@@ -16,13 +16,13 @@ export function Heading({ children }: { children: ReactNode }) {
   );
 }
 
-export function BackBar({ title, onBack }: { title: string; onBack: () => void }) {
+export function BackBar({ title, onBack }: { title: ReactNode; onBack: () => void }) {
   return (
     <header className="back-bar">
       <button type="button" aria-label="戻る" onClick={onBack}>
         <Icon name="back" size={26} />
       </button>
-      <span>{title}</span>
+      <div>{title}</div>
     </header>
   );
 }
@@ -47,6 +47,21 @@ export function MainButton({ busy, children }: { busy: boolean; children: ReactN
         {busy && '処理しています'}
       </span>
     </>
+  );
+}
+
+/** 登録の進み具合。最後のパスキーは、使える端末だけに出す */
+export function Steps({ current, total }: { current: number; total: number }) {
+  return (
+    <div
+      className="column steps"
+      role="img"
+      aria-label={`${String(total)} つのうち ${String(current)} つ目`}
+    >
+      {Array.from({ length: total }, (_, index) => (
+        <span key={index} data-done={index < current} />
+      ))}
+    </div>
   );
 }
 

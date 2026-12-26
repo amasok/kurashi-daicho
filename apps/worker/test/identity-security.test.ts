@@ -117,6 +117,9 @@ describe('セッションの状態', () => {
     ['GET', '/api/identity/recovery-key'],
     ['GET', '/api/vault/key-wraps'],
     ['POST', '/api/identity/unlock/challenges'],
+    ['GET', '/api/identity/passkeys'],
+    ['GET', '/api/identity/passkeys/key-wraps'],
+    ['POST', '/api/identity/passkeys/challenges'],
   ] as const;
 
   it.each(withoutSession)('セッションがなければ %s %s は 401', async (method, path) => {

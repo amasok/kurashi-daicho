@@ -1,4 +1,5 @@
 import {
+  type AccountKey,
   type AuthKey,
   type Bytes,
   deriveAuthKey,
@@ -25,6 +26,7 @@ export class RegistrationDraft {
   readonly email: EmailAddress;
   readonly accountId: string;
   readonly #registrationId = crypto.randomUUID();
+  readonly #accountKey: AccountKey;
   readonly #recoveryKey: RecoveryKey;
   readonly #authKey: AuthKey;
   readonly #recoveryKeyWrap: Bytes;
@@ -35,6 +37,7 @@ export class RegistrationDraft {
   private constructor(
     email: EmailAddress,
     accountId: string,
+    accountKey: AccountKey,
     recoveryKey: RecoveryKey,
     authKey: AuthKey,
     recoveryKeyWrap: Bytes,
@@ -42,6 +45,7 @@ export class RegistrationDraft {
   ) {
     this.email = email;
     this.accountId = accountId;
+    this.#accountKey = accountKey;
     this.#recoveryKey = recoveryKey;
     this.#authKey = authKey;
     this.#recoveryKeyWrap = recoveryKeyWrap;
@@ -52,23 +56,20 @@ export class RegistrationDraft {
     const accountId = crypto.randomUUID();
     const recoveryKey = generateRecoveryKey();
     const accountKey = generateAccountKey();
-    try {
-      const recoveryKeyWrap = await wrapSecret(
-        await wrappingKeyFromRecoveryKey(recoveryKey),
-        { account: accountId, target: accountId, version: FIRST_RECOVERY_KEY_VERSION },
-        accountKey,
-      );
-      return new RegistrationDraft(
-        email,
-        accountId,
-        recoveryKey,
-        await deriveAuthKey(accountKey),
-        recoveryKeyWrap,
-        await createPersonalVault(accountId, accountKey),
-      );
-    } finally {
-      accountKey.fill(0);
-    }
+    const recoveryKeyWrap = await wrapSecret(
+      await wrappingKeyFromRecoveryKey(recoveryKey),
+      { account: accountId, target: accountId, version: FIRST_RECOVERY_KEY_VERSION },
+      accountKey,
+    );
+    return new RegistrationDraft(
+      email,
+      accountId,
+      accountKey,
+      recoveryKey,
+      await deriveAuthKey(accountKey),
+      recoveryKeyWrap,
+      await createPersonalVault(accountId, accountKey),
+    );
   }
 
   /** 送ったかどうか。送った後は、失敗に見えてもサーバーに届いていることがある */
@@ -115,8 +116,14 @@ export class RegistrationDraft {
     };
   }
 
+  /** 続けてパスキーを作るときに渡す、AK の写し。使い終わったら、受け取った側が消す */
+  copyAccountKey(): AccountKey {
+    return this.#accountKey.slice() as AccountKey;
+  }
+
   /** 使い終わったので、秘密を消す */
   dispose(): void {
+    this.#accountKey.fill(0);
     this.#recoveryKey.fill(0);
     this.#authKey.fill(0);
   }

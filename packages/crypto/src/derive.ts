@@ -17,6 +17,14 @@ const INFO = {
   auth: 'torisetsu/v1/account-key/auth-key',
 } as const satisfies Record<WrapKind | 'auth', string>;
 
+/**
+ * パスキーの PRF に渡す入力。名前なしのログインではどのパスキーか先に分からないので、全員で同じ。
+ * 変えると、いまあるパスキーの包みがすべて開けなくなる。
+ */
+export function passkeyPrfInput(): Bytes {
+  return utf8('torisetsu/v1/passkey-prf');
+}
+
 /** パスキーの PRF の出力から、AK を包む鍵を導く */
 export function wrappingKeyFromPrf(prfOutput: PrfOutput): Promise<WrappingKey<'passkey'>> {
   return deriveWrappingKey('passkey', prfOutput);

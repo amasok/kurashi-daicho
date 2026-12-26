@@ -3,6 +3,7 @@ import { readEmailCode } from './email.ts';
 
 export const ENTRY = '家のものの説明書を';
 export const HOME = 'まだ何も入っていません';
+export const PASSKEY = '次から、指紋や顔で';
 
 /** 見出しは途中で折り返しているので、空白を無視して探す */
 export const heading = (page: Page, name: string) =>
@@ -18,6 +19,18 @@ export async function enterByEmail(page: Page, email: string, previous?: string)
   await page.getByLabel('6 桁のコード').fill(code);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   return code;
+}
+
+/** 控えを確かめて登録し、勧められたパスキーは作らずに中身まで進む */
+export async function register(page: Page): Promise<void> {
+  await press(page, '登録する');
+  await skipPasskey(page);
+}
+
+export async function skipPasskey(page: Page): Promise<void> {
+  await expect(heading(page, PASSKEY)).toBeVisible();
+  await press(page, 'あとで作る');
+  await expect(heading(page, HOME)).toBeVisible();
 }
 
 /** 復旧キーを控え、最後の 4 文字を入れるところまで進む */
@@ -41,8 +54,7 @@ export async function signUp(
   await page.goto('/');
   const code = await enterByEmail(page, email);
   const recoveryKey = await noteRecoveryKey(page, options);
-  await press(page, '登録する');
-  await expect(heading(page, HOME)).toBeVisible();
+  await register(page);
   return { recoveryKey, code };
 }
 

@@ -1,5 +1,5 @@
 import { EMAIL_CODE, type EmailAddress } from '@torisetsu/domain/identity';
-import type { Mailer } from '../application/ports.ts';
+import type { Mailer, Notice } from '../application/ports.ts';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 /** tools/mail-sink/server.ts。手元の動作確認と画面のテストで、送ったことにしたメールを受け取る */
@@ -11,27 +11,36 @@ export function resendMailer(settings: {
   apiKey: string | undefined;
   sender: string | undefined;
 }): Mailer {
+  const send = async (compose: (from: string) => Email, headers: Record<string, string> = {}) => {
+    const { apiKey, sender } = settings;
+    if (!apiKey || !sender) throw new Error('mailer is not configured');
+    await post(RESEND_URL, { ...headers, Authorization: `Bearer ${apiKey}` }, compose(sender));
+  };
   return {
-    async sendCode(to, code) {
-      const { apiKey, sender } = settings;
-      if (!apiKey || !sender) throw new Error('mailer is not configured');
-      await post(RESEND_URL, { Authorization: `Bearer ${apiKey}` }, codeEmail(sender, to, code));
-    },
+    sendCode: (to, code) => send((from) => codeEmail(from, to, code)),
+    // 送れたのに記録できず、送り直したときも、届くのを 1 通にする
+    sendNotice: (to, notice) =>
+      send((from) => noticeEmail(from, to, notice), { 'Idempotency-Key': notice.id }),
   };
 }
 
 /** 手元だけで使う。外には送らない */
 export function localMailer(): Mailer {
+  const sender = 'torisetsu@example.com';
   return {
-    sendCode: (to, code) => post(LOCAL_SINK_URL, {}, codeEmail('torisetsu@example.com', to, code)),
+    sendCode: (to, code) => post(LOCAL_SINK_URL, {}, codeEmail(sender, to, code)),
+    sendNotice: (to, notice) => post(LOCAL_SINK_URL, {}, noticeEmail(sender, to, notice)),
   };
 }
 
-async function post(
-  url: string,
-  headers: Record<string, string>,
-  body: ReturnType<typeof codeEmail>,
-): Promise<void> {
+interface Email {
+  readonly from: string;
+  readonly to: string[];
+  readonly subject: string;
+  readonly text: string;
+}
+
+async function post(url: string, headers: Record<string, string>, body: Email): Promise<void> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
@@ -43,7 +52,7 @@ async function post(
   if (!response.ok) throw new Error('mailer refused');
 }
 
-function codeEmail(from: string, to: EmailAddress, code: string) {
+function codeEmail(from: string, to: EmailAddress, code: string): Email {
   return {
     from,
     to: [to],
@@ -53,6 +62,34 @@ function codeEmail(from: string, to: EmailAddress, code: string) {
       '',
       `${String(EMAIL_CODE.lifetime / 60_000)} 分で使えなくなります。`,
       '心当たりがなければ、何もしなくて大丈夫です。',
+    ].join('\n'),
+  };
+}
+
+const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
+  'passkey-added': {
+    subject: 'トリセツにパスキーを追加しました',
+    text: 'あなたのアカウントに、新しいパスキーを追加しました。',
+  },
+};
+
+function noticeEmail(from: string, to: EmailAddress, { kind, createdAt }: Notice): Email {
+  const { subject, text } = NOTICES[kind];
+  const at = new Intl.DateTimeFormat('ja-JP', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Asia/Tokyo',
+  }).format(createdAt);
+  return {
+    from,
+    to: [to],
+    subject,
+    text: [
+      text,
+      '',
+      `日時: ${at} (日本時間)`,
+      '',
+      '心当たりがなければ、アプリを開いて、設定の「ログインと鍵」を確かめてください。',
     ].join('\n'),
   };
 }

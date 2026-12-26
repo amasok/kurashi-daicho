@@ -68,7 +68,7 @@ export function sessionStore(d1: D1Database): SessionStore {
       const openSession = db
         .insert(sessions)
         .select(
-          sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${accountId}, NULL, ${session.deviceId}, ${session.expiresAt} ${from} WHERE ${and(mayOpen, usableDevice ?? undefined)}`,
+          sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${accountId}, NULL, ${session.deviceId}, ${session.expiresAt}, ${sessions.passkeyId} ${from} WHERE ${and(mayOpen, usableDevice ?? undefined)}`,
         )
         .returning({ id: sessions.id });
       // 開いたときだけ、鍵待ちのセッションを消す
@@ -120,7 +120,7 @@ export function challengeStore(d1: D1Database): ChallengeStore {
   const db = drizzle(d1);
   return {
     async add(value, use, expiresAt) {
-      const sessionId = use.purpose === 'unlock' ? use.sessionId : null;
+      const sessionId = 'sessionId' in use ? use.sessionId : null;
       await db.insert(challenges).values({ value, purpose: use.purpose, sessionId, expiresAt });
     },
 
@@ -131,7 +131,7 @@ export function challengeStore(d1: D1Database): ChallengeStore {
           and(
             eq(challenges.value, value),
             eq(challenges.purpose, use.purpose),
-            use.purpose === 'unlock'
+            'sessionId' in use
               ? eq(challenges.sessionId, use.sessionId)
               : isNull(challenges.sessionId),
             gt(challenges.expiresAt, now),

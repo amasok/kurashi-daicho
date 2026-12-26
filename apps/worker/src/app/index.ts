@@ -1,6 +1,8 @@
+import { resendNotices } from '../contexts/identity/application/notice.ts';
 import { deleteExpiredRows } from '../contexts/identity/infrastructure/cleanup.ts';
 import { createApp } from './create-app.ts';
-import { logUnhandledError } from './log.ts';
+import { identityDependencies } from './dependencies.ts';
+import { logMailFailure, logUnhandledError } from './log.ts';
 
 const app = createApp();
 
@@ -11,6 +13,13 @@ export default {
       await deleteExpiredRows(env.DB, controller.scheduledTime);
     } catch {
       // 例外の中身はログに出さない。残った行は次の日に消える
+      logUnhandledError();
+    }
+    if (env.IDENTITY_ENABLED !== 'true') return;
+    try {
+      const identity = identityDependencies(env, () => controller.scheduledTime);
+      await resendNotices(identity, logMailFailure);
+    } catch {
       logUnhandledError();
     }
   },

@@ -1,13 +1,25 @@
-import { type AuthKey, CryptoError, deriveAuthKey, parseRecoveryKey } from '@torisetsu/crypto';
+import {
+  type AccountKey,
+  type AuthKey,
+  CryptoError,
+  deriveAuthKey,
+  parseRecoveryKey,
+  type PrfOutput,
+} from '@torisetsu/crypto';
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
 import { type OpenedVault, openVaults } from '../../vault/index.ts';
 import { createDevice, isRemoved, openedBy, openWithDevice } from './device.ts';
+import { PasskeySetup } from './passkey-setup.ts';
 import {
   ApiError,
   type ApiErrorCode,
   type IdentityPorts,
   type KeyPendingSession,
   type OpenSession,
+  PasskeyError,
+  type PasskeyErrorCode,
+  type PasskeyKeyWraps,
+  type PasskeySummary,
   type RememberedDevice,
   type Session,
   StorageError,
@@ -15,7 +27,7 @@ import {
   type StoredDevices,
   type TabMessage,
 } from './ports.ts';
-import { openAccountKey } from './recovery.ts';
+import { openAccountKey, openAccountKeyWithPrf } from './recovery.ts';
 import { RegistrationDraft } from './registration.ts';
 
 /** 開いたアカウント。鍵は取り出せない */
@@ -82,7 +94,21 @@ export type View =
       readonly canRemember: boolean;
       readonly replacesOther: boolean;
       readonly deviceRemoved: boolean;
+      /** 鍵を開けるパスキーがある */
+      readonly canUsePasskey: boolean;
     }
+  /** 設定画面からパスキーを足す前に、復旧キーかパスキーで AK を開く */
+  | { readonly screen: 'passkey-unlock'; readonly canUsePasskey: boolean }
+  | {
+      readonly screen: 'passkey-setup';
+      readonly from: 'registration' | 'settings';
+      /** 認証器には作り終えていて、続きから始める */
+      readonly started: boolean;
+      /** 覚えない端末は、共用かもしれない */
+      readonly remembered: boolean;
+    }
+  /** 作ったパスキーは、ログインだけに使える */
+  | { readonly screen: 'passkey-login-only' }
   | {
       readonly screen: 'open';
       readonly account: OpenedAccount;
@@ -92,6 +118,10 @@ export type View =
 export type Problem =
   | ApiErrorCode
   | StorageErrorCode
+  | PasskeyErrorCode
+  /** パスキーは使えたが、鍵は開けなかった */
+  | 'passkey-no-keys'
+  | 'passkey-not-added'
   | 'invalid-email'
   | 'invalid-code'
   | 'ending-mismatch'
@@ -115,16 +145,26 @@ interface Outcome {
 
 const RESEND_INTERVAL = 60_000;
 
+/** 開いた鍵で出している画面。ログアウトしたら、すぐに閉じる */
+const PRIVATE_SCREENS: readonly View['screen'][] = [
+  'open',
+  'unlock',
+  'passkey-unlock',
+  'passkey-setup',
+  'passkey-login-only',
+];
+
 export type Identity = ReturnType<typeof createIdentity>;
 
 /**
  * 登録・ログイン・ログアウトの流れ。画面はこの状態を映すだけにする。
  *
  * - サーバーと端末の保存場所に触る操作は、ほかのタブも含めて 1 つずつ行う
+ * - パスキーの操作は人を待つので、その間だけは、ほかのタブを止めない
  * - 人の操作が始まったら、それより前に始めた確かめ直しの結果は捨てる
  */
 export function createIdentity(ports: IdentityPorts) {
-  const { api, store, exclusive, tabs, now } = ports;
+  const { api, store, authenticator, exclusive, tabs, now } = ports;
   const listeners = new Set<() => void>();
   let state: IdentityState = {
     view: { screen: 'starting' },
@@ -136,6 +176,7 @@ export function createIdentity(ports: IdentityPorts) {
   let epoch = 0;
   let opened: OpenedAccount | null = null;
   let draft: RegistrationDraft | null = null;
+  let setup: { passkey: PasskeySetup; from: 'registration' | 'settings' } | null = null;
   let codeRequest: { email: EmailAddress; id: string; at: number; resent: number } | null = null;
   /** 起動の確かめのように、ログアウトなどで途中でやめてよい操作をしている */
   let interruptible = false;
@@ -160,20 +201,25 @@ export function createIdentity(ports: IdentityPorts) {
   async function settled(work: () => Promise<Outcome>): Promise<Outcome> {
     let seen = signOutsElsewhere;
     let outcome = await exclusive(work);
-    while (
-      seen !== signOutsElsewhere &&
-      (outcome.view.screen === 'open' || outcome.view.screen === 'unlock')
-    ) {
+    while (seen !== signOutsElsewhere && PRIVATE_SCREENS.includes(outcome.view.screen)) {
       seen = signOutsElsewhere;
       opened = null;
+      closeSetup();
       outcome = await exclusive(look);
     }
     return outcome;
   }
 
-  /** 人の操作。続けて押されても 1 つだけ行う */
-  async function act(
-    work: () => Promise<Outcome>,
+  const act = (work: () => Promise<Outcome>, options?: { interruptible?: boolean }) =>
+    perform(() => settled(work), options);
+
+  /**
+   * 人の操作。続けて押されても 1 つだけ行う。
+   * @param work サーバーと端末に触る所は、中で exclusive か settled に入れる。`current` は、
+   *   待っている間にログアウトなどで取り消されていたら false になる
+   */
+  async function perform(
+    work: (current: () => boolean) => Promise<Outcome>,
     options: { interruptible?: boolean } = {},
   ): Promise<void> {
     if (state.busy) return;
@@ -183,7 +229,7 @@ export function createIdentity(ports: IdentityPorts) {
     update({ busy: true, problem: null });
     let change: Partial<IdentityState>;
     try {
-      const { view, problem = null } = await settled(work);
+      const { view, problem = null } = await work(() => mine === epoch);
       change = { view, problem };
     } catch (error) {
       const problem = problemOf(error);
@@ -263,7 +309,8 @@ export function createIdentity(ports: IdentityPorts) {
         return { view: openView(opened, 'online') };
       }
       opened = null;
-      return { view: unlockView(accountId, stored, { canRemember: false }) };
+      const canUsePasskey = await hasKeyPasskey();
+      return { view: unlockView(accountId, stored, { canRemember: false, canUsePasskey }) };
     }
     // 端末の鍵がないまま開いたセッションでは、中身を読めず、端末も登録し直せない
     opened = null;
@@ -283,6 +330,7 @@ export function createIdentity(ports: IdentityPorts) {
     if (opened?.accountId !== accountId) opened = null;
     const devices = devicesOf(stored, accountId);
     let deviceRemoved = false;
+    let canUsePasskey: boolean;
     try {
       for (const device of devices) {
         if (await openWithDevice(api, device, session)) {
@@ -295,11 +343,15 @@ export function createIdentity(ports: IdentityPorts) {
           deviceRemoved = true;
         }
       }
+      canUsePasskey = await hasKeyPasskey();
     } catch (error) {
       return withoutServer(error, stored.current?.accountId === accountId ? stored.current : null);
     }
-    return { view: unlockView(accountId, stored, { deviceRemoved }) };
+    return { view: unlockView(accountId, stored, { deviceRemoved, canUsePasskey }) };
   }
+
+  const hasKeyPasskey = async (): Promise<boolean> =>
+    authenticator.supported && (await api.passkeyKeyWraps()).passkeys.length > 0;
 
   /** セッションがない。鍵を消すのは、サーバーが「外された」とはっきり答えたときだけ */
   async function arriveSignedOut(stored: StoredDevices): Promise<Outcome> {
@@ -404,14 +456,16 @@ export function createIdentity(ports: IdentityPorts) {
   }
 
   async function finishRegistration(
-    { accountId, device, vaults }: RegistrationDraft,
+    current: RegistrationDraft,
     session: Session,
   ): Promise<Outcome> {
-    const outcome = await finish(session, {
-      accountId,
-      deviceId: device?.deviceId ?? null,
-      vaults,
-    });
+    const { accountId, device, vaults } = current;
+    const account = { accountId, deviceId: device?.deviceId ?? null, vaults };
+    let outcome = await finish(session, account);
+    if (outcome.view.screen === 'open' && authenticator.supported) {
+      opened = account;
+      outcome = { view: startSetup(accountId, current.copyAccountKey(), 'registration') };
+    }
     dropDraft();
     return outcome;
   }
@@ -434,31 +488,51 @@ export function createIdentity(ports: IdentityPorts) {
     return { view: openView(account, 'online') };
   }
 
-  async function unlock(accountId: string, text: string, remember: boolean): Promise<Outcome> {
-    const recoveryKey = await parseRecoveryKey(text);
+  /**
+   * 鍵を開く前に、いまのセッションを確かめる。前に送った分で開けていたか、ほかのタブで
+   * 別のアカウントに入っていたら、開かずに次の画面を返す。
+   */
+  async function readyToUnlock(
+    accountId: string,
+  ): Promise<{ next: Outcome } | { session: KeyPendingSession | OpenSession }> {
+    await sendPendingLogout();
+    const session = await api.session();
+    const stored = await store.load();
+    if (session === null || session.state === 'registration') {
+      return { next: { view: entryView(stored.candidate ? 'unfinished' : 'session-expired') } };
+    }
+    const openable = session.state === 'key-pending' || session.deviceId === null;
+    if (session.accountId !== accountId || !openable) {
+      return { next: await arrive(session, stored) };
+    }
+    return { session };
+  }
+
+  async function unlock(
+    accountId: string,
+    remember: boolean,
+    openKey: () => Promise<AccountKey>,
+  ): Promise<Outcome> {
+    const ready = await readyToUnlock(accountId);
+    if ('next' in ready) return ready.next;
+    return openWithAccountKey(ready.session, await openKey(), remember);
+  }
+
+  /** AK が開けた後の、残り。AK は、使い終わったらここで消す */
+  async function openWithAccountKey(
+    session: KeyPendingSession | OpenSession,
+    accountKey: AccountKey,
+    remember: boolean,
+  ): Promise<Outcome> {
+    const { accountId } = session;
     let authKey: AuthKey | undefined;
     try {
-      await sendPendingLogout();
-      const session = await api.session();
-      const stored = await store.load();
-      if (session === null || session.state === 'registration') {
-        return { view: entryView(stored.candidate ? 'unfinished' : 'session-expired') };
+      const vaults = await openVaults(accountId, accountKey, await api.vaultKeyWraps());
+      authKey = await deriveAuthKey(accountKey);
+      accountKey.fill(0);
+      if (session.state === 'open') {
+        return await finish(session, { accountId, deviceId: null, vaults });
       }
-      const pending = session.state === 'key-pending';
-      if (session.accountId !== accountId || (!pending && session.deviceId !== null)) {
-        // 前に送った分で開けていたか、ほかのタブで別のアカウントに入った
-        return await arrive(session, stored);
-      }
-      const accountKey = await openAccountKey(recoveryKey, accountId, await api.recoveryKeyWrap());
-      if (accountKey === null) throw new RecoveryKeyMismatch();
-      let vaults: readonly OpenedVault[];
-      try {
-        vaults = await openVaults(accountId, accountKey, await api.vaultKeyWraps());
-        authKey = await deriveAuthKey(accountKey);
-      } finally {
-        accountKey.fill(0);
-      }
-      if (!pending) return await finish(session, { accountId, deviceId: null, vaults });
       const device = remember ? await createDevice(accountId, vaults) : null;
       // 応答が届かなくても次にコードだけで入れるように、送る前に置く
       if (device) await store.saveCandidate(device.remembered);
@@ -468,9 +542,101 @@ export function createIdentity(ports: IdentityPorts) {
         vaults,
       });
     } finally {
-      recoveryKey.fill(0);
+      accountKey.fill(0);
       authKey?.fill(0);
     }
+  }
+
+  async function openKeyWithRecoveryKey(accountId: string, text: string): Promise<AccountKey> {
+    const recoveryKey = await parseRecoveryKey(text);
+    try {
+      const accountKey = await openAccountKey(recoveryKey, accountId, await api.recoveryKeyWrap());
+      if (accountKey === null) throw new KeyMismatch('recovery-key-wrong');
+      return accountKey;
+    } finally {
+      recoveryKey.fill(0);
+    }
+  }
+
+  /**
+   * このアカウントのパスキーで AK を開く。応答はサーバーに送らない。鍵を開ける証しは、
+   * AK から導く authKey で示すため。
+   */
+  async function openKeyWithPasskey(
+    accountId: string,
+    { rpId, passkeys }: PasskeyKeyWraps,
+    current: () => boolean,
+  ): Promise<AccountKey> {
+    const { assertion, prf } = await authenticator.get({
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId,
+      ids: passkeys.map(({ id }) => id),
+    });
+    try {
+      if (!current()) throw new PasskeyError('passkey-cancelled');
+      const wrap = passkeys.find(({ id }) => id === assertion.id);
+      const accountKey = prf && wrap && (await openAccountKeyWithPrf(prf, accountId, wrap));
+      if (!accountKey) throw new KeyMismatch('passkey-no-keys');
+      return accountKey;
+    } finally {
+      prf?.fill(0);
+    }
+  }
+
+  /** パスキーで入った。PRF の出力があれば、続けて鍵も開く */
+  async function afterPasskey(
+    session: Session,
+    passkeyId: string,
+    prf: PrfOutput | null,
+    remember: boolean,
+  ): Promise<Outcome> {
+    // 覚えた端末なら、端末の署名で開く。端末を二重に登録しないため
+    const outcome = await arrive(session, await store.load());
+    const { view } = outcome;
+    // 別のアカウントの鍵が残っているときは、消すことを伝えてから進む
+    if (session.state !== 'key-pending' || view.screen !== 'unlock' || view.replacesOther || !prf) {
+      return outcome;
+    }
+    try {
+      const { passkeys } = await api.passkeyKeyWraps();
+      const wrap = passkeys.find(({ id }) => id === passkeyId);
+      const accountKey = wrap && (await openAccountKeyWithPrf(prf, session.accountId, wrap));
+      return accountKey ? await openWithAccountKey(session, accountKey, remember) : outcome;
+    } catch (error) {
+      // ログインはできているので、「鍵を開く」から続ける
+      return { view, problem: problemOf(error) };
+    }
+  }
+
+  /** @param accountKey 受け取った側 (PasskeySetup) が消す */
+  function startSetup(
+    accountId: string,
+    accountKey: AccountKey,
+    from: 'registration' | 'settings',
+  ): View {
+    closeSetup();
+    setup = { from, passkey: new PasskeySetup(accountId, accountKey, { api, authenticator }) };
+    return setupView();
+  }
+
+  function setupView(): View {
+    return {
+      screen: 'passkey-setup',
+      from: setup?.from ?? 'settings',
+      started: setup?.passkey.started ?? false,
+      remembered: opened?.deviceId != null,
+    };
+  }
+
+  function closeSetup(): void {
+    setup?.passkey.dispose();
+    setup = null;
+  }
+
+  /** 設定画面から来た人が、開いているアカウントのままかを確かめる */
+  async function stillOpen(accountId: string): Promise<boolean> {
+    const session = await api.session();
+    return session?.state === 'open' && session.accountId === accountId;
   }
 
   function dropDraft(): void {
@@ -484,7 +650,8 @@ export function createIdentity(ports: IdentityPorts) {
     if (message === 'signed-out') {
       signOutsElsewhere += 1;
       opened = null;
-      if (screen !== 'open' && screen !== 'unlock') return;
+      closeSetup();
+      if (!PRIVATE_SCREENS.includes(screen)) return;
       epoch += 1;
       update({ view: { screen: 'starting' }, busy: false, problem: null });
       void lookQuietly();
@@ -603,10 +770,137 @@ export function createIdentity(ports: IdentityPorts) {
     /** 結果が分からない登録を、同じ内容で送り直す */
     retryRegistration: (): Promise<void> => act(() => (draft ? submit(draft) : look())),
 
+    /** この端末のブラウザが、パスキーを使えるか */
+    supportsPasskeys: authenticator.supported,
+
+    /** アドレスを入れずに、パスキーだけで入る。PRF が使えれば、鍵も開く */
+    async logInWithPasskey(remember: boolean): Promise<void> {
+      // 作りかけの登録があるときは、控えてもらった復旧キーの行き先を決めるのが先
+      if (draft) return;
+      return perform(async () => {
+        const { challenge, rpId } = await exclusive(async () => {
+          await sendPendingLogout();
+          return api.passkeyLoginChallenge();
+        });
+        const { assertion, prf } = await authenticator.get({ challenge, rpId, ids: [] });
+        try {
+          return await settled(async () => {
+            await sendPendingLogout();
+            const session = await api.logInWithPasskey(challenge, assertion);
+            codeRequest = null;
+            try {
+              return await afterPasskey(session, assertion.id, prf, remember);
+            } catch (error) {
+              return withoutServer(error, null);
+            }
+          });
+        } finally {
+          prf?.fill(0);
+        }
+      });
+    },
+
     unlockWithRecoveryKey(text: string, remember: boolean): Promise<void> {
       const { view } = state;
       if (view.screen !== 'unlock') return Promise.resolve();
-      return act(() => unlock(view.accountId, text, remember && view.canRemember));
+      const { accountId, canRemember } = view;
+      return act(async () => {
+        // 打ち間違いは、サーバーに聞く前に伝える
+        (await parseRecoveryKey(text)).fill(0);
+        return unlock(accountId, remember && canRemember, () =>
+          openKeyWithRecoveryKey(accountId, text),
+        );
+      });
+    },
+
+    unlockWithPasskey(remember: boolean): Promise<void> {
+      const { view } = state;
+      if (view.screen !== 'unlock') return Promise.resolve();
+      const { accountId, canRemember } = view;
+      return perform(async (current) => {
+        const ready = await exclusive(async () => {
+          const checked = await readyToUnlock(accountId);
+          return 'next' in checked ? checked : { offered: await api.passkeyKeyWraps() };
+        });
+        if ('next' in ready) return ready.next;
+        const accountKey = await openKeyWithPasskey(accountId, ready.offered, current);
+        try {
+          return await settled(() =>
+            unlock(accountId, remember && canRemember, () => Promise.resolve(accountKey)),
+          );
+        } finally {
+          accountKey.fill(0);
+        }
+      });
+    },
+
+    /** 設定画面から、パスキーを足し始める。AK は端末にないので、先に開いてもらう */
+    startPasskeySetup: (): Promise<void> =>
+      act(async () => {
+        if (!opened || !(await stillOpen(opened.accountId))) return look();
+        return { view: { screen: 'passkey-unlock', canUsePasskey: await hasKeyPasskey() } };
+      }),
+
+    openForPasskeySetup(method: { recoveryKey: string } | 'passkey'): Promise<void> {
+      const { view } = state;
+      if (view.screen !== 'passkey-unlock' || !opened) return Promise.resolve();
+      const { accountId } = opened;
+      return perform(async (current) => {
+        const accountKey =
+          method === 'passkey'
+            ? await openKeyWithPasskey(
+                accountId,
+                await exclusive(() => api.passkeyKeyWraps()),
+                current,
+              )
+            : await exclusive(() => openKeyWithRecoveryKey(accountId, method.recoveryKey));
+        if (!current()) {
+          accountKey.fill(0);
+          return { view };
+        }
+        return { view: startSetup(accountId, accountKey, 'settings') };
+      });
+    },
+
+    /** パスキーを作って足す。途中で失敗したら、もう一度呼べば続きから始まる */
+    createPasskey: (): Promise<void> =>
+      perform(async () => {
+        const account = opened;
+        if (!setup || !account) return settled(look);
+        let opensKeys: boolean;
+        try {
+          opensKeys = await setup.passkey.run(exclusive);
+        } catch (error) {
+          const problem = problemOf(error);
+          return {
+            view: setupView(),
+            problem: problem === 'passkey-rejected' ? 'passkey-not-added' : problem,
+          };
+        }
+        closeSetup();
+        return { view: opensKeys ? openView(account, 'online') : { screen: 'passkey-login-only' } };
+      }),
+
+    /** パスキーを作らずに、または作り終えて、中身に戻る */
+    async leavePasskeySetup(): Promise<void> {
+      if (state.busy) return;
+      closeSetup();
+      if (!opened) return act(look);
+      epoch += 1;
+      update({ view: openView(opened, 'checking'), problem: null });
+      return lookQuietly();
+    },
+
+    /** 設定画面の一覧 */
+    async passkeys(): Promise<PasskeySummary[]> {
+      const accountId = opened?.accountId;
+      return exclusive(async () => {
+        // ほかのタブで入った、別のアカウントの一覧を見せない
+        if (accountId === undefined || !(await stillOpen(accountId))) {
+          throw new ApiError('unauthenticated');
+        }
+        return (await api.passkeys()).passkeys;
+      });
     },
 
     /** 鍵を開かずにやめる。途中まで置いた鍵だけを片付け、前から使えている鍵には触らない */
@@ -635,6 +929,7 @@ export function createIdentity(ports: IdentityPorts) {
       opened = null;
       codeRequest = null;
       dropDraft();
+      closeSetup();
       tabs.announce('signed-out');
       if (mine === epoch) update({ busy: false, view: entryView('signed-out') });
       await sendLogoutLater();
@@ -645,12 +940,25 @@ export function createIdentity(ports: IdentityPorts) {
   };
 }
 
-/** 復旧キーの形は合っているが、いまの包みを開けない */
-class RecoveryKeyMismatch extends Error {}
+/** 復旧キーやパスキーは正しい形だが、いまの包みを開けない */
+class KeyMismatch extends Error {
+  readonly code: 'recovery-key-wrong' | 'passkey-no-keys';
+
+  constructor(code: KeyMismatch['code']) {
+    super(code);
+    this.code = code;
+  }
+}
 
 function problemOf(error: unknown): Problem {
-  if (error instanceof ApiError || error instanceof StorageError) return error.code;
-  if (error instanceof RecoveryKeyMismatch) return 'recovery-key-wrong';
+  if (
+    error instanceof ApiError ||
+    error instanceof StorageError ||
+    error instanceof PasskeyError ||
+    error instanceof KeyMismatch
+  ) {
+    return error.code;
+  }
   if (error instanceof CryptoError) {
     if (error.code === 'invalid-recovery-key') return 'recovery-key-typo';
     if (error.code === 'unsupported-format') return 'outdated';
@@ -680,12 +988,17 @@ function codeView(request: { email: EmailAddress; at: number; resent: number }):
 function unlockView(
   accountId: string,
   { current }: StoredDevices,
-  { canRemember = true, deviceRemoved = false },
+  {
+    canUsePasskey,
+    canRemember = true,
+    deviceRemoved = false,
+  }: { canUsePasskey: boolean; canRemember?: boolean; deviceRemoved?: boolean },
 ): View {
   return {
     screen: 'unlock',
     accountId,
     canRemember,
+    canUsePasskey,
     replacesOther: current !== null && current.accountId !== accountId,
     deviceRemoved,
   };

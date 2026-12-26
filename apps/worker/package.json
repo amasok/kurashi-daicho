@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
     "@torisetsu/contract": "*",
     "@torisetsu/crypto": "*",
     "@torisetsu/domain": "*",

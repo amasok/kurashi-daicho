@@ -7,7 +7,9 @@ import {
   HOME,
   noteRecoveryKey,
   press,
+  PASSKEY,
   readyForOffline,
+  register,
   signOut,
   signUp,
   storedOnDevice,
@@ -136,8 +138,7 @@ test('復旧キーのコピーと保存、最後の 4 文字の確かめ', async
   await press(page, '控えました');
   // 似た文字と小文字も読む
   await page.getByLabel('復旧キーの最後の 4 文字').fill(text.slice(-4).toLowerCase());
-  await press(page, '登録する');
-  await expect(heading(page, HOME)).toBeVisible();
+  await register(page);
 });
 
 test('違うコードと、送り直し', async ({ page }) => {
@@ -208,8 +209,7 @@ test('覚えない端末として違うアカウントで開いても、前の�
   await enterByEmail(page, 'e2e-9@example.com');
   await noteRecoveryKey(page, { remember: false });
   await expect(page.getByText('別のアカウントの鍵が残っています')).toBeVisible();
-  await press(page, '登録する');
-  await expect(heading(page, HOME)).toBeVisible();
+  await register(page);
   expect(await storedOnDevice(page)).toEqual(NOTHING);
 });
 
@@ -321,6 +321,9 @@ test('幅 320 でも、キーボードだけで登録とログアウトができ
   await arrived('最後の 4 文字を入れてください');
   await tabTo('textbox', '復旧キーの最後の 4 文字');
   await keyboard.type(ending);
+  await keyboard.press('Enter');
+  await arrived(PASSKEY);
+  await tabTo('button', 'あとで作る');
   await keyboard.press('Enter');
   await arrived(HOME);
   await tabTo('link', '設定');
