@@ -433,6 +433,29 @@ describe('サーバーの答えだけでは、覚えた端末の鍵を失わな�
     expect(store.current).toBe(device);
   });
 
+  it('前に「覚えない」を選んだ画面は、その後に覚えた別のアカウントの鍵も消さない', async () => {
+    const { browser, server, store, text } = await claimedOpen();
+    const { accountId } = store.current ?? expect.fail();
+    await store.clear();
+    server.session = null;
+    const first = await browser.open();
+    await enter(first);
+    server.lose('unlockWithAuthKey', 'trouble');
+    await first.unlockWithRecoveryKey(text, false);
+    expect(first.state().problem).toBe('trouble');
+
+    server.session = null;
+    await signUp(await browser.open(), { email: TARO });
+    const other = store.current;
+    expect(other?.accountId).not.toBe(accountId);
+    expect(other).not.toBeNull();
+
+    server.session = { state: 'open', sessionId: crypto.randomUUID(), accountId, deviceId: null };
+    await browser.idle();
+    await first.start();
+    expect(store.current).toBe(other);
+  });
+
   it('外されたと返れば消す', async () => {
     const { browser, server, store } = await claimedOpen();
     server.removeDevices();

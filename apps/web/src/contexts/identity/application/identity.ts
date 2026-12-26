@@ -249,13 +249,17 @@ export function createIdentity(ports: IdentityPorts) {
     notRemembered = { accountId, deviceIds };
   }
 
-  /** 覚えずに開いた。消すのは、別のアカウントの分と、「覚えない」を選んだときにあった分だけ */
-  async function openedWithoutDevice(accountId: string): Promise<void> {
+  /**
+   * 覚えずに開いた。「覚えない」を選んだときにあった分を消す。
+   * @param replacing この画面で鍵を開けたとき。別のアカウントの分も消す
+   */
+  async function openedWithoutDevice(accountId: string, replacing: boolean): Promise<void> {
     const chosen = notRemembered?.accountId === accountId ? notRemembered.deviceIds : null;
     const { current, candidate } = await store.load();
     const devices = [current, candidate].filter((device) => device !== null);
     const unwanted = devices.filter(
-      (device) => device.accountId !== accountId || chosen?.includes(device.deviceId),
+      (device) =>
+        (replacing && device.accountId !== accountId) || chosen?.includes(device.deviceId),
     );
     if (chosen && unwanted.length === devices.length) {
       // 1 つも残らないなら、使わない間に鍵を閉じた印も一緒に戻す
@@ -275,7 +279,7 @@ export function createIdentity(ports: IdentityPorts) {
     }
     if (deviceId === null) {
       // サーバーの答えだけでは、覚えた鍵を消さない
-      if (notRemembered?.accountId === accountId) await openedWithoutDevice(accountId);
+      if (notRemembered?.accountId === accountId) await openedWithoutDevice(accountId, false);
       if (opened?.accountId === accountId && opened.deviceId === null) {
         return { view: openView(opened, 'online') };
       }
@@ -499,7 +503,7 @@ export function createIdentity(ports: IdentityPorts) {
     openedBy(session, account);
     try {
       if (account.deviceId === null) {
-        await openedWithoutDevice(account.accountId);
+        await openedWithoutDevice(account.accountId, true);
       } else {
         await settleDevice(account.deviceId);
         ports.keepStorage();
