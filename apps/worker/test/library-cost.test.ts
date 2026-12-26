@@ -9,7 +9,7 @@ import { DAY, runDaily } from './support/reset.ts';
 
 async function setUp() {
   const sent = captureMail();
-  const { DB, written } = meteredD1(env.DB);
+  const { DB, written, read } = meteredD1(env.DB);
   const server = new Server({ DB });
   const { browser, account } = await register(server, sent);
   const library = new Library(browser, account);
@@ -19,10 +19,10 @@ async function setUp() {
     await action();
     return written() - before;
   };
-  return { server, account, library, rowsOf };
+  return { server, account, library, rowsOf, read };
 }
 
-it('1 回で書く行は、足す・直す・消す・完全に消すのどれも、片付けを入れて 7 行まで', async () => {
+it('1 回で書く行は、足す・直す・消す・完全に消すのどれも、片付けを入れて 8 行まで', async () => {
   const { server, library, rowsOf } = await setUp();
   // 使用量と回数の行がもうある、2 回目以降で数える
   await library.add();
@@ -33,7 +33,7 @@ it('1 回で書く行は、足す・直す・消す・完全に消すのどれ�
     await rowsOf(() => library.write(id, 2, { deleted: true })),
     await rowsOf(() => library.purge(id, 3)),
   ];
-  expect(rows).toEqual([6, 6, 6, 5]);
+  expect(rows).toEqual([7, 6, 6, 6]);
   // 断るときと読むときは、1 行も書かない
   expect(await rowsOf(() => library.put(id, 1))).toBe(0);
   expect(await rowsOf(() => library.page())).toBe(0);
@@ -53,11 +53,20 @@ it('1 日 1 回の片付けは、1 度に 1,000 個までを完全に消し、�
     env.DB.prepare('UPDATE products SET deleted_at = 0'),
     env.DB.prepare('UPDATE storage_usage SET record_bytes = 1100 * 30'),
   ]);
-  expect(await rowsOf(() => runDaily(server))).toBe(2_002);
+  expect(await rowsOf(() => runDaily(server))).toBe(2_003);
   expect(await count('products', 'record IS NULL')).toBe(1_000);
   await runDaily(server);
   expect(await count('products', 'record IS NULL')).toBe(1_100);
   expect(await count('storage_usage', 'record_bytes <> 0')).toBe(0);
+}, 20_000);
+
+it('2,000 個ある保管庫でも、断るときと足すときに読む行は少ない', async () => {
+  const { account, library, read } = await setUp();
+  await fillVault(library.vaultId, account.request.accountId, 1_999);
+  const before = read();
+  await library.add();
+  expect((await library.put(crypto.randomUUID(), 0)).status).toBe(409);
+  expect(read() - before).toBeLessThan(200);
 }, 20_000);
 
 it('アカウントを消すときの行は、製品と送信の ID 1 つにつき 1 行ずつ', async () => {

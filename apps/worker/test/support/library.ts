@@ -87,7 +87,7 @@ export class Library {
   }
 }
 
-/** 数えた使用量が、残っている記録の合計と同じことを確かめ、全体の合計を返す */
+/** 数えた使用量と製品の数が、残っている記録と同じことを確かめ、全体の合計を返す */
 export async function expectExactUsage(): Promise<number> {
   const { results: products } = await env.DB.prepare(
     'SELECT created_by, record FROM products WHERE record IS NOT NULL',
@@ -103,6 +103,11 @@ export async function expectExactUsage(): Promise<number> {
     record_bytes: number;
   }>();
   const counted = results.filter(({ scope, record_bytes }) => scope === 'all' || record_bytes > 0);
+  const { results: vaults } = await env.DB.prepare(
+    `SELECT counted.vault_id FROM product_counts AS counted WHERE counted.products <>
+       (SELECT count(*) FROM products WHERE vault_id = counted.vault_id AND record IS NOT NULL)`,
+  ).all();
+  expect(vaults).toEqual([]);
   expect(
     Object.fromEntries(counted.map(({ scope, record_bytes }) => [scope, record_bytes])),
   ).toEqual(expected);
@@ -123,5 +128,8 @@ export async function fillVault(vaultId: string, accountId: string, count: numbe
      SELECT ?1, printf('00000000-0000-4000-8000-%012d', i), 1, 1, ?2, i, 0, NULL, ?4 FROM n`,
   )
     .bind(vaultId, accountId, count, recordOf(30))
+    .run();
+  await env.DB.prepare('INSERT OR REPLACE INTO product_counts VALUES (?, ?)')
+    .bind(vaultId, count)
     .run();
 }

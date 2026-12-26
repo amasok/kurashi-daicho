@@ -1,10 +1,15 @@
-// D1 に書いた行の数を数える
+// D1 で読み書きした行の数を数える
 
-/** 書いた行の数 (無料の枠で数えるもの) を足していく D1 */
-export function meteredD1(database: D1Database): { DB: D1Database; written: () => number } {
-  let written = 0;
+/** 書いた行と読んだ行の数 (無料の枠で数えるもの) を足していく D1 */
+export function meteredD1(database: D1Database): {
+  DB: D1Database;
+  written: () => number;
+  read: () => number;
+} {
+  let [written, read] = [0, 0];
   const counted = <T extends D1Result>(result: T): T => {
     written += result.meta.rows_written;
+    read += result.meta.rows_read;
     return result;
   };
   const originals = new WeakMap<object, D1PreparedStatement>();
@@ -27,5 +32,5 @@ export function meteredD1(database: D1Database): { DB: D1Database; written: () =
         await database.batch(statements.map((statement) => originals.get(statement) ?? statement))
       ).map(counted),
   } as unknown as D1Database;
-  return { DB, written: () => written };
+  return { DB, written: () => written, read: () => read };
 }

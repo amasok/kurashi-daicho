@@ -35,6 +35,11 @@ export const storageUsage = sqliteTable('storage_usage', {
   recordBytes: integer('record_bytes').notNull(),
 });
 
+export const productCounts = sqliteTable('product_counts', {
+  vaultId: text('vault_id').primaryKey(),
+  products: integer().notNull(),
+});
+
 export const productWriteCounts = sqliteTable('product_write_counts', {
   day: text().primaryKey(),
   writes: integer().notNull(),

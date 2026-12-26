@@ -3,7 +3,13 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import { DELETED_LIFETIME } from '../application/limits.ts';
 import { ALL, byteLength, dayOf } from './product-store.ts';
-import { products, productWriteCounts, productWrites, storageUsage } from './schema.ts';
+import {
+  productCounts,
+  products,
+  productWriteCounts,
+  productWrites,
+  storageUsage,
+} from './schema.ts';
 
 // 1 回で書く数。片付けだけで D1 の無料の枠 (1 日 10 万行の書き込み) を使い切らない。
 // 残りは次の日に続ける
@@ -30,12 +36,16 @@ export async function purgeDeletedProducts(d1: D1Database, now: number): Promise
   await db.batch([
     db
       .update(storageUsage)
-      .set({
-        recordBytes: sql`${storageUsage.recordBytes} - (SELECT sum(due.bytes) FROM (${due}) AS due WHERE ${storageUsage.scope} IN (${ALL}, due.created_by))`,
-      })
-      .where(
-        sql`${storageUsage.scope} IN (SELECT created_by FROM (${due}) UNION ALL SELECT ${ALL} FROM (${due}))`,
-      ),
+      .set({ recordBytes: sql`${storageUsage.recordBytes} - gone.bytes` })
+      .from(
+        sql`(WITH due AS MATERIALIZED (${due}) SELECT scope, sum(bytes) AS bytes FROM (SELECT created_by AS scope, bytes FROM due UNION ALL SELECT ${ALL}, bytes FROM due) GROUP BY scope) AS gone`,
+      )
+      .where(sql`${storageUsage.scope} = gone.scope`),
+    db
+      .update(productCounts)
+      .set({ products: sql`${productCounts.products} - gone.products` })
+      .from(sql`(SELECT vault_id, count(*) AS products FROM (${due}) GROUP BY vault_id) AS gone`)
+      .where(sql`${productCounts.vaultId} = gone.vault_id`),
     db
       .update(products)
       .set({

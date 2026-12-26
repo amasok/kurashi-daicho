@@ -7,7 +7,13 @@ import {
   WRITE_ID_LIFETIME,
 } from '../application/limits.ts';
 import type { OpenSession, ProductKey, ProductStore, Refusal } from '../application/ports.ts';
-import { products, productWriteCounts, productWrites, storageUsage } from './schema.ts';
+import {
+  productCounts,
+  products,
+  productWriteCounts,
+  productWrites,
+  storageUsage,
+} from './schema.ts';
 
 /**
  * だれが保管庫を開けるかの条件。identity と vault の表を読むので、それぞれのコンテキストが
@@ -99,7 +105,7 @@ export function productStore(
       const current = currentProduct(write);
       const written = sql`SELECT version FROM product_writes WHERE vault_id = ${vaultId} AND product_id = ${productId} AND id = ${writeId}`;
       const owner = sql`coalesce((${current(sql`created_by`)}), ${accountId})`;
-      const growth = sql`(${byteLength(sql`${record}`)} - coalesce((${current(byteLength(sql`record`))}), 0))`;
+      const growth = sql`(${Math.floor((record.length * 3) / 4)} - coalesce((${current(byteLength(sql`record`))}), 0))`;
       const fits = (scope: SQL, limit: number) =>
         sql`coalesce((SELECT record_bytes FROM storage_usage WHERE scope = ${scope}), 0) + ${growth} <= ${limit}`;
       // 消すことは、どの上限に達していてもできる。もう消したものを書き直すのは、これに入れない
@@ -117,7 +123,7 @@ export function productStore(
         ['vault-key-changed', access.vaultOpenable(accountId, vaultId, keyVersion)],
         [
           'too-many-products',
-          sql`${baseVersion} > 0 OR (SELECT count(*) FROM products WHERE vault_id = ${vaultId} AND record IS NOT NULL) < ${MAX_PRODUCTS}`,
+          sql`${baseVersion} > 0 OR coalesce((SELECT products FROM product_counts WHERE vault_id = ${vaultId}), 0) < ${MAX_PRODUCTS}`,
         ],
         [
           'storage-full',
@@ -145,6 +151,13 @@ export function productStore(
           .set({ recordBytes: sql`${storageUsage.recordBytes} + ${growth}` })
           .where(sql`${storageUsage.scope} IN (${ALL}, ${owner}) AND ${recorded}`),
         countWrite(now, recorded),
+        db
+          .insert(productCounts)
+          .select(sql`SELECT ${vaultId}, 1 WHERE ${baseVersion} = 0 AND ${recorded}`)
+          .onConflictDoUpdate({
+            target: productCounts.vaultId,
+            set: { products: sql`${productCounts.products} + 1` },
+          }),
         db
           .insert(products)
           .select(
@@ -191,6 +204,10 @@ export function productStore(
             sql`${storageUsage.scope} IN (${ALL}, (${current(sql`created_by`)})) AND ${allowed}`,
           ),
         countWrite(now, allowed),
+        db
+          .update(productCounts)
+          .set({ products: sql`${productCounts.products} - 1` })
+          .where(and(eq(productCounts.vaultId, vaultId), allowed)),
         db
           .update(products)
           .set({

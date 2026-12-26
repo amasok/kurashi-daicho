@@ -41,6 +41,12 @@ CREATE TABLE storage_usage (
 
 INSERT INTO storage_usage (scope, record_bytes) VALUES ('all', 0);
 
+-- 保管庫の製品の数。完全に消した印は数えない。足すたびに行を数えると、D1 の読み取りの枠を使い切る
+CREATE TABLE product_counts (
+  vault_id TEXT NOT NULL PRIMARY KEY REFERENCES vaults (id) ON DELETE CASCADE,
+  products INTEGER NOT NULL CHECK (products >= 0)
+) STRICT, WITHOUT ROWID;
+
 -- 製品を書いた回数。アプリ全体で 1 日 (UTC) ごとに数える
 CREATE TABLE product_write_counts (
   day TEXT NOT NULL PRIMARY KEY,

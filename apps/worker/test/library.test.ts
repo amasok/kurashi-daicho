@@ -12,7 +12,7 @@ import {
   SESSION_COOKIE,
 } from './support/client.ts';
 import { expectExactUsage, fillVault, Library, recordOf, setUsage } from './support/library.ts';
-import { comeBack, DAY, enter, remake, RESTORE, runDaily } from './support/reset.ts';
+import { comeBack, DAY, enter, remake, RESTORE, rowsOf, runDaily } from './support/reset.ts';
 
 async function setUp(overrides: ConstructorParameters<typeof Server>[0] = {}) {
   const sent = captureMail();
@@ -285,6 +285,12 @@ describe('上限', () => {
     await library.write(other, 1);
   });
 
+  it('1 日の残りが 1 回のときに同時に足しても、1 つだけが通る', async () => {
+    const { library } = await setUp({ LIBRARY_WRITE_DAILY_LIMIT: '1' });
+    const adds = await Promise.all([1, 2, 3].map(() => library.put(crypto.randomUUID(), 0)));
+    expect(adds.map(({ status }) => status).sort()).toEqual([200, 429, 429]);
+  });
+
   it('32 KiB を超える記録、短すぎる記録、知らない形式の版、余分な項目、ファイルの ID を断る', async () => {
     const { library } = await setUp();
     const id = crypto.randomUUID();
@@ -379,35 +385,40 @@ describe('だれが読み書きできるか', () => {
     await expectRefusal(() => library.purge(id, 2), 403, 'forbidden');
   });
 
-  it.each([
+  describe.each([
     ['無効にした', 'UPDATE accounts SET disabled_at = 1'],
     ['セッションが切れた', 'DELETE FROM sessions'],
     ['端末を外した', 'UPDATE devices SET removed_at = 1'],
-  ])('確かめた後に%s ときも、書けない', async (_name, interruption) => {
-    const { library, browser } = await setUp();
-    const id = await library.add();
-    await library.write(id, 1, { deleted: true });
-    // はじめの batch は、セッションを確かめた後に流れる。その直前に割り込む
-    const DB = {
-      prepare: (query: string) => env.DB.prepare(query),
-      batch: async (statements: D1PreparedStatement[]) => {
-        await env.DB.prepare(interruption).run();
-        return env.DB.batch(statements);
-      },
-    };
-    const interrupted = new Browser(new Server({ DB }));
-    interrupted.cookies.set(SESSION_COOKIE, browser.cookies.get(SESSION_COOKIE) ?? '');
-    const late = new Library(interrupted, library.vaultId);
-    const rows = async () =>
-      (await env.DB.prepare('SELECT * FROM products').all()).results.concat(
-        (await env.DB.prepare('SELECT * FROM storage_usage').all()).results,
-      );
-    const before = await rows();
-    const sessions = await env.DB.prepare('SELECT * FROM sessions').all();
-    expect(sessions.results.length).toBeGreaterThan(0);
-    await expectError(await late.put(id, 2), 401, 'unauthenticated');
-    await expectError(await late.purge(id, 2), 401, 'unauthenticated');
-    expect(await rows()).toEqual(before);
+  ])('確かめた後に%s とき', (_name, interruption) => {
+    it.each([
+      ['直す', 401, (late: Library, id: string) => late.put(id, 2)],
+      ['完全に消す', 401, (late: Library, id: string) => late.purge(id, 2)],
+      [
+        '読む',
+        404,
+        ({ browser, vaultId }: Library) => browser.get(`/api/library/vaults/${vaultId}/products`),
+      ],
+    ] as const)('%s ことはできない', async (_action, status, call) => {
+      const { library, browser } = await setUp();
+      const id = await library.add();
+      await library.write(id, 1, { deleted: true });
+      // はじめの batch は、セッションを確かめた後に流れる。その直前に割り込む
+      const interrupt = vi.fn(() => env.DB.prepare(interruption).run());
+      const DB = {
+        prepare: (query: string) => env.DB.prepare(query),
+        batch: async (statements: D1PreparedStatement[]) => {
+          await interrupt();
+          return env.DB.batch(statements);
+        },
+      };
+      const interrupted = new Browser(new Server({ DB }));
+      interrupted.cookies.set(SESSION_COOKIE, browser.cookies.get(SESSION_COOKIE) ?? '');
+      const rows = () => rowsOf(['products', 'product_writes', 'storage_usage']);
+      const before = await rows();
+      expect((await call(new Library(interrupted, library.vaultId), id)).status).toBe(status);
+      expect(interrupt).toHaveBeenCalledTimes(1);
+      expect(await rows()).toEqual(before);
+    });
   });
 });
 

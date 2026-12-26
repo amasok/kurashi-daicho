@@ -86,7 +86,7 @@ describe('デプロイの設定', () => {
       env?: Record<string, { vars: Record<string, string> }>;
     };
     // 1 回で書く行の数は apps/worker/test/library-cost.test.ts で測る
-    const rows = Object.values(env).map(({ vars }) => Number(vars.LIBRARY_WRITE_DAILY_LIMIT) * 7);
+    const rows = Object.values(env).map(({ vars }) => Number(vars.LIBRARY_WRITE_DAILY_LIMIT) * 8);
     expect(rows).toHaveLength(2);
     expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(20_000);
   });
