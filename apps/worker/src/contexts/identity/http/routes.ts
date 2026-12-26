@@ -23,6 +23,7 @@ import {
   unlockWithAuthKey,
   unlockWithDevice,
 } from '../application/unlock.ts';
+import { afterResponse } from './after-response.ts';
 import {
   clearEmailCodeCookie,
   clearSessionCookie,
@@ -34,6 +35,7 @@ import {
 } from './cookies.ts';
 import { fail, type IdentityEnv, refuseSession } from './env.ts';
 import { readJson } from './json.ts';
+import { passkeyRoutes } from './passkey-routes.ts';
 
 /** `/api/identity` の下に置く */
 export function identityRoutes() {
@@ -132,11 +134,7 @@ export function identityRoutes() {
     return status ? c.json<DeviceStatusResponse>({ status }) : fail(c, 403, 'proof_rejected');
   });
 
-  return routes;
-}
+  routes.route('/passkeys', passkeyRoutes());
 
-/** 送るときも送らないときも、応答を返し終えるまでは同じことだけをする */
-async function afterResponse(task: () => Promise<void>): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  await task();
+  return routes;
 }

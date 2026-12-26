@@ -8,6 +8,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "14.2.0",
     "@torisetsu/contract": "*",
     "@torisetsu/crypto": "*",
     "@torisetsu/domain": "*",

@@ -1,0 +1,39 @@
+import type { IdentityDependencies, Notice } from './ports.ts';
+
+const MINUTE = 60_000;
+/** 送り直しをあきらめるまで */
+const LIFETIME = 7 * 24 * 60 * MINUTE;
+/** 応答の後の送信と重ならないように、少し待ってから送り直す */
+const RETRY_AFTER = 10 * MINUTE;
+const MAX_RETRIES_AT_ONCE = 10;
+
+type NoticeDependencies = Pick<
+  IdentityDependencies,
+  'accounts' | 'allowlist' | 'mailer' | 'notices' | 'now' | 'protector'
+>;
+
+export function newNotice(kind: Notice['kind'], accountId: string, now: number): Notice {
+  return { id: crypto.randomUUID(), accountId, kind, createdAt: now, expiresAt: now + LIFETIME };
+}
+
+/** 知らせを送る。送れなければ DB に残り、resendNotices が送り直す */
+export async function sendNotice(deps: NoticeDependencies, notice: Notice): Promise<void> {
+  const encrypted = await deps.accounts.findEmail(notice.accountId);
+  const email = encrypted && (await deps.protector.decrypt(encrypted, notice.accountId));
+  // 許可リストから外したアドレスには、知らせも送らない
+  if (email !== undefined && deps.allowlist.includes(email)) {
+    if (!(await deps.notices.reserveSend(deps.now()))) return;
+    await deps.mailer.sendNotice(email, notice);
+  }
+  await deps.notices.remove(notice.id);
+}
+
+/** @param reportFailure 1 通ずつの失敗。残りは続ける */
+export async function resendNotices(
+  deps: NoticeDependencies,
+  reportFailure: () => void,
+): Promise<void> {
+  const now = deps.now();
+  const unsent = await deps.notices.listUnsent(now - RETRY_AFTER, now, MAX_RETRIES_AT_ONCE);
+  for (const notice of unsent) await sendNotice(deps, notice).catch(reportFailure);
+}

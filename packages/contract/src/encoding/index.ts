@@ -15,6 +15,17 @@ export function base64Url(length: number) {
   return z.string().regex(new RegExp(`^[${LETTERS}]{${String(full)}}${LAST_LETTER[rest] ?? ''}$`));
 }
 
+/** min 〜 max バイトの base64url (`=` なし) */
+export function base64UrlBetween(min: number, max: number) {
+  const letter = `[${LETTERS}]`;
+  const rest = `${letter}${LAST_LETTER[1]}|${letter}{2}${LAST_LETTER[2]}`;
+  return z
+    .string()
+    .min(Math.ceil((min * 4) / 3))
+    .max(Math.ceil((max * 4) / 3))
+    .regex(new RegExp(`^(?:${letter}{4})*(?:${rest})?$`));
+}
+
 /** 端末かサーバーが乱数で作った ID (小文字の UUID v4)。受け取った文字列のまま使う */
 export const idSchema = z
   .string()

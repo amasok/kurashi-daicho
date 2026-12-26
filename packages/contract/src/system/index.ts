@@ -27,6 +27,8 @@ export const errorResponseSchema = z.strictObject({
     'code_rejected',
     // 端末の署名か authKey が合わない
     'proof_rejected',
+    // パスキーで入れない・足せない。知らないパスキーなのか、無効なのかなどは返さない
+    'passkey_rejected',
     'already_registered',
     'internal_error',
   ]),

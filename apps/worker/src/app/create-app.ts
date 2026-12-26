@@ -9,18 +9,13 @@ import { authenticate } from '../contexts/identity/application/session.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
 import type { IdentityVariables } from '../contexts/identity/http/env.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
-import { accountStore, deviceStore } from '../contexts/identity/infrastructure/account-store.ts';
-import { emailCodeStore } from '../contexts/identity/infrastructure/email-code-store.ts';
-import { emailProtector } from '../contexts/identity/infrastructure/email-protector.ts';
-import { localMailer, resendMailer } from '../contexts/identity/infrastructure/mailer.ts';
-import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
+import { identityDependencies } from './dependencies.ts';
 import { limitBody, limitRate, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
 import { register } from './registration.ts';
-import { readAllowlist, readEmailKeys, readEmailLimits } from './settings.ts';
 
 interface AppEnv {
   Bindings: Env;
@@ -48,29 +43,19 @@ export function createApp(now: () => number = Date.now) {
   const wire = defineMiddleware<AppEnv>(async (c, next) => {
     // できていない機能のスイッチ (docs/release.md)。切のときは、API がないのと同じにする
     if (c.env.IDENTITY_ENABLED !== 'true') return c.notFound();
-    const { DB, APP_ENV, RESEND_API_KEY, EMAIL_SENDER } = c.env;
-    c.set('identity', {
-      allowlist: readAllowlist(c.env),
-      protector: emailProtector(readEmailKeys(c.env)),
-      mailer:
-        APP_ENV === 'local'
-          ? localMailer()
-          : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
-      emailCodes: emailCodeStore(DB, readEmailLimits(c.env)),
-      accounts: accountStore(DB),
-      devices: deviceStore(DB),
-      sessions: sessionStore(DB),
-      challenges: challengeStore(DB),
-      now,
-    });
-    c.set('vaults', vaultStore(DB));
+    c.set('identity', identityDependencies(c.env, now));
+    c.set('vaults', vaultStore(c.env.DB));
     c.set('reportMailFailure', logMailFailure);
     c.set('session', await authenticate(c.var.identity, sessionToken(c)));
     return next();
   });
 
   // だれでも行を書ける API は、少なめにする
-  for (const path of ['/api/identity/email-codes', '/api/identity/device-status/challenges']) {
+  for (const path of [
+    '/api/identity/email-codes',
+    '/api/identity/device-status/challenges',
+    '/api/identity/passkeys/login/challenges',
+  ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }
   for (const path of ['/api/identity/*', '/api/vault/*', '/api/registration']) {

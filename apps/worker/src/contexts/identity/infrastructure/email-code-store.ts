@@ -1,15 +1,11 @@
-import {
-  type CountingPeriod,
-  countingPeriods,
-  EMAIL_CODE,
-  EMAIL_SENDS_PER_ADDRESS,
-} from '@torisetsu/domain/identity';
+import { countingPeriods, EMAIL_CODE, EMAIL_SENDS_PER_ADDRESS } from '@torisetsu/domain/identity';
 import { and, eq, gt, lt, not, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { EmailCodeStore, EmailLimits } from '../application/ports.ts';
+import { countSend } from './email-sends.ts';
 import { emailCodes, emailSends } from './schema.ts';
 
-/** アプリ全体の数 */
+/** アプリ全体の、コードの数 */
 const ALL = 'all';
 /** 許可していないアドレスの申し込みの数。上限には使わない */
 const DENIED = 'denied';
@@ -20,38 +16,22 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
     async reserveSend(emailHmac, allowed, now) {
       const { tenMinutes, day, month } = countingPeriods(now);
       const total = allowed ? ALL : DENIED;
-      const row = (scope: string, period: CountingPeriod) =>
-        sql`SELECT ${scope} AS scope, ${period.name} AS period, 1 AS sent, 0 AS failures, ${period.endsAt} AS expires_at`;
-      const full = (scope: string, period: CountingPeriod, limit: number) =>
-        and(
-          eq(emailSends.scope, scope),
-          eq(emailSends.period, period.name),
-          sql`${emailSends.sent} >= ${limit}`,
-        );
-      const rows = [
-        row(emailHmac, tenMinutes),
-        row(emailHmac, day),
-        row(total, day),
-        row(total, month),
-      ];
-      const anyFull = or(
-        full(emailHmac, tenMinutes, EMAIL_SENDS_PER_ADDRESS.perTenMinutes),
-        full(emailHmac, day, EMAIL_SENDS_PER_ADDRESS.perDay),
-        full(ALL, day, limits.perDay),
-        full(ALL, month, limits.perMonth),
+      const counted = await countSend(
+        db,
+        [
+          { scope: emailHmac, period: tenMinutes },
+          { scope: emailHmac, period: day },
+          { scope: total, period: day },
+          { scope: total, period: month },
+        ],
+        [
+          { scope: emailHmac, period: tenMinutes, limit: EMAIL_SENDS_PER_ADDRESS.perTenMinutes },
+          { scope: emailHmac, period: day, limit: EMAIL_SENDS_PER_ADDRESS.perDay },
+          { scope: ALL, period: day, limit: limits.perDay },
+          { scope: ALL, period: month, limit: limits.perMonth },
+        ],
       );
-      // 4 つの数を、どれも上限に達していないときだけ、まとめて増やす
-      const reserved = await db
-        .insert(emailSends)
-        .select(
-          sql`SELECT * FROM (${sql.join(rows, sql` UNION ALL `)}) WHERE NOT EXISTS (SELECT 1 FROM ${emailSends} WHERE ${anyFull})`,
-        )
-        .onConflictDoUpdate({
-          target: [emailSends.scope, emailSends.period],
-          set: { sent: sql`${emailSends.sent} + 1` },
-        })
-        .returning({ scope: emailSends.scope });
-      return allowed && reserved.length === rows.length;
+      return allowed && counted;
     },
 
     async replaceRequest(request, previousCookieHash) {

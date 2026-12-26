@@ -42,7 +42,22 @@ describe('デプロイの設定', () => {
     };
     const total = (name: string) =>
       Object.values(env).reduce((sum, { vars }) => sum + Number(vars[name]), 0);
-    expect(total('EMAIL_DAILY_LIMIT')).toBeLessThan(100);
-    expect(total('EMAIL_MONTHLY_LIMIT')).toBeLessThan(3000);
+    // コードと、別に取っておく知らせの分を足す
+    expect(total('EMAIL_DAILY_LIMIT') + total('EMAIL_NOTICE_DAILY_LIMIT')).toBeLessThan(100);
+    expect(total('EMAIL_MONTHLY_LIMIT') + total('EMAIL_NOTICE_MONTHLY_LIMIT')).toBeLessThan(3000);
+  });
+
+  // 変えると、作ったパスキーがすべて使えなくなる
+  it.each([
+    ['development', 'torisetsu-dev.kounoco.net'],
+    ['production', 'torisetsu.kounoco.net'],
+  ])('%s のパスキーは %s だけで使え、出す先と同じ', (environment, host) => {
+    const { env = {} } = withDatabaseId(jsonc, environment, ID) as {
+      env?: Record<string, { vars: Record<string, string>; routes: { pattern: string }[] }>;
+    };
+    expect(env[environment]).toMatchObject({
+      routes: [{ pattern: host }],
+      vars: { PASSKEY_RP_ID: host, PASSKEY_ORIGINS: `https://${host}` },
+    });
   });
 });

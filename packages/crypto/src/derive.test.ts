@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveAuthKey,
   hkdfSha256,
+  passkeyPrfInput,
   wrappingKeyFromAccountKey,
   wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,
@@ -53,6 +54,10 @@ describe('hkdfSha256', () => {
 // 期待する値は、別の実装 (Python の hmac と Node.js の OpenSSL) で計算した。
 // 変わったら、いまある包みと authKey が使えなくなる。
 describe('用途ごとの導出', () => {
+  it('PRF の入力が既知の値になる', () => {
+    expect(toHex(passkeyPrfInput())).toBe('746f726973657473752f76312f706173736b65792d707266');
+  });
+
   it('authKey が既知の値になる', async () => {
     expect(toHex(await deriveAuthKey(accountKey))).toBe(
       '91b39c5e17e30a40e662edf392612520f665c8661df2d537f462460964ace2a5',

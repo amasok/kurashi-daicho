@@ -3,6 +3,7 @@ export { hashAuthKey, verifyAuthKey } from './auth-key.ts';
 export type { Bytes } from './bytes.ts';
 export {
   deriveAuthKey,
+  passkeyPrfInput,
   wrappingKeyFromAccountKey,
   wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,

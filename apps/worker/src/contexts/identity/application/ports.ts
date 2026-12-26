@@ -20,6 +20,7 @@ export interface EncryptedEmail {
 export interface Mailer {
   /** 送れなかったときは例外にする */
   sendCode(to: EmailAddress, code: string): Promise<void>;
+  sendNotice(to: EmailAddress, notice: Notice): Promise<void>;
 }
 
 export interface EmailLimits {
@@ -27,6 +28,9 @@ export interface EmailLimits {
   readonly perDay: number;
   /** アプリ全体で、1 か月 (UTC) に送るコードの数 */
   readonly perMonth: number;
+  /** 知らせのメールの数。コードで使い切られないように、別に数える */
+  readonly noticesPerDay: number;
+  readonly noticesPerMonth: number;
 }
 
 export interface EmailCodeRequest {
@@ -115,13 +119,112 @@ export type OpenProof =
     };
 
 export type ChallengeUse =
-  | { readonly purpose: 'unlock'; readonly sessionId: string }
-  | { readonly purpose: 'device-status' };
+  | { readonly purpose: 'unlock' | 'passkey-registration'; readonly sessionId: string }
+  | { readonly purpose: 'device-status' | 'passkey-login' };
 
 export interface ChallengeStore {
   add(value: string, use: ChallengeUse, expiresAt: number): Promise<void>;
   /** 確かめるのと同時に消す */
   consume(value: string, use: ChallengeUse, now: number): Promise<boolean>;
+}
+
+/** 認証器の応答のうち、確かめるのに使うもの。どれも base64url */
+export interface PasskeyAttestation {
+  readonly id: string;
+  readonly clientDataJSON: string;
+  readonly attestationObject: string;
+}
+
+export interface PasskeyAssertion {
+  readonly id: string;
+  readonly clientDataJSON: string;
+  readonly authenticatorData: string;
+  readonly signature: string;
+  readonly userHandle: string;
+}
+
+export interface PasskeyCredential {
+  readonly publicKey: string;
+  readonly signCount: number;
+}
+
+/**
+ * WebAuthn の応答を確かめる。使い捨ての値・origin・rp.id・本人確認 (UV)・署名のどれかが
+ * 合わなければ undefined を返し、理由は返さない。
+ */
+export interface PasskeyVerifier {
+  /** 環境ごとに固定の値 */
+  readonly rpId: string;
+  verifyAttestation(
+    attestation: PasskeyAttestation,
+    challenge: string,
+  ): Promise<PasskeyCredential | undefined>;
+  /** 新しい署名の回数を返す。前から増えていなければ断る (数えない認証器の 0 のままは通す) */
+  verifyAssertion(
+    assertion: PasskeyAssertion,
+    challenge: string,
+    credential: PasskeyCredential,
+  ): Promise<number | undefined>;
+}
+
+export interface NewPasskey extends PasskeyCredential {
+  readonly id: string;
+  readonly label: string;
+  /** PRF の出力で包んだ AK。PRF が使えなければ null */
+  readonly wrap: string | null;
+}
+
+export interface PasskeySummary {
+  readonly id: string;
+  readonly label: string;
+  readonly wrap: string | null;
+  readonly createdAt: number;
+}
+
+export interface PasskeyStore {
+  /** 足した順 */
+  list(accountId: string): Promise<PasskeySummary[]>;
+  find(id: string): Promise<(PasskeyCredential & { accountId: string }) | undefined>;
+  /**
+   * パスキーと、その知らせを書く。開いたセッションが続いていること、アカウントが有効なこと、
+   * authKey が合うこと、端末が外されていないことを、書く文の条件で確かめる。
+   * 書けなかったら false を返す。同じ ID がもうあるときも書かない。
+   */
+  add(
+    passkey: NewPasskey,
+    session: OpenSession,
+    authKeyHash: string,
+    notice: Notice,
+    now: number,
+  ): Promise<boolean>;
+  /**
+   * 署名を確かめたパスキーで、セッションを始める。パスキーが変わっていないこと、アカウントが
+   * 有効なこと、署名の回数が戻っていないことを、書く文の条件で確かめる。
+   */
+  logIn(
+    session: KeyPendingSession,
+    passkey: PasskeyCredential & { id: string },
+    newSignCount: number,
+    previousTokenHash: string | undefined,
+  ): Promise<boolean>;
+}
+
+/** 鍵の変更などを、本人に知らせるメール */
+export interface Notice {
+  readonly id: string;
+  readonly accountId: string;
+  readonly kind: 'passkey-added';
+  readonly createdAt: number;
+  /** これを過ぎたら、送り直すのをやめる */
+  readonly expiresAt: number;
+}
+
+export interface NoticeStore {
+  /** まだ送れていないもの。古い順に limit 件まで */
+  listUnsent(createdBefore: number, now: number, limit: number): Promise<Notice[]>;
+  /** 送る枠を 1 つ取る。アドレスごとの数と、コードの全体の数には入れない */
+  reserveSend(now: number): Promise<boolean>;
+  remove(id: string): Promise<void>;
 }
 
 export interface IdentityDependencies {
@@ -133,5 +236,8 @@ export interface IdentityDependencies {
   readonly devices: DeviceStore;
   readonly sessions: SessionStore;
   readonly challenges: ChallengeStore;
+  readonly passkeys: PasskeyStore;
+  readonly passkeyVerifier: PasskeyVerifier;
+  readonly notices: NoticeStore;
   readonly now: () => number;
 }

@@ -7,15 +7,21 @@ import {
   generateDeviceKeyPair,
   generateRecoveryKey,
   generateVaultKey,
+  type PrfOutput,
   type RecoveryKey,
   signDeviceProof,
+  toPrfOutput,
   type VaultKey,
   wrappingKeyFromAccountKey,
+  wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,
   wrapSecret,
 } from '@torisetsu/crypto';
 import {
+  type AddPasskeyRequest,
   challengeResponseSchema,
+  passkeyLoginChallengeResponseSchema,
+  passkeyRegistrationChallengeResponseSchema,
   type RegisterRequest,
   requestEmailCodeResponseSchema,
   type SessionResponse,
@@ -25,6 +31,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { expect, vi } from 'vitest';
 import { createApp } from '../../src/app/create-app.ts';
+import { Authenticator } from './authenticator.ts';
 
 export const ORIGIN = 'https://torisetsu.example';
 export const ALLOWED = 'user@example.com';
@@ -73,6 +80,8 @@ export class Server {
     this.env = {
       ...env,
       EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`,
+      PASSKEY_RP_ID: 'torisetsu.example',
+      PASSKEY_ORIGINS: ORIGIN,
       ...overrides,
     } as Env;
   }
@@ -149,6 +158,33 @@ export class Browser {
     const response = await this.post('/api/identity/unlock/challenges');
     expect(response.status).toBe(200);
     return challengeResponseSchema.parse(await response.json()).challenge;
+  }
+
+  async passkeyChallenge(): Promise<string> {
+    const response = await this.post('/api/identity/passkeys/challenges');
+    expect(response.status).toBe(200);
+    return passkeyRegistrationChallengeResponseSchema.parse(await response.json()).challenge;
+  }
+
+  async passkeyLoginChallenge(): Promise<string> {
+    const response = await this.post('/api/identity/passkeys/login/challenges');
+    expect(response.status).toBe(200);
+    return passkeyLoginChallengeResponseSchema.parse(await response.json()).challenge;
+  }
+
+  addPasskey(body: AddPasskeyRequest) {
+    return this.post('/api/identity/passkeys', body);
+  }
+
+  /** 新しい使い捨ての値を受け取り、パスキーで入る */
+  async logInWithPasskey(
+    authenticator: Authenticator,
+    accountId: string,
+    overrides?: Parameters<Authenticator['assert']>[2],
+  ) {
+    const challenge = await this.passkeyLoginChallenge();
+    const passkey = await authenticator.assert(challenge, accountId, overrides);
+    return this.post('/api/identity/passkeys/login', { challenge, passkey });
   }
 
   async statusChallenge(): Promise<string> {
@@ -239,6 +275,48 @@ export async function register(
   const account = await newAccount(email);
   await sessionOf(await browser.post('/api/registration', account.request));
   return { browser, account };
+}
+
+export interface Passkey {
+  authenticator: Authenticator;
+  /** この認証器の PRF の出力 */
+  prf: PrfOutput;
+}
+
+export async function newPasskey(signCount = 0): Promise<Passkey> {
+  return {
+    authenticator: await Authenticator.create({ signCount }),
+    prf: toPrfOutput(crypto.getRandomValues(new Uint8Array(32))),
+  };
+}
+
+/** パスキーを足す要求を組み立てる */
+export async function passkeyRequest(
+  { accountKey, request: { accountId, authKey } }: Account,
+  { authenticator, prf }: Passkey,
+  challenge: string,
+  overrides?: Parameters<Authenticator['attest']>[1],
+): Promise<AddPasskeyRequest> {
+  const context = { account: accountId, target: authenticator.id, version: 1 };
+  return {
+    authKey,
+    challenge,
+    passkey: await authenticator.attest(challenge, overrides),
+    label: 'iphone',
+    keyWrap: base64Url(await wrapSecret(await wrappingKeyFromPrf(prf), context, accountKey)),
+  };
+}
+
+/** 開いたブラウザで、パスキーを足すところまで済ませる */
+export async function addPasskey(
+  browser: Browser,
+  account: Account,
+  signCount = 0,
+): Promise<Passkey> {
+  const passkey = await newPasskey(signCount);
+  const body = await passkeyRequest(account, passkey, await browser.passkeyChallenge());
+  expect((await browser.addPasskey(body)).status).toBe(204);
+  return passkey;
 }
 
 /** 覚えた端末の署名で開く要求を組み立てる */

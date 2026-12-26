@@ -1,5 +1,6 @@
 import { hashAuthKey, toAuthKey, verifyDeviceProof } from '@torisetsu/crypto';
-import { fromBase64Url, randomToken, toBase64Url } from './encoding.ts';
+import { issueChallenge } from './challenge.ts';
+import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { Device, IdentityDependencies, OpenProof } from './ports.ts';
 import {
   type IssuedSession,
@@ -8,25 +9,17 @@ import {
   type OpenSession,
 } from './session.ts';
 
-const CHALLENGE_LIFETIME = 5 * 60_000;
-
 export interface SignedChallenge {
   readonly deviceId: string;
   readonly challenge: string;
   readonly signature: string;
 }
 
-export async function issueUnlockChallenge(
-  { challenges, now }: Pick<IdentityDependencies, 'challenges' | 'now'>,
+export function issueUnlockChallenge(
+  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
   session: KeyPendingSession,
 ): Promise<string> {
-  const value = randomToken();
-  await challenges.add(
-    value,
-    { purpose: 'unlock', sessionId: session.id },
-    now() + CHALLENGE_LIFETIME,
-  );
-  return value;
+  return issueChallenge(deps, { purpose: 'unlock', sessionId: session.id });
 }
 
 /** 覚えた端末の署名で開く */
@@ -83,13 +76,10 @@ async function open(
 }
 
 /** セッションが切れた後にも使うので、だれでも受け取れる */
-export async function issueDeviceStatusChallenge({
-  challenges,
-  now,
-}: Pick<IdentityDependencies, 'challenges' | 'now'>): Promise<string> {
-  const value = randomToken();
-  await challenges.add(value, { purpose: 'device-status' }, now() + CHALLENGE_LIFETIME);
-  return value;
+export function issueDeviceStatusChallenge(
+  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
+): Promise<string> {
+  return issueChallenge(deps, { purpose: 'device-status' });
 }
 
 /** 端末が外されたか。端末を知らない・署名が合わないときは undefined で、外されたとは区別する */
