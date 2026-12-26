@@ -1,4 +1,4 @@
-import type { EntryNotice, Problem } from '../application/identity.ts';
+import type { EntryNotice, KeyChangeNotice, Problem } from '../application/state.ts';
 
 /** 失敗の文。入力した値や、復旧キーは入れない */
 export const PROBLEMS: Record<Problem, string> = {
@@ -17,6 +17,9 @@ export const PROBLEMS: Record<Problem, string> = {
   'passkey-failed': 'この端末では、パスキーを使えませんでした。ほかの方法で進んでください。',
   'passkey-no-keys': 'このパスキーでは鍵を開けません。復旧キーで開いてください。',
   'passkey-not-added': 'パスキーを追加できませんでした。もう一度作ってください。',
+  'passkey-limit':
+    'パスキーは、これ以上足せません。使わないものを消してから、もう一度足してください。',
+  'key-not-changed': '変えられませんでした。設定に戻って、いまの状態を確かめてください。',
   'already-registered': 'このアドレスは、もう登録されています。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   outdated: 'この画面が古いので進めません。アプリを新しくしてください。',
@@ -31,12 +34,39 @@ export const PROBLEMS: Record<Problem, string> = {
   'cannot-erase': 'この端末の鍵を消せず、ログアウトできませんでした。もう一度押してください。',
 };
 
+/** 設定に戻ったときの知らせ */
+export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
+  'passkey-removed': 'パスキーを消しました。',
+  'device-removed': '端末を外しました。',
+  'other-sessions-ended': 'ほかの端末をすべてログアウトしました。',
+  'recovery-key-abandoned':
+    '作り直しをやめました。前の復旧キーがそのまま使えます。新しいほうを控えていたら、捨ててください。',
+  'recovery-key-uncertain':
+    '復旧キーを作り直せたかどうかを、まだ確かめていません。新しいものも前のものも捨てないでください。',
+};
+
+const DEVICE_LABELS: Partial<Record<string, string>> = {
+  iphone: 'iPhone',
+  ipad: 'iPad',
+  android: 'Android の端末',
+  mac: 'Mac',
+  windows: 'Windows の PC',
+  linux: 'Linux の PC',
+  chromeos: 'Chromebook',
+  external: 'ほかの端末かセキュリティキー',
+};
+
+/** 知らない種類は「そのほかの端末」にする。新しい版が足した種類があるかもしれない */
+export const deviceName = (label: string) => DEVICE_LABELS[label] ?? 'そのほかの端末';
+
 export const NOTICES: Record<EntryNotice, string> = {
   'signed-out': 'ログアウトしました。この端末の鍵は消しました。',
   'signed-out-here':
     'この端末の鍵を消しました。サーバー側のログアウトは、このアプリを開いていてつながったときに送ります。',
   'device-removed': 'この端末は、ほかの端末から外されました。この端末の鍵は消しました。',
   'keys-lost': 'この端末に置いた鍵がなくなっていました。もう一度ログインして、鍵を開いてください。',
+  'idle-locked':
+    'しばらく使わなかったので、この端末の鍵を消しました。もう一度ログインして、鍵を開いてください。',
   'session-expired':
     '時間が切れたか、ほかのタブでログインしました。この画面を閉じずに、同じメールアドレスでもう一度始めてください。控えた復旧キーは、まだ捨てないでください。',
   unfinished:

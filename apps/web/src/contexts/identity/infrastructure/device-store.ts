@@ -1,14 +1,22 @@
-import { type DeviceStore, type RememberedDevice, StorageError } from '../application/ports.ts';
+import {
+  type DeviceStore,
+  type RememberedDevice,
+  StorageError,
+  type StoredDevices,
+} from '../application/ports.ts';
 
 const DATABASE = 'torisetsu';
 const DATABASE_VERSION = 1;
 const DEVICES = 'devices';
 const FLAGS = 'flags';
 const LOGOUT_PENDING = 'logout-pending';
+const IDLE_LOCK = 'idle-lock';
 /** 端末に置く形の版。知らない版は、消さずに更新を促す (docs/release.md) */
 const FORMAT = 1;
 
 type Slot = 'current' | 'candidate';
+
+type IdleLock = NonNullable<StoredDevices['idleLock']>;
 
 interface DeviceRow {
   readonly format: typeof FORMAT;
@@ -25,12 +33,13 @@ export function deviceStore(): DeviceStore {
   return {
     load: () =>
       transact('readonly', async ({ devices, flags }) => {
-        const [current, candidate, logoutPending] = await Promise.all([
+        const [current, candidate, logoutPending, idleLock] = await Promise.all([
           read(devices, 'current'),
           read(devices, 'candidate'),
           done(flags.count(LOGOUT_PENDING)),
+          readIdleLock(flags),
         ]);
-        return { current, candidate, logoutPending: logoutPending > 0 };
+        return { current, candidate, logoutPending: logoutPending > 0, idleLock };
       }),
 
     saveCandidate: (device) =>
@@ -69,6 +78,17 @@ export function deviceStore(): DeviceStore {
     logoutSent: () =>
       transact('readwrite', ({ flags }) => {
         flags.delete(LOGOUT_PENDING);
+      }),
+
+    setIdleLock: (lastUsedAt) =>
+      transact('readwrite', ({ flags }) => {
+        if (lastUsedAt === null) flags.delete(IDLE_LOCK);
+        else flags.put({ lastUsedAt } satisfies IdleLock, IDLE_LOCK);
+      }),
+
+    markUsed: (at) =>
+      transact('readwrite', async ({ flags }) => {
+        if (await readIdleLock(flags)) flags.put({ lastUsedAt: at } satisfies IdleLock, IDLE_LOCK);
       }),
   };
 }
@@ -149,6 +169,11 @@ async function read(devices: IDBObjectStore, slot: Slot): Promise<RememberedDevi
   if (row === undefined) return null;
   if (row.format !== FORMAT) throw new StorageError('outdated');
   return (row as DeviceRow).device;
+}
+
+/** 1 つ前の画面は、この印を知らない。読まずに残すので、形の版は上げなくてよい */
+async function readIdleLock(flags: IDBObjectStore): Promise<IdleLock | null> {
+  return ((await done(flags.get(IDLE_LOCK))) as IdleLock | undefined) ?? null;
 }
 
 function write(devices: IDBObjectStore, slot: Slot, device: RememberedDevice): void {

@@ -16,20 +16,6 @@ const stepsOf = ({ supportsPasskeys }: Identity) => (supportsPasskeys ? 3 : 2);
 
 /** 復旧キーを控えてもらう */
 export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recovery-key'>) {
-  const [message, setMessage] = useState('');
-  const { text } = view;
-
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(
-      () => {
-        setMessage('コピーしました');
-      },
-      () => {
-        setMessage('コピーできませんでした。紙に書くか、ファイルに保存してください');
-      },
-    );
-  };
-
   return (
     <>
       <Steps current={1} total={stepsOf(identity)} />
@@ -42,29 +28,7 @@ export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recove
         <p className="text">
           説明書や保証書を開くための鍵です。運営者も知らないので、なくすと中身を取り戻せません。
         </p>
-        <p className="recovery-key" translate="no">
-          {text.split('-').map((group, index) => (
-            <span key={index}>{group} </span>
-          ))}
-        </p>
-        <div className="button-pair">
-          <button type="button" className="button" onClick={copy}>
-            コピー
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              saveFile(text);
-              setMessage('ファイルに保存しました');
-            }}
-          >
-            ファイルに保存
-          </button>
-        </div>
-        <p role="status" className="status-line">
-          {message}
-        </p>
+        <RecoveryKeyNote text={view.text} />
         <form
           className="stack push-down"
           onSubmit={(event) => {
@@ -79,6 +43,48 @@ export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recove
           <MainButton busy={state.busy}>控えました</MainButton>
         </form>
       </main>
+    </>
+  );
+}
+
+/** 復旧キーと、控えるためのボタン */
+export function RecoveryKeyNote({ text }: { text: string }) {
+  const [message, setMessage] = useState('');
+  const copy = () => {
+    navigator.clipboard.writeText(text).then(
+      () => {
+        setMessage('コピーしました');
+      },
+      () => {
+        setMessage('コピーできませんでした。紙に書くか、ファイルに保存してください');
+      },
+    );
+  };
+  return (
+    <>
+      <p className="recovery-key" translate="no">
+        {text.split('-').map((group, index) => (
+          <span key={index}>{group} </span>
+        ))}
+      </p>
+      <div className="button-pair">
+        <button type="button" className="button" onClick={copy}>
+          コピー
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            saveFile(text);
+            setMessage('ファイルに保存しました');
+          }}
+        >
+          ファイルに保存
+        </button>
+      </div>
+      <p role="status" className="status-line">
+        {message}
+      </p>
     </>
   );
 }

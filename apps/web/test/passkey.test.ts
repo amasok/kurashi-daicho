@@ -307,9 +307,9 @@ describe('設定からパスキーを足す', () => {
     // 同じ認証器には 2 つ作れないので、2 つめは別の認証器にする
     const second = new FakeAuthenticator();
     const other = await signInElsewhere(server, second, recoveryKey);
-    await other.startPasskeySetup();
-    expect(viewOf(other, 'passkey-unlock').canUsePasskey).toBe(method === 'passkey');
-    await other.openForPasskeySetup({ recoveryKey });
+    await other.keys.start({ kind: 'add-passkey' });
+    expect(viewOf(other, 'key-unlock').canUsePasskey).toBe(method === 'passkey');
+    await other.keys.open({ recoveryKey });
     expect(viewOf(other, 'passkey-setup').from).toBe('settings');
     await other.createPasskey();
     viewOf(other, 'open');
@@ -319,8 +319,8 @@ describe('設定からパスキーを足す', () => {
   it('既にあるパスキーで鍵を開き、同じ認証器には二重に作れない', async () => {
     const { identity, server } = await signUp();
     await identity.createPasskey();
-    await identity.startPasskeySetup();
-    await identity.openForPasskeySetup('passkey');
+    await identity.keys.start({ kind: 'add-passkey' });
+    await identity.keys.open('passkey');
     viewOf(identity, 'passkey-setup');
     await identity.createPasskey();
     expect(identity.state().problem).toBe('passkey-exists');
@@ -331,10 +331,10 @@ describe('設定からパスキーを足す', () => {
     const { identity } = await signUp();
     await identity.leavePasskeySetup();
     const stranger = await signUp();
-    await identity.startPasskeySetup();
-    await identity.openForPasskeySetup({ recoveryKey: stranger.recoveryKey });
+    await identity.keys.start({ kind: 'add-passkey' });
+    await identity.keys.open({ recoveryKey: stranger.recoveryKey });
     expect(identity.state()).toMatchObject({
-      view: { screen: 'passkey-unlock' },
+      view: { screen: 'key-unlock' },
       problem: 'recovery-key-wrong',
     });
     await identity.leavePasskeySetup();

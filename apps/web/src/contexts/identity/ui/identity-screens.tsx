@@ -1,7 +1,16 @@
-import type { Identity, IdentityState } from '../application/identity.ts';
+import type { Identity } from '../application/identity.ts';
+import type { IdentityState } from '../application/state.ts';
 import { CodeScreen } from './code.tsx';
 import { EntryScreen } from './entry.tsx';
-import { PasskeyLoginOnlyScreen, PasskeySetupScreen, PasskeyUnlockScreen } from './passkey.tsx';
+import { KeyUnlockScreen } from './key-unlock.tsx';
+import {
+  NewRecoveryKeyCheckScreen,
+  NewRecoveryKeyScreen,
+  NewRecoveryKeyVoidScreen,
+  RecoveryKeyReplacedScreen,
+  RecoveryKeyUnknownScreen,
+} from './new-recovery-key.tsx';
+import { PasskeyLoginOnlyScreen, PasskeySetupScreen } from './passkey.tsx';
 import {
   RecoveryKeyCheckScreen,
   RecoveryKeyScreen,
@@ -28,8 +37,18 @@ export function IdentityScreens({ identity, state }: { identity: Identity; state
       return <RecoveryKeyVoidScreen identity={identity} view={view} state={state} />;
     case 'unlock':
       return <UnlockScreen identity={identity} view={view} state={state} />;
-    case 'passkey-unlock':
-      return <PasskeyUnlockScreen identity={identity} view={view} state={state} />;
+    case 'key-unlock':
+      return <KeyUnlockScreen identity={identity} view={view} state={state} />;
+    case 'new-recovery-key':
+      return <NewRecoveryKeyScreen identity={identity} view={view} state={state} />;
+    case 'new-recovery-key-check':
+      return <NewRecoveryKeyCheckScreen identity={identity} view={view} state={state} />;
+    case 'recovery-key-replaced':
+      return <RecoveryKeyReplacedScreen identity={identity} view={view} state={state} />;
+    case 'recovery-key-unknown':
+      return <RecoveryKeyUnknownScreen identity={identity} view={view} state={state} />;
+    case 'new-recovery-key-void':
+      return <NewRecoveryKeyVoidScreen identity={identity} view={view} state={state} />;
     case 'passkey-setup':
       return <PasskeySetupScreen identity={identity} view={view} state={state} />;
     case 'passkey-login-only':

@@ -1,111 +1,312 @@
-import { useEffect, useState } from 'react';
-import type { Identity, IdentityState } from '../application/identity.ts';
-import type { PasskeySummary } from '../application/ports.ts';
+import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
+import { type ReactNode, useEffect, useId, useState } from 'react';
+import type { Identity } from '../application/identity.ts';
+import type { DeviceSummary, PasskeySummary } from '../application/ports.ts';
+import type { IdentityState, KeyChange } from '../application/state.ts';
+import { deviceName, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 
-/** 知らない種類は「そのほかの端末」にする。新しい版が足した種類があるかもしれない */
-const LABELS: Partial<Record<string, string>> = {
-  iphone: 'iPhone',
-  ipad: 'iPad',
-  android: 'Android の端末',
-  mac: 'Mac',
-  windows: 'Windows の PC',
-  linux: 'Linux の PC',
-  chromeos: 'Chromebook',
-  external: 'ほかの端末かセキュリティキー',
-};
+type Remote<T> = T | 'loading' | 'failed';
 
 /** 設定の「ログインと鍵」 */
 export function SecurityScreen({
   identity,
   state,
+  deviceId,
   online,
   onBack,
 }: {
   identity: Identity;
-  state: Pick<IdentityState, 'busy' | 'problem'>;
+  state: Pick<IdentityState, 'busy' | 'problem' | 'notice'>;
+  /** この端末。覚えていなければ null */
+  deviceId: string | null;
   online: boolean;
   onBack: () => void;
 }) {
-  const passkeys = usePasskeys(identity, online);
+  const summary = useRemote(identity.keys.summary, online);
+  const disabled = state.busy || !online;
+  const start = (change: KeyChange) => {
+    if (!disabled) void identity.keys.start(change);
+  };
   return (
     <>
       <BackBar title={<Heading>ログインと鍵</Heading>} onBack={onBack} />
-      <main className="column screen">
+      <main className="column screen sections">
+        <div role="status">
+          {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
+        </div>
+        <ProblemText problem={state.problem} />
         <section className="section">
           <h2>パスキー</h2>
-          <PasskeyList passkeys={passkeys} online={online} />
-          {identity.supportsPasskeys && (
+          <Loaded online={online} value={summary}>
+            {({ passkeys }) => (
+              <PasskeyList passkeys={passkeys} disabled={disabled} onChange={start} />
+            )}
+          </Loaded>
+          {identity.supportsPasskeys && !isFull(summary) && (
             <button
               type="button"
               className="button"
-              aria-disabled={state.busy || !online}
+              aria-disabled={disabled}
               onClick={() => {
-                if (online) void identity.startPasskeySetup();
+                start({ kind: 'add-passkey' });
               }}
             >
               <Icon name="add" />
               パスキーを足す
             </button>
           )}
-          <ProblemText problem={state.problem} />
+        </section>
+        <section className="section">
+          <h2>復旧キー</h2>
+          <p className="text">
+            {typeof summary === 'object' && `${dateOf(summary.recoveryKey.createdAt)}に作成。`}
+            なくしたら、作り直してください。前のものは使えなくなります。
+          </p>
+          <button
+            type="button"
+            className="button"
+            aria-disabled={disabled}
+            onClick={() => {
+              start({ kind: 'replace-recovery-key' });
+            }}
+          >
+            復旧キーを作り直す
+          </button>
+        </section>
+        <section className="section">
+          <h2>この端末</h2>
+          {deviceId === null ? (
+            <p className="text">覚えていないので、画面を閉じると鍵を消します。</p>
+          ) : (
+            <IdleLockChoice identity={identity} />
+          )}
+        </section>
+        <section className="section">
+          <h2>覚えた端末</h2>
+          <Loaded online={online} value={summary}>
+            {({ devices }) => (
+              <DeviceList
+                devices={devices}
+                current={deviceId}
+                disabled={disabled}
+                onChange={start}
+              />
+            )}
+          </Loaded>
+          <button
+            type="button"
+            className="button button-text"
+            aria-disabled={disabled}
+            onClick={() => {
+              start({ kind: 'end-other-sessions' });
+            }}
+          >
+            ほかの端末をすべてログアウト
+          </button>
         </section>
       </main>
     </>
   );
 }
 
-function PasskeyList({
-  passkeys,
+function Loaded<T extends object>({
   online,
+  value,
+  children,
 }: {
-  passkeys: PasskeySummary[] | 'loading' | 'failed';
   online: boolean;
+  value: Remote<T>;
+  children: (value: T) => ReactNode;
 }) {
   if (!online) return <p className="text">つながっているときに出ます。</p>;
-  if (passkeys === 'loading') return <p className="text">確かめています。</p>;
-  if (passkeys === 'failed') return <p className="text">いまは確かめられません。</p>;
+  if (value === 'loading') return <p className="text">確かめています。</p>;
+  if (value === 'failed') return <p className="text">いまは確かめられません。</p>;
+  return children(value);
+}
+
+interface ListProps {
+  disabled: boolean;
+  onChange: (change: KeyChange) => void;
+}
+
+function PasskeyList({
+  passkeys,
+  disabled,
+  onChange,
+}: ListProps & { passkeys: readonly PasskeySummary[] }) {
   if (passkeys.length === 0) return <p className="text">まだありません。</p>;
   return (
+    <>
+      <ul className="rows">
+        {passkeys.map(({ id, label, createdAt, opensKeys }) => (
+          <li key={id}>
+            <Icon name="key" />
+            <div>
+              <strong>{deviceName(label)}</strong>
+              <span>
+                {dateOf(createdAt)}に追加
+                {!opensKeys && '。ログインだけに使えます'}
+              </span>
+            </div>
+            <RowAction
+              label={`${deviceName(label)}のパスキー (${dateOf(createdAt)}に追加) を消す`}
+              disabled={disabled}
+              onClick={() => {
+                onChange({ kind: 'remove-passkey', id, label });
+              }}
+            >
+              消す
+            </RowAction>
+          </li>
+        ))}
+      </ul>
+      {passkeys.length >= MAX_PASSKEYS && (
+        <p className="text">
+          {MAX_PASSKEYS} 個まで足せます。新しく足すには、使わないものを消してください。
+        </p>
+      )}
+    </>
+  );
+}
+
+function DeviceList({
+  devices,
+  current,
+  disabled,
+  onChange,
+}: ListProps & { devices: readonly DeviceSummary[]; current: string | null }) {
+  if (devices.length === 0) return <p className="text">ありません。</p>;
+  return (
     <ul className="rows">
-      {passkeys.map(({ id, label, createdAt, opensKeys }) => (
+      {devices.map(({ id, label, lastUsedAt, signedIn }) => (
         <li key={id}>
-          <Icon name="key" />
+          <Icon name="device" />
           <div>
-            <strong>{LABELS[label] ?? 'そのほかの端末'}</strong>
+            <strong>{deviceName(label)}</strong>
             <span>
-              {dateOf(createdAt)}に追加{!opensKeys && '。ログインだけに使えます'}
+              {id === current
+                ? 'この端末'
+                : `${dateOf(lastUsedAt)}にログイン${signedIn ? '' : '。いまは切れています'}`}
             </span>
           </div>
+          {id !== current && (
+            <RowAction
+              label={`${deviceName(label)} (${dateOf(lastUsedAt)}にログイン) を外す`}
+              disabled={disabled}
+              onClick={() => {
+                onChange({ kind: 'remove-device', id, label });
+              }}
+            >
+              外す
+            </RowAction>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-/** 端末には置かないので、出すたびにサーバーに聞く */
-export function usePasskeys(
-  identity: Identity,
-  online: boolean,
-): PasskeySummary[] | 'loading' | 'failed' {
-  const [passkeys, setPasskeys] = useState<PasskeySummary[] | 'loading' | 'failed'>('loading');
+function RowAction({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  /** 読み上げで、どれのボタンかが分かる名前 */
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="row-action"
+      aria-label={label}
+      aria-disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 端末だけの設定なので、つながっていなくても変えられる */
+function IdleLockChoice({ identity }: { identity: Identity }) {
+  const id = useId();
+  const [checked, setChecked] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!online) return;
     let stale = false;
-    identity.passkeys().then(
-      (found) => {
-        if (!stale) setPasskeys(found);
+    identity.locksWhenIdle().then(
+      (on) => {
+        if (!stale) setChecked(on);
       },
       () => {
-        if (!stale) setPasskeys('failed');
+        if (!stale) setFailed(true);
       },
     );
     return () => {
       stale = true;
     };
-  }, [identity, online]);
-  return passkeys;
+  }, [identity]);
+  return (
+    <>
+      <div className="choice">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked ?? false}
+          disabled={checked === null}
+          aria-describedby={`${id}-note`}
+          onChange={({ target }) => {
+            const on = target.checked;
+            setChecked(on);
+            setFailed(false);
+            identity.setLocksWhenIdle(on).catch(() => {
+              setChecked(!on);
+              setFailed(true);
+            });
+          }}
+        />
+        <div>
+          <label htmlFor={id}>使わないときは鍵を閉じる</label>
+          <p id={`${id}-note`}>
+            24 時間使わないと、この端末の鍵を消します。次は、パスキーか復旧キーが要ります。
+          </p>
+        </div>
+      </div>
+      <div role="alert">
+        {failed && <p className="problem">この端末の設定を読み書きできませんでした。</p>}
+      </div>
+    </>
+  );
+}
+
+const isFull = (summary: Remote<{ passkeys: readonly PasskeySummary[] }>) =>
+  typeof summary === 'object' && summary.passkeys.length >= MAX_PASSKEYS;
+
+/** 端末には置かないので、出すたびにサーバーに聞く */
+export function useRemote<T>(load: () => Promise<T>, online: boolean): Remote<T> {
+  const [value, setValue] = useState<Remote<T>>('loading');
+  useEffect(() => {
+    if (!online) return;
+    let stale = false;
+    load().then(
+      (found) => {
+        if (!stale) setValue(() => found);
+      },
+      () => {
+        if (!stale) setValue('failed');
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [load, online]);
+  return value;
 }
 
 function dateOf(time: number): string {

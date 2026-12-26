@@ -2,33 +2,20 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { readEmailCode } from './support/email.ts';
 import {
+  addAuthenticator,
+  becomeNewDevice,
   ENTRY,
   enterByEmail,
+  fits,
   heading,
   HOME,
   noteRecoveryKey,
+  openSecurity,
   PASSKEY,
   press,
   signOut,
   unlockWithRecoveryKey,
 } from './support/identity.ts';
-
-async function addAuthenticator(page: Page, { prf = true }: { prf?: boolean } = {}) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      hasPrf: prf,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
 
 async function toSetup(page: Page, email: string) {
   await page.goto('/');
@@ -38,34 +25,6 @@ async function toSetup(page: Page, email: string) {
   await expect(heading(page, PASSKEY)).toBeVisible();
   return { code, recoveryKey };
 }
-
-async function becomeNewDevice(page: Page) {
-  await page.context().clearCookies();
-  await page.goto('/icon.svg');
-  await page.evaluate(async () => {
-    await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase('torisetsu');
-      request.onsuccess = resolve;
-      request.onerror = reject;
-      request.onblocked = reject;
-    });
-  });
-  await page.goto('/');
-  await expect(heading(page, ENTRY)).toBeVisible();
-}
-
-async function openSecurity(page: Page) {
-  await page.getByRole('link', { name: '設定' }).click();
-  await page.getByRole('link', { name: /ログインと鍵/ }).click();
-}
-
-const fits = async (page: Page) => {
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    ),
-  ).toBeLessThanOrEqual(0);
-};
 
 test.describe('幅 320', () => {
   test.use({ viewport: { width: 320, height: 568 } });

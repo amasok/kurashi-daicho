@@ -1,5 +1,6 @@
 // 画面の application のテストの道具。サーバー・端末の保存場所・ほかのタブの代わり。
 import {
+  type AuthKey,
   type Bytes,
   hashAuthKey,
   type PrfOutput,
@@ -36,6 +37,7 @@ interface Account {
   registrationId: string;
   authKeyHash: string;
   recoveryKeyWrap: Bytes;
+  recoveryKeyVersion: number;
   vault: VaultKeyWrap;
 }
 
@@ -50,6 +52,8 @@ export class FakeServer {
   readonly registrations: RegistrationRequest[] = [];
   readonly authKeys: Bytes[] = [];
   session: Session | null = null;
+  /** いまのセッションを始めたパスキー */
+  startedBy: string | null = null;
   offline = false;
   #verified = '';
   #emails = new Map<string, string>();
@@ -89,6 +93,7 @@ export class FakeServer {
         const email = this.#emails.get(id);
         if (email === undefined || code !== CODE) throw new ApiError('code-rejected');
         this.#emails.delete(id);
+        this.startedBy = null;
         this.#verified = email;
         const account = this.accounts.get(email);
         return this.#start(
@@ -114,11 +119,15 @@ export class FakeServer {
           registrationId: request.registrationId,
           authKeyHash,
           recoveryKeyWrap: request.recoveryKeyWrap,
+          recoveryKeyVersion: 1,
           vault: request.vault,
         });
         return this.#open(request.accountId, request.device);
       },
-      recoveryKeyWrap: () => Promise.resolve({ version: 1, wrap: this.#account().recoveryKeyWrap }),
+      recoveryKeyWrap: () => {
+        const { recoveryKeyVersion: version, recoveryKeyWrap: wrap } = this.#account();
+        return Promise.resolve({ version, wrap });
+      },
       vaultKeyWraps: () => Promise.resolve([this.#account().vault]),
       unlockChallenge: () => this.#challenge(),
       unlockWithDevice: async (proof) => {
@@ -171,6 +180,37 @@ export class FakeServer {
         if (rejected) throw new ApiError('passkey-rejected');
         this.passkeys.set(passkey.attestation.id, { ...passkey, accountId: session.accountId });
       },
+      removePasskey: async (authKey, id) => {
+        const { accountId } = await this.#proven(authKey);
+        if (this.passkeys.get(id)?.accountId !== accountId) throw new ApiError('proof-rejected');
+        this.passkeys.delete(id);
+        if (this.startedBy === id) this.session = null;
+      },
+      replaceRecoveryKey: async (authKey, version, wrap) => {
+        await this.#proven(authKey);
+        const account = this.#account();
+        if (account.recoveryKeyVersion !== version) throw new ApiError('proof-rejected');
+        account.recoveryKeyWrap = wrap;
+        account.recoveryKeyVersion += 1;
+      },
+      removeDevice: async (authKey, id) => {
+        const { accountId } = await this.#proven(authKey);
+        const device = this.devices.get(id);
+        if (device?.accountId !== accountId || device.removed) throw new ApiError('proof-rejected');
+        device.removed = true;
+      },
+      endOtherSessions: async (authKey) => {
+        await this.#proven(authKey);
+      },
+      security: () => {
+        const { id: accountId } = this.#account();
+        return Promise.resolve({
+          recoveryKey: { createdAt: 0 },
+          devices: [...this.devices.values()]
+            .filter((device) => device.accountId === accountId && !device.removed)
+            .map(({ id }) => ({ id, label: 'mac', lastUsedAt: 0, signedIn: true })),
+        });
+      },
       passkeyLoginChallenge: () =>
         Promise.resolve({ challenge: this.#passkeyChallenge('login'), rpId: RP_ID }),
       logInWithPasskey: (challenge, assertion) => {
@@ -179,6 +219,7 @@ export class FakeServer {
           throw new ApiError('passkey-rejected');
         }
         const { accountId } = passkey;
+        this.startedBy = assertion.id;
         return this.#start({ state: 'key-pending', sessionId: crypto.randomUUID(), accountId });
       },
       deviceStatusChallenge: () => this.#challenge(),
@@ -222,7 +263,9 @@ export class FakeServer {
     const result = await handler();
     if (!fault) return result;
     // Cookie も届かないので、ブラウザは前のセッションのまま。登録用だけは、期限まで続く
-    this.session = before?.state === 'registration' ? before : null;
+    if (this.session !== before) {
+      this.session = before?.state === 'registration' ? before : null;
+    }
     throw new ApiError(fault.code);
   }
 
@@ -241,6 +284,17 @@ export class FakeServer {
       accountId,
       deviceId: device?.id ?? null,
     });
+  }
+
+  async #proven(authKey: AuthKey): Promise<OpenSession> {
+    this.authKeys.push(authKey);
+    const { session } = this;
+    if (session === null) throw new ApiError('unauthenticated');
+    if (session.state !== 'open') throw new ApiError('forbidden');
+    if (String(await hashAuthKey(authKey)) !== this.#account().authKeyHash) {
+      throw new ApiError('proof-rejected');
+    }
+    return session;
   }
 
   #account() {
@@ -298,14 +352,15 @@ export class MemoryStore implements DeviceStore {
   current: RememberedDevice | null = null;
   candidate: RememberedDevice | null = null;
   logoutPending = false;
+  idleLock: { lastUsedAt: number } | null = null;
   /** 書き込みだけを失敗させる */
   broken = false;
   unreadable: StorageErrorCode | null = null;
 
   load() {
     if (this.unreadable) return Promise.reject(new StorageError(this.unreadable));
-    const { current, candidate, logoutPending } = this;
-    return Promise.resolve({ current, candidate, logoutPending });
+    const { current, candidate, logoutPending, idleLock } = this;
+    return Promise.resolve({ current, candidate, logoutPending, idleLock });
   }
   saveCandidate(device: RememberedDevice) {
     return this.#write(() => {
@@ -342,6 +397,16 @@ export class MemoryStore implements DeviceStore {
   logoutSent() {
     return this.#write(() => {
       this.logoutPending = false;
+    });
+  }
+  setIdleLock(lastUsedAt: number | null) {
+    return this.#write(() => {
+      this.idleLock = lastUsedAt === null ? null : { lastUsedAt };
+    });
+  }
+  markUsed(at: number) {
+    return this.#write(() => {
+      if (this.idleLock) this.idleLock = { lastUsedAt: at };
     });
   }
   async #write(work: () => void) {

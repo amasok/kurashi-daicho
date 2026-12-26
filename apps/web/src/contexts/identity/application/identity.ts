@@ -1,158 +1,50 @@
 import {
   type AccountKey,
   type AuthKey,
-  CryptoError,
   deriveAuthKey,
   parseRecoveryKey,
   type PrfOutput,
 } from '@torisetsu/crypto';
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
-import { type OpenedVault, openVaults } from '../../vault/index.ts';
+import { openVaults } from '../../vault/index.ts';
+import { accountKeyOpener } from './account-key.ts';
 import { createDevice, isRemoved, openedBy, openWithDevice } from './device.ts';
+import { createKeyChanges } from './key-changes.ts';
 import { PasskeySetup } from './passkey-setup.ts';
 import {
   ApiError,
-  type ApiErrorCode,
   type IdentityPorts,
   type KeyPendingSession,
   type OpenSession,
-  PasskeyError,
-  type PasskeyErrorCode,
-  type PasskeyKeyWraps,
   type PasskeySummary,
   type RememberedDevice,
   type Session,
-  StorageError,
-  type StorageErrorCode,
   type StoredDevices,
   type TabMessage,
 } from './ports.ts';
-import { openAccountKey, openAccountKeyWithPrf } from './recovery.ts';
+import { openAccountKeyWithPrf } from './recovery.ts';
 import { RegistrationDraft } from './registration.ts';
+import {
+  codeView,
+  type EntryNotice,
+  entryView,
+  type IdentityState,
+  type KeyChangeNotice,
+  type OpenedAccount,
+  openView,
+  type Outcome,
+  PRIVATE_SCREENS,
+  problemOf,
+  RESEND_INTERVAL,
+  unlockView,
+  unreachable,
+  type View,
+} from './state.ts';
 
-/** 開いたアカウント。鍵は取り出せない */
-interface OpenedAccount {
-  readonly accountId: string;
-  /** 覚えない端末では null。鍵は、この画面を閉じるまでメモリだけにある */
-  readonly deviceId: string | null;
-  readonly vaults: readonly OpenedVault[];
-}
-
-/**
- * サーバーとのつながり。鍵が端末にあれば、どの状態でも中身は見られる。
- * `signed-out` は、セッションが切れているとき
- */
-export type Connection = 'checking' | 'online' | 'offline' | 'trouble' | 'signed-out';
-
-/** 入口で伝えること */
-export type EntryNotice =
-  | 'signed-out'
-  /** ログアウトしたが、サーバーにはまだ伝わっていない */
-  | 'signed-out-here'
-  | 'device-removed'
-  /** 端末の鍵が、ブラウザに消されていた */
-  | 'keys-lost'
-  | 'session-expired'
-  /** 登録か「開く」を送ったが、通ったかどうかが分からない */
-  | 'unfinished';
-
-export type View =
-  | { readonly screen: 'starting' }
-  /** ログインの機能が切になっている */
-  | { readonly screen: 'closed' }
-  | {
-      readonly screen: 'unreachable';
-      readonly reason: 'offline' | 'trouble' | StorageErrorCode;
-    }
-  | {
-      readonly screen: 'entry';
-      readonly notice: EntryNotice | null;
-      /** 鍵が端末にあり、ログインせずに中身を見に戻れる */
-      readonly canReturn: boolean;
-    }
-  | {
-      readonly screen: 'code';
-      readonly email: string;
-      /** この時刻までは送り直せない */
-      readonly resendAt: number;
-      /** 送り直した回数 */
-      readonly resent: number;
-    }
-  | { readonly screen: 'recovery-key'; readonly text: string }
-  | {
-      readonly screen: 'recovery-key-check';
-      /** この端末に、別のアカウントの鍵が残っている。進むと消える */
-      readonly replacesOther: boolean;
-    }
-  | { readonly screen: 'registration-unknown' }
-  /** ほかで登録が済んでいて、いま控えた復旧キーは使えない。知らずに保管されないよう、必ず見せる */
-  | { readonly screen: 'recovery-key-void' }
-  | {
-      readonly screen: 'unlock';
-      readonly accountId: string;
-      /** 覚えない端末で開き直すときは、端末を登録できない */
-      readonly canRemember: boolean;
-      readonly replacesOther: boolean;
-      readonly deviceRemoved: boolean;
-      /** 鍵を開けるパスキーがある */
-      readonly canUsePasskey: boolean;
-    }
-  /** 設定画面からパスキーを足す前に、復旧キーかパスキーで AK を開く */
-  | { readonly screen: 'passkey-unlock'; readonly canUsePasskey: boolean }
-  | {
-      readonly screen: 'passkey-setup';
-      readonly from: 'registration' | 'settings';
-      /** 認証器には作り終えていて、続きから始める */
-      readonly started: boolean;
-      /** 覚えない端末は、共用かもしれない */
-      readonly remembered: boolean;
-    }
-  /** 作ったパスキーは、ログインだけに使える */
-  | { readonly screen: 'passkey-login-only' }
-  | {
-      readonly screen: 'open';
-      readonly account: OpenedAccount;
-      readonly connection: Connection;
-    };
-
-export type Problem =
-  | ApiErrorCode
-  | StorageErrorCode
-  | PasskeyErrorCode
-  /** パスキーは使えたが、鍵は開けなかった */
-  | 'passkey-no-keys'
-  | 'passkey-not-added'
-  | 'invalid-email'
-  | 'invalid-code'
-  | 'ending-mismatch'
-  | 'recovery-key-typo'
-  | 'recovery-key-wrong'
-  /** 端末の鍵を消せず、ログアウトできなかった */
-  | 'cannot-erase';
-
-export interface IdentityState {
-  readonly view: View;
-  readonly busy: boolean;
-  readonly problem: Problem | null;
-  /** 作りかけの登録がメモリにある。読み直すと、控えた復旧キーが使えなくなる */
-  readonly drafting: boolean;
-}
-
-interface Outcome {
-  readonly view: View;
-  readonly problem?: Problem;
-}
-
-const RESEND_INTERVAL = 60_000;
-
-/** 開いた鍵で出している画面。ログアウトしたら、すぐに閉じる */
-const PRIVATE_SCREENS: readonly View['screen'][] = [
-  'open',
-  'unlock',
-  'passkey-unlock',
-  'passkey-setup',
-  'passkey-login-only',
-];
+/** 「使わないときは鍵を閉じる」を選んだ人の鍵を、最後に使ってから残しておく長さ */
+const IDLE_LIMIT = 24 * 60 * 60_000;
+/** 使ったことを、この間隔より細かくは残さない */
+const USE_INTERVAL = 60_000;
 
 export type Identity = ReturnType<typeof createIdentity>;
 
@@ -170,8 +62,10 @@ export function createIdentity(ports: IdentityPorts) {
     view: { screen: 'starting' },
     busy: false,
     problem: null,
+    notice: null,
     drafting: false,
   };
+  const opener = accountKeyOpener(ports);
   /** 人の操作のたびに進める */
   let epoch = 0;
   let opened: OpenedAccount | null = null;
@@ -182,12 +76,15 @@ export function createIdentity(ports: IdentityPorts) {
   let interruptible = false;
   /** ほかのタブがログアウトした回数 */
   let signOutsElsewhere = 0;
+  /** 使わない間に鍵を閉じた。次にログインするまで、入口で伝える */
+  let idleLocked = false;
+  let usedAt: number | null = null;
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
   let lookAgain: ((view: View) => boolean) | null = null;
 
   const update = (change: Partial<IdentityState>) => {
-    state = { ...state, ...change, drafting: draft !== null };
+    state = { ...state, ...change, drafting: draft !== null || keys.pending() };
     if (change.view?.screen === 'open') opened = change.view.account;
     for (const listener of listeners) listener();
   };
@@ -205,7 +102,8 @@ export function createIdentity(ports: IdentityPorts) {
       seen = signOutsElsewhere;
       opened = null;
       closeSetup();
-      outcome = await exclusive(look);
+      const view = keys.interrupt();
+      outcome = view ? { view } : await exclusive(look);
     }
     return outcome;
   }
@@ -226,11 +124,11 @@ export function createIdentity(ports: IdentityPorts) {
     interruptible = options.interruptible ?? false;
     epoch += 1;
     const mine = epoch;
-    update({ busy: true, problem: null });
+    update({ busy: true, problem: null, notice: null });
     let change: Partial<IdentityState>;
     try {
-      const { view, problem = null } = await work(() => mine === epoch);
-      change = { view, problem };
+      const { view, problem = null, notice = null } = await work(() => mine === epoch);
+      change = { view, problem, notice };
     } catch (error) {
       const problem = problemOf(error);
       change = problem === 'closed' ? { view: { screen: 'closed' } } : { problem };
@@ -258,11 +156,50 @@ export function createIdentity(ports: IdentityPorts) {
     if (again) await lookQuietly(again);
   }
 
+  function isIdle({ idleLock, current, candidate }: StoredDevices): boolean {
+    if (!idleLock || !(current ?? candidate)) return false;
+    // 時計が戻っていたときも、使っていた長さは分からない
+    return Math.abs(now() - idleLock.lastUsedAt) >= IDLE_LIMIT;
+  }
+
+  /** 端末の鍵を読む。使わないまま時間がたっていたら、読まずに消す */
+  async function loadDevices(): Promise<StoredDevices> {
+    const stored = await store.load();
+    if (!isIdle(stored)) return stored;
+    await store.clear();
+    if (opened?.deviceId) opened = null;
+    idleLocked = true;
+    tabs.announce('signed-out');
+    return { ...stored, current: null, candidate: null };
+  }
+
+  /** 開いたままの画面でも、使わないまま時間がたっていたら鍵を閉じる。閉じるときなら true */
+  async function lockIfIdle(): Promise<boolean> {
+    if (!isIdle(await store.load())) return false;
+    // 操作の途中なら、次の機会にする
+    if (blocked()) return true;
+    if (!PRIVATE_SCREENS.includes(state.view.screen)) await exclusive(loadDevices);
+    // 消すのを待つ間に、前から続いていた確かめが、中身の画面を出したかもしれない
+    if (PRIVATE_SCREENS.includes(state.view.screen)) {
+      leavePrivateScreen();
+    } else if (state.view.screen === 'entry') {
+      epoch += 1;
+      update({ view: entryView('idle-locked') });
+    }
+    return true;
+  }
+
+  /** 送る前に置く。応答が届かなくても、次にコードだけで入れるようにするため */
+  async function saveCandidate(device: RememberedDevice): Promise<void> {
+    await store.markUsed(now());
+    await store.saveCandidate(device);
+  }
+
   /** 端末とサーバーの状態から、出す画面を決める */
   async function look(): Promise<Outcome> {
     let stored: StoredDevices;
     try {
-      stored = await store.load();
+      stored = await loadDevices();
     } catch (error) {
       return unreachable(problemOf(error) === 'outdated' ? 'outdated' : 'storage');
     }
@@ -309,7 +246,7 @@ export function createIdentity(ports: IdentityPorts) {
         return { view: openView(opened, 'online') };
       }
       opened = null;
-      const canUsePasskey = await hasKeyPasskey();
+      const canUsePasskey = await opener.canUsePasskey();
       return { view: unlockView(accountId, stored, { canRemember: false, canUsePasskey }) };
     }
     // 端末の鍵がないまま開いたセッションでは、中身を読めず、端末も登録し直せない
@@ -319,7 +256,7 @@ export function createIdentity(ports: IdentityPorts) {
     } catch (error) {
       return withoutServer(error, null);
     }
-    return { view: entryView('keys-lost') };
+    return { view: entryView(idleLocked ? 'idle-locked' : 'keys-lost') };
   }
 
   async function arriveKeyPending(
@@ -340,18 +277,16 @@ export function createIdentity(ports: IdentityPorts) {
         }
         if (await isRemoved(api, device)) {
           await store.forget(device.deviceId);
+          tabs.announce('signed-out');
           deviceRemoved = true;
         }
       }
-      canUsePasskey = await hasKeyPasskey();
+      canUsePasskey = await opener.canUsePasskey();
     } catch (error) {
       return withoutServer(error, stored.current?.accountId === accountId ? stored.current : null);
     }
     return { view: unlockView(accountId, stored, { deviceRemoved, canUsePasskey }) };
   }
-
-  const hasKeyPasskey = async (): Promise<boolean> =>
-    authenticator.supported && (await api.passkeyKeyWraps()).passkeys.length > 0;
 
   /** セッションがない。鍵を消すのは、サーバーが「外された」とはっきり答えたときだけ */
   async function arriveSignedOut(stored: StoredDevices): Promise<Outcome> {
@@ -361,9 +296,11 @@ export function createIdentity(ports: IdentityPorts) {
       if (!(await isRemoved(api, current))) return { view: openView(current, 'signed-out') };
       await store.forget(current.deviceId);
       opened = null;
+      // ほかのタブも、メモリの鍵を捨てる
+      tabs.announce('signed-out');
       return { view: entryView('device-removed') };
     }
-    return { view: entryView(candidate ? 'unfinished' : null) };
+    return { view: entryView(candidate ? 'unfinished' : idleLocked ? 'idle-locked' : null) };
   }
 
   /** サーバーに聞けなかった。鍵があれば、それで見せる */
@@ -406,7 +343,7 @@ export function createIdentity(ports: IdentityPorts) {
   }
 
   async function afterCode(session: Session, email: EmailAddress): Promise<Outcome> {
-    const stored = await store.load();
+    const stored = await loadDevices();
     if (session.state !== 'registration') {
       const superseded = draft?.email === email && draft.accountId !== session.accountId;
       dropDraft();
@@ -430,8 +367,7 @@ export function createIdentity(ports: IdentityPorts) {
         return await finishRegistration(current, session);
       }
       if (session?.state !== 'registration') return interrupted(current);
-      // 応答が届かなくても次にコードだけで入れるように、送る前に置く
-      if (current.device) await store.saveCandidate(current.device);
+      if (current.device) await saveCandidate(current.device);
       return await finishRegistration(current, await api.register(current.send()));
     } catch (error) {
       const problem = problemOf(error);
@@ -473,6 +409,7 @@ export function createIdentity(ports: IdentityPorts) {
   /** サーバーで開けた。覚える端末なら置いた鍵を本物にし、覚えない端末なら何も残さない */
   async function finish(session: Session, account: OpenedAccount): Promise<Outcome> {
     openedBy(session, account);
+    idleLocked = false;
     try {
       if (account.deviceId === null) {
         await store.clear();
@@ -497,7 +434,7 @@ export function createIdentity(ports: IdentityPorts) {
   ): Promise<{ next: Outcome } | { session: KeyPendingSession | OpenSession }> {
     await sendPendingLogout();
     const session = await api.session();
-    const stored = await store.load();
+    const stored = await loadDevices();
     if (session === null || session.state === 'registration') {
       return { next: { view: entryView(stored.candidate ? 'unfinished' : 'session-expired') } };
     }
@@ -534,8 +471,7 @@ export function createIdentity(ports: IdentityPorts) {
         return await finish(session, { accountId, deviceId: null, vaults });
       }
       const device = remember ? await createDevice(accountId, vaults) : null;
-      // 応答が届かなくても次にコードだけで入れるように、送る前に置く
-      if (device) await store.saveCandidate(device.remembered);
+      if (device) await saveCandidate(device.remembered);
       return await finish(await api.unlockWithAuthKey(authKey, device?.request ?? null), {
         accountId,
         deviceId: device?.remembered.deviceId ?? null,
@@ -547,42 +483,6 @@ export function createIdentity(ports: IdentityPorts) {
     }
   }
 
-  async function openKeyWithRecoveryKey(accountId: string, text: string): Promise<AccountKey> {
-    const recoveryKey = await parseRecoveryKey(text);
-    try {
-      const accountKey = await openAccountKey(recoveryKey, accountId, await api.recoveryKeyWrap());
-      if (accountKey === null) throw new KeyMismatch('recovery-key-wrong');
-      return accountKey;
-    } finally {
-      recoveryKey.fill(0);
-    }
-  }
-
-  /**
-   * このアカウントのパスキーで AK を開く。応答はサーバーに送らない。鍵を開ける証しは、
-   * AK から導く authKey で示すため。
-   */
-  async function openKeyWithPasskey(
-    accountId: string,
-    { rpId, passkeys }: PasskeyKeyWraps,
-    current: () => boolean,
-  ): Promise<AccountKey> {
-    const { assertion, prf } = await authenticator.get({
-      challenge: crypto.getRandomValues(new Uint8Array(32)),
-      rpId,
-      ids: passkeys.map(({ id }) => id),
-    });
-    try {
-      if (!current()) throw new PasskeyError('passkey-cancelled');
-      const wrap = passkeys.find(({ id }) => id === assertion.id);
-      const accountKey = prf && wrap && (await openAccountKeyWithPrf(prf, accountId, wrap));
-      if (!accountKey) throw new KeyMismatch('passkey-no-keys');
-      return accountKey;
-    } finally {
-      prf?.fill(0);
-    }
-  }
-
   /** パスキーで入った。PRF の出力があれば、続けて鍵も開く */
   async function afterPasskey(
     session: Session,
@@ -591,7 +491,7 @@ export function createIdentity(ports: IdentityPorts) {
     remember: boolean,
   ): Promise<Outcome> {
     // 覚えた端末なら、端末の署名で開く。端末を二重に登録しないため
-    const outcome = await arrive(session, await store.load());
+    const outcome = await arrive(session, await loadDevices());
     const { view } = outcome;
     // 別のアカウントの鍵が残っているときは、消すことを伝えてから進む
     if (session.state !== 'key-pending' || view.screen !== 'unlock' || view.replacesOther || !prf) {
@@ -633,6 +533,24 @@ export function createIdentity(ports: IdentityPorts) {
     setup = null;
   }
 
+  /** 中身の画面に戻る */
+  async function backToOpen(notice: KeyChangeNotice | null = null): Promise<void> {
+    if (!opened) return act(look);
+    epoch += 1;
+    update({ view: openView(opened, 'checking'), problem: null, notice });
+    return lookQuietly();
+  }
+
+  /** 開いた鍵で出している画面を、すぐに閉じて確かめ直す */
+  function leavePrivateScreen(): void {
+    opened = null;
+    closeSetup();
+    epoch += 1;
+    const view = keys.interrupt();
+    update({ view: view ?? { screen: 'starting' }, busy: false, problem: null, notice: null });
+    void lookQuietly(() => state.view.screen === 'starting');
+  }
+
   /** 設定画面から来た人が、開いているアカウントのままかを確かめる */
   async function stillOpen(accountId: string): Promise<boolean> {
     const session = await api.session();
@@ -651,16 +569,33 @@ export function createIdentity(ports: IdentityPorts) {
       signOutsElsewhere += 1;
       opened = null;
       closeSetup();
-      if (!PRIVATE_SCREENS.includes(screen)) return;
-      epoch += 1;
-      update({ view: { screen: 'starting' }, busy: false, problem: null });
-      void lookQuietly();
+      // 新しい復旧キーを送っている間は、どちらが有効かを伝えるまで画面を替えない
+      if (keys.sending()) return;
+      if (keys.pending() || PRIVATE_SCREENS.includes(screen)) leavePrivateScreen();
     } else if (screen === 'open' || screen === 'unlock' || screen === 'unreachable') {
       void lookQuietly();
     } else if (screen === 'entry' && draft === null) {
       void lookQuietly((view) => view.screen === 'open' && view.connection === 'online');
     }
   }
+
+  const keys = createKeyChanges({
+    api,
+    authenticator,
+    opener,
+    exclusive,
+    settled,
+    act,
+    perform,
+    look,
+    lookQuietly,
+    stillOpen,
+    backToOpen,
+    view: () => state.view,
+    busy: () => state.busy,
+    account: () => opened,
+    startPasskeySetup: (accountId, accountKey) => startSetup(accountId, accountKey, 'settings'),
+  });
   tabs.listen(onTabMessage);
 
   return {
@@ -671,6 +606,30 @@ export function createIdentity(ports: IdentityPorts) {
       };
     },
     state: (): IdentityState => state,
+
+    /** 設定の「ログインと鍵」からの、鍵の変更 */
+    keys,
+
+    /** 本人が画面に触った。「使わないときは鍵を閉じる」の時間を、数え直す */
+    async used(): Promise<void> {
+      const at = now();
+      if (usedAt !== null && Math.abs(at - usedAt) < USE_INTERVAL) return;
+      usedAt = at;
+      try {
+        if (!(await lockIfIdle())) await store.markUsed(at);
+      } catch {
+        // 端末に書けないときは、早めに閉じるほうに倒れる
+      }
+    },
+
+    /** だれも触っていないまま、時間がたったかもしれない */
+    async lockIfIdle(): Promise<void> {
+      await lockIfIdle().catch(() => undefined);
+    },
+
+    /** 「使わないときは鍵を閉じる」を選んでいるか */
+    locksWhenIdle: async (): Promise<boolean> => (await store.load()).idleLock !== null,
+    setLocksWhenIdle: (on: boolean): Promise<void> => store.setIdleLock(on ? now() : null),
 
     /** 起動したときと、つながらなかった後に、もう一度確かめる */
     start: (): Promise<void> => act(look, { interruptible: true }),
@@ -808,7 +767,7 @@ export function createIdentity(ports: IdentityPorts) {
         // 打ち間違いは、サーバーに聞く前に伝える
         (await parseRecoveryKey(text)).fill(0);
         return unlock(accountId, remember && canRemember, () =>
-          openKeyWithRecoveryKey(accountId, text),
+          opener.withRecoveryKey(accountId, text),
         );
       });
     },
@@ -823,7 +782,7 @@ export function createIdentity(ports: IdentityPorts) {
           return 'next' in checked ? checked : { offered: await api.passkeyKeyWraps() };
         });
         if ('next' in ready) return ready.next;
-        const accountKey = await openKeyWithPasskey(accountId, ready.offered, current);
+        const accountKey = await opener.withPasskey(accountId, ready.offered, current);
         try {
           return await settled(() =>
             unlock(accountId, remember && canRemember, () => Promise.resolve(accountKey)),
@@ -831,34 +790,6 @@ export function createIdentity(ports: IdentityPorts) {
         } finally {
           accountKey.fill(0);
         }
-      });
-    },
-
-    /** 設定画面から、パスキーを足し始める。AK は端末にないので、先に開いてもらう */
-    startPasskeySetup: (): Promise<void> =>
-      act(async () => {
-        if (!opened || !(await stillOpen(opened.accountId))) return look();
-        return { view: { screen: 'passkey-unlock', canUsePasskey: await hasKeyPasskey() } };
-      }),
-
-    openForPasskeySetup(method: { recoveryKey: string } | 'passkey'): Promise<void> {
-      const { view } = state;
-      if (view.screen !== 'passkey-unlock' || !opened) return Promise.resolve();
-      const { accountId } = opened;
-      return perform(async (current) => {
-        const accountKey =
-          method === 'passkey'
-            ? await openKeyWithPasskey(
-                accountId,
-                await exclusive(() => api.passkeyKeyWraps()),
-                current,
-              )
-            : await exclusive(() => openKeyWithRecoveryKey(accountId, method.recoveryKey));
-        if (!current()) {
-          accountKey.fill(0);
-          return { view };
-        }
-        return { view: startSetup(accountId, accountKey, 'settings') };
       });
     },
 
@@ -885,14 +816,11 @@ export function createIdentity(ports: IdentityPorts) {
     async leavePasskeySetup(): Promise<void> {
       if (state.busy) return;
       closeSetup();
-      if (!opened) return act(look);
-      epoch += 1;
-      update({ view: openView(opened, 'checking'), problem: null });
-      return lookQuietly();
+      return backToOpen();
     },
 
     /** 設定画面の一覧 */
-    async passkeys(): Promise<PasskeySummary[]> {
+    passkeys: async (): Promise<PasskeySummary[]> => {
       const accountId = opened?.accountId;
       return exclusive(async () => {
         // ほかのタブで入った、別のアカウントの一覧を見せない
@@ -930,6 +858,8 @@ export function createIdentity(ports: IdentityPorts) {
       codeRequest = null;
       dropDraft();
       closeSetup();
+      keys.interrupt();
+      idleLocked = false;
       tabs.announce('signed-out');
       if (mine === epoch) update({ busy: false, view: entryView('signed-out') });
       await sendLogoutLater();
@@ -940,70 +870,8 @@ export function createIdentity(ports: IdentityPorts) {
   };
 }
 
-/** 復旧キーやパスキーは正しい形だが、いまの包みを開けない */
-class KeyMismatch extends Error {
-  readonly code: 'recovery-key-wrong' | 'passkey-no-keys';
-
-  constructor(code: KeyMismatch['code']) {
-    super(code);
-    this.code = code;
-  }
-}
-
-function problemOf(error: unknown): Problem {
-  if (
-    error instanceof ApiError ||
-    error instanceof StorageError ||
-    error instanceof PasskeyError ||
-    error instanceof KeyMismatch
-  ) {
-    return error.code;
-  }
-  if (error instanceof CryptoError) {
-    if (error.code === 'invalid-recovery-key') return 'recovery-key-typo';
-    if (error.code === 'unsupported-format') return 'outdated';
-  }
-  return 'trouble';
-}
-
 function devicesOf({ current, candidate }: StoredDevices, accountId: string): RememberedDevice[] {
   return [current, candidate].filter(
     (device) => device !== null && device.accountId === accountId,
   ) as RememberedDevice[];
-}
-
-function openView({ accountId, deviceId, vaults }: OpenedAccount, connection: Connection): View {
-  return { screen: 'open', account: { accountId, deviceId, vaults }, connection };
-}
-
-function entryView(notice: EntryNotice | null, canReturn = false): View {
-  return { screen: 'entry', notice, canReturn };
-}
-
-function codeView(request: { email: EmailAddress; at: number; resent: number }): View {
-  const { email, at, resent } = request;
-  return { screen: 'code', email, resendAt: at + RESEND_INTERVAL, resent };
-}
-
-function unlockView(
-  accountId: string,
-  { current }: StoredDevices,
-  {
-    canUsePasskey,
-    canRemember = true,
-    deviceRemoved = false,
-  }: { canUsePasskey: boolean; canRemember?: boolean; deviceRemoved?: boolean },
-): View {
-  return {
-    screen: 'unlock',
-    accountId,
-    canRemember,
-    canUsePasskey,
-    replacesOther: current !== null && current.accountId !== accountId,
-    deviceRemoved,
-  };
-}
-
-function unreachable(reason: Extract<View, { screen: 'unreachable' }>['reason']): Outcome {
-  return { view: { screen: 'unreachable', reason } };
 }

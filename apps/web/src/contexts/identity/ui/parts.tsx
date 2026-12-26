@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from 'react';
-import type { Problem } from '../application/identity.ts';
+import type { Problem } from '../application/state.ts';
 import { PROBLEMS } from './messages.ts';
 import { Icon } from './pictures.tsx';
 

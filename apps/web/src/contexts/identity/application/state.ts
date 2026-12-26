@@ -1,0 +1,243 @@
+import { CryptoError } from '@torisetsu/crypto';
+import type { EmailAddress } from '@torisetsu/domain/identity';
+import type { OpenedVault } from '../../vault/index.ts';
+import {
+  ApiError,
+  type ApiErrorCode,
+  PasskeyError,
+  type PasskeyErrorCode,
+  StorageError,
+  type StorageErrorCode,
+  type StoredDevices,
+} from './ports.ts';
+
+/** 開いたアカウント。鍵は取り出せない */
+export interface OpenedAccount {
+  readonly accountId: string;
+  /** 覚えない端末では null。鍵は、この画面を閉じるまでメモリだけにある */
+  readonly deviceId: string | null;
+  readonly vaults: readonly OpenedVault[];
+}
+
+/**
+ * サーバーとのつながり。鍵が端末にあれば、どの状態でも中身は見られる。
+ * `signed-out` は、セッションが切れているとき
+ */
+export type Connection = 'checking' | 'online' | 'offline' | 'trouble' | 'signed-out';
+
+/** 入口で伝えること */
+export type EntryNotice =
+  | 'signed-out'
+  /** ログアウトしたが、サーバーにはまだ伝わっていない */
+  | 'signed-out-here'
+  | 'device-removed'
+  /** 端末の鍵が、ブラウザに消されていた */
+  | 'keys-lost'
+  /** 「使わないときは鍵を閉じる」で、この端末の鍵を消した */
+  | 'idle-locked'
+  | 'session-expired'
+  /** 登録か「開く」を送ったが、通ったかどうかが分からない */
+  | 'unfinished';
+
+/** 設定の「ログインと鍵」からの、鍵の変更 */
+export type KeyChange =
+  | { readonly kind: 'add-passkey' }
+  | { readonly kind: 'remove-passkey'; readonly id: string; readonly label: string }
+  | { readonly kind: 'replace-recovery-key' }
+  | { readonly kind: 'remove-device'; readonly id: string; readonly label: string }
+  /** いまのほかを、すべてログアウトする */
+  | { readonly kind: 'end-other-sessions' };
+
+/** 設定に戻ったときに伝えること */
+export type KeyChangeNotice =
+  | 'passkey-removed'
+  | 'device-removed'
+  | 'other-sessions-ended'
+  /** 復旧キーの作り直しを、送る前にやめた */
+  | 'recovery-key-abandoned'
+  /** 作り直せたかどうかを確かめないまま、やめた */
+  | 'recovery-key-uncertain';
+
+export type View =
+  | { readonly screen: 'starting' }
+  /** ログインの機能が切になっている */
+  | { readonly screen: 'closed' }
+  | {
+      readonly screen: 'unreachable';
+      readonly reason: 'offline' | 'trouble' | StorageErrorCode;
+    }
+  | {
+      readonly screen: 'entry';
+      readonly notice: EntryNotice | null;
+      /** 鍵が端末にあり、ログインせずに中身を見に戻れる */
+      readonly canReturn: boolean;
+    }
+  | {
+      readonly screen: 'code';
+      readonly email: string;
+      /** この時刻までは送り直せない */
+      readonly resendAt: number;
+      /** 送り直した回数 */
+      readonly resent: number;
+    }
+  | { readonly screen: 'recovery-key'; readonly text: string }
+  | {
+      readonly screen: 'recovery-key-check';
+      /** この端末に、別のアカウントの鍵が残っている。進むと消える */
+      readonly replacesOther: boolean;
+    }
+  | { readonly screen: 'registration-unknown' }
+  /** ほかで登録が済んでいて、いま控えた復旧キーは使えない。知らずに保管されないよう、必ず見せる */
+  | { readonly screen: 'recovery-key-void' }
+  | {
+      readonly screen: 'unlock';
+      readonly accountId: string;
+      /** 覚えない端末で開き直すときは、端末を登録できない */
+      readonly canRemember: boolean;
+      readonly replacesOther: boolean;
+      readonly deviceRemoved: boolean;
+      /** 鍵を開けるパスキーがある */
+      readonly canUsePasskey: boolean;
+    }
+  /** 鍵を変える前に、復旧キーかパスキーで AK を開く */
+  | {
+      readonly screen: 'key-unlock';
+      readonly change: KeyChange;
+      readonly canUsePasskey: boolean;
+    }
+  /** 作り直した復旧キーを控えてもらう。まだ替わっていない */
+  | { readonly screen: 'new-recovery-key'; readonly text: string }
+  | { readonly screen: 'new-recovery-key-check' }
+  | { readonly screen: 'recovery-key-replaced' }
+  /** 新しい復旧キーを送ったが、替わったかどうかが分からない */
+  | { readonly screen: 'recovery-key-unknown' }
+  /** いま控えた新しい復旧キーは使えない。知らずに保管されないよう、必ず見せる */
+  | {
+      readonly screen: 'new-recovery-key-void';
+      /** 前のものがそのまま使えるか、ほかの端末が先に作り直したか */
+      readonly reason: 'not-replaced' | 'replaced-elsewhere';
+    }
+  | {
+      readonly screen: 'passkey-setup';
+      readonly from: 'registration' | 'settings';
+      /** 認証器には作り終えていて、続きから始める */
+      readonly started: boolean;
+      /** 覚えない端末は、共用かもしれない */
+      readonly remembered: boolean;
+    }
+  /** 作ったパスキーは、ログインだけに使える */
+  | { readonly screen: 'passkey-login-only' }
+  | {
+      readonly screen: 'open';
+      readonly account: OpenedAccount;
+      readonly connection: Connection;
+    };
+
+export type Problem =
+  | ApiErrorCode
+  | StorageErrorCode
+  | PasskeyErrorCode
+  /** パスキーは使えたが、鍵は開けなかった */
+  | 'passkey-no-keys'
+  | 'passkey-not-added'
+  | 'key-not-changed'
+  | 'invalid-email'
+  | 'invalid-code'
+  | 'ending-mismatch'
+  | 'recovery-key-typo'
+  | 'recovery-key-wrong'
+  /** 端末の鍵を消せず、ログアウトできなかった */
+  | 'cannot-erase';
+
+export interface IdentityState {
+  readonly view: View;
+  readonly busy: boolean;
+  readonly problem: Problem | null;
+  readonly notice: KeyChangeNotice | null;
+  /** 登録か復旧キーの作り直しの途中で、控えてもらった復旧キーがメモリにある。読み直すと、控えた復旧キーが使えなくなる */
+  readonly drafting: boolean;
+}
+
+export interface Outcome {
+  readonly view: View;
+  readonly problem?: Problem;
+  readonly notice?: KeyChangeNotice;
+}
+
+export const RESEND_INTERVAL = 60_000;
+
+/** 開いた鍵で出している画面。ログアウトしたら、すぐに閉じる */
+export const PRIVATE_SCREENS: readonly View['screen'][] = [
+  'open',
+  'unlock',
+  'key-unlock',
+  'new-recovery-key',
+  'new-recovery-key-check',
+  'passkey-setup',
+  'passkey-login-only',
+];
+
+/** 復旧キーやパスキーは正しい形だが、いまの包みを開けない */
+export class KeyMismatch extends Error {
+  readonly code: 'recovery-key-wrong' | 'passkey-no-keys';
+
+  constructor(code: KeyMismatch['code']) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export function problemOf(error: unknown): Problem {
+  if (
+    error instanceof ApiError ||
+    error instanceof StorageError ||
+    error instanceof PasskeyError ||
+    error instanceof KeyMismatch
+  ) {
+    return error.code;
+  }
+  if (error instanceof CryptoError) {
+    if (error.code === 'invalid-recovery-key') return 'recovery-key-typo';
+    if (error.code === 'unsupported-format') return 'outdated';
+  }
+  return 'trouble';
+}
+
+export function openView(
+  { accountId, deviceId, vaults }: OpenedAccount,
+  connection: Connection,
+): View {
+  return { screen: 'open', account: { accountId, deviceId, vaults }, connection };
+}
+
+export function entryView(notice: EntryNotice | null, canReturn = false): View {
+  return { screen: 'entry', notice, canReturn };
+}
+
+export function codeView(request: { email: EmailAddress; at: number; resent: number }): View {
+  const { email, at, resent } = request;
+  return { screen: 'code', email, resendAt: at + RESEND_INTERVAL, resent };
+}
+
+export function unlockView(
+  accountId: string,
+  { current }: StoredDevices,
+  {
+    canUsePasskey,
+    canRemember = true,
+    deviceRemoved = false,
+  }: { canUsePasskey: boolean; canRemember?: boolean; deviceRemoved?: boolean },
+): View {
+  return {
+    screen: 'unlock',
+    accountId,
+    canRemember,
+    canUsePasskey,
+    replacesOther: current !== null && current.accountId !== accountId,
+    deviceRemoved,
+  };
+}
+
+export function unreachable(reason: Extract<View, { screen: 'unreachable' }>['reason']): Outcome {
+  return { view: { screen: 'unreachable', reason } };
+}

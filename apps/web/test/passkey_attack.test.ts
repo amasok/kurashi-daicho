@@ -65,11 +65,8 @@ describe('二度押し', () => {
       1,
     ]);
 
-    await identity.startPasskeySetup();
-    await Promise.all([
-      identity.openForPasskeySetup('passkey'),
-      identity.openForPasskeySetup('passkey'),
-    ]);
+    await identity.keys.start({ kind: 'add-passkey' });
+    await Promise.all([identity.keys.open('passkey'), identity.keys.open('passkey')]);
     viewOf(identity, 'passkey-setup');
     expect(authenticator.asked).toHaveLength(3);
   });
@@ -104,10 +101,10 @@ describe('操作を待つ間の、ほかのタブ', () => {
   it('設定で鍵を開く間にログアウトしたら、作る画面に進まない', async () => {
     const { identity, authenticator, server, browser } = await signUp();
     await identity.createPasskey();
-    await identity.startPasskeySetup();
+    await identity.keys.start({ kind: 'add-passkey' });
     const other = await browser.open();
     const release = authenticator.hold();
-    const opening = identity.openForPasskeySetup('passkey');
+    const opening = identity.keys.open('passkey');
     await asked(authenticator, 2);
     await other.signOut();
     release();

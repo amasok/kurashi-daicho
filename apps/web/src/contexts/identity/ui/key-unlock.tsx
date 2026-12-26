@@ -1,0 +1,152 @@
+import { type ReactNode, useState } from 'react';
+import type { KeyChange } from '../application/state.ts';
+import type { ScreenProps } from './entry.tsx';
+import { deviceName } from './messages.ts';
+import { BackBar, Heading, ProblemText } from './parts.tsx';
+import { RecoveryKeyForm, UnlockMethods } from './unlock.tsx';
+
+/** 鍵を変える前に、何が起きるかを伝え、鍵を開いてもらう */
+export function KeyUnlockScreen({ identity, view, state }: ScreenProps<'key-unlock'>) {
+  const [method, setMethod] = useState<'recovery-key' | null>(null);
+  if (method === 'recovery-key') {
+    return (
+      <RecoveryKeyForm
+        state={state}
+        onBack={() => {
+          setMethod(null);
+        }}
+        onSubmit={(recoveryKey) => {
+          void identity.keys.open({ recoveryKey });
+        }}
+      />
+    );
+  }
+  const { title, heading, body } = describe(view.change, view.canUsePasskey);
+  return (
+    <>
+      <BackBar
+        title={title}
+        onBack={() => {
+          void identity.keys.leave();
+        }}
+      />
+      <main className="column screen">
+        <Heading>{heading}</Heading>
+        {body}
+        <UnlockMethods
+          canUsePasskey={view.canUsePasskey}
+          busy={state.busy}
+          onPasskey={() => {
+            void identity.keys.open('passkey');
+          }}
+          onRecoveryKey={() => {
+            setMethod('recovery-key');
+          }}
+        />
+        <ProblemText problem={state.problem} />
+      </main>
+    </>
+  );
+}
+
+function describe(
+  change: KeyChange,
+  canUsePasskey: boolean,
+): { title: string; heading: ReactNode; body: ReactNode } {
+  switch (change.kind) {
+    case 'add-passkey':
+      return {
+        title: 'パスキーを足す',
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <p className="text">
+            新しいパスキーでも中身を開けるようにするには、おおもとの鍵が要ります。この鍵は端末に置いていないので、足すときだけ開きます。
+          </p>
+        ),
+      };
+    case 'remove-passkey':
+      return {
+        title: 'パスキーを消す',
+        heading: (
+          <>
+            {deviceName(change.label)}の
+            <br />
+            パスキーを消す
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              このパスキーで始めたログインは、この端末もほかの端末も切れます。パスキーがなくなっても、メールのコードと復旧キーで入れます。
+            </p>
+            <p className="note">確かめるために、鍵を開いてください。開くと、すぐに消します。</p>
+          </>
+        ),
+      };
+    case 'replace-recovery-key':
+      return {
+        title: '復旧キーを作り直す',
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <p className="text">
+            {canUsePasskey
+              ? 'いまの復旧キーをなくしていたら、パスキーで開いてください。'
+              : '作り直すには、いまの復旧キーが要ります。'}
+            新しい復旧キーを控えて確かめるまでは、いまのものがそのまま使えます。
+          </p>
+        ),
+      };
+    case 'remove-device':
+      return {
+        title: '端末を外す',
+        heading: (
+          <>
+            {deviceName(change.label)}を
+            <br />
+            外す
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              その端末のログインは、すぐに切れます。その端末にある鍵は、次につながったときに消えます。つながらない間は残ります。
+            </p>
+            <p className="note">確かめるために、鍵を開いてください。開くと、すぐに外します。</p>
+          </>
+        ),
+      };
+    case 'end-other-sessions':
+      return {
+        title: 'ほかの端末をログアウト',
+        heading: (
+          <>
+            ほかの端末を
+            <br />
+            すべてログアウト
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              いまのログインだけを残します。覚えた端末は、メールのコードを入れると、また開けます。なくした端末は、設定の一覧から外してください。
+            </p>
+            <p className="note">
+              確かめるために、鍵を開いてください。開くと、すぐにログアウトします。
+            </p>
+          </>
+        ),
+      };
+  }
+}
