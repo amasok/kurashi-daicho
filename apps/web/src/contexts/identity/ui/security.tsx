@@ -1,11 +1,12 @@
 import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import type { Identity } from '../application/identity.ts';
-import type { DeviceSummary, PasskeySummary } from '../application/ports.ts';
+import type { AccountStanding, DeviceSummary, PasskeySummary } from '../application/ports.ts';
 import type { IdentityState, KeyChange } from '../application/state.ts';
-import { deviceName, KEY_CHANGE_NOTICES } from './messages.ts';
+import { dateOf, deviceName, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { Icon } from './pictures.tsx';
+import { StandingSection } from './standing.tsx';
 
 type Remote<T> = T | 'loading' | 'failed';
 
@@ -15,6 +16,7 @@ export function SecurityScreen({
   state,
   deviceId,
   online,
+  standing,
   onBack,
 }: {
   identity: Identity;
@@ -22,10 +24,13 @@ export function SecurityScreen({
   /** この端末。覚えていなければ null */
   deviceId: string | null;
   online: boolean;
+  /** まだ分からなければ null */
+  standing: AccountStanding | null;
   onBack: () => void;
 }) {
   const summary = useRemote(identity.keys.summary, online);
-  const disabled = state.busy || !online;
+  // 付け戻しで切り離されたアカウントは、見ることだけができる
+  const disabled = state.busy || !online || standing?.detached?.reason === 'restore';
   const start = (change: KeyChange) => {
     if (!disabled) void identity.keys.start(change);
   };
@@ -37,6 +42,15 @@ export function SecurityScreen({
           {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
         </div>
         <ProblemText problem={state.problem} />
+        {standing && (
+          <StandingSection
+            standing={standing}
+            disabled={disabled}
+            onRestore={() => {
+              start({ kind: 'restore-account' });
+            }}
+          />
+        )}
         <section className="section">
           <h2>パスキー</h2>
           <Loaded online={online} value={summary}>
@@ -307,14 +321,4 @@ export function useRemote<T>(load: () => Promise<T>, online: boolean): Remote<T>
     };
   }, [load, online]);
   return value;
-}
-
-function dateOf(time: number): string {
-  const date = new Date(time);
-  const thisYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString('ja-JP', {
-    ...(!thisYear && { year: 'numeric' }),
-    month: 'long',
-    day: 'numeric',
-  });
 }

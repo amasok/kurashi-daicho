@@ -2,6 +2,7 @@ import { type AccountKey, type AuthKey, deriveAuthKey } from '@torisetsu/crypto'
 import type { AccountKeyOpener } from './account-key.ts';
 import {
   ApiError,
+  type AccountStanding,
   type Authenticator,
   type IdentityApi,
   type PasskeySummary,
@@ -37,6 +38,7 @@ const DONE = {
   'remove-passkey': 'passkey-removed',
   'remove-device': 'device-removed',
   'end-other-sessions': 'other-sessions-ended',
+  'restore-account': 'account-restored',
 } as const satisfies Partial<Record<KeyChange['kind'], KeyChangeNotice>>;
 
 /**
@@ -100,6 +102,11 @@ export function createKeyChanges(host: KeyChangesHost) {
         );
       case 'end-other-sessions':
         return api.endOtherSessions(authKey);
+      case 'restore-account':
+        return confirmed(
+          () => api.restoreAccount(authKey),
+          async () => (await api.standing()).detached === null,
+        );
     }
   }
 
@@ -135,6 +142,23 @@ export function createKeyChanges(host: KeyChangesHost) {
             dropReplacement();
             return { view: voidView('not-replaced') };
         }
+    }
+  }
+
+  /** 開いているアカウントのことを、画面のために聞く */
+  async function ask<T>(question: () => Promise<T>): Promise<T> {
+    try {
+      return await exclusive(async () => {
+        const account = host.account();
+        if (!account || !(await host.stillOpen(account.accountId))) {
+          throw new ApiError('unauthenticated');
+        }
+        return question();
+      });
+    } catch (error) {
+      // ほかの端末から外されたか、ログアウトされたのかもしれない
+      if (error instanceof ApiError && error.code === 'unauthenticated') void host.lookQuietly();
+      throw error;
     }
   }
 
@@ -240,22 +264,14 @@ export function createKeyChanges(host: KeyChangesHost) {
     },
 
     /** 設定画面に出すもの。端末には置かない */
-    summary: async (): Promise<SecuritySummary & { passkeys: readonly PasskeySummary[] }> => {
-      try {
-        return await exclusive(async () => {
-          const account = host.account();
-          if (!account || !(await host.stillOpen(account.accountId))) {
-            throw new ApiError('unauthenticated');
-          }
-          const [{ passkeys }, security] = await Promise.all([api.passkeys(), api.security()]);
-          return { ...security, passkeys };
-        });
-      } catch (error) {
-        // ほかの端末から外されたか、ログアウトされたのかもしれない
-        if (error instanceof ApiError && error.code === 'unauthenticated') void host.lookQuietly();
-        throw error;
-      }
-    },
+    summary: (): Promise<SecuritySummary & { passkeys: readonly PasskeySummary[] }> =>
+      ask(async () => {
+        const [{ passkeys }, security] = await Promise.all([api.passkeys(), api.security()]);
+        return { ...security, passkeys };
+      }),
+
+    /** アカウントが切り離されていないか、作り直しを申し込まれていないか */
+    standing: (): Promise<AccountStanding> => ask(() => api.standing()),
   };
 }
 

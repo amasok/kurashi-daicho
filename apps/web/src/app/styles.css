@@ -488,6 +488,33 @@ footer.version {
   background: var(--line);
 }
 
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  list-style: none;
+}
+
+.checks li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.lost-key .heading {
+  font-size: 22px;
+}
+
+.lost-key h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
 .section {
   display: flex;
   flex-direction: column;
@@ -556,6 +583,14 @@ footer.version {
 .connection strong {
   display: block;
   font-size: 15px;
+}
+
+.connection a {
+  flex: none;
+  padding: 12px 0;
+  font-weight: 700;
+  color: inherit;
+  text-underline-offset: 4px;
 }
 
 .connection .button {

@@ -17,6 +17,7 @@ const ICONS = {
     </>
   ),
   add: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12l5 5 9-10" />,
   forward: <path d="M9 5l7 7-7 7" />,
   list: <path d="M5 6h14M5 12h14M5 18h14" />,
   settings: (

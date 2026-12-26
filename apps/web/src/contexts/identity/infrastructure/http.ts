@@ -12,6 +12,7 @@ const CODES: Partial<Record<string, ApiErrorCode>> = {
   proof_rejected: 'proof-rejected',
   passkey_rejected: 'passkey-rejected',
   already_registered: 'already-registered',
+  reset_refused: 'reset-refused',
 };
 
 export interface Http {

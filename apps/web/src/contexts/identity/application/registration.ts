@@ -14,16 +14,29 @@ import {
 import { type EmailAddress, FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
 import { createPersonalVault, type OpenedVault, type VaultKeyWrap } from '../../vault/index.ts';
 import { createDevice } from './device.ts';
-import type { NewDevice, RegistrationRequest, RememberedDevice } from './ports.ts';
+import type {
+  IdentityApi,
+  NewAccountRequest,
+  NewDevice,
+  RememberedDevice,
+  Session,
+} from './ports.ts';
+
+/** 新しいアカウントを作る理由 */
+export type RegistrationPurpose =
+  /** はじめての登録。アドレスは、コードで確かめたもの */
+  | { readonly kind: 'registration'; readonly email: EmailAddress }
+  /** 鍵をなくしたときの作り直し。アドレスは、前のアカウントのものをサーバーが使う */
+  | { readonly kind: 'reset'; readonly previousId: string };
 
 /**
- * 作りかけの登録。メモリだけに置く。
+ * 作りかけの登録か作り直し。メモリだけに置く。
  *
  * 一度送ったら、結果が分かるまで中身を変えない。サーバーは、前とまったく同じ内容のときだけ
  * 送り直しと見なす。新しい鍵を作ると、控えてもらった復旧キーと食い違う。
  */
 export class RegistrationDraft {
-  readonly email: EmailAddress;
+  readonly purpose: RegistrationPurpose;
   readonly accountId: string;
   readonly #registrationId = crypto.randomUUID();
   readonly #accountKey: AccountKey;
@@ -35,7 +48,7 @@ export class RegistrationDraft {
   #sent = false;
 
   private constructor(
-    email: EmailAddress,
+    purpose: RegistrationPurpose,
     accountId: string,
     accountKey: AccountKey,
     recoveryKey: RecoveryKey,
@@ -43,7 +56,7 @@ export class RegistrationDraft {
     recoveryKeyWrap: Bytes,
     vault: { wrapped: VaultKeyWrap; opened: OpenedVault },
   ) {
-    this.email = email;
+    this.purpose = purpose;
     this.accountId = accountId;
     this.#accountKey = accountKey;
     this.#recoveryKey = recoveryKey;
@@ -52,7 +65,7 @@ export class RegistrationDraft {
     this.#vault = vault;
   }
 
-  static async create(email: EmailAddress): Promise<RegistrationDraft> {
+  static async create(purpose: RegistrationPurpose): Promise<RegistrationDraft> {
     const accountId = crypto.randomUUID();
     const recoveryKey = generateRecoveryKey();
     const accountKey = generateAccountKey();
@@ -62,7 +75,7 @@ export class RegistrationDraft {
       accountKey,
     );
     return new RegistrationDraft(
-      email,
+      purpose,
       accountId,
       accountKey,
       recoveryKey,
@@ -101,19 +114,37 @@ export class RegistrationDraft {
     this.#device = remember ? await createDevice(this.accountId, this.vaults) : null;
   }
 
-  /** 送る内容を受け取る。何度でも同じものを返す */
-  send(): RegistrationRequest {
+  /** コードで入り直したセッションで、続きから始められるか */
+  continuesWith(session: Session, email: EmailAddress): boolean {
+    return this.purpose.kind === 'registration'
+      ? session.state === 'registration' && this.purpose.email === email
+      : session.state === 'key-pending' && session.accountId === this.purpose.previousId;
+  }
+
+  /** いまのセッションで送れるか。作り直しは、確定した後の送り直しも受け付けてもらえる */
+  canSendWith(session: Session | null): boolean {
+    if (this.purpose.kind === 'registration') return session?.state === 'registration';
+    return (
+      session?.state === 'key-pending' &&
+      [this.purpose.previousId, this.accountId].includes(session.accountId)
+    );
+  }
+
+  /** 何度でも同じ内容を送る */
+  send(api: IdentityApi): Promise<Session> {
     this.#sent = true;
     this.#recoveryKey.fill(0);
-    return {
+    const request: NewAccountRequest = {
       registrationId: this.#registrationId,
-      email: this.email,
       accountId: this.accountId,
       authKey: this.#authKey,
       recoveryKeyWrap: this.#recoveryKeyWrap,
       vault: this.#vault.wrapped,
       device: this.#device?.request ?? null,
     };
+    return this.purpose.kind === 'registration'
+      ? api.register({ ...request, email: this.purpose.email })
+      : api.confirmReset(request);
   }
 
   /** 続けてパスキーを作るときに渡す、AK の写し。使い終わったら、受け取った側が消す */

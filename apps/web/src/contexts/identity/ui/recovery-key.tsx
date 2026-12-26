@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { Identity } from '../application/identity.ts';
 import type { ScreenProps } from './entry.tsx';
 import {
+  BackBar,
   CharacterField,
   Heading,
   MainButton,
@@ -18,10 +19,11 @@ const stepsOf = ({ supportsPasskeys }: Identity) => (supportsPasskeys ? 3 : 2);
 export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recovery-key'>) {
   return (
     <>
+      {view.purpose === 'reset' && <ResetBar identity={identity} />}
       <Steps current={1} total={stepsOf(identity)} />
       <main className="column screen">
         <Heading>
-          復旧キーを
+          {view.purpose === 'reset' && '新しい'}復旧キーを
           <br />
           控えてください
         </Heading>
@@ -89,6 +91,10 @@ export function RecoveryKeyNote({ text }: { text: string }) {
   );
 }
 
+function ResetBar({ identity }: { identity: Identity }) {
+  return <BackBar title="作り直す" onBack={() => void identity.reset.leave()} />;
+}
+
 /** 控えたことを確かめて、登録する */
 export function RecoveryKeyCheckScreen({
   identity,
@@ -100,6 +106,7 @@ export function RecoveryKeyCheckScreen({
   const [remember, setRemember] = useState(true);
   return (
     <>
+      {view.purpose === 'reset' && <ResetBar identity={identity} />}
       <Steps current={2} total={stepsOf(identity)} />
       <main className="column screen">
         <Heading>
@@ -140,7 +147,9 @@ export function RecoveryKeyCheckScreen({
           <div className="stack push-down">
             {view.replacesOther && <ReplacesOther />}
             <ProblemText id={`${id}-problem`} problem={state.problem} />
-            <MainButton busy={state.busy}>登録する</MainButton>
+            <MainButton busy={state.busy}>
+              {view.purpose === 'reset' ? 'この復旧キーで作り直す' : '登録する'}
+            </MainButton>
           </div>
         </form>
       </main>
@@ -151,21 +160,23 @@ export function RecoveryKeyCheckScreen({
 /** 登録を送ったが、結果が分からない */
 export function RegistrationUnknownScreen({
   identity,
+  view,
   state,
 }: ScreenProps<'registration-unknown'>) {
+  const name = view.purpose === 'reset' ? '作り直し' : '登録';
   return (
     <main className="column screen">
       <Heading>
-        登録できたか
+        {view.purpose === 'reset' ? '作り直せたか' : '登録できたか'}
         <br />
         確かめられません
       </Heading>
       <p className="note">
         <strong>復旧キーを捨てないでください。</strong>
-        登録が済んでいれば、控えた復旧キーがそのまま使えます。
+        {name}が済んでいれば、控えた復旧キーがそのまま使えます。
       </p>
       <p className="text">
-        送った後に、返事が届きませんでした。電波を確かめて、もう一度送ってください。何度送っても、登録は
+        送った後に、返事が届きませんでした。電波を確かめて、もう一度送ってください。何度送っても、できるアカウントは
         1 つだけです。
       </p>
       <form
@@ -182,8 +193,24 @@ export function RegistrationUnknownScreen({
   );
 }
 
+const VOID = {
+  'registered-elsewhere': {
+    text: 'このメールアドレスは、ほかの端末かタブで登録が済んでいました。中身を開けるのは、そのとき控えた復旧キーだけです。',
+    note: 'いま控えたほうは捨て、登録したときのものを残してください。',
+  },
+  'reset-elsewhere': {
+    text: 'ほかの端末かタブで、先に作り直しが済んでいました。中身を開けるのは、そのとき控えた復旧キーだけです。',
+    note: 'いま控えたほうは捨て、作り直したときのものを残してください。',
+  },
+  'reset-refused': {
+    text: '作り直しの期限が過ぎたか、鍵を開ける端末が使われて申し込みが取り消されていました。アカウントは、前のまま変わっていません。',
+    note: 'いま控えたほうだけを捨ててください。前の復旧キーがあれば、そのまま使えます。',
+  },
+} as const;
+
 /** 控えてもらった復旧キーが、使えなくなった */
-export function RecoveryKeyVoidScreen({ identity, state }: ScreenProps<'recovery-key-void'>) {
+export function RecoveryKeyVoidScreen({ identity, view, state }: ScreenProps<'recovery-key-void'>) {
+  const { text, note } = VOID[view.reason];
   return (
     <main className="column screen">
       <Heading>
@@ -191,10 +218,8 @@ export function RecoveryKeyVoidScreen({ identity, state }: ScreenProps<'recovery
         <br />
         使えません
       </Heading>
-      <p className="text">
-        このメールアドレスは、ほかの端末かタブで登録が済んでいました。中身を開けるのは、そのとき控えた復旧キーだけです。
-      </p>
-      <p className="note">いま控えたほうは捨て、登録したときのものを残してください。</p>
+      <p className="text">{text}</p>
+      <p className="note">{note}</p>
       <form
         className="stack push-down"
         onSubmit={(event) => {

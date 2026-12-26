@@ -72,8 +72,11 @@ export async function requestReset(server: Server, sent: Sent, email = ALLOWED):
 
 export async function resetBody(): Promise<{ account: Account; body: ConfirmResetRequest }> {
   const account = await newAccount();
-  const { email: _, ...body } = account.request;
-  return { account, body };
+  const { registrationId, accountId, authKey, recoveryKeyWrap, vault, device } = account.request;
+  return {
+    account,
+    body: { registrationId, accountId, authKey, recoveryKeyWrap, vault, device },
+  };
 }
 
 /** 新しい鍵で確定する */

@@ -3,6 +3,7 @@ import type { IdentityState } from '../application/state.ts';
 import { CodeScreen } from './code.tsx';
 import { EntryScreen } from './entry.tsx';
 import { KeyUnlockScreen } from './key-unlock.tsx';
+import { LostKeyScreen } from './lost-key.tsx';
 import {
   NewRecoveryKeyCheckScreen,
   NewRecoveryKeyScreen,
@@ -37,6 +38,8 @@ export function IdentityScreens({ identity, state }: { identity: Identity; state
       return <RecoveryKeyVoidScreen identity={identity} view={view} state={state} />;
     case 'unlock':
       return <UnlockScreen identity={identity} view={view} state={state} />;
+    case 'lost-key':
+      return <LostKeyScreen identity={identity} view={view} state={state} />;
     case 'key-unlock':
       return <KeyUnlockScreen identity={identity} view={view} state={state} />;
     case 'new-recovery-key':

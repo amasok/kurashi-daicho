@@ -8,13 +8,15 @@ import {
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
 import { openVaults } from '../../vault/index.ts';
 import { accountKeyOpener } from './account-key.ts';
-import { createDevice, isRemoved, openedBy, openWithDevice } from './device.ts';
+import { createAccountReset } from './account-reset.ts';
+import { createDevice, deviceStatus, isRemoved, openedBy, openWithDevice } from './device.ts';
 import { createKeyChanges } from './key-changes.ts';
 import { PasskeySetup } from './passkey-setup.ts';
 import {
   ApiError,
   type IdentityPorts,
   type KeyPendingSession,
+  type OpenableAccount,
   type OpenSession,
   type PasskeySummary,
   type RememberedDevice,
@@ -262,12 +264,17 @@ export function createIdentity(ports: IdentityPorts) {
   ): Promise<Outcome> {
     const { accountId } = session;
     if (opened?.accountId !== accountId) opened = null;
-    const devices = devicesOf(stored, accountId);
     let deviceRemoved = false;
     let canUsePasskey: boolean;
+    let openable: OpenableAccount[];
     try {
-      for (const device of devices) {
-        if (await openWithDevice(api, device, session)) {
+      openable = await api.openableAccounts();
+      let selected = session;
+      // 作り直しで切り離されたほうを覚えている端末でも、そちらを署名で開く
+      const others = openable.map((other) => other.accountId).filter((id) => id !== accountId);
+      for (const device of [accountId, ...others].flatMap((id) => devicesOf(stored, id))) {
+        selected = await select(selected, device.accountId);
+        if (await openWithDevice(api, device, selected)) {
           await store.settle(device.deviceId);
           tabs.announce('signed-in');
           return { view: openView(device, 'online') };
@@ -278,11 +285,22 @@ export function createIdentity(ports: IdentityPorts) {
           deviceRemoved = true;
         }
       }
+      await select(selected, accountId);
       canUsePasskey = await opener.canUsePasskey();
     } catch (error) {
       return withoutServer(error, stored.current?.accountId === accountId ? stored.current : null);
     }
-    return { view: unlockView(accountId, stored, { deviceRemoved, canUsePasskey }) };
+    return { view: unlockView(accountId, stored, { deviceRemoved, canUsePasskey, openable }) };
+  }
+
+  /** 鍵を開く相手を、同じアドレスの別のアカウントに替える */
+  async function select(session: KeyPendingSession, accountId: string): Promise<KeyPendingSession> {
+    if (session.accountId === accountId) return session;
+    const selected = await api.selectAccount(accountId);
+    if (selected.state !== 'key-pending' || selected.accountId !== accountId) {
+      throw new ApiError('trouble');
+    }
+    return selected;
   }
 
   /** セッションがない。鍵を消すのは、サーバーが「外された」とはっきり答えたときだけ */
@@ -290,7 +308,10 @@ export function createIdentity(ports: IdentityPorts) {
     if (opened?.deviceId === null) return { view: openView(opened, 'signed-out') };
     const { current, candidate } = stored;
     if (current) {
-      if (!(await isRemoved(api, current))) return { view: openView(current, 'signed-out') };
+      const known = await deviceStatus(api, current);
+      if (known?.status !== 'removed') {
+        return { view: openView(current, 'signed-out', known?.standing) };
+      }
       await store.forget(current.deviceId);
       opened = null;
       // ほかのタブも、メモリの鍵を捨てる
@@ -343,18 +364,43 @@ export function createIdentity(ports: IdentityPorts) {
 
   async function afterCode(session: Session, email: EmailAddress): Promise<Outcome> {
     const stored = await loadDevices();
-    if (session.state !== 'registration') {
-      const superseded = draft?.email === email && draft.accountId !== session.accountId;
-      dropDraft();
-      // 続きは、読んでもらってから確かめ直して進める
-      if (superseded) return { view: { screen: 'recovery-key-void' } };
-      return arrive(session, stored);
+    // 作りかけがあれば続ける。控えてもらった復旧キーを、そのまま使えるようにするため
+    if (draft?.continuesWith(session, email)) {
+      return draft.sent ? submit(draft) : showDraft(draft);
     }
-    // 同じアドレスの作りかけがあれば続ける。控えてもらった復旧キーを、そのまま使えるようにするため
-    if (draft?.email !== email) dropDraft();
-    draft ??= await RegistrationDraft.create(email);
-    if (draft.sent) return submit(draft);
-    return { view: { screen: 'recovery-key', text: await draft.recoveryKeyText() } };
+    const superseded = draft && (await supersededBy(draft, session, email));
+    dropDraft();
+    // 続きは、読んでもらってから確かめ直して進める
+    if (superseded) return { view: { screen: 'recovery-key-void', reason: superseded } };
+    if (session.state !== 'registration') return arrive(session, stored);
+    return startDraft(await RegistrationDraft.create({ kind: 'registration', email }));
+  }
+
+  /** 控えてもらった復旧キーが、同じアドレスの別のアカウントのせいで使えなくなったか */
+  async function supersededBy(
+    { purpose, accountId }: RegistrationDraft,
+    session: Session,
+    email: EmailAddress,
+  ): Promise<'registered-elsewhere' | 'reset-elsewhere' | null> {
+    if (session.state === 'registration' || session.accountId === accountId) return null;
+    if (purpose.kind === 'registration') {
+      return purpose.email === email ? 'registered-elsewhere' : null;
+    }
+    const accounts = await api.openableAccounts();
+    return accounts.some((other) => other.accountId === purpose.previousId)
+      ? 'reset-elsewhere'
+      : null;
+  }
+
+  function startDraft(created: RegistrationDraft): Promise<Outcome> {
+    dropDraft();
+    draft = created;
+    return showDraft(created);
+  }
+
+  async function showDraft(current: RegistrationDraft): Promise<Outcome> {
+    const text = await current.recoveryKeyText();
+    return { view: { screen: 'recovery-key', purpose: current.purpose.kind, text } };
   }
 
   async function submit(current: RegistrationDraft): Promise<Outcome> {
@@ -365,22 +411,27 @@ export function createIdentity(ports: IdentityPorts) {
         // 前に送った分で登録でき、応答だけが届いていなかった
         return await finishRegistration(current, session);
       }
-      if (session?.state !== 'registration') return interrupted(current);
+      if (!current.canSendWith(session)) return interrupted(current);
       if (current.device) await saveCandidate(current.device);
-      return await finishRegistration(current, await api.register(current.send()));
+      return await finishRegistration(current, await current.send(api));
     } catch (error) {
       const problem = problemOf(error);
+      const purpose = current.purpose.kind;
       switch (problem) {
         case 'already-registered':
+        case 'reset-refused': {
           if (current.device) await store.forget(current.device.deviceId);
           dropDraft();
-          return { view: { screen: 'recovery-key-void' } };
+          const elsewhere = purpose === 'reset' ? 'reset-elsewhere' : 'registered-elsewhere';
+          const reason = problem === 'reset-refused' ? problem : elsewhere;
+          return { view: { screen: 'recovery-key-void', reason } };
+        }
         case 'unauthenticated':
         case 'forbidden':
           return interrupted(current);
         default:
           if (!current.sent) throw error;
-          return { view: { screen: 'registration-unknown' }, problem };
+          return { view: { screen: 'registration-unknown', purpose }, problem };
       }
     }
   }
@@ -499,7 +550,9 @@ export function createIdentity(ports: IdentityPorts) {
       const { passkeys } = await api.passkeyKeyWraps();
       const wrap = passkeys.find(({ id }) => id === passkeyId);
       const accountKey = wrap && (await openAccountKeyWithPrf(prf, session.accountId, wrap));
-      return accountKey ? await openWithAccountKey(session, accountKey, remember) : outcome;
+      return accountKey
+        ? await openWithAccountKey(session, accountKey, remember && view.canRemember)
+        : outcome;
     } catch (error) {
       // ログインはできているので、「鍵を開く」から続ける
       return { view, problem: problemOf(error) };
@@ -570,7 +623,7 @@ export function createIdentity(ports: IdentityPorts) {
       // 新しい復旧キーを送っている間は、どちらが有効かを伝えるまで画面を替えない
       if (keys.sending()) return;
       if (keys.pending() || PRIVATE_SCREENS.includes(screen)) leavePrivateScreen();
-    } else if (screen === 'open' || screen === 'unlock' || screen === 'unreachable') {
+    } else if (['open', 'unlock', 'lost-key', 'unreachable'].includes(screen)) {
       void lookQuietly();
     } else if (screen === 'entry' && draft === null) {
       void lookQuietly((view) => view.screen === 'open' && view.connection === 'online');
@@ -594,6 +647,14 @@ export function createIdentity(ports: IdentityPorts) {
     account: () => opened,
     startPasskeySetup: (accountId, accountKey) => startSetup(accountId, accountKey, 'settings'),
   });
+  const reset = createAccountReset({
+    api,
+    act,
+    look,
+    startDraft,
+    dropDraft,
+    view: () => state.view,
+  });
   tabs.listen(onTabMessage);
 
   return {
@@ -607,6 +668,9 @@ export function createIdentity(ports: IdentityPorts) {
 
     /** 設定の「ログインと鍵」からの、鍵の変更 */
     keys,
+
+    /** 鍵をすべてなくしたときの、作り直し */
+    reset,
 
     /** 本人が画面に触った。「使わないときは鍵を閉じる」の時間を、数え直す */
     async used(): Promise<void> {
@@ -703,15 +767,15 @@ export function createIdentity(ports: IdentityPorts) {
 
     recoveryKeySaved: (): Promise<void> =>
       act(async () => {
+        if (!draft) return look();
         const { current } = await store.load();
-        return { view: { screen: 'recovery-key-check', replacesOther: current !== null } };
+        const replacesOther = current !== null;
+        const purpose = draft.purpose.kind;
+        return { view: { screen: 'recovery-key-check', purpose, replacesOther } };
       }),
 
     showRecoveryKey: (): Promise<void> =>
-      act(async () => {
-        if (!draft || draft.sent) return { view: state.view };
-        return { view: { screen: 'recovery-key', text: await draft.recoveryKeyText() } };
-      }),
+      act(async () => (!draft || draft.sent ? { view: state.view } : showDraft(draft))),
 
     /** 控えた復旧キーの最後の 4 文字を確かめて、登録する */
     register: (ending: string, remember: boolean): Promise<void> =>
@@ -756,6 +820,10 @@ export function createIdentity(ports: IdentityPorts) {
         }
       });
     },
+
+    /** 「鍵を開く」画面で、同じアドレスの別のアカウントを選ぶ */
+    selectAccount: (accountId: string): Promise<void> =>
+      act(async () => arrive(await api.selectAccount(accountId), await loadDevices())),
 
     unlockWithRecoveryKey(text: string, remember: boolean): Promise<void> {
       const { view } = state;
