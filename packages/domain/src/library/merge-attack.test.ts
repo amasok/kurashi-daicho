@@ -172,46 +172,53 @@ function lost(versions: Record<'base' | Side, Loose>, result: Loose): string[] {
 const SEEDS = 20_000;
 
 describe('乱数で作った 3 つの記録をまとめる', () => {
-  it('片方だけの変更が残り、読める形になり、入れ替えても同じ結論になる', () => {
-    const seen = { merged: 0, conflicted: 0, 'update-required': 0 };
-    for (let seed = 1; seed <= SEEDS; seed += 1) {
-      const next = random(seed);
-      const base = baseProduct(next);
-      const versions = { base, mine: edit(next, base, 2000), theirs: edit(next, base, 3000) };
-      const swapped = { base, mine: versions.theirs, theirs: versions.mine };
-      const first = run(versions);
-      const reverse = run(swapped);
-      seen[first.status] += 1;
-      expect(reverse.status, `seed ${String(seed)}`).toBe(first.status);
+  // CI では 5 秒ほどかかる
+  it(
+    '片方だけの変更が残り、読める形になり、入れ替えても同じ結論になる',
+    { timeout: 60_000 },
+    () => {
+      const seen = { merged: 0, conflicted: 0, 'update-required': 0 };
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        const next = random(seed);
+        const base = baseProduct(next);
+        const versions = { base, mine: edit(next, base, 2000), theirs: edit(next, base, 3000) };
+        const swapped = { base, mine: versions.theirs, theirs: versions.mine };
+        const first = run(versions);
+        const reverse = run(swapped);
+        seen[first.status] += 1;
+        expect(reverse.status, `seed ${String(seed)}`).toBe(first.status);
 
-      const conflicts: readonly Conflict[] = first.status === 'conflicted' ? first.conflicts : [];
-      if (reverse.status === 'conflicted') {
-        expect(reverse.conflicts.map((c) => c.key).sort(), `seed ${String(seed)}`).toEqual(
-          conflicts.map((c) => c.key).sort(),
+        const conflicts: readonly Conflict[] = first.status === 'conflicted' ? first.conflicts : [];
+        if (reverse.status === 'conflicted') {
+          expect(reverse.conflicts.map((c) => c.key).sort(), `seed ${String(seed)}`).toEqual(
+            conflicts.map((c) => c.key).sort(),
+          );
+        }
+        const choices: Record<string, Side> = {};
+        for (const { key } of conflicts) choices[key] = next(2) ? 'mine' : 'theirs';
+        const done = run(versions, choices);
+        const doneReverse = run(
+          swapped,
+          Object.fromEntries(Object.entries(choices).map(([key, side]) => [key, other(side)])),
+        );
+        if (first.status === 'update-required') continue;
+        if (done.status !== 'merged' || doneReverse.status !== 'merged') {
+          expect.fail(`seed ${String(seed)}: ${done.status} / ${doneReverse.status}`);
+        }
+        expect(parseProduct(JSON.stringify(done.product)), `seed ${String(seed)}`).toEqual({
+          status: 'editable',
+          product: done.product,
+        });
+        expect(unordered(doneReverse.product), `seed ${String(seed)}`).toEqual(
+          unordered(done.product),
+        );
+        // 消す側を選んだときも、選ばなくてよい項目の変更は残る
+        expect(lost(versions, done.product as unknown as Loose), `seed ${String(seed)}`).toEqual(
+          [],
         );
       }
-      const choices: Record<string, Side> = {};
-      for (const { key } of conflicts) choices[key] = next(2) ? 'mine' : 'theirs';
-      const done = run(versions, choices);
-      const doneReverse = run(
-        swapped,
-        Object.fromEntries(Object.entries(choices).map(([key, side]) => [key, other(side)])),
-      );
-      if (first.status === 'update-required') continue;
-      if (done.status !== 'merged' || doneReverse.status !== 'merged') {
-        expect.fail(`seed ${String(seed)}: ${done.status} / ${doneReverse.status}`);
-      }
-      expect(parseProduct(JSON.stringify(done.product)), `seed ${String(seed)}`).toEqual({
-        status: 'editable',
-        product: done.product,
-      });
-      expect(unordered(doneReverse.product), `seed ${String(seed)}`).toEqual(
-        unordered(done.product),
-      );
-      // 消す側を選んだときも、選ばなくてよい項目の変更は残る
-      expect(lost(versions, done.product as unknown as Loose), `seed ${String(seed)}`).toEqual([]);
-    }
-    // どの分かれ道も通っていること
-    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(SEEDS / 100);
-  });
+      // どの分かれ道も通っていること
+      for (const count of Object.values(seen)) expect(count).toBeGreaterThan(SEEDS / 100);
+    },
+  );
 });
