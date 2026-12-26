@@ -1,0 +1,21 @@
+node_modules
+dist
+.wrangler
+.worktrees
+coverage
+
+# 秘密の値
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Terraform (infra/)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl
+*_override.tf
+crash.log
