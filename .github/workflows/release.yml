@@ -83,10 +83,21 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run build
-      # 秘密の値は、出す手順にだけ渡す
+      # 秘密の値は、要る手順にだけ渡す
+      - name: Write the deploy config
+        run: node tools/deploy/write-config.ts
+        env:
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      # 新しい表は、前の版のコードでも動く形にしてある (docs/release.md)。先に流してから出す
+      - name: Migrate the database
+        working-directory: apps/worker
+        run: npx --no-install wrangler d1 migrations apply DB --remote --config wrangler.deploy.json --env "$DEPLOY_ENVIRONMENT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy
         working-directory: apps/worker
-        run: npx --no-install wrangler deploy --env "$DEPLOY_ENVIRONMENT" --var "APP_VERSION:$APP_VERSION"
+        run: npx --no-install wrangler deploy --config wrangler.deploy.json --env "$DEPLOY_ENVIRONMENT" --var "APP_VERSION:$APP_VERSION"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

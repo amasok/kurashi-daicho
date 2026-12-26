@@ -21,6 +21,7 @@ backend.hcl
 crash.log
 
 # 道具が作るもの
+wrangler.deploy.json
 worker-configuration.d.ts
 *.tsbuildinfo
 playwright-report
