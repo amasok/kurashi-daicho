@@ -1,6 +1,6 @@
 # 設計
 
-2026-12-26 時点の方針。コードの分け方は [architecture.md](architecture.md)、段階 2 の詳しい設計は [stage-2.md](stage-2.md)、開発とリリースの進め方は [release.md](release.md)。
+2026-12-26 時点の方針。コードの分け方は [architecture.md](architecture.md)、段階 2 の詳しい設計は [stage-2.md](stage-2.md)、写真と PDF の守りは [file-security.md](file-security.md)、開発とリリースの進め方は [release.md](release.md)。
 
 ## 決めたこと
 
