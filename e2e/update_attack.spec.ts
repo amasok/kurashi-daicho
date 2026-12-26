@@ -83,6 +83,8 @@ test.afterEach(async () => {
 async function open(page: Page) {
   await page.goto(origin);
   await page.evaluate(() => navigator.serviceWorker.ready);
+  // 読み直して Service Worker の下に置く。置かないと、新しい版は待たずに切り替わる
+  await page.reload();
   await expect(page.getByText('版 v1')).toBeVisible();
 }
 

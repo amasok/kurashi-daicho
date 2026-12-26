@@ -88,6 +88,8 @@ test('使っている間に出た版は知らせ、押すと切り替わる', as
 test('知らせを押さなくても、次に開いたときには新しい版になる', async ({ context, page }) => {
   await page.goto(origin);
   await page.evaluate(() => navigator.serviceWorker.ready);
+  // 読み直して Service Worker の下に置く。置かないと、新しい版は待たずに切り替わる
+  await page.reload();
   current = 'v2';
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByText('新しい版があります')).toBeVisible();
