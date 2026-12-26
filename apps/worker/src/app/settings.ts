@@ -1,5 +1,5 @@
 import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
-import type { EmailLimits } from '../contexts/identity/application/ports.ts';
+import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
 import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
@@ -26,6 +26,13 @@ export function readEmailLimits(env: Env): EmailLimits {
     perMonth: readLimit('EMAIL_MONTHLY_LIMIT', env.EMAIL_MONTHLY_LIMIT),
     noticesPerDay: readLimit('EMAIL_NOTICE_DAILY_LIMIT', env.EMAIL_NOTICE_DAILY_LIMIT),
     noticesPerMonth: readLimit('EMAIL_NOTICE_MONTHLY_LIMIT', env.EMAIL_NOTICE_MONTHLY_LIMIT),
+  };
+}
+
+export function readAnonymousWriteLimits(env: Env): AnonymousWriteLimits {
+  return {
+    'email-code': readLimit('ANONYMOUS_CODE_DAILY_LIMIT', env.ANONYMOUS_CODE_DAILY_LIMIT),
+    challenge: readLimit('ANONYMOUS_CHALLENGE_DAILY_LIMIT', env.ANONYMOUS_CHALLENGE_DAILY_LIMIT),
   };
 }
 

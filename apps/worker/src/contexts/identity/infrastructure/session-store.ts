@@ -96,7 +96,7 @@ export function sessionStore(d1: D1Database): SessionStore {
       const openSession = db
         .insert(sessions)
         .select(
-          sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${accountId}, NULL, ${session.deviceId}, ${session.expiresAt}, ${sessions.passkeyId} ${from} WHERE ${and(mayOpen, usableDevice ?? undefined)}`,
+          sql`SELECT ${session.tokenHash}, ${session.id}, ${session.state}, ${accountId}, NULL, ${session.deviceId}, ${session.expiresAt}, ${sessions.passkeyId}, ${sessions.emailVerifiedAt} ${from} WHERE ${and(mayOpen, usableDevice ?? undefined)}`,
         )
         .returning({ id: sessions.id });
       // 開いたときだけ、鍵待ちのセッションを消す
@@ -209,18 +209,16 @@ export function challengeStore(d1: D1Database): ChallengeStore {
 }
 
 function toSession(row: typeof sessions.$inferSelect): Session | undefined {
-  const { id, tokenHash, expiresAt, accountId, emailHmac, deviceId } = row;
+  const { id, tokenHash, expiresAt, accountId, emailHmac, deviceId, emailVerifiedAt } = row;
   const base = { id, tokenHash, expiresAt };
+  const verifiedBy = row.passkeyId === null ? 'email-code' : 'passkey';
   if (row.state === 'registration') {
-    return emailHmac === null ? undefined : { ...base, state: row.state, emailHmac };
+    return emailHmac === null
+      ? undefined
+      : { ...base, state: row.state, emailHmac, emailVerifiedAt };
   }
   if (accountId === null) return undefined;
   return row.state === 'open'
-    ? { ...base, state: row.state, accountId, deviceId }
-    : {
-        ...base,
-        state: row.state,
-        accountId,
-        verifiedBy: row.passkeyId === null ? 'email-code' : 'passkey',
-      };
+    ? { ...base, state: row.state, accountId, deviceId, verifiedBy, emailVerifiedAt }
+    : { ...base, state: row.state, accountId, verifiedBy, emailVerifiedAt };
 }

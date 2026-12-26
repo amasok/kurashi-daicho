@@ -18,6 +18,8 @@ export const errorResponseSchema = z.strictObject({
     'payload_too_large',
     'unsupported_media_type',
     'too_many_requests',
+    // アプリ全体で、1 日に受け付ける数に達した。UTC の次の日まで断る
+    'daily_limit_reached',
     'not_found',
     // セッションがない・切れた。端末のデータは消さない
     'unauthenticated',

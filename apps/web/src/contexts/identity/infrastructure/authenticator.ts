@@ -18,12 +18,16 @@ const TIMEOUT = 3 * 60_000;
  *
  * 応答に入っている PRF の結果は、鍵そのものと同じ重さがある。応答をまるごと返さず、
  * サーバーに送る項目だけを選んで、PRF の出力と分ける。
+ *
+ * rp.id はサーバーから届く。親のドメインなどに替えられていても、ブラウザは断らないことがあるので、
+ * いま開いているホスト名と同じでなければ、認証器を呼ばない。
  */
 export function browserAuthenticator(): Authenticator {
   return {
     supported: browserSupportsWebAuthn(),
 
     async create({ challenge, rpId, accountId, name, registeredIds }) {
+      requireOwnHost(rpId);
       const { id, response, authenticatorAttachment, clientExtensionResults } = await attempt(() =>
         startRegistration({
           optionsJSON: {
@@ -59,6 +63,7 @@ export function browserAuthenticator(): Authenticator {
     },
 
     async get({ challenge, rpId, ids }) {
+      requireOwnHost(rpId);
       const { id, response, clientExtensionResults } = await attempt(() =>
         startAuthentication({
           optionsJSON: {
@@ -79,12 +84,19 @@ export function browserAuthenticator(): Authenticator {
     },
 
     forgetUnknown(rpId, id) {
+      if (!isOwnHost(rpId)) return;
       // 片付けの合図は、届かなくても困らない
       sendSignal({ signalName: 'unknownCredential', rpID: rpId, credentialID: id }).catch(
         () => undefined,
       );
     },
   };
+}
+
+const isOwnHost = (rpId: string) => rpId === location.hostname;
+
+function requireOwnHost(rpId: string): void {
+  if (!isOwnHost(rpId)) throw new PasskeyError('passkey-failed');
 }
 
 const utf8 = (text: string) => new TextEncoder().encode(text);

@@ -281,6 +281,45 @@ describe('切り離したアカウント', () => {
   });
 });
 
+it('パスキーで入っていたら、付け戻す前に、メールのコードで入り直してもらう', async () => {
+  const server = new FakeServer();
+  const browser = new FakeBrowser(server, new FakeAuthenticator());
+  const owner = await browser.open();
+  await enter(owner);
+  const { text: recoveryKey } = viewOf(owner, 'recovery-key');
+  await owner.recoveryKeySaved();
+  await owner.register(recoveryKey.slice(-4), true);
+  await owner.createPasskey();
+  const { accountId } = viewOf(owner, 'open').account;
+  server.session = null;
+  const other = await new FakeBrowser(server).open();
+  await enter(other);
+  await other.register((await begin({ server, identity: other })).slice(-4), true);
+  viewOf(other, 'open');
+  server.session = null;
+
+  await owner.wake();
+  owner.signIn();
+  await owner.logInWithPasskey(true);
+  expect(viewOf(owner, 'open').account.accountId).toBe(accountId);
+  await owner.keys.start({ kind: 'restore-account' });
+  viewOf(owner, 'restore-by-email');
+  await owner.keys.leave();
+  viewOf(owner, 'open');
+  await owner.keys.start({ kind: 'restore-account' });
+  owner.signIn();
+  expect(viewOf(owner, 'entry').canReturn).toBe(true);
+
+  // 覚えた端末の鍵は消えていないので、コードだけで同じアカウントに戻れる
+  await enter(owner);
+  expect(viewOf(owner, 'open').account.accountId).toBe(accountId);
+  await owner.keys.start({ kind: 'restore-account' });
+  viewOf(owner, 'key-unlock');
+  await owner.keys.open('passkey');
+  expect(owner.state().notice).toBe('account-restored');
+  expect(server.accounts.get(HANAKO)?.id).toBe(accountId);
+});
+
 it('パスキーで入っていたら、コードで入り直してから申し込む', async () => {
   const authenticator = new FakeAuthenticator();
   // PRF が使えないので、入れても鍵は開けない
@@ -300,4 +339,34 @@ it('パスキーで入っていたら、コードで入り直してから申し�
   expect(viewOf(identity, 'lost-key').reset.phase).toBe('email-code-required');
   await identity.leaveUnlock();
   viewOf(identity, 'entry');
+});
+
+it('作り直される前からログインしていたら、付け戻す前に、メールのコードで入り直してもらう', async () => {
+  const server = new FakeServer();
+  const owner = await new FakeBrowser(server).open();
+  await enter(owner);
+  const { text: recoveryKey } = viewOf(owner, 'recovery-key');
+  await owner.recoveryKeySaved();
+  await owner.register(recoveryKey.slice(-4), true);
+  const { accountId } = viewOf(owner, 'open').account;
+  const before = { session: server.session, emailVerifiedAt: server.emailVerifiedAt };
+
+  // ほかの端末で作り直された。こちらのログインは続いている
+  server.session = null;
+  const other = await new FakeBrowser(server).open();
+  await enter(other);
+  await other.register((await begin({ server, identity: other })).slice(-4), true);
+  viewOf(other, 'open');
+  Object.assign(server, before);
+
+  await owner.wake();
+  await owner.keys.start({ kind: 'restore-account' });
+  viewOf(owner, 'restore-by-email');
+  owner.signIn();
+  await enter(owner);
+  expect(viewOf(owner, 'open').account.accountId).toBe(accountId);
+  await owner.keys.start({ kind: 'restore-account' });
+  await owner.keys.open({ recoveryKey });
+  expect(owner.state().notice).toBe('account-restored');
+  expect(server.accounts.get(HANAKO)?.id).toBe(accountId);
 });

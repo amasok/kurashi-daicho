@@ -1,9 +1,27 @@
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { withDatabaseId } from './config.ts';
+import { parseJsonc, withDatabaseId } from './config.ts';
 
 const jsonc = readFileSync(new URL('../../apps/worker/wrangler.jsonc', import.meta.url), 'utf8');
 const ID = '00000000-1111-2222-3333-444444444444';
+
+describe('JSONC を読む', () => {
+  it('wrangler.jsonc を、TypeScript の読み方と同じに読む', () => {
+    const { config } = ts.parseConfigFileTextToJson('wrangler.jsonc', jsonc) as { config: unknown };
+    expect(parseJsonc(jsonc)).toEqual(config);
+  });
+
+  it('文字列の中の // と /* とカンマは残す', () => {
+    const text = String.raw`{ /* a */ "url": "https://a/*b*/", // "c"
+      "quote": "\"// ,]", "list": [1, 2, /* d */ ], }`;
+    expect(parseJsonc(text)).toEqual({ url: 'https://a/*b*/', quote: '"// ,]', list: [1, 2] });
+  });
+
+  it('読めなければ、中身を出さずに断る', () => {
+    expect(() => parseJsonc('{ "secret" ')).toThrow(/^wrangler\.jsonc を読めません$/);
+  });
+});
 
 describe('デプロイの設定', () => {
   it.each(['development', 'production'])('%s の D1 にだけ ID を足す', (environment) => {
@@ -45,6 +63,20 @@ describe('デプロイの設定', () => {
     // コードと、別に取っておく知らせの分を足す
     expect(total('EMAIL_DAILY_LIMIT') + total('EMAIL_NOTICE_DAILY_LIMIT')).toBeLessThan(100);
     expect(total('EMAIL_MONTHLY_LIMIT') + total('EMAIL_NOTICE_MONTHLY_LIMIT')).toBeLessThan(3000);
+  });
+
+  it('だれでも書ける API が 1 日に書く行は、2 つの環境を足しても D1 の無料の枠 (10 万行) の 1 割に収まる', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    // 1 回で書く行の数は apps/worker/test/anonymous-limit.test.ts で測る
+    const rows = Object.values(env).map(
+      ({ vars }) =>
+        Number(vars.ANONYMOUS_CODE_DAILY_LIMIT) * 20 +
+        Number(vars.ANONYMOUS_CHALLENGE_DAILY_LIMIT) * 3,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(10_000);
   });
 
   // 変えると、作ったパスキーがすべて使えなくなる

@@ -72,9 +72,9 @@ describe('制約', () => {
   ])('状態と持ち主が合わないセッション (%s) は置けない', async (values) => {
     await account();
     await run("INSERT INTO devices VALUES ('d', 'a', 'p', 'mac', 0, 0, NULL)");
-    await expect(run(`INSERT INTO sessions VALUES ('t', 'i', ${values}, 1, NULL)`)).rejects.toThrow(
-      /constraint/i,
-    );
+    await expect(
+      run(`INSERT INTO sessions VALUES ('t', 'i', ${values}, 1, NULL, NULL)`),
+    ).rejects.toThrow(/constraint/i);
   });
 
   it.each([
@@ -94,7 +94,7 @@ describe('制約', () => {
     "INSERT INTO challenges VALUES ('v', 'passkey-login', 's', 1)",
     "INSERT INTO passkeys VALUES ('p', 'missing', 'k', 0, 'mac', NULL, 0)",
     "INSERT INTO passkeys VALUES ('p', 'a', 'k', -1, 'mac', NULL, 0)",
-    "INSERT INTO sessions VALUES ('t', 'i', 'open', 'a', NULL, NULL, 1, 'missing')",
+    "INSERT INTO sessions VALUES ('t', 'i', 'open', 'a', NULL, NULL, 1, 'missing', NULL)",
     "INSERT INTO notices VALUES ('n', 'missing', 'passkey-added', 0, 1)",
     "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",

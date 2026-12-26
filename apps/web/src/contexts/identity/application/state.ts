@@ -131,6 +131,8 @@ export type View =
       readonly change: KeyChange;
       readonly canUsePasskey: boolean;
     }
+  /** パスキーで入っているので、付け戻す前に、メールのコードで入り直してもらう */
+  | { readonly screen: 'restore-by-email' }
   /** 作り直した復旧キーを控えてもらう。まだ替わっていない */
   | { readonly screen: 'new-recovery-key'; readonly text: string }
   | { readonly screen: 'new-recovery-key-check' }
@@ -202,6 +204,7 @@ export const PRIVATE_SCREENS: readonly View['screen'][] = [
   'unlock',
   'lost-key',
   'key-unlock',
+  'restore-by-email',
   'new-recovery-key',
   'new-recovery-key-check',
   'passkey-setup',

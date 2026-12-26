@@ -46,12 +46,16 @@ export async function createPersonalVault(
   }
 }
 
-/** 自分が開ける保管庫を、すべて開く。1 つでも開けなければ失敗にする */
+/**
+ * 自分が開ける保管庫を、すべて開く。1 つでも開けなければ失敗にする。保管庫は登録のときに必ず作るので、
+ * 包みが 1 つもない応答も失敗にする。空のまま進むと、端末にある鍵を、空のものに置き換えてしまう
+ */
 export async function openVaults(
   accountId: string,
   accountKey: AccountKey,
   wraps: readonly VaultKeyWrap[],
 ): Promise<OpenedVault[]> {
+  if (wraps.length === 0) throw new Error('no vault key wraps');
   const wrappingKey = await wrappingKeyFromAccountKey(accountKey);
   return Promise.all(
     wraps.map(async ({ id, keyVersion, wrap }) => {

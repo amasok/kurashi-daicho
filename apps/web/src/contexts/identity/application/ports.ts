@@ -6,6 +6,8 @@ export type ApiErrorCode =
   /** 届かなかったか、応答が返らなかった。サーバーで済んでいるかは分からない */
   | 'unreachable'
   | 'too-many-requests'
+  /** アプリ全体で、1 日に受け付ける数に達した。UTC の次の日まで断られる */
+  | 'daily-limit'
   /** ログインの機能が切になっている */
   | 'closed'
   /** セッションがない・切れた。端末のデータは消さない */
@@ -205,7 +207,9 @@ export interface IdentityApi {
   replaceRecoveryKey(authKey: AuthKey, version: number, wrap: Bytes): Promise<void>;
   removeDevice(authKey: AuthKey, id: string): Promise<void>;
   endOtherSessions(authKey: AuthKey): Promise<void>;
-  /** 作り直しで切り離されたアカウントに、アドレスを付け戻す */
+  /** 付け戻す前に、メールのコードで入り直すことが要るか。パスキーで入っていると要る */
+  restoreNeedsEmailCode(): Promise<boolean>;
+  /** 作り直しで切り離されたアカウントに、アドレスを付け戻す。メールのコードで入ったときだけできる */
   restoreAccount(authKey: AuthKey): Promise<void>;
   security(): Promise<SecuritySummary>;
   passkeyLoginChallenge(): Promise<PasskeyChallenge>;

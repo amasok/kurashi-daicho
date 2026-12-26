@@ -9,7 +9,7 @@ export function standingMessage({ detached, reset }: AccountStanding): ReactNode
       <>
         <strong>このアカウントは切り離されています</strong>
         {dateOf(detached.deletedAt)}に消えます
-        {detached.reason === 'reset' && '。復旧キーかパスキーがあれば、元に戻せます'}
+        {detached.reason === 'reset' && '。鍵を開けば、元に戻せます'}
       </>
     );
   }
@@ -51,7 +51,7 @@ export function StandingSection({
           <p className="text">
             このメールアドレスのアカウントは、新しく作り直されました。こちらは{' '}
             {dateOf(detached.deletedAt)}
-            に消えます。それまでは、復旧キーかパスキーがあれば、元に戻せます。
+            に消えます。それまでは、メールのコードでログインし直し、復旧キーかパスキーで鍵を開けば、元に戻せます。
           </p>
           <button
             type="button"

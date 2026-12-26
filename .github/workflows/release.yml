@@ -56,8 +56,35 @@ jobs:
             echo "version=$GITHUB_REF_NAME"
           } >> "$GITHUB_OUTPUT"
 
-  deploy:
+  # 画面の build は依存のパッケージを多く動かすので、秘密の値を渡すジョブと分ける
+  build:
     needs: [ci, target]
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+        env:
+          APP_VERSION: ${{ needs.target.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: apps/web/dist
+          if-no-files-found: error
+          overwrite: true
+          # 本番の承認を待てる長さ (30 日) に合わせる
+          retention-days: 30
+
+  deploy:
+    needs: [target, build]
     # 秘密の値を置くまでは動かさない。置いたら、リポジトリの変数を true にする
     if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
@@ -81,8 +108,12 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - run: npm ci
-      - run: npm run build
+      # Worker のパッケージと wrangler (と、それらが指すもの) だけを入れる
+      - run: npm ci --workspace @torisetsu/worker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: apps/web/dist
       # 秘密の値は、要る手順にだけ渡す
       - name: Write the deploy config
         run: node tools/deploy/write-config.ts

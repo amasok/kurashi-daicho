@@ -55,3 +55,8 @@ export function sendAfterResponse<E extends IdentityEnv>(
 export function refuseSession<E extends IdentityEnv>(c: Context<E>) {
   return c.var.session === undefined ? fail(c, 401, 'unauthenticated') : fail(c, 403, 'forbidden');
 }
+
+/** だれでも書ける API の、1 日の数に達した。だれの要求でも同じ応答にする */
+export function refuseForToday<E extends IdentityEnv>(c: Context<E>) {
+  return fail(c, 429, 'daily_limit_reached');
+}

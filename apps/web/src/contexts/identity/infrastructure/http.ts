@@ -5,6 +5,7 @@ const TIMEOUT = 15_000;
 
 const CODES: Partial<Record<string, ApiErrorCode>> = {
   too_many_requests: 'too-many-requests',
+  daily_limit_reached: 'daily-limit',
   not_found: 'closed',
   unauthenticated: 'unauthenticated',
   forbidden: 'forbidden',

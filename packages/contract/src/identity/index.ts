@@ -139,6 +139,10 @@ export const accountStandingSchema = z.strictObject({
 });
 export type AccountStandingResponse = z.infer<typeof accountStandingSchema>;
 
+/** 付け戻すのに、メールのコードで入り直すことが要るか。パスキーで入ったセッションでは要る */
+export const restoreStatusResponseSchema = z.strictObject({ emailCodeRequired: z.boolean() });
+export type RestoreStatusResponse = z.infer<typeof restoreStatusResponseSchema>;
+
 export const restoreAccountRequestSchema = z.strictObject({ authKey: authKeySchema });
 export type RestoreAccountRequest = z.infer<typeof restoreAccountRequestSchema>;
 
