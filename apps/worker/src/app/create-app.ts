@@ -9,17 +9,18 @@ import { authenticate } from '../contexts/identity/application/session.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
 import { type IdentityVariables, sendAfterResponse } from '../contexts/identity/http/env.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
+import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/routes.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
-import { identityDependencies } from './dependencies.ts';
+import { identityDependencies, libraryDependencies } from './dependencies.ts';
 import { limitBody, limitRate, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
 import { confirmReset, register } from './registration.ts';
 
 interface AppEnv {
   Bindings: Env;
-  Variables: IdentityVariables & VaultVariables;
+  Variables: IdentityVariables & VaultVariables & LibraryVariables;
 }
 
 /** @param now いまの時刻。テストで進めるために受け取る */
@@ -52,6 +53,12 @@ export function createApp(now: () => number = Date.now) {
     return next();
   });
 
+  const wireLibrary = defineMiddleware<AppEnv>(async (c, next) => {
+    if (c.env.LIBRARY_ENABLED !== 'true') return c.notFound();
+    c.set('library', libraryDependencies(c.env, now));
+    return next();
+  });
+
   // だれでも行を書ける API は、少なめにする。アプリ全体の 1 日の数は、AnonymousWrites が数える
   for (const path of [
     '/api/identity/email-codes',
@@ -68,8 +75,10 @@ export function createApp(now: () => number = Date.now) {
   ]) {
     app.use(path, limitRate('API_LIMITER'), wire);
   }
+  app.use('/api/library/*', limitRate('LIBRARY_LIMITER'), wireLibrary, wire);
   app.route('/api/identity', identityRoutes());
   app.route('/api/vault', vaultRoutes());
+  app.route('/api/library', libraryRoutes());
   app.post('/api/registration', register);
   app.post('/api/registration/reset', confirmReset);
 

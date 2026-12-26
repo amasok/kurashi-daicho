@@ -34,6 +34,16 @@ export const errorResponseSchema = z.strictObject({
     'already_registered',
     // 作り直しを申し込めない・確定できない。待つ間・取り消した・期限切れなど
     'reset_refused',
+    // 元にした版が、いまの版ではない。完全に消した製品への書き込みも同じ
+    'version_conflict',
+    // 端末の知っている世代が違う。はじめから受け取り直す
+    'generation_changed',
+    // 記録を暗号化した鍵が、保管庫のいまの鍵ではない
+    'vault_key_changed',
+    // 保管庫の製品の数が上限に達した
+    'product_limit_reached',
+    // 記録の合計が、1 人か全体の上限に達した。消すときに、記録を 1 KiB より大きくしたときも返す
+    'record_storage_full',
     'internal_error',
   ]),
 });

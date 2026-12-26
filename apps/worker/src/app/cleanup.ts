@@ -1,12 +1,17 @@
 import { drizzle } from 'drizzle-orm/d1';
 import { deleteDetachedAccounts } from '../contexts/identity/infrastructure/cleanup.ts';
+import { deleteUsage } from '../contexts/library/infrastructure/cleanup.ts';
 import { deletePersonalVaults } from '../contexts/vault/infrastructure/vault-store.ts';
 
 /**
- * 切り離して 30 日たったアカウントを、保管庫ごと消す。identity と vault のどちらかだけが
- * 残らないように、2 つのコンテキストの文をここで 1 つの batch にする (docs/architecture.md)。
+ * 切り離して 30 日たったアカウントを、保管庫と記録ごと消す。どれかだけが残ったり、
+ * 記録の使用量がずれたりしないように、3 つのコンテキストの文をここで 1 つの batch にする (docs/architecture.md)。
  */
 export async function deleteOldAccounts(d1: D1Database, now: number): Promise<void> {
   const { accountIds, remove } = deleteDetachedAccounts(d1, now);
-  await drizzle(d1).batch([deletePersonalVaults(d1, accountIds), remove]);
+  await drizzle(d1).batch([
+    ...deleteUsage(d1, accountIds),
+    deletePersonalVaults(d1, accountIds),
+    remove,
+  ]);
 }

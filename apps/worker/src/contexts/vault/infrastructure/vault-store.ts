@@ -28,6 +28,15 @@ export function vaultStore(d1: D1Database): VaultStore {
   };
 }
 
+/**
+ * ほかのコンテキストの文に入れる、アカウントが保管庫を開ける条件。app/ が渡す
+ * @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる
+ */
+export function vaultOpenable(accountId: string, vaultId: string, keyVersion?: number): SQL {
+  const current = keyVersion === undefined ? sql`` : sql` AND ${vaults.keyVersion} = ${keyVersion}`;
+  return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} JOIN ${vaults} ON ${vaults.id} = ${vaultKeyWraps.vaultId} AND ${vaults.keyVersion} = ${vaultKeyWraps.keyVersion} WHERE ${vaultKeyWraps.holderKind} = 'account' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaults.id} = ${vaultId}${current})`;
+}
+
 /** 登録で vault の表に書く文。identity の文と 1 つの batch で流す (docs/architecture.md) */
 export function personalVaultStatements(
   d1: D1Database,

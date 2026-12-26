@@ -23,6 +23,11 @@
     "APP_ENV": "local",
     "APP_VERSION": "dev",
     "IDENTITY_ENABLED": "true",
+    "LIBRARY_ENABLED": "true",
+    // D1 を前の時点に戻したときだけ、1 つ増やす (docs/stage-3.md の「受け取る」)
+    "LIBRARY_GENERATION": "1",
+    // 製品を 1 日に書ける回数。アプリ全体で数える (docs/cost.md)
+    "LIBRARY_WRITE_DAILY_LIMIT": "10000",
     "EMAIL_DAILY_LIMIT": "1000",
     "EMAIL_MONTHLY_LIMIT": "10000",
     "EMAIL_NOTICE_DAILY_LIMIT": "1000",
@@ -55,6 +60,11 @@
       "namespace_id": "4102",
       "simple": { "limit": 10000, "period": 60 },
     },
+    {
+      "name": "LIBRARY_LIMITER",
+      "namespace_id": "4103",
+      "simple": { "limit": 10000, "period": 60 },
+    },
   ],
   "env": {
     "development": {
@@ -65,6 +75,9 @@
         "APP_ENV": "development",
         "APP_VERSION": "unknown",
         "IDENTITY_ENABLED": "true",
+        "LIBRARY_ENABLED": "true",
+        "LIBRARY_GENERATION": "1",
+        "LIBRARY_WRITE_DAILY_LIMIT": "200",
         "EMAIL_DAILY_LIMIT": "10",
         "EMAIL_MONTHLY_LIMIT": "300",
         "EMAIL_NOTICE_DAILY_LIMIT": "4",
@@ -101,6 +114,11 @@
           "namespace_id": "4202",
           "simple": { "limit": 5, "period": 60 },
         },
+        {
+          "name": "LIBRARY_LIMITER",
+          "namespace_id": "4203",
+          "simple": { "limit": 300, "period": 60 },
+        },
       ],
     },
     "production": {
@@ -111,6 +129,9 @@
         "APP_VERSION": "unknown",
         // 画面ができるまでは、本番では動かさない
         "IDENTITY_ENABLED": "false",
+        "LIBRARY_ENABLED": "false",
+        "LIBRARY_GENERATION": "1",
+        "LIBRARY_WRITE_DAILY_LIMIT": "2000",
         "EMAIL_DAILY_LIMIT": "28",
         "EMAIL_MONTHLY_LIMIT": "860",
         "EMAIL_NOTICE_DAILY_LIMIT": "8",
@@ -145,6 +166,11 @@
           "name": "ANONYMOUS_WRITE_LIMITER",
           "namespace_id": "4302",
           "simple": { "limit": 5, "period": 60 },
+        },
+        {
+          "name": "LIBRARY_LIMITER",
+          "namespace_id": "4303",
+          "simple": { "limit": 300, "period": 60 },
         },
       ],
     },

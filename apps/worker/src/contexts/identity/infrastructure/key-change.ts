@@ -1,8 +1,8 @@
-import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { KeyChange, Notice } from '../application/ports.ts';
-import { usable, writable } from './account-conditions.ts';
-import { accounts, devices, notices, sessions } from './schema.ts';
+import { OPEN_SESSION_TABLES, openSession, writable } from './account-conditions.ts';
+import { accounts, notices } from './schema.ts';
 
 /**
  * 変更を許すかどうかを、知らせを書く文の条件で確かめる。
@@ -40,17 +40,7 @@ export function keyChange(
   return recordNotice(
     db,
     notice,
-    sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} LEFT JOIN ${devices} ON ${devices.id} = ${sessions.deviceId}`,
-    and(
-      eq(sessions.tokenHash, session.tokenHash),
-      eq(sessions.state, 'open'),
-      gt(sessions.expiresAt, now),
-      eq(accounts.id, session.accountId),
-      usable(now),
-      writable(),
-      eq(accounts.authKeyHash, authKeyHash),
-      isNull(devices.removedAt),
-      when,
-    ),
+    OPEN_SESSION_TABLES,
+    and(openSession(session, now), writable(), eq(accounts.authKeyHash, authKeyHash), when),
   );
 }
