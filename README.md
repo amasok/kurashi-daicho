@@ -17,6 +17,7 @@ Node.js は `.node-version` の版を使う。
 npm ci
 npm run build        # 画面を apps/web/dist に作る
 npm run dev:worker   # http://localhost:8787 (本番と同じ配り方。画面は build したもの)
+npm run dev:mail     # ログインのコードを受け取る (メールの代わり。外には送らない)
 npm run dev:web      # http://localhost:5173 (画面を直しながら見る。API は dev:worker に渡す)
 ```
 

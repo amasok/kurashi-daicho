@@ -42,6 +42,7 @@ packages/
   domain/src/<名前>/        業務のルール。端末とサーバーで共有する
   crypto/src/               暗号の部品。端末とサーバーで共有する
   contract/src/<名前>/      API の入出力の形 (zod)
+tools/                      手元と CI で使う道具 (メールの受け皿、デプロイの設定、lint のテスト)
 infra/                      D1 などの Terraform
 docs/
 ```
@@ -66,11 +67,12 @@ ui / http ──▶ application ──▶ packages/domain
 
 - コンテキストの `index.ts` から出せるのは `application` と `packages/domain` だけ。`infrastructure` は、`app/` が直接 import してつなぐ
 - `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` だけ。`src` の外も含め、ほかの場所に置いたファイルは使えない
+- テストの補助ファイルは `apps/*/test/support/` に置き、同じアプリの `test/` からだけ使う
 - `import()` の行き先は文字列で書く。`import.meta` は `import.meta.env` だけを使う。lint から行き先が見えないため
 
 ### 2 つのコンテキストをまとめて書くとき
 
-登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す。相手の表は直接触らない。この形は、同時に書かないと壊れる所だけに使う。
+登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。この形は、同時に書かないと壊れる所だけに使う。
 
 ## E2EE と DDD の折り合い
 
