@@ -634,6 +634,38 @@ footer.version {
   color: var(--quiet);
 }
 
+.rows .row-action {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--alarm);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.rows .row-action[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.rows li > div {
+  flex: 1;
+}
+
+.sections {
+  gap: 22px;
+}
+
+.sections > :is([role='status'], [role='alert']):empty {
+  margin-top: -22px;
+}
+
 /* 新しい版の知らせ */
 
 .update {

@@ -6,6 +6,7 @@ import {
   wrappingKeyFromPrf,
   wrapSecret,
 } from '@torisetsu/crypto';
+import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
 import {
   ApiError,
   type Authenticator,
@@ -95,6 +96,7 @@ export class PasskeySetup {
       const email = await this.#api.email();
       return { ...(await this.#api.passkeyRegistrationChallenge()), name: email };
     });
+    if (registeredIds.length >= MAX_PASSKEYS) throw new PasskeyError('passkey-limit');
     const { attestation, place, prf } = await this.#authenticator.create({
       challenge,
       rpId,

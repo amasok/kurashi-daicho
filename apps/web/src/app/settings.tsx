@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { usePasskeys } from '../contexts/identity/ui/security.tsx';
+import { useRemote } from '../contexts/identity/ui/security.tsx';
 import { Link } from './link.tsx';
 
 const LOGIN: Record<Connection, string> = {
@@ -25,7 +25,7 @@ export function Settings({
   const { connection, account } = view;
   const online = connection === 'online';
   const email = useEmail(identity, online);
-  const passkeys = usePasskeys(identity, online);
+  const passkeys = useRemote(identity.passkeys, online);
   const remembered = account.deviceId !== null;
   return (
     <main className="column screen">

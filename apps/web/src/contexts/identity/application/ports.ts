@@ -115,6 +115,21 @@ export interface PasskeyKeyWraps {
   readonly passkeys: readonly PasskeyKeyWrap[];
 }
 
+/** 覚えた端末 */
+export interface DeviceSummary {
+  readonly id: string;
+  readonly label: string;
+  /** 最後に鍵を開いた日時 */
+  readonly lastUsedAt: number;
+  readonly signedIn: boolean;
+}
+
+/** 設定画面に出す、復旧キーと端末 */
+export interface SecuritySummary {
+  readonly recoveryKey: { readonly createdAt: number };
+  readonly devices: readonly DeviceSummary[];
+}
+
 /** 失敗はすべて ApiError */
 export interface IdentityApi {
   /** セッションがなければ null */
@@ -133,6 +148,13 @@ export interface IdentityApi {
   passkeyKeyWraps(): Promise<PasskeyKeyWraps>;
   passkeyRegistrationChallenge(): Promise<PasskeyChallenge & { registeredIds: string[] }>;
   addPasskey(authKey: AuthKey, challenge: Bytes, passkey: NewPasskey): Promise<void>;
+  /** ここから 4 つは、その場で開いた鍵の証しが要る */
+  removePasskey(authKey: AuthKey, id: string): Promise<void>;
+  /** @param version いまの版。`wrap` は、その次の版として包む */
+  replaceRecoveryKey(authKey: AuthKey, version: number, wrap: Bytes): Promise<void>;
+  removeDevice(authKey: AuthKey, id: string): Promise<void>;
+  endOtherSessions(authKey: AuthKey): Promise<void>;
+  security(): Promise<SecuritySummary>;
   passkeyLoginChallenge(): Promise<PasskeyChallenge>;
   logInWithPasskey(challenge: Bytes, assertion: PasskeyAssertion): Promise<Session>;
   deviceStatusChallenge(): Promise<Bytes>;
@@ -156,6 +178,12 @@ export interface StoredDevices {
   readonly candidate: RememberedDevice | null;
   /** ログアウトしたが、サーバーにまだ伝えていない */
   readonly logoutPending: boolean;
+  /** 「使わないときは鍵を閉じる」を選んでいなければ null */
+  readonly idleLock: {
+    readonly lastUsedAt: number;
+    /** 使わない間に鍵を消し、まだ新しい鍵を置いていない */
+    readonly locked: boolean;
+  } | null;
 }
 
 /**
@@ -190,8 +218,14 @@ export interface DeviceStore {
   clear(): Promise<void>;
   /** 鍵をすべて消し、サーバーにまだ伝えていないことを残す */
   signOut(): Promise<void>;
+  /** 使わないまま時間がたったので、鍵をすべて消し、その理由を残す */
+  lockIdle(): Promise<void>;
   /** サーバーに伝え終わった */
   logoutSent(): Promise<void>;
+  /** 「使わないときは鍵を閉じる」を選ぶ。やめるなら null。鍵を消しても、この設定は残す */
+  setIdleLock(lastUsedAt: number | null): Promise<void>;
+  /** 使ったことを残す。「使わないときは鍵を閉じる」を選んでいなければ、何もしない */
+  markUsed(at: number): Promise<void>;
 }
 
 export type PasskeyErrorCode =
@@ -199,6 +233,8 @@ export type PasskeyErrorCode =
   | 'passkey-cancelled'
   /** この認証器には、もうパスキーがある */
   | 'passkey-exists'
+  /** 数の上限に達している */
+  | 'passkey-limit'
   | 'passkey-failed';
 
 export class PasskeyError extends Error {

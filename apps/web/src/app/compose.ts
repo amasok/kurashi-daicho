@@ -9,6 +9,7 @@ import { createIdentity, type Identity } from '../contexts/identity/index.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
 
 const WAKE_INTERVAL = 60_000;
+const IDLE_CHECK_INTERVAL = 10 * 60_000;
 
 /** ポートに実装をつなぐ */
 export function startIdentity(): Identity {
@@ -30,13 +31,23 @@ export function startIdentity(): Identity {
     wokenAt = Date.now();
     void identity.wake();
   };
+  const use = () => {
+    void identity.used();
+  };
   window.addEventListener('online', wake);
   window.addEventListener('offline', wake);
   document.addEventListener('visibilitychange', () => {
     // 行き来するたびに API を呼ばない
     const due = Date.now() - wokenAt >= WAKE_INTERVAL;
-    if (document.visibilityState === 'visible' && due) wake();
+    if (document.visibilityState !== 'visible') return;
+    use();
+    if (due) wake();
   });
-  void identity.start();
+  for (const type of ['pointerdown', 'keydown']) {
+    document.addEventListener(type, use, { capture: true, passive: true });
+  }
+  setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
+  // 使わなかった長さは、使ったことを残す前に確かめる
+  void identity.start().then(use);
   return identity;
 }

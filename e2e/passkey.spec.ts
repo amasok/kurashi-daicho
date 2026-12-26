@@ -1,6 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { readEmailCode } from './support/email.ts';
 import {
+  addAuthenticator,
+  becomeNewDevice,
   ENTRY,
   enterByEmail,
   heading,
@@ -12,24 +14,6 @@ import {
   storedOnDevice,
   unlockWithRecoveryKey,
 } from './support/identity.ts';
-
-/** 仮想の認証器を付ける */
-async function addAuthenticator(page: Page, { prf = true }: { prf?: boolean } = {}) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      hasPrf: prf,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
 
 /**
  * 次の 1 回だけ、本人が操作をやめたことにする。仮想の認証器は、本人確認に 1 度失敗すると
@@ -53,25 +37,6 @@ async function signUpWithPasskey(page: Page, email: string) {
   await expect(heading(page, PASSKEY)).toBeVisible();
   await press(page, 'パスキーを作る');
   return { code, recoveryKey };
-}
-
-/**
- * パスキーだけが同期された、別の端末にする。仮想の認証器は PRF の秘密を写せないので、
- * 同じページのまま、端末に置いたものと Cookie をすべて消す。
- */
-async function becomeNewDevice(page: Page) {
-  await page.context().clearCookies();
-  await page.goto('/icon.svg');
-  await page.evaluate(async () => {
-    await new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase('torisetsu');
-      request.onsuccess = resolve;
-      request.onerror = reject;
-      request.onblocked = reject;
-    });
-  });
-  await page.goto('/');
-  await expect(heading(page, ENTRY)).toBeVisible();
 }
 
 /** 送った本文を集める */

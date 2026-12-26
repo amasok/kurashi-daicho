@@ -41,6 +41,7 @@ export function Home({
             key={view.account.accountId}
             identity={identity}
             state={state}
+            deviceId={view.account.deviceId}
             online={view.connection === 'online'}
             onBack={() => {
               goTo('/settings');

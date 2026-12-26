@@ -3,6 +3,7 @@ import {
   type AddPasskeyRequest,
   challengeResponseSchema,
   deviceStatusResponseSchema,
+  type EndOtherSessionsRequest,
   type LogInWithPasskeyRequest,
   type NewDevice as NewDeviceBody,
   passkeyKeyWrapsResponseSchema,
@@ -11,7 +12,11 @@ import {
   passkeysResponseSchema,
   recoveryKeyWrapResponseSchema,
   type RegisterRequest,
+  type RemoveDeviceRequest,
+  type RemovePasskeyRequest,
+  type ReplaceRecoveryKeyRequest,
   requestEmailCodeResponseSchema,
+  securityResponseSchema,
   sessionResponseSchema,
 } from '@torisetsu/contract/identity';
 import type { VaultKeyWrap } from '../../vault/index.ts';
@@ -109,6 +114,27 @@ export function identityApi(
       };
       await http.post(PASSKEYS, request);
     },
+    async removePasskey(authKey, id) {
+      const request: RemovePasskeyRequest = { authKey: toBase64Url(authKey), passkeyId: id };
+      await http.post(`${PASSKEYS}/remove`, request);
+    },
+    async replaceRecoveryKey(authKey, version, wrap) {
+      const request: ReplaceRecoveryKeyRequest = {
+        authKey: toBase64Url(authKey),
+        version,
+        wrap: toBase64Url(wrap),
+      };
+      await http.post(`${ROOT}/recovery-key`, request);
+    },
+    async removeDevice(authKey, id) {
+      const request: RemoveDeviceRequest = { authKey: toBase64Url(authKey), deviceId: id };
+      await http.post(`${ROOT}/devices/remove`, request);
+    },
+    async endOtherSessions(authKey) {
+      const request: EndOtherSessionsRequest = { authKey: toBase64Url(authKey) };
+      await http.post(`${ROOT}/sessions/end-others`, request);
+    },
+    security: async () => securityResponseSchema.parse(await http.get(`${ROOT}/security`)),
     async passkeyLoginChallenge() {
       const body = await http.post(`${PASSKEYS}/login/challenges`);
       const { challenge, rpId } = passkeyLoginChallengeResponseSchema.parse(body);

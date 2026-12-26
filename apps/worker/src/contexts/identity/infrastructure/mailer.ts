@@ -71,6 +71,22 @@ const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
     subject: 'トリセツにパスキーを追加しました',
     text: 'あなたのアカウントに、新しいパスキーを追加しました。',
   },
+  'passkey-removed': {
+    subject: 'トリセツのパスキーを消しました',
+    text: 'あなたのアカウントのパスキーを 1 つ消しました。',
+  },
+  'recovery-key-replaced': {
+    subject: 'トリセツの復旧キーを作り直しました',
+    text: 'あなたのアカウントの復旧キーを作り直しました。前の復旧キーは、もう使えません。',
+  },
+  'device-removed': {
+    subject: 'トリセツから端末を外しました',
+    text: 'あなたのアカウントから、覚えた端末を 1 つ外しました。',
+  },
+  'other-sessions-ended': {
+    subject: 'トリセツのほかの端末をログアウトしました',
+    text: 'あなたのアカウントで、1 つの端末を残して、ほかをすべてログアウトしました。',
+  },
 };
 
 function noticeEmail(from: string, to: EmailAddress, { kind, createdAt }: Notice): Email {

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import type { Identity, IdentityState, View } from '../application/identity.ts';
+import type { Identity } from '../application/identity.ts';
+import type { IdentityState, View } from '../application/state.ts';
 import { NOTICES } from './messages.ts';
 import { Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
 import { Icon, Picture } from './pictures.tsx';

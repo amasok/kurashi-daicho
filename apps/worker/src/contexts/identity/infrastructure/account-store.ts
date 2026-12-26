@@ -1,9 +1,10 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import { FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
 import type { AccountStore, DeviceStore } from '../application/ports.ts';
 import type { PreparedRegistration } from '../application/register.ts';
+import { keyChange } from './key-change.ts';
 import { accounts, devices, recoveryKeys, sessions } from './schema.ts';
 
 export function accountStore(d1: D1Database): AccountStore {
@@ -31,12 +32,44 @@ export function accountStore(d1: D1Database): AccountStore {
 
     async findRecoveryKeyWrap(accountId) {
       const [latest] = await db
-        .select({ version: recoveryKeys.version, wrap: recoveryKeys.wrap })
+        .select({
+          version: recoveryKeys.version,
+          wrap: recoveryKeys.wrap,
+          createdAt: recoveryKeys.createdAt,
+        })
         .from(recoveryKeys)
         .where(eq(recoveryKeys.accountId, accountId))
         .orderBy(desc(recoveryKeys.version))
         .limit(1);
-      return latest?.wrap ? { version: latest.version, wrap: latest.wrap } : undefined;
+      return latest?.wrap ? { ...latest, wrap: latest.wrap } : undefined;
+    },
+
+    async replaceRecoveryKey({ version, wrap }, change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        sql`(SELECT max(version) FROM recovery_keys AS latest WHERE latest.account_id = ${accountId}) = ${version}`,
+      );
+      const [noticed] = await db.batch([
+        record,
+        db
+          .insert(recoveryKeys)
+          .select(
+            sql`SELECT ${accountId}, ${version + 1}, ${wrap}, ${change.now} WHERE ${recorded}`,
+          ),
+        db
+          .update(recoveryKeys)
+          .set({ wrap: null })
+          .where(
+            and(
+              eq(recoveryKeys.accountId, accountId),
+              lte(recoveryKeys.version, version),
+              recorded,
+            ),
+          ),
+      ]);
+      return noticed.length === 1;
     },
   };
 }
@@ -50,6 +83,40 @@ export function deviceStore(d1: D1Database): DeviceStore {
         .from(devices)
         .where(and(eq(devices.id, deviceId), eq(devices.accountId, accountId)));
       return device && { publicKey: device.publicKey, removed: device.removedAt !== null };
+    },
+
+    list: (accountId, now) =>
+      db
+        .select({
+          id: devices.id,
+          label: devices.label,
+          lastUsedAt: devices.lastUsedAt,
+          signedIn:
+            sql`EXISTS (SELECT 1 FROM sessions AS own WHERE own.device_id = devices.id AND own.state = 'open' AND own.expires_at > ${now})`.mapWith(
+              Boolean,
+            ),
+        })
+        .from(devices)
+        .where(and(eq(devices.accountId, accountId), isNull(devices.removedAt)))
+        .orderBy(desc(devices.lastUsedAt), devices.id),
+
+    async remove(deviceId, change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        sql`EXISTS (SELECT 1 FROM devices AS own WHERE own.id = ${deviceId} AND own.account_id = ${accountId} AND own.removed_at IS NULL)`,
+      );
+      const [noticed] = await db.batch([
+        record,
+        // 外されたことを端末に答えられるように、行は残す
+        db
+          .update(devices)
+          .set({ removedAt: change.now })
+          .where(and(eq(devices.id, deviceId), eq(devices.accountId, accountId), recorded)),
+        db.delete(sessions).where(and(eq(sessions.deviceId, deviceId), recorded)),
+      ]);
+      return noticed.length === 1;
     },
 
     async hasAny(accountId) {

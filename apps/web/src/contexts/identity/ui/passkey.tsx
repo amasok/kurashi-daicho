@@ -1,57 +1,6 @@
-import { useState } from 'react';
 import type { ScreenProps } from './entry.tsx';
 import { BackBar, Heading, MainButton, ProblemText, Steps } from './parts.tsx';
 import { Icon } from './pictures.tsx';
-import { RecoveryKeyForm, UnlockMethods } from './unlock.tsx';
-
-/** 設定画面からパスキーを足す前に、鍵を開く */
-export function PasskeyUnlockScreen({ identity, view, state }: ScreenProps<'passkey-unlock'>) {
-  const [method, setMethod] = useState<'recovery-key' | null>(null);
-  if (method === 'recovery-key') {
-    return (
-      <RecoveryKeyForm
-        state={state}
-        onBack={() => {
-          setMethod(null);
-        }}
-        onSubmit={(recoveryKey) => {
-          void identity.openForPasskeySetup({ recoveryKey });
-        }}
-      />
-    );
-  }
-  return (
-    <>
-      <BackBar
-        title="パスキーを足す"
-        onBack={() => {
-          void identity.leavePasskeySetup();
-        }}
-      />
-      <main className="column screen">
-        <Heading>
-          先に、鍵を
-          <br />
-          開いてください
-        </Heading>
-        <p className="text">
-          新しいパスキーでも中身を開けるようにするには、おおもとの鍵が要ります。この鍵は端末に置いていないので、足すときだけ開きます。
-        </p>
-        <UnlockMethods
-          canUsePasskey={view.canUsePasskey}
-          busy={state.busy}
-          onPasskey={() => {
-            void identity.openForPasskeySetup('passkey');
-          }}
-          onRecoveryKey={() => {
-            setMethod('recovery-key');
-          }}
-        />
-        <ProblemText problem={state.problem} />
-      </main>
-    </>
-  );
-}
 
 /** パスキーを作る。登録の直後に勧めるときと、設定画面から足すときに使う */
 export function PasskeySetupScreen({ identity, view, state }: ScreenProps<'passkey-setup'>) {

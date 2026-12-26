@@ -1,14 +1,22 @@
-import { type DeviceStore, type RememberedDevice, StorageError } from '../application/ports.ts';
+import {
+  type DeviceStore,
+  type RememberedDevice,
+  StorageError,
+  type StoredDevices,
+} from '../application/ports.ts';
 
 const DATABASE = 'torisetsu';
 const DATABASE_VERSION = 1;
 const DEVICES = 'devices';
 const FLAGS = 'flags';
 const LOGOUT_PENDING = 'logout-pending';
+const IDLE_LOCK = 'idle-lock';
 /** 端末に置く形の版。知らない版は、消さずに更新を促す (docs/release.md) */
 const FORMAT = 1;
 
 type Slot = 'current' | 'candidate';
+
+type IdleLock = NonNullable<StoredDevices['idleLock']>;
 
 interface DeviceRow {
   readonly format: typeof FORMAT;
@@ -25,12 +33,13 @@ export function deviceStore(): DeviceStore {
   return {
     load: () =>
       transact('readonly', async ({ devices, flags }) => {
-        const [current, candidate, logoutPending] = await Promise.all([
+        const [current, candidate, logoutPending, idleLock] = await Promise.all([
           read(devices, 'current'),
           read(devices, 'candidate'),
           done(flags.count(LOGOUT_PENDING)),
+          readIdleLock(flags),
         ]);
-        return { current, candidate, logoutPending: logoutPending > 0 };
+        return { current, candidate, logoutPending: logoutPending > 0, idleLock };
       }),
 
     saveCandidate: (device) =>
@@ -40,11 +49,13 @@ export function deviceStore(): DeviceStore {
       }),
 
     settle: (deviceId) =>
-      transact('readwrite', async ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         const current = await read(devices, 'current');
         const candidate = await read(devices, 'candidate');
-        if (candidate?.deviceId === deviceId) write(devices, 'current', candidate);
-        else if (current?.deviceId !== deviceId) return;
+        if (candidate?.deviceId === deviceId) {
+          write(devices, 'current', candidate);
+          await unlock(flags);
+        } else if (current?.deviceId !== deviceId) return;
         devices.delete('candidate' satisfies Slot);
       }),
 
@@ -56,19 +67,40 @@ export function deviceStore(): DeviceStore {
       }),
 
     clear: () =>
-      transact('readwrite', ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
+        await unlock(flags);
       }),
 
     signOut: () =>
-      transact('readwrite', ({ devices, flags }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
         flags.put(true, LOGOUT_PENDING);
+        await unlock(flags);
+      }),
+
+    lockIdle: () =>
+      transact('readwrite', async ({ devices, flags }) => {
+        devices.clear();
+        const idleLock = await readIdleLock(flags);
+        if (idleLock) writeIdleLock(flags, { ...idleLock, locked: true });
       }),
 
     logoutSent: () =>
       transact('readwrite', ({ flags }) => {
         flags.delete(LOGOUT_PENDING);
+      }),
+
+    setIdleLock: (lastUsedAt) =>
+      transact('readwrite', ({ flags }) => {
+        if (lastUsedAt === null) flags.delete(IDLE_LOCK);
+        else writeIdleLock(flags, { lastUsedAt, locked: false });
+      }),
+
+    markUsed: (at) =>
+      transact('readwrite', async ({ flags }) => {
+        const idleLock = await readIdleLock(flags);
+        if (idleLock) writeIdleLock(flags, { ...idleLock, lastUsedAt: at });
       }),
   };
 }
@@ -149,6 +181,21 @@ async function read(devices: IDBObjectStore, slot: Slot): Promise<RememberedDevi
   if (row === undefined) return null;
   if (row.format !== FORMAT) throw new StorageError('outdated');
   return (row as DeviceRow).device;
+}
+
+/** 1 つ前の画面は、この印を知らない。読まずに残すので、形の版は上げなくてよい */
+async function readIdleLock(flags: IDBObjectStore): Promise<IdleLock | null> {
+  return ((await done(flags.get(IDLE_LOCK))) as IdleLock | undefined) ?? null;
+}
+
+function writeIdleLock(flags: IDBObjectStore, idleLock: IdleLock): void {
+  flags.put(idleLock, IDLE_LOCK);
+}
+
+/** 新しい鍵を置いたか、本人が鍵を消した。閉じた理由は、もう伝えなくてよい */
+async function unlock(flags: IDBObjectStore): Promise<void> {
+  const idleLock = await readIdleLock(flags);
+  if (idleLock?.locked) writeIdleLock(flags, { ...idleLock, locked: false });
 }
 
 function write(devices: IDBObjectStore, slot: Slot, device: RememberedDevice): void {

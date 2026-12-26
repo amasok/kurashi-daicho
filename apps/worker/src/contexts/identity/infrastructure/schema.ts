@@ -1,4 +1,5 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { NOTICE_KINDS } from '../application/ports.ts';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
 
@@ -90,7 +91,7 @@ export const passkeys = sqliteTable('passkeys', {
 export const notices = sqliteTable('notices', {
   id: text().primaryKey(),
   accountId: text('account_id').notNull(),
-  kind: text({ enum: ['passkey-added'] }).notNull(),
+  kind: text({ enum: NOTICE_KINDS }).notNull(),
   createdAt: integer('created_at').notNull(),
   expiresAt: integer('expires_at').notNull(),
 });

@@ -1,0 +1,264 @@
+import { type AccountKey, type AuthKey, deriveAuthKey } from '@torisetsu/crypto';
+import type { AccountKeyOpener } from './account-key.ts';
+import {
+  ApiError,
+  type Authenticator,
+  type IdentityApi,
+  type PasskeySummary,
+  type SecuritySummary,
+} from './ports.ts';
+import { RecoveryKeyReplacement } from './recovery-key-replacement.ts';
+import type { KeyChange, KeyChangeNotice, OpenedAccount, Outcome, View } from './state.ts';
+
+/** identity.ts が渡す、画面の状態と、操作の進め方 */
+export interface KeyChangesHost {
+  readonly api: IdentityApi;
+  readonly authenticator: Authenticator;
+  readonly opener: AccountKeyOpener;
+  readonly view: () => View;
+  readonly busy: () => boolean;
+  /** 開いているアカウント */
+  readonly account: () => OpenedAccount | null;
+  /** 開いているアカウントの、開いたセッションが続いているか */
+  readonly stillOpen: (accountId: string) => Promise<boolean>;
+  readonly exclusive: <T>(work: () => Promise<T>) => Promise<T>;
+  readonly settled: (work: () => Promise<Outcome>) => Promise<Outcome>;
+  readonly act: (work: () => Promise<Outcome>) => Promise<void>;
+  readonly perform: (work: (current: () => boolean) => Promise<Outcome>) => Promise<void>;
+  readonly look: () => Promise<Outcome>;
+  readonly lookQuietly: () => Promise<void>;
+  /** 中身の画面に戻る */
+  readonly backToOpen: (notice: KeyChangeNotice | null) => Promise<void>;
+  /** @param accountKey 受け取った側が消す */
+  readonly startPasskeySetup: (accountId: string, accountKey: AccountKey) => View;
+}
+
+const DONE = {
+  'remove-passkey': 'passkey-removed',
+  'remove-device': 'device-removed',
+  'end-other-sessions': 'other-sessions-ended',
+} as const satisfies Partial<Record<KeyChange['kind'], KeyChangeNotice>>;
+
+/**
+ * 設定の「ログインと鍵」からの、鍵の変更。
+ *
+ * AK は端末に置いていないので、どの変更も、その場でパスキーか復旧キーで開いてもらい、
+ * 導いた authKey を付けて送る。使い終わった AK は、すぐに消す。
+ */
+export function createKeyChanges(host: KeyChangesHost) {
+  const { api, authenticator, opener, exclusive, settled, act, perform, look } = host;
+  let replacement: RecoveryKeyReplacement | null = null;
+
+  function dropReplacement(): void {
+    replacement?.dispose();
+    replacement = null;
+  }
+
+  async function run(
+    change: Exclude<KeyChange, { kind: 'add-passkey' }>,
+    accountId: string,
+    accountKey: AccountKey,
+  ): Promise<Outcome> {
+    if (!(await host.stillOpen(accountId))) return look();
+    if (change.kind === 'replace-recovery-key') {
+      const { version } = await api.recoveryKeyWrap();
+      dropReplacement();
+      replacement = await RecoveryKeyReplacement.create(accountId, accountKey, version);
+      return { view: { screen: 'new-recovery-key', text: await replacement.text() } };
+    }
+    const authKey = await deriveAuthKey(accountKey);
+    try {
+      await send(change, authKey);
+    } finally {
+      authKey.fill(0);
+    }
+    // 消したパスキーで始めていれば、いまのログインも切れている
+    return { ...(await look()), notice: DONE[change.kind] };
+  }
+
+  async function send(
+    change: Extract<KeyChange, { kind: keyof typeof DONE }>,
+    authKey: AuthKey,
+  ): Promise<void> {
+    switch (change.kind) {
+      case 'remove-passkey': {
+        const { rpId, passkeys } = await api.passkeys();
+        const has = (list: readonly PasskeySummary[]) => list.some(({ id }) => id === change.id);
+        if (has(passkeys)) {
+          await confirmed(
+            () => api.removePasskey(authKey, change.id),
+            async () => !has((await api.passkeys()).passkeys),
+          );
+        }
+        authenticator.forgetUnknown(rpId, change.id);
+        return;
+      }
+      case 'remove-device':
+        return confirmed(
+          () => api.removeDevice(authKey, change.id),
+          async () => !(await api.security()).devices.some(({ id }) => id === change.id),
+        );
+      case 'end-other-sessions':
+        return api.endOtherSessions(authKey);
+    }
+  }
+
+  /** 応答が届かなかったときと、ほかの端末が先に済ませていたときは、済んだかどうかを見に行く */
+  async function confirmed(change: () => Promise<void>, isDone: () => Promise<boolean>) {
+    try {
+      await change();
+    } catch (error) {
+      if (!(await isDone().catch(() => false))) throw error;
+    }
+  }
+
+  async function submit(current: RecoveryKeyReplacement): Promise<Outcome> {
+    const sent = await current.send(api);
+    switch (sent.result) {
+      case 'replaced':
+        dropReplacement();
+        return { view: { screen: 'recovery-key-replaced' } };
+      case 'superseded':
+        dropReplacement();
+        return { view: voidView('replaced-elsewhere') };
+      case 'unknown':
+        // 送っている間に、ほかのタブでログアウトした。もう確かめられないので、鍵を持ち続けない
+        if (!host.account()) dropReplacement();
+        return { view: { screen: 'recovery-key-unknown' }, problem: sent.problem };
+      case 'not-replaced':
+        switch (sent.problem) {
+          case 'unreachable':
+          case 'too-many-requests':
+          case 'trouble':
+            return { view: { screen: 'new-recovery-key-check' }, problem: sent.problem };
+          default:
+            dropReplacement();
+            return { view: voidView('not-replaced') };
+        }
+    }
+  }
+
+  return {
+    /** 控えてもらった復旧キーの行き先が、まだ決まっていない */
+    pending: () => replacement !== null,
+
+    /** 新しい復旧キーを送っている。結果を伝えるまで、途中でやめない */
+    sending: () => host.busy() && (replacement?.sent ?? false),
+
+    /**
+     * ログアウトなどで、続けられなくなった。鍵を消し、控えた復旧キーをどうすればよいかを
+     * 伝える画面を返す。伝えることがなければ null
+     */
+    interrupt(): View | null {
+      const interrupted = replacement;
+      dropReplacement();
+      if (!interrupted) return null;
+      return interrupted.sent ? { screen: 'recovery-key-unknown' } : voidView('not-replaced');
+    },
+
+    /** 設定画面から始める。まず「鍵を開く」画面を出す */
+    start: (change: KeyChange): Promise<void> =>
+      act(async () => {
+        const account = host.account();
+        if (!account || !(await host.stillOpen(account.accountId))) return look();
+        return {
+          view: { screen: 'key-unlock', change, canUsePasskey: await opener.canUsePasskey() },
+        };
+      }),
+
+    /** 鍵を開いて、頼まれた変更を行う */
+    open(method: { recoveryKey: string } | 'passkey'): Promise<void> {
+      const view = host.view();
+      const account = host.account();
+      if (view.screen !== 'key-unlock' || !account) return Promise.resolve();
+      const { change } = view;
+      const { accountId } = account;
+      return perform(async (current) => {
+        const accountKey =
+          method === 'passkey'
+            ? await opener.withPasskey(
+                accountId,
+                await exclusive(() => api.passkeyKeyWraps()),
+                current,
+              )
+            : await exclusive(() => opener.withRecoveryKey(accountId, method.recoveryKey));
+        try {
+          if (!current()) return { view };
+          if (change.kind === 'add-passkey') {
+            return { view: host.startPasskeySetup(accountId, accountKey.slice() as AccountKey) };
+          }
+          return await settled(() => run(change, accountId, accountKey));
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'proof-rejected') {
+            return { view, problem: 'key-not-changed' };
+          }
+          throw error;
+        } finally {
+          accountKey.fill(0);
+        }
+      });
+    },
+
+    /** 新しい復旧キーを控えた */
+    recoveryKeySaved: (): Promise<void> =>
+      act(() =>
+        replacement ? Promise.resolve({ view: { screen: 'new-recovery-key-check' } }) : look(),
+      ),
+
+    showRecoveryKey: (): Promise<void> =>
+      act(async () =>
+        replacement
+          ? { view: { screen: 'new-recovery-key', text: await replacement.text() } }
+          : look(),
+      ),
+
+    /** 控えた復旧キーの最後の 4 文字を確かめて、替える */
+    replaceRecoveryKey: (ending: string): Promise<void> =>
+      act(async () => {
+        if (!replacement) return look();
+        if (!(await replacement.endsWith(ending))) {
+          return { view: host.view(), problem: 'ending-mismatch' };
+        }
+        return submit(replacement);
+      }),
+
+    /** どちらの復旧キーが有効かを確かめ、替わっていなければ同じ内容で送り直す */
+    retryRecoveryKey: (): Promise<void> => act(() => (replacement ? submit(replacement) : look())),
+
+    /** やめて、または終えて、設定に戻る */
+    leave(): Promise<void> {
+      if (host.busy()) return Promise.resolve();
+      const { screen } = host.view();
+      const notice =
+        screen === 'recovery-key-unknown'
+          ? 'recovery-key-uncertain'
+          : replacement
+            ? 'recovery-key-abandoned'
+            : null;
+      dropReplacement();
+      return host.backToOpen(notice);
+    },
+
+    /** 設定画面に出すもの。端末には置かない */
+    summary: async (): Promise<SecuritySummary & { passkeys: readonly PasskeySummary[] }> => {
+      try {
+        return await exclusive(async () => {
+          const account = host.account();
+          if (!account || !(await host.stillOpen(account.accountId))) {
+            throw new ApiError('unauthenticated');
+          }
+          const [{ passkeys }, security] = await Promise.all([api.passkeys(), api.security()]);
+          return { ...security, passkeys };
+        });
+      } catch (error) {
+        // ほかの端末から外されたか、ログアウトされたのかもしれない
+        if (error instanceof ApiError && error.code === 'unauthenticated') void host.lookQuietly();
+        throw error;
+      }
+    },
+  };
+}
+
+function voidView(reason: Extract<View, { screen: 'new-recovery-key-void' }>['reason']): View {
+  return { screen: 'new-recovery-key-void', reason };
+}
