@@ -32,6 +32,12 @@ export function uint32(value: number): Bytes {
   return bytes;
 }
 
+/** 1 から始まる版。0 は、入れ忘れとみなして断る */
+export function versionNumber(value: number): Bytes {
+  if (value === 0) throw new CryptoError('invalid-input');
+  return uint32(value);
+}
+
 /**
  * 空の文字列は、入れ忘れとみなして断る。
  * 対になっていないサロゲートは、UTF-8 にすると別の文字列と同じバイト列になるので断る。

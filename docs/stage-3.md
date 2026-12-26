@@ -215,7 +215,7 @@ Cloudflare の支出の上限は R2 に対応していない (対応は Workers 
 | 片方だけが変えた、両方が同じ値にした | 変えたほうを残す |
 | 両方が別の値にした | 「変更が重なりました」で、項目ごとに選んでもらう。どちらの端末の、いつの変更かを出す |
 | 片方が書類や保証を消し、もう片方が直した | 直したほうを残す |
-| 片方が製品を消し、もう片方が直した | 戻すか、捨てるかを選んでもらう |
+| 片方が製品を消し、もう片方が直した | 戻すか、捨てるかを選んでもらう。捨てるなら、まだ送っていない変更とファイルは送らない |
 | 知らない項目が重なった | 送らずに残し、更新を促す |
 
 まとめたものは、相手の版の次の版として暗号化し直し、新しい送信の ID で送る。その間にまた版が進んだら、もう一度まとめる。選び終わるまで自分の記録は消さず、一覧には自分の値と印を出す。製品がサーバーから完全に消えていたら、新しい製品として登録し直せる。端末にない書類は戻せないと伝える。
@@ -289,7 +289,7 @@ PDF は、鍵のない**部屋**で PDF.js が描く。
 - 部屋から来る値は信用しない。決めた形の知らせだけを、その部屋の口 (`MessageChannel`) からだけ受け取る。リンクは `https:` と `http:` だけで、行き先を見せて確かめてから新しいタブで開く
 - PDF のスクリプト用の部品 (`pdf.sandbox`) は配らない。フォーム (XFA)・注釈・埋め込みファイルは描かず、取り出さない
 - 1 ページの画素数と、中の画像の画素数に上限を置く。読む・描くは部屋の Worker で行い、20 秒返事がなければ部屋ごと捨てて「開けませんでした」と出す。閉じたときも部屋を捨てる
-- 部屋がサーバーやほかのサイトと通信しないことは、PDF.js が乗っ取られた場合も含めて CSP で守る。WebRTC だけは標準の CSP で止められないブラウザがあり、そこから漏れうるのは、開いている PDF だけ
+- 部屋がサーバーやほかのサイトと通信しないことは、PDF.js が乗っ取られた場合も含めて CSP で守る。例外は 2 つで、WebRTC は標準の CSP で止められないブラウザがあり、WebKit では `preconnect` (要求を送らない接続) が止まらない。どちらも、そこから漏れうるのは、開いている PDF だけ
 
 ## サーバーに置くもの (D1)
 
@@ -336,6 +336,7 @@ PDF は、鍵のない**部屋**で PDF.js が描く。
 - サーバーが新しい変更を隠すこと、製品を一覧から抜くこと、ファイルを消すこと。中身は読まれず、別のものにも替えられないが、なくなったことに気づけない場合がある
 - 送る前にブラウザや端末がデータを消したときの、未送信の分
 - 端末のファイルを直接読める人に、製品の数と大きさを知られること
+- PDF.js が乗っ取られたときに、WebRTC や `preconnect` を通じて、そのとき開いている PDF の中身が漏れること
 - 登録を許した人が、その日の回数や全体の容量を使い切ること。その間ほかの人も入れられないが、請求はない
 
 ## 作る順番
@@ -363,9 +364,14 @@ PDF は、鍵のない**部屋**で PDF.js が描く。
 
 確かめたもの: [R2 の料金](https://developers.cloudflare.com/r2/pricing/)と[始め方](https://developers.cloudflare.com/r2/get-started/)、[R2 の一貫性](https://developers.cloudflare.com/r2/reference/consistency/)、[Workers](https://developers.cloudflare.com/workers/platform/limits/) と [D1](https://developers.cloudflare.com/d1/platform/pricing/) の制限、[支出の上限](https://developers.cloudflare.com/billing/manage/spend-management/)、[ブラウザの保存容量](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)、[Safari の決まり](https://webkit.org/blog/14403/updates-to-storage-policy/)、[Service Worker](https://w3c.github.io/ServiceWorker/) と [CSP](https://w3c.github.io/webappsec-csp/) の仕様、PDF.js 6.5.438 のコード。
 
+3-1 の試し (`e2e/room/`) で分かったこと:
+
+- 部屋の Worker は、module ではなく、ただのスクリプトとして動かす。Chromium は、CSP がなくても、origin のない部屋では `blob:` の module の Worker を動かせない
+- WebKit では、`<link rel="preconnect">` が CSP で止まらず、ほかのサイトへの接続だけができる。要求は送られないが、乗っ取られた部屋が名前の問い合わせなどで少しずつ漏らすおそれがある。届くのは WebRTC と同じく、開いている PDF だけ
+
 まだのもの:
 
-- `srcdoc` の部屋・ハッシュ・`blob:` の Worker の組み合わせが、実際のブラウザで動くこと (3-1)。実機の Safari は 3-6 の後
+- 部屋の、実機の Safari での動き (3-6 の後)
 - 4 MiB を流すときの CPU 時間と、片付けと見回りが Cron の 10 ミリ秒に収まること (3-4)。収まらなければ、1 日に処理する数を減らす
 - R2 の binding が、失敗したときに中で送り直すか。書かれていないので、上限を無料の枠の 1 割ほどに置いて余裕を持たせる
 - ブラウザから撮った写真が、iPhone や Android の写真アプリに残るか (3-5)

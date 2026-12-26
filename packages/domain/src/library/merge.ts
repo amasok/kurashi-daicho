@@ -1,0 +1,258 @@
+import { KNOWN_FIELDS, type Product, type ProductDocument, type Warranty } from './product.ts';
+
+/** 同じ製品の 3 つの記録 */
+export interface ProductVersions {
+  /** 自分が直し始めたときの記録 */
+  readonly base: Product;
+  readonly mine: Product;
+  /** 相手の記録。サーバーのいまの版か、いま端末にあるもの */
+  readonly theirs: Product;
+}
+
+export type Side = 'mine' | 'theirs';
+
+/** 人に選んでもらう、1 つの項目 */
+export type Conflict = {
+  /** 選んだ結果を mergeProducts に渡すときの名前 */
+  readonly key: string;
+} & (
+  | {
+      readonly item: 'name' | 'maker' | 'model' | 'purchasedOn';
+      readonly mine: string | undefined;
+      readonly theirs: string | undefined;
+    }
+  | { readonly item: 'warranty'; readonly mine: Warranty; readonly theirs: Warranty }
+  | {
+      readonly item: 'document';
+      readonly mine: ProductDocument;
+      readonly theirs: ProductDocument;
+    }
+  /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
+  | { readonly item: 'deletion'; readonly deletedBy: Side }
+);
+
+export type MergeResult =
+  | { readonly status: 'merged'; readonly product: Product }
+  | { readonly status: 'conflicted'; readonly conflicts: readonly Conflict[] }
+  /** 知らない項目が重なった。送らずに残し、更新を促す */
+  | { readonly status: 'update-required' };
+
+type Fields = Readonly<Record<string, unknown>>;
+type Versions<T> = Readonly<Record<'base' | Side, T>>;
+type Choices = Readonly<Partial<Record<string, Side>>>;
+
+const TEXT_FIELDS = ['name', 'maker', 'model', 'purchasedOn'] as const;
+
+/**
+ * 3 つの記録を、項目ごとに比べてまとめる。保証と書類は、ID ごとに 1 つの項目とみなす。
+ * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
+ */
+export function mergeProducts(versions: ProductVersions, choices: Choices = {}): MergeResult {
+  const { mine, theirs } = versions;
+  const conflicts: Conflict[] = [];
+  /** 知らない項目が重なった所 */
+  const overlaps: string[] = [];
+
+  const deletion = mergeDeletion(versions);
+  const deletionChoice = deletion.deletedBy && choiceOf(choices, 'deletion');
+  const discarded = deletion.deletedBy !== undefined && deletionChoice === deletion.deletedBy;
+  if (deletion.deletedBy && !deletionChoice) {
+    conflicts.push({ key: 'deletion', item: 'deletion', deletedBy: deletion.deletedBy });
+  }
+
+  const deletedAt = discarded ? versions[deletion.deletedBy].deletedAt : deletion.deletedAt;
+
+  /**
+   * 人が選んだ側。まだなら重なりに加える。
+   * 製品を捨てるときは聞かずに、重なった項目だけを消した側にそろえる。重ならない変更は、「消したもの」から戻したときのために残す
+   */
+  const choose = (conflict: Conflict): Side => {
+    const side = discarded ? deletion.deletedBy : choiceOf(choices, conflict.key);
+    if (!side) conflicts.push(conflict);
+    return side ?? 'theirs';
+  };
+
+  const texts = TEXT_FIELDS.map((item) => {
+    const values = mapVersions(versions, (product) => product[item]);
+    const side =
+      changedSide(values) ?? choose({ key: item, item, mine: values.mine, theirs: values.theirs });
+    return [item, values[side]] as const;
+  });
+
+  const unknown = mapVersions(versions, (product) => unknownFields(product, KNOWN_FIELDS.product));
+  const unknownFieldNames = new Set([...Object.keys(unknown.theirs), ...Object.keys(unknown.mine)]);
+  const unknowns = [...unknownFieldNames].map((name) => {
+    const values = mapVersions(unknown, (fields) => own(fields, name));
+    const side = changedSide(values);
+    if (!side) overlaps.push(name);
+    return [name, values[side ?? 'theirs']] as const;
+  });
+
+  const warranties = mergeItems(
+    mapVersions(versions, (product) => product.warranties),
+    (values) => {
+      const side =
+        changedSide(values) ??
+        keptSide(values, (warranty) => (warranty === undefined ? Infinity : undefined));
+      if (side) return side;
+      const { mine, theirs } = values as Versions<Warranty>;
+      if (!isEqual(unknownIn(mine), unknownIn(theirs))) overlaps.push(mine.id);
+      return choose({ key: `warranty:${mine.id}`, item: 'warranty', mine, theirs });
+    },
+  );
+
+  const documents = mergeItems(
+    alignDeletions(mapVersions(versions, (product) => product.documents)),
+    (values) => {
+      const side =
+        changedSide(values) ??
+        keptSide(values, (document) => (document === undefined ? Infinity : document.deletedAt));
+      if (side) return side;
+      const { mine, theirs } = values as Versions<ProductDocument>;
+      if (hasHiddenDifference(mine, theirs)) overlaps.push(mine.id);
+      return choose({ key: `document:${mine.id}`, item: 'document', mine, theirs });
+    },
+  );
+
+  if (overlaps.length > 0) return { status: 'update-required' };
+  if (conflicts.length > 0) return { status: 'conflicted', conflicts };
+  // 知らない項目の名前が何であっても、ただの項目として写す
+  const product = Object.fromEntries(
+    [
+      ['format', mine.format],
+      ...texts,
+      ['warranties', warranties],
+      ['documents', documents],
+      ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],
+      ['deletedAt', deletedAt],
+      ...unknowns,
+    ].filter(([, value]) => value !== undefined),
+  ) as unknown as Product;
+  return { status: 'merged', product };
+}
+
+/** 変えたのが片方だけか、両方が同じ値にしたなら、残す側。両方が別の値にしていれば undefined */
+function changedSide({ base, mine, theirs }: Versions<unknown>): Side | undefined {
+  if (isEqual(mine, theirs) || isEqual(base, mine)) return 'theirs';
+  return isEqual(base, theirs) ? 'mine' : undefined;
+}
+
+/**
+ * 両方が変えたもののうち、片方が消していれば、直したほう。両方が直しているか、同じ日時に消していれば undefined。
+ * deletedAt は、消していなければ undefined、並びから完全に消えたものは Infinity を返す。
+ * 完全に消えたものは戻せないので、両方が消していれば、そちらに合わせる。
+ */
+function keptSide<T>(
+  values: Versions<T>,
+  deletedAt: (item: T) => number | undefined,
+): Side | undefined {
+  const [mine, theirs] = [deletedAt(values.mine), deletedAt(values.theirs)];
+  if (mine === undefined) return theirs === undefined ? undefined : 'mine';
+  if (theirs === undefined) return 'theirs';
+  return theirs === mine ? undefined : theirs > mine ? 'theirs' : 'mine';
+}
+
+/** 両方が印を付けて消した書類は、日時を後のほうにそろえる。残りの違いを、消していない書類と同じに比べるため */
+function alignDeletions(lists: Versions<readonly ProductDocument[]>) {
+  const times = mapVersions(
+    lists,
+    (list) => new Map(list.map(({ id, deletedAt }) => [id, deletedAt])),
+  );
+  return mapVersions(lists, (list) =>
+    list.map((document) => {
+      const [mine, theirs] = [times.mine.get(document.id), times.theirs.get(document.id)];
+      return mine === undefined || theirs === undefined
+        ? document
+        : { ...document, deletedAt: Math.max(mine, theirs) };
+    }),
+  );
+}
+
+/** 製品を消したかどうか。片方が新しく消し、もう片方が直していれば、deletedBy に消した側を入れる */
+function mergeDeletion({ base, mine, theirs }: ProductVersions): {
+  readonly deletedAt?: number | undefined;
+  readonly deletedBy?: Side;
+} {
+  if (mine.deletedAt !== undefined && theirs.deletedAt !== undefined) {
+    return { deletedAt: Math.max(mine.deletedAt, theirs.deletedAt) };
+  }
+  const deletedBy: Side = mine.deletedAt === undefined ? 'theirs' : 'mine';
+  const [deleted, other] = deletedBy === 'mine' ? [mine, theirs] : [theirs, mine];
+  // どちらも消していないか、前から消えていたものを、もう片方が戻した
+  if (deleted.deletedAt === base.deletedAt) return {};
+  return isEqual(content(base), content(other)) ? { deletedAt: deleted.deletedAt } : { deletedBy };
+}
+
+/** 相手の並びに、自分にだけあるものを続ける */
+function mergeItems<T extends { readonly id: string }>(
+  lists: Versions<readonly T[]>,
+  sideOf: (values: Versions<T | undefined>) => Side,
+): T[] {
+  const items = mapVersions(lists, (list) => new Map(list.map((item) => [item.id, item])));
+  return [...new Set([...items.theirs.keys(), ...items.mine.keys()])]
+    .map((id) => {
+      const values = mapVersions(items, (map) => map.get(id));
+      return values[sideOf(values)];
+    })
+    .filter((item) => item !== undefined);
+}
+
+/** 中身を比べるための形。`editedAt` は必ず変わるので比べない */
+function content(product: Product): Product {
+  return { ...product, editedAt: 0 };
+}
+
+/**
+ * 画面に出せない違いがあるか。知らない項目の違いは、選ぶ人に見えないまま片方が消えるので、選ばせない。
+ * 片方にしかないファイルは、画面で分かる。
+ */
+function hasHiddenDifference(mine: ProductDocument, theirs: ProductDocument): boolean {
+  const others = new Map(theirs.files.map((file) => [file.id, file]));
+  return (
+    !isEqual(
+      unknownFields(mine, KNOWN_FIELDS.document),
+      unknownFields(theirs, KNOWN_FIELDS.document),
+    ) ||
+    mine.files.some((file) => {
+      const other = others.get(file.id);
+      return (
+        other !== undefined &&
+        !isEqual(unknownFields(file, KNOWN_FIELDS.file), unknownFields(other, KNOWN_FIELDS.file))
+      );
+    })
+  );
+}
+
+function unknownIn(warranty: Warranty): Fields {
+  return unknownFields(warranty, KNOWN_FIELDS.warranty);
+}
+
+function unknownFields(value: object, known: readonly string[]): Fields {
+  return Object.fromEntries(Object.entries(value).filter(([name]) => !known.includes(name)));
+}
+
+/** `constructor` のような名前でも、その値に自分で持っているものだけを読む */
+function own(fields: Fields, name: string): unknown {
+  return Object.hasOwn(fields, name) ? fields[name] : undefined;
+}
+
+function choiceOf(choices: Choices, key: string): Side | undefined {
+  return Object.hasOwn(choices, key) ? choices[key] : undefined;
+}
+
+function mapVersions<T, U>({ base, mine, theirs }: Versions<T>, map: (value: T) => U): Versions<U> {
+  return { base: map(base), mine: map(mine), theirs: map(theirs) };
+}
+
+/** JSON の値として同じか。項目の順番は見ない */
+function isEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const [left, right] = [a as Fields, b as Fields];
+  const names = Object.keys(left);
+  return (
+    names.length === Object.keys(right).length &&
+    names.every((name) => Object.hasOwn(right, name) && isEqual(left[name], right[name]))
+  );
+}

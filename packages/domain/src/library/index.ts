@@ -1,0 +1,24 @@
+export { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+export {
+  type Conflict,
+  mergeProducts,
+  type MergeResult,
+  type ProductVersions,
+  type Side,
+} from './merge.ts';
+export {
+  type DocumentType,
+  filesInUse,
+  type FileType,
+  MAX_FILES,
+  type NewerProduct,
+  type ParsedProduct,
+  parseProduct,
+  type Product,
+  PRODUCT_FORMAT,
+  type ProductDocument,
+  type ProductFile,
+  type Warranty,
+  type WarrantyType,
+} from './product.ts';
+export { nearestWarranty, warrantyExpiry, type WarrantyState, warrantyState } from './warranty.ts';
