@@ -7,9 +7,10 @@ import {
   type PasskeyRegistrationChallengeResponse,
   passkeysResponseSchema,
   type PasskeysResponse,
+  removePasskeyRequestSchema,
 } from '@torisetsu/contract/identity';
 import { Hono } from 'hono';
-import { sendNotice } from '../application/notice.ts';
+import { removePasskey } from '../application/key-change.ts';
 import {
   addPasskey,
   issuePasskeyLoginChallenge,
@@ -17,9 +18,8 @@ import {
   logInWithPasskey,
 } from '../application/passkey.ts';
 import { hasState } from '../application/session.ts';
-import { afterResponse } from './after-response.ts';
 import { respondWithIssued, sessionToken } from './cookies.ts';
-import { fail, type IdentityEnv, refuseSession } from './env.ts';
+import { fail, type IdentityEnv, refuseSession, respondToChange } from './env.ts';
 import { readJson } from './json.ts';
 
 /** `/api/identity/passkeys` の下に置く */
@@ -71,12 +71,15 @@ export function passkeyRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
-    const notice = await addPasskey(identity, session, body);
-    if (!notice) return fail(c, 403, 'passkey_rejected');
-    c.executionCtx.waitUntil(
-      afterResponse(() => sendNotice(identity, notice)).catch(c.var.reportMailFailure),
-    );
-    return c.body(null, 204);
+    return respondToChange(c, await addPasskey(identity, session, body), 'passkey_rejected');
+  });
+
+  routes.post('/remove', async (c) => {
+    const body = await readJson(c, removePasskeyRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    return respondToChange(c, await removePasskey(identity, session, body));
   });
 
   routes.post('/login/challenges', async (c) => {

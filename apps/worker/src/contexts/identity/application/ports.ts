@@ -70,7 +70,17 @@ export interface AccountStore {
   findByEmail(emailHmac: string): Promise<AccountSummary | undefined>;
   findEmail(accountId: string): Promise<EncryptedEmail | undefined>;
   /** いまの版の復旧キーで包んだ AK */
-  findRecoveryKeyWrap(accountId: string): Promise<{ version: number; wrap: string } | undefined>;
+  findRecoveryKeyWrap(
+    accountId: string,
+  ): Promise<{ version: number; wrap: string; createdAt: number } | undefined>;
+  /**
+   * 復旧キーを次の版に替え、前の版の包みを消す。いまの版が `version` のときだけ替える。
+   * 替えられなければ、どの版も変えずに false を返す。
+   */
+  replaceRecoveryKey(
+    replacement: { version: number; wrap: string },
+    change: KeyChange,
+  ): Promise<boolean>;
 }
 
 export interface Device {
@@ -79,12 +89,36 @@ export interface Device {
   readonly label: string;
 }
 
+export interface DeviceSummary {
+  readonly id: string;
+  readonly label: string;
+  readonly lastUsedAt: number;
+  /** 続いているセッションがあるか */
+  readonly signedIn: boolean;
+}
+
+/**
+ * その場の authKey が要る、鍵の変更。どの保存の操作も、開いたセッションが続いていること、
+ * アカウントが有効なこと、authKey が合うこと、端末が外されていないことを、書く文の条件で確かめ、
+ * 変更と知らせを両方書くか、どちらも書かない。
+ */
+export interface KeyChange {
+  readonly session: OpenSession;
+  readonly authKeyHash: string;
+  readonly notice: Notice;
+  readonly now: number;
+}
+
 export interface DeviceStore {
   /** 外した端末も返す */
   find(
     accountId: string,
     deviceId: string,
   ): Promise<{ publicKey: string; removed: boolean } | undefined>;
+  /** 外していないもの。最後に使った順 */
+  list(accountId: string, now: number): Promise<DeviceSummary[]>;
+  /** 端末を外し、そのセッションも消す。もう外れているか、別の人の端末なら false を返す */
+  remove(deviceId: string, change: KeyChange): Promise<boolean>;
   /** 外したものも含めて、端末を登録したことがあるか */
   hasAny(accountId: string): Promise<boolean>;
 }
@@ -106,6 +140,8 @@ export interface SessionStore {
   ): Promise<boolean>;
   /** 同じ端末のセッションも、まとめて消す */
   end(tokenHash: string): Promise<void>;
+  /** 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消す */
+  endOthers(change: KeyChange): Promise<boolean>;
 }
 
 export type OpenProof =
@@ -185,18 +221,10 @@ export interface PasskeyStore {
   /** 足した順 */
   list(accountId: string): Promise<PasskeySummary[]>;
   find(id: string): Promise<(PasskeyCredential & { accountId: string }) | undefined>;
-  /**
-   * パスキーと、その知らせを書く。開いたセッションが続いていること、アカウントが有効なこと、
-   * authKey が合うこと、端末が外されていないことを、書く文の条件で確かめる。
-   * 書けなかったら false を返す。同じ ID がもうあるときも書かない。
-   */
-  add(
-    passkey: NewPasskey,
-    session: OpenSession,
-    authKeyHash: string,
-    notice: Notice,
-    now: number,
-  ): Promise<boolean>;
+  /** 同じ ID がもうあるときと、数の上限に達しているときは、書かずに false を返す */
+  add(passkey: NewPasskey, change: KeyChange): Promise<boolean>;
+  /** パスキーとその包みを消す。それで始めたセッションも消える。なければ false を返す */
+  remove(id: string, change: KeyChange): Promise<boolean>;
   /**
    * 署名を確かめたパスキーで、セッションを始める。パスキーが変わっていないこと、アカウントが
    * 有効なこと、署名の回数が戻っていないことを、書く文の条件で確かめる。
@@ -209,11 +237,20 @@ export interface PasskeyStore {
   ): Promise<boolean>;
 }
 
+export const NOTICE_KINDS = [
+  'passkey-added',
+  'passkey-removed',
+  'recovery-key-replaced',
+  'device-removed',
+  'other-sessions-ended',
+] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+
 /** 鍵の変更などを、本人に知らせるメール */
 export interface Notice {
   readonly id: string;
   readonly accountId: string;
-  readonly kind: 'passkey-added';
+  readonly kind: NoticeKind;
   readonly createdAt: number;
   /** これを過ぎたら、送り直すのをやめる */
   readonly expiresAt: number;

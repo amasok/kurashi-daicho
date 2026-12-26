@@ -88,6 +88,17 @@ export const recoveryKeyWrapResponseSchema = z.strictObject({
 });
 export type RecoveryKeyWrapResponse = z.infer<typeof recoveryKeyWrapResponseSchema>;
 
+/**
+ * 復旧キーを替える。`version` は、画面が読んだいまの版。`wrap` は、その次の版として包む。
+ * ほかの端末が先に替えていたら断る。
+ */
+export const replaceRecoveryKeyRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  version: z.int().positive(),
+  wrap: wrappedKeySchema,
+});
+export type ReplaceRecoveryKeyRequest = z.infer<typeof replaceRecoveryKeyRequestSchema>;
+
 export const challengeResponseSchema = z.strictObject({ challenge: challengeSchema });
 export type ChallengeResponse = z.infer<typeof challengeResponseSchema>;
 
@@ -116,6 +127,33 @@ export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
 /** 設定画面に出す、自分のアカウント */
 export const accountResponseSchema = z.strictObject({ email: emailSchema });
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
+
+export const removeDeviceRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  deviceId: idSchema,
+});
+export type RemoveDeviceRequest = z.infer<typeof removeDeviceRequestSchema>;
+
+export const endOtherSessionsRequestSchema = z.strictObject({ authKey: authKeySchema });
+export type EndOtherSessionsRequest = z.infer<typeof endOtherSessionsRequestSchema>;
+
+/** 設定画面に出す、復旧キーと端末。鍵を開いた本人にだけ返す */
+export const securityResponseSchema = z.strictObject({
+  recoveryKey: z.strictObject({ createdAt: timestampSchema }),
+  /** 覚えた端末。外したものは入れない */
+  devices: z.array(
+    z.strictObject({
+      id: idSchema,
+      /** 知らない種類があっても、一覧は出す */
+      label: z.string(),
+      /** 最後に鍵を開いた日時 */
+      lastUsedAt: timestampSchema,
+      /** 続いているセッションがあるか。なくても、メールのコードを入れれば鍵を開ける */
+      signedIn: z.boolean(),
+    }),
+  ),
+});
+export type SecurityResponse = z.infer<typeof securityResponseSchema>;
 
 /** 使える署名の種類 (COSE の番号)。望ましい順に ES256、EdDSA、RS256 */
 export const PASSKEY_ALGORITHMS = [-7, -8, -257];
@@ -156,6 +194,12 @@ export const addPasskeyRequestSchema = z.strictObject({
   keyWrap: wrappedKeySchema.nullable(),
 });
 export type AddPasskeyRequest = z.infer<typeof addPasskeyRequestSchema>;
+
+export const removePasskeyRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  passkeyId: passkeyIdSchema,
+});
+export type RemovePasskeyRequest = z.infer<typeof removePasskeyRequestSchema>;
 
 export const passkeyLoginChallengeResponseSchema = z.strictObject({
   challenge: challengeSchema,

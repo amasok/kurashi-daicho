@@ -4,9 +4,13 @@ import {
   type DeviceStatusResponse,
   deviceStatusRequestSchema,
   emptyRequestSchema,
+  endOtherSessionsRequestSchema,
   type RecoveryKeyWrapResponse,
+  removeDeviceRequestSchema,
+  replaceRecoveryKeyRequestSchema,
   requestEmailCodeRequestSchema,
   type RequestEmailCodeResponse,
+  type SecurityResponse,
   type SessionResponse,
   unlockWithAuthKeyRequestSchema,
   unlockWithDeviceRequestSchema,
@@ -15,6 +19,7 @@ import {
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { Hono } from 'hono';
 import { requestEmailCode, verifyEmailCode } from '../application/email-code.ts';
+import { endOtherSessions, removeDevice, replaceRecoveryKey } from '../application/key-change.ts';
 import { hasState, logOut } from '../application/session.ts';
 import {
   deviceStatus,
@@ -33,7 +38,7 @@ import {
   setEmailCodeCookie,
   toResponse,
 } from './cookies.ts';
-import { fail, type IdentityEnv, refuseSession } from './env.ts';
+import { fail, type IdentityEnv, refuseSession, respondToChange } from './env.ts';
 import { readJson } from './json.ts';
 import { passkeyRoutes } from './passkey-routes.ts';
 
@@ -92,7 +97,47 @@ export function identityRoutes() {
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending', 'open')) return refuseSession(c);
     const found = await identity.accounts.findRecoveryKeyWrap(session.accountId);
-    return found ? c.json<RecoveryKeyWrapResponse>(found) : fail(c, 404, 'not_found');
+    if (!found) return fail(c, 404, 'not_found');
+    const { version, wrap } = found;
+    return c.json<RecoveryKeyWrapResponse>({ version, wrap });
+  });
+
+  routes.post('/recovery-key', async (c) => {
+    const body = await readJson(c, replaceRecoveryKeyRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    return respondToChange(c, await replaceRecoveryKey(identity, session, body));
+  });
+
+  // 鍵を開いた本人にだけ見せる
+  routes.get('/security', async (c) => {
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    const { accountId } = session;
+    const [recoveryKey, devices] = await Promise.all([
+      identity.accounts.findRecoveryKeyWrap(accountId),
+      identity.devices.list(accountId, identity.now()),
+    ]);
+    if (!recoveryKey) return fail(c, 404, 'not_found');
+    const { createdAt } = recoveryKey;
+    return c.json<SecurityResponse>({ recoveryKey: { createdAt }, devices });
+  });
+
+  routes.post('/devices/remove', async (c) => {
+    const body = await readJson(c, removeDeviceRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    return respondToChange(c, await removeDevice(identity, session, body));
+  });
+
+  routes.post('/sessions/end-others', async (c) => {
+    const body = await readJson(c, endOtherSessionsRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    return respondToChange(c, await endOtherSessions(identity, session, body));
   });
 
   routes.post('/unlock/challenges', async (c) => {

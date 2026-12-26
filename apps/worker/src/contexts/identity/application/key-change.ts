@@ -1,0 +1,68 @@
+import { newNotice } from './notice.ts';
+import type { IdentityDependencies, KeyChange, Notice, NoticeKind } from './ports.ts';
+import type { OpenSession } from './session.ts';
+import { hashOf } from './unlock.ts';
+
+/** その場で示した authKey。合うかどうかは、書く文の条件で確かめる */
+interface Proof {
+  readonly authKey: string;
+}
+
+/**
+ * 鍵を変え、変えられたら、本人に送る知らせを返す。
+ * @param apply 条件に `change` を入れて書く。書けたかどうかを返す
+ */
+export async function changeKeys(
+  { now }: Pick<IdentityDependencies, 'now'>,
+  session: OpenSession,
+  { authKey }: Proof,
+  kind: NoticeKind,
+  apply: (change: KeyChange) => Promise<boolean>,
+): Promise<Notice | undefined> {
+  const authKeyHash = await hashOf(authKey);
+  const at = now();
+  const notice = newNotice(kind, session.accountId, at);
+  return (await apply({ session, authKeyHash, notice, now: at })) ? notice : undefined;
+}
+
+export function removePasskey(
+  deps: Pick<IdentityDependencies, 'passkeys' | 'now'>,
+  session: OpenSession,
+  input: Proof & { passkeyId: string },
+): Promise<Notice | undefined> {
+  return changeKeys(deps, session, input, 'passkey-removed', (change) =>
+    deps.passkeys.remove(input.passkeyId, change),
+  );
+}
+
+/** 復旧キーを替える。読んだときの版から変わっていれば、何も変えない */
+export function replaceRecoveryKey(
+  deps: Pick<IdentityDependencies, 'accounts' | 'now'>,
+  session: OpenSession,
+  input: Proof & { version: number; wrap: string },
+): Promise<Notice | undefined> {
+  const { version, wrap } = input;
+  return changeKeys(deps, session, input, 'recovery-key-replaced', (change) =>
+    deps.accounts.replaceRecoveryKey({ version, wrap }, change),
+  );
+}
+
+export function removeDevice(
+  deps: Pick<IdentityDependencies, 'devices' | 'now'>,
+  session: OpenSession,
+  input: Proof & { deviceId: string },
+): Promise<Notice | undefined> {
+  return changeKeys(deps, session, input, 'device-removed', (change) =>
+    deps.devices.remove(input.deviceId, change),
+  );
+}
+
+export function endOtherSessions(
+  deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
+  session: OpenSession,
+  input: Proof,
+): Promise<Notice | undefined> {
+  return changeKeys(deps, session, input, 'other-sessions-ended', (change) =>
+    deps.sessions.endOthers(change),
+  );
+}

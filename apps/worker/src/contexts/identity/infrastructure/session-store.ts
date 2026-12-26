@@ -1,7 +1,8 @@
-import { and, eq, exists, gt, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { ChallengeStore, SessionStore } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
+import { keyChange } from './key-change.ts';
 import { accounts, challenges, devices, sessions } from './schema.ts';
 
 export function sessionStore(d1: D1Database): SessionStore {
@@ -112,6 +113,20 @@ export function sessionStore(d1: D1Database): SessionStore {
             sql`${sessions.deviceId} = (SELECT device_id FROM sessions AS ended WHERE ended.token_hash = ${tokenHash})`,
           ),
         );
+    },
+
+    async endOthers(change) {
+      const { accountId, tokenHash } = change.session;
+      const { record, recorded } = keyChange(db, change);
+      const [noticed] = await db.batch([
+        record,
+        db
+          .delete(sessions)
+          .where(
+            and(eq(sessions.accountId, accountId), ne(sessions.tokenHash, tokenHash), recorded),
+          ),
+      ]);
+      return noticed.length === 1;
     },
   };
 }

@@ -1,6 +1,6 @@
 import { issueChallenge } from './challenge.ts';
 import { hashToken, toBase64Url } from './encoding.ts';
-import { newNotice } from './notice.ts';
+import { changeKeys } from './key-change.ts';
 import type {
   IdentityDependencies,
   Notice,
@@ -13,7 +13,6 @@ import {
   type KeyPendingSession,
   type OpenSession,
 } from './session.ts';
-import { hashOf } from './unlock.ts';
 
 /**
  * 知らないパスキーのときに、代わりに確かめる公開鍵 (P-256 の基点)。署名の確認にかかる時間から、
@@ -46,16 +45,10 @@ export async function addPasskey(
   if (!(await deps.challenges.consume(challenge, use, deps.now()))) return undefined;
   const credential = await deps.passkeyVerifier.verifyAttestation(passkey, challenge);
   if (!credential) return undefined;
-  const now = deps.now();
-  const notice = newNotice('passkey-added', session.accountId, now);
-  const added = await deps.passkeys.add(
-    { ...credential, id: passkey.id, label: input.label, wrap: input.keyWrap },
-    session,
-    await hashOf(input.authKey),
-    notice,
-    now,
+  const added = { ...credential, id: passkey.id, label: input.label, wrap: input.keyWrap };
+  return changeKeys(deps, session, input, 'passkey-added', (change) =>
+    deps.passkeys.add(added, change),
   );
-  return added ? notice : undefined;
 }
 
 /** だれが入るのかはまだ分からないので、だれでも受け取れる */

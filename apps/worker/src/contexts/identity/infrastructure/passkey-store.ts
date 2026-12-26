@@ -1,7 +1,9 @@
-import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { PasskeyStore } from '../application/ports.ts';
-import { accounts, devices, notices, passkeys, sessions } from './schema.ts';
+import { keyChange } from './key-change.ts';
+import { accounts, passkeys, sessions } from './schema.ts';
 
 export function passkeyStore(d1: D1Database): PasskeyStore {
   const db = drizzle(d1);
@@ -30,33 +32,39 @@ export function passkeyStore(d1: D1Database): PasskeyStore {
       return passkey;
     },
 
-    async add({ id, publicKey, signCount, label, wrap }, session, authKeyHash, notice, now) {
-      const { accountId } = session;
-      const allowed = sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId} LEFT JOIN ${devices} ON ${devices.id} = ${sessions.deviceId} WHERE ${and(
-        eq(sessions.tokenHash, session.tokenHash),
-        eq(sessions.state, 'open'),
-        gt(sessions.expiresAt, now),
-        eq(accounts.id, accountId),
-        isNull(accounts.disabledAt),
-        eq(accounts.authKeyHash, authKeyHash),
-        isNull(devices.removedAt),
-        sql`NOT EXISTS (SELECT 1 FROM passkeys AS known WHERE known.id = ${id})`,
-      )}`;
-      const [, added] = await db.batch([
-        // 同じ条件なので、足せるときだけ知らせが残る。足した後では、前からあったものと区別できない
-        db
-          .insert(notices)
-          .select(
-            sql`SELECT ${notice.id}, ${accountId}, ${notice.kind}, ${notice.createdAt}, ${notice.expiresAt} FROM ${allowed}`,
-          ),
+    async add({ id, publicKey, signCount, label, wrap }, change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        sql`NOT EXISTS (SELECT 1 FROM passkeys AS known WHERE known.id = ${id}) AND (SELECT count(*) FROM passkeys AS own WHERE own.account_id = ${accountId}) < ${MAX_PASSKEYS}`,
+      );
+      const [noticed] = await db.batch([
+        record,
         db
           .insert(passkeys)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${publicKey}, ${signCount}, ${label}, ${wrap}, ${now} FROM ${allowed}`,
-          )
-          .returning({ id: passkeys.id }),
+            sql`SELECT ${id}, ${accountId}, ${publicKey}, ${signCount}, ${label}, ${wrap}, ${change.now} WHERE ${recorded}`,
+          ),
       ]);
-      return added.length === 1;
+      return noticed.length === 1;
+    },
+
+    async remove(id, change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        sql`EXISTS (SELECT 1 FROM passkeys AS own WHERE own.id = ${id} AND own.account_id = ${accountId})`,
+      );
+      const [noticed] = await db.batch([
+        record,
+        // それで始めたセッションは、外部キーの決まりで一緒に消える
+        db
+          .delete(passkeys)
+          .where(and(eq(passkeys.id, id), eq(passkeys.accountId, accountId), recorded)),
+      ]);
+      return noticed.length === 1;
     },
 
     async logIn(session, passkey, newSignCount, previousTokenHash) {
