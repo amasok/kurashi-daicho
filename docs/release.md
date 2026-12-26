@@ -95,6 +95,18 @@ Cloudflare:
 - 送信数の上限 (コードの `EMAIL_DAILY_LIMIT`・`EMAIL_MONTHLY_LIMIT` と、知らせの `EMAIL_NOTICE_DAILY_LIMIT`・`EMAIL_NOTICE_MONTHLY_LIMIT`) は秘密ではないので、`wrangler.jsonc` に書く。Resend の無料の枠 (1 日 100 通、1 か月 3,000 通。UTC の日付で区切る) は 1 つのチームで分け合うので、2 つの環境の、コードと知らせの合計をそれより小さくする (`tools/deploy/config.test.ts` で確かめる)。同じチームでほかのアプリも送るなら、その分も引く
 - パスキーを使える場所 (`PASSKEY_RP_ID`・`PASSKEY_ORIGINS`) も `wrangler.jsonc` に書く。後から変えると、すべてのパスキーが使えなくなる
 
+## 自動のデプロイの前に、開発環境へ手元から出す
+
+`DEPLOY_ENABLED` を `true` にするまでの間だけ、開発環境に限って行ってよい。本番には使わない。
+
+1. CI が通った `main` のコミットを、変更のない状態で取り出す
+2. `npm ci` の後、`APP_VERSION` にコミットの先頭 12 文字を渡して `npm run build` を動かす
+3. `DEPLOY_ENVIRONMENT=development` と `D1_DATABASE_ID` を渡して `node tools/deploy/write-config.ts` を動かす
+4. `release.yml` の「Migrate the database」「Deploy」と同じコマンドを、`--env development` で動かす
+5. `https://torisetsu-dev.kounoco.net/api/health` が、出した版を返すことを確かめる
+
+Worker の秘密の値は、先に運営者が置く。出力には ID が出ることがあるので、Issue や PR に貼らない。
+
 ## アカウントを無効にする
 
 止めたい人がいるときに、運営者が行う。無効にすると、続いているセッションもすぐに使えなくなる。
