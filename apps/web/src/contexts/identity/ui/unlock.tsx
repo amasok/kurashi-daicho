@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { OpenableAccount } from '../application/ports.ts';
 import type { ScreenProps } from './entry.tsx';
-import { dateOf } from './messages.ts';
+import { dateOf, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { ReplacesOther } from './recovery-key.tsx';
@@ -34,6 +34,9 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
         <br />
         中身を開く
       </Heading>
+      <div role="status">
+        {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
+      </div>
       {view.deviceRemoved && (
         <p className="note">
           この端末は、ほかの端末から外されました。続けて使うには、もう一度鍵を開いてください。

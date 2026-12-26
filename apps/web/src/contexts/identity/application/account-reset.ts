@@ -78,9 +78,11 @@ export function createAccountReset(host: AccountResetHost) {
 
     /** やめて「鍵を開く」に戻る。まだ送っていなければ、前のアカウントは何も変わっていない */
     leave: (): Promise<void> =>
-      act(() => {
+      act(async () => {
+        const abandoned = ['recovery-key', 'recovery-key-check'].includes(view().screen);
         host.dropDraft();
-        return look();
+        const outcome = await look();
+        return abandoned ? { ...outcome, notice: 'reset-abandoned' } : outcome;
       }),
   };
 }

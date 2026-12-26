@@ -433,7 +433,7 @@ describe('切り離したアカウント', () => {
     await expectError(await late.post(SELECT, { accountId: oldId }), 403, 'forbidden');
   });
 
-  it('覚えた端末・復旧キー・パスキーのどれからも開いて、付け戻せる', async () => {
+  it('覚えた端末・復旧キー・パスキーのどれからも開いて、authKey を示せば付け戻せる', async () => {
     for (const method of ['device', 'recovery-key', 'passkey'] as const) {
       await resetStorage();
       await applyD1Migrations(env.DB, env.MIGRATIONS);

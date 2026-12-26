@@ -10,7 +10,7 @@ type ViewOf<Screen extends View['screen']> = Extract<View, { screen: Screen }>;
 export interface ScreenProps<Screen extends View['screen']> {
   identity: Identity;
   view: ViewOf<Screen>;
-  state: Pick<IdentityState, 'busy' | 'problem' | 'drafting'>;
+  state: Pick<IdentityState, 'busy' | 'problem' | 'notice' | 'drafting'>;
 }
 
 /** 入口。登録はメールアドレスから、ログインはメールアドレスかパスキーで始める */

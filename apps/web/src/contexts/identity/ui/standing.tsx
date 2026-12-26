@@ -9,7 +9,7 @@ export function standingMessage({ detached, reset }: AccountStanding): ReactNode
       <>
         <strong>このアカウントは切り離されています</strong>
         {dateOf(detached.deletedAt)}に消えます
-        {detached.reason === 'reset' && '。鍵を開くと、元に戻せます'}
+        {detached.reason === 'reset' && '。復旧キーかパスキーがあれば、元に戻せます'}
       </>
     );
   }
@@ -25,7 +25,7 @@ export function standingMessage({ detached, reset }: AccountStanding): ReactNode
       return (
         <>
           <strong>作り直しの申し込みを取り消しました</strong>
-          {dateOf(reset.cancelledAt)}に、鍵を開いた端末が使われたためです
+          {dateOf(reset.cancelledAt)}に、ログインが続いている端末が使われたためです
         </>
       );
     case undefined:
@@ -50,7 +50,8 @@ export function StandingSection({
           <h2>切り離されたアカウント</h2>
           <p className="text">
             このメールアドレスのアカウントは、新しく作り直されました。こちらは{' '}
-            {dateOf(detached.deletedAt)}に消えます。それまでは、元に戻せます。
+            {dateOf(detached.deletedAt)}
+            に消えます。それまでは、復旧キーかパスキーがあれば、元に戻せます。
           </p>
           <button
             type="button"
@@ -88,7 +89,7 @@ export function StandingSection({
           <h2>作り直しの申し込み</h2>
           <p className="text">
             鍵をなくしたときの作り直しが申し込まれていたので、{dateOf(reset.cancelledAt)}
-            に取り消しました。鍵を開いた端末が使われたためです。
+            に取り消しました。ログインが続いている端末が使われたためです。
           </p>
           <p className="note">
             申し込んだ覚えがなければ、だれかがあなたのメールを読んでいるかもしれません。メールのパスワードを確かめてください。

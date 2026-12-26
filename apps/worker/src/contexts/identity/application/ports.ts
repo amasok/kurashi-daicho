@@ -315,7 +315,6 @@ export interface NoticeStore {
 
 /** 作り直しの申し込み。日時の条件は domain の `resetPhase` と同じで、書く文の中で確かめる */
 export interface ResetStore {
-  find(accountId: string): Promise<ResetRequest | undefined>;
   /** メールのコードで入った鍵待ちのセッションから申し込む。日時は知らせと同じにする */
   request(session: KeyPendingSession, notice: Notice): Promise<boolean>;
   /** 申し込まれていれば取り消し、知らせを書く */

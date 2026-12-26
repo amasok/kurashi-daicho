@@ -29,11 +29,6 @@ export function resetConfirmable(now: number): SQL {
 export function resetStore(d1: D1Database): ResetStore {
   const db = drizzle(d1);
   return {
-    async find(accountId) {
-      const [found] = await db.select().from(resets).where(eq(resets.accountId, accountId));
-      return found;
-    },
-
     async request(session, notice) {
       const { accountId, createdAt: now } = notice;
       const blocked = and(isNotNull(resets.cancelledAt), gt(resets.blockedUntil, now)) as SQL;

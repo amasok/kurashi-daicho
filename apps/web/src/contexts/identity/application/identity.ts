@@ -65,6 +65,7 @@ export function createIdentity(ports: IdentityPorts) {
     busy: false,
     problem: null,
     notice: null,
+    checks: 0,
     drafting: false,
   };
   const opener = accountKeyOpener(ports);
@@ -702,7 +703,9 @@ export function createIdentity(ports: IdentityPorts) {
         case 'open':
         case 'closed':
         case 'unreachable':
-          return lookQuietly();
+          await lookQuietly();
+          update({ checks: state.checks + 1 });
+          return;
         case 'entry':
           return sendLogoutLater();
         default:

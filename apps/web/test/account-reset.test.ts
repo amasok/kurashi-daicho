@@ -80,6 +80,13 @@ describe('作り直しを申し込む', () => {
     });
   });
 
+  it('画面に戻ってきたら、開いているアカウントの様子を聞き直す合図を出す', async () => {
+    const { owner } = await setUp();
+    const { checks } = owner.state();
+    await owner.wake();
+    expect(owner.state().checks).toBe(checks + 1);
+  });
+
   it('もう開いているセッションの続きでは、作り直しに進めない', async () => {
     const { server, recoveryKey } = await setUp();
     const browser = new FakeBrowser(server);
@@ -185,6 +192,7 @@ describe('作り直す', () => {
     await begin(context);
     await identity.reset.leave();
     viewOf(identity, 'unlock');
+    expect(identity.state().notice).toBe('reset-abandoned');
     expect(identity.state().drafting).toBe(false);
     expect([server.resets, server.accounts.get(HANAKO)?.id]).toEqual([[], accountId]);
   });

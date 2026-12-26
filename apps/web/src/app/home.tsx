@@ -35,7 +35,12 @@ export function Home({
   const current = usePath();
   const path = PATHS.find((known) => known === current) ?? '/';
   const online = view.connection === 'online';
-  const asked = useRemote(identity.keys.standing, online);
+  const asked = useRemote(
+    identity.keys.standing,
+    online,
+    // 開いたままの画面に戻ってきたときと、「ログインと鍵」を開いたときに聞き直す
+    `${String(state.checks)} ${String(path === '/settings/security')}`,
+  );
   // ログインが切れているときは、端末の署名で聞いたものを出す
   const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
   return (

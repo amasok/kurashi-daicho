@@ -62,6 +62,8 @@ export type KeyChangeNotice =
   | 'account-restored'
   /** 復旧キーの作り直しを、送る前にやめた */
   | 'recovery-key-abandoned'
+  /** 新しい復旧キーを見せた後、アカウントの作り直しをやめた */
+  | 'reset-abandoned'
   /** 作り直せたかどうかを確かめないまま、やめた */
   | 'recovery-key-uncertain';
 
@@ -180,6 +182,8 @@ export interface IdentityState {
   readonly busy: boolean;
   readonly problem: Problem | null;
   readonly notice: KeyChangeNotice | null;
+  /** 画面に戻ってきて確かめ直した回数。サーバーに聞いて出しているものを、聞き直す合図 */
+  readonly checks: number;
   /** 登録か復旧キーの作り直しの途中で、控えてもらった復旧キーがメモリにある。読み直すと、控えた復旧キーが使えなくなる */
   readonly drafting: boolean;
 }

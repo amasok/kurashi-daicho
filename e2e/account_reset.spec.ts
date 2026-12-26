@@ -120,3 +120,16 @@ test('使い続けている人がいれば、申し込みは取り消される',
   await expect(other.getByRole('button', { name: '作り直しを始める' })).toBeHidden();
   await fits(other);
 });
+
+test('開いたままの画面にも、戻ってきたときに取り消したことを出す', async ({ browser, page }) => {
+  const email = 'e2e-64@example.com';
+  const { code } = await signUp(page, email);
+  const other = await newDevice(browser);
+  await enterByEmail(other, email, code);
+  await press(other, 'どちらもなくしたとき');
+  await press(other, '作り直しを申し込む');
+  await expect(heading(other, '申し込みました')).toBeVisible();
+  await expect(page.getByText('作り直しの申し込みを取り消しました')).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('作り直しの申し込みを取り消しました')).toBeVisible();
+});

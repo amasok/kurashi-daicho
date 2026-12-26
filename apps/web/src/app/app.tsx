@@ -24,7 +24,7 @@ export function App({ identity, updates }: { identity: Identity; updates: Update
   return (
     <>
       {view.screen === 'open' ? (
-        <Home identity={identity} view={view} state={state} />
+        <Home key={view.account.accountId} identity={identity} view={view} state={state} />
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (
