@@ -46,6 +46,8 @@ async function readNewKey(page: Page): Promise<string> {
 test('キーボードだけで作り直せ、続けて Enter を押しても 1 回しか送らない', async ({ page }) => {
   const { recoveryKey } = await signUp(page, 'e2e-56@example.com');
   await openSecurity(page);
+  // つながっていると分かるまでは、押しても始まらない
+  await expect(button(page, '復旧キーを作り直す')).toHaveAttribute('aria-disabled', 'false');
   await tabTo(page, button(page, '復旧キーを作り直す'));
   await page.keyboard.press('Enter');
   await tabTo(page, button(page, '復旧キーで開く'));

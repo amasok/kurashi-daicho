@@ -82,6 +82,8 @@ for (const [how, email, slots] of [
     page,
   }) => {
     await signUp(page, email);
+    // 登録したばかりの画面が裏で送る要求を数えないように、アプリを閉じてから書き換える
+    await page.goto('/icon.svg');
     await tamper(page, how);
     // セッションが切れていても、401 の側に進んで消したりしない
     await context.clearCookies();
@@ -89,7 +91,7 @@ for (const [how, email, slots] of [
     page.on('request', (request) => {
       if (request.url().includes('/api/identity')) calls += 1;
     });
-    await page.reload();
+    await page.goto('/');
 
     await expect(page.getByText(OUTDATED)).toBeVisible();
     await press(page, 'もう一度試す');
