@@ -9,13 +9,14 @@ import {
 } from './secrets.ts';
 import type { WrapKind, WrappingKey } from './wrap.ts';
 
-/** 導出の用途の一覧。値を変えると、いまある包みと authKey がすべて使えなくなる */
+/** 導出の用途の一覧。値を変えると、いまある包み・authKey・記録がすべて使えなくなる */
 const INFO = {
   passkey: 'torisetsu/v1/prf-output/wrap-account-key',
   recovery: 'torisetsu/v1/recovery-key/wrap-account-key',
   vault: 'torisetsu/v1/account-key/wrap-vault-key',
   auth: 'torisetsu/v1/account-key/auth-key',
-} as const satisfies Record<WrapKind | 'auth', string>;
+  record: 'torisetsu/v1/vault-key/record',
+} as const satisfies Record<WrapKind | 'auth' | 'record', string>;
 
 /**
  * パスキーの PRF に渡す入力。名前なしのログインではどのパスキーか先に分からないので、全員で同じ。
@@ -47,6 +48,17 @@ export async function deriveAuthKey(accountKey: AccountKey): Promise<AuthKey> {
   return (await derive('auth', accountKey)) as AuthKey;
 }
 
+/** 端末に置いた VK は取り出せないので、CryptoKey のまま導く。VK から導くのはこの 1 つだけ */
+export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(INFO.record) },
+    vaultKey,
+    { name: 'AES-GCM', length: KEY_LENGTH * 8 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
 async function deriveWrappingKey<Kind extends WrapKind>(
   kind: Kind,
   secret: Bytes,
@@ -55,7 +67,7 @@ async function deriveWrappingKey<Kind extends WrapKind>(
 }
 
 // 元になる値はどれも一様な乱数なので、salt は使わない
-function derive(purpose: keyof typeof INFO, secret: Bytes): Promise<Bytes> {
+function derive(purpose: WrapKind | 'auth', secret: Bytes): Promise<Bytes> {
   return hkdfSha256(secret, new Uint8Array(0), utf8(INFO[purpose]), KEY_LENGTH);
 }
 

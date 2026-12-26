@@ -19,6 +19,8 @@ export type PrfOutput = Secret<'prf-output'>;
 export type RecoveryKey = Secret<'recovery-key'>;
 /** 鍵を開ける本人であることの証し */
 export type AuthKey = Secret<'auth-key'>;
+/** ファイルごとの鍵。記録の中に入れて運ぶ */
+export type FileKey = Secret<'file-key'>;
 
 export function generateAccountKey(): AccountKey {
   return randomBytes(KEY_LENGTH) as AccountKey;
@@ -26,6 +28,10 @@ export function generateAccountKey(): AccountKey {
 
 export function generateVaultKey(): VaultKey {
   return randomBytes(KEY_LENGTH) as VaultKey;
+}
+
+export function generateFileKey(): FileKey {
+  return randomBytes(KEY_LENGTH) as FileKey;
 }
 
 /** WebAuthn の `prf.results.first` を受け取る */
@@ -36,6 +42,11 @@ export function toPrfOutput(bytes: PlainBytes): PrfOutput {
 /** サーバーが受け取ったバイト列を、authKey として扱う */
 export function toAuthKey(bytes: PlainBytes): AuthKey {
   return copyOf32Bytes(bytes) as AuthKey;
+}
+
+/** 開いた記録の中のバイト列を、ファイルの鍵として扱う */
+export function toFileKey(bytes: PlainBytes): FileKey {
+  return copyOf32Bytes(bytes) as FileKey;
 }
 
 /**

@@ -18,6 +18,14 @@ export {
   verifyDeviceProof,
 } from './device-proof.ts';
 export { CryptoError, type CryptoErrorCode } from './error.ts';
+export { CHUNK_LENGTH, chunkCount, decryptFile, encryptChunk, type FileContext } from './file.ts';
+export {
+  decryptRecord,
+  encryptRecord,
+  type RecordContext,
+  type RecordKey,
+  recordKeyFromVaultKey,
+} from './record.ts';
 export {
   formatRecoveryKey,
   generateRecoveryKey,
@@ -27,12 +35,15 @@ export {
 export {
   type AccountKey,
   type AuthKey,
+  type FileKey,
   generateAccountKey,
+  generateFileKey,
   generateVaultKey,
   importVaultKey,
   type PrfOutput,
   type RecoveryKey,
   toAuthKey,
+  toFileKey,
   toPrfOutput,
   type VaultKey,
 } from './secrets.ts';
