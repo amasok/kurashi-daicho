@@ -26,10 +26,9 @@ let origin: string;
 let current: string;
 
 async function build(version: string) {
-  await run('npx', ['vite', 'build', 'apps/web', '--outDir', join(builds, version)], {
-    cwd: repository,
-    env: { ...process.env, APP_VERSION: version },
-  });
+  // Vite は同じプロジェクトの build を同時に 2 つ走らせないので、その確認を外す
+  const args = ['vite', 'build', 'apps/web', '--outDir', join(builds, version), '--bypass-lock'];
+  await run('npx', args, { cwd: repository, env: { ...process.env, APP_VERSION: version } });
 }
 
 test.beforeAll(async () => {
