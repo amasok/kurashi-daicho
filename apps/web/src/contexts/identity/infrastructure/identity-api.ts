@@ -1,8 +1,14 @@
 import {
   accountResponseSchema,
+  type AddPasskeyRequest,
   challengeResponseSchema,
   deviceStatusResponseSchema,
+  type LogInWithPasskeyRequest,
   type NewDevice as NewDeviceBody,
+  passkeyKeyWrapsResponseSchema,
+  passkeyLoginChallengeResponseSchema,
+  passkeyRegistrationChallengeResponseSchema,
+  passkeysResponseSchema,
   recoveryKeyWrapResponseSchema,
   type RegisterRequest,
   requestEmailCodeResponseSchema,
@@ -20,6 +26,7 @@ import { fromBase64Url, toBase64Url } from './base64-url.ts';
 import type { Http } from './http.ts';
 
 const ROOT = '/api/identity';
+const PASSKEYS = `${ROOT}/passkeys`;
 
 export function identityApi(
   http: Http,
@@ -77,6 +84,44 @@ export function identityApi(
           device: deviceBody(device),
         }),
       ),
+    passkeys: async () => passkeysResponseSchema.parse(await http.get(PASSKEYS)),
+    async passkeyKeyWraps() {
+      const body = passkeyKeyWrapsResponseSchema.parse(await http.get(`${PASSKEYS}/key-wraps`));
+      const passkeys = body.passkeys.map(({ id, keyWrap }) => ({
+        id,
+        keyWrap: fromBase64Url(keyWrap),
+      }));
+      return { rpId: body.rpId, passkeys };
+    },
+    async passkeyRegistrationChallenge() {
+      const body = await http.post(`${PASSKEYS}/challenges`);
+      const { challenge, ...rest } = passkeyRegistrationChallengeResponseSchema.parse(body);
+      return { ...rest, challenge: fromBase64Url(challenge) };
+    },
+    async addPasskey(authKey, challenge, { attestation, place, keyWrap }) {
+      const { id, clientDataJSON, attestationObject } = attestation;
+      const request: AddPasskeyRequest = {
+        authKey: toBase64Url(authKey),
+        challenge: toBase64Url(challenge),
+        passkey: { id, clientDataJSON, attestationObject },
+        label: place === 'external' ? place : deviceLabel,
+        keyWrap: keyWrap && toBase64Url(keyWrap),
+      };
+      await http.post(PASSKEYS, request);
+    },
+    async passkeyLoginChallenge() {
+      const body = await http.post(`${PASSKEYS}/login/challenges`);
+      const { challenge, rpId } = passkeyLoginChallengeResponseSchema.parse(body);
+      return { rpId, challenge: fromBase64Url(challenge) };
+    },
+    async logInWithPasskey(challenge, assertion) {
+      const { id, clientDataJSON, authenticatorData, signature, userHandle } = assertion;
+      const request: LogInWithPasskeyRequest = {
+        challenge: toBase64Url(challenge),
+        passkey: { id, clientDataJSON, authenticatorData, signature, userHandle },
+      };
+      return toSession(await http.post(`${PASSKEYS}/login`, request));
+    },
     deviceStatusChallenge: async () =>
       toChallenge(await http.post(`${ROOT}/device-status/challenges`)),
     async deviceStatus(accountId, proof) {

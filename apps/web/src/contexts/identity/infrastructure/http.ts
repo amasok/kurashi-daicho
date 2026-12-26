@@ -10,6 +10,7 @@ const CODES: Partial<Record<string, ApiErrorCode>> = {
   forbidden: 'forbidden',
   code_rejected: 'code-rejected',
   proof_rejected: 'proof-rejected',
+  passkey_rejected: 'passkey-rejected',
   already_registered: 'already-registered',
 };
 

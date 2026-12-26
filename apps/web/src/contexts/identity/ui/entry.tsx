@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import type { Identity, IdentityState, View } from '../application/identity.ts';
 import { NOTICES } from './messages.ts';
-import { Heading, MainButton, ProblemText } from './parts.tsx';
+import { Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
 import { Icon, Picture } from './pictures.tsx';
 
 type ViewOf<Screen extends View['screen']> = Extract<View, { screen: Screen }>;
@@ -9,13 +9,14 @@ type ViewOf<Screen extends View['screen']> = Extract<View, { screen: Screen }>;
 export interface ScreenProps<Screen extends View['screen']> {
   identity: Identity;
   view: ViewOf<Screen>;
-  state: Pick<IdentityState, 'busy' | 'problem'>;
+  state: Pick<IdentityState, 'busy' | 'problem' | 'drafting'>;
 }
 
-/** 入口。登録もログインも、メールアドレスから始める */
+/** 入口。登録はメールアドレスから、ログインはメールアドレスかパスキーで始める */
 export function EntryScreen({ identity, view, state }: ScreenProps<'entry'>) {
   const id = useId();
   const [email, setEmail] = useState('');
+  const aboutPasskey = state.problem?.startsWith('passkey-') ?? false;
   return (
     <>
       <div className="band">
@@ -60,12 +61,19 @@ export function EntryScreen({ identity, view, state }: ScreenProps<'entry'>) {
               }}
             />
           </div>
-          <ProblemText id={`${id}-problem`} problem={state.problem} />
+          <ProblemText id={`${id}-problem`} problem={aboutPasskey ? null : state.problem} />
           <MainButton busy={state.busy}>
             <Icon name="mail" />
             ログイン用のコードを送る
           </MainButton>
         </form>
+        {identity.supportsPasskeys && !state.drafting && (
+          <PasskeyLogin
+            identity={identity}
+            busy={state.busy}
+            problem={aboutPasskey ? state.problem : null}
+          />
+        )}
         {view.canReturn && (
           <button
             type="button"
@@ -81,6 +89,34 @@ export function EntryScreen({ identity, view, state }: ScreenProps<'entry'>) {
           初めての方も、同じ画面から登録できます。製品名や説明書の中身は、運営者にも読めない形で保存します。
         </p>
       </main>
+    </>
+  );
+}
+
+function PasskeyLogin({
+  identity,
+  busy,
+  problem,
+}: { identity: Identity } & Pick<IdentityState, 'busy' | 'problem'>) {
+  const [remember, setRemember] = useState(true);
+  return (
+    <>
+      <p className="divider">または</p>
+      <button
+        type="button"
+        className="button"
+        aria-disabled={busy}
+        onClick={() => {
+          void identity.logInWithPasskey(remember);
+        }}
+      >
+        <Icon name="key" />
+        パスキーでログイン
+      </button>
+      <ProblemText problem={problem} />
+      <RememberChoice checked={remember} onChange={setRemember}>
+        パスキーで開いた鍵を、置いておきます。共用の端末では外してください。
+      </RememberChoice>
     </>
   );
 }

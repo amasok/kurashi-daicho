@@ -1,3 +1,4 @@
+import { browserAuthenticator } from '../contexts/identity/infrastructure/authenticator.ts';
 import { fromBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
 import { deviceLabel, keepStorage } from '../contexts/identity/infrastructure/browser.ts';
 import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts';
@@ -18,6 +19,7 @@ export function startIdentity(): Identity {
       deviceLabel: deviceLabel(),
     }),
     store: deviceStore(),
+    authenticator: browserAuthenticator(),
     ...browserTabs(),
     keepStorage,
     now: Date.now,

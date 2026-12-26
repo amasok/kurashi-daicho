@@ -7,8 +7,10 @@ import {
   HOME,
   noteRecoveryKey,
   press,
+  register,
   signOut,
   signUp,
+  skipPasskey,
   storedOnDevice,
   unlockWithRecoveryKey,
 } from './support/identity.ts';
@@ -55,7 +57,7 @@ test('登録の応答を捨てて送り直しても、アカウントは 1 つ�
   await press(page, 'もう一度送る');
   await expect(page.getByRole('alert')).toContainText('つながりませんでした');
   await press(page, 'もう一度送る');
-  await expect(heading(page, HOME)).toBeVisible();
+  await skipPasskey(page);
   expect(lost.bodies).toHaveLength(2);
   expect(lost.bodies[1]).toBe(lost.bodies[0]);
   expect(new Set(lost.accounts).size).toBe(1);
@@ -101,8 +103,7 @@ test('登録が届かないまま時間が切れても、同じ復旧キーで�
 
   await enterByEmail(page, email, code);
   expect(await noteRecoveryKey(page)).toBe(recoveryKey);
-  await press(page, '登録する');
-  await expect(heading(page, HOME)).toBeVisible();
+  await register(page);
 });
 
 test('「開く」の応答が届かなくても、次はコードだけで開く', async ({ context, page }) => {

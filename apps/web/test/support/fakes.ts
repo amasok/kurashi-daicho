@@ -1,14 +1,24 @@
 // 画面の application のテストの道具。サーバー・端末の保存場所・ほかのタブの代わり。
-import { type Bytes, hashAuthKey, verifyDeviceProof } from '@torisetsu/crypto';
+import {
+  type Bytes,
+  hashAuthKey,
+  type PrfOutput,
+  toPrfOutput,
+  verifyDeviceProof,
+} from '@torisetsu/crypto';
 import {
   ApiError,
   type ApiErrorCode,
+  type Authenticator,
   type DeviceProof,
   type DeviceStore,
   type IdentityApi,
   type IdentityPorts,
   type NewDevice,
+  type NewPasskey,
   type OpenSession,
+  PasskeyError,
+  type PasskeyErrorCode,
   type RegistrationRequest,
   type RememberedDevice,
   type Session,
@@ -20,6 +30,7 @@ import { createIdentity } from '../../src/contexts/identity/application/identity
 import type { VaultKeyWrap } from '../../src/contexts/vault/index.ts';
 
 export const CODE = '123456';
+export const RP_ID = 'torisetsu.example';
 
 interface Account {
   registrationId: string;
@@ -34,6 +45,7 @@ type Method = keyof IdentityApi;
 export class FakeServer {
   readonly accounts = new Map<string, Account & { id: string }>();
   readonly devices = new Map<string, NewDevice & { accountId: string; removed: boolean }>();
+  readonly passkeys = new Map<string, NewPasskey & { accountId: string }>();
   readonly calls: Method[] = [];
   readonly registrations: RegistrationRequest[] = [];
   readonly authKeys: Bytes[] = [];
@@ -42,6 +54,7 @@ export class FakeServer {
   #verified = '';
   #emails = new Map<string, string>();
   #challenges: Bytes[] = [];
+  #passkeyChallenges: { purpose: 'registration' | 'login'; value: Bytes }[] = [];
   readonly #faults: { method: Method; when: 'before' | 'after'; code: ApiErrorCode }[] = [];
   readonly #gates = new Map<Method, Promise<void>>();
 
@@ -124,6 +137,50 @@ export class FakeServer {
         }
         return this.#open(session.accountId, device);
       },
+      passkeys: () =>
+        Promise.resolve({
+          rpId: RP_ID,
+          passkeys: this.#ownPasskeys().map(([id, { place, keyWrap }]) => ({
+            id,
+            label: place === 'external' ? place : 'mac',
+            createdAt: 0,
+            opensKeys: keyWrap !== null,
+          })),
+        }),
+      passkeyKeyWraps: () =>
+        Promise.resolve({
+          rpId: RP_ID,
+          passkeys: this.#ownPasskeys().flatMap(([id, { keyWrap }]) =>
+            keyWrap ? [{ id, keyWrap }] : [],
+          ),
+        }),
+      passkeyRegistrationChallenge: () =>
+        Promise.resolve({
+          challenge: this.#passkeyChallenge('registration'),
+          rpId: RP_ID,
+          registeredIds: this.#ownPasskeys().map(([id]) => id),
+        }),
+      addPasskey: async (authKey, challenge, passkey) => {
+        this.authKeys.push(authKey);
+        const { session } = this;
+        if (session?.state !== 'open') throw new ApiError('unauthenticated');
+        const rejected =
+          !this.#takePasskeyChallenge('registration', challenge) ||
+          this.passkeys.has(passkey.attestation.id) ||
+          String(await hashAuthKey(authKey)) !== this.#account().authKeyHash;
+        if (rejected) throw new ApiError('passkey-rejected');
+        this.passkeys.set(passkey.attestation.id, { ...passkey, accountId: session.accountId });
+      },
+      passkeyLoginChallenge: () =>
+        Promise.resolve({ challenge: this.#passkeyChallenge('login'), rpId: RP_ID }),
+      logInWithPasskey: (challenge, assertion) => {
+        const passkey = this.passkeys.get(assertion.id);
+        if (!this.#takePasskeyChallenge('login', challenge) || !passkey) {
+          throw new ApiError('passkey-rejected');
+        }
+        const { accountId } = passkey;
+        return this.#start({ state: 'key-pending', sessionId: crypto.randomUUID(), accountId });
+      },
       deviceStatusChallenge: () => this.#challenge(),
       deviceStatus: async (accountId, proof) => {
         const device = await this.#proved(accountId, proof);
@@ -191,6 +248,26 @@ export class FakeServer {
     const account = [...this.accounts.values()].find((found) => found.id === id);
     if (!account) throw new ApiError('unauthenticated');
     return account;
+  }
+
+  #ownPasskeys() {
+    const { id } = this.#account();
+    return [...this.passkeys].filter(([, { accountId }]) => accountId === id);
+  }
+
+  #passkeyChallenge(purpose: 'registration' | 'login'): Bytes {
+    const value = crypto.getRandomValues(new Uint8Array(32));
+    this.#passkeyChallenges.push({ purpose, value });
+    return value;
+  }
+
+  #takePasskeyChallenge(purpose: 'registration' | 'login', value: Bytes): boolean {
+    const index = this.#passkeyChallenges.findIndex(
+      (known) => known.purpose === purpose && known.value === value,
+    );
+    if (index === -1) return false;
+    this.#passkeyChallenges.splice(index, 1);
+    return true;
   }
 
   #challenge(): Promise<Bytes> {
@@ -274,6 +351,102 @@ export class MemoryStore implements DeviceStore {
   }
 }
 
+/**
+ * 本人がいつも応じる認証器。`prf` で、作るときに出力が返るか、作った後の認証でだけ返るか、
+ * 使えないかを選ぶ。
+ */
+export class FakeAuthenticator implements Authenticator {
+  readonly supported = true;
+  prf: 'on-create' | 'on-get' | 'none' = 'on-create';
+  readonly passkeys = new Map<string, { accountId: string; secret: Bytes | null }>();
+  readonly forgotten: string[] = [];
+  readonly kept: (readonly string[])[] = [];
+  /** 渡した PRF の出力。使い終わったら、受け取った側が 0 にする */
+  readonly outputs: PrfOutput[] = [];
+  readonly asked: ('create' | 'get')[] = [];
+  readonly #faults: { method: 'create' | 'get'; code: PasskeyErrorCode }[] = [];
+  #gate: Promise<unknown> = Promise.resolve();
+
+  /** 次の 1 回を失敗させる */
+  fail(method: 'create' | 'get', code: PasskeyErrorCode = 'passkey-cancelled') {
+    this.#faults.push({ method, code });
+  }
+
+  /** 次の操作を、返した関数を呼ぶまで待たせる */
+  hold(): () => void {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    this.#gate = promise;
+    return () => {
+      resolve(undefined);
+    };
+  }
+
+  async create({ accountId, registeredIds }: Parameters<Authenticator['create']>[0]) {
+    await this.#answer('create');
+    if (registeredIds.some((id) => this.passkeys.has(id))) throw new PasskeyError('passkey-exists');
+    const id = crypto.randomUUID();
+    const secret = this.prf === 'none' ? null : crypto.getRandomValues(new Uint8Array(32));
+    this.passkeys.set(id, { accountId, secret });
+    return {
+      attestation: { id, clientDataJSON: 'client-data', attestationObject: 'attestation' },
+      place: 'this-device' as const,
+      prf: this.prf === 'on-get' ? ('ask-again' as const) : this.#output(secret),
+    };
+  }
+
+  async get({ ids }: Parameters<Authenticator['get']>[0]) {
+    await this.#answer('get');
+    const found = [...this.passkeys].find(([id]) => ids.length === 0 || ids.includes(id));
+    if (!found) throw new PasskeyError('passkey-cancelled');
+    const [id, { accountId, secret }] = found;
+    return {
+      assertion: {
+        id,
+        clientDataJSON: 'client-data',
+        authenticatorData: 'data',
+        signature: 'signature',
+        userHandle: accountId,
+      },
+      prf: this.#output(secret),
+    };
+  }
+
+  forgetUnknown(_rpId: string, id: string) {
+    this.forgotten.push(id);
+    this.passkeys.delete(id);
+  }
+
+  keepOnly(_rpId: string, _accountId: string, ids: readonly string[]) {
+    this.kept.push(ids);
+  }
+
+  #output(secret: Bytes | null): PrfOutput | null {
+    if (!secret) return null;
+    const output = toPrfOutput(secret.slice());
+    this.outputs.push(output);
+    return output;
+  }
+
+  async #answer(method: 'create' | 'get') {
+    this.asked.push(method);
+    const gate = this.#gate;
+    this.#gate = Promise.resolve();
+    await gate;
+    const index = this.#faults.findIndex((fault) => fault.method === method);
+    const [fault] = index === -1 ? [] : this.#faults.splice(index, 1);
+    if (fault) throw new PasskeyError(fault.code);
+  }
+}
+
+/** パスキーに対応していないブラウザ */
+const noAuthenticator: Authenticator = {
+  supported: false,
+  create: () => Promise.reject(new PasskeyError('passkey-failed')),
+  get: () => Promise.reject(new PasskeyError('passkey-failed')),
+  forgetUnknown: () => undefined,
+  keepOnly: () => undefined,
+};
+
 /** 1 つのブラウザ。タブを開くたびに、メモリは空から始まる */
 export class FakeBrowser {
   readonly server: FakeServer;
@@ -282,8 +455,11 @@ export class FakeBrowser {
   readonly #listeners = new Set<(message: TabMessage) => void>();
   #queue: Promise<unknown> = Promise.resolve();
 
-  constructor(server = new FakeServer()) {
+  readonly #authenticator: Authenticator;
+
+  constructor(server = new FakeServer(), authenticator: Authenticator = noAuthenticator) {
     this.server = server;
+    this.#authenticator = authenticator;
   }
 
   /** まだ起動していないタブ */
@@ -292,6 +468,7 @@ export class FakeBrowser {
     const ports: IdentityPorts = {
       api: this.server.api,
       store: this.store,
+      authenticator: this.#authenticator,
       exclusive: (work) => {
         const turn = this.#queue.then(work);
         this.#queue = turn.catch(() => undefined);

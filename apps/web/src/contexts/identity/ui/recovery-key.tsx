@@ -1,18 +1,18 @@
 import { useId, useState } from 'react';
+import type { Identity } from '../application/identity.ts';
 import type { ScreenProps } from './entry.tsx';
-import { CharacterField, Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
+import {
+  CharacterField,
+  Heading,
+  MainButton,
+  ProblemText,
+  RememberChoice,
+  Steps,
+} from './parts.tsx';
 
 const FILE_NAME = 'torisetsu-recovery-key.txt';
 
-/** 登録の進み具合 */
-function Steps({ current }: { current: 1 | 2 }) {
-  return (
-    <div className="column steps" role="img" aria-label={`2 つのうち ${String(current)} つ目`}>
-      <span data-done="true" />
-      <span data-done={current === 2} />
-    </div>
-  );
-}
+const stepsOf = ({ supportsPasskeys }: Identity) => (supportsPasskeys ? 3 : 2);
 
 /** 復旧キーを控えてもらう */
 export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recovery-key'>) {
@@ -32,7 +32,7 @@ export function RecoveryKeyScreen({ identity, view, state }: ScreenProps<'recove
 
   return (
     <>
-      <Steps current={1} />
+      <Steps current={1} total={stepsOf(identity)} />
       <main className="column screen">
         <Heading>
           復旧キーを
@@ -94,7 +94,7 @@ export function RecoveryKeyCheckScreen({
   const [remember, setRemember] = useState(true);
   return (
     <>
-      <Steps current={2} />
+      <Steps current={2} total={stepsOf(identity)} />
       <main className="column screen">
         <Heading>
           最後の 4 文字を

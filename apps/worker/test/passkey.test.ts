@@ -101,7 +101,7 @@ describe('パスキーを足す', () => {
     const passkey = await newPasskey();
     const request = async () => passkeyRequest(account, passkey, await browser.passkeyChallenge());
 
-    const { authKey: _, ...withoutAuthKey } = await request();
+    const withoutAuthKey = { ...(await request()), authKey: undefined };
     await expectError(await browser.post(PASSKEYS, withoutAuthKey), 400, 'invalid_request');
     for (const authKey of [
       base64Url(new Uint8Array(32)),

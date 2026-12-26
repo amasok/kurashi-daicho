@@ -7,3 +7,4 @@ export {
   type Problem,
   type View,
 } from './application/identity.ts';
+export type { PasskeySummary } from './application/ports.ts';

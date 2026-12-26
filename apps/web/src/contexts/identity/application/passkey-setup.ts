@@ -1,0 +1,177 @@
+import {
+  type AccountKey,
+  type Bytes,
+  deriveAuthKey,
+  type PrfOutput,
+  wrappingKeyFromPrf,
+  wrapSecret,
+} from '@torisetsu/crypto';
+import {
+  ApiError,
+  type Authenticator,
+  type IdentityApi,
+  type PasskeyAttestation,
+  PasskeyError,
+  type PasskeyPlace,
+} from './ports.ts';
+import { passkeyWrapContext } from './recovery.ts';
+
+/** 認証器には作ったが、サーバーにはまだ足せていないパスキー */
+interface CreatedPasskey {
+  readonly challenge: Bytes;
+  readonly rpId: string;
+  readonly attestation: PasskeyAttestation;
+  readonly place: PasskeyPlace;
+  /** 'ask-again' の間は、もう一度の認証で PRF の出力を受け取る */
+  keyWrap: Bytes | 'ask-again' | null;
+  sent: boolean;
+}
+
+/**
+ * パスキーを作る途中。包むための AK を、終わるまでメモリだけに置く。
+ *
+ * 認証器の操作は人を待つので、その間はほかのタブを止めない (locked の外で行う)。
+ */
+export class PasskeySetup {
+  readonly accountId: string;
+  readonly #api: IdentityApi;
+  readonly #authenticator: Authenticator;
+  readonly #accountKey: AccountKey;
+  #created: CreatedPasskey | null = null;
+  #disposed = false;
+
+  /** @param accountKey 受け取った後は、このオブジェクトが消す */
+  constructor(
+    accountId: string,
+    accountKey: AccountKey,
+    { api, authenticator }: { api: IdentityApi; authenticator: Authenticator },
+  ) {
+    this.accountId = accountId;
+    this.#accountKey = accountKey;
+    this.#api = api;
+    this.#authenticator = authenticator;
+  }
+
+  /** 認証器には作り終えていて、続きから始められる */
+  get started(): boolean {
+    return this.#created !== null;
+  }
+
+  /**
+   * 作って、サーバーに足す。途中で失敗したら、もう一度呼べば続きから始まる。
+   * @returns 鍵も開けるパスキーなら true、ログインだけに使えるなら false
+   */
+  async run(locked: <T>(work: () => Promise<T>) => Promise<T>): Promise<boolean> {
+    const created = (this.#created ??= await this.#create(locked));
+    this.#checkNotDisposed();
+    if (created.keyWrap === 'ask-again') {
+      const { prf } = await this.#authenticator.get({
+        // PRF の出力を受け取るだけで、応答はサーバーに送らない
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        rpId: created.rpId,
+        ids: [created.attestation.id],
+      });
+      created.keyWrap = await this.#wrap(created.attestation.id, prf);
+      this.#checkNotDisposed();
+    }
+    const { keyWrap } = created;
+    await locked(() => this.#send(created, keyWrap));
+    this.#created = null;
+    return keyWrap !== null;
+  }
+
+  /** AK を消す。足せていないパスキーは、端末からも消してもらう */
+  dispose(): void {
+    this.#disposed = true;
+    this.#accountKey.fill(0);
+    // 送った結果が分からないものは、足せているかもしれないので残す
+    if (this.#created?.sent) this.#created = null;
+    else this.#abandon();
+  }
+
+  async #create(locked: <T>(work: () => Promise<T>) => Promise<T>): Promise<CreatedPasskey> {
+    const { challenge, rpId, registeredIds, name } = await locked(async () => {
+      await this.#checkSession();
+      const email = await this.#api.email();
+      return { ...(await this.#api.passkeyRegistrationChallenge()), name: email };
+    });
+    const { attestation, place, prf } = await this.#authenticator.create({
+      challenge,
+      rpId,
+      accountId: this.accountId,
+      name,
+      registeredIds,
+    });
+    if (this.#disposed) {
+      // 操作を待つ間に、ログアウトした。使い道のないパスキーを端末に残さない
+      if (prf instanceof Uint8Array) prf.fill(0);
+      this.#authenticator.forgetUnknown(rpId, attestation.id);
+      throw new PasskeyError('passkey-cancelled');
+    }
+    const keyWrap = prf === 'ask-again' ? prf : await this.#wrap(attestation.id, prf);
+    return { challenge, rpId, attestation, place, keyWrap, sent: false };
+  }
+
+  async #wrap(id: string, prf: PrfOutput | null): Promise<Bytes | null> {
+    if (prf === null) return null;
+    try {
+      const wrappingKey = await wrappingKeyFromPrf(prf);
+      this.#checkNotDisposed();
+      return await wrapSecret(
+        wrappingKey,
+        passkeyWrapContext(this.accountId, id),
+        this.#accountKey,
+      );
+    } finally {
+      prf.fill(0);
+    }
+  }
+
+  async #send(created: CreatedPasskey, keyWrap: Bytes | null): Promise<void> {
+    const { challenge, attestation, place } = created;
+    await this.#checkSession();
+    const resending = created.sent;
+    if (resending && (await this.#isRegistered(attestation.id))) return;
+    this.#checkNotDisposed();
+    const authKey = await deriveAuthKey(this.#accountKey);
+    created.sent = true;
+    try {
+      await this.#api.addPasskey(authKey, challenge, { attestation, place, keyWrap });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'passkey-rejected') {
+        // 前に送った分が、いま届いたところかもしれない
+        if (resending && (await this.#isRegistered(attestation.id))) return;
+        // サーバーがはっきり断った。作り直せるように、端末に残ったほうは消してもらう
+        this.#abandon();
+      }
+      throw error;
+    } finally {
+      authKey.fill(0);
+    }
+  }
+
+  /** 前に送った分が、応答だけ届いていなかったのか */
+  async #isRegistered(id: string): Promise<boolean> {
+    return (await this.#api.passkeys()).passkeys.some((passkey) => passkey.id === id);
+  }
+
+  /** ほかのタブで、ログアウトしたか別のアカウントに入っていたら、足さない */
+  async #checkSession(): Promise<void> {
+    const session = await this.#api.session();
+    if (session?.state !== 'open' || session.accountId !== this.accountId) {
+      throw new ApiError('unauthenticated');
+    }
+  }
+
+  /** 消した後の AK (すべて 0) を包まない */
+  #checkNotDisposed(): void {
+    if (this.#disposed) throw new PasskeyError('passkey-cancelled');
+  }
+
+  #abandon(): void {
+    const created = this.#created;
+    this.#created = null;
+    if (!created) return;
+    this.#authenticator.forgetUnknown(created.rpId, created.attestation.id);
+  }
+}

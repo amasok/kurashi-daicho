@@ -11,7 +11,7 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
 
   if (method === 'recovery-key') {
     return (
-      <UnlockWithRecoveryKey
+      <RecoveryKeyForm
         state={state}
         onBack={() => {
           setMethod(null);
@@ -42,15 +42,16 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
           ? 'ログインできました。製品や説明書は暗号化しているので、初めての端末では鍵が要ります。'
           : 'この端末は覚えていないので、画面を開き直すと鍵が要ります。'}
       </p>
-      <button
-        type="button"
-        className="button button-main"
-        onClick={() => {
+      <UnlockMethods
+        canUsePasskey={view.canUsePasskey}
+        busy={state.busy}
+        onPasskey={() => {
+          void identity.unlockWithPasskey(remember);
+        }}
+        onRecoveryKey={() => {
           setMethod('recovery-key');
         }}
-      >
-        復旧キーで開く
-      </button>
+      />
       {view.canRemember && (
         <RememberChoice checked={remember} onChange={setRemember}>
           次からは、メールのコードだけで開けます。共用の端末では外してください。
@@ -74,7 +75,46 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
   );
 }
 
-function UnlockWithRecoveryKey({
+/** 鍵を開く手段。パスキーがあれば、先に勧める */
+export function UnlockMethods({
+  canUsePasskey,
+  busy,
+  onPasskey,
+  onRecoveryKey,
+}: {
+  canUsePasskey: boolean;
+  busy: boolean;
+  onPasskey: () => void;
+  onRecoveryKey: () => void;
+}) {
+  return (
+    <>
+      {canUsePasskey && (
+        <button
+          type="button"
+          className="button button-main"
+          aria-disabled={busy}
+          onClick={onPasskey}
+        >
+          <Icon name="key" />
+          パスキーで開く
+        </button>
+      )}
+      <button
+        type="button"
+        className={canUsePasskey ? 'button' : 'button button-main'}
+        aria-disabled={busy}
+        onClick={() => {
+          if (!busy) onRecoveryKey();
+        }}
+      >
+        復旧キーで開く
+      </button>
+    </>
+  );
+}
+
+export function RecoveryKeyForm({
   state,
   onBack,
   onSubmit,
