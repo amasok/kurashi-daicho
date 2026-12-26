@@ -1,0 +1,280 @@
+// API のテストの道具。画面の代わりに、Cookie を持ち、鍵を作り、API を呼ぶ。
+import {
+  type AccountKey,
+  deriveAuthKey,
+  type DeviceKeyPair,
+  generateAccountKey,
+  generateDeviceKeyPair,
+  generateRecoveryKey,
+  generateVaultKey,
+  type RecoveryKey,
+  signDeviceProof,
+  type VaultKey,
+  wrappingKeyFromAccountKey,
+  wrappingKeyFromRecoveryKey,
+  wrapSecret,
+} from '@torisetsu/crypto';
+import {
+  challengeResponseSchema,
+  type RegisterRequest,
+  requestEmailCodeResponseSchema,
+  type SessionResponse,
+  sessionResponseSchema,
+} from '@torisetsu/contract/identity';
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env } from 'cloudflare:workers';
+import { expect, vi } from 'vitest';
+import { createApp } from '../../src/app/create-app.ts';
+
+export const ORIGIN = 'https://torisetsu.example';
+export const ALLOWED = 'user@example.com';
+export const OTHER_ALLOWED = 'other@example.com';
+export const DENIED = 'stranger@example.com';
+export const SESSION_COOKIE = '__Host-torisetsu-session';
+export const CODE_COOKIE = '__Host-torisetsu-email-code';
+
+export const base64Url = (bytes: Uint8Array) =>
+  bytes.toBase64({ alphabet: 'base64url', omitPadding: true });
+export const bytesOf = (text: string) => Uint8Array.fromBase64(text, { alphabet: 'base64url' });
+
+interface SentMail {
+  url: string;
+  to: string;
+  code: string;
+  headers: Headers;
+  body: Record<string, unknown>;
+}
+
+/** 外への送信をすべて止め、送ろうとしたメールを溜める */
+export function captureMail(respond: () => Response = () => Response.json({ id: 'mail' })) {
+  const sent: SentMail[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const body = await request.json<{ to: string[]; text: string }>();
+    sent.push({
+      url: request.url,
+      to: body.to.join(),
+      code: /[0-9]{6}/.exec(body.text)?.[0] ?? '',
+      headers: request.headers,
+      body: { ...body },
+    });
+    return respond();
+  });
+  return sent;
+}
+
+/** サーバーの 1 つの組。時計を進められる */
+export class Server {
+  time = Date.UTC(2026, 11, 26, 3, 0, 0);
+  readonly env: Env;
+  readonly #app = createApp(() => this.time);
+
+  constructor(overrides: Partial<Record<keyof Env, unknown>> = {}) {
+    this.env = {
+      ...env,
+      EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`,
+      ...overrides,
+    } as Env;
+  }
+
+  /** 応答の後に行う処理 (メールの送信) が終わるまで待つ */
+  async fetch(path: string, init: RequestInit): Promise<Response> {
+    const context = createExecutionContext();
+    const response = await this.#app.request(`${ORIGIN}${path}`, init, this.env, context);
+    await waitOnExecutionContext(context);
+    return response;
+  }
+}
+
+/** 1 つのブラウザ */
+export class Browser {
+  readonly cookies = new Map<string, string>();
+  readonly server: Server;
+
+  constructor(server: Server) {
+    this.server = server;
+  }
+
+  /** 同じ Cookie を持つ、別のブラウザ。応答を捨てた後の送り直しに使う */
+  copy(): Browser {
+    const copy = new Browser(this.server);
+    for (const [name, value] of this.cookies) copy.cookies.set(name, value);
+    return copy;
+  }
+
+  async send(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.cookies.size > 0) {
+      headers.set('Cookie', [...this.cookies].map((pair) => pair.join('=')).join('; '));
+    }
+    const response = await this.server.fetch(path, { ...init, headers });
+    for (const line of response.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(line) ?? [];
+      if (/Max-Age=0(?:;|$)/i.test(line)) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    return response;
+  }
+
+  get(path: string) {
+    return this.send(path);
+  }
+
+  post(path: string, body: unknown = {}, headers: Record<string, string> = {}) {
+    return this.send(path, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async requestCode(email: string): Promise<string> {
+    const response = await this.post('/api/identity/email-codes', { email });
+    expect(response.status).toBe(202);
+    return requestEmailCodeResponseSchema.parse(await response.json()).requestId;
+  }
+
+  verify(requestId: string, code: string) {
+    return this.post('/api/identity/email-codes/verify', { requestId, code });
+  }
+
+  /** メールのコードで入る */
+  async signIn(sent: SentMail[], email = ALLOWED): Promise<SessionResponse> {
+    const requestId = await this.requestCode(email);
+    const code = sent.at(-1)?.code ?? '';
+    return sessionOf(await this.verify(requestId, code));
+  }
+
+  async unlockChallenge(): Promise<string> {
+    const response = await this.post('/api/identity/unlock/challenges');
+    expect(response.status).toBe(200);
+    return challengeResponseSchema.parse(await response.json()).challenge;
+  }
+
+  async statusChallenge(): Promise<string> {
+    const response = await this.post('/api/identity/device-status/challenges');
+    expect(response.status).toBe(200);
+    return challengeResponseSchema.parse(await response.json()).challenge;
+  }
+}
+
+export async function sessionOf(response: Response): Promise<SessionResponse> {
+  expect(response.status).toBe(200);
+  return sessionResponseSchema.parse(await response.json());
+}
+
+export async function expectError(response: Response, status: number, error: string) {
+  expect([response.status, await response.json()]).toEqual([status, { error }]);
+}
+
+export interface Account {
+  request: RegisterRequest;
+  accountKey: AccountKey;
+  recoveryKey: RecoveryKey;
+  vaultKey: VaultKey;
+  device: DeviceKeyPair;
+}
+
+export async function newDevice() {
+  const keys = await generateDeviceKeyPair();
+  return {
+    keys,
+    request: {
+      id: crypto.randomUUID(),
+      publicKey: base64Url(keys.publicKey),
+      label: 'iphone' as const,
+    },
+  };
+}
+
+/** 端末で鍵を作り、登録の要求を組み立てる */
+export async function newAccount(email = ALLOWED): Promise<Account> {
+  const [accountKey, recoveryKey, vaultKey] = [
+    generateAccountKey(),
+    generateRecoveryKey(),
+    generateVaultKey(),
+  ];
+  const [accountId, vaultId] = [crypto.randomUUID(), crypto.randomUUID()];
+  const device = await newDevice();
+  return {
+    accountKey,
+    recoveryKey,
+    vaultKey,
+    device: device.keys,
+    request: {
+      registrationId: crypto.randomUUID(),
+      email,
+      accountId,
+      authKey: base64Url(await deriveAuthKey(accountKey)),
+      recoveryKeyWrap: base64Url(
+        await wrapSecret(
+          await wrappingKeyFromRecoveryKey(recoveryKey),
+          { account: accountId, target: accountId, version: 1 },
+          accountKey,
+        ),
+      ),
+      vault: {
+        id: vaultId,
+        keyWrap: base64Url(
+          await wrapSecret(
+            await wrappingKeyFromAccountKey(accountKey),
+            { account: accountId, target: vaultId, version: 1 },
+            vaultKey,
+          ),
+        ),
+      },
+      device: device.request,
+    },
+  };
+}
+
+/** コードで入って登録するところまで済ませる */
+export async function register(
+  server: Server,
+  sent: SentMail[],
+  email = ALLOWED,
+): Promise<{ browser: Browser; account: Account }> {
+  const browser = new Browser(server);
+  await browser.signIn(sent, email);
+  const account = await newAccount(email);
+  await sessionOf(await browser.post('/api/registration', account.request));
+  return { browser, account };
+}
+
+/** 覚えた端末の署名で開く要求を組み立てる */
+export async function signUnlock(
+  session: SessionResponse,
+  account: Account,
+  challenge: string,
+  overrides: { account?: string; device?: string; session?: string } = {},
+) {
+  if (session.state === 'registration' || !account.request.device) throw new Error('unexpected');
+  const deviceId = account.request.device.id;
+  const signature = await signDeviceProof(account.device.privateKey, {
+    purpose: 'unlock',
+    account: session.accountId,
+    device: deviceId,
+    session: session.sessionId,
+    ...overrides,
+    challenge: bytesOf(challenge),
+  });
+  return { deviceId, challenge, signature: base64Url(signature) };
+}
+
+export async function count(table: string, where = '1'): Promise<number> {
+  const row = await env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${where}`).first<{
+    n: number;
+  }>();
+  return row?.n ?? -1;
+}
+
+/** すべての表の中身。書いてはいけないものがないかを見る */
+export async function dump(): Promise<string> {
+  const tables = await env.DB.prepare(
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'",
+  ).all<{ name: string }>();
+  const rows = await Promise.all(
+    tables.results.map(({ name }) => env.DB.prepare(`SELECT * FROM ${name}`).all()),
+  );
+  return JSON.stringify(rows.map(({ results }) => results));
+}

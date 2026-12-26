@@ -1,0 +1,81 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
+import { drizzle } from 'drizzle-orm/d1';
+import { FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
+import type { AccountStore, DeviceStore } from '../application/ports.ts';
+import type { PreparedRegistration } from '../application/register.ts';
+import { accounts, devices, recoveryKeys, sessions } from './schema.ts';
+
+export function accountStore(d1: D1Database): AccountStore {
+  const db = drizzle(d1);
+  return {
+    async findByEmail(emailHmac) {
+      const [account] = await db.select().from(accounts).where(eq(accounts.emailHmac, emailHmac));
+      return (
+        account && {
+          id: account.id,
+          disabled: account.disabledAt !== null,
+          registrationId: account.registrationId,
+          authKeyHash: account.authKeyHash,
+        }
+      );
+    },
+
+    async findRecoveryKeyWrap(accountId) {
+      const [latest] = await db
+        .select({ version: recoveryKeys.version, wrap: recoveryKeys.wrap })
+        .from(recoveryKeys)
+        .where(eq(recoveryKeys.accountId, accountId))
+        .orderBy(desc(recoveryKeys.version))
+        .limit(1);
+      return latest?.wrap ? { version: latest.version, wrap: latest.wrap } : undefined;
+    },
+  };
+}
+
+export function deviceStore(d1: D1Database): DeviceStore {
+  const db = drizzle(d1);
+  return {
+    async find(accountId, deviceId) {
+      const [device] = await db
+        .select({ publicKey: devices.publicKey, removedAt: devices.removedAt })
+        .from(devices)
+        .where(and(eq(devices.id, deviceId), eq(devices.accountId, accountId)));
+      return device && { publicKey: device.publicKey, removed: device.removedAt !== null };
+    },
+  };
+}
+
+/**
+ * 登録で identity の表に書く文。ほかのコンテキストの文と 1 つの batch で流す (docs/architecture.md)。
+ * 登録用のセッションが切れていればアカウントの行ができず、続く文が外部キーで失敗して、全体が戻る。
+ */
+export function registrationStatements(
+  d1: D1Database,
+  registration: PreparedRegistration,
+): [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]] {
+  const db = drizzle(d1);
+  const { accountId, createdAt, device, verifiedBy, issued } = registration;
+  return [
+    db
+      .insert(accounts)
+      .select(
+        sql`SELECT ${accountId}, ${sessions.emailHmac}, ${registration.email.ciphertext}, ${registration.email.keyVersion}, ${registration.authKeyHash}, ${registration.registrationId}, ${createdAt}, NULL FROM ${sessions} WHERE ${and(
+          eq(sessions.tokenHash, verifiedBy.tokenHash),
+          eq(sessions.state, 'registration'),
+          eq(sessions.emailHmac, registration.emailHmac),
+          sql`${sessions.expiresAt} > ${createdAt}`,
+        )}`,
+      ),
+    db.insert(recoveryKeys).values({
+      accountId,
+      version: FIRST_RECOVERY_KEY_VERSION,
+      wrap: registration.recoveryKeyWrap,
+      createdAt,
+    }),
+    ...(device
+      ? [db.insert(devices).values({ ...device, accountId, createdAt, lastUsedAt: createdAt })]
+      : []),
+    db.insert(sessions).values(issued.session),
+  ];
+}

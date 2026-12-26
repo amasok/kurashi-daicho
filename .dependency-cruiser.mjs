@@ -6,6 +6,7 @@ const CONTEXT = '^(apps/[^/]+/src/contexts)/([^/]+)';
 const SAME_CONTEXT = '$1/$2';
 const CONTEXT_INDEX = '^apps/[^/]+/src/contexts/[^/]+/index\\.tsx?$';
 const TEST = '\\.test\\.tsx?$';
+const TEST_SUPPORT = '^apps/[^/]+/test/support/';
 const DOMAIN = '^packages/domain/src/';
 const CRYPTO = '^packages/crypto/src/';
 const CONTRACT = '^packages/contract/src/';
@@ -132,10 +133,18 @@ export default {
           '^apps/[^/]+/src/app/',
           `^apps/[^/]+/src/contexts/[^/]+/(?:${LAYERS})/`,
           CONTEXT_INDEX,
+          TEST_SUPPORT,
           '^packages/',
           '(?:^|/)node_modules/',
         ],
       },
+    },
+    {
+      name: 'test-support-for-tests-only',
+      comment: 'テストの補助ファイルは、同じアプリの test/ からだけ使う',
+      severity: 'error',
+      from: { pathNot: '^apps/[^/]+/test/' },
+      to: { path: TEST_SUPPORT },
     },
     {
       name: 'not-to-test',

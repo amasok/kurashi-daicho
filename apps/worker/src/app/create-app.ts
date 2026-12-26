@@ -4,13 +4,35 @@ import {
   healthResponseSchema,
 } from '@torisetsu/contract/system';
 import { Hono } from 'hono';
-import { logUnhandledError } from './log.ts';
+import { defineMiddleware } from 'hono/handler';
+import { authenticate } from '../contexts/identity/application/session.ts';
+import { sessionToken } from '../contexts/identity/http/cookies.ts';
+import type { IdentityVariables } from '../contexts/identity/http/env.ts';
+import { identityRoutes } from '../contexts/identity/http/routes.ts';
+import { accountStore, deviceStore } from '../contexts/identity/infrastructure/account-store.ts';
+import { emailCodeStore } from '../contexts/identity/infrastructure/email-code-store.ts';
+import { emailProtector } from '../contexts/identity/infrastructure/email-protector.ts';
+import { localMailer, resendMailer } from '../contexts/identity/infrastructure/mailer.ts';
+import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
+import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
+import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
+import { limitBody, limitRate, sameOriginJson } from './guards.ts';
+import { logMailFailure, logUnhandledError } from './log.ts';
+import { register } from './registration.ts';
+import { readAllowlist, readEmailKeys, readEmailLimits } from './settings.ts';
 
-export function createApp() {
-  const app = new Hono<{ Bindings: Env }>();
+interface AppEnv {
+  Bindings: Env;
+  Variables: IdentityVariables & VaultVariables;
+}
+
+/** @param now いまの時刻。テストで進めるために受け取る */
+export function createApp(now: () => number = Date.now) {
+  const app = new Hono<AppEnv>();
 
   app.use(apiHeaders);
+  app.use('/api/*', sameOriginJson, limitBody);
 
   app.get('/api/health', (c) =>
     c.json<HealthResponse>(
@@ -21,6 +43,39 @@ export function createApp() {
       }),
     ),
   );
+
+  // ポートに実装をつなぐ
+  const wire = defineMiddleware<AppEnv>(async (c, next) => {
+    // できていない機能のスイッチ (docs/release.md)。切のときは、API がないのと同じにする
+    if (c.env.IDENTITY_ENABLED !== 'true') return c.notFound();
+    const { DB, APP_ENV, RESEND_API_KEY, EMAIL_SENDER } = c.env;
+    c.set('identity', {
+      allowlist: readAllowlist(c.env),
+      protector: emailProtector(readEmailKeys(c.env)),
+      mailer:
+        APP_ENV === 'local'
+          ? localMailer()
+          : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
+      emailCodes: emailCodeStore(DB, readEmailLimits(c.env)),
+      accounts: accountStore(DB),
+      devices: deviceStore(DB),
+      sessions: sessionStore(DB),
+      challenges: challengeStore(DB),
+      now,
+    });
+    c.set('vaults', vaultStore(DB));
+    c.set('reportMailFailure', logMailFailure);
+    c.set('session', await authenticate(c.var.identity, sessionToken(c)));
+    return next();
+  });
+
+  for (const path of ['/api/identity/*', '/api/vault/*', '/api/registration']) {
+    app.use(path, limitRate('API_LIMITER'), wire);
+  }
+  app.on('POST', '/api/identity/email-codes', limitRate('EMAIL_CODE_LIMITER'));
+  app.route('/api/identity', identityRoutes());
+  app.route('/api/vault', vaultRoutes());
+  app.post('/api/registration', register);
 
   app.notFound((c) => c.json<ErrorResponse>({ error: 'not_found' }, 404));
 

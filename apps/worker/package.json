@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "npm run migrate && wrangler dev",
+    "migrate": "wrangler d1 migrations apply DB --local",
     "typegen": "wrangler types",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@torisetsu/contract": "*",
+    "@torisetsu/crypto": "*",
+    "@torisetsu/domain": "*",
+    "drizzle-orm": "0.45.4",
     "hono": "5.0.6"
   },
   "devDependencies": {

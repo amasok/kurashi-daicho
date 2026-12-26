@@ -76,6 +76,9 @@ describe('守っている構成', () => {
           imports('../contexts/vault/http/routes.ts'),
         [`${WEB}/vault/ui/list.tsx`]: imports('react') + imports('./list.css'),
         [`${WEB}/vault/ui/list.css`]: '',
+        'apps/worker/test/vault.test.ts':
+          imports('./support/client.ts') + imports('../src/app/index.ts'),
+        'apps/worker/test/support/client.ts': EMPTY,
       }),
     ).resolves.toEqual([]);
   });
@@ -261,6 +264,22 @@ describe('違反', () => {
       {
         'packages/domain/src/index.ts': imports('./a.test.ts'),
         'packages/domain/src/a.test.ts': EMPTY,
+      },
+    ],
+    [
+      'テストの補助ファイルを、テストの外から使う',
+      'test-support-for-tests-only',
+      {
+        'apps/worker/src/app/index.ts': imports('../../test/support/client.ts'),
+        'apps/worker/test/support/client.ts': EMPTY,
+      },
+    ],
+    [
+      'テストの補助ファイルを、support/ の外に置く',
+      'known-places-only',
+      {
+        'apps/worker/test/vault.test.ts': imports('./helpers.ts'),
+        'apps/worker/test/helpers.ts': EMPTY,
       },
     ],
     [

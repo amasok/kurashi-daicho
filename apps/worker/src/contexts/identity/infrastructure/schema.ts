@@ -1,0 +1,75 @@
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+// 列の形だけを写す。制約と索引は migrations/ が決める。
+
+export const accounts = sqliteTable('accounts', {
+  id: text().primaryKey(),
+  emailHmac: text('email_hmac').notNull(),
+  emailCiphertext: text('email_ciphertext').notNull(),
+  emailKeyVersion: integer('email_key_version').notNull(),
+  authKeyHash: text('auth_key_hash').notNull(),
+  registrationId: text('registration_id').notNull(),
+  createdAt: integer('created_at').notNull(),
+  disabledAt: integer('disabled_at'),
+});
+
+export const recoveryKeys = sqliteTable(
+  'recovery_keys',
+  {
+    accountId: text('account_id').notNull(),
+    version: integer().notNull(),
+    wrap: text(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.accountId, table.version] })],
+);
+
+export const devices = sqliteTable('devices', {
+  id: text().primaryKey(),
+  accountId: text('account_id').notNull(),
+  publicKey: text('public_key').notNull(),
+  label: text().notNull(),
+  createdAt: integer('created_at').notNull(),
+  lastUsedAt: integer('last_used_at').notNull(),
+  removedAt: integer('removed_at'),
+});
+
+export const sessions = sqliteTable('sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  id: text().notNull(),
+  state: text({ enum: ['registration', 'key-pending', 'open'] }).notNull(),
+  accountId: text('account_id'),
+  emailHmac: text('email_hmac'),
+  deviceId: text('device_id'),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const emailCodes = sqliteTable('email_codes', {
+  cookieHash: text('cookie_hash').primaryKey(),
+  requestId: text('request_id').notNull(),
+  emailHmac: text('email_hmac').notNull(),
+  codeHmac: text('code_hmac').notNull(),
+  sent: integer({ mode: 'boolean' }).notNull(),
+  failures: integer().notNull().default(0),
+  used: integer({ mode: 'boolean' }).notNull().default(false),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+export const emailSends = sqliteTable(
+  'email_sends',
+  {
+    scope: text().notNull(),
+    period: text().notNull(),
+    sent: integer().notNull().default(0),
+    failures: integer().notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.period] })],
+);
+
+export const challenges = sqliteTable('challenges', {
+  value: text().primaryKey(),
+  purpose: text({ enum: ['unlock', 'device-status'] }).notNull(),
+  sessionId: text('session_id'),
+  expiresAt: integer('expires_at').notNull(),
+});

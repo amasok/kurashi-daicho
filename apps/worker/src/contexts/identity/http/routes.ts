@@ -1,0 +1,131 @@
+import {
+  type ChallengeResponse,
+  type DeviceStatusResponse,
+  deviceStatusRequestSchema,
+  emptyRequestSchema,
+  type RecoveryKeyWrapResponse,
+  requestEmailCodeRequestSchema,
+  type RequestEmailCodeResponse,
+  type SessionResponse,
+  unlockWithAuthKeyRequestSchema,
+  unlockWithDeviceRequestSchema,
+  verifyEmailCodeRequestSchema,
+} from '@torisetsu/contract/identity';
+import { parseEmailAddress } from '@torisetsu/domain/identity';
+import { Hono } from 'hono';
+import { requestEmailCode, verifyEmailCode } from '../application/email-code.ts';
+import { hasState, logOut } from '../application/session.ts';
+import {
+  deviceStatus,
+  issueDeviceStatusChallenge,
+  issueUnlockChallenge,
+  unlockWithAuthKey,
+  unlockWithDevice,
+} from '../application/unlock.ts';
+import {
+  clearEmailCodeCookie,
+  clearSessionCookie,
+  emailCodeCookie,
+  respondWithIssued,
+  sessionToken,
+  setEmailCodeCookie,
+  toResponse,
+} from './cookies.ts';
+import { fail, type IdentityEnv, refuseSession } from './env.ts';
+import { readJson } from './json.ts';
+
+/** `/api/identity` の下に置く */
+export function identityRoutes() {
+  const routes = new Hono<IdentityEnv>();
+
+  routes.post('/email-codes', async (c) => {
+    const body = await readJson(c, requestEmailCodeRequestSchema);
+    const email = body && parseEmailAddress(body.email);
+    if (email === undefined) return fail(c, 400, 'invalid_request');
+
+    const requested = await requestEmailCode(c.var.identity, email, emailCodeCookie(c));
+    c.executionCtx.waitUntil(afterResponse(requested.deliver).catch(c.var.reportMailFailure));
+    setEmailCodeCookie(c, requested.cookie);
+    return c.json<RequestEmailCodeResponse>({ requestId: requested.requestId }, 202);
+  });
+
+  routes.post('/email-codes/verify', async (c) => {
+    const body = await readJson(c, verifyEmailCodeRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+
+    const issued = await verifyEmailCode(
+      c.var.identity,
+      { ...body, cookie: emailCodeCookie(c) },
+      sessionToken(c),
+    );
+    if (!issued) return fail(c, 400, 'code_rejected');
+    clearEmailCodeCookie(c);
+    return respondWithIssued(c, issued);
+  });
+
+  routes.get('/session', (c) => {
+    const { session } = c.var;
+    return session ? c.json<SessionResponse>(toResponse(session)) : refuseSession(c);
+  });
+
+  routes.post('/logout', async (c) => {
+    if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
+    await logOut(c.var.identity, sessionToken(c));
+    clearSessionCookie(c);
+    return c.body(null, 204);
+  });
+
+  routes.get('/recovery-key', async (c) => {
+    const { identity, session } = c.var;
+    if (!hasState(session, 'key-pending', 'open')) return refuseSession(c);
+    const found = await identity.accounts.findRecoveryKeyWrap(session.accountId);
+    return found ? c.json<RecoveryKeyWrapResponse>(found) : fail(c, 404, 'not_found');
+  });
+
+  routes.post('/unlock/challenges', async (c) => {
+    if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'key-pending')) return refuseSession(c);
+    return c.json<ChallengeResponse>({ challenge: await issueUnlockChallenge(identity, session) });
+  });
+
+  routes.post('/unlock/device', async (c) => {
+    const body = await readJson(c, unlockWithDeviceRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'key-pending')) return refuseSession(c);
+    const issued = await unlockWithDevice(identity, session, body);
+    return issued ? respondWithIssued(c, issued) : fail(c, 403, 'proof_rejected');
+  });
+
+  routes.post('/unlock/auth-key', async (c) => {
+    const body = await readJson(c, unlockWithAuthKeyRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'key-pending')) return refuseSession(c);
+    const issued = await unlockWithAuthKey(identity, session, body);
+    return issued ? respondWithIssued(c, issued) : fail(c, 403, 'proof_rejected');
+  });
+
+  routes.post('/device-status/challenges', async (c) => {
+    if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
+    return c.json<ChallengeResponse>({
+      challenge: await issueDeviceStatusChallenge(c.var.identity),
+    });
+  });
+
+  routes.post('/device-status', async (c) => {
+    const body = await readJson(c, deviceStatusRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const status = await deviceStatus(c.var.identity, body);
+    return status ? c.json<DeviceStatusResponse>({ status }) : fail(c, 403, 'proof_rejected');
+  });
+
+  return routes;
+}
+
+/** 送るときも送らないときも、応答を返し終えるまでは同じことだけをする */
+async function afterResponse(task: () => Promise<void>): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await task();
+}
