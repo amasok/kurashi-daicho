@@ -38,9 +38,13 @@ export function toAuthKey(bytes: PlainBytes): AuthKey {
   return copyOf32Bytes(bytes) as AuthKey;
 }
 
-/** 端末に置く形にする。取り出せず、中身の暗号化と復号だけに使える */
-export function importVaultKey(vaultKey: VaultKey): Promise<CryptoKey> {
-  return importAesKey(vaultKey);
+/**
+ * 端末に置く形にする。取り出せず、用途ごとの鍵の導出 (HKDF) だけに使える。
+ * VK で中身を直接暗号化しない。1 つの鍵を 2 つの用途に使わないため。
+ */
+export async function importVaultKey(vaultKey: VaultKey): Promise<CryptoKey> {
+  if (vaultKey.length !== KEY_LENGTH) throw new CryptoError('invalid-input');
+  return crypto.subtle.importKey('raw', vaultKey, 'HKDF', false, ['deriveKey']);
 }
 
 export async function importAesKey(bytes: Bytes): Promise<CryptoKey> {

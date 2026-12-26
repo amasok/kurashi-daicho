@@ -13,6 +13,7 @@
   "scripts": {
     "dev:web": "npm run dev -w @torisetsu/web",
     "dev:worker": "npm run dev -w @torisetsu/worker",
+    "dev:mail": "node tools/mail-sink/server.ts",
     "build": "npm run build -w @torisetsu/web",
     "typegen": "npm run typegen -w @torisetsu/worker",
     "typecheck": "npm run typegen && npm run typecheck --workspaces && tsc -p tsconfig.json",

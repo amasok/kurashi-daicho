@@ -16,18 +16,113 @@
     "enabled": true,
     "logs": { "invocation_logs": false },
   },
+  // 期限の切れた行を 1 日 1 回消す。無料プランでは、アカウント全体で 5 個まで
+  "triggers": { "crons": ["23 18 * * *"] },
   // APP_VERSION は、デプロイのときに --var で渡す
-  "vars": { "APP_ENV": "local", "APP_VERSION": "dev" },
+  "vars": {
+    "APP_ENV": "local",
+    "APP_VERSION": "dev",
+    "IDENTITY_ENABLED": "true",
+    "EMAIL_DAILY_LIMIT": "1000",
+    "EMAIL_MONTHLY_LIMIT": "10000",
+    // ここから下は、手元とテストだけで使う架空の値。env の下には引き継がれない。
+    // 開発環境と本番の値は、Worker の秘密の値に置く (docs/release.md)
+    "EMAIL_RECIPIENT_ALLOWLIST": "user@example.com",
+    "EMAIL_LOOKUP_KEY": "bG9jYWwtb25seS1lbWFpbC1sb29rdXAta2V5LTAwMDA=",
+    "EMAIL_CODE_KEY": "bG9jYWwtb25seS1lbWFpbC1jb2RlLWtleS0wMDAwMDA=",
+    "EMAIL_ENCRYPTION_KEYS": "1:bG9jYWwtb25seS1lbmNyeXB0aW9uLWtleS0wMDAwMDE=",
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "torisetsu-local", "migrations_dir": "migrations" },
+  ],
+  // 接続元ごとの上限。手元では、画面のテストを並行して流せる大きさにする
+  "ratelimits": [
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "4101",
+      "simple": { "limit": 10000, "period": 60 },
+    },
+    {
+      "name": "ANONYMOUS_WRITE_LIMITER",
+      "namespace_id": "4102",
+      "simple": { "limit": 10000, "period": 60 },
+    },
+  ],
   "env": {
     "development": {
       "name": "torisetsu-dev",
       "routes": [{ "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true }],
-      "vars": { "APP_ENV": "development", "APP_VERSION": "unknown" },
+      // 送信数は、開発環境と本番の合計が送信サービスの無料の枠 (1 日 100、1 か月 3,000) に収まるように分ける
+      "vars": {
+        "APP_ENV": "development",
+        "APP_VERSION": "unknown",
+        "IDENTITY_ENABLED": "true",
+        "EMAIL_DAILY_LIMIT": "10",
+        "EMAIL_MONTHLY_LIMIT": "300",
+      },
+      "secrets": {
+        "required": [
+          "EMAIL_RECIPIENT_ALLOWLIST",
+          "EMAIL_LOOKUP_KEY",
+          "EMAIL_CODE_KEY",
+          "EMAIL_ENCRYPTION_KEYS",
+          "EMAIL_SENDER",
+          "RESEND_API_KEY",
+        ],
+      },
+      // database_id は、デプロイのときに tools/deploy/write-config.ts が足す
+      "d1_databases": [
+        { "binding": "DB", "database_name": "torisetsu-dev", "migrations_dir": "migrations" },
+      ],
+      "ratelimits": [
+        {
+          "name": "API_LIMITER",
+          "namespace_id": "4201",
+          "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "ANONYMOUS_WRITE_LIMITER",
+          "namespace_id": "4202",
+          "simple": { "limit": 5, "period": 60 },
+        },
+      ],
     },
     "production": {
       "name": "torisetsu",
       "routes": [{ "pattern": "torisetsu.kounoco.net", "custom_domain": true }],
-      "vars": { "APP_ENV": "production", "APP_VERSION": "unknown" },
+      "vars": {
+        "APP_ENV": "production",
+        "APP_VERSION": "unknown",
+        // 画面ができるまでは、本番では動かさない
+        "IDENTITY_ENABLED": "false",
+        "EMAIL_DAILY_LIMIT": "80",
+        "EMAIL_MONTHLY_LIMIT": "2400",
+      },
+      "secrets": {
+        "required": [
+          "EMAIL_RECIPIENT_ALLOWLIST",
+          "EMAIL_LOOKUP_KEY",
+          "EMAIL_CODE_KEY",
+          "EMAIL_ENCRYPTION_KEYS",
+          "EMAIL_SENDER",
+          "RESEND_API_KEY",
+        ],
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "torisetsu", "migrations_dir": "migrations" },
+      ],
+      "ratelimits": [
+        {
+          "name": "API_LIMITER",
+          "namespace_id": "4301",
+          "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "ANONYMOUS_WRITE_LIMITER",
+          "namespace_id": "4302",
+          "simple": { "limit": 5, "period": 60 },
+        },
+      ],
     },
   },
 }

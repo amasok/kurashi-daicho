@@ -40,7 +40,10 @@ describe('知らない API', () => {
     ['GET', '/api/unknown'],
     ['POST', '/api/health'],
   ])('%s %s は JSON の 404 を返す', async (method, path) => {
-    const response = await exports.default.fetch(`${ORIGIN}${path}`, { method });
+    const response = await exports.default.fetch(`${ORIGIN}${path}`, {
+      method,
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    });
 
     expect(response.status).toBe(404);
     expect(errorResponseSchema.parse(await response.json())).toEqual({ error: 'not_found' });

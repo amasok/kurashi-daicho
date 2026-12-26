@@ -1,0 +1,94 @@
+// マイグレーション (制約を決める側) と、Drizzle の schema.ts (問い合わせの側) がずれていないか
+import { env } from 'cloudflare:workers';
+import { is } from 'drizzle-orm';
+import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { describe, expect, it } from 'vitest';
+import * as identity from '../src/contexts/identity/infrastructure/schema.ts';
+import * as vault from '../src/contexts/vault/infrastructure/schema.ts';
+
+const tables = Object.values({ ...identity, ...vault }).filter((value) => is(value, SQLiteTable));
+
+interface ColumnInfo {
+  name: string;
+  type: string;
+  notnull: number;
+  pk: number;
+}
+
+describe('schema.ts とマイグレーション', () => {
+  it('表がすべてそろっている', async () => {
+    const { results } = await env.DB.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'",
+    ).all<{ name: string }>();
+    expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual(
+      results.map(({ name }) => name).sort(),
+    );
+  });
+
+  it.each(tables.map((table) => [getTableConfig(table).name, table] as const))(
+    '%s の列の名前・順番・型・NOT NULL・主キーが同じ',
+    async (name, table) => {
+      const config = getTableConfig(table);
+      const primary = new Set(
+        config.primaryKeys.flatMap((key) => key.columns.map((column) => column.name)),
+      );
+      const { results } = await env.DB.prepare(`PRAGMA table_info(${name})`).all<ColumnInfo>();
+      // INSERT ... SELECT は列を順番で渡すので、順番も比べる
+      expect(
+        config.columns.map((column) => ({
+          name: column.name,
+          type: column.getSQLType().toUpperCase(),
+          notnull: column.notNull || column.primary || primary.has(column.name),
+          pk: column.primary || primary.has(column.name),
+        })),
+      ).toEqual(
+        results.map((column) => ({
+          name: column.name,
+          type: column.type,
+          notnull: column.notnull === 1,
+          pk: column.pk > 0,
+        })),
+      );
+    },
+  );
+});
+
+describe('制約', () => {
+  const run = (statement: string) => env.DB.prepare(statement).run();
+  const account = () => run("INSERT INTO accounts VALUES ('a', 'h', 'c', 1, 'k', 'r', 0, NULL)");
+
+  it.each([
+    ["'registration', NULL, NULL, NULL"],
+    ["'registration', 'a', 'h', NULL"],
+    ["'key-pending', NULL, NULL, NULL"],
+    ["'key-pending', 'a', 'h', NULL"],
+    ["'key-pending', 'a', NULL, 'd'"],
+    ["'open', NULL, NULL, NULL"],
+    ["'open', 'a', 'h', NULL"],
+    ["'other', 'a', NULL, NULL"],
+    ["'open', 'missing', NULL, NULL"],
+    ["'open', 'a', NULL, 'missing'"],
+  ])('状態と持ち主が合わないセッション (%s) は置けない', async (values) => {
+    await account();
+    await run("INSERT INTO devices VALUES ('d', 'a', 'p', 'mac', 0, 0, NULL)");
+    await expect(run(`INSERT INTO sessions VALUES ('t', 'i', ${values}, 1)`)).rejects.toThrow(
+      /constraint/i,
+    );
+  });
+
+  it.each([
+    "INSERT INTO accounts VALUES ('b', 'h', 'c', 1, 'k', 'r', 0, NULL)",
+    "INSERT INTO recovery_keys VALUES ('a', 0, 'w', 0)",
+    "INSERT INTO recovery_keys VALUES ('missing', 1, 'w', 0)",
+    "INSERT INTO email_codes VALUES ('c', 'r', 'h', 'x', 2, 0, 0, 1)",
+    "INSERT INTO email_codes VALUES ('c', 'r', 'h', 'x', 1, 0, 2, 1)",
+    "INSERT INTO challenges VALUES ('v', 'unlock', NULL, 1)",
+    "INSERT INTO challenges VALUES ('v', 'device-status', 's', 1)",
+    "INSERT INTO challenges VALUES ('v', 'other', NULL, 1)",
+    "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
+    "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
+  ])('%s は置けない', async (statement) => {
+    await account();
+    await expect(run(statement)).rejects.toThrow(/constraint/i);
+  });
+});
