@@ -11,6 +11,23 @@ export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 /** すべての API に共通の失敗の形。理由の詳しい中身は入れない。 */
 export const errorResponseSchema = z.strictObject({
-  error: z.enum(['not_found', 'internal_error']),
+  error: z.enum([
+    // 要求の形
+    'invalid_request',
+    'payload_too_large',
+    'unsupported_media_type',
+    'too_many_requests',
+    'not_found',
+    // セッションがない・切れた。端末のデータは消さない
+    'unauthenticated',
+    // 別のサイトからの要求か、いまのセッションではできない操作
+    'forbidden',
+    // コードが違う・期限切れ・回数超過・送っていない。どれなのかは返さない
+    'code_rejected',
+    // 端末の署名か authKey が合わない
+    'proof_rejected',
+    'already_registered',
+    'internal_error',
+  ]),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;

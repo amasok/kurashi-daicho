@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@torisetsu/domain": "*",
     "zod": "4.6.7"
   }
 }
