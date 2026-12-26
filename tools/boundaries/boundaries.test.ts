@@ -23,7 +23,10 @@ async function violations(files: Files): Promise<string[]> {
     'node_modules/zod/index.js': '',
     'node_modules/react/package.json': '{"name":"react","main":"index.js"}',
     'node_modules/react/index.js': '',
-    'package.json': '{"dependencies":{"zod":"*","react":"*"}}',
+    // 入口が dist/ にあるパッケージ
+    'node_modules/hono/package.json': '{"name":"hono","main":"dist/index.js"}',
+    'node_modules/hono/dist/index.js': '',
+    'package.json': '{"dependencies":{"zod":"*","react":"*","hono":"*"}}',
     'apps/.keep': '',
     'packages/.keep': '',
     ...files,
@@ -84,6 +87,11 @@ describe('違反', () => {
       '1. domain が npm のパッケージを使う',
       'domain-imports-nothing',
       { 'packages/domain/src/index.ts': imports('zod') },
+    ],
+    [
+      '1. domain が、入口が dist/ にあるパッケージを使う',
+      'domain-imports-nothing',
+      { 'packages/domain/src/index.ts': imports('hono') },
     ],
     [
       '1. domain が型だけを使う',
@@ -228,6 +236,23 @@ describe('違反', () => {
       {
         [`${WEB}/vault/application/open.ts`]: imports('../helpers.ts'),
         [`${WEB}/vault/helpers.ts`]: EMPTY,
+      },
+    ],
+    [
+      'src の外を経由して、規則をすり抜ける',
+      'known-places-only',
+      {
+        [`${WEB}/vault/ui/list.tsx`]: imports('../../../../lib/helpers.ts'),
+        'apps/web/lib/helpers.ts': imports('../src/contexts/vault/infrastructure/idb.ts'),
+        [`${WEB}/vault/infrastructure/idb.ts`]: EMPTY,
+      },
+    ],
+    [
+      'dist という名前のフォルダを通して、規則をすり抜ける',
+      'application-uses-ports',
+      {
+        [`${WEB}/vault/application/open.ts`]: imports('../infrastructure/dist/idb.ts'),
+        [`${WEB}/vault/infrastructure/dist/idb.ts`]: EMPTY,
       },
     ],
     [

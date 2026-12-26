@@ -5,7 +5,7 @@ export default defineConfig({
     projects: [
       'apps/worker',
       {
-        test: { name: 'tools', include: ['tools/**/*.test.ts'] },
+        test: { name: 'node', include: ['{tools,packages,apps/web/src}/**/*.test.ts'] },
       },
     ],
   },

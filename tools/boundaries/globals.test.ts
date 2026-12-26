@@ -10,7 +10,7 @@ const eslint = new ESLint({
   cwd,
   overrideConfig: [
     {
-      files: ['**/*.{ts,tsx}'],
+      files: ['**/*.{ts,tsx,mts}'],
       languageOptions: { parserOptions: { projectService: false } },
     },
   ],
@@ -34,6 +34,10 @@ describe('グローバルを通した違反', () => {
     ['packages/crypto/src/a.ts', "fetch('/');"],
     ['apps/web/src/contexts/vault/application/a.ts', "indexedDB.open('a');"],
     ['apps/web/src/contexts/vault/application/a.ts', "localStorage.getItem('a');"],
+    ['apps/web/src/contexts/vault/application/a.tsx', "indexedDB.open('a');"],
+    ['apps/web/src/contexts/vault/application/a.mts', "indexedDB.open('a');"],
+    ['apps/web/src/contexts/vault/application/a.js', "indexedDB.open('a');"],
+    ['packages/domain/src/dist/a.ts', "fetch('/');"],
   ])('%s: %s', async (path, code) => {
     await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-globals']);
   });
@@ -50,6 +54,8 @@ describe('グローバルを通した違反', () => {
   it.each([
     'export const load = (path: string) => import(path);',
     "export const all = import.meta.glob('../**/*.ts');",
+    'export const { glob } = import.meta;',
+    "export const url = new URL('../contexts/vault/infrastructure/a.ts', import.meta.url);",
   ])('行き先を隠す書き方は使えない: %s', async (code) => {
     await expect(brokenRules('apps/web/src/app/a.ts', code)).resolves.toEqual([
       'no-restricted-syntax',

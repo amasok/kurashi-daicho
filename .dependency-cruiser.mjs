@@ -123,15 +123,17 @@ export default {
     {
       name: 'known-places-only',
       comment:
-        'src の下は app/ と contexts/<名前>/<層>/ だけ。ほかの場所は規則が効かないので置かない',
+        'src の下は app/ と contexts/<名前>/<層>/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',
       severity: 'error',
       from: {},
       to: {
-        path: '^apps/[^/]+/src/',
+        path: '\\.(?:[cm]?[jt]sx?|json|css)$',
         pathNot: [
           '^apps/[^/]+/src/app/',
           `^apps/[^/]+/src/contexts/[^/]+/(?:${LAYERS})/`,
           CONTEXT_INDEX,
+          '^packages/',
+          '(?:^|/)node_modules/',
         ],
       },
     },
@@ -154,7 +156,8 @@ export default {
     // 型だけの import も数える
     tsPreCompilationDeps: true,
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '(?:^|/)(?:dist|\\.wrangler)/|worker-configuration\\.d\\.ts$' },
+    // 自分の成果物だけを外す。node_modules や src の中の dist は見る
+    exclude: { path: '^apps/[^/]+/(?:dist|\\.wrangler)/|worker-configuration\\.d\\.ts$' },
     extraExtensionsToScan: ['.css'],
     enhancedResolveOptions: {
       exportsFields: ['exports'],

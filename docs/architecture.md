@@ -65,8 +65,8 @@ ui / http ──▶ application ──▶ packages/domain
 この向きは CI の lint が確かめ、破ると落ちる。import は dependency-cruiser (`.dependency-cruiser.mjs`)、グローバル (`indexedDB` や `fetch` など) は ESLint が見る。細かい決まりは次のとおり。
 
 - コンテキストの `index.ts` から出せるのは `application` と `packages/domain` だけ。`infrastructure` は、`app/` が直接 import してつなぐ
-- `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` だけ。ほかの場所に置いたファイルは使えない
-- `import()` の行き先は文字列で書く。`import.meta.glob` は使わない。lint から行き先が見えないため
+- `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` だけ。`src` の外も含め、ほかの場所に置いたファイルは使えない
+- `import()` の行き先は文字列で書く。`import.meta` は `import.meta.env` だけを使う。lint から行き先が見えないため
 
 ### 2 つのコンテキストをまとめて書くとき
 

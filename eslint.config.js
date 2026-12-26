@@ -25,7 +25,24 @@ const OUTSIDE_WORLD = [
   'R2Bucket',
   'KVNamespace',
   'Env',
+  'D1PreparedStatement',
+  'D1Result',
+  'Cloudflare',
+  'Cloudflare.Env',
+  'IDBDatabase',
+  'IDBFactory',
+  'cookieStore',
+  'BroadcastChannel',
+  'Worker',
+  'SharedWorker',
+  'postMessage',
+  'addEventListener',
+  'parent',
+  'top',
+  'eval',
+  'Function',
 ];
+const SOURCE = '*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
 const CRYPTO = ['crypto', 'Crypto', 'CryptoKey', 'SubtleCrypto'];
 const restrictGlobals = (names) => ({
   '@typescript-eslint/no-restricted-types': [
@@ -37,8 +54,8 @@ const restrictGlobals = (names) => ({
 
 export default defineConfig(
   globalIgnores([
-    '**/dist/',
-    '**/.wrangler/',
+    'apps/*/dist/',
+    'apps/*/.wrangler/',
     '.worktrees/',
     'playwright-report/',
     'test-results/',
@@ -46,15 +63,16 @@ export default defineConfig(
   ]),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
   js.configs.recommended,
+  { plugins: { '@typescript-eslint': tseslint.plugin } },
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{ts,tsx,mts,cts}'],
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
   },
   {
-    files: ['{apps,packages}/**/*.{ts,tsx}'],
+    files: [`{apps,packages}/*/src/**/${SOURCE}`],
     rules: {
       'no-console': 'error',
       // 行き先が文字列でない import は、依存の向きの lint から見えない
@@ -66,8 +84,9 @@ export default defineConfig(
         },
         {
           selector:
-            'MemberExpression[object.type="MetaProperty"][property.name=/^glob/], MemberExpression[object.type="MetaProperty"][computed=true]',
-          message: 'import.meta.glob は使わない (依存の向きを確かめるため)',
+            ':not(MemberExpression) > MetaProperty, MemberExpression[object.type="MetaProperty"]:not([computed=false][property.name="env"])',
+          message:
+            'import.meta は import.meta.env だけを使う (glob や url を通すと、依存の向きが見えないため)',
         },
         {
           selector: 'TSImportEqualsDeclaration',
@@ -81,11 +100,11 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended],
   },
   {
-    files: ['packages/domain/src/**/*.ts'],
+    files: [`packages/domain/src/**/${SOURCE}`],
     rules: restrictGlobals([...OUTSIDE_WORLD, ...CRYPTO]),
   },
   {
-    files: ['packages/crypto/src/**/*.ts', 'apps/*/src/contexts/*/application/**/*.ts'],
+    files: [`packages/crypto/src/**/${SOURCE}`, `apps/*/src/contexts/*/application/**/${SOURCE}`],
     rules: restrictGlobals(OUTSIDE_WORLD),
   },
 );
