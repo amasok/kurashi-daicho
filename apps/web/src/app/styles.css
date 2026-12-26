@@ -334,7 +334,9 @@ footer.version {
 }
 
 .field input,
-.field textarea {
+.field select,
+.field textarea,
+.search-header input {
   width: 100%;
   padding: 0 14px;
   font: inherit;
@@ -345,8 +347,19 @@ footer.version {
   border-radius: 8px;
 }
 
-.field input {
+.field input,
+.field select {
   height: 50px;
+}
+
+.field select {
+  /* 端末ごとの見た目をやめて、ほかの欄とそろえる */
+  appearance: none;
+}
+
+.field input[type='date'] {
+  min-width: 0;
+  appearance: none;
 }
 
 .field textarea {
@@ -603,7 +616,8 @@ footer.version {
   position: sticky;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 4px;
   padding: 6px 8px max(14px, env(safe-area-inset-bottom));
   background: var(--paper);
@@ -701,6 +715,365 @@ footer.version {
   margin-top: -22px;
 }
 
+/* 製品 */
+
+.panes,
+.list-pane,
+.detail-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.list-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 12px 8px 20px;
+}
+
+.list-header .brand {
+  flex: 1;
+}
+
+.title-header {
+  padding: max(20px, env(safe-area-inset-top)) 20px 10px;
+}
+
+.title-header .heading {
+  font-size: 26px;
+}
+
+.icon-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  color: inherit;
+}
+
+.button-small {
+  flex: none;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.button-alarm {
+  color: var(--alarm);
+}
+
+.search-header {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 20px 8px 8px;
+}
+
+.search-header button,
+.back-bar .bar-action {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.search-header input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+}
+
+.back-bar .bar-action {
+  width: auto;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.bar-action[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 8px 20px 20px;
+}
+
+/* まだ何も伝えていない知らせと、見えない見出しの場所に、すき間を空けない */
+.list > div:not(.empty):not(:has(.text, .note, .aside)),
+.product-form [role='alert']:empty,
+.product-form [role='status']:empty,
+.stack > [role='status']:empty {
+  margin-top: -18px;
+}
+
+.list h2,
+.note h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.items {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.items > li {
+  border-bottom: 1px solid var(--line);
+  /* 数が多いときに、見えていない行を描かない */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 93px;
+}
+
+.items a,
+.deleted-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.items a:focus-visible {
+  outline-offset: -3px;
+}
+
+.items a[aria-current] {
+  background: var(--wash);
+}
+
+.items .picture,
+.soon .picture {
+  flex: none;
+  max-width: none;
+}
+
+.item-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.item-text strong {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.items .item-text span {
+  color: var(--quiet);
+}
+
+.items .item-text span[data-phase] {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.items .item-text span[data-phase='expired'] {
+  color: var(--quiet);
+}
+
+.deleted > li {
+  padding-bottom: 8px;
+}
+
+.soon {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 20px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--marker);
+}
+
+.soon + .soon {
+  border-top: 1px solid var(--ink);
+}
+
+.soon strong {
+  font-size: 17px;
+}
+
+.stamp {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--alarm);
+  text-align: center;
+  background: var(--paper);
+  border: 4px double var(--alarm);
+  border-radius: 50%;
+  transform: rotate(-9deg);
+}
+
+.stamp span + span {
+  font-size: 17px;
+}
+
+.stamp[data-size='large'] {
+  width: 96px;
+  height: 96px;
+  font-size: 14px;
+}
+
+.stamp[data-size='large'] span + span {
+  font-size: 20px;
+}
+
+.stamp[data-phase='expired'] {
+  color: var(--quiet);
+  border-color: var(--quiet);
+}
+
+.product-picture {
+  display: flex;
+  justify-content: center;
+  padding: 14px 20px;
+  background: var(--marker);
+}
+
+.product-picture .picture {
+  max-width: 100%;
+}
+
+.product-title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.product-title > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.product-title p {
+  font-size: 15px;
+}
+
+.product .heading {
+  font-size: 26px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.facts dt {
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.name-field {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.name-field .picture {
+  flex: none;
+}
+
+.name-field .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.expiry {
+  margin-top: -8px;
+}
+
+.warranty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.warranty legend {
+  padding: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.changes dt {
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.changes dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.note :focus {
+  outline: none;
+}
+
+.note .button:focus-visible {
+  outline: 3px solid var(--ink);
+}
+
 /* 新しい版の知らせ */
 
 .update {
@@ -757,13 +1130,18 @@ footer.version {
   }
 }
 
-/* 狭い画面の設定には、アプリの名前を出さない */
+/* 狭い画面では、アプリの名前は一覧の見出しだけに出す */
 @media (max-width: 799px) {
-  .home[data-path^='/settings'] .home-brand {
+  .home-brand {
     display: none;
   }
 
-  .home[data-path^='/settings'] .screen {
+  /* 入力の間は、下のタブを出さない */
+  .home:has(.product-form) .tabs {
+    display: none;
+  }
+
+  .home-content > .screen:not(.back-bar ~ .screen) {
     padding-top: max(20px, env(safe-area-inset-top));
   }
 }
@@ -815,6 +1193,60 @@ footer.version {
     gap: 12px;
     padding: 10px 12px;
     font-size: 16px;
+  }
+}
+
+/* 一覧と製品を横に並べる。幅は ui/library-screens.tsx と同じ値 */
+@media (min-width: 1040px) {
+  .panes {
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+  }
+
+  .list-pane {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+  }
+
+  .detail-pane .product-picture {
+    padding: 28px;
+  }
+
+  .detail-pane .product-picture .picture {
+    width: 210px;
+    height: 193px;
+  }
+
+  .detail-pane .column {
+    margin: 0;
+    padding-right: 36px;
+    padding-left: 36px;
+  }
+
+  .detail-pane .product {
+    max-width: none;
+  }
+
+  .detail-pane .back-bar {
+    max-width: none;
+    margin: 0;
+  }
+
+  .product .heading {
+    font-size: 32px;
+  }
+
+  .stamp[data-size='large'] {
+    width: 104px;
+    height: 104px;
+    font-size: 16px;
+  }
+
+  .stamp[data-size='large'] span + span {
+    font-size: 22px;
   }
 }
 

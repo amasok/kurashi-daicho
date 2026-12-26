@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import type {
   AccountStanding,
   Connection,
@@ -6,34 +6,37 @@ import type {
   IdentityState,
   View,
 } from '../contexts/identity/index.ts';
-import { Heading } from '../contexts/identity/ui/parts.tsx';
-import { Icon, Picture } from '../contexts/identity/ui/pictures.tsx';
+import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
+import type { Library } from '../contexts/library/index.ts';
+import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import { Link } from './link.tsx';
 import { Settings } from './settings.tsx';
-import { goTo, usePath } from './use-path.ts';
+import { goBack, goTo, usePath } from './use-path.ts';
+
+const NAVIGATION = { Link, goTo, goBack };
 
 const TABS = [
   { path: '/', label: '一覧', icon: 'list' },
+  { path: '/deadlines', label: '期限', icon: 'calendar' },
   { path: '/settings', label: '設定', icon: 'settings' },
 ] as const;
-
-const PATHS = ['/', '/settings', '/settings/security'] as const;
 
 /** ログインした後の画面 */
 export function Home({
   identity,
+  library,
   view,
   state,
 }: {
   identity: Identity;
+  library: Library;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
 }) {
-  // 知らない場所は、一覧にする
-  const current = usePath();
-  const path = PATHS.find((known) => known === current) ?? '/';
+  const path = usePath();
+  const products = useSyncExternalStore(library.subscribe, library.state);
   const online = view.connection === 'online';
   const asked = useRemote(
     identity.keys.standing,
@@ -43,37 +46,63 @@ export function Home({
   );
   // ログインが切れているときは、端末の署名で聞いたものを出す
   const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
+  const bars = (
+    <>
+      <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
+      {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
+    </>
+  );
+  // 製品の機能が切の間は、その画面への入口を出さない
+  const available = products.status !== 'unavailable';
+  const tabs = available ? TABS : TABS.filter((tab) => tab.path !== '/deadlines');
+  // 知らない場所は、一覧にする
+  const currentTab = tabs.find((tab) => tab.path !== '/' && path.startsWith(tab.path)) ?? tabs[0];
   return (
-    <div className="home" data-path={path}>
+    <div className="home">
       <span className="brand home-brand">トリセツ</span>
       <div className="home-content">
-        <ConnectionBar connection={view.connection} onSignIn={identity.signIn} />
-        {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
-        {path === '/' && <EmptyList />}
-        {path === '/settings' && (
-          <Settings key={view.account.accountId} identity={identity} view={view} state={state} />
-        )}
-        {path === '/settings/security' && (
-          <SecurityScreen
-            key={view.account.accountId}
-            identity={identity}
-            state={state}
-            deviceId={view.account.deviceId}
+        {path === '/settings' ? (
+          <>
+            {bars}
+            <Settings
+              key={view.account.accountId}
+              identity={identity}
+              view={view}
+              state={state}
+              products={available ? products : null}
+            />
+          </>
+        ) : path === '/settings/security' ? (
+          <>
+            {bars}
+            <SecurityScreen
+              key={view.account.accountId}
+              identity={identity}
+              state={state}
+              deviceId={view.account.deviceId}
+              online={online}
+              standing={standing}
+              onBack={() => {
+                goTo('/settings');
+              }}
+            />
+          </>
+        ) : (
+          <LibraryScreens
+            library={library}
+            state={products}
+            navigation={NAVIGATION}
+            path={path}
+            bars={bars}
             online={online}
-            standing={standing}
-            onBack={() => {
-              goTo('/settings');
-            }}
+            // 付け戻しで切り離されたアカウントは、見ることだけができる
+            writable={online && standing?.detached?.reason !== 'restore'}
           />
         )}
       </div>
       <nav className="tabs" aria-label="メイン">
-        {TABS.map((tab) => (
-          <Link
-            key={tab.path}
-            to={tab.path}
-            aria-current={tab.path === `/${path.split('/')[1] ?? ''}` ? 'page' : undefined}
-          >
+        {tabs.map((tab) => (
+          <Link key={tab.path} to={tab.path} aria-current={tab === currentTab ? 'page' : undefined}>
             <Icon name={tab.icon} />
             {tab.label}
           </Link>
@@ -97,35 +126,22 @@ function StandingBar({ standing, online }: { standing: AccountStanding | null; o
   );
 }
 
-function EmptyList() {
-  return (
-    <main className="column screen">
-      <div className="empty">
-        <Picture name="riceCooker" width={150} />
-        <Heading>
-          まだ何も
-          <br />
-          入っていません
-        </Heading>
-      </div>
-      <p className="aside">説明書や保証書の登録は、これから使えるようになります。</p>
-    </main>
-  );
-}
-
 const CONNECTIONS: Record<Connection, ReactNode> = {
   checking: null,
   online: null,
   offline: (
-    <p>
-      <strong>オフラインです</strong>
-      この端末にあるものは見られます
-    </p>
+    <>
+      <Icon name="offline" size={26} />
+      <p>
+        <strong>オフラインです</strong>
+        見ることはできます。登録や変更は、つながってからできます
+      </p>
+    </>
   ),
   trouble: (
     <p>
       <strong>いまはつながりません</strong>
-      この端末にあるものは見られます
+      見ることはできます。登録や変更は、つながってからできます
     </p>
   ),
   'signed-out': (

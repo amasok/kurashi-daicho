@@ -33,6 +33,16 @@ const ICONS = {
       <path d="M11 18h2" />
     </>
   ),
+  calendar: (
+    <>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4" />
+    </>
+  ),
+  trash: <path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" />,
+  offline: (
+    <path d="M4 4l16 16M8 9a8 8 0 0 0-3 2M12 8a10 10 0 0 1 7 3M9 14a4 4 0 0 1 5 0M12 18h.01" />
+  ),
   link: <path d="M5 12a10 10 0 0 1 14 0M8 15.5a5.5 5.5 0 0 1 8 0M12 19h.01" />,
 } satisfies Record<string, ReactNode>;
 

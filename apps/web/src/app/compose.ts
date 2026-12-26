@@ -1,18 +1,22 @@
 import { browserAuthenticator } from '../contexts/identity/infrastructure/authenticator.ts';
-import { fromBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
+import { fromBase64Url, toBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
 import { deviceLabel, keepStorage } from '../contexts/identity/infrastructure/browser.ts';
 import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts';
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
 import { createIdentity, type Identity } from '../contexts/identity/index.ts';
+import { createLibrary, type Library } from '../contexts/library/index.ts';
+import { libraryApi, libraryError } from '../contexts/library/infrastructure/library-api.ts';
+import { libraryStore } from '../contexts/library/infrastructure/library-store.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
+import { followIdentity } from './follow-identity.ts';
 
 const WAKE_INTERVAL = 60_000;
 const IDLE_CHECK_INTERVAL = 10 * 60_000;
 
 /** ポートに実装をつなぐ */
-export function startIdentity(): Identity {
+export function startApp(): { identity: Identity; library: Library } {
   const http = httpClient();
   const identity = createIdentity({
     api: identityApi(http, {
@@ -25,6 +29,14 @@ export function startIdentity(): Identity {
     keepStorage,
     now: Date.now,
   });
+  const library = createLibrary({
+    api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
+    store: libraryStore(),
+    withRemembered: identity.withRemembered,
+    sessionLost: () => void identity.wake(),
+    now: Date.now,
+  });
+  followIdentity(identity, library);
 
   let wokenAt = Date.now();
   const wake = () => {
@@ -49,5 +61,5 @@ export function startIdentity(): Identity {
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
   void identity.start().then(use);
-  return identity;
+  return { identity, library };
 }
