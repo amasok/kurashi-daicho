@@ -54,15 +54,17 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('送信数の上限は、2 つの環境を足しても Resend の無料の枠 (1 日 100、1 か月 3,000) に収まる', () => {
+  it('送信数の上限は、2 つの環境を足しても Resend の無料の枠 (1 日 100、1 か月 3,000) の半分に収まる', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
     const total = (name: string) =>
       Object.values(env).reduce((sum, { vars }) => sum + Number(vars[name]), 0);
     // コードと、別に取っておく知らせの分を足す
-    expect(total('EMAIL_DAILY_LIMIT') + total('EMAIL_NOTICE_DAILY_LIMIT')).toBeLessThan(100);
-    expect(total('EMAIL_MONTHLY_LIMIT') + total('EMAIL_NOTICE_MONTHLY_LIMIT')).toBeLessThan(3000);
+    expect(total('EMAIL_DAILY_LIMIT') + total('EMAIL_NOTICE_DAILY_LIMIT')).toBeLessThanOrEqual(50);
+    expect(total('EMAIL_MONTHLY_LIMIT') + total('EMAIL_NOTICE_MONTHLY_LIMIT')).toBeLessThanOrEqual(
+      1500,
+    );
   });
 
   it('だれでも書ける API が 1 日に書く行は、2 つの環境を足しても D1 の無料の枠 (10 万行) の 1 割に収まる', () => {

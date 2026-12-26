@@ -60,7 +60,7 @@
     "development": {
       "name": "torisetsu-dev",
       "routes": [{ "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true }],
-      // 送信数は、開発環境と本番の合計が送信サービスの無料の枠 (1 日 100、1 か月 3,000) に収まるように分ける
+      // 送信数は、開発環境と本番の合計を、送信サービスの無料の枠 (1 日 100、1 か月 3,000) の半分までにする。枠をほかのアプリと分け合うため
       "vars": {
         "APP_ENV": "development",
         "APP_VERSION": "unknown",
@@ -111,10 +111,10 @@
         "APP_VERSION": "unknown",
         // 画面ができるまでは、本番では動かさない
         "IDENTITY_ENABLED": "false",
-        "EMAIL_DAILY_LIMIT": "70",
-        "EMAIL_MONTHLY_LIMIT": "2100",
-        "EMAIL_NOTICE_DAILY_LIMIT": "15",
-        "EMAIL_NOTICE_MONTHLY_LIMIT": "450",
+        "EMAIL_DAILY_LIMIT": "28",
+        "EMAIL_MONTHLY_LIMIT": "860",
+        "EMAIL_NOTICE_DAILY_LIMIT": "8",
+        "EMAIL_NOTICE_MONTHLY_LIMIT": "240",
         // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
         "ANONYMOUS_CODE_DAILY_LIMIT": "280",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
