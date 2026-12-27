@@ -102,6 +102,17 @@ describe('引き継ぎの伝言', () => {
     }
   });
 
+  it('招待中の人が混じっていれば、作らない', async () => {
+    const { old, next, manager, members } = await family();
+    const key = await handoverKeyFor(old, next.publicKey);
+    const mixed = members.map((member) =>
+      member.account === 'other' ? { ...member, isInvited: true as const } : member,
+    );
+    await expect(sealHandover(key, contextFor('next'), manager, mixed)).rejects.toThrow(
+      'invalid-input',
+    );
+  });
+
   it('はじめの代への伝言は作らない', async () => {
     const { old, other, manager, members } = await family();
     const key = await handoverKeyFor(old, other.publicKey);

@@ -1,8 +1,10 @@
 import { type Bytes, encodeFields, utf8 } from './bytes.ts';
 import type { ExchangePublicKey } from './exchange.ts';
+import type { DirectInviteKey } from './direct-invite.ts';
 import type { HandoverKey } from './handover.ts';
 import type { InviteKey } from './invite.ts';
 import type { NotesKey } from './notes.ts';
+import type { RosterSealKey } from './roster.ts';
 import {
   type AccountKey,
   type AgentToken,
@@ -28,13 +30,16 @@ const INFO = {
   notes: 'torisetsu/v1/account-key/notes',
   member: 'torisetsu/v1/exchange/wrap-vault-key',
   handover: 'torisetsu/v1/exchange/handover',
+  shared: 'torisetsu/v1/account-key/wrap-shared-vault-key',
+  directInvite: 'torisetsu/v1/exchange/direct-invite',
+  rosterSeal: 'torisetsu/v1/exchange/roster-seal',
   invite: 'torisetsu/v1/invite-secret/invite',
   inviteLookup: 'torisetsu/v1/invite-secret/lookup',
 } as const satisfies Record<WrapKind, string> & Record<string, string>;
 
 type Purpose = keyof typeof INFO;
 /** 2 人だけの鍵から導くもの。必ず、2 人の公開鍵と一緒に導く */
-type SharedPurpose = 'member' | 'handover';
+type PairPurpose = 'member' | 'handover' | 'directInvite' | 'rosterSeal';
 
 /**
  * パスキーの PRF に渡す入力。名前なしのログインではどのパスキーか先に分からないので、全員で同じ。
@@ -83,6 +88,13 @@ export function exchangeWrappingKeyFromAccountKey(
   return deriveWrappingKey('exchange', accountKey);
 }
 
+/** AK から、共有の VK を包み直す鍵を導く。自分だけの保管庫の VK を包む鍵とは別のもの */
+export function sharedWrappingKeyFromAccountKey(
+  accountKey: AccountKey,
+): Promise<WrappingKey<'shared'>> {
+  return deriveWrappingKey('shared', accountKey);
+}
+
 /** AK から、控えの鍵を導く */
 export async function notesKeyFromAccountKey(accountKey: AccountKey): Promise<NotesKey> {
   return { kind: 'notes', key: await deriveAesKey('notes', accountKey) };
@@ -120,6 +132,22 @@ export async function handoverKeyFromShared(
   return { kind: 'handover', key: await deriveSharedKey('handover', shared, direction) };
 }
 
+/** ECDH で得た値から、名前の招待の中身を暗号化する鍵を導く */
+export async function directInviteKeyFromShared(
+  shared: Bytes,
+  direction: ExchangeDirection,
+): Promise<DirectInviteKey> {
+  return { kind: 'direct-invite', key: await deriveSharedKey('directInvite', shared, direction) };
+}
+
+/** ECDH で得た値から、名簿の印を暗号化する鍵を導く */
+export async function rosterSealKeyFromShared(
+  shared: Bytes,
+  direction: ExchangeDirection,
+): Promise<RosterSealKey> {
+  return { kind: 'roster-seal', key: await deriveSharedKey('rosterSeal', shared, direction) };
+}
+
 /** 端末に置いた VK は取り出せないので、CryptoKey のまま導く。VK から導くのはこの 1 つだけ */
 export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
   return crypto.subtle.deriveKey(
@@ -131,20 +159,20 @@ export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
   );
 }
 
-async function deriveWrappingKey<Kind extends Exclude<WrapKind, SharedPurpose>>(
+async function deriveWrappingKey<Kind extends Exclude<WrapKind, PairPurpose>>(
   kind: Kind,
   secret: Bytes,
 ): Promise<WrappingKey<Kind>> {
   return { kind, key: await deriveAesKey(kind, secret) };
 }
 
-function deriveAesKey(purpose: Exclude<Purpose, SharedPurpose>, secret: Bytes): Promise<CryptoKey> {
+function deriveAesKey(purpose: Exclude<Purpose, PairPurpose>, secret: Bytes): Promise<CryptoKey> {
   return importAndErase(derive(purpose, secret));
 }
 
 // ECDH で得た値は一様ではないが、HKDF が一様にする
 function deriveSharedKey(
-  purpose: SharedPurpose,
+  purpose: PairPurpose,
   shared: Bytes,
   { sender, recipient }: ExchangeDirection,
 ): Promise<CryptoKey> {
@@ -162,7 +190,7 @@ async function importAndErase(derived: Promise<Bytes>): Promise<CryptoKey> {
 }
 
 // 元になる値はどれも一様な乱数なので、salt は使わない
-function derive(purpose: Exclude<Purpose, SharedPurpose>, secret: Bytes): Promise<Bytes> {
+function derive(purpose: Exclude<Purpose, PairPurpose>, secret: Bytes): Promise<Bytes> {
   return hkdfSha256(secret, new Uint8Array(0), utf8(INFO[purpose]), KEY_LENGTH);
 }
 

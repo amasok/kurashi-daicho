@@ -10,6 +10,7 @@ import {
   toList,
 } from './content.ts';
 import { CryptoError } from './error.ts';
+import type { NotedMember } from './notes.ts';
 import { recordAdditionalData } from './record.ts';
 import { open, seal } from './seal.ts';
 
@@ -40,14 +41,18 @@ export interface Handover {
 
 const FIRST_HANDOVER_TERM = 2;
 
-/** @param members いまのメンバー全員 (伝言を作る、いまの管理者も)。受け取るのが新しい管理者のときだけ、伝言に入る */
+/**
+ * @param members いまのメンバー全員 (伝言を作る、いまの管理者も)。受け取るのが新しい管理者のときだけ、伝言に入る。
+ * 招待中の人は、入れたら断る。伝言に印は入らないので、新しい管理者が、鍵を渡す相手とみなしてしまうため
+ */
 export async function sealHandover(
   handoverKey: HandoverKey,
   context: HandoverContext,
   manager: Contact,
-  members: readonly Contact[],
+  members: readonly NotedMember[],
 ): Promise<Bytes> {
   requireMembers(manager, members);
+  if (members.some(({ isInvited }) => isInvited)) throw new CryptoError('invalid-input');
   const content = encodeContent({
     manager: encodeContact(manager),
     term: toCount(context.term),

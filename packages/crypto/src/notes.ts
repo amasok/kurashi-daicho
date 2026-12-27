@@ -38,6 +38,11 @@ export interface NotedManager extends Contact {
   readonly lastKeyVersion?: number;
 }
 
+export interface NotedMember extends Contact {
+  /** 名前で招いて、まだ受けたことを見ていない人。鍵を入れ替えても、新しい鍵を渡さない */
+  readonly isInvited?: true;
+}
+
 /** 確かめた相手の公開鍵 */
 export interface HouseholdNotes {
   /**
@@ -45,12 +50,12 @@ export interface HouseholdNotes {
    * D1 を戻して前の管理者に戻ったら、その人より後を取り除き、いまの管理者として書く
    */
   readonly managers: readonly NotedManager[];
-  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、自分を足して渡す */
-  readonly members?: readonly Contact[];
+  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、招待中の人を除き、自分を足して渡す */
+  readonly members?: readonly NotedMember[];
 }
 
 /** AK の版。いまは替える操作がないので、常に 1 */
-const ACCOUNT_KEY_VERSION = 1;
+export const ACCOUNT_KEY_VERSION = 1;
 /** 招待の秘密は書き直さない */
 const INVITE_SECRET_VERSION = 1;
 
@@ -68,7 +73,7 @@ export async function sealNotes(
         ? {}
         : { lastKeyVersion: toCount(manager.lastKeyVersion) }),
     })),
-    ...(members ? { members: members.map(encodeContact) } : {}),
+    ...(members ? { members: members.map(encodeNotedMember) } : {}),
   });
   return seal(notesKey.key, notesAdditionalData(context), content);
 }
@@ -80,7 +85,8 @@ export async function openNotes(
 ): Promise<HouseholdNotes> {
   const content = decodeContent(await open(notesKey.key, notesAdditionalData(context), sealed));
   const managers = toList(content.managers, toNotedManager);
-  const members = content.members === undefined ? undefined : toList(content.members, toContact);
+  const members =
+    content.members === undefined ? undefined : toList(content.members, toNotedMember);
   requireConsistent({ managers, members: members ?? [] });
   return members ? { managers, members } : { managers };
 }
@@ -112,6 +118,16 @@ function toNotedManager(value: unknown): NotedManager {
     term: toCount(term),
     ...(lastKeyVersion === undefined ? {} : { lastKeyVersion: toCount(lastKeyVersion) }),
   };
+}
+
+function encodeNotedMember(member: NotedMember) {
+  return { ...encodeContact(member), ...(member.isInvited ? { isInvited: true } : {}) };
+}
+
+function toNotedMember(value: unknown): NotedMember {
+  const { isInvited } = toFields(value);
+  if (isInvited !== undefined && isInvited !== true) throw new CryptoError('invalid-input');
+  return { ...toContact(value), ...(isInvited ? { isInvited } : {}) };
 }
 
 function requireConsistent({ managers, members }: Required<HouseholdNotes>): void {

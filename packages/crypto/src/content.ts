@@ -14,6 +14,9 @@ export interface Contact {
   readonly publicKey: ExchangePublicKey;
 }
 
+/** 招く人にできること。`view` は見るだけ、`edit` は編集できる */
+export type InvitedRole = 'view' | 'edit';
+
 type Fields = Readonly<Record<string, unknown>>;
 
 export function encodeContent(fields: Fields): Bytes {
@@ -55,6 +58,19 @@ export function toCount(value: unknown): number {
   return value;
 }
 
+/** 1970 年からのミリ秒 */
+export function toTime(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throw new CryptoError('invalid-input');
+  }
+  return value;
+}
+
+export function toRole(value: unknown): InvitedRole {
+  if (value !== 'view' && value !== 'edit') throw new CryptoError('invalid-input');
+  return value;
+}
+
 export function toList<Item>(value: unknown, read: (item: unknown) => Item): Item[] {
   if (!Array.isArray(value)) throw new CryptoError('invalid-input');
   return value.map(read);
@@ -72,6 +88,10 @@ export function toContact(value: unknown): Contact {
   const bytes = decodeBase64Url(toText(publicKey), PUBLIC_KEY_LENGTH);
   if (!bytes) throw new CryptoError('invalid-input');
   return { account: toText(account), publicKey: toExchangePublicKey(bytes) };
+}
+
+export function isSameContact(a: Contact, b: Contact): boolean {
+  return a.account === b.account && encodeContact(a).publicKey === encodeContact(b).publicKey;
 }
 
 /** 同じ人が 2 度あると、どちらの公開鍵を信じるかが決まらない */
