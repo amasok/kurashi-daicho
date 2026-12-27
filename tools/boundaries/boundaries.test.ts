@@ -23,10 +23,12 @@ async function violations(files: Files): Promise<string[]> {
     'node_modules/zod/index.js': '',
     'node_modules/react/package.json': '{"name":"react","main":"index.js"}',
     'node_modules/react/index.js': '',
+    'node_modules/pdfjs-dist/package.json': '{"name":"pdfjs-dist","main":"index.js"}',
+    'node_modules/pdfjs-dist/index.js': '',
     // 入口が dist/ にあるパッケージ
     'node_modules/hono/package.json': '{"name":"hono","main":"dist/index.js"}',
     'node_modules/hono/dist/index.js': '',
-    'package.json': '{"dependencies":{"zod":"*","react":"*","hono":"*"}}',
+    'package.json': '{"dependencies":{"zod":"*","react":"*","hono":"*","pdfjs-dist":"*"}}',
     'apps/.keep': '',
     'packages/.keep': '',
     ...files,
@@ -76,6 +78,7 @@ describe('守っている構成', () => {
           imports('../contexts/vault/http/routes.ts'),
         [`${WEB}/vault/ui/list.tsx`]: imports('react') + imports('./list.css'),
         [`${WEB}/vault/ui/list.css`]: '',
+        'apps/web/src/app/pdf/room/worker.ts': imports('pdfjs-dist'),
         'apps/worker/test/vault.test.ts':
           imports('./support/client.ts') + imports('../src/app/index.ts'),
         'apps/worker/test/support/client.ts': EMPTY,
@@ -86,6 +89,11 @@ describe('守っている構成', () => {
 
 describe('違反', () => {
   const cases: [name: string, rule: string, files: Files][] = [
+    [
+      '鍵のある画面で PDF.js を使う',
+      'pdfjs-in-room-only',
+      { 'apps/web/src/app/pdf/pdf-view.tsx': imports('pdfjs-dist') },
+    ],
     [
       '1. domain が npm のパッケージを使う',
       'domain-imports-nothing',

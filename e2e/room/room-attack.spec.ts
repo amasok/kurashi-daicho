@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Frame, type Page, test } from '@playwright/test';
 import { type RecordingServer, startApp, startUnguardedApp } from './support/server.ts';
+import { visit } from './support/visit.ts';
 
 // room.spec.ts にない抜け道を、部屋の中で直接試す。要求だけでなく、接続も数える。
 
@@ -33,7 +34,7 @@ test.afterEach(async () => {
 });
 
 async function room(page: Page, url: string): Promise<Frame> {
-  await page.goto(url);
+  await visit(page, url);
   await page.evaluate(() => window.openRoom());
   const frame = page.frames()[1];
   if (!frame) throw new Error('部屋がない');

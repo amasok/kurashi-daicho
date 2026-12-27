@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import ts from 'typescript';
+import { roomHtml } from '../../../apps/web/src/app/pdf/room-html.ts';
 
 /** 部屋が外へ出そうとしたときに、届いたものを数えるサーバー */
 export interface RecordingServer {
@@ -12,25 +13,18 @@ export interface RecordingServer {
   stop(): Promise<void>;
 }
 
-type Page = Readonly<Record<string, readonly [type: string, body: string]>>;
+type Files = Readonly<Record<string, readonly [type: string, body: string | Buffer]>>;
 
-/** 本番のヘッダに、stage-3.md の「ファイルを開く」の表の変更だけを加えて配る */
+/** 本番のヘッダと部屋の HTML のまま、部屋のコードだけを、外へ送ろうとするものに替えて配る */
 export function startApp(): Promise<RecordingServer> {
   const code = roomCode();
-  const hash = `'sha256-${createHash('sha256').update(code).digest('base64')}'`;
-  const policy = `default-src 'none'; script-src ${hash} 'wasm-unsafe-eval'; worker-src blob:`;
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
-  const headers = appHeaders({
-    'script-src': `'self' ${hash} 'wasm-unsafe-eval'`,
-    'worker-src': `'self' blob:`,
-    'img-src': `'self' blob:`,
-  });
-  return start(headers, page(roomHtml(code, meta), 'allow-scripts'));
+  const hash = `sha256-${createHash('sha256').update(code).digest('base64')}`;
+  return start(appHeaders(hash), page(roomHtml(code, hash), 'allow-scripts'));
 }
 
 /** 守りをすべて外したもの。確かめに使う方法が、守りがなければ外に届くことを示す */
 export function startUnguardedApp(): Promise<RecordingServer> {
-  return start({}, page(roomHtml(roomCode(), ''), null));
+  return start({}, page(unguardedHtml(), null));
 }
 
 /** ほかのサイトの代わり */
@@ -38,7 +32,7 @@ export function startOtherSite(): Promise<RecordingServer> {
   return start({}, {});
 }
 
-function page(html: string, sandbox: string | null): Page {
+function page(html: string, sandbox: string | null): Files {
   return {
     '/': ['text/html', '<!doctype html><title>アプリ</title><body><script src="/app.js"></script>'],
     '/app.js': [
@@ -55,8 +49,8 @@ function roomCode(): string {
   return code;
 }
 
-function roomHtml(code: string, meta: string): string {
-  return `<!doctype html><meta charset="utf-8">${meta}<body><canvas width="2" height="2"></canvas><script type="module">${code}</script>`;
+function unguardedHtml(): string {
+  return `<!doctype html><meta charset="utf-8"><body><script type="module">${roomCode()}</script>`;
 }
 
 function compile(file: string): string {
@@ -68,28 +62,21 @@ function compile(file: string): string {
   return outputText.replace(/^export \{\};$/m, '');
 }
 
-function appHeaders(changes: Record<string, string>): Record<string, string> {
+function appHeaders(hash: string): Record<string, string> {
   const file = readFileSync(new URL('../../../apps/web/public/_headers', import.meta.url), 'utf8');
-  const headers = Object.fromEntries(
-    [...file.matchAll(/^ {2}([\w-]+): (.+)$/gm)].map(([, name = '', value = '']) => [name, value]),
-  );
-  const policy = new Map(
-    headers['Content-Security-Policy']?.split('; ').map((directive) => {
-      const [name = '', ...values] = directive.split(' ');
-      return [name, values.join(' ')];
-    }),
-  );
-  for (const [name, value] of Object.entries(changes)) {
-    if (!policy.has(name)) throw new Error(`本番の CSP に ${name} がない`);
-    policy.set(name, value);
-  }
-  return {
-    ...headers,
-    'Content-Security-Policy': [...policy].map((directive) => directive.join(' ')).join('; '),
-  };
+  return readHeaders(file.replace("'sha256-PDF_ROOM'", `'${hash}'`));
 }
 
-async function start(headers: Record<string, string>, files: Page): Promise<RecordingServer> {
+export function readHeaders(file: string): Record<string, string> {
+  return Object.fromEntries(
+    [...file.matchAll(/^ {2}([\w-]+): (.+)$/gm)].map(([, name = '', value = '']) => [name, value]),
+  );
+}
+
+export async function start(
+  headers: Record<string, string>,
+  files: Files,
+): Promise<RecordingServer> {
   const requests: string[] = [];
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
@@ -97,7 +84,7 @@ async function start(headers: Record<string, string>, files: Page): Promise<Reco
     const [type, body] = files[pathname] ?? ['text/plain', ''];
     response.writeHead(pathname in files ? 200 : 404, {
       ...headers,
-      'Content-Type': `${type}; charset=utf-8`,
+      'Content-Type': type.startsWith('text/') ? `${type}; charset=utf-8` : type,
     });
     response.end(body);
   });

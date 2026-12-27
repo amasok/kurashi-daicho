@@ -122,6 +122,13 @@ export default {
       to: { path: '^apps/' },
     },
     {
+      name: 'pdfjs-in-room-only',
+      comment: 'PDF.js は、鍵のない部屋の中だけで動かす (docs/file-security.md)',
+      severity: 'error',
+      from: { pathNot: '^apps/web/src/app/pdf/room/' },
+      to: { path: '(?:^|/)node_modules/pdfjs-dist/' },
+    },
+    {
       name: 'known-places-only',
       comment:
         'src の下は app/ と contexts/<名前>/<層>/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',

@@ -33,7 +33,7 @@ npm test               # 単体・結合 (サーバーは Workers の実行環�
 npx playwright install chromium   # はじめの 1 回だけ
 npm run test:e2e       # 画面 (オフラインでの起動、更新、ヘッダ)
 npx playwright install chromium webkit firefox   # 次を流す前に、はじめの 1 回だけ
-npm run test:room      # PDF を描く部屋の形 (3 つのブラウザ)
+npm run test:room      # PDF を描く部屋 (3 つのブラウザ。中で build する)
 ```
 
 アイコンは `apps/web/public/icon.svg` を直し、`npm run icons` で PNG を作り直す。

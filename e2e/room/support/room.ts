@@ -109,7 +109,7 @@ async function reach() {
 
 async function draw(request: Request) {
   const bitmap = (await askWorker(request)) as ImageBitmap;
-  const context = document.querySelector('canvas')?.getContext('2d');
+  const context = document.createElement('canvas').getContext('2d');
   if (!context) throw new Error('canvas が使えない');
   context.drawImage(bitmap, 0, 0);
   return Array.from(context.getImageData(0, 0, 1, 1).data);

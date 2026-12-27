@@ -5,9 +5,10 @@ import {
   startOtherSite,
   startUnguardedApp,
 } from './support/server.ts';
+import { visit } from './support/visit.ts';
 
 // PDF を描く「部屋」の形 (docs/stage-3.md の「ファイルを開く」) が、3 つのブラウザで成り立つことを示す。
-// PDF.js はまだ使わない。
+// 部屋のコードは、外へ送ろうとするものに替える。本物の PDF.js は pdf.spec.ts が試す。
 
 let app: RecordingServer;
 /** 守りを外したアプリ */
@@ -71,7 +72,7 @@ const probe = (page: Page, name: string, url: string) =>
   );
 
 test('サーバーが止まっていても、部屋の Worker と WebAssembly で描ける', async ({ page }) => {
-  await page.goto(app.url);
+  await visit(page, app.url);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await app.stop();
 
@@ -83,7 +84,7 @@ test('サーバーが止まっていても、部屋の Worker と WebAssembly �
 });
 
 const reach = async (page: Page, url: string) => {
-  await page.goto(url);
+  await visit(page, url);
   return page.evaluate(async () => {
     document.cookie = 'app=1';
     localStorage.setItem('app', '1');
@@ -114,13 +115,13 @@ test('部屋から、アプリの画面・保存したもの・文字列の実�
 for (const name of PROBES) {
   test(`部屋から外へ送れない: ${name}`, async ({ browserName, context, page }) => {
     test.skip(name === 'prefetch' && browserName === 'webkit', 'WebKit は prefetch をしない');
-    await page.goto(app.url);
+    await visit(page, app.url);
     await probe(page, name, `${app.url}/leak`);
     await probe(page, name, `${other.url}/leak`);
 
     // 同じ方法を後から始めた、守りのない部屋の分が届いた時点で、先の分が届いていないことを見る
     const control = await context.newPage();
-    await control.goto(unguarded.url);
+    await visit(control, unguarded.url);
     await probe(control, name, `${other.url}/unguarded`);
     await expect.poll(() => other.requests).toContain('/unguarded');
     expect([...app.requests, ...other.requests]).not.toContain('/leak');
