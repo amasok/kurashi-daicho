@@ -72,7 +72,7 @@ export function inviteStore(
           // 使った招待と取り消した招待の値でも作れない。前のリンクで、別の保管庫に誘わせないため
           sql`NOT EXISTS (SELECT 1 FROM household_invite_lookups AS used WHERE used.lookup = ${lookup}) AND NOT EXISTS (SELECT 1 FROM household_invites AS taken WHERE taken.lookup = ${lookup} OR (taken.vault_id = ${vaultId} AND taken.id = ${id}))`,
         ],
-        ['household-full', sql`${takenSeats(vaultId, now)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        ['household-full', sql`${takenSeats(access, vaultId, now)} < ${MAX_HOUSEHOLD_MEMBERS}`],
         [
           'too-many-invites',
           sql`(SELECT count(*) FROM household_invites AS live WHERE live.vault_id = ${vaultId} AND live.expires_at > ${now}) < ${MAX_HOUSEHOLD_INVITES}`,
@@ -219,7 +219,10 @@ export function inviteStore(
           'not-found',
           sql`${access.accountAttached(applicant)} AND NOT ${joinedTo(applicant, vaultId)} AND ${joinedBy(applicant)} < ${MAX_JOINED_HOUSEHOLDS}`,
         ],
-        ['household-full', sql`${takenSeats(vaultId, now, applicant)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        [
+          'household-full',
+          sql`${takenSeats(access, vaultId, now, applicant)} < ${MAX_HOUSEHOLD_MEMBERS}`,
+        ],
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
         [
           'household-changed',

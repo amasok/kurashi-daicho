@@ -1,5 +1,4 @@
 import {
-  type Contact,
   deriveInviteLookup,
   generateInviteSecret,
   generateVaultKey,
@@ -8,7 +7,6 @@ import {
   inviteKeyFromSecret,
   type InviteSecret,
   memberKeyFor,
-  type NotedMember,
   openInvite,
   openInviteSecret,
   openRequest,
@@ -25,6 +23,7 @@ import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
 import { nextVersion, type OpenedKeys, type OwnKeys, vaultOf, wrapContext } from './keys.ts';
 import { type ContactBook, remember } from './contacts.ts';
 import { openName, sealName, unkeyedEvent } from './names.ts';
+import { isSameKey, presentMembers, settledMembers } from './noted.ts';
 import {
   type Approval,
   type FoundInvite,
@@ -37,7 +36,7 @@ import {
   type StoredInvite,
   UnverifiedMembers,
 } from './ports.ts';
-import { newRoster } from './roster.ts';
+import { newRoster, nextRosterVersion, withRoster } from './roster.ts';
 
 const FIRST = 1;
 
@@ -211,7 +210,7 @@ export async function newApproval(
   const memberKey = await memberKeyFor(exchange, publicKey).catch(() => null);
   if (!memberKey) return null;
   const term = managers.at(-1)?.term ?? found.term;
-  const roster = { term, version: nextVersion(found, found.roster?.version ?? 0) };
+  const roster = { term, version: nextRosterVersion(found, keys, term) };
   return {
     name,
     approval: {
@@ -254,6 +253,7 @@ export async function newRemoval(
   const { accountId: ownId, exchange, notesKey, wrappingKey } = own;
   const { id, keyVersion } = found;
   const noted = settledMembers(found, notes.members ?? []);
+  const term = notes.managers.at(-1)?.term ?? found.term;
   const others = found.members.filter(({ accountId }) => accountId !== ownId);
   const self = found.members.find(({ accountId }) => accountId === ownId);
   const shown = [...keep, ...remove].sort();
@@ -352,10 +352,7 @@ export async function newRemoval(
       roster: await newRoster(
         own,
         vault,
-        {
-          term: notes.managers.at(-1)?.term ?? found.term,
-          version: nextVersion(found, found.roster?.version ?? 0),
-        },
+        { term, version: nextRosterVersion(found, keys, term) },
         members.map(({ contact }) => contact),
       ),
     };
@@ -363,12 +360,12 @@ export async function newRemoval(
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
-      keys: {
+      keys: withRoster(term, request.roster, {
         ...keys,
         vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
         ...(seen && { seen }),
         members: [...keep],
-      },
+      }),
     };
   } finally {
     vaultKey.fill(0);
@@ -391,30 +388,3 @@ async function openAsked(
     secret?.fill(0);
   }
 }
-
-/** 控えの「招待中」を、いまの様子に合わせる。受けた人は外し、取り消した・断られた・切れた人は除く */
-export const settledMembers = (
-  { members, directInvites }: Pick<StoredHousehold, 'members' | 'directInvites'>,
-  noted: readonly NotedMember[],
-): readonly NotedMember[] =>
-  noted.flatMap((member) => {
-    const { account, publicKey, isInvited } = member;
-    if (!isInvited) return [member];
-    if (members.some(({ accountId }) => accountId === account)) return [{ account, publicKey }];
-    return directInvites.some(({ accountId }) => accountId === account) ? [member] : [];
-  });
-
-/** 名簿に載せる人。控えには、抜けた人も、鍵を入れ替えるまで残っている */
-export const presentMembers = (
-  { members, directInvites }: Pick<StoredHousehold, 'members' | 'directInvites'>,
-  noted: readonly NotedMember[],
-): readonly Contact[] =>
-  noted.filter(({ account }) =>
-    [...members, ...directInvites].some(({ accountId }) => accountId === account),
-  );
-
-/** 公開鍵が同じか */
-export const isSameKey = (
-  { publicKey: a }: Pick<Contact, 'publicKey'>,
-  { publicKey: b }: Pick<Contact, 'publicKey'>,
-): boolean => a.length === b.length && a.every((byte, index) => byte === b[index]);

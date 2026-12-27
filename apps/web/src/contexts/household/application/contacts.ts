@@ -62,12 +62,14 @@ export async function remember(
 export const withPeople = <Keys extends HouseholdKeys>(
   keys: Keys,
   book: ContactBook | null,
+  now: number,
 ): Keys =>
   book
     ? {
         ...keys,
         contacts: {
           version: book.version,
+          openedAt: now,
           people: book.list.map(({ account, name, confirmedAt }) => ({
             account,
             name,
@@ -77,11 +79,11 @@ export const withPeople = <Keys extends HouseholdKeys>(
       }
     : keys;
 
-/** 端末にあるうちの、いちばん新しいもの */
+/** 端末にあるうちの、最後に開いたもの */
 export const peopleIn = (keys: readonly HouseholdKeys[]): HouseholdKeys['contacts'] =>
   keys
     .flatMap(({ contacts }) => contacts ?? [])
     .reduce<HouseholdKeys['contacts']>(
-      (newest, contacts) => (contacts.version > (newest?.version ?? 0) ? contacts : newest),
+      (newest, contacts) => (contacts.openedAt > (newest?.openedAt ?? 0) ? contacts : newest),
       undefined,
     );

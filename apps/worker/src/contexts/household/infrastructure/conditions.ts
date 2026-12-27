@@ -293,8 +293,17 @@ export const headsIn = (vaultId: SQL) =>
  * 保管庫にいる人と、名前で招いて、まだ受けていない人の数
  * @param except 数えない宛先。これから入れる人
  */
-export const takenSeats = (vaultId: SQL, now: number, except: string | SQL = sql`NULL`) =>
-  sql<number>`(${headsIn(vaultId)} + (SELECT count(*) FROM household_direct_invites AS seat WHERE seat.vault_id = ${vaultId} AND seat.expires_at > ${now} AND seat.account_id IS NOT ${except}))`;
+export const takenSeats = (
+  access: HouseholdAccess,
+  vaultId: SQL,
+  now: number,
+  except: string | SQL = sql`NULL`,
+) =>
+  sql<number>`(${headsIn(vaultId)} + (SELECT count(*) FROM household_direct_invites AS seat WHERE seat.vault_id = ${vaultId} AND ${isCurrentInvite(access, sql`seat`, now)} AND seat.account_id IS NOT ${except}))`;
+
+/** 名前の招待が切れていず、鍵の版とオーナーの代が、招いたときのまま。1 つ前のコードは、鍵を入れ替えても招待を消さない */
+export const isCurrentInvite = (access: HouseholdAccess, invite: SQL, now: number): SQL =>
+  sql`${invite}.expires_at > ${now} AND ${invite}.key_version = ${access.keyVersionOf(sql`${invite}.vault_id`)} AND ${invite}.term = (SELECT home.term FROM households AS home WHERE home.vault_id = ${invite}.vault_id)`;
 
 /** 人の確かめ直しを待っていない。待つ間は、戻った版の鍵を、新しい人に渡さない */
 export const checked = (vaultId: SQL) =>

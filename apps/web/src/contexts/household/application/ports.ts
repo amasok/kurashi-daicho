@@ -38,6 +38,8 @@ export type HouseholdErrorCode =
   | 'key-went-back'
   /** 名前で招く相手か、名前で招いた人が、相手の控えにいない */
   | 'contact-missing'
+  /** 取り消す前に、招いた人が受けていた */
+  | 'accepted-first'
   /** 届いた招待が、だれからのものかを確かめられない */
   | 'sender-unknown'
   /** 新しい鍵を渡してよいかを、控えで確かめられない人がいる */

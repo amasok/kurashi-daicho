@@ -388,7 +388,9 @@ function MemberText({ member, members }: { member: Member; members: readonly Mem
         {ROLE_NAMES[member.role]}
         {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
       </span>
-      {member.isUnconfirmed && <span className="problem">{UNCONFIRMED}</span>}
+      {member.confirmed !== 'yes' && (
+        <span className="problem">{UNCONFIRMED[member.confirmed]}</span>
+      )}
     </div>
   );
 }

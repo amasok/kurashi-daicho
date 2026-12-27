@@ -115,7 +115,7 @@ async function accept(guest: Tab, name = 'そら') {
 }
 
 const doubted = (tab: Tab, name: string) =>
-  tab.named(name).members.flatMap((member) => (member.isUnconfirmed ? [member.name] : []));
+  tab.named(name).members.flatMap((member) => (member.confirmed === 'no' ? [member.name] : []));
 
 const zeroed = () => derived.every((key) => key.every((byte) => byte === 0));
 

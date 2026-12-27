@@ -15,8 +15,11 @@ export interface Member {
   readonly joinedAt: number;
   /** 確かめ直すときだけ。この端末の新しい控えには、もういない */
   readonly wasRemoved: boolean;
-  /** オーナーが確かめた人の並びにいない。サーバーが混ぜて見せているかもしれない */
-  readonly isUnconfirmed: boolean;
+  /**
+   * オーナーが確かめた人の並びにいるか。`no` は、サーバーが混ぜて見せているかもしれない。`unknown` は、
+   * オーナーの端末の控えが古く、鍵を開くまで分からない
+   */
+  readonly confirmed: 'yes' | 'no' | 'unknown';
 }
 
 /** 名前で招いて、まだ受けていない人。オーナーにだけ見える */

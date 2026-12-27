@@ -22,10 +22,12 @@ export interface HouseholdKeys {
   readonly members?: readonly string[];
   /**
    * 相手の控えにいる人の名前。招く相手を、鍵を開く前に選んでもらうため。公開鍵は、開いた控えからだけ取る。
-   * どの保管庫のものも同じ中身で、いちばん新しい版を使う
+   * どの保管庫のものも同じ中身で、最後に開いたものを使う。サーバーを前の時点に戻すと、版は戻る
    */
   readonly contacts?: {
     readonly version: number;
+    /** 開いた日時 */
+    readonly openedAt: number;
     readonly people: readonly {
       readonly account: string;
       readonly name: string;
@@ -95,7 +97,7 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
     (next.seen?.notes ?? 0) >= (before.seen?.notes ?? 0) ? [next, before] : [before, next];
   const members = newer.members ?? older.members;
   const contacts =
-    (next.contacts?.version ?? 0) >= (before.contacts?.version ?? 0)
+    (next.contacts?.openedAt ?? 0) >= (before.contacts?.openedAt ?? 0)
       ? next.contacts
       : before.contacts;
   const marks = {

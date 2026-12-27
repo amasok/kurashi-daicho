@@ -179,6 +179,9 @@ export function HouseholdScreens({
           onReplaceKey={() => {
             goTo(rotatePath(household.id), { replace: true });
           }}
+          onMissed={() => {
+            goTo(vaultPath(household.id), { replace: true });
+          }}
         />
       );
     }

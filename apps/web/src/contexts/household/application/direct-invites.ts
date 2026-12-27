@@ -19,6 +19,7 @@ import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
 import type { ContactBook } from './contacts.ts';
 import { nextVersion, type OpenedKeys, type OwnKeys, wrapContext } from './keys.ts';
 import { openName, sealName, unkeyedEvent } from './names.ts';
+import { isSameKey, presentMembers, settledMembers } from './noted.ts';
 import {
   type Acceptance,
   HouseholdError,
@@ -26,8 +27,7 @@ import {
   type ReceivedInvite,
   type StoredHousehold,
 } from './ports.ts';
-import { isSameKey, presentMembers, settledMembers } from './requests.ts';
-import { newRoster } from './roster.ts';
+import { newRoster, nextRosterVersion } from './roster.ts';
 
 // 名前で招く。前にリンクで確かめた公開鍵で作る「2 人だけの鍵」を使うので、サーバーは読めず、作れない
 
@@ -97,7 +97,7 @@ export async function newDirectInvite(
     roster: await newRoster(
       own,
       keys.vault,
-      { term: manager.term, version: nextVersion(found, found.roster?.version ?? 0) },
+      { term: manager.term, version: nextRosterVersion(found, keys, manager.term) },
       [...presentMembers(found, others), added],
     ),
   };

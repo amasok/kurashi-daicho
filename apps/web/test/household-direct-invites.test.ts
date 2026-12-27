@@ -74,7 +74,7 @@ const listOf = (tab: Tab) => {
   return typeof list === 'object' ? list : expect.fail(list);
 };
 const doubted = (tab: Tab, name: string) =>
-  tab.named(name).members.flatMap((member) => (member.isUnconfirmed ? [member.name] : []));
+  tab.named(name).members.flatMap((member) => (member.confirmed === 'no' ? [member.name] : []));
 
 describe('名前で招く', () => {
   it('リンクで確かめ合った 2 人は、互いの名前を覚える。サーバーには読めない', async () => {
@@ -220,9 +220,9 @@ describe('取り消しと鍵の入れ替え', () => {
     await open(sora, id);
     const [guest] = aoi.named(CAMP).invited;
     if (!guest) return expect.fail('招待がない');
-    expect(await aoi.households.uninvite(id, guest.id, false)).toBeNull();
+    expect(await aoi.households.uninvite(id, guest, false)).toBeNull();
     // もう消えていても、することはない
-    expect(await aoi.households.uninvite(id, guest.id, false)).toBeNull();
+    expect(await aoi.households.uninvite(id, guest, false)).toBeNull();
     await sora.households.accept('そら');
     expect(sora.households.state().problem).toBe('not-found');
     expect(camp).toMatchObject({ needsNewKey: false, directInvites: [] });
@@ -233,7 +233,7 @@ describe('取り消しと鍵の入れ替え', () => {
     const { server, aoi, sora, id, camp } = await invited();
     const [guest] = aoi.named(CAMP).invited;
     if (!guest) return expect.fail('招待がない');
-    expect(await aoi.households.uninvite(id, guest.id, true)).toBeNull();
+    expect(await aoi.households.uninvite(id, guest, true)).toBeNull();
     expect(aoi.named(CAMP).needsNewKey).toBe(true);
     // サーバーが、受けたことにして混ぜる
     camp.members.push({
@@ -254,6 +254,50 @@ describe('取り消しと鍵の入れ替え', () => {
     expect(aoi.households.state().problem).toBeNull();
     expect(camp).toMatchObject({ keyVersion: 2, needsNewKey: false });
     expect(camp.roster?.seals).toEqual([]);
+  });
+
+  it.each([false, true])(
+    '取り消すより先に受けられていたら、そう伝える (入れ替え: %s)',
+    async (replaceKey) => {
+      const { aoi, sora, id, camp } = await invited();
+      const [guest] = aoi.named(CAMP).invited;
+      if (!guest) return expect.fail('招待がない');
+      await open(sora, id);
+      await sora.households.accept('そら');
+      expect(await aoi.households.uninvite(id, guest, replaceKey)).toBe('accepted-first');
+      expect(aoi.households.state().problem).toBe('accepted-first');
+      expect(camp.members).toHaveLength(2);
+    },
+  );
+
+  it('入れ替えの印まで付いて、応答だけが届かなかったのなら、できたことにする', async () => {
+    const { server, aoi, id } = await invited();
+    const [guest] = aoi.named(CAMP).invited;
+    if (!guest) return expect.fail('招待がない');
+    server.lose('endDirectInvite');
+    expect(await aoi.households.uninvite(id, guest, true)).toBe('unreachable');
+    expect(await aoi.households.uninvite(id, guest, true)).toBeNull();
+    expect(aoi.named(CAMP).needsNewKey).toBe(true);
+  });
+
+  it('取り消した人を、すぐに混ぜられても、確かめた人として出さない', async () => {
+    const { aoi, sora, id, camp } = await invited();
+    const [guest] = aoi.named(CAMP).invited;
+    if (!guest) return expect.fail('招待がない');
+    await aoi.households.uninvite(id, guest, false);
+    const [first] = camp.members;
+    camp.members.push({ ...(first ?? expect.fail('いない')), accountId: sora.accountId });
+    await aoi.refresh();
+    expect(doubted(aoi, CAMP)).toHaveLength(1);
+  });
+
+  it('断った人は、次に鍵を開くと、確かめた人の並びから消える', async () => {
+    const { aoi, sora, id } = await invited();
+    expect(aoi.keysOf(id)?.members).toEqual([sora.accountId]);
+    await sora.refresh();
+    await sora.households.decline(id);
+    await aoi.change({ kind: 'open' });
+    expect(aoi.keysOf(id)?.members).toEqual([]);
   });
 
   it('名前で招いて受けた人にも、入れ替えた鍵が渡る', async () => {
@@ -322,11 +366,58 @@ describe('サーバーがすり替えたとき', () => {
     const [first] = camp.members;
     camp.members.push({ ...(first ?? expect.fail('いない')), accountId: umi.accountId });
     const strangers = (tab: Tab) =>
-      tab.named(CAMP).members.flatMap((it) => (it.isUnconfirmed ? [it.accountId] : []));
+      tab.named(CAMP).members.flatMap((it) => (it.confirmed === 'no' ? [it.accountId] : []));
     await sora.refresh();
     await aoi.refresh();
     expect(strangers(sora)).toEqual([umi.accountId]);
     expect(strangers(aoi)).toEqual([umi.accountId]);
+  });
+
+  it('控えの版を大きく偽っても、混ぜた人を、確かめた人としては出さない', async () => {
+    const { server, aoi, camp } = await joined();
+    const umi = await Tab.signUp(server, 'umi@example.com');
+    const [first] = camp.members;
+    camp.members.push({ ...(first ?? expect.fail('いない')), accountId: umi.accountId });
+    server.tamper = (home) => ({
+      ...home,
+      notes: { ...home.notes, version: home.notes.version + 1 },
+    });
+    await aoi.refresh();
+    expect(aoi.named(CAMP).members.map(({ confirmed }) => confirmed)).toEqual([
+      'yes',
+      'yes',
+      'unknown',
+    ]);
+  });
+
+  it('前の版の名簿を返されても、オーナーは、出したことのある番号で名簿を作らない', async () => {
+    const { server, aoi, sora, id, camp } = await confirmed();
+    const first = structuredClone(camp.roster);
+    await inviteByName(aoi, sora, id);
+    const [guest] = aoi.named(CAMP).invited;
+    if (!guest) return expect.fail('招待がない');
+    const used = camp.roster?.version ?? 0;
+    await aoi.households.uninvite(id, guest, false);
+    camp.roster = first;
+    await inviteByName(aoi, sora, id);
+    const [, again] = server.sent('inviteDirectly') as { roster: { version: number } }[];
+    expect(again?.roster.version).toBe(used + 1);
+  });
+
+  it('サーバーを戻して相手の控えも戻ったら、鍵を開くと、そのとおりの人が出る', async () => {
+    const { server, aoi, sora } = await confirmed();
+    const before = server.contacts.get(aoi.accountId) ?? expect.fail('ない');
+    const umi = await Tab.signUp(server, 'umi@example.com');
+    await admit(aoi, umi, 'うみ', aoi.named(HOME));
+    expect(listOf(aoi).people).toHaveLength(2);
+    server.contacts.set(aoi.accountId, before);
+    server.time += 1;
+    await aoi.refresh();
+    expect(listOf(aoi).hasNewPeople).toBe(true);
+    await aoi.change({ kind: 'open' });
+    await aoi.refresh();
+    expect(listOf(aoi).hasNewPeople).toBe(false);
+    expect(listOf(aoi).people).toMatchObject([{ accountId: sora.accountId }]);
   });
 
   it('古い名簿か、ない名簿を返すと、オーナーのほかを確かめていないことにする', async () => {
@@ -364,6 +455,6 @@ describe('サーバーがすり替えたとき', () => {
     const [first] = camp.members;
     camp.members.push({ ...(first ?? expect.fail('いない')), accountId: umi.accountId });
     await sora.refresh();
-    expect(sora.named(CAMP).members.filter(({ isUnconfirmed }) => isUnconfirmed)).toHaveLength(1);
+    expect(sora.named(CAMP).members.filter(({ confirmed }) => confirmed === 'no')).toHaveLength(1);
   });
 });

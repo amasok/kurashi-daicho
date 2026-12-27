@@ -59,12 +59,13 @@ import {
   newRequest,
   openFoundInvite,
 } from './requests.ts';
-import { readRoster } from './roster.ts';
+import { readRoster, withRoster } from './roster.ts';
 import {
   CLOSED,
   type Departure,
   type Household,
   type HouseholdState,
+  type Invited,
   type JobKind,
   type KeyState,
   type Notice,
@@ -359,7 +360,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       people: [...(known?.people ?? [])]
         .sort((a, b) => b.confirmedAt - a.confirmedAt)
         .map(({ account, name, confirmedAt }) => ({ accountId: account, name, confirmedAt })),
-      hasNewPeople: (contacts?.version ?? 0) > (known?.version ?? 0),
+      hasNewPeople: (contacts?.version ?? 0) !== (known?.version ?? 0),
     };
   };
 
@@ -469,9 +470,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     if (found.managerId !== accountId) {
       return (await readRoster(accountId, found, keys)) ?? { accounts: new Set(), seen: undefined };
     }
-    // ほかの端末が控えを書き直していたら、鍵を開くまで比べられない
-    const isCurrent = keys.members && keys.seen?.notes === found.notes.version;
-    return isCurrent ? { accounts: new Set(keys.members), seen: undefined } : null;
+    return keys.members ? { accounts: new Set(keys.members), seen: undefined } : null;
   }
 
   /** @returns `seen` は、開けた名前と名簿の版を足したもの */
@@ -486,6 +485,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     // 確かめ直しを待つ間は、名簿も控えも戻っている
     const confirmed =
       keys?.vault && status === 'open' ? await confirmedIn(accountId, found, keys) : null;
+    // ほかの端末が控えを書き直していたら、いないのは、新しく認めた人かもしれない
+    const isBehind = found.managerId === accountId && keys?.seen?.notes !== found.notes.version;
     const known = peopleIn(mine.keys)?.people ?? [];
     const open = async (
       item: string,
@@ -518,10 +519,14 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           found.needsCheck &&
           member.accountId !== accountId &&
           keys?.members?.includes(member.accountId) === false,
-        isUnconfirmed:
-          confirmed !== null &&
-          ![accountId, found.managerId].includes(member.accountId) &&
-          !confirmed.accounts.has(member.accountId),
+        confirmed:
+          confirmed === null ||
+          [accountId, found.managerId].includes(member.accountId) ||
+          confirmed.accounts.has(member.accountId)
+            ? ('yes' as const)
+            : isBehind
+              ? ('unknown' as const)
+              : ('no' as const),
       })),
     );
     const left = await Promise.all(
@@ -606,7 +611,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     if (found.managerId !== mine.accountId) throw new HouseholdError('not-allowed');
     const book = await openBook(own, mine.personal[0], listed.contacts);
     const made = await openWithOwnKeys(own, found, keysOf(mine, household));
-    return { found, book, keys: { ...made, keys: withPeople(made.keys, book) } };
+    return { found, book, keys: { ...made, keys: withPeople(made.keys, book, now()) } };
   }
 
   /** 申し込めたか、もう認められていれば済み。認めた後の送り直しは、もう入っていると断られる */
@@ -711,8 +716,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       dropPrepared();
       if (made && mine === opened) {
         const { approval, members } = made;
-        const noted = { ...withNotes(managed.keys, approval.notes.version), members };
-        const keys = withPeople(noted, made.book);
+        const written = { ...withNotes(managed.keys, approval.notes.version), members };
+        const noted = withRoster(found.term, approval.roster, written);
+        const keys = withPeople(noted, made.book, now());
         prepared = { household, inviteId, approval, authKey, keys };
       } else {
         authKey.fill(0);
@@ -739,7 +745,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       const chosen = { member, role, now: now() };
       const { request, name, members } = await newDirectInvite(own, found, managed, book, chosen);
       const authKey = await deriveAuthKey(accountKey);
-      const keys = { ...withNotes(managed.keys, request.notes.version), members };
+      const written = { ...withNotes(managed.keys, request.notes.version), members };
+      const keys = withRoster(found.term, request.roster, written);
       return await start(mine, {
         ...{ kind: 'invite-by-name', household, authKey, keys, people: [name] },
         send: () => api.inviteDirectly(household, request, authKey),
@@ -769,7 +776,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       return [];
     }
     dropPrepared();
-    receivable = { ...made, keys: withPeople(made.keys, book), authKey };
+    receivable = { ...made, keys: withPeople(made.keys, book, now()), authKey };
     const { contents } = made;
     const { role, members, expiresAt } = invite;
     update({
@@ -859,7 +866,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     } finally {
       authKey.fill(0);
     }
-    return { keys: keys.map((opened) => withPeople(opened, book)), problem };
+    return { keys: keys.map((opened) => withPeople(opened, book, now())), problem };
   }
 
   /** 人を外すか、抜けた人か戻した時点があったので、鍵を入れ替える */
@@ -938,8 +945,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     try {
       await api.endDirectInvite(household, id, replaceKey);
     } catch (error) {
-      // 入れ替えを頼んだのに、先に受けられたか、応答だけが届かなかった
-      if (codeOf(error) !== 'not-found' || replaceKey) throw error;
+      if (codeOf(error) !== 'not-found') throw error;
+      if (!replaceKey) return;
+      // 応答だけが届かなかったのなら、印が付いている
+      const found = (await api.list()).households.find((home) => home.id === household);
+      if (!found?.needsNewKey) throw error;
     }
   }
 
@@ -1213,11 +1223,34 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
      * 名前の招待を取り消す。できたら null
      * @param replaceKey 相手をまちがえたので、鍵も入れ替える
      */
-    uninvite: (
+    async uninvite(
       household: string,
-      inviteId: string,
+      { id, accountId }: Pick<Invited, 'id' | 'accountId'>,
       replaceKey: boolean,
-    ): Promise<HouseholdErrorCode | null> => act(() => endInvite(household, inviteId, replaceKey)),
+    ): Promise<HouseholdErrorCode | null> {
+      const before = opened;
+      const problem = await act(async () => {
+        const refusal = await endInvite(household, id, replaceKey).then(
+          () => null,
+          (error: unknown) => ({ error }),
+        );
+        const found = (await api.list()).households.find((home) => home.id === household);
+        // 名前の招待は、認めなくても入れる。取り消せたように見せない
+        if (found?.members.some((member) => member.accountId === accountId)) {
+          throw new HouseholdError('accepted-first');
+        }
+        if (refusal) throw refusal.error;
+      });
+      // 招待の画面は、もう出ない
+      if (problem === 'accepted-first' || problem === 'not-found') update({ problem });
+      const keys = before && before === opened ? keysOf(before, household) : undefined;
+      if (problem === null && before && keys?.members?.includes(accountId)) {
+        // この人を混ぜられても、確かめた人として出さない
+        const members = keys.members.filter((member) => member !== accountId);
+        await hold(before, [{ ...keys, members }]);
+      }
+      return problem;
+    },
 
     /** 招待を取り消すか、申し込みを断る。できたら null */
     async cancel(household: string, inviteId: string): Promise<HouseholdErrorCode | null> {
@@ -1330,7 +1363,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 const markOf = (keys: readonly HouseholdKeys[]): string =>
   JSON.stringify(
     keys.map(({ id, vault, waitingUntil, ended, contacts }) => [
-      ...[id, vault?.keyVersion, waitingUntil, contacts?.version],
+      ...[id, vault?.keyVersion, waitingUntil, contacts?.version, contacts?.openedAt],
       ended !== undefined,
     ]),
   );

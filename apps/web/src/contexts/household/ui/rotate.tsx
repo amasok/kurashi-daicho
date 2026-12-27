@@ -119,7 +119,7 @@ export function RotateScreen({
 }
 
 function PersonChoice({
-  member: { accountId, name, role, joinedAt, wasRemoved, isUnconfirmed },
+  member: { accountId, name, role, joinedAt, wasRemoved, confirmed },
   choice,
   missing,
   unverified,
@@ -139,7 +139,9 @@ function PersonChoice({
           {ROLE_NAMES[role]}・{dateText(joinedAt)}に参加
         </span>
         {wasRemoved && <span className="problem">前に外しました</span>}
-        {isUnconfirmed && !unverified && <span className="problem">{UNCONFIRMED}</span>}
+        {confirmed !== 'yes' && !unverified && (
+          <span className="problem">{UNCONFIRMED[confirmed]}</span>
+        )}
         {unverified && (
           <span className="problem">
             本人かどうかを確かめられないので、新しい鍵を渡せません。一緒に外してください

@@ -253,6 +253,22 @@ describe('名前で招く', () => {
 });
 
 describe('人数', () => {
+  it('1 つ前のコードが鍵を入れ替えて残した招待は、席を取らず、招き直しも止めない', async () => {
+    const { owner, guest, others } = await invited(8);
+    for (const person of others) await admit(owner, person);
+    // 7 人いて、残った招待が 1 つ
+    await owner.inviteDirectly(guest);
+    await drizzle(env.DB).run(sql`UPDATE household_direct_invites SET key_version = 9`);
+    expect((await owner.shared()).directInvites).toEqual([]);
+    await owner.inviteDirectly(guest);
+    expect((await owner.shared()).directInvites).toMatchObject([{ accountId: guest.id }]);
+    await drizzle(env.DB).run(
+      sql`UPDATE household_direct_invites SET key_version = 9, account_id = ${crypto.randomUUID()}`,
+    );
+    await owner.inviteDirectly(guest);
+    expect(await count('household_direct_invites')).toBe(2);
+  });
+
   it('生きている名前の招待も 8 人に入れる。リンクで招くときも、認めるときも同じ', async () => {
     const { owner, guest, others } = await invited(9);
     const [last, friend, ...rest] = others;

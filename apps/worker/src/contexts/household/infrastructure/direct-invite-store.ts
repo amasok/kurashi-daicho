@@ -3,7 +3,7 @@ import {
   MAX_HOUSEHOLD_MEMBERS,
   MAX_JOINED_HOUSEHOLDS,
 } from '@torisetsu/domain/household';
-import { and, asc, eq, gt, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, type SQL, sql } from 'drizzle-orm';
 import { type DrizzleD1Database, drizzle } from 'drizzle-orm/d1';
 import type { DirectInviteStore, Outcome, Refusal } from '../application/ports.ts';
 import {
@@ -13,6 +13,7 @@ import {
   headsIn,
   type HouseholdAccess,
   type HouseholdSettings,
+  isCurrentInvite,
   joinedBy,
   joinedTo,
   memberOf,
@@ -32,7 +33,7 @@ import { householdDirectInvites, householdEvents, householdMembers, households }
 
 /** `invite` という名前の行の招待を、まだ受けられるか。招いたオーナーと鍵が、招いたときのまま */
 const alive = (access: HouseholdAccess, now: number): SQL =>
-  sql`invite.expires_at > ${now} AND invite.key_version = ${access.keyVersionOf(sql`invite.vault_id`)} AND EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = invite.vault_id AND host.term = invite.term AND host.check_due = 0 AND ${access.accountAttached(sql`host.manager_id`)})`;
+  sql`${isCurrentInvite(access, sql`invite`, now)} AND EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = invite.vault_id AND host.check_due = 0 AND ${access.accountAttached(sql`host.manager_id`)})`;
 
 /** 名前で招く (docs/stage-5.md の「名前で招く」)。中身も、だれからのものかも、宛先の端末が確かめる */
 export function directInviteStore(
@@ -61,9 +62,12 @@ export function directInviteStore(
         ['already-in-household', sql`NOT ${joinedTo(guest, vaultId)}`],
         [
           'household-changed',
-          sql`NOT EXISTS (SELECT 1 FROM household_direct_invites AS live WHERE live.vault_id = ${vaultId} AND ((live.account_id = ${guest} AND live.expires_at > ${now}) OR live.id = ${id}))`,
+          sql`NOT EXISTS (SELECT 1 FROM household_direct_invites AS live WHERE live.vault_id = ${vaultId} AND ((live.account_id = ${guest} AND ${isCurrentInvite(access, sql`live`, now)}) OR live.id = ${id}))`,
         ],
-        ['household-full', sql`${takenSeats(vaultId, now, guest)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        [
+          'household-full',
+          sql`${takenSeats(access, vaultId, now, guest)} < ${MAX_HOUSEHOLD_MEMBERS}`,
+        ],
         [
           'household-changed',
           sql`${versionBefore('notes_version', vaultId, sql`${accountId}`)} + 1 = ${notes.version} AND ${rosterFollows(vaultId, roster)}`,
@@ -225,8 +229,7 @@ export const selectInvited = (
     .where(
       and(
         sql`${vaultId} IN (SELECT mine.vault_id FROM household_members AS mine WHERE mine.account_id = ${accountId} AND mine.ended_at IS NULL)`,
-        gt(householdDirectInvites.expiresAt, now),
-        eq(householdDirectInvites.keyVersion, access.keyVersionOf(vaultId)),
+        isCurrentInvite(access, sql`${householdDirectInvites}`, now),
         permitted(accountId, vaultId, 'invite'),
         allowed,
       ),

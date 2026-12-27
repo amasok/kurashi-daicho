@@ -6,7 +6,7 @@ import {
   sealRoster,
 } from '@torisetsu/crypto';
 import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
-import type { OwnKeys } from './keys.ts';
+import { nextVersion, type OwnKeys } from './keys.ts';
 import type { NewRoster, StoredHousehold } from './ports.ts';
 
 // 名簿。オーナーが確かめた全員の並び。サーバーが人を混ぜて見せるのに、ほかの人も気づけるようにする
@@ -36,6 +36,23 @@ export async function newRoster(
 
 /** 見たことのある名簿の版を、代ごとに覚える項目 */
 const SEEN = 'roster:';
+
+const seenIn = (seen: HouseholdKeys['seen'], term: number): number =>
+  seen?.[`${SEEN}${String(term)}`] ?? 0;
+
+/** 次に出す名簿の版。サーバーが前の版を返しても、前に出したものと同じ番号を使わない */
+export const nextRosterVersion = (
+  found: StoredHousehold,
+  { seen }: Pick<HouseholdKeys, 'seen'>,
+  term: number,
+): number => nextVersion(found, Math.max(found.roster?.version ?? 0, seenIn(seen, term)));
+
+/** 出した名簿の版を覚える */
+export const withRoster = (
+  term: number,
+  { version }: Pick<NewRoster, 'version'>,
+  keys: HouseholdKeys,
+): HouseholdKeys => ({ ...keys, seen: { ...keys.seen, [`${SEEN}${String(term)}`]: version } });
 
 /**
  * オーナーが確かめた人の ID

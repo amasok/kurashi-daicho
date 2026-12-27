@@ -44,6 +44,8 @@ export const PROBLEMS: Record<HouseholdErrorCode, string> = {
     '前に見たものより古い鍵が届いたので、使いませんでした。オーナーに伝えてください。',
   'contact-missing':
     'この人の鍵を、前に確かめたものと比べられません。「新しい人」を選んで、リンクで招いてください。',
+  'accepted-first':
+    '取り消す前に、この人が受けたので、もう中のものが見えています。やめるときは、この保管庫から外してください。',
   'sender-unknown':
     'だれからの招待かを確かめられないので、開けません。招いた人に、リンクで招き直してもらってください。',
   'member-unverified': '新しい鍵を渡せない人がいます。一緒に外してください。',
@@ -111,7 +113,11 @@ export const ROLE_NAMES: Record<HouseholdRole, string> = {
 };
 
 /** サーバーの見せる人が、オーナーの確かめた人の並びにいないとき */
-export const UNCONFIRMED = 'オーナーが確かめていません';
+export const UNCONFIRMED = {
+  yes: null,
+  no: 'オーナーが確かめていません',
+  unknown: '確かめた人かどうかは、鍵を開くと分かります',
+};
 export const UNKNOWN_NAME = '名前を開けない人';
 export const UNKNOWN_VAULT = '名前を開けない保管庫';
 /** 自分だけの保管庫の名前 */

@@ -40,9 +40,7 @@ export function ReceivedScreen({
           </>
         ) : (
           <>
-            <p className="text">
-              前にリンクで確かめ合った人からの招待です。だれから、どの保管庫に招かれたかは、鍵を開くと見られます。
-            </p>
+            <p className="text">だれから、どの保管庫に招かれたかは、鍵を開くと確かめられます。</p>
             <p className="aside">期限：{timeText(invite.expiresAt)}</p>
             <div className="stack push-down">
               {blocked && <p className="note">{blocked}</p>}
@@ -150,13 +148,16 @@ export function InvitedScreen({
   blocked,
   onBack,
   household,
-  invited: { id, name, role, expiresAt },
+  invited: { id, accountId, name, role, expiresAt },
   onReplaceKey,
+  onMissed,
 }: ScreenProps & {
   household: Household;
   invited: Invited;
   /** 取り消した後、鍵を入れ替える画面へ移る */
   onReplaceKey: () => void;
+  /** 招待がもうない。理由を、保管庫の画面に出す */
+  onMissed: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -166,10 +167,11 @@ export function InvitedScreen({
     if (disabled) return;
     setSaving(true);
     setProblem(null);
-    const found = await households.uninvite(household.id, id, replaceKey);
+    const found = await households.uninvite(household.id, { id, accountId }, replaceKey);
     setSaving(false);
     setProblem(found);
     if (!found) (replaceKey ? onReplaceKey : onBack)();
+    else if (found === 'accepted-first' || found === 'not-found') onMissed();
   };
   return (
     <>
