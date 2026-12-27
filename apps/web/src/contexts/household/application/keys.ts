@@ -206,13 +206,13 @@ export const wrapContext = (
   { id, keyVersion }: Pick<StoredHousehold, 'id' | 'keyVersion'>,
 ) => ({ account, target: id, version: keyVersion });
 
-/** サーバーが前の版の鍵や、前のオーナーの代を配り直しても、戻らない */
 export const isSameManager = (a: NotedManager, b: NotedManager): boolean =>
   a.account === b.account &&
   a.term === b.term &&
   a.publicKey.length === b.publicKey.length &&
   a.publicKey.every((byte, at) => byte === b.publicKey[at]);
 
+/** サーバーが前の版の鍵や、前のオーナーの代を配り直しても、戻らない */
 function requireNoOlder(found: StoredHousehold, before: HouseholdKeys | undefined): void {
   if (!before?.vault) return;
   if (found.keyVersion < before.vault.keyVersion || found.term < before.manager.term) {
