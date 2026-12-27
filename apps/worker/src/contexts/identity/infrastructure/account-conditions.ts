@@ -43,6 +43,11 @@ export const sessionConditions = {
     sql`EXISTS (SELECT 1 FROM ${OPEN_SESSION_TABLES} WHERE ${and(openSession(session, now), writable())})`,
 };
 
+/** ほかのコンテキストの文に入れる、無効にも切り離しにもなっていないアカウントの条件 */
+export function accountAttached(accountId: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, isNull(accounts.disabledAt), isNull(accounts.detachedAt))})`;
+}
+
 /** ほかのコンテキストの文に入れる、その場で示した authKey が合うかの条件 */
 export function authKeyMatches({
   session,

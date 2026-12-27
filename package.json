@@ -30,6 +30,8 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",
     "@eslint/js": "10.0.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "dependency-cruiser": "18.9.1",

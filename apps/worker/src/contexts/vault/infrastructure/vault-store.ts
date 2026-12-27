@@ -32,7 +32,11 @@ export function vaultStore(d1: D1Database): VaultStore {
  * ほかのコンテキストの文に入れる、アカウントが保管庫を開ける条件。app/ が渡す
  * @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる
  */
-export function vaultOpenable(accountId: string, vaultId: string | SQL, keyVersion?: number): SQL {
+export function vaultOpenable(
+  accountId: string | SQL,
+  vaultId: string | SQL,
+  keyVersion?: number | SQL,
+): SQL {
   const current = keyVersion === undefined ? sql`` : sql` AND ${vaults.keyVersion} = ${keyVersion}`;
   return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} JOIN ${vaults} ON ${vaults.id} = ${vaultKeyWraps.vaultId} AND ${vaults.keyVersion} = ${vaultKeyWraps.keyVersion} WHERE ${vaultKeyWraps.holderKind} = 'account' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaults.id} = ${vaultId}${current})`;
 }
@@ -85,6 +89,11 @@ export function addAgentWrap(d1: D1Database, held: AgentKeyWrap, when: SQL): Bat
 /** 同じ包みが、もう置いてあるか */
 export function agentWrapHeld({ tokenId, vaultId, keyVersion, keyWrap }: AgentKeyWrap): SQL {
   return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} WHERE ${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} = ${tokenId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion} AND ${vaultKeyWraps.wrap} = ${keyWrap})`;
+}
+
+/** ほかのコンテキストの文に入れる、トークンで包んだ鍵を選ぶ式。なければ NULL */
+export function agentWrapOf(tokenId: SQL, vaultId: SQL, keyVersion: SQL): SQL<string | null> {
+  return sql`(SELECT ${vaultKeyWraps.wrap} FROM ${vaultKeyWraps} WHERE ${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} = ${tokenId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion})`;
 }
 
 /** @param tokenIds トークンの ID を選ぶ問い合わせ。agent が組み立てる */

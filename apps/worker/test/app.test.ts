@@ -2,6 +2,7 @@ import { errorResponseSchema, healthResponseSchema } from '@torisetsu/contract/s
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app/create-app.ts';
+import { rehearseMcp } from '../src/app/rehearse-mcp.ts';
 import { warmUp } from '../src/app/warm-up.ts';
 
 const ORIGIN = 'https://example.com';
@@ -87,4 +88,8 @@ it('起動のときの空の要求は、最後まで通り、ログも出さず�
   const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await expect(warmUp(createApp())).resolves.toBeUndefined();
   expect(logged).not.toHaveBeenCalled();
+});
+
+it('起動のときの MCP の予行は、架空の製品を開くところまで通る', async () => {
+  expect(JSON.stringify(await rehearseMcp())).toContain('warm-up');
 });

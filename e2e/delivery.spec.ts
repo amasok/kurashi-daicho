@@ -58,3 +58,15 @@ for (const mode of ['navigate', 'cors']) {
     }
   });
 }
+
+test('MCP の入口と /.well-known/ は、画面ではなく Worker が答える', async ({ request }) => {
+  const headers = { 'Sec-Fetch-Mode': 'navigate' };
+  const statuses = ['/mcp', '/mcp/sse', '/.well-known/oauth-protected-resource'].map(
+    async (path) => {
+      const response = await request.get(path, { headers });
+      expect(response.headers()['content-type']).toContain('application/json');
+      return response.status();
+    },
+  );
+  expect(await Promise.all(statuses)).toEqual([405, 404, 404]);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAgentToken } from './agent-token.ts';
+import { formatAgentToken, parseAgentToken } from './agent-token.ts';
 import { deriveAgentTokenLookup } from './derive.ts';
 import { type AccountKey, type AgentToken, generateAgentToken } from './secrets.ts';
 import { sequence, toHex } from './test-support.ts';
@@ -31,6 +31,22 @@ describe('エージェントのトークン', () => {
 
   it.each([0, 16, 31, 33])('%i バイトは文字列にしない', (length) => {
     expect(() => formatAgentToken(sequence(length) as AgentToken)).toThrow('invalid-input');
+  });
+
+  it('作った文字列を、元のバイト列に戻す', () => {
+    for (const token of [sequence(32), new Uint8Array(32).fill(0xfb), generateAgentToken()]) {
+      expect(parseAgentToken(formatAgentToken(token as AgentToken))).toEqual(token);
+    }
+  });
+
+  it('形の違う文字列は読まない。同じバイト列になる、別の書き方も断る', () => {
+    const text = formatAgentToken(sequence(32) as AgentToken);
+    for (const wrong of [
+      ...['', 'trs_', text.slice(4), text.slice(0, -1), `${text}A`, `${text}=`, ` ${text}`],
+      ...[`${text}\n`, text.toUpperCase(), `${text.slice(0, -1)}9`, text.replace('A', '+')],
+    ]) {
+      expect([wrong, parseAgentToken(wrong)]).toEqual([wrong, undefined]);
+    }
   });
 
   it('ほかの種類の鍵は、型で断る', () => {

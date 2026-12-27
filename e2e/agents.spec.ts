@@ -1,6 +1,7 @@
-// 設定の「AI のエージェント」: つなぐ、見る、やめる。/mcp はまだないので、文字列を作るところまで
+// 設定の「AI のエージェント」: つなぐ、見る、読ませる、やめる
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { fits, heading, openSecurity, press, signUp, HOME } from './support/identity.ts';
+import { add, tab } from './support/library.ts';
 
 const API = '**/api/agent/tokens';
 const NAME = 'お手伝いさん';
@@ -220,4 +221,40 @@ test('はじめて送って返事を待つ間に閉じようとしたら、確�
   await dialog.dismiss();
   release(undefined);
   await expect(page.getByLabel('接続用の文字列')).toHaveValue(/^trs_/);
+});
+
+test('画面で登録した製品を、エージェントが読む。やめると読めない', async ({ page, request }) => {
+  const { recoveryKey } = await signUp(page, 'e2e-140@example.com');
+  await add(page, { 製品の名前: '架空の加湿器', 型番: 'KK-100' });
+  await tab(page, '設定').click();
+  await page.getByRole('link', { name: /AI のエージェント/ }).click();
+  await connect(page, recoveryKey);
+  const url = await page.getByLabel('接続先').inputValue();
+  const token = await tokenOf(page);
+  await press(page, '貼り付けました');
+  const find = () =>
+    request.post(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json, text/event-stream',
+      },
+      data: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'find_products', arguments: { query: 'kk100' } },
+      },
+    });
+
+  const found = await find();
+  expect(found.status()).toBe(200);
+  expect(await found.text()).toContain('架空の加湿器');
+
+  await page.reload();
+  const card = page.getByRole('listitem').filter({ hasText: NAME });
+  await expect(card).not.toContainText('最後に使った日：まだありません');
+  await press(page, 'つなぐのをやめる');
+  await page.getByRole('button', { name: 'やめる', exact: true }).click();
+  await expect(page.getByText('つないでいるエージェントは、ありません')).toBeVisible();
+  expect((await find()).status()).toBe(401);
 });

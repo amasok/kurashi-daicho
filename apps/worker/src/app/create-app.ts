@@ -5,6 +5,7 @@ import {
 } from '@torisetsu/contract/system';
 import { Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
+import { mcpRoutes, type McpVariables } from '../contexts/agent/http/mcp-routes.ts';
 import { agentRoutes, type AgentVariables } from '../contexts/agent/http/routes.ts';
 import { authenticate } from '../contexts/identity/application/session.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
@@ -14,14 +15,19 @@ import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/r
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
-import { agentDependencies, identityDependencies, libraryDependencies } from './dependencies.ts';
-import { limitBody, limitRate, sameOriginJson } from './guards.ts';
+import {
+  agentDependencies,
+  identityDependencies,
+  libraryDependencies,
+  mcpDependencies,
+} from './dependencies.ts';
+import { limitBody, limitMcpBody, limitRate, noForeignOrigin, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
 import { confirmReset, register } from './registration.ts';
 
 interface AppEnv {
   Bindings: Env;
-  Variables: IdentityVariables & VaultVariables & LibraryVariables & AgentVariables;
+  Variables: IdentityVariables & VaultVariables & LibraryVariables & AgentVariables & McpVariables;
 }
 
 /**
@@ -72,6 +78,15 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     return next();
   });
 
+  // 画面の API とは別の入口。Cookie を見る `wire` を通さないので、ログインしている人の要求にはならない
+  const wireMcp = defineMiddleware<AppEnv>(async (c, next) => {
+    const { IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED, APP_VERSION } = c.env;
+    const switches = [IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED];
+    if (switches.some((value) => value !== 'true')) return c.notFound();
+    c.set('mcp', { ...mcpDependencies(c.env, now), version: APP_VERSION, reportError });
+    return next();
+  });
+
   // だれでも行を書ける API は、少なめにする。アプリ全体の 1 日の数は、AnonymousWrites が数える
   for (const path of [
     '/api/identity/email-codes',
@@ -90,6 +105,8 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   }
   app.use('/api/agent/*', limitRate('API_LIMITER'), wire, wireAgent);
   app.use('/api/library/*', limitRate('LIBRARY_LIMITER'), wireLibrary, wire);
+  app.use('/mcp', limitRate('AGENT_LIMITER'), wireMcp, noForeignOrigin, limitMcpBody);
+  app.route('/mcp', mcpRoutes());
   app.route('/api/identity', identityRoutes());
   app.route('/api/vault', vaultRoutes());
   app.route('/api/library', libraryRoutes());
