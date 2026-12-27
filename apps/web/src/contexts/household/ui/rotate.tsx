@@ -62,6 +62,9 @@ export function RotateScreen({
             </p>
           )
         )}
+        {(isCheck || !needsNewKey) && household.left.length > 0 && (
+          <p className="caution">{leftText(household)}</p>
+        )}
         {missing.length > 0 && (
           <p className="caution">
             {namesText(missing.map(({ name }) => name))}が、一覧から消えています。

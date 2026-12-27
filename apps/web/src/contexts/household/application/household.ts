@@ -41,6 +41,7 @@ import { newHandover } from './handover.ts';
 import {
   isSameManager,
   needsRewrap,
+  NOTES_TERM,
   newRewrap,
   nextVersion,
   openOnDevice,
@@ -759,11 +760,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     });
   }
 
-  const shownMissing = (household: string): readonly string[] => {
+  /** 画面に出してある、もういない人。抜けた知らせのある人も入る */
+  const shownGone = (household: string): readonly string[] => {
     const { list } = state;
     const shown =
       typeof list === 'object' ? list.households.find(({ id }) => id === household) : undefined;
-    return (shown?.missing ?? []).map(({ accountId }) => accountId);
+    return shown ? [...shown.missing, ...shown.left].map(({ accountId }) => accountId) : [];
   };
 
   /** 画面に、いまの様子を出し直してもらう。受け取った側が鍵を置くと、聞き直す */
@@ -962,7 +964,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     if (!manager || later.length > 0 || manager.account === own.accountId) return null;
     if (book.list.some(({ account }) => account === manager.account)) return null;
     const tag = found.members.find(({ accountId }) => accountId === manager.account);
-    // 名札は、サーバーがほかの人のものと入れ替えているかもしれない。招待で見た名前があれば、そちらを使う
+    // 名札は、サーバーがほかの人のものと入れ替えているかもしれない。招待で見た名前があれば、そちらを使う。
+    // 控えに名前を残さない前の版で参加した人だけは、名札に頼る
     const name =
       manager.name ??
       (tag && (await openName(keys.vault, 'household-member', manager.account, tag.name)));
@@ -1057,9 +1060,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const own = await openOwnKeys(api, mine.accountId, accountKey);
     const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
-      const isHidden = missingFrom(mine.accountId, found, managed.keys).some(
-        (id) => !shownMissing(household).includes(id),
-      );
+      const gone = [
+        ...missingFrom(mine.accountId, found, managed.keys),
+        ...found.left.map(({ accountId }) => accountId),
+      ];
+      const isHidden = gone.some((id) => !shownGone(household).includes(id));
       if (isHidden || hasUnseen(mine, found, managed.keys, [...keep, ...remove])) {
         return showAgain(managed.keys);
       }
@@ -1703,10 +1708,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 /** 端末の鍵が変わったかを見分ける印。見た日時と版だけの違いは数えない */
 const markOf = (keys: readonly HouseholdKeys[]): string =>
   JSON.stringify(
-    keys.map(({ id, vault, manager, ownerFloor, waitingUntil, ended, contacts, memberNames }) => [
+    keys.map(({ id, vault, manager, ownerFloor, waitingUntil, ended, contacts, ...noted }) => [
       ...[id, vault?.keyVersion, waitingUntil, contacts?.version, contacts?.openedAt],
       ...[manager.term, ownerFloor],
-      ...[ended !== undefined, memberNames],
+      ...[ended !== undefined, noted.members, noted.memberNames, noted.guests],
     ]),
   );
 
@@ -1727,17 +1732,24 @@ function withJoinedGuests(
   return keys && guests && guests.length !== keys.guests?.length ? { ...keys, guests } : keys;
 }
 
-/** オーナーの控えにいるのに、抜けた知らせもなく、サーバーの見せる一覧にいない人 */
+/**
+ * オーナーの控えにいるのに、抜けた知らせもなく、サーバーの見せる一覧にいない人。入ったはずの人が
+ * 「招待中」に戻っていても数える。ほかの端末で招き直したのかもしれないので、控えが同じ版のときだけ
+ */
 const missingFrom = (
   accountId: string,
-  { managerId, members, directInvites, left }: StoredHousehold,
+  { managerId, members, directInvites, left, notes }: StoredHousehold,
   keys: HouseholdKeys | undefined,
 ): readonly string[] =>
   managerId === accountId
     ? (keys?.members ?? []).filter(
         (id) =>
           !keys?.guests?.includes(id) &&
-          ![...members, ...directInvites, ...left].some((it) => it.accountId === id),
+          ![
+            ...members,
+            ...left,
+            ...(keys?.seen?.notes === notes.version ? [] : directInvites),
+          ].some((it) => it.accountId === id),
       )
     : [];
 
@@ -1754,7 +1766,7 @@ const isDisowned = (
 /** 控えを書き直した。前の控えを出し直されても、戻らない */
 const withNotes = (keys: HouseholdKeys, notes: number): HouseholdKeys => ({
   ...keys,
-  seen: { ...keys.seen, notes },
+  seen: { ...keys.seen, notes, [NOTES_TERM]: keys.manager.term },
 });
 
 const keysOf = ({ keys }: Opened, id: string): HouseholdKeys | undefined =>

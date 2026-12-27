@@ -121,6 +121,15 @@ describe('名札の入れ替え', () => {
       if (!name) return hidden(home);
       return { ...hidden(home), needsNewKey: true, left: [{ accountId: sora.accountId, name }] };
     };
+    // 「招待中」に戻ったことにしても、消えたことは分かる
+    const shown = server.tamper;
+    server.tamper = (home) => {
+      const invite = { id: crypto.randomUUID(), accountId: sora.accountId, role: 'view' as const };
+      return { ...hidden(home), directInvites: [{ ...invite, expiresAt: server.time + 1000 }] };
+    };
+    await aoi.refresh();
+    expect(aoi.household.missing).toMatchObject([{ accountId: sora.accountId }]);
+    server.tamper = shown;
     await aoi.refresh();
     expect(aoi.household.missing).toEqual([]);
     expect(leftText(aoi.household)).toBe('うみさん（確かめたときの名前：そら）が抜けました。');
@@ -312,6 +321,31 @@ describe('戻った控えと、譲ったときの版', () => {
     server.tamper = (it) => ({ ...it, versionFloor: 9000, notes: old });
     await aoi.change({ kind: 'open' });
     expect(aoi.households.state().problem).toBe('key-went-back');
+  });
+
+  it('戻した後に譲り受けても、戻った控えのまま止まらない。いまの代の控えを見た後は、もう戻らない', async () => {
+    const { server, aoi, sora, umi, id, home } = await three();
+    const before = structuredClone(home);
+    // 包み直して、控えの版が進んだ後に、その前へ戻した
+    await umi.change({ kind: 'open' });
+    server.restore(home, before, 2);
+    await aoi.refresh();
+    await rotate(aoi, [sora, umi]);
+    expect(aoi.households.state().problem).toBeNull();
+    await umi.refresh();
+    expect(umi.household.keys).toBe('open');
+    await handOver(aoi, umi);
+    await umi.refresh();
+    const old = home.members.find((it) => it.accountId === umi.accountId)?.notes;
+    if (!old) throw new Error('控えがない');
+    await rotate(umi, [aoi], [sora]);
+    expect(umi.households.state()).toMatchObject({ problem: null, done: { kind: 'rotate' } });
+    expect(umi.keysOf(id)?.members).toEqual([aoi.accountId]);
+
+    server.tamper = (it) => ({ ...it, versionFloor: 9000, notes: { ...old, term: 0 } });
+    await umi.change({ kind: 'open' });
+    expect(umi.households.state().problem).toBe('key-went-back');
+    expect(umi.keysOf(id)?.members).toEqual([aoi.accountId]);
   });
 
   it('譲ったときの版が、いまの版より大きい伝言は受け取らない', async () => {

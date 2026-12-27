@@ -20,7 +20,14 @@ import {
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
-import { nextVersion, type OpenedKeys, type OwnKeys, vaultOf, wrapContext } from './keys.ts';
+import {
+  nextVersion,
+  NOTES_TERM,
+  type OpenedKeys,
+  type OwnKeys,
+  vaultOf,
+  wrapContext,
+} from './keys.ts';
 import { type ContactBook, remember } from './contacts.ts';
 import { openName, sealName, unkeyedEvent } from './names.ts';
 import {
@@ -364,7 +371,11 @@ export async function newRemoval(
         members.map(({ contact }) => contact),
       ),
     };
-    const seen = newerSeen(keys.seen, { name: name.version, notes: notesVersion });
+    const seen = newerSeen(keys.seen, {
+      name: name.version,
+      notes: notesVersion,
+      [NOTES_TERM]: term,
+    });
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
