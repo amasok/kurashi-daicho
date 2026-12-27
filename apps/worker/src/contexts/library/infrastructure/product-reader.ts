@@ -30,13 +30,6 @@ export function productReader<Reader extends { readonly vaultId: string }>(
   readable: (reader: Reader, now: number) => SQL,
 ) {
   const db = drizzle(d1);
-  const allowed = (reader: Reader, now: number) =>
-    db
-      .select({
-        readable: sql<number>`${readable(reader, now)}`,
-        latest: latestChange(reader.vaultId),
-      })
-      .from(ONE_ROW);
 
   return {
     /**
@@ -47,7 +40,12 @@ export function productReader<Reader extends { readonly vaultId: string }>(
       const { vaultId } = reader;
       const page = pageAfter(vaultId, after, AGENT_PAGE, LIVE);
       const [[vault], rows, [latest]] = await db.batch([
-        allowed(reader, now),
+        db
+          .select({
+            readable: sql<number>`${readable(reader, now)}`,
+            latest: latestChange(vaultId),
+          })
+          .from(ONE_ROW),
         db
           .select(COLUMNS)
           .from(page.source)
@@ -68,10 +66,19 @@ export function productReader<Reader extends { readonly vaultId: string }>(
       };
     },
 
-    /** ないものと、消したものは null */
-    async find(reader: Reader, id: string, now: number): Promise<LiveProduct | null | undefined> {
+    /** 「消したもの」に移したか、完全に消したものは 'deleted'。ないものは null */
+    async find(
+      reader: Reader,
+      id: string,
+      now: number,
+    ): Promise<LiveProduct | 'deleted' | null | undefined> {
       const [[vault], [product]] = await db.batch([
-        allowed(reader, now),
+        db
+          .select({
+            readable: sql<number>`${readable(reader, now)}`,
+            exists: sql<number>`EXISTS (SELECT 1 FROM products WHERE vault_id = ${reader.vaultId} AND id = ${id})`,
+          })
+          .from(ONE_ROW),
         db
           .select(COLUMNS)
           .from(products)
@@ -85,7 +92,7 @@ export function productReader<Reader extends { readonly vaultId: string }>(
           ),
       ]);
       if (vault?.readable !== 1) return undefined;
-      return product ?? null;
+      return product ?? (vault.exists === 1 ? 'deleted' : null);
     },
   };
 }

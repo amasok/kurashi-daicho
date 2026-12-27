@@ -100,8 +100,12 @@ export interface SealedPage {
 export interface ProductReader {
   /** `after` より後に変わったもの。1 回の要求で復号できる分だけ */
   page(session: AgentSession, after: number, now: number): Promise<SealedPage | undefined>;
-  /** なければ null */
-  find(session: AgentSession, id: string, now: number): Promise<SealedProduct | null | undefined>;
+  /** 「消したもの」に移したか、完全に消したものは 'deleted'。ないものと、ほかの人のものは null */
+  find(
+    session: AgentSession,
+    id: string,
+    now: number,
+  ): Promise<SealedProduct | 'deleted' | null | undefined>;
 }
 
 /** 新しい製品の暗号文。ID は、どちらもサーバーが作る */
@@ -125,7 +129,7 @@ export type AddRefusal =
   | 'storage-full'
   /** アプリ全体で、1 日に製品を書ける回数 */
   | 'daily-limit'
-  /** 1 人が、1 日に書ける回数 */
+  /** 1 人が、1 日に足すか直せる回数。消すときは、消せる回数 */
   | 'account-daily-limit'
   /** 新しく作った ID が、もう使われていた、など。起きないはずのもの */
   | 'not-found'
@@ -138,11 +142,43 @@ export interface ProductAdder {
   add(session: AgentSession, product: NewProduct, now: number): Promise<'done' | AddRefusal>;
 }
 
+/**
+ * 書く文が確かめる許可と、数える回数を決める
+ * - `edit`: 項目を足すか、書き換える
+ * - `empty`: 項目を空にするか、保証かリンクを消す。`edit` と一緒でもよい
+ * - `delete`: 製品を「消したもの」に移す
+ */
+export type EditAction = 'edit' | 'empty' | 'delete';
+
+/** いまある製品の、新しい暗号文 */
+export interface ProductEdit {
+  readonly action: EditAction;
+  readonly productId: string;
+  readonly writeId: string;
+  /** 読んだ版。書いた後は 1 つ進む */
+  readonly baseVersion: number;
+  readonly record: string;
+  /** 記録が使っているファイル。ここから漏れたものは、製品から外れる */
+  readonly fileIds: readonly string[];
+}
+
+/** 直すか消すことが、できなかった理由 */
+export type EditRefusal =
+  | Exclude<AddRefusal, 'vault-changed'>
+  /** 使っているファイルが、サーバーにない */
+  | 'files-refused';
+
+export interface ProductEditor {
+  /** トークンの許可・回数・版のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
+  write(session: AgentSession, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
+}
+
 /** エージェントからの要求に答えるときに使うもの */
 export interface McpDependencies {
   readonly sessions: AgentSessionStore;
   readonly products: ProductReader;
   readonly adder: ProductAdder;
+  readonly editor: ProductEditor;
   readonly now: () => number;
 }
 

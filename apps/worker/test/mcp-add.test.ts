@@ -1,16 +1,17 @@
 // エージェントから製品を足す (docs/stage-4.md の 4-3)。製品は架空のもの
-import { decryptRecord, importVaultKey, recordKeyFromVaultKey } from '@torisetsu/crypto';
-import { type AgentMark, parseProduct, type Product } from '@torisetsu/domain/library';
+import type { AgentMark } from '@torisetsu/domain/library';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAME, stopToken } from './support/agent.ts';
-import { type Account, count, dump, OTHER_ALLOWED, register } from './support/client.ts';
+import { count, dump, OTHER_ALLOWED, register } from './support/client.ts';
 import { expectExactUsage, setUsage } from './support/library.ts';
 import {
   addProduct as addOwn,
   Agent,
+  beforeWrite,
   connect,
   newProduct,
+  openRecord,
   rpc,
   sealProduct,
   setUp,
@@ -39,26 +40,6 @@ beforeEach(() => {
   logged = () => JSON.stringify(spies.flatMap(({ mock }) => mock.calls));
 });
 
-/** 端末と同じに、書かれた記録を開く */
-async function openRecord({ vaultKey, request }: Account, id: string): Promise<Product> {
-  const row = await env.DB.prepare('SELECT version, record FROM products WHERE id = ?')
-    .bind(id)
-    .first<{ version: number; record: string }>();
-  if (!row) throw new Error('製品がない');
-  const context = {
-    ...{ vault: request.vault.id, keyVersion: 1 },
-    ...{ type: 'product', id, version: row.version },
-  };
-  const plaintext = await decryptRecord(
-    await recordKeyFromVaultKey(await importVaultKey(vaultKey)),
-    context,
-    Uint8Array.fromBase64(row.record, { alphabet: 'base64url' }),
-  );
-  const parsed = parseProduct(new TextDecoder().decode(plaintext));
-  if (parsed.status !== 'editable') throw new Error('読めない');
-  return parsed.product;
-}
-
 /** 名前の違う製品をまとめて置く */
 async function fill({ account }: Made, names: readonly string[], fields: object = {}) {
   const { accountId, vault } = account.request;
@@ -78,36 +59,6 @@ async function fill({ account }: Made, names: readonly string[], fields: object 
 }
 const numbered = (total: number) =>
   Array.from({ length: total }, (_, index) => `品 ${String(index + 1).padStart(4, '0')}`);
-
-/** 製品を書く batch の直前に割り込む。書く文は、送信の ID を入れる文で見分ける */
-function beforeWrite({ server }: Made, action: (attempt: number) => Promise<unknown>) {
-  const { DB } = server.env;
-  const isWriting = new WeakSet<object>();
-  let attempts = 0;
-  /** 割り込んだ側の書き込みは数えない */
-  let acting = false;
-  server.env.DB = {
-    prepare: (query: string) => {
-      const statement = DB.prepare(query);
-      if (!/insert into "?product_writes/i.test(query)) return statement;
-      return {
-        bind: (...values: unknown[]) => {
-          const bound = statement.bind(...values);
-          isWriting.add(bound);
-          return bound;
-        },
-      };
-    },
-    batch: async (statements: D1PreparedStatement[]) => {
-      if (!acting && statements.some((statement) => isWriting.has(statement))) {
-        acting = true;
-        await action(++attempts);
-        acting = false;
-      }
-      return DB.batch(statements);
-    },
-  } as unknown as D1Database;
-}
 
 describe('足す', () => {
   it('渡した項目だけを、端末で読める形で書き、計算した期限を返す', async () => {
@@ -461,7 +412,10 @@ describe('許可', () => {
       return result.tools.map(({ name }) => name);
     };
     expect(await namesOf(viewer)).toEqual(['find_products', 'get_product']);
-    expect(await namesOf(agent)).toEqual(['find_products', 'get_product', 'add_product']);
+    expect(await namesOf(agent)).toEqual([
+      ...['find_products', 'get_product'],
+      ...['add_product', 'update_product'],
+    ]);
     const before = await dump();
     const refused = await (await viewer.call('add_product', KETTLE)).text();
     expect(refused).toBe(await (await viewer.call('unknown', KETTLE)).text());
@@ -523,7 +477,7 @@ describe('上限', () => {
       expect((await add(other, { name: '架空の加湿器' })).added).toBe(true);
     });
     const { text } = await made.agent.result('add_product', KETTLE);
-    expect(text).toContain('足せる回数に達しました');
+    expect(text).toContain('足したり直したりできる回数に達しました');
     expect(await count('products')).toBe(1);
   });
 

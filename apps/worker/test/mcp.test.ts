@@ -268,7 +268,7 @@ describe('続き', () => {
 });
 
 describe('get_product', () => {
-  it('保証の ID と期限、書類の種類・名前・ページ数、リンクを返し、ファイルの ID と鍵は返さない', async () => {
+  it('保証とリンクの ID、期限、書類の種類・名前・ページ数を返し、ファイルの ID と鍵は返さない', async () => {
     const { account, library, agent } = await setUp();
     const [maker, extended] = [
       warranty({ months: 12 }),
@@ -313,11 +313,12 @@ describe('get_product', () => {
         { id: extended.id, type: 'extended', endsOn: '2030-12-31', expiresOn: '2030-12-31' },
       ],
       documents: [{ type: 'manual', name: '架空の説明書', pages: 13 }],
-      links: [{ type: 'receipt', name: 'レシート', url: 'https://drive.example.com/1' }],
+      links: [
+        { id: link.id, type: 'receipt', name: 'レシート', url: 'https://drive.example.com/1' },
+      ],
     });
     for (const hidden of [
       manual.id,
-      link.id,
       '後から足した項目',
       ...manual.files.map((file) => file.id),
       FILE_KEY,
@@ -399,6 +400,7 @@ describe('引数の間違い', () => {
       ],
       ['get_product', expect.objectContaining({ type: 'object', required: ['id'] })],
       ['add_product', expect.objectContaining({ type: 'object', required: ['name'] })],
+      ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
     ]);
   });
 });

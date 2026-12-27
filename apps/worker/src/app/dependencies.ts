@@ -25,6 +25,7 @@ import type { LibraryDependencies } from '../contexts/library/application/ports.
 import { fileStore } from '../contexts/library/infrastructure/file-store.ts';
 import { productStore } from '../contexts/library/infrastructure/product-store.ts';
 import { productAdder } from '../contexts/library/infrastructure/product-adder.ts';
+import { productEditor } from '../contexts/library/infrastructure/product-editor.ts';
 import { productReader } from '../contexts/library/infrastructure/product-reader.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
 import { keyChange } from '../contexts/identity/infrastructure/key-change.ts';
@@ -38,7 +39,7 @@ import {
 import {
   readAgentCallLimits,
   readAgentSettings,
-  readAgentWriteLimit,
+  readAgentWriteLimits,
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
@@ -108,13 +109,16 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
  */
 export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   const standing = { accountAttached, vaultOpenable, agentWrapOf };
+  const { writesPerDay } = readLibrarySettings(env);
+  const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env));
   return {
     sessions: agentSessionStore(env.DB, standing, readAgentCallLimits(env)),
     products: productReader(env.DB, agentOpen(standing)),
-    adder: productAdder(
+    adder: productAdder(env.DB, { ...writing('add'), vaultOpenable }, writesPerDay),
+    editor: productEditor(
       env.DB,
-      { ...agentWriting(env.DB, standing, readAgentWriteLimit(env)), vaultOpenable },
-      readLibrarySettings(env).writesPerDay,
+      (action) => ({ ...writing(action), vaultOpenable }),
+      writesPerDay,
     ),
     now,
   };

@@ -1,6 +1,13 @@
 // MCP のテストの道具。エージェントの代わりに /mcp を呼ぶ。製品は架空のもの
-import { encryptRecord, importVaultKey, recordKeyFromVaultKey } from '@torisetsu/crypto';
+import {
+  decryptRecord,
+  encryptRecord,
+  importVaultKey,
+  recordKeyFromVaultKey,
+} from '@torisetsu/crypto';
 import { META } from '@torisetsu/contract/mcp';
+import { parseProduct, type Product } from '@torisetsu/domain/library';
+import { env } from 'cloudflare:workers';
 import { expect } from 'vitest';
 import { type MadeToken, newToken, TOKENS } from './agent.ts';
 import {
@@ -69,6 +76,59 @@ export async function addProduct(
   const id = crypto.randomUUID();
   await library.write(id, 0, { record: await sealProduct(account, id, newProduct(fields)) });
   return id;
+}
+
+/** 端末と同じに、書かれた記録を開く */
+export async function openRecord({ vaultKey, request }: Account, id: string): Promise<Product> {
+  const row = await env.DB.prepare('SELECT version, record FROM products WHERE id = ?')
+    .bind(id)
+    .first<{ version: number; record: string }>();
+  if (!row) throw new Error('製品がない');
+  const context = {
+    ...{ vault: request.vault.id, keyVersion: 1 },
+    ...{ type: 'product', id, version: row.version },
+  };
+  const plaintext = await decryptRecord(
+    await recordKeyFromVaultKey(await importVaultKey(vaultKey)),
+    context,
+    Uint8Array.fromBase64(row.record, { alphabet: 'base64url' }),
+  );
+  const parsed = parseProduct(new TextDecoder().decode(plaintext));
+  if (parsed.status !== 'editable') throw new Error('読めない');
+  return parsed.product;
+}
+
+/** 製品を書く batch の直前に割り込む。書く文は、送信の ID を入れる文で見分ける */
+export function beforeWrite(
+  { server }: { readonly server: Server },
+  action: (attempt: number) => Promise<unknown>,
+) {
+  const { DB } = server.env;
+  const isWriting = new WeakSet<object>();
+  let attempts = 0;
+  /** 割り込んだ側の書き込みは数えない */
+  let acting = false;
+  server.env.DB = {
+    prepare: (query: string) => {
+      const statement = DB.prepare(query);
+      if (!/insert into "?product_writes/i.test(query)) return statement;
+      return {
+        bind: (...values: unknown[]) => {
+          const bound = statement.bind(...values);
+          isWriting.add(bound);
+          return bound;
+        },
+      };
+    },
+    batch: async (statements: D1PreparedStatement[]) => {
+      if (!acting && statements.some((statement) => isWriting.has(statement))) {
+        acting = true;
+        await action(++attempts);
+        acting = false;
+      }
+      return DB.batch(statements);
+    },
+  } as unknown as D1Database;
 }
 
 export const rpc = (method: string, params?: unknown, id: unknown = 1) => ({

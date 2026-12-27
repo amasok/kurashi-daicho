@@ -72,6 +72,15 @@ export interface AgentWrite {
   readonly compared: number;
 }
 
+/** エージェントが直すか消す製品。`fileIds` から漏れたファイルは、製品から外れる */
+export interface AgentEdit extends Pick<
+  ProductWrite,
+  'productId' | 'writeId' | 'baseVersion' | 'record' | 'fileIds'
+> {
+  /** `delete` は「消したもの」に移す。ほかは、確かめる許可だけが違う */
+  readonly action: 'edit' | 'empty' | 'delete';
+}
+
 export type AddRefusal =
   | Refusal
   /** 確かめた後に、保管庫が変わった */

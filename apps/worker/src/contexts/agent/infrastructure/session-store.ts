@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import type { AgentSession, AgentSessionStore } from '../application/ports.ts';
+import type { AgentSession, AgentSessionStore, EditAction } from '../application/ports.ts';
 import { agentTokens } from './schema.ts';
 
 /** identity と vault の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
@@ -19,6 +19,14 @@ export interface CallLimits {
   /** アプリ全体 */
   readonly all: number;
 }
+
+/** 1 人が、1 日 (UTC) に書ける回数 */
+export interface WriteLimits {
+  /** 足すか直す */
+  readonly writes: number;
+  readonly deletes: number;
+}
+type WriteCount = keyof WriteLimits;
 
 const { id, accountId, vaultId, keyVersion } = agentTokens;
 const COLUMNS = {
@@ -55,29 +63,43 @@ export const agentOpen =
  * 回数を 1 に戻さない。新しいほうの日に数える
  * @param accountId 渡せば、その人の分だけ
  */
-const usedToday = (kind: 'calls' | 'writes', now: number, accountId?: string): SQL =>
+const usedToday = (kind: 'calls' | WriteCount, now: number, accountId?: string): SQL =>
   sql`(SELECT coalesce(sum(${sql.raw(`used.${kind}`)}), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${dayOf(now)}${accountId === undefined ? sql`` : sql` AND used.account_id = ${accountId}`})`;
 
 const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
+type WriteAction = 'add' | EditAction;
+
+const { canAdd, canDelete } = agentTokens;
+/** 要る許可と、数える列 */
+const WRITES: Record<WriteAction, { readonly needs: SQL; readonly counts: WriteCount }> = {
+  add: { needs: sql`${canAdd}`, counts: 'writes' },
+  edit: { needs: sql`${canAdd}`, counts: 'writes' },
+  empty: { needs: sql`${canAdd} AND ${canDelete}`, counts: 'writes' },
+  delete: { needs: sql`${canDelete}`, counts: 'deletes' },
+};
+
 /**
- * 製品を足す文に入れる条件と、一緒に数える文。app/ が library に渡す
- * @param writesPerDay 1 人が 1 日に書ける回数。その人のトークンを、止めたものも足して数える
+ * 製品を書く文に入れる条件と、一緒に数える文。すること (`action`) ごとに違う。app/ が library に渡す
+ * @param limits その人のトークンを、止めたものも足して数える
  */
-export function agentWriting(d1: D1Database, standing: AgentStanding, writesPerDay: number) {
+export function agentWriting(d1: D1Database, standing: AgentStanding, limits: WriteLimits) {
   const db = drizzle(d1);
-  return {
-    open: agentOpen(standing),
-    writable: (session: AgentSession): SQL =>
-      sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(eq(id, session.id), eq(agentTokens.canAdd, true))})`,
-    withinLimit: ({ accountId: owner }: AgentSession, now: number): SQL =>
-      sql`${usedToday('writes', now, owner)} < ${writesPerDay}`,
-    /** 同じ要求で、先に `countCall` が日付をそろえている */
-    count: (session: AgentSession, _now: number, when: SQL) =>
-      db
-        .update(agentTokens)
-        .set({ writes: sql`${agentTokens.writes} + 1` })
-        .where(and(eq(id, session.id), when)),
+  return (action: WriteAction) => {
+    const { needs, counts } = WRITES[action];
+    return {
+      open: agentOpen(standing),
+      writable: (session: AgentSession): SQL =>
+        sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${eq(id, session.id)} AND ${needs})`,
+      withinLimit: ({ accountId: owner }: AgentSession, now: number): SQL =>
+        sql`${usedToday(counts, now, owner)} < ${limits[counts]}`,
+      /** 同じ要求で、先に `countCall` が日付をそろえている */
+      count: (session: AgentSession, _now: number, when: SQL) =>
+        db
+          .update(agentTokens)
+          .set({ [counts]: sql`${agentTokens[counts]} + 1` })
+          .where(and(eq(id, session.id), when)),
+    };
   };
 }
 

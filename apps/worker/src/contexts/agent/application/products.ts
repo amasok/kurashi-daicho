@@ -1,4 +1,4 @@
-import { type AgentToken, decryptRecord, type RecordKey } from '@torisetsu/crypto';
+import type { AgentToken, RecordKey } from '@torisetsu/crypto';
 import {
   type CalendarDate,
   dateInJapan,
@@ -7,15 +7,12 @@ import {
   linksOf,
   matchesSearch,
   nearestWarranty,
-  type NewerProduct,
-  parseProduct,
-  type Product,
   searchKeys,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
-import { fromBase64Url } from './encoding.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import { type AnyProduct, openProduct } from './records.ts';
 import { openRecordKey } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
@@ -35,7 +32,6 @@ export type ReadRefusal =
   | 'unreadable';
 
 type Refused = { readonly refusal: ReadRefusal };
-type AnyProduct = Product | NewerProduct;
 
 /** 1 回で読める分だけを探す。残りがあれば、続きの `cursor` を付ける */
 export async function findProducts(
@@ -90,7 +86,7 @@ export async function getProduct(
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;
   const sealed = await products.find(session, id, at);
   if (sealed === undefined) return { refusal: 'unauthenticated' } satisfies Refused;
-  if (sealed === null) return { refusal: 'not-found' } satisfies Refused;
+  if (sealed === null || sealed === 'deleted') return { refusal: 'not-found' } satisfies Refused;
   const product = await openProduct(session, await openRecordKey(session, token), sealed);
   return product ? detailOf(sealed, product) : ({ refusal: 'unreadable' } satisfies Refused);
 }
@@ -107,30 +103,6 @@ export const openPage = (
       product: await openProduct(session, key, sealed),
     })),
   );
-
-/** 開けない・形が合わない・新しすぎて読めない、はどれも undefined にする */
-async function openProduct(
-  { vaultId, keyVersion }: AgentSession,
-  key: RecordKey,
-  sealed: SealedProduct,
-): Promise<AnyProduct | undefined> {
-  if (sealed.keyVersion !== keyVersion) return undefined;
-  const { id, version } = sealed;
-  let json: string;
-  try {
-    const context = { vault: vaultId, keyVersion, type: 'product', id, version };
-    const plaintext = await decryptRecord(key, context, fromBase64Url(sealed.record));
-    try {
-      json = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
-    } finally {
-      plaintext.fill(0);
-    }
-  } catch {
-    return undefined;
-  }
-  const parsed = parseProduct(json);
-  return parsed.status === 'invalid' ? undefined : parsed.product;
-}
 
 /** 画面と同じに探す。期限と説明書で絞るときは、手放したものを除く */
 function matches(
@@ -176,6 +148,6 @@ export function detailOf(sealed: Head, product: AnyProduct) {
       name,
       pages: files.reduce((total, { pages }) => total + pages, 0),
     })),
-    links: linksOf(product).map(({ type, name, url }) => ({ type, name, url })),
+    links: linksOf(product).map(({ id, type, name, url }) => ({ id, type, name, url })),
   };
 }
