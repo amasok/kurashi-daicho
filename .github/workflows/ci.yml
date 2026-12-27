@@ -63,6 +63,21 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
 
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:speed
+
   room:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -81,10 +96,10 @@ jobs:
   # main の必須の確認。ほかがすべて通ったときだけ通る。飛ばされると通ったことになるので、必ず動かす
   check:
     if: always()
-    needs: [static, unit, e2e, room]
+    needs: [static, unit, e2e, speed, room]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "$RESULTS" = 'success success success success'
+      - run: test "$RESULTS" = 'success success success success success'
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

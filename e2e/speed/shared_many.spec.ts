@@ -1,8 +1,8 @@
 // 保管庫が 5 つで、記録がたくさんあるときの速さ (docs/stage-5.md)。名前と製品は架空のもの
 import { expect, test } from '@playwright/test';
 import { build } from 'vite';
-import { tab } from './support/library.ts';
-import { create, person } from './support/shared.ts';
+import { tab } from '../support/library.ts';
+import { create, person } from '../support/shared.ts';
 
 // 5,000 行の画面の写しを取ると、画面が止まって測れない
 test.use({ trace: 'off' });
@@ -19,7 +19,7 @@ test('5 つの保管庫に合わせて 5,000 個あっても、一覧が 1 秒�
     build: {
       write: false,
       lib: {
-        entry: new URL('support/held-records.ts', import.meta.url).pathname,
+        entry: new URL('../support/held-records.ts', import.meta.url).pathname,
         ...{ formats: ['iife'], name: 'held' },
       },
     },
@@ -49,7 +49,7 @@ test('5 つの保管庫に合わせて 5,000 個あっても、一覧が 1 秒�
     times.push(Number(await shownAt.jsonValue()));
   }
   test.info().annotations.push({ type: '一覧が出るまで (ミリ秒)', description: times.join(', ') });
-  // ほかのテストと並んで流れるので、いちばん速かった回で比べる
+  // 動かす機械の混み具合でばらつくので、いちばん速かった回で比べる
   expect(Math.min(...times)).toBeLessThan(1_000);
   expect(aoi.errors).toEqual([]);
   await page.context().close();
