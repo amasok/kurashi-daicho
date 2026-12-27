@@ -165,7 +165,7 @@ Worker の秘密の値は、先に運営者が置く。出力には ID が出る
    SELECT id, created_at, detached_at FROM accounts WHERE detached_by = 'withdrawal';
    ```
 
-3. 選んだ ID で、退会をなかったことにする。前からのセッションと端末は、退会したときに消えているので戻らない
+3. 選んだ ID で、退会をなかったことにする。先に無効にしていたら、本人が入れるように `disabled_at` も NULL に戻す。前からのセッションと端末は、退会したときに消えているので戻らない
 
    ```sql
    UPDATE accounts SET detached_at = NULL, detached_by = NULL WHERE id = '...' AND detached_by = 'withdrawal';
