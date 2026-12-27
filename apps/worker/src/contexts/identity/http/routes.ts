@@ -121,7 +121,7 @@ export function identityRoutes() {
     return c.json<RecoveryKeyWrapResponse>({ version, wrap });
   });
 
-  // 家族の鍵を受け渡しする鍵の組。作るのは、家族を作るときか申し込むとき (/api/household)
+  // 共有の保管庫の鍵を受け渡しする鍵の組。作るのは、保管庫を作るときか申し込むとき (/api/shared)
   routes.get('/key-pair', async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);

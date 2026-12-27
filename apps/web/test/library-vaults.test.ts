@@ -88,7 +88,7 @@ describe('2 つの保管庫', () => {
     };
     const ids = [
       await product(mine, personal, '自分の製品'),
-      await product(shared, household, '家族の製品'),
+      await product(shared, household, '共有の製品'),
     ] as const;
     const library = at.tab({ api: api() });
     library.open({ ...account, vaults });
@@ -106,7 +106,7 @@ describe('2 つの保管庫', () => {
 
   it('どちらも受け取り、直したものは、それぞれの保管庫へ送る', async () => {
     const { library, ids } = await openBoth();
-    expect(names(library)).toEqual(['家族の製品', '自分の製品']);
+    expect(names(library)).toEqual(['共有の製品', '自分の製品']);
     for (const id of ids) await edit(library, id, { model: 'RC-55K' });
     await flush(library);
     expect([...mine.products.keys()]).toEqual([ids[0]]);
@@ -135,11 +135,60 @@ describe('2 つの保管庫', () => {
     expect([mine.products.size, shared.products.size]).toEqual([2, 2]);
   });
 
+  describe('変わった保管庫だけを受け取る', () => {
+    /** 保管庫ごとに、一覧を聞いた回数 */
+    const counting = () => {
+      const asked = { mine: 0, shared: 0 };
+      mine.before = (method) => method === 'list' && (asked.mine += 1);
+      shared.before = (method) => method === 'list' && (asked.shared += 1);
+      return asked;
+    };
+    const latestOf = (change: number) => new Map([[household.id, change]]);
+
+    it('進んでいない共有の保管庫は聞かない。自分だけの保管庫は、いつも聞く', async () => {
+      const { library } = await openBoth();
+      const asked = counting();
+      await library.sync({ latest: latestOf(1) });
+      expect(asked).toEqual({ mine: 1, shared: 0 });
+      await library.sync({ latest: latestOf(2) });
+      expect(asked).toEqual({ mine: 2, shared: 1 });
+      // 番号が分からなければ、聞く
+      await library.sync({ latest: new Map() });
+      await library.sync();
+      expect(asked).toEqual({ mine: 4, shared: 3 });
+    });
+
+    it('サーバーを前の時点に戻した後は、番号が同じでも聞く', async () => {
+      const { library } = await openBoth();
+      mine.generation += 1;
+      const asked = counting();
+      await library.sync({ latest: latestOf(1) });
+      expect(asked.shared).toBe(1);
+    });
+
+    it('自分だけの保管庫を受け取れなければ、世代を比べられないので聞く', async () => {
+      const { library } = await openBoth();
+      let asked = 0;
+      refuse(mine, 'list', 'trouble');
+      shared.before = (method) => method === 'list' && (asked += 1);
+      await library.sync({ latest: latestOf(1) });
+      expect(asked).toBe(1);
+    });
+
+    it('送った後は、書いた保管庫だけを受け取る', async () => {
+      const { library, ids } = await openBoth();
+      const asked = counting();
+      await edit(library, ids[1], { model: 'RC-55K' });
+      await device.idle();
+      expect(asked).toEqual({ mine: 0, shared: 1 });
+    });
+  });
+
   it.each<[string, () => FakeLibraryServer, string, LibraryErrorCode]>([
-    ['自分用', () => mine, '家族の製品', 'trouble'],
-    ['自分用', () => mine, '家族の製品', 'closed'],
-    ['家族用', () => shared, '自分の製品', 'trouble'],
-    ['家族用', () => shared, '自分の製品', 'closed'],
+    ['自分用', () => mine, '共有の製品', 'trouble'],
+    ['自分用', () => mine, '共有の製品', 'closed'],
+    ['共有のほう', () => shared, '自分の製品', 'trouble'],
+    ['共有のほう', () => shared, '自分の製品', 'closed'],
   ])(
     '%s を受け取れなくても、もう片方を受け取って送る: %s %s',
     async (_which, broken, name, code) => {
@@ -179,7 +228,7 @@ describe('2 つの保管庫', () => {
     await device.idle();
     const vaults = [{ ...personal, key: await brokenKey() }, household];
     const { json } = await exportedBy(await library.exportLeft('hanako', vaults));
-    expect(json).toContain('家族の製品');
+    expect(json).toContain('共有の製品');
   });
 
   it('覚えない端末で開き直して、片方を開けなくなったら、その送信待ちを数えて残す', async () => {
@@ -228,7 +277,7 @@ describe('2 つの保管庫', () => {
   );
 
   it.each<LibraryErrorCode>(['trouble', 'closed', 'vault-key-changed', 'storage-full'])(
-    '自分用へ送れなくても、家族用へは送る: %s',
+    '自分用へ送れなくても、共有のほうへは送る: %s',
     async (code) => {
       const { library, ids } = await openBoth();
       refuse(mine, 'put', code);
@@ -340,7 +389,7 @@ describe('2 つの保管庫', () => {
         refuse(mine, 'registerFile', 'closed');
       });
       expect(fetched(library)).toEqual(['製品1']);
-      // 自分用は、つながり直すまで待つ。家族用に後から来たものは、待たせない
+      // 自分用は、つながり直すまで待つ。共有のほうに後から来たものは、待たせない
       const manual = { status: 'found', url: urlOf(1), documentId: crypto.randomUUID() };
       const json = { format: 1, name: '後の製品', warranties: [], documents: [], editedAt: 1 };
       await shared.write(
@@ -371,7 +420,7 @@ describe('2 つの保管庫', () => {
 
   it.each([
     ['自分用', 0],
-    ['家族用', 1],
+    ['共有のほう', 1],
   ])(
     '%s を開けなくても、もう片方を使える。新しい製品を、ほかの保管庫に入れない',
     async (_n, at) => {
@@ -380,7 +429,7 @@ describe('2 つの保管庫', () => {
         index === at ? { ...vault, key } : vault,
       );
       const { library } = await openBoth(device, vaults);
-      expect(names(library)).toEqual([at === 0 ? '家族の製品' : '自分の製品']);
+      expect(names(library)).toEqual([at === 0 ? '共有の製品' : '自分の製品']);
       expect(library.state()).toMatchObject({ status: 'open', problem: 'trouble' });
       const saved = await library.edit().save(input());
       expect(saved).toMatchObject(at === 0 ? { problem: 'trouble' } : { status: 'saved' });

@@ -277,7 +277,7 @@ export async function register(
   return { browser, account };
 }
 
-/** 家族の保管庫と、その人の鍵の包みを置く。作る API は、まだない */
+/** 共有の保管庫と、その人の鍵の包みを置く */
 export async function openHousehold(accountId: string): Promise<string> {
   const id = crypto.randomUUID();
   await env.DB.batch([

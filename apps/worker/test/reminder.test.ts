@@ -31,7 +31,7 @@ import {
   view,
 } from './support/reminder.ts';
 import { DAY, runDaily } from './support/reset.ts';
-import { admit, setUpShared, type SharedPerson } from './support/shared.ts';
+import { admit, type Person, setUp as setUpShared } from './support/household.ts';
 
 // 日本の 2026-12-26 の昼
 const TODAY = '2026-12-26';
@@ -257,12 +257,12 @@ describe('知らせる日', () => {
     await owner.create();
     await admit(owner, guest, 'view');
     for (const person of [owner, guest, stranger]) await ok(subscribe(person.browser, 'phone'));
-    const put = (person: SharedPerson) => putDays(person.browser, owner.vault, [TOMORROW]);
+    const put = (person: Person) => putDays(person.browser, owner.vault, [TOMORROW]);
     await expectError(await put(guest), 403, 'view_only');
     await expectError(await put(stranger), 404, 'not_found');
     await ok(put(owner));
     // 見るだけの保管庫は、送る先として出さない
-    const listed = async (person: SharedPerson) =>
+    const listed = async (person: Person) =>
       (await view(person.browser)).vaults.map(({ id }) => id).sort();
     expect(await listed(owner)).toEqual([owner.account.request.vault.id, owner.vault].sort());
     expect(await listed(guest)).toEqual([guest.account.request.vault.id]);

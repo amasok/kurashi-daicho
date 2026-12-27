@@ -8,12 +8,6 @@ import { PROBLEMS } from './messages.ts';
 const ICONS = {
   back: <path d="M15 5l-7 7 7 7" />,
   add: <path d="M12 5v14M5 12h14" />,
-  invite: (
-    <>
-      <circle cx="10" cy="8" r="3" />
-      <path d="M4 19c0-4 3-6 6-6s6 2 6 6M19 7v6M16 10h6" />
-    </>
-  ),
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) {
@@ -80,12 +74,15 @@ export function ProblemText({
 export function NameField({
   label,
   note,
+  placeholder,
   value,
   invalid,
   onChange,
 }: {
   label: string;
   note?: string;
+  /** 名前の例 */
+  placeholder?: string;
   value: string;
   invalid: boolean;
   onChange: (value: string) => void;
@@ -97,17 +94,20 @@ export function NameField({
       <input
         id={id}
         value={value}
+        placeholder={placeholder}
         maxLength={MAX_HOUSEHOLD_NAME_LENGTH}
         autoComplete="off"
         aria-invalid={invalid}
-        aria-describedby={`${id}-note ${id}-problem`}
+        aria-describedby={note ? `${id}-note ${id}-problem` : `${id}-problem`}
         onChange={({ target }) => {
           onChange(target.value);
         }}
       />
-      <p id={`${id}-note`} className="aside">
-        {note}
-      </p>
+      {note && (
+        <p id={`${id}-note`} className="aside">
+          {note}
+        </p>
+      )}
       <div id={`${id}-problem`} role="alert">
         {invalid && <p className="problem">{label}を入れてください。</p>}
       </div>

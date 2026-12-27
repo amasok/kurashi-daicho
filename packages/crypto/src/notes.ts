@@ -23,7 +23,7 @@ export interface NotesKey {
 
 /** 控えの置き場所。開くときに 1 つでも違えば失敗する */
 export interface NotesContext {
-  /** 家族の保管庫の ID */
+  /** 保管庫の ID */
   readonly vault: string;
   /** 控えの持ち主のアカウントの ID */
   readonly account: string;
@@ -34,7 +34,7 @@ export interface NotesContext {
 export interface NotedManager extends Contact {
   /** 代 */
   readonly term: number;
-  /** 次の人に引き継いだときの、保管庫の鍵の版。最後の 1 人 (いまの管理者) にはない */
+  /** 次の人に引き継いだときの、保管庫の鍵の版。最後の 1 人 (いまのオーナー) にはない */
   readonly lastKeyVersion?: number;
 }
 
@@ -46,11 +46,11 @@ export interface NotedMember extends Contact {
 /** 確かめた相手の公開鍵 */
 export interface HouseholdNotes {
   /**
-   * 管理者を代の順に。自分が管理者なら、最後が自分。
-   * D1 を戻して前の管理者に戻ったら、その人より後を取り除き、いまの管理者として書く
+   * オーナーを代の順に。自分がオーナーなら、最後が自分。
+   * D1 を戻して前のオーナーに戻ったら、その人より後を取り除き、いまのオーナーとして書く
    */
   readonly managers: readonly NotedManager[];
-  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、招待中の人を除き、自分を足して渡す */
+  /** オーナーだけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、招待中の人を除き、自分を足して渡す */
   readonly members?: readonly NotedMember[];
 }
 
@@ -91,7 +91,7 @@ export async function openNotes(
   return members ? { managers, members } : { managers };
 }
 
-/** 招待の秘密を、管理者のほかの端末でも使えるように、控えの鍵で暗号化する */
+/** 招待の秘密を、オーナーのほかの端末でも使えるように、控えの鍵で暗号化する */
 export async function sealInviteSecret(
   notesKey: NotesKey,
   context: { readonly vault: string; readonly invite: string },
@@ -143,7 +143,7 @@ function requireConsistent({ managers, members }: Required<HouseholdNotes>): voi
   }
 }
 
-/** どの版の鍵がどの管理者からのものかが、1 つに決まる並びだけを通す */
+/** どの版の鍵がどのオーナーからのものかが、1 つに決まる並びだけを通す */
 function requireSuccession(managers: readonly NotedManager[]): void {
   const isOrdered = managers.every(({ term, lastKeyVersion }, index) => {
     const next = managers[index + 1];

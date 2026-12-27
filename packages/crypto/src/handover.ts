@@ -14,7 +14,7 @@ import type { NotedMember } from './notes.ts';
 import { recordAdditionalData } from './record.ts';
 import { open, seal } from './seal.ts';
 
-/** 引き継ぎの伝言を暗号化する、2 人だけの鍵。家族の VK を包む鍵とは別のもの */
+/** 引き継ぎの伝言を暗号化する、2 人だけの鍵。共有の VK を包む鍵とは別のもの */
 export interface HandoverKey {
   readonly kind: 'handover';
   readonly key: CryptoKey;
@@ -22,28 +22,28 @@ export interface HandoverKey {
 
 /** どの伝言か。開くときに 1 つでも違えば失敗する */
 export interface HandoverContext {
-  /** 家族の保管庫の ID */
+  /** 保管庫の ID */
   readonly vault: string;
   /** 伝言を受け取る人のアカウントの ID */
   readonly recipient: string;
-  /** 新しい代。はじめの管理者が 1 なので、2 から始まる */
+  /** 新しい代。はじめのオーナーが 1 なので、2 から始まる */
   readonly term: number;
   /** 引き継いだときの、保管庫の鍵の版 */
   readonly keyVersion: number;
 }
 
 export interface Handover {
-  /** 新しい管理者 */
+  /** 新しいオーナー */
   readonly manager: Contact;
-  /** いまのメンバー全員。新しい管理者への伝言にだけ入る */
+  /** いまのメンバー全員。新しいオーナーへの伝言にだけ入る */
   readonly members?: readonly Contact[];
 }
 
 const FIRST_HANDOVER_TERM = 2;
 
 /**
- * @param members いまのメンバー全員 (伝言を作る、いまの管理者も)。受け取るのが新しい管理者のときだけ、伝言に入る。
- * 招待中の人は、入れたら断る。伝言に印は入らないので、新しい管理者が、鍵を渡す相手とみなしてしまうため
+ * @param members いまのメンバー全員 (伝言を作る、いまのオーナーも)。受け取るのが新しいオーナーのときだけ、伝言に入る。
+ * 招待中の人は、入れたら断る。伝言に印は入らないので、新しいオーナーが、鍵を渡す相手とみなしてしまうため
  */
 export async function sealHandover(
   handoverKey: HandoverKey,
@@ -78,7 +78,7 @@ export async function openHandover(
   return { manager, members };
 }
 
-/** 新しい管理者も、同じ公開鍵でメンバーの中にいる */
+/** 新しいオーナーも、同じ公開鍵でメンバーの中にいる */
 function requireMembers(manager: Contact, members: readonly Contact[]): void {
   requireDistinct(members);
   const listed = members.find(({ account }) => account === manager.account);

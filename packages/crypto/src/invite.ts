@@ -25,7 +25,7 @@ export interface InviteKey {
 
 /** どの招待か。開くときに 1 つでも違えば失敗する */
 export interface InviteContext {
-  /** 家族の保管庫の ID */
+  /** 保管庫の ID */
   readonly vault: string;
   /** 招いたときの、保管庫の鍵の版 */
   readonly keyVersion: number;
@@ -33,9 +33,9 @@ export interface InviteContext {
   readonly invite: string;
 }
 
-/** 招待の中身。管理者が、招く人に伝える。名前は、出す前に domain の shownHouseholdName を通す */
+/** 招待の中身。オーナーが、招く人に伝える。名前は、出す前に domain の shownHouseholdName を通す */
 export interface HouseholdInvite {
-  /** 家族の名前 */
+  /** 保管庫の名前 */
   readonly household: string;
   readonly manager: Contact & {
     readonly name: string;
@@ -49,7 +49,7 @@ export interface HouseholdInvite {
   readonly role?: InvitedRole;
 }
 
-/** 申し込みの中身。招かれた人が、管理者に伝える。名前は、出す前に shownHouseholdName を通す */
+/** 申し込みの中身。招かれた人が、オーナーに伝える。名前は、出す前に shownHouseholdName を通す */
 export type HouseholdRequest = Contact & { readonly name: string };
 
 /** 招待と申し込みは 1 つずつで、書き直さない */
@@ -69,7 +69,7 @@ export function parseInviteSecret(text: string): InviteSecret | undefined {
 export async function sealInvite(
   inviteKey: InviteKey,
   context: InviteContext,
-  { household, manager, role }: HouseholdInvite,
+  { household, manager, role }: HouseholdInvite & { readonly role: InvitedRole },
 ): Promise<Bytes> {
   const content = encodeContent({
     vault: toText(context.vault),
@@ -79,7 +79,7 @@ export async function sealInvite(
       name: toText(manager.name),
       term: toCount(manager.term),
     },
-    ...(role === undefined ? {} : { role: toRole(role) }),
+    role: toRole(role),
   });
   return seal(inviteKey.key, additionalData('household-invite', context), content);
 }

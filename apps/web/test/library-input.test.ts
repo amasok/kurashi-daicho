@@ -164,6 +164,7 @@ it('重なった所の値を、人が読める文にする', () => {
 
 const entry = (name: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
   id: name,
+  vaultId: 'own',
   version: 1,
   generation: 1,
   locked: null,

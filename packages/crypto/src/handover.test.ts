@@ -17,7 +17,7 @@ const create = async (account: string): Promise<ExchangeKeyPair> => {
   const key = await exchangeWrappingKeyFromAccountKey(sequence(32) as AccountKey);
   return (await createExchangeKeyPair(key, account)).keyPair;
 };
-/** old がいまの管理者、next が次の管理者、other はほかのメンバー */
+/** old がいまのオーナー、next が次のオーナー、other はほかのメンバー */
 async function family() {
   const [old, next, other] = await Promise.all(['old', 'next', 'other'].map(create));
   if (!old || !next || !other) throw new Error('鍵の組がない');
@@ -37,7 +37,7 @@ const contextFor = (recipient: string): HandoverContext => ({
 });
 
 describe('引き継ぎの伝言', () => {
-  it('全員が次の管理者を知り、次の管理者だけがメンバーの公開鍵を受け取る', async () => {
+  it('全員が次のオーナーを知り、次のオーナーだけがメンバーの公開鍵を受け取る', async () => {
     const { old, next, other, manager, members } = await family();
     for (const [account, pair] of Object.entries({ old, next, other })) {
       const context = contextFor(account);
@@ -73,7 +73,7 @@ describe('引き継ぎの伝言', () => {
     await expect(openHandover(key, context, flip(sealed, 50))).rejects.toThrow('decryption-failed');
   });
 
-  it('いまの管理者でない人が作った伝言と、向きを替えた伝言を断る', async () => {
+  it('いまのオーナーでない人が作った伝言と、向きを替えた伝言を断る', async () => {
     const { old, next, other, manager, members } = await family();
     const context = contextFor('other');
     const key = await handoverKeyFrom(old.publicKey, other);
@@ -86,7 +86,7 @@ describe('引き継ぎの伝言', () => {
     }
   });
 
-  it('次の管理者がメンバーにいない・公開鍵が違う・同じ人が 2 度あるなら、作らない', async () => {
+  it('次のオーナーがメンバーにいない・公開鍵が違う・同じ人が 2 度あるなら、作らない', async () => {
     const { old, other, manager, members } = await family();
     const key = await handoverKeyFor(old, other.publicKey);
     const [first] = members;

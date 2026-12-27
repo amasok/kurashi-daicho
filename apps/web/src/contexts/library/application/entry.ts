@@ -11,7 +11,7 @@ export function toEntry(
   shown: Shown,
   complete: boolean,
   checkedAt: number | null,
-): ProductEntry | null {
+): Omit<ProductEntry, 'vaultId'> | null {
   const { id, copy, pending, contents } = shown;
   const mine = latestOf(shown);
   const latest = mine ?? contents.copy;

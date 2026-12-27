@@ -382,7 +382,7 @@ export interface NoticeStore {
   markSent(notice: Notice, now: number): Promise<void>;
 }
 
-/** 本人の鍵の組。家族の鍵を受け渡しする (docs/stage-5.md の「鍵」) */
+/** 本人の鍵の組。共有の保管庫の鍵を受け渡しする (docs/stage-5.md の「鍵」) */
 export interface KeyPair {
   readonly publicKey: string;
   /** AK から導いた鍵で包んだ秘密鍵 */

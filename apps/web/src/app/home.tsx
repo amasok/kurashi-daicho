@@ -4,7 +4,12 @@ import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/age
 import type { Households } from '../contexts/household/index.ts';
 import { HouseholdBar } from '../contexts/household/ui/household.tsx';
 import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
-import { HOUSEHOLD_PATH, isHouseholdPath, JOIN_PATH } from '../contexts/household/ui/navigation.ts';
+import {
+  isVaultPath,
+  JOIN_PATH,
+  NEW_PATH,
+  vaultPath,
+} from '../contexts/household/ui/navigation.ts';
 import type {
   AccountStanding,
   Connection,
@@ -20,6 +25,7 @@ import type { Library, LibraryState } from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
+import { openableVaults } from '../contexts/vault/index.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { inviteLink } from './invite-link.ts';
@@ -29,7 +35,15 @@ import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import { WithdrawScreen } from './withdraw.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
+import { VaultContents } from './vaults.tsx';
 
+/** 結果の分からないものを確かめる画面。断られたときに、入力と理由を出せるところ */
+const SENDING_PATHS = {
+  create: () => NEW_PATH,
+  join: () => JOIN_PATH,
+  invite: vaultPath,
+  approve: vaultPath,
+};
 const SECURITY_PATH = '/settings/security';
 const WITHDRAW_PATH = '/settings/withdraw';
 const NAVIGATION = { Link, goTo, goBack };
@@ -67,24 +81,27 @@ export function Home({
   useEffect(() => {
     if (agents.state().connecting) goTo(AGENTS_PATH, { replace: true });
   }, [agents]);
-  // 招待のリンクを開いてあるときと、結果の分からないものがあるときは、家族の画面から始める
+  // 招待のリンクを開いてあるときと、結果の分からないものがあるときは、保管庫の画面から始める
   useEffect(() => {
+    const { sending } = households.state();
     if (households.arrive()) goTo(JOIN_PATH, { replace: true });
-    else if (households.state().sending) goTo(HOUSEHOLD_PATH, { replace: true });
-    else if (!isHouseholdPath(window.location.pathname)) households.leave();
+    else if (sending) goTo(SENDING_PATHS[sending.kind](sending.household), { replace: true });
+    else if (!isVaultPath(window.location.pathname)) households.leave();
   }, [households]);
-  const inHousehold = isHouseholdPath(path);
+  const inVaults = isVaultPath(path);
+  /** 保管庫の一覧か、1 つの保管庫を出している */
+  const showsVaults = inVaults || path === '/settings';
   // ログインし直す間はこの画面ごと消えるので、ここで気づくのは、人が離れたときだけ
   const lastPath = useRef(path);
   useEffect(() => {
     const before = lastPath.current;
     lastPath.current = path;
-    if (isHouseholdPath(before) && !isHouseholdPath(path)) households.leave();
+    if (isVaultPath(before) && !isVaultPath(path)) households.leave();
     else if (before === JOIN_PATH && path !== JOIN_PATH) households.dropLink();
   }, [households, path]);
   useEffect(() => {
-    if (online && inHousehold) void households.refresh();
-  }, [households, online, inHousehold]);
+    if (online && showsVaults) void households.refresh();
+  }, [households, online, showsVaults]);
   const needsAgents = path === '/settings' || isAgentPath(path);
   useEffect(() => {
     if (online && needsAgents) void agents.refresh();
@@ -129,11 +146,14 @@ export function Home({
       {path !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
       <HouseholdBar
         state={householdState}
-        hidden={!online || inHousehold}
-        action={(text) => <Link to={HOUSEHOLD_PATH}>{text}</Link>}
+        hidden={!online || inVaults}
+        action={(to, text) => <Link to={to}>{text}</Link>}
       />
     </>
   );
+  const { vaults, households: shared } = view.account;
+  const personalId = vaults[0]?.id;
+  const openedIds = openableVaults(vaults, shared).map(({ id }) => id);
   // 製品の機能が切の間は、その画面への入口を出さない
   const available = products.status !== 'unavailable';
   const tabs = available ? TABS : TABS.filter((tab) => tab.path !== '/deadlines');
@@ -197,13 +217,14 @@ export function Home({
               }}
             />
           </>
-        ) : inHousehold ? (
+        ) : inVaults ? (
           <>
             {bars}
             <HouseholdScreens
               households={households}
               state={householdState}
               path={path}
+              personalId={personalId}
               connection={view.connection}
               writable={delivery !== 'never'}
               busy={state.busy}
@@ -212,6 +233,9 @@ export function Home({
               onSubmit={(change) => {
                 void identity.keys.start({ kind: 'household', change });
               }}
+              contents={(id) =>
+                openedIds.includes(id) && <VaultContents products={products} vaultId={id} />
+              }
             />
           </>
         ) : isAgentPath(path) ? (

@@ -62,8 +62,8 @@ export interface Approval {
 export interface Rewrap {
   readonly keyVersion: number;
   readonly keyWrap: string;
-  /** 書き直した控えと、それに書いた、いちばん新しいオーナーの代。`/api/household` では送らない */
-  readonly notes?: Versioned & { readonly term: number };
+  /** 書き直した控えと、それに書いた、いちばん新しいオーナーの代 */
+  readonly notes: Versioned & { readonly term: number };
 }
 
 export type Refusal =
@@ -96,6 +96,8 @@ export type Outcome = 'done' | Refusal;
 export interface OpenedInvite {
   readonly id: string;
   readonly householdId: string;
+  /** オーナー */
+  readonly managerId: string;
   readonly keyVersion: number;
   readonly content: string;
   readonly role: MemberRole;
@@ -201,37 +203,10 @@ export interface InviteStore {
   approve(vaultId: string, approval: Approval, proven: Proven): Promise<Outcome>;
 }
 
-export interface HouseholdStores {
+export interface HouseholdDependencies {
   readonly households: HouseholdStore;
   readonly invites: InviteStore;
-}
-
-export interface HouseholdDependencies extends HouseholdStores {
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;
-  /** 1 つ前の画面が使う `/api/household` の分。画面が `/api/shared` に移ったら消す (5-6) */
-  readonly single: HouseholdStores & { readonly reader: SingleHouseholdReader };
   readonly now: () => number;
-}
-
-/** 1 人 1 つだったときの形で返すもの */
-export interface SingleHousehold extends Pick<
-  Household,
-  'id' | 'keyVersion' | 'managerId' | 'term' | 'name' | 'notes'
-> {
-  readonly keyWrap: { readonly kind: 'account' | 'member'; readonly wrap: string };
-  readonly members: readonly Omit<Member, 'role'>[];
-  readonly invites: readonly Omit<LiveInvite, 'role'>[];
-  readonly events: readonly HouseholdEvent[];
-}
-
-export interface SingleHouseholdReader {
-  /** その人の 1 つの保管庫。`shared` の包みがあるものは、前の画面が開けないので、ないことにする */
-  find(
-    session: OpenSession,
-    since: number,
-    now: number,
-  ): Promise<{ readonly household: SingleHousehold | null } | Refused>;
-  /** `find` が返す保管庫の ID */
-  current(accountId: string): Promise<string | undefined>;
 }

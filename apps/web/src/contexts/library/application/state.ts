@@ -39,6 +39,7 @@ export interface Overlap {
 /** 画面に出す、1 つの製品 */
 export interface ProductEntry {
   readonly id: string;
+  readonly vaultId: string;
   /** サーバーから受け取った版。まだサーバーになければ 0 */
   readonly version: number;
   /** 版を受け取ったときの、サーバーの世代 */

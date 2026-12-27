@@ -7,4 +7,4 @@ export {
 export type { ExportResult } from './application/export.ts';
 export { type PdfPort, PdfRefused } from './application/pdf.ts';
 export type { Usage, LibraryErrorCode } from './application/ports.ts';
-export { isDeleted, type LibraryState, type ProductEntry } from './application/state.ts';
+export { isDeleted, isInUse, type LibraryState, type ProductEntry } from './application/state.ts';

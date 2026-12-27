@@ -95,15 +95,9 @@ describe('既知の値', () => {
     ).toEqual(SHARED_KNOWN_HEX);
   });
 
-  it('権限と「招待中」がなければ、前の招待と控えの形のまま', async () => {
+  it('「招待中」がなければ、前の控えの形のまま', async () => {
     const notesKey = await notesKeyFromAccountKey(knownAccountKey());
-    const inviteKey = await inviteKeyFromSecret(knownInviteSecret());
     fixIv();
-    const invite = await sealInvite(inviteKey, inviteContext, {
-      household: 'みどり家',
-      manager: { ...manager, name: 'あおい', term: 1 },
-    });
-    expect(toHex(invite)).toBe(KNOWN_HEX.invite);
     const notes = await sealNotes(
       notesKey,
       { vault: 'vault-1', account: 'account-manager', version: 2 },

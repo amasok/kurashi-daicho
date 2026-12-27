@@ -75,7 +75,7 @@ export function startApp(): {
   const households = createHouseholds({
     api: householdApi(httpClient(householdError), { encode: toBase64Url, decode: fromBase64Url }),
     asOpened: identity.keys.ask,
-    keep: identity.keepHousehold,
+    keep: identity.keepHouseholds,
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });

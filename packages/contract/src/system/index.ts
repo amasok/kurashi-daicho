@@ -70,7 +70,7 @@ export const errorResponseSchema = z.strictObject({
     'invite_taken',
     // 同時に使える招待の数に達した
     'invite_limit_reached',
-    // 家族の人数が上限に達した
+    // 保管庫の人数が上限に達した
     'household_full',
     // 控えか名札が、読んだときから変わっている。受け取り直す
     'household_changed',

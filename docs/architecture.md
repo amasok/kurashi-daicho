@@ -75,7 +75,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies/`)。
 
-共有の保管庫を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した鍵を `identity` が端末に置く。
+共有の保管庫を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した、保管庫ごとの鍵を `identity` が端末に置く。設定の「保管庫」の一覧と、保管庫に入っているものは、`household` と `library` の両方を見せるので、`app/vaults.tsx` に置く。
 
 エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。説明書の URL を確かめるときも、外に取りに行く `library` の `manualSource` を、`app/` が `agent` のポートに渡す。人やエージェントが渡した URL に `fetch` するのは `library/infrastructure/outside.ts` だけで、行き先の確かめもここに置く。説明書 (`manual-source.ts`) と、公式サイトのページと画像 (`site-source.ts`) は、これを使う。lint が、サーバーのほかの所の `fetch` を断る (例外は、決まった宛先に送る `mailer.ts` と、決まったホストにだけ通知を送る `reminder/infrastructure/push-sender.ts`)。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。
 

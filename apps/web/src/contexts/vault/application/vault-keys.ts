@@ -69,7 +69,7 @@ export async function withPersonalVaultKey<T>(
   wraps: readonly VaultKeyWrap[],
   use: (vault: { id: string; keyVersion: number; key: VaultKey }) => Promise<T>,
 ): Promise<T> {
-  // 自分だけの保管庫は、1 人に 1 つ。家族の鍵を、代わりに渡さない
+  // 自分だけの保管庫は、1 人に 1 つ。共有の保管庫の鍵を、代わりに渡さない
   const [wrap, ...others] = wraps.filter(({ kind }) => kind === 'personal');
   if (!wrap || others.length > 0) throw new Error('personal vault is ambiguous');
   const { id, keyVersion } = wrap;

@@ -11,16 +11,9 @@ import type { OpenSession } from '../../identity/index.ts';
 import type { KeyPair, Outcome, Proven, Refusal } from '../application/ports.ts';
 import { householdCounts } from './schema.ts';
 
-/** 本人が置く包みの種類。`account` は `/api/household` だけで使う */
-export type PersonalWrap = 'account' | 'shared';
-
-/** 使う API ごとの違い */
 export interface HouseholdSettings {
   /** アプリ全体で、1 日に数える、共有の保管庫の操作の重さ (docs/cost.md) */
   readonly weightPerDay: number;
-  /** 1 人が入れる数 */
-  readonly maxJoined: number;
-  readonly ownWrap: PersonalWrap;
 }
 
 /**
@@ -46,7 +39,7 @@ export interface HouseholdAccess {
   readonly keyVersionOf: (vaultId: SQL) => SQL<number>;
   /** いまの版の鍵の、その人の包み。なければ NULL */
   readonly keyWrapOf: (
-    kind: PersonalWrap | 'member',
+    kind: 'shared' | 'member',
     accountId: SQL,
     vaultId: SQL,
   ) => SQL<string | null>;
@@ -57,7 +50,6 @@ export interface HouseholdAccess {
       readonly keyWrap: string;
       readonly ownerId: string;
       readonly createdAt: number;
-      readonly kind: PersonalWrap;
     },
     when: SQL,
   ) => BatchItem<'sqlite'>[];
@@ -72,11 +64,10 @@ export interface HouseholdAccess {
     },
     when: SQL,
   ) => BatchItem<'sqlite'>;
-  /** 本人の鍵の包みを置く文。もうあれば、置き直す */
-  readonly putPersonalWrap: (
+  /** 本人が包み直した鍵を置く文。もうあれば、置き直す */
+  readonly putSharedWrap: (
     d1: D1Database,
     wrap: {
-      readonly kind: PersonalWrap;
       readonly accountId: string;
       readonly vaultId: SQL;
       readonly keyVersion: number;

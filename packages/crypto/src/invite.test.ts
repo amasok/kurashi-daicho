@@ -18,7 +18,7 @@ import { generateInviteSecret, type InviteSecret } from './secrets.ts';
 import { flip, sequence, toHex } from './test-support.ts';
 
 const context: InviteContext = { vault: 'vault-1', keyVersion: 1, invite: 'invite-1' };
-const invite: HouseholdInvite = {
+const invite: HouseholdInvite & { role: 'view' } = {
   household: 'みどり家',
   manager: {
     account: 'account-manager',
@@ -26,6 +26,7 @@ const invite: HouseholdInvite = {
     publicKey: knownPublicKeys.manager,
     term: 1,
   },
+  role: 'view',
 };
 const request: HouseholdRequest = {
   account: 'account-member',

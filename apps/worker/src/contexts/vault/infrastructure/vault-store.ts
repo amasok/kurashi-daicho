@@ -5,11 +5,8 @@ import { drizzle } from 'drizzle-orm/d1';
 import type { AgentKeyWrap, NewVault, VaultStore } from '../application/ports.ts';
 import { vaultKeyWraps, vaults } from './schema.ts';
 
-/**
- * 人が持つ、鍵の包みの種類。`member` はオーナーから届いたまま、`shared` は本人が包み直した、共有の
- * 保管庫の鍵。`account` は自分だけの保管庫の鍵で、`/api/household` では共有の保管庫の鍵にも使う
- */
-type PersonalWrap = 'account' | 'shared';
+/** 人が持つ、共有の保管庫の鍵の包み。`member` はオーナーから届いたまま、`shared` は本人が包み直したもの */
+type SharedWrap = 'shared' | 'member';
 
 /** 共有の保管庫の、いまの版の鍵の包み */
 interface HouseholdKeyWrap {
@@ -178,11 +175,7 @@ export function keyVersionOf(vaultId: SQL): SQL<number> {
 }
 
 /** ほかのコンテキストの文に入れる、いまの版の鍵の、その人の包み。なければ NULL */
-export function keyWrapOf(
-  kind: PersonalWrap | 'member',
-  accountId: SQL,
-  vaultId: SQL,
-): SQL<string | null> {
+export function keyWrapOf(kind: SharedWrap, accountId: SQL, vaultId: SQL): SQL<string | null> {
   // 種類は、コードの中の決まった文字だけ
   return sql`(SELECT held.wrap FROM vault_key_wraps AS held JOIN vaults AS locked ON locked.id = held.vault_id AND locked.key_version = held.key_version WHERE held.holder_kind = ${sql.raw(`'${kind}'`)} AND held.holder_id = ${accountId} AND held.vault_id = ${vaultId})`;
 }
@@ -190,7 +183,7 @@ export function keyWrapOf(
 /** 共有の保管庫と、作った人の包みを置く文。household の文と 1 つの batch で流す */
 export function addHouseholdVault(
   d1: D1Database,
-  { id, keyWrap, ownerId, createdAt, kind }: NewVault & { readonly kind: PersonalWrap },
+  { id, keyWrap, ownerId, createdAt }: NewVault,
   when: SQL,
 ): BatchItem<'sqlite'>[] {
   const db = drizzle(d1);
@@ -202,7 +195,7 @@ export function addHouseholdVault(
     db
       .insert(vaultKeyWraps)
       .select(
-        sql`SELECT ${kind}, ${ownerId}, ${id}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+        sql`SELECT 'shared', ${ownerId}, ${id}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
       ),
   ];
 }
@@ -220,24 +213,17 @@ export function addMemberWrap(
     );
 }
 
-/** 本人の AK から導いた鍵の包みを置く文。もうあれば、置き直す */
-export function putPersonalWrap(
+/** 本人の AK から導いた鍵で包み直したものを置く文。もうあれば、置き直す */
+export function putSharedWrap(
   d1: D1Database,
-  {
-    kind,
-    accountId,
-    vaultId,
-    keyVersion,
-    keyWrap,
-    createdAt,
-  }: HouseholdKeyWrap & { readonly kind: PersonalWrap },
+  { accountId, vaultId, keyVersion, keyWrap, createdAt }: HouseholdKeyWrap,
   when: SQL,
 ): BatchItem<'sqlite'> {
   const { holderKind, holderId, vaultId: vault, keyVersion: version } = vaultKeyWraps;
   return drizzle(d1)
     .insert(vaultKeyWraps)
     .select(
-      sql`SELECT ${kind}, ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+      sql`SELECT 'shared', ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
     )
     .onConflictDoUpdate({
       target: [holderKind, holderId, vault, version],

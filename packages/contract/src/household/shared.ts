@@ -35,6 +35,8 @@ export type CreateSharedInviteRequest = z.infer<typeof createSharedInviteRequest
 export const openSharedInviteResponseSchema = z.object({
   id: idSchema,
   householdId: idSchema,
+  /** いまのオーナー。端末は、招待の中身と違えば止める */
+  managerId: idSchema,
   keyVersion: versionSchema,
   content: inviteContentSchema,
   /** 端末は、招待の中身と違えば止める */

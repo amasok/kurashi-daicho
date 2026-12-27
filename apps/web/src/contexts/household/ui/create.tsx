@@ -1,9 +1,10 @@
 import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useState } from 'react';
 import type { ScreenProps } from './household-screens.tsx';
+import { ownName } from './messages.ts';
 import { BackBar, Heading, NameField, ProblemText } from './parts.tsx';
 
-/** 家族の名前と、自分の名前を入れて作る */
+/** 保管庫の名前と、自分の名前を入れて作る */
 export function NewHouseholdScreen({
   households,
   state,
@@ -12,14 +13,17 @@ export function NewHouseholdScreen({
   onBack,
   onSubmit,
 }: ScreenProps) {
-  const [{ name, memberName }, setInput] = useState(households.draft);
+  const [{ name, memberName }, setInput] = useState(() => {
+    const draft = households.draft();
+    return { ...draft, memberName: draft.memberName || ownName(state) };
+  });
   const [checked, setChecked] = useState(false);
   const parsed = { name: parseHouseholdName(name), memberName: parseHouseholdName(memberName) };
   return (
     <>
-      <BackBar title={<Heading>家族を作る</Heading>} onBack={onBack} />
+      <BackBar title={<Heading>保管庫を作る</Heading>} onBack={onBack} />
       <main className="column screen">
-        <p className="text">作った人が管理者になり、ほかの人を招けます。</p>
+        <p className="text">作った人がオーナーになります。作ったあとに、人を招けます。</p>
         <form
           className="stack grow"
           noValidate
@@ -33,8 +37,8 @@ export function NewHouseholdScreen({
           }}
         >
           <NameField
-            label="家族の名前"
-            note="「みどり家」のように、だれが見ても分かる名前にします。"
+            label="保管庫の名前"
+            placeholder="キャンプ、実家 など"
             value={name}
             invalid={checked && !parsed.name}
             onChange={(value) => {
@@ -43,7 +47,7 @@ export function NewHouseholdScreen({
           />
           <NameField
             label="あなたの名前"
-            note="家族に見せる名前です。家族のほかには見えません。"
+            note="この保管庫の人に見せる名前です。ほかの人には見えません。"
             value={memberName}
             invalid={checked && !parsed.memberName}
             onChange={(value) => {
@@ -58,7 +62,7 @@ export function NewHouseholdScreen({
               className="button button-main"
               aria-disabled={busy || blocked !== null}
             >
-              家族を作る
+              作る
             </button>
           </div>
         </form>

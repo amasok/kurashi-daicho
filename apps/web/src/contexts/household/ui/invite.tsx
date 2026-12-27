@@ -1,21 +1,52 @@
+import { MEMBER_ROLES, type MemberRole } from '@torisetsu/domain/household';
 import { useId, useState } from 'react';
+import type { Household } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
+import { ROLE_NAMES, vaultTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { qrCode } from './qr.ts';
 
 /** 招く前の案内 */
-export function InviteScreen({ households, state, blocked, busy, onBack, onSubmit }: ScreenProps) {
+export function InviteScreen({
+  households,
+  state,
+  blocked,
+  busy,
+  onBack,
+  onSubmit,
+  household,
+}: ScreenProps & { household: Household }) {
+  const [role, setRole] = useState<MemberRole>('view');
   return (
     <>
-      <BackBar title={<Heading>家族に招く</Heading>} onBack={onBack} />
+      <BackBar title={<Heading>人を招く</Heading>} onBack={onBack} />
       <main className="column screen">
-        <p className="text">招く人だけが開けるリンクを作ります。</p>
+        <p className="text">{vaultTitle(household)}に招くリンクを作ります。</p>
+        <fieldset className="role-choice">
+          <legend>できること</legend>
+          <div>
+            {MEMBER_ROLES.map((choice) => (
+              <label key={choice}>
+                <input
+                  type="radio"
+                  name="role"
+                  checked={role === choice}
+                  onChange={() => {
+                    setRole(choice);
+                  }}
+                />
+                {ROLE_NAMES[choice]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <p className="caution">これまでに入れたものも、すべて見えるようになります。</p>
         <ul className="points">
           <li>
             先に、この人のメールアドレスを運営者に伝えてください。伝えていないと、登録できません。
           </li>
           <li>リンクは 1 人だけが使えて、7 日で切れます。</li>
-          <li>申し込みが届いたら、あなたが確かめて認めるまで、家族のものは見えません。</li>
+          <li>申し込みが届いたら、本人かどうかを確かめて認めます。それまでは何も見えません。</li>
         </ul>
         <div className="stack push-down">
           {blocked && <p className="note">{blocked}</p>}
@@ -27,7 +58,7 @@ export function InviteScreen({ households, state, blocked, busy, onBack, onSubmi
             onClick={() => {
               if (busy || blocked) return;
               households.prepare({});
-              onSubmit({ kind: 'invite' });
+              onSubmit({ kind: 'invite', household: household.id, role });
             }}
           >
             リンクを作る
@@ -45,9 +76,9 @@ export function InviteMadeScreen({ link, onDone }: { link: string; onDone: () =>
   return (
     <main className="column screen">
       {/* 押し間違えると 2 度と出せないので、戻るボタンは置かない */}
-      <p className="connect-title">家族に招く</p>
+      <p className="connect-title">人を招く</p>
       <Heading>
-        招く人に、リンクを
+        リンクを
         <br />
         渡してください
       </Heading>
@@ -95,9 +126,13 @@ export function InviteMadeScreen({ link, onDone }: { link: string; onDone: () =>
       <div className="caution">
         <p>
           <strong>リンクは、招く人だけに送ってください。</strong>
-          この画面を閉じると、もう一度は出せません。7 日で切れます。
+          この画面を閉じると、もう一度は出せません。
         </p>
       </div>
+      <p className="text">
+        7
+        日で切れます。申し込みが届いたら、本人かどうかを確かめて認めます。それまでは何も見えません。
+      </p>
       <div className="stack push-down">
         <button type="button" className="button button-main" onClick={onDone}>
           渡しました

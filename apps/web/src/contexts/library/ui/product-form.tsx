@@ -539,7 +539,8 @@ function Form({
   );
 }
 
-const vaultName = ({ isPersonal }: VaultChoice): string => (isPersonal ? '自分だけ' : '家族と共有');
+const vaultName = ({ isPersonal }: VaultChoice): string =>
+  isPersonal ? '自分だけ' : '共有の保管庫';
 
 /** 入れる保管庫。自分だけの 1 つしかなければ、選ばせずに、だれが見られるかだけを書く */
 function VaultField({

@@ -3,7 +3,7 @@ import type { JobKind, Sending } from '../application/state.ts';
 import { Heading, ProblemText } from './parts.tsx';
 
 const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: string }> = {
-  create: { sending: '家族を作っています', unknown: '家族を作れたか' },
+  create: { sending: '保管庫を作っています', unknown: '保管庫を作れたか' },
   invite: { sending: '招待を作っています', unknown: '招待を作れたか' },
   join: { sending: '申し込んでいます', unknown: '申し込めたか' },
   approve: { sending: '参加を認めています', unknown: '参加を認めたか' },
@@ -13,9 +13,11 @@ const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: stri
 export function SendingScreen({
   households,
   sending: { kind, step, problem },
+  onGiveUp,
 }: {
   households: Households;
   sending: Sending;
+  onGiveUp: () => void;
 }) {
   if (step === 'sending') {
     return (
@@ -47,7 +49,7 @@ export function SendingScreen({
         >
           もう一度確かめる
         </button>
-        <button type="button" className="button button-text" onClick={households.giveUp}>
+        <button type="button" className="button button-text" onClick={onGiveUp}>
           確かめずにやめる
         </button>
       </div>

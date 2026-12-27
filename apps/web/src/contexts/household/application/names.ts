@@ -9,14 +9,14 @@ import { shownHouseholdName } from '@torisetsu/domain/household';
 import type { OpenedVault } from '../../vault/index.ts';
 import type { StoredEvent, StoredName } from './ports.ts';
 
-// 家族の VK で暗号化する、名前と知らせ
+// 共有の VK で暗号化する、名前と知らせ
 
 type NameType = 'household' | 'household-member';
 type SealedType = NameType | 'household-event';
 
 const EVENT_FORMAT = 1;
 
-/** 家族の名前か名札を暗号化する。`id` は、家族か、その人のアカウントの ID */
+/** 保管庫の名前か名札を暗号化する。`id` は、保管庫か、その人のアカウントの ID */
 export const sealName = (
   vault: OpenedVault,
   type: NameType,

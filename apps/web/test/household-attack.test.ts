@@ -2,9 +2,9 @@
 import {
   approveRequestSchema,
   createHouseholdRequestSchema,
-  createInviteRequestSchema,
+  createSharedInviteRequestSchema,
   requestToJoinRequestSchema,
-  rewrapRequestSchema,
+  rewrapSharedRequestSchema,
 } from '@torisetsu/contract/household';
 import { parseInviteSecret } from '@torisetsu/crypto';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import {
   householdApi,
   householdError,
 } from '../src/contexts/household/infrastructure/household-api.ts';
-import type { Households } from '../src/contexts/household/index.ts';
+import type { Household, Households } from '../src/contexts/household/index.ts';
 import { toBase64Url, fromBase64Url } from '../src/contexts/identity/infrastructure/base64-url.ts';
 import type { HouseholdChange, Identity } from '../src/contexts/identity/index.ts';
 import type { Library } from '../src/contexts/library/index.ts';
@@ -114,11 +114,24 @@ class Tab {
     return view.account.accountId;
   }
 
-  get inviteId(): string {
+  get household(): Household {
     const { list } = this.households.state();
-    const id = typeof list === 'object' ? list.household?.invites[0]?.id : undefined;
-    if (!id) throw new Error('no invite');
-    return id;
+    const [household] = typeof list === 'object' ? list.households : [];
+    return household ?? expect.fail('保管庫に入っていない');
+  }
+
+  get toInvite() {
+    return { kind: 'invite', household: this.household.id, role: 'edit' } as const;
+  }
+
+  /** 届いた申し込みを開く操作 */
+  get toReview() {
+    const { id: household, invites } = this.household;
+    return { kind: 'review', household, inviteId: invites[0]?.id ?? '' } as const;
+  }
+
+  get stored() {
+    return this.browser.store.current?.households?.[0];
   }
 
   /** 鍵を開くところまで。終わりは待たない */
@@ -135,7 +148,7 @@ class Tab {
   }
 
   async invite(): Promise<string> {
-    await this.change({ kind: 'invite' });
+    await this.change(this.toInvite);
     const { invite } = this.households.state();
     if (!invite) throw new Error(this.households.state().problem ?? 'no invite');
     return invite.secret;
@@ -201,7 +214,7 @@ async function asked(name = 'そら') {
 async function joined() {
   const found = await asked();
   const { aoi, sora } = found;
-  await aoi.change({ kind: 'review', inviteId: aoi.inviteId });
+  await aoi.change(aoi.toReview);
   await aoi.households.approve();
   await aoi.idle();
   await sora.refresh();
@@ -227,20 +240,20 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
 
   it('申し込みを開く途中なら、申し込んだ人の名前を残さない', async () => {
     const { aoi } = await asked();
-    await interrupted(aoi, { kind: 'review', inviteId: aoi.inviteId }, 'get');
+    await interrupted(aoi, aoi.toReview, 'list');
     expect(aoi.households.state().review).toBeNull();
   });
 
   it('招待を作る途中なら、招待の秘密を画面の状態に残さず、要求も送らない', async () => {
     const aoi = await manager();
-    await interrupted(aoi, { kind: 'invite' }, 'get');
+    await interrupted(aoi, aoi.toInvite, 'list');
     expect(aoi.households.state().invite).toBeNull();
     expect(aoi.server.sent('invite')).toEqual([]);
   });
 
   it('残った招待の秘密は、同じタブで次に入った人にも見えない', async () => {
     const aoi = await manager();
-    await interrupted(aoi, { kind: 'invite' }, 'get');
+    await interrupted(aoi, aoi.toInvite, 'list');
     await aoi.register('umi@example.com');
     expect(aoi.households.state()).toMatchObject(CLEARED);
   });
@@ -248,7 +261,7 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
   it('送っている途中で返事がなくなっても、前の人の要求を持ち続けない', async () => {
     const aoi = await manager();
     aoi.server.fail('invite');
-    await interrupted(aoi, { kind: 'invite' }, 'get');
+    await interrupted(aoi, aoi.toInvite, 'list');
     await aoi.register('umi@example.com');
     expect(aoi.households.state().sending).toBeNull();
     expect(zeros(aoi.server.authKeys)).toBe(true);
@@ -256,7 +269,7 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
 
   it('要求の返事を待つ間のログアウトなら、何も残らず、証しは消える', async () => {
     const aoi = await manager();
-    await interrupted(aoi, { kind: 'invite' }, 'invite');
+    await interrupted(aoi, aoi.toInvite, 'invite');
     expect(aoi.households.state()).toMatchObject({ ...CLEARED, list: 'loading' });
     expect(zeros(aoi.server.authKeys)).toBe(true);
   });
@@ -276,7 +289,7 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
 describe('結果の分からない要求', () => {
   it('認める要求は、同じ内容で送り直し、2 重に効かない。押し直しても 1 回だけ送る', async () => {
     const { server, aoi } = await asked();
-    await aoi.change({ kind: 'review', inviteId: aoi.inviteId });
+    await aoi.change(aoi.toReview);
     server.lose('approve');
     await aoi.households.approve();
     await aoi.households.approve();
@@ -295,7 +308,7 @@ describe('結果の分からない要求', () => {
     const server = new GatedServer();
     const aoi = await manager(server);
     server.lose('invite');
-    await aoi.change({ kind: 'invite' });
+    await aoi.change(aoi.toInvite);
     aoi.households.suspend(aoi.accountId);
     expect(aoi.households.state().sending).toMatchObject({ step: 'unknown' });
     await aoi.households.retry();
@@ -312,7 +325,7 @@ describe('結果の分からない要求', () => {
     const server = new GatedServer();
     const aoi = await manager(server);
     server.lose('invite');
-    await aoi.change({ kind: 'invite' });
+    await aoi.change(aoi.toInvite);
     server.fail('invite', 'unauthenticated');
     await aoi.households.retry();
     expect(aoi.households.state().sending).toMatchObject({ step: 'unknown' });
@@ -325,34 +338,34 @@ describe('結果の分からない要求', () => {
 describe('乗っ取られたサーバー', () => {
   it('長い名前や制御文字の名前は、決まりに合う形で出し、認める要求にも持ち込まない', async () => {
     const { aoi } = await asked(`そら\u202e\n${'あ'.repeat(60)}`);
-    await aoi.change({ kind: 'review', inviteId: aoi.inviteId });
+    await aoi.change(aoi.toReview);
     const name = aoi.households.state().review?.name ?? '';
     expect(name).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u);
     expect(name.length).toBeGreaterThan(0);
     expect(name.length).toBeLessThanOrEqual(40);
   });
 
-  it('別の家族を返されても、端末の鍵は替えず、名前も出さない', async () => {
+  it('別の保管庫を返されても、端末の鍵は替えず、名前も出さない', async () => {
     const { server, sora } = await joined();
-    const before = sora.browser.store.current?.household;
+    const before = sora.browser.store.current?.households;
     server.tamper = (home) => ({ ...home, id: crypto.randomUUID() });
     await sora.refresh();
     expect(sora.households.state().list).toMatchObject({
-      household: { keys: 'locked', name: null },
+      households: [{ keys: 'locked', name: null }],
     });
     await sora.change({ kind: 'open' });
     expect(sora.households.state().problem).toBe('unverified');
-    expect(sora.browser.store.current?.household).toEqual(before);
+    expect(sora.browser.store.current?.households).toEqual(before);
   });
 
   it('版だけを進められても、鍵は受け取らず、前の鍵を使い続ける', async () => {
     const { server, sora } = await joined();
-    const before = sora.browser.store.current?.household?.vault;
+    const before = sora.stored?.vault;
     server.tamper = (home) => ({ ...home, keyVersion: home.keyVersion + 1 });
     await sora.refresh();
-    expect(sora.households.state().list).toMatchObject({ household: { keys: 'unverified' } });
+    expect(sora.households.state().list).toMatchObject({ households: [{ keys: 'unverified' }] });
     await sora.change({ kind: 'open' });
-    expect(sora.browser.store.current?.household?.vault).toEqual(before);
+    expect(sora.stored?.vault).toEqual(before);
   });
 
   it('招待の秘密を別のものに替えられた申し込みは、認められない', async () => {
@@ -364,7 +377,7 @@ describe('乗っ取られたサーバー', () => {
         secret: new Uint8Array(invite.secret.length).fill(1),
       })),
     });
-    await aoi.change({ kind: 'review', inviteId: aoi.inviteId });
+    await aoi.change(aoi.toReview);
     expect(aoi.households.state().review).toMatchObject({ name: null });
     await aoi.households.approve();
     expect(server.sent('approve')).toEqual([]);
@@ -403,7 +416,7 @@ describe('API の形', () => {
     const sora = await new Tab(server).register('sora@example.com');
     await sora.join(secret, '\\'.repeat(40));
     await aoi.refresh();
-    await aoi.change({ kind: 'review', inviteId: aoi.inviteId });
+    await aoi.change(aoi.toReview);
     await aoi.households.approve();
     await aoi.idle();
     await sora.change({ kind: 'open' });
@@ -412,22 +425,22 @@ describe('API の形', () => {
     const authKey = new Uint8Array(32) as never;
     const id = crypto.randomUUID();
     const [create] = server.sent('create') as Parameters<HouseholdApi['create']>[0][];
-    const [invite] = server.sent('invite') as Parameters<HouseholdApi['invite']>[0][];
+    const [invite] = server.sent('invite') as Parameters<HouseholdApi['invite']>[1][];
     const [request] = server.sent('request') as Parameters<HouseholdApi['request']>[1][];
-    const [approval] = server.sent('approve') as Parameters<HouseholdApi['approve']>[1][];
-    const [wrap] = server.sent('rewrap') as Uint8Array<ArrayBuffer>[];
+    const [approval] = server.sent('approve') as Parameters<HouseholdApi['approve']>[2][];
+    const [wrap] = server.sent('rewrap') as Parameters<HouseholdApi['rewrap']>[1][];
     if (!create || !invite || !request || !approval || !wrap) throw new Error('not sent');
     await api.create(create, authKey);
-    await api.invite(invite, authKey);
+    await api.invite(id, invite, authKey);
     await api.request(id, request, authKey);
-    await api.approve(id, approval, authKey);
-    await api.rewrap(1, wrap, authKey);
+    await api.approve(id, id, approval, authKey);
+    await api.rewrap(id, wrap, authKey);
     const schemas = [
       createHouseholdRequestSchema,
-      createInviteRequestSchema,
+      createSharedInviteRequestSchema,
       requestToJoinRequestSchema,
       approveRequestSchema,
-      rewrapRequestSchema,
+      rewrapSharedRequestSchema,
     ];
     expect(bodies).toHaveLength(schemas.length);
     for (const [at, schema] of schemas.entries()) {
@@ -435,7 +448,7 @@ describe('API の形', () => {
     }
   });
 
-  it.each([null, '', {}, { enabled: true }, { enabled: true, household: {} }, { keyPair: 1 }])(
+  it.each([null, '', {}, { enabled: true }, { enabled: true, households: [{}] }, { keyPair: 1 }])(
     '形の違う応答は trouble: %j',
     async (body) => {
       const answer = () => Promise.resolve(body);
@@ -444,7 +457,12 @@ describe('API の形', () => {
         ENCODING,
       );
       const trouble = householdError('unexpected_response').code;
-      for (const call of [api.get(0), api.keyPair(), api.openInvite(new Uint8Array(32))]) {
+      for (const call of [
+        api.list(),
+        api.events('id', 0),
+        api.keyPair(),
+        api.openInvite(new Uint8Array(32)),
+      ]) {
         await expect(call).rejects.toMatchObject({ code: trouble });
       }
     },

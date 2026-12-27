@@ -4,7 +4,7 @@ import type { RecordingServer } from '../room/support/server.ts';
 import type { cryptoPage } from './support/page.ts';
 import { startCryptoPage } from './support/serve.ts';
 
-// 家族の鍵の操作。鍵の組の書き出し方と読み方は、ブラウザごとに作りが違う
+// 共有の保管庫の鍵の操作。鍵の組の書き出し方と読み方は、ブラウザごとに作りが違う
 
 declare global {
   interface Window {

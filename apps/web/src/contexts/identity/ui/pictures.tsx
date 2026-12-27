@@ -42,13 +42,6 @@ const ICONS = {
     </>
   ),
   trash: <path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" />,
-  household: (
-    <>
-      <circle cx="9" cy="8" r="3" />
-      <circle cx="17" cy="10" r="2" />
-      <path d="M3 19c0-4 3-6 6-6s6 2 6 6M17 14c2 0 4 2 4 5" />
-    </>
-  ),
   agent: (
     <>
       <path d="M5 6h14v10h-7l-4 4v-4H5z" />

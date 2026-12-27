@@ -370,14 +370,13 @@ test('「更新した」を開いている間に金額が変わったら、新�
   await expect(page.locator('.payment .figures')).toContainText('毎月 15,000円');
 });
 
-test('家族の保管庫があれば、入れる所を選べ、次もそこを選んでおく', async ({ page }) => {
+test('共有の保管庫があれば、入れる所を選べ、次もそこを選んでおく', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { recoveryKey } = await signUp(page, 'e2e-121@example.com');
   await tab(page, '設定').click();
-  await page.getByRole('link', { name: /^家族/ }).click();
-  await button(page, '家族を作る').click();
-  await fill(page, { 家族の名前: 'みどり家', あなたの名前: 'あおい' });
-  await button(page, '家族を作る').click();
+  await page.getByRole('link', { name: '作る', exact: true }).click();
+  await fill(page, { 保管庫の名前: 'みどり家', あなたの名前: 'あおい' });
+  await button(page, '作る').click();
   await button(page, '復旧キーで開く').click();
   await fill(page, { 復旧キー: recoveryKey });
   await button(page, '開く').click();
@@ -387,12 +386,12 @@ test('家族の保管庫があれば、入れる所を選べ、次もそこを�
   await startNew(page, '車');
   await expect(page.getByLabel('自分だけ')).toBeChecked();
   await fill(page, { 名前: 'うちの車' });
-  await page.getByLabel('家族と共有').check();
+  await page.getByLabel('共有の保管庫').check();
   await look(page, '40-vaults');
   await pressReady(page, '保存する');
   await expect(title(page, 'うちの車')).toBeVisible();
   await sent(page);
   await toList(page);
   await startNew(page, '家');
-  await expect(page.getByLabel('家族と共有')).toBeChecked();
+  await expect(page.getByLabel('共有の保管庫')).toBeChecked();
 });

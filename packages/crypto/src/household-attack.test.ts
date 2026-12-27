@@ -69,7 +69,7 @@ const handoverContext: HandoverContext = {
 const memberContext = { account: 'account-member', target: 'vault-1', version: 1 };
 
 describe('取り違え', () => {
-  it('家族の VK の包みは、ほかの種類の包みの鍵で開かない。逆も同じ', async () => {
+  it('共有の VK の包みは、ほかの種類の包みの鍵で開かない。逆も同じ', async () => {
     const pairs = await knownKeyPairs();
     const memberKey = await memberKeyFrom(pairs.manager.publicKey, pairs.member);
     const others = [
@@ -130,7 +130,7 @@ describe('取り違え', () => {
     },
   );
 
-  it('引き継いだ後は、前の管理者の包みと新しい管理者の包みを取り違えない', async () => {
+  it('引き継いだ後は、前のオーナーの包みと新しいオーナーの包みを取り違えない', async () => {
     const pairs = await knownKeyPairs();
     const next = await createExchangeKeyPair(
       await exchangeWrappingKeyFromAccountKey(accountKey()),
@@ -234,6 +234,7 @@ describe('渡したバイト列を、待つ間に書き換える', () => {
     const pendingInvite = sealInvite(invite, inviteContext, {
       household: 'みどり家',
       manager: { account: member.account, publicKey: forInvite, name: 'あおい', term: 1 },
+      role: 'edit',
     });
     forInvite.fill(0);
     const forNotes = copy();

@@ -2,6 +2,7 @@ import {
   HOUSEHOLD_INVITE_LIFETIME,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
+  MAX_JOINED_HOUSEHOLDS,
   type MemberRole,
 } from '@torisetsu/domain/household';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
@@ -36,7 +37,7 @@ const membersOf = (vaultId: SQL) =>
 export function inviteStore(
   d1: D1Database,
   access: HouseholdAccess,
-  { weightPerDay, maxJoined }: HouseholdSettings,
+  { weightPerDay }: HouseholdSettings,
 ): InviteStore {
   const db = drizzle(d1);
 
@@ -122,6 +123,7 @@ export function inviteStore(
           .select({
             id: sql<string>`invite.id`,
             householdId: sql<string>`${vaultId}`,
+            managerId: sql<string>`(SELECT host.manager_id FROM households AS host WHERE host.vault_id = ${vaultId})`,
             keyVersion: sql<number>`invite.key_version`,
             content: sql<string>`invite.content`,
             role: sql<MemberRole>`invite.role`,
@@ -148,7 +150,7 @@ export function inviteStore(
         sql`EXISTS (SELECT 1 FROM household_invites AS invite WHERE invite.id = ${inviteId} AND ${alive(lookup, now)} AND ${condition})`;
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
-        ['too-many-households', sql`${joinedBy(accountId)} < ${maxJoined}`],
+        ['too-many-households', sql`${joinedBy(accountId)} < ${MAX_JOINED_HOUSEHOLDS}`],
         ['not-found', found(sql`1`)],
         ['already-in-household', sql`NOT ${found(memberOf(accountId, sql`invite.vault_id`))}`],
         [
@@ -207,7 +209,7 @@ export function inviteStore(
         // もう入っている・入れる数に達した・使えないアカウントになった、のどれなのかは、オーナーに伝えない
         [
           'not-found',
-          sql`${access.accountAttached(applicant)} AND NOT ${memberOf(applicant, vaultId)} AND ${joinedBy(applicant)} < ${maxJoined}`,
+          sql`${access.accountAttached(applicant)} AND NOT ${memberOf(applicant, vaultId)} AND ${joinedBy(applicant)} < ${MAX_JOINED_HOUSEHOLDS}`,
         ],
         ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],

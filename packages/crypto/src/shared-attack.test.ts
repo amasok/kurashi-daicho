@@ -154,10 +154,8 @@ describe('リンクの招待の権限', () => {
     expect(await openInvite(key, context, sealed)).toEqual({ ...invite, role });
   });
 
-  it('権限のない前の招待には、権限を付けて返さない', async () => {
-    const key = await inviteKey();
-    const opened = await openInvite(key, context, await sealInvite(key, context, invite));
-    expect(opened).not.toHaveProperty('role');
+  it('権限のない招待は、作らない', async () => {
+    await expect(sealInvite(await inviteKey(), context, invite as never)).rejects.toThrow(INVALID);
   });
 
   it.each([null, '', 'manager', 'VIEW', 1, true, ['edit'], {}])(

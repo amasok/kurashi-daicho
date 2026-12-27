@@ -9,7 +9,7 @@ import {
 import { expect, it } from 'vitest';
 import { type VaultKeyWrap, withPersonalVaultKey } from '../src/contexts/vault/index.ts';
 
-it('家族の保管庫の包みが混じっていても、自分だけの保管庫の鍵を貸す', async () => {
+it('共有の保管庫の包みが混じっていても、自分だけの保管庫の鍵を貸す', async () => {
   const accountKey = crypto.getRandomValues(new Uint8Array(32)) as AccountKey;
   const wrap = async (kind: VaultKeyWrap['kind'], key: VaultKey): Promise<VaultKeyWrap> => {
     const id = crypto.randomUUID();

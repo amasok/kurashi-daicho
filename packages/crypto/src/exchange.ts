@@ -19,7 +19,7 @@ declare const checked: unique symbol;
 /** 本人の鍵の組の公開鍵 (圧縮しない点の 65 バイト)。端末の署名の公開鍵とは別のもの */
 export type ExchangePublicKey = Bytes & { readonly [checked]: 'exchange-public-key' };
 
-/** 本人の鍵の組。家族の鍵を受け渡しする相手との「2 人だけの鍵」を作る */
+/** 本人の鍵の組。共有の保管庫の鍵を受け渡しする相手との「2 人だけの鍵」を作る */
 export interface ExchangeKeyPair {
   /** 取り出せない ECDH の鍵。このまま IndexedDB に置ける */
   readonly privateKey: CryptoKey;
@@ -87,7 +87,7 @@ export async function openExchangeKeyPair(
   }
 }
 
-/** 管理者が、相手に渡す家族の VK を包む鍵 */
+/** オーナーが、相手に渡す共有の VK を包む鍵 */
 export function memberKeyFor(
   manager: ExchangeKeyPair,
   recipient: ExchangePublicKey,
@@ -95,7 +95,7 @@ export function memberKeyFor(
   return withShared(manager, recipient, 'sender', memberKeyFromShared);
 }
 
-/** 管理者から届いた、家族の VK の包みを開く鍵。公開鍵は、控えにある確かめたものを渡す */
+/** オーナーから届いた、共有の VK の包みを開く鍵。公開鍵は、控えにある確かめたものを渡す */
 export function memberKeyFrom(
   manager: ExchangePublicKey,
   recipient: ExchangeKeyPair,
@@ -103,7 +103,7 @@ export function memberKeyFrom(
   return withShared(recipient, manager, 'recipient', memberKeyFromShared);
 }
 
-/** いまの管理者が、相手への引き継ぎの伝言を暗号化する鍵 */
+/** いまのオーナーが、相手への引き継ぎの伝言を暗号化する鍵 */
 export function handoverKeyFor(
   manager: ExchangeKeyPair,
   recipient: ExchangePublicKey,
@@ -111,7 +111,7 @@ export function handoverKeyFor(
   return withShared(manager, recipient, 'sender', handoverKeyFromShared);
 }
 
-/** いまの管理者から届いた、引き継ぎの伝言を開く鍵。公開鍵は、控えにある確かめたものを渡す */
+/** いまのオーナーから届いた、引き継ぎの伝言を開く鍵。公開鍵は、控えにある確かめたものを渡す */
 export function handoverKeyFrom(
   manager: ExchangePublicKey,
   recipient: ExchangeKeyPair,

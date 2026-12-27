@@ -126,7 +126,7 @@ describe('公開鍵', () => {
 });
 
 describe('2 人だけの鍵', () => {
-  it('管理者が包んだ VK を、相手だけが開ける', async () => {
+  it('オーナーが包んだ VK を、相手だけが開ける', async () => {
     const { manager, member } = await knownKeyPairs();
     const { keyPair: outsider } = await create();
     const wrapped = await wrapSecret(
@@ -141,7 +141,7 @@ describe('2 人だけの鍵', () => {
     ).rejects.toThrow('decryption-failed');
   });
 
-  it('ほかの人が作った包みを、管理者からのものとして開かない', async () => {
+  it('ほかの人が作った包みを、オーナーからのものとして開かない', async () => {
     const { manager, member } = await knownKeyPairs();
     const { keyPair: outsider } = await create();
     const forged = await wrapSecret(

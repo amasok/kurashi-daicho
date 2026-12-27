@@ -1,9 +1,6 @@
-import { MAX_JOINED_HOUSEHOLDS } from '@torisetsu/domain/household';
 import type { HouseholdDependencies } from '../../contexts/household/application/ports.ts';
-import type { HouseholdSettings } from '../../contexts/household/infrastructure/conditions.ts';
 import { householdStore } from '../../contexts/household/infrastructure/household-store.ts';
 import { inviteStore } from '../../contexts/household/infrastructure/invite-store.ts';
-import { singleHouseholdReader } from '../../contexts/household/infrastructure/single-household.ts';
 import {
   accountAttached,
   authKeyMatches,
@@ -16,7 +13,7 @@ import {
   addMemberWrap,
   keyVersionOf,
   keyWrapOf,
-  putPersonalWrap,
+  putSharedWrap,
   removeMemberWrap,
   vaultExists,
 } from '../../contexts/vault/infrastructure/vault-store.ts';
@@ -36,22 +33,14 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     keyWrapOf,
     addHouseholdVault,
     addMemberWrap,
-    putPersonalWrap,
+    putSharedWrap,
     removeMemberWrap,
     latestChange,
     productsIn,
   };
-  const connect = (settings: Omit<HouseholdSettings, 'weightPerDay'>) => ({
-    households: householdStore(env.DB, access, { ...settings, weightPerDay }),
-    invites: inviteStore(env.DB, access, { ...settings, weightPerDay }),
-  });
   return {
-    ...connect({ maxJoined: MAX_JOINED_HOUSEHOLDS, ownWrap: 'shared' }),
-    // 1 つ前の画面は、1 人 1 つまでで、包みは `account` に置く
-    single: {
-      ...connect({ maxJoined: 1, ownWrap: 'account' }),
-      reader: singleHouseholdReader(env.DB, access),
-    },
+    households: householdStore(env.DB, access, { weightPerDay }),
+    invites: inviteStore(env.DB, access, { weightPerDay }),
     enabled,
     now,
   };
