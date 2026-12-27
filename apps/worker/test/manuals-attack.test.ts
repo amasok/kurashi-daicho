@@ -223,6 +223,30 @@ describe('応答の境目', () => {
     expect(logged()).toBe('[]');
   });
 
+  it('受け取る側が 1 バイトも読まずに切っても、取得元を止める', async () => {
+    const { browser } = await setUp();
+    let cancelled: () => void = () => undefined;
+    const stopped = new Promise<void>((resolve) => (cancelled = resolve));
+    serveSites({
+      [PDF_URL]: () =>
+        lengthy(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              controller.enqueue(pdfOf(1000));
+            },
+            cancel: () => {
+              cancelled();
+            },
+          }),
+          MAX,
+        ),
+    });
+    const response = await browser.post(MANUALS, { url: PDF_URL });
+    await response.body?.cancel();
+    await stopped;
+    expect(logged()).toBe('[]');
+  });
+
   it('途中で取得元が失敗しても、理由を外に出さない', async () => {
     const { browser } = await setUp();
     let pulls = 0;
@@ -313,7 +337,8 @@ describe('manualUrl と update_product', () => {
     const requests = serveSites({ [PDF_URL]: serve(pdfOf(100)) });
     const manualUrl = '  HTTPS://Manuals.Example.com:443/kt-1.pdf ';
     expect((await update(agent, { id, version: 1, manualUrl })).updated).toBe(true);
-    const again = await update(agent, { id, version: 1, manualUrl: PDF_URL });
+    // いまの版で、同じ書き方のまま呼び直す
+    const again = await update(agent, { id, version: 2, manualUrl });
     expect([again.updated, again.manualProblem]).toEqual([false, undefined]);
     expect(requests).toHaveLength(1);
     expect((await openRecord(account, id)).manual?.url).toBe(PDF_URL);

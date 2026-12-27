@@ -179,6 +179,31 @@ describe('送れないうちに、ほかで決まった', () => {
     expectNoStrays(library);
   });
 
+  it('この端末で消した製品を、別の端末が取ってきていても、戻すかを聞かない', async () => {
+    server.fail('manual', 'daily-limit');
+    const library = await device.open(hanako);
+    server.fail('put');
+    expect(await library.remove(only(library))).toBeNull();
+    await device.idle();
+    await flush(await other.open(hanako));
+    await reconnect(library);
+    const { product, waiting } = only(library);
+    expect(waiting).toBeNull();
+    expect(product.deletedAt).toBeDefined();
+  });
+
+  it('送れていない編集があっても、説明書は取ってくる', async () => {
+    server.fail('manual', 'trouble');
+    const library = await device.open(hanako);
+    for (let tries = 0; tries < 5; tries += 1) server.fail('put');
+    await library.edit(ID).save(input({ name: '台所のケトル' }));
+    await device.idle();
+    server.time += 60_000;
+    await device.retry();
+    expect(only(library).product.documents.map(({ id }) => id)).toEqual([DOCUMENT]);
+    expect(only(library).product.name).toBe('台所のケトル');
+  });
+
   it('別の端末が製品を消していたら、戻すかを聞かずに消える', async () => {
     const library = await fetchedButUnsent();
     await server.write(hanako, ID, 2, JSON.stringify({ ...KETTLE, deletedAt: AT + 1 }));
@@ -317,7 +342,9 @@ describe('端末の編集と、重なりの画面', () => {
     expect(product.documents).toEqual([]);
     expect(product.links).toMatchObject([link]);
     expect(product).not.toHaveProperty('manual');
-    expectNoStrays(library);
+    // 登録した分は、その場で取り消し、端末にも残さない
+    expect(server.files.size).toBe(0);
+    expect(device.store.files.size).toBe(0);
   });
 
   it.each(['mine', 'theirs'] as const)(
