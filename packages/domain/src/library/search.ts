@@ -4,11 +4,19 @@ import type { NewerProduct, Product } from './product.ts';
 const TO_KATAKANA = 0x60;
 
 /** 探すときに比べる形にする。製品 1 つにつき 1 度だけ作り、メモリだけに置く */
-export function searchKeys({ name, maker, model }: Product | NewerProduct): string[] {
-  return [name, maker, model].flatMap((text) => (text === undefined ? [] : [fold(text)]));
+export function searchKeys({
+  name,
+  nickname,
+  maker,
+  model,
+  note,
+}: Product | NewerProduct): string[] {
+  return [name, nickname, maker, model, note].flatMap((text) =>
+    text === undefined ? [] : [fold(text)],
+  );
 }
 
-/** 空白で区切った言葉が、すべて名前・メーカー・型番のどこかに入っているか */
+/** 空白で区切った言葉が、すべて名前・呼び名・メーカー・型番・メモのどこかに入っているか */
 export function matchesSearch(keys: readonly string[], query: string): boolean {
   return query
     .split(/\s+/u)

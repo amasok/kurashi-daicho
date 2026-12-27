@@ -1,10 +1,18 @@
 import { type ReactNode, useEffect, useRef } from 'react';
-import type { ListItem } from '../application/lists.ts';
-import type { LibraryState } from '../application/state.ts';
+import { groupByPurchase, type ListItem } from '../application/lists.ts';
+import type { ListOrder } from '../application/ports.ts';
+import { isDisposed, type LibraryState } from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, type Delivery, productTitle } from './messages.ts';
-import { type Navigation, productPath } from './navigation.ts';
-import { Heading, Stamp } from './parts.tsx';
+import {
+  calledName,
+  dateText,
+  type Delivery,
+  modelTitle,
+  ORDER_NAMES,
+  productTitle,
+} from './messages.ts';
+import { DISPOSED_PATH, type Navigation, productPath } from './navigation.ts';
+import { BackBar, Heading, Stamp } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { WaitingMark } from './waiting.tsx';
 
@@ -16,12 +24,16 @@ export function ListPane({
   writable,
   delivery,
   items,
+  disposed,
   selected,
   bars,
   online,
   notice,
 }: ScreenProps & {
+  /** 期限が近い順 */
   items: readonly ListItem[];
+  /** 手放したものの数 */
+  disposed: number;
   /** 横に開いている製品 */
   selected: string | null;
   bars: ReactNode;
@@ -39,7 +51,7 @@ export function ListPane({
     <>
       <header className="list-header">
         <span className="brand">トリセツ</span>
-        {items.length > 0 && (
+        {items.length + disposed > 0 && (
           <Link to="/search" className="icon-link" aria-label="さがす">
             <Icon name="search" size={26} />
           </Link>
@@ -98,8 +110,89 @@ export function ListPane({
             <p className="aside">名前だけでも登録できます。型番や保証は、あとから足せます。</p>
           </>
         ) : (
-          <Items items={items} selected={selected} delivery={delivery} Link={Link} />
+          <>
+            <Orders
+              order={state.order}
+              onChoose={(order) => {
+                library.arrange(order);
+              }}
+            />
+            {state.order === 'deadline' ? (
+              <Items items={items} selected={selected} delivery={delivery} Link={Link} />
+            ) : (
+              groupByPurchase(items).map(({ year, items: bought }) => (
+                <section key={year} className="year">
+                  <h2>
+                    {year === null ? '購入日なし' : `${String(year)}年`}{' '}
+                    <span>{bought.length} 件</span>
+                  </h2>
+                  <Items items={bought} selected={selected} delivery={delivery} Link={Link} />
+                </section>
+              ))
+            )}
+          </>
         )}
+        {disposed > 0 && (
+          <Link to={DISPOSED_PATH} className="more">
+            手放したもの {disposed} 件
+            <Icon name="forward" size={20} />
+          </Link>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Orders({ order, onChoose }: { order: ListOrder; onChoose: (order: ListOrder) => void }) {
+  return (
+    <fieldset className="orders">
+      <legend className="visually-hidden">並び</legend>
+      {(['deadline', 'purchase'] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={option === order}
+          onClick={() => {
+            onChoose(option);
+          }}
+        >
+          {ORDER_NAMES[option]}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** 手放したもの。いつでも、製品の画面から一覧に戻せる */
+export function DisposedPane({
+  items,
+  complete,
+  selected,
+  delivery,
+  navigation,
+  bars,
+}: {
+  items: readonly ListItem[];
+  /** 受け取り終わった */
+  complete: boolean;
+  selected: string | null;
+  delivery: Delivery;
+  navigation: Navigation;
+  bars: ReactNode;
+}) {
+  return (
+    <>
+      <BackBar
+        title={<Heading>手放したもの</Heading>}
+        onBack={() => {
+          navigation.goBack('/');
+        }}
+      />
+      {bars}
+      <div className="list">
+        <p className="aside">消えることはありません。製品を開くと、一覧に戻せます。</p>
+        {items.length === 0 && complete && <p className="note">いまは何もありません。</p>}
+        <Items items={items} selected={selected} delivery={delivery} Link={navigation.Link} />
       </div>
     </>
   );
@@ -162,7 +255,7 @@ export function SearchPane({
           {asked && settled && `${String(found.length)} 件`}
         </p>
         <Items items={found} selected={selected} delivery={delivery} Link={navigation.Link} />
-        <p className="aside">見つからないときは、型番の一部でもさがせます。</p>
+        <p className="aside">見つからないときは、型番やメモの一部でもさがせます。</p>
       </div>
     </>
   );
@@ -181,15 +274,21 @@ function Items({
 }) {
   return (
     <ul className="items">
-      {items.map(({ entry: { id, product, waiting }, warranty }) => (
+      {items.map(({ entry, entry: { id, product, waiting }, warranty }) => (
         <li key={id}>
           <Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
             <ProductPicture name={product.name} width={58} />
             <span className="item-text">
               <strong>{productTitle(product)}</strong>
               <span>
-                {product.maker ?? (product.purchasedOn && `${dateText(product.purchasedOn)}購入`)}
+                {product.nickname !== undefined
+                  ? modelTitle(product)
+                  : (product.maker ??
+                    (product.purchasedOn && `${dateText(product.purchasedOn)}購入`))}
               </span>
+              {isDisposed(entry) && product.disposedOn && (
+                <span className="disposed">{dateText(product.disposedOn)}に手放した</span>
+              )}
               {warranty && (
                 <span data-phase={warranty.phase}>
                   {warranty.phase === 'expired'
@@ -214,7 +313,7 @@ export function Soon({ item: { entry, warranty } }: { item: ListItem }) {
       <ProductPicture name={entry.product.name} width={76} />
       <span className="item-text">
         <strong>
-          {entry.product.name}の保証が
+          {calledName(entry.product)}の保証が
           <br />
           もうすぐ切れます
         </strong>

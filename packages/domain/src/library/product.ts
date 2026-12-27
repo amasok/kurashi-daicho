@@ -9,6 +9,13 @@ export const MAX_FILES = 40;
 /** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
 export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
 
+/** 名前・メーカー・型番・呼び名の長さの上限 */
+export const MAX_TEXT_LENGTH = 100;
+/** メモの長さの上限 */
+export const MAX_NOTE_LENGTH = 2000;
+/** 購入価格の上限 (円) */
+export const MAX_PRICE = 999_999_999;
+
 export type WarrantyType = 'maker' | 'extended';
 export type DocumentType = 'manual' | 'warranty' | 'receipt' | 'other';
 export type FileType = 'pdf' | 'jpeg';
@@ -50,9 +57,17 @@ export interface ProductDocument {
 export interface Product {
   readonly format: typeof PRODUCT_FORMAT;
   readonly name: string;
+  /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
+  readonly nickname?: string;
   readonly maker?: string;
   readonly model?: string;
   readonly purchasedOn?: CalendarDate;
+  /** 購入価格。税込みの円 */
+  readonly price?: number;
+  /** 改行も入る */
+  readonly note?: string;
+  /** 手放した日。`deletedAt` とは違い、30 日たっても消えない */
+  readonly disposedOn?: CalendarDate;
   readonly warranties: readonly Warranty[];
   readonly documents: readonly ProductDocument[];
   /** 端末の時計での日時 (ミリ秒) */
@@ -72,7 +87,6 @@ export type ParsedProduct =
 type Fields = Readonly<Record<string, unknown>>;
 type Check = (value: unknown) => boolean;
 
-const MAX_TEXT_LENGTH = 100;
 const MAX_MONTHS = 1200;
 const MAX_FILE_SIZE = 30_000_000;
 const MAX_PAGES = 100_000;
@@ -111,11 +125,14 @@ const isId = matches(ID);
 const isTime = integer(0, MAX_TIME);
 const isDate: Check = (value) =>
   typeof value === 'string' && parseCalendarDate(value) !== undefined;
-const isText: Check = (value) =>
-  typeof value === 'string' &&
-  value.length <= MAX_TEXT_LENGTH &&
-  value.trim() !== '' &&
-  value.isWellFormed();
+const textWithin =
+  (length: number): Check =>
+  (value) =>
+    typeof value === 'string' &&
+    value.length <= length &&
+    value.trim() !== '' &&
+    value.isWellFormed();
+const isText = textWithin(MAX_TEXT_LENGTH);
 
 const FILE = {
   id: isId,
@@ -144,9 +161,13 @@ const DOCUMENT = {
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),
   name: isText,
+  nickname: optional(isText),
   maker: optional(isText),
   model: optional(isText),
   purchasedOn: optional(isDate),
+  price: optional(integer(0, MAX_PRICE)),
+  note: optional(textWithin(MAX_NOTE_LENGTH)),
+  disposedOn: optional(isDate),
   warranties: listOf(
     WARRANTY,
     ({ months, endsOn }) => (months === undefined) !== (endsOn === undefined),

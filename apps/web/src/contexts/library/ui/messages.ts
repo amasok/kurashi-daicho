@@ -1,5 +1,5 @@
 import type { CalendarDate, Conflict, Product, Side, Warranty } from '@torisetsu/domain/library';
-import type { RefusedCode } from '../application/ports.ts';
+import type { ListOrder, RefusedCode } from '../application/ports.ts';
 import type { Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
@@ -31,6 +31,16 @@ const PROBLEMS: Record<WriteProblem, string> = {
 
 export const problemText = (problem: WriteProblem): string => PROBLEMS[problem];
 
+/** 大きすぎて保存できないときは、どの欄を短くすればよいかも伝える */
+export const problemTextFor =
+  (product: Sized) =>
+  (problem: WriteProblem): string =>
+    problem === 'too-large' ? PROBLEMS[problem] + shorteningText(product) : PROBLEMS[problem];
+
+/** 日付の欄で選べる範囲。domain の CalendarDate と同じ */
+export const FIRST_DAY = '1900-01-01';
+export const LAST_DAY = '2999-12-31';
+
 /** 端末の時差で日がずれないように、文字列のまま直す */
 export function dateText(date: CalendarDate): string {
   const [year, month, day] = date.split('-').map(Number);
@@ -42,11 +52,22 @@ export const WARRANTY_NAMES: Record<Warranty['type'], string> = {
   extended: '延長保証',
 };
 
+export const priceText = (price: number): string => `${price.toLocaleString('ja-JP')}円`;
+
+export const ORDER_NAMES: Record<ListOrder, string> = {
+  deadline: '期限が近い順',
+  purchase: '買った順',
+};
+
 export const ITEM_NAMES = {
   name: '製品の名前',
+  nickname: '呼び名',
   maker: 'メーカー',
   model: '型番',
   purchasedOn: '購入日',
+  price: '購入価格',
+  note: 'メモ',
+  disposedOn: '手放した日',
 };
 export const CONFLICT_NAMES = { ...ITEM_NAMES, warranty: '保証', document: '書類' };
 
@@ -81,20 +102,39 @@ export function waitingText(waiting: Waiting, delivery: Delivery): string {
 }
 
 /** 脇に置いた理由と、どうすれば送れるか */
-const REFUSALS: Record<RefusedCode, string> = {
+const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
   'too-many-products':
     '登録できる数に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
   'storage-full':
     '保存できる量に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
   rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
-  'too-large': 'まとめた内容が多すぎて、送れませんでした。編集して短くしてください。',
 };
 
+interface Sized {
+  readonly note?: string;
+  readonly warranties: readonly object[];
+}
+
+/** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
+export function shorteningText({ note, warranties }: Sized): string {
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  // 保証が 1 つだけなら、減らしても足しにならない
+  const spare = warranties.length > 1 ? bytes(warranties) : 0;
+  if (!note && spare === 0) return '入れた内容を短くしてください。';
+  return note && bytes(note) >= spare
+    ? '「メモ」を短くしてください。'
+    : '「延長保証」を減らしてください。';
+}
+
 /** 消すときは、空きがあっても断られることがある */
-export const refusalText = (reason: RefusedCode, removing: boolean): string =>
-  removing && reason === 'storage-full'
-    ? '消した印を付ける場所がありません。設定の「消したもの」からほかの何かを完全に消すと、送れるようになります。'
+export function refusalText(reason: RefusedCode, removing: boolean, product: Sized): string {
+  if (removing && reason === 'storage-full') {
+    return '消した印を付ける場所がありません。設定の「消したもの」からほかの何かを完全に消すと、送れるようになります。';
+  }
+  return reason === 'too-large'
+    ? `まとめた内容が多すぎて、送れませんでした。編集して、${shorteningText(product)}`
     : REFUSALS[reason];
+}
 
 export function monthsText(months: number): string {
   const [years, rest] = [Math.floor(months / 12), months % 12];
@@ -129,6 +169,14 @@ export function sideText(conflict: Conflict, side: Side): string {
       const date = conflict[side];
       return date === undefined ? 'なし' : dateText(date as CalendarDate);
     }
+    case 'disposedOn': {
+      const date = conflict[side];
+      return date === undefined ? '手放していない' : `${dateText(date as CalendarDate)}に手放した`;
+    }
+    case 'price': {
+      const price = conflict[side];
+      return price === undefined ? 'なし' : priceText(price);
+    }
     default:
       return conflict[side] ?? 'なし';
   }
@@ -149,5 +197,14 @@ export function dateTimeText(time: number, now = new Date()): string {
   return `${date} ${clock}`;
 }
 
-export const productTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>
+/** 呼び名。なければ、製品の名前 */
+export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'>): string =>
+  nickname ?? name;
+
+/** 製品の名前と型番 */
+export const modelTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>
   model === undefined ? name : `${name} ${model}`;
+
+/** 一覧などで、1 つの製品を表す文 */
+export const productTitle = (product: Pick<Product, 'nickname' | 'name' | 'model'>): string =>
+  product.nickname ?? modelTitle(product);

@@ -6,7 +6,7 @@ import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount, ProductEntry } from '../src/contexts/library/index.ts';
 import { FakeDevice, FakeLibraryServer, flush, input, newAccount } from './support/library.ts';
 
-const FIELDS = ['name', 'maker', 'model'] as const;
+const FIELDS = ['name', 'nickname', 'maker', 'model', 'note'] as const;
 type Field = (typeof FIELDS)[number];
 
 /** 同じ種なら、同じ操作列になる */

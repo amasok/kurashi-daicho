@@ -373,7 +373,7 @@ describe('送る', () => {
     const library = await device.open(hanako);
     await add(library);
     const { id, product } = only(library);
-    const json = JSON.stringify({ ...product, note: 'あ'.repeat(10_600) });
+    const json = JSON.stringify({ ...product, 知らない項目: 'あ'.repeat(10_600) });
     await server.write(hanako, id, 2, json);
     await library.sync();
     expect(await edit(library, { name: '直した名前' })).toEqual({

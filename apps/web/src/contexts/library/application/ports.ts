@@ -147,6 +147,13 @@ export interface StoredChange {
   readonly remove: readonly string[];
 }
 
+/**
+ * 一覧の並び
+ * - `deadline`: 期限が近い順
+ * - `purchase`: 買った順
+ */
+export type ListOrder = 'deadline' | 'purchase';
+
 /** 端末に残っている送信待ち */
 export interface Unsent {
   readonly accountId: string;
@@ -181,6 +188,10 @@ export interface LibraryStore {
     ids: readonly string[] | 'all',
     change: (stored: StoredVault) => StoredChange | null,
   ): Promise<boolean>;
+  /** 選んだ一覧の並び。サーバーには送らない。控えと一緒に消える。なければ null */
+  order(accountId: string): Promise<ListOrder | null>;
+  /** 控えを置いていない人の分は、書かない */
+  keepOrder(accountId: string, order: ListOrder): Promise<void>;
   /** すべてのアカウントの送信待ち */
   unsent(): Promise<readonly Unsent[]>;
   /** 本人が捨てると決めた送信待ちを消す。見せた後に書き換わったものは残す */

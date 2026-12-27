@@ -1,11 +1,11 @@
 import { type ReactNode, useDeferredValue, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Library } from '../application/library.ts';
-import { listProducts, search } from '../application/lists.ts';
+import { listDisposed, listProducts, search } from '../application/lists.ts';
 import type { LibraryState } from '../application/state.ts';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
-import { ListPane, SearchPane } from './list.tsx';
-import type { Delivery } from './messages.ts';
+import { DisposedPane, ListPane, SearchPane } from './list.tsx';
+import { calledName, type Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
@@ -54,19 +54,21 @@ export function LibraryScreens({
   const wide = useWide();
   const today = useToday();
   const [query, setQuery] = useState('');
-  const [pane, setPane] = useState<'list' | 'search'>('list');
+  const [pane, setPane] = useState<'list' | 'search' | 'disposed'>('list');
   /** 一覧に戻ったときに伝えること。一覧から離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
+  const disposed = useMemo(() => listDisposed(state.entries), [state.entries]);
   // 数が多いときも、打つのを待たせない
   const searched = useDeferredValue(query);
   const found = useMemo(
-    () => (searched.trim() === '' ? [] : search(items, searched)),
-    [items, searched],
+    () => (searched.trim() === '' ? [] : search([...items, ...disposed], searched)),
+    [items, disposed, searched],
   );
   // 製品を開いている間は、その前に見ていたほうを横に残す
-  if ((route.screen === 'list' || route.screen === 'search') && route.screen !== pane) {
-    setPane(route.screen);
+  const { screen: shown } = route;
+  if ((shown === 'list' || shown === 'search' || shown === 'disposed') && shown !== pane) {
+    setPane(shown);
   }
   if (route.screen !== 'list' && notice !== null) setNotice(null);
 
@@ -109,10 +111,20 @@ export function LibraryScreens({
       <ListPane
         {...screen}
         items={items}
+        disposed={disposed.length}
         selected={selected}
         bars={bars}
         online={online}
         notice={notice}
+      />
+    ) : pane === 'disposed' ? (
+      <DisposedPane
+        items={disposed}
+        complete={state.complete}
+        selected={selected}
+        delivery={screen.delivery}
+        navigation={navigation}
+        bars={bars}
       />
     ) : (
       <SearchPane
@@ -137,7 +149,7 @@ export function LibraryScreens({
         onRemoved={({ product }) => {
           navigation.goTo('/', { replace: true });
           setNotice(
-            `「${product.name}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
+            `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
           );
         }}
       />

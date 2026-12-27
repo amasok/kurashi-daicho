@@ -1,5 +1,7 @@
 import {
   type CalendarDate,
+  MAX_NOTE_LENGTH,
+  MAX_PRICE,
   parseCalendarDate,
   parseProduct,
   type Product,
@@ -21,11 +23,17 @@ export interface WarrantyInput {
 /** 画面で入れるもの。どれも文字列のまま持つ */
 export interface ProductInput {
   readonly name: string;
+  readonly nickname: string;
   readonly maker: string;
   readonly model: string;
   readonly purchasedOn: string;
+  readonly price: string;
+  readonly note: string;
   readonly warranties: readonly WarrantyInput[];
 }
+
+/** 空にして保存したら、なくす項目 */
+const ENTERED = ['nickname', 'maker', 'model', 'purchasedOn', 'price', 'note'] as const;
 
 export const blankWarranty = (type: WarrantyType): WarrantyInput => ({
   id: crypto.randomUUID(),
@@ -49,9 +57,12 @@ export function toInput(product: Product | null): ProductInput {
   const maker = warranties.find(({ type }) => type === 'maker') ?? blankWarranty('maker');
   return {
     name: product?.name ?? '',
+    nickname: product?.nickname ?? '',
     maker: product?.maker ?? '',
     model: product?.model ?? '',
     purchasedOn: product?.purchasedOn ?? '',
+    price: product?.price === undefined ? '' : String(product.price),
+    note: product?.note ?? '',
     warranties: [maker, ...warranties.filter(({ id }) => id !== maker.id)],
   };
 }
@@ -63,6 +74,19 @@ export function toWarranty(input: WarrantyInput): Warranty | undefined {
   if (typeof input.term === 'number') return { ...from, months: input.term };
   const endsOn = input.term === 'date' ? parseCalendarDate(input.endsOn) : undefined;
   return endsOn && { ...from, endsOn };
+}
+
+/**
+ * 購入価格を読む。全角の数字、3 桁ごとのカンマ、「¥」「円」があってもよい。
+ * 「12,80」のように、数を打ち間違えていそうなものは読まない
+ * @returns 読めなければ undefined
+ */
+export function parsePrice(text: string): number | undefined {
+  // 日本語のキーボードでは、¥ が \ として入ることがある
+  const [, digits] =
+    /^[¥\\]?\s*(\d+|\d{1,3}(?:,\d{3})+)\s*円?$/.exec(text.normalize('NFKC').trim()) ?? [];
+  const price = Number(digits?.replaceAll(',', ''));
+  return price <= MAX_PRICE ? price : undefined;
 }
 
 /**
@@ -83,16 +107,26 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   }
   if (!isDateOrBlank(input.purchasedOn)) return null;
   const purchasedOn = parseCalendarDate(input.purchasedOn);
-  const [maker, model] = [input.maker.trim(), input.model.trim()];
+  const price = parsePrice(input.price);
+  if (price === undefined && input.price.trim() !== '') return null;
+  const [nickname, maker, model, note] = [
+    input.nickname.trim(),
+    input.maker.trim(),
+    input.model.trim(),
+    input.note.trim(),
+  ];
   const product: Product = {
     documents: [],
     // 消されていたものを直して保存するのは、戻すこと
-    ...(omit(base ?? undefined, 'maker', 'model', 'purchasedOn', 'deletedAt') as Partial<Product>),
+    ...(omit(base ?? undefined, ...ENTERED, 'deletedAt') as Partial<Product>),
     format: PRODUCT_FORMAT,
     name: input.name.trim(),
+    ...(nickname && { nickname }),
     ...(maker && { maker }),
     ...(model && { model }),
     ...(purchasedOn && { purchasedOn }),
+    ...(price !== undefined && { price }),
+    ...(note && { note }),
     warranties: [...warranties.values()],
     editedAt: now,
   };
@@ -100,9 +134,10 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
 }
 
 /** 決まりに合わない、はじめの項目。`id` は、保証のとき */
-export function firstMistake(
-  input: ProductInput,
-): { readonly item: 'name' | 'purchasedOn' | 'startsOn' | 'endsOn'; readonly id?: string } | null {
+export function firstMistake(input: ProductInput): {
+  readonly item: 'name' | 'purchasedOn' | 'startsOn' | 'endsOn' | 'price' | 'note';
+  readonly id?: string;
+} | null {
   if (input.name.trim() === '') return { item: 'name' };
   if (!isDateOrBlank(input.purchasedOn)) return { item: 'purchasedOn' };
   for (const warranty of input.warranties) {
@@ -110,6 +145,8 @@ export function firstMistake(
     if (!isDateOrBlank(warranty.startsOn)) return { item: 'startsOn', id: warranty.id };
     if (!toWarranty(warranty)) return { item: 'endsOn', id: warranty.id };
   }
+  if (input.price.trim() !== '' && parsePrice(input.price) === undefined) return { item: 'price' };
+  if (input.note.trim().length > MAX_NOTE_LENGTH) return { item: 'note' };
   return null;
 }
 

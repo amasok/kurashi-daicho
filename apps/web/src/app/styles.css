@@ -254,6 +254,11 @@ footer.version {
   color: var(--quiet);
 }
 
+.text a,
+.aside a {
+  color: inherit;
+}
+
 .centered {
   text-align: center;
 }
@@ -910,6 +915,58 @@ footer.version {
   text-decoration: none;
 }
 
+/* 一覧の並び */
+
+.orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.orders button {
+  min-height: 44px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 22px;
+  cursor: pointer;
+}
+
+.orders [aria-pressed='true'] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.year h2 span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.more {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 700;
+  color: inherit;
+  text-underline-offset: 4px;
+}
+
+.items .item-text .disposed {
+  font-weight: 700;
+}
+
 /* 重なった所の、残すほうを選ぶ */
 
 .overlap-heading {
@@ -972,6 +1029,10 @@ footer.version {
 .option strong {
   font-size: 20px;
   line-height: 1.4;
+}
+
+.option strong.written {
+  font-size: 15px;
 }
 
 .deleted > li {
@@ -1081,6 +1142,22 @@ footer.version {
   margin: 0;
   font-size: 15px;
   line-height: 1.7;
+}
+
+/* 本人が書いた文。改行をそのまま出す */
+.written {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.stack[hidden] {
+  display: none;
+}
+
+.note-field textarea {
+  font-size: 16px;
+  font-weight: 400;
+  resize: vertical;
 }
 
 .name-field {

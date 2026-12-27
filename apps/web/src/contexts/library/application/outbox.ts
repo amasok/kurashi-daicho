@@ -1,4 +1,5 @@
 import {
+  type CalendarDate,
   type Conflict,
   type MergeResult,
   mergeProducts,
@@ -100,6 +101,17 @@ export function withDeletion(product: Product, deletedAt: number | null): Produc
   const marked = { ...product };
   delete marked.deletedAt;
   return deletedAt === null ? marked : { ...marked, deletedAt };
+}
+
+/** 手放した日だけを変える */
+export function withDisposal(
+  product: Product,
+  disposedOn: CalendarDate | null,
+  editedAt: number,
+): Product {
+  const marked = { ...product, editedAt };
+  delete marked.disposedOn;
+  return disposedOn === null ? marked : { ...marked, disposedOn };
 }
 
 /** サーバーの、いまの記録を元にする */

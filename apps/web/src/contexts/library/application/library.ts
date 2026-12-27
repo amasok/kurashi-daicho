@@ -1,4 +1,4 @@
-import { DELETED_LIFETIME, type Product } from '@torisetsu/domain/library';
+import { type CalendarDate, DELETED_LIFETIME, type Product } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
 import { toEntry } from './entry.ts';
@@ -14,9 +14,10 @@ import {
   refuse,
   rewrite,
   withDeletion,
+  withDisposal,
   withoutPending,
 } from './outbox.ts';
-import { LibraryError, type LibraryErrorCode, type LibraryPorts } from './ports.ts';
+import { LibraryError, type LibraryErrorCode, type LibraryPorts, type ListOrder } from './ports.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
 import { sendPending } from './sender.ts';
@@ -201,6 +202,9 @@ export function createLibrary(ports: LibraryPorts) {
       if (account.remembered) failed();
       return false;
     });
+    const ordered = account.remembered
+      ? store.order(account.accountId).catch(() => null)
+      : Promise.resolve(null);
     const shelves = await Promise.all(
       account.vaults.map(async (vault) => {
         const shelf = createShelf(
@@ -230,10 +234,11 @@ export function createLibrary(ports: LibraryPorts) {
         return shelf;
       }),
     );
+    const order = (await ordered) ?? state.order;
     if (mine !== opened) return;
     mine.shelves = shelves;
     mine.carried = [];
-    show(mine, { status: 'open' });
+    show(mine, { status: 'open', order });
   }
 
   /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
@@ -574,6 +579,33 @@ export function createLibrary(ports: LibraryPorts) {
         id !== undefined && start ? { id, start } : null,
       );
     },
+
+    /** 一覧の並びを選ぶ。覚えた端末にだけ残す */
+    arrange(order: ListOrder): void {
+      if (!opened) return;
+      const { accountId, remembered } = opened.account;
+      update({ order });
+      // 残せなくても、画面を閉じるまではこの並びで使える
+      if (remembered) void store.keepOrder(accountId, order).catch(() => undefined);
+    },
+
+    /**
+     * 手放した日を付けて、「手放したもの」に移す。ほかの項目は変えない
+     * @param disposedOn null なら、一覧に戻す
+     */
+    dispose: (
+      { id }: ProductEntry,
+      disposedOn: CalendarDate | null,
+    ): Promise<WriteProblem | null> =>
+      change(id, async (shown, _shelved, { vault }) => {
+        const latest = editable(latestOf(shown));
+        if (!latest || shown.unread) return 'locked';
+        // 見ている間に、ほかで消していた
+        if (latest.deletedAt !== undefined) return 'changed';
+        const product = withDisposal(latest, disposedOn, now());
+        const queued = await enqueue(vault, shown, product);
+        return isTooLargeToSave(queued, product) ? 'too-large' : { put: [queued] };
+      }),
 
     /** 「消したもの」に移す。まだ送っていない編集は、混ぜずに捨てる */
     remove: ({ id }: ProductEntry): Promise<WriteProblem | null> =>

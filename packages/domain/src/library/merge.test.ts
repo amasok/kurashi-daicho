@@ -101,6 +101,47 @@ describe('両方が別の値にした', () => {
     );
   });
 
+  it('呼び名・購入価格・メモ・手放した日も、項目ごとに選んでもらう', () => {
+    const mine = {
+      nickname: '寝室のエアコン',
+      price: 0,
+      note: '1 行目\n2 行目',
+      disposedOn: date('2026-12-26'),
+    };
+    const theirs = {
+      nickname: '居間のエアコン',
+      price: 12_800,
+      note: '1 行目',
+      disposedOn: date('2026-12-27'),
+    };
+    const items = ['nickname', 'price', 'note', 'disposedOn'] as const;
+    expect(merge(mine, theirs)).toEqual({
+      status: 'conflicted',
+      conflicts: items.map((item) => ({
+        key: item,
+        item,
+        mine: mine[item],
+        theirs: theirs[item],
+      })),
+    });
+    const choices = { nickname: 'mine', price: 'theirs', note: 'theirs', disposedOn: 'mine' };
+    expect(merge(mine, theirs, choices as Record<string, Side>)).toEqual(
+      merged({ ...mine, price: 12_800, note: '1 行目' }),
+    );
+  });
+
+  it('片方が手放し、もう片方が別の項目を直したら、両方を残す', () => {
+    const disposed = { disposedOn: date('2026-12-27') };
+    const edited = { note: '譲る相手が決まった', price: 100 };
+    expect(merge(disposed, edited)).toEqual(merged({ ...disposed, ...edited }));
+    expect(merge(edited, disposed)).toEqual(merged({ ...disposed, ...edited }));
+    // 一覧に戻したことも、1 つの変更になる
+    const from = { ...base, ...disposed };
+    expect(
+      mergeProducts({ base: from, mine: base, theirs: { ...from, note: '直したメモ' } }),
+    ).toEqual({ status: 'merged', product: { ...base, note: '直したメモ' } });
+  });
+
   it('同じ保証と、同じ書類の変更は、丸ごと選ぶ', () => {
     const [mineWarranty, theirWarranty] = [
       { ...warranty, months: 24 },
