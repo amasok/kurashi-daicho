@@ -261,6 +261,8 @@ test('応答が届かなくても、同じ内容で送り直す。オフライ�
   expect(bodies).toHaveLength(2);
   expect(bodies[1]).toBe(bodies[0]);
 
+  // 受け取り終えてから切る。切った後では、もう受け取れない
+  await expect(page.getByRole('heading', { name: HOME })).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText('オフラインなので、招くことも')).toBeVisible();
   // 前に見たものは、出し続ける
