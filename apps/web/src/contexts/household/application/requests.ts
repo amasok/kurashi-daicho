@@ -28,6 +28,7 @@ import {
   type Approval,
   type FoundInvite,
   HouseholdError,
+  type NewEvent,
   type NewHousehold,
   type NewInvite,
   type NewRequest,

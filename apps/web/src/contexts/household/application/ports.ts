@@ -234,6 +234,20 @@ export interface EndedHousehold {
   readonly reason: EndReason | null;
 }
 
+export interface PreviousKey {
+  readonly keyVersion: number;
+  readonly previousVersion: number;
+  readonly key: Bytes;
+}
+
+/** もう入っていない保管庫 */
+export interface EndedHousehold {
+  readonly id: string;
+  readonly endedAt: number;
+  /** 知らない理由なら null */
+  readonly reason: EndReason | null;
+}
+
 export interface NewHousehold {
   readonly id: string;
   readonly keyWrap: Bytes;
@@ -317,6 +331,32 @@ export interface Removal {
   }[];
   readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
   readonly roster: NewRoster;
+}
+
+export interface NewEvent {
+  readonly id: string;
+  readonly content: Bytes;
+}
+export interface KeyedEvent extends NewEvent {
+  readonly keyVersion: number;
+}
+
+/** 人を外し、保管庫の鍵を入れ替える */
+export interface Removal {
+  readonly keyVersion: number;
+  readonly nextKeyVersion: number;
+  readonly keyWrap: Bytes;
+  readonly previousKey: Bytes;
+  readonly name: Versioned;
+  readonly memberName: Versioned;
+  readonly notes: Versioned;
+  /** 残る人のすべて。自分は入れない */
+  readonly members: readonly {
+    readonly accountId: string;
+    readonly keyWrap: Bytes;
+    readonly memberName: Versioned;
+  }[];
+  readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
 }
 
 /** 包み直した鍵と、書き直した控え */

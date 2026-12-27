@@ -249,6 +249,13 @@ export interface PreviousKey {
   readonly key: string;
 }
 
+/** `keyVersion` の鍵で暗号化した、`previousVersion` の鍵 */
+export interface PreviousKey {
+  readonly keyVersion: number;
+  readonly previousVersion: number;
+  readonly key: string;
+}
+
 export interface Member {
   readonly accountId: string;
   readonly name: StoredName;

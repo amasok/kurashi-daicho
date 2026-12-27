@@ -969,6 +969,93 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     return problem;
   }
 
+  /** 人を外すか、抜けた人か戻した時点があったので、鍵を入れ替える */
+  async function rotate(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, keep, remove }: Extract<HouseholdChange, { kind: 'rotate' }>,
+  ) {
+    const own = await openOwnKeys(api, mine.accountId, accountKey);
+    const { found, keys: managed } = await openManaged(mine, own, household);
+    try {
+      const { request, keys } = await newRemoval(own, found, managed, { keep, remove });
+      const authKey = await deriveAuthKey(accountKey);
+      const names = await Promise.all(
+        found.members
+          .filter(({ accountId }) => remove.includes(accountId))
+          .map(({ accountId, name }) =>
+            openName(managed.keys.vault, 'household-member', accountId, name),
+          ),
+      );
+      return await start(mine, {
+        ...{ kind: 'rotate', household, authKey, keys, removed: names },
+        send: () => api.remove(household, request, authKey),
+        finished: () => void refresh(),
+      });
+    } finally {
+      managed.vaultKey.fill(0);
+    }
+  }
+
+  async function raise(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, member }: Extract<HouseholdChange, { kind: 'raise' }>,
+  ) {
+    const writable = await openWritable(mine, household);
+    const event = await roleEvent(writable, member, 'edit');
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'raise', household, authKey, keys: null },
+      send: () => api.changeRole(household, member, event, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  async function disband(mine: Opened, accountKey: AccountKey, household: string) {
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'disband', household, authKey, keys: null },
+      send: () => api.disband(household, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  /** いまの様子を聞き、その版の鍵を、端末にあるものから出す */
+  async function openWritable(mine: Opened, household: string): Promise<Writable> {
+    const found = (await api.list()).households.find(({ id }) => id === household);
+    if (!found) throw new HouseholdError('not-found');
+    const held = keysOf(mine, household)?.vault;
+    const vault = held && !found.needsCheck ? vaultAt(held, found.keyVersion) : null;
+    if (!held || !vault || held.keyVersion !== found.keyVersion) {
+      throw new HouseholdError('vault-key-changed');
+    }
+    return { found, vault };
+  }
+
+  async function roleEvent({ found, vault }: Writable, member: string, role: MemberRole) {
+    const target = found.members.find(({ accountId }) => accountId === member);
+    if (!target) throw new HouseholdError('household-changed');
+    const name = await openName(vault, 'household-member', member, target.name);
+    return newEvent(vault, { name: name ?? '', role });
+  }
+
+  /** 鍵を開かずにできる操作。できたら null */
+  async function act(work: (mine: Opened) => Promise<void>): Promise<HouseholdErrorCode | null> {
+    const mine = opened;
+    if (!mine) return 'trouble';
+    let problem: HouseholdErrorCode | null = null;
+    try {
+      await asOpened(() => work(mine));
+    } catch (error) {
+      noteSession(error);
+      problem = codeOf(error);
+    }
+    // 断られたか、応答だけが届かなかったかもしれない。いまの様子を見せる
+    if (mine === opened) await refresh();
+    return problem;
+  }
+
   async function openShown(mine: Opened, accountKey: AccountKey) {
     const { keys, problem } = await openAll(
       mine.accountId,
