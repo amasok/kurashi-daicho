@@ -24,6 +24,6 @@ export interface AgentKeyWrap {
 }
 
 export interface VaultStore {
-  /** アカウントが開ける保管庫と、いまの版の鍵の包み */
+  /** アカウントの、自分だけの保管庫と、いまの版の鍵の包み。家族の保管庫は返さない */
   listKeyWraps(accountId: string): Promise<VaultKeyWrap[]>;
 }

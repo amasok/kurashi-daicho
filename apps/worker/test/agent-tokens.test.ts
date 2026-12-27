@@ -26,6 +26,7 @@ import {
   expectError,
   OTHER_ALLOWED,
   register,
+  openHousehold,
   Server,
   sessionOf,
 } from './support/client.ts';
@@ -240,6 +241,16 @@ describe('作る', () => {
       'vault_key_changed',
     );
     expect(await count('agent_tokens')).toBe(0);
+  });
+
+  it('家族の保管庫を指すトークンは、鍵を開ける人でも作れない', async () => {
+    const { browser, account } = await setUp();
+    const shared = await openHousehold(account.request.accountId);
+    const { body } = await newToken(account);
+    await expectError(await browser.post(TOKENS, { ...body, vaultId: shared }), 404, 'not_found');
+    expect([await count('agent_tokens'), await wraps(), await count('notices')]).toEqual([0, 0, 0]);
+    // 家族の保管庫があっても、自分用のものは作れる
+    expect((await browser.post(TOKENS, body)).status).toBe(204);
   });
 
   it('同時に送っても、使えるものは 1 人 5 個まで。止めるか切れると、また作れる', async () => {

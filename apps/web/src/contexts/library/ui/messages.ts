@@ -39,6 +39,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'read-only': 'このアカウントは、見ることだけができます。',
   'version-conflict': 'ほかの端末で変わっていました。もう一度押してください。',
   'generation-changed': 'サーバーのデータが入れ替わりました。もう一度押してください。',
+  'vault-key-changed': 'うまくいきませんでした。少し待って、もう一度押してください。',
   'too-many-products':
     '登録できる数に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また登録できます。',
   'storage-full':

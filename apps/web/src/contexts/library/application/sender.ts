@@ -12,6 +12,7 @@ import {
   enqueue,
   isPending,
   refuse,
+  reseal,
   rewrite,
   unstart,
   withoutPending,
@@ -33,13 +34,14 @@ const WRITE_ID_LIFETIME = 89 * DAY;
 /** 1 つの製品を、続けて送り直す回数。ほかの端末が書き続けていたら、次の機会にする */
 const MAX_ATTEMPTS = 5;
 
-/** ほかの製品も同じ理由で失敗するので、続きは次の機会にする */
+/** 同じ保管庫のほかの製品も同じ理由で失敗するので、続きは次の機会にする */
 const STOPS: readonly LibraryErrorCode[] = [
   'unreachable',
   'too-many-requests',
   'closed',
   'unauthenticated',
   'read-only',
+  'vault-key-changed',
 ];
 const REFUSALS: readonly LibraryErrorCode[] = [
   'too-many-products',
@@ -192,6 +194,11 @@ async function sendProduct(
         // はじめて送ったものなら、書けていないことがはっきりしている
         if (isFirst) await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
         await receive();
+      } else if (code === 'vault-key-changed') {
+        // サーバーは先に送信の ID を見るので、前に送った分も書けていない
+        await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
+        // 新しい鍵をまだ持っていない。脇には置かず、受け取るのを待つ
+        if (shelf.vault.keyVersion <= write.keyVersion) throw error;
       } else if (code === 'files-missing' || code === 'files-incomplete') {
         const { fileIds } = error as LibraryError;
         // 直しようがないものを、同じ形で送り続けない
@@ -380,6 +387,8 @@ async function startSending(
       if (decision.step === 'rewrite') {
         shown = await rewrite(shelf.vault, shown, decision.product);
       }
+      // 送り始めた分は、書けたかどうかを確かめるため、前の鍵のまま同じものを送る
+      if (decision.step === 'send') shown = await reseal(shelf.vault, shown);
       const { pending } = shown;
       const product = editable(shown.contents.mine);
       const ready = decision.step === 'send' || decision.step === 'rewrite';

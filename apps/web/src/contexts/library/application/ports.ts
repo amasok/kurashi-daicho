@@ -19,6 +19,8 @@ export type LibraryErrorCode =
   | 'version-conflict'
   /** サーバーが前の時点に戻された。はじめから受け取り直す */
   | 'generation-changed'
+  /** 暗号化に使った鍵が、保管庫のいまの鍵ではない。新しい鍵で暗号化し直せば送れる */
+  | 'vault-key-changed'
   | 'too-many-products'
   | 'storage-full'
   /** ファイルの量か数が、上限に達した */
