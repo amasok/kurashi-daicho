@@ -12,6 +12,11 @@ export function logMailFailure() {
   console.error('mail_failed');
 }
 
+/** 1 日 1 回の片付けで、1 つのアカウントの分だけができなかった。だれの分かは出さない */
+export function logCleanUpFailure() {
+  console.error('clean_up_failed');
+}
+
 /** D1 で数えていないファイルが、R2 で見つかった */
 export function logUncountedFile() {
   console.error('uncounted_file');

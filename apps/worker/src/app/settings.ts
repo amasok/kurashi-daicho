@@ -41,6 +41,10 @@ export function readAnonymousWriteLimits(env: Env): AnonymousWriteLimits {
   };
 }
 
+/** アプリ全体で、1 日にパスキーを足し始めるか、復旧キーを作り直せる数 */
+export const readKeyChangeLimit = (env: Env): number =>
+  readLimit('KEY_CHANGE_DAILY_LIMIT', env.KEY_CHANGE_DAILY_LIMIT);
+
 export function readLibrarySettings(env: Env): { generation: number; writesPerDay: number } {
   return {
     generation: readLimit('LIBRARY_GENERATION', env.LIBRARY_GENERATION),

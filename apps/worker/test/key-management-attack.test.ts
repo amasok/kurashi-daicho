@@ -15,7 +15,11 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { newNotice } from '../src/contexts/identity/application/notice.ts';
 import { sessionStore } from '../src/contexts/identity/infrastructure/session-store.ts';
-import { removeSubscriptions } from '../src/contexts/reminder/infrastructure/reminder-store.ts';
+import { agentsConnected } from '../src/contexts/agent/infrastructure/token-store.ts';
+import {
+  removeSubscriptions,
+  subscribed,
+} from '../src/contexts/reminder/infrastructure/reminder-store.ts';
 import {
   type Account,
   addPasskey,
@@ -35,6 +39,7 @@ import {
   sessionOf,
   signUnlock,
 } from './support/client.ts';
+import { runDaily } from './support/reset.ts';
 
 const ROOT = '/api/identity';
 const PASSKEYS = `${ROOT}/passkeys`;
@@ -220,6 +225,7 @@ describe('使えないセッション', () => {
       env.DB,
       () => [],
       (deviceIds, when) => removeSubscriptions(env.DB, deviceIds, when),
+      { agents: agentsConnected, pushes: subscribed },
     ).endOthers({
       session: {
         state: 'open',
@@ -235,7 +241,7 @@ describe('使えないセッション', () => {
       notice: newNotice('other-sessions-ended', accountId, server.time),
       now: server.time,
     });
-    expect(changed).toBe(false);
+    expect(changed).toBe('refused');
     expect(await snapshot()).toEqual(before);
   });
 
@@ -312,7 +318,9 @@ describe('メールの送信の失敗', () => {
       },
     ],
   ])('%s でも変更は通り、知らせは送り直すために残る', async (_name, respond) => {
-    const { browser, account } = await setUp();
+    const { sent, server, browser, account } = await setUp();
+    const other = new Browser(server);
+    await other.signIn(sent);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const passkey = await addPasskey(browser, account);
@@ -415,6 +423,8 @@ describe('順番を替えて、続けてと同時に', () => {
       expect(
         await unwrapSecret(await wrappingKeyFromPrf(kept.prf), context, bytesOf(wrap)),
       ).toEqual(account.accountKey);
+      // 1 人の 1 日の数を超えた知らせは、次の日から届く
+      for (const day of [1, 2, 3]) await runDaily(server, server.time + day * 24 * HOUR);
       expect(await count('notices')).toBe(0);
     },
   );

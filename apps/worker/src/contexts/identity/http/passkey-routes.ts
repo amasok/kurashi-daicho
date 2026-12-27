@@ -58,9 +58,11 @@ export function passkeyRoutes() {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
+    const challenge = await issuePasskeyRegistrationChallenge(identity, session);
+    if (challenge === undefined) return refuseForToday(c);
     const passkeys = await identity.passkeys.list(session.accountId);
     return c.json<PasskeyRegistrationChallengeResponse>({
-      challenge: await issuePasskeyRegistrationChallenge(identity, session),
+      challenge,
       rpId: identity.passkeyVerifier.rpId,
       registeredIds: passkeys.map(({ id }) => id),
     });
@@ -95,6 +97,7 @@ export function passkeyRoutes() {
     const body = await readJson(c, logInWithPasskeyRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const issued = await logInWithPasskey(c.var.identity, body, sessionToken(c));
+    if (issued === 'daily-limit') return refuseForToday(c);
     return issued ? respondWithIssued(c, issued) : fail(c, 403, 'passkey_rejected');
   });
 

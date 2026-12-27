@@ -1,6 +1,7 @@
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { NotChanged } from '../application/key-change.ts';
 import { sendNotice } from '../application/notice.ts';
 import type { IdentityDependencies, Notice } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
@@ -38,6 +39,23 @@ export function respondToChange<E extends IdentityEnv>(
   return c.body(null, 204);
 }
 
+/** `respondToChange` と同じで、1 日の回数に上限のあるもの。変えるものがなければ、成功にする */
+export function respondToLimitedChange<E extends IdentityEnv>(
+  c: Context<E>,
+  changed: Notice | NotChanged,
+) {
+  switch (changed) {
+    case 'daily-limit':
+      return refuseForToday(c);
+    case 'unchanged':
+      return c.body(null, 204);
+    case 'refused':
+      return respondToChange(c, undefined);
+    default:
+      return respondToChange(c, changed);
+  }
+}
+
 /** 書き終えた知らせを、応答の後に送る */
 export function sendAfterResponse<E extends IdentityEnv>(
   c: Context<E>,
@@ -56,7 +74,7 @@ export function refuseSession<E extends IdentityEnv>(c: Context<E>) {
   return c.var.session === undefined ? fail(c, 401, 'unauthenticated') : fail(c, 403, 'forbidden');
 }
 
-/** だれでも書ける API の、1 日の数に達した。だれの要求でも同じ応答にする */
+/** 1 日の数に達した。だれでも書ける API では、だれの要求でも同じ応答にする */
 export function refuseForToday<E extends IdentityEnv>(c: Context<E>) {
   return fail(c, 429, 'daily_limit_reached');
 }

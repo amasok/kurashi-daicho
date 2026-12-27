@@ -1,7 +1,8 @@
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import type { KeyChange, Notice } from '../application/ports.ts';
+import type { KeyChange, LimitedOutcome, Notice } from '../application/ports.ts';
 import { OPEN_SESSION_TABLES, openSession, writable } from './account-conditions.ts';
+import type { DailyCount } from './own-writes.ts';
 import { accounts, notices } from './schema.ts';
 
 /**
@@ -32,15 +33,45 @@ export function recordNotice(
  * 鍵の変更を許すかどうか。その場の authKey と、開いたセッションが要る。
  * @param when その変更に特有の条件
  */
-export function keyChange(
+export function keyChange(db: DrizzleD1Database, change: KeyChange, when?: SQL) {
+  return recordNotice(db, change.notice, OPEN_SESSION_TABLES, and(proven(change), when));
+}
+
+const proven = ({ session, authKeyHash, now }: KeyChange) =>
+  and(openSession(session, now), writable(), eq(accounts.authKeyHash, authKeyHash));
+
+/**
+ * 1 日の回数に上限のある、鍵の変更。`statements` を `batch` のはじめに置き、続く文の条件に
+ * `recorded` を入れる。書けないときは、数える行も含めて、1 行も書かない。
+ * @param when その変更に特有の条件。成り立たなければ `refused`
+ * @param due 変えるものがあるか。なければ `unchanged`
+ */
+export function limitedKeyChange(
   db: DrizzleD1Database,
-  { session, authKeyHash, notice, now }: KeyChange,
-  when?: SQL,
+  change: KeyChange,
+  { when, due = sql`1`, daily }: { when?: SQL; due?: SQL; daily: DailyCount },
 ) {
-  return recordNotice(
-    db,
-    notice,
-    OPEN_SESSION_TABLES,
-    and(openSession(session, now), writable(), eq(accounts.authKeyHash, authKeyHash), when),
-  );
+  const { record, recorded } = keyChange(db, change, and(when, due, sql`NOT ${daily.full}`));
+  const decide = db
+    .select({
+      allowed:
+        sql<number>`EXISTS (SELECT 1 FROM ${OPEN_SESSION_TABLES} WHERE ${and(proven(change), when)})`.as(
+          'allowed',
+        ),
+      // 名前がないと、列の名前が式の「1」になり、drizzle が順番を取り違える
+      due: sql<number>`${due}`.as('due'),
+    })
+    .from(sql`(SELECT 1)`);
+  return {
+    statements: [decide, record, daily.count(recorded)] as const,
+    recorded,
+    outcomeOf: (
+      [decided]: readonly { allowed: number; due: number }[],
+      noticed: readonly unknown[],
+    ): LimitedOutcome => {
+      if (noticed.length === 1) return 'changed';
+      if (decided?.allowed !== 1) return 'refused';
+      return decided.due === 1 ? 'daily-limit' : 'unchanged';
+    },
+  };
 }

@@ -16,10 +16,13 @@ export interface SignedChallenge {
   readonly signature: string;
 }
 
-export function issueUnlockChallenge(
-  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
+/** 書ける数に達していたら、何も書かずに undefined を返す。パスキーと復旧キーでは、まだ開ける */
+export async function issueUnlockChallenge(
+  deps: Pick<IdentityDependencies, 'challenges' | 'ownWrites' | 'now'>,
   session: KeyPendingSession,
-): Promise<string> {
+): Promise<string | undefined> {
+  const { ownWrites, now } = deps;
+  if (!(await ownWrites.reservePending(session, 'unlock-challenge', now()))) return undefined;
   return issueChallenge(deps, { purpose: 'unlock', sessionId: session.id });
 }
 

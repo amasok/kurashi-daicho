@@ -21,10 +21,12 @@ import {
 const DECOY =
   'pQECAyYgASFYIGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWIlggT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU';
 
-export function issuePasskeyRegistrationChallenge(
-  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
+/** 1 日の数に達していたら、何も書かずに undefined を返す */
+export async function issuePasskeyRegistrationChallenge(
+  deps: Pick<IdentityDependencies, 'challenges' | 'ownWrites' | 'now'>,
   session: OpenSession,
-): Promise<string> {
+): Promise<string | undefined> {
+  if (!(await deps.ownWrites.reservePasskeyChallenge(session, deps.now()))) return undefined;
   return issueChallenge(deps, { purpose: 'passkey-registration', sessionId: session.id });
 }
 
@@ -58,12 +60,15 @@ export function issuePasskeyLoginChallenge(
   return issueAnonymousChallenge(deps, 'passkey-login');
 }
 
-/** パスキーの署名を確かめ、鍵待ちのセッションを始める。失敗の理由は返さない */
+/** パスキーの署名を確かめ、鍵待ちのセッションを始める。署名が合った人にだけ、1 日の数に達したことを返す */
 export async function logInWithPasskey(
-  deps: Pick<IdentityDependencies, 'challenges' | 'passkeys' | 'passkeyVerifier' | 'now'>,
+  deps: Pick<
+    IdentityDependencies,
+    'challenges' | 'ownWrites' | 'passkeys' | 'passkeyVerifier' | 'now'
+  >,
   { challenge, passkey }: { challenge: string; passkey: PasskeyAssertion },
   previousToken: string | undefined,
-): Promise<IssuedSession<KeyPendingSession> | undefined> {
+): Promise<IssuedSession<KeyPendingSession> | 'daily-limit' | undefined> {
   if (!(await deps.challenges.consume(challenge, { purpose: 'passkey-login' }, deps.now()))) {
     return undefined;
   }
@@ -77,6 +82,7 @@ export async function logInWithPasskey(
   if (passkey.userHandle !== userHandleOf(found.accountId)) return undefined;
 
   const now = deps.now();
+  if (!(await deps.ownWrites.reservePasskeyLogin(found.accountId, now))) return 'daily-limit';
   const issued = await issueKeyPendingSession(found.accountId, 'passkey', now);
   const started = await deps.passkeys.logIn(
     issued.session,

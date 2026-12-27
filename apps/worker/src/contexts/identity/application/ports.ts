@@ -58,6 +58,19 @@ export interface AnonymousWrites {
   reserve(write: AnonymousWrite, now: number): Promise<boolean>;
 }
 
+/** ログインした人の、小さな書き込みの枠。達していたら、1 行も書かずに false を返す */
+export interface OwnWrites {
+  /** 鍵待ちの間の書き込み。ほかの人の書き込みでは断らない */
+  reservePending(
+    session: KeyPendingSession,
+    write: 'unlock-challenge' | 'select-account',
+    now: number,
+  ): Promise<boolean>;
+  /** 署名を確かめた後に呼ぶ。パスキーを持たない人には、減らせない */
+  reservePasskeyLogin(accountId: string, now: number): Promise<boolean>;
+  reservePasskeyChallenge(session: OpenSession, now: number): Promise<boolean>;
+}
+
 export interface EmailCodeRequest {
   readonly requestId: string;
   /** 申し込んだブラウザ。アドレスを変えるときは、申し込んだセッション */
@@ -161,12 +174,12 @@ export interface AccountStore {
   ): Promise<{ version: number; wrap: string; createdAt: number } | undefined>;
   /**
    * 復旧キーを次の版に替え、前の版の包みを消す。いまの版が `version` のときだけ替える。
-   * 替えられなければ、どの版も変えずに false を返す。
+   * 替えられなければ、どの版も変えない。
    */
   replaceRecoveryKey(
     replacement: { version: number; wrap: string },
     change: KeyChange,
-  ): Promise<boolean>;
+  ): Promise<LimitedOutcome>;
 }
 
 export interface Device {
@@ -194,6 +207,9 @@ export interface KeyChange {
   readonly notice: Notice;
   readonly now: number;
 }
+
+/** 1 日の回数に上限のある変更の結果。`unchanged` は、変えるものがなかった */
+export type LimitedOutcome = 'changed' | 'unchanged' | 'daily-limit' | 'refused';
 
 export interface DeviceStore {
   /** 外した端末も返す */
@@ -242,8 +258,11 @@ export interface SessionStore {
   ): Promise<Notice[] | undefined>;
   /** 同じ端末のセッションも、まとめて消す */
   end(tokenHash: string): Promise<void>;
-  /** 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消し、エージェントもすべて止める */
-  endOthers(change: KeyChange): Promise<boolean>;
+  /**
+   * 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消し、エージェントもすべて止める。
+   * 終える相手がいなければ、1 行も書かない
+   */
+  endOthers(change: KeyChange): Promise<LimitedOutcome>;
 }
 
 export type OpenProof =
@@ -360,6 +379,15 @@ export const NOTICE_KINDS = [
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
+/** アカウントを失うことにつながる知らせ。枠を別に取っておき、送り直すときも先に送る */
+export const IMPORTANT_NOTICES: readonly NoticeKind[] = [
+  'reset-requested',
+  'account-reset',
+  'account-restored',
+  'email-changed',
+  'withdrawn',
+];
+
 /** 鍵の変更などを、本人に知らせるメール */
 export interface Notice {
   readonly id: string;
@@ -373,10 +401,21 @@ export interface Notice {
 }
 
 export interface NoticeStore {
-  /** まだ送れていないもの。古い順に limit 件まで */
+  /**
+   * まだ送れていないもの。大事な知らせを先に、それぞれアカウントごとに順番に、古いものから limit 件まで。
+   * その日に送れる数を超える分は返さない
+   */
   listUnsent(createdBefore: number, now: number, limit: number): Promise<Notice[]>;
-  /** 送る枠を 1 つ取る。アドレスごとの数と、コードの全体の数には入れない */
-  reserveSend(now: number): Promise<boolean>;
+  /**
+   * 送る枠を 1 つ取る。コードの数には入れない。宛先ごとと全体の両方で数え、大事な知らせと、
+   * 送り直しの分を取っておく
+   * @param to.resending 1 日 1 回の送り直し。すぐに送るときより、枠を多く使える
+   */
+  reserveSend(
+    notice: Notice,
+    to: { readonly emailHmac: string; readonly resending: boolean },
+    now: number,
+  ): Promise<boolean>;
   remove(id: string): Promise<void>;
   /** 送れた知らせを消す。作り直しの申し込みの知らせなら、待つ日数を数え始める */
   markSent(notice: Notice, now: number): Promise<void>;
@@ -406,6 +445,7 @@ export interface IdentityDependencies {
   readonly protector: EmailProtector;
   readonly mailer: Mailer;
   readonly anonymousWrites: AnonymousWrites;
+  readonly ownWrites: OwnWrites;
   readonly emailCodes: EmailCodeStore;
   readonly accounts: AccountStore;
   readonly devices: DeviceStore;

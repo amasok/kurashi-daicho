@@ -41,6 +41,11 @@ function through(browser: Browser, vaultId: string, DB: unknown): Library {
   return new Library(swapped, vaultId);
 }
 
+/** 片付けが、まとめてできなかった */
+const failed = () => {
+  throw new Error('clean up failed');
+};
+
 /** ログインを確かめた後、書く batch の直前に割り込む */
 const interruptedBy = (interrupt: () => Promise<unknown>) => ({
   prepare: (query: string) => env.DB.prepare(query),
@@ -162,7 +167,7 @@ describe('同時の要求', () => {
             }
             if (action === 6) {
               later += 20 * DAY;
-              await purgeDeletedProducts(env.DB, later);
+              await purgeDeletedProducts(env.DB, later, failed);
               return;
             }
             if (action === 7) {
@@ -478,7 +483,7 @@ describe('応答が届かないときと、途中で変わるとき', () => {
     const late = through(
       browser,
       library.vaultId,
-      interruptedBy(() => purgeDeletedProducts(env.DB, server.time + 30 * DAY)),
+      interruptedBy(() => purgeDeletedProducts(env.DB, server.time + 30 * DAY, failed)),
     );
     await expectError(await late.put(id, 2), 409, 'version_conflict');
     expect(await library.find(id)).toMatchObject({ version: 3, record: null });
