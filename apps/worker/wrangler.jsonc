@@ -100,12 +100,8 @@
   ],
   "env": {
     "development": {
-      "name": "torisetsu-dev",
-      // 2 つ目は前のアドレス。まだ送っていない変更を送り終えるまで残す。パスキーは使えない
-      "routes": [
-        { "pattern": "kurashi-dev.kounoco.net", "custom_domain": true },
-        { "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true },
-      ],
+      "name": "kurashi-daicho-dev",
+      "routes": [{ "pattern": "kurashi-dev.kounoco.net", "custom_domain": true }],
       // 送信数は、開発環境と本番の合計を、送信サービスの無料の枠 (1 日 100、1 か月 3,000) の半分までにする。枠をほかのアプリと分け合うため
       "vars": {
         "APP_ENV": "development",
@@ -159,9 +155,9 @@
       },
       // database_id は、デプロイのときに tools/deploy/write-config.ts が足す
       "d1_databases": [
-        { "binding": "DB", "database_name": "torisetsu-dev", "migrations_dir": "migrations" },
+        { "binding": "DB", "database_name": "kurashi-daicho-dev", "migrations_dir": "migrations" },
       ],
-      "r2_buckets": [{ "binding": "FILES", "bucket_name": "torisetsu-dev" }],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "kurashi-daicho-dev" }],
       "ratelimits": [
         {
           "name": "API_LIMITER",
@@ -186,7 +182,7 @@
       ],
     },
     "production": {
-      "name": "torisetsu",
+      "name": "kurashi-daicho",
       "routes": [{ "pattern": "kurashi.kounoco.net", "custom_domain": true }],
       "vars": {
         "APP_ENV": "production",
@@ -240,9 +236,9 @@
         ],
       },
       "d1_databases": [
-        { "binding": "DB", "database_name": "torisetsu", "migrations_dir": "migrations" },
+        { "binding": "DB", "database_name": "kurashi-daicho", "migrations_dir": "migrations" },
       ],
-      "r2_buckets": [{ "binding": "FILES", "bucket_name": "torisetsu" }],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "kurashi-daicho" }],
       "ratelimits": [
         {
           "name": "API_LIMITER",
