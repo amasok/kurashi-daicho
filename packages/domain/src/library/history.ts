@@ -14,6 +14,14 @@ export function historyOf({ history = [] }: WithHistory): HistoryEntry[] {
   return smallestOf(history, sameness).sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
 }
 
+/** 同じ記録とみなす、ほかのものの ID。`historyOf` が隠しているもの */
+export function twinsOf({ history = [] }: WithHistory, id: string): string[] {
+  const found = history.find((entry) => entry.id === id);
+  if (!found) return [];
+  const key = sameness(found);
+  return history.flatMap((entry) => (entry.id !== id && sameness(entry) === key ? [entry.id] : []));
+}
+
 /** `keyOf` が同じものの中で、ID がいちばん小さいものだけを、並びの順のまま残す */
 export function smallestOf<T extends HistoryEntry>(
   entries: readonly T[],

@@ -26,6 +26,15 @@ export async function sent(page: Page): Promise<void> {
   await expect(page.locator('.waiting')).toHaveCount(0);
 }
 
+/** 種類を選んで、登録の画面を開く */
+export async function startNew(page: Page, kind = '製品'): Promise<void> {
+  await pressReady(page, '登録');
+  await page.getByRole('button', { name: new RegExp(`^${kind}`) }).click();
+  await expect(title(page, `${kind}を登録`)).toBeVisible();
+}
+
+export const openDetails = (page: Page) => button(page, 'くわしく入れる').click();
+
 /** 一覧から登録し、製品の画面まで進む */
 export async function add(page: Page, fields: Record<string, string>): Promise<void> {
   await enter(page, fields);
@@ -34,7 +43,8 @@ export async function add(page: Page, fields: Record<string, string>): Promise<v
 
 /** つながっていなくても、登録できる */
 export async function enter(page: Page, fields: Record<string, string>): Promise<void> {
-  await pressReady(page, '登録');
+  await startNew(page);
+  if (Object.keys(fields).length > 1) await openDetails(page);
   await fill(page, fields);
   await pressReady(page, '保存する');
   await expect(title(page, fields['製品の名前'] ?? '')).toBeVisible();

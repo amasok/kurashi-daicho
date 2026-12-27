@@ -12,8 +12,14 @@ import {
   type ImageProblem,
   isKnownAction,
   isKnownHow,
+  type Kind,
+  kindOf,
+  type ListedDeadline,
+  MAX_DEADLINES,
   MAX_FILES,
+  MAX_HISTORY,
   MAX_LINKS,
+  MAX_PAYMENTS,
   MAX_URL_LENGTH,
   type Product,
   type ProductDocument,
@@ -64,17 +70,21 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'file-in-use': 'この書類は、ほかの端末で戻されていました。',
   'files-missing': '書類を送れませんでした。もう一度押してください。',
   'files-incomplete': '書類を送り終わっていません。もう一度押してください。',
-  'too-many-files': `1 つの製品に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
-  'too-many-links': `1 つの製品に貼れるリンクは ${String(MAX_LINKS)} までです。使わないものを外してください。`,
+  'too-many-files': `1 つの記録に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
+  'too-many-links': `1 つの記録に貼れるリンクは ${String(MAX_LINKS)} までです。使わないものを外してください。`,
+  'too-many-deadlines': `1 つの記録に入れられる期限は ${String(MAX_DEADLINES)} までです。使わないものを消してください。`,
+  'too-many-payments': `1 つの記録に入れられる支払いは ${String(MAX_PAYMENTS)} までです。使わないものを消してください。`,
+  'too-many-history': `更新と金額の記録は、合わせて ${String(MAX_HISTORY)} までです。古いものを消してから、もう一度押してください。`,
+  'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
-  rejected: 'この製品は、いまのアプリからは送れません。アプリを新しくしてください。',
+  rejected: 'この記録は、いまのアプリからは送れません。アプリを新しくしてください。',
   changed: 'ほかで変わっていました。新しい内容を確かめてから、もう一度押してください。',
   'not-kept':
     '保存できていません。この端末に書き込めませんでした。空き容量を確かめて、もう一度押してください。',
   undecided: '先に、まだ送っていない変更を残すかどうかを決めてください。',
   unsent: '先に送る変更が残っています。つながっているときに、もう一度押してください。',
-  locked: 'この画面では、この製品を変えられません。アプリを新しくしてください。',
+  locked: 'この画面では、この記録を変えられません。アプリを新しくしてください。',
   'too-large': '入れた内容が多すぎて、保存できません。',
   invalid: '入れた内容を確かめてください。',
 };
@@ -99,7 +109,7 @@ export function dateText(date: CalendarDate): string {
 
 export { WARRANTY_NAMES };
 
-const ACTION_NAMES: Record<DeadlineAction, string> = {
+export const ACTION_NAMES: Record<DeadlineAction, string> = {
   renew: '手続きして更新する',
   auto: '自動で続く',
   end: '終わるだけ',
@@ -111,6 +121,41 @@ const DISPOSAL_NAMES: Record<DisposalWay, string> = {
   discarded: '捨てた',
 };
 
+/** 「あと 26 日」。遠いものは、月と年で出す */
+export function daysLeftText(days: number): string {
+  if (days < 0) return `${String(-days)} 日過ぎ`;
+  if (days === 0) return '今日';
+  if (days <= 90) return `あと ${String(days)} 日`;
+  return days < 700
+    ? `あと ${String(Math.round(days / 30.4))} か月`
+    : `あと ${String(Math.floor(days / 365))} 年`;
+}
+
+/** 段 7 で、知らせを届けるまでの文 */
+export const NOTICE_NOT_YET =
+  'お知らせを届けるしくみは、準備中です。選んだ日は、先に覚えておきます。';
+
+export const noticeDayText = (days: number): string =>
+  days === 365 ? '1 年前' : days === 1 ? '前日' : days === 0 ? '当日' : `${String(days)} 日前`;
+
+/** 期限の下に出す、これからどうなるか */
+export function deadlineDetail(
+  { action }: Pick<ListedDeadline, 'action'>,
+  days: readonly number[],
+): string {
+  const next = {
+    renew: '',
+    auto: '自動で更新されます。何もしなくて大丈夫です。',
+    end: '期限が来たら、記録だけ残ります。',
+  }[action];
+  return `${next}${days.length > 0 ? `お知らせ：${days.map(noticeDayText).join('、')}` : 'お知らせしません'}`;
+}
+
+/** 払う間隔。「毎月」「2 年ごと」 */
+export const everyText = (months: number): string =>
+  months === 1 ? '毎月' : months === 12 ? '毎年' : `${monthsText(months)}ごと`;
+
+/** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
 export const priceText = (price: number): string => `${price.toLocaleString('ja-JP')}円`;
 
 export const ORDER_NAMES: Record<ListOrder, string> = {
@@ -132,6 +177,20 @@ export const ITEM_NAMES = {
   disposal: '手放した記録',
 };
 export { PICTURE_NAME };
+/** 種類に合わせた、項目の名前 */
+export const itemName = (item: keyof typeof CONFLICT_NAMES, kind: Kind): string =>
+  kind === 'product'
+    ? CONFLICT_NAMES[item]
+    : item === 'name'
+      ? '名前'
+      : item === 'picture'
+        ? '写真'
+        : CONFLICT_NAMES[item];
+
+/** 「この製品」「この記録」のように、画面で指すときの言い方。「この人を消す」とは書かない */
+export const nounOf = (product: Pick<Product, 'kind'>): string =>
+  kindOf(product) === 'product' ? '製品' : '記録';
+
 export const CONFLICT_NAMES = {
   ...ITEM_NAMES,
   warranty: '保証',
@@ -344,16 +403,22 @@ interface Sized {
   readonly warranties: readonly object[];
   readonly documents?: readonly object[];
   readonly links?: readonly object[];
+  readonly history?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
-export function shorteningText({ note, warranties, documents = [], links = [] }: Sized): string {
+export function shorteningText(product: Sized): string {
+  const { note, warranties, documents = [], links = [], history = [] } = product;
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
   const long = note ? bytes(note) : 0;
   const files = documents.length > 0 ? bytes(documents) : 0;
   const pasted = links.length > 0 ? bytes(links) : 0;
+  const past = history.length > 0 ? bytes(history) : 0;
+  if (past >= 1024 && past > Math.max(long, spare, files, pasted)) {
+    return '更新と金額の記録を減らしてください。';
+  }
   if (pasted >= 1024 && pasted > Math.max(long, spare, files)) {
     return 'リンクを減らすか、短い URL にしてください。';
   }
@@ -410,26 +475,54 @@ const deadlineText = (deadline: Deadline): string =>
 
 type Named = Pick<Product, 'deadlines' | 'payments'>;
 
-const nameIn = (items: readonly { id: string; name: string }[] | undefined, id: string) =>
-  oneLine(items?.find((item) => item.id === id)?.name ?? '消したもの');
+/** 重なりの片方の記録と、もう片方の記録 */
+interface Sides {
+  readonly own: Named;
+  readonly other: Named;
+  readonly side: Side;
+}
 
-const paymentText = ({ name, deadlineId, stoppedOn }: Payment, product: Named): string =>
+/**
+ * 記録が指す、期限か支払いの名前。片方で消していても、もう片方に残っていれば、その名前を出す
+ * @param otherId もう片方の値が指すもの。どちらも名前が分からなくて違うものなら、見分けられるようにする
+ */
+function nameIn(
+  list: 'deadlines' | 'payments',
+  id: string,
+  { own, other, side }: Sides,
+  otherId?: string,
+): string {
+  const find = (target: string) =>
+    [...(own[list] ?? []), ...(other[list] ?? [])].find((item) => item.id === target)?.name;
+  const name = find(id);
+  if (name !== undefined) return oneLine(name);
+  const isDouble = otherId !== undefined && otherId !== id && find(otherId) === undefined;
+  return side === 'theirs' && isDouble ? '別の消したもの' : '消したもの';
+}
+
+const paymentText = (
+  { name, deadlineId, stoppedOn }: Payment,
+  sides: Sides,
+  other: Payment | undefined,
+): string =>
   linesOf(
     oneLine(name),
-    deadlineId !== undefined && `「${nameIn(product.deadlines, deadlineId)}」の更新と一緒に払う`,
+    deadlineId !== undefined &&
+      `「${nameIn('deadlines', deadlineId, sides, other?.deadlineId)}」の更新と一緒に払う`,
     stoppedOn !== undefined && `${dateText(stoppedOn)}に止めた`,
   );
 
-function historyText(entry: HistoryEntry, product: Named): string {
+function historyText(entry: HistoryEntry, sides: Sides, other: HistoryEntry | undefined): string {
   const { on, deadlineId, previousDueOn, paymentId, amount, every, note } = entry;
   const price = [
-    paymentId !== undefined && nameIn(product.payments, paymentId),
+    paymentId !== undefined && nameIn('payments', paymentId, sides, other?.paymentId),
     amount !== undefined && priceText(amount),
     every !== undefined && `${String(every)} か月ごと`,
   ];
   return linesOf(
     dateText(on),
-    deadlineId !== undefined && `「${nameIn(product.deadlines, deadlineId)}」を更新`,
+    deadlineId !== undefined &&
+      `「${nameIn('deadlines', deadlineId, sides, other?.deadlineId)}」を更新`,
     previousDueOn !== undefined && `前の期限 ${dateText(previousDueOn)}`,
     price.filter(Boolean).join(' '),
     note,
@@ -457,9 +550,17 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 /**
  * 重なった所の、片方の値
- * @param product その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
+ * @param own その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
+ * @param other もう片方の記録
  */
-export function sideText(conflict: Conflict, side: Side, product: Named = {}): string {
+export function sideText(
+  conflict: Conflict,
+  side: Side,
+  own: Named = {},
+  other: Named = {},
+): string {
+  const sides = { own, other, side };
+  const opposite = side === 'mine' ? 'theirs' : 'mine';
   switch (conflict.item) {
     case 'deletion':
       return conflict.deletedBy === side ? '消す' : '残す';
@@ -481,11 +582,11 @@ export function sideText(conflict: Conflict, side: Side, product: Named = {}): s
     }
     case 'payment': {
       const payment = conflict[side];
-      return payment ? paymentText(payment, product) : 'なし';
+      return payment ? paymentText(payment, sides, conflict[opposite]) : 'なし';
     }
     case 'history': {
       const entry = conflict[side];
-      return entry ? historyText(entry, product) : 'なし';
+      return entry ? historyText(entry, sides, conflict[opposite]) : 'なし';
     }
     case 'cancellation': {
       const cancellation = conflict[side];
@@ -525,9 +626,11 @@ export const agentDeed = (agent: AgentMark): string =>
 export function uncheckedText(product: Product | NewerProduct): string {
   const keys = uncheckedItems(product);
   const isGone = (key: string) => itemValue(product, key).value === undefined;
-  const names = Object.entries(ITEM_NAMES).flatMap(([key, name]) =>
-    keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [],
-  );
+  const kind = kindOf(product);
+  const names = (Object.keys(ITEM_NAMES) as (keyof typeof ITEM_NAMES)[]).flatMap((key) => {
+    const name = itemName(key, kind);
+    return keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [];
+  });
   const counts = (['warranty', 'link', 'deadline', 'payment', 'history'] as const).flatMap(
     (item) => {
       const marked = keys.filter((key) => key.startsWith(`${item}:`));

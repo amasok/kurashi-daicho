@@ -47,12 +47,9 @@ test('公式サイトを入れ、候補から選んで写真にする。選ぶ�
   await add(page, { 製品の名前: '架空のケトル' });
   await expect(page.getByText('公式サイト', { exact: true })).toHaveCount(0);
 
-  // 間違いは、隠れている欄を開いて伝える
   await button(page, '編集').click();
-  await button(page, 'くわしく入れる').click();
   const field = page.getByLabel('公式サイト');
   await field.fill('http://www.example.com/');
-  await button(page, 'くわしく入れる').click();
   await pressReady(page, '保存する');
   await expect(page.getByText('「https://」で始まる URL を貼ってください。')).toBeVisible();
   await expect(field).toBeFocused();

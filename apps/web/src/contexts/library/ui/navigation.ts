@@ -24,6 +24,13 @@ export const documentPath = (id: string, documentId: string): string =>
   `/products/${id}/documents/${documentId}`;
 export const linkPath = (id: string, linkId: string): string => `/products/${id}/links/${linkId}`;
 export const picturePath = (id: string): string => `/products/${id}/picture`;
+/** 期限・支払い・記録を 1 つずつ直す画面。`new` なら足す */
+export const deadlinePath = (id: string, deadlineId = 'new'): string =>
+  `/products/${id}/deadlines/${deadlineId}`;
+export const paymentPath = (id: string, paymentId = 'new'): string =>
+  `/products/${id}/payments/${paymentId}`;
+export const historyPath = (id: string, entryId: string): string =>
+  `/products/${id}/history/${entryId}`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
@@ -36,7 +43,14 @@ export type Route =
       readonly id: string;
     }
   | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
-  | { readonly screen: 'link'; readonly id: string; readonly linkId: string };
+  | { readonly screen: 'link'; readonly id: string; readonly linkId: string }
+  /** `entryId` が null なら、新しく足す */
+  | {
+      readonly screen: 'deadline' | 'payment';
+      readonly id: string;
+      readonly entryId: string | null;
+    }
+  | { readonly screen: 'history'; readonly id: string; readonly entryId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
   '/': { screen: 'list' },
@@ -66,9 +80,22 @@ export function routeOf(path: string): Route | null {
   const [, pasted, linkId] =
     /^\/products\/([0-9a-f-]{36})\/links\/([0-9a-f-]{36})$/.exec(path) ?? [];
   if (pasted !== undefined && linkId !== undefined) return { screen: 'link', id: pasted, linkId };
+  const [, holder, list, entryId] =
+    /^\/products\/([0-9a-f-]{36})\/(deadlines|payments|history)\/(new|[0-9a-f-]{36})$/.exec(path) ??
+    [];
+  if (holder !== undefined && entryId !== undefined) {
+    if (list !== 'history') {
+      const screen = list === 'deadlines' ? 'deadline' : 'payment';
+      return { screen, id: holder, entryId: entryId === 'new' ? null : entryId };
+    }
+    if (entryId !== 'new') return { screen: 'history', id: holder, entryId };
+  }
   return ROUTES[path] ?? null;
 }
 
 /** 読み直すと、入力や撮った写真が消える画面か */
 export const isForm = (path: string): boolean =>
-  ['new', 'edit', 'new-document', 'picture', 'link'].includes(routeOf(path)?.screen ?? '');
+  [
+    ...['new', 'edit', 'new-document', 'picture', 'link'],
+    ...['deadline', 'payment', 'history'],
+  ].includes(routeOf(path)?.screen ?? '');

@@ -259,7 +259,7 @@ test('ほかの人の書類の URL を直接開いても、断られる', async 
   await signUp(stranger, 'e2e-166@example.com');
   expect((await stranger.request.get(chunk)).status()).toBe(404);
   await stranger.goto(pathname);
-  await expect(title(stranger, 'この製品は見つかりません')).toBeVisible();
+  await expect(title(stranger, 'この記録は見つかりません')).toBeVisible();
   const nobody = await browser.newContext();
   expect((await nobody.request.get(new URL(chunk, page.url()).href)).status()).toBe(401);
 });

@@ -1,6 +1,8 @@
 import {
+  accepts,
   documentsInUse,
   hasManual,
+  kindOf,
   linkHost,
   linksOf,
   MANUAL_ITEM,
@@ -21,6 +23,7 @@ import {
   bytesText,
   type Delivery,
   filesText,
+  nounOf,
   pagesOf,
   PICTURE_NAME,
   placingText,
@@ -89,6 +92,10 @@ export function Documents({
   asking: boolean;
 }) {
   const { id, product, unsentFiles } = entry;
+  const kind = kindOf(product);
+  const isProduct = kind === 'product';
+  /** 「人」には足せない。前の画面で入れたものは、見せて消せるようにする */
+  const canAdd = !disabled && accepts(kind, 'documents');
   const documents = documentsInUse(product);
   const picture = pictureOf(product);
   const progress = state.progress?.id === id ? state.progress : null;
@@ -108,8 +115,15 @@ export function Documents({
         : `${String(pagesOf(document))} ページ / ${bytesText(
             document.files.reduce((total, { size }) => total + size, 0),
           )}${waits(document) ? ' / まだ送っていません' : ''}`;
+  if (!accepts(kind, 'documents') && documents.length === 0 && linksOf(product).length === 0) {
+    return null;
+  }
   return (
     <section className="section" aria-label="書類">
+      {!isProduct && <h2>書類と写真</h2>}
+      {!isProduct && canAdd && documents.length === 0 && (
+        <p className="aside">説明書や証券を、写真か PDF で入れられます。</p>
+      )}
       {opensManual ? (
         <Link to={documentPath(id, manual.id)} className="button button-main">
           <Icon name="document" />
@@ -117,6 +131,7 @@ export function Documents({
         </Link>
       ) : (
         asking &&
+        isProduct &&
         !disabled &&
         !hasManual(product) &&
         (manualToFetch(product) ? (
@@ -209,7 +224,7 @@ export function Documents({
             </li>
           );
         })}
-        {!disabled && (
+        {canAdd && (
           <>
             <li>
               <Link to={newDocumentPath(id)}>
@@ -225,7 +240,9 @@ export function Documents({
               <Link to={picturePath(id)}>
                 <Icon name="camera" />
                 <div>
-                  <strong>製品の写真を{picture ? '替える' : '付ける'}</strong>
+                  <strong>
+                    {isProduct ? '製品の写真' : '写真'}を{picture ? '替える' : '付ける'}
+                  </strong>
                   <span>
                     {product.siteUrl === undefined
                       ? '一覧で、絵の代わりに出します'
@@ -244,6 +261,7 @@ export function Documents({
           state={state}
           online={online}
           id={id}
+          noun={nounOf(product)}
           held={documents.every(isHere)}
         />
       )}
@@ -257,9 +275,12 @@ function PlaceChoice({
   state,
   online,
   id,
+  noun,
   held,
 }: Pick<ScreenProps, 'library' | 'state' | 'online'> & {
   id: string;
+  /** 「製品」か「記録」 */
+  noun: string;
   /** すべて、もう端末にある */
   held: boolean;
 }) {
@@ -279,7 +300,7 @@ function PlaceChoice({
           }}
         />
         <div>
-          <label htmlFor={inputId}>この製品の書類を端末に置く</label>
+          <label htmlFor={inputId}>この{noun}の書類を端末に置く</label>
           <p id={`${inputId}-detail`} role="status">
             {!chosen
               ? '選ぶと、電波がない所でも、いつでも読めます。'

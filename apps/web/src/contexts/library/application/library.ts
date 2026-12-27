@@ -11,6 +11,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
+import { createEntries } from './entries.ts';
 import { toEntry } from './entry.ts';
 import { createDocuments, type NewDocument, type OpenedFile } from './documents.ts';
 import {
@@ -288,6 +289,10 @@ export function createLibrary(ports: LibraryPorts) {
         (shown) => hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
       ).length,
       unsent: products.filter(isPending).length + unopenedOf(mine).length,
+      vaults: shelves.map(({ vault: { id } }) => ({
+        id,
+        isPersonal: id === mine.account.vaults[0]?.id,
+      })),
       kept: shelves.length > 0 && shelves.every((shelf) => shelf.kept()),
     });
   }
@@ -296,6 +301,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (opened && sameAccount(opened.account, account)) return;
     const before = opened?.account.accountId === account.accountId ? opened : null;
     const carried = before ? carriedFrom(before) : [];
+    const { lastVault } = state;
     close();
     const mine: Opened = {
       account,
@@ -327,7 +333,7 @@ export function createLibrary(ports: LibraryPorts) {
       },
     };
     opened = mine;
-    update({ ...CLOSED, status: 'opening' });
+    update({ ...CLOSED, status: 'opening', lastVault: before ? lastVault : null });
     mine.ready = openShelves(mine);
   }
 
@@ -1029,14 +1035,16 @@ export function createLibrary(ports: LibraryPorts) {
       shelf: Shelf,
     ) => Promise<Change | Refusal>,
     isChange: (result: Change | Refusal) => result is Change,
+    /** まだどこにもない製品を入れる保管庫 */
+    vaultId?: string,
   ): Promise<Refusal | WriteProblem | null> {
     const mine = openedBy(accountId);
     await mine?.ready;
-    const own = mine?.account.vaults[0]?.id;
-    // 自分だけの保管庫を開けなかったときに、ほかの保管庫に入れない
+    const target = vaultId ?? mine?.account.vaults[0]?.id;
+    // 選んだ保管庫か、自分だけの保管庫を開けなかったときに、ほかの保管庫に入れない
     const shelf =
       mine?.shelves.find((found) => found.products().has(id)) ??
-      mine?.shelves.find(({ vault }) => vault.id === own);
+      mine?.shelves.find(({ vault }) => vault.id === target);
     if (!mine || !shelf || mine !== opened) return 'trouble';
     const refused: { reason: Refusal | null } = { reason: null };
     const outcome = await shelf.change(
@@ -1096,6 +1104,7 @@ export function createLibrary(ports: LibraryPorts) {
     start: Product | null,
     product: Product,
     chosen?: Chosen,
+    vaultId?: string,
   ): Promise<SaveResult> {
     type Refusal = Exclude<SaveResult, { status: 'saved' }>;
     const fail = (problem: WriteProblem): Refusal => ({ status: 'failed', problem });
@@ -1132,7 +1141,9 @@ export function createLibrary(ports: LibraryPorts) {
         return refused ? fail(refused) : { put: [queued] };
       },
       (outcome): outcome is Change => !('status' in outcome),
+      vaultId,
     );
+    if (result === null && vaultId !== undefined) update({ lastVault: vaultId });
     if (result === null) return { status: 'saved', id };
     return typeof result === 'string' ? fail(result) : result;
   }
@@ -1228,6 +1239,9 @@ export function createLibrary(ports: LibraryPorts) {
         id !== undefined && start ? { id, start } : null,
       );
     },
+
+    /** 期限・支払い・更新と金額の記録を、1 つずつ変える */
+    entries: createEntries({ amend: documents.amend, now }),
 
     photos: ports.photos,
     /** 人が頼んだときに、公式サイトの画像を取ってくる */

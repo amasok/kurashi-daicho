@@ -17,12 +17,14 @@ import {
   fill,
   heldOnDevice,
   openDeleted,
+  openDetails,
   pressReady,
   PRODUCTS,
   remove,
   row,
   secondDevice,
   sent,
+  startNew,
   tab,
   title,
 } from './support/library.ts';
@@ -211,7 +213,7 @@ test('直している間に変わっていたら、別の項目はまとめ、�
 test('保存の応答が届かなくても、送り直して 1 つだけ登録される', async ({ page }) => {
   test.setTimeout(SLOW);
   await signUp(page, 'e2e-49@example.com');
-  await pressReady(page, '登録');
+  await startNew(page);
   await fill(page, { 製品の名前: '炊飯器' });
   let lost: () => void = () => undefined;
   const lostAnswer = new Promise<void>((resolve) => {
@@ -258,11 +260,11 @@ test('保存したら前の画面に戻り、待つ間に移った画面から�
     if (route.request().method() === 'PUT') await held;
     await route.continue();
   });
-  await pressReady(page, '登録');
+  await startNew(page);
   await fill(page, { 製品の名前: '洗濯機' });
   await pressReady(page, '保存する');
   await button(page, '戻る').click();
-  await pressReady(page, '登録');
+  await startNew(page);
   await fill(page, { 製品の名前: '加湿器' });
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT');
   answer();
@@ -277,7 +279,7 @@ test('ログインが切れても登録でき、別のタブでログインす�
   test.setTimeout(SLOW);
   const email = 'e2e-77@example.com';
   const { code } = await signUp(page, email);
-  await pressReady(page, '登録');
+  await startNew(page);
   await fill(page, { 製品の名前: '炊飯器' });
   await context.clearCookies();
   await pressReady(page, '保存する');
@@ -345,13 +347,14 @@ for (const [timezoneId, email] of [
 
     test('日付は、時差の影響を受けない', async ({ page }) => {
       await signUp(page, email);
-      await pressReady(page, '登録');
+      await startNew(page);
+      await openDetails(page);
       await fill(page, { 製品の名前: '炊飯器', 購入日: '2096-03-14' });
       await page.getByLabel('保証の長さ').selectOption('1 年');
       await expect(page.getByText('保証は 2097年3月13日 まで')).toBeVisible();
       await pressReady(page, '保存する');
       await expect(page.locator('.facts').getByText('2096年3月14日')).toBeVisible();
-      await expect(page.locator('.facts').getByText('2097年3月13日')).toBeVisible();
+      await expect(page.locator('.deadline').getByText('2097年3月13日')).toBeVisible();
       await pressReady(page, '編集');
       await expect(page.getByLabel('購入日')).toHaveValue('2096-03-14');
     });
@@ -373,7 +376,7 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
   await page.getByLabel('保証の長さ').selectOption('終わりの日を入れる');
   await page.getByLabel('保証の終わりの日').first().fill('2099-12-31');
   await pressReady(page, '保存する');
-  await expect(page.getByRole('heading', { name: '保証', exact: true })).toBeVisible();
+  await expect(page.locator('.deadline')).toHaveCount(2);
 
   const paths = ['/', '/search', '/deadlines', product, `${product}/edit`, '/settings'];
   for (const width of [320, 390, 800, 1040, 1280]) {
@@ -424,14 +427,17 @@ test('キーボードだけで、登録して、さがして、消せる', async
 
   await tabTo('button', '自分で登録する');
   await keyboard.press('Enter');
-  await expect(title(page, '製品の入力')).toBeFocused();
+  await expect(title(page, '何を登録しますか')).toBeFocused();
+  await tabTo('button', /^製品/);
+  await keyboard.press('Enter');
+  await expect(title(page, '製品を登録')).toBeFocused();
   // 名前がなければ、その欄に戻る
   await tabTo('button', '保存する');
   await keyboard.press('Enter');
   const name = page.getByLabel('製品の名前');
   await expect(name).toBeFocused();
   await expect(name).toHaveAttribute('aria-invalid', 'true');
-  await expect(name).toHaveAccessibleDescription('製品の名前を入れてください。');
+  await expect(name).toHaveAccessibleDescription('名前を入れてください。');
   await keyboard.type('炊飯器');
   await keyboard.press('Enter');
   await expect(title(page, '炊飯器')).toBeFocused();

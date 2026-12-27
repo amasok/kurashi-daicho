@@ -114,6 +114,27 @@ describe('2 つの保管庫', () => {
     expect(library.state()).toMatchObject({ unsent: 0, problem: null, sendProblem: null });
   });
 
+  it('新しいものは選んだ保管庫へ入れ、次もそこを選んでおく。ない保管庫なら、ほかへ入れない', async () => {
+    const { library } = await openBoth();
+    expect(library.state()).toMatchObject({
+      vaults: [
+        { id: personal.id, isPersonal: true },
+        { id: household.id, isPersonal: false },
+      ],
+      lastVault: null,
+    });
+    const add = (name: string, vaultId?: string) =>
+      library.edit().save(input({ name }), undefined, vaultId);
+    expect(await add('共有の車', household.id)).toMatchObject({ status: 'saved' });
+    await flush(library);
+    expect([mine.products.size, shared.products.size]).toEqual([1, 2]);
+    expect(library.state().lastVault).toBe(household.id);
+    expect(await add('自分の車', crypto.randomUUID())).toMatchObject({ status: 'failed' });
+    expect(await add('自分の車')).toMatchObject({ status: 'saved' });
+    await flush(library);
+    expect([mine.products.size, shared.products.size]).toEqual([2, 2]);
+  });
+
   it.each<[string, () => FakeLibraryServer, string, LibraryErrorCode]>([
     ['自分用', () => mine, '家族の製品', 'trouble'],
     ['自分用', () => mine, '家族の製品', 'closed'],

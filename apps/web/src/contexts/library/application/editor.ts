@@ -21,7 +21,8 @@ export type SaveResult =
 export interface ProductEditor {
   /** 直し始めたときの内容。新しい製品なら null */
   readonly start: Product | null;
-  save(input: ProductInput, chosen?: Chosen): Promise<SaveResult>;
+  /** @param vaultId 新しく登録する保管庫。なければ、自分だけの保管庫 */
+  save(input: ProductInput, chosen?: Chosen, vaultId?: string): Promise<SaveResult>;
 }
 
 /**
@@ -36,6 +37,7 @@ export function createEditor(
       start: Product | null,
       product: Product,
       chosen?: Chosen,
+      vaultId?: string,
     ) => Promise<SaveResult>;
     readonly now: () => number;
   },
@@ -46,10 +48,10 @@ export function createEditor(
   let base = start;
   return {
     start,
-    async save(input, chosen) {
+    async save(input, chosen, vaultId) {
       const product = applyInput(base ?? start, input, ports.now());
       if (!product) return { status: 'failed', problem: 'invalid' };
-      const result = await ports.keep(id, base, product, chosen);
+      const result = await ports.keep(id, base, product, chosen, vaultId);
       if (result.status === 'saved') base = product;
       if (result.status === 'gone') {
         // 完全に消した製品と同じ ID では、登録し直せない

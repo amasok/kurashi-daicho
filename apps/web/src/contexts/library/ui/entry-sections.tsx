@@ -1,0 +1,487 @@
+import {
+  accepts,
+  type CalendarDate,
+  type Cancellation,
+  currentPrice,
+  daysBetween,
+  type Deadline,
+  deadlinesOf,
+  historyOf,
+  kindOf,
+  linkHost,
+  type ListedDeadline,
+  nextDueOn,
+  noticeDaysOf,
+  oneLine,
+  paidEstimate,
+  type Payment,
+  type Warranty,
+} from '@torisetsu/domain/library';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { renewalPayment } from '../application/entry-input.ts';
+import { isDisposed, type ProductEntry } from '../application/state.ts';
+import { Amount } from './amount.tsx';
+import type { ScreenProps } from './library-screens.tsx';
+import { dateText, daysLeftText, deadlineDetail } from './messages.ts';
+import { deadlinePath, historyPath, paymentPath } from './navigation.ts';
+import { NoticePanel } from './notice.tsx';
+import { PricePanel } from './payment-form.tsx';
+import { Icon } from './pictures.tsx';
+import { RenewPanel } from './renew.tsx';
+
+type Props = Pick<ScreenProps, 'library' | 'navigation'> & {
+  entry: ProductEntry;
+  today: CalendarDate;
+  disabled: boolean;
+};
+
+/** 見出しと、右の端に置くもの */
+export function SectionHead({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="section-head">
+      <h2>{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+/** 期限と保証。手放したものは、日付だけを見せる */
+export function Deadlines(props: Props) {
+  const { entry, today, disabled, navigation } = props;
+  const { product } = entry;
+  /** 更新した期限と、次の日付 */
+  const [renewed, setRenewed] = useState<string | null>(null);
+  const deadlines = deadlinesOf(product)
+    .map((deadline) => ({ ...deadline, dueOn: nextDueOn(deadline, today) }))
+    .sort((a, b) => {
+      const isOver = ({ action, dueOn }: ListedDeadline) => action === 'end' && dueOn < today;
+      return (
+        Number(isOver(a)) - Number(isOver(b)) ||
+        a.dueOn.localeCompare(b.dueOn) ||
+        a.name.localeCompare(b.name, 'ja')
+      );
+    });
+  const isWaiting = product.warranties.length > 0 && product.purchasedOn === undefined;
+  return (
+    <section className="section" aria-label="期限">
+      <SectionHead title="期限">
+        {!disabled && !isDisposed(entry) && (
+          <navigation.Link to={deadlinePath(entry.id)} className="section-action">
+            期限を足す
+          </navigation.Link>
+        )}
+      </SectionHead>
+      <Done text={renewed} />
+      {deadlines.map((deadline) => {
+        const list: readonly (Deadline | Warranty)[] =
+          (deadline.item === 'deadline' ? product.deadlines : product.warranties) ?? [];
+        const seen = list.find(({ id }) => id === deadline.id);
+        return (
+          seen && (
+            <DeadlineCard
+              key={deadline.id}
+              {...props}
+              deadline={deadline}
+              seen={seen}
+              onRenewed={(dueOn) => {
+                setRenewed(`次の${oneLine(deadline.name)}は ${dateText(dueOn)} です。`);
+              }}
+            />
+          )
+        );
+      })}
+      {deadlines.length === 0 && (
+        <p className="aside">
+          {isWaiting ? '購入日を入れると、保証の期限が出ます。' : '期限は、まだありません。'}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function DeadlineCard({
+  library,
+  navigation,
+  entry,
+  today,
+  disabled,
+  deadline,
+  seen,
+  onRenewed,
+}: Props & {
+  /** 自動で続くものの日付は、次の日にしてある */
+  deadline: ListedDeadline;
+  seen: Deadline | Warranty;
+  onRenewed: (dueOn: CalendarDate) => void;
+}) {
+  const { id, item, action, dueOn } = deadline;
+  const name = oneLine(deadline.name);
+  const [card, panel, setPanel] = usePanel<'renew' | 'notice'>();
+  const disposed = isDisposed(entry);
+  const days = daysBetween(today, dueOn);
+  const isOver = action === 'end' && days < 0;
+  const close = () => {
+    setPanel(null);
+  };
+  return (
+    <div ref={card} className="deadline" data-soon={!disposed && action === 'renew' && days <= 30}>
+      <div className="deadline-head">
+        <h3>{name}</h3>
+        {!disposed && <strong>{isOver ? '終わりました' : daysLeftText(days)}</strong>}
+      </div>
+      <p className="deadline-date">{dateText(dueOn)}</p>
+      {!disposed && !isOver && (
+        <p className="aside">{deadlineDetail(deadline, noticeDaysOf(entry.product, deadline))}</p>
+      )}
+      {!disposed && panel === null && (
+        <div className="deadline-actions">
+          {action === 'renew' && (
+            <button
+              type="button"
+              data-panel="renew"
+              className="button button-main button-small"
+              aria-label={`${name}を更新した`}
+              aria-disabled={disabled}
+              onClick={() => {
+                if (!disabled) setPanel('renew');
+              }}
+            >
+              更新した
+            </button>
+          )}
+          {!isOver && (
+            <button
+              type="button"
+              data-panel="notice"
+              className="button button-small"
+              aria-label={`${name}のお知らせ`}
+              aria-disabled={disabled}
+              onClick={() => {
+                if (!disabled) setPanel('notice');
+              }}
+            >
+              <Icon name="bell" size={20} />
+              お知らせ
+            </button>
+          )}
+          {item === 'deadline' && !disabled && (
+            <navigation.Link
+              to={deadlinePath(entry.id, id)}
+              className="section-action"
+              aria-label={`${name}を直す`}
+            >
+              直す
+            </navigation.Link>
+          )}
+        </div>
+      )}
+      {panel === 'renew' && 'dueOn' in seen && (
+        <RenewPanel
+          // 開いている間に、ほかで更新されるか金額が変わったら、新しいものから計算し直す
+          key={JSON.stringify([seen, renewalPayment(entry.product, id, today)])}
+          {...{ library, entry, today, disabled }}
+          deadline={seen}
+          onClose={close}
+          onDone={(next) => {
+            setPanel(null, { returns: false });
+            onRenewed(next);
+          }}
+        />
+      )}
+      {panel === 'notice' && (
+        <NoticePanel
+          key={JSON.stringify(seen)}
+          {...{ library, entry, deadline, seen, disabled }}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 小さな入力の枠を 1 つだけ開き、閉じたら、開いたボタン (`data-panel`) へフォーカスを戻す */
+function usePanel<Name extends string>() {
+  const [panel, setPanel] = useState<Name | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const returning = useRef<Name | null>(null);
+  useEffect(() => {
+    if (panel !== null || returning.current === null) return;
+    card.current?.querySelector<HTMLButtonElement>(`[data-panel='${returning.current}']`)?.focus();
+    returning.current = null;
+  }, [panel]);
+  const change = (next: Name | null, { returns = true } = {}) => {
+    returning.current = next === null && returns ? panel : null;
+    setPanel(next);
+  };
+  return [card, panel, change] as const;
+}
+
+/** 更新した結果。押したボタンは消えるので、フォーカスをここへ移す */
+function Done({ text }: { text: string | null }) {
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (text !== null) notice.current?.focus();
+  }, [text]);
+  return (
+    <div role="status">
+      {text !== null && (
+        <p ref={notice} tabIndex={-1} className="note">
+          {text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 続く支払い。金額は、記録から求める */
+export function Payments(props: Props) {
+  const { entry, disabled, navigation, today } = props;
+  const { product } = entry;
+  const { payments = [] } = product;
+  const canAdd = !disabled && !isDisposed(entry) && accepts(kindOf(product), 'payments');
+  if (payments.length === 0 && !canAdd) return null;
+  const paid = payments.some((payment) => paidEstimate(product, payment, today) > 0);
+  return (
+    <section className="section" aria-label="お金">
+      <SectionHead title="お金">
+        {canAdd && (
+          <navigation.Link to={paymentPath(entry.id)} className="section-action">
+            支払いを足す
+          </navigation.Link>
+        )}
+      </SectionHead>
+      {payments.map((payment) => (
+        <PaymentCard key={payment.id} {...props} payment={payment} />
+      ))}
+      {payments.length === 0 && <p className="aside">続く支払いは、まだありません。</p>}
+      {paid && <p className="aside">「これまで」は、入れた金額からの目安です。</p>}
+    </section>
+  );
+}
+
+function PaymentCard({
+  library,
+  navigation,
+  entry,
+  today,
+  disabled,
+  payment,
+}: Props & { payment: Payment }) {
+  const { product } = entry;
+  const [card, panel, setPanel] = usePanel<'price'>();
+  const name = oneLine(payment.name);
+  const price = currentPrice(product, payment.id, today);
+  const paid = paidEstimate(product, payment, today);
+  const amounts = historyOf(product)
+    .filter(({ paymentId, amount }) => paymentId === payment.id && amount !== undefined)
+    .reverse();
+  const canEdit = !disabled && !isDisposed(entry);
+  const { stoppedOn } = payment;
+  return (
+    <div className="payment" ref={card}>
+      <dl className="figures">
+        <div>
+          <dt>{name}</dt>
+          <dd>
+            {price ? (
+              <strong>
+                <Amount value={price.amount} every={price.every} />
+              </strong>
+            ) : (
+              'まだありません'
+            )}
+          </dd>
+        </div>
+        {paid > 0 && (
+          <div>
+            <dt>これまで</dt>
+            <dd>
+              <strong>
+                約 <Amount value={paid} />
+              </strong>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {stoppedOn !== undefined && (
+        <p className="aside">
+          {dateText(stoppedOn)}に{stoppedOn > today ? '止めます' : '止めました'}。
+        </p>
+      )}
+      <ul className="rows">
+        {amounts.map(({ id, on, amount = 0, every }) => (
+          <HistoryRow
+            key={id}
+            to={canEdit ? historyPath(entry.id, id) : null}
+            Link={navigation.Link}
+            title={`${dateText(on)}から`}
+            amount={<Amount value={amount} every={every} />}
+          />
+        ))}
+      </ul>
+      {!isDisposed(entry) && panel === null && (
+        <div className="deadline-actions">
+          <button
+            type="button"
+            className="button button-small"
+            data-panel="price"
+            aria-label={`${name}の金額が変わった`}
+            aria-disabled={disabled}
+            onClick={() => {
+              if (!disabled) setPanel('price');
+            }}
+          >
+            金額が変わった
+          </button>
+          {canEdit && (
+            <navigation.Link
+              to={paymentPath(entry.id, payment.id)}
+              className="section-action"
+              aria-label={`${name}の支払いを直す`}
+            >
+              直す
+            </navigation.Link>
+          )}
+        </div>
+      )}
+      {panel === 'price' && (
+        <PricePanel
+          {...{ library, entry, payment, today, disabled }}
+          onClose={() => {
+            setPanel(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 記録の 1 行。直せるときは、押すと直す画面へ移る */
+function HistoryRow({
+  to,
+  Link,
+  title,
+  details = [],
+  amount,
+}: {
+  to: string | null;
+  Link: Props['navigation']['Link'];
+  title: string;
+  details?: readonly string[];
+  amount?: ReactNode;
+}) {
+  const row = (
+    <>
+      <div>
+        <strong>{title}</strong>
+        {details.map((detail, index) => (
+          <span key={index}>{detail}</span>
+        ))}
+      </div>
+      {amount && <strong className="row-amount">{amount}</strong>}
+    </>
+  );
+  return (
+    <li>
+      {to === null ? (
+        row
+      ) : (
+        <Link to={to}>
+          {row}
+          <Icon name="forward" size={20} />
+        </Link>
+      )}
+    </li>
+  );
+}
+
+/**
+ * 更新の記録。新しいものから。続く支払いの金額だけの記録は、「お金」に出す。
+ * 支払いのほうが、ほかの端末で消えていたら、消せるようにここに出す
+ */
+export function Renewals({ entry, navigation, disabled }: Props) {
+  const { product } = entry;
+  const renewals = historyOf(product)
+    .filter(
+      ({ deadlineId, paymentId }) =>
+        deadlineId !== undefined ||
+        !(product.payments ?? []).some((payment) => payment.id === paymentId),
+    )
+    .reverse();
+  if (renewals.length === 0) return null;
+  const canEdit = !disabled && !isDisposed(entry);
+  const nameOf = (id: string | undefined, paymentId: string | undefined) => {
+    if (id === undefined) return paymentId === undefined ? '記録' : '消した支払いの金額';
+    const name = product.deadlines?.find((deadline) => deadline.id === id)?.name;
+    return name === undefined ? '消した期限を更新' : `${oneLine(name)}を更新`;
+  };
+  return (
+    <section className="section" aria-label="更新の記録">
+      <SectionHead title="更新の記録" />
+      <ul className="rows">
+        {renewals.map(({ id, on, deadlineId, paymentId, previousDueOn, amount, note }) => (
+          <HistoryRow
+            key={id}
+            to={canEdit ? historyPath(entry.id, id) : null}
+            Link={navigation.Link}
+            title={nameOf(deadlineId, paymentId)}
+            details={[
+              dateText(on),
+              ...(note === undefined ? [] : [note]),
+              ...(previousDueOn === undefined ? [] : [`前の期限 ${dateText(previousDueOn)}`]),
+            ]}
+            amount={amount !== undefined && <Amount value={amount} />}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 解約のしかた。契約でなくても、入っていれば見せる */
+export function CancellationNote({ cancellation }: { cancellation: Cancellation | undefined }) {
+  const { web, url, phone, fee, note } = cancellation ?? {};
+  const host = url === undefined ? undefined : linkHost(url);
+  const texts = [
+    ['電話', phone],
+    ['違約金', fee],
+    ['メモ', note],
+  ] as const;
+  return (
+    <section className="section" aria-label="解約のしかた">
+      <SectionHead title="解約のしかた" />
+      {cancellation === undefined ? (
+        <p className="aside">
+          まだ入れていません。「編集」から入れておくと、やめるときに迷いません。
+        </p>
+      ) : (
+        <dl className="figures figures-written">
+          {(web !== undefined || host !== undefined) && (
+            <div>
+              <dt>Web で</dt>
+              <dd>
+                {web !== undefined && (web ? 'できる' : 'できない')}
+                {host !== undefined && (
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="site-link">
+                    <Icon name="link" size={20} />
+                    <span>{host}</span>
+                    <span className="visually-hidden">新しいタブで開きます</span>
+                  </a>
+                )}
+              </dd>
+            </div>
+          )}
+          {texts.map(
+            ([name, text]) =>
+              text !== undefined && (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd className="written">{text}</dd>
+                </div>
+              ),
+          )}
+        </dl>
+      )}
+    </section>
+  );
+}

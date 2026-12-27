@@ -61,6 +61,20 @@ export interface ProductEntry {
   readonly unsentFiles: readonly string[];
 }
 
+/** 登録するときに選ぶ保管庫 */
+export interface VaultChoice {
+  readonly id: string;
+  /** 自分だけが見られる */
+  readonly isPersonal: boolean;
+}
+
+/** はじめに選んでおく保管庫。自分だけの保管庫を開けなければ、選んでもらう */
+export const defaultVault = (
+  vaults: readonly VaultChoice[],
+  lastVault: string | null,
+): VaultChoice | null =>
+  vaults.find(({ id }) => id === lastVault) ?? vaults.find(({ isPersonal }) => isPersonal) ?? null;
+
 export interface LibraryState {
   /**
    * - `closed`: アカウントが開いていない
@@ -93,6 +107,10 @@ export interface LibraryState {
   readonly fetchingManual: string | null;
   /** 説明書を、自分の側の理由で取ってこられずに待っている */
   readonly manualProblem: WriteProblem | null;
+  /** 新しく登録できる保管庫。はじめのものが、自分だけの保管庫 */
+  readonly vaults: readonly VaultChoice[];
+  /** 最後に登録した保管庫。まだなければ null */
+  readonly lastVault: string | null;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
   /** 一覧の並び */
@@ -116,6 +134,8 @@ export const CLOSED: LibraryState = {
   placeProblem: null,
   fetchingManual: null,
   manualProblem: null,
+  vaults: [],
+  lastVault: null,
   kept: false,
   order: 'deadline',
   storageFailed: false,
@@ -137,6 +157,11 @@ export type WriteProblem =
   | 'too-large'
   | 'too-many-files'
   | 'too-many-links'
+  | 'too-many-deadlines'
+  | 'too-many-payments'
+  | 'too-many-history'
+  /** 次の期限が、いまの期限より後でない */
+  | 'not-later'
   /** 開いた中身が、記録と違うか、受け付けない形式 */
   | 'broken-file'
   /** 入力が、製品の決まりに合わない */
