@@ -1,6 +1,7 @@
 // 端末の控え (IndexedDB) が使えない・書けない・知らない形のときを、壊しにいく。製品は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { signOut, signUp } from './support/identity.ts';
+import { sent } from './support/library.ts';
 
 const SLOW = 60_000;
 const WARNING = 'この端末に書き込めません';
@@ -68,6 +69,8 @@ for (const [store, email] of [
     await toList(page);
     await expect(row(page, '掃除機')).toBeVisible();
     expect(await formats(page, store)).toContain(99);
+    // 送り終わる前に押すと、先に確かめが出る
+    await sent(page);
     // ログアウトでは、知らない形でも消える
     await signOut(page);
     await expect.poll(() => formats(page, store)).toEqual([]);
