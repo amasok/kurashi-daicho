@@ -10,9 +10,12 @@ import { respond } from '../contexts/agent/http/mcp-routes.ts';
 const MAX_BODY = 8 * 1024;
 /** 32 KiB の記録は、base64url で 43 KiB ほどになる */
 const MAX_RECORD_BODY = 64 * 1024;
+/** 731 個の日付で、9.6 KB ほどになる */
+const MAX_DAYS_BODY = 16 * 1024;
 /** MCP は、道具の引数だけを受け取る */
 const MAX_MCP_BODY = 16 * 1024;
 const PRODUCT_PATH = /^\/api\/library\/vaults\/[^/]+\/products\/[^/]+$/;
+const DAYS_PATH = /^\/api\/reminder\/vaults\/[^/]+\/days$/;
 const CHUNK_PATH = /^\/api\/library\/files\/[^/]+\/chunks\/[^/]+$/;
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
@@ -49,12 +52,17 @@ const limitChunk = defineMiddleware(async (c, next) => {
 
 const bodyUpTo = (maxSize: number) =>
   bodyLimit({ maxSize, onError: (c) => refuse(c, 413, 'payload_too_large') });
-const [limitSmallBody, limitRecordBody] = [bodyUpTo(MAX_BODY), bodyUpTo(MAX_RECORD_BODY)];
+const [limitSmallBody, limitRecordBody, limitDaysBody] = [
+  bodyUpTo(MAX_BODY),
+  bodyUpTo(MAX_RECORD_BODY),
+  bodyUpTo(MAX_DAYS_BODY),
+];
 
 export const limitBody = defineMiddleware((c, next) => {
   if (isChunk(c)) return limitChunk(c, next);
-  const isRecord = c.req.method === 'PUT' && PRODUCT_PATH.test(c.req.path);
-  return (isRecord ? limitRecordBody : limitSmallBody)(c, next);
+  if (c.req.method !== 'PUT') return limitSmallBody(c, next);
+  if (PRODUCT_PATH.test(c.req.path)) return limitRecordBody(c, next);
+  return (DAYS_PATH.test(c.req.path) ? limitDaysBody : limitSmallBody)(c, next);
 });
 
 export const limitMcpBody = bodyLimit({

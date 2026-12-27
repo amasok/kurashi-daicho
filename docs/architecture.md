@@ -87,6 +87,8 @@ ui / http ──▶ application ──▶ packages/domain
 
 共有の保管庫を作る・招く・申し込む・認めるときは、`household` が文をまとめて流す。`identity` の鍵の組と `vault` の保管庫・包みを書く文は、それぞれが組み立て、`app/` が渡す。`batch` のはじめの文で、できるかどうかをすべて確かめて 1 日の重さを数え、続く文は「いま数えたか」だけを条件にする (`household/infrastructure/conditions.ts` の `countOperation`)。できることの表は `packages/domain` の `canInHousehold` の 1 つだけで、サーバーはそれを SQL の条件にして使う。
 
+通知を送る相手は、`reminder` の 1 つの文で選ぶ。`identity` が使える端末 (`LIVE_DEVICES`) を、`vault` と `household` が人の開ける保管庫 (`openableVaults`) を選ぶ問い合わせを組み立て、`app/` が渡す (`apps/worker/src/app/dependencies/reminder.ts`)。逆に、ログアウトや端末を外すときは、`identity` の `batch` に、`reminder` が組み立てた宛先を消す文を入れる。
+
 ## E2EE と DDD の折り合い
 
 サーバーは暗号文しか持たないので、「製品名は空にできない」のような中身のルールをサーバーでは確かめられない。確かめる場所を分ける。

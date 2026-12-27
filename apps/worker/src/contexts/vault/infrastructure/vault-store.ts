@@ -66,6 +66,16 @@ export const vaultOpenable = (memberOf: HouseholdCondition) => vaultWhere(member
  */
 export const vaultWritable = (editorOf: HouseholdCondition) => vaultWhere(editorOf);
 
+/**
+ * アカウントが開ける保管庫の ID を選ぶ問い合わせ。`vaultOpenable` と同じ条件で、保管庫の側からではなく、
+ * 人の側から引く
+ * @param joinedBy その人がいま入っている共有の保管庫。household が組み立てる
+ */
+export const openableVaults =
+  (joinedBy: (accountId: string | SQL) => SQL) =>
+  (accountId: string | SQL): SQL =>
+    sql`SELECT held.vault_id FROM vault_key_wraps AS held JOIN vaults AS opened ON opened.id = held.vault_id AND opened.key_version = held.key_version WHERE held.holder_kind = 'account' AND held.holder_id = ${accountId} AND opened.kind = 'personal' UNION ALL ${joinedBy(accountId)}`;
+
 function vaultWhere(inHousehold: HouseholdCondition) {
   /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
   return (accountId: string | SQL, vaultId: string | SQL, keyVersion?: number | SQL): SQL =>

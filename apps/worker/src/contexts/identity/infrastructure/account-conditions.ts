@@ -66,6 +66,9 @@ export function accountAttached(accountId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, isNull(accounts.disabledAt), isNull(accounts.detachedAt))})`;
 }
 
+/** ほかのコンテキストの文に入れる、外していない端末と、無効にも切り離しにもなっていない持ち主 */
+export const LIVE_DEVICES = sql`SELECT owned.id AS device_id, owned.account_id FROM devices AS owned JOIN accounts AS owner ON owner.id = owned.account_id WHERE owned.removed_at IS NULL AND owner.disabled_at IS NULL AND owner.detached_at IS NULL`;
+
 /** ほかのコンテキストの文に入れる、その場で示した authKey が合うかの条件 */
 export function authKeyMatches({
   session,

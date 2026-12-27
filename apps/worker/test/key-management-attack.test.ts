@@ -15,6 +15,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { newNotice } from '../src/contexts/identity/application/notice.ts';
 import { sessionStore } from '../src/contexts/identity/infrastructure/session-store.ts';
+import { removeSubscriptions } from '../src/contexts/reminder/infrastructure/reminder-store.ts';
 import {
   type Account,
   addPasskey,
@@ -215,7 +216,11 @@ describe('使えないセッション', () => {
     await env.DB.prepare(sql).run();
     const before = await snapshot();
     const { accountId } = account.request;
-    const changed = await sessionStore(env.DB, () => []).endOthers({
+    const changed = await sessionStore(
+      env.DB,
+      () => [],
+      (deviceIds, when) => removeSubscriptions(env.DB, deviceIds, when),
+    ).endOthers({
       session: {
         state: 'open',
         id: row.id,

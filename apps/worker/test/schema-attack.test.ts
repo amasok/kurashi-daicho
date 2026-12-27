@@ -7,11 +7,17 @@ import * as agent from '../src/contexts/agent/infrastructure/schema.ts';
 import * as household from '../src/contexts/household/infrastructure/schema.ts';
 import * as identity from '../src/contexts/identity/infrastructure/schema.ts';
 import * as library from '../src/contexts/library/infrastructure/schema.ts';
+import * as reminder from '../src/contexts/reminder/infrastructure/schema.ts';
 import * as vault from '../src/contexts/vault/infrastructure/schema.ts';
 
-const tables = Object.values({ ...agent, ...household, ...identity, ...library, ...vault }).filter(
-  (value) => is(value, SQLiteTable),
-);
+const tables = Object.values({
+  ...agent,
+  ...household,
+  ...identity,
+  ...library,
+  ...reminder,
+  ...vault,
+}).filter((value) => is(value, SQLiteTable));
 
 interface ColumnInfo {
   name: string;

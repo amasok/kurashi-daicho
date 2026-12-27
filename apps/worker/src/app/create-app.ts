@@ -14,6 +14,7 @@ import { type HouseholdVariables, sharedRoutes } from '../contexts/household/htt
 import { singleHouseholdRoutes } from '../contexts/household/http/single-routes.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
 import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/routes.ts';
+import { reminderRoutes, type ReminderVariables } from '../contexts/reminder/http/routes.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
@@ -22,6 +23,7 @@ import { householdDependencies } from './dependencies/household.ts';
 import { identityDependencies } from './dependencies/identity.ts';
 import { libraryDependencies } from './dependencies/library.ts';
 import { mcpDependencies } from './dependencies/mcp.ts';
+import { reminderDependencies } from './dependencies/reminder.ts';
 import { limitBody, limitMcpBody, limitRate, noForeignOrigin, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
 import { confirmReset, register } from './registration.ts';
@@ -33,7 +35,8 @@ interface AppEnv {
     LibraryVariables &
     AgentVariables &
     McpVariables &
-    HouseholdVariables;
+    HouseholdVariables &
+    ReminderVariables;
 }
 
 /**
@@ -90,6 +93,12 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     return next();
   });
 
+  // 書くことと送ることだけを、スイッチで止める。切った後も、宛先は消せる
+  const wireReminder = defineMiddleware<AppEnv>(async (c, next) => {
+    c.set('reminder', reminderDependencies(c.env, now));
+    return next();
+  });
+
   // 画面の API とは別の入口。Cookie を見る `wire` を通さないので、ログインしている人の要求にはならない
   const wireMcp = defineMiddleware<AppEnv>(async (c, next) => {
     const { IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED, APP_VERSION } = c.env;
@@ -125,6 +134,7 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   for (const path of ['/api/shared/*', '/api/household/*']) {
     app.use(path, limitRate('LIBRARY_LIMITER'), wire, wireHousehold);
   }
+  app.use('/api/reminder/*', limitRate('LIBRARY_LIMITER'), wire, wireReminder);
   app.use('/mcp', limitRate('AGENT_LIMITER'), wireMcp, noForeignOrigin, limitMcpBody);
   app.route('/mcp', mcpRoutes());
   app.route('/api/identity', identityRoutes());
@@ -133,6 +143,7 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   app.route('/api/agent', agentRoutes());
   app.route('/api/shared', sharedRoutes());
   app.route('/api/household', singleHouseholdRoutes());
+  app.route('/api/reminder', reminderRoutes());
   app.post('/api/registration', register);
   app.post('/api/registration/reset', confirmReset);
 

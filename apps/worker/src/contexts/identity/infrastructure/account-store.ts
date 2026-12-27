@@ -10,6 +10,7 @@ import type { RegistrationSession } from '../application/session.ts';
 import { emailTaken, kept, reachable } from './account-conditions.ts';
 import { codeAccepted } from './email-code-store.ts';
 import { keyChange, recordNotice } from './key-change.ts';
+import type { EndPushes } from './session-store.ts';
 import { noResetPending, resetConfirmable, verifiedByEmail } from './reset-store.ts';
 import {
   accounts,
@@ -29,7 +30,11 @@ const lastDetachedAt = sql<
 /** `sessionStore` と同じ、エージェントを止める文 */
 type EndAgents = (accountId: string, now: number, when: SQL) => BatchItem<'sqlite'>[];
 
-export function accountStore(d1: D1Database, endAgents: EndAgents): AccountStore {
+export function accountStore(
+  d1: D1Database,
+  endAgents: EndAgents,
+  endPushes: EndPushes,
+): AccountStore {
   const db = drizzle(d1);
   return {
     async findByEmail(emailHmac, now) {
@@ -233,6 +238,10 @@ export function accountStore(d1: D1Database, endAgents: EndAgents): AccountStore
           .set({ removedAt: change.now })
           .where(and(eq(devices.accountId, accountId), isNull(devices.removedAt), recorded)),
         db.delete(sessions).where(and(eq(sessions.accountId, accountId), recorded)),
+        endPushes(
+          sql`SELECT id FROM ${devices} WHERE ${devices.accountId} = ${accountId}`,
+          recorded,
+        ),
         ...endAgents(accountId, change.now, recorded),
       ]);
       return noticed.length === 1;
@@ -282,7 +291,7 @@ export function accountStore(d1: D1Database, endAgents: EndAgents): AccountStore
   };
 }
 
-export function deviceStore(d1: D1Database): DeviceStore {
+export function deviceStore(d1: D1Database, endPushes: EndPushes): DeviceStore {
   const db = drizzle(d1);
   return {
     async find(accountId, deviceId) {
@@ -323,6 +332,7 @@ export function deviceStore(d1: D1Database): DeviceStore {
           .set({ removedAt: change.now })
           .where(and(eq(devices.id, deviceId), eq(devices.accountId, accountId), recorded)),
         db.delete(sessions).where(and(eq(sessions.deviceId, deviceId), recorded)),
+        endPushes(sql`SELECT ${deviceId}`, recorded),
       ]);
       return noticed.length === 1;
     },

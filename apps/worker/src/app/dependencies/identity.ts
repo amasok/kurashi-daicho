@@ -15,6 +15,7 @@ import {
   challengeStore,
   sessionStore,
 } from '../../contexts/identity/infrastructure/session-store.ts';
+import { removeSubscriptions } from '../../contexts/reminder/infrastructure/reminder-store.ts';
 import { removeAgentWraps } from '../../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAllowlist,
@@ -30,6 +31,7 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
   const limits = readEmailLimits(env);
   const endAgents = (accountId: string, at: number, when: SQL) =>
     stopAllAgents(DB, removeAgentWraps, accountId, at, when);
+  const endPushes = (deviceIds: SQL, when: SQL) => removeSubscriptions(DB, deviceIds, when);
   return {
     allowlist: readAllowlist(env),
     protector: emailProtector(readEmailKeys(env)),
@@ -39,9 +41,9 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
         : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
     anonymousWrites: anonymousWrites(DB, readAnonymousWriteLimits(env)),
     emailCodes: emailCodeStore(DB, limits),
-    accounts: accountStore(DB, endAgents),
-    devices: deviceStore(DB),
-    sessions: sessionStore(DB, endAgents),
+    accounts: accountStore(DB, endAgents, endPushes),
+    devices: deviceStore(DB, endPushes),
+    sessions: sessionStore(DB, endAgents, endPushes),
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),

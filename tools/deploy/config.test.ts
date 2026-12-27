@@ -131,6 +131,11 @@ describe('デプロイの設定', () => {
         EMAIL_DAILY_LIMIT: 15,
         // 共有の保管庫の操作の、重さ 1 につき
         HOUSEHOLD_DAILY_LIMIT: 10,
+        // 通知。知らせる日を書く、宛先を書く (いつか消す分も)、送った印を書く。reminder-cost で測る。
+        // 印は 1 行で、残りの 1 行は、受ける人のいない保管庫の分の片付け (1 日 16 行まで) に充てる
+        REMINDER_DAYS_DAILY_LIMIT: 2,
+        PUSH_SUBSCRIPTION_DAILY_LIMIT: 3,
+        PUSH_SEND_DAILY_LIMIT: 2,
       };
       const rowsOf = (vars: Record<string, string | number>) =>
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
@@ -149,12 +154,15 @@ describe('デプロイの設定', () => {
         MANUAL_FETCH_DAILY_LIMIT: 30,
         EMAIL_DAILY_LIMIT: 10,
         HOUSEHOLD_DAILY_LIMIT: 20,
+        REMINDER_DAYS_DAILY_LIMIT: 0,
+        PUSH_SUBSCRIPTION_DAILY_LIMIT: 0,
+        PUSH_SEND_DAILY_LIMIT: 0,
       };
       const current = environments.reduce((sum, [, { vars }]) => sum + rowsOf(vars), 0);
 
       it('前の開発環境がまだ動いていても、無料の枠 (10 万行) に余裕を残す', () => {
         const previous = rowsOf(PREVIOUS_DEVELOPMENT);
-        expect([current, previous]).toEqual([80_472, 11_904]);
+        expect([current, previous]).toEqual([81_492, 11_904]);
         expect(current + previous).toBeLessThanOrEqual(96_000);
       });
 
@@ -164,9 +172,7 @@ describe('デプロイの設定', () => {
           // 5-11: エージェントが共有の保管庫に書く (300 回と 50 回)
           (300 + 50) * 3 +
           // 5-11: トークンに、共有の保管庫 10 個分の包みを足す
-          total('AGENT_TOKEN_DAILY_LIMIT') * 20 +
-          // 7-2: 通知
-          (850 + 170);
+          total('AGENT_TOKEN_DAILY_LIMIT') * 20;
         const all = current + planned + rowsOf(PREVIOUS_DEVELOPMENT);
         expect(all).toBe(94_566);
         expect(all).toBeLessThanOrEqual(96_000);
@@ -274,6 +280,40 @@ describe('デプロイの設定', () => {
       ['development', 'false', '30'],
       ['production', 'false', '120'],
     ]);
+  });
+
+  it('通知は、どちらの環境でも切っておく。鍵は、入にするまでなくてもよい', () => {
+    const { env = {}, vars: local } = parseJsonc(jsonc) as {
+      env?: Record<string, { vars: Record<string, string>; secrets: { required: string[] } }>;
+      vars: Record<string, string>;
+    };
+    expect(
+      Object.entries(env).map(([name, { vars }]) => [
+        name,
+        vars.REMINDER_ENABLED,
+        vars.REMINDER_DAYS_DAILY_LIMIT,
+        vars.PUSH_SUBSCRIPTION_DAILY_LIMIT,
+        vars.PUSH_SEND_DAILY_LIMIT,
+      ]),
+    ).toEqual([
+      ['development', 'false', '50', '10', '20'],
+      ['production', 'false', '300', '30', '80'],
+    ]);
+    for (const { vars, secrets } of Object.values(env)) {
+      expect(vars).not.toHaveProperty('VAPID_PRIVATE_KEY');
+      // だれでも秘密鍵を読める、手元の組を使わない
+      expect(vars.VAPID_PUBLIC_KEY).not.toBe(local.VAPID_PUBLIC_KEY);
+      // 入にするときは、公開鍵を書き、秘密鍵を置いていないとデプロイが失敗するようにする
+      if (vars.REMINDER_ENABLED === 'true') {
+        expect(vars.VAPID_PUBLIC_KEY).toMatch(/^B[\w-]{86}$/);
+        expect(secrets.required).toContain('VAPID_PRIVATE_KEY');
+      }
+    }
+  });
+
+  it('Cron は 1 個だけで、片付けと、通知を送る 2 回の時刻を並べる', () => {
+    const { triggers } = parseJsonc(jsonc) as { triggers: { crons: string[] } };
+    expect(triggers).toEqual({ crons: ['23 18,22,23 * * *'] });
   });
 
   it('画面のファイルより先に Worker に渡すのは、API・MCP・/.well-known/ だけ', () => {
