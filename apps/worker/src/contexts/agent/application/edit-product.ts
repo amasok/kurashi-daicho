@@ -1,9 +1,12 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
+  type CalendarDate,
+  dateInJapan,
   deletedByAgent,
   editedByAgent,
   filesInUse,
   hasManual,
+  kindOf,
   type LinkInput,
   MAX_LINKS,
   MAX_LIVE_RECORD_BYTES,
@@ -18,6 +21,14 @@ import {
   type WarrantyType,
   withSitePictureWanted,
 } from '@torisetsu/domain/library';
+import { changeItems, compact, listOrNone } from './change-items.ts';
+import {
+  applyEntries,
+  type EntryChanges,
+  type EntryProblem,
+  hasUnsupported,
+  isEmptyingEntries,
+} from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import type { AgentSession, EditAction, McpDependencies } from './ports.ts';
 import { detailOf } from './products.ts';
@@ -31,7 +42,7 @@ interface Target {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない。null は「空にする」 */
-export interface ProductChange extends Target {
+export interface ProductChange extends Target, EntryChanges {
   readonly name?: string | undefined;
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
@@ -70,8 +81,10 @@ export type EditProductRefusal =
   | 'read-only'
   /** 削除の許可がない */
   | 'cannot-delete'
-  /** 直そうとした保証かリンクが、この製品にない */
-  | 'unknown-item'
+  /** 直そうとした保証・リンク・期限・支払いが、この製品にないとき ('unknown-item') など */
+  | EntryProblem
+  /** この種類には入れられない項目 */
+  | 'unsupported-item'
   | 'too-many-links'
   | 'name-mismatch'
   | 'too-large'
@@ -106,9 +119,9 @@ export async function updateProduct(
 ) {
   const empties = isEmptying(change);
   if (empties && !session.canDelete) return refuse('cannot-delete');
-  return rewrite(dependencies, session, token, change, (product) => ({
+  return rewrite(dependencies, session, token, change, (product, today) => ({
     action: empties ? 'empty' : 'edit',
-    after: applyChange(product, change),
+    after: applyChange(product, change, today),
   }));
 }
 
@@ -131,13 +144,17 @@ async function rewrite(
   session: AgentSession,
   token: AgentToken,
   { id, version, manualUrl }: Target & { readonly manualUrl?: string | undefined },
-  plan: (product: Product) => {
+  plan: (
+    product: Product,
+    today: CalendarDate,
+  ) => {
     readonly action: EditAction;
     /** 書く中身か、版が同じでも書けない理由 */
     readonly after: Product | EditProductRefusal;
   },
 ) {
   const at = now();
+  const today = dateInJapan(at);
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
   const key = await openRecordKey(session, token);
@@ -152,8 +169,8 @@ async function rewrite(
     // 新しい形の記録は、使っているファイルが分からず、書くとファイルが外れる
     if (!product || !isEditable(product)) return refuse('unreadable');
 
-    const current = { product: detailOf(sealed, product) };
-    const { action, after: planned } = plan(product);
+    const current = { product: detailOf(sealed, product, today) };
+    const { action, after: planned } = plan(product, today);
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
     const checks = isPlanned && needsCheck(planned, manualUrl);
@@ -202,7 +219,7 @@ async function rewrite(
       case 'done':
         return {
           status: 'written',
-          product: detailOf(next, parsed.product),
+          product: detailOf(next, parsed.product, today),
           manualProblem: problem,
         } as const;
       case 'not-found':
@@ -234,16 +251,21 @@ const ignored = (product: Product, manualUrl: string | undefined): ManualUrlProb
 
 const isEditable = (product: AnyProduct): product is Product => product.format === PRODUCT_FORMAT;
 
-/** 空にするか、保証かリンクを消す。もう空かどうかは見ない */
+/** 空にするか、保証・リンク・期限・支払い・記録を消す。もう空かどうかは見ない */
 const isEmptying = (change: ProductChange): boolean =>
   FIELDS.some((name) => change[name] === null) ||
   (change.warranties ?? []).some(({ startsOn }) => startsOn === null) ||
-  [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0);
+  [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
+  isEmptyingEntries(change);
 
 function applyChange(
   product: Product,
   change: ProductChange,
-): Product | 'unknown-item' | 'too-many-links' {
+  today: CalendarDate,
+): Product | EntryProblem | 'unsupported-item' | 'too-many-links' {
+  if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
+  const entered = applyEntries(product, change, today);
+  if (typeof entered === 'string') return entered;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -261,57 +283,16 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...product,
+    ...entered,
     ...Object.fromEntries(fields),
     warranties,
-    // 1 つもなくなれば、項目ごとなくす。はじめから空の並びなら、そのままにする
-    links: links.length > 0 || product.links?.length === 0 ? links : undefined,
+    links: listOrNone(links, product.links),
   }) as Product;
   // 同じ公式サイトを送り直しても、人が消した写真や、取れなかった画像を、また取りに行かせない
   return changed.siteUrl === product.siteUrl
     ? changed
     : withSitePictureWanted(changed, crypto.randomUUID());
 }
-
-/** 値が undefined の項目をなくす。残すと、中身を比べたときに違うものになる */
-const compact = (value: object): object =>
-  Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined));
-
-/**
- * 渡したものだけを変え、残りは並びの順番も変えない。同じ中身のものがもうあれば、足さない。
- * 応答が届かずに送り直したものを、「変わりなし」にするため
- * @param itemOf `found` に重ねる。新しく足すときは undefined。なくす項目は、値を undefined にして返す
- * @returns 直すものが見つからなければ undefined
- */
-function changeItems<
-  Item extends { readonly id: string },
-  Change extends { id?: string | undefined },
->(
-  items: readonly Item[],
-  changes: readonly Change[] = [],
-  removed: readonly string[] = [],
-  itemOf: (id: string, change: Change, found?: Item) => Item,
-): readonly Item[] | undefined {
-  const kept = items.filter(({ id }) => !removed.includes(id));
-  for (const change of changes) {
-    if (change.id === undefined) continue;
-    const index = kept.findIndex(({ id }) => id === change.id);
-    const found = kept[index];
-    if (!found) return undefined;
-    kept[index] = compact(itemOf(found.id, change, found)) as Item;
-  }
-  // 足すものは、直した後の中身と比べる。直す前と同じ中身のものを足しても、落とさないように
-  for (const change of changes) {
-    if (change.id !== undefined) continue;
-    const isSame = (found: Item) => isSubset(itemOf(found.id, change), found);
-    if (!kept.some(isSame)) kept.push(compact(itemOf(crypto.randomUUID(), change)) as Item);
-  }
-  return kept;
-}
-
-/** `part` の項目が、どれも `whole` と同じ値か。知らない項目は `whole` にだけあってもよい */
-const isSubset = (part: object, whole: object): boolean =>
-  Object.entries(part).every(([name, value]) => (whole as Record<string, unknown>)[name] === value);
 
 function warrantyOf(
   id: string,

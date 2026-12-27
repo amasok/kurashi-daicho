@@ -91,7 +91,9 @@ it('起動のときの空の要求は、最後まで通り、ログも出さず�
 });
 
 it('起動のときの MCP の予行は、架空の製品を開くところまで通る', async () => {
-  expect(JSON.stringify(await rehearseMcp('find_products'))).toContain('warm-up');
+  const found = JSON.stringify(await rehearseMcp('find_products'));
+  expect(found).toContain('warm-up');
+  expect(found).toContain('nextDeadline');
   // 足すのと直すのは、起動中に作れない乱数の手前まで通る。ここでは乱数を作れるので、最後まで進む
   expect(JSON.stringify(await rehearseMcp('add_product'))).toContain('added');
   expect(JSON.stringify(await rehearseMcp('update_product'))).toMatch(/updated\W+true/);

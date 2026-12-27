@@ -222,6 +222,29 @@ interface Disposal {
 - `payments` の金額を直すと、`history` に足す。前の金額は消さない
 - 引数が増えても、1 回に復号する数は変えない。CPU を測り直す
 
+細かい決まり (6-6):
+
+- 前からある引数だけの呼び出しは、同じ結果に、足した項目が加わるだけ。`kind` のない記録には `kind` を付けず、期限・支払いなどのない記録には、その項目を出さない。いちばん近い期限 (`nextDeadline`) は保証も入れるので、保証だけの製品にも付く
+- `nextDeadline` と `expiresWithinDays` では、`renew` は過ぎていても入れる。手続きが済むまで残るため。終わった `end` と保証は入れない。手放したものには付けない
+- `add_product` と `update_product` で種類に合わない項目に値を渡すと、全体を断る。空にすることは断らない。合わない項目が前から入っていても、消せるように
+- 空の文字列は、ほかの引数と同じく断る ([stage-4.md](stage-4.md) の「引数」)。記録には入らない
+- 知らせる時期 (`notice`) は、エージェントには渡さず、変えさせない。知らせを黙って止められないように、アプリだけで変える。期限を直しても残す
+- 手放した記録 (`disposal`) と `disposedOn` も、読むだけ
+- 長さのない `renew` を足すと、画面と同じ初めの長さを入れる。`auto` には長さが要る。`action` を `end` にすると、長さは消える。保証の `months` と `endsOn` が入れ替わるのと同じで、「追加」でできる
+- `payments` の `startsOn` は、その金額になった日で、なければ今日。`amount` と `every` は、片方だけなら、もう片方をその日の値のままにする
+- 「削除」が要るのは、`removeDeadlineIds`・`removePaymentIds`・`removeHistoryIds`、支払いの `deadlineId` と `stoppedOn` を `null` にすること、`cancellation` かその中を `null` にすること。期限を消すと、更新の記録は残し、一緒に払う支払いから切り離す。支払いを消すと、金額だけの記録も消し、更新と一緒の金額は、その 1 回の額として残す
+- `renew` は `update_product` の引数。`dueOn` は必ず渡す。省けるようにすると、応答が届かずに送り直したとき、2 回分進むため。`amount` がなければ、一緒に払う支払いの、いまの金額を入れる。同じ更新を送り直すと「変わりなし」になる
+
+手元の Node.js で、起動のときの予行 (`rehearse-mcp.ts`。100 個を開く。D1 は除く) を測った CPU 時間。起動して 1 回目 / 2 回目 / 30 回の中央値。測るたびに 2〜3 割動く。トークンの確かめは入り、D1 と、開発環境との違いは入らない:
+
+| 道具 | 6-5 までの形の記録 (前のコード) | 同じ記録 (6-6) | 期限 2 つ・支払い 1 つ・記録 2 つのある記録 (6-6) |
+|---|---|---|---|
+| `find_products` | 13〜17 / 4 / 2.3 ミリ秒 | 14 / 3.5 / 2.3 ミリ秒 | 17〜20 / 6〜7 / 4.4 ミリ秒 |
+| `add_product` | 4〜6 / 2〜3 / 2.1 ミリ秒 | 4.4 / 2.2 / 1.8 ミリ秒 | 6〜7 / 3 / 2.7 ミリ秒 |
+| `update_product` | 1.7 / 0.5 / 0.3 ミリ秒 | 1.8 / 0.5 / 0.3 ミリ秒 | 2.4 / 0.8 / 0.5 ミリ秒 |
+
+開発環境での CPU は、まだ測っていない。
+
 ## 費用
 
 - **D1**: 新しい表も列もない。書き込みは、今の「製品を書く」の回数の中。自動で続く期限は、進んでも書かない
@@ -247,7 +270,7 @@ interface Disposal {
 | 6-3 期限・一覧・検索・メニュー | 道の入れ替え、下のメニュー、黄色の帯、期限の並べ方、種類と保管庫の絞り込み、両方の検索 | `library/ui/{list,deadlines}.tsx`、`library/ui/navigation.ts`、`library/application/lists.ts`、`app/{home,use-path}`、`app/styles.css` のメニューの分、`e2e/` | 前の道 (`/deadlines`) から開ける。帯が 1 件だけ。使っていない種類が出ない。保管庫が 1 つなら切り替えを出さない | 6-2 |
 | 6-4 お金と、隠す | お金の画面、メニューの「お金」、金額を隠すスイッチ | 新しい `library/ui/money.tsx`、`library/ui/amount.tsx`、`library/ui/navigation.ts`、`library/application/lists.ts`、`app/{home,settings}.tsx` | 金額のあるものがなければ、メニューに出ない。隠すと、どの画面にも数字が出ない | 6-3 |
 | 6-5 手放す・書き出す | 手放した記録、保管庫ごとの書き出し、パスキーで確かめる、`export.json` | `library/ui/{disposal,export}.tsx`、`library/application/{export,zip}.ts`、`app/settings.tsx`、`identity/application/account-key.ts` (呼ぶだけ)、`app/compose.ts` (つなぐ) | 書き出した中身が、入れたものと同じ。知らない項目が残る。鍵と ID が入らない。悪い名前の保管庫でも、フォルダの外に出ない | 5-6、6-4 |
-| 6-6 エージェントの道具 | 引数と返す項目、`renew` | `packages/contract/src/mcp/index.ts`、`apps/worker/src/contexts/agent/application/{products,add-product,edit-product}.ts`、`warm-up.ts`、`apps/worker/test/mcp*.test.ts` | 「人」が、探す・読む・似たもの・数のどこにも出ない。今ある引数だけの呼び出しが、前と同じ結果になる。CPU を開発環境で測る | 6-1 |
+| 6-6 エージェントの道具 | 引数と返す項目、`renew` | `packages/contract/src/mcp/index.ts`、`apps/worker/src/contexts/agent/application/{products,add-product,edit-product}.ts`、新しい `entries.ts`・`change-items.ts`、`http/tools.ts`、`app/rehearse-mcp.ts`、`apps/worker/test/mcp*.test.ts` | 「人」が、探す・読む・似たもの・数のどこにも出ない。今ある引数だけの呼び出しが、前と同じ結果になる。CPU を開発環境で測る | 6-1 |
 
 ## 決めたことと理由
 
