@@ -624,6 +624,7 @@ export function createLibrary(ports: LibraryPorts) {
     const at = stop ? manuals.until : next;
     if (!Number.isFinite(at)) return;
     // ほかの製品を取りに行く間に、もう過ぎていることもある
+    manuals.cancelRetry();
     manuals.cancelRetry = ports.later(Math.max(0, at - now()), () => {
       // 端末の時計が少し戻っていても、必ず試す
       manuals.until = 0;
