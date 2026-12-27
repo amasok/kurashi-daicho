@@ -2,6 +2,7 @@ import { copyMark } from '../application/held.ts';
 import type {
   HeldProduct,
   LibraryStore,
+  ListOrder,
   Pending,
   Position,
   StoredChange,
@@ -30,6 +31,8 @@ type ProductKey = [...VaultKey, productId: string];
 interface VaultRow {
   readonly format: typeof FORMAT;
   readonly position: Position | null;
+  /** 一覧の並び。まだ選んでいなければない */
+  readonly order?: ListOrder;
 }
 
 interface ProductRow {
@@ -79,8 +82,26 @@ export function libraryStore(): LibraryStore {
         const stored = await read(stores, key, ids);
         // 待つ間に、ログアウトして消えていた
         const next = stored && change(stored);
-        if (next) write(stores, key, stored, next);
+        if (next) {
+          const row = (await done(stores.vaults.get(key))) as VaultRow;
+          write(stores, key, stored, next, row);
+        }
         return next !== null;
+      }),
+
+    order: (accountId) =>
+      transact('readonly', async ({ vaults }) => {
+        const rows = (await done(vaults.getAll(ofAccount(accountId)))) as VaultRow[];
+        const order = rows.map((row) => checked(row)?.order).find(Boolean);
+        return order === 'purchase' || order === 'deadline' ? order : null;
+      }),
+
+    keepOrder: (accountId, order) =>
+      transact('readwrite', async ({ vaults }) => {
+        for (const key of await done(vaults.getAllKeys(ofAccount(accountId)))) {
+          const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
+          if (row) vaults.put({ ...row, order } satisfies VaultRow, key);
+        }
       }),
 
     unsent: () =>
@@ -98,8 +119,7 @@ export function libraryStore(): LibraryStore {
 
     discard: (accountId, revisions) =>
       transact('readwrite', async ({ outbox }) => {
-        const range = IDBKeyRange.bound([accountId], [accountId, []]);
-        const keys = (await done(outbox.getAllKeys(range))) as ProductKey[];
+        const keys = (await done(outbox.getAllKeys(ofAccount(accountId)))) as ProductKey[];
         for (const key of keys) {
           const row = checked((await done(outbox.get(key))) as PendingRow | undefined);
           if (row && revisions.includes(row.pending.revision)) outbox.delete(key);
@@ -144,8 +164,9 @@ function write(
   key: VaultKey,
   stored: StoredVault,
   change: StoredChange,
+  row: VaultRow,
 ): void {
-  vaults.put({ format: FORMAT, position: change.position } satisfies VaultRow, key);
+  vaults.put({ ...row, position: change.position } satisfies VaultRow, key);
   const before = new Map(stored.products.map((held) => [held.id, held]));
   const productKey = (id: string): ProductKey => [...key, id];
   for (const id of change.remove) products.delete(productKey(id));
@@ -170,6 +191,10 @@ function checked<Row extends { readonly format: number }>(row: Row | undefined):
   if (row && row.format !== FORMAT) throw new Error('unknown format');
   return row;
 }
+
+/** その人の、すべての行 */
+const ofAccount = (accountId: string): IDBKeyRange =>
+  IDBKeyRange.bound([accountId], [accountId, []]);
 
 /** その保管庫の、すべての製品 */
 function within(key: VaultKey): IDBKeyRange {

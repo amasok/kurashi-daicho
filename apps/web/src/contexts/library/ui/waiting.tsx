@@ -61,7 +61,7 @@ export function WaitingNote({
         {step === 'gone'
           ? 'この製品は、サーバーからなくなっています。この端末にある内容で登録し直すか、捨てるかを選んでください。'
           : step === 'refused'
-            ? refusalText(waiting.reason, isDeleted(entry))
+            ? refusalText(waiting.reason, isDeleted(entry), product)
             : 'ほかの端末の新しいアプリで、同じ所が変わっていました。アプリを新しくすると送れます。'}
       </p>
       <ProblemText problem={problem} />

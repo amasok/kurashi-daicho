@@ -4,7 +4,7 @@ import { listDeleted } from '../application/lists.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { problemText, productTitle } from './messages.ts';
+import { calledName, problemText, productTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
 import { WaitingMark, WaitingNote } from './waiting.tsx';
@@ -26,9 +26,9 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
   ) => {
     setNotice(null);
     const problem = await action;
-    if (problem === null) setNotice(`「${product.name}」を${done}。`);
+    if (problem === null) setNotice(`「${calledName(product)}」を${done}。`);
     if (problem === 'changed') {
-      setNotice(`「${product.name}」は、ほかで変わっていました。何も変えていません。`);
+      setNotice(`「${calledName(product)}」は、ほかで変わっていました。何も変えていません。`);
     }
     return problem === 'changed' ? null : problem;
   };
@@ -62,7 +62,13 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               delivery={delivery}
               entry={entry}
               writable={writable}
-              restore={() => act(entry, '戻しました', library.restore(entry))}
+              restore={() =>
+                act(
+                  entry,
+                  entry.product.disposedOn ? '「手放したもの」に戻しました' : '戻しました',
+                  library.restore(entry),
+                )
+              }
               purge={() => act(entry, '完全に消しました', library.purge(entry))}
             />
           ))}

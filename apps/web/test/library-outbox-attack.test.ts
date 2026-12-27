@@ -395,6 +395,8 @@ it('控えだけが書けなくても、送り終えた分を端末から消し�
     retain: (accountIds) => real.retain(accountIds),
     admit: (accountId, vaultIds) => real.admit(accountId, vaultIds),
     load: (accountId, vaultId, ids) => real.load(accountId, vaultId, ids),
+    order: (accountId) => real.order(accountId),
+    keepOrder: (accountId, order) => real.keepOrder(accountId, order),
     unsent: () => real.unsent(),
     discard: (accountId, revisions) => real.discard(accountId, revisions),
     update: (accountId, vaultId, ids, change) =>

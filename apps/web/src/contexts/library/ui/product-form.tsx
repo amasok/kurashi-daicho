@@ -1,5 +1,12 @@
-import { type CalendarDate, parseCalendarDate, warrantyExpiry } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  MAX_NOTE_LENGTH,
+  MAX_TEXT_LENGTH,
+  parseCalendarDate,
+  warrantyExpiry,
+} from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
@@ -16,7 +23,15 @@ import {
   type WriteProblem,
 } from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, ITEM_NAMES, monthsText, WARRANTY_NAMES } from './messages.ts';
+import {
+  dateText,
+  FIRST_DAY,
+  ITEM_NAMES,
+  LAST_DAY,
+  monthsText,
+  problemTextFor,
+  WARRANTY_NAMES,
+} from './messages.ts';
 import { productPath } from './navigation.ts';
 import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
@@ -25,16 +40,18 @@ import { Missing } from './product.tsx';
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
-const FIRST_DAY = '1900-01-01';
-const LAST_DAY = '2999-12-31';
 
 const MISTAKES = {
   name: '製品の名前を入れてください。',
   purchasedOn: '購入日を確かめてください。',
   startsOn: '保証の始まりの日を確かめてください。',
   endsOn: '保証の終わりの日を入れてください。',
+  price: '購入価格は、「12800」のように数字だけで入れてください。',
+  note: `メモは ${MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字までです。短くしてください。`,
 } as const;
 type Mistake = keyof typeof MISTAKES;
+/** 「くわしく入れる」の中の欄 */
+const DETAILS: readonly string[] = ['nickname', 'price', 'note'];
 
 /** 製品の登録と編集 */
 export function ProductForm({
@@ -71,6 +88,10 @@ function Form({
 }) {
   const [editor] = useState(() => library.edit(id));
   const [input, setInput] = useState(() => toInput(editor.start));
+  /** もう入っているものは、隠さずに見せる */
+  const [detailed, setDetailed] = useState(
+    () => [input.nickname, input.price, input.note].join('') !== '',
+  );
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
   const [overlap, setOverlap] = useState<Overlap | null>(null);
   const [gone, setGone] = useState(false);
@@ -80,6 +101,7 @@ function Form({
   const shown = useShown();
   const form = useRef<HTMLFormElement>(null);
   const problemId = useId();
+  const detailsId = useId();
 
   const set = (part: Partial<ProductInput>) => {
     setInput((before) => ({ ...before, ...part }));
@@ -103,7 +125,11 @@ function Form({
   const submit = () => {
     if (!writable || busy) return;
     const found = findMistake(form.current, input);
-    setMistake(found);
+    // 隠れている欄にはフォーカスを移せないので、先に出す
+    flushSync(() => {
+      setMistake(found);
+      if (found !== null && DETAILS.includes(found)) setDetailed(true);
+    });
     if (found !== null) {
       focusField(form.current, found);
       return;
@@ -247,13 +273,54 @@ function Form({
             <Icon name="add" size={20} />
             延長保証を足す
           </button>
+          <button
+            type="button"
+            className="button button-text"
+            aria-expanded={detailed}
+            aria-controls={detailsId}
+            onClick={() => {
+              setDetailed(!detailed);
+            }}
+          >
+            くわしく入れる
+          </button>
+          <div id={detailsId} className="stack" hidden={!detailed}>
+            <TextField
+              {...field('nickname')}
+              label={ITEM_NAMES.nickname}
+              hint="「寝室のエアコン」のように、見分けやすい名前です。"
+              value={input.nickname}
+              onChange={(nickname) => {
+                set({ nickname });
+              }}
+            />
+            <Field
+              {...field('price')}
+              label={ITEM_NAMES.price}
+              hint="税込みの円で入れます。"
+              type="text"
+              inputMode="numeric"
+              value={input.price}
+              onChange={(price) => {
+                set({ price });
+              }}
+            />
+            <NoteField
+              {...field('note')}
+              label={ITEM_NAMES.note}
+              value={input.note}
+              onChange={(note) => {
+                set({ note });
+              }}
+            />
+          </div>
           <div className="stack push-down">
             <div id={problemId} role="alert">
               {mistake !== null && (
                 <p className="problem">{MISTAKES[mistake.split(' ')[0] as Mistake]}</p>
               )}
             </div>
-            <ProblemText problem={problem} />
+            <ProblemText problem={problem} text={problemTextFor(input)} />
             <button type="submit" className="button button-main" aria-disabled={busy || !writable}>
               保存する
             </button>
@@ -279,11 +346,13 @@ interface FieldProps {
   value: string;
   invalid: boolean;
   problemId: string;
+  /** 欄の下に出す説明 */
+  hint?: string;
   onChange: (value: string) => void;
 }
 
 function TextField({ required = false, ...props }: FieldProps & { required?: boolean }) {
-  return <Field {...props} type="text" maxLength={100} required={required} />;
+  return <Field {...props} type="text" maxLength={MAX_TEXT_LENGTH} required={required} />;
 }
 
 function DateField(props: FieldProps) {
@@ -294,10 +363,14 @@ function Field({
   label,
   invalid,
   problemId,
+  hint,
   onChange,
   ...input
 }: FieldProps &
-  Pick<React.ComponentProps<'input'>, 'type' | 'maxLength' | 'required' | 'min' | 'max'>) {
+  Pick<
+    React.ComponentProps<'input'>,
+    'type' | 'inputMode' | 'maxLength' | 'required' | 'min' | 'max'
+  >) {
   const id = useId();
   return (
     <div className="field">
@@ -305,17 +378,53 @@ function Field({
       <input
         {...input}
         id={id}
-        // 前に入れた製品の名前を、ブラウザに覚えさせない
+        // 前に入れた製品の名前を、ブラウザに覚えさせない。綴りの確かめで、外にも送らせない
         autoComplete="off"
+        spellCheck={false}
         aria-invalid={invalid}
-        aria-describedby={invalid ? problemId : undefined}
+        aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`)}
         onChange={({ target }) => {
           onChange(target.value);
         }}
       />
+      {hint && (
+        <p id={`${id}-hint`} className="aside">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
+
+/** 長すぎても途中で切らずに、いまの長さを見せて、本人に短くしてもらう */
+function NoteField({ label, name, value, invalid, problemId, onChange }: Omit<FieldProps, 'hint'>) {
+  const id = useId();
+  const { length } = value.trim();
+  return (
+    <div className="field note-field">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        id={id}
+        name={name}
+        rows={5}
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        aria-invalid={invalid}
+        aria-describedby={describedBy(invalid && problemId, `${id}-hint`)}
+        onChange={({ target }) => {
+          onChange(target.value);
+        }}
+      />
+      <p id={`${id}-hint`} className={length > MAX_NOTE_LENGTH ? 'problem' : 'aside'}>
+        {length.toLocaleString('ja-JP')} / {MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字
+      </p>
+    </div>
+  );
+}
+
+const describedBy = (...ids: (string | false | undefined)[]): string | undefined =>
+  ids.filter(Boolean).join(' ') || undefined;
 
 function TermField({
   label,
@@ -409,5 +518,7 @@ function focusField(form: HTMLFormElement | null, name: string): void {
     ?.focus();
 }
 
-const fieldsOf = (form: HTMLFormElement | null): HTMLInputElement[] =>
-  Array.from(form?.elements ?? []).filter((element) => element instanceof HTMLInputElement);
+const fieldsOf = (form: HTMLFormElement | null) =>
+  Array.from(form?.elements ?? []).filter(
+    (element) => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement,
+  );

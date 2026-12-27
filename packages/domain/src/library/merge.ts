@@ -11,15 +11,33 @@ export interface ProductVersions {
 
 export type Side = 'mine' | 'theirs';
 
+/** 値が 1 つだけの項目。選んでもらう順に並べる */
+const SINGLE_FIELDS = [
+  'name',
+  'nickname',
+  'maker',
+  'model',
+  'purchasedOn',
+  'price',
+  'note',
+  'disposedOn',
+] as const;
+type SingleField = (typeof SINGLE_FIELDS)[number];
+
 /** 人に選んでもらう、1 つの項目 */
 export type Conflict = {
   /** 選んだ結果を mergeProducts に渡すときの名前 */
   readonly key: string;
 } & (
   | {
-      readonly item: 'name' | 'maker' | 'model' | 'purchasedOn';
+      readonly item: Exclude<SingleField, 'price'>;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
+    }
+  | {
+      readonly item: 'price';
+      readonly mine: number | undefined;
+      readonly theirs: number | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -48,8 +66,6 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 
 /** 元が分からない。どの値とも違うものとして比べる */
 const UNKNOWN = Symbol('unknown');
-
-const TEXT_FIELDS = ['name', 'maker', 'model', 'purchasedOn'] as const;
 
 /**
  * 3 つの記録を、項目ごとに比べてまとめる。保証と書類は、ID ごとに 1 つの項目とみなす。
@@ -83,10 +99,11 @@ export function mergeProducts(
     return side ?? 'theirs';
   };
 
-  const texts = TEXT_FIELDS.map((item) => {
+  const singles = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
-    const side =
-      changedSide(values) ?? choose({ key: item, item, mine: values.mine, theirs: values.theirs });
+    const { mine, theirs } = values;
+    // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
+    const side = changedSide(values) ?? choose({ key: item, item, mine, theirs } as Conflict);
     return [item, values[side]] as const;
   });
 
@@ -131,7 +148,7 @@ export function mergeProducts(
   const product = Object.fromEntries(
     [
       ['format', mine.format],
-      ...texts,
+      ...singles,
       ['warranties', warranties],
       ['documents', documents],
       ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],

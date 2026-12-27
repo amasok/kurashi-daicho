@@ -449,7 +449,8 @@ describe('ブラウザの認証器', () => {
     ]);
     for (const body of sent) {
       expect(body).not.toContain(toBase64Url(SECRET));
-      expect(body).not.toMatch(/prf|clientExtensionResults/);
+      // 乱数の値にたまたま並ぶことがあるので、項目の名前だけを見る
+      expect(body).not.toMatch(/"(?:prf|clientExtensionResults)"\s*:/i);
     }
     expect(options).toMatchObject([
       {

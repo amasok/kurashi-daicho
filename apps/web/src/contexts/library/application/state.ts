@@ -1,5 +1,5 @@
 import type { Conflict, NewerProduct, Product } from '@torisetsu/domain/library';
-import type { LibraryErrorCode, RefusedCode } from './ports.ts';
+import type { LibraryErrorCode, ListOrder, RefusedCode } from './ports.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
 export type Waiting =
@@ -70,6 +70,8 @@ export interface LibraryState {
   readonly unsent: number;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
+  /** 一覧の並び */
+  readonly order: ListOrder;
   /** 端末に控えを置けない。画面を閉じるまで、メモリだけで使う */
   readonly storageFailed: boolean;
 }
@@ -83,6 +85,7 @@ export const CLOSED: LibraryState = {
   unread: 0,
   unsent: 0,
   kept: false,
+  order: 'deadline',
   storageFailed: false,
 };
 
@@ -104,3 +107,11 @@ export type WriteProblem =
   | 'invalid';
 
 export const isDeleted = ({ product }: ProductEntry): boolean => product.deletedAt !== undefined;
+
+/** 手放した製品。消したものは、手放していても「消したもの」にだけ出す */
+export const isDisposed = (entry: ProductEntry): boolean =>
+  !isDeleted(entry) && entry.product.disposedOn !== undefined;
+
+/** ふだんの一覧と期限に出す製品 */
+export const isInUse = ({ product }: ProductEntry): boolean =>
+  product.deletedAt === undefined && product.disposedOn === undefined;

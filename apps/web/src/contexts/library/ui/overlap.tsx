@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import type { Chosen } from '../application/editor.ts';
 import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
-import { CONFLICT_NAMES, dateTimeText, sideText } from './messages.ts';
+import { calledName, CONFLICT_NAMES, dateTimeText, problemTextFor, sideText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
@@ -98,13 +98,13 @@ export function OverlapPicker({
         <Heading key={conflict.key} className="heading overlap-heading">
           {conflict.item === 'deletion' ? (
             <>
-              {mine.name}を
+              {calledName(mine)}を
               <br />
               残しますか、消しますか
             </>
           ) : (
             <>
-              {mine.name}の「{CONFLICT_NAMES[conflict.item]}」は
+              {calledName(mine)}の「{CONFLICT_NAMES[conflict.item]}」は
               <br />
               どちらが正しいですか
             </>
@@ -136,7 +136,9 @@ export function OverlapPicker({
                     }}
                   />
                   <span>
-                    <strong>{sideText(conflict, option)}</strong>
+                    <strong className={conflict.item === 'note' ? 'written' : undefined}>
+                      {sideText(conflict, option)}
+                    </strong>
                     <span>
                       {origin === 'screen' && option === 'mine' ? 'いまの入力' : place}、
                       {dateTimeText(at)}
@@ -147,7 +149,7 @@ export function OverlapPicker({
             })}
           </fieldset>
           <div className="stack push-down">
-            <ProblemText problem={problem} />
+            <ProblemText problem={problem} text={problemTextFor(mine)} />
             {conflicts.length > 1 && (
               <p className="aside centered">
                 {conflicts.length} つのうち {index + 1} つ目

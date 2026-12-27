@@ -16,6 +16,18 @@ describe('記録を読む', () => {
     expect(parse(minimal)).toEqual({ status: 'editable', product: minimal });
   });
 
+  it('呼び名・購入価格・メモ・手放した日を、長さと範囲の端まで読む', () => {
+    for (const added of [
+      { nickname: 'あ'.repeat(100), note: `${'あ'.repeat(1998)}\nい`, price: 999_999_999 },
+      { price: 0, disposedOn: '2026-12-27' },
+    ]) {
+      expect(parse({ ...product, ...added })).toEqual({
+        status: 'editable',
+        product: { ...product, ...added },
+      });
+    }
+  });
+
   it('知らない項目を、どの深さでも残す', () => {
     const extended = {
       ...product,
@@ -62,6 +74,19 @@ describe('記録を読む', () => {
     ['メーカーが長い', { maker: text }],
     ['型番が長い', { model: text }],
     ['購入日が暦にない', { purchasedOn: '2026-02-30' }],
+    ['呼び名が空白だけ', { nickname: ' ' }],
+    ['呼び名が長い', { nickname: text }],
+    ['メモが空', { note: '' }],
+    ['メモが長い', { note: 'あ'.repeat(2001) }],
+    ['メモが壊れた文字列', { note: 'a\ud800' }],
+    ['メモが文字列でない', { note: { html: '<b>' } }],
+    ['価格が負の数', { price: -1 }],
+    ['価格が整数でない', { price: 0.5 }],
+    ['価格が文字列', { price: '100' }],
+    ['価格が大きすぎる', { price: 1_000_000_000 }],
+    ['手放した日が暦にない', { disposedOn: '2026-02-30' }],
+    ['手放した日に時刻がある', { disposedOn: '2026-03-14T00:00Z' }],
+    ['手放した日が日時の数', { disposedOn: 1_800_000_000_000 }],
     ['購入日に時刻がある', { purchasedOn: '2026-03-14T00:00' }],
     ['編集の日時がない', { editedAt: undefined }],
     ['編集の日時が負の数', { editedAt: -1 }],

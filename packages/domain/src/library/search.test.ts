@@ -36,6 +36,17 @@ it.each([
   expect(matchesSearch(keys, query)).toBe(false);
 });
 
+it('呼び名とメモでも探せる', () => {
+  const written = searchKeys({
+    ...product,
+    nickname: '寝室のエアコン',
+    note: 'リモコンは\n引き出しの中',
+  });
+  expect(matchesSearch(written, 'しんしつ')).toBe(false);
+  expect(matchesSearch(written, '寝室 えあこん')).toBe(true);
+  expect(matchesSearch(written, 'ﾘﾓｺﾝ 引き出し')).toBe(true);
+});
+
 it('メーカーと型番がなくても探せる', () => {
   const named = searchKeys(without(product, 'maker', 'model'));
   expect(matchesSearch(named, '炊飯器')).toBe(true);

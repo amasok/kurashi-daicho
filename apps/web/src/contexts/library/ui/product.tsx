@@ -1,10 +1,19 @@
 import { type CalendarDate, nearestWarranty } from '@torisetsu/domain/library';
+import { useState } from 'react';
 import { warrantiesOf } from '../application/lists.ts';
-import { isDeleted, type ProductEntry } from '../application/state.ts';
+import { isDeleted, isDisposed, type ProductEntry } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
+import { Dispose, MovedNotice, TakeBack } from './disposal.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, WARRANTY_NAMES, waitingText } from './messages.ts';
-import { DELETED_PATH, productPath } from './navigation.ts';
+import {
+  calledName,
+  dateText,
+  ITEM_NAMES,
+  priceText,
+  WARRANTY_NAMES,
+  waitingText,
+} from './messages.ts';
+import { DELETED_PATH, DISPOSED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
 import { WaitingNote } from './waiting.tsx';
@@ -31,6 +40,8 @@ export function ProductScreen({
   onRemoved: (entry: ProductEntry) => void;
 }) {
   const shown = useShown();
+  /** 手放したか、一覧に戻した結果 */
+  const [moved, setMoved] = useState<string | null>(null);
   const back = () => {
     navigation.goBack('/');
   };
@@ -38,6 +49,8 @@ export function ProductScreen({
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
   const { id, product, locked, waiting } = entry;
+  const { nickname, price, note, disposedOn } = product;
+  const disposed = isDisposed(entry);
   const canEdit = writable && locked === null;
   const nearest = nearestWarranty(product, today);
   const warranties = warrantiesOf(entry, today);
@@ -61,11 +74,14 @@ export function ProductScreen({
       <main className="column screen product">
         <div className="product-title">
           <div>
-            <Heading>{product.name}</Heading>
-            <p>{[product.maker, product.model].filter(Boolean).join(' ')}</p>
+            <Heading>{calledName(product)}</Heading>
+            <p>
+              {[nickname && product.name, product.maker, product.model].filter(Boolean).join(' ')}
+            </p>
           </div>
-          {nearest && <Stamp state={nearest} size="large" />}
+          {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>
+        <MovedNotice text={moved} />
         {locked && <p className="note">{LOCKED[locked]}</p>}
         {waiting?.step === 'send' && (
           <p role="status" className="waiting">
@@ -97,7 +113,25 @@ export function ProductScreen({
               )}
             </dd>
           </div>
+          {price !== undefined && (
+            <div>
+              <dt>{ITEM_NAMES.price}</dt>
+              <dd>{priceText(price)}</dd>
+            </div>
+          )}
+          {disposedOn !== undefined && (
+            <div>
+              <dt>{ITEM_NAMES.disposedOn}</dt>
+              <dd>{dateText(disposedOn)}</dd>
+            </div>
+          )}
         </dl>
+        {note !== undefined && (
+          <section className="section">
+            <h2>{ITEM_NAMES.note}</h2>
+            <p className="text written">{note}</p>
+          </section>
+        )}
         {warranties.length > 1 && (
           <section className="section">
             <h2>保証</h2>
@@ -116,7 +150,33 @@ export function ProductScreen({
             </ul>
           </section>
         )}
-        <div className="push-down">
+        <div className="stack push-down">
+          {disposed ? (
+            <>
+              <p className="aside">
+                手放した製品です。ふだんの一覧と期限には出しません。
+                <navigation.Link to={DISPOSED_PATH}>「手放したもの」を見る</navigation.Link>
+              </p>
+              <TakeBack
+                library={library}
+                entry={entry}
+                disabled={!canEdit}
+                onDone={() => {
+                  setMoved('一覧に戻しました。');
+                }}
+              />
+            </>
+          ) : (
+            <Dispose
+              library={library}
+              entry={entry}
+              today={today}
+              disabled={!canEdit}
+              onDone={() => {
+                setMoved('「手放したもの」に移しました。');
+              }}
+            />
+          )}
           <Confirm
             label="この製品を消す"
             question={

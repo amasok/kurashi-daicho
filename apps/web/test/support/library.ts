@@ -12,6 +12,7 @@ import {
   LibraryError,
   type LibraryErrorCode,
   type LibraryStore,
+  type ListOrder,
   type Pending,
   type Position,
   type ProductState,
@@ -176,7 +177,7 @@ type StoredCopy = Omit<HeldProduct, 'pending'>;
 export class MemoryLibraryStore implements LibraryStore {
   readonly vaults = new Map<
     string,
-    { position: Position | null; products: Map<string, StoredCopy> }
+    { position: Position | null; products: Map<string, StoredCopy>; order?: ListOrder }
   >();
   /** 鍵は「アカウント 保管庫 製品」 */
   readonly outbox = new Map<string, Pending>();
@@ -229,6 +230,16 @@ export class MemoryLibraryStore implements LibraryStore {
     });
   }
 
+  order(accountId: string) {
+    return this.#run(() => this.#vaultsOf(accountId)[0]?.order ?? null);
+  }
+
+  keepOrder(accountId: string, order: ListOrder) {
+    return this.#run(() => {
+      for (const vault of this.#vaultsOf(accountId)) vault.order = order;
+    });
+  }
+
   unsent() {
     return this.#run(() =>
       [...this.outbox].map(([key, pending]) => {
@@ -247,6 +258,9 @@ export class MemoryLibraryStore implements LibraryStore {
       }
     });
   }
+
+  #vaultsOf = (accountId: string) =>
+    [...this.vaults].flatMap(([key, vault]) => (key.startsWith(`${accountId} `) ? [vault] : []));
 
   #read(key: string, ids: readonly string[] | 'all'): StoredVault | null {
     const vault = this.vaults.get(key);
