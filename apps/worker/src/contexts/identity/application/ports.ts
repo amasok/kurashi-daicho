@@ -382,6 +382,17 @@ export interface NoticeStore {
   markSent(notice: Notice, now: number): Promise<void>;
 }
 
+/** 本人の鍵の組。家族の鍵を受け渡しする (docs/stage-5.md の「鍵」) */
+export interface KeyPair {
+  readonly publicKey: string;
+  /** AK から導いた鍵で包んだ秘密鍵 */
+  readonly wrap: string;
+}
+
+export interface KeyPairStore {
+  find(accountId: string): Promise<KeyPair | undefined>;
+}
+
 /** 作り直しの申し込み。日時の条件は domain の `resetPhase` と同じで、書く文の中で確かめる */
 export interface ResetStore {
   /** メールのコードで入った鍵待ちのセッションから申し込む。日時は知らせと同じにする */
@@ -404,5 +415,6 @@ export interface IdentityDependencies {
   readonly passkeyVerifier: PasskeyVerifier;
   readonly notices: NoticeStore;
   readonly resets: ResetStore;
+  readonly keyPairs: KeyPairStore;
   readonly now: () => number;
 }

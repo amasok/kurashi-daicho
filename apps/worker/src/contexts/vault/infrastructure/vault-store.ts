@@ -2,8 +2,18 @@ import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import type { AgentKeyWrap, NewPersonalVault, VaultStore } from '../application/ports.ts';
+import type { AgentKeyWrap, NewVault, VaultStore } from '../application/ports.ts';
 import { vaultKeyWraps, vaults } from './schema.ts';
+
+/** 家族の保管庫の、いまの版の鍵の包み */
+interface MemberKeyWrap {
+  /** 受け取る人 */
+  readonly accountId: string | SQL;
+  readonly vaultId: SQL;
+  readonly keyVersion: number;
+  readonly keyWrap: string;
+  readonly createdAt: number;
+}
 
 export function vaultStore(d1: D1Database): VaultStore {
   const db = drizzle(d1);
@@ -12,7 +22,7 @@ export function vaultStore(d1: D1Database): VaultStore {
       db
         .select({
           id: vaults.id,
-          kind: vaults.kind,
+          kind: sql<'personal'>`${vaults.kind}`,
           keyVersion: vaults.keyVersion,
           keyWrap: vaultKeyWraps.wrap,
         })
@@ -36,16 +46,18 @@ export function vaultStore(d1: D1Database): VaultStore {
 }
 
 /**
- * ほかのコンテキストの文に入れる、アカウントが保管庫を開ける条件。app/ が渡す
- * @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる
+ * ほかのコンテキストの文に入れる、アカウントが保管庫を開ける条件。app/ が渡す。
+ * 自分だけの保管庫は、いまの版の鍵の包みがあること。家族の保管庫は、いまのメンバーであること
+ * @param memberOf household の表を読む条件。app/ が渡す
  */
-export function vaultOpenable(
-  accountId: string | SQL,
-  vaultId: string | SQL,
-  keyVersion?: number | SQL,
-): SQL {
-  const current = keyVersion === undefined ? sql`` : sql` AND ${vaults.keyVersion} = ${keyVersion}`;
-  return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} JOIN ${vaults} ON ${vaults.id} = ${vaultKeyWraps.vaultId} AND ${vaults.keyVersion} = ${vaultKeyWraps.keyVersion} WHERE ${vaultKeyWraps.holderKind} = 'account' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaults.id} = ${vaultId}${current})`;
+export function vaultOpenable(memberOf: (accountId: string | SQL, vaultId: SQL) => SQL) {
+  /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
+  return (accountId: string | SQL, vaultId: string | SQL, keyVersion?: number | SQL): SQL =>
+    openable(
+      vaultId,
+      keyVersion,
+      sql`CASE opened.kind WHEN 'personal' THEN ${wrapHeld(accountId)} WHEN 'household' THEN ${memberOf(accountId, sql`opened.id`)} ELSE 0 END`,
+    );
 }
 
 /** 自分だけの保管庫に限る。家族の保管庫を指していれば、開けないものと同じに断る */
@@ -54,14 +66,22 @@ export function personalVaultOpenable(
   vaultId: string | SQL,
   keyVersion?: number | SQL,
 ): SQL {
-  const personal = sql`EXISTS (SELECT 1 FROM ${vaults} WHERE ${vaults.id} = ${vaultId} AND ${vaults.kind} = 'personal')`;
-  return sql`(${personal} AND ${vaultOpenable(accountId, vaultId, keyVersion)})`;
+  return openable(vaultId, keyVersion, sql`opened.kind = 'personal' AND ${wrapHeld(accountId)}`);
 }
+
+/** @param allowed `opened` という名前の、保管庫の行についての条件 */
+function openable(vaultId: string | SQL, keyVersion: number | SQL | undefined, allowed: SQL): SQL {
+  const current = keyVersion === undefined ? sql`` : sql` AND opened.key_version = ${keyVersion}`;
+  return sql`EXISTS (SELECT 1 FROM vaults AS opened WHERE opened.id = ${vaultId}${current} AND ${allowed})`;
+}
+
+const wrapHeld = (accountId: string | SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM vault_key_wraps AS held WHERE held.holder_kind = 'account' AND held.holder_id = ${accountId} AND held.vault_id = opened.id AND held.key_version = opened.key_version)`;
 
 /** 登録で vault の表に書く文。identity の文と 1 つの batch で流す (docs/architecture.md) */
 export function personalVaultStatements(
   d1: D1Database,
-  { id, keyWrap, ownerId, createdAt }: NewPersonalVault,
+  { id, keyWrap, ownerId, createdAt }: NewVault,
 ): BatchItem<'sqlite'>[] {
   const db = drizzle(d1);
   const keyVersion = FIRST_VAULT_KEY_VERSION;
@@ -120,4 +140,79 @@ export function removeAgentWraps(d1: D1Database, tokenIds: SQL): BatchItem<'sqli
     .where(
       sql`${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} IN (${tokenIds})`,
     );
+}
+
+export function vaultExists(vaultId: string): SQL {
+  return sql`EXISTS (SELECT 1 FROM vaults AS known WHERE known.id = ${vaultId})`;
+}
+
+/** ほかのコンテキストの文に入れる、保管庫のいまの鍵の版。なければ NULL */
+export function keyVersionOf(vaultId: SQL): SQL<number> {
+  return sql`(SELECT locked.key_version FROM vaults AS locked WHERE locked.id = ${vaultId})`;
+}
+
+/** ほかのコンテキストの文に入れる、いまの版の鍵の、その人の包み。なければ NULL */
+export function keyWrapOf(
+  kind: 'account' | 'member',
+  accountId: SQL,
+  vaultId: SQL,
+): SQL<string | null> {
+  // 種類は、コードの中の決まった文字だけ
+  return sql`(SELECT held.wrap FROM vault_key_wraps AS held JOIN vaults AS locked ON locked.id = held.vault_id AND locked.key_version = held.key_version WHERE held.holder_kind = ${sql.raw(`'${kind}'`)} AND held.holder_id = ${accountId} AND held.vault_id = ${vaultId})`;
+}
+
+/** 家族の保管庫と、作った人の包みを置く文。household の文と 1 つの batch で流す */
+export function addHouseholdVault(
+  d1: D1Database,
+  { id, keyWrap, ownerId, createdAt }: NewVault,
+  when: SQL,
+): BatchItem<'sqlite'>[] {
+  const db = drizzle(d1);
+  const keyVersion = FIRST_VAULT_KEY_VERSION;
+  return [
+    db
+      .insert(vaults)
+      .select(sql`SELECT ${id}, 'household', ${keyVersion}, ${createdAt} WHERE ${when}`),
+    db
+      .insert(vaultKeyWraps)
+      .select(
+        sql`SELECT 'account', ${ownerId}, ${id}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+      ),
+  ];
+}
+
+/** 管理者が、参加した人に渡す包みを置く文 */
+export function addMemberWrap(
+  d1: D1Database,
+  { accountId, vaultId, keyVersion, keyWrap, createdAt }: MemberKeyWrap,
+  when: SQL,
+): BatchItem<'sqlite'> {
+  return drizzle(d1)
+    .insert(vaultKeyWraps)
+    .select(
+      sql`SELECT 'member', ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+    );
+}
+
+/** 管理者から届いた包みを、本人の AK から導いた鍵の包みに替える文 */
+export function replaceMemberWrap(
+  d1: D1Database,
+  { accountId, vaultId, keyVersion, keyWrap, createdAt }: MemberKeyWrap,
+  when: SQL,
+): BatchItem<'sqlite'>[] {
+  const db = drizzle(d1);
+  const mine = sql`${vaultKeyWraps.holderId} = ${accountId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion}`;
+  return [
+    db
+      .insert(vaultKeyWraps)
+      .select(
+        sql`SELECT 'account', ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+      ),
+    // 上の文が書けたときだけ消す。書けた後は `when` が成り立たないので、置いたものを見る
+    db
+      .delete(vaultKeyWraps)
+      .where(
+        sql`${vaultKeyWraps.holderKind} = 'member' AND ${mine} AND EXISTS (SELECT 1 FROM vault_key_wraps AS placed WHERE placed.holder_kind = 'account' AND placed.holder_id = ${accountId} AND placed.vault_id = ${vaultId} AND placed.key_version = ${keyVersion} AND placed.wrap = ${keyWrap})`,
+      ),
+  ];
 }

@@ -56,6 +56,18 @@ export const errorResponseSchema = z.strictObject({
     'upload_failed',
     // 1 人が使えるエージェントのトークンの数に達した
     'agent_token_limit_reached',
+    // もう家族に入っている。1 人が入れる家族は 1 つ
+    'already_in_household',
+    // ほかの端末が、先に別の鍵の組を作っていた。受け取り直す
+    'key_pair_changed',
+    // 招待は使えるが、もう申し込んだ人がいる。招待の秘密を知っている人にだけ返す
+    'invite_taken',
+    // 同時に使える招待の数に達した
+    'invite_limit_reached',
+    // 家族の人数が上限に達した
+    'household_full',
+    // 控えか名札が、読んだときから変わっている。受け取り直す
+    'household_changed',
     'internal_error',
   ]),
 });

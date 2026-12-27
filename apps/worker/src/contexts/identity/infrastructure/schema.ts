@@ -25,6 +25,13 @@ export const resets = sqliteTable('resets', {
   blockedUntil: integer('blocked_until'),
 });
 
+export const accountKeyPairs = sqliteTable('account_key_pairs', {
+  accountId: text('account_id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  wrap: text().notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
 export const recoveryKeys = sqliteTable(
   'recovery_keys',
   {

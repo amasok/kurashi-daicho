@@ -4,7 +4,7 @@ import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 export const vaults = sqliteTable('vaults', {
   id: text().primaryKey(),
-  kind: text({ enum: ['personal'] }).notNull(),
+  kind: text({ enum: ['personal', 'household'] }).notNull(),
   keyVersion: integer('key_version').notNull(),
   createdAt: integer('created_at').notNull(),
 });
@@ -12,7 +12,7 @@ export const vaults = sqliteTable('vaults', {
 export const vaultKeyWraps = sqliteTable(
   'vault_key_wraps',
   {
-    holderKind: text('holder_kind', { enum: ['account', 'agent'] }).notNull(),
+    holderKind: text('holder_kind', { enum: ['account', 'agent', 'member'] }).notNull(),
     holderId: text('holder_id').notNull(),
     vaultId: text('vault_id').notNull(),
     keyVersion: integer('key_version').notNull(),

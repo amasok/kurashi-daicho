@@ -43,10 +43,14 @@
     "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "10000",
     // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
     "MANUAL_FETCH_DAILY_LIMIT": "10000",
+    // 家族を作る・招く・参加する機能。切っても、入っている家族を見ることはできる
+    "HOUSEHOLD_ENABLED": "true",
+    // 家族の操作の重さの、1 日の合計。アプリ全体で数え、重さ 1 につき D1 に 10 行まで (docs/cost.md)
+    "HOUSEHOLD_DAILY_LIMIT": "10000",
     // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
     "R2_STORAGE_LIMIT_BYTES": "200000000",
     "R2_WRITE_DAILY_LIMIT": "3000",
-    "R2_READ_DAILY_LIMIT": "20000",
+    "R2_READ_DAILY_LIMIT": "18000",
     // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
     "FILE_UPLOADS_ENABLED": "true",
     "EMAIL_DAILY_LIMIT": "1000",
@@ -118,6 +122,10 @@
         "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "20",
         // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
         "MANUAL_FETCH_DAILY_LIMIT": "30",
+        // 家族を作る・招く・参加する機能。切っても、入っている家族を見ることはできる
+        "HOUSEHOLD_ENABLED": "false",
+        // 家族の操作の重さの、1 日の合計。アプリ全体で数え、重さ 1 につき D1 に 10 行まで (docs/cost.md)
+        "HOUSEHOLD_DAILY_LIMIT": "20",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "200000000",
         "R2_WRITE_DAILY_LIMIT": "500",
@@ -196,10 +204,14 @@
         "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "20",
         // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
         "MANUAL_FETCH_DAILY_LIMIT": "200",
+        // 家族を作る・招く・参加する機能。切っても、入っている家族を見ることはできる
+        "HOUSEHOLD_ENABLED": "false",
+        // 家族の操作の重さの、1 日の合計。アプリ全体で数え、重さ 1 につき D1 に 10 行まで (docs/cost.md)
+        "HOUSEHOLD_DAILY_LIMIT": "60",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "8000000000",
         "R2_WRITE_DAILY_LIMIT": "3000",
-        "R2_READ_DAILY_LIMIT": "20000",
+        "R2_READ_DAILY_LIMIT": "18000",
         // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
         "FILE_UPLOADS_ENABLED": "true",
         "EMAIL_DAILY_LIMIT": "28",

@@ -4,12 +4,13 @@ import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { describe, expect, it } from 'vitest';
 import * as agent from '../src/contexts/agent/infrastructure/schema.ts';
+import * as household from '../src/contexts/household/infrastructure/schema.ts';
 import * as identity from '../src/contexts/identity/infrastructure/schema.ts';
 import * as library from '../src/contexts/library/infrastructure/schema.ts';
 import * as vault from '../src/contexts/vault/infrastructure/schema.ts';
 
-const tables = Object.values({ ...agent, ...identity, ...library, ...vault }).filter((value) =>
-  is(value, SQLiteTable),
+const tables = Object.values({ ...agent, ...household, ...identity, ...library, ...vault }).filter(
+  (value) => is(value, SQLiteTable),
 );
 
 interface ColumnInfo {
@@ -104,6 +105,11 @@ describe('制約', () => {
     "INSERT INTO notices VALUES ('n', 'a', 'passkey-added', 0, 1, NULL, 1)",
     "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
+    "INSERT INTO account_key_pairs VALUES ('missing', 'p', 'w', 0)",
+    "INSERT INTO households VALUES ('v', 'a', 0, 'n', 1, 1, 0)",
+    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL)",
+    "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL)",
+    "INSERT INTO household_events VALUES ('missing', 0, 'e', 'joined', 'a', 1, 'c')",
     "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
     "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 0, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
     "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 1, 2, 0, 0, 1, NULL, NULL, 0, 0, 0)",
@@ -111,4 +117,27 @@ describe('制約', () => {
     await account();
     await expect(run(statement)).rejects.toThrow(/constraint/i);
   });
+
+  it('終わっていないメンバーの行は、1 アカウントに 1 つ。終わったものは残せる', async () => {
+    const member = (vault: string, endedAt: string) =>
+      run(
+        `INSERT INTO household_members VALUES ('${vault}', 'a', 'n', 1, 1, 'c', 1, 1, 0, ${endedAt})`,
+      );
+    await member('v', '1');
+    await member('w', 'NULL');
+    await expect(member('x', 'NULL')).rejects.toThrow(/constraint/i);
+  });
+
+  it.each(['requested_by', 'requested_at', 'request', 'notes', 'notes_version'])(
+    '申し込みの %s だけが欠けた招待は置けない',
+    async (missing) => {
+      await run("INSERT INTO vaults VALUES ('v', 'household', 1, 0)");
+      await run(
+        "INSERT INTO household_invites VALUES ('v', 'i', 1, 'l', 'c', 's', 1, 'a', 1, 'r', 'n', 1)",
+      );
+      await expect(run(`UPDATE household_invites SET ${missing} = NULL`)).rejects.toThrow(
+        /constraint/i,
+      );
+    },
+  );
 });

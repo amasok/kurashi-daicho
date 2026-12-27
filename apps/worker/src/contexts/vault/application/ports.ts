@@ -5,8 +5,8 @@ export interface VaultKeyWrap {
   readonly keyWrap: string;
 }
 
-/** 登録のときに作る、自分だけの保管庫 */
-export interface NewPersonalVault {
+/** 登録のときに作る自分だけの保管庫か、家族を作るときの保管庫 */
+export interface NewVault {
   readonly id: string;
   /** 本人の AK から導いた鍵で包んだ VK */
   readonly keyWrap: string;
