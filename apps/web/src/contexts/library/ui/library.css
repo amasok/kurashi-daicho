@@ -136,6 +136,11 @@
   line-height: 1.4;
 }
 
+/* 黄色の上では、赤が読みにくい */
+.next .waiting {
+  color: inherit;
+}
+
 .days-left {
   flex: none;
   font-size: 15px;

@@ -38,10 +38,13 @@ export function ProductScreen({
   online,
   entry,
   today,
+  onGone,
   onRemoved,
 }: ScreenProps & {
   entry: ProductEntry | null;
   today: CalendarDate;
+  /** 送れなかった変更を捨てるなどして、この製品がなくなった */
+  onGone: () => void;
   onRemoved: (entry: ProductEntry) => void;
 }) {
   const shown = useShown();
@@ -114,7 +117,7 @@ export function ProductScreen({
           entry={entry}
           Link={navigation.Link}
           onGone={() => {
-            if (shown()) navigation.goTo('/', { replace: true });
+            if (shown()) onGone();
           }}
         />
         {!waitsForChoice(entry) && (

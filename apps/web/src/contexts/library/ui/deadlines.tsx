@@ -77,7 +77,7 @@ export function DeadlinesPane({
 function Urgent({
   row: { entry, deadline },
   more,
-  pane: { navigation, vaultNameOf },
+  pane: { navigation, vaultNameOf, selected, delivery },
 }: {
   row: DeadlineRow;
   more: number;
@@ -85,7 +85,11 @@ function Urgent({
 }) {
   const { product } = entry;
   return (
-    <navigation.Link to={productPath(entry.id)} className="next">
+    <navigation.Link
+      to={productPath(entry.id)}
+      className="next"
+      aria-current={entry.id === selected ? 'page' : undefined}
+    >
       <span className="next-text">
         <span>
           {deadline.daysLeft < 0
@@ -93,10 +97,11 @@ function Urgent({
             : 'そろそろ手続きが要ります'}
         </span>
         <strong>
-          {`${calledName(product)}の${oneLine(deadline.name)}\u3000`}
+          {`${oneLine(calledName(product))}の${oneLine(deadline.name)}\u3000`}
           <span className="whole">{daysLeftText(deadline.daysLeft)}</span>
         </strong>
         <span>{[dateText(deadline.dueOn), vaultNameOf(entry)].filter(Boolean).join('\u3000')}</span>
+        <WaitingMark waiting={entry.waiting} delivery={delivery} />
         {more > 0 && <span>手続きが要るものは、ほかに {more} 件あります</span>}
       </span>
       <ProductImage product={product} width={64} />

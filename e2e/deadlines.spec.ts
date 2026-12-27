@@ -157,8 +157,13 @@ test('近い期限を混ぜて出し、帯は 1 件だけ。種類で絞れ、�
   await expect(tab(page, '一覧')).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(names(page)).toHaveCount(2);
-  await register(page, '契約', { 名前: '架空の音楽配信' });
+  await page.getByRole('searchbox').fill('炊飯器');
+  await startNew(page, '契約');
+  await fill(page, { 名前: '架空の音楽配信' });
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空の音楽配信')).toBeVisible();
   await tab(page, '一覧').click();
+  await expect(page.getByRole('searchbox')).toHaveValue('');
   await expect(row(page, '架空の音楽配信')).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -177,6 +182,19 @@ test('前の道から開いても、いまの画面になる', async ({ page }) 
     await expect(page).toHaveURL(now);
   }
   await expect(page.locator('.tabs a')).toHaveText(['期限', '一覧', '設定']);
+});
+
+test('帯に出した記録にも、送っていない印と、開いている印が付く', async ({ page }) => {
+  await signUp(page, 'e2e-126@example.com');
+  await page.route('**/api/library/vaults/*/products/*', (route) => route.abort());
+  await page.setViewportSize({ width: 1200, height: 844 });
+  await startNew(page, '車');
+  await openDetails(page);
+  await fill(page, { 名前: '架空の車', 次の車検: await dayAfter(page, 20) });
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空の車')).toBeVisible();
+  await expect(band(page)).toHaveAttribute('aria-current', 'page');
+  await expect(band(page).locator('.waiting')).toBeVisible();
 });
 
 test('保管庫が 2 つあれば絞れ、選んだものと最後に登録した保管庫を、端末に覚える', async ({

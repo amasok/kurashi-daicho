@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Bytes } from '@torisetsu/crypto';
-import type { Kind } from '@torisetsu/domain/library';
+import { type Kind, kindOf } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { type ListItem, listDisposed, listProducts, search } from '../application/lists.ts';
 import { isUnchecked, type LibraryState, shownVaultOf } from '../application/state.ts';
@@ -102,6 +102,7 @@ export function LibraryScreens({
   if (route.screen !== 'deadlines' && route.screen !== 'list' && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
   if (unchecked && !items.some(({ entry }) => isUnchecked(entry))) setUnchecked(false);
+  if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
 
   if (state.status === 'unavailable') {
     return (
@@ -177,6 +178,9 @@ export function LibraryScreens({
         key={route.id}
         entry={entry}
         today={today}
+        onGone={() => {
+          navigation.goTo(top, { replace: true });
+        }}
         onRemoved={({ product }) => {
           navigation.goTo(top, { replace: true });
           setNotice(
@@ -232,8 +236,10 @@ export function LibraryScreens({
         today={today}
         isNew
         onAdded={(added) => {
-          // ほかの種類に絞ったままだと、いま登録したものが見えない
+          // 絞ったままだと、いま登録したものが見えない
           if (added !== kind) setKind(null);
+          setUnchecked(false);
+          setQuery('');
         }}
       />
     ) : null;

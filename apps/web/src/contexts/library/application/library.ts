@@ -1212,7 +1212,8 @@ export function createLibrary(ports: LibraryPorts) {
       (outcome): outcome is Change => !('status' in outcome),
       vaultId,
     );
-    if (result === null && vaultId !== undefined) {
+    // 待つ間に人が替わっていたら、次の人の選択は変えない
+    if (result === null && vaultId !== undefined && opened?.account.accountId === accountId) {
       // ほかの保管庫に絞ったままだと、いま登録したものが見えない
       const isHidden = state.shownVault !== null && state.shownVault !== vaultId;
       prefer({ lastVault: vaultId, ...(isHidden && { shownVault: null }) });
