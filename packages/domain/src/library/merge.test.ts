@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeProducts, type Side } from './merge.ts';
+import { mergeProducts, sameContent, type Side } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
 import { date, document, file, id, product as base, warranty, without } from './test-support.ts';
 
@@ -275,5 +275,58 @@ describe('知らない項目', () => {
     if (result.status !== 'merged') throw new Error(result.status);
     expect(Object.getOwnPropertyDescriptor(result.product, name)?.value).toEqual({ a: 1 });
     expect(Object.getPrototypeOf(result.product)).toBe(Object.prototype);
+  });
+});
+
+describe('元が分からない', () => {
+  const versions = {
+    base: null,
+    mine: { ...base, name: '自分の名前', warranties: [warranty, { ...warranty, id: id(12) }] },
+    theirs: { ...withoutMaker, name: '相手の名前', warranties: [{ ...warranty, months: 24 }] },
+  };
+
+  it('違う所を、片方にしかないものも含めて、すべて聞く', () => {
+    const result = mergeProducts(versions);
+    expect(result).toMatchObject({
+      conflicts: [
+        { key: 'name', mine: '自分の名前', theirs: '相手の名前' },
+        { key: 'maker', mine: base.maker, theirs: undefined },
+        { key: `warranty:${warranty.id}` },
+        { key: `warranty:${id(12)}`, mine: { id: id(12) }, theirs: undefined },
+      ],
+    });
+  });
+
+  it('選んだとおりにまとめる', () => {
+    const choices = {
+      name: 'mine',
+      maker: 'theirs',
+      [`warranty:${warranty.id}`]: 'mine',
+      [`warranty:${id(12)}`]: 'theirs',
+    } as const;
+    const { mine } = versions;
+    expect(mergeProducts(versions, choices)).toEqual({
+      status: 'merged',
+      product: { ...without(mine, 'maker'), warranties: [warranty] },
+    });
+  });
+
+  it('同じ中身なら、何も聞かない。消したかどうかも比べる', () => {
+    expect(mergeProducts({ base: null, mine: base, theirs: { ...base, editedAt: 9 } })).toEqual({
+      status: 'merged',
+      product: base,
+    });
+    const deleted = { ...base, deletedAt: 5 };
+    expect(mergeProducts({ base: null, mine: deleted, theirs: base })).toMatchObject({
+      conflicts: [{ key: 'deletion', deletedBy: 'mine' }],
+    });
+    expect(sameContent(base, deleted)).toBe(false);
+  });
+
+  it('知らない項目が違えば、更新を促す', () => {
+    const mine = { ...base, color: '白' };
+    expect(mergeProducts({ base: null, mine, theirs: base })).toEqual({
+      status: 'update-required',
+    });
   });
 });

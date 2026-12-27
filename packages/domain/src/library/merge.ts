@@ -2,8 +2,8 @@ import { KNOWN_FIELDS, type Product, type ProductDocument, type Warranty } from 
 
 /** 同じ製品の 3 つの記録 */
 export interface ProductVersions {
-  /** 自分が直し始めたときの記録 */
-  readonly base: Product;
+  /** 自分が直し始めたときの記録。元が分からなければ null で、違う所をすべて人に選んでもらう */
+  readonly base: Product | null;
   readonly mine: Product;
   /** 相手の記録。サーバーのいまの版か、いま端末にあるもの */
   readonly theirs: Product;
@@ -21,11 +21,16 @@ export type Conflict = {
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
     }
-  | { readonly item: 'warranty'; readonly mine: Warranty; readonly theirs: Warranty }
+  /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
+  | {
+      readonly item: 'warranty';
+      readonly mine: Warranty | undefined;
+      readonly theirs: Warranty | undefined;
+    }
   | {
       readonly item: 'document';
-      readonly mine: ProductDocument;
-      readonly theirs: ProductDocument;
+      readonly mine: ProductDocument | undefined;
+      readonly theirs: ProductDocument | undefined;
     }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
@@ -38,8 +43,11 @@ export type MergeResult =
   | { readonly status: 'update-required' };
 
 type Fields = Readonly<Record<string, unknown>>;
-type Versions<T> = Readonly<Record<'base' | Side, T>>;
+type Versions<T> = Readonly<Record<Side, T>> & { readonly base: T | typeof UNKNOWN };
 type Choices = Readonly<Partial<Record<string, Side>>>;
+
+/** 元が分からない。どの値とも違うものとして比べる */
+const UNKNOWN = Symbol('unknown');
 
 const TEXT_FIELDS = ['name', 'maker', 'model', 'purchasedOn'] as const;
 
@@ -47,8 +55,11 @@ const TEXT_FIELDS = ['name', 'maker', 'model', 'purchasedOn'] as const;
  * 3 つの記録を、項目ごとに比べてまとめる。保証と書類は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
-export function mergeProducts(versions: ProductVersions, choices: Choices = {}): MergeResult {
-  const { mine, theirs } = versions;
+export function mergeProducts(
+  { base, mine, theirs }: ProductVersions,
+  choices: Choices = {},
+): MergeResult {
+  const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
   const overlaps: string[] = [];
@@ -90,27 +101,27 @@ export function mergeProducts(versions: ProductVersions, choices: Choices = {}):
 
   const warranties = mergeItems(
     mapVersions(versions, (product) => product.warranties),
-    (values) => {
+    (values, id) => {
       const side =
         changedSide(values) ??
         keptSide(values, (warranty) => (warranty === undefined ? Infinity : undefined));
       if (side) return side;
-      const { mine, theirs } = values as Versions<Warranty>;
-      if (!isEqual(unknownIn(mine), unknownIn(theirs))) overlaps.push(mine.id);
-      return choose({ key: `warranty:${mine.id}`, item: 'warranty', mine, theirs });
+      const { mine, theirs } = values;
+      if (mine && theirs && !isEqual(unknownIn(mine), unknownIn(theirs))) overlaps.push(id);
+      return choose({ key: `warranty:${id}`, item: 'warranty', mine, theirs });
     },
   );
 
   const documents = mergeItems(
     alignDeletions(mapVersions(versions, (product) => product.documents)),
-    (values) => {
+    (values, id) => {
       const side =
         changedSide(values) ??
         keptSide(values, (document) => (document === undefined ? Infinity : document.deletedAt));
       if (side) return side;
-      const { mine, theirs } = values as Versions<ProductDocument>;
-      if (hasHiddenDifference(mine, theirs)) overlaps.push(mine.id);
-      return choose({ key: `document:${mine.id}`, item: 'document', mine, theirs });
+      const { mine, theirs } = values;
+      if (mine && theirs && hasHiddenDifference(mine, theirs)) overlaps.push(id);
+      return choose({ key: `document:${id}`, item: 'document', mine, theirs });
     },
   );
 
@@ -146,6 +157,7 @@ function keptSide<T>(
   values: Versions<T>,
   deletedAt: (item: T) => number | undefined,
 ): Side | undefined {
+  if (values.base === UNKNOWN) return undefined;
   const [mine, theirs] = [deletedAt(values.mine), deletedAt(values.theirs)];
   if (mine === undefined) return theirs === undefined ? undefined : 'mine';
   if (theirs === undefined) return 'theirs';
@@ -169,7 +181,7 @@ function alignDeletions(lists: Versions<readonly ProductDocument[]>) {
 }
 
 /** 製品を消したかどうか。片方が新しく消し、もう片方が直していれば、deletedBy に消した側を入れる */
-function mergeDeletion({ base, mine, theirs }: ProductVersions): {
+function mergeDeletion({ base, mine, theirs }: Versions<Product>): {
   readonly deletedAt?: number | undefined;
   readonly deletedBy?: Side;
 } {
@@ -178,26 +190,30 @@ function mergeDeletion({ base, mine, theirs }: ProductVersions): {
   }
   const deletedBy: Side = mine.deletedAt === undefined ? 'theirs' : 'mine';
   const [deleted, other] = deletedBy === 'mine' ? [mine, theirs] : [theirs, mine];
-  // どちらも消していないか、前から消えていたものを、もう片方が戻した
+  if (deleted.deletedAt === undefined) return {};
+  if (base === UNKNOWN) return { deletedBy };
+  // 前から消えていたものを、もう片方が戻した
   if (deleted.deletedAt === base.deletedAt) return {};
-  return isEqual(content(base), content(other)) ? { deletedAt: deleted.deletedAt } : { deletedBy };
+  return sameContent(base, other) ? { deletedAt: deleted.deletedAt } : { deletedBy };
 }
 
 /** 相手の並びに、自分にだけあるものを続ける */
 function mergeItems<T extends { readonly id: string }>(
   lists: Versions<readonly T[]>,
-  sideOf: (values: Versions<T | undefined>) => Side,
+  sideOf: (values: Versions<T | undefined>, id: string) => Side,
 ): T[] {
   const items = mapVersions(lists, (list) => new Map(list.map((item) => [item.id, item])));
   return [...new Set([...items.theirs.keys(), ...items.mine.keys()])]
     .map((id) => {
       const values = mapVersions(items, (map) => map.get(id));
-      return values[sideOf(values)];
+      return values[sideOf(values, id)];
     })
     .filter((item) => item !== undefined);
 }
 
-/** 中身を比べるための形。`editedAt` は必ず変わるので比べない */
+/** 同じ中身か。`editedAt` は必ず変わるので比べない */
+export const sameContent = (a: Product, b: Product): boolean => isEqual(content(a), content(b));
+
 function content(product: Product): Product {
   return { ...product, editedAt: 0 };
 }
@@ -241,7 +257,7 @@ function choiceOf(choices: Choices, key: string): Side | undefined {
 }
 
 function mapVersions<T, U>({ base, mine, theirs }: Versions<T>, map: (value: T) => U): Versions<U> {
-  return { base: map(base), mine: map(mine), theirs: map(theirs) };
+  return { base: base === UNKNOWN ? UNKNOWN : map(base), mine: map(mine), theirs: map(theirs) };
 }
 
 /** JSON の値として同じか。項目の順番は見ない */
