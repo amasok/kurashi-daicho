@@ -8,6 +8,7 @@ import {
   importVaultKey,
   memberKeyFrom,
   type NotedManager,
+  type NotedMember,
   type NotesKey,
   notesKeyFromAccountKey,
   openExchangeKeyPair,
@@ -22,7 +23,7 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type HouseholdKeys, newerSeen, type OpenedVault } from '../../vault/index.ts';
-import { isSameKey, settledMembers } from './noted.ts';
+import { isSameKey, type NotedOnDevice, settledMembers, toDevice } from './noted.ts';
 import {
   chainOf,
   distributorOf,
@@ -112,7 +113,10 @@ export async function openWithOwnKeys(
   const seenNotes = before?.seen?.notes ?? 0;
   // サーバーを前の時点に戻した後、まだ書き直していない控え
   const isOldNotes = found.notes.version < seenNotes;
-  if (isOldNotes && found.versionFloor <= seenNotes) throw new HouseholdError('key-went-back');
+  // オーナーの控えは、鍵を渡す相手を決める。外した人のいる控えに戻してよいのは、確かめ直すときだけ
+  const mayGoBack =
+    found.versionFloor > seenNotes && (found.needsCheck || found.managerId !== accountId);
+  if (isOldNotes && !mayGoBack) throw new HouseholdError('key-went-back');
   const { id, keyWrap } = found;
   const context = { vault: id, account: accountId, version: found.notes.version };
   const stored = await openNotes(notesKey, context, found.notes.content).catch(unverified);
@@ -137,12 +141,12 @@ export async function openWithOwnKeys(
     const seen = newerSeen(before?.seen, { notes: found.notes.version });
     const members =
       noted && (isTold || !isOldNotes)
-        ? settledMembers(found, noted).map(({ account }) => account)
-        : before?.members;
+        ? toDevice([...settledMembers(found, noted), ...vanishedGuests(found, noted, before)])
+        : undefined;
     const owners = toOwners(chain, base?.ownerFloor);
     const keys = await withVaultKey(found, vaultKey, { before, exchange, owners });
     return {
-      keys: { ...keys, ...(seen && { seen }), ...(members && { members }) },
+      keys: { ...keys, ...(seen && { seen }), ...members },
       vaultKey,
       notes: { managers: chain, ...(isManager && noted && { members: noted }) },
     };
@@ -151,6 +155,23 @@ export async function openWithOwnKeys(
     throw error;
   }
 }
+
+/**
+ * 名前で招いて、入ったのをこの端末で見たのに、もういない人。控えは「招待中」のままなので、断った人と
+ * 同じに除くと、いなくなったことに気づけない
+ */
+const vanishedGuests = (
+  { members, directInvites }: StoredHousehold,
+  noted: readonly NotedMember[],
+  before: HouseholdKeys | undefined,
+): readonly NotedMember[] =>
+  noted.flatMap(({ isInvited, ...member }) => {
+    const { account } = member;
+    const isHere = [...members, ...directInvites].some(({ accountId }) => accountId === account);
+    const wasHere =
+      before?.members?.includes(account) && before.guests?.includes(account) === false;
+    return isInvited && !isHere && wasHere ? [member] : [];
+  });
 
 /**
  * オーナーから届いた包みを、この端末にある鍵だけで開く。聞かずに済む
@@ -198,7 +219,7 @@ async function withFollowed(
   const followed = { ...held, ...toOwners(chain, ownerFloor) };
   if (manager.account !== accountId) return followed;
   const members = await membersTold(accountId, exchange, found, chain);
-  return { ...followed, members: members.map(({ account }) => account) };
+  return { ...followed, ...toDevice(members) };
 }
 
 /** 前に開けなかった前の版の鍵があれば、もう一度たどる */
@@ -312,6 +333,12 @@ async function unwrapMember(
   }
 }
 
+const notedBefore = ({ members, memberNames, guests }: NotedOnDevice = {}): NotedOnDevice => ({
+  ...(members && { members }),
+  ...(memberNames && { memberNames }),
+  ...(guests && { guests }),
+});
+
 async function withVaultKey(
   found: StoredHousehold,
   vaultKey: VaultKey,
@@ -331,7 +358,7 @@ async function withVaultKey(
     ...(ownerFloor !== undefined && { ownerFloor }),
     ...(before?.seenAt !== undefined && { seenAt: before.seenAt }),
     ...(before?.seen && { seen: before.seen }),
-    ...(before?.members && { members: before.members }),
+    ...notedBefore(before),
   };
   const held = heldKeys(before?.vault);
   const key = held.get(keyVersion) ?? (await importVaultKey(vaultKey));

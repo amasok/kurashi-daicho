@@ -32,6 +32,10 @@ export interface HouseholdKeys {
   readonly seen?: Readonly<Record<string, number>>;
   /** オーナーの端末だけ。`seen.notes` の版の控えにある、確かめたメンバーのアカウントの ID */
   readonly members?: readonly string[];
+  /** `members` のうち、控えに名前がある人の、確かめたときの名前。サーバーが返す名札では書き換えない */
+  readonly memberNames?: Readonly<Partial<Record<string, string>>>;
+  /** `members` のうち、名前で招いて、入ったのをまだ見ていない人 */
+  readonly guests?: readonly string[];
   /**
    * 相手の控えにいる人の名前。招く相手を、鍵を開く前に選んでもらうため。公開鍵は、開いた控えからだけ取る。
    * どの保管庫のものも同じ中身で、最後に開いたものを使う。サーバーを前の時点に戻すと、版は戻る
@@ -108,7 +112,7 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
   const seenAt = Math.max(before.seenAt ?? 0, next.seenAt ?? 0);
   const [newer, older] =
     (next.seen?.notes ?? 0) >= (before.seen?.notes ?? 0) ? [next, before] : [before, next];
-  const members = newer.members ?? older.members;
+  const { members, memberNames, guests } = newer.members ? newer : older;
   const contacts =
     (next.contacts?.openedAt ?? 0) >= (before.contacts?.openedAt ?? 0)
       ? next.contacts
@@ -120,6 +124,8 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
     ...(seen && { seen }),
     ...(seenAt > 0 && { seenAt }),
     ...(members && { members }),
+    ...(memberNames && { memberNames }),
+    ...(guests && { guests }),
     ...(contacts && { contacts }),
   };
   if (!before.vault) return { ...next, ...marks };

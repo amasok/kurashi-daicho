@@ -15,7 +15,9 @@ import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
   departedText,
+  isNameShared,
   KEY_NOTES,
+  leftText,
   namesText,
   noticeText,
   ownerText,
@@ -35,7 +37,7 @@ import {
   rotatePath,
   vaultPath,
 } from './navigation.ts';
-import { BackBar, ConfirmButton, Heading, Icon, ProblemText } from './parts.tsx';
+import { BackBar, ConfirmButton, ConfirmedName, Heading, Icon, ProblemText } from './parts.tsx';
 
 /** できたことの文 */
 function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string {
@@ -67,10 +69,6 @@ function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string
 
 /** 確かめられないのではなく、することがはっきりしているもの */
 const SETTLED: readonly KeyState[] = ['open', 'locked', 'check', 'checking'];
-
-/** 「○○さんが抜けました。」。印だけが付いていて、だれかが分からなければ空 */
-const leftText = ({ left }: Household): string =>
-  left.length > 0 ? `${namesText(left)}が抜けました。` : '';
 
 /** もう入っていない保管庫の知らせ。閉じるまで出す */
 export function DepartedBar({
@@ -437,6 +435,10 @@ function MemberText({
         {showsAgents && `・エージェント${canUseAgents(household, member) ? '可' : '不可'}`}
         {isNameShared(member, household.members) && `・${dateText(member.joinedAt)}に参加`}
       </span>
+      {/* ほかの人の端末では、確かめていない人のほうが多い */}
+      {member.confirmedName !== null && (
+        <ConfirmedName member={member} members={household.members} />
+      )}
       {member.confirmed !== 'yes' && (
         <span className="problem">{UNCONFIRMED[member.confirmed]}</span>
       )}
@@ -514,10 +516,6 @@ function Quit({
     </section>
   );
 }
-
-/** 同じ名前の人がいると、だれのことか分からない */
-const isNameShared = ({ accountId, name }: Member, members: readonly Member[]): boolean =>
-  members.some((other) => other.accountId !== accountId && other.name === name);
 
 function Invites({
   households,

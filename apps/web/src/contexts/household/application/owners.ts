@@ -4,8 +4,10 @@ import {
   type ExchangeKeyPair,
   handoverKeyFrom,
   type NotedManager,
+  type NotedMember,
   openHandover,
 } from '@torisetsu/crypto';
+import { shownHouseholdName } from '@torisetsu/domain/household';
 import type { HouseholdKeys } from '../../vault/index.ts';
 import { isSameKey } from './noted.ts';
 import { HouseholdError, type HandoverMessage, type StoredHousehold } from './ports.ts';
@@ -40,7 +42,7 @@ export function toOwners(chain: OwnerChain, ownerFloor: number | undefined): Own
 export const distributorOf = (chain: OwnerChain, keyVersion: number): NotedManager | undefined =>
   chain.find(({ lastKeyVersion = Infinity }) => keyVersion <= lastKeyVersion);
 
-type Told = Pick<StoredHousehold, 'id' | 'term' | 'handoverMessages'>;
+type Told = Pick<StoredHousehold, 'id' | 'term' | 'keyVersion' | 'handoverMessages'>;
 
 /**
  * 届いた伝言を、代の順にたどる。どれも、1 つ前までに確かめたオーナーの鍵で開く。1 つでも開けなければ止める
@@ -66,7 +68,9 @@ export async function followHandovers(
     // 鍵の組は替えない。前に確かめた人と公開鍵が違えば、同じ人ではない
     if (known && !isSameKey(known, manager)) throw new HouseholdError('owner-changed');
     const { keyVersion, term } = message;
-    if (keyVersion < (followed.at(-2)?.lastKeyVersion ?? 0)) {
+    // 譲ったときの版は、いまの版を超えない。超えるものを覚えると、前のオーナーが、これからの鍵を配り続けられる
+    const lastBefore = followed.at(-2)?.lastKeyVersion ?? 0;
+    if (keyVersion < lastBefore || keyVersion > found.keyVersion) {
       throw new HouseholdError('owner-changed');
     }
     followed = [
@@ -77,18 +81,23 @@ export async function followHandovers(
   }
 }
 
-/** 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵 */
+/** 自分がオーナーになったときに伝えられた、ほかのメンバーの公開鍵と、前のオーナーが確かめたときの名前 */
 export async function membersTold(
   accountId: string,
   exchange: ExchangeKeyPair,
   found: Told,
   chain: OwnerChain,
-): Promise<readonly Contact[]> {
+): Promise<readonly NotedMember[]> {
   const [teller, manager] = chain.slice(-2);
   const message = found.handoverMessages.find(({ term }) => term === manager?.term);
   if (!teller || !message) throw new HouseholdError('owner-changed');
   const { members = [] } = await open(accountId, exchange, found, teller, message);
-  return members.filter(({ account }) => account !== accountId);
+  return members
+    .filter(({ account }) => account !== accountId)
+    .map(({ account, publicKey, name: told }) => {
+      const name = told === undefined ? undefined : shownHouseholdName(told);
+      return { account, publicKey, ...(name !== undefined && { name }) };
+    });
 }
 
 /**

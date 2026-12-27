@@ -23,7 +23,17 @@ export interface Member {
    * オーナーの端末の控えが古く、鍵を開くまで分からない
    */
   readonly confirmed: 'yes' | 'no' | 'unknown';
+  /**
+   * 確かめたときの名前。`name` は、鍵を持つ人とサーバーが組めば、別の人のものと入れ替えられる。
+   * 控えになければ null
+   */
+  readonly confirmedName: string | null;
+  /** 自分で確かめた日時。前のオーナーから伝えられた名前なら null */
+  readonly confirmedAt: number | null;
 }
+
+/** もう一覧にいない人 */
+export type Gone = Pick<Member, 'accountId' | 'name' | 'confirmedName'>;
 
 /** 名前で招いて、まだ受けていない人。オーナーにだけ見える */
 export interface Invited {
@@ -121,8 +131,10 @@ export interface Household {
   readonly members: readonly Member[];
   readonly invites: readonly Invite[];
   readonly invited: readonly Invited[];
-  /** 鍵を入れ替えるまでの間の、抜けた人の名前。開けなければ null。オーナーにだけ見える */
-  readonly left: readonly (string | null)[];
+  /** 鍵を入れ替えるまでの間の、抜けた人。オーナーにだけ見える */
+  readonly left: readonly Gone[];
+  /** オーナーの控えにいるのに、抜けた知らせもなく、一覧にいない人。サーバーが隠しているかもしれない */
+  readonly missing: readonly Gone[];
   /** 抜けた人がいて、オーナーがまだ鍵を入れ替えていない */
   readonly needsNewKey: boolean;
   /** オーナーのアカウントが切り離されていれば、その理由 */
@@ -130,7 +142,7 @@ export interface Household {
   /** 譲る頼み。オーナーと、頼まれた人にだけ見える */
   readonly handover: Handover | null;
   /** `owner-returned` のときの、オーナーに戻った人 */
-  readonly returned: { readonly accountId: string; readonly name: string | null } | null;
+  readonly returned: Gone | null;
   /** サーバーの様子が戻っている。確かめ直しが済むまで、記録を受け取りも送りもしない */
   readonly paused: boolean;
   /** この保管庫を、エージェントに使わせているか */

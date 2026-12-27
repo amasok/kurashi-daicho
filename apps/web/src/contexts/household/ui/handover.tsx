@@ -3,7 +3,7 @@ import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { Handover, Household, Member } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
 import { HANDOVER_PROBLEMS, namesText, timeText, vaultTitle } from './messages.ts';
-import { BackBar, ConfirmButton, Heading, ProblemText } from './parts.tsx';
+import { BackBar, ConfirmButton, ConfirmedName, Heading, ProblemText } from './parts.tsx';
 
 /** 保管庫の画面に出す、譲る頼みの知らせ */
 export function HandoverNote({
@@ -71,6 +71,7 @@ export function HandOverScreen({
       <main className="column screen">
         <p className="text">
           {vaultTitle(household)}のオーナーを、{who}に譲ります。
+          <ConfirmedName member={member} members={household.members} />
         </p>
         <ul className="points">
           <li>{who}が引き受けた後、あなたがもう一度確かめると替わります</li>
@@ -163,6 +164,7 @@ export function TakeOverScreen({
       <main className="column screen">
         <p className="text">
           {vaultTitle(household)}の{who}が、オーナーを譲り受けてほしいと頼んでいます。
+          {owner && <ConfirmedName member={owner} members={household.members} />}
         </p>
         <h2 className="subheading">オーナーになると</h2>
         <ul className="points">
@@ -255,7 +257,9 @@ export function ReturnedOwner({
   household: { id, returned },
 }: ScreenProps & { household: Household }) {
   if (!returned) return null;
-  const who = returned.name === null ? '前のオーナー' : namesText([returned.name]);
+  // 名札より、確かめたときの名前のほうが確か。この人に、会うか電話で確かめてもらう
+  const name = returned.confirmedName ?? returned.name;
+  const who = name === null ? '前のオーナー' : namesText([name]);
   return (
     <section className="caution stack">
       <p>

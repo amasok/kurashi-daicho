@@ -130,3 +130,13 @@ button.text-link {
 .rows span.problem {
   color: var(--alarm);
 }
+
+/* 確かめたときの名前。いまの名前のすぐ下に、色に頼らず太字で出す */
+.confirmed-name,
+.rows span.confirmed-name,
+.people legend span.confirmed-name {
+  display: block;
+  font-weight: 700;
+  color: var(--alarm);
+  overflow-wrap: anywhere;
+}

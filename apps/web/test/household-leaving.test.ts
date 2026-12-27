@@ -200,7 +200,11 @@ describe('抜ける', () => {
     await sora.idle();
     expect(sora.households.state().departed).toEqual([{ id, name: HOME, reason: 'left' }]);
     await aoi.refresh();
-    expect(aoi.household).toMatchObject({ needsNewKey: true, left: ['そら'] });
+    expect(aoi.household).toMatchObject({
+      needsNewKey: true,
+      left: [{ name: 'そら' }],
+      missing: [],
+    });
     expect(await aoi.notices()).toMatchObject([{ kind: 'left', name: 'そら' }, {}, {}]);
     await umi.refresh();
     expect(umi.household).toMatchObject({ keys: 'open', left: [] });

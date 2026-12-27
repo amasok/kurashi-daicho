@@ -17,6 +17,12 @@ export interface Contact {
 /** 招く人にできること。`view` は見るだけ、`edit` は編集できる */
 export type InvitedRole = 'view' | 'edit';
 
+/** 公開鍵と、確かめたときの名前 */
+export interface NamedContact extends Contact {
+  /** 前の版で確かめた人にはない。長いままためないように、入れる前にも domain の shownHouseholdName を通す */
+  readonly name?: string;
+}
+
 type Fields = Readonly<Record<string, unknown>>;
 
 export function encodeContent(fields: Fields): Bytes {
@@ -88,6 +94,37 @@ export function toContact(value: unknown): Contact {
   const bytes = decodeBase64Url(toText(publicKey), PUBLIC_KEY_LENGTH);
   if (!bytes) throw new CryptoError('invalid-input');
   return { account: toText(account), publicKey: toExchangePublicKey(bytes) };
+}
+
+export const encodeNamedContact = ({
+  name,
+  ...contact
+}: Contact & { readonly name?: string | undefined }) => ({
+  ...encodeContact(contact),
+  ...(name === undefined ? {} : { name: toText(name) }),
+});
+
+export function toNamedContact(value: unknown): NamedContact {
+  const { name } = toFields(value);
+  return { ...toContact(value), ...(name === undefined ? {} : { name: toText(name) }) };
+}
+
+/**
+ * 名前は、なくても使える。人も名前も多くて置ける大きさを超えるときは、書けなくなるよりも、名前を落とす
+ * @param encode 名前を落とす関数を受け取って、中身を作る
+ */
+export function encodeWithNames(
+  maxBytes: number,
+  encode: (
+    named: <Named extends NamedContact>(
+      contact: Named,
+    ) => Omit<Named, 'name'> & { readonly name?: string | undefined },
+  ) => Fields,
+): Bytes {
+  const content = encodeContent(encode((contact) => contact));
+  return content.length <= maxBytes
+    ? content
+    : encodeContent(encode((contact) => ({ ...contact, name: undefined })));
 }
 
 export function isSameContact(a: Contact, b: Contact): boolean {
