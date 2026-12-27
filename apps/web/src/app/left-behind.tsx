@@ -88,7 +88,8 @@ export function LeftBehindScreen({
   left: LeftBehind;
   onDone: () => void;
 }) {
-  const [saved, setSaved] = useState(false);
+  /** すべて書き出せた人 */
+  const [savedAccounts, setSaved] = useState<readonly string[]>([]);
   const [readable, setReadable] = useState<readonly string[]>([]);
   useEffect(() => {
     let stale = false;
@@ -102,6 +103,7 @@ export function LeftBehindScreen({
     };
   }, [identity, groups]);
   const count = groups.flatMap(({ revisions }) => revisions).length;
+  const saved = groups.every(({ accountId }) => savedAccounts.includes(accountId));
   const [first, ...rest] = groups.filter(({ accountId }) => readable.includes(accountId));
   const make = async (accountId: string) =>
     library.exportLeft(accountId, (await identity.keysOf(accountId))?.vaults ?? []);
@@ -122,8 +124,8 @@ export function LeftBehindScreen({
           <ExportUnsent
             key={accountId}
             make={() => make(accountId)}
-            onSaved={() => {
-              setSaved(true);
+            onSaved={({ missing }) => {
+              if (missing === 0) setSaved((known) => [...known, accountId]);
             }}
           />
         ))

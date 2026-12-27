@@ -60,6 +60,14 @@ export interface LibraryAccount {
   readonly vaults: readonly OpenedVault[];
 }
 
+/** メモリにだけあった送信待ち */
+interface Carried {
+  readonly vaultId: string;
+  readonly shown: Shown;
+  /** 端末にもあれば、その行の印 */
+  readonly replaces: string | undefined;
+}
+
 /** 開いているアカウント。閉じたら、待っていた処理の結果はすべて捨てる */
 interface Opened {
   readonly account: LibraryAccount;
@@ -72,6 +80,8 @@ interface Opened {
   failures: number;
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
   readonly adopted: Map<string, string>;
+  /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
+  carried: readonly Carried[];
   cancelRetry: () => void;
 }
 
@@ -118,6 +128,7 @@ export function createLibrary(ports: LibraryPorts) {
 
   function open(account: LibraryAccount): void {
     if (opened && sameAccount(opened.account, account)) return;
+    const carried = opened?.account.accountId === account.accountId ? carriedFrom(opened) : [];
     close();
     const mine: Opened = {
       account,
@@ -127,12 +138,26 @@ export function createLibrary(ports: LibraryPorts) {
       sendAgain: false,
       failures: 0,
       adopted: new Map(),
+      carried,
       cancelRetry: () => undefined,
     };
     opened = mine;
     update({ ...CLOSED, status: 'opening' });
     mine.ready = openShelves(mine);
   }
+
+  /** 覚えるかどうかや鍵が替わって開き直すときに、メモリにだけある変更を失わないようにする */
+  const carriedFrom = ({ shelves, adopted, carried }: Opened): readonly Carried[] => [
+    ...carried,
+    ...shelves
+      .filter((shelf) => !shelf.kept())
+      .flatMap((shelf) =>
+        [...shelf.products().values()].filter(isPending).map((shown) => ({
+          ...{ vaultId: shelf.vault.id, shown },
+          replaces: adopted.get(shown.id),
+        })),
+      ),
+  ];
 
   /** ログアウトした、鍵を閉じた、など。中身をメモリから捨てる。端末の送信待ちは残る */
   function close(): void {
@@ -201,12 +226,45 @@ export function createLibrary(ports: LibraryPorts) {
           failed();
           shelf.useMemoryOnly();
         }
+        await placeCarried(mine, shelf);
         return shelf;
       }),
     );
     if (mine !== opened) return;
     mine.shelves = shelves;
+    mine.carried = [];
     show(mine, { status: 'open' });
+  }
+
+  /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
+  async function placeCarried({ carried }: Opened, shelf: Shelf): Promise<void> {
+    const left = carried.filter(({ vaultId }) => vaultId === shelf.vault.id);
+    if (left.length === 0) return;
+    const { vault } = shelf;
+    const place = () =>
+      shelf.change(
+        left.map(({ shown }) => shown.id),
+        async ({ products }) => ({
+          put: await Promise.all(
+            left.map(async ({ shown, replaces }) => {
+              const { id, pending } = shown;
+              const found = products.get(id) ?? { ...BLANK, id, contents: EMPTY };
+              const waiting = found.pending?.revision;
+              if (waiting === undefined || waiting === replaces || waiting === pending?.revision) {
+                return openHeld(vault, { id, copy: found.copy, unread: found.unread, pending });
+              }
+              // ほかのタブでも同じ製品を変えていた。どちらも消さないように、別の製品として残す
+              const latest = latestOf(shown);
+              const fresh: Shown = { ...BLANK, id: crypto.randomUUID(), contents: EMPTY };
+              return latest ? rewrite(vault, fresh, latest.product) : found;
+            }),
+          ),
+        }),
+        { mustKeep: true },
+      );
+    if ((await place()) === 'done') return;
+    shelf.useMemoryOnly();
+    await place();
   }
 
   /** 前にこの端末を覚えていたときの送信待ちを、メモリに引き継いで続きから送る */
@@ -397,6 +455,8 @@ export function createLibrary(ports: LibraryPorts) {
     );
     if (refused.reason !== null) return refused.reason;
     if (outcome !== 'done') return outcome === 'failed' ? 'not-kept' : 'trouble';
+    // 待つ間に閉じた。メモリにだけ置いたものは、もう残っていない
+    if (mine !== opened && !shelf.kept()) return 'trouble';
     if (shelf.kept()) ports.keepStorage();
     void send();
     return null;
@@ -491,10 +551,14 @@ export function createLibrary(ports: LibraryPorts) {
     tidy,
     sync,
 
-    /** 受け取って、送れるものを送り終わるまで待つ。残った数は state の `unsent` */
-    async flush(): Promise<void> {
-      if (await sync({ fresh: true })) return;
-      await send();
+    /**
+     * 受け取って、送れるものを送り終わるまで待つ
+     * @returns すべて送れたら true。待つ間に閉じたか、別の人が開いたら false
+     */
+    async flush(): Promise<boolean> {
+      const mine = opened;
+      if (!(await sync({ fresh: true }))) await send();
+      return mine !== null && mine === opened && state.unsent === 0;
     },
 
     /** 製品の登録か編集を始める。その後の変更とは、保存するときにまとめる */
@@ -604,21 +668,35 @@ export function createLibrary(ports: LibraryPorts) {
       return null;
     },
 
+    /** いま画面に出している、まだ送っていない分。捨てるときに渡す */
+    openedRevisions: (): readonly string[] =>
+      opened
+        ? [
+            ...opened.shelves.flatMap((shelf) =>
+              [...shelf.products().values()].flatMap(({ pending }) => pending?.revision ?? []),
+            ),
+            ...opened.adopted.values(),
+          ]
+        : [],
+
     /** この端末に残っている送信待ちを、人ごとに数える。鍵がなくても数えられる */
     async unsent(): Promise<readonly UnsentGroup[]> {
       return unsentGroups(await store.unsent());
     },
 
     /** 開いているアカウントの、まだ送っていない分を書き出す */
-    exportOpened: (): ProductsFile =>
-      exportProducts(
-        (opened?.shelves ?? []).flatMap((shelf) =>
-          [...shelf.products().values()]
-            .filter(isPending)
-            .map((shown) => ({ id: shown.id, product: latestOf(shown)?.product ?? null })),
-        ),
-        now(),
-      ),
+    exportOpened: (): ProductsFile => {
+      const { shelves = [], adopted = new Map<string, string>() } = opened ?? {};
+      const found = shelves.flatMap((shelf) =>
+        [...shelf.products().values()].flatMap((shown) => {
+          const { id, pending } = shown;
+          if (!pending) return [];
+          return { id, revision: pending.revision, product: latestOf(shown)?.product ?? null };
+        }),
+      );
+      const file = exportProducts(found, now());
+      return { ...file, revisions: [...file.revisions, ...adopted.values()] };
+    },
 
     /** 残っている鍵で開いて、書き出す */
     async exportLeft(accountId: string, vaults: readonly OpenedVault[]): Promise<ProductsFile> {
@@ -633,7 +711,7 @@ export function createLibrary(ports: LibraryPorts) {
           const vault = keys.get(vaultId);
           const sealed = pending.next ?? pending.mine;
           const opened = vault ? await openRecord(vault, id, sealed) : null;
-          return { id, product: opened?.product ?? null };
+          return { id, revision: pending.revision, product: opened?.product ?? null };
         }),
       );
       return exportProducts(products, now());

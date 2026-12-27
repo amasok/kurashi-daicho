@@ -12,6 +12,7 @@ import {
 import {
   add,
   button,
+  enter,
   fill,
   heldOnDevice,
   pressReady,
@@ -280,5 +281,49 @@ test('ログアウトの確かめの途中で読み直しても、送信待ち�
   await expect(unlock.or(row(page, '炊飯器 RC-55K'))).toBeVisible();
   if (await unlock.isVisible()) await unlockWithRecoveryKey(page, recoveryKey);
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
+  await sent(page);
+});
+
+test('書き出した後に別のタブで直した分を、黙って消さない', async ({ page }) => {
+  await signUp(page, 'e2e-96@example.com');
+  await add(page, { 製品の名前: '炊飯器' });
+  await row(page, '炊飯器').click();
+  await blockWrites(page);
+  await edit(page, { 型番: 'RC-55K' });
+  await tab(page, '設定').click();
+  await pressReady(page, 'ログアウト');
+  const download = page.waitForEvent('download');
+  await button(page, 'ファイルに書き出す').click();
+  expect(await readFile(await (await download).path(), 'utf8')).toContain('RC-55K');
+  await expect(button(page, '書き出したので、ログアウト')).toBeVisible();
+
+  const second = await page.context().newPage();
+  await second.goto('/');
+  await row(second, '炊飯器 RC-55K').click();
+  await edit(second, { 型番: 'RC-99' });
+  await expect(button(page, '変更を捨ててログアウト')).toBeVisible();
+  await expect(button(page, '書き出したので、ログアウト')).toHaveCount(0);
+  expect((await heldOnDevice(page)).unsent).toBe(1);
+});
+
+test('覚えないタブの送信待ちは、別のタブで覚える形でログインし直しても残る', async ({ page }) => {
+  const email = 'e2e-97@example.com';
+  const { recoveryKey, code } = await signUp(page, email, { remember: false });
+  await blockWrites(page);
+  await enter(page, { 製品の名前: '炊飯器' });
+  await tab(page, '一覧').click();
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText('残すには、別のタブでログインしてください')).toBeVisible();
+  const second = await page.context().newPage();
+  await second.goto('/');
+  await enterByEmail(second, email, code);
+  await unlockWithRecoveryKey(second, recoveryKey);
+  await expect(page.getByText('ログインが切れています')).toHaveCount(0);
+  await expect.poll(async () => (await heldOnDevice(page)).unsent).toBe(1);
+  await expect(row(page, '炊飯器')).toBeVisible();
+  await page.context().unrouteAll({ behavior: 'ignoreErrors' });
+  await page.reload();
+  await expect(row(page, '炊飯器')).toBeVisible();
   await sent(page);
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Identity, IdentityState } from '../contexts/identity/index.ts';
 import { ProblemText } from '../contexts/identity/ui/parts.tsx';
-import type { Library, LibraryState } from '../contexts/library/index.ts';
+import type { Library, LibraryState, ProductsFile } from '../contexts/library/index.ts';
 import { ExportUnsent } from '../contexts/library/ui/export.tsx';
 
 /** ログアウト。まだ送っていない変更があれば、どうするかを選んでもらう */
@@ -23,27 +23,28 @@ export function SignOut({
 }) {
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [file, setFile] = useState<ProductsFile | null>(null);
   /** 送ろうとしたが、残った */
   const [remained, setRemained] = useState(false);
   const busy = state.busy || sending;
 
-  const signOut = async () => {
-    // いま見せている分だけを消す。この後に増えた分は、入口で伝える
-    const revisions = await library.unsent().then(
-      (groups) => groups.find((group) => group.accountId === accountId)?.revisions ?? [],
-      () => [],
-    );
-    await identity.signOut(() => {
-      if (asking) void library.discardLeft(accountId, revisions).catch(() => undefined);
+  const revisions = library.openedRevisions();
+  // 書き出した後に変わっていたら、もう一度決めてもらう
+  const saved =
+    file?.missing === 0 && revisions.every((revision) => file.revisions.includes(revision));
+
+  // いま見せている分だけを消す。ほかのタブで増えた分は残し、入口で伝える
+  const signOut = () =>
+    identity.signOut(() => {
+      void library.discardLeft(accountId, revisions).catch(() => undefined);
     });
-  };
   const sendFirst = async () => {
     setSending(true);
     setRemained(false);
-    await library.flush();
+    // 待つ間に別の人が入っていたら、その人をログアウトさせない
+    const sent = await library.flush();
     setSending(false);
-    if (library.state().unsent === 0) await identity.signOut();
+    if (sent) await identity.signOut();
     else setRemained(true);
   };
 
@@ -96,12 +97,7 @@ export function SignOut({
           )
         )}
       </div>
-      <ExportUnsent
-        make={library.exportOpened}
-        onSaved={() => {
-          setSaved(true);
-        }}
-      />
+      <ExportUnsent make={library.exportOpened} onSaved={setFile} />
       <ProblemText problem={state.problem} />
       <button
         type="button"

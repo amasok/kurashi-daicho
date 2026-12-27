@@ -24,10 +24,16 @@ export interface ProductsFile {
   readonly count: number;
   /** 開けずに、入れられなかった数 */
   readonly missing: number;
+  /** 入れた送信待ち。この分だけは、端末から消しても残る */
+  readonly revisions: readonly string[];
 }
 
 export function exportProducts(
-  found: readonly { readonly id: string; readonly product: Product | NewerProduct | null }[],
+  found: readonly {
+    readonly id: string;
+    readonly revision: string;
+    readonly product: Product | NewerProduct | null;
+  }[],
   exportedAt: number,
 ): ProductsFile {
   const products = found.flatMap(({ id, product }) => (product ? [{ id, ...product }] : []));
@@ -38,5 +44,10 @@ export function exportProducts(
     products,
     missing,
   };
-  return { json: JSON.stringify(contents, null, 2), count: products.length, missing };
+  return {
+    json: JSON.stringify(contents, null, 2),
+    count: products.length,
+    missing,
+    revisions: found.flatMap(({ revision, product }) => (product ? [revision] : [])),
+  };
 }

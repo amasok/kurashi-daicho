@@ -7,7 +7,7 @@ export function ExportUnsent({
   onSaved,
 }: {
   make: () => ProductsFile | Promise<ProductsFile>;
-  onSaved?: () => void;
+  onSaved?: (file: ProductsFile) => void;
 }) {
   const [result, setResult] = useState<ProductsFile | 'failed' | null>(null);
   const save = async () => {
@@ -15,7 +15,7 @@ export function ExportUnsent({
       const file = await make();
       if (file.count > 0) saveFile(file.json);
       setResult(file);
-      if (file.count > 0) onSaved?.();
+      if (file.count > 0) onSaved?.(file);
     } catch {
       setResult('failed');
     }

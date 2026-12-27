@@ -38,7 +38,7 @@ export function startApp(): { identity: Identity; library: Library } {
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
     keepStorage,
-    sessionLost: () => void identity.wake(),
+    sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
   followIdentity(identity, library);

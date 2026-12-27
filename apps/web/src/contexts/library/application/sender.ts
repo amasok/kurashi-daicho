@@ -16,7 +16,7 @@ import {
   type ProductWrite,
   type RefusedCode,
 } from './ports.ts';
-import type { Shelf, Shown } from './shelf.ts';
+import { latestOf, type Shelf, type Shown } from './shelf.ts';
 
 const DAY = 24 * 60 * 60_000;
 /** サーバーが送信の ID を残す 90 日より、少し短くする。端末とサーバーの時計がずれていても、越えないため */
@@ -28,7 +28,6 @@ const MAX_ATTEMPTS = 5;
 const STOPS: readonly LibraryErrorCode[] = [
   'unreachable',
   'too-many-requests',
-  'daily-limit',
   'closed',
   'unauthenticated',
   'read-only',
@@ -52,42 +51,50 @@ export interface Sent {
 
 /** 送れるものを、製品ごとに 1 つずつ送る。1 つが止まっても次へ進む */
 export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sent> {
-  let wrote = false;
+  const result = { wrote: false };
   let problem: LibraryErrorCode | null = null;
+  /** 1 日の上限に達した。消すことだけは、まだできる */
+  let limited = false;
   if (!shelf.position()) {
     // はじめて開いてから、まだ 1 度も受け取れていない
     try {
       await ports.receive();
     } catch (error) {
-      return { wrote, problem: codeOf(error) };
+      return { ...result, problem: codeOf(error) };
     }
   }
   const waiting = [...shelf.products().values()].filter(isPending).map(({ id }) => id);
   for (const id of waiting) {
+    if (limited && !isRemoval(shelf.products().get(id))) continue;
     try {
-      wrote = (await sendProduct(shelf, id, ports)) || wrote;
+      await sendProduct(shelf, id, ports, result);
     } catch (error) {
-      problem = codeOf(error);
-      if (STOPS.includes(problem)) break;
+      const code = codeOf(error);
+      limited ||= code === 'daily-limit';
+      problem = limited ? 'daily-limit' : code;
+      if (STOPS.includes(code)) break;
     }
     if (!ports.current()) break;
   }
-  return { wrote, problem };
+  return { ...result, problem };
 }
+
+const isRemoval = (shown: Shown | undefined): boolean =>
+  shown !== undefined && latestOf(shown)?.product.deletedAt !== undefined;
 
 const codeOf = (error: unknown): LibraryErrorCode =>
   error instanceof LibraryError ? error.code : 'trouble';
 
-/** @returns 書けたら true */
+/** @param result 書けたら `wrote` を true にする。その後で失敗しても、書けたことは伝わる */
 async function sendProduct(
   shelf: Shelf,
   id: string,
   { api, now, receive, current }: SenderPorts,
-): Promise<boolean> {
-  let wrote = false;
+  result: { wrote: boolean },
+): Promise<void> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS && current(); attempt += 1) {
     const started = await startSending(shelf, id, now);
-    if (!started || !current()) return wrote;
+    if (!started || !current()) return;
     const { write, isFirst } = started;
     try {
       await api.put(shelf.vault.id, write);
@@ -103,15 +110,20 @@ async function sendProduct(
         await receive();
       } else if (REFUSALS.includes(code)) {
         await setAside(shelf, write, code as RefusedCode);
+      } else if (code === 'daily-limit' && isRemoval(shelf.products().get(id)) && !write.deleted) {
+        // 書けていないと分かった。後から消したので、消すことだけを送る
+        await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
       } else {
         throw error;
       }
       continue;
     }
-    wrote = true;
-    await finish(shelf, write, now());
+    result.wrote = true;
+    // 端末から消せなければ、同じものを送り続けないように、次の機会にする
+    if (!(await finish(shelf, write, now()))) throw new LibraryError('trouble');
   }
-  return wrote;
+  // ほかの端末が書き続けている。間を空けて、また送る
+  if (current()) throw new LibraryError('trouble');
 }
 
 /**
@@ -133,7 +145,8 @@ async function startSending(
       const { generation } = position;
       const { started } = before.pending;
       let shown = before;
-      if (started && now() - started.at >= WRITE_ID_LIFETIME) {
+      // 時計が戻っていたときも、たった長さは分からない
+      if (started && Math.abs(now() - started.at) >= WRITE_ID_LIFETIME) {
         shown = await unstart(shelf.vault, before, { review: true });
       }
       const decision = decide(shown, position.complete);
@@ -168,19 +181,40 @@ async function startSending(
   return outcome === 'done' ? found : null;
 }
 
-/** 書けた。消すのは、その送信の ID の分だけ */
-async function finish(shelf: Shelf, write: ProductWrite, now: number): Promise<void> {
+/**
+ * 書けた。消すのは、その送信の ID の分だけ
+ * @returns 端末に書けなければ false
+ */
+async function finish(shelf: Shelf, write: ProductWrite, now: number): Promise<boolean> {
   const { productId: id, generation, baseVersion, keyVersion, record, deleted } = write;
   const state: ProductState = {
     ...{ id, version: baseVersion + 1, change: 0, changedAt: now },
     ...{ keyVersion, record, deletedAt: deleted ? now : null },
   };
-  await changeSent(shelf, write, (shown) => {
-    const held = written(shown, generation, state);
-    const { contents } = shown;
-    const copy = held === shown ? contents.copy : contents.mine;
-    return advancePending({ ...held, contents: { ...contents, copy } }, generation);
-  });
+  const finished = await changeSent(
+    shelf,
+    write,
+    (shown) => {
+      const held = written(shown, generation, state);
+      const { contents } = shown;
+      const copy = held === shown ? contents.copy : contents.mine;
+      return advancePending({ ...held, contents: { ...contents, copy } }, generation);
+    },
+    { mustKeep: true },
+  );
+  if (finished) return true;
+  // 空きがなくて控えを置けなくても、送り終えたものは消せる。控えは、次に受け取る
+  let isLast = false;
+  const removed = await changeSent(
+    shelf,
+    write,
+    (shown) => {
+      isLast = !shown.pending?.next;
+      return isLast ? withoutPending(shown) : shown;
+    },
+    { mustKeep: true },
+  );
+  return removed && isLast;
 }
 
 /** 送り直しても変わらない。「次」があれば、そちらを試す */
@@ -191,16 +225,25 @@ async function setAside(shelf: Shelf, write: ProductWrite, code: RefusedCode): P
   });
 }
 
-/** 送ったものが、まだそのまま残っているときだけ変える */
+/**
+ * 送ったものが、まだそのまま残っているときだけ変える
+ * @returns 端末に書けなければ false
+ */
 async function changeSent(
   shelf: Shelf,
   { productId, writeId, generation }: ProductWrite,
   change: (shown: Shown) => Shown | Promise<Shown>,
-): Promise<void> {
-  await shelf.change([productId], async ({ position, products }) => {
-    const shown = products.get(productId);
-    if (!shown?.pending?.started || shown.pending.mine.writeId !== writeId) return null;
-    if (position?.generation !== generation) return null;
-    return { put: [await change(shown)] };
-  });
+  options?: { mustKeep?: boolean },
+): Promise<boolean> {
+  const outcome = await shelf.change(
+    [productId],
+    async ({ position, products }) => {
+      const shown = products.get(productId);
+      if (!shown?.pending?.started || shown.pending.mine.writeId !== writeId) return null;
+      if (position?.generation !== generation) return null;
+      return { put: [await change(shown)] };
+    },
+    options,
+  );
+  return outcome !== 'failed';
 }

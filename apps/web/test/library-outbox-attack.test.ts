@@ -1,6 +1,10 @@
 // 送信待ちを壊しにいく: 応答の消失・世代・完全な削除・「次」の組み合わせと、おかしなサーバー。製品は架空のもの
 import { describe, expect, it } from 'vitest';
-import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
+import {
+  type LibraryApi,
+  LibraryError,
+  type LibraryStore,
+} from '../src/contexts/library/application/ports.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import {
   FakeDevice,
@@ -254,4 +258,177 @@ describe('送っている途中で閉じる', () => {
     expect(only(mine).product).toMatchObject({ model: 'RC-55K', maker: 'ミナト電機' });
     expect(here.store.pending()).toEqual([]);
   });
+});
+
+describe('1 日の上限', () => {
+  /** 上限に達したサーバー。消すことだけは通す */
+  async function limited() {
+    const set = await pair();
+    const { server, here, account } = set;
+    let reached = false;
+    const { api } = server;
+    const library = here.tab({
+      api: {
+        ...api,
+        put: (vaultId, write) =>
+          reached && !write.deleted
+            ? Promise.reject(new LibraryError('daily-limit'))
+            : api.put(vaultId, write),
+      },
+    });
+    library.open(account);
+    await library.sync();
+    await library.edit().save(input({ name: 'よつば加湿器' }));
+    await flush(library);
+    const [first, second] = library.state().entries;
+    if (!first || !second) throw new Error('製品がない');
+    reached = true;
+    await save(here, library, first.id, { model: 'RC-55K' });
+    return { ...set, library, first, second };
+  }
+
+  it('編集が止まっていても、後ろに並んだ削除は送る', async () => {
+    const { server, here, library, second } = await limited();
+    await library.remove(second);
+    await here.idle();
+    expect(server.products.get(second.id)?.record).not.toBeNull();
+    expect(server.products.get(second.id)).toMatchObject({ deletedAt: server.time });
+    expect(library.state().unsent).toBe(1);
+  });
+
+  it('送れなかった編集の後に、その製品を消しても送る', async () => {
+    const { server, here, library, first } = await limited();
+    const [entry] = library.state().entries.filter(({ id }) => id === first.id);
+    await library.remove(entry ?? first);
+    await here.idle();
+    expect(server.products.get(first.id)).toMatchObject({ deletedAt: server.time });
+    expect(library.state().unsent).toBe(0);
+  });
+});
+
+describe('覚えない端末で開いた後に、覚える形で開き直す', () => {
+  async function carried(remembered: boolean) {
+    const server = new FakeLibraryServer();
+    const account = await newAccount('hanako');
+    const device = new FakeDevice(server, []);
+    const library = device.tab();
+    library.open({ ...account, remembered: false });
+    await library.sync();
+    server.offline = true;
+    await library.edit().save(input());
+    await device.idle();
+    if (remembered) device.remembered = [account.accountId];
+    return { server, account, device, library };
+  }
+
+  it('メモリだけにあった送信待ちを、端末に置いて続きから送る', async () => {
+    const { server, account, device, library } = await carried(true);
+    library.open(account);
+    await library.sync();
+    await device.idle();
+    expect(names(library)).toEqual(['ほしぞら炊飯器']);
+    expect(device.store.pending()).toHaveLength(1);
+    server.offline = false;
+    await flush(library);
+    expect(server.products.size).toBe(1);
+    expect(device.store.pending()).toEqual([]);
+  });
+
+  it('端末に書けなければ、メモリに残して送る', async () => {
+    const { server, account, device, library } = await carried(true);
+    device.store.full = true;
+    library.open(account);
+    await library.sync();
+    expect(library.state()).toMatchObject({ unsent: 1, kept: false });
+    server.offline = false;
+    await flush(library);
+    expect(server.products.size).toBe(1);
+  });
+
+  it('開き直しが続いても、別の人が開いた後には出さない', async () => {
+    const { account, library } = await carried(true);
+    library.open(account);
+    library.open({ ...account, remembered: false });
+    await library.sync();
+    expect(library.state().unsent).toBe(1);
+    library.open({ ...(await newAccount('taro')), remembered: false });
+    await library.sync();
+    expect(library.state().unsent).toBe(0);
+    expect(names(library)).toEqual([]);
+  });
+
+  it('同じ製品がほかのタブでも変わっていたら、どちらも消さない', async () => {
+    const { server, account, here, mine, id } = await pair();
+    const memory = here.tab();
+    memory.open({ ...account, remembered: false });
+    await memory.sync();
+    server.offline = true;
+    await save(here, memory, id, { model: 'RC-1' });
+    await save(here, mine, id, { model: 'RC-2' });
+    memory.open(account);
+    await memory.sync();
+    expect(
+      memory
+        .state()
+        .entries.map(({ product }) => product.model)
+        .sort(),
+    ).toEqual(['RC-1', 'RC-2']);
+  });
+});
+
+it('保存の途中で閉じて、どこにも残らなければ、保存したと言わない', async () => {
+  const { server, account, here } = await pair();
+  const library = here.tab();
+  library.open({ ...account, remembered: false });
+  await library.sync();
+  server.offline = true;
+  const saving = library.edit().save(input());
+  library.close();
+  expect(await saving).toMatchObject({ status: 'failed' });
+});
+
+it('控えだけが書けなくても、送り終えた分を端末から消し、繰り返し送らない', async () => {
+  const { server, account, here } = await pair();
+  let copiesFull = false;
+  const real = here.store;
+  const store: LibraryStore = {
+    retain: (accountIds) => real.retain(accountIds),
+    admit: (accountId, vaultIds) => real.admit(accountId, vaultIds),
+    load: (accountId, vaultId, ids) => real.load(accountId, vaultId, ids),
+    unsent: () => real.unsent(),
+    discard: (accountId, revisions) => real.discard(accountId, revisions),
+    update: (accountId, vaultId, ids, change) =>
+      real.update(accountId, vaultId, ids, (stored) => {
+        const next = change(stored);
+        const copies = new Map(stored.products.map(({ id, copy }) => [id, JSON.stringify(copy)]));
+        const grows = next?.put.some(
+          ({ id, copy }) => copy && JSON.stringify(copy) !== copies.get(id),
+        );
+        if (copiesFull && grows) throw new Error('full');
+        return next;
+      }),
+  };
+  const library = here.tab({ store });
+  library.open(account);
+  await library.sync();
+  copiesFull = true;
+  const before = server.sent.length;
+  await library.edit(only(library).id).save(input({ model: 'RC-55K' }));
+  await here.idle();
+  expect(server.sent.length - before).toBe(1);
+  expect(here.store.pending()).toEqual([]);
+  expect(only(library).product.model).toBe('RC-55K');
+});
+
+it('すべて送れたかは、待つ間に別の人が開いたら、いいえと答える', async () => {
+  const { server, here, mine, id } = await pair();
+  const held = server.hold('put');
+  await mine.edit(id).save(input({ model: 'RC-55K' }));
+  await held.reached;
+  const flushing = mine.flush();
+  mine.open(await newAccount('taro'));
+  held.release();
+  expect(await flushing).toBe(false);
+  await here.idle();
+  expect(await mine.flush()).toBe(true);
 });

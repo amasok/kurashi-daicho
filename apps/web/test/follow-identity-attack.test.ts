@@ -78,7 +78,7 @@ class Home {
       },
       later: () => () => undefined,
       keepStorage: () => undefined,
-      sessionLost: () => void identity.wake(),
+      sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,
     });
     followIdentity(identity, library);
@@ -391,4 +391,18 @@ describe('まだ送っていない変更', () => {
     expect(keys).toBeNull();
     expect(home.store.pending()).toEqual([]);
   });
+});
+
+it('ログインは続いているのに一覧だけが 401 でも、受け取りを繰り返さない', async () => {
+  const { home, tab } = await withHanako();
+  const vault = viewOf(tab.identity, 'open').account.vaults[0]?.id ?? '';
+  const server = home.server(vault);
+  for (let count = 0; count < 20; count += 1) server.fail('list', 'unauthenticated');
+  const before = server.lists.length;
+  await tab.identity.wake();
+  await home.settle(tab);
+  await home.settle(tab);
+  // 届いた (断られずに答えた) ものはない
+  expect(server.lists.length).toBe(before);
+  viewOf(tab.identity, 'open');
 });

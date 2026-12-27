@@ -762,6 +762,10 @@ export function createIdentity(ports: IdentityPorts) {
     /** 起動したときと、つながらなかった後に、もう一度確かめる */
     start: (): Promise<void> => act(look, { interruptible: true }),
 
+    /** ほかの API が「ログインしていない」と答えた。`checks` は進めない。進めると、また受け取って断られ、繰り返す */
+    sessionLost: (): Promise<void> =>
+      state.view.screen === 'open' ? lookQuietly() : Promise.resolve(),
+
     /** 電波が戻った、画面に戻ってきた、など */
     async wake(): Promise<void> {
       switch (state.view.screen) {
