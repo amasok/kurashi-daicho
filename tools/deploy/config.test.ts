@@ -126,7 +126,7 @@ describe('デプロイの設定', () => {
         AGENT_TOKEN_DAILY_LIMIT: 32,
         // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
         AGENT_CALL_DAILY_LIMIT: 2,
-        // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared-cost で測る
+        // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
         MANUAL_FETCH_DAILY_LIMIT: 1,

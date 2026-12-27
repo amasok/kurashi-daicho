@@ -2,7 +2,7 @@ import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import { useEffect, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState } from '../application/agents.ts';
-import { BLOCKED_SETTING } from './messages.ts';
+import { BLOCKED_SETTING, SETTING_PROBLEMS } from './messages.ts';
 import { ProblemText } from './parts.tsx';
 
 const SETTINGS: readonly [AgentVaultSetting, string][] = [
@@ -68,7 +68,7 @@ export function PersonalAgents({
           </li>
         ))}
       </ul>
-      <ProblemText problem={vaultProblem} />
+      <ProblemText problem={vaultProblem} texts={SETTING_PROBLEMS} />
       <p className="aside">
         種類「人」は、許すまでエージェントに見せません。使わせる間は、呼び出しのたびに、入れたものをサーバーが読める状態になり、あなたが選んだエージェントのサービスに渡ります。
       </p>

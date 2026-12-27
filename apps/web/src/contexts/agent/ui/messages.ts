@@ -18,6 +18,16 @@ export const PROBLEMS: Record<AgentErrorCode, string> = {
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
 };
 
+/** 自分だけの保管庫の設定を変えられなかったとき */
+export const SETTING_PROBLEMS: Record<AgentErrorCode, string> = {
+  ...PROBLEMS,
+  'daily-limit':
+    '今日は、これ以上許せません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'read-only': 'このアカウントは見ることだけができるので、変えられません。',
+  closed: 'いまは、変えられません。',
+  rejected: '変えられませんでした。画面を開き直して、もう一度試してください。',
+};
+
 /** つなぐことも、やめることもできない理由。できるなら null */
 export const BLOCKED: Record<Connection, string | null> = {
   online: null,

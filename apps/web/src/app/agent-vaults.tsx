@@ -29,7 +29,7 @@ export const usesAgents = ({ list }: AgentsState): boolean =>
 
 /** 許されているのに、その保管庫を使えるエージェントがない。鍵を入れ替えた後も、こうなる */
 export function AgentNote({ state: { list }, vaultId }: { state: AgentsState; vaultId: string }) {
-  if (typeof list !== 'object') return null;
+  if (typeof list !== 'object' || !list.creatable) return null;
   if (list.agents.some(({ sharedVaultIds }) => sharedVaultIds.includes(vaultId))) return null;
   return (
     <div className="note">

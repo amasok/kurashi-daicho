@@ -576,13 +576,14 @@ describe('費用', () => {
     const input = { note: 'メモ', price: 1 };
     const own = await measure(() => agent.read('add_product', { ...input, name: 'に' }));
     const shared = await measure(() => agent.read('add_product', { ...input, name: 'に', vault }));
-    expect(shared - own).toBeLessThanOrEqual(3);
+    // 知らせを後で消す 1 行を、別に見込む
+    expect(shared - own).toBeLessThanOrEqual(3 - 1);
     const id = await addShared(owner, { name: 'ほ' });
     const edit = await measure(() =>
       agent.read('update_product', { vault, id, version: 1, ...input }),
     );
     // 記録 8 行、トークンの回数 2 行、共有への書き込み 3 行
-    expect(edit).toBeLessThanOrEqual(8 + 2 + 3);
+    expect(edit).toBeLessThanOrEqual(8 + 2 + 3 - 1);
     expect(mostValues()).toBeLessThanOrEqual(100);
 
     const post = async (person: Person, vaults: string[]) => {
@@ -593,9 +594,8 @@ describe('費用', () => {
     const vaults: string[] = [];
     for (let index = 0; index < 9; index += 1) vaults.push((await owner.create()).id);
     const alone = await measure(() => post(owner, []));
-    expect((await measure(() => post(owner, vaults))) - alone).toBeLessThanOrEqual(
-      vaults.length * 2,
-    );
+    // 包みを後で消す 1 行ずつを、別に見込む
+    expect((await measure(() => post(owner, vaults))) - alone).toBeLessThanOrEqual(vaults.length);
     expect(mostValues()).toBeLessThanOrEqual(100);
   });
 });
