@@ -52,7 +52,7 @@ describe('外す', () => {
     await rotate(aoi, [umi], [sora]);
     expect(aoi.households.state()).toMatchObject({
       problem: null,
-      done: { kind: 'rotate', removed: ['そら'] },
+      done: { kind: 'rotate', people: ['そら'] },
     });
     expect(versionsOf(aoi, id)).toEqual([2, 1]);
     expect(home.members.map(({ accountId }) => accountId)).not.toContain(sora.accountId);
@@ -151,7 +151,7 @@ describe('外す', () => {
     await rotate(aoi, [], [sora, umi]);
     expect(aoi.households.state()).toMatchObject({
       problem: null,
-      done: { removed: [null, null] },
+      done: { people: [null, null] },
     });
   });
 

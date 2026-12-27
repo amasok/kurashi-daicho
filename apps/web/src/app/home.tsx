@@ -8,6 +8,7 @@ import {
   isVaultPath,
   JOIN_PATH,
   NEW_PATH,
+  receivedPath,
   rotatePath,
   vaultPath,
 } from '../contexts/household/ui/navigation.ts';
@@ -65,6 +66,8 @@ const SENDING_PATHS = {
   create: () => NEW_PATH,
   join: () => JOIN_PATH,
   invite: vaultPath,
+  'invite-by-name': vaultPath,
+  accept: receivedPath,
   approve: vaultPath,
   rotate: rotatePath,
   raise: vaultPath,

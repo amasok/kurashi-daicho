@@ -20,6 +20,19 @@ export interface Versioned {
   readonly content: string;
 }
 
+/** 作り直した名簿。`seals` は、オーナーのほかの人ごとの印 */
+export interface NewRoster extends Versioned {
+  readonly seals: readonly { readonly accountId: string; readonly seal: string }[];
+}
+
+/** 受け取る人に返す名簿 */
+export interface StoredRoster extends Versioned {
+  readonly term: number;
+  readonly keyVersion: number;
+  /** その人への印。オーナーか、印のない人には null */
+  readonly seal: string | null;
+}
+
 export interface NewHousehold {
   /** 保管庫の ID */
   readonly id: string;
@@ -28,6 +41,7 @@ export interface NewHousehold {
   readonly name: string;
   readonly memberName: string;
   readonly notes: string;
+  readonly roster?: NewRoster | undefined;
 }
 
 export interface NewInvite {
@@ -57,6 +71,31 @@ export interface Approval {
   readonly memberName: Versioned;
   readonly notes: Versioned;
   readonly event: NewEvent;
+  readonly roster?: NewRoster | undefined;
+  /** 書き直した、本人の相手の控え */
+  readonly contacts?: Versioned | undefined;
+}
+
+/** 名前の招待 */
+export interface NewDirectInvite {
+  readonly id: string;
+  /** 宛先 */
+  readonly accountId: string;
+  readonly keyVersion: number;
+  readonly role: MemberRole;
+  readonly content: string;
+  readonly keyWrap: string;
+  readonly notes: Versioned;
+  readonly roster: NewRoster;
+}
+
+export interface Acceptance {
+  readonly inviteId: string;
+  readonly keyVersion: number;
+  readonly keyWrap: string;
+  readonly memberName: Versioned;
+  readonly notes: Versioned;
+  readonly event: NewEvent;
 }
 
 export interface Rewrap {
@@ -64,6 +103,7 @@ export interface Rewrap {
   readonly keyWrap: string;
   /** 書き直した控えと、それに書いた、いちばん新しいオーナーの代 */
   readonly notes: Versioned & { readonly term: number };
+  readonly contacts?: Versioned | undefined;
 }
 
 /** 暗号化した知らせ */
@@ -88,6 +128,7 @@ export interface Removal {
     readonly memberName: Versioned;
   }[];
   readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
+  readonly roster?: NewRoster | undefined;
 }
 
 export interface Rename {
@@ -174,6 +215,31 @@ export interface Household {
   readonly latestChange: number;
   readonly products: number;
   readonly invites: readonly LiveInvite[];
+  readonly roster: StoredRoster | null;
+  /** 名前で招いて、まだ受けていない人。オーナーにだけ返す */
+  readonly directInvites: readonly {
+    readonly id: string;
+    readonly accountId: string;
+    readonly role: MemberRole;
+    readonly expiresAt: number;
+  }[];
+}
+
+/** 自分に届いた、名前の招待 */
+export interface ReceivedInvite {
+  readonly id: string;
+  readonly householdId: string;
+  /** いまのオーナー */
+  readonly managerId: string;
+  readonly term: number;
+  readonly role: MemberRole;
+  readonly keyVersion: number;
+  readonly content: string;
+  readonly keyWrap: string;
+  readonly expiresAt: number;
+  readonly members: number;
+  readonly notesVersion: number;
+  readonly nameVersion: number;
 }
 
 /** `keyVersion` の鍵で暗号化した、`previousVersion` の鍵 */
@@ -216,6 +282,9 @@ export interface HouseholdEvent {
 export interface Households {
   /** 参加した順 */
   readonly households: readonly Household[];
+  readonly received: readonly ReceivedInvite[];
+  /** 相手の控え */
+  readonly contacts: Versioned | null;
   /** 前に入っていて、もう入っていないもの。新しいものから */
   readonly ended: readonly {
     readonly id: string;
@@ -261,6 +330,19 @@ export interface InviteStore {
   approve(vaultId: string, approval: Approval, proven: Proven): Promise<Outcome>;
 }
 
+export interface DirectInviteStore {
+  create(vaultId: string, invite: NewDirectInvite, proven: Proven): Promise<Outcome>;
+  /** オーナーが取り消すか、宛先の人が断る。`replaceKey` は、鍵の入れ替えが要る印を付ける */
+  cancel(
+    session: OpenSession,
+    vaultId: string,
+    inviteId: string,
+    options: { readonly replaceKey: boolean },
+    now: number,
+  ): Promise<Outcome>;
+  accept(vaultId: string, acceptance: Acceptance, proven: Proven): Promise<Outcome>;
+}
+
 export interface MemberStore {
   /** 人を外し、鍵を入れ替える。抜けた人がいたときと、確かめ直すときは、外す人がいなくてもよい */
   remove(vaultId: string, removal: Removal, proven: Proven): Promise<Outcome>;
@@ -293,6 +375,7 @@ export interface HouseholdDependencies {
   readonly households: HouseholdStore;
   readonly members: MemberStore;
   readonly invites: InviteStore;
+  readonly directInvites: DirectInviteStore;
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;
   readonly now: () => number;

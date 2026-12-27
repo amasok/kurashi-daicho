@@ -34,6 +34,11 @@
   cursor: pointer;
 }
 
+.role-choice label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .role-choice label:has(:checked) {
   background: var(--marker);
 }
@@ -119,4 +124,9 @@ button.text-link {
 
 .departed {
   display: block;
+}
+
+/* .rows span の色に負けないように */
+.rows span.problem {
+  color: var(--alarm);
 }

@@ -7,7 +7,7 @@ import {
 } from '@torisetsu/crypto';
 import { MEMBER_ROLES, type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import type { OpenedVault } from '../../vault/index.ts';
-import type { KeyedEvent, StoredEvent, StoredName } from './ports.ts';
+import type { KeyedEvent, NewEvent, StoredEvent, StoredName } from './ports.ts';
 import type { Notice } from './state.ts';
 
 // 共有の VK で暗号化する、名前と知らせ
@@ -38,6 +38,12 @@ export async function newEvent(
   const text = JSON.stringify({ format: EVENT_FORMAT, ...detail });
   const content = await sealText(vault, 'household-event', id, 1, text);
   return { id, keyVersion: vault.keyVersion, content };
+}
+
+/** 鍵の版を、要求のほかのところで伝える知らせ */
+export async function unkeyedEvent(vault: OpenedVault, name: string): Promise<NewEvent> {
+  const { id, content } = await newEvent(vault, { name });
+  return { id, content };
 }
 
 /**

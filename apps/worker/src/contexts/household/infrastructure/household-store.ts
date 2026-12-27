@@ -10,6 +10,7 @@ import type {
   PreviousKey,
   Refusal,
 } from '../application/ports.ts';
+import { contactsFollow, putContacts, selectContacts } from './contact-store.ts';
 import {
   countOperation,
   firstUnmet,
@@ -28,6 +29,8 @@ import {
   WEIGHTS,
   withinLimit,
 } from './conditions.ts';
+import { selectInvited, selectReceived } from './direct-invite-store.ts';
+import { firstRoster, toRoster } from './roster.ts';
 import { householdEvents, householdInvites, householdMembers, households } from './schema.ts';
 
 /** 1 回に返す、もう入っていない保管庫の数。端末は、返ってこないものを消さないだけで済む */
@@ -48,157 +51,174 @@ export function householdStore(
       const vault = sql`${households.vaultId}`;
       const mine = sql`(SELECT mine.vault_id FROM household_members AS mine WHERE mine.account_id = ${accountId} AND mine.ended_at IS NULL)`;
       // 1 つの batch で読むので、途中に書き込みが挟まって食い違うことはない
-      const [[decided], found, members, invites, left, ended] = await db.batch([
-        db.select({ outcome }).from(ONE_ROW),
-        db
-          .select({
-            id: households.vaultId,
-            keyVersion: access.keyVersionOf(vault),
-            managerId: households.managerId,
-            term: households.term,
-            name: {
-              content: households.name,
-              keyVersion: households.nameKeyVersion,
-              version: households.nameVersion,
-            },
-            sharedWrap: access.keyWrapOf('shared', me, vault),
-            memberWrap: access.keyWrapOf('member', me, vault),
-            notes: {
-              version: householdMembers.notesVersion,
-              term: householdMembers.notesTerm,
-              content: householdMembers.notes,
-            },
-            latestChange: access.latestChange(vault),
-            products: access.productsIn(vault),
-            previousKeys: access.previousKeysOf(vault),
-            needsNewKey: households.rotationDue,
-            needsCheck: households.checkDue,
-            versionFloor: households.versionFloor,
-            managerDetachedBy: access.detachedByOf(sql`${households.managerId}`),
-            opened: sql<number>`${memberOf(accountId, vault)}`,
-          })
-          .from(householdMembers)
-          .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
-          .where(
-            and(
-              eq(householdMembers.accountId, accountId),
-              isNull(householdMembers.endedAt),
-              allowed,
-            ),
-          )
-          .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.vaultId)),
-        db
-          .select({
-            vaultId: householdMembers.vaultId,
-            accountId: householdMembers.accountId,
-            name: {
-              content: householdMembers.name,
-              keyVersion: householdMembers.nameKeyVersion,
-              version: householdMembers.nameVersion,
-            },
-            role: householdMembers.role,
-            joinedAt: householdMembers.joinedAt,
-          })
-          .from(householdMembers)
-          .where(
-            and(
-              sql`${householdMembers.vaultId} IN ${mine}`,
-              isNull(householdMembers.endedAt),
-              allowed,
-            ),
-          )
-          .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.accountId)),
-        db
-          .select({
-            vaultId: householdInvites.vaultId,
-            id: householdInvites.id,
-            keyVersion: householdInvites.keyVersion,
-            secret: householdInvites.secret,
-            role: householdInvites.role,
-            expiresAt: householdInvites.expiresAt,
-            requestedBy: householdInvites.requestedBy,
-            requestedAt: householdInvites.requestedAt,
-            request: householdInvites.request,
-            nameVersion: versionBefore(
-              'name_version',
-              sql`${householdInvites.vaultId}`,
-              sql`${householdInvites.requestedBy}`,
-            ),
-          })
-          .from(householdInvites)
-          .where(
-            and(
-              sql`${householdInvites.vaultId} IN ${mine}`,
-              gt(householdInvites.expiresAt, now),
-              permitted(accountId, sql`${householdInvites.vaultId}`, 'invite'),
-              allowed,
-            ),
-          )
-          .orderBy(asc(householdInvites.expiresAt), asc(householdInvites.id)),
-        // 鍵を入れ替えると名札の鍵の版も進むので、いまの版の名札なら、入れ替えた後に出た人
-        db
-          .select({
-            vaultId: householdMembers.vaultId,
-            accountId: householdMembers.accountId,
-            name: {
-              content: householdMembers.name,
-              keyVersion: householdMembers.nameKeyVersion,
-              version: householdMembers.nameVersion,
-            },
-          })
-          .from(householdMembers)
-          .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
-          .where(
-            and(
-              sql`${householdMembers.vaultId} IN ${mine}`,
-              eq(households.managerId, accountId),
-              eq(households.rotationDue, true),
-              isNotNull(householdMembers.endedAt),
-              sql`${householdMembers.nameKeyVersion} = ${access.keyVersionOf(vault)}`,
-              allowed,
-            ),
-          )
-          .orderBy(asc(householdMembers.endedAt), asc(householdMembers.accountId)),
-        db
-          .select({
-            id: householdMembers.vaultId,
-            reason: householdMembers.endedBy,
-            endedAt: sql<number>`${householdMembers.endedAt}`,
-          })
-          .from(householdMembers)
-          .where(
-            and(
-              eq(householdMembers.accountId, accountId),
-              isNotNull(householdMembers.endedAt),
-              allowed,
-            ),
-          )
-          .orderBy(desc(householdMembers.endedAt), asc(householdMembers.vaultId))
-          .limit(MAX_ENDED),
-      ]);
+      const [[decided], found, members, invites, left, ended, invited, received, [contacts]] =
+        await db.batch([
+          db.select({ outcome }).from(ONE_ROW),
+          db
+            .select({
+              id: households.vaultId,
+              keyVersion: access.keyVersionOf(vault),
+              managerId: households.managerId,
+              term: households.term,
+              name: {
+                content: households.name,
+                keyVersion: households.nameKeyVersion,
+                version: households.nameVersion,
+              },
+              sharedWrap: access.keyWrapOf('shared', me, vault),
+              memberWrap: access.keyWrapOf('member', me, vault),
+              notes: {
+                version: householdMembers.notesVersion,
+                term: householdMembers.notesTerm,
+                content: householdMembers.notes,
+              },
+              latestChange: access.latestChange(vault),
+              products: access.productsIn(vault),
+              previousKeys: access.previousKeysOf(vault),
+              needsNewKey: households.rotationDue,
+              needsCheck: households.checkDue,
+              versionFloor: households.versionFloor,
+              managerDetachedBy: access.detachedByOf(sql`${households.managerId}`),
+              roster: households.roster,
+              rosterVersion: households.rosterVersion,
+              opened: sql<number>`${memberOf(accountId, vault)}`,
+            })
+            .from(householdMembers)
+            .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
+            .where(
+              and(
+                eq(householdMembers.accountId, accountId),
+                isNull(householdMembers.endedAt),
+                allowed,
+              ),
+            )
+            .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.vaultId)),
+          db
+            .select({
+              vaultId: householdMembers.vaultId,
+              accountId: householdMembers.accountId,
+              name: {
+                content: householdMembers.name,
+                keyVersion: householdMembers.nameKeyVersion,
+                version: householdMembers.nameVersion,
+              },
+              role: householdMembers.role,
+              joinedAt: householdMembers.joinedAt,
+            })
+            .from(householdMembers)
+            .where(
+              and(
+                sql`${householdMembers.vaultId} IN ${mine}`,
+                isNull(householdMembers.endedAt),
+                allowed,
+              ),
+            )
+            .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.accountId)),
+          db
+            .select({
+              vaultId: householdInvites.vaultId,
+              id: householdInvites.id,
+              keyVersion: householdInvites.keyVersion,
+              secret: householdInvites.secret,
+              role: householdInvites.role,
+              expiresAt: householdInvites.expiresAt,
+              requestedBy: householdInvites.requestedBy,
+              requestedAt: householdInvites.requestedAt,
+              request: householdInvites.request,
+              nameVersion: versionBefore(
+                'name_version',
+                sql`${householdInvites.vaultId}`,
+                sql`${householdInvites.requestedBy}`,
+              ),
+            })
+            .from(householdInvites)
+            .where(
+              and(
+                sql`${householdInvites.vaultId} IN ${mine}`,
+                gt(householdInvites.expiresAt, now),
+                permitted(accountId, sql`${householdInvites.vaultId}`, 'invite'),
+                allowed,
+              ),
+            )
+            .orderBy(asc(householdInvites.expiresAt), asc(householdInvites.id)),
+          // 鍵を入れ替えると名札の鍵の版も進むので、いまの版の名札なら、入れ替えた後に出た人
+          db
+            .select({
+              vaultId: householdMembers.vaultId,
+              accountId: householdMembers.accountId,
+              name: {
+                content: householdMembers.name,
+                keyVersion: householdMembers.nameKeyVersion,
+                version: householdMembers.nameVersion,
+              },
+            })
+            .from(householdMembers)
+            .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
+            .where(
+              and(
+                sql`${householdMembers.vaultId} IN ${mine}`,
+                eq(households.managerId, accountId),
+                eq(households.rotationDue, true),
+                isNotNull(householdMembers.endedAt),
+                sql`${householdMembers.nameKeyVersion} = ${access.keyVersionOf(vault)}`,
+                allowed,
+              ),
+            )
+            .orderBy(asc(householdMembers.endedAt), asc(householdMembers.accountId)),
+          db
+            .select({
+              id: householdMembers.vaultId,
+              reason: householdMembers.endedBy,
+              endedAt: sql<number>`${householdMembers.endedAt}`,
+            })
+            .from(householdMembers)
+            .where(
+              and(
+                eq(householdMembers.accountId, accountId),
+                isNotNull(householdMembers.endedAt),
+                allowed,
+              ),
+            )
+            .orderBy(desc(householdMembers.endedAt), asc(householdMembers.vaultId))
+            .limit(MAX_ENDED),
+          selectInvited(db, access, accountId, now, allowed),
+          selectReceived(db, access, accountId, now, allowed),
+          selectContacts(db, accountId, allowed),
+        ]);
       if (!decided) throw new Error('households were not read');
       if (decided.outcome) return { refusal: decided.outcome };
       return {
-        households: found.map(({ sharedWrap, memberWrap, opened, ...household }) => ({
-          ...household,
-          // 確かめ直しを待つ間は、オーナーのほかの人に鍵を渡さない
-          keyWrap: opened ? toKeyWrap(sharedWrap, memberWrap) : null,
-          previousKeys: opened ? (JSON.parse(household.previousKeys) as PreviousKey[]) : [],
-          managerDetachedBy:
-            household.managerDetachedBy && toDetachment(household.managerDetachedBy),
-          left: left
-            .filter(({ vaultId }) => vaultId === household.id)
-            .map(({ accountId, name }) => ({ accountId, name })),
-          members: members
-            .filter(({ vaultId }) => vaultId === household.id)
-            .map(({ accountId, name, role, joinedAt }) => ({ accountId, name, role, joinedAt })),
-          invites: invites
-            .filter(({ vaultId }) => vaultId === household.id)
-            .map(({ id, keyVersion, secret, role, expiresAt, ...asked }) => ({
-              ...{ id, keyVersion, secret, role, expiresAt },
-              request: toRequest(asked),
-            })),
-        })),
+        households: found.map(
+          ({ sharedWrap, memberWrap, opened, rosterVersion, ...household }) => ({
+            ...household,
+            roster: toRoster(household.roster, rosterVersion, accountId),
+            directInvites: invited
+              .filter(({ vaultId }) => vaultId === household.id)
+              .map(({ id, accountId: guest, role, expiresAt }) => ({
+                ...{ id, role, expiresAt },
+                accountId: guest,
+              })),
+            // 確かめ直しを待つ間は、オーナーのほかの人に鍵を渡さない
+            keyWrap: opened ? toKeyWrap(sharedWrap, memberWrap) : null,
+            previousKeys: opened ? (JSON.parse(household.previousKeys) as PreviousKey[]) : [],
+            managerDetachedBy:
+              household.managerDetachedBy && toDetachment(household.managerDetachedBy),
+            left: left
+              .filter(({ vaultId }) => vaultId === household.id)
+              .map(({ accountId, name }) => ({ accountId, name })),
+            members: members
+              .filter(({ vaultId }) => vaultId === household.id)
+              .map(({ accountId, name, role, joinedAt }) => ({ accountId, name, role, joinedAt })),
+            invites: invites
+              .filter(({ vaultId }) => vaultId === household.id)
+              .map(({ id, keyVersion, secret, role, expiresAt, ...asked }) => ({
+                ...{ id, keyVersion, secret, role, expiresAt },
+                request: toRequest(asked),
+              })),
+          }),
+        ),
+        received,
+        contacts: contacts ?? null,
         ended,
       };
     },
@@ -238,7 +258,7 @@ export function householdStore(
     },
 
     async create(household, proven) {
-      const { id, keyWrap, keyPair, name, memberName, notes } = household;
+      const { id, keyWrap, keyPair, name, memberName, notes, roster } = household;
       const { session, now } = proven;
       const { accountId } = session;
       const same = sql`EXISTS (SELECT 1 FROM households AS made WHERE made.vault_id = ${id} AND made.manager_id = ${accountId} AND made.name = ${name}) AND ${memberOf(accountId, sql`${id}`)}`;
@@ -268,7 +288,7 @@ export function householdStore(
         db
           .insert(households)
           .select(
-            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL, ${firstRoster(roster)} WHERE ${counted}`,
           ),
         db
           .insert(householdMembers)
@@ -279,7 +299,7 @@ export function householdStore(
       return toOutcome(decided);
     },
 
-    async rewrap(vault, { keyVersion, keyWrap, notes }, proven) {
+    async rewrap(vault, { keyVersion, keyWrap, notes, contacts }, proven) {
       const { session, now } = proven;
       const { accountId } = session;
       const vaultId = sql`${vault}`;
@@ -305,7 +325,7 @@ export function householdStore(
         ['not-found', sql`${own} IS NOT NULL OR ${received} IS NOT NULL`],
         [
           'household-changed',
-          sql`${notes.term} = ${term} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version}`,
+          sql`${notes.term} = ${term} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version} AND ${contactsFollow(accountId, contacts)}`,
         ],
       ]);
       const allowed = sql`${outcome} IS NULL`;
@@ -324,6 +344,12 @@ export function householdStore(
               allowed,
             ),
           ),
+        ...putContacts(
+          d1,
+          accountId,
+          contacts,
+          sql`${mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`)} AND ${contactsFollow(accountId, contacts)} AND ${firstUnmet(allowedToAsk)} IS NULL`,
+        ),
         access.removeMemberWrap(
           d1,
           wrap,

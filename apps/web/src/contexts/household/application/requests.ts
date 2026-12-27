@@ -19,14 +19,15 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
-import { type HouseholdKeys, newerSeen, type OpenedVault } from '../../vault/index.ts';
+import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
 import { nextVersion, type OpenedKeys, type OwnKeys, vaultOf, wrapContext } from './keys.ts';
-import { newEvent, openName, sealName } from './names.ts';
+import { type ContactBook, remember } from './contacts.ts';
+import { openName, sealName, unkeyedEvent } from './names.ts';
+import { isSameKey, presentMembers, settledMembers } from './noted.ts';
 import {
   type Approval,
   type FoundInvite,
   HouseholdError,
-  type NewEvent,
   type NewHousehold,
   type NewInvite,
   type NewRequest,
@@ -35,14 +36,16 @@ import {
   type StoredInvite,
   UnverifiedMembers,
 } from './ports.ts';
+import { newRoster, nextRosterVersion, withRoster } from './roster.ts';
 
 const FIRST = 1;
 
 /** 保管庫を作る要求と、作れたら端末に置く鍵 */
 export async function newHousehold(
-  { accountId, exchange, stored: keyPair, notesKey, wrappingKey }: OwnKeys,
+  own: OwnKeys,
   { name, memberName }: { readonly name: string; readonly memberName: string },
 ): Promise<{ readonly request: NewHousehold; readonly keys: HouseholdKeys }> {
+  const { accountId, exchange, stored: keyPair, notesKey, wrappingKey } = own;
   const id = crypto.randomUUID();
   const manager = { account: accountId, publicKey: exchange.publicKey, term: FIRST };
   const vaultKey = generateVaultKey();
@@ -59,6 +62,7 @@ export async function newHousehold(
         managers: [manager],
         members: [],
       }),
+      roster: await newRoster(own, vault, { term: FIRST, version: FIRST }, []),
     };
     return { request, keys: { id, vault, exchange, manager, members: [] } };
   } finally {
@@ -166,20 +170,25 @@ export async function newRequest(
 
 /**
  * 申し込みを開いて、認める要求を作る。まだ送らない。名前を見て、本人かを確かめてもらってから送る
+ * @param book 相手の控え。開けなければ null で、書き足さない
  * @returns 申し込みが、この招待のリンクを持つ人のものと確かめられなければ null
  */
 export async function newApproval(
-  { accountId: ownId, exchange, notesKey }: OwnKeys,
+  own: OwnKeys,
   found: StoredHousehold,
   invite: StoredInvite,
   request: NonNullable<StoredInvite['request']>,
   { keys, vaultKey, notes }: OpenedKeys,
+  { book: before, now }: { readonly book: ContactBook | null; readonly now: number },
 ): Promise<{
   readonly name: string;
   readonly approval: Approval;
+  /** 書き足した、相手の控え */
+  readonly book: ContactBook | null;
   /** 認めた後の、控えにあるメンバー */
   readonly members: readonly string[];
 } | null> {
+  const { accountId: ownId, exchange, notesKey } = own;
   const { id: vault, keyVersion } = found;
   const context = { vault, keyVersion: invite.keyVersion, invite: invite.id };
   const asked = await openAsked(context, invite, request, notesKey);
@@ -190,13 +199,18 @@ export async function newApproval(
   const { managers, members = [] } = notes;
   // 鍵の組は替えない。前に確かめた人と公開鍵が違えば、同じ人ではない
   const known = [...managers, ...members].find(({ account }) => account === accountId);
-  if (known && !sameBytes(known.publicKey, publicKey)) return null;
-  const others = members.filter(({ account }) => account !== accountId);
+  if (known && !isSameKey(known, asked)) return null;
+  const added = { account: accountId, publicKey };
+  const remembered = before && (await remember(own, before, { ...added, name, confirmedAt: now }));
+  if (before && !remembered) return null;
+  const others = settledMembers(found, members).filter(({ account }) => account !== accountId);
   const notesVersion = nextVersion(found, found.notes.version);
   const nameVersion = request.nameVersion + 1;
   // 形は合っていても、曲線の上にない公開鍵では作れない
   const memberKey = await memberKeyFor(exchange, publicKey).catch(() => null);
   if (!memberKey) return null;
+  const term = managers.at(-1)?.term ?? found.term;
+  const roster = { term, version: nextRosterVersion(found, keys, term) };
   return {
     name,
     approval: {
@@ -212,11 +226,14 @@ export async function newApproval(
         content: await sealNotes(
           notesKey,
           { vault, account: ownId, version: notesVersion },
-          { managers, members: [...others, { account: accountId, publicKey }] },
+          { managers, members: [...others, added] },
         ),
       },
-      event: await unkeyed(keys.vault, name),
+      event: await unkeyedEvent(keys.vault, name),
+      roster: await newRoster(own, keys.vault, roster, [...presentMembers(found, others), added]),
+      ...(remembered && { contacts: remembered.sealed }),
     },
+    book: remembered?.book ?? null,
     members: [...others.map(({ account }) => account), accountId],
   };
 }
@@ -228,12 +245,15 @@ export async function newApproval(
  * @throws {UnverifiedMembers} `keep` に、新しい鍵を渡せない人がいる
  */
 export async function newRemoval(
-  { accountId: ownId, exchange, notesKey, wrappingKey }: OwnKeys,
+  own: OwnKeys,
   found: StoredHousehold,
   { keys, vaultKey: before, notes }: OpenedKeys,
   { keep, remove }: { readonly keep: readonly string[]; readonly remove: readonly string[] },
 ): Promise<{ readonly request: Removal; readonly keys: HouseholdKeys }> {
+  const { accountId: ownId, exchange, notesKey, wrappingKey } = own;
   const { id, keyVersion } = found;
+  const noted = settledMembers(found, notes.members ?? []);
+  const term = notes.managers.at(-1)?.term ?? found.term;
   const others = found.members.filter(({ accountId }) => accountId !== ownId);
   const self = found.members.find(({ accountId }) => accountId === ownId);
   const shown = [...keep, ...remove].sort();
@@ -250,7 +270,7 @@ export async function newRemoval(
   const people = await Promise.all(
     others.map(async ({ accountId, name }) => ({
       ...{ accountId, version: name.version },
-      contact: notes.members?.find(({ account, isInvited }) => account === accountId && !isInvited),
+      contact: noted.find(({ account }) => account === accountId),
       name:
         name.keyVersion === keyVersion
           ? await openName(keys.vault, 'household-member', accountId, name)
@@ -326,30 +346,30 @@ export async function newRemoval(
           .filter(({ accountId }) => remove.includes(accountId))
           .map(async (person) => ({
             accountId: person.accountId,
-            event: await unkeyed(vault, person.name ?? ''),
+            event: await unkeyedEvent(vault, person.name ?? ''),
           })),
+      ),
+      roster: await newRoster(
+        own,
+        vault,
+        { term, version: nextRosterVersion(found, keys, term) },
+        members.map(({ contact }) => contact),
       ),
     };
     const seen = newerSeen(keys.seen, { name: name.version, notes: notesVersion });
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
-      keys: {
+      keys: withRoster(term, request.roster, {
         ...keys,
         vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
         ...(seen && { seen }),
         members: [...keep],
-      },
+      }),
     };
   } finally {
     vaultKey.fill(0);
   }
-}
-
-/** 鍵の版を、要求のほかのところで伝える知らせ */
-async function unkeyed(vault: OpenedVault, name: string): Promise<NewEvent> {
-  const { id, content } = await newEvent(vault, { name });
-  return { id, content };
 }
 
 async function openAsked(
@@ -368,6 +388,3 @@ async function openAsked(
     secret?.fill(0);
   }
 }
-
-const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
-  a.length === b.length && a.every((byte, index) => byte === b[index]);

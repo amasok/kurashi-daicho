@@ -12,17 +12,25 @@ const invite = { id: ID, keyVersion: 1, secret: wrap, role: 'edit', expiresAt: 1
 const household = {
   ...{ id: ID, keyVersion: 1, managerId: ID, term: 1, name, latestChange: 0, products: 0 },
   keyWrap: { kind: 'shared', wrap },
-  previousKeys: [{ keyVersion: 1, previousVersion: 1, key: wrap }],
-  ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, managerDetachedBy: null },
-  left: [{ accountId: ID, name }],
   notes: { version: 1, term: 1, content: sealed },
   members: [member],
   invites: [invite],
+  previousKeys: [{ keyVersion: 2, previousVersion: 1, key: wrap }],
+  ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, managerDetachedBy: null },
+  left: [{ accountId: ID, name }],
+  roster: { version: 1, term: 1, keyVersion: 1, content: sealed, seal: wrap },
+  directInvites: [{ id: ID, accountId: ID, role: 'view', expiresAt: 1 }],
+};
+const received = {
+  ...{ id: ID, householdId: ID, managerId: ID, term: 1, role: 'view', keyVersion: 1 },
+  ...{ content: sealed, keyWrap: wrap, expiresAt: 1, members: 1, notesVersion: 0, nameVersion: 0 },
 };
 const response = {
   enabled: true,
   households: [household],
   ended: [{ id: ID, endedAt: 1, reason: null }],
+  received: [received],
+  contacts: { version: 1, content: sealed },
 };
 const event = {
   id: ID,
@@ -45,6 +53,15 @@ describe('後の段で、応答に足しても、前の画面が読める', () =
   it('知らない項目は、どこにあっても捨てる', () => {
     expect(sharedResponseSchema.parse(response)).toEqual(response);
     expect(sharedResponseSchema.parse(withUnknown(response))).toEqual(response);
+  });
+
+  it('名簿と名前の招待を知らない、前のサーバーの応答も読む', () => {
+    const before = { ...household, roster: undefined, directInvites: undefined };
+    const { enabled, ended } = response;
+    expect(sharedResponseSchema.parse({ enabled, ended, households: [before] })).toMatchObject({
+      households: [{ roster: null, directInvites: [] }],
+      ...{ received: [], contacts: null },
+    });
   });
 
   it('知らない種類の知らせは飛ばし、知っているものは読む', () => {

@@ -250,7 +250,7 @@ describe('確かめた後に割り込まれる', () => {
     await env.DB.batch([
       vaultRow(vault, 'household'),
       run(
-        "INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL)",
+        "INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL, NULL, 0)",
         vault,
         owner.accountId,
       ),
@@ -576,7 +576,11 @@ describe('送る相手と要るかを、素朴な答えと比べる', () => {
       const [members, writes] = [new Set<string>(), new Set<string>()];
       statements.push(
         vaultRow(id, 'household'),
-        run("INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL)", id, manager),
+        run(
+          "INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL, NULL, 0)",
+          id,
+          manager,
+        ),
       );
       for (const { id: accountId } of accounts) {
         if (rand.chance(0.5)) continue;

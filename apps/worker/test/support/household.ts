@@ -1,6 +1,8 @@
 // 共有の保管庫の API のテストの道具。端末の代わりに、本物の鍵で暗号化して送る。名前は架空のもの
 import {
+  type AcceptDirectInviteRequest,
   type ApproveRequest,
+  type CreateDirectInviteRequest,
   type CreateHouseholdRequest,
   type CreateSharedInviteRequest,
   keyPairResponseSchema,
@@ -15,8 +17,10 @@ import {
   sharedResponseSchema,
 } from '@torisetsu/contract/household';
 import {
+  type Contact,
   createExchangeKeyPair,
   deriveInviteLookup,
+  directInviteKeyFor,
   encryptRecord,
   type ExchangeKeyPair,
   exchangeWrappingKeyFromAccountKey,
@@ -36,11 +40,14 @@ import {
   openPreviousKey,
   openRequest,
   recordKeyFromVaultKey,
+  sealContacts,
+  sealDirectInvite,
   sealInvite,
   sealInviteSecret,
   sealNotes,
   sealPreviousKey,
   sealRequest,
+  sealRoster,
   toExchangePublicKey,
   unwrapSecret,
   type VaultKey,
@@ -63,6 +70,7 @@ import {
 export const SHARED = '/api/shared';
 export const OPEN = `${SHARED}/invites/open`;
 export const invitesOf = (vault: string) => `${SHARED}/${vault}/invites`;
+export const directInvitesOf = (vault: string) => `${SHARED}/${vault}/direct-invites`;
 export const HOME = '架空の一家';
 
 export const emailOf = (number: number) => `person${String(number)}@example.com`;
@@ -380,6 +388,158 @@ export class Person {
     const body = await this.newApproval(inviteId);
     expect((await this.sendApproval(inviteId, body)).status).toBe(204);
     return body;
+  }
+
+  /** 控えに書く、その人の公開鍵 */
+  async contact(): Promise<Contact> {
+    return { account: this.id, publicKey: (await this.keyPair()).own.publicKey };
+  }
+
+  /** 相手の控えを書き直す */
+  async newContacts(...people: readonly Person[]) {
+    const { contacts } = await this.list();
+    const vault = this.account.request.vault.id;
+    const version = (contacts?.version ?? 0) + 1;
+    const key = await notesKeyFromAccountKey(this.account.accountKey);
+    const list = await Promise.all(
+      people.map(async (person) => ({
+        ...(await person.contact()),
+        name: person.name,
+        confirmedAt: 1,
+      })),
+    );
+    return {
+      version,
+      content: base64Url(await sealContacts(key, { vault, account: this.id, version }, list)),
+    };
+  }
+
+  /** いまの鍵で、控えにいる人と `added` の名簿を作る */
+  async newRoster(...added: readonly Contact[]) {
+    const { id: vault, keyVersion, term, roster, versionFloor } = await this.shared();
+    const { own } = await this.keyPair();
+    const { members = [] } = await this.notes();
+    const recordKey = await recordKeyFromVaultKey(await importVaultKey(await this.vaultKey()));
+    const version = Math.max(roster?.version ?? 0, versionFloor) + 1;
+    const others = members.filter(({ account }) => !added.some((one) => one.account === account));
+    const sealed = await sealRoster(
+      recordKey,
+      { account: this.id, keyPair: own },
+      { vault, keyVersion, term, version },
+      [await this.contact(), ...others, ...added],
+    );
+    return {
+      version,
+      content: base64Url(sealed.roster),
+      seals: sealed.seals.map(({ account, seal: mark }) => ({
+        accountId: account,
+        seal: base64Url(mark),
+      })),
+    };
+  }
+
+  /** 名前で招く要求 */
+  async newDirectInvite(
+    guest: Person,
+    role: MemberRole = 'edit',
+  ): Promise<CreateDirectInviteRequest> {
+    const { id: vault, keyVersion, term, notes: stored, versionFloor } = await this.shared();
+    const { own } = await this.keyPair();
+    const contact = await guest.contact();
+    const invite = crypto.randomUUID();
+    const { managers, members = [] } = await this.notes();
+    const version = Math.max(stored.version, versionFloor) + 1;
+    return {
+      authKey: this.authKey,
+      id: invite,
+      accountId: guest.id,
+      keyVersion,
+      role,
+      content: base64Url(
+        await sealDirectInvite(
+          await directInviteKeyFor(own, contact.publicKey),
+          { vault, keyVersion, invite, manager: this.id, recipient: guest.id },
+          {
+            household: HOME,
+            manager: { name: this.name, term },
+            role,
+            expiresAt: Date.now() + 1e9,
+          },
+        ),
+      ),
+      keyWrap: base64Url(
+        await wrapSecret(
+          await memberKeyFor(own, contact.publicKey),
+          { account: guest.id, target: vault, version: keyVersion },
+          await this.vaultKey(),
+        ),
+      ),
+      notes: {
+        version,
+        content: await this.sealNotes(vault, version, {
+          managers,
+          members: [
+            ...members.filter(({ account }) => account !== guest.id),
+            { ...contact, isInvited: true },
+          ],
+        }),
+      },
+      roster: await this.newRoster(contact),
+    };
+  }
+
+  sendDirectInvite(body: unknown, vault = this.vault) {
+    return this.browser.post(directInvitesOf(vault), body);
+  }
+
+  async inviteDirectly(guest: Person, role: MemberRole = 'edit') {
+    const body = await this.newDirectInvite(guest, role);
+    expect((await this.sendDirectInvite(body)).status).toBe(204);
+    return body;
+  }
+
+  /** 届いた招待を受ける要求。公開鍵は、控えにあるはずのものを、招いた人から受け取る */
+  async newAcceptance(owner: Person): Promise<AcceptDirectInviteRequest> {
+    const [invite] = (await this.list()).received;
+    if (!invite) throw new Error('no invite');
+    const { householdId: vault, keyVersion, term, notesVersion, nameVersion } = invite;
+    const manager = await owner.contact();
+    const vaultKey = await unwrapSecret(
+      await memberKeyFrom(manager.publicKey, (await this.keyPair()).own),
+      { account: this.id, target: vault, version: keyVersion },
+      bytesOf(invite.keyWrap),
+    );
+    const [version, eventId] = [nameVersion + 1, crypto.randomUUID()];
+    const joined = JSON.stringify({ format: 1, name: this.name });
+    const type = 'household-member';
+    return {
+      authKey: this.authKey,
+      keyVersion,
+      keyWrap: await this.ownWrap(vault, vaultKey, keyVersion),
+      memberName: {
+        version,
+        content: await seal(vaultKey, vault, type, this.id, this.name, version, keyVersion),
+      },
+      notes: {
+        version: notesVersion + 1,
+        content: await this.sealNotes(vault, notesVersion + 1, {
+          managers: [{ ...manager, term }],
+        }),
+      },
+      event: {
+        id: eventId,
+        content: await seal(vaultKey, vault, 'household-event', eventId, joined, 1, keyVersion),
+      },
+    };
+  }
+
+  sendAcceptance(vault: string, invite: string, body: unknown) {
+    return this.browser.post(`${directInvitesOf(vault)}/${invite}/accept`, body);
+  }
+
+  /** 名前の招待を取り消すか、断る */
+  endDirectInvite(vault: string, invite: string, body: object = {}) {
+    return this.delete(`${directInvitesOf(vault)}/${invite}`, body);
   }
 
   /** 包み直す要求。控えも書き直す */

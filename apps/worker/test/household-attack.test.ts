@@ -602,6 +602,7 @@ describe('見せないもの', () => {
       enabled: true,
       households: [],
       ended: [],
+      ...{ received: [], contacts: null },
     });
     const toMember = await seen(member);
     for (const hidden of [

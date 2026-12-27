@@ -195,6 +195,8 @@ test('直している間に変わっていたら、別の項目はまとめ、�
   await fill(other, { 製品の名前: '新しい炊飯器', メーカー: 'ミナト電機' });
   await pressReady(other, '保存する');
   await expect(title(other, '新しい炊飯器')).toBeVisible();
+  // 送り終わる前に選び始めると、送り終わったときに選び直しになる
+  await sent(other);
 
   await pressReady(page, '保存する');
   await expect(heading(page, '台所の炊飯器の「製品の名前」は')).toBeFocused();
@@ -202,9 +204,15 @@ test('直している間に変わっていたら、別の項目はまとめ、�
   await button(page, '戻る').click();
   await expect(page.getByLabel('製品の名前')).toHaveValue('台所の炊飯器');
   await pressReady(page, '保存する');
-  await page.getByRole('radio', { name: '台所の炊飯器' }).check();
-  await pressReady(page, 'これを残す');
-  await expect(title(page, '台所の炊飯器')).toBeVisible();
+  const mine = page.getByRole('radio', { name: '台所の炊飯器' });
+  // 送り終わった知らせが、このタブに遅れて届いたときは、人と同じように選び直す
+  await expect(async () => {
+    if (await mine.isVisible()) {
+      await mine.check({ timeout: 1_000 });
+      await button(page, 'これを残す').click({ timeout: 1_000 });
+    }
+    await expect(title(page, '台所の炊飯器')).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await expect(page.getByText('ミナト電機').last()).toBeVisible();
   // 開いているほかのタブにも、読み直さずに伝わる
   await expect(title(other, '台所の炊飯器')).toBeVisible();

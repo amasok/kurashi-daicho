@@ -20,6 +20,20 @@ export interface HouseholdKeys {
   readonly seen?: Readonly<Record<string, number>>;
   /** オーナーの端末だけ。`seen.notes` の版の控えにある、確かめたメンバーのアカウントの ID */
   readonly members?: readonly string[];
+  /**
+   * 相手の控えにいる人の名前。招く相手を、鍵を開く前に選んでもらうため。公開鍵は、開いた控えからだけ取る。
+   * どの保管庫のものも同じ中身で、最後に開いたものを使う。サーバーを前の時点に戻すと、版は戻る
+   */
+  readonly contacts?: {
+    readonly version: number;
+    /** 開いた日時 */
+    readonly openedAt: number;
+    readonly people: readonly {
+      readonly account: string;
+      readonly name: string;
+      readonly confirmedAt: number;
+    }[];
+  };
   /** もう入っていないと、サーバーが答えた。送っていない変更をどうするか決めてもらうまで、鍵を残す */
   readonly ended?: {
     readonly at: number;
@@ -82,10 +96,15 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
   const [newer, older] =
     (next.seen?.notes ?? 0) >= (before.seen?.notes ?? 0) ? [next, before] : [before, next];
   const members = newer.members ?? older.members;
+  const contacts =
+    (next.contacts?.openedAt ?? 0) >= (before.contacts?.openedAt ?? 0)
+      ? next.contacts
+      : before.contacts;
   const marks = {
     ...(seen && { seen }),
     ...(seenAt > 0 && { seenAt }),
     ...(members && { members }),
+    ...(contacts && { contacts }),
   };
   if (!before.vault) return { ...next, ...marks };
   if (!next.vault || next.vault.keyVersion < before.vault.keyVersion) {

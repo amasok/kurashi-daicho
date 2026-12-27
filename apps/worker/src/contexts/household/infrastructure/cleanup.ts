@@ -2,7 +2,12 @@ import { HOUSEHOLD_EVENT_LIFETIME } from '@torisetsu/domain/household';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { dayOf } from './conditions.ts';
-import { householdCounts, householdEvents, householdInvites } from './schema.ts';
+import {
+  householdCounts,
+  householdDirectInvites,
+  householdEvents,
+  householdInvites,
+} from './schema.ts';
 
 /** 1 回で消す知らせの数。片付けだけで D1 の無料の枠を使い切らない。残りは次の日に続ける */
 const MAX_EVENTS = 10_000;
@@ -13,6 +18,7 @@ export async function deleteExpiredHouseholdRows(d1: D1Database, now: number): P
   await db.batch([
     // 1 日に招ける数で限りがある
     db.delete(householdInvites).where(sql`expires_at <= ${now}`),
+    db.delete(householdDirectInvites).where(sql`expires_at <= ${now}`),
     db
       .delete(householdEvents)
       .where(

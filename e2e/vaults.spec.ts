@@ -77,6 +77,8 @@ async function create(owner: Person, name: string) {
 async function admit(owner: Person, guest: Person, name: string, role: string) {
   await openVault(owner.page, name);
   await press(owner.page, '人を招く');
+  // 前に確かめた人がいると、その名前が選んである
+  await owner.page.getByRole('radio', { name: '新しい人' }).check();
   await owner.page.getByRole('radio', { name: role }).check();
   if (name === HOME) await look(owner.page, '04-invite');
   await press(owner.page, 'リンクを作る');
