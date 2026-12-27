@@ -261,7 +261,8 @@ test('つながらないまま何度も確かめ直してもログアウトは 1
   );
   await expect(other.getByText('ログアウトしました')).toBeVisible();
   await expect.poll(async () => (await storedOnDevice(page)).flags).toEqual([]);
-  expect(logouts).toBe(1);
+  // 応答の知らせは、端末の印が消えるより遅れて届くことがある。増えすぎは、下でもう一度見る
+  await expect.poll(() => logouts).toBe(1);
   await enterByEmail(page, email, code);
   await expect(heading(page, 'この端末で中身を開く')).toBeVisible();
   expect(logouts).toBe(1);
