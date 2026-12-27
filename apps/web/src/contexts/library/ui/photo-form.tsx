@@ -406,7 +406,8 @@ function Form({
                 )}
                 {!taken && (
                   <p className="aside written">
-                    {siteHost} のページの画像を、候補として見せます。使うまでは、保存しません。
+                    {siteHost}{' '}
+                    のページの画像を、サーバーを通して取ってきて、候補として見せます。使うまでは、保存しません。
                   </p>
                 )}
               </>
