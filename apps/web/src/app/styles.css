@@ -1357,6 +1357,21 @@ footer.version {
   border-radius: 8px;
 }
 
+.source {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.source summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.source p {
+  margin: 0;
+}
+
 .section a.button {
   text-decoration: none;
 }

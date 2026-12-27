@@ -3,9 +3,12 @@ import {
   hasManual,
   linkHost,
   linksOf,
+  MANUAL_ITEM,
+  manualToFetch,
   oneLine,
   pictureOf,
   type ProductDocument,
+  uncheckedItems,
 } from '@torisetsu/domain/library';
 import { useId } from 'react';
 import type { Library } from '../application/library.ts';
@@ -23,6 +26,7 @@ import {
   placingText,
   progressText,
 } from './messages.ts';
+import { ManualFailed, ManualOnItsWay, ManualSource } from './manual.tsx';
 import { documentPath, linkPath, newDocumentPath, picturePath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
@@ -114,7 +118,12 @@ export function Documents({
       ) : (
         asking &&
         !disabled &&
-        !hasManual(product) && (
+        !hasManual(product) &&
+        (manualToFetch(product) ? (
+          <ManualOnItsWay state={state} online={online} id={id} />
+        ) : product.manual?.status === 'failed' ? (
+          <ManualFailed library={library} id={id} manual={product.manual} Link={Link} />
+        ) : (
           <div className="dashed">
             <h2>説明書がまだありません</h2>
             {product.manual && product.agent ? (
@@ -146,8 +155,10 @@ export function Documents({
               </>
             )}
           </div>
-        )
+        ))
       )}
+      {/* 確かめるまでは、「合っています」と一緒に出す */}
+      {!uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       <div role="status">
         {progress ? (
           <p className="waiting">{progressText(progress)}</p>

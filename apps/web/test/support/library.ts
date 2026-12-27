@@ -17,6 +17,7 @@ import {
   type LibraryErrorCode,
   type LibraryStore,
   type ListOrder,
+  ManualRefused,
   type Pending,
   type Position,
   type ProductState,
@@ -78,6 +79,10 @@ export class FakeLibraryServer {
   pageSize = 100;
   time = 1_800_000_000_000;
   offline = false;
+  /** 説明書の取得元。例外を投げれば、その理由で断る。null なら、途中で切れる */
+  readonly sources = new Map<string, () => Bytes | null>();
+  /** 取りに行った URL */
+  readonly fetched: string[] = [];
   /** 要求を受け取るたびに、答える前に呼ぶ */
   before: ((method: Method) => unknown) | null = null;
   #change = 0;
@@ -231,6 +236,13 @@ export class FakeLibraryServer {
             limitCount: 1000,
           },
         })),
+      manual: (url) =>
+        this.#call('manual', () => {
+          this.fetched.push(url);
+          const source = this.sources.get(url);
+          if (!source) throw new ManualRefused('not_found', false);
+          return source();
+        }),
     };
   }
 
@@ -522,6 +534,7 @@ export class FakeDevice {
   readonly #libraries = new Set<Library>();
   #sending: Promise<unknown> = Promise.resolve();
   #placing: Promise<unknown> = Promise.resolve();
+  #fetching: Promise<unknown> = Promise.resolve();
 
   constructor(server: FakeLibraryServer, remembered: readonly string[] | null) {
     this.#server = server;
@@ -529,7 +542,7 @@ export class FakeDevice {
   }
 
   /** @param replaced 途中で手を入れるもの */
-  tab(replaced: { api?: LibraryApi; store?: LibraryStore } = {}): Library {
+  tab(replaced: { api?: LibraryApi; store?: LibraryStore; pdf?: PdfPort } = {}): Library {
     let own: (() => void) | undefined;
     const library = createLibrary({
       api: this.#server.api,
@@ -543,6 +556,11 @@ export class FakeDevice {
       placeAlone: (work) => {
         const turn = this.#placing.then(work);
         this.#placing = turn.catch(() => undefined);
+        return turn;
+      },
+      manualAlone: (work) => {
+        const turn = this.#fetching.then(work);
+        this.#fetching = turn.catch(() => undefined);
         return turn;
       },
       tabs: {
@@ -592,10 +610,14 @@ export class FakeDevice {
     for (let quiet = 0; quiet < 3; quiet += 1) {
       const before = this.#sending;
       const placing = this.#placing;
-      await Promise.all([before, placing]);
+      const fetching = this.#fetching;
+      await Promise.all([before, placing, fetching]);
       await new Promise((resolve) => setTimeout(resolve, 0));
       const receiving = [...this.#libraries].some((library) => library.state().receiving);
-      if (receiving || before !== this.#sending || placing !== this.#placing) quiet = -1;
+      const moved = [before, placing, fetching].some(
+        (turn, index) => turn !== [this.#sending, this.#placing, this.#fetching][index],
+      );
+      if (receiving || moved) quiet = -1;
     }
   }
 }

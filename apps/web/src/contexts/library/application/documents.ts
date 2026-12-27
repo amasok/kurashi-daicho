@@ -7,8 +7,12 @@ import {
   type DocumentType,
   dropDocument,
   filesInUse,
+  type FoundManual,
+  hasManual,
   type LinkInput,
   linksOf,
+  type ManualFailure,
+  manualToFetch,
   MAX_FILE_BYTES,
   MAX_FILES,
   MAX_LINKS,
@@ -22,6 +26,8 @@ import {
   replaceFiles,
   replaceLink,
   restoreDocument,
+  withFailedManual,
+  withManualRetried,
 } from '@torisetsu/domain/library';
 import { encodeBase64Url } from './base64-url.ts';
 import {
@@ -52,6 +58,9 @@ export interface NewDocument {
   readonly thumbnail?: Bytes;
 }
 
+/** 取ってきた説明書の名前 */
+const FETCHED_NAME = '説明書';
+
 export type OpenedFile =
   | { readonly status: 'opened'; readonly bytes: Bytes }
   | { readonly status: 'failed'; readonly problem: WriteProblem };
@@ -72,9 +81,15 @@ const isSeen = (product: Product, seen: ProductLink): boolean =>
       id === seen.id && type === seen.type && name === seen.name && url === seen.url,
   );
 
+/** まだ、その URL の説明書を待っているか */
+const isWaitingFor = (product: Product, { url, documentId }: FoundManual): boolean => {
+  const waiting = manualToFetch(product);
+  return !hasManual(product) && waiting?.url === url && waiting.documentId === documentId;
+};
+
 /** 書類を足す・消す・戻す・見る。暗号化するのも開くのも、この端末の中だけで行う */
 export function createDocuments(host: {
-  readonly api: Pick<LibraryApi, 'chunk' | 'removeFile'>;
+  readonly api: Pick<LibraryApi, 'chunk' | 'registerFile' | 'removeFile'>;
   readonly store: Pick<LibraryStore, 'makeRoom' | 'trimFiles'>;
   readonly now: () => number;
   /** 製品を変えて、送り始める */
@@ -184,6 +199,51 @@ export function createDocuments(host: {
     }
   }
 
+  /**
+   * エージェントが渡した URL から取ってきた説明書を、書類にする。
+   * 人が直したのではないので、直した日時は変えない
+   */
+  async function addFetched(
+    productId: string,
+    found: FoundManual,
+    { bytes, pages }: CheckedPdf,
+  ): Promise<WriteProblem | null> {
+    const place = host.shelfOf(productId);
+    if (!place) return 'changed';
+    const { shelf, files } = place;
+    if (shelf.kept() && !(await store.makeRoom(encryptedBytes(bytes.length)).catch(() => true))) {
+      return 'not-kept';
+    }
+    const file = await files.seal(bytes, { type: 'pdf', pages });
+    if (!file) return 'not-kept';
+    let problem: WriteProblem | null = 'trouble';
+    try {
+      // 容量が足りなければ、書類にせずに待つ
+      await api.registerFile(shelf.vault.id, toUnsent(file));
+      problem = await changeProduct(
+        productId,
+        (product) => {
+          if (!isWaitingFor(product, found)) return 'changed';
+          const document = {
+            id: found.documentId,
+            type: 'manual' as const,
+            name: FETCHED_NAME,
+            files: [file],
+            sourceUrl: found.url,
+          };
+          return { ...addDocument(product, document, now()), editedAt: product.editedAt };
+        },
+        [file],
+      );
+      return problem;
+    } finally {
+      if (problem) {
+        await files.drop([file.id]);
+        forget([file.id]);
+      }
+    }
+  }
+
   /** 端末にあるものを開く。なければ取りに行き、覚えた端末には暗号文のまま置く */
   async function fetchFile(productId: string, file: ProductFile): Promise<OpenedFile> {
     const fail = (problem: WriteProblem): OpenedFile => ({ status: 'failed', problem });
@@ -237,6 +297,24 @@ export function createDocuments(host: {
 
   return {
     add,
+    addFetched,
+
+    /** 説明書を取ってこられなかった。人に足してもらう */
+    failManual: (
+      productId: string,
+      found: FoundManual,
+      reason: ManualFailure,
+    ): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) =>
+        isWaitingFor(product, found) ? withFailedManual(product, reason) : 'changed',
+      ),
+
+    /** もう一度、取りに行く */
+    retryManual: (productId: string): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) => {
+        const waiting = withManualRetried(product, now());
+        return waiting === product ? 'changed' : waiting;
+      }),
 
     /** 消した印を付ける。まだ 1 度も送っていない書類は、送るのをやめて、すぐに消す */
     remove: async (productId: string, documentId: string): Promise<WriteProblem | null> => {

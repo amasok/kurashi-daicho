@@ -1,7 +1,9 @@
 import {
+  type FetchManualRequest,
   fileRefusalResponseSchema,
   fileStatusResponseSchema,
   listProductsResponseSchema,
+  manualRefusalResponseSchema,
   type ProductState as SentProductState,
   type PurgeProductRequest,
   type PutProductRequest,
@@ -11,10 +13,12 @@ import {
 } from '@torisetsu/contract/library';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
+import { MAX_FILE_BYTES } from '@torisetsu/domain/library';
 import {
   type LibraryApi,
   LibraryError,
   type LibraryErrorCode,
+  ManualRefused,
   type ProductState,
 } from '../application/ports.ts';
 
@@ -48,6 +52,8 @@ const FILE_REFUSALS = {
 
 /** 失敗の理由を、LibraryError にする */
 export function libraryError(failure: keyof typeof CODES, body?: unknown): LibraryError {
+  const refused = manualRefusalResponseSchema.safeParse(body).data;
+  if (refused) return new ManualRefused(refused.reason, refused.retryable);
   const refusal = fileRefusalResponseSchema.safeParse(body).data;
   return refusal
     ? new LibraryError(FILE_REFUSALS[refusal.error], refusal.fileIds)
@@ -75,6 +81,12 @@ interface Http {
   readonly put: (path: string, body: object) => Promise<unknown>;
   readonly delete: (path: string) => Promise<unknown>;
   readonly getBytes: (path: string, bytes: number) => Promise<Bytes>;
+  readonly postForBytes: (
+    path: string,
+    body: object,
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<Bytes | null>;
   readonly putBytes: (path: string, body: Bytes) => Promise<unknown>;
 }
 
@@ -135,6 +147,11 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
       const usage = usageResponseSchema.safeParse(await http.get('/api/library/usage')).data;
       if (!usage) throw libraryError('unexpected_response');
       return { files: usage.files };
+    },
+
+    manual(url, signal) {
+      const request: FetchManualRequest = { url };
+      return http.postForBytes('/api/library/manuals', request, MAX_FILE_BYTES, signal);
     },
   };
 }

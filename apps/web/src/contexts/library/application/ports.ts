@@ -1,4 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
+import type { ManualProblem } from '@torisetsu/domain/library';
 import type { PdfPort } from './pdf.ts';
 import type { PhotoPort } from './photo.ts';
 
@@ -51,6 +52,20 @@ export class LibraryError extends Error {
     this.name = 'LibraryError';
     this.code = code;
     this.fileIds = fileIds;
+  }
+}
+
+/** 説明書の取得元のせいで、取ってこられなかった */
+export class ManualRefused extends LibraryError {
+  readonly reason: ManualProblem;
+  /** 間を空ければ、取れるかもしれない */
+  readonly retryable: boolean;
+
+  constructor(reason: ManualProblem, retryable: boolean) {
+    super('trouble');
+    this.name = 'ManualRefused';
+    this.reason = reason;
+    this.retryable = retryable;
   }
 }
 
@@ -112,6 +127,12 @@ export interface LibraryApi {
   /** 送るのをやめるか、外した書類をすぐに完全に消す */
   removeFile(fileId: string): Promise<void>;
   usage(): Promise<Usage>;
+  /**
+   * 説明書の PDF を、サーバーに取ってきてもらう
+   * @returns 途中で切れたら null
+   * @throws {ManualRefused} 取得元のせいで、取ってこられなかった
+   */
+  manual(url: string, signal: AbortSignal): Promise<Bytes | null>;
 }
 
 /** 本人が使っている量と上限 */
@@ -335,6 +356,8 @@ export interface LibraryPorts {
   readonly sendAlone: (work: () => Promise<void>) => Promise<void>;
   /** 選んだ製品の書類を取りに行くのも、1 つのタブだけにする */
   readonly placeAlone: (work: () => Promise<void>) => Promise<void>;
+  /** 説明書を取ってくるのも、1 つのタブだけにする */
+  readonly manualAlone: (work: () => Promise<void>) => Promise<void>;
   /** 端末に置いたものを変えたことを、ほかのタブに知らせる */
   readonly tabs: {
     announce(): void;

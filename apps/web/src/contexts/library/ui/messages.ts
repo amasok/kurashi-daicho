@@ -9,6 +9,8 @@ import {
   type Product,
   type ProductDocument,
   itemValue,
+  MANUAL_ITEM,
+  type ManualFailure,
   oneLine,
   type NewerProduct,
   type ProductLink,
@@ -170,6 +172,48 @@ export const placingText = (problem: LibraryState['placeProblem']): string =>
         : problem
           ? '取り込めない書類がありました。しばらくして、また試します。'
           : '取り込んでいます。';
+
+/** エージェントが渡した URL の説明書を、保存できなかった理由 */
+const MANUAL_FAILURES: Record<ManualFailure, string> = {
+  not_found: '取得元に、もうありませんでした。',
+  not_pdf: '取得元にあったのは、PDF ではありませんでした。',
+  too_large: '30 MB を超えていました。',
+  unknown_size: '取得元が、大きさを伝えてきませんでした。',
+  unreachable: '取得元につながらないか、断られました。',
+  password: 'パスワードが付いていました。',
+  broken: 'PDF を開けませんでした。ファイルが壊れているかもしれません。',
+};
+
+/** @param reason 新しい画面が書いた、知らない理由のこともある */
+export const manualFailureText = (reason: string | undefined): string =>
+  Object.entries(MANUAL_FAILURES).find(([known]) => known === reason)?.[1] ?? '';
+
+/** 説明書を取ってくるのを待っているとき */
+export function manualWaitText(
+  problem: WriteProblem | null,
+  { isFetching, online }: { isFetching: boolean; online: boolean },
+): string {
+  if (isFetching) return 'エージェントが見つけた PDF を、確かめてから保存します。';
+  if (!online) return 'つながると、エージェントが見つけた PDF を取ってきます。';
+  switch (problem) {
+    case null:
+      return 'エージェントが見つけた PDF を、アプリを開いている間に取ってきます。';
+    case 'file-storage-full':
+      return `まだ取ってきていません。${PROBLEMS[problem]}`;
+    case 'daily-limit':
+    case 'file-daily-limit':
+      return '今日は、説明書を取ってこられる回数に達しました。日本時間の朝 9 時を過ぎてから、続けます。';
+    case 'not-kept':
+      return 'この端末の空きが足りないので、まだ取ってきていません。空きを増やしてから、開き直してください。';
+    case 'read-only':
+      return `まだ取ってきていません。${PROBLEMS[problem]}`;
+    case 'too-many-files':
+    case 'too-large':
+      return '書類かメモが多すぎて、説明書を足せない製品があります。減らしてから、開き直してください。';
+    default:
+      return 'まだ取ってこられていません。しばらくして、また試します。';
+  }
+}
 
 /** 書類を開けなかったとき */
 export const openProblemText = (problem: WriteProblem): string =>
@@ -334,7 +378,7 @@ export const agentName = ({ name }: AgentMark): string => oneLine(name);
 export const agentDeed = (agent: AgentMark): string =>
   `${agentName(agent)} が${agent.action === 'added' ? '登録' : '直した'}`;
 
-/** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ」 */
+/** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」 */
 export function uncheckedText(product: Product | NewerProduct): string {
   const keys = uncheckedItems(product);
   const isGone = (key: string) => itemValue(product, key).value === undefined;
@@ -351,8 +395,9 @@ export function uncheckedText(product: Product | NewerProduct): string {
         `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
     ];
   });
+  const manual = keys.includes(MANUAL_ITEM) && DOCUMENT_NAMES.manual;
   // 新しい画面が足した項目は、名前が分からない
-  return [...names, ...counts].filter(Boolean).join('、') || 'ほかの項目';
+  return [...names, ...counts, manual].filter(Boolean).join('、') || 'ほかの項目';
 }
 
 /** いつの変更か。今日と昨日は、そう書く */
