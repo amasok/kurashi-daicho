@@ -68,11 +68,11 @@ export function readAgentWriteLimits(env: Env): WriteLimits {
   };
 }
 
-/** アプリ全体で、説明書を 1 日に取りに行く回数 */
+/** アプリ全体で、1 日に外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
 export const readManualLimit = (env: Env): number =>
   readLimit('MANUAL_FETCH_DAILY_LIMIT', env.MANUAL_FETCH_DAILY_LIMIT);
 
-/** このアプリの親のドメイン。説明書を、ここと、その下からは取ってこない */
+/** このアプリの親のドメイン。説明書も画像も、ここと、その下からは取ってこない */
 export function readOwnDomains(env: Env): string[] {
   const host = readPasskeySettings(env).rpId;
   const labels = host.split('.');

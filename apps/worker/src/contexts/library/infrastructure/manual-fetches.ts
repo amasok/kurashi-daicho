@@ -1,15 +1,15 @@
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import type { ManualFetches } from '../application/ports.ts';
+import type { OutsideFetches } from '../application/ports.ts';
 import { type AccessConditions, dayOf, firstUnmet, ONE_ROW } from './conditions.ts';
 import { manualFetches } from './schema.ts';
 
-/** @param perDay アプリ全体で、1 日 (UTC) に取りに行く回数 */
+/** @param perDay アプリ全体で、1 日 (UTC) に外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
 export function manualFetchCounter(
   d1: D1Database,
   access: Pick<AccessConditions, 'sessionOpen' | 'sessionWritable'>,
   perDay: number,
-): ManualFetches {
+): OutsideFetches {
   const db = drizzle(d1);
   return {
     async count(session, now) {

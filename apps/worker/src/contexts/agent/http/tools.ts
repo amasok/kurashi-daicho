@@ -178,7 +178,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'get_product',
     description:
-      '製品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、保証ごとの期限 (expiresOn)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクの先が開けるかは、確かめていない。',
+      '製品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。',
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);
@@ -188,7 +188,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'add_product',
     description:
-      '製品を 1 つ足す。足す前に、いまある製品と比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。保証の期限 (expiresOn) を返すので、人に伝えて確かめる。説明書の PDF の URL が分かれば、links ではなく manualUrl で渡す。manualProblem が返ったら、製品は足せているが、説明書は付いていない。足したものには、アプリで人が確かめるまで印が付く。',
+      '製品を 1 つ足す。足す前に、いまある製品と比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。保証の期限 (expiresOn) を返すので、人に伝えて確かめる。説明書の PDF の URL が分かれば、links ではなく manualUrl で渡す。メーカーの公式サイトに製品のページがあれば、links ではなく siteUrl で渡す。manualProblem が返ったら、製品は足せているが、説明書は付いていない。足したものには、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く。足すだけで、いまあるものは変えない
     annotations: {
       readOnlyHint: false,
@@ -218,7 +218,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'update_product',
     description:
-      '登録されている製品を直す。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証とリンクは、id を付ければ直し、付けなければ足す。空にすること (null) と、保証やリンクを外すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
+      '登録されている製品を直す。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証とリンクは、id を付ければ直し、付けなければ足す。空にすること (null) と、保証やリンクを外すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く
     annotations: {
       readOnlyHint: false,

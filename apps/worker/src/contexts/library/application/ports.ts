@@ -1,4 +1,4 @@
-import type { ManualProblem } from '@torisetsu/domain/library';
+import type { ImageProblem, ManualProblem } from '@torisetsu/domain/library';
 import type { Session } from '../../identity/index.ts';
 
 export type OpenSession = Extract<Session, { state: 'open' }>;
@@ -177,13 +177,16 @@ export interface FileStore {
 }
 
 /** 取得元のせいで、取ってこられなかった */
-export interface ManualRefusal {
-  readonly reason: ManualProblem;
+export interface SourceRefusal<Problem extends string> {
+  readonly reason: Problem;
   /** 混んでいるなど、間を空ければ取れるかもしれない */
   readonly retryable: boolean;
 }
+export type ManualRefusal = SourceRefusal<ManualProblem>;
+export type SiteRefusal = SourceRefusal<ImageProblem>;
 
-export interface OpenedManual {
+/** 取得元から、そのまま流すもの */
+export interface OpenedBytes {
   /** `bytes` と違う長さなら、途中で切れる */
   readonly body: ReadableStream;
   readonly bytes: number;
@@ -195,10 +198,19 @@ export interface ManualSource {
   accepts(url: string): boolean;
   /** 先頭だけを読んで、取ってこられそうかを確かめる。よければ null */
   check(url: string): Promise<ManualRefusal | null>;
-  open(url: string): Promise<OpenedManual | ManualRefusal>;
+  open(url: string): Promise<OpenedBytes | ManualRefusal>;
 }
 
-export interface ManualFetches {
+/** 製品の公式サイトから、画像を取ってくる。行き先の確かめ方は、説明書と同じ */
+export interface SiteSource {
+  accepts(url: string): boolean;
+  /** ページの代表の画像の URL。どれも、取りに行ってよいと確かめてある。1 つもなければ `no_image` */
+  images(url: string): Promise<readonly string[] | SiteRefusal>;
+  open(url: string): Promise<OpenedBytes | SiteRefusal>;
+}
+
+/** 外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
+export interface OutsideFetches {
   /** 取りに行く 1 回を数える。まだ書けるセッションかも、同じ文で確かめる。断るときは、1 行も書かない */
   count(
     session: OpenSession,
@@ -210,7 +222,9 @@ export interface LibraryDependencies {
   readonly products: ProductStore;
   readonly files: FileStore;
   /** エージェントをつなぐ機能が切なら null */
-  readonly manuals: { readonly source: ManualSource; readonly fetches: ManualFetches } | null;
+  readonly manuals: ManualSource | null;
+  readonly site: SiteSource;
+  readonly fetches: OutsideFetches;
   /** いまの世代 (docs/stage-3.md の「受け取る」) */
   readonly generation: number;
   readonly now: () => number;

@@ -98,6 +98,27 @@ describe('R2 を呼ぶ場所', () => {
   });
 });
 
+// 人やエージェントが渡した URL は、行き先を確かめるファイルからだけ取りに行く (docs/stage-4.md)
+describe('外の URL を取りに行く場所', () => {
+  const OUTSIDE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
+
+  it.each(['fetch(url)', "globalThis['fetch'](url)", 'self.fetch(url)'])(
+    'ほかのファイルからは使えない: %s',
+    async (call) => {
+      const code = `export const a = (url: string) => ${call};`;
+      for (const path of [
+        'apps/worker/src/app/a.ts',
+        'apps/worker/src/contexts/library/application/a.ts',
+        'apps/worker/src/contexts/library/http/outside.ts',
+        'apps/worker/src/contexts/library/infrastructure/site-source.ts',
+      ]) {
+        await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-globals']);
+      }
+      await expect(brokenRules(OUTSIDE, code)).resolves.toEqual([]);
+    },
+  );
+});
+
 describe('守っている書き方', () => {
   it('crypto は WebCrypto を使える', async () => {
     await expect(

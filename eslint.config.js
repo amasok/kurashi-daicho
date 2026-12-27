@@ -93,6 +93,10 @@ const R2_INSIDE = [
     message: '回数を数えていない R2 の操作は使わない',
   },
 ];
+// 人やエージェントが渡した URL へ行くのは 1 つのファイルだけにし、そこで行き先を確かめる (docs/stage-4.md)
+const OUTSIDE_MODULE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
+/** 決まった宛先 (Resend) にだけ送る */
+const MAIL_MODULE = 'apps/worker/src/contexts/identity/infrastructure/mailer.ts';
 
 export default defineConfig(
   globalIgnores([
@@ -128,6 +132,11 @@ export default defineConfig(
   {
     files: [R2_MODULE],
     rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...R2_INSIDE] },
+  },
+  {
+    files: [`apps/worker/src/**/${SOURCE}`],
+    ignores: [OUTSIDE_MODULE, MAIL_MODULE],
+    rules: { 'no-restricted-globals': ['error', 'fetch', 'globalThis', 'self'] },
   },
   {
     files: ['apps/web/**/*.tsx'],

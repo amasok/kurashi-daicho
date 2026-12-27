@@ -306,6 +306,7 @@ describe('get_product', () => {
       name: '架空の加湿器',
       purchasedOn: '2026-01-31',
       manual: 'attached',
+      picture: 'attached',
       price: 12_345,
       note: '1 行目\n2 行目',
       warranties: [

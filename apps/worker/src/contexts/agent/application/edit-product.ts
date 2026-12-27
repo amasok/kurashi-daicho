@@ -16,6 +16,7 @@ import {
   settled,
   type Warranty,
   type WarrantyType,
+  withSitePictureWanted,
 } from '@torisetsu/domain/library';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import type { AgentSession, EditAction, McpDependencies } from './ports.ts';
@@ -38,6 +39,7 @@ export interface ProductChange extends Target {
   readonly purchasedOn?: string | null | undefined;
   readonly price?: number | null | undefined;
   readonly note?: string | null | undefined;
+  readonly siteUrl?: string | null | undefined;
   /** `id` があれば直し、なければ足す */
   readonly warranties?: readonly WarrantyChange[] | undefined;
   readonly links?: readonly LinkChange[] | undefined;
@@ -84,7 +86,16 @@ const refuse = (refusal: EditProductRefusal) => ({ refusal });
 /** 読んだ後に版が進んでいたら、読み直して、いまの中身を返す。書き直しはしない */
 const MAX_ATTEMPTS = 2;
 
-const FIELDS = ['name', 'nickname', 'maker', 'model', 'purchasedOn', 'price', 'note'] as const;
+const FIELDS = [
+  'name',
+  'nickname',
+  'maker',
+  'model',
+  'purchasedOn',
+  'price',
+  'note',
+  'siteUrl',
+] as const;
 
 /** 渡した項目だけを直す。「追加」の許可だけでは、空にすることも、保証やリンクを消すこともできない */
 export async function updateProduct(
@@ -248,13 +259,17 @@ function applyChange(
     return [name, value === undefined ? product[name] : (value ?? undefined)] as const;
   });
   // 形は、書く前に parseProduct で確かめる
-  return compact({
+  const changed = compact({
     ...product,
     ...Object.fromEntries(fields),
     warranties,
     // 1 つもなくなれば、項目ごとなくす。はじめから空の並びなら、そのままにする
     links: links.length > 0 || product.links?.length === 0 ? links : undefined,
   }) as Product;
+  // 同じ公式サイトを送り直しても、人が消した写真や、取れなかった画像を、また取りに行かせない
+  return changed.siteUrl === product.siteUrl
+    ? changed
+    : withSitePictureWanted(changed, crypto.randomUUID());
 }
 
 /** 値が undefined の項目をなくす。残すと、中身を比べたときに違うものになる */

@@ -1,4 +1,9 @@
-import { MANUAL_PROBLEMS, MAX_FILES } from '@torisetsu/domain/library';
+import {
+  IMAGE_PROBLEMS,
+  MANUAL_PROBLEMS,
+  MAX_FILES,
+  MAX_SITE_IMAGES,
+} from '@torisetsu/domain/library';
 import * as z from 'zod';
 import { base64UrlBetween, idSchema, timestampSchema } from '../encoding/index.ts';
 
@@ -131,6 +136,29 @@ export const manualRefusalResponseSchema = z.strictObject({
   retryable: z.boolean(),
 });
 export type ManualRefusalResponse = z.infer<typeof manualRefusalResponseSchema>;
+
+/** 公式サイトのページから、代表の画像の URL を探してもらう */
+export const findSiteImagesRequestSchema = fetchManualRequestSchema;
+export type FindSiteImagesRequest = z.infer<typeof findSiteImagesRequestSchema>;
+
+/** 画像の URL。候補にする順。ページの中身は入れない */
+export const siteImagesResponseSchema = z.strictObject({
+  images: z.array(z.string().min(1).max(4096)).min(1).max(MAX_SITE_IMAGES),
+});
+export type SiteImagesResponse = z.infer<typeof siteImagesResponseSchema>;
+
+/** 公式サイトの画像を、サーバーに取ってきてもらう。応答は画像のバイト列 */
+export const fetchSiteImageRequestSchema = fetchManualRequestSchema;
+export type FetchSiteImageRequest = z.infer<typeof fetchSiteImageRequestSchema>;
+
+/** 公式サイトのせいで取ってこられなかったときの応答 (422) */
+export const imageRefusalResponseSchema = z.strictObject({
+  error: z.literal('image_refused'),
+  reason: z.enum(IMAGE_PROBLEMS),
+  /** 混んでいるなど、間を空ければ取れるかもしれない */
+  retryable: z.boolean(),
+});
+export type ImageRefusalResponse = z.infer<typeof imageRefusalResponseSchema>;
 
 /** 自分の使用量と上限 */
 export const usageResponseSchema = z.strictObject({
