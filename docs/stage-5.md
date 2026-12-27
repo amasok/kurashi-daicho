@@ -750,7 +750,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 | 5-11 エージェント | 保管庫とメンバーごとの設定、「人」の許可、トークンで保管庫を選ぶ、`list_vaults` と `vault`、知らせ、`by` | マイグレーション、`apps/worker/src/contexts/agent/`、`household/`、`packages/contract/src/{agent,mcp,household}/`、`packages/domain/src/library/agent-mark.ts`、`apps/web` の `agent/`・`household/ui/`、`app/dependencies/{agent,mcp}.ts`、`warm-up.ts`、`wrangler.jsonc`、`config.test.ts` | 「エージェント」。CPU を開発環境で測る | 5-7、6-6 |
 | 5-12 譲る | 頼む・取り消す・断る・引き受ける・替える、伝言をたどる、控えの書き足し、知らせ、D1 を戻したときの問いかけ | マイグレーション (`household_handovers` と頼みの列)、`apps/worker/src/contexts/household/`、`packages/contract/src/household/`、`apps/web/src/contexts/household/`、`device-store.ts`、`docs/release.md` | 「譲る」と「D1 を戻す」の残り。行の数 | 5-8 |
 
-- 5-9 で測ったこと: 5 つの保管庫に 1,000 個ずつ (1 つ 1 KB ほど) 置いた端末で、開き直してから 5,000 件の一覧が出るまで、0.4〜0.5 秒 (手元のノート PC の Chromium)。`e2e/shared_many.spec.ts` で、1 秒以内を確かめ続ける
+- 5-9 で測ったこと: 5 つの保管庫に 1,000 個ずつ (1 つ 1 KB ほど) 置いた端末で、開き直してから 5,000 件の一覧が出るまで、0.4〜0.5 秒 (手元のノート PC の Chromium)。`e2e/speed/shared_many.spec.ts` で、1 秒以内を確かめ続ける
 - `HOUSEHOLD_ENABLED` は、開発環境では入。本番では、すべて終えてセキュリティレビューを 1 回してから入れる
 - マイグレーションの番号は、取り込む順に付ける
 - 5-12 は、5-7 までにつないだ「鍵を開いてする操作」の口を使い、`app/compose.ts` を触らない。`e2e/` は、段ごとに新しいファイルを足す。いまのファイルを直すのは、5-6 と 6-3 だけ
