@@ -1,0 +1,94 @@
+import type { OpenSession } from '../contexts/library/application/ports.ts';
+import { libraryDependencies } from './dependencies.ts';
+import { createApp } from './create-app.ts';
+
+/**
+ * 起動のときに、よく使う道を 1 回通しておく。はじめての要求は、使う関数の読み込みと組み立てだけで、
+ * 無料の枠の 10 ミリ秒に届くことがある。起動の時間は、要求の CPU 時間に数えられない。
+ *
+ * D1 は、呼ばれても何もしない偽物を渡す。R2 は渡さない。失敗しても、要求には影響しない。
+ *
+ * @param app 要求を受けるもの。行き先の表だけを組み立てる
+ */
+export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
+  const env = idleEnv();
+  const session: OpenSession = {
+    state: 'open',
+    id: '',
+    tokenHash: '',
+    accountId: '',
+    deviceId: null,
+    verifiedBy: 'passkey',
+    emailVerifiedAt: null,
+    expiresAt: 0,
+  };
+  const key = { vaultId: '', productId: '' };
+  const { products, files } = libraryDependencies(env, () => 0);
+  app.router.match('GET', '/api/health');
+  // 起動中は応答を作れないので、最後に必ず失敗する。知らせずに捨てる
+  const rehearsal = createApp(
+    () => 0,
+    () => undefined,
+  );
+  await Promise.allSettled([
+    // Cookie がないので、セッションを確かめるところで終わる
+    rehearsal.request('https://localhost/api/library/usage', {}, env),
+    products.list(session, '', 0, 0),
+    products.put(
+      session,
+      {
+        ...key,
+        writeId: '',
+        baseVersion: 0,
+        keyVersion: 1,
+        record: '',
+        deleted: false,
+        fileIds: [],
+      },
+      0,
+    ),
+    products.purge(session, key, 1, 0),
+    files.readChunk(session, { fileId: '', number: 0 }, 0),
+    files.remove(session, '', 0),
+  ]);
+}
+
+function idleEnv(): Env {
+  const statement = {
+    bind: () => statement,
+    all: () => Promise.resolve({ results: [] }),
+    run: () => Promise.resolve({ results: [] }),
+    raw: () => Promise.resolve([]),
+  };
+  const limiter = { limit: () => Promise.resolve({ success: true }) };
+  const key = (letter: string) => btoa(letter.repeat(32));
+  return {
+    APP_ENV: 'local',
+    APP_VERSION: 'warm-up',
+    IDENTITY_ENABLED: 'true',
+    LIBRARY_ENABLED: 'true',
+    LIBRARY_GENERATION: '1',
+    LIBRARY_WRITE_DAILY_LIMIT: '1',
+    R2_STORAGE_LIMIT_BYTES: '1',
+    R2_WRITE_DAILY_LIMIT: '1',
+    R2_READ_DAILY_LIMIT: '1',
+    EMAIL_DAILY_LIMIT: '1',
+    EMAIL_MONTHLY_LIMIT: '1',
+    EMAIL_NOTICE_DAILY_LIMIT: '1',
+    EMAIL_NOTICE_MONTHLY_LIMIT: '1',
+    ANONYMOUS_CODE_DAILY_LIMIT: '1',
+    ANONYMOUS_CHALLENGE_DAILY_LIMIT: '1',
+    PASSKEY_RP_ID: 'localhost',
+    PASSKEY_ORIGINS: 'https://localhost',
+    EMAIL_RECIPIENT_ALLOWLIST: '',
+    EMAIL_LOOKUP_KEY: key('a'),
+    EMAIL_CODE_KEY: key('b'),
+    EMAIL_ENCRYPTION_KEYS: `1:${key('c')}`,
+    LIBRARY_LIMITER: limiter,
+    // 許可の行が返らないので、R2 は呼ばれない
+    DB: {
+      prepare: () => statement,
+      batch: (statements: unknown[]) => Promise.resolve(statements.map(() => ({ results: [] }))),
+    },
+  } as unknown as Env;
+}

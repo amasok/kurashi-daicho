@@ -15,8 +15,10 @@ import { createApp } from './create-app.ts';
 import { identityDependencies } from './dependencies.ts';
 import { logMailFailure, logUncountedFile, logUnhandledError } from './log.ts';
 import { readFileSettings } from './settings.ts';
+import { warmUp } from './warm-up.ts';
 
 const app = createApp();
+warmUp(app).catch(() => undefined);
 
 export default {
   fetch: app.fetch,

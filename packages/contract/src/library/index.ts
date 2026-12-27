@@ -1,5 +1,5 @@
 import { MAX_FILES } from '@torisetsu/domain/library';
-import { z } from 'zod';
+import * as z from 'zod';
 import { base64UrlBetween, idSchema, timestampSchema } from '../encoding/index.ts';
 
 /** 記録の暗号文の大きさ (バイト)。端末は、消す印の分を空けて 31 KiB で断る */

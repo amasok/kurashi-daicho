@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import '../encoding/index.ts';
 
 export const environmentSchema = z.enum(['local', 'development', 'production']);

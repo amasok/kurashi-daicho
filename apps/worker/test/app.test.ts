@@ -2,6 +2,7 @@ import { errorResponseSchema, healthResponseSchema } from '@torisetsu/contract/s
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app/create-app.ts';
+import { warmUp } from '../src/app/warm-up.ts';
 
 const ORIGIN = 'https://example.com';
 
@@ -80,4 +81,10 @@ describe('例外', () => {
 
     expect(response.status).toBe(500);
   });
+});
+
+it('起動のときの空の要求は、最後まで通り、ログも出さず、R2 を呼ばない', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  await expect(warmUp(createApp())).resolves.toBeUndefined();
+  expect(logged).not.toHaveBeenCalled();
 });

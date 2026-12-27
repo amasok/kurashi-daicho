@@ -1,5 +1,5 @@
 import { EMAIL_CODE } from '@torisetsu/domain/identity';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   base64Url,
   base64UrlBetween,

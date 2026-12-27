@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { idSchema, wrappedKeySchema } from '../encoding/index.ts';
 
 /** 自分が開ける保管庫と、その鍵 (VK) の包み */
