@@ -77,6 +77,7 @@ Cloudflare:
 - D1 のデータベースを、環境ごとに作る (`torisetsu-dev` と `torisetsu`)。ID は GitHub の `D1_DATABASE_ID` にだけ置く
 - Worker の秘密の値を、環境ごとに置く (下の表)。1 つでも足りないと、デプロイが失敗する
 - API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。独自ドメインは Worker ごとの権限に対応していないとも書かれているので、絞って出せなければ Workers 全体の Editor にする。どちらにも、`kounoco.net` だけの Workers Routes の書き込みと、マイグレーションを流すための D1 の編集を付ける
+  - 開発環境のトークンは、アカウントのもの (Account API token) で、Workers Scripts と D1 の編集だけにした。独自ドメインが付いた後は、Workers Routes の権限がなくても出せる。`cf` (Cloudflare の CLI) で作れて、値は画面に出さず、そのまま `gh secret set` に渡せる
 - HTTP で来た要求を HTTPS に送るのは、ゾーンの「Always Use HTTPS」で行う
 - ゾーンの設定で、HTML やスクリプトを書き換える機能 (Email Obfuscation、Web Analytics の自動挿入、Rocket Loader など) を切る。Service Worker は中身のハッシュを確かめてから端末に置くので、書き換わると新しい版が入らなくなる
 
@@ -119,13 +120,14 @@ Worker の秘密の値は、先に運営者が置く。出力には ID が出る
 1. `wrangler.jsonc` の、その環境の `LIBRARY_ENABLED` を `false` にして出す。書き込みも、片付けも、R2 の呼び出しも止まる
 2. 10 分待つ。送っている途中の断片が、書き終わるか打ち切られるまで
 3. Cloudflare のダッシュボードか Wrangler で、その環境の D1 を Time Travel で戻す
-4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、使っているファイルが、端末から付け直す前に消えないように 30 日待たせる。戻した先にまだない表の文は、飛ばしてよい
+4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、使っているファイルが、端末から付け直す前に消えないように 30 日待たせる。`changed_at` も進めるのは、端末がこれを元に、消した書類のファイルがもうないと判断するため。戻した先にまだない表の文は、飛ばしてよい
 
    ```sql
    UPDATE r2_audit SET position = '', finished_at = NULL;
    UPDATE files SET created_at = (unixepoch() + 29 * 86400) * 1000 WHERE state = 'uploading';
    UPDATE files SET delete_at = (unixepoch() + 30 * 86400) * 1000 WHERE state = 'detached';
    UPDATE products SET deleted_at = unixepoch() * 1000 WHERE deleted_at IS NOT NULL AND record IS NOT NULL;
+   UPDATE products SET changed_at = unixepoch() * 1000 WHERE record IS NOT NULL;
    ```
 
 5. `LIBRARY_GENERATION` を 1 つ増やし、`FILE_UPLOADS_ENABLED` を `false`、`LIBRARY_ENABLED` を `true` にして出す。製品は使えるが、新しいファイルは入れられない

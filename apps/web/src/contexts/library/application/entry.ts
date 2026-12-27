@@ -1,10 +1,17 @@
 import { heldMark } from './held.ts';
-import { decide } from './outbox.ts';
+import { decide, expiredOf } from './outbox.ts';
 import { editable, latestOf, type Shown } from './shelf.ts';
 import type { ProductEntry, Waiting } from './state.ts';
 
-/** 一覧と製品の画面に出すもの。送っていない変更があれば、自分の値を出す */
-export function toEntry(shown: Shown, complete: boolean): ProductEntry | null {
+/**
+ * 一覧と製品の画面に出すもの。送っていない変更があれば、自分の値を出す
+ * @param checkedAt 控えが最新だと確かめた、サーバーの時計での日時
+ */
+export function toEntry(
+  shown: Shown,
+  complete: boolean,
+  checkedAt: number | null,
+): ProductEntry | null {
   const { id, copy, unread, pending, contents } = shown;
   const mine = latestOf(shown);
   const latest = mine ?? contents.copy;
@@ -21,6 +28,7 @@ export function toEntry(shown: Shown, complete: boolean): ProductEntry | null {
     product,
     locked,
     deletedAt,
+    expired: expiredOf(shown, checkedAt),
     waiting: pending && waitingOf(shown, complete),
     unsentFiles: pending?.files.map((file) => file.id) ?? [],
   };

@@ -45,7 +45,7 @@ import {
   unseal,
 } from './files.ts';
 import { heldMark } from './held.ts';
-import { enqueue, isUnsentDocument, refuse, saveProblem } from './outbox.ts';
+import { enqueue, isUnsentDocument, refuse, saveProblem, tidied } from './outbox.ts';
 import type { CheckedPdf } from './pdf.ts';
 import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
 import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
@@ -133,19 +133,32 @@ export function createDocuments(host: {
     return shown ? editable(latestOf(shown)) : null;
   };
 
+  /**
+   * 書類を消した印に付ける日時。端末の時計が遅れていたら、サーバーの時計に合わせる。
+   * 前の版の画面が、この日時から 30 日で、書類を並びからなくすため
+   */
+  const deletionTime = (id: string): number => {
+    const shelf = host.shelfOf(id)?.shelf;
+    const copy = shelf?.products().get(id)?.copy;
+    // まだ 1 度も受け取っていなくても、控えの版が書かれた日時より前ではない
+    const changedAt = copy && !copy.written ? copy.state.changedAt : 0;
+    return Math.max(now(), shelf?.checkedAt() ?? 0, changedAt);
+  };
+
   /** いま端末にある記録の、書類だけを変える */
   const changeProduct = (
     id: string,
     decide: (product: Product, shown: Shown) => Product | WriteProblem,
     added: readonly ProductFile[] = [],
   ) =>
-    host.change(id, async (shown, _shelved, { vault }) => {
+    host.change(id, async (shown, _shelved, { vault, checkedAt }) => {
       const latest = editable(latestOf(shown));
       if (!latest || shown.unread) return 'locked';
       // 見ている間に、ほかで消していた
       if (latest.deletedAt !== undefined) return 'changed';
-      const product = decide(latest, shown);
-      if (typeof product === 'string') return product;
+      const decided = decide(latest, shown);
+      if (typeof decided === 'string') return decided;
+      const product = tidied(shown, decided, checkedAt());
       const queued = await enqueue(vault, shown, product, added.map(toUnsent));
       const problem = saveProblem(queued, product, latest);
       // まとめて大きさの上限を超えたものは、1 つずつしか減らせない。収まるまでは、送らずに端末に残す
@@ -202,7 +215,7 @@ export function createDocuments(host: {
           const found = documentsInUse(latest).find(({ id }) => id === before);
           // 1 度も送っていない前の写真を「消したもの」に残すと、ファイルがなく、戻しても開けない
           if (!found || !isUnsentDocument(shown, found.id)) {
-            return addDocument(latest, added, now(), drawn);
+            return addDocument(latest, added, deletionTime(productId), drawn);
           }
           cancelled = found.files.map(({ id }) => id);
           return addDocument(dropDocument(latest, found.id, now()), added, now(), drawn);
@@ -382,7 +395,8 @@ export function createDocuments(host: {
         cancelled = [];
         const found = documentsInUse(product).find(({ id }) => id === documentId);
         if (!found) return 'changed';
-        if (!isUnsentDocument(shown, documentId)) return removeDocument(product, documentId, now());
+        if (!isUnsentDocument(shown, documentId))
+          return removeDocument(product, documentId, deletionTime(productId));
         cancelled = found.files.map(({ id }) => id);
         return dropDocument(product, documentId, now());
       });

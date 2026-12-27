@@ -9,18 +9,51 @@ import {
   type ProductFile,
 } from './product.ts';
 
+/** サーバーがファイルを片付ける間隔 (ミリ秒)。Cron は 1 日 1 回 */
+const CLEANUP_INTERVAL = 24 * 60 * 60_000;
+
 /** 説明書があるか。リンクで貼ってあれば、足してもらわなくてよい */
 export const hasManual = (product: Pick<Product, 'documents' | 'links'>): boolean =>
   [...documentsInUse(product), ...linksOf(product)].some(({ type }) => type === 'manual');
 
-/** 消した書類のうち、まだ戻せるもの。最近消したものから */
-export const recentlyDeleted = ({ documents }: WithDocuments, now: number): ProductDocument[] =>
-  documents
-    .filter((document) => isRestorable(document, now))
-    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+/** 消した印の付いた書類。`deletedAt` は端末の時計なので、戻せる日を過ぎたかどうかは、ここでは決めない */
+export const deletedDocuments = ({ documents }: WithDocuments): ProductDocument[] =>
+  documents.filter(({ deletedAt }) => deletedAt !== undefined);
 
-const isRestorable = ({ deletedAt }: ProductDocument, now: number): boolean =>
-  deletedAt !== undefined && now < deletedAt + DELETED_LIFETIME;
+/** サーバーから受け取った記録。日時は、どちらもサーバーの時計 */
+export interface ReceivedRecord {
+  readonly product: WithDocuments;
+  /** この版が書かれた日時 */
+  readonly changedAt: number;
+  /** この版が最新だと確かめた日時 */
+  readonly checkedAt: number;
+}
+
+/**
+ * 消した書類のうち、ファイルがサーバーに残っていないと言えるもの。
+ * この版が書かれたときには、もう消えていた。それから 30 日と、片付けが済むまでの 1 日がたてば、
+ * 端末の時計で付けた `deletedAt` がいつであっても、もう戻せない
+ */
+export const expiredDocuments = ({
+  product,
+  changedAt,
+  checkedAt,
+}: ReceivedRecord): ProductDocument[] =>
+  checkedAt < changedAt + DELETED_LIFETIME + CLEANUP_INTERVAL ? [] : deletedDocuments(product);
+
+/**
+ * もう戻せない書類を、並びからなくす。記録の大きさの上限を埋め続けないため
+ * @param expired `expiredDocuments` の結果。その後に戻したか、消し直したものは残す
+ */
+export function withoutExpired(product: Product, expired: readonly ProductDocument[]): Product {
+  const times = new Map(expired.map(({ id, deletedAt }) => [id, deletedAt]));
+  const documents = product.documents.filter(
+    ({ id, deletedAt }) => deletedAt === undefined || times.get(id) !== deletedAt,
+  );
+  return documents.length === product.documents.length
+    ? product
+    : settled({ ...product, documents });
+}
 
 /**
  * 書類を足す
@@ -36,7 +69,7 @@ export function addDocument(
   const from = replaced === undefined ? product : removeDocument(product, replaced, now);
   return settled({
     ...edited(from, now),
-    documents: [...kept(from, now), document],
+    documents: [...from.documents, document],
     ...(thumbnail !== undefined && { picture: { documentId: document.id, thumbnail } }),
   });
 }
@@ -45,7 +78,7 @@ export function addDocument(
 export const removeDocument = (product: Product, id: string, now: number): Product =>
   settled({
     ...edited(product, now),
-    documents: kept(product, now).map((document) =>
+    documents: product.documents.map((document) =>
       document.id === id ? { ...document, deletedAt: now } : document,
     ),
   });
@@ -54,13 +87,13 @@ export const removeDocument = (product: Product, id: string, now: number): Produ
 export const dropDocument = (product: Product, id: string, now: number): Product =>
   settled({
     ...edited(product, now),
-    documents: kept(product, now).filter((document) => document.id !== id),
+    documents: product.documents.filter((document) => document.id !== id),
   });
 
 export const restoreDocument = (product: Product, id: string, now: number): Product =>
   settled({
     ...edited(product, now),
-    documents: kept(product, now).map((document) => {
+    documents: product.documents.map((document) => {
       if (document.id !== id) return document;
       const restored = { ...document };
       delete restored.deletedAt;
@@ -88,10 +121,6 @@ export function replaceFiles(
 }
 
 const edited = (product: Product, now: number): Product => ({ ...product, editedAt: now });
-
-/** 戻せる日を過ぎた書類は、ファイルがもう残っていないので、並びからなくす */
-const kept = ({ documents }: Product, now: number): ProductDocument[] =>
-  documents.filter((document) => document.deletedAt === undefined || isRestorable(document, now));
 
 /** 写真の書類がなくなったら、小さな絵も残さない。説明書が付いたら、「説明書がない」という状態も残さない。写真の取り置きも同じ */
 export function settled(product: Product): Product {

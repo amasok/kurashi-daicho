@@ -374,6 +374,18 @@ describe('応答の形', () => {
   });
 
   it.each([
+    ['ある', { Date: 'Fri, 01 Jan 2027 00:00:00 GMT' }, Date.UTC(2027, 0, 1)],
+    ['ない', {}, null],
+    ['読めない', { Date: 'yesterday' }, null],
+  ])('応答の日時が%s', async (_name, headers, answeredAt) => {
+    const body = JSON.stringify({ generation: 1, more: false, products: [] });
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(new Response(body, { headers: new Headers(headers) })),
+    );
+    await expect(api().list('v', 0)).resolves.toMatchObject({ answeredAt });
+  });
+
+  it.each([
     ['ほかの版', JSON.stringify({ version: 9 })],
     ['空の JSON', '{}'],
     ['空', ''],
