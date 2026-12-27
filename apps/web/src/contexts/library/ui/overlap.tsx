@@ -35,7 +35,16 @@ const THEIRS: Record<Overlap['origin'], string> = {
 };
 
 /** 長くなるので、小さな字で、改行も出すもの */
-const WRITTEN: readonly Conflict['item'][] = ['note', 'link', 'siteUrl'];
+const WRITTEN: readonly Conflict['item'][] = [
+  'note',
+  'link',
+  'siteUrl',
+  'deadline',
+  'payment',
+  'history',
+  'cancellation',
+  'disposal',
+];
 
 /** 送信待ちの重なり。選び終わるまで、自分の変更は消さない */
 export function OverlapScreen({
@@ -165,7 +174,7 @@ export function OverlapPicker({
                   )}
                   <span>
                     <strong className={WRITTEN.includes(conflict.item) ? 'written' : undefined}>
-                      {sideText(conflict, option)}
+                      {sideText(conflict, option, option === 'mine' ? mine : theirs)}
                     </strong>
                     <span>
                       {origin === 'screen' && option === 'mine' ? 'いまの入力' : place}、

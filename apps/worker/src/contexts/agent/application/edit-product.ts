@@ -21,7 +21,7 @@ import {
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import type { AgentSession, EditAction, McpDependencies } from './ports.ts';
 import { detailOf } from './products.ts';
-import { type AnyProduct, openAgentName, openProduct, sealProduct } from './records.ts';
+import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
 import { openRecordKey } from './session.ts';
 
 interface Target {
@@ -148,6 +148,7 @@ async function rewrite(
     if (sealed === null) return refuse('not-found');
     if (sealed === 'deleted') return { status: 'gone' } as const;
     const product = await openProduct(session, key, sealed);
+    if (product === HIDDEN) return refuse('not-found');
     // 新しい形の記録は、使っているファイルが分からず、書くとファイルが外れる
     if (!product || !isEditable(product)) return refuse('unreadable');
 

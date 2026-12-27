@@ -1,5 +1,5 @@
 import { isEqual } from './equal.ts';
-import type { Product, ProductLink, Warranty } from './product.ts';
+import type { Product } from './product.ts';
 
 /** 値が 1 つだけの項目。重なったときに、選んでもらう順に並べる */
 export const SINGLE_FIELDS = [
@@ -13,10 +13,23 @@ export const SINGLE_FIELDS = [
   'siteUrl',
   'disposedOn',
   'picture',
+  'cancellation',
+  'disposal',
 ] as const;
 export type SingleField = (typeof SINGLE_FIELDS)[number];
 
-type Items = Pick<Product, SingleField | 'warranties' | 'links' | 'documents' | 'manual'>;
+/** ID ごとに 1 つの項目とみなす並び。消すと、印を残さずに並びからなくなる */
+export const LISTS = {
+  warranty: 'warranties',
+  link: 'links',
+  deadline: 'deadlines',
+  payment: 'payments',
+  history: 'history',
+} as const satisfies Record<string, keyof Product>;
+export type ListItem = keyof typeof LISTS;
+const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
+
+type Items = Pick<Product, SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual'>;
 
 /** エージェントが渡した、説明書の URL の項目の名前 */
 export const MANUAL_ITEM = 'manual';
@@ -32,14 +45,12 @@ export const manualSource = ({
       type === 'manual' && deletedAt === undefined && sourceUrl !== undefined,
   )?.sourceUrl;
 
-/** 保証とリンクは、ID ごとに 1 つの項目とみなす */
-export const itemKey = (item: 'warranty' | 'link', id: string): string => `${item}:${id}`;
+export const itemKey = (item: ListItem, id: string): string => `${item}:${id}`;
 
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
 export const enteredItems = (product: Items): string[] => [
   ...SINGLE_FIELDS.filter((name) => product[name] !== undefined),
-  ...product.warranties.map(({ id }) => itemKey('warranty', id)),
-  ...(product.links ?? []).map(({ id }) => itemKey('link', id)),
+  ...LIST_ITEMS.flatMap((item) => (product[LISTS[item]] ?? []).map(({ id }) => itemKey(item, id))),
   ...(manualSource(product) === undefined ? [] : [MANUAL_ITEM]),
 ];
 
@@ -51,10 +62,10 @@ export function itemValue(
   const field = SINGLE_FIELDS.find((name) => name === key);
   if (field) return { known: true, value: product[field] };
   if (key === MANUAL_ITEM) return { known: true, value: manualSource(product) };
-  const [, item, id] = /^(warranty|link):(.+)$/.exec(key) ?? [];
+  const item = LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
   if (item === undefined) return { known: false };
-  const list: readonly (Warranty | ProductLink)[] =
-    item === 'warranty' ? product.warranties : (product.links ?? []);
+  const id = key.slice(itemKey(item, '').length);
+  const list: readonly { readonly id: string }[] = product[LISTS[item]] ?? [];
   return { known: true, value: list.find((found) => found.id === id) };
 }
 

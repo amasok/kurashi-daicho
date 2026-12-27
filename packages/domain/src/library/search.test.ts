@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { matchesSearch, searchKeys } from './search.ts';
-import { product, without } from './test-support.ts';
+import { document, everything, product, without } from './test-support.ts';
 
 const keys = searchKeys({
   ...product,
@@ -51,4 +51,20 @@ it('メーカーと型番がなくても探せる', () => {
   const named = searchKeys(without(product, 'maker', 'model'));
   expect(matchesSearch(named, '炊飯器')).toBe(true);
   expect(matchesSearch(named, '電機')).toBe(false);
+});
+
+it('種類・期限・支払い・書類の名前と、手放した相手でも探せる', () => {
+  const found = searchKeys(everything);
+  for (const word of ['車', '車検', '任意保険', '駐車場', '取扱説明書', 'ホシゾラ商店']) {
+    expect([word, matchesSearch(found, word)]).toEqual([word, true]);
+  }
+  expect(matchesSearch(searchKeys(product), '製品')).toBe(true);
+  expect(matchesSearch(searchKeys({ ...product, kind: 'pet' }), '製品')).toBe(true);
+});
+
+it('消した書類と、取り消した手放しの相手では、見つけない', () => {
+  const removed = { ...document, name: '消した証券', deletedAt: 1 };
+  const kept = searchKeys({ ...without(everything, 'disposedOn'), documents: [removed] });
+  expect(matchesSearch(kept, '証券')).toBe(false);
+  expect(matchesSearch(kept, 'ほしぞら商店')).toBe(false);
 });

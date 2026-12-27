@@ -1,23 +1,23 @@
+import { disposalOf } from './disposal.ts';
+import { KINDS, kindOf } from './kinds.ts';
+import { documentsInUse } from './picture.ts';
 import type { NewerProduct, Product } from './product.ts';
 
 /** ひらがなと、同じ並びのカタカナとの差 */
 const TO_KATAKANA = 0x60;
 
 /** 探すときに比べる形にする。製品 1 つにつき 1 度だけ作り、メモリだけに置く */
-export function searchKeys({
-  name,
-  nickname,
-  maker,
-  model,
-  note,
-  siteUrl,
-}: Product | NewerProduct): string[] {
-  return [name, nickname, maker, model, note, siteUrl?.slice('https://'.length)].flatMap((text) =>
-    text === undefined ? [] : [fold(text)],
-  );
+export function searchKeys(product: Product | NewerProduct): string[] {
+  const { name, nickname, maker, model, note, siteUrl, deadlines = [], payments = [] } = product;
+  return [
+    ...[name, nickname, maker, model, note, siteUrl?.slice('https://'.length)],
+    KINDS[kindOf(product)].name,
+    ...[...deadlines, ...payments, ...documentsInUse(product)].map((item) => item.name),
+    disposalOf(product)?.to,
+  ].flatMap((text) => (text === undefined ? [] : [fold(text)]));
 }
 
-/** 空白で区切った言葉が、すべて名前・呼び名・メーカー・型番・メモ・公式サイトのどこかに入っているか */
+/** 空白で区切った言葉が、すべて `searchKeys` のどれかに入っているか */
 export function matchesSearch(keys: readonly string[], query: string): boolean {
   return query
     .split(/\s+/u)

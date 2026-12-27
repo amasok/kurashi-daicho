@@ -45,6 +45,21 @@ describe('記録を読む', () => {
     });
   });
 
+  it('上限や範囲を超えた期限・支払い・記録があっても、読むときは断らない', () => {
+    const many = {
+      ...product,
+      deadlines: Array.from({ length: 21 }, (_, n) => ({
+        ...{ id: id(100 + n), name: 'あ'.repeat(101), action: 'auto', dueOn: '2026-01-31' },
+        ...{ months: 0, notice: [-1, 0.5] },
+      })),
+      payments: Array.from({ length: 11 }, (_, n) => ({ id: id(200 + n), name: '月額' })),
+      history: Array.from({ length: 61 }, (_, n) => ({
+        ...{ id: id(300 + n), on: '2026-01-31', amount: -1, every: 0.5, note: 'あ'.repeat(201) },
+      })),
+    };
+    expect(parse(many)).toEqual({ status: 'editable', product: many });
+  });
+
   it('知らない format は、読むだけにする', () => {
     const newer = { ...product, format: 2 };
     expect(parse(newer)).toEqual({ status: 'newer', product: newer });
@@ -59,6 +74,7 @@ describe('記録を読む', () => {
   });
 
   const text = 'あ'.repeat(101);
+  const deadline = { id: id(41), name: '車検', action: 'renew', dueOn: '2026-01-31' };
   it.each<[string, object]>([
     ['format がない', { format: undefined }],
     ['format が 0', { format: 0 }],
@@ -101,6 +117,16 @@ describe('記録を読む', () => {
     ['保証が 0 か月', { warranties: [{ ...warranty, months: 0 }] }],
     ['保証が長すぎる', { warranties: [{ ...warranty, months: 1201 }] }],
     ['保証の始まりが暦にない', { warranties: [{ ...warranty, startsOn: '2026-13-01' }] }],
+    ['種類が文字列でない', { kind: 1 }],
+    ['期限の日が暦にない', { deadlines: [{ ...deadline, dueOn: '2026-02-30' }] }],
+    ['期限の長さが文字列', { deadlines: [{ ...deadline, months: '12' }] }],
+    ['期限の ID が重なる', { deadlines: [deadline, deadline] }],
+    ['知らせる日が数でない', { deadlines: [{ ...deadline, notice: ['7'] }] }],
+    ['支払いの名前がない', { payments: [{ id: id(1) }] }],
+    ['記録の日がない', { history: [{ id: id(1), amount: 1 }] }],
+    ['記録の金額が文字列', { history: [{ id: id(1), on: '2026-01-01', amount: '1' }] }],
+    ['解約の URL が https でない', { cancellation: { url: 'http://example.com/' } }],
+    ['手放した記録が並び', { disposal: [] }],
     ['書類がない', { documents: undefined }],
     ['書類の ID が重なる', { documents: [document, document] }],
     ['書類の種類を知らない', { documents: [{ ...document, type: 'script' }] }],

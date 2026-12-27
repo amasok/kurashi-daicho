@@ -31,6 +31,17 @@ export const MAX_THUMBNAIL_BYTES = 4096;
 export const MAX_PRICE = 999_999_999;
 /** 保証の長さの上限 (月) */
 export const MAX_WARRANTY_MONTHS = 1200;
+// 次の 4 つと、足した項目の文の長さは、リンクの数と同じく、足すときだけ断る
+/** 1 つの記録に入れられる期限の数 */
+export const MAX_DEADLINES = 20;
+/** 1 つの記録に入れられる支払いの数 */
+export const MAX_PAYMENTS = 10;
+/** 1 つの記録に入れられる、更新と金額の記録の数 */
+export const MAX_HISTORY = 60;
+/** 違約金と、更新のメモの長さの上限 */
+export const MAX_SHORT_NOTE_LENGTH = 200;
+/** 期限の長さと、支払いの周期の上限 (月) */
+export const MAX_PERIOD_MONTHS = 1200;
 
 export type WarrantyType = 'maker' | 'extended';
 export const DOCUMENT_TYPES = ['manual', 'warranty', 'receipt', 'other'] as const;
@@ -43,6 +54,8 @@ export type Warranty = {
   readonly type: WarrantyType;
   /** なければ、製品の購入日から数える */
   readonly startsOn?: CalendarDate;
+  /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
 } & (
   | { readonly months: number; readonly endsOn?: never }
   | { readonly endsOn: CalendarDate; readonly months?: never }
@@ -76,6 +89,64 @@ export interface ProductLink {
   readonly name: string;
   /** `https:` だけ。`isLinkUrl` に合うもの */
   readonly url: string;
+}
+
+/** 期限。範囲を外れた値の扱いは `deadlines.ts` */
+export interface Deadline {
+  readonly id: string;
+  /** 「車検」「免許」 */
+  readonly name: string;
+  /** `renew` (手続きして更新する)・`auto` (自動で続く)・`end` (終わるだけ)。知らない値も読む */
+  readonly action: string;
+  readonly dueOn: CalendarDate;
+  /** 次までの長さ。`end` にはない */
+  readonly months?: number;
+  /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
+}
+
+/** 続く支払い。金額は持たず、`history` から求める */
+export interface Payment {
+  readonly id: string;
+  /** 「任意保険」「月額」 */
+  readonly name: string;
+  /** 更新と一緒に払うものなら、その期限 */
+  readonly deadlineId?: string;
+  readonly stoppedOn?: CalendarDate;
+}
+
+/** 更新の記録と、金額の記録。更新と一緒に金額が変われば、1 つに両方を入れる */
+export interface HistoryEntry {
+  readonly id: string;
+  /** 更新した日か、金額が変わった日 */
+  readonly on: CalendarDate;
+  readonly deadlineId?: string;
+  readonly previousDueOn?: CalendarDate;
+  readonly paymentId?: string;
+  /** 税込みの円 */
+  readonly amount?: number;
+  /** 何か月ごとに払うか */
+  readonly every?: number;
+  readonly note?: string;
+}
+
+/** 解約のしかた */
+export interface Cancellation {
+  readonly web?: boolean;
+  /** `isLinkUrl` に合うもの */
+  readonly url?: string;
+  readonly phone?: string;
+  /** 違約金。「2 年以内は 1 万円」のような文 */
+  readonly fee?: string;
+  readonly note?: string;
+}
+
+/** 手放した記録。日は `disposedOn` に置き、それがなければ、ないものとして扱う */
+export interface Disposal {
+  /** `sold`・`given`・`discarded`。知らない値も読む */
+  readonly how?: string;
+  readonly amount?: number;
+  readonly to?: string;
 }
 
 /** 製品の写真。元の大きさのものは書類に置き、一覧はこの小さな絵だけで描く */
@@ -139,11 +210,13 @@ export interface SitePictureState {
 }
 
 /**
- * 製品の記録。JSON にして暗号化する。
+ * 製品の記録。車・家・契約・人も、同じ形で持つ。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
   readonly format: typeof PRODUCT_FORMAT;
+  /** `car`・`home`・`contract`・`person`。なければ製品。入れた後は変えない。知らない値も読む */
+  readonly kind?: string;
   readonly name: string;
   /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
   readonly nickname?: string;
@@ -161,6 +234,11 @@ export interface Product {
   readonly warranties: readonly Warranty[];
   readonly documents: readonly ProductDocument[];
   readonly links?: readonly ProductLink[];
+  readonly deadlines?: readonly Deadline[];
+  readonly payments?: readonly Payment[];
+  readonly history?: readonly HistoryEntry[];
+  readonly cancellation?: Cancellation;
+  readonly disposal?: Disposal;
   readonly picture?: Picture;
   readonly agent?: AgentMark;
   readonly manual?: ManualState;
@@ -231,6 +309,10 @@ const textWithin =
     value.trim() !== '' &&
     value.isWellFormed();
 const isText = textWithin(MAX_TEXT_LENGTH);
+/** 長さと範囲は、足すときに確かめる。後で上限を変えても、前の画面が読めるように、ここでは断らない */
+const isAnyText = textWithin(Infinity);
+const isNumber: Check = (value) => Number.isFinite(value);
+const isNotice: Check = (value) => Array.isArray(value) && value.every(isNumber);
 
 const FILE = {
   id: isId,
@@ -246,6 +328,7 @@ const WARRANTY = {
   startsOn: optional(isDate),
   months: optional(integer(1, MAX_WARRANTY_MONTHS)),
   endsOn: optional(isDate),
+  notice: optional(isNotice),
 } satisfies Record<keyof Warranty, Check>;
 
 const DOCUMENT = {
@@ -263,6 +346,47 @@ const LINK = {
   name: isText,
   url: isLinkUrl,
 } satisfies Record<keyof ProductLink, Check>;
+
+const DEADLINE = {
+  id: isId,
+  name: isAnyText,
+  action: isAnyText,
+  dueOn: isDate,
+  months: optional(isNumber),
+  notice: optional(isNotice),
+} satisfies Record<keyof Deadline, Check>;
+
+const PAYMENT = {
+  id: isId,
+  name: isAnyText,
+  deadlineId: optional(isId),
+  stoppedOn: optional(isDate),
+} satisfies Record<keyof Payment, Check>;
+
+const HISTORY = {
+  id: isId,
+  on: isDate,
+  deadlineId: optional(isId),
+  previousDueOn: optional(isDate),
+  paymentId: optional(isId),
+  amount: optional(isNumber),
+  every: optional(isNumber),
+  note: optional(isAnyText),
+} satisfies Record<keyof HistoryEntry, Check>;
+
+const CANCELLATION = {
+  web: optional((value) => typeof value === 'boolean'),
+  url: optional(isLinkUrl),
+  phone: optional(isAnyText),
+  fee: optional(isAnyText),
+  note: optional(isAnyText),
+} satisfies Record<keyof Cancellation, Check>;
+
+const DISPOSAL = {
+  how: optional(isAnyText),
+  amount: optional(isNumber),
+  to: optional(isAnyText),
+} satisfies Record<keyof Disposal, Check>;
 
 const PICTURE = {
   documentId: isId,
@@ -296,6 +420,7 @@ const SITE_PICTURE = {
 
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),
+  kind: optional(isAnyText),
   name: isText,
   nickname: optional(isText),
   maker: optional(isText),
@@ -311,6 +436,11 @@ const PRODUCT = {
   ),
   documents: listOf(DOCUMENT),
   links: optional(listOf(LINK)),
+  deadlines: optional(listOf(DEADLINE)),
+  payments: optional(listOf(PAYMENT)),
+  history: optional(listOf(HISTORY)),
+  cancellation: optional(fieldsOf(CANCELLATION)),
+  disposal: optional(fieldsOf(DISPOSAL)),
   picture: optional(fieldsOf(PICTURE)),
   agent: optional(fieldsOf(AGENT)),
   manual: optional(fieldsOf(MANUAL)),
@@ -326,6 +456,11 @@ export const KNOWN_FIELDS = {
   document: Object.keys(DOCUMENT),
   file: Object.keys(FILE),
   link: Object.keys(LINK),
+  deadline: Object.keys(DEADLINE),
+  payment: Object.keys(PAYMENT),
+  history: Object.keys(HISTORY),
+  cancellation: Object.keys(CANCELLATION),
+  disposal: Object.keys(DISPOSAL),
 } as const;
 
 /** 復号した JSON を読む。形と長さを確かめ、値は作り変えない */

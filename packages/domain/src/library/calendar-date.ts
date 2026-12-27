@@ -19,12 +19,21 @@ export function parseCalendarDate(text: string): CalendarDate | undefined {
 
 /** months か月の期間の、最後の日。進めた日の前の日で、同じ日がない月なら、その月の末日 */
 export function lastDayOfPeriod(start: CalendarDate, months: number): CalendarDate {
-  const { year, month, day } = parts(start);
-  const total = year * 12 + (month - 1) + months;
-  const [endYear, endMonth] = [Math.floor(total / 12), (total % 12) + 1];
-  const last = lastDayOf(endYear, endMonth);
+  const { year, month, day, last } = monthLater(start, months);
   // 日に 0 を渡すと、前の月の末日になる
-  return format(Date.UTC(endYear, endMonth - 1, Math.min(day - 1, last)));
+  return format(Date.UTC(year, month - 1, Math.min(day - 1, last)));
+}
+
+/** months か月後の同じ日。同じ日がない月なら、その月の末日 */
+export function addMonths(date: CalendarDate, months: number): CalendarDate {
+  const { year, month, day, last } = monthLater(date, months);
+  return format(Date.UTC(year, month - 1, Math.min(day, last)));
+}
+
+/** 日を見ずに数えた、from の月から to の月までの月数 */
+export function calendarMonthsBetween(from: CalendarDate, to: CalendarDate): number {
+  const [start, end] = [parts(from), parts(to)];
+  return (end.year - start.year) * 12 + end.month - start.month;
 }
 
 /** from から to までの日数。to が前なら負の数 */
@@ -34,6 +43,14 @@ export function daysBetween(from: CalendarDate, to: CalendarDate): number {
 
 /** 日本の日付。使う人の時差が分からない、サーバーで使う */
 export const dateInJapan = (now: number): CalendarDate => format(now + JAPAN_OFFSET);
+
+/** months か月後の月と、その末日。`day` は、元の日のまま */
+function monthLater(date: CalendarDate, months: number) {
+  const { year, month, day } = parts(date);
+  const total = year * 12 + (month - 1) + months;
+  const [laterYear, laterMonth] = [Math.floor(total / 12), (total % 12) + 1];
+  return { year: laterYear, month: laterMonth, day, last: lastDayOf(laterYear, laterMonth) };
+}
 
 function parts(date: string) {
   return {

@@ -15,7 +15,7 @@ import {
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
-import { type AnyProduct, openProduct } from './records.ts';
+import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import { openRecordKey } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
@@ -91,21 +91,24 @@ export async function getProduct(
   if (sealed === undefined) return { refusal: 'unauthenticated' } satisfies Refused;
   if (sealed === null || sealed === 'deleted') return { refusal: 'not-found' } satisfies Refused;
   const product = await openProduct(session, await openRecordKey(session, token), sealed);
+  if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
   return product ? detailOf(sealed, product) : ({ refusal: 'unreadable' } satisfies Refused);
 }
 
-/** 開けないものは、`product` が undefined になる */
-export const openPage = (
+/** 開けないものは、`product` が undefined になる。見せないものは、並びに入れない */
+export const openPage = async (
   session: AgentSession,
   key: RecordKey,
   products: readonly SealedProduct[],
-) =>
-  Promise.all(
+) => {
+  const opened = await Promise.all(
     products.map(async (sealed) => ({
       sealed,
       product: await openProduct(session, key, sealed),
     })),
   );
+  return opened.flatMap(({ sealed, product }) => (product === HIDDEN ? [] : [{ sealed, product }]));
+};
 
 /** 画面と同じに探す。期限と説明書で絞るときは、手放したものを除く */
 function matches(

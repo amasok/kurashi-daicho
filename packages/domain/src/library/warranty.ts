@@ -1,5 +1,10 @@
 import { type CalendarDate, daysBetween, lastDayOfPeriod } from './calendar-date.ts';
-import type { NewerProduct, Product, Warranty } from './product.ts';
+import type { NewerProduct, Product, Warranty, WarrantyType } from './product.ts';
+
+export const WARRANTY_NAMES: Record<WarrantyType, string> = {
+  maker: 'メーカー保証',
+  extended: '延長保証',
+};
 
 /** 残りがこの日数以内なら「もうすぐ切れます」 */
 const EXPIRING_WITHIN_DAYS = 30;
