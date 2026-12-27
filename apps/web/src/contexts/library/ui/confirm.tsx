@@ -9,6 +9,7 @@ export function Confirm({
   question,
   answer,
   disabled,
+  problemId,
   problemText,
   alarming = true,
   onOpen,
@@ -21,6 +22,8 @@ export function Confirm({
   question: string;
   answer: string;
   disabled: boolean;
+  /** 入れてもらう欄と、失敗の文を結ぶ */
+  problemId?: string;
   problemText?: (problem: WriteProblem) => string;
   /** 戻せない操作や、消す操作 */
   alarming?: boolean;
@@ -65,7 +68,7 @@ export function Confirm({
         {question}
       </p>
       {children}
-      <ProblemText problem={problem} text={problemText} />
+      <ProblemText {...(problemId && { id: problemId })} problem={problem} text={problemText} />
       <div className="button-pair">
         <button
           type="button"

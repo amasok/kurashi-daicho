@@ -116,7 +116,7 @@ test('手放したものは、一覧と期限から外れ、検索に印が付�
   await date.fill('');
   await pressReady(page, '移す');
   await expect(date).toBeFocused();
-  await expect(page.getByText('今日までの日付で入れてください')).toBeVisible();
+  await expect(date).toHaveAccessibleDescription(/今日までの日付で入れてください/);
   await date.fill('2026-11-03');
   await button(page, '移す').focus();
   await page.keyboard.press('Enter');
@@ -129,6 +129,7 @@ test('手放したものは、一覧と期限から外れ、検索に印が付�
   await expect(page.getByText('これから切れる保証はありません')).toBeVisible();
   await tab(page, '一覧').click();
   await expect(row(page, '加湿器')).toHaveCount(0);
+  await expect(title(page, 'いま使っているものはありません')).toBeVisible();
   await page.getByRole('link', { name: 'さがす' }).click();
   await page.getByRole('searchbox').fill('加湿');
   await expect(row(page, '加湿器')).toContainText('2026年11月3日に手放した');
@@ -284,6 +285,8 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
   await page.setViewportSize({ width: 320, height: 700 });
   await fits(page);
   await pressReady(page, '移す');
+  // 移し終わる前に、別の画面を開き直さない
+  await expect(page.getByText('「手放したもの」に移しました')).toBeFocused();
   await sent(page);
   await check(['/disposed', '/search', product]);
 });

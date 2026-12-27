@@ -85,7 +85,9 @@ export function ListPane({
           {empty && <ProductPicture name="炊飯器" width={150} />}
           {/* 読み込み終わって「空」に替わっても、見出しは同じものを使い、フォーカスを動かさない */}
           <Heading className={empty ? 'heading' : 'visually-hidden'}>
-            {empty ? (
+            {empty && disposed > 0 ? (
+              'いま使っているものはありません'
+            ) : empty ? (
               <>
                 最近買ったものから
                 <br />
@@ -111,12 +113,14 @@ export function ListPane({
           </>
         ) : (
           <>
-            <Orders
-              order={state.order}
-              onChoose={(order) => {
-                library.arrange(order);
-              }}
-            />
+            {items.length > 0 && (
+              <Orders
+                order={state.order}
+                onChoose={(order) => {
+                  library.arrange(order);
+                }}
+              />
+            )}
             {state.order === 'deadline' ? (
               <Items items={items} selected={selected} delivery={delivery} Link={Link} />
             ) : (

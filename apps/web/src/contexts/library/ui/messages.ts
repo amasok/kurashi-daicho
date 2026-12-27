@@ -120,10 +120,10 @@ export function shorteningText({ note, warranties }: Sized): string {
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
-  if (!note && spare === 0) return '入れた内容を短くしてください。';
-  return note && bytes(note) >= spare
-    ? '「メモ」を短くしてください。'
-    : '「延長保証」を減らしてください。';
+  const long = note ? bytes(note) : 0;
+  // ほかの項目が場所を取っている
+  if (long + spare < 1024) return '入れた内容を短くしてください。';
+  return long >= spare ? '「メモ」を短くしてください。' : '「延長保証」を減らしてください。';
 }
 
 /** 消すときは、空きがあっても断られることがある */

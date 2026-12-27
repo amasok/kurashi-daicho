@@ -24,6 +24,7 @@ export function Dispose({
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
+  const problemId = useId();
   const problemOf = problemTextFor(entry.product);
   return (
     <Confirm
@@ -32,6 +33,7 @@ export function Dispose({
       question="ふだんの一覧と期限から外して、「手放したもの」に移します。いつでも戻せます。"
       answer="移す"
       disabled={disabled}
+      problemId={problemId}
       problemText={(problem) =>
         problem === 'invalid'
           ? '手放した日を、今日までの日付で入れてください。'
@@ -66,6 +68,7 @@ export function Dispose({
           max={today}
           value={date}
           aria-invalid={invalid}
+          aria-describedby={invalid ? problemId : undefined}
           onChange={({ target }) => {
             setDate(target.value);
           }}
@@ -90,7 +93,7 @@ export function TakeBack({
   const [busy, problem, run] = useAction();
   return (
     <div className="stack">
-      <ProblemText problem={problem} />
+      <ProblemText problem={problem} text={problemTextFor(entry.product)} />
       <button
         type="button"
         className="button"

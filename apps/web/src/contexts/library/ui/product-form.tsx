@@ -378,8 +378,9 @@ function Field({
       <input
         {...input}
         id={id}
-        // 前に入れた製品の名前を、ブラウザに覚えさせない
+        // 前に入れた製品の名前を、ブラウザに覚えさせない。綴りの確かめで、外にも送らせない
         autoComplete="off"
+        spellCheck={false}
         aria-invalid={invalid}
         aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`)}
         onChange={({ target }) => {
@@ -407,6 +408,7 @@ function NoteField({ label, name, value, invalid, problemId, onChange }: Omit<Fi
         name={name}
         rows={5}
         autoComplete="off"
+        spellCheck={false}
         value={value}
         aria-invalid={invalid}
         aria-describedby={describedBy(invalid && problemId, `${id}-hint`)}

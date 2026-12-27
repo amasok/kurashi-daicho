@@ -62,7 +62,13 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               delivery={delivery}
               entry={entry}
               writable={writable}
-              restore={() => act(entry, '戻しました', library.restore(entry))}
+              restore={() =>
+                act(
+                  entry,
+                  entry.product.disposedOn ? '「手放したもの」に戻しました' : '戻しました',
+                  library.restore(entry),
+                )
+              }
               purge={() => act(entry, '完全に消しました', library.purge(entry))}
             />
           ))}
