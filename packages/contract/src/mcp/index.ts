@@ -437,7 +437,7 @@ const DEADLINE_CHANGE =
 const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 const RENEW =
-  'renew は deadlineId・dueOn・on・amount・note だけで書き、deadlineId と dueOn はどちらも渡してください';
+  'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
 /** 渡さなかった項目は変えない。`null` は「空にする」 */
