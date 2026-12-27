@@ -1,0 +1,70 @@
+/* 共有の保管庫の画面。はじめの見た目は app/styles.css にある */
+
+/* できることを選ぶ */
+
+.role-choice {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.role-choice legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.role-choice div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.role-choice label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 50px;
+  /* 320 px でも、選ぶ文字を折り返さない */
+  padding: 10px;
+  font-weight: 700;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.role-choice label:has(:checked) {
+  background: var(--marker);
+}
+
+.role-choice label:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.role-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+/* 見出しと、その右の操作 */
+
+.section-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section-head a,
+.text-link {
+  align-self: flex-start;
+  padding: 10px 0;
+  font-weight: 700;
+  color: inherit;
+  text-underline-offset: 4px;
+}

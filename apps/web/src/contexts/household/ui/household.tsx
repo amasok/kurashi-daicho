@@ -4,19 +4,26 @@ import {
   MAX_HOUSEHOLD_MEMBERS,
 } from '@torisetsu/domain/household';
 import { type ReactNode, useEffect } from 'react';
-import type { Household, HouseholdState, Invite, Notice } from '../application/state.ts';
+import type { Household, HouseholdState, Invite, Member, Notice } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { KEY_NOTES, timeText, UNKNOWN_NAME } from './messages.ts';
-import { INVITE_PATH, JOIN_PATH, NEW_PATH } from './navigation.ts';
+import {
+  dateText,
+  KEY_NOTES,
+  PERSONAL_NAME,
+  ROLE_NAMES,
+  timeText,
+  UNKNOWN_NAME,
+  vaultTitle,
+} from './messages.ts';
+import { vaultPath } from './navigation.ts';
 import { BackBar, ConfirmButton, Heading, Icon, ProblemText } from './parts.tsx';
 
 const DONE = {
-  create: '家族を作りました。「家族に招く」から、ほかの人を招けます。',
-  join: '参加を申し込みました。管理者が認めると、家族のものが見えます。',
+  create: '保管庫を作りました。「人を招く」から、ほかの人を招けます。',
   approve: '参加を認めました。',
 };
 
-/** 一覧などの上に出す、してほしいこと */
+/** 一覧などの上に出す、してほしいこと。いちばん先にしてほしい 1 つだけを出す */
 export function HouseholdBar({
   state: { list },
   hidden,
@@ -24,190 +31,195 @@ export function HouseholdBar({
 }: {
   state: HouseholdState;
   hidden: boolean;
-  action: (text: string) => ReactNode;
+  /** 保管庫の画面へのリンク */
+  action: (path: string, text: string) => ReactNode;
 }) {
-  const household = typeof list === 'object' ? list.household : null;
-  const isAsked = household?.invites.some(({ requestedAt }) => requestedAt !== null) ?? false;
-  const text =
-    household?.keys === 'locked'
-      ? '家族の鍵を開くと、家族のものが見えます'
-      : household && household.keys !== 'open'
-        ? '家族の鍵を確かめられません'
-        : isAsked
-          ? '参加の申し込みがあります'
-          : null;
+  const households = typeof list === 'object' ? list.households : [];
+  const locked = households.find(({ keys }) => keys === 'locked');
+  const doubted = households.find(({ keys }) => keys !== 'open');
+  const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
+  const shown = locked ?? doubted ?? asked;
+  const text = locked
+    ? '共有の保管庫の鍵を開くと、中のものが見えます'
+    : doubted
+      ? `${vaultTitle(doubted)}の鍵を確かめられません`
+      : asked && `${vaultTitle(asked)}に、参加の申し込みがあります`;
   return (
     <div role="status">
-      {!hidden && text && (
+      {!hidden && shown && (
         <div className="connection">
           <p>{text}</p>
-          {action('見る')}
+          {action(vaultPath(shown.id), '見る')}
         </div>
       )}
     </div>
   );
 }
 
-/** 設定の「家族」 */
-export function HouseholdScreen({
-  goTo,
-  ...props
-}: ScreenProps & { goTo: (path: string) => void }) {
-  const { households, state, blocked, onBack } = props;
-  const { list, done, problem } = state;
-  const known = typeof list === 'object' ? list : null;
-  const household = known?.household ?? null;
-  const go = (path: string) => () => {
-    if (blocked) return;
-    households.dismiss();
-    goTo(path);
-  };
+/** 自分だけの保管庫 */
+export function PersonalScreen({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
     <>
-      <BackBar title={<Heading>家族</Heading>} onBack={onBack} />
+      <BackBar title={<Heading>{vaultTitle({ name: PERSONAL_NAME })}</Heading>} onBack={onBack} />
       <main className="column screen">
-        <div role="status">{done && <p className="note">{DONE[done]}</p>}</div>
-        {blocked && <p className="note">{blocked}</p>}
-        <ProblemText problem={problem} />
-        {household ? (
-          <Joined {...props} household={household} />
-        ) : known && done !== 'create' ? (
-          <>
-            {known.waiting ? (
-              done !== 'join' && (
-                <p className="note">
-                  参加を申し込んでいます。管理者が認めると、家族のものが見えます。長く待つときは、管理者に確かめてください。
-                </p>
-              )
-            ) : (
-              <p className="text">
-                家族を作って招くと、製品や説明書を一緒に見たり、直したりできます。
-              </p>
-            )}
-            {known.enabled && (
-              <div className="stack">
-                {/* 断られたことは分からないので、待っている間も、ほかの道を選べるようにする */}
-                <button
-                  type="button"
-                  className={known.waiting ? 'button' : 'button button-main'}
-                  aria-disabled={blocked !== null}
-                  onClick={go(NEW_PATH)}
-                >
-                  <Icon name="add" />
-                  家族を作る
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  aria-disabled={blocked !== null}
-                  onClick={go(JOIN_PATH)}
-                >
-                  招待のリンクを貼る
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          !blocked && (
-            <p className="text">
-              {list === 'failed' ? 'いまは確かめられません。' : '確かめています。'}
-            </p>
-          )
-        )}
-        {known?.enabled && household && canInHousehold(household.role, 'invite') && (
-          <InviteButton
-            household={household}
-            disabled={blocked !== null}
-            onInvite={go(INVITE_PATH)}
-          />
-        )}
+        <p className="note">
+          あなただけが見られます。ほかの人は招けません。一緒に使うものは、共有の保管庫に入れます。
+        </p>
+        {children}
       </main>
     </>
   );
 }
 
-function Joined({
-  households,
+/** まだ聞けていないか、入っていない保管庫 */
+export function MissingScreen({
+  state,
   blocked,
-  busy,
-  onSubmit,
+  onBack,
+  isWaiting,
+}: ScreenProps & { isWaiting: boolean }) {
+  return (
+    <>
+      <BackBar title={<Heading>保管庫</Heading>} onBack={onBack} />
+      <main className="column screen">
+        <p role="status" className={blocked && isWaiting ? 'note' : 'text'}>
+          {!isWaiting
+            ? 'この保管庫は見つかりません。入っている保管庫は、設定に並んでいます。'
+            : (blocked ??
+              (state.list === 'failed' ? 'いまは確かめられません。' : '確かめています。'))}
+        </p>
+      </main>
+    </>
+  );
+}
+
+/** 共有の保管庫。人と、できることと、入っているもの */
+export function HouseholdScreen({
   household,
-}: ScreenProps & { household: Household }) {
-  const { name, keys, members, invites, notices, role } = household;
+  canInvite,
+  onInvite,
+  children,
+  ...props
+}: ScreenProps & {
+  household: Household;
+  canInvite: boolean;
+  onInvite: () => void;
+  /** 入っているもの */
+  children: ReactNode;
+}) {
+  const { households, state, blocked, busy, onBack, onSubmit } = props;
+  const { done, problem, notices } = state;
+  const { id, keys, members, invites, role } = household;
+  useEffect(() => {
+    households.watch(id);
+    return () => {
+      households.watch(null);
+    };
+  }, [households, id]);
   const submit = (change: Parameters<typeof onSubmit>[0]) => () => {
     if (busy || blocked) return;
     households.prepare({});
     onSubmit(change);
   };
-  const canApprove = canInHousehold(role, 'approve');
   return (
     <>
-      {keys !== 'open' && (
-        <div className="note stack">
-          <p>{KEY_NOTES[keys]}</p>
-          {keys === 'locked' && (
-            <button
-              type="button"
-              className="button button-main"
-              aria-disabled={busy || blocked !== null}
-              onClick={submit({ kind: 'open' })}
-            >
-              家族の鍵を開く
-            </button>
+      <BackBar title={<Heading>{vaultTitle(household)}</Heading>} onBack={onBack} />
+      <main className="column screen">
+        <div role="status">
+          {done?.household === id && done.kind !== 'join' && (
+            <p className="note">{DONE[done.kind]}</p>
           )}
         </div>
-      )}
-      {canApprove &&
-        invites.map(
-          ({ id, requestedAt }) =>
-            requestedAt !== null && (
-              <section key={id} className="caution">
-                <h2 className="subheading">参加の申し込みがあります</h2>
-                <p>{timeText(requestedAt)} に届きました。だれかを確かめてから、認めてください。</p>
-                <button
-                  type="button"
-                  className="button"
-                  aria-disabled={busy || blocked !== null}
-                  onClick={submit({ kind: 'review', inviteId: id })}
-                >
-                  申し込みを見る
-                </button>
-              </section>
-            ),
+        {blocked && <p className="note">{blocked}</p>}
+        <ProblemText problem={problem} />
+        {keys !== 'open' && (
+          <div className="note stack">
+            <p>{KEY_NOTES[keys]}</p>
+            {keys === 'locked' && (
+              <button
+                type="button"
+                className="button button-main"
+                aria-disabled={busy || blocked !== null}
+                onClick={submit({ kind: 'open' })}
+              >
+                共有の保管庫を開く
+              </button>
+            )}
+          </div>
         )}
-      <section>
-        <h2 className="subheading">
-          {name ?? (keys === 'locked' ? 'メンバー' : '名前を開けない家族')}
-        </h2>
-        <ul className="rows">
-          {members.map((member) => (
-            <li key={member.accountId}>
-              <div>
-                <strong>{member.name ?? UNKNOWN_NAME}</strong>
-                <span>
-                  {[member.role === 'manager' && '管理者', member.isSelf && 'あなた']
-                    .filter(Boolean)
-                    .join('、') || 'メンバー'}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {canInHousehold(role, 'invite') && invites.length > 0 && (
-        <Invites households={households} invites={invites} disabled={blocked !== null} />
-      )}
-      <Notices households={households} notices={notices} />
+        {canInHousehold(role, 'approve') &&
+          invites.map(
+            (invite) =>
+              invite.requestedAt !== null && (
+                <section key={invite.id} className="caution">
+                  <h2 className="subheading">参加の申し込みがあります</h2>
+                  <p>
+                    {timeText(invite.requestedAt)}{' '}
+                    に届きました。だれかを確かめてから、認めてください。
+                  </p>
+                  <button
+                    type="button"
+                    className="button"
+                    aria-disabled={busy || blocked !== null}
+                    onClick={submit({ kind: 'review', household: id, inviteId: invite.id })}
+                  >
+                    申し込みを見る
+                  </button>
+                </section>
+              ),
+          )}
+        {/* 鍵を開くまでは、名前が分からない */}
+        {keys !== 'locked' && (
+          <section>
+            <h2 className="subheading">見られる人</h2>
+            <ul className="rows">
+              {members.map((member) => (
+                <li key={member.accountId}>
+                  <div>
+                    <strong>
+                      {member.name ?? UNKNOWN_NAME}
+                      {member.isSelf && '（あなた）'}
+                    </strong>
+                    <span>
+                      {ROLE_NAMES[member.role]}
+                      {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {canInvite && (
+          <InviteButton household={household} disabled={blocked !== null} onInvite={onInvite} />
+        )}
+        {canInHousehold(role, 'invite') && invites.length > 0 && (
+          <Invites
+            households={households}
+            household={id}
+            invites={invites}
+            disabled={blocked !== null}
+          />
+        )}
+        {children}
+        {notices?.household === id && <Notices households={households} notices={notices.found} />}
+      </main>
     </>
   );
 }
 
+/** 同じ名前の人がいると、だれのことか分からない */
+const isNameShared = ({ accountId, name }: Member, members: readonly Member[]): boolean =>
+  members.some((other) => other.accountId !== accountId && other.name === name);
+
 function Invites({
   households,
+  household,
   invites,
   disabled,
 }: {
   households: ScreenProps['households'];
+  household: string;
   invites: readonly Invite[];
   disabled: boolean;
 }) {
@@ -215,13 +227,14 @@ function Invites({
     <section>
       <h2 className="subheading">招待</h2>
       <ul className="agents">
-        {invites.map(({ id, expiresAt, requestedAt }) => (
+        {invites.map(({ id, role, expiresAt, requestedAt }) => (
           <li key={id}>
             <p>
               <strong>
                 {requestedAt === null ? 'まだ使われていません' : '申し込みがあります'}
               </strong>
             </p>
+            <p>できること：{ROLE_NAMES[role]}</p>
             <p>期限：{timeText(expiresAt)}</p>
             <ConfirmButton
               label="取り消す"
@@ -229,7 +242,7 @@ function Invites({
               question="このリンクは、すぐに使えなくなります。"
               confirm="取り消す"
               disabled={disabled}
-              action={() => households.cancel(id)}
+              action={() => households.cancel(household, id)}
             />
           </li>
         ))}
@@ -281,7 +294,9 @@ function InviteButton({
 }) {
   if (keys !== 'open') return null;
   if (members.length >= MAX_HOUSEHOLD_MEMBERS) {
-    return <p className="text">家族は {MAX_HOUSEHOLD_MEMBERS} 人までなので、もう招けません。</p>;
+    return (
+      <p className="text">1 つの保管庫は {MAX_HOUSEHOLD_MEMBERS} 人までなので、もう招けません。</p>
+    );
   }
   if (invites.length >= MAX_HOUSEHOLD_INVITES) {
     return (
@@ -294,12 +309,14 @@ function InviteButton({
   return (
     <button
       type="button"
-      className="button button-main push-down"
+      className="button button-main"
       aria-disabled={disabled}
-      onClick={onInvite}
+      onClick={() => {
+        if (!disabled) onInvite();
+      }}
     >
-      <Icon name="invite" />
-      家族に招く
+      <Icon name="add" />
+      人を招く
     </button>
   );
 }

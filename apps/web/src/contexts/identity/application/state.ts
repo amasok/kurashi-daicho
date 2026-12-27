@@ -24,8 +24,8 @@ export interface OpenedAccount {
   readonly deviceId: string | null;
   /** 自分だけの保管庫 */
   readonly vaults: readonly OpenedVault[];
-  /** 家族に入っているか、参加を申し込んでいて、この端末で鍵を開いたことがあれば */
-  readonly household?: HouseholdKeys;
+  /** 共有の保管庫のうち、この端末で鍵を開いたことがあるか、参加を申し込んだもの */
+  readonly households?: readonly HouseholdKeys[];
 }
 
 /**
@@ -73,7 +73,7 @@ export type KeyChange =
   | { readonly kind: 'withdraw'; readonly unsent: readonly string[] }
   /** AI のエージェントに渡す文字列を作る */
   | { readonly kind: 'connect-agent'; readonly agent: NewAgent }
-  /** 家族を作る、招く、参加する、など */
+  /** 共有の保管庫を作る、招く、参加する、など */
   | { readonly kind: 'household'; readonly change: HouseholdChange };
 
 /** 設定に戻ったときに伝えること */
@@ -284,11 +284,11 @@ export function problemOf(error: unknown): Problem {
 }
 
 export function openView(
-  { accountId, deviceId, vaults, household }: OpenedAccount,
+  { accountId, deviceId, vaults, households }: OpenedAccount,
   connection: Connection,
   standing: AccountStanding | null = null,
 ): View {
-  const account = { accountId, deviceId, vaults, ...(household && { household }) };
+  const account = { accountId, deviceId, vaults, ...(households && { households }) };
   return { screen: 'open', account, connection, standing };
 }
 

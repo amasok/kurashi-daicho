@@ -20,8 +20,8 @@ const notesKey = (from = 0) => notesKeyFromAccountKey(sequence(32, from) as Acco
 describe('控え', () => {
   it.each<[string, HouseholdNotes]>([
     ['メンバー', { managers: [{ ...first, term: 1 }] }],
-    ['管理者', { managers: [{ ...first, term: 1 }], members: [second] }],
-    ['1 人だけの家族の管理者', { managers: [{ ...first, term: 1 }], members: [] }],
+    ['オーナー', { managers: [{ ...first, term: 1 }], members: [second] }],
+    ['1 人だけの共有の保管庫のオーナー', { managers: [{ ...first, term: 1 }], members: [] }],
     [
       '引き継いで、また前の人に引き継いだ後',
       {
@@ -38,9 +38,9 @@ describe('控え', () => {
   });
 
   it.each<[string, HouseholdNotes]>([
-    ['管理者がいない', { managers: [] }],
+    ['オーナーがいない', { managers: [] }],
     [
-      'いまの管理者が 2 人いる',
+      'いまのオーナーが 2 人いる',
       {
         managers: [
           { ...first, term: 1 },
@@ -48,7 +48,7 @@ describe('控え', () => {
         ],
       },
     ],
-    ['いまの管理者がいない', { managers: [{ ...first, term: 1, lastKeyVersion: 1 }] }],
+    ['いまのオーナーがいない', { managers: [{ ...first, term: 1, lastKeyVersion: 1 }] }],
     [
       '代が進まない',
       {

@@ -1,5 +1,4 @@
 import {
-  type AccountKey,
   deriveInviteLookup,
   generateInviteSecret,
   generateVaultKey,
@@ -8,7 +7,6 @@ import {
   inviteKeyFromSecret,
   type InviteSecret,
   memberKeyFor,
-  notesKeyFromAccountKey,
   openInvite,
   openInviteSecret,
   openRequest,
@@ -16,17 +14,15 @@ import {
   sealInviteSecret,
   sealNotes,
   sealRequest,
-  wrappingKeyFromAccountKey,
   wrapSecret,
 } from '@torisetsu/crypto';
-import { shownHouseholdName } from '@torisetsu/domain/household';
+import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import type { HouseholdKeys } from '../../vault/index.ts';
-import { type OpenedKeys, ownKeyPair, wrapContext } from './keys.ts';
+import { type OpenedKeys, type OwnKeys, wrapContext } from './keys.ts';
 import { openName, sealJoined, sealName } from './names.ts';
 import {
   type Approval,
   type FoundInvite,
-  type HouseholdApi,
   HouseholdError,
   type NewHousehold,
   type NewInvite,
@@ -37,20 +33,16 @@ import {
 
 const FIRST = 1;
 
-/** 家族を作る要求と、作れたら端末に置く鍵 */
+/** 保管庫を作る要求と、作れたら端末に置く鍵 */
 export async function newHousehold(
-  api: HouseholdApi,
-  accountId: string,
-  accountKey: AccountKey,
+  { accountId, exchange, stored: keyPair, notesKey, wrappingKey }: OwnKeys,
   { name, memberName }: { readonly name: string; readonly memberName: string },
 ): Promise<{ readonly request: NewHousehold; readonly keys: HouseholdKeys }> {
   const id = crypto.randomUUID();
-  const { exchange, stored: keyPair } = await ownKeyPair(api, accountId, accountKey);
   const manager = { account: accountId, publicKey: exchange.publicKey, term: FIRST };
   const vaultKey = generateVaultKey();
   try {
     const vault = { id, keyVersion: FIRST, key: await importVaultKey(vaultKey) };
-    const wrappingKey = await wrappingKeyFromAccountKey(accountKey);
     const notesContext = { vault: id, account: accountId, version: FIRST };
     const request = {
       id,
@@ -58,7 +50,7 @@ export async function newHousehold(
       keyPair,
       name: await sealName(vault, 'household', id, FIRST, name),
       memberName: await sealName(vault, 'household-member', accountId, FIRST, memberName),
-      notes: await sealNotes(await notesKeyFromAccountKey(accountKey), notesContext, {
+      notes: await sealNotes(notesKey, notesContext, {
         managers: [manager],
         members: [],
       }),
@@ -71,15 +63,16 @@ export async function newHousehold(
 
 /** 招く要求と、リンクに入れる秘密。秘密は、呼び出し側が消す */
 export async function newInvite(
-  accountId: string,
+  { accountId, exchange, notesKey }: OwnKeys,
   found: StoredHousehold,
-  { keys, notes, notesKey }: OpenedKeys,
+  { keys, notes }: OpenedKeys,
+  role: MemberRole,
 ): Promise<{ readonly request: NewInvite; readonly secret: InviteSecret }> {
   const { id: vault, keyVersion } = found;
-  const own = found.members.find((member) => member.accountId === accountId);
+  const self = found.members.find((member) => member.accountId === accountId);
   const manager = notes.managers.at(-1);
   const household = await openName(keys.vault, 'household', vault, found.name);
-  const name = own && (await openName(keys.vault, 'household-member', accountId, own.name));
+  const name = self && (await openName(keys.vault, 'household-member', accountId, self.name));
   if (household === null || !name || manager?.account !== accountId) {
     throw new HouseholdError('unverified');
   }
@@ -91,10 +84,11 @@ export async function newInvite(
     // サーバーが返した公開鍵ではなく、いま開いた自分の鍵の組のものを伝える
     manager: {
       account: accountId,
-      publicKey: keys.exchange.publicKey,
+      publicKey: exchange.publicKey,
       name,
       term: manager.term,
     },
+    role,
   };
   const request = {
     id,
@@ -102,24 +96,30 @@ export async function newInvite(
     lookup: await deriveInviteLookup(secret),
     content: await sealInvite(await inviteKeyFromSecret(secret), context, contents),
     secret: await sealInviteSecret(notesKey, context, secret),
+    role,
   };
   return { request, secret };
 }
 
-/** 招待の中身を開く。サーバーが替えていれば失敗する */
+/**
+ * 招待の中身を開き、サーバーの言うオーナーと権限が、中身と同じかを確かめる。違うか、権限がなければ失敗する。
+ * ほかの人の ID を名乗る招待で参加すると、本人を後から確かめられなくなるため
+ */
 export async function openFoundInvite(
   secret: InviteSecret,
-  { id, householdId, keyVersion, content }: FoundInvite,
+  { id, householdId, managerId, role, keyVersion, content }: FoundInvite,
 ): Promise<HouseholdInvite> {
   const context = { vault: householdId, keyVersion, invite: id };
-  return openInvite(await inviteKeyFromSecret(secret), context, content);
+  const contents = await openInvite(await inviteKeyFromSecret(secret), context, content);
+  if (contents.role !== role || contents.manager.account !== managerId) {
+    throw new HouseholdError('unverified');
+  }
+  return contents;
 }
 
-/** 申し込む要求と、申し込めたら端末に置く鍵。認められたら、聞かずに家族の鍵を受け取れる */
+/** 申し込む要求と、申し込めたら端末に置く鍵。認められたら、聞かずに保管庫の鍵を受け取れる */
 export async function newRequest(
-  api: HouseholdApi,
-  accountId: string,
-  accountKey: AccountKey,
+  { accountId, exchange, stored: keyPair, notesKey }: OwnKeys,
   {
     secret,
     invite,
@@ -133,7 +133,6 @@ export async function newRequest(
   },
 ): Promise<{ readonly request: NewRequest; readonly keys: HouseholdKeys }> {
   const { id, householdId: vault, keyVersion, expiresAt } = invite;
-  const { exchange, stored: keyPair } = await ownKeyPair(api, accountId, accountKey);
   const { account, publicKey, term } = contents.manager;
   const manager = { account, publicKey, term };
   const version = invite.notesVersion + 1;
@@ -148,7 +147,7 @@ export async function newRequest(
     notes: {
       version,
       content: await sealNotes(
-        await notesKeyFromAccountKey(accountKey),
+        notesKey,
         { vault, account: accountId, version },
         { managers: [manager] },
       ),
@@ -165,18 +164,18 @@ export async function newRequest(
  * @returns 申し込みが、この招待のリンクを持つ人のものと確かめられなければ null
  */
 export async function newApproval(
-  ownId: string,
+  { accountId: ownId, exchange, notesKey }: OwnKeys,
   found: StoredHousehold,
   invite: StoredInvite,
   request: NonNullable<StoredInvite['request']>,
-  { keys, vaultKey, notes, notesKey }: OpenedKeys,
+  { keys, vaultKey, notes }: OpenedKeys,
 ): Promise<{ readonly name: string; readonly approval: Approval } | null> {
   const { id: vault, keyVersion } = found;
   const context = { vault, keyVersion: invite.keyVersion, invite: invite.id };
   const asked = await openAsked(context, invite, request, notesKey);
   const name = asked && shownHouseholdName(asked.name);
   const { accountId } = request;
-  if (!name || asked.account !== accountId) return null;
+  if (!name || asked.account !== accountId || accountId === ownId) return null;
   const { publicKey } = asked;
   const { managers, members = [] } = notes;
   // 鍵の組は替えない。前に確かめた人と公開鍵が違えば、同じ人ではない
@@ -187,7 +186,7 @@ export async function newApproval(
   const nameVersion = request.nameVersion + 1;
   const eventId = crypto.randomUUID();
   // 形は合っていても、曲線の上にない公開鍵では作れない
-  const memberKey = await memberKeyFor(keys.exchange, publicKey).catch(() => null);
+  const memberKey = await memberKeyFor(exchange, publicKey).catch(() => null);
   if (!memberKey) return null;
   return {
     name,
@@ -216,7 +215,7 @@ async function openAsked(
   context: { readonly vault: string; readonly keyVersion: number; readonly invite: string },
   invite: StoredInvite,
   { content }: NonNullable<StoredInvite['request']>,
-  notesKey: OpenedKeys['notesKey'],
+  notesKey: OwnKeys['notesKey'],
 ) {
   let secret: InviteSecret | undefined;
   try {

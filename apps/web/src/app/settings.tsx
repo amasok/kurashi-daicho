@@ -3,9 +3,7 @@ import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
 import type { HouseholdState } from '../contexts/household/index.ts';
-import { showsHousehold } from '../contexts/household/ui/household-screens.tsx';
-import { householdText } from '../contexts/household/ui/messages.ts';
-import { HOUSEHOLD_PATH } from '../contexts/household/ui/navigation.ts';
+import { showsVaults } from '../contexts/household/ui/household-screens.tsx';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
@@ -16,6 +14,7 @@ import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/n
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
 import { Link } from './link.tsx';
 import { SignOut } from './sign-out.tsx';
+import { VaultsSection } from './vaults.tsx';
 
 const LOGIN: Record<Connection, string> = {
   checking: '確かめています',
@@ -59,6 +58,9 @@ export function Settings({
   return (
     <main className="column screen">
       <Heading>設定</Heading>
+      {showsVaults(household, (account.households ?? []).length > 0) && (
+        <VaultsSection state={household} personalId={account.vaults[0]?.id} online={online} />
+      )}
       <ul className="rows">
         <li>
           <Link to="/settings/security">
@@ -74,18 +76,6 @@ export function Settings({
             <Icon name="forward" size={20} />
           </Link>
         </li>
-        {showsHousehold(household, account.household !== undefined) && (
-          <li>
-            <Link to={HOUSEHOLD_PATH}>
-              <Icon name="household" />
-              <div>
-                <strong>家族</strong>
-                <span>{householdText(household)}</span>
-              </div>
-              <Icon name="forward" size={20} />
-            </Link>
-          </li>
-        )}
         {showsAgents(agents, online) && (
           <li>
             <Link to={AGENTS_PATH}>

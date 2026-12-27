@@ -116,7 +116,6 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     '/api/identity/passkeys/login/challenges',
     // 招待のリンクを持つ人なら、だれでも書ける。1 日の数は、共有の保管庫の操作の重さで数える
     '/api/shared/invites/:invite/request',
-    '/api/household/invites/:invite/request',
   ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }

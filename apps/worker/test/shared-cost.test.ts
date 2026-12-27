@@ -2,36 +2,38 @@
 // tools/deploy/config.test.ts が、重さ 1 につき 10 行で、1 日の上限を掛けて確かめる。増えたら、重さと文書を直す
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
+import { deleteExpiredHouseholdRows } from '../src/contexts/household/infrastructure/cleanup.ts';
 import { count } from './support/client.ts';
 import { meteredD1 } from './support/metered.ts';
-import { invitesOf, setUpShared, SHARED } from './support/shared.ts';
+import { DAY } from './support/reset.ts';
+import { invitesOf, setUp, SHARED } from './support/household.ts';
 
-async function setUp(people: number) {
+async function metered(people: number) {
   const { DB, written, read } = meteredD1(env.DB);
-  const { owner, guest, others } = await setUpShared(people, { DB });
+  const { server, owner, guest, others } = await setUp(people, { DB });
   const rowsOf = async (action: () => Promise<Response>, status = 204) => {
     const before = written();
     expect((await action()).status).toBe(status);
     return written() - before;
   };
-  return { owner, guest, others, rowsOf, read };
+  return { server, owner, guest, others, rowsOf, read, written };
 }
 
 it('作る・招く・申し込む・認める・包み直すの行は、数えた重さに収まる', async () => {
-  const { owner, guest, others, rowsOf } = await setUp(3);
+  const { server, owner, guest, others, rowsOf, written } = await metered(3);
   // 重さの行がもうある、2 回目以降で数える
   await others[0]?.create();
   const household = await owner.newHousehold();
   const created = await rowsOf(() => owner.browser.post(SHARED, household));
   owner.vault = household.id;
-  const invite = await owner.newSharedInvite();
+  const invite = await owner.newInvite();
   const invited = await rowsOf(() => owner.sendInvite(invite));
   const { body } = await guest.newRequest(invite);
   const requested = await rowsOf(() => guest.request(invite, body));
   const approval = await owner.newApproval(invite.id);
   const approved = await rowsOf(() => owner.sendApproval(invite.id, approval));
   guest.vault = owner.vault;
-  const rewrap = await guest.newSharedRewrap();
+  const rewrap = await guest.newRewrap();
   const rewrapped = await rowsOf(() => guest.rewrap(rewrap));
   expect({ created, invited, requested, approved, rewrapped }).toEqual({
     created: 7,
@@ -41,7 +43,7 @@ it('作る・招く・申し込む・認める・包み直すの行は、数え�
     rewrapped: 3,
   });
 
-  const spare = await owner.inviteAs();
+  const spare = await owner.invite();
   const refusals = [
     await rowsOf(() => owner.sendApproval(invite.id, approval)),
     await rowsOf(() => guest.rewrap(rewrap)),
@@ -53,10 +55,16 @@ it('作る・招く・申し込む・認める・包み直すの行は、数え�
   // 取り消しても、台帳の行は残る
   expect(await rowsOf(() => owner.cancel(spare))).toBe(1);
   expect(await count('household_invite_lookups')).toBe(2);
+
+  // 後で消えるのは、切れた招待と、30 日たった知らせと、前の日の重さ。1 つにつき 1 行
+  await owner.invite();
+  const before = written();
+  await deleteExpiredHouseholdRows(server.env.DB, server.time + 30 * DAY);
+  expect(written() - before).toBe(3);
 });
 
 it('8 人の保管庫 20 個に入っている人が開いても、1 つの要求で、読む行は 1,000 行まで', async () => {
-  const { owner, read } = await setUp(2);
+  const { owner, read } = await metered(2);
   await env.DB.batch(
     Array.from({ length: 20 }, (_, index) => [crypto.randomUUID(), index] as const).flatMap(
       ([id, index]) => [

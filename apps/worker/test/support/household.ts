@@ -1,14 +1,16 @@
-// 家族の API のテストの道具。端末の代わりに、本物の鍵で暗号化して送る。名前は架空のもの
+// 共有の保管庫の API のテストの道具。端末の代わりに、本物の鍵で暗号化して送る。名前は架空のもの
 import {
   type ApproveRequest,
   type CreateHouseholdRequest,
-  type CreateInviteRequest,
-  type HouseholdResponse,
-  householdResponseSchema,
+  type CreateSharedInviteRequest,
   keyPairResponseSchema,
-  type OpenInviteResponse,
-  openInviteResponseSchema,
+  type OpenSharedInviteResponse,
+  openSharedInviteResponseSchema,
   type RequestToJoinRequest,
+  type RewrapSharedRequest,
+  sharedEventsResponseSchema,
+  type SharedResponse,
+  sharedResponseSchema,
 } from '@torisetsu/contract/household';
 import {
   createExchangeKeyPair,
@@ -38,24 +40,25 @@ import {
   toExchangePublicKey,
   unwrapSecret,
   type VaultKey,
-  wrappingKeyFromAccountKey,
+  sharedWrappingKeyFromAccountKey,
   wrapSecret,
 } from '@torisetsu/crypto';
+import type { MemberRole } from '@torisetsu/domain/household';
 import { expect } from 'vitest';
 import {
   type Account,
   base64Url,
   Browser,
   bytesOf,
-  type captureMail,
+  captureMail,
   ORIGIN,
   register,
   Server,
 } from './client.ts';
 
-export const HOUSEHOLD = '/api/household';
-export const INVITES = `${HOUSEHOLD}/invites`;
-export const OPEN = `${INVITES}/open`;
+export const SHARED = '/api/shared';
+export const OPEN = `${SHARED}/invites/open`;
+export const invitesOf = (vault: string) => `${SHARED}/${vault}/invites`;
 export const HOME = '架空の一家';
 
 export const emailOf = (number: number) => `person${String(number)}@example.com`;
@@ -72,17 +75,8 @@ export interface MadeInvite {
   readonly id: string;
   readonly secret: InviteSecret;
   readonly lookup: string;
-  readonly body: CreateInviteRequest;
-}
-
-type Stored = NonNullable<HouseholdResponse['household']>;
-
-/** `/api/household` と `/api/shared` の応答の、同じところ */
-export interface HouseholdState extends Pick<Stored, 'id' | 'keyVersion' | 'notes' | 'invites'> {
-  readonly keyWrap: {
-    readonly kind: 'account' | 'shared' | 'member';
-    readonly wrap: string;
-  } | null;
+  readonly vault: string;
+  readonly body: CreateSharedInviteRequest;
 }
 
 /** 1 人の端末 */
@@ -91,6 +85,8 @@ export class Person {
   readonly account: Account;
   name: string;
   readonly id: string;
+  /** いま使っている保管庫。作るか、認められると替わる */
+  vault = '';
 
   constructor(browser: Browser, account: Account, name: string) {
     this.browser = browser;
@@ -124,22 +120,22 @@ export class Person {
     });
   }
 
-  async view(since?: number): Promise<HouseholdResponse> {
-    const query = since === undefined ? '' : `?since=${String(since)}`;
-    const response = await this.browser.get(`${HOUSEHOLD}${query}`);
+  async list(): Promise<SharedResponse> {
+    const response = await this.browser.get(SHARED);
     expect(response.status).toBe(200);
-    return householdResponseSchema.parse(await response.json());
+    return sharedResponseSchema.parse(await response.json());
   }
 
-  async household() {
-    const { household } = await this.view();
-    if (!household) throw new Error('not in a household');
-    return household;
+  async shared(vault = this.vault) {
+    const found = (await this.list()).households.find(({ id }) => id === vault);
+    if (!found) throw new Error('not in the vault');
+    return found;
   }
 
-  /** 鍵を開くのに使う、いまの様子 */
-  protected state(): Promise<HouseholdState> {
-    return this.household();
+  async events(since = 0, vault = this.vault) {
+    const response = await this.browser.get(`${SHARED}/${vault}/events?since=${String(since)}`);
+    expect(response.status).toBe(200);
+    return sharedEventsResponseSchema.parse(await response.json()).events;
   }
 
   /** 鍵の組。まだなければ作る。送るのは、作った後の要求 */
@@ -161,22 +157,18 @@ export class Person {
     };
   }
 
-  protected async sealNotes(
-    vault: string,
-    version: number,
-    notes: HouseholdNotes,
-  ): Promise<string> {
+  async sealNotes(vault: string, version: number, notes: HouseholdNotes): Promise<string> {
     const key = await notesKeyFromAccountKey(this.account.accountKey);
     return base64Url(await sealNotes(key, { vault, account: this.id, version }, notes));
   }
 
-  protected async ownWrap(vault: string, vaultKey: VaultKey): Promise<string> {
-    const key = await wrappingKeyFromAccountKey(this.account.accountKey);
+  async ownWrap(vault: string, vaultKey: VaultKey): Promise<string> {
+    const key = await sharedWrappingKeyFromAccountKey(this.account.accountKey);
     const context = { account: this.id, target: vault, version: 1 };
     return base64Url(await wrapSecret(key, context, vaultKey));
   }
 
-  /** 家族を作る要求 */
+  /** 共有の保管庫を作る要求 */
   async newHousehold(): Promise<CreateHouseholdRequest> {
     const [id, vaultKey] = [crypto.randomUUID(), generateVaultKey()];
     const { own, body: keyPair } = await this.keyPair();
@@ -194,18 +186,23 @@ export class Person {
 
   async create(): Promise<CreateHouseholdRequest> {
     const body = await this.newHousehold();
-    expect((await this.browser.post(HOUSEHOLD, body)).status).toBe(204);
+    expect((await this.browser.post(SHARED, body)).status).toBe(204);
+    this.vault = body.id;
     return body;
   }
 
-  /** いま持っている包みから、家族の VK を開く。管理者からの包みは、控えの公開鍵で確かめる */
+  /** いま持っている包みから、共有の VK を開く。オーナーからの包みは、控えの公開鍵で確かめる */
   async vaultKey(): Promise<VaultKey> {
-    const { id, keyVersion, keyWrap } = await this.state();
+    const { id, keyVersion, keyWrap } = await this.shared();
     const context = { account: this.id, target: id, version: keyVersion };
     if (!keyWrap) throw new Error('no wrap');
     const wrap = bytesOf(keyWrap.wrap);
     if (keyWrap.kind !== 'member') {
-      return unwrapSecret(await wrappingKeyFromAccountKey(this.account.accountKey), context, wrap);
+      return unwrapSecret(
+        await sharedWrappingKeyFromAccountKey(this.account.accountKey),
+        context,
+        wrap,
+      );
     }
     const manager = (await this.notes()).managers.at(-1);
     if (!manager) throw new Error('no manager');
@@ -214,15 +211,15 @@ export class Person {
   }
 
   async notes(): Promise<HouseholdNotes> {
-    const { id, notes } = await this.state();
+    const { id, notes } = await this.shared();
     const key = await notesKeyFromAccountKey(this.account.accountKey);
     const context = { vault: id, account: this.id, version: notes.version };
     return openNotes(key, context, bytesOf(notes.content));
   }
 
   /** 招く要求 */
-  async newInvite(): Promise<MadeInvite> {
-    const { id: vault, keyVersion } = await this.state();
+  async newInvite(role: MemberRole = 'edit'): Promise<MadeInvite> {
+    const { id: vault, keyVersion } = await this.shared();
     const [id, secret] = [crypto.randomUUID(), generateInviteSecret()];
     const { own } = await this.keyPair();
     const manager = { account: this.id, publicKey: own.publicKey, name: this.name, term: 1 };
@@ -233,6 +230,7 @@ export class Person {
       id,
       secret,
       lookup,
+      vault,
       body: {
         authKey: this.authKey,
         id,
@@ -242,32 +240,42 @@ export class Person {
           await sealInvite(await inviteKeyFromSecret(secret), context, {
             household: HOME,
             manager,
+            role,
           }),
         ),
         secret: base64Url(await sealInviteSecret(notesKey, { vault, invite: id }, secret)),
+        role,
       },
     };
   }
 
-  async invite(): Promise<MadeInvite> {
-    const made = await this.newInvite();
-    expect((await this.browser.post(INVITES, made.body)).status).toBe(204);
+  sendInvite({ vault, body }: MadeInvite) {
+    return this.browser.post(invitesOf(vault), body);
+  }
+
+  async invite(role: MemberRole = 'edit'): Promise<MadeInvite> {
+    const made = await this.newInvite(role);
+    expect((await this.sendInvite(made)).status).toBe(204);
     return made;
+  }
+
+  cancel({ vault, id }: Pick<MadeInvite, 'vault' | 'id'>) {
+    return this.delete(`${invitesOf(vault)}/${id}`);
   }
 
   openInvite(lookup: string) {
     return this.browser.post(OPEN, { lookup });
   }
 
-  protected async opened(lookup: string): Promise<OpenInviteResponse> {
+  async opened(lookup: string): Promise<OpenSharedInviteResponse> {
     const response = await this.openInvite(lookup);
     expect(response.status).toBe(200);
-    return openInviteResponseSchema.parse(await response.json());
+    return openSharedInviteResponseSchema.parse(await response.json());
   }
 
   /** 招待を開いて、申し込む要求を作る */
   async newRequest({ secret, lookup }: MadeInvite): Promise<{
-    invite: OpenInviteResponse;
+    invite: OpenSharedInviteResponse;
     body: RequestToJoinRequest;
   }> {
     const invite = await this.opened(lookup);
@@ -291,7 +299,7 @@ export class Person {
   }
 
   request(made: MadeInvite, body: RequestToJoinRequest) {
-    return this.browser.post(`${INVITES}/${made.id}/request`, body);
+    return this.browser.post(`${SHARED}/invites/${made.id}/request`, body);
   }
 
   async join(made: MadeInvite): Promise<RequestToJoinRequest> {
@@ -302,7 +310,7 @@ export class Person {
 
   /** サーバーにある申し込みを開いて、認める要求を作る。招待の秘密も、サーバーから取り戻す */
   async newApproval(inviteId: string): Promise<ApproveRequest> {
-    const { id: vault, keyVersion, invites, notes: stored } = await this.state();
+    const { id: vault, keyVersion, invites, notes: stored } = await this.shared();
     const invite = invites.find(({ id }) => id === inviteId);
     if (!invite?.request) throw new Error('no request');
     const { accountId, content, nameVersion } = invite.request;
@@ -349,7 +357,7 @@ export class Person {
   }
 
   sendApproval(inviteId: string, body: ApproveRequest) {
-    return this.browser.post(`${INVITES}/${inviteId}/approve`, body);
+    return this.browser.post(`${invitesOf(this.vault)}/${inviteId}/approve`, body);
   }
 
   async approve(inviteId: string): Promise<ApproveRequest> {
@@ -358,26 +366,46 @@ export class Person {
     return body;
   }
 
-  /** 包み直す要求 */
-  async newRewrap() {
-    const { id, keyVersion } = await this.state();
-    const keyWrap = await this.ownWrap(id, await this.vaultKey());
-    return { authKey: this.authKey, keyVersion, keyWrap };
+  /** 包み直す要求。控えも書き直す */
+  async newRewrap(): Promise<RewrapSharedRequest> {
+    const { id, keyVersion, notes, term } = await this.shared();
+    const version = notes.version + 1;
+    return {
+      authKey: this.authKey,
+      keyVersion,
+      keyWrap: await this.ownWrap(id, await this.vaultKey()),
+      notes: { version, term, content: await this.sealNotes(id, version, await this.notes()) },
+    };
   }
 
   rewrap(body: unknown) {
-    return this.put(`${HOUSEHOLD}/wrap`, body);
+    return this.put(`${SHARED}/${this.vault}/wrap`, body);
   }
 }
 
-/** 招いて、申し込んで、認めるところまで済ませる */
-export async function welcome(manager: Person, guest: Person) {
-  const invite = await manager.invite();
-  const request = await guest.join(invite);
-  return { invite, request, approval: await manager.approve(invite.id) };
+/** 何人かが登録したところ */
+export async function setUp(people = 2, overrides: Partial<Record<keyof Env, unknown>> = {}) {
+  const sent = captureMail();
+  const server = newServer(overrides);
+  const everyone: Person[] = [];
+  for (let number = 0; number < people; number += 1) {
+    everyone.push(await Person.register(server, sent, number));
+  }
+  const [owner, guest, ...others] = everyone;
+  if (!owner || !guest) throw new Error('unexpected');
+  return { sent, server, owner, guest, others };
 }
 
-/** 家族の VK で、名前か知らせを暗号化する */
+/** 招いて、申し込んで、認めるところまで済ませる。`guest` は、その保管庫を使うようになる */
+export async function admit(owner: Person, guest: Person, role: MemberRole = 'edit') {
+  const invite = await owner.invite(role);
+  const request = await guest.join(invite);
+  const approval = await owner.approve(invite.id);
+  guest.vault = owner.vault;
+  return { invite, request, approval };
+}
+
+/** 共有の VK で、名前か知らせを暗号化する */
 async function seal(
   vaultKey: VaultKey,
   vault: string,

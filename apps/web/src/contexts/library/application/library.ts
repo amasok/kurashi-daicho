@@ -215,6 +215,8 @@ interface Opened {
   sendAgain: boolean;
   /** 保管庫の ID ごとの、送る様子 */
   readonly lanes: Map<string, Lane>;
+  /** 保管庫の ID ごとの、最後に受け取れなかった理由 */
+  readonly problems: Map<string, LibraryErrorCode>;
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
   readonly adopted: Map<string, { readonly vaultId: string; readonly revision: string }>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
@@ -276,9 +278,10 @@ export function createLibrary(ports: LibraryPorts) {
     const { shelves } = mine;
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
-      [...shelf.products().values()].flatMap(
-        (shown) => toEntry(shown, isComplete(shelf), shelf.checkedAt()) ?? [],
-      ),
+      [...shelf.products().values()].flatMap((shown) => {
+        const entry = toEntry(shown, isComplete(shelf), shelf.checkedAt());
+        return entry ? { ...entry, vaultId: shelf.vault.id } : [];
+      }),
     );
     const products = shelves.flatMap((shelf) => [...shelf.products().values()]);
     update({
@@ -311,6 +314,7 @@ export function createLibrary(ports: LibraryPorts) {
       sending: null,
       sendAgain: false,
       lanes: new Map(),
+      problems: new Map(),
       adopted: new Map(),
       carried,
       cancelRetry: () => undefined,
@@ -560,10 +564,19 @@ export function createLibrary(ports: LibraryPorts) {
    * サーバーから変更を受け取り、残っている変更を送り始める。受け取れなければ、その理由を返す
    * @param fresh いま受け取っている分には入っていないかもしれないので、終わってからもう一度受け取る
    * @param resend つながり直したか、本人が押した。送れなかった写真も、待たずに送る
+   * @param latest サーバーに聞いた、保管庫の ID ごとの、いちばん新しい変更の番号。進んでいない保管庫は呼ばない
    */
-  const sync = ({ fresh = false, resend = false } = {}) => {
+  const sync = ({
+    fresh = false,
+    resend = false,
+    latest = null,
+  }: {
+    fresh?: boolean;
+    resend?: boolean;
+    latest?: ReadonlyMap<string, number> | null;
+  } = {}) => {
     if (resend) releaseFiles();
-    return receive({ fresh, sends: true }).then((received) => received?.problem ?? null);
+    return receive({ fresh, sends: true, latest }).then((received) => received?.problem ?? null);
   };
 
   /** 送れなかった写真と、取りに行けなかった書類を、次の機会に、また試す */
@@ -809,15 +822,28 @@ export function createLibrary(ports: LibraryPorts) {
     });
   }
 
-  /** @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため */
-  function receive({ fresh, sends }: { fresh: boolean; sends: boolean }) {
+  /**
+   * @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため
+   * @param only 受け取る保管庫の ID。渡さなければすべて
+   */
+  function receive({
+    fresh,
+    sends,
+    latest = null,
+    only,
+  }: {
+    fresh: boolean;
+    sends: boolean;
+    latest?: ReadonlyMap<string, number> | null;
+    only?: ReadonlySet<string>;
+  }) {
     const mine = opened;
     if (!mine) return Promise.resolve(null);
     if (receiving && !fresh) return receiving;
     const next: Promise<Reception | null> = (receiving ?? mine.ready).then(async () => {
       if (mine !== opened) return null;
       update({ receiving: true });
-      const received = await receiveAll(mine);
+      const received = await receiveAll(mine, latest, only);
       if (mine !== opened) return null;
       if (receiving === next) receiving = null;
       const { problem, problems, proceeds } = received;
@@ -844,9 +870,21 @@ export function createLibrary(ports: LibraryPorts) {
   }
 
   /** 保管庫ごとに受け取る。1 つで失敗しても、どの保管庫でも同じになる理由でなければ、次へ進む */
-  async function receiveAll(mine: Opened): Promise<Reception> {
-    const problems = new Map<string, LibraryErrorCode>();
+  async function receiveAll(
+    mine: Opened,
+    latest: ReadonlyMap<string, number> | null,
+    only: ReadonlySet<string> | undefined,
+  ): Promise<Reception> {
+    const { problems } = mine;
     for (const [index, shelf] of mine.shelves.entries()) {
+      const { id } = shelf.vault;
+      if (only && !only.has(id)) continue;
+      problems.delete(id);
+      const personal = mine.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
+      if (personal && shelf !== personal && isUpToDate(shelf, latest?.get(id), personal)) {
+        shelf.markChecked(personal.checkedAt());
+        continue;
+      }
       try {
         await receiveChanges(api, shelf, () => mine === opened);
       } catch (error) {
@@ -855,16 +893,31 @@ export function createLibrary(ports: LibraryPorts) {
           for (const { vault } of mine.shelves.slice(index)) problems.set(vault.id, problem);
           return { problem, problems, proceeds: false };
         }
-        problems.set(shelf.vault.id, problem);
+        problems.set(id, problem);
       }
       if (mine !== opened) break;
     }
     const isShort = mine.shelves.length < mine.account.vaults.length;
     return {
       problem: [...problems.values()][0] ?? (isShort ? 'trouble' : null),
-      problems,
+      problems: new Map(problems),
       proceeds: problems.size === 0 || problems.size < mine.shelves.length,
     };
+  }
+
+  /**
+   * 共有の保管庫が、サーバーに聞いた番号まで受け取れているか。サーバーを前の時点に戻すと、番号が偶然
+   * 同じになりうるので、いま受け取った自分だけの保管庫と、世代も比べる
+   */
+  function isUpToDate(shelf: Shelf, latest: number | undefined, personal: Shelf): boolean {
+    const position = shelf.position();
+    return (
+      latest !== undefined &&
+      position?.complete === true &&
+      position.after === latest &&
+      !opened?.problems.has(personal.vault.id) &&
+      position.generation === personal.position()?.generation
+    );
   }
 
   /** 送信待ちを送る。送れるものがなくなるか、止まるまで待つ */
@@ -901,6 +954,7 @@ export function createLibrary(ports: LibraryPorts) {
   async function sendAll(mine: Opened): Promise<void> {
     const current = () => mine === opened;
     const turns: Turn[] = [];
+    const written = new Set<string>();
     /** どの保管庫でも写真を送れない理由 */
     let sharedFiles: LibraryErrorCode | null = null;
     // 同じ保管庫で止まり続けないように、続けて失敗しているものを後に回す
@@ -934,6 +988,7 @@ export function createLibrary(ports: LibraryPorts) {
         lane.failedFiles = [...lane.failedFiles.filter((id) => id !== failedAt), failedAt];
       }
       turns.push({ lane, wasHeld, sent });
+      if (sent.wrote) written.add(shelf.vault.id);
       if (filesProblem && [...SHARED, ...FILE_LIMITS].includes(filesProblem)) {
         sharedFiles ??= filesProblem;
       }
@@ -952,11 +1007,10 @@ export function createLibrary(ports: LibraryPorts) {
     );
     update({ sendProblem: failure ?? held[0] ?? null });
     if (failures.includes('unauthenticated')) ports.sessionLost();
-    const wrote = sents.some((sent) => sent.wrote);
-    if (wrote) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
+    if (written.size > 0) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
     if (waits.length > 0) retryLater(mine, Math.min(...waits));
     // 変更の番号と、サーバーの時計での日時を受け取る
-    if (wrote) void receive({ fresh: true, sends: !failure });
+    if (written.size > 0) void receive({ fresh: true, sends: !failure, only: written });
   }
 
   /**

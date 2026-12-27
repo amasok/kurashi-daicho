@@ -116,7 +116,7 @@ export interface ExchangeDirection {
   readonly recipient: ExchangePublicKey;
 }
 
-/** ECDH で得た値から、家族の VK を包む鍵を導く */
+/** ECDH で得た値から、共有の VK を包む鍵を導く */
 export async function memberKeyFromShared(
   shared: Bytes,
   direction: ExchangeDirection,

@@ -1,13 +1,26 @@
 import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useEffect, useId, useState } from 'react';
-import type { Household, HouseholdState, Joining } from '../application/state.ts';
+import type { HouseholdState, Joining } from '../application/state.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { dateText, JOIN_PROBLEMS, UNKNOWN_NAME } from './messages.ts';
+import {
+  dateText,
+  JOIN_PROBLEMS,
+  ownName,
+  ROLE_NAMES,
+  UNKNOWN_NAME,
+  UNKNOWN_VAULT,
+} from './messages.ts';
 import { BackBar, Heading, NameField, ProblemText } from './parts.tsx';
 
 /** 同じリンクでは、何度開いても変わらない理由。ほかは、つながり直すなどすれば開ける */
-const UNUSABLE: readonly HouseholdErrorCode[] = ['not-found', 'invite-taken', 'not-an-invite'];
+const UNUSABLE: readonly HouseholdErrorCode[] = [
+  'not-found',
+  'invite-taken',
+  'not-an-invite',
+  'already-in-household',
+  'unverified',
+];
 
 /** ログインする前の画面に出す案内 */
 export function JoinNote({ state: { joining } }: { state: HouseholdState }) {
@@ -18,7 +31,7 @@ export function JoinNote({ state: { joining } }: { state: HouseholdState }) {
           <p>
             <strong>招待のリンクを開きました</strong>
             {joining.step === 'failed'
-              ? '読み取れませんでした。ログインした後に、設定の「家族」から貼ってください'
+              ? '読み取れませんでした。ログインした後に、設定の「保管庫」から貼ってください'
               : 'ログインするか登録すると、続きが出ます。この画面を閉じたら、リンクを開き直してください'}
           </p>
         </div>
@@ -28,28 +41,28 @@ export function JoinNote({ state: { joining } }: { state: HouseholdState }) {
 }
 
 /** 招待を開いて、参加を申し込む */
-export function JoinScreen({
-  household,
-  ...props
-}: ScreenProps & {
-  /** もう入っている家族 */
-  household: Household | null;
-}) {
+export function JoinScreen(props: ScreenProps) {
   const { households, state, blocked, onBack } = props;
-  const { joining } = state;
-  const isReady = joining?.step === 'ready' && blocked === null && !household;
+  const { joining, done, list } = state;
+  const isReady = joining?.step === 'ready' && blocked === null;
   useEffect(() => {
     if (isReady) void households.openLink();
   }, [households, isReady]);
   return (
     <>
-      <BackBar title={<Heading>家族に参加する</Heading>} onBack={onBack} />
+      <BackBar title={<Heading>保管庫に参加する</Heading>} onBack={onBack} />
       <main className="column screen">
-        {household ? (
-          <p className="text">
-            もう「{household.name ?? '名前を開けない家族'}
-            」に入っています。1 人が入れる家族は 1 つです。
-          </p>
+        {done?.kind === 'join' ? (
+          <>
+            <p role="status" className="note">
+              参加を申し込みました。オーナーが認めると、中のものが見えます。
+            </p>
+            <button type="button" className="button push-down" onClick={onBack}>
+              閉じる
+            </button>
+          </>
+        ) : typeof list === 'object' && !list.enabled ? (
+          <p className="text">いまは、招待を受け付けていません。</p>
         ) : joining?.step === 'failed' && !UNUSABLE.includes(joining.problem) ? (
           <div className="stack grow">
             <ProblemText problem={joining.problem} texts={JOIN_PROBLEMS} />
@@ -105,7 +118,7 @@ function PasteForm({
         if (isReceived) setText('');
       }}
     >
-      <p className="text">管理者からもらったリンクを貼ってください。</p>
+      <p className="text">招いた人からもらったリンクを貼ってください。</p>
       <div className="field">
         <label htmlFor={id}>招待のリンク</label>
         <input
@@ -138,11 +151,11 @@ function RequestForm({
   state,
   blocked,
   busy,
-  joining: { household, manager, members, expiresAt, requested },
+  joining: { household, manager, role, members, expiresAt, requested },
   onBack,
   onSubmit,
 }: ScreenProps & { joining: Extract<Joining, { step: 'opened' }> }) {
-  const [name, setName] = useState(() => households.draft().memberName);
+  const [name, setName] = useState(() => households.draft().memberName || ownName(state));
   const [checked, setChecked] = useState(false);
   const parsed = parseHouseholdName(name);
   return (
@@ -159,12 +172,16 @@ function RequestForm({
     >
       <dl className="facts">
         <div>
-          <dt>家族</dt>
-          <dd>{household ?? '名前を開けない家族'}</dd>
+          <dt>保管庫</dt>
+          <dd>{household ?? UNKNOWN_VAULT}</dd>
         </div>
         <div>
           <dt>招いた人</dt>
           <dd>{manager ?? UNKNOWN_NAME}</dd>
+        </div>
+        <div>
+          <dt>できること</dt>
+          <dd>{ROLE_NAMES[role]}</dd>
         </div>
         <div>
           <dt>いまの人数</dt>
@@ -177,7 +194,7 @@ function RequestForm({
       </dl>
       {requested ? (
         <>
-          <p className="note">もう申し込んでいます。管理者が認めると、家族のものが見えます。</p>
+          <p className="note">もう申し込んでいます。オーナーが認めると、中のものが見えます。</p>
           <button type="button" className="button push-down" onClick={onBack}>
             閉じる
           </button>
@@ -187,7 +204,7 @@ function RequestForm({
           <p className="text">招いた人に心当たりがあるときだけ、申し込んでください。</p>
           <NameField
             label="あなたの名前"
-            note="家族に見せる名前です。管理者が、あなたかどうかを確かめるのにも使います。"
+            note="この保管庫の人に見せる名前です。オーナーが、あなたかどうかを確かめるのにも使います。"
             value={name}
             invalid={checked && !parsed}
             onChange={setName}

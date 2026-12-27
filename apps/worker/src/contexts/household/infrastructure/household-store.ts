@@ -1,4 +1,4 @@
-import { MAX_OWNED_HOUSEHOLDS } from '@torisetsu/domain/household';
+import { MAX_JOINED_HOUSEHOLDS, MAX_OWNED_HOUSEHOLDS } from '@torisetsu/domain/household';
 import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
 import { and, asc, desc, eq, gt, gte, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -35,7 +35,7 @@ const MAX_ENDED = 100;
 export function householdStore(
   d1: D1Database,
   access: HouseholdAccess,
-  { weightPerDay, maxJoined, ownWrap }: HouseholdSettings,
+  { weightPerDay }: HouseholdSettings,
 ): HouseholdStore {
   const db = drizzle(d1);
   return {
@@ -206,7 +206,7 @@ export function householdStore(
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
         ['done', sql`NOT (${same})`],
-        ['too-many-households', sql`${joinedBy(accountId)} < ${maxJoined}`],
+        ['too-many-households', sql`${joinedBy(accountId)} < ${MAX_JOINED_HOUSEHOLDS}`],
         ['too-many-owned', sql`${ownedBy(accountId)} < ${MAX_OWNED_HOUSEHOLDS}`],
         [
           'id-taken',
@@ -223,7 +223,7 @@ export function householdStore(
         access.addKeyPair(d1, { ...keyPair, accountId, createdAt: now }, counted),
         ...access.addHouseholdVault(
           d1,
-          { id, keyWrap, ownerId: accountId, createdAt: now, kind: ownWrap },
+          { id, keyWrap, ownerId: accountId, createdAt: now },
           counted,
         ),
         db
@@ -245,7 +245,7 @@ export function householdStore(
       const { accountId } = session;
       const vaultId = sql`${vault}`;
       const me = sql`${accountId}`;
-      const own = access.keyWrapOf(ownWrap, me, vaultId);
+      const own = access.keyWrapOf('shared', me, vaultId);
       const received = access.keyWrapOf('member', me, vaultId);
       const term = sql`(SELECT host.term FROM households AS host WHERE host.vault_id = ${vaultId})`;
       const mine = (condition: SQL) =>
@@ -260,15 +260,13 @@ export function householdStore(
         // 届いた包みがなければ、ほかの端末が先に包み直している。控えの代も新しければ、することはない
         [
           'done',
-          sql`${own} IS NULL OR ${received} IS NOT NULL OR ${notes ? mine(sql`mine.notes_term < ${term}`) : sql`0`}`,
+          sql`${own} IS NULL OR ${received} IS NOT NULL OR ${mine(sql`mine.notes_term < ${term}`)}`,
         ],
         // 開ける包みが 1 つもない人に、包みを足させない
         ['not-found', sql`${own} IS NOT NULL OR ${received} IS NOT NULL`],
         [
           'household-changed',
-          notes
-            ? sql`${notes.term} = ${term} AND ${mine(sql`mine.notes_version + 1 = ${notes.version}`)}`
-            : sql`1`,
+          sql`${notes.term} = ${term} AND ${mine(sql`mine.notes_version + 1 = ${notes.version}`)}`,
         ],
       ]);
       const allowed = sql`${outcome} IS NULL`;
@@ -276,25 +274,21 @@ export function householdStore(
       const [[decided]] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
         // 控えを書くまで、`outcome` は変わらない。届いた包みを消す文は、いま書けたものを見る
-        access.putPersonalWrap(d1, { ...wrap, kind: ownWrap, keyWrap }, allowed),
-        ...(notes
-          ? [
-              db
-                .update(householdMembers)
-                .set({ notes: notes.content, notesVersion: notes.version, notesTerm: notes.term })
-                .where(
-                  and(
-                    eq(householdMembers.vaultId, vault),
-                    eq(householdMembers.accountId, accountId),
-                    allowed,
-                  ),
-                ),
-            ]
-          : []),
+        access.putSharedWrap(d1, { ...wrap, keyWrap }, allowed),
+        db
+          .update(householdMembers)
+          .set({ notes: notes.content, notesVersion: notes.version, notesTerm: notes.term })
+          .where(
+            and(
+              eq(householdMembers.vaultId, vault),
+              eq(householdMembers.accountId, accountId),
+              allowed,
+            ),
+          ),
         access.removeMemberWrap(
           d1,
           wrap,
-          sql`${firstUnmet(allowedToAsk)} IS NULL AND ${own} = ${keyWrap} AND ${notes ? mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`) : sql`1`}`,
+          sql`${firstUnmet(allowedToAsk)} IS NULL AND ${own} = ${keyWrap} AND ${mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`)}`,
         ),
       ]);
       return toOutcome(decided);

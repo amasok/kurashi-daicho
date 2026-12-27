@@ -1,4 +1,4 @@
-import { newerKeys, openableVaults } from '../../vault/index.ts';
+import { mergeKeys, openableVaults } from '../../vault/index.ts';
 import {
   type DeviceStore,
   type LeftKeys,
@@ -71,14 +71,14 @@ export function deviceStore(): DeviceStore {
         devices.delete('candidate' satisfies Slot);
       }),
 
-    saveHousehold: (deviceId, household) =>
+    saveHouseholds: (deviceId, keys) =>
       transact('readwrite', async ({ devices }) => {
         for (const slot of ['current', 'candidate'] as const) {
           const device = await read(devices, slot);
           if (device?.deviceId !== deviceId) continue;
-          const kept = newerKeys(device.household, household);
-          write(devices, slot, { ...device, household: kept });
-          return kept;
+          const households = mergeKeys(device.households ?? [], keys);
+          write(devices, slot, { ...device, households });
+          return households;
         }
         return null;
       }),
@@ -96,7 +96,7 @@ export function deviceStore(): DeviceStore {
           const device = await read(devices, slot);
           if (device?.deviceId !== deviceId) continue;
           const { accountId } = device;
-          const vaults = openableVaults(device.vaults, device.household);
+          const vaults = openableVaults(device.vaults, device.households);
           const row = { format: FORMAT, keys: { accountId, vaults } } satisfies LeftRow;
           devices.put(row, [LEFT, accountId] satisfies LeftKey);
           devices.delete(slot);
@@ -222,7 +222,10 @@ async function read(devices: IDBObjectStore, slot: Slot): Promise<RememberedDevi
   const row = (await done(devices.get(slot))) as DeviceRow | { format: unknown } | undefined;
   if (row === undefined) return null;
   if (row.format !== FORMAT) throw new StorageError('outdated');
-  return (row as DeviceRow).device;
+  // 1 人が 1 つだけに入れたころの `household` は、機能を出す前のもの。読まずに、次に書くときに消す
+  const device = (row as DeviceRow).device as RememberedDevice & { household?: unknown };
+  delete device.household;
+  return device;
 }
 
 async function readLeft(devices: IDBObjectStore): Promise<LeftKeys[]> {

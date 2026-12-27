@@ -6,7 +6,7 @@ import { KEY_LENGTH, type VaultKey } from './secrets.ts';
 
 /** どの版の鍵を、どの版の鍵で暗号化したか。開くときに 1 つでも違えば失敗する */
 export interface PreviousKeyContext {
-  /** 家族の保管庫の ID */
+  /** 保管庫の ID */
   readonly vault: string;
   /** 暗号化した側の、新しい鍵の版 */
   readonly keyVersion: number;

@@ -1,4 +1,4 @@
-// 家族を作り、招き、参加する流れを、2 人の端末でたどる。名前は架空のもの
+// 共有の保管庫を作り、招き、参加する流れを、2 人の端末でたどる。名前は架空のもの
 import {
   createExchangeKeyPair,
   exchangeWrappingKeyFromAccountKey,
@@ -11,140 +11,11 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { describe, expect, it } from 'vitest';
-import { followIdentity } from '../src/app/follow-identity.ts';
-import type { HouseholdChange, Identity } from '../src/contexts/identity/index.ts';
-import type { Household, Households } from '../src/contexts/household/index.ts';
-import type { Library } from '../src/contexts/library/index.ts';
-import type { HouseholdKeys, OpenedVault } from '../src/contexts/vault/index.ts';
-import { newerKeys } from '../src/contexts/vault/index.ts';
-import { FakeAgentServer } from './support/agents.ts';
+import type { HouseholdKeys } from '../src/contexts/vault/index.ts';
+import { mergeKeys } from '../src/contexts/vault/index.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
 import { FakeHouseholdServer } from './support/household.ts';
-
-/** 1 人の、1 つの端末 */
-class Tab {
-  readonly identity: Identity;
-  readonly households: Households;
-  /** 受け取ったときに、製品のほうが開いていた保管庫 */
-  readonly synced: (readonly OpenedVault[])[] = [];
-  /** 使われた AK。使い終わったら 0 になる */
-  readonly accountKeys: AccountKey[] = [];
-  vaults: readonly OpenedVault[] = [];
-  agentVaults: readonly OpenedVault[] = [];
-  recoveryKey = '';
-
-  readonly server: FakeHouseholdServer;
-  readonly browser: FakeBrowser;
-  readonly email: string;
-
-  constructor(server: FakeHouseholdServer, browser: FakeBrowser, email: string) {
-    this.server = server;
-    this.browser = browser;
-    this.email = email;
-    this.households = server.households(browser, () => this.identity);
-    this.identity = browser.tab(undefined, {
-      open: (accountId, accountKey) => {
-        this.accountKeys.push(accountKey);
-        return this.households.openAlong(accountId, accountKey);
-      },
-      change: (accountId, accountKey, change) => {
-        this.accountKeys.push(accountKey);
-        return this.households.change(accountId, accountKey, change);
-      },
-    });
-    const library = {
-      open: ({ vaults }: { vaults: readonly OpenedVault[] }) => (this.vaults = vaults),
-      close: () => (this.vaults = []),
-      sync: () => Promise.resolve(this.synced.push(this.vaults)),
-      tidy: () => Promise.resolve(),
-    } as unknown as Library;
-    const agents = new FakeAgentServer().agents(this.identity);
-    const open = agents.open.bind(agents);
-    agents.open = (accountId, vaults) => {
-      this.agentVaults = vaults;
-      open(accountId, vaults);
-    };
-    followIdentity(this.identity, library, agents, this.households);
-  }
-
-  static async signUp(server: FakeHouseholdServer, email: string, remember = true) {
-    const tab = new Tab(server, new FakeBrowser(), email);
-    await tab.identity.start();
-    await tab.identity.requestCode(email);
-    await tab.identity.verifyCode(CODE);
-    const { view } = tab.identity.state();
-    if (view.screen !== 'recovery-key') throw new Error(view.screen);
-    tab.recoveryKey = view.text;
-    await tab.identity.recoveryKeySaved();
-    await tab.identity.register(view.text.slice(-4), remember);
-    await tab.idle();
-    return tab;
-  }
-
-  /** 同じ人が、別の端末で復旧キーを使って開く */
-  async another({ browser = new FakeBrowser(this.browser.server) } = {}) {
-    const tab = new Tab(this.server, browser, this.email);
-    this.browser.server.session = null;
-    await tab.identity.start();
-    await tab.identity.requestCode(this.email);
-    await tab.identity.verifyCode(CODE);
-    await tab.identity.unlockWithRecoveryKey(this.recoveryKey, true);
-    tab.recoveryKey = this.recoveryKey;
-    await tab.idle();
-    return tab;
-  }
-
-  get accountId(): string {
-    const { view } = this.identity.state();
-    if (view.screen !== 'open') throw new Error(view.screen);
-    return view.account.accountId;
-  }
-
-  get household(): Household {
-    const { list } = this.households.state();
-    if (typeof list !== 'object' || !list.household) throw new Error('not in a household');
-    return list.household;
-  }
-
-  get stored(): HouseholdKeys | undefined {
-    return this.browser.store.current?.household;
-  }
-
-  async change(change: HouseholdChange) {
-    await this.identity.keys.start({ kind: 'household', change });
-    await this.identity.keys.open({ recoveryKey: this.recoveryKey });
-    await this.idle();
-  }
-
-  async invite(): Promise<string> {
-    await this.change({ kind: 'invite' });
-    const { invite } = this.households.state();
-    if (!invite) throw new Error(this.households.state().problem ?? 'no invite');
-    return invite.secret;
-  }
-
-  async join(secret: string, memberName: string) {
-    expect(this.households.receive(`https://app.example/join#${secret}`)).toBe(true);
-    await this.households.openLink();
-    await this.change({ kind: 'join', memberName });
-  }
-
-  async refresh() {
-    await this.households.refresh();
-    await this.idle();
-  }
-
-  /** 聞き直しも、名前を開くのも終わるまで待つ */
-  async idle() {
-    for (let quiet = 0; quiet < 12; quiet += 1) {
-      const before = this.households.state();
-      await this.browser.idle();
-      // 名前を開くのと同じ列に並ぶ
-      await crypto.subtle.digest('SHA-256', new Uint8Array(1));
-      if (before !== this.households.state()) quiet = 0;
-    }
-  }
-}
+import { Tab } from './support/household-tab.ts';
 
 const CREATE = { kind: 'create', name: 'みどり家', memberName: 'あおい' } as const;
 const inviteOf = (tab: Tab) => {
@@ -171,14 +42,14 @@ async function asked() {
 async function joined() {
   const found = await asked();
   const { aoi, sora } = found;
-  await aoi.change({ kind: 'review', inviteId: inviteOf(aoi) });
+  await aoi.review();
   await aoi.households.approve();
   await aoi.idle();
   await sora.refresh();
   return found;
 }
 
-/** 管理者の端末の代わりに、新しい版の VK を作って、そらに配る */
+/** オーナーの端末の代わりに、新しい版の VK を作って、そらに配る */
 async function replaceKey(server: FakeHouseholdServer, aoi: Tab, sora: Tab, forged = false) {
   const [home] = server.homes;
   const own = aoi.stored?.exchange;
@@ -195,16 +66,18 @@ async function replaceKey(server: FakeHouseholdServer, aoi: Tab, sora: Tab, forg
 }
 
 describe('作る', () => {
-  it('鍵を開くと作り、名前と自分が見える。家族の鍵は、自分用とは別の項目で端末に置く', async () => {
+  it('鍵を開くと作り、名前と自分が見える。共有の鍵は、自分だけの保管庫とは別の項目で端末に置く', async () => {
     const server = new FakeHouseholdServer();
     const aoi = await Tab.signUp(server, 'aoi@example.com');
     expect(aoi.households.state().list).toEqual({
       enabled: true,
-      household: null,
-      waiting: false,
+      households: [],
+      waiting: 0,
     });
     await aoi.change(CREATE);
-    expect(aoi.households.state()).toMatchObject({ done: 'create', sending: null, problem: null });
+    expect(aoi.households.state()).toMatchObject({
+      ...{ done: { kind: 'create', household: aoi.household.id }, sending: null, problem: null },
+    });
     expect(aoi.household).toMatchObject({
       name: 'みどり家',
       role: 'manager',
@@ -215,9 +88,9 @@ describe('作る', () => {
     const device = aoi.browser.store.current;
     expect(device?.vaults).toHaveLength(1);
     expect(device?.vaults.map((vault) => vault.id)).not.toContain(id);
-    expect(device?.household?.vault).toMatchObject({ id, keyVersion: 1 });
-    expect(device?.household?.vault?.key.extractable).toBe(false);
-    // 製品のほうは家族の保管庫も開き、エージェントには渡さない
+    expect(aoi.stored?.vault).toMatchObject({ id, keyVersion: 1 });
+    expect(aoi.stored?.vault?.key.extractable).toBe(false);
+    // 製品のほうは共有の保管庫も開き、エージェントには渡さない
     expect(aoi.vaults.map((vault) => vault.id)).toEqual([device?.vaults[0]?.id, id]);
     expect(aoi.agentVaults.map((vault) => vault.id)).toEqual([device?.vaults[0]?.id]);
     // 名前は暗号文だけを送り、使った鍵は消す
@@ -287,7 +160,7 @@ describe('招く', () => {
     const aoi = await Tab.signUp(server, 'aoi@example.com');
     await aoi.change(CREATE);
     for (let count = 0; count < 3; count += 1) await aoi.invite();
-    await aoi.change({ kind: 'invite' });
+    await aoi.change({ kind: 'invite', household: aoi.household.id, role: 'view' });
     expect(aoi.households.state()).toMatchObject({
       problem: 'too-many-invites',
       sending: null,
@@ -295,32 +168,32 @@ describe('招く', () => {
     });
     // 取り消すと、もう 1 度招ける。もう消えていても、取り消せたことにする
     server.fail('cancelInvite', 'not-found');
-    expect(await aoi.households.cancel(inviteOf(aoi))).toBeNull();
-    expect(await aoi.households.cancel(inviteOf(aoi))).toBeNull();
+    expect(await aoi.households.cancel(aoi.household.id, inviteOf(aoi))).toBeNull();
+    expect(await aoi.households.cancel(aoi.household.id, inviteOf(aoi))).toBeNull();
     expect(aoi.household.invites).toHaveLength(2);
     await aoi.invite();
   });
 });
 
 describe('参加する', () => {
-  it('申し込み、認められると、聞かずに家族の鍵を受け取る。製品も続けて受け取る', async () => {
+  it('申し込み、認められると、聞かずに保管庫の鍵を受け取る。製品も続けて受け取る', async () => {
     const { server, aoi, sora } = await asked();
     expect(sora.households.state()).toMatchObject({
-      done: 'join',
+      done: { kind: 'join' },
       joining: null,
-      list: { waiting: true, household: null },
+      list: { waiting: 1, households: [] },
     });
     expect(sora.stored).toMatchObject({ vault: null });
     expect(sora.vaults).toHaveLength(1);
     expect(aoi.household.invites[0]?.requestedAt).toBe(server.time);
 
-    await aoi.change({ kind: 'review', inviteId: inviteOf(aoi) });
+    await aoi.review();
     expect(aoi.households.state().review).toMatchObject({ name: 'そら' });
     // 開いただけでは、まだ認めない
     expect(server.sent('approve')).toEqual([]);
     await aoi.households.approve();
     await aoi.idle();
-    expect(aoi.households.state()).toMatchObject({ done: 'approve', review: null });
+    expect(aoi.households.state()).toMatchObject({ done: { kind: 'approve' }, review: null });
     expect(aoi.household.members.map(({ name }) => name)).toEqual(['あおい', 'そら']);
     expect(aoi.household.invites).toEqual([]);
 
@@ -329,6 +202,7 @@ describe('参加する', () => {
     await sora.refresh();
     expect(sora.accountKeys).toHaveLength(asks);
     expect(sora.household).toMatchObject({ name: 'みどり家', role: 'edit', keys: 'open' });
+    expect(sora.households.state().list).toMatchObject({ waiting: 0 });
     expect(sora.stored?.vault).toMatchObject({ keyVersion: 1 });
     expect(sora.stored).not.toHaveProperty('waitingUntil');
     // 鍵だけが替わったときも、受け取って送る
@@ -340,24 +214,25 @@ describe('参加する', () => {
   it('次に鍵を開いたついでに、届いた包みを自分の鍵で包み直す。別の端末でも、同じ操作で開く', async () => {
     const { server, sora } = await joined();
     const member = server.homes[0]?.members[1];
-    expect(member?.keyWrap.kind).toBe('member');
+    expect(member?.keyWrap?.kind).toBe('member');
     const second = await sora.another();
     expect(second.household).toMatchObject({ keys: 'open', name: 'みどり家' });
     expect(second.stored?.vault?.keyVersion).toBe(1);
-    expect(member?.keyWrap.kind).toBe('account');
+    expect(member?.keyWrap?.kind).toBe('shared');
     const third = await sora.another();
     expect(third.household.keys).toBe('open');
   });
 
   it('知らせは、ほかの人の分を新しいものとして出し、見たら印を消す', async () => {
     const { server, aoi, sora } = await joined();
-    expect(aoi.household.notices).toMatchObject([{ name: 'そら', isNew: true }]);
-    expect(sora.household.notices).toMatchObject([{ name: 'そら', isNew: false }]);
+    expect(await aoi.notices()).toMatchObject([{ name: 'そら', isNew: true }]);
+    expect(await sora.notices()).toMatchObject([{ name: 'そら', isNew: false }]);
     await aoi.households.markSeen();
-    await aoi.refresh();
+    await aoi.idle();
     // 同じ日時の分は、もう一度届くが、重ねない
-    expect(aoi.household.notices).toMatchObject([{ isNew: false }]);
-    expect(server.sent('get').at(-1)).toBe(server.time);
+    expect(await aoi.notices()).toMatchObject([{ isNew: false }]);
+    expect(server.sent('events').at(-1)).toMatchObject({ since: server.time });
+    expect(await aoi.notices()).toHaveLength(1);
     expect(aoi.stored?.seenAt).toBe(server.time);
   });
 
@@ -371,7 +246,7 @@ describe('参加する', () => {
     await sora.join(secret, 'そら');
     expect(sora.households.state().sending).toMatchObject({ kind: 'join', step: 'unknown' });
     await aoi.refresh();
-    await aoi.change({ kind: 'review', inviteId: inviteOf(aoi) });
+    await aoi.review();
     await aoi.households.approve();
     await sora.households.retry();
     await sora.idle();
@@ -466,7 +341,7 @@ describe('すり替えを見つける', () => {
       },
     );
     invite.asked = { ...invite.asked, content: forged };
-    await aoi.change({ kind: 'review', inviteId: invite.request.id });
+    await aoi.review();
     expect(aoi.households.state().review).toMatchObject({ name: null });
     await aoi.households.approve();
     expect(server.sent('approve')).toEqual([]);
@@ -477,7 +352,7 @@ describe('すり替えを見つける', () => {
     const invite = server.homes[0]?.invites[0];
     if (!invite?.asked) throw new Error('no request');
     invite.asked.accountId = crypto.randomUUID();
-    await aoi.change({ kind: 'review', inviteId: invite.request.id });
+    await aoi.review();
     expect(aoi.households.state().review).toMatchObject({ name: null });
   });
 
@@ -492,10 +367,10 @@ describe('すり替えを見つける', () => {
     const umi = await Tab.signUp(server, 'umi@example.com');
     umi.households.receive(secret);
     await umi.households.openLink();
-    expect(umi.households.state().joining).toEqual({ step: 'failed', problem: 'not-found' });
+    expect(umi.households.state().joining).toEqual({ step: 'failed', problem: 'unverified' });
   });
 
-  it('管理者のものではない鍵が届いたら、前の鍵を使い続ける。本物が届けば替える', async () => {
+  it('オーナーのものではない鍵が届いたら、前の鍵を使い続ける。本物が届けば替える', async () => {
     const { server, aoi, sora } = await joined();
     const before = sora.stored?.vault;
     await replaceKey(server, aoi, sora, true);
@@ -529,7 +404,7 @@ describe('すり替えを見つける', () => {
     expect(sora.stored?.vault).toEqual(stored);
   });
 
-  it('管理者の公開鍵は、サーバーの答えではなく、控えから決める', async () => {
+  it('オーナーの公開鍵は、サーバーの答えではなく、控えから決める', async () => {
     const { server, sora } = await joined();
     // 控えだけを、別の人のものに替える
     server.tamper = (home) => ({
@@ -545,14 +420,14 @@ describe('すり替えを見つける', () => {
 });
 
 describe('鍵が閉じる', () => {
-  it('ログアウトすると、家族のことも画面から消える', async () => {
+  it('ログアウトすると、保管庫のことも画面から消える', async () => {
     const { sora } = await joined();
     await sora.identity.signOut();
     expect(sora.households.state()).toMatchObject({ list: 'loading', review: null, invite: null });
     expect(sora.vaults).toEqual([]);
   });
 
-  it('外された端末に残す鍵に、家族の鍵も入る。まだ送っていない変更を書き出せるように', async () => {
+  it('外された端末に残す鍵に、共有の保管庫の鍵も入る。まだ送っていない変更を書き出せるように', async () => {
     const { sora } = await joined();
     const { browser, accountId, household } = sora;
     await browser.store.leave(browser.store.current?.deviceId ?? '');
@@ -566,7 +441,7 @@ describe('鍵が閉じる', () => {
     const keys = sora.stored;
     if (!keys) throw new Error('no keys');
     const before = aoi.stored;
-    await aoi.identity.keepHousehold(sora.accountId, keys);
+    await aoi.identity.keepHouseholds(sora.accountId, [keys]);
     expect(aoi.stored).toEqual(before);
   });
 });
@@ -577,8 +452,8 @@ describe('ほかのタブと鍵を分け合う', () => {
     const tab = new Tab(server, sora.browser, sora.email);
     await tab.identity.start();
     await tab.idle();
-    expect(tab.households.state().list).toMatchObject({ waiting: true });
-    await aoi.change({ kind: 'review', inviteId: inviteOf(aoi) });
+    expect(tab.households.state().list).toMatchObject({ waiting: 1 });
+    await aoi.review();
     await aoi.households.approve();
     await sora.refresh();
     await tab.idle();
@@ -606,10 +481,22 @@ describe('ほかのタブと鍵を分け合う', () => {
       kept?.keyVersion,
       ...(kept?.previous ?? []).map(({ keyVersion }) => keyVersion),
     ];
-    expect(versionsOf(newerKeys(at(3, [2]), at(2)))).toEqual([3, 2]);
-    expect(versionsOf(newerKeys(at(2, [1]), at(3)))).toEqual([3, 2, 1]);
-    expect(newerKeys(at(2), { ...keys, vault: null }).vault?.keyVersion).toBe(2);
-    expect(newerKeys(at(2), { ...at(1), id: 'other' }).id).toBe('other');
-    expect(newerKeys(undefined, at(1)).vault?.keyVersion).toBe(1);
+    const merged = (before: HouseholdKeys[], next: HouseholdKeys) => mergeKeys(before, [next]);
+    const only = (before: HouseholdKeys[], next: HouseholdKeys) =>
+      merged(before, next)[0] ?? expect.fail('鍵がない');
+    expect(versionsOf(only([at(3, [2])], at(2)))).toEqual([3, 2]);
+    expect(versionsOf(only([at(2, [1])], at(3)))).toEqual([3, 2, 1]);
+    expect(only([at(2)], { ...keys, vault: null }).vault?.keyVersion).toBe(2);
+    expect(only([], at(1)).vault?.keyVersion).toBe(1);
+    // ほかの保管庫の鍵には触れない
+    expect(merged([at(2)], { ...at(1), id: 'other' }).map(({ id }) => id)).toEqual([
+      ...[vault.id, 'other'],
+    ]);
+    // 見たことのある版は、項目ごとに新しいほうを残す
+    const seen = only([{ ...at(2), seen: { name: 3, notes: 1 } }], {
+      ...at(3),
+      seen: { name: 2, notes: 4 },
+    });
+    expect(seen.seen).toEqual({ name: 3, notes: 4 });
   });
 });

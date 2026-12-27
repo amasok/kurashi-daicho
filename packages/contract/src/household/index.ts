@@ -1,10 +1,9 @@
 import * as z from 'zod';
-import { idSchema, timestampSchema, wrappedKeySchema } from '../encoding/index.ts';
+import { idSchema, wrappedKeySchema } from '../encoding/index.ts';
 import {
   authKeySchema,
   encryptedNameSchema,
   eventContentSchema,
-  inviteContentSchema,
   keyPairSchema,
   lookupSchema,
   notesSchema,
@@ -13,9 +12,6 @@ import {
 } from './fields.ts';
 
 export * from './shared.ts';
-
-// 作る・申し込む・認める要求は、`/api/household` と `/api/shared` で同じ形。
-// 応答の形と、招く・包み直す要求は違う (`shared.ts`)
 
 /** `GET /api/identity/key-pair`。まだ作っていなければ null */
 export const keyPairResponseSchema = z.strictObject({ keyPair: keyPairSchema.nullable() });
@@ -27,9 +23,9 @@ export type KeyPairResponse = z.infer<typeof keyPairResponseSchema>;
 /** 作る。どの版も代も 1 から始まる */
 export const createHouseholdRequestSchema = z.strictObject({
   authKey: authKeySchema,
-  /** 家族の保管庫の ID。家族の ID を兼ねる */
+  /** 保管庫の ID */
   id: idSchema,
-  /** 自分の AK から導いた鍵で包んだ、家族の VK */
+  /** 自分の AK から導いた鍵で包んだ、共有の VK */
   keyWrap: wrappedKeySchema,
   /** 前に作ったものがあれば、それを送る */
   keyPair: keyPairSchema,
@@ -39,33 +35,7 @@ export const createHouseholdRequestSchema = z.strictObject({
 });
 export type CreateHouseholdRequest = z.infer<typeof createHouseholdRequestSchema>;
 
-export const createInviteRequestSchema = z.strictObject({
-  authKey: authKeySchema,
-  id: idSchema,
-  keyVersion: versionSchema,
-  lookup: lookupSchema,
-  content: inviteContentSchema,
-  /** 控えの鍵で暗号化した、招待の秘密 (32 バイト) */
-  secret: wrappedKeySchema,
-});
-export type CreateInviteRequest = z.infer<typeof createInviteRequestSchema>;
-
 export const openInviteRequestSchema = z.strictObject({ lookup: lookupSchema });
-
-export const openInviteResponseSchema = z.strictObject({
-  id: idSchema,
-  householdId: idSchema,
-  keyVersion: versionSchema,
-  content: inviteContentSchema,
-  expiresAt: timestampSchema,
-  /** いまの人数。管理者も入れる */
-  members: z.int().positive(),
-  /** もう自分が申し込んだか */
-  requested: z.boolean(),
-  /** この家族に前にいたときの、自分の控えの版。なければ 0 */
-  notesVersion: z.int().nonnegative(),
-});
-export type OpenInviteResponse = z.infer<typeof openInviteResponseSchema>;
 
 /** 申し込む */
 export const requestToJoinRequestSchema = z.strictObject({
@@ -73,7 +43,7 @@ export const requestToJoinRequestSchema = z.strictObject({
   lookup: lookupSchema,
   keyPair: keyPairSchema,
   content: requestContentSchema,
-  /** 管理者の公開鍵の控え */
+  /** オーナーの公開鍵の控え */
   notes: z.strictObject({ version: versionSchema, content: notesSchema }),
 });
 export type RequestToJoinRequest = z.infer<typeof requestToJoinRequestSchema>;
@@ -83,27 +53,20 @@ export const approveRequestSchema = z.strictObject({
   keyVersion: versionSchema,
   /** 画面で見た申し込みの中身。サーバーにあるものと違えば断る */
   request: requestContentSchema,
-  /** 申し込んだ人との「2 人だけの鍵」で包んだ、家族の VK */
+  /** 申し込んだ人との「2 人だけの鍵」で包んだ、共有の VK */
   keyWrap: wrappedKeySchema,
-  /** 申し込みにある名前を、家族の VK で暗号化したもの */
+  /** 申し込みにある名前を、共有の VK で暗号化したもの */
   memberName: z.strictObject({ version: versionSchema, content: encryptedNameSchema }),
-  /** 申し込んだ人の公開鍵を足した、管理者の控え */
+  /** 申し込んだ人の公開鍵を足した、オーナーの控え */
   notes: z.strictObject({ version: versionSchema, content: notesSchema }),
   event: z.strictObject({ id: idSchema, content: eventContentSchema }),
 });
 export type ApproveRequest = z.infer<typeof approveRequestSchema>;
 
-/** 管理者から届いた包みを、自分の AK から導いた鍵で包み直したもの */
-export const rewrapRequestSchema = z.strictObject({
-  authKey: authKeySchema,
-  keyVersion: versionSchema,
-  keyWrap: wrappedKeySchema,
-});
-export type RewrapRequest = z.infer<typeof rewrapRequestSchema>;
-
 /** 送り直して 404 が返ったら、もう消えているので、取り消せたものとして扱う */
 export const cancelInviteRequestSchema = z.strictObject({});
 
+/** `GET /api/shared/:v/events` */
 export const getHouseholdQuerySchema = z.strictObject({
   /** この日時か、それより後の知らせだけを返す。同じものが重なったら、ID で見分ける */
   since: z
@@ -113,67 +76,11 @@ export const getHouseholdQuerySchema = z.strictObject({
     .default(0),
 });
 
-const storedNameSchema = z.strictObject({
-  content: encryptedNameSchema,
-  /** 暗号化した鍵の版 */
-  keyVersion: versionSchema,
-  version: versionSchema,
-});
-
-export const HOUSEHOLD_EVENT_KINDS = ['joined'] as const;
-
-const eventSchema = z.strictObject({
-  id: idSchema,
-  kind: z.enum(HOUSEHOLD_EVENT_KINDS),
-  /** した人。参加では、参加した人 */
-  accountId: idSchema,
-  createdAt: timestampSchema,
-  keyVersion: versionSchema,
-  content: eventContentSchema,
-});
-
-const inviteSchema = z.strictObject({
-  id: idSchema,
-  keyVersion: versionSchema,
-  secret: wrappedKeySchema,
-  expiresAt: timestampSchema,
-  request: z
-    .strictObject({
-      accountId: idSchema,
-      content: requestContentSchema,
-      requestedAt: timestampSchema,
-      /** この家族に前にいたときの、名札の版。なければ 0 */
-      nameVersion: z.int().nonnegative(),
-    })
-    .nullable(),
-});
-
-const householdSchema = z.strictObject({
-  id: idSchema,
-  keyVersion: versionSchema,
-  managerId: idSchema.nullable(),
-  /** 管理者の代 */
-  term: versionSchema,
-  name: storedNameSchema,
-  /** いまの版の鍵の、自分の包み。`member` は管理者から届いたままのもの */
-  keyWrap: z.strictObject({ kind: z.enum(['account', 'member']), wrap: wrappedKeySchema }),
-  /** 自分の控え */
-  notes: z.strictObject({ version: versionSchema, term: versionSchema, content: notesSchema }),
-  /** 参加した順。自分も入る */
-  members: z.array(
-    z.strictObject({ accountId: idSchema, name: storedNameSchema, joinedAt: timestampSchema }),
-  ),
-  /** いま使えるもの。管理者のほかには、いつも空 */
-  invites: z.array(inviteSchema),
-  /** 自分が参加してからの知らせ。新しい順 */
-  events: z.array(eventSchema),
-});
-
-/** `GET /api/household` */
-export const householdResponseSchema = z.strictObject({
-  /** 新しく作る・招く・参加することができるか。止めている間も、見ることはできる */
-  enabled: z.boolean(),
-  /** 入っていなければ null */
-  household: householdSchema.nullable(),
-});
-export type HouseholdResponse = z.infer<typeof householdResponseSchema>;
+/**
+ * `GET /api/household`。1 人が 1 つだけに入れた、1 つ前の画面のために残す。いつも、入っていないときの形。
+ * 1 リリースの後で消す
+ */
+export interface HouseholdResponse {
+  readonly enabled: false;
+  readonly household: null;
+}

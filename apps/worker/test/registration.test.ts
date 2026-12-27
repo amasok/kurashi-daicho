@@ -238,7 +238,7 @@ describe('ログイン', () => {
     expect(await count('devices', `last_used_at = ${String(server.time)}`)).toBe(1);
   });
 
-  it('家族の保管庫の包みがあっても、自分だけの保管庫の包みだけを返す', async () => {
+  it('共有の保管庫の包みがあっても、自分だけの保管庫の包みだけを返す', async () => {
     const sent = captureMail();
     const { browser, account } = await register(new Server(), sent);
     await openHousehold(account.request.accountId);

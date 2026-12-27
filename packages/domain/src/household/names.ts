@@ -1,10 +1,10 @@
 import { isVisible, oneLine } from '../library/index.ts';
 
-/** 家族の名前と、家族に見せる人の名前の長さの上限 */
+/** 保管庫の名前と、メンバーに見せる人の名前の長さの上限 */
 export const MAX_HOUSEHOLD_NAME_LENGTH = 40;
 
 /**
- * 入れた名前を、置く形にする。家族の名前と人の名前で同じ決まり。
+ * 入れた名前を、置く形にする。保管庫の名前と人の名前で同じ決まり。
  * @returns 決まりに合わなければ undefined
  */
 export function parseHouseholdName(input: string): string | undefined {

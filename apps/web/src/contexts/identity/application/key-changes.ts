@@ -39,11 +39,11 @@ export interface KeyChangesHost {
   readonly connectAgent: IdentityPorts['connectAgent'];
   /** @param accountKey 呼び出し側が消す */
   readonly household: IdentityPorts['household'];
-  /** 開いた家族の鍵を端末に置き、画面に渡す */
-  readonly withHousehold: (
+  /** 開いた共有の保管庫の鍵を端末に置き、画面に渡す */
+  readonly withHouseholds: (
     outcome: Outcome,
     accountId: string,
-    household: HouseholdKeys | null,
+    keys: readonly HouseholdKeys[],
   ) => Promise<Outcome>;
   readonly lookQuietly: () => Promise<void>;
   /** 中身の画面に戻る */
@@ -88,14 +88,14 @@ export function createKeyChanges(host: KeyChangesHost) {
       return { view: { screen: 'new-recovery-key', text: await replacement.text() } };
     }
     if (change.kind === 'household') {
-      // できたかどうかは、家族の画面が伝える
+      // できたかどうかは、保管庫の画面が伝える
       const keys = await host.household.change(accountId, accountKey, change.change);
-      return host.withHousehold(await look(), accountId, keys);
+      return host.withHouseholds(await look(), accountId, keys);
     }
     if (change.kind === 'connect-agent') {
       // できたかどうかは、エージェントの画面が伝える
       await host.connectAgent(accountId, accountKey, change.agent);
-      return lookWithHousehold(accountId, accountKey);
+      return lookWithHouseholds(accountId, accountKey);
     }
     const authKey = await deriveAuthKey(accountKey);
     try {
@@ -105,13 +105,13 @@ export function createKeyChanges(host: KeyChangesHost) {
       authKey.fill(0);
     }
     // 消したパスキーで始めていれば、いまのログインも切れている
-    return { ...(await lookWithHousehold(accountId, accountKey)), notice: DONE[change.kind] };
+    return { ...(await lookWithHouseholds(accountId, accountKey)), notice: DONE[change.kind] };
   }
 
-  /** 鍵を開いたついでに、家族の鍵も開いて、確かめ直す */
-  async function lookWithHousehold(accountId: string, accountKey: AccountKey): Promise<Outcome> {
+  /** 鍵を開いたついでに、共有の保管庫の鍵も開いて、確かめ直す */
+  async function lookWithHouseholds(accountId: string, accountKey: AccountKey): Promise<Outcome> {
     const keys = await host.household.open(accountId, accountKey);
-    return host.withHousehold(await look(), accountId, keys);
+    return host.withHouseholds(await look(), accountId, keys);
   }
 
   async function withdraw(

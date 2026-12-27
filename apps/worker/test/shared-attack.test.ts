@@ -3,17 +3,16 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { count, dump, expectError, type Server } from './support/client.ts';
 import { Files } from './support/files.ts';
-import { HOUSEHOLD, INVITES } from './support/household.ts';
 import { Library } from './support/library.ts';
 import { DAY } from './support/reset.ts';
 import {
   admit,
   invitesOf,
-  setUpShared,
+  setUp,
   SHARED,
-  type SharedInvite,
-  type SharedPerson,
-} from './support/shared.ts';
+  type MadeInvite,
+  type Person,
+} from './support/household.ts';
 
 const run = (statement: string, ...values: unknown[]) =>
   env.DB.prepare(statement)
@@ -61,9 +60,9 @@ function beforeBatch(server: Server, matching: RegExp, action: () => Promise<unk
   };
 }
 
-const setRole = (person: SharedPerson, role: 'view' | 'edit') =>
+const setRole = (person: Person, role: 'view' | 'edit') =>
   run('UPDATE household_members SET role = ? WHERE account_id = ?', role, person.id);
-const end = (person: SharedPerson, vault: string) =>
+const end = (person: Person, vault: string) =>
   run(
     'UPDATE household_members SET ended_at = 7 WHERE vault_id = ? AND account_id = ?',
     vault,
@@ -82,21 +81,21 @@ async function fill(vault: string, people: number) {
 }
 
 async function withApplicant() {
-  const { server, owner, guest } = await setUpShared();
+  const { server, owner, guest } = await setUp();
   await owner.create();
-  const invite = await owner.inviteAs();
+  const invite = await owner.invite();
   const { body: request } = await guest.newRequest(invite);
   return { server, owner, guest, invite, request };
 }
 
 describe('同時に送る', () => {
   it('同じ内容の、作る・招く・申し込む・認める・包み直すは、どれも成功にし、1 回だけ書く', async () => {
-    const { owner, guest } = await setUpShared();
+    const { owner, guest } = await setUp();
     const household = await owner.newHousehold();
     const twice = (send: () => Promise<Response>) => Promise.all([send(), send()]);
     expect(statuses(await twice(() => owner.browser.post(SHARED, household)))).toEqual([204, 204]);
     owner.vault = household.id;
-    const invite = await owner.newSharedInvite();
+    const invite = await owner.newInvite();
     expect(statuses(await twice(() => owner.sendInvite(invite)))).toEqual([204, 204]);
     const { body } = await guest.newRequest(invite);
     expect(statuses(await twice(() => guest.request(invite, body)))).toEqual([204, 204]);
@@ -105,7 +104,7 @@ describe('同時に送る', () => {
       204, 204,
     ]);
     guest.vault = owner.vault;
-    const rewrap = await guest.newSharedRewrap();
+    const rewrap = await guest.newRewrap();
     expect(statuses(await twice(() => guest.rewrap(rewrap)))).toEqual([204, 204]);
     expect(await count('households')).toBe(1);
     expect(await count('household_members')).toBe(2);
@@ -117,11 +116,11 @@ describe('同時に送る', () => {
   });
 
   it('同じ招待に 2 人が同時に申し込んでも、受け付けるのは 1 人', async () => {
-    const { owner, guest, others } = await setUpShared(3);
+    const { owner, guest, others } = await setUp(3);
     const [other] = others;
     if (!other) throw new Error('unexpected');
     await owner.create();
-    const invite = await owner.inviteAs();
+    const invite = await owner.invite();
     const [first, second] = [await guest.newRequest(invite), await other.newRequest(invite)];
     const responses = await Promise.all([
       guest.request(invite, first.body),
@@ -132,10 +131,10 @@ describe('同時に送る', () => {
   });
 
   it('生きている招待は、同時に招いても 3 つまで', async () => {
-    const { owner } = await setUpShared();
+    const { owner } = await setUp();
     await owner.create();
-    const invites: SharedInvite[] = [];
-    for (let number = 0; number < 6; number += 1) invites.push(await owner.newSharedInvite());
+    const invites: MadeInvite[] = [];
+    for (let number = 0; number < 6; number += 1) invites.push(await owner.newInvite());
     const responses = await Promise.all(invites.map((invite) => owner.sendInvite(invite)));
     expect(statuses(responses)).toEqual([204, 204, 204, 409, 409, 409]);
     expect(await count('household_invites')).toBe(3);
@@ -143,11 +142,11 @@ describe('同時に送る', () => {
   });
 
   it('2 人が同じ探すための値で同時に招いても、招待は 1 つだけ', async () => {
-    const { owner, guest } = await setUpShared();
+    const { owner, guest } = await setUp();
     await owner.create();
     await guest.create();
-    const mine = await owner.newSharedInvite();
-    const theirs = await guest.newSharedInvite();
+    const mine = await owner.newInvite();
+    const theirs = await guest.newInvite();
     const responses = await Promise.all([
       owner.sendInvite(mine),
       guest.sendInvite({ ...theirs, body: { ...theirs.body, lookup: mine.lookup } }),
@@ -157,7 +156,7 @@ describe('同時に送る', () => {
   });
 
   it('2 人が同じ ID の保管庫を同時に作っても、できるのは 1 つ', async () => {
-    const { owner, guest } = await setUpShared();
+    const { owner, guest } = await setUp();
     const mine = await owner.newHousehold();
     const theirs = { ...(await guest.newHousehold()), id: mine.id };
     const responses = await Promise.all([
@@ -171,7 +170,7 @@ describe('同時に送る', () => {
   });
 
   it('鍵の組がまだない人が、違う鍵の組で 2 つ同時に作っても、置くのは 1 つ', async () => {
-    const { owner } = await setUpShared();
+    const { owner } = await setUp();
     const bodies = [await owner.newHousehold(), await owner.newHousehold()];
     const responses = await Promise.all(bodies.map((body) => owner.browser.post(SHARED, body)));
     expect(statuses(responses)).toEqual([204, 409]);
@@ -181,12 +180,12 @@ describe('同時に送る', () => {
   });
 
   it('7 人の保管庫で 2 つの申し込みを同時に認めても、8 人を超えず、満員では招けない', async () => {
-    const { owner, guest, others } = await setUpShared(3);
+    const { owner, guest, others } = await setUp(3);
     const [other] = others;
     if (!other) throw new Error('unexpected');
     await owner.create();
     await fill(owner.vault, 6);
-    const invites = [await owner.inviteAs(), await owner.inviteAs()] as const;
+    const invites = [await owner.invite(), await owner.invite()] as const;
     await guest.join(invites[0]);
     await other.join(invites[1]);
     const approvals = [
@@ -200,15 +199,15 @@ describe('同時に送る', () => {
     expect(statuses(responses)).toEqual([204, 409]);
     expect(await errorsOf(responses)).toEqual(['household_full']);
     expect(await count('household_members', 'ended_at IS NULL')).toBe(8);
-    const made = await owner.newSharedInvite();
+    const made = await owner.newInvite();
     await expectError(await owner.sendInvite(made), 409, 'household_full');
   });
 
   it('1 日の重さの残りが 1 回分のとき、同時に招いても超えない', async () => {
     // 作るのが 2、招くのが 1
-    const { owner } = await setUpShared(2, { HOUSEHOLD_DAILY_LIMIT: '3' });
+    const { owner } = await setUp(2, { HOUSEHOLD_DAILY_LIMIT: '3' });
     await owner.create();
-    const invites = [await owner.newSharedInvite(), await owner.newSharedInvite()];
+    const invites = [await owner.newInvite(), await owner.newInvite()];
     const responses = await Promise.all(invites.map((invite) => owner.sendInvite(invite)));
     expect(statuses(responses)).toEqual([204, 429]);
     expect(await errorsOf(responses)).toEqual(['daily_limit_reached']);
@@ -224,7 +223,7 @@ describe('確かめてから書くまでに変わる', () => {
     const { server, owner, guest, invite, request } = await withApplicant();
     expect((await guest.request(invite, request)).status).toBe(204);
     const approval = await owner.newApproval(invite.id);
-    const next = await owner.newSharedInvite();
+    const next = await owner.newInvite();
     for (const [matching, send] of [
       [/household_counts/i, () => owner.sendInvite(next)],
       [/household_counts/i, () => owner.sendApproval(invite.id, approval)],
@@ -251,10 +250,10 @@ describe('確かめてから書くまでに変わる', () => {
   });
 
   it('包み直す間に外された人は、何も書けない', async () => {
-    const { server, owner, guest } = await setUpShared();
+    const { server, owner, guest } = await setUp();
     await owner.create();
     await admit(owner, guest);
-    const body = await guest.newSharedRewrap();
+    const body = await guest.newRewrap();
     const interrupted = beforeBatch(server, /into "vault_key_wraps"/i, () =>
       end(guest, owner.vault),
     );
@@ -265,7 +264,7 @@ describe('確かめてから書くまでに変わる', () => {
   });
 
   it('ファイルの登録・断片・取りやめと、完全に消すのは、直前に下げられたら書かない', async () => {
-    const { server, owner, guest } = await setUpShared();
+    const { server, owner, guest } = await setUp();
     await owner.create();
     await admit(owner, guest);
     const library = new Library(guest.browser, owner.vault);
@@ -295,7 +294,7 @@ describe('取り違えと、前にいた人', () => {
     const { owner, guest, invite, request } = await withApplicant();
     expect((await guest.request(invite, request)).status).toBe(204);
     await guest.create();
-    const made = await guest.newSharedInvite();
+    const made = await guest.newInvite();
     const clash = { ...made, id: invite.id, body: { ...made.body, id: invite.id } };
     expect((await guest.sendInvite(clash)).status).toBe(204);
     expect((await guest.cancel(clash)).status).toBe(204);
@@ -307,7 +306,7 @@ describe('取り違えと、前にいた人', () => {
 
   it('招待の ID と、ほかの招待の探すための値を混ぜた申し込みは、どちらにも書かない', async () => {
     const { owner, guest, invite, request } = await withApplicant();
-    const other = await owner.inviteAs();
+    const other = await owner.invite();
     const before = await dump();
     await expectError(await guest.request(other, request), 404, 'not_found');
     expect(await dump()).toBe(before);
@@ -315,11 +314,11 @@ describe('取り違えと、前にいた人', () => {
   });
 
   it('外された人は、知らせを読めず、招待も作れない。戻ると、戻る前の知らせは返らない', async () => {
-    const { server, owner, guest } = await setUpShared();
+    const { server, owner, guest } = await setUp();
     await owner.create();
     await admit(owner, guest);
-    const next = await guest.newSharedInvite();
-    const rewrap = await guest.newSharedRewrap();
+    const next = await guest.newInvite();
+    const rewrap = await guest.newRewrap();
     await end(guest, owner.vault);
     await run("DELETE FROM vault_key_wraps WHERE holder_kind = 'member'");
     const before = await dump();
@@ -360,7 +359,7 @@ describe('取り違えと、前にいた人', () => {
 describe('形の違う入力', () => {
   it('余分な項目、ない権限、違う形の ID と since は断り、何も書かない', async () => {
     const { owner, guest, invite, request } = await withApplicant();
-    const made = await owner.newSharedInvite();
+    const made = await owner.newInvite();
     expect((await guest.request(invite, request)).status).toBe(204);
     const approval = await owner.newApproval(invite.id);
     const household = await owner.newHousehold();
@@ -383,29 +382,5 @@ describe('形の違う入力', () => {
     const upper = `${SHARED}/${owner.vault.toUpperCase()}/events`;
     await expectError(await owner.browser.get(upper), 404, 'not_found');
     expect(await dump()).toBe(before);
-  });
-});
-
-describe('2 つの API を混ぜる', () => {
-  it('前の API の「1 人 1 つ」は、新しい API で入った分も数える', async () => {
-    const { owner, guest, others } = await setUpShared(3);
-    const [other] = others;
-    if (!other) throw new Error('unexpected');
-    // 前の画面が作ったオーナー
-    const single = await other.newHousehold();
-    expect((await other.browser.post(HOUSEHOLD, single)).status).toBe(204);
-    other.vault = single.id;
-    const made = await other.invite();
-    await owner.create();
-    await admit(owner, guest, 'view');
-    const before = await dump();
-    const created = await guest.browser.post(HOUSEHOLD, await guest.newHousehold());
-    await expectError(created, 409, 'already_in_household');
-    const opened = await guest.browser.post(`${INVITES}/open`, { lookup: made.lookup });
-    expect(opened.status).toBe(200);
-    expect(await opened.json()).not.toHaveProperty('role');
-    expect(await dump()).toBe(before);
-    // 新しい API では、前の画面が作った招待にも申し込める
-    await guest.join(made);
   });
 });

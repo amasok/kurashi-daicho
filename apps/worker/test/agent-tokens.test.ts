@@ -243,13 +243,13 @@ describe('作る', () => {
     expect(await count('agent_tokens')).toBe(0);
   });
 
-  it('家族の保管庫を指すトークンは、鍵を開ける人でも作れない', async () => {
+  it('共有の保管庫を指すトークンは、鍵を開ける人でも作れない', async () => {
     const { browser, account } = await setUp();
     const shared = await openHousehold(account.request.accountId);
     const { body } = await newToken(account);
     await expectError(await browser.post(TOKENS, { ...body, vaultId: shared }), 404, 'not_found');
     expect([await count('agent_tokens'), await wraps(), await count('notices')]).toEqual([0, 0, 0]);
-    // 家族の保管庫があっても、自分用のものは作れる
+    // 共有の保管庫があっても、自分用のものは作れる
     expect((await browser.post(TOKENS, body)).status).toBe(204);
   });
 

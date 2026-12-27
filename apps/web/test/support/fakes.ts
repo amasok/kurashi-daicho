@@ -36,7 +36,7 @@ import {
 import { createIdentity } from '../../src/contexts/identity/application/identity.ts';
 import {
   type HouseholdKeys,
-  newerKeys,
+  mergeKeys,
   openableVaults,
   type VaultKeyWrap,
 } from '../../src/contexts/vault/index.ts';
@@ -558,14 +558,14 @@ export class MemoryStore implements DeviceStore {
       this.candidate = null;
     });
   }
-  async saveHousehold(deviceId: string, household: HouseholdKeys) {
-    let kept: HouseholdKeys | null = null;
+  async saveHouseholds(deviceId: string, keys: readonly HouseholdKeys[]) {
+    let kept: readonly HouseholdKeys[] | null = null;
     await this.#write(() => {
       for (const slot of ['current', 'candidate'] as const) {
         const device = this[slot];
         if (device?.deviceId !== deviceId) continue;
-        kept = newerKeys(device.household, household);
-        this[slot] = { ...device, household: kept };
+        kept = mergeKeys(device.households ?? [], keys);
+        this[slot] = { ...device, households: kept };
         return;
       }
     });
@@ -583,7 +583,7 @@ export class MemoryStore implements DeviceStore {
         const device = this[slot];
         if (device?.deviceId !== deviceId) continue;
         const { accountId } = device;
-        const vaults = openableVaults(device.vaults, device.household);
+        const vaults = openableVaults(device.vaults, device.households);
         this.left = [
           ...this.left.filter((keys) => keys.accountId !== accountId),
           { accountId, vaults },
@@ -766,8 +766,8 @@ export class FakeBrowser {
   tab(
     connectAgent: IdentityPorts['connectAgent'] = () => Promise.resolve(),
     household: IdentityPorts['household'] = {
-      open: () => Promise.resolve(null),
-      change: () => Promise.resolve(null),
+      open: () => Promise.resolve([]),
+      change: () => Promise.resolve([]),
     },
   ) {
     let own: ((message: TabMessage) => void) | undefined;

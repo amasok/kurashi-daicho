@@ -25,7 +25,7 @@ const isSameAccount = (view: View): boolean =>
 
 /**
  * アカウントが開いている間だけ製品を出し、つながったら受け取る。鍵が消えた人の控えは消す。
- * エージェントと家族のほうは、結果の分からないものを失わないように、同じ人の間は開いておく
+ * エージェントと共有の保管庫のほうは、結果の分からないものを失わないように、同じ人の間は開いておく
  */
 export function followIdentity(
   identity: Identity,
@@ -36,16 +36,20 @@ export function followIdentity(
   let screen = '';
   /** 最後に受け取ったときのつながり。替わったら、また受け取る */
   let received = '';
-  /** 最後に、家族の様子を聞いたとき */
+  /** 最後に、共有の保管庫の様子を聞いたとき */
   let asked = '';
   const follow = () => {
     const { view, checks } = identity.state();
     if (view.screen === 'open') {
-      const { accountId, deviceId, vaults: own, household } = view.account;
-      const vaults = openableVaults(own, household);
-      // エージェントに渡すのは、自分用の鍵だけ
+      const { accountId, deviceId, vaults: own, households: keys = [] } = view.account;
+      const vaults = openableVaults(own, keys);
+      // エージェントに渡すのは、自分だけの保管庫の鍵だけ
       agents.open(accountId, own);
-      households.open(accountId, household ?? null);
+      households.open(
+        accountId,
+        keys,
+        own.map(({ id }) => id),
+      );
       library.open({ accountId, remembered: deviceId !== null, vaults });
       // 覚えるかどうかが替わると開き直すので、そのときも受け取る
       const online = view.connection === 'online';
@@ -59,9 +63,10 @@ export function followIdentity(
       received = next;
       asked = check;
       if (isNew && online) {
-        // 家族の製品は、新しい鍵が届いていれば、受け取ってからのほうが開ける
-        if (refreshing && household) void refreshing.then(() => library.sync({ resend }));
-        else void library.sync({ resend });
+        // 先に聞くと、届いた新しい鍵で開け、変わっていない保管庫は受け取らずに済む
+        if (refreshing && keys.length > 0) {
+          void refreshing.then((latest) => library.sync({ resend, latest }));
+        } else void library.sync({ resend });
       }
     } else {
       if (view.screen === 'unlock') {
