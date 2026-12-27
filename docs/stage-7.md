@@ -194,4 +194,4 @@ D1 の書き込み (全体の計算は [cost.md](cost.md)):
 
 確かめたもの (2026-12-27): [Workers の制限](https://developers.cloudflare.com/workers/platform/limits/)、[Cron の書き方](https://developers.cloudflare.com/workers/configuration/cron-triggers/)、[iPhone の Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)、[Apple の送り方と応答](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)、[Web Push の決まり](https://web.dev/articles/push-notifications-web-push-protocol) (`TTL`・`Topic`・期限は 24 時間まで)。
 
-まだのもの (`REMINDER_ENABLED` を入にする前に、開発環境と実物で確かめる): 実物の iPhone・Android で届くか。`fcm.googleapis.com`・Mozilla・Windows の宛先のホスト。本文のない通知が iPhone で届くか。Apple のほかの宛先のホスト。40 台に送るときの CPU。D1 の呼び出しが、外への要求の 50 に入るか (入るとみなして数えている)。
+まだのもの (本番で `REMINDER_ENABLED` を入にする前に、開発環境と実物で確かめる): 実物の iPhone・Android で届くか。`fcm.googleapis.com`・Mozilla・Windows の宛先のホスト。本文のない通知が iPhone で届くか。Apple のほかの宛先のホスト。40 台に送るときの CPU。D1 の呼び出しが、外への要求の 50 に入るか (入るとみなして数えている)。

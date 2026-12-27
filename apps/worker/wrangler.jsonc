@@ -142,13 +142,13 @@
         // 共有の保管庫の操作の重さの、1 日の合計。アプリ全体で数え、重さ 1 につき D1 に 10 行まで (docs/cost.md)
         "HOUSEHOLD_DAILY_LIMIT": "30",
         // 期限の通知。切ると、知らせる日と宛先を書くことと、送ることを止める。宛先を消すことはできる
-        "REMINDER_ENABLED": "false",
+        "REMINDER_ENABLED": "true",
         // 知らせる日を書く回数、宛先を書く回数、通知を送る台数。どれもアプリ全体の 1 日の分 (docs/cost.md)
         "REMINDER_DAYS_DAILY_LIMIT": "50",
         "PUSH_SUBSCRIPTION_DAILY_LIMIT": "10",
         "PUSH_SEND_DAILY_LIMIT": "20",
         // 通知の送り主を示す公開鍵。秘密ではない。鍵の組を作るまでは空で、空なら使えない (docs/release.md)
-        "VAPID_PUBLIC_KEY": "",
+        "VAPID_PUBLIC_KEY": "BELRJUUSCD5p1hy_qALo6v178zjXFjCbjvegyn6MWLJAfgcDgWDgv2mnhgygUCAFKFxtbAEBtFn5dxDYl-AovW0",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "200000000",
         "R2_WRITE_DAILY_LIMIT": "400",
@@ -176,6 +176,7 @@
           "EMAIL_ENCRYPTION_KEYS",
           "EMAIL_SENDER",
           "RESEND_API_KEY",
+          "VAPID_PRIVATE_KEY",
         ],
       },
       // database_id は、デプロイのときに tools/deploy/write-config.ts が足す
