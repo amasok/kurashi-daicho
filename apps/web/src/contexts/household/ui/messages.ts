@@ -167,7 +167,7 @@ export const personText = (
 export const namesText = (names: readonly (string | null)[]): string =>
   names.map((name) => (name === null ? UNKNOWN_NAME : `${name}さん`)).join('と');
 
-export function noticeText({ kind, name, isSelf, role }: Notice): string {
+export function noticeText({ kind, name, isSelf, role, title }: Notice): string {
   const who = isSelf ? 'あなた' : namesText([name]);
   switch (kind) {
     case 'joined':
@@ -180,6 +180,8 @@ export function noticeText({ kind, name, isSelf, role }: Notice): string {
       return role === null
         ? `${who}のできることが変わりました`
         : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
+    case 'moved-out':
+      return `${who}が${title === null ? '記録' : `「${title}」`}を外へ移しました`;
   }
 }
 

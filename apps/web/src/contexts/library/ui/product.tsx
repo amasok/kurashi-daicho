@@ -31,6 +31,7 @@ import {
   viewOnlyText,
   waitingText,
 } from './messages.ts';
+import { Move } from './move.tsx';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
@@ -55,12 +56,17 @@ export function ProductScreen({
   today,
   onGone,
   onRemoved,
+  arrived,
+  onMoved,
 }: ScreenProps & {
   entry: ProductEntry | null;
   today: CalendarDate;
   /** 送れなかった変更を捨てるなどして、この製品がなくなった */
   onGone: () => void;
   onRemoved: (entry: ProductEntry) => void;
+  /** 別の保管庫から、いま移してきた */
+  arrived: string | null;
+  onMoved: (text: string) => void;
 }) {
   const shown = useShown();
   /** 手放したか、一覧に戻した結果 */
@@ -127,7 +133,7 @@ export function ProductScreen({
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>
-        <MovedNotice text={moved} />
+        <MovedNotice text={moved ?? arrived} />
         <DisposedNote product={product} />
         {viewOnly && <p className="note">{viewOnlyText(vault)}</p>}
         {locked && <p className="note">{LOCKED[locked]}</p>}
@@ -209,6 +215,16 @@ export function ProductScreen({
                 }}
               />
             )
+          )}
+          {!viewOnly && vault && !waitsForChoice(entry) && (
+            <Move
+              library={library}
+              state={state}
+              entry={entry}
+              vault={vault}
+              disabled={!canEdit}
+              onMoved={onMoved}
+            />
           )}
           {!viewOnly && (
             <Confirm

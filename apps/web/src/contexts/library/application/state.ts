@@ -8,6 +8,7 @@ import {
 import type { LibraryErrorCode, OnDevice, Preferences, RefusedCode } from './ports.ts';
 import type { Leftover } from './leaving.ts';
 import type { VaultPerson, VaultProfile } from './profile.ts';
+export type { VaultPerson };
 import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
@@ -16,12 +17,30 @@ export type Waiting =
   | { readonly step: 'send'; readonly seen: string }
   /** 変更が重なった。残すほうを選んでもらうまで送らない */
   | ({ readonly step: 'choose' } & Overlap)
+  /** 別の保管庫へ移されている */
+  | {
+      readonly step: 'moved';
+      readonly how: MovedHow;
+      /** 移した先。まだ聞けていないか、入っていなければ null */
+      readonly vault: VaultChoice | null;
+      readonly seen: string;
+    }
   /** サーバーからなくなっている。登録し直すか、捨てるかを選んでもらう */
   | { readonly step: 'gone'; readonly seen: string }
   /** この画面が知らない項目が重なった */
   | { readonly step: 'update-required'; readonly seen: string }
   /** 送り直しても変わらない理由で断られた */
   | { readonly step: 'refused'; readonly reason: RefusedCode; readonly seen: string };
+
+/**
+ * 別の保管庫へ移されたものの、送っていない変更をどうするか
+ * - `follow`: 移した先の「変更の重なり」でまとめる
+ * - `wait`: 移した先を、まだ受け取っていない
+ * - `confirm`: 元では見られなかった人が見られる所なので、確かめてもらう
+ * - `open`: 移した先に入っているが、この端末でまだ鍵を開いていない
+ * - `lost`: 移した先を開けないか、見るだけ
+ */
+export type MovedHow = 'follow' | 'wait' | 'confirm' | 'open' | 'lost';
 
 export interface Overlap {
   /**
@@ -116,6 +135,14 @@ export const canErase = (entry: Pick<ProductEntry, 'createdBy'>, vault: VaultCho
   vault.canChange &&
   (vault.isPersonal || vault.isOwned || creatorOf(entry, vault)?.isSelf !== false);
 
+/**
+ * 別の保管庫へ移してよいか。オーナーのいない保管庫では、編集できる人なら、だれが入れたものでも移せる。
+ * `canErase` と同じく、断るのはサーバー
+ */
+export const canMove = (entry: Pick<ProductEntry, 'createdBy'>, vault: VaultChoice): boolean =>
+  canErase(entry, vault) ||
+  (vault.canChange && vault.people.length > 0 && !vault.people.some(({ isOwner }) => isOwner));
+
 /** はじめに選んでおく保管庫。自分だけの保管庫を開けなければ、選んでもらう */
 export const defaultVault = (
   vaults: readonly VaultChoice[],
@@ -141,6 +168,8 @@ export interface LibraryState extends Preferences {
   readonly entries: readonly ProductEntry[];
   /** 1 度は最後まで受け取った。まだなら、製品がないとは言えない */
   readonly complete: boolean;
+  /** 別の保管庫へ移した記録の ID → 移した先の、この端末で開ける記録の ID */
+  readonly movedIds: ReadonlyMap<string, string>;
   readonly receiving: boolean;
   /** 最後に受け取ろうとしたときの失敗 */
   readonly problem: LibraryErrorCode | null;
@@ -176,6 +205,7 @@ export const CLOSED: LibraryState = {
   status: 'closed',
   entries: [],
   complete: false,
+  movedIds: new Map(),
   receiving: false,
   problem: null,
   unread: 0,
@@ -195,6 +225,15 @@ export const CLOSED: LibraryState = {
   order: 'deadline',
   storageFailed: false,
 };
+
+/** まとめて移した結果 */
+export interface MoveResult {
+  readonly moved: number;
+  /** 移せずに残ったものの ID */
+  readonly left: readonly string[];
+  /** はじめに移せなかった理由 */
+  readonly problem: WriteProblem | null;
+}
 
 /** 書けなかった理由 */
 export type WriteProblem =
@@ -221,6 +260,12 @@ export type WriteProblem =
   | 'broken-file'
   /** 入力が、製品の決まりに合わない */
   | 'invalid';
+
+/** 人に決めてもらうまで、送らない変更がある。移した先を受け取れば送れるものは、待つだけ */
+export const needsDecision = ({ waiting }: Pick<ProductEntry, 'waiting'>): boolean =>
+  waiting !== null &&
+  waiting.step !== 'send' &&
+  !(waiting.step === 'moved' && ['follow', 'wait'].includes(waiting.how));
 
 export const isDeleted = ({ product }: ProductEntry): boolean => product.deletedAt !== undefined;
 

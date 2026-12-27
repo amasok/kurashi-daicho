@@ -15,7 +15,8 @@ import {
   type ProductDocument,
   withoutExpired,
 } from '@torisetsu/domain/library';
-import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
+import { BEFORE_MOVE } from './held.ts';
+import type { Copy, MovedTo, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
 import { editable, hasUnread, latestOf, opened, type Shown } from './shelf.ts';
 
@@ -32,6 +33,8 @@ export type Decision =
   | { readonly step: 'rewrite'; readonly product: Product }
   /** 人に選んでもらう */
   | { readonly step: 'choose'; readonly conflicts: readonly Conflict[]; readonly theirs: Product }
+  /** 別の保管庫へ移してある。送信待ちを、移した先へ付け替えるまで送らない */
+  | { readonly step: 'moved'; readonly to: MovedTo }
   /** サーバーにない。登録し直すか、捨てるかを選んでもらう */
   | { readonly step: 'gone' }
   | { readonly step: 'update-required' }
@@ -56,12 +59,15 @@ export function decide(shown: Shown, complete: boolean, choices: Choices = {}): 
   }
   const mine = editable(contents.mine);
   if (copy.state.record === null) {
+    const { movedTo } = copy.state;
+    if (movedTo) return mine ? { step: 'moved', to: movedTo } : { step: 'update-required' };
     return { step: mine?.deletedAt === undefined ? 'gone' : 'settled' };
   }
   const theirs = editable(contents.copy);
   if (!mine || !theirs) return { step: 'update-required' };
   const known = !review && base?.generation === copy.generation ? base : null;
-  if (known && known.version > copy.state.version) return { step: 'wait' };
+  const isMoved = known?.version === BEFORE_MOVE;
+  if (known && !isMoved && known.version > copy.state.version) return { step: 'wait' };
   if (known?.version === copy.state.version) {
     return { step: sameContent(mine, theirs) ? 'settled' : 'send' };
   }
@@ -180,6 +186,26 @@ export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
   const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
   const mine = { ...sealed, writeId: crypto.randomUUID() };
   return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };
+}
+
+/**
+ * 直している間に、別の保管庫へ移されていた。移した先でまとめられるように、直し始めたときの内容を元にして
+ * 送信待ちに置く
+ */
+export async function enqueueMoved(
+  vault: RecordVault,
+  shown: Shown,
+  { start, product }: { readonly start: Product; readonly product: Product },
+): Promise<Shown> {
+  const { copy } = shown;
+  if (!copy) return shown;
+  const version = Math.max(1, copy.state.version - 1);
+  const base = {
+    generation: copy.generation,
+    ...(await sealRecord(vault, shown.id, version, start)),
+  };
+  const queued = await waiting(vault, shown, base, version + 1, product, { review: false });
+  return { ...queued, contents: { ...queued.contents, base: opened(start) } };
 }
 
 /** まだ送っていないファイルのうち、これから送る記録が指しているもの */

@@ -6,6 +6,8 @@ import { button, fill, title } from './library.ts';
 export interface Person {
   readonly page: Page;
   readonly recoveryKey: string;
+  /** 最後に使った、ログイン用のコード */
+  readonly code: string;
   /** 画面で起きたエラー。つながらない間の、通信の失敗は数えない */
   readonly errors: string[];
 }

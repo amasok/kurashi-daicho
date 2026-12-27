@@ -36,7 +36,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
   await Promise.allSettled([
     // Cookie がないので、セッションを確かめるところで終わる
     rehearsal.request('https://localhost/api/library/usage', {}, env),
-    products.list(session, '', 0, 0),
+    products.list(session, '', 0, false, 0),
     products.put(
       session,
       {

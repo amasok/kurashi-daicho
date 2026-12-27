@@ -1,7 +1,7 @@
 import { filesInUse, type Product, type ProductFile } from '@torisetsu/domain/library';
 import type { OpenedFile } from './documents.ts';
 import { encryptedBytes, type FileShelf } from './files.ts';
-import type { LibraryErrorCode, LibraryStore, OnDevice, VaultPlace } from './ports.ts';
+import type { LibraryErrorCode, LibraryStore, MovedTo, OnDevice, VaultPlace } from './ports.ts';
 import { latestOf, type Shelf, type Shown } from './shelf.ts';
 import type { LibraryState, WriteProblem } from './state.ts';
 
@@ -48,7 +48,8 @@ export async function fillPlaced(
   let isGivenUp = false;
   for (const productId of (await store.onDevice(place)).placed.keys()) {
     const shown = shelf.products().get(productId);
-    if (shown && isPurged(shown)) await store.place(place, productId, null);
+    // 移したものは、移した先へ付け替える
+    if (shown && isPurged(shown) && !movedToOf(shown)) await store.place(place, productId, null);
     const product = shown && latestOf(shown)?.product;
     // 開けないか、まだ受け取っていない
     if (!shown || !product) continue;
@@ -104,5 +105,8 @@ export async function fillPlaced(
   if (isShort) return 'not-kept';
   return isGivenUp ? 'given-up' : null;
 }
+
+export const movedToOf = ({ copy }: Pick<Shown, 'copy'>): MovedTo | undefined =>
+  copy?.state.record === null ? copy.state.movedTo : undefined;
 
 const isPurged = ({ copy, pending }: Shown): boolean => copy?.state.record === null && !pending;

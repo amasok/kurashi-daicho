@@ -406,7 +406,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         .map(async (event) => ({
           id: event.id,
           kind: event.kind,
-          ...(keys?.vault ? await openEvent(keys.vault, event) : { name: null, role: null }),
+          ...(keys?.vault
+            ? await openEvent(keys.vault, event)
+            : { name: null, role: null, title: null }),
           isSelf: event.accountId === mine.accountId,
           createdAt: event.createdAt,
           isNew: event.accountId !== mine.accountId && event.createdAt > seenAt,

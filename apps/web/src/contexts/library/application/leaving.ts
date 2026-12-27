@@ -1,6 +1,7 @@
 import { type NewerProduct, type Product, replaceFiles } from '@torisetsu/domain/library';
 import { type FileShelf, toUnsent } from './files.ts';
 import { heldMark } from './held.ts';
+import { idFrom } from './ids.ts';
 import { isPending, rewrite, withoutPending } from './outbox.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
 import { editable, EMPTY, latestOf, type Shelf, type Shown } from './shelf.ts';
@@ -48,6 +49,7 @@ interface Place {
 /**
  * 送れない変更を、自分だけの保管庫に、新しい製品として入れる。書類は、この端末にあるものだけを、
  * 新しい ID と鍵で暗号化し直す。入れてから、元の変更を消す
+ * @param placed 新しい製品として入れた。元を消す前に呼ぶ
  * @returns `lost` は、端末になくて入らなかった書類。`problem` は、入れたが、元の変更を消せなかった理由
  */
 export async function moveOut(
@@ -55,6 +57,7 @@ export async function moveOut(
   seen: string,
   from: Place,
   to: Place,
+  placed: (newId: string) => void,
 ): Promise<
   WriteProblem | { readonly lost: readonly LostDocument[]; readonly problem: WriteProblem | null }
 > {
@@ -62,11 +65,11 @@ export async function moveOut(
   if (!shown || heldMark(shown) !== seen) return 'changed';
   const product = editable(latestOf(shown));
   if (!product || product.deletedAt !== undefined) return 'locked';
-  const newId = await idOf(from.shelf.vault.id, seen);
-  const finish = async (lost: readonly LostDocument[]) => ({
-    lost,
-    problem: await dropLeftover(from.shelf, id, seen),
-  });
+  const newId = await idFrom(`${from.shelf.vault.id} ${seen}`);
+  const finish = async (lost: readonly LostDocument[]) => {
+    placed(newId);
+    return { lost, problem: await dropLeftover(from.shelf, id, seen) };
+  };
   // 前に入れて、元の変更を消せなかった
   if (to.shelf.products().has(newId)) return finish([]);
   const replaced = new Map<string, Awaited<ReturnType<FileShelf['seal']>>>();
@@ -111,16 +114,6 @@ export async function moveOut(
   if (outcome !== 'done') return giveUp(outcome === 'failed' ? 'not-kept' : 'trouble');
   const missing = [...replaced].flatMap(([fileId, file]) => (file ? [] : [fileId]));
   return finish(documentsWith(product, missing));
-}
-
-/** 同じ変更からは、いつも同じ ID を作る。2 度押しても、2 つのタブで押しても、製品は 1 つになる */
-async function idOf(vaultId: string, seen: string): Promise<string> {
-  const text = new TextEncoder().encode(`${vaultId} ${seen}`);
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', text)).slice(0, 16);
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
 /** 本人が決めた。送れない変更を捨てる */

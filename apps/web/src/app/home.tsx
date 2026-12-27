@@ -23,7 +23,13 @@ import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
-import { hasMoney, hasNotice, type Library, type LibraryState } from '../contexts/library/index.ts';
+import {
+  hasMoney,
+  hasNotice,
+  type Library,
+  type LibraryState,
+  needsDecision,
+} from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import {
@@ -396,9 +402,7 @@ function StandingBar({ standing, online }: { standing: AccountStanding | null; o
 
 /** つながっていても、人が決めるまで送れない変更 */
 function UnsentBar({ products, delivery }: { products: LibraryState; delivery: Delivery }) {
-  const undecided =
-    products.entries.filter(({ waiting }) => waiting && waiting.step !== 'send').length +
-    products.leftovers.length;
+  const undecided = products.entries.filter(needsDecision).length + products.leftovers.length;
   const count = delivery === 'never' ? products.unsent : undecided;
   return (
     <div role="status">

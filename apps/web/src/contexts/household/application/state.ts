@@ -52,11 +52,13 @@ export interface Invite {
 export interface Notice {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人の名前。開けなければ null */
+  /** 参加した・抜けた・外された・権限が変わった人か、記録を外へ移した人の名前。開けなければ null */
   readonly name: string | null;
   readonly isSelf: boolean;
   /** 変わった後の、できること。開けなければ null */
   readonly role: MemberRole | null;
+  /** 外へ移した記録の名前。ほかの知らせか、開けなければ null */
+  readonly title: string | null;
   readonly createdAt: number;
   /** まだ見ていない */
   readonly isNew: boolean;
