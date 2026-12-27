@@ -11,6 +11,9 @@ import { vaultName } from '../contexts/library/ui/messages.ts';
 import type { Navigation } from '../contexts/library/ui/navigation.ts';
 import { openableVaults } from '../contexts/vault/index.ts';
 
+/** 復旧キーを入れてもらっている間の、答えの返し先 */
+type AskState = ((isConfirmed: boolean) => void) | null;
+
 /** すべての書き出し。始める前に、パスキーか復旧キーで、本人が鍵を開けることを確かめる */
 export function ExportPage({
   identity,
@@ -33,7 +36,7 @@ export function ExportPage({
 }) {
   const canUsePasskey = useRemote(identity.keys.canUsePasskey, online) === true;
   /** 復旧キーを入れてもらっている。答えを、書き出しに返す */
-  const [asking, setAsking] = useState<((isConfirmed: boolean) => void) | null>(null);
+  const [asking, setAsking] = useState<AskState>(null);
   /** ここで試した。前の画面の失敗は出さない */
   const [tried, setTried] = useState(false);
   const page = useRef<HTMLDivElement>(null);
@@ -47,12 +50,11 @@ export function ExportPage({
   }, [asking]);
   const found = typeof list === 'object' ? list.households : [];
   const ids = openableVaults(account.vaults, account.households).map(({ id }) => id);
-  const names = distinctNames(
-    ids.map((id, index) => {
-      const name = index === 0 ? undefined : found.find((one) => one.id === id)?.name;
-      return name == null ? vaultName({ isPersonal: index === 0 }) : oneLine(name);
-    }),
-  );
+  const names = ids.map((id, index) => {
+    const name = index === 0 ? undefined : found.find((one) => one.id === id)?.name;
+    return name == null ? vaultName({ isPersonal: index === 0 }) : oneLine(name);
+  });
+  const labels = distinctNames(names);
   const answer = (isConfirmed: boolean) => {
     asking?.(isConfirmed);
     setAsking(null);
@@ -85,7 +87,9 @@ export function ExportPage({
           state={products}
           navigation={navigation}
           online={online}
-          vaults={ids.map((id, index) => ({ id, name: names[index] ?? '' }))}
+          vaults={ids.map((id, index) => ({
+            ...{ id, name: names[index] ?? '', label: labels[index] ?? '' },
+          }))}
           locked={found.some(({ id }) => !ids.includes(id))}
           confirms={canUsePasskey ? [passkey, recovery] : [recovery]}
           problem={problem}
@@ -100,7 +104,10 @@ export function ExportPage({
           onSubmit={(recoveryKey) => {
             setTried(true);
             void identity.keys.confirm({ recoveryKey }).then((isConfirmed) => {
-              if (isConfirmed) answer(true);
+              if (!isConfirmed) return;
+              asking(true);
+              // 戻った後に届いたのなら、開き直した入力は閉じない
+              setAsking((now: AskState) => (now === asking ? null : now));
             });
           }}
         />

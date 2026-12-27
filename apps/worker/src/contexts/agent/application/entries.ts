@@ -21,6 +21,7 @@ import {
   payingOf,
   type Product,
   renewDeadline,
+  twinsOf,
 } from '@torisetsu/domain/library';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
@@ -219,10 +220,10 @@ function withoutRemoved(
   { removeDeadlineIds = [], removePaymentIds = [], removeHistoryIds = [] }: EntryChanges,
 ): Product {
   const { deadlines, payments, history } = product;
-  const removed = history?.filter(({ id }) => removeHistoryIds.includes(id)) ?? [];
+  // 2 台が別々に入れて、隠れているほうも消す。残すと、消したものがまた出てくる
+  const removed = new Set(removeHistoryIds.flatMap((id) => [id, ...twinsOf(product, id)]));
   const isRemoved = (entry: HistoryEntry) =>
-    // 2 台が別々に入れて、隠れているほうも消す。残すと、消したものがまた出てくる
-    removed.some((other) => isSameEntry(entry, other)) ||
+    removed.has(entry.id) ||
     (isOf(removePaymentIds, entry.paymentId) && entry.deadlineId === undefined);
   return {
     ...product,
@@ -259,10 +260,6 @@ const without = <Item extends { readonly id: string }>(
   items: readonly Item[],
   ids: readonly string[],
 ): readonly Item[] => items.filter(({ id }) => !ids.includes(id));
-
-/** 1 つの記録とみなして、片方だけを見せるもの */
-const isSameEntry = (a: HistoryEntry, b: HistoryEntry): boolean =>
-  a.id === b.id || historyOf({ history: [a, b] }).length === 1;
 
 function changedCancellation(
   before: Cancellation | undefined,
@@ -388,10 +385,7 @@ function withPrice(
   const { history = [] } = product;
   if (history.length >= MAX_HISTORY) return 'too-many-history';
   const entry = { id: crypto.randomUUID(), on, paymentId, amount, every };
-  // 同じ日に、前の金額へ戻すとき。同じ記録が前にあると、足したほうが隠れることがあるので、後ろへ移す
-  const same = history.filter((other) => isSameEntry(other, entry));
-  const others = history.filter((other) => !same.includes(other));
-  return { ...product, history: [...others, { ...same[0], ...entry }] };
+  return { ...product, history: [...history, entry] };
 }
 
 /** 画面の「更新した」と同じ。一緒に払う支払いがあれば、その金額の記録にもする */

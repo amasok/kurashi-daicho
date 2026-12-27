@@ -185,7 +185,10 @@ function Result({
 /** 選んで書き出せる保管庫 */
 export interface ExportVault {
   readonly id: string;
+  /** フォルダの名前と `export.json` に使う */
   readonly name: string;
+  /** 選ぶときの名前。同じ名前には番号が付く */
+  readonly label: string;
 }
 
 /** 設定から開く、すべての書き出し。本人かどうかの確かめ方は、呼び出し側が渡す */
@@ -258,7 +261,7 @@ export function ExportScreen({
             vaults.length > 1 && (
               <fieldset className="chips" disabled={isLocked}>
                 <legend>書き出す保管庫</legend>
-                {vaults.map(({ id, name }) => (
+                {vaults.map(({ id, label }) => (
                   <label key={id}>
                     <input
                       type="checkbox"
@@ -270,7 +273,7 @@ export function ExportScreen({
                         setExcluded(next);
                       }}
                     />
-                    <span>{name}</span>
+                    <span>{label}</span>
                   </label>
                 ))}
               </fieldset>

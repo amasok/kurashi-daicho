@@ -209,3 +209,27 @@ test('選んだ保管庫だけを書き出す。悪い名前の保管庫でも�
   await look(page, '21-none');
   expect(errors).toEqual([]);
 });
+
+test('戻った後に前の確かめが届いても、開き直した入力は消えない', async ({ page }) => {
+  const { recoveryKey } = await signUp(page, 'e2e-206@example.com');
+  await add(page, { 製品の名前: '架空の扇風機' });
+  await page.goto(EXPORT);
+  const { promise: gate, resolve: release } = Promise.withResolvers<undefined>();
+  let held = 0;
+  await page.route('**/recovery-key', async (route) => {
+    held += 1;
+    if (held === 1) await gate;
+    await route.continue();
+  });
+  await exportWithRecoveryKey(page, recoveryKey);
+  await expect.poll(() => held).toBe(1);
+  await button(page, '戻る').click();
+  await pressReady(page, '復旧キーで確かめて書き出す');
+  const form = page.getByLabel('復旧キー', { exact: true });
+  await expect(form).toBeVisible();
+  release(undefined);
+  await expect(button(page, '開く')).toHaveAttribute('aria-disabled', 'false');
+  await form.fill(recoveryKey);
+  await downloaded(page, () => button(page, '開く').click());
+  await expect(page.getByText('1 件を書き出しました')).toBeVisible();
+});

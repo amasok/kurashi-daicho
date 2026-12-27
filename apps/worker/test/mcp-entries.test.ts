@@ -587,6 +587,17 @@ describe('許可', () => {
     expect(await record(id)).not.toHaveProperty('history');
   });
 
+  it('同じ日に戻した金額だけを消しても、はじめの記録は残る', async () => {
+    const { remover, change, register, record } = await setUp();
+    const at = (amount: number) => ({
+      ...{ id: crypto.randomUUID(), on: '2026-06-01', paymentId: P1, every: 12, amount },
+    });
+    const history = [at(990), at(1190), at(990)];
+    const id = await register({ ...CAR, history });
+    await change(remover, id, 1, { removeHistoryIds: [history[2]?.id] });
+    expect((await record(id)).history).toEqual(history.slice(0, 2));
+  });
+
   it('2 台が別々に入れて隠れている記録も、一緒に消す', async () => {
     const { remover, change, register, record } = await setUp();
     const renewal = { on: '2026-06-01', deadlineId: D1, previousDueOn: '2025-01-31' };
