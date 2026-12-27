@@ -13,6 +13,8 @@ export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
 export const MAX_TEXT_LENGTH = 100;
 /** メモの長さの上限 */
 export const MAX_NOTE_LENGTH = 2000;
+/** 一覧に出す小さな JPEG の大きさの上限 (バイト)。記録と一緒に、すべての端末が受け取る */
+export const MAX_THUMBNAIL_BYTES = 4096;
 /** 購入価格の上限 (円) */
 export const MAX_PRICE = 999_999_999;
 
@@ -50,6 +52,14 @@ export interface ProductDocument {
   readonly deletedAt?: number;
 }
 
+/** 製品の写真。元の大きさのものは書類に置き、一覧はこの小さな絵だけで描く */
+export interface Picture {
+  /** 元の大きさの写真が入った書類の ID */
+  readonly documentId: string;
+  /** 小さな JPEG (base64url)。ここでは長さだけを見る。描く前に、中身を確かめる */
+  readonly thumbnail: string;
+}
+
 /**
  * 製品の記録。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
@@ -70,6 +80,7 @@ export interface Product {
   readonly disposedOn?: CalendarDate;
   readonly warranties: readonly Warranty[];
   readonly documents: readonly ProductDocument[];
+  readonly picture?: Picture;
   /** 端末の時計での日時 (ミリ秒) */
   readonly editedAt: number;
   readonly deletedAt?: number;
@@ -95,6 +106,7 @@ const MAX_TIME = 8.64e15;
 const MAX_DEPTH = 32;
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
 const optional =
@@ -158,6 +170,13 @@ const DOCUMENT = {
   deletedAt: optional(isTime),
 } satisfies Record<keyof ProductDocument, Check>;
 
+const PICTURE = {
+  documentId: isId,
+  thumbnail: (value) =>
+    matches(BASE64URL)(value) &&
+    (value as string).length <= Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3),
+} satisfies Record<keyof Picture, Check>;
+
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),
   name: isText,
@@ -173,6 +192,7 @@ const PRODUCT = {
     ({ months, endsOn }) => (months === undefined) !== (endsOn === undefined),
   ),
   documents: listOf(DOCUMENT),
+  picture: optional((value) => isFields(value) && conforms(value, PICTURE)),
   editedAt: isTime,
   deletedAt: optional(isTime),
 } satisfies Record<keyof Product, Check>;

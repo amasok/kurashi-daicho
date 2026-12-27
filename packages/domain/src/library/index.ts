@@ -1,5 +1,15 @@
 export { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
 export {
+  addDocument,
+  documentsInUse,
+  dropDocument,
+  pictureOf,
+  recentlyDeleted,
+  removeDocument,
+  replaceFiles,
+  restoreDocument,
+} from './documents.ts';
+export {
   type Conflict,
   mergeProducts,
   type MergeResult,
@@ -16,9 +26,11 @@ export {
   MAX_NOTE_LENGTH,
   MAX_PRICE,
   MAX_TEXT_LENGTH,
+  MAX_THUMBNAIL_BYTES,
   type NewerProduct,
   type ParsedProduct,
   parseProduct,
+  type Picture,
   type Product,
   PRODUCT_FORMAT,
   type ProductDocument,
