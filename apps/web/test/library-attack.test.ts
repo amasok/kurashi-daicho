@@ -404,6 +404,7 @@ describe('応答の形', () => {
     [409, 'product_limit_reached', 'too-many-products'],
     [429, 'too_many_requests', 'too-many-requests'],
     [409, 'generation_changed', 'generation-changed'],
+    [409, 'vault_key_changed', 'vault-key-changed'],
     [500, 'なにか', 'trouble'],
   ])('%i %s は %s にする', async (status, error, code) => {
     respond(status, JSON.stringify({ error }));

@@ -30,7 +30,8 @@ export interface AgentAccess {
     change: KeyChange,
     when: SQL,
   ) => { readonly record: BatchItem<'sqlite'>; readonly recorded: SQL };
-  readonly vaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
+  /** トークンの保管庫は、自分だけのものに限る */
+  readonly personalVaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
   readonly addAgentWrap: (d1: D1Database, wrap: HeldWrap, when: SQL) => BatchItem<'sqlite'>;
   readonly agentWrapHeld: (wrap: HeldWrap) => SQL;
   readonly removeAgentWraps: (d1: D1Database, tokenIds: SQL) => BatchItem<'sqlite'>;
@@ -71,7 +72,7 @@ export function agentTokenStore(
       const full = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${usable(accountId, now)}) >= ${MAX_AGENT_TOKENS}`;
       const today = Math.floor(now / DAY) * DAY;
       const spent = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${agentTokens.createdAt} >= ${today}) >= ${createsPerDay}`;
-      const current = access.vaultOpenable(accountId, vaultId, keyVersion);
+      const current = access.personalVaultOpenable(accountId, vaultId, keyVersion);
       const { record, recorded } = access.keyChange(
         db,
         change,
@@ -94,7 +95,7 @@ export function agentTokenStore(
         ['read-only', sql`NOT ${access.sessionWritable(session, now)}`],
         ['proof-rejected', sql`NOT ${access.authKeyMatches(change)}`],
         ['same', same],
-        ['not-found', sql`NOT ${access.vaultOpenable(accountId, vaultId)}`],
+        ['not-found', sql`NOT ${access.personalVaultOpenable(accountId, vaultId)}`],
         ['vault-key-changed', sql`NOT ${current}`],
         ['id-taken', taken],
         ['too-many-tokens', full],

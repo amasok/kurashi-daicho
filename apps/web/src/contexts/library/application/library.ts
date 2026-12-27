@@ -60,7 +60,7 @@ import {
 } from './ports.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
-import { sendPending } from './sender.ts';
+import { sendPending, type Sent } from './sender.ts';
 import {
   type Change,
   createShelf,
@@ -99,10 +99,26 @@ const RETRIED: readonly LibraryErrorCode[] = [
   'daily-limit',
   'file-daily-limit',
   'uploads-paused',
+  'vault-key-changed',
   'trouble',
 ];
 /** 何度試しても、しばらくは変わらないもの */
 const LONG_WAITS: readonly LibraryErrorCode[] = [
+  'daily-limit',
+  'file-daily-limit',
+  'uploads-paused',
+];
+
+/** どの保管庫でも同じ理由で失敗する。ほかの理由なら、次の保管庫へ進む */
+const SHARED: readonly LibraryErrorCode[] = [
+  'unreachable',
+  'too-many-requests',
+  'unauthenticated',
+  'read-only',
+];
+/** ファイルを送るときと取りに行くときに、どの保管庫でも同じになる上限 */
+const FILE_LIMITS: readonly LibraryErrorCode[] = [
+  'too-many-requests',
   'daily-limit',
   'file-daily-limit',
   'uploads-paused',
@@ -126,6 +142,7 @@ export interface LibraryAccount {
   readonly accountId: string;
   /** この端末を覚えている。覚えなければ、端末には何も置かない */
   readonly remembered: boolean;
+  /** はじめのものが、自分だけの保管庫。新しい製品は、ここに入れる */
   readonly vaults: readonly OpenedVault[];
 }
 
@@ -135,6 +152,45 @@ interface Carried {
   readonly shown: Shown;
   /** 端末にもあれば、その行の印 */
   readonly replaces: string | undefined;
+}
+
+/** 続けて失敗しないように、間を空けている */
+interface Hold<Problem> {
+  readonly problem: Problem;
+  /** この時刻まで、試さない */
+  readonly until: number;
+}
+
+type PlaceProblem = NonNullable<LibraryState['placeProblem']>;
+
+/** 1 つの保管庫の、送る様子。片方が失敗し続けても、もう片方を待たせない */
+interface Lane {
+  /** 続けて失敗した回数 */
+  failures: number;
+  /**
+   * 写真を送れなかった。時間がたつか、つながり直すか、本人が送り直すまで、写真を送らない。
+   * ほかの保存や受け取りのたびに試すと、失敗の分も R2 の回数に数えられるため
+   */
+  heldFiles: Hold<LibraryErrorCode> | null;
+  /** 写真を送れなかった製品の ID。古く失敗した順 */
+  failedFiles: readonly string[];
+}
+
+/** 1 つの保管庫を送った結果 */
+interface Turn {
+  readonly lane: Lane;
+  /** 送る前から、写真を送らずに間を空けていた */
+  readonly wasHeld: boolean;
+  readonly sent: Sent;
+}
+
+/** すべての保管庫を受け取った結果 */
+interface Reception {
+  readonly problem: LibraryErrorCode | null;
+  /** 受け取れなかった保管庫と、その理由 */
+  readonly problems: ReadonlyMap<string, LibraryErrorCode>;
+  /** 受け取れた保管庫があり、続けて送ったり取りに行ったりしてよい */
+  readonly proceeds: boolean;
 }
 
 /** 開いているアカウント。閉じたら、待っていた処理の結果はすべて捨てる */
@@ -148,14 +204,8 @@ interface Opened {
   sending: Promise<void> | null;
   /** 送っている間に、もう一度頼まれた */
   sendAgain: boolean;
-  failures: number;
-  /**
-   * 写真を送れなかった。時間がたつか、つながり直すか、本人が送り直すまで、写真を送らない。
-   * ほかの保存や受け取りのたびに試すと、失敗の分も R2 の回数に数えられるため
-   */
-  heldFiles: { readonly problem: LibraryErrorCode; readonly until: number } | null;
-  /** 写真を送れなかった製品の ID。古く失敗した順 */
-  failedFiles: readonly string[];
+  /** 保管庫の ID ごとの、送る様子 */
+  readonly lanes: Map<string, Lane>;
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
   readonly adopted: Map<string, string>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
@@ -165,8 +215,8 @@ interface Opened {
   readonly placing: {
     running: Promise<void> | null;
     again: boolean;
-    /** この時刻まで、取りに行かない */
-    until: number;
+    /** 保管庫の ID ごとの、取りに行かずに待っている理由 */
+    readonly held: Map<string, Hold<PlaceProblem>>;
     readonly failures: Map<string, number>;
     cancelRetry: () => void;
   };
@@ -198,7 +248,7 @@ export function createLibrary(ports: LibraryPorts) {
   const listeners = new Set<() => void>();
   let state = CLOSED;
   let opened: Opened | null = null;
-  let receiving: Promise<LibraryErrorCode | null> | null = null;
+  let receiving: Promise<Reception | null> | null = null;
   let reloading: Promise<void> | null = null;
   let reloadAgain = false;
   const fileShelves = new WeakMap<Shelf, FileShelf>();
@@ -245,16 +295,14 @@ export function createLibrary(ports: LibraryPorts) {
       ready: Promise.resolve(),
       sending: null,
       sendAgain: false,
-      failures: 0,
-      heldFiles: null,
-      failedFiles: [],
+      lanes: new Map(),
       adopted: new Map(),
       carried,
       cancelRetry: () => undefined,
       placing: {
         running: null,
         again: false,
-        until: 0,
+        held: new Map(),
         failures: new Map(),
         cancelRetry: () => undefined,
       },
@@ -336,7 +384,7 @@ export function createLibrary(ports: LibraryPorts) {
     const ordered = account.remembered
       ? store.order(account.accountId).catch(() => null)
       : Promise.resolve(null);
-    const shelves = await Promise.all(
+    const found = await Promise.allSettled(
       account.vaults.map(async (vault) => {
         const shelf = createShelf(
           await recordVault(vault),
@@ -372,16 +420,25 @@ export function createLibrary(ports: LibraryPorts) {
         return shelf;
       }),
     );
+    // 開けない保管庫があっても、ほかは使えるようにする
+    const shelves = found.flatMap((each) => (each.status === 'fulfilled' ? [each.value] : []));
+    const [failure] = found.filter((each) => each.status === 'rejected');
+    if (failure && shelves.length === 0) throw failure.reason;
     const order = (await ordered) ?? state.order;
     if (mine !== opened) return;
     mine.shelves = shelves;
-    mine.carried = [];
+    // 開けなかった保管庫の送信待ちは、次に開き直すまで持っておく
+    mine.carried = mine.carried.filter(({ vaultId }) => isUnopened(mine, vaultId));
     show(mine, { status: 'open', order });
     void refreshDevice(mine);
     if (account.remembered) {
       void store.sweepFiles(account.accountId, now() - DRAFT_LIFETIME).catch(() => undefined);
     }
   }
+
+  const isUnopened = ({ account, shelves }: Opened, vaultId: string): boolean =>
+    account.vaults.some(({ id }) => id === vaultId) &&
+    !shelves.some(({ vault }) => vault.id === vaultId);
 
   /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
   async function placeCarried({ carried }: Opened, shelf: Shelf): Promise<void> {
@@ -398,7 +455,10 @@ export function createLibrary(ports: LibraryPorts) {
               const found = products.get(id) ?? { ...BLANK, id, contents: EMPTY };
               const waiting = found.pending?.revision;
               if (waiting === undefined || waiting === replaces || waiting === pending?.revision) {
-                return openHeld(vault, { id, copy: found.copy, unread: found.unread, pending });
+                // もう開いてある。いまの鍵だけでは開き直せないこともある
+                const { base, mine, next } = shown.contents;
+                const contents = { copy: found.contents.copy, base, mine, next };
+                return { id, copy: found.copy, unread: found.unread, pending, contents };
               }
               // ほかのタブでも同じ製品を変えていた。どちらも消さないように、別の製品として残す
               const latest = latestOf(shown);
@@ -474,14 +534,14 @@ export function createLibrary(ports: LibraryPorts) {
    */
   const sync = ({ fresh = false, resend = false } = {}) => {
     if (resend) releaseFiles();
-    return receive({ fresh, sends: true });
+    return receive({ fresh, sends: true }).then((received) => received?.problem ?? null);
   };
 
   /** 送れなかった写真と、取りに行けなかった書類を、次の機会に、また試す */
   function releaseFiles(): void {
     if (!opened) return;
-    opened.heldFiles = null;
-    opened.placing.until = 0;
+    for (const lane of opened.lanes.values()) lane.heldFiles = null;
+    opened.placing.held.clear();
     opened.manuals.until = 0;
   }
 
@@ -509,6 +569,14 @@ export function createLibrary(ports: LibraryPorts) {
     });
   }
 
+  /** いちばん早く終わるものまで待つ長さ。端末の時計が戻っていても、いつまでも待たない */
+  const leftOf = ({ until }: Hold<unknown>): number =>
+    Math.max(0, Math.min(until - now(), DAILY_LIMIT_DELAY));
+
+  /** 間を空けていない保管庫がある */
+  const canPlace = ({ shelves, placing }: Opened): boolean =>
+    shelves.some(({ vault }) => now() >= (placing.held.get(vault.id)?.until ?? 0));
+
   /** 「端末に置く」を選んだ製品の書類を取りに行く。つながっているときに呼ぶ */
   function fill(): void {
     const mine = opened;
@@ -518,13 +586,13 @@ export function createLibrary(ports: LibraryPorts) {
       placing.again = true;
       return;
     }
-    if (now() < placing.until) return;
+    if (!canPlace(mine)) return;
     placing.cancelRetry();
     placing.running = (async () => {
       do {
         placing.again = false;
         await fillAll(mine).catch(() => undefined);
-      } while ((placing.again as boolean) && now() >= placing.until);
+      } while ((placing.again as boolean) && canPlace(mine));
       // 間を空けると、その間に頼まれた分を落とす
       placing.running = null;
     })();
@@ -533,42 +601,69 @@ export function createLibrary(ports: LibraryPorts) {
   async function fillAll(mine: Opened): Promise<void> {
     const { placing } = mine;
     const current = () => mine === opened;
-    let problem = null as LibraryState['placeProblem'];
+    const found: LibraryState['placeProblem'][] = [];
+    let broken = false;
     for (const shelf of mine.shelves) {
       if (!shelf.kept()) continue;
-      const place = placeOf(mine, shelf);
-      // 選んだものがなければ、ほかのタブを待たない
-      if ((await store.onDevice(place)).placed.size === 0) continue;
-      await ports.placeAlone(async () => {
-        if (!current()) return;
-        problem ??= await fillPlaced(shelf, place, {
-          store,
-          files: filesOf(shelf),
-          fetch: (id, file) => documents.open(id, file),
-          failures: placing.failures,
-          changed: () => {
-            void refreshDevice(mine);
-          },
-          current,
-        });
-      });
+      const held = placing.held.get(shelf.vault.id);
+      if (held && now() < held.until) {
+        found.push(held.problem);
+        continue;
+      }
+      placing.held.delete(shelf.vault.id);
+      let problem: LibraryState['placeProblem'];
+      try {
+        problem = await fillShelf(mine, shelf);
+      } catch {
+        broken = true;
+        continue;
+      }
+      if (!current()) return;
+      found.push(problem);
+      // もう取りに行かないものがあっても、後から足された書類は取りに行く
+      if (!problem || problem === 'given-up') continue;
+      const isShared = problem !== 'not-kept' && [...SHARED, ...FILE_LIMITS].includes(problem);
+      const until = now() + placeDelay(problem);
+      for (const { vault } of isShared && problem !== 'unreachable' ? mine.shelves : [shelf]) {
+        placing.held.set(vault.id, { problem, until });
+      }
     }
     if (!current()) return;
-    await refreshDevice(mine);
-    update({ placeProblem: problem });
-    // もう取りに行かないものがあっても、後から足された書類は取りに行く
-    if (!problem || problem === 'given-up') return;
-    // 空きが足りないときは、選び直すか、つながり直すか、開き直すまで待つ
-    if (problem === 'not-kept' || !RETRIED.includes(problem)) {
-      placing.until = Infinity;
-    } else {
-      const delay = LONG_WAITS.includes(problem) ? DAILY_LIMIT_DELAY : PLACE_DELAY;
-      placing.until = now() + delay;
+    const waits = [...placing.held].filter(([, { until }]) => Number.isFinite(until));
+    if (waits.length > 0) {
+      const delay = Math.min(...waits.map(([, held]) => leftOf(held)));
+      const due = waits.filter(([, held]) => leftOf(held) <= delay);
       placing.cancelRetry = ports.later(delay, () => {
-        placing.until = 0;
+        for (const [vaultId] of due) placing.held.delete(vaultId);
         if (current()) fill();
       });
     }
+    // 端末を読めなければ、いま見せているもののままにする
+    if (broken && found.length === 0) return;
+    await refreshDevice(mine);
+    if (current()) update({ placeProblem: found.find((problem) => problem !== null) ?? null });
+  }
+
+  async function fillShelf(mine: Opened, shelf: Shelf): Promise<LibraryState['placeProblem']> {
+    const current = () => mine === opened;
+    const place = placeOf(mine, shelf);
+    // 選んだものがなければ、ほかのタブを待たない
+    if ((await store.onDevice(place)).placed.size === 0) return null;
+    let problem = null as LibraryState['placeProblem'];
+    await ports.placeAlone(async () => {
+      if (!current()) return;
+      problem = await fillPlaced(shelf, place, {
+        store,
+        files: filesOf(shelf),
+        fetch: (id, file) => documents.open(id, file),
+        failures: mine.placing.failures,
+        changed: () => {
+          void refreshDevice(mine);
+        },
+        current,
+      });
+    });
+    return problem;
   }
 
   /** エージェントが渡した URL の説明書と、公式サイトの写真を取ってくる。つながっているときに呼ぶ */
@@ -661,33 +756,57 @@ export function createLibrary(ports: LibraryPorts) {
     const mine = opened;
     if (!mine) return Promise.resolve(null);
     if (receiving && !fresh) return receiving;
-    const next: Promise<LibraryErrorCode | null> = (receiving ?? mine.ready).then(async () => {
+    const next: Promise<Reception | null> = (receiving ?? mine.ready).then(async () => {
       if (mine !== opened) return null;
       update({ receiving: true });
-      let problem: LibraryErrorCode | null = null;
-      try {
-        for (const shelf of mine.shelves) await receiveChanges(api, shelf, () => mine === opened);
-      } catch (error) {
-        problem = failed(error);
-      }
+      const received = await receiveAll(mine);
       if (mine !== opened) return null;
       if (receiving === next) receiving = null;
-      const unavailable = problem === 'closed' || (problem && state.status === 'unavailable');
+      const { problem, problems, proceeds } = received;
+      // 片方だけが使えなくなっても、もう片方は使う
+      const isClosed =
+        problems.size > 0 && mine.shelves.every(({ vault }) => problems.get(vault.id) === 'closed');
+      const isStill =
+        state.status === 'unavailable' && mine.shelves.every(({ vault }) => problems.has(vault.id));
       // 変更がなくても、書類がもう戻せないと分かることがある
       show(mine, {
         problem,
         receiving: receiving !== null,
-        status: unavailable ? 'unavailable' : 'open',
+        status: isClosed || (problem && isStill) ? 'unavailable' : 'open',
       });
-      if (!problem) {
+      if (proceeds) {
         fill();
         fetchFound();
+        if (sends) void send();
       }
-      if (!problem && sends) void send();
-      return problem;
+      return received;
     });
     receiving = next;
     return next;
+  }
+
+  /** 保管庫ごとに受け取る。1 つで失敗しても、どの保管庫でも同じになる理由でなければ、次へ進む */
+  async function receiveAll(mine: Opened): Promise<Reception> {
+    const problems = new Map<string, LibraryErrorCode>();
+    for (const [index, shelf] of mine.shelves.entries()) {
+      try {
+        await receiveChanges(api, shelf, () => mine === opened);
+      } catch (error) {
+        const problem = failed(error);
+        if (SHARED.includes(problem)) {
+          for (const { vault } of mine.shelves.slice(index)) problems.set(vault.id, problem);
+          return { problem, problems, proceeds: false };
+        }
+        problems.set(shelf.vault.id, problem);
+      }
+      if (mine !== opened) break;
+    }
+    const isShort = mine.shelves.length < mine.account.vaults.length;
+    return {
+      problem: [...problems.values()][0] ?? (isShort ? 'trouble' : null),
+      problems,
+      proceeds: problems.size === 0 || problems.size < mine.shelves.length,
+    };
   }
 
   /** 送信待ちを送る。送れるものがなくなるか、止まるまで待つ */
@@ -715,26 +834,36 @@ export function createLibrary(ports: LibraryPorts) {
     return mine.sending;
   }
 
+  function laneOf({ lanes }: Opened, { vault }: Shelf): Lane {
+    const lane = lanes.get(vault.id) ?? { failures: 0, heldFiles: null, failedFiles: [] };
+    lanes.set(vault.id, lane);
+    return lane;
+  }
+
   async function sendAll(mine: Opened): Promise<void> {
-    let wrote = false;
-    let problem: LibraryErrorCode | null = null;
-    let filesProblem: LibraryErrorCode | null = null;
-    let skipped = false;
-    if (mine.heldFiles && now() >= mine.heldFiles.until) mine.heldFiles = null;
-    const wasHeld = mine.heldFiles !== null;
-    for (const shelf of mine.shelves) {
+    const current = () => mine === opened;
+    const turns: Turn[] = [];
+    /** どの保管庫でも写真を送れない理由 */
+    let sharedFiles: LibraryErrorCode | null = null;
+    // 同じ保管庫で止まり続けないように、続けて失敗しているものを後に回す
+    const shelves = [...mine.shelves].sort(
+      (a, b) => laneOf(mine, a).failures - laneOf(mine, b).failures,
+    );
+    for (const shelf of shelves) {
+      const lane = laneOf(mine, shelf);
+      if (lane.heldFiles && now() >= lane.heldFiles.until) lane.heldFiles = null;
+      const wasHeld = lane.heldFiles !== null;
       // 順番を待つ間に、ほかのタブが送っているかもしれない
       await shelf.reload().catch(() => undefined);
-      if (mine !== opened) return;
-      const current = () => mine === opened;
+      if (!current()) return;
       const sent = await sendPending(shelf, {
         api,
         now,
         current,
         receive: () => receiveChanges(api, shelf, current),
         files: filesOf(shelf),
-        holdsFiles: mine.heldFiles !== null || filesProblem !== null,
-        failedFiles: mine.failedFiles,
+        holdsFiles: lane.heldFiles !== null || sharedFiles !== null,
+        failedFiles: lane.failedFiles,
         progress: (progress) => {
           if (current()) update({ progress });
         },
@@ -742,52 +871,77 @@ export function createLibrary(ports: LibraryPorts) {
           if (current()) update({ lost: [...state.lost, ...found] });
         },
       });
-      wrote ||= sent.wrote;
-      problem ??= sent.problem;
-      filesProblem ??= sent.filesProblem;
-      skipped ||= sent.skipped;
-      const { failedAt } = sent;
+      const { problem, filesProblem, failedAt } = sent;
       if (failedAt !== null) {
-        mine.failedFiles = [...mine.failedFiles.filter((id) => id !== failedAt), failedAt];
+        lane.failedFiles = [...lane.failedFiles.filter((id) => id !== failedAt), failedAt];
       }
+      turns.push({ lane, wasHeld, sent });
+      if (filesProblem && [...SHARED, ...FILE_LIMITS].includes(filesProblem)) {
+        sharedFiles ??= filesProblem;
+      }
+      if (problem && SHARED.includes(problem)) break;
     }
-    if (mine !== opened) return;
-    if (filesProblem && RETRIED.includes(filesProblem)) {
-      mine.heldFiles = { problem: filesProblem, until: now() + nextDelay(mine, filesProblem) };
-      skipped = true;
-    }
-    const { heldFiles } = mine;
-    const failure = problem ?? filesProblem;
-    update({ sendProblem: failure ?? (skipped ? (heldFiles?.problem ?? null) : null) });
-    if (failure === 'unauthenticated') ports.sessionLost();
+    if (!current()) return;
+    const waits = turns.flatMap((turn) => waitAfter(mine, turn, sharedFiles) ?? []);
+    const sents = turns.map(({ sent }) => sent);
+    const failures = [
+      ...sents.flatMap(({ problem }) => problem ?? []),
+      ...sents.flatMap(({ filesProblem }) => filesProblem ?? []),
+    ];
+    const [failure] = failures;
+    const held = turns.flatMap(({ lane, sent }) =>
+      sent.skipped && lane.heldFiles ? [lane.heldFiles.problem] : [],
+    );
+    update({ sendProblem: failure ?? held[0] ?? null });
+    if (failures.includes('unauthenticated')) ports.sessionLost();
+    const wrote = sents.some((sent) => sent.wrote);
     if (wrote) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
-    if (wrote && !failure && !skipped) mine.failures = 0;
-    const recordDelay = problem && RETRIED.includes(problem) ? nextDelay(mine, problem) : null;
-    if (failure) mine.failures += 1;
-    if (recordDelay !== null) retryLater(mine, recordDelay);
-    // 送っている間に、つながり直したか、本人が送り直した
-    else if (skipped && wasHeld && !heldFiles) mine.sendAgain = true;
-    else if (skipped && heldFiles) {
-      // 端末の時計が戻っていても、いつまでも待たない
-      const left = Math.min(heldFiles.until - now(), DAILY_LIMIT_DELAY);
-      retryLater(mine, Math.max(0, left), () => {
-        mine.heldFiles = null;
-      });
-    }
+    if (waits.length > 0) retryLater(mine, Math.min(...waits));
     // 変更の番号と、サーバーの時計での日時を受け取る
     if (wrote) void receive({ fresh: true, sends: !failure });
   }
 
-  /** 次に送り直すまでの間隔。続くほど長くする */
-  function nextDelay(mine: Opened, problem: LibraryErrorCode): number {
-    if (LONG_WAITS.includes(problem)) return DAILY_LIMIT_DELAY;
-    return RETRY_DELAYS[mine.failures] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1] ?? 0;
+  /**
+   * 1 つの保管庫を送った後の、次に送り直すまでの間隔を決める
+   * @returns 送り直すものがなければ null
+   */
+  function waitAfter(
+    mine: Opened,
+    { lane, wasHeld, sent }: Turn,
+    sharedFiles: LibraryErrorCode | null,
+  ): number | null {
+    const { problem, filesProblem, wrote } = sent;
+    const files = filesProblem ?? (sent.skipped ? sharedFiles : null);
+    let { skipped } = sent;
+    if (files && RETRIED.includes(files)) {
+      lane.heldFiles = { problem: files, until: now() + nextDelay(lane, files) };
+      skipped = true;
+    }
+    const failure = problem ?? filesProblem;
+    if (wrote && !failure && !skipped) lane.failures = 0;
+    const recordDelay = problem && RETRIED.includes(problem) ? nextDelay(lane, problem) : null;
+    if (failure) lane.failures += 1;
+    if (recordDelay !== null) return recordDelay;
+    if (!skipped) return null;
+    if (lane.heldFiles) return leftOf(lane.heldFiles);
+    // 送っている間に、つながり直したか、本人が送り直した
+    if (wasHeld) mine.sendAgain = true;
+    return null;
   }
 
-  function retryLater(mine: Opened, delay: number, before: () => void = () => undefined): void {
+  /** 次に送り直すまでの間隔。続くほど長くする */
+  function nextDelay({ failures }: Lane, problem: LibraryErrorCode): number {
+    if (LONG_WAITS.includes(problem)) return DAILY_LIMIT_DELAY;
+    return RETRY_DELAYS[failures] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1] ?? 0;
+  }
+
+  function retryLater(mine: Opened, delay: number): void {
     mine.cancelRetry();
+    const due = [...mine.lanes.values()].filter(
+      ({ heldFiles }) => heldFiles && leftOf(heldFiles) <= delay,
+    );
     mine.cancelRetry = ports.later(delay, () => {
-      before();
+      for (const lane of due) lane.heldFiles = null;
       if (mine === opened) void send();
     });
   }
@@ -822,7 +976,11 @@ export function createLibrary(ports: LibraryPorts) {
   ): Promise<Refusal | WriteProblem | null> {
     const mine = openedBy(accountId);
     await mine?.ready;
-    const shelf = mine?.shelves.find((found) => found.products().has(id)) ?? mine?.shelves[0];
+    const own = mine?.account.vaults[0]?.id;
+    // 自分だけの保管庫を開けなかったときに、ほかの保管庫に入れない
+    const shelf =
+      mine?.shelves.find((found) => found.products().has(id)) ??
+      mine?.shelves.find(({ vault }) => vault.id === own);
     if (!mine || !shelf || mine !== opened) return 'trouble';
     const refused: { reason: Refusal | null } = { reason: null };
     const outcome = await shelf.change(
@@ -996,8 +1154,12 @@ export function createLibrary(ports: LibraryPorts) {
      */
     async flush(): Promise<boolean> {
       const mine = opened;
-      if (!(await sync({ fresh: true, resend: true }))) await send();
-      return mine !== null && mine === opened && state.unsent === 0;
+      releaseFiles();
+      const received = await receive({ fresh: true, sends: true });
+      if (!received || received.proceeds) await send();
+      if (mine === null || mine !== opened || state.unsent > 0) return false;
+      // 開けなかった保管庫に、送っていないものが残っているかもしれない
+      return mine.shelves.length === mine.account.vaults.length;
     },
 
     /** 製品の登録か編集を始める。その後の変更とは、保存するときにまとめる */
@@ -1065,11 +1227,13 @@ export function createLibrary(ports: LibraryPorts) {
       await refreshDevice(mine);
       if (chosen) {
         ports.keepStorage();
-        mine.placing.until = 0;
+        mine.placing.held.clear();
         mine.placing.failures.clear();
-      } else if (mine.placing.until === Infinity) {
+      } else {
         // 空いた分に、ほかの製品の書類が入るかもしれない
-        mine.placing.until = 0;
+        for (const [vaultId, { until }] of mine.placing.held) {
+          if (until === Infinity) mine.placing.held.delete(vaultId);
+        }
       }
       fill();
       return null;
@@ -1214,7 +1378,8 @@ export function createLibrary(ports: LibraryPorts) {
       } catch (error) {
         const problem = failed(error);
         if (problem !== 'version-conflict' && problem !== 'generation-changed') return problem;
-        return (await sync({ fresh: true })) ?? 'changed';
+        const received = await receive({ fresh: true, sends: true });
+        return received?.problems.get(shelf.vault.id) ?? 'changed';
       }
       const purged = { id, version: version + 1, change: 0, changedAt: now(), record: null };
       await shelf.change([id], ({ position, products }) => {
@@ -1339,6 +1504,15 @@ function manualDelay(problem: WriteProblem, failures: number): number {
   return isRetried ? (MANUAL_DELAYS[failures - 1] ?? DAILY_LIMIT_DELAY) : Infinity;
 }
 
+/** 「端末に置く」を選んだ書類を、また取りに行くまでの間隔 */
+function placeDelay(problem: PlaceProblem): number {
+  // 空きが足りないときは、選び直すか、つながり直すか、開き直すまで待つ
+  if (problem === 'not-kept' || problem === 'given-up' || !RETRIED.includes(problem)) {
+    return Infinity;
+  }
+  return LONG_WAITS.includes(problem) ? DAILY_LIMIT_DELAY : PLACE_DELAY;
+}
+
 /** 完全に消える日時。まだ分からなければ null */
 export const purgedAt = ({ deletedAt }: ProductEntry): number | null =>
   deletedAt === null ? null : deletedAt + DELETED_LIFETIME;
@@ -1346,6 +1520,12 @@ export const purgedAt = ({ deletedAt }: ProductEntry): number | null =>
 /** 鍵が替わったときも、開き直す */
 function sameAccount(a: LibraryAccount, b: LibraryAccount): boolean {
   const key = ({ accountId, remembered, vaults }: LibraryAccount) =>
-    JSON.stringify([accountId, remembered, vaults.map(({ id, keyVersion }) => [id, keyVersion])]);
+    JSON.stringify([
+      ...[accountId, remembered],
+      vaults.map(({ id, keyVersion, previous = [] }) => [
+        ...[id, keyVersion],
+        previous.map((held) => held.keyVersion),
+      ]),
+    ]);
   return key(a) === key(b);
 }

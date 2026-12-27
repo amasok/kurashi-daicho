@@ -19,6 +19,7 @@ import {
   expectError,
   newAccount,
   newDevice,
+  openHousehold,
   OTHER_ALLOWED,
   register,
   Server,
@@ -235,6 +236,16 @@ describe('ログイン', () => {
     // 前のセッションは使えない
     await expectError(await old.get('/api/identity/session'), 401, 'unauthenticated');
     expect(await count('devices', `last_used_at = ${String(server.time)}`)).toBe(1);
+  });
+
+  it('家族の保管庫の包みがあっても、自分だけの保管庫の包みだけを返す', async () => {
+    const sent = captureMail();
+    const { browser, account } = await register(new Server(), sent);
+    await openHousehold(account.request.accountId);
+    const { vaults } = vaultKeyWrapsResponseSchema.parse(
+      await (await browser.get('/api/vault/key-wraps')).json(),
+    );
+    expect(vaults.map(({ id }) => id)).toEqual([account.request.vault.id]);
   });
 
   it('新しい端末は、復旧キーで AK と VK を開き、authKey を送って端末を登録する', async () => {

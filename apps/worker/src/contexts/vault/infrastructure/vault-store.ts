@@ -24,7 +24,14 @@ export function vaultStore(d1: D1Database): VaultStore {
             eq(vaults.keyVersion, vaultKeyWraps.keyVersion),
           ),
         )
-        .where(and(eq(vaultKeyWraps.holderKind, 'account'), eq(vaultKeyWraps.holderId, accountId))),
+        .where(
+          and(
+            eq(vaultKeyWraps.holderKind, 'account'),
+            eq(vaultKeyWraps.holderId, accountId),
+            // 1 つ前の画面は、知らない種類が混じると、応答ごと断る
+            eq(vaults.kind, 'personal'),
+          ),
+        ),
   };
 }
 
@@ -39,6 +46,16 @@ export function vaultOpenable(
 ): SQL {
   const current = keyVersion === undefined ? sql`` : sql` AND ${vaults.keyVersion} = ${keyVersion}`;
   return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} JOIN ${vaults} ON ${vaults.id} = ${vaultKeyWraps.vaultId} AND ${vaults.keyVersion} = ${vaultKeyWraps.keyVersion} WHERE ${vaultKeyWraps.holderKind} = 'account' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaults.id} = ${vaultId}${current})`;
+}
+
+/** 自分だけの保管庫に限る。家族の保管庫を指していれば、開けないものと同じに断る */
+export function personalVaultOpenable(
+  accountId: string | SQL,
+  vaultId: string | SQL,
+  keyVersion?: number | SQL,
+): SQL {
+  const personal = sql`EXISTS (SELECT 1 FROM ${vaults} WHERE ${vaults.id} = ${vaultId} AND ${vaults.kind} = 'personal')`;
+  return sql`(${personal} AND ${vaultOpenable(accountId, vaultId, keyVersion)})`;
 }
 
 /** 登録で vault の表に書く文。identity の文と 1 つの batch で流す (docs/architecture.md) */

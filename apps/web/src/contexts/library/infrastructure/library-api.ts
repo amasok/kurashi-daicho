@@ -43,7 +43,7 @@ const CODES: Partial<
   invalid_request: 'rejected',
   payload_too_large: 'rejected',
   unsupported_media_type: 'rejected',
-  vault_key_changed: 'rejected',
+  vault_key_changed: 'vault-key-changed',
   file_storage_full: 'file-storage-full',
   file_id_taken: 'file-id-taken',
   file_in_use: 'file-in-use',

@@ -163,6 +163,19 @@ export async function rewrite(
   return waiting(vault, shown, base, version, product, { review, files });
 }
 
+/**
+ * 送信待ちを、保管庫のいまの鍵で暗号化し直す。中身も元の版も変えない。
+ * 前の鍵で送ったものと取り違えないように、送信の ID は新しくする
+ */
+export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
+  const { pending, contents } = shown;
+  if (!pending || pending.started || !contents.mine) return shown;
+  if (pending.mine.keyVersion === vault.keyVersion) return shown;
+  const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
+  const mine = { ...sealed, writeId: crypto.randomUUID() };
+  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };
+}
+
 /** まだ送っていないファイルのうち、これから送る記録が指しているもの */
 function unsentFiles(
   files: readonly UnsentFile[],

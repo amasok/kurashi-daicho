@@ -108,26 +108,35 @@ async function replaceAll(
  * 前は読めなかった版も、画面が新しくなって読めるようになったかもしれない
  */
 export async function repair(shelf: Shelf): Promise<void> {
-  const isBroken = ({ copy, contents }: Shown) =>
+  const { vault } = shelf;
+  const isClosed = ({ copy, contents }: Shown) =>
     copy !== null && copy.state.record !== null && contents.copy === null;
+  /** 壊れてはいない。その版の鍵が届けば開ける */
+  const lacksKey = ({ copy }: Shown) =>
+    copy !== null && copy.state.record !== null && !vault.keys.has(copy.state.keyVersion);
+  const isBroken = (shown: Shown) => isClosed(shown) && !lacksKey(shown);
   const needed = [...shelf.products().values()].filter(
-    (shown) => isBroken(shown) || shown.unread !== null,
+    (shown) => isClosed(shown) || shown.unread !== null,
   );
   if (needed.length === 0) return;
   await shelf.change('all', async ({ products }) => {
     const put: Shown[] = [];
     let broken = false;
-    for (const shown of products.values()) {
-      if (isBroken(shown)) {
+    for (const held of products.values()) {
+      if (isBroken(held)) {
         broken = true;
-        put.push({ ...shown, copy: null, unread: null });
-      } else if (shown.unread) {
-        const { generation, state } = shown.unread;
-        const again = await openVersion(shelf.vault, state);
-        if (again.readable) {
-          put.push(await take(shelf.vault, { ...shown, unread: null }, generation, again));
-        }
+        put.push({ ...held, copy: null, unread: null });
+        continue;
       }
+      const shown = lacksKey(held)
+        ? { ...held, copy: null, unread: held.unread ?? held.copy }
+        : held;
+      if (!shown.unread) continue;
+      const { generation, state } = shown.unread;
+      const again = await openVersion(vault, state);
+      if (again.readable) {
+        put.push(await take(vault, { ...shown, unread: null }, generation, again));
+      } else if (shown !== held) put.push(shown);
     }
     return { put, ...(broken && { position: () => null }) };
   });
