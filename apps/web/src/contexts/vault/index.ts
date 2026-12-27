@@ -6,6 +6,7 @@ export {
   mergeKeys,
   newerSeen,
   openableVaults,
+  ROSTER_SEEN,
   withoutEnded,
 } from './application/household-keys.ts';
 export {

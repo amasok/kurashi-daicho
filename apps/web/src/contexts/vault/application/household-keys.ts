@@ -2,6 +2,9 @@ import type { ExchangeKeyPair, NotedManager } from '@torisetsu/crypto';
 import type { EndReason } from '@torisetsu/domain/household';
 import type { OpenedVault } from './vault-keys.ts';
 
+/** `seen` のうち、名簿の版の項目のはじめ。後ろに、オーナーの代が続く */
+export const ROSTER_SEEN = 'roster:';
+
 /** 端末に置く、1 つの共有の保管庫の鍵。鍵はどれも取り出せないので、そのまま IndexedDB に置ける */
 export interface HouseholdKeys {
   /** 保管庫の ID */
@@ -12,6 +15,13 @@ export interface HouseholdKeys {
   readonly exchange: ExchangeKeyPair;
   /** 確かめたオーナー */
   readonly manager: NotedManager;
+  /** 前のオーナー。代の順。譲られていなければない */
+  readonly former?: readonly NotedManager[];
+  /**
+   * サーバーを前の時点に戻したので、前のオーナーに戻ったことを、本人に確かめてもらった。そのときの
+   * `versionFloor`。これが大きいほうの `manager` が新しく、同じなら代で決まる
+   */
+  readonly ownerFloor?: number;
   /** 認められるのを待つ期限 (招待が切れる日時) */
   readonly waitingUntil?: number;
   /** 見た知らせのうち、いちばん新しいものの日時 */
@@ -91,7 +101,8 @@ export function mergeKeys(
  */
 function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): HouseholdKeys {
   if (!before) return next;
-  const seen = newerSeen(before.seen, next.seen);
+  const owners = newerOwners(before, next);
+  const seen = withoutLaterRosters(newerSeen(before.seen, next.seen), owners.manager.term);
   const seenAt = Math.max(before.seenAt ?? 0, next.seenAt ?? 0);
   const [newer, older] =
     (next.seen?.notes ?? 0) >= (before.seen?.notes ?? 0) ? [next, before] : [before, next];
@@ -110,12 +121,15 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
   if (!next.vault || next.vault.keyVersion < before.vault.keyVersion) {
     const { waitingUntil } = next;
     // 鍵を持ったまま、もう一度申し込んだ
-    const kept = { ...before, ...marks, ...(waitingUntil !== undefined && { waitingUntil }) };
+    const kept = {
+      ...withOwners(before, owners),
+      ...marks,
+      ...(waitingUntil !== undefined && { waitingUntil }),
+    };
     // 入っているかどうかは、後から分かったほう
     delete kept.ended;
     return next.ended ? { ...kept, ended: next.ended } : kept;
   }
-  const manager = before.manager.term > next.manager.term ? before.manager : next.manager;
   const { keyVersion } = next.vault;
   const held = new Map<number, CryptoKey>();
   const olds = [...(next.vault.previous ?? []), before.vault, ...(before.vault.previous ?? [])];
@@ -126,7 +140,36 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
     .map(([version, key]) => ({ keyVersion: version, key }))
     .sort((a, b) => b.keyVersion - a.keyVersion);
   const vault = { ...next.vault, ...(previous.length > 0 && { previous }) };
-  return { ...next, vault, manager, ...marks };
+  return { ...withOwners(next, owners), vault, ...marks };
+}
+
+type Owners = Pick<HouseholdKeys, 'manager' | 'former' | 'ownerFloor'>;
+
+/** 後から確かめたオーナー */
+function newerOwners(before: HouseholdKeys, next: HouseholdKeys): Owners {
+  const [was, is] = [before.ownerFloor ?? 0, next.ownerFloor ?? 0];
+  const isBehind = was === is ? before.manager.term > next.manager.term : was > is;
+  return isBehind ? before : next;
+}
+
+function withOwners(keys: HouseholdKeys, { manager, former, ownerFloor }: Owners): HouseholdKeys {
+  const others = { ...keys };
+  delete others.former;
+  delete others.ownerFloor;
+  return {
+    ...others,
+    manager,
+    ...(former && { former }),
+    ...(ownerFloor !== undefined && { ownerFloor }),
+  };
+}
+
+/** 前のオーナーに戻ったら、その後の代の名簿を見たことは忘れる。覚えていると、戻った人の名簿を断り続ける */
+function withoutLaterRosters(seen: HouseholdKeys['seen'], term: number): HouseholdKeys['seen'] {
+  const isLater = (item: string) =>
+    item.startsWith(ROSTER_SEEN) && Number(item.slice(ROSTER_SEEN.length)) > term;
+  if (!seen || !Object.keys(seen).some(isLater)) return seen;
+  return Object.fromEntries(Object.entries(seen).filter(([item]) => !isLater(item)));
 }
 
 /** 項目ごとに、大きいほうの版 */

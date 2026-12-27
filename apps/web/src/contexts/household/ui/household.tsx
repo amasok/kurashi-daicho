@@ -9,6 +9,7 @@ import type {
   Member,
   Notice,
 } from '../application/state.ts';
+import { HandoverNote, ReturnedOwner } from './handover.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
@@ -25,7 +26,14 @@ import {
   vaultTitle,
   viewOnlyText,
 } from './messages.ts';
-import { memberPath, namesPath, receivedPath, rotatePath, vaultPath } from './navigation.ts';
+import {
+  handoverPath,
+  memberPath,
+  namesPath,
+  receivedPath,
+  rotatePath,
+  vaultPath,
+} from './navigation.ts';
 import { BackBar, ConfirmButton, Heading, Icon, ProblemText } from './parts.tsx';
 
 /** できたことの文 */
@@ -45,6 +53,10 @@ function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string
       return people.length > 0
         ? `${namesText(people)}を外しました。鍵も新しくしました。`
         : '鍵を新しくしました。';
+    case 'take-over':
+      return '引き受けました。いまのオーナーがもう一度確かめると替わります。';
+    case 'hand-over':
+      return `オーナーを${namesText(people)}に替えました。あなたは「編集できる」人として残っています。`;
     default:
       return '';
   }
@@ -103,9 +115,13 @@ export function HouseholdBar({
   const doubted = households.find(({ keys }) => !SETTLED.includes(keys));
   const stale = households.find(({ role, needsNewKey }) => role === 'manager' && needsNewKey);
   const received = typeof list === 'object' ? list.received[0] : undefined;
+  // 答える番の人にだけ
+  const handed = households.find(
+    ({ keys, role, handover }) => keys === 'open' && handover?.isAccepted === (role === 'manager'),
+  );
   const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
   // 鍵がおかしいままの保管庫があっても、期限のある申し込みを隠さない
-  const urgent = locked ?? checked ?? asked;
+  const urgent = locked ?? checked ?? asked ?? handed;
   const shown = urgent ?? stale ?? doubted ?? waiting;
   const text = locked
     ? '共有の保管庫の鍵を開くと、中のものが見えます'
@@ -113,11 +129,15 @@ export function HouseholdBar({
       ? `${vaultTitle(checked)}の人を、確かめ直してください`
       : asked
         ? `${vaultTitle(asked)}に、参加の申し込みがあります`
-        : stale
-          ? `${leftText(stale)}鍵を入れ替えてください`
-          : doubted
-            ? `${vaultTitle(doubted)}の鍵を確かめられません`
-            : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
+        : handed
+          ? handed.role === 'manager'
+            ? `${namesText([handed.handover?.name ?? null])}が、オーナーを引き受けました`
+            : `${vaultTitle(handed)}のオーナーを、譲り受けてほしいと頼まれています`
+          : stale
+            ? `${leftText(stale)}鍵を入れ替えてください`
+            : doubted
+              ? `${vaultTitle(doubted)}の鍵を確かめられません`
+              : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
   if (!hidden && !urgent && received) {
     return (
       <div role="status">
@@ -253,7 +273,16 @@ export function HouseholdScreen({
             )}
           </div>
         )}
+        {keys === 'owner-returned' && <ReturnedOwner {...props} household={household} />}
         {owner && <p className="note">{owner}</p>}
+        {keys === 'open' && (
+          <HandoverNote
+            household={household}
+            onOpen={(accountId) => {
+              onOpen(handoverPath(id, accountId));
+            }}
+          />
+        )}
         {keys === 'open' && role === 'view' && <p className="note">{viewOnlyText(household)}</p>}
         {isOwner && needsNewKey && keys === 'open' && (
           <section className="caution">

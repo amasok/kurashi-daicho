@@ -10,13 +10,16 @@ export const rotatePath = (id: string): string => `${vaultPath(id)}/key`;
 export const namesPath = (id: string): string => `${vaultPath(id)}/names`;
 export const memberPath = (id: string, accountId: string): string =>
   `${vaultPath(id)}/people/${accountId}`;
+/** オーナーを譲る。`accountId` は、譲り受ける人 */
+export const handoverPath = (id: string, accountId: string): string =>
+  `${vaultPath(id)}/handover/${accountId}`;
 
 export type VaultRoute =
   | { readonly screen: 'new' | 'join' }
   /** 1 つの保管庫と、その先の画面 */
   | { readonly screen: 'vault' | 'invite' | 'key' | 'names'; readonly id: string }
   | { readonly screen: 'received'; readonly household: string }
-  | { readonly screen: 'person'; readonly id: string; readonly accountId: string };
+  | { readonly screen: 'person' | 'handover'; readonly id: string; readonly accountId: string };
 
 /** 保管庫の画面でなければ null */
 export function vaultRouteOf(path: string): VaultRoute | null {
@@ -24,10 +27,14 @@ export function vaultRouteOf(path: string): VaultRoute | null {
   if (path === JOIN_PATH) return { screen: 'join' };
   const [, household] = /^\/settings\/vaults\/received\/([^/]+)$/.exec(path) ?? [];
   if (household !== undefined) return { screen: 'received', household };
-  const [, id, screen, accountId] =
-    /^\/settings\/vaults\/([^/]+)(?:\/(?:(invite|key|names)|people\/([^/]+)))?$/.exec(path) ?? [];
+  const [, id, screen, people, accountId] =
+    /^\/settings\/vaults\/([^/]+)(?:\/(?:(invite|key|names)|(people|handover)\/([^/]+)))?$/.exec(
+      path,
+    ) ?? [];
   if (id === undefined) return null;
-  if (accountId !== undefined) return { screen: 'person', id, accountId };
+  if (accountId !== undefined) {
+    return { screen: people === 'handover' ? 'handover' : 'person', id, accountId };
+  }
   return { screen: (screen as 'invite' | 'key' | 'names' | undefined) ?? 'vault', id };
 }
 

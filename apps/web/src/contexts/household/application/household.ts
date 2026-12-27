@@ -25,8 +25,8 @@ import {
   type OpenedInvite,
   openReceivedInvite,
 } from './direct-invites.ts';
+import { newHandover } from './handover.ts';
 import {
-  isMovedBack,
   isSameManager,
   needsRewrap,
   newRewrap,
@@ -37,6 +37,7 @@ import {
   type OwnKeys,
   vaultAt,
 } from './keys.ts';
+import { isMovedBack, returnedOwner, withReturned } from './owners.ts';
 import { newEvent, openEvent, openName, sealName } from './names.ts';
 import {
   type Approval,
@@ -59,7 +60,8 @@ import {
   newRequest,
   openFoundInvite,
 } from './requests.ts';
-import { readRoster, withRoster } from './roster.ts';
+import { authorOf, newRoster, nextRosterVersion, readRoster, withRoster } from './roster.ts';
+import { presentMembers } from './noted.ts';
 import {
   CLOSED,
   type Departure,
@@ -93,6 +95,7 @@ const KEY_STATES: Partial<Record<HouseholdErrorCode, KeyState>> = {
   'key-missing': 'missing',
   'key-went-back': 'went-back',
   'owner-changed': 'owner-changed',
+  'owner-returned': 'owner-returned',
 };
 
 /** 送った要求。結果が分かるまで捨てず、同じものを送り直す */
@@ -102,9 +105,9 @@ interface Job {
   readonly household: string;
   readonly send: () => Promise<void>;
   readonly authKey: AuthKey;
-  /** できたら、端末に置く鍵 */
+  /** できたら、端末に置く鍵。聞き直せば分かるものは null */
   readonly keys: HouseholdKeys | null;
-  /** 外す人か、名前で招く人の名前 */
+  /** 外す人か、名前で招く人か、新しいオーナーの名前 */
   readonly people?: readonly (string | null)[];
   readonly finished: () => void;
 }
@@ -468,6 +471,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     readonly seen: HouseholdKeys['seen'];
   } | null> {
     if (found.managerId !== accountId) {
+      // 譲った後、新しいオーナーが作り直すまでは、自分の作った名簿。自分への印は付いていない
+      if (authorOf(found, keys)?.account === accountId) {
+        return keys.members ? { accounts: new Set(keys.members), seen: undefined } : null;
+      }
       return (await readRoster(accountId, found, keys)) ?? { accounts: new Set(), seen: undefined };
     }
     return keys.members ? { accounts: new Set(keys.members), seen: undefined } : null;
@@ -529,6 +536,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
               : ('no' as const),
       })),
     );
+    const nameOf = (id: string) => members.find((it) => it.accountId === id)?.name ?? null;
+    const { handover } = found;
+    const returned = status === 'owner-returned' ? returnedOwner(found, keys) : null;
     const left = await Promise.all(
       found.left.map((member) =>
         open(`member:${member.accountId}`, 'household-member', member.accountId, member.name),
@@ -549,7 +559,19 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         left,
         needsNewKey: found.needsNewKey,
         managerDetachedBy: found.managerDetachedBy,
-        paused: found.needsCheck || status === 'went-back',
+        handover: handover && {
+          ...{ id: handover.id, accountId: handover.accountId, expiresAt: handover.expiresAt },
+          ...{ name: nameOf(handover.accountId), isAccepted: handover.acceptedAt !== null },
+        },
+        returned: returned && {
+          accountId: returned.account,
+          // 名札は、まだ受け取っていない鍵で書き直してある
+          name:
+            nameOf(returned.account) ??
+            known.find(({ account }) => account === returned.account)?.name ??
+            null,
+        },
+        paused: found.needsCheck || status === 'went-back' || status === 'owner-returned',
       },
       seen: newerSeen(keys?.seen, { ...opening, ...confirmed?.seen }),
     };
@@ -604,11 +626,26 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   }
 
   /** 招くか認めるときに使う、いまの保管庫の鍵。使い終わったら `vaultKey` を消す */
-  async function openManaged(mine: Opened, own: OwnKeys, household: string) {
-    const listed = await api.list();
-    const found = listed.households.find(({ id }) => id === household);
-    if (!found) throw new HouseholdError('not-found');
-    if (found.managerId !== mine.accountId) throw new HouseholdError('not-allowed');
+  async function openManaged(
+    mine: Opened,
+    own: OwnKeys,
+    accountKey: AccountKey,
+    household: string,
+  ) {
+    const find = async () => {
+      const listed = await api.list();
+      const found = listed.households.find(({ id }) => id === household);
+      if (!found) throw new HouseholdError('not-found');
+      if (found.managerId !== mine.accountId) throw new HouseholdError('not-allowed');
+      return { listed, found };
+    };
+    let { listed, found } = await find();
+    // 譲り受けてから、はじめて鍵を開いた。先に、控えと名簿を自分のものにする
+    if (needsRewrap(found) && !found.needsCheck) {
+      const { keys } = await openAll(mine.accountId, accountKey, mine.keys, mine.personal[0]);
+      mine.keys = mergeKeys(mine.keys, keys);
+      ({ listed, found } = await find());
+    }
     const book = await openBook(own, mine.personal[0], listed.contacts);
     const made = await openWithOwnKeys(own, found, keysOf(mine, household));
     return { found, book, keys: { ...made, keys: withPeople(made.keys, book, now()) } };
@@ -649,7 +686,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, role }: Extract<HouseholdChange, { kind: 'invite' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, keys: managed } = await openManaged(mine, own, household);
+    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
     managed.vaultKey.fill(0);
     const { request, secret } = await newInvite(own, found, managed, role);
     const text = formatInviteSecret(secret);
@@ -703,7 +740,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, inviteId }: Extract<HouseholdChange, { kind: 'review' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, book, keys: managed } = await openManaged(mine, own, household);
+    const { found, book, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
       const asked = found.invites.find(({ id }) => id === inviteId);
       if (!asked?.request) throw new HouseholdError('not-found');
@@ -739,7 +776,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, member, role }: Extract<HouseholdChange, { kind: 'invite-by-name' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, book, keys: managed } = await openManaged(mine, own, household);
+    const { found, book, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
       if (!book) throw new HouseholdError('contact-missing');
       const chosen = { member, role, now: now() };
@@ -841,10 +878,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             // 確かめ直すときは、鍵ごと替わる
             const isStale = !found.needsCheck && needsRewrap(found);
             const added = isStale && book ? await rememberOwner(own, book, found, made) : null;
+            const roster = isStale ? await firstRosterOf(own, found, made) : null;
             const request = isStale
               ? {
                   ...(await newRewrap(own, found, made)),
                   ...(added && { contacts: added.sealed }),
+                  ...(roster && { roster }),
                 }
               : null;
             // できなくても、届いた包みで開ける。次の機会に、また包み直す
@@ -855,7 +894,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
                 () => false,
               ));
             if (isDone && added) ({ book } = added);
-            keys.push(isDone ? withNotes(made.keys, request.notes.version) : made.keys);
+            const written = isDone ? withNotes(made.keys, request.notes.version) : made.keys;
+            keys.push(isDone && roster ? withRoster(found.term, roster, written) : written);
           } finally {
             made.vaultKey.fill(0);
           }
@@ -869,6 +909,19 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     return { keys: keys.map((opened) => withPeople(opened, book, now())), problem };
   }
 
+  /** 譲り受けたオーナーが、前のオーナーの名簿の代わりに作るもの。もう自分のものがあれば null */
+  async function firstRosterOf(
+    own: OwnKeys,
+    found: StoredHousehold,
+    { keys, notes }: Awaited<ReturnType<typeof openWithOwnKeys>>,
+  ) {
+    const { term } = found;
+    if (found.managerId !== own.accountId || found.roster?.term === term) return null;
+    const version = nextRosterVersion(found, keys, term);
+    const others = presentMembers(found, notes.members ?? []);
+    return newRoster(own, keys.vault, { term, version }, others);
+  }
+
   /** 人を外すか、抜けた人か戻した時点があったので、鍵を入れ替える */
   async function rotate(
     mine: Opened,
@@ -876,7 +929,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, keep, remove }: Extract<HouseholdChange, { kind: 'rotate' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, keys: managed } = await openManaged(mine, own, household);
+    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
       const { request, keys } = await newRemoval(own, found, managed, { keep, remove });
       const authKey = await deriveAuthKey(accountKey);
@@ -917,6 +970,38 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     return start(mine, {
       ...{ kind: 'disband', household, authKey, keys: null },
       send: () => api.disband(household, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  /** オーナーを譲り受ける頼みを、引き受ける。まだ替わらない */
+  async function takeOver(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, request }: Extract<HouseholdChange, { kind: 'take-over' }>,
+  ) {
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'take-over', household, authKey, keys: null },
+      send: () => api.acceptHandover(household, request, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  /** 引き受けた人に、オーナーを替える。替わったことは、ほかの人と同じに、自分への伝言で受け取る */
+  async function handOver(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, member, request }: Extract<HouseholdChange, { kind: 'hand-over' }>,
+  ) {
+    const own = await openOwnKeys(api, mine.accountId, accountKey);
+    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
+    managed.vaultKey.fill(0);
+    const { handover, name } = await newHandover(own, found, managed, { member, request });
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'hand-over', household, authKey, keys: managed.keys, people: [name] },
+      send: () => api.completeHandover(household, handover, authKey),
       finished: () => void refresh(),
     });
   }
@@ -1086,6 +1171,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             return raise(mine, accountKey, change);
           case 'disband':
             return disband(mine, accountKey, change.household);
+          case 'take-over':
+            return takeOver(mine, accountKey, change);
+          case 'hand-over':
+            return handOver(mine, accountKey, change);
           case 'open':
             return openShown(mine, accountKey);
         }
@@ -1316,6 +1405,62 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           : api.renameSelf(household, sealed));
       }),
 
+    /** オーナーを譲り受けてほしいと頼む。まだ何も替わらない。できたら null */
+    askHandover: (household: string, member: string): Promise<HouseholdErrorCode | null> =>
+      act(async () => {
+        const id = crypto.randomUUID();
+        try {
+          await api.askHandover(household, id, member);
+        } catch (error) {
+          // 応答だけが届かなかったのなら、もう頼めている
+          if (!UNCERTAIN.includes(codeOf(error))) throw error;
+          const found = (await api.list()).households.find((home) => home.id === household);
+          if (found?.handover?.id !== id) throw error;
+        }
+      }),
+
+    /** 頼みを、オーナーが取り消すか、頼まれた人が断る。できたら null */
+    cancelHandover: (household: string, request: string): Promise<HouseholdErrorCode | null> =>
+      act(async () => {
+        const { list } = state;
+        const shown = typeof list === 'object' ? list.households : [];
+        const owner = shown
+          .find(({ id }) => id === household)
+          ?.members.find(({ role }) => role === 'manager');
+        try {
+          await api.cancelHandover(household, request);
+        } catch (error) {
+          if (codeOf(error) !== 'not-found') throw error;
+          // もう消えている。替わったために消えたのなら、取り消せたように見せない
+          const found = (await api.list()).households.find((home) => home.id === household);
+          if (found && found.managerId !== owner?.accountId)
+            throw new HouseholdError('handed-over');
+        }
+      }),
+
+    /**
+     * サーバーを前の時点に戻したので、オーナーに戻った人を、本人に確かめた。その人の鍵を使い始める。できたら null
+     * @param owner 画面で見せた人
+     */
+    async trustReturned(household: string, owner: string): Promise<HouseholdErrorCode | null> {
+      const mine = opened;
+      const trusted: HouseholdKeys[] = [];
+      const problem = await act(async (current) => {
+        const found = (await api.list()).households.find((home) => home.id === household);
+        const held = keysOf(current, household);
+        const returned = found && !found.needsCheck ? returnedOwner(found, held) : null;
+        // 見せた後に、また替わっている
+        if (!found || !held || !returned || returned.account !== owner) {
+          throw new HouseholdError('household-changed');
+        }
+        trusted.push(withReturned(held, returned, found.versionFloor));
+      });
+      if (problem || !mine || mine !== opened) return problem;
+      await hold(mine, trusted);
+      await refresh();
+      return null;
+    },
+
     /** 外れたか、なくなったことの知らせを閉じる */
     dismissDeparted: (): void => {
       update({ departed: [] });
@@ -1363,8 +1508,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 /** 端末の鍵が変わったかを見分ける印。見た日時と版だけの違いは数えない */
 const markOf = (keys: readonly HouseholdKeys[]): string =>
   JSON.stringify(
-    keys.map(({ id, vault, waitingUntil, ended, contacts }) => [
+    keys.map(({ id, vault, manager, ownerFloor, waitingUntil, ended, contacts }) => [
       ...[id, vault?.keyVersion, waitingUntil, contacts?.version, contacts?.openedAt],
+      ...[manager.term, ownerFloor],
       ended !== undefined,
     ]),
   );

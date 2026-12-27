@@ -52,7 +52,7 @@ export interface Invite {
 export interface Notice {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人の名前。開けなければ null */
+  /** 参加した・抜けた・外された・権限が変わった人か、新しいオーナーの名前。開けなければ null */
   readonly name: string | null;
   readonly isSelf: boolean;
   /** 変わった後の、できること。開けなければ null */
@@ -69,6 +69,7 @@ export interface Notice {
  * - `missing`: いまの版の鍵が、まだ届いていない
  * - `unverified`: 届いた鍵が、確かめたオーナーからのものではない
  * - `owner-changed`: サーバーの言うオーナーが、確かめたオーナーと違う
+ * - `owner-returned`: サーバーを前の時点に戻したので、前のオーナーに戻っている。本人に確かめてもらう
  * - `went-back`: 見たことのある版より古いものが届いた
  * - `check`: サーバーを前の時点に戻したので、オーナーの自分が、人を確かめ直す
  * - `checking`: オーナーが確かめ直すのを待っている
@@ -79,9 +80,22 @@ export type KeyState =
   | 'missing'
   | 'unverified'
   | 'owner-changed'
+  | 'owner-returned'
   | 'went-back'
   | 'check'
   | 'checking';
+
+/** オーナーを譲る頼み */
+export interface Handover {
+  readonly id: string;
+  /** 頼まれた人 */
+  readonly accountId: string;
+  /** 開けなければ null */
+  readonly name: string | null;
+  readonly expiresAt: number;
+  /** 引き受けた。オーナーが替えるまでは、まだ替わらない */
+  readonly isAccepted: boolean;
+}
 
 /** 1 つの共有の保管庫 */
 export interface Household {
@@ -100,6 +114,10 @@ export interface Household {
   readonly needsNewKey: boolean;
   /** オーナーのアカウントが切り離されていれば、その理由 */
   readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
+  /** 譲る頼み。オーナーと、頼まれた人にだけ見える */
+  readonly handover: Handover | null;
+  /** `owner-returned` のときの、オーナーに戻った人 */
+  readonly returned: { readonly accountId: string; readonly name: string | null } | null;
   /** サーバーの様子が戻っている。確かめ直しが済むまで、記録を受け取りも送りもしない */
   readonly paused: boolean;
 }
@@ -164,7 +182,9 @@ export type JobKind =
   | 'approve'
   | 'rotate'
   | 'raise'
-  | 'disband';
+  | 'disband'
+  | 'take-over'
+  | 'hand-over';
 
 /** 送った要求の行き先 */
 export interface Sending {
@@ -205,7 +225,7 @@ export interface HouseholdState {
     /** `raise` は、下げたときも同じ */
     readonly kind: Exclude<JobKind, 'invite'>;
     readonly household: string;
-    /** 外した人か、名前で招いた人の名前。開けなければ null */
+    /** 外した人か、名前で招いた人か、新しいオーナーの名前。開けなければ null */
     readonly people: readonly (string | null)[];
   } | null;
   /** 残すと決めたが、新しい鍵を渡してよいかを確かめられない人 */

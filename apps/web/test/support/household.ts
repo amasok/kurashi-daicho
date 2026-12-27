@@ -10,6 +10,8 @@ import {
   type Approval,
   type EndedHousehold,
   type FoundInvite,
+  type Handover,
+  type HandoverMessage,
   type HouseholdApi,
   HouseholdError,
   type HouseholdErrorCode,
@@ -69,6 +71,9 @@ export interface Home {
   /** 鍵を入れ替えるまでの間の、抜けた人 */
   left: { accountId: string; name: StoredName }[];
   managerDetachedBy: StoredHousehold['managerDetachedBy'];
+  /** 譲る頼み */
+  handover: { id: string; accountId: string; expiresAt: number; acceptedAt: number | null } | null;
+  handoverMessages: (HandoverMessage & { accountId: string; request: string })[];
   /** 「消したもの」のほかに、中身がある */
   hasProducts: boolean;
 }
@@ -166,6 +171,10 @@ export class FakeHouseholdServer {
           requireNext(home, member.notes.version, rewrap.notes.version);
           member.keyWrap = { kind: 'shared', wrap: rewrap.keyWrap };
           member.notes = rewrap.notes;
+          if (rewrap.roster) {
+            if (home.managerId !== accountOf()) throw refused('household-changed');
+            this.#putRoster(home, rewrap.roster);
+          }
           this.#keepContacts(accountOf(), rewrap.contacts);
         }),
       invite: (vaultId, invite, authKey) =>
@@ -272,6 +281,7 @@ export class FakeHouseholdServer {
           const { keyVersion, keyWrap, notes, memberName, event } = acceptance;
           if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
           home.directInvites.splice(home.directInvites.indexOf(invite), 1);
+          home.handover = null;
           home.members.push({
             ...{ accountId, joinedAt: this.time, role: invite.request.role },
             notes: { ...notes, term: home.term },
@@ -305,6 +315,7 @@ export class FakeHouseholdServer {
           if (home.events.some(({ id }) => id === event.id)) return;
           this.#note(home, accountId, 'role-changed', event);
           member.role = role;
+          if (role === 'view' && home.handover?.accountId === accountId) home.handover = null;
         });
       },
       rename: (vaultId, name) =>
@@ -332,6 +343,41 @@ export class FakeHouseholdServer {
           this.homes.splice(this.homes.indexOf(home), 1);
           this.ended.push({ id: vaultId, accountId, endedAt: this.time, reason: 'disbanded' });
         }),
+      askHandover: (vaultId, id, member) =>
+        this.#answer('askHandover', { id, member }, () => {
+          const home = this.#managed(accountOf(), vaultId);
+          const { handover } = home;
+          if (handover?.id === id) return;
+          const asked = home.members.find((it) => it.accountId === member);
+          if (handover || asked?.role !== 'edit' || member === accountOf()) {
+            throw refused('household-changed');
+          }
+          home.handover = {
+            ...{ id, accountId: member, acceptedAt: null },
+            expiresAt: this.time + 7 * DAY,
+          };
+        }),
+      cancelHandover: (vaultId, id) =>
+        this.#answer('cancelHandover', id, () => {
+          const home = this.#joined(accountOf(), vaultId);
+          if (home.handover?.id !== id) throw refused('not-found');
+          if (![home.managerId, home.handover.accountId].includes(accountOf())) {
+            throw refused('not-found');
+          }
+          home.handover = null;
+        }),
+      acceptHandover: (vaultId, id, authKey) =>
+        write('acceptHandover', id, authKey, () => {
+          const { handover } = this.#joined(accountOf(), vaultId);
+          if (handover?.id !== id || handover.accountId !== accountOf()) {
+            throw refused('not-found');
+          }
+          handover.acceptedAt ??= this.time;
+        }),
+      completeHandover: (vaultId, handover, authKey) =>
+        write('completeHandover', handover, authKey, () => {
+          this.#handOver(accountOf(), vaultId, handover);
+        }),
     };
   }
 
@@ -342,6 +388,27 @@ export class FakeHouseholdServer {
   restore(home: Home, before: Home, generation: number) {
     const { needsCheck, versionFloor } = { needsCheck: true, versionFloor: generation * 1000 };
     Object.assign(home, structuredClone(before), { needsCheck, versionFloor });
+    Object.assign(home, { invites: [], directInvites: [], handover: null });
+  }
+
+  #handOver(managerId: string, vaultId: string, request: Handover): void {
+    const home = this.#joined(managerId, vaultId);
+    if (home.events.some(({ id }) => id === request.event.id)) return;
+    if (home.managerId !== managerId) throw refused('not-allowed');
+    const { id, accountId, keyVersion, term, messages, event } = request;
+    if (home.handover?.id !== id || home.handover.acceptedAt === null) throw refused('not-found');
+    if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+    const joined = home.members.map((it) => it.accountId).sort();
+    const told = messages.map((it) => it.accountId).sort();
+    if (home.needsCheck || home.handover.accountId !== accountId || told.join() !== joined.join()) {
+      throw refused('household-changed');
+    }
+    requireNext(home, home.term, term);
+    this.#note(home, accountId, 'handed-over', { ...event, keyVersion });
+    home.handoverMessages.push(
+      ...messages.map((message) => ({ ...message, request: id, managerId, keyVersion, term })),
+    );
+    Object.assign(home, { managerId: accountId, term, handover: null });
     Object.assign(home, { invites: [], directInvites: [] });
   }
 
@@ -396,6 +463,8 @@ export class FakeHouseholdServer {
   #end(home: Home, accountId: string, reason: EndedHousehold['reason']): void {
     const at = home.members.findIndex((it) => it.accountId === accountId);
     const [member] = home.members.splice(at, 1);
+    home.handoverMessages = home.handoverMessages.filter((it) => it.accountId !== accountId);
+    if (home.handover?.accountId === accountId) home.handover = null;
     if (member && reason === 'left') {
       home.needsNewKey = true;
       home.left.push({ accountId, name: member.name });
@@ -480,6 +549,7 @@ export class FakeHouseholdServer {
       previousKeys: [],
       ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, left: [] },
       ...{ managerDetachedBy: null, hasProducts: false },
+      ...{ handover: null, handoverMessages: [] },
     });
   }
 
@@ -502,6 +572,7 @@ export class FakeHouseholdServer {
     manager.notes = { ...approval.notes, term };
     home.invites.splice(at, 1);
     this.#admitted.set(id, home.id);
+    home.handover = null;
     home.members.push({
       ...{ accountId, joinedAt: this.time, role: invite.request.role },
       notes: { ...notes, term },
@@ -561,6 +632,12 @@ export class FakeHouseholdServer {
               }))
           : [],
       managerDetachedBy: home.managerDetachedBy,
+      handover: [managerId, home.handover?.accountId].includes(accountId) ? home.handover : null,
+      handoverMessages: home.handoverMessages
+        .filter((it) => it.accountId === accountId)
+        .map(({ term, managerId, keyVersion, content }) => ({
+          ...{ term, managerId, keyVersion, content },
+        })),
       members: home.members.map((member) => ({
         ...{ accountId: member.accountId, name: member.name },
         ...{ role: member.role, joinedAt: member.joinedAt },

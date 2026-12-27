@@ -40,6 +40,9 @@ export const PROBLEMS: Record<HouseholdErrorCode, string> = {
   unverified: '保管庫の鍵を確かめられません。オーナーに伝えてください。',
   'owner-changed':
     'サーバーの言うオーナーが、前に確かめた人と違います。保管庫の人に確かめてください。',
+  'owner-returned':
+    'データを前に戻したため、オーナーが前の人に戻っています。保管庫の画面で確かめてください。',
+  'handed-over': 'もう、オーナーは替わっています。',
   'key-missing': 'この保管庫の新しい鍵が、まだ届いていません。オーナーに伝えてください。',
   'key-went-back':
     '前に見たものより古い鍵が届いたので、使いませんでした。オーナーに伝えてください。',
@@ -99,6 +102,8 @@ export const KEY_NOTES: Record<Exclude<KeyState, 'open'>, string> = {
     '鍵を確かめられません。届いた鍵が、オーナーからのものではないかもしれないので、使いません。オーナーに伝えてください。',
   'owner-changed':
     'サーバーの言うオーナーが、前に確かめた人と違うので、新しい鍵を使いません。保管庫の人に、会うか電話で確かめてください。',
+  'owner-returned':
+    'オーナーが前の人に戻っているので、確かめるまで、新しい鍵を使いません。この端末にあるものは見られます。直したものは、この端末に貯めておきます。',
   'went-back':
     '前に見たものより古い鍵が届いたので、使いません。新しい鍵が届くまで、直したものは、この端末に貯めておきます。オーナーに伝えてください。',
   check:
@@ -143,6 +148,7 @@ export function vaultText({ keys, role, members, invites, needsNewKey }: Househo
   if (keys === 'missing') return '新しい鍵を待っています';
   if (keys === 'check') return '人を確かめ直してください';
   if (keys === 'checking') return 'オーナーの確かめを待っています';
+  if (keys === 'owner-returned') return 'オーナーを確かめてください';
   if (keys !== 'open') return '鍵を確かめられません';
   if (invites.some(({ requestedAt }) => requestedAt !== null)) return '参加の申し込みがあります';
   if (role === 'manager') {
@@ -180,6 +186,8 @@ export function noticeText({ kind, name, isSelf, role }: Notice): string {
       return role === null
         ? `${who}のできることが変わりました`
         : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
+    case 'handed-over':
+      return `オーナーが、${who}に替わりました`;
   }
 }
 

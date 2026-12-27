@@ -32,6 +32,10 @@ export type HouseholdErrorCode =
   | 'unverified'
   /** サーバーの言うオーナーが、確かめたオーナーと違う */
   | 'owner-changed'
+  /** サーバーを前の時点に戻したので、前のオーナーに戻っている。確かめてもらうまで使わない */
+  | 'owner-returned'
+  /** 取り消すか断る前に、オーナーが替わっていた */
+  | 'handed-over'
   /** いまの版の鍵が、まだ届いていない */
   | 'key-missing'
   /** 見たことのある版より古い鍵や控えが届いた */
@@ -110,7 +114,7 @@ export interface StoredName extends Versioned {
 export interface StoredEvent {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人 */
+  /** 参加した・抜けた・外された・権限が変わった人か、新しいオーナー */
   readonly accountId: string;
   readonly createdAt: number;
   readonly keyVersion: number;
@@ -171,6 +175,27 @@ export interface StoredHousehold {
   readonly roster: StoredRoster | null;
   /** 名前で招いて、まだ受けていない人。オーナーにだけ見える */
   readonly directInvites: readonly StoredDirectInvite[];
+  /** 譲る頼み。オーナーと、頼まれた人にだけ見える */
+  readonly handover: {
+    readonly id: string;
+    /** 頼まれた人 */
+    readonly accountId: string;
+    readonly expiresAt: number;
+    /** 引き受けた日時 */
+    readonly acceptedAt: number | null;
+  } | null;
+  /** 新しいオーナーを伝える、自分への伝言 */
+  readonly handoverMessages: readonly HandoverMessage[];
+}
+
+export interface HandoverMessage {
+  /** 新しい代 */
+  readonly term: number;
+  /** サーバーの言う、伝えた人。本当にその人が書いたかは、開いて確かめる */
+  readonly managerId: string;
+  /** 譲ったときの、鍵の版 */
+  readonly keyVersion: number;
+  readonly content: Bytes;
 }
 
 export interface StoredDirectInvite {
@@ -326,6 +351,22 @@ export interface Rewrap {
   readonly notes: Versioned & { readonly term: number };
   /** 確かめたオーナーを足した、相手の控え。足す人がいるときだけ */
   readonly contacts?: Versioned;
+  /** 譲り受けたオーナーが、はじめて作る名簿 */
+  readonly roster?: NewRoster;
+}
+
+/** オーナーを替える */
+export interface Handover {
+  /** 頼みの ID */
+  readonly id: string;
+  /** 新しいオーナー */
+  readonly accountId: string;
+  readonly keyVersion: number;
+  /** 新しい代 */
+  readonly term: number;
+  /** いまのメンバー全員への伝言。自分も入れる */
+  readonly messages: readonly { readonly accountId: string; readonly content: Bytes }[];
+  readonly event: NewEvent;
 }
 
 /** サーバーにある、いまの様子 */
@@ -380,6 +421,12 @@ export interface HouseholdApi {
   rename(vaultId: string, name: StoredName): Promise<void>;
   renameSelf(vaultId: string, name: StoredName): Promise<void>;
   disband(vaultId: string, authKey: AuthKey): Promise<void>;
+  /** オーナーを譲り受けてほしいと頼む */
+  askHandover(vaultId: string, id: string, member: string): Promise<void>;
+  /** 頼みを、オーナーが取り消すか、相手が断る */
+  cancelHandover(vaultId: string, id: string): Promise<void>;
+  acceptHandover(vaultId: string, id: string, authKey: AuthKey): Promise<void>;
+  completeHandover(vaultId: string, handover: Handover, authKey: AuthKey): Promise<void>;
 }
 
 export interface HouseholdPorts {

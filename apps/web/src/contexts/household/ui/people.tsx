@@ -46,8 +46,14 @@ export function MemberScreen({
   onSubmit,
   household,
   member,
+  onHandOver,
   onRemove,
-}: ScreenProps & { household: Household; member: Member; onRemove: () => void }) {
+}: ScreenProps & {
+  household: Household;
+  member: Member;
+  onHandOver: () => void;
+  onRemove: () => void;
+}) {
   const before: MemberRole = member.role === 'edit' ? 'edit' : 'view';
   const [role, setRole] = useState<MemberRole>(before);
   const [saving, setSaving] = useState(false);
@@ -92,6 +98,9 @@ export function MemberScreen({
             onClick={() => void save()}
           >
             保存
+          </button>
+          <button type="button" className="button button-text" onClick={onHandOver}>
+            オーナーを譲る
           </button>
           <button
             type="button"

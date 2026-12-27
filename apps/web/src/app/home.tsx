@@ -65,6 +65,8 @@ const SENDING_PATHS = {
   approve: vaultPath,
   rotate: rotatePath,
   raise: vaultPath,
+  'take-over': vaultPath,
+  'hand-over': vaultPath,
   disband: vaultPath,
 };
 const SECURITY_PATH = '/settings/security';
@@ -269,6 +271,7 @@ export function Home({
               library={library}
               state={state}
               products={products}
+              households={householdState}
               online={online}
               available={available}
               detached={standing?.detached != null}

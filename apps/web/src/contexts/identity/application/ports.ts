@@ -421,6 +421,15 @@ export type HouseholdChange =
   /** 「編集できる」に上げる。下げるのは、鍵を開かずにできる */
   | { readonly kind: 'raise'; readonly household: string; readonly member: string }
   | { readonly kind: 'disband'; readonly household: string }
+  /** オーナーを譲り受ける頼みを、引き受ける。`request` は、画面で見た頼みの ID */
+  | { readonly kind: 'take-over'; readonly household: string; readonly request: string }
+  /** 引き受けた人に、オーナーを替える。`member` は、画面で見た、引き受けた人 */
+  | {
+      readonly kind: 'hand-over';
+      readonly household: string;
+      readonly member: string;
+      readonly request: string;
+    }
   /** この端末で、共有の保管庫の鍵を開く */
   | { readonly kind: 'open' };
 
