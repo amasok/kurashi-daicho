@@ -432,3 +432,66 @@ it('すべて送れたかは、待つ間に別の人が開いたら、いいえ�
   await here.idle();
   expect(await mine.flush()).toBe(true);
 });
+
+describe('書けた後に、端末に書けなくなったとき', () => {
+  it.each([
+    ['次がない', false],
+    ['次がある', true],
+  ])('間を空けて送り直し、続けては送らない: %s', async (_name, hasNext) => {
+    const { server, here, mine, id } = await pair();
+    const before = server.sent.length;
+    const held = server.hold('put');
+    await mine.edit(id).save(input({ model: 'RC-55K' }));
+    await held.reached;
+    if (hasNext) await mine.edit(id).save(input({ model: 'RC-99' }));
+    here.store.full = true;
+    held.release();
+    await here.idle();
+    // 送っている間に保存した分だけ、もう 1 度試す
+    expect(server.sent.length - before).toBe(hasNext ? 2 : 1);
+    for (let count = 0; count < 3; count += 1) {
+      const sent = server.sent.length;
+      expect([...here.timers.values()]).toMatchObject([{ delay: expect.any(Number) as number }]);
+      await here.retry();
+      expect(server.sent.length - sent).toBe(1);
+    }
+    expect([...here.timers.values()].map(({ delay }) => delay)).toEqual([5 * 60_000]);
+    expect(here.store.pending()).toHaveLength(1);
+
+    here.store.full = false;
+    await here.retry();
+    expect(here.store.pending()).toEqual([]);
+    expect(only(mine).product.model).toBe(hasNext ? 'RC-99' : 'RC-55K');
+    // 同じ送信の ID なので、2 重には書かない
+    expect(server.writes.size).toBe(hasNext ? 3 : 2);
+  });
+
+  it('ほかの製品が書けていても、書けない製品を続けて送らない', async () => {
+    const { server, here, account } = await pair();
+    const { api } = server;
+    let tries = 0;
+    let broken = '';
+    const library = here.tab({
+      api: {
+        ...api,
+        put: (vaultId, write) => {
+          if (write.productId !== broken) return api.put(vaultId, write);
+          tries += 1;
+          return Promise.reject(new LibraryError('trouble'));
+        },
+      },
+    });
+    library.open(account);
+    await library.sync();
+    broken = only(library).id;
+    server.offline = true;
+    await library.edit(broken).save(input({ model: 'RC-55K' }));
+    await library.edit().save(input({ name: 'よつば加湿器' }));
+    await here.idle();
+    server.offline = false;
+    tries = 0;
+    await here.retry();
+    expect(server.products.size).toBe(2);
+    expect(tries).toBe(1);
+  });
+});

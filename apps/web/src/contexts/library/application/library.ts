@@ -319,11 +319,14 @@ export function createLibrary(ports: LibraryPorts) {
    * サーバーから変更を受け取り、残っている変更を送り始める。受け取れなければ、その理由を返す
    * @param fresh いま受け取っている分には入っていないかもしれないので、終わってからもう一度受け取る
    */
-  function sync({ fresh = false } = {}): Promise<LibraryErrorCode | null> {
+  const sync = ({ fresh = false } = {}) => receive({ fresh, sends: true });
+
+  /** @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため */
+  function receive({ fresh, sends }: { fresh: boolean; sends: boolean }) {
     const mine = opened;
     if (!mine) return Promise.resolve(null);
     if (receiving && !fresh) return receiving;
-    const next = (receiving ?? mine.ready).then(async () => {
+    const next: Promise<LibraryErrorCode | null> = (receiving ?? mine.ready).then(async () => {
       if (mine !== opened) return null;
       update({ receiving: true });
       let problem: LibraryErrorCode | null = null;
@@ -340,7 +343,7 @@ export function createLibrary(ports: LibraryPorts) {
         receiving: receiving !== null,
         status: unavailable ? 'unavailable' : 'open',
       });
-      if (!problem) void send();
+      if (!problem && sends) void send();
       return problem;
     });
     receiving = next;
@@ -391,10 +394,10 @@ export function createLibrary(ports: LibraryPorts) {
     }
     if (mine !== opened) return;
     if (problem === 'unauthenticated') ports.sessionLost();
-    if (wrote) mine.failures = 0;
+    if (wrote && !problem) mine.failures = 0;
     if (problem && RETRIED.includes(problem)) retryLater(mine, problem);
     // 変更の番号と、サーバーの時計での日時を受け取る
-    if (wrote) void sync({ fresh: true });
+    if (wrote) void receive({ fresh: true, sends: !problem });
   }
 
   function retryLater(mine: Opened, problem: LibraryErrorCode): void {

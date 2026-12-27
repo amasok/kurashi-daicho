@@ -71,8 +71,9 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
     } catch (error) {
       const code = codeOf(error);
       limited ||= code === 'daily-limit';
-      problem = limited ? 'daily-limit' : code;
-      if (STOPS.includes(code)) break;
+      const stops = STOPS.includes(code);
+      problem = limited && !stops ? 'daily-limit' : code;
+      if (stops) break;
     }
     if (!ports.current()) break;
   }
@@ -118,9 +119,9 @@ async function sendProduct(
       }
       continue;
     }
-    result.wrote = true;
-    // 端末から消せなければ、同じものを送り続けないように、次の機会にする
+    // 端末から消せなければ、同じものを送り続けないように、間を空ける
     if (!(await finish(shelf, write, now()))) throw new LibraryError('trouble');
+    result.wrote = true;
   }
   // ほかの端末が書き続けている。間を空けて、また送る
   if (current()) throw new LibraryError('trouble');
