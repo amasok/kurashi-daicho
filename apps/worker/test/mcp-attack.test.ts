@@ -214,6 +214,20 @@ describe('取り違え', () => {
     const { text, isError } = await other.agent.result('find_products', { cursor });
     expect([isError, text]).toEqual([true, expect.stringContaining('はじめから呼び直して')]);
   });
+
+  it('渡していなかった引数を、空や false にして足しても、cursor は使えない', async () => {
+    const made = await setUp();
+    await fill(made, 101);
+    const { cursor } = await made.agent.read('find_products');
+    for (const added of [{ query: '' }, { waitingForManual: false }, { expiresWithinDays: 0 }]) {
+      const { text, isError } = await made.agent.result('find_products', { ...added, cursor });
+      expect([added, isError, text]).toEqual([
+        added,
+        true,
+        expect.stringContaining('はじめから呼び直して'),
+      ]);
+    }
+  });
 });
 
 describe('続きを読む間の変化', () => {
