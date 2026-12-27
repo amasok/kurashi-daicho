@@ -16,13 +16,11 @@ import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/r
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
-import {
-  agentDependencies,
-  householdDependencies,
-  identityDependencies,
-  libraryDependencies,
-  mcpDependencies,
-} from './dependencies.ts';
+import { agentDependencies } from './dependencies/agent.ts';
+import { householdDependencies } from './dependencies/household.ts';
+import { identityDependencies } from './dependencies/identity.ts';
+import { libraryDependencies } from './dependencies/library.ts';
+import { mcpDependencies } from './dependencies/mcp.ts';
 import { limitBody, limitMcpBody, limitRate, noForeignOrigin, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
 import { confirmReset, register } from './registration.ts';

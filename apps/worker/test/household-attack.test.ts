@@ -1,7 +1,7 @@
 // 家族を作る・招く・参加するを、壊しにいく。割り込み、同時の操作、途中の失敗、混ぜた ID、境目
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { householdDependencies } from '../src/app/dependencies.ts';
+import { householdDependencies } from '../src/app/dependencies/household.ts';
 import type { HouseholdDependencies, Proven } from '../src/contexts/household/application/ports.ts';
 import { prove } from '../src/contexts/household/application/prove.ts';
 import type { OpenSession } from '../src/contexts/identity/index.ts';

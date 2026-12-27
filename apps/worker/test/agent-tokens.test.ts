@@ -12,7 +12,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { idsOf, listTokens, NAME, newToken, stopToken, TOKENS } from './support/agent.ts';
 import { deleteOldTokens } from '../src/app/cleanup.ts';
-import { agentDependencies } from '../src/app/dependencies.ts';
+import { agentDependencies } from '../src/app/dependencies/agent.ts';
 import { newNotice } from '../src/contexts/identity/application/notice.ts';
 import {
   type Account,

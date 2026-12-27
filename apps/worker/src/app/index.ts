@@ -13,7 +13,7 @@ import {
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
 import { deleteOldAccounts, deleteOldTokens } from './cleanup.ts';
 import { createApp } from './create-app.ts';
-import { identityDependencies } from './dependencies.ts';
+import { identityDependencies } from './dependencies/identity.ts';
 import { logMailFailure, logUncountedFile, logUnhandledError } from './log.ts';
 import { readFileSettings } from './settings.ts';
 import { warmUp } from './warm-up.ts';
