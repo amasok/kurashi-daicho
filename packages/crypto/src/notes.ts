@@ -40,9 +40,12 @@ export interface NotedManager extends Contact {
 
 /** 確かめた相手の公開鍵 */
 export interface HouseholdNotes {
-  /** 管理者を代の順に。自分が管理者なら、最後が自分 */
+  /**
+   * 管理者を代の順に。自分が管理者なら、最後が自分。
+   * D1 を戻して前の管理者に戻ったら、その人より後を取り除き、いまの管理者として書く
+   */
   readonly managers: readonly NotedManager[];
-  /** 管理者だけが持つ、鍵を渡す相手 */
+  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、自分を足して渡す */
   readonly members?: readonly Contact[];
 }
 
@@ -56,8 +59,7 @@ export async function sealNotes(
   context: NotesContext,
   { managers, members }: HouseholdNotes,
 ): Promise<Bytes> {
-  requireSuccession(managers);
-  requireDistinct(members ?? []);
+  requireConsistent({ managers, members: members ?? [] });
   const content = encodeContent({
     managers: managers.map((manager) => ({
       ...encodeContact(manager),
@@ -78,11 +80,9 @@ export async function openNotes(
 ): Promise<HouseholdNotes> {
   const content = decodeContent(await open(notesKey.key, notesAdditionalData(context), sealed));
   const managers = toList(content.managers, toNotedManager);
-  requireSuccession(managers);
-  if (content.members === undefined) return { managers };
-  const members = toList(content.members, toContact);
-  requireDistinct(members);
-  return { managers, members };
+  const members = content.members === undefined ? undefined : toList(content.members, toContact);
+  requireConsistent({ managers, members: members ?? [] });
+  return members ? { managers, members } : { managers };
 }
 
 /** 招待の秘密を、管理者のほかの端末でも使えるように、控えの鍵で暗号化する */
@@ -112,6 +112,19 @@ function toNotedManager(value: unknown): NotedManager {
     term: toCount(term),
     ...(lastKeyVersion === undefined ? {} : { lastKeyVersion: toCount(lastKeyVersion) }),
   };
+}
+
+function requireConsistent({ managers, members }: Required<HouseholdNotes>): void {
+  requireSuccession(managers);
+  requireDistinct(members);
+  // 鍵の組は替えないので、同じ人に違う公開鍵があれば誤り
+  const publicKeys = new Map<string, string>();
+  for (const { account, publicKey } of [...managers, ...members].map(encodeContact)) {
+    if ((publicKeys.get(account) ?? publicKey) !== publicKey) {
+      throw new CryptoError('invalid-input');
+    }
+    publicKeys.set(account, publicKey);
+  }
 }
 
 /** どの版の鍵がどの管理者からのものかが、1 つに決まる並びだけを通す */

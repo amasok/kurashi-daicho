@@ -31,7 +31,7 @@ export interface InviteContext {
   readonly invite: string;
 }
 
-/** 招待の中身。管理者が、招く人に伝える */
+/** 招待の中身。管理者が、招く人に伝える。名前は、出す前に domain の shownHouseholdName を通す */
 export interface HouseholdInvite {
   /** 家族の名前 */
   readonly household: string;
@@ -42,7 +42,7 @@ export interface HouseholdInvite {
   };
 }
 
-/** 申し込みの中身。招かれた人が、管理者に伝える */
+/** 申し込みの中身。招かれた人が、管理者に伝える。名前は、出す前に shownHouseholdName を通す */
 export type HouseholdRequest = Contact & { readonly name: string };
 
 /** 招待と申し込みは 1 つずつで、書き直さない */

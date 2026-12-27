@@ -40,7 +40,7 @@ export interface Handover {
 
 const FIRST_HANDOVER_TERM = 2;
 
-/** @param members いまのメンバー全員。受け取るのが新しい管理者のときだけ、伝言に入る */
+/** @param members いまのメンバー全員 (伝言を作る、いまの管理者も)。受け取るのが新しい管理者のときだけ、伝言に入る */
 export async function sealHandover(
   handoverKey: HandoverKey,
   context: HandoverContext,

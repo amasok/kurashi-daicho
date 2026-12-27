@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { encodeContact } from './content.ts';
 import { exchangeWrappingKeyFromAccountKey } from './derive.ts';
 import {
   createExchangeKeyPair,
@@ -110,7 +111,7 @@ describe('引き継ぎの伝言', () => {
   });
 
   it('開けても、中身の代と鍵の版が食い違えば断る', async () => {
-    const { old, other } = await family();
+    const { old, other, manager } = await family();
     const context = contextFor('other');
     const key = await handoverKeyFor(old, other.publicKey);
     const additionalData = recordAdditionalData({
@@ -124,7 +125,9 @@ describe('引き継ぎの伝言', () => {
       { term: 3, keyVersion: 5 },
       { term: 2, keyVersion: 6 },
     ]) {
-      const json = new TextEncoder().encode(JSON.stringify({ format: 1, ...content }));
+      const json = new TextEncoder().encode(
+        JSON.stringify({ format: 1, manager: encodeContact(manager), ...content }),
+      );
       const sealed = await seal(key.key, additionalData, json);
       await expect(openHandover(key, context, sealed)).rejects.toThrow('invalid-input');
     }

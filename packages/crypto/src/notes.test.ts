@@ -20,10 +20,10 @@ const notesKey = (from = 0) => notesKeyFromAccountKey(sequence(32, from) as Acco
 describe('控え', () => {
   it.each<[string, HouseholdNotes]>([
     ['メンバー', { managers: [{ ...first, term: 1 }] }],
-    ['管理者', { managers: [{ ...first, term: 1 }], members: [first, second] }],
+    ['管理者', { managers: [{ ...first, term: 1 }], members: [second] }],
     ['1 人だけの家族の管理者', { managers: [{ ...first, term: 1 }], members: [] }],
     [
-      '前の人に戻った後',
+      '引き継いで、また前の人に引き継いだ後',
       {
         managers: [
           { ...first, term: 1, lastKeyVersion: 3 },
@@ -69,6 +69,13 @@ describe('控え', () => {
       },
     ],
     ['同じ人が 2 度ある', { managers: [{ ...first, term: 1 }], members: [second, second] }],
+    [
+      '同じ人に違う公開鍵がある',
+      {
+        managers: [{ ...first, term: 1 }],
+        members: [{ ...first, publicKey: second.publicKey }],
+      },
+    ],
     ['代が 0', { managers: [{ ...first, term: 0 }] }],
   ])('%s控えは作らない', async (_, notes) => {
     await expect(sealNotes(await notesKey(), context, notes)).rejects.toThrow('invalid-input');
