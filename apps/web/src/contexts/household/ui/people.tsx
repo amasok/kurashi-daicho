@@ -5,7 +5,7 @@ import type { Household, Member } from '../application/state.ts';
 import { MemberAgents } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import { dateText, ROLE_NAMES, UNKNOWN_NAME, vaultTitle } from './messages.ts';
-import { BackBar, Heading, NameField, ProblemText } from './parts.tsx';
+import { BackBar, ConfirmedName, Heading, NameField, ProblemText } from './parts.tsx';
 
 /** 権限を選ぶ。招くときと、後から変えるときで同じ */
 export function RoleChoice({
@@ -86,6 +86,7 @@ export function MemberScreen({
       <main className="column screen">
         <p className="text">
           {vaultTitle(household)}・{dateText(member.joinedAt)}に参加
+          <ConfirmedName member={member} members={household.members} />
         </p>
         <RoleChoice role={role} onChange={setRole} />
         {before === 'edit' && role === 'view' && (

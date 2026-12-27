@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readEmailCode } from './support/email.ts';
+import { look } from './support/household.ts';
 import {
   ENTRY,
   enterByEmail,
@@ -117,6 +118,8 @@ test('復旧キーのコピーと保存、最後の 4 文字の確かめ', async
   const text = (await page.locator('.recovery-key').innerText()).replace(/\s+/g, ' ').trim();
   const formatted = text.replaceAll(' ', '-');
 
+  await expect(page.getByText('復旧キーをクリップボードから消してください')).toBeVisible();
+  await look(page, '00-recovery-key');
   await press(page, 'コピー');
   await expect(page.getByText('コピーしました')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(formatted);

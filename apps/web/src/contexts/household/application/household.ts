@@ -23,7 +23,14 @@ import {
   type OpenedVault,
 } from '../../vault/index.ts';
 import { agentEvent, type AgentTarget, lendKeys, type LentKey } from './agent-settings.ts';
-import { type ContactBook, openBook, peopleIn, remember, withPeople } from './contacts.ts';
+import {
+  confirmedOf,
+  type ContactBook,
+  openBook,
+  peopleIn,
+  remember,
+  withPeople,
+} from './contacts.ts';
 import {
   newAcceptance,
   newDirectInvite,
@@ -34,6 +41,7 @@ import { newHandover } from './handover.ts';
 import {
   isSameManager,
   needsRewrap,
+  NOTES_TERM,
   newRewrap,
   nextVersion,
   openOnDevice,
@@ -66,7 +74,7 @@ import {
   openFoundInvite,
 } from './requests.ts';
 import { authorOf, newRoster, nextRosterVersion, readRoster, withRoster } from './roster.ts';
-import { presentMembers } from './noted.ts';
+import { isSameKey, presentMembers } from './noted.ts';
 import {
   CLOSED,
   type Departure,
@@ -493,7 +501,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       }
     }
     const { household, seen } = await toHousehold(mine, found, keys, status);
-    const seenKeys = keys && seen !== keys.seen ? { ...keys, ...(seen && { seen }) } : keys;
+    const seenKeys = withJoinedGuests(
+      keys && seen !== keys.seen ? { ...keys, ...(seen && { seen }) } : keys,
+      found,
+    );
     const marked = seenKeys && withOwnerNames(seenKeys, household.members);
     return { household, changed: marked && marked !== before ? marked : null };
   }
@@ -551,7 +562,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       keys?.vault && status === 'open' ? await confirmedIn(accountId, found, keys) : null;
     // ほかの端末が控えを書き直していたら、いないのは、新しく認めた人かもしれない
     const isBehind = found.managerId === accountId && keys?.seen?.notes !== found.notes.version;
-    const known = peopleIn(mine.keys)?.people ?? [];
+    const people = peopleIn(mine.keys);
+    const known = people?.people ?? [];
     const open = async (
       item: string,
       type: 'household' | 'household-member',
@@ -579,6 +591,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         role: member.accountId === found.managerId ? ('manager' as const) : member.role,
         isSelf: member.accountId === accountId,
         joinedAt: member.joinedAt,
+        ...confirmedOf(member.accountId, people, keys),
         agentAllowed: member.agentAllowed,
         wasRemoved:
           found.needsCheck &&
@@ -598,10 +611,14 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const { handover } = found;
     const returned = status === 'owner-returned' ? returnedOwner(found, keys) : null;
     const left = await Promise.all(
-      found.left.map((member) =>
-        open(`member:${member.accountId}`, 'household-member', member.accountId, member.name),
-      ),
+      found.left.map(async ({ accountId: id, name }) => ({
+        accountId: id,
+        name: await open(`member:${id}`, 'household-member', id, name),
+        confirmedName: confirmedOf(id, people, keys).confirmedName,
+      })),
     );
+    const isChecking = status === 'open' || status === 'check';
+    const missing = isChecking ? missingFrom(accountId, found, keys) : [];
     return {
       household: {
         ...{ id: found.id, name, members, keys: status },
@@ -615,6 +632,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           name: known.find(({ account }) => account === guest)?.name ?? null,
         })),
         left,
+        missing: missing.map((id) => {
+          const { confirmedName } = confirmedOf(id, people, keys);
+          return { accountId: id, name: confirmedName, confirmedName };
+        }),
         needsNewKey: found.needsNewKey,
         managerDetachedBy: found.managerDetachedBy,
         handover: handover && {
@@ -623,6 +644,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         },
         returned: returned && {
           accountId: returned.account,
+          confirmedName: confirmedOf(returned.account, people, keys).confirmedName,
           // 名札は、まだ受け取っていない鍵で書き直してある
           name:
             nameOf(returned.account) ??
@@ -709,6 +731,47 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const book = await openBook(own, mine.personal[0], listed.contacts);
     const made = await openWithOwnKeys(own, found, keysOf(mine, household));
     return { found, book, keys: { ...made, keys: withPeople(made.keys, book, now()) } };
+  }
+
+  /**
+   * 鍵を開いて、確かめたときの名前か、一覧から消えた人がはじめて分かった。画面で見せたものと違うので、
+   * 送らずに見てもらう。控えを持たない端末でも、名札の入れ替えに気づけるようにする
+   * @param members 名前を見て選んだ人
+   */
+  function hasUnseen(
+    mine: Opened,
+    found: StoredHousehold,
+    keys: HouseholdKeys,
+    members: readonly string[],
+  ): boolean {
+    const { list } = state;
+    const shown =
+      typeof list === 'object' ? list.households.find(({ id }) => id === found.id) : undefined;
+    const people = peopleIn(mergeKeys(mine.keys, [keys]));
+    const present = found.members.flatMap(({ accountId }) =>
+      members.includes(accountId) ? [accountId] : [],
+    );
+    return present.some((id) => {
+      const { confirmedName } = confirmedOf(id, people, keys);
+      const member = shown?.members.find(({ accountId }) => accountId === id);
+      return (
+        confirmedName !== null && ![member?.confirmedName, member?.name].includes(confirmedName)
+      );
+    });
+  }
+
+  /** 画面に出してある、もういない人。抜けた知らせのある人も入る */
+  const shownGone = (household: string): readonly string[] => {
+    const { list } = state;
+    const shown =
+      typeof list === 'object' ? list.households.find(({ id }) => id === household) : undefined;
+    return shown ? [...shown.missing, ...shown.left].map(({ accountId }) => accountId) : [];
+  };
+
+  /** 画面に、いまの様子を出し直してもらう。受け取った側が鍵を置くと、聞き直す */
+  function showAgain(keys: HouseholdKeys): readonly HouseholdKeys[] {
+    update({ problem: 'household-changed' });
+    return [keys];
   }
 
   /** 申し込めたか、もう認められていれば済み。認めた後の送り直しは、もう入っていると断られる */
@@ -812,8 +875,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       const authKey = await deriveAuthKey(accountKey);
       dropPrepared();
       if (made && mine === opened) {
-        const { approval, members } = made;
-        const written = { ...withNotes(managed.keys, approval.notes.version), members };
+        const { approval, noted: members } = made;
+        const written = { ...withNotes(managed.keys, approval.notes.version), ...members };
         const noted = withRoster(found.term, approval.roster, written);
         const keys = withPeople(noted, made.book, now());
         prepared = { household, inviteId, approval, authKey, keys };
@@ -840,9 +903,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     try {
       if (!book) throw new HouseholdError('contact-missing');
       const chosen = { member, role, now: now() };
-      const { request, name, members } = await newDirectInvite(own, found, managed, book, chosen);
+      const { request, name, noted } = await newDirectInvite(own, found, managed, book, chosen);
       const authKey = await deriveAuthKey(accountKey);
-      const written = { ...withNotes(managed.keys, request.notes.version), members };
+      const written = { ...withNotes(managed.keys, request.notes.version), ...noted };
       const keys = withRoster(found.term, request.roster, written);
       return await start(mine, {
         ...{ kind: 'invite-by-name', household, authKey, keys, people: [name] },
@@ -901,7 +964,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     if (!manager || later.length > 0 || manager.account === own.accountId) return null;
     if (book.list.some(({ account }) => account === manager.account)) return null;
     const tag = found.members.find(({ accountId }) => accountId === manager.account);
-    const name = tag && (await openName(keys.vault, 'household-member', manager.account, tag.name));
+    // 名札は、サーバーがほかの人のものと入れ替えているかもしれない。招待で見た名前があれば、そちらを使う。
+    // 控えに名前を残さない前の版で参加した人だけは、名札に頼る
+    const name =
+      manager.name ??
+      (tag && (await openName(keys.vault, 'household-member', manager.account, tag.name)));
     if (!name) return null;
     const { account, publicKey } = manager;
     return remember(own, book, { account, publicKey, name, confirmedAt: now() });
@@ -937,7 +1004,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           const made = await openWithOwnKeys(own, found, held);
           try {
             // 確かめ直すときは、鍵ごと替わる
-            const isStale = !found.needsCheck && needsRewrap(found);
+            const isStale =
+              !found.needsCheck && needsRewrap(found) && !isDisowned(found, made.keys);
             const added = isStale && book ? await rememberOwner(own, book, found, made) : null;
             const roster = isStale ? await firstRosterOf(own, found, made) : null;
             const request = isStale
@@ -992,6 +1060,14 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const own = await openOwnKeys(api, mine.accountId, accountKey);
     const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
     try {
+      const gone = [
+        ...missingFrom(mine.accountId, found, managed.keys),
+        ...found.left.map(({ accountId }) => accountId),
+      ];
+      const isHidden = gone.some((id) => !shownGone(household).includes(id));
+      if (isHidden || hasUnseen(mine, found, managed.keys, [...keep, ...remove])) {
+        return showAgain(managed.keys);
+      }
       const { request, keys } = await newRemoval(own, found, managed, { keep, remove });
       const authKey = await deriveAuthKey(accountKey);
       const names = await Promise.all(
@@ -1011,12 +1087,32 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     }
   }
 
+  /** 人を選んで、許す範囲を広げるときの、いまの保管庫。先に見てもらうことがあれば null */
+  async function openChosen(
+    mine: Opened,
+    accountKey: AccountKey,
+    household: string,
+    member: string,
+  ): Promise<
+    | { readonly keys: HouseholdKeys; readonly writable: null }
+    | { readonly keys: HouseholdKeys; readonly writable: Writable }
+  > {
+    const own = await openOwnKeys(api, mine.accountId, accountKey);
+    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
+    managed.vaultKey.fill(0);
+    if (found.needsCheck) throw new HouseholdError('vault-key-changed');
+    const { keys } = managed;
+    if (hasUnseen(mine, found, keys, [member])) return { keys, writable: null };
+    return { keys, writable: { found, vault: keys.vault } };
+  }
+
   async function raise(
     mine: Opened,
     accountKey: AccountKey,
     { household, member }: Extract<HouseholdChange, { kind: 'raise' }>,
   ) {
-    const writable = await openWritable(mine, household);
+    const { keys, writable } = await openChosen(mine, accountKey, household, member);
+    if (!writable) return showAgain(keys);
     const event = await roleEvent(writable, member, 'edit');
     const authKey = await deriveAuthKey(accountKey);
     return start(mine, {
@@ -1031,7 +1127,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     accountKey: AccountKey,
     { household, target }: Extract<HouseholdChange, { kind: 'allow-agents' }>,
   ) {
-    const event = await agentEvent(await openWritable(mine, household), target, true);
+    const { keys, writable } =
+      'member' in target
+        ? await openChosen(mine, accountKey, household, target.member)
+        : { keys: null, writable: await openWritable(mine, household) };
+    if (!writable) return showAgain(keys);
+    const event = await agentEvent(writable, target, true);
     const authKey = await deriveAuthKey(accountKey);
     return start(mine, {
       ...{ kind: 'allow-agents', household, authKey, keys: null },
@@ -1070,9 +1171,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     { household, member, request }: Extract<HouseholdChange, { kind: 'hand-over' }>,
   ) {
     const own = await openOwnKeys(api, mine.accountId, accountKey);
-    const { found, keys: managed } = await openManaged(mine, own, accountKey, household);
+    const { found, book, keys: managed } = await openManaged(mine, own, accountKey, household);
     managed.vaultKey.fill(0);
-    const { handover, name } = await newHandover(own, found, managed, { member, request });
+    if (hasUnseen(mine, found, managed.keys, [member])) return showAgain(managed.keys);
+    const { handover, name } = await newHandover(own, found, managed, book, { member, request });
     const authKey = await deriveAuthKey(accountKey);
     return start(mine, {
       ...{ kind: 'hand-over', household, authKey, keys: managed.keys, people: [name] },
@@ -1421,8 +1523,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       const keys = keysOf(before, household);
       if (problem === null && keys?.members?.includes(accountId)) {
         // この人を混ぜられても、確かめた人として出さない
-        const members = keys.members.filter((member) => member !== accountId);
-        await hold(before, [{ ...keys, members }]);
+        const without = (ids: readonly string[]) => ids.filter((member) => member !== accountId);
+        const { members, guests = [] } = keys;
+        await hold(before, [{ ...keys, members: without(members), guests: without(guests) }]);
       }
       return problem;
     },
@@ -1605,10 +1708,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 /** 端末の鍵が変わったかを見分ける印。見た日時と版だけの違いは数えない */
 const markOf = (keys: readonly HouseholdKeys[]): string =>
   JSON.stringify(
-    keys.map(({ id, vault, manager, ownerFloor, waitingUntil, ended, contacts }) => [
+    keys.map(({ id, vault, manager, ownerFloor, waitingUntil, ended, contacts, ...noted }) => [
       ...[id, vault?.keyVersion, waitingUntil, contacts?.version, contacts?.openedAt],
       ...[manager.term, ownerFloor],
-      ended !== undefined,
+      ...[ended !== undefined, noted.members, noted.memberNames, noted.guests],
     ]),
   );
 
@@ -1620,10 +1723,51 @@ function withoutEnd(keys: HouseholdKeys): HouseholdKeys {
   return joined;
 }
 
+/** 名前で招いた人が入ったのを見た */
+function withJoinedGuests(
+  keys: HouseholdKeys | undefined,
+  { members }: StoredHousehold,
+): HouseholdKeys | undefined {
+  const guests = keys?.guests?.filter((id) => !members.some(({ accountId }) => accountId === id));
+  return keys && guests && guests.length !== keys.guests?.length ? { ...keys, guests } : keys;
+}
+
+/**
+ * オーナーの控えにいるのに、抜けた知らせもなく、サーバーの見せる一覧にいない人。入ったはずの人が
+ * 「招待中」に戻っていても数える。ほかの端末で招き直したのかもしれないので、控えが同じ版のときだけ。
+ * `guests` のない、前の版の画面が置いた鍵では、招待中の人を見分けられないので数えない
+ */
+const missingFrom = (
+  accountId: string,
+  { managerId, members, directInvites, left, notes }: StoredHousehold,
+  keys: HouseholdKeys | undefined,
+): readonly string[] =>
+  managerId === accountId
+    ? (keys?.members ?? []).filter(
+        (id) =>
+          !keys?.guests?.includes(id) &&
+          ![
+            ...members,
+            ...left,
+            ...(keys?.guests && keys.seen?.notes === notes.version ? [] : directInvites),
+          ].some((it) => it.accountId === id),
+      )
+    : [];
+
+/**
+ * オーナーだった自分が、オーナーのいない保管庫を開いた。サーバーを前の時点に戻したのなら、控えは古い。
+ * 新しい版で書き直すと、オーナーに戻ったときに、外した人のいる控えを、いまのものとして使ってしまう
+ */
+const isDisowned = (
+  { managerId, notes }: StoredHousehold,
+  { manager, seen, exchange }: HouseholdKeys,
+): boolean =>
+  managerId === null && isSameKey(manager, exchange) && notes.version < (seen?.notes ?? 0);
+
 /** 控えを書き直した。前の控えを出し直されても、戻らない */
 const withNotes = (keys: HouseholdKeys, notes: number): HouseholdKeys => ({
   ...keys,
-  seen: { ...keys.seen, notes },
+  seen: { ...keys.seen, notes, [NOTES_TERM]: keys.manager.term },
 });
 
 const keysOf = ({ keys }: Opened, id: string): HouseholdKeys | undefined =>

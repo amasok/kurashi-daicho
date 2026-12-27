@@ -1,14 +1,15 @@
 import type { Bytes } from './bytes.ts';
 import {
-  type Contact,
   decodeContent,
   encodeContact,
-  encodeContent,
+  encodeNamedContact,
+  encodeWithNames,
+  type NamedContact,
   requireDistinct,
-  toContact,
   toCount,
   toFields,
   toList,
+  toNamedContact,
 } from './content.ts';
 import { CryptoError } from './error.ts';
 import { recordAdditionalData } from './record.ts';
@@ -31,14 +32,15 @@ export interface NotesContext {
   readonly version: number;
 }
 
-export interface NotedManager extends Contact {
+/** 名前は、招待の中身にあったもの。参加したときに確かめたオーナーにだけある */
+export interface NotedManager extends NamedContact {
   /** 代 */
   readonly term: number;
   /** 次の人に引き継いだときの、保管庫の鍵の版。最後の 1 人 (いまのオーナー) にはない */
   readonly lastKeyVersion?: number;
 }
 
-export interface NotedMember extends Contact {
+export interface NotedMember extends NamedContact {
   /** 名前で招いて、まだ受けたことを見ていない人。鍵を入れ替えても、新しい鍵を渡さない */
   readonly isInvited?: true;
 }
@@ -56,6 +58,8 @@ export interface HouseholdNotes {
 
 /** AK の版。いまは替える操作がないので、常に 1 */
 export const ACCOUNT_KEY_VERSION = 1;
+/** サーバーが受け取る控えの、平文の大きさ (contract の notesSchema) */
+const MAX_NOTES_BYTES = 4096;
 /** 招待の秘密は書き直さない */
 const INVITE_SECRET_VERSION = 1;
 
@@ -65,16 +69,16 @@ export async function sealNotes(
   { managers, members }: HouseholdNotes,
 ): Promise<Bytes> {
   requireConsistent({ managers, members: members ?? [] });
-  const content = encodeContent({
+  const content = encodeWithNames(MAX_NOTES_BYTES, (named) => ({
     managers: managers.map((manager) => ({
-      ...encodeContact(manager),
+      ...encodeNamedContact(named(manager)),
       term: toCount(manager.term),
       ...(manager.lastKeyVersion === undefined
         ? {}
         : { lastKeyVersion: toCount(manager.lastKeyVersion) }),
     })),
-    ...(members ? { members: members.map(encodeNotedMember) } : {}),
-  });
+    ...(members ? { members: members.map((it) => encodeNotedMember(named(it))) } : {}),
+  }));
   return seal(notesKey.key, notesAdditionalData(context), content);
 }
 
@@ -114,20 +118,22 @@ export async function openInviteSecret(
 function toNotedManager(value: unknown): NotedManager {
   const { term, lastKeyVersion } = toFields(value);
   return {
-    ...toContact(value),
+    ...toNamedContact(value),
     term: toCount(term),
     ...(lastKeyVersion === undefined ? {} : { lastKeyVersion: toCount(lastKeyVersion) }),
   };
 }
 
-function encodeNotedMember(member: NotedMember) {
-  return { ...encodeContact(member), ...(member.isInvited ? { isInvited: true } : {}) };
+function encodeNotedMember(
+  member: Omit<NotedMember, 'name'> & { readonly name?: string | undefined },
+) {
+  return { ...encodeNamedContact(member), ...(member.isInvited ? { isInvited: true } : {}) };
 }
 
 function toNotedMember(value: unknown): NotedMember {
   const { isInvited } = toFields(value);
   if (isInvited !== undefined && isInvited !== true) throw new CryptoError('invalid-input');
-  return { ...toContact(value), ...(isInvited ? { isInvited } : {}) };
+  return { ...toNamedContact(value), ...(isInvited ? { isInvited } : {}) };
 }
 
 function requireConsistent({ managers, members }: Required<HouseholdNotes>): void {

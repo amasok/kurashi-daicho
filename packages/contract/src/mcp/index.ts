@@ -1,4 +1,5 @@
 import {
+  agentText,
   checkLink,
   DEADLINE_ACTIONS,
   DOCUMENT_TYPES,
@@ -140,22 +141,19 @@ const MAX_NEW_WARRANTIES = 5;
 /** 似ていても別のものだと言える製品の数 */
 const MAX_NOT_DUPLICATES = 100;
 
-/** 1 行の文。改行や、文字の向きを変える文字は、空白にする。見えない文字だけのものは断る */
+/** 1 行の文。改行や、文字の向きを変える文字は、空白にする。見えない文字は落とし、それだけのものは断る */
 const lineOf = (name: string, length = MAX_TEXT_LENGTH) => {
   const problem = `${name} は 1 文字以上 ${String(length)} 文字までの文字列にしてください`;
   return z
     .string(problem)
-    .overwrite((text) => oneLine(text).trim())
+    .overwrite((text) => agentText(oneLine(text)).trim())
     .min(1, problem)
     .max(length, problem)
     .refine(isVisible, problem);
 };
-/** 改行とタブのほかの制御文字と、文字の向きを変える文字は、空白にする */
+/** 改行とタブのほかの制御文字と、文字の向きを変える文字は、空白にする。見えない文字は落とす */
 const plainNote = (text: string): string =>
-  text
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\P{Cc}\n\t]|\p{Bidi_Control}/gu, ' ')
-    .trim();
+  agentText(text.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]|\p{Bidi_Control}/gu, ' ')).trim();
 const dateOf = (name: string) => {
   const problem = `${name} は、暦にある日を 2026-03-14 の形で渡してください`;
   return z.string(problem).refine((text) => parseCalendarDate(text) !== undefined, problem);

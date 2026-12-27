@@ -1,7 +1,8 @@
 import { MAX_HOUSEHOLD_NAME_LENGTH } from '@torisetsu/domain/household';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { HouseholdErrorCode } from '../application/ports.ts';
-import { PROBLEMS } from './messages.ts';
+import type { Member } from '../application/state.ts';
+import { confirmedText, PROBLEMS } from './messages.ts';
 
 // コンテキストの間では、画面の部品を分け合わない
 
@@ -194,4 +195,17 @@ export function ConfirmButton({
       </span>
     </div>
   );
+}
+
+/** 確かめたときの名前。いまの名前と同じで、ほかに同じ名前の人もいなければ、何も出さない */
+export function ConfirmedName({
+  member,
+  members,
+}: {
+  member: Member;
+  /** その保管庫の全員 */
+  members: readonly Member[];
+}) {
+  const text = confirmedText(member, members);
+  return text && <span className="confirmed-name">{text}</span>;
 }

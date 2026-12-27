@@ -21,6 +21,7 @@ import {
   payingOf,
   type Product,
   renewDeadline,
+  sameToAgent,
   twinsOf,
 } from '@torisetsu/domain/library';
 import { changeItems, compact, listOrNone } from './change-items.ts';
@@ -283,7 +284,10 @@ function changedCancellation(
   if (change === null) return undefined;
   const given = Object.entries(change ?? {}).filter(([, value]) => value !== undefined);
   if (given.length === 0) return before;
-  const values = given.map(([name, value]) => [name, value ?? undefined] as const);
+  const values = given.map(
+    ([name, value]) =>
+      [name, sameToAgent(value, before?.[name as keyof Cancellation]) ?? undefined] as const,
+  );
   const after = compact({ ...before, ...Object.fromEntries(values) });
   return Object.keys(after).length > 0 ? after : undefined;
 }
@@ -313,7 +317,8 @@ function changeDeadlines(
 }
 
 function deadlineOf(kind: Kind, id: string, change: DeadlineChange, found?: Deadline): Deadline {
-  const { name = found?.name ?? '', dueOn = found?.dueOn, months } = change;
+  const { dueOn = found?.dueOn, months } = change;
+  const name = sameToAgent(change.name, found?.name) ?? found?.name ?? '';
   // 長さのない `auto` は `renew` と見せている。長さだけを渡されても、自動で続くものに変えない
   const kept = found && months !== undefined ? actionOf(found) : found?.action;
   const length = months ?? (found ? found.months : initialMonths(kind, name));
@@ -364,7 +369,7 @@ function changePayment(
     const price = priceOf(product, payment.id, on);
     const isSamePrice = price?.amount === amount && price?.every === every;
     const isSame = payment.deadlineId === deadlineId && payment.stoppedOn === stoppedOn;
-    return payment.name === name && isSamePrice && isSame;
+    return sameToAgent(name, payment.name) === payment.name && isSamePrice && isSame;
   });
   if (id !== undefined && !found) return 'unknown-item';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
@@ -378,7 +383,7 @@ function changePayment(
   const payment = compact({
     ...found,
     id: found?.id ?? crypto.randomUUID(),
-    name: name ?? found?.name,
+    name: sameToAgent(name, found?.name) ?? found?.name,
     deadlineId: deadlineId === undefined ? found?.deadlineId : (deadlineId ?? undefined),
     stoppedOn: stoppedOn === undefined ? found?.stoppedOn : (stoppedOn ?? undefined),
   }) as Payment;
@@ -444,7 +449,8 @@ function isRecorded(product: Product, renewal: NonNullable<EntryChanges['renew']
   return (
     last !== undefined &&
     (['on', 'amount', 'note'] as const).every(
-      (name) => renewal[name] === undefined || renewal[name] === last[name],
+      (name) =>
+        renewal[name] === undefined || sameToAgent(renewal[name], last[name]) === last[name],
     )
   );
 }

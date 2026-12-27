@@ -20,10 +20,23 @@ import {
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import { type HouseholdKeys, newerSeen } from '../../vault/index.ts';
-import { nextVersion, type OpenedKeys, type OwnKeys, vaultOf, wrapContext } from './keys.ts';
+import {
+  nextVersion,
+  NOTES_TERM,
+  type OpenedKeys,
+  type OwnKeys,
+  vaultOf,
+  wrapContext,
+} from './keys.ts';
 import { type ContactBook, remember } from './contacts.ts';
 import { openName, sealName, unkeyedEvent } from './names.ts';
-import { isSameKey, presentMembers, settledMembers } from './noted.ts';
+import {
+  isSameKey,
+  type NotedOnDevice,
+  presentMembers,
+  settledMembers,
+  toDevice,
+} from './noted.ts';
 import {
   type Approval,
   type FoundInvite,
@@ -64,7 +77,7 @@ export async function newHousehold(
       }),
       roster: await newRoster(own, vault, { term: FIRST, version: FIRST }, []),
     };
-    return { request, keys: { id, vault, exchange, manager, members: [] } };
+    return { request, keys: { id, vault, exchange, manager, ...toDevice([]) } };
   } finally {
     vaultKey.fill(0);
   }
@@ -143,7 +156,9 @@ export async function newRequest(
 ): Promise<{ readonly request: NewRequest; readonly keys: HouseholdKeys }> {
   const { id, householdId: vault, keyVersion, expiresAt } = invite;
   const { account, publicKey, term } = contents.manager;
-  const manager = { account, publicKey, term };
+  // 名札は後から替えられるので、いま見せた名前を残し、次に鍵を開いたときに相手の控えに入れる
+  const name = shownHouseholdName(contents.manager.name);
+  const manager = { account, publicKey, term, ...(name !== undefined && { name }) };
   const version = invite.notesVersion + 1;
   const request = {
     lookup: await deriveInviteLookup(secret),
@@ -186,7 +201,7 @@ export async function newApproval(
   /** 書き足した、相手の控え */
   readonly book: ContactBook | null;
   /** 認めた後の、控えにあるメンバー */
-  readonly members: readonly string[];
+  readonly noted: NotedOnDevice;
 } | null> {
   const { accountId: ownId, exchange, notesKey } = own;
   const { id: vault, keyVersion } = found;
@@ -200,8 +215,8 @@ export async function newApproval(
   // 鍵の組は替えない。前に確かめた人と公開鍵が違えば、同じ人ではない
   const known = [...managers, ...members].find(({ account }) => account === accountId);
   if (known && !isSameKey(known, asked)) return null;
-  const added = { account: accountId, publicKey };
-  const remembered = before && (await remember(own, before, { ...added, name, confirmedAt: now }));
+  const added = { account: accountId, publicKey, name };
+  const remembered = before && (await remember(own, before, { ...added, confirmedAt: now }));
   if (before && !remembered) return null;
   const others = settledMembers(found, members).filter(({ account }) => account !== accountId);
   const notesVersion = nextVersion(found, found.notes.version);
@@ -234,7 +249,7 @@ export async function newApproval(
       ...(remembered && { contacts: remembered.sealed }),
     },
     book: remembered?.book ?? null,
-    members: [...others.map(({ account }) => account), accountId],
+    noted: toDevice([...others, added]),
   };
 }
 
@@ -356,7 +371,11 @@ export async function newRemoval(
         members.map(({ contact }) => contact),
       ),
     };
-    const seen = newerSeen(keys.seen, { name: name.version, notes: notesVersion });
+    const seen = newerSeen(keys.seen, {
+      name: name.version,
+      notes: notesVersion,
+      [NOTES_TERM]: term,
+    });
     const held = [...(keys.vault.previous ?? []), keys.vault, vault];
     return {
       request,
@@ -364,7 +383,7 @@ export async function newRemoval(
         ...keys,
         vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
         ...(seen && { seen }),
-        members: [...keep],
+        ...toDevice(members.map(({ contact }) => contact)),
       }),
     };
   } finally {

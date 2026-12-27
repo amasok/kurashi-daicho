@@ -21,6 +21,14 @@ describe('控え', () => {
   it.each<[string, HouseholdNotes]>([
     ['メンバー', { managers: [{ ...first, term: 1 }] }],
     ['オーナー', { managers: [{ ...first, term: 1 }], members: [second] }],
+    [
+      '名前もあるオーナー',
+      {
+        managers: [{ ...first, term: 1 }],
+        members: [{ ...second, name: 'そら', isInvited: true }],
+      },
+    ],
+    ['招いた人の名前もあるメンバー', { managers: [{ ...second, term: 1, name: 'あおい' }] }],
     ['1 人だけの共有の保管庫のオーナー', { managers: [{ ...first, term: 1 }], members: [] }],
     [
       '引き継いで、また前の人に引き継いだ後',

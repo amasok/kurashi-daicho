@@ -3,11 +3,14 @@ import {
   type Contact,
   decodeContent,
   encodeContact,
-  encodeContent,
+  encodeNamedContact,
+  encodeWithNames,
+  type NamedContact,
   requireDistinct,
   toContact,
   toCount,
   toList,
+  toNamedContact,
 } from './content.ts';
 import { CryptoError } from './error.ts';
 import type { NotedMember } from './notes.ts';
@@ -35,11 +38,13 @@ export interface HandoverContext {
 export interface Handover {
   /** 新しいオーナー */
   readonly manager: Contact;
-  /** いまのメンバー全員。新しいオーナーへの伝言にだけ入る */
-  readonly members?: readonly Contact[];
+  /** いまのメンバー全員。名前は、いまのオーナーが確かめたときのもの。新しいオーナーへの伝言にだけ入る */
+  readonly members?: readonly NamedContact[];
 }
 
 const FIRST_HANDOVER_TERM = 2;
+/** サーバーが受け取る伝言の、平文の大きさ (contract の handoverContentSchema) */
+const MAX_HANDOVER_BYTES = 2048;
 
 /**
  * @param members いまのメンバー全員 (伝言を作る、いまのオーナーも)。受け取るのが新しいオーナーのときだけ、伝言に入る。
@@ -53,12 +58,14 @@ export async function sealHandover(
 ): Promise<Bytes> {
   requireMembers(manager, members);
   if (members.some(({ isInvited }) => isInvited)) throw new CryptoError('invalid-input');
-  const content = encodeContent({
+  const content = encodeWithNames(MAX_HANDOVER_BYTES, (named) => ({
     manager: encodeContact(manager),
     term: toCount(context.term),
     keyVersion: toCount(context.keyVersion),
-    ...(context.recipient === manager.account ? { members: members.map(encodeContact) } : {}),
-  });
+    ...(context.recipient === manager.account
+      ? { members: members.map((it) => encodeNamedContact(named(it))) }
+      : {}),
+  }));
   return seal(handoverKey.key, additionalData(context), content);
 }
 
@@ -73,7 +80,7 @@ export async function openHandover(
   }
   const manager = toContact(content.manager);
   if (context.recipient !== manager.account) return { manager };
-  const members = toList(content.members, toContact);
+  const members = toList(content.members, toNamedContact);
   requireMembers(manager, members);
   return { manager, members };
 }

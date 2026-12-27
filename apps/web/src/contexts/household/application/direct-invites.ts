@@ -1,5 +1,4 @@
 import {
-  type Contact,
   CryptoError,
   type DirectInvite,
   directInviteKeyFor,
@@ -19,7 +18,13 @@ import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
 import type { ContactBook } from './contacts.ts';
 import { nextVersion, type OpenedKeys, type OwnKeys, wrapContext } from './keys.ts';
 import { openName, sealName, unkeyedEvent } from './names.ts';
-import { isSameKey, presentMembers, settledMembers } from './noted.ts';
+import {
+  isSameKey,
+  type NotedOnDevice,
+  presentMembers,
+  settledMembers,
+  toDevice,
+} from './noted.ts';
 import {
   type Acceptance,
   HouseholdError,
@@ -45,7 +50,7 @@ export async function newDirectInvite(
 ): Promise<{
   readonly request: NewDirectInvite;
   readonly name: string;
-  readonly members: readonly string[];
+  readonly noted: NotedOnDevice;
 }> {
   const { accountId, exchange, notesKey } = own;
   const { id: vault, keyVersion } = found;
@@ -66,8 +71,9 @@ export async function newDirectInvite(
   if (household === null || !name) throw new HouseholdError('unverified');
   const id = crypto.randomUUID();
   const { publicKey } = contact;
-  const added: Contact = { account: member, publicKey };
+  const added = { account: member, publicKey, name: contact.name };
   const others = settledMembers(found, noted).filter(({ account }) => account !== member);
+  const members = [...others, { ...added, isInvited: true } as const];
   const version = nextVersion(found, found.notes.version);
   const request = {
     ...{ id, accountId: member, keyVersion, role },
@@ -91,7 +97,7 @@ export async function newDirectInvite(
       content: await sealNotes(
         notesKey,
         { vault, account: accountId, version },
-        { managers, members: [...others, { ...added, isInvited: true }] },
+        { managers, members },
       ),
     },
     roster: await newRoster(
@@ -101,7 +107,7 @@ export async function newDirectInvite(
       [...presentMembers(found, others), added],
     ),
   };
-  return { request, name: contact.name, members: [...others.map((it) => it.account), member] };
+  return { request, name: contact.name, noted: toDevice(members) };
 }
 
 /** 開いた招待。受けるかどうかを決めてもらう間、メモリに置く。取り出せる VK は残さない */

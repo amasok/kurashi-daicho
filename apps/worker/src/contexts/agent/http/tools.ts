@@ -13,6 +13,8 @@ import {
 import type { AgentPermissions } from '@torisetsu/domain/agent';
 import {
   accepts,
+  agentText,
+  hasHiddenText,
   KINDS,
   MAX_DEADLINES,
   MAX_HISTORY,
@@ -177,8 +179,21 @@ const READ_ONLY = {
 const failed = (text: string): ToolResult => ({ content: [{ type: 'text', text }], isError: true });
 
 const data = (value: object): ToolResult => ({
-  content: [{ type: 'text', text: `${NOTICE}\n${JSON.stringify(value)}` }],
+  content: [{ type: 'text', text: `${NOTICE}\n${visibleJson(value)}` }],
 });
+
+/**
+ * 画面に出ない文字を落とした JSON。人の気づかない指示を、エージェントに渡さないため。ほとんどの結果には
+ * ないので、先に全体を 1 度だけ見る
+ */
+function visibleJson(value: object): string {
+  const json = JSON.stringify(value);
+  // 制御文字は、JSON では `\u0000` か `\b` の形になる
+  if (!hasHiddenText(json) && !/\\(?:u00|[bfr])/.test(json)) return json;
+  return JSON.stringify(value, (_, part: unknown) =>
+    typeof part === 'string' ? agentText(part) : part,
+  );
+}
 
 const refused = (refusal: Refusal, prefix = ''): ToolResult =>
   refusal === 'unauthenticated' ? refusal : failed(prefix + REFUSALS[refusal]);

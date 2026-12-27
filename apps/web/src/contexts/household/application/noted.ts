@@ -1,7 +1,19 @@
 import type { Contact, NotedMember } from '@torisetsu/crypto';
+import type { HouseholdKeys } from '../../vault/index.ts';
 import type { StoredHousehold } from './ports.ts';
 
 // 保管庫の控えに並ぶ人
+
+/** 端末に置く、控えのメンバーの分 */
+export type NotedOnDevice = Pick<HouseholdKeys, 'members' | 'memberNames' | 'guests'>;
+
+export const toDevice = (noted: readonly NotedMember[]): NotedOnDevice => ({
+  members: noted.map(({ account }) => account),
+  memberNames: Object.fromEntries(
+    noted.flatMap(({ account, name }) => (name === undefined ? [] : [[account, name]])),
+  ),
+  guests: noted.flatMap(({ account, isInvited }) => (isInvited ? [account] : [])),
+});
 
 type Present = Pick<StoredHousehold, 'members' | 'directInvites'>;
 
@@ -11,9 +23,10 @@ export const settledMembers = (
   noted: readonly NotedMember[],
 ): readonly NotedMember[] =>
   noted.flatMap((member) => {
-    const { account, publicKey, isInvited } = member;
+    const { isInvited, ...joined } = member;
+    const { account } = joined;
     if (!isInvited) return [member];
-    if (members.some(({ accountId }) => accountId === account)) return [{ account, publicKey }];
+    if (members.some(({ accountId }) => accountId === account)) return [joined];
     return directInvites.some(({ accountId }) => accountId === account) ? [member] : [];
   });
 

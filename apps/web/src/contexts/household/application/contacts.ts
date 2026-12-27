@@ -8,6 +8,7 @@ import {
 import type { HouseholdKeys } from '../../vault/index.ts';
 import type { OwnKeys } from './keys.ts';
 import type { Versioned } from './ports.ts';
+import type { Member } from './state.ts';
 
 // 相手の控え。リンクで確かめ合った相手の公開鍵と名前を、保管庫をまたいで覚える
 
@@ -78,6 +79,23 @@ export const withPeople = <Keys extends HouseholdKeys>(
         },
       }
     : keys;
+
+/**
+ * 確かめたときの名前。リンクで自分が確かめたもの、保管庫の控えにあるもの、招いた人の順に探す。
+ * どれも本人の鍵でしか書けず、サーバーが返す名札は使わない
+ * @param people 端末にある、相手の控え
+ */
+export function confirmedOf(
+  account: string,
+  people: HouseholdKeys['contacts'],
+  keys: Pick<HouseholdKeys, 'memberNames' | 'manager' | 'former'> | undefined,
+): Pick<Member, 'confirmedName' | 'confirmedAt'> {
+  const contact = people?.people.find((person) => person.account === account);
+  if (contact) return { confirmedName: contact.name, confirmedAt: contact.confirmedAt };
+  const owner =
+    keys && [...(keys.former ?? []), keys.manager].find((noted) => noted.account === account);
+  return { confirmedName: keys?.memberNames?.[account] ?? owner?.name ?? null, confirmedAt: null };
+}
 
 /** 端末にあるうちの、最後に開いたもの */
 export const peopleIn = (keys: readonly HouseholdKeys[]): HouseholdKeys['contacts'] =>

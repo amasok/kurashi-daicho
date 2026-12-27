@@ -10,10 +10,12 @@ import type { Connection } from '../../identity/index.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type {
   Departure,
+  Gone,
   Household,
   HouseholdState,
   KeyState,
   KnownPerson,
+  Member,
   Notice,
 } from '../application/state.ts';
 
@@ -179,6 +181,51 @@ export const personText = (
 /** 「あおいさんとはるかさん」 */
 export const namesText = (names: readonly (string | null)[]): string =>
   names.map((name) => (name === null ? UNKNOWN_NAME : `${name}さん`)).join('と');
+
+const CONFIRMED_NAME = '確かめたときの名前';
+
+/** 「そらさん（確かめたときの名前：うみ）が抜けました。」。印だけが付いていて、だれかが分からなければ空 */
+export const leftText = ({ left }: Pick<Household, 'left'>): string => {
+  const names = left.map((gone) => {
+    if (!isRenamed(gone)) return namesText([gone.name]);
+    const { name, confirmedName } = gone;
+    return name === null
+      ? namesText([confirmedName])
+      : `${namesText([name])}（${CONFIRMED_NAME}：${confirmedName}）`;
+  });
+  return names.length > 0 ? `${names.join('と')}が抜けました。` : '';
+};
+
+/** 確かめたときと、いまの名前が違う */
+const isRenamed = (
+  member: Pick<Gone, 'name' | 'confirmedName'>,
+): member is { name: string | null; confirmedName: string } =>
+  member.confirmedName !== null && member.confirmedName !== member.name;
+
+/** いまの名前か、確かめたときの名前が同じ人がいると、だれのことか分からない */
+export const isNameShared = (
+  { accountId, name, confirmedName }: Pick<Member, 'accountId' | 'name' | 'confirmedName'>,
+  members: readonly Member[],
+): boolean =>
+  members.some(
+    (other) =>
+      other.accountId !== accountId &&
+      (other.name === name || (confirmedName !== null && other.confirmedName === confirmedName)),
+  );
+
+/**
+ * 名札は、メンバーとサーバーが組めば入れ替えられるので、確かめたときの名前を並べて出す文
+ * @returns 同じ名前で、ほかに同じ名前の人もいなければ null
+ */
+export function confirmedText(member: Member, members: readonly Member[]): string | null {
+  const { isSelf, confirmedName, confirmedAt } = member;
+  if (isSelf) return null;
+  if (confirmedName === null) return `${CONFIRMED_NAME}は、控えにありません`;
+  const isShared = isNameShared(member, members);
+  if (!isRenamed(member) && !isShared) return null;
+  const when = isShared && confirmedAt !== null ? `（${timeText(confirmedAt)}に確かめました）` : '';
+  return `${CONFIRMED_NAME}：${confirmedName}${when}`;
+}
 
 const AGENT_WRITES = {
   'agent-added': '足しました',

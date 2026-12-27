@@ -1,5 +1,6 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
+  agentText,
   type CalendarDate,
   dateInJapan,
   deletedByAgent,
@@ -16,6 +17,7 @@ import {
   type ProductLink,
   readLinkUrl,
   sameContent,
+  sameToAgent,
   settled,
   type Warranty,
   type WarrantyType,
@@ -136,7 +138,8 @@ export function deleteProduct(
 ) {
   return rewrite(dependencies, session, token, target, (product) => ({
     action: 'delete',
-    after: product.name === target.name ? product : 'name-mismatch',
+    // エージェントに見せた形で比べる
+    after: agentText(product.name) === agentText(target.name) ? product : 'name-mismatch',
   }));
 }
 
@@ -286,7 +289,7 @@ function applyChange(
   // 2 台の分をまとめて超えていても、減らすか直すことはできる
   if (links.length > MAX_LINKS && links.length > before.length) return 'too-many-links';
   const fields = FIELDS.map((name) => {
-    const value = change[name];
+    const value = sameToAgent(change[name], product[name]);
     return [name, value === undefined ? product[name] : (value ?? undefined)] as const;
   });
   // 形は、書く前に parseProduct で確かめる
@@ -323,7 +326,7 @@ function linkOf(id: string, { type, name, url }: LinkChange, found?: ProductLink
     ...found,
     id,
     type: type ?? found?.type,
-    name: name ?? found?.name,
+    name: sameToAgent(name, found?.name) ?? found?.name,
     url: url === undefined ? found?.url : readLinkUrl(url).url,
   } as unknown as ProductLink;
 }

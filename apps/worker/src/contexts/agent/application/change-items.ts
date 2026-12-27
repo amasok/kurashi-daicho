@@ -1,3 +1,5 @@
+import { sameToAgent } from '@torisetsu/domain/library';
+
 // ID のある並びを、渡された所だけ直す
 
 /** 値が undefined の項目をなくす。残すと、中身を比べたときに違うものになる */
@@ -46,4 +48,7 @@ export function changeItems<
 
 /** `part` の項目が、どれも `whole` と同じ値か。知らない項目は `whole` にだけあってもよい */
 const isSubset = (part: object, whole: object): boolean =>
-  Object.entries(part).every(([name, value]) => (whole as Record<string, unknown>)[name] === value);
+  Object.entries(part).every(([name, value]) => {
+    const held = (whole as Record<string, unknown>)[name];
+    return sameToAgent(value, held) === held;
+  });

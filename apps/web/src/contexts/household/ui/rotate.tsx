@@ -1,8 +1,15 @@
 import { useState } from 'react';
 import type { Household, Member } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { dateText, namesText, ROLE_NAMES, UNCONFIRMED, UNKNOWN_NAME } from './messages.ts';
-import { BackBar, Heading, ProblemText } from './parts.tsx';
+import {
+  dateText,
+  leftText,
+  namesText,
+  ROLE_NAMES,
+  UNCONFIRMED,
+  UNKNOWN_NAME,
+} from './messages.ts';
+import { BackBar, ConfirmedName, Heading, ProblemText } from './parts.tsx';
 
 const CHOICES = { keep: '残す', remove: '外す' } as const;
 type Choice = keyof typeof CHOICES;
@@ -20,7 +27,7 @@ export function RotateScreen({
   onSubmit,
   household,
 }: ScreenProps & { household: Household }) {
-  const { id, keys, needsNewKey, left } = household;
+  const { id, keys, needsNewKey, missing } = household;
   const isCheck = keys === 'check';
   const [choices, setChoices] = useState(() => households.draft().choices);
   const [checked, setChecked] = useState(false);
@@ -50,10 +57,21 @@ export function RotateScreen({
         ) : (
           needsNewKey && (
             <p className="note">
-              {left.length > 0 && `${namesText(left)}が抜けました。`}
+              {leftText(household)}
               もう入っていない人が新しいものを見られないように、鍵を入れ替えます。
             </p>
           )
+        )}
+        {(isCheck || !needsNewKey) && household.left.length > 0 && (
+          <p className="caution">{leftText(household)}</p>
+        )}
+        {missing.length > 0 && (
+          <p className="caution">
+            {namesText(missing.map(({ name }) => name))}が、一覧から消えています。
+            {isCheck
+              ? '続けて使う人なら、入れ替えた後に招き直してください。'
+              : '抜けた知らせはありません。本人に、会うか電話で確かめてください。このまま入れ替えると、新しい鍵は渡りません。'}
+          </p>
         )}
         {others.length > 0 && (
           <>
@@ -65,6 +83,7 @@ export function RotateScreen({
                 <PersonChoice
                   key={member.accountId}
                   member={member}
+                  members={household.members}
                   choice={choiceOf(member)}
                   missing={checked && choiceOf(member) === undefined}
                   unverified={unverified.includes(member.accountId)}
@@ -119,18 +138,21 @@ export function RotateScreen({
 }
 
 function PersonChoice({
-  member: { accountId, name, role, joinedAt, wasRemoved, confirmed },
+  member,
+  members,
   choice,
   missing,
   unverified,
   onChange,
 }: {
   member: Member;
+  members: readonly Member[];
   choice: Choice | undefined;
   missing: boolean;
   unverified: boolean;
   onChange: (choice: Choice) => void;
 }) {
+  const { accountId, name, role, joinedAt, wasRemoved, confirmed } = member;
   return (
     <fieldset className="role-choice" aria-invalid={missing}>
       <legend>
@@ -138,6 +160,7 @@ function PersonChoice({
         <span>
           {ROLE_NAMES[role]}・{dateText(joinedAt)}に参加
         </span>
+        <ConfirmedName member={member} members={members} />
         {wasRemoved && <span className="problem">前に外しました</span>}
         {confirmed !== 'yes' && !unverified && (
           <span className="problem">{UNCONFIRMED[confirmed]}</span>

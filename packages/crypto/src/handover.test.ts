@@ -52,6 +52,21 @@ describe('引き継ぎの伝言', () => {
     }
   });
 
+  it('確かめたときの名前も伝える。大きすぎるときは、名前だけを落とす', async () => {
+    const { old, next, manager, members } = await family();
+    const context = contextFor('next');
+    const key = await handoverKeyFor(old, next.publicKey);
+    const openKey = await handoverKeyFrom(old.publicKey, next);
+    const told = async (name: string) => {
+      const named = members.map((member) => ({ ...member, name }));
+      const sealed = await sealHandover(key, context, manager, named);
+      expect(sealed.length).toBeLessThanOrEqual(2048 + 29);
+      return (await openHandover(openKey, context, sealed)).members;
+    };
+    expect(await told('そら')).toEqual(members.map((member) => ({ ...member, name: 'そら' })));
+    expect(await told('そ'.repeat(300))).toEqual(members);
+  });
+
   it.each<[string, Partial<HandoverContext>]>([
     ['保管庫', { vault: 'vault-2' }],
     ['受け取る人', { recipient: 'next' }],
