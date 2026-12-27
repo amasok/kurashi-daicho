@@ -247,7 +247,9 @@ test('サーバーを前の時点に戻した後は、オーナーが 1 人ず�
     await page.route('**/api/shared', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
       const response = await route.fetch();
-      const json = (await response.json()) as { households: object[] };
+      // 読む前に画面を移ると、応答は捨てられている。届ける先もない
+      const json = (await response.json().catch(() => null)) as { households: object[] } | null;
+      if (!json) return;
       const households = json.households.map((household) => ({
         ...household,
         ...{ needsCheck: true, versionFloor: 1000 },
