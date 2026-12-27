@@ -2,6 +2,7 @@ import {
   accountResponseSchema,
   accountStandingSchema,
   type AddPasskeyRequest,
+  type ChangeEmailRequest,
   challengeResponseSchema,
   type ConfirmResetRequest,
   type DeviceStatusRequest,
@@ -26,6 +27,8 @@ import {
   securityResponseSchema,
   type SelectAccountRequest,
   sessionResponseSchema,
+  type UnlockWithAuthKeyRequest,
+  type WithdrawRequest,
 } from '@torisetsu/contract/identity';
 import type { VaultKeyWrap } from '../../vault/index.ts';
 import {
@@ -104,13 +107,15 @@ export function identityApi(
     unlockChallenge: async () => toChallenge(await http.post(`${ROOT}/unlock/challenges`)),
     unlockWithDevice: async (proof) =>
       toSession(await http.post(`${ROOT}/unlock/device`, proofBody(proof))),
-    unlockWithAuthKey: async (authKey, device) =>
-      toSession(
-        await http.post(`${ROOT}/unlock/auth-key`, {
-          authKey: toBase64Url(authKey),
-          device: deviceBody(device),
-        }),
-      ),
+    async unlockWithAuthKey(authKey, device, cancelWithdrawal) {
+      const request: UnlockWithAuthKeyRequest = {
+        authKey: toBase64Url(authKey),
+        device: deviceBody(device),
+        // 1 つ前のサーバーは、知らない項目を断る。要るときだけ付ける
+        ...(cancelWithdrawal && { cancelWithdrawal }),
+      };
+      return toSession(await http.post(`${ROOT}/unlock/auth-key`, request));
+    },
     passkeys: async () => passkeysResponseSchema.parse(await http.get(PASSKEYS)),
     async passkeyKeyWraps() {
       const body = passkeyKeyWrapsResponseSchema.parse(await http.get(`${PASSKEYS}/key-wraps`));
@@ -155,6 +160,26 @@ export function identityApi(
     async endOtherSessions(authKey) {
       const request: EndOtherSessionsRequest = { authKey: toBase64Url(authKey) };
       await http.post(`${ROOT}/sessions/end-others`, request);
+    },
+    async requestEmailChangeCode(email) {
+      const body = await http.post(`${ROOT}/email-change/codes`, { email });
+      return requestEmailCodeResponseSchema.parse(body).requestId;
+    },
+    async checkEmailChangeCode(requestId, code) {
+      await http.post(`${ROOT}/email-change/codes/verify`, { requestId, code });
+    },
+    async changeEmail(authKey, { requestId, code, email }) {
+      const request: ChangeEmailRequest = {
+        authKey: toBase64Url(authKey),
+        requestId,
+        code,
+        email,
+      };
+      await http.post(`${ROOT}/email-change`, request);
+    },
+    async withdraw(authKey) {
+      const request: WithdrawRequest = { authKey: toBase64Url(authKey) };
+      await http.post(`${ROOT}/withdraw`, request);
     },
     restoreNeedsEmailCode: async () =>
       restoreStatusResponseSchema.parse(await http.get(`${ROOT}/restore`)).emailCodeRequired,

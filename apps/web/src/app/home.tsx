@@ -8,6 +8,7 @@ import type {
   IdentityState,
   View,
 } from '../contexts/identity/index.ts';
+import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
@@ -21,8 +22,11 @@ import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
+import { WithdrawScreen } from './withdraw.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
 
+const SECURITY_PATH = '/settings/security';
+const WITHDRAW_PATH = '/settings/withdraw';
 const NAVIGATION = { Link, goTo, goBack };
 
 const TABS = [
@@ -64,7 +68,7 @@ export function Home({
     identity.keys.standing,
     online,
     // 開いたままの画面に戻ってきたときと、「ログインと鍵」を開いたときに聞き直す
-    `${String(state.checks)} ${String(path === '/settings/security')}`,
+    `${String(state.checks)} ${String(path === SECURITY_PATH)}`,
   );
   // ログインが切れているときは、端末の署名で聞いたものを出す
   const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
@@ -81,6 +85,13 @@ export function Home({
   const toSend = delivery === 'never' ? 0 : products.unsent;
   const bars = (
     <>
+      <div role="status">
+        {state.notice === 'withdrawal-cancelled' && path !== SECURITY_PATH && (
+          <div className="connection">
+            <p>{KEY_CHANGE_NOTICES[state.notice]}</p>
+          </div>
+        )}
+      </div>
       <ConnectionBar
         connection={view.connection}
         products={products}
@@ -89,7 +100,7 @@ export function Home({
       />
       <LostBar library={library} lost={products.lost} />
       {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
-      {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
+      {path !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
     </>
   );
   // 製品の機能が切の間は、その画面への入口を出さない
@@ -117,7 +128,7 @@ export function Home({
               installGuide={<InstallGuide install={install} unsent={toSend} />}
             />
           </>
-        ) : path === '/settings/security' ? (
+        ) : path === SECURITY_PATH ? (
           <>
             {bars}
             <SecurityScreen
@@ -130,8 +141,27 @@ export function Home({
               afterKeyChange={
                 <StillConnectedNote identity={identity} agents={agents} online={online} />
               }
+              onWithdraw={() => {
+                goTo(WITHDRAW_PATH);
+              }}
               onBack={() => {
                 goTo('/settings');
+              }}
+            />
+          </>
+        ) : path === WITHDRAW_PATH ? (
+          <>
+            {bars}
+            <WithdrawScreen
+              identity={identity}
+              library={library}
+              state={state}
+              products={products}
+              online={online}
+              available={available}
+              detached={standing?.detached != null}
+              onBack={() => {
+                goBack(SECURITY_PATH);
               }}
             />
           </>
@@ -190,7 +220,7 @@ function StandingBar({ standing, online }: { standing: AccountStanding | null; o
       {message && (
         <div className="connection">
           <p>{message}</p>
-          {online && <Link to="/settings/security">くわしく</Link>}
+          {online && <Link to={SECURITY_PATH}>くわしく</Link>}
         </div>
       )}
     </div>

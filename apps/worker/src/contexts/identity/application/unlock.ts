@@ -57,12 +57,13 @@ export async function unlockWithDevice(
 export async function unlockWithAuthKey(
   deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
   session: KeyPendingSession,
-  input: { authKey: string; device: Device | null },
+  input: { authKey: string; device: Device | null; cancelWithdrawal?: true | undefined },
 ): Promise<Unlocked | undefined> {
   return open(deps, session, input.device?.id ?? null, {
     kind: 'auth-key',
     authKeyHash: await hashOf(input.authKey),
     device: input.device,
+    cancelWithdrawal: input.cancelWithdrawal ?? false,
   });
 }
 
@@ -87,6 +88,7 @@ async function open(
     {
       deviceAdded: newNotice('device-added', accountId, at),
       resetCancelled: newNotice('reset-cancelled', accountId, at),
+      withdrawalCancelled: newNotice('withdrawal-cancelled', accountId, at),
     },
     at,
   );

@@ -7,6 +7,14 @@ export interface EmailProtector {
   lookupHmac(email: EmailAddress): Promise<string>;
   /** 申し込みの ID と結び付けた、コードの HMAC */
   codeHmac(requestId: string, code: string): Promise<string>;
+  /**
+   * アドレスを変えるためのコードの HMAC。ログインのコードとは混ぜて使えない。アカウントと、申し込んだ
+   * ときのアドレスにも結び付け、間に別の変更が済んでいたら使えなくする
+   */
+  changeCodeHmac(
+    use: { requestId: string; accountId: string; currentHmac: string },
+    code: string,
+  ): Promise<string>;
   encrypt(email: EmailAddress, accountId: string): Promise<EncryptedEmail>;
   /** アドレスを開く。メールを送るときと、本人に見せるときだけに使う */
   decrypt(email: EncryptedEmail, accountId: string): Promise<EmailAddress>;
@@ -19,9 +27,12 @@ export interface EncryptedEmail {
 
 export interface Mailer {
   /** 送れなかったときは例外にする */
-  sendCode(to: EmailAddress, code: string): Promise<void>;
+  sendCode(to: EmailAddress, code: string, purpose: CodePurpose): Promise<void>;
   sendNotice(to: EmailAddress, notice: Notice): Promise<void>;
 }
+
+/** コードの用途。`email-change` は、新しいアドレスに送る */
+export type CodePurpose = 'login' | 'email-change';
 
 export interface EmailLimits {
   /** アプリ全体で、1 日 (UTC) に送るコードの数 */
@@ -49,11 +60,20 @@ export interface AnonymousWrites {
 
 export interface EmailCodeRequest {
   readonly requestId: string;
+  /** 申し込んだブラウザ。アドレスを変えるときは、申し込んだセッション */
   readonly cookieHash: string;
   readonly emailHmac: string;
   readonly codeHmac: string;
   readonly sent: boolean;
   readonly expiresAt: number;
+}
+
+/** 入れられたコード */
+export interface CodeAttempt {
+  readonly requestId: string;
+  readonly cookieHash: string;
+  readonly codeHmac: string;
+  readonly now: number;
 }
 
 export interface EmailCodeStore {
@@ -65,17 +85,15 @@ export interface EmailCodeStore {
   /** 同じブラウザの前の申し込みを消し、新しい申し込みを置く */
   replaceRequest(request: EmailCodeRequest, previousCookieHash: string): Promise<void>;
   /** 間違いを数えながら確かめる。合っていたら使い捨てにし、アドレスの HMAC を返す */
-  consumeCode(attempt: {
-    requestId: string;
-    cookieHash: string;
-    codeHmac: string;
-    now: number;
-  }): Promise<string | undefined>;
+  consumeCode(attempt: CodeAttempt): Promise<string | undefined>;
+  /** `consumeCode` と同じだが、合っていても使い捨てにしない。使うのは `AccountStore.changeEmail` */
+  checkCode(attempt: CodeAttempt): Promise<string | undefined>;
 }
 
 export interface AccountSummary {
   readonly id: string;
   readonly disabled: boolean;
+  readonly detached: boolean;
   readonly registrationId: string;
   readonly authKeyHash: string;
 }
@@ -102,9 +120,9 @@ export interface AccountRecord {
 }
 
 export interface AccountStore {
-  /** 切り離したものは返さない */
-  findByEmail(emailHmac: string): Promise<AccountSummary | undefined>;
-  findEmail(accountId: string): Promise<EncryptedEmail | undefined>;
+  /** アドレスを持つアカウント。なければ、切り離して残しておく間のもののうち、最後に切り離したもの */
+  findByEmail(emailHmac: string, now: number): Promise<AccountSummary | undefined>;
+  findEmail(accountId: string): Promise<(EncryptedEmail & { hmac: string }) | undefined>;
   findRecord(accountId: string, now: number): Promise<AccountRecord | undefined>;
   /**
    * 鍵待ちの人が、鍵を開けばよいアカウント。メールのコードで入った人には、同じアドレスの
@@ -117,6 +135,26 @@ export interface AccountStore {
    * 付け戻せなければ、何も変えずに false を返す。
    */
   restore(change: KeyChange): Promise<boolean>;
+  /**
+   * メールアドレスを替える。コードが合っていること、いまのアドレスが `from` のままなこと、新しいアドレスを
+   * だれも持っていないこと、切り離していないことを、書く文の条件で確かめる。まだ送れていない知らせは、
+   * この知らせも含めて、前のアドレスに送る。前のアドレスのコードで入った鍵待ちのセッションは消す。
+   */
+  changeEmail(
+    replacement: {
+      readonly from: string;
+      readonly to: EncryptedEmail & { readonly hmac: string };
+      readonly code: CodeAttempt;
+    },
+    change: KeyChange,
+  ): Promise<boolean>;
+  /** 残しておく間の、切り離したものも含めて、アドレスを持つアカウントがあるか */
+  isEmailTaken(emailHmac: string, now: number): Promise<boolean>;
+  /**
+   * 退会する。すべてのセッションを消し、端末を外し、エージェントを止める。30 日の間は取り消せる
+   * (`SessionStore.open`)。切り離したアカウントではできない。
+   */
+  withdraw(change: KeyChange): Promise<boolean>;
   /** いまの版の復旧キーで包んだ AK */
   findRecoveryKeyWrap(
     accountId: string,
@@ -188,12 +226,18 @@ export interface SessionStore {
    * 鍵待ちのセッションを、開いたものに替える。鍵待ちのセッションが続いていること、アカウントが
    * 有効なこと、証しが合うことを、書く文の条件で確かめる。書けなかったら undefined を返す。
    * 作り直しが申し込まれていれば、取り消す。書いた知らせだけを返す。
+   * 退会したアカウントは、メールのコードで入り、`cancelWithdrawal` を付けて authKey を示したときだけ、
+   * 退会を取り消して開く。
    */
   open(
     session: OpenSession,
     pending: KeyPendingSession,
     proof: OpenProof,
-    notices: { readonly deviceAdded: Notice; readonly resetCancelled: Notice },
+    notices: {
+      readonly deviceAdded: Notice;
+      readonly resetCancelled: Notice;
+      readonly withdrawalCancelled: Notice;
+    },
     now: number,
   ): Promise<Notice[] | undefined>;
   /** 同じ端末のセッションも、まとめて消す */
@@ -210,6 +254,8 @@ export type OpenProof =
       readonly authKeyHash: string;
       /** 一緒に登録する端末 */
       readonly device: Device | null;
+      /** 退会したアカウントなら、取り消して開く */
+      readonly cancelWithdrawal: boolean;
     };
 
 export type ChallengeUse =
@@ -308,6 +354,9 @@ export const NOTICE_KINDS = [
   'account-reset',
   'account-restored',
   'agent-connected',
+  'email-changed',
+  'withdrawn',
+  'withdrawal-cancelled',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -319,6 +368,8 @@ export interface Notice {
   readonly createdAt: number;
   /** これを過ぎたら、送り直すのをやめる */
   readonly expiresAt: number;
+  /** 送る先。なければ、いまのアドレス */
+  readonly email?: EncryptedEmail;
 }
 
 export interface NoticeStore {

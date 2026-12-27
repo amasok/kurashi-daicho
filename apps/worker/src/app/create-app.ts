@@ -90,6 +90,7 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   // だれでも行を書ける API は、少なめにする。アプリ全体の 1 日の数は、AnonymousWrites が数える
   for (const path of [
     '/api/identity/email-codes',
+    '/api/identity/email-change/codes',
     '/api/identity/device-status/challenges',
     '/api/identity/passkeys/login/challenges',
   ]) {

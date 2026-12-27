@@ -48,6 +48,7 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
     ...browserTabs(),
     keepStorage,
     unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
+    discardUnsent: (accountId, revisions) => store.discard(accountId, revisions),
     connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
     now: Date.now,
   });

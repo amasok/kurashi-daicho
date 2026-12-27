@@ -6,6 +6,8 @@ import type { Library } from '../contexts/library/index.ts';
 const SAME_ACCOUNT: readonly View['screen'][] = [
   'key-unlock',
   'code',
+  'new-email',
+  'new-email-code',
   'restore-by-email',
   'new-recovery-key',
   'new-recovery-key-check',

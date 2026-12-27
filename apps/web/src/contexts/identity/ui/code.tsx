@@ -13,12 +13,59 @@ const digitsOf = (text: string) =>
 
 /** メールで届いた 6 桁のコード */
 export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
+  return (
+    <CodeForm
+      view={view}
+      state={state}
+      title="コードの入力"
+      action="ログイン"
+      onBack={identity.leaveCode}
+      onSubmit={(code) => void identity.verifyCode(code)}
+      onResend={() => void identity.resendCode()}
+    />
+  );
+}
+
+/** 新しいメールアドレスに届いたコード */
+export function NewEmailCodeScreen({ identity, view, state }: ScreenProps<'new-email-code'>) {
+  const { emailChange } = identity;
+  return (
+    <CodeForm
+      view={view}
+      state={state}
+      title="メールアドレスを変える"
+      action="確かめる"
+      onBack={() => void emailChange.leaveCode()}
+      onSubmit={(code) => void emailChange.verifyCode(code)}
+      onResend={() => void emailChange.resendCode()}
+    />
+  );
+}
+
+function CodeForm({
+  view,
+  state,
+  title,
+  action,
+  onBack,
+  onSubmit,
+  onResend,
+}: {
+  view: Pick<ScreenProps<'code'>['view'], 'email' | 'resendAt' | 'resent'>;
+  state: ScreenProps<'code'>['state'];
+  title: string;
+  /** 送るボタンの名前 */
+  action: string;
+  onBack: () => void;
+  onSubmit: (code: string) => void;
+  onResend: () => void;
+}) {
   const id = useId();
   const [code, setCode] = useState('');
   const wait = useSecondsUntil(view.resendAt);
   return (
     <>
-      <BackBar title="コードの入力" onBack={identity.leaveCode} />
+      <BackBar title={title} onBack={onBack} />
       <main className="column screen">
         <Heading>
           メールのコードを
@@ -41,7 +88,7 @@ export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            void identity.verifyCode(digitsOf(code));
+            onSubmit(digitsOf(code));
           }}
         >
           <CharacterField
@@ -57,7 +104,7 @@ export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
             input={{ name: 'code', autoComplete: 'one-time-code', inputMode: 'numeric' }}
           />
           <ProblemText id={`${id}-problem`} problem={state.problem} />
-          <MainButton busy={state.busy}>ログイン</MainButton>
+          <MainButton busy={state.busy}>{action}</MainButton>
         </form>
         <button
           type="button"
@@ -66,7 +113,7 @@ export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
           onClick={() => {
             if (wait > 0) return;
             setCode('');
-            void identity.resendCode();
+            onResend();
           }}
         >
           コードを送り直す{wait > 0 && ` (あと ${String(wait)} 秒)`}

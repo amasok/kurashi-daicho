@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { ChallengeStore, SessionStore } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
-import { usable, writable } from './account-conditions.ts';
+import { notWithdrawn, reachable, usable, writable } from './account-conditions.ts';
 import { keyChange, recordNotice } from './key-change.ts';
 import { cancelReset, resetPending, verifiedByEmail } from './reset-store.ts';
 import { accounts, challenges, devices, resets, sessions } from './schema.ts';
@@ -30,8 +30,9 @@ export function sessionStore(
           and(
             eq(sessions.tokenHash, tokenHash),
             gt(sessions.expiresAt, now),
-            // 登録用のセッションには、アカウントがまだない
-            usable(now),
+            // 登録用のセッションには、アカウントがまだない。退会したものは、取り消すための鍵待ちだけができる
+            reachable(now),
+            or(eq(sessions.state, 'key-pending'), notWithdrawn()),
             isNull(devices.removedAt),
           ),
         );
@@ -52,7 +53,7 @@ export function sessionStore(
               eq(own.id, session.accountId),
               isNull(own.disabledAt),
               eq(accounts.id, accountId),
-              usable(now),
+              reachable(now),
             )})`,
           ),
         )
@@ -73,7 +74,7 @@ export function sessionStore(
       }
     },
 
-    async open(session, pending, proof, { deviceAdded, resetCancelled }, now) {
+    async open(session, pending, proof, { deviceAdded, resetCancelled, withdrawalCancelled }, now) {
       const { accountId } = pending;
       const mayOpen = and(
         eq(sessions.tokenHash, pending.tokenHash),
@@ -116,10 +117,36 @@ export function sessionStore(
       // 鍵を開けた人がいるので、作り直しの申し込みは取り消す
       const cancel = cancelReset(db, resetCancelled, opened);
 
+      // 退会の取り消しを先に書く。続く文からは、ふつうのアカウントに見える
+      const restored = recordNotice(
+        db,
+        withdrawalCancelled,
+        sql`${sessions} JOIN ${accounts} ON ${accounts.id} = ${sessions.accountId}`,
+        proof.kind === 'auth-key' && proof.cancelWithdrawal
+          ? and(
+              verifiedByEmail(pending, now),
+              gt(sessions.emailVerifiedAt, accounts.detachedAt),
+              eq(accounts.detachedBy, 'withdrawal'),
+              eq(accounts.authKeyHash, proof.authKeyHash),
+              reachable(now),
+              // 前のコードに戻していた間に、同じアドレスで登録されていた
+              sql`NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL)`,
+            )
+          : sql`0`,
+      );
+      const cancelWithdrawal = [
+        restored.record,
+        db
+          .update(accounts)
+          .set({ detachedAt: null, detachedBy: null })
+          .where(and(eq(accounts.id, accountId), restored.recorded)),
+      ] as const;
+
       if (proof.kind === 'auth-key' && proof.device) {
         const { id, publicKey, label } = proof.device;
         const mayRegister = and(mayOpen, writable()) as SQL;
-        const [added, , rows, , cancelled] = await db.batch([
+        const [reopened, , added, , rows, , cancelled] = await db.batch([
+          ...cancelWithdrawal,
           // もう登録してある端末なら、知らせない
           recordNotice(
             db,
@@ -144,11 +171,13 @@ export function sessionStore(
         ]);
         if (rows.length === 0) return undefined;
         return [
+          ...(reopened.length === 1 ? [withdrawalCancelled] : []),
           ...(added.length === 1 ? [deviceAdded] : []),
           ...(cancelled.length === 1 ? [resetCancelled] : []),
         ];
       }
-      const [rows, , cancelled] = await db.batch([
+      const [reopened, , rows, , cancelled] = await db.batch([
+        ...cancelWithdrawal,
         openSession,
         endPending,
         cancel.record,
@@ -159,7 +188,10 @@ export function sessionStore(
           .where(and(eq(devices.id, session.deviceId ?? ''), opened)),
       ]);
       if (rows.length === 0) return undefined;
-      return cancelled.length === 1 ? [resetCancelled] : [];
+      return [
+        ...(reopened.length === 1 ? [withdrawalCancelled] : []),
+        ...(cancelled.length === 1 ? [resetCancelled] : []),
+      ];
     },
 
     async end(tokenHash) {

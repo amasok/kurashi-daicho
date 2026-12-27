@@ -15,11 +15,17 @@ import {
   unlockWithAuthKeyRequestSchema,
   unlockWithDeviceRequestSchema,
   verifyEmailCodeRequestSchema,
+  withdrawRequestSchema,
 } from '@torisetsu/contract/identity';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
 import { requestEmailCode, verifyEmailCode } from '../application/email-code.ts';
-import { endOtherSessions, removeDevice, replaceRecoveryKey } from '../application/key-change.ts';
+import {
+  endOtherSessions,
+  removeDevice,
+  replaceRecoveryKey,
+  withdraw,
+} from '../application/key-change.ts';
 import { hasState, logOut } from '../application/session.ts';
 import { accountStanding } from '../application/standing.ts';
 import {
@@ -49,6 +55,7 @@ import {
   sendAfterResponse,
 } from './env.ts';
 import { readJson } from './json.ts';
+import { emailChangeRoutes } from './email-change-routes.ts';
 import { passkeyRoutes } from './passkey-routes.ts';
 import { resetRoutes } from './reset-routes.ts';
 
@@ -195,6 +202,18 @@ export function identityRoutes() {
     return c.json<DeviceStatusResponse>({ status, ...(standing && { standing }) });
   });
 
+  routes.post('/withdraw', async (c) => {
+    const body = await readJson(c, withdrawRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    const notice = await withdraw(identity, session, body);
+    // セッションは、もうすべて消えている
+    if (notice) clearSessionCookie(c);
+    return respondToChange(c, notice);
+  });
+
+  routes.route('/email-change', emailChangeRoutes());
   routes.route('/passkeys', passkeyRoutes());
   routes.route('/', resetRoutes());
 

@@ -75,6 +75,8 @@ export class FakeServer {
   readonly resets: NewAccountRequest[] = [];
   readonly authKeys: Bytes[] = [];
   session: Session | null = null;
+  /** アドレスの変更の、コードを申し込んだ相手 */
+  readonly emailChanges = new Map<string, string>();
   /** いまのセッションを始めたパスキー */
   startedBy: string | null = null;
   /** いまのセッションにメールのコードで入った順番。パスキーで入ったら null */
@@ -124,7 +126,9 @@ export class FakeServer {
         this.startedBy = null;
         this.emailVerifiedAt = ++this.#clock;
         this.#verified = email;
-        const account = this.accounts.get(email);
+        const account =
+          this.accounts.get(email) ??
+          [...this.detached.values()].find((left) => left.email === email);
         return this.#start(
           account
             ? { state: 'key-pending', sessionId: crypto.randomUUID(), accountId: account.id }
@@ -225,12 +229,18 @@ export class FakeServer {
         if (!device || device.removed) throw new ApiError('proof-rejected');
         return this.#open(session.accountId, device);
       },
-      unlockWithAuthKey: async (authKey, device) => {
+      unlockWithAuthKey: async (authKey, device, cancelWithdrawal) => {
         this.authKeys.push(authKey);
         const { session } = this;
         if (session?.state !== 'key-pending') throw new ApiError('unauthenticated');
         if (String(await hashAuthKey(authKey)) !== this.#account().authKeyHash) {
           throw new ApiError('proof-rejected');
+        }
+        const left = this.detached.get(session.accountId);
+        if (left?.detached.reason === 'withdrawal') {
+          if (!cancelWithdrawal) throw new ApiError('proof-rejected');
+          this.detached.delete(session.accountId);
+          this.accounts.set(left.email, left);
         }
         return this.#open(session.accountId, device);
       },
@@ -289,6 +299,40 @@ export class FakeServer {
       },
       endOtherSessions: async (authKey) => {
         await this.#proven(authKey);
+      },
+      requestEmailChangeCode: (email) => {
+        if (this.session?.state !== 'open') throw new ApiError('unauthenticated');
+        const id = crypto.randomUUID();
+        this.emailChanges.set(id, email);
+        return Promise.resolve(id);
+      },
+      checkEmailChangeCode: (id, code) => {
+        this.#checkEmailChange(id, code);
+        return Promise.resolve();
+      },
+      changeEmail: async (authKey, { requestId, code, email }) => {
+        const { accountId } = await this.#proven(authKey);
+        if (this.#checkEmailChange(requestId, code) !== email) throw new ApiError('code-rejected');
+        const from = this.#emailOf(accountId);
+        const account = this.accounts.get(from);
+        if (!account) throw new ApiError('proof-rejected');
+        this.accounts.delete(from);
+        this.accounts.set(email, account);
+        this.emailChanges.delete(requestId);
+        this.#verified = email;
+      },
+      withdraw: async (authKey) => {
+        const { accountId } = await this.#proven(authKey);
+        const email = this.#emailOf(accountId);
+        const account = this.accounts.get(email);
+        if (!account) throw new ApiError('proof-rejected');
+        const detached = { reason: 'withdrawal' as const, deletedAt: 1 };
+        this.accounts.delete(email);
+        this.detached.set(accountId, { ...account, email, detached, detachedAt: ++this.#clock });
+        for (const device of this.devices.values()) {
+          if (device.accountId === accountId) device.removed = true;
+        }
+        this.session = null;
       },
       security: () => {
         const { id: accountId } = this.#account();
@@ -363,6 +407,13 @@ export class FakeServer {
   #start<S extends Session>(session: S): Promise<S> {
     this.session = session;
     return Promise.resolve(session);
+  }
+
+  #checkEmailChange(id: string, code: string): string {
+    const email = this.emailChanges.get(id);
+    if (email === undefined || code !== CODE) throw new ApiError('code-rejected');
+    if (this.accounts.has(email)) throw new ApiError('already-registered');
+    return email;
   }
 
   #emailOf(accountId: string): string {
@@ -586,6 +637,7 @@ export class FakeAuthenticator implements Authenticator {
   prf: 'on-create' | 'on-get' | 'none' = 'on-create';
   readonly passkeys = new Map<string, { accountId: string; secret: Bytes | null }>();
   readonly forgotten: string[] = [];
+  readonly renamed: string[] = [];
   /** 渡した PRF の出力。使い終わったら、受け取った側が 0 にする */
   readonly outputs: PrfOutput[] = [];
   readonly asked: ('create' | 'get')[] = [];
@@ -641,6 +693,10 @@ export class FakeAuthenticator implements Authenticator {
     this.passkeys.delete(id);
   }
 
+  rename(_rpId: string, _accountId: string, name: string) {
+    this.renamed.push(name);
+  }
+
   #output(secret: Bytes | null): PrfOutput | null {
     if (!secret) return null;
     const output = toPrfOutput(secret.slice());
@@ -665,6 +721,7 @@ const noAuthenticator: Authenticator = {
   create: () => Promise.reject(new PasskeyError('passkey-failed')),
   get: () => Promise.reject(new PasskeyError('passkey-failed')),
   forgetUnknown: () => undefined,
+  rename: () => undefined,
 };
 
 /** 1 つのブラウザ。タブを開くたびに、メモリは空から始まる */
@@ -674,6 +731,8 @@ export class FakeBrowser {
   time = 1_000_000;
   /** まだ送っていない変更が残っているアカウント */
   unsent: string[] = [];
+  /** 消してよいと決めてもらって消した変更 */
+  readonly discarded: [string, readonly string[]][] = [];
   readonly #listeners = new Set<(message: TabMessage) => void>();
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -707,6 +766,10 @@ export class FakeBrowser {
       },
       keepStorage: () => undefined,
       unsentAccounts: () => Promise.resolve(this.unsent),
+      discardUnsent: (accountId, revisions) => {
+        this.discarded.push([accountId, revisions]);
+        return Promise.resolve();
+      },
       connectAgent,
       now: () => this.time,
     };

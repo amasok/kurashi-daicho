@@ -196,13 +196,22 @@ export interface IdentityApi {
   vaultKeyWraps(): Promise<VaultKeyWrap[]>;
   unlockChallenge(): Promise<Bytes>;
   unlockWithDevice(proof: DeviceProof): Promise<Session>;
-  unlockWithAuthKey(authKey: AuthKey, device: NewDevice | null): Promise<Session>;
+  /** @param cancelWithdrawal 退会したアカウントを、取り消して開く */
+  unlockWithAuthKey(
+    authKey: AuthKey,
+    device: NewDevice | null,
+    cancelWithdrawal: boolean,
+  ): Promise<Session>;
   passkeys(): Promise<{ rpId: string; passkeys: PasskeySummary[] }>;
   /** 鍵を開けるパスキーだけ */
   passkeyKeyWraps(): Promise<PasskeyKeyWraps>;
   passkeyRegistrationChallenge(): Promise<PasskeyChallenge & { registeredIds: string[] }>;
   addPasskey(authKey: AuthKey, challenge: Bytes, passkey: NewPasskey): Promise<void>;
-  /** ここから 5 つは、その場で開いた鍵の証しが要る */
+  /** 申し込みの ID を返す。メールを送ったかどうかは分からない */
+  requestEmailChangeCode(email: EmailAddress): Promise<string>;
+  /** 使い捨てにはしない。もう使われているアドレスなら 'already-registered' */
+  checkEmailChangeCode(requestId: string, code: string): Promise<void>;
+  /** ここから 7 つは、その場で開いた鍵の証しが要る */
   removePasskey(authKey: AuthKey, id: string): Promise<void>;
   /** @param version いまの版。`wrap` は、その次の版として包む */
   replaceRecoveryKey(authKey: AuthKey, version: number, wrap: Bytes): Promise<void>;
@@ -212,6 +221,13 @@ export interface IdentityApi {
   restoreNeedsEmailCode(): Promise<boolean>;
   /** 作り直しで切り離されたアカウントに、アドレスを付け戻す。メールのコードで入ったときだけできる */
   restoreAccount(authKey: AuthKey): Promise<void>;
+  /** 確かめたコードで、メールアドレスを変える */
+  changeEmail(
+    authKey: AuthKey,
+    change: { readonly requestId: string; readonly code: string; readonly email: string },
+  ): Promise<void>;
+  /** 退会する。すべてのセッションが切れる */
+  withdraw(authKey: AuthKey): Promise<void>;
   security(): Promise<SecuritySummary>;
   passkeyLoginChallenge(): Promise<PasskeyChallenge>;
   logInWithPasskey(challenge: Bytes, assertion: PasskeyAssertion): Promise<Session>;
@@ -343,6 +359,8 @@ export interface Authenticator {
   }): Promise<{ assertion: PasskeyAssertion; prf: PrfOutput | null }>;
   /** サーバーにないパスキーを、端末から消すよう伝える。対応していない端末では何もしない */
   forgetUnknown(rpId: string, id: string): void;
+  /** 認証器の一覧に出る名前を変えるよう伝える。対応していない端末では何もしない */
+  rename(rpId: string, accountId: string, name: string): void;
 }
 
 export type TabMessage = 'signed-in' | 'signed-out';
@@ -367,6 +385,8 @@ export interface IdentityPorts {
   readonly keepStorage: () => void;
   /** まだサーバーに送っていない変更が、この端末に残っているアカウント */
   readonly unsentAccounts: () => Promise<readonly string[]>;
+  /** まだ送っていない変更のうち、消してよいと決めてもらった分を消す */
+  readonly discardUnsent: (accountId: string, revisions: readonly string[]) => Promise<void>;
   /**
    * 開いてもらった AK で、エージェントに渡す文字列を作る。セッションを確かめた後に呼ぶ。
    * 失敗は、エージェントの画面が伝えるので、例外にしない

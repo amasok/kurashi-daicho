@@ -11,13 +11,19 @@ const SCOPE = 'notice';
 export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
   const db = drizzle(d1);
   return {
-    listUnsent: (createdBefore, now, limit) =>
-      db
+    async listUnsent(createdBefore, now, limit) {
+      const unsent = await db
         .select()
         .from(notices)
         .where(and(lte(notices.createdAt, createdBefore), gt(notices.expiresAt, now)))
         .orderBy(asc(notices.createdAt))
-        .limit(limit),
+        .limit(limit);
+      return unsent.map(({ emailCiphertext, emailKeyVersion, ...notice }) =>
+        emailCiphertext === null || emailKeyVersion === null
+          ? notice
+          : { ...notice, email: { ciphertext: emailCiphertext, keyVersion: emailKeyVersion } },
+      );
+    },
 
     reserveSend(now) {
       const { day, month } = countingPeriods(now);

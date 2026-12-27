@@ -17,6 +17,11 @@ export function resetPending(now: number): SQL {
   ) as SQL;
 }
 
+/** 作り直しが申し込まれていない。開いた要求で取り消すので、当てはまらないのは、間に申し込まれたときだけ */
+export function noResetPending(accountId: string, now: number): SQL {
+  return sql`NOT EXISTS (SELECT 1 FROM ${resets} WHERE ${and(eq(resets.accountId, accountId), resetPending(now))})`;
+}
+
 /** 確定できる日数に入っている。知らせがまだなら選ばれない */
 export function resetConfirmable(now: number): SQL {
   return and(

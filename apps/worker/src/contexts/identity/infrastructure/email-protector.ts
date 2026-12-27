@@ -18,6 +18,8 @@ export function emailProtector(keys: EmailKeys): EmailProtector {
   return {
     lookupHmac: (email) => emailLookupHmac(keys.lookup, email),
     codeHmac: (requestId, code) => hmac(keys.code, ['torisetsu/v1/email-code', requestId, code]),
+    changeCodeHmac: ({ requestId, accountId, currentHmac }, code) =>
+      hmac(keys.code, ['torisetsu/v1/email-change-code', requestId, accountId, currentHmac, code]),
     async encrypt(email, accountId) {
       const keyVersion = Math.max(...keys.encryption.keys());
       const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));

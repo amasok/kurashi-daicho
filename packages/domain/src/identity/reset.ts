@@ -18,8 +18,9 @@ export const DETACHED_LIFETIME = 30 * DAY;
 /**
  * - `reset`: 作り直しで切り離した。前と同じように使え、付け戻せる
  * - `restore`: 付け戻しで切り離した。見ることと書き出すことだけができる
+ * - `withdrawal`: 本人が退会した。取り消すまで、見ることもできない
  */
-export type DetachReason = 'reset' | 'restore';
+export type DetachReason = 'reset' | 'restore' | 'withdrawal';
 
 /** 作り直しの申し込み。日時は、どれもミリ秒 */
 export interface ResetRequest {

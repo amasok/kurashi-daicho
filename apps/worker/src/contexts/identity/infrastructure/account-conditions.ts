@@ -2,9 +2,27 @@ import { DETACHED_LIFETIME } from '@torisetsu/domain/identity';
 import { and, eq, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { accounts, devices, sessions } from './schema.ts';
 
-/** 使えるアカウント。無効にしたものと、切り離して残す日数を過ぎたものは使えない */
+/** 使えるアカウント。無効にしたもの、退会したもの、切り離して残す日数を過ぎたものは使えない */
 export function usable(now: number): SQL {
+  return and(reachable(now), notWithdrawn()) as SQL;
+}
+
+/** 鍵を開けば使えるアカウント。`usable` に、取り消せる退会を足したもの。鍵待ちの間だけに使う */
+export function reachable(now: number): SQL {
   return and(isNull(accounts.disabledAt), kept(now)) as SQL;
+}
+
+/** 退会していない。アカウントのない行 (LEFT JOIN) も選ぶ */
+export function notWithdrawn(): SQL {
+  return or(isNull(accounts.detachedBy), ne(accounts.detachedBy, 'withdrawal')) as SQL;
+}
+
+/**
+ * アドレスを、まだだれかが持っている。切り離したものも、残しておく間は数える。新しい人が登録して、
+ * 退会の取り消しや、作り直しの付け戻しができなくなることを防ぐため
+ */
+export function emailTaken(emailHmac: string, now: number): SQL {
+  return sql`EXISTS (SELECT 1 FROM accounts AS taken WHERE taken.email_hmac = ${emailHmac} AND (taken.detached_at IS NULL OR taken.detached_at > ${now - DETACHED_LIFETIME}))`;
 }
 
 /** 切り離していないか、切り離してから残しておく間。これを過ぎたものは cleanup.ts が消す */

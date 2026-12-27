@@ -9,6 +9,7 @@ import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity
 import { openVaults } from '../../vault/index.ts';
 import { accountKeyOpener } from './account-key.ts';
 import { createAccountReset } from './account-reset.ts';
+import { createEmailChange } from './email-change.ts';
 import { createDevice, deviceStatus, isRemoved, openedBy, openWithDevice } from './device.ts';
 import { createKeyChanges } from './key-changes.ts';
 import { PasskeySetup } from './passkey-setup.ts';
@@ -556,20 +557,23 @@ export function createIdentity(ports: IdentityPorts) {
     accountId: string,
     remember: boolean | null,
     openKey: () => Promise<AccountKey>,
+    cancelWithdrawal: boolean,
   ): Promise<Outcome> {
     const ready = await readyToUnlock(accountId);
     if ('next' in ready) return ready.next;
-    return openWithAccountKey(ready.session, await openKey(), remember);
+    return openWithAccountKey(ready.session, await openKey(), remember, cancelWithdrawal);
   }
 
   /**
    * AK が開けた後の、残り。AK は、使い終わったらここで消す。
    * @param remember 選べない画面では null
+   * @param cancelWithdrawal 開くと退会を取り消すことを、画面で伝えてある
    */
   async function openWithAccountKey(
     session: KeyPendingSession | OpenSession,
     accountKey: AccountKey,
     remember: boolean | null,
+    cancelWithdrawal = false,
   ): Promise<Outcome> {
     const { accountId } = session;
     let authKey: AuthKey | undefined;
@@ -584,11 +588,12 @@ export function createIdentity(ports: IdentityPorts) {
       }
       const device = remember ? await createDevice(accountId, vaults) : null;
       if (device) await saveCandidate(device.remembered);
-      return await finish(await api.unlockWithAuthKey(authKey, device?.request ?? null), {
-        accountId,
-        deviceId: device?.remembered.deviceId ?? null,
-        vaults,
-      });
+      const request = device?.request ?? null;
+      const outcome = await finish(
+        await api.unlockWithAuthKey(authKey, request, cancelWithdrawal),
+        { accountId, deviceId: device?.remembered.deviceId ?? null, vaults },
+      );
+      return cancelWithdrawal ? { ...outcome, notice: 'withdrawal-cancelled' } : outcome;
     } finally {
       accountKey.fill(0);
       authKey?.fill(0);
@@ -668,6 +673,26 @@ export function createIdentity(ports: IdentityPorts) {
     void lookQuietly(() => state.view.screen === 'starting');
   }
 
+  /**
+   * 退会した。端末の鍵を先に消す。消せなくても、次に開いたときに、サーバーが「外された」と答えて消える。
+   */
+  async function afterWithdrawal(
+    accountId: string,
+    unsent: readonly string[],
+    notice: 'withdrawn' | 'withdrawal-uncertain',
+  ): Promise<Outcome> {
+    opened = null;
+    notRemembered = null;
+    codeRequest = null;
+    const erased = await store.clear().then(
+      () => true,
+      () => false,
+    );
+    await ports.discardUnsent(accountId, unsent).catch(() => undefined);
+    tabs.announce('signed-out');
+    return { view: entryView(notice), ...(!erased && { problem: 'keys-not-erased' }) };
+  }
+
   /** 設定画面から来た人が、開いているアカウントのままかを確かめる */
   async function stillOpen(accountId: string): Promise<boolean> {
     const session = await api.session();
@@ -706,6 +731,7 @@ export function createIdentity(ports: IdentityPorts) {
     perform,
     look,
     lookQuietly,
+    afterWithdrawal,
     connectAgent: ports.connectAgent,
     stillOpen,
     backToOpen,
@@ -713,6 +739,16 @@ export function createIdentity(ports: IdentityPorts) {
     busy: () => state.busy,
     account: () => opened,
     startPasskeySetup: (accountId, accountKey) => startSetup(accountId, accountKey, 'settings'),
+  });
+  const emailChange = createEmailChange({
+    api,
+    opener,
+    act,
+    look,
+    stillOpen,
+    now,
+    view: () => state.view,
+    accountId: () => opened?.accountId ?? null,
   });
   const reset = createAccountReset({
     api,
@@ -735,6 +771,9 @@ export function createIdentity(ports: IdentityPorts) {
 
     /** 設定の「ログインと鍵」からの、鍵の変更 */
     keys,
+
+    /** メールアドレスの変更のうち、鍵を開く前の確かめ */
+    emailChange,
 
     /** 鍵をすべてなくしたときの、作り直し */
     reset,
@@ -901,12 +940,15 @@ export function createIdentity(ports: IdentityPorts) {
     unlockWithRecoveryKey(text: string, remember: boolean): Promise<void> {
       const { view } = state;
       if (view.screen !== 'unlock') return Promise.resolve();
-      const { accountId, canRemember } = view;
+      const { accountId, canRemember, detached } = view;
       return act(async () => {
         // 打ち間違いは、サーバーに聞く前に伝える
         (await parseRecoveryKey(text)).fill(0);
-        return unlock(accountId, canRemember ? remember : null, () =>
-          opener.withRecoveryKey(accountId, text),
+        return unlock(
+          accountId,
+          canRemember ? remember : null,
+          () => opener.withRecoveryKey(accountId, text),
+          detached?.reason === 'withdrawal',
         );
       });
     },
@@ -914,7 +956,7 @@ export function createIdentity(ports: IdentityPorts) {
     unlockWithPasskey(remember: boolean): Promise<void> {
       const { view } = state;
       if (view.screen !== 'unlock') return Promise.resolve();
-      const { accountId, canRemember } = view;
+      const { accountId, canRemember, detached } = view;
       return perform(async (current) => {
         const ready = await exclusive(async () => {
           const checked = await readyToUnlock(accountId);
@@ -924,7 +966,12 @@ export function createIdentity(ports: IdentityPorts) {
         const accountKey = await opener.withPasskey(accountId, ready.offered, current);
         try {
           return await settled(() =>
-            unlock(accountId, canRemember ? remember : null, () => Promise.resolve(accountKey)),
+            unlock(
+              accountId,
+              canRemember ? remember : null,
+              () => Promise.resolve(accountKey),
+              detached?.reason === 'withdrawal',
+            ),
           );
         } finally {
           accountKey.fill(0);

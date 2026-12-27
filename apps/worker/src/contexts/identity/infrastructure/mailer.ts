@@ -4,7 +4,7 @@ import {
   type EmailAddress,
   RESET,
 } from '@torisetsu/domain/identity';
-import type { Mailer, Notice } from '../application/ports.ts';
+import type { CodePurpose, Mailer, Notice } from '../application/ports.ts';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 /** tools/mail-sink/server.ts。手元の動作確認と画面のテストで、送ったことにしたメールを受け取る */
@@ -22,7 +22,7 @@ export function resendMailer(settings: {
     await post(RESEND_URL, { ...headers, Authorization: `Bearer ${apiKey}` }, compose(sender));
   };
   return {
-    sendCode: (to, code) => send((from) => codeEmail(from, to, code)),
+    sendCode: (to, code, purpose) => send((from) => codeEmail(from, to, code, purpose)),
     // 送れたのに記録できず、送り直したときも、届くのを 1 通にする
     sendNotice: (to, notice) =>
       send((from) => noticeEmail(from, to, notice), { 'Idempotency-Key': notice.id }),
@@ -33,7 +33,7 @@ export function resendMailer(settings: {
 export function localMailer(): Mailer {
   const sender = 'torisetsu@example.com';
   return {
-    sendCode: (to, code) => post(LOCAL_SINK_URL, {}, codeEmail(sender, to, code)),
+    sendCode: (to, code, purpose) => post(LOCAL_SINK_URL, {}, codeEmail(sender, to, code, purpose)),
     sendNotice: (to, notice) => post(LOCAL_SINK_URL, {}, noticeEmail(sender, to, notice)),
   };
 }
@@ -57,14 +57,18 @@ async function post(url: string, headers: Record<string, string>, body: Email): 
   if (!response.ok) throw new Error('mailer refused');
 }
 
-function codeEmail(from: string, to: EmailAddress, code: string): Email {
+function codeEmail(from: string, to: EmailAddress, code: string, purpose: CodePurpose): Email {
+  const changing = purpose === 'email-change';
   return {
     from,
     to: [to],
-    subject: 'トリセツの確認コード',
+    subject: changing ? 'トリセツのメールアドレスを変えるコード' : 'トリセツの確認コード',
     text: [
       `確認コード: ${code}`,
       '',
+      ...(changing
+        ? ['トリセツのアカウントのメールアドレスを、このアドレスに変えるためのコードです。']
+        : []),
       `${String(EMAIL_CODE.lifetime / 60_000)} 分で使えなくなります。`,
       '心当たりがなければ、何もしなくて大丈夫です。',
     ].join('\n'),
@@ -73,7 +77,24 @@ function codeEmail(from: string, to: EmailAddress, code: string): Email {
 
 const days = (duration: number) => String(duration / (24 * 60 * 60_000));
 
-const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
+const dateOf = (time: number) =>
+  new Intl.DateTimeFormat('ja-JP', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Asia/Tokyo',
+  }).format(time);
+
+interface NoticeText {
+  readonly subject: string;
+  readonly text: string | ((createdAt: number) => string);
+  /** 心当たりがないときにすること。ふつうは `CHECK_SETTINGS` */
+  readonly unexpected?: string;
+}
+
+const CHECK_SETTINGS =
+  '心当たりがなければ、アプリを開いて、設定の「ログインと鍵」を確かめてください。';
+
+const NOTICES: Record<Notice['kind'], NoticeText> = {
   'passkey-added': {
     subject: 'トリセツにパスキーを追加しました',
     text: 'あなたのアカウントに、新しいパスキーを追加しました。',
@@ -123,6 +144,33 @@ const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
     subject: 'トリセツにエージェントをつなぎました',
     text: 'あなたのアカウントに、AI のエージェントをつなぐ文字列を作りました。これを持つエージェントは、許可した範囲で製品の記録を使えます。止めるには、設定の「AI のエージェント」で「つなぐのをやめる」を押してください。',
   },
+  'email-changed': {
+    subject: 'トリセツのメールアドレスを変えました',
+    text: 'あなたのアカウントのメールアドレスを、別のアドレスに変えました。これからは、このアドレスではログインできません。知らせも、新しいアドレスに送ります。',
+    unexpected: [
+      '心当たりがなければ、だれかがあなたのパスキーか復旧キーを使ったおそれがあります。ログインが続いている端末か、パスキーでアプリを開き、設定の「ログインと鍵」で、次のことをしてください。',
+      '1. ほかの端末をすべてログアウトし、知らない端末とパスキーを消す',
+      '2. 復旧キーを作り直す',
+      '3. メールアドレスを、このアドレスに戻す',
+      '',
+      'アプリを開けないときは、運営者に知らせてください。',
+    ].join('\n'),
+  },
+  withdrawn: {
+    subject: 'トリセツの退会を受け付けました',
+    text: (createdAt) =>
+      [
+        `アカウントを使えなくしました。${dateOf(createdAt + DETACHED_LIFETIME)}を過ぎると、製品、書類、鍵、メールアドレスを完全に消します。消した後は、だれにも戻せません。`,
+        '',
+        '取り消すには、それまでに、このメールアドレスのコードでログインし、パスキーか復旧キーで鍵を開いてください。',
+      ].join('\n'),
+    unexpected:
+      '心当たりがなければ、すぐにログインして取り消してください。その後、設定の「ログインと鍵」で、知らないパスキーを消し、復旧キーを作り直してください。',
+  },
+  'withdrawal-cancelled': {
+    subject: 'トリセツの退会を取り消しました',
+    text: 'メールのコードでログインして鍵が開かれたので、退会を取り消しました。製品と書類は、そのまま残っています。ほかの端末では、もう一度ログインして鍵を開いてください。AI のエージェントは、つなぎ直してください。',
+  },
   'account-restored': {
     subject: 'トリセツのアカウントを元に戻しました',
     text: `メールアドレスを、作り直す前のアカウントに戻しました。作り直したほうのアカウントは、見ることだけができ、${days(DETACHED_LIFETIME)} 日後に消えます。`,
@@ -130,22 +178,17 @@ const NOTICES: Record<Notice['kind'], { subject: string; text: string }> = {
 };
 
 function noticeEmail(from: string, to: EmailAddress, { kind, createdAt }: Notice): Email {
-  const { subject, text } = NOTICES[kind];
-  const at = new Intl.DateTimeFormat('ja-JP', {
-    dateStyle: 'long',
-    timeStyle: 'short',
-    timeZone: 'Asia/Tokyo',
-  }).format(createdAt);
+  const { subject, text, unexpected = CHECK_SETTINGS } = NOTICES[kind];
   return {
     from,
     to: [to],
     subject,
     text: [
-      text,
+      typeof text === 'string' ? text : text(createdAt),
       '',
-      `日時: ${at} (日本時間)`,
+      `日時: ${dateOf(createdAt)} (日本時間)`,
       '',
-      '心当たりがなければ、アプリを開いて、設定の「ログインと鍵」を確かめてください。',
+      unexpected,
     ].join('\n'),
   };
 }

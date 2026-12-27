@@ -147,6 +147,44 @@ function describe(
           </>
         ),
       };
+    case 'change-email':
+      return {
+        title: 'メールアドレスを変える',
+        heading: (
+          <>
+            最後に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              <strong className="email">{change.email}</strong>{' '}
+              に変えます。製品、書類、パスキー、復旧キー、ほかの端末のログインは、そのまま使えます。前のアドレスではログインできなくなり、前のアドレスにも知らせを送ります。
+            </p>
+            <p className="aside">
+              パスキーの一覧に出る名前は、端末によっては前のアドレスのままです。そのまま使えます。
+            </p>
+            <p className="note">確かめるために、鍵を開いてください。開くと、すぐに変えます。</p>
+          </>
+        ),
+      };
+    case 'withdraw':
+      return {
+        title: '退会する',
+        heading: '退会する',
+        body: (
+          <>
+            <p className="text">
+              すべての端末がすぐに使えなくなり、30 日後に、製品も書類もすべて消えます。
+              {change.unsent.length > 0 &&
+                `まだ送っていない変更 ${String(change.unsent.length)} 件は、いま消えます。`}
+            </p>
+            <p className="note">確かめるために、鍵を開いてください。開くと、すぐに退会します。</p>
+          </>
+        ),
+      };
     case 'connect-agent':
       return {
         title: 'エージェントをつなぐ',
