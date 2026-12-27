@@ -90,8 +90,8 @@ export function NewAgentScreen({
                 change({ canDelete: checked });
               }}
             >
-              製品を消します。30 日は戻せます。保証を消すことと、項目を空にすることもできます。この
-              2 つは戻せません。
+              製品を消します。30
+              日は戻せます。保証とリンクを消すことと、項目を空にすることもできます。これらは戻せません。
             </Permission>
           </fieldset>
           <div className="stack push-down">

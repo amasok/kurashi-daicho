@@ -3,14 +3,14 @@ import type { AddRefusal, AgentWrite } from '../application/ports.ts';
 import { latestChange } from './conditions.ts';
 import { productWriter, type WriteAccess } from './product-store.ts';
 
-interface Adder {
+export interface AgentWriter {
   readonly accountId: string;
   readonly vaultId: string;
   readonly keyVersion: number;
 }
 
-/** だれが足せるかの条件と、その人の 1 日の回数。agent と vault の表を使うので、app/ が渡す */
-export interface AdderAccess<Writer> extends Pick<
+/** だれが書けるかの条件と、その人の 1 日の回数。agent と vault の表を使うので、app/ が渡す */
+export interface AgentAccess<Writer> extends Pick<
   WriteAccess<Writer>,
   'open' | 'writable' | 'vaultOpenable'
 > {
@@ -23,9 +23,9 @@ export interface AdderAccess<Writer> extends Pick<
  * `access` が決める
  * @param writesPerDay アプリ全体で、1 日に製品を書ける回数。画面からの分と合わせて数える
  */
-export function productAdder<Writer extends Adder>(
+export function productAdder<Writer extends AgentWriter>(
   d1: D1Database,
-  access: AdderAccess<Writer>,
+  access: AgentAccess<Writer>,
   writesPerDay: number,
 ) {
   return {

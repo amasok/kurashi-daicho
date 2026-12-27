@@ -21,14 +21,15 @@ export const REHEARSED_SESSION = {
   canDelete: false,
 } as const;
 
-/** どちらも、架空の製品のすべてと比べる */
+/** 探すのと足すのは、架空の製品のすべてと比べる */
 const CALLS = {
   find_products: { query: 'warm', expiresWithinDays: 1000 },
   add_product: { name: 'rehearsal', warranties: [{ type: 'maker', months: 12 }] },
+  update_product: { id: ID, version: 1, note: 'rehearsal' },
 } as const;
 
 /**
- * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すほうは、乱数で ID を作る所で終わる
+ * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すのと直すのは、乱数を使う所で終わる
  * @param count 1 回で読む数と同じだけ繰り返すと、JavaScript のエンジンが速い形に直し終わる
  */
 export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.products) {
@@ -55,6 +56,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.product
         find: () => Promise.resolve(product),
       },
       adder: { add: () => Promise.resolve('done') },
+      editor: { write: () => Promise.resolve('done') },
       now: () => Date.UTC(2026, 0, 1),
       version: 'rehearsal',
       reportError: () => undefined,

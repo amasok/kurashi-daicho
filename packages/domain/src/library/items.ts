@@ -1,3 +1,4 @@
+import { isEqual } from './equal.ts';
 import type { Product, ProductLink, Warranty } from './product.ts';
 
 /** 値が 1 つだけの項目。重なったときに、選んでもらう順に並べる */
@@ -39,3 +40,9 @@ export function itemValue(
     item === 'warranty' ? product.warranties : (product.links ?? []);
   return { known: true, value: list.find((found) => found.id === id) };
 }
+
+/** 値が違う項目の名前。足したものも、空にしたか消したものも入る */
+export const changedItems = (before: Items, after: Items): string[] =>
+  [...new Set([...enteredItems(before), ...enteredItems(after)])].filter(
+    (key) => !isEqual(itemValue(before, key).value, itemValue(after, key).value),
+  );

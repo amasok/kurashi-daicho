@@ -1,4 +1,12 @@
-export { addedByAgent, markChecked, uncheckedItems } from './agent-mark.ts';
+export {
+  addedByAgent,
+  deletedByAgent,
+  deleterOf,
+  editedByAgent,
+  editorOf,
+  markChecked,
+  uncheckedItems,
+} from './agent-mark.ts';
 export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
 export {
   addDocument,
@@ -10,6 +18,7 @@ export {
   removeDocument,
   replaceFiles,
   restoreDocument,
+  settled,
 } from './documents.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
 export {
@@ -21,7 +30,7 @@ export {
   removeLink,
   replaceLink,
 } from './links.ts';
-export { enteredItems } from './items.ts';
+export { enteredItems, itemValue } from './items.ts';
 export {
   type Conflict,
   mergeProducts,

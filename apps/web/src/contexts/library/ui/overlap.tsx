@@ -1,6 +1,8 @@
 import {
   type AgentMark,
   type Conflict,
+  deleterOf,
+  editorOf,
   type Side,
   uncheckedItems,
 } from '@torisetsu/domain/library';
@@ -191,16 +193,20 @@ export function OverlapPicker({
   );
 }
 
-/** 相手の値を入れたエージェント。人が確かめたか、人が入れた値なら undefined */
-const agentOf = ({ key }: Conflict, theirs: Overlap['theirs']): AgentMark | undefined =>
-  uncheckedItems(theirs).includes(key) ? theirs.agent : undefined;
+/** 相手の値を入れたか、製品を消したエージェント。人が確かめたか、人がしたことなら undefined */
+function agentOf(conflict: Conflict, theirs: Overlap['theirs']): AgentMark | undefined {
+  if (conflict.item === 'deletion') {
+    return conflict.deletedBy === 'theirs' ? deleterOf(theirs) : editorOf(theirs);
+  }
+  return uncheckedItems(theirs).includes(conflict.key) ? theirs.agent : undefined;
+}
 
 function reasonOf(
   conflict: Conflict,
   origin: Overlap['origin'],
   agent: AgentMark | undefined,
 ): string {
-  if (agent && origin !== 'server') {
+  if (agent && origin !== 'server' && conflict.item !== 'deletion') {
     const when = origin === 'device' ? 'つながっていない間' : '入力している間';
     return `${when}に、${agentName(agent)} も同じ所を直していました。`;
   }
@@ -211,8 +217,8 @@ function reasonOf(
       ? 'この端末では消してありますが、サーバーには残っています。'
       : 'サーバーでは消してありますが、この端末には残っています。';
   }
-  const other = THEIRS[origin];
+  const other = agent ? `${agentName(agent)} が` : `${THEIRS[origin]}で`;
   return deletedBy === 'mine'
-    ? `この端末で消しましたが、${other}で直していました。`
-    : `${other}で消していました。消すほうを選ぶと、まだ送っていない変更は捨てます。`;
+    ? `この端末で消しましたが、${other}直していました。`
+    : `${other}消していました。消すほうを選ぶと、まだ送っていない変更は捨てます。`;
 }

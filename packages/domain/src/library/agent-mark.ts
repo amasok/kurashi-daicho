@@ -1,4 +1,4 @@
-import { enteredItems } from './items.ts';
+import { changedItems, enteredItems } from './items.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 
 type Marked = Product | NewerProduct;
@@ -9,6 +9,49 @@ export const addedByAgent = (product: Product, name: string, at: number): Produc
   editedAt: at,
   agent: { name, at, action: 'added', unchecked: enteredItems(product) },
 });
+
+/**
+ * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
+ * 前から残っているものは、そのまま残す
+ */
+export const editedByAgent = (
+  before: Product,
+  after: Product,
+  name: string,
+  at: number,
+): Product => ({
+  ...after,
+  editedAt: at,
+  agent: {
+    ...before.agent,
+    ...{ name, at, action: 'edited' },
+    unchecked: [...new Set([...uncheckedItems(before), ...changedItems(before, after)])],
+  },
+});
+
+/**
+ * エージェントが「消したもの」に移す。中身は変えないので、`editedAt` も、まだ確かめていない項目もそのまま。
+ * 印の日時を `deletedAt` と同じにして、だれが消したかを `deleterOf` で分かるようにする
+ */
+export const deletedByAgent = (product: Product, name: string, at: number): Product => ({
+  ...product,
+  deletedAt: at,
+  agent: {
+    ...product.agent,
+    ...{ name, at },
+    // 戻したときに、足したエージェントの名前が「直した」に変わらないようにする
+    action: product.agent?.name === name ? product.agent.action : 'edited',
+    unchecked: uncheckedItems(product),
+  },
+});
+
+/** 製品を消したエージェント。人が消したか、消していなければ undefined */
+export const deleterOf = ({ agent, deletedAt }: Marked): AgentMark | undefined =>
+  deletedAt !== undefined && agent?.at === deletedAt ? agent : undefined;
+
+/** 最後に中身を書いたエージェント。その後に人が直すか確かめていれば undefined */
+export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
+  agent?.at === editedAt ? agent : undefined;
 
 /** エージェントが入れて、まだ人が確かめていない項目の名前 */
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>

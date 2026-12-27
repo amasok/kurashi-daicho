@@ -8,6 +8,7 @@ import {
   MAX_URL_LENGTH,
   type Product,
   type ProductDocument,
+  itemValue,
   oneLine,
   type NewerProduct,
   type ProductLink,
@@ -329,15 +330,26 @@ export function sideText(conflict: Conflict, side: Side): string {
 /** エージェントに付けた名前。改行などで、ほかの文に見せかけられないようにする */
 export const agentName = ({ name }: AgentMark): string => oneLine(name);
 
-/** 「製品の名前、型番、保証 2 つ」 */
+/** 「(名前) が登録」。いまある製品を書き換えたら「(名前) が直した」 */
+export const agentDeed = (agent: AgentMark): string =>
+  `${agentName(agent)} が${agent.action === 'added' ? '登録' : '直した'}`;
+
+/** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ」 */
 export function uncheckedText(product: Product | NewerProduct): string {
   const keys = uncheckedItems(product);
+  const isGone = (key: string) => itemValue(product, key).value === undefined;
   const names = Object.entries(ITEM_NAMES).flatMap(([key, name]) =>
-    keys.includes(key) ? [name] : [],
+    keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [],
   );
-  const counts = (['warranty', 'link'] as const).map((item) => {
-    const total = keys.filter((key) => key.startsWith(`${item}:`)).length;
-    return total > 0 && `${CONFLICT_NAMES[item]} ${String(total)} つ`;
+  const counts = (['warranty', 'link'] as const).flatMap((item) => {
+    const marked = keys.filter((key) => key.startsWith(`${item}:`));
+    const gone = marked.filter(isGone).length;
+    const left = marked.length - gone;
+    return [
+      left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
+      gone > 0 &&
+        `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
+    ];
   });
   // 新しい画面が足した項目は、名前が分からない
   return [...names, ...counts].filter(Boolean).join('、') || 'ほかの項目';

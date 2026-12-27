@@ -58,6 +58,9 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
   await openDeleted(other);
   await pressReady(other, '炊飯器 RC-55K を戻す');
   await expect(other.getByText('「炊飯器」を戻しました')).toBeVisible();
+  // 戻すと「消したもの」から行ごと消えるので、まだ送っていない印は一覧で見る
+  await tab(other, '一覧').click();
+  await expect(row(other, '炊飯器 RC-55K')).toBeVisible();
   await sent(other);
   await pressReady(page, '完全に消す');
   await expect(page.getByText('ほかで変わっていました')).toBeVisible();
@@ -71,6 +74,7 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
   await pressReady(page, '完全に消す');
   await expect(page.getByText('「炊飯器」を完全に消しました')).toBeVisible();
   await expect(page.getByText('いまは何もありません')).toBeVisible();
+  await openDeleted(other);
   await other.reload();
   await expect(other.getByText('いまは何もありません')).toBeVisible();
   await tab(other, '一覧').click();

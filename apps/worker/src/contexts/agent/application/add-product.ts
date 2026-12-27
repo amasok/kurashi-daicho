@@ -1,5 +1,4 @@
-import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto';
-import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
+import type { AgentToken, RecordKey } from '@torisetsu/crypto';
 import {
   addedByAgent,
   type CalendarDate,
@@ -8,7 +7,6 @@ import {
   hasManual,
   type LinkInput,
   MAX_LIVE_RECORD_BYTES,
-  oneLine,
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
@@ -16,9 +14,9 @@ import {
   type WarrantyType,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
-import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AddRefusal, AgentSession, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
+import { openAgentName, sealProduct } from './records.ts';
 import { openRecordKey } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
@@ -57,8 +55,6 @@ const refuse = (refusal: Refusal): Refused => ({ refusal });
 
 /** 確かめた後にほかの書き込みが挟まったら、増えた分だけを比べ直して、もう 1 度だけ書く */
 const MAX_ATTEMPTS = 2;
-/** 名前を開けないトークンの、代わりの名前 */
-const UNKNOWN_AGENT = 'AI のエージェント';
 
 /**
  * いまある製品と比べ、似たものがなければ 1 つ足す (docs/stage-4.md の「2 重に登録しにくくする」)。
@@ -151,23 +147,10 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
 
 /** 新しい記録を作って暗号化する。ID は、どれもここで作る */
 async function sealNew(session: AgentSession, key: RecordKey, input: ProductToAdd, at: number) {
-  const { vaultId, keyVersion } = session;
   const productId = crypto.randomUUID();
-  const product = newProduct(input, await openName(session, key), at);
-  const plaintext = new TextEncoder().encode(JSON.stringify(product));
-  try {
-    const context = { vault: vaultId, keyVersion, type: 'product', id: productId, version: 1 };
-    const record = await encryptRecord(key, context, plaintext);
-    return {
-      productId,
-      writeId: crypto.randomUUID(),
-      product,
-      bytes: record.length,
-      record: toBase64Url(record),
-    };
-  } finally {
-    plaintext.fill(0);
-  }
+  const product = newProduct(input, await openAgentName(session, key), at);
+  const sealed = await sealProduct(session, key, { id: productId, version: 1 }, product);
+  return { ...sealed, productId, writeId: crypto.randomUUID(), product };
 }
 
 function newProduct(input: ProductToAdd, agent: string, at: number): Product {
@@ -195,20 +178,4 @@ function newProduct(input: ProductToAdd, agent: string, at: number): Product {
   const parsed = parseProduct(JSON.stringify(marked));
   if (parsed.status !== 'editable') throw new Error('invalid product');
   return parsed.product;
-}
-
-/** トークンに付けた名前 */
-async function openName(
-  { id, vaultId, keyVersion, name }: AgentSession,
-  key: RecordKey,
-): Promise<string> {
-  try {
-    const context = { vault: vaultId, keyVersion, type: 'agent-token', id, version: 1 };
-    const plaintext = await decryptRecord(key, context, fromBase64Url(name));
-    const opened = oneLine(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)).trim();
-    plaintext.fill(0);
-    return opened !== '' && opened.length <= MAX_AGENT_NAME_LENGTH ? opened : UNKNOWN_AGENT;
-  } catch {
-    return UNKNOWN_AGENT;
-  }
 }

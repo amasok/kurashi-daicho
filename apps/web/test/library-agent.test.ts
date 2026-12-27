@@ -1,9 +1,18 @@
 // エージェントが足した製品を、確かめる・直す・ほかの編集とまとめる。製品とエージェントの名前は架空のもの
-import { addedByAgent, linksOf, type Product, uncheckedItems } from '@torisetsu/domain/library';
+import {
+  addedByAgent,
+  deletedByAgent,
+  deleterOf,
+  editedByAgent,
+  linksOf,
+  type Product,
+  uncheckedItems,
+} from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { withDeletion } from '../src/contexts/library/application/outbox.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
-import { agentName, uncheckedText } from '../src/contexts/library/ui/messages.ts';
+import { agentDeed, agentName, uncheckedText } from '../src/contexts/library/ui/messages.ts';
 import {
   exportedBy,
   FakeDevice,
@@ -127,7 +136,7 @@ describe('確かめる', () => {
 });
 
 describe('重なり', () => {
-  /** エージェントが、版 1 の内容を直した (道具は 4-4 で足す) */
+  /** エージェントが、版 1 の内容を直した */
   const byAgent = (part: Partial<Product>, keys: string[], from: Product = KETTLE) =>
     server.write(
       hanako,
@@ -192,6 +201,53 @@ describe('重なり', () => {
   });
 });
 
+describe('エージェントが直す・消す', () => {
+  const name = '架空のお手伝いさん';
+  const write = (version: number, product: Product) =>
+    server.write(hanako, ID, version, JSON.stringify(product));
+
+  it('直した項目と、空にした項目・消した保証を分けて伝える', () => {
+    const checked = { ...KETTLE, agent: undefined } as unknown as Product;
+    const { model, links, ...rest } = checked;
+    expect([model, links]).toHaveLength(2);
+    const after = { ...rest, name: '別の名前', warranties: checked.warranties.slice(1) } as Product;
+    const edited = editedByAgent(checked, after, name, AT + 1);
+    expect(uncheckedText(edited)).toBe(
+      '製品の名前、型番（空にした）、消した保証 1 つ、外したリンク 1 つ',
+    );
+    expect(edited.agent && agentDeed(edited.agent)).toBe(`${name} が直した`);
+    expect(KETTLE.agent && agentDeed(KETTLE.agent)).toBe(`${name} が登録`);
+  });
+
+  it('オフラインで直した製品をエージェントが消していたら、選んでもらい、残せば戻る', async () => {
+    const library = await device.open(hanako);
+    server.offline = true;
+    await edit(library, { nickname: '台所' });
+    await write(2, deletedByAgent(KETTLE, name, AT + 5));
+    server.offline = false;
+    await flush(library);
+    const { waiting } = only(library);
+    if (waiting?.step !== 'choose') throw new Error('重なっていない');
+    expect(waiting.conflicts).toEqual([{ key: 'deletion', item: 'deletion', deletedBy: 'theirs' }]);
+    expect(deleterOf(waiting.theirs)?.name).toBe(name);
+    expect(await library.choose(ID, waiting.seen, { deletion: 'mine' })).toBeNull();
+    await flush(library);
+    const { product } = only(await other.open(hanako));
+    expect(product).toMatchObject({ nickname: '台所', agent: { action: 'added', unchecked: [] } });
+    expect(product.deletedAt).toBeUndefined();
+  });
+
+  it('エージェントが消したものは「消したもの」に入り、戻すと、だれが消したかは残らない', async () => {
+    await write(2, deletedByAgent(KETTLE, name, AT + 5));
+    const library = await device.open(hanako);
+    expect(deleterOf(only(library).product)?.name).toBe(name);
+    expect(await library.restore(only(library))).toBeNull();
+    expect(deleterOf(only(library).product)).toBeUndefined();
+    // まだ確かめていない項目は、戻しても残る
+    expect(unchecked(library)).toEqual(ALL);
+  });
+});
+
 describe('版の違う画面', () => {
   it('前の画面は、知らない項目を落とさずに書くので、印も説明書の状態も残る', async () => {
     const library = await device.open(hanako);
@@ -238,4 +294,17 @@ it('書き出しに、印も説明書の状態も入る', async () => {
   const { json } = await exportedBy(library.exportAll());
   const { products } = JSON.parse(json) as { products: object[] };
   expect(products).toMatchObject([{ agent: KETTLE.agent, manual: KETTLE.manual }]);
+});
+
+it('エージェントが消したものを戻すと、消したときの印だけが外れ、確かめていない項目と登録の印は残る', () => {
+  const product: Product = {
+    ...{ format: 1, name: '架空のケトル', warranties: [], documents: [], editedAt: 1 },
+  };
+  const restored = (before: Product, name: string) =>
+    withDeletion(deletedByAgent(before, name, AT), null);
+  // 消す前と同じ大きさになるので、上限に近い記録も戻せる
+  expect(restored(product, '架空の助手')).toEqual(product);
+  const added = addedByAgent(product, '架空の助手', 1);
+  expect(restored(added, '架空の助手').agent).toMatchObject({ action: 'added' });
+  expect(uncheckedItems(restored(added, '別の助手'))).toEqual(['name']);
 });

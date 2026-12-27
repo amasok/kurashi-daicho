@@ -115,7 +115,7 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
@@ -123,7 +123,7 @@ describe('デプロイの設定', () => {
         total('ANONYMOUS_CODE_DAILY_LIMIT') * 20 +
         total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3 +
         total('AGENT_TOKEN_DAILY_LIMIT') * 12 +
-        // 道具を 1 回呼ぶと 1 行、それで製品を足すと、もう 1 行
+        // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
         total('AGENT_CALL_DAILY_LIMIT') * 2;
       expect(rows).toBeLessThanOrEqual(96_000);
     });
@@ -190,10 +190,14 @@ describe('デプロイの設定', () => {
     };
     expect(Object.keys(env)).toEqual(['development', 'production']);
     expect(env.production?.vars.AGENT_ENABLED).toBe('false');
-    // 1 人が 1 日に足せる回数は、道具を呼べる回数より少なくする
+    // 1 人が 1 日に書ける回数は、道具を呼べる回数より少なくする
     expect(Object.values(env).map(({ vars }) => vars.AGENT_ACCOUNT_WRITE_DAILY_LIMIT)).toEqual([
       '100',
       '200',
+    ]);
+    expect(Object.values(env).map(({ vars }) => vars.AGENT_ACCOUNT_DELETE_DAILY_LIMIT)).toEqual([
+      '20',
+      '20',
     ]);
     for (const { vars } of Object.values(env)) {
       const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];

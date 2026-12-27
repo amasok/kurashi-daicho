@@ -1,5 +1,5 @@
 import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
-import type { CallLimits } from '../contexts/agent/infrastructure/session-store.ts';
+import type { CallLimits, WriteLimits } from '../contexts/agent/infrastructure/session-store.ts';
 import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
 import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
@@ -60,9 +60,12 @@ export function readAgentCallLimits(env: Env): CallLimits {
   };
 }
 
-/** エージェントが、1 人につき 1 日に足せる回数 */
-export function readAgentWriteLimit(env: Env): number {
-  return readLimit('AGENT_ACCOUNT_WRITE_DAILY_LIMIT', env.AGENT_ACCOUNT_WRITE_DAILY_LIMIT);
+export function readAgentWriteLimits(env: Env): WriteLimits {
+  const { AGENT_ACCOUNT_WRITE_DAILY_LIMIT, AGENT_ACCOUNT_DELETE_DAILY_LIMIT } = env;
+  return {
+    writes: readLimit('AGENT_ACCOUNT_WRITE_DAILY_LIMIT', AGENT_ACCOUNT_WRITE_DAILY_LIMIT),
+    deletes: readLimit('AGENT_ACCOUNT_DELETE_DAILY_LIMIT', AGENT_ACCOUNT_DELETE_DAILY_LIMIT),
+  };
 }
 
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */

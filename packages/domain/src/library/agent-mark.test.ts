@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { addedByAgent, markChecked, uncheckedItems } from './agent-mark.ts';
+import {
+  addedByAgent,
+  deletedByAgent,
+  deleterOf,
+  editedByAgent,
+  editorOf,
+  markChecked,
+  uncheckedItems,
+} from './agent-mark.ts';
 import { addDocument, removeDocument } from './documents.ts';
 import { addLink, removeLink, replaceLink } from './links.ts';
 import { mergeProducts, type Side } from './merge.ts';
@@ -71,6 +79,85 @@ describe('印', () => {
     { manual: {} },
   ])('形の合わないものは読まない: %j', (change) => {
     expect(statusOf(change)).toBe('invalid');
+  });
+});
+
+describe('エージェントが直す・消す', () => {
+  const other = { ...warranty, id: id(12) };
+  const from: Product = { ...product, warranties: [warranty, other], links: [link] };
+
+  it('変えた項目だけに印が付く。足したもの、空にしたもの、消したものも入る', () => {
+    const after: Product = {
+      ...without(from, 'maker', 'links'),
+      model: 'HZ-200',
+      price: 100,
+      warranties: [{ ...warranty, months: 24 }],
+    };
+    const edited = editedByAgent(from, after, NAME, 5000);
+    expect(edited).toMatchObject({ model: 'HZ-200', editedAt: 5000 });
+    expect(edited.agent).toMatchObject({ name: NAME, at: 5000, action: 'edited' });
+    expect([...uncheckedItems(edited)].sort()).toEqual(
+      [
+        ...['maker', 'model', 'price'],
+        ...[`warranty:${warranty.id}`, `warranty:${other.id}`, `link:${link.id}`],
+      ].sort(),
+    );
+    expect(statusOf(edited)).toBe('editable');
+  });
+
+  it('前から残っている印と、印の中の知らない項目は失わない。同じ項目を 2 度並べない', () => {
+    const before = {
+      ...from,
+      agent: { ...agent(['name', 'model', 'future:1'], { name: '別のもの' }), future: 1 },
+    } as Product;
+    expect(
+      editedByAgent(before, { ...before, model: 'HZ-200', price: 1 }, NAME, 5000).agent,
+    ).toEqual({
+      ...agent(['name', 'model', 'future:1', 'price'], { at: 5000, action: 'edited' }),
+      future: 1,
+    });
+  });
+
+  it('消しても中身と印は変えない。だれが消したかが分かり、戻すと分からなくなる', () => {
+    const deleted = deletedByAgent(added, NAME, 5000);
+    expect(deleted).toEqual({ ...added, deletedAt: 5000, agent: { ...added.agent, at: 5000 } });
+    expect(deleterOf(deleted)?.name).toBe(NAME);
+    expect(deleterOf(without(deleted, 'deletedAt'))).toBeUndefined();
+    // 人が消し直したもの
+    expect(deleterOf({ ...deleted, deletedAt: 6000 })).toBeUndefined();
+    expect(deletedByAgent(product, NAME, 5000).agent).toEqual(
+      agent([], { at: 5000, action: 'edited' }),
+    );
+  });
+
+  it('最後に書いたのがエージェントかは、人が直すか確かめると変わる', () => {
+    const edited = editedByAgent(from, { ...from, price: 1 }, NAME, 5000);
+    expect(editorOf(edited)?.name).toBe(NAME);
+    expect(editorOf({ ...edited, editedAt: 6000 })).toBeUndefined();
+    expect(editorOf(product)).toBeUndefined();
+  });
+
+  it('空にした項目の印は、人が別の値を残したら外れ、空のままなら残る', () => {
+    const theirs = editedByAgent(from, without(from, 'maker'), NAME, 5000);
+    const merge = (mine: Product, choices = {}) =>
+      mergeProducts({ base: from, mine, theirs }, choices);
+    expect(merge({ ...from, note: 'メモ' })).toMatchObject({
+      product: { note: 'メモ', agent: { unchecked: ['maker'] } },
+    });
+    const mine = { ...from, maker: '別の電機' };
+    expect(merge(mine)).toMatchObject({ status: 'conflicted', conflicts: [{ key: 'maker' }] });
+    expect(merge(mine, { maker: 'mine' })).toMatchObject({
+      product: { maker: '別の電機', agent: { unchecked: [] } },
+    });
+  });
+
+  it('エージェントが消した保証を人が直していたら、直したほうが残る', () => {
+    const theirs = editedByAgent(from, { ...from, warranties: [other] }, NAME, 5000);
+    const mine = { ...from, warranties: [{ ...warranty, months: 6 }, other] };
+    const result = mergeProducts({ base: from, mine, theirs });
+    expect(result).toMatchObject({ status: 'merged', product: { agent: { unchecked: [] } } });
+    if (result.status !== 'merged') return;
+    expect(result.product.warranties).toContainEqual({ ...warranty, months: 6 });
   });
 });
 

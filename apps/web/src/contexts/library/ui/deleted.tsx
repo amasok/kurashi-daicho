@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { DELETED_LIFETIME, type ProductDocument } from '@torisetsu/domain/library';
+import { DELETED_LIFETIME, deleterOf, type ProductDocument } from '@torisetsu/domain/library';
 import { purgedAt } from '../application/library.ts';
 import { type DeletedDocument, listDeleted, listDeletedDocuments } from '../application/lists.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, problemText, productTitle } from './messages.ts';
+import { agentName, calledName, problemText, productTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { WaitingMark, WaitingNote } from './waiting.tsx';
@@ -177,6 +177,7 @@ function DeletedItem({
   const [busy, problem, run] = useAction();
   const title = productTitle(entry.product);
   const until = purgedAt(entry);
+  const deleter = deleterOf(entry.product);
   const undecided = entry.waiting !== null && entry.waiting.step !== 'send';
   const cannotRestore = !writable || busy || entry.locked !== null || undecided;
   return (
@@ -190,6 +191,7 @@ function DeletedItem({
               {new Date(until).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます
             </span>
           )}
+          {deleter && <span className="unchecked">{agentName(deleter)} が消した</span>}
           <WaitingMark waiting={entry.waiting} delivery={delivery} />
         </span>
         <button

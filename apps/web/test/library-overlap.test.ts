@@ -1,5 +1,10 @@
 // 重なりの画面が、だれの値かを伝えること。操作は e2e で確かめる。製品と名前は架空のもの
-import { mergeProducts, type Product } from '@torisetsu/domain/library';
+import {
+  deletedByAgent,
+  editedByAgent,
+  mergeProducts,
+  type Product,
+} from '@torisetsu/domain/library';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
@@ -50,9 +55,22 @@ it('人が確かめたか、ほかの項目だけに印があるなら、いま�
   }
 });
 
-it('消したほうは、エージェントが入れた項目があっても、名前を出さない', () => {
-  const theirs = { ...BASE, model: 'KT-3', deletedAt: AT, agent: agent(['model']) };
+it('人が消したのなら、エージェントが入れた項目があっても、名前を出さない', () => {
+  const theirs = { ...BASE, model: 'KT-3', deletedAt: AT + 1, agent: agent(['model']) };
   const html = screen(theirs, 'device', { ...BASE, note: 'メモ' });
   expect(html).toContain('ほかの端末で消していました');
   expect(html).not.toContain('お手伝いさん');
+});
+
+it('エージェントが消したか、消した後に直していたら、その名前を出す', () => {
+  const [name, edited] = ['架空のお手伝いさん', { ...BASE, model: 'KT-3' }];
+  const removed = screen(deletedByAgent(BASE, name, AT + 5), 'device', { ...BASE, note: 'メモ' });
+  expect(removed).toContain('架空のお手伝いさん が消していました');
+  expect(removed).not.toContain('ほかの端末');
+  const mine = { ...BASE, deletedAt: AT + 9 };
+  const html = screen(editedByAgent(BASE, edited, name, AT + 5), 'device', mine);
+  expect(html).toContain('この端末で消しましたが、架空のお手伝いさん が直していました。');
+  // その後に人が直していれば、人のもの
+  const later = { ...editedByAgent(BASE, edited, name, AT + 5), editedAt: AT + 6 };
+  expect(screen(later, 'device', mine)).toContain('ほかの端末で直していました');
 });
