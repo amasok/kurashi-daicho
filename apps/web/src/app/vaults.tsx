@@ -1,6 +1,16 @@
 import type { HouseholdState } from '../contexts/household/index.ts';
-import { PERSONAL_NAME, vaultText, vaultTitle } from '../contexts/household/ui/messages.ts';
-import { JOIN_PATH, NEW_PATH, vaultPath } from '../contexts/household/ui/navigation.ts';
+import {
+  dateText,
+  PERSONAL_NAME,
+  vaultText,
+  vaultTitle,
+} from '../contexts/household/ui/messages.ts';
+import {
+  JOIN_PATH,
+  NEW_PATH,
+  receivedPath,
+  vaultPath,
+} from '../contexts/household/ui/navigation.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { isInUse, type LibraryState } from '../contexts/library/index.ts';
 import { calledName } from '../contexts/library/ui/messages.ts';
@@ -26,14 +36,22 @@ export function VaultsSection({
       </div>
       <ul className="rows">
         {personalId !== undefined && (
-          <VaultRow id={personalId} name={PERSONAL_NAME} text="あなただけ" />
+          <VaultRow to={vaultPath(personalId)} name={PERSONAL_NAME} text="あなただけ" />
         )}
         {known?.households.map((household) => (
           <VaultRow
             key={household.id}
-            id={household.id}
+            to={vaultPath(household.id)}
             name={household.name ?? vaultTitle(household)}
             text={vaultText(household)}
+          />
+        ))}
+        {known?.received.map(({ household, expiresAt }) => (
+          <VaultRow
+            key={household}
+            to={receivedPath(household)}
+            name="招待が届いています"
+            text={`${dateText(expiresAt)}まで`}
           />
         ))}
       </ul>
@@ -60,10 +78,10 @@ export function VaultsSection({
   );
 }
 
-function VaultRow({ id, name, text }: { id: string; name: string; text: string }) {
+function VaultRow({ to, name, text }: { to: string; name: string; text: string }) {
   return (
     <li>
-      <Link to={vaultPath(id)}>
+      <Link to={to}>
         <div>
           <strong>{name}</strong>
           <span>{text}</span>

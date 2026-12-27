@@ -1,13 +1,13 @@
-import type { MemberRole } from '@torisetsu/domain/household';
+import { MAX_HOUSEHOLD_INVITES, type MemberRole } from '@torisetsu/domain/household';
 import { useId, useState } from 'react';
-import type { Household } from '../application/state.ts';
+import type { Household, KnownPerson } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { vaultTitle } from './messages.ts';
+import { personText } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { RoleChoice } from './people.tsx';
 import { qrCode } from './qr.ts';
 
-/** 招く前の案内 */
+/** 招く相手を、前に確かめた人の名前か「新しい人」から選ぶ */
 export function InviteScreen({
   households,
   state,
@@ -17,39 +17,128 @@ export function InviteScreen({
   onSubmit,
   household,
 }: ScreenProps & { household: Household }) {
+  const list = typeof state.list === 'object' ? state.list : null;
+  // もういる人と、招待中の人は出さない
+  const present = [...household.members, ...household.invited].map(({ accountId }) => accountId);
+  const people = (list?.people ?? []).filter(({ accountId }) => !present.includes(accountId));
+  const [chosen, setChosen] = useState<string | null>(null);
   const [role, setRole] = useState<MemberRole>('view');
+  // 選んだ後に招けなくなった人を、選んだままにしない
+  const member =
+    chosen === NEW_PERSON
+      ? undefined
+      : (people.find(({ accountId }) => accountId === chosen) ?? people[0]);
+  const isFull = !member && household.invites.length >= MAX_HOUSEHOLD_INVITES;
+  const disabled = busy || blocked !== null || isFull;
+  const submit = (change: Parameters<typeof onSubmit>[0]) => {
+    households.prepare({});
+    onSubmit(change);
+  };
   return (
     <>
       <BackBar title={<Heading>人を招く</Heading>} onBack={onBack} />
       <main className="column screen">
-        <p className="text">{vaultTitle(household)}に招くリンクを作ります。</p>
+        <WhoChoice people={people} chosen={member?.accountId ?? NEW_PERSON} onChange={setChosen} />
+        <p className="aside">
+          前に確かめた人は、名前を選ぶだけで招けます。新しい人には、リンクか QR を渡します。
+        </p>
+        {list?.hasNewPeople && (
+          <div className="note stack">
+            <p>前に確かめた人の名前を、この端末でまだ開いていません。</p>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={busy || blocked !== null}
+              onClick={() => {
+                if (!busy && !blocked) submit({ kind: 'open' });
+              }}
+            >
+              鍵を開いて名前を出す
+            </button>
+          </div>
+        )}
         <RoleChoice role={role} onChange={setRole} />
         <p className="caution">これまでに入れたものも、すべて見えるようになります。</p>
         <ul className="points">
-          <li>
-            先に、この人のメールアドレスを運営者に伝えてください。伝えていないと、登録できません。
-          </li>
-          <li>リンクは 1 人だけが使えて、7 日で切れます。</li>
-          <li>申し込みが届いたら、本人かどうかを確かめて認めます。それまでは何も見えません。</li>
+          {member ? (
+            <li>招待は 7 日で切れます。本人が受けると、すぐに見えるようになります。</li>
+          ) : (
+            <>
+              <li>
+                先に、この人のメールアドレスを運営者に伝えてください。伝えていないと、登録できません。
+              </li>
+              <li>リンクは 1 人だけが使えて、7 日で切れます。</li>
+              <li>
+                申し込みが届いたら、本人かどうかを確かめて認めます。それまでは何も見えません。
+              </li>
+            </>
+          )}
         </ul>
         <div className="stack push-down">
           {blocked && <p className="note">{blocked}</p>}
+          {isFull && (
+            <p className="note">
+              リンクの招待は、同時に {MAX_HOUSEHOLD_INVITES}{' '}
+              つまでです。新しく招くには、使わない招待を取り消してください。
+            </p>
+          )}
           <ProblemText problem={state.problem} />
           <button
             type="button"
             className="button button-main"
-            aria-disabled={busy || blocked !== null}
+            aria-disabled={disabled}
             onClick={() => {
-              if (busy || blocked) return;
-              households.prepare({});
-              onSubmit({ kind: 'invite', household: household.id, role });
+              if (disabled) return;
+              const { id } = household;
+              submit(
+                member
+                  ? { kind: 'invite-by-name', household: id, member: member.accountId, role }
+                  : { kind: 'invite', household: id, role },
+              );
             }}
           >
-            リンクを作る
+            {member ? '招く' : 'リンクを作る'}
           </button>
         </div>
       </main>
     </>
+  );
+}
+
+const NEW_PERSON = 'new';
+
+function WhoChoice({
+  people,
+  chosen,
+  onChange,
+}: {
+  people: readonly KnownPerson[];
+  chosen: string;
+  onChange: (chosen: string) => void;
+}) {
+  const choices = [
+    ...people.map((person) => ({ value: person.accountId, text: personText(person, people) })),
+    { value: NEW_PERSON, text: '新しい人' },
+  ];
+  return (
+    <fieldset className="role-choice">
+      <legend>だれを</legend>
+      <div>
+        {choices.map(({ value, text }) => (
+          <label key={value}>
+            <input
+              type="radio"
+              name="who"
+              checked={chosen === value}
+              onChange={() => {
+                onChange(value);
+              }}
+            />
+            <span>{text}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

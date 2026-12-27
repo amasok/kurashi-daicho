@@ -73,6 +73,7 @@ describe('作る', () => {
       enabled: true,
       households: [],
       waiting: 0,
+      ...{ received: [], people: [], hasNewPeople: false },
     });
     await aoi.change(CREATE);
     expect(aoi.households.state()).toMatchObject({

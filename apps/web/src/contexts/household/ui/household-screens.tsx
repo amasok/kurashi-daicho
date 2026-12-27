@@ -4,6 +4,7 @@ import type { Connection, HouseholdChange } from '../../identity/index.ts';
 import type { Households } from '../application/household.ts';
 import type { HouseholdState } from '../application/state.ts';
 import { NewHouseholdScreen } from './create.tsx';
+import { InvitedScreen, ReceivedScreen } from './direct-invite.tsx';
 import { HouseholdScreen, MissingScreen, PersonalScreen } from './household.tsx';
 import { InviteMadeScreen, InviteScreen } from './invite.tsx';
 import { JoinScreen } from './join.tsx';
@@ -35,7 +36,7 @@ export interface ScreenProps {
 export const showsVaults = ({ list, sending }: HouseholdState, hasKeys: boolean): boolean =>
   sending !== null ||
   (typeof list === 'object'
-    ? list.enabled || list.households.length > 0 || list.waiting > 0
+    ? list.enabled || list.households.length > 0 || list.waiting > 0 || list.received.length > 0
     : hasKeys);
 
 const SETTINGS_PATH = '/settings';
@@ -74,7 +75,7 @@ export function HouseholdScreens({
   unsentOf: (vaultId: string) => number;
   toUnsent: ReactNode;
 }) {
-  const { list, sending, invite, review, done } = state;
+  const { list, sending, invite, review, received, done } = state;
   // できたら、その保管庫の画面へ。申し込んだだけの保管庫は、まだ見えないので、その場で伝える
   const reached = done && done.kind !== 'join' && done.kind !== 'disband' ? done.household : null;
   const isDisbanded = done?.kind === 'disband';
@@ -93,7 +94,7 @@ export function HouseholdScreens({
   };
   if (sending) {
     const { kind, household } = sending;
-    const isInside = kind !== 'create' && kind !== 'join';
+    const isInside = !['create', 'join', 'accept'].includes(kind);
     return (
       <SendingScreen
         key={sending.step}
@@ -118,6 +119,17 @@ export function HouseholdScreens({
   }
   const route = vaultRouteOf(path);
   const known = typeof list === 'object' ? list : null;
+  const invitedTo = received?.household ?? (route?.screen === 'received' ? route.household : null);
+  // 開いた招待は、読み直すまで手元にあるので、一覧から先に消えていても出す
+  if (invitedTo !== null && reached === null && known) {
+    return (
+      <ReceivedScreen
+        {...common}
+        key={invitedTo}
+        invite={known.received.find(({ household }) => household === invitedTo)}
+      />
+    );
+  }
   if (route?.screen === 'join') return <JoinScreen {...common} />;
   if (route?.screen === 'new' && known?.enabled && reached === null) {
     return <NewHouseholdScreen {...common} />;
@@ -154,6 +166,22 @@ export function HouseholdScreens({
             ({ accountId, isSelf }) => accountId === route.accountId && !isSelf,
           )
         : undefined;
+    const guest =
+      route.screen === 'person' && isManager
+        ? household.invited.find(({ accountId }) => accountId === route.accountId)
+        : undefined;
+    if (guest) {
+      return (
+        <InvitedScreen
+          {...inside}
+          key={guest.id}
+          invited={guest}
+          onReplaceKey={() => {
+            goTo(rotatePath(household.id), { replace: true });
+          }}
+        />
+      );
+    }
     if (member) {
       return (
         <MemberScreen

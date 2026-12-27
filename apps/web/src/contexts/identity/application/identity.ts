@@ -614,7 +614,9 @@ export function createIdentity(ports: IdentityPorts) {
     accountKey: AccountKey,
   ): Promise<Outcome> {
     if (outcome.view.screen !== 'open') return outcome;
-    return withHouseholds(outcome, accountId, await ports.household.open(accountId, accountKey));
+    const personal = outcome.view.account.vaults[0]?.id;
+    const keys = await ports.household.open(accountId, accountKey, personal);
+    return withHouseholds(outcome, accountId, keys);
   }
 
   /** 開いた共有の保管庫の鍵を端末に置き、画面に渡す */

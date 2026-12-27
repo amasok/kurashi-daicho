@@ -12,6 +12,7 @@ import type {
   Household,
   HouseholdState,
   KeyState,
+  KnownPerson,
   Notice,
 } from '../application/state.ts';
 
@@ -41,6 +42,10 @@ export const PROBLEMS: Record<HouseholdErrorCode, string> = {
   'key-missing': 'この保管庫の新しい鍵が、まだ届いていません。オーナーに伝えてください。',
   'key-went-back':
     '前に見たものより古い鍵が届いたので、使いませんでした。オーナーに伝えてください。',
+  'contact-missing':
+    'この人の鍵を、前に確かめたものと比べられません。「新しい人」を選んで、リンクで招いてください。',
+  'sender-unknown':
+    'だれからの招待かを確かめられないので、開けません。招いた人に、リンクで招き直してもらってください。',
   'member-unverified': '新しい鍵を渡せない人がいます。一緒に外してください。',
   'has-members': 'ほかの人がいるので、なくせません。先に、全員を外してください。',
   'not-empty':
@@ -59,6 +64,15 @@ export const JOIN_PROBLEMS: Record<HouseholdErrorCode, string> = {
   'already-in-household': 'もう入っている保管庫の招待です。',
   unverified:
     'この招待は使えません。中身が、サーバーの記録と合いません。招いた人に伝えて、新しいリンクを頼んでください。',
+};
+
+/** 届いた名前の招待を、開けないか受けられなかったときの文 */
+export const RECEIVED_PROBLEMS: Record<HouseholdErrorCode, string> = {
+  ...PROBLEMS,
+  'not-found': 'この招待は使えません。期限が切れたか、取り消されています。',
+  'already-in-household': 'もう入っている保管庫の招待です。',
+  unverified:
+    'この招待は使えません。中身が、前に確かめた人のものと合いません。招いた人に、会うか電話で確かめてください。',
 };
 
 /** 変えることができない理由。できるなら null */
@@ -96,6 +110,8 @@ export const ROLE_NAMES: Record<HouseholdRole, string> = {
   view: '見るだけ',
 };
 
+/** サーバーの見せる人が、オーナーの確かめた人の並びにいないとき */
+export const UNCONFIRMED = 'オーナーが確かめていません';
 export const UNKNOWN_NAME = '名前を開けない人';
 export const UNKNOWN_VAULT = '名前を開けない保管庫';
 /** 自分だけの保管庫の名前 */
@@ -121,6 +137,15 @@ export function vaultText({ keys, role, members, invites, needsNewKey }: Househo
   const owner = members.find((member) => member.role === 'manager');
   return `${owner ? `オーナー：${owner.name ?? UNKNOWN_NAME}` : 'オーナーはいません'}・${ROLE_NAMES[role]}`;
 }
+
+/** 同じ名前の人には、確かめた日を添える */
+export const personText = (
+  { accountId, name, confirmedAt }: KnownPerson,
+  people: readonly KnownPerson[],
+): string =>
+  people.some((other) => other.accountId !== accountId && other.name === name)
+    ? `${name}（${dateText(confirmedAt)}に確かめました）`
+    : name;
 
 /** 「あおいさんとはるかさん」 */
 export const namesText = (names: readonly (string | null)[]): string =>

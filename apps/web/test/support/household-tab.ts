@@ -36,9 +36,9 @@ export class Tab {
     this.email = email;
     this.households = server.households(browser, () => this.identity);
     this.identity = browser.tab(undefined, {
-      open: (accountId, accountKey) => {
+      open: (accountId, accountKey, personal) => {
         this.accountKeys.push(accountKey);
-        return this.households.openAlong(accountId, accountKey);
+        return this.households.openAlong(accountId, accountKey, personal);
       },
       change: (accountId, accountKey, change) => {
         this.accountKeys.push(accountKey);

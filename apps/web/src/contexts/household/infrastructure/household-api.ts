@@ -1,6 +1,9 @@
 import {
+  type AcceptDirectInviteRequest,
   type ApproveRequest,
+  type CancelDirectInviteRequest,
   type ChangeRoleRequest,
+  type CreateDirectInviteRequest,
   type CreateHouseholdRequest,
   type CreateSharedInviteRequest,
   keyPairResponseSchema,
@@ -22,6 +25,7 @@ import {
   type HouseholdErrorCode,
   type KeyedEvent,
   type NewEvent,
+  type NewRoster,
   type StoredHousehold,
   type StoredKeyPair,
   type StoredName,
@@ -71,6 +75,7 @@ interface Encoding {
 
 const SHARED = '/api/shared';
 const invitesOf = (vaultId: string) => `${SHARED}/${vaultId}/invites`;
+const directInvitesOf = (vaultId: string) => `${SHARED}/${vaultId}/direct-invites`;
 
 /** @param http 自分の API を呼ぶ。失敗は `householdError` で作った例外になる */
 export function householdApi(http: Http, { encode, decode }: Encoding): HouseholdApi {
@@ -81,6 +86,10 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
   const encodeVersioned = ({ version, content }: Versioned) => ({
     version,
     content: encode(content),
+  });
+  const encodeRoster = ({ version, content, seals }: NewRoster) => ({
+    ...encodeVersioned({ version, content }),
+    seals: seals.map(({ accountId, seal }) => ({ accountId, seal: encode(seal) })),
   });
   const encodeEvent = ({ id, content }: NewEvent) => ({ id, content: encode(content) });
   const encodeKeyed = (event: KeyedEvent) => ({
@@ -109,14 +118,27 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
       secret: decode(invite.secret),
       request: invite.request && opened(invite.request),
     })),
+    roster: found.roster && {
+      ...opened(found.roster),
+      seal: found.roster.seal === null ? null : decode(found.roster.seal),
+    },
   });
 
   return {
     async list() {
       const { data } = sharedResponseSchema.safeParse(await http.get(SHARED));
       if (!data) throw householdError('unexpected_response');
-      const { enabled, households, ended } = data;
-      return { enabled, households: households.map(toHousehold), ended };
+      const { enabled, households, received, contacts, ended } = data;
+      return {
+        enabled,
+        households: households.map(toHousehold),
+        received: received.map((invite) => ({
+          ...opened(invite),
+          keyWrap: decode(invite.keyWrap),
+        })),
+        contacts: contacts && opened(contacts),
+        ended,
+      };
     },
     async events(vaultId, since) {
       const query = since === 0 ? '' : `?since=${String(since)}`;
@@ -131,7 +153,7 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
       const { keyPair } = data;
       return keyPair && { publicKey: decode(keyPair.publicKey), wrap: decode(keyPair.wrap) };
     },
-    async create({ id, keyWrap, keyPair, name, memberName, notes }, authKey) {
+    async create({ id, keyWrap, keyPair, name, memberName, notes, roster }, authKey) {
       await http.post(SHARED, {
         authKey: encode(authKey),
         id,
@@ -140,14 +162,16 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
         name: encode(name),
         memberName: encode(memberName),
         notes: encode(notes),
+        roster: encodeRoster(roster),
       } satisfies CreateHouseholdRequest);
     },
-    async rewrap(vaultId, { keyVersion, keyWrap, notes }, authKey) {
+    async rewrap(vaultId, { keyVersion, keyWrap, notes, contacts }, authKey) {
       await http.put(`${SHARED}/${vaultId}/wrap`, {
         authKey: encode(authKey),
         keyVersion,
         keyWrap: encode(keyWrap),
         notes: { ...encodeVersioned(notes), term: notes.term },
+        ...(contacts && { contacts: encodeVersioned(contacts) }),
       } satisfies RewrapSharedRequest);
     },
     async invite(vaultId, { id, keyVersion, lookup, content, secret, role }, authKey) {
@@ -182,7 +206,7 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     async approve(
       vaultId,
       inviteId,
-      { keyVersion, request, keyWrap, memberName, notes, event },
+      { keyVersion, request, keyWrap, memberName, notes, event, roster, contacts },
       authKey,
     ) {
       await http.post(`${invitesOf(vaultId)}/${inviteId}/approve`, {
@@ -193,7 +217,35 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
         memberName: encodeVersioned(memberName),
         notes: encodeVersioned(notes),
         event: encodeEvent(event),
+        roster: encodeRoster(roster),
+        ...(contacts && { contacts: encodeVersioned(contacts) }),
       } satisfies ApproveRequest);
+    },
+    async inviteDirectly(vaultId, invite, authKey) {
+      const { id, accountId, keyVersion, role, content, keyWrap, notes, roster } = invite;
+      await http.post(directInvitesOf(vaultId), {
+        authKey: encode(authKey),
+        ...{ id, accountId, keyVersion, role },
+        content: encode(content),
+        keyWrap: encode(keyWrap),
+        notes: encodeVersioned(notes),
+        roster: encodeRoster(roster),
+      } satisfies CreateDirectInviteRequest);
+    },
+    async endDirectInvite(vaultId, id, replaceKey) {
+      await http.delete(`${directInvitesOf(vaultId)}/${id}`, {
+        ...(replaceKey && { replaceKey }),
+      } satisfies CancelDirectInviteRequest);
+    },
+    async acceptInvite(vaultId, id, { keyVersion, keyWrap, memberName, notes, event }, authKey) {
+      await http.post(`${directInvitesOf(vaultId)}/${id}/accept`, {
+        authKey: encode(authKey),
+        keyVersion,
+        keyWrap: encode(keyWrap),
+        memberName: encodeVersioned(memberName),
+        notes: encodeVersioned(notes),
+        event: encodeEvent(event),
+      } satisfies AcceptDirectInviteRequest);
     },
     async remove(vaultId, removal, authKey) {
       await http.post(`${SHARED}/${vaultId}/remove`, {
@@ -214,6 +266,7 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
           accountId,
           event: encodeEvent(event),
         })),
+        roster: encodeRoster(removal.roster),
       } satisfies RemoveMembersRequest);
     },
     async leave(vaultId, event) {

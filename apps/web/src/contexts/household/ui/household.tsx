@@ -1,8 +1,4 @@
-import {
-  canInHousehold,
-  MAX_HOUSEHOLD_INVITES,
-  MAX_HOUSEHOLD_MEMBERS,
-} from '@torisetsu/domain/household';
+import { canInHousehold, MAX_HOUSEHOLD_MEMBERS } from '@torisetsu/domain/household';
 import { type ReactNode, useEffect } from 'react';
 import type { Households } from '../application/household.ts';
 import type {
@@ -24,25 +20,30 @@ import {
   PERSONAL_NAME,
   ROLE_NAMES,
   timeText,
+  UNCONFIRMED,
   UNKNOWN_NAME,
   vaultTitle,
   viewOnlyText,
 } from './messages.ts';
-import { memberPath, namesPath, rotatePath, vaultPath } from './navigation.ts';
+import { memberPath, namesPath, receivedPath, rotatePath, vaultPath } from './navigation.ts';
 import { BackBar, ConfirmButton, Heading, Icon, ProblemText } from './parts.tsx';
 
 /** できたことの文 */
-function doneText({ kind, removed }: NonNullable<HouseholdState['done']>): string {
+function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string {
   switch (kind) {
     case 'create':
       return '保管庫を作りました。「人を招く」から、ほかの人を招けます。';
     case 'approve':
       return '参加を認めました。';
+    case 'invite-by-name':
+      return `${namesText(people)}を招きました。本人が受けると見えます。`;
+    case 'accept':
+      return '参加しました。';
     case 'raise':
       return 'できることを変えました。';
     case 'rotate':
-      return removed.length > 0
-        ? `${namesText(removed)}を外しました。鍵も新しくしました。`
+      return people.length > 0
+        ? `${namesText(people)}を外しました。鍵も新しくしました。`
         : '鍵を新しくしました。';
     default:
       return '';
@@ -101,9 +102,11 @@ export function HouseholdBar({
   const waiting = households.find(({ keys }) => keys === 'checking');
   const doubted = households.find(({ keys }) => !SETTLED.includes(keys));
   const stale = households.find(({ role, needsNewKey }) => role === 'manager' && needsNewKey);
+  const received = typeof list === 'object' ? list.received[0] : undefined;
   const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
   // 鍵がおかしいままの保管庫があっても、期限のある申し込みを隠さない
-  const shown = locked ?? checked ?? asked ?? stale ?? doubted ?? waiting;
+  const urgent = locked ?? checked ?? asked;
+  const shown = urgent ?? stale ?? doubted ?? waiting;
   const text = locked
     ? '共有の保管庫の鍵を開くと、中のものが見えます'
     : checked
@@ -115,6 +118,16 @@ export function HouseholdBar({
           : doubted
             ? `${vaultTitle(doubted)}の鍵を確かめられません`
             : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
+  if (!hidden && !urgent && received) {
+    return (
+      <div role="status">
+        <div className="connection">
+          <p>招待が届いています</p>
+          {action(receivedPath(received.household), '見る')}
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="status">
       {!hidden && shown && (
@@ -189,7 +202,7 @@ export function HouseholdScreen({
 }) {
   const { households, state, blocked, busy, onBack, onSubmit } = props;
   const { done, problem, notices } = state;
-  const { id, keys, members, invites, role, needsNewKey } = household;
+  const { id, keys, members, invites, invited, role, needsNewKey } = household;
   const isOwner = role === 'manager';
   const owner = ownerText(household);
   useEffect(() => {
@@ -247,7 +260,7 @@ export function HouseholdScreen({
             <p>
               <strong>{leftText(household)}鍵を入れ替えてください。</strong>
               <br />
-              入れ替えると、抜けた人は、これから入れるものを開けません。それまでも、いつもどおり使えます。
+              入れ替えると、もう入っていない人は、これから入れるものを開けません。それまでも、いつもどおり使えます。
             </p>
             <button
               type="button"
@@ -317,6 +330,23 @@ export function HouseholdScreen({
                   )}
                 </li>
               ))}
+              {invited.map((guest) => (
+                <li key={guest.id}>
+                  <button
+                    type="button"
+                    className="row-open"
+                    onClick={() => {
+                      onOpen(memberPath(id, guest.accountId));
+                    }}
+                  >
+                    <div>
+                      <strong>{guest.name ?? UNKNOWN_NAME}</strong>
+                      <span>招待中。本人が受けると見えます</span>
+                    </div>
+                    <Icon name="forward" size={20} />
+                  </button>
+                </li>
+              ))}
             </ul>
           </section>
         )}
@@ -358,6 +388,7 @@ function MemberText({ member, members }: { member: Member; members: readonly Mem
         {ROLE_NAMES[member.role]}
         {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
       </span>
+      {member.isUnconfirmed && <span className="problem">{UNCONFIRMED}</span>}
     </div>
   );
 }
@@ -509,7 +540,7 @@ function Notices({
 }
 
 function InviteButton({
-  household: { members, invites, keys },
+  household: { members, invited, keys },
   disabled,
   onInvite,
 }: {
@@ -518,16 +549,11 @@ function InviteButton({
   onInvite: () => void;
 }) {
   if (keys !== 'open') return null;
-  if (members.length >= MAX_HOUSEHOLD_MEMBERS) {
-    return (
-      <p className="text">1 つの保管庫は {MAX_HOUSEHOLD_MEMBERS} 人までなので、もう招けません。</p>
-    );
-  }
-  if (invites.length >= MAX_HOUSEHOLD_INVITES) {
+  if (members.length + invited.length >= MAX_HOUSEHOLD_MEMBERS) {
     return (
       <p className="text">
-        招待は、同時に {MAX_HOUSEHOLD_INVITES}{' '}
-        つまでです。新しく招くには、使わない招待を取り消してください。
+        1 つの保管庫は{invited.length > 0 && '、招待中の人も入れて'} {MAX_HOUSEHOLD_MEMBERS}{' '}
+        人までなので、もう招けません。
       </p>
     );
   }

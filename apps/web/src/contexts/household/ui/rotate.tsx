@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Household, Member } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { dateText, namesText, ROLE_NAMES, UNKNOWN_NAME } from './messages.ts';
+import { dateText, namesText, ROLE_NAMES, UNCONFIRMED, UNKNOWN_NAME } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 
 const CHOICES = { keep: '残す', remove: '外す' } as const;
@@ -51,7 +51,7 @@ export function RotateScreen({
           needsNewKey && (
             <p className="note">
               {left.length > 0 && `${namesText(left)}が抜けました。`}
-              抜けた人が新しいものを見られないように、鍵を入れ替えます。
+              もう入っていない人が新しいものを見られないように、鍵を入れ替えます。
             </p>
           )
         )}
@@ -119,7 +119,7 @@ export function RotateScreen({
 }
 
 function PersonChoice({
-  member: { accountId, name, role, joinedAt, wasRemoved },
+  member: { accountId, name, role, joinedAt, wasRemoved, isUnconfirmed },
   choice,
   missing,
   unverified,
@@ -139,6 +139,7 @@ function PersonChoice({
           {ROLE_NAMES[role]}・{dateText(joinedAt)}に参加
         </span>
         {wasRemoved && <span className="problem">前に外しました</span>}
+        {isUnconfirmed && !unverified && <span className="problem">{UNCONFIRMED}</span>}
         {unverified && (
           <span className="problem">
             本人かどうかを確かめられないので、新しい鍵を渡せません。一緒に外してください
