@@ -377,9 +377,14 @@ test('重なりを選ぶ画面でも隠し、押したときだけ見せる。�
   await expect(page.locator('.option strong')).toHaveText(['•••円', '•••円']);
   await hidesAll(page, '734519', '862947');
   await look(page, '20-overlap-hidden');
+  // 見る前は、押しても選んだことにならない
+  await expect(button(page, 'これを残す')).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('radio').first().press('Enter');
+  await expect(page.locator('.option strong')).toHaveText(['•••円', '•••円']);
   await button(page, '選ぶ間だけ金額を見る').click();
   await expect(page.locator('.option strong')).toHaveText(['734,519円', '862,947円']);
   await expect(button(page, '選ぶ間だけ金額を見る')).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: '734,519円' })).toBeFocused();
   await look(page, '21-overlap-shown');
   await page.getByRole('radio', { name: '862,947円' }).check();
   await pressReady(page, 'これを残す');

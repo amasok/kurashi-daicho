@@ -7,7 +7,8 @@ import {
   type Side,
   uncheckedItems,
 } from '@torisetsu/domain/library';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Chosen } from '../application/editor.ts';
 import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
 import { useAmountsHidden } from './amount.tsx';
@@ -110,11 +111,15 @@ export function OverlapPicker({
   const [revealed, setRevealed] = useState(false);
   const hidesAmounts = useAmountsHidden() && !revealed;
   const name = useId();
+  const form = useRef<HTMLFormElement>(null);
   const conflict = conflicts[index];
   if (!conflict) return null;
   const agent = agentOf(conflict, theirs);
+  /** どちらも同じ「•••円」に見えるので、見るまで選ばせない */
+  const isUnseen = hidesAmounts && showsAmount(conflict);
 
   const submit = () => {
+    if (isUnseen) return;
     const chosen = { ...choices, [conflict.key]: side };
     const removes = conflict.item === 'deletion' && conflict.deletedBy === side;
     if (!removes && index + 1 < conflicts.length) {
@@ -146,6 +151,7 @@ export function OverlapPicker({
         </Heading>
         <p className="text">{reasonOf(conflict, origin, agent)}</p>
         <form
+          ref={form}
           className="stack grow"
           onSubmit={(event) => {
             event.preventDefault();
@@ -197,16 +203,23 @@ export function OverlapPicker({
               );
             })}
           </fieldset>
-          {hidesAmounts && showsAmount(conflict) && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                setRevealed(true);
-              }}
-            >
-              選ぶ間だけ金額を見る
-            </button>
+          {isUnseen && (
+            <>
+              <p className="aside">金額を隠しています。見てから、残すほうを選んでください。</p>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  // このボタンは消えるので、フォーカスを選ぶ所へ移す。先に見せて、金額を読み上げさせる
+                  flushSync(() => {
+                    setRevealed(true);
+                  });
+                  form.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+                }}
+              >
+                選ぶ間だけ金額を見る
+              </button>
+            </>
           )}
           <div className="stack push-down">
             <ProblemText problem={problem} text={problemTextFor(mine)} />
@@ -215,7 +228,7 @@ export function OverlapPicker({
                 {conflicts.length} つのうち {index + 1} つ目
               </p>
             )}
-            <button type="submit" className="button button-main" aria-disabled={busy}>
+            <button type="submit" className="button button-main" aria-disabled={busy || isUnseen}>
               これを残す
             </button>
           </div>

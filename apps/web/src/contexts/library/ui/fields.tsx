@@ -52,14 +52,19 @@ export function AmountField({
   ...props
 }: FieldProps & { required?: boolean }) {
   const hidden = useAmountsHidden();
-  const [touched, setTouched] = useState(false);
-  const masked = hidden && !touched && value !== '';
-  /** 隠していた欄。中身が替わると選んだ所が消えるので、打てば置き換わるように、全体を選び直す */
-  const unmasking = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+  /** 隠している間に触れた。離れても、直したものを確かめられるように見せておく */
+  const [revealed, setRevealed] = useState(false);
+  const masked = hidden && !focused && !revealed && value !== '';
+  const input = useRef<HTMLInputElement>(null);
+  /** 隠した欄を、押して開いているところ */
+  const pressing = useRef(false);
+  /** 隠した欄に入ったところ。中身が替わると選んだ所が消えるので、打てば置き換わるように、全体を選び直す */
+  const unmasking = useRef(false);
   useLayoutEffect(() => {
-    unmasking.current?.select();
-    unmasking.current = null;
-  }, [touched]);
+    if (unmasking.current) input.current?.select();
+    unmasking.current = false;
+  }, [masked]);
   return (
     <Field
       {...props}
@@ -67,9 +72,22 @@ export function AmountField({
       inputMode="numeric"
       value={masked ? HIDDEN_AMOUNT : value}
       hint={masked ? `${hint ?? ''}隠しています。欄に触れると見えます。` : hint}
-      onFocus={({ currentTarget }) => {
-        if (masked) unmasking.current = currentTarget;
-        setTouched(true);
+      ref={input}
+      onPointerDown={() => {
+        pressing.current = masked;
+      }}
+      onMouseUp={(event) => {
+        // Safari は、指やボタンを離したときに、選んだ所を消す
+        if (pressing.current) event.preventDefault();
+        pressing.current = false;
+      }}
+      onFocus={() => {
+        unmasking.current = masked;
+        setFocused(true);
+        if (hidden) setRevealed(true);
+      }}
+      onBlur={() => {
+        setFocused(false);
       }}
       onChange={(entered) => {
         // 隠した印に打ち足したものを、金額として受け取らない
@@ -89,7 +107,18 @@ export function Field({
 }: FieldProps &
   Pick<
     React.ComponentProps<'input'>,
-    'type' | 'inputMode' | 'maxLength' | 'placeholder' | 'required' | 'min' | 'max' | 'onFocus'
+    | 'type'
+    | 'inputMode'
+    | 'maxLength'
+    | 'placeholder'
+    | 'required'
+    | 'min'
+    | 'max'
+    | 'ref'
+    | 'onFocus'
+    | 'onBlur'
+    | 'onPointerDown'
+    | 'onMouseUp'
   >) {
   const id = useId();
   return (

@@ -1,6 +1,12 @@
 import { type CalendarDate, oneLine, toYen } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo } from 'react';
-import { type ChangeRow, type ListItem, listMoney, type PayingRow } from '../application/lists.ts';
+import {
+  type ChangeRow,
+  hasMoney,
+  type ListItem,
+  listMoney,
+  type PayingRow,
+} from '../application/lists.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { VaultFilter } from './filters.tsx';
@@ -48,20 +54,23 @@ export function MoneyPane({
           library.prefer({ shownVault });
         }}
       />
-      <dl className="totals">
-        <div>
-          <dt>毎月あたり</dt>
-          <dd>
-            <Amount value={monthly} />
-          </dd>
-        </div>
-        <div>
-          <dt>1 年あたり</dt>
-          <dd>
-            <Amount value={yearly} />
-          </dd>
-        </div>
-      </dl>
+      {/* 受け取り終わるまでは、途中の額を合計として見せない */}
+      {state.complete && (
+        <dl className="totals">
+          <div>
+            <dt>毎月あたり</dt>
+            <dd>
+              <Amount value={monthly} />
+            </dd>
+          </div>
+          <div>
+            <dt>1 年あたり</dt>
+            <dd>
+              <Amount value={yearly} />
+            </dd>
+          </div>
+        </dl>
+      )}
       <div className="list">
         <section aria-label="払っているもの">
           <h2>払っているもの</h2>
@@ -76,7 +85,9 @@ export function MoneyPane({
               <p className="aside">
                 {shownVaultOf(state)
                   ? 'この保管庫には、いま払っているものがありません。'
-                  : 'まだありません。契約を登録すると、合計が出ます。'}
+                  : hasMoney(state.entries)
+                    ? 'いま払っているものはありません。'
+                    : 'まだありません。契約を登録すると、合計が出ます。'}
               </p>
             )
           )}

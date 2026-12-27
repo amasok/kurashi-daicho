@@ -345,6 +345,7 @@ test('エージェントが入れた記録と、金額のある更新の記録�
   await page.getByRole('link', { name: '残すほうを選ぶ' }).click();
   await expect(button(page, '選ぶ間だけ金額を見る')).toBeVisible();
   await hidesAll(page, '734519', '862947', '534217');
+  await button(page, '選ぶ間だけ金額を見る').click();
   await page.locator('.option input').last().check();
   await pressReady(page, 'これを残す');
   await expect(page.locator('.payment .figures')).toContainText('毎月 •••円');
