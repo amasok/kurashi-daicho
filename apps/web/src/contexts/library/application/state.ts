@@ -68,6 +68,13 @@ export interface VaultChoice {
   readonly isPersonal: boolean;
 }
 
+/** はじめに選んでおく保管庫。自分だけの保管庫を開けなければ、選んでもらう */
+export const defaultVault = (
+  vaults: readonly VaultChoice[],
+  lastVault: string | null,
+): VaultChoice | null =>
+  vaults.find(({ id }) => id === lastVault) ?? vaults.find(({ isPersonal }) => isPersonal) ?? null;
+
 export interface LibraryState {
   /**
    * - `closed`: アカウントが開いていない

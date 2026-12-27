@@ -1,5 +1,5 @@
-import { MAX_NOTE_LENGTH, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
-import { type ReactNode, type SubmitEvent, useId, useRef, useState } from 'react';
+import { isEqual, MAX_NOTE_LENGTH, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
+import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { WriteProblem } from '../application/state.ts';
 import { FIRST_DAY, LAST_DAY } from './messages.ts';
@@ -290,12 +290,32 @@ export function EntryScreen({
   );
 }
 
+/**
+ * 直し始めたときのもの。ほかで変わったら `isMoved` にする。自分の保存で変わったときは、知らせない
+ * @param found いまのもの。なくなれば undefined
+ */
+export function useStart(found: object | undefined) {
+  const [start, setStart] = useState(found);
+  const [saving, setSaving] = useState(false);
+  if (!start && found) setStart(found);
+  return {
+    isMoved: !saving && found !== undefined && start !== undefined && !isEqual(found, start),
+    saveBy: async (save: () => Promise<WriteProblem | null>): Promise<WriteProblem | null> => {
+      setSaving(true);
+      const problem = await save();
+      if (problem) setSaving(false);
+      return problem;
+    },
+  };
+}
+
 /** 詳細の中で開く、小さな入力の枠 */
 export function EntryPanel({
   label,
   form: { form, busy, problems },
   disabled,
   answer,
+  intro,
   onClose,
   children,
 }: {
@@ -303,11 +323,20 @@ export function EntryPanel({
   form: EntryForm;
   disabled: boolean;
   answer: string;
+  /** はじめの文。押したボタンは消えるので、開いたらフォーカスをここへ移す */
+  intro: ReactNode;
   onClose: () => void;
   children: ReactNode;
 }) {
+  const first = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
   return (
     <form {...form} className="entry-panel" aria-label={label}>
+      <p ref={first} tabIndex={-1}>
+        {intro}
+      </p>
       {children}
       {problems}
       <div className="button-pair">

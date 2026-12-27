@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type CalendarDate,
   type Conflict,
+  currentPrice,
   type Deadline,
   type HistoryEntry,
   type Kind,
@@ -30,6 +31,7 @@ import {
   type ProductInput,
   toInput,
 } from '../src/contexts/library/application/product-input.ts';
+import { defaultVault } from '../src/contexts/library/application/state.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import { daysLeftText, sideText } from '../src/contexts/library/ui/messages.ts';
 import { FakeDevice, FakeLibraryServer, flush, newAccount, only } from './support/library.ts';
@@ -37,6 +39,8 @@ import { jpeg } from './support/photos.ts';
 
 const day = (text: string) => text as CalendarDate;
 const TODAY = day('2026-12-27');
+/** 一緒に払う支払いのない更新 */
+const UNLINKED = { linked: undefined, today: TODAY };
 const uuid = (digit: number) => `${String(digit).repeat(8)}-1111-4111-8111-111111111111`;
 
 const entered = (kind: Kind, part: Partial<ProductInput> = {}, first = {}): ProductInput => {
@@ -194,22 +198,24 @@ describe('端末の記録を 1 つずつ変える', () => {
   it('更新すると、次の日付と記録が残り、同じものを 2 回押しても 1 回だけ進む', async () => {
     const id = await saved('car', { dueOn: '2027-01-10' });
     const seen = deadline();
-    expect(await library.entries.renew(id, seen, renewal(uuid(1), seen))).toBeNull();
-    expect(await library.entries.renew(id, seen, renewal(uuid(2), seen))).toBe('changed');
+    expect(await library.entries.renew(id, seen, renewal(uuid(1), seen), UNLINKED)).toBeNull();
+    expect(await library.entries.renew(id, seen, renewal(uuid(2), seen), UNLINKED)).toBe('changed');
     expect(only(library).product).toMatchObject({
       deadlines: [{ dueOn: '2029-01-10', months: 24 }],
       history: [{ id: uuid(1), previousDueOn: '2027-01-10' }],
     });
-    expect(await library.entries.renew(id, deadline(), renewal(uuid(3), seen, '2028-01-10'))).toBe(
-      'not-later',
-    );
+    expect(
+      await library.entries.renew(id, deadline(), renewal(uuid(3), seen, '2028-01-10'), UNLINKED),
+    ).toBe('not-later');
   });
 
   it('オフラインの更新は端末に残り、つながると送られる', async () => {
     const id = await saved('car', { dueOn: '2027-01-10' });
     const before = server.sent.length;
     server.offline = true;
-    expect(await library.entries.renew(id, deadline(), renewal(uuid(1), deadline()))).toBeNull();
+    expect(
+      await library.entries.renew(id, deadline(), renewal(uuid(1), deadline()), UNLINKED),
+    ).toBeNull();
     await flush(library);
     expect(only(library).waiting).toMatchObject({ step: 'send' });
     server.offline = false;
@@ -232,7 +238,7 @@ describe('端末の記録を 1 つずつ変える', () => {
       paymentId: uuid(4),
       every: 1,
     };
-    expect(await library.entries.renew(id, seen, full)).toBeNull();
+    expect(await library.entries.renew(id, seen, full, UNLINKED)).toBeNull();
     const [entry] = only(library).product.history ?? [];
     expect(Object.keys(entry ?? {}).sort()).toEqual(['deadlineId', 'id', 'on', 'previousDueOn']);
     const written = { ...(entry as HistoryEntry), note: '番号' };
@@ -250,6 +256,46 @@ describe('端末の記録を 1 つずつ変える', () => {
       'invalid',
     );
     expect(server.files.size).toBe(0);
+  });
+
+  it('見せていた金額が変わっていたら、更新で前の金額に戻さない', async () => {
+    const id = await saved('car', { dueOn: '2027-01-10' });
+    const seen = deadline();
+    const payment = { id: uuid(4), name: '保険料', deadlineId: seen.id };
+    const price = (digit: number, amount: number, on: string) => ({
+      ...{ id: uuid(digit), on: day(on), paymentId: uuid(4), amount, every: 12 },
+    });
+    await library.entries.addPayment(id, payment, price(5, 980, '2026-01-01'));
+    const linked = renewalPayment(only(library).product, seen.id, TODAY);
+    const paid = { ...renewal(uuid(1), seen), paymentId: uuid(4), amount: 980, every: 12 };
+    await library.entries.addPrice(id, payment, price(6, 1200, TODAY));
+    expect(await library.entries.renew(id, seen, paid, { linked, today: TODAY })).toBe('changed');
+    expect(currentPrice(only(library).product, uuid(4), TODAY)?.amount).toBe(1200);
+    const now = renewalPayment(only(library).product, seen.id, TODAY);
+    const right = { ...paid, amount: 1200 };
+    expect(await library.entries.renew(id, seen, right, { linked: now, today: TODAY })).toBeNull();
+  });
+
+  it('壊れた文字は断り、記録を読めなくしない', async () => {
+    const id = await saved('car');
+    const broken = { id: uuid(1), name: 'a\uD800', action: 'renew', dueOn: day('2027-01-10') };
+    expect(await library.entries.addDeadline(id, broken)).toBe('invalid');
+    expect(only(library).product).not.toHaveProperty('deadlines');
+  });
+
+  it('「人」の記録の日付を直しても、前から入っているメモと金額は消えない', async () => {
+    const id = await saved('person', { dueOn: '2027-01-10' });
+    const old = {
+      ...{ id: uuid(1), on: day('2026-01-10'), deadlineId: deadline().id },
+      ...{ note: 'ま'.repeat(300), amount: 100 },
+    };
+    const { product } = only(library);
+    await server.write(hanako, id, 2, JSON.stringify({ ...product, history: [old] }));
+    await library.sync();
+    await flush(library);
+    const made = toHistory(old, { ...historyInput(old), on: '2026-01-11' });
+    expect(await library.entries.editHistory(id, old, made as HistoryEntry)).toBeNull();
+    expect(only(library).product.history).toEqual([{ ...old, on: '2026-01-11' }]);
   });
 
   it('支払いは、はじめの金額と一緒に足し、消すと金額の記録も消える', async () => {
@@ -286,7 +332,9 @@ describe('端末の記録を 1 つずつ変える', () => {
     await library.sync();
     await flush(library);
     const seen = deadline();
-    expect(await library.entries.renew(id, seen, renewal(uuid(1), seen))).toBe('too-many-history');
+    expect(await library.entries.renew(id, seen, renewal(uuid(1), seen), UNLINKED)).toBe(
+      'too-many-history',
+    );
     expect(deadline()).toEqual(seen);
   });
 });
@@ -317,6 +365,17 @@ it('重なりの両側が別々の消したものを指していたら、見分�
   // もう片方に残っていれば、その名前を出す
   const other = { payments: [{ id: 'a', name: '月額' }] };
   expect(sideText(conflict, 'mine', {}, other)).toContain('月額');
+});
+
+it('自分だけの保管庫を開けないときは、共有の保管庫を黙って選ばない', () => {
+  const [mine, shared] = [
+    { id: 'mine', isPersonal: true },
+    { id: 'shared', isPersonal: false },
+  ];
+  expect(defaultVault([mine, shared], null)).toBe(mine);
+  expect(defaultVault([mine, shared], 'shared')).toBe(shared);
+  expect(defaultVault([mine], 'shared')).toBe(mine);
+  expect(defaultVault([shared], null)).toBeNull();
 });
 
 it('残りの日数を、近いものは日で、遠いものは月と年で出す', () => {

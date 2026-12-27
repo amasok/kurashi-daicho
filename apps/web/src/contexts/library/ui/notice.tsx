@@ -5,6 +5,7 @@ import {
   NOTICE_CHOICES,
   NOTICE_WHEN_CHOSEN,
   noticeDaysOf,
+  oneLine,
   type Warranty,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
@@ -97,10 +98,11 @@ export function NoticePanel({
   });
   return (
     <EntryPanel
-      label={`${deadline.name}のお知らせ`}
+      label={`${oneLine(deadline.name)}のお知らせ`}
       form={form}
       disabled={disabled}
       answer="保存する"
+      intro={`「${oneLine(deadline.name)}」を、いつ知らせるかを選びます。`}
       onClose={onClose}
     >
       <NoticeChoice days={days} onChange={setDays} />

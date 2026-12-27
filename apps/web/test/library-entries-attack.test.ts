@@ -14,6 +14,7 @@ import {
 } from '@torisetsu/domain/library';
 import {
   blankDeadline,
+  renewalPayment,
   toDeadline,
   toHistory,
   toPayment,
@@ -31,6 +32,8 @@ import { FakeDevice, FakeLibraryServer, flush, newAccount, only } from './suppor
 
 const day = (text: string) => text as CalendarDate;
 const TODAY = day('2026-12-27');
+/** 一緒に払う支払いのない更新 */
+const UNLINKED = { linked: undefined, today: TODAY };
 
 const entered = (kind: Kind, part: Partial<ProductInput> = {}, first = {}): ProductInput => {
   const blank = newInput(kind, TODAY);
@@ -82,8 +85,8 @@ describe('同時に変える', () => {
     const tab = await device.open(hanako);
     const [seenHere, seenThere] = [deadline(), deadline(tab)];
     const results = await Promise.all([
-      library.entries.renew(id, seenHere, renewal(seenHere)),
-      tab.entries.renew(id, seenThere, renewal(seenThere)),
+      library.entries.renew(id, seenHere, renewal(seenHere), UNLINKED),
+      tab.entries.renew(id, seenThere, renewal(seenThere), UNLINKED),
     ]);
     expect(results.filter((result) => result === null)).toHaveLength(1);
     expect(results).toContain('changed');
@@ -99,9 +102,9 @@ describe('同時に変える', () => {
     const id = await saved('car', { dueOn: '2027-01-10' });
     const other = await secondDevice();
     server.offline = true;
-    expect(await library.entries.renew(id, deadline(), renewal(deadline()))).toBeNull();
+    expect(await library.entries.renew(id, deadline(), renewal(deadline()), UNLINKED)).toBeNull();
     const later = renewal(deadline(other), '2029-01-10', day('2026-12-28'));
-    expect(await other.entries.renew(id, deadline(other), later)).toBeNull();
+    expect(await other.entries.renew(id, deadline(other), later, UNLINKED)).toBeNull();
     server.offline = false;
     await flush(library);
     await flush(other);
@@ -149,7 +152,7 @@ describe('同時に変える', () => {
     expect(await other.remove(only(other))).toBeNull();
     await flush(other);
     await flush(library);
-    expect(await library.entries.renew(id, seen, renewal(seen))).toBe('changed');
+    expect(await library.entries.renew(id, seen, renewal(seen), UNLINKED)).toBe('changed');
     await flush(library);
     expect(product(await secondDevice()).deletedAt).toBeDefined();
   });
@@ -166,8 +169,10 @@ describe('オフラインと、失った応答', () => {
         on: TODAY,
       }) as HistoryEntry;
     const { entries } = library;
-    expect(await entries.renew(id, deadline(), renewal(deadline()))).toBeNull();
-    expect(await entries.renew(id, deadline(), renewal(deadline(), '2031-01-10'))).toBeNull();
+    expect(await entries.renew(id, deadline(), renewal(deadline()), UNLINKED)).toBeNull();
+    expect(
+      await entries.renew(id, deadline(), renewal(deadline(), '2031-01-10'), UNLINKED),
+    ).toBeNull();
     expect(await entries.addPayment(id, payment, price('100'))).toBeNull();
     expect(await entries.addPrice(id, payment, price('200'))).toBeNull();
     expect(await entries.setNotice(id, 'deadline', deadline(), [])).toBeNull();
@@ -328,8 +333,9 @@ it('知らない項目・動き・種類は、どの操作でも消えない', a
   );
   expect(await entries.editDeadline(id, unknownAction, renamed as Deadline)).toBeNull();
   expect(await entries.setNotice(id, 'deadline', get(d2), [7])).toBeNull();
-  expect(await entries.renew(id, get(d2), renewal(get(d2)))).toBe('changed');
-  expect(await entries.renew(id, get(d1), renewal(get(d1)))).toBeNull();
+  expect(await entries.renew(id, get(d2), renewal(get(d2)), UNLINKED)).toBe('changed');
+  const linked = { linked: renewalPayment(product(), d1, TODAY), today: TODAY };
+  expect(await entries.renew(id, get(d1), renewal(get(d1)), linked)).toBeNull();
   const [payment] = product().payments ?? [];
   const stopped = toPayment(p1, { name: '保険', deadlineId: d1, stoppedOn: '2027-12-01' });
   expect(await entries.editPayment(id, payment as never, stopped as never)).toBeNull();

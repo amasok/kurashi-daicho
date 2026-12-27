@@ -65,11 +65,13 @@ export function monthsOf(
 }
 
 /** 決まりに合わない、はじめの欄 */
+/** @param before 直す前の名前。前から入っている長いものは、断らずに残す */
 export function deadlineMistake(
   input: DeadlineInput,
   kind: Kind,
+  before?: string,
 ): 'name' | 'dueOn' | 'months' | null {
-  if (!isName(input.name)) return 'name';
+  if (!isName(input.name, before)) return 'name';
   if (!parseCalendarDate(input.dueOn)) return 'dueOn';
   // 長さがなければ、次へ進められない
   return input.action === 'auto' && monthsOf(input, kind) === undefined ? 'months' : null;
@@ -87,7 +89,7 @@ export function toDeadline(
 ): Deadline | null {
   const kind = kindOf(product);
   const entered = parseCalendarDate(input.dueOn);
-  if (deadlineMistake(input, kind) !== null || !entered) return null;
+  if (deadlineMistake(input, kind, seen?.name) !== null || !entered) return null;
   const months = monthsOf(input, kind);
   const before = seen && deadlineInput(seen, today);
   const isUntouched = before?.action === input.action && before.months === input.months;
@@ -143,13 +145,17 @@ export const paymentInput = (payment?: Payment): PaymentInput => ({
   stoppedOn: payment?.stoppedOn ?? '',
 });
 
-export function paymentMistake({ name, stoppedOn }: PaymentInput): 'name' | 'stoppedOn' | null {
-  if (!isName(name)) return 'name';
+export function paymentMistake(
+  { name, stoppedOn }: PaymentInput,
+  before?: string,
+): 'name' | 'stoppedOn' | null {
+  if (!isName(name, before)) return 'name';
   return isDateOrBlank(stoppedOn) ? null : 'stoppedOn';
 }
 
-export function toPayment(id: string, input: PaymentInput): Payment | null {
-  if (paymentMistake(input) !== null) return null;
+/** @param before 直す前の名前 */
+export function toPayment(id: string, input: PaymentInput, before?: string): Payment | null {
+  if (paymentMistake(input, before) !== null) return null;
   const stoppedOn = parseCalendarDate(input.stoppedOn);
   return {
     id,
@@ -176,12 +182,17 @@ export function toPriceEntry(
     : null;
 }
 
+export interface LinkedPayment {
+  readonly payment: Payment;
+  readonly price: Price;
+}
+
 /** 更新と一緒に払うもの。いま払っている、はじめの 1 つ */
 export function renewalPayment(
   product: AnyProduct,
   deadlineId: string,
   today: CalendarDate,
-): { readonly payment: Payment; readonly price: Price } | undefined {
+): LinkedPayment | undefined {
   for (const payment of product.payments ?? []) {
     if (payment.deadlineId !== deadlineId) continue;
     if (payment.stoppedOn !== undefined && payment.stoppedOn <= today) continue;
@@ -201,14 +212,18 @@ export interface RenewalInput extends HistoryInput {
   readonly dueOn: string;
 }
 
-/** @param isPrice 金額だけの記録。金額を空にすると、何の記録でもなくなる */
+/** @param seen 直す前の記録。足すときは渡さない */
 export function historyMistake(
   { on, amount, note }: HistoryInput,
-  isPrice = false,
+  seen?: HistoryEntry,
 ): 'on' | 'amount' | 'note' | null {
   if (!parseCalendarDate(on)) return 'on';
+  // 金額だけの記録は、金額を空にすると、何の記録でもなくなる
+  const isPrice = seen !== undefined && isPriceOnly(seen);
   if ((isPrice || amount.trim() !== '') && parsePrice(amount) === undefined) return 'amount';
-  return note.trim().length > MAX_SHORT_NOTE_LENGTH ? 'note' : null;
+  // 前から入っている長いものは、断らずに残す
+  const isLong = note.trim().length > MAX_SHORT_NOTE_LENGTH && note.trim() !== seen?.note?.trim();
+  return isLong ? 'note' : null;
 }
 
 /** @param linked 続く支払いとして数えるなら、その支払いと周期 */
@@ -242,7 +257,7 @@ export const isPriceOnly = ({ deadlineId, paymentId }: HistoryEntry): boolean =>
 /** 日・金額・メモだけを直す。どの期限と支払いのものかは変えない */
 export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry | null {
   const on = parseCalendarDate(input.on);
-  if (!on || historyMistake(input, isPriceOnly(seen)) !== null) return null;
+  if (!on || historyMistake(input, seen) !== null) return null;
   const amount = parsePrice(input.amount);
   const note = input.note.trim();
   const { id, deadlineId, previousDueOn, paymentId, every } = seen;
@@ -259,5 +274,5 @@ export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry
   };
 }
 
-const isName = (text: string): boolean =>
-  text.trim() !== '' && text.trim().length <= MAX_TEXT_LENGTH;
+const isName = (text: string, before?: string): boolean =>
+  text.trim() !== '' && (text.trim().length <= MAX_TEXT_LENGTH || text.trim() === before?.trim());

@@ -2,9 +2,9 @@ import {
   type CalendarDate,
   type Deadline,
   type DeadlineAction,
-  isEqual,
   kindOf,
   noticeDaysOf,
+  oneLine,
   parseCalendarDate,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
@@ -18,7 +18,15 @@ import {
 } from '../application/entry-input.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import { DateField, EntryScreen, Radios, SelectField, TextField, useEntryForm } from './fields.tsx';
+import {
+  DateField,
+  EntryScreen,
+  Radios,
+  SelectField,
+  TextField,
+  useEntryForm,
+  useStart,
+} from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { monthsText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -53,17 +61,14 @@ export function DeadlineScreen(props: Props) {
   // 消した期限の画面は、先に消える。その外側で見ておく
   const shown = useShown();
   const found = entry?.product.deadlines?.find(({ id }) => id === deadlineId);
-  /** 直し始めたときのもの。ほかで変わったら、保存するときに断る */
-  const [start, setStart] = useState(found);
-  if (!start && found) setStart(found);
-  const isMoved = found !== undefined && start !== undefined && !isEqual(found, start);
+  const { isMoved, saveBy } = useStart(found);
   const back = () => {
     navigation.goBack(entry ? productPath(entry.id) : '/');
   };
   if (!entry || isDeleted(entry) || entry.locked !== null) {
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
-  if (deadlineId !== null && (!found || !start)) {
+  if (deadlineId !== null && !found) {
     return <NotFound text="この期限は見つかりません" onBack={back} />;
   }
   return (
@@ -74,6 +79,7 @@ export function DeadlineScreen(props: Props) {
       entry={entry}
       seen={found ?? null}
       isMoved={isMoved}
+      saveBy={saveBy}
       onBack={back}
       onDone={() => {
         if (shown()) back();
@@ -88,6 +94,7 @@ function DeadlineForm({
   entry: { id, product },
   seen,
   isMoved,
+  saveBy,
   today,
   onBack,
   onDone,
@@ -95,13 +102,16 @@ function DeadlineForm({
   entry: ProductEntry;
   seen: Deadline | null;
   isMoved: boolean;
+  saveBy: ReturnType<typeof useStart>['saveBy'];
   onBack: () => void;
   onDone: () => void;
 }) {
   const kind = kindOf(product);
+  // 開いている間に日付が変わっても、見せた日と比べる。元の日がずれるため
+  const [opened] = useState(today);
   const [newId] = useState(() => seen?.id ?? crypto.randomUUID());
   const [input, setInput] = useState<DeadlineInput>(() =>
-    seen ? deadlineInput(seen, today) : blankDeadline(kind),
+    seen ? deadlineInput(seen, opened) : blankDeadline(kind),
   );
   const set = (part: Partial<DeadlineInput>) => {
     setInput((before) => ({ ...before, ...part }));
@@ -114,16 +124,17 @@ function DeadlineForm({
     mistakes: MISTAKES,
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => deadlineMistake(input, kind),
-    save: async () => {
-      const deadline = toDeadline(newId, input, seen, { product, today });
-      if (!deadline) return 'invalid';
-      return finish(
-        seen
-          ? await library.entries.editDeadline(id, seen, deadline)
-          : await library.entries.addDeadline(id, deadline),
-      );
-    },
+    check: () => deadlineMistake(input, kind, seen?.name),
+    save: () =>
+      saveBy(async () => {
+        const deadline = toDeadline(newId, input, seen, { product, today: opened });
+        if (!deadline) return 'invalid';
+        return finish(
+          seen
+            ? await library.entries.editDeadline(id, seen, deadline)
+            : await library.entries.addDeadline(id, deadline),
+        );
+      }),
   });
   const { field } = form;
   const { action } = input;
@@ -148,7 +159,7 @@ function DeadlineForm({
         seen && (
           <Confirm
             label="この期限を消す"
-            question={`「${seen.name}」を消しますか。更新の記録は残ります。消した期限は、元に戻せません。`}
+            question={`「${oneLine(seen.name)}」を消しますか。更新の記録は残ります。消した期限は、元に戻せません。`}
             answer="消す"
             disabled={!writable}
             action={async () => finish(await library.entries.removeDeadline(id, seen))}

@@ -6,9 +6,10 @@ import {
   isPeriod,
   kindOf,
   MAX_SHORT_NOTE_LENGTH,
+  oneLine,
   parseCalendarDate,
 } from '@torisetsu/domain/library';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   historyMistake,
   type RenewalInput,
@@ -19,7 +20,7 @@ import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { AmountField, DateField, EntryPanel, TextField, useEntryForm } from './fields.tsx';
-import { dateText, monthsText, problemTextFor } from './messages.ts';
+import { dateText, everyText, monthsText, problemTextFor } from './messages.ts';
 
 const MISTAKES = {
   dueOn: '次の期限を入れてください。',
@@ -48,6 +49,8 @@ export function RenewPanel({
 }) {
   const months = isPeriod(deadline.months) ? deadline.months : undefined;
   const [historyId] = useState(() => crypto.randomUUID());
+  // 開いたときに見せたもの。変わったら、呼び出し側が key を替えて作り直す
+  const [opened] = useState(today);
   const [linked] = useState(() => renewalPayment(product, deadline.id, today));
   const [input, setInput] = useState<RenewalInput>(() => ({
     dueOn: months === undefined ? '' : addMonths(deadline.dueOn, months),
@@ -55,10 +58,6 @@ export function RenewPanel({
     amount: linked ? String(linked.price.amount) : '',
     note: '',
   }));
-  const heading = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
   const set = (part: Partial<RenewalInput>) => {
     setInput((before) => ({ ...before, ...part }));
   };
@@ -75,7 +74,7 @@ export function RenewPanel({
         linked && { paymentId: linked.payment.id, every: linked.price.every },
       );
       if (!renewal) return 'invalid';
-      const problem = await library.entries.renew(id, deadline, renewal);
+      const problem = await library.entries.renew(id, deadline, renewal, { linked, today: opened });
       if (!problem) onDone(renewal.dueOn);
       return problem;
     },
@@ -86,15 +85,13 @@ export function RenewPanel({
   const next = parseCalendarDate(input.dueOn);
   return (
     <EntryPanel
-      label={`${deadline.name}を更新した`}
+      label={`${oneLine(deadline.name)}を更新した`}
       form={form}
       disabled={disabled}
       answer="更新する"
+      intro={`いまの期限は ${dateText(deadline.dueOn)} です。`}
       onClose={onClose}
     >
-      <p ref={heading} tabIndex={-1}>
-        いまの期限は {dateText(deadline.dueOn)} です。
-      </p>
       <DateField
         {...field('dueOn')}
         label="次の期限"
@@ -113,8 +110,8 @@ export function RenewPanel({
       />
       {linked && (
         <p className="aside">
-          {linked.payment.name}は、いまの金額（
-          <Amount value={linked.price.amount} />
+          {oneLine(linked.payment.name)}は、いまの金額（
+          <Amount value={linked.price.amount} every={linked.price.every} />
           ）で記録します。変わっていれば、下を開いて直してください。
         </p>
       )}
@@ -138,7 +135,11 @@ export function RenewPanel({
           {takesAmount && (
             <AmountField
               {...field('amount')}
-              label="金額"
+              label={
+                linked
+                  ? `${oneLine(linked.payment.name)}の金額（${everyText(linked.price.every)}）`
+                  : '金額'
+              }
               hint="税込みの円で入れます。"
               value={input.amount}
               onChange={(amount) => {

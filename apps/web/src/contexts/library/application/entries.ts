@@ -1,12 +1,14 @@
 import {
   accepts,
   addEntry,
+  type CalendarDate,
   type Deadline,
   type HistoryEntry,
   isEqual,
   itemKey,
   itemValue,
   kindOf,
+  parseProduct,
   type Payment,
   type Product,
   removeDeadline,
@@ -18,6 +20,7 @@ import {
   replaceEntry,
   withNotice,
 } from '@torisetsu/domain/library';
+import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import type { WriteProblem } from './state.ts';
 
 type Item = 'deadline' | 'payment' | 'history' | 'warranty';
@@ -32,7 +35,7 @@ const isTaken = (product: Product, item: Item, id: string): boolean =>
 
 /** 期限・支払い・更新と金額の記録を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
-  amend,
+  amend: put,
   now,
 }: {
   /** いま端末にある記録を変えて、送信待ちに置く */
@@ -42,6 +45,14 @@ export function createEntries({
   ) => Result;
   readonly now: () => number;
 }) {
+  /** 読めない形になるものは、送る前に断る。送ると、どの端末でも記録ごと開けなくなる */
+  const amend: typeof put = (productId, decide) =>
+    put(productId, (product) => {
+      const decided = decide(product);
+      if (typeof decided === 'string') return decided;
+      return parseProduct(JSON.stringify(decided)).status === 'editable' ? decided : 'invalid';
+    });
+
   /** 見せていたものから変わっていなければ変える */
   const change = (
     productId: string,
@@ -78,9 +89,21 @@ export function createEntries({
         withNotice(product, { item, id: seen.id }, notice, now()),
       ),
 
-    /** 「更新した」。次の日付に替えて、記録を 1 つ足す */
-    renew: (productId: string, seen: Deadline, renewal: Renewal): Result =>
+    /**
+     * 「更新した」。次の日付に替えて、記録を 1 つ足す
+     * @param shown 見せていた、一緒に払う支払い。変わっていたら断る。前の金額で、値上げを打ち消すため
+     */
+    renew: (
+      productId: string,
+      seen: Deadline,
+      renewal: Renewal,
+      {
+        linked,
+        today,
+      }: { readonly linked: LinkedPayment | undefined; readonly today: CalendarDate },
+    ): Result =>
       change(productId, 'deadline', seen, (product) => {
+        if (!isEqual(renewalPayment(product, seen.id, today), linked)) return 'changed';
         if (isTaken(product, 'history', renewal.id)) return 'changed';
         const renewed = renewDeadline(product, withinKind(product, renewal), now());
         return renewed === 'not-renewable' ? 'changed' : renewed;
@@ -116,7 +139,7 @@ export function createEntries({
 
     editHistory: (productId: string, seen: HistoryEntry, entry: HistoryEntry): Result =>
       change(productId, 'history', seen, (product) =>
-        replaceEntry(product, 'history', withinKind(product, entry), now()),
+        replaceEntry(product, 'history', withinKind(product, entry, seen), now()),
       ),
 
     /** 「人」に、前の画面で入れたメモを消す */
@@ -130,14 +153,19 @@ export function createEntries({
   };
 }
 
-/** 「人」には、更新のメモも金額も入れない */
-function withinKind<T extends Partial<HistoryEntry>>(product: Product, entry: T): T {
+/** 「人」には、更新のメモも金額も入れない。前の画面で入ったものは、直しても残す */
+function withinKind<T extends Partial<HistoryEntry>>(
+  product: Product,
+  entry: T,
+  seen: Partial<HistoryEntry> = {},
+): T {
   const kind = kindOf(product);
   const refused = [
     ...(accepts(kind, 'note') ? [] : ['note']),
     ...(accepts(kind, 'payments') ? [] : ['amount', 'paymentId', 'every']),
   ];
-  return Object.fromEntries(
-    Object.entries(entry).filter(([name]) => !refused.includes(name)),
-  ) as unknown as T;
+  return Object.fromEntries([
+    ...Object.entries(entry).filter(([name]) => !refused.includes(name)),
+    ...Object.entries(seen).filter(([name]) => refused.includes(name)),
+  ]) as unknown as T;
 }

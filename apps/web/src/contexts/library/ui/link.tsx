@@ -1,5 +1,7 @@
 import {
+  accepts,
   type DocumentType,
+  kindOf,
   type LinkInput,
   linksOf,
   MAX_TEXT_LENGTH,
@@ -56,6 +58,28 @@ export function LinkScreen({
     if (!problem && shown()) back();
     return problem;
   };
+  const removal = (
+    <Confirm
+      label="このリンクを外す"
+      question={`「${oneLine(link.name)}」のリンクを外しますか。元の場所にある書類は消えません。外したリンクは「消したもの」に入らないので、また使うときは貼り直してください。`}
+      answer="外す"
+      disabled={!writable}
+      problemText={problemText}
+      action={async () => finish(await library.removeLink(id, link))}
+    />
+  );
+  if (!accepts(kindOf(product), 'links')) {
+    return (
+      <>
+        <BackBar title={<Heading>リンク</Heading>} onBack={back} />
+        <main className="column screen">
+          <p className="text written">{oneLine(link.name)}</p>
+          <p className="aside">「人」には、リンクを入れない決まりです。外すことだけができます。</p>
+          {removal}
+        </main>
+      </>
+    );
+  }
   const isMoved = start.type !== link.type || start.name !== link.name || start.url !== link.url;
   return (
     <LinkForm
@@ -72,14 +96,7 @@ export function LinkScreen({
           に変わっていました。保存すると、いまの入力に替わります。
         </p>
       )}
-      <Confirm
-        label="このリンクを外す"
-        question={`「${oneLine(link.name)}」のリンクを外しますか。元の場所にある書類は消えません。外したリンクは「消したもの」に入らないので、また使うときは貼り直してください。`}
-        answer="外す"
-        disabled={!writable}
-        problemText={problemText}
-        action={async () => finish(await library.removeLink(id, link))}
-      />
+      {removal}
     </LinkForm>
   );
 }

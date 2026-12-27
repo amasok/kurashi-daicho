@@ -25,6 +25,7 @@ import {
   type WarrantyInput,
 } from '../application/product-input.ts';
 import {
+  defaultVault,
   isDeleted,
   type Overlap,
   type ProductEntry,
@@ -65,6 +66,7 @@ import { Missing } from './product.tsx';
 const TERMS = [6, 12, 24, 36, 60, 120];
 
 const MISTAKES = {
+  vault: '入れる保管庫を選んでください。',
   name: '名前を入れてください。',
   amount: '金額は、「980」のように数字だけで入れてください。',
   dueOn: '日付を確かめてください。',
@@ -170,11 +172,15 @@ function Form({
   const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
   /** 登録は、名前だけで済む。直すときは、すべて見せる */
   const [detailed, setDetailed] = useState(!isNew);
-  const [chosenVault, setChosenVault] = useState<string | null>(null);
-  /** はじめは、最後に登録した保管庫。なければ、自分だけの保管庫 */
-  const vaultId =
-    [chosenVault, state.lastVault].find((vault) => state.vaults.some(({ id }) => id === vault)) ??
-    state.vaults[0]?.id;
+  /**
+   * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
+   * 見せたものと違う保管庫に入れないため
+   */
+  const [vault, setVault] = useState(() => defaultVault(state.vaults, state.lastVault));
+  if (vault === null) {
+    const first = defaultVault(state.vaults, state.lastVault);
+    if (first) setVault(first);
+  }
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
   const [overlap, setOverlap] = useState<Overlap | null>(null);
   const [gone, setGone] = useState(false);
@@ -212,11 +218,16 @@ function Form({
 
   const submit = () => {
     if (!writable || busy) return;
-    const found = findMistake(form.current, input);
+    const found =
+      findMistake(form.current, input) ??
+      (isNew && vault === null && state.vaults.length > 0 ? 'vault' : null);
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
       setMistake(found);
-      if (found !== null && !['name', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found)) {
+      if (
+        found !== null &&
+        !['name', 'vault', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found)
+      ) {
         setDetailed(true);
       }
     });
@@ -227,7 +238,7 @@ function Form({
     run(() => save());
   };
   const save = async (chosen?: Chosen): Promise<WriteProblem | null> => {
-    const result = await editor.save(input, chosen, isNew ? vaultId : undefined);
+    const result = await editor.save(input, chosen, isNew ? vault?.id : undefined);
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
@@ -291,7 +302,7 @@ function Form({
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
           {isNew && <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>}
-          {isNew && <VaultField vaults={state.vaults} chosen={vaultId} onChoose={setChosenVault} />}
+          {isNew && <VaultField vaults={state.vaults} chosen={vault} onChoose={setVault} />}
           {isContract && input.first && (
             <>
               <div className="field-pair">
@@ -528,26 +539,50 @@ function Form({
   );
 }
 
-/** 入れる保管庫。1 つしかなければ、選ばせずに、だれが見られるかだけを書く */
+const vaultName = ({ isPersonal }: VaultChoice): string => (isPersonal ? '自分だけ' : '家族と共有');
+
+/** 入れる保管庫。自分だけの 1 つしかなければ、選ばせずに、だれが見られるかだけを書く */
 function VaultField({
   vaults,
   chosen,
   onChoose,
 }: {
   vaults: readonly VaultChoice[];
-  chosen: string | undefined;
-  onChoose: (id: string) => void;
+  /** まだ決まっていなければ null */
+  chosen: VaultChoice | null;
+  onChoose: (vault: VaultChoice) => void;
 }) {
-  if (vaults.length < 2 || chosen === undefined) {
-    return <p className="aside">入れる保管庫：自分だけ（あなただけが見られます）</p>;
+  const isHere = vaults.some(({ id }) => id === chosen?.id);
+  // 開き直している間は、決めたものをそのまま書く。保管庫が開くまでは、自分だけの保管庫に入る
+  if (vaults.length === 0 || (vaults.length === 1 && isHere)) {
+    return (
+      <p className="aside">
+        入れる保管庫：
+        {!chosen || chosen.isPersonal ? '自分だけ（あなただけが見られます）' : vaultName(chosen)}
+      </p>
+    );
   }
   return (
-    <Radios
-      legend="入れる保管庫"
-      value={chosen}
-      options={vaults.map(({ id, isPersonal }) => [id, isPersonal ? '自分だけ' : '家族と共有'])}
-      onChange={onChoose}
-    />
+    <>
+      <Radios
+        legend="入れる保管庫"
+        value={isHere ? (chosen?.id ?? '') : ''}
+        options={vaults.map((vault) => [vault.id, vaultName(vault)])}
+        onChange={(id) => {
+          const vault = vaults.find((found) => found.id === id);
+          if (vault) onChoose(vault);
+        }}
+      />
+      {!isHere && chosen && (
+        <p role="alert" className="note">
+          選んでいた「{vaultName(chosen)}
+          」の保管庫を、いまは開けません。別の保管庫に入れるときは、選び直してください。
+        </p>
+      )}
+      {!vaults.some(({ isPersonal }) => isPersonal) && (
+        <p className="aside">自分だけの保管庫を、いまは開けません。</p>
+      )}
+    </>
   );
 }
 

@@ -18,6 +18,7 @@ import {
   type Warranty,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { renewalPayment } from '../application/entry-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
@@ -54,13 +55,17 @@ export function Deadlines(props: Props) {
     .map((deadline) => ({ ...deadline, dueOn: nextDueOn(deadline, today) }))
     .sort((a, b) => {
       const isOver = ({ action, dueOn }: ListedDeadline) => action === 'end' && dueOn < today;
-      return Number(isOver(a)) - Number(isOver(b)) || (a.dueOn < b.dueOn ? -1 : 1);
+      return (
+        Number(isOver(a)) - Number(isOver(b)) ||
+        a.dueOn.localeCompare(b.dueOn) ||
+        a.name.localeCompare(b.name, 'ja')
+      );
     });
   const isWaiting = product.warranties.length > 0 && product.purchasedOn === undefined;
   return (
     <section className="section" aria-label="期限">
       <SectionHead title="期限">
-        {!disabled && (
+        {!disabled && !isDisposed(entry) && (
           <navigation.Link to={deadlinePath(entry.id)} className="section-action">
             期限を足す
           </navigation.Link>
@@ -172,8 +177,8 @@ function DeadlineCard({
       )}
       {panel === 'renew' && 'dueOn' in seen && (
         <RenewPanel
-          // 開いている間に、ほかで更新されたら、新しい期限から計算し直す
-          key={JSON.stringify(seen)}
+          // 開いている間に、ほかで更新されるか金額が変わったら、新しいものから計算し直す
+          key={JSON.stringify([seen, renewalPayment(entry.product, id, today)])}
           {...{ library, entry, today, disabled }}
           deadline={seen}
           onClose={close}
@@ -390,16 +395,23 @@ function HistoryRow({
   );
 }
 
-/** 更新の記録。新しいものから。続く支払いの金額だけの記録は、「お金」に出す */
+/**
+ * 更新の記録。新しいものから。続く支払いの金額だけの記録は、「お金」に出す。
+ * 支払いのほうが、ほかの端末で消えていたら、消せるようにここに出す
+ */
 export function Renewals({ entry, navigation, disabled }: Props) {
   const { product } = entry;
   const renewals = historyOf(product)
-    .filter(({ deadlineId, paymentId }) => deadlineId !== undefined || paymentId === undefined)
+    .filter(
+      ({ deadlineId, paymentId }) =>
+        deadlineId !== undefined ||
+        !(product.payments ?? []).some((payment) => payment.id === paymentId),
+    )
     .reverse();
   if (renewals.length === 0) return null;
   const canEdit = !disabled && !isDisposed(entry);
-  const nameOf = (id: string | undefined) => {
-    if (id === undefined) return '記録';
+  const nameOf = (id: string | undefined, paymentId: string | undefined) => {
+    if (id === undefined) return paymentId === undefined ? '記録' : '消した支払いの金額';
     const name = product.deadlines?.find((deadline) => deadline.id === id)?.name;
     return name === undefined ? '消した期限を更新' : `${oneLine(name)}を更新`;
   };
@@ -407,12 +419,12 @@ export function Renewals({ entry, navigation, disabled }: Props) {
     <section className="section" aria-label="更新の記録">
       <SectionHead title="更新の記録" />
       <ul className="rows">
-        {renewals.map(({ id, on, deadlineId, previousDueOn, amount, note }) => (
+        {renewals.map(({ id, on, deadlineId, paymentId, previousDueOn, amount, note }) => (
           <HistoryRow
             key={id}
             to={canEdit ? historyPath(entry.id, id) : null}
             Link={navigation.Link}
-            title={nameOf(deadlineId)}
+            title={nameOf(deadlineId, paymentId)}
             details={[
               dateText(on),
               ...(note === undefined ? [] : [note]),

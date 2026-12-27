@@ -1,7 +1,6 @@
 import {
   accepts,
   type HistoryEntry,
-  isEqual,
   historyOf,
   kindOf,
   MAX_SHORT_NOTE_LENGTH,
@@ -16,7 +15,14 @@ import {
 } from '../application/entry-input.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import { AmountField, DateField, EntryScreen, TextField, useEntryForm } from './fields.tsx';
+import {
+  AmountField,
+  DateField,
+  EntryScreen,
+  TextField,
+  useEntryForm,
+  useStart,
+} from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, everyText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -40,8 +46,7 @@ export function HistoryScreen(props: Props) {
   const shown = useShown();
   // 2 台で重なって隠れているものは出さない
   const found = entry ? historyOf(entry.product).find(({ id }) => id === entryId) : undefined;
-  const [start, setStart] = useState(found);
-  if (!start && found) setStart(found);
+  const { isMoved, saveBy } = useStart(found);
   const back = () => {
     navigation.goBack(entry ? productPath(entry.id) : '/');
   };
@@ -55,7 +60,8 @@ export function HistoryScreen(props: Props) {
       key={JSON.stringify(found)}
       entry={entry}
       seen={found}
-      isMoved={start !== undefined && !isEqual(found, start)}
+      isMoved={isMoved}
+      saveBy={saveBy}
       onBack={back}
       onDone={() => {
         if (shown()) back();
@@ -70,12 +76,14 @@ function HistoryForm({
   entry: { id, product },
   seen,
   isMoved,
+  saveBy,
   onBack,
   onDone,
 }: Props & {
   entry: ProductEntry;
   seen: HistoryEntry;
   isMoved: boolean;
+  saveBy: ReturnType<typeof useStart>['saveBy'];
   onBack: () => void;
   onDone: () => void;
 }) {
@@ -93,11 +101,12 @@ function HistoryForm({
     mistakes: MISTAKES,
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => historyMistake(input, isPrice),
-    save: async () => {
-      const entry = toHistory(seen, input);
-      return entry ? finish(await library.entries.editHistory(id, seen, entry)) : 'invalid';
-    },
+    check: () => historyMistake(input, seen),
+    save: () =>
+      saveBy(async () => {
+        const entry = toHistory(seen, input);
+        return entry ? finish(await library.entries.editHistory(id, seen, entry)) : 'invalid';
+      }),
   });
   const { field } = form;
   return (

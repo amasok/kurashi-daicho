@@ -3,8 +3,8 @@ import {
   actionOf,
   type CalendarDate,
   currentPrice,
-  isEqual,
   kindOf,
+  oneLine,
   type Payment,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
@@ -28,6 +28,7 @@ import {
   SelectField,
   TextField,
   useEntryForm,
+  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { everyText, problemTextFor } from './messages.ts';
@@ -60,8 +61,7 @@ export function PaymentScreen(props: Props) {
   const { entry, state, navigation, paymentId } = props;
   const shown = useShown();
   const found = entry?.product.payments?.find(({ id }) => id === paymentId);
-  const [start, setStart] = useState(found);
-  if (!start && found) setStart(found);
+  const { isMoved, saveBy } = useStart(found);
   const back = () => {
     navigation.goBack(entry ? productPath(entry.id) : '/');
   };
@@ -80,7 +80,8 @@ export function PaymentScreen(props: Props) {
       key={JSON.stringify(found)}
       entry={entry}
       seen={found ?? null}
-      isMoved={found !== undefined && start !== undefined && !isEqual(found, start)}
+      isMoved={isMoved}
+      saveBy={saveBy}
       onBack={back}
       onDone={() => {
         if (shown()) back();
@@ -95,6 +96,7 @@ function PaymentForm({
   entry: { id, product },
   seen,
   isMoved,
+  saveBy,
   today,
   onBack,
   onDone,
@@ -102,6 +104,7 @@ function PaymentForm({
   entry: ProductEntry;
   seen: Payment | null;
   isMoved: boolean;
+  saveBy: ReturnType<typeof useStart>['saveBy'];
   onBack: () => void;
   onDone: () => void;
 }) {
@@ -122,14 +125,15 @@ function PaymentForm({
     mistakes: MISTAKES,
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => paymentMistake(input) ?? (seen ? null : priceMistake(price)),
-    save: async () => {
-      const payment = toPayment(ids.payment, input);
-      if (!payment) return 'invalid';
-      if (seen) return finish(await library.entries.editPayment(id, seen, payment));
-      const first = toPriceEntry(ids.history, payment.id, price);
-      return first ? finish(await library.entries.addPayment(id, payment, first)) : 'invalid';
-    },
+    check: () => paymentMistake(input, seen?.name) ?? (seen ? null : priceMistake(price)),
+    save: () =>
+      saveBy(async () => {
+        const payment = toPayment(ids.payment, input, seen?.name);
+        if (!payment) return 'invalid';
+        if (seen) return finish(await library.entries.editPayment(id, seen, payment));
+        const first = toPriceEntry(ids.history, payment.id, price);
+        return first ? finish(await library.entries.addPayment(id, payment, first)) : 'invalid';
+      }),
   });
   const { field } = form;
   const renewed = (product.deadlines ?? []).filter(
@@ -145,7 +149,7 @@ function PaymentForm({
         seen && (
           <Confirm
             label="この支払いを消す"
-            question={`「${seen.name}」を、金額の記録ごと消しますか。元に戻せません。払うのをやめただけなら、「止めた日」を入れると、記録が残ります。`}
+            question={`「${oneLine(seen.name)}」を、金額の記録ごと消しますか。元に戻せません。払うのをやめただけなら、「止めた日」を入れると、記録が残ります。`}
             answer="消す"
             disabled={!writable}
             action={async () => finish(await library.entries.removePayment(id, seen))}
@@ -175,7 +179,7 @@ function PaymentForm({
           value={input.deadlineId}
           options={[
             ['', 'なし'],
-            ...renewed.map(({ id: deadlineId, name }) => [deadlineId, name] as const),
+            ...renewed.map(({ id: deadlineId, name }) => [deadlineId, oneLine(name)] as const),
           ]}
           onChange={(deadlineId) => {
             set({ deadlineId });
@@ -277,13 +281,13 @@ export function PricePanel({
   });
   return (
     <EntryPanel
-      label={`${payment.name}の金額が変わった`}
+      label={`${oneLine(payment.name)}の金額が変わった`}
       form={form}
       disabled={disabled}
       answer="保存する"
+      intro="新しい金額を入れてください。前の金額は、記録に残ります。"
       onClose={onClose}
     >
-      <p>新しい金額を入れてください。前の金額は、記録に残ります。</p>
       <PriceFields field={form.field} price={price} onChange={setPrice} />
     </EntryPanel>
   );

@@ -263,6 +263,7 @@ test('期限と支払いを足し、金額が変わったことを残し、直�
   const payment = page.locator('.payment');
   await expect(payment).toContainText('毎年 12,000円');
   await pressReady(page, '火災保険料の金額が変わった');
+  await expect(page.getByText('新しい金額を入れてください')).toBeFocused();
   await fill(page, { 金額: '15,000' });
   await look(page, '32-price');
   await pressReady(page, '保存する');
@@ -271,13 +272,16 @@ test('期限と支払いを足し、金額が変わったことを残し、直�
   await expect(button(page, '火災保険料の金額が変わった')).toBeFocused();
 
   await pressReady(page, '火災保険の満期のお知らせ');
+  await expect(page.getByText('いつ知らせるかを選びます')).toBeFocused();
   await page.getByLabel('1 年前').check();
   await look(page, '33-notice');
   await pressReady(page, '保存する');
   await expect(card(page, '火災保険の満期')).toContainText('1 年前');
 
   await pressReady(page, '火災保険の満期を更新した');
-  await expect(page.getByText('火災保険料は、いまの金額（15,000円）で記録します')).toBeVisible();
+  await expect(
+    page.getByText('火災保険料は、いまの金額（毎年 15,000円）で記録します'),
+  ).toBeVisible();
   await pressReady(page, '更新する');
   await expect(page.getByText(/次の火災保険の満期は/)).toBeFocused();
   await look(page, '34-home-full');
@@ -341,4 +345,54 @@ test('ほかの画面で先に更新されていたら、2 回進めない', asy
   // 開いたままの画面は、新しい期限から計算し直す
   await expect(other.getByText(`いまの期限は ${written(next)} です。`)).toBeVisible();
   await expect(other.getByLabel('次の期限')).not.toHaveValue(next);
+});
+
+test('「更新した」を開いている間に金額が変わったら、新しい金額で記録する', async ({ page }) => {
+  await signUp(page, 'e2e-120@example.com');
+  await startNew(page, '車');
+  await openDetails(page);
+  await fill(page, { 名前: 'うちの車', 次の車検: await dayAfter(page, 5) });
+  await pressReady(page, '保存する');
+  await page.getByRole('link', { name: '支払いを足す' }).click();
+  await fill(page, { 何の支払い: '保険料', 金額: '12000' });
+  await page.getByLabel('一緒に払う更新').selectOption('車検');
+  await pressReady(page, '保存する');
+
+  await pressReady(page, '車検を更新した');
+  await expect(page.getByText('いまの金額（毎月 12,000円）')).toBeVisible();
+  await pressReady(page, '保険料の金額が変わった');
+  const panel = page.getByRole('form', { name: '保険料の金額が変わった' });
+  await panel.getByLabel('金額', { exact: true }).fill('15000');
+  await pressReady(page, '保存する');
+  await expect(page.getByText('いまの金額（毎月 15,000円）')).toBeVisible();
+  await pressReady(page, '更新する');
+  await expect(page.getByText(/次の車検は/)).toBeFocused();
+  await expect(page.locator('.payment .figures')).toContainText('毎月 15,000円');
+});
+
+test('家族の保管庫があれば、入れる所を選べ、次もそこを選んでおく', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { recoveryKey } = await signUp(page, 'e2e-121@example.com');
+  await tab(page, '設定').click();
+  await page.getByRole('link', { name: /^家族/ }).click();
+  await button(page, '家族を作る').click();
+  await fill(page, { 家族の名前: 'みどり家', あなたの名前: 'あおい' });
+  await button(page, '家族を作る').click();
+  await button(page, '復旧キーで開く').click();
+  await fill(page, { 復旧キー: recoveryKey });
+  await button(page, '開く').click();
+  await expect(page.getByText('みどり家').first()).toBeVisible();
+
+  await toList(page);
+  await startNew(page, '車');
+  await expect(page.getByLabel('自分だけ')).toBeChecked();
+  await fill(page, { 名前: 'うちの車' });
+  await page.getByLabel('家族と共有').check();
+  await look(page, '40-vaults');
+  await pressReady(page, '保存する');
+  await expect(title(page, 'うちの車')).toBeVisible();
+  await sent(page);
+  await toList(page);
+  await startNew(page, '家');
+  await expect(page.getByLabel('家族と共有')).toBeChecked();
 });
