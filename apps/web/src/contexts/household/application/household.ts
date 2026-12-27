@@ -1734,7 +1734,8 @@ function withJoinedGuests(
 
 /**
  * オーナーの控えにいるのに、抜けた知らせもなく、サーバーの見せる一覧にいない人。入ったはずの人が
- * 「招待中」に戻っていても数える。ほかの端末で招き直したのかもしれないので、控えが同じ版のときだけ
+ * 「招待中」に戻っていても数える。ほかの端末で招き直したのかもしれないので、控えが同じ版のときだけ。
+ * `guests` のない、前の版の画面が置いた鍵では、招待中の人を見分けられないので数えない
  */
 const missingFrom = (
   accountId: string,
@@ -1748,7 +1749,7 @@ const missingFrom = (
           ![
             ...members,
             ...left,
-            ...(keys?.seen?.notes === notes.version ? [] : directInvites),
+            ...(keys?.guests && keys.seen?.notes === notes.version ? [] : directInvites),
           ].some((it) => it.accountId === id),
       )
     : [];
