@@ -178,6 +178,12 @@ describe('足す', () => {
     await expectExactUsage();
   });
 
+  it('メモの改行は残し、ほかの制御文字と、向きを変える文字は空白にする', async () => {
+    const { account, agent } = await setUp();
+    const { product } = await add(agent, { name: 'a', note: '1\r\n2\t3\u202E4\u0000\u001b5' });
+    expect((await openRecord(account, product?.id ?? '')).note).toBe('1\n2\t3 4  5');
+  });
+
   it('名前だけでも足せる。説明書のリンクがあれば、説明書待ちにしない', async () => {
     const { account, agent } = await setUp();
     const plain = await add(agent, { name: '架空のケトル' });
@@ -209,6 +215,7 @@ describe('足す', () => {
       [{ name: ' ' }, 'name'],
       [{ name: 'ひ'.repeat(101) }, 'name'],
       [{ name: '\ud800' }, 'name'],
+      [{ name: '\u200B\u00AD' }, 'name'],
       [{ name: 'a', model: '' }, 'model'],
       [{ name: 'a', purchasedOn: '2026-02-30' }, 'purchasedOn'],
       [{ name: 'a', price: -1 }, 'price'],

@@ -25,6 +25,10 @@ it.each([
   [['炊飯器', '-'], ['加湿器', '-'], false],
   [['--'], ['加湿器'], false],
   [['--'], ['--'], true],
+  [['炊飯器', '?'], ['炊飯器', 'HZ-100'], true],
+  [['・'], ['ほしぞら・炊飯器'], false],
+  // 見えない文字は、ないのと同じ
+  [['ほしぞら\u00AD炊\u200B飯器'], ['ほしぞら炊飯器'], true],
 ] as const)('%j と %j', (candidate, other, expected) => {
   expect(similar(candidate, other)).toBe(expected);
   expect(similar(other, candidate)).toBe(expected);

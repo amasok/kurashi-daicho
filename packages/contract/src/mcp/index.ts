@@ -98,7 +98,7 @@ const MAX_NEW_WARRANTIES = 5;
 /** 似ていても別のものだと言える製品の数 */
 const MAX_NOT_DUPLICATES = 100;
 
-/** 1 行の文。改行や、文字の向きを変える文字は、空白にする */
+/** 1 行の文。改行や、文字の向きを変える文字は、空白にする。見えない文字だけのものは断る */
 const lineOf = (name: string) => {
   const problem = `${name} は 1 文字以上 ${String(MAX_TEXT_LENGTH)} 文字までの文字列にしてください`;
   return z
@@ -106,8 +106,17 @@ const lineOf = (name: string) => {
     .overwrite((text) => oneLine(text).trim())
     .min(1, problem)
     .max(MAX_TEXT_LENGTH, problem)
-    .refine((text) => text.isWellFormed(), problem);
+    .refine(
+      (text) => text.isWellFormed() && /[^\p{Default_Ignorable_Code_Point}\s]/u.test(text),
+      problem,
+    );
 };
+/** 改行とタブのほかの制御文字と、文字の向きを変える文字は、空白にする */
+const plainNote = (text: string): string =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n\t]|\p{Bidi_Control}/gu, ' ')
+    .trim();
 const dateOf = (name: string) => {
   const problem = `${name} は、暦にある日を 2026-03-14 の形で渡してください`;
   return z.string(problem).refine((text) => parseCalendarDate(text) !== undefined, problem);
@@ -142,7 +151,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .describe('購入価格。税込みの円'),
     note: z
       .string(NOTE)
-      .trim()
+      .overwrite(plainNote)
       .min(1, NOTE)
       .max(MAX_NOTE_LENGTH, NOTE)
       .refine((text) => text.isWellFormed(), NOTE)

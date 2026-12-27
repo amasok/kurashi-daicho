@@ -1,6 +1,6 @@
 import { settled } from './documents.ts';
 import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
-import { uncheckedItems } from './agent-mark.ts';
+import { markChecked, uncheckedItems } from './agent-mark.ts';
 import {
   type AgentMark,
   KNOWN_FIELDS,
@@ -269,7 +269,10 @@ function mergeDeletion({ base, mine, theirs }: Versions<Product>): {
   if (base === UNKNOWN) return { deletedBy };
   // 前から消えていたものを、もう片方が戻した
   if (deleted.deletedAt === base.deletedAt) return {};
-  return sameContent(base, other) ? { deletedAt: deleted.deletedAt } : { deletedBy };
+  // 「合っています」だけなら、中身は変わっていないので、聞かずに消す
+  return sameContent(markChecked(base), markChecked(other))
+    ? { deletedAt: deleted.deletedAt }
+    : { deletedBy };
 }
 
 /** 相手の並びに、自分にだけあるものを続ける */

@@ -55,9 +55,7 @@ export function ListPane({
   const empty = state.complete && items.length === 0;
   const [nearest] = items;
   const waiting = items.filter(({ entry }) => isUnchecked(entry));
-  // すべて確かめ終わったら、絞るのをやめる
-  const narrowed = unchecked && waiting.length > 0;
-  const shown = narrowed ? waiting : items;
+  const shown = unchecked ? waiting : items;
   return (
     <>
       <header className="list-header">
@@ -135,9 +133,9 @@ export function ListPane({
                 {waiting.length > 0 && (
                   <button
                     type="button"
-                    aria-pressed={narrowed}
+                    aria-pressed={unchecked}
                     onClick={() => {
-                      onUnchecked(!narrowed);
+                      onUnchecked(!unchecked);
                     }}
                   >
                     確かめるもの {waiting.length} 件

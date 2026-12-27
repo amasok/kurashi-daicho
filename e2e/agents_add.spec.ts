@@ -112,6 +112,18 @@ test('エージェントが足した製品に印が付き、確かめるか、�
   await expect(narrow).toHaveCount(0);
   await expect(row(page, '架空の炊飯器')).toHaveCount(1);
 
+  // 後から 1 つ届いても、勝手に絞り直さない
+  expect(await call('add_product', { name: '架空の扇風機' })).toContain('"added":true');
+  await page.context().setOffline(true);
+  await expect(page.getByText('オフラインです')).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(narrow).toHaveText('確かめるもの 1 件');
+  await expect(narrow).toHaveAttribute('aria-pressed', 'false');
+  await expect(row(page, '架空の炊飯器')).toHaveCount(1);
+  await row(page, '架空の扇風機').click();
+  await pressReady(page, '合っています');
+  await sent(page);
+
   const phone = await browser.newContext();
   const other = await secondDevice(phone, email, code, recoveryKey);
   await expect(row(other, KETTLE.name)).toHaveCount(1);
