@@ -20,6 +20,8 @@ export interface StoredProduct {
   readonly record: string | null;
   /** 入れた人。共有の保管庫のときだけ */
   readonly createdBy?: string;
+  /** 別の保管庫へ移したものなら、移した先 */
+  readonly movedTo?: ProductKey;
 }
 
 export interface ProductPage {
@@ -75,6 +77,29 @@ export type EraseRefusal =
   /** 記録に、ほかの人が入れたファイルが付いている */
   | 'others-files';
 
+/** 別の保管庫へ移すこと */
+export interface ProductMove {
+  readonly from: ProductKey;
+  /** 読んだときの版 */
+  readonly version: number;
+  /** 移した先に、版 1 として置くもの */
+  readonly to: ProductKey & { readonly keyVersion: number; readonly record: string };
+  /** 元の保管庫の人への知らせ。共有の保管庫から移すときだけ */
+  readonly event: {
+    readonly id: string;
+    readonly keyVersion: number;
+    readonly content: string;
+  } | null;
+}
+
+export type MoveRefusal =
+  | EraseRefusal
+  /** 移す先がないか、書けない */
+  | 'destination-unavailable'
+  /** 知らせがないか、要らないのに付いているか、移す先が元と同じ */
+  | 'invalid-move'
+  | 'file-storage-full';
+
 /** エージェントが新しく足す製品。ID と送信の ID は、サーバーが要求ごとに作る */
 export interface AgentWrite {
   readonly productId: string;
@@ -122,11 +147,15 @@ export type FileRefusalReason =
   | 'daily-limit';
 
 export interface ProductStore {
-  /** `after` より後の変更。保管庫を開けなければ undefined */
+  /**
+   * `after` より後の変更。保管庫を開けなければ undefined
+   * @param withMoves 自分だけの保管庫でも、移した先を返す。共有の保管庫では、いつも返す
+   */
   list(
     session: OpenSession,
     vaultId: string,
     after: number,
+    withMoves: boolean,
     now: number,
   ): Promise<ProductPage | undefined>;
   /** 同じ送信がもう書けていれば、書かずに 'done' を返す */
@@ -146,6 +175,18 @@ export interface ProductStore {
     now: number,
   ): Promise<'done' | Refusal | EraseRefusal>;
   usage(accountId: string): Promise<Usage>;
+}
+
+export interface ProductMover {
+  /**
+   * 記録と、付いているファイルを、別の保管庫へ移す。両方に出ることも、どちらからも消えることもない。
+   * 同じ移した先へもう移してあれば、何も書かずに 'already-moved' を返す。置いてあるのは、前に送ったもの
+   */
+  move(
+    session: OpenSession,
+    move: ProductMove,
+    now: number,
+  ): Promise<'done' | 'already-moved' | Refusal | MoveRefusal>;
 }
 
 /** 本人の使用量 */
@@ -237,6 +278,7 @@ export interface OutsideFetches {
 
 export interface LibraryDependencies {
   readonly products: ProductStore;
+  readonly mover: ProductMover;
   readonly files: FileStore;
   /** エージェントをつなぐ機能が切なら null */
   readonly manuals: ManualSource | null;

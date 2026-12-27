@@ -2,18 +2,22 @@ import {
   editorOf,
   eraserOf,
   memberOf,
+  moverOf,
 } from '../../contexts/household/infrastructure/conditions.ts';
+import { addMovedOutEvent } from '../../contexts/household/infrastructure/events.ts';
 import { sessionConditions } from '../../contexts/identity/infrastructure/account-conditions.ts';
 import type { LibraryDependencies } from '../../contexts/library/application/ports.ts';
 import { fileStore } from '../../contexts/library/infrastructure/file-store.ts';
 import { manualFetchCounter } from '../../contexts/library/infrastructure/manual-fetches.ts';
 import { manualSource } from '../../contexts/library/infrastructure/manual-source.ts';
 import { outside } from '../../contexts/library/infrastructure/outside.ts';
+import { productMover } from '../../contexts/library/infrastructure/product-mover.ts';
 import { productStore } from '../../contexts/library/infrastructure/product-store.ts';
 import { fileBucket } from '../../contexts/library/infrastructure/r2.ts';
 import { siteSource } from '../../contexts/library/infrastructure/site-source.ts';
 import {
   vaultErasable,
+  vaultMovable,
   vaultOpenable,
   vaultShared,
   vaultWritable,
@@ -34,6 +38,7 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     vaultOpenable: vaultOpenable(memberOf),
     vaultWritable: vaultWritable(editorOf),
     vaultErasable: vaultErasable(eraserOf),
+    vaultMovable: vaultMovable(moverOf),
     vaultShared,
   };
   const { creatable } = readAgentSettings(env);
@@ -45,6 +50,7 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     site: siteSource(visits),
     fetches: manualFetchCounter(env.DB, access, readManualLimit(env)),
     products: productStore(env.DB, access, writesPerDay),
+    mover: productMover(env.DB, { ...access, addMovedOutEvent }, writesPerDay),
     files: fileStore(env.DB, access, fileBucket(env), readFileSettings(env)),
     generation,
     now,

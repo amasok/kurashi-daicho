@@ -34,6 +34,8 @@ interface EventDetail {
   /** エージェントに使わせるかを変えたとき */
   readonly setting?: AgentVaultSetting;
   readonly allowed?: boolean;
+  /** 外へ移した記録の名前 */
+  readonly title?: string;
 }
 
 /** 開いた知らせ。入っていないか、開けないものは null */
@@ -42,12 +44,14 @@ export interface OpenedEvent {
   readonly role: MemberRole | null;
   readonly setting: AgentVaultSetting | null;
   readonly allowed: boolean | null;
+  /** 外へ移した記録の名前 */
+  readonly title: string | null;
   /** エージェントの名前。エージェントが書いたときだけ */
   readonly agent: string | null;
 }
 
 export const UNKNOWN_EVENT: OpenedEvent = {
-  ...{ name: null, role: null },
+  ...{ name: null, role: null, title: null },
   ...{ setting: null, allowed: null, agent: null },
 };
 
@@ -64,6 +68,18 @@ export async function unkeyedEvent(vault: OpenedVault, name: string): Promise<Ne
   const { id, content } = await newEvent(vault, { name });
   return { id, content };
 }
+
+/**
+ * 記録を外へ移した知らせ。library が、移す要求と一緒に送る
+ * @param name 移した人の名前。開けなければ null
+ * @param title 記録の名前。長ければ、名前と同じ長さで切る
+ */
+export const movedOutEvent = (
+  vault: OpenedVault,
+  name: string | null,
+  title: string,
+): Promise<KeyedEvent> =>
+  newEvent(vault, { name: name ?? '', title: shownHouseholdName(title) ?? '' });
 
 /**
  * 画面に出せる形の名前。ほかの人の端末が書いたものなので、決まりに合わせてから返す
@@ -94,6 +110,7 @@ export async function openEvent(
       typeof text === 'string' ? (shownHouseholdName(text) ?? null) : null;
     return {
       name: shown(event.name),
+      title: shown(event.title),
       role: MEMBER_ROLES.find((role) => role === event.role) ?? null,
       setting: AGENT_VAULT_SETTINGS.find((setting) => setting === event.setting) ?? null,
       allowed: typeof event.allowed === 'boolean' ? event.allowed : null,

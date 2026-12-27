@@ -30,6 +30,17 @@ export const productWrites = sqliteTable(
   (table) => [primaryKey({ columns: [table.vaultId, table.productId, table.id] })],
 );
 
+export const productMoves = sqliteTable(
+  'product_moves',
+  {
+    vaultId: text('vault_id').notNull(),
+    productId: text('product_id').notNull(),
+    toVaultId: text('to_vault_id').notNull(),
+    toProductId: text('to_product_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.vaultId, table.productId] })],
+);
+
 export const storageUsage = sqliteTable('storage_usage', {
   scope: text().primaryKey(),
   recordBytes: integer('record_bytes').notNull(),

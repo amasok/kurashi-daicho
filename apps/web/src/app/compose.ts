@@ -7,7 +7,7 @@ import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
-import { createHouseholds, type Households } from '../contexts/household/index.ts';
+import { createHouseholds, type Households, movedOutEvent } from '../contexts/household/index.ts';
 import {
   householdApi,
   householdError,
@@ -98,6 +98,7 @@ export function startApp(): {
     pdf,
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
+    movedOutEvent,
     keepStorage,
     vaultsEnded: (accountId, ids) => void identity.dropHouseholds(accountId, ids),
     accessChanged: () => void households.refresh(),

@@ -183,20 +183,39 @@ export function permitted(
 export const editorOf = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`coalesce(${permitted(accountId, vaultId, 'change')}, 0)`;
 
-/**
- * ほかのコンテキストの文に入れる、その共有の保管庫のものを、すぐに完全に消せる人かの条件。app/ が渡す。
- * 確かめ直しを待つ間は、オーナーのほかの人には許さない
- * @param isOwn その人が入れたものか
- */
-export const eraserOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL => {
+/** 入れた人によって変わる操作ができるか。確かめ直しを待つ間は、オーナーのほかの人には許さない */
+const permittedWith = (
+  action: OwnedAction,
+  accountId: string | SQL,
+  vaultId: SQL,
+  isOwn: SQL,
+  ownerless = sql``,
+): SQL => {
   const can = (role: HouseholdRole) =>
-    canWithProduct(role, 'erase', false)
+    canWithProduct(role, action, false)
       ? sql`1`
-      : canWithProduct(role, 'erase', true)
+      : canWithProduct(role, action, true)
         ? sql`(${isOwn})`
         : sql`0`;
-  return sql`coalesce((SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN mine.check_due = 1 THEN 0 WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL), 0)`;
+  return sql`coalesce((SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN mine.check_due = 1 THEN 0${ownerless} WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL), 0)`;
 };
+
+/**
+ * ほかのコンテキストの文に入れる、その共有の保管庫のものを、すぐに完全に消せる人かの条件。app/ が渡す
+ * @param isOwn その人が入れたものか
+ */
+export const eraserOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL =>
+  permittedWith('erase', accountId, vaultId, isOwn);
+
+/** 同じく、外へ移せる人かの条件。オーナーがいなければ、編集できる人なら、だれが入れたものでも移せる */
+export const moverOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL =>
+  permittedWith(
+    'move',
+    accountId,
+    vaultId,
+    isOwn,
+    sql` WHEN mine.manager_id IS NULL AND me.role = 'edit' THEN 1`,
+  );
 
 type Check<Name extends string> = readonly (readonly [Name, SQL])[];
 

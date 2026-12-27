@@ -93,6 +93,7 @@ class Home {
       later: () => () => undefined,
       photos: noPhotos,
       pdf: noPdf,
+      movedOutEvent: () => Promise.reject(new Error('使わない')),
       keepStorage: () => undefined,
       vaultsEnded: () => undefined,
       accessChanged: () => undefined,

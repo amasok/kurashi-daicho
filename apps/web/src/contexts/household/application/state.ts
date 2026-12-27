@@ -55,7 +55,10 @@ export interface Invite {
 export interface Notice {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人か、エージェントの持ち主の名前。開けなければ null */
+  /**
+   * 参加した・抜けた・外された・権限が変わった人か、記録を外へ移した人か、エージェントの持ち主の名前。
+   * 開けなければ null
+   */
   readonly name: string | null;
   /** エージェントが書いたときだけ。記録の名前は、開けないか、種類「人」なら null */
   readonly agent: { readonly name: string | null; readonly record: string | null } | null;
@@ -65,6 +68,8 @@ export interface Notice {
   readonly isSelf: boolean;
   /** 変わった後の、できること。開けなければ null */
   readonly role: MemberRole | null;
+  /** 外へ移した記録の名前。ほかの知らせか、開けなければ null */
+  readonly title: string | null;
   readonly createdAt: number;
   /** まだ見ていない */
   readonly isNew: boolean;

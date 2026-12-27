@@ -304,6 +304,47 @@ export function libraryStore(): LibraryStore {
         return true;
       }),
 
+    rehome: (from, to, fileIds) =>
+      withRoom(async ({ vaults, files, chunks, placed }) => {
+        if ((await done(vaults.count([to.accountId, to.vaultId]))) === 0) return false;
+        const [before, after]: ProductKey[] = [productKeyOf(from), productKeyOf(to)] as const;
+        const row = checked((await done(placed.get(before))) as PlacedRow | undefined);
+        if (row) {
+          placed.put(row, after);
+          placed.delete(before);
+        }
+        for (const id of new Set([...(row?.files ?? []), ...fileIds])) {
+          const [source, target]: FileKey[] = [
+            [from.accountId, from.vaultId, id],
+            [to.accountId, to.vaultId, id],
+          ] as const;
+          const file = checked((await done(files.get(source))) as FileRow | undefined);
+          // まだ送っていないものは、送信待ちと一緒に付け替える
+          if (file?.file.openedAt == null) continue;
+          const range = IDBKeyRange.bound(source, [...source, []]);
+          for (const key of (await done(chunks.getAllKeys(range))) as ChunkKey[]) {
+            chunks.put(await done(chunks.get(key)), [...target, key[3]] satisfies ChunkKey);
+          }
+          files.put(file, target);
+          files.delete(source);
+          chunks.delete(range);
+        }
+        return true;
+      }),
+
+    transfer: (from, to, pending) =>
+      withRoom(async (stores) => {
+        const { vaults, outbox } = stores;
+        const [before, after]: ProductKey[] = [productKeyOf(from), productKeyOf(to)] as const;
+        if ((await done(vaults.count([to.accountId, to.vaultId]))) === 0) return false;
+        const held = pendingOf((await done(outbox.get(before))) as PendingRow | undefined);
+        if (held?.revision !== from.revision || (await done(outbox.count(after))) > 0) return false;
+        outbox.put({ format: FORMAT, pending } satisfies PendingRow, after);
+        outbox.delete(before);
+        for (const { id } of held.files) deleteFile(stores, [from.accountId, from.vaultId, id]);
+        return true;
+      }),
+
     trimFiles: (limit) =>
       transact('readwrite', async (stores) => {
         const opened = await openedFiles(stores);
@@ -495,6 +536,12 @@ function checked<Row extends { readonly format: number }>(row: Row | undefined):
   if (row && row.format !== FORMAT) throw new Error('unknown format');
   return row;
 }
+
+const productKeyOf = (place: {
+  readonly accountId: string;
+  readonly vaultId: string;
+  readonly productId: string;
+}): ProductKey => [place.accountId, place.vaultId, place.productId];
 
 /** その人の、すべての行 */
 const ofAccount = (accountId: string): IDBKeyRange =>

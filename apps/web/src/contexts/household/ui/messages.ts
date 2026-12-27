@@ -174,7 +174,7 @@ const AGENT_WRITES = {
 } as const;
 
 export function noticeText(notice: Notice): string {
-  const { kind, name, isSelf, role, setting, allowed, agent } = notice;
+  const { kind, name, isSelf, role, title, setting, allowed, agent } = notice;
   const who = isSelf ? 'あなた' : namesText([name]);
   switch (kind) {
     case 'joined':
@@ -187,6 +187,8 @@ export function noticeText(notice: Notice): string {
       return role === null
         ? `${who}のできることが変わりました`
         : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
+    case 'moved-out':
+      return `${who}が${title === null ? '記録' : `「${title}」`}を外へ移しました`;
     case 'agents-changed': {
       if (setting === null || allowed === null) {
         return 'オーナーが、エージェントの設定を変えました';

@@ -23,6 +23,7 @@ import {
   byteLength,
   dayOf,
   firstUnmet,
+  nextChange,
   latestChange,
   ONE_ROW,
   pageAfter,
@@ -31,6 +32,7 @@ import {
 import {
   files,
   productCounts,
+  productMoves,
   products,
   productWriteCounts,
   productWrites,
@@ -71,7 +73,7 @@ export function productStore(
   return {
     put,
 
-    async list(session, vaultId, after, now) {
+    async list(session, vaultId, after, withMoves, now) {
       const readable = and(
         access.sessionOpen(session, now),
         access.vaultOpenable(session.accountId, vaultId),
@@ -95,16 +97,25 @@ export function productStore(
             deletedAt: products.deletedAt,
             record: products.record,
             createdBy: products.createdBy,
+            toVaultId: productMoves.toVaultId,
+            toProductId: productMoves.toProductId,
           })
           .from(page.source)
           .innerJoin(products, page.joined)
+          .leftJoin(
+            productMoves,
+            sql`${products.record} IS NULL AND ${productMoves.vaultId} = ${products.vaultId} AND ${productMoves.productId} = ${products.id}`,
+          )
           .where(and(page.fits, readable))
           .orderBy(products.change),
       ]);
       if (vault?.readable !== 1) return undefined;
-      const found = rows.map(({ createdBy, ...row }) => ({
+      const found = rows.map(({ createdBy, toVaultId, toProductId, ...row }) => ({
         ...row,
         ...(vault.shared === 1 && { createdBy }),
+        ...((vault.shared === 1 || withMoves) &&
+          toVaultId !== null &&
+          toProductId !== null && { movedTo: { vaultId: toVaultId, productId: toProductId } }),
       }));
       return { products: found, more: (rows.at(-1)?.change ?? after) < vault.latest };
     },
@@ -313,7 +324,7 @@ export function productWriter<
 const isFileRefusal = (result: string): result is FileRefusal['refusal'] =>
   result === 'files-missing' || result === 'files-incomplete';
 
-const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`1`) =>
+export const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`1`) =>
   db
     .insert(productWriteCounts)
     .select(sql`SELECT ${dayOf(now)}, ${writes} WHERE ${when}`)
@@ -323,15 +334,11 @@ const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`
     });
 
 /** いまの製品の行から値を選ぶ問い合わせ */
-function currentProduct({ vaultId, productId }: ProductKey) {
+export function currentProduct({ vaultId, productId }: ProductKey) {
   return (value: SQL) =>
     sql`SELECT ${value} FROM products WHERE vault_id = ${vaultId} AND id = ${productId}`;
 }
 
-function nextChange(vaultId: string): SQL {
-  return sql`${latestChange(vaultId)} + 1`;
-}
-
-function writtenToday(now: number): SQL {
+export function writtenToday(now: number): SQL {
   return sql`coalesce((SELECT writes FROM product_write_counts WHERE day = ${dayOf(now)}), 0)`;
 }

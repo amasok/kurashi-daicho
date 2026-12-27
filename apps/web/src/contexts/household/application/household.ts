@@ -419,10 +419,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         .map(async (event) => {
           const { kind, accountId, createdAt } = event;
           const opened = keys?.vault ? await openEvent(keys.vault, event) : UNKNOWN_EVENT;
-          const { name, role, setting, allowed, agent } = opened;
+          const { name, role, title, setting, allowed, agent } = opened;
           const isAgent = AGENT_WRITES.includes(kind);
           return {
-            ...{ id: event.id, kind, role, setting, allowed },
+            ...{ id: event.id, kind, role, title, setting, allowed },
             // エージェントが書いた知らせの `name` は、記録の名前
             name: isAgent
               ? (members.find((member) => member.accountId === accountId)?.name ?? null)

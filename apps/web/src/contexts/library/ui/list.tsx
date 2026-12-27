@@ -7,9 +7,16 @@ import {
   kindOf,
   KINDS,
 } from '@torisetsu/domain/library';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { groupByPurchase, type ListItem, usedKinds } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
-import { isDisposed, isUnchecked, needsCheck, type ProductEntry } from '../application/state.ts';
+import {
+  isDisposed,
+  isUnchecked,
+  needsCheck,
+  type ProductEntry,
+  writableVaults,
+} from '../application/state.ts';
 import { Filter } from './filters.tsx';
 import { ProductImage } from './jpeg.tsx';
 import {
@@ -20,6 +27,7 @@ import {
   ORDER_NAMES,
   productTitle,
 } from './messages.ts';
+import { isMovable, MoveChosen } from './move.tsx';
 import { type Navigation, productPath } from './navigation.ts';
 import { Icon } from './pictures.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
@@ -33,6 +41,9 @@ export function ListPane({
   onKind,
   unchecked,
   onUnchecked,
+  onNotice,
+  picked,
+  onPicked,
   ...pane
 }: TopPaneProps & {
   /** 選んだ保管庫の、使っているもの。期限が近い順 */
@@ -45,7 +56,19 @@ export function ListPane({
   /** 「確かめるもの」だけに絞っている */
   unchecked: boolean;
   onUnchecked: (unchecked: boolean) => void;
+  /** 上に出す知らせ */
+  onNotice: (text: string | null) => void;
+  /** まとめて移すために選んだもの。選んでいなければ null */
+  picked: Picked | null;
+  onPicked: (picked: Picked | null) => void;
 }) {
+  const start = useRef<HTMLButtonElement>(null);
+  const isReturning = useRef(false);
+  useEffect(() => {
+    if (picked !== null || !isReturning.current) return;
+    isReturning.current = false;
+    start.current?.focus();
+  }, [picked]);
   const { library, state, selected, vaultNameOf, delivery, navigation } = pane;
   const kinds = usedKinds(pane.items);
   // 使っていない種類は出さない。1 種類だけなら、絞るものがない
@@ -56,7 +79,20 @@ export function ListPane({
   const waiting = found.filter(({ entry }) => needsCheck(state, entry));
   const items = unchecked ? waiting : found;
   const disposed = unchecked ? [] : ofKind(shownDisposed);
-  const rows = { selected, vaultNameOf, delivery, Link: navigation.Link };
+  const canPick =
+    writableVaults(state.vaults).length > 1 &&
+    [...items, ...disposed].some(({ entry }) => isMovable(state, entry));
+  const picking = picked && {
+    picked: picked.ids,
+    isMovable: (entry: ProductEntry) => isMovable(state, entry),
+    onPick: (id: string, isPicked: boolean) => {
+      const next = new Set(picked.ids);
+      if (isPicked) next.add(id);
+      else next.delete(id);
+      onPicked({ ...picked, ids: next });
+    },
+  };
+  const rows = { picking, selected, vaultNameOf, delivery, Link: navigation.Link };
   return (
     <TopPane title="一覧" pane={pane}>
       {kinds.length > 1 && (
@@ -80,6 +116,31 @@ export function ListPane({
           </button>
         </div>
       )}
+      {picked && (
+        <div className="picking">
+          <MoveChosen
+            library={library}
+            state={state}
+            // 絞って見えなくなったものは、移さない
+            entries={[...items, ...disposed].flatMap(({ entry }) =>
+              picked.ids.has(entry.id) ? [entry] : [],
+            )}
+            chosen={picked.to}
+            onChoose={(to) => {
+              onPicked({ ...picked, to });
+            }}
+            disabled={!pane.writable}
+            onMoved={(text, left) => {
+              onNotice(text);
+              onPicked(left.length > 0 ? { ...picked, ids: new Set(left) } : null);
+            }}
+            onClose={() => {
+              isReturning.current = true;
+              onPicked(null);
+            }}
+          />
+        </div>
+      )}
       <div className="list">
         {pane.items.length > 0 && (
           <div className="list-count">
@@ -93,6 +154,21 @@ export function ListPane({
               }}
             />
           </div>
+        )}
+        {!picked && canPick && (
+          <button
+            ref={start}
+            type="button"
+            className="section-action pick-start"
+            aria-disabled={!pane.writable}
+            onClick={() => {
+              if (!pane.writable) return;
+              onNotice(null);
+              onPicked({ ids: new Set(), to: '' });
+            }}
+          >
+            選んで、別の保管庫へ移す
+          </button>
         )}
         {state.order === 'deadline' ? (
           <Items items={items} {...rows} />
@@ -149,18 +225,21 @@ export function Items({
   vaultNameOf,
   delivery,
   Link,
+  picking = null,
 }: {
   items: readonly ListItem[];
   selected: string | null;
   vaultNameOf: TopPaneProps['vaultNameOf'];
   delivery: Delivery;
   Link: Navigation['Link'];
+  /** 選んでいる間は、押しても詳細へ移らない */
+  picking?: Picking | null;
 }) {
   return (
     <ul className="items">
       {items.map(({ entry, entry: { id, product, waiting } }) => (
         <li key={id}>
-          <Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
+          <Row {...{ entry, picking, Link }} isSelected={id === selected}>
             <ProductImage product={product} width={46} />
             <span className="item-text">
               <strong>{productTitle(product)}</strong>
@@ -181,11 +260,62 @@ export function Items({
               )}
               <WaitingMark waiting={waiting} delivery={delivery} />
             </span>
-            <Icon name="forward" size={20} />
-          </Link>
+          </Row>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** まとめて移すもの */
+export interface Picked {
+  readonly ids: ReadonlySet<string>;
+  /** 移す先の保管庫の ID。まだ選んでいなければ空 */
+  readonly to: string;
+}
+
+interface Picking {
+  readonly picked: ReadonlySet<string>;
+  readonly isMovable: (entry: ProductEntry) => boolean;
+  readonly onPick: (id: string, isPicked: boolean) => void;
+}
+
+function Row({
+  entry,
+  picking,
+  isSelected,
+  Link,
+  children,
+}: {
+  entry: ProductEntry;
+  picking: Picking | null;
+  isSelected: boolean;
+  Link: Navigation['Link'];
+  children: ReactNode;
+}) {
+  const { id } = entry;
+  if (!picking) {
+    return (
+      <Link to={productPath(id)} aria-current={isSelected ? 'page' : undefined}>
+        {children}
+        <Icon name="forward" size={20} />
+      </Link>
+    );
+  }
+  const isMovable = picking.isMovable(entry);
+  return (
+    <label className="pick">
+      {children}
+      {/* 移せるのは、入れた人とオーナーだけ */}
+      <input
+        type="checkbox"
+        disabled={!isMovable}
+        checked={picking.picked.has(id)}
+        onChange={({ target }) => {
+          picking.onPick(id, target.checked);
+        }}
+      />
+    </label>
   );
 }
 

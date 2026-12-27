@@ -17,13 +17,17 @@ const versionSchema = z.int().positive();
 /** 記録の暗号文。形式の版 (1) + IV (12) + 暗号文 (1 以上) + 認証タグ (16) */
 export const encryptedRecordSchema = base64UrlBetween(30, MAX_RECORD_BYTES).regex(/^A[Q-Za-f]/);
 
-/** `after` は、受け取り終えた変更の番号。なければ、はじめから */
+/**
+ * `after` は、受け取り終えた変更の番号。なければ、はじめから。
+ * `moves=1` なら、自分だけの保管庫でも移した先を返す。1 つ前の画面は、知らない項目のある応答を断る
+ */
 export const listProductsQuerySchema = z.strictObject({
   after: z
     .string()
     .regex(/^(?:0|[1-9][0-9]{0,14})$/)
     .transform(Number)
     .default(0),
+  moves: z.literal('1').optional(),
 });
 
 const productStateShape = {
@@ -52,8 +56,13 @@ export const productStateSchema = z.union([
      */
     createdBy: idSchema.optional(),
   }),
-  /** 完全に消した印 */
-  z.object({ ...productStateShape, record: z.null() }),
+  /** 完全に消した印。別の保管庫へ移したときも同じ */
+  z.object({
+    ...productStateShape,
+    record: z.null(),
+    /** 移した先。端末は、いま鍵を持っている保管庫のときだけ従う */
+    movedTo: z.object({ vaultId: idSchema, productId: idSchema }).optional(),
+  }),
 ]);
 export type ProductState = z.infer<typeof productStateSchema>;
 
@@ -106,6 +115,34 @@ export const purgeProductRequestSchema = z.strictObject({
   version: versionSchema,
 });
 export type PurgeProductRequest = z.infer<typeof purgeProductRequestSchema>;
+
+/** 知らせの中身の暗号文。形は household の `eventContentSchema` と同じ (512 バイトまで) */
+const eventContentSchema = base64UrlBetween(30, 29 + 512).regex(/^A[Q-Za-f]/);
+
+/**
+ * 別の保管庫へ移す。`version` は、読んだときの版。移せたら、応答に中身はない。
+ * 同じ移した先で送り直しても、2 つにならない。ファイルは送らず、記録と一緒に移る
+ */
+export const moveProductRequestSchema = z.strictObject({
+  generation: generationSchema,
+  version: versionSchema,
+  /** 移した先に、版 1 として置くもの。ID は新しく作る */
+  to: z.strictObject({
+    vaultId: idSchema,
+    productId: idSchema,
+    keyVersion: versionSchema,
+    record: encryptedRecordSchema,
+  }),
+  /** 元の保管庫の人への知らせ。共有の保管庫から移すときは必ず、自分だけの保管庫では null */
+  event: z
+    .strictObject({ id: idSchema, keyVersion: versionSchema, content: eventContentSchema })
+    .nullable(),
+});
+export type MoveProductRequest = z.infer<typeof moveProductRequestSchema>;
+
+/** もう移してあった。移した先にあるのは、前に送った暗号文なので、いま送ったものは使わない */
+export const moveProductResponseSchema = z.strictObject({ alreadyMoved: z.literal(true) });
+export type MoveProductResponse = z.infer<typeof moveProductResponseSchema>;
 
 /** 断片 1 つの暗号文の大きさ (4 MiB と 29 バイト)。最後だけ短い。packages/crypto の形式と同じ */
 export const ENCRYPTED_CHUNK_BYTES = 4_194_304 + 29;

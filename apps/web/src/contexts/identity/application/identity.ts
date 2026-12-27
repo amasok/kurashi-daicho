@@ -96,6 +96,8 @@ export function createIdentity(ports: IdentityPorts) {
   let looking = false;
   /** 確かめている間に、もう一度頼まれた分 */
   let lookAgain: ((view: View) => boolean) | null = null;
+  /** 操作の間に、電波が変わったか、画面に戻ってきた。終わったら確かめ直す */
+  let wokenWhileBusy = false;
 
   const update = (change: Partial<IdentityState>) => {
     state = { ...state, ...change, drafting: draft !== null || keys.pending() };
@@ -148,6 +150,24 @@ export function createIdentity(ports: IdentityPorts) {
       change = problem === 'closed' ? { view: { screen: 'closed' } } : { problem };
     }
     if (mine === epoch) update({ ...change, busy: false });
+    if (wokenWhileBusy) void wake();
+  }
+
+  /** 電波が変わった、画面に戻ってきた、など */
+  async function wake(): Promise<void> {
+    wokenWhileBusy = state.busy;
+    if (state.busy) return;
+    switch (state.view.screen) {
+      case 'open':
+      case 'closed':
+      case 'unreachable':
+        await lookQuietly();
+        update({ checks: state.checks + 1 });
+        return;
+      case 'entry':
+        return sendLogoutLater();
+      default:
+    }
   }
 
   /** 画面を止めずに、いまの状態を確かめ直す */
@@ -858,20 +878,7 @@ export function createIdentity(ports: IdentityPorts) {
     sessionLost: (): Promise<void> =>
       state.view.screen === 'open' ? lookQuietly() : Promise.resolve(),
 
-    /** 電波が戻った、画面に戻ってきた、など */
-    async wake(): Promise<void> {
-      switch (state.view.screen) {
-        case 'open':
-        case 'closed':
-        case 'unreachable':
-          await lookQuietly();
-          update({ checks: state.checks + 1 });
-          return;
-        case 'entry':
-          return sendLogoutLater();
-        default:
-      }
-    },
+    wake,
 
     /** 鍵は端末にあるが、セッションが切れている人がログインし直す */
     signIn: (): void => {
