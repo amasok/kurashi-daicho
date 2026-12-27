@@ -274,6 +274,24 @@ describe('上限の境目', () => {
     await allow(back, account, DENIED);
   });
 
+  it('許可から外れて退会を待つ人も、消えるまで数える', async () => {
+    const { sent, server, operator, account } = await setUpOperator({
+      EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`,
+      ALLOWED_PEOPLE_LIMIT: '2',
+    });
+    const other = await register(server, sent, OTHER_ALLOWED);
+    server.env.EMAIL_RECIPIENT_ALLOWLIST = ALLOWED;
+    expect((await withdraw(other.browser, other.account)).status).toBe(204);
+    expect(await personOf(operator, OTHER_ALLOWED)).toMatchObject({
+      ...{ addedBy: 'none', state: 'leaving', removableId: null },
+    });
+    await expectError(await add(operator, account), 409, 'people_limit_reached');
+    server.time += 31 * DAY;
+    const back = await enter(server, sent);
+    await sessionOf(await unlock(back, account));
+    await allow(back, account);
+  });
+
   it('残り 1 人分に、違う人を同時に足しても、入るのは 1 人', async () => {
     const { operator, account } = await setUpOperator({ ALLOWED_PEOPLE_LIMIT: '2' });
     const responses = await Promise.all(
