@@ -114,6 +114,14 @@ export const ownedBy = (accountId: string | SQL) =>
 export const memberOf = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM household_members AS member WHERE member.vault_id = ${vaultId} AND member.account_id = ${accountId} AND member.ended_at IS NULL)`;
 
+/** ほかのコンテキストの文に入れる、その人がいま入っている共有の保管庫の ID を選ぶ問い合わせ */
+export const vaultsJoinedBy = (accountId: string | SQL): SQL =>
+  sql`SELECT joined.vault_id FROM household_members AS joined WHERE joined.account_id = ${accountId} AND joined.ended_at IS NULL`;
+
+/** ほかのコンテキストの文に入れる、その共有の保管庫にいま入っている人の ID を選ぶ問い合わせ */
+export const membersOf = (vaultId: SQL): SQL =>
+  sql`SELECT member.account_id FROM household_members AS member WHERE member.vault_id = ${vaultId} AND member.ended_at IS NULL`;
+
 /**
  * その共有の保管庫で、その操作ができるか。入っていなければ NULL。
  * できることの表は domain の 1 つだけにする

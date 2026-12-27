@@ -9,13 +9,18 @@ import { keyChange, recordNotice } from './key-change.ts';
 import { cancelReset, resetPending, verifiedByEmail } from './reset-store.ts';
 import { accounts, challenges, devices, resets, sessions } from './schema.ts';
 
+/** @param deviceIds 端末の ID を選ぶ問い合わせ */
+export type EndPushes = (deviceIds: SQL, when: SQL) => BatchItem<'sqlite'>;
+
 /**
  * @param endAgents 「ほかをすべてログアウト」と同じ batch で、エージェントを止める文。
  * agent と vault の表に書くので、app/ が渡す
+ * @param endPushes ログアウトする端末への通知を止める文。reminder の表に書くので、app/ が渡す
  */
 export function sessionStore(
   d1: D1Database,
   endAgents: (accountId: string, now: number, when: SQL) => BatchItem<'sqlite'>[],
+  endPushes: EndPushes,
 ): SessionStore {
   const db = drizzle(d1);
   return {
@@ -202,18 +207,17 @@ export function sessionStore(
     },
 
     async end(tokenHash) {
-      await db
-        .delete(sessions)
-        .where(
-          or(
-            eq(sessions.tokenHash, tokenHash),
-            sql`${sessions.deviceId} = (SELECT device_id FROM sessions AS ended WHERE ended.token_hash = ${tokenHash})`,
-          ),
-        );
+      const device = sql`SELECT device_id FROM sessions AS ended WHERE ended.token_hash = ${tokenHash}`;
+      await db.batch([
+        endPushes(device, sql`1`),
+        db
+          .delete(sessions)
+          .where(or(eq(sessions.tokenHash, tokenHash), sql`${sessions.deviceId} = (${device})`)),
+      ]);
     },
 
     async endOthers(change) {
-      const { accountId, tokenHash } = change.session;
+      const { accountId, tokenHash, deviceId } = change.session;
       const { record, recorded } = keyChange(db, change);
       const [noticed] = await db.batch([
         record,
@@ -222,6 +226,11 @@ export function sessionStore(
           .where(
             and(eq(sessions.accountId, accountId), ne(sessions.tokenHash, tokenHash), recorded),
           ),
+        // セッションの切れた端末にも、宛先は残っている
+        endPushes(
+          sql`SELECT id FROM ${devices} WHERE ${devices.accountId} = ${accountId} AND ${devices.id} IS NOT ${deviceId}`,
+          recorded,
+        ),
         ...endAgents(accountId, change.now, recorded),
       ]);
       return noticed.length === 1;

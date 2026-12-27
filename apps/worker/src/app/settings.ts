@@ -3,6 +3,9 @@ import type { CallLimits, WriteLimits } from '../contexts/agent/infrastructure/s
 import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
 import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
+import { MAX_PUSHES_PER_RUN } from '../contexts/reminder/application/send.ts';
+import type { ReminderLimits } from '../contexts/reminder/infrastructure/reminder-store.ts';
+import type { VapidSettings } from '../contexts/reminder/infrastructure/vapid.ts';
 import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
 const KEY_LENGTH = 32;
@@ -56,6 +59,37 @@ export function readHouseholdSettings(env: Env): { enabled: boolean; weightPerDa
   return {
     enabled: text(env.HOUSEHOLD_ENABLED) === 'true',
     weightPerDay: readLimit('HOUSEHOLD_DAILY_LIMIT', env.HOUSEHOLD_DAILY_LIMIT),
+  };
+}
+
+/** 通知の機能。記録の番号を比べるので、D1 を戻す間に記録を止めたら、一緒に止める */
+export const reminderEnabled = (env: Env): boolean =>
+  [env.REMINDER_ENABLED, env.LIBRARY_ENABLED].every((value) => text(value) === 'true');
+
+export function readReminderLimits(env: Env): ReminderLimits {
+  const { REMINDER_DAYS_DAILY_LIMIT, PUSH_SUBSCRIPTION_DAILY_LIMIT } = env;
+  return {
+    daysPerDay: readLimit('REMINDER_DAYS_DAILY_LIMIT', REMINDER_DAYS_DAILY_LIMIT),
+    subscriptionsPerDay: readLimit('PUSH_SUBSCRIPTION_DAILY_LIMIT', PUSH_SUBSCRIPTION_DAILY_LIMIT),
+  };
+}
+
+/** 1 回の実行で送る数。1 日の数を、朝の回数で分ける。書き間違えても、外とやりとりできる数を超えない */
+export function readPushesPerRun(env: Env, runs: number): number {
+  const perDay = readLimit(
+    'PUSH_SEND_DAILY_LIMIT',
+    env.PUSH_SEND_DAILY_LIMIT,
+    MAX_PUSHES_PER_RUN * runs,
+  );
+  return Math.floor(perDay / runs);
+}
+
+/** 鍵はなくてもよい。使えるかは、`vapidSigner` が確かめる。連絡先は、アプリの URL */
+export function readVapidSettings(env: Env): VapidSettings & { publicKey: string } {
+  return {
+    publicKey: text(env.VAPID_PUBLIC_KEY),
+    privateKey: text(env.VAPID_PRIVATE_KEY),
+    subject: `https://${text(env.PASSKEY_RP_ID)}`,
   };
 }
 

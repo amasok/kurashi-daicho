@@ -74,6 +74,10 @@ export const errorResponseSchema = z.strictObject({
     'household_full',
     // 控えか名札が、読んだときから変わっている。受け取り直す
     'household_changed',
+    // 通知を使えない。機能を止めているか、送るための鍵がない
+    'reminder_unavailable',
+    // 通知を受ける人がいないので、知らせる日を置かない
+    'reminder_not_wanted',
     'internal_error',
   ]),
 });

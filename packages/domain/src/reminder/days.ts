@@ -1,5 +1,6 @@
 import {
   addDays,
+  addMonths,
   type CalendarDate,
   dateInJapan,
   deadlinesOf,
@@ -26,6 +27,18 @@ export function reminderDays(
   const today = dateInJapan(now);
   const last = lastDayOfPeriod(today, AHEAD_MONTHS);
   return [...new Set(products.flatMap((product) => daysOf(product, today, last)))].sort();
+}
+
+/**
+ * サーバーが受け取ってよい並びか。重なりのない近い順で、昨日から 2 年と 1 日先まで。
+ * 1 日ずつ広いのは、端末の時計のずれと、日付の変わり目に届いた分のため
+ */
+export function isReminderRange(days: readonly CalendarDate[], now: number): boolean {
+  const today = dateInJapan(now);
+  const [first, last] = [addDays(today, -1), addDays(addMonths(today, AHEAD_MONTHS), 1)];
+  return days.every(
+    (day, index) => day >= first && day <= last && (index === 0 || day > (days[index - 1] ?? '')),
+  );
 }
 
 function daysOf(
