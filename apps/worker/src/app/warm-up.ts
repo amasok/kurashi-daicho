@@ -67,6 +67,8 @@ function idleEnv(): Env {
     APP_VERSION: 'warm-up',
     IDENTITY_ENABLED: 'true',
     LIBRARY_ENABLED: 'true',
+    AGENT_ENABLED: 'true',
+    AGENT_TOKEN_DAILY_LIMIT: '1',
     LIBRARY_GENERATION: '1',
     LIBRARY_WRITE_DAILY_LIMIT: '1',
     R2_STORAGE_LIMIT_BYTES: '1',

@@ -1,4 +1,5 @@
-import type { AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
+import type { AccountKey, AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
+import type { AgentPermissions } from '@torisetsu/domain/agent';
 import type { DetachReason, EmailAddress, ResetPhase } from '@torisetsu/domain/identity';
 import type { OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
 
@@ -346,6 +347,11 @@ export interface Authenticator {
 
 export type TabMessage = 'signed-in' | 'signed-out';
 
+/** つなぐエージェントの、名前と許可 */
+export interface NewAgent extends AgentPermissions {
+  readonly name: string;
+}
+
 export interface IdentityPorts {
   readonly api: IdentityApi;
   readonly store: DeviceStore;
@@ -361,5 +367,15 @@ export interface IdentityPorts {
   readonly keepStorage: () => void;
   /** まだサーバーに送っていない変更が、この端末に残っているアカウント */
   readonly unsentAccounts: () => Promise<readonly string[]>;
+  /**
+   * 開いてもらった AK で、エージェントに渡す文字列を作る。セッションを確かめた後に呼ぶ。
+   * 失敗は、エージェントの画面が伝えるので、例外にしない
+   * @param accountKey 呼び出し側が消す
+   */
+  readonly connectAgent: (
+    accountId: string,
+    accountKey: AccountKey,
+    agent: NewAgent,
+  ) => Promise<void>;
   readonly now: () => number;
 }

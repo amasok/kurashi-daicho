@@ -41,7 +41,8 @@ export const PROBLEMS: Record<Problem, string> = {
 export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
   'passkey-removed': 'パスキーを消しました。',
   'device-removed': '端末を外しました。',
-  'other-sessions-ended': 'ほかの端末をすべてログアウトしました。',
+  'other-sessions-ended':
+    'ほかの端末をすべてログアウトしました。つないでいたエージェントがあれば、それも止めました。',
   'account-restored':
     'メールアドレスをこのアカウントに戻しました。次からは、メールのコードでこのアカウントに入れます。',
   'recovery-key-abandoned':

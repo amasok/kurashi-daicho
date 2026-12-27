@@ -71,6 +71,10 @@ ui / http ──▶ application ──▶ packages/domain
 - R2 の binding と型を使えるのは `apps/worker/src/contexts/library/infrastructure/r2.ts` だけ。どの操作も、D1 で回数を増やしたときに返る許可を渡す ([cost.md](cost.md))
 - `import()` の行き先は文字列で書く。`import.meta` は `import.meta.env` だけを使う。lint から行き先が見えないため
 
+### ほかのコンテキストの鍵で書くとき
+
+エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies.ts`)。
+
 ### 2 つのコンテキストをまとめて書くとき
 
 登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`。`library` の使用量も減らす) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。

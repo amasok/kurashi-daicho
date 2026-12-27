@@ -4,11 +4,13 @@ import {
   hkdfSha256,
   passkeyPrfInput,
   wrappingKeyFromAccountKey,
+  wrappingKeyFromAgentToken,
   wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,
 } from './derive.ts';
 import {
   type AccountKey,
+  type AgentToken,
   generateAccountKey,
   generateVaultKey,
   importVaultKey,
@@ -79,6 +81,11 @@ describe('用途ごとの導出', () => {
       derive: () => wrappingKeyFromAccountKey(accountKey),
       kind: 'vault',
       expected: '4d3cdbe56a2e8a7e39fc652bcfe7f6511734e35dba08477b1bbc228339a59b06',
+    },
+    {
+      derive: () => wrappingKeyFromAgentToken(sequence(32) as AgentToken),
+      kind: 'agent',
+      expected: '327340bbf1a1a8e79d6bba0afd24ff7af4c10714e519f6a39a379e7e59c862c7',
     },
   ])('$kind の包む鍵が既知の値で、取り出せない', async ({ derive, kind, expected }) => {
     const wrappingKey = await derive();

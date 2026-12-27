@@ -17,6 +17,7 @@ export function SecurityScreen({
   deviceId,
   online,
   standing,
+  afterKeyChange,
   onBack,
 }: {
   identity: Identity;
@@ -26,6 +27,8 @@ export function SecurityScreen({
   online: boolean;
   /** まだ分からなければ null */
   standing: AccountStanding | null;
+  /** パスキーか端末を外した後に足すもの。app/ が渡す */
+  afterKeyChange: ReactNode;
   onBack: () => void;
 }) {
   const summary = useRemote(identity.keys.summary, online);
@@ -41,6 +44,8 @@ export function SecurityScreen({
         <div role="status">
           {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
         </div>
+        {(state.notice === 'passkey-removed' || state.notice === 'device-removed') &&
+          afterKeyChange}
         <ProblemText problem={state.problem} />
         {standing && (
           <StandingSection

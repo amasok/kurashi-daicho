@@ -30,6 +30,10 @@
     "LIBRARY_GENERATION": "1",
     // 製品を 1 日に書ける回数。アプリ全体で数える (docs/cost.md)
     "LIBRARY_WRITE_DAILY_LIMIT": "10000",
+    // エージェントをつなぐ機能。切っても、つないだものを見ることと、止めることはできる
+    "AGENT_ENABLED": "true",
+    // 1 日に作れるトークンの数。アプリ全体で数え、知らせのメールの枠の半分までにする (docs/stage-4.md)
+    "AGENT_TOKEN_DAILY_LIMIT": "1000",
     // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
     "R2_STORAGE_LIMIT_BYTES": "200000000",
     "R2_WRITE_DAILY_LIMIT": "3000",
@@ -88,6 +92,10 @@
         "LIBRARY_ENABLED": "true",
         "LIBRARY_GENERATION": "1",
         "LIBRARY_WRITE_DAILY_LIMIT": "200",
+        // エージェントをつなぐ機能。切っても、つないだものを見ることと、止めることはできる
+        "AGENT_ENABLED": "false",
+        // 1 日に作れるトークンの数。アプリ全体で数え、知らせのメールの枠の半分までにする (docs/stage-4.md)
+        "AGENT_TOKEN_DAILY_LIMIT": "2",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "200000000",
         "R2_WRITE_DAILY_LIMIT": "500",
@@ -149,6 +157,10 @@
         "LIBRARY_ENABLED": "false",
         "LIBRARY_GENERATION": "1",
         "LIBRARY_WRITE_DAILY_LIMIT": "2000",
+        // エージェントをつなぐ機能。切っても、つないだものを見ることと、止めることはできる
+        "AGENT_ENABLED": "false",
+        // 1 日に作れるトークンの数。アプリ全体で数え、知らせのメールの枠の半分までにする (docs/stage-4.md)
+        "AGENT_TOKEN_DAILY_LIMIT": "4",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "8000000000",
         "R2_WRITE_DAILY_LIMIT": "3000",

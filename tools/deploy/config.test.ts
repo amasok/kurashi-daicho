@@ -115,13 +115,14 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
         total('LIBRARY_WRITE_DAILY_LIMIT') * 8 +
         total('ANONYMOUS_CODE_DAILY_LIMIT') * 20 +
-        total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3;
+        total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3 +
+        total('AGENT_TOKEN_DAILY_LIMIT') * 12;
       expect(rows).toBeLessThanOrEqual(92_000);
     });
 
@@ -179,6 +180,18 @@ describe('デプロイの設定', () => {
     expect(['true', 'false']).toContain(env.development?.vars.LIBRARY_ENABLED);
     // 本番を入にする PR で、開発環境と同じ確かめに変える。残すと、戻す手順が CI で止まる
     expect(env.production?.vars.LIBRARY_ENABLED).toBe('false');
+  });
+
+  it('エージェントをつなぐ機能は、できるまで切っておく。作る数は、知らせのメールの枠の半分まで', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    expect(Object.keys(env)).toEqual(['development', 'production']);
+    for (const { vars } of Object.values(env)) {
+      expect(vars.AGENT_ENABLED).toBe('false');
+      const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];
+      expect(Number(made)).toBeLessThanOrEqual(Number(notices) / 2);
+    }
   });
 
   // 変えると、作ったパスキーがすべて使えなくなる

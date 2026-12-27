@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { AgentsState } from '../contexts/agent/index.ts';
+import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
+import { nameOf } from '../contexts/agent/ui/agents.tsx';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
@@ -20,6 +23,7 @@ const LOGIN: Record<Connection, string> = {
 export function Settings({
   identity,
   library,
+  agents,
   view,
   state,
   products,
@@ -28,6 +32,7 @@ export function Settings({
 }: {
   identity: Identity;
   library: Library;
+  agents: AgentsState;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   products: LibraryState;
@@ -60,6 +65,18 @@ export function Settings({
             <Icon name="forward" size={20} />
           </Link>
         </li>
+        {showsAgents(agents, online) && (
+          <li>
+            <Link to={AGENTS_PATH}>
+              <Icon name="agent" />
+              <div>
+                <strong>AI のエージェント</strong>
+                <span>{agentsText(agents)}</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
         {products.unsent > 0 && (
           <li>
             <Link to={UNSENT_PATH}>
@@ -138,6 +155,24 @@ export function Settings({
       <p className="version">版 {__APP_VERSION__}</p>
     </main>
   );
+}
+
+/**
+ * 機能が切で、つないだものもなければ、入口を出さない。確かめられないときは、
+ * つないだ人が探せるように出し、開いた先で理由を伝える
+ */
+const showsAgents = ({ list }: AgentsState, online: boolean): boolean =>
+  typeof list === 'object'
+    ? list.creatable || list.agents.length > 0
+    : list === 'failed' || !online;
+
+function agentsText({ list }: AgentsState): string {
+  if (typeof list !== 'object') return 'つながっているときに出ます';
+  const [first, ...rest] = list.agents;
+  if (!first) return 'まだつないでいません';
+  return rest.length === 0
+    ? `${nameOf(first)} をつないでいます`
+    : `${nameOf(first)} など ${String(list.agents.length)} つをつないでいます`;
 }
 
 /** 端末には置かないので、出すたびにサーバーに聞く */

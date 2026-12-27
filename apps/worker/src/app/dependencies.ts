@@ -1,5 +1,10 @@
+import type { AgentDependencies } from '../contexts/agent/application/ports.ts';
+import { agentTokenStore, stopAllAgents } from '../contexts/agent/infrastructure/token-store.ts';
 import type { IdentityDependencies } from '../contexts/identity/application/ports.ts';
-import { sessionConditions } from '../contexts/identity/infrastructure/account-conditions.ts';
+import {
+  authKeyMatches,
+  sessionConditions,
+} from '../contexts/identity/infrastructure/account-conditions.ts';
 import { accountStore, deviceStore } from '../contexts/identity/infrastructure/account-store.ts';
 import { anonymousWrites } from '../contexts/identity/infrastructure/anonymous-writes.ts';
 import { emailCodeStore } from '../contexts/identity/infrastructure/email-code-store.ts';
@@ -14,8 +19,15 @@ import type { LibraryDependencies } from '../contexts/library/application/ports.
 import { fileStore } from '../contexts/library/infrastructure/file-store.ts';
 import { productStore } from '../contexts/library/infrastructure/product-store.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
-import { vaultOpenable } from '../contexts/vault/infrastructure/vault-store.ts';
+import { keyChange } from '../contexts/identity/infrastructure/key-change.ts';
 import {
+  addAgentWrap,
+  agentWrapHeld,
+  removeAgentWraps,
+  vaultOpenable,
+} from '../contexts/vault/infrastructure/vault-store.ts';
+import {
+  readAgentSettings,
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
@@ -40,7 +52,9 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     emailCodes: emailCodeStore(DB, limits),
     accounts: accountStore(DB),
     devices: deviceStore(DB),
-    sessions: sessionStore(DB),
+    sessions: sessionStore(DB, (accountId, at, when) =>
+      stopAllAgents(DB, removeAgentWraps, accountId, at, when),
+    ),
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),
@@ -60,4 +74,19 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     generation,
     now,
   };
+}
+
+/** agent のポートに実装をつなぐ。identity と vault の表に書く文は、それぞれが組み立てる */
+export function agentDependencies(env: Env, now: () => number): AgentDependencies {
+  const { creatable, createsPerDay } = readAgentSettings(env);
+  const access = {
+    ...sessionConditions,
+    authKeyMatches,
+    keyChange,
+    vaultOpenable,
+    addAgentWrap,
+    agentWrapHeld,
+    removeAgentWraps,
+  };
+  return { tokens: agentTokenStore(env.DB, access, createsPerDay), creatable, now };
 }

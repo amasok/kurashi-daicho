@@ -215,7 +215,7 @@ describe('使えないセッション', () => {
     await env.DB.prepare(sql).run();
     const before = await snapshot();
     const { accountId } = account.request;
-    const changed = await sessionStore(env.DB).endOthers({
+    const changed = await sessionStore(env.DB, () => []).endOthers({
       session: {
         state: 'open',
         id: row.id,

@@ -54,6 +54,8 @@ export const errorResponseSchema = z.strictObject({
     'uploads_paused',
     // 断片を置けたか分からない。同じものを送り直す
     'upload_failed',
+    // 1 人が使えるエージェントのトークンの数に達した
+    'agent_token_limit_reached',
     'internal_error',
   ]),
 });

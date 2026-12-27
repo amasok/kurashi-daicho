@@ -706,6 +706,7 @@ export function createIdentity(ports: IdentityPorts) {
     perform,
     look,
     lookQuietly,
+    connectAgent: ports.connectAgent,
     stillOpen,
     backToOpen,
     view: () => state.view,

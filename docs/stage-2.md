@@ -60,6 +60,7 @@ AK ─ HKDF ─┬─▶ wrapKey ─▶ 保管庫の鍵 (VK) を包む ─▶ �
     | `passkey` | 認証器の ID (`=` なしの base64url) | AK の版 (段階 2 では常に 1) |
     | `recovery` | アカウントの ID | 復旧キーの版 |
     | `vault` | 保管庫の ID | 保管庫の鍵の版 |
+    | `agent` ([stage-4.md](stage-4.md)) | 保管庫の ID | 保管庫の鍵の版 |
 
   - 端末の署名の対象は、用途ごとに項目が違う。型でも分ける
 

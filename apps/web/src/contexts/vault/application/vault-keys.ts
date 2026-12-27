@@ -4,6 +4,7 @@ import {
   generateVaultKey,
   importVaultKey,
   unwrapSecret,
+  type VaultKey,
   wrappingKeyFromAccountKey,
   wrapSecret,
 } from '@torisetsu/crypto';
@@ -43,6 +44,29 @@ export async function createPersonalVault(
     };
   } finally {
     vaultKey.fill(0);
+  }
+}
+
+/**
+ * 自分だけの保管庫の、取り出せる VK を貸す。エージェントに渡す鍵で包むときだけに使う。
+ * 終わったら消すので、`use` の外に持ち出さない
+ */
+export async function withPersonalVaultKey<T>(
+  accountId: string,
+  accountKey: AccountKey,
+  wraps: readonly VaultKeyWrap[],
+  use: (vault: { id: string; keyVersion: number; key: VaultKey }) => Promise<T>,
+): Promise<T> {
+  // いまは 1 人に 1 つ。共有の保管庫を足すときは、種類を見て選ぶ
+  const [wrap, ...others] = wraps;
+  if (!wrap || others.length > 0) throw new Error('personal vault is ambiguous');
+  const { id, keyVersion } = wrap;
+  const context = { account: accountId, target: id, version: keyVersion };
+  const key = await unwrapSecret(await wrappingKeyFromAccountKey(accountKey), context, wrap.wrap);
+  try {
+    return await use({ id, keyVersion, key });
+  } finally {
+    key.fill(0);
   }
 }
 

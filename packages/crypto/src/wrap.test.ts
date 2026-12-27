@@ -3,6 +3,7 @@ import { hashAuthKey, verifyAuthKey } from './auth-key.ts';
 import {
   deriveAuthKey,
   wrappingKeyFromAccountKey,
+  wrappingKeyFromAgentToken,
   wrappingKeyFromPrf,
   wrappingKeyFromRecoveryKey,
 } from './derive.ts';
@@ -11,6 +12,7 @@ import { CryptoError } from './error.ts';
 import { formatRecoveryKey } from './recovery-key.ts';
 import {
   type AccountKey,
+  type AgentToken,
   type AuthKey,
   type RecoveryKey,
   toPrfOutput,
@@ -26,6 +28,7 @@ const vaultKey = secret as VaultKey;
 
 const passkeyKey = () => wrappingKeyFromPrf(toPrfOutput(sequence(32)));
 const recoveryKey = () => wrappingKeyFromRecoveryKey(sequence(16) as RecoveryKey);
+const agentKey = () => wrappingKeyFromAgentToken(sequence(32) as AgentToken);
 const vaultWrappingKey = () => wrappingKeyFromAccountKey(sequence(32) as AccountKey);
 
 describe('既知の値', () => {
@@ -45,6 +48,11 @@ describe('既知の値', () => {
       derive: vaultWrappingKey,
       wrapped:
         '01a5a5a5a5a5a5a5a5a5a5a5a59315208e990589d7fded17cb9bda9ea190318caf62ef6263e7313a5d4d08ecac17220cd2578cad7e15cc779a69a3fa96',
+    },
+    {
+      derive: agentKey,
+      wrapped:
+        '01a5a5a5a5a5a5a5a5a5a5a5a52209c1ad293df9202479825fc5faa07b0a82a2f24c9335ae7bd2b8365ab811bd52c14f22d449412c2b26908f0b1f2b81',
     },
   ])('前に作った包みを開ける', async ({ derive, wrapped }) => {
     expect(toHex(await unwrapSecret(await derive(), context, hex(wrapped)))).toBe(toHex(secret));
@@ -98,6 +106,8 @@ describe('包む', () => {
     const misuse = async () => [
       // @ts-expect-error AK を包む鍵で VK は包めない
       await wrapSecret(await passkeyKey(), context, vaultKey),
+      // @ts-expect-error トークンから導いた鍵で AK は包めない
+      await wrapSecret(await agentKey(), context, accountKey),
       // @ts-expect-error VK を包む鍵で AK は包めない
       await wrapSecret(await vaultWrappingKey(), context, accountKey),
     ];
