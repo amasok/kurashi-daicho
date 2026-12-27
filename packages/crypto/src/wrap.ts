@@ -3,8 +3,8 @@ import { CryptoError } from './error.ts';
 import { FORMAT_VERSION, open, seal } from './seal.ts';
 import { type AccountKey, KEY_LENGTH, type VaultKey } from './secrets.ts';
 
-/** 包みの種類。`passkey` と `recovery` は AK を、`vault` は VK を包む */
-export type WrapKind = 'passkey' | 'recovery' | 'vault';
+/** 包みの種類。`passkey` と `recovery` は AK を、`vault` と `agent` は VK を包む */
+export type WrapKind = 'passkey' | 'recovery' | 'vault' | 'agent';
 
 /** 包む鍵。種類を鍵と一緒に持ち、包みの種類との取り違えを防ぐ */
 export interface WrappingKey<Kind extends WrapKind> {
@@ -16,6 +16,7 @@ type SecretOf<Kind extends WrapKind> = {
   passkey: AccountKey;
   recovery: AccountKey;
   vault: VaultKey;
+  agent: VaultKey;
 }[Kind];
 
 /** 包みがどれのものか。開くときに 1 つでも違えば失敗する */

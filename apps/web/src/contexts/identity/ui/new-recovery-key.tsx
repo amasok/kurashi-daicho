@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import type { ScreenProps } from './entry.tsx';
 import { BackBar, CharacterField, Heading, MainButton, ProblemText } from './parts.tsx';
 import { RecoveryKeyNote } from './recovery-key.tsx';
@@ -93,7 +93,8 @@ export function NewRecoveryKeyCheckScreen({
 export function RecoveryKeyReplacedScreen({
   identity,
   state,
-}: ScreenProps<'recovery-key-replaced'>) {
+  children,
+}: ScreenProps<'recovery-key-replaced'> & { children: ReactNode }) {
   return (
     <main className="column screen">
       <Heading>
@@ -103,6 +104,7 @@ export function RecoveryKeyReplacedScreen({
       </Heading>
       <p className="text">これからは、いま控えた新しい復旧キーで中身を開けます。</p>
       <p className="note">前の復旧キーは、もう使えません。間違えないように、捨ててください。</p>
+      {children}
       <BackToSettings identity={identity} busy={state.busy} />
     </main>
   );

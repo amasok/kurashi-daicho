@@ -149,8 +149,9 @@ it('登録・途中で切る・やめる・送り直す・付ける・外す・�
   const { browser, account } = await register(server, sent, OTHER_ALLOWED);
   await env.DB.prepare('UPDATE sessions SET expires_at = expires_at * 2').run();
   const other = new Files(new Library(browser, account));
-  // 同じ並びになるように、決まった乱数で選ぶ
-  let seed = 11;
+  // 同じ並びになるように、決まった乱数で選ぶ。片付けの文の数が変わると並びがずれ、最後に残る
+  // ファイルが少なくなることがある。そのときは種を替える (量の確かめは、どの種でも成り立つ)
+  let seed = 13;
   const pick = (size: number) => {
     seed = (seed * 48_271) % 2_147_483_647;
     return seed % size;

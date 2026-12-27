@@ -5,6 +5,7 @@ import type { Identity, View } from '../src/contexts/identity/index.ts';
 import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
 import { createLibrary, type Library } from '../src/contexts/library/index.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
+import { FakeAgentServer } from './support/agents.ts';
 import {
   FakeLibraryServer,
   flush,
@@ -90,7 +91,7 @@ class Home {
       sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,
     });
-    followIdentity(identity, library);
+    followIdentity(identity, library, new FakeAgentServer().agents(identity));
     const leaks: string[] = [];
     const check = () => {
       const { view } = identity.state();

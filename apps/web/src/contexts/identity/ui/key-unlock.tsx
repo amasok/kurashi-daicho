@@ -147,6 +147,23 @@ function describe(
           </>
         ),
       };
+    case 'connect-agent':
+      return {
+        title: 'エージェントをつなぐ',
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <p className="text">
+            「{change.agent.name}
+            」が製品の記録を開けるように、鍵を渡す文字列を作ります。開くと、すぐに作ります。
+          </p>
+        ),
+      };
     case 'end-other-sessions':
       return {
         title: 'ほかの端末をログアウト',
@@ -160,7 +177,8 @@ function describe(
         body: (
           <>
             <p className="text">
-              いまのログインだけを残します。覚えた端末は、メールのコードを入れると、また開けます。なくした端末は、設定の一覧から外してください。
+              いまのログインだけを残します。つないでいる AI
+              のエージェントも、すべて止まります。覚えた端末は、メールのコードを入れると、また開けます。なくした端末は、設定の一覧から外してください。
             </p>
             <p className="note">
               確かめるために、鍵を開いてください。開くと、すぐにログアウトします。

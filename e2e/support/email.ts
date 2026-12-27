@@ -4,7 +4,7 @@ const SINK = 'http://127.0.0.1:8791/emails';
 
 /**
  * 手元のメールの受け皿 (tools/mail-sink) に、いちばん新しく届いたコードを返す。
- * 使えるアドレスは e2e-1@example.com 〜 e2e-104@example.com。1 つのアドレスに送れるのは
+ * 使えるアドレスは e2e-1@example.com 〜 e2e-140@example.com。1 つのアドレスに送れるのは
  * 10 分で 3 通までなので、テストごとに違うアドレスを使う。
  */
 export async function readEmailCode(email: string, previous?: string): Promise<string> {

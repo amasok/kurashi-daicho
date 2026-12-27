@@ -1,6 +1,7 @@
 import { type Bytes, utf8 } from './bytes.ts';
 import {
   type AccountKey,
+  type AgentToken,
   type AuthKey,
   importAesKey,
   KEY_LENGTH,
@@ -14,9 +15,11 @@ const INFO = {
   passkey: 'torisetsu/v1/prf-output/wrap-account-key',
   recovery: 'torisetsu/v1/recovery-key/wrap-account-key',
   vault: 'torisetsu/v1/account-key/wrap-vault-key',
+  agent: 'torisetsu/v1/agent-token/wrap-vault-key',
   auth: 'torisetsu/v1/account-key/auth-key',
   record: 'torisetsu/v1/vault-key/record',
-} as const satisfies Record<WrapKind | 'auth' | 'record', string>;
+  lookup: 'torisetsu/v1/agent-token/lookup',
+} as const satisfies Record<WrapKind | 'auth' | 'record' | 'lookup', string>;
 
 /**
  * パスキーの PRF に渡す入力。名前なしのログインではどのパスキーか先に分からないので、全員で同じ。
@@ -43,6 +46,16 @@ export function wrappingKeyFromAccountKey(accountKey: AccountKey): Promise<Wrapp
   return deriveWrappingKey('vault', accountKey);
 }
 
+/** エージェントのトークンから、VK を包む鍵を導く */
+export function wrappingKeyFromAgentToken(token: AgentToken): Promise<WrappingKey<'agent'>> {
+  return deriveWrappingKey('agent', token);
+}
+
+/** エージェントのトークンから、サーバーがどのトークンかを探すための値を導く。ここからトークンには戻せない */
+export function deriveAgentTokenLookup(token: AgentToken): Promise<Bytes> {
+  return derive('lookup', token);
+}
+
 /** AK から、サーバーに示す証しを導く */
 export async function deriveAuthKey(accountKey: AccountKey): Promise<AuthKey> {
   return (await derive('auth', accountKey)) as AuthKey;
@@ -63,11 +76,16 @@ async function deriveWrappingKey<Kind extends WrapKind>(
   kind: Kind,
   secret: Bytes,
 ): Promise<WrappingKey<Kind>> {
-  return { kind, key: await importAesKey(await derive(kind, secret)) };
+  const bytes = await derive(kind, secret);
+  try {
+    return { kind, key: await importAesKey(bytes) };
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 // 元になる値はどれも一様な乱数なので、salt は使わない
-function derive(purpose: WrapKind | 'auth', secret: Bytes): Promise<Bytes> {
+function derive(purpose: WrapKind | 'auth' | 'lookup', secret: Bytes): Promise<Bytes> {
   return hkdfSha256(secret, new Uint8Array(0), utf8(INFO[purpose]), KEY_LENGTH);
 }
 

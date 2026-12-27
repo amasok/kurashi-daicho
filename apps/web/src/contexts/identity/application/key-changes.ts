@@ -5,6 +5,7 @@ import {
   type AccountStanding,
   type Authenticator,
   type IdentityApi,
+  type IdentityPorts,
   type PasskeySummary,
   type SecuritySummary,
 } from './ports.ts';
@@ -27,6 +28,8 @@ export interface KeyChangesHost {
   readonly act: (work: () => Promise<Outcome>) => Promise<void>;
   readonly perform: (work: (current: () => boolean) => Promise<Outcome>) => Promise<void>;
   readonly look: () => Promise<Outcome>;
+  /** @param accountKey 呼び出し側が消す */
+  readonly connectAgent: IdentityPorts['connectAgent'];
   readonly lookQuietly: () => Promise<void>;
   /** 中身の画面に戻る */
   readonly backToOpen: (notice: KeyChangeNotice | null) => Promise<void>;
@@ -67,6 +70,11 @@ export function createKeyChanges(host: KeyChangesHost) {
       dropReplacement();
       replacement = await RecoveryKeyReplacement.create(accountId, accountKey, version);
       return { view: { screen: 'new-recovery-key', text: await replacement.text() } };
+    }
+    if (change.kind === 'connect-agent') {
+      // できたかどうかは、エージェントの画面が伝える
+      await host.connectAgent(accountId, accountKey, change.agent);
+      return look();
     }
     const authKey = await deriveAuthKey(accountKey);
     try {
@@ -272,6 +280,9 @@ export function createKeyChanges(host: KeyChangesHost) {
         const [{ passkeys }, security] = await Promise.all([api.passkeys(), api.security()]);
         return { ...security, passkeys };
       }),
+
+    /** ほかのコンテキストが、開いているアカウントのことをサーバーに聞く */
+    ask,
 
     /** アカウントが切り離されていないか、作り直しを申し込まれていないか */
     standing: (): Promise<AccountStanding> => ask(() => api.standing()),

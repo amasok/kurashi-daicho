@@ -6,6 +6,7 @@ import {
   type AccountStanding,
   type ApiErrorCode,
   type Detached,
+  type NewAgent,
   type OpenableAccount,
   PasskeyError,
   type PasskeyErrorCode,
@@ -43,7 +44,7 @@ export type EntryNotice =
   /** 登録か「開く」を送ったが、通ったかどうかが分からない */
   | 'unfinished';
 
-/** 設定の「ログインと鍵」からの、鍵の変更 */
+/** 設定からの、鍵の変更 */
 export type KeyChange =
   | { readonly kind: 'add-passkey' }
   | { readonly kind: 'remove-passkey'; readonly id: string; readonly label: string }
@@ -52,7 +53,9 @@ export type KeyChange =
   /** いまのほかを、すべてログアウトする */
   | { readonly kind: 'end-other-sessions' }
   /** 作り直しで切り離されたこのアカウントに、アドレスを付け戻す */
-  | { readonly kind: 'restore-account' };
+  | { readonly kind: 'restore-account' }
+  /** AI のエージェントに渡す文字列を作る */
+  | { readonly kind: 'connect-agent'; readonly agent: NewAgent };
 
 /** 設定に戻ったときに伝えること */
 export type KeyChangeNotice =

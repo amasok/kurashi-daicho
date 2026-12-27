@@ -42,3 +42,14 @@ export const sessionConditions = {
   sessionWritable: (session: { tokenHash: string; accountId: string }, now: number): SQL =>
     sql`EXISTS (SELECT 1 FROM ${OPEN_SESSION_TABLES} WHERE ${and(openSession(session, now), writable())})`,
 };
+
+/** ほかのコンテキストの文に入れる、その場で示した authKey が合うかの条件 */
+export function authKeyMatches({
+  session,
+  authKeyHash,
+}: {
+  session: { accountId: string };
+  authKeyHash: string;
+}): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(eq(accounts.id, session.accountId), eq(accounts.authKeyHash, authKeyHash))})`;
+}

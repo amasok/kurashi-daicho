@@ -685,7 +685,7 @@ export class FakeBrowser {
   }
 
   /** まだ起動していないタブ */
-  tab() {
+  tab(connectAgent: IdentityPorts['connectAgent'] = () => Promise.resolve()) {
     let own: ((message: TabMessage) => void) | undefined;
     const ports: IdentityPorts = {
       api: this.server.api,
@@ -707,6 +707,7 @@ export class FakeBrowser {
       },
       keepStorage: () => undefined,
       unsentAccounts: () => Promise.resolve(this.unsent),
+      connectAgent,
       now: () => this.time,
     };
     return createIdentity(ports);

@@ -14,6 +14,15 @@ export interface NewPersonalVault {
   readonly createdAt: number;
 }
 
+/** エージェントのトークンから導いた鍵で包んだ VK */
+export interface AgentKeyWrap {
+  readonly tokenId: string;
+  readonly vaultId: string;
+  readonly keyVersion: number;
+  readonly keyWrap: string;
+  readonly createdAt: number;
+}
+
 export interface VaultStore {
   /** アカウントが開ける保管庫と、いまの版の鍵の包み */
   listKeyWraps(accountId: string): Promise<VaultKeyWrap[]>;

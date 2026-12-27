@@ -21,6 +21,8 @@ export type RecoveryKey = Secret<'recovery-key'>;
 export type AuthKey = Secret<'auth-key'>;
 /** ファイルごとの鍵。記録の中に入れて運ぶ */
 export type FileKey = Secret<'file-key'>;
+/** エージェントに渡すトークンの、乱数の部分 */
+export type AgentToken = Secret<'agent-token'>;
 
 export function generateAccountKey(): AccountKey {
   return randomBytes(KEY_LENGTH) as AccountKey;
@@ -32,6 +34,10 @@ export function generateVaultKey(): VaultKey {
 
 export function generateFileKey(): FileKey {
   return randomBytes(KEY_LENGTH) as FileKey;
+}
+
+export function generateAgentToken(): AgentToken {
+  return randomBytes(KEY_LENGTH) as AgentToken;
 }
 
 /** WebAuthn の `prf.results.first` を受け取る */
