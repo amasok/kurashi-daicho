@@ -33,6 +33,8 @@ export const productWrites = sqliteTable(
 export const storageUsage = sqliteTable('storage_usage', {
   scope: text().primaryKey(),
   recordBytes: integer('record_bytes').notNull(),
+  fileBytes: integer('file_bytes').notNull(),
+  files: integer().notNull(),
 });
 
 export const productCounts = sqliteTable('product_counts', {
@@ -43,4 +45,45 @@ export const productCounts = sqliteTable('product_counts', {
 export const productWriteCounts = sqliteTable('product_write_counts', {
   day: text().primaryKey(),
   writes: integer().notNull(),
+});
+
+export const files = sqliteTable('files', {
+  id: text().primaryKey(),
+  vaultId: text('vault_id'),
+  createdBy: text('created_by'),
+  productId: text('product_id'),
+  registrationId: text('registration_id'),
+  bytes: integer().notNull(),
+  chunks: integer().notNull(),
+  state: text({ enum: ['uploading', 'attached', 'detached', 'deleting'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
+  deleteAt: integer('delete_at'),
+});
+
+export const fileChunks = sqliteTable(
+  'file_chunks',
+  {
+    fileId: text('file_id').notNull(),
+    number: integer().notNull(),
+    permitId: text('permit_id'),
+    permittedAt: integer('permitted_at').notNull(),
+    arrived: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.fileId, table.number] })],
+);
+
+export const r2Operations = sqliteTable(
+  'r2_operations',
+  {
+    day: text().notNull(),
+    kind: text({ enum: ['write', 'read'] }).notNull(),
+    operations: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.kind] })],
+);
+
+export const r2Audit = sqliteTable('r2_audit', {
+  id: integer().primaryKey(),
+  position: text().notNull(),
+  finishedAt: integer('finished_at'),
 });

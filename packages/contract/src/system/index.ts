@@ -44,6 +44,16 @@ export const errorResponseSchema = z.strictObject({
     'product_limit_reached',
     // 記録の合計が、1 人か全体の上限に達した。消すときに、記録を 1 KiB より大きくしたときも返す
     'record_storage_full',
+    // ファイルの量か数が、1 人か全体の上限に達した
+    'file_storage_full',
+    // ファイルの ID がもう使われている。新しい ID と鍵で暗号化し直す
+    'file_id_taken',
+    // 製品に付いているファイルは、直接は消せない
+    'file_in_use',
+    // 運営者が、新しいファイルを止めている
+    'uploads_paused',
+    // 断片を置けたか分からない。同じものを送り直す
+    'upload_failed',
     'internal_error',
   ]),
 });

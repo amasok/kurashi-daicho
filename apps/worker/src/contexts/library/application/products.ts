@@ -1,4 +1,5 @@
 import type {
+  FileRefusal,
   LibraryDependencies,
   OpenSession,
   ProductKey,
@@ -13,7 +14,7 @@ export async function putProduct(
   { products, generation, now }: LibraryDependencies,
   session: OpenSession,
   { generation: known, ...write }: ProductWrite & { readonly generation: number },
-): Promise<Outcome> {
+): Promise<Outcome | FileRefusal> {
   if (known !== generation) return 'generation-changed';
   return products.put(session, write, now());
 }

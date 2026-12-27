@@ -28,6 +28,12 @@
     "LIBRARY_GENERATION": "1",
     // 製品を 1 日に書ける回数。アプリ全体で数える (docs/cost.md)
     "LIBRARY_WRITE_DAILY_LIMIT": "10000",
+    // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
+    "R2_STORAGE_LIMIT_BYTES": "200000000",
+    "R2_WRITE_DAILY_LIMIT": "3000",
+    "R2_READ_DAILY_LIMIT": "20000",
+    // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
+    "FILE_UPLOADS_ENABLED": "true",
     "EMAIL_DAILY_LIMIT": "1000",
     "EMAIL_MONTHLY_LIMIT": "10000",
     "EMAIL_NOTICE_DAILY_LIMIT": "1000",
@@ -48,6 +54,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "torisetsu-local", "migrations_dir": "migrations" },
   ],
+  // 手元とテストでは模擬の R2 を使う。本物につなぐ設定は、tools/deploy/config.test.ts が断る
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "torisetsu-local" }],
   // 接続元ごとの上限。手元では、画面のテストを並行して流せる大きさにする
   "ratelimits": [
     {
@@ -78,6 +86,12 @@
         "LIBRARY_ENABLED": "true",
         "LIBRARY_GENERATION": "1",
         "LIBRARY_WRITE_DAILY_LIMIT": "200",
+        // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
+        "R2_STORAGE_LIMIT_BYTES": "200000000",
+        "R2_WRITE_DAILY_LIMIT": "500",
+        "R2_READ_DAILY_LIMIT": "2000",
+        // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
+        "FILE_UPLOADS_ENABLED": "true",
         "EMAIL_DAILY_LIMIT": "10",
         "EMAIL_MONTHLY_LIMIT": "300",
         "EMAIL_NOTICE_DAILY_LIMIT": "4",
@@ -103,6 +117,7 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "torisetsu-dev", "migrations_dir": "migrations" },
       ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "torisetsu-dev" }],
       "ratelimits": [
         {
           "name": "API_LIMITER",
@@ -132,6 +147,12 @@
         "LIBRARY_ENABLED": "false",
         "LIBRARY_GENERATION": "1",
         "LIBRARY_WRITE_DAILY_LIMIT": "2000",
+        // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
+        "R2_STORAGE_LIMIT_BYTES": "8000000000",
+        "R2_WRITE_DAILY_LIMIT": "3000",
+        "R2_READ_DAILY_LIMIT": "20000",
+        // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
+        "FILE_UPLOADS_ENABLED": "true",
         "EMAIL_DAILY_LIMIT": "28",
         "EMAIL_MONTHLY_LIMIT": "860",
         "EMAIL_NOTICE_DAILY_LIMIT": "8",
@@ -156,6 +177,7 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "torisetsu", "migrations_dir": "migrations" },
       ],
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "torisetsu" }],
       "ratelimits": [
         {
           "name": "API_LIMITER",

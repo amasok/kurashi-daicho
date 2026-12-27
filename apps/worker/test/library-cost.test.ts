@@ -53,7 +53,8 @@ it('1 日 1 回の片付けは、1 度に 1,000 個までを完全に消し、�
     env.DB.prepare('UPDATE products SET deleted_at = 0'),
     env.DB.prepare('UPDATE storage_usage SET record_bytes = 1100 * 30'),
   ]);
-  expect(await rowsOf(() => runDaily(server))).toBe(2_003);
+  // 見回りの回数と位置の 2 行を含む
+  expect(await rowsOf(() => runDaily(server))).toBe(2_005);
   expect(await count('products', 'record IS NULL')).toBe(1_000);
   await runDaily(server);
   expect(await count('products', 'record IS NULL')).toBe(1_100);
@@ -79,7 +80,9 @@ it('アカウントを消すときの行は、製品と送信の ID 1 つにつ�
     ),
     env.DB.prepare("UPDATE accounts SET detached_at = 0, detached_by = 'reset'"),
     env.DB.prepare("UPDATE storage_usage SET record_bytes = 30000 WHERE scope = 'all'"),
-    env.DB.prepare('INSERT INTO storage_usage VALUES (?, 30000)').bind(accountId),
+    env.DB.prepare('INSERT INTO storage_usage (scope, record_bytes) VALUES (?, 30000)').bind(
+      accountId,
+    ),
   ]);
   const rows = await rowsOf(() => runDaily(server));
   expect([await count('accounts'), await count('products')]).toEqual([0, 0]);

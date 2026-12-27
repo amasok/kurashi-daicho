@@ -1,3 +1,4 @@
+import { ENCRYPTED_CHUNK_BYTES } from '@torisetsu/contract/library';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -8,22 +9,38 @@ const MAX_BODY = 8 * 1024;
 /** 32 KiB の記録は、base64url で 43 KiB ほどになる */
 const MAX_RECORD_BODY = 64 * 1024;
 const PRODUCT_PATH = /^\/api\/library\/vaults\/[^/]+\/products\/[^/]+$/;
+const CHUNK_PATH = /^\/api\/library\/files\/[^/]+\/chunks\/[^/]+$/;
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
 
-const refuse = (c: Context, status: 403 | 413 | 415 | 429, error: ErrorResponse['error']) =>
+const isChunk = ({ req }: Context) => req.method === 'PUT' && CHUNK_PATH.test(req.path);
+
+const refuse = (c: Context, status: 400 | 403 | 413 | 415 | 429, error: ErrorResponse['error']) =>
   c.json<ErrorResponse>({ error }, status);
 
-/** 書き込みは、自分の画面からの JSON だけを受け付ける */
+/** 書き込みは、自分の画面からの JSON だけを受け付ける。ファイルの断片だけは、中身の分からないバイト列 */
 export const sameOriginJson = defineMiddleware<{ Bindings: Env }>(async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     if (!isOwnOrigin(c.req.header('Origin'), new URL(c.req.url), c.env.APP_ENV)) {
       return refuse(c, 403, 'forbidden');
     }
-    if (!JSON_TYPE.test(c.req.header('Content-Type') ?? '')) {
+    const type = c.req.header('Content-Type') ?? '';
+    if (isChunk(c) ? type !== 'application/octet-stream' : !JSON_TYPE.test(type)) {
       return refuse(c, 415, 'unsupported_media_type');
     }
   }
   return next();
+});
+
+/**
+ * 断片は、先に大きさが分かるものだけを受け付け、分けて送る形 (チャンク転送) を断る。本文は読まない。
+ * 登録した大きさと同じかは、D1 で許可を取るときに確かめる
+ */
+const limitChunk = defineMiddleware(async (c, next) => {
+  const length = c.req.header('Content-Length') ?? '';
+  if (c.req.header('Transfer-Encoding') !== undefined || !/^[1-9][0-9]{0,15}$/.test(length)) {
+    return refuse(c, 400, 'invalid_request');
+  }
+  return Number(length) > ENCRYPTED_CHUNK_BYTES ? refuse(c, 413, 'payload_too_large') : next();
 });
 
 const bodyUpTo = (maxSize: number) =>
@@ -31,6 +48,7 @@ const bodyUpTo = (maxSize: number) =>
 const [limitSmallBody, limitRecordBody] = [bodyUpTo(MAX_BODY), bodyUpTo(MAX_RECORD_BODY)];
 
 export const limitBody = defineMiddleware((c, next) => {
+  if (isChunk(c)) return limitChunk(c, next);
   const isRecord = c.req.method === 'PUT' && PRODUCT_PATH.test(c.req.path);
   return (isRecord ? limitRecordBody : limitSmallBody)(c, next);
 });

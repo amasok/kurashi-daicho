@@ -115,7 +115,7 @@ export async function expectExactUsage(): Promise<number> {
 }
 
 export async function setUsage(scope: string, bytes: number): Promise<void> {
-  await env.DB.prepare('INSERT OR REPLACE INTO storage_usage VALUES (?, ?)')
+  await env.DB.prepare('INSERT OR REPLACE INTO storage_usage (scope, record_bytes) VALUES (?, ?)')
     .bind(scope, bytes)
     .run();
 }
