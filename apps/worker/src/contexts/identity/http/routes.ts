@@ -20,6 +20,7 @@ import {
 } from '@torisetsu/contract/identity';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
+import { operatorSession } from '../application/allowed-people.ts';
 import { requestEmailCode, verifyEmailCode } from '../application/email-code.ts';
 import {
   endOtherSessions,
@@ -59,6 +60,7 @@ import {
 import { readJson } from './json.ts';
 import { emailChangeRoutes } from './email-change-routes.ts';
 import { passkeyRoutes } from './passkey-routes.ts';
+import { peopleRoutes } from './people-routes.ts';
 import { resetRoutes } from './reset-routes.ts';
 
 /** `/api/identity` の下に置く */
@@ -103,7 +105,11 @@ export function identityRoutes() {
     const found = await identity.accounts.findEmail(session.accountId);
     if (!found) return fail(c, 404, 'not_found');
     const email = await identity.protector.decrypt(found, session.accountId);
-    return c.json<AccountResponse>({ email });
+    // 前の版の画面は知らない項目を読めないので、頼まれたときだけ、運営者にだけ付ける
+    const operator =
+      c.req.query('with') === 'operator' &&
+      (await operatorSession(identity, session)) !== undefined;
+    return c.json<AccountResponse>({ email, ...(operator && { operator }) });
   });
 
   routes.post('/logout', async (c) => {
@@ -226,6 +232,7 @@ export function identityRoutes() {
 
   routes.route('/email-change', emailChangeRoutes());
   routes.route('/passkeys', passkeyRoutes());
+  routes.route('/people', peopleRoutes());
   routes.route('/', resetRoutes());
 
   return routes;

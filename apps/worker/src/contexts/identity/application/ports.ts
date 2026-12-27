@@ -16,13 +16,65 @@ export interface EmailProtector {
     code: string,
   ): Promise<string>;
   encrypt(email: EmailAddress, accountId: string): Promise<EncryptedEmail>;
-  /** アドレスを開く。メールを送るときと、本人に見せるときだけに使う */
+  /** アドレスを開く。メールを送るときと、本人か運営者に見せるときだけに使う */
   decrypt(email: EncryptedEmail, accountId: string): Promise<EmailAddress>;
+  /** 画面から足した人のアドレス。アカウントのものとは、入れ替えて使えない */
+  encryptAllowed(email: EmailAddress, id: string): Promise<EncryptedEmail>;
+  decryptAllowed(email: EncryptedEmail, id: string): Promise<EmailAddress>;
 }
 
 export interface EncryptedEmail {
   readonly ciphertext: string;
   readonly keyVersion: number;
+}
+
+/**
+ * アドレスを許しているもの。`command` は、コマンドで入れる秘密の値 (`EMAIL_RECIPIENT_ALLOWLIST`)、
+ * `screen` は、運営者が画面から足したもの
+ */
+export type AllowedBy = 'command' | 'screen';
+
+/** 画面から足した人 */
+export interface AddedPerson extends EncryptedEmail {
+  readonly id: string;
+  readonly emailHmac: string;
+}
+
+/** アドレスを持っている、残しておく間のアカウント */
+export interface AddressHolder extends EncryptedEmail {
+  readonly accountId: string;
+  readonly emailHmac: string;
+  /** `leaving` は、退会や作り直しで切り離され、消えるのを待っている */
+  readonly state: 'using' | 'leaving' | 'stopped';
+}
+
+/**
+ * - `listed`: もう許している
+ * - `crowded`: 人数の上限に達している
+ */
+export type AddPersonOutcome = 'added' | 'listed' | 'crowded' | 'daily-limit' | 'refused';
+
+/** `in-use` は、アカウントがあって外せない。もういない人は `removed` にする */
+export type RemovePersonOutcome = 'removed' | 'in-use' | 'daily-limit' | 'refused';
+
+/** コードと知らせを受け取り、登録できる人 (docs/stage-2.md の「許可リスト」) */
+export interface AllowedPeople {
+  /** 許していなければ undefined。どの答えでも、DB を同じ回数だけ読む */
+  find(emailHmac: string): Promise<AllowedBy | undefined>;
+  /** いまのアドレスが秘密の値にあるアカウントの、開いたセッションか */
+  isOperator(session: OpenSession, now: number): Promise<boolean>;
+  list(now: number): Promise<{
+    readonly commanded: readonly { readonly email: EmailAddress; readonly emailHmac: string }[];
+    /** 足した順 */
+    readonly added: readonly AddedPerson[];
+    readonly holders: readonly AddressHolder[];
+    /** 人数の上限 */
+    readonly limit: number;
+  }>;
+  /** 運営者であること、鍵の証し、人数と 1 日の回数を、書く文の条件で確かめる */
+  add(person: AddedPerson, proof: KeyProof): Promise<AddPersonOutcome>;
+  /** 運営者であることと、使っているアカウントがないことを、書く文の条件で確かめる */
+  remove(id: string, session: OpenSession, now: number): Promise<RemovePersonOutcome>;
 }
 
 export interface Mailer {
@@ -150,13 +202,13 @@ export interface AccountStore {
   restore(change: KeyChange): Promise<boolean>;
   /**
    * メールアドレスを替える。コードが合っていること、いまのアドレスが `from` のままなこと、新しいアドレスを
-   * だれも持っていないこと、切り離していないことを、書く文の条件で確かめる。まだ送れていない知らせは、
-   * この知らせも含めて、前のアドレスに送る。前のアドレスのコードで入った鍵待ちのセッションは消す。
+   * だれも持っていないこと、許されたままなこと、切り離していないことを、書く文の条件で確かめる。
+   * まだ送れていない知らせは、この知らせも含めて、前のアドレスに送る。前のアドレスのコードで入った鍵待ちのセッションは消す。
    */
   changeEmail(
     replacement: {
       readonly from: string;
-      readonly to: EncryptedEmail & { readonly hmac: string };
+      readonly to: EncryptedEmail & { readonly hmac: string; readonly allowedBy: AllowedBy };
       readonly code: CodeAttempt;
     },
     change: KeyChange,
@@ -201,10 +253,14 @@ export interface DeviceSummary {
  * アカウントが有効なこと、authKey が合うこと、端末が外されていないことを、書く文の条件で確かめ、
  * 変更と知らせを両方書くか、どちらも書かない。
  */
-export interface KeyChange {
+export interface KeyChange extends KeyProof {
+  readonly notice: Notice;
+}
+
+/** その場で鍵を開いた証し */
+export interface KeyProof {
   readonly session: OpenSession;
   readonly authKeyHash: string;
-  readonly notice: Notice;
   readonly now: number;
 }
 
@@ -441,7 +497,7 @@ export interface ResetStore {
 }
 
 export interface IdentityDependencies {
-  readonly allowlist: readonly EmailAddress[];
+  readonly allowedPeople: AllowedPeople;
   readonly protector: EmailProtector;
   readonly mailer: Mailer;
   readonly anonymousWrites: AnonymousWrites;

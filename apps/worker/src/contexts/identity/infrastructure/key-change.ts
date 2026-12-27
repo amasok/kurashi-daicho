@@ -1,6 +1,6 @@
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import type { KeyChange, LimitedOutcome, Notice } from '../application/ports.ts';
+import type { KeyChange, KeyProof, LimitedOutcome, Notice } from '../application/ports.ts';
 import { OPEN_SESSION_TABLES, openSession, writable } from './account-conditions.ts';
 import type { DailyCount } from './own-writes.ts';
 import { accounts, notices } from './schema.ts';
@@ -37,7 +37,8 @@ export function keyChange(db: DrizzleD1Database, change: KeyChange, when?: SQL) 
   return recordNotice(db, change.notice, OPEN_SESSION_TABLES, and(proven(change), when));
 }
 
-const proven = ({ session, authKeyHash, now }: KeyChange) =>
+/** `OPEN_SESSION_TABLES` の行が、証しを示した人のもので、変えてよいか */
+export const proven = ({ session, authKeyHash, now }: KeyProof) =>
   and(openSession(session, now), writable(), eq(accounts.authKeyHash, authKeyHash));
 
 /**

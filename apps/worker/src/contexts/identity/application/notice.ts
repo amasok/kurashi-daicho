@@ -11,7 +11,7 @@ const MAX_RETRIES_AT_ONCE = 20;
 
 type NoticeDependencies = Pick<
   IdentityDependencies,
-  'accounts' | 'allowlist' | 'mailer' | 'notices' | 'now' | 'protector'
+  'accounts' | 'allowedPeople' | 'mailer' | 'notices' | 'now' | 'protector'
 >;
 
 export function newNotice(kind: Notice['kind'], accountId: string, now: number): Notice {
@@ -27,8 +27,8 @@ export async function sendNotice(
   const encrypted = notice.email ?? (await deps.accounts.findEmail(notice.accountId));
   const email = encrypted && (await deps.protector.decrypt(encrypted, notice.accountId));
   // 許可リストから外したアドレスには、知らせも送らない
-  if (email !== undefined && deps.allowlist.includes(email)) {
-    const emailHmac = await deps.protector.lookupHmac(email);
+  const emailHmac = email && (await deps.protector.lookupHmac(email));
+  if (email && emailHmac && (await deps.allowedPeople.find(emailHmac))) {
     if (!(await deps.notices.reserveSend(notice, { emailHmac, resending }, deps.now()))) return;
     await deps.mailer.sendNotice(email, notice);
     return deps.notices.markSent(notice, deps.now());

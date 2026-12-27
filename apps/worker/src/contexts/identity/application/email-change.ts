@@ -1,5 +1,5 @@
 import type { EmailAddress } from '@torisetsu/domain/identity';
-import { isAllowed, issueCode, type RequestedEmailCode } from './email-code.ts';
+import { issueCode, type RequestedEmailCode } from './email-code.ts';
 import { hashToken } from './encoding.ts';
 import { changeKeys } from './key-change.ts';
 import type { CodeAttempt, IdentityDependencies, Notice } from './ports.ts';
@@ -23,7 +23,7 @@ const slotOf = (session: OpenSession) => hashToken(`email-change ${session.id}`)
 export async function requestEmailChange(
   deps: Pick<
     IdentityDependencies,
-    'accounts' | 'allowlist' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
+    'accounts' | 'allowedPeople' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
   >,
   session: OpenSession,
   email: EmailAddress,
@@ -50,7 +50,7 @@ export type EmailChangeRefusal = 'code-rejected' | 'taken' | 'proof-rejected';
 
 type CheckDependencies = Pick<
   IdentityDependencies,
-  'accounts' | 'allowlist' | 'emailCodes' | 'protector' | 'now'
+  'accounts' | 'allowedPeople' | 'emailCodes' | 'protector' | 'now'
 >;
 
 /** 鍵を開いてもらう前に、コードを確かめる。使い捨てにはしない。よければ undefined */
@@ -71,9 +71,12 @@ export async function changeEmail(
 ): Promise<Notice | EmailChangeRefusal> {
   const checked = await check(deps, session, input);
   if (typeof checked === 'string') return checked;
-  const { hmac, attempt, current } = checked;
+  const { hmac, allowedBy, attempt, current } = checked;
   if ((await deps.protector.lookupHmac(input.email)) !== hmac) return 'code-rejected';
-  const to = { ...(await deps.protector.encrypt(input.email, session.accountId)), hmac };
+  const to = {
+    ...(await deps.protector.encrypt(input.email, session.accountId)),
+    ...{ hmac, allowedBy },
+  };
   const notice = await changeKeys(deps, session, input, 'email-changed', (change) =>
     deps.accounts.changeEmail({ from: current.hmac, to, code: attempt }, change),
   );
@@ -104,7 +107,8 @@ async function check(
     now,
   };
   const hmac = await deps.emailCodes.checkCode(attempt);
-  if (hmac === undefined || !(await isAllowed(deps, hmac))) return 'code-rejected';
+  const allowedBy = hmac && (await deps.allowedPeople.find(hmac));
+  if (hmac === undefined || !allowedBy) return 'code-rejected';
   if (await deps.accounts.isEmailTaken(hmac, now)) return 'taken';
-  return { hmac, attempt, current };
+  return { hmac, allowedBy, attempt, current };
 }

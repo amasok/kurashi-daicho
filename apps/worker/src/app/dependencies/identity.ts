@@ -2,6 +2,7 @@ import type { SQL } from 'drizzle-orm';
 import { agentsConnected, stopAllAgents } from '../../contexts/agent/infrastructure/token-store.ts';
 import type { IdentityDependencies } from '../../contexts/identity/application/ports.ts';
 import { accountStore, deviceStore } from '../../contexts/identity/infrastructure/account-store.ts';
+import { allowedPeople } from '../../contexts/identity/infrastructure/allowed-people.ts';
 import { anonymousWrites } from '../../contexts/identity/infrastructure/anonymous-writes.ts';
 import { emailCodeStore } from '../../contexts/identity/infrastructure/email-code-store.ts';
 import { emailProtector } from '../../contexts/identity/infrastructure/email-protector.ts';
@@ -22,6 +23,7 @@ import {
 } from '../../contexts/reminder/infrastructure/reminder-store.ts';
 import { removeAgentWraps } from '../../contexts/vault/infrastructure/vault-store.ts';
 import {
+  readAllowedPeopleLimits,
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
@@ -38,9 +40,15 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
   const endAgents = (accountId: string, at: number, when: SQL) =>
     stopAllAgents(DB, removeAgentWraps, accountId, at, when);
   const endPushes = (deviceIds: SQL, when: SQL) => removeSubscriptions(DB, deviceIds, when);
+  const protector = emailProtector(readEmailKeys(env));
   return {
-    allowlist: readAllowlist(env),
-    protector: emailProtector(readEmailKeys(env)),
+    allowedPeople: allowedPeople(
+      DB,
+      readAllowlist(env),
+      (email) => protector.lookupHmac(email),
+      readAllowedPeopleLimits(env),
+    ),
+    protector,
     mailer:
       APP_ENV === 'local'
         ? localMailer()

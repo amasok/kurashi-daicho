@@ -26,7 +26,7 @@ export interface RequestedEmailCode {
 export async function requestEmailCode(
   deps: Pick<
     IdentityDependencies,
-    'allowlist' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
+    'allowedPeople' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
   >,
   email: EmailAddress,
   previousCookie: string | undefined,
@@ -45,7 +45,7 @@ export async function requestEmailCode(
 export async function issueCode(
   deps: Pick<
     IdentityDependencies,
-    'allowlist' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
+    'allowedPeople' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
   >,
   email: EmailAddress,
   use: {
@@ -63,7 +63,8 @@ export async function issueCode(
   const emailHmac = await deps.protector.lookupHmac(email);
   const codeHmac = await use.codeHmac(requestId, code);
 
-  const sent = await deps.emailCodes.reserveSend(emailHmac, deps.allowlist.includes(email), now);
+  const allowed = (await deps.allowedPeople.find(emailHmac)) !== undefined;
+  const sent = await deps.emailCodes.reserveSend(emailHmac, allowed, now);
   await deps.emailCodes.replaceRequest(
     {
       requestId,
@@ -90,7 +91,7 @@ export async function issueCode(
 export async function verifyEmailCode(
   deps: Pick<
     IdentityDependencies,
-    'allowlist' | 'protector' | 'emailCodes' | 'accounts' | 'sessions' | 'now'
+    'allowedPeople' | 'protector' | 'emailCodes' | 'accounts' | 'sessions' | 'now'
   >,
   input: { requestId: string; code: string; cookie: string | undefined },
   previousToken: string | undefined,
@@ -103,7 +104,7 @@ export async function verifyEmailCode(
     codeHmac: await deps.protector.codeHmac(input.requestId, input.code),
     now,
   });
-  if (emailHmac === undefined || !(await isAllowed(deps, emailHmac))) return undefined;
+  if (emailHmac === undefined || !(await deps.allowedPeople.find(emailHmac))) return undefined;
 
   const account = await deps.accounts.findByEmail(emailHmac, now);
   if (account?.disabled) return undefined;
@@ -115,14 +116,6 @@ export async function verifyEmailCode(
     previousToken === undefined ? undefined : await hashToken(previousToken),
   );
   return issued;
-}
-
-export async function isAllowed(
-  { allowlist, protector }: Pick<IdentityDependencies, 'allowlist' | 'protector'>,
-  emailHmac: string,
-): Promise<boolean> {
-  const allowed = await Promise.all(allowlist.map((email) => protector.lookupHmac(email)));
-  return allowed.includes(emailHmac);
 }
 
 function randomCode(): string {

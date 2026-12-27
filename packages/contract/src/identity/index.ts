@@ -202,8 +202,37 @@ export const deviceStatusResponseSchema = z.strictObject({
 export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
 
 /** 設定画面に出す、自分のアカウント */
-export const accountResponseSchema = z.strictObject({ email: emailSchema });
+export const accountResponseSchema = z.strictObject({
+  email: emailSchema,
+  /** `?with=operator` を付けて聞いた、運営者にだけ付ける。前の版の画面は、知らない項目を読めない */
+  operator: z.boolean().optional(),
+});
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
+
+/** 運営者が見る「使える人」。運営者でなければ、下の 3 つはどれも 404 になる */
+export const peopleResponseSchema = z.strictObject({
+  people: z.array(
+    z.strictObject({
+      email: emailSchema,
+      /** コマンドで入れた人・画面から足した人・許可から外れているのに、まだアカウントがある人 */
+      addedBy: z.enum(['command', 'screen', 'none']),
+      /** まだ登録していない・使っている・退会などで消えるのを待っている・運営者が止めた */
+      state: z.enum(['waiting', 'using', 'leaving', 'stopped']),
+      /** 外すときに送る ID。外せない人では null */
+      removableId: idSchema.nullable(),
+    }),
+  ),
+  /** 人数の上限。`people` の数と比べる */
+  limit: z.int().positive(),
+});
+export type PeopleResponse = z.infer<typeof peopleResponseSchema>;
+
+export const addPersonRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  email: emailSchema,
+});
+
+export const removePersonRequestSchema = z.strictObject({ id: idSchema });
 
 /** メールアドレスを変えるためのコードを申し込む。応答は `requestEmailCodeResponseSchema` で、送ったかどうかは分からない */
 export const requestEmailChangeCodeRequestSchema = requestEmailCodeRequestSchema;

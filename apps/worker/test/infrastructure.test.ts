@@ -6,7 +6,6 @@ import { clientKey } from '../src/app/guards.ts';
 import worker from '../src/app/index.ts';
 import { readEmailKeys, readEmailLimits, readPasskeySettings } from '../src/app/settings.ts';
 import {
-  decryptEmail,
   type EmailKeys,
   emailProtector,
 } from '../src/contexts/identity/infrastructure/email-protector.ts';
@@ -21,11 +20,23 @@ describe('メールアドレスの暗号化', () => {
 
   it('アカウントの ID と鍵の版が合うときだけ開ける', async () => {
     const encrypted = await emailProtector(keys).encrypt(email, 'account-1');
-    expect(await decryptEmail(keys, encrypted, 'account-1')).toBe(ALLOWED);
-    await expect(decryptEmail(keys, encrypted, 'account-2')).rejects.toThrow();
+    expect(await emailProtector(keys).decrypt(encrypted, 'account-1')).toBe(ALLOWED);
+    await expect(emailProtector(keys).decrypt(encrypted, 'account-2')).rejects.toThrow();
     const sameKey = { ...keys, encryption: new Map([[2, key(3)]]) };
     const moved = { ...encrypted, keyVersion: 2 };
-    await expect(decryptEmail(sameKey, moved, 'account-1')).rejects.toThrow();
+    await expect(emailProtector(sameKey).decrypt(moved, 'account-1')).rejects.toThrow();
+  });
+
+  it('アカウントのものと、画面から足した人のものは、入れ替えて開けない', async () => {
+    const protector = emailProtector(keys);
+    const [own, allowed] = [
+      await protector.encrypt(email, 'same'),
+      await protector.encryptAllowed(email, 'same'),
+    ];
+    expect(await protector.decryptAllowed(allowed, 'same')).toBe(ALLOWED);
+    await expect(protector.decryptAllowed(allowed, 'other')).rejects.toThrow();
+    await expect(protector.decryptAllowed(own, 'same')).rejects.toThrow();
+    await expect(protector.decrypt(allowed, 'same')).rejects.toThrow();
   });
 
   it('同じアドレスでも、暗号文は毎回違う', async () => {
@@ -39,8 +50,8 @@ describe('メールアドレスの暗号化', () => {
     const rotated = { ...keys, encryption: new Map([...keys.encryption, [2, key(4)]]) };
     const fresh = await emailProtector(rotated).encrypt(email, 'a');
     expect([old.keyVersion, fresh.keyVersion]).toEqual([1, 2]);
-    expect(await decryptEmail(rotated, old, 'a')).toBe(ALLOWED);
-    expect(await decryptEmail(rotated, fresh, 'a')).toBe(ALLOWED);
+    expect(await emailProtector(rotated).decrypt(old, 'a')).toBe(ALLOWED);
+    expect(await emailProtector(rotated).decrypt(fresh, 'a')).toBe(ALLOWED);
   });
 
   it('コードの HMAC は、申し込みの ID ごとに違う', async () => {

@@ -17,6 +17,14 @@ export const accounts = sqliteTable('accounts', {
   counterpartId: text('counterpart_id'),
 });
 
+export const allowedPeople = sqliteTable('allowed_people', {
+  id: text().primaryKey(),
+  emailHmac: text('email_hmac').notNull(),
+  emailCiphertext: text('email_ciphertext').notNull(),
+  emailKeyVersion: integer('email_key_version').notNull(),
+  addedAt: integer('added_at').notNull(),
+});
+
 export const resets = sqliteTable('resets', {
   accountId: text('account_id').primaryKey(),
   requestedAt: integer('requested_at').notNull(),

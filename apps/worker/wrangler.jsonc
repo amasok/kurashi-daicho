@@ -71,6 +71,10 @@
     "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "10000",
     // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
     "KEY_CHANGE_DAILY_LIMIT": "10000",
+    // 登録できる人の上限。コマンドで入れた人と、画面から足した人を合わせて数える (docs/cost.md)
+    "ALLOWED_PEOPLE_LIMIT": "10000",
+    // 画面で 1 日に足すか外せる回数。アプリ全体の分
+    "ALLOWED_PEOPLE_DAILY_LIMIT": "10000",
     // 順に、dev:worker・dev:web・画面のテスト
     "PASSKEY_RP_ID": "localhost",
     "PASSKEY_ORIGINS": "http://localhost:8787,http://localhost:5173,http://localhost:8790",
@@ -164,6 +168,10 @@
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "100",
         // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
         "KEY_CHANGE_DAILY_LIMIT": "8",
+        // 登録できる人の上限。コマンドで入れた人と、画面から足した人を合わせて数える (docs/cost.md)
+        "ALLOWED_PEOPLE_LIMIT": "3",
+        // 画面で 1 日に足すか外せる回数。アプリ全体の分
+        "ALLOWED_PEOPLE_DAILY_LIMIT": "20",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi-dev.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi-dev.kounoco.net",
@@ -259,6 +267,10 @@
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
         // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
         "KEY_CHANGE_DAILY_LIMIT": "20",
+        // 登録できる人の上限。コマンドで入れた人と、画面から足した人を合わせて数える (docs/cost.md)
+        "ALLOWED_PEOPLE_LIMIT": "8",
+        // 画面で 1 日に足すか外せる回数。アプリ全体の分
+        "ALLOWED_PEOPLE_DAILY_LIMIT": "20",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi.kounoco.net",

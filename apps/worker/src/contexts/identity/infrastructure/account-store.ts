@@ -4,10 +4,10 @@ import { drizzle } from 'drizzle-orm/d1';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { DETACHED_LIFETIME, FIRST_RECOVERY_KEY_VERSION } from '@torisetsu/domain/identity';
 import type { AccountStore, Detachment, DeviceStore } from '../application/ports.ts';
-import type { PreparedRegistration } from '../application/register.ts';
+import type { AllowedRegistration, PreparedRegistration } from '../application/register.ts';
 import type { PreparedReset } from '../application/reset.ts';
-import type { RegistrationSession } from '../application/session.ts';
 import { emailTaken, kept, reachable } from './account-conditions.ts';
+import { stillAllowed } from './allowed-people.ts';
 import { codeAccepted } from './email-code-store.ts';
 import { keyChange, limitedKeyChange, recordNotice } from './key-change.ts';
 import { keyChangeCount } from './own-writes.ts';
@@ -173,6 +173,7 @@ export function accountStore(
           noResetPending(accountId, change.now),
           sql`EXISTS (SELECT 1 FROM ${emailCodes} WHERE ${and(codeAccepted(code), eq(emailCodes.emailHmac, to.hmac))})`,
           sql`NOT ${emailTaken(to.hmac, change.now)}`,
+          stillAllowed(to.hmac, to.allowedBy),
         ),
       );
       const previous = (column: 'email_ciphertext' | 'email_key_version') =>
@@ -359,14 +360,14 @@ type Statements = [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]];
 
 /**
  * 登録で identity の表に書く文。ほかのコンテキストの文と 1 つの batch で流す (docs/architecture.md)。
- * 登録用のセッションが切れているか、退会などで切り離したアカウントがアドレスに残っていれば、
+ * 登録用のセッションが切れているか、運営者が許可を外したか、退会などで切り離したアカウントがアドレスに残っていれば、
  * アカウントの行ができず、続く文が外部キーで失敗して、全体が戻る。
  */
 export function registrationStatements(
   d1: D1Database,
-  registration: PreparedRegistration<RegistrationSession>,
+  registration: AllowedRegistration,
 ): Statements {
-  const { createdAt, emailHmac, verifiedBy } = registration;
+  const { allowedBy, createdAt, emailHmac, verifiedBy } = registration;
   return newAccountStatements(
     drizzle(d1),
     registration,
@@ -375,7 +376,7 @@ export function registrationStatements(
       eq(sessions.state, 'registration'),
       eq(sessions.emailHmac, emailHmac),
       gt(sessions.expiresAt, createdAt),
-    )}) AND NOT ${emailTaken(emailHmac, createdAt)}`,
+    )}) AND NOT ${emailTaken(emailHmac, createdAt)} AND ${stillAllowed(emailHmac, allowedBy)}`,
   );
 }
 

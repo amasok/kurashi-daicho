@@ -1,5 +1,5 @@
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
-import type { Device, EncryptedEmail, IdentityDependencies } from './ports.ts';
+import type { AllowedBy, Device, EncryptedEmail, IdentityDependencies } from './ports.ts';
 import {
   type IssuedSession,
   issueOpenSession,
@@ -38,16 +38,22 @@ export interface PreparedRegistration<
   readonly issued: IssuedSession<OpenSession>;
 }
 
+/** はじめての登録。許されたままなことも、書く文の条件で確かめる */
+export interface AllowedRegistration extends PreparedRegistration<RegistrationSession> {
+  readonly allowedBy: AllowedBy;
+}
+
 /** コードで確かめたアドレスと違うか、許可リストにないときは undefined を返す */
 export async function prepareRegistration(
-  deps: Pick<IdentityDependencies, 'allowlist' | 'protector' | 'now'>,
+  deps: Pick<IdentityDependencies, 'allowedPeople' | 'protector' | 'now'>,
   session: RegistrationSession,
   input: NewAccount & { email: string },
-): Promise<PreparedRegistration<RegistrationSession> | undefined> {
+): Promise<AllowedRegistration | undefined> {
   const email = parseEmailAddress(input.email);
-  if (email === undefined || !deps.allowlist.includes(email)) return undefined;
+  if (email === undefined) return undefined;
   if ((await deps.protector.lookupHmac(email)) !== session.emailHmac) return undefined;
-  return prepare(deps, session, input, email);
+  const allowedBy = await deps.allowedPeople.find(session.emailHmac);
+  return allowedBy && { ...(await prepare(deps, session, input, email)), allowedBy };
 }
 
 /** 許可リストを確かめ終わったアドレスで、書く内容を組み立てる */
