@@ -31,6 +31,7 @@ import {
   type WaitingSitePicture,
   withFailedManual,
   withFailedSitePicture,
+  withSitePictureTried,
   withManualRetried,
 } from '@torisetsu/domain/library';
 import { encodeBase64Url } from './base64-url.ts';
@@ -345,6 +346,16 @@ export function createDocuments(host: {
     ): Promise<WriteProblem | null> =>
       changeProduct(productId, (product) =>
         isWaitingFor(product, found) ? withFailedManual(product, reason) : 'changed',
+      ),
+
+    /** 公式サイトにつながらなかった回数を残す。開き直すたびに、はじめから試さないため */
+    noteSitePictureTries: (
+      productId: string,
+      found: WaitingSitePicture,
+      count: number,
+    ): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) =>
+        isWaitingForPicture(product, found) ? withSitePictureTried(product, count) : 'changed',
       ),
 
     /** 公式サイトの画像を取ってこられなかった。同じサイトには、もう勝手に行かない */

@@ -261,6 +261,37 @@ describe('取れないとき', () => {
     expect(server.fetched).toHaveLength(3);
   });
 
+  it.each<[string, () => void]>([
+    ['つながらない', () => server.sites.set(SITE, refuse(new ImageRefused('unreachable', true)))],
+    ['ページを読めない', () => server.sites.set(SITE, refuse(new LibraryError('trouble')))],
+    [
+      '画像を読めない',
+      () => {
+        server.sites.set(SITE, () => [FIRST ?? '']);
+        server.sources.set(FIRST ?? '', refuse(new LibraryError('trouble')));
+      },
+    ],
+  ])('%s とき、開き直しても回数を数え続け、3 回でやめる', async (_, prepare) => {
+    prepare();
+    const states = [];
+    // 開くたびに、端末のメモリは空から始まる
+    for (let opened = 0; opened < 3; opened += 1) {
+      const library = await new FakeDevice(server, ['hanako']).open(hanako);
+      await flush(library);
+      const { product } = only(library);
+      states.push([product.sitePicture?.status, product.sitePicture?.tries]);
+      expect(product.editedAt).toBe(AT);
+    }
+    expect(states).toEqual([
+      ['found', 1],
+      ['found', 2],
+      ['failed', 2],
+    ]);
+    const { length } = server.fetched;
+    await other.open(hanako);
+    expect(server.fetched).toHaveLength(length);
+  });
+
   it.each<[LibraryErrorCode, number | null]>([
     ['unreachable', 60_000],
     ['daily-limit', 60 * 60_000],
@@ -272,7 +303,7 @@ describe('取れないとき', () => {
       await library.sync({ fresh: true, resend: true });
       await device.idle();
     }
-    expect(only(library).product.sitePicture?.status).toBe('found');
+    expect(only(library).product.sitePicture).toEqual(KETTLE.sitePicture);
     expect(library.state().manualProblem).toBeNull();
     expect(device.timers.size).toBe(delay === null ? 0 : 1);
     expect(device.lostSessions).toHaveLength(code === 'unauthenticated' ? 4 : 0);

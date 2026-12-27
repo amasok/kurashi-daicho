@@ -4,7 +4,7 @@ import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts'
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
-import { withoutFetchedPicture } from './site-picture.ts';
+import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
   KNOWN_FIELDS,
@@ -207,8 +207,16 @@ function withoutStaleFetch({ base, mine, theirs }: ProductVersions): Product {
  * 聞かないように、相手が取ってきた分も同じに扱う
  */
 function withoutStalePicture({ base, ...sides }: ProductVersions): ProductVersions {
-  const documentId = base?.sitePicture?.documentId;
-  if (!base || documentId === undefined) return { base, ...sides };
+  if (!base) return { base, ...sides };
+  const documentId = base.sitePicture?.documentId;
+  if (documentId === undefined) {
+    // つながらない間に写真を付け、その後に渡された公式サイトから、ほかの端末が取ってきた
+    return {
+      base,
+      mine: withoutPictureBeside(sides.mine, sides.theirs, base),
+      theirs: withoutPictureBeside(sides.theirs, sides.mine, base),
+    };
+  }
   const isWaiting = (product: Product) =>
     product.sitePicture?.documentId === documentId &&
     product.deletedAt === undefined &&

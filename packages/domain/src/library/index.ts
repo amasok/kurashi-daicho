@@ -50,6 +50,7 @@ export {
   sitePictureToFetch,
   type WaitingSitePicture,
   withFailedSitePicture,
+  withSitePictureTried,
   withSitePictureWanted,
 } from './site-picture.ts';
 export {

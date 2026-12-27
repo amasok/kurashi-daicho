@@ -9,6 +9,7 @@ import { matchesSearch, searchKeys } from './search.ts';
 import {
   sitePictureToFetch,
   withFailedSitePicture,
+  withSitePictureTried,
   withSitePictureWanted,
 } from './site-picture.ts';
 import { document, id, product, without } from './test-support.ts';
@@ -55,6 +56,8 @@ describe('公式サイトの項目', () => {
     { sitePicture: { status: 'found', url: 'http://example.com/' } },
     { sitePicture: { status: 'found', documentId: 'x' } },
     { sitePicture: 'found' },
+    { sitePicture: { status: 'found', tries: -1 } },
+    { sitePicture: { status: 'found', tries: 0.5 } },
   ])('形の合わないものは読まない: %j', (change) => {
     expect(parseProduct(JSON.stringify({ ...product, ...change })).status).toBe('invalid');
   });
@@ -85,7 +88,7 @@ describe('公式サイトの項目', () => {
 
 describe('画像を取りに行く状態', () => {
   it('写真がなく、サーバーが行ってよい所だけを待つ', () => {
-    expect(sitePictureToFetch(waiting)).toEqual({ url: URL, documentId: id(50) });
+    expect(sitePictureToFetch(waiting)).toEqual({ url: URL, documentId: id(50), tries: 0 });
     for (const from of [
       taken(plain),
       product,
@@ -111,6 +114,13 @@ describe('画像を取りに行く状態', () => {
     expect(
       sitePictureToFetch({ ...taken(waiting), sitePicture: waiting.sitePicture as never }),
     ).toBeUndefined();
+  });
+
+  it('試した回数を残しても、まだ待つ。直した日時は変えない', () => {
+    const tried = withSitePictureTried(waiting, 2);
+    expect(sitePictureToFetch(tried)).toEqual({ url: URL, documentId: id(50), tries: 2 });
+    expect(tried.editedAt).toBe(waiting.editedAt);
+    expect(parseProduct(JSON.stringify(tried)).status).toBe('editable');
   });
 
   it('失敗したら、もう待たない。直した日時は変えない', () => {
@@ -143,6 +153,34 @@ describe('取ってきた写真と、ほかの変更との重なり', () => {
     }
   });
 
+  it.each([
+    ['写真がなかった', plain],
+    ['前の写真を替えた', taken(plain, 40)],
+  ])('元が待ち始める前でも、聞かずに人の写真を残す: %s', (_, before) => {
+    // 公式サイトも写真もない記録から、片方は人が写真を付け、もう片方は公式サイトが届いて取ってきた
+    const base = without(before, 'siteUrl');
+    const person = taken(base);
+    const fetched = filled(before, { sourceUrl: URL });
+    for (const [mine, theirs] of [
+      [person, fetched],
+      [fetched, person],
+    ] as const) {
+      const result = merged(base, mine, theirs);
+      expect(pictureOf(result)?.documentId).toBe(id(60));
+      expect(result.documents.some((found) => found.id === id(50))).toBe(false);
+      expect(result.siteUrl).toBe(URL);
+      expect(result).not.toHaveProperty('sitePicture');
+    }
+  });
+
+  it('元が待ち始める前で、どちらも人の写真なら、今までどおり聞く', () => {
+    const both = { base: product, mine: taken(product), theirs: taken(product, 61) };
+    expect(mergeProducts(both)).toMatchObject({
+      status: 'conflicted',
+      conflicts: [{ item: 'picture' }],
+    });
+  });
+
   it('人が写真を付けて消していても、公式サイトを替えていても、取ってきた分を捨てる', () => {
     for (const person of [
       removeDocument(taken(waiting), id(60), 4000),
@@ -164,10 +202,11 @@ describe('取ってきた写真と、ほかの変更との重なり', () => {
     expect(pictureOf(merged(waiting, removed, filled(waiting)))).toBeUndefined();
   });
 
-  it('ほかの所だけが変わっていたら残す。片方が失敗していても、取れたほうを残す', () => {
+  it('ほかの所だけが変わっていたら残す。片方が失敗したか、試した回数を残していても、取れたほうを残す', () => {
     for (const other of [
       { ...waiting, note: 'メモ' },
       withFailedSitePicture(waiting, 'unreachable'),
+      withSitePictureTried(waiting, 1),
     ]) {
       for (const result of [
         merged(waiting, filled(waiting), other),

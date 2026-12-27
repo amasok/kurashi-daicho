@@ -23,6 +23,14 @@ type Taking = Take<TakenPicture, SitePictureFailure>;
 const failed = (reason: SitePictureFailure, retryable: boolean) =>
   ({ status: 'failed', reason, retryable }) as const;
 
+/** 取得元の失敗にする。自分の側の失敗は、そのまま投げる */
+function refused(error: unknown): Taking {
+  if (error instanceof ImageRefused) return failed(error.reason, error.retryable);
+  // サーバーが、読むのに手間のかかるページで止まったのかもしれない。ほかの製品の分まで止めず、回数にも数える
+  if (error instanceof LibraryError && error.code === 'trouble') return failed('unreachable', true);
+  throw error;
+}
+
 /** エージェントが渡した公式サイトの、代表の画像 */
 export function sitePictureKind({
   api,
@@ -31,7 +39,7 @@ export function sitePictureKind({
 }: {
   readonly api: Pick<LibraryApi, 'siteImages' | 'siteImage' | 'usage'>;
   readonly photos: PhotoPort;
-} & Pick<PictureKind, 'keep' | 'giveUp'>): PictureKind {
+} & Pick<PictureKind, 'keep' | 'giveUp' | 'noteTries'>): PictureKind {
   async function takeImage(url: string, signal: AbortSignal): Promise<Taking> {
     try {
       const bytes = await api.siteImage(url, signal);
@@ -44,27 +52,24 @@ export function sitePictureKind({
       const thumbnail = await photos.thumbnail(jpeg);
       return { status: 'taken', taken: { jpeg, thumbnail }, bytes: jpeg.length };
     } catch (error) {
-      if (error instanceof ImageRefused) return failed(error.reason, error.retryable);
       if (error instanceof PhotoError) {
         return failed(error.problem === 'too-large' ? 'too_large' : 'broken', false);
       }
-      throw error;
+      return refused(error);
     }
   }
 
   return {
     ...rest,
     waiting: sitePictureToFetch,
+    triedBefore: ({ tries }) => tries,
 
     async take({ url }, signal) {
       let images: readonly string[];
       try {
         images = await api.siteImages(url);
       } catch (error) {
-        if (error instanceof ImageRefused) return failed(error.reason, error.retryable);
-        // 読むのに手間のかかるページかもしれない。ほかの製品の分まで止めない
-        if (error instanceof LibraryError && error.code === 'trouble') return { status: 'later' };
-        throw error;
+        return refused(error);
       }
       let first: Taking | undefined;
       let retryable = false;

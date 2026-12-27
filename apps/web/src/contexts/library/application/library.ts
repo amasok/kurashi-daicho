@@ -598,6 +598,7 @@ export function createLibrary(ports: LibraryPorts) {
     api,
     photos: ports.photos,
     keep: (...args) => documents.keepSitePicture(...args),
+    noteTries: (...args) => documents.noteSitePictureTries(...args),
     giveUp: (...args) => documents.failSitePicture(...args),
   });
 

@@ -35,6 +35,14 @@ export interface FetchKind<Found extends { readonly documentId: string }, Taken,
   readonly take: (found: Found, signal: AbortSignal) => Promise<Take<Taken, Failure>>;
   /** 暗号化して、書類にする。もう待っていなければ `changed` */
   readonly keep: (productId: string, found: Found, taken: Taken) => Promise<WriteProblem | null>;
+  /** 取得元の失敗で、もう試した回数。開き直した後も分かるなら */
+  readonly triedBefore?: (found: Found) => number;
+  /** 試した回数を残す */
+  readonly noteTries?: (
+    productId: string,
+    found: Found,
+    count: number,
+  ) => Promise<WriteProblem | null>;
   readonly giveUp: (
     productId: string,
     found: Found,
@@ -50,9 +58,7 @@ export type Take<Taken, Failure> =
       readonly bytes: number;
     }
   /** 取得元の失敗。`retryable` なら、間を空けて試す */
-  | { readonly status: 'failed'; readonly reason: Failure; readonly retryable: boolean }
-  /** サーバーが、このページを読めなかった。ほかのものは取れるかもしれない */
-  | { readonly status: 'later' };
+  | { readonly status: 'failed'; readonly reason: Failure; readonly retryable: boolean };
 
 export interface FetchPorts {
   readonly api: Pick<LibraryApi, 'usage'>;
@@ -105,13 +111,9 @@ export async function fetchWaiting<Found extends { readonly documentId: string }
       const result = await fetchOne(id, found, tried, kind, ports);
       if (isClosed()) break;
       const count = tried?.count ?? 0;
-      if (result.status === 'again' || result.status === 'later') {
-        const until =
-          now() + (result.status === 'later' ? REFUSED_DELAY : (TRY_DELAYS[result.count - 1] ?? 0));
-        tries.set(found.documentId, {
-          count: result.status === 'later' ? count : result.count,
-          until,
-        });
+      if (result.status === 'again') {
+        const until = now() + (TRY_DELAYS[result.count - 1] ?? 0);
+        tries.set(found.documentId, { count: result.count, until });
         next = Math.min(next ?? Infinity, until);
         continue;
       }
@@ -171,7 +173,6 @@ function isFull(shown: Shown): boolean {
 type Result =
   | { readonly status: 'done' }
   | { readonly status: 'again'; readonly count: number }
-  | { readonly status: 'later' }
   | {
       readonly status: 'stopped';
       readonly problem: WriteProblem;
@@ -187,7 +188,7 @@ async function fetchOne<Found extends { readonly documentId: string }, Taken, Fa
   id: string,
   found: Found,
   tried: FetchTry | undefined,
-  { take, keep, giveUp }: FetchKind<Found, Taken, Failure>,
+  { take, keep, giveUp, triedBefore, noteTries }: FetchKind<Found, Taken, Failure>,
   { api, signal }: FetchPorts,
 ): Promise<Result> {
   const isClosed = () => signal.aborted;
@@ -206,12 +207,14 @@ async function fetchOne<Found extends { readonly documentId: string }, Taken, Fa
     }
     const result = await take(found, signal);
     if (isClosed()) return { status: 'done' };
-    if (result.status === 'later') return result;
     if (result.status === 'failed') {
-      const count = (tried?.count ?? 0) + 1;
-      return result.retryable && count < MAX_TRIES
-        ? { status: 'again', count }
-        : settle(await giveUp(id, found, result.reason));
+      const count = Math.max(tried?.count ?? 0, triedBefore?.(found) ?? 0) + 1;
+      if (!result.retryable || count >= MAX_TRIES) {
+        return settle(await giveUp(id, found, result.reason));
+      }
+      // 残せなくても、画面を閉じるまではメモリで数える
+      await noteTries?.(id, found, count).catch(() => null);
+      return { status: 'again', count };
     }
     wasFetched = true;
     try {

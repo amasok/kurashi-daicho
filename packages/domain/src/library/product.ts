@@ -132,6 +132,8 @@ export interface SitePictureState {
   readonly url?: string;
   /** これから作る、写真の書類の ID。2 台が同時に取ってきても、1 つにまとめるために先に決める */
   readonly documentId?: string;
+  /** 取得元の失敗で、試した回数。開き直しても、続きから数える */
+  readonly tries?: number;
   /** `failed` の理由。知らない値も読む */
   readonly reason?: string;
 }
@@ -288,6 +290,7 @@ const SITE_PICTURE = {
   status: isText,
   url: optional(isLinkUrl),
   documentId: optional(isId),
+  tries: optional((value) => Number.isSafeInteger(value) && Number(value) >= 0),
   reason: optional(isText),
 } satisfies Record<keyof SitePictureState, Check>;
 
