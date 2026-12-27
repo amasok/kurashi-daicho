@@ -158,44 +158,16 @@ describe('デプロイの設定', () => {
         OWN_WRITES_PER_DAY['end-others'] * 3 +
         1;
       const PEOPLE = 8 + 3;
-      const rowsOf = (
-        vars: Partial<Record<string, string | number>>,
-        costs: Record<string, number> = ROWS,
-      ) => Object.entries(costs).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
-      /**
-       * 名前を替える前の開発環境。新しいものと入れ替わるまで、同じ枠を使い続ける。上限は前のまま。
-       * 消したら、ここからも消す (docs/cost.md)
-       */
-      const PREVIOUS_DEVELOPMENT = {
-        R2_WRITE_DAILY_LIMIT: 500,
-        R2_READ_DAILY_LIMIT: 2_000,
-        LIBRARY_WRITE_DAILY_LIMIT: 200,
-        ANONYMOUS_CODE_DAILY_LIMIT: 50,
-        ANONYMOUS_CHALLENGE_DAILY_LIMIT: 100,
-        AGENT_TOKEN_DAILY_LIMIT: 2,
-        AGENT_CALL_DAILY_LIMIT: 300,
-        AGENT_SHARED_WRITE_DAILY_LIMIT: 0,
-        MANUAL_FETCH_DAILY_LIMIT: 30,
-        EMAIL_DAILY_LIMIT: 10,
-        HOUSEHOLD_DAILY_LIMIT: 20,
-        REMINDER_DAYS_DAILY_LIMIT: 0,
-        PUSH_SUBSCRIPTION_DAILY_LIMIT: 0,
-        PUSH_SEND_DAILY_LIMIT: 0,
-        KEY_CHANGE_DAILY_LIMIT: 0,
-        EMAIL_NOTICE_DAILY_LIMIT: 0,
-      };
+      const rowsOf = (vars: Partial<Record<string, string | number>>) =>
+        Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
       const current = environments.reduce(
         (sum, [, { vars }]) => sum + rowsOf(vars),
         ROWS_PER_PERSON * PEOPLE,
       );
 
-      it('前の開発環境がまだ動いていても、無料の枠 (10 万行) に余裕を残す', () => {
-        // 前の環境のトークンには、共有の保管庫の包みがない (1 個 12 行)
-        const previous =
-          rowsOf(PREVIOUS_DEVELOPMENT, { ...ROWS, EMAIL_DAILY_LIMIT: 15 }) -
-          PREVIOUS_DEVELOPMENT.AGENT_TOKEN_DAILY_LIMIT * 20;
-        expect([current, previous]).toEqual([84_049, 11_904]);
-        expect(current + previous).toBeLessThanOrEqual(96_000);
+      it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
+        expect(current).toBe(84_049);
+        expect(current).toBeLessThanOrEqual(96_000);
       });
     });
 
