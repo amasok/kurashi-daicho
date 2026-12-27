@@ -102,6 +102,12 @@ describe('できる人', () => {
     await expectError(await add(operator, account, DENIED), 404, 'not_found');
   });
 
+  it('秘密の値に同じアドレスを重ねて書いても、1 人として並べる', async () => {
+    const { server, operator } = await setUpOperator();
+    server.env.EMAIL_RECIPIENT_ALLOWLIST = `${ALLOWED},${ALLOWED.toUpperCase()}`;
+    expect((await peopleOf(operator)).people.map(({ email }) => email)).toEqual([ALLOWED]);
+  });
+
   it('作り直しで切り離された前のアカウントは、同じアドレスでも運営者ではない', async () => {
     const { server, operator, account } = await setUpOperator();
     // 残しておく間なので、セッションは使える

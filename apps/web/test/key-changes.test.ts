@@ -547,6 +547,22 @@ describe('使える人を足す', () => {
     expect(identity.state().notice).toBe('person-added');
   });
 
+  it.each([
+    ['daily-limit', 'daily-limit'],
+    ['proof-rejected', 'key-not-changed'],
+    ['unreachable', 'unreachable'],
+    ['trouble', 'trouble'],
+  ] as const)(
+    '許可から外れている人が一覧にいても、足せていなければ、足したと伝えない (%s)',
+    async (code, problem) => {
+      const { identity, server, add } = await operator();
+      server.unlisted.add(ADDED);
+      server.fail('addPerson', code);
+      await add();
+      expect(identity.state()).toMatchObject({ problem, notice: null });
+    },
+  );
+
   it('もう使える人・上限・運営者でないときは、一覧に戻って伝える', async () => {
     const { identity, server, add } = await operator();
     await add();

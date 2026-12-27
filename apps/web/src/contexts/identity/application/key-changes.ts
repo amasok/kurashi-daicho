@@ -193,9 +193,14 @@ export function createKeyChanges(host: KeyChangesHost) {
         const { email } = change;
         return confirmed(
           () => api.addPerson(authKey, email),
-          async () => (await api.people()).people.some((person) => person.email === email),
-          // 前からいた人を、いま足したとは伝えない
-          (error) => !(error instanceof ApiError && error.code === 'already-listed'),
+          async () =>
+            (await api.people()).people.some(
+              // 許可から外れている人も一覧にいる。足せたとは限らない
+              (person) => person.email === email && person.addedBy === 'screen',
+            ),
+          // はっきり断られたら、足していない。前からいた人を、いま足したとは伝えない
+          (error) =>
+            !(error instanceof ApiError) || ['unreachable', 'trouble'].includes(error.code),
         );
       }
     }

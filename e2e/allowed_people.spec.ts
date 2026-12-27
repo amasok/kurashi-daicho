@@ -110,10 +110,27 @@ test('登録する前なら外せて、コードが届かなくなる', async ({
   await row(page, email).getByRole('button', { name: '戻る' }).click();
   await expect(row(page, email)).toHaveCount(1);
   await remove.click();
+  // 外す直前に登録されていた。聞き直しても、理由とフォーカスを残す
+  await page.route('**/api/identity/people/remove', (route) =>
+    route.fulfill({ status: 409, json: { error: 'person_in_use' } }),
+  );
+  const reloaded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/identity/people',
+  );
+  await remove.click();
+  await reloaded;
+  await expect(page.getByText('もう使っているので')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '足した人' })).toBeFocused();
+  expect(owner.errors.splice(0)).toEqual([expect.stringContaining('409')]);
+  await page.unroute('**/api/identity/people/remove');
+  // 外した後に聞き直せなくても、外した人は残らない
+  await page.route('**/api/identity/people', (route) => route.abort());
   await remove.click();
   await expect(page.getByText(`${email} を外しました`)).toBeVisible();
   await expect(page.getByText('まだいません')).toBeVisible();
+  await expect(page.getByText('処理しています')).toHaveCount(0);
   await look(page, '7-removed');
+  expect(owner.errors.splice(0)).toEqual([expect.stringContaining('ERR_FAILED')]);
 
   await stranger.goto('/');
   await expect(heading(stranger, ENTRY)).toBeVisible();

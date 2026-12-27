@@ -31,7 +31,10 @@ export function allowedPeople(
   let computed: Promise<{ email: EmailAddress; emailHmac: string }[]> | undefined;
   const commanded = () =>
     (computed ??= Promise.all(
-      commandedEmails.map(async (email) => ({ email, emailHmac: await lookupHmac(email) })),
+      [...new Set(commandedEmails)].map(async (email) => ({
+        email,
+        emailHmac: await lookupHmac(email),
+      })),
     ));
   /** 秘密の値の HMAC を、行の `value` にした表 */
   const commandedRows = async () =>

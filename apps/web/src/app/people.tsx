@@ -66,10 +66,18 @@ function People({
 }: Pick<Parameters<typeof PeopleScreen>[0], 'identity' | 'state' | 'online'>) {
   /** 外したら、聞き直す */
   const [changes, setChanges] = useState(0);
-  const [removed, setRemoved] = useState<string | null>(null);
+  const [removed, setRemoved] = useState<{ ids: readonly string[]; email: string } | null>(null);
+  const [refused, setRefused] = useState<Problem | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRemote(identity.people.list, online, changes);
-  const known = typeof list === 'object' ? list : null;
+  // 聞き直せなくても、外した人は出さない
+  const known =
+    typeof list === 'object'
+      ? {
+          ...list,
+          people: list.people.filter((one) => !removed?.ids.includes(one.removableId ?? '')),
+        }
+      : null;
   const by = (addedBy: AllowedPerson['addedBy']) =>
     (known?.people ?? []).filter((person) => person.addedBy === addedBy);
   const [added, commanded, unlisted] = [by('screen'), by('command'), by('none')];
@@ -94,12 +102,13 @@ function People({
           足した人
         </h2>
         <div role="status">
-          {removed !== null && (
+          {removed?.email && (
             <p className="note">
-              <span className="email">{removed}</span> を外しました。
+              <span className="email">{removed.email}</span> を外しました。
             </p>
           )}
         </div>
+        <ProblemText problem={refused} />
         {!known ? (
           <p className="text">
             {!online
@@ -125,12 +134,21 @@ function People({
                     disabled={!online}
                     remove={() => identity.people.remove(person.removableId ?? '')}
                     onRemoved={() => {
-                      setRemoved(person.email);
+                      const id = person.removableId ?? '';
+                      setRemoved((before) => ({
+                        ids: [...(before?.ids ?? []), id],
+                        email: person.email,
+                      }));
+                      setRefused(null);
                       setChanges((count) => count + 1);
                       heading.current?.focus();
                     }}
-                    onRefused={() => {
+                    onInUse={() => {
+                      // 聞き直すと、外すボタンごと消えるので、理由は一覧の上に出す
+                      setRemoved((before) => before && { ...before, email: '' });
+                      setRefused('person-in-use');
                       setChanges((count) => count + 1);
+                      heading.current?.focus();
                     }}
                   />
                 )}
@@ -215,7 +233,9 @@ function AddForm({
         />
       </div>
       <ProblemText id={`${id}-problem`} problem={problem} />
-      <MainButton busy={busy || disabled}>足す</MainButton>
+      <MainButton busy={busy} disabled={disabled}>
+        足す
+      </MainButton>
     </form>
   );
 }
@@ -276,13 +296,13 @@ function Remove({
   disabled,
   remove,
   onRemoved,
-  onRefused,
+  onInUse,
 }: {
   email: string;
   disabled: boolean;
   remove: () => Promise<Problem | null>;
   onRemoved: () => void;
-  onRefused: () => void;
+  onInUse: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -338,9 +358,9 @@ function Remove({
                 return;
               }
               setBusy(false);
-              setProblem(found);
               // もう登録していたら、外せない人として出し直す
-              onRefused();
+              if (found === 'person-in-use') onInUse();
+              else setProblem(found);
             });
           }}
         >

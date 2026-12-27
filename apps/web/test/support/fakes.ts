@@ -93,6 +93,8 @@ export class FakeServer {
   isOperator = false;
   /** 画面から足した人の、ID とアドレス */
   readonly added = new Map<string, string>();
+  /** 許可から外れているが、アカウントは残っている人のアドレス */
+  readonly unlisted = new Set<string>();
   /** おかしなサーバー。保管庫の鍵の包みを、1 つも返さない */
   withoutVaults = false;
   #verified = '';
@@ -385,7 +387,10 @@ export class FakeServer {
           ...{ email, removableId: id },
           ...{ addedBy: 'screen' as const, state: 'waiting' as const },
         }));
-        return Promise.resolve({ people, limit: 3 });
+        const outside = [...this.unlisted].map((email) => ({
+          ...{ email, removableId: null, addedBy: 'none' as const, state: 'using' as const },
+        }));
+        return Promise.resolve({ people: [...people, ...outside], limit: 3 });
       },
       addPerson: async (authKey, email) => {
         await this.#proven(authKey);
