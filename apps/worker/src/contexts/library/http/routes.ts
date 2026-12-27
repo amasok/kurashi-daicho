@@ -1,8 +1,10 @@
 import { idSchema } from '@torisetsu/contract/encoding';
 import {
+  fetchManualRequestSchema,
   type FileRefusalResponse,
   type FileStatusResponse,
   listProductsQuerySchema,
+  type ManualRefusalResponse,
   type ListProductsResponse,
   type ProductState,
   purgeProductRequestSchema,
@@ -16,6 +18,7 @@ import { type Context, Hono } from 'hono';
 import type { z } from 'zod';
 import { hasState, type Session } from '../../identity/index.ts';
 import { MAX_FILES_PER_ACCOUNT, MAX_RECORD_BYTES_TOTAL } from '../application/limits.ts';
+import { fetchManual } from '../application/manuals.ts';
 import type {
   FileRefusal,
   FileRefusalReason,
@@ -176,12 +179,21 @@ export function libraryRoutes() {
     if (!chunk) return refuse(c, 'not-found');
     const found = await library.files.readChunk(opened, chunk, library.now());
     if (typeof found === 'string') return refuse(c, found);
-    // URL を直接開かれても、画面として動かないようにする (docs/file-security.md)
-    return c.body(found.body, 200, {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': 'attachment',
-      'Content-Length': String(found.bytes),
-    });
+    return sendBytes(c, found);
+  });
+
+  // 中身は保存せず、1 バイトも JavaScript で触らずに流す。先頭だけは、PDF かを確かめる
+  routes.post('/manuals', async (c) => {
+    const { library, opened } = c.var;
+    const body = await readJson(c, fetchManualRequestSchema);
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const found = await fetchManual(library, opened, body.url);
+    if (typeof found === 'string') return refuse(c, found);
+    if ('reason' in found) {
+      const { reason, retryable } = found;
+      return c.json<ManualRefusalResponse>({ error: 'manual_refused', reason, retryable }, 422);
+    }
+    return sendBytes(c, found);
   });
 
   routes.get('/usage', async (c) => {
@@ -200,6 +212,14 @@ export function libraryRoutes() {
 
   return routes;
 }
+
+/** URL を直接開かれても、画面として動かないようにする (docs/file-security.md) */
+const sendBytes = (c: Context, { body, bytes }: { body: ReadableStream; bytes: number }) =>
+  c.body(body, 200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': 'attachment',
+    'Content-Length': String(bytes),
+  });
 
 /** ID の形でなければ、ないものと同じに扱う */
 function readKey({ vault, product }: { vault: string; product: string }) {

@@ -15,6 +15,7 @@ import {
   type EditProductRefusal,
   updateProduct,
 } from '../application/edit-product.ts';
+import type { ManualUrlProblem } from '../application/manual.ts';
 import type { AgentSession, McpDependencies } from '../application/ports.ts';
 import { findProducts, getProduct, type ReadRefusal } from '../application/products.ts';
 
@@ -101,6 +102,25 @@ const GONE = 'この製品は消えています。消してから 30 日の間�
 const UNFINISHED =
   'まだ足していません。いまある製品と比べている途中です。同じ引数に cursor を付けて、もう一度呼んでください。';
 
+/** `manualUrl` を使わなかった理由。取得元の応答の中身や、転送の先は伝えない */
+const MANUAL_PROBLEMS: Record<ManualUrlProblem, string> = {
+  not_found: 'manualUrl には、ファイルがありませんでした。',
+  not_pdf:
+    'manualUrl は、PDF ではありませんでした。説明書のページではなく、PDF を直接開ける URL を渡してください。',
+  too_large: 'manualUrl の PDF は、大きすぎて保存できません (30 MB まで)。',
+  unknown_size: 'manualUrl の PDF は、大きさが分からないので保存できません。',
+  unreachable: 'manualUrl を開けませんでした。',
+  already_attached: '説明書の書類かリンクがもうあるので、manualUrl は使いませんでした。',
+};
+const NO_MANUAL =
+  '説明書は付いていません。ほかの公式の PDF があれば update_product で渡し、なければ、アプリで撮るか PDF を選んで足せることを人に伝えてください。';
+
+const manualResult = (problem: ManualUrlProblem | undefined) =>
+  problem && {
+    manualProblem: problem,
+    manualMessage: MANUAL_PROBLEMS[problem] + (problem === 'already_attached' ? '' : NO_MANUAL),
+  };
+
 const READ_ONLY = {
   readOnlyHint: true,
   destructiveHint: false,
@@ -142,7 +162,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'find_products',
     description:
-      '登録されている製品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。manual は、説明書の書類かリンクがあれば attached、なければ none。disposedOn があるものは、もう手放している。価格・メモ・保証の一覧は get_product で見る。',
+      '登録されている製品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう手放している。価格・メモ・保証の一覧は get_product で見る。',
     annotations: { ...READ_ONLY },
     ...withArguments(findProductsArgumentsSchema, async (dependencies, session, token, input) => {
       const result = await findProducts(dependencies, session, token, input);
@@ -168,24 +188,28 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'add_product',
     description:
-      '製品を 1 つ足す。足す前に、いまある製品と比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。保証の期限 (expiresOn) を返すので、人に伝えて確かめる。足したものには、アプリで人が確かめるまで印が付く。',
-    // 外の URL は見に行かない。足すだけで、いまあるものは変えない
+      '製品を 1 つ足す。足す前に、いまある製品と比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。保証の期限 (expiresOn) を返すので、人に伝えて確かめる。説明書の PDF の URL が分かれば、links ではなく manualUrl で渡す。manualProblem が返ったら、製品は足せているが、説明書は付いていない。足したものには、アプリで人が確かめるまで印が付く。',
+    // manualUrl を見に行く。足すだけで、いまあるものは変えない
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
-      openWorldHint: false,
+      openWorldHint: true,
     },
     needs: 'canAdd',
     ...withArguments(addProductArgumentsSchema, async (dependencies, session, token, input) => {
       const result = await addProduct(dependencies, session, token, input);
       if ('refusal' in result) return refused(result.refusal, NOT_WRITTEN.add);
-      const { status, unreadable, ...found } = result;
+      const { status, unreadable, manualProblem, ...found } = {
+        manualProblem: undefined,
+        ...result,
+      };
       return data({
         added: status === 'added',
         ...found,
         // 読めないものとは、比べられない
         ...(unreadable > 0 && { unreadable }),
+        ...manualResult(manualProblem),
         ...(status === 'similar' && { message: SIMILAR }),
         ...(status === 'unfinished' && { message: UNFINISHED }),
       });
@@ -194,22 +218,23 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'update_product',
     description:
-      '登録されている製品を直す。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証とリンクは、id を付ければ直し、付けなければ足す。空にすること (null) と、保証やリンクを外すことには、「削除」の許可が要る。結果の updated が true のときだけ、直せている。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
-    // 外の URL は見に行かない
+      '登録されている製品を直す。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証とリンクは、id を付ければ直し、付けなければ足す。空にすること (null) と、保証やリンクを外すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
+    // manualUrl を見に行く
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: false,
-      openWorldHint: false,
+      openWorldHint: true,
     },
     needs: 'canAdd',
     ...withArguments(updateProductArgumentsSchema, async (dependencies, session, token, input) => {
       const result = await updateProduct(dependencies, session, token, input);
       if ('refusal' in result) return refused(result.refusal, NOT_WRITTEN.update);
       if (result.status === 'gone') return failed(NOT_WRITTEN.update + GONE);
-      const { status, product } = result;
+      const { status, product, manualProblem } = { manualProblem: undefined, ...result };
       return data({
         updated: status === 'written',
+        ...manualResult(manualProblem),
         ...(status === 'stale' && { message: STALE }),
         ...(status === 'unchanged' && { message: UNCHANGED }),
         product,

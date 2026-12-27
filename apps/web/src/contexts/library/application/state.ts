@@ -86,6 +86,10 @@ export interface LibraryState {
   readonly device: OnDevice;
   /** 選んだ製品の書類を、最後に取りに行ったときの失敗。`not-kept` は、端末の空きが足りない */
   readonly placeProblem: LibraryErrorCode | 'not-kept' | 'given-up' | null;
+  /** 説明書を取りに行っている製品の ID */
+  readonly fetchingManual: string | null;
+  /** 説明書を、自分の側の理由で取ってこられずに待っている */
+  readonly manualProblem: WriteProblem | null;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
   /** 一覧の並び */
@@ -107,6 +111,8 @@ export const CLOSED: LibraryState = {
   lost: [],
   device: { placed: new Map(), files: new Map() },
   placeProblem: null,
+  fetchingManual: null,
+  manualProblem: null,
   kept: false,
   order: 'deadline',
   storageFailed: false,

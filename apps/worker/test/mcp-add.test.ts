@@ -187,8 +187,9 @@ describe('足す', () => {
       [{ name: 'a', links: [{ ...link, ひみつ: 1 }] }, 'type・name・url'],
       [{ name: 'a', links: Array(21).fill(link) }, '20 個'],
       [{ name: 'a', notDuplicateOf: ['ひみつ'] }, 'notDuplicateOf'],
-      // まだない引数と、サーバーが決めるもの
-      [{ name: 'a', manualUrl: 'https://example.com/ひみつ' }, '使える引数'],
+      [{ name: 'a', manualUrl: 'http://example.com/ひみつ' }, 'manualUrl'],
+      [{ name: 'a', manualUrl: 'https://127.0.0.1/ひみつ' }, 'manualUrl'],
+      // サーバーが決めるもの
       [{ name: 'a', id: crypto.randomUUID() }, '使える引数'],
       [{ name: 'a', vaultId: crypto.randomUUID() }, '使える引数'],
     ] as const) {
@@ -200,7 +201,7 @@ describe('足す', () => {
     expect(await count('agent_tokens', 'calls > 0')).toBe(0);
   });
 
-  it('URL の先は取りに行かず、R2 も呼ばない', async () => {
+  it('リンクの URL の先は取りに行かず、R2 も呼ばない', async () => {
     const { server, agent } = await setUp();
     server.env.FILES = undefined as never;
     const fetching = vi.spyOn(globalThis, 'fetch').mockClear();

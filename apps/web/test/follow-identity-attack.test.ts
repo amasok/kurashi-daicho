@@ -79,6 +79,7 @@ class Home {
         return turn;
       },
       placeAlone: (work) => work(),
+      manualAlone: (work) => work(),
       tabs: {
         announce: () => {
           for (const listener of this.#listeners) if (listener !== own) listener();

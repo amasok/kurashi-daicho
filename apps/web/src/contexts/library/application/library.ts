@@ -31,6 +31,7 @@ import {
   type MemoryFiles,
 } from './files.ts';
 import { heldMark, written } from './held.ts';
+import { fetchManuals, hasWaitingManual, type ManualTry } from './manuals.ts';
 import { type CheckedPdf, checkPdf } from './pdf.ts';
 import { fillPlaced } from './placing.ts';
 import {
@@ -81,6 +82,8 @@ import {
 const RETRY_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
 /** 「端末に置く」を選んだ書類を、また取りに行くまでの間隔 */
 const PLACE_DELAY = 60_000;
+/** 説明書を取りに行けなかったときに、また試すまでの間隔。続くほど長くする */
+const MANUAL_DELAYS = [60_000, 5 * 60_000, 60 * 60_000] as const;
 /** 1 日の上限に達したときの間隔 */
 const DAILY_LIMIT_DELAY = 60 * 60_000;
 /** 作りかけのファイルを、まだ使うかもしれないとみなす長さ */
@@ -163,6 +166,18 @@ interface Opened {
     readonly failures: Map<string, number>;
     cancelRetry: () => void;
   };
+  /** エージェントが渡した URL の説明書を取ってくること */
+  readonly manuals: {
+    running: Promise<void> | null;
+    again: boolean;
+    /** この時刻まで、取りに行かない */
+    until: number;
+    /** 自分の側の理由で、続けて止まった回数 */
+    failures: number;
+    readonly tries: Map<string, ManualTry>;
+    readonly closing: AbortController;
+    cancelRetry: () => void;
+  };
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -237,6 +252,16 @@ export function createLibrary(ports: LibraryPorts) {
         failures: new Map(),
         cancelRetry: () => undefined,
       },
+      manuals: {
+        running: null,
+        again: false,
+        until: 0,
+        failures: 0,
+        // 鍵が替わって開き直しても、取得元に何度も頼まない
+        tries: before?.manuals.tries ?? new Map<string, ManualTry>(),
+        closing: new AbortController(),
+        cancelRetry: () => undefined,
+      },
     };
     opened = mine;
     update({ ...CLOSED, status: 'opening' });
@@ -261,6 +286,8 @@ export function createLibrary(ports: LibraryPorts) {
     if (!opened) return;
     opened.cancelRetry();
     opened.placing.cancelRetry();
+    opened.manuals.cancelRetry();
+    opened.manuals.closing.abort();
     opened = null;
     receiving = null;
     documents.clear();
@@ -449,6 +476,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (!opened) return;
     opened.heldFiles = null;
     opened.placing.until = 0;
+    opened.manuals.until = 0;
   }
 
   const placeOf = ({ account }: Opened, { vault }: Shelf): VaultPlace => ({
@@ -537,6 +565,73 @@ export function createLibrary(ports: LibraryPorts) {
     }
   }
 
+  /** エージェントが渡した URL の説明書を取ってくる。つながっているときに呼ぶ */
+  function fetchFound(): void {
+    const mine = opened;
+    if (!mine) return;
+    const { manuals } = mine;
+    if (manuals.running) {
+      manuals.again = true;
+      return;
+    }
+    if (now() < manuals.until) return;
+    manuals.cancelRetry();
+    manuals.running = (async () => {
+      do {
+        manuals.again = false;
+        await fetchAll(mine).catch(() => undefined);
+      } while ((manuals.again as boolean) && mine === opened && now() >= manuals.until);
+      manuals.running = null;
+    })();
+  }
+
+  async function fetchAll(mine: Opened): Promise<void> {
+    const { manuals } = mine;
+    const { signal } = manuals.closing;
+    let problem = null as WriteProblem | null;
+    let stop = null as WriteProblem | null;
+    let next = Infinity;
+    for (const shelf of mine.shelves) {
+      // 待っているものがなければ、ほかのタブを待たない
+      if (!hasWaitingManual(shelf)) continue;
+      await ports.manualAlone(async () => {
+        // 順番を待つ間に、ほかのタブが取ってきたかもしれない
+        await shelf.reload().catch(() => undefined);
+        if (signal.aborted) return;
+        const outcome = await fetchManuals(shelf, {
+          api,
+          pdf: ports.pdf,
+          keep: documents.addFetched,
+          giveUp: documents.failManual,
+          tries: manuals.tries,
+          now,
+          working: (id) => {
+            if (mine === opened) update({ fetchingManual: id });
+          },
+          signal,
+        });
+        problem ??= outcome.problem;
+        if (outcome.stopped) stop ??= outcome.problem;
+        next = Math.min(next, outcome.next ?? Infinity);
+      });
+      if (mine !== opened) return;
+    }
+    if (mine !== opened) return;
+    update({ manualProblem: problem });
+    if (problem === 'unauthenticated') ports.sessionLost();
+    manuals.failures = stop ? manuals.failures + 1 : 0;
+    if (stop) manuals.until = now() + manualDelay(stop, manuals.failures);
+    const at = stop ? manuals.until : next;
+    if (!Number.isFinite(at)) return;
+    // ほかの製品を取りに行く間に、もう過ぎていることもある
+    manuals.cancelRetry();
+    manuals.cancelRetry = ports.later(Math.max(0, at - now()), () => {
+      // 端末の時計が少し戻っていても、必ず試す
+      manuals.until = 0;
+      if (mine === opened) fetchFound();
+    });
+  }
+
   /** @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため */
   function receive({ fresh, sends }: { fresh: boolean; sends: boolean }) {
     const mine = opened;
@@ -559,7 +654,10 @@ export function createLibrary(ports: LibraryPorts) {
         receiving: receiving !== null,
         status: unavailable ? 'unavailable' : 'open',
       });
-      if (!problem) fill();
+      if (!problem) {
+        fill();
+        fetchFound();
+      }
       if (!problem && sends) void send();
       return problem;
     });
@@ -895,6 +993,20 @@ export function createLibrary(ports: LibraryPorts) {
     addLink: documents.addLink,
     editLink: documents.editLink,
     removeLink: documents.removeLink,
+    /** 取ってこられなかった説明書を、もう一度取りに行く */
+    async retryManual(productId: string): Promise<WriteProblem | null> {
+      const problem = await documents.retryManual(productId);
+      if (problem || !opened) return problem;
+      const { manuals } = opened;
+      const product = opened.shelves
+        .map((shelf) => shelf.products().get(productId))
+        .flatMap((shown) => (shown && latestOf(shown)?.product) ?? [])[0];
+      const documentId = product?.manual?.documentId;
+      if (documentId !== undefined) manuals.tries.delete(documentId);
+      manuals.until = 0;
+      fetchFound();
+      return null;
+    },
     sendWithoutFiles: documents.sendWithout,
     openFile,
     /** 選んだファイルが、受け付ける PDF かを確かめる。違えば PdfRefused */
@@ -1185,6 +1297,15 @@ export function createLibrary(ports: LibraryPorts) {
     discardLeft: (accountId: string, revisions: readonly string[]): Promise<void> =>
       store.discard(accountId, revisions),
   };
+}
+
+/** 自分の側の理由で取りに行けなかった後の間隔。待っても変わらないものは、つながり直すか、開き直すまで待つ */
+function manualDelay(problem: WriteProblem, failures: number): number {
+  if (problem === 'file-storage-full' || LONG_WAITS.some((code) => code === problem)) {
+    return DAILY_LIMIT_DELAY;
+  }
+  const isRetried = RETRIED.some((code) => code === problem);
+  return isRetried ? (MANUAL_DELAYS[failures - 1] ?? DAILY_LIMIT_DELAY) : Infinity;
 }
 
 /** 完全に消える日時。まだ分からなければ null */

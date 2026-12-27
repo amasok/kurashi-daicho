@@ -14,7 +14,8 @@ import {
   type WarrantyType,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
-import type { AddRefusal, AgentSession, McpDependencies } from './ports.ts';
+import { attachManual, type ManualUrlProblem } from './manual.ts';
+import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { openAgentName, sealProduct } from './records.ts';
 import { openRecordKey } from './session.ts';
@@ -37,6 +38,8 @@ export interface ProductToAdd {
       }[]
     | undefined;
   readonly links?: readonly LinkInput[] | undefined;
+  /** 説明書の PDF の URL */
+  readonly manualUrl?: string | undefined;
   /** 似ていても、別のものだと分かっている製品の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
@@ -61,7 +64,7 @@ const MAX_ATTEMPTS = 2;
  * 比べ終わらなければ、書かずに続きの `cursor` を返す
  */
 export async function addProduct(
-  { sessions, products, adder, now }: McpDependencies,
+  { sessions, products, adder, manuals, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   { cursor, ...input }: ProductToAdd & { readonly cursor?: string | undefined },
@@ -101,9 +104,10 @@ export async function addProduct(
       return { status: 'unfinished', cursor: next, unreadable } as const;
     }
 
-    sealed ??= await sealNew(session, key, input, at);
+    // 外を見に行くのは、書くと決まってから、1 度だけ
+    sealed ??= await sealNew(session, key, input, manuals, at);
     if (sealed.bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
-    const { productId, writeId, record, product } = sealed;
+    const { productId, writeId, record, product, manualProblem } = sealed;
     const write = { productId, writeId, record, compared: page.latest };
     const outcome = await adder.add(session, write, at);
     switch (outcome) {
@@ -111,6 +115,7 @@ export async function addProduct(
         return {
           status: 'added',
           product: detailOf({ id: productId, version: 1 }, product),
+          manualProblem,
           unreadable,
         } as const;
       case 'vault-changed':
@@ -135,28 +140,54 @@ export async function addProduct(
 /** `cursor` を結び付ける引数。書いた順番が違っても、同じ中身なら同じになる */
 const queryOf = (input: ProductToAdd): readonly unknown[] => {
   const { name, nickname, maker, model, purchasedOn, price, note } = input;
-  const { warranties = [], links = [], notDuplicateOf = [] } = input;
+  const { warranties = [], links = [], manualUrl, notDuplicateOf = [] } = input;
   return [
     'add_product',
     ...[name, nickname, maker, model, purchasedOn, price, note],
     warranties.map(({ type, startsOn, months, endsOn }) => [type, startsOn, months, endsOn]),
     links.map(({ type, name: label, url }) => [type, label, url]),
+    manualUrl,
     [...notDuplicateOf].sort(),
   ];
 };
 
 /** 新しい記録を作って暗号化する。ID は、どれもここで作る */
-async function sealNew(session: AgentSession, key: RecordKey, input: ProductToAdd, at: number) {
+async function sealNew(
+  session: AgentSession,
+  key: RecordKey,
+  input: ProductToAdd,
+  manuals: ManualChecker,
+  at: number,
+) {
   const productId = crypto.randomUUID();
-  const product = newProduct(input, await openAgentName(session, key), at);
+  const { product: entered, problem: manualProblem } = await withManual(
+    manuals,
+    newProduct(input, at),
+    input.manualUrl,
+  );
+  const name = await openAgentName(session, key);
+  const product = readable(addedByAgent(entered, name, at));
   const sealed = await sealProduct(session, key, { id: productId, version: 1 }, product);
-  return { ...sealed, productId, writeId: crypto.randomUUID(), product };
+  return { ...sealed, productId, writeId: crypto.randomUUID(), product, manualProblem };
 }
 
-function newProduct(input: ProductToAdd, agent: string, at: number): Product {
+/** 説明書のリンクも一緒に渡されたら、リンクだけを残す */
+async function withManual(
+  manuals: ManualChecker,
+  product: Product,
+  manualUrl: string | undefined,
+): Promise<{ readonly product: Product; readonly problem?: ManualUrlProblem }> {
+  if (hasManual(product)) {
+    return { product, ...(manualUrl !== undefined && { problem: 'already_attached' }) };
+  }
+  const waiting = { ...product, manual: { status: 'not-found' } };
+  return manualUrl === undefined ? { product: waiting } : attachManual(manuals, waiting, manualUrl);
+}
+
+function newProduct(input: ProductToAdd, at: number): Product {
   const { name, nickname, maker, model, purchasedOn, price, note } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
-  const product = {
+  return {
     format: PRODUCT_FORMAT,
     ...{ name, nickname, maker, model, price, note },
     purchasedOn: purchasedOn as CalendarDate | undefined,
@@ -169,13 +200,11 @@ function newProduct(input: ProductToAdd, agent: string, at: number): Product {
       links.length > 0 ? links.map((link) => ({ id: crypto.randomUUID(), ...link })) : undefined,
     editedAt: at,
   } as unknown as Product;
-  const marked = addedByAgent(
-    hasManual(product) ? product : { ...product, manual: { status: 'not-found' } },
-    agent,
-    at,
-  );
-  // 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる
-  const parsed = parseProduct(JSON.stringify(marked));
+}
+
+/** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */
+function readable(product: Product): Product {
+  const parsed = parseProduct(JSON.stringify(product));
   if (parsed.status !== 'editable') throw new Error('invalid product');
   return parsed.product;
 }

@@ -5,6 +5,9 @@ const TIMEOUT = 15_000;
 /** ファイルの断片 (4 MiB) を、遅い回線でも送り終えられる長さ */
 const CHUNK_TIMEOUT = 5 * 60_000;
 
+/** サーバーがよそから取ってくるのを待つ長さ。サーバーは 5 分で切る */
+const FETCH_TIMEOUT = 6 * 60_000;
+
 /** 失敗の理由。サーバーが返したものか、応答を受け取れなかったもの */
 export type HttpFailure = ErrorResponse['error'] | 'unreachable' | 'unexpected_response';
 
@@ -29,6 +32,17 @@ export interface Http {
   readonly delete: (path: string) => Promise<unknown>;
   /** 中身の分からないバイト列を受け取る。`bytes` と大きさが違えば失敗にする */
   readonly getBytes: (path: string, bytes: number) => Promise<Uint8Array<ArrayBuffer>>;
+  /**
+   * 送った後に、大きさが先に分からないバイト列を受け取る
+   * @param limit これより大きければ失敗にする
+   * @returns 始まった応答が、途中で切れたら null
+   */
+  readonly postForBytes: (
+    path: string,
+    body: object,
+    limit: number,
+    signal: AbortSignal,
+  ) => Promise<Uint8Array<ArrayBuffer> | null>;
   readonly putBytes: (path: string, body: Uint8Array<ArrayBuffer>) => Promise<unknown>;
 }
 
@@ -57,6 +71,17 @@ export function httpClient(
       const body = await send(toError, path, { signal }, (response) => response.arrayBuffer());
       if (body.byteLength !== bytes) throw toError('unexpected_response');
       return new Uint8Array(body);
+    },
+    postForBytes: async (path, body, limit, signal) => {
+      const init = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT)]),
+      };
+      const received = await send(toError, path, init, (response) => readBytes(response, limit));
+      if (received === 'unexpected') throw toError('unexpected_response');
+      return received;
     },
     putBytes: (path, body) =>
       sendText(toError, path, {
@@ -102,6 +127,22 @@ async function send<Body>(
   }
   const body = parseJson(failure);
   throw toError(failureOf(response.status, body), body);
+}
+
+/** 画面や接続業者のページが 200 で返ったときは、`unexpected`。長さが違えば、途中で切れている */
+async function readBytes(
+  response: Response,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | 'unexpected' | null> {
+  const { headers } = response;
+  const length = headers.get('Content-Length');
+  if (headers.get('Content-Type') !== 'application/octet-stream' || Number(length) > limit) {
+    await response.body?.cancel();
+    return 'unexpected';
+  }
+  const bytes = await response.arrayBuffer().catch(() => null);
+  if (!bytes || (length !== null && bytes.byteLength !== Number(length))) return null;
+  return bytes.byteLength > limit ? 'unexpected' : new Uint8Array(bytes);
 }
 
 function failureOf(status: number, body: unknown): HttpFailure {

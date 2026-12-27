@@ -30,7 +30,18 @@ export {
   removeLink,
   replaceLink,
 } from './links.ts';
-export { enteredItems, itemValue } from './items.ts';
+export { enteredItems, itemValue, MANUAL_ITEM, manualSource } from './items.ts';
+export {
+  type FoundManual,
+  MANUAL_PROBLEMS,
+  type ManualFailure,
+  type ManualProblem,
+  manualToFetch,
+  withFailedManual,
+  withFoundManual,
+  withManualRetried,
+} from './manual.ts';
+export { MAX_MANUAL_URL_LENGTH, readManualUrl } from './manual-url.ts';
 export {
   type Conflict,
   mergeProducts,
@@ -40,6 +51,7 @@ export {
   type Side,
 } from './merge.ts';
 export {
+  type ManualState,
   type AgentMark,
   DELETED_LIFETIME,
   DOCUMENT_TYPES,

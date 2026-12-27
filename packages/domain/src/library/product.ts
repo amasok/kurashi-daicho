@@ -65,6 +65,8 @@ export interface ProductDocument {
   readonly files: readonly ProductFile[];
   /** 消した日時 (ミリ秒)。戻せる間だけ残る */
   readonly deletedAt?: number;
+  /** エージェントが渡した URL から取ってきたものなら、その URL */
+  readonly sourceUrl?: string;
 }
 
 /** よそに置いてある書類への、リンク。先のものは、アプリに写さず、取りにも行かない */
@@ -100,8 +102,19 @@ export interface AgentMark {
 
 /** 説明書の状態。説明書が付いたら消す */
 export interface ManualState {
-  /** `not-found` は、エージェントが説明書を付けずに登録した。状態は後の段階で足すので、知らない値も読む */
+  /**
+   * 後の段階で足すかもしれないので、知らない値も読む
+   * - `not-found`: エージェントが、説明書を付けずに登録した
+   * - `found`: PDF の URL がある。次に開いた端末が取ってきて、書類にする
+   * - `failed`: 取ってこられなかった
+   */
   readonly status: string;
+  /** PDF の URL */
+  readonly url?: string;
+  /** これから作る書類の ID。2 台が同時に取ってきても、1 つにまとめるために先に決める */
+  readonly documentId?: string;
+  /** `failed` の理由。知らない値も読む */
+  readonly reason?: string;
 }
 
 /**
@@ -217,6 +230,7 @@ const DOCUMENT = {
   name: isText,
   files: listOf(FILE),
   deletedAt: optional(isTime),
+  sourceUrl: optional(isLinkUrl),
 } satisfies Record<keyof ProductDocument, Check>;
 
 const LINK = {
@@ -241,7 +255,12 @@ const AGENT = {
     Array.isArray(value) && value.every(isText) && new Set(value).size === value.length,
 } satisfies Record<keyof AgentMark, Check>;
 
-const MANUAL = { status: isText } satisfies Record<keyof ManualState, Check>;
+const MANUAL = {
+  status: isText,
+  url: optional(isLinkUrl),
+  documentId: optional(isId),
+  reason: optional(isText),
+} satisfies Record<keyof ManualState, Check>;
 
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),

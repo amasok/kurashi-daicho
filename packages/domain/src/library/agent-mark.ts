@@ -1,4 +1,4 @@
-import { changedItems, enteredItems } from './items.ts';
+import { changedItems, enteredItems, MANUAL_ITEM, manualSource } from './items.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 
 type Marked = Product | NewerProduct;
@@ -14,20 +14,16 @@ export const addedByAgent = (product: Product, name: string, at: number): Produc
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
  * 前から残っているものは、そのまま残す
  */
-export const editedByAgent = (
-  before: Product,
-  after: Product,
-  name: string,
-  at: number,
-): Product => ({
-  ...after,
-  editedAt: at,
-  agent: {
-    ...before.agent,
-    ...{ name, at, action: 'edited' },
-    unchecked: [...new Set([...uncheckedItems(before), ...changedItems(before, after)])],
-  },
-});
+export const editedByAgent = (before: Product, after: Product, name: string, at: number): Product =>
+  withoutGoneManual({
+    ...after,
+    editedAt: at,
+    agent: {
+      ...before.agent,
+      ...{ name, at, action: 'edited' },
+      unchecked: [...new Set([...uncheckedItems(before), ...changedItems(before, after)])],
+    },
+  });
 
 /**
  * エージェントが「消したもの」に移す。中身は変えないので、`editedAt` も、まだ確かめていない項目もそのまま。
@@ -63,6 +59,12 @@ export const markChecked = (product: Product): Product => withUnchecked(product,
 /** 人が直したか、外した項目だけを、確かめたことにする */
 export const markItemChecked = (product: Product, key: string): Product =>
   withUnchecked(product, (other) => other !== key);
+
+/** 取ってきた説明書を人が消すか、別の説明書が付いたら、取得元を確かめてもらうことはもうない */
+export const withoutGoneManual = (product: Product): Product =>
+  uncheckedItems(product).includes(MANUAL_ITEM) && manualSource(product) === undefined
+    ? markItemChecked(product, MANUAL_ITEM)
+    : product;
 
 function withUnchecked(product: Product, keeps: (key: string) => boolean): Product {
   const { agent } = product;

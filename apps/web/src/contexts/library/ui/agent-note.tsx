@@ -1,6 +1,8 @@
+import { MANUAL_ITEM, uncheckedItems } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
 import { agentDeed, dateTimeText, problemTextFor, uncheckedText } from './messages.ts';
+import { ManualSource } from './manual.tsx';
 import { ProblemText, useAction } from './parts.tsx';
 
 /** エージェントが入れて、まだ人が確かめていない内容。直すなら、編集の画面で保存する */
@@ -32,6 +34,7 @@ export function AgentNote({
         {agent.action === 'edited' && '前の内容は残っていません。'}
         違う所があれば、「編集」で直してください。
       </p>
+      {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       <ProblemText problem={problem} text={problemTextFor(product)} />
       <button
         type="button"

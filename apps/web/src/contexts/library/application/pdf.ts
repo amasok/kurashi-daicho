@@ -59,6 +59,19 @@ export async function checkPdf(
     throw new PdfRefused('broken');
   }
   signal.throwIfAborted();
+  return checkPdfBytes(port, bytes, signal);
+}
+
+/**
+ * 取ってきたものが、受け付ける PDF かを確かめる
+ * @throws {PdfRefused}
+ */
+export async function checkPdfBytes(
+  port: PdfPort,
+  bytes: Bytes,
+  signal: AbortSignal,
+): Promise<CheckedPdf> {
+  if (bytes.length > MAX_FILE_BYTES) throw new PdfRefused('too-large');
   if (!isPdf(bytes)) throw new PdfRefused('not-pdf');
   return { bytes, pages: await port.countPages(bytes, signal) };
 }

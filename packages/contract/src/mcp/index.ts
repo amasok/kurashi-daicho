@@ -2,6 +2,7 @@ import {
   checkLink,
   DOCUMENT_TYPES,
   MAX_LINKS,
+  MAX_MANUAL_URL_LENGTH,
   MAX_NOTE_LENGTH,
   MAX_PRICE,
   MAX_TEXT_LENGTH,
@@ -10,6 +11,7 @@ import {
   oneLine,
   parseCalendarDate,
   readLinkUrl,
+  readManualUrl,
 } from '@torisetsu/domain/library';
 import * as z from 'zod';
 import { idWithError } from '../encoding/index.ts';
@@ -133,6 +135,7 @@ const LINKS = `links は ${String(MAX_LINKS)} 個までの並びにしてくだ�
 const LINK = 'links の 1 つずつは type・name・url だけで書き、どれも渡してください';
 const LINK_TYPE = `links の type は ${DOCUMENT_TYPES.join('・')} のどれかにしてください`;
 const LINK_URL = `links の url は https:// で始まり、ユーザー名やパスワードの入っていない、${String(MAX_URL_LENGTH)} 文字までの URL にしてください`;
+const MANUAL_URL = `manualUrl は https:// で始まり、だれでも開けるサイトにある PDF の、${MAX_MANUAL_URL_LENGTH.toLocaleString('en-US')} 文字までの URL にしてください。IP アドレス・ポート番号・ユーザー名の入ったものは使えません`;
 const NOT_DUPLICATES = `notDuplicateOf は、add_product が similar で返した id を ${String(MAX_NOT_DUPLICATES)} 個まで並べてください`;
 
 const priceSchema = z.int(PRICE).min(0, PRICE).max(MAX_PRICE, PRICE);
@@ -159,6 +162,14 @@ const linkUrlSchema = z
   .string(LINK_URL)
   .refine((url) => readLinkUrl(url).url !== undefined, LINK_URL)
   .describe('https:// で始まる URL。開けるかは確かめない');
+
+const manualUrlSchema = z
+  .string(MANUAL_URL)
+  .refine((url) => readManualUrl(url) !== undefined, MANUAL_URL)
+  .optional()
+  .describe(
+    '説明書の PDF そのものの URL。説明書のページではなく、PDF を直接開けるもの。メーカーの公式のサイトから探し、推し量って作らない。使えるかをその場で確かめ、使えれば、次に人がアプリを開いたときに保存する',
+  );
 
 export const addProductArgumentsSchema = z.strictObject(
   {
@@ -211,6 +222,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .max(MAX_LINKS, LINKS)
       .optional()
       .describe('よそに置いてある書類へのリンク。中身は写さず、URL だけを残す'),
+    manualUrl: manualUrlSchema,
     notDuplicateOf: z
       .array(idWithError(NOT_DUPLICATES), NOT_DUPLICATES)
       .max(MAX_NOT_DUPLICATES, NOT_DUPLICATES)
@@ -224,7 +236,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は name・nickname・maker・model・purchasedOn・price・note・warranties・links・notDuplicateOf・cursor だけです',
+  '使える引数は name・nickname・maker・model・purchasedOn・price・note・warranties・links・manualUrl・notDuplicateOf・cursor だけです',
 );
 
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
@@ -320,12 +332,13 @@ export const updateProductArgumentsSchema = z
         .max(MAX_LINKS, LINKS)
         .optional()
         .describe('直すか足すリンクだけを並べる。並べなかったリンクは、そのまま残る'),
+      manualUrl: manualUrlSchema,
       removeWarrantyIds:
         removedSchema('removeWarrantyIds').describe('消す保証の id (「削除」の許可が要る)'),
       removeLinkIds:
         removedSchema('removeLinkIds').describe('外すリンクの id (「削除」の許可が要る)'),
     },
-    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・warranties・links・removeWarrantyIds・removeLinkIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・warranties・links・manualUrl・removeWarrantyIds・removeLinkIds だけです',
   )
   .refine(({ warranties = [], links = [], removeWarrantyIds = [], removeLinkIds = [] }) => {
     const isDistinct = (items: readonly { id?: string | undefined }[], removed: string[]) => {

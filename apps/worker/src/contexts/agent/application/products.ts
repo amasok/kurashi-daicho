@@ -5,6 +5,7 @@ import {
   documentsInUse,
   hasManual,
   linksOf,
+  manualToFetch,
   matchesSearch,
   nearestWarranty,
   searchKeys,
@@ -121,9 +122,19 @@ function matches(
 
 type Head = Pick<SealedProduct, 'id' | 'version'>;
 
+/** 書類かリンクがなければ、取ってくる途中でも、説明書はまだない */
+const manualStatusOf = (product: AnyProduct) =>
+  hasManual(product)
+    ? 'attached'
+    : manualToFetch(product)
+      ? 'found'
+      : product.manual?.status === 'failed'
+        ? 'failed'
+        : 'none';
+
 function headOf({ id, version }: Head, product: AnyProduct) {
   const { name, nickname, maker, model, purchasedOn, disposedOn } = product;
-  const manual = hasManual(product) ? 'attached' : 'none';
+  const manual = manualStatusOf(product);
   return { id, version, name, nickname, maker, model, purchasedOn, disposedOn, manual } as const;
 }
 
