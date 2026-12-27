@@ -486,8 +486,9 @@ describe('前のオーナーが、サーバーと組む', () => {
     await umi.change({ kind: 'open' });
     expect(umi.keysOf(id)?.manager).toMatchObject({ account: sora.accountId, term: 2 });
     expect(umi.keysOf(id)?.members).toBeUndefined();
+    // 伝えた人があおいだと言うので、本人に確かめるまで進まない
     await rotate(umi, [aoi, sora]);
-    expect(umi.households.state().problem).toBe('owner-changed');
+    expect(umi.households.state().problem).toBe('owner-returned');
     expect(server.sent('remove')).toEqual([]);
   });
 });
