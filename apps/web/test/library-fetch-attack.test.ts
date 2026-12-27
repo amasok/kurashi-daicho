@@ -328,13 +328,12 @@ describe('端末に書けない・閉じる・別の人', () => {
 describe('端末の編集と、重なりの画面', () => {
   const link = { type: 'manual', name: 'メーカーの説明書', url: 'https://example.com/m' } as const;
 
-  it('取りに行く間にオフラインで説明書のリンクを足したら、取ってきた分は使わない', async () => {
+  it('取りに行く間に足した説明書のリンクをまだ送れていなくても、取ってきた分は使わない', async () => {
     const { library, release } = await holding();
-    server.offline = true;
+    server.fail('put');
     expect(await library.addLink(ID, link)).toBeNull();
     release();
     await device.idle();
-    server.offline = false;
     await library.sync({ fresh: true, resend: true });
     await settle(library);
     const { product, waiting } = only(library);
