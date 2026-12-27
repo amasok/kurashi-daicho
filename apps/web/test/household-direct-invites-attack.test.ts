@@ -285,6 +285,23 @@ describe('招待中の人の、控えと入れ替えの相手', () => {
     expect(aoi.keysOf(id)?.members).toEqual([]);
   });
 
+  it.each(['断った', '切れた'])(
+    '%s後に別の人を招くと、前の相手は控えと名簿から消える',
+    async (end) => {
+      const { server, aoi, sora, id, camp } = await confirmed();
+      const umi = await Tab.signUp(server, 'umi@example.com');
+      await admit(aoi, umi, 'うみ', aoi.named(HOME));
+      await inviteByName(aoi, sora, id);
+      if (end === '断った') expect(await sora.households.decline(id)).toBeNull();
+      else server.time += 8 * DAY;
+      await aoi.refresh();
+      await inviteByName(aoi, umi, id);
+      expect(aoi.households.state().problem).toBeNull();
+      expect(aoi.keysOf(id)?.members).toEqual([umi.accountId]);
+      expect(camp.roster?.seals.map(({ accountId }) => accountId)).toEqual([umi.accountId]);
+    },
+  );
+
   it('切れた後は、招き直して受けられる', async () => {
     const { server, aoi, sora, id, camp } = await invited();
     server.time += 8 * DAY;

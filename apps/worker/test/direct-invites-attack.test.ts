@@ -92,6 +92,10 @@ describe('受けるのと、ほかの操作を同時に流す', () => {
       // 招いた後の控えと名簿の版に合わせる
       const { notes, roster } = await owner.newDirectInvite(guest);
       const body = await guest.newAcceptance(owner);
+      // 先に認めようとしても、招待の分の席は空かない
+      expect(await statusOf(owner.sendApproval(link.id, { ...approval, notes, roster }))).toBe(
+        '409 household_full',
+      );
       const [accepted, approved] = await both(
         [
           () => guest.sendAcceptance(owner.vault, invite.id, body),
@@ -164,6 +168,7 @@ describe('断られた要求は、D1 に 1 行も書かない', () => {
     const invite = await owner.inviteDirectly(guest);
     const next = await owner.newDirectInvite(friend);
     const body = await guest.newAcceptance(owner);
+    const again = await owner.newDirectInvite(guest);
     const accept = (changed: object, person: Person = guest, id = invite.id) =>
       person.sendAcceptance(owner.vault, id, { ...body, authKey: person.authKey, ...changed });
     const refused: [string | number, () => Promise<Response>][] = [
@@ -181,6 +186,7 @@ describe('断られた要求は、D1 に 1 行も書かない', () => {
       ],
       ['409 household_changed', () => owner.sendDirectInvite({ ...next, id: invite.id })],
       ['409 already_in_household', () => owner.sendDirectInvite({ ...next, accountId: member.id })],
+      ['409 household_changed', () => owner.sendDirectInvite(again)],
       // 取り消す・断る
       ['404 not_found', () => member.endDirectInvite(owner.vault, invite.id)],
       ['404 not_found', () => member.endDirectInvite(owner.vault, invite.id, { replaceKey: true })],
