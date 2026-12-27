@@ -10,6 +10,7 @@ import {
 import type { MemberRole } from '@torisetsu/domain/household';
 import { describe, expect, it } from 'vitest';
 import type { Household } from '../src/contexts/household/index.ts';
+import { vaultText } from '../src/contexts/household/ui/messages.ts';
 import { type Home, FakeHouseholdServer } from './support/household.ts';
 import { Tab } from './support/household-tab.ts';
 
@@ -108,6 +109,15 @@ describe('2 つの保管庫に入る', () => {
     expect(aoi.keysOf(aoi.named(HOME).id)?.seenAt).toBeUndefined();
     aoi.households.watch(null);
     expect(aoi.households.state().notices).toBeNull();
+  });
+
+  it('申し込みが届いた保管庫は、設定の一覧で分かる', async () => {
+    const { aoi, server } = await twoVaults();
+    const umi = await Tab.signUp(server, 'umi@example.com');
+    await umi.join(await aoi.invite('view', aoi.named(CAMP).id), 'うみ');
+    await aoi.refresh();
+    expect(vaultText(aoi.named(HOME))).toBe('オーナー：あなた・ほか 1 人');
+    expect(vaultText(aoi.named(CAMP))).toBe('参加の申し込みがあります');
   });
 
   it('待っている数を数える。期限を過ぎたものと、入れたものは数えない', async () => {

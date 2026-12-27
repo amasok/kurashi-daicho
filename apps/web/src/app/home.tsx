@@ -4,7 +4,12 @@ import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/age
 import type { Households } from '../contexts/household/index.ts';
 import { HouseholdBar } from '../contexts/household/ui/household.tsx';
 import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
-import { isVaultPath, JOIN_PATH, vaultPath } from '../contexts/household/ui/navigation.ts';
+import {
+  isVaultPath,
+  JOIN_PATH,
+  NEW_PATH,
+  vaultPath,
+} from '../contexts/household/ui/navigation.ts';
 import type {
   AccountStanding,
   Connection,
@@ -32,6 +37,13 @@ import { WithdrawScreen } from './withdraw.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
 import { VaultContents } from './vaults.tsx';
 
+/** 結果の分からないものを確かめる画面。断られたときに、入力と理由を出せるところ */
+const SENDING_PATHS = {
+  create: () => NEW_PATH,
+  join: () => JOIN_PATH,
+  invite: vaultPath,
+  approve: vaultPath,
+};
 const SECURITY_PATH = '/settings/security';
 const WITHDRAW_PATH = '/settings/withdraw';
 const NAVIGATION = { Link, goTo, goBack };
@@ -73,7 +85,7 @@ export function Home({
   useEffect(() => {
     const { sending } = households.state();
     if (households.arrive()) goTo(JOIN_PATH, { replace: true });
-    else if (sending) goTo(vaultPath(sending.household), { replace: true });
+    else if (sending) goTo(SENDING_PATHS[sending.kind](sending.household), { replace: true });
     else if (!isVaultPath(window.location.pathname)) households.leave();
   }, [households]);
   const inVaults = isVaultPath(path);

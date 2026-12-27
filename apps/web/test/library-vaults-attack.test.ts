@@ -63,6 +63,43 @@ async function openBoth() {
 }
 
 describe('送った後の、書いた保管庫だけの受け取りと重なる', () => {
+  it('その間に頼まれた受け取りは、ほかの保管庫も受け取る', async () => {
+    const { library, ids } = await openBoth();
+    const held = shared.hold('list');
+    await edit(library, ids[1], { model: 'RC-55K' });
+    await held.reached;
+    await written(mine, personal, '別の端末で足した製品');
+    const synced = library.sync();
+    held.release();
+    await synced;
+    await device.idle();
+    expect(names(library)).toContain('別の端末で足した製品');
+  });
+
+  it('その間に聞いた番号で、進んだ保管庫は受け取る', async () => {
+    const { library, ids } = await openBoth();
+    const held = mine.hold('list');
+    await edit(library, ids[0], { model: 'RC-55K' });
+    await held.reached;
+    await written(shared, household, '共有に足された製品');
+    const synced = library.sync({ latest: new Map([[household.id, 2]]) });
+    held.release();
+    await synced;
+    await device.idle();
+    expect(names(library)).toContain('共有に足された製品');
+  });
+
+  it('混んでいて受け取れなかった理由を、聞いていない保管庫に残さない', async () => {
+    const { library, ids } = await openBoth();
+    mine.fail('list', 'too-many-requests');
+    await edit(library, ids[0], { model: 'RC-55K' });
+    await device.idle();
+    expect(library.state().problem).toBe('too-many-requests');
+    await edit(library, ids[0], { model: 'RC-66K' });
+    await device.idle();
+    expect(library.state().problem).toBeNull();
+  });
+
   it('受け取らなかった保管庫の失敗の理由は、残る', async () => {
     const { library, ids } = await openBoth();
     mine.fail('list', 'trouble');

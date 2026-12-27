@@ -209,3 +209,26 @@ test('古い画面が残した端末でも、開くボタンで、入ってい�
   expect(aoi.errors).toEqual([]);
   await aoi.page.context().close();
 });
+
+test('作れたか分からないまま送り直して断られたら、理由を出す', async ({ browser }) => {
+  const aoi = await person(browser, 'e2e-155@example.com');
+  const { page } = aoi;
+  let asked = 0;
+  await page.route('**/api/shared', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked += 1;
+    if (asked === 1) return route.abort();
+    return route.fulfill({ status: 409, json: { error: 'key_pair_changed' } });
+  });
+  await openSettings(page);
+  await page.getByRole('link', { name: '作る', exact: true }).click();
+  await page.getByLabel('保管庫の名前').fill(HOME);
+  await page.getByLabel('あなたの名前').fill('あおい');
+  await page.getByRole('button', { name: '作る', exact: true }).click();
+  await openKeys(aoi);
+  await expect(heading(page, '保管庫を作れたか確かめられません')).toBeVisible();
+  await press(page, 'もう一度確かめる');
+  await expect(page.getByRole('alert').filter({ hasText: /./ })).toBeVisible();
+  await expect(page.getByLabel('保管庫の名前')).toHaveValue(HOME);
+  await page.context().close();
+});

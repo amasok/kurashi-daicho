@@ -38,12 +38,13 @@ export function HouseholdBar({
   const locked = households.find(({ keys }) => keys === 'locked');
   const doubted = households.find(({ keys }) => keys !== 'open');
   const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
-  const shown = locked ?? doubted ?? asked;
+  // 鍵がおかしいままの保管庫があっても、期限のある申し込みを隠さない
+  const shown = locked ?? asked ?? doubted;
   const text = locked
     ? '共有の保管庫の鍵を開くと、中のものが見えます'
-    : doubted
-      ? `${vaultTitle(doubted)}の鍵を確かめられません`
-      : asked && `${vaultTitle(asked)}に、参加の申し込みがあります`;
+    : asked
+      ? `${vaultTitle(asked)}に、参加の申し込みがあります`
+      : doubted && `${vaultTitle(doubted)}の鍵を確かめられません`;
   return (
     <div role="status">
       {!hidden && shown && (

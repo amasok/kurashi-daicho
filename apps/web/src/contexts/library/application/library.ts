@@ -260,6 +260,8 @@ export function createLibrary(ports: LibraryPorts) {
   let state = CLOSED;
   let opened: Opened | null = null;
   let receiving: Promise<Reception | null> | null = null;
+  /** いま受け取っている分が、どの保管庫も飛ばさない */
+  let receivesAll = false;
   let reloading: Promise<void> | null = null;
   let reloadAgain = false;
   const fileShelves = new WeakMap<Shelf, FileShelf>();
@@ -839,7 +841,8 @@ export function createLibrary(ports: LibraryPorts) {
   }) {
     const mine = opened;
     if (!mine) return Promise.resolve(null);
-    if (receiving && !fresh) return receiving;
+    // 飛ばす保管庫があるものに任せると、頼まれた保管庫を受け取り漏らす
+    if (receiving && receivesAll && !fresh) return receiving;
     const next: Promise<Reception | null> = (receiving ?? mine.ready).then(async () => {
       if (mine !== opened) return null;
       update({ receiving: true });
@@ -866,6 +869,7 @@ export function createLibrary(ports: LibraryPorts) {
       return received;
     });
     receiving = next;
+    receivesAll = !only && latest === null;
     return next;
   }
 
@@ -890,7 +894,9 @@ export function createLibrary(ports: LibraryPorts) {
       } catch (error) {
         const problem = failed(error);
         if (SHARED.includes(problem)) {
-          for (const { vault } of mine.shelves.slice(index)) problems.set(vault.id, problem);
+          for (const { vault } of mine.shelves.slice(index)) {
+            if (!only || only.has(vault.id)) problems.set(vault.id, problem);
+          }
           return { problem, problems, proceeds: false };
         }
         problems.set(id, problem);

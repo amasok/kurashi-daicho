@@ -89,10 +89,11 @@ export const vaultTitle = ({ name }: Pick<Household, 'name'>): string =>
   name === null ? '共有の保管庫' : name.endsWith('保管庫') ? name : `${name}の保管庫`;
 
 /** 設定の一覧で、名前の下に出す文 */
-export function vaultText({ keys, role, members }: Household): string {
+export function vaultText({ keys, role, members, invites }: Household): string {
   if (keys === 'locked') return '鍵を開くと、中のものが見えます';
   if (keys === 'missing') return '新しい鍵を待っています';
   if (keys !== 'open') return '鍵を確かめられません';
+  if (invites.some(({ requestedAt }) => requestedAt !== null)) return '参加の申し込みがあります';
   if (role === 'manager') {
     const others = members.length - 1;
     return others === 0 ? 'オーナー：あなた' : `オーナー：あなた・ほか ${String(others)} 人`;
