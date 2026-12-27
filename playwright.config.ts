@@ -13,6 +13,8 @@ export default defineConfig({
   testDir: 'e2e',
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  // CI の機械は、ときどき 10 秒ほど止まりかける。待つ時間だけを延ばし、流し直しはしない
+  ...(process.env.CI && { timeout: 60_000, expect: { timeout: 20_000 } }),
   use: {
     baseURL: WORKER,
     timezoneId: TIME_ZONE,
