@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { Identity, IdentityState } from '../contexts/identity/index.ts';
 import { ProblemText } from '../contexts/identity/ui/parts.tsx';
-import type { Library, LibraryState, ProductsFile } from '../contexts/library/index.ts';
-import { ExportUnsent } from '../contexts/library/ui/export.tsx';
+import type { Library, LibraryState, ExportResult } from '../contexts/library/index.ts';
+import { ExportFiles } from '../contexts/library/ui/export.tsx';
 
 /** ログアウト。まだ送っていない変更があれば、どうするかを選んでもらう */
 export function SignOut({
@@ -23,7 +23,7 @@ export function SignOut({
 }) {
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
-  const [file, setFile] = useState<ProductsFile | null>(null);
+  const [file, setFile] = useState<ExportResult | null>(null);
   /** 送ろうとしたが、残った */
   const [remained, setRemained] = useState(false);
   const busy = state.busy || sending;
@@ -99,7 +99,7 @@ export function SignOut({
           )
         )}
       </div>
-      <ExportUnsent make={library.exportOpened} onSaved={setFile} />
+      <ExportFiles make={library.exportOpened} onSaved={setFile} />
       <ProblemText problem={state.problem} />
       <button
         type="button"

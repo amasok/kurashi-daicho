@@ -10,6 +10,7 @@ import {
 import type { FileType, ProductFile } from '@torisetsu/domain/library';
 import { decodeBase64Url, encodeBase64Url } from './base64-url.ts';
 import { isTooManyPixels, readImageHeader } from './image-header.ts';
+import { isPdf } from './pdf.ts';
 import {
   type FileChange,
   LibraryError,
@@ -202,8 +203,9 @@ export async function unseal(file: ProductFile, chunks: readonly Bytes[]): Promi
   }
 }
 
-/** 開いた中身も信用しない。先頭のバイトと画素数を確かめ、JPEG のほかは見せない */
-export function isViewable(bytes: Bytes): boolean {
+/** 開いた中身も信用しない。先頭のバイトと画素数を確かめ、記録の形式と違うものは見せない */
+export function isViewable(type: FileType, bytes: Bytes): boolean {
+  if (type === 'pdf') return isPdf(bytes);
   const header = readImageHeader(bytes);
   return header?.type === 'jpeg' && !isTooManyPixels(header);
 }

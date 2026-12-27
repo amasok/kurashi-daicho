@@ -403,6 +403,8 @@ it('控えだけが書けなくても、送り終えた分を端末から消し�
     chunk: (place, id, index) => real.chunk(place, id, index),
     touchFile: (place, id, openedAt) => real.touchFile(place, id, openedAt),
     dropFiles: (place, ids) => real.dropFiles(place, ids),
+    onDevice: (place) => real.onDevice(place),
+    place: (place, id, fileIds) => real.place(place, id, fileIds),
     trimFiles: (limit) => real.trimFiles(limit),
     sweepFiles: (accountId, before) => real.sweepFiles(accountId, before),
     makeRoom: (bytes) => real.makeRoom(bytes),

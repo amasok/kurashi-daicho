@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import type { Library } from '../contexts/library/index.ts';
-import { ExportUnsent } from '../contexts/library/ui/export.tsx';
+import { ExportFiles } from '../contexts/library/ui/export.tsx';
 import { Confirm } from '../contexts/library/ui/confirm.tsx';
 
 type Unsent = Awaited<ReturnType<Library['unsent']>>[number];
@@ -120,13 +120,13 @@ export function LeftBehindScreen({
           : 'この端末を前に使っていたアカウントのものです。別のアカウントで続けると、この端末から消えます。'}
       </p>
       {first ? (
-        [first, ...rest].map(({ accountId }) => (
-          <ExportUnsent
+        [first, ...rest].map(({ accountId, revisions }) => (
+          <ExportFiles
             key={accountId}
             make={() => make(accountId)}
-            sendable={reason === 'others'}
-            onSaved={({ missing, photos }) => {
-              if (missing === 0 && photos === 0) setSaved((known) => [...known, accountId]);
+            onSaved={(result) => {
+              if (revisions.every((revision) => result.revisions.includes(revision)))
+                setSaved((known) => [...known, accountId]);
             }}
           />
         ))

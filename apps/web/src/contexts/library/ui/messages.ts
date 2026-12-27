@@ -8,10 +8,11 @@ import {
   type Side,
   type Warranty,
 } from '@torisetsu/domain/library';
+import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
 import type { Progress } from '../application/sender.ts';
-import type { Waiting, WriteProblem } from '../application/state.ts';
+import type { LibraryState, Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
 const PROBLEMS: Record<WriteProblem, string> = {
@@ -29,17 +30,17 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'storage-full':
     '保存できる量に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また保存できます。',
   'file-storage-full':
-    '写真を置ける量に達しました。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空いて、また足せます。',
+    '書類を置ける量に達しました。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空いて、また足せます。',
   'file-daily-limit':
-    '今日は、写真を送ったり開いたりできる回数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
-  'uploads-paused': 'いまは、新しい写真の受け付けを止めています。端末に置いたまま、後で送ります。',
-  'file-missing': 'この写真は、もう残っていません。',
-  'file-id-taken': '写真を送れませんでした。もう一度押してください。',
+    '今日は、書類を送ったり開いたりできる回数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'uploads-paused': 'いまは、新しい書類の受け付けを止めています。端末に置いたまま、後で送ります。',
+  'file-missing': 'このファイルは、もう残っていません。',
+  'file-id-taken': '書類を送れませんでした。もう一度押してください。',
   'file-in-use': 'この書類は、ほかの端末で戻されていました。',
-  'files-missing': '写真を送れませんでした。もう一度押してください。',
-  'files-incomplete': '写真を送り終わっていません。もう一度押してください。',
-  'too-many-files': `1 つの製品に付けられる写真は ${String(MAX_FILES)} 枚までです。`,
-  'broken-file': 'この写真は、壊れているので開けません。',
+  'files-missing': '書類を送れませんでした。もう一度押してください。',
+  'files-incomplete': '書類を送り終わっていません。もう一度押してください。',
+  'too-many-files': `1 つの製品に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
+  'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   rejected: 'この製品は、いまのアプリからは送れません。アプリを新しくしてください。',
   changed: 'ほかで変わっていました。新しい内容を確かめてから、もう一度押してください。',
@@ -115,6 +116,40 @@ export const PHOTO_PROBLEMS: Record<PhotoProblem, string> = {
   broken: '写真を開けませんでした。ほかの写真を選んでください。',
 };
 
+/** PDF を受け付けられない理由 */
+export const PDF_PROBLEMS: Record<PdfProblem, string> = {
+  'not-pdf': 'PDF ではないので、足せません。PDF のファイルを選んでください。',
+  'too-large': 'PDF が大きすぎます。30 MB までの PDF を選んでください。',
+  password: 'パスワードの付いた PDF は足せません。パスワードを外してから選んでください。',
+  broken: 'PDF を開けませんでした。ファイルが壊れているかもしれません。',
+  stalled: 'PDF を確かめるのに、時間がかかりすぎました。ほかの PDF を選んでください。',
+  unavailable:
+    'PDF を確かめる準備ができませんでした。つながっているときに、もう一度選んでください。',
+};
+
+/** 「写真 2 枚と PDF 1 つ」 */
+export function filesText(
+  { documents }: Pick<Product, 'documents'>,
+  fileIds: readonly string[],
+): string {
+  const files = documents.flatMap((document) => document.files);
+  const pdfs = files.filter(({ id, type }) => type === 'pdf' && fileIds.includes(id)).length;
+  const photos = fileIds.length - pdfs;
+  return [photos > 0 && `写真 ${String(photos)} 枚`, pdfs > 0 && `PDF ${String(pdfs)} つ`]
+    .filter(Boolean)
+    .join('と ');
+}
+
+/** 端末に置くと選んだ書類が、まだそろっていないとき */
+export const placingText = (problem: LibraryState['placeProblem']): string =>
+  problem === 'not-kept'
+    ? 'この端末の空きが足りないので、置けない書類があります。空きを増やしてから、選び直してください。'
+    : problem === 'file-daily-limit'
+      ? '今日は、書類を取り込める回数に達しました。日本時間の朝 9 時を過ぎてから、続けます。'
+      : problem
+        ? '取り込めない書類がありました。しばらくして、また試します。'
+        : '取り込んでいます。';
+
 /** 書類を開けなかったとき */
 export const openProblemText = (problem: WriteProblem): string =>
   problem === 'unreachable'
@@ -125,7 +160,7 @@ export const openProblemText = (problem: WriteProblem): string =>
 
 /** 送っている途中の進み具合 */
 export const progressText = ({ files, done }: Progress): string =>
-  `写真を送っています (${String(done + 1)} / ${String(files)})`;
+  `書類を送っています (${String(done + 1)} / ${String(files)})`;
 
 export const pagesOf = ({ files }: ProductDocument): number =>
   files.reduce((total, { pages }) => total + pages, 0);
@@ -175,10 +210,10 @@ const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
     '登録できる数に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
   'storage-full':
     '保存できる量に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
-  'too-many-files': `まとめた結果、写真が ${String(MAX_FILES)} 枚を超えました。書類を消すと、送れるようになります。`,
+  'too-many-files': `まとめた結果、写真と PDF が ${String(MAX_FILES)} を超えました。書類を消すと、送れるようになります。`,
   'file-storage-full':
-    '写真を置ける量に達したので、送れませんでした。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空きます。',
-  'file-lost': '送る前の写真が、この端末から消えていました。消えた写真を外すと、残りを送れます。',
+    '書類を置ける量に達したので、送れませんでした。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空きます。',
+  'file-lost': '送る前の書類が、この端末から消えていました。消えた分を外すと、残りを送れます。',
   rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
 };
 

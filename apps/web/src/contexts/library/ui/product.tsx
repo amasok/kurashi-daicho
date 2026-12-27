@@ -31,6 +31,7 @@ export function ProductScreen({
   navigation,
   writable,
   delivery,
+  online,
   entry,
   today,
   onRemoved,
@@ -125,7 +126,9 @@ export function ProductScreen({
           )}
         </dl>
         <Documents
+          library={library}
           state={state}
+          online={online}
           navigation={navigation}
           entry={entry}
           disabled={!canEdit}

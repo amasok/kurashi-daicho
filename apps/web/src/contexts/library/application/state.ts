@@ -1,5 +1,5 @@
 import type { Conflict, NewerProduct, Product } from '@torisetsu/domain/library';
-import type { LibraryErrorCode, ListOrder, RefusedCode } from './ports.ts';
+import type { LibraryErrorCode, ListOrder, OnDevice, RefusedCode } from './ports.ts';
 import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
@@ -77,6 +77,10 @@ export interface LibraryState {
   readonly sendProblem: LibraryErrorCode | null;
   /** サーバーにも端末にも残っていなくて、外した書類。本人が閉じるまで出す */
   readonly lost: readonly LostDocument[];
+  /** この端末にあるファイルと、「端末に置く」を選んだ製品。端末に置けないなら空 */
+  readonly device: OnDevice;
+  /** 選んだ製品の書類を、最後に取りに行ったときの失敗。`not-kept` は、端末の空きが足りない */
+  readonly placeProblem: LibraryErrorCode | 'not-kept' | null;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
   /** 一覧の並び */
@@ -96,6 +100,8 @@ export const CLOSED: LibraryState = {
   progress: null,
   sendProblem: null,
   lost: [],
+  device: { placed: new Map(), files: new Map() },
+  placeProblem: null,
   kept: false,
   order: 'deadline',
   storageFailed: false,

@@ -6,11 +6,13 @@ import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
 import { createLibrary, type Library } from '../src/contexts/library/index.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
 import {
+  exportedBy,
   FakeLibraryServer,
   flush,
   input,
   MemoryLibraryStore,
   names,
+  noPdf,
   noPhotos,
 } from './support/library.ts';
 
@@ -75,6 +77,7 @@ class Home {
         sending = turn.catch(() => undefined);
         return turn;
       },
+      placeAlone: (work) => work(),
       tabs: {
         announce: () => {
           for (const listener of this.#listeners) if (listener !== own) listener();
@@ -86,6 +89,7 @@ class Home {
       },
       later: () => () => undefined,
       photos: noPhotos,
+      pdf: noPdf,
       keepStorage: () => undefined,
       sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,
@@ -313,8 +317,9 @@ describe('まだ送っていない変更', () => {
     expect(await tab.identity.leftAccounts()).toEqual([hanako]);
     const keys = await tab.identity.keysOf(hanako);
     const file = await tab.library.exportLeft(hanako, keys?.vaults ?? []);
-    expect(file).toMatchObject({ count: 1, missing: 0 });
-    expect(file.json).toContain('花子の直した炊飯器');
+    const exported = await exportedBy(file);
+    expect(exported).toMatchObject({ count: 1, missing: 0 });
+    expect(exported.json).toContain('花子の直した炊飯器');
 
     await tab.identity.forgetLeft(hanako);
     const [group] = await tab.library.unsent();

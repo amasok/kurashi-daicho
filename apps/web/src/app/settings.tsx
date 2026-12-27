@@ -5,7 +5,8 @@ import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
 import { isDeleted, type Library, type LibraryState } from '../contexts/library/index.ts';
 import { bytesText } from '../contexts/library/ui/messages.ts';
-import { DELETED_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
+import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
+import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
 import { Link } from './link.tsx';
 import { SignOut } from './sign-out.tsx';
 
@@ -86,6 +87,18 @@ export function Settings({
         )}
         {available && (
           <li>
+            <Link to={EXPORT_PATH}>
+              <LibraryIcon name="download" />
+              <div>
+                <strong>書き出し</strong>
+                <span>製品と書類を、ZIP にまとめて保存します</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
+        {available && (
+          <li>
             <Icon name="list" />
             <div>
               <strong>書類の量</strong>
@@ -93,7 +106,7 @@ export function Settings({
                 {!online
                   ? 'つながっているときに出ます'
                   : typeof usage === 'object'
-                    ? `${bytesText(usage.files.limitBytes)} のうち ${bytesText(usage.files.usedBytes)} を使っています。写真は ${usage.files.limitCount.toLocaleString('ja-JP')} 枚のうち ${usage.files.count.toLocaleString('ja-JP')} 枚`
+                    ? `${bytesText(usage.files.limitBytes)} のうち ${bytesText(usage.files.usedBytes)} を使っています。写真と PDF は ${usage.files.limitCount.toLocaleString('ja-JP')} 個のうち ${usage.files.count.toLocaleString('ja-JP')} 個`
                     : usage === 'failed'
                       ? '確かめられませんでした'
                       : '確かめています'}
@@ -135,6 +148,12 @@ export function Settings({
         accountId={account.accountId}
         sendable={sendable}
       />
+      <p className="aside centered">
+        {/* アプリの画面ではないので、そのまま開く */}
+        <a href="/licenses/pdf.txt" target="_blank" rel="noopener noreferrer">
+          PDF を開く部品などの使用条件
+        </a>
+      </p>
       <p className="version">版 {__APP_VERSION__}</p>
     </main>
   );

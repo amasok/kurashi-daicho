@@ -16,11 +16,12 @@ const DATABASE = 'torisetsu-library';
  * - 1: 控えだけ
  * - 2: 送信待ちを足した
  * - 3: ファイルを足した
+ * - 4: 「端末に置く」を選んだ製品を足した
  *
- * 版を上げると、前の版の画面はこの DB を開けず、控えを置かずに動く。送信待ちや、送信待ちのファイルを
- * 知らない画面に、消させないため
+ * 版を上げると、前の版の画面はこの DB を開けず、控えを置かずに動く。送信待ちや、送信待ちのファイルや、
+ * 選んで置いたファイルを、知らない画面に消させないため
  */
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 const VAULTS = 'vaults';
 const PRODUCTS = 'products';
 const OUTBOX = 'outbox';
@@ -28,7 +29,9 @@ const OUTBOX = 'outbox';
 const FILES = 'files';
 /** ファイルの断片。中身は暗号文 */
 const CHUNKS = 'chunks';
-const STORES = [VAULTS, PRODUCTS, OUTBOX, FILES, CHUNKS] as const;
+/** 「端末に置く」を選んだ製品 */
+const PLACED = 'placed';
+const STORES = [VAULTS, PRODUCTS, OUTBOX, FILES, CHUNKS, PLACED] as const;
 /** 空きがないときに、1 度に空ける量 (バイト) */
 const ROOM = 32 * 1024 * 1024;
 /** 端末に置く形の版。知らない版は、消さずに残す (docs/release.md) */
@@ -74,6 +77,12 @@ interface ChunkRow {
   readonly chunk: Uint8Array<ArrayBuffer>;
 }
 
+interface PlacedRow {
+  readonly format: typeof FORMAT;
+  /** その製品が使っているファイル。勝手に消さない */
+  readonly files: readonly string[];
+}
+
 type Stores = Readonly<Record<(typeof STORES)[number], IDBObjectStore>>;
 
 /** 製品の控えと送信待ちを IndexedDB に置く。中身は暗号文のままで、ほかは ID・版・時刻だけ */
@@ -91,6 +100,7 @@ export function libraryStore(): LibraryStore {
           if (accountIds.includes(key[0])) continue;
           stores.vaults.delete(key);
           stores.products.delete(within(key));
+          stores.placed.delete(within(key));
         }
       }),
 
@@ -199,6 +209,41 @@ export function libraryStore(): LibraryStore {
         return Promise.resolve();
       }),
 
+    onDevice: ({ accountId, vaultId }) =>
+      transact('readonly', async ({ files, placed }) => {
+        const range = within([accountId, vaultId]);
+        const [fileKeys, fileRows, productKeys, placedRows] = await Promise.all([
+          done(files.getAllKeys(range)) as Promise<FileKey[]>,
+          done(files.getAll(range)) as Promise<FileRow[]>,
+          done(placed.getAllKeys(range)) as Promise<ProductKey[]>,
+          done(placed.getAll(range)) as Promise<PlacedRow[]>,
+        ]);
+        return {
+          files: new Map(
+            fileRows.map((row, index) => [
+              fileKeys[index]?.[2] ?? '',
+              checked(row)?.file.bytes ?? 0,
+            ]),
+          ),
+          placed: new Map(
+            placedRows.map((row, index) => [
+              productKeys[index]?.[2] ?? '',
+              checked(row)?.files ?? [],
+            ]),
+          ),
+        };
+      }),
+
+    place: ({ accountId, vaultId }, productId, fileIds) =>
+      withRoom(async ({ vaults, placed }) => {
+        // 待つ間に、ログアウトして消えていた
+        if ((await done(vaults.count([accountId, vaultId]))) === 0) return false;
+        const key: ProductKey = [accountId, vaultId, productId];
+        if (fileIds) placed.put({ format: FORMAT, files: fileIds } satisfies PlacedRow, key);
+        else placed.delete(key);
+        return true;
+      }),
+
     trimFiles: (limit) =>
       transact('readwrite', async (stores) => {
         const opened = await openedFiles(stores);
@@ -255,16 +300,25 @@ interface OpenedFile {
   readonly openedAt: number;
 }
 
-/** サーバーにあるものの控え。古く開いた順 */
-async function openedFiles({ files }: Stores): Promise<OpenedFile[]> {
-  const [keys, rows] = await Promise.all([
+/** サーバーにあるものの控えのうち、消してよいもの。古く開いた順。「端末に置く」を選んだ製品のものは入らない */
+async function openedFiles({ files, placed }: Stores): Promise<OpenedFile[]> {
+  const [keys, rows, productKeys, placedRows] = await Promise.all([
     done(files.getAllKeys()) as Promise<FileKey[]>,
     done(files.getAll()) as Promise<FileRow[]>,
+    done(placed.getAllKeys()) as Promise<ProductKey[]>,
+    done(placed.getAll()) as Promise<PlacedRow[]>,
   ]);
+  const nameOf = (...key: FileKey) => key.join(' ');
+  const chosen = new Set(
+    placedRows.flatMap((row, index) => {
+      const [accountId = '', vaultId = ''] = productKeys[index] ?? [];
+      return checked(row)?.files.map((id) => nameOf(accountId, vaultId, id)) ?? [];
+    }),
+  );
   return rows
     .flatMap((row, index): OpenedFile[] => {
       const [key, file] = [keys[index], checked(row)?.file];
-      if (!key || file?.openedAt == null) return [];
+      if (!key || file?.openedAt == null || chosen.has(nameOf(...key))) return [];
       return [{ key, bytes: file.bytes, openedAt: file.openedAt }];
     })
     .sort((a, b) => a.openedAt - b.openedAt);
@@ -284,7 +338,7 @@ function deleteOldest(stores: Stores, opened: readonly OpenedFile[], bytes: numb
 const freeRoom = (bytes: number): Promise<number> =>
   transact('readwrite', async (stores) => deleteOldest(stores, await openedFiles(stores), bytes));
 
-/** 書く。空きがなければ、開いた書類の控えを古い順に消して、1 度だけやり直す */
+/** 書く。空きがなければ、選んでいない書類の控えを古い順に消して、1 度だけやり直す */
 async function withRoom<T>(work: (stores: Stores) => Promise<T>): Promise<T> {
   try {
     return await transact('readwrite', work);
@@ -414,6 +468,7 @@ async function transact<T>(
         outbox: transaction.objectStore(OUTBOX),
         files: transaction.objectStore(FILES),
         chunks: transaction.objectStore(CHUNKS),
+        placed: transaction.objectStore(PLACED),
       });
     } catch (error) {
       abort(transaction);

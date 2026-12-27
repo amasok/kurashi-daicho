@@ -5,6 +5,7 @@ import {
   type DocumentType,
   dropDocument,
   filesInUse,
+  MAX_FILE_BYTES,
   MAX_FILES,
   MAX_TEXT_LENGTH,
   pictureOf,
@@ -26,6 +27,7 @@ import {
 } from './files.ts';
 import { heldMark } from './held.ts';
 import { enqueue, isUnsentDocument, refuse, saveProblem } from './outbox.ts';
+import type { CheckedPdf } from './pdf.ts';
 import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
 import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
 import type { WriteProblem } from './state.ts';
@@ -37,6 +39,7 @@ export interface NewDocument {
   readonly name: string;
   /** 1 枚ずつの JPEG */
   readonly pages: readonly Bytes[];
+  readonly pdf?: CheckedPdf;
   /** 製品の写真にするときの、一覧に出す小さな JPEG */
   readonly thumbnail?: Bytes;
 }
@@ -103,28 +106,35 @@ export function createDocuments(host: {
   }
 
   async function add(productId: string, document: NewDocument): Promise<WriteProblem | null> {
-    const { type, pages, thumbnail } = document;
+    const { type, thumbnail, pdf } = document;
+    const contents = [
+      ...document.pages.map((bytes) => ({ type: 'jpeg' as const, bytes, pages: 1 })),
+      ...(pdf ? [{ type: 'pdf' as const, ...pdf }] : []),
+    ];
     const name = document.name.trim();
     const place = host.shelfOf(productId);
     const product = productOf(productId);
     if (!place || !product) return 'changed';
     if (name === '' || name.length > MAX_TEXT_LENGTH || !name.isWellFormed()) return 'invalid';
-    if (pages.length === 0 || !pages.every(isViewable)) return 'invalid';
+    const isAccepted = contents.every(
+      ({ type: fileType, bytes }) => bytes.length <= MAX_FILE_BYTES && isViewable(fileType, bytes),
+    );
+    if (contents.length === 0 || !isAccepted) return 'invalid';
     if (thumbnail && !isThumbnail(thumbnail)) return 'invalid';
     // 製品の写真は、前の写真と入れ替わる
     const replaced =
       thumbnail && documentsInUse(product).find(({ id }) => id === pictureOf(product)?.documentId);
     const left = filesInUse(product).length - (replaced?.files.length ?? 0);
-    if (left + pages.length > MAX_FILES) return 'too-many-files';
+    if (left + contents.length > MAX_FILES) return 'too-many-files';
     const { shelf, files } = place;
-    const total = pages.reduce((bytes, page) => bytes + encryptedBytes(page.length), 0);
+    const total = contents.reduce((sum, { bytes }) => sum + encryptedBytes(bytes.length), 0);
     if (shelf.kept() && !(await store.makeRoom(total).catch(() => true))) return 'not-kept';
     const sealed: ProductFile[] = [];
     let cancelled: readonly string[] = [];
     let problem: WriteProblem | null = 'not-kept';
     try {
-      for (const page of pages) {
-        const file = await files.seal(page, { type: 'jpeg', pages: 1 });
+      for (const content of contents) {
+        const file = await files.seal(content.bytes, content);
         if (!file) return 'not-kept';
         sealed.push(file);
       }
@@ -193,10 +203,8 @@ export function createDocuments(host: {
       const bytes = await unseal(file, chunks);
       if (bytes) {
         if (!isUnsent()) await files.touch(file.id);
-        if (held < chunks.length) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
-        return file.type === 'jpeg' && isViewable(bytes)
-          ? { status: 'opened', bytes }
-          : fail('broken-file');
+        if (held < chunks.length) await store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
+        return isViewable(file.type, bytes) ? { status: 'opened', bytes } : fail('broken-file');
       }
       if (isUnsent()) return fail('broken-file');
       await files.drop([file.id]);
@@ -293,7 +301,7 @@ export function createDocuments(host: {
     forget,
 
     /**
-     * 書類の 1 つのファイルを開く。形を確かめた JPEG だけを返す。
+     * 書類の 1 つのファイルを開く。形を確かめた JPEG か PDF だけを返す。
      * 同じものを続けて頼んでも、取りに行くのは 1 度だけ。失敗したら、しばらく取りに行かない
      */
     open(productId: string, file: ProductFile): Promise<OpenedFile> {
@@ -325,6 +333,15 @@ export function createDocuments(host: {
         });
       opening.set(file.id, next);
       return next;
+    },
+
+    /** この端末にあるものだけで開く。取りに行かない。ないか、使えなければ null */
+    async openHeld(productId: string, file: ProductFile): Promise<Bytes | null> {
+      const bytes = await host
+        .shelfOf(productId)
+        ?.files.open(file)
+        .catch(() => null);
+      return bytes && isViewable(file.type, bytes) ? bytes : null;
     },
 
     /** アカウントが閉じた。取りに行っている途中のものは、使わない */

@@ -12,6 +12,7 @@ import type { NewDocument } from '../src/contexts/library/application/documents.
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import {
+  exportedBy,
   FakeDevice,
   FakeLibraryServer,
   flush,
@@ -948,27 +949,38 @@ describe('端末の置き場所', () => {
     expect(await read(await opened(other))).toMatchObject({ status: 'opened' });
   });
 
-  it('書き出すファイルに写真が入っていないことを伝え、消してよいものに数えない', async () => {
+  it('まだ送っていない写真も書き出し、端末から消えていれば、消してよいものに数えない', async () => {
     const library = await opened();
     server.offline = true;
     await add(library);
     await device.idle();
-    expect(library.exportOpened()).toMatchObject({ count: 1, photos: 1, revisions: [] });
+    const [revision] = library.openedRevisions();
+    const exported = await exportedBy(library.exportOpened());
+    expect(exported).toMatchObject({ count: 1, lost: 0, revisions: [revision] });
+    expect(exported.files.get('ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
+    device.store.files.clear();
+    const without = await exportedBy(library.exportOpened());
+    expect(without).toMatchObject({ count: 1, lost: 1, revisions: [] });
+    expect(text(without.files.get('入らなかったもの.txt'))).toContain('保証書.jpg');
   });
 
-  it('引き継いだ分に写真が残っていれば、書き出しても、消してよいものに数えない', async () => {
+  it('引き継いだ分と、鍵だけが残った分も、写真と一緒に書き出せる', async () => {
     const library = await opened();
     server.offline = true;
     await library.addDocument(only(library).id, paper());
     await device.idle();
     library.close();
     const next = device.tab();
+    const left = await exportedBy(await next.exportLeft('hanako', hanako.vaults));
+    const [group] = await next.unsent();
+    expect(left).toMatchObject({ lost: 0, revisions: group?.revisions });
+    expect(left.files.get('ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
     next.open({ ...hanako, remembered: false });
     await next.sync();
     await device.idle();
-    const { revisions, photos } = next.exportOpened();
-    expect(photos).toBe(1);
-    expect(next.openedRevisions().every((revision) => revisions.includes(revision))).toBe(false);
+    const { revisions, files } = await exportedBy(next.exportOpened());
+    expect(files.get('ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
+    expect(next.openedRevisions().every((revision) => revisions.includes(revision))).toBe(true);
   });
 
   it('作りかけのまま残ったファイルは、1 日たってから消す。送信待ちのものは消さない', async () => {

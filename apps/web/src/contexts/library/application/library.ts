@@ -1,6 +1,9 @@
+import type { Bytes } from '@torisetsu/crypto';
 import {
   type CalendarDate,
   DELETED_LIFETIME,
+  documentsInUse,
+  filesInUse,
   type Product,
   type ProductFile,
 } from '@torisetsu/domain/library';
@@ -8,15 +11,26 @@ import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
 import { toEntry } from './entry.ts';
 import { createDocuments, type NewDocument, type OpenedFile } from './documents.ts';
-import { exportProducts, type ProductsFile, type UnsentGroup, unsentGroups } from './export.ts';
+import {
+  documentFile,
+  type ExportItem,
+  type Exporting,
+  exportProducts,
+  type SavedFile,
+  type UnsentGroup,
+  unsentGroups,
+} from './export.ts';
 import {
   createFileShelf,
   createMemoryFiles,
   DEVICE_FILES_LIMIT,
   type FileShelf,
+  isViewable,
   type MemoryFiles,
 } from './files.ts';
 import { heldMark, written } from './held.ts';
+import { type CheckedPdf, checkPdf } from './pdf.ts';
+import { fillPlaced } from './placing.ts';
 import {
   type Choices,
   decide,
@@ -35,7 +49,9 @@ import {
   type LibraryErrorCode,
   type LibraryPorts,
   type ListOrder,
+  type OnDevice,
   type Usage,
+  type VaultPlace,
 } from './ports.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
@@ -61,6 +77,8 @@ import {
 
 /** 送れなかったときに、次に送り直すまでの間隔。続くほど長くする */
 const RETRY_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
+/** 「端末に置く」を選んだ書類を、また取りに行くまでの間隔 */
+const PLACE_DELAY = 60_000;
 /** 1 日の上限に達したときの間隔 */
 const DAILY_LIMIT_DELAY = 60 * 60_000;
 /** 作りかけのファイルを、まだ使うかもしれないとみなす長さ */
@@ -79,6 +97,18 @@ const LONG_WAITS: readonly LibraryErrorCode[] = [
   'daily-limit',
   'file-daily-limit',
   'uploads-paused',
+];
+
+/** 書き出す間に、短い間に何度も取りに行ったと断られたときに、待つ長さと回数 */
+const EXPORT_WAIT = 30_000;
+const EXPORT_TRIES = 5;
+/** ほかのファイルを取りに行っても、同じ理由で失敗する */
+const EXPORT_STOPS: readonly WriteProblem[] = [
+  'unreachable',
+  'too-many-requests',
+  'file-daily-limit',
+  'closed',
+  'unauthenticated',
 ];
 
 const BLANK = { copy: null, unread: null, pending: null };
@@ -122,6 +152,15 @@ interface Opened {
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
   carried: readonly Carried[];
   cancelRetry: () => void;
+  /** 「端末に置く」を選んだ製品の書類を取りに行くこと */
+  readonly placing: {
+    running: Promise<void> | null;
+    again: boolean;
+    /** この時刻まで、取りに行かない */
+    until: number;
+    readonly failures: Map<string, number>;
+    cancelRetry: () => void;
+  };
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -189,6 +228,13 @@ export function createLibrary(ports: LibraryPorts) {
       adopted: new Map(),
       carried,
       cancelRetry: () => undefined,
+      placing: {
+        running: null,
+        again: false,
+        until: 0,
+        failures: new Map(),
+        cancelRetry: () => undefined,
+      },
     };
     opened = mine;
     update({ ...CLOSED, status: 'opening' });
@@ -212,6 +258,7 @@ export function createLibrary(ports: LibraryPorts) {
   function close(): void {
     if (!opened) return;
     opened.cancelRetry();
+    opened.placing.cancelRetry();
     opened = null;
     receiving = null;
     documents.clear();
@@ -265,6 +312,7 @@ export function createLibrary(ports: LibraryPorts) {
               if (stored) ports.tabs.announce();
               if (mine !== opened || !mine.shelves.includes(shelf)) return;
               show(mine);
+              void refreshDevice(mine);
               void clearAdopted(mine).catch(() => undefined);
             },
             storageFailed: failed,
@@ -294,6 +342,7 @@ export function createLibrary(ports: LibraryPorts) {
     mine.shelves = shelves;
     mine.carried = [];
     show(mine, { status: 'open', order });
+    void refreshDevice(mine);
     if (account.remembered) {
       void store.sweepFiles(account.accountId, now() - DRAFT_LIFETIME).catch(() => undefined);
     }
@@ -392,9 +441,97 @@ export function createLibrary(ports: LibraryPorts) {
     return receive({ fresh, sends: true });
   };
 
-  /** 送れなかった写真を、次に送るときに、また試す */
+  /** 送れなかった写真と、取りに行けなかった書類を、次の機会に、また試す */
   function releaseFiles(): void {
-    if (opened) opened.heldFiles = null;
+    if (!opened) return;
+    opened.heldFiles = null;
+    opened.placing.until = 0;
+  }
+
+  const placeOf = ({ account }: Opened, { vault }: Shelf): VaultPlace => ({
+    accountId: account.accountId,
+    vaultId: vault.id,
+  });
+
+  /** この端末にあるファイルを数え直す。読めなければ、いま見せているもののままにする */
+  async function refreshDevice(mine: Opened): Promise<void> {
+    const found: OnDevice[] = [];
+    try {
+      for (const shelf of mine.shelves) {
+        if (shelf.kept()) found.push(await store.onDevice(placeOf(mine, shelf)));
+      }
+    } catch {
+      return;
+    }
+    if (mine !== opened) return;
+    update({
+      device: {
+        placed: new Map(found.flatMap(({ placed }) => [...placed])),
+        files: new Map(found.flatMap(({ files }) => [...files])),
+      },
+    });
+  }
+
+  /** 「端末に置く」を選んだ製品の書類を取りに行く。つながっているときに呼ぶ */
+  function fill(): void {
+    const mine = opened;
+    if (!mine) return;
+    const { placing } = mine;
+    if (placing.running) {
+      placing.again = true;
+      return;
+    }
+    if (now() < placing.until) return;
+    placing.cancelRetry();
+    placing.running = (async () => {
+      do {
+        placing.again = false;
+        await fillAll(mine);
+      } while ((placing.again as boolean) && now() >= placing.until);
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        placing.running = null;
+      });
+  }
+
+  async function fillAll(mine: Opened): Promise<void> {
+    const { placing } = mine;
+    const current = () => mine === opened;
+    let problem = null as LibraryState['placeProblem'];
+    for (const shelf of mine.shelves) {
+      if (!shelf.kept()) continue;
+      const place = placeOf(mine, shelf);
+      // 選んだものがなければ、ほかのタブを待たない
+      if ((await store.onDevice(place)).placed.size === 0) continue;
+      await ports.placeAlone(async () => {
+        if (!current()) return;
+        problem ??= await fillPlaced(shelf, place, {
+          store,
+          fetch: (id, file) => documents.open(id, file),
+          failures: placing.failures,
+          changed: () => {
+            void refreshDevice(mine);
+          },
+          current,
+        });
+      });
+    }
+    if (!current()) return;
+    await refreshDevice(mine);
+    update({ placeProblem: problem });
+    if (!problem) return;
+    // 空きが足りないときは、選び直すか、つながり直すか、開き直すまで待つ
+    if (problem === 'not-kept' || !RETRIED.includes(problem)) {
+      placing.until = Infinity;
+    } else {
+      const delay = LONG_WAITS.includes(problem) ? DAILY_LIMIT_DELAY : PLACE_DELAY;
+      placing.until = now() + delay;
+      placing.cancelRetry = ports.later(delay, () => {
+        placing.until = 0;
+        if (current()) fill();
+      });
+    }
   }
 
   /** @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため */
@@ -419,6 +556,7 @@ export function createLibrary(ports: LibraryPorts) {
         receiving: receiving !== null,
         status: unavailable ? 'unavailable' : 'open',
       });
+      if (!problem) fill();
       if (!problem && sends) void send();
       return problem;
     });
@@ -670,6 +808,43 @@ export function createLibrary(ports: LibraryPorts) {
     sync: () => sync({ fresh: true }),
   });
 
+  /** 開いて、この端末にあるファイルを数え直す */
+  async function openFile(productId: string, file: ProductFile): Promise<OpenedFile> {
+    const found = await documents.open(productId, file);
+    if (opened) void refreshDevice(opened);
+    return found;
+  }
+
+  /** 書き出すファイルを開く。この端末になければ、取りに行く */
+  function fileReader() {
+    let stopped = false;
+    return async (productId: string, file: ProductFile, signal: AbortSignal) => {
+      for (let tries = 1; !stopped; tries += 1) {
+        const found = await documents.open(productId, file);
+        if (found.status === 'opened') return found.bytes;
+        const { problem } = found;
+        // 数が多いと、短い間の上限に届く。続きは、少し待てば取れる
+        if (problem === 'too-many-requests' && tries < EXPORT_TRIES) {
+          await new Promise<void>((resolve) => {
+            ports.later(EXPORT_WAIT, resolve);
+            signal.addEventListener(
+              'abort',
+              () => {
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          signal.throwIfAborted();
+          continue;
+        }
+        if (!EXPORT_STOPS.includes(problem)) return null;
+        stopped = true;
+      }
+      return documents.openHeld(productId, file);
+    };
+  }
+
   ports.tabs.listen(() => void reload());
 
   return {
@@ -714,8 +889,38 @@ export function createLibrary(ports: LibraryPorts) {
     restoreDocument: documents.restore,
     purgeDocument: documents.purge,
     sendWithoutFiles: documents.sendWithout,
-    openFile: (productId: string, file: ProductFile): Promise<OpenedFile> =>
-      documents.open(productId, file),
+    openFile,
+    /** 選んだファイルが、受け付ける PDF かを確かめる。違えば PdfRefused */
+    readPdf: (source: Blob, signal: AbortSignal): Promise<CheckedPdf> =>
+      checkPdf(ports.pdf, source, signal),
+
+    /**
+     * 製品の書類を、まとめて端末に置くかどうかを選ぶ。選んだ製品の書類は、勝手に消さない。
+     * 選ぶのをやめても、すぐには消さず、開いた書類の控えと同じに扱う
+     */
+    async placeOnDevice(productId: string, chosen: boolean): Promise<WriteProblem | null> {
+      const mine = opened;
+      const shelf = mine?.shelves.find((found) => found.products().has(productId));
+      const shown = shelf?.products().get(productId);
+      const product = shown && latestOf(shown)?.product;
+      if (!mine || !shelf?.kept() || !product) return 'trouble';
+      const fileIds = chosen ? filesInUse(product as Product).map(({ id }) => id) : null;
+      try {
+        if (!(await store.place(placeOf(mine, shelf), productId, fileIds))) return 'trouble';
+        if (!chosen) await store.trimFiles(DEVICE_FILES_LIMIT);
+      } catch {
+        return 'not-kept';
+      }
+      ports.tabs.announce();
+      if (mine !== opened) return null;
+      await refreshDevice(mine);
+      if (!chosen) return null;
+      ports.keepStorage();
+      mine.placing.until = 0;
+      mine.placing.failures.clear();
+      fill();
+      return null;
+    },
 
     usage: (): Promise<Usage> => api.usage(),
 
@@ -874,48 +1079,84 @@ export function createLibrary(ports: LibraryPorts) {
       return unsentGroups(await store.unsent());
     },
 
+    /** 消したもののほかを、すべて書き出す。まだ送っていない分も入る */
+    exportAll: (): Exporting =>
+      exportProducts(
+        state.entries
+          .filter((entry) => !isDeleted(entry))
+          .map(({ id, product }) => ({ id, product })),
+        now(),
+        fileReader(),
+      ),
+
+    /** 1 つの書類を書き出す。開けなければ、その理由を返す */
+    async exportDocument(productId: string, documentId: string): Promise<SavedFile | WriteProblem> {
+      const product = state.entries.find(({ id }) => id === productId)?.product;
+      const document = product && documentsInUse(product).find(({ id }) => id === documentId);
+      if (!document) return 'changed';
+      const contents: Bytes[] = [];
+      for (const file of document.files) {
+        const found = await openFile(productId, file);
+        if (found.status === 'failed') return found.problem;
+        contents.push(found.bytes);
+      }
+      return documentFile(product, document, contents, now());
+    },
+
     /** 開いているアカウントの、まだ送っていない分を書き出す */
-    exportOpened: (): ProductsFile => {
+    exportOpened: (): Exporting => {
       const { shelves = [], adopted = new Map<string, string>() } = opened ?? {};
-      const found = shelves.flatMap((shelf) =>
-        [...shelf.products().values()].flatMap((shown) => {
+      const items = shelves.flatMap((shelf) =>
+        [...shelf.products().values()].flatMap((shown): ExportItem[] => {
           const { id, pending } = shown;
           if (!pending) return [];
-          return {
-            ...{ id, revision: pending.revision, files: pending.files.length },
-            product: latestOf(shown)?.product ?? null,
-          };
+          const waiting = new Set(pending.files.map((file) => file.id));
+          return [
+            {
+              id,
+              product: latestOf(shown)?.product ?? null,
+              // 前から端末にあった分も、同じ中身を引き継いでいる
+              revisions: [pending.revision, adopted.get(id) ?? []].flat(),
+              includes: (file: ProductFile) => waiting.has(file.id),
+            },
+          ];
         }),
       );
-      const file = exportProducts(found, now());
-      // 前から端末にあった分も、写真が残っていれば、消すと失われる
-      const withPhotos = new Set(found.flatMap(({ id, files }) => (files > 0 ? [id] : [])));
-      const covered = [...adopted].flatMap(([id, revision]) =>
-        withPhotos.has(id) ? [] : [revision],
-      );
-      return { ...file, revisions: [...file.revisions, ...covered] };
+      return exportProducts(items, now(), (id, file) => documents.openHeld(id, file));
     },
 
     /** 残っている鍵で開いて、書き出す */
-    async exportLeft(accountId: string, vaults: readonly OpenedVault[]): Promise<ProductsFile> {
+    async exportLeft(accountId: string, vaults: readonly OpenedVault[]): Promise<Exporting> {
       const keys = new Map(
         await Promise.all(
           vaults.map(async (vault) => [vault.id, await recordVault(vault)] as const),
         ),
       );
       const left = (await store.unsent()).filter((unsent) => unsent.accountId === accountId);
-      const products = await Promise.all(
+      const shelves = new Map<string, FileShelf>();
+      const items = await Promise.all(
         left.map(async ({ id, vaultId, pending }) => {
           const vault = keys.get(vaultId);
-          const sealed = pending.next ?? pending.mine;
-          const opened = vault ? await openRecord(vault, id, sealed) : null;
+          const opened = vault ? await openRecord(vault, id, pending.next ?? pending.mine) : null;
+          const place = { accountId, vaultId };
+          const memory = createMemoryFiles();
+          shelves.set(id, createFileShelf(store, place, { memory, kept: () => true, now }));
+          const waiting = new Set(pending.files.map((file) => file.id));
           return {
-            ...{ id, revision: pending.revision, files: pending.files.length },
+            id,
             product: opened?.product ?? null,
+            revisions: [pending.revision],
+            includes: (file: ProductFile) => waiting.has(file.id),
           };
         }),
       );
-      return exportProducts(products, now());
+      return exportProducts(items, now(), async (id, file) => {
+        const bytes = await shelves
+          .get(id)
+          ?.open(file)
+          .catch(() => null);
+        return bytes && isViewable(file.type, bytes) ? bytes : null;
+      });
     },
 
     /** 本人が決めた。見せた送信待ちを、端末から消す */

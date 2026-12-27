@@ -35,13 +35,10 @@ export function Confirm({
   children?: ReactNode;
 }) {
   const [asking, setAsking] = useState(false);
-  const [busy, problem, run] = useAction();
   const trigger = useRef<HTMLButtonElement>(null);
-  const text = useRef<HTMLParagraphElement>(null);
   const opened = useRef(false);
   useEffect(() => {
-    if (asking) text.current?.focus();
-    else if (opened.current) trigger.current?.focus();
+    if (!asking && opened.current) trigger.current?.focus();
     opened.current = asking;
   }, [asking]);
   if (!asking) {
@@ -63,6 +60,37 @@ export function Confirm({
     );
   }
   return (
+    <Question
+      {...{ question, answer, disabled, action, children }}
+      {...(problemId && { problemId })}
+      {...(problemText && { problemText })}
+      onClose={() => {
+        setAsking(false);
+      }}
+    />
+  );
+}
+
+/** 確かめる文と、やめるか行うかのボタン */
+export function Question({
+  question,
+  answer,
+  disabled,
+  problemId,
+  problemText,
+  onClose,
+  action,
+  children,
+}: Pick<
+  Parameters<typeof Confirm>[0],
+  'question' | 'answer' | 'disabled' | 'problemId' | 'problemText' | 'action' | 'children'
+> & { onClose: () => void }) {
+  const [busy, problem, run] = useAction();
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    text.current?.focus();
+  }, []);
+  return (
     <div className="note stack">
       <p ref={text} tabIndex={-1}>
         {question}
@@ -75,7 +103,7 @@ export function Confirm({
           className="button"
           aria-disabled={busy}
           onClick={() => {
-            if (!busy) setAsking(false);
+            if (!busy) onClose();
           }}
         >
           やめる
