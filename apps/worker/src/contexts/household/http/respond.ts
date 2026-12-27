@@ -30,6 +30,8 @@ const REFUSALS = {
   'too-many-invites': [409, 'invite_limit_reached'],
   'household-full': [409, 'household_full'],
   'household-changed': [409, 'household_changed'],
+  'household-has-members': [409, 'household_has_members'],
+  'household-not-empty': [409, 'household_not_empty'],
   'daily-limit': [429, 'daily_limit_reached'],
 } as const satisfies Record<Refusal, readonly [number, ErrorResponse['error']]>;
 

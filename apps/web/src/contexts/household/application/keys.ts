@@ -12,6 +12,8 @@ import {
   notesKeyFromAccountKey,
   openExchangeKeyPair,
   openNotes,
+  openPreviousKey,
+  recordKeyFromVaultKey,
   sealNotes,
   sharedWrappingKeyFromAccountKey,
   toExchangePublicKey,
@@ -83,14 +85,20 @@ export async function openWithOwnKeys(
   found: StoredHousehold,
   before: HouseholdKeys | undefined,
 ): Promise<OpenedKeys> {
-  requireNoOlder(found, before);
-  if (found.notes.version < (before?.seen?.notes ?? 0)) throw new HouseholdError('key-went-back');
   const { accountId, exchange, notesKey } = own;
+  const checks = found.needsCheck && isMovedBack(found, before);
+  if (!checks || found.managerId !== accountId) requireNoOlder(found, before);
+  const seenNotes = before?.seen?.notes ?? 0;
+  // サーバーを前の時点に戻した後、まだ書き直していない控え
+  const isOldNotes = found.notes.version < seenNotes;
+  if (isOldNotes && found.versionFloor <= seenNotes) throw new HouseholdError('key-went-back');
   const { id, keyWrap } = found;
   const context = { vault: id, account: accountId, version: found.notes.version };
   const notes = await openNotes(notesKey, context, found.notes.content).catch(unverified);
-  const manager = notes.managers.at(-1);
-  if (!manager) throw new HouseholdError('unverified');
+  const noted = notes.managers.at(-1);
+  if (!noted) throw new HouseholdError('unverified');
+  // 古い控えより、この端末に覚えたオーナーを使う
+  const manager = isOldNotes && !checks && before ? before.manager : noted;
   requireSameOwner(found, manager);
   if (!keyWrap) throw new HouseholdError('key-missing');
   const vaultKey = await (keyWrap.kind === 'shared'
@@ -98,13 +106,31 @@ export async function openWithOwnKeys(
     : unwrapMember(accountId, found, keyWrap.wrap, manager, exchange));
   try {
     const seen = newerSeen(before?.seen, { notes: found.notes.version });
+    const members =
+      manager.account === accountId && !isOldNotes
+        ? (notes.members ?? []).map(({ account }) => account)
+        : before?.members;
     const keys = await withVaultKey(found, vaultKey, { before, exchange, manager });
-    return { keys: { ...keys, ...(seen && { seen }) }, vaultKey, notes };
+    return {
+      keys: { ...keys, ...(seen && { seen }), ...(members && { members }) },
+      vaultKey,
+      notes,
+    };
   } catch (error) {
     vaultKey.fill(0);
     throw error;
   }
 }
+
+/**
+ * サーバーを前の時点に戻したので、見たことのある版より前に戻っていてよい。次に書く版は、必ず
+ * `versionFloor` を超えるので、見たことのある版と、番号が重ならない
+ */
+export const isMovedBack = (
+  { versionFloor }: Pick<StoredHousehold, 'versionFloor'>,
+  before: HouseholdKeys | undefined,
+): boolean =>
+  versionFloor > Math.max(before?.vault?.keyVersion ?? 0, ...Object.values(before?.seen ?? {}));
 
 /**
  * オーナーから届いた包みを、この端末にある鍵だけで開く。聞かずに済む
@@ -118,7 +144,9 @@ export async function openOnDevice(
   if (before) {
     requireNoOlder(found, before);
     requireSameOwner(found, before.manager);
-    if (before.vault?.keyVersion === found.keyVersion) return before;
+    if (before.vault?.keyVersion === found.keyVersion) {
+      return withPrevious(found, before, before.vault);
+    }
   }
   const { keyWrap } = found;
   if (!keyWrap) throw new HouseholdError('key-missing');
@@ -132,6 +160,19 @@ export async function openOnDevice(
   }
 }
 
+/** 前に開けなかった前の版の鍵があれば、もう一度たどる */
+async function withPrevious(
+  found: StoredHousehold,
+  before: HouseholdKeys,
+  { id, keyVersion, key }: OpenedVault,
+): Promise<HouseholdKeys> {
+  const held = heldKeys(before.vault);
+  if (found.previousKeys.every(({ previousVersion }) => held.has(previousVersion))) return before;
+  const opened = await openPrevious(found, key, held);
+  if ([...opened.keys()].every((version) => held.has(version))) return before;
+  return { ...before, vault: vaultOf(id, new Map([...opened, ...held]), { keyVersion, key }) };
+}
+
 /** 包みがオーナーから届いたままか、控えの代が古い */
 export const needsRewrap = ({ keyWrap, notes, term }: StoredHousehold): boolean =>
   keyWrap?.kind === 'member' || notes.term < term;
@@ -143,7 +184,7 @@ export async function newRewrap(
   { vaultKey, notes }: OpenedKeys,
 ): Promise<Rewrap> {
   const { id: vault, keyVersion, term } = found;
-  const version = found.notes.version + 1;
+  const version = nextVersion(found, found.notes.version);
   return {
     keyVersion,
     keyWrap: await wrapSecret(wrappingKey, wrapContext(accountId, found), vaultKey),
@@ -154,10 +195,22 @@ export async function newRewrap(
   };
 }
 
+/** 次に書く版 */
+export const nextVersion = (
+  { versionFloor }: Pick<StoredHousehold, 'versionFloor'>,
+  version: number,
+): number => Math.max(version, versionFloor) + 1;
+
 export const wrapContext = (
   account: string,
   { id, keyVersion }: Pick<StoredHousehold, 'id' | 'keyVersion'>,
 ) => ({ account, target: id, version: keyVersion });
+
+export const isSameManager = (a: NotedManager, b: NotedManager): boolean =>
+  a.account === b.account &&
+  a.term === b.term &&
+  a.publicKey.length === b.publicKey.length &&
+  a.publicKey.every((byte, at) => byte === b.publicKey[at]);
 
 /** サーバーが前の版の鍵や、前のオーナーの代を配り直しても、戻らない */
 function requireNoOlder(found: StoredHousehold, before: HouseholdKeys | undefined): void {
@@ -193,7 +246,7 @@ async function unwrapMember(
 }
 
 async function withVaultKey(
-  { id, keyVersion }: StoredHousehold,
+  found: StoredHousehold,
   vaultKey: VaultKey,
   {
     before,
@@ -205,19 +258,74 @@ async function withVaultKey(
     readonly manager: NotedManager;
   },
 ): Promise<OpenedKeys['keys']> {
-  const held = before?.vault;
+  const { id, keyVersion } = found;
   const marks = {
     ...(before?.seenAt !== undefined && { seenAt: before.seenAt }),
     ...(before?.seen && { seen: before.seen }),
+    ...(before?.members && { members: before.members }),
   };
-  if (held?.keyVersion === keyVersion) return { id, vault: held, exchange, manager, ...marks };
-  const key = await importVaultKey(vaultKey);
-  // 前の版で暗号化した送信待ちが残っていることがあるので、前の鍵も持っておく
-  const previous = held
-    ? [{ keyVersion: held.keyVersion, key: held.key }, ...(held.previous ?? [])]
-    : [];
-  const vault = { id, keyVersion, key, ...(previous.length > 0 && { previous }) };
-  return { id, vault, exchange, manager, ...marks };
+  const held = heldKeys(before?.vault);
+  const key = held.get(keyVersion) ?? (await importVaultKey(vaultKey));
+  const keys = new Map([...(await openPrevious(found, key, held)), ...held, [keyVersion, key]]);
+  return { id, vault: vaultOf(id, keys, { keyVersion, key }), exchange, manager, ...marks };
+}
+
+/** 前の版の鍵も、いまの鍵も、版ごとに */
+const heldKeys = (vault: OpenedVault | null | undefined): Map<number, CryptoKey> =>
+  new Map(
+    vault
+      ? [...(vault.previous ?? []), vault].map((held) => [held.keyVersion, held.key] as const)
+      : [],
+  );
+
+/** いちばん新しい版の鍵で書き、ほかの版の記録も開ける保管庫。前の版の鍵は、送信待ちが残っているかもしれないので捨てない */
+export function vaultOf(
+  id: string,
+  keys: ReadonlyMap<number, CryptoKey>,
+  known: { readonly keyVersion: number; readonly key: CryptoKey },
+): OpenedVault {
+  const [newest = known, ...previous] = [...keys]
+    .map(([keyVersion, key]) => ({ keyVersion, key }))
+    .sort((a, b) => b.keyVersion - a.keyVersion);
+  return { id, ...newest, ...(previous.length > 0 && { previous }) };
+}
+
+/** その版の鍵で書くための保管庫。持っていなければ null */
+export function vaultAt(vault: OpenedVault, keyVersion: number): OpenedVault | null {
+  const key = heldKeys(vault).get(keyVersion);
+  return key ? { id: vault.id, keyVersion, key } : null;
+}
+
+/** 前の版の鍵を、新しいほうから順にたどって開く。開けないものがあれば、そこでやめ、その版の記録だけが読めない */
+async function openPrevious(
+  { id: vault, keyVersion, previousKeys }: StoredHousehold,
+  key: CryptoKey,
+  held: ReadonlyMap<number, CryptoKey>,
+): Promise<ReadonlyMap<number, CryptoKey>> {
+  const found = new Map<number, CryptoKey>();
+  let current = { keyVersion, key };
+  for (;;) {
+    const link = previousKeys.find((sealed) => sealed.keyVersion === current.keyVersion);
+    if (!link || link.previousVersion >= current.keyVersion) return found;
+    const { previousVersion } = link;
+    let next = held.get(previousVersion);
+    if (!next) {
+      const context = { vault, keyVersion: current.keyVersion, previousVersion };
+      try {
+        const secret = await openPreviousKey(
+          await recordKeyFromVaultKey(current.key),
+          context,
+          link.key,
+        );
+        next = await importVaultKey(secret);
+        secret.fill(0);
+      } catch {
+        return found;
+      }
+    }
+    found.set(previousVersion, next);
+    current = { keyVersion: previousVersion, key: next };
+  }
 }
 
 /** 開けなかったものを、そのまま使わない。サーバーに聞けなかっただけなら、その理由のまま */

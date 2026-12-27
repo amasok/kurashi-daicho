@@ -6,6 +6,7 @@ import {
   uncheckedItems,
 } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, OnDevice, Preferences, RefusedCode } from './ports.ts';
+import type { Leftover } from './leaving.ts';
 import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
@@ -62,6 +63,16 @@ export interface ProductEntry {
   readonly unsentFiles: readonly string[];
 }
 
+/** 共有の保管庫で、サーバーに聞いた、いまできること */
+export interface VaultAccess {
+  /** 受け取りも送りもしない */
+  readonly paused: boolean;
+  /** 足す・直す・消すができる */
+  readonly canChange: boolean;
+  /** 自分がオーナー */
+  readonly isOwned: boolean;
+}
+
 /** 登録するときに選ぶ保管庫 */
 export interface VaultChoice {
   readonly id: string;
@@ -101,6 +112,8 @@ export interface LibraryState extends Preferences {
   readonly unread: number;
   /** まだ送っていない変更の数。開けないものも数える */
   readonly unsent: number;
+  /** もう入っていない保管庫に残った、送っていない変更。`unsent` にも数える */
+  readonly leftovers: readonly Leftover[];
   /** いま送っている書類の、進み具合 */
   readonly progress: Progress | null;
   /** 最後に送ろうとしたときの失敗 */
@@ -131,6 +144,7 @@ export const CLOSED: LibraryState = {
   problem: null,
   unread: 0,
   unsent: 0,
+  leftovers: [],
   progress: null,
   sendProblem: null,
   lost: [],

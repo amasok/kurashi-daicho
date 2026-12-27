@@ -1,5 +1,5 @@
 import type { AuthKey, Bytes } from '@torisetsu/crypto';
-import type { MemberRole } from '@torisetsu/domain/household';
+import type { EndReason, HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
 import type { HouseholdKeys } from '../../vault/index.ts';
 
 export type HouseholdErrorCode =
@@ -36,6 +36,14 @@ export type HouseholdErrorCode =
   | 'key-missing'
   /** 見たことのある版より古い鍵や控えが届いた */
   | 'key-went-back'
+  /** 新しい鍵を渡してよいかを、控えで確かめられない人がいる */
+  | 'member-unverified'
+  /** ほかの人がいる間は、なくせない */
+  | 'has-members'
+  /** 「消したもの」のほかに、中身が残っている */
+  | 'not-empty'
+  /** 前に外れたときの、送っていない変更が残っている */
+  | 'unsettled'
   /** 貼った文字が、招待のリンクではない */
   | 'not-an-invite'
   | 'trouble';
@@ -48,6 +56,16 @@ export class HouseholdError extends Error {
     super(code);
     this.name = 'HouseholdError';
     this.code = code;
+  }
+}
+
+/** 残す人のうち、新しい鍵を渡せない人がいる */
+export class UnverifiedMembers extends HouseholdError {
+  readonly members: readonly string[];
+
+  constructor(members: readonly string[]) {
+    super('member-unverified');
+    this.members = members;
   }
 }
 
@@ -71,8 +89,8 @@ export interface StoredName extends Versioned {
 
 export interface StoredEvent {
   readonly id: string;
-  readonly kind: 'joined';
-  /** した人 */
+  readonly kind: HouseholdEventKind;
+  /** 参加した・抜けた・外された・権限が変わった人 */
   readonly accountId: string;
   readonly createdAt: number;
   readonly keyVersion: number;
@@ -106,6 +124,18 @@ export interface StoredHousehold {
   readonly name: StoredName;
   /** `member` はオーナーから届いたまま、`shared` は自分で包み直したもの。いまの版のものがなければ null */
   readonly keyWrap: { readonly kind: 'shared' | 'member'; readonly wrap: Bytes } | null;
+  /** 1 つ新しい版の鍵で暗号化した、前の版の鍵 */
+  readonly previousKeys: readonly PreviousKey[];
+  /** 抜けた人がいて、まだ鍵を入れ替えていない */
+  readonly needsNewKey: boolean;
+  /** サーバーを前の時点に戻した。オーナーが人を確かめ直すまで、ほかの人は開けない */
+  readonly needsCheck: boolean;
+  /** 次に書く版は、どれもこの数より大きくする */
+  readonly versionFloor: number;
+  /** 鍵を入れ替えるまでの間の、抜けた人。オーナーにだけ見える */
+  readonly left: readonly { readonly accountId: string; readonly name: StoredName }[];
+  /** オーナーのアカウントが切り離されていれば、その理由 */
+  readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
   /** `term` は、控えに書いた、いちばん新しいオーナーの代 */
   readonly notes: Versioned & { readonly term: number };
   readonly members: readonly {
@@ -117,6 +147,20 @@ export interface StoredHousehold {
   /** 記録の、いちばん新しい変更の番号。まだなければ 0 */
   readonly latestChange: number;
   readonly invites: readonly StoredInvite[];
+}
+
+export interface PreviousKey {
+  readonly keyVersion: number;
+  readonly previousVersion: number;
+  readonly key: Bytes;
+}
+
+/** もう入っていない保管庫 */
+export interface EndedHousehold {
+  readonly id: string;
+  readonly endedAt: number;
+  /** 知らない理由なら null */
+  readonly reason: EndReason | null;
 }
 
 export interface NewHousehold {
@@ -173,6 +217,32 @@ export interface Approval {
   readonly event: { readonly id: string; readonly content: Bytes };
 }
 
+export interface NewEvent {
+  readonly id: string;
+  readonly content: Bytes;
+}
+export interface KeyedEvent extends NewEvent {
+  readonly keyVersion: number;
+}
+
+/** 人を外し、保管庫の鍵を入れ替える */
+export interface Removal {
+  readonly keyVersion: number;
+  readonly nextKeyVersion: number;
+  readonly keyWrap: Bytes;
+  readonly previousKey: Bytes;
+  readonly name: Versioned;
+  readonly memberName: Versioned;
+  readonly notes: Versioned;
+  /** 残る人のすべて。自分は入れない */
+  readonly members: readonly {
+    readonly accountId: string;
+    readonly keyWrap: Bytes;
+    readonly memberName: Versioned;
+  }[];
+  readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
+}
+
 /** 包み直した鍵と、書き直した控え */
 export interface Rewrap {
   readonly keyVersion: number;
@@ -186,6 +256,7 @@ export interface HouseholdApi {
   list(): Promise<{
     readonly enabled: boolean;
     readonly households: readonly StoredHousehold[];
+    readonly ended: readonly EndedHousehold[];
   }>;
   /** @param since この日時か、それより後の知らせだけを返す */
   events(vaultId: string, since: number): Promise<readonly StoredEvent[]>;
@@ -200,6 +271,19 @@ export interface HouseholdApi {
   openInvite(lookup: Bytes): Promise<FoundInvite>;
   request(inviteId: string, request: NewRequest, authKey: AuthKey): Promise<void>;
   approve(vaultId: string, inviteId: string, approval: Approval, authKey: AuthKey): Promise<void>;
+  remove(vaultId: string, removal: Removal, authKey: AuthKey): Promise<void>;
+  /** @param event いまの版の鍵を開けなければ null。知らせは残らない */
+  leave(vaultId: string, event: KeyedEvent | null): Promise<void>;
+  /** @param authKey 「編集できる」に上げるときだけ渡す */
+  changeRole(
+    vaultId: string,
+    member: string,
+    event: KeyedEvent,
+    authKey: AuthKey | null,
+  ): Promise<void>;
+  rename(vaultId: string, name: StoredName): Promise<void>;
+  renameSelf(vaultId: string, name: StoredName): Promise<void>;
+  disband(vaultId: string, authKey: AuthKey): Promise<void>;
 }
 
 export interface HouseholdPorts {

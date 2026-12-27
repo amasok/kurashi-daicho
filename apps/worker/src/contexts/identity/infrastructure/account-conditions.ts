@@ -2,6 +2,8 @@ import { DETACHED_LIFETIME } from '@torisetsu/domain/identity';
 import { and, eq, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { accounts, devices, sessions } from './schema.ts';
 
+type DetachedBy = NonNullable<typeof accounts.$inferSelect.detachedBy>;
+
 /** 使えるアカウント。無効にしたもの、退会したもの、切り離して残す日数を過ぎたものは使えない */
 export function usable(now: number): SQL {
   return and(reachable(now), notWithdrawn()) as SQL;
@@ -65,6 +67,10 @@ export const sessionConditions = {
 export function accountAttached(accountId: SQL): SQL {
   return sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, isNull(accounts.disabledAt), isNull(accounts.detachedAt))})`;
 }
+
+/** ほかのコンテキストの文に入れる、アカウントを切り離した理由。切り離していなければ NULL */
+export const detachedByOf = (accountId: SQL): SQL<DetachedBy | null> =>
+  sql`(SELECT cut.detached_by FROM accounts AS cut WHERE cut.id = ${accountId})`;
 
 /** ほかのコンテキストの文に入れる、外していない端末と、無効にも切り離しにもなっていない持ち主 */
 export const LIVE_DEVICES = sql`SELECT owned.id AS device_id, owned.account_id FROM devices AS owned JOIN accounts AS owner ON owner.id = owned.account_id WHERE owned.removed_at IS NULL AND owner.disabled_at IS NULL AND owner.detached_at IS NULL`;

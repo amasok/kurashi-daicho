@@ -4,24 +4,85 @@ import {
   MAX_HOUSEHOLD_MEMBERS,
 } from '@torisetsu/domain/household';
 import { type ReactNode, useEffect } from 'react';
-import type { Household, HouseholdState, Invite, Member, Notice } from '../application/state.ts';
+import type { Households } from '../application/household.ts';
+import type {
+  Household,
+  HouseholdState,
+  Invite,
+  KeyState,
+  Member,
+  Notice,
+} from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
+  departedText,
   KEY_NOTES,
+  namesText,
+  noticeText,
+  ownerText,
   PERSONAL_NAME,
   ROLE_NAMES,
   timeText,
   UNKNOWN_NAME,
   vaultTitle,
+  viewOnlyText,
 } from './messages.ts';
-import { vaultPath } from './navigation.ts';
+import { memberPath, namesPath, rotatePath, vaultPath } from './navigation.ts';
 import { BackBar, ConfirmButton, Heading, Icon, ProblemText } from './parts.tsx';
 
-const DONE = {
-  create: '保管庫を作りました。「人を招く」から、ほかの人を招けます。',
-  approve: '参加を認めました。',
-};
+/** できたことの文 */
+function doneText({ kind, removed }: NonNullable<HouseholdState['done']>): string {
+  switch (kind) {
+    case 'create':
+      return '保管庫を作りました。「人を招く」から、ほかの人を招けます。';
+    case 'approve':
+      return '参加を認めました。';
+    case 'raise':
+      return 'できることを変えました。';
+    case 'rotate':
+      return removed.length > 0
+        ? `${namesText(removed)}を外しました。鍵も新しくしました。`
+        : '鍵を新しくしました。';
+    default:
+      return '';
+  }
+}
+
+/** 確かめられないのではなく、することがはっきりしているもの */
+const SETTLED: readonly KeyState[] = ['open', 'locked', 'check', 'checking'];
+
+/** 「○○さんが抜けました。」。印だけが付いていて、だれかが分からなければ空 */
+const leftText = ({ left }: Household): string =>
+  left.length > 0 ? `${namesText(left)}が抜けました。` : '';
+
+/** もう入っていない保管庫の知らせ。閉じるまで出す */
+export function DepartedBar({
+  households,
+  state: { departed },
+}: {
+  households: Households;
+  state: HouseholdState;
+}) {
+  return (
+    <div role="status">
+      {departed.length > 0 && (
+        <div className="connection">
+          <p>
+            {departed.map((departure) => (
+              <span key={departure.id} className="departed">
+                {departedText(departure)}
+              </span>
+            ))}
+          </p>
+          <button type="button" className="button" onClick={households.dismissDeparted}>
+            閉じる
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** 一覧などの上に出す、してほしいこと。いちばん先にしてほしい 1 つだけを出す */
 export function HouseholdBar({
@@ -36,15 +97,24 @@ export function HouseholdBar({
 }) {
   const households = typeof list === 'object' ? list.households : [];
   const locked = households.find(({ keys }) => keys === 'locked');
-  const doubted = households.find(({ keys }) => keys !== 'open');
+  const checked = households.find(({ keys }) => keys === 'check');
+  const waiting = households.find(({ keys }) => keys === 'checking');
+  const doubted = households.find(({ keys }) => !SETTLED.includes(keys));
+  const stale = households.find(({ role, needsNewKey }) => role === 'manager' && needsNewKey);
   const asked = households.find(({ invites }) => invites.some((it) => it.requestedAt !== null));
   // 鍵がおかしいままの保管庫があっても、期限のある申し込みを隠さない
-  const shown = locked ?? asked ?? doubted;
+  const shown = locked ?? checked ?? asked ?? stale ?? doubted ?? waiting;
   const text = locked
     ? '共有の保管庫の鍵を開くと、中のものが見えます'
-    : asked
-      ? `${vaultTitle(asked)}に、参加の申し込みがあります`
-      : doubted && `${vaultTitle(doubted)}の鍵を確かめられません`;
+    : checked
+      ? `${vaultTitle(checked)}の人を、確かめ直してください`
+      : asked
+        ? `${vaultTitle(asked)}に、参加の申し込みがあります`
+        : stale
+          ? `${leftText(stale)}鍵を入れ替えてください`
+          : doubted
+            ? `${vaultTitle(doubted)}の鍵を確かめられません`
+            : waiting && `${vaultTitle(waiting)}は、オーナーの確かめを待っています`;
   return (
     <div role="status">
       {!hidden && shown && (
@@ -98,19 +168,30 @@ export function MissingScreen({
 export function HouseholdScreen({
   household,
   canInvite,
+  unsent,
+  toUnsent,
+  onOpen,
   onInvite,
   children,
   ...props
 }: ScreenProps & {
   household: Household;
   canInvite: boolean;
+  /** この保管庫の、まだ送っていない変更の数 */
+  unsent: number;
+  /** まだ送っていない変更の画面へのリンク */
+  toUnsent: ReactNode;
+  /** この保管庫の、先の画面へ移る */
+  onOpen: (path: string) => void;
   onInvite: () => void;
   /** 入っているもの */
   children: ReactNode;
 }) {
   const { households, state, blocked, busy, onBack, onSubmit } = props;
   const { done, problem, notices } = state;
-  const { id, keys, members, invites, role } = household;
+  const { id, keys, members, invites, role, needsNewKey } = household;
+  const isOwner = role === 'manager';
+  const owner = ownerText(household);
   useEffect(() => {
     households.watch(id);
     return () => {
@@ -128,7 +209,7 @@ export function HouseholdScreen({
       <main className="column screen">
         <div role="status">
           {done?.household === id && done.kind !== 'join' && (
-            <p className="note">{DONE[done.kind]}</p>
+            <p className="note">{doneText(done)}</p>
           )}
         </div>
         {blocked && <p className="note">{blocked}</p>}
@@ -146,7 +227,38 @@ export function HouseholdScreen({
                 共有の保管庫を開く
               </button>
             )}
+            {keys === 'check' && (
+              <button
+                type="button"
+                className="button button-main"
+                onClick={() => {
+                  onOpen(rotatePath(id));
+                }}
+              >
+                人を確かめ直す
+              </button>
+            )}
           </div>
+        )}
+        {owner && <p className="note">{owner}</p>}
+        {keys === 'open' && role === 'view' && <p className="note">{viewOnlyText(household)}</p>}
+        {isOwner && needsNewKey && keys === 'open' && (
+          <section className="caution">
+            <p>
+              <strong>{leftText(household)}鍵を入れ替えてください。</strong>
+              <br />
+              入れ替えると、抜けた人は、これから入れるものを開けません。それまでも、いつもどおり使えます。
+            </p>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                onOpen(rotatePath(id));
+              }}
+            >
+              鍵を入れ替える
+            </button>
+          </section>
         )}
         {canInHousehold(role, 'approve') &&
           invites.map(
@@ -172,20 +284,37 @@ export function HouseholdScreen({
         {/* 鍵を開くまでは、名前が分からない */}
         {keys !== 'locked' && (
           <section>
-            <h2 className="subheading">見られる人</h2>
+            <div className="section-head">
+              <h2 className="subheading">見られる人</h2>
+              {keys === 'open' && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => {
+                    onOpen(namesPath(id));
+                  }}
+                >
+                  名前を変える
+                </button>
+              )}
+            </div>
             <ul className="rows">
               {members.map((member) => (
                 <li key={member.accountId}>
-                  <div>
-                    <strong>
-                      {member.name ?? UNKNOWN_NAME}
-                      {member.isSelf && '（あなた）'}
-                    </strong>
-                    <span>
-                      {ROLE_NAMES[member.role]}
-                      {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
-                    </span>
-                  </div>
+                  {isOwner && keys === 'open' && !member.isSelf ? (
+                    <button
+                      type="button"
+                      className="row-open"
+                      onClick={() => {
+                        onOpen(memberPath(id, member.accountId));
+                      }}
+                    >
+                      <MemberText member={member} members={members} />
+                      <Icon name="forward" size={20} />
+                    </button>
+                  ) : (
+                    <MemberText member={member} members={members} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -204,8 +333,103 @@ export function HouseholdScreen({
         )}
         {children}
         {notices?.household === id && <Notices households={households} notices={notices.found} />}
+        {isOwner ? (
+          <Disband
+            isAlone={members.length === 1}
+            disabled={busy || blocked !== null}
+            onDisband={submit({ kind: 'disband', household: id })}
+          />
+        ) : (
+          <Quit {...props} household={household} unsent={unsent} toUnsent={toUnsent} />
+        )}
       </main>
     </>
+  );
+}
+
+function MemberText({ member, members }: { member: Member; members: readonly Member[] }) {
+  return (
+    <div>
+      <strong>
+        {member.name ?? UNKNOWN_NAME}
+        {member.isSelf && '（あなた）'}
+      </strong>
+      <span>
+        {ROLE_NAMES[member.role]}
+        {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
+      </span>
+    </div>
+  );
+}
+
+/** 保管庫をなくす。オーナーは、ほかの人を外してからでないと、なくせない */
+function Disband({
+  isAlone,
+  disabled,
+  onDisband,
+}: {
+  isAlone: boolean;
+  disabled: boolean;
+  onDisband: () => void;
+}) {
+  return (
+    <section className="stack">
+      <h2 className="subheading">保管庫をなくす</h2>
+      <p className="text">
+        なくせるのは、ほかの人がいなくて、中身が空のときだけです。「消したもの」も一緒に消え、もう戻せません。
+      </p>
+      {isAlone && (
+        <ConfirmButton
+          label="保管庫をなくす"
+          name="保管庫をなくす"
+          question="保管庫と、「消したもの」を、完全に消します。元に戻せません。"
+          confirm="なくす"
+          disabled={disabled}
+          action={() => {
+            onDisband();
+            return Promise.resolve(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** 抜ける。送っていない変更は、抜けると送れないので、先に決めてもらう */
+function Quit({
+  households,
+  blocked,
+  onBack,
+  household: { id },
+  unsent,
+  toUnsent,
+}: ScreenProps & { household: Household; unsent: number; toUnsent: ReactNode }) {
+  return (
+    <section className="stack">
+      <h2 className="subheading">この保管庫から抜ける</h2>
+      <p className="text">
+        入れたものは保管庫に残ります。持っていくものは、先に移してください。抜けると、中のものは見えなくなります。
+      </p>
+      {unsent > 0 ? (
+        <p className="note">
+          この保管庫に、まだ送っていない変更が {unsent}{' '}
+          件あります。先に、送るか捨てるかを決めてください。{toUnsent}
+        </p>
+      ) : (
+        <ConfirmButton
+          label="抜ける"
+          name="この保管庫から抜ける"
+          question="抜けると、もう一度入るには、オーナーに招いてもらいます。"
+          confirm="抜ける"
+          disabled={blocked !== null}
+          action={async () => {
+            const problem = await households.quit(id);
+            if (!problem) onBack();
+            return problem;
+          }}
+        />
+      )}
+    </section>
   );
 }
 
@@ -268,13 +492,13 @@ function Notices({
     <section>
       <h2 className="subheading">知らせ</h2>
       <ul className="rows">
-        {notices.map(({ id, name, createdAt, isNew }) => (
-          <li key={id}>
+        {notices.map((notice) => (
+          <li key={notice.id}>
             <div>
-              <strong>{name ?? UNKNOWN_NAME}さんが参加しました</strong>
+              <strong>{noticeText(notice)}</strong>
               <span>
-                {timeText(createdAt)}
-                {isNew && '（新しい知らせ）'}
+                {timeText(notice.createdAt)}
+                {notice.isNew && '（新しい知らせ）'}
               </span>
             </div>
           </li>

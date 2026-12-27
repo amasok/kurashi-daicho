@@ -94,6 +94,8 @@ class Home {
       photos: noPhotos,
       pdf: noPdf,
       keepStorage: () => undefined,
+      vaultsEnded: () => undefined,
+      accessChanged: () => undefined,
       sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,
     });

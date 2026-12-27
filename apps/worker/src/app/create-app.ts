@@ -87,8 +87,11 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     return next();
   });
 
-  // 新しく作る・招く・参加するのだけを、スイッチで止める。入っている人は、切った後も見られる
+  // 新しく作る・招く・参加するのだけを、`HOUSEHOLD_ENABLED` で止める。入っている人は、切った後も見られる。
+  // `LIBRARY_ENABLED` を切ると、すべて止める。D1 を前の時点に戻した後、確かめ直しの印を付けるまでの間に、
+  // 戻った人へ鍵を渡さないため
   const wireHousehold = defineMiddleware<AppEnv>(async (c, next) => {
+    if (c.env.LIBRARY_ENABLED !== 'true') return c.notFound();
     c.set('household', householdDependencies(c.env, now));
     return next();
   });

@@ -1,9 +1,10 @@
-import { MEMBER_ROLES, type MemberRole } from '@torisetsu/domain/household';
+import type { MemberRole } from '@torisetsu/domain/household';
 import { useId, useState } from 'react';
 import type { Household } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { ROLE_NAMES, vaultTitle } from './messages.ts';
+import { vaultTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
+import { RoleChoice } from './people.tsx';
 import { qrCode } from './qr.ts';
 
 /** 招く前の案内 */
@@ -22,24 +23,7 @@ export function InviteScreen({
       <BackBar title={<Heading>人を招く</Heading>} onBack={onBack} />
       <main className="column screen">
         <p className="text">{vaultTitle(household)}に招くリンクを作ります。</p>
-        <fieldset className="role-choice">
-          <legend>できること</legend>
-          <div>
-            {MEMBER_ROLES.map((choice) => (
-              <label key={choice}>
-                <input
-                  type="radio"
-                  name="role"
-                  checked={role === choice}
-                  onChange={() => {
-                    setRole(choice);
-                  }}
-                />
-                {ROLE_NAMES[choice]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <RoleChoice role={role} onChange={setRole} />
         <p className="caution">これまでに入れたものも、すべて見えるようになります。</p>
         <ul className="points">
           <li>

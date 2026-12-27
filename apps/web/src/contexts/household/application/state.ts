@@ -1,4 +1,9 @@
-import type { HouseholdRole, MemberRole } from '@torisetsu/domain/household';
+import type {
+  EndReason,
+  HouseholdEventKind,
+  HouseholdRole,
+  MemberRole,
+} from '@torisetsu/domain/household';
 import type { HouseholdErrorCode } from './ports.ts';
 
 export interface Member {
@@ -8,6 +13,8 @@ export interface Member {
   readonly role: HouseholdRole;
   readonly isSelf: boolean;
   readonly joinedAt: number;
+  /** 確かめ直すときだけ。この端末の新しい控えには、もういない */
+  readonly wasRemoved: boolean;
 }
 
 /** 使える招待。オーナーにだけ見える */
@@ -22,8 +29,12 @@ export interface Invite {
 /** 知らせ */
 export interface Notice {
   readonly id: string;
-  /** 参加した人の名前。開けなければ null */
+  readonly kind: HouseholdEventKind;
+  /** 参加した・抜けた・外された・権限が変わった人の名前。開けなければ null */
   readonly name: string | null;
+  readonly isSelf: boolean;
+  /** 変わった後の、できること。開けなければ null */
+  readonly role: MemberRole | null;
   readonly createdAt: number;
   /** まだ見ていない */
   readonly isNew: boolean;
@@ -37,8 +48,18 @@ export interface Notice {
  * - `unverified`: 届いた鍵が、確かめたオーナーからのものではない
  * - `owner-changed`: サーバーの言うオーナーが、確かめたオーナーと違う
  * - `went-back`: 見たことのある版より古いものが届いた
+ * - `check`: サーバーを前の時点に戻したので、オーナーの自分が、人を確かめ直す
+ * - `checking`: オーナーが確かめ直すのを待っている
  */
-export type KeyState = 'open' | 'locked' | 'missing' | 'unverified' | 'owner-changed' | 'went-back';
+export type KeyState =
+  | 'open'
+  | 'locked'
+  | 'missing'
+  | 'unverified'
+  | 'owner-changed'
+  | 'went-back'
+  | 'check'
+  | 'checking';
 
 /** 1 つの共有の保管庫 */
 export interface Household {
@@ -50,6 +71,22 @@ export interface Household {
   readonly keys: KeyState;
   readonly members: readonly Member[];
   readonly invites: readonly Invite[];
+  /** 鍵を入れ替えるまでの間の、抜けた人の名前。開けなければ null。オーナーにだけ見える */
+  readonly left: readonly (string | null)[];
+  /** 抜けた人がいて、オーナーがまだ鍵を入れ替えていない */
+  readonly needsNewKey: boolean;
+  /** オーナーのアカウントが切り離されていれば、その理由 */
+  readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
+  /** サーバーの様子が戻っている。確かめ直しが済むまで、記録を受け取りも送りもしない */
+  readonly paused: boolean;
+}
+
+/** もう入っていないと分かった保管庫 */
+export interface Departure {
+  readonly id: string;
+  /** 前に開けていなければ null */
+  readonly name: string | null;
+  readonly reason: EndReason | null;
 }
 
 export interface HouseholdList {
@@ -78,7 +115,7 @@ export type Joining =
       readonly requested: boolean;
     };
 
-export type JobKind = 'create' | 'invite' | 'join' | 'approve';
+export type JobKind = 'create' | 'invite' | 'join' | 'approve' | 'rotate' | 'raise' | 'disband';
 
 /** 送った要求の行き先 */
 export interface Sending {
@@ -115,9 +152,16 @@ export interface HouseholdState {
   readonly problem: HouseholdErrorCode | null;
   /** 最後の操作でできたこと */
   readonly done: {
+    /** `raise` は、下げたときも同じ */
     readonly kind: Exclude<JobKind, 'invite'>;
     readonly household: string;
+    /** 外した人の名前。開けなければ null */
+    readonly removed: readonly (string | null)[];
   } | null;
+  /** 残すと決めたが、新しい鍵を渡してよいかを確かめられない人 */
+  readonly unverified: { readonly household: string; readonly members: readonly string[] } | null;
+  /** もう入っていないと分かり、まだ人に伝えていない保管庫 */
+  readonly departed: readonly Departure[];
 }
 
 export const CLOSED: HouseholdState = {
@@ -129,4 +173,6 @@ export const CLOSED: HouseholdState = {
   invite: null,
   problem: null,
   done: null,
+  unverified: null,
+  departed: [],
 };

@@ -1,6 +1,11 @@
 import type { Library } from '../application/library.ts';
 import type { LibraryErrorCode, RefusedCode } from '../application/ports.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import {
+  isDeleted,
+  type LibraryState,
+  type ProductEntry,
+  type WriteProblem,
+} from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { ExportFiles } from './export.tsx';
 import { ProductImage } from './jpeg.tsx';
@@ -89,6 +94,18 @@ export function WaitingNote({
           {step === 'gone' ? '登録し直す' : 'もう一度送る'}
         </button>
       )}
+      {step === 'refused' && waiting.reason === 'view-only' && !isDeleted(entry) && (
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            run(() => act(library.takeOut(id, seen)));
+          }}
+        >
+          自分だけの保管庫に入れる
+        </button>
+      )}
       {step === 'refused' && FILE_REASONS.includes(waiting.reason) && (
         <Confirm
           {...(waiting.reason === 'file-lost'
@@ -145,7 +162,8 @@ export function UnsentScreen({
 }: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'delivery'>) {
   const { Link } = navigation;
   const waiting = state.entries.filter((entry) => entry.waiting);
-  const unreadable = state.unsent - waiting.length;
+  const { leftovers } = state;
+  const unreadable = state.unsent - waiting.length - leftovers.length;
   return (
     <>
       <BackBar
@@ -166,6 +184,7 @@ export function UnsentScreen({
             {unreadable} 件は、この画面では読めません。アプリを新しくすると、読めることがあります。
           </p>
         )}
+        {leftovers.length > 0 && <Leftovers library={library} leftovers={leftovers} />}
         <ul className="items">
           {waiting.map((entry) => (
             <li key={entry.id}>
@@ -203,6 +222,10 @@ export function UnsentScreen({
                 answer="捨てる"
                 disabled={false}
                 action={async () => {
+                  for (const { id, seen } of leftovers) {
+                    const problem = await library.dropLeftover(id, seen);
+                    if (problem) return problem;
+                  }
                   for (const { id, waiting: found } of waiting) {
                     const problem = found && (await library.discard(id, found.seen));
                     if (problem) return problem;
@@ -215,6 +238,69 @@ export function UnsentScreen({
         )}
       </main>
     </>
+  );
+}
+
+/** もう入っていない保管庫に残った変更。送れないので、1 つずつ決めてもらう */
+function Leftovers({
+  library,
+  leftovers,
+}: {
+  library: Library;
+  leftovers: LibraryState['leftovers'];
+}) {
+  return (
+    <section className="stack">
+      <h2 className="subheading">もう入っていない保管庫の変更</h2>
+      <p className="note">
+        抜けたか、外れたか、なくなった保管庫のものなので、送れません。自分だけの保管庫に入れるか、捨てるかを選んでください。写真と
+        PDF は、この端末にあるものだけが入ります。
+      </p>
+      <ul className="leftovers">
+        {leftovers.map((leftover) => (
+          <LeftoverItem key={leftover.id} library={library} leftover={leftover} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function LeftoverItem({
+  library,
+  leftover: { id, product, seen },
+}: {
+  library: Library;
+  leftover: LibraryState['leftovers'][number];
+}) {
+  const [busy, problem, run] = useAction();
+  const title = product ? productTitle(product) : '読めない変更';
+  return (
+    <li className="stack">
+      <strong>{title}</strong>
+      <ProblemText problem={problem} />
+      {product && (
+        <button
+          type="button"
+          className="button"
+          aria-label={`${title} を自分だけの保管庫に入れる`}
+          aria-disabled={busy}
+          onClick={() => {
+            run(() => library.takeOut(id, seen));
+          }}
+        >
+          自分だけの保管庫に入れる
+        </button>
+      )}
+      <Confirm
+        label="捨てる"
+        name={`${title} の変更を捨てる`}
+        question="まだ送っていない変更を捨てますか。元に戻せません。"
+        answer="捨てる"
+        disabled={busy}
+        problemText={problemText}
+        action={() => library.dropLeftover(id, seen)}
+      />
+    </li>
   );
 }
 

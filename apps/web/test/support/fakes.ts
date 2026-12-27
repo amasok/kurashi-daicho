@@ -38,6 +38,7 @@ import {
   type HouseholdKeys,
   mergeKeys,
   openableVaults,
+  withoutEnded,
   type VaultKeyWrap,
 } from '../../src/contexts/vault/index.ts';
 
@@ -565,6 +566,19 @@ export class MemoryStore implements DeviceStore {
         const device = this[slot];
         if (device?.deviceId !== deviceId) continue;
         kept = mergeKeys(device.households ?? [], keys);
+        this[slot] = { ...device, households: kept };
+        return;
+      }
+    });
+    return kept;
+  }
+  async dropHouseholds(deviceId: string, ids: readonly string[]) {
+    let kept: readonly HouseholdKeys[] | null = null;
+    await this.#write(() => {
+      for (const slot of ['current', 'candidate'] as const) {
+        const device = this[slot];
+        if (device?.deviceId !== deviceId) continue;
+        kept = withoutEnded(device.households ?? [], ids);
         this[slot] = { ...device, households: kept };
         return;
       }

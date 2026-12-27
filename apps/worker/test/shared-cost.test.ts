@@ -6,17 +6,17 @@ import { deleteExpiredHouseholdRows } from '../src/contexts/household/infrastruc
 import { count } from './support/client.ts';
 import { meteredD1 } from './support/metered.ts';
 import { DAY } from './support/reset.ts';
-import { invitesOf, setUp, SHARED } from './support/household.ts';
+import { admit, invitesOf, setUp, SHARED } from './support/household.ts';
 
 async function metered(people: number) {
-  const { DB, written, read } = meteredD1(env.DB);
+  const { DB, written, read, mostValues } = meteredD1(env.DB);
   const { server, owner, guest, others } = await setUp(people, { DB });
   const rowsOf = async (action: () => Promise<Response>, status = 204) => {
     const before = written();
     expect((await action()).status).toBe(status);
     return written() - before;
   };
-  return { server, owner, guest, others, rowsOf, read, written };
+  return { server, owner, guest, others, rowsOf, read, written, mostValues };
 }
 
 it('作る・招く・申し込む・認める・包み直すの行は、数えた重さに収まる', async () => {
@@ -63,6 +63,63 @@ it('作る・招く・申し込む・認める・包み直すの行は、数え�
   expect(written() - before).toBe(3);
 });
 
+it('外す・抜ける・権限・名前・なくすの行は、参加のときに数えた分に収まる', async () => {
+  const { owner, guest, others, rowsOf, mostValues } = await metered(8);
+  await owner.create();
+  const people = [guest, ...others];
+  for (const person of people) {
+    // 操作の重さは、参加した人の分だけ数える
+    await admit(owner, person);
+  }
+  const lower = await owner.newRole(guest, 'view');
+  const lowered = await rowsOf(() => owner.sendRole(guest, lower));
+  const raise = await owner.newRole(guest, 'edit');
+  const raised = await rowsOf(() => owner.sendRole(guest, raise));
+  const home = await owner.newRename('household', '架空の家');
+  const renamed = await rowsOf(() => owner.sendRename('household', home));
+  const tag = await guest.newRename('household-member', '新しい名前');
+  const tagged = await rowsOf(() => guest.sendRename('household-member', tag));
+
+  const leaving = await guest.newLeave();
+  const left = await rowsOf(() => guest.leave(leaving));
+  const rotation = await owner.newRemoval();
+  const rotated = await rowsOf(() => owner.sendRemoval(rotation));
+  let rewrapped = 0;
+  for (const person of others) {
+    const rewrap = await person.newRewrap();
+    rewrapped += await rowsOf(() => person.rewrap(rewrap));
+  }
+  const [next, ...rest] = others;
+  if (!next) throw new Error('unexpected');
+  const removal = await owner.newRemoval(next);
+  const removed = await rowsOf(() => owner.sendRemoval(removal));
+  expect({ lowered, raised, renamed, tagged, left, rotated, rewrapped, removed }).toEqual({
+    lowered: 2,
+    raised: 3,
+    renamed: 2,
+    tagged: 2,
+    left: 6,
+    rotated: 25,
+    rewrapped: 18,
+    removed: 26,
+  });
+  // 認めるときに 60 行を数えてある。9 行は認める分、残りが、その人が出てから全員が包み直すまでの分
+  expect(left + rotated + rewrapped).toBeLessThanOrEqual(60 - 9);
+
+  expect([
+    await rowsOf(() => guest.leave(leaving)),
+    await rowsOf(() => owner.sendRemoval(removal)),
+    await rowsOf(() => owner.sendRename('household', home), 409),
+  ]).toEqual([0, 0, 0]);
+
+  await owner.remove(...rest);
+  const disbanded = await rowsOf(() => owner.disband());
+  // 保管庫と一緒に消える、鍵の包みと知らせの行も入る
+  expect(disbanded).toBeLessThan(40);
+  // D1 が 1 つの文に渡せるのは 100 個まで
+  expect(mostValues()).toBeLessThanOrEqual(100);
+});
+
 it('8 人の保管庫 20 個に入っている人が開いても、1 つの要求で、読む行は 1,000 行まで', async () => {
   const { owner, read } = await metered(2);
   await env.DB.batch(
@@ -73,7 +130,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
           "INSERT INTO vault_key_wraps SELECT 'shared', wraps.holder_id, ?, 1, wraps.wrap, 0 FROM vault_key_wraps AS wraps WHERE wraps.holder_kind = 'account' AND wraps.holder_id = ?",
         ).bind(id, owner.id),
         // 半分のオーナーになる
-        env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0)').bind(
+        env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL)').bind(
           id,
           index < 10 ? owner.id : null,
           NAME,
@@ -81,7 +138,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
         env.DB.prepare(
           `INSERT INTO household_members
            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 7)
-           SELECT ?1, CASE i WHEN 0 THEN ?2 ELSE printf('00000000-0000-4000-8000-%012d', i) END, ?3, 1, 1, ?3, 1, 1, i, NULL, 'edit' FROM n`,
+           SELECT ?1, CASE i WHEN 0 THEN ?2 ELSE printf('00000000-0000-4000-8000-%012d', i) END, ?3, 1, 1, ?3, 1, 1, i, NULL, 'edit', NULL FROM n`,
         ).bind(id, owner.id, NAME),
       ],
     ),

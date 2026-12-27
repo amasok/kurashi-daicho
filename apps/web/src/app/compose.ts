@@ -87,6 +87,8 @@ export function startApp(): {
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
     keepStorage,
+    vaultsEnded: (accountId, ids) => void identity.dropHouseholds(accountId, ids),
+    accessChanged: () => void households.refresh(),
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });

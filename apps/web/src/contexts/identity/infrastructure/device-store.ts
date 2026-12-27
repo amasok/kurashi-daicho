@@ -1,4 +1,4 @@
-import { mergeKeys, openableVaults } from '../../vault/index.ts';
+import { mergeKeys, openableVaults, withoutEnded } from '../../vault/index.ts';
 import {
   type DeviceStore,
   type LeftKeys,
@@ -77,6 +77,18 @@ export function deviceStore(): DeviceStore {
           const device = await read(devices, slot);
           if (device?.deviceId !== deviceId) continue;
           const households = mergeKeys(device.households ?? [], keys);
+          write(devices, slot, { ...device, households });
+          return households;
+        }
+        return null;
+      }),
+
+    dropHouseholds: (deviceId, ids) =>
+      transact('readwrite', async ({ devices }) => {
+        for (const slot of ['current', 'candidate'] as const) {
+          const device = await read(devices, slot);
+          if (device?.deviceId !== deviceId) continue;
+          const households = withoutEnded(device.households ?? [], ids);
           write(devices, slot, { ...device, households });
           return households;
         }

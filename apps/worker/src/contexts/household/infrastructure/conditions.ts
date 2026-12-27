@@ -85,6 +85,43 @@ export interface HouseholdAccess {
   readonly latestChange: (vaultId: SQL) => SQL<number>;
   /** 保管庫の記録の数 */
   readonly productsIn: (vaultId: SQL) => SQL<number>;
+  /** 前の版の鍵の並びの JSON */
+  readonly previousKeysOf: (vaultId: SQL) => SQL<string>;
+  /** アカウントを切り離した理由。切り離していなければ NULL */
+  readonly detachedByOf: (accountId: SQL) => SQL<'reset' | 'restore' | 'withdrawal' | null>;
+}
+
+/** 人が出るときに、ほかのコンテキストの表に書く文。household の文と 1 つの batch で流す */
+export interface DepartureAccess {
+  readonly rotateKey: (
+    d1: D1Database,
+    rotation: {
+      readonly vaultId: SQL;
+      readonly ownerId: string;
+      readonly keyVersion: number;
+      readonly nextKeyVersion: number;
+      readonly keyWrap: string;
+      readonly previousKey: string;
+      readonly members: string;
+      readonly createdAt: number;
+    },
+    when: SQL,
+  ) => {
+    readonly begin: BatchItem<'sqlite'>;
+    readonly begun: SQL;
+    readonly finish: readonly BatchItem<'sqlite'>[];
+  };
+  readonly removeHouseholdWraps: (
+    d1: D1Database,
+    holders: { accountIds: SQL; tokenIds: SQL; vaultId?: SQL },
+    when: SQL,
+  ) => BatchItem<'sqlite'>;
+  readonly tokensOf: (accountIds: SQL) => SQL;
+  /** 入れた人を替えて数え直す。`moves` の列は `vault_id`・`from_id`・`to_id` */
+  readonly moveOwnership: (d1: D1Database, moves: SQL) => BatchItem<'sqlite'>[];
+  readonly releaseRecords: (d1: D1Database, vaultIds: SQL) => BatchItem<'sqlite'>;
+  readonly deleteHouseholdVaults: (d1: D1Database, vaultIds: SQL) => BatchItem<'sqlite'>;
+  readonly hasLiveProducts: (vaultId: SQL) => SQL;
 }
 
 /** 1 回に返す知らせの数。新しいものから */
@@ -101,20 +138,31 @@ export const joinedBy = (accountId: string | SQL) =>
 export const ownedBy = (accountId: string | SQL) =>
   sql<number>`(SELECT count(*) FROM household_members AS owned JOIN households AS held ON held.vault_id = owned.vault_id AND held.manager_id = owned.account_id WHERE owned.account_id = ${accountId} AND owned.ended_at IS NULL)`;
 
-/** ほかのコンテキストの文に入れる、その共有の保管庫にいま入っている人かの条件。app/ が渡す */
-export const memberOf = (accountId: string | SQL, vaultId: SQL): SQL =>
+/** その共有の保管庫に、いま入っている人か。確かめ直しを待っていて、まだ開けない人も入る */
+export const joinedTo = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM household_members AS member WHERE member.vault_id = ${vaultId} AND member.account_id = ${accountId} AND member.ended_at IS NULL)`;
 
-/** ほかのコンテキストの文に入れる、その人がいま入っている共有の保管庫の ID を選ぶ問い合わせ */
-export const vaultsJoinedBy = (accountId: string | SQL): SQL =>
-  sql`SELECT joined.vault_id FROM household_members AS joined WHERE joined.account_id = ${accountId} AND joined.ended_at IS NULL`;
+/** D1 を前の時点に戻した後は、オーナーが確かめ直すまで、ほかの人には開かせない (docs/release.md) */
+const opened = (member: 'member' | 'joined') =>
+  sql.raw(
+    `${member}.ended_at IS NULL AND (host.check_due = 0 OR host.manager_id = ${member}.account_id)`,
+  );
 
-/** ほかのコンテキストの文に入れる、その共有の保管庫にいま入っている人の ID を選ぶ問い合わせ */
+/** ほかのコンテキストの文に入れる、その共有の保管庫をいま開ける人かの条件。app/ が渡す */
+export const memberOf = (accountId: string | SQL, vaultId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM household_members AS member JOIN households AS host ON host.vault_id = member.vault_id WHERE member.vault_id = ${vaultId} AND member.account_id = ${accountId} AND ${opened('member')})`;
+
+/** ほかのコンテキストの文に入れる、その人がいま開ける共有の保管庫の ID を選ぶ問い合わせ */
+export const vaultsJoinedBy = (accountId: string | SQL): SQL =>
+  sql`SELECT joined.vault_id FROM household_members AS joined JOIN households AS host ON host.vault_id = joined.vault_id WHERE joined.account_id = ${accountId} AND ${opened('joined')}`;
+
+/** ほかのコンテキストの文に入れる、その共有の保管庫をいま開ける人の ID を選ぶ問い合わせ */
 export const membersOf = (vaultId: SQL): SQL =>
-  sql`SELECT member.account_id FROM household_members AS member WHERE member.vault_id = ${vaultId} AND member.ended_at IS NULL`;
+  sql`SELECT member.account_id FROM household_members AS member JOIN households AS host ON host.vault_id = member.vault_id WHERE member.vault_id = ${vaultId} AND ${opened('member')}`;
 
 /**
  * その共有の保管庫で、その操作ができるか。入っていなければ NULL。
+ * 確かめ直しを待つ間は、オーナーのほかの人には、抜けることだけを許す。
  * できることの表は domain の 1 つだけにする
  */
 export function permitted(
@@ -123,7 +171,8 @@ export function permitted(
   action: Exclude<HouseholdAction, OwnedAction>,
 ): SQL {
   const can = (role: HouseholdRole) => sql.raw(canInHousehold(role, action) ? '1' : '0');
-  return sql`(SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL)`;
+  const waiting = action === 'leave' ? sql`` : sql` WHEN mine.check_due = 1 THEN 0`;
+  return sql`(SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')}${waiting} WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL)`;
 }
 
 /** ほかのコンテキストの文に入れる、その共有の保管庫に書ける人かの条件。app/ が渡す */
@@ -167,9 +216,9 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
 
 /**
  * 操作の重さ (docs/stage-5.md の「費用」)。1 につき 10 行まで。
- * 認めるには、その人が抜けるか外れるときに書く分も入れてある
+ * 認めるには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること
  */
-export const WEIGHTS = { create: 2, invite: 1, request: 1, approve: 6 } as const;
+export const WEIGHTS = { create: 2, invite: 1, request: 1, approve: 6, change: 1 } as const;
 
 /** UTC の日付 */
 export const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
@@ -207,10 +256,24 @@ export function toOutcome(decided: { readonly outcome: string | null } | undefin
   return (decided.outcome ?? 'done') as Outcome;
 }
 
-/** その保管庫にいる人か、前にいた人の、控えか名札の版。なければ 0 */
+/** 次に書く版の下限 */
+const floorOf = (vaultId: SQL) =>
+  sql<number>`coalesce((SELECT host.version_floor FROM households AS host WHERE host.vault_id = ${vaultId}), 0)`;
+
+/** 次に書く版は、これに 1 を足したもの */
+export const latestOf = (version: SQL, vaultId: SQL) =>
+  sql<number>`max(coalesce(${version}, 0), ${floorOf(vaultId)})`;
+
+/**
+ * その保管庫にいる人か、前にいた人の、控えか名札の版。なければ 0。版の下限のほうが大きければ、下限。
+ * 次に書く版は、これに 1 を足したもの
+ */
 export const versionBefore = (
   column: 'notes_version' | 'name_version',
   vaultId: SQL,
   accountId: SQL,
 ) =>
-  sql<number>`coalesce((SELECT ${sql.raw(`before.${column}`)} FROM household_members AS before WHERE before.vault_id = ${vaultId} AND before.account_id = ${accountId}), 0)`;
+  latestOf(
+    sql`(SELECT ${sql.raw(`before.${column}`)} FROM household_members AS before WHERE before.vault_id = ${vaultId} AND before.account_id = ${accountId})`,
+    vaultId,
+  );

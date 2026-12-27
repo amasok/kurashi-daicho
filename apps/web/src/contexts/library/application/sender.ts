@@ -48,6 +48,7 @@ const REFUSALS: readonly LibraryErrorCode[] = [
   'storage-full',
   'file-storage-full',
   'rejected',
+  'view-only',
 ];
 /** 同じファイルのままでは送れない。新しい ID と鍵で暗号化し直す */
 const RENEWALS: readonly LibraryErrorCode[] = ['file-missing', 'file-id-taken', 'files-missing'];
@@ -348,7 +349,7 @@ async function renewFiles(
   if (before.product && missing.length > 0) lost(documentsWith(before.product, missing));
 }
 
-const documentsWith = (
+export const documentsWith = (
   { nickname, name, documents }: Product,
   fileIds: readonly string[],
 ): LostDocument[] =>
