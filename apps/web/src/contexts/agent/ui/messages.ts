@@ -1,0 +1,45 @@
+import { MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import type { Connection } from '../../identity/index.ts';
+import type { AgentErrorCode } from '../application/ports.ts';
+
+/** 失敗の文。文字列や名前は入れない */
+export const PROBLEMS: Record<AgentErrorCode, string> = {
+  unreachable: 'つながりませんでした。電波を確かめて、もう一度押してください。',
+  'too-many-requests': '短い間に何度も試したので、少し止めています。1 分ほど待ってください。',
+  unauthenticated: 'ログインが切れています。もう一度ログインしてください。',
+  'too-many-agents': `つなげるのは ${String(MAX_AGENT_TOKENS)} つまでです。使わないものをやめてから、もう一度つないでください。`,
+  'daily-limit':
+    '今日は、つなげる数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'read-only': 'このアカウントは見ることだけができるので、つなげません。',
+  closed: 'いまは、新しくつなげません。',
+  rejected: 'つなげませんでした。画面を開き直して、もう一度試してください。',
+  trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
+};
+
+/** つなぐことも、やめることもできない理由。できるなら null */
+export const BLOCKED: Record<Connection, string | null> = {
+  online: null,
+  checking: 'つながりを確かめています。',
+  offline: 'オフラインなので、つなぐことも、やめることもできません。電波のある所で開いてください。',
+  trouble: 'いまはサーバーにつながらないので、つなぐことも、やめることもできません。',
+  'signed-out':
+    'ログインが切れているので、つなぐことも、やめることもできません。もう一度ログインしてください。',
+};
+
+function dateText(year: number, month: number, day: number): string {
+  const thisYear = year === new Date().getFullYear();
+  return `${thisYear ? '' : `${String(year)}年`}${String(month)}月${String(day)}日`;
+}
+
+/** 期限の日 (この端末の時計) */
+export function expiryText(time: number): string {
+  const date = new Date(time);
+  return dateText(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+
+/** @param day サーバーが残した日付 (YYYY-MM-DD) */
+export function lastUsedText(day: string | null): string {
+  if (day === null) return 'まだありません';
+  const [year = 0, month = 0, date = 0] = day.split('-').map(Number);
+  return dateText(year, month, date);
+}

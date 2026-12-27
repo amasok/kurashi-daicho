@@ -44,6 +44,13 @@ export function readLibrarySettings(env: Env): { generation: number; writesPerDa
   };
 }
 
+export function readAgentSettings(env: Env): { creatable: boolean; createsPerDay: number } {
+  return {
+    creatable: text(env.AGENT_ENABLED) === 'true',
+    createsPerDay: readLimit('AGENT_TOKEN_DAILY_LIMIT', env.AGENT_TOKEN_DAILY_LIMIT),
+  };
+}
+
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
 const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 20_000 } as const;
 

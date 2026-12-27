@@ -10,7 +10,7 @@ import {
   expireFiles,
 } from '../contexts/library/infrastructure/file-cleanup.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
-import { deleteOldAccounts } from './cleanup.ts';
+import { deleteOldAccounts, deleteOldTokens } from './cleanup.ts';
 import { createApp } from './create-app.ts';
 import { identityDependencies } from './dependencies.ts';
 import { logMailFailure, logUncountedFile, logUnhandledError } from './log.ts';
@@ -28,6 +28,7 @@ export default {
     const cleanUps: (() => Promise<void>)[] = [
       () => deleteExpiredRows(DB, now),
       () => deleteOldAccounts(DB, now),
+      () => deleteOldTokens(DB, now),
       () => deleteExpiredWrites(DB, now),
     ];
     // D1 を前の時点に戻す間は、スイッチを切って止める。R2 も呼ばない (docs/stage-3.md)

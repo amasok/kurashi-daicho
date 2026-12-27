@@ -1,4 +1,5 @@
 import { and, eq, exists, gt, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { ChallengeStore, SessionStore } from '../application/ports.ts';
@@ -8,7 +9,14 @@ import { keyChange, recordNotice } from './key-change.ts';
 import { cancelReset, resetPending, verifiedByEmail } from './reset-store.ts';
 import { accounts, challenges, devices, resets, sessions } from './schema.ts';
 
-export function sessionStore(d1: D1Database): SessionStore {
+/**
+ * @param endAgents 「ほかをすべてログアウト」と同じ batch で、エージェントを止める文。
+ * agent と vault の表に書くので、app/ が渡す
+ */
+export function sessionStore(
+  d1: D1Database,
+  endAgents: (accountId: string, now: number, when: SQL) => BatchItem<'sqlite'>[],
+): SessionStore {
   const db = drizzle(d1);
   return {
     async find(tokenHash, now) {
@@ -175,6 +183,7 @@ export function sessionStore(d1: D1Database): SessionStore {
           .where(
             and(eq(sessions.accountId, accountId), ne(sessions.tokenHash, tokenHash), recorded),
           ),
+        ...endAgents(accountId, change.now, recorded),
       ]);
       return noticed.length === 1;
     },

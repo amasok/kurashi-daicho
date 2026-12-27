@@ -10,10 +10,10 @@ if (!root) throw new Error('#root がありません');
 
 const updates = 'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker() : null;
 
-const { identity, library } = startApp();
+const { identity, library, agents } = startApp();
 
 createRoot(root).render(
   <StrictMode>
-    <App identity={identity} library={library} updates={updates} />
+    <App identity={identity} library={library} agents={agents} updates={updates} />
   </StrictMode>,
 );

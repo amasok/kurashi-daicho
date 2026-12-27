@@ -3,11 +3,12 @@ import { env } from 'cloudflare:workers';
 import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { describe, expect, it } from 'vitest';
+import * as agent from '../src/contexts/agent/infrastructure/schema.ts';
 import * as identity from '../src/contexts/identity/infrastructure/schema.ts';
 import * as library from '../src/contexts/library/infrastructure/schema.ts';
 import * as vault from '../src/contexts/vault/infrastructure/schema.ts';
 
-const tables = Object.values({ ...identity, ...library, ...vault }).filter((value) =>
+const tables = Object.values({ ...agent, ...identity, ...library, ...vault }).filter((value) =>
   is(value, SQLiteTable),
 );
 
@@ -101,6 +102,9 @@ describe('制約', () => {
     "INSERT INTO notices VALUES ('n', 'missing', 'passkey-added', 0, 1)",
     "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
+    "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
+    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 0, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
+    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 1, 2, 0, 0, 1, NULL, NULL, 0, 0, 0)",
   ])('%s は置けない', async (statement) => {
     await account();
     await expect(run(statement)).rejects.toThrow(/constraint/i);

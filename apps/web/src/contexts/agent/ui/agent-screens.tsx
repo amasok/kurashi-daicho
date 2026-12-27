@@ -1,0 +1,84 @@
+import type { Connection } from '../../identity/index.ts';
+import type { Agents, AgentsState } from '../application/agents.ts';
+import type { AgentInput } from '../application/sealed-token.ts';
+import { AgentsScreen } from './agents.tsx';
+import { ConnectingScreen, NewAgentScreen } from './connect.tsx';
+
+export const AGENTS_PATH = '/settings/agents';
+const NEW_AGENT_PATH = '/settings/agents/new';
+
+export const isAgentPath = (path: string): boolean =>
+  path === AGENTS_PATH || path === NEW_AGENT_PATH;
+
+/** 設定の「AI のエージェント」から先 */
+export function AgentScreens({
+  agents,
+  state,
+  path,
+  connection,
+  writable,
+  busy,
+  goTo,
+  onSubmit,
+}: {
+  agents: Agents;
+  state: AgentsState;
+  path: string;
+  connection: Connection;
+  writable: boolean;
+  /** 鍵を開く画面へ移っている */
+  busy: boolean;
+  goTo: (path: string, options?: { replace?: boolean }) => void;
+  onSubmit: (input: AgentInput) => void;
+}) {
+  const { connecting, list } = state;
+  if (connecting) {
+    return (
+      <ConnectingScreen
+        // 結果が分かったら、見出しから読み直してもらう
+        key={connecting.step}
+        agents={agents}
+        connecting={connecting}
+        endpoint={`${window.location.origin}/mcp`}
+        onDone={() => {
+          agents.finish();
+          void agents.refresh();
+          goTo(AGENTS_PATH, { replace: true });
+        }}
+      />
+    );
+  }
+  // 新しくつなげないと分かっているときは、一覧だけにする
+  if (path === NEW_AGENT_PATH && writable && !(typeof list === 'object' && !list.creatable)) {
+    return (
+      <NewAgentScreen
+        agents={agents}
+        state={state}
+        connection={connection}
+        busy={busy}
+        onBack={() => {
+          agents.discard();
+          goTo(AGENTS_PATH, { replace: true });
+        }}
+        onSubmit={(input) => {
+          agents.prepare(input);
+          onSubmit(input);
+        }}
+      />
+    );
+  }
+  return (
+    <AgentsScreen
+      agents={agents}
+      state={state}
+      connection={connection}
+      writable={writable}
+      onBack={() => {
+        goTo('/settings');
+      }}
+      onConnect={() => {
+        goTo(NEW_AGENT_PATH);
+      }}
+    />
+  );
+}

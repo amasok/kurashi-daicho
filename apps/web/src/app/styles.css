@@ -545,6 +545,86 @@ footer.version {
   line-height: 1.4;
 }
 
+/* AI のエージェント */
+
+.agents {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.agents > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.agents h2 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0 0 6px;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.agents li > :is(.button, .stack) {
+  margin-top: 10px;
+}
+
+.agents p:focus {
+  outline: none;
+}
+
+.button-stop {
+  color: var(--alarm);
+  border-color: var(--alarm);
+}
+
+.permissions {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.permissions legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.connect-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.field .copyable {
+  padding: 10px 14px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.caution {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  background: var(--marker);
+  border-radius: 8px;
+}
+
 /* ログインした後 */
 
 .home {

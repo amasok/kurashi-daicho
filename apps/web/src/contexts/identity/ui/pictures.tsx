@@ -40,6 +40,12 @@ const ICONS = {
     </>
   ),
   trash: <path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" />,
+  agent: (
+    <>
+      <path d="M5 6h14v10h-7l-4 4v-4H5z" />
+      <path d="M9 11h.01M15 11h.01" />
+    </>
+  ),
   offline: (
     <path d="M4 4l16 16M8 9a8 8 0 0 0-3 2M12 8a10 10 0 0 1 7 3M9 14a4 4 0 0 1 5 0M12 18h.01" />
   ),

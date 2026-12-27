@@ -1,0 +1,402 @@
+// エージェントをつなぐ流れ。トークンの文字列を、いつ見せ、いつ捨てるか
+import {
+  type AgentToken,
+  deriveAgentTokenLookup,
+  importVaultKey,
+  unwrapSecret,
+  wrappingKeyFromAgentToken,
+} from '@torisetsu/crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { followIdentity } from '../src/app/follow-identity.ts';
+import type { AgentErrorCode } from '../src/contexts/agent/application/ports.ts';
+import { parseAgentName } from '../src/contexts/agent/application/sealed-token.ts';
+import type { Agents } from '../src/contexts/agent/index.ts';
+import { fromBase64Url } from '../src/contexts/identity/infrastructure/base64-url.ts';
+import type { Identity } from '../src/contexts/identity/index.ts';
+import type { Library } from '../src/contexts/library/index.ts';
+import { FakeAgentServer } from './support/agents.ts';
+import { CODE, FakeBrowser } from './support/fakes.ts';
+
+const HANAKO = 'hanako@example.com';
+const TARO = 'taro@example.com';
+const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false };
+
+/** 製品のほうは、ここでは見ない */
+const noLibrary = {
+  open: () => undefined,
+  close: () => undefined,
+  sync: () => Promise.resolve(),
+  tidy: () => Promise.resolve(),
+} as unknown as Library;
+
+async function signUp(identity: Identity, email: string, remember = true): Promise<string> {
+  await identity.requestCode(email);
+  await identity.verifyCode(CODE);
+  const { view } = identity.state();
+  if (view.screen !== 'recovery-key') throw new Error(view.screen);
+  await identity.recoveryKeySaved();
+  await identity.register(view.text.slice(-4), remember);
+  return view.text;
+}
+
+async function setUp(remember = true) {
+  const browser = new FakeBrowser();
+  const server = new FakeAgentServer(browser.server);
+  const open = async () => {
+    const identity = browser.tab((...given) => agents.connect(...given));
+    const agents: Agents = server.agents(identity);
+    followIdentity(identity, noLibrary, agents);
+    await identity.start();
+    return { identity, agents };
+  };
+  const tab = await open();
+  const recoveryKey = await signUp(tab.identity, HANAKO, remember);
+  return { browser, server, open, recoveryKey, ...tab };
+}
+
+/** 画面と同じ順に、名前を入れてから鍵を開く */
+async function connect(identity: Identity, agents: Agents, recoveryKey: string, agent = INPUT) {
+  agents.prepare(agent);
+  await identity.keys.start({ kind: 'connect-agent', agent });
+  await identity.keys.open({ recoveryKey });
+}
+
+const screenOf = (identity: Identity) => identity.state().view.screen;
+const zeros = (values: readonly Uint8Array[]) =>
+  values.every((value) => value.every((byte) => byte === 0));
+
+function madeText(agents: Agents): string {
+  const { connecting } = agents.state();
+  if (connecting?.step !== 'made') throw new Error(connecting?.step ?? 'none');
+  return connecting.text;
+}
+
+describe('つなぐ', () => {
+  it('文字列を見せ、その文字列だけで保管庫の鍵を開ける。送るものに、文字列も名前も入れない', async () => {
+    const { identity, agents, server, browser, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    expect(screenOf(identity)).toBe('open');
+    const text = madeText(agents);
+    const token = fromBase64Url(text.slice(4)) as AgentToken;
+    const [request] = server.requests;
+    if (!request) throw new Error('unexpected');
+    expect(request.lookup).toEqual(await deriveAgentTokenLookup(token));
+    const accountId = [...browser.server.accounts.values()][0]?.id ?? '';
+    const vaultKey = await unwrapSecret(
+      await wrappingKeyFromAgentToken(token),
+      { account: accountId, target: request.vaultId, version: request.keyVersion },
+      request.keyWrap,
+    );
+    await expect(importVaultKey(vaultKey)).resolves.toBeDefined();
+    const hex = (bytes: Uint8Array) =>
+      Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    for (const value of Object.values(request)) {
+      const sent = value instanceof Uint8Array ? hex(value) : String(value);
+      expect(sent).not.toContain(hex(token));
+      expect(sent).not.toContain(hex(new TextEncoder().encode(INPUT.name)));
+      expect(sent).not.toContain(INPUT.name);
+    }
+    // 使い終わった証しは消す
+    expect(zeros(server.authKeys)).toBe(true);
+
+    await agents.refresh();
+    expect(agents.state().list).toMatchObject({
+      creatable: true,
+      agents: [{ name: INPUT.name, canAdd: true, canDelete: false }],
+    });
+    agents.finish();
+    expect(JSON.stringify(agents.state())).not.toContain(text);
+    expect(agents.draft()).toBeNull();
+  });
+
+  it.each(['unreachable', 'trouble'] as const)(
+    '応答が %s なら、文字列を見せずに持ち、同じものを送り直す。作られるのは 1 つだけ',
+    async (code) => {
+      const { identity, agents, server, recoveryKey } = await setUp();
+      server.lose('create', code);
+      await connect(identity, agents, recoveryKey);
+      expect(agents.state().connecting).toEqual({
+        step: 'unknown',
+        name: INPUT.name,
+        busy: false,
+        problem: code,
+      });
+      server.fail('create');
+      await agents.retry();
+      expect(agents.state().connecting?.step).toBe('unknown');
+      await agents.retry();
+      expect(madeText(agents)).toMatch(/^trs_/);
+      expect(server.tokens.size).toBe(1);
+      expect(server.requests).toHaveLength(3);
+      expect(server.requests[1]).toEqual(server.requests[0]);
+      expect(server.requests[2]).toEqual(server.requests[0]);
+      expect(zeros(server.authKeys)).toBe(true);
+    },
+  );
+
+  it.each([
+    'too-many-requests',
+    'unauthenticated',
+    'closed',
+    'read-only',
+    'trouble',
+  ] satisfies AgentErrorCode[])(
+    '結果が分からないうちに %s と断られても、文字列を捨てない',
+    async (code) => {
+      const { identity, agents, server, recoveryKey } = await setUp();
+      server.lose('create');
+      await connect(identity, agents, recoveryKey);
+      server.fail('create', code);
+      await agents.retry();
+      expect(agents.state().connecting).toMatchObject({ step: 'unknown', problem: code });
+      await agents.retry();
+      madeText(agents);
+      expect(server.tokens.size).toBe(1);
+    },
+  );
+
+  it.each([
+    'too-many-agents',
+    'daily-limit',
+    'read-only',
+    'rejected',
+    'closed',
+  ] satisfies AgentErrorCode[])(
+    '%s と断られたら、理由を伝え、入れたものは残し、鍵は消す',
+    async (code) => {
+      const { identity, agents, server, recoveryKey } = await setUp();
+      server.fail('create', code);
+      await connect(identity, agents, recoveryKey);
+      expect(screenOf(identity)).toBe('open');
+      expect(agents.state()).toMatchObject({ connecting: null, problem: code });
+      expect(agents.draft()).toEqual(INPUT);
+      expect(zeros(server.authKeys)).toBe(true);
+      await connect(identity, agents, recoveryKey);
+      madeText(agents);
+    },
+  );
+
+  it('鍵を開けなければ、何も送らない。やめて戻ると、入れたものが残っている', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    agents.prepare(INPUT);
+    await identity.keys.start({ kind: 'connect-agent', agent: INPUT });
+    await identity.keys.open({ recoveryKey: `${recoveryKey.slice(0, -1)}?` });
+    expect(identity.state()).toMatchObject({
+      view: { screen: 'key-unlock' },
+      problem: 'recovery-key-typo',
+    });
+    await identity.keys.leave();
+    expect([server.requests.length, screenOf(identity)]).toEqual([0, 'open']);
+    expect(agents.draft()).toEqual(INPUT);
+  });
+
+  it('確かめずにやめたら、文字列と鍵を捨て、名前だけを伝える', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    server.lose('create');
+    await connect(identity, agents, recoveryKey);
+    agents.finish();
+    expect(agents.state()).toMatchObject({ connecting: null, abandoned: INPUT.name });
+    expect(zeros(server.authKeys)).toBe(true);
+    await agents.retry();
+    expect(server.requests).toHaveLength(1);
+  });
+});
+
+describe('ログアウトと重なる', () => {
+  it('ログアウトすると、見せている文字列も、一覧も消える', async () => {
+    const { identity, agents, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    await agents.refresh();
+    madeText(agents);
+    await identity.signOut();
+    expect(agents.state()).toEqual({
+      list: 'loading',
+      connecting: null,
+      problem: null,
+      abandoned: null,
+    });
+  });
+
+  it('送っている間にほかのタブでログアウトしたら、文字列を出さず、鍵を消す', async () => {
+    const { identity, agents, server, open, recoveryKey } = await setUp();
+    const other = await open();
+    agents.prepare(INPUT);
+    const release = server.hold();
+    await identity.keys.start({ kind: 'connect-agent', agent: INPUT });
+    const opening = identity.keys.open({ recoveryKey });
+    await vi.waitFor(() => {
+      expect(server.requests).toHaveLength(1);
+    });
+    const leaving = other.identity.signOut();
+    release();
+    await Promise.all([opening, leaving]);
+    expect(agents.state().connecting).toBeNull();
+    expect(zeros(server.authKeys)).toBe(true);
+  });
+
+  it('切れたログインを同じ人が続けたら、結果の分からないものを続けられる。別の人なら捨てる', async () => {
+    const { identity, agents, browser, server, recoveryKey } = await setUp();
+    server.lose('create');
+    await connect(identity, agents, recoveryKey);
+    browser.server.session = null;
+    await agents.retry();
+    expect(agents.state().connecting).toMatchObject({ problem: 'unauthenticated' });
+    await browser.idle();
+    identity.signIn();
+    expect(screenOf(identity)).toBe('entry');
+    browser.time += 60 * 60_000;
+    await identity.requestCode(HANAKO);
+    await identity.verifyCode(CODE);
+    expect(screenOf(identity)).toBe('open');
+    await agents.retry();
+    madeText(agents);
+
+    identity.signIn();
+    await signUp(identity, TARO);
+    expect(agents.state().connecting).toBeNull();
+  });
+});
+
+describe('返事を待つ間と、開き直し', () => {
+  it('はじめて送って返事を待つ間も、つないでいる途中だと分かり、やめたことにできない', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    const release = server.hold();
+    const connecting = connect(identity, agents, recoveryKey);
+    await vi.waitFor(() => {
+      expect(server.requests).toHaveLength(1);
+    });
+    expect(agents.state().connecting).toEqual({ step: 'sending', name: INPUT.name });
+    agents.finish();
+    expect(agents.state().connecting?.step).toBe('sending');
+    release();
+    await connecting;
+    madeText(agents);
+  });
+
+  it.each([
+    [HANAKO, 'unknown'],
+    [TARO, undefined],
+  ])('覚えない端末で %s が鍵を開き直すと、作りかけは %s になる', async (email, step) => {
+    const { identity, agents, browser, server, recoveryKey } = await setUp(false);
+    server.lose('create');
+    await connect(identity, agents, recoveryKey);
+    browser.server.session = null;
+    await agents.retry();
+    await browser.idle();
+    identity.signIn();
+    browser.time += 60 * 60_000;
+    if (email === TARO) {
+      await signUp(identity, TARO);
+    } else {
+      await identity.requestCode(email);
+      await identity.verifyCode(CODE);
+      expect(screenOf(identity)).toBe('unlock');
+      await identity.unlockWithRecoveryKey(recoveryKey, false);
+    }
+    expect(screenOf(identity)).toBe('open');
+    expect(agents.state().connecting?.step).toBe(step);
+    if (step) {
+      await agents.retry();
+      madeText(agents);
+      expect(server.tokens.size).toBe(1);
+    } else {
+      expect(zeros(server.authKeys)).toBe(true);
+    }
+  });
+
+  it('待つ間に同じ人のまま確かめ直しても、一覧と停止の結果を捨てない', async () => {
+    const { identity, agents, server, browser, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    const { view } = identity.state();
+    if (view.screen !== 'open') throw new Error(view.screen);
+    const { accountId, vaults } = view.account;
+    // 端末の保存先は、読むたびに新しい並びを返す
+    const again = () => {
+      agents.open(accountId, [...vaults]);
+    };
+    const listing = agents.refresh();
+    again();
+    await listing;
+    expect(agents.state().list).toMatchObject({ agents: [{ name: INPUT.name }] });
+    const [id = ''] = server.tokens.keys();
+    const stopping = agents.stop(id);
+    again();
+    await stopping;
+    expect(agents.state().list).toMatchObject({ agents: [] });
+    await browser.idle();
+  });
+});
+
+describe('一覧と停止', () => {
+  it('ほかのタブで別の人が入っていたら、その人の分を見せない', async () => {
+    const { identity, agents, browser, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    const { session } = browser.server;
+    if (session?.state !== 'open') throw new Error('unexpected');
+    browser.server.session = { ...session, accountId: crypto.randomUUID() };
+    await agents.refresh();
+    expect(agents.state().list).toBe('failed');
+    await expect(agents.stop('x')).resolves.toBe('unauthenticated');
+  });
+
+  it('止めると一覧から消える。届かなければ残して伝え、もうなければ済んだことにする', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    await agents.refresh();
+    const [id = ''] = server.tokens.keys();
+    const shown = () => {
+      const { list } = agents.state();
+      return typeof list === 'object' ? list.agents.map((agent) => agent.id) : list;
+    };
+    server.fail('stop');
+    await expect(agents.stop(id)).resolves.toBe('unreachable');
+    expect(shown()).toEqual([id]);
+    server.lose('stop');
+    await expect(agents.stop(id)).resolves.toBe('unreachable');
+    await expect(agents.stop(id)).resolves.toBeNull();
+    expect(shown()).toEqual([]);
+  });
+
+  it('止める前に聞いた一覧が後から届いても、止めたものを戻さない', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    await agents.refresh();
+    const [id = ''] = server.tokens.keys();
+    const before = agents.refresh();
+    await agents.stop(id);
+    await before;
+    expect(agents.state().list).toMatchObject({ agents: [] });
+  });
+
+  it('名前を開けないものも並べ、止められる', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    await connect(identity, agents, recoveryKey);
+    const [token] = server.tokens.values();
+    if (!token) throw new Error('unexpected');
+    server.tokens.set(token.id, { ...token, keyVersion: 2 });
+    await agents.refresh();
+    expect(agents.state().list).toMatchObject({ agents: [{ id: token.id, name: null }] });
+    await expect(agents.stop(token.id)).resolves.toBeNull();
+  });
+
+  it('聞き直せなくても、前に聞いたものを出し続ける', async () => {
+    const { agents, server } = await setUp();
+    server.fail('list');
+    await agents.refresh();
+    expect(agents.state().list).toBe('failed');
+    await agents.refresh();
+    server.fail('list');
+    await agents.refresh();
+    expect(agents.state().list).toEqual({ creatable: true, agents: [] });
+  });
+});
+
+it.each([
+  ['  お手伝い ', 'お手伝い'],
+  ['あ'.repeat(40), 'あ'.repeat(40)],
+  ['あ'.repeat(41), null],
+  [' 　', null],
+  ['\ud800', null],
+])('名前 %j は %j になる', (input, expected) => {
+  expect(parseAgentName(input)).toBe(expected);
+});

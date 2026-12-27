@@ -1,4 +1,6 @@
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
+import type { Agents } from '../contexts/agent/index.ts';
+import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
 import type {
   AccountStanding,
   Connection,
@@ -16,6 +18,7 @@ import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
+import { StillConnectedNote } from './still-connected.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
 
 const NAVIGATION = { Link, goTo, goBack };
@@ -30,17 +33,29 @@ const TABS = [
 export function Home({
   identity,
   library,
+  agents,
   view,
   state,
 }: {
   identity: Identity;
   library: Library;
+  agents: Agents;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
 }) {
   const path = usePath();
   const products = useSyncExternalStore(library.subscribe, library.state);
+  const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const online = view.connection === 'online';
+  // 切れたログインを続けたとき、結果の分からないトークンの画面に戻す
+  useEffect(() => {
+    if (agents.state().connecting) goTo(AGENTS_PATH, { replace: true });
+  }, [agents]);
+  const needsAgents = path === '/settings' || isAgentPath(path);
+  useEffect(() => {
+    if (online && needsAgents) void agents.refresh();
+    // 開いたままの画面に戻ってきたときも、聞き直す
+  }, [agents, online, needsAgents, state.checks]);
   const asked = useRemote(
     identity.keys.standing,
     online,
@@ -58,7 +73,6 @@ export function Home({
         : view.connection === 'signed-out'
           ? 'login'
           : 'connect';
-  useLeaveWarning(!products.kept && products.unsent > 0);
   const bars = (
     <>
       <ConnectionBar
@@ -88,6 +102,7 @@ export function Home({
               key={view.account.accountId}
               identity={identity}
               library={library}
+              agents={agentsState}
               view={view}
               state={state}
               products={products}
@@ -105,8 +120,27 @@ export function Home({
               deviceId={view.account.deviceId}
               online={online}
               standing={standing}
+              afterKeyChange={
+                <StillConnectedNote identity={identity} agents={agents} online={online} />
+              }
               onBack={() => {
                 goTo('/settings');
+              }}
+            />
+          </>
+        ) : isAgentPath(path) ? (
+          <>
+            {bars}
+            <AgentScreens
+              agents={agents}
+              state={agentsState}
+              path={path}
+              connection={view.connection}
+              writable={delivery !== 'never'}
+              busy={state.busy}
+              goTo={goTo}
+              onSubmit={(agent) => {
+                void identity.keys.start({ kind: 'connect-agent', agent });
               }}
             />
           </>
@@ -191,20 +225,6 @@ function LostBar({ library, lost }: { library: Library; lost: LibraryState['lost
       )}
     </div>
   );
-}
-
-/** 端末に残していない変更があるときに画面を閉じようとしたら、ブラウザに確かめてもらう */
-function useLeaveWarning(needed: boolean): void {
-  useEffect(() => {
-    if (!needed) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-    };
-  }, [needed]);
 }
 
 const CONNECTIONS: Record<Connection, ReactNode> = {

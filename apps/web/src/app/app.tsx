@@ -1,9 +1,12 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import type { Agents } from '../contexts/agent/index.ts';
 import type { Identity } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
 import { isForm } from '../contexts/library/ui/navigation.ts';
 import { Cover } from './cover.tsx';
+import { StillConnectedNote } from './still-connected.tsx';
+import { useLeaveWarning } from './use-leave-warning.ts';
 import { Home } from './home.tsx';
 import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
 import type { Updates } from './service-worker.ts';
@@ -15,10 +18,12 @@ const noUpdate = () => false;
 export function App({
   identity,
   library,
+  agents,
   updates,
 }: {
   identity: Identity;
   library: Library;
+  agents: Agents;
   updates: Updates | null;
 }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
@@ -28,11 +33,17 @@ export function App({
   );
   const { view } = state;
   const products = useSyncExternalStore(library.subscribe, library.state);
+  const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
   const path = usePath();
   // 読み直すと、入力した内容や、端末に残していない変更が消える
   const entering =
-    view.screen === 'open' && (isForm(path) || (!products.kept && products.unsent > 0));
+    agentsState.connecting !== null ||
+    (view.screen === 'open' && (isForm(path) || (!products.kept && products.unsent > 0)));
+  useLeaveWarning(
+    agentsState.connecting !== null ||
+      (view.screen === 'open' && !products.kept && products.unsent > 0),
+  );
   useEffect(() => {
     // 次にログインしたときは、一覧から始める
     if (view.screen === 'entry') goTo('/', { replace: true });
@@ -45,6 +56,7 @@ export function App({
           key={view.account.accountId}
           identity={identity}
           library={library}
+          agents={agents}
           view={view}
           state={state}
         />
@@ -63,7 +75,14 @@ export function App({
           onDone={recheck}
         />
       ) : (
-        !checking && <IdentityScreens identity={identity} state={state} unsent={count} />
+        !checking && (
+          <IdentityScreens
+            identity={identity}
+            state={state}
+            unsent={count}
+            afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
+          />
+        )
       )}
       <div role="status">
         {updateReady && !state.drafting && !entering && (

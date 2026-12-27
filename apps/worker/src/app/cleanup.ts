@@ -1,7 +1,11 @@
 import { drizzle } from 'drizzle-orm/d1';
+import { deleteEndedTokens } from '../contexts/agent/infrastructure/token-store.ts';
 import { deleteDetachedAccounts } from '../contexts/identity/infrastructure/cleanup.ts';
 import { deleteUsage } from '../contexts/library/infrastructure/cleanup.ts';
-import { deletePersonalVaults } from '../contexts/vault/infrastructure/vault-store.ts';
+import {
+  deletePersonalVaults,
+  removeAgentWraps,
+} from '../contexts/vault/infrastructure/vault-store.ts';
 
 /**
  * 切り離して 30 日たったアカウントを、保管庫と記録ごと消す。どれかだけが残ったり、
@@ -14,4 +18,10 @@ export async function deleteOldAccounts(d1: D1Database, now: number): Promise<vo
     deletePersonalVaults(d1, accountIds),
     remove,
   ]);
+}
+
+/** 止めたトークンと期限の切れたトークンを、鍵の包みと一緒に消す */
+export async function deleteOldTokens(d1: D1Database, now: number): Promise<void> {
+  const { ended, remove } = deleteEndedTokens(d1, now);
+  await drizzle(d1).batch([removeAgentWraps(d1, ended), remove]);
 }

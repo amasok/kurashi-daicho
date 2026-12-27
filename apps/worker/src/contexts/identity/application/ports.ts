@@ -198,7 +198,7 @@ export interface SessionStore {
   ): Promise<Notice[] | undefined>;
   /** 同じ端末のセッションも、まとめて消す */
   end(tokenHash: string): Promise<void>;
-  /** 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消す */
+  /** 同じアカウントの、いまのセッション以外をすべて消す。鍵待ちのものも消し、エージェントもすべて止める */
   endOthers(change: KeyChange): Promise<boolean>;
 }
 
@@ -307,6 +307,7 @@ export const NOTICE_KINDS = [
   'reset-cancelled',
   'account-reset',
   'account-restored',
+  'agent-connected',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 

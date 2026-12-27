@@ -1,0 +1,194 @@
+import { AGENT_TOKEN_LIFETIME, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
+import type { KeyChange, OpenSession } from '../../identity/index.ts';
+import type { AgentTokenStore, CreateRefusal } from '../application/ports.ts';
+import { agentTokens } from './schema.ts';
+
+const DAY = 24 * 60 * 60_000;
+
+interface HeldWrap {
+  readonly tokenId: string;
+  readonly vaultId: string;
+  readonly keyVersion: number;
+  readonly keyWrap: string;
+  readonly createdAt: number;
+}
+
+/**
+ * identity と vault の表に書く文と、その条件。それぞれのコンテキストが組み立て、app/ が渡す。
+ * どれも書く文に入れて、確かめた後の割り込みも断る。
+ */
+export interface AgentAccess {
+  readonly sessionOpen: (session: OpenSession, now: number) => SQL;
+  readonly sessionWritable: (session: OpenSession, now: number) => SQL;
+  readonly authKeyMatches: (change: KeyChange) => SQL;
+  /** 知らせを条件付きで書く文と、書けたかの条件 */
+  readonly keyChange: (
+    db: DrizzleD1Database,
+    change: KeyChange,
+    when: SQL,
+  ) => { readonly record: BatchItem<'sqlite'>; readonly recorded: SQL };
+  readonly vaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
+  readonly addAgentWrap: (d1: D1Database, wrap: HeldWrap, when: SQL) => BatchItem<'sqlite'>;
+  readonly agentWrapHeld: (wrap: HeldWrap) => SQL;
+  readonly removeAgentWraps: (d1: D1Database, tokenIds: SQL) => BatchItem<'sqlite'>;
+}
+
+/** @param createsPerDay アプリ全体で、1 日 (UTC) に作れる数。知らせのメールの枠から決める */
+export function agentTokenStore(
+  d1: D1Database,
+  access: AgentAccess,
+  createsPerDay: number,
+): AgentTokenStore {
+  const db = drizzle(d1);
+  return {
+    list: (accountId, now) =>
+      db
+        .select({
+          id: agentTokens.id,
+          name: agentTokens.name,
+          vaultId: agentTokens.vaultId,
+          keyVersion: agentTokens.keyVersion,
+          canAdd: agentTokens.canAdd,
+          canDelete: agentTokens.canDelete,
+          createdAt: agentTokens.createdAt,
+          expiresAt: agentTokens.expiresAt,
+          lastUsedOn: agentTokens.lastUsedDay,
+        })
+        .from(agentTokens)
+        .where(usable(accountId, now))
+        .orderBy(desc(agentTokens.createdAt), agentTokens.id),
+
+    async create({ keyWrap, ...token }, change) {
+      const { session, now } = change;
+      const { accountId } = session;
+      const { id, lookup, name, vaultId, keyVersion, canAdd, canDelete } = token;
+      const wrap = { tokenId: id, vaultId, keyVersion, keyWrap, createdAt: now };
+
+      const taken = sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${agentTokens.id} = ${id} OR ${agentTokens.lookup} = ${lookup})`;
+      const full = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${usable(accountId, now)}) >= ${MAX_AGENT_TOKENS}`;
+      const today = Math.floor(now / DAY) * DAY;
+      const spent = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${agentTokens.createdAt} >= ${today}) >= ${createsPerDay}`;
+      const current = access.vaultOpenable(accountId, vaultId, keyVersion);
+      const { record, recorded } = access.keyChange(
+        db,
+        change,
+        sql`${current} AND NOT ${taken} AND NOT ${full} AND NOT ${spent}`,
+      );
+
+      const same = sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
+        eq(agentTokens.id, id),
+        eq(agentTokens.accountId, accountId),
+        eq(agentTokens.lookup, lookup),
+        eq(agentTokens.name, name),
+        eq(agentTokens.vaultId, vaultId),
+        eq(agentTokens.keyVersion, keyVersion),
+        eq(agentTokens.canAdd, canAdd),
+        eq(agentTokens.canDelete, canDelete),
+        isNull(agentTokens.stoppedAt),
+      )}) AND ${access.agentWrapHeld(wrap)}`;
+      const refusals: readonly (readonly [CreateRefusal | 'same', SQL])[] = [
+        ['unauthenticated', sql`NOT ${access.sessionOpen(session, now)}`],
+        ['read-only', sql`NOT ${access.sessionWritable(session, now)}`],
+        ['proof-rejected', sql`NOT ${access.authKeyMatches(change)}`],
+        ['same', same],
+        ['not-found', sql`NOT ${access.vaultOpenable(accountId, vaultId)}`],
+        ['vault-key-changed', sql`NOT ${current}`],
+        ['id-taken', taken],
+        ['too-many-tokens', full],
+        ['daily-limit', spent],
+      ];
+      const [, , , [decided]] = await db.batch([
+        record,
+        db
+          .insert(agentTokens)
+          .select(
+            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0 WHERE ${recorded}`,
+          ),
+        access.addAgentWrap(d1, wrap, recorded),
+        // 書けたか、書けなかったなら理由は何かを、同じ batch の中で見る
+        db.select({ reason: firstMet(refusals), written: sql<number>`${recorded}` }).from(ONE_ROW),
+      ]);
+      if (decided?.written === 1) return 'created';
+      if (!decided?.reason) throw new Error('agent token was not written');
+      return decided.reason === 'same' ? 'resumed' : decided.reason;
+    },
+
+    async stop(session, id, now) {
+      const own = and(eq(agentTokens.id, id), eq(agentTokens.accountId, session.accountId));
+      const [, , [token]] = await db.batch([
+        db
+          .update(agentTokens)
+          .set({ stoppedAt: now })
+          .where(and(own, isNull(agentTokens.stoppedAt), access.sessionOpen(session, now))),
+        access.removeAgentWraps(
+          d1,
+          sql`SELECT id FROM ${agentTokens} WHERE ${own} AND ${agentTokens.stoppedAt} IS NOT NULL`,
+        ),
+        db.select({ stoppedAt: agentTokens.stoppedAt }).from(agentTokens).where(own),
+      ]);
+      if (!token) return 'not-found';
+      return token.stoppedAt === null ? 'unauthenticated' : 'stopped';
+    },
+  };
+}
+
+/**
+ * アカウントのトークンをすべて止める文。「ほかをすべてログアウト」の batch に入れる
+ * @param when 同じ batch の、はじめの文が書けたか
+ */
+export function stopAllAgents(
+  d1: D1Database,
+  removeAgentWraps: AgentAccess['removeAgentWraps'],
+  accountId: string,
+  now: number,
+  when: SQL,
+): BatchItem<'sqlite'>[] {
+  const live = and(eq(agentTokens.accountId, accountId), isNull(agentTokens.stoppedAt), when);
+  return [
+    removeAgentWraps(d1, sql`SELECT id FROM ${agentTokens} WHERE ${live}`),
+    drizzle(d1).update(agentTokens).set({ stoppedAt: now }).where(live),
+  ];
+}
+
+/**
+ * 止めたものと期限の切れたものを片付ける文。`ended` の包みを先に消し、`remove` を後に置く。
+ *
+ * 1 日に作った数を数えるため、行は作ってから 1 日は残す。使った日が終わるまでも残す。すぐ消すと、
+ * その日に使った回数が消えて、作り直した人が上限を超えられるため。
+ */
+export function deleteEndedTokens(
+  d1: D1Database,
+  now: number,
+): { ended: SQL; remove: BatchItem<'sqlite'> } {
+  const isEnded = sql`(${agentTokens.stoppedAt} IS NOT NULL OR ${agentTokens.expiresAt} <= ${now})`;
+  const today = new Date(now).toISOString().slice(0, 10);
+  return {
+    ended: sql`SELECT id FROM ${agentTokens} WHERE ${isEnded}`,
+    remove: drizzle(d1)
+      .delete(agentTokens)
+      .where(
+        sql`${isEnded} AND ${agentTokens.createdAt} <= ${now - DAY} AND (${agentTokens.lastUsedDay} IS NULL OR ${agentTokens.lastUsedDay} < ${today})`,
+      ),
+  };
+}
+
+const usable = (accountId: string, now: number) =>
+  and(
+    eq(agentTokens.accountId, accountId),
+    isNull(agentTokens.stoppedAt),
+    gt(agentTokens.expiresAt, now),
+  );
+
+/** 表を読まずに、式の値だけを選ぶとき */
+const ONE_ROW = sql`(SELECT 1)`;
+
+/** 上から順に見て、はじめに成り立ったものの名前 */
+const firstMet = <Name extends string>(checks: readonly (readonly [Name, SQL])[]) =>
+  sql<Name | null>`CASE ${sql.join(
+    // 名前はコードの中の決まった文字だけ
+    checks.map(([name, condition]) => sql`WHEN (${condition}) THEN ${sql.raw(`'${name}'`)}`),
+    sql` `,
+  )} END`;

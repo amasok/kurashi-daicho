@@ -1,0 +1,88 @@
+import {
+  createAgentTokenRequestSchema,
+  type ListAgentTokensResponse,
+} from '@torisetsu/contract/agent';
+import { idSchema } from '@torisetsu/contract/encoding';
+import type { ErrorResponse } from '@torisetsu/contract/system';
+import { type Context, Hono } from 'hono';
+import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
+import type { AgentDependencies, CreateRefusal } from '../application/ports.ts';
+import { createAgentToken } from '../application/tokens.ts';
+
+/** app/ のミドルウェアが、要求ごとに入れておくもの */
+export interface AgentVariables {
+  agent: AgentDependencies;
+  session: Session | undefined;
+  /** 書き終えた知らせを、応答の後に送る */
+  announce: (notice: Notice) => void;
+}
+
+interface AgentEnv {
+  Variables: AgentVariables & { opened: OpenSession };
+}
+
+const REFUSALS = {
+  unauthenticated: [401, 'unauthenticated'],
+  'read-only': [403, 'forbidden'],
+  'proof-rejected': [403, 'proof_rejected'],
+  'not-found': [404, 'not_found'],
+  'vault-key-changed': [409, 'vault_key_changed'],
+  'id-taken': [400, 'invalid_request'],
+  'too-many-tokens': [409, 'agent_token_limit_reached'],
+  'daily-limit': [429, 'daily_limit_reached'],
+} as const satisfies Record<CreateRefusal, readonly [number, ErrorResponse['error']]>;
+
+function refuse(c: Context<AgentEnv>, refusal: CreateRefusal) {
+  const [status, error] = REFUSALS[refusal];
+  return c.json<ErrorResponse>({ error }, status);
+}
+
+/** `/api/agent` の下に置く。どれも、開いたセッションが要る */
+export function agentRoutes() {
+  const routes = new Hono<AgentEnv>();
+
+  routes.use(async (c, next) => {
+    const { session } = c.var;
+    if (!session) return refuse(c, 'unauthenticated');
+    if (!hasState(session, 'open')) return refuse(c, 'read-only');
+    c.set('opened', session);
+    return next();
+  });
+
+  routes.get('/tokens', async (c) => {
+    const { agent, opened } = c.var;
+    const tokens = await agent.tokens.list(opened.accountId, agent.now());
+    return c.json<ListAgentTokensResponse>({ creatable: agent.creatable, tokens });
+  });
+
+  routes.post('/tokens', async (c) => {
+    const { agent, opened, announce } = c.var;
+    // できていない機能のスイッチ (docs/release.md)。切のときは、API がないのと同じにする
+    if (!agent.creatable) return refuse(c, 'not-found');
+    const body = createAgentTokenRequestSchema.safeParse(parseJson(await c.req.text())).data;
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const result = await createAgentToken(agent, opened, body);
+    if ('refusal' in result) return refuse(c, result.refusal);
+    if (result.notice) announce(result.notice);
+    return c.body(null, 204);
+  });
+
+  // 急いで止められるように、鍵の証しは求めない
+  routes.delete('/tokens/:id', async (c) => {
+    const { agent, opened } = c.var;
+    const { data: id } = idSchema.safeParse(c.req.param('id'));
+    if (id === undefined) return refuse(c, 'not-found');
+    const result = await agent.tokens.stop(opened, id, agent.now());
+    return result === 'stopped' ? c.body(null, 204) : refuse(c, result);
+  });
+
+  return routes;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}

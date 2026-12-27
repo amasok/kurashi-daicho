@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Identity } from '../application/identity.ts';
 import type { IdentityState } from '../application/state.ts';
 import { CodeScreen } from './code.tsx';
@@ -26,11 +27,14 @@ export function IdentityScreens({
   identity,
   state,
   unsent,
+  afterKeyChange,
 }: {
   identity: Identity;
   state: IdentityState;
   /** この端末に残っている、まだ送っていない変更の数 */
   unsent: number;
+  /** 鍵を変え終わった画面に足すもの。app/ が渡す */
+  afterKeyChange: ReactNode;
 }) {
   const { view } = state;
   switch (view.screen) {
@@ -59,7 +63,11 @@ export function IdentityScreens({
     case 'new-recovery-key-check':
       return <NewRecoveryKeyCheckScreen identity={identity} view={view} state={state} />;
     case 'recovery-key-replaced':
-      return <RecoveryKeyReplacedScreen identity={identity} view={view} state={state} />;
+      return (
+        <RecoveryKeyReplacedScreen identity={identity} view={view} state={state}>
+          {afterKeyChange}
+        </RecoveryKeyReplacedScreen>
+      );
     case 'recovery-key-unknown':
       return <RecoveryKeyUnknownScreen identity={identity} view={view} state={state} />;
     case 'new-recovery-key-void':

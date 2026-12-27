@@ -1,3 +1,5 @@
+import { type Agents, createAgents } from '../contexts/agent/index.ts';
+import { agentApi, agentError } from '../contexts/agent/infrastructure/agent-api.ts';
 import { browserAuthenticator } from '../contexts/identity/infrastructure/authenticator.ts';
 import { fromBase64Url, toBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
 import { deviceLabel, keepStorage } from '../contexts/identity/infrastructure/browser.ts';
@@ -32,12 +34,13 @@ const pdf: PdfPort = {
 };
 
 /** ポートに実装をつなぐ */
-export function startApp(): { identity: Identity; library: Library } {
+export function startApp(): { identity: Identity; library: Library; agents: Agents } {
   const http = httpClient();
   const store = libraryStore();
+  const vaultKeyWraps = () => listVaultKeyWraps(http.get, fromBase64Url);
   const identity = createIdentity({
     api: identityApi(http, {
-      vaultKeyWraps: () => listVaultKeyWraps(http.get, fromBase64Url),
+      vaultKeyWraps,
       deviceLabel: deviceLabel(),
     }),
     store: deviceStore(),
@@ -45,7 +48,14 @@ export function startApp(): { identity: Identity; library: Library } {
     ...browserTabs(),
     keepStorage,
     unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
+    connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
     now: Date.now,
+  });
+  const agents = createAgents({
+    api: agentApi(httpClient(agentError), { encode: toBase64Url, decode: fromBase64Url }),
+    vaultKeyWraps,
+    asOpened: identity.keys.ask,
+    sessionLost: () => void identity.sessionLost(),
   });
   const library = createLibrary({
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
@@ -58,7 +68,7 @@ export function startApp(): { identity: Identity; library: Library } {
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
-  followIdentity(identity, library);
+  followIdentity(identity, library, agents);
 
   let wokenAt = Date.now();
   const wake = () => {
@@ -83,5 +93,5 @@ export function startApp(): { identity: Identity; library: Library } {
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
   void identity.start().then(use);
-  return { identity, library };
+  return { identity, library, agents };
 }

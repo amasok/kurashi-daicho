@@ -2,7 +2,7 @@ import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import type { NewPersonalVault, VaultStore } from '../application/ports.ts';
+import type { AgentKeyWrap, NewPersonalVault, VaultStore } from '../application/ports.ts';
 import { vaultKeyWraps, vaults } from './schema.ts';
 
 export function vaultStore(d1: D1Database): VaultStore {
@@ -66,5 +66,32 @@ export function deletePersonalVaults(d1: D1Database, accountIds: SQL): BatchItem
     .delete(vaults)
     .where(
       sql`${vaults.kind} = 'personal' AND ${vaults.id} IN (SELECT held.vault_id FROM vault_key_wraps AS held WHERE held.holder_kind = 'account' AND held.holder_id IN (${accountIds}))`,
+    );
+}
+
+/**
+ * エージェントのトークンで包んだ鍵を置く文。agent の文と 1 つの batch で流す
+ * @param when 同じ batch で、トークンが書けたか
+ */
+export function addAgentWrap(d1: D1Database, held: AgentKeyWrap, when: SQL): BatchItem<'sqlite'> {
+  const { tokenId, vaultId, keyVersion, keyWrap, createdAt } = held;
+  return drizzle(d1)
+    .insert(vaultKeyWraps)
+    .select(
+      sql`SELECT 'agent', ${tokenId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+    );
+}
+
+/** 同じ包みが、もう置いてあるか */
+export function agentWrapHeld({ tokenId, vaultId, keyVersion, keyWrap }: AgentKeyWrap): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${vaultKeyWraps} WHERE ${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} = ${tokenId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion} AND ${vaultKeyWraps.wrap} = ${keyWrap})`;
+}
+
+/** @param tokenIds トークンの ID を選ぶ問い合わせ。agent が組み立てる */
+export function removeAgentWraps(d1: D1Database, tokenIds: SQL): BatchItem<'sqlite'> {
+  return drizzle(d1)
+    .delete(vaultKeyWraps)
+    .where(
+      sql`${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} IN (${tokenIds})`,
     );
 }
