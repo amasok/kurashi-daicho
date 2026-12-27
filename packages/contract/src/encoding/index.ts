@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 
 // zod は速くするために new Function を試す。画面の CSP はそれを断り、違反として記録するので、試させない。
 // 形を組み立てるときに見る設定なので、どの形よりも先に読まれるここに置く

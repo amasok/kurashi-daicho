@@ -23,8 +23,11 @@ interface AppEnv {
   Variables: IdentityVariables & VaultVariables & LibraryVariables;
 }
 
-/** @param now いまの時刻。テストで進めるために受け取る */
-export function createApp(now: () => number = Date.now) {
+/**
+ * @param now いまの時刻。テストで進めるために受け取る
+ * @param reportError 例外があったことだけを知らせる
+ */
+export function createApp(now: () => number = Date.now, reportError = logUnhandledError) {
   const app = new Hono<AppEnv>();
 
   app.use(apiHeaders);
@@ -86,7 +89,7 @@ export function createApp(now: () => number = Date.now) {
 
   // 例外には利用者の入力が入りうるので、中身は応答にもログにも出さない
   app.onError((_error, c) => {
-    logUnhandledError();
+    reportError();
     return c.json<ErrorResponse>({ error: 'internal_error' }, 500);
   });
 

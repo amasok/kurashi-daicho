@@ -11,13 +11,16 @@ import { passkeyVerifier } from '../contexts/identity/infrastructure/passkey-ver
 import { resetStore } from '../contexts/identity/infrastructure/reset-store.ts';
 import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
 import type { LibraryDependencies } from '../contexts/library/application/ports.ts';
+import { fileStore } from '../contexts/library/infrastructure/file-store.ts';
 import { productStore } from '../contexts/library/infrastructure/product-store.ts';
+import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
 import { vaultOpenable } from '../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
   readEmailLimits,
+  readFileSettings,
   readLibrarySettings,
   readPasskeySettings,
 } from './settings.ts';
@@ -51,5 +54,10 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
 export function libraryDependencies(env: Env, now: () => number): LibraryDependencies {
   const { generation, writesPerDay } = readLibrarySettings(env);
   const access = { ...sessionConditions, vaultOpenable };
-  return { products: productStore(env.DB, access, writesPerDay), generation, now };
+  return {
+    products: productStore(env.DB, access, writesPerDay),
+    files: fileStore(env.DB, access, fileBucket(env), readFileSettings(env)),
+    generation,
+    now,
+  };
 }

@@ -23,6 +23,9 @@ const OUTSIDE_WORLD = [
   'process',
   'D1Database',
   'R2Bucket',
+  'R2Object',
+  'R2ObjectBody',
+  'R2Objects',
   'KVNamespace',
   'Env',
   'D1PreparedStatement',
@@ -52,6 +55,45 @@ const restrictGlobals = (names) => ({
   'no-restricted-globals': ['error', ...names],
 });
 
+// 行き先が文字列でない import は、依存の向きの lint から見えない
+const HIDDEN_IMPORTS = [
+  {
+    selector: 'ImportExpression[source.type!="Literal"]',
+    message: 'import() の行き先は文字列で書く (依存の向きを確かめるため)',
+  },
+  {
+    selector:
+      ':not(MemberExpression) > MetaProperty, MemberExpression[object.type="MetaProperty"]:not([computed=false][property.name="env"])',
+    message:
+      'import.meta は import.meta.env だけを使う (glob や url を通すと、依存の向きが見えないため)',
+  },
+  {
+    selector: 'TSImportEqualsDeclaration',
+    message: 'import = ではなく import を使う',
+  },
+];
+// R2 は無料の枠を超えると請求される。呼ぶのは 1 つのファイルだけにし、そこで回数の枠を取る (docs/cost.md)
+const R2_MODULE = 'apps/worker/src/contexts/library/infrastructure/r2.ts';
+const R2_OUTSIDE = [
+  {
+    selector:
+      'Identifier[name="FILES"], Literal[value="FILES"], TemplateElement[value.raw="FILES"]',
+    message: `R2 の binding は ${R2_MODULE} だけが使う`,
+  },
+  {
+    selector:
+      'Identifier[name=/^R2(?:Bucket|Object|Objects|ObjectBody|MultipartUpload|(?:Put|Get|List|Multipart)Options)$/]',
+    message: `R2 の型は ${R2_MODULE} だけが使う`,
+  },
+];
+const R2_INSIDE = [
+  {
+    selector:
+      'MemberExpression[object.name="FILES"]:not([property.name=/^(?:put|get|delete|list)$/])',
+    message: '回数を数えていない R2 の操作は使わない',
+  },
+];
+
 export default defineConfig(
   globalIgnores([
     'apps/*/dist/',
@@ -75,25 +117,17 @@ export default defineConfig(
     files: [`{apps,packages}/*/src/**/${SOURCE}`],
     rules: {
       'no-console': 'error',
-      // 行き先が文字列でない import は、依存の向きの lint から見えない
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ImportExpression[source.type!="Literal"]',
-          message: 'import() の行き先は文字列で書く (依存の向きを確かめるため)',
-        },
-        {
-          selector:
-            ':not(MemberExpression) > MetaProperty, MemberExpression[object.type="MetaProperty"]:not([computed=false][property.name="env"])',
-          message:
-            'import.meta は import.meta.env だけを使う (glob や url を通すと、依存の向きが見えないため)',
-        },
-        {
-          selector: 'TSImportEqualsDeclaration',
-          message: 'import = ではなく import を使う',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS],
     },
+  },
+  {
+    files: [`apps/worker/src/**/${SOURCE}`],
+    ignores: [R2_MODULE],
+    rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...R2_OUTSIDE] },
+  },
+  {
+    files: [R2_MODULE],
+    rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...R2_INSIDE] },
   },
   {
     files: ['apps/web/**/*.tsx'],

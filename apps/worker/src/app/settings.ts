@@ -1,6 +1,7 @@
 import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
 import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
+import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
 import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
 const KEY_LENGTH = 32;
@@ -43,6 +44,19 @@ export function readLibrarySettings(env: Env): { generation: number; writesPerDa
   };
 }
 
+/** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
+const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 20_000 } as const;
+
+export function readFileSettings(env: Env): FileSettings {
+  const { R2_STORAGE_LIMIT_BYTES, R2_WRITE_DAILY_LIMIT, R2_READ_DAILY_LIMIT } = env;
+  return {
+    totalBytes: readLimit('R2_STORAGE_LIMIT_BYTES', R2_STORAGE_LIMIT_BYTES, R2_CEILINGS.bytes),
+    writesPerDay: readLimit('R2_WRITE_DAILY_LIMIT', R2_WRITE_DAILY_LIMIT, R2_CEILINGS.writes),
+    readsPerDay: readLimit('R2_READ_DAILY_LIMIT', R2_READ_DAILY_LIMIT, R2_CEILINGS.reads),
+    uploadsEnabled: text(env.FILE_UPLOADS_ENABLED) === 'true',
+  };
+}
+
 export function readAllowlist(env: Env): EmailAddress[] {
   return parseAllowlist(text(env.EMAIL_RECIPIENT_ALLOWLIST));
 }
@@ -78,8 +92,9 @@ function readKey(name: string, value: string): Uint8Array<ArrayBuffer> {
   return key;
 }
 
-function readLimit(name: string, value: string | undefined): number {
-  if (value === undefined || !/^[1-9][0-9]{0,8}$/.test(value)) throw invalid(name);
+function readLimit(name: string, value: string | undefined, ceiling = 999_999_999): number {
+  if (value === undefined || !/^[1-9][0-9]{0,9}$/.test(value)) throw invalid(name);
+  if (Number(value) > ceiling) throw invalid(name);
   return Number(value);
 }
 

@@ -19,7 +19,7 @@
 
 3 と 4 は `.github/workflows/release.yml` が行う。CI が通った後に出し、`/api/health` が新しい版を返すまで確かめる。出す前に、D1 のマイグレーション (`apps/worker/migrations/`) を流す。流せなければ出さない。
 
-いまスイッチの裏にあるもの: ログイン (`wrangler.jsonc` の `IDENTITY_ENABLED`) と、製品の API (`LIBRARY_ENABLED`。`IDENTITY_ENABLED` も要る)。本番ではどちらも切で、API がないのと同じ 404 を返す。画面は、API が 404 のときに「準備中」だけを出すので、画面用のスイッチは持たない。ログインだけが入なら、設定は使え、製品の画面が「準備中」になる。
+いまスイッチの裏にあるもの: ログイン (`wrangler.jsonc` の `IDENTITY_ENABLED`) と、製品の API (`LIBRARY_ENABLED`。`IDENTITY_ENABLED` も要る)。本番ではどちらも切で、API がないのと同じ 404 を返す。画面は、API が 404 のときに「準備中」だけを出すので、画面用のスイッチは持たない。新しいファイルだけを止める `FILE_UPLOADS_ENABLED` は、運用のためのもので、出し終わっても残す。ログインだけが入なら、設定は使え、製品の画面が「準備中」になる。
 
 ## 決まり
 
@@ -69,6 +69,7 @@ GitHub (上から順に行う):
 
 Cloudflare:
 
+- R2 のバケットを、環境ごとに作る (`torisetsu-dev` と `torisetsu`)。保存の種類は Standard、jurisdiction は付けない。公開 (`r2.dev`、独自ドメイン)、ライフサイクルの規則、通知、Data Catalog、アクセスのログ、S3 用の鍵は、どれも足さない。先に、Budget alert を最小の額で付け、同じアカウントで使っている量が 1 GB より十分小さいことを確かめる ([cost.md](cost.md))
 - D1 のデータベースを、環境ごとに作る (`torisetsu-dev` と `torisetsu`)。ID は GitHub の `D1_DATABASE_ID` にだけ置く
 - Worker の秘密の値を、環境ごとに置く (下の表)。1 つでも足りないと、デプロイが失敗する
 - API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。独自ドメインは Worker ごとの権限に対応していないとも書かれているので、絞って出せなければ Workers 全体の Editor にする。どちらにも、`kounoco.net` だけの Workers Routes の書き込みと、マイグレーションを流すための D1 の編集を付ける
@@ -106,6 +107,30 @@ Cloudflare:
 5. `https://torisetsu-dev.kounoco.net/api/health` が、出した版を返すことを確かめる
 
 Worker の秘密の値は、先に運営者が置く。出力には ID が出ることがあるので、Issue や PR に貼らない。
+
+## D1 を前の時点に戻す
+
+戻すと、数えた使用量が、R2 にある量より小さくなる。そのまま新しいファイルを受け付けると、無料の枠を超えて請求されうる。順番を変えない。
+
+1. `wrangler.jsonc` の、その環境の `LIBRARY_ENABLED` を `false` にして出す。書き込みも、片付けも、R2 の呼び出しも止まる
+2. 10 分待つ。送っている途中の断片が、書き終わるか打ち切られるまで
+3. Cloudflare のダッシュボードか Wrangler で、その環境の D1 を Time Travel で戻す
+4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、使っているファイルが、端末から付け直す前に消えないように 30 日待たせる。戻した先にまだない表の文は、飛ばしてよい
+
+   ```sql
+   UPDATE r2_audit SET position = '', finished_at = NULL;
+   UPDATE files SET created_at = (unixepoch() + 29 * 86400) * 1000 WHERE state = 'uploading';
+   UPDATE files SET delete_at = (unixepoch() + 30 * 86400) * 1000 WHERE state = 'detached';
+   UPDATE products SET deleted_at = unixepoch() * 1000 WHERE deleted_at IS NOT NULL AND record IS NOT NULL;
+   ```
+
+5. `LIBRARY_GENERATION` を 1 つ増やし、`FILE_UPLOADS_ENABLED` を `false`、`LIBRARY_ENABLED` を `true` にして出す。製品は使えるが、新しいファイルは入れられない
+6. 見回りが 1 周するのを待つ。1 日に 1,000 件ずつ見るので、ファイルが多いと何日もかかる。`SELECT finished_at FROM r2_audit;` が空でなくなれば終わり
+7. `SELECT file_bytes FROM storage_usage WHERE scope = 'all';` が、ダッシュボードに出るバケットの大きさより小さくないことを確かめ、`FILE_UPLOADS_ENABLED` を `true` に戻して出す。見回りは大きさを数え直さないものがあるので、この確かめは省かない。小さければ、`false` のまま調べる
+
+- 1 日に R2 を呼んだ回数も戻るので、戻した日は、上限の 2 倍まで呼べる。上限は無料の枠の 1 割ほどなので収まる
+- 数えていないファイルか、登録より大きいファイルが見つかると、ログに `uncounted_file` が出る。戻していないのに出たら、数え方が壊れているので、`FILE_UPLOADS_ENABLED` を `false` にして調べる
+- 見つかったファイルは、持ち主が分からないまま 30 日残り、自動で消える。その間は使用量に数える
 
 ## アカウントを無効にする
 

@@ -2,51 +2,29 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import {
   DELETION_RESERVE,
+  DETACHED_FILE_LIFETIME,
   MAX_PRODUCTS,
   MAX_RECORD_BYTES_TOTAL,
   PAGE,
   WRITE_ID_LIFETIME,
 } from '../application/limits.ts';
-import type { OpenSession, ProductKey, ProductStore, Refusal } from '../application/ports.ts';
+import type { FileRefusal, ProductKey, ProductStore, Refusal } from '../application/ports.ts';
 import {
+  type AccessConditions,
+  ALL,
+  byteLength,
+  dayOf,
+  firstUnmet,
+  ONE_ROW,
+} from './conditions.ts';
+import {
+  files,
   productCounts,
   products,
   productWriteCounts,
   productWrites,
   storageUsage,
 } from './schema.ts';
-
-/**
- * だれが保管庫を開けるかの条件。identity と vault の表を読むので、それぞれのコンテキストが
- * 組み立て、app/ が渡す。書く文に入れて、確かめた後の割り込みも断る。
- */
-export interface AccessConditions {
-  /** 開いたセッションが、まだ使える */
-  readonly sessionOpen: (session: OpenSession, now: number) => SQL;
-  /** それに加えて、書いてよいアカウント */
-  readonly sessionWritable: (session: OpenSession, now: number) => SQL;
-  /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
-  readonly vaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
-}
-
-/** 表を読まずに、式の値だけを選ぶとき */
-const ONE_ROW = sql`(SELECT 1)`;
-
-/** 全体の使用量の行 */
-export const ALL = 'all';
-
-/** base64url (`=` なし) の文字列の、元のバイト数 */
-export const byteLength = (text: SQL) => sql`(length(${text}) * 3 / 4)`;
-
-/** 上から順に見て、はじめに成り立たなかったものの名前。すべて成り立てば NULL */
-const firstUnmet = <Name extends string>(checks: readonly (readonly [Name, SQL])[]) =>
-  sql<Name | null>`CASE ${sql.join(
-    // 名前はコードの中の決まった文字だけ。D1 が 1 つの文に渡せる値は 100 個までなので、値にしない
-    checks.map(
-      ([name, condition]) => sql`WHEN (${condition}) IS NOT TRUE THEN ${sql.raw(`'${name}'`)}`,
-    ),
-    sql` `,
-  )} END`;
 
 /** @param writesPerDay アプリ全体で、1 日に製品を書ける回数 (docs/cost.md) */
 export function productStore(
@@ -56,13 +34,13 @@ export function productStore(
 ): ProductStore {
   const db = drizzle(d1);
 
-  const countWrite = (now: number, when: SQL) =>
+  const countWrite = (now: number, when: SQL, writes = sql`1`) =>
     db
       .insert(productWriteCounts)
-      .select(sql`SELECT ${dayOf(now)}, 1 WHERE ${when}`)
+      .select(sql`SELECT ${dayOf(now)}, ${writes} WHERE ${when}`)
       .onConflictDoUpdate({
         target: productWriteCounts.day,
-        set: { writes: sql`${productWriteCounts.writes} + 1` },
+        set: { writes: sql`${productWriteCounts.writes} + excluded.writes` },
       });
 
   return {
@@ -101,6 +79,7 @@ export function productStore(
 
     async put(session, write, now) {
       const { vaultId, productId, writeId, baseVersion, keyVersion, record, deleted } = write;
+      const fileIds = sql`json_each(${JSON.stringify(write.fileIds)})`;
       const { accountId } = session;
       const version = baseVersion + 1;
       const current = currentProduct(write);
@@ -114,7 +93,12 @@ export function productStore(
       // 消すことは、上限に達していてもできる。もう消したものを書き直すのは、これに入れない
       const deleting = deleted ? sql`(${current(sql`deleted_at IS NULL`)})` : sql`0`;
 
-      const outcome = firstUnmet<'done' | Refusal>([
+      // ほかの人のもの、ほかの製品に付いているもの、消しているものは、ないものと同じにする
+      const blocked = sql`(SELECT named.value AS id, usable.id IS NULL AS missing FROM ${fileIds} AS named LEFT JOIN files AS usable ON usable.id = named.value AND usable.vault_id = ${vaultId} AND usable.state <> 'deleting' AND (usable.product_id IS NULL OR usable.product_id = ${productId}) WHERE usable.id IS NULL OR (usable.state = 'uploading' AND (SELECT count(*) FROM file_chunks WHERE file_id = usable.id AND arrived = 1) < usable.chunks)) AS blocked`;
+      const own = sql`${files.vaultId} = ${vaultId} AND ${files.productId} = ${productId}`;
+      const named = sql`${files.id} IN (SELECT value FROM ${fileIds})`;
+
+      const outcome = firstUnmet<'done' | Refusal | FileRefusal['refusal']>([
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, vaultId)],
@@ -124,6 +108,8 @@ export function productStore(
         ['version-conflict', sql`coalesce((${current(sql`version`)}), 0) = ${baseVersion}`],
         ['version-conflict', sql`${baseVersion} = 0 OR (${current(sql`record IS NOT NULL`)})`],
         ['vault-key-changed', access.vaultOpenable(accountId, vaultId, keyVersion)],
+        ['files-missing', sql`NOT EXISTS (SELECT 1 FROM ${blocked} WHERE missing)`],
+        ['files-incomplete', sql`NOT EXISTS (SELECT 1 FROM ${blocked})`],
         [
           'too-many-products',
           sql`${baseVersion} > 0 OR coalesce((SELECT products FROM product_counts WHERE vault_id = ${vaultId}), 0) < ${MAX_PRODUCTS}`,
@@ -138,8 +124,12 @@ export function productStore(
       // 1 つの batch は途中にほかの書き込みを挟まない。送信の ID の行が書けて、製品がまだ元の版の
       // ときだけ、続きを書く。送り直しでは版が進んでいるので、何も書かない
       const recorded = sql`(${written}) = ${version} AND coalesce((${current(sql`version`)}), 0) = ${baseVersion}`;
-      const [[decided]] = await db.batch([
+      // 付けたり外したりを繰り返して、D1 の書き込みの枠を使い切らせない。付け直しと外しは、
+      // 4 個ごとに 1 回と数える
+      const flipped = sql`(SELECT count(*) FROM files WHERE ${own} AND ${files.state} = CASE WHEN ${named} THEN 'detached' ELSE 'attached' END)`;
+      const [[decided], blockedFiles] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
+        db.select({ id: sql<string>`id`, missing: sql<number>`missing` }).from(blocked),
         db
           .insert(productWrites)
           .select(
@@ -147,13 +137,21 @@ export function productStore(
           ),
         db
           .insert(storageUsage)
-          .select(sql`SELECT ${accountId}, 0 WHERE ${recorded}`)
+          .select(sql`SELECT ${accountId}, 0, 0, 0 WHERE ${recorded}`)
           .onConflictDoNothing(),
         db
           .update(storageUsage)
           .set({ recordBytes: sql`${storageUsage.recordBytes} + ${growth}` })
           .where(sql`${storageUsage.scope} IN (${ALL}, ${owner}) AND ${recorded}`),
-        countWrite(now, recorded),
+        countWrite(now, recorded, sql`1 + (${flipped} + 3) / 4`),
+        db
+          .update(files)
+          .set({ state: 'attached', productId, deleteAt: null })
+          .where(sql`${named} AND ${files.state} <> 'attached' AND ${recorded}`),
+        db
+          .update(files)
+          .set({ state: 'detached', deleteAt: now + DETACHED_FILE_LIFETIME })
+          .where(sql`${own} AND ${files.state} = 'attached' AND NOT ${named} AND ${recorded}`),
         db
           .insert(productCounts)
           .select(sql`SELECT ${vaultId}, 1 WHERE ${baseVersion} = 0 AND ${recorded}`)
@@ -179,7 +177,14 @@ export function productStore(
             },
           }),
       ]);
-      return decided?.outcome ?? 'done';
+      const result = decided?.outcome ?? 'done';
+      if (result !== 'files-missing' && result !== 'files-incomplete') return result;
+      return {
+        refusal: result,
+        fileIds: blockedFiles
+          .filter(({ missing }) => missing === (result === 'files-missing' ? 1 : 0))
+          .map(({ id }) => id),
+      };
     },
 
     async purge(session, product, version, now) {
@@ -212,6 +217,17 @@ export function productStore(
           .set({ products: sql`${productCounts.products} - 1` })
           .where(and(eq(productCounts.vaultId, vaultId), allowed)),
         db
+          .update(files)
+          .set({ state: 'deleting', deleteAt: null })
+          .where(
+            and(
+              eq(files.vaultId, vaultId),
+              eq(files.productId, productId),
+              sql`${files.state} <> 'deleting'`,
+              allowed,
+            ),
+          ),
+        db
           .update(products)
           .set({
             version: sql`${products.version} + 1`,
@@ -224,9 +240,9 @@ export function productStore(
       return decided?.outcome ?? 'done';
     },
 
-    async recordBytes(accountId) {
+    async usage(accountId) {
       const [usage] = await db.select().from(storageUsage).where(eq(storageUsage.scope, accountId));
-      return usage?.recordBytes ?? 0;
+      return usage ?? { recordBytes: 0, fileBytes: 0, files: 0 };
     },
   };
 }
@@ -243,9 +259,4 @@ function nextChange(vaultId: string): SQL {
 
 function writtenToday(now: number): SQL {
   return sql`coalesce((SELECT writes FROM product_write_counts WHERE day = ${dayOf(now)}), 0)`;
-}
-
-/** UTC の日付 */
-export function dayOf(now: number): string {
-  return new Date(now).toISOString().slice(0, 10);
 }

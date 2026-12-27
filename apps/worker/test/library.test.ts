@@ -212,9 +212,10 @@ describe('完全に消す', () => {
       { id: b, version: 3, change: 10 },
     ]);
     await expectExactUsage();
-    const before = await dump();
+    const rows = () => rowsOf(['products', 'product_counts', 'storage_usage']);
+    const before = await rows();
     await runDaily(server, server.time + 1);
-    expect(await dump()).toBe(before);
+    expect(await rows()).toEqual(before);
   });
 
   it('スイッチを切っている間は、片付けで消さない', async () => {
@@ -338,7 +339,7 @@ describe('上限', () => {
     expect(adds.map(({ status }) => status).sort()).toEqual([200, 429, 429]);
   });
 
-  it('32 KiB を超える記録、短すぎる記録、知らない形式の版、余分な項目、ファイルの ID を断る', async () => {
+  it('32 KiB を超える記録、短すぎる記録、知らない形式の版、余分な項目、多すぎるか重なったファイルの ID を断る', async () => {
     const { library } = await setUp();
     const id = crypto.randomUUID();
     const unknown = `B${recordOf().slice(1)}`;
@@ -346,7 +347,9 @@ describe('上限', () => {
       { record: recordOf(32 * 1024 + 1) },
       { record: recordOf(29) },
       { record: unknown },
-      { fileIds: [crypto.randomUUID()] },
+      { fileIds: Array.from({ length: 41 }, () => crypto.randomUUID()) },
+      { fileIds: [id, id] },
+      { fileIds: ['file'] },
       { generation: 0 },
       { baseVersion: -1 },
       { extra: 1 },

@@ -30,6 +30,14 @@ export interface ProductWrite extends ProductKey {
   readonly keyVersion: number;
   readonly record: string;
   readonly deleted: boolean;
+  /** 使っているファイル。重なりはない */
+  readonly fileIds: readonly string[];
+}
+
+/** 記録が指すファイルのうち、書けなかった理由になったもの */
+export interface FileRefusal {
+  readonly refusal: 'files-missing' | 'files-incomplete';
+  readonly fileIds: string[];
 }
 
 /** 書けなかった理由 */
@@ -47,6 +55,24 @@ export type Refusal =
   | 'storage-full'
   | 'daily-limit';
 
+export type FileRefusalReason =
+  | 'unauthenticated'
+  | 'read-only'
+  /** ファイルか保管庫がないか、ほかの人のもの */
+  | 'not-found'
+  /** 同じ ID が、ほかのファイルに使われている */
+  | 'file-id-taken'
+  | 'file-storage-full'
+  /** 運営者が、新しいファイルを止めている */
+  | 'uploads-paused'
+  /** 登録した大きさと合わない */
+  | 'wrong-length'
+  /** 置けたか分からない。送り直せば上書きになる */
+  | 'upload-failed'
+  /** 製品に付いている */
+  | 'file-in-use'
+  | 'daily-limit';
+
 export interface ProductStore {
   /** `after` より後の変更。保管庫を開けなければ undefined */
   list(
@@ -56,7 +82,11 @@ export interface ProductStore {
     now: number,
   ): Promise<ProductPage | undefined>;
   /** 同じ送信がもう書けていれば、書かずに 'done' を返す */
-  put(session: OpenSession, write: ProductWrite, now: number): Promise<'done' | Refusal>;
+  put(
+    session: OpenSession,
+    write: ProductWrite,
+    now: number,
+  ): Promise<'done' | Refusal | FileRefusal>;
   /** 版が同じで、消した状態のときだけ、完全に消す。もう消えていれば 'done' を返す */
   purge(
     session: OpenSession,
@@ -64,12 +94,57 @@ export interface ProductStore {
     version: number,
     now: number,
   ): Promise<'done' | Refusal>;
-  /** 本人の記録の合計 (バイト) */
-  recordBytes(accountId: string): Promise<number>;
+  usage(accountId: string): Promise<Usage>;
+}
+
+/** 本人の使用量 */
+export interface Usage {
+  readonly recordBytes: number;
+  readonly fileBytes: number;
+  readonly files: number;
+}
+
+export interface ChunkKey {
+  readonly fileId: string;
+  /** 0 から */
+  readonly number: number;
+}
+
+export interface FileStatus {
+  readonly chunks: number;
+  readonly arrived: number[];
+}
+
+/** R2 を呼ぶものは、先に回数の枠を取る。取れなければ、断るか例外にして呼ばない */
+export interface FileStore {
+  /** 容量の枠を取る。同じ登録がもう済んでいれば、何も足さずに 'done' を返す */
+  register(
+    session: OpenSession,
+    file: { readonly vaultId: string; readonly fileId: string; readonly bytes: number },
+    now: number,
+  ): Promise<'done' | FileRefusalReason>;
+  /** 本人が登録したファイルの、届いた断片 */
+  status(session: OpenSession, fileId: string, now: number): Promise<FileStatus | undefined>;
+  /** @param bytes 送る側が言う大きさ。登録から決まる大きさと違えば、本文を読まずに断る */
+  putChunk(
+    session: OpenSession,
+    chunk: ChunkKey,
+    bytes: number,
+    body: ReadableStream,
+    now: number,
+  ): Promise<'done' | FileRefusalReason>;
+  readChunk(
+    session: OpenSession,
+    chunk: ChunkKey,
+    now: number,
+  ): Promise<{ readonly body: ReadableStream; readonly bytes: number } | FileRefusalReason>;
+  /** 送るのをやめるか、外した書類を消す。R2 からは、1 日 1 回の片付けが消す */
+  remove(session: OpenSession, fileId: string, now: number): Promise<'done' | FileRefusalReason>;
 }
 
 export interface LibraryDependencies {
   readonly products: ProductStore;
+  readonly files: FileStore;
   /** いまの世代 (docs/stage-3.md の「受け取る」) */
   readonly generation: number;
   readonly now: () => number;

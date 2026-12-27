@@ -122,6 +122,8 @@ describe('1 日の上限', () => {
 // tools/deploy/config.test.ts は、この数に上限を掛けて、無料の枠の 1 割に収まることを確かめる。
 // 増えたら、両方の数と docs/cost.md を直す
 describe('1 回で書く行の数。1 日 1 回の片付けも含める', () => {
+  /** R2 の見回りが、1 日に必ず書く行 (回数と位置)。要求の数では増えない */
+  const AUDIT = 2;
   const cleanUp = (server: Server) =>
     worker.scheduled(
       createScheduledController({ scheduledTime: server.time + 40 * DAY, cron: '' }),
@@ -139,7 +141,7 @@ describe('1 回で書く行の数。1 日 1 回の片付けも含める', () => 
     const asked = written() - start;
     await cleanUp(server);
     // 片付けでは 2 回分の行 (3 行ずつ) と、区切りごとの 3 行が消える
-    expect([asked, written() - start - asked]).toEqual([16, 9]);
+    expect([asked, written() - start - asked]).toEqual([16, 9 + AUDIT]);
   });
 
   it.each(CHALLENGES)('%s は 3 行まで', async (path) => {
@@ -147,6 +149,6 @@ describe('1 回で書く行の数。1 日 1 回の片付けも含める', () => 
     await new Browser(server).post(path);
     expect(written()).toBe(2);
     await cleanUp(server);
-    expect(written()).toBe(4);
+    expect(written()).toBe(4 + AUDIT);
   });
 });

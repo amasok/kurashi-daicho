@@ -1,4 +1,5 @@
-import { z } from 'zod';
+import { MAX_FILES } from '@torisetsu/domain/library';
+import * as z from 'zod';
 import { base64UrlBetween, idSchema, timestampSchema } from '../encoding/index.ts';
 
 /** 記録の暗号文の大きさ (バイト)。端末は、消す印の分を空けて 31 KiB で断る */
@@ -60,8 +61,11 @@ export const putProductRequestSchema = z.strictObject({
   baseVersion: z.int().nonnegative(),
   keyVersion: versionSchema,
   record: encryptedRecordSchema,
-  /** 使っているファイルの ID。ファイルはまだ送れないので、空だけを受け付ける */
-  fileIds: z.array(idSchema).max(0),
+  /** 使っているファイルの ID。消した書類の分は入れない。並びから外れたものは、30 日後に消える */
+  fileIds: z
+    .array(idSchema)
+    .max(MAX_FILES)
+    .refine((ids) => new Set(ids).size === ids.length),
   deleted: z.boolean(),
 });
 export type PutProductRequest = z.infer<typeof putProductRequestSchema>;
@@ -70,6 +74,18 @@ export type PutProductRequest = z.infer<typeof putProductRequestSchema>;
 export const putProductResponseSchema = z.strictObject({ version: versionSchema });
 export type PutProductResponse = z.infer<typeof putProductResponseSchema>;
 
+/** 記録が指すファイルのせいで書けなかったときの応答。どのファイルなのかを返す */
+export const fileRefusalResponseSchema = z.strictObject({
+  error: z.enum([
+    // もうない。ほかの人のものと、ほかの製品に付いているものも同じ
+    'files_missing',
+    // まだ届いていない断片がある
+    'files_incomplete',
+  ]),
+  fileIds: z.array(idSchema).min(1).max(MAX_FILES),
+});
+export type FileRefusalResponse = z.infer<typeof fileRefusalResponseSchema>;
+
 /** 完全に消す。`version` は、画面に出している「消したもの」の版。応答に中身はない */
 export const purgeProductRequestSchema = z.strictObject({
   generation: generationSchema,
@@ -77,11 +93,44 @@ export const purgeProductRequestSchema = z.strictObject({
 });
 export type PurgeProductRequest = z.infer<typeof purgeProductRequestSchema>;
 
+/** 断片 1 つの暗号文の大きさ (4 MiB と 29 バイト)。最後だけ短い。packages/crypto の形式と同じ */
+export const ENCRYPTED_CHUNK_BYTES = 4_194_304 + 29;
+/** 形式の版 (1) + IV (12) + 中身 (1 以上) + 認証タグ (16) */
+const MIN_CHUNK_BYTES = 30;
+/** 30 MB のファイルを暗号化した大きさ */
+export const MAX_ENCRYPTED_FILE_BYTES = 30_000_000 + 8 * 29;
+
+/** ファイルの登録。応答に中身はない。同じ ID と大きさで送り直してよい */
+export const registerFileRequestSchema = z.strictObject({
+  id: idSchema,
+  /** 暗号文の大きさの合計 (バイト) */
+  bytes: z
+    .int()
+    .min(MIN_CHUNK_BYTES)
+    .max(MAX_ENCRYPTED_FILE_BYTES)
+    .refine((bytes) => ((bytes - 1) % ENCRYPTED_CHUNK_BYTES) + 1 >= MIN_CHUNK_BYTES),
+});
+export type RegisterFileRequest = z.infer<typeof registerFileRequestSchema>;
+
+/** 届いた断片の番号。小さい順 */
+export const fileStatusResponseSchema = z.strictObject({
+  chunks: z.int().positive(),
+  arrived: z.array(z.int().nonnegative()),
+});
+export type FileStatusResponse = z.infer<typeof fileStatusResponseSchema>;
+
 /** 自分の使用量と上限 */
 export const usageResponseSchema = z.strictObject({
   records: z.strictObject({
     usedBytes: z.int().nonnegative(),
     limitBytes: z.int().positive(),
+  }),
+  /** 送っている途中のものと、消し終わっていないものも入る */
+  files: z.strictObject({
+    usedBytes: z.int().nonnegative(),
+    limitBytes: z.int().positive(),
+    count: z.int().nonnegative(),
+    limitCount: z.int().positive(),
   }),
 });
 export type UsageResponse = z.infer<typeof usageResponseSchema>;

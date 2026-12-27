@@ -1,3 +1,5 @@
+import { DELETED_LIFETIME } from '@torisetsu/domain/library';
+
 const DAY = 24 * 60 * 60_000;
 
 /** 1 つの保管庫の製品の数。「消したもの」は数え、完全に消した印は数えない */
@@ -21,3 +23,18 @@ export const PAGE = { products: 100, recordBytes: 512 * 1024 } as const;
 
 /** 送信の ID を残す長さ */
 export const WRITE_ID_LIFETIME = 90 * DAY;
+
+/** 1 人が置けるファイル。全体の量は、環境ごとに wrangler.jsonc で決める */
+export const MAX_FILES_PER_ACCOUNT = { bytes: 1_000_000_000, files: 5_000 } as const;
+
+/** 外した書類を戻せる長さ。製品と同じ */
+export const DETACHED_FILE_LIFETIME = DELETED_LIFETIME;
+
+/**
+ * 登録か、最後に断片の許可を出してから、R2 から消すまでの長さ。遅れて届いた書き込みが、
+ * 消した後に残らないように、CHUNK_TIMEOUT より十分長くする
+ */
+export const UPLOAD_LIFETIME = DAY;
+
+/** 1 断片を受け取る時間の限り */
+export const CHUNK_TIMEOUT = 10 * 60_000;

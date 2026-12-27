@@ -68,6 +68,7 @@ ui / http ──▶ application ──▶ packages/domain
 - コンテキストの `index.ts` から出せるのは `application` と `packages/domain` だけ。`infrastructure` は、`app/` が直接 import してつなぐ
 - `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` だけ。`src` の外も含め、ほかの場所に置いたファイルは使えない
 - テストの補助ファイルは `apps/*/test/support/` に置き、同じアプリの `test/` からだけ使う
+- R2 の binding と型を使えるのは `apps/worker/src/contexts/library/infrastructure/r2.ts` だけ。どの操作も、D1 で回数を増やしたときに返る許可を渡す ([cost.md](cost.md))
 - `import()` の行き先は文字列で書く。`import.meta` は `import.meta.env` だけを使う。lint から行き先が見えないため
 
 ### 2 つのコンテキストをまとめて書くとき

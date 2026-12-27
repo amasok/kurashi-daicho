@@ -9,3 +9,8 @@ export function logUnhandledError() {
 export function logMailFailure() {
   console.error('mail_failed');
 }
+
+/** D1 で数えていないファイルが、R2 で見つかった */
+export function logUncountedFile() {
+  console.error('uncounted_file');
+}
