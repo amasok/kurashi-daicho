@@ -2,6 +2,7 @@ import {
   type ComponentType,
   type ReactNode,
   useDeferredValue,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -17,7 +18,7 @@ import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
-import { ListPane } from './list.tsx';
+import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
 import { MoneyPane } from './money.tsx';
 import { type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
@@ -90,6 +91,29 @@ export function LibraryScreens({
   const [unchecked, setUnchecked] = useState(false);
   /** 期限・一覧・お金に戻ったときに伝えること。そこから離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
+  /** 別の保管庫へ移した記録と、移した先で伝えること */
+  const [arrival, setArrival] = useState<{ readonly from: string; readonly text: string } | null>(
+    null,
+  );
+  const openId = 'id' in route ? route.id : null;
+  // 開いている記録が別の保管庫へ移されたら、移した先を開く
+  const movedId =
+    openId !== null &&
+    (route.screen === 'product' || route.screen === 'document') &&
+    !state.entries.some(({ id }) => id === openId)
+      ? (state.movedIds.get(openId) ?? null)
+      : null;
+  useEffect(() => {
+    if (openId !== null && movedId !== null) {
+      navigation.goTo(path.replace(openId, movedId), { replace: true });
+    }
+  }, [openId, movedId, path, navigation]);
+  if (arrival && openId !== arrival.from && openId !== state.movedIds.get(arrival.from)) {
+    setArrival(null);
+  }
+  /** 一覧で、まとめて移すために選んでいるもの。幅が替わっても残す */
+  const [picked, setPicked] = useState<Picked | null>(null);
+  if (picked && topName !== 'list') setPicked(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
   const disposed = useMemo(() => listDisposed(state.entries), [state.entries]);
   // 数が多いときも、打つのを待たせない
@@ -171,6 +195,9 @@ export function LibraryScreens({
         onKind={setKind}
         unchecked={unchecked}
         onUnchecked={setUnchecked}
+        onNotice={setNotice}
+        picked={picked}
+        onPicked={setPicked}
       />
     ) : topName === 'money' ? (
       <MoneyPane {...pane} key="money" shown={inVault(items)} today={today} />
@@ -229,6 +256,10 @@ export function LibraryScreens({
       today={today}
       onGone={() => {
         navigation.goTo(top, { replace: true });
+      }}
+      arrived={arrival && state.movedIds.get(arrival.from) === route.id ? arrival.text : null}
+      onMoved={(text) => {
+        setArrival({ from: route.id, text });
       }}
       onRemoved={({ product }) => {
         navigation.goTo(top, { replace: true });

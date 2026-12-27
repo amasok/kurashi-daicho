@@ -45,6 +45,8 @@ import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
 import type { VaultPerson } from '../application/profile.ts';
 import {
+  type MovedHow,
+  type MoveResult,
   creatorOf,
   type LibraryState,
   type ProductEntry,
@@ -82,6 +84,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
     'ほかの人が入れたものなので、すぐに完全に消せるのは、入れた人とオーナーだけです。消してから 30 日たつと、消えます。',
   'others-files':
     'ほかの人が入れた書類が付いているので、すぐに完全に消せるのは、オーナーだけです。消してから 30 日たつと、消えます。',
+  'destination-unavailable':
+    '移す先の保管庫に、いまは入れられません。入っているか、「編集できる」かを確かめてください。',
   'files-missing': '書類を送れませんでした。もう一度押してください。',
   'files-incomplete': '書類を送り終わっていません。もう一度押してください。',
   'too-many-files': `1 つの記録に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
@@ -102,6 +106,21 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-large': '入れた内容が多すぎて、保存できません。',
   invalid: '入れた内容を確かめてください。',
 };
+
+/** 移せない理由。ほかの理由は、ほかの操作と同じ */
+const MOVE_PROBLEMS: Partial<Record<WriteProblem, string>> = {
+  'view-only': 'この保管庫では「見るだけ」なので、移せません。',
+  'not-creator': '移せるのは、入れた人とオーナーだけです。',
+  'others-files': 'ほかの人の書類が付いているので、移せるのはオーナーだけです。',
+  unreachable: 'つながらないので、移せませんでした。つながっているときに、もう一度押してください。',
+  'too-many-products': '移す先は、登録できる数に達しています。',
+  'storage-full': '保存できる量を超えるので、移せません。移したものは、あなたの分に数えます。',
+  'file-storage-full':
+    '書類を置ける量を超えるので、移せません。移した書類は、あなたの分に数えます。',
+};
+
+export const moveProblemText = (problem: WriteProblem): string =>
+  MOVE_PROBLEMS[problem] ?? PROBLEMS[problem];
 
 export const problemText = (problem: WriteProblem): string => PROBLEMS[problem];
 
@@ -392,12 +411,40 @@ const SENDING: Record<Delivery, string> = {
   never: '送れません',
 };
 
+/** 移された記録の、送っていない変更の様子 */
+const MOVED_WAITS: Record<MovedHow, string> = {
+  follow: '移した先へ送ります',
+  wait: '移した先を確かめています',
+  confirm: '別の保管庫へ移されています',
+  open: '共有の保管庫を開くと送れます',
+  lost: 'ほかの保管庫に移されました',
+};
+
+/** 移された記録の変更を、どうするか */
+export function movedNoteText({ how, vault }: Extract<Waiting, { step: 'moved' }>): string {
+  switch (how) {
+    case 'follow':
+    case 'wait':
+      return 'この記録は、別の保管庫へ移されました。まだ送っていない変更は、移した先を受け取ってから送ります。';
+    case 'confirm':
+      return vault
+        ? `この記録は「${vaultName(vault)}」へ移されました。${viewersText(vault)}。まだ送っていない変更も、そこへ入れますか。`
+        : MOVED_WAITS.confirm;
+    case 'open':
+      return 'この記録は、共有の保管庫へ移されました。設定から共有の保管庫を開くと、まだ送っていない変更も送れます。';
+    case 'lost':
+      return 'ほかの保管庫に移されました。まだ送っていない変更を、自分だけの保管庫に入れるか、捨てるかを選んでください。この端末にない書類は入りません。';
+  }
+}
+
 export function waitingText(waiting: Waiting, delivery: Delivery): string {
   switch (waiting.step) {
     case 'send':
       return SENDING[delivery];
     case 'choose':
       return '変更が重なりました';
+    case 'moved':
+      return MOVED_WAITS[waiting.how];
     case 'gone':
       return 'サーバーからなくなっています';
     case 'update-required':
@@ -780,6 +827,29 @@ export function creatorText(
 ): string | null {
   const creator = creatorOf(entry, vault);
   return creator && personText(creator, vault.people);
+}
+
+/** 移した後に、見られなくなる人 */
+export const unseenAfterText = (from: readonly VaultChoice[]): string => {
+  const shared = from.filter(({ isPersonal }) => !isPersonal);
+  return shared.length === 1 && from.length === 1
+    ? 'この保管庫の人には見えなくなります。'
+    : `${shared.map((vault) => `「${vaultName(vault)}」`).join('と')}の人には見えなくなります。`;
+};
+
+/** 移した後に、見られるようになる人 */
+export const seenAfterText = (to: VaultChoice): string =>
+  to.isPersonal
+    ? '見られるのは、あなただけになります。'
+    : `「${vaultName(to)}」の全員が見られるようになります。${viewersText(to)}。`;
+
+export const arrivedText = (to: VaultChoice): string => `「${vaultName(to)}」へ移しました。`;
+
+/** まとめて移した結果 */
+export function movedText({ moved, left, problem }: MoveResult, to: VaultChoice): string {
+  const done = `${String(moved)} 件を「${vaultName(to)}」へ移しました。`;
+  if (left.length === 0) return done;
+  return `${done}残りの ${String(left.length)} 件は、移せませんでした。${problem ? moveProblemText(problem) : ''}`;
 }
 
 /** 「見るだけ」の人に出す文 */

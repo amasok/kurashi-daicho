@@ -27,6 +27,7 @@ import {
   type Preferences,
   type ProductState,
   type SealedProfile,
+  type ProductMove,
   type ProductWrite,
   type StoredVault,
   type VaultPlace,
@@ -95,6 +96,10 @@ export class FakeLibraryServer {
   readonly fetched: string[] = [];
   /** 要求を受け取るたびに、答える前に呼ぶ */
   before: ((method: Method) => unknown) | null = null;
+  /** 移す先のサーバー。保管庫が 1 つだけのテストでは、移せない */
+  destination: (vaultId: string) => FakeLibraryServer | null = () => null;
+  /** 受け付けた移すこと */
+  readonly moves: ProductMove[] = [];
   #change = 0;
   readonly #faults: { method: Method; code: LibraryErrorCode; after: boolean }[] = [];
 
@@ -214,6 +219,35 @@ export class FakeLibraryServer {
             throw new LibraryError('version-conflict');
           }
           this.place({ id, version: version + 1, changedAt: this.time, record: null });
+        }),
+      move: (_vaultId, move) =>
+        this.#call('move', () => {
+          const { productId: id, generation, version, to } = move;
+          if (generation !== this.generation) throw new LibraryError('generation-changed');
+          const current = this.products.get(id);
+          // 送り直しなら、もう移してある
+          if (current?.record === null && current.movedTo?.productId === to.productId) return;
+          if (!current || current.record === null || current.version !== version) {
+            throw new LibraryError('version-conflict');
+          }
+          const target = this.destination(to.vaultId);
+          if (!target || target.products.has(to.productId)) throw new LibraryError('trouble');
+          if (target.keyVersion !== to.keyVersion) throw new LibraryError('vault-key-changed');
+          this.moves.push(move);
+          target.place({
+            ...{ id: to.productId, version: 1, changedAt: this.time, deletedAt: null },
+            ...{ keyVersion: to.keyVersion, record: to.record },
+          });
+          for (const [fileId, file] of this.files) {
+            if (file.product !== id) continue;
+            this.files.delete(fileId);
+            target.files.set(fileId, { ...file, product: to.productId });
+          }
+          const { vaultId, productId } = to;
+          this.place({
+            ...{ id, version: version + 1, changedAt: this.time, record: null },
+            movedTo: { vaultId, productId },
+          } as never);
         }),
       registerFile: (_vaultId, { id, bytes }) =>
         this.#call('registerFile', () => {
@@ -533,6 +567,40 @@ export class MemoryLibraryStore implements LibraryStore {
     });
   }
 
+  rehome(...[from, to, fileIds]: Parameters<LibraryStore['rehome']>) {
+    return this.#run(() => {
+      const [source, target] = [from, to].map((at) => `${at.accountId} ${at.vaultId}`);
+      if (!this.vaults.has(target ?? '')) return false;
+      const chosen = this.placed.get(`${source ?? ''} ${from.productId}`);
+      if (chosen) this.placed.set(`${target ?? ''} ${to.productId}`, chosen);
+      this.placed.delete(`${source ?? ''} ${from.productId}`);
+      for (const id of new Set([...(chosen ?? []), ...fileIds])) {
+        const file = this.files.get(`${source ?? ''} ${id}`);
+        if (!file || file.openedAt === null) continue;
+        this.files.set(`${target ?? ''} ${id}`, file);
+        this.files.delete(`${source ?? ''} ${id}`);
+      }
+      return true;
+    });
+  }
+
+  transfer(...[from, to, pending]: Parameters<LibraryStore['transfer']>) {
+    return this.#run(() => {
+      const before = `${from.accountId} ${from.vaultId} ${from.productId}`;
+      const after = `${to.accountId} ${to.vaultId} ${to.productId}`;
+      const held = this.outbox.get(before);
+      if (!this.vaults.has(`${to.accountId} ${to.vaultId}`)) return false;
+      if (held?.revision !== from.revision || this.outbox.has(after)) return false;
+      if (this.full) throw new Error('full');
+      this.outbox.set(after, structuredClone(pending));
+      this.outbox.delete(before);
+      for (const { id } of held.files) {
+        this.files.delete(`${from.accountId} ${from.vaultId} ${id}`);
+      }
+      return true;
+    });
+  }
+
   trimFiles(limit: number) {
     return this.#run(() => {
       const bytesOf = (chunks: Map<number, Bytes>) =>
@@ -604,6 +672,8 @@ export class FakeDevice {
   readonly lostSessions: true[] = [];
   /** 鍵を消してよいと伝わった保管庫 */
   readonly forgotten: string[] = [];
+  /** 作った、外へ移した知らせ */
+  readonly told: { vaultId: string; name: string | null; title: string }[] = [];
   /** できることや鍵を、聞き直すように頼まれた回数 */
   asked = 0;
   /** 後でもう一度送る予定。時間は進まないので、`retry` で起こす */
@@ -658,6 +728,11 @@ export class FakeDevice {
         const key = Symbol('timer');
         this.timers.set(key, { delay, work });
         return () => this.timers.delete(key);
+      },
+      movedOutEvent: (vault, name, title) => {
+        this.told.push({ vaultId: vault.id, name, title });
+        const content = new Uint8Array(1);
+        return Promise.resolve({ id: crypto.randomUUID(), keyVersion: vault.keyVersion, content });
       },
       photos: this.photos,
       pdf: noPdf,

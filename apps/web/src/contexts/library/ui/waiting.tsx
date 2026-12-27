@@ -4,6 +4,7 @@ import {
   isDeleted,
   type LibraryState,
   type ProductEntry,
+  type Waiting,
   type WriteProblem,
 } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
@@ -15,8 +16,10 @@ import {
   problemText,
   productTitle,
   filesText,
+  movedNoteText,
   progressText,
   refusalText,
+  vaultName,
   waitingText,
 } from './messages.ts';
 import { DELETED_PATH, type Navigation, overlapPath, productPath } from './navigation.ts';
@@ -66,6 +69,9 @@ export function WaitingNote({
         </Link>
       </div>
     );
+  }
+  if (waiting.step === 'moved') {
+    return <MovedNote library={library} entry={entry} waiting={waiting} onGone={onGone} />;
   }
   const { step, seen } = waiting;
   const act = async (action: Promise<WriteProblem | null>) => {
@@ -139,6 +145,71 @@ export function WaitingNote({
         problemText={problemText}
         action={() => act(library.discard(id, seen))}
       />
+    </div>
+  );
+}
+
+/** 別の保管庫へ移された記録の、送っていない変更 */
+function MovedNote({
+  library,
+  entry: { id, product },
+  waiting,
+  onGone,
+}: {
+  library: Library;
+  entry: ProductEntry;
+  waiting: Extract<Waiting, { step: 'moved' }>;
+  onGone: () => void;
+}) {
+  const [busy, problem, run] = useAction();
+  const { how, vault, seen } = waiting;
+  const act = async (action: Promise<WriteProblem | null>) => {
+    const failed = await action;
+    const { entries, movedIds } = library.state();
+    // 移した先を開けるなら、そちらへ移る
+    if (!failed && !entries.some((other) => other.id === id) && !movedIds.has(id)) onGone();
+    return failed;
+  };
+  return (
+    <div className="note stack">
+      <p>{movedNoteText(waiting)}</p>
+      <ProblemText problem={problem} />
+      {how === 'confirm' && vault && (
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            run(() => act(library.followMove(id, seen)));
+          }}
+        >
+          「{vaultName(vault)}」に入れる
+        </button>
+      )}
+      {(how === 'confirm' || how === 'lost') && product.deletedAt === undefined && (
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            run(() => act(library.takeOut(id, seen)));
+          }}
+        >
+          自分だけの保管庫に入れる
+        </button>
+      )}
+      {/* 開けば送れるもの、すぐに送るものは、まだ選ばせない */}
+      {how !== 'open' && how !== 'follow' && (
+        <Confirm
+          label="変更を捨てる"
+          name={`${productTitle(product)} の変更を捨てる`}
+          question="まだ送っていない変更を捨てますか。元に戻せません。"
+          answer="捨てる"
+          disabled={busy}
+          problemText={problemText}
+          action={() => act(library.discard(id, seen))}
+        />
+      )}
     </div>
   );
 }

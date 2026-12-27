@@ -6,6 +6,7 @@ import {
   type FindSiteImagesRequest,
   imageRefusalResponseSchema,
   listProductsResponseSchema,
+  type MoveProductRequest,
   manualRefusalResponseSchema,
   type ProductState as SentProductState,
   type PurgeProductRequest,
@@ -39,6 +40,7 @@ const CODES: Partial<
   view_only: 'view-only',
   not_creator: 'not-creator',
   others_files: 'others-files',
+  destination_unavailable: 'destination-unavailable',
   version_conflict: 'version-conflict',
   generation_changed: 'generation-changed',
   product_limit_reached: 'too-many-products',
@@ -110,7 +112,7 @@ interface Encoding {
 export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi {
   return {
     async list(vaultId, after) {
-      const path = `${productsOf(vaultId)}?after=${String(after)}`;
+      const path = `${productsOf(vaultId)}?after=${String(after)}&moves=1`;
       const { body, answeredAt } = await http.getWithTime(path);
       const page = listProductsResponseSchema.safeParse(body).data;
       if (!page) throw libraryError('unexpected_response');
@@ -135,6 +137,15 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
     async purge(vaultId, { id, generation, version }) {
       const request: PurgeProductRequest = { generation, version };
       await http.post(`${productsOf(vaultId)}/${id}/purge`, request);
+    },
+
+    async move(vaultId, { productId, generation, version, to, event }) {
+      const request: MoveProductRequest = {
+        ...{ generation, version },
+        to: { ...to, record: encode(to.record) },
+        event: event && { ...event, content: encode(event.content) },
+      };
+      await http.post(`${productsOf(vaultId)}/${productId}/move`, request);
     },
 
     async registerFile(vaultId, { id, bytes }) {

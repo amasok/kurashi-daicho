@@ -1,6 +1,12 @@
 import type { Bytes } from '@torisetsu/crypto';
 import type { Copy, HeldProduct, Position, ProductState } from './ports.ts';
 
+/**
+ * 移した先の版 1 より前の中身を元にした、という印。元の保管庫の版は、移した先の版とは比べられない。
+ * どの版よりも大きいので、これを知らない 1 つ前の画面は、送らずに待つ
+ */
+export const BEFORE_MOVE = 0xffff_ffff;
+
 const markOf = (copy: Copy | null) =>
   copy && [copy.generation, copy.state.version, copy.state.change, copy.written ?? false];
 
@@ -55,9 +61,11 @@ export function hasOlderKey(held: HeldProduct | undefined, state: ProductState):
 /** 手元の、サーバーから受け取った版の、いちばん新しい鍵の版。なければ 0 */
 export function newestKeyOf(held: HeldProduct | undefined): number {
   const copied = held?.copy?.state;
+  const base = held?.pending?.base;
   return Math.max(
     copied && copied.record !== null ? copied.keyVersion : 0,
-    held?.pending?.base?.keyVersion ?? 0,
+    // 移した先のいまの鍵で、この端末が暗号化しただけのもの
+    base && base.version !== BEFORE_MOVE ? base.keyVersion : 0,
   );
 }
 
