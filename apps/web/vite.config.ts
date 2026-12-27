@@ -7,6 +7,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 let outDir: string;
 
+// 本番の見た目は、本番に出す build だけにする。ほかはすべて開発の見た目にする。
+// 名前と色は、環境ごとのマニフェストだけに書く
+const publicDir = resolve(
+  import.meta.dirname,
+  'public',
+  process.env.DEPLOY_ENVIRONMENT === 'production' ? 'production' : 'development',
+);
+const look = JSON.parse(readFileSync(resolve(publicDir, 'manifest.webmanifest'), 'utf8')) as {
+  name: string;
+  theme_color: string;
+};
+
 function sha256(...parts: (string | Buffer)[]) {
   const hash = createHash('sha256');
   for (const part of parts) hash.update(part);
@@ -135,7 +147,11 @@ function pdfRoom(): Plugin {
 }
 
 export default defineConfig({
+  publicDir,
   define: {
+    // index.html の中の %APP_NAME% と %THEME_COLOR% も、これで替わる
+    'import.meta.env.APP_NAME': JSON.stringify(look.name),
+    'import.meta.env.THEME_COLOR': JSON.stringify(look.theme_color),
     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? 'dev'),
   },
   server: {

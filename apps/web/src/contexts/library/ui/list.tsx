@@ -59,7 +59,7 @@ export function ListPane({
   return (
     <>
       <header className="list-header">
-        <span className="brand">トリセツ</span>
+        <span className="brand">{import.meta.env.APP_NAME}</span>
         {items.length + disposed > 0 && (
           <Link to="/search" className="icon-link" aria-label="さがす">
             <Icon name="search" size={26} />

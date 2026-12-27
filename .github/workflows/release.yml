@@ -74,6 +74,8 @@ jobs:
       - run: npm run build
         env:
           APP_VERSION: ${{ needs.target.outputs.version }}
+          # 名前とアイコンが、これで決まる
+          DEPLOY_ENVIRONMENT: ${{ needs.target.outputs.environment }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web
@@ -114,6 +116,9 @@ jobs:
         with:
           name: web
           path: apps/web/dist
+      # 本番に開発の名前とアイコンを出したり、その逆になったりしない
+      - name: Check the look
+        run: node tools/deploy/check-look.ts
       # 秘密の値は、要る手順にだけ渡す
       - name: Write the deploy config
         run: node tools/deploy/write-config.ts

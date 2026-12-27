@@ -22,7 +22,7 @@ export function Cover({
   return (
     <>
       <main className="cover">
-        <h1 className="cover-title">トリセツ</h1>
+        <h1 className="cover-title">{import.meta.env.APP_NAME}</h1>
         {view.screen === 'closed' && <p className="cover-status">準備中</p>}
         <div role="status">
           {view.screen === 'unreachable' && <p className="text">{REASONS[view.reason]}</p>}
