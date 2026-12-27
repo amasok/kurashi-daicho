@@ -1,8 +1,11 @@
 import { idSchema } from '@torisetsu/contract/encoding';
 import {
+  acceptDirectInviteRequestSchema,
   approveRequestSchema,
+  cancelDirectInviteRequestSchema,
   cancelInviteRequestSchema,
   changeRoleRequestSchema,
+  createDirectInviteRequestSchema,
   createHouseholdRequestSchema,
   createSharedInviteRequestSchema,
   disbandRequestSchema,
@@ -48,7 +51,10 @@ export function sharedRoutes() {
         invites: [...one.invites],
         previousKeys: [...one.previousKeys],
         left: [...one.left],
+        directInvites: [...one.directInvites],
       })),
+      received: [...found.received],
+      contacts: found.contacts,
       ended: [...found.ended],
     });
   });
@@ -211,6 +217,44 @@ export function sharedRoutes() {
     const { authKey, ...approval } = body;
     const proven = await prove(household, opened, authKey);
     return respond(c, await household.invites.approve(vaultId, { ...approval, inviteId }, proven));
+  });
+
+  routes.post('/:vault/direct-invites', whenEnabled, async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, createDirectInviteRequestSchema);
+    if (!body) return invalid(c);
+    const { authKey, ...invite } = body;
+    const proven = await prove(household, opened, authKey);
+    return respond(c, await household.directInvites.create(vaultId, invite, proven));
+  });
+
+  // オーナーが取り消すのと、宛先の人が断るのは同じ。どちらも、証しもスイッチも求めない
+  routes.delete('/:vault/direct-invites/:invite', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    const inviteId = idSchema.safeParse(c.req.param('invite')).data;
+    if (vaultId === undefined || inviteId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, cancelDirectInviteRequestSchema);
+    if (!body) return invalid(c);
+    const { directInvites, now } = household;
+    return respond(c, await directInvites.cancel(opened, vaultId, inviteId, body, now()));
+  });
+
+  routes.post('/:vault/direct-invites/:invite/accept', whenEnabled, async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    const inviteId = idSchema.safeParse(c.req.param('invite')).data;
+    if (vaultId === undefined || inviteId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, acceptDirectInviteRequestSchema);
+    if (!body) return invalid(c);
+    const { authKey, ...acceptance } = body;
+    const proven = await prove(household, opened, authKey);
+    return respond(
+      c,
+      await household.directInvites.accept(vaultId, { ...acceptance, inviteId }, proven),
+    );
   });
 
   return routes;

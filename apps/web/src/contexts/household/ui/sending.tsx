@@ -5,6 +5,8 @@ import { Heading, ProblemText } from './parts.tsx';
 const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: string }> = {
   create: { sending: '保管庫を作っています', unknown: '保管庫を作れたか' },
   invite: { sending: '招待を作っています', unknown: '招待を作れたか' },
+  'invite-by-name': { sending: '招いています', unknown: '招けたか' },
+  accept: { sending: '参加しています', unknown: '参加できたか' },
   join: { sending: '申し込んでいます', unknown: '申し込めたか' },
   approve: { sending: '参加を認めています', unknown: '参加を認めたか' },
   rotate: { sending: '鍵を入れ替えています', unknown: '鍵を入れ替えたか' },

@@ -68,7 +68,8 @@ export function startApp(): {
     discardUnsent: (accountId, revisions) => store.discard(accountId, revisions),
     connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
     household: {
-      open: (accountId, accountKey) => households.openAlong(accountId, accountKey),
+      open: (accountId, accountKey, personal) =>
+        households.openAlong(accountId, accountKey, personal),
       change: (accountId, accountKey, change) => households.change(accountId, accountKey, change),
     },
     now: Date.now,

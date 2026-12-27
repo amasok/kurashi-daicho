@@ -9,8 +9,10 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { InviteStore, Outcome, Refusal } from '../application/ports.ts';
 import {
+  checked,
   countOperation,
   firstUnmet,
+  headsIn,
   type HouseholdAccess,
   type HouseholdSettings,
   joinedBy,
@@ -19,25 +21,24 @@ import {
   ONE_ROW,
   permitted,
   proof,
+  REJOINED,
   standing,
+  takenSeats,
   toOutcome,
   versionBefore,
   WEIGHTS,
   withinLimit,
 } from './conditions.ts';
+import { contactsFollow, putContacts } from './contact-store.ts';
+import { rosterFollows, rosterValues } from './roster.ts';
 import {
+  householdDirectInvites,
   householdEvents,
   householdInviteLookups,
   householdInvites,
   householdMembers,
+  households,
 } from './schema.ts';
-
-const membersOf = (vaultId: SQL) =>
-  sql<number>`(SELECT count(*) FROM household_members AS counted WHERE counted.vault_id = ${vaultId} AND counted.ended_at IS NULL)`;
-
-/** 人の確かめ直しを待っていない。待つ間は、戻った版の鍵を、新しい人に渡さない */
-const checked = (vaultId: SQL) =>
-  sql`EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = ${vaultId} AND host.check_due = 0)`;
 
 export function inviteStore(
   d1: D1Database,
@@ -71,7 +72,7 @@ export function inviteStore(
           // 使った招待と取り消した招待の値でも作れない。前のリンクで、別の保管庫に誘わせないため
           sql`NOT EXISTS (SELECT 1 FROM household_invite_lookups AS used WHERE used.lookup = ${lookup}) AND NOT EXISTS (SELECT 1 FROM household_invites AS taken WHERE taken.lookup = ${lookup} OR (taken.vault_id = ${vaultId} AND taken.id = ${id}))`,
         ],
-        ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        ['household-full', sql`${takenSeats(access, vaultId, now)} < ${MAX_HOUSEHOLD_MEMBERS}`],
         [
           'too-many-invites',
           sql`(SELECT count(*) FROM household_invites AS live WHERE live.vault_id = ${vaultId} AND live.expires_at > ${now}) < ${MAX_HOUSEHOLD_INVITES}`,
@@ -135,7 +136,7 @@ export function inviteStore(
             role: sql<MemberRole>`invite.role`,
             expiresAt: sql<number>`invite.expires_at`,
             requestedBy: sql<string | null>`invite.requested_by`,
-            members: membersOf(vaultId),
+            members: headsIn(vaultId),
             notesVersion: versionBefore('notes_version', vaultId, sql`${accountId}`),
           })
           .from(sql`household_invites AS invite`)
@@ -194,7 +195,7 @@ export function inviteStore(
 
     async approve(
       vault,
-      { inviteId, keyVersion, request, keyWrap, memberName, notes, event },
+      { inviteId, keyVersion, request, keyWrap, memberName, notes, event, roster, contacts },
       proven,
     ) {
       const { session, now } = proven;
@@ -218,11 +219,14 @@ export function inviteStore(
           'not-found',
           sql`${access.accountAttached(applicant)} AND NOT ${joinedTo(applicant, vaultId)} AND ${joinedBy(applicant)} < ${MAX_JOINED_HOUSEHOLDS}`,
         ],
-        ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        [
+          'household-full',
+          sql`${takenSeats(access, vaultId, now, applicant)} < ${MAX_HOUSEHOLD_MEMBERS}`,
+        ],
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
         [
           'household-changed',
-          sql`${versionBefore('notes_version', vaultId, sql`${accountId}`)} + 1 = ${notes.version} AND ${versionBefore('name_version', vaultId, applicant)} + 1 = ${memberName.version}`,
+          sql`${versionBefore('notes_version', vaultId, sql`${accountId}`)} + 1 = ${notes.version} AND ${versionBefore('name_version', vaultId, applicant)} + 1 = ${memberName.version} AND ${rosterFollows(vaultId, roster)} AND ${contactsFollow(accountId, contacts)}`,
         ],
         ['daily-limit', withinLimit(WEIGHTS.approve, weightPerDay, now)],
       ]);
@@ -258,6 +262,25 @@ export function inviteStore(
           .select(
             sql`SELECT asked.vault_id, ${now}, ${event.id}, 'joined', asked.requested_by, ${keyVersion}, ${event.content} ${invited}`,
           ),
+        ...(roster
+          ? [
+              db
+                .update(households)
+                .set(rosterValues(roster, keyVersion))
+                .where(and(eq(households.vaultId, vaultId), counted)),
+            ]
+          : []),
+        ...putContacts(d1, accountId, contacts, counted),
+        // 名前でも招いていたら、もう要らない
+        db
+          .delete(householdDirectInvites)
+          .where(
+            and(
+              eq(householdDirectInvites.vaultId, vaultId),
+              sql`${householdDirectInvites.accountId} = ${applicant}`,
+              counted,
+            ),
+          ),
         // 申し込みを読む文より後に置く
         db
           .delete(householdInvites)
@@ -269,20 +292,3 @@ export function inviteStore(
     },
   };
 }
-
-/** 前にいた人が戻るときは、終わった行を書き替える */
-const REJOINED = {
-  target: [householdMembers.vaultId, householdMembers.accountId],
-  set: {
-    name: sql`excluded.name`,
-    nameKeyVersion: sql`excluded.name_key_version`,
-    nameVersion: sql`excluded.name_version`,
-    notes: sql`excluded.notes`,
-    notesVersion: sql`excluded.notes_version`,
-    notesTerm: sql`excluded.notes_term`,
-    joinedAt: sql`excluded.joined_at`,
-    endedAt: null,
-    endedBy: null,
-    role: sql`excluded.role`,
-  },
-};

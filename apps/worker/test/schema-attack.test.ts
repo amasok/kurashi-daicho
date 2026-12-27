@@ -112,7 +112,7 @@ describe('制約', () => {
     "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
     "INSERT INTO account_key_pairs VALUES ('missing', 'p', 'w', 0)",
-    "INSERT INTO households VALUES ('v', 'a', 0, 'n', 1, 1, 0, 0, 0, 0, NULL)",
+    "INSERT INTO households VALUES ('v', 'a', 0, 'n', 1, 1, 0, 0, 0, 0, NULL, NULL, 0)",
     "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL, 'edit', NULL)",
     "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'manager', NULL)",
     "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL, 'edit')",

@@ -77,7 +77,8 @@ class Tab {
     this.browser = browser;
     this.households = server.households(browser, () => this.identity);
     this.identity = browser.tab(undefined, {
-      open: (accountId, accountKey) => this.households.openAlong(accountId, accountKey),
+      open: (accountId, accountKey, personal) =>
+        this.households.openAlong(accountId, accountKey, personal),
       change: (accountId, accountKey, change) =>
         this.households.change(accountId, accountKey, change),
     });

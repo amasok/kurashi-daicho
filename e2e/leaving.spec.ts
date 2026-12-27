@@ -1,93 +1,28 @@
 // 外す・下げる・抜ける・なくすを、3 人の端末で確かめる (docs/stage-5.md)。名前と製品は架空のもの
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { fits, heading, press, signUp, storedOnDevice } from './support/identity.ts';
+import {
+  admit,
+  finish,
+  found,
+  HOME,
+  look,
+  member,
+  openKeys,
+  openVault,
+  person,
+  type Person,
+  vaultRow,
+} from './support/household.ts';
+import { press, storedOnDevice } from './support/identity.ts';
 import { button, heldOnDevice, pressReady, sent, title } from './support/library.ts';
 
-const HOME = 'みどり家';
-const WIDTHS = [320, 390, 1200];
-
-interface Person {
-  readonly page: Page;
-  readonly recoveryKey: string;
-  /** 画面で起きたエラー。つながらない間の、通信の失敗は数えない */
-  readonly errors: string[];
-}
-
-async function person(browser: Browser, email: string): Promise<Person> {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
-  page.setDefaultTimeout(15_000);
-  const account = await signUp(page, email);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error' && !message.text().includes('ERR_INTERNET_DISCONNECTED')) {
-      errors.push(message.text());
-    }
-  });
-  return { page, errors, ...account };
-}
-
-/** どの幅でも横にはみ出さない。LEAVING_SHOTS に置き場所を渡したときだけ、写真も撮る */
-async function look(page: Page, name: string) {
-  const directory = process.env.LEAVING_SHOTS;
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: 844 });
-    await fits(page);
-    if (directory) {
-      await page.screenshot({ path: `${directory}/${name}-${String(width)}.png`, fullPage: true });
-    }
-  }
-  await page.setViewportSize({ width: 390, height: 844 });
-}
-
-async function openKeys({ page, recoveryKey }: Person) {
-  await expect(heading(page, '先に、鍵を開いてください')).toBeVisible();
-  await press(page, '復旧キーで開く');
-  await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);
-  await button(page, '開く').click();
-}
-
-const vaultRow = (page: Page, name = HOME) =>
-  page.getByRole('link', { name: new RegExp(`^${name} `) });
-const member = (page: Page, name: string) =>
-  page.getByRole('button', { name: new RegExp(`^${name}`) });
 const choice = (page: Page, name: string, value: string) =>
   page.getByRole('group', { name: new RegExp(`^${name}`) }).getByRole('radio', { name: value });
-
-/** 開き直して、保管庫の画面を出す */
-async function openVault({ page }: Person, name = HOME) {
-  await page.goto('/settings');
-  await vaultRow(page, name).click();
-  await expect(title(page, `${name}の保管庫`)).toBeVisible();
-}
 
 async function openProduct({ page }: Person, name: string) {
   await page.goto('/list');
   await page.getByRole('link', { name }).click();
   await expect(title(page, name)).toBeVisible();
-}
-
-async function admit(owner: Person, guest: Person, memberName: string) {
-  await openVault(owner);
-  await press(owner.page, '人を招く');
-  await owner.page.getByRole('radio', { name: '編集できる' }).check();
-  await press(owner.page, 'リンクを作る');
-  await openKeys(owner);
-  const link = await owner.page.getByLabel('招待のリンク', { exact: true }).inputValue();
-  await press(owner.page, '渡しました');
-  await guest.page.goto(link);
-  await guest.page.getByLabel('あなたの名前').fill(memberName);
-  await press(guest.page, '参加を申し込む');
-  await openKeys(guest);
-  await expect(guest.page.getByText('参加を申し込みました')).toBeVisible();
-  await openVault(owner);
-  await press(owner.page, '申し込みを見る');
-  await openKeys(owner);
-  await press(owner.page, '参加を認める');
-  await expect(owner.page.getByText('参加を認めました')).toBeVisible();
-  await guest.page.goto('/settings');
-  await expect(vaultRow(guest.page)).toContainText('編集できる');
 }
 
 /** 共有の保管庫に入れる */
@@ -110,18 +45,6 @@ async function renameProduct(page: Page, name: string) {
   await expect(title(page, name)).toBeVisible();
 }
 
-/** 保管庫を作る */
-async function found(owner: Person) {
-  const { page } = owner;
-  await page.goto('/settings');
-  await page.getByRole('link', { name: '作る', exact: true }).click();
-  await page.getByLabel('保管庫の名前').fill(HOME);
-  await page.getByLabel('あなたの名前').fill('あおい');
-  await button(page, '作る').click();
-  await openKeys(owner);
-  await expect(title(page, `${HOME}の保管庫`)).toBeVisible();
-}
-
 /** 3 人の保管庫に、製品を 1 つ入れたところまで */
 async function three(browser: Browser, emails: readonly [string, string, string]) {
   const [aoi, sora, umi] = [
@@ -135,13 +58,6 @@ async function three(browser: Browser, emails: readonly [string, string, string]
   await share(aoi, '架空の炊飯器');
   for (const guest of [sora, umi]) await openProduct(guest, '架空の炊飯器');
   return { aoi, sora, umi };
-}
-
-async function finish(people: readonly Person[]) {
-  for (const { page, errors } of people) {
-    expect(errors).toEqual([]);
-    await page.context().close();
-  }
 }
 
 test('つながらない間に外された端末は、控えと鍵を消し、送っていない変更だけを残して決めてもらう', async ({

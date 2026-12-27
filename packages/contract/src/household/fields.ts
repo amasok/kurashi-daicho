@@ -1,6 +1,6 @@
-import { MAX_HOUSEHOLD_NAME_LENGTH } from '@torisetsu/domain/household';
+import { MAX_HOUSEHOLD_MEMBERS, MAX_HOUSEHOLD_NAME_LENGTH } from '@torisetsu/domain/household';
 import * as z from 'zod';
-import { base64Url, base64UrlBetween, wrappedKeySchema } from '../encoding/index.ts';
+import { base64Url, base64UrlBetween, idSchema, wrappedKeySchema } from '../encoding/index.ts';
 
 /** 形式の版 (1) + IV (12) + 認証タグ (16) */
 const SEALED_OVERHEAD = 29;
@@ -22,6 +22,13 @@ export const eventContentSchema = sealed(512);
 /** 控え。メンバー 7 人と、譲られたときの、前のオーナーの分 */
 export const notesSchema = sealed(4096);
 
+/** 相手の控え。50 人分 */
+export const contactsSchema = sealed(16 * 1024);
+/** 名前の招待の中身 */
+export const directInviteContentSchema = sealed(1024);
+/** 名簿。8 人分 */
+export const rosterContentSchema = sealed(2048);
+
 export const versionSchema = z.int().positive();
 export const authKeySchema = base64Url(32);
 /** 招待の秘密から導いた、探すための値。秘密は送らない */
@@ -34,3 +41,21 @@ export const keyPairSchema = z.strictObject({
   /** AK から導いた鍵で包んだ秘密鍵 */
   wrap: wrappedKeySchema,
 });
+
+/** 書き直した相手の控え。`version` は、前の版に 1 を足したもの。前の版がなければ 1 */
+export const newContactsSchema = z.strictObject({
+  version: versionSchema,
+  content: contactsSchema,
+});
+
+/** 作り直した名簿。鍵の版は、その要求で使う鍵の版。代は、いまのオーナーの代 */
+export const newRosterSchema = z
+  .strictObject({
+    version: versionSchema,
+    content: rosterContentSchema,
+    /** オーナーのほかの全員の印 */
+    seals: z
+      .array(z.strictObject({ accountId: idSchema, seal: wrappedKeySchema }))
+      .max(MAX_HOUSEHOLD_MEMBERS - 1),
+  })
+  .refine(({ seals }) => new Set(seals.map(({ accountId }) => accountId)).size === seals.length);

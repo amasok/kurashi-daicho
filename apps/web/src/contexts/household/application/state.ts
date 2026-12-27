@@ -15,6 +15,28 @@ export interface Member {
   readonly joinedAt: number;
   /** 確かめ直すときだけ。この端末の新しい控えには、もういない */
   readonly wasRemoved: boolean;
+  /**
+   * オーナーが確かめた人の並びにいるか。`no` は、サーバーが混ぜて見せているかもしれない。`unknown` は、
+   * オーナーの端末の控えが古く、鍵を開くまで分からない
+   */
+  readonly confirmed: 'yes' | 'no' | 'unknown';
+}
+
+/** 名前で招いて、まだ受けていない人。オーナーにだけ見える */
+export interface Invited {
+  readonly id: string;
+  readonly accountId: string;
+  /** 相手の控えにある名前。この端末になければ null */
+  readonly name: string | null;
+  readonly role: MemberRole;
+  readonly expiresAt: number;
+}
+
+/** リンクで確かめたことのある人。名前で招ける */
+export interface KnownPerson {
+  readonly accountId: string;
+  readonly name: string;
+  readonly confirmedAt: number;
 }
 
 /** 使える招待。オーナーにだけ見える */
@@ -71,6 +93,7 @@ export interface Household {
   readonly keys: KeyState;
   readonly members: readonly Member[];
   readonly invites: readonly Invite[];
+  readonly invited: readonly Invited[];
   /** 鍵を入れ替えるまでの間の、抜けた人の名前。開けなければ null。オーナーにだけ見える */
   readonly left: readonly (string | null)[];
   /** 抜けた人がいて、オーナーがまだ鍵を入れ替えていない */
@@ -96,6 +119,23 @@ export interface HouseholdList {
   readonly households: readonly Household[];
   /** 参加を申し込んで、認められるのを待っている数 */
   readonly waiting: number;
+  /** 届いている、名前の招待。だれからのものかは、鍵を開くまで分からない */
+  readonly received: readonly { readonly household: string; readonly expiresAt: number }[];
+  /** リンクで確かめたことのある人。新しく確かめた順 */
+  readonly people: readonly KnownPerson[];
+  /** この端末の `people` が古い。鍵を開くと新しくなる */
+  readonly hasNewPeople: boolean;
+}
+
+/** 開いた名前の招待。受けるか断る */
+export interface Received {
+  readonly household: string;
+  /** 出せる名前でなければ null */
+  readonly name: string | null;
+  readonly manager: string | null;
+  readonly role: MemberRole;
+  readonly members: number;
+  readonly expiresAt: number;
 }
 
 /** 開いた招待 */
@@ -115,7 +155,16 @@ export type Joining =
       readonly requested: boolean;
     };
 
-export type JobKind = 'create' | 'invite' | 'join' | 'approve' | 'rotate' | 'raise' | 'disband';
+export type JobKind =
+  | 'create'
+  | 'invite'
+  | 'invite-by-name'
+  | 'accept'
+  | 'join'
+  | 'approve'
+  | 'rotate'
+  | 'raise'
+  | 'disband';
 
 /** 送った要求の行き先 */
 export interface Sending {
@@ -146,6 +195,7 @@ export interface HouseholdState {
   readonly sending: Sending | null;
   readonly joining: Joining | null;
   readonly review: Review | null;
+  readonly received: Received | null;
   /** 作った招待の秘密 (リンクの `#` の後ろ)。画面を閉じるまでの間だけ */
   readonly invite: { readonly household: string; readonly secret: string } | null;
   /** 最後の操作ができなかった理由 */
@@ -155,8 +205,8 @@ export interface HouseholdState {
     /** `raise` は、下げたときも同じ */
     readonly kind: Exclude<JobKind, 'invite'>;
     readonly household: string;
-    /** 外した人の名前。開けなければ null */
-    readonly removed: readonly (string | null)[];
+    /** 外した人か、名前で招いた人の名前。開けなければ null */
+    readonly people: readonly (string | null)[];
   } | null;
   /** 残すと決めたが、新しい鍵を渡してよいかを確かめられない人 */
   readonly unverified: { readonly household: string; readonly members: readonly string[] } | null;
@@ -170,6 +220,7 @@ export const CLOSED: HouseholdState = {
   sending: null,
   joining: null,
   review: null,
+  received: null,
   invite: null,
   problem: null,
   done: null,

@@ -8,12 +8,17 @@ import * as z from 'zod';
 import { idSchema, timestampSchema, wrappedKeySchema } from '../encoding/index.ts';
 import {
   authKeySchema,
+  contactsSchema,
+  directInviteContentSchema,
   encryptedNameSchema,
   eventContentSchema,
   inviteContentSchema,
   lookupSchema,
+  newContactsSchema,
+  newRosterSchema,
   notesSchema,
   requestContentSchema,
+  rosterContentSchema,
   versionSchema,
 } from './fields.ts';
 
@@ -63,6 +68,8 @@ export const rewrapSharedRequestSchema = z.strictObject({
   keyWrap: wrappedKeySchema,
   /** `term` は、控えに書いた、いちばん新しいオーナーの代 */
   notes: z.strictObject({ version: versionSchema, term: versionSchema, content: notesSchema }),
+  /** 参加したときに確かめたオーナーを足した、相手の控え。足す人がいるときだけ */
+  contacts: newContactsSchema.optional(),
 });
 export type RewrapSharedRequest = z.infer<typeof rewrapSharedRequestSchema>;
 
@@ -107,6 +114,8 @@ export const removeMembersRequestSchema = z
     removed: z
       .array(z.strictObject({ accountId: idSchema, event: newEventSchema }))
       .max(MAX_HOUSEHOLD_MEMBERS),
+    /** 新しい VK で暗号化した、残る人の名簿。1 つ前の画面は送らない */
+    roster: newRosterSchema.optional(),
   })
   .refine(({ members, removed }) => {
     const ids = [...members, ...removed].map(({ accountId }) => accountId);
@@ -135,6 +144,42 @@ export const renameRequestSchema = z.strictObject({
   name: versionedNameSchema,
 });
 export type RenameRequest = z.infer<typeof renameRequestSchema>;
+
+/** 名前で招く。名簿と控えには、招く相手も入れておく */
+export const createDirectInviteRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  id: idSchema,
+  /** 宛先 */
+  accountId: idSchema,
+  keyVersion: versionSchema,
+  role: memberRoleSchema,
+  content: directInviteContentSchema,
+  /** 「2 人だけの鍵」で包んだ、共有の VK */
+  keyWrap: wrappedKeySchema,
+  notes: z.strictObject({ version: versionSchema, content: notesSchema }),
+  roster: newRosterSchema,
+});
+export type CreateDirectInviteRequest = z.infer<typeof createDirectInviteRequestSchema>;
+
+/** 名前の招待を、オーナーが取り消すか、宛先の人が断る */
+export const cancelDirectInviteRequestSchema = z.strictObject({
+  /** 招く相手を間違えたので、鍵の入れ替えが要る印も付ける。オーナーだけ */
+  replaceKey: z.boolean().default(false),
+});
+export type CancelDirectInviteRequest = z.input<typeof cancelDirectInviteRequestSchema>;
+
+/** 名前の招待を受ける */
+export const acceptDirectInviteRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  keyVersion: versionSchema,
+  /** 自分の AK から導いた鍵で包み直した、共有の VK */
+  keyWrap: wrappedKeySchema,
+  memberName: versionedNameSchema,
+  /** 招いたオーナーの公開鍵の控え */
+  notes: z.strictObject({ version: versionSchema, content: notesSchema }),
+  event: newEventSchema,
+});
+export type AcceptDirectInviteRequest = z.infer<typeof acceptDirectInviteRequestSchema>;
 
 /** 保管庫をなくす */
 export const disbandRequestSchema = z.strictObject({ authKey: authKeySchema });
@@ -189,6 +234,31 @@ const sharedHouseholdSchema = z.object({
       joinedAt: timestampSchema,
     }),
   ),
+  /**
+   * 名簿。まだなければ null。端末は、`term` と `version` の順で、見たことのあるものより古ければ使わない。
+   * `seal` は自分への印で、オーナーか、印のない人には null
+   */
+  roster: z
+    .object({
+      version: versionSchema,
+      term: versionSchema,
+      keyVersion: versionSchema,
+      content: rosterContentSchema,
+      seal: wrappedKeySchema.nullable(),
+    })
+    .nullable()
+    .default(null),
+  /** 名前で招いて、まだ受けていない人。オーナーのほかには、いつも空 */
+  directInvites: z
+    .array(
+      z.object({
+        id: idSchema,
+        accountId: idSchema,
+        role: memberRoleSchema,
+        expiresAt: timestampSchema,
+      }),
+    )
+    .default([]),
   /** いちばん新しい変更の番号。端末は、進んでいない保管庫の一覧を呼ばない。何もなければ 0 */
   latestChange: z.int().nonnegative(),
   /** 記録の数。「消したもの」も入る */
@@ -214,12 +284,36 @@ const sharedHouseholdSchema = z.object({
   ),
 });
 
+/** 自分に届いた、名前の招待。だれからのものかは、相手の控えにある公開鍵で開いて確かめる */
+const receivedInviteSchema = z.object({
+  id: idSchema,
+  householdId: idSchema,
+  /** いまのオーナーと代と、できること。端末は、招待の中身と違えば止める */
+  managerId: idSchema,
+  term: versionSchema,
+  role: memberRoleSchema,
+  keyVersion: versionSchema,
+  content: directInviteContentSchema,
+  /** オーナーが「2 人だけの鍵」で包んだ、共有の VK */
+  keyWrap: wrappedKeySchema,
+  expiresAt: timestampSchema,
+  /** いまの人数。オーナーも入れる */
+  members: z.int().positive(),
+  /** この保管庫に前にいたときの、自分の控えと名札の版。なければ 0 */
+  notesVersion: z.int().nonnegative(),
+  nameVersion: z.int().nonnegative(),
+});
+
 /** `GET /api/shared` */
 export const sharedResponseSchema = z.object({
   /** 新しく作る・招く・参加することができるか。止めている間も、見ることはできる */
   enabled: z.boolean(),
   /** 入っているもの。参加した順 */
   households: z.array(sharedHouseholdSchema),
+  /** 期限の近い順 */
+  received: z.array(receivedInviteSchema).default([]),
+  /** 相手の控え。まだなければ null */
+  contacts: z.object({ version: versionSchema, content: contactsSchema }).nullable().default(null),
   /** 前に入っていて、もう入っていないもの。端末は、ここにあるときだけ控えと鍵を消す */
   ended: z.array(
     z.object({

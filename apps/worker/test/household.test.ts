@@ -20,7 +20,12 @@ describe('作る・招く・参加する', () => {
   it('はじめから終わりまで通り、参加した人が共有の保管庫の鍵を開いて、同じ名前を読める', async () => {
     const { sent, server, owner, guest } = await setUp();
     const mails = sent.length;
-    expect(await owner.list()).toEqual({ enabled: true, households: [], ended: [] });
+    expect(await owner.list()).toMatchObject({
+      enabled: true,
+      households: [],
+      received: [],
+      ended: [],
+    });
     const made = await owner.create();
     const invite = await owner.invite();
     server.time += 1_000;

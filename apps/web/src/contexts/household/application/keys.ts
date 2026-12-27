@@ -22,6 +22,7 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type HouseholdKeys, newerSeen, type OpenedVault } from '../../vault/index.ts';
+import { settledMembers } from './noted.ts';
 import {
   type HouseholdApi,
   HouseholdError,
@@ -108,7 +109,7 @@ export async function openWithOwnKeys(
     const seen = newerSeen(before?.seen, { notes: found.notes.version });
     const members =
       manager.account === accountId && !isOldNotes
-        ? (notes.members ?? []).map(({ account }) => account)
+        ? settledMembers(found, notes.members ?? []).map(({ account }) => account)
         : before?.members;
     const keys = await withVaultKey(found, vaultKey, { before, exchange, manager });
     return {

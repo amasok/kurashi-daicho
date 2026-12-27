@@ -36,6 +36,12 @@ export type HouseholdErrorCode =
   | 'key-missing'
   /** 見たことのある版より古い鍵や控えが届いた */
   | 'key-went-back'
+  /** 名前で招く相手か、名前で招いた人が、相手の控えにいない */
+  | 'contact-missing'
+  /** 取り消す前に、招いた人が受けていた */
+  | 'accepted-first'
+  /** 届いた招待が、だれからのものかを確かめられない */
+  | 'sender-unknown'
   /** 新しい鍵を渡してよいかを、控えで確かめられない人がいる */
   | 'member-unverified'
   /** ほかの人がいる間は、なくせない */
@@ -80,6 +86,20 @@ export interface StoredKeyPair {
 export interface Versioned {
   readonly version: number;
   readonly content: Bytes;
+}
+
+/** 作り直した名簿 */
+export interface NewRoster extends Versioned {
+  /** 自分のほかの全員の印 */
+  readonly seals: readonly { readonly accountId: string; readonly seal: Bytes }[];
+}
+
+export interface StoredRoster extends Versioned {
+  /** 作ったオーナーの代 */
+  readonly term: number;
+  readonly keyVersion: number;
+  /** 自分への印。オーナーには null */
+  readonly seal: Bytes | null;
 }
 
 export interface StoredName extends Versioned {
@@ -147,6 +167,57 @@ export interface StoredHousehold {
   /** 記録の、いちばん新しい変更の番号。まだなければ 0 */
   readonly latestChange: number;
   readonly invites: readonly StoredInvite[];
+  /** まだなければ null */
+  readonly roster: StoredRoster | null;
+  /** 名前で招いて、まだ受けていない人。オーナーにだけ見える */
+  readonly directInvites: readonly StoredDirectInvite[];
+}
+
+export interface StoredDirectInvite {
+  readonly id: string;
+  /** 宛先 */
+  readonly accountId: string;
+  readonly role: MemberRole;
+  readonly expiresAt: number;
+}
+
+/** 自分に届いた、名前の招待 */
+export interface ReceivedInvite {
+  readonly id: string;
+  readonly householdId: string;
+  /** サーバーの言うオーナーと代と権限。中身と違えば使わない */
+  readonly managerId: string;
+  readonly term: number;
+  readonly role: MemberRole;
+  readonly keyVersion: number;
+  readonly content: Bytes;
+  /** 「2 人だけの鍵」で包んだ、共有の VK */
+  readonly keyWrap: Bytes;
+  readonly expiresAt: number;
+  readonly members: number;
+  /** 前にいたときの、自分の控えと名札の版。なければ 0 */
+  readonly notesVersion: number;
+  readonly nameVersion: number;
+}
+
+export interface NewDirectInvite {
+  readonly id: string;
+  /** 宛先 */
+  readonly accountId: string;
+  readonly keyVersion: number;
+  readonly role: MemberRole;
+  readonly content: Bytes;
+  readonly keyWrap: Bytes;
+  readonly notes: Versioned;
+  readonly roster: NewRoster;
+}
+
+export interface Acceptance {
+  readonly keyVersion: number;
+  readonly keyWrap: Bytes;
+  readonly memberName: Versioned;
+  readonly notes: Versioned;
+  readonly event: NewEvent;
 }
 
 export interface PreviousKey {
@@ -170,6 +241,7 @@ export interface NewHousehold {
   readonly name: Bytes;
   readonly memberName: Bytes;
   readonly notes: Bytes;
+  readonly roster: NewRoster;
 }
 
 export interface NewInvite {
@@ -215,6 +287,9 @@ export interface Approval {
   readonly memberName: Versioned;
   readonly notes: Versioned;
   readonly event: { readonly id: string; readonly content: Bytes };
+  readonly roster: NewRoster;
+  /** 申し込んだ人を足した、相手の控え。前のものを開けなければ送らない */
+  readonly contacts?: Versioned;
 }
 
 export interface NewEvent {
@@ -241,6 +316,7 @@ export interface Removal {
     readonly memberName: Versioned;
   }[];
   readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
+  readonly roster: NewRoster;
 }
 
 /** 包み直した鍵と、書き直した控え */
@@ -248,16 +324,24 @@ export interface Rewrap {
   readonly keyVersion: number;
   readonly keyWrap: Bytes;
   readonly notes: Versioned & { readonly term: number };
+  /** 確かめたオーナーを足した、相手の控え。足す人がいるときだけ */
+  readonly contacts?: Versioned;
+}
+
+/** サーバーにある、いまの様子 */
+export interface Listed {
+  readonly enabled: boolean;
+  readonly households: readonly StoredHousehold[];
+  readonly ended: readonly EndedHousehold[];
+  readonly received: readonly ReceivedInvite[];
+  /** 相手の控え。まだなければ null */
+  readonly contacts: Versioned | null;
 }
 
 /** 失敗はすべて HouseholdError。書くものは、同じ内容なら何度送っても 1 回だけ効く */
 export interface HouseholdApi {
   /** 入っている共有の保管庫のすべて */
-  list(): Promise<{
-    readonly enabled: boolean;
-    readonly households: readonly StoredHousehold[];
-    readonly ended: readonly EndedHousehold[];
-  }>;
+  list(): Promise<Listed>;
   /** @param since この日時か、それより後の知らせだけを返す */
   events(vaultId: string, since: number): Promise<readonly StoredEvent[]>;
   /** まだ作っていなければ null */
@@ -271,6 +355,18 @@ export interface HouseholdApi {
   openInvite(lookup: Bytes): Promise<FoundInvite>;
   request(inviteId: string, request: NewRequest, authKey: AuthKey): Promise<void>;
   approve(vaultId: string, inviteId: string, approval: Approval, authKey: AuthKey): Promise<void>;
+  inviteDirectly(vaultId: string, invite: NewDirectInvite, authKey: AuthKey): Promise<void>;
+  /**
+   * 名前の招待を、オーナーが取り消すか、宛先の人が断る
+   * @param replaceKey 鍵の入れ替えが要る印も付ける。オーナーだけ
+   */
+  endDirectInvite(vaultId: string, id: string, replaceKey: boolean): Promise<void>;
+  acceptInvite(
+    vaultId: string,
+    id: string,
+    acceptance: Acceptance,
+    authKey: AuthKey,
+  ): Promise<void>;
   remove(vaultId: string, removal: Removal, authKey: AuthKey): Promise<void>;
   /** @param event いまの版の鍵を開けなければ null。知らせは残らない */
   leave(vaultId: string, event: KeyedEvent | null): Promise<void>;

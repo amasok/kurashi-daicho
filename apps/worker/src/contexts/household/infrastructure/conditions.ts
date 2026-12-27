@@ -10,7 +10,7 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import type { OpenSession } from '../../identity/index.ts';
 import type { KeyPair, Outcome, Proven, Refusal } from '../application/ports.ts';
-import { householdCounts } from './schema.ts';
+import { householdCounts, householdMembers } from './schema.ts';
 
 export interface HouseholdSettings {
   /** アプリ全体で、1 日に数える、共有の保管庫の操作の重さ (docs/cost.md) */
@@ -232,9 +232,16 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
 
 /**
  * 操作の重さ (docs/stage-5.md の「費用」)。1 につき 10 行まで。
- * 認めるには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること
+ * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること
  */
-export const WEIGHTS = { create: 2, invite: 1, request: 1, approve: 6, change: 1 } as const;
+export const WEIGHTS = {
+  create: 2,
+  invite: 1,
+  inviteDirectly: 8,
+  request: 1,
+  approve: 6,
+  change: 1,
+} as const;
 
 /** UTC の日付 */
 export const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
@@ -293,3 +300,44 @@ export const versionBefore = (
     sql`(SELECT ${sql.raw(`before.${column}`)} FROM household_members AS before WHERE before.vault_id = ${vaultId} AND before.account_id = ${accountId})`,
     vaultId,
   );
+
+/** 保管庫にいる人の数。オーナーも入れる */
+export const headsIn = (vaultId: SQL) =>
+  sql<number>`(SELECT count(*) FROM household_members AS counted WHERE counted.vault_id = ${vaultId} AND counted.ended_at IS NULL)`;
+
+/**
+ * 保管庫にいる人と、名前で招いて、まだ受けていない人の数
+ * @param except 数えない宛先。これから入れる人
+ */
+export const takenSeats = (
+  access: HouseholdAccess,
+  vaultId: SQL,
+  now: number,
+  except: string | SQL = sql`NULL`,
+) =>
+  sql<number>`(${headsIn(vaultId)} + (SELECT count(*) FROM household_direct_invites AS seat WHERE seat.vault_id = ${vaultId} AND ${isCurrentInvite(access, sql`seat`, now)} AND seat.account_id IS NOT ${except}))`;
+
+/** 名前の招待が切れていず、鍵の版とオーナーの代が、招いたときのまま。1 つ前のコードは、鍵を入れ替えても招待を消さない */
+export const isCurrentInvite = (access: HouseholdAccess, invite: SQL, now: number): SQL =>
+  sql`${invite}.expires_at > ${now} AND ${invite}.key_version = ${access.keyVersionOf(sql`${invite}.vault_id`)} AND ${invite}.term = (SELECT home.term FROM households AS home WHERE home.vault_id = ${invite}.vault_id)`;
+
+/** 人の確かめ直しを待っていない。待つ間は、戻った版の鍵を、新しい人に渡さない */
+export const checked = (vaultId: SQL) =>
+  sql`EXISTS (SELECT 1 FROM households AS host WHERE host.vault_id = ${vaultId} AND host.check_due = 0)`;
+
+/** 前にいた人が戻るときは、終わった行を書き替える */
+export const REJOINED = {
+  target: [householdMembers.vaultId, householdMembers.accountId],
+  set: {
+    name: sql`excluded.name`,
+    nameKeyVersion: sql`excluded.name_key_version`,
+    nameVersion: sql`excluded.name_version`,
+    notes: sql`excluded.notes`,
+    notesVersion: sql`excluded.notes_version`,
+    notesTerm: sql`excluded.notes_term`,
+    joinedAt: sql`excluded.joined_at`,
+    endedAt: null,
+    endedBy: null,
+    role: sql`excluded.role`,
+  },
+};

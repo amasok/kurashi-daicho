@@ -248,6 +248,14 @@ const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }
     title: '人を招く',
     text: '招く人だけが開けるリンクを作ります。開くと、すぐにリンクを見せます。',
   },
+  'invite-by-name': {
+    title: '人を招く',
+    text: '招く人だけが開けるように、保管庫の鍵を包みます。開くと、すぐに招きます。',
+  },
+  'open-invite': {
+    title: '届いた招待',
+    text: 'だれからの招待かは、鍵を開くと見られます。開いただけでは、まだ受けません。',
+  },
   join: {
     title: '保管庫に参加する',
     text: '保管庫の鍵を受け取るための鍵を用意します。開くと、すぐに申し込みます。',

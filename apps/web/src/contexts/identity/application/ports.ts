@@ -395,6 +395,15 @@ export interface NewAgent extends AgentPermissions {
 export type HouseholdChange =
   | { readonly kind: 'create'; readonly name: string; readonly memberName: string }
   | { readonly kind: 'invite'; readonly household: string; readonly role: MemberRole }
+  /** 前に確かめた人を、名前で招く。`member` は、その人のアカウントの ID */
+  | {
+      readonly kind: 'invite-by-name';
+      readonly household: string;
+      readonly member: string;
+      readonly role: MemberRole;
+    }
+  /** 届いた名前の招待を開いて、受ける用意をする。`household` は、招かれた保管庫 */
+  | { readonly kind: 'open-invite'; readonly household: string }
   /** 開いてある招待に申し込む */
   | { readonly kind: 'join'; readonly memberName: string }
   /** 申し込みを開いて、認める用意をする */
@@ -449,7 +458,12 @@ export interface IdentityPorts {
    */
   readonly household: {
     /** ほかの操作のついでに、入っている保管庫の鍵を開き、届いた包みを自分の鍵で包み直す。することがなければ聞かない */
-    open(accountId: string, accountKey: AccountKey): Promise<readonly HouseholdKeys[]>;
+    open(
+      accountId: string,
+      accountKey: AccountKey,
+      /** 自分だけの保管庫の ID */
+      personal?: string,
+    ): Promise<readonly HouseholdKeys[]>;
     change(
       accountId: string,
       accountKey: AccountKey,

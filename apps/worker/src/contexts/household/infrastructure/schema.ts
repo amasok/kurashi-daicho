@@ -15,6 +15,8 @@ export const households = sqliteTable('households', {
   checkDue: integer('check_due', { mode: 'boolean' }).notNull(),
   versionFloor: integer('version_floor').notNull(),
   endedAt: integer('ended_at'),
+  roster: text(),
+  rosterVersion: integer('roster_version').notNull(),
 });
 
 export const householdMembers = sqliteTable(
@@ -59,6 +61,30 @@ export const householdInvites = sqliteTable(
 /** 招待に使った「探すための値」。消さない */
 export const householdInviteLookups = sqliteTable('household_invite_lookups', {
   lookup: text().primaryKey(),
+});
+
+/** 名前の招待。1 つの保管庫で、1 人に 1 つまで */
+export const householdDirectInvites = sqliteTable(
+  'household_direct_invites',
+  {
+    vaultId: text('vault_id').notNull(),
+    accountId: text('account_id').notNull(),
+    id: text().notNull(),
+    role: text({ enum: MEMBER_ROLES }).notNull(),
+    term: integer().notNull(),
+    keyVersion: integer('key_version').notNull(),
+    content: text().notNull(),
+    keyWrap: text('key_wrap').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.vaultId, table.accountId] })],
+);
+
+/** 相手の控え */
+export const accountContacts = sqliteTable('account_contacts', {
+  accountId: text('account_id').primaryKey(),
+  content: text().notNull(),
+  version: integer().notNull(),
 });
 
 export const householdEvents = sqliteTable(

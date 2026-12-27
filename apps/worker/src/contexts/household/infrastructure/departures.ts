@@ -2,7 +2,12 @@ import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import type { DepartureAccess } from './conditions.ts';
-import { householdInvites, householdMembers, households } from './schema.ts';
+import {
+  householdDirectInvites,
+  householdInvites,
+  householdMembers,
+  households,
+} from './schema.ts';
 
 /**
  * 出る人が入れたものを、だれの分に数えるか (docs/stage-5.md の「容量」)。オーナー、いなければ先に参加した
@@ -39,6 +44,11 @@ export function leaveAllHouseholds(
     ),
     access.removeHouseholdWraps(d1, { accountIds, tokenIds: access.tokensOf(accountIds) }, sql`1`),
     db.delete(householdInvites).where(sql`${householdInvites.vaultId} IN (${managed})`),
+    db
+      .delete(householdDirectInvites)
+      .where(
+        sql`${householdDirectInvites.vaultId} IN (${managed}) OR ${householdDirectInvites.accountId} IN (${accountIds})`,
+      ),
     access.deleteHouseholdVaults(d1, abandoned),
     // だれも確かめ直せないと、残った人が開けないままになるので、オーナーがいなくなれば印も消す
     db
