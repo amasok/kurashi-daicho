@@ -22,6 +22,12 @@ export type ApiErrorCode =
   | 'already-registered'
   /** 作り直しを申し込めない・確定できない */
   | 'reset-refused'
+  /** 足そうとした人は、もう使える */
+  | 'already-listed'
+  /** 使える人の数が、上限に達した */
+  | 'people-full'
+  /** もうアカウントがあるので、外せない */
+  | 'person-in-use'
   | 'trouble';
 
 /** 種類だけを持つ。送った値や、応答の中身は入れない */
@@ -177,6 +183,30 @@ export interface SecuritySummary {
   readonly devices: readonly DeviceSummary[];
 }
 
+/** 自分のアカウント */
+export interface OwnAccount {
+  readonly email: string;
+  /** 「使える人」を足す・外すことができる */
+  readonly isOperator: boolean;
+}
+
+/** 運営者が見る「使える人」の 1 人 */
+export interface AllowedPerson {
+  readonly email: string;
+  /** コマンドで入れた人・画面から足した人・許可から外れているのに、まだアカウントがある人 */
+  readonly addedBy: 'command' | 'screen' | 'none';
+  /** まだ登録していない・使っている・退会などで消えるのを待っている・運営者が止めた */
+  readonly state: 'waiting' | 'using' | 'leaving' | 'stopped';
+  /** 外すときに送る ID。外せない人では null */
+  readonly removableId: string | null;
+}
+
+export interface AllowedPeople {
+  readonly people: readonly AllowedPerson[];
+  /** 人数の上限 */
+  readonly limit: number;
+}
+
 /** 失敗はすべて ApiError */
 export interface IdentityApi {
   /** セッションがなければ null */
@@ -236,6 +266,12 @@ export interface IdentityApi {
   deviceStatus(accountId: string, proof: DeviceProof): Promise<DeviceStatus>;
   logOut(): Promise<void>;
   email(): Promise<string>;
+  account(): Promise<OwnAccount>;
+  /** ここから 3 つは、運営者だけができる。ほかの人では 'forbidden' になる */
+  people(): Promise<AllowedPeople>;
+  addPerson(authKey: AuthKey, email: string): Promise<void>;
+  /** もういない人でも、成功にする */
+  removePerson(id: string): Promise<void>;
 }
 
 /** 覚えた端末に置くもの。鍵はどちらも取り出せない */

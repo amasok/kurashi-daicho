@@ -3,6 +3,7 @@ import type { HouseholdKeys } from '../../vault/index.ts';
 import type { AccountKeyOpener } from './account-key.ts';
 import {
   ApiError,
+  type ApiErrorCode,
   type AccountStanding,
   type Authenticator,
   type IdentityApi,
@@ -60,7 +61,11 @@ const DONE = {
   'end-other-sessions': 'other-sessions-ended',
   'restore-account': 'account-restored',
   'change-email': 'email-changed',
+  'add-person': 'person-added',
 } as const satisfies Partial<Record<KeyChange['kind'], KeyChangeNotice>>;
+
+/** もう一度送れば、済むかもしれない失敗 */
+const RETRIABLE: readonly ApiErrorCode[] = ['unreachable', 'too-many-requests', 'trouble'];
 
 /**
  * 設定の「ログインと鍵」からの、鍵の変更。
@@ -182,16 +187,30 @@ export function createKeyChanges(host: KeyChangesHost) {
           },
           () => undefined,
         );
+        return;
+      }
+      case 'add-person': {
+        const { email } = change;
+        return confirmed(
+          () => api.addPerson(authKey, email),
+          async () => (await api.people()).people.some((person) => person.email === email),
+          // 前からいた人を、いま足したとは伝えない
+          (error) => !(error instanceof ApiError && error.code === 'already-listed'),
+        );
       }
     }
   }
 
   /** 応答が届かなかったときと、ほかの端末が先に済ませていたときは、済んだかどうかを見に行く */
-  async function confirmed(change: () => Promise<void>, isDone: () => Promise<boolean>) {
+  async function confirmed(
+    change: () => Promise<void>,
+    isDone: () => Promise<boolean>,
+    isUncertain: (error: unknown) => boolean = () => true,
+  ) {
     try {
       await change();
     } catch (error) {
-      if (!(await isDone().catch(() => false))) throw error;
+      if (!isUncertain(error) || !(await isDone().catch(() => false))) throw error;
     }
   }
 
@@ -307,6 +326,10 @@ export function createKeyChanges(host: KeyChangesHost) {
           ) {
             const { from } = change;
             return { view: { screen: 'new-email', from, previousDeletedAt: null }, problem: code };
+          }
+          // 鍵を開き直しても足せない。一覧に戻って伝える
+          if (change.kind === 'add-person' && code && !RETRIABLE.includes(code)) {
+            return { ...(await settled(look)), problem: code };
           }
           throw error;
         } finally {

@@ -15,6 +15,7 @@ import {
   passkeyLoginChallengeResponseSchema,
   passkeyRegistrationChallengeResponseSchema,
   passkeysResponseSchema,
+  peopleResponseSchema,
   recoveryKeyWrapResponseSchema,
   type RegisterRequest,
   type RemoveDeviceRequest,
@@ -44,6 +45,7 @@ import type { Http } from './http.ts';
 
 const ROOT = '/api/identity';
 const PASSKEYS = `${ROOT}/passkeys`;
+const PEOPLE = `${ROOT}/people`;
 
 export function identityApi(
   http: Http,
@@ -213,7 +215,31 @@ export function identityApi(
       await http.post(`${ROOT}/logout`);
     },
     email: async () => accountResponseSchema.parse(await http.get(`${ROOT}/account`)).email,
+    async account() {
+      const body = await http.get(`${ROOT}/account?with=operator`);
+      // 1 つ前のサーバーは、運営者かどうかを答えない
+      const { email, operator = false } = accountResponseSchema.parse(body);
+      return { email, isOperator: operator };
+    },
+    people: () => asOperator(async () => peopleResponseSchema.parse(await http.get(PEOPLE))),
+    addPerson: (authKey, email) =>
+      asOperator(async () => {
+        await http.post(PEOPLE, { authKey: toBase64Url(authKey), email });
+      }),
+    removePerson: (id) =>
+      asOperator(async () => {
+        await http.post(`${PEOPLE}/remove`, { id });
+      }),
   };
+}
+
+/** 運営者でなくなると 404 になる。ログインの機能が切になったとは受け取らない */
+async function asOperator<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch (error) {
+    throw error instanceof ApiError && error.code === 'closed' ? new ApiError('forbidden') : error;
+  }
 }
 
 function proofBody({ deviceId, challenge, signature }: DeviceProof) {

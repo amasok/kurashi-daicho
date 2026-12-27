@@ -1,0 +1,355 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type {
+  AllowedPerson,
+  Identity,
+  IdentityState,
+  Problem,
+} from '../contexts/identity/index.ts';
+import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
+import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/ui/parts.tsx';
+import { Icon } from '../contexts/identity/ui/pictures.tsx';
+import { useRemote } from '../contexts/identity/ui/security.tsx';
+
+export const PEOPLE_PATH = '/settings/people';
+
+const STATES: Record<AllowedPerson['state'], string> = {
+  waiting: 'まだ登録していません',
+  using: '使っています',
+  leaving: '退会などで、消えるのを待っています',
+  stopped: '止めています',
+};
+
+/** 運営者だけが開ける、「使える人」 */
+export function PeopleScreen({
+  identity,
+  state,
+  online,
+  operator,
+  onBack,
+}: {
+  identity: Identity;
+  state: Pick<IdentityState, 'busy' | 'problem' | 'notice'>;
+  online: boolean;
+  /** 運営者だと確かめ終わったか */
+  operator: 'yes' | 'loading' | 'failed';
+  onBack: () => void;
+}) {
+  return (
+    <>
+      <BackBar title={<Heading>使える人</Heading>} onBack={onBack} />
+      <main className="column screen sections">
+        <div role="status">
+          {state.notice === 'person-added' && (
+            <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>
+          )}
+        </div>
+        {operator === 'yes' ? (
+          <People identity={identity} state={state} online={online} />
+        ) : (
+          <p className="text">
+            {!online
+              ? 'つながっているときに出ます。'
+              : operator === 'loading'
+                ? '確かめています。'
+                : 'いまは確かめられません。'}
+          </p>
+        )}
+      </main>
+    </>
+  );
+}
+
+function People({
+  identity,
+  state,
+  online,
+}: Pick<Parameters<typeof PeopleScreen>[0], 'identity' | 'state' | 'online'>) {
+  /** 外したら、聞き直す */
+  const [changes, setChanges] = useState(0);
+  const [removed, setRemoved] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRemote(identity.people.list, online, changes);
+  const known = typeof list === 'object' ? list : null;
+  const by = (addedBy: AllowedPerson['addedBy']) =>
+    (known?.people ?? []).filter((person) => person.addedBy === addedBy);
+  const [added, commanded, unlisted] = [by('screen'), by('command'), by('none')];
+  // 許可から外れたままの人は、もう数に入っているので、上限でも足せる
+  const isFull = known !== null && known.people.length >= known.limit && unlisted.length === 0;
+  return (
+    <>
+      <section className="section">
+        <h2>人を足す</h2>
+        <p className="text">
+          足した人は、このアプリに登録できます。
+          {known &&
+            `使えるのは全部で ${String(known.limit)} 人までで、いまは ${String(known.people.length)} 人です。`}
+        </p>
+        {isFull && (
+          <p className="note">人数の上限です。足すには、使っていない人を外してください。</p>
+        )}
+        <AddForm identity={identity} state={state} disabled={!online || isFull} />
+      </section>
+      <section className="section">
+        <h2 ref={heading} tabIndex={-1}>
+          足した人
+        </h2>
+        <div role="status">
+          {removed !== null && (
+            <p className="note">
+              <span className="email">{removed}</span> を外しました。
+            </p>
+          )}
+        </div>
+        {!known ? (
+          <p className="text">
+            {!online
+              ? 'つながっているときに出ます。'
+              : list === 'loading'
+                ? '確かめています。'
+                : 'いまは確かめられません。'}
+          </p>
+        ) : added.length === 0 ? (
+          <p className="text">まだいません。</p>
+        ) : (
+          <ul className="agents">
+            {added.map((person) => (
+              <li key={person.email}>
+                <p>
+                  <strong>{person.email}</strong>
+                </p>
+                <p>{STATES[person.state]}</p>
+                {person.state === 'waiting' && <CopyMessage email={person.email} />}
+                {person.removableId !== null && (
+                  <Remove
+                    email={person.email}
+                    disabled={!online}
+                    remove={() => identity.people.remove(person.removableId ?? '')}
+                    onRemoved={() => {
+                      setRemoved(person.email);
+                      setChanges((count) => count + 1);
+                      heading.current?.focus();
+                    }}
+                    onRefused={() => {
+                      setChanges((count) => count + 1);
+                    }}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {added.some(({ state }) => state === 'using' || state === 'leaving') && (
+          <p className="aside">
+            登録した人は、ここからは外せません。止めるには、手順書の「アカウントを無効にする」を行います。
+          </p>
+        )}
+      </section>
+      {commanded.length > 0 && (
+        <section className="section">
+          <h2>コマンドで入れた人</h2>
+          <p className="text">運営者です。ここからは外せません。</p>
+          <Rows people={commanded} />
+        </section>
+      )}
+      {unlisted.length > 0 && (
+        <section className="section">
+          <h2>許可から外れている人</h2>
+          <p className="text">
+            アカウントは残っていて、人数に数えます。メールは届きませんが、パスキーでは入れます。足すと、またメールが届きます。
+          </p>
+          <Rows people={unlisted} />
+        </section>
+      )}
+    </>
+  );
+}
+
+function Rows({ people }: { people: readonly AllowedPerson[] }) {
+  return (
+    <ul className="rows">
+      {people.map(({ email, state }) => (
+        <li key={email}>
+          <Icon name="person" />
+          <div>
+            <strong>{email}</strong>
+            <span>{STATES[state]}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AddForm({
+  identity,
+  state: { busy, problem },
+  disabled,
+}: Pick<Parameters<typeof PeopleScreen>[0], 'identity' | 'state'> & { disabled: boolean }) {
+  const id = useId();
+  const [email, setEmail] = useState('');
+  return (
+    <form
+      className="stack"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled) void identity.people.add(email);
+      }}
+    >
+      <div className="field">
+        <label htmlFor={id}>足す人のメールアドレス</label>
+        <input
+          id={id}
+          name="person"
+          type="email"
+          // 自分のアドレスを勧めさせない
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={email}
+          aria-invalid={problem === 'invalid-email'}
+          aria-describedby={`${id}-problem`}
+          onChange={({ target }) => {
+            setEmail(target.value);
+          }}
+        />
+      </div>
+      <ProblemText id={`${id}-problem`} problem={problem} />
+      <MainButton busy={busy || disabled}>足す</MainButton>
+    </form>
+  );
+}
+
+/** サーバーからは知らせないので、本人に送る文を写してもらう */
+function CopyMessage({ email }: { email: string }) {
+  const id = useId();
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  const message = `${import.meta.env.APP_NAME}を使えるようにしました。\n${window.location.origin}/\n次のアドレスで登録してください。\n${email}`;
+  return (
+    <div className="stack">
+      <button
+        type="button"
+        className="button"
+        aria-label={`${email} に送る文をコピー`}
+        onClick={() => {
+          // 使えないブラウザでは navigator.clipboard がなく、その場で例外になる
+          void Promise.resolve()
+            .then(() => navigator.clipboard.writeText(message))
+            .then(
+              () => {
+                setResult('copied');
+              },
+              () => {
+                setResult('failed');
+              },
+            );
+        }}
+      >
+        送る文をコピー
+      </button>
+      <p role="status" className="aside">
+        {result === 'copied' && 'コピーしました。本人に送ってください。'}
+        {result === 'failed' && 'コピーできませんでした。下の欄を長く押して、コピーしてください。'}
+      </p>
+      {result === 'failed' && (
+        <div className="field">
+          <label htmlFor={id}>送る文</label>
+          <textarea
+            id={id}
+            className="copyable"
+            readOnly
+            rows={5}
+            value={message}
+            onFocus={({ target }) => {
+              target.select();
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 押したら、その場で確かめてから外す */
+function Remove({
+  email,
+  disabled,
+  remove,
+  onRemoved,
+  onRefused,
+}: {
+  email: string;
+  disabled: boolean;
+  remove: () => Promise<Problem | null>;
+  onRemoved: () => void;
+  onRefused: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const question = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (asking) question.current?.focus();
+  }, [asking]);
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        className="button button-stop"
+        aria-label={`${email} を外す`}
+        aria-disabled={disabled}
+        onClick={() => {
+          if (!disabled) setAsking(true);
+        }}
+      >
+        外す
+      </button>
+    );
+  }
+  return (
+    <div className="stack">
+      <p ref={question} tabIndex={-1}>
+        外すと、このアドレスでは登録できなくなります。
+      </p>
+      <ProblemText problem={problem} />
+      <div className="button-pair">
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) setAsking(false);
+          }}
+        >
+          戻る
+        </button>
+        <button
+          type="button"
+          className="button button-stop"
+          aria-label={`${email} を外す`}
+          aria-disabled={busy || disabled}
+          onClick={() => {
+            if (busy || disabled) return;
+            setBusy(true);
+            setProblem(null);
+            void remove().then((found) => {
+              if (!found) {
+                onRemoved();
+                return;
+              }
+              setBusy(false);
+              setProblem(found);
+              // もう登録していたら、外せない人として出し直す
+              onRefused();
+            });
+          }}
+        >
+          外す
+        </button>
+      </div>
+      <span role="status" className="visually-hidden">
+        {busy && '処理しています'}
+      </span>
+    </div>
+  );
+}

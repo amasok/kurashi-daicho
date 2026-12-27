@@ -23,6 +23,9 @@ const CODES: Partial<Record<HttpFailure, ApiErrorCode>> = {
   passkey_rejected: 'passkey-rejected',
   already_registered: 'already-registered',
   reset_refused: 'reset-refused',
+  already_listed: 'already-listed',
+  people_limit_reached: 'people-full',
+  person_in_use: 'person-in-use',
 };
 
 export interface TimedBody {

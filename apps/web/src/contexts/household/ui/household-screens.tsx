@@ -60,6 +60,7 @@ export function HouseholdScreens({
   usesAgents,
   agentNoteOf,
   personalAgents,
+  toPeople,
 }: {
   households: Households;
   state: HouseholdState;
@@ -84,6 +85,8 @@ export function HouseholdScreens({
   agentNoteOf: (vaultId: string) => ReactNode;
   /** 自分だけの保管庫の、エージェントの設定 */
   personalAgents: ReactNode;
+  /** 運営者なら、「使える人」への道。ほかの人では null */
+  toPeople: ReactNode;
 }) {
   const { list, sending, invite, review, received, done } = state;
   // できたら、その保管庫の画面へ。申し込んだだけの保管庫は、まだ見えないので、その場で伝える
@@ -160,7 +163,12 @@ export function HouseholdScreens({
   const canInvite = known?.enabled === true && canInHousehold(household.role, 'invite');
   if (route?.screen === 'invite' && canInvite && reached === null) {
     return (
-      <InviteScreen {...common} household={household} onBack={backTo(vaultPath(household.id))} />
+      <InviteScreen
+        {...common}
+        household={household}
+        toPeople={toPeople}
+        onBack={backTo(vaultPath(household.id))}
+      />
     );
   }
   const isManager = household.role === 'manager';

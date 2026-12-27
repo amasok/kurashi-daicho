@@ -1,5 +1,5 @@
 import { MAX_HOUSEHOLD_INVITES, type MemberRole } from '@torisetsu/domain/household';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import type { Household, KnownPerson } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
 import { personText } from './messages.ts';
@@ -16,7 +16,8 @@ export function InviteScreen({
   onBack,
   onSubmit,
   household,
-}: ScreenProps & { household: Household }) {
+  toPeople,
+}: ScreenProps & { household: Household; toPeople: ReactNode }) {
   const list = typeof state.list === 'object' ? state.list : null;
   // もういる人と、招待中の人は出さない
   const present = [...household.members, ...household.invited].map(({ accountId }) => accountId);
@@ -65,7 +66,14 @@ export function InviteScreen({
           ) : (
             <>
               <li>
-                先に、この人のメールアドレスを運営者に伝えてください。伝えていないと、登録できません。
+                {toPeople ? (
+                  <>
+                    先に、この人のメールアドレスを足してください。足していないと、登録できません。
+                    {toPeople}
+                  </>
+                ) : (
+                  '先に、この人のメールアドレスを運営者に伝えてください。伝えていないと、登録できません。'
+                )}
               </li>
               <li>リンクは 1 人だけが使えて、7 日で切れます。</li>
               <li>

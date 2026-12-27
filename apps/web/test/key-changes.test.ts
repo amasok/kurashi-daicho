@@ -494,3 +494,83 @@ describe('使わないときは鍵を閉じる', () => {
     expect(browser.store.current).toBeNull();
   });
 });
+
+describe('使える人を足す', () => {
+  const ADDED = 'added@example.com';
+
+  async function operator() {
+    const at = await signUp();
+    at.server.isOperator = true;
+    const add = async (input = ADDED) => {
+      await at.identity.people.add(input);
+      viewOf(at.identity, 'key-unlock');
+      await at.identity.keys.open('passkey');
+    };
+    return { ...at, add };
+  }
+
+  it('鍵を開いて足し、使った鍵を残さない。画面を離れたら、伝えたことを消す', async () => {
+    const { identity, server, authenticator, add } = await operator();
+    await add(' Added@Example.com ');
+    viewOf(identity, 'open');
+    expect(identity.state().notice).toBe('person-added');
+    expect((await identity.people.list()).people.map(({ email }) => email)).toEqual([ADDED]);
+    expect(allZero([...server.authKeys, ...authenticator.outputs])).toBe(true);
+    identity.people.leave();
+    expect(identity.state().notice).toBeNull();
+  });
+
+  it('アドレスの形がおかしければ、鍵を開く前に伝える', async () => {
+    const { identity, server } = await operator();
+    await identity.people.add('added@');
+    expect(identity.state()).toMatchObject({ view: { screen: 'open' }, problem: 'invalid-email' });
+    expect(server.calls).not.toContain('addPerson');
+  });
+
+  it('応答が届かなくても、足せていれば済んだと分かる', async () => {
+    const { identity, server, add } = await operator();
+    server.lose('addPerson');
+    await add();
+    viewOf(identity, 'open');
+    expect(identity.state().notice).toBe('person-added');
+  });
+
+  it('届かなければ、鍵を開く画面に残り、もう一度押せる', async () => {
+    const { identity, server, add } = await operator();
+    server.fail('addPerson');
+    await add();
+    expect(identity.state()).toMatchObject({
+      view: { screen: 'key-unlock' },
+      problem: 'unreachable',
+    });
+    await identity.keys.open('passkey');
+    expect(identity.state().notice).toBe('person-added');
+  });
+
+  it('もう使える人・上限・運営者でないときは、一覧に戻って伝える', async () => {
+    const { identity, server, add } = await operator();
+    await add();
+    await add();
+    // いま足したとは伝えない
+    expect(identity.state()).toMatchObject({
+      ...{ view: { screen: 'open' }, problem: 'already-listed', notice: null },
+    });
+    await add('second@example.com');
+    await add('third@example.com');
+    await add('fourth@example.com');
+    expect(identity.state()).toMatchObject({ view: { screen: 'open' }, problem: 'people-full' });
+    server.isOperator = false;
+    await add('fifth@example.com');
+    expect(identity.state()).toMatchObject({ view: { screen: 'open' }, problem: 'forbidden' });
+  });
+
+  it('外せなければ、理由を返す', async () => {
+    const { identity, server, add } = await operator();
+    await add();
+    const [id = ''] = server.added.keys();
+    server.fail('removePerson', 'person-in-use');
+    expect(await identity.people.remove(id)).toBe('person-in-use');
+    expect(await identity.people.remove(id)).toBeNull();
+    expect(server.added.size).toBe(0);
+  });
+});

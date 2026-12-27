@@ -10,6 +10,12 @@ const ICONS = {
       <path d="M4 8l8 6 8-6" />
     </>
   ),
+  person: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c1-9 15-9 16 0" />
+    </>
+  ),
   key: (
     <>
       <circle cx="8" cy="12" r="4" />

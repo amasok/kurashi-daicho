@@ -1,10 +1,16 @@
-import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useId, useSyncExternalStore } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
 import type { HouseholdState } from '../contexts/household/index.ts';
 import { showsVaults } from '../contexts/household/ui/household-screens.tsx';
-import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
+import type {
+  Connection,
+  Identity,
+  IdentityState,
+  OwnAccount,
+  View,
+} from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
@@ -14,6 +20,7 @@ import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/n
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import { Link } from './link.tsx';
+import { PEOPLE_PATH } from './people.tsx';
 import { SignOut } from './sign-out.tsx';
 import { VaultsSection } from './vaults.tsx';
 
@@ -30,6 +37,7 @@ export function Settings({
   library,
   agents,
   household,
+  self,
   view,
   state,
   products,
@@ -43,6 +51,8 @@ export function Settings({
   library: Library;
   agents: AgentsState;
   household: HouseholdState;
+  /** まだ聞けていなければ null */
+  self: OwnAccount | null;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   products: LibraryState;
@@ -57,7 +67,6 @@ export function Settings({
 }) {
   const { connection, account } = view;
   const online = connection === 'online';
-  const email = useEmail(identity, online);
   const passkeys = useRemote(identity.passkeys, online);
   const usage = useRemote(library.usage, online && available);
   const remembered = account.deviceId !== null;
@@ -89,6 +98,18 @@ export function Settings({
               <div>
                 <strong>AI のエージェント</strong>
                 <span>{agentsText(agents)}</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
+        {self?.isOperator && (
+          <li>
+            <Link to={PEOPLE_PATH}>
+              <Icon name="person" />
+              <div>
+                <strong>使える人</strong>
+                <span>登録できる人を足す・外す</span>
               </div>
               <Icon name="forward" size={20} />
             </Link>
@@ -152,7 +173,7 @@ export function Settings({
           <Icon name="mail" />
           <div>
             <strong>メールアドレス</strong>
-            <span className="email">{email ?? 'つながっているときに出ます'}</span>
+            <span className="email">{self?.email ?? 'つながっているときに出ます'}</span>
           </div>
         </li>
         <li>
@@ -242,23 +263,4 @@ function agentsText({ list }: AgentsState): string {
   return rest.length === 0
     ? `${nameOf(first)} をつないでいます`
     : `${nameOf(first)} など ${String(list.agents.length)} つをつないでいます`;
-}
-
-/** 端末には置かないので、出すたびにサーバーに聞く */
-function useEmail(identity: Identity, online: boolean): string | null {
-  const [email, setEmail] = useState<string | null>(null);
-  useEffect(() => {
-    if (!online) return;
-    let stale = false;
-    identity.email().then(
-      (found) => {
-        if (!stale) setEmail(found);
-      },
-      () => undefined,
-    );
-    return () => {
-      stale = true;
-    };
-  }, [identity, online]);
-  return email;
 }

@@ -24,6 +24,9 @@ export const PROBLEMS: Record<Problem, string> = {
   'key-not-changed': '変えられませんでした。設定に戻って、いまの状態を確かめてください。',
   'already-registered': 'このアドレスは、もう登録されています。',
   'reset-refused': 'いまは作り直せません。申し込みの様子を確かめてください。',
+  'already-listed': 'このアドレスの人は、もう使えます。',
+  'people-full': '人数の上限に達しているので、足せません。',
+  'person-in-use': 'もう使っているので、外せません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   outdated: 'この画面が古いので進めません。アプリを新しくしてください。',
   storage:
@@ -50,6 +53,8 @@ export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
     'メールアドレスをこのアカウントに戻しました。次からは、メールのコードでこのアカウントに入れます。',
   'email-changed':
     'メールアドレスを変えました。次からは、新しいアドレスでログインしてください。前のアドレスにも知らせました。',
+  'person-added':
+    '足しました。相手には、まだ知らせていません。下の「送る文をコピー」で写して、本人に送ってください。',
   'withdrawal-cancelled':
     '退会を取り消しました。製品と書類は、そのまま残っています。ほかの端末では、もう一度ログインして鍵を開いてください。エージェントは、つなぎ直してください。',
   'recovery-key-abandoned':
