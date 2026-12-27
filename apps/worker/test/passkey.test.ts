@@ -387,6 +387,8 @@ describe('パスキーで入る', () => {
       await attempt(counting, 0),
       await attempt(counting, 9),
     ]).toEqual([403, 200, 403, 403, 200]);
+    // 1 日に入れる数に達しないように、日を変える
+    server.time += 24 * HOUR;
     // 写した認証器で同時に入っても、同じ回数で通るのは 1 つ
     const both = await Promise.all([attempt(counting, 10), attempt(counting, 10)]);
     expect(both.sort()).toEqual([200, 403]);

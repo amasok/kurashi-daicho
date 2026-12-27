@@ -24,6 +24,7 @@ import { ACCOUNTS, DAY, enter, remake, runDaily, SELECT, unlock } from './suppor
 
 const RECOVERY_KEY = '/api/identity/recovery-key';
 const END_OTHERS = '/api/identity/sessions/end-others';
+const REMOVE_DEVICE = '/api/identity/devices/remove';
 const REMOVE_PASSKEY = '/api/identity/passkeys/remove';
 const PASSKEY_CHALLENGES = '/api/identity/passkeys/challenges';
 const UNLOCK_CHALLENGES = '/api/identity/unlock/challenges';
@@ -175,7 +176,7 @@ describe('パスキーで入る', () => {
   });
 
   // 使い捨ての値の 3 行と、知らせを送った数は、別に見込む
-  it('新しい端末を覚えて開き、片付けるまで、1 回 13 行まで', async () => {
+  it('新しい端末を覚えて開き、その端末を外して、片付けるまで、1 回 16 行まで', async () => {
     const { server, rowsOf, browser, account } = await setUp({ EMAIL_NOTICE_DAILY_LIMIT: '1' });
     const { authenticator } = await addPasskey(browser, account);
     const { accountId, authKey } = account.request;
@@ -187,12 +188,14 @@ describe('パスキーで入る', () => {
         const device = (await newDevice()).request;
         const path = '/api/identity/unlock/auth-key';
         await sessionOf(await entered.post(path, { authKey, device }));
+        const removed = await browser.post(REMOVE_DEVICE, { authKey, deviceId: device.id });
+        expect(removed.status).toBe(204);
       }
     });
     const waiting = await count('notices');
-    expect(waiting).toBe(times);
-    // 後で、セッションと知らせを 1 行ずつ消す
-    expect(rows / times - 3 + 2).toBeLessThanOrEqual(13);
+    expect(waiting).toBe(2 * times);
+    // 後で、2 つの知らせを 1 行ずつ消す。セッションは、端末と一緒に消えている
+    expect(rows / times - 3 + 2).toBeLessThanOrEqual(16);
   });
 });
 

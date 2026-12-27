@@ -131,9 +131,9 @@ describe('デプロイの設定', () => {
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
         MANUAL_FETCH_DAILY_LIMIT: 1,
-        // メールアドレスの変更か、退会とその取り消し (新しい端末を覚える) の 16 行 (送った知らせを数える分は、下の知らせに入れる) と、
+        // メールアドレスの変更か、退会とその取り消し (新しい端末を覚え、外す) の 19 行 (送った知らせを数える分は、下の知らせに入れる) と、
         // 鍵を開く前の 16 行。1 回ごとに、届いたコードが 1 つ要る
-        EMAIL_DAILY_LIMIT: 32,
+        EMAIL_DAILY_LIMIT: 35,
         // パスキーを足し始めて、足して、消す。復旧キーの作り直しは 6 行
         KEY_CHANGE_DAILY_LIMIT: 11,
         // 送った知らせを数える、日・月・宛先の 3 行と、片付けの 1 行
@@ -147,11 +147,11 @@ describe('デプロイの設定', () => {
         PUSH_SEND_DAILY_LIMIT: 2,
       };
       /**
-       * 1 人の数だけで止めるもの。パスキーで入って端末を覚える 1 回 13 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
+       * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
        * ほかの人の回数で断らないように、アプリ全体の上限を置かない。人が増えたら、ここも増やす (docs/cost.md)
        */
       const ROWS_PER_PERSON =
-        OWN_WRITES_PER_DAY['passkey-login'] * 13 +
+        OWN_WRITES_PER_DAY['passkey-login'] * 16 +
         1 +
         PENDING_WRITES.limit +
         1 +
@@ -194,7 +194,7 @@ describe('デプロイの設定', () => {
         const previous =
           rowsOf(PREVIOUS_DEVELOPMENT, { ...ROWS, EMAIL_DAILY_LIMIT: 15 }) -
           PREVIOUS_DEVELOPMENT.AGENT_TOKEN_DAILY_LIMIT * 20;
-        expect([current, previous]).toEqual([84_057, 11_904]);
+        expect([current, previous]).toEqual([84_049, 11_904]);
         expect(current + previous).toBeLessThanOrEqual(96_000);
       });
     });
