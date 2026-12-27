@@ -39,11 +39,13 @@ export {
   type AmountChange,
   amountChanges,
   currentPrice,
+  hasPrice,
   paidEstimate,
   type Paying,
   payingOf,
   type Price,
   totalsOf,
+  toYen,
 } from './money.ts';
 export {
   addDocument,

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
@@ -12,6 +12,7 @@ import { isDeleted, type Library, type LibraryState } from '../contexts/library/
 import { bytesText } from '../contexts/library/ui/messages.ts';
 import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
+import type { HiddenAmounts } from './hidden-amounts.ts';
 import { Link } from './link.tsx';
 import { SignOut } from './sign-out.tsx';
 import { VaultsSection } from './vaults.tsx';
@@ -34,6 +35,7 @@ export function Settings({
   products,
   available,
   sendable,
+  amounts,
   installGuide,
 }: {
   identity: Identity;
@@ -47,6 +49,7 @@ export function Settings({
   available: boolean;
   /** 変更を、いま送れる */
   sendable: boolean;
+  amounts: HiddenAmounts;
   installGuide: ReactNode;
 }) {
   const { connection, account } = view;
@@ -100,6 +103,7 @@ export function Settings({
             </Link>
           </li>
         )}
+        {available && <HideAmounts amounts={amounts} />}
         {available && (
           <li>
             <Link to={DELETED_PATH}>
@@ -184,6 +188,37 @@ export function Settings({
       </p>
       <p className="version">版 {__APP_VERSION__}</p>
     </main>
+  );
+}
+
+/** 金額を隠すスイッチ。この端末だけに効く */
+function HideAmounts({ amounts }: { amounts: HiddenAmounts }) {
+  const { hidden, kept } = useSyncExternalStore(amounts.subscribe, amounts.state);
+  const id = useId();
+  return (
+    <li>
+      <button
+        type="button"
+        role="switch"
+        className="switch-row"
+        aria-checked={hidden}
+        aria-labelledby={`${id}-name`}
+        aria-describedby={`${id}-text`}
+        onClick={() => {
+          amounts.hide(!hidden);
+        }}
+      >
+        <Icon name="hidden" />
+        <span className="switch-text">
+          <strong id={`${id}-name`}>金額を隠す</strong>
+          <span id={`${id}-text`}>
+            この端末の画面だけで「•••円」にします。メモなどの文と書類の中の金額は、そのまま出ます。
+            {!kept && 'この端末に覚えられなかったので、開き直すと元に戻ります。'}
+          </span>
+        </span>
+        <span className="switch" />
+      </button>
+    </li>
   );
 }
 

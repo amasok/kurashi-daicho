@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
 import type { Households } from '../contexts/household/index.ts';
@@ -21,17 +21,20 @@ import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
-import type { Library, LibraryState } from '../contexts/library/index.ts';
+import { hasMoney, type Library, type LibraryState } from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import {
   DEADLINES_PATH,
   isForm,
+  isTopPath,
   LIST_PATH,
+  MONEY_PATH,
   type TopPath,
   UNSENT_PATH,
 } from '../contexts/library/ui/navigation.ts';
 import { openableVaults } from '../contexts/vault/index.ts';
+import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { inviteLink } from './invite-link.ts';
@@ -57,6 +60,7 @@ const NAVIGATION = { Link, goTo, goBack };
 const TABS = [
   { path: DEADLINES_PATH, label: '期限', icon: 'calendar' },
   { path: LIST_PATH, label: '一覧', icon: 'list' },
+  { path: MONEY_PATH, label: 'お金', icon: 'yen' },
   { path: '/settings', label: '設定', icon: 'settings' },
 ] as const;
 
@@ -69,6 +73,7 @@ export function Home({
   view,
   state,
   install,
+  amounts,
 }: {
   identity: Identity;
   library: Library;
@@ -77,11 +82,12 @@ export function Home({
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   install: Install;
+  amounts: HiddenAmounts;
 }) {
   const path = usePath();
-  /** 最後に見ていた、期限か一覧。製品を開いている間も、下のメニューと横の一覧に残す */
-  const [top, setTop] = useState<TopPath>(path === LIST_PATH ? LIST_PATH : DEADLINES_PATH);
-  if ((path === DEADLINES_PATH || path === LIST_PATH) && path !== top) setTop(path);
+  /** 最後に見ていた、期限・一覧・お金。製品を開いている間も、下のメニューと横の一覧に残す */
+  const [top, setTop] = useState<TopPath>(isTopPath(path) ? path : DEADLINES_PATH);
+  if (isTopPath(path) && path !== top) setTop(path);
   const products = useSyncExternalStore(library.subscribe, library.state);
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const householdState = useSyncExternalStore(households.subscribe, households.state);
@@ -165,7 +171,13 @@ export function Home({
   const openedIds = openableVaults(vaults, shared).map(({ id }) => id);
   // 製品の機能が切の間は、その画面への入口を出さない
   const available = products.status !== 'unavailable';
-  const tabs = available ? TABS : TABS.filter((tab) => tab.path !== LIST_PATH);
+  // 絞り込みでは消さない
+  const withMoney = useMemo(() => hasMoney(products.entries), [products.entries]);
+  const tabs = TABS.filter(
+    (tab) =>
+      (available || (tab.path !== LIST_PATH && tab.path !== MONEY_PATH)) &&
+      (withMoney || tab.path !== MONEY_PATH),
+  );
   const currentTab = path.startsWith('/settings') ? '/settings' : available ? top : DEADLINES_PATH;
   return (
     <div className="home">
@@ -185,6 +197,7 @@ export function Home({
               products={products}
               available={available}
               sendable={available && delivery === 'now'}
+              amounts={amounts}
               installGuide={<InstallGuide install={install} unsent={toSend} />}
             />
           </>

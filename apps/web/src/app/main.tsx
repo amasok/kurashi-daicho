@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
 import { startApp } from './compose.ts';
+import { watchHiddenAmounts } from './hidden-amounts.ts';
 import { watchInstall } from './install.ts';
 import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
@@ -15,6 +16,7 @@ if (!root) throw new Error('#root がありません');
 
 // ブラウザは、画面ができる前に知らせてくることがある
 const install = watchInstall();
+const amounts = watchHiddenAmounts();
 
 // 招待の秘密は、もうアドレス欄にない
 const updates =
@@ -32,6 +34,7 @@ createRoot(root).render(
       households={households}
       updates={updates}
       install={install}
+      amounts={amounts}
     />
   </StrictMode>,
 );

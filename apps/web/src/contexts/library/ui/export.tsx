@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Exporting, ExportResult, SavedFile } from '../application/export.ts';
+import { useAmountsHidden } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { BackBar, Heading } from './parts.tsx';
 
@@ -116,6 +117,7 @@ export function ExportScreen({
   navigation,
   online,
 }: Pick<ScreenProps, 'library' | 'state' | 'navigation'> & { online: boolean }) {
+  const hidden = useAmountsHidden();
   return (
     <>
       <BackBar
@@ -129,6 +131,9 @@ export function ExportScreen({
           すべての製品を、写真と PDF と一緒に ZIP にまとめます。製品の一覧は、表計算で開ける
           products.csv にも入ります。「消したもの」は入りません。
         </p>
+        {hidden && (
+          <p className="note">画面では金額を隠していますが、書き出したファイルには入ります。</p>
+        )}
         {!online && (
           <p className="note">
             つながっていないので、この端末にある書類だけが入ります。入らなかったものは、一覧にして付けます。

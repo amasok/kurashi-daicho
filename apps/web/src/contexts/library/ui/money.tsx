@@ -1,0 +1,174 @@
+import { type CalendarDate, oneLine, toYen } from '@torisetsu/domain/library';
+import { type ReactNode, useMemo } from 'react';
+import { type ChangeRow, type ListItem, listMoney, type PayingRow } from '../application/lists.ts';
+import { shownVaultOf } from '../application/state.ts';
+import { Amount, useAmountsHidden } from './amount.tsx';
+import { VaultFilter } from './filters.tsx';
+import { calledName, dateText } from './messages.ts';
+import { productPath } from './navigation.ts';
+import { Heading } from './parts.tsx';
+import { Icon } from './pictures.tsx';
+import { Receiving, type TopPaneProps } from './top-pane.tsx';
+
+/** お金。続く支払いの合計と、払っているものと、金額が変わった記録 */
+export function MoneyPane({
+  shown,
+  today,
+  ...pane
+}: TopPaneProps & {
+  /** 選んだ保管庫の、使っているもの */
+  shown: readonly ListItem[];
+  today: CalendarDate;
+}) {
+  const { library, state, items, online, bars, notice } = pane;
+  const { monthly, yearly, paying, changes } = useMemo(
+    () => listMoney(shown, today),
+    [shown, today],
+  );
+  return (
+    <>
+      <header className="list-header">
+        <Heading className="top-title">お金</Heading>
+      </header>
+      {bars}
+      <div className="notices">
+        <div role="status">{notice && <p className="note">{notice}</p>}</div>
+        <Receiving
+          state={state}
+          online={online}
+          onRetry={() => {
+            void library.sync({ resend: true });
+          }}
+        />
+      </div>
+      <VaultFilter
+        state={state}
+        items={items}
+        onChoose={(shownVault) => {
+          library.prefer({ shownVault });
+        }}
+      />
+      <dl className="totals">
+        <div>
+          <dt>毎月あたり</dt>
+          <dd>
+            <Amount value={monthly} />
+          </dd>
+        </div>
+        <div>
+          <dt>1 年あたり</dt>
+          <dd>
+            <Amount value={yearly} />
+          </dd>
+        </div>
+      </dl>
+      <div className="list">
+        <section aria-label="払っているもの">
+          <h2>払っているもの</h2>
+          {paying.length > 0 ? (
+            <ul className="items">
+              {paying.map((row) => (
+                <PayingItem key={`${row.entry.id} ${row.payment.id}`} row={row} pane={pane} />
+              ))}
+            </ul>
+          ) : (
+            state.complete && (
+              <p className="aside">
+                {shownVaultOf(state)
+                  ? 'この保管庫には、いま払っているものがありません。'
+                  : 'まだありません。契約を登録すると、合計が出ます。'}
+              </p>
+            )
+          )}
+        </section>
+        {changes.length > 0 && (
+          <section aria-label="金額が変わった記録">
+            <h2>金額が変わった記録</h2>
+            <ul className="rows">
+              {changes.map((change, index) => (
+                <ChangeItem key={index} change={change} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PayingItem({
+  row: { entry, payment, amount, every, monthly, share },
+  pane: { navigation, selected },
+}: {
+  row: PayingRow;
+  pane: TopPaneProps;
+}) {
+  const hidden = useAmountsHidden();
+  return (
+    <li>
+      <navigation.Link
+        to={productPath(entry.id)}
+        aria-current={entry.id === selected ? 'page' : undefined}
+      >
+        <span className="item-text">
+          <strong>{calledName(entry.product)}</strong>
+          <span>
+            {`${oneLine(payment.name)}\u3000`}
+            <Whole>
+              <Amount value={amount} every={every} />
+            </Whole>
+            {every !== 1 && (
+              <Whole>
+                （月あたり <Amount value={toYen(monthly)} />）
+              </Whole>
+            )}
+          </span>
+          {/* 長さから金額の割合が分かるので、隠している間は出さない */}
+          {!hidden && (
+            <span className="meter" aria-hidden="true">
+              <span style={{ width: `${String(share * 100)}%` }} />
+            </span>
+          )}
+        </span>
+        <Icon name="forward" size={20} />
+      </navigation.Link>
+    </li>
+  );
+}
+
+/** 前の金額と、いまの金額と、その差。周期も変わっていれば、差は比べられないので、周期を添える */
+function ChangeItem({
+  change: { entry, payment, on, amount, every, previous, difference },
+}: {
+  change: ChangeRow;
+}) {
+  const cycle = (months: number) => (difference === undefined ? months : undefined);
+  return (
+    <li>
+      <div>
+        <strong>{calledName(entry.product)}</strong>
+        <span>
+          {`${oneLine(payment.name)}\u3000`}
+          <Whole>{dateText(on)}から</Whole>
+        </span>
+        {difference !== undefined && (
+          <span>
+            <Amount value={Math.abs(difference)} />
+            {difference > 0 ? 'の値上げ' : 'の値下げ'}
+          </span>
+        )}
+      </div>
+      <strong className="row-amount">
+        <Whole>
+          <Amount value={previous.amount} every={cycle(previous.every)} /> →
+        </Whole>{' '}
+        <Whole>
+          <Amount value={amount} every={cycle(every)} />
+        </Whole>
+      </strong>
+    </li>
+  );
+}
+
+/** 金額や日付を、途中で折り返さない */
+const Whole = ({ children }: { children: ReactNode }) => <span className="whole">{children}</span>;

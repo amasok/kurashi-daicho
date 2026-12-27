@@ -16,8 +16,17 @@ export interface Navigation {
 
 export const DEADLINES_PATH = '/';
 export const LIST_PATH = '/list';
-/** 期限か一覧。記録を開いている間も、その前に見ていたほうを横に残す */
-export type TopPath = typeof DEADLINES_PATH | typeof LIST_PATH;
+export const MONEY_PATH = '/money';
+/** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
+const TOP_SCREENS = {
+  [DEADLINES_PATH]: 'deadlines',
+  [LIST_PATH]: 'list',
+  [MONEY_PATH]: 'money',
+} as const;
+export type TopPath = keyof typeof TOP_SCREENS;
+type TopScreen = (typeof TOP_SCREENS)[TopPath];
+export const isTopPath = (path: string): path is TopPath => Object.hasOwn(TOP_SCREENS, path);
+export const topScreen = (path: TopPath): TopScreen => TOP_SCREENS[path];
 export const DELETED_PATH = '/settings/deleted';
 export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';
@@ -38,7 +47,7 @@ export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
   | {
-      readonly screen: 'deadlines' | 'list' | 'deleted' | 'export' | 'unsent' | 'new';
+      readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'new';
     }
   | {
       readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'new-document';
@@ -55,8 +64,6 @@ export type Route =
   | { readonly screen: 'history'; readonly id: string; readonly entryId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
-  [DEADLINES_PATH]: { screen: 'deadlines' },
-  [LIST_PATH]: { screen: 'list' },
   '/products/new': { screen: 'new' },
   [DELETED_PATH]: { screen: 'deleted' },
   [EXPORT_PATH]: { screen: 'export' },
@@ -65,6 +72,7 @@ const ROUTES: Partial<Record<string, Route>> = {
 
 /** 製品の画面でなければ null */
 export function routeOf(path: string): Route | null {
+  if (isTopPath(path)) return { screen: topScreen(path) };
   const [, id, part = 'product'] =
     /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture))?$/.exec(path) ?? [];
   if (id !== undefined) {

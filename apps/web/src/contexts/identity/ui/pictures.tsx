@@ -21,6 +21,14 @@ const ICONS = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   share: <path d="M8 10H6v11h12V10h-2M12 15V3M8 7l4-4 4 4" />,
   forward: <path d="M9 5l7 7-7 7" />,
+  yen: <path d="M6 4l6 8 6-8M12 12v8M7 13h10M7 17h10" />,
+  hidden: (
+    <>
+      <path d="M3 12c5-8 13-8 18 0-5 8-13 8-18 0z" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M4 4l16 16" />
+    </>
+  ),
   list: <path d="M5 6h14M5 12h14M5 18h14" />,
   settings: (
     <>

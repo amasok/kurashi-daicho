@@ -10,6 +10,7 @@ import {
 import { useId, useState } from 'react';
 import type { Chosen } from '../application/editor.ts';
 import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
+import { useAmountsHidden } from './amount.tsx';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
@@ -18,6 +19,7 @@ import {
   dateTimeText,
   itemName,
   problemTextFor,
+  showsAmount,
   sideText,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -104,6 +106,9 @@ export function OverlapPicker({
   const [choices, setChoices] = useState<Chosen['choices']>({});
   const [side, setSide] = useState<Side>('mine');
   const [busy, problem, run] = useAction();
+  /** 隠したままでは、どちらを残すか決められない。ここだけで見られるようにする */
+  const [revealed, setRevealed] = useState(false);
+  const hidesAmounts = useAmountsHidden() && !revealed;
   const name = useId();
   const conflict = conflicts[index];
   if (!conflict) return null;
@@ -180,6 +185,7 @@ export function OverlapPicker({
                         option,
                         option === 'mine' ? mine : theirs,
                         option === 'mine' ? theirs : mine,
+                        hidesAmounts,
                       )}
                     </strong>
                     <span>
@@ -191,6 +197,17 @@ export function OverlapPicker({
               );
             })}
           </fieldset>
+          {hidesAmounts && showsAmount(conflict) && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setRevealed(true);
+              }}
+            >
+              選ぶ間だけ金額を見る
+            </button>
+          )}
           <div className="stack push-down">
             <ProblemText problem={problem} text={problemTextFor(mine)} />
             {conflicts.length > 1 && (
