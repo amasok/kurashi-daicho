@@ -2,6 +2,7 @@ import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useEffect, useId, useState } from 'react';
 import type { HouseholdState, Joining } from '../application/state.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
+import { AgentNotice } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
@@ -151,7 +152,7 @@ function RequestForm({
   state,
   blocked,
   busy,
-  joining: { household, manager, role, members, expiresAt, requested },
+  joining: { household, manager, role, members, expiresAt, requested, agentAccess },
   onBack,
   onSubmit,
 }: ScreenProps & { joining: Extract<Joining, { step: 'opened' }> }) {
@@ -202,6 +203,7 @@ function RequestForm({
       ) : (
         <>
           <p className="text">招いた人に心当たりがあるときだけ、申し込んでください。</p>
+          <AgentNotice agentAccess={agentAccess} />
           <NameField
             label="あなたの名前"
             note="この保管庫の人に見せる名前です。オーナーが、あなたかどうかを確かめるのにも使います。"

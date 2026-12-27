@@ -3,7 +3,7 @@ import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { fits, heading, openSecurity, press, signUp, HOME } from './support/identity.ts';
 import { add, tab } from './support/library.ts';
 
-const API = '**/api/agent/tokens';
+const API = '**/api/agent/tokens**';
 const NAME = 'お手伝いさん';
 
 async function openAgents(page: Page) {

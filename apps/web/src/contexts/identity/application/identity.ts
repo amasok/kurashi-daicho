@@ -782,6 +782,7 @@ export function createIdentity(ports: IdentityPorts) {
     lookQuietly,
     afterWithdrawal,
     connectAgent: ports.connectAgent,
+    allowAgents: ports.allowAgents,
     household: ports.household,
     withHouseholds,
     stillOpen,

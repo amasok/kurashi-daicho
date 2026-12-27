@@ -9,7 +9,11 @@ import {
   type InviteSecret,
   parseInviteSecret,
 } from '@torisetsu/crypto';
-import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
+import {
+  type HouseholdEventKind,
+  type MemberRole,
+  shownHouseholdName,
+} from '@torisetsu/domain/household';
 import type { HouseholdChange } from '../../identity/index.ts';
 import {
   holdsVersion,
@@ -18,6 +22,7 @@ import {
   newerSeen,
   type OpenedVault,
 } from '../../vault/index.ts';
+import { agentEvent, type AgentTarget, lendKeys, type LentKey } from './agent-settings.ts';
 import { type ContactBook, openBook, peopleIn, remember, withPeople } from './contacts.ts';
 import {
   newAcceptance,
@@ -37,7 +42,7 @@ import {
   type OwnKeys,
   vaultAt,
 } from './keys.ts';
-import { newEvent, openEvent, openName, sealName } from './names.ts';
+import { newEvent, openEvent, openName, sealName, UNKNOWN_EVENT } from './names.ts';
 import {
   type Approval,
   type EndedHousehold,
@@ -94,6 +99,11 @@ const KEY_STATES: Partial<Record<HouseholdErrorCode, KeyState>> = {
   'key-went-back': 'went-back',
   'owner-changed': 'owner-changed',
 };
+
+/** エージェントが書いた知らせ */
+const AGENT_WRITES: readonly HouseholdEventKind[] = [
+  ...['agent-added', 'agent-edited', 'agent-deleted'],
+] as const;
 
 /** 送った要求。結果が分かるまで捨てず、同じものを送り直す */
 interface Job {
@@ -242,13 +252,13 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       if (link !== current) return;
       requireJoinable(mine, invite, contents);
       current.opened = { invite, contents };
-      const { members, expiresAt, requested, role } = invite;
+      const { members, expiresAt, requested, role, agentAccess } = invite;
       update({
         joining: {
           step: 'opened',
           household: shownHouseholdName(contents.household) ?? null,
           manager: shownHouseholdName(contents.manager.name) ?? null,
-          ...{ role, members, expiresAt, requested },
+          ...{ role, members, expiresAt, requested, agentAccess },
         },
       });
     } catch (error) {
@@ -400,17 +410,29 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   ): Promise<readonly Notice[]> {
     const keys = keysOf(mine, id);
     const seenAt = keys?.seenAt ?? 0;
+    const { list } = state;
+    const known = typeof list === 'object' ? list.households : [];
+    const members = known.find((household) => household.id === id)?.members ?? [];
     return Promise.all(
       [...events]
         .sort((a, b) => b.createdAt - a.createdAt)
-        .map(async (event) => ({
-          id: event.id,
-          kind: event.kind,
-          ...(keys?.vault ? await openEvent(keys.vault, event) : { name: null, role: null }),
-          isSelf: event.accountId === mine.accountId,
-          createdAt: event.createdAt,
-          isNew: event.accountId !== mine.accountId && event.createdAt > seenAt,
-        })),
+        .map(async (event) => {
+          const { kind, accountId, createdAt } = event;
+          const opened = keys?.vault ? await openEvent(keys.vault, event) : UNKNOWN_EVENT;
+          const { name, role, setting, allowed, agent } = opened;
+          const isAgent = AGENT_WRITES.includes(kind);
+          return {
+            ...{ id: event.id, kind, role, setting, allowed },
+            // エージェントが書いた知らせの `name` は、記録の名前
+            name: isAgent
+              ? (members.find((member) => member.accountId === accountId)?.name ?? null)
+              : name,
+            agent: isAgent ? { name: agent, record: name } : null,
+            isSelf: accountId === mine.accountId,
+            createdAt,
+            isNew: accountId !== mine.accountId && createdAt > seenAt,
+          };
+        }),
     );
   }
 
@@ -515,6 +537,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         role: member.accountId === found.managerId ? ('manager' as const) : member.role,
         isSelf: member.accountId === accountId,
         joinedAt: member.joinedAt,
+        agentAllowed: member.agentAllowed,
         wasRemoved:
           found.needsCheck &&
           member.accountId !== accountId &&
@@ -550,6 +573,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         needsNewKey: found.needsNewKey,
         managerDetachedBy: found.managerDetachedBy,
         paused: found.needsCheck || status === 'went-back',
+        ...{ agentAccess: found.agentAccess, agentPeople: found.agentPeople },
       },
       seen: newerSeen(keys?.seen, { ...opening, ...confirmed?.seen }),
     };
@@ -778,10 +802,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     dropPrepared();
     receivable = { ...made, keys: withPeople(made.keys, book, now()), authKey };
     const { contents } = made;
-    const { role, members, expiresAt } = invite;
+    const { role, members, expiresAt, agentAccess } = invite;
     update({
       received: {
-        ...{ household, role, members, expiresAt },
+        ...{ household, role, members, expiresAt, agentAccess },
         name: shownHouseholdName(contents.household) ?? null,
         manager: shownHouseholdName(contents.manager.name) ?? null,
       },
@@ -908,6 +932,20 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     return start(mine, {
       ...{ kind: 'raise', household, authKey, keys: null },
       send: () => api.changeRole(household, member, event, authKey),
+      finished: () => void refresh(),
+    });
+  }
+
+  async function allowAgents(
+    mine: Opened,
+    accountKey: AccountKey,
+    { household, target }: Extract<HouseholdChange, { kind: 'allow-agents' }>,
+  ) {
+    const event = await agentEvent(await openWritable(mine, household), target, true);
+    const authKey = await deriveAuthKey(accountKey);
+    return start(mine, {
+      ...{ kind: 'allow-agents', household, authKey, keys: null },
+      send: () => api.setAgents(household, target, event, authKey),
       finished: () => void refresh(),
     });
   }
@@ -1084,6 +1122,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             return rotate(mine, accountKey, change);
           case 'raise':
             return raise(mine, accountKey, change);
+          case 'allow-agents':
+            return allowAgents(mine, accountKey, change);
           case 'disband':
             return disband(mine, accountKey, change.household);
           case 'open':
@@ -1128,6 +1168,14 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         return [];
       }
     },
+
+    /** エージェントに渡す、共有の保管庫の鍵。使い終わったら、受け取った側が消す */
+    lendKeys: (
+      accountId: string,
+      accountKey: AccountKey,
+      ids: readonly string[],
+    ): Promise<readonly LentKey[]> =>
+      lendKeys(api, accountId, accountKey, opened?.accountId === accountId ? opened.keys : [], ids),
 
     /** 結果が分からないものを、同じ内容で送り直す */
     async retry(): Promise<void> {
@@ -1294,6 +1342,13 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         const event = await roleEvent(await openWritable(mine, household), member, 'view');
         await api.changeRole(household, member, event, null);
         update({ done: { kind: 'raise', household, people: [] } });
+      }),
+
+    /** エージェントに使わせるのを止める。すぐに使えなくなる。できたら null */
+    stopAgents: (household: string, target: AgentTarget): Promise<HouseholdErrorCode | null> =>
+      act(async (mine) => {
+        const event = await agentEvent(await openWritable(mine, household), target, false);
+        await api.setAgents(household, target, event, null);
       }),
 
     /** 保管庫の名前か、自分の名札を変える。できたら null */

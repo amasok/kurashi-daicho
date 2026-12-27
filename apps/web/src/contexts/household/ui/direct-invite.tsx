@@ -2,6 +2,7 @@ import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useState } from 'react';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { Household, HouseholdState, Invited, Received } from '../application/state.ts';
+import { AgentNotice } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
@@ -67,7 +68,7 @@ export function ReceivedScreen({
 }
 
 function AcceptForm({
-  received: { household, name: home, manager, role, members, expiresAt },
+  received: { household, name: home, manager, role, members, expiresAt, agentAccess },
   ...props
 }: ScreenProps & { received: Received }) {
   const { households, state, blocked } = props;
@@ -107,6 +108,7 @@ function AcceptForm({
         </div>
       </dl>
       <p className="text">受けると、すぐに中のものが見えます。</p>
+      <AgentNotice agentAccess={agentAccess} />
       <NameField
         label="あなたの名前"
         note="この保管庫の人に見せる名前です。"

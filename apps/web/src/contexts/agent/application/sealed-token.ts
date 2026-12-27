@@ -15,11 +15,13 @@ import {
 } from '@torisetsu/crypto';
 import { MAX_AGENT_NAME_LENGTH, type AgentPermissions } from '@torisetsu/domain/agent';
 import { type OpenedVault, type VaultKeyWrap, withPersonalVaultKey } from '../../vault/index.ts';
-import type { NewAgentToken, StoredAgent } from './ports.ts';
+import type { NewAgentToken, SharedVaultKey, StoredAgent } from './ports.ts';
 
 /** 画面で入れるもの */
 export interface AgentInput extends AgentPermissions {
   readonly name: string;
+  /** 一緒に使う、共有の保管庫の ID */
+  readonly shared: readonly string[];
 }
 
 /** 前後の空白を除いた名前。空か、長すぎれば null */
@@ -38,11 +40,12 @@ export interface MadeToken {
   readonly authKey: AuthKey;
 }
 
-/** @param accountKey 使い終わったら、呼び出し側が消す */
+/** @param accountKey 使い終わったら、呼び出し側が消す。`sharedKeys` の鍵も同じ */
 export async function makeToken(
   accountId: string,
   accountKey: AccountKey,
   wraps: readonly VaultKeyWrap[],
+  sharedKeys: readonly SharedVaultKey[],
   input: AgentInput,
 ): Promise<MadeToken> {
   const token = generateAgentToken();
@@ -61,12 +64,18 @@ export async function makeToken(
         name: await encryptRecord(recordKey, nameContext({ id, vaultId, keyVersion }), name),
       };
     });
+    const shared = await Promise.all(
+      sharedKeys.map(async ({ id: vaultId, keyVersion, key }) => {
+        const context = { account: accountId, target: vaultId, version: keyVersion };
+        return { vaultId, keyVersion, keyWrap: await wrapSecret(wrappingKey, context, key) };
+      }),
+    );
     const { canAdd, canDelete } = input;
     const lookup = await deriveAgentTokenLookup(token);
     return {
       input,
       text: formatAgentToken(token),
-      request: { id, ...sealed, lookup, canAdd, canDelete },
+      request: { id, ...sealed, lookup, canAdd, canDelete, shared },
       authKey: await deriveAuthKey(accountKey),
     };
   } finally {

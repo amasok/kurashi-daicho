@@ -1,3 +1,4 @@
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import type {
   EndReason,
   HouseholdEventKind,
@@ -13,6 +14,8 @@ export interface Member {
   readonly role: HouseholdRole;
   readonly isSelf: boolean;
   readonly joinedAt: number;
+  /** オーナーが、この人のエージェントに使わせると決めたか。オーナー自身には使わない */
+  readonly agentAllowed: boolean;
   /** 確かめ直すときだけ。この端末の新しい控えには、もういない */
   readonly wasRemoved: boolean;
   /**
@@ -52,8 +55,13 @@ export interface Invite {
 export interface Notice {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人の名前。開けなければ null */
+  /** 参加した・抜けた・外された・権限が変わった人か、エージェントの持ち主の名前。開けなければ null */
   readonly name: string | null;
+  /** エージェントが書いたときだけ。記録の名前は、開けないか、種類「人」なら null */
+  readonly agent: { readonly name: string | null; readonly record: string | null } | null;
+  /** エージェントに使わせるかを変えたとき */
+  readonly setting: AgentVaultSetting | null;
+  readonly allowed: boolean | null;
   readonly isSelf: boolean;
   /** 変わった後の、できること。開けなければ null */
   readonly role: MemberRole | null;
@@ -102,6 +110,10 @@ export interface Household {
   readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
   /** サーバーの様子が戻っている。確かめ直しが済むまで、記録を受け取りも送りもしない */
   readonly paused: boolean;
+  /** この保管庫を、エージェントに使わせているか */
+  readonly agentAccess: boolean;
+  /** 種類「人」も、エージェントに見せているか */
+  readonly agentPeople: boolean;
 }
 
 /** もう入っていないと分かった保管庫 */
@@ -136,6 +148,7 @@ export interface Received {
   readonly role: MemberRole;
   readonly members: number;
   readonly expiresAt: number;
+  readonly agentAccess: boolean;
 }
 
 /** 開いた招待 */
@@ -151,6 +164,7 @@ export type Joining =
       readonly role: MemberRole;
       readonly members: number;
       readonly expiresAt: number;
+      readonly agentAccess: boolean;
       /** もう自分が申し込んだ */
       readonly requested: boolean;
     };
@@ -164,6 +178,7 @@ export type JobKind =
   | 'approve'
   | 'rotate'
   | 'raise'
+  | 'allow-agents'
   | 'disband';
 
 /** 送った要求の行き先 */
