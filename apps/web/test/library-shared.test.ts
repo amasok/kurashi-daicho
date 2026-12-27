@@ -11,6 +11,7 @@ import {
   type VaultChoice,
   writableVaults,
 } from '../src/contexts/library/application/state.ts';
+import { vaultTitle as householdTitle } from '../src/contexts/household/ui/messages.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../src/contexts/library/index.ts';
 import {
   creatorText,
@@ -154,6 +155,49 @@ describe('見るだけの保管庫', () => {
   });
 });
 
+describe('「見るだけ」に下げられる前からの変更', () => {
+  it('別の理由で断られていても、自分だけの保管庫に入れられる。戻れば、元の理由に戻る', async () => {
+    const id = await place('aoi');
+    follow();
+    await open();
+    shared.fail('put', 'storage-full');
+    const editor = library.edit(id);
+    await editor.save({ ...toInput(editor.start), model: 'B' });
+    await device.idle();
+    expect(entryOf(id).waiting).toMatchObject({ step: 'refused', reason: 'storage-full' });
+    follow({ canChange: false });
+    const { waiting } = entryOf(id);
+    expect(waiting).toMatchObject({ step: 'refused', reason: 'view-only' });
+    follow();
+    expect(entryOf(id).waiting).toMatchObject({ step: 'refused', reason: 'storage-full' });
+    follow({ canChange: false });
+    expect(await library.takeOut(id, waiting?.seen ?? '')).toBeNull();
+    await device.idle();
+    expect([shared.products.size, mine.products.size]).toEqual([1, 1]);
+  });
+
+  it('なくなった記録を、見るだけの保管庫に登録し直さない', async () => {
+    const id = await place('aoi');
+    follow();
+    await open();
+    shared.offline = true;
+    const editor = library.edit(id);
+    await editor.save({ ...toInput(editor.start), model: 'B' });
+    await device.idle();
+    shared.offline = false;
+    shared.place({ id, version: 3, changedAt: shared.time, record: null });
+    await library.sync();
+    await device.idle();
+    const { waiting } = entryOf(id);
+    expect(waiting?.step).toBe('gone');
+    follow({ canChange: false });
+    const before = device.store.pending().map(({ revision }) => revision);
+    expect(await library.registerAgain(id, waiting?.seen ?? '')).toBe('view-only');
+    expect(await library.choose(id, waiting?.seen ?? '', {})).toBe('view-only');
+    expect(device.store.pending().map(({ revision }) => revision)).toEqual(before);
+  });
+});
+
 describe('名前と人の控え', () => {
   it('つながらずに開き直しても、名前と見るだけが分かり、端末には読める形で置かない', async () => {
     await place('aoi');
@@ -221,6 +265,14 @@ describe('入れた人', () => {
     expect(entryOf(id)).toMatchObject({ waiting: null, createdBy: 'aoi' });
   });
 
+  it('入れた人が届いていない控えを、自分のものとみなさない', async () => {
+    const id = await place('aoi', {}, { createdBy: undefined });
+    follow();
+    await open();
+    expect(entryOf(id).createdBy).toBeUndefined();
+    expect(creatorOf(entryOf(id), holder())).toBeNull();
+  });
+
   const vault: VaultChoice = { id: 'v', isPersonal: false, ...ACCESS };
   it('もういなければオーナー、いなければ先に参加した編集できる人とみなす', () => {
     expect(creatorOf({ createdBy: 'umi' }, vault)).toBe(UMI);
@@ -250,6 +302,12 @@ describe('文', () => {
     expect([own, vault].map(vaultChoiceText)).toEqual(['自分（あなただけ）', 'みどり家（共有）']);
     expect(vaultName({ ...vault, name: '自分' })).toBe('自分（共有）');
     expect(vaultChoiceText({ ...vault, name: '自分' })).toBe('自分（共有）');
+    expect(vaultName({ ...vault, name: '自分\u200b' })).toMatch(/（共有）$/);
+    expect(['自分', '自分\u3164', 'みどり家'].map((name) => householdTitle({ name }))).toEqual([
+      '自分（共有）の保管庫',
+      '自分（共有）の保管庫',
+      'みどり家の保管庫',
+    ]);
     expect([own, vault].map(vaultTitle)).toEqual(['自分の保管庫', 'みどり家の保管庫']);
     expect(vaultTitle({ ...vault, name: null })).toBe('共有の保管庫');
   });
@@ -260,6 +318,13 @@ describe('文', () => {
     expect(viewersText({ ...vault, people: [] })).toBe('見られる人は、つながると出ます');
     const same = [AOI, SORA, { ...UMI, name: 'あおい', joinedAt: Date.UTC(2026, 0, 2, 3) }];
     expect(viewersText({ ...vault, people: same })).toContain('あおい（2026年1月2日に参加）');
+  });
+
+  it('「あなた」と名乗る人を、自分と見分けられる', () => {
+    const people = [AOI, SORA, { ...UMI, name: 'あなた', joinedAt: Date.UTC(2026, 0, 2, 3) }];
+    expect(creatorText({ createdBy: 'umi' }, { ...vault, people })).toBe(
+      'あなた（2026年1月2日に参加）',
+    );
   });
 
   it('入れた人と、頼む相手を出す', () => {

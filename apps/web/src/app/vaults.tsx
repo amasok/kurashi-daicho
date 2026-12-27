@@ -1,6 +1,11 @@
 import { MAX_PRODUCTS } from '@torisetsu/domain/library';
 import type { HouseholdState } from '../contexts/household/index.ts';
-import { PERSONAL_NAME, vaultText, vaultTitle } from '../contexts/household/ui/messages.ts';
+import {
+  PERSONAL_NAME,
+  sharedVaultName,
+  vaultText,
+  vaultTitle,
+} from '../contexts/household/ui/messages.ts';
 import { JOIN_PATH, NEW_PATH, vaultPath } from '../contexts/household/ui/navigation.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { isInUse, type LibraryState, usageOf } from '../contexts/library/index.ts';
@@ -33,7 +38,7 @@ export function VaultsSection({
           <VaultRow
             key={household.id}
             id={household.id}
-            name={household.name ?? vaultTitle(household)}
+            name={household.name === null ? vaultTitle(household) : sharedVaultName(household.name)}
             text={vaultText(household)}
           />
         ))}

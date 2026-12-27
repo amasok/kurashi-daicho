@@ -31,16 +31,25 @@ export function toEntry(
     locked,
     deletedAt,
     expired: expiredOf(shown, checkedAt),
-    createdBy: (state?.record && state.createdBy) ?? null,
+    createdBy: creatorIn(copy),
     waiting: pending && waitingOf(shown, complete, canChange),
     unsentFiles: pending?.files.map((file) => file.id) ?? [],
   };
 }
 
+/** 前の版の画面が置いた控えには、入れた人がないので、自分とみなさない */
+function creatorIn(copy: Shown['copy']): string | null | undefined {
+  if (!copy || copy.state.record === null) return null;
+  return copy.state.createdBy ?? (copy.written && copy.state.version === 1 ? null : undefined);
+}
+
 function waitingOf(shown: Shown, complete: boolean, canChange: boolean): Waiting {
   const seen = heldMark(shown);
   const { pending, contents } = shown;
-  if (pending?.refused) return { step: 'refused', reason: pending.refused, seen };
+  // 前に別の理由で断られていても、いまは送り直せない
+  if (pending?.refused) {
+    return { step: 'refused', reason: canChange ? pending.refused : 'view-only', seen };
+  }
   const decision = decide(shown, complete);
   // 残すほうを選んでも、送れない。ほかの保管庫に入れるか、捨てるかを決めてもらう
   if (!canChange && ['choose', 'gone', 'update-required'].includes(decision.step)) {

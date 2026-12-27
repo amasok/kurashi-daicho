@@ -30,9 +30,9 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
   const entries = listDeleted(state.entries);
   const [openedAt] = useState(Date.now);
   const documents = listDeletedDocuments(state.entries);
+  const holderOf = (entry: ProductEntry) => vaultOf(state, entry);
   /** 1 つしかなければ、どこのものかは書かない */
-  const holderOf = (entry: ProductEntry) =>
-    state.vaults.length > 1 ? vaultOf(state, entry) : undefined;
+  const named = state.vaults.length > 1;
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
   const result = useRef<HTMLParagraphElement>(null);
@@ -81,6 +81,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               delivery={delivery}
               entry={entry}
               vault={holderOf(entry)}
+              named={named}
               writable={writable}
               restore={() =>
                 act(
@@ -105,6 +106,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
                     deleted={{ entry, document }}
                     title={title}
                     vault={holderOf(entry)}
+                    named={named}
                     openedAt={openedAt}
                     writable={writable}
                     online={delivery === 'now'}
@@ -129,6 +131,7 @@ function DeletedDocumentItem({
   deleted: { entry, document },
   title,
   vault,
+  named,
   openedAt,
   writable,
   online,
@@ -136,6 +139,8 @@ function DeletedDocumentItem({
   purge,
 }: {
   vault: VaultChoice | undefined;
+  /** 保管庫の名前も出す */
+  named: boolean;
   deleted: DeletedDocument;
   title: string;
   openedAt: number;
@@ -155,7 +160,7 @@ function DeletedDocumentItem({
         <span className="item-text">
           <strong>{title}</strong>
           <span>{untilText(document, openedAt)}</span>
-          {vault && <span>{vaultName(vault)}</span>}
+          {named && vault && <span>{vaultName(vault)}</span>}
         </span>
         {!viewOnly && (
           <button
@@ -202,12 +207,15 @@ function DeletedItem({
   delivery,
   entry,
   vault,
+  named,
   writable,
   restore,
   purge,
 }: Pick<ScreenProps, 'library' | 'navigation' | 'delivery' | 'writable'> & {
   entry: ProductEntry;
   vault: VaultChoice | undefined;
+  /** 保管庫の名前も出す */
+  named: boolean;
   restore: () => Promise<WriteProblem | null>;
   purge: () => Promise<WriteProblem | null>;
 }) {
@@ -230,7 +238,7 @@ function DeletedItem({
               {new Date(until).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます
             </span>
           )}
-          {vault && <span>{vaultName(vault)}</span>}
+          {named && vault && <span>{vaultName(vault)}</span>}
           {deleter && <span className="unchecked">{agentName(deleter)} が消した</span>}
           <WaitingMark waiting={entry.waiting} delivery={delivery} />
         </span>

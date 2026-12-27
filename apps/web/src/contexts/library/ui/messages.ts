@@ -1,3 +1,4 @@
+import { looksLikeWord } from '@torisetsu/domain/household';
 import {
   type AgentMark,
   type CalendarDate,
@@ -716,7 +717,7 @@ export const vaultName = ({ isPersonal, name }: VaultChoice): string =>
     ? PERSONAL_VAULT
     : name === null
       ? '共有の保管庫'
-      : name === PERSONAL_VAULT
+      : looksLikeWord(name, PERSONAL_VAULT)
         ? `${name}（共有）`
         : name;
 
@@ -724,7 +725,7 @@ export const vaultName = ({ isPersonal, name }: VaultChoice): string =>
 export const vaultChoiceText = (vault: VaultChoice): string =>
   vault.isPersonal
     ? `${PERSONAL_VAULT}（あなただけ）`
-    : vault.name === null || vault.name === PERSONAL_VAULT
+    : vault.name === null || looksLikeWord(vault.name, PERSONAL_VAULT)
       ? vaultName(vault)
       : `${vault.name}（共有）`;
 
@@ -734,14 +735,16 @@ export function vaultTitle(vault: VaultChoice): string {
   return name.endsWith('保管庫') ? name : `${name}の保管庫`;
 }
 
-/** 人の名前。同じ名前の人がいれば、参加した日を添える */
+const SELF = 'あなた';
+
+/** 人の名前。同じ名前の人がいるか、自分に見える名前なら、参加した日を添える */
 function personText(person: VaultPerson, people: readonly VaultPerson[]): string {
-  if (person.isSelf) return 'あなた';
+  if (person.isSelf) return SELF;
   const name = person.name ?? UNKNOWN_PERSON;
   const isSame = people.some(
     (other) => other.accountId !== person.accountId && other.name === person.name,
   );
-  if (!isSame) return name;
+  if (!isSame && !looksLikeWord(name, SELF)) return name;
   const joined = new Date(person.joinedAt).toLocaleDateString('ja-JP', { dateStyle: 'long' });
   return `${name}（${joined}に参加）`;
 }

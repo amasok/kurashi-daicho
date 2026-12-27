@@ -56,8 +56,8 @@ export interface ProductEntry {
   readonly locked: 'newer' | 'unread' | null;
   /** 消した日時 (サーバーの時計)。消していないか、まだ分からなければ null */
   readonly deletedAt: number | null;
-  /** 入れた人のアカウントの ID。自分だけの保管庫のものと、まだサーバーから受け取っていないものは null */
-  readonly createdBy: string | null;
+  /** 入れた人のアカウントの ID。自分が入れて、まだ受け取っていなければ null。分からなければ undefined */
+  readonly createdBy: string | null | undefined;
   /** 消した書類のうち、もう戻せないと分かっているもの */
   readonly expired: readonly ProductDocument[];
   /** 送っていない変更がなければ null */
@@ -91,12 +91,13 @@ export const vaultOf = (
 /**
  * 記録を入れた人。まだサーバーから受け取っていなければ、自分。その人がもういなければ、サーバーが
  * 数え直した先の人 (docs/stage-5.md の「使用量」)
- * @returns 見られる人が、まだ分からなければ null
+ * @returns 入れた人か、見られる人が、まだ分からなければ null
  */
 export function creatorOf(
   { createdBy }: Pick<ProductEntry, 'createdBy'>,
   { people }: Pick<VaultChoice, 'people'>,
 ): VaultPerson | null {
+  if (createdBy === undefined) return null;
   return (
     people.find(({ accountId, isSelf }) =>
       createdBy === null ? isSelf : accountId === createdBy,

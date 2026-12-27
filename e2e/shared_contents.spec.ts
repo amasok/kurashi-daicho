@@ -238,3 +238,20 @@ test('見るだけの保管庫では、足す・直す・消すを出さず、�
     await each.context().close();
   }
 });
+
+test('「自分」と名付けた共有の保管庫を、自分だけの保管庫と見分けられる', async ({ browser }) => {
+  const aoi = await person(browser, 'e2e-276@example.com');
+  const { page } = aoi;
+  await page.goto('/settings');
+  await page.getByRole('link', { name: '作る', exact: true }).click();
+  await fill(page, { 保管庫の名前: '自分', あなたの名前: 'あおい' });
+  await button(page, '作る').click();
+  await openKeys(aoi);
+  await expect(title(page, '自分（共有）の保管庫')).toBeVisible();
+  await page.goto('/settings');
+  await expect(page.getByRole('link', { name: /^自分（共有）/ })).toBeVisible();
+  await page.getByRole('link', { name: /^自分 / }).click();
+  await expect(title(page, '自分の保管庫')).toBeVisible();
+  expect(aoi.errors).toEqual([]);
+  await page.context().close();
+});

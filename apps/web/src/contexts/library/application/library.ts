@@ -530,6 +530,8 @@ export function createLibrary(ports: LibraryPorts) {
   /** 名前と人とできることを、次につながっていないときのために、端末に置く */
   async function keepProfiles(mine: Opened): Promise<void> {
     for (const shelf of mine.shelves) {
+      // 待つ間に別の人が開いたら、`access` はその人のもの
+      if (mine !== opened) return;
       const { vault } = shelf;
       const found = access.get(vault.id);
       if (!found || !shelf.kept()) continue;
@@ -539,10 +541,13 @@ export function createLibrary(ports: LibraryPorts) {
       if (mine.profiles.get(vault.id) === text) continue;
       mine.profiles.set(vault.id, text);
       try {
-        await store.keepProfile(placeOf(mine, shelf), await sealProfile(vault, profile));
+        const sealed = await sealProfile(vault, profile);
+        // 待つ間に新しい様子を聞いていれば、そちらを置く
+        if (mine.profiles.get(vault.id) !== text) continue;
+        await store.keepProfile(placeOf(mine, shelf), sealed);
       } catch {
         // 置けなければ、次に聞いたときに、また置く
-        mine.profiles.delete(vault.id);
+        if (mine.profiles.get(vault.id) === text) mine.profiles.delete(vault.id);
       }
     }
   }
@@ -1664,7 +1669,9 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** 重なった所の、残すほうを決める */
     choose: (id: string, seen: string, choices: Choices): Promise<WriteProblem | null> =>
-      settle(id, seen, async (shown, { position }, { vault }) => {
+      settle(id, seen, async (shown, { position }, shelf) => {
+        if (!canChange(shelf)) return 'view-only';
+        const { vault } = shelf;
         const decision = decide(shown, position?.complete ?? false, choices);
         if (decision.step === 'settled') return { put: [withoutPending(shown)] };
         if (decision.step !== 'rewrite') return 'changed';
@@ -1675,7 +1682,9 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** サーバーからなくなっていた製品を、登録し直す */
     registerAgain: (id: string, seen: string): Promise<WriteProblem | null> =>
-      settle(id, seen, async (shown, _shelved, { vault }) => {
+      settle(id, seen, async (shown, _shelved, shelf) => {
+        if (!canChange(shelf)) return 'view-only';
+        const { vault } = shelf;
         const mine = editable(latestOf(shown));
         if (!mine) return 'locked';
         const product = withDeletion(mine, null);
