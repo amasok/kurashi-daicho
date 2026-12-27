@@ -67,6 +67,8 @@ export interface ProductWrite {
   readonly baseVersion: number;
   readonly keyVersion: number;
   readonly record: Bytes;
+  /** 記録が使っているファイルの ID。ここから外れたファイルは、サーバーが 30 日後に消す */
+  readonly fileIds: readonly string[];
   readonly deleted: boolean;
 }
 

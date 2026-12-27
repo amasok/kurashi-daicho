@@ -58,8 +58,12 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
       return { ...page, products: page.products.map((product) => toState(product, decode)) };
     },
 
-    async put(vaultId, { productId, record, ...write }) {
-      const request: PutProductRequest = { ...write, record: encode(record), fileIds: [] };
+    async put(vaultId, { productId, record, fileIds, ...write }) {
+      const request: PutProductRequest = {
+        ...write,
+        record: encode(record),
+        fileIds: [...fileIds],
+      };
       const body = await http.put(`${productsOf(vaultId)}/${productId}`, request);
       const written = putProductResponseSchema.safeParse(body).data;
       if (written?.version !== write.baseVersion + 1) throw libraryError('unexpected_response');

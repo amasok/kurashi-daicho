@@ -381,7 +381,8 @@ describe('応答の形', () => {
     respond(200, body);
     const write = {
       ...{ productId: state.id, generation: 1, writeId: crypto.randomUUID() },
-      ...{ baseVersion: 0, keyVersion: 1, record: new Uint8Array(40), deleted: false },
+      ...{ baseVersion: 0, keyVersion: 1, record: new Uint8Array(40) },
+      ...{ fileIds: [], deleted: false },
     };
     await expect(api().put('v', write)).rejects.toMatchObject({ code: 'trouble' });
   });

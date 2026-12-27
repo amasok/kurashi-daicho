@@ -41,8 +41,9 @@ export type Decision =
 export function decide(shown: Shown, complete: boolean, choices: Choices = {}): Decision {
   const { copy, unread, pending, contents } = shown;
   if (!pending || !contents.mine) return { step: 'wait' };
-  // 前に送ったものが書けたかどうかを、先に確かめる
-  if (pending.started) return { step: 'send' };
+  // 前に送ったものが書けたかどうかを、先に確かめる。知らない形の記録は、使っているファイルが
+  // 分からず、送るとファイルが外れるので、送らない
+  if (pending.started) return { step: editable(contents.mine) ? 'send' : 'update-required' };
   if (unread) return { step: 'wait' };
   const { base, review } = pending;
   if (!copy) {

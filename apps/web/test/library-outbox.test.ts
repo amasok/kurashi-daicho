@@ -387,6 +387,92 @@ describe('送る', () => {
   });
 });
 
+describe('使っているファイル', () => {
+  const file = (id: string) => ({
+    id,
+    key: 'A'.repeat(43),
+    type: 'pdf',
+    size: 1000,
+    pages: 1,
+  });
+  const paper = (files: string[], part = {}) => ({
+    id: crypto.randomUUID(),
+    type: 'manual',
+    name: '説明書',
+    files: files.map(file),
+    ...part,
+  });
+  const [used = '', removed = '', added = ''] = Array.from({ length: 3 }, () =>
+    crypto.randomUUID(),
+  );
+
+  /** ファイルを足せる画面が、製品に書類を付けた */
+  async function withPapers(library: Library) {
+    await add(library);
+    const { id, product } = only(library);
+    const papers = [paper([used]), paper([removed], { deletedAt: server.time })];
+    await server.write(hanako, id, 2, JSON.stringify({ ...product, documents: papers }));
+    await library.sync();
+    return { id, papers };
+  }
+
+  it('直す・消す・戻すときに、消した書類の分を除いて送る', async () => {
+    const library = await device.open(hanako);
+    await withPapers(library);
+    await edit(library, { name: '直した名前' });
+    await flush(library);
+    await library.remove(only(library));
+    await flush(library);
+    await library.restore(only(library));
+    await flush(library);
+    expect(server.sent.map(({ fileIds, deleted }) => ({ fileIds, deleted }))).toEqual([
+      { fileIds: [], deleted: false },
+      { fileIds: [used], deleted: false },
+      { fileIds: [used], deleted: true },
+      { fileIds: [used], deleted: false },
+    ]);
+  });
+
+  it('ほかの端末が足した書類とまとめたら、その分も送る', async () => {
+    const library = await device.open(hanako);
+    const { id, papers } = await withPapers(library);
+    const { product } = only(library);
+    server.offline = true;
+    await edit(library, { name: '直した名前' });
+    await device.idle();
+    server.offline = false;
+    const documents = [...papers, paper([added])];
+    await server.write(hanako, id, 3, JSON.stringify({ ...product, documents }));
+    await flush(library);
+    expect(only(library)).toMatchObject({ version: 4, waiting: null });
+    expect(server.sent.at(-1)?.fileIds).toEqual([used, added]);
+  });
+
+  it('新しい画面が送り始めた知らない形の記録は、送らずに残し、更新を促す', async () => {
+    const library = await device.open(hanako);
+    await withPapers(library);
+    server.fail('put');
+    await edit(library, { name: '直した名前' });
+    await device.idle();
+    const [pending] = device.store.pending();
+    if (!pending?.started) throw new Error('送り始めていない');
+    const newer = { ...(only(library).product as Product), format: 2 };
+    const record = await sealJson(hanako, only(library).id, 3, JSON.stringify(newer));
+    const [key = ''] = device.store.outbox.keys();
+    device.store.outbox.set(key, {
+      ...pending,
+      revision: 'new',
+      mine: { ...pending.mine, record },
+    });
+    const count = server.sent.length;
+    const again = await device.open(hanako);
+    await device.retry();
+    expect(only(again)).toMatchObject({ waiting: { step: 'update-required' } });
+    expect(server.sent).toHaveLength(count);
+    expect(device.store.pending()).toHaveLength(1);
+  });
+});
+
 describe('空きが足りないとき', () => {
   it('書けなければ、保存できていないと伝え、送信待ちは消さない', async () => {
     const library = await device.open(hanako);
