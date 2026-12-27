@@ -5,6 +5,7 @@ import {
   documentsInUse,
   filesInUse,
   markChecked,
+  type NewerProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -243,6 +244,15 @@ interface Opened {
     readonly closing: AbortController;
     cancelRetry: () => void;
   };
+}
+
+/** 受け取り終えた、1 つの保管庫 */
+export interface Settled {
+  readonly id: string;
+  readonly generation: number;
+  /** 受け取った、いちばん新しい変更の番号 */
+  readonly change: number;
+  readonly products: () => readonly (Product | NewerProduct)[];
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -1288,6 +1298,22 @@ export function createLibrary(ports: LibraryPorts) {
     close,
     tidy,
     sync,
+
+    /**
+     * 受け取り終えた保管庫の、サーバーにある版。送信待ちは入れないので、番号が同じなら、どの端末でも
+     * 同じ中身になる。まだ読めない版があるものは、足りない中身を渡さないように除く
+     */
+    settled: (): readonly Settled[] =>
+      state.status !== 'open' || receiving
+        ? []
+        : (opened?.shelves ?? []).flatMap((shelf) => {
+            const position = shelf.position();
+            const shown = [...shelf.products().values()];
+            if (!position?.complete || shown.some(hasUnread)) return [];
+            const { generation, after } = position;
+            const products = () => shown.flatMap(({ contents }) => contents.copy?.product ?? []);
+            return [{ id: shelf.vault.id, generation, change: after, products }];
+          }),
 
     /**
      * 受け取って、送れるものを送り終わるまで待つ

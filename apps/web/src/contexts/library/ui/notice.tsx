@@ -8,19 +8,57 @@ import {
   oneLine,
   type Warranty,
 } from '@torisetsu/domain/library';
-import { useState } from 'react';
+import { createContext, type ReactNode, use, useState } from 'react';
 import { noticeToKeep } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { EntryPanel, Radios, useEntryForm } from './fields.tsx';
-import { NOTICE_NOT_YET, noticeDayText, problemTextFor } from './messages.ts';
+import { type Delivers, NOTICE_TEXTS, noticeDayText, problemTextFor } from './messages.ts';
+
+const Delivery = createContext<{
+  readonly delivers: Delivers;
+  /** 共有の保管庫の ID */
+  readonly sharedVaults: readonly string[];
+  /** 設定の「お知らせ」への道 */
+  readonly settings: ReactNode;
+}>({ delivers: 'unavailable', sharedVaults: [], settings: null });
+
+/** この下の画面で、知らせが届くかどうか。app/ が渡す */
+export const NoticeDeliveryProvider = Delivery.Provider;
+
+/**
+ * 知らせる日を選ぶところの説明
+ * @param linked 設定へ移っても、失う入力がない
+ */
+export function NoticeNote({
+  vaultId,
+  linked = false,
+}: {
+  vaultId: string | undefined;
+  linked?: boolean;
+}) {
+  const { delivers, sharedVaults, settings } = use(Delivery);
+  const isShared = vaultId !== undefined && sharedVaults.includes(vaultId);
+  return (
+    <p className="aside">
+      {NOTICE_TEXTS[delivers]}
+      {isShared && '選んだ日は、この保管庫の全員に効きます。'}
+      {linked && delivers === 'off' && settings}
+    </p>
+  );
+}
 
 /** 何日前に知らせるか */
 export function NoticeChoice({
   days,
+  vaultId,
+  linked = false,
   onChange,
 }: {
   days: readonly number[];
+  vaultId: string;
+  /** 設定へ移っても、失う入力がない */
+  linked?: boolean;
   onChange: (days: readonly number[]) => void;
 }) {
   // ほかの画面で入れた、並びにない日も、消さずに見せる
@@ -60,7 +98,7 @@ export function NoticeChoice({
           ))}
         </fieldset>
       )}
-      <p className="aside">{NOTICE_NOT_YET}</p>
+      <NoticeNote vaultId={vaultId} linked={linked} />
     </>
   );
 }
@@ -68,7 +106,7 @@ export function NoticeChoice({
 /** 詳細の画面で、知らせる日だけを変える */
 export function NoticePanel({
   library,
-  entry: { id, product },
+  entry: { id, vaultId, product },
   deadline,
   seen,
   disabled,
@@ -105,7 +143,7 @@ export function NoticePanel({
       intro={`「${oneLine(deadline.name)}」を、いつ知らせるかを選びます。`}
       onClose={onClose}
     >
-      <NoticeChoice days={days} onChange={setDays} />
+      <NoticeChoice days={days} vaultId={vaultId} linked onChange={setDays} />
     </EntryPanel>
   );
 }
