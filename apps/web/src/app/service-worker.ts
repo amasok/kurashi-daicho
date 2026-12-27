@@ -14,8 +14,10 @@ export interface Updates {
  * - 使っている間に見つけた版は、知らせるだけにする。打ちかけの入力を消さないため
  * - 起動したときに前から待っている版があれば、すぐに切り替える。知らせを押さない人の
  *   端末に、古い画面が残り続けないようにするため
+ *
+ * @param keepsPage 読み直すと消えるものを持って起動した。待っている版も、知らせるだけにする
  */
-export function startServiceWorker(): Updates {
+export function startServiceWorker(keepsPage: boolean): Updates {
   const listeners = new Set<() => void>();
   let ready = false;
   let registration: ServiceWorkerRegistration | undefined;
@@ -41,7 +43,8 @@ export function startServiceWorker(): Updates {
   const watch = (found: ServiceWorkerRegistration) => {
     registration = found;
     if (found.waiting) {
-      apply();
+      if (keepsPage) announce();
+      else apply();
       return;
     }
 

@@ -285,6 +285,69 @@ describe('2 つの保管庫', () => {
     },
   );
 
+  describe('説明書と写真を取りに行く間隔', () => {
+    const PDF: Bytes = new TextEncoder().encode('%PDF-1.7\n架空の説明書');
+    const urlOf = (at: number) => `https://manuals.example.com/${String(at)}.pdf`;
+
+    /** どちらの保管庫にも、エージェントが渡した URL がある */
+    async function openWaiting(prepare: () => void) {
+      for (const [at, [server, vault]] of [
+        [mine, personal] as const,
+        [shared, household] as const,
+      ].entries()) {
+        const manual = { status: 'found', url: urlOf(at), documentId: crypto.randomUUID() };
+        const product = { format: 1, name: `製品${String(at)}`, warranties: [], documents: [] };
+        const json = JSON.stringify({ ...product, manual, editedAt: 1 });
+        await server.write({ ...account, vaults: [vault] }, crypto.randomUUID(), 1, json);
+        mine.sources.set(urlOf(at), () => PDF);
+      }
+      prepare();
+      const library = device.tab({ api: api() });
+      library.open(account);
+      await library.sync();
+      await device.idle();
+      return library;
+    }
+    const fetched = (library: Library) =>
+      library
+        .state()
+        .entries.filter(({ product }) => product.documents.length > 0)
+        .map(({ product }) => product.name);
+
+    it('片方の保管庫だけの理由で止まっても、もう片方は、すぐに取りに行ける', async () => {
+      const library = await openWaiting(() => {
+        refuse(mine, 'registerFile', 'closed');
+      });
+      expect(fetched(library)).toEqual(['製品1']);
+      // 自分用は、つながり直すまで待つ。家族用に後から来たものは、待たせない
+      const manual = { status: 'found', url: urlOf(1), documentId: crypto.randomUUID() };
+      const json = { format: 1, name: '後の製品', warranties: [], documents: [], editedAt: 1 };
+      await shared.write(
+        { ...account, vaults: [household] },
+        ...([crypto.randomUUID(), 1, JSON.stringify({ ...json, manual })] as const),
+      );
+      const before = mine.fetched.length;
+      await library.sync({ fresh: true });
+      await device.idle();
+      expect(fetched(library).sort()).toEqual(['後の製品', '製品1']);
+      expect(mine.fetched).toHaveLength(before + 1);
+      expect(library.state().manualProblem).toBe('closed');
+    });
+
+    it.each<LibraryErrorCode>(['daily-limit', 'too-many-requests'])(
+      '1 人の分の上限なら、もう片方も待ち、時刻が来たら両方を取りに行く: %s',
+      async (code) => {
+        const library = await openWaiting(() => {
+          mine.fail('manual', code);
+        });
+        expect(fetched(library)).toEqual([]);
+        expect(device.timers.size).toBe(1);
+        await device.retry();
+        expect(fetched(library).sort()).toEqual(['製品0', '製品1']);
+      },
+    );
+  });
+
   it.each([
     ['自分用', 0],
     ['家族用', 1],

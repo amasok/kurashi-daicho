@@ -125,6 +125,13 @@ const FILE_LIMITS: readonly LibraryErrorCode[] = [
   'uploads-paused',
 ];
 
+/** 説明書や写真を取りに行くときに、どの保管庫でも同じになる理由 */
+const FETCH_LIMITS: readonly WriteProblem[] = [
+  ...SHARED.filter((code) => code !== 'unreachable'),
+  ...FILE_LIMITS,
+  'file-storage-full',
+];
+
 /** 書き出す間に、短い間に何度も取りに行ったと断られたときに、待つ長さと回数 */
 const EXPORT_WAIT = 30_000;
 const EXPORT_TRIES = 5;
@@ -225,10 +232,10 @@ interface Opened {
   readonly manuals: {
     running: Promise<void> | null;
     again: boolean;
-    /** この時刻まで、取りに行かない */
-    until: number;
-    /** 自分の側の理由で、続けて止まった回数 */
-    failures: number;
+    /** 保管庫の ID ごとの、自分の側の理由で取りに行かずに待っていること。写真だけの理由なら null */
+    readonly held: Map<string, Hold<WriteProblem | null>>;
+    /** 保管庫の ID ごとの、自分の側の理由で、続けて止まった回数 */
+    readonly failures: Map<string, number>;
     readonly tries: Map<string, FetchTry>;
     readonly closing: AbortController;
     cancelRetry: () => void;
@@ -311,8 +318,8 @@ export function createLibrary(ports: LibraryPorts) {
       manuals: {
         running: null,
         again: false,
-        until: 0,
-        failures: 0,
+        held: new Map(),
+        failures: new Map(),
         // 鍵が替わって開き直しても、取得元に何度も頼まない
         tries: before?.manuals.tries ?? new Map<string, FetchTry>(),
         closing: new AbortController(),
@@ -558,7 +565,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (!opened) return;
     for (const lane of opened.lanes.values()) lane.heldFiles = null;
     opened.placing.held.clear();
-    opened.manuals.until = 0;
+    opened.manuals.held.clear();
   }
 
   const placeOf = ({ account }: Opened, { vault }: Shelf): VaultPlace => ({
@@ -590,8 +597,10 @@ export function createLibrary(ports: LibraryPorts) {
     Math.max(0, Math.min(until - now(), DAILY_LIMIT_DELAY));
 
   /** 間を空けていない保管庫がある */
-  const canPlace = ({ shelves, placing }: Opened): boolean =>
-    shelves.some(({ vault }) => now() >= (placing.held.get(vault.id)?.until ?? 0));
+  const canTry = (
+    { shelves }: Opened,
+    { held }: { readonly held: ReadonlyMap<string, Hold<unknown>> },
+  ): boolean => shelves.some(({ vault }) => now() >= (held.get(vault.id)?.until ?? 0));
 
   /** 「端末に置く」を選んだ製品の書類を取りに行く。つながっているときに呼ぶ */
   function fill(): void {
@@ -602,13 +611,13 @@ export function createLibrary(ports: LibraryPorts) {
       placing.again = true;
       return;
     }
-    if (!canPlace(mine)) return;
+    if (!canTry(mine, placing)) return;
     placing.cancelRetry();
     placing.running = (async () => {
       do {
         placing.again = false;
         await fillAll(mine).catch(() => undefined);
-      } while ((placing.again as boolean) && canPlace(mine));
+      } while ((placing.again as boolean) && canTry(mine, placing));
       // 間を空けると、その間に頼まれた分を落とす
       placing.running = null;
     })();
@@ -692,13 +701,13 @@ export function createLibrary(ports: LibraryPorts) {
       manuals.again = true;
       return;
     }
-    if (now() < manuals.until) return;
+    if (!canTry(mine, manuals)) return;
     manuals.cancelRetry();
     manuals.running = (async () => {
       do {
         manuals.again = false;
         await fetchAll(mine).catch(() => undefined);
-      } while ((manuals.again as boolean) && mine === opened && now() >= manuals.until);
+      } while ((manuals.again as boolean) && mine === opened && canTry(mine, manuals));
       manuals.running = null;
     })();
   }
@@ -721,11 +730,23 @@ export function createLibrary(ports: LibraryPorts) {
     const { manuals } = mine;
     const { signal } = manuals.closing;
     let problem = null as WriteProblem | null;
-    let stop = null as WriteProblem | null;
-    let next = Infinity;
+    /** 保管庫の ID ごとの、間を空けた製品を次に試す時刻 */
+    const nexts = new Map<string, number>();
     for (const shelf of mine.shelves) {
+      const { id } = shelf.vault;
+      const held = manuals.held.get(id);
+      if (held && now() < held.until) {
+        problem ??= held.problem;
+        continue;
+      }
+      manuals.held.delete(id);
       // 待っているものがなければ、ほかのタブを待たない
-      if (!hasWaiting(shelf, manual) && !hasWaiting(shelf, sitePicture)) continue;
+      if (!hasWaiting(shelf, manual) && !hasWaiting(shelf, sitePicture)) {
+        manuals.failures.delete(id);
+        continue;
+      }
+      let stop = null as WriteProblem | null;
+      let shownStop = null as WriteProblem | null;
       await ports.manualAlone(async () => {
         // 順番を待つ間に、ほかのタブが取ってきたかもしれない
         await shelf.reload().catch(() => undefined);
@@ -738,6 +759,7 @@ export function createLibrary(ports: LibraryPorts) {
           },
         });
         problem ??= found.problem;
+        shownStop = found.problem;
         const outcomes = [found];
         // 写真は、取れなくても黙って待つ。説明書の文に混ぜない
         if (!found.stopped && mine === opened) {
@@ -747,23 +769,36 @@ export function createLibrary(ports: LibraryPorts) {
         }
         for (const outcome of outcomes) {
           if (outcome.stopped) stop ??= outcome.problem;
-          next = Math.min(next, outcome.next ?? Infinity);
+          nexts.set(id, Math.min(nexts.get(id) ?? Infinity, outcome.next ?? Infinity));
         }
       });
       if (mine !== opened) return;
+      if (!stop) {
+        manuals.failures.delete(id);
+        continue;
+      }
+      if (stop === 'unauthenticated') ports.sessionLost();
+      const failures = (manuals.failures.get(id) ?? 0) + 1;
+      manuals.failures.set(id, failures);
+      const until = now() + manualDelay(stop, failures);
+      // 1 日の上限や容量は 1 人の分なので、ほかの保管庫でも同じになる
+      const isShared = FETCH_LIMITS.includes(stop);
+      for (const { vault } of isShared ? mine.shelves : [shelf]) {
+        manuals.held.set(vault.id, { problem: shownStop, until });
+      }
     }
-    if (mine !== opened) return;
     update({ manualProblem: problem });
-    if (stop === 'unauthenticated') ports.sessionLost();
-    manuals.failures = stop ? manuals.failures + 1 : 0;
-    if (stop) manuals.until = now() + manualDelay(stop, manuals.failures);
-    const at = stop ? manuals.until : next;
+    const times = mine.shelves.map(
+      ({ vault: { id } }) => manuals.held.get(id)?.until ?? nexts.get(id) ?? Infinity,
+    );
+    const at = Math.min(...times);
     if (!Number.isFinite(at)) return;
+    const due = [...manuals.held].filter(([, { until }]) => until <= at);
     // ほかの製品を取りに行く間に、もう過ぎていることもある
     manuals.cancelRetry();
     manuals.cancelRetry = ports.later(Math.max(0, at - now()), () => {
       // 端末の時計が少し戻っていても、必ず試す
-      manuals.until = 0;
+      for (const [id] of due) manuals.held.delete(id);
       if (mine === opened) fetchFound();
     });
   }
@@ -1216,7 +1251,7 @@ export function createLibrary(ports: LibraryPorts) {
         .flatMap((shown) => (shown && latestOf(shown)?.product) ?? [])[0];
       const documentId = product?.manual?.documentId;
       if (documentId !== undefined) manuals.tries.delete(documentId);
-      manuals.until = 0;
+      manuals.held.clear();
       fetchFound();
       return null;
     },

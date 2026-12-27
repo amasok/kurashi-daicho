@@ -11,6 +11,7 @@ import type { Identity } from '../src/contexts/identity/index.ts';
 import type { Library } from '../src/contexts/library/index.ts';
 import { FakeAgentServer } from './support/agents.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
+import { noHouseholds } from './support/household.ts';
 
 const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false };
 
@@ -26,7 +27,7 @@ async function setUp(remember = true) {
   const server = new FakeAgentServer(browser.server);
   const identity: Identity = browser.tab((...given) => agents.connect(...given));
   const agents: Agents = server.agents(identity);
-  followIdentity(identity, noLibrary, agents);
+  followIdentity(identity, noLibrary, agents, noHouseholds);
   await identity.start();
   await identity.requestCode('hanako@example.com');
   await identity.verifyCode(CODE);

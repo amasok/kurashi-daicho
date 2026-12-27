@@ -6,7 +6,7 @@ import {
   type PrfOutput,
 } from '@torisetsu/crypto';
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
-import { openVaults } from '../../vault/index.ts';
+import { type HouseholdKeys, newerKeys, openableVaults, openVaults } from '../../vault/index.ts';
 import { accountKeyOpener } from './account-key.ts';
 import { createAccountReset } from './account-reset.ts';
 import { createEmailChange } from './email-change.ts';
@@ -580,24 +580,62 @@ export function createIdentity(ports: IdentityPorts) {
     try {
       const vaults = await openVaults(accountId, accountKey, await api.vaultKeyWraps());
       authKey = await deriveAuthKey(accountKey);
-      accountKey.fill(0);
       if (remember) notRemembered = null;
       else if (remember === false) await chooseNotToRemember(accountId);
       if (session.state === 'open') {
-        return await finish(session, { accountId, deviceId: null, vaults });
+        const outcome = await finish(session, { accountId, deviceId: null, vaults });
+        return await openHousehold(outcome, accountId, accountKey);
       }
       const device = remember ? await createDevice(accountId, vaults) : null;
       if (device) await saveCandidate(device.remembered);
       const request = device?.request ?? null;
-      const outcome = await finish(
+      const finished = await finish(
         await api.unlockWithAuthKey(authKey, request, cancelWithdrawal),
         { accountId, deviceId: device?.remembered.deviceId ?? null, vaults },
       );
+      const outcome = await openHousehold(finished, accountId, accountKey);
       return cancelWithdrawal ? { ...outcome, notice: 'withdrawal-cancelled' } : outcome;
     } finally {
       accountKey.fill(0);
       authKey?.fill(0);
     }
+  }
+
+  /** 新しく開いた端末で、家族の鍵も、同じ操作で開く。開けなくても、自分用は使える */
+  async function openHousehold(
+    outcome: Outcome,
+    accountId: string,
+    accountKey: AccountKey,
+  ): Promise<Outcome> {
+    if (outcome.view.screen !== 'open') return outcome;
+    return withHousehold(outcome, accountId, await ports.household.open(accountId, accountKey));
+  }
+
+  /** 開いた家族の鍵を端末に置き、画面に渡す */
+  async function withHousehold(
+    outcome: Outcome,
+    accountId: string,
+    keys: HouseholdKeys | null,
+  ): Promise<Outcome> {
+    const { view } = outcome;
+    if (!keys || view.screen !== 'open' || view.account.accountId !== accountId) return outcome;
+    const household = await saveHousehold(view.account, keys);
+    if (!household) return outcome;
+    return { ...outcome, view: { ...view, account: { ...view.account, household } } };
+  }
+
+  /** @returns 使う鍵。待つ間にログアウトして、端末から消えていたら null */
+  async function saveHousehold(
+    { deviceId, household: before }: OpenedAccount,
+    keys: HouseholdKeys,
+  ): Promise<HouseholdKeys | null> {
+    if (deviceId === null) return newerKeys(before, keys);
+    // 端末に置けなければ、メモリだけで使う。次に確かめ直した後は、もう一度開いてもらう
+    const saved = await store.saveHousehold(deviceId, keys).catch(() => keys);
+    if (saved?.vault && saved.vault.keyVersion !== before?.vault?.keyVersion) {
+      tabs.announce('signed-in');
+    }
+    return saved;
   }
 
   /** パスキーで入った。PRF の出力があれば、続けて鍵も開く */
@@ -733,6 +771,8 @@ export function createIdentity(ports: IdentityPorts) {
     lookQuietly,
     afterWithdrawal,
     connectAgent: ports.connectAgent,
+    household: ports.household,
+    withHousehold,
     stillOpen,
     backToOpen,
     view: () => state.view,
@@ -1040,9 +1080,21 @@ export function createIdentity(ports: IdentityPorts) {
     /** 中身を開く鍵が、この端末に残っていれば返す。まだ送っていない変更を書き出すため */
     async keysOf(accountId: string): Promise<LeftKeys | null> {
       const { current, candidate, left } = await store.load();
-      const found = [current, candidate, ...left].find((keys) => keys?.accountId === accountId);
-      return found ? { accountId, vaults: found.vaults } : null;
+      const device = [current, candidate].find((found) => found?.accountId === accountId);
+      if (device) return { accountId, vaults: openableVaults(device.vaults, device.household) };
+      return left.find((keys) => keys.accountId === accountId) ?? null;
     },
+
+    /** 聞かずに受け取った家族の鍵を、端末に置く。待つ間にアカウントが替わっていたら、何もしない */
+    keepHousehold: (accountId: string, keys: HouseholdKeys): Promise<void> =>
+      exclusive(async () => {
+        if (opened?.accountId !== accountId) return;
+        const household = await saveHousehold(opened, keys);
+        if (!household || (opened as OpenedAccount | null)?.accountId !== accountId) return;
+        opened = { ...opened, household };
+        const { view } = state;
+        if (view.screen === 'open') update({ view: { ...view, account: opened } });
+      }),
 
     /** 外された端末に、鍵だけが残っているアカウント */
     leftAccounts: async (): Promise<readonly string[]> =>

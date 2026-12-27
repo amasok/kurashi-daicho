@@ -1,0 +1,91 @@
+import {
+  type Bytes,
+  decryptRecord,
+  encryptRecord,
+  type RecordKey,
+  recordKeyFromVaultKey,
+} from '@torisetsu/crypto';
+import { shownHouseholdName } from '@torisetsu/domain/household';
+import type { OpenedVault } from '../../vault/index.ts';
+import type { StoredEvent, StoredName } from './ports.ts';
+
+// 家族の VK で暗号化する、名前と知らせ
+
+type NameType = 'household' | 'household-member';
+type SealedType = NameType | 'household-event';
+
+const EVENT_FORMAT = 1;
+
+/** 家族の名前か名札を暗号化する。`id` は、家族か、その人のアカウントの ID */
+export const sealName = (
+  vault: OpenedVault,
+  type: NameType,
+  id: string,
+  version: number,
+  name: string,
+): Promise<Bytes> => sealText(vault, type, id, version, name);
+
+/** 参加の知らせ。名札は抜けると見えなくなるので、名前も入れる */
+export const sealJoined = (vault: OpenedVault, id: string, name: string): Promise<Bytes> =>
+  sealText(vault, 'household-event', id, 1, JSON.stringify({ format: EVENT_FORMAT, name }));
+
+/**
+ * 画面に出せる形の名前。ほかの人の端末が書いたものなので、決まりに合わせてから返す
+ * @returns 開けないか、出せる文字がなければ null
+ */
+export async function openName(
+  vault: OpenedVault,
+  type: NameType,
+  id: string,
+  { keyVersion, version, content }: StoredName,
+): Promise<string | null> {
+  const text = await openText(vault, { keyVersion, type, id, version }, content);
+  return text === null ? null : (shownHouseholdName(text) ?? null);
+}
+
+/** 知らせにある名前 */
+export async function openJoined(
+  vault: OpenedVault,
+  { id, keyVersion, content }: StoredEvent,
+): Promise<string | null> {
+  const context = { keyVersion, type: 'household-event', id, version: 1 } as const;
+  const text = await openText(vault, context, content);
+  if (text === null) return null;
+  try {
+    const event = JSON.parse(text) as { format?: unknown; name?: unknown } | null;
+    if (event?.format !== EVENT_FORMAT || typeof event.name !== 'string') return null;
+    return shownHouseholdName(event.name) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function sealText(
+  vault: OpenedVault,
+  type: SealedType,
+  id: string,
+  version: number,
+  text: string,
+): Promise<Bytes> {
+  const context = { vault: vault.id, keyVersion: vault.keyVersion, type, id, version };
+  const key = await recordKeyFromVaultKey(vault.key);
+  return encryptRecord(key, context, new TextEncoder().encode(text));
+}
+
+async function openText(
+  { id: vault, keyVersion, key, previous = [] }: OpenedVault,
+  context: { keyVersion: number; type: SealedType; id: string; version: number },
+  content: Bytes,
+): Promise<string | null> {
+  const held = [{ keyVersion, key }, ...previous].find(
+    (found) => found.keyVersion === context.keyVersion,
+  );
+  if (!held) return null;
+  try {
+    const recordKey: RecordKey = await recordKeyFromVaultKey(held.key);
+    const plaintext = await decryptRecord(recordKey, { vault, ...context }, content);
+    return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
+  } catch {
+    return null;
+  }
+}

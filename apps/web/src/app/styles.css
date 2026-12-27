@@ -105,7 +105,7 @@ footer.version {
 }
 
 /* まだ何も伝えていない知らせの場所に、すき間を空けない。消すと、出たときに読み上げられない */
-.screen > [role='status']:empty:not(.status-line),
+.screen > :is([role='status'], [role='alert']):empty:not(.status-line),
 .stack > [role='alert']:empty {
   margin-top: -18px;
 }
@@ -628,6 +628,45 @@ footer.version {
   font-size: 14px;
   line-height: 1.7;
   background: var(--marker);
+  border-radius: 8px;
+}
+
+/* 家族 */
+
+.subheading {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.screen > section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 1.4em;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.qr {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.qr svg {
+  width: min(100%, 260px);
+  height: auto;
+  background: var(--paper);
+  border: 2px solid var(--ink);
   border-radius: 8px;
 }
 

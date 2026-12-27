@@ -1,7 +1,7 @@
 import type { AccountKey, AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
 import type { AgentPermissions } from '@torisetsu/domain/agent';
 import type { DetachReason, EmailAddress, ResetPhase } from '@torisetsu/domain/identity';
-import type { OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
+import type { HouseholdKeys, OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
 
 export type ApiErrorCode =
   /** 届かなかったか、応答が返らなかった。サーバーで済んでいるかは分からない */
@@ -242,12 +242,15 @@ export interface RememberedDevice {
   readonly accountId: string;
   readonly deviceId: string;
   readonly privateKey: CryptoKey;
+  /** 自分だけの保管庫。1 つ前の画面のために、家族の保管庫は混ぜずに `household` に置く */
   readonly vaults: readonly OpenedVault[];
+  readonly household?: HouseholdKeys;
 }
 
 /** 外された端末に、まだ送っていない変更を書き出すためだけに残す鍵。端末の署名はもうできない */
 export interface LeftKeys {
   readonly accountId: string;
+  /** 家族の保管庫も入る */
   readonly vaults: readonly OpenedVault[];
 }
 
@@ -293,6 +296,11 @@ export interface DeviceStore {
    * 待つ間にログアウトして消えていたら、何もしない。
    */
   settle(deviceId: string): Promise<void>;
+  /**
+   * 覚えた端末に、家族の鍵を置く。ほかのタブが新しい版の鍵を置いていれば、そちらを残す
+   * @returns 端末に残したもの。待つ間にログアウトして消えていたら、何もせずに null
+   */
+  saveHousehold(deviceId: string, household: HouseholdKeys): Promise<HouseholdKeys | null>;
   /** この端末の分だけを消す */
   forget(deviceId: string): Promise<void>;
   /** この端末の分を消し、中身を開く鍵だけを `left` に残す */
@@ -370,6 +378,17 @@ export interface NewAgent extends AgentPermissions {
   readonly name: string;
 }
 
+/** 鍵を開いてからする、家族の操作。招待の秘密は入れない */
+export type HouseholdChange =
+  | { readonly kind: 'create'; readonly name: string; readonly memberName: string }
+  | { readonly kind: 'invite' }
+  /** 開いてある招待に申し込む */
+  | { readonly kind: 'join'; readonly memberName: string }
+  /** 申し込みを開いて、認める用意をする */
+  | { readonly kind: 'review'; readonly inviteId: string }
+  /** この端末で、家族の鍵を開く */
+  | { readonly kind: 'open' };
+
 export interface IdentityPorts {
   readonly api: IdentityApi;
   readonly store: DeviceStore;
@@ -397,5 +416,19 @@ export interface IdentityPorts {
     accountKey: AccountKey,
     agent: NewAgent,
   ) => Promise<void>;
+  /**
+   * 開いてもらった AK を使う、家族のこと。どちらも、サーバーのセッションが開いているときに呼ぶ。
+   * 失敗は、家族の画面が伝えるので、例外にしない。AK は呼び出し側が消す
+   * @returns 端末に置く家族の鍵。変わらなければ null
+   */
+  readonly household: {
+    /** ほかの操作のついでに、家族の鍵を開き、届いた包みを自分の鍵で包み直す。することがなければ聞かない */
+    open(accountId: string, accountKey: AccountKey): Promise<HouseholdKeys | null>;
+    change(
+      accountId: string,
+      accountKey: AccountKey,
+      change: HouseholdChange,
+    ): Promise<HouseholdKeys | null>;
+  };
   readonly now: () => number;
 }

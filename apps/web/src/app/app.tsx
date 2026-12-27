@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
+import type { Households } from '../contexts/household/index.ts';
+import { JoinNote } from '../contexts/household/ui/join.tsx';
 import type { Identity } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
@@ -21,12 +23,14 @@ export function App({
   identity,
   library,
   agents,
+  households,
   updates,
   install,
 }: {
   identity: Identity;
   library: Library;
   agents: Agents;
+  households: Households;
   updates: Updates | null;
   install: Install;
 }) {
@@ -38,16 +42,20 @@ export function App({
   const { view } = state;
   const products = useSyncExternalStore(library.subscribe, library.state);
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
+  const householdState = useSyncExternalStore(households.subscribe, households.state);
   const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
   const path = usePath();
   // 読み直すと、入力した内容や、端末に残していない変更が消える
+  const making =
+    agentsState.connecting !== null ||
+    householdState.sending !== null ||
+    householdState.invite !== null;
   const entering =
-    agentsState.connecting !== null ||
+    making ||
+    householdState.joining !== null ||
+    householdState.review !== null ||
     (view.screen === 'open' && (isForm(path) || (!products.kept && products.unsent > 0)));
-  useLeaveWarning(
-    agentsState.connecting !== null ||
-      (view.screen === 'open' && !products.kept && products.unsent > 0),
-  );
+  useLeaveWarning(making || (view.screen === 'open' && !products.kept && products.unsent > 0));
   useEffect(() => {
     // 次にログインしたときは、一覧から始める
     if (view.screen === 'entry') goTo('/', { replace: true });
@@ -61,6 +69,7 @@ export function App({
           identity={identity}
           library={library}
           agents={agents}
+          households={households}
           view={view}
           state={state}
           install={install}
@@ -85,7 +94,12 @@ export function App({
             identity={identity}
             state={state}
             unsent={count}
-            invite={<InstallBar install={install} unsent={count} />}
+            invite={
+              <>
+                <InstallBar install={install} unsent={count} />
+                <JoinNote state={householdState} />
+              </>
+            }
             afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
           />
         )

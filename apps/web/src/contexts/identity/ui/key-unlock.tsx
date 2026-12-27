@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import type { HouseholdChange } from '../application/ports.ts';
 import type { KeyChange } from '../application/state.ts';
 import type { ScreenProps } from './entry.tsx';
 import { deviceName } from './messages.ts';
@@ -201,6 +202,18 @@ function describe(
           </p>
         ),
       };
+    case 'household':
+      return {
+        title: HOUSEHOLD[change.change.kind].title,
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: <p className="text">{HOUSEHOLD[change.change.kind].text}</p>,
+      };
     case 'end-other-sessions':
       return {
         title: 'ほかの端末をログアウト',
@@ -225,3 +238,26 @@ function describe(
       };
   }
 }
+
+const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }> = {
+  create: {
+    title: '家族を作る',
+    text: '家族のものを開くための鍵を、新しく作ります。開くと、すぐに家族を作ります。',
+  },
+  invite: {
+    title: '家族に招く',
+    text: '招く人だけが開けるリンクを作ります。開くと、すぐにリンクを見せます。',
+  },
+  join: {
+    title: '家族に参加する',
+    text: '家族の鍵を受け取るための鍵を用意します。開くと、すぐに申し込みます。',
+  },
+  review: {
+    title: '参加の申し込み',
+    text: '申し込んだ人の名前は、鍵を開くと見られます。開いただけでは、まだ認めません。',
+  },
+  open: {
+    title: '家族の鍵を開く',
+    text: 'この端末では、はじめに 1 度だけ、パスキーか復旧キーが要ります。',
+  },
+};

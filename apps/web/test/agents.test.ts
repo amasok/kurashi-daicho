@@ -16,6 +16,7 @@ import type { Identity } from '../src/contexts/identity/index.ts';
 import type { Library } from '../src/contexts/library/index.ts';
 import { FakeAgentServer } from './support/agents.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
+import { noHouseholds } from './support/household.ts';
 
 const HANAKO = 'hanako@example.com';
 const TARO = 'taro@example.com';
@@ -45,7 +46,7 @@ async function setUp(remember = true) {
   const open = async () => {
     const identity = browser.tab((...given) => agents.connect(...given));
     const agents: Agents = server.agents(identity);
-    followIdentity(identity, noLibrary, agents);
+    followIdentity(identity, noLibrary, agents, noHouseholds);
     await identity.start();
     return { identity, agents };
   };

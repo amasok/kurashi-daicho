@@ -1,11 +1,12 @@
 import { CryptoError } from '@torisetsu/crypto';
 import type { EmailAddress } from '@torisetsu/domain/identity';
-import type { OpenedVault } from '../../vault/index.ts';
+import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
 import {
   ApiError,
   type AccountStanding,
   type ApiErrorCode,
   type Detached,
+  type HouseholdChange,
   type NewAgent,
   type OpenableAccount,
   PasskeyError,
@@ -21,7 +22,10 @@ export interface OpenedAccount {
   readonly accountId: string;
   /** 覚えない端末では null。鍵は、この画面を閉じるまでメモリだけにある */
   readonly deviceId: string | null;
+  /** 自分だけの保管庫 */
   readonly vaults: readonly OpenedVault[];
+  /** 家族に入っているか、参加を申し込んでいて、この端末で鍵を開いたことがあれば */
+  readonly household?: HouseholdKeys;
 }
 
 /**
@@ -68,7 +72,9 @@ export type KeyChange =
   /** 退会する。`unsent` は、消してよいと決めてもらった、まだ送っていない変更 */
   | { readonly kind: 'withdraw'; readonly unsent: readonly string[] }
   /** AI のエージェントに渡す文字列を作る */
-  | { readonly kind: 'connect-agent'; readonly agent: NewAgent };
+  | { readonly kind: 'connect-agent'; readonly agent: NewAgent }
+  /** 家族を作る、招く、参加する、など */
+  | { readonly kind: 'household'; readonly change: HouseholdChange };
 
 /** 設定に戻ったときに伝えること */
 export type KeyChangeNotice =
@@ -278,11 +284,12 @@ export function problemOf(error: unknown): Problem {
 }
 
 export function openView(
-  { accountId, deviceId, vaults }: OpenedAccount,
+  { accountId, deviceId, vaults, household }: OpenedAccount,
   connection: Connection,
   standing: AccountStanding | null = null,
 ): View {
-  return { screen: 'open', account: { accountId, deviceId, vaults }, connection, standing };
+  const account = { accountId, deviceId, vaults, ...(household && { household }) };
+  return { screen: 'open', account, connection, standing };
 }
 
 export function entryView(notice: EntryNotice | null, canReturn = false): View {

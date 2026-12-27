@@ -1,3 +1,4 @@
+import { newerKeys, openableVaults } from '../../vault/index.ts';
 import {
   type DeviceStore,
   type LeftKeys,
@@ -70,6 +71,18 @@ export function deviceStore(): DeviceStore {
         devices.delete('candidate' satisfies Slot);
       }),
 
+    saveHousehold: (deviceId, household) =>
+      transact('readwrite', async ({ devices }) => {
+        for (const slot of ['current', 'candidate'] as const) {
+          const device = await read(devices, slot);
+          if (device?.deviceId !== deviceId) continue;
+          const kept = newerKeys(device.household, household);
+          write(devices, slot, { ...device, household: kept });
+          return kept;
+        }
+        return null;
+      }),
+
     forget: (deviceId) =>
       transact('readwrite', async ({ devices }) => {
         for (const slot of ['current', 'candidate'] as const) {
@@ -82,7 +95,8 @@ export function deviceStore(): DeviceStore {
         for (const slot of ['current', 'candidate'] as const) {
           const device = await read(devices, slot);
           if (device?.deviceId !== deviceId) continue;
-          const { accountId, vaults } = device;
+          const { accountId } = device;
+          const vaults = openableVaults(device.vaults, device.household);
           const row = { format: FORMAT, keys: { accountId, vaults } } satisfies LeftRow;
           devices.put(row, [LEFT, accountId] satisfies LeftKey);
           devices.delete(slot);
