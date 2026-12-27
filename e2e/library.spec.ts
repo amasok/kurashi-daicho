@@ -175,7 +175,7 @@ test('名前に HTML を入れても動かない', async ({ page }) => {
   await tab(page, '一覧').click();
   await expect(row(page, name)).toBeVisible();
   await expect(page.locator('img[src="x"], b')).toHaveCount(0);
-  await expect(page).toHaveTitle('トリセツ（開発）');
+  await expect(page).toHaveTitle('くらし台帳（開発）');
 });
 
 test('直している間に変わっていたら、別の項目はまとめ、同じ項目は選んでもらう', async ({

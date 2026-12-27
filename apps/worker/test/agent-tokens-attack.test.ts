@@ -33,7 +33,7 @@ async function connect(browser: Browser, account: Account) {
 const wraps = () => count('vault_key_wraps', "holder_kind = 'agent'");
 const live = () => count('agent_tokens', 'stopped_at IS NULL');
 const connectedMails = (sent: Parameters<typeof subjects>[0]) =>
-  subjects(sent).filter((subject) => subject === 'トリセツにエージェントをつなぎました').length;
+  subjects(sent).filter((subject) => subject === 'くらし台帳にエージェントをつなぎました').length;
 
 /** `when` の書き込みを失敗させる。batch の途中で落ちた形になる */
 async function breaking(when: string, work: () => Promise<void>) {

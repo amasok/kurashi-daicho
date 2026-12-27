@@ -33,7 +33,7 @@ export const AUTH_KEY = '/api/identity/unlock/auth-key';
 
 /** コードの知らせを除いた、知らせの件名 */
 export const subjects = (sent: Sent) =>
-  sent.map(({ body }) => body.subject).filter((subject) => subject !== 'トリセツの確認コード');
+  sent.map(({ body }) => body.subject).filter((subject) => subject !== 'くらし台帳の確認コード');
 
 export const resetOf = async (browser: Browser) =>
   resetResponseSchema.parse(await (await browser.get(RESET)).json());
