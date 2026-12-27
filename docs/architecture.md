@@ -75,7 +75,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies.ts`)。
 
-エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」とその日の回数の条件を `app/` が `library` の `productAdder` に渡す。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。
+エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。
 
 ### 2 つのコンテキストをまとめて書くとき
 
