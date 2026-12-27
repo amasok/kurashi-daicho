@@ -17,7 +17,7 @@ import { Amount } from './amount.tsx';
 import { AgentNote } from './agent-note.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { agentDeed, calledName, dateText, ITEM_NAMES, nounOf, waitingText } from './messages.ts';
-import { DELETED_PATH, DISPOSED_PATH, productPath } from './navigation.ts';
+import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { WaitingNote } from './waiting.tsx';
@@ -155,8 +155,7 @@ export function ProductScreen({
           {disposed ? (
             <>
               <p className="aside">
-                手放したものです。ふだんの一覧と期限には出しません。
-                <navigation.Link to={DISPOSED_PATH}>「手放したもの」を見る</navigation.Link>
+                手放したものです。一覧のいちばん下にまとめてあります。期限には出しません。
               </p>
               <TakeBack
                 library={library}

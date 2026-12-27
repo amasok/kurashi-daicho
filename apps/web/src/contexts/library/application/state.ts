@@ -5,7 +5,7 @@ import {
   type ProductDocument,
   uncheckedItems,
 } from '@torisetsu/domain/library';
-import type { LibraryErrorCode, ListOrder, OnDevice, RefusedCode } from './ports.ts';
+import type { LibraryErrorCode, OnDevice, Preferences, RefusedCode } from './ports.ts';
 import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
@@ -76,7 +76,14 @@ export const defaultVault = (
 ): VaultChoice | null =>
   vaults.find(({ id }) => id === lastVault) ?? vaults.find(({ isPersonal }) => isPersonal) ?? null;
 
-export interface LibraryState {
+/** 絞っている保管庫。1 つしかないか、いまは開けなければ、絞らない */
+export const shownVaultOf = ({
+  vaults,
+  shownVault,
+}: Pick<LibraryState, 'vaults' | 'shownVault'>): VaultChoice | null =>
+  vaults.length > 1 ? (vaults.find(({ id }) => id === shownVault) ?? null) : null;
+
+export interface LibraryState extends Preferences {
   /**
    * - `closed`: アカウントが開いていない
    * - `opening`: 端末の控えを開いている
@@ -110,12 +117,8 @@ export interface LibraryState {
   readonly manualProblem: WriteProblem | null;
   /** 新しく登録できる保管庫。はじめのものが、自分だけの保管庫 */
   readonly vaults: readonly VaultChoice[];
-  /** 最後に登録した保管庫。まだなければ null */
-  readonly lastVault: string | null;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
-  /** 一覧の並び */
-  readonly order: ListOrder;
   /** 端末に控えを置けない。画面を閉じるまで、メモリだけで使う */
   readonly storageFailed: boolean;
 }
@@ -136,6 +139,7 @@ export const CLOSED: LibraryState = {
   fetchingManual: null,
   manualProblem: null,
   vaults: [],
+  shownVault: null,
   lastVault: null,
   kept: false,
   order: 'deadline',

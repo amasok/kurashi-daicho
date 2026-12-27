@@ -54,6 +54,7 @@ import {
   nounOf,
   problemTextFor,
   URL_PROBLEMS,
+  vaultName,
   WARRANTY_NAMES,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -98,7 +99,12 @@ const NAME_EXAMPLES: Record<Kind, string> = {
 export function ProductForm({
   isNew = false,
   ...props
-}: ScreenProps & { entry: ProductEntry | null; today: CalendarDate; isNew?: boolean }) {
+}: ScreenProps & {
+  entry: ProductEntry | null;
+  today: CalendarDate;
+  isNew?: boolean;
+  onAdded?: (kind: Kind) => void;
+}) {
   const [kind, setKind] = useState<Kind | null>(null);
   // 直している間に、ほかの端末で消されても、入力は残す
   const [ready, setReady] = useState(isNew);
@@ -155,6 +161,7 @@ function Form({
   kind: newKind = 'product',
   today,
   onBack,
+  onAdded,
 }: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   /** なければ、新しく登録する */
   id: string | undefined;
@@ -162,6 +169,8 @@ function Form({
   kind?: Kind;
   today: CalendarDate;
   onBack: () => void;
+  /** 新しく登録した */
+  onAdded?: ((kind: Kind) => void) | undefined;
 }) {
   const [editor] = useState(() => library.edit(id));
   const isNew = editor.start === null;
@@ -242,6 +251,7 @@ function Form({
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
+    if (result.status === 'saved' && isNew) onAdded?.(kind);
     if (result.status !== 'saved' || !shown()) return null;
     // 直したときは、開く前に見ていた製品の画面に戻る
     if (result.id === id) navigation.goBack(productPath(id));
@@ -302,7 +312,14 @@ function Form({
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
           {isNew && <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>}
-          {isNew && <VaultField vaults={state.vaults} chosen={vault} onChoose={setVault} />}
+          {isNew && (
+            <VaultField
+              field={field('vault')}
+              vaults={state.vaults}
+              chosen={vault}
+              onChoose={setVault}
+            />
+          )}
           {isContract && input.first && (
             <>
               <div className="field-pair">
@@ -539,15 +556,14 @@ function Form({
   );
 }
 
-const vaultName = ({ isPersonal }: VaultChoice): string =>
-  isPersonal ? '自分だけ' : '共有の保管庫';
-
 /** 入れる保管庫。自分だけの 1 つしかなければ、選ばせずに、だれが見られるかだけを書く */
 function VaultField({
+  field,
   vaults,
   chosen,
   onChoose,
 }: {
+  field: FieldState;
   vaults: readonly VaultChoice[];
   /** まだ決まっていなければ null */
   chosen: VaultChoice | null;
@@ -566,6 +582,7 @@ function VaultField({
   return (
     <>
       <Radios
+        {...field}
         legend="入れる保管庫"
         value={isHere ? (chosen?.id ?? '') : ''}
         options={vaults.map((vault) => [vault.id, vaultName(vault)])}

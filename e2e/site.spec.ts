@@ -3,7 +3,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { putFoundManual } from './support/found-manual.ts';
 import { fits, signUp } from './support/identity.ts';
-import { add, button, pressReady, row, sent } from './support/library.ts';
+import { add, button, pressReady, row, sent, tab } from './support/library.ts';
 import { colorsAt, draw, near, pick } from './support/photos.ts';
 
 test.beforeEach(() => {
@@ -124,6 +124,7 @@ test('エージェントが公式サイトを渡した製品は、開くと写�
   });
   await putFoundManual(page, recoveryKey, { name: '架空のケトル', siteUrl });
   await page.reload();
+  await tab(page, '一覧').click();
   await expect(page.locator('.items .photo img')).toBeVisible({ timeout: 20_000 });
   await sent(page);
   await row(page, '架空のケトル').click();

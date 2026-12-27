@@ -13,7 +13,7 @@ import {
   storedOnDevice,
   unlockWithRecoveryKey,
 } from './support/identity.ts';
-import { add, enter, row, secondDevice, sent } from './support/library.ts';
+import { add, enter, row, secondDevice, sent, tab } from './support/library.ts';
 
 const DAY = 24 * 60 * 60_000;
 
@@ -62,12 +62,14 @@ test('メールアドレスを変えると、新しいアドレスで同じ製�
   await expect.poll(() => subjects(before)).toContain('くらし台帳のメールアドレスを変えました');
   // この端末は、読み直してもそのまま使える
   await page.goto('/');
+  await tab(page, '一覧').click();
   await expect(row(page, '架空の炊飯器')).toBeVisible();
 
   const other = await (await browser.newContext()).newPage();
   await other.goto('/');
   await enterByEmail(other, after, await readEmailCode(after));
   await unlockWithRecoveryKey(other, recoveryKey);
+  await tab(other, '一覧').click();
   await expect(row(other, '架空の炊飯器')).toBeVisible();
 });
 
@@ -128,6 +130,7 @@ test('退会すると、すべての端末が使えなくなり、コードと�
   await fits(page);
   await unlockWithRecoveryKey(page, recoveryKey);
   await expect(page.getByText('退会を取り消しました')).toBeVisible();
+  await tab(page, '一覧').click();
   await expect(row(page, '架空の洗濯機')).toBeVisible();
   await expect.poll(() => subjects(email)).toContain('くらし台帳の退会を取り消しました');
 });

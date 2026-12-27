@@ -73,6 +73,7 @@ function outbox(page: Page, added?: { key: string[]; row: unknown }) {
 test('送信待ちを書けなければ、入力を残して伝え、前の送信待ちも控えも変えない', async ({ page }) => {
   await signUp(page, 'e2e-89@example.com');
   await add(page, { 製品の名前: '炊飯器' });
+  await tab(page, '一覧').click();
   await row(page, '炊飯器').click();
   await blockWrites(page);
   await edit(page, { 型番: 'RC-55K' });
@@ -117,6 +118,7 @@ test('知らない形の送信待ちは、使っても、ログアウトして�
   await outbox(page, { key: [crypto.randomUUID()], row: { format: 2, pending: {} } });
   await page.reload();
   // 端末の控えは使えないが、サーバーから受け取って見られる
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器')).toBeVisible();
   await row(page, '炊飯器').click();
   await edit(page, { 型番: 'RC-55K' });
@@ -223,6 +225,7 @@ test('版 1 の DB を開いたままのタブがあれば、閉じるのを待�
   await old.evaluate(() => {
     (window as unknown as { held: IDBDatabase }).held.close();
   });
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器')).toBeVisible();
   await expect.poll(async () => (await heldOnDevice(page)).products).toBe(1);
 });
@@ -232,6 +235,7 @@ test('違うアカウントの確かめは、読み直しても別のタブで�
 }) => {
   await signUp(page, 'e2e-93@example.com');
   await add(page, { 製品の名前: '花子の炊飯器' });
+  await tab(page, '一覧').click();
   await row(page, '花子の炊飯器').click();
   await blockWrites(page);
   await edit(page, { 型番: 'RC-55K' });
@@ -243,6 +247,7 @@ test('違うアカウントの確かめは、読み直しても別のタブで�
   await expect(heading(page, asked)).toBeVisible();
   // 読み直すと、前の人の画面に戻る (ログインは切れている)。送信待ちは残り、もう一度進むと、また聞く
   await page.reload();
+  await tab(page, '一覧').click();
   await expect(row(page, '花子の炊飯器 RC-55K')).toBeVisible();
   expect((await heldOnDevice(page)).unsent).toBe(1);
   const second = await page.context().newPage();
@@ -253,6 +258,7 @@ test('違うアカウントの確かめは、読み直しても別のタブで�
   // 捨てるかを聞かれた所で、読み直す
   await pressReady(second, '捨てて続ける');
   await second.reload();
+  await tab(second, '一覧').click();
   await expect(row(second, '花子の炊飯器 RC-55K')).toBeVisible();
   expect((await heldOnDevice(second)).unsent).toBe(1);
 });
@@ -260,6 +266,7 @@ test('違うアカウントの確かめは、読み直しても別のタブで�
 test('ログアウトの確かめの途中で読み直しても、送信待ちは残る', async ({ page }) => {
   const { recoveryKey, code } = await signUp(page, 'e2e-95@example.com');
   await add(page, { 製品の名前: '炊飯器' });
+  await tab(page, '一覧').click();
   await row(page, '炊飯器').click();
   await blockWrites(page);
   await edit(page, { 型番: 'RC-55K' });
@@ -276,8 +283,9 @@ test('ログアウトの確かめの途中で読み直しても、送信待ち�
   await button(page, 'ログイン').click();
   await enterByEmail(page, 'e2e-95@example.com', code);
   const unlock = heading(page, 'この端末で中身を開く');
-  await expect(unlock.or(row(page, '炊飯器 RC-55K'))).toBeVisible();
+  await expect(unlock.or(tab(page, '一覧'))).toBeVisible();
   if (await unlock.isVisible()) await unlockWithRecoveryKey(page, recoveryKey);
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
   await sent(page);
 });
@@ -285,6 +293,7 @@ test('ログアウトの確かめの途中で読み直しても、送信待ち�
 test('書き出した後に別のタブで直した分を、黙って消さない', async ({ page }) => {
   await signUp(page, 'e2e-96@example.com');
   await add(page, { 製品の名前: '炊飯器' });
+  await tab(page, '一覧').click();
   await row(page, '炊飯器').click();
   await blockWrites(page);
   await edit(page, { 型番: 'RC-55K' });
@@ -295,6 +304,7 @@ test('書き出した後に別のタブで直した分を、黙って消さな�
 
   const second = await page.context().newPage();
   await second.goto('/');
+  await tab(second, '一覧').click();
   await row(second, '炊飯器 RC-55K').click();
   await edit(second, { 型番: 'RC-99' });
   await expect(button(page, '変更を捨ててログアウト')).toBeVisible();

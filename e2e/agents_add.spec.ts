@@ -35,6 +35,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
 
   await page.reload();
   await expect(row(page, KETTLE.name)).toHaveCount(1);
+  await tab(page, '一覧').click();
   await expect(row(page, KETTLE.name)).toContainText(`${AGENT} が登録。確かめてください`);
   await fits(page);
   const narrow = page.getByRole('button', { name: /^確かめるもの/ });
