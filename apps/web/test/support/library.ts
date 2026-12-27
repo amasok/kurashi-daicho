@@ -17,10 +17,10 @@ import {
   LibraryError,
   type LibraryErrorCode,
   type LibraryStore,
-  type ListOrder,
   ManualRefused,
   type Pending,
   type Position,
+  type Preferences,
   type ProductState,
   type ProductWrite,
   type StoredVault,
@@ -301,7 +301,7 @@ type StoredCopy = Omit<HeldProduct, 'pending'>;
 export class MemoryLibraryStore implements LibraryStore {
   readonly vaults = new Map<
     string,
-    { position: Position | null; products: Map<string, StoredCopy>; order?: ListOrder }
+    { position: Position | null; products: Map<string, StoredCopy>; chosen?: Partial<Preferences> }
   >();
   /** 鍵は「アカウント 保管庫 製品」 */
   readonly outbox = new Map<string, Pending>();
@@ -376,13 +376,13 @@ export class MemoryLibraryStore implements LibraryStore {
     });
   }
 
-  order(accountId: string) {
-    return this.#run(() => this.#vaultsOf(accountId)[0]?.order ?? null);
+  preferences(accountId: string) {
+    return this.#run(() => this.#vaultsOf(accountId)[0]?.chosen ?? {});
   }
 
-  keepOrder(accountId: string, order: ListOrder) {
+  keepPreferences(accountId: string, chosen: Partial<Preferences>) {
     return this.#run(() => {
-      for (const vault of this.#vaultsOf(accountId)) vault.order = order;
+      for (const vault of this.#vaultsOf(accountId)) vault.chosen = { ...vault.chosen, ...chosen };
     });
   }
 

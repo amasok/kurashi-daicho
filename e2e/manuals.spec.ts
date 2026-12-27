@@ -311,6 +311,7 @@ test('前の版の画面が残した送信待ちの写真を、消さずに引�
     before.close();
   });
   await page.goto('/');
+  await tab(page, '一覧').click();
   await row(page, '炊飯器').click();
   await expect(page.getByText('写真 1 枚を、まだ送っていません')).toBeVisible();
   await page.getByRole('checkbox', { name: 'この製品の書類を端末に置く' }).click();

@@ -273,6 +273,15 @@ export interface FileChange {
  */
 export type ListOrder = 'deadline' | 'purchase';
 
+/** 画面で選んだもの。人ごとに、端末にだけ残す */
+export interface Preferences {
+  readonly order: ListOrder;
+  /** 期限と一覧で絞っている保管庫の ID。すべてなら null */
+  readonly shownVault: string | null;
+  /** 最後に登録した保管庫の ID。まだなければ null */
+  readonly lastVault: string | null;
+}
+
 /** 端末に残っている送信待ち */
 export interface Unsent {
   readonly accountId: string;
@@ -307,10 +316,10 @@ export interface LibraryStore {
     ids: readonly string[] | 'all',
     change: (stored: StoredVault) => StoredChange | null,
   ): Promise<boolean>;
-  /** 選んだ一覧の並び。サーバーには送らない。控えと一緒に消える。なければ null */
-  order(accountId: string): Promise<ListOrder | null>;
-  /** 控えを置いていない人の分は、書かない */
-  keepOrder(accountId: string, order: ListOrder): Promise<void>;
+  /** 画面で選んだもの。サーバーには送らない。控えと一緒に消える。まだ選んでいないものは、ない */
+  preferences(accountId: string): Promise<Partial<Preferences>>;
+  /** 渡したものだけを替える。控えを置いていない人の分は、書かない */
+  keepPreferences(accountId: string, chosen: Partial<Preferences>): Promise<void>;
   /** すべてのアカウントの送信待ち */
   unsent(): Promise<readonly Unsent[]>;
   /** 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に書き換わったものは残す */

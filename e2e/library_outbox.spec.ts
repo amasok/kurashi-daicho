@@ -61,6 +61,9 @@ async function twoDevices(browser: Browser, page: Page, email: string) {
   const phone = await browser.newContext();
   const other = await secondDevice(phone, email, code, recoveryKey);
   await row(other, '炊飯器').click();
+  // 広い画面の左の列にも、送信の印を出しておく
+  await tab(page, '一覧').click();
+  await row(page, '炊飯器').click();
   return { other, phone, recoveryKey, code };
 }
 
@@ -179,6 +182,7 @@ test('ログアウトの前に、送る・書き出す・捨てる・やめる�
 
   await enterByEmail(page, email, code);
   await unlockWithRecoveryKey(page, recoveryKey);
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
   await row(page, '炊飯器 RC-55K').click();
   await expect(button(page, '編集')).toHaveAttribute('aria-disabled', 'false');
@@ -223,6 +227,7 @@ test('端末を外されたら、書き出すか捨てるかを選ぶまで残�
 test('違うアカウントで続ける前に確かめ、やめれば元のまま残る', async ({ page }) => {
   await signUp(page, 'e2e-84@example.com');
   await add(page, { 製品の名前: '花子の炊飯器' });
+  await tab(page, '一覧').click();
   await row(page, '花子の炊飯器').click();
   await offline(page, true);
   await edit(page, { 型番: 'RC-55K' });
@@ -290,6 +295,7 @@ test('前の版の端末のデータ (送信待ちがない形) を、消さず�
   });
   await page.context().setOffline(true);
   await page.goto('/');
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器')).toBeVisible();
   await row(page, '炊飯器').click();
   await edit(page, { 型番: 'RC-55K' });
@@ -318,6 +324,7 @@ test('使わないときに鍵を閉じたら、残っている件数を入口�
   await expect(page.getByText(`${UNSENT}が 1 件あります`)).toBeVisible();
   await enterByEmail(page, email, code);
   await unlockWithRecoveryKey(page, recoveryKey);
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器')).toBeVisible();
   await sent(page);
 });

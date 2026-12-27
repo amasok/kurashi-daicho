@@ -42,7 +42,7 @@ import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
 import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
-import type { LibraryState, Waiting, WriteProblem } from '../application/state.ts';
+import type { LibraryState, VaultChoice, Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
 const PROBLEMS: Record<WriteProblem, string> = {
@@ -666,6 +666,10 @@ export function dateTimeText(time: number, now = new Date()): string {
 /** 呼び名。なければ、製品の名前 */
 export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'>): string =>
   nickname ?? name;
+
+/** 保管庫の名前。どの画面でも、これで出す */
+export const vaultName = ({ isPersonal }: VaultChoice): string =>
+  isPersonal ? '自分だけ' : '共有の保管庫';
 
 /** 製品の名前と型番 */
 export const modelTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>

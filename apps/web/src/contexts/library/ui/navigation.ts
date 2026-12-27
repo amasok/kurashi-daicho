@@ -14,7 +14,10 @@ export interface Navigation {
   readonly goBack: (fallback: string) => void;
 }
 
-export const DISPOSED_PATH = '/disposed';
+export const DEADLINES_PATH = '/';
+export const LIST_PATH = '/list';
+/** 期限か一覧。記録を開いている間も、その前に見ていたほうを横に残す */
+export type TopPath = typeof DEADLINES_PATH | typeof LIST_PATH;
 export const DELETED_PATH = '/settings/deleted';
 export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';
@@ -35,8 +38,7 @@ export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
   | {
-      readonly screen:
-        'list' | 'search' | 'disposed' | 'deadlines' | 'deleted' | 'export' | 'unsent' | 'new';
+      readonly screen: 'deadlines' | 'list' | 'deleted' | 'export' | 'unsent' | 'new';
     }
   | {
       readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'new-document';
@@ -53,10 +55,8 @@ export type Route =
   | { readonly screen: 'history'; readonly id: string; readonly entryId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
-  '/': { screen: 'list' },
-  '/search': { screen: 'search' },
-  [DISPOSED_PATH]: { screen: 'disposed' },
-  '/deadlines': { screen: 'deadlines' },
+  [DEADLINES_PATH]: { screen: 'deadlines' },
+  [LIST_PATH]: { screen: 'list' },
   '/products/new': { screen: 'new' },
   [DELETED_PATH]: { screen: 'deleted' },
   [EXPORT_PATH]: { screen: 'export' },

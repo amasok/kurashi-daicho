@@ -269,6 +269,7 @@ test('製品の写真が一覧に出て、もう 1 台の一覧ではファイ�
   const requests: string[] = [];
   second.on('request', (request) => requests.push(request.url()));
   const small = second.locator('.items .photo img');
+  await tab(second, '一覧').click();
   await expect(small).toBeVisible();
   expect(
     await small.evaluate((image) =>
@@ -353,6 +354,7 @@ test('前の版の画面が残した送信待ちを、消さずに引き継ぐ',
     before.close();
   });
   await page.goto('/');
+  await tab(page, '一覧').click();
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
   expect((await heldOnDevice(page)).unsent).toBe(1);
   // そのまま写真も足せる

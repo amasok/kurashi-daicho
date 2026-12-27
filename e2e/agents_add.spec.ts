@@ -35,6 +35,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
 
   await page.reload();
   await expect(row(page, KETTLE.name)).toHaveCount(1);
+  await tab(page, '一覧').click();
   await expect(row(page, KETTLE.name)).toContainText(`${AGENT} が登録。確かめてください`);
   await fits(page);
   const narrow = page.getByRole('button', { name: /^確かめるもの/ });
@@ -78,6 +79,13 @@ test('エージェントが足した製品に印が付き、確かめるか、�
   await expect(narrow).toHaveText('確かめるもの 1 件');
   await expect(narrow).toHaveAttribute('aria-pressed', 'false');
   await expect(row(page, '架空の炊飯器')).toHaveCount(1);
+  // 絞ったまま登録しても、登録したものが見える
+  await narrow.click();
+  await expect(row(page, '架空の炊飯器')).toHaveCount(0);
+  await add(page, { 製品の名前: '架空の洗濯機' });
+  await tab(page, '一覧').click();
+  await expect(narrow).toHaveAttribute('aria-pressed', 'false');
+  await expect(row(page, '架空の洗濯機')).toBeVisible();
   await row(page, '架空の扇風機').click();
   await pressReady(page, '合っています');
   await sent(page);

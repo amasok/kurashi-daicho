@@ -9,6 +9,7 @@ import {
   type Pending,
 } from '../src/contexts/library/application/ports.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
+import { shownVaultOf } from '../src/contexts/library/application/state.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import type { OpenedVault } from '../src/contexts/vault/index.ts';
 import {
@@ -182,6 +183,22 @@ describe('2 つの保管庫', () => {
       await device.idle();
       expect(asked).toEqual({ mine: 0, shared: 1 });
     });
+  });
+
+  it('絞った保管庫と最後に登録した保管庫を端末に覚え、隠れる保管庫に登録したら絞るのをやめる', async () => {
+    const { library } = await openBoth();
+    expect(library.state()).toMatchObject({ shownVault: null, lastVault: null });
+    library.prefer({ shownVault: household.id });
+    await library.edit().save(input({ name: '共有の車' }), undefined, household.id);
+    const { library: again } = await openBoth();
+    expect(again.state()).toMatchObject({ shownVault: household.id, lastVault: household.id });
+    expect(shownVaultOf(again.state())?.id).toBe(household.id);
+    await again.edit().save(input({ name: '自分の車' }), undefined, personal.id);
+    expect(again.state()).toMatchObject({ shownVault: null, lastVault: personal.id });
+    expect((await openBoth()).library.state().shownVault).toBeNull();
+    // 開けない保管庫では、絞らない
+    again.prefer({ shownVault: crypto.randomUUID() });
+    expect(shownVaultOf(again.state())).toBeNull();
   });
 
   it.each<[string, () => FakeLibraryServer, string, LibraryErrorCode]>([

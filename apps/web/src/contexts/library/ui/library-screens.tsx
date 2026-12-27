@@ -7,25 +7,27 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Bytes } from '@torisetsu/crypto';
+import { type Kind, kindOf } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
-import { listDisposed, listProducts, search } from '../application/lists.ts';
-import { isUnchecked, type LibraryState } from '../application/state.ts';
+import { type ListItem, listDisposed, listProducts, search } from '../application/lists.ts';
+import { isUnchecked, type LibraryState, shownVaultOf } from '../application/state.ts';
 import { DeadlineScreen } from './deadline-form.tsx';
-import { DeadlinesScreen } from './deadlines.tsx';
+import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
 import { ExportScreen } from './export.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
-import { DisposedPane, ListPane, SearchPane } from './list.tsx';
-import { calledName, type Delivery } from './messages.ts';
-import { type Navigation, routeOf } from './navigation.ts';
+import { ListPane } from './list.tsx';
+import { calledName, type Delivery, vaultName } from './messages.ts';
+import { LIST_PATH, type Navigation, routeOf, type TopPath } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
 import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
+import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
 import { UnsentScreen } from './waiting.tsx';
 import './library.css';
@@ -63,22 +65,25 @@ const useWide = () =>
 /** 製品の画面。場所 (path) から選ぶ */
 export function LibraryScreens({
   path,
+  top,
   bars,
   ...screen
 }: ScreenProps & {
   path: string;
+  /** 最後に見ていた、期限か一覧。製品を開いている間は、横に残す */
+  top: TopPath;
   /** つながりなどの知らせ */
   bars: ReactNode;
 }) {
   const { state, navigation } = screen;
-  const route = routeOf(path) ?? { screen: 'list' };
+  const route = routeOf(path) ?? { screen: top === LIST_PATH ? 'list' : 'deadlines' };
   const wide = useWide();
   const today = useToday();
   const [query, setQuery] = useState('');
-  const [pane, setPane] = useState<'list' | 'search' | 'disposed'>('list');
+  const [kind, setKind] = useState<Kind | null>(null);
   /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
   const [unchecked, setUnchecked] = useState(false);
-  /** 一覧に戻ったときに伝えること。一覧から離れたら消す */
+  /** 期限か一覧に戻ったときに伝えること。そこから離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
   const disposed = useMemo(() => listDisposed(state.entries), [state.entries]);
@@ -88,14 +93,16 @@ export function LibraryScreens({
     () => (searched.trim() === '' ? [] : search([...items, ...disposed], searched)),
     [items, disposed, searched],
   );
-  // 製品を開いている間は、その前に見ていたほうを横に残す
-  const { screen: shown } = route;
-  if ((shown === 'list' || shown === 'search' || shown === 'disposed') && shown !== pane) {
-    setPane(shown);
+  // 期限と一覧を行き来したら、検索を終える。製品を開いて戻ったときは残す
+  const [searchedIn, setSearchedIn] = useState(top);
+  if (top !== searchedIn) {
+    setSearchedIn(top);
+    setQuery('');
   }
-  if (route.screen !== 'list' && notice !== null) setNotice(null);
+  if (route.screen !== 'deadlines' && route.screen !== 'list' && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
   if (unchecked && !items.some(({ entry }) => isUnchecked(entry))) setUnchecked(false);
+  if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
 
   if (state.status === 'unavailable') {
     return (
@@ -105,11 +112,6 @@ export function LibraryScreens({
           <Heading className="heading cover-status">準備中</Heading>
         </main>
       </>
-    );
-  }
-  if (route.screen === 'deadlines') {
-    return (
-      <DeadlinesScreen entries={state.entries} today={today} navigation={navigation} bars={bars} />
     );
   }
   if (route.screen === 'deleted') {
@@ -140,38 +142,33 @@ export function LibraryScreens({
   }
 
   const selected = 'id' in route ? route.id : null;
+  const vault = shownVaultOf(state);
+  const inVault = (all: readonly ListItem[]) =>
+    vault ? all.filter(({ entry }) => entry.vaultId === vault.id) : all;
+  const pane: TopPaneProps = {
+    ...screen,
+    ...{ items, disposed, selected, bars, notice, query, found },
+    vaultNameOf: ({ vaultId }) => {
+      const holder = state.vaults.find(({ id }) => id === vaultId);
+      return holder && state.vaults.length > 1 ? vaultName(holder) : undefined;
+    },
+    onQuery: setQuery,
+    settled: query === searched,
+  };
   const list =
-    pane === 'list' ? (
+    top === LIST_PATH ? (
       <ListPane
-        {...screen}
-        items={items}
-        disposed={disposed.length}
-        selected={selected}
-        bars={bars}
-        notice={notice}
+        {...pane}
+        key="list"
+        shown={inVault(items)}
+        shownDisposed={inVault(disposed)}
+        kind={kind}
+        onKind={setKind}
         unchecked={unchecked}
         onUnchecked={setUnchecked}
       />
-    ) : pane === 'disposed' ? (
-      <DisposedPane
-        items={disposed}
-        complete={state.complete}
-        selected={selected}
-        delivery={screen.delivery}
-        navigation={navigation}
-        bars={bars}
-      />
     ) : (
-      <SearchPane
-        query={query}
-        onQuery={setQuery}
-        found={found}
-        delivery={screen.delivery}
-        settled={query === searched}
-        selected={selected}
-        navigation={navigation}
-        bars={bars}
-      />
+      <DeadlinesPane {...pane} key="deadlines" today={today} />
     );
   const entry = state.entries.find(({ id }) => id === selected) ?? null;
   const detail =
@@ -181,8 +178,11 @@ export function LibraryScreens({
         key={route.id}
         entry={entry}
         today={today}
+        onGone={() => {
+          navigation.goTo(top, { replace: true });
+        }}
         onRemoved={({ product }) => {
-          navigation.goTo('/', { replace: true });
+          navigation.goTo(top, { replace: true });
           setNotice(
             `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
           );
@@ -229,7 +229,19 @@ export function LibraryScreens({
         entryId={route.entryId}
       />
     ) : route.screen === 'new' ? (
-      <ProductForm {...screen} key="new" entry={null} today={today} isNew />
+      <ProductForm
+        {...screen}
+        key="new"
+        entry={null}
+        today={today}
+        isNew
+        onAdded={(added) => {
+          // 絞ったままだと、いま登録したものが見えない
+          if (added !== kind) setKind(null);
+          setUnchecked(false);
+          setQuery('');
+        }}
+      />
     ) : null;
 
   const Pane = wide ? 'section' : 'main';
@@ -237,7 +249,7 @@ export function LibraryScreens({
   return (
     <div className="panes">
       {(wide || !detail) && (
-        <Pane key="list" className="list-pane" aria-label={wide ? '製品の一覧' : undefined}>
+        <Pane key="list" className="list-pane" aria-label={wide ? '記録の一覧' : undefined}>
           {list}
         </Pane>
       )}

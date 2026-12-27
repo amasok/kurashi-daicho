@@ -2,9 +2,9 @@ import { copyMark } from '../application/held.ts';
 import type {
   HeldProduct,
   LibraryStore,
-  ListOrder,
   Pending,
   Position,
+  Preferences,
   StoredChange,
   StoredVault,
   Unsent,
@@ -40,11 +40,10 @@ const FORMAT = 1;
 type VaultKey = [accountId: string, vaultId: string];
 type ProductKey = [...VaultKey, productId: string];
 
-interface VaultRow {
+/** 画面で選んだものは、その人のどの行にも同じものを置く。まだ選んでいなければない */
+interface VaultRow extends Partial<Preferences> {
   readonly format: typeof FORMAT;
   readonly position: Position | null;
-  /** 一覧の並び。まだ選んでいなければない */
-  readonly order?: ListOrder;
 }
 
 interface ProductRow {
@@ -130,18 +129,27 @@ export function libraryStore(): LibraryStore {
         return next !== null;
       }),
 
-    order: (accountId) =>
+    preferences: (accountId) =>
       transact('readonly', async ({ vaults }) => {
         const rows = (await done(vaults.getAll(ofAccount(accountId)))) as VaultRow[];
-        const order = rows.map((row) => checked(row)?.order).find(Boolean);
-        return order === 'purchase' || order === 'deadline' ? order : null;
+        // 後から足した保管庫の行には、まだない
+        const chosen = <Name extends keyof Preferences>(name: Name) =>
+          rows.map((row) => checked(row)?.[name]).find((value) => value !== undefined);
+        const order = chosen('order');
+        const shownVault = chosen('shownVault');
+        const lastVault = chosen('lastVault');
+        return {
+          ...((order === 'purchase' || order === 'deadline') && { order }),
+          ...(shownVault !== undefined && { shownVault }),
+          ...(lastVault !== undefined && { lastVault }),
+        };
       }),
 
-    keepOrder: (accountId, order) =>
+    keepPreferences: (accountId, chosen) =>
       transact('readwrite', async ({ vaults }) => {
         for (const key of await done(vaults.getAllKeys(ofAccount(accountId)))) {
           const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
-          if (row) vaults.put({ ...row, order } satisfies VaultRow, key);
+          if (row) vaults.put({ ...row, ...chosen } satisfies VaultRow, key);
         }
       }),
 

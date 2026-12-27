@@ -1,51 +1,63 @@
 import {
   type CalendarDate,
+  deadlinesOf,
   deletedDocuments,
+  type Kind,
+  kindOf,
+  KINDS,
   matchesSearch,
-  nearestWarranty,
   type Product,
   type ProductDocument,
   searchKeys,
-  type Warranty,
-  warrantyExpiry,
-  type WarrantyState,
-  warrantyState,
+  shownDeadlines,
   withoutExpired,
 } from '@torisetsu/domain/library';
-import { isDeleted, isDisposed, isInUse, type ProductEntry } from './state.ts';
+import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
+
+/** 期限の画面に出す期限。自動で続くものは、次の日にしてある */
+export type ShownDeadline = ReturnType<typeof shownDeadlines>[number];
 
 /** 一覧の 1 行 */
 export interface ListItem {
   readonly entry: ProductEntry;
-  /** いちばん近い保証の期限。決まらなければ undefined */
-  readonly warranty: WarrantyState | undefined;
+  /** 期限の画面に出すもののうち、いちばん近いもの */
+  readonly deadline: ShownDeadline | undefined;
 }
 
-/** 期限の一覧の 1 行。保証が複数あれば、1 つずつ出す */
-export interface Deadline {
+/** 期限の画面の 1 行。1 つの記録に複数あれば、1 つずつ出す */
+export interface DeadlineRow {
   readonly entry: ProductEntry;
-  readonly type: Warranty['type'];
-  readonly id: string;
-  readonly state: WarrantyState;
+  readonly deadline: ShownDeadline;
 }
-
-const YEAR = 365;
 
 /** 期限の近い順、期限のないもの (新しい順)、終わったもの (最近のものから) */
 export function listProducts(entries: readonly ProductEntry[], today: CalendarDate): ListItem[] {
-  const items = entries
+  return entries
     .filter(isInUse)
-    .map((entry) => ({ entry, warranty: nearestWarranty(entry.product, today) }));
-  const rank = ({ warranty }: ListItem) => (!warranty ? 1 : warranty.phase === 'expired' ? 2 : 0);
-  const days = ({ warranty }: ListItem) => warranty?.daysLeft ?? 0;
-  const byNewest = (a: ListItem, b: ListItem) =>
-    b.entry.product.editedAt - a.entry.product.editedAt;
-  return items.sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      (rank(a) === 2 ? days(b) - days(a) : days(a) - days(b)) ||
-      byNewest(a, b),
-  );
+    .map((entry) => {
+      const [deadline] = shownDeadlines(entry.product, today);
+      const endedOn = deadline ? undefined : lastEnd(entry.product);
+      return { entry, deadline, endedOn, rank: deadline ? 0 : endedOn === undefined ? 1 : 2 };
+    })
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        (a.deadline?.daysLeft ?? 0) - (b.deadline?.daysLeft ?? 0) ||
+        compare(b.endedOn ?? '', a.endedOn ?? '') ||
+        b.entry.product.editedAt - a.entry.product.editedAt,
+    )
+    .map(({ entry, deadline }) => ({ entry, deadline }));
+}
+
+/** 出すもののない記録の、最後に終わった日。続いているものがあれば undefined */
+function lastEnd(product: ProductEntry['product']): CalendarDate | undefined {
+  const deadlines = deadlinesOf(product);
+  return deadlines.every(({ action }) => action === 'end')
+    ? deadlines
+        .map(({ dueOn }) => dueOn)
+        .sort()
+        .at(-1)
+    : undefined;
 }
 
 /** 同じ年に買ったもの。購入日がなければ、year は null */
@@ -77,7 +89,7 @@ export function listDisposed(entries: readonly ProductEntry[]): ListItem[] {
   return entries
     .filter(isDisposed)
     .sort((a, b) => compare(date(b), date(a)) || b.product.editedAt - a.product.editedAt)
-    .map((entry) => ({ entry, warranty: undefined }));
+    .map((entry) => ({ entry, deadline: undefined }));
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -109,39 +121,72 @@ export const listDeletedDocuments = (entries: readonly ProductEntry[]): DeletedD
     )
     .sort((a, b) => (b.document.deletedAt ?? 0) - (a.document.deletedAt ?? 0));
 
-/** まだ終わっていない保証を、近い順に分ける */
-export function listDeadlines(
-  entries: readonly ProductEntry[],
-  today: CalendarDate,
-): Record<'soon' | 'withinYear' | 'later', Deadline[]> {
-  const deadlines = entries
-    .filter(isInUse)
-    .flatMap((entry) => warrantiesOf(entry, today))
-    .filter(({ state }) => state.phase !== 'expired')
-    .sort((a, b) => a.state.daysLeft - b.state.daysLeft);
-  const soon = deadlines.filter(({ state }) => state.phase === 'expiring');
-  const rest = deadlines.filter(({ state }) => state.phase !== 'expiring');
+/** 手続きが要るものを、目立たせる日数 */
+const URGENT_WITHIN_DAYS = 30;
+const HALF_YEAR = 183;
+
+export interface DeadlineList {
+  /** 手続きが要り、過ぎたか 30 日以内のもののうち、いちばん先のもの。ほかの所には入れない */
+  readonly urgent: DeadlineRow | undefined;
+  /** 同じように手続きが要るものが、ほかにいくつあるか */
+  readonly moreUrgent: number;
+  readonly overdue: readonly DeadlineRow[];
+  readonly within30Days: readonly DeadlineRow[];
+  readonly withinHalfYear: readonly DeadlineRow[];
+  readonly later: readonly DeadlineRow[];
+}
+
+/** すべての記録の期限を、近い順に分ける。同じ日なら名前の順 */
+export function listDeadlines(entries: readonly ProductEntry[], today: CalendarDate): DeadlineList {
+  const nameOf = ({ entry: { product } }: DeadlineRow) => product.nickname ?? product.name;
+  // 1 つの記録の中では、もう並んでいる
+  const rows = entries
+    .flatMap((entry) =>
+      shownDeadlines(entry.product, today).map((deadline) => ({ entry, deadline })),
+    )
+    .sort(
+      (a, b) => a.deadline.daysLeft - b.deadline.daysLeft || JAPANESE.compare(nameOf(a), nameOf(b)),
+    );
+  const [urgent, ...others] = rows.filter(
+    ({ deadline: { action, daysLeft } }) => action === 'renew' && daysLeft <= URGENT_WITHIN_DAYS,
+  );
+  const between = (from: number, to: number) =>
+    rows.filter(
+      (row) => row !== urgent && row.deadline.daysLeft >= from && row.deadline.daysLeft <= to,
+    );
   return {
-    soon,
-    withinYear: rest.filter(({ state }) => state.daysLeft <= YEAR),
-    later: rest.filter(({ state }) => state.daysLeft > YEAR),
+    urgent,
+    moreUrgent: others.length,
+    overdue: between(-Infinity, -1),
+    within30Days: between(0, URGENT_WITHIN_DAYS),
+    withinHalfYear: between(URGENT_WITHIN_DAYS + 1, HALF_YEAR),
+    later: between(HALF_YEAR + 1, Infinity),
   };
 }
 
-/** 期限の決まる保証を、すべて */
-export function warrantiesOf(entry: ProductEntry, today: CalendarDate): Deadline[] {
-  const { warranties, purchasedOn } = entry.product;
-  return warranties.flatMap((warranty) => {
-    const expiresOn = warrantyExpiry(warranty, purchasedOn);
-    if (expiresOn === undefined) return [];
-    const { id, type } = warranty;
-    return [{ entry, type, id, state: warrantyState(expiresOn, today) }];
-  });
+const JAPANESE = new Intl.Collator('ja');
+
+/** 使っている種類。決まった順に並べる */
+export function usedKinds(items: readonly ListItem[]): Kind[] {
+  const used = new Set(items.map(({ entry }) => kindOf(entry.product)));
+  return (Object.keys(KINDS) as Kind[]).filter((kind) => used.has(kind));
+}
+
+/** 使っているものが多い順。同じなら名前の順 */
+export function sortVaults(
+  vaults: readonly VaultChoice[],
+  items: readonly ListItem[],
+  nameOf: (vault: VaultChoice) => string,
+): VaultChoice[] {
+  const counts = new Map<string, number>();
+  for (const { entry } of items) counts.set(entry.vaultId, (counts.get(entry.vaultId) ?? 0) + 1);
+  const count = ({ id }: VaultChoice) => counts.get(id) ?? 0;
+  return [...vaults].sort((a, b) => count(b) - count(a) || JAPANESE.compare(nameOf(a), nameOf(b)));
 }
 
 const keysOf = new WeakMap<Product | ProductEntry['product'], string[]>();
 
-/** 名前・呼び名・メーカー・型番・メモの一部で探す。索引は、メモリにだけ置く */
+/** 記録に入れた言葉の一部で探す (`searchKeys`)。索引は、メモリにだけ置く */
 export function search(items: readonly ListItem[], query: string): ListItem[] {
   return items.filter(({ entry: { product } }) => {
     let keys = keysOf.get(product);

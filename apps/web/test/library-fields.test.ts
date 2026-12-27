@@ -210,7 +210,7 @@ describe('一覧の並び', () => {
   it('覚えた端末にだけ残し、サーバーには送らない。ログアウトで消える', async () => {
     const library = await device.open(hanako);
     expect(library.state().order).toBe('deadline');
-    library.arrange('purchase');
+    library.prefer({ order: 'purchase' });
     expect(library.state().order).toBe('purchase');
     await add(library);
     expect((await device.open(hanako)).state().order).toBe('purchase');
@@ -224,7 +224,7 @@ describe('一覧の並び', () => {
     device.remembered = [];
     await library.tidy();
     // ほかのタブが遅れて選んでも、書き戻さない
-    await device.store.keepOrder('hanako', 'purchase');
+    await device.store.keepPreferences('hanako', { order: 'purchase' });
     device.remembered = ['hanako'];
     expect((await device.open(hanako)).state().order).toBe('deadline');
   });
@@ -232,13 +232,13 @@ describe('一覧の並び', () => {
   it('覚えない端末には残さない。残せなくても使える', async () => {
     const unremembered = { ...hanako, remembered: false };
     const library = await device.open(unremembered);
-    library.arrange('purchase');
+    library.prefer({ order: 'purchase' });
     expect(library.state().order).toBe('purchase');
     expect((await device.open(unremembered)).state().order).toBe('deadline');
 
     const second = await other.open(hanako);
     other.store.broken = true;
-    second.arrange('purchase');
+    second.prefer({ order: 'purchase' });
     await other.idle();
     expect(second.state().order).toBe('purchase');
   });

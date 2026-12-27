@@ -66,7 +66,7 @@ test.describe('iPhone', () => {
     await context.setOffline(true);
     await enter(page, { 製品の名前: '架空の炊飯器' });
     await expect(guide(page)).toBeHidden();
-    await tab(page, '一覧').click();
+    await tab(page, '期限').click();
     await button(page, 'ホーム画面に追加').click();
     await expect(guide(page)).toContainText('まだ送っていない変更が 1 件あります');
     await fits(page);
@@ -75,9 +75,9 @@ test.describe('iPhone', () => {
 
     await close(page).press('Enter');
     await expect(guide(page)).toBeHidden();
-    await expect(page.getByRole('heading', { name: '一覧' })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     await page.reload();
-    await expect(page.getByRole('link', { name: '架空の炊飯器' })).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeVisible();
     await expect(guide(page)).toBeHidden();
 
     await tab(page, '設定').click();
