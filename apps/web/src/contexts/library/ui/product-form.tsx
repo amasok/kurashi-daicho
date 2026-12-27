@@ -1,7 +1,10 @@
 import {
+  accepts,
   type CalendarDate,
+  type Kind,
+  KINDS,
   MAX_NOTE_LENGTH,
-  MAX_TEXT_LENGTH,
+  MAX_SHORT_NOTE_LENGTH,
   parseCalendarDate,
   readLinkUrl,
   warrantyExpiry,
@@ -11,7 +14,11 @@ import { flushSync } from 'react-dom';
 import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
+  type CancellationInput,
+  FIRST_DEADLINES,
+  type FirstEntries,
   firstMistake,
+  newInput,
   type ProductInput,
   toInput,
   toWarranty,
@@ -21,15 +28,29 @@ import {
   isDeleted,
   type Overlap,
   type ProductEntry,
+  type VaultChoice,
   type WriteProblem,
 } from '../application/state.ts';
+import {
+  AmountField,
+  DateField,
+  Field,
+  type FieldState,
+  focusField,
+  invalidField,
+  NoteField,
+  Radios,
+  TextField,
+} from './fields.tsx';
+import { KindChoice } from './kind-choice.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   dateText,
-  FIRST_DAY,
   ITEM_NAMES,
-  LAST_DAY,
+  itemName,
   monthsText,
+  NOTICE_NOT_YET,
+  nounOf,
   problemTextFor,
   URL_PROBLEMS,
   WARRANTY_NAMES,
@@ -44,23 +65,39 @@ import { Missing } from './product.tsx';
 const TERMS = [6, 12, 24, 36, 60, 120];
 
 const MISTAKES = {
-  name: '製品の名前を入れてください。',
+  name: '名前を入れてください。',
+  amount: '金額は、「980」のように数字だけで入れてください。',
+  dueOn: '日付を確かめてください。',
   purchasedOn: '購入日を確かめてください。',
   startsOn: '保証の始まりの日を確かめてください。',
   endsOn: '保証の終わりの日を入れてください。',
   price: '購入価格は、「12800」のように数字だけで入れてください。',
   siteUrl: URL_PROBLEMS.broken,
+  leaveUrl: URL_PROBLEMS.broken,
   note: `メモは ${MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字までです。短くしてください。`,
 } as const;
 type Mistake = keyof typeof MISTAKES;
-/** 「くわしく入れる」の中の欄 */
-const DETAILS: readonly string[] = ['nickname', 'price', 'siteUrl', 'note'];
+/** 登録のときに、種類ごとの期限を聞くときの名前 */
+const FIRST_LABELS: Partial<Record<Kind, string>> = {
+  car: '次の車検',
+  home: '次の点検の日',
+  contract: '次の更新日',
+  person: '有効期限',
+};
+const NAME_EXAMPLES: Record<Kind, string> = {
+  product: '掃除機',
+  car: 'うちの車',
+  home: '給湯器',
+  contract: '音楽配信',
+  person: '運転免許',
+};
 
 /** 製品の登録と編集 */
 export function ProductForm({
   isNew = false,
   ...props
-}: ScreenProps & { entry: ProductEntry | null; isNew?: boolean }) {
+}: ScreenProps & { entry: ProductEntry | null; today: CalendarDate; isNew?: boolean }) {
+  const [kind, setKind] = useState<Kind | null>(null);
   // 直している間に、ほかの端末で消されても、入力は残す
   const [ready, setReady] = useState(isNew);
   const { entry, state, navigation } = props;
@@ -77,7 +114,34 @@ export function ProductForm({
       />
     );
   }
-  return <Form {...props} id={entry?.id} />;
+  if (!isNew) {
+    return (
+      <Form
+        {...props}
+        id={entry?.id}
+        onBack={() => {
+          navigation.goBack(entry ? productPath(entry.id) : '/');
+        }}
+      />
+    );
+  }
+  return kind === null ? (
+    <KindChoice
+      onBack={() => {
+        navigation.goBack('/');
+      }}
+      onChoose={setKind}
+    />
+  ) : (
+    <Form
+      {...props}
+      id={undefined}
+      kind={kind}
+      onBack={() => {
+        setKind(null);
+      }}
+    />
+  );
 }
 
 function Form({
@@ -86,15 +150,31 @@ function Form({
   navigation,
   writable,
   id,
+  kind: newKind = 'product',
+  today,
+  onBack,
 }: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
+  /** なければ、新しく登録する */
   id: string | undefined;
+  /** 新しく登録する種類 */
+  kind?: Kind;
+  today: CalendarDate;
+  onBack: () => void;
 }) {
   const [editor] = useState(() => library.edit(id));
-  const [input, setInput] = useState(() => toInput(editor.start));
-  /** もう入っているものは、隠さずに見せる */
-  const [detailed, setDetailed] = useState(
-    () => [input.nickname, input.price, input.siteUrl, input.note].join('') !== '',
+  const isNew = editor.start === null;
+  const [input, setInput] = useState(() =>
+    isNew ? newInput(newKind, today) : toInput(editor.start),
   );
+  const { kind } = input;
+  const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
+  /** 登録は、名前だけで済む。直すときは、すべて見せる */
+  const [detailed, setDetailed] = useState(!isNew);
+  const [chosenVault, setChosenVault] = useState<string | null>(null);
+  /** はじめは、最後に登録した保管庫。なければ、自分だけの保管庫 */
+  const vaultId =
+    [chosenVault, state.lastVault].find((vault) => state.vaults.some(({ id }) => id === vault)) ??
+    state.vaults[0]?.id;
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
   const [overlap, setOverlap] = useState<Overlap | null>(null);
   const [gone, setGone] = useState(false);
@@ -108,6 +188,9 @@ function Form({
 
   const set = (part: Partial<ProductInput>) => {
     setInput((before) => ({ ...before, ...part }));
+  };
+  const setFirst = (part: Partial<FirstEntries>) => {
+    setInput((before) => ({ ...before, first: before.first && { ...before.first, ...part } }));
   };
   const setWarranty = (changed: WarrantyInput) => {
     setInput((before) => ({
@@ -123,7 +206,9 @@ function Form({
     problemId,
   });
   const purchasedOn = parseCalendarDate(input.purchasedOn);
-  const [first, ...rest] = input.warranties;
+  const [maker, ...rest] = input.warranties;
+  /** 契約だけは、金額と更新日も畳まない */
+  const isContract = kind === 'contract';
 
   const submit = () => {
     if (!writable || busy) return;
@@ -131,7 +216,9 @@ function Form({
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
       setMistake(found);
-      if (found !== null && DETAILS.includes(found)) setDetailed(true);
+      if (found !== null && !['name', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found)) {
+        setDetailed(true);
+      }
     });
     if (found !== null) {
       focusField(form.current, found);
@@ -140,7 +227,7 @@ function Form({
     run(() => save());
   };
   const save = async (chosen?: Chosen): Promise<WriteProblem | null> => {
-    const result = await editor.save(input, chosen);
+    const result = await editor.save(input, chosen, isNew ? vaultId : undefined);
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
@@ -167,10 +254,8 @@ function Form({
   return (
     <>
       <BackBar
-        title={<Heading>製品の入力</Heading>}
-        onBack={() => {
-          navigation.goBack(id === undefined ? '/' : productPath(id));
-        }}
+        title={<Heading>{isNew ? `${KINDS[kind].name}を登録` : '編集'}</Heading>}
+        onBack={onBack}
       />
       <main className="column screen">
         <form
@@ -186,156 +271,239 @@ function Form({
           <div role="alert">
             {gone && (
               <p className="note">
-                直している間に、完全に消されていました。まだ保存していません。もう一度「保存する」を押すと、新しい製品として登録します。
+                直している間に、完全に消されていました。まだ保存していません。もう一度「保存する」を押すと、新しい
+                {nounOf(input)}として登録します。
               </p>
             )}
           </div>
           <div className="name-field">
-            <ProductPicture name={input.name} width={76} />
+            <ProductPicture name={input.name} kind={kind} width={76} />
             <TextField
               {...field('name')}
-              label={ITEM_NAMES.name}
+              label={itemName('name', kind)}
               required
+              placeholder={isNew ? `例：${NAME_EXAMPLES[kind]}` : undefined}
               value={input.name}
               onChange={(name) => {
                 set({ name });
               }}
             />
           </div>
-          <div className="field-pair">
-            <TextField
-              {...field('maker')}
-              label={ITEM_NAMES.maker}
-              value={input.maker}
-              onChange={(maker) => {
-                set({ maker });
-              }}
-            />
-            <TextField
-              {...field('model')}
-              label={ITEM_NAMES.model}
-              value={input.model}
-              onChange={(model) => {
-                set({ model });
-              }}
-            />
-          </div>
-          <div className="field-pair">
-            <DateField
-              {...field('purchasedOn')}
-              label={ITEM_NAMES.purchasedOn}
-              value={input.purchasedOn}
-              onChange={(date) => {
-                set({ purchasedOn: date });
-              }}
-            />
-            {first && <TermField label="保証の長さ" warranty={first} onChange={setWarranty} />}
-          </div>
-          {first && (
-            <WarrantyDates
-              warranty={first}
-              purchasedOn={purchasedOn}
-              field={field}
-              onChange={setWarranty}
-            />
-          )}
-          {rest.map((warranty) => (
-            <fieldset key={warranty.id} className="warranty">
-              <legend>{WARRANTY_NAMES[warranty.type]}</legend>
+          {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
+          {isNew && <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>}
+          {isNew && <VaultField vaults={state.vaults} chosen={vaultId} onChoose={setChosenVault} />}
+          {isContract && input.first && (
+            <>
               <div className="field-pair">
-                <DateField
-                  {...field(`startsOn ${warranty.id}`)}
-                  label="始まりの日"
-                  value={warranty.startsOn}
-                  onChange={(startsOn) => {
-                    setWarranty({ ...warranty, startsOn });
+                <AmountField
+                  {...field('amount')}
+                  label="金額"
+                  value={input.first.amount}
+                  onChange={(amount) => {
+                    setFirst({ amount });
                   }}
                 />
-                <TermField label="長さ" warranty={warranty} onChange={setWarranty} />
+                <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
               </div>
-              <p className="aside">
-                {warranty.term === 'none'
-                  ? '長さを選ぶと、保存されます。'
-                  : '始まりの日を入れなければ、購入日から数えます。'}
-              </p>
+              <Radios
+                legend="払う間隔"
+                value={input.first.every === 1 ? 'month' : 'year'}
+                options={[
+                  ['month', '毎月'],
+                  ['year', '毎年'],
+                ]}
+                onChange={(every) => {
+                  setFirst({ every: every === 'month' ? 1 : 12 });
+                }}
+              />
+            </>
+          )}
+          {isNew && (
+            <button
+              type="button"
+              className="button button-text"
+              aria-expanded={detailed}
+              aria-controls={detailsId}
+              onClick={() => {
+                setDetailed(!detailed);
+              }}
+            >
+              くわしく入れる
+            </button>
+          )}
+          <div id={detailsId} className="stack" hidden={!detailed}>
+            {input.first && !isContract && (
+              <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
+            )}
+            {isContract && input.first && (
+              <>
+                <Radios
+                  legend="更新の前に知らせますか"
+                  value={input.first.notifies ? 'yes' : 'no'}
+                  options={[
+                    ['no', '知らせない'],
+                    ['yes', '30 日前と 7 日前'],
+                  ]}
+                  onChange={(notifies) => {
+                    setFirst({ notifies: notifies === 'yes' });
+                  }}
+                />
+                <p className="aside">{NOTICE_NOT_YET}</p>
+              </>
+            )}
+            {takes('maker') && (
+              <div className="field-pair">
+                <TextField
+                  {...field('maker')}
+                  label={ITEM_NAMES.maker}
+                  value={input.maker}
+                  onChange={(maker) => {
+                    set({ maker });
+                  }}
+                />
+                <TextField
+                  {...field('model')}
+                  label={ITEM_NAMES.model}
+                  value={input.model}
+                  onChange={(model) => {
+                    set({ model });
+                  }}
+                />
+              </div>
+            )}
+            {takes('purchasedOn') && (
+              <div className="field-pair">
+                <DateField
+                  {...field('purchasedOn')}
+                  label={ITEM_NAMES.purchasedOn}
+                  value={input.purchasedOn}
+                  onChange={(date) => {
+                    set({ purchasedOn: date });
+                  }}
+                />
+                {maker && <TermField label="保証の長さ" warranty={maker} onChange={setWarranty} />}
+              </div>
+            )}
+            {maker && (
               <WarrantyDates
-                warranty={warranty}
+                warranty={maker}
                 purchasedOn={purchasedOn}
                 field={field}
                 onChange={setWarranty}
               />
-            </fieldset>
-          ))}
-          <button
-            type="button"
-            className="button button-text"
-            onClick={() => {
-              set({ warranties: [...input.warranties, blankWarranty('extended')] });
-            }}
-          >
-            <Icon name="add" size={20} />
-            延長保証を足す
-          </button>
-          <button
-            type="button"
-            className="button button-text"
-            aria-expanded={detailed}
-            aria-controls={detailsId}
-            onClick={() => {
-              setDetailed(!detailed);
-            }}
-          >
-            くわしく入れる
-          </button>
-          <div id={detailsId} className="stack" hidden={!detailed}>
+            )}
+            {rest.map((warranty) => (
+              <fieldset key={warranty.id} className="warranty">
+                <legend>{WARRANTY_NAMES[warranty.type]}</legend>
+                <div className="field-pair">
+                  <DateField
+                    {...field(`startsOn ${warranty.id}`)}
+                    label="始まりの日"
+                    value={warranty.startsOn}
+                    onChange={(startsOn) => {
+                      setWarranty({ ...warranty, startsOn });
+                    }}
+                  />
+                  <TermField label="長さ" warranty={warranty} onChange={setWarranty} />
+                </div>
+                <p className="aside">
+                  {warranty.term === 'none'
+                    ? '長さを選ぶと、保存されます。'
+                    : '始まりの日を入れなければ、購入日から数えます。'}
+                </p>
+                <WarrantyDates
+                  warranty={warranty}
+                  purchasedOn={purchasedOn}
+                  field={field}
+                  onChange={setWarranty}
+                />
+              </fieldset>
+            ))}
+            {takes('warranties') && (
+              <button
+                type="button"
+                className="button button-text"
+                onClick={() => {
+                  set({ warranties: [...input.warranties, blankWarranty('extended')] });
+                }}
+              >
+                <Icon name="add" size={20} />
+                延長保証を足す
+              </button>
+            )}
+            {takes('cancellation') && (
+              <CancellationFields
+                value={input.cancellation}
+                field={field}
+                onChange={(cancellation) => {
+                  set({ cancellation });
+                  if (mistake === 'leaveUrl') setMistake(null);
+                }}
+              />
+            )}
             <TextField
               {...field('nickname')}
               label={ITEM_NAMES.nickname}
-              hint="「寝室のエアコン」のように、見分けやすい名前です。"
+              hint={
+                kind === 'product'
+                  ? '「寝室のエアコン」のように、見分けやすい名前です。'
+                  : '入れると、名前の代わりに出します。'
+              }
               value={input.nickname}
               onChange={(nickname) => {
                 set({ nickname });
               }}
             />
-            <Field
-              {...field('price')}
-              label={ITEM_NAMES.price}
-              hint="税込みの円で入れます。"
-              type="text"
-              inputMode="numeric"
-              value={input.price}
-              onChange={(price) => {
-                set({ price });
-              }}
-            />
-            <Field
-              {...field('siteUrl')}
-              label={ITEM_NAMES.siteUrl}
-              hint="製品のページの URL です。写真を付けるときに、ここから画像を取ってこられます。"
-              type="url"
-              placeholder="https://"
-              value={input.siteUrl}
-              onChange={(siteUrl) => {
-                set({ siteUrl });
-                // 前の URL の間違いを、直した URL に出さない
-                if (mistake === 'siteUrl') setMistake(null);
-              }}
-            />
-            <NoteField
-              {...field('note')}
-              label={ITEM_NAMES.note}
-              value={input.note}
-              onChange={(note) => {
-                set({ note });
-              }}
-            />
+            {takes('price') && (
+              <AmountField
+                {...field('price')}
+                label={ITEM_NAMES.price}
+                hint="税込みの円で入れます。"
+                value={input.price}
+                onChange={(price) => {
+                  set({ price });
+                }}
+              />
+            )}
+            {takes('siteUrl') && (
+              <Field
+                {...field('siteUrl')}
+                label={ITEM_NAMES.siteUrl}
+                hint={
+                  isContract
+                    ? 'サービスのページの URL です。写真を付けるときに、ここから画像を取ってこられます。'
+                    : '製品のページの URL です。写真を付けるときに、ここから画像を取ってこられます。'
+                }
+                type="url"
+                placeholder="https://"
+                value={input.siteUrl}
+                onChange={(siteUrl) => {
+                  set({ siteUrl });
+                  // 前の URL の間違いを、直した URL に出さない
+                  if (mistake === 'siteUrl') setMistake(null);
+                }}
+              />
+            )}
+            {takes('note') && (
+              <NoteField
+                {...field('note')}
+                label={ITEM_NAMES.note}
+                value={input.note}
+                onChange={(note) => {
+                  set({ note });
+                }}
+              />
+            )}
           </div>
           <div className="stack push-down">
             <div id={problemId} role="alert">
               {mistake !== null && (
                 <p className="problem">
-                  {mistake === 'siteUrl'
-                    ? URL_PROBLEMS[readLinkUrl(input.siteUrl).problem ?? 'broken']
+                  {mistake === 'siteUrl' || mistake === 'leaveUrl'
+                    ? URL_PROBLEMS[
+                        readLinkUrl(mistake === 'siteUrl' ? input.siteUrl : input.cancellation.url)
+                          .problem ?? 'broken'
+                      ]
                     : MISTAKES[mistake.split(' ')[0] as Mistake]}
                 </p>
               )}
@@ -360,91 +528,106 @@ function Form({
   );
 }
 
-interface FieldProps {
-  label: string;
-  name: string;
-  value: string;
-  invalid: boolean;
-  problemId: string;
-  /** 欄の下に出す説明 */
-  hint?: string;
-  onChange: (value: string) => void;
+/** 入れる保管庫。1 つしかなければ、選ばせずに、だれが見られるかだけを書く */
+function VaultField({
+  vaults,
+  chosen,
+  onChoose,
+}: {
+  vaults: readonly VaultChoice[];
+  chosen: string | undefined;
+  onChoose: (id: string) => void;
+}) {
+  if (vaults.length < 2 || chosen === undefined) {
+    return <p className="aside">入れる保管庫：自分だけ（あなただけが見られます）</p>;
+  }
+  return (
+    <Radios
+      legend="入れる保管庫"
+      value={chosen}
+      options={vaults.map(({ id, isPersonal }) => [id, isPersonal ? '自分だけ' : '家族と共有'])}
+      onChange={onChoose}
+    />
+  );
 }
 
-function TextField({ required = false, ...props }: FieldProps & { required?: boolean }) {
-  return <Field {...props} type="text" maxLength={MAX_TEXT_LENGTH} required={required} />;
-}
-
-function DateField(props: FieldProps) {
-  return <Field {...props} type="date" min={FIRST_DAY} max={LAST_DAY} />;
-}
-
-function Field({
-  label,
-  invalid,
-  problemId,
-  hint,
+function FirstDate({
+  kind,
+  first,
+  field,
   onChange,
-  ...input
-}: FieldProps &
-  Pick<
-    React.ComponentProps<'input'>,
-    'type' | 'inputMode' | 'maxLength' | 'placeholder' | 'required' | 'min' | 'max'
-  >) {
-  const id = useId();
+}: {
+  kind: Kind;
+  first: FirstEntries;
+  field: (name: string) => FieldState;
+  onChange: (part: Partial<FirstEntries>) => void;
+}) {
+  if (!FIRST_DEADLINES[kind]) return null;
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        {...input}
-        id={id}
-        // 前に入れた製品の名前を、ブラウザに覚えさせない。綴りの確かめで、外にも送らせない
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={invalid}
-        aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`)}
-        onChange={({ target }) => {
-          onChange(target.value);
-        }}
-      />
-      {hint && (
-        <p id={`${id}-hint`} className="aside">
-          {hint}
-        </p>
-      )}
-    </div>
+    <DateField
+      {...field('dueOn')}
+      label={FIRST_LABELS[kind] ?? '期限'}
+      value={first.dueOn}
+      onChange={(dueOn) => {
+        onChange({ dueOn });
+      }}
+    />
   );
 }
 
-/** 長すぎても途中で切らずに、いまの長さを見せて、本人に短くしてもらう */
-function NoteField({ label, name, value, invalid, problemId, onChange }: Omit<FieldProps, 'hint'>) {
-  const id = useId();
-  const { length } = value.trim();
+/** 解約のしかた。やめるときに迷わないように残す */
+function CancellationFields({
+  value,
+  field,
+  onChange,
+}: {
+  value: CancellationInput;
+  field: (name: string) => FieldState;
+  onChange: (value: CancellationInput) => void;
+}) {
+  const text = (name: 'phone' | 'fee' | 'note') => ({
+    ...field(`leave ${name}`),
+    value: value[name],
+    onChange: (entered: string) => {
+      onChange({ ...value, [name]: entered });
+    },
+  });
   return (
-    <div className="field note-field">
-      <label htmlFor={id}>{label}</label>
-      <textarea
-        id={id}
-        name={name}
-        rows={5}
-        autoComplete="off"
-        spellCheck={false}
-        value={value}
-        aria-invalid={invalid}
-        aria-describedby={describedBy(invalid && problemId, `${id}-hint`)}
-        onChange={({ target }) => {
-          onChange(target.value);
+    <fieldset className="warranty">
+      <legend>解約のしかた</legend>
+      <Radios
+        legend="Web で解約"
+        value={value.web}
+        options={[
+          ['', '分からない'],
+          ['yes', 'できる'],
+          ['no', 'できない'],
+        ]}
+        onChange={(web) => {
+          onChange({ ...value, web });
         }}
       />
-      <p id={`${id}-hint`} className={length > MAX_NOTE_LENGTH ? 'problem' : 'aside'}>
-        {length.toLocaleString('ja-JP')} / {MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字
-      </p>
-    </div>
+      <Field
+        {...field('leaveUrl')}
+        label="解約のページ"
+        type="url"
+        placeholder="https://"
+        value={value.url}
+        onChange={(url) => {
+          onChange({ ...value, url });
+        }}
+      />
+      <TextField {...text('phone')} label="電話番号" />
+      <TextField
+        {...text('fee')}
+        label="違約金"
+        maxLength={MAX_SHORT_NOTE_LENGTH}
+        placeholder="1 年以内は 5,000 円 など"
+      />
+      <TextField {...text('note')} label="解約のメモ" maxLength={MAX_SHORT_NOTE_LENGTH} />
+    </fieldset>
   );
 }
-
-const describedBy = (...ids: (string | false | undefined)[]): string | undefined =>
-  ids.filter(Boolean).join(' ') || undefined;
 
 function TermField({
   label,
@@ -493,7 +676,7 @@ function WarrantyDates({
 }: {
   warranty: WarrantyInput;
   purchasedOn: CalendarDate | undefined;
-  field: (name: string) => Pick<FieldProps, 'name' | 'invalid' | 'problemId'>;
+  field: (name: string) => FieldState;
   onChange: (warranty: WarrantyInput) => void;
 }): ReactNode {
   if (warranty.term === 'none') return null;
@@ -526,19 +709,8 @@ function WarrantyDates({
 
 /** 直してもらう欄の名前。途中まで打った日付は、値が空になるので、欄に聞く */
 function findMistake(form: HTMLFormElement | null, input: ProductInput): string | null {
-  const invalid = fieldsOf(form).find(({ validity }) => !validity.valid);
-  if (invalid) return invalid.name;
+  const invalid = invalidField(form);
+  if (invalid !== undefined) return invalid;
   const mistake = firstMistake(input);
   return mistake && [mistake.item, mistake.id].filter(Boolean).join(' ');
 }
-
-function focusField(form: HTMLFormElement | null, name: string): void {
-  fieldsOf(form)
-    .find((field) => field.name === name)
-    ?.focus();
-}
-
-const fieldsOf = (form: HTMLFormElement | null) =>
-  Array.from(form?.elements ?? []).filter(
-    (element) => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement,
-  );

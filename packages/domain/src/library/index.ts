@@ -12,6 +12,7 @@ export {
   addMonths,
   type CalendarDate,
   dateInJapan,
+  daysBetween,
   lastDayOfPeriod,
   parseCalendarDate,
 } from './calendar-date.ts';
@@ -33,7 +34,7 @@ export {
 } from './deadlines.ts';
 export { DISPOSAL_WAYS, disposalOf, type DisposalWay, isKnownHow } from './disposal.ts';
 export { historyOf, type Renewal, renewDeadline } from './history.ts';
-export { accepts, type Kind, kindOf, KINDS } from './kinds.ts';
+export { accepts, type Kind, kindOf, type KindRule, KINDS } from './kinds.ts';
 export {
   type AmountChange,
   amountChanges,
@@ -56,6 +57,17 @@ export {
   settled,
   withoutExpired,
 } from './documents.ts';
+export {
+  addEntry,
+  type EntryLimit,
+  removeDeadline,
+  removeHistory,
+  removeNote,
+  removePayment,
+  replaceEntry,
+  withNotice,
+} from './entries.ts';
+export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
 export {
@@ -68,7 +80,7 @@ export {
   removeLink,
   replaceLink,
 } from './links.ts';
-export { enteredItems, itemValue, MANUAL_ITEM, manualSource } from './items.ts';
+export { enteredItems, itemKey, itemValue, MANUAL_ITEM, manualSource } from './items.ts';
 export {
   type FoundManual,
   MANUAL_PROBLEMS,

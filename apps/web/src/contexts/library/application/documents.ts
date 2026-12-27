@@ -1,5 +1,6 @@
 import { type Bytes, chunkCount } from '@torisetsu/crypto';
 import {
+  accepts,
   addDocument,
   addLink,
   checkLink,
@@ -9,6 +10,7 @@ import {
   filesInUse,
   type FoundManual,
   hasManual,
+  kindOf,
   type LinkInput,
   linksOf,
   type ManualFailure,
@@ -153,7 +155,7 @@ export function createDocuments(host: {
     return Math.max(now(), shelf?.checkedAt() ?? 0, changedAt);
   };
 
-  /** いま端末にある記録の、書類だけを変える */
+  /** いま端末にある記録を、まとめ直さずに変える */
   const changeProduct = (
     id: string,
     decide: (product: Product, shown: Shown) => Product | WriteProblem,
@@ -189,6 +191,7 @@ export function createDocuments(host: {
     const place = host.shelfOf(productId);
     const product = productOf(productId);
     if (!place || !product) return 'changed';
+    if (!accepts(kindOf(product), 'documents')) return 'invalid';
     if (name === '' || name.length > MAX_TEXT_LENGTH || !name.isWellFormed()) return 'invalid';
     const isAccepted = contents.every(
       ({ type: fileType, bytes }) => bytes.length <= MAX_FILE_BYTES && isViewable(fileType, bytes),
@@ -355,6 +358,9 @@ export function createDocuments(host: {
   }
 
   return {
+    /** 書類のほかの項目を変えるときも、同じ道を通す */
+    amend: (productId: string, decide: (product: Product) => Product | WriteProblem) =>
+      changeProduct(productId, decide),
     add,
     keepManual,
     keepSitePicture,
@@ -424,9 +430,12 @@ export function createDocuments(host: {
       const link = checkLink(input);
       if (!link) return 'invalid';
       const added = { id: crypto.randomUUID(), ...link };
-      return changeProduct(productId, (product) =>
-        linksOf(product).length >= MAX_LINKS ? 'too-many-links' : addLink(product, added, now()),
-      );
+      return changeProduct(productId, (product) => {
+        if (!accepts(kindOf(product), 'links')) return 'invalid';
+        return linksOf(product).length >= MAX_LINKS
+          ? 'too-many-links'
+          : addLink(product, added, now());
+      });
     },
 
     /** @param seen 直す前に見せていたもの。ほかで変わっていたら、上書きしない */
@@ -437,9 +446,12 @@ export function createDocuments(host: {
     ): Promise<WriteProblem | null> => {
       const link = checkLink(input);
       if (!link) return 'invalid';
-      return changeProduct(productId, (product) =>
-        isSeen(product, seen) ? replaceLink(product, { id: seen.id, ...link }, now()) : 'changed',
-      );
+      return changeProduct(productId, (product) => {
+        if (!accepts(kindOf(product), 'links')) return 'invalid';
+        return isSeen(product, seen)
+          ? replaceLink(product, { id: seen.id, ...link }, now())
+          : 'changed';
+      });
     },
 
     removeLink: (productId: string, seen: ProductLink): Promise<WriteProblem | null> =>

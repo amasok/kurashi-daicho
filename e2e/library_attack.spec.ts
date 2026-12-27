@@ -13,6 +13,7 @@ const title = (page: Page, name: string) => page.getByRole('heading', { name, ex
 async function add(page: Page, name: string): Promise<void> {
   await expect(button(page, '登録')).toHaveAttribute('aria-disabled', 'false');
   await button(page, '登録').click();
+  await page.getByRole('button', { name: /^製品/ }).click();
   await page.getByLabel('製品の名前', { exact: true }).fill(name);
   await expect(button(page, '保存する')).toHaveAttribute('aria-disabled', 'false');
   await button(page, '保存する').click();

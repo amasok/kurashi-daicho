@@ -1,21 +1,22 @@
-import { type CalendarDate, linkHost, nearestWarranty } from '@torisetsu/domain/library';
+import {
+  accepts,
+  type CalendarDate,
+  type KindRule,
+  kindOf,
+  KINDS,
+  linkHost,
+  nearestWarranty,
+} from '@torisetsu/domain/library';
 import { useState } from 'react';
-import { warrantiesOf } from '../application/lists.ts';
 import { isDeleted, isDisposed, isUnchecked, type ProductEntry } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
+import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
+import { Amount } from './amount.tsx';
 import { AgentNote } from './agent-note.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import {
-  agentDeed,
-  calledName,
-  dateText,
-  ITEM_NAMES,
-  priceText,
-  WARRANTY_NAMES,
-  waitingText,
-} from './messages.ts';
+import { agentDeed, calledName, dateText, ITEM_NAMES, nounOf, waitingText } from './messages.ts';
 import { DELETED_PATH, DISPOSED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
@@ -24,7 +25,7 @@ import { WaitingNote } from './waiting.tsx';
 const LOCKED = {
   newer:
     '新しい版のアプリで書かれています。見ることはできます。直すときは、アプリを新しくしてください。',
-  unread: 'この製品には、まだ読めない変更があります。いま出ているのは、その前の内容です。',
+  unread: 'この記録には、まだ読めない変更があります。いま出ているのは、その前の内容です。',
 };
 
 /** 1 つの製品 */
@@ -53,12 +54,25 @@ export function ProductScreen({
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
   const { id, product, locked, waiting } = entry;
-  const { nickname, price, note, siteUrl, disposedOn } = product;
-  const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
+  const { nickname, note } = product;
+  const kind = kindOf(product);
   const disposed = isDisposed(entry);
   const canEdit = writable && locked === null;
   const nearest = nearestWarranty(product, today);
-  const warranties = warrantiesOf(entry, today);
+  const sections = { library, navigation, entry, today, disabled: !canEdit };
+  const rule: KindRule = KINDS[kind];
+  const isAbove = rule.documents === 'above-deadlines';
+  const documents = (
+    <Documents
+      library={library}
+      state={state}
+      online={online}
+      navigation={navigation}
+      entry={entry}
+      disabled={!canEdit}
+      asking={!disposed}
+    />
+  );
   return (
     <>
       <BackBar onBack={back}>
@@ -113,86 +127,35 @@ export function ProductScreen({
             }}
           />
         )}
-        <dl className="facts">
-          <div>
-            <dt>購入日</dt>
-            <dd>{product.purchasedOn ? dateText(product.purchasedOn) : '入れていません'}</dd>
-          </div>
-          <div>
-            <dt>保証の期限</dt>
-            <dd>
-              {nearest ? (
-                <strong>{dateText(nearest.expiresOn)}</strong>
-              ) : product.warranties.length > 0 ? (
-                '購入日を入れると出ます'
-              ) : (
-                '入れていません'
-              )}
-            </dd>
-          </div>
-          {price !== undefined && (
-            <div>
-              <dt>{ITEM_NAMES.price}</dt>
-              <dd>{priceText(price)}</dd>
-            </div>
-          )}
-          {disposedOn !== undefined && (
-            <div>
-              <dt>{ITEM_NAMES.disposedOn}</dt>
-              <dd>{dateText(disposedOn)}</dd>
-            </div>
-          )}
-          {siteHost !== undefined && (
-            <div className="wide">
-              <dt>{ITEM_NAMES.siteUrl}</dt>
-              <dd>
-                <a href={siteUrl} target="_blank" rel="noopener noreferrer" className="site-link">
-                  <Icon name="link" size={20} />
-                  <span>{siteHost}</span>
-                  <span className="visually-hidden">新しいタブで開きます</span>
-                </a>
-              </dd>
-            </div>
-          )}
-        </dl>
-        <Documents
-          library={library}
-          state={state}
-          online={online}
-          navigation={navigation}
-          entry={entry}
-          disabled={!canEdit}
-          asking={!disposed}
-        />
+        {isAbove && documents}
+        <Deadlines {...sections} />
+        {!isAbove && documents}
+        <Payments {...sections} />
+        {(accepts(kind, 'cancellation') || product.cancellation !== undefined) && (
+          <CancellationNote cancellation={product.cancellation} />
+        )}
+        <Facts product={product} />
+        <Renewals {...sections} />
         {note !== undefined && (
           <section className="section">
             <h2>{ITEM_NAMES.note}</h2>
             <p className="text written">{note}</p>
-          </section>
-        )}
-        {warranties.length > 1 && (
-          <section className="section">
-            <h2>保証</h2>
-            <ul className="rows">
-              {warranties.map(({ id: warrantyId, type, state: { phase, expiresOn } }) => (
-                <li key={warrantyId}>
-                  <div>
-                    <strong>{WARRANTY_NAMES[type]}</strong>
-                    <span>
-                      {dateText(expiresOn)}
-                      {phase === 'expired' ? 'に終了' : 'まで'}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {!accepts(kind, 'note') && (
+              <Confirm
+                label="メモを消す"
+                question="「人」には、メモを入れない決まりです。このメモを消しますか。元に戻せません。"
+                answer="消す"
+                disabled={!canEdit}
+                action={() => library.entries.removeNote(id, note)}
+              />
+            )}
           </section>
         )}
         <div className="stack push-down">
           {disposed ? (
             <>
               <p className="aside">
-                手放した製品です。ふだんの一覧と期限には出しません。
+                手放したものです。ふだんの一覧と期限には出しません。
                 <navigation.Link to={DISPOSED_PATH}>「手放したもの」を見る</navigation.Link>
               </p>
               <TakeBack
@@ -205,22 +168,24 @@ export function ProductScreen({
               />
             </>
           ) : (
-            <Dispose
-              library={library}
-              entry={entry}
-              today={today}
-              disabled={!canEdit}
-              onDone={() => {
-                setMoved('「手放したもの」に移しました。');
-              }}
-            />
+            accepts(kind, 'disposal') && (
+              <Dispose
+                library={library}
+                entry={entry}
+                today={today}
+                disabled={!canEdit}
+                onDone={() => {
+                  setMoved('「手放したもの」に移しました。');
+                }}
+              />
+            )
           )}
           <Confirm
-            label="この製品を消す"
+            label={`この${nounOf(product)}を消す`}
             question={
               waiting
-                ? 'この製品を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。'
-                : 'この製品を消しますか。30 日の間は、設定の「消したもの」から戻せます。'
+                ? `この${nounOf(product)}を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。`
+                : `この${nounOf(product)}を消しますか。30 日の間は、設定の「消したもの」から戻せます。`
             }
             answer="消す"
             disabled={!canEdit}
@@ -233,6 +198,51 @@ export function ProductScreen({
         </div>
       </main>
     </>
+  );
+}
+
+/** 買ったときと、手放した日。1 つも入っていなければ出さない */
+function Facts({ product }: { product: ProductEntry['product'] }) {
+  const { purchasedOn, price, siteUrl, disposedOn } = product;
+  const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
+  if ([purchasedOn, price, siteHost, disposedOn].every((fact) => fact === undefined)) return null;
+  return (
+    <section className="section" aria-label="買ったとき">
+      <dl className="facts">
+        {purchasedOn !== undefined && (
+          <div>
+            <dt>{ITEM_NAMES.purchasedOn}</dt>
+            <dd>{dateText(purchasedOn)}</dd>
+          </div>
+        )}
+        {price !== undefined && (
+          <div>
+            <dt>{ITEM_NAMES.price}</dt>
+            <dd>
+              <Amount value={price} />
+            </dd>
+          </div>
+        )}
+        {disposedOn !== undefined && (
+          <div>
+            <dt>{ITEM_NAMES.disposedOn}</dt>
+            <dd>{dateText(disposedOn)}</dd>
+          </div>
+        )}
+        {siteHost !== undefined && (
+          <div className="wide">
+            <dt>{ITEM_NAMES.siteUrl}</dt>
+            <dd>
+              <a href={siteUrl} target="_blank" rel="noopener noreferrer" className="site-link">
+                <Icon name="link" size={20} />
+                <span>{siteHost}</span>
+                <span className="visually-hidden">新しいタブで開きます</span>
+              </a>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </section>
   );
 }
 
@@ -261,13 +271,13 @@ export function Missing({
           </>
         ) : entry ? (
           <>
-            <Heading key="deleted">この製品は消してあります</Heading>
+            <Heading key="deleted">この{nounOf(entry.product)}は消してあります</Heading>
             <p className="text">
               <Link to={DELETED_PATH}>「消したもの」</Link>から戻せます。
             </p>
           </>
         ) : state.complete ? (
-          <Heading key="missing">この製品は見つかりません</Heading>
+          <Heading key="missing">この記録は見つかりません</Heading>
         ) : (
           <p role="status" className="aside">
             まだ読み込めていません。

@@ -3,6 +3,7 @@ import {
   type Conflict,
   deleterOf,
   editorOf,
+  kindOf,
   type Side,
   uncheckedItems,
 } from '@torisetsu/domain/library';
@@ -14,8 +15,8 @@ import type { ScreenProps } from './library-screens.tsx';
 import {
   agentName,
   calledName,
-  CONFLICT_NAMES,
   dateTimeText,
+  itemName,
   problemTextFor,
   sideText,
 } from './messages.ts';
@@ -132,7 +133,7 @@ export function OverlapPicker({
             </>
           ) : (
             <>
-              {calledName(mine)}の「{CONFLICT_NAMES[conflict.item]}」は
+              {calledName(mine)}の「{itemName(conflict.item, kindOf(mine))}」は
               <br />
               どちらが正しいですか
             </>
@@ -174,7 +175,12 @@ export function OverlapPicker({
                   )}
                   <span>
                     <strong className={WRITTEN.includes(conflict.item) ? 'written' : undefined}>
-                      {sideText(conflict, option, option === 'mine' ? mine : theirs)}
+                      {sideText(
+                        conflict,
+                        option,
+                        option === 'mine' ? mine : theirs,
+                        option === 'mine' ? theirs : mine,
+                      )}
                     </strong>
                     <span>
                       {origin === 'screen' && option === 'mine' ? 'いまの入力' : place}、

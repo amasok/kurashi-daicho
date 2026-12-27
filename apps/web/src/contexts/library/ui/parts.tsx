@@ -45,6 +45,18 @@ export function BackBar({
   );
 }
 
+/** 直すものが、もうない */
+export function NotFound({ text, onBack }: { text: string; onBack: () => void }) {
+  return (
+    <>
+      <BackBar onBack={onBack} />
+      <main className="column screen">
+        <Heading>{text}</Heading>
+      </main>
+    </>
+  );
+}
+
 /** 出たときに読み上げられるように、いつも置いておく */
 export function ProblemText({
   id,

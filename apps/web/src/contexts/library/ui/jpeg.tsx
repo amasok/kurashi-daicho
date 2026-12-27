@@ -1,5 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
-import { pictureOf, type Product } from '@torisetsu/domain/library';
+import { kindOf, pictureOf, type Product } from '@torisetsu/domain/library';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readThumbnail } from '../application/thumbnail.ts';
 import { ProductPicture } from './pictures.tsx';
@@ -32,13 +32,15 @@ export function ProductImage({
   product,
   width,
 }: {
-  product: Pick<Product, 'name' | 'documents' | 'picture'>;
+  product: Pick<Product, 'kind' | 'name' | 'documents' | 'picture'>;
   width: number;
 }) {
   const text = pictureOf(product)?.thumbnail;
   const bytes = useMemo(() => (text === undefined ? null : readThumbnail(text)), [text]);
   const [broken, setBroken] = useState<Bytes | null>(null);
-  if (!bytes || bytes === broken) return <ProductPicture name={product.name} width={width} />;
+  if (!bytes || bytes === broken) {
+    return <ProductPicture name={product.name} kind={kindOf(product)} width={width} />;
+  }
   return (
     <span className="photo" style={{ width, height: Math.round((width * 110) / 120) }}>
       <Jpeg

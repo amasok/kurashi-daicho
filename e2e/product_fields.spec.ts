@@ -13,10 +13,12 @@ import {
   button,
   fill,
   heldOnDevice,
+  openDetails,
   pressReady,
   row,
   secondDevice,
   sent,
+  startNew,
   tab,
   title,
 } from './support/library.ts';
@@ -27,7 +29,6 @@ test.beforeEach(() => {
 });
 
 const order = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const openDetails = (page: Page) => button(page, 'くわしく入れる').click();
 
 async function dispose(page: Page): Promise<void> {
   await pressReady(page, '手放した');
@@ -45,7 +46,7 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
     bodies.push(request.url(), body, Buffer.from(record, 'base64').toString());
   });
   const { recoveryKey, code } = await signUp(page, email);
-  await pressReady(page, '登録');
+  await startNew(page);
   await expect(page.getByLabel('呼び名')).toBeHidden();
   await openDetails(page);
   const note = '<img src=x onerror="document.title=1">\nリモコンは引き出し';
@@ -98,7 +99,8 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
 
 test('手放したものは、一覧と期限から外れ、検索に印が付き、いつでも戻せる', async ({ page }) => {
   await signUp(page, 'e2e-99@example.com');
-  await pressReady(page, '登録');
+  await startNew(page);
+  await openDetails(page);
   await fill(page, { 製品の名前: '加湿器', 購入日: '2096-03-14' });
   await page.getByLabel('保証の長さ').selectOption('1 年');
   await pressReady(page, '保存する');
@@ -189,11 +191,9 @@ test('2 台で別々に直したメモと価格は、読める文で選べる', 
   const other = await secondDevice(phone, email, code, recoveryKey);
   await row(other, '炊飯器').click();
   await pressReady(page, '編集');
-  await openDetails(page);
   await fill(page, { 購入価格: '9800', メモ: '自分のメモ\n2 行目' });
 
   await pressReady(other, '編集');
-  await openDetails(other);
   await fill(other, { 購入価格: '12800', メモ: 'もう 1 台のメモ' });
   await pressReady(other, '保存する');
   await expect(title(other, '炊飯器')).toBeVisible();
@@ -246,7 +246,7 @@ for (const [timezoneId, email] of [
 
 test('長い呼び名とメモでも、どの幅でも横にはみ出さない', async ({ page }) => {
   await signUp(page, 'e2e-104@example.com');
-  await pressReady(page, '登録');
+  await startNew(page);
   await openDetails(page);
   await fill(page, {
     製品の名前: 'W'.repeat(100),

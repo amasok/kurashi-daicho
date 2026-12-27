@@ -10,21 +10,25 @@ import type { Bytes } from '@torisetsu/crypto';
 import type { Library } from '../application/library.ts';
 import { listDisposed, listProducts, search } from '../application/lists.ts';
 import { isUnchecked, type LibraryState } from '../application/state.ts';
+import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
 import { ExportScreen } from './export.tsx';
+import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { DisposedPane, ListPane, SearchPane } from './list.tsx';
 import { calledName, type Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
+import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { useToday } from './use-today.ts';
 import { UnsentScreen } from './waiting.tsx';
+import './library.css';
 
 /** どの画面にも渡すもの */
 export interface ScreenProps {
@@ -185,7 +189,7 @@ export function LibraryScreens({
         }}
       />
     ) : route.screen === 'edit' ? (
-      <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} />
+      <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} today={today} />
     ) : route.screen === 'overlap' ? (
       <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
     ) : route.screen === 'new-document' ? (
@@ -201,8 +205,31 @@ export function LibraryScreens({
       />
     ) : route.screen === 'link' ? (
       <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
+    ) : route.screen === 'deadline' ? (
+      <DeadlineScreen
+        {...screen}
+        key={`deadline ${String(route.entryId)}`}
+        entry={entry}
+        deadlineId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'payment' ? (
+      <PaymentScreen
+        {...screen}
+        key={`payment ${String(route.entryId)}`}
+        entry={entry}
+        paymentId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'history' ? (
+      <HistoryScreen
+        {...screen}
+        key={`history ${route.entryId}`}
+        entry={entry}
+        entryId={route.entryId}
+      />
     ) : route.screen === 'new' ? (
-      <ProductForm {...screen} key="new" entry={null} isNew />
+      <ProductForm {...screen} key="new" entry={null} today={today} isNew />
     ) : null;
 
   const Pane = wide ? 'section' : 'main';
@@ -219,7 +246,7 @@ export function LibraryScreens({
           {!wide && bars}
           {detail ?? (
             <main className="column screen">
-              {items.length > 0 && <p className="aside">製品を選ぶと、ここに出ます。</p>}
+              {items.length > 0 && <p className="aside">記録を選ぶと、ここに出ます。</p>}
             </main>
           )}
         </div>

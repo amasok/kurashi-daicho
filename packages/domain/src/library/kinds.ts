@@ -16,7 +16,7 @@ type OptionalField =
   | 'cancellation'
   | 'disposal';
 
-interface KindRule {
+export interface KindRule {
   readonly name: string;
   readonly fields: readonly OptionalField[];
   /** 書類と写真を置く所。なければ、書類を入れない */

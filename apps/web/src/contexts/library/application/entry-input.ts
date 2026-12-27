@@ -1,0 +1,263 @@
+import {
+  actionOf,
+  type CalendarDate,
+  currentPrice,
+  type Deadline,
+  type DeadlineAction,
+  type HistoryEntry,
+  initialMonths,
+  isKnownAction,
+  isPeriod,
+  type Kind,
+  kindOf,
+  MAX_SHORT_NOTE_LENGTH,
+  MAX_TEXT_LENGTH,
+  type NewerProduct,
+  nextDueOn,
+  noticeDaysOf,
+  parseCalendarDate,
+  type Payment,
+  type Price,
+  type Product,
+  type Renewal,
+} from '@torisetsu/domain/library';
+import { isDateOrBlank, parsePrice } from './product-input.ts';
+
+// 期限・支払い・更新と金額の記録の入力。空の欄は、項目ごと外す。空のまま入れると、記録ごと読めなくなる
+
+type AnyProduct = Product | NewerProduct;
+
+/** 期限の入力 */
+export interface DeadlineInput {
+  readonly name: string;
+  readonly action: DeadlineAction;
+  readonly dueOn: string;
+  /** null なら、決めない。undefined なら、名前と種類に合わせる */
+  readonly months: number | null | undefined;
+  /** undefined なら、初めの値に任せる */
+  readonly notice: readonly number[] | undefined;
+}
+
+export const blankDeadline = (kind: Kind): DeadlineInput => ({
+  name: '',
+  action: kind === 'contract' ? 'auto' : 'renew',
+  dueOn: '',
+  months: undefined,
+  notice: undefined,
+});
+
+/** 自動で続くものは、記録にある元の日ではなく、次の日を見せる */
+export const deadlineInput = (deadline: Deadline, today: CalendarDate): DeadlineInput => ({
+  name: deadline.name,
+  action: actionOf(deadline),
+  dueOn: nextDueOn(deadline, today),
+  months: isPeriod(deadline.months) ? deadline.months : null,
+  notice: deadline.notice,
+});
+
+/** 次までの長さ。終わるだけのものと、決めないものは undefined */
+export function monthsOf(
+  { action, months, name }: Pick<DeadlineInput, 'action' | 'months' | 'name'>,
+  kind: Kind,
+): number | undefined {
+  if (action === 'end') return undefined;
+  return months === undefined ? initialMonths(kind, name) : (months ?? undefined);
+}
+
+/** 決まりに合わない、はじめの欄 */
+export function deadlineMistake(
+  input: DeadlineInput,
+  kind: Kind,
+): 'name' | 'dueOn' | 'months' | null {
+  if (!isName(input.name)) return 'name';
+  if (!parseCalendarDate(input.dueOn)) return 'dueOn';
+  // 長さがなければ、次へ進められない
+  return input.action === 'auto' && monthsOf(input, kind) === undefined ? 'months' : null;
+}
+
+/**
+ * @param seen 直す前のもの。足すときは null
+ * @returns 決まりに合わなければ null
+ */
+export function toDeadline(
+  id: string,
+  input: DeadlineInput,
+  seen: Deadline | null,
+  { product, today }: { readonly product: AnyProduct; readonly today: CalendarDate },
+): Deadline | null {
+  const kind = kindOf(product);
+  const entered = parseCalendarDate(input.dueOn);
+  if (deadlineMistake(input, kind) !== null || !entered) return null;
+  const months = monthsOf(input, kind);
+  const before = seen && deadlineInput(seen, today);
+  const isUntouched = before?.action === input.action && before.months === input.months;
+  // 日付も長さも直していなければ、元の日のままにする。1 月 31 日から毎月のものが、28 日からに変わるため
+  const dueOn = isUntouched && before.dueOn === entered ? seen?.dueOn : entered;
+  // 知らない動きは「終わるだけ」と見せている。直していなければ、値を残す
+  const isKept = seen && !isKnownAction(seen.action) && isUntouched;
+  const length = isKept ? seen.months : months;
+  const deadline = {
+    id,
+    name: input.name.trim(),
+    action: isKept ? seen.action : input.action,
+    dueOn: dueOn ?? entered,
+    ...(length !== undefined && { months: length }),
+  };
+  const notice = noticeToKeep(product, deadline, input.notice);
+  return { ...deadline, ...(notice && { notice }) };
+}
+
+/** 初めの値と同じなら、記録に入れない。後で名前や動きを直したときに、初めの値も付いてくるように */
+export function noticeToKeep(
+  product: AnyProduct,
+  { name, action, months }: Pick<Deadline, 'name' | 'action' | 'months'>,
+  chosen: readonly number[] | undefined,
+): readonly number[] | undefined {
+  if (!chosen) return undefined;
+  const initial = noticeDaysOf(product, { name, action, ...(months !== undefined && { months }) });
+  const days = [...new Set(chosen)].sort((a, b) => b - a);
+  return days.length === initial.length && days.every((day, index) => day === initial[index])
+    ? undefined
+    : days;
+}
+
+/** 支払いの入力 */
+export interface PaymentInput {
+  readonly name: string;
+  /** 一緒に払う期限の ID。なければ空 */
+  readonly deadlineId: string;
+  readonly stoppedOn: string;
+}
+
+/** 金額の入力 */
+export interface PriceInput {
+  readonly amount: string;
+  readonly every: number;
+  /** いつからか */
+  readonly on: string;
+}
+
+export const paymentInput = (payment?: Payment): PaymentInput => ({
+  name: payment?.name ?? '',
+  deadlineId: payment?.deadlineId ?? '',
+  stoppedOn: payment?.stoppedOn ?? '',
+});
+
+export function paymentMistake({ name, stoppedOn }: PaymentInput): 'name' | 'stoppedOn' | null {
+  if (!isName(name)) return 'name';
+  return isDateOrBlank(stoppedOn) ? null : 'stoppedOn';
+}
+
+export function toPayment(id: string, input: PaymentInput): Payment | null {
+  if (paymentMistake(input) !== null) return null;
+  const stoppedOn = parseCalendarDate(input.stoppedOn);
+  return {
+    id,
+    name: input.name.trim(),
+    ...(input.deadlineId !== '' && { deadlineId: input.deadlineId }),
+    ...(stoppedOn && { stoppedOn }),
+  };
+}
+
+export function priceMistake({ amount, on }: PriceInput): 'amount' | 'on' | null {
+  if (parsePrice(amount) === undefined) return 'amount';
+  return parseCalendarDate(on) ? null : 'on';
+}
+
+/** 続く支払いの、金額の記録 */
+export function toPriceEntry(
+  id: string,
+  paymentId: string,
+  { amount: text, every, on: date }: PriceInput,
+): HistoryEntry | null {
+  const [amount, on] = [parsePrice(text), parseCalendarDate(date)];
+  return amount !== undefined && on && isPeriod(every)
+    ? { id, on, paymentId, amount, every }
+    : null;
+}
+
+/** 更新と一緒に払うもの。いま払っている、はじめの 1 つ */
+export function renewalPayment(
+  product: AnyProduct,
+  deadlineId: string,
+  today: CalendarDate,
+): { readonly payment: Payment; readonly price: Price } | undefined {
+  for (const payment of product.payments ?? []) {
+    if (payment.deadlineId !== deadlineId) continue;
+    if (payment.stoppedOn !== undefined && payment.stoppedOn <= today) continue;
+    const price = currentPrice(product, payment.id, today);
+    if (price) return { payment, price };
+  }
+  return undefined;
+}
+
+/** 「更新した」と、更新と金額の記録の入力 */
+export interface HistoryInput {
+  readonly on: string;
+  readonly amount: string;
+  readonly note: string;
+}
+export interface RenewalInput extends HistoryInput {
+  readonly dueOn: string;
+}
+
+/** @param isPrice 金額だけの記録。金額を空にすると、何の記録でもなくなる */
+export function historyMistake(
+  { on, amount, note }: HistoryInput,
+  isPrice = false,
+): 'on' | 'amount' | 'note' | null {
+  if (!parseCalendarDate(on)) return 'on';
+  if ((isPrice || amount.trim() !== '') && parsePrice(amount) === undefined) return 'amount';
+  return note.trim().length > MAX_SHORT_NOTE_LENGTH ? 'note' : null;
+}
+
+/** @param linked 続く支払いとして数えるなら、その支払いと周期 */
+export function toRenewal(
+  id: string,
+  deadlineId: string,
+  { dueOn: next, ...input }: RenewalInput,
+  linked: { readonly paymentId: string; readonly every: number } | undefined,
+): Renewal | null {
+  const [dueOn, on] = [parseCalendarDate(next), parseCalendarDate(input.on)];
+  if (!dueOn || !on || historyMistake(input) !== null) return null;
+  const amount = parsePrice(input.amount);
+  const note = input.note.trim();
+  return {
+    ...{ id, deadlineId, dueOn, on },
+    ...(amount !== undefined && { amount, ...linked }),
+    ...(note && { note }),
+  };
+}
+
+export const historyInput = ({ on, amount, note }: HistoryEntry): HistoryInput => ({
+  on,
+  amount: amount === undefined ? '' : String(amount),
+  note: note ?? '',
+});
+
+/** 更新と一緒でない、続く支払いの金額の記録 */
+export const isPriceOnly = ({ deadlineId, paymentId }: HistoryEntry): boolean =>
+  deadlineId === undefined && paymentId !== undefined;
+
+/** 日・金額・メモだけを直す。どの期限と支払いのものかは変えない */
+export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry | null {
+  const on = parseCalendarDate(input.on);
+  if (!on || historyMistake(input, isPriceOnly(seen)) !== null) return null;
+  const amount = parsePrice(input.amount);
+  const note = input.note.trim();
+  const { id, deadlineId, previousDueOn, paymentId, every } = seen;
+  return {
+    ...{ id, on },
+    ...(deadlineId !== undefined && { deadlineId }),
+    ...(previousDueOn !== undefined && { previousDueOn }),
+    ...(amount !== undefined && {
+      ...(paymentId !== undefined && { paymentId }),
+      amount,
+      ...(every !== undefined && { every }),
+    }),
+    ...(note && { note }),
+  };
+}
+
+const isName = (text: string): boolean =>
+  text.trim() !== '' && text.trim().length <= MAX_TEXT_LENGTH;

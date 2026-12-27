@@ -1,3 +1,4 @@
+import type { Kind } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 
 // 絵と印。どれも飾りなので、読み上げない。
@@ -36,6 +37,7 @@ const ICONS = {
       <circle cx="15" cy="9" r="1" />
     </>
   ),
+  bell: <path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6" />
@@ -129,6 +131,81 @@ const PICTURES: readonly (readonly [words: RegExp, picture: ReactNode])[] = [
   ],
 ];
 
+/** 製品のほかの種類で、名前の中の言葉から選ぶ */
+const OTHER_PICTURES: readonly (readonly [words: RegExp, picture: ReactNode])[] = [
+  [
+    /給湯|ボイラー/,
+    <>
+      <rect className="picture-body" x="30" y="10" width="60" height="74" rx="6" />
+      <path
+        className="picture-accent"
+        d="M60 34c12 12 14 18 14 24a14 14 0 0 1-28 0c0-6 6-8 6-14 4 2 6 4 8 8 2-6 2-12 0-18z"
+      />
+      <path d="M44 84v16M60 84v16M76 84v16M40 20h12" />
+    </>,
+  ],
+  [
+    /保険/,
+    <>
+      <path className="picture-body" d="M60 10l38 14v28c0 24-16 40-38 50-22-10-38-26-38-50V24z" />
+      <path className="picture-accent" d="M60 26l24 9v18c0 15-9 26-24 33z" />
+      <path d="M60 26v60" />
+    </>,
+  ],
+  [
+    /動画|音楽|配信/,
+    <>
+      <rect className="picture-body" x="12" y="20" width="96" height="62" rx="6" />
+      <path className="picture-accent" d="M50 36l26 15-26 15z" />
+      <path d="M42 96h36" />
+    </>,
+  ],
+  [
+    /パスポート|旅券/,
+    <>
+      <rect className="picture-accent" x="28" y="8" width="64" height="94" rx="6" />
+      <circle className="picture-body" cx="60" cy="46" r="19" />
+      <path d="M41 46h38M60 27c-11 10-11 28 0 38M60 27c11 10 11 28 0 38M46 82h28" />
+    </>,
+  ],
+];
+
+/** 種類ごとの、はじめの絵 */
+const KIND_PICTURES: Partial<Record<Kind, ReactNode>> = {
+  car: (
+    <>
+      <path className="picture-body" d="M10 78V58l14-6 14-24h42l16 24 14 5v21z" />
+      <path className="picture-accent" d="M32 52l10-17h15v17zM64 35h13l11 17H64z" />
+      <circle className="picture-body" cx="34" cy="80" r="11" />
+      <circle className="picture-body" cx="86" cy="80" r="11" />
+      <path d="M10 66h8M103 66h7" />
+    </>
+  ),
+  home: (
+    <>
+      <path className="picture-body" d="M26 48v50h68V48L60 20z" />
+      <path className="picture-accent" d="M14 56l46-40 46 40-8 6-38-33-38 33z" />
+      <path className="picture-body" d="M52 98V72h16v26" />
+      <path d="M36 66h8v10h-8zM76 66h8v10h-8z" />
+    </>
+  ),
+  contract: (
+    <>
+      <path className="picture-body" d="M28 8h46l20 20v74H28z" />
+      <path className="picture-accent" d="M74 8v20h20z" />
+      <path d="M48 44l12 14 12-14M60 58v26M48 62h24M48 72h24" />
+    </>
+  ),
+  person: (
+    <>
+      <rect className="picture-body" x="12" y="22" width="96" height="66" rx="8" />
+      <rect className="picture-accent" x="22" y="34" width="30" height="42" rx="3" />
+      <circle className="picture-body" cx="37" cy="49" r="7" />
+      <path d="M26 74c2-14 20-14 22 0M62 40h34M62 54h34M62 68h20" />
+    </>
+  ),
+};
+
 /** どれにも当てはまらないときの、箱 */
 const BOX = (
   <>
@@ -138,8 +215,25 @@ const BOX = (
   </>
 );
 
-/** 製品の名前に合う絵 */
-export function ProductPicture({ name, width }: { name: string; width: number }) {
+/** 種類と名前に合う絵 */
+export function ProductPicture({
+  name,
+  kind = 'product',
+  width,
+}: {
+  name: string;
+  kind?: Kind;
+  width: number;
+}) {
+  // 「洗濯」のような製品の言葉は、契約や人の名前には当てはめない
+  const pictures =
+    kind === 'product'
+      ? PICTURES
+      : kind === 'home'
+        ? [...PICTURES, ...OTHER_PICTURES]
+        : kind === 'car'
+          ? []
+          : OTHER_PICTURES;
   return (
     <svg
       aria-hidden="true"
@@ -148,7 +242,7 @@ export function ProductPicture({ name, width }: { name: string; width: number })
       height={Math.round((width * 110) / 120)}
       viewBox="0 0 120 110"
     >
-      {PICTURES.find(([words]) => words.test(name))?.[1] ?? BOX}
+      {pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX}
     </svg>
   );
 }

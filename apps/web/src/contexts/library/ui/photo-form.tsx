@@ -1,7 +1,10 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  accepts,
   type DocumentType,
   hasManual,
+  kindOf,
+  KINDS,
   linkHost,
   MAX_TEXT_LENGTH,
   pictureOf,
@@ -24,6 +27,7 @@ import {
   bytesText,
   calledName,
   DOCUMENT_NAMES,
+  itemName,
   PDF_PROBLEMS,
   PHOTO_PROBLEMS,
   PICTURE_NAME,
@@ -31,7 +35,15 @@ import {
   siteImageText,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
-import { BackBar, Heading, ProblemText, TypeChoice, useAction, useShown } from './parts.tsx';
+import {
+  BackBar,
+  Heading,
+  NotFound,
+  ProblemText,
+  TypeChoice,
+  useAction,
+  useShown,
+} from './parts.tsx';
 import { PhotoEditor } from './photo-editor.tsx';
 import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
@@ -85,6 +97,17 @@ export function PhotoForm(props: Props) {
         navigation={navigation}
         onBack={() => {
           navigation.goBack(entry ? productPath(entry.id) : '/');
+        }}
+      />
+    );
+  }
+  const kind = kindOf(shown.product);
+  if (!accepts(kind, 'documents')) {
+    return (
+      <NotFound
+        text={`「${KINDS[kind].name}」には、書類や写真を入れられません`}
+        onBack={() => {
+          navigation.goBack(productPath(shown.id));
         }}
       />
     );
@@ -270,6 +293,7 @@ function Form({
   }
 
   const waiting = busy || reading !== null;
+  const pictureName = itemName('picture', kindOf(product));
   const siteHost = picture && product.siteUrl !== undefined ? linkHost(product.siteUrl) : undefined;
   const previous = picture ? pictureOf(product) : undefined;
   const isPreviousSent = !product.documents
@@ -280,7 +304,7 @@ function Form({
       <BackBar
         title={
           <Heading>
-            {picture ? '製品の写真' : pdf ? '選んだ PDF' : taken ? '撮った書類' : '書類を足す'}
+            {picture ? pictureName : pdf ? '選んだ PDF' : taken ? '撮った書類' : '書類を足す'}
           </Heading>
         }
         onBack={() => {
@@ -342,7 +366,7 @@ function Form({
           <ul className={picture ? 'photos photos-single' : 'photos'}>
             {pages.map((page, index) => {
               const label = picture
-                ? PICTURE_NAME
+                ? pictureName
                 : `${String(index + 1)} ページ目：${name ?? DOCUMENT_NAMES[type]}`;
               return (
                 <li key={page.id}>
@@ -459,7 +483,8 @@ function Form({
             ) : (
               <p className="note">
                 <strong>住所や電話番号が写っていませんか。</strong>
-                保証に要らない所は、隠してから保存できます。
+                {product.kind === undefined ? '保証に要らない所は' : '要らない所は'}
+                、隠してから保存できます。
               </p>
             )}
             {!picture && (
