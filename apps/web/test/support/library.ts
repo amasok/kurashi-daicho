@@ -439,6 +439,15 @@ export class MemoryLibraryStore implements LibraryStore {
     });
   }
 
+  renewPlaced({ accountId, vaultId }: VaultPlace, id: string, fileIds: readonly string[]) {
+    return this.#run(() => {
+      const key = `${accountId} ${vaultId} ${id}`;
+      if (!this.placed.has(key)) return false;
+      this.placed.set(key, fileIds);
+      return true;
+    });
+  }
+
   trimFiles(limit: number) {
     return this.#run(() => {
       const bytesOf = (chunks: Map<number, Bytes>) =>

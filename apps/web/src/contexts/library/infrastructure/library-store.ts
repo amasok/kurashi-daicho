@@ -244,6 +244,14 @@ export function libraryStore(): LibraryStore {
         return true;
       }),
 
+    renewPlaced: ({ accountId, vaultId }, productId, fileIds) =>
+      withRoom(async ({ placed }) => {
+        const key: ProductKey = [accountId, vaultId, productId];
+        if ((await done(placed.count(key))) === 0) return false;
+        placed.put({ format: FORMAT, files: fileIds } satisfies PlacedRow, key);
+        return true;
+      }),
+
     trimFiles: (limit) =>
       transact('readwrite', async (stores) => {
         const opened = await openedFiles(stores);
@@ -272,7 +280,14 @@ export function libraryStore(): LibraryStore {
       const { quota, usage } = (await storage?.estimate().catch(() => undefined)) ?? {};
       if (quota === undefined || usage === undefined) return true;
       const short = bytes - (quota - usage);
-      return short <= 0 || (await freeRoom(short)) >= short;
+      if (short <= 0) return true;
+      return transact('readwrite', async (stores) => {
+        const opened = await openedFiles(stores);
+        // すべて消しても足りないなら、控えを残す
+        if (opened.reduce((sum, file) => sum + file.bytes, 0) < short) return false;
+        deleteOldest(stores, opened, short);
+        return true;
+      });
     },
   };
 }

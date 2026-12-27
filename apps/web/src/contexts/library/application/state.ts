@@ -80,7 +80,7 @@ export interface LibraryState {
   /** この端末にあるファイルと、「端末に置く」を選んだ製品。端末に置けないなら空 */
   readonly device: OnDevice;
   /** 選んだ製品の書類を、最後に取りに行ったときの失敗。`not-kept` は、端末の空きが足りない */
-  readonly placeProblem: LibraryErrorCode | 'not-kept' | null;
+  readonly placeProblem: LibraryErrorCode | 'not-kept' | 'given-up' | null;
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
   /** 一覧の並び */

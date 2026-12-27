@@ -1,6 +1,14 @@
 // 説明書の PDF: 足す、読む、端末に置く、書き出す。PDF はここで組み立てる。製品は架空のもの
 import { expect, type Page, test } from '@playwright/test';
-import { broken, endless, hostile, linked, locked, pages } from './room/support/pdfs.ts';
+import {
+  broken,
+  endless,
+  endlessLater,
+  hostile,
+  linked,
+  locked,
+  pages,
+} from './room/support/pdfs.ts';
 import { startOtherSite } from './room/support/server.ts';
 import { fits, signUp } from './support/identity.ts';
 import {
@@ -107,12 +115,13 @@ test('PDF ではないもの・パスワード付き・壊れたもの・大き�
     ['JPEG', await draw(page, { width: 10, height: 10 }), 'PDF ではないので'],
     ['パスワード付き', locked(), 'パスワードの付いた PDF は足せません'],
     ['壊れたもの', broken(), 'PDF を開けませんでした'],
+    ['1 ページ目を描けないもの', endless(), '時間がかかりすぎました'],
     ['大きすぎるもの', Buffer.concat([pages(1), Buffer.alloc(30_000_000)]), '30 MB まで'],
   ];
   for (const [name, content, message] of cases) {
     await test.step(name, async () => {
       await pickPdf(page, content);
-      await expect(page.getByRole('alert').getByText(message)).toBeVisible({ timeout: 25_000 });
+      await expect(page.getByRole('alert').getByText(message)).toBeVisible({ timeout: 40_000 });
     });
   }
   // 確かめ終わった部屋は残さない
@@ -176,9 +185,11 @@ test('読むだけで終わらない PDF を開いている間も、画面は動
 }) => {
   await signUp(page, 'e2e-163@example.com');
   await add(page, { 製品の名前: '炊飯器' });
-  await addPdf(page, endless());
+  await addPdf(page, endlessLater(), { pages: 2 });
   await openManual(page);
-  await expect(page.getByText('1 / 1')).toBeVisible({ timeout: 20_000 });
+  await redOf(page, '説明書 1 ページ');
+  await button(page, '次のページ').click();
+  await expect(page.getByText('2 / 2')).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(1);
   await button(page, 'この書類を消す').click();
   await expect(page.getByText('「説明書」を消しますか')).toBeVisible();
@@ -186,7 +197,7 @@ test('読むだけで終わらない PDF を開いている間も、画面は動
   await button(page, '戻る').click();
   await expect(button(page, '編集')).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
-  // 描けない書類も、読む画面から消せる
+  // 描けないページのある書類も、読む画面から消せる
   await openManual(page);
   await button(page, 'この書類を消す').click();
   await pressReady(page, '消す');

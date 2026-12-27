@@ -34,6 +34,10 @@ const PART_BYTES = 200_000_000;
 /** 1 つの ZIP に入れる数。ZIP の形では 65,535 まで */
 const PART_FILES = 10_000;
 
+const PRODUCTS_JSON = 'products.json';
+const PRODUCTS_CSV = 'products.csv';
+const LOST_LIST = '入らなかったもの.txt';
+
 /** 保存する 1 つのファイル。暗号化していない */
 export interface SavedFile {
   readonly name: string;
@@ -112,9 +116,9 @@ export function exportProducts(
       const zip = createZip(at);
       if (part === 0) {
         const missing = items.length - readable.length;
-        zip.add('products.json', utf8(toJson(readable, paths, at, missing)));
+        zip.add(PRODUCTS_JSON, utf8(toJson(readable, paths, at, missing)));
         // 先頭の印がないと、文字化けする表計算がある
-        zip.add('products.csv', utf8(`\ufeff${toCsv(readable, paths)}`));
+        zip.add(PRODUCTS_CSV, utf8(`\ufeff${toCsv(readable, paths)}`));
       }
       let bytes = 0;
       const lostBefore = lost.length;
@@ -142,7 +146,7 @@ export function exportProducts(
       const isLast = done >= planned.length;
       if (isLast && lost.length > 0) {
         const list = lost.map(({ path }) => path).join('\r\n');
-        zip.add('入らなかったもの.txt', utf8(`\ufeff${list}\r\n`));
+        zip.add(LOST_LIST, utf8(`\ufeff${list}\r\n`));
       }
       return {
         name: `torisetsu-${dayOf(at)}${isSplit ? `-${String(part)}` : ''}.zip`,
@@ -191,6 +195,8 @@ const utf8 = (text: string): Bytes => new TextEncoder().encode(text);
 
 function plan(items: readonly Planned['item'][]): Planned[] {
   const folders = new Set<string>();
+  // いちばん上に置くファイルと、フォルダの名前を重ねない
+  for (const name of [PRODUCTS_JSON, PRODUCTS_CSV, LOST_LIST]) unused(name, folders);
   return items.flatMap((item) => {
     const { product, includes = () => true } = item;
     const folder = unused(safeName(product.nickname ?? product.name), folders);

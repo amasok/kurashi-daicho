@@ -146,9 +146,11 @@ export const placingText = (problem: LibraryState['placeProblem']): string =>
     ? 'この端末の空きが足りないので、置けない書類があります。空きを増やしてから、選び直してください。'
     : problem === 'file-daily-limit'
       ? '今日は、書類を取り込める回数に達しました。日本時間の朝 9 時を過ぎてから、続けます。'
-      : problem
-        ? '取り込めない書類がありました。しばらくして、また試します。'
-        : '取り込んでいます。';
+      : problem === 'given-up'
+        ? '取り込めない書類があります。選び直すと、もう一度試します。'
+        : problem
+          ? '取り込めない書類がありました。しばらくして、また試します。'
+          : '取り込んでいます。';
 
 /** 書類を開けなかったとき */
 export const openProblemText = (problem: WriteProblem): string =>

@@ -260,6 +260,13 @@ describe('端末に置く', () => {
       await other.idle();
     }
     expect(server.gotChunks).toHaveLength(1);
+    expect(second.state().placeProblem).toBe('given-up');
+    // 後から足された書類は、取りに行く
+    await addPdf(library, pdf(300), '別冊');
+    await flush(library);
+    await second.sync();
+    await other.idle();
+    expect(held(second)).toEqual([false, true]);
   });
 
   it('消した製品の分は守らず、戻すとまた置く。ログアウトすると、選んだことも消える', async () => {
@@ -342,6 +349,30 @@ describe('書き出し', () => {
     expect(files.has('ほしぞら炊飯器/別冊.pdf')).toBe(false);
     expect(text(files.get('入らなかったもの.txt'))).toContain('ほしぞら炊飯器/別冊.pdf');
   });
+
+  it('途中で電波が切れても、つながれば、次の ZIP からまた取りに行く', async () => {
+    const library = await opened();
+    // 分ける大きさは変えられないので、大きいものを足す
+    const bytes = new Uint8Array(29_000_000);
+    bytes.set(pdf());
+    for (const name of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+      await addPdf(library, bytes, name);
+      await flush(library);
+    }
+    // 1 つ目と 2 つ目の ZIP に入るものが、1 つずつ端末にない
+    const [missing, ...rest] = filesOf(library);
+    await device.store.dropFiles({ accountId: 'hanako', vaultId: hanako.vaults[0]?.id ?? '' }, [
+      missing?.id ?? '',
+      rest.at(-1)?.id ?? '',
+    ]);
+    const exporting = library.exportAll();
+    server.offline = true;
+    const first = await exporting.next(signal);
+    server.offline = false;
+    expect(first.result).toBeNull();
+    const { files } = await exportedBy(exporting);
+    expect([...files.keys()]).toContain('ほしぞら炊飯器/9.pdf');
+  }, 60_000);
 
   it('1 つの書類だけを、開かれない形式で書き出す', async () => {
     const library = await opened();

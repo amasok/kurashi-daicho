@@ -405,6 +405,7 @@ it('控えだけが書けなくても、送り終えた分を端末から消し�
     dropFiles: (place, ids) => real.dropFiles(place, ids),
     onDevice: (place) => real.onDevice(place),
     place: (place, id, fileIds) => real.place(place, id, fileIds),
+    renewPlaced: (place, id, fileIds) => real.renewPlaced(place, id, fileIds),
     trimFiles: (limit) => real.trimFiles(limit),
     sweepFiles: (accountId, before) => real.sweepFiles(accountId, before),
     makeRoom: (bytes) => real.makeRoom(bytes),

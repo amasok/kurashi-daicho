@@ -290,6 +290,8 @@ export interface LibraryStore {
    * @returns 置き場所がなければ false
    */
   place(place: VaultPlace, productId: string, fileIds: readonly string[] | null): Promise<boolean>;
+  /** 「端末に置く」を選んだままなら、`fileIds` に替える。選ぶのをやめていれば、何もせず false */
+  renewPlaced(place: VaultPlace, productId: string, fileIds: readonly string[]): Promise<boolean>;
   /**
    * 開いた書類の控えを、合計が `limit` バイトに収まるまで、古く開いた順に消す。
    * これから送るものと、「端末に置く」を選んだ製品のものは、数えず、消さない

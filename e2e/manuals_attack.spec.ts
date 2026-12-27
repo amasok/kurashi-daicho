@@ -1,7 +1,7 @@
 // 端末の控えの DB を、本物の IndexedDB で確かめる。版 3 からの引き継ぎと、「端末に置く」を選んだ分の片付け。
 // アプリの画面は開かず、置き場所のコードだけをブラウザで動かす。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
-import { build } from 'esbuild';
+import { build, type Rolldown } from 'vite';
 import type { LibraryStore } from '../apps/web/src/contexts/library/application/ports.ts';
 
 declare const torisetsu: { libraryStore: () => LibraryStore };
@@ -9,14 +9,20 @@ declare const torisetsu: { libraryStore: () => LibraryStore };
 let code = '';
 
 test.beforeAll(async () => {
-  const { outputFiles } = await build({
-    entryPoints: ['apps/web/src/contexts/library/infrastructure/library-store.ts'],
-    bundle: true,
-    write: false,
-    format: 'iife',
-    globalName: 'torisetsu',
+  const built = await build({
+    configFile: false,
+    logLevel: 'error',
+    build: {
+      write: false,
+      lib: {
+        entry: 'apps/web/src/contexts/library/infrastructure/library-store.ts',
+        formats: ['iife'],
+        name: 'torisetsu',
+      },
+    },
   });
-  code = outputFiles[0]?.text ?? '';
+  const [bundle] = built as Rolldown.RolldownOutput[];
+  code = bundle?.output[0].code ?? '';
 });
 
 /** 同じ origin の、アプリが動かない所を開く */
@@ -118,6 +124,7 @@ test('片付けと空き作りは、「端末に置く」を選んだ分を、�
     roomForSmall: true,
     afterSmall: [['placed', 'unsent'], ['placed']],
     roomForLarge: false,
-    afterLarge: [['placed', 'unsent'], []],
+    // 足りないと分かっているときは、消さない
+    afterLarge: [['placed', 'unsent'], ['placed']],
   });
 });

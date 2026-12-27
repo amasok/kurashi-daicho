@@ -377,7 +377,8 @@ export function createLibrary(ports: LibraryPorts) {
       );
     const files = left.flatMap(({ shown }) => shown.pending?.files.map(({ id }) => id) ?? []);
     // 中身より先に、写真を端末に移す。途中で閉じても、送信待ちだけが残ることはない
-    if (shelf.kept() && !(await filesOf(shelf).moveToDevice(files))) shelf.useMemoryOnly();
+    if (shelf.kept() && !(await filesOf(shelf).moveToDevice(files, { unsent: true })))
+      shelf.useMemoryOnly();
     if ((await place()) === 'done') return;
     shelf.useMemoryOnly();
     await place();
@@ -486,13 +487,11 @@ export function createLibrary(ports: LibraryPorts) {
     placing.running = (async () => {
       do {
         placing.again = false;
-        await fillAll(mine);
+        await fillAll(mine).catch(() => undefined);
       } while ((placing.again as boolean) && now() >= placing.until);
-    })()
-      .catch(() => undefined)
-      .finally(() => {
-        placing.running = null;
-      });
+      // 間を空けると、その間に頼まれた分を落とす
+      placing.running = null;
+    })();
   }
 
   async function fillAll(mine: Opened): Promise<void> {
@@ -508,6 +507,7 @@ export function createLibrary(ports: LibraryPorts) {
         if (!current()) return;
         problem ??= await fillPlaced(shelf, place, {
           store,
+          files: filesOf(shelf),
           fetch: (id, file) => documents.open(id, file),
           failures: placing.failures,
           changed: () => {
@@ -520,7 +520,8 @@ export function createLibrary(ports: LibraryPorts) {
     if (!current()) return;
     await refreshDevice(mine);
     update({ placeProblem: problem });
-    if (!problem) return;
+    // もう取りに行かないものがあっても、後から足された書類は取りに行く
+    if (!problem || problem === 'given-up') return;
     // 空きが足りないときは、選び直すか、つながり直すか、開き直すまで待つ
     if (problem === 'not-kept' || !RETRIED.includes(problem)) {
       placing.until = Infinity;
@@ -817,9 +818,10 @@ export function createLibrary(ports: LibraryPorts) {
 
   /** 書き出すファイルを開く。この端末になければ、取りに行く */
   function fileReader() {
-    let stopped = false;
+    /** もう取りに行かないと決めた ZIP。次の ZIP では、また試す */
+    let stopped: AbortSignal | undefined;
     return async (productId: string, file: ProductFile, signal: AbortSignal) => {
-      for (let tries = 1; !stopped; tries += 1) {
+      for (let tries = 1; stopped !== signal; tries += 1) {
         const found = await documents.open(productId, file);
         if (found.status === 'opened') return found.bytes;
         const { problem } = found;
@@ -839,7 +841,7 @@ export function createLibrary(ports: LibraryPorts) {
           continue;
         }
         if (!EXPORT_STOPS.includes(problem)) return null;
-        stopped = true;
+        stopped = signal;
       }
       return documents.openHeld(productId, file);
     };
@@ -914,10 +916,14 @@ export function createLibrary(ports: LibraryPorts) {
       ports.tabs.announce();
       if (mine !== opened) return null;
       await refreshDevice(mine);
-      if (!chosen) return null;
-      ports.keepStorage();
-      mine.placing.until = 0;
-      mine.placing.failures.clear();
+      if (chosen) {
+        ports.keepStorage();
+        mine.placing.until = 0;
+        mine.placing.failures.clear();
+      } else if (mine.placing.until === Infinity) {
+        // 空いた分に、ほかの製品の書類が入るかもしれない
+        mine.placing.until = 0;
+      }
       fill();
       return null;
     },
