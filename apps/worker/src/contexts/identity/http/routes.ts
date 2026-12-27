@@ -53,6 +53,7 @@ import {
   refuseForToday,
   refuseSession,
   respondToChange,
+  respondToLimitedChange,
   sendAfterResponse,
 } from './env.ts';
 import { readJson } from './json.ts';
@@ -134,7 +135,7 @@ export function identityRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
-    return respondToChange(c, await replaceRecoveryKey(identity, session, body));
+    return respondToLimitedChange(c, await replaceRecoveryKey(identity, session, body));
   });
 
   // 鍵を開いた本人にだけ見せる
@@ -164,14 +165,15 @@ export function identityRoutes() {
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
-    return respondToChange(c, await endOtherSessions(identity, session, body));
+    return respondToLimitedChange(c, await endOtherSessions(identity, session, body));
   });
 
   routes.post('/unlock/challenges', async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
-    return c.json<ChallengeResponse>({ challenge: await issueUnlockChallenge(identity, session) });
+    const challenge = await issueUnlockChallenge(identity, session);
+    return challenge === undefined ? refuseForToday(c) : c.json<ChallengeResponse>({ challenge });
   });
 
   routes.post('/unlock/device', async (c) => {

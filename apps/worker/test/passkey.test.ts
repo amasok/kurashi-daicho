@@ -387,6 +387,8 @@ describe('パスキーで入る', () => {
       await attempt(counting, 0),
       await attempt(counting, 9),
     ]).toEqual([403, 200, 403, 403, 200]);
+    // 1 日に入れる数に達しないように、日を変える
+    server.time += 24 * HOUR;
     // 写した認証器で同時に入っても、同じ回数で通るのは 1 つ
     const both = await Promise.all([attempt(counting, 10), attempt(counting, 10)]);
     expect(both.sort()).toEqual([200, 403]);
@@ -498,6 +500,8 @@ describe('知らせのメール', () => {
     await run(server.time + 3 * HOUR);
     expect([sent.length, await count('notices')]).toEqual([4, 0]);
 
+    // 1 人の 1 日の数に達しているので、日を変える
+    server.time += 24 * HOUR;
     status = 500;
     await addPasskey(browser, account);
     await run(server.time + 7 * 24 * HOUR);

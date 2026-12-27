@@ -6,7 +6,8 @@ const MINUTE = 60_000;
 const LIFETIME = RESET.noticeWithin;
 /** 応答の後の送信と重ならないように、少し待ってから送り直す */
 const RETRY_AFTER = 10 * MINUTE;
-const MAX_RETRIES_AT_ONCE = 10;
+/** 枠がなくて送れないものも数えるので、1 日に送れる数より多くする */
+const MAX_RETRIES_AT_ONCE = 20;
 
 type NoticeDependencies = Pick<
   IdentityDependencies,
@@ -18,12 +19,17 @@ export function newNotice(kind: Notice['kind'], accountId: string, now: number):
 }
 
 /** 知らせを送る。送れなければ DB に残り、resendNotices が送り直す */
-export async function sendNotice(deps: NoticeDependencies, notice: Notice): Promise<void> {
+export async function sendNotice(
+  deps: NoticeDependencies,
+  notice: Notice,
+  { resending = false } = {},
+): Promise<void> {
   const encrypted = notice.email ?? (await deps.accounts.findEmail(notice.accountId));
   const email = encrypted && (await deps.protector.decrypt(encrypted, notice.accountId));
   // 許可リストから外したアドレスには、知らせも送らない
   if (email !== undefined && deps.allowlist.includes(email)) {
-    if (!(await deps.notices.reserveSend(deps.now()))) return;
+    const emailHmac = await deps.protector.lookupHmac(email);
+    if (!(await deps.notices.reserveSend(notice, { emailHmac, resending }, deps.now()))) return;
     await deps.mailer.sendNotice(email, notice);
     return deps.notices.markSent(notice, deps.now());
   }
@@ -37,5 +43,7 @@ export async function resendNotices(
 ): Promise<void> {
   const now = deps.now();
   const unsent = await deps.notices.listUnsent(now - RETRY_AFTER, now, MAX_RETRIES_AT_ONCE);
-  for (const notice of unsent) await sendNotice(deps, notice).catch(reportFailure);
+  for (const notice of unsent) {
+    await sendNotice(deps, notice, { resending: true }).catch(reportFailure);
+  }
 }

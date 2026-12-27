@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -9,7 +9,8 @@ import type { PreparedReset } from '../application/reset.ts';
 import type { RegistrationSession } from '../application/session.ts';
 import { emailTaken, kept, reachable } from './account-conditions.ts';
 import { codeAccepted } from './email-code-store.ts';
-import { keyChange, recordNotice } from './key-change.ts';
+import { keyChange, limitedKeyChange, recordNotice } from './key-change.ts';
+import { keyChangeCount } from './own-writes.ts';
 import type { EndPushes } from './session-store.ts';
 import { noResetPending, resetConfirmable, verifiedByEmail } from './reset-store.ts';
 import {
@@ -34,6 +35,7 @@ export function accountStore(
   d1: D1Database,
   endAgents: EndAgents,
   endPushes: EndPushes,
+  keyChangesPerDay: number,
 ): AccountStore {
   const db = drizzle(d1);
   return {
@@ -263,13 +265,16 @@ export function accountStore(
 
     async replaceRecoveryKey({ version, wrap }, change) {
       const { accountId } = change.session;
-      const { record, recorded } = keyChange(
-        db,
-        change,
-        sql`(SELECT max(version) FROM recovery_keys AS latest WHERE latest.account_id = ${accountId}) = ${version}`,
-      );
-      const [noticed] = await db.batch([
-        record,
+      const { statements, recorded, outcomeOf } = limitedKeyChange(db, change, {
+        when: sql`(SELECT max(version) FROM recovery_keys AS latest WHERE latest.account_id = ${accountId}) = ${version}`,
+        daily: keyChangeCount(
+          db,
+          { kind: 'recovery-key', accountId, now: change.now },
+          keyChangesPerDay,
+        ),
+      });
+      const [decided, noticed] = await db.batch([
+        ...statements,
         db
           .insert(recoveryKeys)
           .select(
@@ -282,11 +287,13 @@ export function accountStore(
             and(
               eq(recoveryKeys.accountId, accountId),
               lte(recoveryKeys.version, version),
+              // もう消した版まで書き直すと、作り直すたびに書く行が増えていく
+              isNotNull(recoveryKeys.wrap),
               recorded,
             ),
           ),
       ]);
-      return noticed.length === 1;
+      return outcomeOf(decided, noticed);
     },
   };
 }

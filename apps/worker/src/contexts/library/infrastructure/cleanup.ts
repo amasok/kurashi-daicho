@@ -38,31 +38,84 @@ export async function deleteExpiredWrites(d1: D1Database, now: number): Promise<
   ]);
 }
 
-/** 消してから 30 日たった製品を、完全に消す */
-export async function purgeDeletedProducts(d1: D1Database, now: number): Promise<void> {
+/** まとめて消せないときに、分けて試す組の数 */
+const MAX_GROUPS = 10;
+
+/** 使用量と製品の数を数える単位 */
+interface Group {
+  readonly vaultId: string;
+  readonly createdBy: string;
+}
+
+/**
+ * 消してから 30 日たった製品を、完全に消す。
+ *
+ * まとめて消せなければ、保管庫と入れた人の組に分けて消す。使用量がずれているなどで消せない組があっても、
+ * ほかの組は進める。
+ * @param reportFailure 1 組ずつの失敗
+ */
+export async function purgeDeletedProducts(
+  d1: D1Database,
+  now: number,
+  reportFailure: () => void,
+): Promise<void> {
+  try {
+    await purge(d1, now, { products: MAX_PURGES, files: MAX_PURGED_FILES });
+    return;
+  } catch {
+    // どの組が消せないのかは、1 つずつ試さないと分からない
+  }
+  const groups = await drizzle(d1)
+    .selectDistinct({ vaultId: products.vaultId, createdBy: products.createdBy })
+    .from(products)
+    .where(due(now))
+    // 消せない組が多くても、毎日同じものだけを試さない
+    .orderBy(sql`random()`)
+    .limit(MAX_GROUPS);
+  const share = (most: number) => Math.floor(most / groups.length);
+  for (const group of groups) {
+    try {
+      await purge(d1, now, { products: share(MAX_PURGES), files: share(MAX_PURGED_FILES) }, group);
+    } catch {
+      reportFailure();
+    }
+  }
+}
+
+const due = (now: number) => sql`deleted_at <= ${now - DELETED_LIFETIME} AND record IS NOT NULL`;
+
+async function purge(
+  d1: D1Database,
+  now: number,
+  most: { readonly products: number; readonly files: number },
+  only?: Group,
+): Promise<void> {
   const db = drizzle(d1);
-  const oldest = sql`SELECT * FROM products WHERE deleted_at <= ${now - DELETED_LIFETIME} AND record IS NOT NULL ORDER BY deleted_at, vault_id, id LIMIT ${MAX_PURGES}`;
-  // ファイルも 1 つにつき 1 行書くので、合わせて MAX_PURGED_FILES まで。1 つ目は、数によらず消す
+  const chosen = only
+    ? sql`AND vault_id = ${only.vaultId} AND created_by = ${only.createdBy}`
+    : sql``;
+  const oldest = sql`SELECT * FROM products WHERE ${due(now)} ${chosen} ORDER BY deleted_at, vault_id, id LIMIT ${most.products}`;
+  // ファイルも 1 つにつき 1 行書くので、合わせて most.files まで。1 つ目は、数によらず消す
   const counted = sql`SELECT oldest.*, row_number() OVER by_age AS place, sum((SELECT count(*) FROM files WHERE vault_id = oldest.vault_id AND product_id = oldest.id)) OVER by_age AS files FROM (${oldest}) AS oldest WINDOW by_age AS (ORDER BY deleted_at, vault_id, id)`;
-  const due = sql`SELECT vault_id, id, created_by, ${byteLength(sql`record`)} AS bytes, row_number() OVER (PARTITION BY vault_id ORDER BY change) AS position FROM (${counted}) WHERE place = 1 OR files <= ${MAX_PURGED_FILES}`;
+  const purged = sql`SELECT vault_id, id, created_by, ${byteLength(sql`record`)} AS bytes, row_number() OVER (PARTITION BY vault_id ORDER BY change) AS position FROM (${counted}) WHERE place = 1 OR files <= ${most.files}`;
   await db.batch([
     db
       .update(storageUsage)
       .set({ recordBytes: sql`${storageUsage.recordBytes} - gone.bytes` })
       .from(
-        sql`(WITH due AS MATERIALIZED (${due}) SELECT scope, sum(bytes) AS bytes FROM (SELECT created_by AS scope, bytes FROM due UNION ALL SELECT ${ALL}, bytes FROM due) GROUP BY scope) AS gone`,
+        sql`(WITH due AS MATERIALIZED (${purged}) SELECT scope, sum(bytes) AS bytes FROM (SELECT created_by AS scope, bytes FROM due UNION ALL SELECT ${ALL}, bytes FROM due) GROUP BY scope) AS gone`,
       )
       .where(sql`${storageUsage.scope} = gone.scope`),
     db
       .update(productCounts)
       .set({ products: sql`${productCounts.products} - gone.products` })
-      .from(sql`(SELECT vault_id, count(*) AS products FROM (${due}) GROUP BY vault_id) AS gone`)
+      .from(sql`(SELECT vault_id, count(*) AS products FROM (${purged}) GROUP BY vault_id) AS gone`)
       .where(sql`${productCounts.vaultId} = gone.vault_id`),
     db
       .update(files)
       .set({ state: 'deleting', deleteAt: null })
       .where(
-        sql`(${files.vaultId}, ${files.productId}) IN (SELECT vault_id, id FROM (${due})) AND ${files.state} <> 'deleting'`,
+        sql`(${files.vaultId}, ${files.productId}) IN (SELECT vault_id, id FROM (${purged})) AND ${files.state} <> 'deleting'`,
       ),
     db
       .update(products)
@@ -73,7 +126,7 @@ export async function purgeDeletedProducts(d1: D1Database, now: number): Promise
         change: sql`due.latest + due.position`,
       })
       .from(
-        sql`(SELECT found.*, (SELECT max(change) FROM products WHERE vault_id = found.vault_id) AS latest FROM (${due}) AS found) AS due`,
+        sql`(SELECT found.*, (SELECT max(change) FROM products WHERE vault_id = found.vault_id) AS latest FROM (${purged}) AS found) AS due`,
       )
       .where(sql`${products.vaultId} = due.vault_id AND ${products.id} = due.id`),
   ]);

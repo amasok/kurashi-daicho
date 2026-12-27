@@ -1,5 +1,11 @@
 import { newNotice } from './notice.ts';
-import type { IdentityDependencies, KeyChange, Notice, NoticeKind } from './ports.ts';
+import type {
+  IdentityDependencies,
+  KeyChange,
+  LimitedOutcome,
+  Notice,
+  NoticeKind,
+} from './ports.ts';
 import type { OpenSession } from './session.ts';
 import { hashOf } from './unlock.ts';
 
@@ -25,6 +31,25 @@ export async function changeKeys(
   return (await apply({ session, authKeyHash, notice, now: at })) ? notice : undefined;
 }
 
+/** 上限のある変更で、変えなかったとき */
+export type NotChanged = Exclude<LimitedOutcome, 'changed'>;
+
+/** `changeKeys` と同じで、1 日の回数に上限がある。変えられたら知らせを、変えなければ理由を返す */
+async function changeKeysWithinLimit(
+  deps: Pick<IdentityDependencies, 'now'>,
+  session: OpenSession,
+  input: Proof,
+  kind: NoticeKind,
+  apply: (change: KeyChange) => Promise<LimitedOutcome>,
+): Promise<Notice | NotChanged> {
+  let outcome: LimitedOutcome = 'refused';
+  const notice = await changeKeys(deps, session, input, kind, async (change) => {
+    outcome = await apply(change);
+    return outcome === 'changed';
+  });
+  return notice ?? outcome;
+}
+
 export function removePasskey(
   deps: Pick<IdentityDependencies, 'passkeys' | 'now'>,
   session: OpenSession,
@@ -40,9 +65,9 @@ export function replaceRecoveryKey(
   deps: Pick<IdentityDependencies, 'accounts' | 'now'>,
   session: OpenSession,
   input: Proof & { version: number; wrap: string },
-): Promise<Notice | undefined> {
+): Promise<Notice | NotChanged> {
   const { version, wrap } = input;
-  return changeKeys(deps, session, input, 'recovery-key-replaced', (change) =>
+  return changeKeysWithinLimit(deps, session, input, 'recovery-key-replaced', (change) =>
     deps.accounts.replaceRecoveryKey({ version, wrap }, change),
   );
 }
@@ -81,8 +106,8 @@ export function endOtherSessions(
   deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
   session: OpenSession,
   input: Proof,
-): Promise<Notice | undefined> {
-  return changeKeys(deps, session, input, 'other-sessions-ended', (change) =>
+): Promise<Notice | NotChanged> {
+  return changeKeysWithinLimit(deps, session, input, 'other-sessions-ended', (change) =>
     deps.sessions.endOthers(change),
   );
 }

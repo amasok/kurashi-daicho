@@ -26,6 +26,7 @@ export type ReplacementResult =
 /** 替える前に、サーバーが断ったときの答え。1 度目に返り、版も同じなら、替わっていない */
 const REFUSED: readonly ApiErrorCode[] = [
   'too-many-requests',
+  'daily-limit',
   'unauthenticated',
   'forbidden',
   'proof-rejected',

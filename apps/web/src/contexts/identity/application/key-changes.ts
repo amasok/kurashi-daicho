@@ -212,6 +212,7 @@ export function createKeyChanges(host: KeyChangesHost) {
         switch (sent.problem) {
           case 'unreachable':
           case 'too-many-requests':
+          case 'daily-limit':
           case 'trouble':
             return { view: { screen: 'new-recovery-key-check' }, problem: sent.problem };
           default:

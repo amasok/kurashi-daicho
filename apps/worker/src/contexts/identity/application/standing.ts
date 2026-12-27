@@ -62,10 +62,14 @@ export async function openableAccounts(
 
 /** 鍵を開く相手を替える。替えられなければ undefined を返す */
 export async function selectAccount(
-  { sessions, now }: Pick<IdentityDependencies, 'sessions' | 'now'>,
+  { ownWrites, sessions, now }: Pick<IdentityDependencies, 'ownWrites' | 'sessions' | 'now'>,
   session: KeyPendingSession,
   accountId: string,
 ): Promise<KeyPendingSession | undefined> {
+  if (session.verifiedBy !== 'email-code') return undefined;
+  // もう選んでいるなら、書かない
+  if (accountId === session.accountId) return session;
+  if (!(await ownWrites.reservePending(session, 'select-account', now()))) return undefined;
   const selected = await sessions.selectAccount(session, accountId, now());
   return selected ? { ...session, accountId } : undefined;
 }

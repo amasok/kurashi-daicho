@@ -223,3 +223,7 @@ export function removeSubscriptions(
     .delete(pushSubscriptions)
     .where(sql`${pushSubscriptions.deviceId} IN (${deviceIds}) AND ${when}`);
 }
+
+/** ほかのコンテキストの文に入れる、`removeSubscriptions` で消すものがあるかの条件 */
+export const subscribed = (deviceIds: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${pushSubscriptions} WHERE ${pushSubscriptions.deviceId} IN (${deviceIds}))`;

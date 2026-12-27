@@ -1,5 +1,5 @@
 import type { SQL } from 'drizzle-orm';
-import { stopAllAgents } from '../../contexts/agent/infrastructure/token-store.ts';
+import { agentsConnected, stopAllAgents } from '../../contexts/agent/infrastructure/token-store.ts';
 import type { IdentityDependencies } from '../../contexts/identity/application/ports.ts';
 import { accountStore, deviceStore } from '../../contexts/identity/infrastructure/account-store.ts';
 import { anonymousWrites } from '../../contexts/identity/infrastructure/anonymous-writes.ts';
@@ -8,6 +8,7 @@ import { emailProtector } from '../../contexts/identity/infrastructure/email-pro
 import { keyPairStore } from '../../contexts/identity/infrastructure/key-pairs.ts';
 import { localMailer, resendMailer } from '../../contexts/identity/infrastructure/mailer.ts';
 import { noticeStore } from '../../contexts/identity/infrastructure/notice-store.ts';
+import { ownWrites } from '../../contexts/identity/infrastructure/own-writes.ts';
 import { passkeyStore } from '../../contexts/identity/infrastructure/passkey-store.ts';
 import { passkeyVerifier } from '../../contexts/identity/infrastructure/passkey-verifier.ts';
 import { resetStore } from '../../contexts/identity/infrastructure/reset-store.ts';
@@ -15,13 +16,17 @@ import {
   challengeStore,
   sessionStore,
 } from '../../contexts/identity/infrastructure/session-store.ts';
-import { removeSubscriptions } from '../../contexts/reminder/infrastructure/reminder-store.ts';
+import {
+  removeSubscriptions,
+  subscribed,
+} from '../../contexts/reminder/infrastructure/reminder-store.ts';
 import { removeAgentWraps } from '../../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
   readEmailLimits,
+  readKeyChangeLimit,
   readPasskeySettings,
 } from '../settings.ts';
 
@@ -29,6 +34,7 @@ import {
 export function identityDependencies(env: Env, now: () => number): IdentityDependencies {
   const { DB, APP_ENV, RESEND_API_KEY, EMAIL_SENDER } = env;
   const limits = readEmailLimits(env);
+  const keyChangesPerDay = readKeyChangeLimit(env);
   const endAgents = (accountId: string, at: number, when: SQL) =>
     stopAllAgents(DB, removeAgentWraps, accountId, at, when);
   const endPushes = (deviceIds: SQL, when: SQL) => removeSubscriptions(DB, deviceIds, when);
@@ -41,9 +47,13 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
         : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
     anonymousWrites: anonymousWrites(DB, readAnonymousWriteLimits(env)),
     emailCodes: emailCodeStore(DB, limits),
-    accounts: accountStore(DB, endAgents, endPushes),
+    ownWrites: ownWrites(DB, keyChangesPerDay),
+    accounts: accountStore(DB, endAgents, endPushes, keyChangesPerDay),
     devices: deviceStore(DB, endPushes),
-    sessions: sessionStore(DB, endAgents, endPushes),
+    sessions: sessionStore(DB, endAgents, endPushes, {
+      agents: agentsConnected,
+      pushes: subscribed,
+    }),
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),
