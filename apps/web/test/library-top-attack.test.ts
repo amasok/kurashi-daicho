@@ -173,6 +173,10 @@ describe('画面で選んだもの', () => {
     const library = await device.open(hanako);
     expect(shownVaultOf(library.state())).toBeNull();
     const [personal] = hanako.vaults;
+    // 1 つしかなければ、その保管庫を選んであっても絞らない
+    library.prefer({ shownVault: personal?.id ?? null });
+    expect(shownVaultOf(library.state())).toBeNull();
+    library.prefer({ shownVault: household.id });
     await library.edit().save(input(), undefined, personal?.id);
     expect(library.state()).toMatchObject({ shownVault: null, lastVault: personal?.id });
   });
