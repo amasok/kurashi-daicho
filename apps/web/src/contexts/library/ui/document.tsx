@@ -1,16 +1,21 @@
 import { documentsInUse, type ProductDocument } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { isDeleted, type ProductEntry } from '../application/state.ts';
-import { Confirm } from './confirm.tsx';
+import { Confirm, Question } from './confirm.tsx';
+import { saveFile } from './export.tsx';
 import { Jpeg } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, openProblemText, problemText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, useShown } from './parts.tsx';
+import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
 import { useFile } from './use-file.ts';
 
-type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable' | 'delivery'> & {
+type Props = Pick<
+  ScreenProps,
+  'library' | 'state' | 'navigation' | 'writable' | 'delivery' | 'PdfView'
+> & {
   entry: ProductEntry | null;
   documentId: string;
 };
@@ -57,6 +62,7 @@ function Viewer({
   delivery,
   entry: { id, product, locked },
   document,
+  PdfView,
   onBack,
   onRemoved,
 }: Props & {
@@ -65,16 +71,37 @@ function Viewer({
   onBack: () => void;
   onRemoved: () => void;
 }) {
+  const shown = useShown();
+  const removal = {
+    question: `「${document.name}」を消しますか。送り終わっていれば、30 日の間は、設定の「消したもの」から戻せます。`,
+    answer: '消す',
+    disabled: !writable || locked !== null,
+    problemText,
+    action: async () => {
+      const problem = await library.removeDocument(id, document.id);
+      if (!problem) onRemoved();
+      return problem;
+    },
+  };
   const [index, setIndex] = useState(0);
   const [large, setLarge] = useState(false);
+  const [panel, setPanel] = useState<'export' | 'remove' | null>(null);
   const { files } = document;
   // 見ている間に、ほかの端末で変わることがある
   const at = Math.min(index, files.length - 1);
   const file = files[at];
+  const isPdf = file?.type === 'pdf';
+  const unit = files.some(({ type }) => type === 'pdf') ? 'ファイル' : 'ページ';
   const move = (next: number) => {
     if (next < 0 || next >= files.length) return;
     setIndex(next);
     setLarge(false);
+  };
+  const close = () => {
+    setPanel(null);
+  };
+  const toggle = (next: typeof panel) => () => {
+    setPanel(panel === next ? null : next);
   };
   return (
     <>
@@ -86,18 +113,63 @@ function Viewer({
         }
         onBack={onBack}
       >
+        {!isPdf && (
+          <button
+            type="button"
+            className="bar-action"
+            aria-pressed={large}
+            onClick={() => {
+              setLarge(!large);
+            }}
+          >
+            拡大
+          </button>
+        )}
         <button
           type="button"
-          className="bar-action"
-          aria-pressed={large}
-          onClick={() => {
-            setLarge(!large);
-          }}
+          aria-label="ファイルに書き出す"
+          aria-expanded={panel === 'export'}
+          onClick={toggle('export')}
         >
-          拡大
+          <Icon name="download" size={24} />
         </button>
+        {isPdf && (
+          <button
+            type="button"
+            className="bar-action"
+            aria-label="この書類を消す"
+            aria-expanded={panel === 'remove'}
+            onClick={toggle('remove')}
+          >
+            消す
+          </button>
+        )}
       </BackBar>
-      <main className="viewer">
+      {panel && (
+        <div className="column viewer-actions">
+          {panel === 'export' ? (
+            <Question
+              key="export"
+              question="暗号化を外して、ファイルに保存しますか。アプリの守りの外に出るので、人に見られない場所に置いてください。"
+              answer="書き出す"
+              disabled={false}
+              problemText={openProblemText}
+              onClose={close}
+              action={async () => {
+                const saved = await library.exportDocument(id, document.id);
+                if (typeof saved === 'string') return saved;
+                if (!shown()) return null;
+                saveFile(saved);
+                close();
+                return null;
+              }}
+            />
+          ) : (
+            <Question key="remove" {...removal} onClose={close} />
+          )}
+        </div>
+      )}
+      <main className={isPdf ? 'viewer pdf-document' : 'viewer'}>
         {file && (
           <Page
             key={file.id}
@@ -106,46 +178,40 @@ function Viewer({
             file={file}
             delivery={delivery}
             large={large}
-            label={`${document.name} ${String(at + 1)} ページ目`}
+            label={isPdf ? document.name : `${document.name} ${String(at + 1)} ページ目`}
+            PdfView={PdfView}
           />
         )}
-        <div className="pager">
-          <button
-            type="button"
-            aria-disabled={at === 0}
-            onClick={() => {
-              move(at - 1);
-            }}
-          >
-            前のページ
-          </button>
-          <span role="status">
-            {at + 1} / {files.length}
-          </span>
-          <button
-            type="button"
-            aria-disabled={at === files.length - 1}
-            onClick={() => {
-              move(at + 1);
-            }}
-          >
-            次のページ
-          </button>
-        </div>
-        <div className="column viewer-actions">
-          <Confirm
-            label="この書類を消す"
-            question={`「${document.name}」を消しますか。送り終わっていれば、30 日の間は、設定の「消したもの」から戻せます。`}
-            answer="消す"
-            disabled={!writable || locked !== null}
-            problemText={problemText}
-            action={async () => {
-              const problem = await library.removeDocument(id, document.id);
-              if (!problem) onRemoved();
-              return problem;
-            }}
-          />
-        </div>
+        {(!isPdf || files.length > 1) && (
+          <div className="pager">
+            <button
+              type="button"
+              aria-disabled={at === 0}
+              onClick={() => {
+                move(at - 1);
+              }}
+            >
+              前の{unit}
+            </button>
+            <span role="status">
+              {at + 1} / {files.length}
+            </span>
+            <button
+              type="button"
+              aria-disabled={at === files.length - 1}
+              onClick={() => {
+                move(at + 1);
+              }}
+            >
+              次の{unit}
+            </button>
+          </div>
+        )}
+        {!isPdf && (
+          <div className="column viewer-actions">
+            <Confirm label="この書類を消す" {...removal} />
+          </div>
+        )}
       </main>
     </>
   );
@@ -158,7 +224,8 @@ function Page({
   delivery,
   large,
   label,
-}: Pick<ScreenProps, 'library' | 'delivery'> & {
+  PdfView,
+}: Pick<ScreenProps, 'library' | 'delivery' | 'PdfView'> & {
   id: string;
   file: ProductDocument['files'][number];
   large: boolean;
@@ -166,7 +233,10 @@ function Page({
 }) {
   const [tries, setTries] = useState(0);
   const [broken, setBroken] = useState(false);
-  const readable = file.type === 'jpeg';
+  const opened = useFile(library, id, file, `${delivery} ${String(tries)}`);
+  if (opened?.status === 'opened' && file.type === 'pdf') {
+    return <PdfView bytes={opened.bytes} title={label} />;
+  }
   return (
     // 拡大したら、キーボードでも中を動かせるようにする
     <div
@@ -174,56 +244,31 @@ function Page({
       data-large={large}
       {...(large && { role: 'region', 'aria-label': '拡大した写真', tabIndex: 0 })}
     >
-      {!readable ? (
-        <p className="note">この書類は、アプリを新しくすると開けます。</p>
-      ) : broken ? (
+      {broken ? (
         <p className="note">{openProblemText('broken-file')}</p>
-      ) : (
-        <Opened
-          library={library}
-          id={id}
-          file={file}
-          label={label}
-          trigger={`${delivery} ${String(tries)}`}
-          onRetry={() => {
-            setTries(tries + 1);
-          }}
+      ) : opened?.status === 'opened' ? (
+        <Jpeg
+          bytes={opened.bytes}
+          alt={label}
           onBroken={() => {
             setBroken(true);
           }}
         />
-      )}
-    </div>
-  );
-}
-
-function Opened({
-  library,
-  id,
-  file,
-  label,
-  trigger,
-  onRetry,
-  onBroken,
-}: Pick<ScreenProps, 'library'> & {
-  id: string;
-  file: ProductDocument['files'][number];
-  label: string;
-  trigger: string;
-  onRetry: () => void;
-  onBroken: () => void;
-}) {
-  const opened = useFile(library, id, file, trigger);
-  if (opened?.status === 'opened') {
-    return <Jpeg bytes={opened.bytes} alt={label} onBroken={onBroken} />;
-  }
-  return (
-    <div role="status" className="note stack">
-      <p>{opened ? openProblemText(opened.problem) : '開いています。'}</p>
-      {opened && (
-        <button type="button" className="button" onClick={onRetry}>
-          もう一度開く
-        </button>
+      ) : (
+        <div role="status" className="note stack">
+          <p>{opened ? openProblemText(opened.problem) : '開いています。'}</p>
+          {opened && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setTries(tries + 1);
+              }}
+            >
+              もう一度開く
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

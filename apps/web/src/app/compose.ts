@@ -8,16 +8,30 @@ import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
 import { createIdentity, type Identity } from '../contexts/identity/index.ts';
-import { createLibrary, type Library } from '../contexts/library/index.ts';
+import {
+  createLibrary,
+  type Library,
+  type PdfPort,
+  PdfRefused,
+} from '../contexts/library/index.ts';
 import { libraryApi, libraryError } from '../contexts/library/infrastructure/library-api.ts';
 import { libraryStore } from '../contexts/library/infrastructure/library-store.ts';
 import { createPhotos } from '../contexts/library/infrastructure/photos.ts';
 import { libraryTabs } from '../contexts/library/infrastructure/tabs.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
 import { followIdentity } from './follow-identity.ts';
+import { countPdfPages, PdfError } from './pdf/pdf-room.ts';
 
 const WAKE_INTERVAL = 60_000;
 const IDLE_CHECK_INTERVAL = 10 * 60_000;
+
+/** PDF の中は、鍵のない部屋で読む */
+const pdf: PdfPort = {
+  countPages: (bytes, signal) =>
+    countPdfPages(bytes, signal).catch((error: unknown) => {
+      throw error instanceof PdfError ? new PdfRefused(error.problem) : error;
+    }),
+};
 
 /** ポートに実装をつなぐ */
 export function startApp(): { identity: Identity; library: Library; agents: Agents } {
@@ -47,6 +61,7 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
     store,
     photos: createPhotos(),
+    pdf,
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
     keepStorage,

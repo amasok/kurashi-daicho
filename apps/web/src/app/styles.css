@@ -1570,8 +1570,26 @@ footer.version {
   padding: 8px 20px;
 }
 
-.bar-action[aria-pressed='true'] {
+.bar-action[aria-pressed='true'],
+.back-bar [aria-expanded='true'] {
   background: var(--marker);
+}
+
+/* PDF を読む画面。下のボタンがいつも見えるように、画面の高さに収めて、中だけを動かす */
+.home:has(.pdf-document) {
+  flex: none;
+  height: 100dvh;
+}
+
+.home:has(.pdf-document) :is(.home-content, .panes, .detail-pane),
+.pdf-document,
+.pdf-document .pdf-view {
+  min-height: 0;
+}
+
+.pdf-document .pdf-view {
+  flex: 1;
+  height: auto;
 }
 
 /* 新しい版の知らせ */
@@ -1701,6 +1719,10 @@ footer.version {
   .panes {
     display: grid;
     grid-template-columns: 420px minmax(0, 1fr);
+  }
+
+  .panes:has(.pdf-document) {
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .list-pane {

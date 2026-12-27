@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { type BrowserContext, expect, type Page } from '@playwright/test';
+import { unzip } from '../../apps/web/test/support/zip.ts';
 import { enterByEmail, unlockWithRecoveryKey } from './identity.ts';
 
 export const PRODUCTS = '**/api/library/vaults/*/products**';
@@ -63,6 +65,32 @@ export async function secondDevice(
   await unlockWithRecoveryKey(page, key);
   return page;
 }
+
+/** 押すと始まる保存の、名前と中身 */
+export async function downloaded(
+  page: Page,
+  press: () => Promise<void>,
+): Promise<{ name: string; bytes: Buffer<ArrayBuffer> }> {
+  const download = page.waitForEvent('download');
+  await press();
+  const saved = await download;
+  return { name: saved.suggestedFilename(), bytes: await readFile(await saved.path()) };
+}
+
+/** 書き出した ZIP の中の、ファイルの名前と中身 */
+export async function exportedFiles(page: Page): Promise<Map<string, Buffer>> {
+  const { bytes } = await downloaded(page, () => pressExport(page));
+  await expect(page.getByText('件を書き出しました')).toBeVisible();
+  return new Map([...unzip(bytes)].map(([name, content]) => [name, Buffer.from(content)]));
+}
+
+const pressExport = async (page: Page) => {
+  await button(page, 'ファイルに書き出す').click();
+};
+
+/** 書き出した ZIP の中の、products.json */
+export const exportedJson = async (page: Page): Promise<string> =>
+  (await exportedFiles(page)).get('products.json')?.toString('utf8') ?? '';
 
 /** 端末の控えに置いてあるもの。バイト列は、文字として読む */
 export function heldOnDevice(page: Page): Promise<{

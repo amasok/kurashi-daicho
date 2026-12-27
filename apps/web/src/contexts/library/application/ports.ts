@@ -1,4 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
+import type { PdfPort } from './pdf.ts';
 import type { PhotoPort } from './photo.ts';
 
 export type LibraryErrorCode =
@@ -281,15 +282,35 @@ export interface LibraryStore {
   /** 控えを開いた。古く開いた順に消すときの、日時を新しくする */
   touchFile(place: VaultPlace, fileId: string, openedAt: number): Promise<void>;
   dropFiles(place: VaultPlace, fileIds: readonly string[]): Promise<void>;
-  /** 開いた書類の控えを、合計が `limit` バイトに収まるまで、古く開いた順に消す。これから送るものは消さない */
+  /** この端末にあるファイルと、「端末に置く」を選んだ製品 */
+  onDevice(place: VaultPlace): Promise<OnDevice>;
+  /**
+   * 「端末に置く」を選ぶ。`fileIds` は、勝手に消さない
+   * @param fileIds その製品が使っているファイル。null なら、選ぶのをやめる
+   * @returns 置き場所がなければ false
+   */
+  place(place: VaultPlace, productId: string, fileIds: readonly string[] | null): Promise<boolean>;
+  /** 「端末に置く」を選んだままなら、`fileIds` に替える。選ぶのをやめていれば、何もせず false */
+  renewPlaced(place: VaultPlace, productId: string, fileIds: readonly string[]): Promise<boolean>;
+  /**
+   * 開いた書類の控えを、合計が `limit` バイトに収まるまで、古く開いた順に消す。
+   * これから送るものと、「端末に置く」を選んだ製品のものは、数えず、消さない
+   */
   trimFiles(limit: number): Promise<void>;
   /** `before` より前に作りかけて、送信待ちに入らなかったファイルを消す */
   sweepFiles(accountId: string, before: number): Promise<void>;
   /**
-   * 空きを確かめる。足りなければ、開いた書類の控えを古い順に消す
+   * 空きを確かめる。足りなければ、選んでいない書類の控えを古い順に消す
    * @returns 足りると分かったか、確かめられなければ true
    */
   makeRoom(bytes: number): Promise<boolean>;
+}
+
+export interface OnDevice {
+  /** 「端末に置く」を選んだ製品の ID ごとの、消さないファイルの ID */
+  readonly placed: ReadonlyMap<string, readonly string[]>;
+  /** ファイルの ID ごとの、置いてある断片の大きさの合計 (暗号文) */
+  readonly files: ReadonlyMap<string, number>;
 }
 
 /** 端末の中の、1 つの保管庫の置き場所 */
@@ -302,6 +323,7 @@ export interface LibraryPorts {
   readonly api: LibraryApi;
   readonly store: LibraryStore;
   readonly photos: PhotoPort;
+  readonly pdf: PdfPort;
   /**
    * この端末に鍵を置いているアカウント。渡した先が終わるまで、変わらない。
    * null は、だれが戻ってくるかが分からないので、控えを消してはいけない
@@ -311,6 +333,8 @@ export interface LibraryPorts {
   ) => Promise<T>;
   /** 送るのは、同じ端末の中で 1 つのタブだけにする */
   readonly sendAlone: (work: () => Promise<void>) => Promise<void>;
+  /** 選んだ製品の書類を取りに行くのも、1 つのタブだけにする */
+  readonly placeAlone: (work: () => Promise<void>) => Promise<void>;
   /** 端末に置いたものを変えたことを、ほかのタブに知らせる */
   readonly tabs: {
     announce(): void;

@@ -353,6 +353,21 @@ export const endless = (): Buffer =>
     ],
   });
 
+/** 1 ページ目は描けて、2 ページ目を読むのに何分もかかるもの */
+export const endlessLater = (): Buffer =>
+  pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 6 0 R /Resources << /XObject << /X 7 0 R >> >> >>',
+    ['', '1 0 0 rg 0 0 100 100 re f'],
+    ['', '/X Do '.repeat(10_000)],
+    [
+      '/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Filter /FlateDecode',
+      deflateSync(Buffer.alloc(20_000_000, ' ')),
+    ],
+  ]);
+
 /** 途中から壊れていて、ページを 1 つも読めないもの */
 export const broken = (): Buffer =>
   Buffer.from(`%PDF-1.7\n${'\u00ff\u0000<<[('.repeat(1000)}`, 'latin1');

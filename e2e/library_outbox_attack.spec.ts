@@ -1,5 +1,4 @@
 // 送信待ちを、本物の IndexedDB と画面で壊しにいく。製品は架空のもの
-import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 import {
   enterByEmail,
@@ -13,6 +12,7 @@ import {
   add,
   button,
   enter,
+  exportedJson,
   fill,
   heldOnDevice,
   pressReady,
@@ -181,9 +181,7 @@ test('HTML や長い文字列は、文字のまま出して書き出し、横に
   await page.goto('/');
   await tab(page, '設定').click();
   await pressReady(page, 'ログアウト');
-  const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'ファイルに書き出す' }).click();
-  const file = JSON.parse(await readFile(await (await download).path(), 'utf8')) as {
+  const file = JSON.parse(await exportedJson(page)) as {
     products: { name: string; maker: string }[];
   };
   expect(file.products).toMatchObject([{ name: long, maker: hostile }]);
@@ -292,9 +290,7 @@ test('書き出した後に別のタブで直した分を、黙って消さな�
   await edit(page, { 型番: 'RC-55K' });
   await tab(page, '設定').click();
   await pressReady(page, 'ログアウト');
-  const download = page.waitForEvent('download');
-  await button(page, 'ファイルに書き出す').click();
-  expect(await readFile(await (await download).path(), 'utf8')).toContain('RC-55K');
+  expect(await exportedJson(page)).toContain('RC-55K');
   await expect(button(page, '書き出したので、ログアウト')).toBeVisible();
 
   const second = await page.context().newPage();

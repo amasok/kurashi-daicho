@@ -80,15 +80,29 @@ export async function openPdf(bytes: Uint8Array, signal?: AbortSignal): Promise<
   }
 }
 
+/** 試しに描く絵の横の画素数。描けるかを見るだけなので、小さくてよい */
+const TRIAL_WIDTH = 100;
+
 /**
- * PDF かどうかと、ページ数を確かめる。入れるときに使う。
+ * 1 ページ目を描けることを確かめ、ページ数を得る。入れるときに使う。
  *
  * @throws {PdfError}
  */
 export async function countPdfPages(bytes: Uint8Array, signal?: AbortSignal): Promise<number> {
   const pdf = await openPdf(bytes, signal);
-  pdf.close();
-  return pdf.pages;
+  const close = () => {
+    pdf.close();
+  };
+  signal?.addEventListener('abort', close);
+  try {
+    signal?.throwIfAborted();
+    const { image } = await pdf.draw(1, TRIAL_WIDTH, signal);
+    image.close();
+    return pdf.pages;
+  } finally {
+    signal?.removeEventListener('abort', close);
+    close();
+  }
 }
 
 const refuse = (answer: RoomAnswer) =>

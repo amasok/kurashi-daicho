@@ -1,10 +1,26 @@
-import { type DocumentType, documentsInUse, pictureOf } from '@torisetsu/domain/library';
+import {
+  type DocumentType,
+  documentsInUse,
+  pictureOf,
+  type ProductDocument,
+} from '@torisetsu/domain/library';
+import { useId } from 'react';
 import type { Library } from '../application/library.ts';
+import { isOnDevice } from '../application/placing.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { Jpeg, ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { bytesText, type Delivery, pagesOf, PICTURE_NAME, progressText } from './messages.ts';
+import {
+  bytesText,
+  type Delivery,
+  filesText,
+  pagesOf,
+  PICTURE_NAME,
+  placingText,
+  progressText,
+} from './messages.ts';
 import { documentPath, newDocumentPath, picturePath } from './navigation.ts';
+import { ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { useFile } from './use-file.ts';
 
@@ -51,41 +67,56 @@ function FullPicture({
 
 /** 製品の画面に出す、書類の一覧 */
 export function Documents({
+  library,
   state,
+  online,
   navigation: { Link },
   entry,
   disabled,
   asking,
-}: Pick<ScreenProps, 'state' | 'navigation'> & {
+}: Pick<ScreenProps, 'library' | 'state' | 'online' | 'navigation'> & {
   entry: ProductEntry;
   disabled: boolean;
-  /** 説明書がなければ、撮ってもらう */
+  /** 説明書がなければ、足してもらう */
   asking: boolean;
 }) {
   const { id, product, unsentFiles } = entry;
   const documents = documentsInUse(product);
-  const manual = documents.find(({ type }) => type === 'manual');
   const picture = pictureOf(product);
-  const rest = documents.filter((document) => document !== manual);
   const progress = state.progress?.id === id ? state.progress : null;
-  const waits = ({ files }: { files: readonly { id: string }[] }) =>
-    files.some((file) => unsentFiles.includes(file.id));
+  const waits = ({ files }: ProductDocument) => files.some((file) => unsentFiles.includes(file.id));
+  const isHere = ({ files }: ProductDocument) =>
+    files.every((file) => isOnDevice(state.device, file));
+  /** つながっていないので、いまは開けない。端末に置けないときは、開いてみるまで分からない */
+  const isAway = (document: ProductDocument) => !online && state.kept && !isHere(document);
+  const manual = documents.find(({ type }) => type === 'manual');
+  const opensManual = manual && !isAway(manual);
+  const rest = documents.filter((document) => document !== manual || !opensManual);
+  const detailOf = (document: ProductDocument) =>
+    isAway(document)
+      ? 'この端末にはまだありません。つながると開けます'
+      : !online && state.kept
+        ? `この端末で読めます${waits(document) ? ' / まだ送っていません' : ''}`
+        : `${String(pagesOf(document))} ページ / ${bytesText(
+            document.files.reduce((total, { size }) => total + size, 0),
+          )}${waits(document) ? ' / まだ送っていません' : ''}`;
   return (
     <section className="section" aria-label="書類">
-      {manual ? (
+      {opensManual ? (
         <Link to={documentPath(id, manual.id)} className="button button-main">
           <Icon name="document" />
           {manual.name}を開く
         </Link>
       ) : (
         asking &&
+        !manual &&
         !disabled && (
           <div className="dashed">
             <h2>説明書がまだありません</h2>
-            <p className="aside">紙の説明書を撮っておくと、いつでも見られます。</p>
+            <p className="aside">紙の説明書を撮るか、PDF を足しておくと、いつでも見られます。</p>
             <Link to={newDocumentPath(id)} className="button button-main">
-              <Icon name="camera" />
-              説明書を撮る
+              <Icon name="add" />
+              説明書を足す
             </Link>
           </div>
         )
@@ -95,7 +126,7 @@ export function Documents({
           <p className="waiting">{progressText(progress)}</p>
         ) : (
           unsentFiles.length > 0 && (
-            <p className="waiting">写真 {unsentFiles.length} 枚を、まだ送っていません</p>
+            <p className="waiting">{filesText(product, unsentFiles)}を、まだ送っていません</p>
           )
         )}
       </div>
@@ -103,14 +134,10 @@ export function Documents({
         {rest.map((document) => (
           <li key={document.id}>
             <Link to={documentPath(id, document.id)}>
-              <Icon name="document" />
+              <Icon name={isAway(document) ? 'offline' : 'document'} />
               <div>
                 <strong>{document.name}</strong>
-                <span>
-                  {pagesOf(document)} ページ /{' '}
-                  {bytesText(document.files.reduce((total, { size }) => total + size, 0))}
-                  {waits(document) && ' / まだ送っていません'}
-                </span>
+                <span>{detailOf(document)}</span>
               </div>
               <Icon name="forward" size={20} />
             </Link>
@@ -123,7 +150,7 @@ export function Documents({
                 <Icon name="add" />
                 <div>
                   <strong>書類を足す</strong>
-                  <span>撮る、または写真を選ぶ</span>
+                  <span>撮る、または写真か PDF を選ぶ</span>
                 </div>
                 <Icon name="forward" size={20} />
               </Link>
@@ -141,7 +168,61 @@ export function Documents({
           </>
         )}
       </ul>
+      {state.kept && documents.length > 0 && (
+        <PlaceChoice
+          library={library}
+          state={state}
+          online={online}
+          id={id}
+          held={documents.every(isHere)}
+        />
+      )}
     </section>
+  );
+}
+
+/** この製品の書類を、まとめて端末に置く */
+function PlaceChoice({
+  library,
+  state,
+  online,
+  id,
+  held,
+}: Pick<ScreenProps, 'library' | 'state' | 'online'> & {
+  id: string;
+  /** すべて、もう端末にある */
+  held: boolean;
+}) {
+  const [busy, problem, run] = useAction();
+  const inputId = useId();
+  const chosen = state.device.placed.has(id);
+  return (
+    <>
+      <div className="choice">
+        <input
+          id={inputId}
+          type="checkbox"
+          checked={chosen}
+          aria-describedby={`${inputId}-detail`}
+          onChange={() => {
+            if (!busy) run(() => library.placeOnDevice(id, !chosen));
+          }}
+        />
+        <div>
+          <label htmlFor={inputId}>この製品の書類を端末に置く</label>
+          <p id={`${inputId}-detail`} role="status">
+            {!chosen
+              ? '選ぶと、電波がない所でも、いつでも読めます。'
+              : held
+                ? 'すべて、この端末にあります。'
+                : !online
+                  ? '次につながったときに取り込みます。'
+                  : placingText(state.placeProblem)}
+          </p>
+        </div>
+      </div>
+      <ProblemText problem={problem} />
+    </>
   );
 }
 

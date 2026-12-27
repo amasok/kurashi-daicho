@@ -16,6 +16,7 @@ export interface Navigation {
 
 export const DISPOSED_PATH = '/disposed';
 export const DELETED_PATH = '/settings/deleted';
+export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';
 export const overlapPath = (id: string): string => `/products/${id}/overlap`;
 export const newDocumentPath = (id: string): string => `/products/${id}/documents/new`;
@@ -25,7 +26,10 @@ export const picturePath = (id: string): string => `/products/${id}/picture`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
-  | { readonly screen: 'list' | 'search' | 'disposed' | 'deadlines' | 'deleted' | 'unsent' | 'new' }
+  | {
+      readonly screen:
+        'list' | 'search' | 'disposed' | 'deadlines' | 'deleted' | 'export' | 'unsent' | 'new';
+    }
   | {
       readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'new-document';
       readonly id: string;
@@ -39,6 +43,7 @@ const ROUTES: Partial<Record<string, Route>> = {
   '/deadlines': { screen: 'deadlines' },
   '/products/new': { screen: 'new' },
   [DELETED_PATH]: { screen: 'deleted' },
+  [EXPORT_PATH]: { screen: 'export' },
   [UNSENT_PATH]: { screen: 'unsent' },
 };
 

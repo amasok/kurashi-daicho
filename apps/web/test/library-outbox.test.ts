@@ -6,6 +6,7 @@ import type { Waiting } from '../src/contexts/library/application/state.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount, ProductEntry } from '../src/contexts/library/index.ts';
 import {
+  exportedBy,
   FakeDevice,
   FakeLibraryServer,
   flush,
@@ -997,16 +998,18 @@ describe('端末に残った送信待ち', () => {
     await device.idle();
     await edit(library, { maker: 'ほしぞら電機' });
     const expected = { name: 'ほしぞら炊飯器', model: 'HZ-200', maker: 'ほしぞら電機' };
-    const mine = library.exportOpened();
+    const mine = await exportedBy(library.exportOpened());
     expect(mine).toMatchObject({ count: 1, missing: 0 });
     expect(JSON.parse(mine.json)).toMatchObject({ app: 'torisetsu', products: [expected] });
     library.close();
-    const left = await library.exportLeft('hanako', hanako.vaults);
+    const left = await exportedBy(await library.exportLeft('hanako', hanako.vaults));
     expect(JSON.parse(left.json)).toMatchObject({ products: [expected] });
     const [vault] = hanako.vaults;
     const [stranger] = (await newAccount('taro')).vaults;
     if (!vault || !stranger) throw new Error('保管庫がない');
-    const wrong = await library.exportLeft('hanako', [{ ...stranger, id: vault.id }]);
+    const wrong = await exportedBy(
+      await library.exportLeft('hanako', [{ ...stranger, id: vault.id }]),
+    );
     expect(wrong).toMatchObject({ count: 0, missing: 1 });
     expect(wrong.json).not.toContain('炊飯器');
   });
