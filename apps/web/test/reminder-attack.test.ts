@@ -60,6 +60,38 @@ describe('途中で閉じる', () => {
     expect([device.made, device.puts, device.row]).toEqual([1, 1, null]);
   });
 
+  it('聞いている途中で閉じたら、後から届いた答えで画面を変えない', async () => {
+    const device = new Device();
+    device.publicKey = null;
+    const reminder = device.tab();
+    reminder.open(HANAKO);
+    const gate = device.hold('load');
+    const refreshing = reminder.refresh();
+    await gate.reached;
+    reminder.close();
+    gate.release();
+    await refreshing;
+    expect(reminder.state().status).toBe('unknown');
+  });
+
+  it('入れる順番を待つ間にログアウトしたら、宛先を作らない', async () => {
+    const device = new Device();
+    const reminder = await device.open();
+    const gate = device.hold('load');
+    const refreshing = reminder.refresh();
+    await gate.reached;
+    const turning = reminder.turnOn();
+    // 許可の答えを受け取り、順番を待つところまで進める
+    await Promise.resolve();
+    await Promise.resolve();
+    const tidying = signOut(device, reminder);
+    gate.release();
+    await Promise.all([refreshing, turning, tidying]);
+    await device.idle();
+    expect([device.made, device.puts]).toEqual([0, 0]);
+    nothingKept(device);
+  });
+
   it('日を送っている途中でログアウトしたら、次の保管庫は送らない', async () => {
     const device = new Device();
     device.wanted.add(MINE).add(SHARED);
