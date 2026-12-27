@@ -63,7 +63,7 @@ export interface ProductDocument {
   readonly type: DocumentType;
   readonly name: string;
   readonly files: readonly ProductFile[];
-  /** 消した日時 (ミリ秒)。戻せる間だけ残る */
+  /** 端末の時計での、消した日時 (ミリ秒)。ずれていることがあるので、期限の判断には使わない */
   readonly deletedAt?: number;
   /** エージェントが渡した URL から、端末が取ってきたものなら、その URL */
   readonly sourceUrl?: string;

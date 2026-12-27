@@ -2,11 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDocument,
+  deletedDocuments,
   dropDocument,
-  recentlyDeleted,
+  expiredDocuments,
   removeDocument,
   replaceFiles,
   restoreDocument,
+  withoutExpired,
 } from './documents.ts';
 import { documentsInUse, pictureOf } from './picture.ts';
 import { mergeProducts } from './merge.ts';
@@ -65,7 +67,7 @@ describe('書類の足し引き', () => {
     const replaced = pictured(pictured(), 2);
     expect(pictureOf(replaced)?.documentId).toBe(id(102));
     expect(documentsInUse(replaced).map((found) => found.id)).toEqual([document.id, id(102)]);
-    expect(recentlyDeleted(replaced, NOW).map((found) => found.id)).toEqual([id(101)]);
+    expect(deletedDocuments(replaced).map((found) => found.id)).toEqual([id(101)]);
     expect(filesInUse(replaced).map((found) => found.id)).toEqual([file.id, id(202)]);
   });
 
@@ -75,19 +77,46 @@ describe('書類の足し引き', () => {
     expect(removeDocument(pictured(), document.id, NOW)).toHaveProperty('picture');
   });
 
-  it('消した書類は戻せる。30 日たったものは、次に書類を変えたときに並びからなくす', () => {
+  it('消した書類は戻せる', () => {
     const removed = removeDocument(product, document.id, NOW);
     expect(removed.documents[0]?.deletedAt).toBe(NOW);
     expect(restoreDocument(removed, document.id, NOW + 1)).toEqual({
       ...product,
       editedAt: NOW + 1,
     });
-    const late = NOW + DELETED_LIFETIME;
-    expect(recentlyDeleted(removed, late - 1)).toHaveLength(1);
-    expect(recentlyDeleted(removed, late)).toHaveLength(0);
-    expect(addDocument(removed, photo(1), late).documents.map((found) => found.id)).toEqual([
-      id(101),
-    ]);
+  });
+
+  it('端末の時計がどれだけ進んでいても、ほかの書類の足し引きで、消した書類を外さない', () => {
+    const removed = removeDocument(pictured(), document.id, NOW);
+    const late = NOW + DELETED_LIFETIME * 10;
+    for (const changed of [
+      addDocument(removed, photo(2), late),
+      removeDocument(removed, id(101), late),
+      restoreDocument(removed, id(101), late),
+      dropDocument(removed, id(101), late),
+    ]) {
+      expect(changed.documents).toContainEqual({ ...document, deletedAt: NOW });
+    }
+  });
+
+  it('サーバーの時計で 30 日と 1 日、版が変わっていなければ、もう戻せない', () => {
+    const limit = DELETED_LIFETIME + 24 * 60 * 60_000;
+    // 端末の時計は遅れていても進んでいてもよい
+    for (const deletedAt of [0, NOW, NOW + limit * 5]) {
+      const removed = removeDocument(pictured(), document.id, deletedAt);
+      const received = { product: removed, changedAt: NOW };
+      expect(expiredDocuments({ ...received, checkedAt: NOW + limit - 1 })).toEqual([]);
+      const expired = expiredDocuments({ ...received, checkedAt: NOW + limit });
+      expect(expired.map((found) => found.id)).toEqual([document.id]);
+      expect(withoutExpired(removed, expired).documents).toEqual([photo(1)]);
+      // その後に戻したか、消し直したものは残す
+      for (const later of [
+        restoreDocument(removed, document.id, NOW),
+        removeDocument(removed, document.id, deletedAt + 1),
+      ]) {
+        expect(withoutExpired(later, expired)).toBe(later);
+      }
+    }
   });
 
   it('ファイルを替える。手元にないファイルは外し、ファイルのなくなった書類も外す', () => {
@@ -104,6 +133,33 @@ describe('書類の足し引き', () => {
     );
     expect(replaced.documents).toEqual([{ ...document, files: [fresh] }]);
     expect(replaced).not.toHaveProperty('picture');
+  });
+});
+
+describe('期限の過ぎた書類の重なり', () => {
+  const base = removeDocument(pictured(), document.id, NOW);
+  const mine = withoutExpired({ ...base, note: 'メモ' }, deletedDocuments(base));
+  const idsOf = (theirs: Product) => {
+    const merged = mergeProducts({ base, mine, theirs });
+    if (merged.status !== 'merged') throw new Error('まとまらない');
+    return merged.product.documents.map((found) => found.id);
+  };
+
+  it('片方が外し、もう片方がほかの項目だけを直していれば、外れたまま', () => {
+    expect(idsOf({ ...base, name: '直した名前' })).toEqual([id(101)]);
+  });
+
+  it('片方が外しても、もう片方が戻していれば、残る', () => {
+    expect(idsOf(restoreDocument(base, document.id, NOW + 1))).toEqual([document.id, id(101)]);
+  });
+
+  it('どちらも外していなければ、日時がどれだけ古くても残る', () => {
+    const [left, right] = [
+      { ...base, note: 'メモ' },
+      { ...base, name: '直した名前' },
+    ];
+    const merged = mergeProducts({ base, mine: left, theirs: right });
+    expect(merged).toMatchObject({ status: 'merged', product: { documents: base.documents } });
   });
 });
 

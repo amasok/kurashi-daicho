@@ -14,9 +14,8 @@ import { WaitingMark, WaitingNote } from './waiting.tsx';
 /** 消したもの。30 日の間は戻せる */
 export function DeletedScreen({ library, state, navigation, writable, delivery }: ScreenProps) {
   const entries = listDeleted(state.entries);
-  // 消したばかりのものを、時計のずれで隠さない
   const [openedAt] = useState(Date.now);
-  const documents = listDeletedDocuments(state.entries, openedAt);
+  const documents = listDeletedDocuments(state.entries);
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
   const result = useRef<HTMLParagraphElement>(null);
@@ -87,6 +86,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
                     key={`${document.id} ${String(document.deletedAt)}`}
                     deleted={{ entry, document }}
                     title={title}
+                    openedAt={openedAt}
                     writable={writable}
                     online={delivery === 'now'}
                     restore={() =>
@@ -109,6 +109,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
 function DeletedDocumentItem({
   deleted: { entry, document },
   title,
+  openedAt,
   writable,
   online,
   restore,
@@ -116,6 +117,7 @@ function DeletedDocumentItem({
 }: {
   deleted: DeletedDocument;
   title: string;
+  openedAt: number;
   writable: boolean;
   online: boolean;
   restore: () => Promise<WriteProblem | null>;
@@ -130,7 +132,7 @@ function DeletedDocumentItem({
         <Icon name="document" />
         <span className="item-text">
           <strong>{title}</strong>
-          <span>{untilText(document)}</span>
+          <span>{untilText(document, openedAt)}</span>
         </span>
         <button
           type="button"
@@ -158,8 +160,11 @@ function DeletedDocumentItem({
   );
 }
 
-const untilText = ({ deletedAt = 0 }: ProductDocument): string =>
-  `${new Date(deletedAt + DELETED_LIFETIME).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます`;
+/** 日時は端末の時計なので、過ぎていても、まだ戻せることがある */
+const untilText = ({ deletedAt = 0 }: ProductDocument, now: number): string =>
+  now >= deletedAt + DELETED_LIFETIME
+    ? '戻せる日を過ぎているかもしれません'
+    : `${new Date(deletedAt + DELETED_LIFETIME).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます`;
 
 function DeletedItem({
   library,

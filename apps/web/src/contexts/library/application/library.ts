@@ -44,6 +44,7 @@ import {
   refuse,
   rewrite,
   saveProblem,
+  tidied,
   withDeletion,
   withDisposal,
   withoutPending,
@@ -215,7 +216,9 @@ export function createLibrary(ports: LibraryPorts) {
   function show({ shelves }: Opened, change: Partial<LibraryState> = {}): void {
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
-      [...shelf.products().values()].flatMap((shown) => toEntry(shown, isComplete(shelf)) ?? []),
+      [...shelf.products().values()].flatMap(
+        (shown) => toEntry(shown, isComplete(shelf), shelf.checkedAt()) ?? [],
+      ),
     );
     const products = shelves.flatMap((shelf) => [...shelf.products().values()]);
     update({
@@ -670,7 +673,8 @@ export function createLibrary(ports: LibraryPorts) {
       if (mine !== opened) return null;
       if (receiving === next) receiving = null;
       const unavailable = problem === 'closed' || (problem && state.status === 'unavailable');
-      update({
+      // 変更がなくても、書類がもう戻せないと分かることがある
+      show(mine, {
         problem,
         receiving: receiving !== null,
         status: unavailable ? 'unavailable' : 'open',
@@ -884,7 +888,7 @@ export function createLibrary(ports: LibraryPorts) {
     const result = await write<Refusal>(
       accountId,
       id,
-      async (found, _shelved, { vault }) => {
+      async (found, _shelved, { vault, checkedAt }) => {
         const shown = found ?? { ...BLANK, id, contents: EMPTY };
         const latest = latestOf(shown);
         let next = product;
@@ -904,7 +908,10 @@ export function createLibrary(ports: LibraryPorts) {
               overlap: { origin: 'screen', conflicts, mine: product, theirs, seen },
             };
           }
-          next = merged.product;
+          // 何も直していなければ、送らない
+          next = sameContent(merged.product, theirs)
+            ? merged.product
+            : tidied(shown, merged.product, checkedAt());
         } else if (start || shown.copy) return { status: 'gone' };
         const queued = await enqueue(vault, shown, next);
         const refused = saveProblem(queued, next, theirs);
@@ -1092,23 +1099,24 @@ export function createLibrary(ports: LibraryPorts) {
       { id }: ProductEntry,
       disposedOn: CalendarDate | null,
     ): Promise<WriteProblem | null> =>
-      change(id, async (shown, _shelved, { vault }) => {
+      change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
         if (!latest || shown.unread) return 'locked';
         // 見ている間に、ほかで消していた
         if (latest.deletedAt !== undefined) return 'changed';
-        const product = withDisposal(latest, disposedOn, now());
+        const product = tidied(shown, withDisposal(latest, disposedOn, now()), checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),
 
     /** エージェントが入れた内容は合っている。画面に出していた内容から変わっていたら、見直してもらう */
     confirm: ({ id, product: seen }: ProductEntry): Promise<WriteProblem | null> =>
-      change(id, async (shown, _shelved, { vault }) => {
+      change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
         if (!latest || shown.unread) return 'locked';
         if (!sameContent(latest, seen as Product)) return 'changed';
-        const product = { ...markChecked(latest), editedAt: now() };
+        const checked = { ...markChecked(latest), editedAt: now() };
+        const product = tidied(shown, checked, checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),

@@ -2,6 +2,7 @@ import {
   type Conflict,
   type NewerProduct,
   type Product,
+  type ProductDocument,
   uncheckedItems,
 } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, ListOrder, OnDevice, RefusedCode } from './ports.ts';
@@ -52,6 +53,8 @@ export interface ProductEntry {
   readonly locked: 'newer' | 'unread' | null;
   /** 消した日時 (サーバーの時計)。消していないか、まだ分からなければ null */
   readonly deletedAt: number | null;
+  /** 消した書類のうち、もう戻せないと分かっているもの */
+  readonly expired: readonly ProductDocument[];
   /** 送っていない変更がなければ null */
   readonly waiting: Waiting | null;
   /** まだ送っていないファイルの ID */

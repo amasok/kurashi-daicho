@@ -1,6 +1,7 @@
 import {
   type CalendarDate,
   type Conflict,
+  expiredDocuments,
   filesInUse,
   MAX_FILES,
   MAX_LIVE_RECORD_BYTES,
@@ -10,6 +11,8 @@ import {
   type Product,
   sameContent,
   type Side,
+  type ProductDocument,
+  withoutExpired,
 } from '@torisetsu/domain/library';
 import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
@@ -118,6 +121,24 @@ export function withDisposal(
   delete marked.disposedOn;
   return disposedOn === null ? marked : { ...marked, disposedOn };
 }
+
+/**
+ * もう戻せないと、サーバーの時計で分かる書類
+ * @param checkedAt 控えが最新だと確かめた日時。まだ確かめていなければ null
+ */
+export function expiredOf(
+  { copy, unread, contents }: Shown,
+  checkedAt: number | null,
+): readonly ProductDocument[] {
+  const product = editable(contents.copy);
+  // 自分が書いただけの控えの日時は、端末の時計
+  if (!copy || copy.written || unread || !product || checkedAt === null) return [];
+  return expiredDocuments({ product, changedAt: copy.state.changedAt, checkedAt });
+}
+
+/** 人が直したついでに、もう戻せない書類を外す。それだけのために送ることはしない */
+export const tidied = (shown: Shown, product: Product, checkedAt: number | null): Product =>
+  withoutExpired(product, expiredOf(shown, checkedAt));
 
 /** サーバーの、いまの記録を元にする */
 const baseOf = (copy: Copy | null): Pending['base'] => {
