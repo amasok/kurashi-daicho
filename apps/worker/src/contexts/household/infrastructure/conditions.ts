@@ -232,7 +232,8 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
 
 /**
  * 操作の重さ (docs/stage-5.md の「費用」)。1 につき 10 行まで。
- * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること
+ * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること。
+ * `handOver` は譲る頼みを出すことで、引き受けて替え、伝言を消すまでの分も入れてある
  */
 export const WEIGHTS = {
   create: 2,
@@ -241,6 +242,7 @@ export const WEIGHTS = {
   request: 1,
   approve: 6,
   change: 1,
+  handOver: 4,
 } as const;
 
 /** UTC の日付 */

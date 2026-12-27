@@ -6,6 +6,14 @@ import { deleteExpiredHouseholdRows } from '../src/contexts/household/infrastruc
 import { count } from './support/client.ts';
 import { meteredD1 } from './support/metered.ts';
 import { DAY } from './support/reset.ts';
+import {
+  accept,
+  ask,
+  cancel,
+  newCompletion,
+  noteOwner,
+  sendCompletion,
+} from './support/handover.ts';
 import { admit, invitesOf, setUp, SHARED } from './support/household.ts';
 
 async function metered(people: number) {
@@ -166,6 +174,45 @@ it('名前で招くの行は、受けた人が抜けて入れ替えるまで、�
   expect(mostValues()).toBeLessThanOrEqual(100);
 });
 
+it('オーナーを譲るの行は、頼むときに数えた分に収まる', async () => {
+  const { owner, guest, others, rowsOf, mostValues } = await metered(8);
+  await owner.create();
+  const everyone = [owner, guest, ...others];
+  for (const person of [guest, ...others]) {
+    await admit(owner, person);
+    // 届いた鍵を包み直す分は、認めるときに数えてある
+    expect((await person.rewrap(await person.newRewrap())).status).toBe(204);
+  }
+  const [dropped, id] = [crypto.randomUUID(), crypto.randomUUID()];
+  expect((await ask(owner, guest, dropped)).status).toBe(204);
+  const cancelled = await rowsOf(() => cancel(owner, dropped));
+  const asked = await rowsOf(() => ask(owner, guest, id));
+  const accepted = await rowsOf(() => accept(guest, id));
+  const completion = await newCompletion(owner, guest, id, everyone);
+  const completed = await rowsOf(() => sendCompletion(owner, completion));
+  let noted = 0;
+  for (const person of everyone) {
+    const body = await noteOwner(person);
+    noted += await rowsOf(() => person.rewrap(body));
+  }
+  expect([
+    await rowsOf(() => ask(owner, guest, id), 403),
+    await rowsOf(() => accept(guest, id), 404),
+    await rowsOf(() => sendCompletion(owner, completion)),
+  ]).toEqual([0, 0, 0]);
+  expect(await count('household_handovers')).toBe(8);
+  expect({ cancelled, asked, accepted, completed, noted }).toEqual({
+    cancelled: 1,
+    asked: 2,
+    accepted: 1,
+    completed: 10,
+    noted: 9,
+  });
+  // 伝言 8 行と知らせ 1 行は、後で消える
+  expect(asked + accepted + completed + noted + 9).toBeLessThanOrEqual(40);
+  expect(mostValues()).toBeLessThanOrEqual(100);
+});
+
 it('8 人の保管庫 20 個に入っている人が開いても、1 つの要求で、読む行は 1,000 行まで', async () => {
   const { owner, read } = await metered(2);
   await env.DB.batch(
@@ -177,7 +224,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
         ).bind(id, owner.id),
         // 半分のオーナーになる
         env.DB.prepare(
-          'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0)',
+          'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL)',
         ).bind(id, index < 10 ? owner.id : null, NAME),
         env.DB.prepare(
           `INSERT INTO household_members

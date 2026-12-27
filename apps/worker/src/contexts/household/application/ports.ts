@@ -104,6 +104,22 @@ export interface Rewrap {
   /** 書き直した控えと、それに書いた、いちばん新しいオーナーの代 */
   readonly notes: Versioned & { readonly term: number };
   readonly contacts?: Versioned | undefined;
+  /** 譲り受けたオーナーが、はじめて作る名簿 */
+  readonly roster?: NewRoster | undefined;
+}
+
+/** オーナーを替える */
+export interface Handover {
+  /** 頼みの ID */
+  readonly id: string;
+  /** 新しいオーナー */
+  readonly accountId: string;
+  readonly keyVersion: number;
+  /** 新しい代 */
+  readonly term: number;
+  /** いまのメンバー全員への伝言。自分も入れる */
+  readonly messages: readonly { readonly accountId: string; readonly content: string }[];
+  readonly event: NewEvent;
 }
 
 /** 暗号化した知らせ */
@@ -222,6 +238,23 @@ export interface Household {
     readonly accountId: string;
     readonly role: MemberRole;
     readonly expiresAt: number;
+  }[];
+  /** 譲る頼み。オーナーと、頼まれた人にだけ返す */
+  readonly handover: {
+    readonly id: string;
+    /** 頼まれた人 */
+    readonly accountId: string;
+    readonly expiresAt: number;
+    /** 引き受けた日時 */
+    readonly acceptedAt: number | null;
+  } | null;
+  /** 新しいオーナーを伝える、自分への伝言。代の順 */
+  readonly handoverMessages: readonly {
+    readonly term: number;
+    /** 伝えた人 */
+    readonly managerId: string;
+    readonly keyVersion: number;
+    readonly content: string;
   }[];
 }
 
@@ -343,6 +376,21 @@ export interface DirectInviteStore {
   accept(vaultId: string, acceptance: Acceptance, proven: Proven): Promise<Outcome>;
 }
 
+export interface HandoverStore {
+  /** 頼む。まだ何も替わらない */
+  request(
+    session: OpenSession,
+    vaultId: string,
+    request: { readonly id: string; readonly accountId: string },
+    now: number,
+  ): Promise<Outcome>;
+  /** オーナーが取り消すか、頼まれた人が断る */
+  cancel(session: OpenSession, vaultId: string, id: string, now: number): Promise<Outcome>;
+  accept(vaultId: string, id: string, proven: Proven): Promise<Outcome>;
+  /** 伝言を置き、オーナーと代を替える */
+  complete(vaultId: string, handover: Handover, proven: Proven): Promise<Outcome>;
+}
+
 export interface MemberStore {
   /** 人を外し、鍵を入れ替える。抜けた人がいたときと、確かめ直すときは、外す人がいなくてもよい */
   remove(vaultId: string, removal: Removal, proven: Proven): Promise<Outcome>;
@@ -376,6 +424,7 @@ export interface HouseholdDependencies {
   readonly members: MemberStore;
   readonly invites: InviteStore;
   readonly directInvites: DirectInviteStore;
+  readonly handovers: HandoverStore;
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;
   readonly now: () => number;

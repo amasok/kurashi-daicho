@@ -30,6 +30,7 @@ import {
   withinLimit,
 } from './conditions.ts';
 import { contactsFollow, putContacts } from './contact-store.ts';
+import { dropHandover, NO_HANDOVER } from './handovers.ts';
 import { rosterFollows, rosterValues } from './roster.ts';
 import {
   householdDirectInvites,
@@ -262,14 +263,12 @@ export function inviteStore(
           .select(
             sql`SELECT asked.vault_id, ${now}, ${event.id}, 'joined', asked.requested_by, ${keyVersion}, ${event.content} ${invited}`,
           ),
-        ...(roster
-          ? [
-              db
-                .update(households)
-                .set(rosterValues(roster, keyVersion))
-                .where(and(eq(households.vaultId, vaultId), counted)),
-            ]
-          : []),
+        roster
+          ? db
+              .update(households)
+              .set({ ...rosterValues(roster, keyVersion), ...NO_HANDOVER })
+              .where(and(eq(households.vaultId, vaultId), counted))
+          : dropHandover(d1, vault, counted),
         ...putContacts(d1, accountId, contacts, counted),
         // 名前でも招いていたら、もう要らない
         db

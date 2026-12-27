@@ -29,6 +29,9 @@ export const directInviteContentSchema = sealed(1024);
 /** 名簿。8 人分 */
 export const rosterContentSchema = sealed(2048);
 
+/** 新しいオーナーを伝える伝言。新しいオーナーへの分には、8 人分の公開鍵が入る */
+export const handoverContentSchema = sealed(2048);
+
 export const versionSchema = z.int().positive();
 export const authKeySchema = base64Url(32);
 /** 招待の秘密から導いた、探すための値。秘密は送らない */

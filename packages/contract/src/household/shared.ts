@@ -12,6 +12,7 @@ import {
   directInviteContentSchema,
   encryptedNameSchema,
   eventContentSchema,
+  handoverContentSchema,
   inviteContentSchema,
   lookupSchema,
   newContactsSchema,
@@ -70,6 +71,8 @@ export const rewrapSharedRequestSchema = z.strictObject({
   notes: z.strictObject({ version: versionSchema, term: versionSchema, content: notesSchema }),
   /** 参加したときに確かめたオーナーを足した、相手の控え。足す人がいるときだけ */
   contacts: newContactsSchema.optional(),
+  /** 譲り受けたオーナーだけ。前のオーナーの名簿の代わりに、はじめて作るもの */
+  roster: newRosterSchema.optional(),
 });
 export type RewrapSharedRequest = z.infer<typeof rewrapSharedRequestSchema>;
 
@@ -181,6 +184,43 @@ export const acceptDirectInviteRequestSchema = z.strictObject({
 });
 export type AcceptDirectInviteRequest = z.infer<typeof acceptDirectInviteRequestSchema>;
 
+/** オーナーを譲り受けてほしいと頼む。まだ何も替わらない */
+export const requestHandoverRequestSchema = z.strictObject({
+  /** 頼みの ID */
+  id: idSchema,
+  /** 頼む相手 */
+  accountId: idSchema,
+});
+export type RequestHandoverRequest = z.infer<typeof requestHandoverRequestSchema>;
+
+/** 頼みを、オーナーが取り消すか、相手が断る */
+export const cancelHandoverRequestSchema = z.strictObject({ id: idSchema });
+export type CancelHandoverRequest = z.infer<typeof cancelHandoverRequestSchema>;
+
+/** 引き受ける。オーナーが替えるまで、まだ替わらない */
+export const acceptHandoverRequestSchema = z.strictObject({ authKey: authKeySchema, id: idSchema });
+export type AcceptHandoverRequest = z.infer<typeof acceptHandoverRequestSchema>;
+
+/** オーナーを替える */
+export const completeHandoverRequestSchema = z.strictObject({
+  authKey: authKeySchema,
+  /** 頼みの ID */
+  id: idSchema,
+  /** 新しいオーナー。頼んだ相手と違えば断る */
+  accountId: idSchema,
+  keyVersion: versionSchema,
+  /** 新しい代。いまの代と `versionFloor` の大きいほうに 1 を足したもの */
+  term: versionSchema.min(2),
+  /** いまのメンバー全員への伝言。自分も入れる */
+  messages: z
+    .array(z.strictObject({ accountId: idSchema, content: handoverContentSchema }))
+    .min(2)
+    .max(MAX_HOUSEHOLD_MEMBERS)
+    .refine((all) => new Set(all.map(({ accountId }) => accountId)).size === all.length),
+  event: newEventSchema,
+});
+export type CompleteHandoverRequest = z.infer<typeof completeHandoverRequestSchema>;
+
 /** 保管庫をなくす */
 export const disbandRequestSchema = z.strictObject({ authKey: authKeySchema });
 
@@ -256,6 +296,32 @@ const sharedHouseholdSchema = z.object({
         accountId: idSchema,
         role: memberRoleSchema,
         expiresAt: timestampSchema,
+      }),
+    )
+    .default([]),
+  /** 譲る頼み。オーナーと、頼まれた人のほかには、いつも null */
+  handover: z
+    .object({
+      id: idSchema,
+      /** 頼まれた人 */
+      accountId: idSchema,
+      expiresAt: timestampSchema,
+      /** 引き受けた日時 */
+      acceptedAt: timestampSchema.nullable(),
+    })
+    .nullable()
+    .default(null),
+  /**
+   * 新しいオーナーを伝える、自分への伝言。代の順。端末は、覚えているオーナーの次の代から順にたどり、
+   * 1 つでも開けなければ止める。`managerId` は伝えた人
+   */
+  handoverMessages: z
+    .array(
+      z.object({
+        term: versionSchema,
+        managerId: idSchema,
+        keyVersion: versionSchema,
+        content: handoverContentSchema,
       }),
     )
     .default([]),
@@ -338,7 +404,7 @@ export const sharedEventsResponseSchema = z.object({
         z.object({
           id: idSchema,
           kind: z.enum(HOUSEHOLD_EVENT_KINDS),
-          /** 参加した・抜けた・外された・権限が変わった人 */
+          /** 参加した・抜けた・外された・権限が変わった人か、新しいオーナー */
           accountId: idSchema,
           createdAt: timestampSchema,
           keyVersion: versionSchema,

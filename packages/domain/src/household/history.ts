@@ -1,5 +1,11 @@
 /** 保管庫の「知らせ」の種類 */
-export const HOUSEHOLD_EVENT_KINDS = ['joined', 'left', 'removed', 'role-changed'] as const;
+export const HOUSEHOLD_EVENT_KINDS = [
+  'joined',
+  'left',
+  'removed',
+  'role-changed',
+  'handed-over',
+] as const;
 export type HouseholdEventKind = (typeof HOUSEHOLD_EVENT_KINDS)[number];
 
 /**

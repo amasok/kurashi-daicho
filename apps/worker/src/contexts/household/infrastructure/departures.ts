@@ -2,6 +2,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import type { DepartureAccess } from './conditions.ts';
+import { dropMessages, NO_HANDOVER } from './handovers.ts';
 import {
   householdDirectInvites,
   householdInvites,
@@ -49,6 +50,7 @@ export function leaveAllHouseholds(
       .where(
         sql`${householdDirectInvites.vaultId} IN (${managed}) OR ${householdDirectInvites.accountId} IN (${accountIds})`,
       ),
+    dropMessages(d1, { accountIds }, sql`1`),
     access.deleteHouseholdVaults(d1, abandoned),
     // だれも確かめ直せないと、残った人が開けないままになるので、オーナーがいなくなれば印も消す
     db
@@ -58,6 +60,7 @@ export function leaveAllHouseholds(
         checkDue: sql`CASE WHEN ${households.managerId} IN (${accountIds}) THEN 0 ELSE ${households.checkDue} END`,
         endedAt: sql`CASE WHEN ${households.vaultId} IN (${abandoned}) THEN ${now} END`,
         managerId: sql`CASE WHEN ${households.managerId} IN (${accountIds}) THEN NULL ELSE ${households.managerId} END`,
+        ...NO_HANDOVER,
       })
       .where(sql`${households.vaultId} IN (SELECT gone.vault_id ${left})`),
     // 上の文が読むので、最後に終わらせる

@@ -47,7 +47,7 @@ async function joinMany(person: Person, vaults: number, owner: string | null = n
     Array.from({ length: vaults }, () => crypto.randomUUID()).flatMap((id) => [
       env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
       env.DB.prepare(
-        'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0)',
+        'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL)',
       ).bind(id, owner, NAME),
       env.DB.prepare(
         "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 9e15, NULL, 'edit', NULL)",

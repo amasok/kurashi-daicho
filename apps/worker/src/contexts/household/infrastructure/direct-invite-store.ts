@@ -28,6 +28,7 @@ import {
   WEIGHTS,
   withinLimit,
 } from './conditions.ts';
+import { dropHandover } from './handovers.ts';
 import { rosterFollows, rosterValues } from './roster.ts';
 import { householdDirectInvites, householdEvents, householdMembers, households } from './schema.ts';
 
@@ -181,6 +182,8 @@ export function directInviteStore(
           { accountId, vaultId, keyVersion, keyWrap, createdAt: now },
           allowed,
         ),
+        // 替えるときの伝言は、全員の分が要る。人が増えたら、もう一度頼んでもらう
+        dropHandover(d1, vault, allowed),
         db
           .insert(householdEvents)
           .select(
