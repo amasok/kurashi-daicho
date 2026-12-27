@@ -503,6 +503,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 
 ほかに、`GET /api/identity/key-pair` で自分の公開鍵と包みを、`POST /api/library/vaults/:v/products/:p/move` で移す。自分だけの保管庫のエージェントの設定は `PUT /api/agent/vault`。
 
+- 前の `PUT /api/household/wrap` と `POST /api/household` を消す (5-6) まで、`HOUSEHOLD_ENABLED` を入れない。前の道は包みを `account` に置くので、`/api/shared` では開けない
 - いまの版の鍵の包みがなければ、その保管庫の包みを null にして返す。1 つの食い違いで、ほかの保管庫まで開けなくしないため
 - 前の `/api/household` は 1 人 1 つまでのまま。包みは `account` に置き、`shared` の包みがある保管庫は返さない。前の画面は `shared` を知らないため
 - 前の `/api/household` は、5-4 では残し、5-6 で画面が移った後に `GET /` だけにする。1 つ前の画面が受け取るたびに呼ぶので、1 リリースの間は、入っていないときと同じ形 (`{ enabled: false, household: null }`) を返し、その次に消す

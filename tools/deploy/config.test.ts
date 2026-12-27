@@ -136,7 +136,7 @@ describe('デプロイの設定', () => {
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
       /**
        * 名前を替える前の開発環境。新しいものと入れ替わるまで、同じ枠を使い続ける。上限は前のまま。
-       * 消したら、ここからも消す (docs/release.md)
+       * 消したら、ここからも消す (docs/cost.md)
        */
       const PREVIOUS_DEVELOPMENT = {
         R2_WRITE_DAILY_LIMIT: 500,

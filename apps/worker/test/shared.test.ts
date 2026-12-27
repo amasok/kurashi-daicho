@@ -392,6 +392,16 @@ describe('見るだけの人', () => {
     await expectError(await library.put(id, 1), 403, 'view_only');
   });
 
+  it('下げられる前に完全に消せていたものは、送り直すと、消せたと返る', async () => {
+    const { viewer, library, deleted } = await withViewer();
+    await setRole(viewer, 'edit');
+    expect((await library.purge(deleted, 2)).status).toBe(204);
+    await setRole(viewer, 'view');
+    const before = await dump();
+    expect((await library.purge(deleted, 2)).status).toBe(204);
+    expect(await dump()).toBe(before);
+  });
+
   it('オーナーは、行の権限によらず書ける。オーナーでなくなると、行の権限に従う', async () => {
     const { owner, product } = await withViewer();
     await setRole(owner, 'view');

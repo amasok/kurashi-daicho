@@ -110,9 +110,10 @@ export function productStore(
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, vaultId)],
-        ['view-only', access.vaultWritable(accountId, vaultId)],
         ['not-found', sql`EXISTS (${current(sql`1`)})`],
         ['done', current(sql`record IS NOT NULL`)],
+        // 送り直しは、権限を下げられた後でも、消せていたと伝える
+        ['view-only', access.vaultWritable(accountId, vaultId)],
         ['version-conflict', current(sql`version = ${version} AND deleted_at IS NOT NULL`)],
       ]);
       // 製品を書くのは最後にする。それまで条件は変わらない
