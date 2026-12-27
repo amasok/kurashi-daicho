@@ -1,6 +1,6 @@
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
-import { agentName, dateTimeText, problemTextFor, uncheckedText } from './messages.ts';
+import { agentDeed, dateTimeText, problemTextFor, uncheckedText } from './messages.ts';
 import { ProblemText, useAction } from './parts.tsx';
 
 /** エージェントが入れて、まだ人が確かめていない内容。直すなら、編集の画面で保存する */
@@ -22,13 +22,14 @@ export function AgentNote({
   return (
     <section className="note stack" aria-label="エージェントが入れた内容">
       <p>
-        <strong>{agentName(agent)} が登録</strong>
+        <strong>{agentDeed(agent)}</strong>
         <br />
         {dateTimeText(agent.at)}
       </p>
       <p>
-        入れた項目：{uncheckedText(product)}
+        {agent.action === 'added' ? '入れた項目' : '入れたか、変えた項目'}：{uncheckedText(product)}
         <br />
+        {agent.action === 'edited' && '前の内容は残っていません。'}
         違う所があれば、「編集」で直してください。
       </p>
       <ProblemText problem={problem} text={problemTextFor(product)} />

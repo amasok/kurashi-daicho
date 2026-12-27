@@ -5,7 +5,7 @@ import { isDisposed, isUnchecked, type LibraryState } from '../application/state
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
-  agentName,
+  agentDeed,
   calledName,
   dateText,
   type Delivery,
@@ -323,9 +323,7 @@ function Items({
                 </span>
               )}
               {isUnchecked(entry) && product.agent && (
-                <span className="unchecked">
-                  {agentName(product.agent)} が登録。確かめてください
-                </span>
+                <span className="unchecked">{agentDeed(product.agent)}。確かめてください</span>
               )}
               <WaitingMark waiting={waiting} delivery={delivery} />
             </span>

@@ -1,55 +1,13 @@
 // エージェントが足した製品: 印、確かめる、直す、説明書待ち、絞り込み。製品とエージェントの名前は架空のもの
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
-import { fits, press, signUp } from './support/identity.ts';
-import { add, button, fill, pressReady, row, secondDevice, sent, tab } from './support/library.ts';
+import { expect, test } from '@playwright/test';
+import { AGENT, connectAgent, note } from './support/agents.ts';
+import { fits, signUp } from './support/identity.ts';
+import { add, fill, pressReady, row, secondDevice, sent, tab } from './support/library.ts';
 
 test.beforeEach(() => {
   // 登録と鍵の計算を、何度か挟む
   test.setTimeout(120_000);
 });
-
-const NAME = '架空のお手伝いさん';
-const NOTE = 'エージェントが入れた内容';
-const note = (page: Page) => page.getByRole('region', { name: NOTE });
-
-type Call = (name: string, input: object) => Promise<string>;
-
-/** 画面でつなぎ、その文字列で道具を呼べるようにする */
-async function connectAgent(
-  page: Page,
-  request: APIRequestContext,
-  recoveryKey: string,
-): Promise<Call> {
-  await tab(page, '設定').click();
-  await page.getByRole('link', { name: /AI のエージェント/ }).click();
-  await press(page, 'エージェントをつなぐ');
-  await page.getByLabel('名前').fill(NAME);
-  await press(page, '接続用の文字列を作る');
-  await press(page, '復旧キーで開く');
-  await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);
-  await button(page, '開く').click();
-  const token = await page.getByLabel('接続用の文字列').inputValue();
-  const url = await page.getByLabel('接続先').inputValue();
-  await press(page, '貼り付けました');
-  await page.goto('/');
-  return async (name, input) => {
-    const response = await request.post(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json, text/event-stream',
-      },
-      data: {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name, arguments: input },
-      },
-    });
-    expect(response.status()).toBe(200);
-    const { result } = (await response.json()) as { result: { content: { text: string }[] } };
-    return result.content[0]?.text ?? '';
-  };
-}
 
 const KETTLE = {
   name: '架空の電気ケトル',
@@ -69,7 +27,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
   await page.setViewportSize({ width: 320, height: 640 });
   const { recoveryKey, code } = await signUp(page, email);
   await add(page, { 製品の名前: '架空の炊飯器' });
-  const call = await connectAgent(page, request, recoveryKey);
+  const { call } = await connectAgent(page, request, recoveryKey);
   expect(await call('add_product', KETTLE)).toContain('"added":true');
   expect(await call('add_product', { name: '架空の加湿器' })).toContain('"added":true');
   // 送り直しても増えない
@@ -77,7 +35,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
 
   await page.reload();
   await expect(row(page, KETTLE.name)).toHaveCount(1);
-  await expect(row(page, KETTLE.name)).toContainText(`${NAME} が登録。確かめてください`);
+  await expect(row(page, KETTLE.name)).toContainText(`${AGENT} が登録。確かめてください`);
   await fits(page);
   const narrow = page.getByRole('button', { name: /^確かめるもの/ });
   await expect(narrow).toHaveText('確かめるもの 2 件');
@@ -86,7 +44,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
   await expect(row(page, '架空の炊飯器')).toHaveCount(0);
 
   await row(page, KETTLE.name).click();
-  await expect(note(page)).toContainText(`${NAME} が登録`);
+  await expect(note(page)).toContainText(`${AGENT} が登録`);
   await expect(note(page)).toContainText('製品の名前、メーカー、型番、購入日、購入価格、保証 1 つ');
   await expect(page.getByText('説明書は付いていませんでした')).toBeVisible();
   await expect(page.getByRole('link', { name: '説明書を撮る' })).toBeVisible();
@@ -95,7 +53,7 @@ test('エージェントが足した製品に印が付き、確かめるか、�
   await pressReady(page, '合っています');
   await expect(note(page)).toHaveCount(0);
   await expect(page.getByText('確かめました')).toBeFocused();
-  await expect(page.getByText(`${NAME} が登録`)).toBeVisible();
+  await expect(page.getByText(`${AGENT} が登録`)).toBeVisible();
   await sent(page);
 
   // 製品から戻っても絞ったまま。もう 1 つは、直して保存する
@@ -136,7 +94,7 @@ test('オフラインで直した製品と、その間にエージェントが�
   request,
 }) => {
   const { recoveryKey } = await signUp(page, 'e2e-182@example.com');
-  const call = await connectAgent(page, request, recoveryKey);
+  const { call } = await connectAgent(page, request, recoveryKey);
   await call('add_product', KETTLE);
   await page.reload();
   await row(page, KETTLE.name).click();

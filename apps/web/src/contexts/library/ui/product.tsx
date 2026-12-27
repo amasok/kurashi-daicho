@@ -8,7 +8,7 @@ import { Documents, LargePicture } from './documents.tsx';
 import { AgentNote } from './agent-note.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
-  agentName,
+  agentDeed,
   calledName,
   dateText,
   ITEM_NAMES,
@@ -79,7 +79,10 @@ export function ProductScreen({
             <p>
               {[nickname && product.name, product.maker, product.model].filter(Boolean).join(' ')}
             </p>
-            {product.agent && !isUnchecked(entry) && <p>{agentName(product.agent)} が登録</p>}
+            {/* 直したことは、人が確かめ終われば出さない */}
+            {product.agent?.action === 'added' && !isUnchecked(entry) && (
+              <p>{agentDeed(product.agent)}</p>
+            )}
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>

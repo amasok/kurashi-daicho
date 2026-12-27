@@ -120,7 +120,8 @@ export function Documents({
             {product.manual && product.agent ? (
               <>
                 <p className="text">
-                  {agentName(product.agent)}
+                  {/* 後から直したエージェントが、登録したとは限らない */}
+                  {product.agent.action === 'added' ? agentName(product.agent) : 'エージェント'}
                   が登録したときに、説明書は付いていませんでした。紙の説明書を撮るか、PDF
                   を選んでください。
                 </p>
