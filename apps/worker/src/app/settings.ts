@@ -141,6 +141,15 @@ export function readFileSettings(env: Env): FileSettings {
   };
 }
 
+/** 登録できる人の上限と、画面から 1 日に足すか外せる回数。アプリ全体の分 (docs/cost.md) */
+export function readAllowedPeopleLimits(env: Env): { limit: number; changesPerDay: number } {
+  return {
+    limit: readLimit('ALLOWED_PEOPLE_LIMIT', env.ALLOWED_PEOPLE_LIMIT),
+    changesPerDay: readLimit('ALLOWED_PEOPLE_DAILY_LIMIT', env.ALLOWED_PEOPLE_DAILY_LIMIT),
+  };
+}
+
+/** コマンドで入れた人。いまのアドレスがここにある人が、運営者になる */
 export function readAllowlist(env: Env): EmailAddress[] {
   return parseAllowlist(text(env.EMAIL_RECIPIENT_ALLOWLIST));
 }

@@ -27,7 +27,7 @@ export async function resetStatus(
 
 /** 申し込む。申し込めたら、本人に送る知らせを返す。これを送れてから、待つ日数を数える */
 export async function requestReset(
-  deps: Pick<IdentityDependencies, 'accounts' | 'allowlist' | 'protector' | 'resets' | 'now'>,
+  deps: Pick<IdentityDependencies, 'accounts' | 'allowedPeople' | 'protector' | 'resets' | 'now'>,
   session: KeyPendingSession,
 ): Promise<Notice | undefined> {
   // 許可リストから外れていると知らせを送れず、確定もできない
@@ -48,7 +48,7 @@ export interface PreparedReset {
  * 日数と、取り消されていないことは、書く文の条件で確かめる。
  */
 export async function prepareReset(
-  deps: Pick<IdentityDependencies, 'accounts' | 'allowlist' | 'protector' | 'now'>,
+  deps: Pick<IdentityDependencies, 'accounts' | 'allowedPeople' | 'protector' | 'now'>,
   session: KeyPendingSession,
   input: NewAccount,
 ): Promise<PreparedReset | undefined> {
@@ -62,12 +62,12 @@ export async function prepareReset(
 async function allowedEmail(
   {
     accounts,
-    allowlist,
+    allowedPeople,
     protector,
-  }: Pick<IdentityDependencies, 'accounts' | 'allowlist' | 'protector'>,
+  }: Pick<IdentityDependencies, 'accounts' | 'allowedPeople' | 'protector'>,
   accountId: string,
 ): Promise<EmailAddress | undefined> {
   const encrypted = await accounts.findEmail(accountId);
-  const email = encrypted && (await protector.decrypt(encrypted, accountId));
-  return email !== undefined && allowlist.includes(email) ? email : undefined;
+  if (!encrypted || !(await allowedPeople.find(encrypted.hmac))) return undefined;
+  return protector.decrypt(encrypted, accountId);
 }

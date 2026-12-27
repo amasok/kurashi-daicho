@@ -57,6 +57,7 @@ import { delivers, Reminders } from './reminders.tsx';
 import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
+import { PEOPLE_PATH, PeopleScreen } from './people.tsx';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import { WithdrawScreen } from './withdraw.tsx';
@@ -142,7 +143,8 @@ export function Home({
     lastPath.current = path;
     if (isVaultPath(before) && !isVaultPath(path)) households.leave();
     else if (before === JOIN_PATH && path !== JOIN_PATH) households.dropLink();
-  }, [households, path]);
+    if (before === PEOPLE_PATH && path !== PEOPLE_PATH) identity.people.leave();
+  }, [households, identity, path]);
   useEffect(() => {
     if (online && (showsVaults || inAgents)) void households.refresh();
   }, [households, online, showsVaults, inAgents]);
@@ -159,6 +161,9 @@ export function Home({
   );
   // ログインが切れているときは、端末の署名で聞いたものを出す
   const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
+  const asksSelf = path === '/settings' || path === PEOPLE_PATH || inVaults;
+  const askedSelf = useRemote(identity.account, online && asksSelf, state.checks);
+  const self = typeof askedSelf === 'object' ? askedSelf : null;
   // 付け戻しで切り離されたアカウントは、見ることだけができる
   const delivery: Delivery =
     standing?.detached?.reason === 'restore'
@@ -232,6 +237,7 @@ export function Home({
               library={library}
               agents={agentsState}
               household={householdState}
+              self={self}
               view={view}
               state={state}
               products={products}
@@ -270,6 +276,20 @@ export function Home({
               }}
               onBack={() => {
                 goTo('/settings');
+              }}
+            />
+          </>
+        ) : path === PEOPLE_PATH && (self === null || self.isOperator) ? (
+          <>
+            {bars}
+            <PeopleScreen
+              key={view.account.accountId}
+              identity={identity}
+              state={state}
+              online={online}
+              operator={self ? 'yes' : askedSelf === 'failed' ? 'failed' : 'loading'}
+              onBack={() => {
+                goBack('/settings');
               }}
             />
           </>
@@ -313,6 +333,7 @@ export function Home({
                 products.entries.filter((entry) => entry.vaultId === id && entry.waiting).length
               }
               toUnsent={<Link to={UNSENT_PATH}>まだ送っていない変更を見る</Link>}
+              toPeople={self?.isOperator && <Link to={PEOPLE_PATH}>「使える人」を開く</Link>}
               usesAgents={usesAgents(agentsState)}
               agentNoteOf={(id) => <AgentNote state={agentsState} vaultId={id} />}
               personalAgents={

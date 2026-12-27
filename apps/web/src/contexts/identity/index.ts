@@ -1,6 +1,8 @@
 export { createIdentity, type Identity } from './application/identity.ts';
 export type {
   AccountStanding,
+  AllowedPerson,
+  OwnAccount,
   DeviceSummary,
   HouseholdChange,
   PasskeySummary,

@@ -32,6 +32,12 @@ export const errorResponseSchema = z.strictObject({
     // パスキーで入れない・足せない。知らないパスキーなのか、無効なのかなどは返さない
     'passkey_rejected',
     'already_registered',
+    // 運営者が足そうとした人を、もう許している
+    'already_listed',
+    // 登録できる人の数が、上限に達した
+    'people_limit_reached',
+    // もうアカウントがあるので、許可を外せない
+    'person_in_use',
     // 作り直しを申し込めない・確定できない。待つ間・取り消した・期限切れなど
     'reset_refused',
     // 元にした版が、いまの版ではない。完全に消した製品への書き込みも同じ

@@ -89,6 +89,12 @@ export class FakeServer {
   emailVerifiedAt: number | null = null;
   #clock = 0;
   offline = false;
+  /** 「使える人」を足せる */
+  isOperator = false;
+  /** 画面から足した人の、ID とアドレス */
+  readonly added = new Map<string, string>();
+  /** 許可から外れているが、アカウントは残っている人のアドレス */
+  readonly unlisted = new Set<string>();
   /** おかしなサーバー。保管庫の鍵の包みを、1 つも返さない */
   withoutVaults = false;
   #verified = '';
@@ -374,6 +380,29 @@ export class FakeServer {
         return Promise.resolve();
       },
       email: () => Promise.resolve(this.#verified),
+      account: () => Promise.resolve({ email: this.#verified, isOperator: this.isOperator }),
+      people: () => {
+        if (!this.isOperator) throw new ApiError('forbidden');
+        const people = [...this.added].map(([id, email]) => ({
+          ...{ email, removableId: id },
+          ...{ addedBy: 'screen' as const, state: 'waiting' as const },
+        }));
+        const outside = [...this.unlisted].map((email) => ({
+          ...{ email, removableId: null, addedBy: 'none' as const, state: 'using' as const },
+        }));
+        return Promise.resolve({ people: [...people, ...outside], limit: 3 });
+      },
+      addPerson: async (authKey, email) => {
+        await this.#proven(authKey);
+        if (!this.isOperator) throw new ApiError('forbidden');
+        if ([...this.added.values()].includes(email)) throw new ApiError('already-listed');
+        if (this.added.size >= 3) throw new ApiError('people-full');
+        this.added.set(crypto.randomUUID(), email);
+      },
+      removePerson: (id) => {
+        this.added.delete(id);
+        return Promise.resolve();
+      },
     };
     return Object.fromEntries(
       Object.entries(handlers).map(([name, handler]) => [

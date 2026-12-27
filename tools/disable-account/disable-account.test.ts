@@ -28,16 +28,24 @@ function database() {
   insert.run('detached', hmacOf(EMAIL), null, 5, 'reset');
   insert.run('already', hmacOf(EMAIL), 3, 6, 'restore');
   insert.run('other', hmacOf('other@example.com'), null, null, null);
+  const allow = db.prepare("INSERT INTO allowed_people VALUES (?, ?, '', 1, 1)");
+  allow.run('mine', hmacOf(EMAIL));
+  allow.run('others', hmacOf('other@example.com'));
   return db;
 }
 
 describe('アカウントを無効にする SQL', () => {
-  it('同じアドレスのものを、切り離したものも含めて無効にし、ほかの人のものは変えない', async () => {
+  it('同じアドレスのものを、切り離したものも含めて無効にし、画面から足した許可も外す。ほかの人のものは変えない', async () => {
     const db = database();
     const sql = await disableAccountsSql(` ${KEY}\n`, ' USER@example.com ', 1000);
+    const [forget = '', disable = ''] = sql.split('\n');
+    db.exec(forget);
+    expect(db.prepare('SELECT id FROM allowed_people').all().map(Object.values)).toEqual([
+      ['others'],
+    ]);
     expect(
       db
-        .prepare(sql)
+        .prepare(disable)
         .all()
         .map(({ id }) => id)
         .sort(),
@@ -79,7 +87,9 @@ describe('道具', () => {
   it('標準入力から受け取り、SQL だけを標準出力に出す', () => {
     const { status, stdout, stderr } = run(`${KEY}\n${EMAIL}\n`);
     expect(status).toBe(0);
-    expect(stdout).toMatch(/^UPDATE accounts SET [^\n]+;\n$/);
+    expect(stdout).toMatch(
+      /^DELETE FROM allowed_people WHERE [^\n;]+;\nUPDATE accounts SET [^\n;]+;\n$/,
+    );
     expect(stdout).toContain(hmacOf(EMAIL));
     for (const secret of [KEY, EMAIL]) expect(stdout + stderr).not.toContain(secret);
   });

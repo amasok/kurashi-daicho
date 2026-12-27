@@ -122,7 +122,8 @@ test('作って招き、参加を認めると、2 人とも保管庫が見える
   // 選ばなければ、見るだけ
   await expect(aoi.page.getByRole('radio', { name: '見るだけ' })).toBeChecked();
   await aoi.page.getByRole('radio', { name: '編集できる' }).check();
-  await expect(aoi.page.getByText('メールアドレスを運営者に伝えて')).toBeVisible();
+  // 運営者には、「使える人」への道を出す。運営者でない人の文は allowed_people.spec.ts で確かめる
+  await expect(aoi.page.getByRole('link', { name: '「使える人」を開く' })).toBeVisible();
   await fits(aoi.page);
   await shoot(aoi.page, '3-invite');
   await press(aoi.page, 'リンクを作る');

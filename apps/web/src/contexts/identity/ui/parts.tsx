@@ -37,10 +37,19 @@ export function ProblemText({ id, problem }: { id?: string; problem: Problem | n
 }
 
 /** 待っている間も押せる見た目を残し、フォーカスを失わせない。2 度押しは application が防ぐ */
-export function MainButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function MainButton({
+  busy,
+  disabled = false,
+  children,
+}: {
+  busy: boolean;
+  /** 待っているのではなく、いまは押せない */
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   return (
     <>
-      <button type="submit" className="button button-main" aria-disabled={busy}>
+      <button type="submit" className="button button-main" aria-disabled={busy || disabled}>
         {children}
       </button>
       <span role="status" className="visually-hidden">

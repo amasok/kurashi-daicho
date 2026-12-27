@@ -45,7 +45,9 @@ export function SecurityScreen({
       <BackBar title={<Heading>ログインと鍵</Heading>} onBack={onBack} />
       <main className="column screen sections">
         <div role="status">
-          {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
+          {state.notice && state.notice !== 'person-added' && (
+            <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>
+          )}
         </div>
         {(state.notice === 'passkey-removed' || state.notice === 'device-removed') &&
           afterKeyChange}

@@ -20,12 +20,14 @@ import { createDevice, deviceStatus, isRemoved, openedBy, openWithDevice } from 
 import { createKeyChanges } from './key-changes.ts';
 import { PasskeySetup } from './passkey-setup.ts';
 import {
+  type AllowedPeople,
   ApiError,
   type IdentityPorts,
   type KeyPendingSession,
   type LeftKeys,
   type OpenableAccount,
   type OpenSession,
+  type OwnAccount,
   type PasskeySummary,
   type RememberedDevice,
   type Session,
@@ -44,6 +46,7 @@ import {
   openView,
   type Outcome,
   PRIVATE_SCREENS,
+  type Problem,
   problemOf,
   RESEND_INTERVAL,
   unlockView,
@@ -1184,6 +1187,29 @@ export function createIdentity(ports: IdentityPorts) {
 
     /** 設定画面に出す。端末には置かない */
     email: (): Promise<string> => api.email(),
+    account: (): Promise<OwnAccount> => api.account(),
+
+    /** 運営者が見る「使える人」 */
+    people: {
+      list: (): Promise<AllowedPeople> => keys.ask(() => api.people()),
+
+      /** 足すのは、鍵を開いた後 */
+      add(input: string): Promise<void> {
+        const email = parseEmailAddress(input);
+        if (email !== undefined) return keys.start({ kind: 'add-person', email });
+        if (!state.busy) update({ problem: 'invalid-email', notice: null });
+        return Promise.resolve();
+      },
+
+      /** @returns 外せたら null */
+      remove: (id: string): Promise<Problem | null> =>
+        keys.ask(() => api.removePerson(id)).then(() => null, problemOf),
+
+      /** 画面を離れた。伝えたことを、ほかの画面に残さない */
+      leave() {
+        if (!state.busy) update({ problem: null, notice: null });
+      },
+    },
   };
 }
 

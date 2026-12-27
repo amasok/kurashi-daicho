@@ -14,27 +14,39 @@ export interface EmailKeys {
 
 const IV_LENGTH = 12;
 
+/** 暗号文が何のものか。別のものの暗号文と入れ替えられても、開けないようにする */
+type Use = 'account-email' | 'allowed-email';
+
 export function emailProtector(keys: EmailKeys): EmailProtector {
   return {
     lookupHmac: (email) => emailLookupHmac(keys.lookup, email),
     codeHmac: (requestId, code) => hmac(keys.code, ['torisetsu/v1/email-code', requestId, code]),
     changeCodeHmac: ({ requestId, accountId, currentHmac }, code) =>
       hmac(keys.code, ['torisetsu/v1/email-change-code', requestId, accountId, currentHmac, code]),
-    async encrypt(email, accountId) {
-      const keyVersion = Math.max(...keys.encryption.keys());
-      const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
-      const sealed = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv, additionalData: additionalData(accountId, keyVersion) },
-        await encryptionKey(keys, keyVersion),
-        new TextEncoder().encode(email),
-      );
-      const joined = new Uint8Array(IV_LENGTH + sealed.byteLength);
-      joined.set(iv);
-      joined.set(new Uint8Array(sealed), IV_LENGTH);
-      return { ciphertext: toBase64Url(joined), keyVersion };
-    },
-    decrypt: (email, accountId) => decryptEmail(keys, email, accountId),
+    encrypt: (email, accountId) => encryptEmail(keys, email, 'account-email', accountId),
+    decrypt: (email, accountId) => decryptEmail(keys, email, 'account-email', accountId),
+    encryptAllowed: (email, id) => encryptEmail(keys, email, 'allowed-email', id),
+    decryptAllowed: (email, id) => decryptEmail(keys, email, 'allowed-email', id),
   };
+}
+
+async function encryptEmail(
+  keys: EmailKeys,
+  email: EmailAddress,
+  use: Use,
+  ownerId: string,
+): Promise<EncryptedEmail> {
+  const keyVersion = Math.max(...keys.encryption.keys());
+  const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+  const sealed = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: additionalData(use, ownerId, keyVersion) },
+    await encryptionKey(keys, keyVersion),
+    new TextEncoder().encode(email),
+  );
+  const joined = new Uint8Array(IV_LENGTH + sealed.byteLength);
+  joined.set(iv);
+  joined.set(new Uint8Array(sealed), IV_LENGTH);
+  return { ciphertext: toBase64Url(joined), keyVersion };
 }
 
 /** アドレスを探すための値。運営者がアカウントを無効にする道具 (tools/disable-account/) も使う */
@@ -42,18 +54,18 @@ export function emailLookupHmac(key: Bytes, email: EmailAddress): Promise<string
   return hmac(key, ['torisetsu/v1/email-lookup', email]);
 }
 
-/** アドレスを開く。メールを送るときと、本人に見せるときだけに使う */
-export async function decryptEmail(
+async function decryptEmail(
   keys: EmailKeys,
   { ciphertext, keyVersion }: EncryptedEmail,
-  accountId: string,
+  use: Use,
+  ownerId: string,
 ): Promise<EmailAddress> {
   const bytes = fromBase64Url(ciphertext);
   const opened = await crypto.subtle.decrypt(
     {
       name: 'AES-GCM',
       iv: bytes.slice(0, IV_LENGTH),
-      additionalData: additionalData(accountId, keyVersion),
+      additionalData: additionalData(use, ownerId, keyVersion),
     },
     await encryptionKey(keys, keyVersion),
     bytes.slice(IV_LENGTH),
@@ -69,8 +81,8 @@ function encryptionKey(keys: EmailKeys, version: number): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
-function additionalData(accountId: string, keyVersion: number): Bytes {
-  return encodeFields(['torisetsu/v1/account-email', String(keyVersion), accountId]);
+function additionalData(use: Use, ownerId: string, keyVersion: number): Bytes {
+  return encodeFields([`torisetsu/v1/${use}`, String(keyVersion), ownerId]);
 }
 
 async function hmac(key: Bytes, fields: string[]): Promise<string> {

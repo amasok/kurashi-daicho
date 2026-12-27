@@ -116,7 +116,7 @@ describe('デプロイの設定', () => {
     });
 
     describe('1 日に D1 に書く行', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people で測る
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
         R2_READ_DAILY_LIMIT: 1,
@@ -145,6 +145,8 @@ describe('デプロイの設定', () => {
         REMINDER_DAYS_DAILY_LIMIT: 2,
         PUSH_SUBSCRIPTION_DAILY_LIMIT: 3,
         PUSH_SEND_DAILY_LIMIT: 2,
+        // 運営者が、登録できる人を足す 3 行。外すのは 2 行。残りの 1 行は、数の片付けに充てる
+        ALLOWED_PEOPLE_DAILY_LIMIT: 4,
       };
       /**
        * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
@@ -157,7 +159,7 @@ describe('デプロイの設定', () => {
         1 +
         OWN_WRITES_PER_DAY['end-others'] * 3 +
         1;
-      const PEOPLE = 8 + 3;
+      const PEOPLE = total('ALLOWED_PEOPLE_LIMIT');
       const rowsOf = (vars: Partial<Record<string, string | number>>) =>
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
       const current = environments.reduce(
@@ -165,8 +167,17 @@ describe('デプロイの設定', () => {
         ROWS_PER_PERSON * PEOPLE,
       );
 
+      it('登録できる人の上限は、cost.md で見込む人数と同じにする', () => {
+        expect(environments.map(([name, { vars }]) => [name, vars.ALLOWED_PEOPLE_LIMIT])).toEqual([
+          ['development', '3'],
+          ['production', '8'],
+        ]);
+        const cost = readFileSync(new URL('../../docs/cost.md', import.meta.url), 'utf8');
+        expect(cost).toContain('本番 8 人・開発環境 3 人');
+      });
+
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(84_049);
+        expect(current).toBe(84_209);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });
