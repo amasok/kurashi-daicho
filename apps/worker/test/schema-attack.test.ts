@@ -109,12 +109,12 @@ describe('制約', () => {
     "INSERT INTO notices VALUES ('n', 'missing', 'passkey-added', 0, 1, NULL, NULL)",
     "INSERT INTO notices VALUES ('n', 'a', 'passkey-added', 0, 1, 'c', NULL)",
     "INSERT INTO notices VALUES ('n', 'a', 'passkey-added', 0, 1, NULL, 1)",
-    "INSERT INTO vaults VALUES ('v', 'personal', 0, 0)",
+    "INSERT INTO vaults VALUES ('v', 'personal', 0, 0, NULL, 0)",
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
     "INSERT INTO account_key_pairs VALUES ('missing', 'p', 'w', 0)",
     "INSERT INTO households VALUES ('v', 'a', 0, 'n', 1, 1, 0, 0, 0, 0, NULL, NULL, 0)",
-    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL, 'edit', NULL)",
-    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'manager', NULL)",
+    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL, 'edit', NULL, 0)",
+    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'manager', NULL, 0)",
     "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL, 'edit')",
     "INSERT INTO household_events VALUES ('missing', 0, 'e', 'joined', 'a', 1, 'c')",
     "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
@@ -128,7 +128,7 @@ describe('制約', () => {
   it('1 アカウントが、いくつもの保管庫のメンバーになれる。同じ保管庫の行は 1 つ', async () => {
     const member = (vault: string) =>
       run(
-        `INSERT INTO household_members VALUES ('${vault}', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'view', NULL)`,
+        `INSERT INTO household_members VALUES ('${vault}', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'view', NULL, 0)`,
       );
     await member('v');
     await member('w');
@@ -138,7 +138,7 @@ describe('制約', () => {
   it.each(['requested_by', 'requested_at', 'request', 'notes', 'notes_version'])(
     '申し込みの %s だけが欠けた招待は置けない',
     async (missing) => {
-      await run("INSERT INTO vaults VALUES ('v', 'household', 1, 0)");
+      await run("INSERT INTO vaults VALUES ('v', 'household', 1, 0, NULL, 0)");
       await run(
         "INSERT INTO household_invites VALUES ('v', 'i', 1, 'l', 'c', 's', 1, 'a', 1, 'r', 'n', 1, 'edit')",
       );

@@ -54,7 +54,7 @@ export function productAdder<Writer extends AgentWriter>(
       );
       // ファイルを渡していないので、ファイルのせいで断られることはない
       if (typeof result === 'object') throw new Error('unexpected file refusal');
-      return result === 'view-only' ? 'read-only' : result;
+      return result;
     },
   };
 }

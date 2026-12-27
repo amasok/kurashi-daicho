@@ -174,7 +174,7 @@ SELECT json_group_array(json_array(vault_id, account_id, ended_at, ended_by))
 FROM household_members WHERE ended_at IS NOT NULL;
 ```
 
-戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが、`check_due` の列か `household_direct_invites` の表がない時点 (0014 より前) に戻したら、先にマイグレーションを流す。
+戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが、`check_due`・`agent_access` の列か `household_direct_invites` の表がない時点 (0016 より前) に戻したら、先にマイグレーションを流す。
 
 ```sql
 UPDATE household_members SET ended_at = gone.value ->> 2, ended_by = gone.value ->> 3
@@ -199,10 +199,13 @@ INSERT INTO storage_usage (scope, record_bytes, file_bytes, files)
 UPDATE storage_usage SET record_bytes = (SELECT coalesce(sum(length(record) * 3 / 4), 0) FROM products WHERE storage_usage.scope IN ('all', products.created_by));
 UPDATE storage_usage SET file_bytes = (SELECT coalesce(sum(bytes), 0) FROM files WHERE created_by = scope), files = (SELECT count(*) FROM files WHERE created_by = scope)
   WHERE scope <> 'all';
+UPDATE vaults SET agent_access = 0, agent_people = 0;
+UPDATE household_members SET agent_allowed = 0;
 UPDATE households SET check_due = manager_id IS NOT NULL, rotation_due = 1, version_floor = <世代> * 1000
   WHERE ended_at IS NULL;
 ```
 
+- エージェントは、自分だけの保管庫でも止まる。戻した時点より後に止めた人の設定が、生き返らないようにするため。使う人には、保管庫の画面で入れ直してもらう
 - 控えを取れなかったときは、どの保管庫のだれが外れたかを本人たちに確かめるまで、`LIBRARY_ENABLED` を入れない。確かめたら、控えと同じ形 (`[["保管庫の ID", "アカウントの ID", 日時, "removed"]]`) を手で作る
 - 5 の後、オーナーが鍵を開くと、メンバーを 1 人ずつ「残す」「外す」で選ぶ画面が出る。それまで、ほかの人には「オーナーの確かめを待っています」と出る。控えと、まだ送っていない変更は消えない
 - 戻した時点より後に参加した人は、招き直す。戻した時点より後に配った招待のリンクは、使わないように伝える。名前の招待も消えるので、招き直してもらう

@@ -1,3 +1,4 @@
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import type { EndReason, HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
 import type { OpenSession } from '../../identity/index.ts';
 
@@ -141,6 +142,11 @@ export type RoleChange = { readonly event: NewEvent & { readonly keyVersion: num
   { readonly role: 'view' } | { readonly role: 'edit'; readonly authKeyHash: string }
 );
 
+/** エージェントの設定の 1 つの、変えた後の値。`authKeyHash` は、許すときだけ要る */
+export type AgentChange = { readonly event: NewEvent & { readonly keyVersion: number } } & (
+  { readonly allowed: false } | { readonly allowed: true; readonly authKeyHash: string }
+);
+
 export type Refusal =
   | 'unauthenticated'
   /** 切り離したアカウント */
@@ -182,6 +188,7 @@ export interface OpenedInvite {
   readonly role: MemberRole;
   readonly expiresAt: number;
   readonly members: number;
+  readonly agentAccess: boolean;
   readonly requested: boolean;
   readonly notesVersion: number;
 }
@@ -214,6 +221,10 @@ export interface Household {
   /** いちばん新しい変更の番号 */
   readonly latestChange: number;
   readonly products: number;
+  /** エージェントに使わせるか */
+  readonly agentAccess: boolean;
+  /** 種類「人」を、エージェントに見せるか */
+  readonly agentPeople: boolean;
   readonly invites: readonly LiveInvite[];
   readonly roster: StoredRoster | null;
   /** 名前で招いて、まだ受けていない人。オーナーにだけ返す */
@@ -238,6 +249,7 @@ export interface ReceivedInvite {
   readonly keyWrap: string;
   readonly expiresAt: number;
   readonly members: number;
+  readonly agentAccess: boolean;
   readonly notesVersion: number;
   readonly nameVersion: number;
 }
@@ -254,6 +266,8 @@ export interface Member {
   readonly name: StoredName;
   readonly role: MemberRole;
   readonly joinedAt: number;
+  /** その人のエージェントに使わせるか。オーナーの行では見ない */
+  readonly agentAllowed: boolean;
 }
 
 export interface LiveInvite {
@@ -371,11 +385,32 @@ export interface MemberStore {
   disband(vaultId: string, proven: Proven): Promise<Outcome>;
 }
 
+/** エージェントの設定。オーナーだけが変えられる。許すほうだけ、証しが要り、操作の重さを数える */
+export interface AgentSettingStore {
+  /** 保管庫の設定を変える */
+  setVault(
+    session: OpenSession,
+    vaultId: string,
+    setting: AgentVaultSetting,
+    change: AgentChange,
+    now: number,
+  ): Promise<Outcome>;
+  /** その人のエージェントに使わせるかを変える。オーナー自身は、いつも使える */
+  setMember(
+    session: OpenSession,
+    vaultId: string,
+    memberId: string,
+    change: AgentChange,
+    now: number,
+  ): Promise<Outcome>;
+}
+
 export interface HouseholdDependencies {
   readonly households: HouseholdStore;
   readonly members: MemberStore;
   readonly invites: InviteStore;
   readonly directInvites: DirectInviteStore;
+  readonly agents: AgentSettingStore;
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;
   readonly now: () => number;

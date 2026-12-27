@@ -1,6 +1,24 @@
 /** 保管庫の「知らせ」の種類 */
-export const HOUSEHOLD_EVENT_KINDS = ['joined', 'left', 'removed', 'role-changed'] as const;
+export const HOUSEHOLD_EVENT_KINDS = [
+  'joined',
+  'left',
+  'removed',
+  'role-changed',
+  /** エージェントの設定を変えた。`accountId` は、保管庫の設定ならオーナー、人ごとの可・不可ならその人 */
+  'agents-changed',
+  'agent-allowed',
+  /** エージェントが足した・直した・消した。`accountId` は、トークンの持ち主 */
+  'agent-added',
+  'agent-edited',
+  'agent-deleted',
+] as const;
 export type HouseholdEventKind = (typeof HOUSEHOLD_EVENT_KINDS)[number];
+
+/** エージェントが書いたときの知らせの種類 */
+export type AgentEventKind = Extract<
+  HouseholdEventKind,
+  'agent-added' | 'agent-edited' | 'agent-deleted'
+>;
 
 /**
  * もう保管庫に入っていない理由

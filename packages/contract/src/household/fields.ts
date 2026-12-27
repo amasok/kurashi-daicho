@@ -16,7 +16,9 @@ export const inviteContentSchema = sealed(1024);
 export const requestContentSchema = sealed(512);
 /**
  * 知らせの中身。JSON で `{ "format": 1, "name": 参加した・抜けた・外した・権限を変えた人の名前 }`。
- * 権限を変えたときは、変えた後の `role` も入れる
+ * 権限を変えたときは、変えた後の `role` も入れる。
+ * エージェントの設定を変えたときは、`setting` (人ごとなら `name`) と、変えた後の `allowed`。
+ * エージェントが書いたときは、エージェントの名前の `agent` と、記録の名前の `name`。種類が「人」なら `name` はない
  */
 export const eventContentSchema = sealed(512);
 /** 控え。メンバー 7 人と、譲られたときの、前のオーナーの分 */

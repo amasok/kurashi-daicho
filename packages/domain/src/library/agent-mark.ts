@@ -3,43 +3,51 @@ import type { AgentMark, NewerProduct, Product } from './product.ts';
 
 type Marked = Product | NewerProduct;
 
+/**
+ * だれのエージェントが、いつ書いたか。`by` がなければ、前の持ち主を残さない
+ * @param by トークンの持ち主のアカウントの ID。共有の保管庫だけ
+ */
+function signed(mark: AgentMark, name: string, at: number, by: string | undefined): AgentMark {
+  // 知らない項目は残す
+  const others = Object.entries(mark).filter(([key]) => key !== 'by');
+  const rest = Object.fromEntries(others) as unknown as Omit<AgentMark, 'by'>;
+  return { ...rest, name, at, ...(by !== undefined && { by }) };
+}
+
 /** エージェントが新しく足した製品にする。入れた項目は、どれもまだ人が確かめていない */
-export const addedByAgent = (product: Product, name: string, at: number): Product => ({
+export const addedByAgent = (product: Product, name: string, at: number, by?: string): Product => ({
   ...product,
   editedAt: at,
-  agent: { name, at, action: 'added', unchecked: enteredItems(product) },
+  agent: signed({ name, at, action: 'added', unchecked: enteredItems(product) }, name, at, by),
 });
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
  * 前から残っているものは、そのまま残す
  */
-export const editedByAgent = (before: Product, after: Product, name: string, at: number): Product =>
-  withoutGoneManual({
-    ...after,
-    editedAt: at,
-    agent: {
-      ...before.agent,
-      ...{ name, at, action: 'edited' },
-      unchecked: [...new Set([...uncheckedItems(before), ...changedItems(before, after)])],
-    },
-  });
+export function editedByAgent(
+  before: Product,
+  after: Product,
+  name: string,
+  at: number,
+  by?: string,
+): Product {
+  const unchecked = [...new Set([...uncheckedItems(before), ...changedItems(before, after)])];
+  const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
+  return withoutGoneManual({ ...after, editedAt: at, agent: signed(mark, name, at, by) });
+}
 
 /**
  * エージェントが「消したもの」に移す。中身は変えないので、`editedAt` も、まだ確かめていない項目もそのまま。
  * 印の日時を `deletedAt` と同じにして、だれが消したかを `deleterOf` で分かるようにする
  */
-export const deletedByAgent = (product: Product, name: string, at: number): Product => ({
-  ...product,
-  deletedAt: at,
-  agent: {
-    ...product.agent,
-    ...{ name, at },
-    // 戻したときに、足したエージェントの名前が「直した」に変わらないようにする
-    action: product.agent?.name === name ? product.agent.action : 'edited',
-    unchecked: uncheckedItems(product),
-  },
-});
+export function deletedByAgent(product: Product, name: string, at: number, by?: string): Product {
+  const { agent } = product;
+  // 戻したときに、足したエージェントの名前が「直した」に変わらないようにする
+  const action = agent?.name === name && agent.by === by ? agent.action : 'edited';
+  const mark: AgentMark = { ...agent, name, at, action, unchecked: uncheckedItems(product) };
+  return { ...product, deletedAt: at, agent: signed(mark, name, at, by) };
+}
 
 /** 製品を消したエージェント。人が消したか、消していなければ undefined */
 export const deleterOf = ({ agent, deletedAt }: Marked): AgentMark | undefined =>

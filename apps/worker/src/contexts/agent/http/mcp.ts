@@ -5,7 +5,7 @@ import {
   listToolsParamsSchema,
   META,
 } from '@torisetsu/contract/mcp';
-import type { AgentSession, McpDependencies } from '../application/ports.ts';
+import type { AgentLogin, McpDependencies } from '../application/ports.ts';
 import { findSession } from '../application/session.ts';
 import {
   type Answer,
@@ -62,7 +62,7 @@ export async function answerMcp(
 
 async function dispatch(
   server: McpServer,
-  session: AgentSession,
+  session: AgentLogin,
   token: AgentToken,
   call: Call,
 ): Promise<Answer | Unauthenticated> {

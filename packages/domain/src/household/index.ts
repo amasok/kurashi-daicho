@@ -1,4 +1,5 @@
 export {
+  type AgentEventKind,
   END_REASONS,
   type EndReason,
   HOUSEHOLD_EVENT_KINDS,

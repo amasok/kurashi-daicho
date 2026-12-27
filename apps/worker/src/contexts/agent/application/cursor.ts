@@ -2,7 +2,7 @@ import { decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto'
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession } from './ports.ts';
 
-// 続きの場所は暗号化して渡す。中身を見せず、ほかの引数やほかのトークンで使わせないため
+// 続きの場所は暗号化して渡す。中身を見せず、ほかの引数やほかのトークン、ほかの保管庫で使わせないため
 
 /**
  * @param after ここまで見た、変更の番号

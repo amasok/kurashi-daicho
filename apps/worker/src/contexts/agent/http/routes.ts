@@ -1,13 +1,16 @@
 import {
+  type AgentVaultResponse,
   createAgentTokenRequestSchema,
+  listAgentTokensQuerySchema,
   type ListAgentTokensResponse,
+  setAgentVaultRequestSchema,
 } from '@torisetsu/contract/agent';
 import { idSchema } from '@torisetsu/contract/encoding';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import { type Context, Hono } from 'hono';
 import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
 import type { AgentDependencies, CreateRefusal } from '../application/ports.ts';
-import { createAgentToken } from '../application/tokens.ts';
+import { createAgentToken, setAgentVault } from '../application/tokens.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
 export interface AgentVariables {
@@ -51,7 +54,12 @@ export function agentRoutes() {
 
   routes.get('/tokens', async (c) => {
     const { agent, opened } = c.var;
-    const tokens = await agent.tokens.list(opened.accountId, agent.now());
+    const found = await agent.tokens.list(opened.accountId, agent.now());
+    const { data: query } = listAgentTokensQuerySchema.safeParse(c.req.query());
+    const tokens = found.map(({ sharedVaultIds, ...token }) => ({
+      ...token,
+      ...(query?.shared && { sharedVaultIds: [...sharedVaultIds] }),
+    }));
     return c.json<ListAgentTokensResponse>({ creatable: agent.creatable, tokens });
   });
 
@@ -74,6 +82,21 @@ export function agentRoutes() {
     if (id === undefined) return refuse(c, 'not-found');
     const result = await agent.tokens.stop(opened, id, agent.now());
     return result === 'stopped' ? c.body(null, 204) : refuse(c, result);
+  });
+
+  routes.get('/vault', async (c) => {
+    const { agent, opened } = c.var;
+    const found = await agent.vault.read(opened, agent.now());
+    return found ? c.json<AgentVaultResponse>(found) : refuse(c, 'not-found');
+  });
+
+  // 止めるのは、急いでできるように、鍵の証しを求めない
+  routes.put('/vault', async (c) => {
+    const { agent, opened } = c.var;
+    const body = setAgentVaultRequestSchema.safeParse(parseJson(await c.req.text())).data;
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const result = await setAgentVault(agent, opened, body);
+    return result === 'done' ? c.body(null, 204) : refuse(c, result);
   });
 
   return routes;

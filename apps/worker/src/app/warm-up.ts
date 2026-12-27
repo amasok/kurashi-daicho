@@ -60,6 +60,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     agents.sessions.countCall(REHEARSED_SESSION, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),
     agents.products.find(REHEARSED_SESSION, '', 0),
+    agents.sessions.choose(REHEARSED_SESSION, '', 0),
     agents.adder.add(REHEARSED_SESSION, { productId: '', writeId: '', record: '', compared: 0 }, 0),
     agents.editor.write(
       REHEARSED_SESSION,
@@ -94,6 +95,8 @@ function idleEnv(): Env {
     AGENT_CALL_DAILY_LIMIT: '1',
     AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '1',
     AGENT_ACCOUNT_DELETE_DAILY_LIMIT: '1',
+    AGENT_SHARED_WRITE_DAILY_LIMIT: '1',
+    HOUSEHOLD_DAILY_LIMIT: '1',
     MANUAL_FETCH_DAILY_LIMIT: '1',
     LIBRARY_GENERATION: '1',
     LIBRARY_WRITE_DAILY_LIMIT: '1',

@@ -30,10 +30,11 @@ import {
   isEmptyingEntries,
 } from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
-import type { AgentSession, EditAction, McpDependencies } from './ports.ts';
+import { sealNotice } from './notice.ts';
+import type { AgentSession, CallOutcome, EditAction, McpDependencies } from './ports.ts';
 import { detailOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
-import { openRecordKey } from './session.ts';
+import { openVaultKeys } from './session.ts';
 
 interface Target {
   readonly id: string;
@@ -73,12 +74,13 @@ type LinkChange = { readonly [Name in keyof LinkInput]?: LinkInput[Name] | undef
 };
 
 export type EditProductRefusal =
-  | 'unauthenticated'
-  | 'daily-limit'
+  | Exclude<CallOutcome, 'counted'>
   | 'not-found'
   | 'unreadable'
   /** 追加の許可がない */
   | 'read-only'
+  /** 持ち主が「見るだけ」の人 */
+  | 'view-only'
   /** 削除の許可がない */
   | 'cannot-delete'
   /** 直そうとした保証・リンク・期限・支払いが、この製品にないとき ('unknown-item') など */
@@ -153,19 +155,21 @@ async function rewrite(
     readonly after: Product | EditProductRefusal;
   },
 ) {
+  if (!session.canWrite) return refuse('view-only');
   const at = now();
   const today = dateInJapan(at);
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
-  const key = await openRecordKey(session, token);
+  const keys = await openVaultKeys(session, token);
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const sealed = await products.find(session, id, at);
-    if (sealed === undefined) return refuse('unauthenticated');
+    if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (sealed === null) return refuse('not-found');
-    if (sealed === 'deleted') return { status: 'gone' } as const;
-    const product = await openProduct(session, key, sealed);
+    const product = await openProduct(session, keys, sealed);
+    // 消してあることも、「人」なら伝えない
     if (product === HIDDEN) return refuse('not-found');
+    if (sealed.deleted) return product ? ({ status: 'gone' } as const) : refuse('not-found');
     // 新しい形の記録は、使っているファイルが分からず、書くとファイルが外れる
     if (!product || !isEditable(product)) return refuse('unreadable');
 
@@ -193,21 +197,23 @@ async function rewrite(
       return { status: 'unchanged', ...current, manualProblem: problem } as const;
     }
 
-    const name = await openAgentName(session, key);
+    const name = await openAgentName(session, token, keys);
+    const by = session.isShared ? session.accountId : undefined;
     const written =
       action === 'delete'
-        ? deletedByAgent(product, name, at)
-        : editedByAgent(product, settled(after), name, at);
+        ? deletedByAgent(product, name, at, by)
+        : editedByAgent(product, settled(after), name, at, by);
     // 読めない記録を書くと、どの端末でも開けなくなる
     const parsed = parseProduct(JSON.stringify(written));
     if (parsed.status !== 'editable') throw new Error('invalid product');
     const next = { id, version: version + 1 };
-    const { record, bytes } = await sealProduct(session, key, next, parsed.product);
+    const { record, bytes } = await sealProduct(session, keys.current, next, parsed.product);
     // 消す印の分は空けてあるので、消すときは確かめない
     if (action !== 'delete' && bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
 
+    const notice = await sealNotice(session, keys.current, action, name, parsed.product);
     const outcome = await editor.write(
-      session,
+      { ...session, notice },
       {
         ...{ action, record },
         ...{ productId: id, writeId: crypto.randomUUID(), baseVersion: version },
@@ -236,6 +242,8 @@ async function rewrite(
       case 'files-refused':
         return refuse('unreadable');
       case 'unauthenticated':
+        return refuse(await sessions.whyClosed(session, at));
+      case 'view-only':
       case 'storage-full':
         return refuse(outcome);
       default:

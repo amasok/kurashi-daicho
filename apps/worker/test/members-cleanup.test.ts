@@ -333,6 +333,22 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await libraryOf(guest).add();
   });
 
+  it('戻した時点で許していたエージェントは、すべて切った状態から始まる', async () => {
+    const { server, owner, guest } = await setUp(2);
+    await owner.create();
+    await join(server, owner, guest);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE vaults SET agent_access = 1, agent_people = 1'),
+      env.DB.prepare('UPDATE household_members SET agent_allowed = 1'),
+    ]);
+    const restore = await snapshot();
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    expect(await count('vaults', 'agent_access IS NOT 0 OR agent_people <> 0')).toBe(0);
+    expect(await count('household_members', 'agent_allowed <> 0')).toBe(0);
+  });
+
   it('手順の間は、戻った人に何も渡さない', async () => {
     const { server, owner, guest } = await setUp(2);
     await owner.create();

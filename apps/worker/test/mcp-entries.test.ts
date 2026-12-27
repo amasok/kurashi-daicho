@@ -150,6 +150,22 @@ describe('読む', () => {
     expect((await agent.result('get_product', { id })).text).not.toContain('"x"');
   });
 
+  it('1 度に同じ支払いを 2 つ足せば 2 つになり、送り直しても増えない', async () => {
+    const { account, agent, register } = await setUp();
+    const id = await register({ kind: 'home', name: '架空の部屋' });
+    const payment = { name: '駐車場代', amount: 5000, every: 1, startsOn: '2026-12-01' };
+    const input = { id, payments: [payment, payment] };
+    expect(await agent.read('update_product', { ...input, version: 1 })).toMatchObject({
+      updated: true,
+    });
+    const { payments, history } = await openRecord(account, id);
+    expect(payments?.map(({ name }) => name)).toEqual(['駐車場代', '駐車場代']);
+    expect(new Set(history?.map(({ paymentId }) => paymentId)).size).toBe(2);
+    expect(await agent.read('update_product', { ...input, version: 2 })).toMatchObject({
+      updated: false,
+    });
+  });
+
   it('記録は、新しいものから 20 個', async () => {
     const { agent, register } = await setUp();
     const history = Array.from({ length: 25 }, (_, index) => ({

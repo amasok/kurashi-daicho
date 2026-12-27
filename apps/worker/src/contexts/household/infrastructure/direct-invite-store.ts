@@ -189,7 +189,7 @@ export function directInviteStore(
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT invite.vault_id, invite.account_id, ${memberName.content}, ${keyVersion}, ${memberName.version}, ${notes.content}, ${notes.version}, invite.term, ${now}, NULL, invite.role, NULL ${invited(allowed)}`,
+            sql`SELECT invite.vault_id, invite.account_id, ${memberName.content}, ${keyVersion}, ${memberName.version}, ${notes.content}, ${notes.version}, invite.term, ${now}, NULL, invite.role, NULL, 0 ${invited(allowed)}`,
           )
           .onConflictDoUpdate({ target, set }),
         db
@@ -259,6 +259,7 @@ export const selectReceived = (
       keyWrap: sql<string>`invite.key_wrap`,
       expiresAt: sql<number>`invite.expires_at`,
       members: headsIn(vaultId),
+      agentAccess: sql<boolean>`${access.agentSettingOf('access', vaultId)}`.mapWith(Boolean),
       notesVersion: versionBefore('notes_version', vaultId, me),
       nameVersion: versionBefore('name_version', vaultId, me),
     })
