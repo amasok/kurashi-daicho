@@ -1,18 +1,137 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { build, defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 let outDir: string;
-
-const headers = readFileSync(new URL('./public/_headers', import.meta.url));
 
 function sha256(...parts: (string | Buffer)[]) {
   const hash = createHash('sha256');
   for (const part of parts) hash.update(part);
   return hash;
+}
+
+const integrity = (content: string | Buffer) => `sha256-${sha256(content).digest('base64')}`;
+
+// PDF を描く部屋 (docs/stage-3.md の「ファイルを開く」)。
+// 部屋は通信できないので、使うものは 2 つのファイルにまとめ、アプリが読んで渡す
+const room = await buildRoom();
+const roomIntegrity = integrity(room.code);
+const headers = withRoomHash(readFileSync(new URL('./public/_headers', import.meta.url), 'utf8'));
+
+async function buildRoom() {
+  const root = import.meta.dirname;
+  const compile = async (name: string) => {
+    const result = await build({
+      configFile: false,
+      root,
+      logLevel: 'warn',
+      publicDir: false,
+      build: {
+        write: false,
+        // 部屋では、ほかのファイルを読みに行かない
+        modulePreload: false,
+        rolldownOptions: {
+          input: resolve(root, `src/app/pdf/room/${name}.ts`),
+          // blob: の Worker にするので、ただのスクリプトにする
+          output: { format: 'iife' },
+          transform: { define: { 'import.meta': '{}' } },
+        },
+      },
+    });
+    const [output, ...others] = [result]
+      .flat()
+      .flatMap((one) => ('output' in one ? one.output : []));
+    if (output?.type !== 'chunk' || others.length > 0) throw new Error(`${name} が 1 つにならない`);
+    return output.code;
+  };
+  const [worker, room] = await Promise.all([compile('worker'), compile('room')]);
+  // HTML の中に置くので、タグに見える文字を残さない
+  const workerCode = JSON.stringify(worker).replaceAll('<', '\\x3c');
+  const code = `const WORKER_CODE=${workerCode};\n${room}`;
+  if (/<\/script|<!--|\r|\0/i.test(code)) throw new Error('HTML に入れられない文字がある');
+
+  const from = (folder: string, pattern: RegExp) => {
+    const path = resolve(root, '../../node_modules/pdfjs-dist', folder);
+    return readdirSync(path)
+      .filter((name) => pattern.test(name))
+      .map((name) => [name, readFileSync(resolve(path, name))] as const);
+  };
+  // 名前は PDF.js が頼むときの種類とファイル名。PDF のスクリプト用の quickjs は入れない
+  const files = [
+    ...from('cmaps', /\.bcmap$/).map(([name, content]) => [`cMapUrl/${name}`, content] as const),
+    ...from('standard_fonts', /\.(?:pfb|ttf)$/).map(
+      ([name, content]) => [`standardFontDataUrl/${name}`, content] as const,
+    ),
+    ...from('wasm', /^(?:openjpeg|jbig2)\.wasm$/).map(
+      ([name, content]) => [`wasmUrl/${name}`, content] as const,
+    ),
+  ];
+  const licenses = [
+    ...from('.', /^LICENSE$/),
+    ...from('cmaps', /^LICENSE/),
+    ...from('standard_fonts', /^LICENSE/),
+    ...from('wasm', /^LICENSE_(?:PDFJS_)?(?:OPENJPEG|JBIG2)$/),
+  ];
+  return {
+    code,
+    files: pack(files),
+    licenses: licenses.map(([, content]) => content.toString()).join('\n\n----\n\n'),
+  };
+}
+
+/** 目次の長さ (4 バイト)、目次 (名前と大きさの JSON)、中身の順に並べる */
+function pack(files: (readonly [name: string, content: Buffer])[]) {
+  const index = Buffer.from(JSON.stringify(files.map(([name, { length }]) => [name, length])));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(index.length);
+  return Buffer.concat([size, index, ...files.map(([, content]) => content)]);
+}
+
+function withRoomHash(source: string) {
+  const parts = source.split("'sha256-PDF_ROOM'");
+  if (parts.length !== 2)
+    throw new Error('_headers に、部屋のハッシュを入れる所がちょうど 1 つない');
+  return parts.join(`'${roomIntegrity}'`);
+}
+
+function pdfRoom(): Plugin {
+  const short = (content: string | Buffer) => sha256(content).digest('hex').slice(0, 8);
+  // .html にすると、アプリと同じ origin のページとして開けてしまう
+  const served = {
+    [`assets/pdf-room-${short(room.code)}.js`]: room.code,
+    [`assets/pdf-files-${short(room.files)}.bin`]: room.files,
+    'licenses/pdf.txt': room.licenses,
+  };
+  const [code, files] = Object.keys(served);
+  return {
+    name: 'pdf-room',
+    config: () => ({
+      define: {
+        __PDF_ROOM__: JSON.stringify({
+          code: { url: `/${code ?? ''}`, integrity: roomIntegrity },
+          files: { url: `/${files ?? ''}`, integrity: integrity(room.files) },
+        }),
+      },
+    }),
+    configureServer: ({ middlewares }) => {
+      middlewares.use((request, response, next) => {
+        const content = served[request.url?.slice(1) ?? ''];
+        if (content === undefined) next();
+        else response.end(content);
+      });
+    },
+    generateBundle() {
+      for (const [fileName, source] of Object.entries(served)) {
+        this.emitFile({ type: 'asset', fileName, source });
+      }
+    },
+    writeBundle() {
+      writeFileSync(resolve(outDir, '_headers'), headers);
+    },
+  };
 }
 
 export default defineConfig({
@@ -30,6 +149,7 @@ export default defineConfig({
         outDir = resolve(config.root, config.build.outDir);
       },
     },
+    pdfRoom(),
     VitePWA({
       // 登録と更新は src/app/service-worker.ts が受け持つ
       injectRegister: false,
@@ -37,10 +157,12 @@ export default defineConfig({
       // プラグインに作らせると、下の integrity が付かない。public/ に置いて <link> で読む
       manifest: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}', 'assets/pdf-files-*.bin'],
+        // PDF を描く部屋のコードと、まとめたファイル。どちらも 3 MB ほど
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
         // API の応答は端末に置かない。runtimeCaching を足さないこと
-        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/],
+        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/, /^\/licenses\//],
         cleanupOutdatedCaches: true,
         manifestTransforms: [
           (entries) => ({

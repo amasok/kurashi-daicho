@@ -22,9 +22,15 @@ for (const path of ['/', '/icon.svg', '/sw.js', '/products/unknown']) {
     const headers = response.headers();
 
     expect(response.status()).toBe(200);
-    expect(headers['content-security-policy']).toContain("default-src 'none'; script-src 'self';");
-    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
-    expect(headers['content-security-policy']).not.toContain('unsafe');
+    const policy = headers['content-security-policy'] ?? '';
+    expect(policy).toContain("default-src 'none';");
+    expect(policy).toContain("frame-ancestors 'none'");
+    // PDF を描く部屋のコード 1 つと、WebAssembly だけを足してある
+    expect(policy).toMatch(/ script-src 'self' 'sha256-[\w+/]{43}=' 'wasm-unsafe-eval';/);
+    expect(policy).toContain(" worker-src 'self' blob:;");
+    expect(policy).toContain(" connect-src 'self';");
+    expect(policy).not.toContain('frame-src');
+    expect(policy.replace("'wasm-unsafe-eval'", '')).not.toContain('unsafe');
     expect(headers['x-frame-options']).toBe('DENY');
     expect(headers['x-content-type-options']).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('no-referrer');
