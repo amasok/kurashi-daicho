@@ -600,6 +600,18 @@ describe('回数', () => {
     ]);
   });
 
+  it('日付の変わり目に要求が前後して届いても、数え直さない', async () => {
+    const { server, agent } = await setUp({ AGENT_ACCOUNT_CALL_DAILY_LIMIT: '2' });
+    const [before, after] = [Date.UTC(2026, 11, 26, 23, 59, 59, 999), Date.UTC(2026, 11, 27)];
+    const refused: boolean[] = [];
+    for (const time of [after, before, after, before]) {
+      server.time = time;
+      refused.push((await agent.result('find_products')).isError);
+    }
+    expect(refused).toEqual([false, false, true, true]);
+    expect((await usage()).results).toMatchObject([{ last_used_day: '2026-12-27', calls: 2 }]);
+  });
+
   it('1 人の上限は、止めたものも含めて、その人のトークンを足して数える', async () => {
     const { sent, server, browser, account, made, agent } = await setUp({
       AGENT_ACCOUNT_CALL_DAILY_LIMIT: '2',

@@ -44,7 +44,7 @@ export function rehearseMcp(count = AGENT_PAGE.products) {
         find: () => Promise.resolve(product),
       },
       now: () => Date.UTC(2026, 0, 1),
-      version: 'warm-up',
+      version: 'rehearsal',
       reportError: () => undefined,
     },
     {

@@ -77,16 +77,17 @@ export function agentSessionStore(
 
     async countCall(session, now) {
       const today = new Date(now).toISOString().slice(0, 10);
+      // 日付の変わり目に、前の日の要求が後から届いても、回数を 1 に戻さない。新しいほうの日に数える
       const callsToday = (whose = sql`1`) =>
-        sql`(SELECT coalesce(sum(used.calls), 0) FROM agent_tokens AS used WHERE used.last_used_day = ${today} AND ${whose})`;
+        sql`(SELECT coalesce(sum(used.calls), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${today} AND ${whose})`;
       const count = (column: SQL, added: 0 | 1) =>
-        sql`CASE WHEN ${agentTokens.lastUsedDay} = ${today} THEN ${column} + ${added} ELSE ${added} END`;
+        sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${today} THEN ${column} + ${added} ELSE ${added} END`;
       const open = agentOpen(standing)(session, now);
       const [counted, [token]] = await db.batch([
         db
           .update(agentTokens)
           .set({
-            lastUsedDay: today,
+            lastUsedDay: sql`max(coalesce(${agentTokens.lastUsedDay}, ''), ${today})`,
             calls: count(sql`${agentTokens.calls}`, 1),
             writes: count(sql`${agentTokens.writes}`, 0),
             deletes: count(sql`${agentTokens.deletes}`, 0),
