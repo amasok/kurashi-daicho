@@ -39,7 +39,7 @@ export async function deleteExpiredWrites(d1: D1Database, now: number): Promise<
 }
 
 /** まとめて消せないときに、分けて試す組の数 */
-const MAX_GROUPS = 30;
+const MAX_GROUPS = 10;
 
 /** 使用量と製品の数を数える単位 */
 interface Group {

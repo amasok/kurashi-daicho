@@ -56,15 +56,15 @@ export function deleteDetachedAccounts(
 }
 
 /** 1 つずつ試すときに見る数。消せないものが先に並んでいても、その後ろまで届くようにする */
-const MAX_CANDIDATES = 30;
+const MAX_CANDIDATES = 10;
 
-/** 残す日数を過ぎたアカウントの ID。古い順 */
+/** 残す日数を過ぎたアカウントの ID。消せないものが多くても、いつかはほかの人の番が来るように、順番は決めない */
 export async function detachedAccountIds(d1: D1Database, now: number): Promise<string[]> {
   const found = await drizzle(d1)
     .select({ id: accounts.id })
     .from(accounts)
     .where(lte(accounts.detachedAt, now - DETACHED_LIFETIME))
-    .orderBy(accounts.detachedAt, accounts.id)
+    .orderBy(sql`random()`)
     .limit(MAX_CANDIDATES);
   return found.map(({ id }) => id);
 }

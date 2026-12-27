@@ -122,6 +122,33 @@ describe('ほかの人が枠を使い切ったとき', () => {
   });
 });
 
+describe('アドレスの変更を毎日繰り返されたとき', () => {
+  it('ほかの人のふつうの知らせも、本人の退会の知らせも届く', async () => {
+    const { sent, server, noticesTo } = setUp();
+    const attacker = await register(server, sent, OTHER_ALLOWED);
+    const victim = await register(server, sent);
+    let to = THIRD;
+    for (let index = 0; index < 24; index += 1) {
+      if (index % 9 === 8) server.time += DAY;
+      const requested = await askChange(attacker.browser, sent, to);
+      const response = await change(attacker.browser, attacker.account, requested, to);
+      expect(response.status).toBe(204);
+      to = to === THIRD ? OTHER_ALLOWED : THIRD;
+      server.time += 10 * 60_000;
+    }
+    await flood(attacker.browser, attacker.account);
+    expect(await count('notices', "kind = 'email-changed'")).toBeGreaterThan(10);
+    await spendToday(server.time);
+    await addPasskey(victim.browser, victim.account);
+    expect((await withdraw(attacker.browser, attacker.account)).status).toBe(204);
+    expect(noticesTo(ALLOWED)).toEqual([]);
+    await runDaily(server, server.time + HOUR);
+    expect(noticesTo(ALLOWED)).toEqual(['くらし台帳にパスキーを追加しました']);
+    await runDaily(server, server.time + DAY);
+    expect(await count('notices', "kind = 'withdrawn'")).toBe(0);
+  });
+});
+
 describe('本人のアカウントで、先に上限まで使われたとき', () => {
   it('メールアドレスの変更と退会の知らせは、すぐに届く', async () => {
     const { sent, server, noticesTo } = setUp();

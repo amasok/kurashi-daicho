@@ -66,6 +66,8 @@ export interface OwnWrites {
     write: 'unlock-challenge' | 'select-account',
     now: number,
   ): Promise<boolean>;
+  /** 署名を確かめた後に呼ぶ。パスキーを持たない人には、減らせない */
+  reservePasskeyLogin(accountId: string, now: number): Promise<boolean>;
   reservePasskeyChallenge(session: OpenSession, now: number): Promise<boolean>;
 }
 

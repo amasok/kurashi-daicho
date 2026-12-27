@@ -15,16 +15,16 @@ export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
   return {
     async listUnsent(createdBefore, now, limit) {
       const { ordinary, perImportantKind } = NOTICE_SENDS_PER_ADDRESS;
-      // place は同じ宛先の同じ枠の中、turn は同じアカウントの中の順番
-      const waiting = sql`SELECT id, account_id, created_at, ${isImportant} AS important, row_number() OVER (PARTITION BY account_id, email_ciphertext, CASE WHEN ${isImportant} THEN kind END ORDER BY created_at, id) AS place FROM notices WHERE ${and(lte(notices.createdAt, createdBefore), gt(notices.expiresAt, now))}`;
-      const ranked = sql`(SELECT id, important, row_number() OVER (PARTITION BY account_id, important ORDER BY created_at, id) AS turn FROM (${waiting}) WHERE place <= CASE WHEN important THEN ${perImportantKind} ELSE ${ordinary} END) AS ranked`;
+      // place は同じアカウントの同じ枠の中、turn は同じアカウントの中の順番。暗号文は毎回変わるので、宛先では分けない
+      const waiting = sql`SELECT id, account_id, created_at, ${isImportant} AS important, row_number() OVER (PARTITION BY account_id, CASE WHEN ${isImportant} THEN kind END ORDER BY created_at, id) AS place FROM notices WHERE ${and(lte(notices.createdAt, createdBefore), gt(notices.expiresAt, now))}`;
+      const ranked = sql`(SELECT id, important, row_number() OVER (PARTITION BY account_id ORDER BY important DESC, place, created_at, id) AS turn FROM (${waiting}) WHERE place <= CASE WHEN important THEN ${perImportantKind} ELSE ${ordinary} END) AS ranked`;
       const unsent = await db
         .select({ notice: notices })
         .from(notices)
         .innerJoin(ranked, sql`ranked.id = ${notices.id}`)
         .orderBy(
-          sql`ranked.important DESC`,
           sql`ranked.turn`,
+          sql`ranked.important DESC`,
           asc(notices.createdAt),
           asc(notices.id),
         )

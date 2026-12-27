@@ -27,6 +27,15 @@ export function ownWrites(d1: D1Database, keyChangesPerDay: number): OwnWrites {
       return countSend(db, [counter], [counter]);
     },
 
+    reservePasskeyLogin(accountId, now) {
+      const counter = {
+        scope: `passkey-login:${accountId}`,
+        period: countingPeriods(now).day,
+        limit: OWN_WRITES_PER_DAY['passkey-login'],
+      };
+      return countSend(db, [counter], [counter]);
+    },
+
     async reservePasskeyChallenge({ accountId }, now) {
       const { full, count } = keyChangeCount(
         db,

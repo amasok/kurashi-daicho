@@ -365,3 +365,17 @@ it('書く行は、退会で 8 行、取り消して開くと 9 行 (どちら�
   await sessionOf(await cancel(back, account));
   expect([left, written() - before]).toEqual([8, 9]);
 });
+
+// tools/deploy/config.test.ts と docs/cost.md の数。送った知らせを数える 3 行 (3 通で 9 行) は、別に見込む
+it('新しい端末を覚えて取り消し、また退会しても、知らせを数える分のほかに 16 行まで', async () => {
+  const { DB, written } = meteredD1(env.DB);
+  const { sent, server, browser, account } = await setUp({ DB });
+  expect((await withdraw(browser, account)).status).toBe(204);
+  const back = await comeIn(server, sent);
+  const start = written();
+  const { authKey } = account.request;
+  const device = (await newDevice()).request;
+  await sessionOf(await back.post(AUTH_KEY, { authKey, device, cancelWithdrawal: true }));
+  expect((await withdraw(back, account)).status).toBe(204);
+  expect(written() - start - 3 * 3).toBeLessThanOrEqual(16);
+});

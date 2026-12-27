@@ -97,6 +97,7 @@ export function passkeyRoutes() {
     const body = await readJson(c, logInWithPasskeyRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const issued = await logInWithPasskey(c.var.identity, body, sessionToken(c));
+    if (issued === 'daily-limit') return refuseForToday(c);
     return issued ? respondWithIssued(c, issued) : fail(c, 403, 'passkey_rejected');
   });
 

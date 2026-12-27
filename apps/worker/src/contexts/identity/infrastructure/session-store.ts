@@ -15,7 +15,7 @@ export type EndPushes = (deviceIds: SQL, when: SQL) => BatchItem<'sqlite'>;
 
 /** ログアウトのほかに、止めるものがあるかの条件。agent と reminder の表を読むので、app/ が渡す */
 export interface Connections {
-  readonly agents: (accountId: string) => SQL;
+  readonly agents: (accountId: string, now: number) => SQL;
   readonly pushes: (deviceIds: SQL) => SQL;
 }
 
@@ -229,7 +229,7 @@ export function sessionStore(
       // セッションの切れた端末にも、宛先は残っている
       const otherDevices = sql`SELECT id FROM ${devices} WHERE ${devices.accountId} = ${accountId} AND ${devices.id} IS NOT ${deviceId}`;
       const { statements, recorded, outcomeOf } = limitedKeyChange(db, change, {
-        due: sql`(EXISTS (SELECT 1 FROM sessions AS other WHERE other.account_id = ${accountId} AND other.token_hash <> ${tokenHash} AND other.expires_at > ${change.now}) OR ${connections.pushes(otherDevices)} OR ${connections.agents(accountId)})`,
+        due: sql`(EXISTS (SELECT 1 FROM sessions AS other WHERE other.account_id = ${accountId} AND other.token_hash <> ${tokenHash} AND other.expires_at > ${change.now}) OR ${connections.pushes(otherDevices)} OR ${connections.agents(accountId, change.now)})`,
         daily: endOthersCount(db, { accountId, now: change.now }),
       });
       const [decided, noticed] = await db.batch([

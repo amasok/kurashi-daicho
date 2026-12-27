@@ -13,6 +13,7 @@ import {
   count,
   dump,
   expectError,
+  newDevice,
   OTHER_ALLOWED,
   register,
   Server,
@@ -147,6 +148,54 @@ describe('パスキーを足し始める', () => {
   });
 });
 
+describe('パスキーで入る', () => {
+  it('1 日の数に達したら断る。ほかの人は入れ、本人もメールのコードで入れて、次の日にはまた入れる', async () => {
+    const at = await setUp();
+    const { sent, server, browser, account } = at;
+    const { authenticator } = await addPasskey(browser, account);
+    const { accountId } = account.request;
+    const logIn = () => new Browser(server).logInWithPasskey(authenticator, accountId);
+    for (let index = 0; index < OWN_WRITES_PER_DAY['passkey-login']; index += 1) {
+      expect((await logIn()).status).toBe(200);
+    }
+    await expectError(await logIn(), 429, 'daily_limit_reached');
+    expect(await count('sessions', 'passkey_id IS NOT NULL')).toBe(
+      OWN_WRITES_PER_DAY['passkey-login'],
+    );
+    const other = await register(server, sent, OTHER_ALLOWED);
+    const theirs = await addPasskey(other.browser, other.account);
+    const entered = await new Browser(server).logInWithPasskey(
+      theirs.authenticator,
+      other.account.request.accountId,
+    );
+    expect(entered.status).toBe(200);
+    await sessionOf(await unlock(await enter(server, sent), account));
+    server.time += DAY;
+    expect((await logIn()).status).toBe(200);
+  });
+
+  // 使い捨ての値の 3 行と、知らせを送った数は、別に見込む
+  it('新しい端末を覚えて開き、片付けるまで、1 回 13 行まで', async () => {
+    const { server, rowsOf, browser, account } = await setUp({ EMAIL_NOTICE_DAILY_LIMIT: '1' });
+    const { authenticator } = await addPasskey(browser, account);
+    const { accountId, authKey } = account.request;
+    const times = 5;
+    const rows = await rowsOf(async () => {
+      for (let index = 0; index < times; index += 1) {
+        const entered = new Browser(server);
+        await entered.logInWithPasskey(authenticator, accountId);
+        const device = (await newDevice()).request;
+        const path = '/api/identity/unlock/auth-key';
+        await sessionOf(await entered.post(path, { authKey, device }));
+      }
+    });
+    const waiting = await count('notices');
+    expect(waiting).toBe(times);
+    // 後で、セッションと知らせを 1 行ずつ消す
+    expect(rows / times - 3 + 2).toBeLessThanOrEqual(13);
+  });
+});
+
 describe('鍵を開く前', () => {
   const most = Math.floor(PENDING_WRITES.limit / PENDING_WRITES['unlock-challenge']);
 
@@ -241,6 +290,14 @@ describe('ほかをすべてログアウトする', () => {
     expect((await browser.post(END_OTHERS, { authKey })).status).toBe(204);
     expect(await count('agent_tokens', 'stopped_at IS NOT NULL')).toBe(1);
     expect(sent.at(-1)?.body.subject).toBe('くらし台帳のほかの端末をログアウトしました');
+  });
+
+  it('期限の切れたエージェントだけなら、書かない', async () => {
+    const { rowsOf, browser, account } = await setUp();
+    expect((await browser.post(TOKENS, (await newToken(account)).body)).status).toBe(204);
+    await env.DB.prepare('UPDATE agent_tokens SET expires_at = 1').run();
+    const { authKey } = account.request;
+    expect(await rowsOf(() => browser.post(END_OTHERS, { authKey }))).toBe(0);
   });
 
   it('1 日の数に達したら断る。ほかの人の数には入らない', async () => {

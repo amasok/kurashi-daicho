@@ -42,6 +42,15 @@ export default {
     const { DB } = env;
     const now = controller.scheduledTime;
     if (isReminderTime(now)) return remind(env, now);
+    // 片付けが CPU の上限で止まっても届くように、先に送る
+    if (env.IDENTITY_ENABLED === 'true') {
+      try {
+        const identity = identityDependencies(env, () => now);
+        await resendNotices(identity, logMailFailure);
+      } catch {
+        logUnhandledError();
+      }
+    }
     const cleanUps: (() => Promise<void>)[] = [
       () => deleteExpiredRows(DB, now),
       () => deleteOldAccounts(DB, now, logCleanUpFailure),
@@ -73,13 +82,6 @@ export default {
         // 例外の中身はログに出さない。残った行は次の日に消える
         logUnhandledError();
       }
-    }
-    if (env.IDENTITY_ENABLED !== 'true') return;
-    try {
-      const identity = identityDependencies(env, () => now);
-      await resendNotices(identity, logMailFailure);
-    } catch {
-      logUnhandledError();
     }
   },
 } satisfies ExportedHandler<Env>;

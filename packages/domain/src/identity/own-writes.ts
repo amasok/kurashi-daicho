@@ -3,6 +3,8 @@
  * ふつうに使う数より多く、繰り返しても D1 の無料の枠を使い切らない数にする (docs/cost.md)。
  */
 export const OWN_WRITES_PER_DAY = {
+  /** パスキーで入る。達しても、メールのコードでは入れる */
+  'passkey-login': 10,
   /** パスキーを足し始める。1 日で上限の数まで足せる */
   'passkey-challenge': 10,
   /** 復旧キーを作り直す */
