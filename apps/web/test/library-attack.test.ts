@@ -9,11 +9,12 @@ import {
   firstMistake,
   toInput,
 } from '../src/contexts/library/application/product-input.ts';
-import { createLibrary, type Library, type LibraryAccount } from '../src/contexts/library/index.ts';
+import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import { libraryApi, libraryError } from '../src/contexts/library/infrastructure/library-api.ts';
 import {
   FakeDevice,
   FakeLibraryServer,
+  flush,
   input,
   MemoryLibraryStore,
   names,
@@ -37,7 +38,7 @@ afterEach(() => {
 
 const add = async (library: Library, part = {}) => {
   expect(await library.edit().save(input(part))).toMatchObject({ status: 'saved' });
-  await library.sync({ fresh: true });
+  await flush(library);
 };
 
 /** 呼ばれたことを知らせ、`release` まで答えを止める */
@@ -58,13 +59,7 @@ function gate() {
 
 /** API と端末の控えに、途中で手を入れられるタブ */
 function tab(api: LibraryApi = server.api, store: MemoryLibraryStore = device.store) {
-  return createLibrary({
-    api,
-    store,
-    withRemembered: (work) => work(device.remembered),
-    sessionLost: () => undefined,
-    now: () => server.time,
-  });
+  return device.tab({ api, store });
 }
 
 describe('途中で、閉じる・別の人が開く', () => {
@@ -73,9 +68,9 @@ describe('途中で、閉じる・別の人が開く', () => {
     const taro = await newAccount('taro');
     const held = gate();
     class SlowStore extends MemoryLibraryStore {
-      override async load(accountId: string, vaultId: string) {
-        const found = await device.store.load(accountId, vaultId);
-        if (accountId === 'hanako') await held.pass();
+      override async load(...args: Parameters<MemoryLibraryStore['load']>) {
+        const found = await device.store.load(...args);
+        if (args[0] === 'hanako') await held.pass();
         return found;
       }
     }
@@ -126,6 +121,8 @@ describe('途中で、閉じる・別の人が開く', () => {
       expect(names(library)).toEqual([]);
       expect(device.store.held()).toEqual([]);
       expect(device.store.accounts()).toEqual(how === 'close' ? [] : ['taro']);
+      // 書けたかどうかを確かめていないので、送信待ちには残る
+      expect(await library.unsent()).toMatchObject([{ accountId: 'hanako' }]);
     },
   );
 
@@ -159,8 +156,12 @@ describe('途中で、閉じる・別の人が開く', () => {
     let holding = false;
     class SlowStore extends MemoryLibraryStore {
       override async update(...args: Parameters<MemoryLibraryStore['update']>) {
-        await device.store.update(...args);
+        const written = await device.store.update(...args);
         if (holding) await held.pass();
+        return written;
+      }
+      override load(...args: Parameters<MemoryLibraryStore['load']>) {
+        return device.store.load(...args);
       }
       override admit(accountId: string, vaultIds: readonly string[]) {
         return device.store.admit(accountId, vaultIds);
@@ -231,7 +232,9 @@ describe('2 つのタブと、世代', () => {
     await synced;
     expect(device.store.held()).toHaveLength(1);
     server.offline = true;
-    expect(names(await device.open(hanako))).toEqual(['残る製品']);
+    const again = await device.open(hanako);
+    expect(names(again)).toEqual(['残る製品']);
+    expect(again.state()).toMatchObject({ unsent: 0, unread: 0 });
   });
 
   it('受け取り直している途中で、また世代が変わったら、控えを替えずに失敗にして、次で直る', async () => {
@@ -266,26 +269,27 @@ describe('2 つのタブと、世代', () => {
       first.edit().save(input({ name: '一つ目' })),
       second.edit().save(input({ name: '二つ目' })),
     ]);
-    await Promise.all([first.sync({ fresh: true }), second.sync({ fresh: true })]);
+    await Promise.all([flush(first), flush(second)]);
     server.offline = true;
     expect(names(await device.open(hanako))).toEqual(['一つ目', '二つ目']);
   });
 });
 
 describe('応答が届かないまま、ほかの端末が変える', () => {
-  it('届かなかった削除の後で、ほかの端末が戻して直していたら、消し直さずに知らせる', async () => {
+  it('届かなかった削除の後で、ほかの端末が戻して直していたら、消し直さない', async () => {
     const first = await device.open(hanako);
     await add(first);
-    const stale = only(first);
     server.lose('put');
-    expect(await first.remove(stale)).toBe('unreachable');
+    expect(await first.remove(only(first))).toBeNull();
+    await device.idle();
     const second = await new FakeDevice(server, ['hanako']).open(hanako);
     await second.restore(only(second));
     await second.edit(only(second).id).save(input({ name: '直した炊飯器' }));
+    await flush(second);
 
     // 送り直しは、同じ送信の ID なので「書けていた」になるが、直した中身は消さない
-    expect(await first.remove(stale)).toBeNull();
-    await first.sync({ fresh: true });
+    await flush(first);
+    expect(only(first).waiting).toBeNull();
     expect(only(first).product).toMatchObject({ name: '直した炊飯器' });
     expect(only(first).product).not.toHaveProperty('deletedAt');
   });
@@ -294,6 +298,7 @@ describe('応答が届かないまま、ほかの端末が変える', () => {
     const first = await device.open(hanako);
     await add(first);
     await first.remove(only(first));
+    await flush(first);
     const stale = only(first);
     server.fail('purge');
     expect(await first.purge(stale)).toBe('unreachable');
@@ -302,45 +307,6 @@ describe('応答が届かないまま、ほかの端末が変える', () => {
     expect(await first.purge(stale)).toBeNull();
     expect(names(first)).toEqual([]);
   });
-
-  it('429 と、1 日の回数の上限の後は、同じ送信の ID で続き、1 つだけ書く', async () => {
-    const ids: string[] = [];
-    const api = server.api;
-    const library = tab({
-      ...api,
-      put: (vaultId, write) => {
-        ids.push(write.writeId);
-        return api.put(vaultId, write);
-      },
-    });
-    library.open(hanako);
-    await library.sync();
-    const editor = library.edit();
-    const entered = input();
-    server.fail('put', 'too-many-requests');
-    expect(await editor.save(entered)).toMatchObject({ problem: 'too-many-requests' });
-    server.fail('put', 'daily-limit');
-    expect(await editor.save(entered)).toMatchObject({ problem: 'daily-limit' });
-    expect(await editor.save(entered)).toMatchObject({ status: 'saved' });
-    expect(ids).toHaveLength(3);
-    expect(new Set(ids).size).toBe(1);
-    expect(server.products.size).toBe(1);
-  });
-
-  it.each(['too-many-products', 'storage-full'] as const)(
-    '%s で断られても消せて、その後に同じ画面から登録できる',
-    async (code) => {
-      const library = await device.open(hanako);
-      await add(library, { name: '前からある製品' });
-      const editor = library.edit();
-      server.fail('put', code);
-      expect(await editor.save(input())).toMatchObject({ problem: code });
-      expect(await library.remove(only(library))).toBeNull();
-      expect(await editor.save(input())).toMatchObject({ status: 'saved' });
-      await library.sync({ fresh: true });
-      expect(library.state().entries).toHaveLength(2);
-    },
-  );
 });
 
 describe('おかしなサーバー', () => {
@@ -364,6 +330,7 @@ describe('おかしなサーバー', () => {
     const [old] = server.products.values();
     if (!old) throw new Error('製品がない');
     await library.remove(only(library));
+    await flush(library);
     await library.purge(only(library));
     await library.sync({ fresh: true });
     for (const version of [old.version, 3, 4]) {

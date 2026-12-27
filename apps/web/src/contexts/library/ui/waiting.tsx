@@ -1,0 +1,180 @@
+import type { Library } from '../application/library.ts';
+import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { Confirm } from './confirm.tsx';
+import { ExportUnsent } from './export.tsx';
+import type { ScreenProps } from './library-screens.tsx';
+import { type Delivery, problemText, productTitle, refusalText, waitingText } from './messages.ts';
+import { DELETED_PATH, type Navigation, overlapPath, productPath } from './navigation.ts';
+import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
+import { Icon, ProductPicture } from './pictures.tsx';
+
+/** 行に出す、まだ送っていない印 */
+export function WaitingMark({
+  waiting,
+  delivery,
+}: {
+  waiting: ProductEntry['waiting'];
+  delivery: Delivery;
+}) {
+  return waiting && <span className="waiting">{waitingText(waiting, delivery)}</span>;
+}
+
+/** 送るのを待っていて、人に決めてもらうこと */
+export function WaitingNote({
+  library,
+  entry,
+  Link,
+  onGone,
+}: {
+  library: Library;
+  entry: ProductEntry;
+  Link: Navigation['Link'];
+  /** 捨てたか、別の製品として登録し直して、この製品がなくなった */
+  onGone: () => void;
+}) {
+  const { id, product, waiting } = entry;
+  const [busy, problem, run] = useAction();
+  if (!waiting || waiting.step === 'send') return null;
+  if (waiting.step === 'choose') {
+    return (
+      <div className="note stack">
+        <p>
+          <strong>変更が重なりました</strong>
+          <br />
+          残すほうを選ぶまで、この変更は送りません。
+        </p>
+        <Link to={overlapPath(id)} className="button">
+          残すほうを選ぶ
+        </Link>
+      </div>
+    );
+  }
+  const { step, seen } = waiting;
+  const act = async (action: Promise<WriteProblem | null>) => {
+    const failed = await action;
+    if (!failed && !library.state().entries.some((other) => other.id === id)) onGone();
+    return failed;
+  };
+  return (
+    <div className="note stack">
+      <p>
+        {step === 'gone'
+          ? 'この製品は、サーバーからなくなっています。この端末にある内容で登録し直すか、捨てるかを選んでください。'
+          : step === 'refused'
+            ? refusalText(waiting.reason, isDeleted(entry))
+            : 'ほかの端末の新しいアプリで、同じ所が変わっていました。アプリを新しくすると送れます。'}
+      </p>
+      <ProblemText problem={problem} />
+      {step !== 'update-required' && (
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            run(() =>
+              act(step === 'gone' ? library.registerAgain(id, seen) : library.retry(id, seen)),
+            );
+          }}
+        >
+          {step === 'gone' ? '登録し直す' : 'もう一度送る'}
+        </button>
+      )}
+      <Confirm
+        label="変更を捨てる"
+        name={`${productTitle(product)} の変更を捨てる`}
+        question="まだ送っていない変更を捨てますか。元に戻せません。"
+        answer="捨てる"
+        disabled={busy}
+        problemText={problemText}
+        action={() => act(library.discard(id, seen))}
+      />
+    </div>
+  );
+}
+
+const DELIVERIES: Record<Delivery, string> = {
+  now: 'つながっているので、送れるものは順に送ります。',
+  connect: 'つながったら、アプリを開いている間に送ります。',
+  login: 'ログインすると送ります。',
+  never:
+    'このアカウントは見ることだけができるので、送れません。書き出すか、捨てるかを選んでください。',
+};
+
+/** まだ送っていない変更の一覧 */
+export function UnsentScreen({
+  library,
+  state,
+  navigation,
+  delivery,
+}: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'delivery'>) {
+  const { Link } = navigation;
+  const waiting = state.entries.filter((entry) => entry.waiting);
+  const unreadable = state.unsent - waiting.length;
+  return (
+    <>
+      <BackBar
+        title={<Heading>まだ送っていない変更</Heading>}
+        onBack={() => {
+          navigation.goBack('/');
+        }}
+      />
+      <main className="column screen">
+        <p role="status" className="text">
+          {state.unsent === 0 ? 'すべて送りました。' : DELIVERIES[delivery]}
+        </p>
+        {unreadable > 0 && (
+          <p className="note">
+            {unreadable} 件は、この画面では読めません。アプリを新しくすると、読めることがあります。
+          </p>
+        )}
+        <ul className="items">
+          {waiting.map((entry) => (
+            <li key={entry.id}>
+              <Link to={pathOf(entry)}>
+                <ProductPicture name={entry.product.name} width={58} />
+                <span className="item-text">
+                  <strong>{productTitle(entry.product)}</strong>
+                  {isDeleted(entry) && <span>消した製品</span>}
+                  <WaitingMark waiting={entry.waiting} delivery={delivery} />
+                </span>
+                <Icon name="forward" size={20} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {state.unsent > 0 && (
+          <>
+            <p className="note">
+              {state.kept
+                ? 'まだこの端末にしかありません。長く使わないと、ブラウザが消すことがあります。ホーム画面に追加しておくと、消されにくくなります。'
+                : 'この端末には残していません。送り終わる前に画面を閉じると、消えます。'}
+            </p>
+            <ExportUnsent make={library.exportOpened} />
+            {delivery === 'never' && (
+              <Confirm
+                label="すべて捨てる"
+                question="まだ送っていない変更を、すべて捨てますか。元に戻せません。"
+                answer="捨てる"
+                disabled={false}
+                action={async () => {
+                  for (const { id, waiting: found } of waiting) {
+                    const problem = found && (await library.discard(id, found.seen));
+                    if (problem) return problem;
+                  }
+                  return null;
+                }}
+              />
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+const pathOf = (entry: ProductEntry): string =>
+  entry.waiting?.step === 'choose'
+    ? overlapPath(entry.id)
+    : isDeleted(entry)
+      ? DELETED_PATH
+      : productPath(entry.id);

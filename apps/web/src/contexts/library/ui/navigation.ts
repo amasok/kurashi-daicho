@@ -15,11 +15,13 @@ export interface Navigation {
 }
 
 export const DELETED_PATH = '/settings/deleted';
+export const UNSENT_PATH = '/unsent';
+export const overlapPath = (id: string): string => `/products/${id}/overlap`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
-  | { readonly screen: 'list' | 'search' | 'deadlines' | 'deleted' | 'new' }
-  | { readonly screen: 'product' | 'edit'; readonly id: string };
+  | { readonly screen: 'list' | 'search' | 'deadlines' | 'deleted' | 'unsent' | 'new' }
+  | { readonly screen: 'product' | 'edit' | 'overlap'; readonly id: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
   '/': { screen: 'list' },
@@ -27,12 +29,14 @@ const ROUTES: Partial<Record<string, Route>> = {
   '/deadlines': { screen: 'deadlines' },
   '/products/new': { screen: 'new' },
   [DELETED_PATH]: { screen: 'deleted' },
+  [UNSENT_PATH]: { screen: 'unsent' },
 };
 
 /** 製品の画面でなければ null */
 export function routeOf(path: string): Route | null {
-  const [, id, edit] = /^\/products\/([0-9a-f-]{36})(\/edit)?$/.exec(path) ?? [];
-  if (id !== undefined) return { screen: edit === undefined ? 'product' : 'edit', id };
+  const [, id, part = 'product'] =
+    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap))?$/.exec(path) ?? [];
+  if (id !== undefined) return { screen: part as 'product' | 'edit' | 'overlap', id };
   return ROUTES[path] ?? null;
 }
 

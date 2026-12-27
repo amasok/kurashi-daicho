@@ -1,16 +1,26 @@
+import { copyMark } from '../application/held.ts';
 import type {
   HeldProduct,
   LibraryStore,
+  Pending,
   Position,
   StoredChange,
   StoredVault,
+  Unsent,
 } from '../application/ports.ts';
 
 /** 鍵の DB (`torisetsu`) とは分ける。片方が壊れても、もう片方を使えるようにする */
 const DATABASE = 'torisetsu-library';
-const DATABASE_VERSION = 1;
+/**
+ * - 1: 控えだけ
+ * - 2: 送信待ちを足した
+ *
+ * 版を上げると、前の版の画面はこの DB を開けず、控えを置かずに動く。送信待ちを知らない画面に、消させないため
+ */
+const DATABASE_VERSION = 2;
 const VAULTS = 'vaults';
 const PRODUCTS = 'products';
+const OUTBOX = 'outbox';
 /** 端末に置く形の版。知らない版は、消さずに残す (docs/release.md) */
 const FORMAT = 1;
 
@@ -24,15 +34,21 @@ interface VaultRow {
 
 interface ProductRow {
   readonly format: typeof FORMAT;
-  readonly product: HeldProduct;
+  readonly product: Omit<HeldProduct, 'pending'>;
+}
+
+interface PendingRow {
+  readonly format: typeof FORMAT;
+  readonly pending: Pending;
 }
 
 interface Stores {
   readonly vaults: IDBObjectStore;
   readonly products: IDBObjectStore;
+  readonly outbox: IDBObjectStore;
 }
 
-/** 製品の控えを IndexedDB に置く。中身は暗号文のままで、ほかは ID・版・時刻だけ */
+/** 製品の控えと送信待ちを IndexedDB に置く。中身は暗号文のままで、ほかは ID・版・時刻だけ */
 export function libraryStore(): LibraryStore {
   return {
     retain: (accountIds) =>
@@ -54,11 +70,8 @@ export function libraryStore(): LibraryStore {
         }
       }),
 
-    load: (accountId, vaultId) =>
-      transact('readonly', async (stores) => {
-        const key: VaultKey = [accountId, vaultId];
-        return (await read(stores, key, 'all')) ?? { position: null, products: [] };
-      }),
+    load: (accountId, vaultId, ids) =>
+      transact('readonly', (stores) => read(stores, [accountId, vaultId], ids)),
 
     update: (accountId, vaultId, ids, change) =>
       transact('readwrite', async (stores) => {
@@ -66,36 +79,89 @@ export function libraryStore(): LibraryStore {
         const stored = await read(stores, key, ids);
         // 待つ間に、ログアウトして消えていた
         const next = stored && change(stored);
-        if (next) write(stores, key, next);
+        if (next) write(stores, key, stored, next);
+        return next !== null;
+      }),
+
+    unsent: () =>
+      transact('readonly', async ({ outbox }) => {
+        const [keys, rows] = await Promise.all([
+          done(outbox.getAllKeys()) as Promise<ProductKey[]>,
+          done(outbox.getAll()) as Promise<PendingRow[]>,
+        ]);
+        return rows.flatMap((row, index): Unsent[] => {
+          const [accountId, vaultId, id] = keys[index] ?? [];
+          const pending = checked(row)?.pending;
+          return accountId && vaultId && id && pending ? [{ accountId, vaultId, id, pending }] : [];
+        });
+      }),
+
+    discard: (accountId, revisions) =>
+      transact('readwrite', async ({ outbox }) => {
+        const range = IDBKeyRange.bound([accountId], [accountId, []]);
+        const keys = (await done(outbox.getAllKeys(range))) as ProductKey[];
+        for (const key of keys) {
+          const row = checked((await done(outbox.get(key))) as PendingRow | undefined);
+          if (row && revisions.includes(row.pending.revision)) outbox.delete(key);
+        }
       }),
   };
 }
 
 async function read(
-  { vaults, products }: Stores,
+  { vaults, products, outbox }: Stores,
   key: VaultKey,
   ids: readonly string[] | 'all',
 ): Promise<StoredVault | null> {
-  const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
-  if (!row) return null;
-  const rows =
-    ids === 'all'
-      ? ((await done(products.getAll(within(key)))) as ProductRow[])
-      : await Promise.all(
-          ids.map((id) => done(products.get([...key, id])) as Promise<ProductRow | undefined>),
-        );
-  return { position: row.position, products: rows.flatMap((row) => checked(row)?.product ?? []) };
+  const vault = checked((await done(vaults.get(key))) as VaultRow | undefined);
+  if (!vault) return null;
+  const readFrom = async <Row extends { readonly format: number }>(store: IDBObjectStore) => {
+    if (ids !== 'all') {
+      const rows = ids.map((id) => done(store.get([...key, id])) as Promise<Row | undefined>);
+      return new Map((await Promise.all(rows)).map((row, index) => [ids[index], checked(row)]));
+    }
+    const [keys, rows] = await Promise.all([
+      done(store.getAllKeys(within(key))) as Promise<ProductKey[]>,
+      done(store.getAll(within(key))) as Promise<Row[]>,
+    ]);
+    return new Map(rows.map((row, index) => [keys[index]?.[2], checked(row)]));
+  };
+  const [copies, waiting] = await Promise.all([
+    readFrom<ProductRow>(products),
+    readFrom<PendingRow>(outbox),
+  ]);
+  const found = [...new Set([...copies.keys(), ...waiting.keys()])].flatMap((id) => {
+    const [product, pending] = [copies.get(id)?.product, waiting.get(id)?.pending ?? null];
+    if (id === undefined || !(product ?? pending)) return [];
+    return [{ id, copy: product?.copy ?? null, unread: product?.unread ?? null, pending }];
+  });
+  return { position: vault.position, products: found };
 }
 
-function write({ vaults, products }: Stores, key: VaultKey, change: StoredChange): void {
+/** 変わった部分だけを書く。控えを置く空きがなくても、送り終えた送信待ちは消せるようにする */
+function write(
+  { vaults, products, outbox }: Stores,
+  key: VaultKey,
+  stored: StoredVault,
+  change: StoredChange,
+): void {
   vaults.put({ format: FORMAT, position: change.position } satisfies VaultRow, key);
+  const before = new Map(stored.products.map((held) => [held.id, held]));
   const productKey = (id: string): ProductKey => [...key, id];
   for (const id of change.remove) products.delete(productKey(id));
-  for (const { id, copy, unread } of change.put) {
-    products.put(
-      { format: FORMAT, product: { id, copy, unread } } satisfies ProductRow,
-      productKey(id),
-    );
+  for (const { id, copy, unread, pending } of change.put) {
+    const held = before.get(id);
+    if (!held || copyMark(held) !== copyMark({ copy, unread })) {
+      if (copy ?? unread) {
+        products.put(
+          { format: FORMAT, product: { id, copy, unread } } satisfies ProductRow,
+          productKey(id),
+        );
+      } else products.delete(productKey(id));
+    }
+    if (held?.pending?.revision === pending?.revision) continue;
+    if (pending) outbox.put({ format: FORMAT, pending } satisfies PendingRow, productKey(id));
+    else outbox.delete(productKey(id));
   }
 }
 
@@ -118,7 +184,10 @@ async function transact<T>(
 ): Promise<T> {
   const database = await open();
   try {
-    const transaction = database.transaction([VAULTS, PRODUCTS], mode);
+    // 「保存しました」と伝えた変更が、電源が落ちても残るようにする
+    const transaction = database.transaction([VAULTS, PRODUCTS, OUTBOX], mode, {
+      durability: 'strict',
+    });
     const finished = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => {
         resolve();
@@ -134,6 +203,7 @@ async function transact<T>(
       result = await work({
         vaults: transaction.objectStore(VAULTS),
         products: transaction.objectStore(PRODUCTS),
+        outbox: transaction.objectStore(OUTBOX),
       });
     } catch (error) {
       abort(transaction);
@@ -158,8 +228,10 @@ function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE, DATABASE_VERSION);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(VAULTS);
-      request.result.createObjectStore(PRODUCTS);
+      const { objectStoreNames: names } = request.result;
+      for (const name of [VAULTS, PRODUCTS, OUTBOX]) {
+        if (!names.contains(name)) request.result.createObjectStore(name);
+      }
     };
     request.onsuccess = () => {
       resolve(request.result);

@@ -1,12 +1,42 @@
-import type { NewerProduct, Product } from '@torisetsu/domain/library';
-import type { LibraryErrorCode } from './ports.ts';
+import type { Conflict, NewerProduct, Product } from '@torisetsu/domain/library';
+import type { LibraryErrorCode, RefusedCode } from './ports.ts';
+
+/** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
+export type Waiting =
+  /** つながったら送る */
+  | { readonly step: 'send'; readonly seen: string }
+  /** 変更が重なった。残すほうを選んでもらうまで送らない */
+  | ({ readonly step: 'choose' } & Overlap)
+  /** サーバーからなくなっている。登録し直すか、捨てるかを選んでもらう */
+  | { readonly step: 'gone'; readonly seen: string }
+  /** この画面が知らない項目が重なった */
+  | { readonly step: 'update-required'; readonly seen: string }
+  /** 送り直しても変わらない理由で断られた */
+  | { readonly step: 'refused'; readonly reason: RefusedCode; readonly seen: string };
+
+export interface Overlap {
+  /**
+   * 相手がどこのものか
+   * - `device`: ほかの端末の変更
+   * - `server`: サーバーが前の時点に戻されたか、送った結果を確かめられなかった
+   * - `screen`: 入力している間に、ほかの画面か端末で変わった
+   */
+  readonly origin: 'device' | 'server' | 'screen';
+  readonly conflicts: readonly Conflict[];
+  readonly mine: Product;
+  readonly theirs: Product;
+  /** 見せた内容の印。選ぶ間に変わっていたら、選んだものを使わずに見せ直す */
+  readonly seen: string;
+}
 
 /** 画面に出す、1 つの製品 */
 export interface ProductEntry {
   readonly id: string;
+  /** サーバーから受け取った版。まだサーバーになければ 0 */
   readonly version: number;
   /** 版を受け取ったときの、サーバーの世代 */
   readonly generation: number;
+  /** 送っていない変更があれば、自分の値 */
   readonly product: Product | NewerProduct;
   /**
    * 直せない理由。
@@ -16,6 +46,8 @@ export interface ProductEntry {
   readonly locked: 'newer' | 'unread' | null;
   /** 消した日時 (サーバーの時計)。消していないか、まだ分からなければ null */
   readonly deletedAt: number | null;
+  /** 送っていない変更がなければ null */
+  readonly waiting: Waiting | null;
 }
 
 export interface LibraryState {
@@ -34,6 +66,10 @@ export interface LibraryState {
   readonly problem: LibraryErrorCode | null;
   /** 読めない変更の数 */
   readonly unread: number;
+  /** まだ送っていない変更の数。開けないものも数える */
+  readonly unsent: number;
+  /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
+  readonly kept: boolean;
   /** 端末に控えを置けない。画面を閉じるまで、メモリだけで使う */
   readonly storageFailed: boolean;
 }
@@ -45,14 +81,22 @@ export const CLOSED: LibraryState = {
   receiving: false,
   problem: null,
   unread: 0,
+  unsent: 0,
+  kept: false,
   storageFailed: false,
 };
 
 /** 書けなかった理由 */
 export type WriteProblem =
   | LibraryErrorCode
-  /** ほかの端末で変わっていた。新しい内容は受け取ってある */
+  /** 見せていた内容が、もう変わっていた。新しい内容を見て、もう一度決めてもらう */
   | 'changed'
+  /** 端末に書けなかった。何も変えていない */
+  | 'not-kept'
+  /** 先に、重なった変更のどちらを残すかを選ぶ */
+  | 'undecided'
+  /** 先に、送っていない変更を送る */
+  | 'unsent'
   /** 直せないもの (ProductEntry の locked) */
   | 'locked'
   | 'too-large'

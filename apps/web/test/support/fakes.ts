@@ -25,6 +25,7 @@ import {
   PasskeyError,
   type PasskeyErrorCode,
   type RegistrationRequest,
+  type LeftKeys,
   type RememberedDevice,
   type ResetStatus,
   type Session,
@@ -473,6 +474,7 @@ export class FakeServer {
 export class MemoryStore implements DeviceStore {
   current: RememberedDevice | null = null;
   candidate: RememberedDevice | null = null;
+  left: LeftKeys[] = [];
   logoutPending = false;
   idleLock: { lastUsedAt: number; locked: boolean } | null = null;
   /** 書き込みだけを失敗させる */
@@ -481,8 +483,8 @@ export class MemoryStore implements DeviceStore {
 
   load() {
     if (this.unreadable) return Promise.reject(new StorageError(this.unreadable));
-    const { current, candidate, logoutPending, idleLock } = this;
-    return Promise.resolve({ current, candidate, logoutPending, idleLock });
+    const { current, candidate, left, logoutPending, idleLock } = this;
+    return Promise.resolve({ current, candidate, left, logoutPending, idleLock });
   }
   saveCandidate(device: RememberedDevice) {
     return this.#write(() => {
@@ -494,6 +496,7 @@ export class MemoryStore implements DeviceStore {
     return this.#write(() => {
       if (this.candidate?.deviceId === deviceId) {
         this.current = this.candidate;
+        this.left = this.left.filter(({ accountId }) => accountId !== this.current?.accountId);
         this.#unlock();
       } else if (this.current?.deviceId !== deviceId) return;
       this.candidate = null;
@@ -505,9 +508,29 @@ export class MemoryStore implements DeviceStore {
       if (this.candidate?.deviceId === deviceId) this.candidate = null;
     });
   }
+  leave(deviceId: string) {
+    return this.#write(() => {
+      for (const slot of ['current', 'candidate'] as const) {
+        const device = this[slot];
+        if (device?.deviceId !== deviceId) continue;
+        const { accountId, vaults } = device;
+        this.left = [
+          ...this.left.filter((keys) => keys.accountId !== accountId),
+          { accountId, vaults },
+        ];
+        this[slot] = null;
+      }
+    });
+  }
+  forgetLeft(accountId: string) {
+    return this.#write(() => {
+      this.left = this.left.filter((keys) => keys.accountId !== accountId);
+    });
+  }
   clear() {
     return this.#write(() => {
       this.#unlock();
+      this.left = [];
       this.current = null;
       this.candidate = null;
     });
@@ -516,12 +539,14 @@ export class MemoryStore implements DeviceStore {
     return this.#write(() => {
       this.current = null;
       this.candidate = null;
+      this.left = [];
       this.logoutPending = true;
       this.#unlock();
     });
   }
   lockIdle() {
     return this.#write(() => {
+      this.left = [];
       this.current = null;
       this.candidate = null;
       if (this.idleLock) this.idleLock = { ...this.idleLock, locked: true };
@@ -647,6 +672,8 @@ export class FakeBrowser {
   readonly server: FakeServer;
   readonly store = new MemoryStore();
   time = 1_000_000;
+  /** まだ送っていない変更が残っているアカウント */
+  unsent: string[] = [];
   readonly #listeners = new Set<(message: TabMessage) => void>();
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -679,6 +706,7 @@ export class FakeBrowser {
         },
       },
       keepStorage: () => undefined,
+      unsentAccounts: () => Promise.resolve(this.unsent),
       now: () => this.time,
     };
     return createIdentity(ports);

@@ -1,24 +1,27 @@
 import { type CalendarDate, parseCalendarDate, warrantyExpiry } from '@torisetsu/domain/library';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { SaveResult } from '../application/editor.ts';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
-  differences,
   firstMistake,
   type ProductInput,
   toInput,
   toWarranty,
   type WarrantyInput,
 } from '../application/product-input.ts';
-import { isDeleted, type ProductEntry } from '../application/state.ts';
+import {
+  isDeleted,
+  type Overlap,
+  type ProductEntry,
+  type WriteProblem,
+} from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, ITEM_NAMES, itemText, monthsText, WARRANTY_NAMES } from './messages.ts';
+import { dateText, ITEM_NAMES, monthsText, WARRANTY_NAMES } from './messages.ts';
 import { productPath } from './navigation.ts';
+import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './product.tsx';
-
-type Change = Extract<SaveResult, { status: 'changed' }>;
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
@@ -59,13 +62,18 @@ export function ProductForm({
 
 function Form({
   library,
+  state,
   navigation,
   writable,
   id,
-}: Pick<ScreenProps, 'library' | 'navigation' | 'writable'> & { id: string | undefined }) {
+}: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
+  id: string | undefined;
+}) {
   const [editor] = useState(() => library.edit(id));
   const [input, setInput] = useState(() => toInput(editor.start));
-  const [change, setChange] = useState<Change | null>(null);
+  /** 入力している間に変わっていた所。残すほうを選んでもらう */
+  const [overlap, setOverlap] = useState<Overlap | null>(null);
+  const [gone, setGone] = useState(false);
   /** 直してもらう欄の名前 */
   const [mistake, setMistake] = useState<string | null>(null);
   const [busy, problem, run] = useAction();
@@ -100,20 +108,32 @@ function Form({
       focusField(form.current, found);
       return;
     }
-    run(async () => {
-      const result = await editor.save(input);
-      if (result.status === 'failed') return result.problem;
-      if (result.status === 'saved') {
-        if (!shown()) return null;
-        // 直したときは、開く前に見ていた製品の画面に戻る
-        if (result.id === id) navigation.goBack(productPath(id));
-        else navigation.goTo(productPath(result.id), { replace: true });
-        return null;
-      }
-      setChange(result);
-      return null;
-    });
+    run(() => save());
   };
+  const save = async (chosen?: Chosen): Promise<WriteProblem | null> => {
+    const result = await editor.save(input, chosen);
+    if (result.status === 'failed') return result.problem;
+    setOverlap(result.status === 'overlapped' ? result.overlap : null);
+    setGone(result.status === 'gone');
+    if (result.status !== 'saved' || !shown()) return null;
+    // 直したときは、開く前に見ていた製品の画面に戻る
+    if (result.id === id) navigation.goBack(productPath(id));
+    else navigation.goTo(productPath(result.id), { replace: true });
+    return null;
+  };
+
+  if (overlap) {
+    return (
+      <OverlapPicker
+        key={overlap.seen}
+        overlap={overlap}
+        onBack={() => {
+          setOverlap(null);
+        }}
+        onChoose={save}
+      />
+    );
+  }
 
   return (
     <>
@@ -134,15 +154,13 @@ function Form({
             submit();
           }}
         >
-          {change && (
-            <ChangeNotice
-              change={change}
-              input={input}
-              onUse={(latest) => {
-                setInput(latest);
-              }}
-            />
-          )}
+          <div role="alert">
+            {gone && (
+              <p className="note">
+                直している間に、完全に消されていました。まだ保存していません。もう一度「保存する」を押すと、新しい製品として登録します。
+              </p>
+            )}
+          </div>
           <div className="name-field">
             <ProductPicture name={input.name} width={76} />
             <TextField
@@ -240,77 +258,18 @@ function Form({
               保存する
             </button>
             <p role="status" className="aside centered">
-              {busy ? '保存しています' : !writable && '保存は、つながっているときにできます。'}
+              {busy
+                ? '保存しています'
+                : !writable
+                  ? '保存は、つながっているときにできます。'
+                  : !state.kept &&
+                    state.status === 'open' &&
+                    'この端末には残しません。送り終わる前に画面を閉じると、消えます。'}
             </p>
           </div>
         </form>
       </main>
     </>
-  );
-}
-
-/** ほかの端末で変わっていた。入力は残し、新しい内容を見て決めてもらう */
-function ChangeNotice({
-  change: { latest },
-  input,
-  onUse,
-}: {
-  change: Change;
-  input: ProductInput;
-  onUse: (latest: ProductInput) => void;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus();
-  }, [latest]);
-  const items = latest ? differences(input, latest) : [];
-  return (
-    <section className="note stack">
-      <h2 ref={heading} tabIndex={-1}>
-        {latest === null
-          ? 'ほかの端末で、完全に消されていました'
-          : latest.deletedAt === undefined
-            ? 'ほかの端末で変わっていました'
-            : 'ほかの端末で消されていました'}
-      </h2>
-      {latest === null ? (
-        <p>まだ保存していません。もう一度「保存する」を押すと、新しい製品として登録します。</p>
-      ) : (
-        <>
-          {items.length > 0 && (
-            <>
-              <p>新しい内容のうち、いまの入力と違う所です。</p>
-              <dl className="changes">
-                {items.map((item) => (
-                  <div key={item}>
-                    <dt>{ITEM_NAMES[item]}</dt>
-                    <dd>{itemText(latest, item)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          )}
-          <p>
-            まだ保存していません。もう一度「保存する」を押すと、
-            {latest.deletedAt !== undefined && '製品を戻して、'}
-            いまの入力で保存します。
-          </p>
-          {items.length > 0 && (
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                onUse(toInput(latest));
-                // 押したボタンは消える
-                heading.current?.focus();
-              }}
-            >
-              新しい内容に入れ替える
-            </button>
-          )}
-        </>
-      )}
-    </section>
   );
 }
 

@@ -5,6 +5,7 @@ import type { Library } from '../contexts/library/index.ts';
 import { isForm } from '../contexts/library/ui/navigation.ts';
 import { Cover } from './cover.tsx';
 import { Home } from './home.tsx';
+import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
 import type { Updates } from './service-worker.ts';
 import { goTo, usePath } from './use-path.ts';
 
@@ -26,8 +27,12 @@ export function App({
     updates?.isReady ?? noUpdate,
   );
   const { view } = state;
-  // 読み直すと、入力した内容が消える
-  const entering = isForm(usePath()) && view.screen === 'open';
+  const products = useSyncExternalStore(library.subscribe, library.state);
+  const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
+  const path = usePath();
+  // 読み直すと、入力した内容や、端末に残していない変更が消える
+  const entering =
+    view.screen === 'open' && (isForm(path) || (!products.kept && products.unsent > 0));
   useEffect(() => {
     // 次にログインしたときは、一覧から始める
     if (view.screen === 'entry') goTo('/', { replace: true });
@@ -47,8 +52,18 @@ export function App({
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (
         <Cover identity={identity} view={view} busy={state.busy} />
+      ) : left ? (
+        <LeftBehindScreen
+          key={left.reason}
+          identity={identity}
+          library={library}
+          view={view}
+          state={state}
+          left={left}
+          onDone={recheck}
+        />
       ) : (
-        <IdentityScreens identity={identity} state={state} />
+        !checking && <IdentityScreens identity={identity} state={state} unsent={count} />
       )}
       <div role="status">
         {updateReady && !state.drafting && !entering && (

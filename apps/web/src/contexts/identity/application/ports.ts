@@ -228,11 +228,18 @@ export interface RememberedDevice {
   readonly vaults: readonly OpenedVault[];
 }
 
+/** 外された端末に、まだ送っていない変更を書き出すためだけに残す鍵。端末の署名はもうできない */
+export interface LeftKeys {
+  readonly accountId: string;
+  readonly vaults: readonly OpenedVault[];
+}
+
 export interface StoredDevices {
   /** 開けることを確かめた端末。オフラインでも使える */
   readonly current: RememberedDevice | null;
   /** 登録か「開く」を送ったが、通ったことをまだ確かめていない端末 */
   readonly candidate: RememberedDevice | null;
+  readonly left: readonly LeftKeys[];
   /** ログアウトしたが、サーバーにまだ伝えていない */
   readonly logoutPending: boolean;
   /** 「使わないときは鍵を閉じる」を選んでいなければ null */
@@ -265,12 +272,16 @@ export interface DeviceStore {
   /** ログアウトをサーバーに伝えるまでは、新しい鍵を置かせない */
   saveCandidate(device: RememberedDevice): Promise<void>;
   /**
-   * この端末で開けた。candidate なら、いまの current と置き換える。
+   * この端末で開けた。candidate なら、いまの current と置き換え、`left` の同じアカウントの分を消す。
    * 待つ間にログアウトして消えていたら、何もしない。
    */
   settle(deviceId: string): Promise<void>;
   /** この端末の分だけを消す */
   forget(deviceId: string): Promise<void>;
+  /** この端末の分を消し、中身を開く鍵だけを `left` に残す */
+  leave(deviceId: string): Promise<void>;
+  /** `leave` で残した鍵を消す */
+  forgetLeft(accountId: string): Promise<void>;
   /** 鍵をすべて消す */
   clear(): Promise<void>;
   /** 鍵をすべて消し、サーバーにまだ伝えていないことを残す */
@@ -348,5 +359,7 @@ export interface IdentityPorts {
   };
   /** 端末のデータを消されにくくするよう、ブラウザに求める */
   readonly keepStorage: () => void;
+  /** まだサーバーに送っていない変更が、この端末に残っているアカウント */
+  readonly unsentAccounts: () => Promise<readonly string[]>;
   readonly now: () => number;
 }

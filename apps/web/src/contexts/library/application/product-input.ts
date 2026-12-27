@@ -99,9 +99,6 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   return parseProduct(JSON.stringify(product)).status === 'editable' ? product : null;
 }
 
-const TEXT_ITEMS = ['name', 'maker', 'model', 'purchasedOn'] as const;
-export type InputItem = (typeof TEXT_ITEMS)[number] | 'warranties';
-
 /** 決まりに合わない、はじめの項目。`id` は、保証のとき */
 export function firstMistake(
   input: ProductInput,
@@ -114,18 +111,6 @@ export function firstMistake(
     if (!toWarranty(warranty)) return { item: 'endsOn', id: warranty.id };
   }
   return null;
-}
-
-/** 入力のうち、ほかの端末で変わった内容と違う項目 */
-export function differences(input: ProductInput, latest: Product): InputItem[] {
-  const theirs = toInput(latest);
-  const texts = TEXT_ITEMS.filter((item) => input[item].trim() !== theirs[item]);
-  const key = (warranty: WarrantyInput | undefined) =>
-    JSON.stringify(warranty && toWarranty(warranty));
-  const same = input.warranties.every(
-    (warranty) => key(warranty) === key(theirs.warranties.find(({ id }) => id === warranty.id)),
-  );
-  return same ? texts : [...texts, 'warranties'];
 }
 
 const isDateOrBlank = (text: string): text is CalendarDate | '' =>

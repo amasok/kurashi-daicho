@@ -227,4 +227,22 @@ describe('途中の失敗でも、AK と PRF の出力を消す', () => {
     expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
     expect(allZero(authenticator.outputs)).toBe(true);
   });
+
+  it('前の人のまだ送っていない変更が残っていたら、鍵がなくても、確かめてもらうまで開かない', async () => {
+    const shared = new FakeAuthenticator();
+    const { identity: first, server } = await signUp(shared, { email: TARO });
+    await first.createPasskey();
+    for (const [unsent, screen] of [
+      [['hanako'], 'unlock'],
+      [[], 'open'],
+    ] as const) {
+      server.session = null;
+      const browser = new FakeBrowser(server, shared);
+      browser.unsent = [...unsent];
+      const identity = await browser.open();
+      await identity.logInWithPasskey(true);
+      viewOf(identity, screen);
+      expect(browser.store.current === null).toBe(screen === 'unlock');
+    }
+  });
 });

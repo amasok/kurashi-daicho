@@ -7,9 +7,10 @@ import type { ScreenProps } from './library-screens.tsx';
 import { problemText, productTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
+import { WaitingMark, WaitingNote } from './waiting.tsx';
 
 /** 消したもの。30 日の間は戻せる */
-export function DeletedScreen({ library, state, navigation, writable }: ScreenProps) {
+export function DeletedScreen({ library, state, navigation, writable, delivery }: ScreenProps) {
   const entries = listDeleted(state.entries);
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function DeletedScreen({ library, state, navigation, writable }: ScreenPr
     const problem = await action;
     if (problem === null) setNotice(`「${product.name}」を${done}。`);
     if (problem === 'changed') {
-      setNotice(`「${product.name}」は、ほかの端末で変わっていました。何も変えていません。`);
+      setNotice(`「${product.name}」は、ほかで変わっていました。何も変えていません。`);
     }
     return problem === 'changed' ? null : problem;
   };
@@ -56,8 +57,11 @@ export function DeletedScreen({ library, state, navigation, writable }: ScreenPr
             // 確かめている間にほかの端末で変わったら、はじめからやり直してもらう
             <DeletedItem
               key={`${entry.id} ${String(entry.version)}`}
+              library={library}
+              navigation={navigation}
+              delivery={delivery}
               entry={entry}
-              disabled={!writable}
+              writable={writable}
               restore={() => act(entry, '戻しました', library.restore(entry))}
               purge={() => act(entry, '完全に消しました', library.purge(entry))}
             />
@@ -69,20 +73,23 @@ export function DeletedScreen({ library, state, navigation, writable }: ScreenPr
 }
 
 function DeletedItem({
+  library,
+  navigation,
+  delivery,
   entry,
-  disabled,
+  writable,
   restore,
   purge,
-}: {
+}: Pick<ScreenProps, 'library' | 'navigation' | 'delivery' | 'writable'> & {
   entry: ProductEntry;
-  disabled: boolean;
   restore: () => Promise<WriteProblem | null>;
   purge: () => Promise<WriteProblem | null>;
 }) {
   const [busy, problem, run] = useAction();
   const title = productTitle(entry.product);
   const until = purgedAt(entry);
-  const cannotRestore = disabled || busy || entry.locked !== null;
+  const undecided = entry.waiting !== null && entry.waiting.step !== 'send';
+  const cannotRestore = !writable || busy || entry.locked !== null || undecided;
   return (
     <li>
       <div className="deleted-item">
@@ -94,6 +101,7 @@ function DeletedItem({
               {new Date(until).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます
             </span>
           )}
+          <WaitingMark waiting={entry.waiting} delivery={delivery} />
         </span>
         <button
           type="button"
@@ -108,12 +116,19 @@ function DeletedItem({
         </button>
       </div>
       <ProblemText problem={problem} />
+      <WaitingNote
+        library={library}
+        entry={entry}
+        Link={navigation.Link}
+        onGone={() => undefined}
+      />
       <Confirm
         label="完全に消す"
         name={`${title} を完全に消す`}
         question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
         answer="完全に消す"
-        disabled={disabled || busy}
+        // 控えだけを消しても戻ってしまうので、つながっているときだけ
+        disabled={delivery !== 'now' || busy || undecided}
         problemText={problemText}
         action={purge}
       />

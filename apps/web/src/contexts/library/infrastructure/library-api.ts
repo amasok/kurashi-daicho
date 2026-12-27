@@ -27,6 +27,10 @@ const CODES: Partial<
   generation_changed: 'generation-changed',
   product_limit_reached: 'too-many-products',
   record_storage_full: 'storage-full',
+  invalid_request: 'rejected',
+  payload_too_large: 'rejected',
+  unsupported_media_type: 'rejected',
+  vault_key_changed: 'rejected',
 };
 
 /** 失敗の理由を、LibraryError にする */

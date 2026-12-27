@@ -9,7 +9,6 @@ import {
 import {
   applyInput,
   blankWarranty,
-  differences,
   firstMistake,
   toInput,
 } from '../src/contexts/library/application/product-input.ts';
@@ -89,12 +88,6 @@ describe('入力', () => {
     expect(firstMistake(input({ warranties: [none] }))).toBeNull();
     expect(applyInput(null, input({ warranties: [none] }), 5)?.warranties).toEqual([]);
   });
-
-  it('ほかの端末の内容と違う項目だけを挙げる', () => {
-    expect(differences(toInput(RICH), RICH)).toEqual([]);
-    const theirs = { ...RICH, name: '炊飯器', warranties: [] };
-    expect(differences(toInput(RICH), theirs)).toEqual(['name', 'warranties']);
-  });
 });
 
 const entry = (name: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
@@ -102,6 +95,7 @@ const entry = (name: string, part: object = {}, deletedAt: number | null = null)
   version: 1,
   generation: 1,
   locked: null,
+  waiting: null,
   deletedAt,
   product: { format: 1, name, warranties: [], documents: [], editedAt: 1, ...part },
 });

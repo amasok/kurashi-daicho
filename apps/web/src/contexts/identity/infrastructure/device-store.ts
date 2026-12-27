@@ -1,5 +1,6 @@
 import {
   type DeviceStore,
+  type LeftKeys,
   type RememberedDevice,
   StorageError,
   type StoredDevices,
@@ -15,6 +16,14 @@ const IDLE_LOCK = 'idle-lock';
 const FORMAT = 1;
 
 type Slot = 'current' | 'candidate';
+/** 外された端末の鍵。1 つ前の画面は、この行を読まない */
+const LEFT = 'left';
+type LeftKey = [typeof LEFT, accountId: string];
+
+interface LeftRow {
+  readonly format: typeof FORMAT;
+  readonly keys: LeftKeys;
+}
 
 type IdleLock = NonNullable<StoredDevices['idleLock']>;
 
@@ -33,13 +42,14 @@ export function deviceStore(): DeviceStore {
   return {
     load: () =>
       transact('readonly', async ({ devices, flags }) => {
-        const [current, candidate, logoutPending, idleLock] = await Promise.all([
+        const [current, candidate, left, logoutPending, idleLock] = await Promise.all([
           read(devices, 'current'),
           read(devices, 'candidate'),
+          readLeft(devices),
           done(flags.count(LOGOUT_PENDING)),
           readIdleLock(flags),
         ]);
-        return { current, candidate, logoutPending: logoutPending > 0, idleLock };
+        return { current, candidate, left, logoutPending: logoutPending > 0, idleLock };
       }),
 
     saveCandidate: (device) =>
@@ -54,6 +64,7 @@ export function deviceStore(): DeviceStore {
         const candidate = await read(devices, 'candidate');
         if (candidate?.deviceId === deviceId) {
           write(devices, 'current', candidate);
+          devices.delete([LEFT, candidate.accountId] satisfies LeftKey);
           await unlock(flags);
         } else if (current?.deviceId !== deviceId) return;
         devices.delete('candidate' satisfies Slot);
@@ -64,6 +75,23 @@ export function deviceStore(): DeviceStore {
         for (const slot of ['current', 'candidate'] as const) {
           if ((await read(devices, slot))?.deviceId === deviceId) devices.delete(slot);
         }
+      }),
+
+    leave: (deviceId) =>
+      transact('readwrite', async ({ devices }) => {
+        for (const slot of ['current', 'candidate'] as const) {
+          const device = await read(devices, slot);
+          if (device?.deviceId !== deviceId) continue;
+          const { accountId, vaults } = device;
+          const row = { format: FORMAT, keys: { accountId, vaults } } satisfies LeftRow;
+          devices.put(row, [LEFT, accountId] satisfies LeftKey);
+          devices.delete(slot);
+        }
+      }),
+
+    forgetLeft: (accountId) =>
+      transact('readwrite', ({ devices }) => {
+        devices.delete([LEFT, accountId] satisfies LeftKey);
       }),
 
     clear: () =>
@@ -181,6 +209,16 @@ async function read(devices: IDBObjectStore, slot: Slot): Promise<RememberedDevi
   if (row === undefined) return null;
   if (row.format !== FORMAT) throw new StorageError('outdated');
   return (row as DeviceRow).device;
+}
+
+async function readLeft(devices: IDBObjectStore): Promise<LeftKeys[]> {
+  const rows = (await done(devices.getAll(IDBKeyRange.bound([LEFT], [LEFT, []])))) as (
+    LeftRow | { format: unknown }
+  )[];
+  return rows.map((row) => {
+    if (row.format !== FORMAT) throw new StorageError('outdated');
+    return (row as LeftRow).keys;
+  });
 }
 
 /** 1 つ前の画面は、この印を知らない。読まずに残すので、形の版は上げなくてよい */

@@ -1,6 +1,6 @@
-import type { CalendarDate, Product, Warranty } from '@torisetsu/domain/library';
-import type { InputItem } from '../application/product-input.ts';
-import type { WriteProblem } from '../application/state.ts';
+import type { CalendarDate, Conflict, Product, Side, Warranty } from '@torisetsu/domain/library';
+import type { RefusedCode } from '../application/ports.ts';
+import type { Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
 const PROBLEMS: Record<WriteProblem, string> = {
@@ -18,19 +18,18 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'storage-full':
     '保存できる量に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また保存できます。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
-  changed: 'ほかの端末で変わっていました。新しい内容を確かめてから、もう一度押してください。',
+  rejected: 'この製品は、いまのアプリからは送れません。アプリを新しくしてください。',
+  changed: 'ほかで変わっていました。新しい内容を確かめてから、もう一度押してください。',
+  'not-kept':
+    '保存できていません。この端末に書き込めませんでした。空き容量を確かめて、もう一度押してください。',
+  undecided: '先に、まだ送っていない変更を残すかどうかを決めてください。',
+  unsent: '先に送る変更が残っています。つながっているときに、もう一度押してください。',
   locked: 'この画面では、この製品を変えられません。アプリを新しくしてください。',
   'too-large': '入れた内容が多すぎて、保存できません。',
   invalid: '入れた内容を確かめてください。',
 };
 
 export const problemText = (problem: WriteProblem): string => PROBLEMS[problem];
-
-/** 消すときは、空きがあっても断られることがある */
-export const removalProblemText = (problem: WriteProblem): string =>
-  problem === 'storage-full'
-    ? '消した印を付ける場所がありません。設定の「消したもの」から何かを完全に消すと、消せるようになります。'
-    : PROBLEMS[problem];
 
 /** 端末の時差で日がずれないように、文字列のまま直す */
 export function dateText(date: CalendarDate): string {
@@ -43,13 +42,59 @@ export const WARRANTY_NAMES: Record<Warranty['type'], string> = {
   extended: '延長保証',
 };
 
-export const ITEM_NAMES: Record<InputItem, string> = {
+export const ITEM_NAMES = {
   name: '製品の名前',
   maker: 'メーカー',
   model: '型番',
   purchasedOn: '購入日',
-  warranties: '保証',
 };
+export const CONFLICT_NAMES = { ...ITEM_NAMES, warranty: '保証', document: '書類' };
+
+/**
+ * まだ送っていない変更を、いつ送れるか
+ * - `connect`: つながったら
+ * - `login`: ログインしたら
+ * - `never`: 見ることだけのアカウントなので、送れない
+ */
+export type Delivery = 'now' | 'connect' | 'login' | 'never';
+
+const SENDING: Record<Delivery, string> = {
+  now: '送っています',
+  connect: 'つながったら送ります',
+  login: 'ログインすると送ります',
+  never: '送れません',
+};
+
+export function waitingText(waiting: Waiting, delivery: Delivery): string {
+  switch (waiting.step) {
+    case 'send':
+      return SENDING[delivery];
+    case 'choose':
+      return '変更が重なりました';
+    case 'gone':
+      return 'サーバーからなくなっています';
+    case 'update-required':
+      return 'アプリを新しくすると送れます';
+    case 'refused':
+      return '送れませんでした';
+  }
+}
+
+/** 脇に置いた理由と、どうすれば送れるか */
+const REFUSALS: Record<RefusedCode, string> = {
+  'too-many-products':
+    '登録できる数に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
+  'storage-full':
+    '保存できる量に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
+  rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
+  'too-large': 'まとめた内容が多すぎて、送れませんでした。編集して短くしてください。',
+};
+
+/** 消すときは、空きがあっても断られることがある */
+export const refusalText = (reason: RefusedCode, removing: boolean): string =>
+  removing && reason === 'storage-full'
+    ? '消した印を付ける場所がありません。設定の「消したもの」からほかの何かを完全に消すと、送れるようになります。'
+    : REFUSALS[reason];
 
 export function monthsText(months: number): string {
   const [years, rest] = [Math.floor(months / 12), months % 12];
@@ -58,19 +103,50 @@ export function monthsText(months: number): string {
     .join(' ');
 }
 
-/** ほかの端末で変わった内容の、1 つの項目 */
-export function itemText(product: Product, item: InputItem): string {
-  if (item === 'purchasedOn') return product.purchasedOn ? dateText(product.purchasedOn) : 'なし';
-  if (item !== 'warranties') return product[item] ?? 'なし';
-  const warranties = product.warranties.map((warranty) => {
-    const starts = warranty.startsOn ? `${dateText(warranty.startsOn)}から ` : '';
-    const ends =
-      warranty.endsOn === undefined
-        ? monthsText(warranty.months)
-        : `${dateText(warranty.endsOn)}まで`;
-    return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}`;
+function warrantyText(warranty: Warranty): string {
+  const starts = warranty.startsOn ? `${dateText(warranty.startsOn)}から ` : '';
+  const ends =
+    warranty.endsOn === undefined
+      ? monthsText(warranty.months)
+      : `${dateText(warranty.endsOn)}まで`;
+  return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}`;
+}
+
+/** 重なった所の、片方の値 */
+export function sideText(conflict: Conflict, side: Side): string {
+  switch (conflict.item) {
+    case 'deletion':
+      return conflict.deletedBy === side ? '消す' : '残す';
+    case 'warranty': {
+      const warranty = conflict[side];
+      return warranty ? warrantyText(warranty) : 'なし';
+    }
+    case 'document': {
+      const document = conflict[side];
+      return document && document.deletedAt === undefined ? document.name : 'なし';
+    }
+    case 'purchasedOn': {
+      const date = conflict[side];
+      return date === undefined ? 'なし' : dateText(date as CalendarDate);
+    }
+    default:
+      return conflict[side] ?? 'なし';
+  }
+}
+
+/** いつの変更か。今日と昨日は、そう書く */
+export function dateTimeText(time: number, now = new Date()): string {
+  const at = new Date(time);
+  const clock = at.toLocaleTimeString('ja-JP', { hour: 'numeric', minute: '2-digit' });
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (at.toDateString() === now.toDateString()) return `今日 ${clock}`;
+  if (at.toDateString() === yesterday.toDateString()) return `昨日 ${clock}`;
+  const date = at.toLocaleDateString('ja-JP', {
+    ...(at.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+    month: 'long',
+    day: 'numeric',
   });
-  return warranties.join('、') || 'なし';
+  return `${date} ${clock}`;
 }
 
 export const productTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>

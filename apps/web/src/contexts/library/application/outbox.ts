@@ -1,0 +1,284 @@
+import {
+  type Conflict,
+  type MergeResult,
+  mergeProducts,
+  type NewerProduct,
+  type Product,
+  sameContent,
+  type Side,
+} from '@torisetsu/domain/library';
+import type { Copy, Pending, RefusedCode } from './ports.ts';
+import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
+import { editable, latestOf, opened, type Shown } from './shelf.ts';
+
+/** 記録の暗号文の上限 (バイト)。サーバーの 32 KiB より小さくし、消す印の分を空けておく */
+const MAX_RECORD_BYTES = 31 * 1024;
+
+/** 人が選んだもの。`conflicts` の key ごとに、残す側 */
+export type Choices = Readonly<Partial<Record<string, Side>>>;
+
+/** 送信待ちを、次にどうするか */
+export type Decision =
+  /** そのまま送る */
+  | { readonly step: 'send' }
+  /** サーバーのいまの記録と同じ。送らずに片付ける */
+  | { readonly step: 'settled' }
+  /** サーバーのいまの記録とまとめた。作り直してから送る */
+  | { readonly step: 'rewrite'; readonly product: Product }
+  /** 人に選んでもらう */
+  | { readonly step: 'choose'; readonly conflicts: readonly Conflict[]; readonly theirs: Product }
+  /** サーバーにない。登録し直すか、捨てるかを選んでもらう */
+  | { readonly step: 'gone' }
+  | { readonly step: 'update-required' }
+  /** サーバーのいまの記録を、まだ受け取っていないか読めない */
+  | { readonly step: 'wait' };
+
+/**
+ * docs/stage-3.md の「変更の重なり」の表。
+ * @param complete 最後まで受け取っている。まだなら、控えがなくても、サーバーにないとは言えない
+ */
+export function decide(shown: Shown, complete: boolean, choices: Choices = {}): Decision {
+  const { copy, unread, pending, contents } = shown;
+  if (!pending || !contents.mine) return { step: 'wait' };
+  // 前に送ったものが書けたかどうかを、先に確かめる
+  if (pending.started) return { step: 'send' };
+  if (unread) return { step: 'wait' };
+  const { base, review } = pending;
+  if (!copy) {
+    if (!base && !review) return { step: 'send' };
+    return { step: complete ? 'gone' : 'wait' };
+  }
+  const mine = editable(contents.mine);
+  if (copy.state.record === null) {
+    return { step: mine?.deletedAt === undefined ? 'gone' : 'settled' };
+  }
+  const theirs = editable(contents.copy);
+  if (!mine || !theirs) return { step: 'update-required' };
+  const known = !review && base?.generation === copy.generation ? base : null;
+  if (known && known.version > copy.state.version) return { step: 'wait' };
+  if (known?.version === copy.state.version) {
+    return { step: sameContent(mine, theirs) ? 'settled' : 'send' };
+  }
+  const versions = { base: known && editable(contents.base), mine, theirs };
+  const merged = merge(versions, choices);
+  if (merged.status === 'update-required') return { step: 'update-required' };
+  if (merged.status === 'conflicted') {
+    return { step: 'choose', conflicts: merged.conflicts, theirs };
+  }
+  return sameContent(merged.product, theirs)
+    ? { step: 'settled' }
+    : { step: 'rewrite', product: merged.product };
+}
+
+export const isPending = ({ pending }: Shown): boolean => pending !== null;
+
+/** 3 つの記録をまとめる。消すほうに決まったら、ほかの変更を混ぜない */
+export function merge(
+  versions: { base: Product | null; mine: Product; theirs: Product },
+  choices: Choices = {},
+): MergeResult {
+  const { theirs } = versions;
+  // 捨てるなら、まだ送っていない変更は送らない
+  const discarded = (deletedAt: number): MergeResult => ({
+    status: 'merged',
+    product: theirs.deletedAt === undefined ? withDeletion(theirs, deletedAt) : theirs,
+  });
+  const result = mergeProducts(versions, choices);
+  if (result.status === 'update-required') return result;
+  if (result.status === 'merged') {
+    const { deletedAt } = result.product;
+    return deletedAt === undefined ? result : discarded(deletedAt);
+  }
+  // 消すと決まれば、ほかの項目は聞かない
+  const chosen = choices.deletion && versions[choices.deletion].deletedAt;
+  if (chosen !== undefined) return discarded(chosen);
+  return result;
+}
+
+/** ほかの項目には触らない。直した日時も変えない */
+export function withDeletion(product: Product, deletedAt: number | null): Product {
+  const marked = { ...product };
+  delete marked.deletedAt;
+  return deletedAt === null ? marked : { ...marked, deletedAt };
+}
+
+/** サーバーの、いまの記録を元にする */
+const baseOf = (copy: Copy | null): Pending['base'] => {
+  if (!copy || copy.state.record === null) return null;
+  const { generation, state } = copy;
+  const { version, keyVersion, record } = state;
+  return { generation, version, keyVersion, record };
+};
+
+/** 送信待ちを、`product` を送るものに作り直す。元は、サーバーのいまの記録にする */
+export async function rewrite(
+  vault: RecordVault,
+  shown: Shown,
+  product: Product | NewerProduct,
+  { review = false }: { review?: boolean } = {},
+): Promise<Shown> {
+  const base = review ? null : baseOf(shown.copy);
+  const version = (base?.version ?? 0) + 1;
+  return waiting(vault, shown, base, version, product, review);
+}
+
+async function waiting(
+  vault: RecordVault,
+  shown: Shown,
+  base: Pending['base'],
+  version: number,
+  product: Product | NewerProduct,
+  review: boolean,
+): Promise<Shown> {
+  const sealed = await sealRecord(vault, shown.id, version, product);
+  const refused = isTooLarge(product, sealed.record.length) ? 'too-large' : null;
+  const { contents } = shown;
+  const sameBase = shown.pending?.base === base;
+  return {
+    ...shown,
+    pending: {
+      revision: crypto.randomUUID(),
+      base,
+      mine: { ...sealed, writeId: crypto.randomUUID() },
+      started: null,
+      next: null,
+      review,
+      refused,
+    },
+    contents: {
+      ...contents,
+      base: base && (sameBase ? contents.base : contents.copy),
+      mine: opened(product),
+      next: null,
+    },
+  };
+}
+
+// 消す印の分は空けてあるので、消すときは確かめない
+const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>
+  deletedAt === undefined && bytes > MAX_RECORD_BYTES;
+
+/**
+ * 保存した内容を、送信待ちに入れる。送り始めた後なら「次」に置く
+ * @param product いま端末にある記録に、まとめ終わったもの
+ */
+export async function enqueue(vault: RecordVault, shown: Shown, product: Product): Promise<Shown> {
+  const { pending, copy } = shown;
+  if (!pending) {
+    const current = editable(shown.contents.copy);
+    // 何も変わっていなければ、送らない
+    return current && sameContent(current, product) ? shown : rewrite(vault, shown, product);
+  }
+  if (pending.started) {
+    const next = await sealRecord(vault, shown.id, pending.mine.version + 1, product);
+    return {
+      ...shown,
+      pending: { ...pending, revision: crypto.randomUUID(), next },
+      contents: { ...shown.contents, next: opened(product) },
+    };
+  }
+  const { base, mine, review } = pending;
+  const before = editable(shown.contents.base);
+  const unmoved =
+    copy?.generation === base?.generation && copy?.state.version === base?.version && !review;
+  // 元に戻しただけなら、送るものがない
+  if (before && unmoved && sameContent(before, product)) return withoutPending(shown);
+  return waiting(vault, shown, base, mine.version, product, review);
+}
+
+export const isTooLargeToSave = ({ pending }: Shown, product: Product): boolean =>
+  pending?.next
+    ? isTooLarge(product, pending.next.record.length)
+    : pending?.refused === 'too-large';
+
+export const withoutPending = (shown: Shown): Shown => ({
+  ...shown,
+  pending: null,
+  contents: { ...shown.contents, base: null, mine: null, next: null },
+});
+
+/**
+ * 送ったものは書けていないと分かった。「次」があれば、それだけを残す
+ * @param review 書けたかどうかを、もう確かめられない
+ */
+export async function unstart(
+  vault: RecordVault,
+  shown: Shown,
+  { review = false }: { review?: boolean } = {},
+): Promise<Shown> {
+  const { pending, contents } = shown;
+  if (!pending?.started) return shown;
+  if (!pending.next && !review) {
+    return {
+      ...shown,
+      pending: { ...pending, revision: crypto.randomUUID(), started: null },
+    };
+  }
+  const latest = latestOf(shown);
+  // 開けないものは、消さずに残す
+  if (!latest) return shown;
+  const { base, mine } = pending;
+  const before = editable(contents.base);
+  const deletedAt = latest.product.deletedAt;
+  // 消すときは、まだ送っていない編集を混ぜない
+  const product =
+    before && before.deletedAt === undefined && deletedAt !== undefined
+      ? withDeletion(before, deletedAt)
+      : latest.product;
+  return waiting(vault, shown, base, mine.version, product, pending.review || review);
+}
+
+/** 送ったものが書けた。「次」があれば、書けた版を元にして、送信待ちに進める */
+export function advancePending(shown: Shown, generation: number): Shown {
+  const { pending, contents } = shown;
+  if (!pending?.next) return withoutPending(shown);
+  const { version, keyVersion, record } = pending.mine;
+  return {
+    ...shown,
+    pending: {
+      revision: crypto.randomUUID(),
+      base: { generation, version, keyVersion, record },
+      mine: { ...pending.next, writeId: crypto.randomUUID() },
+      started: null,
+      next: null,
+      review: false,
+      refused: null,
+    },
+    contents: { ...contents, base: contents.mine, mine: contents.next, next: null },
+  };
+}
+
+export const refuse = (shown: Shown, refused: RefusedCode | null): Shown =>
+  shown.pending
+    ? { ...shown, pending: { ...shown.pending, revision: crypto.randomUUID(), refused } }
+    : shown;
+
+/**
+ * 世代が変わった。手元のものと違えば、黙って替えずに、選んでもらう形にする
+ * @param received サーバーにあるもの。`product` は、完全に消した印なら null。なければ null
+ */
+export async function reconcile(
+  vault: RecordVault,
+  before: Shown,
+  received: { readonly copy: Copy; readonly product: OpenedProduct | null } | null,
+): Promise<Shown | null> {
+  const { pending } = before;
+  const after: Shown = {
+    ...before,
+    copy: received?.copy ?? null,
+    unread: null,
+    contents: { ...before.contents, copy: received?.product ?? null },
+  };
+  // まだ一度も送っていない新しい製品は、前の世代と関わりがない
+  if (pending && !pending.base && !pending.started && !pending.review) return after;
+  const mine = latestOf(before);
+  // 開けない送信待ちは、触らずに残す
+  if (pending && !mine) return after;
+  if (!mine) return received ? withoutPending(after) : null;
+  const theirs = received?.product;
+  const same = theirs
+    ? sameContent(mine.product as Product, theirs.product as Product)
+    : received !== null && mine.product.deletedAt !== undefined;
+  if (same) return withoutPending(after);
+  return rewrite(vault, after, mine.product, { review: true });
+}
