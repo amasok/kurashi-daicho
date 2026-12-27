@@ -2,6 +2,7 @@ import { settled } from './documents.ts';
 import { isEqual } from './equal.ts';
 import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
 import { markChecked, uncheckedItems } from './agent-mark.ts';
+import { withoutFetched } from './manual.ts';
 import {
   type AgentMark,
   KNOWN_FIELDS,
@@ -81,9 +82,10 @@ const UNKNOWN = Symbol('unknown');
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(
-  { base, mine, theirs }: ProductVersions,
+  { base, theirs, ...versionsOfMine }: ProductVersions,
   choices: Choices = {},
 ): MergeResult {
+  const mine = withoutStaleFetch({ base, theirs, ...versionsOfMine });
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
@@ -188,6 +190,24 @@ export function mergeProducts(
 }
 
 /**
+ * 自分が取ってきた説明書は、相手がもう待っていなければ捨てる。ほかの端末が先に取ってきたか、人が説明書を
+ * 足したか、製品を消したか、エージェントが別の URL に替えた
+ */
+function withoutStaleFetch({ base, mine, theirs }: ProductVersions): Product {
+  if (!base) return mine;
+  const isWaiting =
+    theirs.manual?.documentId === base.manual?.documentId && theirs.deletedAt === undefined;
+  return isWaiting ? mine : withoutFetched(mine, base);
+}
+
+/** 説明書を取ってきたか、取ってこられなかっただけなら、人が消した製品を戻すかを聞かない */
+function withoutManualChange(product: Product, base: Product): Product {
+  const plain = { ...withoutFetched(product, base) };
+  delete plain.manual;
+  return plain;
+}
+
+/**
  * まだ確かめていない項目を、1 つずつまとめる。片方が確かめて外したものは、もう片方がその後に別の値を
  * 入れて、それが残ったときだけ「まだ」にする
  * @param product まとめ終わった、ほかの項目
@@ -271,7 +291,10 @@ function mergeDeletion({ base, mine, theirs }: Versions<Product>): {
   // 前から消えていたものを、もう片方が戻した
   if (deleted.deletedAt === base.deletedAt) return {};
   // 「合っています」だけなら、中身は変わっていないので、聞かずに消す
-  return sameContent(markChecked(base), markChecked(other))
+  return sameContent(
+    markChecked(withoutManualChange(base, base)),
+    markChecked(withoutManualChange(other, base)),
+  )
     ? { deletedAt: deleted.deletedAt }
     : { deletedBy };
 }

@@ -24,7 +24,11 @@ export const REHEARSED_SESSION = {
 /** 探すのと足すのは、架空の製品のすべてと比べる */
 const CALLS = {
   find_products: { query: 'warm', expiresWithinDays: 1000 },
-  add_product: { name: 'rehearsal', warranties: [{ type: 'maker', months: 12 }] },
+  add_product: {
+    name: 'rehearsal',
+    warranties: [{ type: 'maker', months: 12 }],
+    manualUrl: 'https://example.com/a.pdf',
+  },
   update_product: { id: ID, version: 1, note: 'rehearsal' },
 } as const;
 
@@ -57,6 +61,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.product
       },
       adder: { add: () => Promise.resolve('done') },
       editor: { write: () => Promise.resolve('done') },
+      manuals: { check: () => Promise.resolve('unreachable') },
       now: () => Date.UTC(2026, 0, 1),
       version: 'rehearsal',
       reportError: () => undefined,

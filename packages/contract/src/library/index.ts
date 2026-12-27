@@ -1,4 +1,4 @@
-import { MAX_FILES } from '@torisetsu/domain/library';
+import { MANUAL_PROBLEMS, MAX_FILES } from '@torisetsu/domain/library';
 import * as z from 'zod';
 import { base64UrlBetween, idSchema, timestampSchema } from '../encoding/index.ts';
 
@@ -118,6 +118,19 @@ export const fileStatusResponseSchema = z.strictObject({
   arrived: z.array(z.int().nonnegative()),
 });
 export type FileStatusResponse = z.infer<typeof fileStatusResponseSchema>;
+
+/** 説明書の PDF を、サーバーに取ってきてもらう。応答は PDF のバイト列。URL は、ログに残りうるパスに入れない */
+export const fetchManualRequestSchema = z.strictObject({ url: z.string().min(1).max(4096) });
+export type FetchManualRequest = z.infer<typeof fetchManualRequestSchema>;
+
+/** 取得元のせいで取ってこられなかったときの応答 (422)。自分の側の失敗は、ほかの API と同じ形で返す */
+export const manualRefusalResponseSchema = z.strictObject({
+  error: z.literal('manual_refused'),
+  reason: z.enum(MANUAL_PROBLEMS),
+  /** 混んでいるなど、間を空ければ取れるかもしれない */
+  retryable: z.boolean(),
+});
+export type ManualRefusalResponse = z.infer<typeof manualRefusalResponseSchema>;
 
 /** 自分の使用量と上限 */
 export const usageResponseSchema = z.strictObject({

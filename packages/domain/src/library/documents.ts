@@ -1,3 +1,4 @@
+import { withoutGoneManual } from './agent-mark.ts';
 import { linksOf } from './links.ts';
 import {
   DELETED_LIFETIME,
@@ -111,5 +112,5 @@ export function settled(product: Product): Product {
   const plain = { ...product };
   if (plain.picture && !pictureOf(plain)) delete plain.picture;
   if (plain.manual && hasManual(plain)) delete plain.manual;
-  return plain;
+  return withoutGoneManual(plain);
 }

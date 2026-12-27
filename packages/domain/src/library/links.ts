@@ -1,5 +1,5 @@
 import { isLinkUrl, readLinkUrl } from './link-url.ts';
-import { markItemChecked } from './agent-mark.ts';
+import { markItemChecked, withoutGoneManual } from './agent-mark.ts';
 import { itemKey } from './items.ts';
 import type { Product, ProductLink } from './product.ts';
 import { DOCUMENT_TYPES, MAX_TEXT_LENGTH } from './product.ts';
@@ -53,5 +53,5 @@ function withLinks(product: Product, links: readonly ProductLink[], editedAt: nu
   if (links.length === 0) delete edited.links;
   // 説明書が付いたので、「説明書がない」という状態は残さない
   if (linksOf(edited).some(({ type }) => type === 'manual')) delete edited.manual;
-  return edited;
+  return withoutGoneManual(edited);
 }

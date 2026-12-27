@@ -68,6 +68,17 @@ export function readAgentWriteLimits(env: Env): WriteLimits {
   };
 }
 
+/** アプリ全体で、説明書を 1 日に取りに行く回数 */
+export const readManualLimit = (env: Env): number =>
+  readLimit('MANUAL_FETCH_DAILY_LIMIT', env.MANUAL_FETCH_DAILY_LIMIT);
+
+/** このアプリの親のドメイン。説明書を、ここと、その下からは取ってこない */
+export function readOwnDomains(env: Env): string[] {
+  const host = readPasskeySettings(env).rpId;
+  const labels = host.split('.');
+  return [labels.length > 2 ? labels.slice(1).join('.') : host];
+}
+
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
 const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 20_000 } as const;
 

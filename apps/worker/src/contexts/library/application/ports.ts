@@ -1,3 +1,4 @@
+import type { ManualProblem } from '@torisetsu/domain/library';
 import type { Session } from '../../identity/index.ts';
 
 export type OpenSession = Extract<Session, { state: 'open' }>;
@@ -175,9 +176,39 @@ export interface FileStore {
   remove(session: OpenSession, fileId: string, now: number): Promise<'done' | FileRefusalReason>;
 }
 
+/** 取得元のせいで、取ってこられなかった */
+export interface ManualRefusal {
+  readonly reason: ManualProblem;
+  /** 混んでいるなど、間を空ければ取れるかもしれない */
+  readonly retryable: boolean;
+}
+
+export interface OpenedManual {
+  /** `bytes` と違う長さなら、途中で切れる */
+  readonly body: ReadableStream;
+  readonly bytes: number;
+}
+
+/** 外の URL から、説明書の PDF を取ってくる。行き先・転送・大きさ・形を確かめる */
+export interface ManualSource {
+  /** 先頭だけを読んで、取ってこられそうかを確かめる。よければ null */
+  check(url: string): Promise<ManualRefusal | null>;
+  open(url: string): Promise<OpenedManual | ManualRefusal>;
+}
+
+export interface ManualFetches {
+  /** 取りに行く 1 回を数える。まだ書けるセッションかも、同じ文で確かめる。断るときは、1 行も書かない */
+  count(
+    session: OpenSession,
+    now: number,
+  ): Promise<'counted' | 'unauthenticated' | 'read-only' | 'daily-limit'>;
+}
+
 export interface LibraryDependencies {
   readonly products: ProductStore;
   readonly files: FileStore;
+  /** エージェントをつなぐ機能が切なら null */
+  readonly manuals: { readonly source: ManualSource; readonly fetches: ManualFetches } | null;
   /** いまの世代 (docs/stage-3.md の「受け取る」) */
   readonly generation: number;
   readonly now: () => number;

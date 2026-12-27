@@ -268,8 +268,8 @@ describe('直す', () => {
       [{ ...base, warranties: [{ id: W1 }], removeWarrantyIds: [W1] }, '1 回だけ'],
       [{ ...base, removeLinkIds: ['ひみつ'] }, 'removeLinkIds'],
       [{ ...base, removeWarrantyIds: Array(21).fill(W1) }, 'removeWarrantyIds'],
-      // まだない引数と、アプリだけで変えるもの
-      [{ ...base, manualUrl: 'https://example.com/ひみつ' }, '使える引数'],
+      [{ ...base, manualUrl: 'https://localhost/ひみつ' }, 'manualUrl'],
+      // アプリだけで変えるもの
       [{ ...base, documents: [] }, '使える引数'],
       [{ ...base, disposedOn: '2026-01-01' }, '使える引数'],
       [{ ...base, deletedAt: 1 }, '使える引数'],

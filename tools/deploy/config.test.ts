@@ -115,7 +115,7 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
@@ -124,7 +124,9 @@ describe('デプロイの設定', () => {
         total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3 +
         total('AGENT_TOKEN_DAILY_LIMIT') * 12 +
         // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
-        total('AGENT_CALL_DAILY_LIMIT') * 2;
+        total('AGENT_CALL_DAILY_LIMIT') * 2 +
+        // 説明書を取りに行く前に、日ごとの回数を増やす
+        total('MANUAL_FETCH_DAILY_LIMIT');
       expect(rows).toBeLessThanOrEqual(96_000);
     });
 
@@ -199,6 +201,16 @@ describe('デプロイの設定', () => {
       '20',
       '20',
     ]);
+    expect(Object.values(env).map(({ vars }) => vars.MANUAL_FETCH_DAILY_LIMIT)).toEqual([
+      '30',
+      '200',
+    ]);
+    // 説明書を取りに行かない自分のドメインは、最初の区切りを除いて作る
+    const parents = Object.values(env).map(({ vars }) =>
+      String(vars.PASSKEY_RP_ID).split('.').slice(1),
+    );
+    expect(parents[0]?.length).toBeGreaterThanOrEqual(2);
+    expect(parents[0]).toEqual(parents[1]);
     for (const { vars } of Object.values(env)) {
       const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];
       expect(Number(made)).toBeLessThanOrEqual(Number(notices) / 2);

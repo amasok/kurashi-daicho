@@ -3,6 +3,7 @@ import {
   deletedByAgent,
   editedByAgent,
   filesInUse,
+  hasManual,
   type LinkInput,
   MAX_LINKS,
   MAX_LIVE_RECORD_BYTES,
@@ -16,6 +17,7 @@ import {
   type Warranty,
   type WarrantyType,
 } from '@torisetsu/domain/library';
+import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import type { AgentSession, EditAction, McpDependencies } from './ports.ts';
 import { detailOf } from './products.ts';
 import { type AnyProduct, openAgentName, openProduct, sealProduct } from './records.ts';
@@ -41,6 +43,8 @@ export interface ProductChange extends Target {
   readonly links?: readonly LinkChange[] | undefined;
   readonly removeWarrantyIds?: readonly string[] | undefined;
   readonly removeLinkIds?: readonly string[] | undefined;
+  /** 説明書の PDF の URL。説明書がもうあれば、使わない */
+  readonly manualUrl?: string | undefined;
 }
 
 /** `months` と `endsOn` は、どちらかだけ。片方を渡すと、もう片方と入れ替わる */
@@ -91,12 +95,10 @@ export async function updateProduct(
 ) {
   const empties = isEmptying(change);
   if (empties && !session.canDelete) return refuse('cannot-delete');
-  return rewrite(dependencies, session, token, change, (product) => {
-    const after = applyChange(product, change);
-    // 送り直しなら、版は進んでいても、もうその通りになっている
-    if (typeof after === 'object' && sameContent(product, after)) return 'unchanged';
-    return { action: empties ? 'empty' : 'edit', after };
-  });
+  return rewrite(dependencies, session, token, change, (product) => ({
+    action: empties ? 'empty' : 'edit',
+    after: applyChange(product, change),
+  }));
 }
 
 /** 「消したもの」に移す */
@@ -114,17 +116,15 @@ export function deleteProduct(
 
 /** いまの製品を開いて、`plan` のとおりに書く。版が違えば書かず、いまの中身を返す */
 async function rewrite(
-  { sessions, products, editor, now }: McpDependencies,
+  { sessions, products, editor, manuals, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
-  { id, version }: Target,
-  plan: (product: Product) =>
-    | 'unchanged'
-    | {
-        readonly action: EditAction;
-        /** 書く中身か、版が同じでも書けない理由 */
-        readonly after: Product | EditProductRefusal;
-      },
+  { id, version, manualUrl }: Target & { readonly manualUrl?: string | undefined },
+  plan: (product: Product) => {
+    readonly action: EditAction;
+    /** 書く中身か、版が同じでも書けない理由 */
+    readonly after: Product | EditProductRefusal;
+  },
 ) {
   const at = now();
   const counted = await sessions.countCall(session, at);
@@ -141,11 +141,28 @@ async function rewrite(
     if (!product || !isEditable(product)) return refuse('unreadable');
 
     const current = { product: detailOf(sealed, product) };
-    const planned = plan(product);
-    if (planned === 'unchanged') return { status: 'unchanged', ...current } as const;
+    const { action, after: planned } = plan(product);
+    const isPlanned = typeof planned === 'object';
+    const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
+    const checks = isPlanned && needsCheck(planned, manualUrl);
+    // 送り直しなら、版は進んでいても、もうその通りになっている
+    if (isSame && !checks) {
+      return {
+        status: 'unchanged',
+        ...current,
+        manualProblem: ignored(planned, manualUrl),
+      } as const;
+    }
     if (sealed.version !== version) return { status: 'stale', ...current } as const;
-    const { action, after } = planned;
-    if (typeof after === 'string') return refuse(after);
+    if (!isPlanned) return refuse(planned);
+    // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
+    const { product: after, problem } =
+      checks && manualUrl !== undefined
+        ? await attachManual(manuals, planned, manualUrl)
+        : { product: planned, problem: ignored(planned, manualUrl) };
+    if (isSame && problem) {
+      return { status: 'unchanged', ...current, manualProblem: problem } as const;
+    }
 
     const name = await openAgentName(session, key);
     const written =
@@ -171,7 +188,11 @@ async function rewrite(
     );
     switch (outcome) {
       case 'done':
-        return { status: 'written', product: detailOf(next, parsed.product) } as const;
+        return {
+          status: 'written',
+          product: detailOf(next, parsed.product),
+          manualProblem: problem,
+        } as const;
       case 'not-found':
       case 'version-conflict':
         break;
@@ -194,6 +215,10 @@ async function rewrite(
   }
   return refuse('busy');
 }
+
+/** 説明書がもうあるので、渡された URL を使わなかった */
+const ignored = (product: Product, manualUrl: string | undefined): ManualUrlProblem | undefined =>
+  manualUrl !== undefined && hasManual(product) ? 'already_attached' : undefined;
 
 const isEditable = (product: AnyProduct): product is Product => product.format === PRODUCT_FORMAT;
 

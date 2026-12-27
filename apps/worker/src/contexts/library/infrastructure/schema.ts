@@ -47,6 +47,11 @@ export const productWriteCounts = sqliteTable('product_write_counts', {
   writes: integer().notNull(),
 });
 
+export const manualFetches = sqliteTable('manual_fetches', {
+  day: text().primaryKey(),
+  fetches: integer().notNull(),
+});
+
 export const files = sqliteTable('files', {
   id: text().primaryKey(),
   vaultId: text('vault_id'),

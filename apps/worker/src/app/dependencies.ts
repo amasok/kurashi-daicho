@@ -23,6 +23,8 @@ import { resetStore } from '../contexts/identity/infrastructure/reset-store.ts';
 import { challengeStore, sessionStore } from '../contexts/identity/infrastructure/session-store.ts';
 import type { LibraryDependencies } from '../contexts/library/application/ports.ts';
 import { fileStore } from '../contexts/library/infrastructure/file-store.ts';
+import { manualFetchCounter } from '../contexts/library/infrastructure/manual-fetches.ts';
+import { manualSource } from '../contexts/library/infrastructure/manual-source.ts';
 import { productStore } from '../contexts/library/infrastructure/product-store.ts';
 import { productAdder } from '../contexts/library/infrastructure/product-adder.ts';
 import { productEditor } from '../contexts/library/infrastructure/product-editor.ts';
@@ -46,6 +48,8 @@ import {
   readEmailLimits,
   readFileSettings,
   readLibrarySettings,
+  readManualLimit,
+  readOwnDomains,
   readPasskeySettings,
 } from './settings.ts';
 
@@ -80,7 +84,15 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
 export function libraryDependencies(env: Env, now: () => number): LibraryDependencies {
   const { generation, writesPerDay } = readLibrarySettings(env);
   const access = { ...sessionConditions, vaultOpenable };
+  const { creatable } = readAgentSettings(env);
   return {
+    // エージェントが渡した URL しか取りに行かないので、つなぐ機能と一緒に止める
+    manuals: creatable
+      ? {
+          source: manualSource(readOwnDomains(env)),
+          fetches: manualFetchCounter(env.DB, access, readManualLimit(env)),
+        }
+      : null,
     products: productStore(env.DB, access, writesPerDay),
     files: fileStore(env.DB, access, fileBucket(env), readFileSettings(env)),
     generation,
@@ -110,6 +122,7 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
 export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   const standing = { accountAttached, vaultOpenable, agentWrapOf };
   const { writesPerDay } = readLibrarySettings(env);
+  const source = manualSource(readOwnDomains(env));
   const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env));
   return {
     sessions: agentSessionStore(env.DB, standing, readAgentCallLimits(env)),
@@ -120,6 +133,7 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
       (action) => ({ ...writing(action), vaultOpenable }),
       writesPerDay,
     ),
+    manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
     now,
   };
 }

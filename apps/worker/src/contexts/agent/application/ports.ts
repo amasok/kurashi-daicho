@@ -1,4 +1,5 @@
 import type { AgentPermissions } from '@torisetsu/domain/agent';
+import type { ManualProblem } from '@torisetsu/domain/library';
 import type { KeyChange, OpenSession } from '../../identity/index.ts';
 
 /** サーバーに置くもの。トークンも名前も、サーバーには読めない形で届く */
@@ -173,12 +174,18 @@ export interface ProductEditor {
   write(session: AgentSession, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
 }
 
+export interface ManualChecker {
+  /** 先頭だけを読んで、説明書の PDF として取ってこられそうかを確かめる。よければ null */
+  check(url: string): Promise<ManualProblem | null>;
+}
+
 /** エージェントからの要求に答えるときに使うもの */
 export interface McpDependencies {
   readonly sessions: AgentSessionStore;
   readonly products: ProductReader;
   readonly adder: ProductAdder;
   readonly editor: ProductEditor;
+  readonly manuals: ManualChecker;
   readonly now: () => number;
 }
 

@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { ALL, byteLength, dayOf } from './conditions.ts';
 import {
   files,
+  manualFetches,
   productCounts,
   products,
   productWriteCounts,
@@ -32,6 +33,7 @@ export async function deleteExpiredWrites(d1: D1Database, now: number): Promise<
         sql`(vault_id, product_id, id) IN (SELECT vault_id, product_id, id FROM product_writes WHERE expires_at <= ${now} LIMIT ${MAX_WRITES})`,
       ),
     db.delete(productWriteCounts).where(sql`day < ${dayOf(now)}`),
+    db.delete(manualFetches).where(sql`day < ${dayOf(now)}`),
     db.delete(r2Operations).where(sql`day < ${dayOf(now - OPERATIONS_LIFETIME)}`),
   ]);
 }
