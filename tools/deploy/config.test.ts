@@ -175,7 +175,9 @@ describe('デプロイの設定', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
-    expect(env.development?.vars.LIBRARY_ENABLED).toBe('true');
+    // 開発環境は、D1 を戻すときに切るので固定しない (docs/release.md)
+    expect(['true', 'false']).toContain(env.development?.vars.LIBRARY_ENABLED);
+    // 本番を入にする PR で、開発環境と同じ確かめに変える。残すと、戻す手順が CI で止まる
     expect(env.production?.vars.LIBRARY_ENABLED).toBe('false');
   });
 
