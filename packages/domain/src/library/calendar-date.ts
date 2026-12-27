@@ -30,6 +30,10 @@ export function addMonths(date: CalendarDate, months: number): CalendarDate {
   return format(Date.UTC(year, month - 1, Math.min(day, last)));
 }
 
+/** days 日後。負の数なら、前の日 */
+export const addDays = (date: CalendarDate, days: number): CalendarDate =>
+  format(Date.parse(date) + days * DAY);
+
 /** 日を見ずに数えた、from の月から to の月までの月数 */
 export function calendarMonthsBetween(from: CalendarDate, to: CalendarDate): number {
   const [start, end] = [parts(from), parts(to)];

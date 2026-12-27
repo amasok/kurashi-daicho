@@ -119,6 +119,17 @@ describe('外の URL を取りに行く場所', () => {
     },
   );
 
+  it('通知を送れるのは、送る部品だけ', async () => {
+    const code = 'export const a = (url: string) => fetch(url);';
+    const folder = 'apps/worker/src/contexts/reminder';
+    await expect(brokenRules(`${folder}/infrastructure/push-sender.ts`, code)).resolves.toEqual([]);
+    for (const file of ['infrastructure/vapid.ts', 'application/push-sender.ts']) {
+      await expect(brokenRules(`${folder}/${file}`, code)).resolves.toEqual([
+        'no-restricted-globals',
+      ]);
+    }
+  });
+
   it('ソケットも、ほかのファイルからは開けない', async () => {
     const code = "import { connect } from 'cloudflare:sockets';\nexport const a = connect;";
     const path = 'apps/worker/src/contexts/library/infrastructure/site-source.ts';

@@ -7,7 +7,14 @@ export {
   markChecked,
   uncheckedItems,
 } from './agent-mark.ts';
-export { addMonths, type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
+export {
+  addDays,
+  addMonths,
+  type CalendarDate,
+  dateInJapan,
+  lastDayOfPeriod,
+  parseCalendarDate,
+} from './calendar-date.ts';
 export {
   actionOf,
   DEADLINE_ACTIONS,
