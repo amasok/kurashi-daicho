@@ -383,9 +383,9 @@ describe('控えと名簿', () => {
     expect(await statusOf(guest.rewrap(rewrap))).toBe(204);
     const removal = await owner.newRemoval(guest);
     const { version } = removal.notes;
-    const long = { ...removal, notes: { ...notes, version }, padding: 'a'.repeat(40 * 1024) };
-    expect(await statusOf(owner.sendRemoval(long))).toBe('413 payload_too_large');
-    const { padding: _, ...body } = long;
+    const body = { ...removal, notes: { ...notes, version } };
+    const padded = { ...body, padding: 'a'.repeat(40 * 1024) };
+    expect(await statusOf(owner.sendRemoval(padded))).toBe('413 payload_too_large');
     expect(await statusOf(owner.sendRemoval(body))).toBe(204);
   });
 
