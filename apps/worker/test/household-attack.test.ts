@@ -216,7 +216,7 @@ describe('確かめた後の割り込み', () => {
       'vault-key-changed',
       'vault-key-changed',
       'not-found',
-      'vault-key-changed',
+      'not-found',
       'not-found',
     ]);
     expect(await dump()).toBe(before);

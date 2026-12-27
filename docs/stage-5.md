@@ -1,6 +1,6 @@
 # 段階 5: 家族共有
 
-全体の方針は [design.md](design.md)、鍵は [stage-2.md](stage-2.md)、製品とファイルは [stage-3.md](stage-3.md)、エージェントは [stage-4.md](stage-4.md)、料金の守りは [cost.md](cost.md)、ファイルの守りは [file-security.md](file-security.md)。まだ作っていない。数のうち「見込み」と書いたものは、作る段で測る。
+全体の方針は [design.md](design.md)、鍵は [stage-2.md](stage-2.md)、製品とファイルは [stage-3.md](stage-3.md)、エージェントは [stage-4.md](stage-4.md)、料金の守りは [cost.md](cost.md)、ファイルの守りは [file-security.md](file-security.md)。5-3 はサーバー側だけできていて、スイッチの裏にある。数のうち「見込み」と書いたものは、作る段で測る。
 
 ## できるようになること
 

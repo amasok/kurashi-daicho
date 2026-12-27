@@ -560,6 +560,19 @@ describe('断る', () => {
     expect(await count('household_members')).toBe(1);
   });
 
+  it('招いた後に鍵の版が進んでいたら、前の版の招待では認めない', async () => {
+    const { manager, guest } = await setUp();
+    const { id } = await manager.create();
+    const invite = await manager.invite();
+    await guest.join(invite);
+    const approval = await manager.newApproval(invite.id);
+    await run('UPDATE vaults SET key_version = 2 WHERE id = ?', id);
+    await run('UPDATE vault_key_wraps SET key_version = 2 WHERE vault_id = ?', id);
+    const response = await manager.sendApproval(invite.id, { ...approval, keyVersion: 2 });
+    await expectError(response, 404, 'not_found');
+    expect(await count('household_members')).toBe(1);
+  });
+
   it('8 人までで、9 人目は認めない。いちばん長い名前でも、要求は大きさの上限に収まる', async () => {
     const { manager, guest, others } = await setUp(9);
     // 暗号化した後にいちばん長くなるもの (UTF-8 で 3 バイト、JSON で 2 文字)

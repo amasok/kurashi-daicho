@@ -122,7 +122,7 @@ export const rewrapRequestSchema = z.strictObject({
 });
 export type RewrapRequest = z.infer<typeof rewrapRequestSchema>;
 
-/** 本文のいらない要求 */
+/** 送り直して 404 が返ったら、もう消えているので、取り消せたものとして扱う */
 export const cancelInviteRequestSchema = z.strictObject({});
 
 export const getHouseholdQuerySchema = z.strictObject({

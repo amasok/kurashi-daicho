@@ -187,7 +187,7 @@ export function inviteStore(
         ['done', sql`NOT ${same}`],
         [
           'not-found',
-          sql`EXISTS (SELECT 1 FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId} AND asked.expires_at > ${now} AND asked.request = ${request} AND asked.notes_version = ${versionBefore('notes_version', sql`asked.vault_id`, sql`asked.requested_by`)} + 1)`,
+          sql`EXISTS (SELECT 1 FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId} AND asked.expires_at > ${now} AND asked.key_version = ${access.keyVersionOf(sql`asked.vault_id`)} AND asked.request = ${request} AND asked.notes_version = ${versionBefore('notes_version', sql`asked.vault_id`, sql`asked.requested_by`)} + 1)`,
         ],
         // ほかの家族に入ったのか、使えないアカウントになったのかは、管理者に伝えない
         [
