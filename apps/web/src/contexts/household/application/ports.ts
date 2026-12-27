@@ -1,5 +1,5 @@
 import type { AuthKey, Bytes } from '@torisetsu/crypto';
-import type { MemberRole } from '@torisetsu/domain/household';
+import type { HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
 import type { HouseholdKeys } from '../../vault/index.ts';
 
 export type HouseholdErrorCode =
@@ -71,8 +71,8 @@ export interface StoredName extends Versioned {
 
 export interface StoredEvent {
   readonly id: string;
-  readonly kind: 'joined';
-  /** した人 */
+  readonly kind: HouseholdEventKind;
+  /** 参加した・抜けた・外された・権限が変わった人 */
   readonly accountId: string;
   readonly createdAt: number;
   readonly keyVersion: number;

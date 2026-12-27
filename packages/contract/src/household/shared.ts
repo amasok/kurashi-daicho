@@ -1,4 +1,9 @@
-import { MEMBER_ROLES } from '@torisetsu/domain/household';
+import {
+  END_REASONS,
+  HOUSEHOLD_EVENT_KINDS,
+  MAX_HOUSEHOLD_MEMBERS,
+  MEMBER_ROLES,
+} from '@torisetsu/domain/household';
 import * as z from 'zod';
 import { idSchema, timestampSchema, wrappedKeySchema } from '../encoding/index.ts';
 import {
@@ -61,6 +66,79 @@ export const rewrapSharedRequestSchema = z.strictObject({
 });
 export type RewrapSharedRequest = z.infer<typeof rewrapSharedRequestSchema>;
 
+const versionedNameSchema = z.strictObject({
+  version: versionSchema,
+  content: encryptedNameSchema,
+});
+const newEventSchema = z.strictObject({ id: idSchema, content: eventContentSchema });
+/** 鍵の版は、要求のほかのところにないときだけ添える */
+const keyedEventSchema = newEventSchema.extend({ keyVersion: versionSchema });
+
+/**
+ * 人を外し、保管庫の鍵を入れ替える。抜けた人がいたときと、確かめ直すときは、`removed` が空でもよい。
+ * 名前・名札・控えの版は、いまの版と `versionFloor` の大きいほうに 1 を足したもの
+ */
+export const removeMembersRequestSchema = z
+  .strictObject({
+    authKey: authKeySchema,
+    keyVersion: versionSchema,
+    /** `keyVersion` と `versionFloor` の大きいほうに 1 を足したもの */
+    nextKeyVersion: versionSchema,
+    /** 自分の AK から導いた鍵で包んだ、新しい VK */
+    keyWrap: wrappedKeySchema,
+    /** 新しい VK で暗号化した、いまの VK */
+    previousKey: wrappedKeySchema,
+    name: versionedNameSchema,
+    /** 自分の名札 */
+    memberName: versionedNameSchema,
+    /** 外した人の公開鍵を除いた控え */
+    notes: z.strictObject({ version: versionSchema, content: notesSchema }),
+    /** 残る人のすべて。自分は入れない */
+    members: z
+      .array(
+        z.strictObject({
+          accountId: idSchema,
+          /** 「2 人だけの鍵」で包んだ、新しい VK */
+          keyWrap: wrappedKeySchema,
+          memberName: versionedNameSchema,
+        }),
+      )
+      .max(MAX_HOUSEHOLD_MEMBERS),
+    removed: z
+      .array(z.strictObject({ accountId: idSchema, event: newEventSchema }))
+      .max(MAX_HOUSEHOLD_MEMBERS),
+  })
+  .refine(({ members, removed }) => {
+    const ids = [...members, ...removed].map(({ accountId }) => accountId);
+    return new Set(ids).size === ids.length;
+  });
+export type RemoveMembersRequest = z.infer<typeof removeMembersRequestSchema>;
+
+/** 抜ける */
+export const leaveRequestSchema = z.strictObject({
+  /** いまの版の鍵を開けないときは null。鍵がなくても抜けられるようにする */
+  event: keyedEventSchema.nullable(),
+});
+export type LeaveRequest = z.infer<typeof leaveRequestSchema>;
+
+/** 権限を変える。上げるときだけ、証しが要る */
+export const changeRoleRequestSchema = z.discriminatedUnion('role', [
+  z.strictObject({ role: z.literal('view'), event: keyedEventSchema }),
+  z.strictObject({ role: z.literal('edit'), event: keyedEventSchema, authKey: authKeySchema }),
+]);
+export type ChangeRoleRequest = z.infer<typeof changeRoleRequestSchema>;
+
+/** 保管庫の名前か、自分の名札を変える */
+export const renameRequestSchema = z.strictObject({
+  /** 暗号化した鍵の版 */
+  keyVersion: versionSchema,
+  name: versionedNameSchema,
+});
+export type RenameRequest = z.infer<typeof renameRequestSchema>;
+
+/** 保管庫をなくす */
+export const disbandRequestSchema = z.strictObject({ authKey: authKeySchema });
+
 const storedNameSchema = z.object({
   content: encryptedNameSchema,
   /** 暗号化した鍵の版 */
@@ -78,6 +156,27 @@ const sharedHouseholdSchema = z.object({
   name: storedNameSchema,
   /** いまの版の鍵の、自分の包み。`member` は、オーナーから届いたままのもの。どちらもなければ null */
   keyWrap: z.object({ kind: z.enum(['shared', 'member']), wrap: wrappedKeySchema }).nullable(),
+  /**
+   * 前の版の鍵。古い順。`key` は、`keyVersion` の鍵で暗号化した `previousVersion` の鍵。
+   * いまの版から順にたどると、どの版でも開ける
+   */
+  previousKeys: z.array(
+    z.object({
+      keyVersion: versionSchema,
+      previousVersion: versionSchema,
+      key: wrappedKeySchema,
+    }),
+  ),
+  /** 抜けた人がいて、オーナーが鍵を入れ替えていない */
+  needsNewKey: z.boolean(),
+  /** サーバーを前の時点に戻した。オーナーが人を確かめ直すまで、ほかの人は開けない */
+  needsCheck: z.boolean(),
+  /** 次に書く版は、どれもこの数より大きくする */
+  versionFloor: z.int().nonnegative(),
+  /** 鍵を入れ替えるまでの間の、抜けた人。オーナーのほかには、いつも空 */
+  left: z.array(z.object({ accountId: idSchema, name: storedNameSchema })),
+  /** オーナーのアカウントが切り離されていれば、その理由。30 日たつと、オーナーのいない保管庫になる */
+  managerDetachedBy: z.enum(['reset', 'withdrawal']).nullable().catch(null),
   /** 自分の控え */
   notes: z.object({ version: versionSchema, term: versionSchema, content: notesSchema }),
   /** 参加した順。自分も入る */
@@ -122,12 +221,17 @@ export const sharedResponseSchema = z.object({
   /** 入っているもの。参加した順 */
   households: z.array(sharedHouseholdSchema),
   /** 前に入っていて、もう入っていないもの。端末は、ここにあるときだけ控えと鍵を消す */
-  ended: z.array(z.object({ id: idSchema, endedAt: timestampSchema })),
+  ended: z.array(
+    z.object({
+      id: idSchema,
+      endedAt: timestampSchema,
+      reason: z.enum(END_REASONS).nullable().catch(null),
+    }),
+  ),
 });
 export type SharedResponse = z.infer<typeof sharedResponseSchema>;
 
-const SHARED_EVENT_KINDS = ['joined'] as const;
-const isKnownKind = (kind: string) => (SHARED_EVENT_KINDS as readonly string[]).includes(kind);
+const isKnownKind = (kind: string) => (HOUSEHOLD_EVENT_KINDS as readonly string[]).includes(kind);
 
 /** `GET /api/shared/:v/events` */
 export const sharedEventsResponseSchema = z.object({
@@ -139,8 +243,8 @@ export const sharedEventsResponseSchema = z.object({
       z.array(
         z.object({
           id: idSchema,
-          kind: z.enum(SHARED_EVENT_KINDS),
-          /** した人。参加では、参加した人 */
+          kind: z.enum(HOUSEHOLD_EVENT_KINDS),
+          /** 参加した・抜けた・外された・権限が変わった人 */
           accountId: idSchema,
           createdAt: timestampSchema,
           keyVersion: versionSchema,

@@ -12,7 +12,10 @@ export const vaults = sqliteTable('vaults', {
 export const vaultKeyWraps = sqliteTable(
   'vault_key_wraps',
   {
-    holderKind: text('holder_kind', { enum: ['account', 'agent', 'member', 'shared'] }).notNull(),
+    /** `household-key` は、`keyVersion` の鍵で暗号化した 1 つ前の版の鍵。`holderId` は保管庫の ID */
+    holderKind: text('holder_kind', {
+      enum: ['account', 'agent', 'member', 'shared', 'household-key'],
+    }).notNull(),
     holderId: text('holder_id').notNull(),
     vaultId: text('vault_id').notNull(),
     keyVersion: integer('key_version').notNull(),

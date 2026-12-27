@@ -72,8 +72,12 @@ export const errorResponseSchema = z.strictObject({
     'invite_limit_reached',
     // 保管庫の人数が上限に達した
     'household_full',
-    // 控えか名札が、読んだときから変わっている。受け取り直す
+    // 控えか名札か人の並びが、読んだときから変わっている。受け取り直す
     'household_changed',
+    // ほかの人が残っている保管庫は、なくせない
+    'household_has_members',
+    // 中身が残っている保管庫は、なくせない
+    'household_not_empty',
     // 通知を使えない。機能を止めているか、送るための鍵がない
     'reminder_unavailable',
     // 通知を受ける人がいないので、知らせる日を置かない
