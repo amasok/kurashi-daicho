@@ -261,6 +261,8 @@ interface Opened {
   readonly memory: MemoryFiles;
   /** 端末にあるものを開き終わった */
   ready: Promise<void>;
+  /** 端末に、保管庫の置き場所を作り終わった */
+  prepared: Promise<unknown>;
   sending: Promise<void> | null;
   /** 送っている間に、もう一度頼まれた */
   sendAgain: boolean;
@@ -446,7 +448,7 @@ export function createLibrary(ports: LibraryPorts) {
       shelves: [],
       ended: [],
       memory: before?.memory ?? createMemoryFiles(),
-      ready: Promise.resolve(),
+      ...{ ready: Promise.resolve(), prepared: Promise.resolve() },
       sending: null,
       sendAgain: false,
       lanes: new Map(),
@@ -525,10 +527,13 @@ export function createLibrary(ports: LibraryPorts) {
   }
 
   /** @returns 端末に置けるなら true */
-  async function prepareStore({ accountId, remembered, vaults, ended = [] }: LibraryAccount) {
+  async function prepareStore(mine: Opened) {
+    const { accountId, remembered, vaults, ended = [] } = mine.account;
     return ports.withRemembered(async (accountIds) => {
       if (accountIds) await store.retain(accountIds);
       if (!remembered || !accountIds?.includes(accountId)) return false;
+      // 開き直していれば、もう消した保管庫の置き場所を作ってしまう
+      if (mine !== opened) return false;
       await store.admit(
         accountId,
         [...vaults, ...ended].map(({ id }) => id),
@@ -544,10 +549,11 @@ export function createLibrary(ports: LibraryPorts) {
     const failed = () => {
       if (mine === opened) update({ storageFailed: true });
     };
-    const prepared = prepareStore(account).catch(() => {
+    const prepared = prepareStore(mine).catch(() => {
       if (account.remembered) failed();
       return false;
     });
+    mine.prepared = prepared;
     const remembered = account.remembered
       ? store.preferences(account.accountId).catch(() => null)
       : Promise.resolve(null);
@@ -653,6 +659,8 @@ export function createLibrary(ports: LibraryPorts) {
   /** もう入っていない保管庫のうち、残った変更がなくなったものを、端末から消す */
   async function forgetEnded(mine: Opened): Promise<void> {
     const { accountId, remembered } = mine.account;
+    // 先に消すと、後から空の置き場所ができて、消えずに残る
+    await mine.prepared;
     const settled = mine.ended.filter((shelf) => leftoversOf(shelf).length === 0);
     const forgotten: string[] = [];
     for (const shelf of settled) {

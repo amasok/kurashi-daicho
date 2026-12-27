@@ -88,8 +88,8 @@ async function register(
   await startNew(page, kind);
   if (Object.keys(fields).length > 1) await openDetails(page);
   await fill(page, fields);
-  const choice = page.getByRole('radio', { name: vault });
-  if (await choice.isVisible()) await choice.check();
+  // 共有の保管庫を受け取るまでは、選ぶ欄が出ない
+  await page.getByRole('radio', { name: vault }).check();
   await pressReady(page, '保存する');
   await expect(title(page, fields['製品の名前'] ?? fields['名前'] ?? '')).toBeVisible();
   await sent(page);

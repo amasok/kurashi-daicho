@@ -114,9 +114,10 @@ test('つながらない間に外された端末は、控えと鍵を消し、�
   await sent(sora.page);
   // 決め終わったら、鍵も端末から消える
   await expect.poll(async () => (await heldOnDevice(sora.page)).vaults).toBe(1);
-  await expect
-    .poll(async () => (await storedOnDevice(sora.page)).text)
-    .not.toMatch(/"households":\[\{/);
+  // 保管庫が残っている間は、ほかの人の公開鍵もあるので、読むと失敗する
+  await expect(async () => {
+    expect((await storedOnDevice(sora.page)).text).not.toMatch(/"households":\[\{/);
+  }).toPass({ timeout: 5_000 });
   await sora.page.goto('/settings');
   await expect(vaultRow(sora.page, '自分')).toBeVisible();
   await expect(vaultRow(sora.page)).toHaveCount(0);
