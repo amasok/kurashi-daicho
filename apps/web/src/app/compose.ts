@@ -7,6 +7,11 @@ import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
+import { createHouseholds, type Households } from '../contexts/household/index.ts';
+import {
+  householdApi,
+  householdError,
+} from '../contexts/household/infrastructure/household-api.ts';
 import { createIdentity, type Identity } from '../contexts/identity/index.ts';
 import {
   createLibrary,
@@ -34,7 +39,12 @@ const pdf: PdfPort = {
 };
 
 /** ポートに実装をつなぐ */
-export function startApp(): { identity: Identity; library: Library; agents: Agents } {
+export function startApp(): {
+  identity: Identity;
+  library: Library;
+  agents: Agents;
+  households: Households;
+} {
   const http = httpClient();
   const store = libraryStore();
   const vaultKeyWraps = () => listVaultKeyWraps(http.get, fromBase64Url);
@@ -50,6 +60,10 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
     unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
     discardUnsent: (accountId, revisions) => store.discard(accountId, revisions),
     connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
+    household: {
+      open: (accountId, accountKey) => households.openAlong(accountId, accountKey),
+      change: (accountId, accountKey, change) => households.change(accountId, accountKey, change),
+    },
     now: Date.now,
   });
   const agents = createAgents({
@@ -57,6 +71,13 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
     vaultKeyWraps,
     asOpened: identity.keys.ask,
     sessionLost: () => void identity.sessionLost(),
+  });
+  const households = createHouseholds({
+    api: householdApi(httpClient(householdError), { encode: toBase64Url, decode: fromBase64Url }),
+    asOpened: identity.keys.ask,
+    keep: identity.keepHousehold,
+    sessionLost: () => void identity.sessionLost(),
+    now: Date.now,
   });
   const library = createLibrary({
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
@@ -69,7 +90,7 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
-  followIdentity(identity, library, agents);
+  followIdentity(identity, library, agents, households);
 
   let wokenAt = Date.now();
   const wake = () => {
@@ -94,5 +115,5 @@ export function startApp(): { identity: Identity; library: Library; agents: Agen
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
   void identity.start().then(use);
-  return { identity, library, agents };
+  return { identity, library, agents, households };
 }

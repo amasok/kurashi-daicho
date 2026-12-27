@@ -3,8 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
 import { startApp } from './compose.ts';
 import { watchInstall } from './install.ts';
+import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
 import './styles.css';
+
+// 招待の秘密を、ほかの何よりも先にアドレス欄から消す
+const invite = takeInviteLink();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root がありません');
@@ -14,7 +18,8 @@ const install = watchInstall();
 
 const updates = 'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker() : null;
 
-const { identity, library, agents } = startApp();
+const { identity, library, agents, households } = startApp();
+if (invite !== null) households.receiveFromUrl(invite);
 
 createRoot(root).render(
   <StrictMode>
@@ -22,6 +27,7 @@ createRoot(root).render(
       identity={identity}
       library={library}
       agents={agents}
+      households={households}
       updates={updates}
       install={install}
     />

@@ -1,3 +1,4 @@
+export { type HouseholdKeys, newerKeys, openableVaults } from './application/household-keys.ts';
 export {
   createPersonalVault,
   type OpenedVault,

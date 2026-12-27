@@ -2,6 +2,10 @@ import { type ReactNode, useEffect, useState } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
+import type { HouseholdState } from '../contexts/household/index.ts';
+import { showsHousehold } from '../contexts/household/ui/household-screens.tsx';
+import { householdText } from '../contexts/household/ui/messages.ts';
+import { HOUSEHOLD_PATH } from '../contexts/household/ui/navigation.ts';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
@@ -25,6 +29,7 @@ export function Settings({
   identity,
   library,
   agents,
+  household,
   view,
   state,
   products,
@@ -35,6 +40,7 @@ export function Settings({
   identity: Identity;
   library: Library;
   agents: AgentsState;
+  household: HouseholdState;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   products: LibraryState;
@@ -68,6 +74,18 @@ export function Settings({
             <Icon name="forward" size={20} />
           </Link>
         </li>
+        {showsHousehold(household, account.household !== undefined) && (
+          <li>
+            <Link to={HOUSEHOLD_PATH}>
+              <Icon name="household" />
+              <div>
+                <strong>家族</strong>
+                <span>{householdText(household)}</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
         {showsAgents(agents, online) && (
           <li>
             <Link to={AGENTS_PATH}>

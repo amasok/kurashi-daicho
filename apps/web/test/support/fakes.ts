@@ -34,7 +34,12 @@ import {
   type TabMessage,
 } from '../../src/contexts/identity/application/ports.ts';
 import { createIdentity } from '../../src/contexts/identity/application/identity.ts';
-import type { VaultKeyWrap } from '../../src/contexts/vault/index.ts';
+import {
+  type HouseholdKeys,
+  newerKeys,
+  openableVaults,
+  type VaultKeyWrap,
+} from '../../src/contexts/vault/index.ts';
 
 export const CODE = '123456';
 export const RP_ID = 'torisetsu.example';
@@ -553,6 +558,19 @@ export class MemoryStore implements DeviceStore {
       this.candidate = null;
     });
   }
+  async saveHousehold(deviceId: string, household: HouseholdKeys) {
+    let kept: HouseholdKeys | null = null;
+    await this.#write(() => {
+      for (const slot of ['current', 'candidate'] as const) {
+        const device = this[slot];
+        if (device?.deviceId !== deviceId) continue;
+        kept = newerKeys(device.household, household);
+        this[slot] = { ...device, household: kept };
+        return;
+      }
+    });
+    return kept;
+  }
   forget(deviceId: string) {
     return this.#write(() => {
       if (this.current?.deviceId === deviceId) this.current = null;
@@ -564,7 +582,8 @@ export class MemoryStore implements DeviceStore {
       for (const slot of ['current', 'candidate'] as const) {
         const device = this[slot];
         if (device?.deviceId !== deviceId) continue;
-        const { accountId, vaults } = device;
+        const { accountId } = device;
+        const vaults = openableVaults(device.vaults, device.household);
         this.left = [
           ...this.left.filter((keys) => keys.accountId !== accountId),
           { accountId, vaults },
@@ -744,7 +763,13 @@ export class FakeBrowser {
   }
 
   /** まだ起動していないタブ */
-  tab(connectAgent: IdentityPorts['connectAgent'] = () => Promise.resolve()) {
+  tab(
+    connectAgent: IdentityPorts['connectAgent'] = () => Promise.resolve(),
+    household: IdentityPorts['household'] = {
+      open: () => Promise.resolve(null),
+      change: () => Promise.resolve(null),
+    },
+  ) {
     let own: ((message: TabMessage) => void) | undefined;
     const ports: IdentityPorts = {
       api: this.server.api,
@@ -771,6 +796,7 @@ export class FakeBrowser {
         return Promise.resolve();
       },
       connectAgent,
+      household,
       now: () => this.time,
     };
     return createIdentity(ports);

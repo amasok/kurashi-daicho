@@ -1,6 +1,10 @@
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
+import type { Households } from '../contexts/household/index.ts';
+import { HouseholdBar } from '../contexts/household/ui/household.tsx';
+import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
+import { HOUSEHOLD_PATH, isHouseholdPath, JOIN_PATH } from '../contexts/household/ui/navigation.ts';
 import type {
   AccountStanding,
   Connection,
@@ -18,6 +22,7 @@ import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
+import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
@@ -40,6 +45,7 @@ export function Home({
   identity,
   library,
   agents,
+  households,
   view,
   state,
   install,
@@ -47,6 +53,7 @@ export function Home({
   identity: Identity;
   library: Library;
   agents: Agents;
+  households: Households;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   install: Install;
@@ -54,11 +61,23 @@ export function Home({
   const path = usePath();
   const products = useSyncExternalStore(library.subscribe, library.state);
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
+  const householdState = useSyncExternalStore(households.subscribe, households.state);
   const online = view.connection === 'online';
   // 切れたログインを続けたとき、結果の分からないトークンの画面に戻す
   useEffect(() => {
     if (agents.state().connecting) goTo(AGENTS_PATH, { replace: true });
   }, [agents]);
+  // 招待のリンクで開いたときと、結果の分からないものがあるときは、家族の画面から始める
+  useEffect(() => {
+    if (households.arrive()) goTo(JOIN_PATH, { replace: true });
+    else if (households.state().sending) goTo(HOUSEHOLD_PATH, { replace: true });
+  }, [households]);
+  const inHousehold = isHouseholdPath(path);
+  useEffect(() => {
+    // すぐ上で移ったときは、`path` がまだ前の場所のまま
+    if (!isHouseholdPath(window.location.pathname)) households.leave();
+    else if (online) void households.refresh();
+  }, [households, online, inHousehold]);
   const needsAgents = path === '/settings' || isAgentPath(path);
   useEffect(() => {
     if (online && needsAgents) void agents.refresh();
@@ -101,6 +120,11 @@ export function Home({
       <LostBar library={library} lost={products.lost} />
       {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
       {path !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
+      <HouseholdBar
+        state={householdState}
+        hidden={!online || inHousehold}
+        action={(text) => <Link to={HOUSEHOLD_PATH}>{text}</Link>}
+      />
     </>
   );
   // 製品の機能が切の間は、その画面への入口を出さない
@@ -120,6 +144,7 @@ export function Home({
               identity={identity}
               library={library}
               agents={agentsState}
+              household={householdState}
               view={view}
               state={state}
               products={products}
@@ -162,6 +187,23 @@ export function Home({
               detached={standing?.detached != null}
               onBack={() => {
                 goBack(SECURITY_PATH);
+              }}
+            />
+          </>
+        ) : inHousehold ? (
+          <>
+            {bars}
+            <HouseholdScreens
+              households={households}
+              state={householdState}
+              path={path}
+              connection={view.connection}
+              writable={delivery !== 'never'}
+              busy={state.busy}
+              linkOf={inviteLink}
+              goTo={goTo}
+              onSubmit={(change) => {
+                void identity.keys.start({ kind: 'household', change });
               }}
             />
           </>

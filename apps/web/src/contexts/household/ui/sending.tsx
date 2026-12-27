@@ -1,0 +1,56 @@
+import type { Households } from '../application/household.ts';
+import type { JobKind, Sending } from '../application/state.ts';
+import { Heading, ProblemText } from './parts.tsx';
+
+const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: string }> = {
+  create: { sending: '家族を作っています', unknown: '家族を作れたか' },
+  invite: { sending: '招待を作っています', unknown: '招待を作れたか' },
+  join: { sending: '申し込んでいます', unknown: '申し込めたか' },
+  approve: { sending: '参加を認めています', unknown: '参加を認めたか' },
+};
+
+/** 送ってから、結果が分かるまで */
+export function SendingScreen({
+  households,
+  sending: { kind, step, problem },
+}: {
+  households: Households;
+  sending: Sending;
+}) {
+  if (step === 'sending') {
+    return (
+      <main className="column screen">
+        <Heading>{TITLES[kind].sending}</Heading>
+        <p className="text">返事を待っています。この画面を閉じないでください。</p>
+      </main>
+    );
+  }
+  return (
+    <main className="column screen">
+      <Heading>
+        {TITLES[kind].unknown}
+        <br />
+        確かめられません
+      </Heading>
+      <p className="text">
+        送った後に、返事が届きませんでした。この画面を閉じずに、もう一度確かめてください。2
+        重に送ることはありません。
+      </p>
+      <div className="stack push-down">
+        <ProblemText problem={problem} />
+        <button
+          type="button"
+          className="button button-main"
+          onClick={() => {
+            void households.retry();
+          }}
+        >
+          もう一度確かめる
+        </button>
+        <button type="button" className="button button-text" onClick={households.giveUp}>
+          確かめずにやめる
+        </button>
+      </div>
+    </main>
+  );
+}
