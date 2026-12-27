@@ -1,4 +1,5 @@
 import { settled } from './documents.ts';
+import { isEqual } from './equal.ts';
 import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import {
@@ -332,17 +333,4 @@ function choiceOf(choices: Choices, key: string): Side | undefined {
 
 function mapVersions<T, U>({ base, mine, theirs }: Versions<T>, map: (value: T) => U): Versions<U> {
   return { base: base === UNKNOWN ? UNKNOWN : map(base), mine: map(mine), theirs: map(theirs) };
-}
-
-/** JSON の値として同じか。項目の順番は見ない */
-function isEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const [left, right] = [a as Fields, b as Fields];
-  const names = Object.keys(left);
-  return (
-    names.length === Object.keys(right).length &&
-    names.every((name) => Object.hasOwn(right, name) && isEqual(left[name], right[name]))
-  );
 }
