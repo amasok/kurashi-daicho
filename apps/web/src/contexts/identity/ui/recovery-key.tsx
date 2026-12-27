@@ -84,6 +84,9 @@ export function RecoveryKeyNote({ text }: { text: string }) {
           ファイルに保存
         </button>
       </div>
+      <p className="aside">
+        コピーして貼った後は、別のものをコピーして、復旧キーをクリップボードから消してください。
+      </p>
       <p role="status" className="status-line">
         {message}
       </p>
