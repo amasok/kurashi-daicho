@@ -191,6 +191,8 @@ export interface OpenedManual {
 
 /** 外の URL から、説明書の PDF を取ってくる。行き先・転送・大きさ・形を確かめる */
 export interface ManualSource {
+  /** 取りに行ってよい URL か。外は見に行かない */
+  accepts(url: string): boolean;
   /** 先頭だけを読んで、取ってこられそうかを確かめる。よければ null */
   check(url: string): Promise<ManualRefusal | null>;
   open(url: string): Promise<OpenedManual | ManualRefusal>;

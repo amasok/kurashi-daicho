@@ -589,6 +589,7 @@ export function createLibrary(ports: LibraryPorts) {
     const { manuals } = mine;
     const { signal } = manuals.closing;
     let problem = null as WriteProblem | null;
+    let stop = null as WriteProblem | null;
     let next = Infinity;
     for (const shelf of mine.shelves) {
       // 待っているものがなければ、ほかのタブを待たない
@@ -610,6 +611,7 @@ export function createLibrary(ports: LibraryPorts) {
           signal,
         });
         problem ??= outcome.problem;
+        if (outcome.stopped) stop ??= outcome.problem;
         next = Math.min(next, outcome.next ?? Infinity);
       });
       if (mine !== opened) return;
@@ -617,13 +619,14 @@ export function createLibrary(ports: LibraryPorts) {
     if (mine !== opened) return;
     update({ manualProblem: problem });
     if (problem === 'unauthenticated') ports.sessionLost();
-    // 1 つの製品だけの理由なら、ほかの製品は待たせない
-    const stop = problem === 'too-large' || problem === 'too-many-files' ? null : problem;
     manuals.failures = stop ? manuals.failures + 1 : 0;
     if (stop) manuals.until = now() + manualDelay(stop, manuals.failures);
     const at = stop ? manuals.until : next;
-    if (!Number.isFinite(at) || at <= now()) return;
-    manuals.cancelRetry = ports.later(at - now(), () => {
+    if (!Number.isFinite(at)) return;
+    // ほかの製品を取りに行く間に、もう過ぎていることもある
+    manuals.cancelRetry = ports.later(Math.max(0, at - now()), () => {
+      // 端末の時計が少し戻っていても、必ず試す
+      manuals.until = 0;
       if (mine === opened) fetchFound();
     });
   }
@@ -1297,7 +1300,9 @@ export function createLibrary(ports: LibraryPorts) {
 
 /** 自分の側の理由で取りに行けなかった後の間隔。待っても変わらないものは、つながり直すか、開き直すまで待つ */
 function manualDelay(problem: WriteProblem, failures: number): number {
-  if (problem === 'daily-limit' || problem === 'file-storage-full') return DAILY_LIMIT_DELAY;
+  if (problem === 'file-storage-full' || LONG_WAITS.some((code) => code === problem)) {
+    return DAILY_LIMIT_DELAY;
+  }
   const isRetried = RETRIED.some((code) => code === problem);
   return isRetried ? (MANUAL_DELAYS[failures - 1] ?? DAILY_LIMIT_DELAY) : Infinity;
 }

@@ -100,6 +100,8 @@ describe('端末に流す', () => {
     const direct = await browser.post(MANUALS, { url });
     expect([direct.status, await direct.json()]).toEqual([422, refusal('unreachable')]);
     expect(requests).toHaveLength(0);
+    // 行かないので、1 日の回数を減らさない
+    expect(await count('manual_fetches')).toBe(0);
     const moved = await browser.post(MANUALS, { url: PDF_URL });
     expect([moved.status, await moved.json()]).toEqual([422, refusal('unreachable')]);
     expect(requests.map(({ request }) => request.url)).toEqual([PDF_URL]);

@@ -179,7 +179,7 @@ const MANUAL_FAILURES: Record<ManualFailure, string> = {
   not_pdf: '取得元にあったのは、PDF ではありませんでした。',
   too_large: '30 MB を超えていました。',
   unknown_size: '取得元が、大きさを伝えてきませんでした。',
-  unreachable: '取得元につながらないか、断られました。',
+  unreachable: '取得元につながらないか、断られたか、途中で切れました。',
   password: 'パスワードが付いていました。',
   broken: 'PDF を開けませんでした。ファイルが壊れているかもしれません。',
 };
@@ -206,6 +206,7 @@ export function manualWaitText(
     case 'not-kept':
       return 'この端末の空きが足りないので、まだ取ってきていません。空きを増やしてから、開き直してください。';
     case 'read-only':
+    case 'uploads-paused':
       return `まだ取ってきていません。${PROBLEMS[problem]}`;
     case 'too-many-files':
     case 'too-large':

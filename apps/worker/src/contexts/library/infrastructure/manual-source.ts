@@ -27,6 +27,8 @@ export function manualSource(ownDomains: readonly string[]): ManualSource {
     for (let redirects = 0; target !== undefined; redirects += 1) {
       const response = await fetch(target, {
         redirect: 'manual',
+        // 中身を、途中のキャッシュにも残さない
+        cache: 'no-store',
         headers: { Accept: 'application/pdf', 'Accept-Encoding': 'identity', ...headers },
         signal,
       });
@@ -40,6 +42,8 @@ export function manualSource(ownDomains: readonly string[]): ManualSource {
   }
 
   return {
+    accepts: (url) => readManualUrl(url, ownDomains) !== undefined,
+
     async check(url) {
       const controller = new AbortController();
       const starting = setTimeout(() => {

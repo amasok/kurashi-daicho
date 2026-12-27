@@ -12,6 +12,8 @@ export async function fetchManual(
   OpenedManual | ManualRefusal | 'not-found' | 'unauthenticated' | 'read-only' | 'daily-limit'
 > {
   if (!manuals) return 'not-found';
+  // 行かないと分かっているものは、数えない
+  if (!manuals.source.accepts(url)) return { reason: 'unreachable', retryable: false };
   const counted = await manuals.fetches.count(session, now());
   return counted === 'counted' ? manuals.source.open(url) : counted;
 }

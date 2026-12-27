@@ -367,6 +367,101 @@ describe('自分の側の失敗', () => {
   });
 });
 
+describe('取り直しの予約', () => {
+  const SECOND = ID.replace(/1$/, '2');
+  const OTHER = 'https://manuals.example.com/nb-1.pdf';
+  const addSecond = () => {
+    const manual = { status: 'found', url: OTHER, documentId: SECOND };
+    return server.write(hanako, SECOND, 1, JSON.stringify({ ...KETTLE, manual }));
+  };
+  const documentsOf = (library: Library, id: string) =>
+    library.state().entries.find((entry) => entry.id === id)?.product.documents.length;
+
+  it('ほかの製品を取りに行く間に時刻を過ぎても、予約を落とさない', async () => {
+    await addSecond();
+    const slow = () => {
+      server.time += 70_000;
+      return busy();
+    };
+    server.sources.set(URL, slow);
+    server.sources.set(OTHER, slow);
+    const library = await device.open(hanako);
+    expect(server.fetched).toHaveLength(2);
+    for (let round = 0; round < 6 && device.timers.size > 0; round += 1) {
+      server.time += 5 * 60_000;
+      await device.retry();
+    }
+    expect(server.fetched).toHaveLength(6);
+    for (const { product } of library.state().entries)
+      expect(product.manual?.status).toBe('failed');
+  });
+
+  it('待つ間に時計が少し戻っても、必ず試す', async () => {
+    server.fail('manual', 'trouble');
+    const library = await device.open(hanako);
+    server.time += 60_000 - 1;
+    await device.retry();
+    expect(manualsOf(library)).toHaveLength(1);
+  });
+
+  it('取った後に容量で断られたら、残りが増えるまで取り直さず、小さいほうへ進む', async () => {
+    await addSecond();
+    server.sources.set(OTHER, () => PDF);
+    let usedBytes = 100;
+    const library = device.tab({
+      api: {
+        ...server.api,
+        usage: () =>
+          Promise.resolve({
+            files: { usedBytes, limitBytes: 1_000_000, count: 1, limitCount: 1000 },
+          }),
+      },
+    });
+    server.fail('registerFile', 'file-storage-full');
+    library.open(hanako);
+    await library.sync();
+    await device.idle();
+    expect(server.fetched).toEqual([URL, OTHER]);
+    expect(documentsOf(library, SECOND)).toBe(1);
+    expect(library.state().manualProblem).toBe('file-storage-full');
+    for (let round = 0; round < 3; round += 1) {
+      server.time += 60 * 60_000;
+      await device.retry();
+      await library.sync({ fresh: true, resend: true });
+      await device.idle();
+    }
+    expect(server.fetched).toHaveLength(2);
+    usedBytes = 0;
+    await library.sync({ fresh: true, resend: true });
+    await device.idle();
+    expect(documentsOf(library, ID)).toBe(1);
+  });
+
+  it('新しいファイルを止めている間は、間を倍ずつ空け、つながり直しても取り直さない', async () => {
+    const paused = () => Promise.reject(new LibraryError('uploads-paused'));
+    const library = device.tab({ api: { ...server.api, registerFile: paused } });
+    library.open(hanako);
+    await library.sync();
+    await device.idle();
+    for (let hour = 0; hour < 24; hour += 1) {
+      await library.sync({ fresh: true, resend: true });
+      await device.idle();
+      server.time += 60 * 60_000;
+      await device.retry();
+    }
+    // 0・1・3・7・15 時間後
+    expect(server.fetched).toHaveLength(5);
+    expect(stateOf(library)?.status).toBe('found');
+  });
+
+  it('説明書のリンクがもうあれば、取りに行かない', async () => {
+    const links = [{ id: SECOND, type: 'manual', name: '説明書', url: OTHER }];
+    await server.write(hanako, ID, 2, JSON.stringify({ ...KETTLE, links }));
+    await device.open(hanako);
+    expect(server.fetched).toEqual([]);
+  });
+});
+
 it('待っている間に人がほかを直しても、説明書は消えない', async () => {
   for (let tries = 0; tries < 5; tries += 1) server.fail('manual', 'daily-limit');
   const library = await device.open(hanako);
