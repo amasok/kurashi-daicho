@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { signOut, signUp } from './support/identity.ts';
 
 const SLOW = 60_000;
-const WARNING = 'この端末に控えを置けません';
+const WARNING = 'この端末に書き込めません';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const row = (page: Page, name: string) => page.getByRole('link', { name });
@@ -113,7 +113,7 @@ test('新しい版の画面が作った控えの DB は、版も中身も変え�
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const request = indexedDB.open('torisetsu-library', 2);
+        const request = indexedDB.open('torisetsu-library', 3);
         request.onsuccess = () => {
           request.result.close();
           resolve(null);
@@ -127,5 +127,5 @@ test('新しい版の画面が作った控えの DB は、版も中身も変え�
   await expect(row(page, '炊飯器')).toBeVisible();
   await expect(page.getByText(WARNING)).toBeVisible();
   const versions = await page.evaluate(async () => indexedDB.databases());
-  expect(versions).toContainEqual({ name: 'torisetsu-library', version: 2 });
+  expect(versions).toContainEqual({ name: 'torisetsu-library', version: 3 });
 });
