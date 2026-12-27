@@ -27,9 +27,14 @@ export function base64UrlBetween(min: number, max: number) {
 }
 
 /** 端末かサーバーが乱数で作った ID (小文字の UUID v4)。受け取った文字列のまま使う */
-export const idSchema = z
-  .string()
-  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+export const idSchema = idWithError();
+
+/** @param error 合わないときの文 */
+export function idWithError(error?: string) {
+  return z
+    .string(error)
+    .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, error);
+}
 
 /** 鍵の包み (61 バイト)。形式の版が 1 のものだけを受け付ける */
 export const wrappedKeySchema = base64Url(61).regex(/^A[Q-Za-f]/);

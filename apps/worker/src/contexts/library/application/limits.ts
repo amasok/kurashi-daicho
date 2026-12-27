@@ -21,6 +21,9 @@ export const DELETION_RESERVE = {
 /** 1 回に返す数と、暗号文の合計。1 つ目は、大きさによらず返す */
 export const PAGE = { products: 100, recordBytes: 512 * 1024 } as const;
 
+/** エージェントの 1 回の要求で、サーバーが復号する分。CPU の枠 (10 ミリ秒) から決める (docs/stage-4.md) */
+export const AGENT_PAGE = { products: 100, recordBytes: 256 * 1024 } as const;
+
 /** 送信の ID を残す長さ */
 export const WRITE_ID_LIFETIME = 90 * DAY;
 

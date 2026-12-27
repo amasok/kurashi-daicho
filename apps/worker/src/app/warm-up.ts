@@ -1,6 +1,7 @@
 import type { OpenSession } from '../contexts/library/application/ports.ts';
-import { libraryDependencies } from './dependencies.ts';
+import { libraryDependencies, mcpDependencies } from './dependencies.ts';
 import { createApp } from './create-app.ts';
+import { REHEARSED_SESSION, rehearseMcp } from './rehearse-mcp.ts';
 
 /**
  * 起動のときに、よく使う道を 1 回通しておく。はじめての要求は、使う関数の読み込みと組み立てだけで、
@@ -24,6 +25,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
   };
   const key = { vaultId: '', productId: '' };
   const { products, files } = libraryDependencies(env, () => 0);
+  const agents = mcpDependencies(env, () => 0);
   app.router.match('GET', '/api/health');
   // 起動中は応答を作れないので、最後に必ず失敗する。知らせずに捨てる
   const rehearsal = createApp(
@@ -50,6 +52,11 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     products.purge(session, key, 1, 0),
     files.readChunk(session, { fileId: '', number: 0 }, 0),
     files.remove(session, '', 0),
+    rehearseMcp(),
+    agents.sessions.find('', 0),
+    agents.sessions.countCall(REHEARSED_SESSION, 0),
+    agents.products.page(REHEARSED_SESSION, 0, 0),
+    agents.products.find(REHEARSED_SESSION, '', 0),
   ]);
 }
 
@@ -69,6 +76,8 @@ function idleEnv(): Env {
     LIBRARY_ENABLED: 'true',
     AGENT_ENABLED: 'true',
     AGENT_TOKEN_DAILY_LIMIT: '1',
+    AGENT_ACCOUNT_CALL_DAILY_LIMIT: '1',
+    AGENT_CALL_DAILY_LIMIT: '1',
     LIBRARY_GENERATION: '1',
     LIBRARY_WRITE_DAILY_LIMIT: '1',
     R2_STORAGE_LIMIT_BYTES: '1',

@@ -3,11 +3,15 @@ import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { defineMiddleware } from 'hono/handler';
+import { ERROR, failure } from '../contexts/agent/http/json-rpc.ts';
+import { respond } from '../contexts/agent/http/mcp-routes.ts';
 
 /** 製品の記録のほかでは、いちばん大きい登録でも 1 KB ほど */
 const MAX_BODY = 8 * 1024;
 /** 32 KiB の記録は、base64url で 43 KiB ほどになる */
 const MAX_RECORD_BODY = 64 * 1024;
+/** MCP は、道具の引数だけを受け取る */
+const MAX_MCP_BODY = 16 * 1024;
 const PRODUCT_PATH = /^\/api\/library\/vaults\/[^/]+\/products\/[^/]+$/;
 const CHUNK_PATH = /^\/api\/library\/files\/[^/]+\/chunks\/[^/]+$/;
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
@@ -53,8 +57,22 @@ export const limitBody = defineMiddleware((c, next) => {
   return (isRecord ? limitRecordBody : limitSmallBody)(c, next);
 });
 
+export const limitMcpBody = bodyLimit({
+  maxSize: MAX_MCP_BODY,
+  onError: (c) => respond(c, failure(413, ERROR.server, 'Payload too large')),
+});
+
+/** ほかのサイトの画面からの要求を断る。エージェントは Origin を付けないので、なければ通す */
+export const noForeignOrigin = defineMiddleware<{ Bindings: Env }>(async (c, next) => {
+  const origin = c.req.header('Origin');
+  if (origin === undefined || isOwnOrigin(origin, new URL(c.req.url), c.env.APP_ENV)) return next();
+  return respond(c, failure(403, ERROR.server, 'Invalid Origin'));
+});
+
 /** 接続元ごとの回数の上限。Cloudflare の拠点ごとに数える、おおよその数 */
-export function limitRate(name: 'API_LIMITER' | 'ANONYMOUS_WRITE_LIMITER' | 'LIBRARY_LIMITER') {
+export function limitRate(
+  name: 'API_LIMITER' | 'ANONYMOUS_WRITE_LIMITER' | 'LIBRARY_LIMITER' | 'AGENT_LIMITER',
+) {
   return defineMiddleware<{ Bindings: Env }>(async (c, next) => {
     const { success } = await c.env[name].limit({
       key: clientKey(c.req.header('CF-Connecting-IP')),

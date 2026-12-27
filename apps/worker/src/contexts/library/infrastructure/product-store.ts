@@ -16,6 +16,7 @@ import {
   dayOf,
   firstUnmet,
   ONE_ROW,
+  pageAfter,
 } from './conditions.ts';
 import {
   files,
@@ -49,8 +50,7 @@ export function productStore(
         access.sessionOpen(session, now),
         access.vaultOpenable(session.accountId, vaultId),
       ) as SQL;
-      // 記録を読む前に、返す分を大きさで切る
-      const page = sql`SELECT sized.id, row_number() OVER (ORDER BY sized.change) AS position, sum(sized.bytes) OVER (ORDER BY sized.change) AS total FROM (SELECT id, change, coalesce(${byteLength(sql`record`)}, 0) AS bytes FROM products WHERE vault_id = ${vaultId} AND change > ${after} ORDER BY change LIMIT ${PAGE.products}) AS sized`;
+      const page = pageAfter(vaultId, after, PAGE);
       const [[vault], rows] = await db.batch([
         db
           .select({
@@ -68,9 +68,9 @@ export function productStore(
             deletedAt: products.deletedAt,
             record: products.record,
           })
-          .from(sql`(${page}) AS page`)
-          .innerJoin(products, and(eq(products.vaultId, vaultId), eq(products.id, sql`page.id`)))
-          .where(and(sql`(page.position = 1 OR page.total <= ${PAGE.recordBytes})`, readable))
+          .from(page.source)
+          .innerJoin(products, page.joined)
+          .where(and(page.fits, readable))
           .orderBy(products.change),
       ]);
       if (vault?.readable !== 1) return undefined;

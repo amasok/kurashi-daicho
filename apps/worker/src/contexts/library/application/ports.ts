@@ -24,6 +24,14 @@ export interface ProductPage {
   readonly more: boolean;
 }
 
+/** 「消したもの」ではない製品。記録は必ずある */
+export interface LiveProduct extends Pick<
+  StoredProduct,
+  'id' | 'version' | 'keyVersion' | 'change'
+> {
+  readonly record: string;
+}
+
 export interface ProductWrite extends ProductKey {
   readonly writeId: string;
   readonly baseVersion: number;
