@@ -1,6 +1,6 @@
 import { heldMark } from './held.ts';
 import { decide, expiredOf } from './outbox.ts';
-import { editable, latestOf, type Shown } from './shelf.ts';
+import { editable, hasUnread, latestOf, type Shown } from './shelf.ts';
 import type { ProductEntry, Waiting } from './state.ts';
 
 /**
@@ -12,12 +12,12 @@ export function toEntry(
   complete: boolean,
   checkedAt: number | null,
 ): ProductEntry | null {
-  const { id, copy, unread, pending, contents } = shown;
+  const { id, copy, pending, contents } = shown;
   const mine = latestOf(shown);
   const latest = mine ?? contents.copy;
   if (!latest) return null;
   // 自分の変更を開けないときは、控えを見せるだけにする
-  const locked = latest.status === 'newer' ? 'newer' : unread || !mine ? 'unread' : null;
+  const locked = latest.status === 'newer' ? 'newer' : hasUnread(shown) || !mine ? 'unread' : null;
   const { product } = latest;
   const state = copy?.state;
   const deletedAt = state?.record && product.deletedAt !== undefined ? state.deletedAt : null;

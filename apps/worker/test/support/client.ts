@@ -277,6 +277,19 @@ export async function register(
   return { browser, account };
 }
 
+/** 家族の保管庫と、その人の鍵の包みを置く。作る API は、まだない */
+export async function openHousehold(accountId: string): Promise<string> {
+  const id = crypto.randomUUID();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
+    env.DB.prepare("INSERT INTO vault_key_wraps VALUES ('account', ?, ?, 1, 'x', 0)").bind(
+      accountId,
+      id,
+    ),
+  ]);
+  return id;
+}
+
 export interface Passkey {
   authenticator: Authenticator;
   /** この認証器の PRF の出力 */

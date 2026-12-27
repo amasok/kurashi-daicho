@@ -12,8 +12,11 @@ import type { SealedRecord } from './ports.ts';
 /** 保管庫の、記録を開く鍵 */
 export interface RecordVault {
   readonly id: string;
+  /** 新しく書くものに使う、いまの鍵の版 */
   readonly keyVersion: number;
   readonly key: RecordKey;
+  /** 鍵の版ごとの鍵。いまの鍵も入る。前の版の記録は、その版の鍵で開く */
+  readonly keys: ReadonlyMap<number, RecordKey>;
 }
 
 /** 形を確かめ終わった中身。新しい画面が書いたものは、見るだけにする */
@@ -21,8 +24,13 @@ export type OpenedProduct =
   | { readonly status: 'editable'; readonly product: Product }
   | { readonly status: 'newer'; readonly product: NewerProduct };
 
-export async function recordVault({ id, keyVersion, key }: OpenedVault): Promise<RecordVault> {
-  return { id, keyVersion, key: await recordKeyFromVaultKey(key) };
+export async function recordVault(vault: OpenedVault): Promise<RecordVault> {
+  const { id, keyVersion, previous = [] } = vault;
+  const key = await recordKeyFromVaultKey(vault.key);
+  const before = await Promise.all(
+    previous.map(async (held) => [held.keyVersion, await recordKeyFromVaultKey(held.key)] as const),
+  );
+  return { id, keyVersion, key, keys: new Map([...before, [keyVersion, key]]) };
 }
 
 /** 開けない・形が合わない・新しすぎて読めない、はどれも null にする */
@@ -31,10 +39,12 @@ export async function openRecord(
   id: string,
   sealed: SealedRecord,
 ): Promise<OpenedProduct | null> {
+  const key = vault.keys.get(sealed.keyVersion);
+  if (!key) return null;
   let json: string;
   try {
     const context = contextOf(vault, id, sealed.version, sealed.keyVersion);
-    const plaintext = await decryptRecord(vault.key, context, sealed.record);
+    const plaintext = await decryptRecord(key, context, sealed.record);
     json = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
   } catch {
     return null;

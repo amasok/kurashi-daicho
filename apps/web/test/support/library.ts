@@ -53,7 +53,7 @@ export async function sealJson(
   json: string,
 ): Promise<Bytes> {
   if (!vault) throw new Error('保管庫がない');
-  const context = { vault: vault.id, keyVersion: 1, type: 'product', id, version };
+  const context = { vault: vault.id, keyVersion: vault.keyVersion, type: 'product', id, version };
   return encryptRecord(
     await recordKeyFromVaultKey(vault.key),
     context,
@@ -64,6 +64,8 @@ export async function sealJson(
 /** 本物と同じ決まりで答える、1 つの保管庫だけのサーバー */
 export class FakeLibraryServer {
   generation = 1;
+  /** 保管庫の、いまの鍵の版 */
+  keyVersion = 1;
   products = new Map<string, ProductState>();
   /** 受け付けた送信 */
   readonly writes = new Map<string, ProductWrite>();
@@ -109,7 +111,8 @@ export class FakeLibraryServer {
   /** ほかの端末が、この版を書いた */
   async write(account: LibraryAccount, id: string, version: number, json: string) {
     const record = await sealJson(account, id, version, json);
-    const state = { id, version, changedAt: this.time, keyVersion: 1, record, deletedAt: null };
+    const keyVersion = account.vaults[0]?.keyVersion ?? 1;
+    const state = { id, version, changedAt: this.time, keyVersion, record, deletedAt: null };
     this.place(state);
   }
 
@@ -171,6 +174,7 @@ export class FakeLibraryServer {
           if ((current?.version ?? 0) !== baseVersion || current?.record === null) {
             throw new LibraryError('version-conflict');
           }
+          if (keyVersion !== this.keyVersion) throw new LibraryError('vault-key-changed');
           const lacking = (
             isLacking: (file: { bytes: number; chunks: Map<number, Bytes> }) => boolean,
           ) =>

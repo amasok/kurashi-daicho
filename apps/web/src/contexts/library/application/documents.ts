@@ -48,7 +48,15 @@ import { heldMark } from './held.ts';
 import { enqueue, isUnsentDocument, refuse, saveProblem, tidied } from './outbox.ts';
 import type { CheckedPdf } from './pdf.ts';
 import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
-import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
+import {
+  type Change,
+  editable,
+  latestOf,
+  type Shelf,
+  type Shelved,
+  type Shown,
+  hasUnread,
+} from './shelf.ts';
 import type { TakenPicture } from './site-pictures.ts';
 import type { WriteProblem } from './state.ts';
 import { isThumbnail } from './thumbnail.ts';
@@ -153,7 +161,7 @@ export function createDocuments(host: {
   ) =>
     host.change(id, async (shown, _shelved, { vault, checkedAt }) => {
       const latest = editable(latestOf(shown));
-      if (!latest || shown.unread) return 'locked';
+      if (!latest || hasUnread(shown)) return 'locked';
       // 見ている間に、ほかで消していた
       if (latest.deletedAt !== undefined) return 'changed';
       const decided = decide(latest, shown);

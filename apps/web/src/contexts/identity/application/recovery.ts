@@ -12,7 +12,7 @@ import {
 } from '@torisetsu/crypto';
 import type { PasskeyKeyWrap } from './ports.ts';
 
-/** AK を替える操作は、段階 5 で作る */
+/** AK を替える操作は、まだない。家族の鍵の入れ替えとは別のもの (docs/stage-5.md の「AK を替える操作」) */
 const ACCOUNT_KEY_VERSION = 1;
 
 /** 復旧キーで AK を開く。合わなければ null。使い終わったら、呼び出し側が AK を消す */

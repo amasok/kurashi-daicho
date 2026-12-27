@@ -16,7 +16,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
-import { editable, latestOf, opened, type Shown } from './shelf.ts';
+import { editable, hasUnread, latestOf, opened, type Shown } from './shelf.ts';
 
 /** 人が選んだもの。`conflicts` の key ごとに、残す側 */
 export type Choices = Readonly<Partial<Record<string, Side>>>;
@@ -42,12 +42,12 @@ export type Decision =
  * @param complete 最後まで受け取っている。まだなら、控えがなくても、サーバーにないとは言えない
  */
 export function decide(shown: Shown, complete: boolean, choices: Choices = {}): Decision {
-  const { copy, unread, pending, contents } = shown;
+  const { copy, pending, contents } = shown;
   if (!pending || !contents.mine) return { step: 'wait' };
   // 前に送ったものが書けたかどうかを、先に確かめる。知らない形の記録は、使っているファイルが
   // 分からず、送るとファイルが外れるので、送らない
   if (pending.started) return { step: editable(contents.mine) ? 'send' : 'update-required' };
-  if (unread) return { step: 'wait' };
+  if (hasUnread(shown)) return { step: 'wait' };
   const { base, review } = pending;
   if (!copy) {
     if (!base && !review) return { step: 'send' };
@@ -161,6 +161,20 @@ export async function rewrite(
   const base = review ? null : baseOf(shown.copy);
   const version = (base?.version ?? 0) + 1;
   return waiting(vault, shown, base, version, product, { review, files });
+}
+
+/**
+ * 送信待ちを、保管庫のいまの鍵で暗号化し直す。中身も元の版も変えない。
+ * 前の鍵で送ったものと取り違えないように、送信の ID は新しくする
+ */
+export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
+  const { pending, contents } = shown;
+  if (!pending || pending.started || !contents.mine) return shown;
+  // 見たことのある版より、前の鍵には戻さない
+  if (pending.mine.keyVersion >= vault.keyVersion) return shown;
+  const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
+  const mine = { ...sealed, writeId: crypto.randomUUID() };
+  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };
 }
 
 /** まだ送っていないファイルのうち、これから送る記録が指しているもの */
