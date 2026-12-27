@@ -52,6 +52,8 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
 
   // 完全に消そうとしている間に、もう 1 台が戻して直す
   await openDeleted(page);
+  // 送り終わると行が作り直され、開いた確認が閉じる
+  await sent(page);
   await pressReady(page, '炊飯器 RC-55K を完全に消す');
   await other.reload();
   await expect(title(other, 'この製品は消してあります')).toBeVisible();
@@ -70,6 +72,7 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
   await row(page, '炊飯器 RC-55K').click();
   await remove(page);
   await openDeleted(page);
+  await sent(page);
   await pressReady(page, '炊飯器 RC-55K を完全に消す');
   await pressReady(page, '完全に消す');
   await expect(page.getByText('「炊飯器」を完全に消しました')).toBeVisible();
