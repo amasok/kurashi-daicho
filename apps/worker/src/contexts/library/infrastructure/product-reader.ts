@@ -2,7 +2,7 @@ import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { AGENT_PAGE } from '../application/limits.ts';
 import type { LiveProduct } from '../application/ports.ts';
-import { ONE_ROW, pageAfter } from './conditions.ts';
+import { latestChange, ONE_ROW, pageAfter } from './conditions.ts';
 import { products } from './schema.ts';
 
 const LIVE = sql`deleted_at IS NULL AND record IS NOT NULL`;
@@ -13,6 +13,12 @@ const COLUMNS = {
   change: products.change,
   record: sql<string>`${products.record}`,
 };
+
+interface LivePage {
+  readonly products: LiveProduct[];
+  readonly more: boolean;
+  readonly latest: number;
+}
 
 /**
  * エージェントに見せる製品を読む。だれが読めるかは、セッションの代わりに `readable` が決める。
@@ -25,15 +31,19 @@ export function productReader<Reader extends { readonly vaultId: string }>(
 ) {
   const db = drizzle(d1);
   const allowed = (reader: Reader, now: number) =>
-    db.select({ readable: sql<number>`${readable(reader, now)}` }).from(ONE_ROW);
+    db
+      .select({
+        readable: sql<number>`${readable(reader, now)}`,
+        latest: latestChange(reader.vaultId),
+      })
+      .from(ONE_ROW);
 
   return {
-    /** `after` より後に変わったもの。「消したもの」は、数える前に除く */
-    async page(
-      reader: Reader,
-      after: number,
-      now: number,
-    ): Promise<{ readonly products: LiveProduct[]; readonly more: boolean } | undefined> {
+    /**
+     * `after` より後に変わったもの。「消したもの」は、数える前に除く。
+     * `latest` は、同じ時点の保管庫の、最後の変更の番号
+     */
+    async page(reader: Reader, after: number, now: number): Promise<LivePage | undefined> {
       const { vaultId } = reader;
       const page = pageAfter(vaultId, after, AGENT_PAGE, LIVE);
       const [[vault], rows, [latest]] = await db.batch([
@@ -51,7 +61,11 @@ export function productReader<Reader extends { readonly vaultId: string }>(
           .from(ONE_ROW),
       ]);
       if (vault?.readable !== 1) return undefined;
-      return { products: rows, more: (rows.at(-1)?.change ?? after) < (latest?.change ?? 0) };
+      return {
+        products: rows,
+        more: (rows.at(-1)?.change ?? after) < (latest?.change ?? 0),
+        latest: vault.latest,
+      };
     },
 
     /** ないものと、消したものは null */

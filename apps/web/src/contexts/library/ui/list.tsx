@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { groupByPurchase, type ListItem } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
-import { isDisposed, type LibraryState } from '../application/state.ts';
+import { isDisposed, isUnchecked, type LibraryState } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
+  agentName,
   calledName,
   dateText,
   type Delivery,
@@ -30,6 +31,8 @@ export function ListPane({
   bars,
   online,
   notice,
+  unchecked,
+  onUnchecked,
 }: ScreenProps & {
   /** 期限が近い順 */
   items: readonly ListItem[];
@@ -40,6 +43,9 @@ export function ListPane({
   bars: ReactNode;
   online: boolean;
   notice: string | null;
+  /** 「確かめるもの」だけに絞っている */
+  unchecked: boolean;
+  onUnchecked: (unchecked: boolean) => void;
 }) {
   const { Link, goTo } = navigation;
   const register = () => {
@@ -48,6 +54,8 @@ export function ListPane({
   // 受け取り終わるまでは、製品がないとは言えない
   const empty = state.complete && items.length === 0;
   const [nearest] = items;
+  const waiting = items.filter(({ entry }) => isUnchecked(entry));
+  const shown = unchecked ? waiting : items;
   return (
     <>
       <header className="list-header">
@@ -115,17 +123,30 @@ export function ListPane({
         ) : (
           <>
             {items.length > 0 && (
-              <Orders
-                order={state.order}
-                onChoose={(order) => {
-                  library.arrange(order);
-                }}
-              />
+              <div className="orders">
+                <Orders
+                  order={state.order}
+                  onChoose={(order) => {
+                    library.arrange(order);
+                  }}
+                />
+                {waiting.length > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={unchecked}
+                    onClick={() => {
+                      onUnchecked(!unchecked);
+                    }}
+                  >
+                    確かめるもの {waiting.length} 件
+                  </button>
+                )}
+              </div>
             )}
             {state.order === 'deadline' ? (
-              <Items items={items} selected={selected} delivery={delivery} Link={Link} />
+              <Items items={shown} selected={selected} delivery={delivery} Link={Link} />
             ) : (
-              groupByPurchase(items).map(({ year, items: bought }) => (
+              groupByPurchase(shown).map(({ year, items: bought }) => (
                 <section key={year} className="year">
                   <h2>
                     {year === null ? '購入日なし' : `${String(year)}年`}{' '}
@@ -299,6 +320,11 @@ function Items({
                   {warranty.phase === 'expired'
                     ? '保証は終了'
                     : `保証 ${dateText(warranty.expiresOn)}まで`}
+                </span>
+              )}
+              {isUnchecked(entry) && product.agent && (
+                <span className="unchecked">
+                  {agentName(product.agent)} が登録。確かめてください
                 </span>
               )}
               <WaitingMark waiting={waiting} delivery={delivery} />

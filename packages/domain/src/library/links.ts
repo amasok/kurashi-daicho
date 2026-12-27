@@ -1,4 +1,6 @@
 import { isLinkUrl, readLinkUrl } from './link-url.ts';
+import { markItemChecked } from './agent-mark.ts';
+import { itemKey } from './items.ts';
 import type { Product, ProductLink } from './product.ts';
 import { DOCUMENT_TYPES, MAX_TEXT_LENGTH } from './product.ts';
 
@@ -26,10 +28,10 @@ export function checkLink({ type, name, url }: LinkInput): LinkInput | undefined
 export const addLink = (product: Product, link: ProductLink, now: number): Product =>
   withLinks(product, [...(product.links ?? []), link], now);
 
-/** 知らない項目は、そのまま残す */
+/** 知らない項目は、そのまま残す。人が直したので、確かめたことにする */
 export const replaceLink = (product: Product, link: ProductLink, now: number): Product =>
   withLinks(
-    product,
+    markItemChecked(product, itemKey('link', link.id)),
     (product.links ?? []).map((found) => (found.id === link.id ? { ...found, ...link } : found)),
     now,
   );
@@ -37,7 +39,7 @@ export const replaceLink = (product: Product, link: ProductLink, now: number): P
 /** 元の書類は消えないので、「消したもの」には残さない */
 export const removeLink = (product: Product, id: string, now: number): Product =>
   withLinks(
-    product,
+    markItemChecked(product, itemKey('link', id)),
     (product.links ?? []).filter((link) => link.id !== id),
     now,
   );
@@ -49,5 +51,7 @@ function withLinks(product: Product, links: readonly ProductLink[], editedAt: nu
     editedAt,
   };
   if (links.length === 0) delete edited.links;
+  // 説明書が付いたので、「説明書がない」という状態は残さない
+  if (linksOf(edited).some(({ type }) => type === 'manual')) delete edited.manual;
   return edited;
 }

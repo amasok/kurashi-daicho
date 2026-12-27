@@ -3,6 +3,7 @@ import {
   type Conflict,
   filesInUse,
   MAX_FILES,
+  MAX_LIVE_RECORD_BYTES,
   type MergeResult,
   mergeProducts,
   type NewerProduct,
@@ -13,9 +14,6 @@ import {
 import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
 import { editable, latestOf, opened, type Shown } from './shelf.ts';
-
-/** 記録の暗号文の上限 (バイト)。サーバーの 32 KiB より小さくし、消す印の分を空けておく */
-const MAX_RECORD_BYTES = 31 * 1024;
 
 /** 人が選んだもの。`conflicts` の key ごとに、残す側 */
 export type Choices = Readonly<Partial<Record<string, Side>>>;
@@ -191,7 +189,7 @@ async function waiting(
 
 // 消す印の分は空けてあるので、消すときは確かめない
 const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>
-  deletedAt === undefined && bytes > MAX_RECORD_BYTES;
+  deletedAt === undefined && bytes > MAX_LIVE_RECORD_BYTES;
 
 const hasTooManyFiles = (product: Product | NewerProduct): boolean =>
   product.deletedAt === undefined && filesInUse(product as Product).length > MAX_FILES;

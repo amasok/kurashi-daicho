@@ -1,3 +1,4 @@
+export { addedByAgent, markChecked, uncheckedItems } from './agent-mark.ts';
 export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
 export {
   addDocument,
@@ -20,6 +21,7 @@ export {
   removeLink,
   replaceLink,
 } from './links.ts';
+export { enteredItems } from './items.ts';
 export {
   type Conflict,
   mergeProducts,
@@ -29,6 +31,7 @@ export {
   type Side,
 } from './merge.ts';
 export {
+  type AgentMark,
   DELETED_LIFETIME,
   DOCUMENT_TYPES,
   type DocumentType,
@@ -37,10 +40,12 @@ export {
   MAX_FILE_BYTES,
   MAX_FILES,
   MAX_LINKS,
+  MAX_LIVE_RECORD_BYTES,
   MAX_NOTE_LENGTH,
   MAX_PRICE,
   MAX_TEXT_LENGTH,
   MAX_THUMBNAIL_BYTES,
+  MAX_WARRANTY_MONTHS,
   type NewerProduct,
   type ParsedProduct,
   parseProduct,
@@ -54,4 +59,5 @@ export {
   type WarrantyType,
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
+export { similarTo } from './similar.ts';
 export { nearestWarranty, warrantyExpiry, type WarrantyState, warrantyState } from './warranty.ts';

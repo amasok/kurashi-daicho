@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  markChecked,
   MAX_NOTE_LENGTH,
   MAX_PRICE,
   parseCalendarDate,
@@ -91,6 +92,7 @@ export function parsePrice(text: string): number | undefined {
 
 /**
  * 入力を製品に重ねる。画面に出していない項目・保証・書類は、そのまま残す。
+ * 人が見て保存したので、エージェントが入れた項目も、確かめたことにする
  * @returns 決まりに合わなければ null
  */
 export function applyInput(base: Product | null, input: ProductInput, now: number): Product | null {
@@ -130,7 +132,7 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     warranties: [...warranties.values()],
     editedAt: now,
   };
-  return parseProduct(JSON.stringify(product)).status === 'editable' ? product : null;
+  return parseProduct(JSON.stringify(product)).status === 'editable' ? markChecked(product) : null;
 }
 
 /** 決まりに合わない、はじめの項目。`id` は、保証のとき */

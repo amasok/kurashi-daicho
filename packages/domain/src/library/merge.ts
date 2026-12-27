@@ -1,5 +1,8 @@
-import { pictureOf, withoutPicture } from './documents.ts';
+import { settled } from './documents.ts';
+import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
+import { markChecked, uncheckedItems } from './agent-mark.ts';
 import {
+  type AgentMark,
   KNOWN_FIELDS,
   type Picture,
   type Product,
@@ -18,20 +21,6 @@ export interface ProductVersions {
 }
 
 export type Side = 'mine' | 'theirs';
-
-/** 値が 1 つだけの項目。選んでもらう順に並べる */
-const SINGLE_FIELDS = [
-  'name',
-  'nickname',
-  'maker',
-  'model',
-  'purchasedOn',
-  'price',
-  'note',
-  'disposedOn',
-  'picture',
-] as const;
-type SingleField = (typeof SINGLE_FIELDS)[number];
 
 /** 人に選んでもらう、1 つの項目 */
 export type Conflict = {
@@ -149,7 +138,7 @@ export function mergeProducts(
       const hidden = (found: T) => unknownFields(found, KNOWN_FIELDS[item]);
       if (mine && theirs && !isEqual(hidden(mine), hidden(theirs))) overlaps.push(id);
       // 項目の名前と値の型は、同じ並びから取り出したので、いつも合っている
-      return choose({ key: `${item}:${id}`, item, mine, theirs } as Conflict);
+      return choose({ key: itemKey(item, id), item, mine, theirs } as Conflict);
     });
   const warranties = mergePlain(
     'warranty',
@@ -175,6 +164,7 @@ export function mergeProducts(
 
   if (overlaps.length > 0) return { status: 'update-required' };
   if (conflicts.length > 0) return { status: 'conflicted', conflicts };
+  const manual = mapVersions(versions, (product) => product.manual);
   // 知らない項目の名前が何であっても、ただの項目として写す
   const product = Object.fromEntries(
     [
@@ -184,16 +174,47 @@ export function mergeProducts(
       ['documents', documents],
       // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
       ['links', links.length > 0 || theirs.links?.length === 0 ? links : undefined],
+      // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
+      ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],
       ['deletedAt', deletedAt],
       ...unknowns,
     ].filter(([, value]) => value !== undefined),
   ) as unknown as Product;
-  // 片方が写真を消し、もう片方がその絵を選んでいた
-  if (product.picture && !pictureOf(product)) {
-    return { status: 'merged', product: withoutPicture(product) };
-  }
-  return { status: 'merged', product };
+  const agent = mergeAgent(versions, product, (key) => choiceOf(choices, key) !== undefined);
+  // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
+  return { status: 'merged', product: settled({ ...product, ...(agent && { agent }) }) };
+}
+
+/**
+ * まだ確かめていない項目を、1 つずつまとめる。片方が確かめて外したものは、もう片方がその後に別の値を
+ * 入れて、それが残ったときだけ「まだ」にする
+ * @param product まとめ終わった、ほかの項目
+ * @param isChosen 重なりの画面で、人が値を見て選んだ項目か
+ */
+function mergeAgent(
+  { base, mine, theirs }: Versions<Product>,
+  product: Product,
+  isChosen: (key: string) => boolean,
+): AgentMark | undefined {
+  const latest = (mine.agent?.at ?? -1) > (theirs.agent?.at ?? -1) ? mine.agent : theirs.agent;
+  if (!latest) return undefined;
+  const [left, right] = [uncheckedItems(theirs), uncheckedItems(mine)];
+  const isUnchecked = (key: string): boolean => {
+    if (isChosen(key)) return false;
+    if (left.includes(key) && right.includes(key)) return true;
+    const [marked, other] = left.includes(key) ? [theirs, mine] : [mine, theirs];
+    const wasUnchecked = base !== UNKNOWN && uncheckedItems(base).includes(key);
+    const { known, value } = itemValue(marked, key);
+    if (!known) return !wasUnchecked;
+    const isNew = !wasUnchecked || !isEqual(value, itemValue(base, key).value);
+    return (
+      isNew &&
+      !isEqual(value, itemValue(other, key).value) &&
+      isEqual(value, itemValue(product, key).value)
+    );
+  };
+  return { ...latest, unchecked: [...new Set([...left, ...right])].filter(isUnchecked) };
 }
 
 /** 変えたのが片方だけか、両方が同じ値にしたなら、残す側。両方が別の値にしていれば undefined */
@@ -248,7 +269,10 @@ function mergeDeletion({ base, mine, theirs }: Versions<Product>): {
   if (base === UNKNOWN) return { deletedBy };
   // 前から消えていたものを、もう片方が戻した
   if (deleted.deletedAt === base.deletedAt) return {};
-  return sameContent(base, other) ? { deletedAt: deleted.deletedAt } : { deletedBy };
+  // 「合っています」だけなら、中身は変わっていないので、聞かずに消す
+  return sameContent(markChecked(base), markChecked(other))
+    ? { deletedAt: deleted.deletedAt }
+    : { deletedBy };
 }
 
 /** 相手の並びに、自分にだけあるものを続ける */

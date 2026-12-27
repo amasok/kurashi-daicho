@@ -4,8 +4,10 @@ import {
   DELETED_LIFETIME,
   documentsInUse,
   filesInUse,
+  markChecked,
   type Product,
   type ProductFile,
+  sameContent,
 } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
@@ -961,6 +963,17 @@ export function createLibrary(ports: LibraryPorts) {
         // 見ている間に、ほかで消していた
         if (latest.deletedAt !== undefined) return 'changed';
         const product = withDisposal(latest, disposedOn, now());
+        const queued = await enqueue(vault, shown, product);
+        return saveProblem(queued, product, latest) ?? { put: [queued] };
+      }),
+
+    /** エージェントが入れた内容は合っている。画面に出していた内容から変わっていたら、見直してもらう */
+    confirm: ({ id, product: seen }: ProductEntry): Promise<WriteProblem | null> =>
+      change(id, async (shown, _shelved, { vault }) => {
+        const latest = editable(latestOf(shown));
+        if (!latest || shown.unread) return 'locked';
+        if (!sameContent(latest, seen as Product)) return 'changed';
+        const product = { ...markChecked(latest), editedAt: now() };
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),

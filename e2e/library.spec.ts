@@ -206,17 +206,24 @@ test('保存の応答が届かなくても、送り直して 1 つだけ登録�
   await signUp(page, 'e2e-49@example.com');
   await pressReady(page, '登録');
   await fill(page, { 製品の名前: '炊飯器' });
+  let lost: () => void = () => undefined;
+  const lostAnswer = new Promise<void>((resolve) => {
+    lost = resolve;
+  });
   await page.route(
     PRODUCTS,
     async (route) => {
       await route.fetch();
       await route.abort();
+      lost();
     },
     { times: 1 },
   );
   await pressReady(page, '保存する');
   await expect(title(page, '炊飯器')).toBeVisible();
   await expect(page.locator('.waiting').last()).toBeVisible();
+  // 送る前に読み直すと、読み直した後の送信のほうで応答が消え、次に送るまで待つことになる
+  await lostAnswer;
   await page.reload();
   await sent(page);
   await expect(title(page, '炊飯器')).toBeVisible();

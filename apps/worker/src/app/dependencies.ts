@@ -1,5 +1,9 @@
 import type { AgentDependencies, McpDependencies } from '../contexts/agent/application/ports.ts';
-import { agentOpen, agentSessionStore } from '../contexts/agent/infrastructure/session-store.ts';
+import {
+  agentOpen,
+  agentSessionStore,
+  agentWriting,
+} from '../contexts/agent/infrastructure/session-store.ts';
 import { agentTokenStore, stopAllAgents } from '../contexts/agent/infrastructure/token-store.ts';
 import type { IdentityDependencies } from '../contexts/identity/application/ports.ts';
 import {
@@ -20,6 +24,7 @@ import { challengeStore, sessionStore } from '../contexts/identity/infrastructur
 import type { LibraryDependencies } from '../contexts/library/application/ports.ts';
 import { fileStore } from '../contexts/library/infrastructure/file-store.ts';
 import { productStore } from '../contexts/library/infrastructure/product-store.ts';
+import { productAdder } from '../contexts/library/infrastructure/product-adder.ts';
 import { productReader } from '../contexts/library/infrastructure/product-reader.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
 import { keyChange } from '../contexts/identity/infrastructure/key-change.ts';
@@ -33,6 +38,7 @@ import {
 import {
   readAgentCallLimits,
   readAgentSettings,
+  readAgentWriteLimit,
   readAllowlist,
   readAnonymousWriteLimits,
   readEmailKeys,
@@ -97,7 +103,7 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
 }
 
 /**
- * エージェントからの要求で使うもの。製品は library の道で読み、だれが読めるかの条件だけを、
+ * エージェントからの要求で使うもの。製品は library の道で読み書きし、だれができるかの条件だけを、
  * セッションからトークンに差し替える。R2 は渡さない
  */
 export function mcpDependencies(env: Env, now: () => number): McpDependencies {
@@ -105,6 +111,11 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   return {
     sessions: agentSessionStore(env.DB, standing, readAgentCallLimits(env)),
     products: productReader(env.DB, agentOpen(standing)),
+    adder: productAdder(
+      env.DB,
+      { ...agentWriting(env.DB, standing, readAgentWriteLimit(env)), vaultOpenable },
+      readLibrarySettings(env).writesPerDay,
+    ),
     now,
   };
 }

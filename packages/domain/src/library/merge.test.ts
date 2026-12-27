@@ -221,6 +221,25 @@ describe('片方が書類や保証を消し、もう片方が直した', () => {
 });
 
 describe('片方が製品を消し、もう片方が直した', () => {
+  it.each(['mine', 'theirs'] as const)(
+    '%s が消し、もう片方が確かめただけなら、聞かずに消す',
+    (side) => {
+      const agent = {
+        name: '架空のお手伝いさん',
+        at: 1,
+        action: 'added',
+        unchecked: ['name'],
+      } as const;
+      const removed = { deletedAt: 3000 };
+      const checked = { agent: { ...agent, unchecked: [] } };
+      const [mine, theirs] = side === 'mine' ? [removed, checked] : [checked, removed];
+      expect(merge(mine, theirs, undefined, { ...base, agent })).toMatchObject({
+        status: 'merged',
+        product: { deletedAt: 3000, agent: { unchecked: [] } },
+      });
+    },
+  );
+
   it.each(['mine', 'theirs'] as const)('%s が消したとき、戻すか捨てるかを選んでもらう', (side) => {
     const [deleted, edited] = [{ deletedAt: 1500 }, { name: '直した名前' }];
     const [mine, theirs] = side === 'mine' ? [deleted, edited] : [edited, deleted];

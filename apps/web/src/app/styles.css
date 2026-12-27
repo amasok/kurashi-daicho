@@ -917,7 +917,7 @@ footer.version {
 }
 
 /* まだ何も伝えていない知らせと、見えない見出しの場所に、すき間を空けない */
-.list > div:not(.empty):not(:has(.text, .note, .aside)),
+.list > div:not(.empty, .orders):not(:has(.text, .note, .aside)),
 .product-form [role='alert']:empty,
 .product-form [role='status']:empty,
 .stack > [role='status']:empty {
@@ -1056,8 +1056,12 @@ footer.version {
   text-underline-offset: 4px;
 }
 
-.items .item-text .disposed {
+.items .item-text :is(.disposed, .unchecked) {
   font-weight: 700;
+}
+
+.items .item-text .unchecked {
+  color: var(--ink);
 }
 
 /* 重なった所の、残すほうを選ぶ */

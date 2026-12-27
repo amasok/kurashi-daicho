@@ -9,7 +9,7 @@ import {
 import type { Bytes } from '@torisetsu/crypto';
 import type { Library } from '../application/library.ts';
 import { listDisposed, listProducts, search } from '../application/lists.ts';
-import type { LibraryState } from '../application/state.ts';
+import { isUnchecked, type LibraryState } from '../application/state.ts';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
@@ -72,6 +72,8 @@ export function LibraryScreens({
   const today = useToday();
   const [query, setQuery] = useState('');
   const [pane, setPane] = useState<'list' | 'search' | 'disposed'>('list');
+  /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
+  const [unchecked, setUnchecked] = useState(false);
   /** 一覧に戻ったときに伝えること。一覧から離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
@@ -88,6 +90,8 @@ export function LibraryScreens({
     setPane(shown);
   }
   if (route.screen !== 'list' && notice !== null) setNotice(null);
+  // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
+  if (unchecked && !items.some(({ entry }) => isUnchecked(entry))) setUnchecked(false);
 
   if (state.status === 'unavailable') {
     return (
@@ -141,6 +145,8 @@ export function LibraryScreens({
         selected={selected}
         bars={bars}
         notice={notice}
+        unchecked={unchecked}
+        onUnchecked={setUnchecked}
       />
     ) : pane === 'disposed' ? (
       <DisposedPane

@@ -38,6 +38,8 @@
     // エージェントが道具を 1 日に呼べる回数。1 人と、アプリ全体 (docs/cost.md)
     "AGENT_ACCOUNT_CALL_DAILY_LIMIT": "10000",
     "AGENT_CALL_DAILY_LIMIT": "10000",
+    // エージェントが製品を 1 日に足せる回数。1 人の分 (docs/stage-4.md)
+    "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "10000",
     // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
     "R2_STORAGE_LIMIT_BYTES": "200000000",
     "R2_WRITE_DAILY_LIMIT": "3000",
@@ -108,6 +110,8 @@
         // エージェントが道具を 1 日に呼べる回数。1 人と、アプリ全体 (docs/cost.md)
         "AGENT_ACCOUNT_CALL_DAILY_LIMIT": "200",
         "AGENT_CALL_DAILY_LIMIT": "300",
+        // エージェントが製品を 1 日に足せる回数。1 人の分 (docs/stage-4.md)
+        "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "100",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "200000000",
         "R2_WRITE_DAILY_LIMIT": "500",
@@ -181,6 +185,8 @@
         // エージェントが道具を 1 日に呼べる回数。1 人と、アプリ全体 (docs/cost.md)
         "AGENT_ACCOUNT_CALL_DAILY_LIMIT": "500",
         "AGENT_CALL_DAILY_LIMIT": "1500",
+        // エージェントが製品を 1 日に足せる回数。1 人の分 (docs/stage-4.md)
+        "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "200",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "8000000000",
         "R2_WRITE_DAILY_LIMIT": "3000",

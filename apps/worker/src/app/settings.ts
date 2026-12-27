@@ -60,6 +60,11 @@ export function readAgentCallLimits(env: Env): CallLimits {
   };
 }
 
+/** エージェントが、1 人につき 1 日に足せる回数 */
+export function readAgentWriteLimit(env: Env): number {
+  return readLimit('AGENT_ACCOUNT_WRITE_DAILY_LIMIT', env.AGENT_ACCOUNT_WRITE_DAILY_LIMIT);
+}
+
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
 const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 20_000 } as const;
 

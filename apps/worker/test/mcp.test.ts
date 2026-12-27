@@ -398,6 +398,7 @@ describe('引数の間違い', () => {
         }),
       ],
       ['get_product', expect.objectContaining({ type: 'object', required: ['id'] })],
+      ['add_product', expect.objectContaining({ type: 'object', required: ['name'] })],
     ]);
   });
 });

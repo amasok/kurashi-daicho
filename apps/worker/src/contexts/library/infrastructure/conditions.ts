@@ -18,6 +18,10 @@ export interface AccessConditions {
 /** 表を読まずに、式の値だけを選ぶとき */
 export const ONE_ROW = sql`(SELECT 1)`;
 
+/** 保管庫の中で、最後に付けた変更の番号。「消したもの」の分も入る */
+export const latestChange = (vaultId: string) =>
+  sql<number>`(SELECT coalesce(max(latest.change), 0) FROM products AS latest WHERE latest.vault_id = ${vaultId})`;
+
 /** 全体の使用量の行 */
 export const ALL = 'all';
 

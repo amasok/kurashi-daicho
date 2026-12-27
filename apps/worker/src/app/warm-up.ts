@@ -52,11 +52,13 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     products.purge(session, key, 1, 0),
     files.readChunk(session, { fileId: '', number: 0 }, 0),
     files.remove(session, '', 0),
-    rehearseMcp(),
+    rehearseMcp('find_products'),
+    rehearseMcp('add_product'),
     agents.sessions.find('', 0),
     agents.sessions.countCall(REHEARSED_SESSION, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),
     agents.products.find(REHEARSED_SESSION, '', 0),
+    agents.adder.add(REHEARSED_SESSION, { productId: '', writeId: '', record: '', compared: 0 }, 0),
   ]);
 }
 
@@ -78,6 +80,7 @@ function idleEnv(): Env {
     AGENT_TOKEN_DAILY_LIMIT: '1',
     AGENT_ACCOUNT_CALL_DAILY_LIMIT: '1',
     AGENT_CALL_DAILY_LIMIT: '1',
+    AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '1',
     LIBRARY_GENERATION: '1',
     LIBRARY_WRITE_DAILY_LIMIT: '1',
     R2_STORAGE_LIMIT_BYTES: '1',

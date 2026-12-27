@@ -11,7 +11,7 @@ import {
 import { META } from '@torisetsu/contract/mcp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EARLIER_VERSIONS } from '../src/contexts/agent/http/json-rpc.ts';
-import { TOOL_LIST } from '../src/contexts/agent/http/tools.ts';
+import { toolsFor } from '../src/contexts/agent/http/tools.ts';
 import {
   addProduct,
   type Agent,
@@ -34,7 +34,9 @@ function sdkServer() {
     capabilities: { tools: {} },
     cacheHints: { 'tools/list': { ttlMs: 0, cacheScope: 'private' } },
   });
-  server.setRequestHandler('tools/list', () => ({ tools: TOOL_LIST as never }));
+  server.setRequestHandler('tools/list', () => ({
+    tools: toolsFor({ canAdd: true, canDelete: false }) as never,
+  }));
   server.setRequestHandler('tools/call', ({ params: { name } }) => {
     if (name === 'find_products') return server.projectCallToolResult(RESULT, undefined);
     throw new ProtocolError(-32602, 'Invalid params');
@@ -288,28 +290,37 @@ describe('公式のクライアント', () => {
     ['2025-11-25', { mode: 'legacy' as const }],
     [CURRENT, { mode: { pin: CURRENT } }],
     [CURRENT, { mode: 'auto' as const }],
-  ])('%s でつながり、道具の一覧と製品を受け取る (%j)', async (version, versionNegotiation) => {
-    const { server, account, library, made } = await setUp();
-    const id = await addProduct(library, account, { price: 9_800 });
-    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation });
-    const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${made.text}` } },
-      fetch: (_url, init) => server.fetch('/mcp', init as RequestInit),
-    });
-    await client.connect(transport);
-    expect(client.getNegotiatedProtocolVersion()).toBe(version);
+  ])(
+    '%s でつながり、道具の一覧と製品を受け取り、足す (%j)',
+    async (version, versionNegotiation) => {
+      const { server, account, library, made } = await setUp();
+      const id = await addProduct(library, account, { price: 9_800 });
+      const client = new Client({ name: 'test', version: '1' }, { versionNegotiation });
+      const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${made.text}` } },
+        fetch: (_url, init) => server.fetch('/mcp', init as RequestInit),
+      });
+      await client.connect(transport);
+      expect(client.getNegotiatedProtocolVersion()).toBe(version);
 
-    const { tools } = await client.listTools();
-    expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
-      ['find_products', true],
-      ['get_product', true],
-    ]);
-    const found = await client.callTool({ name: 'find_products', arguments: { query: '加湿器' } });
-    expect(JSON.stringify(found.content)).toContain(id);
-    const detail = await client.callTool({ name: 'get_product', arguments: { id } });
-    expect(JSON.stringify(detail.content)).toContain('9800');
-    await client.close();
-  });
+      const { tools } = await client.listTools();
+      expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
+        ['find_products', true],
+        ['get_product', true],
+        ['add_product', false],
+      ]);
+      const found = await client.callTool({
+        name: 'find_products',
+        arguments: { query: '加湿器' },
+      });
+      expect(JSON.stringify(found.content)).toContain(id);
+      const detail = await client.callTool({ name: 'get_product', arguments: { id } });
+      expect(JSON.stringify(detail.content)).toContain('9800');
+      const added = await client.callTool({ name: 'add_product', arguments: { name: 'ケトル' } });
+      expect(JSON.stringify(added.content)).toContain('added\\":true');
+      await client.close();
+    },
+  );
 
   it('使えないトークンでは、つながらない', async () => {
     const { server } = await setUp();
