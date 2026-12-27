@@ -49,6 +49,14 @@ async function look(page: Page, name: string): Promise<void> {
   if (size) await page.setViewportSize(size);
 }
 
+/** `look` が幅を戻した直後は、欄が作り直されて、入れた字が消えることがある。残るまで入れ直す */
+const searchFor = (page: Page, words: string) =>
+  expect(async () => {
+    await page.getByRole('searchbox').fill(words);
+    await expect(page.getByRole('heading', { name: /見つかり/ })).toBeVisible({ timeout: 1_000 });
+    await expect(page.getByRole('searchbox')).toHaveValue(words, { timeout: 1_000 });
+  }).toPass();
+
 /** 今日から、何日か後の日付 */
 const dayAfter = (page: Page, days: number) =>
   page.evaluate((count) => new Date(Date.now() + count * 864e5).toLocaleDateString('sv-SE'), days);
@@ -127,16 +135,16 @@ test('近い期限を混ぜて出し、帯は 1 件だけ。種類で絞れ、�
   await look(page, '04-deadlines');
 
   // 期限のないものも、手放していても、種類の名前でも見つかる
-  await page.getByRole('searchbox').fill('契約');
+  await searchFor(page, '契約');
   await expect(page.getByRole('heading', { name: '1 件見つかりました' })).toBeVisible();
   await row(page, '架空の動画配信').click();
   await page.goBack();
   await expect(page.getByRole('searchbox')).toHaveValue('契約');
-  await page.getByRole('searchbox').fill('架空の');
+  await searchFor(page, '架空の');
   await expect(page.getByRole('heading', { name: '4 件見つかりました' })).toBeVisible();
   await expect(band(page)).toHaveCount(0);
   await look(page, '05-search');
-  await page.getByRole('searchbox').fill('ない言葉');
+  await searchFor(page, 'ない言葉');
   await expect(page.getByRole('heading', { name: '見つかりません' })).toBeVisible();
   await look(page, '06-not-found');
 
@@ -205,11 +213,10 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
   const near = await dayAfter(page, 20);
   await register(page, '車', { 名前: '自分の車', 次の車検: near });
   await tab(page, '設定').click();
-  await page.getByRole('link', { name: /^家族/ }).click();
-  await press(page, '家族を作る');
-  await page.getByLabel('家族の名前').fill('みどり家');
+  await page.getByRole('link', { name: '作る', exact: true }).click();
+  await page.getByLabel('保管庫の名前').fill('みどり家');
   await page.getByLabel('あなたの名前').fill('あおい');
-  await press(page, '家族を作る');
+  await press(page, '作る');
   await press(page, '復旧キーで開く');
   await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);
   await page.getByRole('button', { name: '開く', exact: true }).click();
@@ -217,8 +224,8 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
 
   await tab(page, '期限').click();
   const vaults = filter(page, '保管庫');
-  await expect(vaults.getByRole('button')).toHaveText(['すべて', '自分だけ', '家族と共有']);
-  const shared = '家族と共有';
+  await expect(vaults.getByRole('button')).toHaveText(['すべて', '自分だけ', '共有の保管庫']);
+  const shared = '共有の保管庫';
   await register(page, '家', { 名前: 'みんなの給湯器', 次の点検の日: near }, shared);
   await register(page, '家', { 名前: 'みんなの家' }, shared);
   await page.goto('/');
@@ -231,10 +238,10 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
     .click();
 
   await page.goto('/');
-  await expect(band(page)).toContainText(/自分だけ|家族と共有/);
+  await expect(band(page)).toContainText(/自分だけ|共有の保管庫/);
   await expect(band(page)).toContainText('ほかに 1 件あります');
   await look(page, '09-vaults');
-  await expect(vaults.getByRole('button')).toHaveText(['すべて', '家族と共有', '自分だけ']);
+  await expect(vaults.getByRole('button')).toHaveText(['すべて', '共有の保管庫', '自分だけ']);
   await vaults.getByRole('button', { name: shared }).click();
   await expect(band(page)).toContainText('みんなの給湯器');
   await expect(page.getByText('自分の車')).toHaveCount(0);
