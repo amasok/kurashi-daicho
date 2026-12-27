@@ -42,6 +42,7 @@ test('開くと説明書を取ってきて保存し、電波がなくても開�
   });
   await putFoundManual(page, recoveryKey, { name: '架空のケトル', url: URL });
   await page.reload();
+  await tab(page, '一覧').click();
   await row(page, '架空のケトル').click();
   await expect(page.getByRole('heading', { name: '説明書を取ってきています' })).toBeVisible();
   await expect(note(page)).toContainText('説明書');
@@ -76,6 +77,7 @@ test('取ってこられなければ理由を出し、もう一度頼める', as
   await answerRefusal(page, 'not_found');
   await putFoundManual(page, recoveryKey, { name: '架空のケトル', url: URL });
   await page.reload();
+  await tab(page, '一覧').click();
   await row(page, '架空のケトル').click();
   await expect(page.getByText('取得元に、もうありませんでした')).toBeVisible();
   await expect(page.getByRole('link', { name: '説明書を撮る' })).toBeVisible();
@@ -105,6 +107,7 @@ test('自分の側の理由なら、失敗にせずに待つ', async ({ page }) 
   );
   await putFoundManual(page, recoveryKey, { name: '架空のケトル', url: URL });
   await page.reload();
+  await tab(page, '一覧').click();
   await row(page, '架空のケトル').click();
   await expect(page.getByRole('heading', { name: '説明書を待っています' })).toBeVisible();
   await expect(page.getByText('今日は、説明書を取ってこられる回数に達しました')).toBeVisible();

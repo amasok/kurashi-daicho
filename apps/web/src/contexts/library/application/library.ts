@@ -55,8 +55,8 @@ import {
   LibraryError,
   type LibraryErrorCode,
   type LibraryPorts,
-  type ListOrder,
   type OnDevice,
+  type Preferences,
   type Usage,
   type VaultPlace,
 } from './ports.ts';
@@ -326,7 +326,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (opened && sameAccount(opened.account, account)) return;
     const before = opened?.account.accountId === account.accountId ? opened : null;
     const carried = before ? carriedFrom(before) : [];
-    const { lastVault } = state;
+    const { order, shownVault, lastVault } = state;
     close();
     const mine: Opened = {
       account,
@@ -361,7 +361,7 @@ export function createLibrary(ports: LibraryPorts) {
       },
     };
     opened = mine;
-    update({ ...CLOSED, status: 'opening', lastVault: before ? lastVault : null });
+    update({ ...CLOSED, status: 'opening', ...(before && { order, shownVault, lastVault }) });
     mine.ready = openShelves(mine);
   }
 
@@ -389,6 +389,15 @@ export function createLibrary(ports: LibraryPorts) {
     receiving = null;
     documents.clear();
     update(CLOSED);
+  }
+
+  /** 画面で選んだものを替える。覚えた端末にだけ残す */
+  function prefer(chosen: Partial<Preferences>): void {
+    if (!opened) return;
+    const { accountId, remembered } = opened.account;
+    update(chosen);
+    // 残せなくても、画面を閉じるまでは使える
+    if (remembered) void store.keepPreferences(accountId, chosen).catch(() => undefined);
   }
 
   /** 鍵がこの端末にある人のほかの控えを消す。鍵は、先に消えている。送信待ちは残す */
@@ -425,8 +434,8 @@ export function createLibrary(ports: LibraryPorts) {
       if (account.remembered) failed();
       return false;
     });
-    const ordered = account.remembered
-      ? store.order(account.accountId).catch(() => null)
+    const remembered = account.remembered
+      ? store.preferences(account.accountId).catch(() => null)
       : Promise.resolve(null);
     const found = await Promise.allSettled(
       [...account.vaults, ...(account.ended ?? [])].map(async (vault) => {
@@ -470,13 +479,13 @@ export function createLibrary(ports: LibraryPorts) {
     const [failure] = found.filter((each) => each.status === 'rejected');
     if (failure && shelves.length === 0) throw failure.reason;
     const isEnded = ({ vault }: Shelf) => endedIds.has(vault.id);
-    const order = (await ordered) ?? state.order;
+    const chosen = await remembered;
     if (mine !== opened) return;
     mine.shelves = shelves.filter((shelf) => !isEnded(shelf));
     mine.ended = shelves.filter(isEnded);
     // 開けなかった保管庫の送信待ちは、次に開き直すまで持っておく
     mine.carried = unopenedOf(mine);
-    show(mine, { status: 'open', order });
+    show(mine, { status: 'open', ...chosen });
     void refreshDevice(mine);
     void forgetEnded(mine);
     if (account.remembered) {
@@ -1301,7 +1310,12 @@ export function createLibrary(ports: LibraryPorts) {
       (outcome): outcome is Change => !('status' in outcome),
       vaultId,
     );
-    if (result === null && vaultId !== undefined) update({ lastVault: vaultId });
+    // 待つ間に人が替わっていたら、次の人の選択は変えない
+    if (result === null && vaultId !== undefined && opened?.account.accountId === accountId) {
+      // ほかの保管庫に絞ったままだと、いま登録したものが見えない
+      const isHidden = state.shownVault !== null && state.shownVault !== vaultId;
+      prefer({ lastVault: vaultId, ...(isHidden && { shownVault: null }) });
+    }
     if (result === null) return { status: 'saved', id };
     return typeof result === 'string' ? fail(result) : result;
   }
@@ -1513,14 +1527,7 @@ export function createLibrary(ports: LibraryPorts) {
       update({ lost: [] });
     },
 
-    /** 一覧の並びを選ぶ。覚えた端末にだけ残す */
-    arrange(order: ListOrder): void {
-      if (!opened) return;
-      const { accountId, remembered } = opened.account;
-      update({ order });
-      // 残せなくても、画面を閉じるまではこの並びで使える
-      if (remembered) void store.keepOrder(accountId, order).catch(() => undefined);
-    },
+    prefer,
 
     /**
      * 手放した日を付けて、「手放したもの」に移す。ほかの項目は変えない

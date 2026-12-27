@@ -3,18 +3,39 @@ import { useSyncExternalStore } from 'react';
 /** アプリの中から移ってきた印 */
 const FROM_APP = { fromApp: true };
 
+/** 前の版の道と、いまの道。残っているしおりやタブから開けるようにする */
+const MOVED: Partial<Record<string, string>> = {
+  '/deadlines': '/',
+  '/search': '/list',
+  '/disposed': '/list',
+};
+
+const currentPath = () => MOVED[window.location.pathname] ?? window.location.pathname;
+
+/** 前の道なら、アドレスもいまの道にする */
+function settle(): void {
+  const path = currentPath();
+  if (path !== window.location.pathname)
+    window.history.replaceState(window.history.state, '', path);
+}
+
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
+  const moved = () => {
+    settle();
+    listener();
+  };
+  settle();
   listeners.add(listener);
-  window.addEventListener('popstate', listener);
+  window.addEventListener('popstate', moved);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('popstate', listener);
+    window.removeEventListener('popstate', moved);
   };
 }
 
-export const usePath = () => useSyncExternalStore(subscribe, () => window.location.pathname);
+export const usePath = () => useSyncExternalStore(subscribe, currentPath);
 
 export function goTo(path: string, { replace = false } = {}): void {
   if (path === window.location.pathname) return;

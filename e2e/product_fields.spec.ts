@@ -28,7 +28,7 @@ test.beforeEach(() => {
   test.setTimeout(90_000);
 });
 
-const order = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const order = (page: Page) => page.getByRole('combobox', { name: '並び' });
 
 async function dispose(page: Page): Promise<void> {
   await pressReady(page, '手放した');
@@ -87,7 +87,6 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
   const phone = await browser.newContext();
   const other = await secondDevice(phone, email, code, recoveryKey);
   await expect(row(other, 'のエアコン')).toContainText('エアコン AC-20');
-  await other.getByRole('link', { name: 'さがす' }).click();
   await other.getByRole('searchbox').fill('りもこん');
   await row(other, 'のエアコン').click();
   await pressReady(other, '編集');
@@ -128,16 +127,14 @@ test('手放したものは、一覧と期限から外れ、検索に印が付�
   await sent(page);
 
   await tab(page, '期限').click();
-  await expect(page.getByText('これから切れる保証はありません')).toBeVisible();
+  await expect(page.getByText('いま使っているものはありません')).toBeVisible();
   await tab(page, '一覧').click();
-  await expect(row(page, '加湿器')).toHaveCount(0);
   await expect(title(page, 'いま使っているものはありません')).toBeVisible();
-  await page.getByRole('link', { name: 'さがす' }).click();
+  const disposed = page.getByRole('region', { name: '手放したもの' });
+  await expect(row(page, '加湿器')).toHaveCount(1);
+  await expect(disposed).toContainText('加湿器');
   await page.getByRole('searchbox').fill('加湿');
   await expect(row(page, '加湿器')).toContainText('2026年11月3日に手放した');
-  await tab(page, '一覧').click();
-  await page.getByRole('link', { name: '手放したもの 1 件' }).click();
-  await expect(title(page, '手放したもの')).toBeFocused();
   await row(page, '加湿器').click();
   await pressReady(page, '一覧に戻す');
   await expect(page.getByText('一覧に戻しました')).toBeFocused();
@@ -145,7 +142,7 @@ test('手放したものは、一覧と期限から外れ、検索に印が付�
   await sent(page);
   await tab(page, '一覧').click();
   await expect(row(page, '加湿器')).toBeVisible();
-  await expect(page.getByRole('link', { name: /手放したもの/ })).toHaveCount(0);
+  await expect(disposed).toHaveCount(0);
 });
 
 test('買った順は年ごとに数を出し、選んだ並びは、ログアウトまで残る', async ({ page }) => {
@@ -160,8 +157,8 @@ test('買った順は年ごとに数を出し、選んだ並びは、ログア�
     await add(page, { 製品の名前: name, 購入日: date });
     await tab(page, '一覧').click();
   }
-  await expect(order(page, '期限が近い順')).toHaveAttribute('aria-pressed', 'true');
-  await order(page, '買った順').click();
+  await expect(order(page)).toHaveValue('deadline');
+  await order(page).selectOption('買った順');
   const headings = page.locator('.year h2');
   const expected = ['2026年 2 件', '2025年 1 件', '購入日なし 1 件'];
   await expect(headings).toHaveText(expected);
@@ -169,18 +166,20 @@ test('買った順は年ごとに数を出し、選んだ並びは、ログア�
   await expect.poll(async () => (await heldOnDevice(page)).text).toContain('"order":"purchase"');
   await page.reload();
   await expect(headings).toHaveText(expected);
-  await expect(order(page, '買った順')).toHaveAttribute('aria-pressed', 'true');
+  await expect(order(page)).toHaveValue('purchase');
   // 受け取った後にも残っている
   await add(page, { 製品の名前: '電気ケトル' });
   await page.reload();
-  await expect(order(page, '買った順')).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, '一覧').click();
+  await expect(order(page)).toHaveValue('purchase');
 
   await signOut(page);
   await expect.poll(async () => (await heldOnDevice(page)).vaults).toBe(0);
   await enterByEmail(page, email, code);
   await unlockWithRecoveryKey(page, recoveryKey);
+  await tab(page, '一覧').click();
   await expect(row(page, '本棚')).toBeVisible();
-  await expect(order(page, '期限が近い順')).toHaveAttribute('aria-pressed', 'true');
+  await expect(order(page)).toHaveValue('deadline');
 });
 
 test('2 台で別々に直したメモと価格は、読める文で選べる', async ({ browser, page }) => {
@@ -229,7 +228,7 @@ for (const [timezoneId, email] of [
       await signUp(page, email);
       await add(page, { 製品の名前: '炊飯器', 購入日: '2026-01-01' });
       await tab(page, '一覧').click();
-      await order(page, '買った順').click();
+      await order(page).selectOption('買った順');
       await expect(page.locator('.year h2')).toHaveText(['2026年 1 件']);
       await row(page, '炊飯器').click();
       await pressReady(page, '手放した');
@@ -259,12 +258,12 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
   await expect(title(page, 'M'.repeat(100))).toBeVisible();
   await sent(page);
   const product = new URL(page.url()).pathname;
-  const check = async (paths: readonly string[]) => {
+  const check = async (paths: readonly string[], isDisposed = false) => {
     for (const width of [320, 390, 800, 1040, 1280]) {
       await page.setViewportSize({ width, height: 700 });
       for (const path of paths) {
         await page.goto(path);
-        if (path === '/search') await page.getByRole('searchbox').fill('9999');
+        if (path === '/list' && isDisposed) await page.getByRole('searchbox').fill('9999');
         await expect(page.locator('.picture').first()).toBeVisible();
         if (path === product) await expect(page.locator('.written')).toBeVisible();
         await fits(page);
@@ -277,9 +276,9 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
       }
     }
   };
-  await page.goto('/');
-  await order(page, '買った順').click();
-  await check(['/', product, `${product}/edit`]);
+  await page.goto('/list');
+  await order(page).selectOption('買った順');
+  await check(['/list', product, `${product}/edit`]);
   await page.goto(product);
   await pressReady(page, '手放した');
   await page.setViewportSize({ width: 320, height: 700 });
@@ -288,5 +287,5 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
   // 移し終わる前に、別の画面を開き直さない
   await expect(page.getByText('「手放したもの」に移しました')).toBeFocused();
   await sent(page);
-  await check(['/disposed', '/search', product]);
+  await check(['/list', product], true);
 });

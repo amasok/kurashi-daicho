@@ -149,15 +149,19 @@ export function Radios<T extends string>({
   value,
   options,
   onChange,
-}: {
+  name: given,
+  invalid = false,
+  problemId = '',
+}: Partial<FieldState> & {
   legend: string;
   value: T;
   options: readonly (readonly [value: T, text: string])[];
   onChange: (value: T) => void;
 }) {
-  const name = useId();
+  const id = useId();
+  const name = given ?? id;
   return (
-    <fieldset className="chips">
+    <fieldset className="chips" aria-describedby={describedBy(invalid && problemId)}>
       <legend>{legend}</legend>
       {options.map(([option, text]) => (
         <label key={option}>

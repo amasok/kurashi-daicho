@@ -325,12 +325,12 @@ test('幅 320 でも、キーボードだけで登録とログアウトができ
   await arrived(PASSKEY);
   await tabTo('button', 'あとで作る');
   await keyboard.press('Enter');
-  await arrived(HOME);
+  await arrived('くらし台帳');
   await tabTo('link', '設定');
   await keyboard.press('Enter');
   await arrived('設定');
   await page.goBack();
-  await arrived(HOME);
+  await arrived('くらし台帳');
   await page.goForward();
   await tabTo('button', 'ログアウト');
   await keyboard.press('Enter');

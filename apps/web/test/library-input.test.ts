@@ -6,6 +6,8 @@ import {
   listDeleted,
   listDisposed,
   listProducts,
+  sortVaults,
+  usedKinds,
   search,
 } from '../src/contexts/library/application/lists.ts';
 import {
@@ -164,7 +166,7 @@ it('重なった所の値を、人が読める文にする', () => {
 
 const entry = (name: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
   id: name,
-  vaultId: 'own',
+  vaultId: 'personal',
   version: 1,
   generation: 1,
   locked: null,
@@ -201,8 +203,8 @@ describe('一覧', () => {
 
   it('手放したものは、別の一覧に、最近手放したものから並べる', () => {
     expect(listDisposed(ENTRIES)).toMatchObject([
-      { entry: { id: '後で手放した' }, warranty: undefined },
-      { entry: { id: '手放した' }, warranty: undefined },
+      { entry: { id: '後で手放した' }, deadline: undefined },
+      { entry: { id: '手放した' }, deadline: undefined },
     ]);
   });
 
@@ -234,15 +236,89 @@ describe('一覧', () => {
     ]);
   });
 
-  it('期限を「もうすぐ」「1 年以内」「そのあと」に分ける', () => {
-    const entries = [
-      entry('両方', until('2027-01-26', '2027-01-27')),
-      entry('境目', until('2027-12-27', '2027-12-28')),
+  /** 12 か月ごとの期限を 1 つ入れた記録 */
+  const due = (name: string, dueOn: string, action = 'renew', part: object = {}) =>
+    entry(name, {
+      deadlines: [{ id: name, name: '点検', action, dueOn, months: 12, ...part }],
+    });
+  const idsOf = (rows: readonly { readonly entry: ProductEntry }[]) =>
+    rows.map(({ entry: { id } }) => id);
+  const without = (item: ProductEntry, part: object): ProductEntry => ({
+    ...item,
+    product: { ...item.product, ...part },
+  });
+
+  it('期限を、過ぎたもの・30 日以内・半年以内・その先に分ける', () => {
+    const list = listDeadlines(
+      [
+        due('その先', '2027-06-29'),
+        due('半年の境目', '2027-06-28'),
+        due('31 日後', '2027-01-27'),
+        due('30 日後', '2027-01-26'),
+        due('過ぎた', '2026-12-26'),
+        due('もっと過ぎた', '2025-01-01'),
+        due('知らせない自動', '2020-01-05', 'auto'),
+        due('知らせる自動', '2020-01-05', 'auto', { notice: [7] }),
+        due('終わるだけ', '2026-12-26', 'end'),
+        without(due('消した', '2026-12-28'), { deletedAt: 9 }),
+        without(due('手放した', '2026-12-28'), { disposedOn: '2026-11-01' }),
+        ...ENTRIES,
+      ],
+      TODAY,
+    );
+    expect(list.urgent?.entry.id).toBe('もっと過ぎた');
+    expect(list.moreUrgent).toBe(2);
+    expect(idsOf(list.overdue)).toEqual(['過ぎた']);
+    expect(idsOf(list.within30Days)).toEqual(['今日まで', '知らせる自動', '30 日後']);
+    expect(list.within30Days[1]?.deadline.dueOn).toBe('2027-01-05');
+    expect(idsOf(list.withinHalfYear)).toEqual(['31 日後', '半年の境目']);
+    expect(idsOf(list.later)).toEqual(['その先', '遠い']);
+  });
+
+  it('帯に出すのは、手続きが要るものだけ。同じ日なら名前の順', () => {
+    const others = [
+      due('自動', '2026-12-28', 'auto', { notice: [7] }),
+      due('終わるだけ', '2026-12-28', 'end'),
+      due('31 日後', '2027-01-27'),
     ];
-    const { soon, withinYear, later } = listDeadlines([...entries, ...ENTRIES], TODAY);
-    expect(soon.map(({ entry: { id } }) => id)).toEqual(['今日まで', '両方']);
-    expect(withinYear.map(({ entry: { id } }) => id)).toEqual(['両方', '境目']);
-    expect(later.map(({ entry: { id } }) => id)).toEqual(['境目', '遠い']);
+    expect(listDeadlines(others, TODAY)).toMatchObject({ urgent: undefined, moreUrgent: 0 });
+    const same = ['う', 'あ', 'ん'].map((name) => due(name, '2027-01-10'));
+    const list = listDeadlines([...others, ...same], TODAY);
+    expect(list.urgent?.entry.id).toBe('あ');
+    expect(idsOf(list.within30Days)).toEqual(['自動', '終わるだけ', 'う', 'ん']);
+  });
+
+  it('一覧も、保証のほかの期限を入れて、近い順に並べる', () => {
+    const items = listProducts(
+      [due('車検', '2027-03-01'), due('過ぎた点検', '2026-12-01'), ...ENTRIES],
+      TODAY,
+    );
+    expect(idsOf(items).slice(0, 4)).toEqual(['過ぎた点検', '今日まで', '車検', '遠い']);
+  });
+
+  it('種類は使っているものだけ、保管庫は使っている数の多い順に出す', () => {
+    const at = (vaultId: string, name: string, part: object = {}) => ({
+      ...entry(name, part),
+      vaultId,
+    });
+    const items = listProducts(
+      [
+        at('two', '車', { kind: 'car' }),
+        at('two', '炊飯器'),
+        at('one', '手放した家', { kind: 'home', disposedOn: '2026-11-01' }),
+        at('one', '消した人', { kind: 'person', deletedAt: 1 }),
+      ],
+      TODAY,
+    );
+    expect(usedKinds(items)).toEqual(['product', 'car']);
+    const vaults = ['one', 'two', 'three'].map((id) => ({ id, isPersonal: id === 'one' }));
+    const names = new Map([
+      ['one', 'い'],
+      ['two', 'う'],
+      ['three', 'あ'],
+    ]);
+    const sorted = sortVaults(vaults, items, ({ id }) => names.get(id) ?? '');
+    expect(sorted.map(({ id }) => id)).toEqual(['two', 'three', 'one']);
   });
 
   it('名前・メーカー・型番の一部で探す', () => {

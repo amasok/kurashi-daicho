@@ -1,82 +1,140 @@
-import type { CalendarDate } from '@torisetsu/domain/library';
-import type { ReactNode } from 'react';
-import { type Deadline, listDeadlines } from '../application/lists.ts';
-import type { ProductEntry } from '../application/state.ts';
+import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { useMemo } from 'react';
+import { type DeadlineList, type DeadlineRow, listDeadlines } from '../application/lists.ts';
+import { shownVaultOf } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
-import { Soon } from './list.tsx';
-import { dateText, productTitle, WARRANTY_NAMES } from './messages.ts';
-import { type Navigation, productPath } from './navigation.ts';
-import { Heading } from './parts.tsx';
-import { Icon } from './pictures.tsx';
+import { calledName, dateText, daysLeftText } from './messages.ts';
+import { productPath } from './navigation.ts';
+import { TopPane, type TopPaneProps } from './top-pane.tsx';
+import { WaitingMark } from './waiting.tsx';
 
-/** 保証の期限の一覧 */
-export function DeadlinesScreen({
-  entries,
+const SECTIONS = [
+  ['過ぎたもの', 'overdue'],
+  ['30 日以内', 'within30Days'],
+  ['半年以内', 'withinHalfYear'],
+  ['その先', 'later'],
+] as const satisfies readonly (readonly [string, keyof DeadlineList])[];
+
+/** 残りがこの日数以内なら、赤で出す */
+const SOON_WITHIN_DAYS = 30;
+
+/** 期限。すべての種類を混ぜて、近い順に出す。はじめに開く画面 */
+export function DeadlinesPane({
   today,
-  navigation: { Link },
-  bars,
-}: {
-  entries: readonly ProductEntry[];
+  ...pane
+}: TopPaneProps & {
   today: CalendarDate;
-  navigation: Navigation;
-  bars: ReactNode;
 }) {
-  const { soon, withinYear, later } = listDeadlines(entries, today);
-  const none = soon.length + withinYear.length + later.length === 0;
+  const { state } = pane;
+  const vaultId = shownVaultOf(state)?.id;
+  const list = useMemo(
+    () =>
+      listDeadlines(
+        vaultId === undefined
+          ? state.entries
+          : state.entries.filter((entry) => entry.vaultId === vaultId),
+        today,
+      ),
+    [state.entries, today, vaultId],
+  );
+  const { urgent } = list;
+  const sections = SECTIONS.filter(([, name]) => list[name].length > 0);
   return (
-    <main className="column">
-      <header className="title-header">
-        <Heading>期限</Heading>
-      </header>
-      {bars}
-      {soon.length > 0 && (
-        <section aria-label="もうすぐ">
-          {soon.map(({ entry, id, state }) => (
-            <Link key={`${entry.id} ${id}`} to={productPath(entry.id)} className="soon">
-              <Soon item={{ entry, warranty: state }} />
-            </Link>
-          ))}
-        </section>
-      )}
+    <TopPane
+      title={
+        // 広い画面では、アプリの名前を左に出している
+        <>
+          <span className="only-narrow">{import.meta.env.APP_NAME}</span>
+          <span className="only-wide">期限</span>
+        </>
+      }
+      pane={pane}
+    >
+      {urgent && <Urgent row={urgent} more={list.moreUrgent} pane={pane} />}
       <div className="list">
-        <Section title="1 年以内" deadlines={withinYear} Link={Link} />
-        <Section title="そのあと" deadlines={later} Link={Link} />
-        {none && <p className="text">これから切れる保証はありません。</p>}
+        {sections.map(([title, name]) => (
+          <section key={name} aria-label={title}>
+            <h2>{title}</h2>
+            <ul className="items">
+              {list[name].map((row) => (
+                <Row key={`${row.entry.id} ${row.deadline.id}`} row={row} pane={pane} />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {!urgent && sections.length === 0 && state.complete && pane.items.length > 0 && (
+          <p className="note">
+            {vaultId !== undefined && 'この保管庫には、'}
+            まだ期限がありません。「登録」から足せます。
+          </p>
+        )}
       </div>
-    </main>
+    </TopPane>
   );
 }
 
-function Section({
-  title,
-  deadlines,
-  Link,
+/** 目立たせる帯。いちばん先の 1 件だけ */
+function Urgent({
+  row: { entry, deadline },
+  more,
+  pane: { navigation, vaultNameOf, selected, delivery },
 }: {
-  title: string;
-  deadlines: readonly Deadline[];
-  Link: Navigation['Link'];
+  row: DeadlineRow;
+  more: number;
+  pane: TopPaneProps;
 }) {
-  if (deadlines.length === 0) return null;
+  const { product } = entry;
   return (
-    <section>
-      <h2>{title}</h2>
-      <ul className="items">
-        {deadlines.map(({ entry, id, type, state }) => (
-          <li key={`${entry.id} ${id}`}>
-            <Link to={productPath(entry.id)}>
-              <ProductImage product={entry.product} width={58} />
-              <span className="item-text">
-                <strong>{productTitle(entry.product)}</strong>
-                <span>
-                  あと {state.daysLeft} 日{type === 'extended' && ` / ${WARRANTY_NAMES[type]}`}
-                </span>
-                <span data-phase={state.phase}>{dateText(state.expiresOn)}まで</span>
-              </span>
-              <Icon name="forward" size={20} />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <navigation.Link
+      to={productPath(entry.id)}
+      className="next"
+      aria-current={entry.id === selected ? 'page' : undefined}
+    >
+      <span className="next-text">
+        <span>
+          {deadline.daysLeft < 0
+            ? '過ぎています。もう済んでいれば、開いて「更新した」を押してください'
+            : 'そろそろ手続きが要ります'}
+        </span>
+        <strong>
+          {`${oneLine(calledName(product))}の${oneLine(deadline.name)}\u3000`}
+          <span className="whole">{daysLeftText(deadline.daysLeft)}</span>
+        </strong>
+        <span>{[dateText(deadline.dueOn), vaultNameOf(entry)].filter(Boolean).join('\u3000')}</span>
+        <WaitingMark waiting={entry.waiting} delivery={delivery} />
+        {more > 0 && <span>手続きが要るものは、ほかに {more} 件あります</span>}
+      </span>
+      <ProductImage product={product} width={64} />
+    </navigation.Link>
+  );
+}
+
+function Row({
+  row: { entry, deadline },
+  pane: { navigation, vaultNameOf, selected, delivery },
+}: {
+  row: DeadlineRow;
+  pane: TopPaneProps;
+}) {
+  const { id, product, waiting } = entry;
+  const vault = vaultNameOf(entry);
+  return (
+    <li>
+      <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
+        <ProductImage product={product} width={46} />
+        <span className="item-text">
+          <strong>{calledName(product)}</strong>
+          <span>
+            {`${oneLine(deadline.name)}\u3000`}
+            <span className="whole">{dateText(deadline.dueOn)}</span>
+          </span>
+          {vault !== undefined && <span>{vault}</span>}
+          <WaitingMark waiting={waiting} delivery={delivery} />
+        </span>
+        <strong className="days-left" data-soon={deadline.daysLeft <= SOON_WITHIN_DAYS}>
+          {daysLeftText(deadline.daysLeft)}
+        </strong>
+      </navigation.Link>
+    </li>
   );
 }

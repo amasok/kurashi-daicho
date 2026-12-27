@@ -129,9 +129,8 @@ test('電波を切っても見られる。中身は、端末にもサーバー�
   await expect(page.getByText('オフラインです')).toBeVisible();
   await expect(title(page, '炊飯器')).toBeVisible();
   await tab(page, '一覧').click();
-  await page.getByRole('link', { name: 'さがす' }).click();
   await page.getByRole('searchbox').fill('ｒｃ５５');
-  await expect(page.getByText('1 件')).toBeVisible();
+  await expect(page.getByText('1 件見つかりました')).toBeVisible();
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
 });
 
@@ -152,6 +151,7 @@ test('控えは、覚えない端末には置かず、ログアウトと、違�
 
   await enterByEmail(page, second, code);
   await unlockWithRecoveryKey(page, recoveryKey);
+  await tab(page, '一覧').click();
   await expect(row(page, '太郎の炊飯器')).toBeVisible();
   await expect.poll(async () => (await heldOnDevice(page)).products).toBe(1);
 
@@ -249,8 +249,9 @@ test('保存したら前の画面に戻り、待つ間に移った画面から�
   await pressReady(page, '保存する');
   await expect(page.getByText('RC-55K').last()).toBeVisible();
   await button(page, '戻る').click();
-  await expect(title(page, '一覧')).toBeAttached();
+  await expect(tab(page, '期限')).toHaveAttribute('aria-current', 'page');
   expect(new URL(page.url()).pathname).toBe('/');
+  await tab(page, '一覧').click();
 
   let answer: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
@@ -292,6 +293,7 @@ test('ログインが切れても登録でき、別のタブでログインす�
   await other.goto('/');
   await other.getByRole('button', { name: 'ログイン', exact: true }).click();
   await enterByEmail(other, email, code);
+  await tab(other, '一覧').click();
   await expect(row(other, '炊飯器')).toBeVisible();
   await sent(other);
   await sent(page);
@@ -329,7 +331,7 @@ test('製品の機能が切のときは「準備中」だけを出し、ログ�
   await press(page, 'あとで作る');
   await expect(title(page, '準備中')).toBeVisible();
   await expect(button(page, '登録')).toHaveCount(0);
-  await expect(tab(page, '期限')).toHaveCount(0);
+  await expect(tab(page, '一覧')).toHaveCount(0);
   await page.goto('/products/new');
   await expect(title(page, '準備中')).toBeVisible();
   await expect(page.getByRole('textbox')).toHaveCount(0);
@@ -378,7 +380,7 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
   await pressReady(page, '保存する');
   await expect(page.locator('.deadline')).toHaveCount(2);
 
-  const paths = ['/', '/search', '/deadlines', product, `${product}/edit`, '/settings'];
+  const paths = ['/', '/list', product, `${product}/edit`, '/settings'];
   for (const width of [320, 390, 800, 1040, 1280]) {
     await page.setViewportSize({ width, height: 700 });
     for (const path of paths) {
@@ -386,14 +388,14 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
       await expect(
         path.endsWith('/edit') ? page.getByLabel('型番') : tab(page, '一覧'),
       ).toBeVisible();
-      if (path === '/search') await page.getByRole('searchbox').fill('w');
+      if (path === '/list') await page.getByRole('searchbox').fill('w');
       if (!path.startsWith('/settings')) {
         await expect(page.locator('.picture').first()).toBeVisible();
       }
       await fits(page);
       // 中で切れているものもない
       const cut = await page.evaluate(() =>
-        Array.from(document.querySelectorAll('.list-pane, .detail-pane, .field, .soon, .items a'))
+        Array.from(document.querySelectorAll('.list-pane, .detail-pane, .field, .next, .items a'))
           .filter((element) => element.scrollWidth > element.clientWidth + 1)
           .map(({ className }) => className),
       );
@@ -444,12 +446,11 @@ test('キーボードだけで、登録して、さがして、消せる', async
 
   await tabTo('button', '戻る');
   await keyboard.press('Enter');
-  await expect(title(page, '一覧')).toBeFocused();
-  await tabTo('link', 'さがす');
-  await keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await tabTo('searchbox', '探す');
   await expect(page.getByRole('searchbox')).toBeFocused();
   await keyboard.type('すいはん');
-  await expect(page.getByRole('status').filter({ hasText: '0 件' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '見つかりません' })).toBeVisible();
   for (let count = 0; count < 4; count++) await keyboard.press('Backspace');
   await keyboard.type('飯');
   await tabTo('link', /炊飯器/);
@@ -466,5 +467,6 @@ test('キーボードだけで、登録して、さがして、消せる', async
   await tabTo('button', '消す');
   await keyboard.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'を消しました' })).toBeVisible();
-  await expect(heading(page, HOME)).toBeFocused();
+  await expect(heading(page, HOME)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });

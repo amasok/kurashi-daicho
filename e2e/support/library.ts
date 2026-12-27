@@ -62,7 +62,7 @@ export async function openDeleted(page: Page): Promise<void> {
   await expect(title(page, '消したもの')).toBeVisible();
 }
 
-/** 同じ人の、2 台目の端末 */
+/** 同じ人の、2 台目の端末。一覧を開いておく */
 export async function secondDevice(
   context: BrowserContext,
   email: string,
@@ -73,6 +73,7 @@ export async function secondDevice(
   await page.goto('/');
   await enterByEmail(page, email, first);
   await unlockWithRecoveryKey(page, key);
+  await tab(page, '一覧').click();
   return page;
 }
 

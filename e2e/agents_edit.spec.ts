@@ -39,6 +39,7 @@ test('エージェントが直した項目に印が付き、確かめると消�
   expect(await call('update_product', change)).toContain('変わりなし');
 
   await page.reload();
+  await tab(page, '一覧').click();
   await expect(row(page, KETTLE)).toContainText(`${AGENT} が直した。確かめてください`);
   await fits(page);
   await row(page, KETTLE).click();
@@ -74,6 +75,7 @@ test('オフラインで直した所をエージェントも直していたら�
   const { recoveryKey } = await signUp(page, 'e2e-184@example.com');
   await add(page, { 製品の名前: KETTLE, 型番: 'KT-1' });
   const { call, find } = await connectAgent(page, request, recoveryKey, { canDelete: true });
+  await tab(page, '一覧').click();
   await row(page, KETTLE).click();
   await page.context().setOffline(true);
   await expect(page.getByText('オフラインです')).toBeVisible();
