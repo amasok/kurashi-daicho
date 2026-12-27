@@ -54,8 +54,7 @@ async function register(page: Page, name: string) {
   await tab(page, '一覧').click();
   await startNew(page);
   await fill(page, { 製品の名前: name });
-  const mine = page.getByRole('radio', { name: '自分（あなただけ）' });
-  if (await mine.isVisible()) await mine.check();
+  await page.getByRole('radio', { name: '自分（あなただけ）' }).check();
   await pressReady(page, '保存する');
   await expect(title(page, name)).toBeVisible();
   await sent(page);
@@ -93,6 +92,8 @@ async function owner(browser: Browser, email: string): Promise<Person> {
 async function openDocument(page: Page) {
   await page
     .getByRole('link', { name: /保証書|その他|レシート|説明書/ })
+    // 書類の付いた版が届く前は、「説明書を足す」だけがある
+    .filter({ hasNotText: 'を足す' })
     .first()
     .click();
   await expect(page.locator('main img, main canvas').first()).toBeVisible();
