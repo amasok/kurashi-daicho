@@ -283,7 +283,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 
   /** 招待の中身は、招いた人が好きに書ける。自分のものと取り違えるものは、申し込むか受ける前に止める */
   /** 端末に覚えた人と違うオーナーに招かれた。覚えた人より新しいと分かるようにする */
-  function withInviter(mine: Opened, { householdId, notesVersion }: InvitedTo, keys: HouseholdKeys) {
+  function withInviter(
+    mine: Opened,
+    { householdId, notesVersion }: InvitedTo,
+    keys: HouseholdKeys,
+  ) {
     const held = keysOf(mine, householdId);
     const isSame = !held?.vault || isSameManager(held.manager, keys.manager);
     return isSame ? keys : { ...keys, ownerFloor: notesVersion };
