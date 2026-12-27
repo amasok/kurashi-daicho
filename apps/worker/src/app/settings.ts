@@ -87,7 +87,7 @@ export function readOwnDomains(env: Env): string[] {
 }
 
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
-const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 18_000 } as const;
+const R2_CEILINGS = { bytes: 8_000_000_000, writes: 2_000, reads: 15_000 } as const;
 
 export function readFileSettings(env: Env): FileSettings {
   const { R2_STORAGE_LIMIT_BYTES, R2_WRITE_DAILY_LIMIT, R2_READ_DAILY_LIMIT } = env;

@@ -114,24 +114,63 @@ describe('デプロイの設定', () => {
       expect(writes + deletions).toBeLessThanOrEqual(FREE.writes * 0.3);
     });
 
-    it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost で測る
-      const rows =
-        total('R2_WRITE_DAILY_LIMIT') * 12 +
-        total('R2_READ_DAILY_LIMIT') +
-        total('LIBRARY_WRITE_DAILY_LIMIT') * 8 +
-        total('ANONYMOUS_CODE_DAILY_LIMIT') * 20 +
-        total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3 +
-        total('AGENT_TOKEN_DAILY_LIMIT') * 12 +
+    describe('1 日に D1 に書く行', () => {
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost で測る
+      const ROWS = {
+        R2_WRITE_DAILY_LIMIT: 12,
+        R2_READ_DAILY_LIMIT: 1,
+        LIBRARY_WRITE_DAILY_LIMIT: 8,
+        ANONYMOUS_CODE_DAILY_LIMIT: 20,
+        ANONYMOUS_CHALLENGE_DAILY_LIMIT: 3,
+        AGENT_TOKEN_DAILY_LIMIT: 12,
         // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
-        total('AGENT_CALL_DAILY_LIMIT') * 2 +
+        AGENT_CALL_DAILY_LIMIT: 2,
         // 説明書を取りに行く前に、日ごとの回数を増やす
-        total('MANUAL_FETCH_DAILY_LIMIT') +
+        MANUAL_FETCH_DAILY_LIMIT: 1,
         // メールアドレスの変更か、退会とその取り消し。1 回ごとに、届いたコードが 1 つ要る
-        total('EMAIL_DAILY_LIMIT') * 15 +
-        // 家族の操作の、重さ 1 につき
-        total('HOUSEHOLD_DAILY_LIMIT') * 10;
-      expect(rows).toBeLessThanOrEqual(96_000);
+        EMAIL_DAILY_LIMIT: 15,
+        // 共有の保管庫の操作の、重さ 1 につき
+        HOUSEHOLD_DAILY_LIMIT: 10,
+      };
+      const rowsOf = (vars: Record<string, string | number>) =>
+        Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
+      /**
+       * 名前を替える前の開発環境。新しいものと入れ替わるまで、同じ枠を使い続ける。上限は前のまま。
+       * 消したら、ここからも消す (docs/release.md)
+       */
+      const PREVIOUS_DEVELOPMENT = {
+        R2_WRITE_DAILY_LIMIT: 500,
+        R2_READ_DAILY_LIMIT: 2_000,
+        LIBRARY_WRITE_DAILY_LIMIT: 200,
+        ANONYMOUS_CODE_DAILY_LIMIT: 50,
+        ANONYMOUS_CHALLENGE_DAILY_LIMIT: 100,
+        AGENT_TOKEN_DAILY_LIMIT: 2,
+        AGENT_CALL_DAILY_LIMIT: 300,
+        MANUAL_FETCH_DAILY_LIMIT: 30,
+        EMAIL_DAILY_LIMIT: 10,
+        HOUSEHOLD_DAILY_LIMIT: 20,
+      };
+      const current = environments.reduce((sum, [, { vars }]) => sum + rowsOf(vars), 0);
+
+      it('前の開発環境がまだ動いていても、無料の枠 (10 万行) に余裕を残す', () => {
+        const previous = rowsOf(PREVIOUS_DEVELOPMENT);
+        expect([current, previous]).toEqual([80_472, 11_904]);
+        expect(current + previous).toBeLessThanOrEqual(96_000);
+      });
+
+      it('この後の段で足す分も、先に空けてある', () => {
+        // docs/cost.md の「D1 の書き込みの配り方」。足した段で、ここから上の表に移す
+        const planned =
+          // 5-11: エージェントが共有の保管庫に書く (300 回と 50 回)
+          (300 + 50) * 3 +
+          // 5-11: トークンに、共有の保管庫 10 個分の包みを足す
+          total('AGENT_TOKEN_DAILY_LIMIT') * 20 +
+          // 7-2: 通知
+          (850 + 170);
+        const all = current + planned + rowsOf(PREVIOUS_DEVELOPMENT);
+        expect(all).toBe(94_566);
+        expect(all).toBeLessThanOrEqual(96_000);
+      });
     });
 
     it('環境ごとに 1 つのバケットだけを使い、名前のほかは何も付けない', () => {
@@ -221,7 +260,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('家族の機能は、外す操作ができるまで、どちらの環境でも切っておく', () => {
+  it('共有の保管庫の機能は、外す操作ができるまで、どちらの環境でも切っておく', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
@@ -232,8 +271,8 @@ describe('デプロイの設定', () => {
         vars.HOUSEHOLD_DAILY_LIMIT,
       ]),
     ).toEqual([
-      ['development', 'false', '20'],
-      ['production', 'false', '60'],
+      ['development', 'false', '30'],
+      ['production', 'false', '120'],
     ]);
   });
 
