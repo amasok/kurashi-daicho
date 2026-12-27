@@ -26,7 +26,7 @@ self.addEventListener('notificationclick', (event) => {
 /** 開いている画面があればそこを、なければ新しく開く */
 async function openDeadlines() {
   const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const [page] = pages.sort((a, b) => Number(b.focused) - Number(a.focused));
+  const [page] = [...pages].sort((a, b) => Number(b.focused) - Number(a.focused));
   if (page) {
     try {
       // 期限の画面に移るかは、画面が決める。打ちかけの入力を消さないため (app.tsx)

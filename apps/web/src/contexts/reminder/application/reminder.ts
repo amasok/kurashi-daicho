@@ -40,8 +40,8 @@ interface Opened {
   readonly compared: Map<string, string>;
   delivering: boolean;
   deliverAgain: boolean;
-  /** これから書く、切った保管庫 */
-  muting: readonly string[] | null;
+  /** 押したが、まだ書いていない切り替え。保管庫の ID ごとの、切るか */
+  readonly switches: Map<string, boolean>;
   saving: boolean;
 }
 
@@ -74,6 +74,12 @@ export function createReminder(ports: ReminderPorts) {
     return saved;
   }
 
+  /** 切った保管庫に、まだ書いていない切り替えを足す。ほかのタブで切ったものを、消さないため */
+  function mutedWith({ switches }: Opened, muted: readonly string[]): readonly string[] {
+    const others = muted.filter((id) => !switches.has(id));
+    return [...others, ...[...switches].filter(([, isMuted]) => isMuted).map(([id]) => id)];
+  }
+
   function open(account: ReminderAccount): void {
     const before = opened?.account;
     if (before?.accountId === account.accountId && before.remembered === account.remembered) return;
@@ -87,7 +93,7 @@ export function createReminder(ports: ReminderPorts) {
       compared: new Map(),
       delivering: false,
       deliverAgain: false,
-      muting: null,
+      switches: new Map(),
       saving: false,
     };
     opened = mine;
@@ -157,6 +163,7 @@ export function createReminder(ports: ReminderPorts) {
     mine.publicKey = found.publicKey;
     mine.compared.clear();
     mine.vaults = new Map(found.vaults.map(({ id, ...vault }) => [id, vault]));
+    forgetLost(mine);
     const permission = push.permission();
     if (found.publicKey === null) {
       update({ status: 'unavailable', permission });
@@ -176,11 +183,13 @@ export function createReminder(ports: ReminderPorts) {
       return;
     }
     const muted = found.subscription?.mutedVaultIds ?? device.muted;
+    // 聞いている間に押したものは、この後に書く。画面では、もう変わっている
+    const shown = () => mutedWith(mine, muted);
     if (permission !== 'granted') {
       if (found.subscription) await api.removeSubscription().catch(() => undefined);
       if (mine !== opened) return;
       write(mine, { device: { endpoint: null, muted } });
-      update({ status: 'ready', permission, on: true, broken: true, muted });
+      update({ status: 'ready', permission, on: true, broken: true, muted: shown() });
       return;
     }
     // サーバーが宛先を消していたら、その宛先にはもう届かない。鍵が替わったときも作り直す
@@ -191,17 +200,40 @@ export function createReminder(ports: ReminderPorts) {
     if (isUsable && device.endpoint === (await markOf(current.endpoint))) {
       if (mine !== opened) return;
       write(mine, { device: { ...device, muted } });
-      update({ status: 'ready', permission, on: true, broken: false, muted, problem: null });
+      update({
+        status: 'ready',
+        permission,
+        on: true,
+        broken: false,
+        muted: shown(),
+        problem: null,
+      });
       return;
     }
     if (mine !== opened) return;
     if (mine.fullOn === today()) {
-      update({ status: 'ready', permission, on: true, broken: true, muted });
+      update({ status: 'ready', permission, on: true, broken: true, muted: shown() });
       return;
     }
     const problem = await register(mine, muted, !isUsable);
     if (mine !== opened) return;
-    update({ status: 'ready', permission, on: true, broken: problem !== null, muted, problem });
+    update({
+      ...{ status: 'ready', permission, on: true, broken: problem !== null },
+      ...{ muted: shown(), problem },
+    });
+  }
+
+  /**
+   * サーバーから消えた分は、送った印も捨てて、送り直す。
+   * 聞いた直後に捨てるので、この後に残っている印は、サーバーにあるものか、それより新しい
+   */
+  function forgetLost(mine: Opened): void {
+    const { sent } = read(mine);
+    const kept = Object.entries(sent).filter(([id, { change }]) => {
+      const vault = mine.vaults.get(id);
+      return !vault || (vault.current !== null && vault.current.change >= change);
+    });
+    if (kept.length < Object.keys(sent).length) write(mine, { sent: Object.fromEntries(kept) });
   }
 
   /**
@@ -228,6 +260,8 @@ export function createReminder(ports: ReminderPorts) {
       return 'unknown-service';
     }
     const mark = await markOf(endpoint);
+    // 待つ間に閉じていたら、書かない
+    if (mine !== opened) return 'trouble';
     try {
       await api.putSubscription(endpoint, muted);
     } catch (error) {
@@ -264,7 +298,7 @@ export function createReminder(ports: ReminderPorts) {
     const problem = await ports
       .exclusive(async () => {
         if (mine !== opened) return null;
-        const found = await register(mine, state.muted, true);
+        const found = await register(mine, mutedWith(mine, read(mine).device?.muted ?? []), true);
         // はじめて入れられなかったときは、入れていないことにする。入れてあったものは、次にまた試す
         if (found !== null && !was) {
           await push.drop().catch(() => undefined);
@@ -275,7 +309,8 @@ export function createReminder(ports: ReminderPorts) {
       .catch((): ReminderProblem => 'trouble');
     if (mine !== opened) return;
     const on = problem === null || was;
-    update({ busy: false, permission, on, broken: on && problem !== null, problem });
+    const muted = mutedWith(mine, read(mine).device?.muted ?? []);
+    update({ busy: false, permission, on, broken: on && problem !== null, muted, problem });
     deliver();
   }
 
@@ -299,7 +334,7 @@ export function createReminder(ports: ReminderPorts) {
       })
       .catch((): ReminderProblem => 'trouble');
     if (mine !== opened) return;
-    if (problem === null) mine.muting = null;
+    if (problem === null) mine.switches.clear();
     update({
       ...{ busy: false, problem },
       ...(problem === null && { on: false, broken: false, muted: [] }),
@@ -310,29 +345,29 @@ export function createReminder(ports: ReminderPorts) {
   function mute(vaultId: string, muted: boolean): void {
     const mine = opened;
     if (!mine || state.busy || !state.on || state.broken) return;
-    const others = state.muted.filter((id) => id !== vaultId);
-    mine.muting = muted ? [...others, vaultId] : others;
-    update({ muted: mine.muting, problem: null });
+    mine.switches.set(vaultId, muted);
+    update({ muted: mutedWith(mine, state.muted), problem: null });
     if (!mine.saving) void saveMuted(mine);
   }
 
   async function saveMuted(mine: Opened): Promise<void> {
     mine.saving = true;
-    while (mine === opened && mine.muting !== null) {
+    while (mine === opened && mine.switches.size > 0) {
       const problem = await ports
         .exclusive(async () => {
-          const { muting } = mine;
           const { device } = read(mine);
-          mine.muting = null;
-          if (mine !== opened || muting === null || !device) return null;
-          const found = await register(mine, muting, false);
+          const muted = mutedWith(mine, device?.muted ?? []);
+          mine.switches.clear();
+          if (mine !== opened || !device) return null;
+          const found = await register(mine, muted, false);
           if (found !== null) write(mine, { device });
           return found;
         })
         .catch((): ReminderProblem => 'trouble');
-      if (problem === null || mine !== opened) continue;
-      mine.muting = null;
-      update({ problem, muted: read(mine).device?.muted ?? [] });
+      if (mine !== opened) break;
+      if (problem !== null) mine.switches.clear();
+      const muted = mutedWith(mine, read(mine).device?.muted ?? []);
+      update({ muted, ...(problem !== null && { problem }) });
     }
     mine.saving = false;
     if (mine === opened) deliver();
@@ -394,10 +429,16 @@ export function createReminder(ports: ReminderPorts) {
     // 計算の間に、ログアウトしたかもしれない
     if (mine !== opened) return false;
     const sent = read(mine).sent[id];
-    // ほかの端末が、間の記録で違う日を送っていることがある
-    const isOvertaken =
-      current !== null && current.change < change && current.change !== sent?.change;
-    if (current !== null && sent?.mark === mark && !isOvertaken) return true;
+    const isSame = current?.generation === generation && current.change === change;
+    // ほかの端末が、同じ記録から計算して送ってある。端末の数だけ書かないように、印だけを合わせる
+    if (isSame && sent?.change !== change) {
+      write(mine, { sent: { ...read(mine).sent, [id]: { mark, change } } });
+      return true;
+    }
+    // ほかの端末が、間の記録で違う日を送っていることがある。
+    // current が印より古いのは、ほかのタブが送ったとき (forgetLost)
+    const isOvertaken = current !== null && sent !== undefined && current.change > sent.change;
+    if (sent?.mark === mark && !isOvertaken) return true;
     try {
       await api.putDays(id, { generation, change }, days);
     } catch (error) {

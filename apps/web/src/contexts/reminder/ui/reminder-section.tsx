@@ -38,7 +38,7 @@ export function ReminderSection({
       </h2>
       <Switches {...{ reminder, state, vaults, online, isPhone, installGuide }} />
       <p className="aside">
-        朝に、期限の近いものがあることだけを知らせます。運営者に見えるのは「知らせる日」だけで、名前や金額は見えません。
+        朝に、期限の近いものがあることだけを知らせます。名前や金額は、運営者にも見えません。
       </p>
     </section>
   );
