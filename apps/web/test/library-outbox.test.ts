@@ -411,6 +411,7 @@ describe('使っているファイル', () => {
     await add(library);
     const { id, product } = only(library);
     const papers = [paper([used]), paper([removed], { deletedAt: server.time })];
+    server.attach(id, used);
     await server.write(hanako, id, 2, JSON.stringify({ ...product, documents: papers }));
     await library.sync();
     return { id, papers };
@@ -442,6 +443,7 @@ describe('使っているファイル', () => {
     await device.idle();
     server.offline = false;
     const documents = [...papers, paper([added])];
+    server.attach(id, added);
     await server.write(hanako, id, 3, JSON.stringify({ ...product, documents }));
     await flush(library);
     expect(only(library)).toMatchObject({ version: 4, waiting: null });

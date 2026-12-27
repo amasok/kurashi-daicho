@@ -5,7 +5,14 @@ import type { Identity, View } from '../src/contexts/identity/index.ts';
 import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
 import { createLibrary, type Library } from '../src/contexts/library/index.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
-import { FakeLibraryServer, flush, input, MemoryLibraryStore, names } from './support/library.ts';
+import {
+  FakeLibraryServer,
+  flush,
+  input,
+  MemoryLibraryStore,
+  names,
+  noPhotos,
+} from './support/library.ts';
 
 const HANAKO = 'hanako@example.com';
 const TARO = 'taro@example.com';
@@ -45,6 +52,7 @@ class Home {
 
   get #api(): LibraryApi {
     return {
+      ...new FakeLibraryServer().api,
       list: (vaultId, after) => this.server(vaultId).api.list(vaultId, after),
       put: (vaultId, write) => this.server(vaultId).api.put(vaultId, write),
       purge: (vaultId, product) => this.server(vaultId).api.purge(vaultId, product),
@@ -77,6 +85,7 @@ class Home {
         },
       },
       later: () => () => undefined,
+      photos: noPhotos,
       keepStorage: () => undefined,
       sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,

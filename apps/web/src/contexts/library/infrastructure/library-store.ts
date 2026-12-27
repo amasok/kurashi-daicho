@@ -15,13 +15,22 @@ const DATABASE = 'torisetsu-library';
 /**
  * - 1: 控えだけ
  * - 2: 送信待ちを足した
+ * - 3: ファイルを足した
  *
- * 版を上げると、前の版の画面はこの DB を開けず、控えを置かずに動く。送信待ちを知らない画面に、消させないため
+ * 版を上げると、前の版の画面はこの DB を開けず、控えを置かずに動く。送信待ちや、送信待ちのファイルを
+ * 知らない画面に、消させないため
  */
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const VAULTS = 'vaults';
 const PRODUCTS = 'products';
 const OUTBOX = 'outbox';
+/** ファイルごとの、大きさと日時 */
+const FILES = 'files';
+/** ファイルの断片。中身は暗号文 */
+const CHUNKS = 'chunks';
+const STORES = [VAULTS, PRODUCTS, OUTBOX, FILES, CHUNKS] as const;
+/** 空きがないときに、1 度に空ける量 (バイト) */
+const ROOM = 32 * 1024 * 1024;
 /** 端末に置く形の版。知らない版は、消さずに残す (docs/release.md) */
 const FORMAT = 1;
 
@@ -42,20 +51,41 @@ interface ProductRow {
 
 interface PendingRow {
   readonly format: typeof FORMAT;
-  readonly pending: Pending;
+  /** 版 2 の画面が書いたものには、`files` がない */
+  readonly pending: Omit<Pending, 'files'> & Partial<Pick<Pending, 'files'>>;
 }
 
-interface Stores {
-  readonly vaults: IDBObjectStore;
-  readonly products: IDBObjectStore;
-  readonly outbox: IDBObjectStore;
+type FileKey = [...VaultKey, fileId: string];
+type ChunkKey = [...FileKey, index: number];
+
+interface FileRow {
+  readonly format: typeof FORMAT;
+  readonly file: {
+    /** 置いてある断片の、大きさの合計 */
+    readonly bytes: number;
+    readonly createdAt: number;
+    /** サーバーにあるものの控えを、最後に開いた日時。null は、まだ送っていないもの */
+    readonly openedAt: number | null;
+  };
 }
+
+interface ChunkRow {
+  readonly format: typeof FORMAT;
+  readonly chunk: Uint8Array<ArrayBuffer>;
+}
+
+type Stores = Readonly<Record<(typeof STORES)[number], IDBObjectStore>>;
 
 /** 製品の控えと送信待ちを IndexedDB に置く。中身は暗号文のままで、ほかは ID・版・時刻だけ */
 export function libraryStore(): LibraryStore {
   return {
     retain: (accountIds) =>
       transact('readwrite', async (stores) => {
+        const waiting = await waitingFiles(stores);
+        const placed = (await done(stores.files.getAllKeys())) as FileKey[];
+        for (const key of placed) {
+          if (!accountIds.includes(key[0]) && !waiting.has(key[2])) deleteFile(stores, key);
+        }
         const held = (await done(stores.vaults.getAllKeys())) as VaultKey[];
         for (const key of held) {
           if (accountIds.includes(key[0])) continue;
@@ -77,7 +107,7 @@ export function libraryStore(): LibraryStore {
       transact('readonly', (stores) => read(stores, [accountId, vaultId], ids)),
 
     update: (accountId, vaultId, ids, change) =>
-      transact('readwrite', async (stores) => {
+      withRoom(async (stores) => {
         const key: VaultKey = [accountId, vaultId];
         const stored = await read(stores, key, ids);
         // 待つ間に、ログアウトして消えていた
@@ -85,6 +115,7 @@ export function libraryStore(): LibraryStore {
         if (next) {
           const row = (await done(stores.vaults.get(key))) as VaultRow;
           write(stores, key, stored, next, row);
+          await writeFiles(stores, key, next.files);
         }
         return next !== null;
       }),
@@ -112,20 +143,172 @@ export function libraryStore(): LibraryStore {
         ]);
         return rows.flatMap((row, index): Unsent[] => {
           const [accountId, vaultId, id] = keys[index] ?? [];
-          const pending = checked(row)?.pending;
+          const pending = pendingOf(row);
           return accountId && vaultId && id && pending ? [{ accountId, vaultId, id, pending }] : [];
         });
       }),
 
     discard: (accountId, revisions) =>
-      transact('readwrite', async ({ outbox }) => {
+      transact('readwrite', async (stores) => {
+        const { outbox } = stores;
         const keys = (await done(outbox.getAllKeys(ofAccount(accountId)))) as ProductKey[];
         for (const key of keys) {
-          const row = checked((await done(outbox.get(key))) as PendingRow | undefined);
-          if (row && revisions.includes(row.pending.revision)) outbox.delete(key);
+          const pending = pendingOf((await done(outbox.get(key))) as PendingRow | undefined);
+          if (!pending || !revisions.includes(pending.revision)) continue;
+          outbox.delete(key);
+          for (const { id } of pending.files) deleteFile(stores, [key[0], key[1], id]);
         }
       }),
+
+    keepChunk: ({ accountId, vaultId }, { id, openedAt, now }, index, chunk) =>
+      withRoom(async ({ vaults, files, chunks }) => {
+        // 待つ間に、ログアウトして消えていた
+        if ((await done(vaults.count([accountId, vaultId]))) === 0) return false;
+        const key: FileKey = [accountId, vaultId, id];
+        const chunkKey: ChunkKey = [...key, index];
+        const [row, before] = await Promise.all([
+          done(files.get(key)) as Promise<FileRow | undefined>,
+          done(chunks.get(chunkKey)) as Promise<ChunkRow | undefined>,
+        ]);
+        const { bytes = 0, createdAt = now } = checked(row)?.file ?? {};
+        const added = chunk.length - (checked(before)?.chunk.length ?? 0);
+        const file = { bytes: bytes + added, createdAt, openedAt };
+        files.put({ format: FORMAT, file } satisfies FileRow, key);
+        chunks.put({ format: FORMAT, chunk } satisfies ChunkRow, chunkKey);
+        return true;
+      }),
+
+    chunk: ({ accountId, vaultId }, fileId, index) =>
+      transact('readonly', async ({ chunks }) => {
+        const key: ChunkKey = [accountId, vaultId, fileId, index];
+        return checked((await done(chunks.get(key))) as ChunkRow | undefined)?.chunk ?? null;
+      }),
+
+    touchFile: ({ accountId, vaultId }, fileId, openedAt) =>
+      transact('readwrite', async ({ files }) => {
+        const key: FileKey = [accountId, vaultId, fileId];
+        const row = checked((await done(files.get(key))) as FileRow | undefined);
+        // これから送るものを、消してよいものに変えない
+        if (row?.file.openedAt == null) return;
+        files.put({ format: FORMAT, file: { ...row.file, openedAt } } satisfies FileRow, key);
+      }),
+
+    dropFiles: ({ accountId, vaultId }, fileIds) =>
+      transact('readwrite', (stores) => {
+        for (const id of fileIds) deleteFile(stores, [accountId, vaultId, id]);
+        return Promise.resolve();
+      }),
+
+    trimFiles: (limit) =>
+      transact('readwrite', async (stores) => {
+        const opened = await openedFiles(stores);
+        const total = opened.reduce((sum, { bytes }) => sum + bytes, 0);
+        deleteOldest(stores, opened, total - limit);
+      }),
+
+    sweepFiles: (accountId, before) =>
+      transact('readwrite', async (stores) => {
+        const waiting = await waitingFiles(stores);
+        const range = ofAccount(accountId);
+        const [keys, rows] = await Promise.all([
+          done(stores.files.getAllKeys(range)) as Promise<FileKey[]>,
+          done(stores.files.getAll(range)) as Promise<FileRow[]>,
+        ]);
+        for (const [index, row] of rows.entries()) {
+          const [key, file] = [keys[index], checked(row)?.file];
+          if (!key || file?.openedAt !== null || waiting.has(key[2])) continue;
+          if (file.createdAt < before) deleteFile(stores, key);
+        }
+      }),
+
+    async makeRoom(bytes) {
+      // 古いブラウザには storage がない
+      const storage = navigator.storage as StorageManager | undefined;
+      const { quota, usage } = (await storage?.estimate().catch(() => undefined)) ?? {};
+      if (quota === undefined || usage === undefined) return true;
+      const short = bytes - (quota - usage);
+      return short <= 0 || (await freeRoom(short)) >= short;
+    },
   };
+}
+
+/** 版 2 の画面が書いた送信待ちも、同じ形にして読む */
+function pendingOf(row: PendingRow | undefined): Pending | undefined {
+  const pending = checked(row)?.pending;
+  return pending && { ...pending, files: pending.files ?? [] };
+}
+
+/** どの送信待ちのファイルか */
+async function waitingFiles({ outbox }: Stores): Promise<Set<string>> {
+  const rows = (await done(outbox.getAll())) as PendingRow[];
+  return new Set(rows.flatMap((row) => pendingOf(row)?.files.map(({ id }) => id) ?? []));
+}
+
+function deleteFile({ files, chunks }: Stores, key: FileKey): void {
+  files.delete(key);
+  chunks.delete(IDBKeyRange.bound(key, [...key, []]));
+}
+
+interface OpenedFile {
+  readonly key: FileKey;
+  readonly bytes: number;
+  readonly openedAt: number;
+}
+
+/** サーバーにあるものの控え。古く開いた順 */
+async function openedFiles({ files }: Stores): Promise<OpenedFile[]> {
+  const [keys, rows] = await Promise.all([
+    done(files.getAllKeys()) as Promise<FileKey[]>,
+    done(files.getAll()) as Promise<FileRow[]>,
+  ]);
+  return rows
+    .flatMap((row, index): OpenedFile[] => {
+      const [key, file] = [keys[index], checked(row)?.file];
+      if (!key || file?.openedAt == null) return [];
+      return [{ key, bytes: file.bytes, openedAt: file.openedAt }];
+    })
+    .sort((a, b) => a.openedAt - b.openedAt);
+}
+
+/** @returns 空けた量 */
+function deleteOldest(stores: Stores, opened: readonly OpenedFile[], bytes: number): number {
+  let freed = 0;
+  for (const { key, bytes: size } of opened) {
+    if (freed >= bytes) break;
+    deleteFile(stores, key);
+    freed += size;
+  }
+  return freed;
+}
+
+const freeRoom = (bytes: number): Promise<number> =>
+  transact('readwrite', async (stores) => deleteOldest(stores, await openedFiles(stores), bytes));
+
+/** 書く。空きがなければ、開いた書類の控えを古い順に消して、1 度だけやり直す */
+async function withRoom<T>(work: (stores: Stores) => Promise<T>): Promise<T> {
+  try {
+    return await transact('readwrite', work);
+  } catch (error) {
+    if ((error as Error).name !== 'QuotaExceededError' || (await freeRoom(ROOM)) === 0) throw error;
+    return transact('readwrite', work);
+  }
+}
+
+/** 製品を書き換えると一緒に変わるファイル */
+async function writeFiles(
+  stores: Stores,
+  key: VaultKey,
+  { sent, dropped }: StoredChange['files'],
+): Promise<void> {
+  for (const id of dropped) deleteFile(stores, [...key, id]);
+  for (const id of sent) {
+    const fileKey: FileKey = [...key, id];
+    const row = checked((await done(stores.files.get(fileKey))) as FileRow | undefined);
+    if (!row || row.file.openedAt !== null) continue;
+    // これからは、サーバーにあるものの控えになる
+    const file = { ...row.file, openedAt: row.file.createdAt };
+    stores.files.put({ format: FORMAT, file } satisfies FileRow, fileKey);
+  }
 }
 
 async function read(
@@ -151,7 +334,7 @@ async function read(
     readFrom<PendingRow>(outbox),
   ]);
   const found = [...new Set([...copies.keys(), ...waiting.keys()])].flatMap((id) => {
-    const [product, pending] = [copies.get(id)?.product, waiting.get(id)?.pending ?? null];
+    const [product, pending] = [copies.get(id)?.product, pendingOf(waiting.get(id)) ?? null];
     if (id === undefined || !(product ?? pending)) return [];
     return [{ id, copy: product?.copy ?? null, unread: product?.unread ?? null, pending }];
   });
@@ -210,7 +393,7 @@ async function transact<T>(
   const database = await open();
   try {
     // 「保存しました」と伝えた変更が、電源が落ちても残るようにする
-    const transaction = database.transaction([VAULTS, PRODUCTS, OUTBOX], mode, {
+    const transaction = database.transaction(STORES, mode, {
       durability: 'strict',
     });
     const finished = new Promise<void>((resolve, reject) => {
@@ -218,7 +401,7 @@ async function transact<T>(
         resolve();
       };
       transaction.onabort = () => {
-        reject(new Error('aborted'));
+        reject(namedError(transaction.error, 'aborted'));
       };
     });
     // 先に work が失敗したときに、だれも待っていない失敗にしない
@@ -229,6 +412,8 @@ async function transact<T>(
         vaults: transaction.objectStore(VAULTS),
         products: transaction.objectStore(PRODUCTS),
         outbox: transaction.objectStore(OUTBOX),
+        files: transaction.objectStore(FILES),
+        chunks: transaction.objectStore(CHUNKS),
       });
     } catch (error) {
       abort(transaction);
@@ -239,6 +424,13 @@ async function transact<T>(
   } finally {
     database.close();
   }
+}
+
+/** 空きがないことだけは、名前で分かるようにする */
+function namedError(cause: DOMException | null, message: string): Error {
+  const error = new Error(message);
+  if (cause) error.name = cause.name;
+  return error;
 }
 
 function abort(transaction: IDBTransaction): void {
@@ -254,7 +446,7 @@ function open(): Promise<IDBDatabase> {
     const request = indexedDB.open(DATABASE, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const { objectStoreNames: names } = request.result;
-      for (const name of [VAULTS, PRODUCTS, OUTBOX]) {
+      for (const name of STORES) {
         if (!names.contains(name)) request.result.createObjectStore(name);
       }
     };
@@ -273,7 +465,7 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
       resolve(request.result);
     };
     request.onerror = () => {
-      reject(new Error('request failed'));
+      reject(namedError(request.error, 'request failed'));
     };
   });
 }

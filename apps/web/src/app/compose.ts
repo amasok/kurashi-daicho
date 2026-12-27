@@ -9,6 +9,7 @@ import { createIdentity, type Identity } from '../contexts/identity/index.ts';
 import { createLibrary, type Library } from '../contexts/library/index.ts';
 import { libraryApi, libraryError } from '../contexts/library/infrastructure/library-api.ts';
 import { libraryStore } from '../contexts/library/infrastructure/library-store.ts';
+import { createPhotos } from '../contexts/library/infrastructure/photos.ts';
 import { libraryTabs } from '../contexts/library/infrastructure/tabs.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
 import { followIdentity } from './follow-identity.ts';
@@ -35,6 +36,7 @@ export function startApp(): { identity: Identity; library: Library } {
   const library = createLibrary({
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
     store,
+    photos: createPhotos(),
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
     keepStorage,

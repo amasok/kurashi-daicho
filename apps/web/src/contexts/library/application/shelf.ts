@@ -1,6 +1,6 @@
 import type { NewerProduct, Product } from '@torisetsu/domain/library';
 import { copyMark, heldMark } from './held.ts';
-import type { HeldProduct, LibraryStore, Position, SealedRecord } from './ports.ts';
+import type { FileChange, HeldProduct, LibraryStore, Position, SealedRecord } from './ports.ts';
 import { type OpenedProduct, openRecord, type RecordVault } from './records.ts';
 
 /** 開いた中身。ないか、開けなければ null */
@@ -72,12 +72,17 @@ export async function openHeld(
  *
  * @param store 端末に置かないなら null
  * @param host.changed 変えた後に呼ぶ。端末に書いたなら `stored` は true
+ * @param host.filesChanged 送り終わったか、使わなくなったファイル
  */
 export function createShelf(
   vault: RecordVault,
   store: Pick<LibraryStore, 'load' | 'update'> | null,
   accountId: string,
-  host: { readonly changed: (stored: boolean) => void; readonly storageFailed: () => void },
+  host: {
+    readonly changed: (stored: boolean) => void;
+    readonly storageFailed: () => void;
+    readonly filesChanged: (files: FileChange) => void;
+  },
 ) {
   let device = store;
   let memory: { position: Position | null; products: ReadonlyMap<string, Shown> } = {
@@ -195,6 +200,7 @@ export function createShelf(
           const { position, products } = found;
           const next = await decide(from ? withAhead(found, ids) : found);
           if (!next) return 'done';
+          const files = fileChange(products, next);
           if (from) {
             const seen = markAll(products.values());
             try {
@@ -209,6 +215,7 @@ export function createShelf(
                   position: next.position ? next.position(position) : position,
                   put: put.map(({ id, copy, unread, pending }) => ({ id, copy, unread, pending })),
                   remove,
+                  files,
                 };
               });
               if (stale) continue;
@@ -220,12 +227,42 @@ export function createShelf(
             }
           }
           adopt(next);
+          host.filesChanged(files);
           host.changed(from !== null);
           return 'done';
         }
       }),
   };
 }
+
+/** 製品を書き換えると、送り終わるファイルと、どこからも指されなくなるファイル */
+function fileChange(
+  before: ReadonlyMap<string, Shown>,
+  { put = [], remove = [] }: Change,
+): FileChange {
+  const replaced = [...put.map(({ id }) => id), ...remove].flatMap((id) => before.get(id) ?? []);
+  const waiting = new Set(put.flatMap(({ pending }) => pending?.files.map(({ id }) => id) ?? []));
+  const used = new Set([...waiting, ...put.flatMap(filesOf)]);
+  // 開けないものがあれば、指しているかどうかが分からない
+  const unclear = put.some(({ copy, pending, contents }) => {
+    const { mine, next } = contents;
+    const hasCopy = copy !== null && copy.state.record !== null;
+    return (hasCopy && !contents.copy) || (pending && !mine) || (pending?.next && !next);
+  });
+  const unsent = replaced.flatMap(({ pending }) => pending?.files.map(({ id }) => id) ?? []);
+  return {
+    sent: unsent.filter((id) => used.has(id) && !waiting.has(id)),
+    dropped: unclear
+      ? []
+      : [...new Set([...unsent, ...replaced.flatMap(filesOf)])].filter((id) => !used.has(id)),
+  };
+}
+
+const filesOf = ({ contents: { copy, base, mine, next } }: Shown): string[] =>
+  [copy, base, mine, next].flatMap(
+    (opened) =>
+      opened?.product.documents.flatMap(({ files }) => files.map((file) => file.id)) ?? [],
+  );
 
 const markAll = (products: Iterable<HeldProduct>): string =>
   [...products].map(heldMark).sort().join('\n');

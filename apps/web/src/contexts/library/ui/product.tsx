@@ -4,6 +4,7 @@ import { warrantiesOf } from '../application/lists.ts';
 import { isDeleted, isDisposed, type ProductEntry } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, MovedNotice, TakeBack } from './disposal.tsx';
+import { Documents, LargePicture } from './documents.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   calledName,
@@ -15,7 +16,6 @@ import {
 } from './messages.ts';
 import { DELETED_PATH, DISPOSED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
-import { ProductPicture } from './pictures.tsx';
 import { WaitingNote } from './waiting.tsx';
 
 const LOCKED = {
@@ -68,9 +68,7 @@ export function ProductScreen({
           編集
         </button>
       </BackBar>
-      <div className="product-picture">
-        <ProductPicture name={product.name} width={176} />
-      </div>
+      <LargePicture library={library} entry={entry} delivery={delivery} />
       <main className="column screen product">
         <div className="product-title">
           <div>
@@ -126,6 +124,13 @@ export function ProductScreen({
             </div>
           )}
         </dl>
+        <Documents
+          state={state}
+          navigation={navigation}
+          entry={entry}
+          disabled={!canEdit}
+          asking={!disposed}
+        />
         {note !== undefined && (
           <section className="section">
             <h2>{ITEM_NAMES.note}</h2>

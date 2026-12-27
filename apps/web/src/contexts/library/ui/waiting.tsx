@@ -1,12 +1,21 @@
 import type { Library } from '../application/library.ts';
+import type { LibraryErrorCode, RefusedCode } from '../application/ports.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { ExportUnsent } from './export.tsx';
+import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { type Delivery, problemText, productTitle, refusalText, waitingText } from './messages.ts';
+import {
+  type Delivery,
+  problemText,
+  productTitle,
+  progressText,
+  refusalText,
+  waitingText,
+} from './messages.ts';
 import { DELETED_PATH, type Navigation, overlapPath, productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
-import { Icon, ProductPicture } from './pictures.tsx';
+import { Icon } from './pictures.tsx';
 
 /** 行に出す、まだ送っていない印 */
 export function WaitingMark({
@@ -79,6 +88,17 @@ export function WaitingNote({
           {step === 'gone' ? '登録し直す' : 'もう一度送る'}
         </button>
       )}
+      {step === 'refused' && FILE_REASONS.includes(waiting.reason) && (
+        <Confirm
+          label="写真なしで送る"
+          name={`${productTitle(product)} を写真なしで送る`}
+          question="まだ送っていない写真を捨てて、ほかの変更だけを送りますか。写真は元に戻せません。"
+          answer="捨てて送る"
+          disabled={busy}
+          problemText={problemText}
+          action={() => act(library.sendWithoutFiles(id, seen))}
+        />
+      )}
       <Confirm
         label="変更を捨てる"
         name={`${productTitle(product)} の変更を捨てる`}
@@ -91,6 +111,11 @@ export function WaitingNote({
     </div>
   );
 }
+
+/** 写真だけが理由で、送れないもの */
+const FILE_REASONS: readonly RefusedCode[] = ['file-storage-full', 'file-lost'];
+/** 写真だけを、しばらく送れない理由 */
+const PHOTO_WAITS: readonly (LibraryErrorCode | null)[] = ['uploads-paused', 'file-daily-limit'];
 
 const DELIVERIES: Record<Delivery, string> = {
   now: 'つながっているので、送れるものは順に送ります。',
@@ -122,6 +147,9 @@ export function UnsentScreen({
         <p role="status" className="text">
           {state.unsent === 0 ? 'すべて送りました。' : DELIVERIES[delivery]}
         </p>
+        {delivery === 'now' && state.sendProblem && PHOTO_WAITS.includes(state.sendProblem) && (
+          <p className="note">{problemText(state.sendProblem)}</p>
+        )}
         {unreadable > 0 && (
           <p className="note">
             {unreadable} 件は、この画面では読めません。アプリを新しくすると、読めることがあります。
@@ -131,11 +159,18 @@ export function UnsentScreen({
           {waiting.map((entry) => (
             <li key={entry.id}>
               <Link to={pathOf(entry)}>
-                <ProductPicture name={entry.product.name} width={58} />
+                <ProductImage product={entry.product} width={58} />
                 <span className="item-text">
                   <strong>{productTitle(entry.product)}</strong>
                   {isDeleted(entry) && <span>消した製品</span>}
-                  <WaitingMark waiting={entry.waiting} delivery={delivery} />
+                  {state.progress?.id === entry.id ? (
+                    <span className="waiting">{progressText(state.progress)}</span>
+                  ) : (
+                    <WaitingMark waiting={entry.waiting} delivery={delivery} />
+                  )}
+                  {entry.unsentFiles.length > 0 && (
+                    <span>まだ送っていない写真 {entry.unsentFiles.length} 枚</span>
+                  )}
                 </span>
                 <Icon name="forward" size={20} />
               </Link>

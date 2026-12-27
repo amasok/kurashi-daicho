@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { groupByPurchase, type ListItem } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
 import { isDisposed, type LibraryState } from '../application/state.ts';
+import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   calledName,
@@ -281,7 +282,7 @@ function Items({
       {items.map(({ entry, entry: { id, product, waiting }, warranty }) => (
         <li key={id}>
           <Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
-            <ProductPicture name={product.name} width={58} />
+            <ProductImage product={product} width={58} />
             <span className="item-text">
               <strong>{productTitle(product)}</strong>
               <span>
@@ -314,7 +315,7 @@ function Items({
 export function Soon({ item: { entry, warranty } }: { item: ListItem }) {
   return (
     <>
-      <ProductPicture name={entry.product.name} width={76} />
+      <ProductImage product={entry.product} width={76} />
       <span className="item-text">
         <strong>
           {calledName(entry.product)}の保証が

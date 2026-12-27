@@ -1,6 +1,8 @@
 import {
   type CalendarDate,
   type Conflict,
+  filesInUse,
+  MAX_FILES,
   type MergeResult,
   mergeProducts,
   type NewerProduct,
@@ -8,7 +10,7 @@ import {
   sameContent,
   type Side,
 } from '@torisetsu/domain/library';
-import type { Copy, Pending, RefusedCode } from './ports.ts';
+import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
 import { editable, latestOf, opened, type Shown } from './shelf.ts';
 
@@ -128,12 +130,27 @@ export async function rewrite(
   vault: RecordVault,
   shown: Shown,
   product: Product | NewerProduct,
-  { review = false }: { review?: boolean } = {},
+  { review = false, files = [] }: { review?: boolean; files?: readonly UnsentFile[] } = {},
 ): Promise<Shown> {
   const base = review ? null : baseOf(shown.copy);
   const version = (base?.version ?? 0) + 1;
-  return waiting(vault, shown, base, version, product, review);
+  return waiting(vault, shown, base, version, product, { review, files });
 }
+
+/** まだ送っていないファイルのうち、これから送る記録が指しているもの */
+function unsentFiles(
+  files: readonly UnsentFile[],
+  products: readonly (Product | NewerProduct | null)[],
+): readonly UnsentFile[] {
+  const used = new Set(products.flatMap((product) => (product ? fileIdsOf(product) : [])));
+  return [...new Map(files.map((file) => [file.id, file])).values()].filter(({ id }) =>
+    used.has(id),
+  );
+}
+
+/** 消した書類のファイルも入れる。戻せるように */
+export const fileIdsOf = ({ documents }: Pick<Product, 'documents'>): string[] =>
+  documents.flatMap(({ files }) => files.map(({ id }) => id));
 
 async function waiting(
   vault: RecordVault,
@@ -141,10 +158,14 @@ async function waiting(
   base: Pending['base'],
   version: number,
   product: Product | NewerProduct,
-  review: boolean,
+  { review, files = [] }: { review: boolean; files?: readonly UnsentFile[] },
 ): Promise<Shown> {
   const sealed = await sealRecord(vault, shown.id, version, product);
-  const refused = isTooLarge(product, sealed.record.length) ? 'too-large' : null;
+  const refused = isTooLarge(product, sealed.record.length)
+    ? 'too-large'
+    : hasTooManyFiles(product)
+      ? 'too-many-files'
+      : null;
   const { contents } = shown;
   const sameBase = shown.pending?.base === base;
   return {
@@ -157,6 +178,7 @@ async function waiting(
       next: null,
       review,
       refused,
+      files: unsentFiles([...(shown.pending?.files ?? []), ...files], [product]),
     },
     contents: {
       ...contents,
@@ -171,22 +193,41 @@ async function waiting(
 const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>
   deletedAt === undefined && bytes > MAX_RECORD_BYTES;
 
+const hasTooManyFiles = (product: Product | NewerProduct): boolean =>
+  product.deletedAt === undefined && filesInUse(product as Product).length > MAX_FILES;
+
 /**
  * 保存した内容を、送信待ちに入れる。送り始めた後なら「次」に置く
  * @param product いま端末にある記録に、まとめ終わったもの
+ * @param files 一緒に足した、まだ送っていないファイル
  */
-export async function enqueue(vault: RecordVault, shown: Shown, product: Product): Promise<Shown> {
+export async function enqueue(
+  vault: RecordVault,
+  shown: Shown,
+  product: Product,
+  files: readonly UnsentFile[] = [],
+): Promise<Shown> {
   const { pending, copy } = shown;
   if (!pending) {
     const current = editable(shown.contents.copy);
     // 何も変わっていなければ、送らない
-    return current && sameContent(current, product) ? shown : rewrite(vault, shown, product);
+    return current && sameContent(current, product)
+      ? shown
+      : rewrite(vault, shown, product, { files });
   }
   if (pending.started) {
     const next = await sealRecord(vault, shown.id, pending.mine.version + 1, product);
     return {
       ...shown,
-      pending: { ...pending, revision: crypto.randomUUID(), next },
+      pending: {
+        ...pending,
+        revision: crypto.randomUUID(),
+        next,
+        files: unsentFiles(
+          [...pending.files, ...files],
+          [shown.contents.mine?.product ?? null, product],
+        ),
+      },
       contents: { ...shown.contents, next: opened(product) },
     };
   }
@@ -196,13 +237,20 @@ export async function enqueue(vault: RecordVault, shown: Shown, product: Product
     copy?.generation === base?.generation && copy?.state.version === base?.version && !review;
   // 元に戻しただけなら、送るものがない
   if (before && unmoved && sameContent(before, product)) return withoutPending(shown);
-  return waiting(vault, shown, base, mine.version, product, review);
+  return waiting(vault, shown, base, mine.version, product, { review, files });
 }
 
-export const isTooLargeToSave = ({ pending }: Shown, product: Product): boolean =>
-  pending?.next
+/** 端末に置く前に断る理由。直せば保存できる */
+export function saveProblem(
+  { pending }: Shown,
+  product: Product,
+): 'too-large' | 'too-many-files' | null {
+  if (hasTooManyFiles(product)) return 'too-many-files';
+  const isLarge = pending?.next
     ? isTooLarge(product, pending.next.record.length)
     : pending?.refused === 'too-large';
+  return isLarge ? 'too-large' : null;
+}
 
 export const withoutPending = (shown: Shown): Shown => ({
   ...shown,
@@ -238,7 +286,7 @@ export async function unstart(
     before && before.deletedAt === undefined && deletedAt !== undefined
       ? withDeletion(before, deletedAt)
       : latest.product;
-  return waiting(vault, shown, base, mine.version, product, pending.review || review);
+  return waiting(vault, shown, base, mine.version, product, { review: pending.review || review });
 }
 
 /** 送ったものが書けた。「次」があれば、書けた版を元にして、送信待ちに進める */
@@ -246,6 +294,8 @@ export function advancePending(shown: Shown, generation: number): Shown {
   const { pending, contents } = shown;
   if (!pending?.next) return withoutPending(shown);
   const { version, keyVersion, record } = pending.mine;
+  const mine = editable(contents.mine);
+  const sent = new Set(mine ? filesInUse(mine).map(({ id }) => id) : []);
   return {
     ...shown,
     pending: {
@@ -256,6 +306,10 @@ export function advancePending(shown: Shown, generation: number): Shown {
       next: null,
       review: false,
       refused: null,
+      files: unsentFiles(
+        pending.files.filter(({ id }) => !sent.has(id)),
+        [contents.next?.product ?? null],
+      ),
     },
     contents: { ...contents, base: contents.mine, mine: contents.next, next: null },
   };

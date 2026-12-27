@@ -7,6 +7,25 @@ const ICONS = {
   back: <path d="M15 5l-7 7 7 7" />,
   forward: <path d="M9 5l7 7-7 7" />,
   add: <path d="M12 5v14M5 12h14" />,
+  camera: (
+    <>
+      <path d="M4 8h4l2-3h4l2 3h4v11H4z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  document: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
+  image: (
+    <>
+      <path d="M4 5h16v14H4z" />
+      <path d="M4 16l5-5 4 4 3-3 4 4" />
+      <circle cx="15" cy="9" r="1" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="6" />

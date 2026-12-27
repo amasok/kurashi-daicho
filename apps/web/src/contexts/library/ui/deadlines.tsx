@@ -2,11 +2,12 @@ import type { CalendarDate } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 import { type Deadline, listDeadlines } from '../application/lists.ts';
 import type { ProductEntry } from '../application/state.ts';
+import { ProductImage } from './jpeg.tsx';
 import { Soon } from './list.tsx';
 import { dateText, productTitle, WARRANTY_NAMES } from './messages.ts';
 import { type Navigation, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
-import { Icon, ProductPicture } from './pictures.tsx';
+import { Icon } from './pictures.tsx';
 
 /** 保証の期限の一覧 */
 export function DeadlinesScreen({
@@ -63,7 +64,7 @@ function Section({
         {deadlines.map(({ entry, id, type, state }) => (
           <li key={`${entry.id} ${id}`}>
             <Link to={productPath(entry.id)}>
-              <ProductPicture name={entry.product.name} width={58} />
+              <ProductImage product={entry.product} width={58} />
               <span className="item-text">
                 <strong>{productTitle(entry.product)}</strong>
                 <span>

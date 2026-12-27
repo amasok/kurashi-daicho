@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
+import { DELETED_LIFETIME, type ProductDocument } from '@torisetsu/domain/library';
 import { purgedAt } from '../application/library.ts';
-import { listDeleted } from '../application/lists.ts';
+import { type DeletedDocument, listDeleted, listDeletedDocuments } from '../application/lists.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
+import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, problemText, productTitle } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
-import { ProductPicture } from './pictures.tsx';
+import { Icon } from './pictures.tsx';
 import { WaitingMark, WaitingNote } from './waiting.tsx';
 
 /** 消したもの。30 日の間は戻せる */
 export function DeletedScreen({ library, state, navigation, writable, delivery }: ScreenProps) {
   const entries = listDeleted(state.entries);
+  // 消したばかりのものを、時計のずれで隠さない
+  const [openedAt] = useState(Date.now);
+  const documents = listDeletedDocuments(state.entries, openedAt);
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
   const result = useRef<HTMLParagraphElement>(null);
@@ -19,16 +24,12 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
     // 押したボタンは、行ごと消える
     if (notice !== null) result.current?.focus();
   }, [notice]);
-  const act = async (
-    { product }: ProductEntry,
-    done: string,
-    action: Promise<WriteProblem | null>,
-  ) => {
+  const act = async (name: string, done: string, action: Promise<WriteProblem | null>) => {
     setNotice(null);
     const problem = await action;
-    if (problem === null) setNotice(`「${calledName(product)}」を${done}。`);
+    if (problem === null) setNotice(`「${name}」を${done}。`);
     if (problem === 'changed') {
-      setNotice(`「${calledName(product)}」は、ほかで変わっていました。何も変えていません。`);
+      setNotice(`「${name}」は、ほかで変わっていました。何も変えていません。`);
     }
     return problem === 'changed' ? null : problem;
   };
@@ -51,7 +52,9 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
             </p>
           )}
         </div>
-        {entries.length === 0 && state.complete && <p className="note">いまは何もありません。</p>}
+        {entries.length + documents.length === 0 && state.complete && (
+          <p className="note">いまは何もありません。</p>
+        )}
         <ul className="items deleted">
           {entries.map((entry) => (
             // 確かめている間にほかの端末で変わったら、はじめからやり直してもらう
@@ -64,19 +67,99 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               writable={writable}
               restore={() =>
                 act(
-                  entry,
+                  calledName(entry.product),
                   entry.product.disposedOn ? '「手放したもの」に戻しました' : '戻しました',
                   library.restore(entry),
                 )
               }
-              purge={() => act(entry, '完全に消しました', library.purge(entry))}
+              purge={() => act(calledName(entry.product), '完全に消しました', library.purge(entry))}
             />
           ))}
         </ul>
+        {documents.length > 0 && (
+          <section className="section">
+            <h2>書類</h2>
+            <ul className="items deleted">
+              {documents.map(({ entry, document }) => {
+                const title = `${calledName(entry.product)}の${document.name}`;
+                return (
+                  <DeletedDocumentItem
+                    key={`${document.id} ${String(document.deletedAt)}`}
+                    deleted={{ entry, document }}
+                    title={title}
+                    writable={writable}
+                    online={delivery === 'now'}
+                    restore={() =>
+                      act(title, '戻しました', library.restoreDocument(entry.id, document.id))
+                    }
+                    purge={() =>
+                      act(title, '完全に消しました', library.purgeDocument(entry.id, document.id))
+                    }
+                  />
+                );
+              })}
+            </ul>
+          </section>
+        )}
       </main>
     </>
   );
 }
+
+function DeletedDocumentItem({
+  deleted: { entry, document },
+  title,
+  writable,
+  online,
+  restore,
+  purge,
+}: {
+  deleted: DeletedDocument;
+  title: string;
+  writable: boolean;
+  online: boolean;
+  restore: () => Promise<WriteProblem | null>;
+  purge: () => Promise<WriteProblem | null>;
+}) {
+  const [busy, problem, run] = useAction();
+  const undecided = entry.waiting !== null && entry.waiting.step !== 'send';
+  const disabled = !writable || busy || entry.locked !== null || undecided;
+  return (
+    <li>
+      <div className="deleted-item">
+        <Icon name="document" />
+        <span className="item-text">
+          <strong>{title}</strong>
+          <span>{untilText(document)}</span>
+        </span>
+        <button
+          type="button"
+          className="button button-small"
+          aria-label={`${title} を戻す`}
+          aria-disabled={disabled}
+          onClick={() => {
+            if (!disabled) run(restore);
+          }}
+        >
+          戻す
+        </button>
+      </div>
+      <ProblemText problem={problem} />
+      <Confirm
+        label="完全に消す"
+        name={`${title} を完全に消す`}
+        question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
+        answer="完全に消す"
+        disabled={disabled || !online}
+        problemText={problemText}
+        action={purge}
+      />
+    </li>
+  );
+}
+
+const untilText = ({ deletedAt = 0 }: ProductDocument): string =>
+  `${new Date(deletedAt + DELETED_LIFETIME).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます`;
 
 function DeletedItem({
   library,
@@ -99,7 +182,7 @@ function DeletedItem({
   return (
     <li>
       <div className="deleted-item">
-        <ProductPicture name={entry.product.name} width={58} />
+        <ProductImage product={entry.product} width={58} />
         <span className="item-text">
           <strong>{title}</strong>
           {until !== null && (

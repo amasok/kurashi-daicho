@@ -399,6 +399,13 @@ it('控えだけが書けなくても、送り終えた分を端末から消し�
     keepOrder: (accountId, order) => real.keepOrder(accountId, order),
     unsent: () => real.unsent(),
     discard: (accountId, revisions) => real.discard(accountId, revisions),
+    keepChunk: (...chunk) => real.keepChunk(...chunk),
+    chunk: (place, id, index) => real.chunk(place, id, index),
+    touchFile: (place, id, openedAt) => real.touchFile(place, id, openedAt),
+    dropFiles: (place, ids) => real.dropFiles(place, ids),
+    trimFiles: (limit) => real.trimFiles(limit),
+    sweepFiles: (accountId, before) => real.sweepFiles(accountId, before),
+    makeRoom: (bytes) => real.makeRoom(bytes),
     update: (accountId, vaultId, ids, change) =>
       real.update(accountId, vaultId, ids, (stored) => {
         const next = change(stored);

@@ -62,7 +62,9 @@ export function SignOut({
         <button type="submit" className="button" aria-disabled={state.busy}>
           ログアウト
         </button>
-        <p className="aside centered">ログアウトすると、この端末の鍵と製品の控えを消します。</p>
+        <p className="aside centered">
+          ログアウトすると、この端末の鍵と、製品と書類の控えを消します。
+        </p>
       </form>
     );
   }

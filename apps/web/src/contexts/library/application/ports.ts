@@ -1,4 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
+import type { PhotoPort } from './photo.ts';
 
 export type LibraryErrorCode =
   /** 届かなかったか、応答が返らなかった。サーバーで済んでいるかは分からない */
@@ -18,6 +19,22 @@ export type LibraryErrorCode =
   | 'generation-changed'
   | 'too-many-products'
   | 'storage-full'
+  /** ファイルの量か数が、上限に達した */
+  | 'file-storage-full'
+  /** アプリ全体で、1 日にファイルを読み書きできる回数に達した。UTC の次の日まで断られる */
+  | 'file-daily-limit'
+  /** 運営者が、新しいファイルを止めている */
+  | 'uploads-paused'
+  /** ファイルがサーバーにない */
+  | 'file-missing'
+  /** ファイルの ID が、もう使われている */
+  | 'file-id-taken'
+  /** 製品に付いているファイルは、直接は消せない */
+  | 'file-in-use'
+  /** 記録が指すファイルが、サーバーにもうない (`fileIds`) */
+  | 'files-missing'
+  /** 記録が指すファイルに、まだ届いていない断片がある (`fileIds`) */
+  | 'files-incomplete'
   /** 送った形を、サーバーが受け付けない。同じものを送り直しても変わらない */
   | 'rejected'
   | 'trouble';
@@ -25,11 +42,14 @@ export type LibraryErrorCode =
 /** 種類だけを持つ。送った値や、応答の中身は入れない */
 export class LibraryError extends Error {
   readonly code: LibraryErrorCode;
+  /** 書けなかった理由になったファイル */
+  readonly fileIds: readonly string[];
 
-  constructor(code: LibraryErrorCode) {
+  constructor(code: LibraryErrorCode, fileIds: readonly string[] = []) {
     super(code);
     this.name = 'LibraryError';
     this.code = code;
+    this.fileIds = fileIds;
   }
 }
 
@@ -81,6 +101,34 @@ export interface LibraryApi {
     vaultId: string,
     product: { readonly id: string; readonly generation: number; readonly version: number },
   ): Promise<void>;
+  /** 容量の枠を取る。同じものを何度送ってもよい */
+  registerFile(vaultId: string, file: UnsentFile): Promise<void>;
+  /** @returns 届いた断片の番号 */
+  arrivedChunks(fileId: string): Promise<readonly number[]>;
+  putChunk(fileId: string, index: number, chunk: Bytes): Promise<void>;
+  /** @param bytes 暗号文の大きさ。違えば失敗にする */
+  chunk(fileId: string, index: number, bytes: number): Promise<Bytes>;
+  /** 送るのをやめるか、外した書類をすぐに完全に消す */
+  removeFile(fileId: string): Promise<void>;
+  usage(): Promise<Usage>;
+}
+
+/** 本人が使っている量と上限 */
+export interface Usage {
+  /** 書類。送っている途中のものと、消し終わっていないものも入る */
+  readonly files: {
+    readonly usedBytes: number;
+    readonly limitBytes: number;
+    readonly count: number;
+    readonly limitCount: number;
+  };
+}
+
+/** まだサーバーに届いたことを確かめていない、暗号化したファイル */
+export interface UnsentFile {
+  readonly id: string;
+  /** 暗号文の大きさの合計 */
+  readonly bytes: number;
 }
 
 /** 受け取った版と、それを返したサーバーの世代。版の番号は、同じ世代の中でだけ比べられる */
@@ -113,9 +161,19 @@ export interface Pending {
   readonly review: boolean;
   /** 送り直しても変わらない理由で断られた。人が見るまで脇に置く */
   readonly refused: RefusedCode | null;
+  /** 記録より先に送るファイル。暗号文は、断片にして端末に置いてある */
+  readonly files: readonly UnsentFile[];
 }
 
-export type RefusedCode = 'too-many-products' | 'storage-full' | 'rejected' | 'too-large';
+export type RefusedCode =
+  | 'too-many-products'
+  | 'storage-full'
+  | 'rejected'
+  | 'too-large'
+  | 'too-many-files'
+  | 'file-storage-full'
+  /** 送るはずのファイルが、端末に残っていない */
+  | 'file-lost';
 
 /** 端末に置く、1 つの製品 */
 export interface HeldProduct {
@@ -147,6 +205,15 @@ export interface StoredChange {
   readonly put: readonly HeldProduct[];
   /** 控えをなくすもの。送信待ちは、`put` で null にしたときだけ消す */
   readonly remove: readonly string[];
+  readonly files: FileChange;
+}
+
+/** 製品を書き換えると一緒に変わる、端末に置いたファイル */
+export interface FileChange {
+  /** 送り終わった。これからは、開いたファイルと同じに、古くなれば消してよい */
+  readonly sent: readonly string[];
+  /** もうどの記録からも指されていない */
+  readonly dropped: readonly string[];
 }
 
 /**
@@ -196,13 +263,45 @@ export interface LibraryStore {
   keepOrder(accountId: string, order: ListOrder): Promise<void>;
   /** すべてのアカウントの送信待ち */
   unsent(): Promise<readonly Unsent[]>;
-  /** 本人が捨てると決めた送信待ちを消す。見せた後に書き換わったものは残す */
+  /** 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に書き換わったものは残す */
   discard(accountId: string, revisions: readonly string[]): Promise<void>;
+  /**
+   * 暗号化した断片を 1 つ置く
+   * @param openedAt サーバーにあるものの控えなら、開いた日時。null は、これから送るもので、勝手に消さない
+   * @returns 置き場所がなければ false
+   */
+  keepChunk(
+    place: VaultPlace,
+    file: { readonly id: string; readonly openedAt: number | null; readonly now: number },
+    index: number,
+    chunk: Bytes,
+  ): Promise<boolean>;
+  /** @returns 置いていなければ null */
+  chunk(place: VaultPlace, fileId: string, index: number): Promise<Bytes | null>;
+  /** 控えを開いた。古く開いた順に消すときの、日時を新しくする */
+  touchFile(place: VaultPlace, fileId: string, openedAt: number): Promise<void>;
+  dropFiles(place: VaultPlace, fileIds: readonly string[]): Promise<void>;
+  /** 開いた書類の控えを、合計が `limit` バイトに収まるまで、古く開いた順に消す。これから送るものは消さない */
+  trimFiles(limit: number): Promise<void>;
+  /** `before` より前に作りかけて、送信待ちに入らなかったファイルを消す */
+  sweepFiles(accountId: string, before: number): Promise<void>;
+  /**
+   * 空きを確かめる。足りなければ、開いた書類の控えを古い順に消す
+   * @returns 足りると分かったか、確かめられなければ true
+   */
+  makeRoom(bytes: number): Promise<boolean>;
+}
+
+/** 端末の中の、1 つの保管庫の置き場所 */
+export interface VaultPlace {
+  readonly accountId: string;
+  readonly vaultId: string;
 }
 
 export interface LibraryPorts {
   readonly api: LibraryApi;
   readonly store: LibraryStore;
+  readonly photos: PhotoPort;
   /**
    * この端末に鍵を置いているアカウント。渡した先が終わるまで、変わらない。
    * null は、だれが戻ってくるかが分からないので、控えを消してはいけない

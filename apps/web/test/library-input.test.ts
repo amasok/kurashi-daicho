@@ -168,6 +168,7 @@ const entry = (name: string, part: object = {}, deletedAt: number | null = null)
   generation: 1,
   locked: null,
   waiting: null,
+  unsentFiles: [],
   deletedAt,
   product: { format: 1, name, warranties: [], documents: [], editedAt: 1, ...part },
 });

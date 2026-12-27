@@ -1,9 +1,13 @@
 import {
+  fileRefusalResponseSchema,
+  fileStatusResponseSchema,
   listProductsResponseSchema,
   type ProductState as SentProductState,
   type PurgeProductRequest,
   type PutProductRequest,
   putProductResponseSchema,
+  type RegisterFileRequest,
+  usageResponseSchema,
 } from '@torisetsu/contract/library';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
@@ -31,16 +35,47 @@ const CODES: Partial<
   payload_too_large: 'rejected',
   unsupported_media_type: 'rejected',
   vault_key_changed: 'rejected',
+  file_storage_full: 'file-storage-full',
+  file_id_taken: 'file-id-taken',
+  file_in_use: 'file-in-use',
+  uploads_paused: 'uploads-paused',
 };
 
+const FILE_REFUSALS = {
+  files_missing: 'files-missing',
+  files_incomplete: 'files-incomplete',
+} as const;
+
 /** 失敗の理由を、LibraryError にする */
-export const libraryError = (failure: keyof typeof CODES): LibraryError =>
-  new LibraryError(CODES[failure] ?? 'trouble');
+export function libraryError(failure: keyof typeof CODES, body?: unknown): LibraryError {
+  const refusal = fileRefusalResponseSchema.safeParse(body).data;
+  return refusal
+    ? new LibraryError(FILE_REFUSALS[refusal.error], refusal.fileIds)
+    : new LibraryError(CODES[failure] ?? 'trouble');
+}
+
+/** 製品と同じ応答でも、ファイルでは意味が違うもの */
+const FILE_MEANINGS: Partial<Record<LibraryErrorCode, LibraryErrorCode>> = {
+  closed: 'file-missing',
+  'daily-limit': 'file-daily-limit',
+};
+
+async function aboutFile<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    const meaning = error instanceof LibraryError && FILE_MEANINGS[error.code];
+    throw meaning ? new LibraryError(meaning) : error;
+  }
+}
 
 interface Http {
   readonly get: (path: string) => Promise<unknown>;
   readonly post: (path: string, body: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
+  readonly delete: (path: string) => Promise<unknown>;
+  readonly getBytes: (path: string, bytes: number) => Promise<Bytes>;
+  readonly putBytes: (path: string, body: Bytes) => Promise<unknown>;
 }
 
 interface Encoding {
@@ -73,9 +108,39 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
       const request: PurgeProductRequest = { generation, version };
       await http.post(`${productsOf(vaultId)}/${id}/purge`, request);
     },
+
+    async registerFile(vaultId, { id, bytes }) {
+      const request: RegisterFileRequest = { id, bytes };
+      await http.post(`/api/library/vaults/${vaultId}/files`, request);
+    },
+
+    async arrivedChunks(fileId) {
+      const body = await aboutFile(http.get(fileOf(fileId)));
+      const status = fileStatusResponseSchema.safeParse(body).data;
+      if (!status) throw libraryError('unexpected_response');
+      return status.arrived;
+    },
+
+    async putChunk(fileId, index, chunk) {
+      await aboutFile(http.putBytes(chunkOf(fileId, index), chunk));
+    },
+
+    chunk: (fileId, index, bytes) => aboutFile(http.getBytes(chunkOf(fileId, index), bytes)),
+
+    async removeFile(fileId) {
+      await aboutFile(http.delete(fileOf(fileId)));
+    },
+
+    async usage() {
+      const usage = usageResponseSchema.safeParse(await http.get('/api/library/usage')).data;
+      if (!usage) throw libraryError('unexpected_response');
+      return { files: usage.files };
+    },
   };
 }
 
+const fileOf = (fileId: string) => `/api/library/files/${fileId}`;
+const chunkOf = (fileId: string, index: number) => `${fileOf(fileId)}/chunks/${String(index)}`;
 const productsOf = (vaultId: string) => `/api/library/vaults/${vaultId}/products`;
 
 function toState(product: SentProductState, decode: Encoding['decode']): ProductState {

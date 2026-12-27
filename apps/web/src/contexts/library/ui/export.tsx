@@ -38,6 +38,8 @@ export function ExportUnsent({
                     `${String(result.count)} 件を書き出しました。ファイルを保存できたことを確かめてください。`,
                   result.missing > 0 &&
                     `${String(result.missing)} 件は読めないので、入っていません。`,
+                  result.photos > 0 &&
+                    `まだ送っていない写真 ${String(result.photos)} 枚は、入っていません。写真を残すには、つながっているときに送ってください。`,
                 ]
                   .filter(Boolean)
                   .join('')}

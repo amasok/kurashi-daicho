@@ -24,6 +24,8 @@ export interface ProductsFile {
   readonly count: number;
   /** 開けずに、入れられなかった数 */
   readonly missing: number;
+  /** 入れられなかった写真の数。送るか、捨てるかしかない */
+  readonly photos: number;
   /** 入れた送信待ち。この分だけは、端末から消しても残る */
   readonly revisions: readonly string[];
 }
@@ -33,21 +35,29 @@ export function exportProducts(
     readonly id: string;
     readonly revision: string;
     readonly product: Product | NewerProduct | null;
+    /** まだ送っていないファイルの数 */
+    readonly files: number;
   }[],
   exportedAt: number,
 ): ProductsFile {
   const products = found.flatMap(({ id, product }) => (product ? [{ id, ...product }] : []));
   const missing = found.length - products.length;
+  const photos = found.reduce((total, { files }) => total + files, 0);
   const contents = {
     app: 'torisetsu',
     exportedAt: new Date(exportedAt).toISOString(),
     products,
     missing,
+    photos,
   };
   return {
     json: JSON.stringify(contents, null, 2),
     count: products.length,
     missing,
-    revisions: found.flatMap(({ revision, product }) => (product ? [revision] : [])),
+    photos,
+    // 写真が入っていないものは、端末から消すと失われる
+    revisions: found.flatMap(({ revision, product, files }) =>
+      product && files === 0 ? [revision] : [],
+    ),
   };
 }

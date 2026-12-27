@@ -2,6 +2,7 @@ import type { Conflict, Side } from '@torisetsu/domain/library';
 import { useId, useState } from 'react';
 import type { Chosen } from '../application/editor.ts';
 import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
+import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, CONFLICT_NAMES, dateTimeText, problemTextFor, sideText } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -135,6 +136,9 @@ export function OverlapPicker({
                       setSide(option);
                     }}
                   />
+                  {conflict.item === 'picture' && (
+                    <ProductImage product={option === 'mine' ? mine : theirs} width={76} />
+                  )}
                   <span>
                     <strong className={conflict.item === 'note' ? 'written' : undefined}>
                       {sideText(conflict, option)}

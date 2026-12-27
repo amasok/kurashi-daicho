@@ -1227,6 +1227,265 @@ footer.version {
   outline: 3px solid var(--ink);
 }
 
+/* 書類と写真 */
+
+.photo {
+  flex: none;
+  display: flex;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.large-photo {
+  max-width: 100%;
+  height: 220px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.dashed {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 2px dashed var(--ink);
+  border-radius: 8px;
+}
+
+.section a.button {
+  text-decoration: none;
+}
+
+.section a.button:not(.button-main) {
+  color: inherit;
+}
+
+.photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.photos li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.photos figure {
+  margin: 0;
+}
+
+.photos img {
+  display: block;
+  width: 100%;
+  height: 200px;
+  object-fit: contain;
+  background: var(--wash);
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+}
+
+.photos-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.photos-single img {
+  height: 300px;
+}
+
+.photos figcaption {
+  padding-top: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.photos .button-small {
+  width: 100%;
+}
+
+.photo-form .orders button {
+  padding: 0 13px;
+}
+
+.photo-form .note strong {
+  display: block;
+}
+
+.photo-editor,
+.viewer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  padding: 22px;
+  background: var(--line);
+}
+
+.stage .note {
+  background: var(--paper);
+}
+
+.canvas {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.canvas img {
+  display: block;
+  max-width: 100%;
+  max-height: 52dvh;
+  outline: 2px solid var(--ink);
+  pointer-events: none;
+}
+
+.covers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cover-box {
+  position: absolute;
+  background: #000000;
+}
+
+/* 切り抜く外側を、暗くして見せる */
+.crop {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax rgb(29 47 138 / 55%);
+}
+
+.corner {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0 solid var(--alarm);
+  cursor: move;
+}
+
+.corner[data-corner^='top'] {
+  margin-top: -7px;
+  border-top-width: 7px;
+}
+
+.corner[data-corner^='bottom'] {
+  margin-top: -19px;
+  border-bottom-width: 7px;
+}
+
+.corner[data-corner$='left'] {
+  margin-left: -7px;
+  border-left-width: 7px;
+}
+
+.corner[data-corner$='right'] {
+  margin-left: -19px;
+  border-right-width: 7px;
+}
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tools .button {
+  min-height: 48px;
+  padding: 4px;
+  font-size: 15px;
+}
+
+.tools [aria-pressed='true'] {
+  background: var(--marker);
+}
+
+.viewer .stage {
+  flex: 1;
+  padding: 18px;
+}
+
+.viewer .stage img {
+  max-width: 100%;
+  max-height: 72dvh;
+}
+
+/* 大きくして、中を動かして見る */
+.viewer .stage[data-large='true'] {
+  display: block;
+  max-height: 72dvh;
+  overflow: auto;
+}
+
+.viewer .stage[data-large='true'] img {
+  width: 250%;
+  max-width: none;
+  max-height: none;
+}
+
+.pager {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px max(8px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 2px solid var(--ink);
+}
+
+.pager button {
+  min-height: 48px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pager button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.viewer-actions {
+  padding: 8px 20px;
+}
+
+.bar-action[aria-pressed='true'] {
+  background: var(--marker);
+}
+
 /* 新しい版の知らせ */
 
 .update {
@@ -1290,7 +1549,7 @@ footer.version {
   }
 
   /* 入力の間は、下のタブを出さない */
-  .home:has(.product-form) .tabs {
+  .home:has(.product-form, .photo-form, .viewer) .tabs {
     display: none;
   }
 

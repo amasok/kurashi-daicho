@@ -1,5 +1,6 @@
 import type { Conflict, NewerProduct, Product } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, ListOrder, RefusedCode } from './ports.ts';
+import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
 export type Waiting =
@@ -48,6 +49,8 @@ export interface ProductEntry {
   readonly deletedAt: number | null;
   /** 送っていない変更がなければ null */
   readonly waiting: Waiting | null;
+  /** まだ送っていないファイルの ID */
+  readonly unsentFiles: readonly string[];
 }
 
 export interface LibraryState {
@@ -68,6 +71,12 @@ export interface LibraryState {
   readonly unread: number;
   /** まだ送っていない変更の数。開けないものも数える */
   readonly unsent: number;
+  /** いま送っている書類の、進み具合 */
+  readonly progress: Progress | null;
+  /** 最後に送ろうとしたときの失敗 */
+  readonly sendProblem: LibraryErrorCode | null;
+  /** サーバーにも端末にも残っていなくて、外した書類。本人が閉じるまで出す */
+  readonly lost: readonly LostDocument[];
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
   /** 一覧の並び */
@@ -84,6 +93,9 @@ export const CLOSED: LibraryState = {
   problem: null,
   unread: 0,
   unsent: 0,
+  progress: null,
+  sendProblem: null,
+  lost: [],
   kept: false,
   order: 'deadline',
   storageFailed: false,
@@ -103,6 +115,9 @@ export type WriteProblem =
   /** 直せないもの (ProductEntry の locked) */
   | 'locked'
   | 'too-large'
+  | 'too-many-files'
+  /** 開いた中身が、記録と違うか、受け付けない形式 */
+  | 'broken-file'
   /** 入力が、製品の決まりに合わない */
   | 'invalid';
 
