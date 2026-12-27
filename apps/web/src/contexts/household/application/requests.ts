@@ -12,23 +12,28 @@ import {
   openRequest,
   sealInvite,
   sealInviteSecret,
+  recordKeyFromVaultKey,
   sealNotes,
+  sealPreviousKey,
   sealRequest,
   wrapSecret,
 } from '@torisetsu/crypto';
 import { type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
-import type { HouseholdKeys } from '../../vault/index.ts';
-import { type OpenedKeys, type OwnKeys, wrapContext } from './keys.ts';
-import { openName, sealJoined, sealName } from './names.ts';
+import { type HouseholdKeys, newerSeen, type OpenedVault } from '../../vault/index.ts';
+import { nextVersion, type OpenedKeys, type OwnKeys, vaultOf, wrapContext } from './keys.ts';
+import { newEvent, openName, sealName } from './names.ts';
 import {
   type Approval,
   type FoundInvite,
   HouseholdError,
+  type NewEvent,
   type NewHousehold,
   type NewInvite,
   type NewRequest,
+  type Removal,
   type StoredHousehold,
   type StoredInvite,
+  UnverifiedMembers,
 } from './ports.ts';
 
 const FIRST = 1;
@@ -55,7 +60,7 @@ export async function newHousehold(
         members: [],
       }),
     };
-    return { request, keys: { id, vault, exchange, manager } };
+    return { request, keys: { id, vault, exchange, manager, members: [] } };
   } finally {
     vaultKey.fill(0);
   }
@@ -169,7 +174,12 @@ export async function newApproval(
   invite: StoredInvite,
   request: NonNullable<StoredInvite['request']>,
   { keys, vaultKey, notes }: OpenedKeys,
-): Promise<{ readonly name: string; readonly approval: Approval } | null> {
+): Promise<{
+  readonly name: string;
+  readonly approval: Approval;
+  /** 認めた後の、控えにあるメンバー */
+  readonly members: readonly string[];
+} | null> {
   const { id: vault, keyVersion } = found;
   const context = { vault, keyVersion: invite.keyVersion, invite: invite.id };
   const asked = await openAsked(context, invite, request, notesKey);
@@ -182,9 +192,8 @@ export async function newApproval(
   const known = [...managers, ...members].find(({ account }) => account === accountId);
   if (known && !sameBytes(known.publicKey, publicKey)) return null;
   const others = members.filter(({ account }) => account !== accountId);
-  const notesVersion = found.notes.version + 1;
+  const notesVersion = nextVersion(found, found.notes.version);
   const nameVersion = request.nameVersion + 1;
-  const eventId = crypto.randomUUID();
   // 形は合っていても、曲線の上にない公開鍵では作れない
   const memberKey = await memberKeyFor(exchange, publicKey).catch(() => null);
   if (!memberKey) return null;
@@ -206,9 +215,141 @@ export async function newApproval(
           { managers, members: [...others, { account: accountId, publicKey }] },
         ),
       },
-      event: { id: eventId, content: await sealJoined(keys.vault, eventId, name) },
+      event: await unkeyed(keys.vault, name),
     },
+    members: [...others.map(({ account }) => account), accountId],
   };
+}
+
+/**
+ * 人を外し、鍵を入れ替える要求と、できたら端末に置く鍵。新しい鍵を渡すのは、控えに公開鍵があり、
+ * いまの鍵で名札が開ける人だけ。サーバーが、前に外した人を混ぜられないようにするため
+ * @param keep 画面で見せて、残すと決めた人。自分は入れない
+ * @throws {UnverifiedMembers} `keep` に、新しい鍵を渡せない人がいる
+ */
+export async function newRemoval(
+  { accountId: ownId, exchange, notesKey, wrappingKey }: OwnKeys,
+  found: StoredHousehold,
+  { keys, vaultKey: before, notes }: OpenedKeys,
+  { keep, remove }: { readonly keep: readonly string[]; readonly remove: readonly string[] },
+): Promise<{ readonly request: Removal; readonly keys: HouseholdKeys }> {
+  const { id, keyVersion } = found;
+  const others = found.members.filter(({ accountId }) => accountId !== ownId);
+  const self = found.members.find(({ accountId }) => accountId === ownId);
+  const shown = [...keep, ...remove].sort();
+  // 見せた後に、入ったか抜けた人がいる
+  if (
+    !self ||
+    others
+      .map(({ accountId }) => accountId)
+      .sort()
+      .join() !== shown.join()
+  ) {
+    throw new HouseholdError('household-changed');
+  }
+  const people = await Promise.all(
+    others.map(async ({ accountId, name }) => ({
+      ...{ accountId, version: name.version },
+      contact: notes.members?.find(({ account, isInvited }) => account === accountId && !isInvited),
+      name:
+        name.keyVersion === keyVersion
+          ? await openName(keys.vault, 'household-member', accountId, name)
+          : null,
+    })),
+  );
+  const staying = people.filter(({ accountId }) => keep.includes(accountId));
+  const members = staying.flatMap(({ accountId, version, contact, name }) =>
+    contact && name !== null ? [{ accountId, version, contact, name }] : [],
+  );
+  if (members.length < staying.length) {
+    throw new UnverifiedMembers(
+      staying
+        .filter(({ contact, name }) => !contact || name === null)
+        .map(({ accountId }) => accountId),
+    );
+  }
+  const nextKeyVersion = nextVersion(found, keyVersion);
+  const vaultKey = generateVaultKey();
+  try {
+    const key = await importVaultKey(vaultKey);
+    const vault = { id, keyVersion: nextKeyVersion, key };
+    const context = (account: string) => wrapContext(account, vault);
+    const homeName = await openName(keys.vault, 'household', id, found.name);
+    const ownName = await openName(keys.vault, 'household-member', ownId, self.name);
+    const named = async (
+      type: Parameters<typeof sealName>[1],
+      of: string,
+      was: number,
+      name: string,
+    ) => {
+      const version = nextVersion(found, was);
+      return { version, content: await sealName(vault, type, of, version, name) };
+    };
+    // 開けない名前は、もう戻せない。入れ替えを止めずに、後で付け直してもらう
+    const name = await named('household', id, found.name.version, homeName ?? '共有');
+    const memberName = await named(
+      'household-member',
+      ownId,
+      self.name.version,
+      ownName ?? 'オーナー',
+    );
+    const notesVersion = nextVersion(found, found.notes.version);
+    const request: Removal = {
+      ...{ keyVersion, nextKeyVersion, name, memberName },
+      keyWrap: await wrapSecret(wrappingKey, context(ownId), vaultKey),
+      previousKey: await sealPreviousKey(
+        await recordKeyFromVaultKey(key),
+        { vault: id, keyVersion: nextKeyVersion, previousVersion: keyVersion },
+        before,
+      ),
+      notes: {
+        version: notesVersion,
+        content: await sealNotes(
+          notesKey,
+          { vault: id, account: ownId, version: notesVersion },
+          { managers: notes.managers, members: members.map(({ contact }) => contact) },
+        ),
+      },
+      members: await Promise.all(
+        members.map(async ({ accountId, version, contact, name: tag }) => ({
+          accountId,
+          keyWrap: await wrapSecret(
+            await memberKeyFor(exchange, contact.publicKey),
+            context(accountId),
+            vaultKey,
+          ),
+          memberName: await named('household-member', accountId, version, tag),
+        })),
+      ),
+      removed: await Promise.all(
+        people
+          .filter(({ accountId }) => remove.includes(accountId))
+          .map(async (person) => ({
+            accountId: person.accountId,
+            event: await unkeyed(vault, person.name ?? ''),
+          })),
+      ),
+    };
+    const seen = newerSeen(keys.seen, { name: name.version, notes: notesVersion });
+    const held = [...(keys.vault.previous ?? []), keys.vault, vault];
+    return {
+      request,
+      keys: {
+        ...keys,
+        vault: vaultOf(id, new Map(held.map((each) => [each.keyVersion, each.key])), vault),
+        ...(seen && { seen }),
+        members: [...keep],
+      },
+    };
+  } finally {
+    vaultKey.fill(0);
+  }
+}
+
+/** 鍵の版を、要求のほかのところで伝える知らせ */
+async function unkeyed(vault: OpenedVault, name: string): Promise<NewEvent> {
+  const { id, content } = await newEvent(vault, { name });
+  return { id, content };
 }
 
 async function openAsked(

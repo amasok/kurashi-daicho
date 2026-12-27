@@ -39,9 +39,26 @@ export function receive(
   }
   const received = { generation, state };
   const copy = held?.copy ?? null;
-  const usable = readable && (copy?.generation !== generation || follows(copy.state, state));
+  // 一度新しい鍵になった記録に、前の鍵のものは来ない。外した人が、前の鍵で作ったものかもしれない
+  const isNext =
+    copy?.generation !== generation || (follows(copy.state, state) && !hasOlderKey(held, state));
+  const usable = readable && isNext;
   const rest = { id: state.id, pending: held?.pending ?? null };
   return usable ? { ...rest, copy: received, unread: null } : { ...rest, copy, unread: received };
+}
+
+/** 手元の控えか、直し始めたときの版より、前の鍵で暗号化されている */
+export function hasOlderKey(held: HeldProduct | undefined, state: ProductState): boolean {
+  return state.record !== null && state.keyVersion < newestKeyOf(held);
+}
+
+/** 手元の、サーバーから受け取った版の、いちばん新しい鍵の版。なければ 0 */
+export function newestKeyOf(held: HeldProduct | undefined): number {
+  const copied = held?.copy?.state;
+  return Math.max(
+    copied && copied.record !== null ? copied.keyVersion : 0,
+    held?.pending?.base?.keyVersion ?? 0,
+  );
 }
 
 /** 自分が書けた版にする。変更の番号はまだ分からないので、次に受け取ったときに入る */

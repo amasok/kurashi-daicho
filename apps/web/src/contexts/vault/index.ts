@@ -1,8 +1,12 @@
 export {
+  endedVaults,
+  holdsVersion,
   type HouseholdKeys,
+  joinedVaults,
   mergeKeys,
   newerSeen,
   openableVaults,
+  withoutEnded,
 } from './application/household-keys.ts';
 export {
   createPersonalVault,

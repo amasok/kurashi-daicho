@@ -86,6 +86,7 @@ class Tab {
       close: () => undefined,
       sync: () => Promise.resolve(null),
       tidy: () => Promise.resolve(),
+      follow: () => undefined,
     } as unknown as Library;
     const agents = {
       open: () => undefined,
@@ -403,7 +404,10 @@ describe('API の形', () => {
       return Promise.resolve(null);
     };
     const none = () => Promise.resolve(null);
-    const api = householdApi({ get: none, post: record, put: record, delete: none }, ENCODING);
+    const api = householdApi(
+      { get: none, post: record, put: record, patch: record, delete: none },
+      ENCODING,
+    );
     return { api, bodies };
   };
 
@@ -453,7 +457,7 @@ describe('API の形', () => {
     async (body) => {
       const answer = () => Promise.resolve(body);
       const api = householdApi(
-        { get: answer, post: answer, put: answer, delete: answer },
+        { get: answer, post: answer, put: answer, patch: answer, delete: answer },
         ENCODING,
       );
       const trouble = householdError('unexpected_response').code;

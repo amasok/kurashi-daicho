@@ -247,3 +247,94 @@ export function removeMemberWrap(
       sql`${vaultKeyWraps.holderKind} = 'member' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion} AND ${when}`,
     );
 }
+
+interface KeyRotation {
+  readonly vaultId: SQL;
+  readonly ownerId: string;
+  readonly keyVersion: number;
+  readonly nextKeyVersion: number;
+  /** オーナーの AK から導いた鍵で包んだ、新しい鍵 */
+  readonly keyWrap: string;
+  /** 新しい鍵で暗号化した、いまの版の鍵 */
+  readonly previousKey: string;
+  /** 残る人の `accountId` と、新しい鍵の `keyWrap` の並びの JSON */
+  readonly members: string;
+  readonly createdAt: number;
+}
+
+/**
+ * 共有の保管庫の鍵を入れ替える文。household の文と 1 つの batch で流す。
+ *
+ * `begin` を先に置く。書けたかどうかは `begun` で分かり、`finish` までの間の文の条件に入れる。
+ * 送り直しでは、保管庫の版がもう進んでいるので `begun` にならない。`finish` は最後に置く。
+ * @param when 入れ替えてよいか
+ */
+export function rotateKey(d1: D1Database, rotation: KeyRotation, when: SQL) {
+  const db = drizzle(d1);
+  const { vaultId, ownerId, keyVersion, nextKeyVersion, keyWrap, createdAt } = rotation;
+  const begun = sql`EXISTS (SELECT 1 FROM vault_key_wraps AS fresh JOIN vaults AS locked ON locked.id = fresh.vault_id WHERE fresh.holder_kind = 'shared' AND fresh.holder_id = ${ownerId} AND fresh.vault_id = ${vaultId} AND fresh.key_version = ${nextKeyVersion} AND fresh.wrap = ${keyWrap} AND locked.key_version = ${keyVersion})`;
+  return {
+    begin: db
+      .insert(vaultKeyWraps)
+      .select(
+        sql`SELECT 'shared', ${ownerId}, ${vaultId}, ${nextKeyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+      ),
+    begun,
+    finish: [
+      db
+        .insert(vaultKeyWraps)
+        .select(
+          sql`SELECT 'member', kept.value ->> 'accountId', ${vaultId}, ${nextKeyVersion}, kept.value ->> 'keyWrap', ${createdAt} FROM json_each(${rotation.members}) AS kept WHERE ${begun}`,
+        ),
+      // 前の版の鍵は、保管庫がある間は消さない
+      db
+        .insert(vaultKeyWraps)
+        .select(
+          sql`SELECT 'household-key', ${vaultId}, ${vaultId}, ${nextKeyVersion}, ${rotation.previousKey}, ${createdAt} WHERE ${begun}`,
+        ),
+      db
+        .delete(vaultKeyWraps)
+        .where(
+          sql`${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.holderKind} <> 'household-key' AND ${vaultKeyWraps.keyVersion} <> ${nextKeyVersion} AND ${begun}`,
+        ),
+      db
+        .update(vaults)
+        .set({ keyVersion: nextKeyVersion })
+        .where(sql`${vaults.id} = ${vaultId} AND ${begun}`),
+    ] satisfies BatchItem<'sqlite'>[],
+  };
+}
+
+/** ほかのコンテキストの文に入れる、前の版の鍵の並びの JSON。古い順 */
+export function previousKeysOf(vaultId: SQL): SQL<string> {
+  return sql`(SELECT json_group_array(json_object('keyVersion', chained.key_version, 'previousVersion', chained.previous_version, 'key', chained.wrap)) FROM (SELECT linked.key_version, linked.wrap, lag(linked.key_version, 1, ${FIRST_VAULT_KEY_VERSION}) OVER (ORDER BY linked.key_version) AS previous_version FROM vault_key_wraps AS linked WHERE linked.holder_kind = 'household-key' AND linked.holder_id = ${vaultId} AND linked.vault_id = ${vaultId} ORDER BY linked.key_version) AS chained)`;
+}
+
+/**
+ * 共有の保管庫を出る人の、鍵の包みを消す文。その人のトークンで包んだものも消す
+ * @param accountIds アカウントの ID を選ぶ問い合わせ
+ * @param tokenIds その人たちのトークンの ID を選ぶ問い合わせ。agent が組み立てる
+ * @param vaultId 省けば、共有の保管庫のすべて
+ */
+export function removeHouseholdWraps(
+  d1: D1Database,
+  { accountIds, tokenIds, vaultId }: { accountIds: SQL; tokenIds: SQL; vaultId?: SQL },
+  when: SQL,
+): BatchItem<'sqlite'> {
+  const here =
+    vaultId === undefined
+      ? sql`${vaultKeyWraps.vaultId} IN (SELECT shared.id FROM vaults AS shared WHERE shared.kind = 'household')`
+      : sql`${vaultKeyWraps.vaultId} = ${vaultId}`;
+  return drizzle(d1)
+    .delete(vaultKeyWraps)
+    .where(
+      sql`((${vaultKeyWraps.holderKind} IN ('member', 'shared') AND ${vaultKeyWraps.holderId} IN (${accountIds})) OR (${vaultKeyWraps.holderKind} = 'agent' AND ${vaultKeyWraps.holderId} IN (${tokenIds}))) AND ${here} AND ${when}`,
+    );
+}
+
+/** 共有の保管庫を消す文。記録・招待・知らせ・鍵の包みも一緒に消える */
+export function deleteHouseholdVaults(d1: D1Database, vaultIds: SQL): BatchItem<'sqlite'> {
+  return drizzle(d1)
+    .delete(vaults)
+    .where(sql`${vaults.kind} = 'household' AND ${vaults.id} IN (${vaultIds})`);
+}

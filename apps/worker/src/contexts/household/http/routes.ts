@@ -2,11 +2,16 @@ import { idSchema } from '@torisetsu/contract/encoding';
 import {
   approveRequestSchema,
   cancelInviteRequestSchema,
+  changeRoleRequestSchema,
   createHouseholdRequestSchema,
   createSharedInviteRequestSchema,
+  disbandRequestSchema,
   getHouseholdQuerySchema,
+  leaveRequestSchema,
   openInviteRequestSchema,
   type OpenSharedInviteResponse,
+  removeMembersRequestSchema,
+  renameRequestSchema,
   requestToJoinRequestSchema,
   rewrapSharedRequestSchema,
   type SharedEventsResponse,
@@ -41,6 +46,8 @@ export function sharedRoutes() {
         ...one,
         members: [...one.members],
         invites: [...one.invites],
+        previousKeys: [...one.previousKeys],
+        left: [...one.left],
       })),
       ended: [...found.ended],
     });
@@ -98,6 +105,78 @@ export function sharedRoutes() {
     const { authKey, ...rewrap } = body;
     const proven = await prove(household, opened, authKey);
     return respond(c, await household.households.rewrap(vaultId, rewrap, proven));
+  });
+
+  // 外す・抜ける・権限を下げる・なくすは、スイッチを切っていても、1 日の上限に達していてもできる
+  routes.post('/:vault/remove', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, removeMembersRequestSchema);
+    if (!body) return invalid(c);
+    const { authKey, ...removal } = body;
+    const proven = await prove(household, opened, authKey);
+    return respond(c, await household.members.remove(vaultId, removal, proven));
+  });
+
+  routes.post('/:vault/leave', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, leaveRequestSchema);
+    if (!body) return invalid(c);
+    const { members, now } = household;
+    return respond(c, await members.leave(opened, vaultId, body.event, now()));
+  });
+
+  routes.patch('/:vault/members/me', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, renameRequestSchema);
+    if (!body) return invalid(c);
+    const { members, now } = household;
+    return respond(c, await members.renameSelf(opened, vaultId, body, now()));
+  });
+
+  routes.patch('/:vault/members/:member', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    const memberId = idSchema.safeParse(c.req.param('member')).data;
+    if (vaultId === undefined || memberId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, changeRoleRequestSchema);
+    if (!body) return invalid(c);
+    const { members, now } = household;
+    if (body.role === 'view') {
+      return respond(c, await members.changeRole(opened, vaultId, memberId, body, now()));
+    }
+    if (!household.enabled) return refuse(c, 'not-found');
+    const { authKey, ...change } = body;
+    const { authKeyHash } = await prove(household, opened, authKey);
+    return respond(
+      c,
+      await members.changeRole(opened, vaultId, memberId, { ...change, authKeyHash }, now()),
+    );
+  });
+
+  routes.patch('/:vault', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, renameRequestSchema);
+    if (!body) return invalid(c);
+    const { members, now } = household;
+    return respond(c, await members.rename(opened, vaultId, body, now()));
+  });
+
+  routes.delete('/:vault', async (c) => {
+    const { household, opened } = c.var;
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    if (vaultId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, disbandRequestSchema);
+    if (!body) return invalid(c);
+    const proven = await prove(household, opened, body.authKey);
+    return respond(c, await household.members.disband(vaultId, proven));
   });
 
   routes.post('/:vault/invites', whenEnabled, async (c) => {

@@ -131,7 +131,7 @@ it('100 台が 20 個ずつの保管庫に入っていても、朝の 1 回と�
       "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) SELECT 'v' || i, 'household', 1, 0 FROM n",
     ),
     env.DB.prepare(
-      "INSERT INTO household_members SELECT id, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit' FROM vaults WHERE kind = 'household'",
+      "INSERT INTO household_members SELECT id, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL FROM vaults WHERE kind = 'household'",
     ).bind(accountId),
     env.DB.prepare(
       "INSERT INTO reminder_days SELECT id, 1, 0, '[]', '', 1 FROM vaults WHERE kind = 'household'",

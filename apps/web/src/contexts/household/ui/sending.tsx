@@ -7,6 +7,9 @@ const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: stri
   invite: { sending: '招待を作っています', unknown: '招待を作れたか' },
   join: { sending: '申し込んでいます', unknown: '申し込めたか' },
   approve: { sending: '参加を認めています', unknown: '参加を認めたか' },
+  rotate: { sending: '鍵を入れ替えています', unknown: '鍵を入れ替えたか' },
+  raise: { sending: 'できることを変えています', unknown: 'できることを変えたか' },
+  disband: { sending: '保管庫をなくしています', unknown: '保管庫をなくしたか' },
 };
 
 /** 送ってから、結果が分かるまで */

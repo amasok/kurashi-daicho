@@ -278,7 +278,7 @@ test('応答が届かなくても、同じ内容で送り直す。オフライ�
   // 受け取り終えてから切る。切った後では、もう受け取れない
   await expect(page.getByRole('heading', { name: TITLE })).toBeVisible();
   await context.setOffline(true);
-  await expect(page.getByText('オフラインなので、招くことも')).toBeVisible();
+  await expect(page.getByText('オフラインなので、保管庫のことは')).toBeVisible();
   // 前に見たものは、出し続ける
   await expect(page.getByRole('heading', { name: TITLE })).toBeVisible();
   await expect(page.getByRole('button', { name: '人を招く' })).toHaveAttribute(

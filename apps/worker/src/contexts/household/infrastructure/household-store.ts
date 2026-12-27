@@ -7,6 +7,7 @@ import type {
   HouseholdStore,
   LiveInvite,
   Outcome,
+  PreviousKey,
   Refusal,
 } from '../application/ports.ts';
 import {
@@ -47,7 +48,7 @@ export function householdStore(
       const vault = sql`${households.vaultId}`;
       const mine = sql`(SELECT mine.vault_id FROM household_members AS mine WHERE mine.account_id = ${accountId} AND mine.ended_at IS NULL)`;
       // 1 つの batch で読むので、途中に書き込みが挟まって食い違うことはない
-      const [[decided], found, members, invites, ended] = await db.batch([
+      const [[decided], found, members, invites, left, ended] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
         db
           .select({
@@ -69,6 +70,12 @@ export function householdStore(
             },
             latestChange: access.latestChange(vault),
             products: access.productsIn(vault),
+            previousKeys: access.previousKeysOf(vault),
+            needsNewKey: households.rotationDue,
+            needsCheck: households.checkDue,
+            versionFloor: households.versionFloor,
+            managerDetachedBy: access.detachedByOf(sql`${households.managerId}`),
+            opened: sql<number>`${memberOf(accountId, vault)}`,
           })
           .from(householdMembers)
           .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
@@ -128,9 +135,34 @@ export function householdStore(
             ),
           )
           .orderBy(asc(householdInvites.expiresAt), asc(householdInvites.id)),
+        // 鍵を入れ替えると名札の鍵の版も進むので、いまの版の名札なら、入れ替えた後に出た人
+        db
+          .select({
+            vaultId: householdMembers.vaultId,
+            accountId: householdMembers.accountId,
+            name: {
+              content: householdMembers.name,
+              keyVersion: householdMembers.nameKeyVersion,
+              version: householdMembers.nameVersion,
+            },
+          })
+          .from(householdMembers)
+          .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
+          .where(
+            and(
+              sql`${householdMembers.vaultId} IN ${mine}`,
+              eq(households.managerId, accountId),
+              eq(households.rotationDue, true),
+              isNotNull(householdMembers.endedAt),
+              sql`${householdMembers.nameKeyVersion} = ${access.keyVersionOf(vault)}`,
+              allowed,
+            ),
+          )
+          .orderBy(asc(householdMembers.endedAt), asc(householdMembers.accountId)),
         db
           .select({
             id: householdMembers.vaultId,
+            reason: householdMembers.endedBy,
             endedAt: sql<number>`${householdMembers.endedAt}`,
           })
           .from(householdMembers)
@@ -147,9 +179,16 @@ export function householdStore(
       if (!decided) throw new Error('households were not read');
       if (decided.outcome) return { refusal: decided.outcome };
       return {
-        households: found.map(({ sharedWrap, memberWrap, ...household }) => ({
+        households: found.map(({ sharedWrap, memberWrap, opened, ...household }) => ({
           ...household,
-          keyWrap: toKeyWrap(sharedWrap, memberWrap),
+          // 確かめ直しを待つ間は、オーナーのほかの人に鍵を渡さない
+          keyWrap: opened ? toKeyWrap(sharedWrap, memberWrap) : null,
+          previousKeys: opened ? (JSON.parse(household.previousKeys) as PreviousKey[]) : [],
+          managerDetachedBy:
+            household.managerDetachedBy && toDetachment(household.managerDetachedBy),
+          left: left
+            .filter(({ vaultId }) => vaultId === household.id)
+            .map(({ accountId, name }) => ({ accountId, name })),
           members: members
             .filter(({ vaultId }) => vaultId === household.id)
             .map(({ accountId, name, role, joinedAt }) => ({ accountId, name, role, joinedAt })),
@@ -229,12 +268,12 @@ export function householdStore(
         db
           .insert(households)
           .select(
-            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now} WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL WHERE ${counted}`,
           ),
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL, 'edit' WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL, 'edit', NULL WHERE ${counted}`,
           ),
       ]);
       return toOutcome(decided);
@@ -266,7 +305,7 @@ export function householdStore(
         ['not-found', sql`${own} IS NOT NULL OR ${received} IS NOT NULL`],
         [
           'household-changed',
-          sql`${notes.term} = ${term} AND ${mine(sql`mine.notes_version + 1 = ${notes.version}`)}`,
+          sql`${notes.term} = ${term} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version}`,
         ],
       ]);
       const allowed = sql`${outcome} IS NULL`;
@@ -311,6 +350,10 @@ function toRequest({
     ? null
     : { accountId: requestedBy, content: request, requestedAt, nameVersion };
 }
+
+/** 付け戻しで切り離したのは、作り直した後のアカウント。使えなくなった理由としては、作り直しと同じ */
+const toDetachment = (reason: 'reset' | 'restore' | 'withdrawal') =>
+  reason === 'restore' ? 'reset' : reason;
 
 function toKeyWrap(shared: string | null, member: string | null): Household['keyWrap'] {
   if (shared !== null) return { kind: 'shared', wrap: shared };

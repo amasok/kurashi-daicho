@@ -74,7 +74,7 @@ async function fill(vault: string, people: number) {
   await env.DB.batch(
     Array.from({ length: people }, () =>
       env.DB.prepare(
-        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 0, NULL, 'edit')",
+        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 0, NULL, 'edit', NULL)",
       ).bind(vault, crypto.randomUUID(), `AQ${'A'.repeat(40)}`),
     ),
   );

@@ -6,6 +6,8 @@ import {
   keyPairResponseSchema,
   type OpenSharedInviteResponse,
   openSharedInviteResponseSchema,
+  type RemoveMembersRequest,
+  type RenameRequest,
   type RequestToJoinRequest,
   type RewrapSharedRequest,
   sharedEventsResponseSchema,
@@ -31,11 +33,13 @@ import {
   openInvite,
   openInviteSecret,
   openNotes,
+  openPreviousKey,
   openRequest,
   recordKeyFromVaultKey,
   sealInvite,
   sealInviteSecret,
   sealNotes,
+  sealPreviousKey,
   sealRequest,
   toExchangePublicKey,
   unwrapSecret,
@@ -108,8 +112,12 @@ export class Person {
     return this.#send('PUT', path, body);
   }
 
-  delete(path: string) {
-    return this.#send('DELETE', path, {});
+  patch(path: string, body: unknown) {
+    return this.#send('PATCH', path, body);
+  }
+
+  delete(path: string, body: object = {}) {
+    return this.#send('DELETE', path, body);
   }
 
   #send(method: string, path: string, body: unknown) {
@@ -162,9 +170,9 @@ export class Person {
     return base64Url(await sealNotes(key, { vault, account: this.id, version }, notes));
   }
 
-  async ownWrap(vault: string, vaultKey: VaultKey): Promise<string> {
+  async ownWrap(vault: string, vaultKey: VaultKey, version = 1): Promise<string> {
     const key = await sharedWrappingKeyFromAccountKey(this.account.accountKey);
-    const context = { account: this.id, target: vault, version: 1 };
+    const context = { account: this.id, target: vault, version };
     return base64Url(await wrapSecret(key, context, vaultKey));
   }
 
@@ -192,8 +200,8 @@ export class Person {
   }
 
   /** いま持っている包みから、共有の VK を開く。オーナーからの包みは、控えの公開鍵で確かめる */
-  async vaultKey(): Promise<VaultKey> {
-    const { id, keyVersion, keyWrap } = await this.shared();
+  async vaultKey(vault = this.vault): Promise<VaultKey> {
+    const { id, keyVersion, keyWrap } = await this.shared(vault);
     const context = { account: this.id, target: id, version: keyVersion };
     if (!keyWrap) throw new Error('no wrap');
     const wrap = bytesOf(keyWrap.wrap);
@@ -204,14 +212,14 @@ export class Person {
         wrap,
       );
     }
-    const manager = (await this.notes()).managers.at(-1);
+    const manager = (await this.notes(vault)).managers.at(-1);
     if (!manager) throw new Error('no manager');
     const { own } = await this.keyPair();
     return unwrapSecret(await memberKeyFrom(manager.publicKey, own), context, wrap);
   }
 
-  async notes(): Promise<HouseholdNotes> {
-    const { id, notes } = await this.shared();
+  async notes(vault = this.vault): Promise<HouseholdNotes> {
+    const { id, notes } = await this.shared(vault);
     const key = await notesKeyFromAccountKey(this.account.accountKey);
     const context = { vault: id, account: this.id, version: notes.version };
     return openNotes(key, context, bytesOf(notes.content));
@@ -340,7 +348,15 @@ export class Person {
       ),
       memberName: {
         version,
-        content: await seal(vaultKey, vault, 'household-member', accountId, request.name, version),
+        content: await seal(
+          vaultKey,
+          vault,
+          'household-member',
+          accountId,
+          request.name,
+          version,
+          keyVersion,
+        ),
       },
       notes: {
         version: notesVersion,
@@ -351,7 +367,7 @@ export class Person {
       },
       event: {
         id: eventId,
-        content: await seal(vaultKey, vault, 'household-event', eventId, joined),
+        content: await seal(vaultKey, vault, 'household-event', eventId, joined, 1, keyVersion),
       },
     };
   }
@@ -368,14 +384,168 @@ export class Person {
 
   /** 包み直す要求。控えも書き直す */
   async newRewrap(): Promise<RewrapSharedRequest> {
-    const { id, keyVersion, notes, term } = await this.shared();
-    const version = notes.version + 1;
+    const { id, keyVersion, notes, term, versionFloor } = await this.shared();
+    const version = Math.max(notes.version, versionFloor) + 1;
     return {
       authKey: this.authKey,
       keyVersion,
-      keyWrap: await this.ownWrap(id, await this.vaultKey()),
+      keyWrap: await this.ownWrap(id, await this.vaultKey(), keyVersion),
       notes: { version, term, content: await this.sealNotes(id, version, await this.notes()) },
     };
+  }
+
+  /** 前の版の鍵を、いまの版から順にたどって開く */
+  async oldKey(version: number): Promise<VaultKey> {
+    const { id, keyVersion, previousKeys } = await this.shared();
+    let [key, at] = [await this.vaultKey(), keyVersion];
+    while (at > version) {
+      const link = previousKeys.find((one) => one.keyVersion === at);
+      if (!link) throw new Error('chain is broken');
+      const recordKey = await recordKeyFromVaultKey(await importVaultKey(key));
+      const { previousVersion } = link;
+      const context = { vault: id, keyVersion: at, previousVersion };
+      key = await openPreviousKey(recordKey, context, bytesOf(link.key));
+      at = previousVersion;
+    }
+    return key;
+  }
+
+  /** 人を外して鍵を入れ替える要求 */
+  async newRemoval(...removed: readonly Person[]): Promise<RemoveMembersRequest> {
+    const vault = await this.shared();
+    const { id, keyVersion, versionFloor, members, notes: stored } = vault;
+    const next = (version: number) => Math.max(version, versionFloor) + 1;
+    const nextKeyVersion = next(keyVersion);
+    const [current, vaultKey] = [await this.vaultKey(), generateVaultKey()];
+    const recordKey = await recordKeyFromVaultKey(await importVaultKey(vaultKey));
+    const { own } = await this.keyPair();
+    const { managers, members: noted = [] } = await this.notes();
+    const gone = removed.map((person) => person.id);
+    const sealed = async (type: string, target: string, text: string, version: number) => ({
+      version,
+      content: await seal(vaultKey, id, type, target, text, version, nextKeyVersion),
+    });
+    const tag = (accountId: string, name: string) => {
+      const member = members.find((one) => one.accountId === accountId);
+      return sealed('household-member', accountId, name, next(member?.name.version ?? 0));
+    };
+    const staying = members.filter(
+      ({ accountId }) => accountId !== this.id && !gone.includes(accountId),
+    );
+    const notesVersion = next(stored.version);
+    return {
+      authKey: this.authKey,
+      keyVersion,
+      nextKeyVersion,
+      keyWrap: await this.ownWrap(id, vaultKey, nextKeyVersion),
+      previousKey: base64Url(
+        await sealPreviousKey(
+          recordKey,
+          { vault: id, keyVersion: nextKeyVersion, previousVersion: keyVersion },
+          current,
+        ),
+      ),
+      name: await sealed('household', id, HOME, next(vault.name.version)),
+      memberName: await tag(this.id, this.name),
+      notes: {
+        version: notesVersion,
+        content: await this.sealNotes(id, notesVersion, {
+          managers,
+          members: noted.filter(({ account }) => !gone.includes(account)),
+        }),
+      },
+      members: await Promise.all(
+        staying.map(async ({ accountId }) => {
+          const contact = noted.find(({ account }) => account === accountId);
+          if (!contact) throw new Error('not in the notes');
+          return {
+            accountId,
+            keyWrap: base64Url(
+              await wrapSecret(
+                await memberKeyFor(own, contact.publicKey),
+                { account: accountId, target: id, version: nextKeyVersion },
+                vaultKey,
+              ),
+            ),
+            memberName: await tag(accountId, `残った ${accountId.slice(0, 4)}`),
+          };
+        }),
+      ),
+      removed: await Promise.all(
+        removed.map(async (person) => {
+          const event = crypto.randomUUID();
+          const text = JSON.stringify({ format: 1, name: person.name });
+          const { content } = await sealed('household-event', event, text, 1);
+          return { accountId: person.id, event: { id: event, content } };
+        }),
+      ),
+    };
+  }
+
+  sendRemoval(body: unknown, vault = this.vault) {
+    return this.browser.post(`${SHARED}/${vault}/remove`, body);
+  }
+
+  async remove(...removed: readonly Person[]): Promise<RemoveMembersRequest> {
+    const body = await this.newRemoval(...removed);
+    expect((await this.sendRemoval(body)).status).toBe(204);
+    return body;
+  }
+
+  async #event(vault: string, detail: object) {
+    const { keyVersion } = await this.shared(vault);
+    const id = crypto.randomUUID();
+    const text = JSON.stringify({ format: 1, ...detail });
+    const content = await seal(
+      await this.vaultKey(vault),
+      vault,
+      'household-event',
+      id,
+      text,
+      1,
+      keyVersion,
+    );
+    return { id, keyVersion, content };
+  }
+
+  async newLeave(vault = this.vault) {
+    return { event: await this.#event(vault, { name: this.name }) };
+  }
+
+  leave(body: object, vault = this.vault) {
+    return this.browser.post(`${SHARED}/${vault}/leave`, body);
+  }
+
+  async newRole(member: Person, role: MemberRole) {
+    const event = await this.#event(this.vault, { name: member.name, role });
+    return { role, event, ...(role === 'edit' && { authKey: this.authKey }) };
+  }
+
+  sendRole(member: Person, body: unknown, vault = this.vault) {
+    return this.patch(`${SHARED}/${vault}/members/${member.id}`, body);
+  }
+
+  async setRole(member: Person, role: MemberRole) {
+    expect((await this.sendRole(member, await this.newRole(member, role))).status).toBe(204);
+  }
+
+  /** 保管庫の名前か、自分の名札を変える要求 */
+  async newRename(of: 'household' | 'household-member', name: string): Promise<RenameRequest> {
+    const { id, keyVersion, versionFloor, members, ...vault } = await this.shared();
+    const mine = members.find(({ accountId }) => accountId === this.id);
+    const before = of === 'household' ? vault.name.version : (mine?.name.version ?? 0);
+    const version = Math.max(before, versionFloor) + 1;
+    const target = of === 'household' ? id : this.id;
+    const content = await seal(await this.vaultKey(), id, of, target, name, version, keyVersion);
+    return { keyVersion, name: { version, content } };
+  }
+
+  sendRename(of: 'household' | 'household-member', body: unknown, vault = this.vault) {
+    return this.patch(`${SHARED}/${vault}${of === 'household' ? '' : '/members/me'}`, body);
+  }
+
+  disband(vault = this.vault) {
+    return this.delete(`${SHARED}/${vault}`, { authKey: this.authKey });
   }
 
   rewrap(body: unknown) {
@@ -413,8 +583,9 @@ async function seal(
   id: string,
   text: string,
   version = 1,
+  keyVersion = 1,
 ): Promise<string> {
   const key = await recordKeyFromVaultKey(await importVaultKey(vaultKey));
-  const context = { vault, keyVersion: 1, type, id, version };
+  const context = { vault, keyVersion, type, id, version };
   return base64Url(await encryptRecord(key, context, new TextEncoder().encode(text)));
 }

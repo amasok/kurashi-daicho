@@ -5,7 +5,7 @@ import { expect } from 'vitest';
 import { followIdentity } from '../../src/app/follow-identity.ts';
 import type { Household, Households } from '../../src/contexts/household/index.ts';
 import type { HouseholdChange, Identity } from '../../src/contexts/identity/index.ts';
-import type { Library } from '../../src/contexts/library/index.ts';
+import type { Library, LibraryAccount, VaultAccess } from '../../src/contexts/library/index.ts';
 import type { HouseholdKeys, OpenedVault } from '../../src/contexts/vault/index.ts';
 import { FakeAgentServer } from './agents.ts';
 import { CODE, FakeBrowser } from './fakes.ts';
@@ -20,6 +20,9 @@ export class Tab {
   /** 使われた AK。使い終わったら 0 になる */
   readonly accountKeys: AccountKey[] = [];
   vaults: readonly OpenedVault[] = [];
+  /** 製品のほうに渡った、もう入っていない保管庫 */
+  ended: readonly OpenedVault[] = [];
+  access: ReadonlyMap<string, VaultAccess> = new Map();
   agentVaults: readonly OpenedVault[] = [];
   recoveryKey = '';
 
@@ -43,8 +46,12 @@ export class Tab {
       },
     });
     const library = {
-      open: ({ vaults }: { vaults: readonly OpenedVault[] }) => (this.vaults = vaults),
+      open: ({ vaults, ended = [] }: LibraryAccount) => {
+        this.vaults = vaults;
+        this.ended = ended;
+      },
       close: () => (this.vaults = []),
+      follow: (access: ReadonlyMap<string, VaultAccess>) => (this.access = access),
       sync: () => Promise.resolve(this.synced.push(this.vaults)),
       tidy: () => Promise.resolve(),
     } as unknown as Library;

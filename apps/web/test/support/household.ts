@@ -8,13 +8,17 @@ import {
 import { createHouseholds, type Households } from '../../src/contexts/household/index.ts';
 import {
   type Approval,
+  type EndedHousehold,
   type FoundInvite,
   type HouseholdApi,
   HouseholdError,
   type HouseholdErrorCode,
   type NewHousehold,
   type NewInvite,
+  type KeyedEvent,
   type NewRequest,
+  type PreviousKey,
+  type Removal,
   type StoredEvent,
   type StoredHousehold,
   type StoredKeyPair,
@@ -50,6 +54,15 @@ export interface Home {
   members: Member[];
   invites: Invite[];
   events: StoredEvent[];
+  previousKeys: PreviousKey[];
+  needsNewKey: boolean;
+  needsCheck: boolean;
+  versionFloor: number;
+  /** 鍵を入れ替えるまでの間の、抜けた人 */
+  left: { accountId: string; name: StoredName }[];
+  managerDetachedBy: StoredHousehold['managerDetachedBy'];
+  /** 「消したもの」のほかに、中身がある */
+  hasProducts: boolean;
 }
 
 const DAY = 24 * 60 * 60_000;
@@ -67,6 +80,8 @@ export class FakeHouseholdServer {
   tamper: ((home: StoredHousehold) => StoredHousehold) | null = null;
   /** 招待を開いた人に返すものに手を加える */
   tamperInvite: ((invite: FoundInvite) => FoundInvite) | null = null;
+  /** もう入っていない人と、その保管庫 */
+  readonly ended: (EndedHousehold & { accountId: string })[] = [];
   /** 認めた招待と、その保管庫 */
   readonly #admitted = new Map<string, string>();
   readonly #faults: { method: Method; when: 'before' | 'after'; code: HouseholdErrorCode }[] = [];
@@ -112,6 +127,10 @@ export class FakeHouseholdServer {
       list: () =>
         this.#answer('list', null, () => ({
           enabled: this.enabled,
+          ended: this.ended.filter(
+            ({ accountId, id }) =>
+              accountId === accountOf() && !this.homesOf(accountId).some((home) => home.id === id),
+          ),
           households: this.homesOf(accountOf())
             .map((home) => this.#view(home, accountOf()))
             .map((home) => this.tamper?.(home) ?? home),
@@ -130,7 +149,7 @@ export class FakeHouseholdServer {
           const home = this.#joined(accountOf(), vaultId);
           const member = home.members.find((it) => it.accountId === accountOf());
           if (!member || home.keyVersion !== rewrap.keyVersion) throw refused('vault-key-changed');
-          if (rewrap.notes.version !== member.notes.version + 1) throw refused('household-changed');
+          requireNext(home, member.notes.version, rewrap.notes.version);
           member.keyWrap = { kind: 'shared', wrap: rewrap.keyWrap };
           member.notes = rewrap.notes;
         }),
@@ -162,7 +181,7 @@ export class FakeHouseholdServer {
             managerId: home.managerId ?? '',
             members: home.members.length,
             requested: asked !== null,
-            notesVersion: 0,
+            notesVersion: home.versionFloor,
           };
           return this.tamperInvite?.(shown) ?? shown;
         }),
@@ -189,10 +208,128 @@ export class FakeHouseholdServer {
         write('approve', approval, authKey, () => {
           this.#approve(accountOf(), vaultId, id, approval);
         }),
+      remove: (vaultId, removal, authKey) =>
+        write('remove', removal, authKey, () => {
+          this.#remove(accountOf(), vaultId, removal);
+        }),
+      leave: (vaultId, event) =>
+        this.#answer('leave', event, () => {
+          const accountId = accountOf();
+          if (this.ended.some((it) => it.id === vaultId && it.accountId === accountId)) {
+            if (!this.homesOf(accountId).some(({ id }) => id === vaultId)) return;
+          }
+          const home = this.#joined(accountId, vaultId);
+          if (home.managerId === accountId) throw refused('not-allowed');
+          if (event) this.#note(home, accountId, 'left', event);
+          this.#end(home, accountId, 'left');
+        }),
+      changeRole: (vaultId, accountId, event, authKey) => {
+        if (authKey) this.authKeys.push(authKey);
+        const role: MemberRole = authKey ? 'edit' : 'view';
+        return this.#answer('changeRole', { accountId, role }, () => {
+          const home = this.#managed(accountOf(), vaultId);
+          const member = home.members.find((it) => it.accountId === accountId);
+          if (!member) throw refused('household-changed');
+          if (home.events.some(({ id }) => id === event.id)) return;
+          this.#note(home, accountId, 'role-changed', event);
+          member.role = role;
+        });
+      },
+      rename: (vaultId, name) =>
+        this.#answer('rename', name, () => {
+          const home = this.#managed(accountOf(), vaultId);
+          if (name.keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+          requireNext(home, home.name.version, name.version);
+          home.name = name;
+        }),
+      renameSelf: (vaultId, name) =>
+        this.#answer('renameSelf', name, () => {
+          const home = this.#joined(accountOf(), vaultId);
+          const member = home.members.find((it) => it.accountId === accountOf());
+          if (!member || name.keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+          requireNext(home, member.name.version, name.version);
+          member.name = name;
+        }),
+      disband: (vaultId, authKey) =>
+        write('disband', vaultId, authKey, () => {
+          const accountId = accountOf();
+          if (this.ended.some((it) => it.id === vaultId && it.accountId === accountId)) return;
+          const home = this.#managed(accountId, vaultId);
+          if (home.members.length > 1) throw refused('has-members');
+          if (home.hasProducts) throw refused('not-empty');
+          this.homes.splice(this.homes.indexOf(home), 1);
+          this.ended.push({ id: vaultId, accountId, endedAt: this.time, reason: 'disbanded' });
+        }),
     };
   }
 
-  /** オーナーの端末で作った、新しい版の鍵を配る。外す操作 (5-7) の代わり */
+  /**
+   * 運営者が、サーバーを `before` を写した時点に戻し、docs/release.md の手順をした後の様子にする
+   * @param generation 新しい世代。版の下限は、この 1000 倍
+   */
+  restore(home: Home, before: Home, generation: number) {
+    const { needsCheck, versionFloor } = { needsCheck: true, versionFloor: generation * 1000 };
+    Object.assign(home, structuredClone(before), { needsCheck, versionFloor, invites: [] });
+  }
+
+  #note(
+    home: Home,
+    accountId: string,
+    kind: StoredEvent['kind'],
+    { id, keyVersion, content }: KeyedEvent,
+  ): void {
+    if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+    home.events.push({ id, keyVersion, content, kind, accountId, createdAt: this.time });
+  }
+
+  #end(home: Home, accountId: string, reason: EndedHousehold['reason']): void {
+    const at = home.members.findIndex((it) => it.accountId === accountId);
+    const [member] = home.members.splice(at, 1);
+    if (member && reason === 'left') {
+      home.needsNewKey = true;
+      home.left.push({ accountId, name: member.name });
+    }
+    this.ended.push({ id: home.id, accountId, endedAt: this.time, reason });
+  }
+
+  #remove(managerId: string, vaultId: string, removal: Removal): void {
+    const home = this.#managed(managerId, vaultId);
+    const manager = home.members.find((it) => it.accountId === managerId);
+    if (!manager) throw refused('not-found');
+    const { keyVersion, nextKeyVersion, members, removed } = removal;
+    if (home.keyVersion === nextKeyVersion && isSame(manager.keyWrap?.wrap, removal.keyWrap))
+      return;
+    if (keyVersion !== home.keyVersion) throw refused('vault-key-changed');
+    const named = [managerId, ...[...members, ...removed].map(({ accountId }) => accountId)];
+    const joined = home.members.map(({ accountId }) => accountId);
+    if (named.sort().join() !== joined.sort().join()) throw refused('household-changed');
+    if (removed.length === 0 && !home.needsNewKey && !home.needsCheck) throw refused('rejected');
+    requireNext(home, keyVersion, nextKeyVersion);
+    requireNext(home, home.name.version, removal.name.version);
+    requireNext(home, manager.notes.version, removal.notes.version);
+    for (const { accountId } of removed) this.#end(home, accountId, 'removed');
+    home.previousKeys.push({
+      ...{ keyVersion: nextKeyVersion, previousVersion: keyVersion },
+      key: removal.previousKey,
+    });
+    home.keyVersion = nextKeyVersion;
+    home.name = { ...removal.name, keyVersion: nextKeyVersion };
+    manager.name = { ...removal.memberName, keyVersion: nextKeyVersion };
+    manager.keyWrap = { kind: 'shared', wrap: removal.keyWrap };
+    manager.notes = { ...removal.notes, term: home.term };
+    for (const { accountId, keyWrap, memberName } of members) {
+      const member = home.members.find((it) => it.accountId === accountId);
+      if (!member) continue;
+      member.keyWrap = { kind: 'member', wrap: keyWrap };
+      member.name = { ...memberName, keyVersion: nextKeyVersion };
+    }
+    for (const { accountId, event } of removed) {
+      this.#note(home, accountId, 'removed', { ...event, keyVersion: nextKeyVersion });
+    }
+    Object.assign(home, { needsNewKey: false, needsCheck: false, left: [], invites: [] });
+  }
+
+  /** オーナーの端末で作った、新しい版の鍵を配る。前の鍵を渡さない、行儀の悪いサーバーの代わり */
   replaceKey(home: Home, wraps: ReadonlyMap<string, StoredHousehold['keyWrap']>) {
     home.keyVersion += 1;
     for (const member of home.members) {
@@ -225,6 +362,9 @@ export class FakeHouseholdServer {
       ],
       invites: [],
       events: [],
+      previousKeys: [],
+      ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, left: [] },
+      ...{ managerDetachedBy: null, hasProducts: false },
     });
   }
 
@@ -236,7 +376,8 @@ export class FakeHouseholdServer {
     const asked = invite?.asked;
     if (!asked || !isSame(asked.content, approval.request)) throw refused('not-found');
     const manager = home.members.find((it) => it.accountId === managerId);
-    if (manager?.notes.version !== approval.notes.version - 1) throw refused('household-changed');
+    if (!manager) throw refused('household-changed');
+    requireNext(home, manager.notes.version, approval.notes.version);
     if (approval.keyVersion !== home.keyVersion) throw refused('vault-key-changed');
     const { accountId, notes } = asked;
     const { keyVersion, term } = home;
@@ -288,6 +429,10 @@ export class FakeHouseholdServer {
     return {
       ...{ id, keyVersion, managerId, term, latestChange, name },
       ...{ keyWrap: own.keyWrap, notes: own.notes },
+      ...{ previousKeys: home.previousKeys, versionFloor: home.versionFloor },
+      ...{ needsNewKey: home.needsNewKey, needsCheck: home.needsCheck },
+      left: managerId === accountId ? home.left : [],
+      managerDetachedBy: home.managerDetachedBy,
       members: home.members.map((member) => ({
         ...{ accountId: member.accountId, name: member.name },
         ...{ role: member.role, joinedAt: member.joinedAt },
@@ -299,7 +444,7 @@ export class FakeHouseholdServer {
               ...{ role: request.role, expiresAt },
               request: asked && {
                 ...{ accountId: asked.accountId, content: asked.content },
-                ...{ requestedAt: asked.requestedAt, nameVersion: 0 },
+                ...{ requestedAt: asked.requestedAt, nameVersion: home.versionFloor },
               },
             }))
           : [],
@@ -316,6 +461,11 @@ export class FakeHouseholdServer {
     if (fault) throw refused(fault.code);
     return result;
   }
+}
+
+/** 次に書く版は、いまの版と下限の、大きいほうの次 */
+function requireNext({ versionFloor }: Home, before: number, next: number): void {
+  if (next !== Math.max(before, versionFloor) + 1) throw refused('household-changed');
 }
 
 const refused = (code: HouseholdErrorCode) => new HouseholdError(code);
@@ -338,4 +488,5 @@ export const noHouseholds = {
   close: () => undefined,
   suspend: () => undefined,
   refresh: () => Promise.resolve(null),
+  subscribe: () => () => undefined,
 } as unknown as Households;

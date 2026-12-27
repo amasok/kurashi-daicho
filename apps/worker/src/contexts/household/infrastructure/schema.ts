@@ -1,4 +1,4 @@
-import { MEMBER_ROLES } from '@torisetsu/domain/household';
+import { END_REASONS, HOUSEHOLD_EVENT_KINDS, MEMBER_ROLES } from '@torisetsu/domain/household';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
@@ -11,6 +11,10 @@ export const households = sqliteTable('households', {
   nameKeyVersion: integer('name_key_version').notNull(),
   nameVersion: integer('name_version').notNull(),
   createdAt: integer('created_at').notNull(),
+  rotationDue: integer('rotation_due', { mode: 'boolean' }).notNull(),
+  checkDue: integer('check_due', { mode: 'boolean' }).notNull(),
+  versionFloor: integer('version_floor').notNull(),
+  endedAt: integer('ended_at'),
 });
 
 export const householdMembers = sqliteTable(
@@ -27,6 +31,7 @@ export const householdMembers = sqliteTable(
     joinedAt: integer('joined_at').notNull(),
     endedAt: integer('ended_at'),
     role: text({ enum: MEMBER_ROLES }).notNull(),
+    endedBy: text('ended_by', { enum: END_REASONS }),
   },
   (table) => [primaryKey({ columns: [table.vaultId, table.accountId] })],
 );
@@ -62,7 +67,7 @@ export const householdEvents = sqliteTable(
     vaultId: text('vault_id').notNull(),
     createdAt: integer('created_at').notNull(),
     id: text().notNull(),
-    kind: text({ enum: ['joined'] }).notNull(),
+    kind: text({ enum: HOUSEHOLD_EVENT_KINDS }).notNull(),
     accountId: text('account_id').notNull(),
     keyVersion: integer('key_version').notNull(),
     content: text().notNull(),
