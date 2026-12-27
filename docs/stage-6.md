@@ -63,7 +63,7 @@ interface Cancellation {
 }
 
 interface Disposal {
-  readonly how: string; // 'sold' | 'given' | 'discarded'
+  readonly how?: string; // 'sold' | 'given' | 'discarded'
   readonly amount?: number;
   readonly to?: string;
 }
@@ -88,12 +88,18 @@ interface Disposal {
 
 リンクと同じく、断るのは足すときだけで、読むときは断らない。
 
+値の決まり。読むときは断らず、次のように扱う:
+
+- `renew` と `auto` の `months` は 1 から 1,200。`months` のない `auto` は進められないので、`renew` として見せる
+- `every` は 1 から 1,200。`amount`・`every`・`paymentId` は 3 つそろって初めて、続く支払いとして数える。`paymentId` のない `amount` は、その 1 回に払った額として記録に見せるだけで、合計に入れない
+- 金額が 1 つもない支払いは、合計に入れない
+
 ### 古い画面・オフラインの端末と食い違わない
 
 - 1 つ前の画面は、足した項目を知らない項目として残したまま、名前やメモを直せる。「車」も製品として見える
 - 1 つ前の画面で `deadlines` などが両側で変わっていたら、いまの決まりで「更新が要ります」と止まる。黙って片方を捨てない
-- 新しい画面は、`deadlines`・`payments`・`history` を、保証と同じく ID ごとに 1 つの項目としてまとめる (`merge.ts`・`items.ts`)。`cancellation`・`disposal` は、それぞれ 1 つの値として比べる
-- 2 台が別々に「更新した」を押すと、期限は同じ日付なので静かにまとまり、記録が 2 つ残る。`deadlineId` と `previousDueOn` が同じものは、ID が小さいほうだけを数えて見せる
+- 新しい画面は、`deadlines`・`payments`・`history` を、保証と同じく ID ごとに 1 つの項目としてまとめる (`merge.ts`・`items.ts`)。`cancellation`・`disposal` は、それぞれ 1 つの値として比べる。`kind` は変えられないので重ならないが、**まとめた記録に必ず写す**。`mergeProducts` は知っている項目を 1 つずつ並べて作るので、入れ忘れると「人」が製品に変わる。片方にしかなければ、あるほうを残す
+- 2 台が別々に「更新した」を押すと、期限は同じ日付なので静かにまとまり、記録が 2 つ残る。`deadlineId`・`previousDueOn`・`paymentId`・`amount`・`every`・`note` がすべて同じものは、1 つだけを数えて見せる。金額かメモが違えば、両方を見せ、人に消してもらう。払った額の目安では、同じ期限の分は、ID が小さいほうだけを数える
 
 ### 種類ごとの項目
 
@@ -174,7 +180,7 @@ interface Disposal {
 
 ## 手放した記録
 
-「手放した」で、日・どうしたか (売った・譲った・捨てた)・金額・相手を入れる。どれも空でよい。日だけの、いまの記録もそのまま読む。書類と更新の記録は消さない。手放したものは、一覧の下にまとめ、期限とお金には出さない。取り消すと、`disposal` と `disposedOn` を消す。
+「手放した」で、日・どうしたか (売った・譲った・捨てた)・金額・相手を入れる。日は必ず入れ (はじめは今日)、ほかは空でよい。**手放したかどうかは、今までどおり `disposedOn` があるかだけで決める。** `disposedOn` のない `disposal` は、ないものとして扱う。1 つ前の画面で取り消すと、`disposedOn` だけが消えるため。書類と更新の記録は消さない。手放したものは、一覧の下にまとめ、期限とお金には出さない。取り消すと、`disposal` と `disposedOn` を消す。
 
 ## 書き出し
 
@@ -210,7 +216,7 @@ interface Disposal {
 | `delete_product` | 変えない |
 
 - 種類に合わない項目は、`kinds.ts` の表で断る。`kind: "person"` では、名前・呼び名・期限のほかを受け取らない。道具の説明に「番号は入れない」と書く
-- **「人」は、許可 (`agent_people`) を作る 5-11 までは、いつも見せず、足させない。** 6-6 で、復号した後に除く所を 1 か所に作る
+- **「人」は、許可 (`agent_people`) を作る 5-11 までは、いつも見せず、足させない。** 復号した後に除く所は、画面で「人」を入れられるようになる 6-2 より前の、6-1 で作る (`records.ts` の `openProduct` の後の 1 か所。読む・探す・似たもの・直す・消すのすべてが通る)
 - エージェントが入れた期限と金額にも、「確かめていない」印 (`deadline:<ID>`・`payment:<ID>`) を付ける
 - `payments` の金額を直すと、`history` に足す。前の金額は消さない
 - 引数が増えても、1 回に復号する数は変えない。CPU を測り直す
@@ -235,12 +241,12 @@ interface Disposal {
 
 | PR | 入るもの | 触る主なファイル | 終わりの条件 (テストで示す) | 先に要る段 |
 |---|---|---|---|---|
-| 6-1 記録の形 | 足す項目、種類の表、期限・知らせる時期・お金の計算、まとめ方、検索の言葉 | `packages/domain/src/library/{product,items,merge,search,calendar-date,agent-mark}.ts`、新しい `kinds.ts`・`deadlines.ts`・`money.ts`・`history.ts`。`Conflict` に種類が増えるので、画面の重なりの表示 (`apps/web/src/contexts/library/ui/overlap.tsx`) も | 1 つ前の `parseProduct` が、足した項目のある記録を読め、直しても項目が残る。月末・うるう年。2 台の「更新した」が 1 つに見える。周期の違う金額の合計と、値上げをまたぐ目安。知らない `kind`・`action` を残す | — |
+| 6-1 記録の形 | 足す項目、種類の表、期限・知らせる時期・お金の計算、まとめ方、検索の言葉 | `packages/domain/src/library/{product,items,merge,search,calendar-date,agent-mark}.ts`、新しい `kinds.ts`・`deadlines.ts`・`money.ts`・`history.ts`。`Conflict` に種類が増えるので、画面の重なりの表示 (`apps/web/src/contexts/library/ui/overlap.tsx`) も。エージェントから「人」を除く所 (`apps/worker/src/contexts/agent/application/{records,products,add-product,edit-product}.ts`) | 1 つ前の `parseProduct` が、足した項目のある記録を読め、直しても項目が残る。月末・うるう年。2 台の「更新した」が 1 つに見える。周期の違う金額の合計と、値上げをまたぐ目安。知らない `kind`・`action` を残す。重なりをまとめても `kind` が残る。「人」が、いまの 5 つの道具のどこにも出ない | — |
 | 6-2 入れる・見る・更新する | 種類の選択、名前と保管庫だけの登録、種類ごとの項目、期限を足す・直す、「更新した」、知らせる時期、支払いと解約、更新の記録 | `library/ui/{product-form,product,photo-form,documents}.tsx`、新しい `renew.tsx`・`deadline-form.tsx`・`payment-form.tsx`・`amount.tsx`、`library/application/product-input.ts`、`library/ui/messages.ts`、コンテキストの css | 5 種類を入れて直せる。「人」に、メモ・書類・金額を入れる道がない。1 回押すだけで更新できる。オフラインの更新が、つながると送られる | 6-1 |
-| 6-3 期限・一覧・検索・メニュー | 道の入れ替え、下のメニュー、黄色の帯、期限の並べ方、種類と保管庫の絞り込み、両方の検索 | `library/ui/{list,deadlines,navigation}.tsx`、`library/application/lists.ts`、`app/{home,use-path}`、`app/styles.css` のメニューの分、`e2e/` | 前の道 (`/deadlines`) から開ける。帯が 1 件だけ。使っていない種類が出ない。保管庫が 1 つなら切り替えを出さない | 6-2 |
-| 6-4 お金と、隠す | お金の画面、メニューの「お金」、金額を隠すスイッチ | 新しい `library/ui/money.tsx`、`library/ui/{amount,navigation}.tsx`、`library/application/lists.ts`、`app/{home,settings}.tsx` | 金額のあるものがなければ、メニューに出ない。隠すと、どの画面にも数字が出ない | 6-3 |
-| 6-5 手放す・書き出す | 手放した記録、保管庫ごとの書き出し、パスキーで確かめる、`export.json` | `library/ui/{disposal,export}.tsx`、`library/application/{export,zip}.ts`、`app/settings.tsx`、`identity/application/account-key.ts` (呼ぶだけ) | 書き出した中身が、入れたものと同じ。知らない項目が残る。鍵と ID が入らない。悪い名前の保管庫でも、フォルダの外に出ない | 5-6、6-4 |
-| 6-6 エージェントの道具 | 引数と返す項目、`renew`、「人」を除く所 | `packages/contract/src/mcp/index.ts`、`apps/worker/src/contexts/agent/application/{products,add-product,edit-product}.ts`、`warm-up.ts`、`apps/worker/test/mcp*.test.ts` | 「人」が、探す・読む・似たもの・数のどこにも出ない。今ある引数だけの呼び出しが、前と同じ結果になる。CPU を開発環境で測る | 6-1 |
+| 6-3 期限・一覧・検索・メニュー | 道の入れ替え、下のメニュー、黄色の帯、期限の並べ方、種類と保管庫の絞り込み、両方の検索 | `library/ui/{list,deadlines}.tsx`、`library/ui/navigation.ts`、`library/application/lists.ts`、`app/{home,use-path}`、`app/styles.css` のメニューの分、`e2e/` | 前の道 (`/deadlines`) から開ける。帯が 1 件だけ。使っていない種類が出ない。保管庫が 1 つなら切り替えを出さない | 6-2 |
+| 6-4 お金と、隠す | お金の画面、メニューの「お金」、金額を隠すスイッチ | 新しい `library/ui/money.tsx`、`library/ui/amount.tsx`、`library/ui/navigation.ts`、`library/application/lists.ts`、`app/{home,settings}.tsx` | 金額のあるものがなければ、メニューに出ない。隠すと、どの画面にも数字が出ない | 6-3 |
+| 6-5 手放す・書き出す | 手放した記録、保管庫ごとの書き出し、パスキーで確かめる、`export.json` | `library/ui/{disposal,export}.tsx`、`library/application/{export,zip}.ts`、`app/settings.tsx`、`identity/application/account-key.ts` (呼ぶだけ)、`app/compose.ts` (つなぐ) | 書き出した中身が、入れたものと同じ。知らない項目が残る。鍵と ID が入らない。悪い名前の保管庫でも、フォルダの外に出ない | 5-6、6-4 |
+| 6-6 エージェントの道具 | 引数と返す項目、`renew` | `packages/contract/src/mcp/index.ts`、`apps/worker/src/contexts/agent/application/{products,add-product,edit-product}.ts`、`warm-up.ts`、`apps/worker/test/mcp*.test.ts` | 「人」が、探す・読む・似たもの・数のどこにも出ない。今ある引数だけの呼び出しが、前と同じ結果になる。CPU を開発環境で測る | 6-1 |
 
 ## 決めたことと理由
 
