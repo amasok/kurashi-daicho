@@ -46,11 +46,9 @@ async function joinMany(person: Person, vaults: number, owner: string | null = n
   await env.DB.batch(
     Array.from({ length: vaults }, () => crypto.randomUUID()).flatMap((id) => [
       env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
-      env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL)').bind(
-        id,
-        owner,
-        NAME,
-      ),
+      env.DB.prepare(
+        'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0)',
+      ).bind(id, owner, NAME),
       env.DB.prepare(
         "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 9e15, NULL, 'edit', NULL)",
       ).bind(id, person.id, NAME),
@@ -61,7 +59,13 @@ async function joinMany(person: Person, vaults: number, owner: string | null = n
 describe('いくつもの保管庫', () => {
   it('作る・招く・参加するが通り、入っているもののすべてが返る', async () => {
     const { server, owner, guest } = await setUp();
-    expect(await owner.list()).toEqual({ enabled: true, households: [], ended: [] });
+    expect(await owner.list()).toEqual({
+      enabled: true,
+      households: [],
+      received: [],
+      contacts: null,
+      ended: [],
+    });
     const first = await owner.create();
     const invite = await owner.invite('view');
     expect(await guest.opened(invite.lookup)).toMatchObject({

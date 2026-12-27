@@ -6,6 +6,8 @@ import {
   eventContentSchema,
   keyPairSchema,
   lookupSchema,
+  newContactsSchema,
+  newRosterSchema,
   notesSchema,
   requestContentSchema,
   versionSchema,
@@ -32,6 +34,8 @@ export const createHouseholdRequestSchema = z.strictObject({
   name: encryptedNameSchema,
   memberName: encryptedNameSchema,
   notes: notesSchema,
+  /** 1 つ前の画面は送らない */
+  roster: newRosterSchema.optional(),
 });
 export type CreateHouseholdRequest = z.infer<typeof createHouseholdRequestSchema>;
 
@@ -60,6 +64,10 @@ export const approveRequestSchema = z.strictObject({
   /** 申し込んだ人の公開鍵を足した、オーナーの控え */
   notes: z.strictObject({ version: versionSchema, content: notesSchema }),
   event: z.strictObject({ id: idSchema, content: eventContentSchema }),
+  /** 申し込んだ人を足した名簿。1 つ前の画面は送らない */
+  roster: newRosterSchema.optional(),
+  /** 申し込んだ人を足した、相手の控え。前のものを開けないときは送らない */
+  contacts: newContactsSchema.optional(),
 });
 export type ApproveRequest = z.infer<typeof approveRequestSchema>;
 

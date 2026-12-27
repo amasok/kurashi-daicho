@@ -1,5 +1,6 @@
 import type { HouseholdDependencies } from '../../contexts/household/application/ports.ts';
 import type { DepartureAccess } from '../../contexts/household/infrastructure/conditions.ts';
+import { directInviteStore } from '../../contexts/household/infrastructure/direct-invite-store.ts';
 import { householdStore } from '../../contexts/household/infrastructure/household-store.ts';
 import { inviteStore } from '../../contexts/household/infrastructure/invite-store.ts';
 import { memberStore } from '../../contexts/household/infrastructure/member-store.ts';
@@ -69,6 +70,7 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     households: householdStore(env.DB, access, { weightPerDay }),
     members: memberStore(env.DB, access, { weightPerDay }),
     invites: inviteStore(env.DB, access, { weightPerDay }),
+    directInvites: directInviteStore(env.DB, access, { weightPerDay }),
     enabled,
     now,
   };

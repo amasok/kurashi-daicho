@@ -30,17 +30,21 @@ it('作る・招く・申し込む・認める・包み直すの行は、数え�
   const invited = await rowsOf(() => owner.sendInvite(invite));
   const { body } = await guest.newRequest(invite);
   const requested = await rowsOf(() => guest.request(invite, body));
-  const approval = await owner.newApproval(invite.id);
+  const approval = {
+    ...(await owner.newApproval(invite.id)),
+    roster: await owner.newRoster(await guest.contact()),
+    contacts: await owner.newContacts(guest),
+  };
   const approved = await rowsOf(() => owner.sendApproval(invite.id, approval));
   guest.vault = owner.vault;
-  const rewrap = await guest.newRewrap();
+  const rewrap = { ...(await guest.newRewrap()), contacts: await guest.newContacts(owner) };
   const rewrapped = await rowsOf(() => guest.rewrap(rewrap));
   expect({ created, invited, requested, approved, rewrapped }).toEqual({
     created: 7,
     invited: 4,
     requested: 3,
-    approved: 7,
-    rewrapped: 3,
+    approved: 9,
+    rewrapped: 4,
   });
 
   const spare = await owner.invite();
@@ -120,6 +124,48 @@ it('外す・抜ける・権限・名前・なくすの行は、参加のとき�
   expect(mostValues()).toBeLessThanOrEqual(100);
 });
 
+it('名前で招くの行は、受けた人が抜けて入れ替えるまで、招くときに数えた分に収まる', async () => {
+  const { owner, guest, others, rowsOf, mostValues } = await metered(8);
+  await owner.create();
+  for (const person of others) await admit(owner, person);
+  await guest.create();
+  const invite = await owner.newDirectInvite(guest);
+  const invited = await rowsOf(() => owner.sendDirectInvite(invite));
+  const acceptance = await guest.newAcceptance(owner);
+  const accepted = await rowsOf(() => guest.sendAcceptance(owner.vault, invite.id, acceptance));
+  guest.vault = owner.vault;
+  expect([
+    await rowsOf(() => owner.sendDirectInvite(invite)),
+    await rowsOf(() => guest.sendAcceptance(owner.vault, invite.id, acceptance)),
+    await rowsOf(() => owner.endDirectInvite(owner.vault, invite.id), 404),
+  ]).toEqual([0, 0, 0]);
+
+  const leaving = await guest.newLeave();
+  const left = await rowsOf(() => guest.leave(leaving));
+  const again = await owner.inviteDirectly(guest);
+  const cancelled = await rowsOf(() =>
+    owner.endDirectInvite(owner.vault, again.id, { replaceKey: true }),
+  );
+  const rotation = await owner.newRemoval();
+  const rotated = await rowsOf(() => owner.sendRemoval(rotation));
+  let rewrapped = 0;
+  for (const person of others) {
+    const rewrap = await person.newRewrap();
+    rewrapped += await rowsOf(() => person.rewrap(rewrap));
+  }
+  expect({ invited, accepted, left, cancelled, rotated, rewrapped }).toEqual({
+    invited: 5,
+    accepted: 5,
+    left: 6,
+    cancelled: 2,
+    rotated: 25,
+    rewrapped: 18,
+  });
+  expect(invited + accepted + left + rotated + rewrapped).toBeLessThanOrEqual(80);
+  expect(invited + cancelled + rotated + rewrapped).toBeLessThanOrEqual(80);
+  expect(mostValues()).toBeLessThanOrEqual(100);
+});
+
 it('8 人の保管庫 20 個に入っている人が開いても、1 つの要求で、読む行は 1,000 行まで', async () => {
   const { owner, read } = await metered(2);
   await env.DB.batch(
@@ -130,11 +176,9 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
           "INSERT INTO vault_key_wraps SELECT 'shared', wraps.holder_id, ?, 1, wraps.wrap, 0 FROM vault_key_wraps AS wraps WHERE wraps.holder_kind = 'account' AND wraps.holder_id = ?",
         ).bind(id, owner.id),
         // 半分のオーナーになる
-        env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL)').bind(
-          id,
-          index < 10 ? owner.id : null,
-          NAME,
-        ),
+        env.DB.prepare(
+          'INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL, NULL, 0)',
+        ).bind(id, index < 10 ? owner.id : null, NAME),
         env.DB.prepare(
           `INSERT INTO household_members
            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 7)

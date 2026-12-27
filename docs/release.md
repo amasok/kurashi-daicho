@@ -160,7 +160,7 @@ SELECT json_group_array(json_array(vault_id, account_id, ended_at, ended_by))
 FROM household_members WHERE ended_at IS NOT NULL;
 ```
 
-戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが `check_due` などの列がない時点 (0013 より前) に戻したら、先にマイグレーションを流す。
+戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが、`check_due` の列か `household_direct_invites` の表がない時点 (0014 より前) に戻したら、先にマイグレーションを流す。
 
 ```sql
 UPDATE household_members SET ended_at = gone.value ->> 2, ended_by = gone.value ->> 3
@@ -175,6 +175,7 @@ UPDATE households SET ended_at = unixepoch() * 1000
 DELETE FROM vault_key_wraps
   WHERE vault_id IN (SELECT id FROM vaults WHERE kind = 'household') AND (holder_kind = 'agent' OR (holder_kind IN ('member', 'shared') AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = vault_key_wraps.vault_id AND m.account_id = vault_key_wraps.holder_id AND m.ended_at IS NULL)));
 DELETE FROM household_invites;
+DELETE FROM household_direct_invites;
 UPDATE products SET created_by = (SELECT m.account_id FROM household_members AS m JOIN households AS h ON h.vault_id = m.vault_id WHERE m.vault_id = products.vault_id AND m.ended_at IS NULL ORDER BY m.account_id IS h.manager_id DESC, m.role = 'edit' DESC, m.joined_at, m.account_id LIMIT 1)
   WHERE record IS NOT NULL AND vault_id IN (SELECT id FROM vaults WHERE kind = 'household') AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = products.vault_id AND m.account_id = products.created_by AND m.ended_at IS NULL);
 UPDATE files SET created_by = (SELECT m.account_id FROM household_members AS m JOIN households AS h ON h.vault_id = m.vault_id WHERE m.vault_id = files.vault_id AND m.ended_at IS NULL ORDER BY m.account_id IS h.manager_id DESC, m.role = 'edit' DESC, m.joined_at, m.account_id LIMIT 1)
@@ -190,7 +191,7 @@ UPDATE households SET check_due = manager_id IS NOT NULL, rotation_due = 1, vers
 
 - 控えを取れなかったときは、どの保管庫のだれが外れたかを本人たちに確かめるまで、`LIBRARY_ENABLED` を入れない。確かめたら、控えと同じ形 (`[["保管庫の ID", "アカウントの ID", 日時, "removed"]]`) を手で作る
 - 5 の後、オーナーが鍵を開くと、メンバーを 1 人ずつ「残す」「外す」で選ぶ画面が出る。それまで、ほかの人には「オーナーの確かめを待っています」と出る。控えと、まだ送っていない変更は消えない
-- 戻した時点より後に参加した人は、招き直す。戻した時点より後に配った招待のリンクは、使わないように伝える
+- 戻した時点より後に参加した人は、招き直す。戻した時点より後に配った招待のリンクは、使わないように伝える。名前の招待も消えるので、招き直してもらう
 - 権限も戻る。オーナーに、残す人の権限を見てもらう
 - 番号の下限を世代から決めるのは、戻す前に使った番号に、別の鍵ができないようにするため。世代は、戻すたびに必ず増やす
 

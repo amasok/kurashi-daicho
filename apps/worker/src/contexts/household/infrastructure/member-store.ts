@@ -21,7 +21,14 @@ import {
   withinLimit,
 } from './conditions.ts';
 import { heirOf } from './departures.ts';
-import { householdEvents, householdInvites, householdMembers, households } from './schema.ts';
+import { rosterFollows, rosterValues } from './roster.ts';
+import {
+  householdDirectInvites,
+  householdEvents,
+  householdInvites,
+  householdMembers,
+  households,
+} from './schema.ts';
 
 /** 人と名前と権限を変える操作。どれも、判定の元を書き替える文を、batch の最後に置く */
 export function memberStore(
@@ -54,7 +61,7 @@ export function memberStore(
 
   return {
     async remove(vault, removal, proven) {
-      const { keyVersion, nextKeyVersion, keyWrap, name, notes } = removal;
+      const { keyVersion, nextKeyVersion, keyWrap, name, notes, roster } = removal;
       const { session, now } = proven;
       const { accountId } = session;
       const [vaultId, me] = [sql`${vault}`, sql`${accountId}`];
@@ -101,7 +108,7 @@ export function memberStore(
         ],
         [
           'household-changed',
-          sql`${hostIs(vaultId, sql`max(host.name_version, host.version_floor) + 1 = ${name.version}`)} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version} AND NOT EXISTS (SELECT 1 FROM ${names} AS tag WHERE tag.value ->> 'version' <> ${versionBefore('name_version', vaultId, sql`tag.value ->> 'id'`)} + 1)`,
+          sql`${hostIs(vaultId, sql`max(host.name_version, host.version_floor) + 1 = ${name.version}`)} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version} AND NOT EXISTS (SELECT 1 FROM ${names} AS tag WHERE tag.value ->> 'version' <> ${versionBefore('name_version', vaultId, sql`tag.value ->> 'id'`)} + 1) AND ${rosterFollows(vaultId, roster)}`,
         ],
       ]);
       const { begin, begun, finish } = access.rotateKey(
@@ -163,9 +170,13 @@ export function memberStore(
             nameVersion: name.version,
             rotationDue: false,
             checkDue: false,
+            ...rosterValues(roster, nextKeyVersion),
           })
           .where(and(eq(households.vaultId, vault), begun)),
         db.delete(householdInvites).where(and(eq(householdInvites.vaultId, vault), begun)),
+        db
+          .delete(householdDirectInvites)
+          .where(and(eq(householdDirectInvites.vaultId, vault), begun)),
         db
           .insert(householdEvents)
           .select(
