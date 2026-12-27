@@ -5,9 +5,12 @@ import { type AccountKey, type ExchangePrivateKey, KEY_LENGTH, type VaultKey } f
 
 /**
  * 包みの種類。`passkey` と `recovery` は AK を、`vault` と `agent` は VK を包む。
- * `exchange` は本人の鍵の組の秘密鍵を、`member` は家族の VK を (2 人だけの鍵で) 包む
+ * `exchange` は本人の鍵の組の秘密鍵を、`member` は共有の VK を (2 人だけの鍵で) 包む。
+ * `shared` は共有の VK を、本人が AK から導いた鍵で包み直したもの。`vault` と分けるのは、
+ * サーバーが共有の保管庫を「自分だけの保管庫」と偽れないようにするため
  */
-export type WrapKind = 'passkey' | 'recovery' | 'vault' | 'agent' | 'exchange' | 'member';
+export type WrapKind =
+  'passkey' | 'recovery' | 'vault' | 'agent' | 'exchange' | 'member' | 'shared';
 
 /** 包む鍵。種類を鍵と一緒に持ち、包みの種類との取り違えを防ぐ */
 export interface WrappingKey<Kind extends WrapKind> {
@@ -22,6 +25,7 @@ type SecretOf<Kind extends WrapKind> = {
   agent: VaultKey;
   exchange: ExchangePrivateKey;
   member: VaultKey;
+  shared: VaultKey;
 }[Kind];
 
 /** 包みがどれのものか。開くときに 1 つでも違えば失敗する */

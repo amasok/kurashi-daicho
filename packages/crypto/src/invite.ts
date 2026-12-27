@@ -5,9 +5,11 @@ import {
   decodeContent,
   encodeContact,
   encodeContent,
+  type InvitedRole,
   toContact,
   toCount,
   toFields,
+  toRole,
   toText,
 } from './content.ts';
 import { CryptoError } from './error.ts';
@@ -40,6 +42,11 @@ export interface HouseholdInvite {
     /** 代 */
     readonly term: number;
   };
+  /**
+   * できること。受け取る端末は、サーバーが返した権限と違えば止める。
+   * 権限を足す前に作った招待にはない。ないものも、違うものとして扱う
+   */
+  readonly role?: InvitedRole;
 }
 
 /** 申し込みの中身。招かれた人が、管理者に伝える。名前は、出す前に shownHouseholdName を通す */
@@ -62,7 +69,7 @@ export function parseInviteSecret(text: string): InviteSecret | undefined {
 export async function sealInvite(
   inviteKey: InviteKey,
   context: InviteContext,
-  { household, manager }: HouseholdInvite,
+  { household, manager, role }: HouseholdInvite,
 ): Promise<Bytes> {
   const content = encodeContent({
     vault: toText(context.vault),
@@ -72,6 +79,7 @@ export async function sealInvite(
       name: toText(manager.name),
       term: toCount(manager.term),
     },
+    ...(role === undefined ? {} : { role: toRole(role) }),
   });
   return seal(inviteKey.key, additionalData('household-invite', context), content);
 }
@@ -89,6 +97,7 @@ export async function openInvite(
   return {
     household: toText(content.household),
     manager: { ...toContact(manager), name: toText(manager.name), term: toCount(manager.term) },
+    ...(content.role === undefined ? {} : { role: toRole(content.role) }),
   };
 }
 

@@ -1,8 +1,16 @@
 import { encodeBase64Url } from './base64-url.ts';
 import { type Bytes, concatBytes, equalInConstantTime } from './bytes.ts';
-import { type ExchangeDirection, handoverKeyFromShared, memberKeyFromShared } from './derive.ts';
+import {
+  directInviteKeyFromShared,
+  type ExchangeDirection,
+  handoverKeyFromShared,
+  memberKeyFromShared,
+  rosterSealKeyFromShared,
+} from './derive.ts';
+import type { DirectInviteKey } from './direct-invite.ts';
 import { CryptoError } from './error.ts';
 import type { HandoverKey } from './handover.ts';
+import type { RosterSealKey } from './roster.ts';
 import { type ExchangePrivateKey, KEY_LENGTH } from './secrets.ts';
 import { unwrapSecret, type WrapContext, type WrappingKey, wrapSecret } from './wrap.ts';
 
@@ -109,6 +117,38 @@ export function handoverKeyFrom(
   recipient: ExchangeKeyPair,
 ): Promise<HandoverKey> {
   return withShared(recipient, manager, 'recipient', handoverKeyFromShared);
+}
+
+/** オーナーが、名前で招く相手への招待を暗号化する鍵。公開鍵は、相手の控えにあるものだけを渡す */
+export function directInviteKeyFor(
+  manager: ExchangeKeyPair,
+  recipient: ExchangePublicKey,
+): Promise<DirectInviteKey> {
+  return withShared(manager, recipient, 'sender', directInviteKeyFromShared);
+}
+
+/** 届いた名前の招待を開く鍵。公開鍵は、相手の控えにあるものだけを渡す */
+export function directInviteKeyFrom(
+  manager: ExchangePublicKey,
+  recipient: ExchangeKeyPair,
+): Promise<DirectInviteKey> {
+  return withShared(recipient, manager, 'recipient', directInviteKeyFromShared);
+}
+
+/** オーナーが、名簿の印を付ける鍵 */
+export function rosterSealKeyFor(
+  manager: ExchangeKeyPair,
+  recipient: ExchangePublicKey,
+): Promise<RosterSealKey> {
+  return withShared(manager, recipient, 'sender', rosterSealKeyFromShared);
+}
+
+/** 名簿の印を開く鍵。公開鍵は、保管庫の控えにある、印を付けた代のオーナーのものを渡す */
+export function rosterSealKeyFrom(
+  manager: ExchangePublicKey,
+  recipient: ExchangeKeyPair,
+): Promise<RosterSealKey> {
+  return withShared(recipient, manager, 'recipient', rosterSealKeyFromShared);
 }
 
 async function withShared<Key>(

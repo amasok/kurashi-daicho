@@ -2,7 +2,15 @@
 export { hashAuthKey, verifyAuthKey } from './auth-key.ts';
 export type { Bytes } from './bytes.ts';
 export { formatAgentToken, parseAgentToken } from './agent-token.ts';
-export type { Contact } from './content.ts';
+export {
+  type ConfirmedContact,
+  type ContactsContext,
+  MAX_CONTACTS,
+  openContacts,
+  rememberContact,
+  sealContacts,
+} from './contacts.ts';
+export type { Contact, InvitedRole } from './content.ts';
 export {
   deriveAgentTokenLookup,
   deriveAuthKey,
@@ -11,6 +19,7 @@ export {
   inviteKeyFromSecret,
   notesKeyFromAccountKey,
   passkeyPrfInput,
+  sharedWrappingKeyFromAccountKey,
   wrappingKeyFromAccountKey,
   wrappingKeyFromAgentToken,
   wrappingKeyFromPrf,
@@ -25,9 +34,18 @@ export {
   type UnlockStatement,
   verifyDeviceProof,
 } from './device-proof.ts';
+export {
+  type DirectInvite,
+  type DirectInviteContext,
+  type DirectInviteKey,
+  openDirectInvite,
+  sealDirectInvite,
+} from './direct-invite.ts';
 export { CryptoError, type CryptoErrorCode } from './error.ts';
 export {
   createExchangeKeyPair,
+  directInviteKeyFor,
+  directInviteKeyFrom,
   type ExchangeKeyPair,
   type ExchangePublicKey,
   handoverKeyFor,
@@ -35,6 +53,7 @@ export {
   memberKeyFor,
   memberKeyFrom,
   openExchangeKeyPair,
+  rosterSealKeyFrom,
   toExchangePublicKey,
 } from './exchange.ts';
 export { CHUNK_LENGTH, chunkCount, decryptFile, encryptChunk, type FileContext } from './file.ts';
@@ -60,6 +79,7 @@ export {
 export {
   type HouseholdNotes,
   type NotedManager,
+  type NotedMember,
   type NotesContext,
   type NotesKey,
   openInviteSecret,
@@ -81,6 +101,13 @@ export {
   matchesRecoveryKeyEnding,
   parseRecoveryKey,
 } from './recovery-key.ts';
+export {
+  openRoster,
+  type RosterContext,
+  type RosterSealKey,
+  type SealedRoster,
+  sealRoster,
+} from './roster.ts';
 export {
   type AccountKey,
   type AgentToken,
