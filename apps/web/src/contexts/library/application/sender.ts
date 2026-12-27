@@ -1,3 +1,4 @@
+import { filesInUse } from '@torisetsu/domain/library';
 import { written } from './held.ts';
 import {
   advancePending,
@@ -16,7 +17,7 @@ import {
   type ProductWrite,
   type RefusedCode,
 } from './ports.ts';
-import { latestOf, type Shelf, type Shown } from './shelf.ts';
+import { editable, latestOf, type Shelf, type Shown } from './shelf.ts';
 
 const DAY = 24 * 60 * 60_000;
 /** サーバーが送信の ID を残す 90 日より、少し短くする。端末とサーバーの時計がずれていても、越えないため */
@@ -156,8 +157,10 @@ async function startSending(
         shown = await rewrite(shelf.vault, shown, decision.product);
       }
       const { pending } = shown;
+      const product = editable(shown.contents.mine);
       const ready = decision.step === 'send' || decision.step === 'rewrite';
-      if (!ready || !pending || pending.refused) return shown === before ? null : { put: [shown] };
+      if (!ready || !product || !pending || pending.refused)
+        return shown === before ? null : { put: [shown] };
       // 開けなかった控えなどが残っていて、前の世代のまま。受け取り直すまで送らない
       if (pending.started && pending.started.generation !== generation) return null;
       const { base, mine } = pending;
@@ -168,7 +171,8 @@ async function startSending(
         baseVersion: base?.version ?? 0,
         keyVersion: mine.keyVersion,
         record: mine.record,
-        deleted: shown.contents.mine?.product.deletedAt !== undefined,
+        fileIds: filesInUse(product).map((file) => file.id),
+        deleted: product.deletedAt !== undefined,
       };
       found = { write, isFirst: !pending.started };
       if (pending.started) return null;
