@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
+import { PersonalAgents } from '../contexts/agent/ui/personal-vault.tsx';
 import type { Households } from '../contexts/household/index.ts';
 import { DepartedBar, HouseholdBar } from '../contexts/household/ui/household.tsx';
 import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
@@ -47,6 +48,7 @@ import type { Reminder } from '../contexts/reminder/index.ts';
 import { ReminderOffer } from '../contexts/reminder/ui/offer.tsx';
 import { showsReminders } from '../contexts/reminder/ui/reminder-section.tsx';
 import { joinedVaults } from '../contexts/vault/index.ts';
+import { AgentNote, agentVaults, usesAgents } from './agent-vaults.tsx';
 import { ExportPage } from './export.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
@@ -71,6 +73,7 @@ const SENDING_PATHS = {
   approve: vaultPath,
   rotate: rotatePath,
   raise: vaultPath,
+  'allow-agents': vaultPath,
   disband: vaultPath,
 };
 const SECURITY_PATH = '/settings/security';
@@ -128,6 +131,7 @@ export function Home({
   }, [households]);
   const inVaults = isVaultPath(path);
   /** 保管庫の一覧か、1 つの保管庫を出している。書き出すときも、名前を出して選んでもらう */
+  const inAgents = isAgentPath(path);
   const showsVaults = inVaults || path === '/settings' || path === EXPORT_PATH;
   // ログインし直す間はこの画面ごと消えるので、ここで気づくのは、人が離れたときだけ
   const lastPath = useRef(path);
@@ -138,9 +142,9 @@ export function Home({
     else if (before === JOIN_PATH && path !== JOIN_PATH) households.dropLink();
   }, [households, path]);
   useEffect(() => {
-    if (online && showsVaults) void households.refresh();
-  }, [households, online, showsVaults]);
-  const needsAgents = path === '/settings' || isAgentPath(path);
+    if (online && (showsVaults || inAgents)) void households.refresh();
+  }, [households, online, showsVaults, inAgents]);
+  const needsAgents = path === '/settings' || inVaults || isAgentPath(path);
   useEffect(() => {
     if (online && needsAgents) void agents.refresh();
     // 開いたままの画面に戻ってきたときも、聞き直す
@@ -306,6 +310,22 @@ export function Home({
                 products.entries.filter((entry) => entry.vaultId === id && entry.waiting).length
               }
               toUnsent={<Link to={UNSENT_PATH}>まだ送っていない変更を見る</Link>}
+              usesAgents={usesAgents(agentsState)}
+              agentNoteOf={(id) => <AgentNote state={agentsState} vaultId={id} />}
+              personalAgents={
+                usesAgents(agentsState) && (
+                  <PersonalAgents
+                    agents={agents}
+                    state={agentsState}
+                    connection={view.connection}
+                    writable={delivery !== 'never'}
+                    busy={state.busy}
+                    onAllow={(setting) => {
+                      void identity.keys.start({ kind: 'allow-agents', setting });
+                    }}
+                  />
+                )
+              }
             />
           </>
         ) : isAgentPath(path) ? (
@@ -315,6 +335,7 @@ export function Home({
               agents={agents}
               state={agentsState}
               path={path}
+              vaults={agentVaults(householdState)}
               connection={view.connection}
               writable={delivery !== 'never'}
               busy={state.busy}

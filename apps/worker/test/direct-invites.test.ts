@@ -56,6 +56,7 @@ describe('名前で招く', () => {
       members: 1,
       notesVersion: 0,
       nameVersion: 0,
+      agentAccess: false,
     });
     // 受けるまでは、入っていない
     expect((await guest.list()).households.map(({ id }) => id)).not.toContain(owner.vault);

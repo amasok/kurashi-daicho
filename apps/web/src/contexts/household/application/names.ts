@@ -5,10 +5,10 @@ import {
   type RecordKey,
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
+import { AGENT_VAULT_SETTINGS, type AgentVaultSetting } from '@torisetsu/domain/agent';
 import { MEMBER_ROLES, type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import type { OpenedVault } from '../../vault/index.ts';
 import type { KeyedEvent, NewEvent, StoredEvent, StoredName } from './ports.ts';
-import type { Notice } from './state.ts';
 
 // 共有の VK で暗号化する、名前と知らせ
 
@@ -26,14 +26,37 @@ export const sealName = (
   name: string,
 ): Promise<Bytes> => sealText(vault, type, id, version, name);
 
-/**
- * 知らせ。名札は抜けると見えなくなるので、名前も入れる。`role` は、権限を変えたときだけ。
- * `title` は、外へ移した記録の名前
- */
-export async function newEvent(
-  vault: OpenedVault,
-  detail: { readonly name: string; readonly role?: MemberRole; readonly title?: string },
-): Promise<KeyedEvent> {
+/** 知らせに入れるもの。種類ごとに、使うものだけを入れる */
+interface EventDetail {
+  readonly name?: string;
+  /** 権限を変えたとき */
+  readonly role?: MemberRole;
+  /** エージェントに使わせるかを変えたとき */
+  readonly setting?: AgentVaultSetting;
+  readonly allowed?: boolean;
+  /** 外へ移した記録の名前 */
+  readonly title?: string;
+}
+
+/** 開いた知らせ。入っていないか、開けないものは null */
+export interface OpenedEvent {
+  readonly name: string | null;
+  readonly role: MemberRole | null;
+  readonly setting: AgentVaultSetting | null;
+  readonly allowed: boolean | null;
+  /** 外へ移した記録の名前 */
+  readonly title: string | null;
+  /** エージェントの名前。エージェントが書いたときだけ */
+  readonly agent: string | null;
+}
+
+export const UNKNOWN_EVENT: OpenedEvent = {
+  ...{ name: null, role: null, title: null },
+  ...{ setting: null, allowed: null, agent: null },
+};
+
+/** 知らせ。名札は抜けると見えなくなるので、名前も入れる */
+export async function newEvent(vault: OpenedVault, detail: EventDetail): Promise<KeyedEvent> {
   const id = crypto.randomUUID();
   const text = JSON.stringify({ format: EVENT_FORMAT, ...detail });
   const content = await sealText(vault, 'household-event', id, 1, text);
@@ -76,23 +99,25 @@ export async function openName(
 export async function openEvent(
   vault: OpenedVault,
   { id, keyVersion, content }: StoredEvent,
-): Promise<Pick<Notice, 'name' | 'role' | 'title'>> {
-  const unknown = { name: null, role: null, title: null };
+): Promise<OpenedEvent> {
   const context = { keyVersion, type: 'household-event', id, version: 1 } as const;
   const text = await openText(vault, context, content);
-  if (text === null) return unknown;
+  if (text === null) return UNKNOWN_EVENT;
   try {
     const event = JSON.parse(text) as Record<string, unknown> | null;
-    if (event?.format !== EVENT_FORMAT) return unknown;
-    const shown = (value: unknown) =>
-      typeof value === 'string' ? (shownHouseholdName(value) ?? null) : null;
+    if (event?.format !== EVENT_FORMAT) return UNKNOWN_EVENT;
+    const shown = (text: unknown) =>
+      typeof text === 'string' ? (shownHouseholdName(text) ?? null) : null;
     return {
       name: shown(event.name),
       title: shown(event.title),
       role: MEMBER_ROLES.find((role) => role === event.role) ?? null,
+      setting: AGENT_VAULT_SETTINGS.find((setting) => setting === event.setting) ?? null,
+      allowed: typeof event.allowed === 'boolean' ? event.allowed : null,
+      agent: shown(event.agent),
     };
   } catch {
-    return unknown;
+    return UNKNOWN_EVENT;
   }
 }
 

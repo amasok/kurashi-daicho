@@ -1,4 +1,5 @@
 import { CryptoError } from '@torisetsu/crypto';
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import type { EmailAddress } from '@torisetsu/domain/identity';
 import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
 import {
@@ -73,6 +74,8 @@ export type KeyChange =
   | { readonly kind: 'withdraw'; readonly unsent: readonly string[] }
   /** AI のエージェントに渡す文字列を作る */
   | { readonly kind: 'connect-agent'; readonly agent: NewAgent }
+  /** 自分だけの保管庫の、エージェントの設定を許す */
+  | { readonly kind: 'allow-agents'; readonly setting: AgentVaultSetting }
   /** 共有の保管庫を作る、招く、参加する、など */
   | { readonly kind: 'household'; readonly change: HouseholdChange };
 

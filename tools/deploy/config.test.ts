@@ -122,9 +122,12 @@ describe('デプロイの設定', () => {
         LIBRARY_WRITE_DAILY_LIMIT: 8,
         ANONYMOUS_CODE_DAILY_LIMIT: 20,
         ANONYMOUS_CHALLENGE_DAILY_LIMIT: 3,
-        AGENT_TOKEN_DAILY_LIMIT: 12,
+        // 共有の保管庫 10 個分の包みも足す
+        AGENT_TOKEN_DAILY_LIMIT: 32,
         // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
         AGENT_CALL_DAILY_LIMIT: 2,
+        // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
+        AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
         MANUAL_FETCH_DAILY_LIMIT: 1,
         // メールアドレスの変更か、退会とその取り消し。1 回ごとに、届いたコードが 1 つ要る
@@ -151,6 +154,7 @@ describe('デプロイの設定', () => {
         ANONYMOUS_CHALLENGE_DAILY_LIMIT: 100,
         AGENT_TOKEN_DAILY_LIMIT: 2,
         AGENT_CALL_DAILY_LIMIT: 300,
+        AGENT_SHARED_WRITE_DAILY_LIMIT: 0,
         MANUAL_FETCH_DAILY_LIMIT: 30,
         EMAIL_DAILY_LIMIT: 10,
         HOUSEHOLD_DAILY_LIMIT: 20,
@@ -161,21 +165,11 @@ describe('デプロイの設定', () => {
       const current = environments.reduce((sum, [, { vars }]) => sum + rowsOf(vars), 0);
 
       it('前の開発環境がまだ動いていても、無料の枠 (10 万行) に余裕を残す', () => {
-        const previous = rowsOf(PREVIOUS_DEVELOPMENT);
-        expect([current, previous]).toEqual([81_492, 11_904]);
+        // 前の環境のトークンには、共有の保管庫の包みがない (1 個 12 行)
+        const previous =
+          rowsOf(PREVIOUS_DEVELOPMENT) - PREVIOUS_DEVELOPMENT.AGENT_TOKEN_DAILY_LIMIT * 20;
+        expect([current, previous]).toEqual([82_662, 11_904]);
         expect(current + previous).toBeLessThanOrEqual(96_000);
-      });
-
-      it('この後の段で足す分も、先に空けてある', () => {
-        // docs/cost.md の「D1 の書き込みの配り方」。足した段で、ここから上の表に移す
-        const planned =
-          // 5-11: エージェントが共有の保管庫に書く (300 回と 50 回)
-          (300 + 50) * 3 +
-          // 5-11: トークンに、共有の保管庫 10 個分の包みを足す
-          total('AGENT_TOKEN_DAILY_LIMIT') * 20;
-        const all = current + planned + rowsOf(PREVIOUS_DEVELOPMENT);
-        expect(all).toBe(94_566);
-        expect(all).toBeLessThanOrEqual(96_000);
       });
     });
 

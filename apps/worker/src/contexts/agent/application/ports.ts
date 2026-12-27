@@ -1,4 +1,9 @@
-import type { AgentPermissions } from '@torisetsu/domain/agent';
+import type {
+  AgentPermissions,
+  AgentVaultSetting,
+  AgentVaultSettings,
+} from '@torisetsu/domain/agent';
+import type { AgentEventKind } from '@torisetsu/domain/household';
 import type { ManualProblem } from '@torisetsu/domain/library';
 import type { KeyChange, OpenSession } from '../../identity/index.ts';
 
@@ -15,6 +20,15 @@ export interface NewAgentToken extends SealedToken {
   /** トークンから導いた、探すための値 */
   readonly lookup: string;
   readonly keyWrap: string;
+  /** 一緒に使う、共有の保管庫 */
+  readonly shared: readonly SharedVaultKey[];
+}
+
+/** トークンから導いた鍵で包んだ、共有の VK */
+interface SharedVaultKey {
+  readonly vaultId: string;
+  readonly keyVersion: number;
+  readonly keyWrap: string;
 }
 
 export interface AgentToken extends SealedToken {
@@ -22,6 +36,8 @@ export interface AgentToken extends SealedToken {
   readonly expiresAt: number;
   /** UTC の日付 */
   readonly lastUsedOn: string | null;
+  /** いまの版の鍵を持っている、共有の保管庫 */
+  readonly sharedVaultIds: readonly string[];
 }
 
 /** 書けなかった理由 */
@@ -58,27 +74,119 @@ export interface AgentTokenStore {
   ): Promise<'stopped' | 'not-found' | 'unauthenticated'>;
 }
 
-/** トークンから開いた、1 つの要求の間の権限。鍵は、包まれたまま */
-export interface AgentSession extends AgentPermissions {
-  /** トークンの ID */
-  readonly id: string;
-  /** 名前の暗号文 */
-  readonly name: string;
-  readonly accountId: string;
+/** 保管庫の設定を変えられなかった理由 */
+export type SettingRefusal = Extract<
+  CreateRefusal,
+  'unauthenticated' | 'read-only' | 'proof-rejected' | 'not-found' | 'daily-limit'
+>;
+
+/** 自分だけの保管庫の、エージェントの設定 */
+export interface AgentVaultStore {
+  read(session: OpenSession, now: number): Promise<AgentVaultSettings | undefined>;
+  /**
+   * もうその値なら、何も書かずに 'done' を返す
+   * @param authKeyHash 許すときだけ要る
+   */
+  set(
+    session: OpenSession,
+    setting: AgentVaultSetting,
+    change: { readonly allowed: false } | { readonly allowed: true; readonly authKeyHash: string },
+    now: number,
+  ): Promise<'done' | SettingRefusal>;
+}
+
+/** 1 つの保管庫の鍵。トークンから導いた鍵で包んである */
+export interface AgentVaultKey {
   readonly vaultId: string;
   readonly keyVersion: number;
   readonly keyWrap: string;
 }
 
+/** トークンから開いた、1 つの要求の間の権限と、使う保管庫。鍵は、包まれたまま */
+export interface AgentSession extends AgentPermissions, AgentVaultKey {
+  /** トークンの ID */
+  readonly id: string;
+  /** 名前の暗号文。`home` の鍵で開く */
+  readonly name: string;
+  readonly accountId: string;
+  /** トークンの、自分だけの保管庫 */
+  readonly home: AgentVaultKey;
+  readonly isShared: boolean;
+  /** 持ち主が、使う保管庫に書ける。「見るだけ」の人なら false */
+  readonly canWrite: boolean;
+  /** 種類「人」を見せる。読む文と書く文も、いまも許しているかを確かめる */
+  readonly showsPeople: boolean;
+  /** `keyVersion` の鍵で暗号化した、`previousVersion` の鍵。古い順。共有の保管庫だけ */
+  readonly previousKeys: readonly PreviousKey[];
+}
+
+export interface PreviousKey {
+  readonly keyVersion: number;
+  readonly previousVersion: number;
+  readonly key: string;
+}
+
+/** 道具の見せ方。使う保管庫を選ぶ前に決まるもの */
+export interface AgentReach {
+  /** 共有の保管庫の包みがある。使えるかは、まだ分からない */
+  readonly hasShared: boolean;
+  /** いま使える保管庫のどれかで、「人」を許している */
+  readonly reachesPeople: boolean;
+}
+
+/** `find` が返すもの。使う保管庫は、自分だけの保管庫 */
+export type AgentLogin = AgentSession & AgentReach;
+
+/** いま使える、共有の保管庫 */
+export interface SharedVault extends AgentVaultKey {
+  /** 名前の暗号文と、暗号化した鍵の版と、名前の版 */
+  readonly name: {
+    readonly content: string;
+    readonly keyVersion: number;
+    readonly version: number;
+  };
+  readonly canWrite: boolean;
+  readonly showsPeople: boolean;
+}
+
+export type CallOutcome =
+  | 'counted'
+  | 'daily-limit'
+  | 'unauthenticated'
+  /** その保管庫は使えない。どの条件のせいかは分けない */
+  | 'vault-unavailable';
+
 export interface AgentSessionStore {
   /** 止めた・切れた・切り離した・知らないトークンは、どれも undefined */
-  find(lookup: string, now: number): Promise<AgentSession | undefined>;
-  /** 道具を呼ぶ 1 回を数える。まだ使えることも、同じ文で確かめる。断るときは、1 行も書かない */
-  countCall(
+  find(lookup: string, now: number): Promise<AgentLogin | undefined>;
+  /** 使う保管庫を、共有のものに替える。いま使えなければ undefined */
+  choose(session: AgentSession, vaultId: string, now: number): Promise<AgentSession | undefined>;
+  /** いま使える、共有の保管庫。自分だけの保管庫が使えるかも一緒に返す */
+  vaults(
     session: AgentSession,
     now: number,
-  ): Promise<'counted' | 'daily-limit' | 'unauthenticated'>;
+  ): Promise<{ readonly home: boolean; readonly shared: readonly SharedVault[] }>;
+  /**
+   * 道具を呼ぶ 1 回を数える。まだ使えることも、同じ文で確かめる。断るときは、1 行も書かない
+   * @param needsVault 使う保管庫がまだ使えることも確かめるか
+   */
+  countCall(session: AgentSession, now: number, needsVault?: boolean): Promise<CallOutcome>;
+  /** 読むか書く文が断ったときに、トークンと保管庫のどちらが使えないのかを確かめる */
+  whyClosed(
+    session: AgentSession,
+    now: number,
+  ): Promise<Extract<CallOutcome, 'unauthenticated' | 'vault-unavailable'>>;
 }
+
+/** 書くときに残す知らせ。中身は、使う保管庫の鍵で暗号化してある。共有の保管庫だけ */
+export interface AgentNotice {
+  readonly kind: AgentEventKind;
+  readonly id: string;
+  readonly content: string;
+}
+
+/** 製品を書くエージェント */
+export type AgentWriter = AgentSession & { readonly notice: AgentNotice | undefined };
 
 /** 暗号文のままの製品。「消したもの」は入らない */
 export interface SealedProduct {
@@ -101,12 +209,12 @@ export interface SealedPage {
 export interface ProductReader {
   /** `after` より後に変わったもの。1 回の要求で復号できる分だけ */
   page(session: AgentSession, after: number, now: number): Promise<SealedPage | undefined>;
-  /** 「消したもの」に移したか、完全に消したものは 'deleted'。ないものと、ほかの人のものは null */
+  /** 「消したもの」は `deleted` が true。完全に消したもの、ないもの、ほかの人のものは null */
   find(
     session: AgentSession,
     id: string,
     now: number,
-  ): Promise<SealedProduct | 'deleted' | null | undefined>;
+  ): Promise<(SealedProduct & { readonly deleted: boolean }) | null | undefined>;
 }
 
 /** 新しい製品の暗号文。ID は、どちらもサーバーが作る */
@@ -120,10 +228,12 @@ export interface NewProduct {
 
 /** 足せなかった理由 */
 export type AddRefusal =
-  /** 確かめた後に、トークンが使えなくなった */
+  /** 確かめた後に、トークンか保管庫が使えなくなった */
   | 'unauthenticated'
   /** 追加の許可がない */
   | 'read-only'
+  /** 持ち主が「見るだけ」の人 */
+  | 'view-only'
   /** 確かめた後に、保管庫が変わった */
   | 'vault-changed'
   | 'too-many-products'
@@ -140,7 +250,7 @@ export type AddRefusal =
 
 export interface ProductAdder {
   /** トークンの許可・回数・`compared` のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
-  add(session: AgentSession, product: NewProduct, now: number): Promise<'done' | AddRefusal>;
+  add(writer: AgentWriter, product: NewProduct, now: number): Promise<'done' | AddRefusal>;
 }
 
 /**
@@ -171,7 +281,7 @@ export type EditRefusal =
 
 export interface ProductEditor {
   /** トークンの許可・回数・版のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
-  write(session: AgentSession, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
+  write(writer: AgentWriter, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
 }
 
 export interface ManualChecker {
@@ -191,6 +301,7 @@ export interface McpDependencies {
 
 export interface AgentDependencies {
   readonly tokens: AgentTokenStore;
+  readonly vault: AgentVaultStore;
   /** 新しく作れるか。切っている間も、一覧と止めることはできる */
   readonly creatable: boolean;
   readonly now: () => number;

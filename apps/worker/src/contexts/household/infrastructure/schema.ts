@@ -34,6 +34,8 @@ export const householdMembers = sqliteTable(
     endedAt: integer('ended_at'),
     role: text({ enum: MEMBER_ROLES }).notNull(),
     endedBy: text('ended_by', { enum: END_REASONS }),
+    /** その人のエージェントに使わせるか。オーナーの行では見ない */
+    agentAllowed: integer('agent_allowed', { mode: 'boolean' }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.vaultId, table.accountId] })],
 );
@@ -105,4 +107,5 @@ export const householdCounts = sqliteTable('household_counts', {
   day: text().primaryKey(),
   weight: integer().notNull(),
   operationId: text('operation_id').notNull(),
+  agentWrites: integer('agent_writes').notNull(),
 });

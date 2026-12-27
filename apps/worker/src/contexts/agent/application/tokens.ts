@@ -1,5 +1,6 @@
-import { changeKeys, type Notice, type OpenSession } from '../../identity/index.ts';
-import type { AgentDependencies, CreateRefusal, NewAgentToken } from './ports.ts';
+import { changeKeys, hashOf, type Notice, type OpenSession } from '../../identity/index.ts';
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
+import type { AgentDependencies, CreateRefusal, NewAgentToken, SettingRefusal } from './ports.ts';
 
 /** 作れたら、本人に送る知らせを返す。送り直しで、もう作れていたときの知らせは null */
 export async function createAgentToken(
@@ -22,4 +23,23 @@ export async function createAgentToken(
   // 上の関数の中で入れ替わることを、型は追えない
   const refused = result as 'resumed' | CreateRefusal;
   return refused === 'resumed' ? { notice: null } : { refusal: refused };
+}
+
+/** 自分だけの保管庫の、エージェントの設定を変える。鍵の変更ではないので、知らせのメールは送らない */
+export async function setAgentVault(
+  { vault, now }: AgentDependencies,
+  session: OpenSession,
+  change: { readonly setting: AgentVaultSetting } & (
+    { readonly allowed: false } | { readonly allowed: true; readonly authKey: string }
+  ),
+): Promise<'done' | SettingRefusal> {
+  const { setting } = change;
+  return vault.set(
+    session,
+    setting,
+    change.allowed
+      ? { allowed: true, authKeyHash: await hashOf(change.authKey) }
+      : { allowed: false },
+    now(),
+  );
 }

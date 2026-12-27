@@ -49,7 +49,7 @@ export interface WriteAccess<Writer, Reason extends string = never> {
   /** ほかに、書く文で確かめること */
   readonly checks?: (writer: Writer, now: number) => readonly (readonly [Reason, SQL])[];
   /** 書いたときだけ、一緒に数える文 */
-  readonly count?: (writer: Writer, now: number, when: SQL) => BatchItem<'sqlite'>;
+  readonly count?: (writer: Writer, now: number, when: SQL) => readonly BatchItem<'sqlite'>[];
 }
 
 /** @param writesPerDay アプリ全体で、1 日に製品を書ける回数 (docs/cost.md) */
@@ -258,7 +258,7 @@ export function productWriter<
     // 付けたり外したりを繰り返して、D1 の書き込みの枠を使い切らせない。付け直しと外しは、
     // 4 個ごとに 1 回と数える
     const flipped = sql`(SELECT count(*) FROM files WHERE ${own} AND ${files.state} = CASE WHEN ${named} THEN 'detached' ELSE 'attached' END)`;
-    const counted = access.count?.(writer, now, recorded);
+    const counted = access.count?.(writer, now, recorded) ?? [];
     const [[decided], blockedFiles] = await db.batch([
       db.select({ outcome }).from(ONE_ROW),
       db.select({ id: sql<string>`id`, missing: sql<number>`missing` }).from(blocked),
@@ -276,7 +276,7 @@ export function productWriter<
         .set({ recordBytes: sql`${storageUsage.recordBytes} + ${growth}` })
         .where(sql`${storageUsage.scope} IN (${ALL}, ${owner}) AND ${recorded}`),
       countWrite(db, now, recorded, sql`1 + (${flipped} + 3) / 4`),
-      ...(counted ? [counted] : []),
+      ...counted,
       db
         .update(files)
         .set({ state: 'attached', productId, deleteAt: null })

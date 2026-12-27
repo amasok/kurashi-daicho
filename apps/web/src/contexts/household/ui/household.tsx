@@ -9,6 +9,7 @@ import type {
   Member,
   Notice,
 } from '../application/state.ts';
+import { AgentSection, canUseAgents } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import {
   dateText,
@@ -41,6 +42,8 @@ function doneText({ kind, people }: NonNullable<HouseholdState['done']>): string
       return '参加しました。';
     case 'raise':
       return 'できることを変えました。';
+    case 'allow-agents':
+      return 'エージェントの設定を変えました。';
     case 'rotate':
       return people.length > 0
         ? `${namesText(people)}を外しました。鍵も新しくしました。`
@@ -183,6 +186,8 @@ export function HouseholdScreen({
   canInvite,
   unsent,
   toUnsent,
+  showsAgents,
+  agentNote,
   onOpen,
   onInvite,
   children,
@@ -194,6 +199,9 @@ export function HouseholdScreen({
   unsent: number;
   /** まだ送っていない変更の画面へのリンク */
   toUnsent: ReactNode;
+  showsAgents: boolean;
+  /** エージェントに使わせてよい人に出す、つなぎ方 */
+  agentNote: ReactNode;
   /** この保管庫の、先の画面へ移る */
   onOpen: (path: string) => void;
   onInvite: () => void;
@@ -322,11 +330,11 @@ export function HouseholdScreen({
                         onOpen(memberPath(id, member.accountId));
                       }}
                     >
-                      <MemberText member={member} members={members} />
+                      <MemberText {...{ member, household, showsAgents }} />
                       <Icon name="forward" size={20} />
                     </button>
                   ) : (
-                    <MemberText member={member} members={members} />
+                    <MemberText {...{ member, household, showsAgents }} />
                   )}
                 </li>
               ))}
@@ -361,6 +369,9 @@ export function HouseholdScreen({
             disabled={blocked !== null}
           />
         )}
+        {showsAgents && keys === 'open' && (
+          <AgentSection {...{ households, blocked, busy, onSubmit, household }} note={agentNote} />
+        )}
         {children}
         {notices?.household === id && <Notices households={households} notices={notices.found} />}
         {isOwner ? (
@@ -377,7 +388,15 @@ export function HouseholdScreen({
   );
 }
 
-function MemberText({ member, members }: { member: Member; members: readonly Member[] }) {
+function MemberText({
+  member,
+  household,
+  showsAgents,
+}: {
+  member: Member;
+  household: Household;
+  showsAgents: boolean;
+}) {
   return (
     <div>
       <strong>
@@ -386,7 +405,8 @@ function MemberText({ member, members }: { member: Member; members: readonly Mem
       </strong>
       <span>
         {ROLE_NAMES[member.role]}
-        {isNameShared(member, members) && `・${dateText(member.joinedAt)}に参加`}
+        {showsAgents && `・エージェント${canUseAgents(household, member) ? '可' : '不可'}`}
+        {isNameShared(member, household.members) && `・${dateText(member.joinedAt)}に参加`}
       </span>
       {member.confirmed !== 'yes' && (
         <span className="problem">{UNCONFIRMED[member.confirmed]}</span>

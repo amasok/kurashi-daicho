@@ -1,4 +1,4 @@
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { AGENT_PAGE } from '../application/limits.ts';
 import type { LiveProduct } from '../application/ports.ts';
@@ -66,33 +66,30 @@ export function productReader<Reader extends { readonly vaultId: string }>(
       };
     },
 
-    /** 「消したもの」に移したか、完全に消したものは 'deleted'。ないものは null */
+    /** 「消したもの」も、消してあると分かる形で返す。完全に消したものと、ないものは null */
     async find(
       reader: Reader,
       id: string,
       now: number,
-    ): Promise<LiveProduct | 'deleted' | null | undefined> {
+    ): Promise<(LiveProduct & { readonly deleted: boolean }) | null | undefined> {
       const [[vault], [product]] = await db.batch([
+        db.select({ readable: sql<number>`${readable(reader, now)}` }).from(ONE_ROW),
         db
-          .select({
-            readable: sql<number>`${readable(reader, now)}`,
-            exists: sql<number>`EXISTS (SELECT 1 FROM products WHERE vault_id = ${reader.vaultId} AND id = ${id})`,
-          })
-          .from(ONE_ROW),
-        db
-          .select(COLUMNS)
+          .select({ ...COLUMNS, deletedAt: products.deletedAt })
           .from(products)
           .where(
             and(
               eq(products.vaultId, reader.vaultId),
               eq(products.id, id),
-              LIVE,
+              isNotNull(products.record),
               readable(reader, now),
             ),
           ),
       ]);
       if (vault?.readable !== 1) return undefined;
-      return product ?? (vault.exists === 1 ? 'deleted' : null);
+      if (!product) return null;
+      const { deletedAt, ...found } = product;
+      return { ...found, deleted: deletedAt !== null };
     },
   };
 }

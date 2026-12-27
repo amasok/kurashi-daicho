@@ -146,7 +146,7 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
   function restoreSteps(now: number) {
     const [, steps = ''] = /```sql\n([^]*?)```/.exec(env.RELEASE_DOC) ?? [];
     const queries = steps.split(';').map((query) => query.trim().replaceAll(/\s+/g, ' '));
-    expect(queries.filter((query) => query !== '')).toHaveLength(5);
+    expect(queries.filter((query) => query !== '')).toHaveLength(7);
     return queries
       .filter((query) => query !== '')
       .map((query) =>

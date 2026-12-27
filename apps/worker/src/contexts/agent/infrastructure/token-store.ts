@@ -3,7 +3,7 @@ import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import type { KeyChange, OpenSession } from '../../identity/index.ts';
-import type { AgentTokenStore, CreateRefusal } from '../application/ports.ts';
+import type { AgentTokenStore, CreateRefusal, NewAgentToken } from '../application/ports.ts';
 import { agentTokens } from './schema.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -30,10 +30,28 @@ export interface AgentAccess {
     change: KeyChange,
     when: SQL,
   ) => { readonly record: BatchItem<'sqlite'>; readonly recorded: SQL };
-  /** トークンの保管庫は、自分だけのものに限る */
+  /** トークンの元になる保管庫は、自分だけのものに限る */
   readonly personalVaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
   readonly addAgentWrap: (d1: D1Database, wrap: HeldWrap, when: SQL) => BatchItem<'sqlite'>;
   readonly agentWrapHeld: (wrap: HeldWrap) => SQL;
+  /** 選んだどれもが、その人がいま開ける共有の保管庫か。`current` は、鍵の版が同じことも確かめる */
+  readonly sharedVaultsOpenable: (
+    accountId: string,
+    wraps: NewAgentToken['shared'],
+    options: { readonly current: boolean },
+  ) => SQL;
+  readonly addSharedAgentWraps: (
+    d1: D1Database,
+    held: {
+      readonly tokenId: string;
+      readonly wraps: NewAgentToken['shared'];
+      readonly createdAt: number;
+    },
+    when: SQL,
+  ) => BatchItem<'sqlite'>;
+  readonly sharedAgentWrapsHeld: (tokenId: string, wraps: NewAgentToken['shared']) => SQL;
+  /** トークンに包みのある、共有の保管庫の `vault_id` を選ぶ問い合わせ */
+  readonly sharedVaultsHeldBy: (tokenId: SQL) => SQL;
   readonly removeAgentWraps: (d1: D1Database, tokenIds: SQL) => BatchItem<'sqlite'>;
 }
 
@@ -45,8 +63,8 @@ export function agentTokenStore(
 ): AgentTokenStore {
   const db = drizzle(d1);
   return {
-    list: (accountId, now) =>
-      db
+    async list(accountId, now) {
+      const tokens = await db
         .select({
           id: agentTokens.id,
           name: agentTokens.name,
@@ -57,12 +75,18 @@ export function agentTokenStore(
           createdAt: agentTokens.createdAt,
           expiresAt: agentTokens.expiresAt,
           lastUsedOn: agentTokens.lastUsedDay,
+          sharedVaultIds: sql<string>`(SELECT json_group_array(chosen.vault_id) FROM (${access.sharedVaultsHeldBy(sql`${agentTokens.id}`)}) AS chosen)`,
         })
         .from(agentTokens)
         .where(usable(accountId, now))
-        .orderBy(desc(agentTokens.createdAt), agentTokens.id),
+        .orderBy(desc(agentTokens.createdAt), agentTokens.id);
+      return tokens.map(({ sharedVaultIds, ...token }) => ({
+        ...token,
+        sharedVaultIds: JSON.parse(sharedVaultIds) as string[],
+      }));
+    },
 
-    async create({ keyWrap, ...token }, change) {
+    async create({ keyWrap, shared, ...token }, change) {
       const { session, now } = change;
       const { accountId } = session;
       const { id, lookup, name, vaultId, keyVersion, canAdd, canDelete } = token;
@@ -72,7 +96,7 @@ export function agentTokenStore(
       const full = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${usable(accountId, now)}) >= ${MAX_AGENT_TOKENS}`;
       const today = Math.floor(now / DAY) * DAY;
       const spent = sql`(SELECT count(*) FROM ${agentTokens} WHERE ${agentTokens.createdAt} >= ${today}) >= ${createsPerDay}`;
-      const current = access.personalVaultOpenable(accountId, vaultId, keyVersion);
+      const current = sql`${access.personalVaultOpenable(accountId, vaultId, keyVersion)} AND ${access.sharedVaultsOpenable(accountId, shared, { current: true })}`;
       const { record, recorded } = access.keyChange(
         db,
         change,
@@ -89,19 +113,22 @@ export function agentTokenStore(
         eq(agentTokens.canAdd, canAdd),
         eq(agentTokens.canDelete, canDelete),
         isNull(agentTokens.stoppedAt),
-      )}) AND ${access.agentWrapHeld(wrap)}`;
+      )}) AND ${access.agentWrapHeld(wrap)} AND ${access.sharedAgentWrapsHeld(id, shared)}`;
       const refusals: readonly (readonly [CreateRefusal | 'same', SQL])[] = [
         ['unauthenticated', sql`NOT ${access.sessionOpen(session, now)}`],
         ['read-only', sql`NOT ${access.sessionWritable(session, now)}`],
         ['proof-rejected', sql`NOT ${access.authKeyMatches(change)}`],
         ['same', same],
-        ['not-found', sql`NOT ${access.personalVaultOpenable(accountId, vaultId)}`],
-        ['vault-key-changed', sql`NOT ${current}`],
+        [
+          'not-found',
+          sql`NOT ${access.personalVaultOpenable(accountId, vaultId)} OR NOT ${access.sharedVaultsOpenable(accountId, shared, { current: false })}`,
+        ],
+        ['vault-key-changed', sql`NOT (${current})`],
         ['id-taken', taken],
         ['too-many-tokens', full],
         ['daily-limit', spent],
       ];
-      const [, , , [decided]] = await db.batch([
+      const [, , , , [decided]] = await db.batch([
         record,
         db
           .insert(agentTokens)
@@ -109,6 +136,7 @@ export function agentTokenStore(
             sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0 WHERE ${recorded}`,
           ),
         access.addAgentWrap(d1, wrap, recorded),
+        access.addSharedAgentWraps(d1, { tokenId: id, wraps: shared, createdAt: now }, recorded),
         // 書けたか、書けなかったなら理由は何かを、同じ batch の中で見る
         db.select({ reason: firstMet(refusals), written: sql<number>`${recorded}` }).from(ONE_ROW),
       ]);

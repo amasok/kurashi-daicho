@@ -268,7 +268,7 @@ describe('断られた要求は、D1 に 1 行も書かない', () => {
     for (let index = 0; index < 19; index += 1) {
       const id = crypto.randomUUID();
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
+        env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0, NULL, 0)").bind(id),
         env.DB.prepare(
           "INSERT INTO household_members (vault_id, account_id, name, name_key_version, name_version, notes, notes_version, notes_term, joined_at, ended_at, role, ended_by) VALUES (?, ?, '', 1, 1, '', 1, 1, 0, NULL, 'edit', NULL)",
         ).bind(id, guest.id),

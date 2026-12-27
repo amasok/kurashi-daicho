@@ -7,6 +7,9 @@ export const vaults = sqliteTable('vaults', {
   kind: text({ enum: ['personal', 'household'] }).notNull(),
   keyVersion: integer('key_version').notNull(),
   createdAt: integer('created_at').notNull(),
+  /** NULL は、種類ごとのはじめの値。自分だけは許す、共有は許さない */
+  agentAccess: integer('agent_access', { mode: 'boolean' }),
+  agentPeople: integer('agent_people', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const vaultKeyWraps = sqliteTable(

@@ -4,11 +4,13 @@ import {
   type AgentApi,
   AgentError,
   type AgentErrorCode,
+  type AgentPorts,
   type NewAgentToken,
   type StoredAgent,
 } from '../../src/contexts/agent/application/ports.ts';
 import { createAgents } from '../../src/contexts/agent/index.ts';
 import type { Identity } from '../../src/contexts/identity/index.ts';
+import type { AgentVaultSettings } from '@torisetsu/domain/agent';
 import type { FakeServer } from './fakes.ts';
 
 type Method = keyof AgentApi;
@@ -20,6 +22,7 @@ export class FakeAgentServer {
   /** 使い終わったら 0 になる、送った側のバイト列 */
   readonly authKeys: Bytes[] = [];
   creatable = true;
+  vault: AgentVaultSettings = { access: true, people: false };
   readonly #server: FakeServer | undefined;
   readonly #faults: { method: Method; when: 'before' | 'after'; code: AgentErrorCode }[] = [];
   #gate: Promise<unknown> = Promise.resolve();
@@ -47,10 +50,14 @@ export class FakeAgentServer {
     };
   }
 
-  agents(identity: Identity) {
+  agents(
+    identity: Identity,
+    sharedVaultKeys: AgentPorts['sharedVaultKeys'] = () => Promise.resolve([]),
+  ) {
     return createAgents({
       api: this.api,
       vaultKeyWraps: () => this.#server?.api.vaultKeyWraps() ?? Promise.resolve([]),
+      sharedVaultKeys,
       asOpened: identity.keys.ask,
       sessionLost: () => void identity.sessionLost(),
     });
@@ -79,6 +86,7 @@ export class FakeAgentServer {
           createdAt: 0,
           expiresAt: 1,
           lastUsedOn: null,
+          sharedVaultIds: request.shared.map(({ vaultId }) => vaultId),
         });
       });
     },
@@ -86,6 +94,13 @@ export class FakeAgentServer {
       this.#answer('stop', () => {
         if (!this.tokens.delete(id)) throw new AgentError('closed');
       }),
+    vault: () => this.#answer('vault', () => this.vault),
+    setVault: (setting, authKey) => {
+      if (authKey) this.authKeys.push(authKey);
+      return this.#answer('setVault', () => {
+        this.vault = { ...this.vault, [setting]: authKey !== null };
+      });
+    },
   };
 
   async #answer<T>(method: Method, work: () => T): Promise<T> {

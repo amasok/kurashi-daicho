@@ -6,8 +6,21 @@ export const HOUSEHOLD_EVENT_KINDS = [
   'role-changed',
   /** 記録を、別の保管庫へ移した */
   'moved-out',
+  /** エージェントの設定を変えた。`accountId` は、保管庫の設定ならオーナー、人ごとの可・不可ならその人 */
+  'agents-changed',
+  'agent-allowed',
+  /** エージェントが足した・直した・消した。`accountId` は、トークンの持ち主 */
+  'agent-added',
+  'agent-edited',
+  'agent-deleted',
 ] as const;
 export type HouseholdEventKind = (typeof HOUSEHOLD_EVENT_KINDS)[number];
+
+/** エージェントが書いたときの知らせの種類 */
+export type AgentEventKind = Extract<
+  HouseholdEventKind,
+  'agent-added' | 'agent-edited' | 'agent-deleted'
+>;
 
 /**
  * もう保管庫に入っていない理由

@@ -1,5 +1,6 @@
 import type { AuthKey, Bytes } from '@torisetsu/crypto';
 import type { EndReason, HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
+import type { AgentTarget } from './agent-settings.ts';
 import type { HouseholdKeys } from '../../vault/index.ts';
 
 export type HouseholdErrorCode =
@@ -110,7 +111,7 @@ export interface StoredName extends Versioned {
 export interface StoredEvent {
   readonly id: string;
   readonly kind: HouseholdEventKind;
-  /** 参加した・抜けた・外された・権限が変わった人 */
+  /** 参加した・抜けた・外された・権限が変わった人か、エージェントの持ち主 */
   readonly accountId: string;
   readonly createdAt: number;
   readonly keyVersion: number;
@@ -163,6 +164,7 @@ export interface StoredHousehold {
     readonly name: StoredName;
     readonly role: MemberRole;
     readonly joinedAt: number;
+    readonly agentAllowed: boolean;
   }[];
   /** 記録の、いちばん新しい変更の番号。まだなければ 0 */
   readonly latestChange: number;
@@ -171,6 +173,8 @@ export interface StoredHousehold {
   readonly roster: StoredRoster | null;
   /** 名前で招いて、まだ受けていない人。オーナーにだけ見える */
   readonly directInvites: readonly StoredDirectInvite[];
+  readonly agentAccess: boolean;
+  readonly agentPeople: boolean;
 }
 
 export interface StoredDirectInvite {
@@ -195,6 +199,7 @@ export interface ReceivedInvite {
   readonly keyWrap: Bytes;
   readonly expiresAt: number;
   readonly members: number;
+  readonly agentAccess: boolean;
   /** 前にいたときの、自分の控えと名札の版。なければ 0 */
   readonly notesVersion: number;
   readonly nameVersion: number;
@@ -266,6 +271,7 @@ export interface FoundInvite {
   readonly expiresAt: number;
   /** いまの人数。オーナーも入れる */
   readonly members: number;
+  readonly agentAccess: boolean;
   /** もう自分が申し込んだか */
   readonly requested: boolean;
   /** 前にいたときの、自分の控えの版。なければ 0 */
@@ -374,6 +380,16 @@ export interface HouseholdApi {
   changeRole(
     vaultId: string,
     member: string,
+    event: KeyedEvent,
+    authKey: AuthKey | null,
+  ): Promise<void>;
+  /**
+   * エージェントに使わせるかを変える
+   * @param authKey 許すときだけ渡す。null なら止める
+   */
+  setAgents(
+    vaultId: string,
+    target: AgentTarget,
     event: KeyedEvent,
     authKey: AuthKey | null,
   ): Promise<void>;

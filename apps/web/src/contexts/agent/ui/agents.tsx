@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agent, Agents, AgentsState } from '../application/agents.ts';
 import type { AgentErrorCode } from '../application/ports.ts';
+import type { AgentVault } from './agent-screens.tsx';
 import { BLOCKED, expiryText, lastUsedText } from './messages.ts';
 import { BackBar, Heading, Icon, ProblemText } from './parts.tsx';
 
@@ -10,6 +11,7 @@ import { BackBar, Heading, Icon, ProblemText } from './parts.tsx';
 export function AgentsScreen({
   agents,
   state,
+  vaults,
   connection,
   writable,
   onBack,
@@ -17,6 +19,7 @@ export function AgentsScreen({
 }: {
   agents: Agents;
   state: AgentsState;
+  vaults: readonly AgentVault[];
   connection: Connection;
   /** 付け戻しで切り離されたアカウントでは、止めることだけができる */
   writable: boolean;
@@ -42,7 +45,12 @@ export function AgentsScreen({
         </div>
         {blocked && <p className="note">{blocked}</p>}
         {known ? (
-          <AgentCards agents={agents} list={known.agents} disabled={blocked !== null} />
+          <AgentCards
+            agents={agents}
+            list={known.agents}
+            vaults={vaults}
+            disabled={blocked !== null}
+          />
         ) : (
           !blocked && (
             <p className="text">
@@ -81,10 +89,12 @@ export function AgentsScreen({
 function AgentCards({
   agents,
   list,
+  vaults,
   disabled,
 }: {
   agents: Agents;
   list: readonly Agent[];
+  vaults: readonly AgentVault[];
   disabled: boolean;
 }) {
   if (list.length === 0) return <p className="text">つないでいるエージェントは、ありません。</p>;
@@ -99,6 +109,9 @@ function AgentCards({
           <p>
             できること：<strong>{permissionsOf(agent)}</strong>
           </p>
+          {agent.sharedVaultIds.length > 0 && (
+            <p>使う保管庫：{vaultsOf(agent, vaults).join('、')}</p>
+          )}
           <p>最後に使った日：{lastUsedText(agent.lastUsedOn)}</p>
           <p>期限：{expiryText(agent.expiresAt)}</p>
           <StopButton
@@ -199,6 +212,16 @@ export function StillConnected({ state, action }: { state: AgentsState; action: 
     </div>
   );
 }
+
+/** 許されていないものには、そう添える */
+const vaultsOf = ({ sharedVaultIds }: Agent, vaults: readonly AgentVault[]): string[] => [
+  '自分',
+  ...sharedVaultIds.map((id) => {
+    const vault = vaults.find((known) => known.id === id);
+    if (!vault) return '共有の保管庫';
+    return vault.isAllowed ? vault.name : `${vault.name}（いまは許されていません）`;
+  }),
+];
 
 export const nameOf = ({ name }: Agent): string => name ?? '名前を開けないエージェント';
 

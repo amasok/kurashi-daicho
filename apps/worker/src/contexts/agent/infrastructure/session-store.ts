@@ -1,15 +1,46 @@
 import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
-import type { AgentSession, AgentSessionStore, EditAction } from '../application/ports.ts';
+import type {
+  AgentNotice,
+  AgentSession,
+  AgentSessionStore,
+  AgentWriter,
+  EditAction,
+  PreviousKey,
+} from '../application/ports.ts';
 import { agentTokens } from './schema.ts';
 
-/** identity と vault の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
+/** identity・vault・household の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
 export interface AgentStanding {
   /** 無効にも、切り離しにもなっていない */
   readonly accountAttached: (accountId: SQL) => SQL;
-  readonly vaultOpenable: (accountId: SQL, vaultId: SQL, keyVersion: SQL) => SQL;
+  /** トークンの、自分だけの保管庫。エージェントに使わせるかは見ない */
+  readonly homeOpenable: (accountId: SQL, vaultId: SQL, keyVersion: SQL) => SQL;
+  /** エージェントが、いまその保管庫を使えるか */
+  readonly vaultOpenable: (
+    vault: {
+      readonly tokenId: SQL;
+      readonly accountId: SQL;
+      readonly vaultId: SQL;
+      readonly keyVersion: SQL;
+    },
+    withPeople?: boolean,
+  ) => SQL;
   /** トークンで包んだ鍵。なければ NULL */
   readonly agentWrapOf: (tokenId: SQL, vaultId: SQL, keyVersion: SQL) => SQL<string | null>;
+  /** トークンに包みのある、共有の保管庫の `vault_id` と `key_version` を選ぶ問い合わせ */
+  readonly sharedVaultsHeldBy: (tokenId: SQL) => SQL;
+}
+
+/** 共有の保管庫を選ぶときに、ほかのコンテキストの表から読むもの */
+export interface SharedVaultColumns {
+  readonly previousKeysOf: (vaultId: SQL) => SQL<string>;
+  /** 0 か 1 */
+  readonly showsPeople: (vaultId: SQL) => SQL<number>;
+  readonly vaultWritable: (accountId: SQL, vaultId: SQL) => SQL;
+  /** 名前の暗号文・鍵の版・名前の版の JSON */
+  readonly nameOf: (vaultId: SQL) => SQL<string>;
 }
 
 /** 1 日 (UTC) に道具を呼べる回数 */
@@ -30,33 +61,59 @@ type WriteCount = keyof WriteLimits;
 
 const { id, accountId, vaultId, keyVersion } = agentTokens;
 const COLUMNS = {
+  token: sql`${id}`,
   account: sql`${accountId}`,
   vault: sql`${vaultId}`,
   keyVersion: sql`${keyVersion}`,
 } as const;
 
 const wrapOf = ({ agentWrapOf }: AgentStanding) =>
-  agentWrapOf(sql`${id}`, COLUMNS.vault, COLUMNS.keyVersion);
+  agentWrapOf(COLUMNS.token, COLUMNS.vault, COLUMNS.keyVersion);
 
-/** トークンの行が、いま使えるものか */
+/** トークンの行が、いま使えるものか。保管庫を使えるかは、`vaultOpen` で確かめる */
 const usable = (standing: AgentStanding, now: number) =>
   and(
     isNull(agentTokens.stoppedAt),
     gt(agentTokens.expiresAt, now),
     standing.accountAttached(COLUMNS.account),
-    standing.vaultOpenable(COLUMNS.account, COLUMNS.vault, COLUMNS.keyVersion),
+    standing.homeOpenable(COLUMNS.account, COLUMNS.vault, COLUMNS.keyVersion),
     sql`${wrapOf(standing)} IS NOT NULL`,
   );
 
-/** 製品を読む文に入れる、トークンがまだ使えるかの条件。app/ が library に渡す */
+/** トークンの行から見て、保管庫をいま使えるか。渡さなければ、トークンの自分だけの保管庫 */
+const vaultOpen = (
+  { vaultOpenable }: AgentStanding,
+  vault: { readonly vaultId: SQL; readonly keyVersion: SQL } = {
+    vaultId: COLUMNS.vault,
+    keyVersion: COLUMNS.keyVersion,
+  },
+  withPeople = false,
+) => vaultOpenable({ tokenId: COLUMNS.token, accountId: COLUMNS.account, ...vault }, withPeople);
+
+const tokenOpen = (standing: AgentStanding, session: AgentSession, now: number) =>
+  sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
+    eq(id, session.id),
+    eq(vaultId, session.home.vaultId),
+    usable(standing, now),
+  )})`;
+
+/**
+ * 製品を読む文に入れる、トークンと、使う保管庫がまだ使えるかの条件。「人」を見せる要求では、いまも
+ * 許しているかも確かめる。app/ が library に渡す
+ */
 export const agentOpen =
   (standing: AgentStanding) =>
-  (session: AgentSession, now: number): SQL =>
-    sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
+  (session: AgentSession, now: number): SQL => {
+    const vault = session.isShared
+      ? { vaultId: sql`${session.vaultId}`, keyVersion: sql`${session.keyVersion}` }
+      : undefined;
+    return sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
       eq(id, session.id),
-      eq(vaultId, session.vaultId),
+      eq(vaultId, session.home.vaultId),
       usable(standing, now),
+      vaultOpen(standing, vault, session.showsPeople),
     )})`;
+  };
 
 /**
  * その日 (UTC) の回数。止めたトークンの分も足す。日付の変わり目に、前の日の要求が後から届いても、
@@ -79,26 +136,57 @@ const WRITES: Record<WriteAction, { readonly needs: SQL; readonly counts: WriteC
   delete: { needs: sql`${canDelete}`, counts: 'deletes' },
 };
 
+/** 共有の保管庫に書くときに、household の表に書く文と条件。app/ が渡す */
+export interface SharedWriting {
+  /** アプリ全体で、1 日に共有の保管庫へ書ける回数の、残りがあるか */
+  readonly writesLeft: (now: number) => SQL;
+  /** 知らせを残し、回数を数える文 */
+  readonly note: (
+    d1: D1Database,
+    event: AgentNotice & {
+      readonly vaultId: string;
+      readonly accountId: string;
+      readonly keyVersion: number;
+    },
+    now: number,
+    when: SQL,
+  ) => BatchItem<'sqlite'>[];
+}
+
 /**
- * 製品を書く文に入れる条件と、一緒に数える文。すること (`action`) ごとに違う。app/ が library に渡す
+ * 製品を書く文に入れる条件と、一緒に書く文。すること (`action`) ごとに違う。app/ が library に渡す
  * @param limits その人のトークンを、止めたものも足して数える
  */
-export function agentWriting(d1: D1Database, standing: AgentStanding, limits: WriteLimits) {
+export function agentWriting(
+  d1: D1Database,
+  standing: AgentStanding,
+  limits: WriteLimits,
+  shared: SharedWriting,
+) {
   const db = drizzle(d1);
   return (action: WriteAction) => {
     const { needs, counts } = WRITES[action];
     return {
       open: agentOpen(standing),
-      writable: (session: AgentSession): SQL =>
+      writable: (session: AgentWriter): SQL =>
         sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${eq(id, session.id)} AND ${needs})`,
-      withinLimit: ({ accountId: owner }: AgentSession, now: number): SQL =>
-        sql`${usedToday(counts, now, owner)} < ${limits[counts]}`,
+      withinLimit: ({ accountId: owner, isShared }: AgentWriter, now: number): SQL =>
+        sql`(${usedToday(counts, now, owner)} < ${limits[counts]}${isShared ? sql` AND ${shared.writesLeft(now)}` : sql``})`,
       /** 同じ要求で、先に `countCall` が日付をそろえている */
-      count: (session: AgentSession, _now: number, when: SQL) =>
-        db
-          .update(agentTokens)
-          .set({ [counts]: sql`${agentTokens[counts]} + 1` })
-          .where(and(eq(id, session.id), when)),
+      count: (writer: AgentWriter, now: number, when: SQL) => {
+        const { notice, isShared } = writer;
+        // 知らせずに共有のものを書くことはない
+        if (isShared !== (notice !== undefined)) throw new Error('unexpected notice');
+        const { accountId: owner, vaultId: vault, keyVersion: version } = writer;
+        const target = { vaultId: vault, accountId: owner, keyVersion: version };
+        return [
+          db
+            .update(agentTokens)
+            .set({ [counts]: sql`${agentTokens[counts]} + 1` })
+            .where(and(eq(id, writer.id), when)),
+          ...(notice ? shared.note(d1, { ...notice, ...target }, now, when) : []),
+        ];
+      },
     };
   };
 }
@@ -106,9 +194,33 @@ export function agentWriting(d1: D1Database, standing: AgentStanding, limits: Wr
 export function agentSessionStore(
   d1: D1Database,
   standing: AgentStanding,
+  columns: SharedVaultColumns,
   limits: CallLimits,
 ): AgentSessionStore {
   const db = drizzle(d1);
+  const held = sql`(${standing.sharedVaultsHeldBy(COLUMNS.token)}) AS chosen`;
+  /** FROM の中からは、外の行を見られないので、ID を渡す */
+  const heldBy = (session: AgentSession) =>
+    sql`(${standing.sharedVaultsHeldBy(sql`${session.id}`)}) AS chosen`;
+  const chosen = {
+    vaultId: sql<string>`chosen.vault_id`,
+    keyVersion: sql<number>`chosen.key_version`,
+  };
+  const shared = {
+    ...chosen,
+    keyWrap: standing.agentWrapOf(COLUMNS.token, chosen.vaultId, chosen.keyVersion),
+    showsPeople: columns.showsPeople(chosen.vaultId).mapWith(Boolean),
+    canWrite: sql`${columns.vaultWritable(COLUMNS.account, chosen.vaultId)}`.mapWith(Boolean),
+  };
+  /** トークンに包みがあり、いま使える、共有の保管庫の行 */
+  const sharedOf = (session: AgentSession, now: number) =>
+    and(
+      eq(id, session.id),
+      eq(vaultId, session.home.vaultId),
+      usable(standing, now),
+      vaultOpen(standing, chosen),
+    );
+
   return {
     async find(lookup, now) {
       const [token] = await db
@@ -121,19 +233,68 @@ export function agentSessionStore(
           keyWrap: wrapOf(standing),
           canAdd: agentTokens.canAdd,
           canDelete: agentTokens.canDelete,
+          showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
+          hasShared: sql`EXISTS (SELECT 1 FROM ${held})`.mapWith(Boolean),
+          reachesPeople:
+            sql`(${vaultOpen(standing, undefined, true)} OR EXISTS (SELECT 1 FROM ${held} WHERE ${vaultOpen(standing, chosen, true)}))`.mapWith(
+              Boolean,
+            ),
         })
         .from(agentTokens)
         .where(and(eq(agentTokens.lookup, lookup), usable(standing, now)));
       if (!token) return undefined;
       const { keyWrap, ...rest } = token;
-      return keyWrap === null ? undefined : { ...rest, keyWrap };
+      if (keyWrap === null) return undefined;
+      const home = { vaultId: rest.vaultId, keyVersion: rest.keyVersion, keyWrap };
+      return { ...rest, ...home, home, isShared: false, canWrite: true, previousKeys: [] };
     },
 
-    async countCall(session, now) {
+    async choose(session, wanted, now) {
+      const [vault] = await db
+        .select({ ...shared, previousKeys: columns.previousKeysOf(chosen.vaultId) })
+        .from(agentTokens)
+        .innerJoin(heldBy(session), sql`${chosen.vaultId} = ${wanted}`)
+        .where(sharedOf(session, now));
+      if (!vault || vault.keyWrap === null) return undefined;
+      const { keyWrap, previousKeys, ...rest } = vault;
+      return {
+        ...session,
+        ...rest,
+        keyWrap,
+        isShared: true,
+        previousKeys: JSON.parse(previousKeys) as PreviousKey[],
+      };
+    },
+
+    async vaults(session, now) {
+      const [[home], found] = await db.batch([
+        db
+          .select({ open: vaultOpen(standing).mapWith(Boolean) })
+          .from(agentTokens)
+          .where(and(eq(id, session.id), usable(standing, now))),
+        db
+          .select({ ...shared, name: columns.nameOf(chosen.vaultId) })
+          .from(agentTokens)
+          .innerJoin(heldBy(session), sql`1`)
+          .where(sharedOf(session, now))
+          .orderBy(chosen.vaultId),
+      ]);
+      return {
+        home: home?.open === true,
+        shared: found.flatMap(({ keyWrap, name, ...vault }) =>
+          keyWrap === null
+            ? []
+            : [{ ...vault, keyWrap, name: JSON.parse(name) as { content: string } & Versions }],
+        ),
+      };
+    },
+
+    async countCall(session, now, needsVault = true) {
       const today = dayOf(now);
       const count = (column: SQL, added: 0 | 1) =>
         sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${today} THEN ${column} + ${added} ELSE ${added} END`;
-      const open = agentOpen(standing)(session, now);
+      const alive = tokenOpen(standing, session, now);
+      const open = needsVault ? agentOpen(standing)(session, now) : alive;
       const [counted, [token]] = await db.batch([
         db
           .update(agentTokens)
@@ -152,10 +313,25 @@ export function agentSessionStore(
             ),
           )
           .returning({ id }),
-        db.select({ open: sql<number>`${open}` }).from(sql`(SELECT 1)`),
+        db
+          .select({ alive: sql<number>`${alive}`, open: sql<number>`${open}` })
+          .from(sql`(SELECT 1)`),
       ]);
       if (counted.length === 1) return 'counted';
-      return token?.open === 1 ? 'daily-limit' : 'unauthenticated';
+      if (token?.alive !== 1) return 'unauthenticated';
+      return token.open === 1 ? 'daily-limit' : 'vault-unavailable';
+    },
+
+    async whyClosed(session, now) {
+      const [token] = await db
+        .select({ alive: sql<number>`${tokenOpen(standing, session, now)}` })
+        .from(sql`(SELECT 1)`);
+      return token?.alive === 1 ? 'vault-unavailable' : 'unauthenticated';
     },
   };
+}
+
+interface Versions {
+  readonly keyVersion: number;
+  readonly version: number;
 }

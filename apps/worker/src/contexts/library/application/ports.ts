@@ -100,9 +100,6 @@ export type MoveRefusal =
   | 'invalid-move'
   | 'file-storage-full';
 
-/** エージェントは、いまは自分だけの保管庫しか使わないので、「見るだけ」は起きない (5-11 で分ける) */
-export type AgentRefusal = Exclude<Refusal, 'view-only'>;
-
 /** エージェントが新しく足す製品。ID と送信の ID は、サーバーが要求ごとに作る */
 export interface AgentWrite {
   readonly productId: string;
@@ -122,7 +119,7 @@ export interface AgentEdit extends Pick<
 }
 
 export type AddRefusal =
-  | AgentRefusal
+  | Refusal
   /** 確かめた後に、保管庫が変わった */
   | 'vault-changed'
   /** 1 人が 1 日に書ける回数に達した */

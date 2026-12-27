@@ -1,10 +1,14 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
+  addPersonArgumentsSchema,
   addProductArgumentsSchema,
   deleteProductArgumentsSchema,
+  findPeopleArgumentsSchema,
   findProductsArgumentsSchema,
   getProductArgumentsSchema,
+  listVaultsArgumentsSchema,
   updateProductArgumentsSchema,
+  vaultArgumentSchema,
 } from '@torisetsu/contract/mcp';
 import type { AgentPermissions } from '@torisetsu/domain/agent';
 import {
@@ -24,8 +28,14 @@ import {
 } from '../application/edit-product.ts';
 import { LIMITED_FIELDS } from '../application/entries.ts';
 import type { ManualUrlProblem } from '../application/manual.ts';
-import type { AgentSession, McpDependencies } from '../application/ports.ts';
+import type {
+  AgentLogin,
+  AgentReach,
+  AgentSession,
+  McpDependencies,
+} from '../application/ports.ts';
 import { findProducts, getProduct, type ReadRefusal } from '../application/products.ts';
+import { listVaults } from '../application/vaults.ts';
 
 /** 道具の結果。`unauthenticated` は、確かめた後にトークンが使えなくなった */
 export type ToolResult =
@@ -38,13 +48,17 @@ export type ToolResult =
 interface Tool {
   readonly name: string;
   readonly description: string;
-  readonly inputSchema: object;
+  readonly inputSchema: (reach: AgentReach) => object;
   readonly annotations: Readonly<Record<string, boolean>>;
   /** 要る許可。閲覧 (必ず付く) だけで使えるなら、ない */
   readonly needs?: keyof AgentPermissions;
+  /** 共有の保管庫を使えるトークンにだけ見せる */
+  readonly needsShared?: true;
+  /** 共有の保管庫を使えるトークンにだけ、説明の後に付ける文 */
+  readonly sharedNote?: string;
   readonly run: (
     dependencies: McpDependencies,
-    session: AgentSession,
+    login: AgentLogin,
     token: AgentToken,
     input: unknown,
   ) => Promise<ToolResult>;
@@ -64,6 +78,10 @@ const FIELDS_BY_KIND = LIMITED_FIELDS.map((field) => {
 }).join('、');
 
 const REFUSALS = {
+  'vault-unavailable':
+    'vault_unavailable: この保管庫は、いまエージェントからは使えません。アプリの、この保管庫の画面を見るように、人に伝えてください。使える保管庫は list_vaults があれば分かります。',
+  'view-only':
+    'view_only: このトークンの持ち主は、この保管庫では見ることだけができます。足す・直す・消すことは、できる人に頼むように、人に伝えてください。',
   'daily-limit':
     '今日は、道具を呼べる回数に達しました。日本時間の朝 9 時を過ぎてから、もう一度呼んでください。',
   'cursor-mismatch':
@@ -165,7 +183,22 @@ const data = (value: object): ToolResult => ({
 const refused = (refusal: Refusal, prefix = ''): ToolResult =>
   refusal === 'unauthenticated' ? refusal : failed(prefix + REFUSALS[refusal]);
 
-/** 引数の間違いは、回数に数えずに返す */
+const jsonSchemaOf = (schema: z.ZodType) => z.toJSONSchema(schema) as { properties?: object };
+const VAULT_JSON_SCHEMA = jsonSchemaOf(z.object({ vault: vaultArgumentSchema })).properties;
+
+/** 共有の保管庫を使えるトークンにだけ、`vault` を足して見せる */
+const withVault = (schema: ReturnType<typeof jsonSchemaOf>) => ({
+  ...schema,
+  properties: { ...VAULT_JSON_SCHEMA, ...schema.properties },
+});
+
+/** 使える引数を並べた文に、`vault` を足す */
+const namingVault = (message: string) => message.replace(/^使える引数は /, '使える引数は vault・');
+
+/**
+ * 引数の間違いは、回数に数えずに返す。`vault` があれば、使う保管庫をここで替える
+ * @param peopleSchema 「人」を許した保管庫で使う形。`kind` に `person` が増えるほかは `schema` と同じ
+ */
 function withArguments<Schema extends z.ZodType>(
   schema: Schema,
   run: (
@@ -174,34 +207,82 @@ function withArguments<Schema extends z.ZodType>(
     token: AgentToken,
     input: z.output<Schema>,
   ) => Promise<ToolResult>,
+  peopleSchema?: z.ZodType,
 ): Pick<Tool, 'inputSchema' | 'run'> {
+  const shown = jsonSchemaOf(schema);
+  const shownWithPeople = peopleSchema ? jsonSchemaOf(peopleSchema) : shown;
   return {
-    inputSchema: z.toJSONSchema(schema),
-    run: async (dependencies, session, token, input) => {
-      const parsed = schema.safeParse(input ?? {});
-      if (parsed.success) return run(dependencies, session, token, parsed.data);
-      const problems = new Set(parsed.error.issues.map(({ message }) => message));
-      return failed(`引数が違います。${[...problems].join('。')}。`);
+    inputSchema: ({ hasShared, reachesPeople }) => {
+      const chosen = reachesPeople ? shownWithPeople : shown;
+      return hasShared ? withVault(chosen) : chosen;
+    },
+    run: async (dependencies, login, token, input) => {
+      const { hasShared } = login;
+      const given = Object.entries(input ?? {});
+      const vault = hasShared
+        ? vaultArgumentSchema.safeParse(given.find(([name]) => name === 'vault')?.[1])
+        : undefined;
+      if (vault?.success === false) return wrongArguments(vault.error);
+      const wanted = vault?.data;
+      const session =
+        wanted === undefined || wanted === login.vaultId
+          ? login
+          : await dependencies.sessions.choose(login, wanted, dependencies.now());
+      if (!session) return refused('vault-unavailable');
+      const rest = hasShared ? given.filter(([name]) => name !== 'vault') : given;
+      const parsed = (session.showsPeople && peopleSchema ? peopleSchema : schema).safeParse(
+        Object.fromEntries(rest),
+      );
+      return parsed.success
+        ? run(dependencies, session, token, parsed.data as z.output<Schema>)
+        : wrongArguments(parsed.error, hasShared ? namingVault : undefined);
     },
   };
 }
 
+function wrongArguments(
+  { issues }: z.ZodError,
+  worded: (message: string) => string = (message) => message,
+): ToolResult {
+  const problems = new Set(issues.map(({ message }) => worded(message)));
+  return failed(`引数が違います。${[...problems].join('。')}。`);
+}
+
 const TOOLS: readonly Tool[] = [
+  {
+    name: 'list_vaults',
+    description:
+      'いま使える保管庫の並びを返す。ほかの道具の vault に、ここで返った id を渡すと、その保管庫を使う。shared が true のものは、ほかの人も一緒に使っている。canAdd は足す・直すこと、canDelete は消すことができるか。オーナーが許していない保管庫は、返さない。',
+    annotations: { ...READ_ONLY },
+    needsShared: true,
+    // 使う保管庫を選ぶ前に呼ぶので、`vault` は受け取らない
+    inputSchema: () => jsonSchemaOf(listVaultsArgumentsSchema),
+    run: async (dependencies, login, token, input) => {
+      const parsed = listVaultsArgumentsSchema.safeParse(input ?? {});
+      if (!parsed.success) return wrongArguments(parsed.error);
+      const result = await listVaults(dependencies, login, token);
+      return 'refusal' in result ? refused(result.refusal) : data(result);
+    },
+  },
   {
     name: 'find_products',
     description:
       '登録されている製品・車・家・契約を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。kind がなければ製品。nextDeadline は、保証も含めていちばん近い期限の名前・日・動き (action)。renew は手続きして更新するもので、済むまでは過ぎた日のまま返す。auto は自動で続くもので、次の日を返す。end は終わるだけ。payments は、いま払っているものの金額 (税込みの円) と、何か月ごとか (every)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう手放している。購入価格・メモ・保証と期限の一覧は get_product で見る。',
     annotations: { ...READ_ONLY },
-    ...withArguments(findProductsArgumentsSchema, async (dependencies, session, token, input) => {
-      const result = await findProducts(dependencies, session, token, input);
-      if ('refusal' in result) return refused(result.refusal);
-      const { products, unreadable, cursor } = result;
-      return data({
-        products,
-        ...(unreadable > 0 && { unreadable }),
-        ...(cursor !== undefined && { cursor, message: MORE }),
-      });
-    }),
+    ...withArguments(
+      findProductsArgumentsSchema,
+      async (dependencies, session, token, input) => {
+        const result = await findProducts(dependencies, session, token, input);
+        if ('refusal' in result) return refused(result.refusal);
+        const { products, unreadable, cursor } = result;
+        return data({
+          products,
+          ...(unreadable > 0 && { unreadable }),
+          ...(cursor !== undefined && { cursor, message: MORE }),
+        });
+      },
+      findPeopleArgumentsSchema,
+    ),
   },
   {
     name: 'get_product',
@@ -225,23 +306,29 @@ const TOOLS: readonly Tool[] = [
       openWorldHint: true,
     },
     needs: 'canAdd',
-    ...withArguments(addProductArgumentsSchema, async (dependencies, session, token, input) => {
-      const result = await addProduct(dependencies, session, token, input);
-      if ('refusal' in result) return refused(result.refusal, NOT_WRITTEN.add);
-      const { status, unreadable, manualProblem, ...found } = {
-        manualProblem: undefined,
-        ...result,
-      };
-      return data({
-        added: status === 'added',
-        ...found,
-        // 読めないものとは、比べられない
-        ...(unreadable > 0 && { unreadable }),
-        ...manualResult(manualProblem),
-        ...(status === 'similar' && { message: SIMILAR }),
-        ...(status === 'unfinished' && { message: UNFINISHED }),
-      });
-    }),
+    sharedNote:
+      '似たものと比べるのは、vault の保管庫の中だけなので、足す前に、ほかの保管庫も find_products で探す。共有の保管庫に足すと、一緒に使っている人のすべてに見え、だれのエージェントが足したかが知らされる。どの保管庫に足すかを、先に人に確かめる。',
+    ...withArguments(
+      addProductArgumentsSchema,
+      async (dependencies, session, token, input) => {
+        const result = await addProduct(dependencies, session, token, input);
+        if ('refusal' in result) return refused(result.refusal, NOT_WRITTEN.add);
+        const { status, unreadable, manualProblem, ...found } = {
+          manualProblem: undefined,
+          ...result,
+        };
+        return data({
+          added: status === 'added',
+          ...found,
+          // 読めないものとは、比べられない
+          ...(unreadable > 0 && { unreadable }),
+          ...manualResult(manualProblem),
+          ...(status === 'similar' && { message: SIMILAR }),
+          ...(status === 'unfinished' && { message: UNFINISHED }),
+        });
+      },
+      addPersonArgumentsSchema,
+    ),
   },
   {
     name: 'update_product',
@@ -295,20 +382,22 @@ const TOOLS: readonly Tool[] = [
   },
 ];
 
-const isAllowed = ({ needs }: Tool, permissions: AgentPermissions): boolean =>
-  needs === undefined || permissions[needs];
+type Holder = AgentPermissions & AgentReach;
 
-/** トークンの許可で使えるものだけ */
-export const toolsFor = (permissions: AgentPermissions) =>
-  TOOLS.filter((tool) => isAllowed(tool, permissions)).map(
-    ({ name, description, inputSchema, annotations }) => ({
+const isAllowed = ({ needs, needsShared }: Tool, holder: Holder): boolean =>
+  (needs === undefined || holder[needs]) && (!needsShared || holder.hasShared);
+
+/** トークンの許可で使えるものだけ。共有の保管庫を使えないトークンには、前と同じものを見せる */
+export const toolsFor = (holder: Holder) =>
+  TOOLS.filter((tool) => isAllowed(tool, holder)).map(
+    ({ name, description, sharedNote = '', inputSchema, annotations }) => ({
       name,
-      description,
-      inputSchema,
+      description: holder.hasShared ? description + sharedNote : description,
+      inputSchema: inputSchema(holder),
       annotations,
     }),
   );
 
 /** 許可のないものは、ないものと同じにする */
-export const toolNamed = (name: string, permissions: AgentPermissions): Tool | undefined =>
-  TOOLS.find((tool) => tool.name === name && isAllowed(tool, permissions));
+export const toolNamed = (name: string, holder: Holder): Tool | undefined =>
+  TOOLS.find((tool) => tool.name === name && isAllowed(tool, holder));

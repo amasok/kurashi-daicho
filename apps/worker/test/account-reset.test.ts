@@ -854,7 +854,14 @@ describe('0003 のマイグレーション', () => {
     // 0002 までの DB に同じ行を入れてから、残りを流す
     await resetStorage();
     await applyD1Migrations(env.DB, env.MIGRATIONS.slice(0, 2));
-    const added = ['email_verified_at', 'detached_at', 'detached_by', 'counterpart_id'];
+    const added = [
+      'email_verified_at',
+      'detached_at',
+      'detached_by',
+      'counterpart_id',
+      'agent_access',
+      'agent_people',
+    ];
     const insert = async (table: string, row: object) => {
       const columns = Object.entries(row).filter(
         ([name]) => !added.includes(name) && !(table === 'notices' && name.startsWith('email_')),

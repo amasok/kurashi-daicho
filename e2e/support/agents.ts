@@ -13,7 +13,7 @@ export async function connectAgent(
   page: Page,
   request: APIRequestContext,
   recoveryKey: string,
-  { canDelete = false } = {},
+  { canDelete = false, shared = [] }: { canDelete?: boolean; shared?: readonly string[] } = {},
 ): Promise<{
   call: Call;
   /** いまの id と version */
@@ -24,6 +24,7 @@ export async function connectAgent(
   await press(page, 'エージェントをつなぐ');
   await page.getByLabel('名前').fill(AGENT);
   if (canDelete) await page.getByRole('checkbox', { name: /削除/ }).check();
+  for (const vault of shared) await page.getByRole('checkbox', { name: vault }).check();
   await press(page, '接続用の文字列を作る');
   await press(page, '復旧キーで開く');
   await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);

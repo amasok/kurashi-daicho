@@ -9,7 +9,7 @@ async function joinRows(person: Person, count: number) {
   await env.DB.batch(
     Array.from({ length: count }, () =>
       env.DB.prepare(
-        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 0, NULL, 'edit', NULL)",
+        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 0, NULL, 'edit', NULL, 0)",
       ).bind(crypto.randomUUID(), person.id, `AQ${'A'.repeat(40)}`),
     ),
   );

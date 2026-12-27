@@ -59,10 +59,18 @@ export function BackBar({ title, onBack }: { title: ReactNode; onBack: () => voi
 }
 
 /** 出たときに読み上げられるように、いつも置いておく */
-export function ProblemText({ id, problem }: { id?: string; problem: AgentErrorCode | null }) {
+export function ProblemText({
+  id,
+  problem,
+  texts = PROBLEMS,
+}: {
+  id?: string;
+  problem: AgentErrorCode | null;
+  texts?: Record<AgentErrorCode, string>;
+}) {
   return (
     <div id={id} role="alert">
-      {problem && <p className="problem">{PROBLEMS[problem]}</p>}
+      {problem && <p className="problem">{texts[problem]}</p>}
     </div>
   );
 }

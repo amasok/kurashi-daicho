@@ -1,6 +1,7 @@
 // 数え直しと片付けと、D1 を戻したとき。docs/stage-5.md の「試すこと」の「数え直し」「片付け」「D1 を戻す」
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { newToken, TOKENS } from './support/agent.ts';
 import { count, expectError } from './support/client.ts';
 import { withdraw } from './support/email-change.ts';
 import { expectCovered, Files, stored } from './support/files.ts';
@@ -285,6 +286,8 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
   const [ask = '', steps = ''] = [...section.matchAll(/```sql\n([^]*?)```/g)].map(
     ([, text = '']) => text,
   );
+  /** 「D1 を前の時点に戻す」の、必ず流す SQL */
+  const [, always = ''] = /```sql\n([^]*?)```/.exec(env.RELEASE_DOC) ?? [];
   const note = async () => Object.values((await env.DB.prepare(ask).first()) ?? {})[0] as string;
   const run = (ended: string, generation: number) =>
     env.DB.batch(
@@ -346,6 +349,33 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await run(ended, 2);
     expect(await guest.shared()).toMatchObject({ managerId: null, needsCheck: false });
     await libraryOf(guest).add();
+  });
+
+  it('共有の保管庫がなくても、止めたエージェントと、切った設定が生き返らない', async () => {
+    const { owner } = await setUp(2);
+    const { body } = await newToken(owner.account);
+    expect((await owner.browser.post(TOKENS, body)).status).toBe(204);
+    await env.DB.batch(
+      always
+        .split(/;\n/)
+        .filter((query) => query.trim() !== '')
+        .map((query) => env.DB.prepare(query)),
+    );
+    expect(await count('agent_tokens', 'stopped_at IS NULL')).toBe(0);
+    expect(await count('agent_tokens', 'stopped_at IS NOT NULL')).toBe(1);
+    expect(await count('vaults', 'agent_access IS NOT 0 OR agent_people <> 0')).toBe(0);
+  });
+
+  it('戻した時点で許していた人のエージェントは、すべて切った状態から始まる', async () => {
+    const { server, owner, guest } = await setUp(2);
+    await owner.create();
+    await join(server, owner, guest);
+    await env.DB.prepare('UPDATE household_members SET agent_allowed = 1').run();
+    const restore = await snapshot();
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    expect(await count('household_members', 'agent_allowed <> 0')).toBe(0);
   });
 
   it('手順の間は、戻った人に何も渡さない', async () => {

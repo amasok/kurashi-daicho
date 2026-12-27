@@ -17,10 +17,9 @@ it('移した人と記録の名前を、保管庫の鍵で伝える', async () =
   const vault = await newVault();
   const event = await movedOutEvent(vault, 'そら', '架空のカメラ');
   const opened = await openEvent(vault, stored(event));
-  expect(opened).toEqual({ name: 'そら', title: '架空のカメラ', role: null });
-  expect(noticeText({ ...common, ...opened, id: 'x', isSelf: false, isNew: true })).toBe(
-    'そらさんが「架空のカメラ」を外へ移しました',
-  );
+  expect(opened).toMatchObject({ name: 'そら', title: '架空のカメラ', role: null });
+  const notice = { ...common, ...opened, id: 'x', agent: null, isSelf: false, isNew: true };
+  expect(noticeText(notice)).toBe('そらさんが「架空のカメラ」を外へ移しました');
   expect((await openEvent(await newVault(), stored(event))).title).toBeNull();
 });
 

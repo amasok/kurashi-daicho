@@ -1,8 +1,9 @@
-import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
+import { MAX_AGENT_NAME_LENGTH, MAX_AGENT_SHARED_VAULTS } from '@torisetsu/domain/agent';
 import { type ReactNode, useId, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState, Connecting } from '../application/agents.ts';
 import { type AgentInput, parseAgentName } from '../application/sealed-token.ts';
+import type { AgentVault } from './agent-screens.tsx';
 import { BLOCKED } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 
@@ -12,6 +13,7 @@ const TITLE = 'エージェントをつなぐ';
 export function NewAgentScreen({
   agents,
   state,
+  vaults,
   connection,
   busy,
   onBack,
@@ -19,6 +21,7 @@ export function NewAgentScreen({
 }: {
   agents: Agents;
   state: AgentsState;
+  vaults: readonly AgentVault[];
   connection: Connection;
   busy: boolean;
   onBack: () => void;
@@ -26,11 +29,14 @@ export function NewAgentScreen({
   onSubmit: (input: AgentInput) => void;
 }) {
   const id = useId();
-  const [{ name, canAdd, canDelete }, setInput] = useState<AgentInput>(
-    () => agents.draft() ?? { name: '', canAdd: true, canDelete: false },
+  const [{ name, canAdd, canDelete, shared }, setInput] = useState<AgentInput>(
+    () => agents.draft() ?? { name: '', canAdd: true, canDelete: false, shared: [] },
   );
   const [invalid, setInvalid] = useState(false);
   const blocked = BLOCKED[connection];
+  // 入力の間に外れた保管庫は、頼まない
+  const chosen = shared.filter((wanted) => vaults.some((vault) => vault.id === wanted));
+  const isFull = chosen.length >= MAX_AGENT_SHARED_VAULTS;
   const change = (part: Partial<AgentInput>) => {
     setInput((before) => ({ ...before, ...part }));
   };
@@ -45,7 +51,9 @@ export function NewAgentScreen({
             event.preventDefault();
             const parsed = parseAgentName(name);
             setInvalid(parsed === null);
-            if (parsed !== null && !busy && !blocked) onSubmit({ name: parsed, canAdd, canDelete });
+            if (parsed !== null && !busy && !blocked) {
+              onSubmit({ name: parsed, canAdd, canDelete, shared: chosen });
+            }
           }}
         >
           <div className="field">
@@ -94,6 +102,41 @@ export function NewAgentScreen({
               日は戻せます。保証とリンクを消すことと、項目を空にすることもできます。これらは戻せません。
             </Permission>
           </fieldset>
+          {vaults.length > 0 && (
+            <fieldset className="permissions">
+              <legend>使う保管庫</legend>
+              <Permission label="自分" checked>
+                あなただけの保管庫です。必ず付きます。
+              </Permission>
+              {vaults.map(({ id: vault, name: title, isAllowed, canChange }) => {
+                const checked = chosen.includes(vault);
+                return (
+                  <Permission
+                    key={vault}
+                    label={title}
+                    checked={checked}
+                    {...((checked || !isFull) && {
+                      onChange: (wanted: boolean) => {
+                        change({
+                          shared: wanted
+                            ? [...chosen, vault]
+                            : chosen.filter((other) => other !== vault),
+                        });
+                      },
+                    })}
+                  >
+                    {isAllowed
+                      ? 'オーナーが許している間だけ使えます。'
+                      : 'いまは許されていません。オーナーが許している間だけ使えます。'}
+                    {!canChange && 'あなたは「見るだけ」なので、調べることだけができます。'}
+                  </Permission>
+                );
+              })}
+              {isFull && (
+                <p className="aside">共有の保管庫は {MAX_AGENT_SHARED_VAULTS} 個まで選べます。</p>
+              )}
+            </fieldset>
+          )}
           <div className="stack push-down">
             <p className="text">90 日で切れます。</p>
             {blocked && <p className="note">{blocked}</p>}

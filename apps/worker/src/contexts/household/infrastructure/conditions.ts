@@ -1,3 +1,4 @@
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import {
   canInHousehold,
   canWithProduct,
@@ -88,6 +89,8 @@ export interface HouseholdAccess {
   readonly productsIn: (vaultId: SQL) => SQL<number>;
   /** 前の版の鍵の並びの JSON */
   readonly previousKeysOf: (vaultId: SQL) => SQL<string>;
+  /** 保管庫の、エージェントの設定 (0 か 1) */
+  readonly agentSettingOf: (setting: AgentVaultSetting, vaultId: SQL) => SQL<number>;
   /** アカウントを切り離した理由。切り離していなければ NULL */
   readonly detachedByOf: (accountId: SQL) => SQL<'reset' | 'restore' | 'withdrawal' | null>;
 }
@@ -251,7 +254,8 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
 
 /**
  * 操作の重さ (docs/stage-5.md の「費用」)。1 につき 10 行まで。
- * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること
+ * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。
+ * `change` は、権限・名前・エージェントの設定を変えること
  */
 export const WEIGHTS = {
   create: 2,
@@ -280,7 +284,7 @@ export function countOperation(d1: D1Database, weight: number, now: number, outc
     decide: db.select({ outcome: sql<string | null>`${outcome}` }).from(ONE_ROW),
     count: db
       .insert(householdCounts)
-      .select(sql`SELECT ${day}, ${weight}, ${operationId} WHERE ${outcome} IS NULL`)
+      .select(sql`SELECT ${day}, ${weight}, ${operationId}, 0 WHERE ${outcome} IS NULL`)
       .onConflictDoUpdate({
         target: householdCounts.day,
         set: {
@@ -358,5 +362,7 @@ export const REJOINED = {
     endedAt: null,
     endedBy: null,
     role: sql`excluded.role`,
+    // 前にいたときに許していても、オーナーが決め直すまで「不可」に戻す
+    agentAllowed: sql`excluded.agent_allowed`,
   },
 };

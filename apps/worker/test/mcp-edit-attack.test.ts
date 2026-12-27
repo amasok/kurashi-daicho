@@ -161,7 +161,7 @@ describe('悪意のある引数', () => {
 });
 
 describe('直しと外しと足しを 1 度に混ぜる', () => {
-  it('外した保証と同じ中身を足せば、新しい ID で残り、送り直しても増えない', async () => {
+  it('外した保証と同じ中身を 2 つ足せば、新しい ID で 2 つ残り、送り直しても増えない', async () => {
     const { account, remover, register } = await setUp();
     const id = await register();
     const input = {
@@ -172,6 +172,7 @@ describe('直しと外しと足しを 1 度に混ぜる', () => {
     const { warranties } = await openRecord(account, id);
     expect(warranties).toEqual([
       { id: W1, type: 'maker', startsOn: '2026-04-01', endsOn: '2028-02-29' },
+      { id: expect.not.stringMatching(W2) as string, ...EXTENDED },
       { id: expect.not.stringMatching(W2) as string, ...EXTENDED },
     ]);
     const before = await rows();

@@ -1,4 +1,4 @@
-import { decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto';
+import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto';
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   type Kind,
@@ -9,6 +9,7 @@ import {
 } from '@torisetsu/domain/library';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession, SealedProduct } from './ports.ts';
+import { openRecordKey, type VaultKeys } from './session.ts';
 
 // 製品とトークンの名前の暗号文を、開くか作る。平文のバイト列は、使い終わったら 0 で埋める
 
@@ -17,7 +18,7 @@ export type AnyProduct = Product | NewerProduct;
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
 
-/** 種類が「人」の記録。許可を作るまでは、どの道具にも、ないものとして扱う (docs/stage-6.md) */
+/** 種類が「人」の記録。保管庫で許すまでは、どの道具にも、ないものとして扱う (docs/stage-5.md) */
 export const HIDDEN = 'hidden';
 
 /**
@@ -25,12 +26,13 @@ export const HIDDEN = 'hidden';
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined
  */
 export async function openProduct(
-  { vaultId, keyVersion }: AgentSession,
-  key: RecordKey,
+  { vaultId, showsPeople }: AgentSession,
+  keys: VaultKeys,
   sealed: SealedProduct,
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
-  if (sealed.keyVersion !== keyVersion) return undefined;
-  const { id, version } = sealed;
+  const { id, version, keyVersion } = sealed;
+  const key = await keys.at(keyVersion);
+  if (!key) return undefined;
   let json: string;
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };
@@ -45,9 +47,9 @@ export async function openProduct(
   }
   const parsed = parseProduct(json);
   const product = parsed.status === 'invalid' ? undefined : parsed.product;
-  if (product) return product.kind === PERSON ? HIDDEN : product;
+  if (product) return product.kind === PERSON && !showsPeople ? HIDDEN : product;
   // 読めないものの数にも、「人」を入れない
-  return isPerson(json) ? HIDDEN : undefined;
+  return !showsPeople && isPerson(json) ? HIDDEN : undefined;
 }
 
 const PERSON: Kind = 'person';
@@ -81,10 +83,13 @@ export async function sealProduct(
 
 /** トークンに付けた名前 */
 export async function openAgentName(
-  { id, vaultId, keyVersion, name }: AgentSession,
-  key: RecordKey,
+  { id, accountId, home, isShared, name }: AgentSession,
+  token: AgentToken,
+  keys: VaultKeys,
 ): Promise<string> {
+  const { vaultId, keyVersion } = home;
   try {
+    const key = isShared ? await openRecordKey(home, accountId, token) : keys.current;
     const context = { vault: vaultId, keyVersion, type: 'agent-token', id, version: 1 };
     const plaintext = await decryptRecord(key, context, fromBase64Url(name));
     const opened = oneLine(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)).trim();

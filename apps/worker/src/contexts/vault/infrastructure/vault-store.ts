@@ -108,6 +108,10 @@ export function personalVaultOpenable(
   return openable(vaultId, keyVersion, sql`opened.kind = 'personal' AND ${wrapHeld(accountId)}`);
 }
 
+/** ほかのコンテキストの文に入れる、その人の自分だけの保管庫の ID。なければ NULL */
+export const personalVaultOf = (accountId: string): SQL =>
+  sql`(SELECT opened.id FROM vault_key_wraps AS held JOIN vaults AS opened ON opened.id = held.vault_id AND opened.key_version = held.key_version WHERE held.holder_kind = 'account' AND held.holder_id = ${accountId} AND opened.kind = 'personal' LIMIT 1)`;
+
 /** @param allowed `opened` という名前の、保管庫の行についての条件 */
 function openable(vaultId: string | SQL, keyVersion: number | SQL | undefined, allowed: SQL): SQL {
   const current = keyVersion === undefined ? sql`` : sql` AND opened.key_version = ${keyVersion}`;
@@ -207,7 +211,7 @@ export function addHouseholdVault(
   return [
     db
       .insert(vaults)
-      .select(sql`SELECT ${id}, 'household', ${keyVersion}, ${createdAt} WHERE ${when}`),
+      .select(sql`SELECT ${id}, 'household', ${keyVersion}, ${createdAt}, NULL, 0 WHERE ${when}`),
     db
       .insert(vaultKeyWraps)
       .select(

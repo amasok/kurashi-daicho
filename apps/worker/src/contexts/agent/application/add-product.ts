@@ -1,5 +1,6 @@
-import type { AgentToken, RecordKey } from '@torisetsu/crypto';
+import type { AgentToken } from '@torisetsu/crypto';
 import {
+  accepts,
   addedByAgent,
   type CalendarDate,
   type Cancellation,
@@ -7,6 +8,7 @@ import {
   dateInJapan,
   hasManual,
   type Kind,
+  kindOf,
   type LinkInput,
   MAX_LIVE_RECORD_BYTES,
   parseProduct,
@@ -22,8 +24,9 @@ import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } fro
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
+import { sealNotice } from './notice.ts';
 import { openAgentName, sealProduct } from './records.ts';
-import { openRecordKey } from './session.ts';
+import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
 export interface ProductToAdd {
@@ -58,14 +61,14 @@ export interface ProductToAdd {
 }
 
 type Refusal =
-  | Extract<ReadRefusal, 'unauthenticated' | 'daily-limit' | 'cursor-mismatch'>
+  | Exclude<ReadRefusal, 'not-found' | 'unreadable'>
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-large'
   | 'busy'
   | 'write-daily-limit'
   | 'account-write-daily-limit'
-  | Extract<AddRefusal, 'read-only' | 'too-many-products' | 'storage-full'>;
+  | Extract<AddRefusal, 'read-only' | 'view-only' | 'too-many-products' | 'storage-full'>;
 export type AddProductRefusal = Refusal;
 
 type Refused = { readonly refusal: Refusal };
@@ -86,13 +89,14 @@ export async function addProduct(
 ) {
   // 引数の間違いなので、回数に数えない
   if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
+  if (!session.canWrite) return refuse('view-only');
   const at = now();
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
 
-  const key = await openRecordKey(session, token);
+  const keys = await openVaultKeys(session, token);
   const asked = queryOf(input);
-  const start = cursor === undefined ? 0 : await openCursor(session, key, cursor, asked);
+  const start = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (start === undefined) return refuse('cursor-mismatch');
 
   const today = dateInJapan(at);
@@ -106,8 +110,8 @@ export async function addProduct(
   let sealed: Awaited<ReturnType<typeof sealNew>> | undefined;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const page = await products.page(session, after, at);
-    if (!page) return refuse('unauthenticated');
-    const opened = await openPage(session, key, page.products);
+    if (!page) return refuse(await sessions.whyClosed(session, at));
+    const opened = await openPage(session, keys, page.products);
     unreadable += opened.filter(({ product }) => !product).length;
     const similar = opened.flatMap(({ sealed: found, product }) =>
       product && !known.has(found.id) && isSimilar(product)
@@ -117,16 +121,16 @@ export async function addProduct(
     if (similar.length > 0) return { status: 'similar', similar, unreadable } as const;
     const last = page.products.at(-1);
     if (page.more && last) {
-      const next = await sealCursor(session, key, last.change, asked);
+      const next = await sealCursor(session, keys.current, last.change, asked);
       return { status: 'unfinished', cursor: next, unreadable } as const;
     }
 
     // 外を見に行くのは、書くと決まってから、1 度だけ
-    sealed ??= await sealNew(session, key, input, manuals, at);
+    sealed ??= await sealNew(session, token, keys, input, manuals, at);
     if (sealed.bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
-    const { productId, writeId, record, product, manualProblem } = sealed;
+    const { productId, writeId, record, product, notice, manualProblem } = sealed;
     const write = { productId, writeId, record, compared: page.latest };
-    const outcome = await adder.add(session, write, at);
+    const outcome = await adder.add({ ...session, notice }, write, at);
     switch (outcome) {
       case 'done':
         return {
@@ -143,7 +147,9 @@ export async function addProduct(
       case 'account-daily-limit':
         return refuse('account-write-daily-limit');
       case 'unauthenticated':
+        return refuse(await sessions.whyClosed(session, at));
       case 'read-only':
+      case 'view-only':
       case 'too-many-products':
       case 'storage-full':
         return refuse(outcome);
@@ -176,7 +182,8 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
 /** 新しい記録を作って暗号化する。ID は、どれもここで作る */
 async function sealNew(
   session: AgentSession,
-  key: RecordKey,
+  token: AgentToken,
+  keys: VaultKeys,
   input: ProductToAdd,
   manuals: ManualChecker,
   at: number,
@@ -187,10 +194,13 @@ async function sealNew(
     newProduct(input, at),
     input.manualUrl,
   );
-  const name = await openAgentName(session, key);
-  const product = readable(addedByAgent(entered, name, at));
-  const sealed = await sealProduct(session, key, { id: productId, version: 1 }, product);
-  return { ...sealed, productId, writeId: crypto.randomUUID(), product, manualProblem };
+  const name = await openAgentName(session, token, keys);
+  const by = session.isShared ? session.accountId : undefined;
+  const product = readable(addedByAgent(entered, name, at, by));
+  const target = { id: productId, version: 1 };
+  const sealed = await sealProduct(session, keys.current, target, product);
+  const notice = await sealNotice(session, keys.current, 'add', name, product);
+  return { ...sealed, productId, writeId: crypto.randomUUID(), product, notice, manualProblem };
 }
 
 /** 説明書のリンクも一緒に渡されたら、リンクだけを残す */
@@ -199,6 +209,7 @@ async function withManual(
   product: Product,
   manualUrl: string | undefined,
 ): Promise<{ readonly product: Product; readonly problem?: ManualUrlProblem }> {
+  if (!accepts(kindOf(product), 'documents')) return { product };
   if (hasManual(product)) {
     return { product, ...(manualUrl !== undefined && { problem: 'already_attached' }) };
   }

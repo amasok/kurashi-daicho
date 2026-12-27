@@ -171,6 +171,8 @@ export interface AgentMark {
    * 印を出すためのもので、書ける項目を決めるものではない。知らない名前も読む
    */
   readonly unchecked: readonly string[];
+  /** トークンの持ち主のアカウントの ID。共有の保管庫だけ */
+  readonly by?: string;
 }
 
 /** 説明書の状態。説明書が付いたら消す */
@@ -403,6 +405,7 @@ const AGENT = {
   action: oneOf(['added', 'edited'] satisfies AgentMark['action'][]),
   unchecked: (value) =>
     Array.isArray(value) && value.every(isText) && new Set(value).size === value.length,
+  by: optional(isText),
 } satisfies Record<keyof AgentMark, Check>;
 
 const MANUAL = {

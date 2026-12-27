@@ -281,7 +281,7 @@ export async function register(
 export async function openHousehold(accountId: string): Promise<string> {
   const id = crypto.randomUUID();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
+    env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0, NULL, 0)").bind(id),
     env.DB.prepare("INSERT INTO vault_key_wraps VALUES ('account', ?, ?, 1, 'x', 0)").bind(
       accountId,
       id,

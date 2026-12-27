@@ -2,6 +2,7 @@ import { MEMBER_ROLES, type MemberRole, parseHouseholdName } from '@torisetsu/do
 import { useState } from 'react';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { Household, Member } from '../application/state.ts';
+import { MemberAgents } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
 import { dateText, ROLE_NAMES, UNKNOWN_NAME, vaultTitle } from './messages.ts';
 import { BackBar, Heading, NameField, ProblemText } from './parts.tsx';
@@ -46,8 +47,14 @@ export function MemberScreen({
   onSubmit,
   household,
   member,
+  showsAgents,
   onRemove,
-}: ScreenProps & { household: Household; member: Member; onRemove: () => void }) {
+}: ScreenProps & {
+  household: Household;
+  member: Member;
+  showsAgents: boolean;
+  onRemove: () => void;
+}) {
   const before: MemberRole = member.role === 'edit' ? 'edit' : 'view';
   const [role, setRole] = useState<MemberRole>(before);
   const [saving, setSaving] = useState(false);
@@ -81,6 +88,9 @@ export function MemberScreen({
         <RoleChoice role={role} onChange={setRole} />
         {before === 'edit' && role === 'view' && (
           <p className="caution">これからも見られます。見せたくないときは、外してください。</p>
+        )}
+        {showsAgents && (
+          <MemberAgents {...{ households, blocked, busy, onSubmit, household, member }} />
         )}
         <div className="stack push-down">
           {blocked && <p className="note">{blocked}</p>}
