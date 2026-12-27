@@ -64,6 +64,9 @@ test('開くと説明書を取ってきて保存し、電波がなくても開�
   await expect(source(page)).toBeVisible();
   await sent(page);
 
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect(open).toBeVisible();
   await page.context().setOffline(true);
   await open.click();
   await expect(page.getByRole('img', { name: /1 ページ/ }).first()).toBeVisible({
