@@ -150,6 +150,52 @@ describe('外れた後の残りを移す途中で失敗する', () => {
     await flush(other);
     expect(personalCopies()).toBe(1);
   });
+
+  it('入れた後に元の残りを消せなければ、成功とは答えない。もう一度押しても、製品は 1 つだけ', async () => {
+    const id = await leftWithEdit();
+    library.close();
+    let failing = false;
+    const store = new Proxy(device.store, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown;
+        if (typeof value !== 'function') return value;
+        if (name !== 'update') return (value as () => unknown).bind(target);
+        return (...args: Parameters<LibraryStore['update']>) =>
+          failing && args[1] === household.id
+            ? Promise.reject(new Error('full'))
+            : target.update(...args);
+      },
+    }) as LibraryStore;
+    library = device.tab({ api: api(), store });
+    await open(left());
+    failing = true;
+    expect(await library.takeOut(id, leftover().seen)).toBe('not-kept');
+    await device.idle();
+    failing = false;
+    expect(await library.takeOut(id, leftover().seen)).toBeNull();
+    await flush(library);
+    expect(library.state().leftovers).toEqual([]);
+    expect(personalCopies()).toBe(1);
+  });
+
+  it('同じ変更を重ねて入れても、2 つのタブで入れても、製品と書類は 1 つだけ', async () => {
+    const id = await leftWithEdit();
+    await open(left());
+    const other = device.tab({ api: api() });
+    await open(left(), other);
+    const { seen } = leftover(other);
+    await Promise.all([
+      library.takeOut(id, seen),
+      library.takeOut(id, seen),
+      other.takeOut(id, seen),
+    ]);
+    await flush(library);
+    await flush(other);
+    expect(personalCopies()).toBe(1);
+    const [entry] = library.state().entries;
+    expect(entry?.product.documents.map(({ name }) => name)).toEqual(['紙', '送る前の紙']);
+    expect(mine.files.size).toBe(2);
+  });
 });
 
 describe('鍵の入れ替えと重なる、オフラインの編集', () => {

@@ -197,9 +197,12 @@ export function libraryStore(): LibraryStore {
       transact('readwrite', async ({ vaults }) => {
         const key: VaultKey = [accountId, vaultId];
         const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
-        const count = row?.renewals?.day === day ? row.renewals.count : 0;
-        if (!row || count >= limit) return false;
-        vaults.put({ ...row, renewals: { day, count: count + 1 } } satisfies VaultRow, key);
+        const countOf = (found?: VaultRow) =>
+          found?.renewals?.day === day ? found.renewals.count : 0;
+        // 1 日に書ける数はみんなで分けるので、その人の保管庫のすべてを合わせて数える
+        const rows = (await done(vaults.getAll(within([accountId])))) as VaultRow[];
+        if (!row || rows.reduce((sum, each) => sum + countOf(each), 0) >= limit) return false;
+        vaults.put({ ...row, renewals: { day, count: countOf(row) + 1 } } satisfies VaultRow, key);
         return true;
       }),
 
@@ -482,7 +485,7 @@ const ofAccount = (accountId: string): IDBKeyRange =>
   IDBKeyRange.bound([accountId], [accountId, []]);
 
 /** その保管庫の、すべての製品 */
-function within(key: VaultKey): IDBKeyRange {
+function within(key: readonly string[]): IDBKeyRange {
   // 配列は、どの文字列よりも後に並ぶ
   return IDBKeyRange.bound(key, [...key, []]);
 }

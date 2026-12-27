@@ -48,18 +48,27 @@ interface Place {
 /**
  * 送れない変更を、自分だけの保管庫に、新しい製品として入れる。書類は、この端末にあるものだけを、
  * 新しい ID と鍵で暗号化し直す。入れてから、元の変更を消す
- * @returns `lost` は、端末になくて入らなかった書類
+ * @returns `lost` は、端末になくて入らなかった書類。`problem` は、入れたが、元の変更を消せなかった理由
  */
 export async function moveOut(
   id: string,
   seen: string,
   from: Place,
   to: Place,
-): Promise<WriteProblem | { readonly lost: readonly LostDocument[] }> {
+): Promise<
+  WriteProblem | { readonly lost: readonly LostDocument[]; readonly problem: WriteProblem | null }
+> {
   const shown = from.shelf.products().get(id);
   if (!shown || heldMark(shown) !== seen) return 'changed';
   const product = editable(latestOf(shown));
   if (!product || product.deletedAt !== undefined) return 'locked';
+  const newId = await idOf(from.shelf.vault.id, seen);
+  const finish = async (lost: readonly LostDocument[]) => ({
+    lost,
+    problem: await dropLeftover(from.shelf, id, seen),
+  });
+  // 前に入れて、元の変更を消せなかった
+  if (to.shelf.products().has(newId)) return finish([]);
   const replaced = new Map<string, Awaited<ReturnType<FileShelf['seal']>>>();
   const added = () => [...replaced.values()].flatMap((file) => file ?? []);
   const giveUp = async (problem: WriteProblem) => {
@@ -80,18 +89,38 @@ export async function moveOut(
     replaced.set(file.id, fresh);
   }
   const fresh: Shown = {
-    ...{ id: crypto.randomUUID(), copy: null, unread: null, pending: null },
+    ...{ id: newId, copy: null, unread: null, pending: null },
     contents: EMPTY,
   };
   const files = added().map(toUnsent);
   const put = await rewrite(to.shelf.vault, fresh, replaceFiles(product, replaced), { files });
-  const outcome = await to.shelf.change([fresh.id], () => Promise.resolve({ put: [put] }), {
-    mustKeep: true,
-  });
+  let isThere = false as boolean;
+  const outcome = await to.shelf.change(
+    [newId],
+    ({ products }) => {
+      isThere = products.has(newId);
+      return Promise.resolve(isThere ? null : { put: [put] });
+    },
+    { mustKeep: true },
+  );
+  if (isThere) {
+    // 重なって押された。先のほうが入れたので、こちらのファイルは使わない
+    await to.files.drop(files.map((file) => file.id));
+    return finish([]);
+  }
   if (outcome !== 'done') return giveUp(outcome === 'failed' ? 'not-kept' : 'trouble');
-  await dropLeftover(from.shelf, id, seen);
   const missing = [...replaced].flatMap(([fileId, file]) => (file ? [] : [fileId]));
-  return { lost: documentsWith(product, missing) };
+  return finish(documentsWith(product, missing));
+}
+
+/** 同じ変更からは、いつも同じ ID を作る。2 度押しても、2 つのタブで押しても、製品は 1 つになる */
+async function idOf(vaultId: string, seen: string): Promise<string> {
+  const text = new TextEncoder().encode(`${vaultId} ${seen}`);
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', text)).slice(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
 /** 本人が決めた。送れない変更を捨てる */

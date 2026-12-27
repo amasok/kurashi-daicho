@@ -19,6 +19,7 @@ import {
 } from '../../vault/index.ts';
 import {
   isMovedBack,
+  isSameManager,
   needsRewrap,
   newRewrap,
   nextVersion,
@@ -247,10 +248,16 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const held = keysOf(mine, householdId);
     // 前の鍵で開く変更が残っている間に、鍵を置き換えない
     if (held?.ended) throw new HouseholdError('unsettled');
+    // サーバーを前の時点に戻すと、後から入った人は、鍵が端末にあっても、入っていないことになる
     const isJoined =
-      held?.vault != null ||
-      (typeof list === 'object' && list.households.some(({ id }) => id === householdId));
+      typeof list === 'object'
+        ? list.households.some(({ id }) => id === householdId)
+        : held?.vault != null;
     if (isJoined) throw new HouseholdError('already-in-household');
+    // 端末に残る鍵は、確かめたオーナーのもの。招待で、別の人に替えさせない
+    if (held?.vault && !isSameManager(held.manager, manager)) {
+      throw new HouseholdError('owner-changed');
+    }
     if (mine.personal.includes(householdId) || manager.account === mine.accountId) {
       throw new HouseholdError('unverified');
     }
@@ -321,8 +328,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   /** 認められるのを待っている数 */
   const waitingIn = ({ keys }: Opened, households: readonly Household[]): number =>
     keys.filter(
-      ({ id, vault, waitingUntil = 0 }) =>
-        vault === null && now() < waitingUntil && !households.some((joined) => joined.id === id),
+      ({ id, waitingUntil = 0 }) =>
+        now() < waitingUntil && !households.some((joined) => joined.id === id),
     ).length;
 
   /** 見ている保管庫の知らせの、続きだけを聞く。聞けなければ、いま出しているもののままにする */

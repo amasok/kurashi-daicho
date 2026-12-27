@@ -189,7 +189,10 @@ test('つながらない間に外された端末は、控えと鍵を消し、�
   await sora.page.goto('/unsent');
   await expect(sora.page.getByText('もう入っていない保管庫の変更')).toBeVisible();
   await look(sora.page, '06-leftovers');
+  // 開き直さなくても、続けて送る
+  const put = sora.page.waitForResponse((response) => response.request().method() === 'PUT');
   await sora.page.getByRole('button', { name: /自分だけの保管庫に入れる$/ }).click();
+  expect((await put).status()).toBe(200);
   await expect(sora.page.getByText('もう入っていない保管庫の変更')).toHaveCount(0);
   await openProduct(sora, '架空の炊飯器 (そらの控え)');
   await sent(sora.page);

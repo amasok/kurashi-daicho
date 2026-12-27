@@ -1098,7 +1098,8 @@ export function createLibrary(ports: LibraryPorts) {
       turns.push({ lane, wasHeld, sent });
       if (sent.wrote) written.add(shelf.vault.id);
       if (lowered(shelf) > refused) askAccess(mine, shelf, 'view-only');
-      if (problem) askAccess(mine, shelf, problem);
+      const refusal = problem ?? filesProblem;
+      if (refusal) askAccess(mine, shelf, refusal);
       if (!problem && current() && canRenew(mine, shelf) && (await renew(mine, shelf))) {
         written.add(shelf.vault.id);
       }
@@ -1505,11 +1506,11 @@ export function createLibrary(ports: LibraryPorts) {
       const placeFor = (shelf: Shelf) => ({ shelf, files: filesOf(shelf) });
       const moved = await moveOut(id, seen, placeFor(from), placeFor(to));
       if (typeof moved === 'string') return moved;
-      if (mine !== opened) return null;
+      if (mine !== opened) return moved.problem;
       if (moved.lost.length > 0) update({ lost: [...state.lost, ...moved.lost] });
       void send();
       void forgetEnded(mine);
-      return null;
+      return moved.problem;
     },
 
     /** 本人が決めた。もう入っていない保管庫に残った変更を捨てる */

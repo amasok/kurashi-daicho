@@ -43,6 +43,7 @@ export function followIdentity(
     if (view.screen === 'open') {
       const { accountId, deviceId, vaults: own, households: keys = [] } = view.account;
       const vaults = joinedVaults(own, keys);
+      const ended = endedVaults(keys);
       // エージェントに渡すのは、自分だけの保管庫の鍵だけ
       agents.open(accountId, own);
       households.open(
@@ -51,14 +52,15 @@ export function followIdentity(
         own.map(({ id }) => id),
       );
       library.open({
-        ...{ accountId, vaults, ended: endedVaults(keys) },
+        ...{ accountId, vaults, ended },
         remembered: deviceId !== null,
       });
       // 覚えるかどうかが替わると開き直すので、そのときも受け取る
       const online = view.connection === 'online';
       const check = online ? [accountId, deviceId, checks].join(' ') : '';
-      // 鍵だけが替わったときも、続きを受け取って送る
-      const next = online ? [check, ...vaults.map(markOf)].join(' ') : '';
+      // 鍵だけが替わったときも、外れた保管庫が増減したときも、開き直すので、続きを受け取って送る
+      const marks = [...vaults.map(markOf), 'ended', ...ended.map(({ id }) => id)];
+      const next = online ? [check, ...marks].join(' ') : '';
       // つながり直したときは、送れなかった写真も送る
       const resend = received === '';
       const isNew = next !== received;

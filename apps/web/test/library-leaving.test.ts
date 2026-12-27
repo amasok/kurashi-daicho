@@ -213,6 +213,16 @@ describe('「見るだけ」に下げられた', () => {
     expect(mine.products.size).toBe(1);
   });
 
+  it('写真を送る途中で「入っていない」と断られたら、様子を聞き直す', async () => {
+    const id = await place('共有の製品');
+    await open();
+    const { asked } = device;
+    shared.fail('registerFile', 'closed');
+    await library.addDocument(id, { type: 'other', name: '紙', pages: [jpeg()] });
+    await device.idle();
+    expect(device.asked).toBeGreaterThan(asked);
+  });
+
   it('写真を送る途中で断られても、同じく脇に置く', async () => {
     const id = await place('共有の製品');
     await open();
@@ -362,6 +372,16 @@ describe('前の鍵の記録', () => {
     await library.sync();
     await device.idle();
     expect(shared.sent).toHaveLength(103);
+  });
+
+  it('1 日の数は、保管庫のすべてを合わせて数える', async () => {
+    const { store } = device;
+    const place = (vaultId: string) => ({ accountId: 'hanako', vaultId });
+    await open();
+    expect(await store.takeRenewal(place(personal.id), 1, 2)).toBe(true);
+    expect(await store.takeRenewal(place(household.id), 1, 2)).toBe(true);
+    expect(await store.takeRenewal(place(household.id), 1, 2)).toBe(false);
+    expect(await store.takeRenewal(place(personal.id), 2, 2)).toBe(true);
   });
 
   it('書き直しとほかの人の編集が重なっても、どちらの端末でも、聞かずにまとまる', async () => {

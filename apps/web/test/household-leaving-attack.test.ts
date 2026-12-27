@@ -108,4 +108,55 @@ describe('嘘をつくサーバー', () => {
     expect(second.household.keys).toBe('open');
     expect(versionsOf(second, id)).toEqual([2]);
   });
+
+  it('前の鍵が一度だけ壊れて届いても、次に聞いたときに受け取り直す', async () => {
+    const { server, aoi, sora, id } = await two();
+    await rotate(aoi, [], [sora]);
+    server.tamper = (home) => ({
+      ...home,
+      previousKeys: home.previousKeys.map((held) => ({ ...held, key: held.key.map(() => 1) })),
+    });
+    const second = await aoi.another();
+    expect(versionsOf(second, id)).toEqual([2]);
+    server.tamper = null;
+    await second.refresh();
+    expect(versionsOf(second, id)).toEqual([2, 1]);
+  });
+});
+
+describe('戻した時点より後に参加した人', () => {
+  it('鍵が残る端末でも招き直せ、前の鍵を失わずに、新しい鍵を受け取る', async () => {
+    const server = new FakeHouseholdServer();
+    const aoi = await Tab.signUp(server, 'aoi@example.com');
+    await aoi.change({ kind: 'create', name: HOME, memberName: 'あおい' });
+    const { id } = aoi.household;
+    const home = homeOf(server, id);
+    const before = structuredClone(home);
+    const sora = await Tab.signUp(server, 'sora@example.com');
+    await admit(aoi, sora, 'そら');
+    server.restore(home, before, 2);
+    await aoi.refresh();
+    await rotate(aoi, []);
+    expect(aoi.households.state().problem).toBeNull();
+    await sora.refresh();
+    expect(versionsOf(sora, id)).toEqual([1]);
+
+    await aoi.refresh();
+    const secret = await aoi.invite('edit');
+    aoi.households.dismiss();
+    await sora.join(secret, 'そら');
+    expect(sora.households.state()).toMatchObject({ problem: null, list: { waiting: 1 } });
+    expect(versionsOf(sora, id)).toEqual([1]);
+    await aoi.refresh();
+    await aoi.review();
+    await aoi.households.approve();
+    await aoi.idle();
+    await sora.refresh();
+    expect(sora.household).toMatchObject({ keys: 'open', name: HOME });
+    expect(versionsOf(sora, id)).toEqual([2001, 1]);
+    const second = await sora.another();
+    expect(second.household.keys).toBe('open');
+    await sora.refresh();
+    expect(sora.household.keys).toBe('open');
+  });
 });

@@ -144,7 +144,9 @@ export async function openOnDevice(
   if (before) {
     requireNoOlder(found, before);
     requireSameOwner(found, before.manager);
-    if (before.vault?.keyVersion === found.keyVersion) return before;
+    if (before.vault?.keyVersion === found.keyVersion) {
+      return withPrevious(found, before, before.vault);
+    }
   }
   const { keyWrap } = found;
   if (!keyWrap) throw new HouseholdError('key-missing');
@@ -156,6 +158,19 @@ export async function openOnDevice(
   } finally {
     vaultKey.fill(0);
   }
+}
+
+/** 前に開けなかった前の版の鍵があれば、もう一度たどる */
+async function withPrevious(
+  found: StoredHousehold,
+  before: HouseholdKeys,
+  { id, keyVersion, key }: OpenedVault,
+): Promise<HouseholdKeys> {
+  const held = heldKeys(before.vault);
+  if (found.previousKeys.every(({ previousVersion }) => held.has(previousVersion))) return before;
+  const opened = await openPrevious(found, key, held);
+  if ([...opened.keys()].every((version) => held.has(version))) return before;
+  return { ...before, vault: vaultOf(id, new Map([...opened, ...held]), { keyVersion, key }) };
 }
 
 /** 包みがオーナーから届いたままか、控えの代が古い */
@@ -192,6 +207,12 @@ export const wrapContext = (
 ) => ({ account, target: id, version: keyVersion });
 
 /** サーバーが前の版の鍵や、前のオーナーの代を配り直しても、戻らない */
+export const isSameManager = (a: NotedManager, b: NotedManager): boolean =>
+  a.account === b.account &&
+  a.term === b.term &&
+  a.publicKey.length === b.publicKey.length &&
+  a.publicKey.every((byte, at) => byte === b.publicKey[at]);
+
 function requireNoOlder(found: StoredHousehold, before: HouseholdKeys | undefined): void {
   if (!before?.vault) return;
   if (found.keyVersion < before.vault.keyVersion || found.term < before.manager.term) {

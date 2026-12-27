@@ -160,7 +160,7 @@ SELECT json_group_array(json_array(vault_id, account_id, ended_at, ended_by))
 FROM household_members WHERE ended_at IS NOT NULL;
 ```
 
-戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。
+戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが `check_due` などの列がない時点 (0013 より前) に戻したら、先にマイグレーションを流す。
 
 ```sql
 UPDATE household_members SET ended_at = gone.value ->> 2, ended_by = gone.value ->> 3

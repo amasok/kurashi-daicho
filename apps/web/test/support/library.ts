@@ -429,9 +429,12 @@ export class MemoryLibraryStore implements LibraryStore {
   takeRenewal({ accountId, vaultId }: VaultPlace, day: number, limit: number) {
     return this.#run(() => {
       const vault = this.vaults.get(`${accountId} ${vaultId}`);
-      const count = vault?.renewals?.day === day ? vault.renewals.count : 0;
-      if (!vault || count >= limit) return false;
-      vault.renewals = { day, count: count + 1 };
+      const countOf = (found = vault) => (found?.renewals?.day === day ? found.renewals.count : 0);
+      const total = [...this.vaults]
+        .filter(([key]) => key.startsWith(`${accountId} `))
+        .reduce((sum, [, each]) => sum + countOf(each), 0);
+      if (!vault || total >= limit) return false;
+      vault.renewals = { day, count: countOf() + 1 };
       return true;
     });
   }

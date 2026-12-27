@@ -89,7 +89,9 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
   };
   if (!before.vault) return { ...next, ...marks };
   if (!next.vault || next.vault.keyVersion < before.vault.keyVersion) {
-    const kept = { ...before, ...marks };
+    const { waitingUntil } = next;
+    // 鍵を持ったまま、もう一度申し込んだ
+    const kept = { ...before, ...marks, ...(waitingUntil !== undefined && { waitingUntil }) };
     // 入っているかどうかは、後から分かったほう
     delete kept.ended;
     return next.ended ? { ...kept, ended: next.ended } : kept;

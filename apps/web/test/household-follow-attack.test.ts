@@ -81,6 +81,18 @@ describe('follow-identity', () => {
     expect(at.agentVaults.every((ids) => ids.join() === 'own')).toBe(true);
   });
 
+  it('外れた保管庫が増減したら、控えを開き直すので、続きを受け取って送る', async () => {
+    const at = follow();
+    const home = keys(vault('home'));
+    at.show(home);
+    await at.settle();
+    const before = at.synced.length;
+    at.show({ ...home, ended: { at: 1, reason: 'removed' } });
+    expect(at.synced).toHaveLength(before + 1);
+    at.show();
+    expect(at.synced).toHaveLength(before + 2);
+  });
+
   it('聞き直しを待つ間に鍵が届いても、つながり直しの resend は失わない', async () => {
     const at = follow();
     at.show(keys(vault('home')), 'offline');
