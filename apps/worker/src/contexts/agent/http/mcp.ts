@@ -104,7 +104,7 @@ async function dispatch(
   return failure(current ? 404 : 200, ERROR.methodNotFound, 'Method not found', call.id);
 }
 
-const infoOf = ({ version }: McpServer) => ({ name: 'torisetsu', title: 'トリセツ', version });
+const infoOf = ({ version }: McpServer) => ({ name: 'torisetsu', title: 'くらし台帳', version });
 
 function success(server: McpServer, { id, current }: Call, result: object): Answer {
   const extra = { resultType: 'complete', _meta: { [META.serverInfo]: infoOf(server) } };

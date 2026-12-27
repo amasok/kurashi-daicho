@@ -101,7 +101,11 @@
   "env": {
     "development": {
       "name": "torisetsu-dev",
-      "routes": [{ "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true }],
+      // 2 つ目は前のアドレス。まだ送っていない変更を送り終えるまで残す。パスキーは使えない
+      "routes": [
+        { "pattern": "kurashi-dev.kounoco.net", "custom_domain": true },
+        { "pattern": "torisetsu-dev.kounoco.net", "custom_domain": true },
+      ],
       // 送信数は、開発環境と本番の合計を、送信サービスの無料の枠 (1 日 100、1 か月 3,000) の半分までにする。枠をほかのアプリと分け合うため
       "vars": {
         "APP_ENV": "development",
@@ -140,8 +144,8 @@
         "ANONYMOUS_CODE_DAILY_LIMIT": "50",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "100",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
-        "PASSKEY_RP_ID": "torisetsu-dev.kounoco.net",
-        "PASSKEY_ORIGINS": "https://torisetsu-dev.kounoco.net",
+        "PASSKEY_RP_ID": "kurashi-dev.kounoco.net",
+        "PASSKEY_ORIGINS": "https://kurashi-dev.kounoco.net",
       },
       "secrets": {
         "required": [
@@ -183,7 +187,7 @@
     },
     "production": {
       "name": "torisetsu",
-      "routes": [{ "pattern": "torisetsu.kounoco.net", "custom_domain": true }],
+      "routes": [{ "pattern": "kurashi.kounoco.net", "custom_domain": true }],
       "vars": {
         "APP_ENV": "production",
         "APP_VERSION": "unknown",
@@ -222,8 +226,8 @@
         "ANONYMOUS_CODE_DAILY_LIMIT": "280",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
-        "PASSKEY_RP_ID": "torisetsu.kounoco.net",
-        "PASSKEY_ORIGINS": "https://torisetsu.kounoco.net",
+        "PASSKEY_RP_ID": "kurashi.kounoco.net",
+        "PASSKEY_ORIGINS": "https://kurashi.kounoco.net",
       },
       "secrets": {
         "required": [

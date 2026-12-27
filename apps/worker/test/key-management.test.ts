@@ -43,7 +43,7 @@ const RECOVERY_KEY = `${ROOT}/recovery-key`;
 const REMOVE_DEVICE = `${ROOT}/devices/remove`;
 const END_OTHERS = `${ROOT}/sessions/end-others`;
 const HOUR = 60 * 60_000;
-const DEVICE_ADDED = 'トリセツに新しい端末を覚えました';
+const DEVICE_ADDED = 'くらし台帳に新しい端末を覚えました';
 
 async function setUp() {
   const sent = captureMail();
@@ -98,7 +98,7 @@ const securityOf = async (browser: Browser) =>
 const statusOf = async (browser: Browser) => (await browser.get(`${ROOT}/session`)).status;
 const deviceIdOf = (account: Account) => account.request.device?.id ?? '';
 const subjects = (sent: { body: Record<string, unknown> }[]) =>
-  sent.map(({ body }) => body.subject).filter((subject) => subject !== 'トリセツの確認コード');
+  sent.map(({ body }) => body.subject).filter((subject) => subject !== 'くらし台帳の確認コード');
 
 describe('パスキーを消す', () => {
   it('最後の 1 つも消せ、包みと、それで始めたセッションも消えて、知らせる', async () => {
@@ -119,8 +119,8 @@ describe('パスキーを消す', () => {
       401, 401, 200,
     ]);
     expect(subjects(sent)).toEqual([
-      'トリセツにパスキーを追加しました',
-      'トリセツのパスキーを消しました',
+      'くらし台帳にパスキーを追加しました',
+      'くらし台帳のパスキーを消しました',
     ]);
     expect(await count('notices')).toBe(0);
     const login = await new Browser(server).logInWithPasskey(authenticator, accountId);
@@ -179,7 +179,7 @@ describe('復旧キーを作り直す', () => {
       { version: 2, wrap: next.body.wrap },
     ]);
     expect((await securityOf(browser)).recoveryKey.createdAt).toBe(server.time);
-    expect(subjects(sent)).toEqual(['トリセツの復旧キーを作り直しました']);
+    expect(subjects(sent)).toEqual(['くらし台帳の復旧キーを作り直しました']);
   });
 
   it('2 台で同時なら 1 台だけが通り、もう 1 台は何も変えない', async () => {
@@ -196,7 +196,7 @@ describe('復旧キーを作り直す', () => {
     expect(await opens(browser, account, won.recoveryKey)).toBe(true);
     expect(await opens(browser, account, lost.recoveryKey)).toBe(false);
     expect(await count('recovery_keys', 'wrap IS NOT NULL')).toBe(1);
-    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツの復旧キーを作り直しました']);
+    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'くらし台帳の復旧キーを作り直しました']);
   });
 
   it.each([2, 7])('いまの版と違う版 (%i) を付けたら断る', async (version) => {
@@ -260,7 +260,7 @@ describe('端末', () => {
       signature: base64Url(signature),
     });
     expect(await asked.json()).toEqual({ status: 'removed' });
-    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツから端末を外しました']);
+    expect(subjects(sent)).toEqual([DEVICE_ADDED, 'くらし台帳から端末を外しました']);
   });
 
   it('ログアウトした端末は、ログインしていないと分かる', async () => {
@@ -291,7 +291,7 @@ it('ほかをすべてログアウトすると、鍵待ちと覚えない端末�
   );
   expect(statuses).toEqual([401, 401, 401, 200, 200]);
   expect(await count('devices', 'removed_at IS NOT NULL')).toBe(0);
-  expect(subjects(sent)).toEqual([DEVICE_ADDED, 'トリセツのほかの端末をログアウトしました']);
+  expect(subjects(sent)).toEqual([DEVICE_ADDED, 'くらし台帳のほかの端末をログアウトしました']);
 });
 
 describe('断る', () => {

@@ -50,9 +50,9 @@ afterAll(async () => {
 });
 
 describe.each([
-  { dist: 'production', name: 'トリセツ', theme: '#1d2f8a', other: 'icon-dev' },
-  { dist: 'development', name: 'トリセツ（開発）', theme: '#ffd02e', other: 'icon-192' },
-  { dist: 'unset', name: 'トリセツ（開発）', theme: '#ffd02e', other: 'icon-192' },
+  { dist: 'production', name: 'くらし台帳', theme: '#1d2f8a', other: 'icon-dev' },
+  { dist: 'development', name: 'くらし台帳（開発）', theme: '#ffd02e', other: 'icon-192' },
+  { dist: 'unset', name: 'くらし台帳（開発）', theme: '#ffd02e', other: 'icon-192' },
 ])('$dist の build', ({ dist, name, theme, other }) => {
   const read = (file: string) => readFile(join(builds, dist, file), 'utf8');
 
