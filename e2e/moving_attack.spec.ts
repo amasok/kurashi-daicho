@@ -167,7 +167,11 @@ test('送っていない写真は、閉じて開き直しても、移した先�
   await context.setOffline(false);
   const back = await context.newPage();
   await back.goto('/');
+  await tab(back, '一覧').click();
+  await back.getByRole('link', { name: /別の保管庫へ移されています/ }).click();
+  await back.getByRole('button', { name: /^「.+」に入れる$/ }).click();
   await expect.poll(async () => (await keysOnDevice(back)).outbox).toEqual([]);
+  await back.goto('/');
   await tab(back, '一覧').click();
   await row(back, '架空の除湿機').click();
   await expect(title(back, '架空の除湿機')).toBeVisible();

@@ -170,8 +170,11 @@ export interface LibraryApi {
     vaultId: string,
     product: { readonly id: string; readonly generation: number; readonly version: number },
   ): Promise<void>;
-  /** 記録とファイルを、別の保管庫へ移す。同じ移した先なら、何度送ってもよい */
-  move(vaultId: string, move: ProductMove): Promise<void>;
+  /**
+   * 記録とファイルを、別の保管庫へ移す。同じ移した先なら、何度送ってもよい
+   * @returns もう移してあれば 'already-moved'。移した先にあるのは、前に送った暗号文
+   */
+  move(vaultId: string, move: ProductMove): Promise<'moved' | 'already-moved'>;
   /** 容量の枠を取る。同じものを何度送ってもよい */
   registerFile(vaultId: string, file: UnsentFile): Promise<void>;
   /** @returns 届いた断片の番号 */

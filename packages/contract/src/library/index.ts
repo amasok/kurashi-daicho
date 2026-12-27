@@ -120,7 +120,7 @@ export type PurgeProductRequest = z.infer<typeof purgeProductRequestSchema>;
 const eventContentSchema = base64UrlBetween(30, 29 + 512).regex(/^A[Q-Za-f]/);
 
 /**
- * 別の保管庫へ移す。`version` は、読んだときの版。応答に中身はない。
+ * 別の保管庫へ移す。`version` は、読んだときの版。移せたら、応答に中身はない。
  * 同じ移した先で送り直しても、2 つにならない。ファイルは送らず、記録と一緒に移る
  */
 export const moveProductRequestSchema = z.strictObject({
@@ -139,6 +139,10 @@ export const moveProductRequestSchema = z.strictObject({
     .nullable(),
 });
 export type MoveProductRequest = z.infer<typeof moveProductRequestSchema>;
+
+/** もう移してあった。移した先にあるのは、前に送った暗号文なので、いま送ったものは使わない */
+export const moveProductResponseSchema = z.strictObject({ alreadyMoved: z.literal(true) });
+export type MoveProductResponse = z.infer<typeof moveProductResponseSchema>;
 
 /** 断片 1 つの暗号文の大きさ (4 MiB と 29 バイト)。最後だけ短い。packages/crypto の形式と同じ */
 export const ENCRYPTED_CHUNK_BYTES = 4_194_304 + 29;

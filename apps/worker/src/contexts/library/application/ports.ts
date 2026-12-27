@@ -183,13 +183,13 @@ export interface ProductStore {
 export interface ProductMover {
   /**
    * 記録と、付いているファイルを、別の保管庫へ移す。両方に出ることも、どちらからも消えることもない。
-   * 同じ移した先へもう移してあれば、何も書かずに 'done' を返す
+   * 同じ移した先へもう移してあれば、何も書かずに 'already-moved' を返す。置いてあるのは、前に送ったもの
    */
   move(
     session: OpenSession,
     move: ProductMove,
     now: number,
-  ): Promise<'done' | Refusal | MoveRefusal>;
+  ): Promise<'done' | 'already-moved' | Refusal | MoveRefusal>;
 }
 
 /** 本人の使用量 */

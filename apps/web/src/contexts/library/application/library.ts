@@ -209,7 +209,7 @@ interface Carried {
   readonly vaultId: string;
   readonly shown: Shown;
   /** 端末にもあれば、その行の印 */
-  readonly replaces: string | undefined;
+  readonly replaces: readonly string[];
 }
 
 /** 続けて失敗しないように、間を空けている */
@@ -271,7 +271,10 @@ interface Opened {
   /** 前の鍵の記録の書き直し。`spentOn` は、その日の分を使い切った日 */
   readonly renewing: { readonly skipped: Set<string>; readonly spentOn: Map<string, number> };
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
-  readonly adopted: Map<string, { readonly vaultId: string; readonly revision: string }>;
+  readonly adopted: Map<
+    string,
+    { readonly vaultId: string; readonly revisions: readonly string[] }
+  >;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
   carried: readonly Carried[];
   /** 端末に置いてある、保管庫の名前や人。保管庫の ID ごとの JSON */
@@ -361,7 +364,7 @@ export function createLibrary(ports: LibraryPorts) {
 
   const destinationOf = (mine: Opened, shelf: Shelf): Destination => ({
     ...{ shelf, canChange: canChange(shelf), paused: isPaused(shelf) },
-    people: shelf.vault.id === mine.account.vaults[0]?.id ? null : choiceOf(mine, shelf).people,
+    isPersonal: shelf.vault.id === mine.account.vaults[0]?.id,
   });
 
   /** 移されたものの、送っていない変更をどうするか */
@@ -372,12 +375,7 @@ export function createLibrary(ports: LibraryPorts) {
   ): { readonly how: MovedHow; readonly vault: VaultChoice | null } {
     const to = mine.shelves.find(({ vault }) => vault.id === vaultId) ?? null;
     return {
-      how: movedHow(
-        destinationOf(mine, from),
-        to && destinationOf(mine, to),
-        productId,
-        access.has(vaultId),
-      ),
+      how: movedHow(from, to && destinationOf(mine, to), productId, access.has(vaultId)),
       vault: to && choiceOf(mine, to),
     };
   }
@@ -489,7 +487,7 @@ export function createLibrary(ports: LibraryPorts) {
       .flatMap((shelf) =>
         [...shelf.products().values()].filter(isPending).map((shown) => ({
           ...{ vaultId: shelf.vault.id, shown },
-          replaces: adopted.get(shown.id)?.revision,
+          replaces: adopted.get(shown.id)?.revisions ?? [],
         })),
       ),
   ];
@@ -699,7 +697,11 @@ export function createLibrary(ports: LibraryPorts) {
               const { id, pending } = shown;
               const found = products.get(id) ?? { ...BLANK, id, contents: EMPTY };
               const waiting = found.pending?.revision;
-              if (waiting === undefined || waiting === replaces || waiting === pending?.revision) {
+              if (
+                waiting === undefined ||
+                replaces.includes(waiting) ||
+                waiting === pending?.revision
+              ) {
                 // もう開いてある。いまの鍵だけでは開き直せないこともある
                 const { base, mine, next } = shown.contents;
                 const contents = { copy: found.contents.copy, base, mine, next };
@@ -735,8 +737,17 @@ export function createLibrary(ports: LibraryPorts) {
       ),
     }));
     for (const { id, pending } of left) {
-      adopted.set(id, { vaultId: shelf.vault.id, revision: pending.revision });
+      adopted.set(id, { vaultId: shelf.vault.id, revisions: [pending.revision] });
     }
+  }
+
+  /** 引き継いだ分を、別の製品として置き直した。それを送り終わるまで、端末の行を残す */
+  function readopt({ adopted }: Opened, id: string, to: Shelf, productId: string): void {
+    const held = adopted.get(id);
+    if (!held) return;
+    const revisions = [...(adopted.get(productId)?.revisions ?? []), ...held.revisions];
+    adopted.delete(id);
+    adopted.set(productId, { vaultId: to.vault.id, revisions });
   }
 
   /** 引き継いだ分のうち、書けたか捨てたものを、端末からも消す */
@@ -749,7 +760,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (done.length === 0) return;
     await store.discard(
       account.accountId,
-      done.map(([, { revision }]) => revision),
+      done.flatMap(([, { revisions }]) => revisions),
     );
     for (const [id] of done) adopted.delete(id);
   }
@@ -1354,6 +1365,9 @@ export function createLibrary(ports: LibraryPorts) {
       ...([id, seen, placeFor(from), placeFor(to)] as const),
       (left, productId, pending) =>
         store.transfer({ ...source, ...left }, { ...target, productId }, pending),
+      (productId) => {
+        readopt(mine, id, to, productId);
+      },
     );
     if (typeof carried === 'string') return carried;
     ports.tabs.announce();
@@ -1385,22 +1399,28 @@ export function createLibrary(ports: LibraryPorts) {
     if (!vault) return 'trouble';
     const name = source.people.find(({ isSelf }) => isSelf)?.name ?? null;
     const title = product.nickname ?? product.name;
+    let doubt: LibraryErrorCode | null = null;
+    let isMoved = false;
     try {
       const event = source.isPersonal ? null : await ports.movedOutEvent(vault, name, title);
       const move = { productId: id, generation, version, to: sealed.to, event };
-      await api.move(from.vault.id, move);
+      isMoved = (await api.move(from.vault.id, move)) === 'moved';
     } catch (error) {
       const problem = failed(error);
       if ([...ACCESS_PROBLEMS, 'destination-unavailable'].includes(problem)) ports.accessChanged();
       if (!MOVE_DOUBTS.includes(problem)) return problem;
+      doubt = problem;
+    }
+    if (!isMoved) {
+      // もう移してあったかもしれない。移した先にあるのは、前に送った暗号文なので、受け取ったものを使う
       const only = new Set([from.vault.id, to.vault.id]);
       const received = await receive({ fresh: true, sends: true, only });
       const left = from.products().get(id);
-      if (left && movedToOf(left)?.productId !== sealed.to.productId) {
-        const isAnswered = problem === 'version-conflict' || problem === 'generation-changed';
-        return received?.problems.get(from.vault.id) ?? (isAnswered ? 'changed' : problem);
-      }
-      if (!left) return problem;
+      if (left && movedToOf(left)?.productId === sealed.to.productId) return null;
+      const isAnswered = doubt === 'version-conflict' || doubt === 'generation-changed';
+      return (
+        received?.problems.get(from.vault.id) ?? (isAnswered ? 'changed' : (doubt ?? 'trouble'))
+      );
     }
     if (from.kept() && to.kept()) {
       // 元を印にすると、端末にあるファイルを消すので、先に付け替える
@@ -1620,7 +1640,9 @@ export function createLibrary(ports: LibraryPorts) {
             : tidied(shown, merged.product, checkedAt());
         } else if (start && movedToOf(shown)) {
           // 直している間に移されていた。移した先でまとめる
-          return { put: [await enqueueMoved(vault, shown, { start, product })] };
+          const queued = await enqueueMoved(vault, shown, { start, product });
+          const refused = saveProblem(queued, product, start);
+          return refused ? fail(refused) : { put: [queued] };
         } else if (start || shown.copy) return { status: 'gone' };
         const queued = await enqueue(vault, shown, next);
         const refused = saveProblem(queued, next, theirs);
@@ -1846,7 +1868,7 @@ export function createLibrary(ports: LibraryPorts) {
       if (isChanged && opened && state.status === 'open') {
         show(opened);
         void keepProfiles(opened);
-        // 移した先の人やできることが分かって、付け替えられるようになった
+        // 移した先でできることが分かって、付け替えられるようになった
         if (state.entries.some(({ waiting: w }) => w?.step === 'moved' && w.how === 'follow')) {
           void send();
         }
@@ -1862,7 +1884,9 @@ export function createLibrary(ports: LibraryPorts) {
         mine && [...mine.shelves, ...mine.ended].find((shelf) => shelf.products().has(id));
       const to = mine?.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
       if (!mine || !from || !to) return 'trouble';
-      const moved = await moveOut(id, seen, placeFor(from), placeFor(to));
+      const moved = await moveOut(id, seen, placeFor(from), placeFor(to), (newId) => {
+        readopt(mine, id, to, newId);
+      });
       if (typeof moved === 'string') return moved;
       if (mine !== opened) return moved.problem;
       if (moved.lost.length > 0) update({ lost: [...state.lost, ...moved.lost] });
@@ -2102,7 +2126,7 @@ export function createLibrary(ports: LibraryPorts) {
       opened
         ? [
             ...waitingIn(opened).flatMap(({ shown }) => shown.pending?.revision ?? []),
-            ...[...opened.adopted.values()].map(({ revision }) => revision),
+            ...[...opened.adopted.values()].flatMap(({ revisions }) => revisions),
           ]
         : [],
 
@@ -2160,7 +2184,7 @@ export function createLibrary(ports: LibraryPorts) {
             ...{ id, vaultId },
             product: latestOf(shown)?.product ?? null,
             // 前から端末にあった分も、同じ中身を引き継いでいる
-            revisions: [pending.revision, mine?.adopted.get(id)?.revision ?? []].flat(),
+            revisions: [pending.revision, mine?.adopted.get(id)?.revisions ?? []].flat(),
             includes: (file: ProductFile) => waiting.has(file.id),
           },
         ];

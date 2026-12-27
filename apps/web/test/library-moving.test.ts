@@ -1,10 +1,13 @@
 // 記録を別の保管庫へ移すことと、移された記録の送信待ち (docs/stage-5.md)。製品と人は架空のもの
 import { decryptRecord, generateVaultKey, importVaultKey } from '@torisetsu/crypto';
 import type { Product } from '@torisetsu/domain/library';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { httpClient } from '../src/contexts/identity/infrastructure/http.ts';
 import type { LibraryApi, ProductState } from '../src/contexts/library/application/ports.ts';
 import { type ProductInput, toInput } from '../src/contexts/library/application/product-input.ts';
 import { recordVault } from '../src/contexts/library/application/records.ts';
+import { libraryApi, libraryError } from '../src/contexts/library/infrastructure/library-api.ts';
+import { movedNoteText } from '../src/contexts/library/ui/messages.ts';
 import type { ProductEntry } from '../src/contexts/library/application/state.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../src/contexts/library/index.ts';
 import type { OpenedVault } from '../src/contexts/vault/index.ts';
@@ -215,6 +218,13 @@ describe('移す', () => {
     await device.idle();
     expect([mine.moves.length, live(shared).length, live(mine).length]).toEqual([1, 1, 0]);
     expect(names(library)).toEqual(['架空の炊飯器']);
+    // 2 回目に作った暗号文は、サーバーにない。受け取ったものを使うので、同期した後も直せる
+    await library.sync({ fresh: true });
+    await device.idle();
+    expect(find(library, '架空の炊飯器').locked).toBeNull();
+    await edit(library, '架空の炊飯器', { model: 'RC-3' });
+    await flush(library);
+    expect(await plainOf(household, live(shared)[0] ?? expect.fail())).toContain('RC-3');
   });
 
   it('見せた後に、ほかの端末が直していたら移さない', async () => {
@@ -293,6 +303,52 @@ describe('移す', () => {
     ]);
     // 番号が進むので、知らせる日を書き直す
     expect(library.settled().find(({ id }) => id === personal.id)?.change).not.toBe(before);
+  });
+});
+
+describe('サーバーとのやりとり', () => {
+  const answering = (...answers: readonly [unknown, number][]) => {
+    const left = [...answers];
+    const fetch = vi.fn<(path: string) => Promise<Response>>(() => {
+      const [body, status] = left.shift() ?? expect.fail('余分に頼んだ');
+      return Promise.resolve(new Response(body === null ? null : JSON.stringify(body), { status }));
+    });
+    vi.stubGlobal('fetch', fetch);
+    const client = libraryApi(httpClient(libraryError), {
+      ...{ encode: () => '', decode: () => new Uint8Array(0) },
+    });
+    return { client, paths: () => fetch.mock.calls.map(([path]) => path) };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const PAGE = { generation: 1, products: [], more: false };
+
+  it('移した先を頼む引数を知らない、1 つ前の Worker からも受け取れる', async () => {
+    const { client, paths } = answering([{ error: 'invalid_request' }, 400], [PAGE, 200]);
+    expect((await client.list('v', 3)).products).toEqual([]);
+    expect(paths()).toEqual([
+      '/api/library/vaults/v/products?after=3&moves=1',
+      '/api/library/vaults/v/products?after=3',
+    ]);
+  });
+
+  it('ほかの理由で断られたら、やり直さない', async () => {
+    const { client, paths } = answering([{ error: 'unauthenticated' }, 401]);
+    await expect(client.list('v', 3)).rejects.toMatchObject({ code: 'unauthenticated' });
+    expect(paths()).toHaveLength(1);
+  });
+
+  it('移せたのか、もう移してあったのかを分ける。決まった形でなければ、移せたことにしない', async () => {
+    const to = { vaultId: 'w', productId: 'q', keyVersion: 1, record: new Uint8Array(0) };
+    const move = { productId: 'p', generation: 1, version: 1, to, event: null };
+    expect(await answering([null, 204]).client.move('v', move)).toBe('moved');
+    expect(await answering([{ alreadyMoved: true }, 200]).client.move('v', move)).toBe(
+      'already-moved',
+    );
+    await expect(answering([{}, 200]).client.move('v', move)).rejects.toMatchObject({
+      code: 'trouble',
+    });
   });
 });
 
@@ -454,29 +510,25 @@ describe('移された記録の、送っていない変更', () => {
     expect(away.library.state().unsent).toBe(0);
   });
 
-  it('人数が同じでも、違う人が見る所へは確かめる。全員が元でも見られる所なら、そのまま送る', async () => {
-    const strangers = everyAccess({}, { people: [HANAKO, UMI] });
-    const { away } = await crossed({ to: club, open: { access: strangers } });
+  // 見られる人はサーバーが返すので、隠されていても分からない
+  it.each([
+    ['ほかの人が隠されている', () => personal, [HANAKO]],
+    ['人がまだ分からない', () => personal, []],
+    ['元と同じ人だけに見える', () => household, [HANAKO, TARO]],
+    ['元と違う人に見える', () => household, [HANAKO, UMI]],
+  ] as const)('共有の保管庫へは、%sときも、必ず確かめる', async (_, from, people) => {
+    const access = everyAccess({}, { people });
+    const { away } = await crossed({ from: from(), to: club, open: { access } });
     await back(away);
-    expect(find(away.library, '架空の炊飯器').waiting).toMatchObject({ how: 'confirm' });
-    expect(other.sent).toEqual([]);
-    // 人が分かったら、送り始める
-    away.library.follow(everyAccess({}, { people: [HANAKO, TARO] }));
-    await away.device.idle();
-    expect(away.library.state().unsent).toBe(0);
-    expect(other.sent).toHaveLength(1);
-  });
-
-  it('移した先の人がまだ分からなければ、確かめる', async () => {
-    const unknown = everyAccess({}, { people: [] });
-    const { away } = await crossed({ to: club, open: { access: unknown } });
-    await back(away);
-    expect(find(away.library, '架空の炊飯器').waiting).toMatchObject({ how: 'confirm' });
+    const { waiting } = find(away.library, '架空の炊飯器');
+    expect(waiting).toMatchObject({ how: 'confirm' });
+    if (waiting?.step !== 'moved') return expect.fail();
+    expect(movedNoteText(waiting)).toContain('「町内会」の全員が見られるようになります。');
     expect(other.sent).toEqual([]);
   });
 
   it('入っているのに鍵を開いていなければ、残したまま待ち、開いたら続ける', async () => {
-    const { away } = await crossed({
+    const { id, away } = await crossed({
       from: household,
       to: club,
       open: { vaults: [personal, household] },
@@ -486,6 +538,10 @@ describe('移された記録の、送っていない変更', () => {
     expect(away.device.store.outbox.size).toBe(1);
     away.library.open(account);
     await back(away);
+    const { waiting } = find(away.library, '架空の炊飯器');
+    expect(waiting).toMatchObject({ how: 'confirm' });
+    expect(await away.library.followMove(id, waiting?.seen ?? '')).toBeNull();
+    await away.device.idle();
     expect(away.library.state().unsent).toBe(0);
     expect(await plainOf(club, live(other)[0] ?? expect.fail())).toContain('RC-9');
   });
@@ -538,6 +594,69 @@ describe('移された記録の、送っていない変更', () => {
     await back(away);
     expect(away.library.state().unsent).toBe(0);
     expect(await plainOf(personal, live(mine)[0] ?? expect.fail())).toContain('RC-9');
+  });
+
+  it.each([
+    ['移した先', () => personal, '移した先へ付け替えた'],
+    ['自分だけの保管庫', () => club, '入れ直した'],
+  ] as const)(
+    '覚えない端末で引き継いだ変更は、%sで送り終わるまで、端末に残す',
+    async (_, to, how) => {
+      const { id, away } = await crossed({ to: to() });
+      away.library.close();
+      const access = how === '入れ直した' ? everyAccess({}, { canChange: false }) : everyAccess();
+      const library = away.device.tab({ api: api() });
+      library.follow(access);
+      library.open({ ...account, remembered: false });
+      mine.before = (method) => {
+        if (method === 'put') mine.fail('put');
+      };
+      await library.sync({ resend: true });
+      await away.device.idle();
+      if (how === '入れ直した') {
+        const { waiting } = find(library, '架空の炊飯器');
+        expect(await library.takeOut(id, waiting?.seen ?? '')).toBeNull();
+        await away.device.idle();
+      }
+      expect(library.state().entries.filter(({ waiting }) => waiting)).toMatchObject([
+        { vaultId: personal.id, waiting: { step: 'send' } },
+      ]);
+      expect(away.device.store.outbox.size).toBe(1);
+      mine.before = null;
+      await library.sync({ resend: true });
+      await away.device.idle();
+      expect(library.state().unsent).toBe(0);
+      expect(away.device.store.outbox.size).toBe(0);
+    },
+  );
+
+  it('同じ保管庫の別の記録へ移したと言われても、黙ってまとめない', async () => {
+    const [id, unrelated] = [
+      await place(personal, jsonOf('架空の炊飯器')),
+      await place(personal, jsonOf('架空の車')),
+    ];
+    const away = await phone();
+    mine.offline = true;
+    await edit(away.library, '架空の炊飯器', { model: 'RC-9' });
+    await away.device.idle();
+    mine.offline = false;
+    const movedTo = { vaultId: personal.id, productId: unrelated };
+    mine.place({ ...{ id, version: 2, changedAt: mine.time, record: null }, movedTo } as never);
+    await back(away);
+    expect(find(away.library, '架空の炊飯器').waiting).toMatchObject({ how: 'lost' });
+    expect(mine.products.get(unrelated)?.version).toBe(1);
+  });
+
+  it('大きくしすぎた内容は、移されていても、送信待ちに置かずに断る', async () => {
+    await place(household, jsonOf('架空の炊飯器', { 知らない項目: 'あ'.repeat(10_600) }));
+    const [away, near] = [await phone(), await phone()];
+    const editor = away.library.edit(find(away.library, '架空の炊飯器').id);
+    await near.library.move(find(near.library, '架空の炊飯器'), personal.id);
+    await near.device.idle();
+    await back(away);
+    const saved = await editor.save({ ...toInput(editor.start), model: 'RC-9' });
+    expect(saved).toEqual({ status: 'failed', problem: 'too-large' });
+    expect(away.library.state().unsent).toBe(0);
   });
 
   it('直している間に移されていたら、保存した内容を、移した先でまとめる', async () => {

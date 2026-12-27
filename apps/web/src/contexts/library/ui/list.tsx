@@ -7,7 +7,7 @@ import {
   kindOf,
   KINDS,
 } from '@torisetsu/domain/library';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { groupByPurchase, type ListItem, usedKinds } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
 import {
@@ -62,6 +62,13 @@ export function ListPane({
   picked: Picked | null;
   onPicked: (picked: Picked | null) => void;
 }) {
+  const start = useRef<HTMLButtonElement>(null);
+  const isReturning = useRef(false);
+  useEffect(() => {
+    if (picked !== null || !isReturning.current) return;
+    isReturning.current = false;
+    start.current?.focus();
+  }, [picked]);
   const { library, state, selected, vaultNameOf, delivery, navigation } = pane;
   const kinds = usedKinds(pane.items);
   // 使っていない種類は出さない。1 種類だけなら、絞るものがない
@@ -128,6 +135,7 @@ export function ListPane({
               onPicked(left.length > 0 ? { ...picked, ids: new Set(left) } : null);
             }}
             onClose={() => {
+              isReturning.current = true;
               onPicked(null);
             }}
           />
@@ -149,6 +157,7 @@ export function ListPane({
         )}
         {!picked && canPick && (
           <button
+            ref={start}
             type="button"
             className="section-action pick-start"
             aria-disabled={!pane.writable}

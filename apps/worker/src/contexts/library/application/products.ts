@@ -39,7 +39,7 @@ export async function moveProduct(
   { mover, generation, now }: LibraryDependencies,
   session: OpenSession,
   { generation: known, ...move }: ProductMove & { readonly generation: number },
-): Promise<Outcome | MoveRefusal> {
+): Promise<Outcome | 'already-moved' | MoveRefusal> {
   if (known !== generation) return 'generation-changed';
   return mover.move(session, move, now());
 }

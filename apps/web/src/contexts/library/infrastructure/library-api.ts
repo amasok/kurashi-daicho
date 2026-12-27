@@ -7,6 +7,7 @@ import {
   imageRefusalResponseSchema,
   listProductsResponseSchema,
   type MoveProductRequest,
+  moveProductResponseSchema,
   manualRefusalResponseSchema,
   type ProductState as SentProductState,
   type PurgeProductRequest,
@@ -112,8 +113,16 @@ interface Encoding {
 export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi {
   return {
     async list(vaultId, after) {
-      const path = `${productsOf(vaultId)}?after=${String(after)}&moves=1`;
-      const { body, answeredAt } = await http.getWithTime(path);
+      const path = `${productsOf(vaultId)}?after=${String(after)}`;
+      const { body, answeredAt } = await http
+        .getWithTime(`${path}&moves=1`)
+        .catch((error: unknown) => {
+          // 1 つ前の Worker は、知らない引数を断る。移した先が分からないだけで、受け取りは止めない
+          if (error instanceof LibraryError && error.code === 'rejected') {
+            return http.getWithTime(path);
+          }
+          throw error;
+        });
       const page = listProductsResponseSchema.safeParse(body).data;
       if (!page) throw libraryError('unexpected_response');
       return {
@@ -145,7 +154,12 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
         to: { ...to, record: encode(to.record) },
         event: event && { ...event, content: encode(event.content) },
       };
-      await http.post(`${productsOf(vaultId)}/${productId}/move`, request);
+      const body = await http.post(`${productsOf(vaultId)}/${productId}/move`, request);
+      if (body === undefined) return 'moved';
+      if (!moveProductResponseSchema.safeParse(body).success) {
+        throw libraryError('unexpected_response');
+      }
+      return 'already-moved';
     },
 
     async registerFile(vaultId, { id, bytes }) {

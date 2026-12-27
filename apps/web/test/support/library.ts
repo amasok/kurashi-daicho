@@ -226,7 +226,9 @@ export class FakeLibraryServer {
           if (generation !== this.generation) throw new LibraryError('generation-changed');
           const current = this.products.get(id);
           // 送り直しなら、もう移してある
-          if (current?.record === null && current.movedTo?.productId === to.productId) return;
+          if (current?.record === null && current.movedTo?.productId === to.productId) {
+            return 'already-moved';
+          }
           if (!current || current.record === null || current.version !== version) {
             throw new LibraryError('version-conflict');
           }
@@ -248,6 +250,7 @@ export class FakeLibraryServer {
             ...{ id, version: version + 1, changedAt: this.time, record: null },
             movedTo: { vaultId, productId },
           } as never);
+          return 'moved';
         }),
       registerFile: (_vaultId, { id, bytes }) =>
         this.#call('registerFile', () => {

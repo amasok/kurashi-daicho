@@ -101,10 +101,12 @@ describe('移す', () => {
     const { send, body } = takeOut(guest, product);
     expect((await send()).status).toBe(204);
     const before = await dump();
-    expect((await send()).status).toBe(204);
+    // 置いてあるのは前に送った暗号文なので、いま送ったものを使わないように伝える
+    const resent = await send();
+    expect([resent.status, await resent.json()]).toEqual([200, { alreadyMoved: true }]);
     await setRole(guest, 'view');
     const lowered = await dump();
-    expect((await send()).status).toBe(204);
+    expect((await send()).status).toBe(200);
     expect(await dump()).toBe(lowered);
     await setRole(guest, 'edit');
     expect(await dump()).toBe(before);
@@ -381,9 +383,9 @@ describe('知らせ', () => {
 it('1 回で書く行は 16 行と、ファイル 1 つにつき 3 行まで。1 文に渡す値は 100 個まで', async () => {
   const { DB, written, mostValues } = meteredD1(env.DB);
   const { owner, guest, third, server } = await withVaults({ DB });
-  const rowsOf = async (action: () => Promise<Response>) => {
+  const rowsOf = async (action: () => Promise<Response>, status = 204) => {
     const before = written();
-    expect((await action()).status).toBe(204);
+    expect((await action()).status).toBe(status);
     return written() - before;
   };
   // 使用量と回数の行がもうある、2 回目以降で数える
@@ -399,7 +401,7 @@ it('1 回で書く行は 16 行と、ファイル 1 つにつき 3 行まで。1
   const { send } = takeOut(owner, product);
   const withFiles = await rowsOf(send);
   expect([plain, withFiles]).toEqual([11, 20]);
-  expect(await rowsOf(send)).toBe(0);
+  expect(await rowsOf(send, 200)).toBe(0);
   expect(mostValues()).toBeLessThanOrEqual(100);
   expect(server.time).toBeGreaterThan(DAY);
 });

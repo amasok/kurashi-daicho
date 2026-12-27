@@ -8,7 +8,7 @@ import type { LibraryStore, MovedTo, Pending, ProductState } from './ports.ts';
 import { resealRecord, sealRecord } from './records.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
 import { editable, EMPTY, hasUnread, opened, type Shelf, type Shown } from './shelf.ts';
-import type { MovedHow, VaultPerson, WriteProblem } from './state.ts';
+import type { MovedHow, WriteProblem } from './state.ts';
 
 export interface MovingPlace {
   readonly shelf: Shelf;
@@ -89,45 +89,42 @@ export async function settleMove(
   });
 }
 
-/** 移した先と、そこを見られる人 */
+/** 移した先と、そこでできること */
 export interface Destination {
   readonly shelf: Shelf;
   readonly canChange: boolean;
   readonly paused: boolean;
-  /** 自分だけの保管庫なら null。まだ分からなければ空 */
-  readonly people: readonly VaultPerson[] | null;
+  /** 自分だけの保管庫 */
+  readonly isPersonal: boolean;
 }
 
 /**
- * 移されたものの、送っていない変更をどうするか。移した先はサーバーが付けるので、黙って従うのは、
- * 移した先を見られる人が、全員、元でも見られるときだけにする
+ * 移されたものの、送っていない変更をどうするか。移した先も、そこを見られる人も、サーバーが付けて
+ * 返すので、黙って従うのは、自分だけの保管庫へ移されたときだけにする
  * @param to 開いていなければ null
  * @param isMember 移した先に入っているが、鍵を開いていない
  */
 export function movedHow(
-  from: Pick<Destination, 'shelf' | 'people'>,
+  from: Shelf,
   to: Destination | null,
   productId: string,
   isMember: boolean,
 ): MovedHow {
   if (!to) return isMember ? 'open' : 'lost';
-  if (!to.canChange) return 'lost';
+  // 同じ保管庫の中では移せない。印を輪にされても、付け替えを繰り返さない
+  if (to.shelf === from || !to.canChange) return 'lost';
   const target = to.shelf.products().get(productId);
   // 移した先にも送信待ちがあれば、それが終わってから重ねる
   const isReady = target?.copy && !hasUnread(target) && !isPending(target);
-  if (to.paused || !isReady || (from.shelf.kept() && !to.shelf.kept())) return 'wait';
-  if (to.people === null) return 'follow';
-  const seers = new Set(from.people?.map(({ accountId }) => accountId));
-  const isKnown = to.people.length > 0;
-  return isKnown && to.people.every(({ accountId, isSelf }) => isSelf || seers.has(accountId))
-    ? 'follow'
-    : 'confirm';
+  if (to.paused || !isReady || (from.kept() && !to.shelf.kept())) return 'wait';
+  return to.isPersonal ? 'follow' : 'confirm';
 }
 
 /**
  * 送信待ちを、元・自分のまま、移した先の鍵で暗号化し直して付け替える。移した先では、いつもの
  * 「変更の重なり」でまとめる。まだ送っていないファイルは、新しい ID と鍵で暗号化し直す
  * @param seen 見せた内容の印
+ * @param placed メモリにだけ、移した先へ置いた。元を消す前に呼ぶ
  * @returns `lost` は、端末になくて付け替えられなかった書類
  */
 export async function carryOver(
@@ -140,6 +137,7 @@ export async function carryOver(
     productId: string,
     pending: Pending,
   ) => ReturnType<LibraryStore['transfer']>,
+  placed: (productId: string) => void,
 ): Promise<WriteProblem | { readonly lost: readonly LostDocument[] }> {
   const shown = from.shelf.products().get(id);
   if (!shown?.pending || heldMark(shown) !== seen) return 'changed';
@@ -221,6 +219,7 @@ export async function carryOver(
     { mustKeep: true },
   );
   if (outcome !== 'done' || !isPlaced) return giveUp(outcome === 'done' ? 'changed' : 'not-kept');
+  placed(productId);
   await from.shelf.change([id], ({ products }) => {
     const held = products.get(id);
     return Promise.resolve(

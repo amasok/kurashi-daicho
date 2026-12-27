@@ -49,6 +49,7 @@ interface Place {
 /**
  * 送れない変更を、自分だけの保管庫に、新しい製品として入れる。書類は、この端末にあるものだけを、
  * 新しい ID と鍵で暗号化し直す。入れてから、元の変更を消す
+ * @param placed 新しい製品として入れた。元を消す前に呼ぶ
  * @returns `lost` は、端末になくて入らなかった書類。`problem` は、入れたが、元の変更を消せなかった理由
  */
 export async function moveOut(
@@ -56,6 +57,7 @@ export async function moveOut(
   seen: string,
   from: Place,
   to: Place,
+  placed: (newId: string) => void,
 ): Promise<
   WriteProblem | { readonly lost: readonly LostDocument[]; readonly problem: WriteProblem | null }
 > {
@@ -64,10 +66,10 @@ export async function moveOut(
   const product = editable(latestOf(shown));
   if (!product || product.deletedAt !== undefined) return 'locked';
   const newId = await idFrom(`${from.shelf.vault.id} ${seen}`);
-  const finish = async (lost: readonly LostDocument[]) => ({
-    lost,
-    problem: await dropLeftover(from.shelf, id, seen),
-  });
+  const finish = async (lost: readonly LostDocument[]) => {
+    placed(newId);
+    return { lost, problem: await dropLeftover(from.shelf, id, seen) };
+  };
   // 前に入れて、元の変更を消せなかった
   if (to.shelf.products().has(newId)) return finish([]);
   const replaced = new Map<string, Awaited<ReturnType<FileShelf['seal']>>>();

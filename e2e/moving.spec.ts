@@ -221,13 +221,17 @@ test('一覧で選んで、まとめて移す。知らせる日は、移した�
   await list(page);
   await pressReady(page, '選んで、別の保管庫へ移す');
   await look(page, '06-picking');
+  // 閉じても終わっても、フォーカスを見失わない
+  await panel(page, 'まとめて移す').getByRole('button', { name: 'やめる' }).click();
+  await expect(button(page, '選んで、別の保管庫へ移す')).toBeFocused();
+  await pressReady(page, '選んで、別の保管庫へ移す');
   await page.getByRole('checkbox', { name: /架空の給湯器/ }).check();
   await page.getByRole('checkbox', { name: /架空の炊飯器/ }).check();
   await panel(page, 'まとめて移す').getByRole('radio', { name: SHARED }).check();
   await expect(page.getByText(`「${HOME}」の全員が見られるようになります。`)).toBeVisible();
   await look(page, '07-picked');
   await button(page, '2 件を移す').click();
-  await expect(page.getByText(`2 件を「${HOME}」へ移しました。`)).toBeVisible();
+  await expect(page.getByText(`2 件を「${HOME}」へ移しました。`)).toBeFocused();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await look(page, '08-moved-all');
   await page.getByRole('button', { name: HOME, exact: true }).click();
@@ -271,6 +275,7 @@ test('つながらない間の編集は、移した先の名前を確かめて�
 
   await offline(away, false);
   await expect(away.getByText(`この記録は「${HOME}」へ移されました。`)).toBeVisible();
+  await expect(away.getByText(`「${HOME}」の全員が見られるようになります。`)).toBeVisible();
   await look(away, '09-confirm');
   await button(away, `「${HOME}」に入れる`).click();
   await expect(away.getByText(`${HOME}の保管庫。`)).toBeVisible();

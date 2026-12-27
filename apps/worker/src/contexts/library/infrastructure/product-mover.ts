@@ -56,13 +56,13 @@ export function productMover(
       // 8 行までを 1 回と数える (docs/cost.md)
       const writes = sql`(2 + ((SELECT count(*) ${attached}) + 1) / 2)`;
 
-      const outcome = firstUnmet<'done' | Refusal | MoveRefusal>([
+      const outcome = firstUnmet<'already-moved' | Refusal | MoveRefusal>([
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, from.vaultId)],
         ['not-found', sql`EXISTS (${current(sql`1`)})`],
         // 送り直しは、権限を下げられた後でも、移せていたと伝える
-        ['done', sql`NOT EXISTS (SELECT 1 ${moved})`],
+        ['already-moved', sql`NOT EXISTS (SELECT 1 ${moved})`],
         ['view-only', access.vaultWritable(accountId, from.vaultId)],
         [
           'not-creator',

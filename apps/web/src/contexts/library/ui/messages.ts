@@ -428,7 +428,7 @@ export function movedNoteText({ how, vault }: Extract<Waiting, { step: 'moved' }
       return 'この記録は、別の保管庫へ移されました。まだ送っていない変更は、移した先を受け取ってから送ります。';
     case 'confirm':
       return vault
-        ? `この記録は「${vaultName(vault)}」へ移されました。${viewersText(vault)}。まだ送っていない変更も、そこへ入れますか。`
+        ? `この記録は「${vaultName(vault)}」へ移されました。まだ送っていない変更も、そこへ入れますか。入れると、${seenAfterText(vault)}`
         : MOVED_WAITS.confirm;
     case 'open':
       return 'この記録は、共有の保管庫へ移されました。設定から共有の保管庫を開くと、まだ送っていない変更も送れます。';

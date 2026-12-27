@@ -8,6 +8,7 @@ import {
   type ImageRefusalResponse,
   listProductsQuerySchema,
   type ManualRefusalResponse,
+  type MoveProductResponse,
   moveProductRequestSchema,
   type ListProductsResponse,
   type ProductState,
@@ -160,6 +161,9 @@ export function libraryRoutes() {
     const body = await readJson(c, moveProductRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
     const outcome = await moveProduct(library, opened, { from, ...body });
+    if (outcome === 'already-moved') {
+      return c.json<MoveProductResponse>({ alreadyMoved: true });
+    }
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 

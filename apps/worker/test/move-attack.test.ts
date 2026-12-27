@@ -226,7 +226,7 @@ describe('同時に呼ぶ', () => {
     const product = await guest.shared.add({ fileIds: [await guest.files.upload()] });
     const body = guest.shared.newMove(guest.own, 1, { event: newEvent() });
     const responses = await Promise.all([1, 2, 3].map(() => guest.shared.move(product, body)));
-    expect(responses.map(({ status }) => status)).toEqual([204, 204, 204]);
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 200, 204]);
     expect(await count('products', 'record IS NOT NULL')).toBe(1);
     expect(await count('household_events', "kind = 'moved-out'")).toBe(1);
     await expectExact();
