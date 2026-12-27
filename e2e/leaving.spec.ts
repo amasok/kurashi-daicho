@@ -63,7 +63,7 @@ async function openVault({ page }: Person, name = HOME) {
 }
 
 async function openProduct({ page }: Person, name: string) {
-  await page.goto('/');
+  await page.goto('/list');
   await page.getByRole('link', { name }).click();
   await expect(title(page, name)).toBeVisible();
 }
@@ -181,7 +181,7 @@ test('つながらない間に外された端末は、控えと鍵を消し、�
   await expect(
     sora.page.getByText(`${HOME}の保管庫から外れました。中のものは、この端末からも消しました。`),
   ).toBeVisible();
-  await sora.page.goto('/');
+  await sora.page.goto('/list');
   await expect(sora.page.getByRole('link', { name: '掃除機' })).toHaveCount(0);
   await look(sora.page, '05-departed');
   await expect.poll(async () => (await heldOnDevice(sora.page)).unsent).toBe(1);
@@ -240,7 +240,7 @@ test('下げられた端末は送信待ちを脇に置く。抜けると入れ�
   // 共有のほうは、サーバーにある内容に戻る
   await expect(title(umi.page, '架空の炊飯器')).toBeVisible();
   await openProduct(umi, '架空の炊飯器 (うみの控え)');
-  await umi.page.goto('/');
+  await umi.page.goto('/list');
   await expect(umi.page.getByRole('link', { name: '架空の炊飯器' })).toHaveCount(2);
   await openVault(umi);
   await expect(umi.page.getByText('この保管庫は「見るだけ」です。')).toBeVisible();
@@ -336,7 +336,7 @@ test('サーバーを前の時点に戻した後は、オーナーが 1 人ず�
       return route.fulfill({ response, json: { ...json, households } });
     });
   }
-  await umi.page.goto('/');
+  await umi.page.goto('/list');
   await expect(
     umi.page.getByText(`${HOME}の保管庫は、オーナーの確かめを待っています`),
   ).toBeVisible();
