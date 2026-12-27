@@ -1,0 +1,49 @@
+import { isLinkUrl, readLinkUrl } from './link-url.ts';
+import type { Product, ProductLink } from './product.ts';
+import { DOCUMENT_TYPES, MAX_TEXT_LENGTH } from './product.ts';
+
+/** 画面で入れるもの。まだ確かめていない */
+export type LinkInput = Omit<ProductLink, 'id'>;
+
+/** 貼ってあるリンク。`https:` でないものは、どこから入っても出さない */
+export const linksOf = ({ links = [] }: Pick<Product, 'links'>): ProductLink[] =>
+  links.filter(({ url }) => isLinkUrl(url));
+
+/** @returns 決まりに合わなければ undefined */
+export function checkLink({ type, name, url }: LinkInput): LinkInput | undefined {
+  const plain = name.trim();
+  const { url: read } = readLinkUrl(url);
+  const isNamed = plain !== '' && plain.length <= MAX_TEXT_LENGTH && plain.isWellFormed();
+  return read !== undefined && isNamed && DOCUMENT_TYPES.includes(type)
+    ? { type, name: plain, url: read }
+    : undefined;
+}
+
+export const addLink = (product: Product, link: ProductLink, now: number): Product =>
+  withLinks(product, [...(product.links ?? []), link], now);
+
+/** 知らない項目は、そのまま残す */
+export const replaceLink = (product: Product, link: ProductLink, now: number): Product =>
+  withLinks(
+    product,
+    (product.links ?? []).map((found) => (found.id === link.id ? { ...found, ...link } : found)),
+    now,
+  );
+
+/** 元の書類は消えないので、「消したもの」には残さない */
+export const removeLink = (product: Product, id: string, now: number): Product =>
+  withLinks(
+    product,
+    (product.links ?? []).filter((link) => link.id !== id),
+    now,
+  );
+
+function withLinks(product: Product, links: readonly ProductLink[], editedAt: number): Product {
+  const edited: { -readonly [Name in keyof Product]: Product[Name] } = {
+    ...product,
+    links,
+    editedAt,
+  };
+  if (links.length === 0) delete edited.links;
+  return edited;
+}

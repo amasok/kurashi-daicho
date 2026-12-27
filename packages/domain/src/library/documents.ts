@@ -1,3 +1,4 @@
+import { linksOf } from './links.ts';
 import {
   DELETED_LIFETIME,
   type Picture,
@@ -12,6 +13,10 @@ type WithDocuments = Pick<Product, 'documents' | 'picture'>;
 /** 消していない書類 */
 export const documentsInUse = ({ documents }: WithDocuments): ProductDocument[] =>
   documents.filter(({ deletedAt }) => deletedAt === undefined);
+
+/** 説明書があるか。リンクで貼ってあれば、足してもらわなくてよい */
+export const hasManual = (product: Pick<Product, 'documents' | 'links'>): boolean =>
+  [...documentsInUse(product), ...linksOf(product)].some(({ type }) => type === 'manual');
 
 /** 消した書類のうち、まだ戻せるもの。最近消したものから */
 export const recentlyDeleted = ({ documents }: WithDocuments, now: number): ProductDocument[] =>

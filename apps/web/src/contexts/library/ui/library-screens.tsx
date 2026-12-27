@@ -14,6 +14,7 @@ import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
 import { ExportScreen } from './export.tsx';
+import { LinkScreen } from './link.tsx';
 import { DisposedPane, ListPane, SearchPane } from './list.tsx';
 import { calledName, type Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
@@ -192,6 +193,8 @@ export function LibraryScreens({
         entry={entry}
         documentId={route.documentId}
       />
+    ) : route.screen === 'link' ? (
+      <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
     ) : route.screen === 'new' ? (
       <ProductForm {...screen} key="new" entry={null} isNew />
     ) : null;

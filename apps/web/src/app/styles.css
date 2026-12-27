@@ -783,6 +783,15 @@ footer.version {
   cursor: pointer;
 }
 
+/* 消すのではなく、直す画面へ移るもの */
+.rows a.row-action {
+  justify-content: center;
+  margin: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .rows .row-action[aria-disabled='true'] {
   cursor: default;
   opacity: 0.6;

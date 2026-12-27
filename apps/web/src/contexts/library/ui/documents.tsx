@@ -1,6 +1,8 @@
 import {
-  type DocumentType,
   documentsInUse,
+  hasManual,
+  linkHost,
+  linksOf,
   pictureOf,
   type ProductDocument,
 } from '@torisetsu/domain/library';
@@ -19,7 +21,7 @@ import {
   placingText,
   progressText,
 } from './messages.ts';
-import { documentPath, newDocumentPath, picturePath } from './navigation.ts';
+import { documentPath, linkPath, newDocumentPath, picturePath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { useFile } from './use-file.ts';
@@ -109,8 +111,8 @@ export function Documents({
         </Link>
       ) : (
         asking &&
-        !manual &&
-        !disabled && (
+        !disabled &&
+        !hasManual(product) && (
           <div className="dashed">
             <h2>説明書がまだありません</h2>
             <p className="aside">紙の説明書を撮るか、PDF を足しておくと、いつでも見られます。</p>
@@ -143,6 +145,30 @@ export function Documents({
             </Link>
           </li>
         ))}
+        {linksOf(product).map((link) => (
+          <li key={link.id}>
+            <a href={link.url} target="_blank" rel="noopener noreferrer">
+              <Icon name="link" />
+              <div>
+                <strong className="written">{link.name}</strong>
+                <span className="written">
+                  リンク / {linkHost(link.url)}
+                  {!online && ' / つながると開けます'}
+                </span>
+                <span className="visually-hidden">新しいタブで開きます</span>
+              </div>
+            </a>
+            {!disabled && (
+              <Link
+                to={linkPath(id, link.id)}
+                className="row-action"
+                aria-label={`${link.name} のリンクを直す`}
+              >
+                直す
+              </Link>
+            )}
+          </li>
+        ))}
         {!disabled && (
           <>
             <li>
@@ -150,7 +176,7 @@ export function Documents({
                 <Icon name="add" />
                 <div>
                   <strong>書類を足す</strong>
-                  <span>撮る、または写真か PDF を選ぶ</span>
+                  <span>撮る、写真か PDF を選ぶ、リンクを貼る</span>
                 </div>
                 <Icon name="forward" size={20} />
               </Link>
@@ -225,5 +251,3 @@ function PlaceChoice({
     </>
   );
 }
-
-export const DOCUMENT_TYPES: readonly DocumentType[] = ['manual', 'warranty', 'receipt', 'other'];

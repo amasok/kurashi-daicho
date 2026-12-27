@@ -1,18 +1,26 @@
 import { type Bytes, chunkCount } from '@torisetsu/crypto';
 import {
   addDocument,
+  addLink,
+  checkLink,
   documentsInUse,
   type DocumentType,
   dropDocument,
   filesInUse,
+  type LinkInput,
+  linksOf,
   MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_LINKS,
   MAX_TEXT_LENGTH,
   pictureOf,
   type Product,
   type ProductFile,
+  type ProductLink,
   removeDocument,
+  removeLink,
   replaceFiles,
+  replaceLink,
   restoreDocument,
 } from '@torisetsu/domain/library';
 import { encodeBase64Url } from './base64-url.ts';
@@ -53,6 +61,13 @@ class NotSentYet extends Error {}
 
 /** 開けなかったファイルを、次に取りに行くまでの間隔。続くほど長くする */
 const REST_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
+
+/** 見せていたリンクが、そのまま残っているか */
+const isSeen = (product: Product, seen: ProductLink): boolean =>
+  linksOf(product).some(
+    ({ id, type, name, url }) =>
+      id === seen.id && type === seen.type && name === seen.name && url === seen.url,
+  );
 
 /** 書類を足す・消す・戻す・見る。暗号化するのも開くのも、この端末の中だけで行う */
 export function createDocuments(host: {
@@ -237,6 +252,34 @@ export function createDocuments(host: {
         product.documents.some(({ id }) => id === documentId)
           ? restoreDocument(product, documentId, now())
           : 'changed',
+      ),
+
+    /** よそに置いてある書類の、リンクだけを足す。先のものは取りに行かない */
+    addLink: async (productId: string, input: LinkInput): Promise<WriteProblem | null> => {
+      const link = checkLink(input);
+      if (!link) return 'invalid';
+      const added = { id: crypto.randomUUID(), ...link };
+      return changeProduct(productId, (product) =>
+        linksOf(product).length >= MAX_LINKS ? 'too-many-links' : addLink(product, added, now()),
+      );
+    },
+
+    /** @param seen 直す前に見せていたもの。ほかで変わっていたら、上書きしない */
+    editLink: async (
+      productId: string,
+      seen: ProductLink,
+      input: LinkInput,
+    ): Promise<WriteProblem | null> => {
+      const link = checkLink(input);
+      if (!link) return 'invalid';
+      return changeProduct(productId, (product) =>
+        isSeen(product, seen) ? replaceLink(product, { id: seen.id, ...link }, now()) : 'changed',
+      );
+    },
+
+    removeLink: (productId: string, seen: ProductLink): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) =>
+        isSeen(product, seen) ? removeLink(product, seen.id, now()) : 'changed',
       ),
 
     /** 消した書類を、すぐに完全に消す。ほかの端末が戻していたら、サーバーが断る */

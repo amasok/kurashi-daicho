@@ -23,6 +23,12 @@ const ICONS = {
       <path d="M14 3v4h4M9 12h6M9 16h6" />
     </>
   ),
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1" />
+      <path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" />
+    </>
+  ),
   image: (
     <>
       <path d="M4 5h16v14H4z" />

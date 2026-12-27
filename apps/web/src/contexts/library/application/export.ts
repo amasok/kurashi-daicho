@@ -2,6 +2,7 @@ import type { Bytes } from '@torisetsu/crypto';
 import {
   documentsInUse,
   type DocumentType,
+  linksOf,
   type NewerProduct,
   type Product,
   type ProductDocument,
@@ -255,7 +256,7 @@ function dayOf(at: Date): string {
   return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
-/** 消した書類のほかは、知らない項目もそのまま入れる */
+/** 消した書類と、開けないリンクのほかは、知らない項目もそのまま入れる */
 function toJson(
   items: readonly Planned['item'][],
   paths: ReadonlyMap<string, string>,
@@ -274,6 +275,7 @@ function toJson(
         path: paths.get(`${id} ${file.id}`),
       })),
     })),
+    ...(product.links && { links: linksOf(product) }),
   }));
   const contents = { app: 'torisetsu', exportedAt: at.toISOString(), products, missing };
   return JSON.stringify(contents, null, 2);
@@ -302,6 +304,7 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
     '手放した日',
     'メモ',
     '書類',
+    'リンク',
   ];
   const rows = items.map(({ id, product }) => [
     product.name,
@@ -326,9 +329,15 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
         ),
       )
       .join('\n'),
+    linksOf(product)
+      .map(({ type, name, url }) => `${DOCUMENT_NAMES[type]} ${oneLine(name)} ${url}`)
+      .join('\n'),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
+
+/** 名前の中の改行で、リンクをもう 1 つあるように見せない */
+const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 
 /** 式として動く文字で始まる値には、`'` を付ける。全角の記号も、式とみなす表計算がある */
 function cell(value: string | number | undefined): string {
