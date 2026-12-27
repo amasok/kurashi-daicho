@@ -2,9 +2,11 @@ import type { AgentToken, RecordKey } from '@torisetsu/crypto';
 import {
   addedByAgent,
   type CalendarDate,
+  type Cancellation,
   checkLink,
   dateInJapan,
   hasManual,
+  type Kind,
   type LinkInput,
   MAX_LIVE_RECORD_BYTES,
   parseProduct,
@@ -14,7 +16,9 @@ import {
   type WarrantyType,
   withSitePictureWanted,
 } from '@torisetsu/domain/library';
+import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
+import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
@@ -23,6 +27,8 @@ import { openRecordKey } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
 export interface ProductToAdd {
+  /** なければ製品 */
+  readonly kind?: Kind | undefined;
   readonly name: string;
   readonly nickname?: string | undefined;
   readonly maker?: string | undefined;
@@ -40,6 +46,10 @@ export interface ProductToAdd {
         readonly endsOn?: string | undefined;
       }[]
     | undefined;
+  readonly deadlines?: readonly DeadlineToAdd[] | undefined;
+  readonly payments?: readonly PaymentToAdd[] | undefined;
+  readonly cancellation?:
+    { readonly [Name in keyof Cancellation]: Cancellation[Name] | undefined } | undefined;
   readonly links?: readonly LinkInput[] | undefined;
   /** 説明書の PDF の URL */
   readonly manualUrl?: string | undefined;
@@ -49,6 +59,8 @@ export interface ProductToAdd {
 
 type Refusal =
   | Extract<ReadRefusal, 'unauthenticated' | 'daily-limit' | 'cursor-mismatch'>
+  /** この種類には入れられない項目 */
+  | 'unsupported-item'
   | 'too-large'
   | 'busy'
   | 'write-daily-limit'
@@ -72,6 +84,8 @@ export async function addProduct(
   token: AgentToken,
   { cursor, ...input }: ProductToAdd & { readonly cursor?: string | undefined },
 ) {
+  // 引数の間違いなので、回数に数えない
+  if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
   const at = now();
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
@@ -117,7 +131,7 @@ export async function addProduct(
       case 'done':
         return {
           status: 'added',
-          product: detailOf({ id: productId, version: 1 }, product),
+          product: detailOf({ id: productId, version: 1 }, product, today),
           manualProblem,
           unreadable,
         } as const;
@@ -144,6 +158,7 @@ export async function addProduct(
 const queryOf = (input: ProductToAdd): readonly unknown[] => {
   const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
   const { warranties = [], links = [], manualUrl, notDuplicateOf = [] } = input;
+  const { web, url, phone, fee, note: cancellationNote } = input.cancellation ?? {};
   return [
     'add_product',
     ...[name, nickname, maker, model, purchasedOn, price, note, siteUrl],
@@ -151,6 +166,10 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     links.map(({ type, name: label, url }) => [type, label, url]),
     manualUrl,
     [...notDuplicateOf].sort(),
+    input.kind,
+    (input.deadlines ?? []).map((item) => [item.name, item.action, item.dueOn, item.months]),
+    (input.payments ?? []).map((item) => [item.name, item.amount, item.every, item.startsOn]),
+    [web, url, phone, fee, cancellationNote],
   ];
 };
 
@@ -190,14 +209,19 @@ async function withManual(
 function newProduct(input: ProductToAdd, at: number): Product {
   const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
+  const { kind = 'product', deadlines, payments } = input;
+  const cancellation = compact(input.cancellation ?? {});
   const product = {
     format: PRODUCT_FORMAT,
+    kind: kind === 'product' ? undefined : kind,
     ...{ name, nickname, maker, model, price, note, siteUrl },
     purchasedOn: purchasedOn as CalendarDate | undefined,
     warranties: (input.warranties ?? []).map((warranty) => ({
       id: crypto.randomUUID(),
       ...warranty,
     })),
+    ...newEntries(kind, deadlines, payments, dateInJapan(at)),
+    cancellation: Object.keys(cancellation).length > 0 ? cancellation : undefined,
     documents: [],
     links:
       links.length > 0 ? links.map((link) => ({ id: crypto.randomUUID(), ...link })) : undefined,

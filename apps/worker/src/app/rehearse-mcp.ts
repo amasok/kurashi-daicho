@@ -7,8 +7,9 @@ const ID = '00000000-0000-4000-8000-000000000000';
 const TOKEN = `trs_${'A'.repeat(43)}`;
 const KEY_WRAP =
   'AVFrI7ReNdfSDIC-3dvn3S6JLTEMbhyyVLtMj9PTbHM6zgbm4EO2UGBAjhp-m9GkjclEnwkqU3bZxtVTxA';
+/** 車。保証のほかに、期限 2 つ (1 つは ID が上の `ID` と同じ)、支払い 1 つ、記録 2 つが入っている */
 const RECORD =
-  'AZ4zk1dIRL0cLVOYW6LfyPME1D78V4emCse5HI_jIZtgBsyJh7JDrwf1444pPTMmt_LJbjRKH_5qvyxkeIiAgXxhcf8pzpQq7NfZFkdX-6D0-g-iuO-21Z4rG8S5pvKcTteSCdFyQsvx3QTj2mS64yxiXBQQ_i_kbGRAe_az8QnKw0rGO_4xubJwVxXmVDfTeR9iV6OPtrTifaACeDLLK6EfYwiiOwQfbWCapvCRb8tmV48sVMP1GHx5O4RfKn-jpK07RozY4BNJ';
+  'AVpR_X1V6J80U37UQ_0cJQFQN5KdWu7IClqekVNUpp5a9HX7IA6FEl_LJwN128nHVYU-40uGL9-95mPWcGACUWGuC5wqHO7k9kk4z6Of_GUbARRizHHRdvEuIKzCpEq5hRm-WVK3kPNGVLc_tsyWe7y8SYWRDjvE44yv0pSBvynGenGK0L_dCg-m1NdSdzExy-qnAF2mQprb6fKekdUT_0MaAB8NZqclQaHYTXpcQx_DxZFkofZ44qJr5i1WdI4nZMXRDM-LwdClPfH9YclCxTNIGA-TbhPIsxFAnJp1NjgZWlpd9dPdCQHvHNOmtDotY97bf2tcMb5oK29EqSmPRSMHgkQT1XftCPr828MDr3N4NSdNGL9bItvNVOZf5T5GDx0mzXc9V6FiHT8rShn3gK9Ab0SN8xp19aKOg4bsiJhA9ASpQ7j-RGlbuhQl7eIM5Eed7fxtM13CaGvrdVqscsTX5dInCQ3kPGOWje-eluWetvuhzVy_Vz_g4MXtiQBdZeiTYUjoHDzII1CqXouijShKsr_CZrMrBRhP1ikbs75SDfTxHCUjzWlJlA5GAy3JHT5sOB2AD65GcO8WKssFQANFD03f2tpt6mLhA8uBqL0Z6tUMBI5LnSc6p6z1kStJFUgqvnfpD-jBtH7v80-MVAXj_Ml61cuYFa-s_3VrH6M3mZjR3M8CtN90iAMBk2KsU0YD9JzZ06z9qXaB4JSZBJrjwZxBAfDwxRSrDBA04vJgcLBm3ePLQ-uBNsCIPIpIMr209Dr0CLGjKOcMUj3ZpvphIZV03uv33SNbC7K1PAaCojNa-qBMu54821jkdKHEYRUr6meoPz0u9J6JmUQLNQAVT1_E3So0hAVHNFiDdKbXRSB1bHevTwjmamSelW2lMRRLY2uQ-AR86jKHbFJ5PQCjBSm6woHwz9dLAN6MlibBZpIOhXgFuT_eaTOMtojGD6uNVSeI1VvkZ9Hn_C-gg3l2dv-Zw8peuN3h6jdf8IGL-LFud5CJu4ihereG2QpJukbFBwPbBulisd9ByK-ovEuBqSAdZd1HtjBJz4f5NQvLY1UNrGdTGy6MtiXdFU9UH_4KB09ZF1nyC1bbfQfjMG8kGUGWJUGi7iAVsSW78XmNWXs0RzAfOaC3417H0DrD5PtxoqvaXMjCJfpnFcljhdtafAJGwXyyQhh4IvAorfE0eH6faNcJ_c25LPcfRU87SZbMjPwpQKvkqTWMI4YH1PeULR0K3Jl35fw8G_ne';
 
 export const REHEARSED_SESSION = {
   id: ID,
@@ -26,10 +27,18 @@ const CALLS = {
   find_products: { query: 'warm', expiresWithinDays: 1000 },
   add_product: {
     name: 'rehearsal',
+    kind: 'car',
     warranties: [{ type: 'maker', months: 12 }],
+    deadlines: [{ name: 'due', action: 'renew', dueOn: '2027-01-31' }],
+    payments: [{ name: 'fee', amount: 1000, every: 12 }],
     manualUrl: 'https://example.com/a.pdf',
   },
-  update_product: { id: ID, version: 1, note: 'rehearsal' },
+  // 足すものを渡すと、ID を作る所で終わり、比べるところまで進まない
+  update_product: {
+    ...{ id: ID, version: 1, note: 'rehearsal' },
+    deadlines: [{ id: ID, months: 12 }],
+    payments: [{ id: ID, name: 'rehearsal' }],
+  },
 } as const;
 
 /**

@@ -1,0 +1,479 @@
+import {
+  accepts,
+  actionOf,
+  type CalendarDate,
+  type Cancellation,
+  currentPrice,
+  type Deadline,
+  type DeadlineAction,
+  deadlinesOf,
+  disposalOf,
+  type HistoryEntry,
+  historyOf,
+  initialMonths,
+  isPeriod,
+  type Kind,
+  kindOf,
+  MAX_DEADLINES,
+  MAX_HISTORY,
+  MAX_PAYMENTS,
+  nextDueOn,
+  type Payment,
+  payingOf,
+  type Product,
+  renewDeadline,
+} from '@torisetsu/domain/library';
+import { changeItems, compact, listOrNone } from './change-items.ts';
+import type { AnyProduct } from './records.ts';
+
+// 期限・支払い・記録・解約のしかた (docs/stage-6.md の「エージェントの道具」)。
+// 返す項目は 1 つずつ選ぶ。形と長さは、もう確かめてある
+
+/** 1 度に返す記録の数 */
+const SHOWN_HISTORY = 20;
+
+/** 製品なら返さない。種類のなかったころの記録と、同じ形にするため */
+export function shownKind(product: AnyProduct): Kind | undefined {
+  const kind = kindOf(product);
+  return kind === 'product' ? undefined : kind;
+}
+
+/**
+ * いちばん近い期限。保証も入れる。更新の手続きがまだのものは、過ぎていても入れる。
+ * 手放したものにはない
+ */
+export function nearestDeadline(product: AnyProduct, today: CalendarDate) {
+  if (product.disposedOn !== undefined) return undefined;
+  const coming = deadlinesOf(product).flatMap((deadline) => {
+    const { name, action } = deadline;
+    const dueOn = nextDueOn(deadline, today);
+    return action === 'renew' || dueOn >= today ? [{ name, dueOn, action }] : [];
+  });
+  return coming.reduce<(typeof coming)[number] | undefined>(
+    (nearest, deadline) => (nearest && nearest.dueOn <= deadline.dueOn ? nearest : deadline),
+    undefined,
+  );
+}
+
+/**
+ * その支払いの記録だけにする。金額を求めるたびに、記録の全部を比べて並べ直すので、
+ * 支払いと記録の多いものを 100 個読むと、CPU の枠を超えてしまう
+ */
+const withHistoryOf = (product: AnyProduct, paymentId: string): AnyProduct => ({
+  ...product,
+  history: (product.history ?? []).filter((entry) => entry.paymentId === paymentId),
+});
+const priceOf = (product: AnyProduct, paymentId: string, on: CalendarDate) =>
+  currentPrice(withHistoryOf(product, paymentId), paymentId, on);
+
+/** いま払っているもの。1 つもなければ undefined */
+export function payingNow(product: AnyProduct, today: CalendarDate) {
+  const paying = (product.payments ?? []).flatMap((payment) =>
+    payingOf({ ...withHistoryOf(product, payment.id), payments: [payment] }, today).map(
+      ({ amount, every }) => ({ name: payment.name, amount, every }),
+    ),
+  );
+  return paying.length > 0 ? paying : undefined;
+}
+
+export function entriesOf(product: AnyProduct, today: CalendarDate) {
+  const { cancellation, history } = product;
+  const disposal = disposalOf(product);
+  return {
+    deadlines: product.deadlines?.map((deadline) => {
+      const { id, name, dueOn, months } = deadline;
+      const action = actionOf(deadline);
+      return {
+        ...{ id, name, action, dueOn, months },
+        nextDueOn: action === 'auto' ? nextDueOn(deadline, today) : undefined,
+      };
+    }),
+    payments: product.payments?.map(({ id, name, deadlineId, stoppedOn }) => {
+      const { amount, every } = priceOf(product, id, today) ?? {};
+      return { id, name, amount, every, deadlineId, stoppedOn };
+    }),
+    history:
+      history &&
+      historyOf(product)
+        .reverse()
+        .slice(0, SHOWN_HISTORY)
+        .map(({ id, on, deadlineId, previousDueOn, paymentId, amount, every, note }) => ({
+          ...{ id, on, deadlineId, previousDueOn, paymentId, amount, every, note },
+        })),
+    cancellation: cancellation && {
+      ...{ web: cancellation.web, url: cancellation.url, phone: cancellation.phone },
+      ...{ fee: cancellation.fee, note: cancellation.note },
+    },
+    disposal: disposal && { how: disposal.how, amount: disposal.amount, to: disposal.to },
+  };
+}
+
+/** 種類によって、入れる所がない項目 */
+export const LIMITED_FIELDS = [
+  'maker',
+  'model',
+  'purchasedOn',
+  'price',
+  'siteUrl',
+  'warranties',
+  'cancellation',
+] as const;
+
+/** この種類に入れられない項目に、値を渡しているか。空にすることと、空の並びは、断らない */
+export const hasUnsupported = (
+  kind: Kind,
+  input: { readonly [Name in (typeof LIMITED_FIELDS)[number]]?: unknown },
+): boolean =>
+  LIMITED_FIELDS.some((name) => {
+    const value = input[name];
+    return hasValue(value) && !accepts(kind, name);
+  });
+
+/** 解約のしかたは、中のどれかに値があるか */
+const hasValue = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null
+    ? Object.values(value).some(hasValue)
+    : value !== undefined && value !== null;
+
+export interface DeadlineToAdd {
+  readonly name: string;
+  readonly action: DeadlineAction;
+  readonly dueOn: string;
+  readonly months?: number | undefined;
+}
+
+export interface PaymentToAdd {
+  readonly name: string;
+  readonly amount: number;
+  readonly every: number;
+  /** この金額になった日。なければ今日 */
+  readonly startsOn?: string | undefined;
+}
+
+/** null は「空にする」 */
+type CancellationChange = {
+  readonly [Name in keyof Cancellation]?: Cancellation[Name] | null | undefined;
+};
+
+export interface EntryChanges {
+  readonly deadlines?:
+    | readonly ({ readonly id?: string | undefined } & {
+        readonly [Name in keyof DeadlineToAdd]?: DeadlineToAdd[Name] | undefined;
+      })[]
+    | undefined;
+  readonly payments?: readonly PaymentChange[] | undefined;
+  readonly cancellation?: CancellationChange | null | undefined;
+  /** 「更新した」 */
+  readonly renew?:
+    | {
+        readonly deadlineId: string;
+        readonly dueOn: string;
+        readonly on?: string | undefined;
+        readonly amount?: number | undefined;
+        readonly note?: string | undefined;
+      }
+    | undefined;
+  readonly removeDeadlineIds?: readonly string[] | undefined;
+  readonly removePaymentIds?: readonly string[] | undefined;
+  readonly removeHistoryIds?: readonly string[] | undefined;
+}
+type DeadlineChange = NonNullable<EntryChanges['deadlines']>[number];
+type PaymentChange = { readonly id?: string | undefined } & {
+  readonly [Name in keyof PaymentToAdd]?: PaymentToAdd[Name] | undefined;
+} & {
+  readonly deadlineId?: string | null | undefined;
+  readonly stoppedOn?: string | null | undefined;
+};
+
+export type EntryProblem =
+  | 'unknown-item'
+  | 'too-many-deadlines'
+  | 'too-many-payments'
+  | 'too-many-history'
+  /** 長さのない `auto` か、長さを渡した `end` */
+  | 'deadline-months'
+  /** 金額と周期の片方しか分からない */
+  | 'payment-price'
+  | 'not-renewable'
+  | 'not-later';
+
+/** 空にするか、消す。もう空かどうかは見ない */
+export const isEmptyingEntries = (change: EntryChanges): boolean =>
+  (change.payments ?? []).some(
+    ({ deadlineId, stoppedOn }) => deadlineId === null || stoppedOn === null,
+  ) ||
+  change.cancellation === null ||
+  Object.values(change.cancellation ?? {}).includes(null) ||
+  [change.removeDeadlineIds, change.removePaymentIds, change.removeHistoryIds].some(
+    (ids = []) => ids.length > 0,
+  );
+
+/** 消す・期限・支払い・更新の順に重ねる。支払いは足した期限の後、更新は直した金額の後にする */
+export function applyEntries(
+  product: Product,
+  change: EntryChanges,
+  today: CalendarDate,
+): Product | EntryProblem {
+  const steps = [
+    (now: Product) => changeDeadlines(now, change.deadlines),
+    (now: Product) => changePayments(now, change.payments, today),
+    (now: Product) => renewed(now, change.renew, today),
+  ];
+  let after: Product = compact({
+    ...withoutRemoved(product, change),
+    cancellation: changedCancellation(product.cancellation, change.cancellation),
+  }) as Product;
+  for (const step of steps) {
+    const next = step(after);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  return after;
+}
+
+/** 画面で消すのと同じにする。期限を消しても更新の記録は残し、支払いを消すと金額の記録も消す */
+function withoutRemoved(
+  product: Product,
+  { removeDeadlineIds = [], removePaymentIds = [], removeHistoryIds = [] }: EntryChanges,
+): Product {
+  const { deadlines, payments, history } = product;
+  const removed = history?.filter(({ id }) => removeHistoryIds.includes(id)) ?? [];
+  const isRemoved = (entry: HistoryEntry) =>
+    // 2 台が別々に入れて、隠れているほうも消す。残すと、消したものがまた出てくる
+    removed.some((other) => isSameEntry(entry, other)) ||
+    (isOf(removePaymentIds, entry.paymentId) && entry.deadlineId === undefined);
+  return {
+    ...product,
+    deadlines: deadlines && listOrNone(without(deadlines, removeDeadlineIds), deadlines),
+    payments:
+      payments &&
+      listOrNone(
+        without(payments, removePaymentIds).map((payment) =>
+          isOf(removeDeadlineIds, payment.deadlineId)
+            ? (compact({ ...payment, deadlineId: undefined }) as Payment)
+            : payment,
+        ),
+        payments,
+      ),
+    history:
+      history &&
+      listOrNone(
+        history
+          .filter((entry) => !isRemoved(entry))
+          // 更新と一緒の金額は、その 1 回に払った額として残す
+          .map((entry) =>
+            isOf(removePaymentIds, entry.paymentId)
+              ? (compact({ ...entry, paymentId: undefined, every: undefined }) as HistoryEntry)
+              : entry,
+          ),
+        history,
+      ),
+  } as Product;
+}
+
+const isOf = (ids: readonly string[], id: string | undefined): boolean =>
+  id !== undefined && ids.includes(id);
+const without = <Item extends { readonly id: string }>(
+  items: readonly Item[],
+  ids: readonly string[],
+): readonly Item[] => items.filter(({ id }) => !ids.includes(id));
+
+/** 1 つの記録とみなして、片方だけを見せるもの */
+const isSameEntry = (a: HistoryEntry, b: HistoryEntry): boolean =>
+  a.id === b.id || historyOf({ history: [a, b] }).length === 1;
+
+function changedCancellation(
+  before: Cancellation | undefined,
+  change: CancellationChange | null | undefined,
+): Cancellation | undefined {
+  if (change === null) return undefined;
+  const given = Object.entries(change ?? {}).filter(([, value]) => value !== undefined);
+  if (given.length === 0) return before;
+  const values = given.map(([name, value]) => [name, value ?? undefined] as const);
+  const after = compact({ ...before, ...Object.fromEntries(values) });
+  return Object.keys(after).length > 0 ? after : undefined;
+}
+
+function changeDeadlines(
+  product: Product,
+  changes: readonly DeadlineChange[] = [],
+): Product | EntryProblem {
+  if (changes.length === 0) return product;
+  const { deadlines: before = [] } = product;
+  for (const { id, action, months } of changes) {
+    const found = before.find((deadline) => deadline.id === id);
+    if (!found) continue;
+    if (months !== undefined && (action ?? actionOf(found)) === 'end') return 'deadline-months';
+    if (action === 'auto' && !isPeriod(months ?? found.months)) return 'deadline-months';
+  }
+  const kind = kindOf(product);
+  const deadlines = changeItems(before, changes, [], (id, change, found) =>
+    deadlineOf(kind, id, change, found),
+  );
+  if (!deadlines) return 'unknown-item';
+  // 2 台の分をまとめて超えていても、直すことはできる
+  if (deadlines.length > MAX_DEADLINES && deadlines.length > before.length) {
+    return 'too-many-deadlines';
+  }
+  return { ...product, deadlines };
+}
+
+function deadlineOf(kind: Kind, id: string, change: DeadlineChange, found?: Deadline): Deadline {
+  const { name = found?.name ?? '', dueOn = found?.dueOn, months } = change;
+  // 長さのない `auto` は `renew` と見せている。長さだけを渡されても、自動で続くものに変えない
+  const kept = found && months !== undefined ? actionOf(found) : found?.action;
+  const length = months ?? (found ? found.months : initialMonths(kind, name));
+  return {
+    ...found,
+    ...{ id, name, dueOn },
+    action: change.action ?? kept,
+    months: change.action === 'end' ? undefined : length,
+  } as unknown as Deadline;
+}
+
+function changePayments(
+  product: Product,
+  changes: readonly PaymentChange[] = [],
+  today: CalendarDate,
+): Product | EntryProblem {
+  let after = product;
+  // 足すものは、直した後の中身と比べる
+  const ordered = [
+    ...changes.filter(({ id }) => id !== undefined),
+    ...changes.filter(({ id }) => id === undefined),
+  ];
+  for (const change of ordered) {
+    const next = changePayment(after, change, today);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  return after;
+}
+
+/** 金額は支払いに持たず、記録に足す。前の金額は消さない */
+function changePayment(
+  product: Product,
+  { id, name, amount, every, startsOn, deadlineId, stoppedOn }: PaymentChange,
+  today: CalendarDate,
+): Product | EntryProblem {
+  const { deadlines = [], payments = [] } = product;
+  const on = (startsOn ?? today) as CalendarDate;
+  const found = payments.find((payment) => {
+    if (id !== undefined) return payment.id === id;
+    // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
+    const price = priceOf(product, payment.id, on);
+    const isSamePrice = price?.amount === amount && price?.every === every;
+    const isSame = payment.deadlineId === deadlineId && payment.stoppedOn === stoppedOn;
+    return payment.name === name && isSamePrice && isSame;
+  });
+  if (id !== undefined && !found) return 'unknown-item';
+  if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
+  if (
+    typeof deadlineId === 'string' &&
+    deadlineId !== found?.deadlineId &&
+    !deadlines.some((deadline) => deadline.id === deadlineId)
+  ) {
+    return 'unknown-item';
+  }
+  const payment = compact({
+    ...found,
+    id: found?.id ?? crypto.randomUUID(),
+    name: name ?? found?.name,
+    deadlineId: deadlineId === undefined ? found?.deadlineId : (deadlineId ?? undefined),
+    stoppedOn: stoppedOn === undefined ? found?.stoppedOn : (stoppedOn ?? undefined),
+  }) as Payment;
+  const changed = {
+    ...product,
+    payments: found
+      ? payments.map((other) => (other === found ? payment : other))
+      : [...payments, payment],
+  };
+  if (amount === undefined && every === undefined) return changed;
+  return withPrice(changed, payment.id, on, { amount, every });
+}
+
+/** その日からの金額にする。片方だけなら、もう片方はその日の値のまま。もう同じなら、何も足さない */
+function withPrice(
+  product: Product,
+  paymentId: string,
+  on: CalendarDate,
+  given: { readonly amount: number | undefined; readonly every: number | undefined },
+): Product | EntryProblem {
+  const before = priceOf(product, paymentId, on);
+  const [amount, every] = [given.amount ?? before?.amount, given.every ?? before?.every];
+  if (amount === undefined || every === undefined) return 'payment-price';
+  if (before?.amount === amount && before.every === every) return product;
+  const { history = [] } = product;
+  if (history.length >= MAX_HISTORY) return 'too-many-history';
+  const entry = { id: crypto.randomUUID(), on, paymentId, amount, every };
+  // 同じ日に、前の金額へ戻すとき。同じ記録が前にあると、足したほうが隠れることがあるので、後ろへ移す
+  const same = history.filter((other) => isSameEntry(other, entry));
+  const others = history.filter((other) => !same.includes(other));
+  return { ...product, history: [...others, { ...same[0], ...entry }] };
+}
+
+/** 画面の「更新した」と同じ。一緒に払う支払いがあれば、その金額の記録にもする */
+function renewed(
+  product: Product,
+  renewal: EntryChanges['renew'],
+  today: CalendarDate,
+): Product | EntryProblem {
+  if (!renewal) return product;
+  const { deadlineId, amount, note } = renewal;
+  const deadline = product.deadlines?.find(({ id }) => id === deadlineId);
+  if (!deadline) return 'unknown-item';
+  const dueOn = renewal.dueOn as CalendarDate;
+  if (deadline.dueOn === dueOn && isRecorded(product, renewal)) return product;
+  const linked = payingOf(product, today).find(({ payment }) => payment.deadlineId === deadlineId);
+  const paid = amount ?? linked?.amount;
+  const entry = compact({
+    ...{ id: crypto.randomUUID(), deadlineId, dueOn, on: renewal.on ?? today },
+    ...{ paymentId: linked?.payment.id, amount: paid, every: linked?.every, note },
+  }) as Parameters<typeof renewDeadline>[1];
+  return renewDeadline(product, entry, product.editedAt);
+}
+
+/** 送り直しか。いまの期限に進めた記録が、渡されたものと同じ。更新した日は、前後していることがある */
+function isRecorded(product: Product, renewal: NonNullable<EntryChanges['renew']>): boolean {
+  const last = historyOf(product)
+    .filter(({ deadlineId }) => deadlineId === renewal.deadlineId)
+    .reduce<HistoryEntry | undefined>((latest, entry) => {
+      const { previousDueOn } = entry;
+      if (previousDueOn === undefined || previousDueOn >= renewal.dueOn) return latest;
+      return (latest?.previousDueOn ?? '') > previousDueOn ? latest : entry;
+    }, undefined);
+  return (
+    last !== undefined &&
+    (['on', 'amount', 'note'] as const).every(
+      (name) => renewal[name] === undefined || renewal[name] === last[name],
+    )
+  );
+}
+
+/** 新しい記録に入れる期限と支払い。1 つもなければ、項目を作らない */
+export function newEntries(
+  kind: Kind,
+  deadlines: readonly DeadlineToAdd[] = [],
+  payments: readonly PaymentToAdd[] = [],
+  today: CalendarDate,
+): Pick<Product, 'deadlines' | 'payments' | 'history'> {
+  const priced = payments.map(({ name, amount, every, startsOn = today }) => {
+    const paymentId = crypto.randomUUID();
+    const on = startsOn as CalendarDate;
+    return {
+      payment: { id: paymentId, name },
+      entry: { id: crypto.randomUUID(), on, paymentId, amount, every },
+    };
+  });
+  return {
+    ...(deadlines.length > 0 && {
+      deadlines: deadlines.map(
+        (deadline) => compact(deadlineOf(kind, crypto.randomUUID(), deadline)) as Deadline,
+      ),
+    }),
+    ...(priced.length > 0 && {
+      payments: priced.map(({ payment }) => payment),
+      history: priced.map(({ entry }) => entry),
+    }),
+  };
+}

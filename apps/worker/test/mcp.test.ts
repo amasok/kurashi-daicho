@@ -85,6 +85,7 @@ describe('find_products', () => {
           purchasedOn: '2026-01-31',
           manual: 'none',
           warrantyExpiresOn: '2027-01-30',
+          nextDeadline: { name: 'メーカー保証', dueOn: '2027-01-30', action: 'end' },
         },
       ],
     });
@@ -393,6 +394,9 @@ describe('引数の間違い', () => {
               type: 'integer',
               minimum: 0,
               maximum: 36_500,
+            }) as unknown,
+            kind: expect.objectContaining({
+              enum: ['product', 'car', 'home', 'contract'],
             }) as unknown,
             waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
             cursor: expect.objectContaining({ type: 'string' }) as unknown,
