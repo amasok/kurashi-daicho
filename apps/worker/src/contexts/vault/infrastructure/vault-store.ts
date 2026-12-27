@@ -72,6 +72,9 @@ export const vaultErasable =
   (accountId: string | SQL, vaultId: string | SQL, isOwn: SQL): SQL =>
     vaultWhere((account, vault) => eraserOf(account, vault, isOwn))(accountId, vaultId);
 
+/** 記録を、保管庫の外へ移せる条件。`vaultErasable` と同じ形で、共有の保管庫で許す人だけが違う */
+export const vaultMovable = vaultErasable;
+
 /** ほかの人と使う保管庫か */
 export const vaultShared = (vaultId: string | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM vaults AS opened WHERE opened.id = ${vaultId} AND opened.kind = 'household')`;

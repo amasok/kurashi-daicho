@@ -1,6 +1,7 @@
 // 製品の API のテストの道具
 import {
   listProductsResponseSchema,
+  type MoveProductRequest,
   type ProductState,
   type PutProductRequest,
   putProductResponseSchema,
@@ -68,9 +69,37 @@ export class Library {
     return this.browser.post(`${this.path(productId)}/purge`, { generation, version });
   }
 
-  async page(after = 0) {
+  /** ほかの保管庫へ移す要求。共有の保管庫から移すときは、`event` に知らせを渡す */
+  newMove(
+    to: Library,
+    version = 1,
+    overrides: {
+      to?: Partial<MoveProductRequest['to']>;
+      event?: MoveProductRequest['event'];
+      generation?: number;
+    } = {},
+  ): MoveProductRequest {
+    return {
+      generation: overrides.generation ?? 1,
+      version,
+      to: {
+        vaultId: to.vaultId,
+        productId: crypto.randomUUID(),
+        keyVersion: 1,
+        record: recordOf(),
+        ...overrides.to,
+      },
+      event: overrides.event ?? null,
+    };
+  }
+
+  move(productId: string, body: MoveProductRequest) {
+    return this.browser.post(`${this.path(productId)}/move`, body);
+  }
+
+  async page(after = 0, query = '') {
     const response = await this.browser.get(
-      `/api/library/vaults/${this.vaultId}/products?after=${String(after)}`,
+      `/api/library/vaults/${this.vaultId}/products?after=${String(after)}${query}`,
     );
     expect(response.status).toBe(200);
     return listProductsResponseSchema.parse(await response.json());

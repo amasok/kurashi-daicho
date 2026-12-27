@@ -5,7 +5,7 @@ import { count, expectError } from './support/client.ts';
 import { withdraw } from './support/email-change.ts';
 import { expectCovered, Files, stored } from './support/files.ts';
 import { admit, type Person, setUp } from './support/household.ts';
-import { expectExactUsage, Library } from './support/library.ts';
+import { expectExactUsage, Library, recordOf } from './support/library.ts';
 import { DAY, runDaily } from './support/reset.ts';
 
 const libraryOf = (person: Person, vault = person.vault) => new Library(person.browser, vault);
@@ -134,7 +134,7 @@ describe('アカウントが消えたとき', () => {
   });
 });
 
-it('抜ける・外す・消す・片付けを混ぜても、使用量が、その人の行の合計と同じ', async () => {
+it('抜ける・外す・移す・消す・片付けを混ぜても、使用量が、その人の行の合計と同じ', async () => {
   const { server, owner, guest, others } = await setUp(5);
   const people = [guest, ...others];
   const [other] = others as [Person];
@@ -187,6 +187,21 @@ it('抜ける・外す・消す・片付けを混ぜても、使用量が、そ�
   });
   expect((await vaultOf(owner, first).purge(product.id, product.version + 1)).status).toBe(204);
   await both();
+  // 消えていく人が入れたものを、もう 1 つの保管庫へ移す
+  for (const { id, version, record } of (await vaultOf(owner, first).page()).products) {
+    if (record === null) continue;
+    const move = vaultOf(owner, first).newMove(vaultOf(owner, second), version, {
+      to: { keyVersion: await versionOf(second) },
+      event: {
+        id: crypto.randomUUID(),
+        keyVersion: await versionOf(first),
+        content: recordOf(60),
+      },
+    });
+    expect((await vaultOf(owner, first).move(id, move)).status).toBe(204);
+    await both();
+    break;
+  }
   await vanish(server, guest);
   await both();
   await add(owner, second);

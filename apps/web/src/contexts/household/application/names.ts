@@ -8,6 +8,7 @@ import {
 import { MEMBER_ROLES, type MemberRole, shownHouseholdName } from '@torisetsu/domain/household';
 import type { OpenedVault } from '../../vault/index.ts';
 import type { KeyedEvent, StoredEvent, StoredName } from './ports.ts';
+import type { Notice } from './state.ts';
 
 // 共有の VK で暗号化する、名前と知らせ
 
@@ -25,16 +26,31 @@ export const sealName = (
   name: string,
 ): Promise<Bytes> => sealText(vault, type, id, version, name);
 
-/** 知らせ。名札は抜けると見えなくなるので、名前も入れる。`role` は、権限を変えたときだけ */
+/**
+ * 知らせ。名札は抜けると見えなくなるので、名前も入れる。`role` は、権限を変えたときだけ。
+ * `title` は、外へ移した記録の名前
+ */
 export async function newEvent(
   vault: OpenedVault,
-  detail: { readonly name: string; readonly role?: MemberRole },
+  detail: { readonly name: string; readonly role?: MemberRole; readonly title?: string },
 ): Promise<KeyedEvent> {
   const id = crypto.randomUUID();
   const text = JSON.stringify({ format: EVENT_FORMAT, ...detail });
   const content = await sealText(vault, 'household-event', id, 1, text);
   return { id, keyVersion: vault.keyVersion, content };
 }
+
+/**
+ * 記録を外へ移した知らせ。library が、移す要求と一緒に送る
+ * @param name 移した人の名前。開けなければ null
+ * @param title 記録の名前。長ければ、名前と同じ長さで切る
+ */
+export const movedOutEvent = (
+  vault: OpenedVault,
+  name: string | null,
+  title: string,
+): Promise<KeyedEvent> =>
+  newEvent(vault, { name: name ?? '', title: shownHouseholdName(title) ?? '' });
 
 /**
  * 画面に出せる形の名前。ほかの人の端末が書いたものなので、決まりに合わせてから返す
@@ -54,16 +70,19 @@ export async function openName(
 export async function openEvent(
   vault: OpenedVault,
   { id, keyVersion, content }: StoredEvent,
-): Promise<{ readonly name: string | null; readonly role: MemberRole | null }> {
-  const unknown = { name: null, role: null };
+): Promise<Pick<Notice, 'name' | 'role' | 'title'>> {
+  const unknown = { name: null, role: null, title: null };
   const context = { keyVersion, type: 'household-event', id, version: 1 } as const;
   const text = await openText(vault, context, content);
   if (text === null) return unknown;
   try {
     const event = JSON.parse(text) as Record<string, unknown> | null;
     if (event?.format !== EVENT_FORMAT) return unknown;
+    const shown = (value: unknown) =>
+      typeof value === 'string' ? (shownHouseholdName(value) ?? null) : null;
     return {
-      name: typeof event.name === 'string' ? (shownHouseholdName(event.name) ?? null) : null,
+      name: shown(event.name),
+      title: shown(event.title),
       role: MEMBER_ROLES.find((role) => role === event.role) ?? null,
     };
   } catch {

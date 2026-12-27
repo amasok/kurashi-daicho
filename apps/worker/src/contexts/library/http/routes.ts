@@ -8,6 +8,7 @@ import {
   type ImageRefusalResponse,
   listProductsQuerySchema,
   type ManualRefusalResponse,
+  moveProductRequestSchema,
   type ListProductsResponse,
   type ProductState,
   purgeProductRequestSchema,
@@ -28,12 +29,13 @@ import type {
   FileRefusal,
   FileRefusalReason,
   LibraryDependencies,
+  MoveRefusal,
   OpenSession,
   Refusal,
   SiteRefusal,
   StoredProduct,
 } from '../application/ports.ts';
-import { purgeProduct, putProduct } from '../application/products.ts';
+import { moveProduct, purgeProduct, putProduct } from '../application/products.ts';
 import { fetchSiteImage, findSiteImages } from '../application/site-images.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
@@ -53,6 +55,8 @@ const REFUSALS = {
   'view-only': [403, 'view_only'],
   'not-creator': [403, 'not_creator'],
   'others-files': [403, 'others_files'],
+  'destination-unavailable': [403, 'destination_unavailable'],
+  'invalid-move': [400, 'invalid_request'],
   'generation-changed': [409, 'generation_changed'],
   'version-conflict': [409, 'version_conflict'],
   'vault-key-changed': [409, 'vault_key_changed'],
@@ -67,7 +71,7 @@ const REFUSALS = {
   'upload-failed': [503, 'upload_failed'],
   'file-in-use': [409, 'file_in_use'],
 } as const satisfies Record<
-  'generation-changed' | Refusal | EraseRefusal | FileRefusalReason,
+  'generation-changed' | Refusal | EraseRefusal | MoveRefusal | FileRefusalReason,
   readonly [number, ErrorResponse['error']]
 >;
 
@@ -99,7 +103,13 @@ export function libraryRoutes() {
     if (vaultId === undefined) return refuse(c, 'not-found');
     const query = listProductsQuerySchema.safeParse(c.req.query()).data;
     if (!query) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
-    const page = await library.products.list(opened, vaultId, query.after, library.now());
+    const page = await library.products.list(
+      opened,
+      vaultId,
+      query.after,
+      query.moves === '1',
+      library.now(),
+    );
     if (!page) return refuse(c, 'not-found');
     return c.json<ListProductsResponse>({
       generation: library.generation,
@@ -140,6 +150,16 @@ export function libraryRoutes() {
     const body = await readJson(c, purgeProductRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
     const outcome = await purgeProduct(library, opened, { ...key, ...body });
+    return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
+  });
+
+  routes.post('/vaults/:vault/products/:product/move', async (c) => {
+    const { library, opened } = c.var;
+    const from = readKey(c.req.param());
+    if (!from) return refuse(c, 'not-found');
+    const body = await readJson(c, moveProductRequestSchema);
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const outcome = await moveProduct(library, opened, { from, ...body });
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 
@@ -281,8 +301,9 @@ async function readJson<Schema extends z.ZodType>(
 }
 
 function toState(product: StoredProduct): ProductState {
-  const { id, version, change, changedAt, keyVersion, record, deletedAt, createdBy } = product;
+  const { id, version, change, changedAt, keyVersion, record, deletedAt, createdBy, movedTo } =
+    product;
   const state = { id, version, change, changedAt };
-  if (record === null) return { ...state, record };
+  if (record === null) return { ...state, record, ...(movedTo && { movedTo }) };
   return { ...state, keyVersion, record, deletedAt, ...(createdBy !== undefined && { createdBy }) };
 }

@@ -48,7 +48,7 @@ describe('後の段で、応答に足しても、前の画面が読める', () =
   });
 
   it('知らない種類の知らせは飛ばし、知っているものは読む', () => {
-    const events = [event, { kind: 'moved-out', to: ID }, { ...event, extra: 1 }];
+    const events = [event, { kind: 'made-up', to: ID }, { ...event, extra: 1 }];
     expect(sharedEventsResponseSchema.parse({ events, more: false })).toEqual({
       events: [event, event],
     });
