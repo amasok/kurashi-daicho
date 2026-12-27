@@ -19,7 +19,20 @@
 
 3 と 4 は `.github/workflows/release.yml` が行う。CI が通った後に出し、`/api/health` が新しい版を返すまで確かめる。出す前に、D1 のマイグレーション (`apps/worker/migrations/`) を流す。流せなければ出さない。
 
-いまスイッチの裏にあるもの: ログイン (`wrangler.jsonc` の `IDENTITY_ENABLED`) と、製品の API (`LIBRARY_ENABLED`。`IDENTITY_ENABLED` も要る)。本番ではどちらも切で、API がないのと同じ 404 を返す。画面は、API が 404 のときに「準備中」だけを出すので、画面用のスイッチは持たない。エージェントをつなぐこと (`AGENT_ENABLED`) は、開発環境では入、本番では切。切にすると、新しくつなぐことと `/mcp` と、説明書を取ってくること (`/api/library/manuals`) が止まる (404)。公式サイトの画像を取ってくること (`/api/library/site-images`) は、人も使うので `LIBRARY_ENABLED` に従い、止まらない。切でも、つないだものを見ることと止めることはできる。画面は、切でつないだものもなければ、入口を出さない。共有の保管庫を作る・招く・参加すること (`HOUSEHOLD_ENABLED`) は、外す操作 (5-7) と、完全に消せる人の絞り込み (5-9) ができるまで開発環境でも切、本番では、段階 5 をすべて終えてセキュリティレビューをするまで切。切でも、入っている共有の保管庫を見ること、招待を取り消すこと、受け取った鍵を包み直すことはできる。画面は、切で、共有の保管庫に入っても申し込んでもいなければ、設定に「保管庫」を出さない。手元とテストでは入。期限の通知 (`REMINDER_ENABLED`) は、端末の側 (7-3) ができて鍵を置くまで、どちらの環境でも切。切では、知らせる日と宛先を書くことと、送ることが止まる。宛先を消すことはできる。手元とテストでは入。新しいファイルだけを止める `FILE_UPLOADS_ENABLED` は、運用のためのもので、出し終わっても残す。ログインだけが入なら、設定は使え、製品の画面が「準備中」になる。
+いまスイッチの裏にあるもの。どれも `wrangler.jsonc` に書き、手元とテストでは入にする。切なら、API がないのと同じ 404 を返す。
+
+- **ログイン** (`IDENTITY_ENABLED`): 本番では切。画面は、API が 404 のときに「準備中」だけを出すので、画面用のスイッチは持たない
+- **製品** (`LIBRARY_ENABLED`): 本番では切。`IDENTITY_ENABLED` も要る。ログインだけが入なら、設定は使え、製品の画面が「準備中」になる
+- **エージェントをつなぐこと** (`AGENT_ENABLED`): 開発環境では入、本番では切
+  - 切にすると、新しくつなぐことと `/mcp` と、説明書を取ってくること (`/api/library/manuals`) が止まる。公式サイトの画像を取ってくること (`/api/library/site-images`) は、人も使うので `LIBRARY_ENABLED` に従い、止まらない
+  - 切でも、つないだものを見ることと止めることはできる。画面は、切でつないだものもなければ、入口を出さない
+- **共有の保管庫を作る・招く・参加すること** (`HOUSEHOLD_ENABLED`): 完全に消せる人の絞り込み (5-9) ができるまで開発環境でも切。本番では、段階 5 をすべて終えてセキュリティレビューをするまで切
+  - 切でも、入っている共有の保管庫を見ること、招待を取り消すこと、受け取った鍵を包み直すこと、外す・抜ける・権限を下げる・なくすことはできる
+  - 画面は、切で、共有の保管庫に入っても申し込んでもいなければ、設定に「保管庫」を出さない
+- **期限の通知** (`REMINDER_ENABLED`): 鍵を置くまで、どちらの環境でも切
+  - 切では、知らせる日と宛先を書くことと、送ることが止まる。宛先を消すことはできる
+  - 画面は、切なら設定に「お知らせ」を出さない
+- **新しいファイル** (`FILE_UPLOADS_ENABLED`): 運用のためのもので、出し終わっても残す
 
 ## 決まり
 
@@ -29,6 +42,7 @@
   - 2-5 の作り直しを入れた版より前に戻すと、その間は、申し込みの自動の取り消しが効かず、切り離したアカウントも消えない。切り離したアカウントがあるアドレスでは、コードで入ったときにそちらが選ばれることがある。中身は鍵がないと開けない。もう一度進める前に、`resets` の行を消す。消さないと、使い続けていた人の作り直しが確定できてしまう。戻した直後に新しい画面が残っている端末では、コードで入った後に「準備中」が出る。画面が前の版に替わると直る
   - 退会を入れた版より前に戻すと、その間は、退会したアカウントのアドレスで新しく登録でき、退会したアカウントにもパスキーで入れてしまう。30 日で消えるのは変わらない。間に登録された人がいると、もう一度進めた後も、退会は取り消せない。メールアドレスの変更の知らせは、下の「知らせの種類」のとおり、戻している間は送れない
   - 通知を入にした後で、通知を入れた版 (7-2) より前に戻すと、その間のログアウトでは、宛先が消えない。もう一度進める前に、`DELETE FROM push_subscriptions;` を流す。端末は、次に開いたときに登録し直す
+  - 共有の保管庫の外す操作 (5-7) を入れた版より前に戻すと、抜けた人がいる印や、確かめ直しの印を見ない。確かめ直しを待つ保管庫があるときは戻さない。アカウントが 30 日で消えるときに共有の保管庫の分を片付けないので、長く戻したままにしない
 - **マイグレーション**: 足す → 新しいほうに切り替える → 古いほうを消す、を別々のリリースに分ける。1 つ前のコードが、新しい表の形でも動くようにする
 - **端末のデータの形**: IndexedDB と暗号文の形式にも、同じ「足す → 切り替える → 消す」を当てる。知らない版に出会ったら、消さずに更新を促す。1 つ前の画面が新しい端末のデータで動くことを CI で確かめる。例外は、送信待ちを足した `torisetsu-library` の版 2。送信待ちを知らない画面に消させないため、1 つ前の画面は、これを開かず、控えなしで動く。送信待ちのファイルを足した版 3 も同じ
 - **知らせの種類**: 前のコードが知らない種類の知らせは、送れずに DB に残り、新しいコードに戻ったときに送り直す。戻している間は、送れないまま知らせの枠を使い、ほかの知らせを待たせるので、長く続くなら、その種類の行を `notices` から消す
@@ -123,8 +137,8 @@ node tools/push-keys/main.ts | npx wrangler secret put VAPID_PRIVATE_KEY --confi
 
 戻すと、数えた使用量が、R2 にある量より小さくなる。そのまま新しいファイルを受け付けると、無料の枠を超えて請求されうる。順番を変えない。
 
-1. `wrangler.jsonc` の、その環境の `LIBRARY_ENABLED` を `false` にして出す。書き込みも、片付けも、R2 の呼び出しも、通知も止まる
-2. 10 分待つ。送っている途中の断片が、書き終わるか打ち切られるまで
+1. `wrangler.jsonc` の、その環境の `LIBRARY_ENABLED` を `false` にして出す。書き込みも、共有の保管庫の操作も、片付けも、R2 の呼び出しも、通知も止まる
+2. 10 分待つ。送っている途中の断片が、書き終わるか打ち切られるまで。共有の保管庫があれば、この間に、下の「共有の保管庫を確かめ直してもらう」の控えを取る
 3. Cloudflare のダッシュボードか Wrangler で、その環境の D1 を Time Travel で戻す
 4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、使っているファイルが、端末から付け直す前に消えないように 30 日待たせる。`changed_at` も進めるのは、端末がこれを元に、消した書類のファイルがもうないと判断するため。戻した先にまだない表の文は、飛ばしてよい
 
@@ -136,6 +150,8 @@ node tools/push-keys/main.ts | npx wrangler secret put VAPID_PRIVATE_KEY --confi
    UPDATE products SET changed_at = unixepoch() * 1000 WHERE record IS NOT NULL;
    ```
 
+   共有の保管庫があれば、続けて下の「共有の保管庫を確かめ直してもらう」の SQL を流す
+
 5. `LIBRARY_GENERATION` を 1 つ増やし、`FILE_UPLOADS_ENABLED` を `false`、`LIBRARY_ENABLED` を `true` にして出す。製品は使えるが、新しいファイルは入れられない
 6. 見回りが 1 周するのを待つ。1 日に 1,000 件ずつ見るので、ファイルが多いと何日もかかる。`SELECT finished_at FROM r2_audit;` が空でなくなれば終わり
 7. `SELECT file_bytes FROM storage_usage WHERE scope = 'all';` が、ダッシュボードに出るバケットの大きさより小さくないことを確かめ、`FILE_UPLOADS_ENABLED` を `true` に戻して出す。見回りは大きさを数え直さないものがあるので、この確かめは省かない。小さければ、`false` のまま調べる
@@ -145,6 +161,51 @@ node tools/push-keys/main.ts | npx wrangler secret put VAPID_PRIVATE_KEY --confi
 - 数えていないファイルか、登録より大きいファイルが見つかると、ログに `uncounted_file` が出る。戻していないのに出たら、数え方が壊れているので、`FILE_UPLOADS_ENABLED` を `false` にして調べる
 - 戻した時点より後の退会は、なかったことになる。退会した人には、もう一度退会してもらう。メールアドレスの変更も戻る
 - 見つかったファイルは、持ち主が分からないまま 30 日残り、自動で消える。その間は使用量に数える
+
+### 共有の保管庫を確かめ直してもらう
+
+戻すと、外した人・抜けた人・使った招待が生き返り、鍵の版も戻る。外した人に新しい鍵を渡さないように、オーナーが人を確かめ直すまで、ほかの人には開かせない ([stage-5.md](stage-5.md) の「D1 を前の時点に戻したとき」)。
+
+戻す前に、もう入っていない人を控える。結果の 1 つの値を、そのまま手元に置く。使い終わったら消す。
+
+```sql
+SELECT json_group_array(json_array(vault_id, account_id, ended_at, ended_by))
+FROM household_members WHERE ended_at IS NOT NULL;
+```
+
+戻した後、上の 4 に続けて、次を上から順に流す。`<控え>` は控えた値、`<世代>` は 5 で入れる新しい `LIBRARY_GENERATION` に置き換える。どちらの表もまだない時点に戻したら、飛ばしてよい。表はあるが `check_due` などの列がない時点 (0013 より前) に戻したら、先にマイグレーションを流す。
+
+```sql
+UPDATE household_members SET ended_at = gone.value ->> 2, ended_by = gone.value ->> 3
+  FROM json_each('<控え>') AS gone
+  WHERE vault_id = gone.value ->> 0 AND account_id = gone.value ->> 1 AND household_members.ended_at IS NULL;
+UPDATE households SET manager_id = NULL
+  WHERE NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = households.vault_id AND m.account_id = households.manager_id AND m.ended_at IS NULL);
+DELETE FROM vaults
+  WHERE kind = 'household' AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = vaults.id AND m.ended_at IS NULL);
+UPDATE households SET ended_at = unixepoch() * 1000
+  WHERE ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM vaults WHERE vaults.id = households.vault_id);
+DELETE FROM vault_key_wraps
+  WHERE vault_id IN (SELECT id FROM vaults WHERE kind = 'household') AND (holder_kind = 'agent' OR (holder_kind IN ('member', 'shared') AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = vault_key_wraps.vault_id AND m.account_id = vault_key_wraps.holder_id AND m.ended_at IS NULL)));
+DELETE FROM household_invites;
+UPDATE products SET created_by = (SELECT m.account_id FROM household_members AS m JOIN households AS h ON h.vault_id = m.vault_id WHERE m.vault_id = products.vault_id AND m.ended_at IS NULL ORDER BY m.account_id IS h.manager_id DESC, m.role = 'edit' DESC, m.joined_at, m.account_id LIMIT 1)
+  WHERE record IS NOT NULL AND vault_id IN (SELECT id FROM vaults WHERE kind = 'household') AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = products.vault_id AND m.account_id = products.created_by AND m.ended_at IS NULL);
+UPDATE files SET created_by = (SELECT m.account_id FROM household_members AS m JOIN households AS h ON h.vault_id = m.vault_id WHERE m.vault_id = files.vault_id AND m.ended_at IS NULL ORDER BY m.account_id IS h.manager_id DESC, m.role = 'edit' DESC, m.joined_at, m.account_id LIMIT 1)
+  WHERE vault_id IN (SELECT id FROM vaults WHERE kind = 'household') AND NOT EXISTS (SELECT 1 FROM household_members AS m WHERE m.vault_id = files.vault_id AND m.account_id = files.created_by AND m.ended_at IS NULL);
+INSERT INTO storage_usage (scope, record_bytes, file_bytes, files)
+  SELECT id, 0, 0, 0 FROM accounts WHERE 1 ON CONFLICT DO NOTHING;
+UPDATE storage_usage SET record_bytes = (SELECT coalesce(sum(length(record) * 3 / 4), 0) FROM products WHERE storage_usage.scope IN ('all', products.created_by));
+UPDATE storage_usage SET file_bytes = (SELECT coalesce(sum(bytes), 0) FROM files WHERE created_by = scope), files = (SELECT count(*) FROM files WHERE created_by = scope)
+  WHERE scope <> 'all';
+UPDATE households SET check_due = manager_id IS NOT NULL, rotation_due = 1, version_floor = <世代> * 1000
+  WHERE ended_at IS NULL;
+```
+
+- 控えを取れなかったときは、どの保管庫のだれが外れたかを本人たちに確かめるまで、`LIBRARY_ENABLED` を入れない。確かめたら、控えと同じ形 (`[["保管庫の ID", "アカウントの ID", 日時, "removed"]]`) を手で作る
+- 5 の後、オーナーが鍵を開くと、メンバーを 1 人ずつ「残す」「外す」で選ぶ画面が出る。それまで、ほかの人には「オーナーの確かめを待っています」と出る。控えと、まだ送っていない変更は消えない
+- 戻した時点より後に参加した人は、招き直す。戻した時点より後に配った招待のリンクは、使わないように伝える
+- 権限も戻る。オーナーに、残す人の権限を見てもらう
+- 番号の下限を世代から決めるのは、戻す前に使った番号に、別の鍵ができないようにするため。世代は、戻すたびに必ず増やす
 
 ## 名前とアドレス
 

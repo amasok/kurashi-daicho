@@ -881,6 +881,10 @@ footer.version {
   color: var(--ink);
 }
 
+.switch-text .switch-sub {
+  font-weight: 400;
+}
+
 .switch {
   position: relative;
   flex: none;
@@ -1695,7 +1699,8 @@ footer.version {
 }
 
 /* 設定では、ほかの行と幅をそろえる */
-.screen > .install {
+.screen > .install,
+.screen > section > .install {
   padding: 8px 20px;
   border-radius: 8px;
 }
@@ -1736,6 +1741,20 @@ footer.version {
 
 .install-steps .icon {
   vertical-align: middle;
+}
+
+/* 知らせを受け取るかを聞く */
+.reminder-offer {
+  flex-wrap: wrap;
+}
+
+.reminder-offer p {
+  flex: 1 1 240px;
+}
+
+.reminder-offer > div {
+  display: flex;
+  gap: 8px;
 }
 
 /* 新しい版の知らせ */

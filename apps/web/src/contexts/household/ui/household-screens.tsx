@@ -8,8 +8,10 @@ import { HouseholdScreen, MissingScreen, PersonalScreen } from './household.tsx'
 import { InviteMadeScreen, InviteScreen } from './invite.tsx';
 import { JoinScreen } from './join.tsx';
 import { BLOCKED, READ_ONLY } from './messages.ts';
-import { invitePath, vaultPath, vaultRouteOf } from './navigation.ts';
+import { invitePath, rotatePath, vaultPath, vaultRouteOf } from './navigation.ts';
+import { MemberScreen, NamesScreen } from './people.tsx';
 import { ReviewScreen } from './review.tsx';
+import { RotateScreen } from './rotate.tsx';
 import { SendingScreen } from './sending.tsx';
 import './household.css';
 
@@ -51,6 +53,8 @@ export function HouseholdScreens({
   goTo,
   onSubmit,
   contents,
+  unsentOf,
+  toUnsent,
 }: {
   households: Households;
   state: HouseholdState;
@@ -66,13 +70,18 @@ export function HouseholdScreens({
   onSubmit: (change: HouseholdChange) => void;
   /** 保管庫に入っているもの */
   contents: (vaultId: string) => ReactNode;
+  /** その保管庫の、まだ送っていない変更の数 */
+  unsentOf: (vaultId: string) => number;
+  toUnsent: ReactNode;
 }) {
   const { list, sending, invite, review, done } = state;
   // できたら、その保管庫の画面へ。申し込んだだけの保管庫は、まだ見えないので、その場で伝える
-  const reached = done && done.kind !== 'join' ? done.household : null;
+  const reached = done && done.kind !== 'join' && done.kind !== 'disband' ? done.household : null;
+  const isDisbanded = done?.kind === 'disband';
   useEffect(() => {
     if (reached !== null) goTo(vaultPath(reached), { replace: true });
-  }, [reached, goTo]);
+    else if (isDisbanded) goTo(SETTINGS_PATH, { replace: true });
+  }, [reached, isDisbanded, goTo]);
   const backTo = (to: string) => () => {
     households.dismiss();
     goTo(to, { replace: true });
@@ -84,7 +93,7 @@ export function HouseholdScreens({
   };
   if (sending) {
     const { kind, household } = sending;
-    const isInside = kind === 'invite' || kind === 'approve';
+    const isInside = kind !== 'create' && kind !== 'join';
     return (
       <SendingScreen
         key={sending.step}
@@ -127,12 +136,52 @@ export function HouseholdScreens({
       <InviteScreen {...common} household={household} onBack={backTo(vaultPath(household.id))} />
     );
   }
+  const isManager = household.role === 'manager';
+  const inside = {
+    ...{ ...common, household },
+    onBack: backTo(vaultPath(household.id)),
+  };
+  if (reached === null && route) {
+    if (route.screen === 'key' && isManager && ['open', 'check'].includes(household.keys)) {
+      return <RotateScreen {...inside} key={household.id} />;
+    }
+    if (route.screen === 'names' && household.keys === 'open') {
+      return <NamesScreen {...inside} key={household.id} />;
+    }
+    const member =
+      route.screen === 'person' && isManager && household.keys === 'open'
+        ? household.members.find(
+            ({ accountId, isSelf }) => accountId === route.accountId && !isSelf,
+          )
+        : undefined;
+    if (member) {
+      return (
+        <MemberScreen
+          {...inside}
+          key={member.accountId}
+          member={member}
+          onRemove={() => {
+            households.dismiss();
+            households.prepare({ choices: { [member.accountId]: 'remove' } });
+            goTo(rotatePath(household.id));
+          }}
+        />
+      );
+    }
+  }
   return (
     <HouseholdScreen
       {...common}
       key={household.id}
       household={household}
       canInvite={canInvite}
+      unsent={unsentOf(household.id)}
+      toUnsent={toUnsent}
+      onOpen={(to) => {
+        households.dismiss();
+        households.prepare({ choices: {} });
+        goTo(to);
+      }}
       onInvite={() => {
         households.dismiss();
         goTo(invitePath(household.id));

@@ -249,10 +249,14 @@ describe('確かめた後に割り込まれる', () => {
     const vault = crypto.randomUUID();
     await env.DB.batch([
       vaultRow(vault, 'household'),
-      run("INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0)", vault, owner.accountId),
+      run(
+        "INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL)",
+        vault,
+        owner.accountId,
+      ),
       ...[owner, guest].map(({ accountId }) =>
         run(
-          "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, NULL, 'edit')",
+          "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, NULL, 'edit', NULL)",
           vault,
           accountId,
         ),
@@ -572,7 +576,7 @@ describe('送る相手と要るかを、素朴な答えと比べる', () => {
       const [members, writes] = [new Set<string>(), new Set<string>()];
       statements.push(
         vaultRow(id, 'household'),
-        run("INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0)", id, manager),
+        run("INSERT INTO households VALUES (?, ?, 1, 'n', 1, 1, 0, 0, 0, 0, NULL)", id, manager),
       );
       for (const { id: accountId } of accounts) {
         if (rand.chance(0.5)) continue;
@@ -580,7 +584,7 @@ describe('送る相手と要るかを、素朴な答えと比べる', () => {
         const role = pick(['view', 'edit'] as const);
         statements.push(
           run(
-            "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, ?, ?)",
+            "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, ?, ?, NULL)",
             id,
             accountId,
             ended ? 1 : null,

@@ -1,23 +1,47 @@
 import type { HouseholdDependencies } from '../../contexts/household/application/ports.ts';
+import type { DepartureAccess } from '../../contexts/household/infrastructure/conditions.ts';
 import { householdStore } from '../../contexts/household/infrastructure/household-store.ts';
 import { inviteStore } from '../../contexts/household/infrastructure/invite-store.ts';
+import { memberStore } from '../../contexts/household/infrastructure/member-store.ts';
+import { tokensOf } from '../../contexts/agent/infrastructure/token-store.ts';
 import {
   accountAttached,
   authKeyMatches,
+  detachedByOf,
   sessionConditions,
 } from '../../contexts/identity/infrastructure/account-conditions.ts';
 import { addKeyPair, keyPairUsable } from '../../contexts/identity/infrastructure/key-pairs.ts';
 import { latestChange, productsIn } from '../../contexts/library/infrastructure/conditions.ts';
 import {
+  hasLiveProducts,
+  moveOwnership,
+  releaseRecords,
+} from '../../contexts/library/infrastructure/ownership.ts';
+import {
   addHouseholdVault,
   addMemberWrap,
+  deleteHouseholdVaults,
   keyVersionOf,
   keyWrapOf,
+  previousKeysOf,
   putSharedWrap,
+  removeHouseholdWraps,
   removeMemberWrap,
+  rotateKey,
   vaultExists,
 } from '../../contexts/vault/infrastructure/vault-store.ts';
 import { readHouseholdSettings } from '../settings.ts';
+
+/** 人が出るときに書く文。アカウントの片付け (cleanup.ts) も使う */
+export const DEPARTURE_ACCESS: DepartureAccess = {
+  rotateKey,
+  removeHouseholdWraps,
+  tokensOf,
+  moveOwnership,
+  releaseRecords,
+  deleteHouseholdVaults,
+  hasLiveProducts,
+};
 
 /** household のポートに実装をつなぐ。identity と vault の表に書く文は、それぞれが組み立てる */
 export function householdDependencies(env: Env, now: () => number): HouseholdDependencies {
@@ -37,9 +61,13 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     removeMemberWrap,
     latestChange,
     productsIn,
+    previousKeysOf,
+    detachedByOf,
+    ...DEPARTURE_ACCESS,
   };
   return {
     households: householdStore(env.DB, access, { weightPerDay }),
+    members: memberStore(env.DB, access, { weightPerDay }),
     invites: inviteStore(env.DB, access, { weightPerDay }),
     enabled,
     now,

@@ -44,6 +44,8 @@ type ProductKey = [...VaultKey, productId: string];
 interface VaultRow extends Partial<Preferences> {
   readonly format: typeof FORMAT;
   readonly position: Position | null;
+  /** 前の鍵の記録を、その日に書き直した数 */
+  readonly renewals?: { readonly day: number; readonly count: number };
 }
 
 interface ProductRow {
@@ -176,6 +178,32 @@ export function libraryStore(): LibraryStore {
           outbox.delete(key);
           for (const { id } of pending.files) deleteFile(stores, [key[0], key[1], id]);
         }
+      }),
+
+    forgetVault: ({ accountId, vaultId }) =>
+      transact('readwrite', async (stores) => {
+        const key: VaultKey = [accountId, vaultId];
+        if ((await done(stores.outbox.count(within(key)))) > 0) return false;
+        for (const file of (await done(stores.files.getAllKeys(within(key)))) as FileKey[]) {
+          deleteFile(stores, file);
+        }
+        stores.vaults.delete(key);
+        stores.products.delete(within(key));
+        stores.placed.delete(within(key));
+        return true;
+      }),
+
+    takeRenewal: ({ accountId, vaultId }, day, limit) =>
+      transact('readwrite', async ({ vaults }) => {
+        const key: VaultKey = [accountId, vaultId];
+        const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
+        const countOf = (found?: VaultRow) =>
+          found?.renewals?.day === day ? found.renewals.count : 0;
+        // 1 日に書ける数はみんなで分けるので、その人の保管庫のすべてを合わせて数える
+        const rows = (await done(vaults.getAll(within([accountId])))) as VaultRow[];
+        if (!row || rows.reduce((sum, each) => sum + countOf(each), 0) >= limit) return false;
+        vaults.put({ ...row, renewals: { day, count: countOf(row) + 1 } } satisfies VaultRow, key);
+        return true;
       }),
 
     keepChunk: ({ accountId, vaultId }, { id, openedAt, now }, index, chunk) =>
@@ -457,7 +485,7 @@ const ofAccount = (accountId: string): IDBKeyRange =>
   IDBKeyRange.bound([accountId], [accountId, []]);
 
 /** その保管庫の、すべての製品 */
-function within(key: VaultKey): IDBKeyRange {
+function within(key: readonly string[]): IDBKeyRange {
   // 配列は、どの文字列よりも後に並ぶ
   return IDBKeyRange.bound(key, [...key, []]);
 }

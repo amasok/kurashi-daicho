@@ -1,4 +1,10 @@
 export {
+  END_REASONS,
+  type EndReason,
+  HOUSEHOLD_EVENT_KINDS,
+  type HouseholdEventKind,
+} from './history.ts';
+export {
   HOUSEHOLD_EVENT_LIFETIME,
   HOUSEHOLD_INVITE_LIFETIME,
   MAX_HOUSEHOLD_INVITES,

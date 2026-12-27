@@ -6,7 +6,13 @@ import {
   type PrfOutput,
 } from '@torisetsu/crypto';
 import { type EmailAddress, parseEmailAddress } from '@torisetsu/domain/identity';
-import { type HouseholdKeys, mergeKeys, openableVaults, openVaults } from '../../vault/index.ts';
+import {
+  type HouseholdKeys,
+  mergeKeys,
+  openableVaults,
+  openVaults,
+  withoutEnded,
+} from '../../vault/index.ts';
 import { accountKeyOpener } from './account-key.ts';
 import { createAccountReset } from './account-reset.ts';
 import { createEmailChange } from './email-change.ts';
@@ -1093,6 +1099,22 @@ export function createIdentity(ports: IdentityPorts) {
       exclusive(async () => {
         if (opened?.accountId !== accountId) return;
         const households = await saveHouseholds(opened, keys);
+        if (!households || (opened as OpenedAccount | null)?.accountId !== accountId) return;
+        opened = { ...opened, households };
+        const { view } = state;
+        if (view.screen === 'open') update({ view: { ...view, account: opened } });
+      }),
+
+    /** もう入っていない保管庫の鍵を、端末から消す。送っていない変更をどうするかが、決まった後に呼ぶ */
+    dropHouseholds: (accountId: string, ids: readonly string[]): Promise<void> =>
+      exclusive(async () => {
+        if (opened?.accountId !== accountId) return;
+        const { deviceId, households: before = [] } = opened;
+        const households =
+          deviceId === null
+            ? withoutEnded(before, ids)
+            : await store.dropHouseholds(deviceId, ids).catch(() => null);
+        // 端末から消せなければ、次に開いたときに、また消す
         if (!households || (opened as OpenedAccount | null)?.accountId !== accountId) return;
         opened = { ...opened, households };
         const { view } = state;

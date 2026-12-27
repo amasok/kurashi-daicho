@@ -9,7 +9,7 @@ import { distinctNames, type Library, type LibraryState } from '../contexts/libr
 import { ExportScreen } from '../contexts/library/ui/export.tsx';
 import { vaultName } from '../contexts/library/ui/messages.ts';
 import type { Navigation } from '../contexts/library/ui/navigation.ts';
-import { openableVaults } from '../contexts/vault/index.ts';
+import { joinedVaults } from '../contexts/vault/index.ts';
 
 /** 復旧キーを入れてもらっている間の、答えの返し先 */
 type AskState = ((isConfirmed: boolean) => void) | null;
@@ -49,7 +49,7 @@ export function ExportPage({
     wasAsking.current = asking !== null;
   }, [asking]);
   const found = typeof list === 'object' ? list.households : [];
-  const ids = openableVaults(account.vaults, account.households).map(({ id }) => id);
+  const ids = joinedVaults(account.vaults, account.households).map(({ id }) => id);
   const names = ids.map((id, index) => {
     const name = index === 0 ? undefined : found.find((one) => one.id === id)?.name;
     return name == null ? vaultName({ isPersonal: index === 0 }) : oneLine(name);

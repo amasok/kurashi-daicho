@@ -1,9 +1,13 @@
 import {
   type ApproveRequest,
+  type ChangeRoleRequest,
   type CreateHouseholdRequest,
   type CreateSharedInviteRequest,
   keyPairResponseSchema,
+  type LeaveRequest,
   openSharedInviteResponseSchema,
+  type RemoveMembersRequest,
+  type RenameRequest,
   type RequestToJoinRequest,
   type RewrapSharedRequest,
   sharedEventsResponseSchema,
@@ -16,8 +20,11 @@ import {
   type HouseholdApi,
   HouseholdError,
   type HouseholdErrorCode,
+  type KeyedEvent,
+  type NewEvent,
   type StoredHousehold,
   type StoredKeyPair,
+  type StoredName,
   type Versioned,
 } from '../application/ports.ts';
 
@@ -40,6 +47,8 @@ const CODES: Partial<
   household_changed: 'household-changed',
   vault_key_changed: 'vault-key-changed',
   proof_rejected: 'rejected',
+  household_has_members: 'has-members',
+  household_not_empty: 'not-empty',
   invalid_request: 'rejected',
 };
 
@@ -51,7 +60,8 @@ interface Http {
   readonly get: (path: string) => Promise<unknown>;
   readonly post: (path: string, body: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string) => Promise<unknown>;
+  readonly patch: (path: string, body: object) => Promise<unknown>;
+  readonly delete: (path: string, body?: object) => Promise<unknown>;
 }
 
 interface Encoding {
@@ -72,6 +82,16 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     version,
     content: encode(content),
   });
+  const encodeEvent = ({ id, content }: NewEvent) => ({ id, content: encode(content) });
+  const encodeKeyed = (event: KeyedEvent) => ({
+    ...encodeEvent(event),
+    keyVersion: event.keyVersion,
+  });
+  const rename = (path: string, { keyVersion, version, content }: StoredName) =>
+    http.patch(path, {
+      keyVersion,
+      name: encodeVersioned({ version, content }),
+    } satisfies RenameRequest);
   const opened = <T extends { readonly content: string }>(sealed: T) => ({
     ...sealed,
     content: decode(sealed.content),
@@ -81,6 +101,8 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     name: opened(found.name),
     notes: opened(found.notes),
     keyWrap: found.keyWrap && { ...found.keyWrap, wrap: decode(found.keyWrap.wrap) },
+    previousKeys: found.previousKeys.map((held) => ({ ...held, key: decode(held.key) })),
+    left: found.left.map((member) => ({ ...member, name: opened(member.name) })),
     members: found.members.map((member) => ({ ...member, name: opened(member.name) })),
     invites: found.invites.map((invite) => ({
       ...invite,
@@ -93,7 +115,8 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     async list() {
       const { data } = sharedResponseSchema.safeParse(await http.get(SHARED));
       if (!data) throw householdError('unexpected_response');
-      return { enabled: data.enabled, households: data.households.map(toHousehold) };
+      const { enabled, households, ended } = data;
+      return { enabled, households: households.map(toHousehold), ended };
     },
     async events(vaultId, since) {
       const query = since === 0 ? '' : `?since=${String(since)}`;
@@ -169,8 +192,49 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
         keyWrap: encode(keyWrap),
         memberName: encodeVersioned(memberName),
         notes: encodeVersioned(notes),
-        event: { id: event.id, content: encode(event.content) },
+        event: encodeEvent(event),
       } satisfies ApproveRequest);
+    },
+    async remove(vaultId, removal, authKey) {
+      await http.post(`${SHARED}/${vaultId}/remove`, {
+        authKey: encode(authKey),
+        keyVersion: removal.keyVersion,
+        nextKeyVersion: removal.nextKeyVersion,
+        keyWrap: encode(removal.keyWrap),
+        previousKey: encode(removal.previousKey),
+        name: encodeVersioned(removal.name),
+        memberName: encodeVersioned(removal.memberName),
+        notes: encodeVersioned(removal.notes),
+        members: removal.members.map(({ accountId, keyWrap, memberName }) => ({
+          accountId,
+          keyWrap: encode(keyWrap),
+          memberName: encodeVersioned(memberName),
+        })),
+        removed: removal.removed.map(({ accountId, event }) => ({
+          accountId,
+          event: encodeEvent(event),
+        })),
+      } satisfies RemoveMembersRequest);
+    },
+    async leave(vaultId, event) {
+      await http.post(`${SHARED}/${vaultId}/leave`, {
+        event: event && encodeKeyed(event),
+      } satisfies LeaveRequest);
+    },
+    async changeRole(vaultId, member, event, authKey) {
+      const body = authKey
+        ? { role: 'edit' as const, event: encodeKeyed(event), authKey: encode(authKey) }
+        : { role: 'view' as const, event: encodeKeyed(event) };
+      await http.patch(`${SHARED}/${vaultId}/members/${member}`, body satisfies ChangeRoleRequest);
+    },
+    async rename(vaultId, name) {
+      await rename(`${SHARED}/${vaultId}`, name);
+    },
+    async renameSelf(vaultId, name) {
+      await rename(`${SHARED}/${vaultId}/members/me`, name);
+    },
+    async disband(vaultId, authKey) {
+      await http.delete(`${SHARED}/${vaultId}`, { authKey: encode(authKey) });
     },
   };
 }

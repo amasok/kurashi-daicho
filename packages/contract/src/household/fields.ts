@@ -14,7 +14,10 @@ export const encryptedNameSchema = sealed(MAX_HOUSEHOLD_NAME_LENGTH * 3);
 // JSON の中の名前は、1 文字が 6 バイト (\u0000 の形) になることがある
 export const inviteContentSchema = sealed(1024);
 export const requestContentSchema = sealed(512);
-/** 参加の知らせの中身。JSON で `{ "format": 1, "name": 参加した人の名前 }` */
+/**
+ * 知らせの中身。JSON で `{ "format": 1, "name": 参加した・抜けた・外した・権限を変えた人の名前 }`。
+ * 権限を変えたときは、変えた後の `role` も入れる
+ */
 export const eventContentSchema = sealed(512);
 /** 控え。メンバー 7 人と、譲られたときの、前のオーナーの分 */
 export const notesSchema = sealed(4096);

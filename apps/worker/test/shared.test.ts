@@ -46,9 +46,13 @@ async function joinMany(person: Person, vaults: number, owner: string | null = n
   await env.DB.batch(
     Array.from({ length: vaults }, () => crypto.randomUUID()).flatMap((id) => [
       env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
-      env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0)').bind(id, owner, NAME),
+      env.DB.prepare('INSERT INTO households VALUES (?, ?, 1, ?, 1, 1, 0, 0, 0, 0, NULL)').bind(
+        id,
+        owner,
+        NAME,
+      ),
       env.DB.prepare(
-        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 9e15, NULL, 'edit')",
+        "INSERT INTO household_members VALUES (?1, ?2, ?3, 1, 1, ?3, 1, 1, 9e15, NULL, 'edit', NULL)",
       ).bind(id, person.id, NAME),
     ]),
   );
@@ -134,7 +138,7 @@ describe('いくつもの保管庫', () => {
     await end(guest, owner.vault);
     const { households, ended } = await guest.list();
     expect(households.map(({ id }) => id)).toEqual([other.vault]);
-    expect(ended).toEqual([{ id: owner.vault, endedAt: 7 }]);
+    expect(ended).toEqual([{ id: owner.vault, endedAt: 7, reason: null }]);
     const [gone, kept] = [owner, other].map(({ vault }) => new Library(guest.browser, vault));
     expect((await gone?.put(crypto.randomUUID(), 0))?.status).toBe(404);
     await kept?.add();

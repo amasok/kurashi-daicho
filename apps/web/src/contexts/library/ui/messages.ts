@@ -53,6 +53,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   closed: 'いまは使えません。',
   unauthenticated: 'ログインが切れました。もう一度ログインしてください。',
   'read-only': 'このアカウントは、見ることだけができます。',
+  'view-only': 'この保管庫では「見るだけ」になりました。直したいときは、オーナーに頼んでください。',
   'version-conflict': 'ほかの端末で変わっていました。もう一度押してください。',
   'generation-changed': 'サーバーのデータが入れ替わりました。もう一度押してください。',
   'vault-key-changed': 'うまくいきませんでした。少し待って、もう一度押してください。',
@@ -125,9 +126,21 @@ export function daysLeftText(days: number): string {
     : `あと ${String(Math.floor(days / 365))} 年`;
 }
 
-/** 段 7 で、知らせを届けるまでの文 */
-export const NOTICE_NOT_YET =
-  'お知らせを届けるしくみは、準備中です。選んだ日は、先に覚えておきます。';
+/**
+ * 知らせを届けられるか。app/ が渡す
+ * - `unavailable`: 機能が切
+ * - `unknown`: まだ聞けていない
+ * - `off`: この端末には入れていない
+ */
+export type Delivers = 'unavailable' | 'unknown' | 'off' | 'on';
+
+/** 知らせる日を選ぶところに出す文 */
+export const NOTICE_TEXTS: Record<Delivers, string> = {
+  unavailable: 'いまは、お知らせを届けられません。選んだ日は、覚えておきます。',
+  unknown: '期限の近いものがあることだけを、朝に知らせます。名前は出ません。',
+  off: '期限の近いものがあることだけを、朝に知らせます。この端末には、まだ届きません。設定の「お知らせ」で入れられます。',
+  on: '期限の近いものがあることだけを、朝に知らせます。名前は出ません。',
+};
 
 export const noticeDayText = (days: number): string =>
   days === 365 ? '1 年前' : days === 1 ? '前日' : days === 0 ? '当日' : `${String(days)} 日前`;
@@ -390,6 +403,8 @@ const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
   'too-many-files': `まとめた結果、写真と PDF が ${String(MAX_FILES)} を超えました。書類を消すと、送れるようになります。`,
   'file-storage-full':
     '書類を置ける量に達したので、送れませんでした。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空きます。',
+  'view-only':
+    'この保管庫では「見るだけ」になったので、送れませんでした。自分だけの保管庫に入れるか、捨てるかを選んでください。オーナーが「編集できる」に戻したら、もう一度送れます。',
   'file-lost': '送る前の書類が、この端末から消えていました。消えた分を外すと、残りを送れます。',
   rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
 };

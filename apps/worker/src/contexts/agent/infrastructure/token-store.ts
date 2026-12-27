@@ -176,6 +176,10 @@ export function deleteEndedTokens(
   };
 }
 
+/** ほかのコンテキストの文に入れる、アカウントのトークンの ID を選ぶ問い合わせ。止めたものも入る */
+export const tokensOf = (accountIds: SQL): SQL =>
+  sql`SELECT held.id FROM agent_tokens AS held WHERE held.account_id IN (${accountIds})`;
+
 const usable = (accountId: string, now: number) =>
   and(
     eq(agentTokens.accountId, accountId),

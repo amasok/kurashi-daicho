@@ -1,4 +1,4 @@
-import { advance, receive, type Received } from './held.ts';
+import { advance, hasOlderKey, newestKeyOf, receive, type Received } from './held.ts';
 import { reconcile } from './outbox.ts';
 import {
   type HeldProduct,
@@ -90,6 +90,7 @@ async function replaceAll(
     const before = shelved.position?.generation ?? replaced;
     // 待つ間に、別のタブが受け取り直していた
     if (before !== replaced) return null;
+    refuseOlderKeys(shelf.vault, shelved.products, received);
     const put = await takeAll(shelf.vault, shelved.products, generation, received);
     const missing = [...shelved.products.values()].filter(({ id }) => !ids.has(id));
     const remove: string[] = [];
@@ -161,6 +162,21 @@ async function takeAll(
     if (after !== before) put.push(after);
   }
   return put;
+}
+
+/**
+ * サーバーを前の時点に戻すと、前の鍵の記録が戻る。受け取るのは、見たことのあるどれよりも新しい版の鍵が
+ * 届いた後だけにする。世代はサーバーが返すただの数で、偽れるため
+ */
+function refuseOlderKeys(
+  vault: RecordVault,
+  products: ReadonlyMap<string, Shown>,
+  received: readonly OpenedVersion[],
+): void {
+  const isOlder = received.some(({ state }) => hasOlderKey(products.get(state.id), state));
+  if (!isOlder) return;
+  const newest = Math.max(...[...products.values()].map(newestKeyOf));
+  if (vault.keyVersion <= newest) throw new LibraryError('vault-key-changed');
 }
 
 /** 受け取った 1 つの版を、いまあるものに重ねる */

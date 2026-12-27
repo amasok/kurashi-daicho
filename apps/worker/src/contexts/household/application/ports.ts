@@ -1,4 +1,4 @@
-import type { MemberRole } from '@torisetsu/domain/household';
+import type { EndReason, HouseholdEventKind, MemberRole } from '@torisetsu/domain/household';
 import type { OpenSession } from '../../identity/index.ts';
 
 /** 書く操作に付ける、本人の証し。合うかどうかは、書く文の条件で確かめる */
@@ -56,7 +56,7 @@ export interface Approval {
   readonly keyWrap: string;
   readonly memberName: Versioned;
   readonly notes: Versioned;
-  readonly event: { readonly id: string; readonly content: string };
+  readonly event: NewEvent;
 }
 
 export interface Rewrap {
@@ -65,6 +65,40 @@ export interface Rewrap {
   /** 書き直した控えと、それに書いた、いちばん新しいオーナーの代 */
   readonly notes: Versioned & { readonly term: number };
 }
+
+/** 暗号化した知らせ */
+export interface NewEvent {
+  readonly id: string;
+  readonly content: string;
+}
+
+/** 人を外し、鍵を入れ替える */
+export interface Removal {
+  readonly keyVersion: number;
+  readonly nextKeyVersion: number;
+  readonly keyWrap: string;
+  readonly previousKey: string;
+  readonly name: Versioned;
+  readonly memberName: Versioned;
+  readonly notes: Versioned;
+  /** 残る人のすべて。オーナーは入れない */
+  readonly members: readonly {
+    readonly accountId: string;
+    readonly keyWrap: string;
+    readonly memberName: Versioned;
+  }[];
+  readonly removed: readonly { readonly accountId: string; readonly event: NewEvent }[];
+}
+
+export interface Rename {
+  readonly keyVersion: number;
+  readonly name: Versioned;
+}
+
+/** `authKey` は、上げるときだけ要る */
+export type RoleChange = { readonly event: NewEvent & { readonly keyVersion: number } } & (
+  { readonly role: 'view' } | { readonly role: 'edit'; readonly authKeyHash: string }
+);
 
 export type Refusal =
   | 'unauthenticated'
@@ -88,6 +122,10 @@ export type Refusal =
   | 'too-many-invites'
   | 'household-full'
   | 'household-changed'
+  /** ほかの人が残っている */
+  | 'household-has-members'
+  /** 中身が残っている */
+  | 'household-not-empty'
   | 'daily-limit';
 
 /** 同じ内容の送り直しで、もう書けていれば、何も書かずに `done` を返す */
@@ -122,11 +160,27 @@ export interface Household {
   /** いまの版の鍵の、自分の包み */
   readonly keyWrap: { readonly kind: 'shared' | 'member'; readonly wrap: string } | null;
   readonly notes: Versioned & { readonly term: number };
+  readonly previousKeys: readonly PreviousKey[];
+  /** 抜けた人がいて、鍵を入れ替えていない */
+  readonly needsNewKey: boolean;
+  /** D1 を前の時点に戻した後、オーナーが人を確かめ直していない */
+  readonly needsCheck: boolean;
+  readonly versionFloor: number;
+  /** 鍵を入れ替えるまでの間の、抜けた人。オーナーにだけ返す */
+  readonly left: readonly Pick<Member, 'accountId' | 'name'>[];
+  readonly managerDetachedBy: 'reset' | 'withdrawal' | null;
   readonly members: readonly Member[];
   /** いちばん新しい変更の番号 */
   readonly latestChange: number;
   readonly products: number;
   readonly invites: readonly LiveInvite[];
+}
+
+/** `keyVersion` の鍵で暗号化した、`previousVersion` の鍵 */
+export interface PreviousKey {
+  readonly keyVersion: number;
+  readonly previousVersion: number;
+  readonly key: string;
 }
 
 export interface Member {
@@ -152,7 +206,7 @@ export interface LiveInvite {
 
 export interface HouseholdEvent {
   readonly id: string;
-  readonly kind: 'joined';
+  readonly kind: HouseholdEventKind;
   readonly accountId: string;
   readonly createdAt: number;
   readonly keyVersion: number;
@@ -163,7 +217,11 @@ export interface Households {
   /** 参加した順 */
   readonly households: readonly Household[];
   /** 前に入っていて、もう入っていないもの。新しいものから */
-  readonly ended: readonly { readonly id: string; readonly endedAt: number }[];
+  readonly ended: readonly {
+    readonly id: string;
+    readonly endedAt: number;
+    readonly reason: EndReason | null;
+  }[];
 }
 
 interface Refused {
@@ -203,8 +261,37 @@ export interface InviteStore {
   approve(vaultId: string, approval: Approval, proven: Proven): Promise<Outcome>;
 }
 
+export interface MemberStore {
+  /** 人を外し、鍵を入れ替える。抜けた人がいたときと、確かめ直すときは、外す人がいなくてもよい */
+  remove(vaultId: string, removal: Removal, proven: Proven): Promise<Outcome>;
+  /**
+   * 最後の 1 人が抜けると、保管庫も消える
+   * @param event いまの鍵を開けない人は、知らせを作れないので null
+   */
+  leave(
+    session: OpenSession,
+    vaultId: string,
+    event: (NewEvent & { readonly keyVersion: number }) | null,
+    now: number,
+  ): Promise<Outcome>;
+  changeRole(
+    session: OpenSession,
+    vaultId: string,
+    memberId: string,
+    change: RoleChange,
+    now: number,
+  ): Promise<Outcome>;
+  /** 保管庫の名前を変える */
+  rename(session: OpenSession, vaultId: string, rename: Rename, now: number): Promise<Outcome>;
+  /** 自分の名札を変える */
+  renameSelf(session: OpenSession, vaultId: string, rename: Rename, now: number): Promise<Outcome>;
+  /** オーナーだけになった、空の保管庫をなくす */
+  disband(vaultId: string, proven: Proven): Promise<Outcome>;
+}
+
 export interface HouseholdDependencies {
   readonly households: HouseholdStore;
+  readonly members: MemberStore;
   readonly invites: InviteStore;
   /** 新しく作る・招く・参加することができるか */
   readonly enabled: boolean;

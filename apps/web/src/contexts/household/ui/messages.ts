@@ -7,7 +7,13 @@ import {
 } from '@torisetsu/domain/household';
 import type { Connection } from '../../identity/index.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
-import type { Household, HouseholdState, KeyState } from '../application/state.ts';
+import type {
+  Departure,
+  Household,
+  HouseholdState,
+  KeyState,
+  Notice,
+} from '../application/state.ts';
 
 /** 失敗の文。招待の秘密や名前は入れない */
 export const PROBLEMS: Record<HouseholdErrorCode, string> = {
@@ -35,6 +41,12 @@ export const PROBLEMS: Record<HouseholdErrorCode, string> = {
   'key-missing': 'この保管庫の新しい鍵が、まだ届いていません。オーナーに伝えてください。',
   'key-went-back':
     '前に見たものより古い鍵が届いたので、使いませんでした。オーナーに伝えてください。',
+  'member-unverified': '新しい鍵を渡せない人がいます。一緒に外してください。',
+  'has-members': 'ほかの人がいるので、なくせません。先に、全員を外してください。',
+  'not-empty':
+    'まだ中身が残っているので、なくせません。先に、入っているものをすべて消してください。',
+  unsettled:
+    '前にこの保管庫から外れたときの、送っていない変更が残っています。先に、設定の「まだ送っていない変更」で、どうするかを決めてください。',
   'not-an-invite': '招待のリンクではありません。リンクをすべてコピーして、貼ってください。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
 };
@@ -53,10 +65,10 @@ export const JOIN_PROBLEMS: Record<HouseholdErrorCode, string> = {
 export const BLOCKED: Record<Connection, string | null> = {
   online: null,
   checking: 'つながりを確かめています。',
-  offline: 'オフラインなので、招くことも、参加することもできません。電波のある所で開いてください。',
-  trouble: 'いまはサーバーにつながらないので、招くことも、参加することもできません。',
+  offline: 'オフラインなので、保管庫のことは変えられません。電波のある所で開いてください。',
+  trouble: 'いまはサーバーにつながらないので、保管庫のことは変えられません。',
   'signed-out':
-    'ログインが切れているので、招くことも、参加することもできません。もう一度ログインしてください。',
+    'ログインが切れているので、保管庫のことは変えられません。もう一度ログインしてください。',
 };
 
 export const READ_ONLY = 'このアカウントは見ることだけができるので、保管庫のことは変えられません。';
@@ -70,7 +82,12 @@ export const KEY_NOTES: Record<Exclude<KeyState, 'open'>, string> = {
     '鍵を確かめられません。届いた鍵が、オーナーからのものではないかもしれないので、使いません。オーナーに伝えてください。',
   'owner-changed':
     'サーバーの言うオーナーが、前に確かめた人と違うので、新しい鍵を使いません。保管庫の人に、会うか電話で確かめてください。',
-  'went-back': '前に見たものより古い鍵が届いたので、使いません。オーナーに伝えてください。',
+  'went-back':
+    '前に見たものより古い鍵が届いたので、使いません。新しい鍵が届くまで、直したものは、この端末に貯めておきます。オーナーに伝えてください。',
+  check:
+    'サーバーのデータを前の時点に戻しました。だれが見てよいかを、確かめ直してください。済むまで、ほかの人はこの保管庫を開けません。',
+  checking:
+    'オーナーの確かめを待っています。サーバーのデータを前の時点に戻したためです。この端末にあるものは見られます。直したものは、確かめが済んだら送ります。',
 };
 
 export const ROLE_NAMES: Record<HouseholdRole, string> = {
@@ -89,17 +106,81 @@ export const vaultTitle = ({ name }: Pick<Household, 'name'>): string =>
   name === null ? '共有の保管庫' : name.endsWith('保管庫') ? name : `${name}の保管庫`;
 
 /** 設定の一覧で、名前の下に出す文 */
-export function vaultText({ keys, role, members, invites }: Household): string {
+export function vaultText({ keys, role, members, invites, needsNewKey }: Household): string {
   if (keys === 'locked') return '鍵を開くと、中のものが見えます';
   if (keys === 'missing') return '新しい鍵を待っています';
+  if (keys === 'check') return '人を確かめ直してください';
+  if (keys === 'checking') return 'オーナーの確かめを待っています';
   if (keys !== 'open') return '鍵を確かめられません';
   if (invites.some(({ requestedAt }) => requestedAt !== null)) return '参加の申し込みがあります';
   if (role === 'manager') {
+    if (needsNewKey) return '鍵を入れ替えてください';
     const others = members.length - 1;
     return others === 0 ? 'オーナー：あなた' : `オーナー：あなた・ほか ${String(others)} 人`;
   }
   const owner = members.find((member) => member.role === 'manager');
   return `${owner ? `オーナー：${owner.name ?? UNKNOWN_NAME}` : 'オーナーはいません'}・${ROLE_NAMES[role]}`;
+}
+
+/** 「あおいさんとはるかさん」 */
+export const namesText = (names: readonly (string | null)[]): string =>
+  names.map((name) => (name === null ? UNKNOWN_NAME : `${name}さん`)).join('と');
+
+export function noticeText({ kind, name, isSelf, role }: Notice): string {
+  const who = isSelf ? 'あなた' : namesText([name]);
+  switch (kind) {
+    case 'joined':
+      return `${who}が参加しました`;
+    case 'left':
+      return `${who}が抜けました`;
+    case 'removed':
+      return `オーナーが、${who}を外しました`;
+    case 'role-changed':
+      return role === null
+        ? `${who}のできることが変わりました`
+        : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
+  }
+}
+
+/** もう入っていない保管庫について、いちばん先に伝えること */
+export function departedText({ name, reason }: Departure): string {
+  const title = vaultTitle({ name });
+  switch (reason) {
+    case 'left':
+      return `${title}から抜けました。中のものは、この端末からも消しました。`;
+    case 'disbanded':
+    case 'account-deleted':
+      return `${title}はなくなりました。中のものは、この端末からも消しました。`;
+    default:
+      return `${title}から外れました。中のものは、この端末からも消しました。`;
+  }
+}
+
+/** オーナーがいないか、いなくなりそうなときの文。いつもどおりなら null */
+export function ownerText({
+  members,
+  managerDetachedBy,
+  role,
+}: Pick<Household, 'members' | 'managerDetachedBy' | 'role'>): string | null {
+  const limits =
+    '見る・足す・直す・消すは、いまのできることのまま続けられます。招く・外す・できることを変える・エージェントに使わせることは、できません。';
+  if (!members.some((member) => member.role === 'manager')) {
+    return `この保管庫には、オーナーがいません。${limits}`;
+  }
+  if (managerDetachedBy === null || role === 'manager') return null;
+  const why =
+    managerDetachedBy === 'reset'
+      ? 'オーナーのアカウントが作り直されました。'
+      : 'オーナーが退会の手続きをしました。';
+  return `${why}30 日たつと、オーナーのいない保管庫になります。${limits}`;
+}
+
+/** 「見るだけ」の人に出す文 */
+export function viewOnlyText({ members }: Pick<Household, 'members'>): string {
+  const owner = members.find((member) => member.role === 'manager');
+  return `この保管庫は「見るだけ」です。${
+    owner ? `直したいときは、オーナーの${namesText([owner.name])}に頼んでください。` : ''
+  }`;
 }
 
 /** ほかの保管庫で見せている、自分の名前。はじめの値に使う */

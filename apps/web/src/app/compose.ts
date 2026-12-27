@@ -24,7 +24,13 @@ import { libraryStore } from '../contexts/library/infrastructure/library-store.t
 import { createPhotos } from '../contexts/library/infrastructure/photos.ts';
 import { libraryTabs } from '../contexts/library/infrastructure/tabs.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
+import { createReminder, type Reminder } from '../contexts/reminder/index.ts';
+import { browserPush } from '../contexts/reminder/infrastructure/push.ts';
+import { reminderApi, reminderError } from '../contexts/reminder/infrastructure/reminder-api.ts';
+import { reminderMemory } from '../contexts/reminder/infrastructure/reminder-memory.ts';
+import { reminderTabs } from '../contexts/reminder/infrastructure/tabs.ts';
 import { followIdentity } from './follow-identity.ts';
+import { followReminder } from './follow-reminder.ts';
 import { countPdfPages, PdfError } from './pdf/pdf-room.ts';
 
 const WAKE_INTERVAL = 60_000;
@@ -44,6 +50,7 @@ export function startApp(): {
   library: Library;
   agents: Agents;
   households: Households;
+  reminder: Reminder;
 } {
   const http = httpClient();
   const store = libraryStore();
@@ -87,10 +94,23 @@ export function startApp(): {
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
     keepStorage,
+    vaultsEnded: (accountId, ids) => void identity.dropHouseholds(accountId, ids),
+    accessChanged: () => void households.refresh(),
+    sessionLost: () => void identity.sessionLost(),
+    now: Date.now,
+  });
+  const reminder = createReminder({
+    api: reminderApi(httpClient(reminderError)),
+    push: browserPush({ encode: toBase64Url, decode: fromBase64Url }),
+    memory: reminderMemory(),
+    ...reminderTabs(),
+    settled: library.settled,
+    remembered: () => identity.withRemembered((accountIds) => Promise.resolve(accountIds)),
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
   followIdentity(identity, library, agents, households);
+  followReminder(identity, library, reminder);
 
   let wokenAt = Date.now();
   const wake = () => {
@@ -106,6 +126,7 @@ export function startApp(): {
     // 行き来するたびに API を呼ばない
     const due = Date.now() - wokenAt >= WAKE_INTERVAL;
     if (document.visibilityState !== 'visible') return;
+    reminder.recheck();
     use();
     if (due) wake();
   });
@@ -115,5 +136,5 @@ export function startApp(): {
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
   void identity.start().then(use);
-  return { identity, library, agents, households };
+  return { identity, library, agents, households, reminder };
 }

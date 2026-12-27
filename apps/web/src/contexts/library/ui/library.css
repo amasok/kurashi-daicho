@@ -481,3 +481,20 @@
     font-size: 14px;
   }
 }
+
+/* もう入っていない保管庫に残った変更 */
+.leftovers {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.leftovers li {
+  padding: 16px;
+  overflow-wrap: anywhere;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}

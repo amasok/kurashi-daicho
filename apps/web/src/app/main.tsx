@@ -22,7 +22,7 @@ const amounts = watchHiddenAmounts();
 const updates =
   'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker(invite !== null) : null;
 
-const { identity, library, agents, households } = startApp();
+const { identity, library, agents, households, reminder } = startApp();
 if (invite !== null) households.receiveFromUrl(invite);
 
 createRoot(root).render(
@@ -32,6 +32,7 @@ createRoot(root).render(
       library={library}
       agents={agents}
       households={households}
+      reminder={reminder}
       updates={updates}
       install={install}
       amounts={amounts}

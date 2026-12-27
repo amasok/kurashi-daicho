@@ -6,7 +6,8 @@ import type { Identity } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
 import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
-import { isForm } from '../contexts/library/ui/navigation.ts';
+import { DEADLINES_PATH, isForm } from '../contexts/library/ui/navigation.ts';
+import type { Reminder } from '../contexts/reminder/index.ts';
 import { Cover } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
@@ -26,6 +27,7 @@ export function App({
   library,
   agents,
   households,
+  reminder,
   updates,
   install,
   amounts,
@@ -34,6 +36,7 @@ export function App({
   library: Library;
   agents: Agents;
   households: Households;
+  reminder: Reminder;
   updates: Updates | null;
   install: Install;
   amounts: HiddenAmounts;
@@ -61,6 +64,7 @@ export function App({
     householdState.review !== null ||
     (view.screen === 'open' && (isForm(path) || (!products.kept && products.unsent > 0)));
   useLeaveWarning(making || (view.screen === 'open' && !products.kept && products.unsent > 0));
+  useOpenDeadlines(view.screen === 'open' && !entering);
   useEffect(() => {
     // 次にログインしたときは、一覧から始める
     if (view.screen === 'entry') goTo('/', { replace: true });
@@ -75,6 +79,7 @@ export function App({
           library={library}
           agents={agents}
           households={households}
+          reminder={reminder}
           view={view}
           state={state}
           install={install}
@@ -122,4 +127,20 @@ export function App({
       </div>
     </HiddenAmountsProvider>
   );
+}
+
+/** 通知を押して戻ってきたら、期限の画面に移る。入力の途中なら、そのままにする */
+function useOpenDeadlines(movable: boolean): void {
+  useEffect(() => {
+    if (!movable || !('serviceWorker' in navigator)) return;
+    const { serviceWorker } = navigator;
+    const open = ({ data }: MessageEvent) => {
+      // 送ってくるのは、push.js だけ
+      if (data === 'open-deadlines') goTo(DEADLINES_PATH);
+    };
+    serviceWorker.addEventListener('message', open);
+    return () => {
+      serviceWorker.removeEventListener('message', open);
+    };
+  }, [movable]);
 }

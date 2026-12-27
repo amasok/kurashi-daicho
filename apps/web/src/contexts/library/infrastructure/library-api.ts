@@ -36,6 +36,7 @@ const CODES: Partial<
   not_found: 'closed',
   unauthenticated: 'unauthenticated',
   forbidden: 'read-only',
+  view_only: 'view-only',
   version_conflict: 'version-conflict',
   generation_changed: 'generation-changed',
   product_limit_reached: 'too-many-products',

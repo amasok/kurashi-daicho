@@ -36,6 +36,7 @@ export function Settings({
   available,
   sendable,
   amounts,
+  reminders,
   installGuide,
 }: {
   identity: Identity;
@@ -50,6 +51,8 @@ export function Settings({
   /** 変更を、いま送れる */
   sendable: boolean;
   amounts: HiddenAmounts;
+  /** 「お知らせ」 */
+  reminders: ReactNode;
   installGuide: ReactNode;
 }) {
   const { connection, account } = view;
@@ -171,6 +174,7 @@ export function Settings({
           </div>
         </li>
       </ul>
+      {reminders}
       {installGuide}
       <SignOut
         identity={identity}

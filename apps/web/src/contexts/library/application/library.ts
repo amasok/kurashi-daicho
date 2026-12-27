@@ -8,6 +8,7 @@ import {
   filesInUse,
   kindOf,
   markChecked,
+  type NewerProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -38,6 +39,7 @@ import {
 } from './files.ts';
 import { fetchWaiting, type FetchTry, hasWaiting } from './fetching.ts';
 import { heldMark, written } from './held.ts';
+import { dropLeftover, keepUnsentOnly, leftoversOf, moveOut } from './leaving.ts';
 import { manualKind } from './manuals.ts';
 import { type CheckedPdf, checkPdf } from './pdf.ts';
 import { fillPlaced } from './placing.ts';
@@ -66,6 +68,7 @@ import {
 } from './ports.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
+import { DAILY_RENEWALS, hasOldRecords, renewRecords } from './renewal.ts';
 import { sendPending, type Sent } from './sender.ts';
 import {
   type Change,
@@ -86,6 +89,7 @@ import {
   isDeleted,
   type LibraryState,
   type ProductEntry,
+  type VaultAccess,
   type WriteProblem,
 } from './state.ts';
 
@@ -97,8 +101,9 @@ const PLACE_DELAY = 60_000;
 const MANUAL_DELAYS = [60_000, 5 * 60_000, 60 * 60_000] as const;
 /** 1 日の上限に達したときの間隔 */
 const DAILY_LIMIT_DELAY = 60 * 60_000;
+const DAY = 24 * 60 * 60_000;
 /** 作りかけのファイルを、まだ使うかもしれないとみなす長さ */
-const DRAFT_LIFETIME = 24 * 60 * 60_000;
+const DRAFT_LIFETIME = DAY;
 /** 待てば送れるもの。ほかは、ログインや、次に受け取ったときに送る */
 const RETRIED: readonly LibraryErrorCode[] = [
   'unreachable',
@@ -115,6 +120,9 @@ const LONG_WAITS: readonly LibraryErrorCode[] = [
   'file-daily-limit',
   'uploads-paused',
 ];
+
+/** 鍵か、できることか、入っているかどうかが変わったかもしれない */
+const ACCESS_PROBLEMS: readonly LibraryErrorCode[] = ['closed', 'view-only', 'vault-key-changed'];
 
 /** どの保管庫でも同じ理由で失敗する。ほかの理由なら、次の保管庫へ進む */
 const SHARED: readonly LibraryErrorCode[] = [
@@ -158,6 +166,8 @@ export interface LibraryAccount {
   readonly remembered: boolean;
   /** はじめのものが、自分だけの保管庫。新しい製品は、ここに入れる */
   readonly vaults: readonly OpenedVault[];
+  /** もう入っていない保管庫。控えを消し、送っていない変更だけを、どうするか決めてもらうまで残す */
+  readonly ended?: readonly OpenedVault[];
 }
 
 /** メモリにだけあった送信待ち */
@@ -211,6 +221,8 @@ interface Reception {
 interface Opened {
   readonly account: LibraryAccount;
   shelves: readonly Shelf[];
+  /** もう入っていない保管庫。送りも受け取りもしない */
+  ended: readonly Shelf[];
   /** 端末に置けないファイル */
   readonly memory: MemoryFiles;
   /** 端末にあるものを開き終わった */
@@ -222,6 +234,8 @@ interface Opened {
   readonly lanes: Map<string, Lane>;
   /** 保管庫の ID ごとの、最後に受け取れなかった理由 */
   readonly problems: Map<string, LibraryErrorCode>;
+  /** 前の鍵の記録の書き直し。`spentOn` は、その日の分を使い切った日 */
+  readonly renewing: { readonly skipped: Set<string>; readonly spentOn: Map<string, number> };
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
   readonly adopted: Map<string, { readonly vaultId: string; readonly revision: string }>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
@@ -250,6 +264,15 @@ interface Opened {
   };
 }
 
+/** 受け取り終えた、1 つの保管庫 */
+export interface Settled {
+  readonly id: string;
+  readonly generation: number;
+  /** 受け取った、いちばん新しい変更の番号 */
+  readonly change: number;
+  readonly products: () => readonly (Product | NewerProduct)[];
+}
+
 export type Library = ReturnType<typeof createLibrary>;
 
 /**
@@ -269,6 +292,11 @@ export function createLibrary(ports: LibraryPorts) {
   let receivesAll = false;
   let reloading: Promise<void> | null = null;
   let reloadAgain = false;
+  let access: ReadonlyMap<string, VaultAccess> = new Map();
+  const isPaused = ({ vault }: Shelf): boolean => access.get(vault.id)?.paused ?? false;
+  /** 受け取りと送りをしてよい保管庫 */
+  const activeOf = ({ shelves }: Opened): readonly Shelf[] =>
+    shelves.filter((shelf) => !isPaused(shelf));
   const fileShelves = new WeakMap<Shelf, FileShelf>();
   const filesOf = (shelf: Shelf): FileShelf => {
     const files = fileShelves.get(shelf);
@@ -291,6 +319,7 @@ export function createLibrary(ports: LibraryPorts) {
       }),
     );
     const products = shelves.flatMap((shelf) => [...shelf.products().values()]);
+    const leftovers = mine.ended.flatMap(leftoversOf);
     update({
       ...change,
       entries,
@@ -298,7 +327,8 @@ export function createLibrary(ports: LibraryPorts) {
       unread: products.filter(
         (shown) => hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
       ).length,
-      unsent: products.filter(isPending).length + unopenedOf(mine).length,
+      unsent: products.filter(isPending).length + unopenedOf(mine).length + leftovers.length,
+      leftovers,
       vaults: shelves.map(({ vault: { id } }) => ({
         id,
         isPersonal: id === mine.account.vaults[0]?.id,
@@ -316,12 +346,14 @@ export function createLibrary(ports: LibraryPorts) {
     const mine: Opened = {
       account,
       shelves: [],
+      ended: [],
       memory: before?.memory ?? createMemoryFiles(),
       ready: Promise.resolve(),
       sending: null,
       sendAgain: false,
       lanes: new Map(),
       problems: new Map(),
+      renewing: before?.renewing ?? { skipped: new Set(), spentOn: new Map() },
       adopted: new Map(),
       carried,
       cancelRetry: () => undefined,
@@ -349,9 +381,9 @@ export function createLibrary(ports: LibraryPorts) {
   }
 
   /** 覚えるかどうかや鍵が替わって開き直すときに、メモリにだけある変更を失わないようにする */
-  const carriedFrom = ({ shelves, adopted, carried }: Opened): readonly Carried[] => [
+  const carriedFrom = ({ shelves, ended, adopted, carried }: Opened): readonly Carried[] => [
     ...carried,
-    ...shelves
+    ...[...shelves, ...ended]
       .filter((shelf) => !shelf.kept())
       .flatMap((shelf) =>
         [...shelf.products().values()].filter(isPending).map((shown) => ({
@@ -394,13 +426,13 @@ export function createLibrary(ports: LibraryPorts) {
   }
 
   /** @returns 端末に置けるなら true */
-  async function prepareStore({ accountId, remembered, vaults }: LibraryAccount) {
+  async function prepareStore({ accountId, remembered, vaults, ended = [] }: LibraryAccount) {
     return ports.withRemembered(async (accountIds) => {
       if (accountIds) await store.retain(accountIds);
       if (!remembered || !accountIds?.includes(accountId)) return false;
       await store.admit(
         accountId,
-        vaults.map(({ id }) => id),
+        [...vaults, ...ended].map(({ id }) => id),
       );
       return true;
     });
@@ -409,6 +441,7 @@ export function createLibrary(ports: LibraryPorts) {
   /** 端末にあるものを開く。前に開いたことがあれば、電波もほかのタブも待たずに見せる */
   async function openShelves(mine: Opened): Promise<void> {
     const { account } = mine;
+    const endedIds = new Set(account.ended?.map(({ id }) => id));
     const failed = () => {
       if (mine === opened) update({ storageFailed: true });
     };
@@ -420,7 +453,7 @@ export function createLibrary(ports: LibraryPorts) {
       ? store.preferences(account.accountId).catch(() => null)
       : Promise.resolve(null);
     const found = await Promise.allSettled(
-      account.vaults.map(async (vault) => {
+      [...account.vaults, ...(account.ended ?? [])].map(async (vault) => {
         const shelf = createShelf(
           await recordVault(vault),
           account.remembered ? store : null,
@@ -428,7 +461,7 @@ export function createLibrary(ports: LibraryPorts) {
           {
             changed: (stored) => {
               if (stored) ports.tabs.announce();
-              if (mine !== opened || !mine.shelves.includes(shelf)) return;
+              if (mine !== opened || ![...mine.shelves, ...mine.ended].includes(shelf)) return;
               show(mine);
               void refreshDevice(mine);
               void clearAdopted(mine).catch(() => undefined);
@@ -452,6 +485,7 @@ export function createLibrary(ports: LibraryPorts) {
           shelf.useMemoryOnly();
         }
         await placeCarried(mine, shelf);
+        if (endedIds.has(vault.id)) await keepUnsentOnly(shelf);
         return shelf;
       }),
     );
@@ -459,31 +493,49 @@ export function createLibrary(ports: LibraryPorts) {
     const shelves = found.flatMap((each) => (each.status === 'fulfilled' ? [each.value] : []));
     const [failure] = found.filter((each) => each.status === 'rejected');
     if (failure && shelves.length === 0) throw failure.reason;
+    const isEnded = ({ vault }: Shelf) => endedIds.has(vault.id);
     const chosen = await remembered;
     if (mine !== opened) return;
-    mine.shelves = shelves;
+    mine.shelves = shelves.filter((shelf) => !isEnded(shelf));
+    mine.ended = shelves.filter(isEnded);
     // 開けなかった保管庫の送信待ちは、次に開き直すまで持っておく
     mine.carried = unopenedOf(mine);
     show(mine, { status: 'open', ...chosen });
     void refreshDevice(mine);
+    void forgetEnded(mine);
     if (account.remembered) {
       void store.sweepFiles(account.accountId, now() - DRAFT_LIFETIME).catch(() => undefined);
     }
   }
 
+  /** もう入っていない保管庫のうち、残った変更がなくなったものを、端末から消す */
+  async function forgetEnded(mine: Opened): Promise<void> {
+    const { accountId, remembered } = mine.account;
+    const settled = mine.ended.filter((shelf) => leftoversOf(shelf).length === 0);
+    const forgotten: string[] = [];
+    for (const shelf of settled) {
+      const isForgotten = await store.forgetVault(placeOf(mine, shelf)).catch(() => !remembered);
+      if (isForgotten) forgotten.push(shelf.vault.id);
+    }
+    if (mine !== opened || forgotten.length === 0) return;
+    mine.ended = mine.ended.filter(({ vault }) => !forgotten.includes(vault.id));
+    ports.tabs.announce();
+    ports.vaultsEnded(accountId, forgotten);
+  }
+
   /** 開けなかった保管庫の、メモリにだけある送信待ち */
-  const unopenedOf = ({ account, shelves, carried }: Opened): readonly Carried[] =>
+  const unopenedOf = ({ account, shelves, ended, carried }: Opened): readonly Carried[] =>
     carried.filter(
       ({ vaultId }) =>
-        account.vaults.some(({ id }) => id === vaultId) &&
-        !shelves.some(({ vault }) => vault.id === vaultId),
+        [...account.vaults, ...(account.ended ?? [])].some(({ id }) => id === vaultId) &&
+        ![...shelves, ...ended].some(({ vault }) => vault.id === vaultId),
     );
 
   /** メモリにある送信待ち。開けなかった保管庫の分も入る */
   const waitingIn = (
     mine: Opened,
   ): readonly { readonly vaultId: string; readonly shown: Shown }[] => [
-    ...mine.shelves.flatMap(({ products, vault }) =>
+    ...[...mine.shelves, ...mine.ended].flatMap(({ products, vault }) =>
       [...products().values()].map((shown) => ({ vaultId: vault.id, shown })),
     ),
     ...unopenedOf(mine),
@@ -544,10 +596,10 @@ export function createLibrary(ports: LibraryPorts) {
   }
 
   /** 引き継いだ分のうち、書けたか捨てたものを、端末からも消す */
-  async function clearAdopted({ account, adopted, shelves }: Opened): Promise<void> {
+  async function clearAdopted({ account, adopted, shelves, ended }: Opened): Promise<void> {
     // 開けなかった保管庫の分は、送れたかどうかが分からないので、残す
     const done = [...adopted].filter(([id, { vaultId }]) => {
-      const shelf = shelves.find(({ vault }) => vault.id === vaultId);
+      const shelf = [...shelves, ...ended].find(({ vault }) => vault.id === vaultId);
       return shelf && !shelf.products().get(id)?.pending;
     });
     if (done.length === 0) return;
@@ -572,6 +624,12 @@ export function createLibrary(ports: LibraryPorts) {
         reloadAgain = false;
         // 読めなければ、いま見せているもののままにする
         for (const shelf of mine.shelves) await shelf.reload().catch(() => undefined);
+        for (const shelf of mine.ended) {
+          // ほかのタブで決め終わって、置き場所ごと消えていた
+          if (await shelf.reload().catch(() => true)) continue;
+          mine.ended = mine.ended.filter((other) => other !== shelf);
+          if (mine === opened) show(mine);
+        }
       } while (reloadAgain as boolean);
     })().finally(() => {
       reloading = null;
@@ -637,9 +695,9 @@ export function createLibrary(ports: LibraryPorts) {
 
   /** 間を空けていない保管庫がある */
   const canTry = (
-    { shelves }: Opened,
+    mine: Opened,
     { held }: { readonly held: ReadonlyMap<string, Hold<unknown>> },
-  ): boolean => shelves.some(({ vault }) => now() >= (held.get(vault.id)?.until ?? 0));
+  ): boolean => activeOf(mine).some(({ vault }) => now() >= (held.get(vault.id)?.until ?? 0));
 
   /** 「端末に置く」を選んだ製品の書類を取りに行く。つながっているときに呼ぶ */
   function fill(): void {
@@ -667,7 +725,7 @@ export function createLibrary(ports: LibraryPorts) {
     const current = () => mine === opened;
     const found: LibraryState['placeProblem'][] = [];
     let broken = false;
-    for (const shelf of mine.shelves) {
+    for (const shelf of activeOf(mine)) {
       if (!shelf.kept()) continue;
       const held = placing.held.get(shelf.vault.id);
       if (held && now() < held.until) {
@@ -771,8 +829,10 @@ export function createLibrary(ports: LibraryPorts) {
     let problem = null as WriteProblem | null;
     /** 保管庫の ID ごとの、間を空けた製品を次に試す時刻 */
     const nexts = new Map<string, number>();
-    for (const shelf of mine.shelves) {
+    for (const shelf of activeOf(mine)) {
       const { id } = shelf.vault;
+      // 取ってきても、書けない
+      if (access.get(id)?.canChange === false) continue;
       const held = manuals.held.get(id);
       if (held && now() < held.until) {
         problem ??= held.problem;
@@ -870,9 +930,11 @@ export function createLibrary(ports: LibraryPorts) {
       const { problem, problems, proceeds } = received;
       // 片方だけが使えなくなっても、もう片方は使う
       const isClosed =
-        problems.size > 0 && mine.shelves.every(({ vault }) => problems.get(vault.id) === 'closed');
+        problems.size > 0 &&
+        activeOf(mine).every(({ vault }) => problems.get(vault.id) === 'closed');
       const isStill =
-        state.status === 'unavailable' && mine.shelves.every(({ vault }) => problems.has(vault.id));
+        state.status === 'unavailable' &&
+        activeOf(mine).every(({ vault }) => problems.has(vault.id));
       // 変更がなくても、書類がもう戻せないと分かることがある
       show(mine, {
         problem,
@@ -898,7 +960,9 @@ export function createLibrary(ports: LibraryPorts) {
     only: ReadonlySet<string> | undefined,
   ): Promise<Reception> {
     const { problems } = mine;
-    for (const [index, shelf] of mine.shelves.entries()) {
+    const active = activeOf(mine);
+    for (const { vault } of mine.shelves.filter(isPaused)) problems.delete(vault.id);
+    for (const [index, shelf] of active.entries()) {
       const { id } = shelf.vault;
       if (only && !only.has(id)) continue;
       problems.delete(id);
@@ -912,12 +976,13 @@ export function createLibrary(ports: LibraryPorts) {
       } catch (error) {
         const problem = failed(error);
         if (SHARED.includes(problem)) {
-          for (const { vault } of mine.shelves.slice(index)) {
+          for (const { vault } of active.slice(index)) {
             if (!only || only.has(vault.id)) problems.set(vault.id, problem);
           }
           return { problem, problems, proceeds: false };
         }
         problems.set(id, problem);
+        askAccess(mine, shelf, problem);
       }
       if (mine !== opened) break;
     }
@@ -925,8 +990,41 @@ export function createLibrary(ports: LibraryPorts) {
     return {
       problem: [...problems.values()][0] ?? (isShort ? 'trouble' : null),
       problems: new Map(problems),
-      proceeds: problems.size === 0 || problems.size < mine.shelves.length,
+      proceeds: problems.size === 0 || problems.size < active.length,
     };
+  }
+
+  /** 共有の保管庫で断られたら、いまの鍵と、できることを聞き直してもらう */
+  function askAccess(mine: Opened, { vault }: Shelf, problem: LibraryErrorCode): void {
+    if (vault.id !== mine.account.vaults[0]?.id && ACCESS_PROBLEMS.includes(problem)) {
+      ports.accessChanged();
+    }
+  }
+
+  /** 「見るだけ」なので断られた変更の数 */
+  const lowered = (shelf: Shelf): number =>
+    [...shelf.products().values()].filter(({ pending }) => pending?.refused === 'view-only').length;
+
+  /** 今日はもう、書き直す分が残っていない */
+  const isSpent = ({ renewing }: Opened, { vault }: Shelf): boolean =>
+    renewing.spentOn.get(vault.id) === Math.floor(now() / DAY);
+
+  const canRenew = (mine: Opened, shelf: Shelf): boolean =>
+    access.get(shelf.vault.id)?.isOwned === true &&
+    !isSpent(mine, shelf) &&
+    hasOldRecords(shelf, mine.renewing.skipped);
+
+  /** @returns 書いたら true */
+  async function renew(mine: Opened, shelf: Shelf): Promise<boolean> {
+    const day = Math.floor(now() / DAY);
+    const { wrote, spent } = await renewRecords(shelf, {
+      ...{ api, now, skipped: mine.renewing.skipped },
+      take: () => store.takeRenewal(placeOf(mine, shelf), day, DAILY_RENEWALS).catch(() => false),
+      receive: () => receiveChanges(api, shelf, () => mine === opened),
+      current: () => mine === opened && !isPaused(shelf),
+    });
+    if (spent) mine.renewing.spentOn.set(shelf.vault.id, day);
+    return wrote;
   }
 
   /**
@@ -957,7 +1055,11 @@ export function createLibrary(ports: LibraryPorts) {
       await mine.ready;
       do {
         mine.sendAgain = false;
-        if (mine !== opened || !hasSendable(mine)) return;
+        if (
+          mine !== opened ||
+          !(hasSendable(mine) || activeOf(mine).some((shelf) => canRenew(mine, shelf)))
+        )
+          return;
         await ports.sendAlone(() => sendAll(mine));
       } while (mine.sendAgain as boolean);
     })()
@@ -982,7 +1084,7 @@ export function createLibrary(ports: LibraryPorts) {
     /** どの保管庫でも写真を送れない理由 */
     let sharedFiles: LibraryErrorCode | null = null;
     // 同じ保管庫で止まり続けないように、続けて失敗しているものを後に回す
-    const shelves = [...mine.shelves].sort(
+    const shelves = [...activeOf(mine)].sort(
       (a, b) => laneOf(mine, a).failures - laneOf(mine, b).failures,
     );
     for (const shelf of shelves) {
@@ -992,6 +1094,7 @@ export function createLibrary(ports: LibraryPorts) {
       // 順番を待つ間に、ほかのタブが送っているかもしれない
       await shelf.reload().catch(() => undefined);
       if (!current()) return;
+      const refused = lowered(shelf);
       const sent = await sendPending(shelf, {
         api,
         now,
@@ -1013,6 +1116,12 @@ export function createLibrary(ports: LibraryPorts) {
       }
       turns.push({ lane, wasHeld, sent });
       if (sent.wrote) written.add(shelf.vault.id);
+      if (lowered(shelf) > refused) askAccess(mine, shelf, 'view-only');
+      const refusal = problem ?? filesProblem;
+      if (refusal) askAccess(mine, shelf, refusal);
+      if (!problem && current() && canRenew(mine, shelf) && (await renew(mine, shelf))) {
+        written.add(shelf.vault.id);
+      }
       if (filesProblem && [...SHARED, ...FILE_LIMITS].includes(filesProblem)) {
         sharedFiles ??= filesProblem;
       }
@@ -1088,7 +1197,7 @@ export function createLibrary(ports: LibraryPorts) {
 
   /** 人が選ぶのを待っているもののほかに、送るものがある */
   const hasSendable = (mine: Opened): boolean =>
-    mine.shelves.some((shelf) => [...shelf.products().values()].some(isPending)) &&
+    activeOf(mine).some((shelf) => [...shelf.products().values()].some(isPending)) &&
     state.entries.some(({ waiting }) => waiting?.step === 'send');
 
   function failed(error: unknown): LibraryErrorCode {
@@ -1237,7 +1346,8 @@ export function createLibrary(ports: LibraryPorts) {
     now,
     change,
     shelfOf: (id) => {
-      const shelf = opened?.shelves.find((found) => found.products().has(id));
+      const shelves = opened ? [...opened.shelves, ...opened.ended] : [];
+      const shelf = shelves.find((found) => found.products().has(id));
       return shelf ? { shelf, files: filesOf(shelf) } : null;
     },
     failed,
@@ -1313,6 +1423,22 @@ export function createLibrary(ports: LibraryPorts) {
     close,
     tidy,
     sync,
+
+    /**
+     * 受け取り終えた保管庫の、サーバーにある版。送信待ちは入れないので、番号が同じなら、どの端末でも
+     * 同じ中身になる。まだ読めない版があるものは、足りない中身を渡さないように除く
+     */
+    settled: (): readonly Settled[] =>
+      state.status !== 'open' || receiving
+        ? []
+        : (opened?.shelves ?? []).flatMap((shelf) => {
+            const position = shelf.position();
+            const shown = [...shelf.products().values()];
+            if (!position?.complete || shown.some(hasUnread)) return [];
+            const { generation, after } = position;
+            const products = () => shown.flatMap(({ contents }) => contents.copy?.product ?? []);
+            return [{ id: shelf.vault.id, generation, change: after, products }];
+          }),
 
     /**
      * 受け取って、送れるものを送り終わるまで待つ
@@ -1409,6 +1535,44 @@ export function createLibrary(ports: LibraryPorts) {
     },
 
     usage: (): Promise<Usage> => api.usage(),
+
+    /** 共有の保管庫で、いまできることが分かった。止めていた保管庫がまた使えるようになったら、続ける */
+    follow(next: ReadonlyMap<string, VaultAccess>): void {
+      const isResumed = [...access].some(([id, { paused }]) => paused && !next.get(id)?.paused);
+      const isRaised = [...next].some(
+        ([id, { isOwned }]) => isOwned && access.get(id)?.isOwned !== true,
+      );
+      access = next;
+      if (isResumed) void sync({ fresh: true });
+      else if (isRaised && state.status === 'open') void send();
+    },
+
+    /** 送れない変更を、自分だけの保管庫に、新しい製品として入れる */
+    async takeOut(id: string, seen: string): Promise<WriteProblem | null> {
+      const mine = opened;
+      const from =
+        mine && [...mine.shelves, ...mine.ended].find((shelf) => shelf.products().has(id));
+      const to = mine?.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
+      if (!mine || !from || !to || from === to) return 'trouble';
+      const placeFor = (shelf: Shelf) => ({ shelf, files: filesOf(shelf) });
+      const moved = await moveOut(id, seen, placeFor(from), placeFor(to));
+      if (typeof moved === 'string') return moved;
+      if (mine !== opened) return moved.problem;
+      if (moved.lost.length > 0) update({ lost: [...state.lost, ...moved.lost] });
+      void send();
+      void forgetEnded(mine);
+      return moved.problem;
+    },
+
+    /** 本人が決めた。もう入っていない保管庫に残った変更を捨てる */
+    async dropLeftover(id: string, seen: string): Promise<WriteProblem | null> {
+      const mine = opened;
+      const shelf = mine?.ended.find((found) => found.products().has(id));
+      if (!mine || !shelf) return 'trouble';
+      const problem = await dropLeftover(shelf, id, seen);
+      if (!problem) void forgetEnded(mine);
+      return problem;
+    },
 
     /** 外した書類の知らせを閉じる */
     dismissLost: (): void => {
@@ -1702,13 +1866,14 @@ export const purgedAt = ({ deletedAt }: ProductEntry): number | null =>
 
 /** 鍵が替わったときも、開き直す */
 function sameAccount(a: LibraryAccount, b: LibraryAccount): boolean {
-  const key = ({ accountId, remembered, vaults }: LibraryAccount) =>
+  const key = ({ accountId, remembered, vaults, ended = [] }: LibraryAccount) =>
     JSON.stringify([
       ...[accountId, remembered],
       vaults.map(({ id, keyVersion, previous = [] }) => [
         ...[id, keyVersion],
         previous.map((held) => held.keyVersion),
       ]),
+      ended.map(({ id }) => id),
     ]);
   return key(a) === key(b);
 }
