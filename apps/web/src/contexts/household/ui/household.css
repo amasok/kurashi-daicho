@@ -68,3 +68,55 @@
   color: inherit;
   text-underline-offset: 4px;
 }
+
+button.text-link {
+  min-height: 44px;
+  font-size: inherit;
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+/* 押すと、その人の画面へ移る行 */
+
+.rows .row-open {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.rows .row-open div {
+  flex: 1;
+}
+
+/* 1 人ずつ、残すか外すかを選ぶ */
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.people legend {
+  overflow-wrap: anywhere;
+}
+
+.people legend span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.departed {
+  display: block;
+}

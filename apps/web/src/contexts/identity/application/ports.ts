@@ -306,6 +306,14 @@ export interface DeviceStore {
     deviceId: string,
     keys: readonly HouseholdKeys[],
   ): Promise<readonly HouseholdKeys[] | null>;
+  /**
+   * もう入っていないと印を付けた保管庫の鍵を消す
+   * @returns 端末にある鍵のすべて。待つ間にログアウトして消えていたら、何もせずに null
+   */
+  dropHouseholds(
+    deviceId: string,
+    ids: readonly string[],
+  ): Promise<readonly HouseholdKeys[] | null>;
   /** この端末の分だけを消す */
   forget(deviceId: string): Promise<void>;
   /** この端末の分を消し、中身を開く鍵だけを `left` に残す */
@@ -391,6 +399,19 @@ export type HouseholdChange =
   | { readonly kind: 'join'; readonly memberName: string }
   /** 申し込みを開いて、認める用意をする */
   | { readonly kind: 'review'; readonly household: string; readonly inviteId: string }
+  /**
+   * 鍵を入れ替える。画面で見せた人のうち、`keep` にだけ新しい鍵を渡し、`remove` を外す。
+   * いまの人の並びと違えば、行わない
+   */
+  | {
+      readonly kind: 'rotate';
+      readonly household: string;
+      readonly keep: readonly string[];
+      readonly remove: readonly string[];
+    }
+  /** 「編集できる」に上げる。下げるのは、鍵を開かずにできる */
+  | { readonly kind: 'raise'; readonly household: string; readonly member: string }
+  | { readonly kind: 'disband'; readonly household: string }
   /** この端末で、共有の保管庫の鍵を開く */
   | { readonly kind: 'open' };
 

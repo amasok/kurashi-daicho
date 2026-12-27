@@ -1,4 +1,5 @@
 import type { ExchangeKeyPair, NotedManager } from '@torisetsu/crypto';
+import type { EndReason } from '@torisetsu/domain/household';
 import type { OpenedVault } from './vault-keys.ts';
 
 /** 端末に置く、1 つの共有の保管庫の鍵。鍵はどれも取り出せないので、そのまま IndexedDB に置ける */
@@ -17,13 +18,48 @@ export interface HouseholdKeys {
   readonly seenAt?: number;
   /** 開いたことのある、控え・名前・名札の、いちばん新しい版。サーバーが古いものを出し直しても断る */
   readonly seen?: Readonly<Record<string, number>>;
+  /** オーナーの端末だけ。`seen.notes` の版の控えにある、確かめたメンバーのアカウントの ID */
+  readonly members?: readonly string[];
+  /** もう入っていないと、サーバーが答えた。送っていない変更をどうするか決めてもらうまで、鍵を残す */
+  readonly ended?: {
+    readonly at: number;
+    /** 知らない理由なら null */
+    readonly reason: EndReason | null;
+  };
 }
 
-/** 端末で開ける保管庫。はじめが、自分だけの保管庫 */
+/** 鍵が端末にある保管庫。もう入っていないものも入る。はじめが、自分だけの保管庫 */
 export const openableVaults = (
   vaults: readonly OpenedVault[],
   households: readonly HouseholdKeys[] = [],
 ): readonly OpenedVault[] => [...vaults, ...households.flatMap(({ vault }) => vault ?? [])];
+
+/** 入っていて、鍵が端末にある保管庫 */
+export const joinedVaults = (
+  vaults: readonly OpenedVault[],
+  households: readonly HouseholdKeys[] = [],
+): readonly OpenedVault[] =>
+  openableVaults(
+    vaults,
+    households.filter(({ ended }) => !ended),
+  );
+
+/** もう入っていないが、送っていない変更があるかもしれない保管庫 */
+export const endedVaults = (households: readonly HouseholdKeys[] = []): readonly OpenedVault[] =>
+  openableVaults(
+    [],
+    households.filter(({ ended }) => ended),
+  );
+
+/** 送っていない変更をどうするかも決まったので、鍵を消す。待つ間に入り直していたら、残す */
+export const withoutEnded = (
+  households: readonly HouseholdKeys[],
+  ids: readonly string[],
+): readonly HouseholdKeys[] => households.filter(({ id, ended }) => !ended || !ids.includes(id));
+
+/** その版の鍵を、端末に持っているか */
+export const holdsVersion = (vault: OpenedVault, keyVersion: number): boolean =>
+  [vault, ...(vault.previous ?? [])].some((held) => held.keyVersion === keyVersion);
 
 /** 端末にあるものに、置こうとしているものを合わせる。触れていない保管庫は、そのまま残す */
 export function mergeKeys(
@@ -43,10 +79,21 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
   if (!before) return next;
   const seen = newerSeen(before.seen, next.seen);
   const seenAt = Math.max(before.seenAt ?? 0, next.seenAt ?? 0);
-  const marks = { ...(seen && { seen }), ...(seenAt > 0 && { seenAt }) };
+  const [newer, older] =
+    (next.seen?.notes ?? 0) >= (before.seen?.notes ?? 0) ? [next, before] : [before, next];
+  const members = newer.members ?? older.members;
+  const marks = {
+    ...(seen && { seen }),
+    ...(seenAt > 0 && { seenAt }),
+    ...(members && { members }),
+  };
   if (!before.vault) return { ...next, ...marks };
-  if (!next.vault || next.vault.keyVersion < before.vault.keyVersion)
-    return { ...before, ...marks };
+  if (!next.vault || next.vault.keyVersion < before.vault.keyVersion) {
+    const kept = { ...before, ...marks };
+    // 入っているかどうかは、後から分かったほう
+    delete kept.ended;
+    return next.ended ? { ...kept, ended: next.ended } : kept;
+  }
   const manager = before.manager.term > next.manager.term ? before.manager : next.manager;
   const { keyVersion } = next.vault;
   const held = new Map<number, CryptoKey>();

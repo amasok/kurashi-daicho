@@ -2,12 +2,13 @@ import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
 import type { Households } from '../contexts/household/index.ts';
-import { HouseholdBar } from '../contexts/household/ui/household.tsx';
+import { DepartedBar, HouseholdBar } from '../contexts/household/ui/household.tsx';
 import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
 import {
   isVaultPath,
   JOIN_PATH,
   NEW_PATH,
+  rotatePath,
   vaultPath,
 } from '../contexts/household/ui/navigation.ts';
 import type {
@@ -25,7 +26,7 @@ import type { Library, LibraryState } from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
-import { openableVaults } from '../contexts/vault/index.ts';
+import { joinedVaults } from '../contexts/vault/index.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { inviteLink } from './invite-link.ts';
@@ -43,6 +44,9 @@ const SENDING_PATHS = {
   join: () => JOIN_PATH,
   invite: vaultPath,
   approve: vaultPath,
+  rotate: rotatePath,
+  raise: vaultPath,
+  disband: vaultPath,
 };
 const SECURITY_PATH = '/settings/security';
 const WITHDRAW_PATH = '/settings/withdraw';
@@ -144,6 +148,7 @@ export function Home({
       <LostBar library={library} lost={products.lost} />
       {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
       {path !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
+      <DepartedBar households={households} state={householdState} />
       <HouseholdBar
         state={householdState}
         hidden={!online || inVaults}
@@ -153,7 +158,7 @@ export function Home({
   );
   const { vaults, households: shared } = view.account;
   const personalId = vaults[0]?.id;
-  const openedIds = openableVaults(vaults, shared).map(({ id }) => id);
+  const openedIds = joinedVaults(vaults, shared).map(({ id }) => id);
   // 製品の機能が切の間は、その画面への入口を出さない
   const available = products.status !== 'unavailable';
   const tabs = available ? TABS : TABS.filter((tab) => tab.path !== '/deadlines');
@@ -236,6 +241,10 @@ export function Home({
               contents={(id) =>
                 openedIds.includes(id) && <VaultContents products={products} vaultId={id} />
               }
+              unsentOf={(id) =>
+                products.entries.filter((entry) => entry.vaultId === id && entry.waiting).length
+              }
+              toUnsent={<Link to={UNSENT_PATH}>まだ送っていない変更を見る</Link>}
             />
           </>
         ) : isAgentPath(path) ? (
@@ -302,9 +311,9 @@ function StandingBar({ standing, online }: { standing: AccountStanding | null; o
 
 /** つながっていても、人が決めるまで送れない変更 */
 function UnsentBar({ products, delivery }: { products: LibraryState; delivery: Delivery }) {
-  const undecided = products.entries.filter(
-    ({ waiting }) => waiting && waiting.step !== 'send',
-  ).length;
+  const undecided =
+    products.entries.filter(({ waiting }) => waiting && waiting.step !== 'send').length +
+    products.leftovers.length;
   const count = delivery === 'never' ? products.unsent : undecided;
   return (
     <div role="status">

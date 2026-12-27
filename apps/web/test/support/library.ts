@@ -193,7 +193,8 @@ export class FakeLibraryServer {
             else if (file.product === id) file.product = null;
           }
           this.writes.set(write.writeId, write);
-          const deletedAt = deleted ? this.time : null;
+          // 本物と同じく、消した日時は、消した後に書き直しても変わらない
+          const deletedAt = deleted ? (current?.deletedAt ?? this.time) : null;
           const version = baseVersion + 1;
           this.place({ id, version, changedAt: this.time, keyVersion, record, deletedAt } as never);
         }),
@@ -301,7 +302,12 @@ type StoredCopy = Omit<HeldProduct, 'pending'>;
 export class MemoryLibraryStore implements LibraryStore {
   readonly vaults = new Map<
     string,
-    { position: Position | null; products: Map<string, StoredCopy>; order?: ListOrder }
+    {
+      position: Position | null;
+      products: Map<string, StoredCopy>;
+      order?: ListOrder;
+      renewals?: { day: number; count: number };
+    }
   >();
   /** 鍵は「アカウント 保管庫 製品」 */
   readonly outbox = new Map<string, Pending>();
@@ -404,6 +410,29 @@ export class MemoryLibraryStore implements LibraryStore {
           for (const { id } of files) this.files.delete(`${accountId} ${vaultId} ${id}`);
         }
       }
+    });
+  }
+
+  forgetVault({ accountId, vaultId }: VaultPlace) {
+    return this.#run(() => {
+      const prefix = `${accountId} ${vaultId}`;
+      const isInside = (key: string) => key.startsWith(`${prefix} `);
+      if ([...this.outbox.keys()].some(isInside)) return false;
+      for (const rows of [this.files, this.placed]) {
+        for (const key of rows.keys()) if (isInside(key)) rows.delete(key);
+      }
+      this.vaults.delete(prefix);
+      return true;
+    });
+  }
+
+  takeRenewal({ accountId, vaultId }: VaultPlace, day: number, limit: number) {
+    return this.#run(() => {
+      const vault = this.vaults.get(`${accountId} ${vaultId}`);
+      const count = vault?.renewals?.day === day ? vault.renewals.count : 0;
+      if (!vault || count >= limit) return false;
+      vault.renewals = { day, count: count + 1 };
+      return true;
     });
   }
 
@@ -551,6 +580,10 @@ export class FakeDevice {
   skew = 0;
   readonly store = new MemoryLibraryStore();
   readonly lostSessions: true[] = [];
+  /** 鍵を消してよいと伝わった保管庫 */
+  readonly forgotten: string[] = [];
+  /** できることや鍵を、聞き直すように頼まれた回数 */
+  asked = 0;
   /** 後でもう一度送る予定。時間は進まないので、`retry` で起こす */
   readonly timers = new Map<symbol, { delay: number; work: () => void }>();
   remembered: readonly string[] | null;
@@ -607,6 +640,8 @@ export class FakeDevice {
       photos: this.photos,
       pdf: noPdf,
       keepStorage: () => undefined,
+      vaultsEnded: (_accountId, ids) => this.forgotten.push(...ids),
+      accessChanged: () => (this.asked += 1),
       sessionLost: () => this.lostSessions.push(true),
       now: () => this.#server.time + this.skew,
       ...replaced,

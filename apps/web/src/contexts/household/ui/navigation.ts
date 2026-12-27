@@ -3,19 +3,27 @@ export const NEW_PATH = `${VAULTS_PATH}/new`;
 export const JOIN_PATH = `${VAULTS_PATH}/join`;
 export const vaultPath = (id: string): string => `${VAULTS_PATH}/${id}`;
 export const invitePath = (id: string): string => `${vaultPath(id)}/invite`;
+/** 人を外すか確かめ直して、鍵を入れ替える */
+export const rotatePath = (id: string): string => `${vaultPath(id)}/key`;
+export const namesPath = (id: string): string => `${vaultPath(id)}/names`;
+export const memberPath = (id: string, accountId: string): string =>
+  `${vaultPath(id)}/people/${accountId}`;
 
 export type VaultRoute =
   | { readonly screen: 'new' | 'join' }
-  /** 1 つの保管庫と、そこに人を招く画面 */
-  | { readonly screen: 'vault' | 'invite'; readonly id: string };
+  /** 1 つの保管庫と、その先の画面 */
+  | { readonly screen: 'vault' | 'invite' | 'key' | 'names'; readonly id: string }
+  | { readonly screen: 'person'; readonly id: string; readonly accountId: string };
 
 /** 保管庫の画面でなければ null */
 export function vaultRouteOf(path: string): VaultRoute | null {
   if (path === NEW_PATH) return { screen: 'new' };
   if (path === JOIN_PATH) return { screen: 'join' };
-  const [, id, rest] = /^\/settings\/vaults\/([^/]+)(\/invite)?$/.exec(path) ?? [];
+  const [, id, screen, accountId] =
+    /^\/settings\/vaults\/([^/]+)(?:\/(?:(invite|key|names)|people\/([^/]+)))?$/.exec(path) ?? [];
   if (id === undefined) return null;
-  return { screen: rest === undefined ? 'vault' : 'invite', id };
+  if (accountId !== undefined) return { screen: 'person', id, accountId };
+  return { screen: (screen as 'invite' | 'key' | 'names' | undefined) ?? 'vault', id };
 }
 
 export const isVaultPath = (path: string): boolean => vaultRouteOf(path) !== null;

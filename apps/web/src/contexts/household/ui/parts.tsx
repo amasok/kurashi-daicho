@@ -8,6 +8,7 @@ import { PROBLEMS } from './messages.ts';
 const ICONS = {
   back: <path d="M15 5l-7 7 7 7" />,
   add: <path d="M12 5v14M5 12h14" />,
+  forward: <path d="M9 5l7 7-7 7" />,
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) {

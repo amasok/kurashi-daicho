@@ -15,6 +15,8 @@ export type LibraryErrorCode =
   | 'unauthenticated'
   /** 見ることだけができるアカウント */
   | 'read-only'
+  /** この保管庫では、見ることだけができる */
+  | 'view-only'
   /** 元にした版が、いまの版ではない */
   | 'version-conflict'
   /** サーバーが前の時点に戻された。はじめから受け取り直す */
@@ -222,6 +224,8 @@ export type RefusedCode =
   | 'too-large'
   | 'too-many-files'
   | 'file-storage-full'
+  /** 「見るだけ」に下げられた */
+  | 'view-only'
   /** 送るはずのファイルが、端末に残っていない */
   | 'file-lost';
 
@@ -316,6 +320,17 @@ export interface LibraryStore {
   /** 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に書き換わったものは残す */
   discard(accountId: string, revisions: readonly string[]): Promise<void>;
   /**
+   * もう入っていない保管庫のものを、すべて消す
+   * @returns 送信待ちが残っていれば、何も消さずに false
+   */
+  forgetVault(place: VaultPlace): Promise<boolean>;
+  /**
+   * 前の鍵の記録を書き直す、その日の分を 1 つ使う
+   * @param day 日を表す番号
+   * @returns もう `limit` まで使っていたか、控えが消えていれば false
+   */
+  takeRenewal(place: VaultPlace, day: number, limit: number): Promise<boolean>;
+  /**
    * 暗号化した断片を 1 つ置く
    * @param openedAt サーバーにあるものの控えなら、開いた日時。null は、これから送るもので、勝手に消さない
    * @returns 置き場所がなければ false
@@ -395,6 +410,10 @@ export interface LibraryPorts {
   readonly later: (delay: number, work: () => void) => () => void;
   /** 端末のデータを消されにくくするよう、ブラウザに求める */
   readonly keepStorage: () => void;
+  /** もう入っていない保管庫の、残った変更をどうするかが、すべて決まった。鍵を消してよい */
+  readonly vaultsEnded: (accountId: string, vaultIds: readonly string[]) => void;
+  /** 共有の保管庫で、鍵か、できることか、入っているかどうかが変わったかもしれない */
+  readonly accessChanged: () => void;
   /** ログインが切れていた */
   readonly sessionLost: () => void;
   readonly now: () => number;

@@ -1,8 +1,8 @@
 import type { Agents } from '../contexts/agent/index.ts';
 import type { Households } from '../contexts/household/index.ts';
 import type { Identity, View } from '../contexts/identity/index.ts';
-import type { Library } from '../contexts/library/index.ts';
-import { openableVaults, type OpenedVault } from '../contexts/vault/index.ts';
+import type { Library, VaultAccess } from '../contexts/library/index.ts';
+import { endedVaults, joinedVaults, type OpenedVault } from '../contexts/vault/index.ts';
 
 /** 開いていたアカウントのまま通る画面。鍵を変える間と、切れたログインを続ける間 */
 const SAME_ACCOUNT: readonly View['screen'][] = [
@@ -42,7 +42,7 @@ export function followIdentity(
     const { view, checks } = identity.state();
     if (view.screen === 'open') {
       const { accountId, deviceId, vaults: own, households: keys = [] } = view.account;
-      const vaults = openableVaults(own, keys);
+      const vaults = joinedVaults(own, keys);
       // エージェントに渡すのは、自分だけの保管庫の鍵だけ
       agents.open(accountId, own);
       households.open(
@@ -50,7 +50,10 @@ export function followIdentity(
         keys,
         own.map(({ id }) => id),
       );
-      library.open({ accountId, remembered: deviceId !== null, vaults });
+      library.open({
+        ...{ accountId, vaults, ended: endedVaults(keys) },
+        remembered: deviceId !== null,
+      });
       // 覚えるかどうかが替わると開き直すので、そのときも受け取る
       const online = view.connection === 'online';
       const check = online ? [accountId, deviceId, checks].join(' ') : '';
@@ -83,6 +86,21 @@ export function followIdentity(
     }
     ({ screen } = view);
   };
+  // 見られるだけの保管庫と、確かめ直しを待つ保管庫では、送ったり受け取ったりしない
+  let known: unknown = null;
+  households.subscribe(() => {
+    const { list } = households.state();
+    if (list === known || typeof list !== 'object') return;
+    known = list;
+    library.follow(
+      new Map(
+        list.households.map(({ id, role, paused }): [string, VaultAccess] => [
+          id,
+          { paused, canChange: role !== 'view', isOwned: role === 'manager' },
+        ]),
+      ),
+    );
+  });
   identity.subscribe(follow);
   follow();
 }

@@ -36,7 +36,8 @@ export interface Http {
   readonly getWithTime: (path: string) => Promise<TimedBody>;
   readonly post: (path: string, body?: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string) => Promise<unknown>;
+  readonly patch: (path: string, body: object) => Promise<unknown>;
+  readonly delete: (path: string, body?: object) => Promise<unknown>;
   /** 中身の分からないバイト列を受け取る。`bytes` と大きさが違えば失敗にする */
   readonly getBytes: (path: string, bytes: number) => Promise<Uint8Array<ArrayBuffer>>;
   /**
@@ -61,7 +62,7 @@ export function httpClient(
   toError: ToError = (failure) => new ApiError(CODES[failure] ?? 'trouble'),
 ): Http {
   const sendJson =
-    (method: 'POST' | 'PUT' | 'DELETE') =>
+    (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
     (path: string, body: object = {}) =>
       sendText(toError, path, {
         method,
@@ -79,7 +80,8 @@ export function httpClient(
     },
     post: sendJson('POST'),
     put: sendJson('PUT'),
-    delete: (path) => sendJson('DELETE')(path),
+    patch: sendJson('PATCH'),
+    delete: sendJson('DELETE'),
     getBytes: async (path, bytes) => {
       const signal = AbortSignal.timeout(CHUNK_TIMEOUT);
       const body = await send(toError, path, { signal }, (response) => response.arrayBuffer());

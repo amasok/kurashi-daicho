@@ -45,6 +45,8 @@ interface VaultRow {
   readonly position: Position | null;
   /** 一覧の並び。まだ選んでいなければない */
   readonly order?: ListOrder;
+  /** 前の鍵の記録を、その日に書き直した数 */
+  readonly renewals?: { readonly day: number; readonly count: number };
 }
 
 interface ProductRow {
@@ -168,6 +170,29 @@ export function libraryStore(): LibraryStore {
           outbox.delete(key);
           for (const { id } of pending.files) deleteFile(stores, [key[0], key[1], id]);
         }
+      }),
+
+    forgetVault: ({ accountId, vaultId }) =>
+      transact('readwrite', async (stores) => {
+        const key: VaultKey = [accountId, vaultId];
+        if ((await done(stores.outbox.count(within(key)))) > 0) return false;
+        for (const file of (await done(stores.files.getAllKeys(within(key)))) as FileKey[]) {
+          deleteFile(stores, file);
+        }
+        stores.vaults.delete(key);
+        stores.products.delete(within(key));
+        stores.placed.delete(within(key));
+        return true;
+      }),
+
+    takeRenewal: ({ accountId, vaultId }, day, limit) =>
+      transact('readwrite', async ({ vaults }) => {
+        const key: VaultKey = [accountId, vaultId];
+        const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
+        const count = row?.renewals?.day === day ? row.renewals.count : 0;
+        if (!row || count >= limit) return false;
+        vaults.put({ ...row, renewals: { day, count: count + 1 } } satisfies VaultRow, key);
+        return true;
       }),
 
     keepChunk: ({ accountId, vaultId }, { id, openedAt, now }, index, chunk) =>

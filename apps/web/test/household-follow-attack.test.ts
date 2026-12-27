@@ -47,6 +47,7 @@ function follow() {
     open: () => undefined,
     close: () => undefined,
     suspend: () => undefined,
+    subscribe: () => () => undefined,
     refresh: () => {
       const next = Promise.withResolvers<undefined>();
       refreshes.push(next);
