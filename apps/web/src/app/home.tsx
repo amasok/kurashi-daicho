@@ -16,7 +16,7 @@ import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import type { Install } from './install.ts';
-import { InstallBar } from './install-guide.tsx';
+import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
@@ -77,6 +77,8 @@ export function Home({
         : view.connection === 'signed-out'
           ? 'login'
           : 'connect';
+  // 送れない変更を、先に送るようには言わない
+  const toSend = delivery === 'never' ? 0 : products.unsent;
   const bars = (
     <>
       <ConnectionBar
@@ -112,7 +114,7 @@ export function Home({
               products={products}
               available={available}
               sendable={available && delivery === 'now'}
-              install={install}
+              installGuide={<InstallGuide install={install} unsent={toSend} />}
             />
           </>
         ) : path === '/settings/security' ? (
@@ -158,7 +160,7 @@ export function Home({
             bars={
               <>
                 {bars}
-                {path === '/' && <InstallBar install={install} unsent={products.unsent} />}
+                {path === '/' && <InstallBar install={install} unsent={toSend} />}
               </>
             }
             online={online}

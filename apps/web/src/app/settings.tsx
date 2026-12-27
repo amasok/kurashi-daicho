@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
@@ -10,8 +10,6 @@ import { isDeleted, type Library, type LibraryState } from '../contexts/library/
 import { bytesText } from '../contexts/library/ui/messages.ts';
 import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
-import type { Install } from './install.ts';
-import { InstallGuide } from './install-guide.tsx';
 import { Link } from './link.tsx';
 import { SignOut } from './sign-out.tsx';
 
@@ -32,7 +30,7 @@ export function Settings({
   products,
   available,
   sendable,
-  install,
+  installGuide,
 }: {
   identity: Identity;
   library: Library;
@@ -44,7 +42,7 @@ export function Settings({
   available: boolean;
   /** 変更を、いま送れる */
   sendable: boolean;
-  install: Install;
+  installGuide: ReactNode;
 }) {
   const { connection, account } = view;
   const online = connection === 'online';
@@ -161,7 +159,7 @@ export function Settings({
           </div>
         </li>
       </ul>
-      <InstallGuide install={install} unsent={products.unsent} />
+      {installGuide}
       <SignOut
         identity={identity}
         library={library}

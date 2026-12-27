@@ -52,7 +52,10 @@ test.describe('iPhone', () => {
     await expect(steps).toHaveAttribute('aria-expanded', 'true');
     await expect(guide(page).getByRole('listitem')).toHaveCount(3);
     await expect(guide(page)).toContainText('もう一度ログインします');
-    await expect(guide(page)).not.toContainText('まだ送っていない変更');
+    await expect(guide(page)).toContainText(
+      'まだ送っていない変更は、ホーム画面のアプリには移りません',
+    );
+    await expect(guide(page)).not.toContainText('件あります');
     await fits(page);
 
     await signUp(page, 'e2e-190@example.com');
@@ -68,7 +71,7 @@ test.describe('iPhone', () => {
     await expect(guide(page)).toContainText('まだ送っていない変更が 1 件あります');
     await fits(page);
     await context.setOffline(false);
-    await expect(guide(page)).not.toContainText('まだ送っていない変更');
+    await expect(guide(page)).not.toContainText('件あります');
 
     await close(page).press('Enter');
     await expect(guide(page)).toBeHidden();

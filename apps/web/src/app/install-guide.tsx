@@ -4,7 +4,7 @@ import type { Install, InstallWay } from './install.ts';
 
 interface Props {
   install: Install;
-  /** この端末に残っている、まだ送っていない変更の数 */
+  /** この端末に残っていて、これから送れる変更の数 */
   unsent: number;
 }
 
@@ -90,7 +90,7 @@ function Steps({ way, unsent }: { way: Exclude<InstallWay, 'prompt'>; unsent: nu
         <p>
           <strong>
             まだ送っていない変更が {unsent}{' '}
-            件あります。ホーム画面のアプリには移りません。先に、いま開いているこちらで、送り終えてください。
+            件あります。先に、いま開いているこちらで、送り終えてください。
           </strong>
         </p>
       )}
@@ -113,7 +113,7 @@ function Steps({ way, unsent }: { way: Exclude<InstallWay, 'prompt'>; unsent: nu
         <p>「ホーム画面に追加」が出ないときは、Safari で開いてから試してください。</p>
       )}
       <p>
-        ホーム画面のアプリでは、もう一度ログインします。鍵を開くパスキーか復旧キーを、用意しておいてください。
+        ホーム画面のアプリでは、もう一度ログインします。鍵を開くパスキーか復旧キーを、用意しておいてください。まだ送っていない変更は、ホーム画面のアプリには移りません。
       </p>
     </div>
   );
