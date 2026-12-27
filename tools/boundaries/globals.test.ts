@@ -17,6 +17,7 @@ const eslint = new ESLint({
   ruleFilter: ({ ruleId }) =>
     [
       'no-restricted-globals',
+      'no-restricted-imports',
       'no-restricted-syntax',
       '@typescript-eslint/no-restricted-types',
     ].includes(ruleId),
@@ -102,7 +103,7 @@ describe('R2 を呼ぶ場所', () => {
 describe('外の URL を取りに行く場所', () => {
   const OUTSIDE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
 
-  it.each(['fetch(url)', "globalThis['fetch'](url)", 'self.fetch(url)'])(
+  it.each(['fetch(url)', "globalThis['fetch'](url)", 'self.fetch(url)', 'new WebSocket(url)'])(
     'ほかのファイルからは使えない: %s',
     async (call) => {
       const code = `export const a = (url: string) => ${call};`;
@@ -117,6 +118,12 @@ describe('外の URL を取りに行く場所', () => {
       await expect(brokenRules(OUTSIDE, code)).resolves.toEqual([]);
     },
   );
+
+  it('ソケットも、ほかのファイルからは開けない', async () => {
+    const code = "import { connect } from 'cloudflare:sockets';\nexport const a = connect;";
+    const path = 'apps/worker/src/contexts/library/infrastructure/site-source.ts';
+    await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-imports']);
+  });
 });
 
 describe('守っている書き方', () => {

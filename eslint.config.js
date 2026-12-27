@@ -136,7 +136,10 @@ export default defineConfig(
   {
     files: [`apps/worker/src/**/${SOURCE}`],
     ignores: [OUTSIDE_MODULE, MAIL_MODULE],
-    rules: { 'no-restricted-globals': ['error', 'fetch', 'globalThis', 'self'] },
+    rules: {
+      'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'globalThis', 'self'],
+      'no-restricted-imports': ['error', 'cloudflare:sockets'],
+    },
   },
   {
     files: ['apps/web/**/*.tsx'],
