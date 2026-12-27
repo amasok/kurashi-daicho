@@ -64,6 +64,15 @@ describe('合計', () => {
     expect(totalsOf(products, today).monthly).toBe(1);
   });
 
+  it('大きな金額でも、1 年あたりがずれない', () => {
+    const products = [
+      paying([price('2026-01-01', 816_515_686, 3)]),
+      paying([price('2026-01-01', 589_255_148, 2)]),
+      paying([price('2026-01-01', 1, 24)]),
+    ];
+    expect(totalsOf(products, today).yearly).toBe(6_801_593_633);
+  });
+
   it('止めたもの・手放したもの・消したものは除く。止める日が先なら、まだ入る', () => {
     const history = [price('2026-01-01', 1000)];
     const total = (fields: Partial<Product>) => totalsOf([paying(history, fields)], today).monthly;
@@ -119,6 +128,14 @@ describe('払った額の目安', () => {
 
   it('止めた日からは数えない', () => {
     expect(estimate([price('2026-01-15', 100)], '2026-12-27', '2026-03-15')).toBe(200);
+  });
+
+  it('手放した日からは数えない', () => {
+    const history = [price('2022-04-01', 50_000, 12)];
+    const total = (disposedOn: string) =>
+      paidEstimate(paying(history, { disposedOn: date(disposedOn) }), payment, today);
+    expect(total('2023-05-01')).toBe(100_000);
+    expect(total('2023-04-01')).toBe(50_000);
   });
 
   const renewed = (on: string, previousDueOn: string, amount: number) =>

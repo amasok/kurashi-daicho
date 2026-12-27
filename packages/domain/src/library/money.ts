@@ -68,10 +68,10 @@ export function totalsOf(
   products: readonly AnyProduct[],
   today: CalendarDate,
 ): { readonly monthly: number; readonly yearly: number } {
-  const monthly = products
-    .flatMap((product) => payingOf(product, today))
-    .reduce((total, paying) => total + paying.monthly, 0);
-  return { monthly: toYen(monthly), yearly: toYen(monthly * 12) };
+  const all = products.flatMap((product) => payingOf(product, today));
+  const total = (months: number) =>
+    toYen(all.reduce((sum, { amount, every }) => sum + (amount * months) / every, 0));
+  return { monthly: total(1), yearly: total(12) };
 }
 
 /** 割り算の小さなずれで、ちょうど半分の額が切り捨てにならないようにする */
@@ -91,7 +91,7 @@ export function amountChanges(product: AnyProduct, paymentId: string): AmountCha
 
 /**
  * 払った額の目安 (円)。金額の記録ごとに、その日から `every` か月ごとに、次の記録か、止めた日か、
- * 今日まで払ったとみなす。同じ期限を 2 台が違う金額で更新していたら、ID が小さいほうだけを数える
+ * 手放した日か、今日まで払ったとみなす。止めた日と手放した日の分は数えない。同じ期限を 2 台が違う金額で更新していたら、ID が小さいほうだけを数える
  */
 export function paidEstimate(
   product: AnyProduct,
@@ -108,6 +108,7 @@ export function paidEstimate(
     const isPaid = (on: CalendarDate) =>
       on <= today &&
       (stoppedOn === undefined || on < stoppedOn) &&
+      (product.disposedOn === undefined || on < product.disposedOn) &&
       (next === undefined || on < next.on);
     if (!isPaid(entry.on)) return total;
     let count = 1;

@@ -1,5 +1,4 @@
 import {
-  actionOf,
   type AgentMark,
   type CalendarDate,
   type Cancellation,
@@ -11,6 +10,7 @@ import {
   type DocumentType,
   type HistoryEntry,
   type ImageProblem,
+  isKnownAction,
   isKnownHow,
   MAX_FILES,
   MAX_LINKS,
@@ -403,7 +403,8 @@ const linesOf = (...lines: readonly (string | false | undefined)[]): string =>
 const deadlineText = (deadline: Deadline): string =>
   linesOf(
     `${oneLine(deadline.name)} ${dateText(deadline.dueOn)}`,
-    ACTION_NAMES[actionOf(deadline)] +
+    // 長さのない「自動で続く」を、手続きが要るものと見分けられるように、記録のとおりに出す
+    ACTION_NAMES[isKnownAction(deadline.action) ? deadline.action : 'end'] +
       (deadline.months === undefined ? '' : `、${String(deadline.months)} か月ごと`),
   ) + noticeText(deadline.notice);
 

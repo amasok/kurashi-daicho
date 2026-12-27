@@ -53,21 +53,23 @@ export interface Renewal extends Pick<HistoryEntry, 'paymentId' | 'amount' | 'ev
 }
 
 /**
- * 期限を次へ進め、記録を 1 つ足す。長さがまだなければ、前の期限との差にする。
+ * 期限を次へ進め、記録を 1 つ足す。長さがまだなければ、前の期限との差にする。長さのない `auto` は、
+ * 見せていたとおり `renew` にする。長さが入って自動で続くものに変わり、画面から消えないように。
  * 人が見て進めるので、期限は確かめたことにする
  */
 export function renewDeadline(
   product: Product,
   { dueOn, ...renewal }: Renewal,
   now: number,
-): Product | 'not-renewable' | 'too-many-history' {
+): Product | 'not-renewable' | 'not-later' | 'too-many-history' {
   const { deadlines = [], history = [] } = product;
   const deadline = deadlines.find(({ id }) => id === renewal.deadlineId);
   if (!deadline || actionOf(deadline) !== 'renew') return 'not-renewable';
+  if (dueOn <= deadline.dueOn) return 'not-later';
   if (history.length >= MAX_HISTORY) return 'too-many-history';
   const previousDueOn = deadline.dueOn;
   const months = isPeriod(deadline.months) ? undefined : monthsBetween(previousDueOn, dueOn);
-  const next = { ...deadline, dueOn, ...(months !== undefined && { months }) };
+  const next = { ...deadline, action: 'renew', dueOn, ...(months !== undefined && { months }) };
   return {
     ...markItemChecked(product, itemKey('deadline', deadline.id)),
     deadlines: deadlines.map((found) => (found === deadline ? next : found)),

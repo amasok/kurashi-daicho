@@ -48,6 +48,18 @@ describe('更新した', () => {
     expect(after.deadlines?.[0]?.months).toBe(12);
   });
 
+  it('長さのない「自動で続く」は、更新した後も、手続きが要るものとして残る', () => {
+    const open = { ...without(deadline, 'months'), action: 'auto' };
+    const after = renewed({}, { ...base, deadlines: [open] });
+    expect(after.deadlines).toEqual([{ ...deadline, dueOn: '2028-12-20' }]);
+  });
+
+  it('前の期限より後でなければ断る', () => {
+    for (const dueOn of [deadline.dueOn, date('2020-01-01')]) {
+      expect(renewDeadline(base, { ...renewal, dueOn }, 1)).toBe('not-later');
+    }
+  });
+
   it('期限がないか、手続きの要らないものは断る。記録がいっぱいでも断る', () => {
     const other = { ...renewal, deadlineId: id(99) };
     expect(renewDeadline(base, other, 1)).toBe('not-renewable');
