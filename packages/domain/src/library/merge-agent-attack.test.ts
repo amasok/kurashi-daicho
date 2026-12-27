@@ -226,3 +226,16 @@ describe('2 台の端末とエージェントが重ねて書く', () => {
     expect(compared).toBeGreaterThan(500);
   });
 });
+
+it('製品を捨てるほうを選んで、聞かずに人の値にそろえた項目には、印を付けない', () => {
+  const base = { ...plain, documents: [], price: 100 };
+  const theirs: Product = {
+    ...base,
+    price: 200,
+    agent: { name: '架空のお手伝いさん', at: 2000, action: 'edited', unchecked: ['price'] },
+  };
+  const mine = { ...base, price: 300, deletedAt: 3000 };
+  const result = mergeProducts({ base, mine, theirs }, { deletion: 'mine' });
+  expect(result).toMatchObject({ status: 'merged', product: { price: 300 } });
+  if (result.status === 'merged') expect(uncheckedItems(result.product)).toEqual([]);
+});
