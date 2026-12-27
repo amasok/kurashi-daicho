@@ -105,6 +105,8 @@ export interface ProductPage {
   /** 変更の番号の順 */
   readonly products: readonly ProductState[];
   readonly more: boolean;
+  /** 応答を返したときの、サーバーの時計での日時。分からなければ null */
+  readonly answeredAt: number | null;
 }
 
 export interface ProductWrite {

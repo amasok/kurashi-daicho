@@ -1,15 +1,16 @@
 import {
   type CalendarDate,
+  deletedDocuments,
   matchesSearch,
   nearestWarranty,
   type Product,
   type ProductDocument,
-  recentlyDeleted,
   searchKeys,
   type Warranty,
   warrantyExpiry,
   type WarrantyState,
   warrantyState,
+  withoutExpired,
 } from '@torisetsu/domain/library';
 import { isDeleted, isDisposed, isInUse, type ProductEntry } from './state.ts';
 
@@ -93,15 +94,18 @@ export interface DeletedDocument {
   readonly document: ProductDocument;
 }
 
-/** 最近消したものから。戻せる日を過ぎたものは出さない */
-export const listDeletedDocuments = (
-  entries: readonly ProductEntry[],
-  now: number,
-): DeletedDocument[] =>
+/**
+ * 最近消したものから。もう戻せないと分かっているものは出さない。
+ * 端末の時計はずれていることがあるので、日付だけでは隠さない
+ */
+export const listDeletedDocuments = (entries: readonly ProductEntry[]): DeletedDocument[] =>
   entries
     .filter((entry) => !isDeleted(entry))
     .flatMap((entry) =>
-      recentlyDeleted(entry.product, now).map((document) => ({ entry, document })),
+      deletedDocuments(withoutExpired(entry.product as Product, entry.expired)).map((document) => ({
+        entry,
+        document,
+      })),
     )
     .sort((a, b) => (b.document.deletedAt ?? 0) - (a.document.deletedAt ?? 0));
 

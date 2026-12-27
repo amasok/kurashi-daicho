@@ -91,6 +91,8 @@ export function createShelf(
   };
   /** 端末に書けず、メモリのほうが進んでいる */
   let ahead = false;
+  /** 控えが最新だと確かめた日時 (サーバーの時計)。端末には残さない */
+  let checkedAt: number | null = null;
   let turn: Promise<unknown> = Promise.resolve();
 
   /** このタブの中では 1 つずつ行う。通信は、この中で待たない */
@@ -148,6 +150,11 @@ export function createShelf(
     vault,
     position: (): Position | null => memory.position,
     products: (): ReadonlyMap<string, Shown> => memory.products,
+    checkedAt: (): number | null => checkedAt,
+    /** 最後まで受け取った。`at` は、その応答の日時 */
+    markChecked(at: number | null): void {
+      checkedAt = at ?? checkedAt;
+    },
     /** 端末に置いている。false なら、画面を閉じると消える */
     kept: (): boolean => device !== null,
     /** 端末に置けないので、メモリだけで使う */

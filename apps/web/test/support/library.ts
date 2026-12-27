@@ -158,6 +158,7 @@ export class FakeLibraryServer {
             generation: this.generation,
             products: later.slice(0, this.pageSize),
             more: later.length > this.pageSize,
+            answeredAt: this.time,
           };
         }),
       put: (_vaultId, write) =>
@@ -542,6 +543,8 @@ export class MemoryLibraryStore implements LibraryStore {
 /** 1 つの端末。`remembered` は、鍵を置いているアカウント */
 export class FakeDevice {
   photos: PhotoPort = noPhotos;
+  /** 端末の時計の、サーバーとのずれ */
+  skew = 0;
   readonly store = new MemoryLibraryStore();
   readonly lostSessions: true[] = [];
   /** 後でもう一度送る予定。時間は進まないので、`retry` で起こす */
@@ -601,7 +604,7 @@ export class FakeDevice {
       pdf: noPdf,
       keepStorage: () => undefined,
       sessionLost: () => this.lostSessions.push(true),
-      now: () => this.#server.time,
+      now: () => this.#server.time + this.skew,
       ...replaced,
     });
     this.#libraries.add(library);

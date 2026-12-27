@@ -25,8 +25,15 @@ const CODES: Partial<Record<HttpFailure, ApiErrorCode>> = {
   reset_refused: 'reset-refused',
 };
 
+export interface TimedBody {
+  readonly body: unknown;
+  readonly answeredAt: number | null;
+}
+
 export interface Http {
   readonly get: (path: string) => Promise<unknown>;
+  /** `answeredAt` は、応答を返したときの、サーバーの時計での日時 (ミリ秒)。分からなければ null */
+  readonly getWithTime: (path: string) => Promise<TimedBody>;
   readonly post: (path: string, body?: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
   readonly delete: (path: string) => Promise<unknown>;
@@ -63,6 +70,13 @@ export function httpClient(
       });
   return {
     get: (path) => sendText(toError, path, {}),
+    getWithTime: async (path) => {
+      const { text, date } = await send(toError, path, {}, async (response) => ({
+        text: await response.text(),
+        date: Date.parse(response.headers.get('Date') ?? ''),
+      }));
+      return { body: parseBody(toError, text), answeredAt: Number.isNaN(date) ? null : date };
+    },
     post: sendJson('POST'),
     put: sendJson('PUT'),
     delete: (path) => sendJson('DELETE')(path),
@@ -96,7 +110,10 @@ export function httpClient(
 type ToError = (failure: HttpFailure, body?: unknown) => Error;
 
 async function sendText(toError: ToError, path: string, init: RequestInit): Promise<unknown> {
-  const text = await send(toError, path, init, (response) => response.text());
+  return parseBody(toError, await send(toError, path, init, (response) => response.text()));
+}
+
+function parseBody(toError: ToError, text: string): unknown {
   if (text === '') return undefined;
   // API の代わりに、画面や接続業者のページが 200 で返ることがある。済んだことにしない
   const parsed = parseJson(text);

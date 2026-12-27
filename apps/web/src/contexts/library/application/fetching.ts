@@ -161,7 +161,7 @@ export const hasWaiting = <Found>(shelf: Shelf, kind: Waiting<Found>): boolean =
 function waitingIn<Found>(shown: Shown, kind: { waiting: (product: Product) => Found }) {
   const product = editable(latestOf(shown));
   if (!product || product.deletedAt !== undefined || shown.unread) return undefined;
-  const waiting = shown.pending && toEntry(shown, true)?.waiting;
+  const waiting = shown.pending && toEntry(shown, true, null)?.waiting;
   return waiting && waiting.step !== 'send' ? undefined : kind.waiting(product);
 }
 

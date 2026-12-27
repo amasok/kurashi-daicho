@@ -84,6 +84,7 @@ async function aboutFile<T>(request: Promise<T>): Promise<T> {
 
 interface Http {
   readonly get: (path: string) => Promise<unknown>;
+  readonly getWithTime: (path: string) => Promise<{ body: unknown; answeredAt: number | null }>;
   readonly post: (path: string, body: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
   readonly delete: (path: string) => Promise<unknown>;
@@ -106,10 +107,15 @@ interface Encoding {
 export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi {
   return {
     async list(vaultId, after) {
-      const body = await http.get(`${productsOf(vaultId)}?after=${String(after)}`);
+      const path = `${productsOf(vaultId)}?after=${String(after)}`;
+      const { body, answeredAt } = await http.getWithTime(path);
       const page = listProductsResponseSchema.safeParse(body).data;
       if (!page) throw libraryError('unexpected_response');
-      return { ...page, products: page.products.map((product) => toState(product, decode)) };
+      return {
+        ...page,
+        answeredAt,
+        products: page.products.map((product) => toState(product, decode)),
+      };
     },
 
     async put(vaultId, { productId, record, fileIds, ...write }) {

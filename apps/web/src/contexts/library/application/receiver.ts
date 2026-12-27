@@ -58,6 +58,7 @@ export async function receiveChanges(
     }
     // 位置が進んでいないと、同じ所を受け取り続ける
     if (more && moved.after <= from) return;
+    if (!more) shelf.markChecked(page.answeredAt);
   }
 }
 
@@ -199,7 +200,8 @@ async function listAfter(api: Pick<LibraryApi, 'list'>, vault: RecordVault, afte
   }
   if (page.more && last === after) throw new LibraryError('trouble');
   const received = await Promise.all(page.products.map((state) => openVersion(vault, state)));
-  return { generation: page.generation, more: page.more, after: last, received };
+  const { generation, more, answeredAt } = page;
+  return { generation, more, answeredAt, after: last, received };
 }
 
 async function openVersion(vault: RecordVault, state: ProductState): Promise<OpenedVersion> {

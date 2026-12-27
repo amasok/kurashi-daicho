@@ -10,13 +10,15 @@ export {
 export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
 export {
   addDocument,
+  deletedDocuments,
   dropDocument,
+  expiredDocuments,
   hasManual,
-  recentlyDeleted,
   removeDocument,
   replaceFiles,
   restoreDocument,
   settled,
+  withoutExpired,
 } from './documents.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
