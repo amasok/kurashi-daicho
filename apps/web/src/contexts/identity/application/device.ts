@@ -31,7 +31,12 @@ export async function openWithDevice(
   { accountId, deviceId, privateKey }: RememberedDevice,
   session: KeyPendingSession,
 ): Promise<OpenSession | null> {
-  const challenge = await api.unlockChallenge();
+  const challenge = await api.unlockChallenge().catch((error: unknown) => {
+    // 今日はもう署名では開けない。パスキーと復旧キーでは開けるので、そちらに進める
+    if (error instanceof ApiError && error.code === 'daily-limit') return null;
+    throw error;
+  });
+  if (!challenge) return null;
   const signature = await signDeviceProof(privateKey, {
     purpose: 'unlock',
     account: accountId,

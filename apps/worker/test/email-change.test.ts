@@ -373,7 +373,7 @@ describe('知らせ', () => {
 });
 
 // tools/deploy/config.test.ts と docs/cost.md の数
-it('書く行は、申し込みで 7 行、切り替えで 10 行', async () => {
+it('書く行は、申し込みで 7 行、切り替えで 11 行 (送った知らせを数える 3 行を含む)', async () => {
   const { DB, written } = meteredD1(env.DB);
   const { sent, server, browser, account } = await setUp({ DB });
   await enter(server, sent);
@@ -382,5 +382,5 @@ it('書く行は、申し込みで 7 行、切り替えで 10 行', async () => 
   const requested = await askChange(browser, sent);
   const asked = written() - start;
   expect((await change(browser, account, requested)).status).toBe(204);
-  expect([asked, written() - start - asked]).toEqual([7, 10]);
+  expect([asked, written() - start - asked]).toEqual([7, 11]);
 });

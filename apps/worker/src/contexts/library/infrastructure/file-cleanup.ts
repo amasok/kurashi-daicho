@@ -1,5 +1,5 @@
 import { ENCRYPTED_CHUNK_BYTES } from '@torisetsu/contract/library';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { DETACHED_FILE_LIFETIME, UPLOAD_LIFETIME } from '../application/limits.ts';
 import { ALL } from './conditions.ts';
@@ -37,15 +37,20 @@ export async function expireFiles(d1: D1Database, now: number): Promise<void> {
 
 /**
  * 「消している」ファイルを R2 から消し、消せた分だけ行を消して使用量を減らす。
- * どこで止まっても、次の日に続きから行う。途中までの分は、使用量に数えたまま残る
+ * どこで止まっても、次の日に続きから行う。途中までの分は、使用量に数えたまま残る。
+ *
+ * 1 人の使用量がずれて引ききれなければ、0 にして進める。止めると、ほかの人のファイルも消えないため。
+ * 全体の量は、少なく数えると R2 の枠を超えうるので、引ききれなければ失敗にする
+ * @returns 引ききれない人がいたら true
  */
 export async function deleteFiles(
   d1: D1Database,
   bucket: FileBucket,
   limits: R2Limits,
   now: number,
-): Promise<void> {
+): Promise<boolean> {
   const db = drizzle(d1);
+  let mismatched = false;
   const due = sql`${files.state} = 'deleting' AND ${settled(now)}`;
   for (let round = 0; round < DELETIONS_PER_DAY; round++) {
     // 断片の行がなくても、登録した数だけ消す。D1 を前の時点に戻すと、行だけがなくなることがあるため
@@ -65,25 +70,33 @@ export async function deleteFiles(
         when: sql`EXISTS (SELECT 1 FROM ${files} WHERE ${due})`,
       }),
     ]);
-    if (!permit || !found || found.ids === '[]') return;
+    if (!permit || !found || found.ids === '[]') return mismatched;
     await bucket.delete(permit, JSON.parse(found.keys) as string[]);
 
     // 片付けが 2 つ重なり、その間に同じ ID が登録し直されていたら、新しい行は消さない
     const gone = sql`(SELECT ${files.id} FROM ${files} WHERE ${files.id} IN (SELECT value FROM json_each(${found.ids})) AND ${due})`;
-    await db.batch([
+    const released = sql`(SELECT scope, sum(bytes) AS bytes, count(*) AS files FROM (SELECT created_by AS scope, bytes FROM files WHERE id IN ${gone} UNION ALL SELECT ${ALL}, bytes FROM files WHERE id IN ${gone}) GROUP BY scope) AS gone`;
+    const left = (used: SQL) =>
+      sql`CASE WHEN gone.scope = ${ALL} THEN ${used} ELSE max(0, ${used}) END`;
+    const [short] = await db.batch([
+      db
+        .select({ scope: storageUsage.scope })
+        .from(storageUsage)
+        .innerJoin(released, sql`gone.scope = ${storageUsage.scope}`)
+        .where(sql`${storageUsage.fileBytes} < gone.bytes OR ${storageUsage.files} < gone.files`),
       db
         .update(storageUsage)
         .set({
-          fileBytes: sql`${storageUsage.fileBytes} - gone.bytes`,
-          files: sql`${storageUsage.files} - gone.files`,
+          fileBytes: left(sql`${storageUsage.fileBytes} - gone.bytes`),
+          files: left(sql`${storageUsage.files} - gone.files`),
         })
-        .from(
-          sql`(SELECT scope, sum(bytes) AS bytes, count(*) AS files FROM (SELECT created_by AS scope, bytes FROM files WHERE id IN ${gone} UNION ALL SELECT ${ALL}, bytes FROM files WHERE id IN ${gone}) GROUP BY scope) AS gone`,
-        )
+        .from(released)
         .where(sql`${storageUsage.scope} = gone.scope`),
       db.delete(files).where(sql`${files.id} IN ${gone}`),
     ]);
+    mismatched ||= short.length > 0;
   }
+  return mismatched;
 }
 
 /** 1 ファイルの断片の数の限り。見回りで見つけたものも、これより多いものは扱わない */

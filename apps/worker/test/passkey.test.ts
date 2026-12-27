@@ -498,6 +498,8 @@ describe('知らせのメール', () => {
     await run(server.time + 3 * HOUR);
     expect([sent.length, await count('notices')]).toEqual([4, 0]);
 
+    // 1 人の 1 日の数に達しているので、日を変える
+    server.time += 24 * HOUR;
     status = 500;
     await addPasskey(browser, account);
     await run(server.time + 7 * 24 * HOUR);

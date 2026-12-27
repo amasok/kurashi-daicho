@@ -141,12 +141,14 @@ describe('パスキーを消す', () => {
   });
 
   it('数の上限まで足せ、並行して足しても超えない。1 つ消せば、また足せる', async () => {
-    const { browser, account } = await setUp();
+    const { sent, server, browser, account } = await setUp();
     let first: Passkey | undefined;
     for (let index = 0; index < MAX_PASSKEYS - 1; index += 1) {
       const added = await addPasskey(browser, account);
       first ??= added;
     }
+    // 足し始められる 1 日の数も、同じなので、日を変える
+    server.time += 24 * HOUR;
     const bodies = [];
     for (let index = 0; index < 3; index += 1) {
       const challenge = await browser.passkeyChallenge();
@@ -156,7 +158,9 @@ describe('パスキーを消す', () => {
       ({ status }) => status,
     );
     expect(statuses.sort()).toEqual([204, 403, 403]);
-    expect([await count('passkeys'), await count('notices')]).toEqual([MAX_PASSKEYS, 0]);
+    // 断ったものの知らせはない
+    const notices = (await count('notices')) + subjects(sent).length;
+    expect([await count('passkeys'), notices]).toEqual([MAX_PASSKEYS, MAX_PASSKEYS]);
     const { authKey } = account.request;
     await browser.post(REMOVE_PASSKEY, { authKey, passkeyId: first?.authenticator.id });
     await addPasskey(browser, account);

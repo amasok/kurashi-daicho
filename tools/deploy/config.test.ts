@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { OWN_WRITES_PER_DAY, PENDING_WRITES } from '@torisetsu/domain/identity';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { parseJsonc, withDatabaseId } from './config.ts';
@@ -115,7 +116,7 @@ describe('デプロイの設定', () => {
     });
 
     describe('1 日に D1 に書く行', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost で測る
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
         R2_READ_DAILY_LIMIT: 1,
@@ -130,8 +131,13 @@ describe('デプロイの設定', () => {
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
         MANUAL_FETCH_DAILY_LIMIT: 1,
-        // メールアドレスの変更か、退会とその取り消し。1 回ごとに、届いたコードが 1 つ要る
-        EMAIL_DAILY_LIMIT: 15,
+        // メールアドレスの変更か、退会とその取り消しの 11 行 (送った知らせを数える分は、下の知らせに入れる) と、
+        // 鍵を開く前の 16 行。1 回ごとに、届いたコードが 1 つ要る
+        EMAIL_DAILY_LIMIT: 27,
+        // パスキーを足し始めて、足して、消す。復旧キーの作り直しは 6 行
+        KEY_CHANGE_DAILY_LIMIT: 11,
+        // 送った知らせを数える、日・月・宛先の 3 行と、片付けの 1 行
+        EMAIL_NOTICE_DAILY_LIMIT: 4,
         // 共有の保管庫の操作の、重さ 1 につき
         HOUSEHOLD_DAILY_LIMIT: 10,
         // 通知。知らせる日を書く、宛先を書く (いつか消す分も)、送った印を書く。reminder-cost で測る。
@@ -140,8 +146,16 @@ describe('デプロイの設定', () => {
         PUSH_SUBSCRIPTION_DAILY_LIMIT: 3,
         PUSH_SEND_DAILY_LIMIT: 2,
       };
-      const rowsOf = (vars: Record<string, string | number>) =>
-        Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
+      /**
+       * 1 人の数だけで止めるもの。パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
+       * ほかの人の回数で断らないように、アプリ全体の上限を置かない。人が増えたら、ここも増やす (docs/cost.md)
+       */
+      const ROWS_PER_PERSON = PENDING_WRITES.limit + 1 + OWN_WRITES_PER_DAY['end-others'] * 3 + 1;
+      const PEOPLE = 8 + 3;
+      const rowsOf = (
+        vars: Partial<Record<string, string | number>>,
+        costs: Record<string, number> = ROWS,
+      ) => Object.entries(costs).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
       /**
        * 名前を替える前の開発環境。新しいものと入れ替わるまで、同じ枠を使い続ける。上限は前のまま。
        * 消したら、ここからも消す (docs/cost.md)
@@ -161,14 +175,20 @@ describe('デプロイの設定', () => {
         REMINDER_DAYS_DAILY_LIMIT: 0,
         PUSH_SUBSCRIPTION_DAILY_LIMIT: 0,
         PUSH_SEND_DAILY_LIMIT: 0,
+        KEY_CHANGE_DAILY_LIMIT: 0,
+        EMAIL_NOTICE_DAILY_LIMIT: 0,
       };
-      const current = environments.reduce((sum, [, { vars }]) => sum + rowsOf(vars), 0);
+      const current = environments.reduce(
+        (sum, [, { vars }]) => sum + rowsOf(vars),
+        ROWS_PER_PERSON * PEOPLE,
+      );
 
       it('前の開発環境がまだ動いていても、無料の枠 (10 万行) に余裕を残す', () => {
         // 前の環境のトークンには、共有の保管庫の包みがない (1 個 12 行)
         const previous =
-          rowsOf(PREVIOUS_DEVELOPMENT) - PREVIOUS_DEVELOPMENT.AGENT_TOKEN_DAILY_LIMIT * 20;
-        expect([current, previous]).toEqual([82_662, 11_904]);
+          rowsOf(PREVIOUS_DEVELOPMENT, { ...ROWS, EMAIL_DAILY_LIMIT: 15 }) -
+          PREVIOUS_DEVELOPMENT.AGENT_TOKEN_DAILY_LIMIT * 20;
+        expect([current, previous]).toEqual([83_826, 11_904]);
         expect(current + previous).toBeLessThanOrEqual(96_000);
       });
     });

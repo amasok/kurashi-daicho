@@ -168,6 +168,20 @@ describe('復旧キーを作り直す', () => {
     expect(await opensWith(server, next)).toBe(true);
   });
 
+  it('1 日の数に達していたら、前のものが使えるまま、理由を伝えて、同じものを送り直せる', async () => {
+    const { identity, server, recoveryKey } = await signUp();
+    const next = await noteNewKey(identity);
+    server.fail('replaceRecoveryKey', 'daily-limit');
+    await identity.keys.replaceRecoveryKey(next.slice(-4));
+    expect(identity.state()).toMatchObject({
+      view: { screen: 'new-recovery-key-check' },
+      problem: 'daily-limit',
+    });
+    expect(await opensWith(server, recoveryKey)).toBe(true);
+    await identity.keys.replaceRecoveryKey(next.slice(-4));
+    viewOf(identity, 'recovery-key-replaced');
+  });
+
   it.each(['届いていた', '届いていなかった'])(
     '確かめることもできなければ、両方を残すよう伝え、つながれば決まる (%s)',
     async (arrived) => {

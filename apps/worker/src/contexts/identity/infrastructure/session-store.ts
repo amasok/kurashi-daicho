@@ -5,12 +5,19 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import type { ChallengeStore, SessionStore } from '../application/ports.ts';
 import type { Session } from '../application/session.ts';
 import { notWithdrawn, reachable, usable, writable } from './account-conditions.ts';
-import { keyChange, recordNotice } from './key-change.ts';
+import { limitedKeyChange, recordNotice } from './key-change.ts';
+import { endOthersCount } from './own-writes.ts';
 import { cancelReset, resetPending, verifiedByEmail } from './reset-store.ts';
 import { accounts, challenges, devices, resets, sessions } from './schema.ts';
 
 /** @param deviceIds 端末の ID を選ぶ問い合わせ */
 export type EndPushes = (deviceIds: SQL, when: SQL) => BatchItem<'sqlite'>;
+
+/** ログアウトのほかに、止めるものがあるかの条件。agent と reminder の表を読むので、app/ が渡す */
+export interface Connections {
+  readonly agents: (accountId: string) => SQL;
+  readonly pushes: (deviceIds: SQL) => SQL;
+}
 
 /**
  * @param endAgents 「ほかをすべてログアウト」と同じ batch で、エージェントを止める文。
@@ -21,6 +28,7 @@ export function sessionStore(
   d1: D1Database,
   endAgents: (accountId: string, now: number, when: SQL) => BatchItem<'sqlite'>[],
   endPushes: EndPushes,
+  connections: Connections,
 ): SessionStore {
   const db = drizzle(d1);
   return {
@@ -218,22 +226,23 @@ export function sessionStore(
 
     async endOthers(change) {
       const { accountId, tokenHash, deviceId } = change.session;
-      const { record, recorded } = keyChange(db, change);
-      const [noticed] = await db.batch([
-        record,
+      // セッションの切れた端末にも、宛先は残っている
+      const otherDevices = sql`SELECT id FROM ${devices} WHERE ${devices.accountId} = ${accountId} AND ${devices.id} IS NOT ${deviceId}`;
+      const { statements, recorded, outcomeOf } = limitedKeyChange(db, change, {
+        due: sql`(EXISTS (SELECT 1 FROM sessions AS other WHERE other.account_id = ${accountId} AND other.token_hash <> ${tokenHash} AND other.expires_at > ${change.now}) OR ${connections.pushes(otherDevices)} OR ${connections.agents(accountId)})`,
+        daily: endOthersCount(db, { accountId, now: change.now }),
+      });
+      const [decided, noticed] = await db.batch([
+        ...statements,
         db
           .delete(sessions)
           .where(
             and(eq(sessions.accountId, accountId), ne(sessions.tokenHash, tokenHash), recorded),
           ),
-        // セッションの切れた端末にも、宛先は残っている
-        endPushes(
-          sql`SELECT id FROM ${devices} WHERE ${devices.accountId} = ${accountId} AND ${devices.id} IS NOT ${deviceId}`,
-          recorded,
-        ),
+        endPushes(otherDevices, recorded),
         ...endAgents(accountId, change.now, recorded),
       ]);
-      return noticed.length === 1;
+      return outcomeOf(decided, noticed);
     },
   };
 }

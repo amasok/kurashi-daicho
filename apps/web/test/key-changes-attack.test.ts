@@ -136,6 +136,7 @@ async function assertTruthful(
 const CODES: ApiErrorCode[] = [
   'unreachable',
   'too-many-requests',
+  'daily-limit',
   'trouble',
   'unauthenticated',
   'forbidden',

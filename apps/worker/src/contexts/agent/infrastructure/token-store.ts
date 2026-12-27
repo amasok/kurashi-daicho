@@ -182,6 +182,10 @@ export function stopAllAgents(
   ];
 }
 
+/** ほかのコンテキストの文に入れる、`stopAllAgents` で止めるものがあるかの条件 */
+export const agentsConnected = (accountId: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(eq(agentTokens.accountId, accountId), isNull(agentTokens.stoppedAt))})`;
+
 /**
  * 止めたものと期限の切れたものを片付ける文。`ended` の包みを先に消し、`remove` を後に置く。
  *

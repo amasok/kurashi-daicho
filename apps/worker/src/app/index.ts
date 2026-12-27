@@ -18,6 +18,7 @@ import { createApp } from './create-app.ts';
 import { identityDependencies } from './dependencies/identity.ts';
 import { reminderAccess, reminderSending } from './dependencies/reminder.ts';
 import {
+  logCleanUpFailure,
   logMailFailure,
   logPushes,
   logPushKeysUnusable,
@@ -43,7 +44,7 @@ export default {
     if (isReminderTime(now)) return remind(env, now);
     const cleanUps: (() => Promise<void>)[] = [
       () => deleteExpiredRows(DB, now),
-      () => deleteOldAccounts(DB, now),
+      () => deleteOldAccounts(DB, now, logCleanUpFailure),
       () => deleteOldTokens(DB, now),
       () => deleteExpiredWrites(DB, now),
       () => deleteExpiredHouseholdRows(DB, now),
@@ -52,9 +53,13 @@ export default {
     // D1 を前の時点に戻す間は、スイッチを切って止める。R2 も呼ばない (docs/stage-3.md)
     if (env.LIBRARY_ENABLED === 'true') {
       cleanUps.push(
-        () => purgeDeletedProducts(DB, now),
+        () => purgeDeletedProducts(DB, now, logCleanUpFailure),
         () => expireFiles(DB, now),
-        () => deleteFiles(DB, fileBucket(env), readFileSettings(env), now),
+        async () => {
+          if (await deleteFiles(DB, fileBucket(env), readFileSettings(env), now)) {
+            logCleanUpFailure();
+          }
+        },
         async () => {
           const uncounted = await auditBucket(DB, fileBucket(env), readFileSettings(env), now);
           if (uncounted) logUncountedFile();

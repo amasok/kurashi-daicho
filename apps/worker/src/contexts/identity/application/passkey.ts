@@ -21,10 +21,12 @@ import {
 const DECOY =
   'pQECAyYgASFYIGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWIlggT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU';
 
-export function issuePasskeyRegistrationChallenge(
-  deps: Pick<IdentityDependencies, 'challenges' | 'now'>,
+/** 1 日の数に達していたら、何も書かずに undefined を返す */
+export async function issuePasskeyRegistrationChallenge(
+  deps: Pick<IdentityDependencies, 'challenges' | 'ownWrites' | 'now'>,
   session: OpenSession,
-): Promise<string> {
+): Promise<string | undefined> {
+  if (!(await deps.ownWrites.reservePasskeyChallenge(session, deps.now()))) return undefined;
   return issueChallenge(deps, { purpose: 'passkey-registration', sessionId: session.id });
 }
 

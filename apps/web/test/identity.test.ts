@@ -593,6 +593,21 @@ describe('違うアカウント', () => {
     expect(browser.store.current?.accountId).toBe(server.accounts.get(TARO)?.id);
   });
 
+  it('署名で開ける 1 日の数に達していたら、端末の鍵を残したまま、復旧キーで開ける', async () => {
+    const browser = new FakeBrowser();
+    const identity = await browser.open();
+    const recoveryKey = await signUp(identity);
+    browser.server.session = null;
+    await identity.wake();
+    identity.signIn();
+    browser.server.fail('unlockChallenge', 'daily-limit');
+    await enter(identity);
+    viewOf(identity, 'unlock');
+    expect(browser.store.current).not.toBeNull();
+    await identity.unlockWithRecoveryKey(recoveryKey, true);
+    viewOf(identity, 'open');
+  });
+
   it('やめたときは、途中まで置いた鍵だけを消し、前の人の中身には戻れる', async () => {
     const { browser, identity, taro, hanako } = await shared();
     await enter(identity, TARO);

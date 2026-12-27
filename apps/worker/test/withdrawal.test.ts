@@ -354,7 +354,7 @@ describe('30 日後', () => {
 });
 
 // tools/deploy/config.test.ts と docs/cost.md の数
-it('書く行は、退会で 7 行、取り消して開くと 8 行', async () => {
+it('書く行は、退会で 8 行、取り消して開くと 9 行 (どちらも、送った知らせを数える 3 行を含む)', async () => {
   const { DB, written } = meteredD1(env.DB);
   const { sent, server, browser, account } = await setUp({ DB });
   const start = written();
@@ -363,5 +363,5 @@ it('書く行は、退会で 7 行、取り消して開くと 8 行', async () =
   const back = await comeIn(server, sent);
   const before = written();
   await sessionOf(await cancel(back, account));
-  expect([left, written() - before]).toEqual([7, 8]);
+  expect([left, written() - before]).toEqual([8, 9]);
 });

@@ -69,6 +69,8 @@
     // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
     "ANONYMOUS_CODE_DAILY_LIMIT": "10000",
     "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "10000",
+    // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
+    "KEY_CHANGE_DAILY_LIMIT": "10000",
     // 順に、dev:worker・dev:web・画面のテスト
     "PASSKEY_RP_ID": "localhost",
     "PASSKEY_ORIGINS": "http://localhost:8787,http://localhost:5173,http://localhost:8790",
@@ -160,6 +162,8 @@
         // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
         "ANONYMOUS_CODE_DAILY_LIMIT": "50",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "100",
+        // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
+        "KEY_CHANGE_DAILY_LIMIT": "8",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi-dev.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi-dev.kounoco.net",
@@ -252,6 +256,8 @@
         // だれでも書ける API を 1 日に受け付ける数。D1 の無料の枠から決める (docs/cost.md)
         "ANONYMOUS_CODE_DAILY_LIMIT": "280",
         "ANONYMOUS_CHALLENGE_DAILY_LIMIT": "1000",
+        // 1 日にパスキーを足し始めるか、復旧キーを作り直せる数。アプリ全体の分 (docs/cost.md)
+        "KEY_CHANGE_DAILY_LIMIT": "20",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi.kounoco.net",
