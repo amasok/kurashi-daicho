@@ -317,6 +317,8 @@ describe('リンクの 3 つの記録のまとめ', () => {
           JSON.stringify(record?.links?.find((found) => found.id === id(400 + number))),
         );
         const chosen = choices[`link:${id(400 + number)}`];
+        // 外した側と直した側なら、聞かずに直したほうを残す
+        if (known && (m === undefined || t === undefined)) expect(chosen, label).toBeUndefined();
         let expected: string | undefined;
         if (chosen) expected = chosen === 'mine' ? m : t;
         else if (m === t || (known && b === m)) expected = t;
