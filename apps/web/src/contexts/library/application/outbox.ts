@@ -136,9 +136,12 @@ export function expiredOf(
   return expiredDocuments({ product, changedAt: copy.state.changedAt, checkedAt });
 }
 
-/** 人が直したついでに、もう戻せない書類を外す。それだけのために送ることはしない */
+/**
+ * 人が直したついでに、もう戻せない書類を外す。それだけのために送ることはしない。
+ * 違う所をすべて人に選んでもらう間は、選ぶものを増やさないように、外さない
+ */
 export const tidied = (shown: Shown, product: Product, checkedAt: number | null): Product =>
-  withoutExpired(product, expiredOf(shown, checkedAt));
+  shown.pending?.review ? product : withoutExpired(product, expiredOf(shown, checkedAt));
 
 /** サーバーの、いまの記録を元にする */
 const baseOf = (copy: Copy | null): Pending['base'] => {

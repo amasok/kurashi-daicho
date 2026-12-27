@@ -796,6 +796,95 @@ describe('消した書類の期限と、端末の時計のずれ', () => {
     },
   );
 
+  it('時計が遅れた端末で、消したことを送ってから受け取るまでの間に直しても、外さない', async () => {
+    device.skew = -400 * DAY;
+    const library = await opened();
+    await add(library);
+    await flush(library);
+    const sending = server.hold('put');
+    await library.removeDocument(only(library).id, idOf(library, '保証書'));
+    await sending.reached;
+    const receiving = server.hold('list');
+    sending.release();
+    await receiving.reached;
+    await add(library, { name: '説明書' });
+    receiving.release();
+    await flush(library);
+    expect(all(library)).toEqual(['保証書', '説明書']);
+  });
+
+  it('途中のページまでしか受け取っていなければ、古い控えで期限を決めない', async () => {
+    const library = await removedOne();
+    const second = await opened(other);
+    server.time += 10 * DAY;
+    await library.edit().save(input({ name: 'そらいろ掃除機' }));
+    await flush(library);
+    const kettle = library.state().entries.find(({ product }) => product.documents.length > 0);
+    if (!kettle) throw new Error('製品がない');
+    server.time += 10 * DAY;
+    const documentId = kettle.product.documents[0]?.id ?? '';
+    await library.restoreDocument(kettle.id, documentId);
+    await flush(library);
+    server.time += 12 * DAY;
+    server.pageSize = 1;
+    const [reached, released] = [
+      Promise.withResolvers<undefined>(),
+      Promise.withResolvers<undefined>(),
+    ];
+    let lists = 0;
+    server.before = (method) => {
+      if (method !== 'list') return;
+      lists += 1;
+      if (lists !== 2) return;
+      reached.resolve(undefined);
+      return released.promise;
+    };
+    const syncing = second.sync({ fresh: true });
+    await reached.promise;
+    await second.addDocument(kettle.id, paper({ name: '説明書' }));
+    const held = second.state().entries.find(({ id }) => id === kettle.id);
+    expect(held?.product.documents.map(({ id }) => id)).toContain(documentId);
+    released.resolve(undefined);
+    await syncing;
+    await flush(second);
+  });
+
+  it('受け取る前に時計の遅れた端末で消しても、控えの版より前の日時にしない', async () => {
+    const library = await opened();
+    await add(library);
+    await flush(library);
+    server.offline = true;
+    device.skew = -400 * DAY;
+    const again = device.tab();
+    again.open(hanako);
+    await again.sync();
+    await again.removeDocument(only(again).id, idOf(again, '保証書'));
+    expect(only(again).product.documents[0]?.deletedAt).toBe(server.time);
+  });
+
+  it('サーバーを前の時点に戻しても、版の日時を進めてあれば外さない。重なりにも出さない', async () => {
+    const library = await removedOne();
+    const before = new Map(server.products);
+    const { id } = only(library);
+    const editor = library.edit(id);
+    await editor.save({ ...toInput(editor.start), note: 'メモ' });
+    await flush(library);
+    server.time += 35 * DAY;
+    // docs/release.md の手順 4
+    server.rollBack(
+      new Map([...before].map(([key, state]) => [key, { ...state, changedAt: server.time }])),
+    );
+    expect(listed(await opened(other))).toEqual(['保証書']);
+    await library.sync({ fresh: true });
+    server.time += 31 * DAY;
+    await library.sync({ fresh: true });
+    await library.addLink(id, { type: 'other', name: 'サイト', url: 'https://example.com/' });
+    const { waiting } = only(library);
+    expect(waiting?.step).toBe('choose');
+    const keys = waiting?.step === 'choose' ? waiting.conflicts.map(({ item }) => item) : [];
+    expect(keys).not.toContain('document');
+  });
+
   it('サーバーの日時が分からなければ、外さない', async () => {
     await removedOne();
     server.time += 400 * DAY;

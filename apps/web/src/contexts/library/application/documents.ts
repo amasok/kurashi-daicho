@@ -137,8 +137,13 @@ export function createDocuments(host: {
    * 書類を消した印に付ける日時。端末の時計が遅れていたら、サーバーの時計に合わせる。
    * 前の版の画面が、この日時から 30 日で、書類を並びからなくすため
    */
-  const deletionTime = (id: string): number =>
-    Math.max(now(), host.shelfOf(id)?.shelf.checkedAt() ?? 0);
+  const deletionTime = (id: string): number => {
+    const shelf = host.shelfOf(id)?.shelf;
+    const copy = shelf?.products().get(id)?.copy;
+    // まだ 1 度も受け取っていなくても、控えの版が書かれた日時より前ではない
+    const changedAt = copy && !copy.written ? copy.state.changedAt : 0;
+    return Math.max(now(), shelf?.checkedAt() ?? 0, changedAt);
+  };
 
   /** いま端末にある記録の、書類だけを変える */
   const changeProduct = (
