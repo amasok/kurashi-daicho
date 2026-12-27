@@ -82,7 +82,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'find_products',
     description:
-      '登録されている製品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。manual は、説明書が付いていれば attached、なければ none。disposedOn があるものは、もう手放している。価格・メモ・保証の一覧は get_product で見る。',
+      '登録されている製品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。manual は、説明書の書類かリンクがあれば attached、なければ none。disposedOn があるものは、もう手放している。価格・メモ・保証の一覧は get_product で見る。',
     annotations: { ...READ_ONLY },
     ...withArguments(findProductsArgumentsSchema, async (dependencies, session, token, input) => {
       const result = await findProducts(dependencies, session, token, input);
@@ -98,7 +98,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'get_product',
     description:
-      '製品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、保証ごとの期限 (expiresOn)、付いている書類の種類・名前・ページ数を返す。書類の中身は、アプリでしか見られない。',
+      '製品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、保証ごとの期限 (expiresOn)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。書類の中身は、アプリでしか見られない。リンクの先が開けるかは、確かめていない。',
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);

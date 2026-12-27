@@ -3,6 +3,8 @@ import {
   type CalendarDate,
   dateInJapan,
   documentsInUse,
+  hasManual,
+  linksOf,
   matchesSearch,
   nearestWarranty,
   type NewerProduct,
@@ -137,9 +139,6 @@ function matches(
   return !waitingForManual || (product.disposedOn === undefined && !hasManual(product));
 }
 
-const hasManual = (product: AnyProduct): boolean =>
-  documentsInUse(product).some(({ type }) => type === 'manual');
-
 function headOf({ id, version }: SealedProduct, product: AnyProduct) {
   const { name, nickname, maker, model, purchasedOn, disposedOn } = product;
   const manual = hasManual(product) ? 'attached' : 'none';
@@ -167,5 +166,6 @@ function detailOf(sealed: SealedProduct, product: AnyProduct) {
       name,
       pages: files.reduce((total, { pages }) => total + pages, 0),
     })),
+    links: linksOf(product).map(({ type, name, url }) => ({ type, name, url })),
   };
 }
