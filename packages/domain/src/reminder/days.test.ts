@@ -51,6 +51,15 @@ describe('知らせる日', () => {
     ]);
   });
 
+  it('何千日分もの知らせが入った壊れた記録でも、2 年の間の日を 1 つずつだけ返す', () => {
+    const notice = Array.from({ length: 5000 }, (_, days) => days);
+    const broken = { action: 'auto', months: 1, dueOn: date('2020-01-31'), notice };
+    const days = reminderDays([product(broken, broken, { ...broken, months: 12 })], NOW);
+    expect(days).toHaveLength(MAX_REMINDER_DAYS);
+    expect([days[0], days.at(-1)]).toEqual(['2026-12-27', '2028-12-26']);
+    expect(new Set(days).size).toBe(days.length);
+  });
+
   it('保証の終わりも知らせる', () => {
     const guarded: Product = {
       ...sample,

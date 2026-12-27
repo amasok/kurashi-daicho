@@ -50,13 +50,13 @@ import {
   ITEM_NAMES,
   itemName,
   monthsText,
-  NOTICE_NOT_YET,
   nounOf,
   problemTextFor,
   URL_PROBLEMS,
   vaultName,
   WARRANTY_NAMES,
 } from './messages.ts';
+import { NoticeNote } from './notice.tsx';
 import { productPath } from './navigation.ts';
 import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
@@ -376,7 +376,7 @@ function Form({
                     setFirst({ notifies: notifies === 'yes' });
                   }}
                 />
-                <p className="aside">{NOTICE_NOT_YET}</p>
+                <NoticeNote vaultId={vault?.id} />
               </>
             )}
             {takes('maker') && (

@@ -69,6 +69,19 @@ describe.each([
     expect((await read(script)).includes('（開発）')).toBe(name.includes('（開発）'));
   });
 
+  it('通知を出すところが sw.js の先頭に入り、そのアイコンもある', async () => {
+    const [worker, push] = await Promise.all([
+      read('sw.js'),
+      readFile(join(repository, 'apps/web/public/push.js'), 'utf8'),
+    ]);
+    const [before, after, ...others] = worker.split(push);
+    expect([before, others]).toEqual(['(() => {\n', []]);
+    expect(after).toMatch(/^\}\)\(\);\n/);
+    expect(after).toContain('precacheAndRoute');
+    const [, icon = ''] = /icon: '\/([^']+)'/.exec(push) ?? [];
+    expect(await readdir(join(builds, dist))).toContain(icon);
+  });
+
   it('その環境のアイコンだけが、書いてある大きさで入っている', async () => {
     const files = await readdir(join(builds, dist));
     expect(files.filter((file) => file.startsWith(other))).toEqual([]);

@@ -91,7 +91,7 @@ export function DeadlineScreen(props: Props) {
 function DeadlineForm({
   library,
   writable,
-  entry: { id, product },
+  entry: { id, vaultId, product },
   seen,
   isMoved,
   saveBy,
@@ -228,6 +228,7 @@ function DeadlineForm({
       {parseCalendarDate(input.dueOn) !== undefined && (
         <NoticeChoice
           days={days}
+          vaultId={vaultId}
           onChange={(notice) => {
             set({ notice });
           }}

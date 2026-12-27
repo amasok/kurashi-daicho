@@ -146,6 +146,27 @@ function pdfRoom(): Plugin {
   };
 }
 
+/**
+ * 期限の通知を出すところ (public/push.js) を、できあがった sw.js の先頭に入れる。別のファイルにして
+ * importScripts で読むと、中身を確かめられず、配り直しの途中に読めなかったとき、中身のない
+ * Service Worker が置かれる。workbox の部品を待つ前に登録するので、起こされた通知を逃さない
+ */
+function pushScript(): Plugin {
+  return {
+    name: 'push-script',
+    apply: 'build',
+    closeBundle: {
+      order: 'post',
+      handler() {
+        const path = resolve(outDir, 'sw.js');
+        const push = readFileSync(resolve(import.meta.dirname, 'public/push.js'), 'utf8');
+        // workbox の部品と、名前がぶつからないように囲む
+        writeFileSync(path, `(() => {\n${push}})();\n${readFileSync(path, 'utf8')}`);
+      },
+    },
+  };
+}
+
 export default defineConfig({
   publicDir,
   define: {
@@ -197,5 +218,6 @@ export default defineConfig({
         ],
       },
     }),
+    pushScript(),
   ],
 });
