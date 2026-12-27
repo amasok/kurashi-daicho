@@ -36,7 +36,7 @@ npx playwright install chromium webkit firefox   # 次を流す前に、はじ�
 npm run test:room      # PDF を描く部屋 (3 つのブラウザ。中で build する)
 ```
 
-アイコンは `apps/web/public/icon.svg` を直し、`npm run icons` で PNG を作り直す。
+名前・色・アイコンは、本番と開発で分けてある (`apps/web/public/production/` と `development/`)。`DEPLOY_ENVIRONMENT=production` を渡して build したときだけ本番の見た目になる。アイコンは、それぞれの `icon.svg` を直し、`npm run icons` で PNG を作り直す。
 
 出し方は [docs/release.md](docs/release.md)。
 

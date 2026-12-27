@@ -42,6 +42,9 @@
 | D1・R2・秘密の値・`rp.id` | 専用 | 専用 |
 | 許可リスト | 確かめる人だけ | 使う人だけ |
 | データ | 架空のものだけ | 本物 |
+| 名前とアイコン | トリセツ（開発）、黄色に「開発」の印 | トリセツ、紺色 |
+
+名前とアイコンは、build のときに `DEPLOY_ENVIRONMENT` で決まる。`production` のほかは、渡さないときも開発の見た目になる。中身は `apps/web/public/<環境>/` にあり、名前と色はその中の `manifest.webmanifest` だけに書く。出す前に `tools/deploy/check-look.ts` が、出す先と build の見た目が合うことを確かめ、合わなければ出さない。
 
 開発環境のドメインは、本番のドメインの下に置かない。下に置くと、そのページから本番のパスキーを使えてしまう。本番の Worker では、既定で付く公開用の URL とプレビューの URL を切る。
 
@@ -102,7 +105,7 @@ Cloudflare:
 `DEPLOY_ENABLED` を `true` にするまでの間だけ、開発環境に限って行ってよい。本番には使わない。
 
 1. CI が通った `main` のコミットを、変更のない状態で取り出す
-2. `npm ci` の後、`APP_VERSION` にコミットの先頭 12 文字を渡して `npm run build` を動かす
+2. `npm ci` の後、`APP_VERSION` にコミットの先頭 12 文字、`DEPLOY_ENVIRONMENT` に `development` を渡して `npm run build` を動かす。続けて `DEPLOY_ENVIRONMENT=development node tools/deploy/check-look.ts` で、開発の名前とアイコンになったことを確かめる
 3. `DEPLOY_ENVIRONMENT=development` と `D1_DATABASE_ID` を渡して `node tools/deploy/write-config.ts` を動かす
 4. `release.yml` の「Migrate the database」「Deploy」と同じコマンドを、`--env development` で動かす
 5. `https://torisetsu-dev.kounoco.net/api/health` が、出した版を返すことを確かめる

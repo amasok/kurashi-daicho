@@ -6,6 +6,8 @@ import type { Library } from '../contexts/library/index.ts';
 import { isForm } from '../contexts/library/ui/navigation.ts';
 import { Cover } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
+import type { Install } from './install.ts';
+import { InstallBar } from './install-guide.tsx';
 import { useLeaveWarning } from './use-leave-warning.ts';
 import { Home } from './home.tsx';
 import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
@@ -20,11 +22,13 @@ export function App({
   library,
   agents,
   updates,
+  install,
 }: {
   identity: Identity;
   library: Library;
   agents: Agents;
   updates: Updates | null;
+  install: Install;
 }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
   const updateReady = useSyncExternalStore(
@@ -59,6 +63,7 @@ export function App({
           agents={agents}
           view={view}
           state={state}
+          install={install}
         />
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
@@ -80,6 +85,7 @@ export function App({
             identity={identity}
             state={state}
             unsent={count}
+            invite={<InstallBar install={install} unsent={count} />}
             afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
           />
         )

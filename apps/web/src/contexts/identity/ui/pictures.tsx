@@ -18,6 +18,8 @@ const ICONS = {
   ),
   add: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 12l5 5 9-10" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  share: <path d="M8 10H6v11h12V10h-2M12 15V3M8 7l4-4 4 4" />,
   forward: <path d="M9 5l7 7-7 7" />,
   list: <path d="M5 6h14M5 12h14M5 18h14" />,
   settings: (

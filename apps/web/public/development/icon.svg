@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <clipPath id="shape"><rect width="512" height="512" rx="96" /></clipPath>
+  <g clip-path="url(#shape)">
+    <path d="M0 0h512v512H0z" fill="#ffd02e" />
+    <path d="M0 294h512v218H0z" fill="#1d2f8a" />
+    <g transform="translate(256 190) scale(.6) translate(-256 -255)">
+      <path d="M256 156c-34-26-82-36-136-34v232c54-2 102 8 136 34 34-26 82-36 136-34V122c-54-2-102 8-136 34z" fill="#ffffff" stroke="#1d2f8a" stroke-width="18" stroke-linejoin="round" />
+      <path d="M256 156v232M154 206c24 1 46 6 66 15M154 254c24 1 46 6 66 15M154 302c24 1 46 6 66 15M292 221c20-9 42-14 66-15M292 269c20-9 42-14 66-15M292 317c20-9 42-14 66-15" fill="none" stroke="#1d2f8a" stroke-width="16" stroke-linecap="round" />
+    </g>
+    <g fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <path transform="translate(145 310) scale(1.06)" d="M12 10v82M12 10h30v28H12M12 24h30M88 10v74q0 8-10 8M88 10H58v28h30M88 24H58M28 53h44M24 70h52M41 53v17q0 14-13 21M60 53v39" />
+      <path transform="translate(261 310) scale(1.06)" d="M16 16h24q-6 24-32 36M14 28l12 9M56 8q8 28 38 44M84 12L70 23M94 27L79 37M30 48h40M16 66h68M41 48v18q-2 18-25 27M60 48v34q0 9 9 9h11q8 0 8-11" />
+    </g>
+  </g>
+</svg>
