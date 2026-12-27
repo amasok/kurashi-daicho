@@ -71,7 +71,7 @@ export function HouseholdScreen({
         <ProblemText problem={problem} />
         {household ? (
           <Joined {...props} household={household} />
-        ) : known ? (
+        ) : known && done !== 'create' ? (
           <>
             {known.waiting ? (
               done !== 'join' && (

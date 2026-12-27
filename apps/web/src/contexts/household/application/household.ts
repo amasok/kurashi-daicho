@@ -400,7 +400,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       finished: () => {
         dropLink();
         draft = EMPTY_DRAFT;
-        update({ joining: null });
+        const { list } = state;
+        update({
+          joining: null,
+          ...(typeof list === 'object' && { list: { ...list, waiting: true } }),
+        });
         void refresh();
       },
     });
