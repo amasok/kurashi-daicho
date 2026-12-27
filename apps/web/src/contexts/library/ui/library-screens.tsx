@@ -4,11 +4,13 @@ import { listDisposed, listProducts, search } from '../application/lists.ts';
 import type { LibraryState } from '../application/state.ts';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
+import { DocumentScreen } from './document.tsx';
 import { DisposedPane, ListPane, SearchPane } from './list.tsx';
 import { calledName, type Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
+import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { useToday } from './use-today.ts';
@@ -157,6 +159,17 @@ export function LibraryScreens({
       <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} />
     ) : route.screen === 'overlap' ? (
       <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
+    ) : route.screen === 'new-document' ? (
+      <PhotoForm {...screen} key={`new-document ${route.id}`} entry={entry} />
+    ) : route.screen === 'picture' ? (
+      <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
+    ) : route.screen === 'document' ? (
+      <DocumentScreen
+        {...screen}
+        key={route.documentId}
+        entry={entry}
+        documentId={route.documentId}
+      />
     ) : route.screen === 'new' ? (
       <ProductForm {...screen} key="new" entry={null} isNew />
     ) : null;

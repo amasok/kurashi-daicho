@@ -18,11 +18,19 @@ export const DISPOSED_PATH = '/disposed';
 export const DELETED_PATH = '/settings/deleted';
 export const UNSENT_PATH = '/unsent';
 export const overlapPath = (id: string): string => `/products/${id}/overlap`;
+export const newDocumentPath = (id: string): string => `/products/${id}/documents/new`;
+export const documentPath = (id: string, documentId: string): string =>
+  `/products/${id}/documents/${documentId}`;
+export const picturePath = (id: string): string => `/products/${id}/picture`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
   | { readonly screen: 'list' | 'search' | 'disposed' | 'deadlines' | 'deleted' | 'unsent' | 'new' }
-  | { readonly screen: 'product' | 'edit' | 'overlap'; readonly id: string };
+  | {
+      readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'new-document';
+      readonly id: string;
+    }
+  | { readonly screen: 'document'; readonly id: string; readonly documentId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
   '/': { screen: 'list' },
@@ -37,11 +45,20 @@ const ROUTES: Partial<Record<string, Route>> = {
 /** 製品の画面でなければ null */
 export function routeOf(path: string): Route | null {
   const [, id, part = 'product'] =
-    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap))?$/.exec(path) ?? [];
-  if (id !== undefined) return { screen: part as 'product' | 'edit' | 'overlap', id };
+    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture))?$/.exec(path) ?? [];
+  if (id !== undefined) {
+    return { screen: part as 'product' | 'edit' | 'overlap' | 'picture', id };
+  }
+  const [, owner, documentId] =
+    /^\/products\/([0-9a-f-]{36})\/documents\/(new|[0-9a-f-]{36})$/.exec(path) ?? [];
+  if (owner !== undefined && documentId !== undefined) {
+    return documentId === 'new'
+      ? { screen: 'new-document', id: owner }
+      : { screen: 'document', id: owner, documentId };
+  }
   return ROUTES[path] ?? null;
 }
 
-/** 読み直すと、入力が消える画面か */
+/** 読み直すと、入力や撮った写真が消える画面か */
 export const isForm = (path: string): boolean =>
-  ['new', 'edit'].includes(routeOf(path)?.screen ?? '');
+  ['new', 'edit', 'new-document', 'picture'].includes(routeOf(path)?.screen ?? '');

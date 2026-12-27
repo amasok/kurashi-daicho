@@ -4,9 +4,12 @@ import type { ProductsFile } from '../application/export.ts';
 /** まだ送っていない変更を、ファイルに書き出す。暗号化が外れることを、先に伝える */
 export function ExportUnsent({
   make,
+  sendable = true,
   onSaved,
 }: {
   make: () => ProductsFile | Promise<ProductsFile>;
+  /** この端末から、これから送れる */
+  sendable?: boolean;
   onSaved?: (file: ProductsFile) => void;
 }) {
   const [result, setResult] = useState<ProductsFile | 'failed' | null>(null);
@@ -38,6 +41,8 @@ export function ExportUnsent({
                     `${String(result.count)} 件を書き出しました。ファイルを保存できたことを確かめてください。`,
                   result.missing > 0 &&
                     `${String(result.missing)} 件は読めないので、入っていません。`,
+                  result.photos > 0 &&
+                    `まだ送っていない写真 ${String(result.photos)} 枚は、入っていません。${sendable ? '写真を残すには、つながっているときに送ってください。' : '写真は、もう取り出せません。'}`,
                 ]
                   .filter(Boolean)
                   .join('')}

@@ -22,6 +22,7 @@ export function toEntry(shown: Shown, complete: boolean): ProductEntry | null {
     locked,
     deletedAt,
     waiting: pending && waitingOf(shown, complete),
+    unsentFiles: pending?.files.map((file) => file.id) ?? [],
   };
 }
 

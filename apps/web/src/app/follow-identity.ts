@@ -14,7 +14,8 @@ export function followIdentity(identity: Identity, library: Library): void {
       // 覚えるかどうかが替わると開き直すので、そのときも受け取る
       const online = view.connection === 'online';
       const next = online ? [accountId, deviceId, checks].join(' ') : '';
-      if (online && next !== received) void library.sync();
+      // つながり直したときは、送れなかった写真も送る
+      if (online && next !== received) void library.sync({ resend: received === '' });
       received = next;
     } else {
       library.close();

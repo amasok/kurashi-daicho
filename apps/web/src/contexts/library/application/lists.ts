@@ -3,6 +3,8 @@ import {
   matchesSearch,
   nearestWarranty,
   type Product,
+  type ProductDocument,
+  recentlyDeleted,
   searchKeys,
   type Warranty,
   warrantyExpiry,
@@ -84,6 +86,24 @@ export function listDeleted(entries: readonly ProductEntry[]): ProductEntry[] {
   const deletedAt = ({ deletedAt, product }: ProductEntry) => deletedAt ?? product.deletedAt ?? 0;
   return entries.filter(isDeleted).sort((a, b) => deletedAt(b) - deletedAt(a));
 }
+
+/** 製品は残したまま、消した書類 */
+export interface DeletedDocument {
+  readonly entry: ProductEntry;
+  readonly document: ProductDocument;
+}
+
+/** 最近消したものから。戻せる日を過ぎたものは出さない */
+export const listDeletedDocuments = (
+  entries: readonly ProductEntry[],
+  now: number,
+): DeletedDocument[] =>
+  entries
+    .filter((entry) => !isDeleted(entry))
+    .flatMap((entry) =>
+      recentlyDeleted(entry.product, now).map((document) => ({ entry, document })),
+    )
+    .sort((a, b) => (b.document.deletedAt ?? 0) - (a.document.deletedAt ?? 0));
 
 /** まだ終わっていない保証を、近い順に分ける */
 export function listDeadlines(

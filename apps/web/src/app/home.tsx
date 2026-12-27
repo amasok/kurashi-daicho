@@ -66,6 +66,7 @@ export function Home({
         onSignIn={identity.signIn}
         entering={isForm(path)}
       />
+      <LostBar library={library} lost={products.lost} />
       {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
       {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
     </>
@@ -164,6 +165,26 @@ function UnsentBar({ products, delivery }: { products: LibraryState; delivery: D
             </strong>
           </p>
           <Link to={UNSENT_PATH}>見る</Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 端末にもサーバーにも残っていなくて、外した書類 */
+function LostBar({ library, lost }: { library: Library; lost: LibraryState['lost'] }) {
+  return (
+    <div role="status">
+      {lost.length > 0 && (
+        <div className="connection">
+          <p>
+            <strong>見つからない写真を外しました</strong>
+            {lost.map(({ product, document }) => `${product}の${document}`).join('、')}
+            。もう一度撮ってください
+          </p>
+          <button type="button" className="button" onClick={library.dismissLost}>
+            閉じる
+          </button>
         </div>
       )}
     </div>

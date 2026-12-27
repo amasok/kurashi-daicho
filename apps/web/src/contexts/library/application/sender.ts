@@ -1,8 +1,15 @@
-import { filesInUse } from '@torisetsu/domain/library';
+import {
+  filesInUse,
+  type Product,
+  type ProductFile,
+  replaceFiles,
+} from '@torisetsu/domain/library';
+import { chunksOf, type FileShelf, toUnsent, UnreadableFile } from './files.ts';
 import { written } from './held.ts';
 import {
   advancePending,
   decide,
+  enqueue,
   isPending,
   refuse,
   rewrite,
@@ -16,6 +23,7 @@ import {
   type ProductState,
   type ProductWrite,
   type RefusedCode,
+  type UnsentFile,
 } from './ports.ts';
 import { editable, latestOf, type Shelf, type Shown } from './shelf.ts';
 
@@ -33,10 +41,40 @@ const STOPS: readonly LibraryErrorCode[] = [
   'unauthenticated',
   'read-only',
 ];
-const REFUSALS: readonly LibraryErrorCode[] = ['too-many-products', 'storage-full', 'rejected'];
+const REFUSALS: readonly LibraryErrorCode[] = [
+  'too-many-products',
+  'storage-full',
+  'file-storage-full',
+  'rejected',
+];
+/** 同じファイルのままでは送れない。新しい ID と鍵で暗号化し直す */
+const RENEWALS: readonly LibraryErrorCode[] = ['file-missing', 'file-id-taken', 'files-missing'];
+
+/** 送っているファイルの、進み具合 */
+export interface Progress {
+  /** 製品の ID */
+  readonly id: string;
+  /** この製品で、これから送るファイルの数 */
+  readonly files: number;
+  /** そのうち、送り終わった数 */
+  readonly done: number;
+}
+
+/** もう手元にも残っていないので外した書類 */
+export interface LostDocument {
+  readonly product: string;
+  readonly document: string;
+}
 
 export interface SenderPorts {
-  readonly api: Pick<LibraryApi, 'put'>;
+  readonly api: Pick<LibraryApi, 'put' | 'registerFile' | 'arrivedChunks' | 'putChunk'>;
+  readonly files: FileShelf;
+  /** 前に写真を送れなかったので、間を空けている。写真を待つ製品は送らない */
+  readonly holdsFiles: boolean;
+  /** 写真を送れなかった製品の ID。古く失敗した順。同じ製品で止まり続けないように、後に回す */
+  readonly failedFiles: readonly string[];
+  readonly progress: (progress: Progress | null) => void;
+  readonly lost: (documents: readonly LostDocument[]) => void;
   readonly now: () => number;
   /** サーバーの、いまの記録を受け取る。失敗は LibraryError */
   readonly receive: () => Promise<void>;
@@ -48,6 +86,12 @@ export interface Sent {
   readonly wrote: boolean;
   /** 送れなかった理由。待てば送れるかもしれないものだけ */
   readonly problem: LibraryErrorCode | null;
+  /** 写真を送れなかった理由。失敗も R2 の回数に数えるので、続けて試さない */
+  readonly filesProblem: LibraryErrorCode | null;
+  /** 写真を送れなかった製品の ID */
+  readonly failedAt: string | null;
+  /** 写真を待っていて、送らなかった製品がある */
+  readonly skipped: boolean;
 }
 
 /** 送れるものを、製品ごとに 1 つずつ送る。1 つが止まっても次へ進む */
@@ -56,30 +100,56 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
   let problem: LibraryErrorCode | null = null;
   /** 1 日の上限に達した。消すことだけは、まだできる */
   let limited = false;
+  let filesProblem: LibraryErrorCode | null = null;
+  let failedAt: string | null = null;
+  let skipped = false;
   if (!shelf.position()) {
     // はじめて開いてから、まだ 1 度も受け取れていない
     try {
       await ports.receive();
     } catch (error) {
-      return { ...result, problem: codeOf(error) };
+      return { ...result, problem: codeOf(error), filesProblem, failedAt, skipped };
     }
   }
-  const waiting = [...shelf.products().values()].filter(isPending).map(({ id }) => id);
+  const waiting = [...shelf.products().values()]
+    .filter(isPending)
+    .map(({ id }) => id)
+    .sort((a, b) => ports.failedFiles.indexOf(a) - ports.failedFiles.indexOf(b));
   for (const id of waiting) {
-    if (limited && !isRemoval(shelf.products().get(id))) continue;
+    const shown = shelf.products().get(id);
+    if (limited && !isRemoval(shown)) continue;
+    if ((ports.holdsFiles || filesProblem) && hasFiles(shown)) {
+      skipped = true;
+      continue;
+    }
     try {
       await sendProduct(shelf, id, ports, result);
     } catch (error) {
       const code = codeOf(error);
-      limited ||= code === 'daily-limit';
       const stops = STOPS.includes(code);
-      problem = limited && !stops ? 'daily-limit' : code;
+      // 端末を読めないだけなら、R2 は呼んでいない。ほかの製品の写真は送る
+      const isUpload =
+        !(error instanceof UnreadableFile) &&
+        (error instanceof UploadStopped ||
+          (code === 'trouble' && hasFiles(shelf.products().get(id))));
+      if (isUpload) {
+        filesProblem = code;
+        failedAt = id;
+      } else {
+        limited ||= code === 'daily-limit';
+        problem = limited && !stops ? 'daily-limit' : code;
+      }
       if (stops) break;
     }
     if (!ports.current()) break;
   }
-  return { ...result, problem };
+  return { ...result, problem, filesProblem, failedAt, skipped };
 }
+
+/** 製品ではなく、ファイルを送れなかった */
+class UploadStopped extends LibraryError {}
+
+const hasFiles = (shown: Shown | undefined): boolean => (shown?.pending?.files.length ?? 0) > 0;
 
 const isRemoval = (shown: Shown | undefined): boolean =>
   shown !== undefined && latestOf(shown)?.product.deletedAt !== undefined;
@@ -91,12 +161,24 @@ const codeOf = (error: unknown): LibraryErrorCode =>
 async function sendProduct(
   shelf: Shelf,
   id: string,
-  { api, now, receive, current }: SenderPorts,
+  ports: SenderPorts,
   result: { wrote: boolean },
 ): Promise<void> {
-  for (let attempt = 0; attempt < MAX_ATTEMPTS && current(); attempt += 1) {
-    const started = await startSending(shelf, id, now);
+  const { api, now, receive, current } = ports;
+  /** 届いたことを確かめたファイル */
+  const arrived = new Set<string>();
+  let attempt = 0;
+  while (attempt < MAX_ATTEMPTS && current()) {
+    const started = await startSending(shelf, id, now, arrived);
     if (!started || !current()) return;
+    if ('files' in started) {
+      const sent = await sendFiles(shelf, id, started.files, ports);
+      // やめたか、送れない理由があって形を変えた。数えておき、いつまでも繰り返さない
+      if (sent) for (const file of started.files) arrived.add(file.id);
+      else attempt += 1;
+      continue;
+    }
+    attempt += 1;
     const { write, isFirst } = started;
     try {
       await api.put(shelf.vault.id, write);
@@ -110,6 +192,21 @@ async function sendProduct(
         // はじめて送ったものなら、書けていないことがはっきりしている
         if (isFirst) await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
         await receive();
+      } else if (code === 'files-missing' || code === 'files-incomplete') {
+        const { fileIds } = error as LibraryError;
+        // 直しようがないものを、同じ形で送り続けない
+        if (!fileIds.some((fileId) => write.fileIds.includes(fileId))) throw error;
+        await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
+        const unsent = shelf.products().get(id)?.pending?.files ?? [];
+        const resendable = (fileId: string) =>
+          code === 'files-incomplete' && unsent.some((file) => file.id === fileId);
+        for (const fileId of fileIds) arrived.delete(fileId);
+        await renewFiles(
+          shelf,
+          id,
+          fileIds.filter((fileId) => !resendable(fileId)),
+          ports,
+        );
       } else if (REFUSALS.includes(code)) {
         await setAside(shelf, write, code as RefusedCode);
       } else if (code === 'daily-limit' && isRemoval(shelf.products().get(id)) && !write.deleted) {
@@ -129,15 +226,142 @@ async function sendProduct(
 }
 
 /**
+ * 記録より先に、ファイルを送る。前に途中で切れていれば、残りの断片だけを送る
+ * @returns すべて届いたら true。やめたか、送れない形だったので変えたなら false
+ */
+async function sendFiles(
+  shelf: Shelf,
+  id: string,
+  files: readonly UnsentFile[],
+  ports: SenderPorts,
+): Promise<boolean> {
+  const { api, current, progress } = ports;
+  const isWanted = (file: UnsentFile) =>
+    current() &&
+    (shelf
+      .products()
+      .get(id)
+      ?.pending?.files.some((found) => found.id === file.id) ??
+      false);
+  try {
+    for (const [done, file] of files.entries()) {
+      progress({ id, files: files.length, done });
+      try {
+        if (!isWanted(file)) return false;
+        await api.registerFile(shelf.vault.id, file);
+        const arrived = await api.arrivedChunks(file.id);
+        for (let index = 0; index < chunksOf(file); index += 1) {
+          if (arrived.includes(index)) continue;
+          if (!isWanted(file)) return false;
+          const chunk = await ports.files.chunk(file.id, index);
+          if (!chunk) {
+            await refuseFiles(shelf, id, file, 'file-lost');
+            return false;
+          }
+          await api.putChunk(file.id, index, chunk);
+        }
+      } catch (error) {
+        const code = codeOf(error);
+        if (RENEWALS.includes(code)) {
+          // やめた後に、サーバーからも消えていた
+          if (isWanted(file)) await renewFiles(shelf, id, [file.id], ports);
+          return false;
+        }
+        if (REFUSALS.includes(code)) {
+          await refuseFiles(shelf, id, file, code as RefusedCode);
+          return false;
+        }
+        throw error;
+      }
+    }
+    return true;
+  } catch (error) {
+    throw error instanceof UnreadableFile ? error : new UploadStopped(codeOf(error));
+  } finally {
+    progress(null);
+  }
+}
+
+/** ファイルを送れない理由があるので、製品ごと脇に置いて、人に見せる */
+async function refuseFiles(
+  shelf: Shelf,
+  id: string,
+  file: UnsentFile,
+  code: RefusedCode,
+): Promise<void> {
+  const outcome = await shelf.change([id], ({ products }) => {
+    const shown = products.get(id);
+    const isWaiting = shown?.pending?.files.some((found) => found.id === file.id) ?? false;
+    const put = shown && isWaiting && !shown.pending?.started ? [refuse(shown, code)] : [];
+    return Promise.resolve({ put });
+  });
+  if (outcome === 'failed') throw new LibraryError('trouble');
+}
+
+/**
+ * サーバーにないファイルを、端末にある断片から、新しい ID と鍵で暗号化し直す。
+ * 端末にもなければ、そのファイルを書類から外して、残りを送れるようにする
+ */
+async function renewFiles(
+  shelf: Shelf,
+  id: string,
+  fileIds: readonly string[],
+  { files, lost }: Pick<SenderPorts, 'files' | 'lost'>,
+): Promise<void> {
+  if (fileIds.length === 0) return;
+  const latest = (shown: Shown | undefined) => (shown ? editable(latestOf(shown)) : null);
+  const found = latest(shelf.products().get(id))?.documents.flatMap((document) => document.files);
+  const replaced = new Map<string, ProductFile | null>();
+  for (const file of found ?? []) {
+    if (!fileIds.includes(file.id) || replaced.has(file.id)) continue;
+    const plain = await files.open(file);
+    const fresh = plain && (await files.seal(plain, file));
+    // 開けたのに置けないのは、空きがないため。書類を外さずに、次の機会を待つ
+    if (plain && !fresh) throw new LibraryError('trouble');
+    replaced.set(file.id, fresh);
+  }
+  const added = [...replaced.values()].flatMap((file) => file ?? []);
+  const before: { product: Product | null } = { product: null };
+  const outcome = await shelf.change(
+    [id],
+    async ({ products }) => {
+      const shown = products.get(id);
+      before.product = latest(shown);
+      if (!shown?.pending || shown.pending.started || !before.product) return null;
+      const product = replaceFiles(before.product, replaced);
+      return { put: [await enqueue(shelf.vault, shown, product, added.map(toUnsent))] };
+    },
+    { mustKeep: true },
+  );
+  if (outcome !== 'done') {
+    await files.drop(added.map((file) => file.id));
+    throw new LibraryError('trouble');
+  }
+  const missing = [...replaced].flatMap(([fileId, file]) => (file ? [] : [fileId]));
+  if (before.product && missing.length > 0) lost(documentsWith(before.product, missing));
+}
+
+const documentsWith = (
+  { nickname, name, documents }: Product,
+  fileIds: readonly string[],
+): LostDocument[] =>
+  documents
+    .filter(({ files }) => files.some((file) => fileIds.includes(file.id)))
+    .map((document) => ({ product: nickname ?? name, document: document.name }));
+
+/**
  * 送る形を決めて、送り始めた印を端末に書く。書けなければ送らない
- * @returns 送るものがないか、人が選ぶのを待っていれば null。`isFirst` は、前に 1 度も送っていない
+ * @param arrived 届いたことを確かめたファイル
+ * @returns 送るものがないか、人が選ぶのを待っていれば null。`isFirst` は、前に 1 度も送っていない。
+ *   `files` は、記録より先に送るファイル
  */
 async function startSending(
   shelf: Shelf,
   id: string,
   now: () => number,
-): Promise<{ write: ProductWrite; isFirst: boolean } | null> {
-  let found: { write: ProductWrite; isFirst: boolean } | null = null;
+  arrived: ReadonlySet<string>,
+): Promise<Start | null> {
+  let found: Start | null = null;
   const outcome = await shelf.change(
     [id],
     async ({ position, products }) => {
@@ -164,6 +388,15 @@ async function startSending(
       // 開けなかった控えなどが残っていて、前の世代のまま。受け取り直すまで送らない
       if (pending.started && pending.started.generation !== generation) return null;
       const { base, mine } = pending;
+      const fileIds = filesInUse(product).map((file) => file.id);
+      // 前に送ったものの結果は、ファイルがどうであっても、同じものを送れば分かる
+      const files = pending.files.filter(
+        (file) => fileIds.includes(file.id) && !arrived.has(file.id),
+      );
+      if (!pending.started && files.length > 0) {
+        found = { files };
+        return shown === before ? null : { put: [shown] };
+      }
       const write = {
         productId: id,
         generation,
@@ -171,7 +404,7 @@ async function startSending(
         baseVersion: base?.version ?? 0,
         keyVersion: mine.keyVersion,
         record: mine.record,
-        fileIds: filesInUse(product).map((file) => file.id),
+        fileIds,
         deleted: product.deletedAt !== undefined,
       };
       found = { write, isFirst: !pending.started };
@@ -185,6 +418,10 @@ async function startSending(
   );
   return outcome === 'done' ? found : null;
 }
+
+type Start =
+  | { readonly write: ProductWrite; readonly isFirst: boolean }
+  | { readonly files: readonly UnsentFile[] };
 
 /**
  * 書けた。消すのは、その送信の ID の分だけ

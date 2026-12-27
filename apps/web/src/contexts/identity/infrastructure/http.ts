@@ -2,6 +2,8 @@ import { type ErrorResponse, errorResponseSchema } from '@torisetsu/contract/sys
 import { ApiError, type ApiErrorCode } from '../application/ports.ts';
 
 const TIMEOUT = 15_000;
+/** ファイルの断片 (4 MiB) を、遅い回線でも送り終えられる長さ */
+const CHUNK_TIMEOUT = 5 * 60_000;
 
 /** 失敗の理由。サーバーが返したものか、応答を受け取れなかったもの */
 export type HttpFailure = ErrorResponse['error'] | 'unreachable' | 'unexpected_response';
@@ -24,55 +26,82 @@ export interface Http {
   readonly get: (path: string) => Promise<unknown>;
   readonly post: (path: string, body?: object) => Promise<unknown>;
   readonly put: (path: string, body: object) => Promise<unknown>;
+  readonly delete: (path: string) => Promise<unknown>;
+  /** 中身の分からないバイト列を受け取る。`bytes` と大きさが違えば失敗にする */
+  readonly getBytes: (path: string, bytes: number) => Promise<Uint8Array<ArrayBuffer>>;
+  readonly putBytes: (path: string, body: Uint8Array<ArrayBuffer>) => Promise<unknown>;
 }
 
 /**
  * 自分の API を呼ぶ。送った値や応答の中身は、例外に入れない
- * @param toError 失敗の理由から、呼んだ側の例外を作る
+ * @param toError 失敗の理由から、呼んだ側の例外を作る。`body` は、決まった形でなかった応答の中身
  */
 export function httpClient(
-  toError: (failure: HttpFailure) => Error = (failure) => new ApiError(CODES[failure] ?? 'trouble'),
+  toError: ToError = (failure) => new ApiError(CODES[failure] ?? 'trouble'),
 ): Http {
   const sendJson =
-    (method: 'POST' | 'PUT') =>
+    (method: 'POST' | 'PUT' | 'DELETE') =>
     (path: string, body: object = {}) =>
-      send(toError, path, {
+      sendText(toError, path, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
   return {
-    get: (path) => send(toError, path, {}),
+    get: (path) => sendText(toError, path, {}),
     post: sendJson('POST'),
     put: sendJson('PUT'),
+    delete: (path) => sendJson('DELETE')(path),
+    getBytes: async (path, bytes) => {
+      const signal = AbortSignal.timeout(CHUNK_TIMEOUT);
+      const body = await send(toError, path, { signal }, (response) => response.arrayBuffer());
+      if (body.byteLength !== bytes) throw toError('unexpected_response');
+      return new Uint8Array(body);
+    },
+    putBytes: (path, body) =>
+      sendText(toError, path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body,
+        signal: AbortSignal.timeout(CHUNK_TIMEOUT),
+      }),
   };
 }
 
-async function send(
-  toError: (failure: HttpFailure) => Error,
-  path: string,
-  init: RequestInit,
-): Promise<unknown> {
-  let response: Response;
-  let text: string;
-  try {
-    response = await fetch(path, {
-      ...init,
-      cache: 'no-store',
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
-    text = await response.text();
-  } catch {
-    throw toError('unreachable');
-  }
-  if (!response.ok) throw toError(failureOf(response.status, parseJson(text)));
+type ToError = (failure: HttpFailure, body?: unknown) => Error;
+
+async function sendText(toError: ToError, path: string, init: RequestInit): Promise<unknown> {
+  const text = await send(toError, path, init, (response) => response.text());
   if (text === '') return undefined;
   // API の代わりに、画面や接続業者のページが 200 で返ることがある。済んだことにしない
   const parsed = parseJson(text);
   if (parsed === undefined) throw toError('unexpected_response');
   return parsed;
+}
+
+async function send<Body>(
+  toError: ToError,
+  path: string,
+  init: RequestInit,
+  read: (response: Response) => Promise<Body>,
+): Promise<Body> {
+  let response: Response;
+  let failure: string;
+  try {
+    response = await fetch(path, {
+      signal: AbortSignal.timeout(TIMEOUT),
+      ...init,
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
+    });
+    if (response.ok) return await read(response);
+    failure = await response.text();
+  } catch {
+    throw toError('unreachable');
+  }
+  const body = parseJson(failure);
+  throw toError(failureOf(response.status, body), body);
 }
 
 function failureOf(status: number, body: unknown): HttpFailure {

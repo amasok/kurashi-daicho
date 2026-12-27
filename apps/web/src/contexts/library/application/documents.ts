@@ -1,0 +1,336 @@
+import { type Bytes, chunkCount } from '@torisetsu/crypto';
+import {
+  addDocument,
+  documentsInUse,
+  type DocumentType,
+  dropDocument,
+  filesInUse,
+  MAX_FILES,
+  MAX_TEXT_LENGTH,
+  pictureOf,
+  type Product,
+  type ProductFile,
+  removeDocument,
+  replaceFiles,
+  restoreDocument,
+} from '@torisetsu/domain/library';
+import { encodeBase64Url } from './base64-url.ts';
+import {
+  DEVICE_FILES_LIMIT,
+  encryptedBytes,
+  encryptedChunkBytes,
+  type FileShelf,
+  isViewable,
+  toUnsent,
+  unseal,
+} from './files.ts';
+import { heldMark } from './held.ts';
+import { enqueue, isUnsentDocument, refuse, saveProblem } from './outbox.ts';
+import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
+import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
+import type { WriteProblem } from './state.ts';
+import { isThumbnail } from './thumbnail.ts';
+
+/** 製品に足す書類。写真は、もう画素から作り直してある */
+export interface NewDocument {
+  readonly type: DocumentType;
+  readonly name: string;
+  /** 1 枚ずつの JPEG */
+  readonly pages: readonly Bytes[];
+  /** 製品の写真にするときの、一覧に出す小さな JPEG */
+  readonly thumbnail?: Bytes;
+}
+
+export type OpenedFile =
+  | { readonly status: 'opened'; readonly bytes: Bytes }
+  | { readonly status: 'failed'; readonly problem: WriteProblem };
+
+/** 戻したことをまだ送っていないので、サーバーが渡さない */
+class NotSentYet extends Error {}
+
+/** 開けなかったファイルを、次に取りに行くまでの間隔。続くほど長くする */
+const REST_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
+
+/** 書類を足す・消す・戻す・見る。暗号化するのも開くのも、この端末の中だけで行う */
+export function createDocuments(host: {
+  readonly api: Pick<LibraryApi, 'chunk' | 'removeFile'>;
+  readonly store: Pick<LibraryStore, 'makeRoom' | 'trimFiles'>;
+  readonly now: () => number;
+  /** 製品を変えて、送り始める */
+  readonly change: (
+    id: string,
+    decide: (shown: Shown, shelved: Shelved, shelf: Shelf) => Promise<Change | WriteProblem>,
+  ) => Promise<WriteProblem | null>;
+  /** 製品のある棚。待つ間に閉じたら null */
+  readonly shelfOf: (id: string) => { readonly shelf: Shelf; readonly files: FileShelf } | null;
+  readonly failed: (error: unknown) => WriteProblem;
+  /** 送信待ちを送り、終わるまで待つ */
+  readonly send: () => Promise<void>;
+  readonly sync: () => Promise<unknown>;
+}) {
+  const { api, store, now } = host;
+  const opening = new Map<string, Promise<OpenedFile>>();
+  const resting = new Map<
+    string,
+    { readonly until: number; readonly count: number; readonly problem: WriteProblem }
+  >();
+
+  const productOf = (id: string): Product | null => {
+    const shown = host.shelfOf(id)?.shelf.products().get(id);
+    return shown ? editable(latestOf(shown)) : null;
+  };
+
+  /** いま端末にある記録の、書類だけを変える */
+  const changeProduct = (
+    id: string,
+    decide: (product: Product, shown: Shown) => Product | WriteProblem,
+    added: readonly ProductFile[] = [],
+  ) =>
+    host.change(id, async (shown, _shelved, { vault }) => {
+      const latest = editable(latestOf(shown));
+      if (!latest || shown.unread) return 'locked';
+      // 見ている間に、ほかで消していた
+      if (latest.deletedAt !== undefined) return 'changed';
+      const product = decide(latest, shown);
+      if (typeof product === 'string') return product;
+      const queued = await enqueue(vault, shown, product, added.map(toUnsent));
+      return saveProblem(queued, product, latest) ?? { put: [queued] };
+    });
+
+  /** 送りかけのファイルを、サーバーからも消す。伝わらなくても、1 日で消える */
+  function forget(fileIds: readonly string[]): void {
+    for (const id of fileIds) void api.removeFile(id).catch(() => undefined);
+  }
+
+  async function add(productId: string, document: NewDocument): Promise<WriteProblem | null> {
+    const { type, pages, thumbnail } = document;
+    const name = document.name.trim();
+    const place = host.shelfOf(productId);
+    const product = productOf(productId);
+    if (!place || !product) return 'changed';
+    if (name === '' || name.length > MAX_TEXT_LENGTH || !name.isWellFormed()) return 'invalid';
+    if (pages.length === 0 || !pages.every(isViewable)) return 'invalid';
+    if (thumbnail && !isThumbnail(thumbnail)) return 'invalid';
+    // 製品の写真は、前の写真と入れ替わる
+    const replaced =
+      thumbnail && documentsInUse(product).find(({ id }) => id === pictureOf(product)?.documentId);
+    const left = filesInUse(product).length - (replaced?.files.length ?? 0);
+    if (left + pages.length > MAX_FILES) return 'too-many-files';
+    const { shelf, files } = place;
+    const total = pages.reduce((bytes, page) => bytes + encryptedBytes(page.length), 0);
+    if (shelf.kept() && !(await store.makeRoom(total).catch(() => true))) return 'not-kept';
+    const sealed: ProductFile[] = [];
+    let cancelled: readonly string[] = [];
+    let problem: WriteProblem | null = 'not-kept';
+    try {
+      for (const page of pages) {
+        const file = await files.seal(page, { type: 'jpeg', pages: 1 });
+        if (!file) return 'not-kept';
+        sealed.push(file);
+      }
+      const added = { id: crypto.randomUUID(), type, name, files: sealed };
+      const drawn = thumbnail && encodeBase64Url(thumbnail);
+      // 断片をすべて置けてから、記録と一緒に送信待ちにする
+      problem = await changeProduct(
+        productId,
+        (latest, shown) => {
+          cancelled = [];
+          const before = drawn === undefined ? undefined : pictureOf(latest)?.documentId;
+          const found = documentsInUse(latest).find(({ id }) => id === before);
+          // 1 度も送っていない前の写真を「消したもの」に残すと、ファイルがなく、戻しても開けない
+          if (!found || !isUnsentDocument(shown, found.id)) {
+            return addDocument(latest, added, now(), drawn);
+          }
+          cancelled = found.files.map(({ id }) => id);
+          return addDocument(dropDocument(latest, found.id, now()), added, now(), drawn);
+        },
+        sealed,
+      );
+      if (!problem) forget(cancelled);
+      return problem;
+    } finally {
+      if (problem) await files.drop(sealed.map(({ id }) => id));
+    }
+  }
+
+  /** 端末にあるものを開く。なければ取りに行き、覚えた端末には暗号文のまま置く */
+  async function fetchFile(productId: string, file: ProductFile): Promise<OpenedFile> {
+    const fail = (problem: WriteProblem): OpenedFile => ({ status: 'failed', problem });
+    const place = host.shelfOf(productId);
+    if (!place) return fail('trouble');
+    const { files, shelf } = place;
+    const pendingOf = () => shelf.products().get(productId)?.pending;
+    const isUnsent = () => pendingOf()?.files.some(({ id }) => id === file.id) ?? false;
+    const isInProduct = () =>
+      productOf(productId)?.documents.some(({ files: all }) =>
+        all.some(({ id }) => id === file.id),
+      ) ?? false;
+    const wasInProduct = isInProduct();
+    const get = async (index: number): Promise<Bytes> => {
+      try {
+        return await api.chunk(file.id, index, encryptedChunkBytes(file.size, index));
+      } catch (error) {
+        // 戻したことをまだ送っていないと、サーバーは「ない」と答える
+        const isMissing = error instanceof LibraryError && error.code === 'file-missing';
+        throw isMissing && pendingOf() ? new NotSentYet() : error;
+      }
+    };
+    for (const useHeld of [true, false]) {
+      const chunks: Bytes[] = [];
+      let held = 0;
+      for (let index = 0; index < chunkCount(file.size); index += 1) {
+        // 端末を読めなくても、サーバーから取れば開ける
+        const found = useHeld ? await files.chunk(file.id, index).catch(() => null) : null;
+        if (found) held += 1;
+        const chunk = found ?? (await get(index));
+        // 待つ間に閉じたら、端末に何も残さない
+        if (host.shelfOf(productId)?.shelf !== shelf) return fail('trouble');
+        // 待つ間に、書類が完全に消えた
+        if (wasInProduct && !isInProduct()) return fail('changed');
+        if (!found) await files.keep(file.id, index, chunk, { unsent: false });
+        chunks.push(chunk);
+      }
+      const bytes = await unseal(file, chunks);
+      if (bytes) {
+        if (!isUnsent()) await files.touch(file.id);
+        if (held < chunks.length) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
+        return file.type === 'jpeg' && isViewable(bytes)
+          ? { status: 'opened', bytes }
+          : fail('broken-file');
+      }
+      if (isUnsent()) return fail('broken-file');
+      await files.drop([file.id]);
+      // 端末の控えが壊れていただけなら、取り直せば開ける
+      if (held === 0) return fail('broken-file');
+    }
+    return fail('broken-file');
+  }
+
+  return {
+    add,
+
+    /** 消した印を付ける。まだ 1 度も送っていない書類は、送るのをやめて、すぐに消す */
+    remove: async (productId: string, documentId: string): Promise<WriteProblem | null> => {
+      let cancelled: readonly string[] = [];
+      const problem = await changeProduct(productId, (product, shown) => {
+        cancelled = [];
+        const found = documentsInUse(product).find(({ id }) => id === documentId);
+        if (!found) return 'changed';
+        if (!isUnsentDocument(shown, documentId)) return removeDocument(product, documentId, now());
+        cancelled = found.files.map(({ id }) => id);
+        return dropDocument(product, documentId, now());
+      });
+      if (!problem) forget(cancelled);
+      return problem;
+    },
+
+    restore: (productId: string, documentId: string): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) =>
+        product.documents.some(({ id }) => id === documentId)
+          ? restoreDocument(product, documentId, now())
+          : 'changed',
+      ),
+
+    /** 消した書類を、すぐに完全に消す。ほかの端末が戻していたら、サーバーが断る */
+    purge: async (productId: string, documentId: string): Promise<WriteProblem | null> => {
+      const isWaiting = () =>
+        (host.shelfOf(productId)?.shelf.products().get(productId)?.pending ?? null) !== null;
+      // 消した印がサーバーに届くまでは、ファイルが製品に付いている
+      if (isWaiting()) await host.send();
+      if (isWaiting()) return 'unsent';
+      const found = productOf(productId)?.documents.find(({ id }) => id === documentId);
+      if (found?.deletedAt === undefined) return 'changed';
+      for (const { id } of found.files) {
+        try {
+          await api.removeFile(id);
+        } catch (error) {
+          const code = error instanceof LibraryError ? error.code : 'trouble';
+          // 前に途中まで消していた
+          if (code === 'file-missing') continue;
+          if (code !== 'file-in-use') return host.failed(error);
+          await host.sync();
+          return 'changed';
+        }
+      }
+      return changeProduct(productId, (product) => {
+        const latest = product.documents.find(({ id }) => id === documentId);
+        return latest?.deletedAt === undefined
+          ? 'changed'
+          : dropDocument(product, documentId, now());
+      });
+    },
+
+    /**
+     * 送れない書類を外して、製品だけを送る。本人が決めたときだけ使う。
+     * 端末から消えたのが理由なら、残っている写真は外さない
+     */
+    sendWithout: async (productId: string, seen: string): Promise<WriteProblem | null> => {
+      let removed: readonly string[] = [];
+      const problem = await host.change(productId, async (shown, _shelved, { vault }) => {
+        const product = editable(latestOf(shown));
+        const { pending } = shown;
+        if (heldMark(shown) !== seen || !pending || pending.started) return 'changed';
+        if (!product) return 'locked';
+        const files = host.shelfOf(productId)?.files;
+        const lost: string[] = [];
+        for (const file of pending.files) {
+          try {
+            const isLost = pending.refused !== 'file-lost' || !(await files?.holds(file));
+            if (isLost) lost.push(file.id);
+          } catch {
+            return 'trouble';
+          }
+        }
+        removed = lost;
+        const without = replaceFiles(product, new Map(removed.map((id) => [id, null])));
+        const queued = await enqueue(vault, refuse(shown, null), { ...without, editedAt: now() });
+        return saveProblem(queued, without, product) ?? { put: [queued] };
+      });
+      if (!problem) forget(removed);
+      return problem;
+    },
+
+    forget,
+
+    /**
+     * 書類の 1 つのファイルを開く。形を確かめた JPEG だけを返す。
+     * 同じものを続けて頼んでも、取りに行くのは 1 度だけ。失敗したら、しばらく取りに行かない
+     */
+    open(productId: string, file: ProductFile): Promise<OpenedFile> {
+      const rest = resting.get(file.id);
+      if (rest && now() < rest.until) {
+        return Promise.resolve({ status: 'failed', problem: rest.problem });
+      }
+      const running = opening.get(file.id);
+      if (running) return running;
+      const next = fetchFile(productId, file)
+        .catch((error: unknown): OpenedFile => ({
+          status: 'failed',
+          problem: error instanceof NotSentYet ? 'unsent' : host.failed(error),
+        }))
+        .then((opened) => {
+          opening.delete(file.id);
+          if (opened.status === 'opened') resting.delete(file.id);
+          // 電波がないだけなら、サーバーには届いていない。送るのを待つだけなら、送れば開ける
+          else if (opened.problem !== 'unreachable' && opened.problem !== 'unsent') {
+            const count = rest?.count ?? 0;
+            const delay = REST_DELAYS[Math.min(count, REST_DELAYS.length - 1)] ?? 0;
+            resting.set(file.id, {
+              until: now() + delay,
+              count: count + 1,
+              problem: opened.problem,
+            });
+          }
+          return opened;
+        });
+      opening.set(file.id, next);
+      return next;
+    },
+
+    /** アカウントが閉じた。取りに行っている途中のものは、使わない */
+    clear(): void {
+      opening.clear();
+      resting.clear();
+    },
+  };
+}

@@ -1,5 +1,16 @@
-import type { CalendarDate, Conflict, Product, Side, Warranty } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  type Conflict,
+  type DocumentType,
+  MAX_FILES,
+  type Product,
+  type ProductDocument,
+  type Side,
+  type Warranty,
+} from '@torisetsu/domain/library';
+import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
+import type { Progress } from '../application/sender.ts';
 import type { Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
@@ -17,6 +28,18 @@ const PROBLEMS: Record<WriteProblem, string> = {
     '登録できる数に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また登録できます。',
   'storage-full':
     '保存できる量に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また保存できます。',
+  'file-storage-full':
+    '写真を置ける量に達しました。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空いて、また足せます。',
+  'file-daily-limit':
+    '今日は、写真を送ったり開いたりできる回数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'uploads-paused': 'いまは、新しい写真の受け付けを止めています。端末に置いたまま、後で送ります。',
+  'file-missing': 'この写真は、もう残っていません。',
+  'file-id-taken': '写真を送れませんでした。もう一度押してください。',
+  'file-in-use': 'この書類は、ほかの端末で戻されていました。',
+  'files-missing': '写真を送れませんでした。もう一度押してください。',
+  'files-incomplete': '写真を送り終わっていません。もう一度押してください。',
+  'too-many-files': `1 つの製品に付けられる写真は ${String(MAX_FILES)} 枚までです。`,
+  'broken-file': 'この写真は、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   rejected: 'この製品は、いまのアプリからは送れません。アプリを新しくしてください。',
   changed: 'ほかで変わっていました。新しい内容を確かめてから、もう一度押してください。',
@@ -69,7 +92,52 @@ export const ITEM_NAMES = {
   note: 'メモ',
   disposedOn: '手放した日',
 };
-export const CONFLICT_NAMES = { ...ITEM_NAMES, warranty: '保証', document: '書類' };
+export const PICTURE_NAME = '製品の写真';
+export const CONFLICT_NAMES = {
+  ...ITEM_NAMES,
+  warranty: '保証',
+  document: '書類',
+  picture: PICTURE_NAME,
+};
+
+export const DOCUMENT_NAMES: Record<DocumentType, string> = {
+  manual: '説明書',
+  warranty: '保証書',
+  receipt: 'レシート',
+  other: 'その他',
+};
+
+/** 写真を受け付けられない理由 */
+export const PHOTO_PROBLEMS: Record<PhotoProblem, string> = {
+  unsupported: 'この形式は使えません。JPEG か PNG の写真を選んでください。',
+  heic: 'このブラウザでは HEIC の写真を開けません。JPEG で撮るか、JPEG に直してから選んでください。',
+  'too-large': '写真が大きすぎます。5,000 万画素までの写真を選んでください。',
+  broken: '写真を開けませんでした。ほかの写真を選んでください。',
+};
+
+/** 書類を開けなかったとき */
+export const openProblemText = (problem: WriteProblem): string =>
+  problem === 'unreachable'
+    ? 'この端末には、まだありません。つながると見られます。'
+    : problem === 'trouble'
+      ? '開けませんでした。少し待って、もう一度開いてください。'
+      : PROBLEMS[problem];
+
+/** 送っている途中の進み具合 */
+export const progressText = ({ files, done }: Progress): string =>
+  `写真を送っています (${String(done + 1)} / ${String(files)})`;
+
+export const pagesOf = ({ files }: ProductDocument): number =>
+  files.reduce((total, { pages }) => total + pages, 0);
+
+export function bytesText(bytes: number): string {
+  const [value, unit] =
+    bytes >= 1e9 ? [bytes / 1e9, 'GB'] : bytes >= 1e6 ? [bytes / 1e6, 'MB'] : [bytes / 1e3, 'KB'];
+  // 使っていないとき以外は、0 と書かない
+  const digits = unit === 'KB' ? 0 : 1;
+  const rounded = Math.max(bytes > 0 ? 10 ** -digits : 0, Number(value.toFixed(digits)));
+  return `${String(rounded)} ${unit}`;
+}
 
 /**
  * まだ送っていない変更を、いつ送れるか
@@ -107,20 +175,27 @@ const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
     '登録できる数に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
   'storage-full':
     '保存できる量に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
+  'too-many-files': `まとめた結果、写真が ${String(MAX_FILES)} 枚を超えました。書類を消すと、送れるようになります。`,
+  'file-storage-full':
+    '写真を置ける量に達したので、送れませんでした。使わない書類を消してから、設定の「消したもの」で完全に消すと、次の日に空きます。',
+  'file-lost': '送る前の写真が、この端末から消えていました。消えた写真を外すと、残りを送れます。',
   rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
 };
 
 interface Sized {
   readonly note?: string;
   readonly warranties: readonly object[];
+  readonly documents?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
-export function shorteningText({ note, warranties }: Sized): string {
+export function shorteningText({ note, warranties, documents = [] }: Sized): string {
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
   const long = note ? bytes(note) : 0;
+  const files = documents.length > 0 ? bytes(documents) : 0;
+  if (files >= 1024 && files > Math.max(long, spare)) return '書類を減らしてください。';
   // ほかの項目が場所を取っている
   if (long + spare < 1024) return '入れた内容を短くしてください。';
   return long >= spare ? '「メモ」を短くしてください。' : '「延長保証」を減らしてください。';
@@ -165,6 +240,8 @@ export function sideText(conflict: Conflict, side: Side): string {
       const document = conflict[side];
       return document && document.deletedAt === undefined ? document.name : 'なし';
     }
+    case 'picture':
+      return conflict[side] ? 'この写真' : '写真なし';
     case 'purchasedOn': {
       const date = conflict[side];
       return date === undefined ? 'なし' : dateText(date as CalendarDate);

@@ -1,4 +1,11 @@
-import { KNOWN_FIELDS, type Product, type ProductDocument, type Warranty } from './product.ts';
+import { pictureOf, withoutPicture } from './documents.ts';
+import {
+  KNOWN_FIELDS,
+  type Picture,
+  type Product,
+  type ProductDocument,
+  type Warranty,
+} from './product.ts';
 
 /** 同じ製品の 3 つの記録 */
 export interface ProductVersions {
@@ -21,6 +28,7 @@ const SINGLE_FIELDS = [
   'price',
   'note',
   'disposedOn',
+  'picture',
 ] as const;
 type SingleField = (typeof SINGLE_FIELDS)[number];
 
@@ -30,7 +38,7 @@ export type Conflict = {
   readonly key: string;
 } & (
   | {
-      readonly item: Exclude<SingleField, 'price'>;
+      readonly item: Exclude<SingleField, 'price' | 'picture'>;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
     }
@@ -38,6 +46,11 @@ export type Conflict = {
       readonly item: 'price';
       readonly mine: number | undefined;
       readonly theirs: number | undefined;
+    }
+  | {
+      readonly item: 'picture';
+      readonly mine: Picture | undefined;
+      readonly theirs: Picture | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -156,6 +169,10 @@ export function mergeProducts(
       ...unknowns,
     ].filter(([, value]) => value !== undefined),
   ) as unknown as Product;
+  // 片方が写真を消し、もう片方がその絵を選んでいた
+  if (product.picture && !pictureOf(product)) {
+    return { status: 'merged', product: withoutPicture(product) };
+  }
   return { status: 'merged', product };
 }
 

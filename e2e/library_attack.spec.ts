@@ -113,7 +113,7 @@ test('新しい版の画面が作った控えの DB は、版も中身も変え�
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const request = indexedDB.open('torisetsu-library', 3);
+        const request = indexedDB.open('torisetsu-library', 4);
         request.onsuccess = () => {
           request.result.close();
           resolve(null);
@@ -127,5 +127,5 @@ test('新しい版の画面が作った控えの DB は、版も中身も変え�
   await expect(row(page, '炊飯器')).toBeVisible();
   await expect(page.getByText(WARNING)).toBeVisible();
   const versions = await page.evaluate(async () => indexedDB.databases());
-  expect(versions).toContainEqual({ name: 'torisetsu-library', version: 3 });
+  expect(versions).toContainEqual({ name: 'torisetsu-library', version: 4 });
 });

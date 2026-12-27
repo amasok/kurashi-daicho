@@ -6,6 +6,8 @@ import {
   importVaultKey,
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
+import { chunksOf } from '../../src/contexts/library/application/files.ts';
+import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
 import {
   type HeldProduct,
   type LibraryApi,
@@ -18,6 +20,7 @@ import {
   type ProductState,
   type ProductWrite,
   type StoredVault,
+  type VaultPlace,
 } from '../../src/contexts/library/application/ports.ts';
 import {
   createLibrary,
@@ -60,6 +63,14 @@ export class FakeLibraryServer {
   /** 受け付けた送信 */
   readonly writes = new Map<string, ProductWrite>();
   readonly sent: ProductWrite[] = [];
+  /** 本物と同じく、暗号文と、付いている製品だけを持つ */
+  readonly files = new Map<
+    string,
+    { bytes: number; chunks: Map<number, Bytes>; product: string | null }
+  >();
+  /** 受け取った断片。「ファイル 番号」 */
+  readonly putChunks: string[] = [];
+  readonly gotChunks: string[] = [];
   readonly lists: number[] = [];
   pageSize = 100;
   time = 1_800_000_000_000;
@@ -89,6 +100,13 @@ export class FakeLibraryServer {
     const record = await sealJson(account, id, version, json);
     const state = { id, version, changedAt: this.time, keyVersion: 1, record, deletedAt: null };
     this.place(state);
+  }
+
+  /** ほかの端末が送り終えたファイル。中身は使わない */
+  attach(product: string, ...ids: string[]) {
+    for (const id of ids) {
+      this.files.set(id, { bytes: 1, chunks: new Map([[0, new Uint8Array(1)]]), product });
+    }
   }
 
   /** 次の 1 回が届いたら知らせ、`release` まで答えを止める */
@@ -141,6 +159,23 @@ export class FakeLibraryServer {
           if ((current?.version ?? 0) !== baseVersion || current?.record === null) {
             throw new LibraryError('version-conflict');
           }
+          const lacking = (
+            isLacking: (file: { bytes: number; chunks: Map<number, Bytes> }) => boolean,
+          ) =>
+            write.fileIds.filter((fileId) => {
+              const file = this.files.get(fileId);
+              return file && isLacking(file);
+            });
+          const missing = write.fileIds.filter((fileId) => !this.files.has(fileId));
+          if (missing.length > 0) throw new LibraryError('files-missing', missing);
+          const incomplete = lacking(
+            ({ bytes, chunks }) => chunks.size < chunksOf({ id: '', bytes }),
+          );
+          if (incomplete.length > 0) throw new LibraryError('files-incomplete', incomplete);
+          for (const [fileId, file] of this.files) {
+            if (write.fileIds.includes(fileId)) file.product = id;
+            else if (file.product === id) file.product = null;
+          }
           this.writes.set(write.writeId, write);
           const deletedAt = deleted ? this.time : null;
           const version = baseVersion + 1;
@@ -156,7 +191,50 @@ export class FakeLibraryServer {
           }
           this.place({ id, version: version + 1, changedAt: this.time, record: null });
         }),
+      registerFile: (_vaultId, { id, bytes }) =>
+        this.#call('registerFile', () => {
+          const file = this.files.get(id);
+          if (file && file.bytes !== bytes) throw new LibraryError('file-id-taken');
+          if (!file) this.files.set(id, { bytes, chunks: new Map(), product: null });
+        }),
+      arrivedChunks: (fileId) =>
+        this.#call('arrivedChunks', () => [...this.#file(fileId).chunks.keys()]),
+      putChunk: (fileId, index, chunk) =>
+        this.#call('putChunk', () => {
+          this.#file(fileId).chunks.set(index, chunk);
+          this.putChunks.push(`${fileId} ${String(index)}`);
+        }),
+      chunk: (fileId, index, bytes) =>
+        this.#call('chunk', () => {
+          this.gotChunks.push(`${fileId} ${String(index)}`);
+          const { chunks, product } = this.#file(fileId);
+          const chunk = chunks.get(index);
+          // 製品に付いていないものは、渡さない
+          if (!chunk || product === null) throw new LibraryError('file-missing');
+          if (chunk.length !== bytes) throw new LibraryError('trouble');
+          return chunk;
+        }),
+      removeFile: (fileId) =>
+        this.#call('removeFile', () => {
+          if (this.#file(fileId).product !== null) throw new LibraryError('file-in-use');
+          this.files.delete(fileId);
+        }),
+      usage: () =>
+        this.#call('usage', () => ({
+          files: {
+            usedBytes: [...this.files.values()].reduce((total, { bytes }) => total + bytes, 0),
+            limitBytes: 1_000_000_000,
+            count: this.files.size,
+            limitCount: 1000,
+          },
+        })),
     };
+  }
+
+  #file(id: string) {
+    const file = this.files.get(id);
+    if (!file) throw new LibraryError('file-missing');
+    return file;
   }
 
   async #call<T>(method: Method, handle: () => T): Promise<T> {
@@ -170,6 +248,12 @@ export class FakeLibraryServer {
     return result;
   }
 }
+
+/** 画素を扱うところは、ブラウザのテストで確かめる */
+export const noPhotos: PhotoPort = {
+  render: () => Promise.reject(new Error('使わない')),
+  thumbnail: () => Promise.reject(new Error('使わない')),
+};
 
 type StoredCopy = Omit<HeldProduct, 'pending'>;
 
@@ -185,6 +269,14 @@ export class MemoryLibraryStore implements LibraryStore {
   /** 読めるが、書けない */
   full = false;
 
+  /** 鍵は「アカウント 保管庫 ファイル」 */
+  readonly files = new Map<
+    string,
+    { createdAt: number; openedAt: number | null; chunks: Map<number, Bytes> }
+  >();
+  /** これから空けられる量 (バイト) */
+  room = Infinity;
+
   accounts = () => [...new Set([...this.vaults.keys()].map((key) => key.split(' ')[0]))];
   held = () => [...this.vaults.values()].flatMap(({ products }) => [...products.values()]);
   pending = () => [...this.outbox.values()];
@@ -193,6 +285,10 @@ export class MemoryLibraryStore implements LibraryStore {
     return this.#run(() => {
       for (const key of this.vaults.keys()) {
         if (!accountIds.includes(key.split(' ')[0] ?? '')) this.vaults.delete(key);
+      }
+      for (const key of this.files.keys()) {
+        const [accountId = '', , id = ''] = key.split(' ');
+        if (!accountIds.includes(accountId) && !this.#waiting().has(id)) this.files.delete(key);
       }
     });
   }
@@ -226,6 +322,11 @@ export class MemoryLibraryStore implements LibraryStore {
         if (pending) this.outbox.set(`${key} ${id}`, pending);
         else this.outbox.delete(`${key} ${id}`);
       }
+      for (const id of next.files.dropped) this.files.delete(`${key} ${id}`);
+      for (const id of next.files.sent) {
+        const file = this.files.get(`${key} ${id}`);
+        if (file) file.openedAt ??= file.createdAt;
+      }
       return true;
     });
   }
@@ -251,13 +352,85 @@ export class MemoryLibraryStore implements LibraryStore {
 
   discard(accountId: string, revisions: readonly string[]) {
     return this.#run(() => {
-      for (const [key, { revision }] of this.outbox) {
+      for (const [key, { revision, files }] of this.outbox) {
         if (key.startsWith(`${accountId} `) && revisions.includes(revision)) {
           this.outbox.delete(key);
+          const [, vaultId = ''] = key.split(' ');
+          for (const { id } of files) this.files.delete(`${accountId} ${vaultId} ${id}`);
         }
       }
     });
   }
+
+  keepChunk(
+    ...[place, { id, openedAt, now }, index, chunk]: Parameters<LibraryStore['keepChunk']>
+  ) {
+    return this.#run(() => {
+      if (!this.vaults.has(`${place.accountId} ${place.vaultId}`)) return false;
+      if (this.full) throw new Error('full');
+      const key = `${place.accountId} ${place.vaultId} ${id}`;
+      const file = this.files.get(key) ?? {
+        createdAt: now,
+        openedAt,
+        chunks: new Map<number, Bytes>(),
+      };
+      file.chunks.set(index, chunk.slice());
+      this.files.set(key, { ...file, openedAt });
+      return true;
+    });
+  }
+
+  chunk({ accountId, vaultId }: VaultPlace, id: string, index: number) {
+    return this.#run(
+      () => this.files.get(`${accountId} ${vaultId} ${id}`)?.chunks.get(index) ?? null,
+    );
+  }
+
+  touchFile({ accountId, vaultId }: VaultPlace, id: string, openedAt: number) {
+    return this.#run(() => {
+      const file = this.files.get(`${accountId} ${vaultId} ${id}`);
+      if (file && file.openedAt !== null) file.openedAt = openedAt;
+    });
+  }
+
+  dropFiles({ accountId, vaultId }: VaultPlace, ids: readonly string[]) {
+    return this.#run(() => {
+      for (const id of ids) this.files.delete(`${accountId} ${vaultId} ${id}`);
+    });
+  }
+
+  trimFiles(limit: number) {
+    return this.#run(() => {
+      const bytesOf = (chunks: Map<number, Bytes>) =>
+        [...chunks.values()].reduce((sum, { length }) => sum + length, 0);
+      const opened = [...this.files]
+        .filter(([, { openedAt }]) => openedAt !== null)
+        .sort(([, a], [, b]) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
+      let total = opened.reduce((sum, [, { chunks }]) => sum + bytesOf(chunks), 0);
+      for (const [key, { chunks }] of opened) {
+        if (total <= limit) return;
+        total -= bytesOf(chunks);
+        this.files.delete(key);
+      }
+    });
+  }
+
+  sweepFiles(accountId: string, before: number) {
+    return this.#run(() => {
+      for (const [key, { createdAt, openedAt }] of this.files) {
+        const [owner, , id = ''] = key.split(' ');
+        const isDraft = openedAt === null && !this.#waiting().has(id);
+        if (owner === accountId && isDraft && createdAt < before) this.files.delete(key);
+      }
+    });
+  }
+
+  makeRoom(bytes: number) {
+    return this.#run(() => bytes <= this.room);
+  }
+
+  #waiting = () =>
+    new Set([...this.outbox.values()].flatMap(({ files }) => files.map(({ id }) => id)));
 
   #vaultsOf = (accountId: string) =>
     [...this.vaults].flatMap(([key, vault]) => (key.startsWith(`${accountId} `) ? [vault] : []));
@@ -330,6 +503,7 @@ export class FakeDevice {
         this.timers.set(key, { delay, work });
         return () => this.timers.delete(key);
       },
+      photos: noPhotos,
       keepStorage: () => undefined,
       sessionLost: () => this.lostSessions.push(true),
       now: () => this.#server.time,

@@ -4,6 +4,7 @@ import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
 import { isDeleted, type Library, type LibraryState } from '../contexts/library/index.ts';
+import { bytesText } from '../contexts/library/ui/messages.ts';
 import { DELETED_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
 import { SignOut } from './sign-out.tsx';
@@ -39,6 +40,7 @@ export function Settings({
   const online = connection === 'online';
   const email = useEmail(identity, online);
   const passkeys = useRemote(identity.passkeys, online);
+  const usage = useRemote(library.usage, online && available);
   const remembered = account.deviceId !== null;
   return (
     <main className="column screen">
@@ -80,6 +82,23 @@ export function Settings({
               </div>
               <Icon name="forward" size={20} />
             </Link>
+          </li>
+        )}
+        {available && (
+          <li>
+            <Icon name="list" />
+            <div>
+              <strong>書類の量</strong>
+              <span>
+                {!online
+                  ? 'つながっているときに出ます'
+                  : typeof usage === 'object'
+                    ? `${bytesText(usage.files.limitBytes)} のうち ${bytesText(usage.files.usedBytes)} を使っています。写真は ${usage.files.limitCount.toLocaleString('ja-JP')} 枚のうち ${usage.files.count.toLocaleString('ja-JP')} 枚`
+                    : usage === 'failed'
+                      ? '確かめられませんでした'
+                      : '確かめています'}
+              </span>
+            </div>
           </li>
         )}
         <li>
