@@ -58,6 +58,12 @@ describe('画面に出ない文', () => {
     });
   });
 
+  it.each(['\b', '\f', '\r', '\u0007', '\u2028'])('制御文字だけでも落とす: %j', async (letter) => {
+    const { agent, account, library } = await setUp();
+    const id = await addProduct(library, account, { name: 'a', note: `b${letter}c` });
+    expect(await agent.read('get_product', { id })).toMatchObject({ note: 'b c' });
+  });
+
   it('絵文字と旗は、そのまま渡す', async () => {
     const { agent, account, library } = await setUp();
     const name = `👨‍👩‍👧と❤️と\u{1F3F4}${tags('gbsct')}\u{E007F}`;

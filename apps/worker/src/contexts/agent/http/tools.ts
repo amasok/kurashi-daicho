@@ -188,8 +188,8 @@ const data = (value: object): ToolResult => ({
  */
 function visibleJson(value: object): string {
   const json = JSON.stringify(value);
-  // 制御文字は、JSON では `\u0000` の形になる
-  if (!hasHiddenText(json) && !json.includes('\\u00')) return json;
+  // 制御文字は、JSON では `\u0000` か `\b` の形になる
+  if (!hasHiddenText(json) && !/\\(?:u00|[bfr])/.test(json)) return json;
   return JSON.stringify(value, (_, part: unknown) =>
     typeof part === 'string' ? agentText(part) : part,
   );

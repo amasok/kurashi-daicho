@@ -9,12 +9,13 @@ const BLANKS = /[\p{Zl}\p{Zp}\u2800\u{1D159}]|[^\P{Cc}\n\t]/gu;
 
 /**
  * 残すもの (はじめの組) か、落とすもの。前後は、元の文で見る
- * - 絵文字をつなぐ U+200D と、見せ方を選ぶ U+FE0E・U+FE0F は、絵文字の間か後ろに 1 つだけ
+ * - 絵文字をつなぐ U+200D と、見せ方を選ぶ U+FE0E・U+FE0F は、絵文字の間か後ろに 1 つだけ。
+ *   数字は、囲みの数字になるときだけ
  * - 異体字セレクタは、漢字の後ろに 1 つだけ。1 つで 1 バイトを隠せるので、数にも上限を置く
  * - tag 文字は、地域の旗の 3 つの並びだけ
  */
 const HIDDEN =
-  /((?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic})|(?<=\p{Emoji})[\uFE0E\uFE0F]|(?<=\u{1F3F4})\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})|((?<=\p{Script=Han})[\uFE00-\uFE02\u{E0100}-\u{E01EF}])|[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Co}]+/gu;
+  /((?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic})|(?<=[0-9#*])\uFE0F(?=\u20E3)|(?<=(?![0-9#*])\p{Emoji})[\uFE0E\uFE0F]|(?<=\u{1F3F4})\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})|((?<=\p{Script=Han})[\uFE00-\uFE02\u{E0100}-\u{E01EF}])|[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Co}]+/gu;
 
 /** 1 つの文に残す、漢字の異体字セレクタの数。人名や地名には足りる */
 const MAX_IDEOGRAPHIC_SELECTORS = 8;
