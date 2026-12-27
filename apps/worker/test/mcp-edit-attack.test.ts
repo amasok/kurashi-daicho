@@ -146,7 +146,7 @@ describe('悪意のある引数', () => {
       ['update_product', `{"id":"${id}","version":1,"removeLinkIds":["${L1.toUpperCase()}"]}`],
       ['update_product', `{"id":"${id}","version":1,"warranties":[{"id":"${W1.toUpperCase()}"}]}`],
       ['delete_product', `{"id":"${id.toUpperCase()}","version":1,"name":"${FULL.name}"}`],
-      ['delete_product', `{"id":"${id}","version":1,"name":"${FULL.name}\\u200b"}`],
+      ['delete_product', `{"id":"${id}","version":1,"name":"${FULL.name}\\u200b2"}`],
     ] as const) {
       const text = await rawCall(remover, tool, input);
       expect([input, /"(updated|deleted)\\?":true/.test(text), text]).toEqual([

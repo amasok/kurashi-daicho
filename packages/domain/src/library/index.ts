@@ -7,6 +7,7 @@ export {
   markChecked,
   uncheckedItems,
 } from './agent-mark.ts';
+export { agentText, hasHiddenText, sameToAgent } from './agent-text.ts';
 export {
   addDays,
   addMonths,
