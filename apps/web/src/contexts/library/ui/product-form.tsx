@@ -30,6 +30,7 @@ import {
   type Overlap,
   type ProductEntry,
   type VaultChoice,
+  writableVaults,
   type WriteProblem,
 } from '../application/state.ts';
 import {
@@ -50,13 +51,15 @@ import {
   ITEM_NAMES,
   itemName,
   monthsText,
-  NOTICE_NOT_YET,
   nounOf,
   problemTextFor,
   URL_PROBLEMS,
+  vaultChoiceText,
   vaultName,
+  viewersText,
   WARRANTY_NAMES,
 } from './messages.ts';
+import { NoticeNote } from './notice.tsx';
 import { productPath } from './navigation.ts';
 import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
@@ -185,9 +188,10 @@ function Form({
    * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
    * 見せたものと違う保管庫に入れないため
    */
-  const [vault, setVault] = useState(() => defaultVault(state.vaults, state.lastVault));
+  const vaults = writableVaults(state.vaults);
+  const [vault, setVault] = useState(() => defaultVault(vaults, state.lastVault));
   if (vault === null) {
-    const first = defaultVault(state.vaults, state.lastVault);
+    const first = defaultVault(vaults, state.lastVault);
     if (first) setVault(first);
   }
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
@@ -229,7 +233,7 @@ function Form({
     if (!writable || busy) return;
     const found =
       findMistake(form.current, input) ??
-      (isNew && vault === null && state.vaults.length > 0 ? 'vault' : null);
+      (isNew && vault === null && vaults.length > 0 ? 'vault' : null);
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
       setMistake(found);
@@ -313,12 +317,7 @@ function Form({
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
           {isNew && <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>}
           {isNew && (
-            <VaultField
-              field={field('vault')}
-              vaults={state.vaults}
-              chosen={vault}
-              onChoose={setVault}
-            />
+            <VaultField field={field('vault')} vaults={vaults} chosen={vault} onChoose={setVault} />
           )}
           {isContract && input.first && (
             <>
@@ -376,7 +375,7 @@ function Form({
                     setFirst({ notifies: notifies === 'yes' });
                   }}
                 />
-                <p className="aside">{NOTICE_NOT_YET}</p>
+                <NoticeNote vaultId={vault?.id} />
               </>
             )}
             {takes('maker') && (
@@ -569,13 +568,14 @@ function VaultField({
   chosen: VaultChoice | null;
   onChoose: (vault: VaultChoice) => void;
 }) {
-  const isHere = vaults.some(({ id }) => id === chosen?.id);
+  const here = vaults.find(({ id }) => id === chosen?.id);
+  const isHere = here !== undefined;
   // 開き直している間は、決めたものをそのまま書く。保管庫が開くまでは、自分だけの保管庫に入る
   if (vaults.length === 0 || (vaults.length === 1 && isHere)) {
     return (
       <p className="aside">
         入れる保管庫：
-        {!chosen || chosen.isPersonal ? '自分だけ（あなただけが見られます）' : vaultName(chosen)}
+        {chosen && !chosen.isPersonal ? vaultChoiceText(chosen) : '自分（あなただけが見られます）'}
       </p>
     );
   }
@@ -585,16 +585,17 @@ function VaultField({
         {...field}
         legend="入れる保管庫"
         value={isHere ? (chosen?.id ?? '') : ''}
-        options={vaults.map((vault) => [vault.id, vaultName(vault)])}
+        options={vaults.map((vault) => [vault.id, vaultChoiceText(vault)])}
         onChange={(id) => {
           const vault = vaults.find((found) => found.id === id);
           if (vault) onChoose(vault);
         }}
       />
+      {here && !here.isPersonal && <p className="aside">{viewersText(here)}</p>}
       {!isHere && chosen && (
         <p role="alert" className="note">
           選んでいた「{vaultName(chosen)}
-          」の保管庫を、いまは開けません。別の保管庫に入れるときは、選び直してください。
+          」には、いまは入れられません。別の保管庫に入れるときは、選び直してください。
         </p>
       )}
       {!vaults.some(({ isPersonal }) => isPersonal) && (

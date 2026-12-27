@@ -13,6 +13,7 @@ const day = (text: string) => text as CalendarDate;
 const entry = (id: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
   id,
   vaultId: 'personal',
+  createdBy: null,
   version: 1,
   generation: 1,
   locked: null,

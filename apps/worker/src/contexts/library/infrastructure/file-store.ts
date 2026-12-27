@@ -189,6 +189,14 @@ export function fileStore(
         ['not-found', is(sql`state <> 'uploading' OR created_by = ${accountId}`)],
         ['done', is(sql`state <> 'deleting'`)],
         ['file-in-use', is(sql`state <> 'attached'`)],
+        [
+          'not-creator',
+          access.vaultErasable(
+            accountId,
+            sql`(${value(sql`vault_id`)})`,
+            is(sql`created_by = ${accountId}`),
+          ),
+        ],
       ]);
       const [[decided]] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),

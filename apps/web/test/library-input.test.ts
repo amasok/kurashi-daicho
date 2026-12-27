@@ -167,6 +167,7 @@ it('重なった所の値を、人が読める文にする', () => {
 const entry = (name: string, part: object = {}, deletedAt: number | null = null): ProductEntry => ({
   id: name,
   vaultId: 'personal',
+  createdBy: null,
   version: 1,
   generation: 1,
   locked: null,
@@ -311,7 +312,10 @@ describe('一覧', () => {
       TODAY,
     );
     expect(usedKinds(items)).toEqual(['product', 'car']);
-    const vaults = ['one', 'two', 'three'].map((id) => ({ id, isPersonal: id === 'one' }));
+    const vaults = ['one', 'two', 'three'].map((id) => ({
+      ...{ id, isPersonal: id === 'one' },
+      ...{ canChange: true, isOwned: false, name: null, people: [] },
+    }));
     const names = new Map([
       ['one', 'い'],
       ['two', 'う'],

@@ -1,80 +1,173 @@
-import { type CalendarDate, parseCalendarDate } from '@torisetsu/domain/library';
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  type CalendarDate,
+  DISPOSAL_NAMES,
+  DISPOSAL_WAYS,
+  disposalOf,
+  MAX_TEXT_LENGTH,
+  oneLine,
+  parseCalendarDate,
+} from '@torisetsu/domain/library';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type DisposalInput, disposalMistake, toDisposal } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
-import { Confirm } from './confirm.tsx';
-import { FIRST_DAY, ITEM_NAMES, problemTextFor } from './messages.ts';
+import { Amount } from './amount.tsx';
+import { usePanel } from './entry-sections.tsx';
+import { AmountField, DateField, EntryPanel, Radios, TextField, useEntryForm } from './fields.tsx';
+import { dateText, howText, ITEM_NAMES, problemTextFor } from './messages.ts';
 import { ProblemText, useAction } from './parts.tsx';
 
-/** 製品を手放したことにする。押すと、その場で日付を聞く */
-export function Dispose({
+const MISTAKES = {
+  disposedOn: '手放した日を、今日までの日付で入れてください。',
+  amount: '金額は、「12800」のように数字だけで入れてください。',
+  to: `相手・店は ${String(MAX_TEXT_LENGTH)} 文字までです。`,
+};
+
+interface Props {
+  readonly library: Library;
+  readonly entry: ProductEntry;
+  readonly today: CalendarDate;
+  readonly disabled: boolean;
+  readonly onDone: () => void;
+}
+
+/** 手放したことにする。押すと、その場で日付などを聞く */
+export function Dispose(props: Props) {
+  const [card, panel, setPanel] = usePanel<'dispose'>();
+  const { disabled } = props;
+  return (
+    <div ref={card}>
+      {panel === null ? (
+        <button
+          type="button"
+          data-panel="dispose"
+          className="button button-text"
+          aria-disabled={disabled}
+          onClick={() => {
+            if (!disabled) setPanel('dispose');
+          }}
+        >
+          手放した
+        </button>
+      ) : (
+        <DisposePanel
+          {...props}
+          onClose={() => {
+            setPanel(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DisposePanel({
   library,
   entry,
   today,
   disabled,
   onDone,
-}: {
-  library: Library;
-  entry: ProductEntry;
-  today: CalendarDate;
-  disabled: boolean;
-  onDone: () => void;
-}) {
-  const [date, setDate] = useState<string>(today);
-  const [invalid, setInvalid] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const id = useId();
-  const problemId = useId();
-  const problemOf = problemTextFor(entry.product);
+  onClose,
+}: Props & { onClose: () => void }) {
+  const [input, setInput] = useState<DisposalInput>({
+    ...{ disposedOn: today, how: '', amount: '', to: '' },
+  });
+  const set = (part: Partial<DisposalInput>) => {
+    setInput((before) => ({ ...before, ...part }));
+  };
+  const form = useEntryForm({
+    mistakes: MISTAKES,
+    disabled,
+    problemText: problemTextFor(entry.product),
+    check: () => disposalMistake(input, today),
+    save: async () => {
+      const disposedOn = parseCalendarDate(input.disposedOn);
+      if (!disposedOn) return 'invalid';
+      const problem = await library.dispose(entry, disposedOn, toDisposal(input));
+      if (!problem) onDone();
+      return problem;
+    },
+  });
+  const { field } = form;
   return (
-    <Confirm
+    <EntryPanel
       label="手放した"
-      alarming={false}
-      question="ふだんの一覧と期限から外して、「手放したもの」に移します。いつでも戻せます。"
-      answer="移す"
+      form={form}
       disabled={disabled}
-      problemId={problemId}
-      problemText={(problem) =>
-        problem === 'invalid'
-          ? '手放した日を、今日までの日付で入れてください。'
-          : problemOf(problem)
-      }
-      onOpen={() => {
-        setDate(today);
-        setInvalid(false);
-      }}
-      action={async () => {
-        const disposedOn = parseCalendarDate(date);
-        // 途中まで打った日付は値が空になるので、欄にも聞く
-        const wrong = !disposedOn || input.current?.validity.valid === false;
-        setInvalid(wrong);
-        if (wrong) {
-          input.current?.focus();
-          return 'invalid';
-        }
-        const problem = await library.dispose(entry, disposedOn);
-        if (!problem) onDone();
-        return problem;
-      }}
+      answer="手放したものに移す"
+      intro="ふだんの一覧と期限から外します。いつでも戻せます。"
+      onClose={onClose}
     >
-      <div className="field">
-        <label htmlFor={id}>{ITEM_NAMES.disposedOn}</label>
-        <input
-          ref={input}
-          id={id}
-          type="date"
-          autoComplete="off"
-          min={FIRST_DAY}
-          max={today}
-          value={date}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? problemId : undefined}
-          onChange={({ target }) => {
-            setDate(target.value);
+      <Radios
+        {...field('how')}
+        legend="どうしましたか"
+        value={input.how}
+        options={DISPOSAL_WAYS.map((way) => [way, DISPOSAL_NAMES[way]] as const)}
+        onChange={(how) => {
+          set({ how });
+        }}
+      />
+      <DateField
+        {...field('disposedOn')}
+        label={ITEM_NAMES.disposedOn}
+        required
+        max={today}
+        value={input.disposedOn}
+        onChange={(disposedOn) => {
+          set({ disposedOn });
+        }}
+      />
+      <div className="field-pair">
+        <AmountField
+          {...field('amount')}
+          label="いくらで"
+          value={input.amount}
+          onChange={(amount) => {
+            set({ amount });
+          }}
+        />
+        <TextField
+          {...field('to')}
+          label="相手・店"
+          maxLength={MAX_TEXT_LENGTH}
+          value={input.to}
+          onChange={(to) => {
+            set({ to });
           }}
         />
       </div>
-    </Confirm>
+      <p className="aside">
+        日付のほかは、空でもかまいません。期限のお知らせは止まります。記録と書類は残ります。
+      </p>
+    </EntryPanel>
+  );
+}
+
+/** 「2026年11月3日に手放しました（売った、5,000円、架空の店）」 */
+export function DisposedNote({ product }: Pick<ProductEntry, 'product'>) {
+  if (product.disposedOn === undefined) return null;
+  const { how, amount, to } = disposalOf(product) ?? {};
+  const facts: ReactNode[] = [
+    how !== undefined && howText(how),
+    amount !== undefined && <Amount value={amount} />,
+    to !== undefined && oneLine(to),
+  ].filter((fact) => fact !== false);
+  return (
+    <p className="note">
+      {dateText(product.disposedOn)}に手放しました
+      {facts.length > 0 && (
+        <>
+          （
+          {facts.map((fact, index) => (
+            <span key={index}>
+              {index > 0 && '、'}
+              {fact}
+            </span>
+          ))}
+          ）
+        </>
+      )}
+    </p>
   );
 }
 

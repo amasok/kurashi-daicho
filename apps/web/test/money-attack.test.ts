@@ -14,7 +14,15 @@ const entry = (
   payment: object = {},
   product: object = {},
 ): ProductEntry => ({
-  ...{ id, vaultId: 'mine', version: 1, generation: 1, locked: null, waiting: null },
+  ...{
+    id,
+    vaultId: 'mine',
+    createdBy: null,
+    version: 1,
+    generation: 1,
+    locked: null,
+    waiting: null,
+  },
   ...{ unsentFiles: [], expired: [], deletedAt: null },
   product: {
     ...{ format: 1, name: id, warranties: [], documents: [], editedAt: 1 },

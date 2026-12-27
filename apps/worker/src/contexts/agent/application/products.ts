@@ -9,6 +9,7 @@ import {
   linksOf,
   manualToFetch,
   matchesSearch,
+  nearestDeadline,
   nearestWarranty,
   pictureOf,
   searchKeys,
@@ -16,7 +17,7 @@ import {
   warrantyExpiry,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
-import { entriesOf, nearestDeadline, payingNow, shownKind } from './entries.ts';
+import { entriesOf, payingNow, shownKind } from './entries.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import { openRecordKey } from './session.ts';

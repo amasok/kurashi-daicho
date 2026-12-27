@@ -1,10 +1,14 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  accepts,
   type CalendarDate,
   DELETED_LIFETIME,
+  type Disposal,
   documentsInUse,
   filesInUse,
+  kindOf,
   markChecked,
+  type NewerProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -22,6 +26,8 @@ import {
   type SavedFile,
   type UnsentGroup,
   unsentGroups,
+  VAULT_NAMES,
+  type VaultExport,
 } from './export.ts';
 import {
   createFileShelf,
@@ -60,6 +66,7 @@ import {
   type Usage,
   type VaultPlace,
 } from './ports.ts';
+import { openProfile, sealProfile, type VaultProfile } from './profile.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
 import { DAILY_RENEWALS, hasOldRecords, renewRecords } from './renewal.ts';
@@ -152,6 +159,9 @@ const EXPORT_STOPS: readonly WriteProblem[] = [
   'unauthenticated',
 ];
 
+/** まだ聞けていない、共有の保管庫。できることは、断られるまで止めない */
+const UNKNOWN_PROFILE: VaultProfile = { canChange: true, isOwned: false, name: null, people: [] };
+
 const BLANK = { copy: null, unread: null, pending: null };
 
 export interface LibraryAccount {
@@ -234,6 +244,8 @@ interface Opened {
   readonly adopted: Map<string, { readonly vaultId: string; readonly revision: string }>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
   carried: readonly Carried[];
+  /** 端末に置いてある、保管庫の名前や人。保管庫の ID ごとの JSON */
+  readonly profiles: Map<string, string>;
   cancelRetry: () => void;
   /** 「端末に置く」を選んだ製品の書類を取りに行くこと */
   readonly placing: {
@@ -258,6 +270,15 @@ interface Opened {
   };
 }
 
+/** 受け取り終えた、1 つの保管庫 */
+export interface Settled {
+  readonly id: string;
+  readonly generation: number;
+  /** 受け取った、いちばん新しい変更の番号 */
+  readonly change: number;
+  readonly products: () => readonly (Product | NewerProduct)[];
+}
+
 export type Library = ReturnType<typeof createLibrary>;
 
 /**
@@ -278,6 +299,9 @@ export function createLibrary(ports: LibraryPorts) {
   let reloading: Promise<void> | null = null;
   let reloadAgain = false;
   let access: ReadonlyMap<string, VaultAccess> = new Map();
+  /** 最後に開いた人。`access` は、この人のもの */
+  let accessOf: string | null = null;
+  const canChange = ({ vault }: Shelf): boolean => access.get(vault.id)?.canChange ?? true;
   const isPaused = ({ vault }: Shelf): boolean => access.get(vault.id)?.paused ?? false;
   /** 受け取りと送りをしてよい保管庫 */
   const activeOf = ({ shelves }: Opened): readonly Shelf[] =>
@@ -299,7 +323,7 @@ export function createLibrary(ports: LibraryPorts) {
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
       [...shelf.products().values()].flatMap((shown) => {
-        const entry = toEntry(shown, isComplete(shelf), shelf.checkedAt());
+        const entry = toEntry(shown, isComplete(shelf), shelf.checkedAt(), canChange(shelf));
         return entry ? { ...entry, vaultId: shelf.vault.id } : [];
       }),
     );
@@ -314,10 +338,13 @@ export function createLibrary(ports: LibraryPorts) {
       ).length,
       unsent: products.filter(isPending).length + unopenedOf(mine).length + leftovers.length,
       leftovers,
-      vaults: shelves.map(({ vault: { id } }) => ({
-        id,
-        isPersonal: id === mine.account.vaults[0]?.id,
-      })),
+      vaults: shelves.map(({ vault: { id } }) => {
+        const isPersonal = id === mine.account.vaults[0]?.id;
+        const { name, people, ...can } = access.get(id) ?? UNKNOWN_PROFILE;
+        return isPersonal
+          ? { id, isPersonal, canChange: true, isOwned: true, name: null, people: [] }
+          : { id, isPersonal, canChange: can.canChange, isOwned: can.isOwned, name, people };
+      }),
       kept: shelves.length > 0 && shelves.every((shelf) => shelf.kept()),
     });
   }
@@ -328,6 +355,9 @@ export function createLibrary(ports: LibraryPorts) {
     const carried = before ? carriedFrom(before) : [];
     const { order, shownVault, lastVault } = state;
     close();
+    // 前の人に見えていた名前やできることを、次の人に使わない
+    if (accessOf !== null && accessOf !== account.accountId) access = new Map();
+    accessOf = account.accountId;
     const mine: Opened = {
       account,
       shelves: [],
@@ -341,6 +371,7 @@ export function createLibrary(ports: LibraryPorts) {
       renewing: before?.renewing ?? { skipped: new Set(), spentOn: new Map() },
       adopted: new Map(),
       carried,
+      profiles: new Map(),
       cancelRetry: () => undefined,
       placing: {
         running: null,
@@ -469,6 +500,14 @@ export function createLibrary(ports: LibraryPorts) {
           failed();
           shelf.useMemoryOnly();
         }
+        const profile = account.remembered && (await heldProfile(shelf, place));
+        if (profile) {
+          mine.profiles.set(vault.id, JSON.stringify(profile));
+          // 開いている間に聞けていれば、そちらが新しい
+          if (mine === opened && !access.has(vault.id)) {
+            access = new Map([...access, [vault.id, { ...profile, paused: false }]]);
+          }
+        }
         await placeCarried(mine, shelf);
         if (endedIds.has(vault.id)) await keepUnsentOnly(shelf);
         return shelf;
@@ -486,10 +525,45 @@ export function createLibrary(ports: LibraryPorts) {
     // 開けなかった保管庫の送信待ちは、次に開き直すまで持っておく
     mine.carried = unopenedOf(mine);
     show(mine, { status: 'open', ...chosen });
+    void keepProfiles(mine);
     void refreshDevice(mine);
     void forgetEnded(mine);
     if (account.remembered) {
       void store.sweepFiles(account.accountId, now() - DRAFT_LIFETIME).catch(() => undefined);
+    }
+  }
+
+  async function heldProfile({ vault }: Shelf, place: VaultPlace): Promise<VaultProfile | null> {
+    try {
+      const sealed = await store.profile(place);
+      return sealed && (await openProfile(vault, sealed));
+    } catch {
+      return null;
+    }
+  }
+
+  /** 名前と人とできることを、次につながっていないときのために、端末に置く */
+  async function keepProfiles(mine: Opened): Promise<void> {
+    for (const shelf of mine.shelves) {
+      // 待つ間に別の人が開いたら、`access` はその人のもの
+      if (mine !== opened) return;
+      const { vault } = shelf;
+      const found = access.get(vault.id);
+      if (!found || !shelf.kept()) continue;
+      const { canChange, isOwned, name, people } = found;
+      const profile = { canChange, isOwned, name, people };
+      const text = JSON.stringify(profile);
+      if (mine.profiles.get(vault.id) === text) continue;
+      mine.profiles.set(vault.id, text);
+      try {
+        const sealed = await sealProfile(vault, profile);
+        // 待つ間に新しい様子を聞いていれば、そちらを置く
+        if (mine.profiles.get(vault.id) !== text) continue;
+        await store.keepProfile(placeOf(mine, shelf), sealed);
+      } catch {
+        // 置けなければ、次に聞いたときに、また置く
+        if (mine.profiles.get(vault.id) === text) mine.profiles.delete(vault.id);
+      }
     }
   }
 
@@ -517,9 +591,13 @@ export function createLibrary(ports: LibraryPorts) {
     );
 
   /** メモリにある送信待ち。開けなかった保管庫の分も入る */
-  const waitingIn = (mine: Opened): readonly Shown[] => [
-    ...[...mine.shelves, ...mine.ended].flatMap((shelf) => [...shelf.products().values()]),
-    ...unopenedOf(mine).map(({ shown }) => shown),
+  const waitingIn = (
+    mine: Opened,
+  ): readonly { readonly vaultId: string; readonly shown: Shown }[] => [
+    ...[...mine.shelves, ...mine.ended].flatMap(({ products, vault }) =>
+      [...products().values()].map((shown) => ({ vaultId: vault.id, shown })),
+    ),
+    ...unopenedOf(mine),
   ];
 
   /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
@@ -813,7 +891,7 @@ export function createLibrary(ports: LibraryPorts) {
     for (const shelf of activeOf(mine)) {
       const { id } = shelf.vault;
       // 取ってきても、書けない
-      if (access.get(id)?.canChange === false) continue;
+      if (!canChange(shelf)) continue;
       const held = manuals.held.get(id);
       if (held && now() < held.until) {
         problem ??= held.problem;
@@ -1203,8 +1281,15 @@ export function createLibrary(ports: LibraryPorts) {
       shelf: Shelf,
     ) => Promise<Change | Refusal>,
     isChange: (result: Change | Refusal) => result is Change,
-    /** まだどこにもない製品を入れる保管庫 */
-    vaultId?: string,
+    {
+      vaultId,
+      settles = false,
+    }: {
+      /** まだどこにもない製品を入れる保管庫 */
+      readonly vaultId?: string | undefined;
+      /** 残っている送信待ちを、どうするか決める。「見るだけ」になった後でもできる */
+      readonly settles?: boolean;
+    } = {},
   ): Promise<Refusal | WriteProblem | null> {
     const mine = openedBy(accountId);
     await mine?.ready;
@@ -1214,6 +1299,7 @@ export function createLibrary(ports: LibraryPorts) {
       mine?.shelves.find((found) => found.products().has(id)) ??
       mine?.shelves.find(({ vault }) => vault.id === target);
     if (!mine || !shelf || mine !== opened) return 'trouble';
+    if (!settles && !canChange(shelf)) return 'view-only';
     const refused: { reason: Refusal | null } = { reason: null };
     const outcome = await shelf.change(
       [id],
@@ -1239,6 +1325,7 @@ export function createLibrary(ports: LibraryPorts) {
   function change(
     id: string,
     decideChange: (shown: Shown, shelved: Shelved, shelf: Shelf) => Promise<Change | WriteProblem>,
+    settles = false,
   ): Promise<WriteProblem | null> {
     const accountId = opened?.account.accountId ?? '';
     return write<WriteProblem>(
@@ -1247,6 +1334,7 @@ export function createLibrary(ports: LibraryPorts) {
       (shown, shelved, shelf) =>
         shown ? decideChange(shown, shelved, shelf) : Promise.resolve('changed'),
       (result) => typeof result !== 'string',
+      { settles },
     );
   }
 
@@ -1256,10 +1344,13 @@ export function createLibrary(ports: LibraryPorts) {
     seen: string,
     decideChange: (shown: Shown, shelved: Shelved, shelf: Shelf) => Promise<Change | WriteProblem>,
   ) =>
-    change(id, (shown, shelved, shelf) =>
-      heldMark(shown) === seen
-        ? decideChange(shown, shelved, shelf)
-        : Promise.resolve<WriteProblem>('changed'),
+    change(
+      id,
+      (shown, shelved, shelf) =>
+        heldMark(shown) === seen
+          ? decideChange(shown, shelved, shelf)
+          : Promise.resolve<WriteProblem>('changed'),
+      true,
     );
 
   /**
@@ -1309,7 +1400,7 @@ export function createLibrary(ports: LibraryPorts) {
         return refused ? fail(refused) : { put: [queued] };
       },
       (outcome): outcome is Change => !('status' in outcome),
-      vaultId,
+      { vaultId },
     );
     // 待つ間に人が替わっていたら、次の人の選択は変えない
     if (result === null && vaultId !== undefined && opened?.account.accountId === accountId) {
@@ -1347,6 +1438,7 @@ export function createLibrary(ports: LibraryPorts) {
   function fileReader() {
     /** もう取りに行かないと決めた ZIP。次の ZIP では、また試す */
     let stopped: AbortSignal | undefined;
+    let limited = false;
     return async (productId: string, file: ProductFile, signal: AbortSignal) => {
       for (let tries = 1; stopped !== signal; tries += 1) {
         const found = await documents.open(productId, file);
@@ -1369,10 +1461,25 @@ export function createLibrary(ports: LibraryPorts) {
         }
         if (!EXPORT_STOPS.includes(problem)) return null;
         stopped = signal;
+        limited = problem === 'file-daily-limit';
       }
-      return documents.openHeld(productId, file);
+      return (await documents.openHeld(productId, file)) ?? (limited ? 'daily-limit' : null);
     };
   }
+
+  /**
+   * 書き出すものを、保管庫ごとに分ける
+   * @param vaultIds はじめのものが、自分だけの保管庫
+   */
+  const byVault = (
+    vaultIds: readonly string[],
+    items: readonly (ExportItem & { readonly vaultId: string })[],
+  ): VaultExport[] =>
+    [...new Set([...vaultIds, ...items.map(({ vaultId }) => vaultId)])].flatMap((id) => {
+      const found = items.filter(({ vaultId }) => vaultId === id);
+      const kind = id === vaultIds[0] ? 'personal' : 'shared';
+      return found.length > 0 ? [{ name: VAULT_NAMES[kind], kind, items: found }] : [];
+    });
 
   ports.tabs.listen(() => void reload());
 
@@ -1388,6 +1495,22 @@ export function createLibrary(ports: LibraryPorts) {
     close,
     tidy,
     sync,
+
+    /**
+     * 受け取り終えた保管庫の、サーバーにある版。送信待ちは入れないので、番号が同じなら、どの端末でも
+     * 同じ中身になる。まだ読めない版があるものは、足りない中身を渡さないように除く
+     */
+    settled: (): readonly Settled[] =>
+      state.status !== 'open' || receiving
+        ? []
+        : (opened?.shelves ?? []).flatMap((shelf) => {
+            const position = shelf.position();
+            const shown = [...shelf.products().values()];
+            if (!position?.complete || shown.some(hasUnread)) return [];
+            const { generation, after } = position;
+            const products = () => shown.flatMap(({ contents }) => contents.copy?.product ?? []);
+            return [{ id: shelf.vault.id, generation, change: after, products }];
+          }),
 
     /**
      * 受け取って、送れるものを送り終わるまで待つ
@@ -1491,7 +1614,12 @@ export function createLibrary(ports: LibraryPorts) {
       const isRaised = [...next].some(
         ([id, { isOwned }]) => isOwned && access.get(id)?.isOwned !== true,
       );
+      const isChanged = JSON.stringify([...access]) !== JSON.stringify([...next]);
       access = next;
+      if (isChanged && opened && state.status === 'open') {
+        show(opened);
+        void keepProfiles(opened);
+      }
       if (isResumed) void sync({ fresh: true });
       else if (isRaised && state.status === 'open') void send();
     },
@@ -1533,17 +1661,22 @@ export function createLibrary(ports: LibraryPorts) {
     /**
      * 手放した日を付けて、「手放したもの」に移す。ほかの項目は変えない
      * @param disposedOn null なら、一覧に戻す
+     * @param disposal どうしたか・金額・相手
      */
     dispose: (
       { id }: ProductEntry,
       disposedOn: CalendarDate | null,
+      disposal?: Disposal,
     ): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
         if (!latest || hasUnread(shown)) return 'locked';
         // 見ている間に、ほかで消していた
         if (latest.deletedAt !== undefined) return 'changed';
-        const product = tidied(shown, withDisposal(latest, disposedOn, now()), checkedAt());
+        // 前の画面で手放したことにしたものは、どの種類でも一覧に戻せる
+        if (disposedOn !== null && !accepts(kindOf(latest), 'disposal')) return 'invalid';
+        const changed = withDisposal(latest, disposedOn, now(), disposal);
+        const product = tidied(shown, changed, checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),
@@ -1592,7 +1725,9 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** 重なった所の、残すほうを決める */
     choose: (id: string, seen: string, choices: Choices): Promise<WriteProblem | null> =>
-      settle(id, seen, async (shown, { position }, { vault }) => {
+      settle(id, seen, async (shown, { position }, shelf) => {
+        if (!canChange(shelf)) return 'view-only';
+        const { vault } = shelf;
         const decision = decide(shown, position?.complete ?? false, choices);
         if (decision.step === 'settled') return { put: [withoutPending(shown)] };
         if (decision.step !== 'rewrite') return 'changed';
@@ -1603,7 +1738,9 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** サーバーからなくなっていた製品を、登録し直す */
     registerAgain: (id: string, seen: string): Promise<WriteProblem | null> =>
-      settle(id, seen, async (shown, _shelved, { vault }) => {
+      settle(id, seen, async (shown, _shelved, shelf) => {
+        if (!canChange(shelf)) return 'view-only';
+        const { vault } = shelf;
         const mine = editable(latestOf(shown));
         if (!mine) return 'locked';
         const product = withDeletion(mine, null);
@@ -1636,6 +1773,7 @@ export function createLibrary(ports: LibraryPorts) {
       const mine = opened;
       const shelf = mine?.shelves.find((found) => found.products().has(entry.id));
       if (!mine || !shelf || !isDeleted(entry)) return 'trouble';
+      if (!canChange(shelf)) return 'view-only';
       if (entry.waiting) {
         // 消す印を、まだ送っていない
         await send();
@@ -1672,7 +1810,7 @@ export function createLibrary(ports: LibraryPorts) {
     openedRevisions: (): readonly string[] =>
       opened
         ? [
-            ...waitingIn(opened).flatMap(({ pending }) => pending?.revision ?? []),
+            ...waitingIn(opened).flatMap(({ shown }) => shown.pending?.revision ?? []),
             ...[...opened.adopted.values()].map(({ revision }) => revision),
           ]
         : [],
@@ -1682,15 +1820,28 @@ export function createLibrary(ports: LibraryPorts) {
       return unsentGroups(await store.unsent());
     },
 
-    /** 消したもののほかを、すべて書き出す。まだ送っていない分も入る */
-    exportAll: (): Exporting =>
-      exportProducts(
-        state.entries
-          .filter((entry) => !isDeleted(entry))
-          .map(({ id, product }) => ({ id, product })),
+    /**
+     * 選んだ保管庫の、消したもののほかを、すべて書き出す。まだ送っていない分も入る
+     * @param chosen 名前は、フォルダの名前にする。渡さなければ、開いている保管庫のすべて
+     */
+    exportAll(chosen?: readonly { readonly id: string; readonly name: string }[]): Exporting {
+      const mine = opened;
+      const ids = mine?.shelves.map(({ vault }) => vault.id) ?? [];
+      const kindIn = (id: string) =>
+        id === mine?.account.vaults[0]?.id ? ('personal' as const) : ('shared' as const);
+      const vaults = chosen ?? ids.map((id) => ({ id, name: VAULT_NAMES[kindIn(id)] }));
+      return exportProducts(
+        vaults.map(({ id, name }) => ({
+          name,
+          kind: kindIn(id),
+          items: ids.includes(id)
+            ? state.entries.filter((entry) => entry.vaultId === id && !isDeleted(entry))
+            : null,
+        })),
         now(),
         fileReader(),
-      ),
+      );
+    },
 
     /** 1 つの書類を書き出す。開けなければ、その理由を返す */
     async exportDocument(productId: string, documentId: string): Promise<SavedFile | WriteProblem> {
@@ -1709,13 +1860,13 @@ export function createLibrary(ports: LibraryPorts) {
     /** 開いているアカウントの、まだ送っていない分を書き出す */
     exportOpened: (): Exporting => {
       const mine = opened;
-      const items = (mine ? waitingIn(mine) : []).flatMap((shown): ExportItem[] => {
+      const items = (mine ? waitingIn(mine) : []).flatMap(({ vaultId, shown }) => {
         const { id, pending } = shown;
         if (!pending) return [];
         const waiting = new Set(pending.files.map((file) => file.id));
         return [
           {
-            id,
+            ...{ id, vaultId },
             product: latestOf(shown)?.product ?? null,
             // 前から端末にあった分も、同じ中身を引き継いでいる
             revisions: [pending.revision, mine?.adopted.get(id)?.revision ?? []].flat(),
@@ -1723,7 +1874,8 @@ export function createLibrary(ports: LibraryPorts) {
           },
         ];
       });
-      return exportProducts(items, now(), (id, file) => documents.openHeld(id, file));
+      const vaults = byVault(mine?.account.vaults.map(({ id }) => id) ?? [], items);
+      return exportProducts(vaults, now(), (id, file) => documents.openHeld(id, file));
     },
 
     /** 残っている鍵で開いて、書き出す */
@@ -1746,14 +1898,18 @@ export function createLibrary(ports: LibraryPorts) {
           shelves.set(id, createFileShelf(store, place, { memory, kept: () => true, now }));
           const waiting = new Set(pending.files.map((file) => file.id));
           return {
-            id,
+            ...{ id, vaultId },
             product: opened?.product ?? null,
             revisions: [pending.revision],
             includes: (file: ProductFile) => waiting.has(file.id),
           };
         }),
       );
-      return exportProducts(items, now(), async (id, file) => {
+      const groups = byVault(
+        vaults.map(({ id }) => id),
+        items,
+      );
+      return exportProducts(groups, now(), async (id, file) => {
         const bytes = await shelves
           .get(id)
           ?.open(file)

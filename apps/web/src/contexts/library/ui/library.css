@@ -314,6 +314,22 @@
   background: var(--ink);
 }
 
+.chips label:has(:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.chips label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lost-files {
+  padding-left: 1.2em;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
 .chips label:has(:focus-visible) {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
@@ -481,4 +497,11 @@
   overflow-wrap: anywhere;
   border: 2px solid var(--ink);
   border-radius: 8px;
+}
+
+/* 記録の題の下の、どの保管庫のもので、だれが見られるか */
+.product-title .vault-facts {
+  margin-top: 6px;
+  color: var(--quiet);
+  font-size: 14px;
 }

@@ -266,7 +266,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('共有の保管庫の機能は、外す操作ができるまで、どちらの環境でも切っておく', () => {
+  it('共有の保管庫の機能は、開発環境だけで入れておく', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
@@ -277,7 +277,7 @@ describe('デプロイの設定', () => {
         vars.HOUSEHOLD_DAILY_LIMIT,
       ]),
     ).toEqual([
-      ['development', 'false', '30'],
+      ['development', 'true', '30'],
       ['production', 'false', '120'],
     ]);
   });

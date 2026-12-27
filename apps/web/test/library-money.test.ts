@@ -12,7 +12,15 @@ const TODAY = day('2026-12-27');
 /** 支払いごとの、いつから・いくら・何か月ごと */
 type Prices = Record<string, readonly (readonly [on: string, amount: number, every: number])[]>;
 const entry = (name: string, prices: Prices, part: object = {}): ProductEntry => ({
-  ...{ id: name, vaultId: 'mine', version: 1, generation: 1, locked: null, waiting: null },
+  ...{
+    id: name,
+    vaultId: 'mine',
+    createdBy: null,
+    version: 1,
+    generation: 1,
+    locked: null,
+    waiting: null,
+  },
   ...{ unsentFiles: [], expired: [], deletedAt: null },
   product: {
     ...{ format: 1, name, warranties: [], documents: [], editedAt: 1 },

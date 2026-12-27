@@ -1,7 +1,15 @@
-import { type Kind, kindOf, KINDS } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  DISPOSAL_NAMES,
+  disposalOf,
+  isKnownHow,
+  type Kind,
+  kindOf,
+  KINDS,
+} from '@torisetsu/domain/library';
 import { groupByPurchase, type ListItem, usedKinds } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
-import { isDisposed, isUnchecked } from '../application/state.ts';
+import { isDisposed, isUnchecked, needsCheck, type ProductEntry } from '../application/state.ts';
 import { Filter } from './filters.tsx';
 import { ProductImage } from './jpeg.tsx';
 import {
@@ -45,7 +53,7 @@ export function ListPane({
   const ofKind = (items: readonly ListItem[]) =>
     chosen === null ? items : items.filter(({ entry }) => kindOf(entry.product) === chosen);
   const found = ofKind(shown);
-  const waiting = found.filter(({ entry }) => isUnchecked(entry));
+  const waiting = found.filter(({ entry }) => needsCheck(state, entry));
   const items = unchecked ? waiting : found;
   const disposed = unchecked ? [] : ofKind(shownDisposed);
   const rows = { selected, vaultNameOf, delivery, Link: navigation.Link };
@@ -166,7 +174,7 @@ export function Items({
                 {[KINDS[kindOf(product)].name, vaultNameOf(entry)].filter(Boolean).join('・')}
               </span>
               {isDisposed(entry) && product.disposedOn && (
-                <span className="disposed">{dateText(product.disposedOn)}に手放した</span>
+                <span className="disposed">{disposedText(product, product.disposedOn)}</span>
               )}
               {isUnchecked(entry) && product.agent && (
                 <span className="unchecked">{agentDeed(product.agent)}。確かめてください</span>
@@ -179,4 +187,10 @@ export function Items({
       ))}
     </ul>
   );
+}
+
+/** 「2026年11月3日に売った」 */
+function disposedText(product: ProductEntry['product'], on: CalendarDate): string {
+  const how = disposalOf(product)?.how;
+  return `${dateText(on)}に${how !== undefined && isKnownHow(how) ? DISPOSAL_NAMES[how] : '手放した'}`;
 }

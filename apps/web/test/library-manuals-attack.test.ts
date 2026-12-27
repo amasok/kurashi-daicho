@@ -14,6 +14,7 @@ import {
   flush,
   input,
   newAccount,
+  personalOnly,
 } from './support/library.ts';
 import { unzip } from './support/zip.ts';
 
@@ -216,12 +217,15 @@ const read = (_id: string, { size }: ProductFile) => Promise.resolve(pdf(size));
 
 describe('書き出し', () => {
   it('製品の名前が、いちばん上のファイルの名前と同じでも、フォルダとファイルがぶつからない', async () => {
-    const names = ['products.json', 'PRODUCTS.CSV', '入らなかったもの.txt'];
+    const names = ['export.json', 'products.json', 'PRODUCTS.CSV', '入らなかったもの.txt'];
     const items = names.map((name) => ({ id: name, product: product({ name }) }));
-    const { files } = await exportedBy(exportProducts(items, Date.now(), read));
+    const { files } = await exportedBy(exportProducts(personalOnly(items), Date.now(), read));
     const paths = [...files.keys()].map((path) => path.normalize('NFKC').toLowerCase());
-    for (const path of paths.filter((found) => found.includes('/'))) {
-      expect(paths).not.toContain(path.split('/')[0]);
+    for (const path of paths) {
+      const parts = path.split('/');
+      for (let end = 1; end < parts.length; end += 1) {
+        expect(paths).not.toContain(parts.slice(0, end).join('/'));
+      }
     }
   });
 
@@ -236,7 +240,7 @@ describe('書き出し', () => {
     const [missing, later] = partly.documents[0]?.files.map(({ id }) => id) ?? [];
     const controller = new AbortController();
     let aborting = true;
-    const exporting = exportProducts(items, Date.now(), (id, file) => {
+    const exporting = exportProducts(personalOnly(items), Date.now(), (id, file) => {
       // 入らないファイルを数えた後で、やめる
       if (file.id === later && aborting) controller.abort();
       return file.id === missing ? Promise.resolve(null) : read(id, file);
@@ -253,8 +257,10 @@ describe('書き出し', () => {
 
   it('分ける大きさの境目: ちょうどなら 1 つ、1 バイト超えると 2 つ', async () => {
     const items = [{ id: 'a', product: product({}, 2) }];
-    expect((await exportedBy(exportProducts(items, 0, read, 120))).parts).toHaveLength(1);
-    const split = await exportedBy(exportProducts(items, 0, read, 119));
+    expect(
+      (await exportedBy(exportProducts(personalOnly(items), 0, read, 120))).parts,
+    ).toHaveLength(1);
+    const split = await exportedBy(exportProducts(personalOnly(items), 0, read, 119));
     expect(split.parts).toHaveLength(2);
     expect(result(split.files)).toHaveLength(2);
   });
@@ -262,7 +268,7 @@ describe('書き出し', () => {
   it('長い名前は、絵文字の途中で切らず、255 バイトに収まる', async () => {
     const name = `a${'🍚'.repeat(99)}`.slice(0, 99);
     const items = [{ id: 'a', product: product({ name }, 40) }];
-    const part = await exportProducts(items, 0, read).next(signal);
+    const part = await exportProducts(personalOnly(items), 0, read).next(signal);
     for (const path of unzip(new Uint8Array(await part.blob.arrayBuffer())).keys()) {
       for (const piece of path.split('/')) {
         // 半分に切れた文字は、ZIP の名前では置き換えの文字になる

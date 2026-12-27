@@ -1,5 +1,6 @@
 import {
   canInHousehold,
+  canWithProduct,
   type HouseholdAction,
   type HouseholdRole,
   type OwnedAction,
@@ -178,6 +179,21 @@ export function permitted(
 /** ほかのコンテキストの文に入れる、その共有の保管庫に書ける人かの条件。app/ が渡す */
 export const editorOf = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`coalesce(${permitted(accountId, vaultId, 'change')}, 0)`;
+
+/**
+ * ほかのコンテキストの文に入れる、その共有の保管庫のものを、すぐに完全に消せる人かの条件。app/ が渡す。
+ * 確かめ直しを待つ間は、オーナーのほかの人には許さない
+ * @param isOwn その人が入れたものか
+ */
+export const eraserOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL => {
+  const can = (role: HouseholdRole) =>
+    canWithProduct(role, 'erase', false)
+      ? sql`1`
+      : canWithProduct(role, 'erase', true)
+        ? sql`(${isOwn})`
+        : sql`0`;
+  return sql`coalesce((SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN mine.check_due = 1 THEN 0 WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL), 0)`;
+};
 
 type Check<Name extends string> = readonly (readonly [Name, SQL])[];
 

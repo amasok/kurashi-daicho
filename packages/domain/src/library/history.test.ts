@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { uncheckedItems } from './agent-mark.ts';
+import { removeHistory } from './entries.ts';
 import { historyOf, type Renewal, renewDeadline } from './history.ts';
 import { mergeProducts } from './merge.ts';
-import { currentPrice, paidEstimate } from './money.ts';
+import { amountChanges, currentPrice, paidEstimate } from './money.ts';
 import { type Deadline, type HistoryEntry, parseProduct, type Product } from './product.ts';
 import { date, id, product, without } from './test-support.ts';
 
@@ -104,6 +105,47 @@ it('値上げの後に前の金額へ戻したものは、同じ記録にしな�
   const history = [at(1, '2026-01-01', 500), at(2, '2026-05-01', 700), at(3, '2026-09-01', 500)];
   expect(historyOf({ history })).toEqual(history);
   expect(currentPrice({ ...base, history }, FEE, date('2026-12-27'))?.amount).toBe(500);
+});
+
+describe('同じ日に金額を直した', () => {
+  const today = date('2026-12-27');
+  const at = (number: number, amount: number): HistoryEntry => ({
+    ...{ id: id(number), on: today, paymentId: FEE, every: 1, amount },
+  });
+  const withHistory = (...history: HistoryEntry[]): Product => ({ ...base, history });
+  const priceNow = (from: Product) => currentPrice(from, FEE, today)?.amount;
+
+  it('元の金額へ戻したら、ID の順によらず、戻した金額がいまの金額になる', () => {
+    for (const [first, last] of [
+      [1, 3],
+      [3, 1],
+    ] as const) {
+      const back = withHistory(at(first, 990), at(2, 1190), at(last, 990));
+      expect(priceNow(back)).toBe(990);
+      expect(amountChanges(back, FEE)).toHaveLength(2);
+      expect(paidEstimate(back, { id: FEE, name: '月額' }, today)).toBe(990);
+    }
+  });
+
+  it('2 台が同じ金額を入れたら、1 つに見える', () => {
+    const start = withHistory(at(1, 990));
+    const both = mergeProducts({
+      base: start,
+      mine: withHistory(at(1, 990), at(4, 1190)),
+      theirs: withHistory(at(1, 990), at(3, 1190)),
+    });
+    if (both.status !== 'merged') throw new Error(both.status);
+    expect(both.product.history).toHaveLength(3);
+    expect(historyOf(both.product).map((entry) => entry.id)).toEqual([id(1), id(3)]);
+    expect(priceNow(both.product)).toBe(1190);
+  });
+
+  it('戻した分を消しても、はじめの記録は残る', () => {
+    const back = withHistory(at(1, 990), at(2, 1190), at(3, 990));
+    expect(removeHistory(back, id(3), 1).history?.map((entry) => entry.id)).toEqual([id(1), id(2)]);
+    // 間のものを消せば、続いた同じ金額として、1 つに見える
+    expect(historyOf(removeHistory(back, id(2), 1))).toHaveLength(1);
+  });
 });
 
 it('古い順に並べ、同じ日なら並びの順を変えない', () => {

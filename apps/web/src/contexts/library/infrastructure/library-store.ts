@@ -5,6 +5,7 @@ import type {
   Pending,
   Position,
   Preferences,
+  SealedProfile,
   StoredChange,
   StoredVault,
   Unsent,
@@ -46,6 +47,8 @@ interface VaultRow extends Partial<Preferences> {
   readonly position: Position | null;
   /** 前の鍵の記録を、その日に書き直した数 */
   readonly renewals?: { readonly day: number; readonly count: number };
+  /** 共有の保管庫の名前や人 */
+  readonly profile?: SealedProfile;
 }
 
 interface ProductRow {
@@ -153,6 +156,19 @@ export function libraryStore(): LibraryStore {
           const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
           if (row) vaults.put({ ...row, ...chosen } satisfies VaultRow, key);
         }
+      }),
+
+    keepProfile: ({ accountId, vaultId }, profile) =>
+      transact('readwrite', async ({ vaults }) => {
+        const key: VaultKey = [accountId, vaultId];
+        const row = checked((await done(vaults.get(key))) as VaultRow | undefined);
+        if (row) vaults.put({ ...row, profile } satisfies VaultRow, key);
+      }),
+
+    profile: ({ accountId, vaultId }) =>
+      transact('readonly', async ({ vaults }) => {
+        const key: VaultKey = [accountId, vaultId];
+        return checked((await done(vaults.get(key))) as VaultRow | undefined)?.profile ?? null;
       }),
 
     unsent: () =>

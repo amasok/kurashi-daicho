@@ -64,6 +64,19 @@ export const vaultOpenable = (memberOf: HouseholdCondition) => vaultWhere(member
 export const vaultWritable = (editorOf: HouseholdCondition) => vaultWhere(editorOf);
 
 /**
+ * 保管庫のものを、すぐに完全に消せる条件。自分だけの保管庫は、開ける条件と同じ。共有の保管庫は、
+ * 本人が入れたものかどうかで変わる
+ */
+export const vaultErasable =
+  (eraserOf: (accountId: string | SQL, vaultId: SQL, isOwn: SQL) => SQL) =>
+  (accountId: string | SQL, vaultId: string | SQL, isOwn: SQL): SQL =>
+    vaultWhere((account, vault) => eraserOf(account, vault, isOwn))(accountId, vaultId);
+
+/** ほかの人と使う保管庫か */
+export const vaultShared = (vaultId: string | SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM vaults AS opened WHERE opened.id = ${vaultId} AND opened.kind = 'household')`;
+
+/**
  * アカウントが開ける保管庫の ID を選ぶ問い合わせ。`vaultOpenable` と同じ条件で、保管庫の側からではなく、
  * 人の側から引く
  * @param joinedBy その人がいま入っている共有の保管庫。household が組み立てる

@@ -71,12 +71,15 @@ export function written(
   const newer = copy?.generation === generation && copy.state.version >= state.version;
   if (held && newer) return held;
   const change = copy?.generation === generation ? copy.state.change : 0;
+  // だれが直しても、入れた人は変わらない
+  const createdBy = copy && copy.state.record !== null ? copy.state.createdBy : undefined;
+  const own = state.record === null ? state : { ...state, createdBy };
   const unread = held?.unread ?? null;
   // 前に書けていた分の応答だけが、後から届くことがある。その後の版は、まだ読めていないまま残す
   const later = unread?.generation === generation && unread.state.version > state.version;
   return {
     id: state.id,
-    copy: { generation, written: true, state: { ...state, change } },
+    copy: { generation, written: true, state: { ...own, change } },
     unread: later ? unread : null,
     pending: held?.pending ?? null,
   };

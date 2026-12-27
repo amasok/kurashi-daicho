@@ -9,6 +9,7 @@ import {
   kindOf,
   KINDS,
   matchesSearch,
+  noticeDaysOf,
   type Paying,
   payingOf,
   type Product,
@@ -221,6 +222,34 @@ export function listMoney(items: readonly ListItem[], today: CalendarDate): Mone
 /** メニューに「お金」を出すか。使っているものに、続く支払いの金額が 1 つでもあれば出す */
 export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
   entries.some((entry) => isInUse(entry) && hasPrice(entry.product));
+
+/** 保管庫で使っている量 */
+export interface VaultUsage {
+  readonly products: number;
+  /** 書類。消して 30 日たっていないものも入る */
+  readonly files: number;
+  readonly bytes: number;
+}
+
+/** この端末で開けた記録から数える。サーバーには聞かない */
+export function usageOf(entries: readonly ProductEntry[]): VaultUsage {
+  const files = entries.flatMap(({ product }) => product.documents.flatMap((each) => each.files));
+  return {
+    products: entries.length,
+    files: files.length,
+    bytes: files.reduce((total, { size }) => total + size, 0),
+  };
+}
+
+/** 使っているものに、知らせる期限が 1 つでもあるか */
+export const hasNotice = (entries: readonly ProductEntry[]): boolean =>
+  entries.some(
+    (entry) =>
+      isInUse(entry) &&
+      deadlinesOf(entry.product).some(
+        (deadline) => noticeDaysOf(entry.product, deadline).length > 0,
+      ),
+  );
 
 /** 使っている種類。決まった順に並べる */
 export function usedKinds(items: readonly ListItem[]): Kind[] {

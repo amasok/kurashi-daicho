@@ -1000,7 +1000,7 @@ describe('端末に残った送信待ち', () => {
     const expected = { name: 'ほしぞら炊飯器', model: 'HZ-200', maker: 'ほしぞら電機' };
     const mine = await exportedBy(library.exportOpened());
     expect(mine).toMatchObject({ count: 1, missing: 0 });
-    expect(JSON.parse(mine.json)).toMatchObject({ app: 'torisetsu', products: [expected] });
+    expect(JSON.parse(mine.json)).toMatchObject({ products: [expected] });
     library.close();
     const left = await exportedBy(await library.exportLeft('hanako', hanako.vaults));
     expect(JSON.parse(left.json)).toMatchObject({ products: [expected] });

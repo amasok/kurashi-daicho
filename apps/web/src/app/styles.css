@@ -333,6 +333,11 @@ footer.version {
   gap: 12px;
 }
 
+/* 長い答えを、最後の 1 文字だけ折り返さない */
+.button-pair .button {
+  text-wrap: balance;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -876,6 +881,10 @@ footer.version {
   color: var(--ink);
 }
 
+.switch-text .switch-sub {
+  font-weight: 400;
+}
+
 .switch {
   position: relative;
   flex: none;
@@ -1297,8 +1306,14 @@ footer.version {
   white-space: pre-wrap;
 }
 
-.stack[hidden] {
+.stack[hidden],
+.covered[hidden] {
   display: none;
+}
+
+/* 上に別の画面を重ねる間も残すもの。並びには影響させない */
+.covered {
+  display: contents;
 }
 
 .note-field textarea {
@@ -1684,7 +1699,8 @@ footer.version {
 }
 
 /* 設定では、ほかの行と幅をそろえる */
-.screen > .install {
+.screen > .install,
+.screen > section > .install {
   padding: 8px 20px;
   border-radius: 8px;
 }
@@ -1725,6 +1741,20 @@ footer.version {
 
 .install-steps .icon {
   vertical-align: middle;
+}
+
+/* 知らせを受け取るかを聞く */
+.reminder-offer {
+  flex-wrap: wrap;
+}
+
+.reminder-offer p {
+  flex: 1 1 240px;
+}
+
+.reminder-offer > div {
+  display: flex;
+  gap: 8px;
 }
 
 /* 新しい版の知らせ */

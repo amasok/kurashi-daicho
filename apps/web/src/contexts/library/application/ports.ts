@@ -37,6 +37,10 @@ export type LibraryErrorCode =
   | 'file-id-taken'
   /** 製品に付いているファイルは、直接は消せない */
   | 'file-in-use'
+  /** すぐに完全に消せるのは、入れた本人とオーナーだけ */
+  | 'not-creator'
+  /** ほかの人のファイルが付いているので、すぐに完全に消せるのはオーナーだけ */
+  | 'others-files'
   /** 記録が指すファイルが、サーバーにもうない (`fileIds`) */
   | 'files-missing'
   /** 記録が指すファイルに、まだ届いていない断片がある (`fileIds`) */
@@ -99,6 +103,8 @@ export type ProductState = {
       readonly keyVersion: number;
       /** 消した日時 (サーバーの時計) */
       readonly deletedAt: number | null;
+      /** 入れた人のアカウントの ID。自分だけの保管庫と、書いた後にまだ受け取っていないものには、ない */
+      readonly createdBy?: string | undefined;
     }
   /** 完全に消した印 */
   | { readonly record: null }
@@ -196,6 +202,12 @@ export interface SealedRecord {
   readonly version: number;
   readonly keyVersion: number;
   readonly record: Bytes;
+}
+
+/** 端末に置く、保管庫の名前や人 (`VaultProfile`) の暗号文 */
+export interface SealedProfile {
+  readonly keyVersion: number;
+  readonly content: Bytes;
 }
 
 /** 送信待ち。製品ごとに 1 つ */
@@ -324,6 +336,10 @@ export interface LibraryStore {
   preferences(accountId: string): Promise<Partial<Preferences>>;
   /** 渡したものだけを替える。控えを置いていない人の分は、書かない */
   keepPreferences(accountId: string, chosen: Partial<Preferences>): Promise<void>;
+  /** 共有の保管庫の名前や人を置く。控えと一緒に消える。控えを置いていなければ、書かない */
+  keepProfile(place: VaultPlace, profile: SealedProfile): Promise<void>;
+  /** @returns 置いていなければ null */
+  profile(place: VaultPlace): Promise<SealedProfile | null>;
   /** すべてのアカウントの送信待ち */
   unsent(): Promise<readonly Unsent[]>;
   /** 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に書き換わったものは残す */

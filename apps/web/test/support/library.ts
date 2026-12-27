@@ -6,7 +6,11 @@ import {
   importVaultKey,
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
-import type { Exporting } from '../../src/contexts/library/application/export.ts';
+import type {
+  ExportItem,
+  Exporting,
+  VaultExport,
+} from '../../src/contexts/library/application/export.ts';
 import { chunksOf } from '../../src/contexts/library/application/files.ts';
 import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
@@ -22,6 +26,7 @@ import {
   type Position,
   type Preferences,
   type ProductState,
+  type SealedProfile,
   type ProductWrite,
   type StoredVault,
   type VaultPlace,
@@ -196,7 +201,9 @@ export class FakeLibraryServer {
           // 本物と同じく、消した日時は、消した後に書き直しても変わらない
           const deletedAt = deleted ? (current?.deletedAt ?? this.time) : null;
           const version = baseVersion + 1;
-          this.place({ id, version, changedAt: this.time, keyVersion, record, deletedAt } as never);
+          const createdBy = current?.createdBy;
+          const next = { id, version, changedAt: this.time, keyVersion, record, deletedAt };
+          this.place({ ...next, createdBy } as never);
         }),
       purge: (_vaultId, { id, generation, version }) =>
         this.#call('purge', () => {
@@ -307,6 +314,7 @@ export class MemoryLibraryStore implements LibraryStore {
       products: Map<string, StoredCopy>;
       chosen?: Partial<Preferences>;
       renewals?: { day: number; count: number };
+      profile?: SealedProfile;
     }
   >();
   /** 鍵は「アカウント 保管庫 製品」 */
@@ -424,6 +432,17 @@ export class MemoryLibraryStore implements LibraryStore {
       this.vaults.delete(prefix);
       return true;
     });
+  }
+
+  keepProfile({ accountId, vaultId }: VaultPlace, profile: SealedProfile) {
+    return this.#run(() => {
+      const vault = this.vaults.get(`${accountId} ${vaultId}`);
+      if (vault) vault.profile = profile;
+    });
+  }
+
+  profile({ accountId, vaultId }: VaultPlace) {
+    return this.#run(() => this.vaults.get(`${accountId} ${vaultId}`)?.profile ?? null);
   }
 
   takeRenewal({ accountId, vaultId }: VaultPlace, day: number, limit: number) {
@@ -723,6 +742,18 @@ export async function exportedBy(exporting: Exporting) {
     parts.push(name);
     for (const [path, bytes] of unzip(new Uint8Array(await blob.arrayBuffer())))
       files.set(path, bytes);
-    if (result) return { ...result, parts, files, json: text(files.get('products.json')) };
+    if (!result) continue;
+    /** 保管庫ごとのものを、つなげる */
+    const every = (end: string) =>
+      [...files].flatMap(([path, bytes]) => (path.endsWith(end) ? [text(bytes)] : [])).join('\n');
+    return {
+      ...{ ...result, parts, files },
+      ...{ json: every('/products.json'), csv: every('/products.csv') },
+    };
   }
 }
+
+/** 自分だけの保管庫の中身として書き出す */
+export const personalOnly = (items: readonly ExportItem[]): VaultExport[] => [
+  { name: '自分', kind: 'personal', items },
+];

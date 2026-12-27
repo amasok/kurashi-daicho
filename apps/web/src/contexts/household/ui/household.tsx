@@ -17,7 +17,7 @@ import {
   namesText,
   noticeText,
   ownerText,
-  PERSONAL_NAME,
+  PERSONAL_TITLE,
   ROLE_NAMES,
   timeText,
   UNCONFIRMED,
@@ -144,7 +144,7 @@ export function HouseholdBar({
 export function PersonalScreen({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
     <>
-      <BackBar title={<Heading>{vaultTitle({ name: PERSONAL_NAME })}</Heading>} onBack={onBack} />
+      <BackBar title={<Heading>{PERSONAL_TITLE}</Heading>} onBack={onBack} />
       <main className="column screen">
         <p className="note">
           あなただけが見られます。ほかの人は招けません。一緒に使うものは、共有の保管庫に入れます。

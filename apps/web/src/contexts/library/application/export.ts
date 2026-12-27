@@ -1,10 +1,18 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  DISPOSAL_NAMES,
+  disposalOf,
   documentsInUse,
   type DocumentType,
+  isKnownHow,
+  kindOf,
+  KINDS,
   linksOf,
+  nearestDeadline,
   type NewerProduct,
   oneLine,
+  parseCalendarDate,
+  payingOf,
   type Product,
   type ProductDocument,
   type ProductFile,
@@ -36,6 +44,10 @@ const PART_BYTES = 200_000_000;
 /** 1 つの ZIP に入れる数。ZIP の形では 65,535 まで */
 const PART_FILES = 10_000;
 
+/** 書き出した形の版 */
+const EXPORT_FORMAT = 1;
+/** いちばん上に置き、どのフォルダがどの保管庫かを書く */
+const EXPORT_JSON = 'export.json';
 const PRODUCTS_JSON = 'products.json';
 const PRODUCTS_CSV = 'products.csv';
 const LOST_LIST = '入らなかったもの.txt';
@@ -56,6 +68,21 @@ export interface ExportItem {
   readonly includes?: (file: ProductFile) => boolean;
 }
 
+/** 1 つの保管庫から書き出すもの */
+export interface VaultExport {
+  /** ほかの人が付けた名前のことがある */
+  readonly name: string;
+  readonly kind: 'personal' | 'shared';
+  /** null は、保管庫ごと開けなかった */
+  readonly items: readonly ExportItem[] | null;
+}
+
+/** 名前を渡されなかった保管庫の名前 */
+export const VAULT_NAMES: Record<VaultExport['kind'], string> = {
+  personal: '自分',
+  shared: '共有の保管庫',
+};
+
 export interface ExportResult {
   /** 入れた製品の数 */
   readonly count: number;
@@ -63,6 +90,12 @@ export interface ExportResult {
   readonly missing: number;
   /** 入れられなかったファイルの数 */
   readonly lost: number;
+  /** 入れられなかったファイルの、ZIP の中での場所 */
+  readonly lostPaths: readonly string[];
+  /** 1 日に取ってこられる回数に達して、入れられなかったものがある */
+  readonly limited: boolean;
+  /** 開けなかった保管庫の名前 */
+  readonly unopened: readonly string[];
   /** 入れた送信待ち。この分だけは、端末から消しても残る */
   readonly revisions: readonly string[];
 }
@@ -82,33 +115,51 @@ export interface Exporting {
   ): Promise<SavedFile & { readonly result: ExportResult | null }>;
 }
 
+interface Readable extends ExportItem {
+  readonly product: Product | NewerProduct;
+}
+
+/** ZIP の中の、1 つの保管庫のフォルダ */
+interface Folder extends VaultExport {
+  readonly folder: string;
+  readonly items: readonly ExportItem[];
+  readonly readable: readonly Readable[];
+  readonly planned: readonly Planned[];
+}
+
 interface Planned {
-  readonly item: ExportItem & { readonly product: Product | NewerProduct };
+  readonly item: Readable;
   readonly file: ProductFile;
   readonly path: string;
 }
 
 /**
- * 製品と書類を ZIP にまとめる。いちばん上に `products.json` と `products.csv`、製品ごとのフォルダに書類を置く。
- * ファイルの鍵は入れない
- * @param read 1 つのファイルを開く。形も確かめる。入れられなければ null
+ * 1 つのファイルを開く。形も確かめる
+ * @returns 入れられなければ null。1 日に取ってこられる回数に達していれば `daily-limit`
+ */
+export type ReadFile = (
+  productId: string,
+  file: ProductFile,
+  signal: AbortSignal,
+) => Promise<Bytes | 'daily-limit' | null>;
+
+/**
+ * 記録と書類を ZIP にまとめる。いちばん上に `export.json`、保管庫ごとのフォルダに `products.json` と
+ * `products.csv`、その下の、記録ごとのフォルダに書類を置く。鍵と、アカウントと保管庫の ID は入れない
  */
 export function exportProducts(
-  items: readonly ExportItem[],
+  vaults: readonly VaultExport[],
   exportedAt: number,
-  read: (productId: string, file: ProductFile, signal: AbortSignal) => Promise<Bytes | null>,
+  read: ReadFile,
   partBytes = PART_BYTES,
 ): Exporting {
   const at = new Date(exportedAt);
-  const readable = items.flatMap((item) => {
-    const { product } = item;
-    return product ? [{ ...item, product }] : [];
-  });
-  const planned = plan(readable);
-  const paths = new Map(planned.map(({ item, file, path }) => [`${item.id} ${file.id}`, path]));
+  const folders = plan(vaults);
+  const planned = folders.flatMap((folder) => folder.planned);
   const total = planned.reduce((sum, { file }) => sum + file.size, 0);
   const isSplit = total > partBytes || planned.length > PART_FILES;
   const lost: Planned[] = [];
+  let limited = false;
   let done = 0;
   let part = 0;
 
@@ -117,10 +168,14 @@ export function exportProducts(
     async next(signal, progress = () => undefined) {
       const zip = createZip(at);
       if (part === 0) {
-        const missing = items.length - readable.length;
-        zip.add(PRODUCTS_JSON, utf8(toJson(readable, paths, at, missing)));
-        // 先頭の印がないと、文字化けする表計算がある
-        zip.add(PRODUCTS_CSV, utf8(`\ufeff${toCsv(readable, paths)}`));
+        zip.add(EXPORT_JSON, utf8(contentsOf(folders, at)));
+        for (const folder of folders) {
+          const paths = pathsIn(folder);
+          zip.add(`${folder.folder}/${PRODUCTS_JSON}`, utf8(toJson(folder, paths)));
+          // 先頭の印がないと、文字化けする表計算がある
+          const csv = `\ufeff${toCsv(folder, paths, at)}`;
+          zip.add(`${folder.folder}/${PRODUCTS_CSV}`, utf8(csv));
+        }
       }
       let bytes = 0;
       const lostBefore = lost.length;
@@ -133,9 +188,13 @@ export function exportProducts(
           if (zip.count() >= PART_FILES) break;
           const found = await read(next.item.id, next.file, signal);
           signal.throwIfAborted();
-          if (found) zip.add(next.path, found);
-          else lost.push(next);
-          bytes += found?.length ?? 0;
+          if (found instanceof Uint8Array) {
+            zip.add(next.path, found);
+            bytes += found.length;
+          } else {
+            lost.push(next);
+            limited ||= found === 'daily-limit';
+          }
           progress(done + 1);
         }
       } catch (error) {
@@ -159,15 +218,18 @@ export function exportProducts(
   };
 
   function summarize(): ExportResult {
-    const incomplete = new Set(lost.map(({ item }) => item.id));
+    const incomplete = new Set(lost.map(({ item }) => item));
+    const readable = folders.flatMap((folder) => folder.readable);
+    const count = readable.length;
     return {
-      count: readable.length,
-      missing: items.length - readable.length,
+      count,
+      missing: folders.reduce((sum, { items }) => sum + items.length, 0) - count,
       lost: lost.length,
+      lostPaths: lost.map(({ path }) => path),
+      limited,
+      unopened: vaults.flatMap(({ name, items }) => (items ? [] : [name])),
       // 入らなかったファイルがあるものは、端末から消すと失われる
-      revisions: readable.flatMap(({ id, revisions = [] }) =>
-        incomplete.has(id) ? [] : revisions,
-      ),
+      revisions: readable.flatMap((item) => (incomplete.has(item) ? [] : (item.revisions ?? []))),
     };
   }
 }
@@ -195,13 +257,28 @@ export function documentFile(
 
 const utf8 = (text: string): Bytes => new TextEncoder().encode(text);
 
-function plan(items: readonly Planned['item'][]): Planned[] {
-  const folders = new Set<string>();
+function plan(vaults: readonly VaultExport[]): Folder[] {
   // いちばん上に置くファイルと、フォルダの名前を重ねない
-  for (const name of [PRODUCTS_JSON, PRODUCTS_CSV, LOST_LIST]) unused(name, folders);
+  const folders = new Set<string>();
+  for (const name of [EXPORT_JSON, LOST_LIST]) unused(name, folders);
+  return vaults.flatMap((vault) => {
+    const { items } = vault;
+    if (!items) return [];
+    const folder = unused(safeName(vault.name), folders);
+    const readable = items.flatMap((item) => {
+      const { product } = item;
+      return product ? [{ ...item, product }] : [];
+    });
+    return [{ ...vault, items, folder, readable, planned: planFiles(folder, readable) }];
+  });
+}
+
+function planFiles(top: string, items: readonly Readable[]): Planned[] {
+  const folders = new Set<string>();
+  for (const name of [PRODUCTS_JSON, PRODUCTS_CSV]) unused(name, folders);
   return items.flatMap((item) => {
     const { product, includes = () => true } = item;
-    const folder = unused(safeName(product.nickname ?? product.name), folders);
+    const folder = `${top}/${unused(safeName(product.nickname ?? product.name), folders)}`;
     const taken = new Set<string>();
     return documentsInUse(product).flatMap((document) => {
       const names = fileNames(document, taken);
@@ -210,6 +287,17 @@ function plan(items: readonly Planned['item'][]): Planned[] {
       );
     });
   });
+}
+
+type Paths = ReadonlyMap<string, string>;
+
+const pathsIn = ({ planned }: Folder): Paths =>
+  new Map(planned.map(({ item, file, path }) => [`${item.id} ${file.id}`, path]));
+
+/** 同じ名前には、後のものから番号を付ける */
+export function distinctNames(names: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => unused(name, taken));
 }
 
 const EXTENSIONS = { pdf: 'pdf', jpeg: 'jpg' };
@@ -257,15 +345,20 @@ function dayOf(at: Date): string {
   return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
+const contentsOf = (folders: readonly Folder[], at: Date): string =>
+  JSON.stringify(
+    {
+      format: EXPORT_FORMAT,
+      exportedAt: at.toISOString(),
+      vaults: folders.map(({ folder, name, kind }) => ({ folder, name, kind })),
+    },
+    null,
+    2,
+  );
+
 /** 消した書類と、開けないリンクのほかは、知らない項目もそのまま入れる */
-function toJson(
-  items: readonly Planned['item'][],
-  paths: ReadonlyMap<string, string>,
-  at: Date,
-  missing: number,
-): string {
-  const products = items.map(({ id, product }) => ({
-    id,
+function toJson({ items, readable }: Folder, paths: Paths): string {
+  const products = readable.map(({ id, product }) => ({
     ...product,
     documents: documentsInUse(product).map((document) => ({
       ...document,
@@ -277,9 +370,9 @@ function toJson(
       })),
     })),
     ...(product.links && { links: linksOf(product) }),
+    id,
   }));
-  const contents = { app: 'torisetsu', exportedAt: at.toISOString(), products, missing };
-  return JSON.stringify(contents, null, 2);
+  return JSON.stringify({ products, missing: items.length - readable.length }, null, 2);
 }
 
 const WARRANTY_NAMES: Record<WarrantyType, string> = {
@@ -293,22 +386,32 @@ const DOCUMENT_NAMES: Record<DocumentType, string> = {
   other: 'その他',
 };
 
-function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, string>): string {
+function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): string {
+  const today = parseCalendarDate(dayOf(at));
   const header = [
-    '製品の名前',
+    '保管庫',
+    '種類',
+    '名前',
     '呼び名',
     'メーカー',
     '型番',
     '購入日',
     '購入価格',
     '保証',
+    'いちばん近い期限',
+    'いまの金額と周期',
     '手放した日',
+    'どう手放したか',
+    '手放した金額',
+    '手放した相手',
     'メモ',
     '公式サイト',
     '書類',
     'リンク',
   ];
-  const rows = items.map(({ id, product }) => [
+  const rows = readable.map(({ id, product }) => [
+    vault,
+    KINDS[kindOf(product)].name,
     product.name,
     product.nickname,
     product.maker,
@@ -322,7 +425,18 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
         return `${WARRANTY_NAMES[warranty.type]} ${period}`;
       })
       .join('\n'),
+    today && deadlineText(nearestDeadline(product, today)),
+    today &&
+      payingOf(product, today)
+        .map(
+          ({ payment, amount, every }) =>
+            `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)`,
+        )
+        .join('\n'),
     product.disposedOn,
+    howText(disposalOf(product)?.how),
+    disposalOf(product)?.amount,
+    disposalOf(product)?.to,
     product.note,
     product.siteUrl,
     documentsInUse(product)
@@ -338,6 +452,13 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
+
+const deadlineText = (deadline: ReturnType<typeof nearestDeadline>): string | undefined =>
+  deadline && `${deadline.dueOn} ${oneLine(deadline.name)}`;
+
+/** 新しい画面が足した値は、そのまま入れる */
+const howText = (how: string | undefined): string | undefined =>
+  how !== undefined && isKnownHow(how) ? DISPOSAL_NAMES[how] : how;
 
 /** 式として動く文字で始まる値には、`'` を付ける。全角の記号も、式とみなす表計算がある */
 function cell(value: string | number | undefined): string {

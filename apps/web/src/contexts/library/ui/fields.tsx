@@ -37,8 +37,11 @@ export function TextField({
   return <Field {...props} type="text" maxLength={maxLength} />;
 }
 
-export function DateField(props: FieldProps & { required?: boolean }) {
-  return <Field {...props} type="date" min={FIRST_DAY} max={LAST_DAY} />;
+export function DateField({
+  max = LAST_DAY,
+  ...props
+}: FieldProps & { required?: boolean; max?: string }) {
+  return <Field {...props} type="date" min={FIRST_DAY} max={max} />;
 }
 
 /**

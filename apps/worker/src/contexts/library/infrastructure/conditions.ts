@@ -15,6 +15,13 @@ export interface AccessConditions {
   readonly vaultOpenable: (accountId: string, vaultId: string | SQL, keyVersion?: number) => SQL;
   /** 保管庫に書ける。開けても「見るだけ」の人は書けない。書く文のすべてに入れる */
   readonly vaultWritable: (accountId: string, vaultId: string | SQL) => SQL;
+  /**
+   * 記録か書類を、すぐに完全に消せる。共有の保管庫では、入れた人によって変わる
+   * @param isOwn 本人が入れたものか
+   */
+  readonly vaultErasable: (accountId: string, vaultId: string | SQL, isOwn: SQL) => SQL;
+  /** ほかの人と使う保管庫か */
+  readonly vaultShared: (vaultId: string) => SQL;
 }
 
 /** 表を読まずに、式の値だけを選ぶとき */
