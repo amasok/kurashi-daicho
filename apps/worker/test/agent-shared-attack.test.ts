@@ -2,6 +2,7 @@
 import { sharedEventsResponseSchema } from '@torisetsu/contract/household';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { NAME, newToken, TOKENS } from './support/agent.ts';
 import {
   addShared,
@@ -282,7 +283,7 @@ describe('許していない「人」', () => {
 
   it('許している間の cursor を止めた後に使っても、「人」は出ない', async () => {
     const { owner, vault, agent } = await setUpShared();
-    for (let index = 0; index < 100; index += 1) await addShared(owner);
+    for (let index = 0; index < AGENT_PAGE.products; index += 1) await addShared(owner);
     await addShared(owner, PERSON);
     await allowVault(owner, true, 'people');
     const { cursor } = await agent.read('find_products', { vault });
@@ -334,7 +335,7 @@ describe('vault の引数', () => {
   it('ほかの保管庫の製品の ID と cursor は、使えない', async () => {
     const { owner, vault, agent } = await setUpShared();
     const id = await addShared(owner, { name: '共有の加湿器' });
-    for (let index = 0; index < 100; index += 1) await addShared(owner);
+    for (let index = 0; index < AGENT_PAGE.products; index += 1) await addShared(owner);
     const mine = await agent.read<{ product: { id: string } }>('add_product', {
       name: '自分の扇風機',
     });

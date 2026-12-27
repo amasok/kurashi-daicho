@@ -1,6 +1,7 @@
 // エージェントから製品を読む道を、壊しにいく (docs/stage-4.md の 4-2)。製品は架空のもの
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { base64Url, OTHER_ALLOWED, register } from './support/client.ts';
 import {
   addProduct,
@@ -209,7 +210,7 @@ describe('取り違え', () => {
   it('ほかの人の cursor は、自分の保管庫が同じ大きさでも使えない', async () => {
     const made = await setUp();
     const other = await another(made);
-    await fill(made, 101);
+    await fill(made, AGENT_PAGE.products + 1);
     const { cursor } = await made.agent.read('find_products');
     const { text, isError } = await other.agent.result('find_products', { cursor });
     expect([isError, text]).toEqual([true, expect.stringContaining('はじめから呼び直して')]);
@@ -217,7 +218,7 @@ describe('取り違え', () => {
 
   it('渡していなかった引数を、空や false にして足しても、cursor は使えない', async () => {
     const made = await setUp();
-    await fill(made, 101);
+    await fill(made, AGENT_PAGE.products + 1);
     const { cursor } = await made.agent.read('find_products');
     for (const added of [{ query: '' }, { waitingForManual: false }, { expiresWithinDays: 0 }]) {
       const { text, isError } = await made.agent.result('find_products', { ...added, cursor });
@@ -248,8 +249,10 @@ describe('続きを読む間の変化', () => {
 
   it('足す・直す・消すが挟まっても、触っていない製品は抜けない', async () => {
     const made = await setUp();
-    const ids = await fill(made, 230);
-    const [seen = '', last = '', unseen = '', gone = ''] = [ids[0], ids[99], ids[150], ids[151]];
+    const { products } = AGENT_PAGE;
+    const ids = await fill(made, products * 2 + 30);
+    const [seen = '', last = ''] = [ids[0], ids[products - 1]];
+    const [unseen = '', gone = ''] = ids.slice(products + 20);
     let added = '';
     const result = await readAll(made, async (page) => {
       if (page !== 0) return;
@@ -269,15 +272,17 @@ describe('続きを読む間の変化', () => {
 
   it('残りがすべて消されても、空のページで終わる', async () => {
     const made = await setUp();
-    await fill(made, 101);
+    await fill(made, AGENT_PAGE.products + 1);
     const { cursor } = await made.agent.read('find_products');
-    await env.DB.prepare('UPDATE products SET deleted_at = 1 WHERE change > 100').run();
+    await env.DB.prepare('UPDATE products SET deleted_at = 1 WHERE change > ?')
+      .bind(AGENT_PAGE.products)
+      .run();
     expect(await made.agent.read('find_products', { cursor })).toEqual({ products: [] });
   });
 
-  it('1 つで 256 KiB を超える記録が続いても、1 つずつ進んで終わる', async () => {
+  it('1 つで 1 回の量を超える記録が続いても、1 つずつ進んで終わる', async () => {
     const made = await setUp();
-    const ids = await fill(made, 3, () => ({ extra: 'x'.repeat(300_000) }));
+    const ids = await fill(made, 3, () => ({ extra: 'x'.repeat(AGENT_PAGE.recordBytes) }));
     expect(await readAll(made, () => Promise.resolve())).toEqual(ids);
   });
 });

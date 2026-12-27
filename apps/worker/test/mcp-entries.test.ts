@@ -2,6 +2,7 @@
 // 名前は架空のもの。テストの今日は 2026-12-26
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { count } from './support/client.ts';
 import { addProduct, Agent, connect, openRecord, setUp as setUpAgent } from './support/mcp.ts';
 
@@ -116,7 +117,8 @@ describe('探す', () => {
 
   it('cursor は、kind を変えると使えない', async () => {
     const { agent, library, account } = await setUp();
-    for (let index = 0; index < 101; index += 1) await addProduct(library, account);
+    for (let index = 0; index <= AGENT_PAGE.products; index += 1)
+      await addProduct(library, account);
     const { cursor } = await agent.read('find_products');
     expect(cursor).toBeDefined();
     const { text, isError } = await agent.result('find_products', { kind: 'car', cursor });

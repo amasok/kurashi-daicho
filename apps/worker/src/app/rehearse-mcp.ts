@@ -1,5 +1,4 @@
 import { answerMcp } from '../contexts/agent/http/mcp.ts';
-import { AGENT_PAGE } from '../contexts/library/application/limits.ts';
 
 // 起動中は乱数を作れず暗号化できないので、作っておいた暗号文を開く。
 // トークンも保管庫の鍵も 0 だけの 32 バイトで、だれのものでもない
@@ -48,11 +47,14 @@ const CALLS = {
   },
 } as const;
 
+/** 1 回で読む数 (AGENT_PAGE) より多い。繰り返すほど、JavaScript のエンジンが速い形に直す */
+const REHEARSED_PRODUCTS = 100;
+
 /**
  * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すのと直すのは、乱数を使う所で終わる
- * @param count 1 回で読む数と同じだけ繰り返すと、JavaScript のエンジンが速い形に直し終わる
+ * @param count 開く製品の数
  */
-export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.products) {
+export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS) {
   const product = { id: ID, version: 1, keyVersion: 1, change: 1, record: RECORD };
   const headers: Record<string, string> = {
     Authorization: `Bearer ${TOKEN}`,

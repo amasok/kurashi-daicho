@@ -2,6 +2,7 @@
 import { listAgentTokensResponseSchema } from '@torisetsu/contract/agent';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { NAME, newToken, stopToken, TOKENS } from './support/agent.ts';
 import {
   addShared,
@@ -216,7 +217,7 @@ describe('使えるための条件', () => {
 
   it('途中で許しを止めると、続きも読めない', async () => {
     const { owner, vault, agent } = await setUpShared();
-    for (let index = 0; index < 101; index += 1) await addShared(owner);
+    for (let index = 0; index <= AGENT_PAGE.products; index += 1) await addShared(owner);
     const { cursor } = await agent.read('find_products', { vault });
     expect(cursor).toBeDefined();
     // ほかの保管庫では使えない

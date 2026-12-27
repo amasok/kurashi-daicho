@@ -3,6 +3,7 @@ import { formatAgentToken, generateAgentToken } from '@torisetsu/crypto';
 import { dateInJapan } from '@torisetsu/domain/library';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { stopToken } from './support/agent.ts';
 import {
   base64Url,
@@ -204,10 +205,11 @@ describe('続き', () => {
     await env.DB.batch(await Promise.all(rows));
   }
 
-  it('100 個ずつ、重なりも抜けもなく、消したものを数えずに返す', async () => {
+  it('1 回の数ずつ、重なりも抜けもなく、消したものを数えずに返す', async () => {
     const made = await setUp();
-    await fill(made, 150, undefined, 1);
-    await fill(made, 201);
+    const { products } = AGENT_PAGE;
+    await fill(made, products + 50, undefined, 1);
+    await fill(made, products * 2 + 1);
     const seen: string[] = [];
     const sizes: number[] = [];
     let cursor: string | undefined;
@@ -218,23 +220,26 @@ describe('続き', () => {
       expect(found.message === undefined).toBe(found.cursor === undefined);
       ({ cursor } = found);
     } while (cursor !== undefined);
-    expect(sizes).toEqual([100, 100, 1]);
-    expect(new Set(seen).size).toBe(201);
+    expect(sizes).toEqual([products, products, 1]);
+    expect(new Set(seen).size).toBe(products * 2 + 1);
   });
 
-  it('大きい記録は、256 KiB で区切る', async () => {
+  it('大きい記録は、1 回の量で区切る', async () => {
     const made = await setUp();
-    await fill(made, 12, () => ({ note: 'あ'.repeat(2_000), extra: 'x'.repeat(24_000) }));
+    // 3 つまでは収まり、4 つ目で超える大きさ
+    const extra = 'x'.repeat(AGENT_PAGE.recordBytes / 4);
+    await fill(made, 5, () => ({ note: 'あ'.repeat(1_000), extra }));
     const first = await made.agent.read('find_products');
-    expect(first.products).toHaveLength(8);
+    expect(first.products).toHaveLength(3);
     const rest = await made.agent.read('find_products', { cursor: first.cursor });
-    expect([rest.products.length, rest.cursor]).toEqual([4, undefined]);
+    expect([rest.products.length, rest.cursor]).toEqual([2, undefined]);
   });
 
   it('見つからなくても、続きがあると分かる', async () => {
     const made = await setUp();
-    await fill(made, 101);
-    const query = '製品101';
+    const total = AGENT_PAGE.products + 1;
+    await fill(made, total);
+    const query = `製品${String(total)}`;
     const first = await made.agent.read('find_products', { query });
     expect(first).toEqual({
       products: [],
@@ -242,12 +247,12 @@ describe('続き', () => {
       message: expect.stringContaining('まだ全部を見ていません') as unknown,
     });
     const next = await made.agent.read('find_products', { query, cursor: first.cursor });
-    expect(namesOf(next)).toEqual(['製品 101']);
+    expect(namesOf(next)).toEqual([`製品 ${String(total)}`]);
   });
 
   it('cursor は、引数を変えたとき・別のトークン・書き換えたもの・でたらめでは使えない', async () => {
     const made = await setUp();
-    await fill(made, 101);
+    await fill(made, AGENT_PAGE.products + 1);
     const { cursor = '' } = await made.agent.read('find_products', { query: '製品' });
     const other = new Agent(made.server, (await connect(made.browser, made.account)).text);
     const flipped = `${cursor.slice(0, -4)}${cursor.endsWith('AAAA') ? 'BBBB' : 'AAAA'}`;
@@ -707,7 +712,7 @@ describe('回数', () => {
     expect(await cost(() => new Agent(server, 'trs_x').send(FIND))).toEqual([0, 0]);
   });
 
-  it('100 個を返すときに読む行は 700 行ほど', async () => {
+  it('1 回の数を返すときに読む行は 340 行ほど', async () => {
     const { DB, read } = meteredD1(env.DB);
     const { account, agent } = await setUp({ DB });
     const { accountId, vault } = account.request;
@@ -718,8 +723,8 @@ describe('回数', () => {
       .bind(vault.id, accountId)
       .run();
     const before = read();
-    expect((await agent.read('find_products')).unreadable).toBe(100);
-    expect(read() - before).toBeLessThan(775);
+    expect((await agent.read('find_products')).unreadable).toBe(AGENT_PAGE.products);
+    expect(read() - before).toBeLessThan(375);
   });
 });
 
