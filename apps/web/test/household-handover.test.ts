@@ -1,4 +1,11 @@
 // オーナーを譲る (docs/stage-5.md の「オーナーを譲る」「D1 を前の時点に戻したとき」)。名前は架空のもの
+import {
+  generateVaultKey,
+  handoverKeyFor,
+  memberKeyFor,
+  sealHandover,
+  wrapSecret,
+} from '@torisetsu/crypto';
 import type { MemberRole } from '@torisetsu/domain/household';
 import { describe, expect, it } from 'vitest';
 import type { StoredHousehold } from '../src/contexts/household/application/ports.ts';
@@ -151,6 +158,7 @@ describe('譲る', () => {
     await sora.refresh();
     await aoi.change({ kind: 'hand-over', household: id, member: sora.accountId, request });
     expect(await sora.households.cancelHandover(id, request)).toBe('handed-over');
+    expect(sora.households.state().problem).toBe('handed-over');
     expect(sora.household.role).toBe('manager');
   });
 
@@ -344,6 +352,72 @@ describe('サーバーが、嘘の交代を伝える', () => {
   });
 });
 
+describe('前のオーナーが、サーバーと組む', () => {
+  /** 受け取った交代を隠し、前のオーナーの作った、代 3 の伝言と版 2 の鍵を見せる */
+  async function forged(found: Awaited<ReturnType<typeof three>>) {
+    const { server, aoi, umi, id, home } = found;
+    const { exchange } = aoi.keysOf(id) ?? expect.fail('鍵がない');
+    const to = umi.keysOf(id)?.exchange.publicKey ?? expect.fail('鍵がない');
+    const me = { account: aoi.accountId, publicKey: exchange.publicKey };
+    const content = await sealHandover(
+      await handoverKeyFor(exchange, to),
+      { vault: id, recipient: umi.accountId, term: 3, keyVersion: 1 },
+      me,
+      [me],
+    );
+    const wrap = await wrapSecret(
+      await memberKeyFor(exchange, to),
+      { account: umi.accountId, target: id, version: 2 },
+      generateVaultKey(),
+    );
+    server.replaceKey(home, new Map([[umi.accountId, { kind: 'member', wrap }]]));
+    server.tamper = (it) => ({
+      ...it,
+      ...{ managerId: aoi.accountId, term: 3 },
+      handoverMessages: [{ term: 3, managerId: aoi.accountId, keyVersion: 1, content }],
+    });
+  }
+
+  it('控えを書き直す前に鍵を開いても、端末に覚えたオーナーからたどる', async () => {
+    const found = await three();
+    const { aoi, sora, umi, id } = found;
+    await handOver(aoi, sora);
+    await umi.refresh();
+    await forged(found);
+    await umi.refresh();
+    expect(umi.household.keys).toBe('owner-changed');
+    await umi.change({ kind: 'open' });
+    expect(umi.household.keys).toBe('owner-changed');
+    expect(umi.keysOf(id)).toMatchObject({
+      manager: { account: sora.accountId, term: 2 },
+      vault: { keyVersion: 1 },
+    });
+  });
+
+  it('交代を受け取っていないもう 1 つのタブも、前のオーナーの鍵を端末に置かない', async () => {
+    const found = await three();
+    const { server, aoi, sora, umi, id, home } = found;
+    const second = new Tab(server, umi.browser, umi.email);
+    await second.identity.start();
+    await second.idle();
+    await handOver(aoi, sora);
+    await umi.refresh();
+    await forged(found);
+    server.tamper = (it) => ({
+      ...it,
+      ...{ managerId: aoi.accountId, term: 1, handoverMessages: [] },
+    });
+    await second.refresh();
+    await second.idle();
+    expect(home.keyVersion).toBe(2);
+    expect(second.household.keys).not.toBe('open');
+    expect(umi.keysOf(id)).toMatchObject({
+      manager: { account: sora.accountId },
+      vault: { keyVersion: 1 },
+    });
+  });
+});
+
 describe('譲る前の時点に戻す', () => {
   /** 譲って、全員が受け取り、譲る前の時点に戻した */
   async function restored() {
@@ -375,8 +449,8 @@ describe('譲る前の時点に戻す', () => {
       await tab.refresh();
       expect(tab.household).toMatchObject({
         ...{ keys: 'owner-returned', paused: true },
-        // うみは、譲る前に鍵を開いていないので、控えにあおいがいない
-        returned: { accountId: aoi.accountId, name: tab === sora ? 'あおい' : null },
+        // うみは、譲る前に鍵を開いていないので、控えにあおいがいない。端末に覚えた名前を出す
+        returned: { accountId: aoi.accountId, name: 'あおい' },
       });
       // 鍵を開いても、聞かずには進めない
       await tab.change({ kind: 'open' });
@@ -442,10 +516,36 @@ describe('譲る前の時点に戻す', () => {
   });
 
   it('戻った後にオーナーがいなければ、端末の鍵をそのまま使う', async () => {
-    const { aoi, umi, home } = await restored();
+    const { aoi, sora, umi, home } = await restored();
     Object.assign(home, { managerId: null, needsCheck: false });
     home.members = home.members.filter(({ accountId }) => accountId !== aoi.accountId);
     await umi.refresh();
     expect(umi.household).toMatchObject({ keys: 'open', name: HOME, returned: null });
+    // だれかが名札を書き直し、見たことのある版が下限を超えても、続けられる
+    await sora.refresh();
+    expect(await sora.households.rename(home.id, 'household-member', 'そらまめ')).toBeNull();
+    for (const tab of [umi, umi]) {
+      await tab.refresh();
+      expect(tab.household).toMatchObject({ keys: 'open', paused: false });
+    }
+  });
+
+  it('譲った後に参加した人も、戻ったオーナーに招き直してもらえる', async () => {
+    const { server, aoi, sora, umi, id, home } = await three();
+    const before: Home = structuredClone(home);
+    await handOver(aoi, sora);
+    const kai = await Tab.signUp(server, 'kai@example.com');
+    await admit(sora, kai, 'かい');
+    expect(kai.keysOf(id)?.manager).toMatchObject({ account: sora.accountId, term: 2 });
+    server.restore(home, before, 2);
+    await kai.refresh();
+    await aoi.refresh();
+    await rotate(aoi, [sora, umi]);
+    await admit(aoi, kai, 'かい');
+    expect(kai.household).toMatchObject({ keys: 'open', name: HOME });
+    expect(kai.keysOf(id)).toMatchObject({
+      manager: { account: aoi.accountId, term: 1 },
+      vault: { keyVersion: 2001, previous: [{ keyVersion: 1 }] },
+    });
   });
 });

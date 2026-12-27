@@ -641,9 +641,16 @@ export function createIdentity(ports: IdentityPorts) {
     if (deviceId === null) return mergeKeys(before, keys);
     // 端末に置けなければ、メモリだけで使う。次に確かめ直した後は、もう一度開いてもらう
     const saved = await store.saveHouseholds(deviceId, keys).catch(() => mergeKeys(before, keys));
-    const versionIn = (list: readonly HouseholdKeys[], id: string) =>
-      list.find((held) => held.id === id)?.vault?.keyVersion;
-    if (saved?.some(({ id, vault }) => vault && vault.keyVersion !== versionIn(before, id))) {
+    // オーナーが替わったことも伝える。前のオーナーの配る鍵を、ほかのタブが受け取らないように
+    const isNew = ({ id, vault, manager, ownerFloor }: HouseholdKeys) => {
+      const held = before.find((keys) => keys.id === id);
+      return (
+        vault?.keyVersion !== held?.vault?.keyVersion ||
+        manager.term !== held?.manager.term ||
+        ownerFloor !== held.ownerFloor
+      );
+    };
+    if (saved?.some((keys) => keys.vault && isNew(keys))) {
       tabs.announce('signed-in');
     }
     return saved;

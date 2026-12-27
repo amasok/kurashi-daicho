@@ -62,6 +62,13 @@ export const PROBLEMS: Record<HouseholdErrorCode, string> = {
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
 };
 
+/** オーナーを譲れなかったときの文 */
+export const HANDOVER_PROBLEMS: Record<HouseholdErrorCode, string> = {
+  ...PROBLEMS,
+  'member-unverified':
+    'あなたが確かめていない人がいるので、譲れません。先に、その人をこの保管庫から外してください。',
+};
+
 /** 招待を開けなかったときの文 */
 export const JOIN_PROBLEMS: Record<HouseholdErrorCode, string> = {
   ...PROBLEMS,

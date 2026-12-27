@@ -98,12 +98,13 @@ export async function openWithOwnKeys(
   before: HouseholdKeys | undefined,
 ): Promise<OpenedKeys> {
   const { accountId, exchange, notesKey } = own;
+  /** 自分がオーナーに戻った。聞くまでもなく、自分の控えで分かる */
+  const isBack = returnedOwner(found, before)?.account === accountId;
   /** 自分がオーナーとして確かめ直すところ。戻った控えから始める */
   const checks = found.needsCheck && isMovedBack(found, before) && found.managerId === accountId;
   if (!checks) {
     requireNoOlderKey(found, before);
-    // 自分がオーナーに戻ったのなら、聞くまでもない。自分の控えで分かる
-    if (returnedOwner(found, before)?.account !== accountId) requireNoOlderOwner(found, before);
+    if (!isBack) requireNoOlderOwner(found, before);
   }
   const seenNotes = before?.seen?.notes ?? 0;
   // サーバーを前の時点に戻した後、まだ書き直していない控え
@@ -112,13 +113,15 @@ export async function openWithOwnKeys(
   const { id, keyWrap } = found;
   const context = { vault: id, account: accountId, version: found.notes.version };
   const stored = await openNotes(notesKey, context, found.notes.content).catch(unverified);
-  // 古い控えより、この端末に覚えたオーナーを使う
-  const known = isOldNotes && !checks && before ? chainOf(before) : stored.managers;
+  // 控えがこの端末より遅れていれば、この端末に覚えたオーナーから始める。控えの代からたどると、
+  // もう受け取った交代を飛ばして、前のオーナーの作った別の伝言を受け取ってしまう
+  const isBehind =
+    before?.vault != null &&
+    (isOldNotes || (stored.managers.at(-1)?.term ?? 0) < before.manager.term);
+  const known = before && isBehind && !checks && !isBack ? chainOf(before) : stored.managers;
   const chain = await followHandovers(accountId, exchange, found, known);
   const manager = requireSameOwner(found, chain);
-  if (before?.vault && before.manager.term === manager.term) {
-    if (!isSameManager(before.manager, manager)) throw new HouseholdError('owner-changed');
-  }
+  if (before?.vault && !checks && !isBack) requireKnownOwner(chain, before.manager);
   if (!keyWrap) throw new HouseholdError('key-missing');
   const isManager = manager.account === accountId;
   // 譲り受けて、まだ控えに書いていない
@@ -258,10 +261,18 @@ function requireNoOlderKey(found: StoredHousehold, before: HouseholdKeys | undef
 function requireNoOlderOwner(found: StoredHousehold, before: HouseholdKeys | undefined): void {
   if (!before) return;
   if (returnedOwner(found, before)) throw new HouseholdError('owner-returned');
-  // 戻るはずのオーナーがもういなければ、新しい鍵を配る人もいない。端末の鍵をそのまま使う
-  const isOwnerless = found.managerId === null && isMovedBack(found, before);
-  if (before.vault && found.term < before.manager.term && !isOwnerless) {
+  // オーナーがいなければ、新しい鍵を配る人もいない。端末の鍵をそのまま使う
+  if (before.vault && found.managerId !== null && found.term < before.manager.term) {
     throw new HouseholdError('key-went-back');
+  }
+}
+
+/** この端末に覚えた代のオーナーを、別の人に替えない。控えから落とした古い代は、比べられない */
+function requireKnownOwner(chain: OwnerChain, known: NotedManager): void {
+  const [first] = chain;
+  if (first && known.term < first.term) return;
+  if (!chain.some((owner) => isSameManager(owner, known))) {
+    throw new HouseholdError('owner-changed');
   }
 }
 

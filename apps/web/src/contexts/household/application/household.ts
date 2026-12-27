@@ -161,6 +161,27 @@ const EMPTY_DRAFT: Draft = { name: '', memberName: '', choices: {} };
 
 export type Households = ReturnType<typeof createHouseholds>;
 
+/** 招待のうち、参加してよいかを確かめるもの。`notesVersion` は、その保管庫の版の下限か、前の控えの版 */
+type InvitedTo = Pick<FoundInvite, 'householdId' | 'keyVersion' | 'notesVersion'>;
+
+/**
+ * 前のオーナーの名前を覚える。サーバーを前の時点に戻してその人に戻ると、名札は、確かめるまで受け取らない
+ * 鍵で書き直されていて、だれに確かめればよいかを出せないため
+ */
+function withOwnerNames(
+  keys: HouseholdKeys,
+  members: readonly { readonly accountId: string; readonly name: string | null }[],
+): HouseholdKeys {
+  const { former = [], ownerNames: before = {} } = keys;
+  const found = members.flatMap(({ accountId, name }) =>
+    name !== null && name !== before[accountId] && former.some((it) => it.account === accountId)
+      ? [[accountId, name] as const]
+      : [],
+  );
+  if (found.length === 0) return keys;
+  return { ...keys, ownerNames: { ...before, ...Object.fromEntries(found) } };
+}
+
 /**
  * 入っている共有の保管庫と、作る・招く・参加する・認める流れ。
  *
@@ -261,9 +282,16 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   }
 
   /** 招待の中身は、招いた人が好きに書ける。自分のものと取り違えるものは、申し込むか受ける前に止める */
+  /** 端末に覚えた人と違うオーナーに招かれた。覚えた人より新しいと分かるようにする */
+  function withInviter(mine: Opened, { householdId, notesVersion }: InvitedTo, keys: HouseholdKeys) {
+    const held = keysOf(mine, householdId);
+    const isSame = !held?.vault || isSameManager(held.manager, keys.manager);
+    return isSame ? keys : { ...keys, ownerFloor: notesVersion };
+  }
+
   function requireJoinable(
     mine: Opened,
-    { householdId, keyVersion }: Pick<FoundInvite, 'householdId' | 'keyVersion'>,
+    { householdId, keyVersion, notesVersion }: InvitedTo,
     { manager }: { readonly manager: NotedManager },
   ): void {
     const { list } = state;
@@ -276,8 +304,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         ? list.households.some(({ id }) => id === householdId)
         : held?.vault != null;
     if (isJoined) throw new HouseholdError('already-in-household');
-    // 端末に残る鍵は、確かめたオーナーのもの。招待で、別の人に替えさせない
-    if (held?.vault && !isSameManager(held.manager, manager)) {
+    // 端末に残る鍵は、確かめたオーナーのもの。招待で、別の人に替えさせない。サーバーを前の時点に
+    // 戻したのなら、招いた人を、いま確かめたことになる
+    const isMoved = isMovedBack({ versionFloor: notesVersion }, held);
+    if (held?.vault && !isMoved && !isSameManager(held.manager, manager)) {
       throw new HouseholdError('owner-changed');
     }
     if (held?.vault && keyVersion < held.vault.keyVersion) {
@@ -437,7 +467,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       }
     }
     const { household, seen } = await toHousehold(mine, found, keys, status);
-    const marked = keys && seen !== keys.seen ? { ...keys, ...(seen && { seen }) } : keys;
+    const seenKeys = keys && seen !== keys.seen ? { ...keys, ...(seen && { seen }) } : keys;
+    const marked = seenKeys && withOwnerNames(seenKeys, household.members);
     return { household, changed: marked && marked !== before ? marked : null };
   }
 
@@ -568,6 +599,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           // 名札は、まだ受け取っていない鍵で書き直してある
           name:
             nameOf(returned.account) ??
+            keys?.ownerNames?.[returned.account] ??
             known.find(({ account }) => account === returned.account)?.name ??
             null,
         },
@@ -717,7 +749,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       .finally(() => secret.fill(0));
     const authKey = await deriveAuthKey(accountKey);
     return start(mine, {
-      ...{ kind: 'join', household: keys.id, authKey, keys },
+      ...{ kind: 'join', household: keys.id, authKey, keys: withInviter(mine, invite, keys) },
       send: () => sendRequest(() => api.request(invite.id, request, authKey), invite.householdId),
       finished: () => {
         dropLink();
@@ -813,7 +845,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       return [];
     }
     dropPrepared();
-    receivable = { ...made, keys: withPeople(made.keys, book, now()), authKey };
+    const joining = withInviter(mine, invite, made.keys);
+    receivable = { ...made, keys: withPeople(joining, book, now()), authKey };
     const { contents } = made;
     const { role, members, expiresAt } = invite;
     update({
@@ -1420,8 +1453,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       }),
 
     /** 頼みを、オーナーが取り消すか、頼まれた人が断る。できたら null */
-    cancelHandover: (household: string, request: string): Promise<HouseholdErrorCode | null> =>
-      act(async () => {
+    async cancelHandover(household: string, request: string): Promise<HouseholdErrorCode | null> {
+      const before = opened;
+      const problem = await act(async () => {
         const { list } = state;
         const shown = typeof list === 'object' ? list.households : [];
         const owner = shown
@@ -1436,7 +1470,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
           if (found && found.managerId !== owner?.accountId)
             throw new HouseholdError('handed-over');
         }
-      }),
+      });
+      // 頼みの画面は、もう出ない
+      if (before === opened && problem === 'handed-over') update({ problem });
+      return problem;
+    },
 
     /**
      * サーバーを前の時点に戻したので、オーナーに戻った人を、本人に確かめた。その人の鍵を使い始める。できたら null

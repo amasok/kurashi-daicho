@@ -22,6 +22,8 @@ export interface HouseholdKeys {
    * `versionFloor`。これが大きいほうの `manager` が新しく、同じなら代で決まる
    */
   readonly ownerFloor?: number;
+  /** 前のオーナーの名前。その人に戻ったとき、だれに確かめるかを出すため */
+  readonly ownerNames?: Readonly<Record<string, string>>;
   /** 認められるのを待つ期限 (招待が切れる日時) */
   readonly waitingUntil?: number;
   /** 見た知らせのうち、いちばん新しいものの日時 */
@@ -111,14 +113,21 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
     (next.contacts?.openedAt ?? 0) >= (before.contacts?.openedAt ?? 0)
       ? next.contacts
       : before.contacts;
+  const ownerNames =
+    before.ownerNames || next.ownerNames ? { ...before.ownerNames, ...next.ownerNames } : undefined;
   const marks = {
+    ...(ownerNames && { ownerNames }),
     ...(seen && { seen }),
     ...(seenAt > 0 && { seenAt }),
     ...(members && { members }),
     ...(contacts && { contacts }),
   };
   if (!before.vault) return { ...next, ...marks };
-  if (!next.vault || next.vault.keyVersion < before.vault.keyVersion) {
+  if (
+    !next.vault ||
+    next.vault.keyVersion < before.vault.keyVersion ||
+    isFromFormer(before, next, owners)
+  ) {
     const { waitingUntil } = next;
     // 鍵を持ったまま、もう一度申し込んだ
     const kept = {
@@ -144,6 +153,19 @@ function newerKeys(before: HouseholdKeys | undefined, next: HouseholdKeys): Hous
 }
 
 type Owners = Pick<HouseholdKeys, 'manager' | 'former' | 'ownerFloor'>;
+
+/**
+ * 交代を受け取っていないタブが、もうオーナーでない人の配った鍵を持ってきた。譲ったときの版までは、
+ * その人が配ってよい
+ */
+function isFromFormer(before: HouseholdKeys, next: HouseholdKeys, owners: Owners): boolean {
+  const { vault, manager } = next;
+  if (!vault || vault.keyVersion === before.vault?.keyVersion) return false;
+  const { term, account } = manager;
+  if (owners.manager.term === term && owners.manager.account === account) return false;
+  const was = owners.former?.find((it) => it.term === term && it.account === account);
+  return vault.keyVersion > (was?.lastKeyVersion ?? 0);
+}
 
 /** 後から確かめたオーナー */
 function newerOwners(before: HouseholdKeys, next: HouseholdKeys): Owners {

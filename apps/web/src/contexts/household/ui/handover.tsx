@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { Handover, Household, Member } from '../application/state.ts';
 import type { ScreenProps } from './household-screens.tsx';
-import { namesText, timeText, vaultTitle } from './messages.ts';
+import { HANDOVER_PROBLEMS, namesText, timeText, vaultTitle } from './messages.ts';
 import { BackBar, ConfirmButton, Heading, ProblemText } from './parts.tsx';
 
 /** 保管庫の画面に出す、譲る頼みの知らせ */
@@ -90,7 +90,7 @@ export function HandOverScreen({
         </div>
         <div className="stack push-down">
           {blocked && <p className="note">{blocked}</p>}
-          <ProblemText problem={problem ?? state.problem} />
+          <ProblemText problem={problem ?? state.problem} texts={HANDOVER_PROBLEMS} />
           {asked?.isAccepted && (
             <button
               type="button"
