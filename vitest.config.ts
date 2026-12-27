@@ -10,7 +10,9 @@ export default defineConfig({
       },
       // 暗号は端末とサーバーの両方で動かすので、Workers の実行環境でも同じテストを流す
       {
-        plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-12-17' } })],
+        plugins: [
+          cloudflareTest({ remoteBindings: false, miniflare: { compatibilityDate: '2026-12-17' } }),
+        ],
         test: { name: 'crypto-workers', include: ['packages/crypto/src/**/*.test.ts'] },
       },
     ],

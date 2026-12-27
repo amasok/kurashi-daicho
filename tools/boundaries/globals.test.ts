@@ -63,6 +63,41 @@ describe('グローバルを通した違反', () => {
   });
 });
 
+// R2 は無料の枠を超えると請求されるので、回数を数えるファイルのほかから呼ばせない
+describe('R2 を呼ぶ場所', () => {
+  const R2 = 'apps/worker/src/contexts/library/infrastructure/r2.ts';
+
+  it.each([
+    'export const a = (env: Env) => env.FILES.get("a");',
+    "export const a = (env: Env) => env['FILES'];",
+    'export const a = (env: Env) => env[`FILES`];',
+    'export const a = ({ FILES }: Env) => FILES;',
+    'export const a = ({ FILES: bucket }: Env) => bucket;',
+    "import { env } from 'cloudflare:workers'; export const a = env.FILES;",
+    "export type A = Env['FILES'];",
+    'export type A = R2Bucket;',
+    'export const a = (env: Record<string, unknown>) => Object.values(env) as R2Bucket[];',
+  ])('ほかのファイルからは使えない: %s', async (code) => {
+    for (const path of [
+      'apps/worker/src/app/a.ts',
+      'apps/worker/src/contexts/library/infrastructure/a.ts',
+      'apps/worker/src/contexts/library/http/r2.ts',
+    ]) {
+      expect((await brokenRules(path, code))?.[0]).toBe('no-restricted-syntax');
+    }
+  });
+
+  it('数えていない操作は、そのファイルでも使えない', async () => {
+    for (const method of ['head', 'createMultipartUpload', 'resumeMultipartUpload']) {
+      const code = `export const a = ({ FILES }: Env) => FILES.${method}('a');`;
+      await expect(brokenRules(R2, code)).resolves.toEqual(['no-restricted-syntax']);
+    }
+    await expect(
+      brokenRules(R2, "export const a = ({ FILES }: Env) => FILES.get('a');"),
+    ).resolves.toEqual([]);
+  });
+});
+
 describe('守っている書き方', () => {
   it('crypto は WebCrypto を使える', async () => {
     await expect(

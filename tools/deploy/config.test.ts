@@ -91,6 +91,86 @@ describe('デプロイの設定', () => {
     expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(20_000);
   });
 
+  describe('R2', () => {
+    // R2 だけは、無料の枠を超えると止まらずに請求される (docs/cost.md)
+    const FREE = { bytes: 10e9, writes: 1_000_000, reads: 10_000_000 };
+    const { env = {}, ...top } = parseJsonc(jsonc) as Record<string, unknown> & {
+      env?: Record<string, Record<string, unknown> & { vars: Record<string, string> }>;
+    };
+    const environments = Object.entries(env);
+    const total = (name: string) =>
+      environments.reduce((sum, [, { vars }]) => sum + Number(vars[name]), 0);
+
+    it('2 つの環境の上限を足しても、無料の枠に余裕を残す', () => {
+      expect(environments.map(([name]) => name)).toEqual(['development', 'production']);
+      // 同じアカウントのほかのものが 1 GB まで使っても収まる
+      expect(total('R2_STORAGE_LIMIT_BYTES')).toBeLessThanOrEqual(FREE.bytes - 1.5e9);
+      // binding が中で送り直しても、日の区切りがずれても収まるように、1 割ほどに置く
+      const writes = total('R2_WRITE_DAILY_LIMIT') * 31;
+      expect(writes).toBeLessThanOrEqual(FREE.writes * 0.11);
+      expect(total('R2_READ_DAILY_LIMIT') * 31).toBeLessThanOrEqual(FREE.reads * 0.11);
+      // まとめて消す 1 回が、消した数だけ数えられていたとしても収まる
+      const deletions = environments.length * 3 * 1_000 * 31;
+      expect(writes + deletions).toBeLessThanOrEqual(FREE.writes * 0.3);
+    });
+
+    it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit で測る
+      const rows =
+        total('R2_WRITE_DAILY_LIMIT') * 12 +
+        total('R2_READ_DAILY_LIMIT') +
+        total('LIBRARY_WRITE_DAILY_LIMIT') * 8 +
+        total('ANONYMOUS_CODE_DAILY_LIMIT') * 20 +
+        total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3;
+      expect(rows).toBeLessThanOrEqual(92_000);
+    });
+
+    it('環境ごとに 1 つのバケットだけを使い、名前のほかは何も付けない', () => {
+      expect(
+        [top, ...environments.map(([, value]) => value)].map((value) => value.r2_buckets),
+      ).toEqual([
+        [{ binding: 'FILES', bucket_name: 'torisetsu-local' }],
+        [{ binding: 'FILES', bucket_name: 'torisetsu-dev' }],
+        [{ binding: 'FILES', bucket_name: 'torisetsu' }],
+      ]);
+    });
+
+    it('R2 につなぐ別の機能や、知らない設定を足さない', () => {
+      // 足すときは、枠を超えたときに請求されるかを docs/cost.md に書いてから、ここに足す
+      const known = ['name', 'vars', 'd1_databases', 'r2_buckets', 'ratelimits'];
+      const shared = [
+        ...['$schema', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'minify'],
+        ...['assets', 'observability', 'triggers'],
+      ];
+      expect(Object.keys(top).filter((key) => ![...known, ...shared].includes(key))).toEqual([]);
+      for (const [, value] of environments) {
+        const allowed = [...known, 'routes', 'secrets'];
+        expect(Object.keys(value).filter((key) => !allowed.includes(key))).toEqual([]);
+      }
+    });
+
+    it('手元と CI から、本物の R2 につながない', () => {
+      const read = (path: string) =>
+        readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+      expect(JSON.stringify(parseJsonc(jsonc))).not.toMatch(/remote|preview_bucket|jurisdiction/i);
+      for (const path of ['vitest.config.ts', 'apps/worker/vitest.config.ts']) {
+        const settings = read(path).match(/remoteBindings: \w+/g);
+        expect([path, settings]).toEqual([path, ['remoteBindings: false']]);
+      }
+      const remote = [
+        ...['package.json', 'apps/worker/package.json', 'apps/web/package.json'],
+        ...['playwright.config.ts', 'playwright.room.config.ts'],
+        ...['.github/workflows/ci.yml', '.github/workflows/release.yml'],
+      ].flatMap((path) =>
+        read(path)
+          .split('\n')
+          .filter((line) => /--remote|--x-remote|experimental-remote|wrangler r2/.test(line)),
+      );
+      // デプロイの前のマイグレーションだけが、本物の D1 につなぐ
+      expect(remote).toEqual([expect.stringContaining('wrangler d1 migrations apply DB --remote')]);
+    });
+  });
+
   it('製品の API は、本番では切っておく', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;

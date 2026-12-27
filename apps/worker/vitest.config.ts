@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [
     cloudflareTest(async () => ({
       wrangler: { configPath: './wrangler.jsonc' },
+      // 本物の D1 と R2 にはつながない
+      remoteBindings: false,
       miniflare: {
         bindings: {
           MIGRATIONS: await readD1Migrations(new URL('./migrations', import.meta.url).pathname),
