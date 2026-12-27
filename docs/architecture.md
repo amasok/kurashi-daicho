@@ -81,7 +81,9 @@ ui / http ──▶ application ──▶ packages/domain
 
 登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`。`library` の使用量も減らす) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。
 
-製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies.ts`)。
+製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies.ts`)。家族の保管庫を開けるかは、`household` の「いまのメンバーか」の条件を、`app/` が `vault` の条件に差し込む。エージェントには、自分だけの保管庫の条件だけを渡す。
+
+家族を作る・招く・申し込む・認めるときは、`household` が文をまとめて流す。`identity` の鍵の組と `vault` の保管庫・包みを書く文は、それぞれが組み立て、`app/` が渡す。`batch` のはじめの文で、できるかどうかをすべて確かめて 1 日の重さを数え、続く文は「いま数えたか」だけを条件にする (`household/infrastructure/conditions.ts` の `countOperation`)。できることの表は `packages/domain` の `canInHousehold` の 1 つだけで、サーバーはそれを SQL の条件にして使う。
 
 ## E2EE と DDD の折り合い
 

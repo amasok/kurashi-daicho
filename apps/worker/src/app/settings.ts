@@ -52,6 +52,13 @@ export function readAgentSettings(env: Env): { creatable: boolean; createsPerDay
   };
 }
 
+export function readHouseholdSettings(env: Env): { enabled: boolean; weightPerDay: number } {
+  return {
+    enabled: text(env.HOUSEHOLD_ENABLED) === 'true',
+    weightPerDay: readLimit('HOUSEHOLD_DAILY_LIMIT', env.HOUSEHOLD_DAILY_LIMIT),
+  };
+}
+
 export function readAgentCallLimits(env: Env): CallLimits {
   const { AGENT_ACCOUNT_CALL_DAILY_LIMIT, AGENT_CALL_DAILY_LIMIT } = env;
   return {
@@ -80,7 +87,7 @@ export function readOwnDomains(env: Env): string[] {
 }
 
 /** 設定を書き間違えても、これより多くは使わせない (docs/cost.md) */
-const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 20_000 } as const;
+const R2_CEILINGS = { bytes: 8_000_000_000, writes: 3_000, reads: 18_000 } as const;
 
 export function readFileSettings(env: Env): FileSettings {
   const { R2_STORAGE_LIMIT_BYTES, R2_WRITE_DAILY_LIMIT, R2_READ_DAILY_LIMIT } = env;

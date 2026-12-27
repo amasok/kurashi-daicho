@@ -115,7 +115,7 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
@@ -128,7 +128,9 @@ describe('デプロイの設定', () => {
         // 説明書を取りに行く前に、日ごとの回数を増やす
         total('MANUAL_FETCH_DAILY_LIMIT') +
         // メールアドレスの変更か、退会とその取り消し。1 回ごとに、届いたコードが 1 つ要る
-        total('EMAIL_DAILY_LIMIT') * 15;
+        total('EMAIL_DAILY_LIMIT') * 15 +
+        // 家族の操作の、重さ 1 につき
+        total('HOUSEHOLD_DAILY_LIMIT') * 10;
       expect(rows).toBeLessThanOrEqual(96_000);
     });
 
@@ -217,6 +219,22 @@ describe('デプロイの設定', () => {
       const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];
       expect(Number(made)).toBeLessThanOrEqual(Number(notices) / 2);
     }
+  });
+
+  it('家族の機能は、外す操作ができるまで、どちらの環境でも切っておく', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    expect(
+      Object.entries(env).map(([name, { vars }]) => [
+        name,
+        vars.HOUSEHOLD_ENABLED,
+        vars.HOUSEHOLD_DAILY_LIMIT,
+      ]),
+    ).toEqual([
+      ['development', 'false', '20'],
+      ['production', 'false', '60'],
+    ]);
   });
 
   it('画面のファイルより先に Worker に渡すのは、API・MCP・/.well-known/ だけ', () => {

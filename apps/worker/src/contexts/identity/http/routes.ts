@@ -1,3 +1,4 @@
+import type { KeyPairResponse } from '@torisetsu/contract/household';
 import {
   type AccountResponse,
   type ChallengeResponse,
@@ -118,6 +119,14 @@ export function identityRoutes() {
     if (!found) return fail(c, 404, 'not_found');
     const { version, wrap } = found;
     return c.json<RecoveryKeyWrapResponse>({ version, wrap });
+  });
+
+  // 家族の鍵を受け渡しする鍵の組。作るのは、家族を作るときか申し込むとき (/api/household)
+  routes.get('/key-pair', async (c) => {
+    const { identity, session } = c.var;
+    if (!hasState(session, 'open')) return refuseSession(c);
+    const keyPair = (await identity.keyPairs.find(session.accountId)) ?? null;
+    return c.json<KeyPairResponse>({ keyPair });
   });
 
   routes.post('/recovery-key', async (c) => {

@@ -6,6 +6,10 @@ import {
   agentWriting,
 } from '../contexts/agent/infrastructure/session-store.ts';
 import { agentTokenStore, stopAllAgents } from '../contexts/agent/infrastructure/token-store.ts';
+import type { HouseholdDependencies } from '../contexts/household/application/ports.ts';
+import { memberOf } from '../contexts/household/infrastructure/conditions.ts';
+import { householdStore } from '../contexts/household/infrastructure/household-store.ts';
+import { inviteStore } from '../contexts/household/infrastructure/invite-store.ts';
 import type { IdentityDependencies } from '../contexts/identity/application/ports.ts';
 import {
   accountAttached,
@@ -16,6 +20,11 @@ import { accountStore, deviceStore } from '../contexts/identity/infrastructure/a
 import { anonymousWrites } from '../contexts/identity/infrastructure/anonymous-writes.ts';
 import { emailCodeStore } from '../contexts/identity/infrastructure/email-code-store.ts';
 import { emailProtector } from '../contexts/identity/infrastructure/email-protector.ts';
+import {
+  addKeyPair,
+  keyPairStore,
+  keyPairUsable,
+} from '../contexts/identity/infrastructure/key-pairs.ts';
 import { localMailer, resendMailer } from '../contexts/identity/infrastructure/mailer.ts';
 import { noticeStore } from '../contexts/identity/infrastructure/notice-store.ts';
 import { passkeyStore } from '../contexts/identity/infrastructure/passkey-store.ts';
@@ -36,10 +45,16 @@ import { siteSource } from '../contexts/library/infrastructure/site-source.ts';
 import { keyChange } from '../contexts/identity/infrastructure/key-change.ts';
 import {
   addAgentWrap,
+  addHouseholdVault,
+  addMemberWrap,
   agentWrapHeld,
   agentWrapOf,
+  keyVersionOf,
+  keyWrapOf,
   personalVaultOpenable,
   removeAgentWraps,
+  replaceMemberWrap,
+  vaultExists,
   vaultOpenable,
 } from '../contexts/vault/infrastructure/vault-store.ts';
 import {
@@ -51,6 +66,7 @@ import {
   readEmailKeys,
   readEmailLimits,
   readFileSettings,
+  readHouseholdSettings,
   readLibrarySettings,
   readManualLimit,
   readOwnDomains,
@@ -80,14 +96,15 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),
     notices: noticeStore(DB, limits),
     resets: resetStore(DB),
+    keyPairs: keyPairStore(DB),
     now,
   };
 }
 
-/** library のポートに実装をつなぐ。だれが保管庫を開けるかの条件は、identity と vault が組み立てる */
+/** library のポートに実装をつなぐ。だれが保管庫を開けるかの条件は、identity・vault・household が組み立てる */
 export function libraryDependencies(env: Env, now: () => number): LibraryDependencies {
   const { generation, writesPerDay } = readLibrarySettings(env);
-  const access = { ...sessionConditions, vaultOpenable };
+  const access = { ...sessionConditions, vaultOpenable: vaultOpenable(memberOf) };
   const { creatable } = readAgentSettings(env);
   const visits = outside(readOwnDomains(env));
   return {
@@ -118,11 +135,37 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
   return { tokens: agentTokenStore(env.DB, access, createsPerDay), creatable, now };
 }
 
+/** household のポートに実装をつなぐ。identity と vault の表に書く文は、それぞれが組み立てる */
+export function householdDependencies(env: Env, now: () => number): HouseholdDependencies {
+  const { enabled, weightPerDay } = readHouseholdSettings(env);
+  const access = {
+    ...sessionConditions,
+    accountAttached,
+    authKeyMatches,
+    keyPairUsable,
+    addKeyPair,
+    vaultExists,
+    keyVersionOf,
+    keyWrapOf,
+    addHouseholdVault,
+    addMemberWrap,
+    replaceMemberWrap,
+  };
+  return {
+    households: householdStore(env.DB, access, weightPerDay),
+    invites: inviteStore(env.DB, access, weightPerDay),
+    enabled,
+    now,
+  };
+}
+
 /**
  * エージェントからの要求で使うもの。製品は library の道で読み書きし、だれができるかの条件だけを、
  * セッションからトークンに差し替える。R2 は渡さない
  */
 export function mcpDependencies(env: Env, now: () => number): McpDependencies {
+  // トークンの保管庫は、自分だけのものに限る
+  const vaultOpenable = personalVaultOpenable;
   const standing = { accountAttached, vaultOpenable, agentWrapOf };
   const { writesPerDay } = readLibrarySettings(env);
   const source = manualSource(outside(readOwnDomains(env)));

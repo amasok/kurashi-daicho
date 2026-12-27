@@ -10,6 +10,7 @@ import { agentRoutes, type AgentVariables } from '../contexts/agent/http/routes.
 import { authenticate } from '../contexts/identity/application/session.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
 import { type IdentityVariables, sendAfterResponse } from '../contexts/identity/http/env.ts';
+import { householdRoutes, type HouseholdVariables } from '../contexts/household/http/routes.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
 import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/routes.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
@@ -17,6 +18,7 @@ import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
 import { apiHeaders } from './api-headers.ts';
 import {
   agentDependencies,
+  householdDependencies,
   identityDependencies,
   libraryDependencies,
   mcpDependencies,
@@ -27,7 +29,12 @@ import { confirmReset, register } from './registration.ts';
 
 interface AppEnv {
   Bindings: Env;
-  Variables: IdentityVariables & VaultVariables & LibraryVariables & AgentVariables & McpVariables;
+  Variables: IdentityVariables &
+    VaultVariables &
+    LibraryVariables &
+    AgentVariables &
+    McpVariables &
+    HouseholdVariables;
 }
 
 /**
@@ -78,6 +85,12 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     return next();
   });
 
+  // 新しく作る・招く・参加するのだけを、スイッチで止める。入っている人は、切った後も見られる
+  const wireHousehold = defineMiddleware<AppEnv>(async (c, next) => {
+    c.set('household', householdDependencies(c.env, now));
+    return next();
+  });
+
   // 画面の API とは別の入口。Cookie を見る `wire` を通さないので、ログインしている人の要求にはならない
   const wireMcp = defineMiddleware<AppEnv>(async (c, next) => {
     const { IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED, APP_VERSION } = c.env;
@@ -93,6 +106,8 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     '/api/identity/email-change/codes',
     '/api/identity/device-status/challenges',
     '/api/identity/passkeys/login/challenges',
+    // 招待のリンクを持つ人なら、だれでも書ける。1 日の数は、家族の操作の重さで数える
+    '/api/household/invites/:invite/request',
   ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }
@@ -106,12 +121,15 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   }
   app.use('/api/agent/*', limitRate('API_LIMITER'), wire, wireAgent);
   app.use('/api/library/*', limitRate('LIBRARY_LIMITER'), wireLibrary, wire);
+  // 受け取るたびに呼ばれるので、同じ回線で分け合う 1 分 60 回のほうは使わない
+  app.use('/api/household/*', limitRate('LIBRARY_LIMITER'), wire, wireHousehold);
   app.use('/mcp', limitRate('AGENT_LIMITER'), wireMcp, noForeignOrigin, limitMcpBody);
   app.route('/mcp', mcpRoutes());
   app.route('/api/identity', identityRoutes());
   app.route('/api/vault', vaultRoutes());
   app.route('/api/library', libraryRoutes());
   app.route('/api/agent', agentRoutes());
+  app.route('/api/household', householdRoutes());
   app.post('/api/registration', register);
   app.post('/api/registration/reset', confirmReset);
 

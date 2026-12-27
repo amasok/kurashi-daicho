@@ -294,7 +294,7 @@ describe('上限', () => {
   it.each([
     ['R2_STORAGE_LIMIT_BYTES', '8000000001'],
     ['R2_WRITE_DAILY_LIMIT', '3001'],
-    ['R2_READ_DAILY_LIMIT', '20001'],
+    ['R2_READ_DAILY_LIMIT', '18001'],
     ['R2_WRITE_DAILY_LIMIT', undefined],
   ])('設定の %s が %s なら、API を動かさず、R2 も呼ばない', async (name, value) => {
     const { files, library, calls, browser, server } = await setUp();

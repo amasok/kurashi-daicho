@@ -1,0 +1,262 @@
+import {
+  HOUSEHOLD_INVITE_LIFETIME,
+  MAX_HOUSEHOLD_INVITES,
+  MAX_HOUSEHOLD_MEMBERS,
+} from '@torisetsu/domain/household';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import type { InviteStore, Outcome, Refusal } from '../application/ports.ts';
+import {
+  countOperation,
+  currentHousehold,
+  firstUnmet,
+  type HouseholdAccess,
+  ONE_ROW,
+  permitted,
+  proof,
+  standing,
+  toOutcome,
+  versionBefore,
+  WEIGHTS,
+  withinLimit,
+} from './conditions.ts';
+import { householdEvents, householdInvites, householdMembers } from './schema.ts';
+
+const membersOf = (vaultId: SQL) =>
+  sql<number>`(SELECT count(*) FROM household_members AS counted WHERE counted.vault_id = ${vaultId} AND counted.ended_at IS NULL)`;
+
+/** @param weightPerDay アプリ全体で、1 日に数える、家族の操作の重さ (docs/cost.md) */
+export function inviteStore(
+  d1: D1Database,
+  access: HouseholdAccess,
+  weightPerDay: number,
+): InviteStore {
+  const db = drizzle(d1);
+
+  /**
+   * 探すための値で選んだ招待が、まだ使えるか。`invite` という名前の行について確かめる。
+   * 招いた管理者がもう認められないなら、切れたものと同じにする
+   */
+  const alive = (lookup: string, now: number) =>
+    sql`invite.lookup = ${lookup} AND invite.expires_at > ${now} AND invite.key_version = ${access.keyVersionOf(sql`invite.vault_id`)} AND ${access.accountAttached(sql`(SELECT host.manager_id FROM households AS host WHERE host.vault_id = invite.vault_id)`)}`;
+
+  return {
+    async create({ id, keyVersion, lookup, content, secret }, proven) {
+      const { session, now } = proven;
+      const { accountId } = session;
+      const vaultId = currentHousehold(accountId);
+      const same = sql`EXISTS (SELECT 1 FROM household_invites AS made WHERE made.vault_id = ${vaultId} AND made.id = ${id} AND made.lookup = ${lookup} AND made.content = ${content} AND made.secret = ${secret} AND made.expires_at > ${now})`;
+      const outcome = firstUnmet<Outcome>([
+        ...proof(access, proven),
+        ['not-found', sql`${vaultId} IS NOT NULL`],
+        ['not-allowed', permitted(accountId, 'invite')],
+        ['done', sql`NOT ${same}`],
+        ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
+        [
+          'id-taken',
+          sql`NOT EXISTS (SELECT 1 FROM household_invites AS taken WHERE taken.lookup = ${lookup} OR (taken.vault_id = ${vaultId} AND taken.id = ${id}))`,
+        ],
+        ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        [
+          'too-many-invites',
+          sql`(SELECT count(*) FROM household_invites AS live WHERE live.vault_id = ${vaultId} AND live.expires_at > ${now}) < ${MAX_HOUSEHOLD_INVITES}`,
+        ],
+        ['daily-limit', withinLimit(WEIGHTS.invite, weightPerDay, now)],
+      ]);
+      const { decide, count, counted } = countOperation(d1, WEIGHTS.invite, now, outcome);
+      const [[decided]] = await db.batch([
+        decide,
+        count,
+        db
+          .insert(householdInvites)
+          .select(
+            sql`SELECT ${vaultId}, ${id}, ${keyVersion}, ${lookup}, ${content}, ${secret}, ${now + HOUSEHOLD_INVITE_LIFETIME}, NULL, NULL, NULL, NULL, NULL WHERE ${counted}`,
+          ),
+      ]);
+      return toOutcome(decided);
+    },
+
+    async cancel(session, inviteId, now) {
+      const { accountId } = session;
+      const vaultId = currentHousehold(accountId);
+      const outcome = firstUnmet<Refusal>([
+        ...standing(access, session, now),
+        ['not-found', sql`${vaultId} IS NOT NULL`],
+        ['not-allowed', permitted(accountId, 'invite')],
+        [
+          'not-found',
+          sql`EXISTS (SELECT 1 FROM household_invites AS made WHERE made.vault_id = ${vaultId} AND made.id = ${inviteId})`,
+        ],
+      ]);
+      const [[decided]] = await db.batch([
+        db.select({ outcome }).from(ONE_ROW),
+        db
+          .delete(householdInvites)
+          .where(
+            and(
+              eq(householdInvites.vaultId, vaultId),
+              eq(householdInvites.id, inviteId),
+              sql`${outcome} IS NULL`,
+            ),
+          ),
+      ]);
+      return toOutcome(decided);
+    },
+
+    async open(session, lookup, now) {
+      const { accountId } = session;
+      const outcome = firstUnmet<Refusal>(standing(access, session, now));
+      const vaultId = sql`invite.vault_id`;
+      const [[decided], [invite]] = await db.batch([
+        db.select({ outcome }).from(ONE_ROW),
+        db
+          .select({
+            id: sql<string>`invite.id`,
+            householdId: sql<string>`${vaultId}`,
+            keyVersion: sql<number>`invite.key_version`,
+            content: sql<string>`invite.content`,
+            expiresAt: sql<number>`invite.expires_at`,
+            requestedBy: sql<string | null>`invite.requested_by`,
+            members: membersOf(vaultId),
+            notesVersion: versionBefore('notes_version', vaultId, sql`${accountId}`),
+          })
+          .from(sql`household_invites AS invite`)
+          .where(sql`${alive(lookup, now)} AND ${outcome} IS NULL`),
+      ]);
+      if (!decided) throw new Error('invite was not read');
+      if (decided.outcome) return { refusal: decided.outcome };
+      if (!invite) return { refusal: 'not-found' };
+      const { requestedBy, ...opened } = invite;
+      if (requestedBy !== null && requestedBy !== accountId) return { refusal: 'invite-taken' };
+      return { invite: { ...opened, requested: requestedBy !== null } };
+    },
+
+    async request({ inviteId, lookup, keyPair, content, notes }, proven) {
+      const { session, now } = proven;
+      const { accountId } = session;
+      const found = (condition: SQL) =>
+        sql`EXISTS (SELECT 1 FROM household_invites AS invite WHERE invite.id = ${inviteId} AND ${alive(lookup, now)} AND ${condition})`;
+      const outcome = firstUnmet<Outcome>([
+        ...proof(access, proven),
+        ['already-in-household', sql`${currentHousehold(accountId)} IS NULL`],
+        ['not-found', found(sql`1`)],
+        [
+          'done',
+          sql`NOT ${found(sql`invite.requested_by = ${accountId} AND invite.request = ${content} AND invite.notes = ${notes.content}`)}`,
+        ],
+        ['invite-taken', found(sql`invite.requested_by IS NULL`)],
+        ['key-pair-changed', access.keyPairUsable(accountId, keyPair.publicKey)],
+        [
+          'household-changed',
+          found(
+            sql`${versionBefore('notes_version', sql`invite.vault_id`, sql`${accountId}`)} + 1 = ${notes.version}`,
+          ),
+        ],
+        ['daily-limit', withinLimit(WEIGHTS.request, weightPerDay, now)],
+      ]);
+      const { decide, count, counted } = countOperation(d1, WEIGHTS.request, now, outcome);
+      const [[decided]] = await db.batch([
+        decide,
+        count,
+        access.addKeyPair(d1, { ...keyPair, accountId, createdAt: now }, counted),
+        db
+          .update(householdInvites)
+          .set({
+            requestedBy: accountId,
+            requestedAt: now,
+            request: content,
+            notes: notes.content,
+            notesVersion: notes.version,
+          })
+          .where(and(eq(householdInvites.lookup, lookup), counted)),
+      ]);
+      return toOutcome(decided);
+    },
+
+    async approve({ inviteId, keyVersion, request, keyWrap, memberName, notes, event }, proven) {
+      const { session, now } = proven;
+      const { accountId } = session;
+      const vaultId = currentHousehold(accountId);
+      const applicant = sql`(SELECT asked.requested_by FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId})`;
+      // 認めた後は、招待の行がない。暗号文は毎回違うので、名札が同じなら、同じ要求で入った人
+      const same = sql`EXISTS (SELECT 1 FROM household_members AS joined WHERE joined.vault_id = ${vaultId} AND joined.name = ${memberName.content} AND joined.ended_at IS NULL)`;
+      const outcome = firstUnmet<Outcome>([
+        ...proof(access, proven),
+        ['not-found', sql`${vaultId} IS NOT NULL`],
+        ['not-allowed', permitted(accountId, 'approve')],
+        ['done', sql`NOT ${same}`],
+        [
+          'not-found',
+          sql`EXISTS (SELECT 1 FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId} AND asked.expires_at > ${now} AND asked.key_version = ${access.keyVersionOf(sql`asked.vault_id`)} AND asked.request = ${request} AND asked.notes_version = ${versionBefore('notes_version', sql`asked.vault_id`, sql`asked.requested_by`)} + 1)`,
+        ],
+        // ほかの家族に入ったのか、使えないアカウントになったのかは、管理者に伝えない
+        [
+          'not-found',
+          sql`${access.accountAttached(applicant)} AND ${currentHousehold(applicant)} IS NULL`,
+        ],
+        ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
+        ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
+        [
+          'household-changed',
+          sql`${versionBefore('notes_version', vaultId, sql`${accountId}`)} + 1 = ${notes.version} AND ${versionBefore('name_version', vaultId, applicant)} + 1 = ${memberName.version}`,
+        ],
+        ['daily-limit', withinLimit(WEIGHTS.approve, weightPerDay, now)],
+      ]);
+      const { decide, count, counted } = countOperation(d1, WEIGHTS.approve, now, outcome);
+      const invited = sql`FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId} AND ${counted}`;
+      const { set, target } = REJOINED;
+      const [[decided]] = await db.batch([
+        decide,
+        count,
+        access.addMemberWrap(
+          d1,
+          { accountId: applicant, vaultId, keyVersion, keyWrap, createdAt: now },
+          counted,
+        ),
+        db
+          .insert(householdMembers)
+          .select(
+            sql`SELECT asked.vault_id, asked.requested_by, ${memberName.content}, ${keyVersion}, ${memberName.version}, asked.notes, asked.notes_version, (SELECT host.term FROM households AS host WHERE host.vault_id = asked.vault_id), ${now}, NULL ${invited}`,
+          )
+          .onConflictDoUpdate({ target, set }),
+        db
+          .update(householdMembers)
+          .set({ notes: notes.content, notesVersion: notes.version })
+          .where(
+            and(
+              eq(householdMembers.vaultId, vaultId),
+              eq(householdMembers.accountId, accountId),
+              counted,
+            ),
+          ),
+        db
+          .insert(householdEvents)
+          .select(
+            sql`SELECT asked.vault_id, ${now}, ${event.id}, 'joined', asked.requested_by, ${keyVersion}, ${event.content} ${invited}`,
+          ),
+        // 申し込みを読む文より後に置く
+        db
+          .delete(householdInvites)
+          .where(
+            and(eq(householdInvites.vaultId, vaultId), eq(householdInvites.id, inviteId), counted),
+          ),
+      ]);
+      return toOutcome(decided);
+    },
+  };
+}
+
+/** 前にいた人が戻るときは、終わった行を書き替える */
+const REJOINED = {
+  target: [householdMembers.vaultId, householdMembers.accountId],
+  set: {
+    name: sql`excluded.name`,
+    nameKeyVersion: sql`excluded.name_key_version`,
+    nameVersion: sql`excluded.name_version`,
+    notes: sql`excluded.notes`,
+    notesVersion: sql`excluded.notes_version`,
+    notesTerm: sql`excluded.notes_term`,
+    joinedAt: sql`excluded.joined_at`,
+    endedAt: null,
+  },
+};

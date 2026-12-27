@@ -1,3 +1,4 @@
+import { deleteExpiredHouseholdRows } from '../contexts/household/infrastructure/cleanup.ts';
 import { resendNotices } from '../contexts/identity/application/notice.ts';
 import { deleteExpiredRows } from '../contexts/identity/infrastructure/cleanup.ts';
 import {
@@ -30,6 +31,7 @@ export default {
       () => deleteOldAccounts(DB, now),
       () => deleteOldTokens(DB, now),
       () => deleteExpiredWrites(DB, now),
+      () => deleteExpiredHouseholdRows(DB, now),
     ];
     // D1 を前の時点に戻す間は、スイッチを切って止める。R2 も呼ばない (docs/stage-3.md)
     if (env.LIBRARY_ENABLED === 'true') {
