@@ -171,10 +171,11 @@ describe('足した項目を含む 3 つの記録', () => {
         const reverse = mergeProducts({ base: from, mine: theirs, theirs: mine });
         seen[first.status] += 1;
         expect(reverse.status, `seed ${String(seed)}`).toBe(first.status);
-        if (first.status === 'update-required') {
-          expect(hasUnseen(mine, theirs, from), `seed ${String(seed)}`).toBe(true);
-          continue;
-        }
+        // 画面に出せない違いがあるときだけ、必ず「更新が要ります」
+        expect(first.status === 'update-required', `seed ${String(seed)}`).toBe(
+          hasUnseen(mine, theirs, from),
+        );
+        if (first.status === 'update-required') continue;
         const choices: Record<string, Side> = {};
         if (first.status === 'conflicted') {
           for (const { key } of first.conflicts) choices[key] = next(2) ? 'mine' : 'theirs';
@@ -212,6 +213,19 @@ describe('足した項目を含む 3 つの記録', () => {
       for (const count of Object.values(seen)) expect(count).toBeGreaterThan(SEEDS / 100);
     },
   );
+
+  it.each(LIST_NAMES)('並びの %s の知らない項目が両側で違えば、選ばせない', (item) => {
+    const from: Product = {
+      ...base(),
+      links: [{ id: id(71), type: 'other', name: '紙', url: 'https://example.com/a' }],
+    };
+    const edit = (label: string): Product => ({
+      ...from,
+      [LISTS[item]]: listOf(from, item).map((found) => ({ ...found, future: label })),
+    });
+    const result = mergeProducts({ base: from, mine: edit('a'), theirs: edit('b') });
+    expect(result).toEqual({ status: 'update-required' });
+  });
 
   it.each(['mine', 'theirs'] as const)(
     '元が分からなくても、片方にしかない kind を残す (%s にある)',

@@ -103,6 +103,9 @@ it('説明書の URL を渡しても、空にする直しでも、ないもの�
       await agent.result('update_product', { id: missing, ...change }),
     );
   }
+  expect(await agent.result('get_product', { id: person })).toEqual(
+    await agent.result('get_product', { id: missing }),
+  );
   expect(await records()).toEqual(before);
 });
 
