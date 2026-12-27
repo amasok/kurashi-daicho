@@ -10,6 +10,7 @@ import {
   WRITE_ID_LIFETIME,
 } from '../application/limits.ts';
 import type {
+  EraseRefusal,
   FileRefusal,
   ProductKey,
   ProductStore,
@@ -81,6 +82,7 @@ export function productStore(
           .select({
             readable: sql<number>`${readable}`,
             latest: latestChange(vaultId),
+            shared: sql<number>`${access.vaultShared(vaultId)}`,
           })
           .from(ONE_ROW),
         db
@@ -92,6 +94,7 @@ export function productStore(
             changedAt: products.changedAt,
             deletedAt: products.deletedAt,
             record: products.record,
+            createdBy: products.createdBy,
           })
           .from(page.source)
           .innerJoin(products, page.joined)
@@ -99,14 +102,18 @@ export function productStore(
           .orderBy(products.change),
       ]);
       if (vault?.readable !== 1) return undefined;
-      return { products: rows, more: (rows.at(-1)?.change ?? after) < vault.latest };
+      const found = rows.map(({ createdBy, ...row }) => ({
+        ...row,
+        ...(vault.shared === 1 && { createdBy }),
+      }));
+      return { products: found, more: (rows.at(-1)?.change ?? after) < vault.latest };
     },
 
     async purge(session, product, version, now) {
       const { vaultId, productId } = product;
       const { accountId } = session;
       const current = currentProduct(product);
-      const outcome = firstUnmet<'done' | Refusal>([
+      const outcome = firstUnmet<'done' | Refusal | EraseRefusal>([
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, vaultId)],
@@ -114,6 +121,19 @@ export function productStore(
         ['done', current(sql`record IS NOT NULL`)],
         // 送り直しは、権限を下げられた後でも、消せていたと伝える
         ['view-only', access.vaultWritable(accountId, vaultId)],
+        [
+          'not-creator',
+          access.vaultErasable(accountId, vaultId, current(sql`created_by = ${accountId}`)),
+        ],
+        // 外してから 30 日たっていない書類も、入れた人が戻せるので数える
+        [
+          'others-files',
+          access.vaultErasable(
+            accountId,
+            vaultId,
+            sql`NOT EXISTS (SELECT 1 FROM files AS theirs WHERE theirs.vault_id = ${vaultId} AND theirs.product_id = ${productId} AND theirs.state <> 'deleting' AND theirs.created_by IS NOT ${accountId})`,
+          ),
+        ],
         ['version-conflict', current(sql`version = ${version} AND deleted_at IS NOT NULL`)],
       ]);
       // 製品を書くのは最後にする。それまで条件は変わらない

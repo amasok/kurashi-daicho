@@ -58,6 +58,10 @@ export const errorResponseSchema = z.strictObject({
     'agent_token_limit_reached',
     // 共有の保管庫では「見るだけ」の人。`forbidden` (書けないアカウント) とは分ける
     'view_only',
+    // ほかの人が入れたもの。すぐに完全に消せるのは、入れた本人とオーナーだけ
+    'not_creator',
+    // 記録に、ほかの人が入れたファイルが付いている。完全に消せるのはオーナーだけ
+    'others_files',
     // もうその保管庫に入っている。1 人 1 つだった `/api/household` では、ほかに入っているときも返す
     'already_in_household',
     // 1 人が入れる共有の保管庫の数に達した

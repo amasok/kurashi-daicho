@@ -1,4 +1,5 @@
 import type {
+  EraseRefusal,
   FileRefusal,
   LibraryDependencies,
   OpenSession,
@@ -27,7 +28,7 @@ export async function purgeProduct(
     version,
     ...product
   }: ProductKey & { readonly generation: number; readonly version: number },
-): Promise<Outcome> {
+): Promise<Outcome | EraseRefusal> {
   if (known !== generation) return 'generation-changed';
   return products.purge(session, product, version, now());
 }

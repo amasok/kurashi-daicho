@@ -1,8 +1,9 @@
 // `/api/shared` を壊しにいく側のテスト: 同時に送る、確かめてから書くまでの割り込み、取り違え、混ぜて使う
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { count, dump, expectError, type Server } from './support/client.ts';
+import { count, dump, expectError } from './support/client.ts';
 import { Files } from './support/files.ts';
+import { beforeBatch } from './support/interrupt.ts';
 import { Library } from './support/library.ts';
 import { DAY } from './support/reset.ts';
 import {
@@ -27,38 +28,6 @@ const errorsOf = async (responses: Response[]) =>
         .map(async (response) => (await response.json<{ error: string }>()).error),
     )
   ).sort();
-
-/** `matching` の文を含む、次の batch の直前に 1 度だけ割り込む。返る関数は、割り込んだ直後の DB の中身 */
-function beforeBatch(server: Server, matching: RegExp, action: () => Promise<unknown>) {
-  const { DB } = server.env;
-  const marked = new WeakSet<object>();
-  let after: string | undefined;
-  server.env.DB = {
-    prepare: (query: string) => {
-      const statement = DB.prepare(query);
-      if (!matching.test(query)) return statement;
-      return {
-        bind: (...values: unknown[]) => {
-          const bound = statement.bind(...values);
-          marked.add(bound);
-          return bound;
-        },
-      };
-    },
-    batch: async (statements: D1PreparedStatement[]) => {
-      if (after === undefined && statements.some((statement) => marked.has(statement))) {
-        await action();
-        after = await dump();
-      }
-      return DB.batch(statements);
-    },
-  } as unknown as D1Database;
-  return () => {
-    server.env.DB = DB;
-    if (after === undefined) throw new Error('not interrupted');
-    return after;
-  };
-}
 
 const setRole = (person: Person, role: 'view' | 'edit') =>
   run('UPDATE household_members SET role = ? WHERE account_id = ?', role, person.id);
