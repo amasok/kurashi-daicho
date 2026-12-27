@@ -274,7 +274,7 @@ describe('デプロイの設定', () => {
     ]);
   });
 
-  it('通知は、どちらの環境でも切っておく。鍵は、入にするまでなくてもよい', () => {
+  it('通知は、開発環境だけ入にする。入の環境には、鍵が要る', () => {
     const { env = {}, vars: local } = parseJsonc(jsonc) as {
       env?: Record<string, { vars: Record<string, string>; secrets: { required: string[] } }>;
       vars: Record<string, string>;
@@ -288,7 +288,7 @@ describe('デプロイの設定', () => {
         vars.PUSH_SEND_DAILY_LIMIT,
       ]),
     ).toEqual([
-      ['development', 'false', '50', '10', '20'],
+      ['development', 'true', '50', '10', '20'],
       ['production', 'false', '300', '30', '80'],
     ]);
     for (const { vars, secrets } of Object.values(env)) {
