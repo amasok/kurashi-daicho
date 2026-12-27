@@ -44,6 +44,8 @@ export interface OpenPdf {
 }
 
 const ANSWER_TIMEOUT_MS = 20_000;
+/** 1 つの部屋がファイルを頼める回数。まとめたファイルの数 (200 ほど) より多くする */
+const MAX_NEEDS = 500;
 
 /**
  * PDF を、鍵のない部屋で開く。使い終わったら、必ず close する。
@@ -59,7 +61,7 @@ export async function openPdf(bytes: Uint8Array, signal?: AbortSignal): Promise<
   };
   signal?.addEventListener('abort', abort);
   try {
-    const answer = await room.ask({ type: 'open', bytes });
+    const answer = await room.ask({ type: 'open', bytes: bytes.slice() });
     if (answer.type !== 'opened') throw refuse(answer);
     return {
       pages: answer.pages,
@@ -123,6 +125,9 @@ async function enterRoom(signal: AbortSignal | undefined): Promise<Room> {
   );
 
   let settle: ((result: RoomAnswer | Error) => void) | undefined;
+  /** 待っている返事 */
+  let expected: RoomAnswer['type'] | undefined;
+  let needs = 0;
   let last: Promise<unknown> = Promise.resolve();
   let left: Error | undefined;
 
@@ -135,9 +140,21 @@ async function enterRoom(signal: AbortSignal | undefined): Promise<Room> {
   };
 
   port.onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (left) return;
     const answer = readAnswer(data);
     if (answer?.type !== 'need') {
-      settle?.(answer ?? new PdfError('broken'));
+      if (settle && answer && (answer.type === 'failed' || answer.type === expected)) {
+        settle(answer);
+        return;
+      }
+      // 形の違うものや、頼んでいないものを送る部屋は、もう信用できない
+      if (answer?.type === 'drawn') answer.image.close();
+      leave(new PdfError('broken'));
+      return;
+    }
+    needs += 1;
+    if (needs > MAX_NEEDS) {
+      leave(new PdfError('broken'));
       return;
     }
     const { name } = answer;
@@ -154,13 +171,15 @@ async function enterRoom(signal: AbortSignal | undefined): Promise<Room> {
       const timer = setTimeout(() => {
         leave(new PdfError('stalled'));
       }, ANSWER_TIMEOUT_MS);
+      expected = request.type === 'open' ? 'opened' : 'drawn';
       settle = (result) => {
         clearTimeout(timer);
         settle = undefined;
         if (result instanceof Error) reject(result);
         else resolve(result);
       };
-      port.postMessage(request);
+      // open の中身は、このために作った写し。もう 1 度写さずに渡す
+      port.postMessage(request, request.type === 'open' ? [request.bytes.buffer] : []);
     });
 
   document.body.append(frame);

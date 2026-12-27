@@ -11,7 +11,8 @@ const PROBLEMS: Record<PdfProblem, string> = {
   password: 'パスワードの付いた PDF は開けません。',
   broken: '開けませんでした。ファイルが壊れているかもしれません。',
   stalled: '時間がかかりすぎたので、開くのをやめました。',
-  unavailable: '開く準備ができませんでした。つながっているときに、もう一度開いてください。',
+  unavailable:
+    '開く準備ができませんでした。つながっているときに、もう一度開くか、画面を読み直してください。',
 };
 /** もう一度開けば、うまくいくかもしれないもの */
 const RETRYABLE: readonly PdfProblem[] = ['stalled', 'unavailable'];

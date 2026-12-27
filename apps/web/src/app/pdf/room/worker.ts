@@ -9,18 +9,24 @@ import {
 } from 'pdfjs-dist/legacy/build/pdf.mjs';
 // 読む側の部品。globalThis に置かれ、PDF.js がもう 1 つ Worker を作らずに使う
 import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
-import type { RoomAnswer, RoomFile, RoomRequest } from './messages.ts';
+import {
+  MAX_LINKS,
+  MAX_PAGE_PIXELS,
+  MAX_PAGE_SIDE,
+  type RoomAnswer,
+  type RoomFile,
+  type RoomRequest,
+} from './messages.ts';
 
-/** 1 ページの画素数の上限。iPhone の canvas の上限 (約 1,678 万) より小さくする */
-const MAX_PAGE_PIXELS = 12_000_000;
-const MAX_PAGE_SIDE = 8192;
 /** 中の画像の画素数の上限。写真の上限と同じ */
 const MAX_IMAGE_PIXELS = 50_000_000;
 /** これより大きい画像は、PDF.js が縮めてから描く */
 const MAX_CANVAS_BYTES = 4 * 16_000_000;
 /** 1 ページで描く手順の上限。超えたら、メモリを使い切る前にやめる */
 const MAX_OPERATIONS = 500_000;
-const MAX_LINKS = 500;
+/** 画像を出せなかったときに、PDF.js が書く警告 */
+const IMAGE_WARNING =
+  /Image exceeded maximum allowed size|Unable to decode (?:inline )?image|Dependent image isn't ready yet|getOperatorList - ignoring XObject/;
 
 const PDF_HEADER = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 
@@ -189,9 +195,7 @@ function receive(message: RoomRequest | RoomFile) {
 const quiet = () => undefined;
 Object.assign(console, {
   warn(message: unknown) {
-    if (/Image exceeded maximum allowed size|Unable to decode image/.test(String(message))) {
-      incomplete = true;
-    }
+    if (IMAGE_WARNING.test(String(message))) incomplete = true;
   },
   log: quiet,
   info: quiet,

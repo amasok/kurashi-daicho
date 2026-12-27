@@ -1,4 +1,4 @@
-import type { RoomAnswer } from './room/messages.ts';
+import { MAX_LINKS, MAX_PAGE_PIXELS, MAX_PAGE_SIDE, type RoomAnswer } from './room/messages.ts';
 
 export interface PdfLink {
   /** https: か http: だけ */
@@ -8,9 +8,8 @@ export interface PdfLink {
 }
 
 const MAX_PAGES = 10_000;
-const MAX_IMAGE_SIDE = 8192;
-const MAX_LINKS = 500;
 const MAX_URL_LENGTH = 2000;
+const MAX_NAME_LENGTH = 200;
 const REASONS = ['not-pdf', 'password', 'broken'] as const;
 
 /**
@@ -28,8 +27,14 @@ export function readAnswer(value: unknown): RoomAnswer | null {
     }
     case 'drawn': {
       const { image, links, incomplete } = value;
-      if (!(image instanceof ImageBitmap) || !Array.isArray(links)) return null;
-      if (![image.width, image.height].every((side) => side >= 1 && side <= MAX_IMAGE_SIDE)) {
+      if (!(image instanceof ImageBitmap)) return null;
+      const { width, height } = image;
+      if (
+        !Array.isArray(links) ||
+        Math.max(width, height) > MAX_PAGE_SIDE ||
+        width * height > MAX_PAGE_PIXELS
+      ) {
+        image.close();
         return null;
       }
       return {
@@ -44,7 +49,9 @@ export function readAnswer(value: unknown): RoomAnswer | null {
       return reason ? { type: 'failed', reason } : null;
     }
     case 'need':
-      return typeof value.name === 'string' ? { type: 'need', name: value.name } : null;
+      return typeof value.name === 'string' && value.name.length <= MAX_NAME_LENGTH
+        ? { type: 'need', name: value.name }
+        : null;
     default:
       return null;
   }

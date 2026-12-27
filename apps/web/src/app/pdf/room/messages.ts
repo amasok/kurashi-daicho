@@ -1,8 +1,13 @@
 // アプリと部屋のやりとりの形。どちらも、はじめに渡した口 (MessagePort) だけを通る
 
+/** 1 ページの絵の画素数の上限。iPhone の canvas の上限 (約 1,678 万) より小さくする */
+export const MAX_PAGE_PIXELS = 12_000_000;
+export const MAX_PAGE_SIDE = 8192;
+export const MAX_LINKS = 500;
+
 /** 1 度に 1 つだけ頼む */
 export type RoomRequest =
-  | { type: 'open'; bytes: Uint8Array }
+  | { type: 'open'; bytes: Uint8Array<ArrayBuffer> }
   /** width は描く絵の横の画素数。大きすぎるときは、部屋が縮める */
   | { type: 'draw'; page: number; width: number };
 

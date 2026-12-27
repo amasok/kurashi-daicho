@@ -175,6 +175,7 @@ for (const [name, answer] of [
   ['知らない形', `{ type: 'run', code: 'alert(1)' }`],
   ['空', `null`],
   ['頼んでいないもの', `{ type: 'opened', pages: 1 }`],
+  ['長すぎる名前', `{ type: 'need', name: 'x'.repeat(100_000) }`],
 ] as const) {
   test(`乗っ取られた部屋の、形の違う返事は使わない: ${name}`, async ({ page }) => {
     const code = `addEventListener('message', ({ ports: [port] }) => {
@@ -185,6 +186,31 @@ for (const [name, answer] of [
     await enter(page, await startHijackedApp(code));
 
     expect(await open(page, pdfs.pages(1))).toBe(1);
+    expect(await page.evaluate(() => window.pdfPage.draw())).toBe('broken');
+    await expect(page.locator('iframe')).toHaveCount(0);
+  });
+}
+
+for (const [name, message] of [
+  ['ファイルの頼み', `{ type: 'need', name: 'x' }`],
+  ['知らない形', `{ type: 'run' }`],
+  ['頼んでいない返事', `{ type: 'failed', reason: 'broken' }`],
+] as const) {
+  test(`開いた後に送り続ける部屋は、頼みごとがなくても捨てる: ${name}`, async ({ page }) => {
+    const code = `addEventListener('message', ({ ports: [port] }) => {
+      if (port) port.onmessage = ({ data }) => {
+        if (data.type !== 'open') return;
+        port.postMessage({ type: 'opened', pages: 1 });
+        setInterval(() => {
+          for (let count = 0; count < 100; count += 1) port.postMessage(${message});
+        });
+      };
+    });`;
+    await enter(page, await startHijackedApp(code));
+
+    expect(await open(page, pdfs.pages(1))).toBe(1);
+
+    await expect(page.locator('iframe')).toHaveCount(0);
     expect(await page.evaluate(() => window.pdfPage.draw())).toBe('broken');
   });
 }

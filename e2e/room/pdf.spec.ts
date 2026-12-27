@@ -185,6 +185,18 @@ test('巨大な画像があっても画面は止まらず、出せなかった�
   expect(await draw(page)).toMatchObject({ center: [255, 255, 255, 255], incomplete: true });
 });
 
+test('壊れた画像を出せなかったことが分かる', async ({ page }) => {
+  expect(await open(page, pdfs.brokenImageTwice())).toBe(2);
+  // 2 度目からは、PDF.js は解かずに飛ばす
+  for (const number of [1, 2, 1]) {
+    expect(await draw(page, number)).toMatchObject({ ink: 0, incomplete: true });
+  }
+  await open(page, pdfs.brokenMask());
+  expect(await draw(page)).toMatchObject({ ink: 0, incomplete: true });
+  await open(page, pdfs.brokenInlineImage());
+  expect(await draw(page)).toMatchObject({ ink: 0, incomplete: true });
+});
+
 test('描く手順が多すぎるページは、メモリを使い切る前にやめる', async ({ page }) => {
   await open(page, pdfs.explosive());
   const drawing = draw(page);

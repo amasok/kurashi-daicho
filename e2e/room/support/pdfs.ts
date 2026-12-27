@@ -243,6 +243,36 @@ export const hugeImage = (side: number): Buffer =>
     deflateSync(Buffer.alloc(Math.min(side * side, 50_000_000))),
   );
 
+/** 同じ壊れた画像を、2 つのページで使うもの */
+export const brokenImageTwice = (): Buffer =>
+  pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...[1, 2].map(
+      () =>
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R /Resources << /XObject << /I 6 0 R >> >> >>',
+    ),
+    ['', DRAW_IMAGE.content],
+    [
+      '/Type /XObject /Subtype /Image /Width 16 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode',
+      'broken',
+    ],
+  ]);
+
+/** 型抜き (白黒のスキャンに多い) に使う、壊れた画像 */
+export const brokenMask = (): Buffer =>
+  image(
+    '/Width 16 /Height 16 /ImageMask true /BitsPerComponent 1 /Filter /JPXDecode',
+    Buffer.from('broken'),
+  );
+
+/** ページの中身に直接書いた、壊れた画像 */
+export const brokenInlineImage = (): Buffer =>
+  onePage({
+    content:
+      '100 0 0 100 0 0 cm BI /W 16 /H 16 /CS /RGB /BPC 8 /F /DCT ID \u00ff\u00d8broken\u00ff\u00d9\nEI\n0 0 0 0 re f\n',
+  });
+
 /** 開くとすぐに動くもの、外へ送るもの、外から読むものを、思いつくだけ入れたもの */
 export function hostile(url: string): Buffer {
   const script = (code: string) => `<< /S /JavaScript /JS (${code}) >>`;
