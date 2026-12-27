@@ -240,16 +240,45 @@ export async function enqueue(
   return waiting(vault, shown, base, mine.version, product, { review, files });
 }
 
-/** 端末に置く前に断る理由。直せば保存できる */
+/**
+ * 端末に置く前に断る理由。直せば保存できる
+ * @param before 変える前の製品。まとめた結果 40 枚を超えたものは、減らせるように、増やすときだけ断る
+ */
 export function saveProblem(
   { pending }: Shown,
   product: Product,
+  before: Product | null,
 ): 'too-large' | 'too-many-files' | null {
-  if (hasTooManyFiles(product)) return 'too-many-files';
+  const count = before ? filesInUse(before).length : 0;
+  if (hasTooManyFiles(product) && filesInUse(product).length > count) return 'too-many-files';
   const isLarge = pending?.next
     ? isTooLarge(product, pending.next.record.length)
     : pending?.refused === 'too-large';
   return isLarge ? 'too-large' : null;
+}
+
+/** まだ 1 度も送っていない書類。サーバーは、そのファイルを製品に付けていない */
+export function isUnsentDocument({ pending, contents }: Shown, documentId: string): boolean {
+  // 前に送ったものが書けたか分からない
+  if (!pending || pending.review) return false;
+  const { copy, base, mine } = contents;
+  // 送り始めていれば、もう書けているかもしれない
+  const known = [copy, base, pending.started ? mine : null];
+  return !known.some((opened) => opened?.product.documents.some(({ id }) => id === documentId));
+}
+
+/** 1 度も送らないまま消した書類を、並びからなくす。残しても、ファイルがないので戻せない */
+function withoutUnsent(shown: Shown, product: Product): Product {
+  const unsent = new Set(shown.pending?.files.map(({ id }) => id));
+  return {
+    ...product,
+    documents: product.documents.filter(
+      ({ id, deletedAt, files }) =>
+        deletedAt === undefined ||
+        !files.some((file) => unsent.has(file.id)) ||
+        !isUnsentDocument(shown, id),
+    ),
+  };
 }
 
 export const withoutPending = (shown: Shown): Shown => ({
@@ -286,7 +315,11 @@ export async function unstart(
     before && before.deletedAt === undefined && deletedAt !== undefined
       ? withDeletion(before, deletedAt)
       : latest.product;
-  return waiting(vault, shown, base, mine.version, product, { review: pending.review || review });
+  const isReviewed = pending.review || review;
+  const stopped = { ...shown, pending: { ...pending, started: null } };
+  const left =
+    editable(latest) && !isReviewed ? withoutUnsent(stopped, product as Product) : product;
+  return waiting(vault, shown, base, mine.version, left, { review: isReviewed });
 }
 
 /** 送ったものが書けた。「次」があれば、書けた版を元にして、送信待ちに進める */

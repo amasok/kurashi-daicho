@@ -7,6 +7,7 @@ import {
   filesInUse,
   MAX_FILES,
   MAX_TEXT_LENGTH,
+  pictureOf,
   type Product,
   type ProductFile,
   removeDocument,
@@ -24,7 +25,7 @@ import {
   unseal,
 } from './files.ts';
 import { heldMark } from './held.ts';
-import { enqueue, refuse, saveProblem } from './outbox.ts';
+import { enqueue, isUnsentDocument, refuse, saveProblem } from './outbox.ts';
 import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
 import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
 import type { WriteProblem } from './state.ts';
@@ -43,6 +44,9 @@ export interface NewDocument {
 export type OpenedFile =
   | { readonly status: 'opened'; readonly bytes: Bytes }
   | { readonly status: 'failed'; readonly problem: WriteProblem };
+
+/** 戻したことをまだ送っていないので、サーバーが渡さない */
+class NotSentYet extends Error {}
 
 /** 開けなかったファイルを、次に取りに行くまでの間隔。続くほど長くする */
 const REST_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
@@ -90,7 +94,7 @@ export function createDocuments(host: {
       const product = decide(latest, shown);
       if (typeof product === 'string') return product;
       const queued = await enqueue(vault, shown, product, added.map(toUnsent));
-      return saveProblem(queued, product) ?? { put: [queued] };
+      return saveProblem(queued, product, latest) ?? { put: [queued] };
     });
 
   /** 送りかけのファイルを、サーバーからも消す。伝わらなくても、1 日で消える */
@@ -107,11 +111,16 @@ export function createDocuments(host: {
     if (name === '' || name.length > MAX_TEXT_LENGTH || !name.isWellFormed()) return 'invalid';
     if (pages.length === 0 || !pages.every(isViewable)) return 'invalid';
     if (thumbnail && !isThumbnail(thumbnail)) return 'invalid';
-    if (filesInUse(product).length + pages.length > MAX_FILES) return 'too-many-files';
+    // 製品の写真は、前の写真と入れ替わる
+    const replaced =
+      thumbnail && documentsInUse(product).find(({ id }) => id === pictureOf(product)?.documentId);
+    const left = filesInUse(product).length - (replaced?.files.length ?? 0);
+    if (left + pages.length > MAX_FILES) return 'too-many-files';
     const { shelf, files } = place;
     const total = pages.reduce((bytes, page) => bytes + encryptedBytes(page.length), 0);
     if (shelf.kept() && !(await store.makeRoom(total).catch(() => true))) return 'not-kept';
     const sealed: ProductFile[] = [];
+    let cancelled: readonly string[] = [];
     let problem: WriteProblem | null = 'not-kept';
     try {
       for (const page of pages) {
@@ -124,9 +133,20 @@ export function createDocuments(host: {
       // 断片をすべて置けてから、記録と一緒に送信待ちにする
       problem = await changeProduct(
         productId,
-        (latest) => addDocument(latest, added, now(), drawn),
+        (latest, shown) => {
+          cancelled = [];
+          const before = drawn === undefined ? undefined : pictureOf(latest)?.documentId;
+          const found = documentsInUse(latest).find(({ id }) => id === before);
+          // 1 度も送っていない前の写真を「消したもの」に残すと、ファイルがなく、戻しても開けない
+          if (!found || !isUnsentDocument(shown, found.id)) {
+            return addDocument(latest, added, now(), drawn);
+          }
+          cancelled = found.files.map(({ id }) => id);
+          return addDocument(dropDocument(latest, found.id, now()), added, now(), drawn);
+        },
         sealed,
       );
+      if (!problem) forget(cancelled);
       return problem;
     } finally {
       if (problem) await files.drop(sealed.map(({ id }) => id));
@@ -139,21 +159,34 @@ export function createDocuments(host: {
     const place = host.shelfOf(productId);
     if (!place) return fail('trouble');
     const { files, shelf } = place;
-    const isUnsent = () =>
-      shelf
-        .products()
-        .get(productId)
-        ?.pending?.files.some(({ id }) => id === file.id) ?? false;
+    const pendingOf = () => shelf.products().get(productId)?.pending;
+    const isUnsent = () => pendingOf()?.files.some(({ id }) => id === file.id) ?? false;
+    const isInProduct = () =>
+      productOf(productId)?.documents.some(({ files: all }) =>
+        all.some(({ id }) => id === file.id),
+      ) ?? false;
+    const wasInProduct = isInProduct();
+    const get = async (index: number): Promise<Bytes> => {
+      try {
+        return await api.chunk(file.id, index, encryptedChunkBytes(file.size, index));
+      } catch (error) {
+        // 戻したことをまだ送っていないと、サーバーは「ない」と答える
+        const isMissing = error instanceof LibraryError && error.code === 'file-missing';
+        throw isMissing && pendingOf() ? new NotSentYet() : error;
+      }
+    };
     for (const useHeld of [true, false]) {
       const chunks: Bytes[] = [];
       let held = 0;
       for (let index = 0; index < chunkCount(file.size); index += 1) {
-        const found = useHeld ? await files.chunk(file.id, index) : null;
+        // 端末を読めなくても、サーバーから取れば開ける
+        const found = useHeld ? await files.chunk(file.id, index).catch(() => null) : null;
         if (found) held += 1;
-        const chunk =
-          found ?? (await api.chunk(file.id, index, encryptedChunkBytes(file.size, index)));
+        const chunk = found ?? (await get(index));
         // 待つ間に閉じたら、端末に何も残さない
         if (host.shelfOf(productId)?.shelf !== shelf) return fail('trouble');
+        // 待つ間に、書類が完全に消えた
+        if (wasInProduct && !isInProduct()) return fail('changed');
         if (!found) await files.keep(file.id, index, chunk, { unsent: false });
         chunks.push(chunk);
       }
@@ -179,17 +212,11 @@ export function createDocuments(host: {
     /** 消した印を付ける。まだ 1 度も送っていない書類は、送るのをやめて、すぐに消す */
     remove: async (productId: string, documentId: string): Promise<WriteProblem | null> => {
       let cancelled: readonly string[] = [];
-      const problem = await changeProduct(productId, (product, { pending, contents }) => {
+      const problem = await changeProduct(productId, (product, shown) => {
         cancelled = [];
         const found = documentsInUse(product).find(({ id }) => id === documentId);
         if (!found) return 'changed';
-        const isKnown = [contents.copy, contents.base].some((opened) =>
-          opened?.product.documents.some(({ id }) => id === documentId),
-        );
-        // 送り始めていれば、もう書けているかもしれない
-        if (!pending || pending.started || isKnown) {
-          return removeDocument(product, documentId, now());
-        }
+        if (!isUnsentDocument(shown, documentId)) return removeDocument(product, documentId, now());
         cancelled = found.files.map(({ id }) => id);
         return dropDocument(product, documentId, now());
       });
@@ -233,7 +260,10 @@ export function createDocuments(host: {
       });
     },
 
-    /** 送れない書類を外して、製品だけを送る。本人が決めたときだけ使う */
+    /**
+     * 送れない書類を外して、製品だけを送る。本人が決めたときだけ使う。
+     * 端末から消えたのが理由なら、残っている写真は外さない
+     */
     sendWithout: async (productId: string, seen: string): Promise<WriteProblem | null> => {
       let removed: readonly string[] = [];
       const problem = await host.change(productId, async (shown, _shelved, { vault }) => {
@@ -241,10 +271,20 @@ export function createDocuments(host: {
         const { pending } = shown;
         if (heldMark(shown) !== seen || !pending || pending.started) return 'changed';
         if (!product) return 'locked';
-        removed = pending.files.map(({ id }) => id);
+        const files = host.shelfOf(productId)?.files;
+        const lost: string[] = [];
+        for (const file of pending.files) {
+          try {
+            const isLost = pending.refused !== 'file-lost' || !(await files?.holds(file));
+            if (isLost) lost.push(file.id);
+          } catch {
+            return 'trouble';
+          }
+        }
+        removed = lost;
         const without = replaceFiles(product, new Map(removed.map((id) => [id, null])));
         const queued = await enqueue(vault, refuse(shown, null), { ...without, editedAt: now() });
-        return saveProblem(queued, without) ?? { put: [queued] };
+        return saveProblem(queued, without, product) ?? { put: [queued] };
       });
       if (!problem) forget(removed);
       return problem;
@@ -264,12 +304,15 @@ export function createDocuments(host: {
       const running = opening.get(file.id);
       if (running) return running;
       const next = fetchFile(productId, file)
-        .catch((error: unknown): OpenedFile => ({ status: 'failed', problem: host.failed(error) }))
+        .catch((error: unknown): OpenedFile => ({
+          status: 'failed',
+          problem: error instanceof NotSentYet ? 'unsent' : host.failed(error),
+        }))
         .then((opened) => {
           opening.delete(file.id);
           if (opened.status === 'opened') resting.delete(file.id);
-          // 電波がないだけなら、サーバーには届いていない
-          else if (opened.problem !== 'unreachable') {
+          // 電波がないだけなら、サーバーには届いていない。送るのを待つだけなら、送れば開ける
+          else if (opened.problem !== 'unreachable' && opened.problem !== 'unsent') {
             const count = rest?.count ?? 0;
             const delay = REST_DELAYS[Math.min(count, REST_DELAYS.length - 1)] ?? 0;
             resting.set(file.id, {

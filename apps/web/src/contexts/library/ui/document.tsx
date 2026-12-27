@@ -168,7 +168,12 @@ function Page({
   const [broken, setBroken] = useState(false);
   const readable = file.type === 'jpeg';
   return (
-    <div className="stage" data-large={large}>
+    // 拡大したら、キーボードでも中を動かせるようにする
+    <div
+      className="stage"
+      data-large={large}
+      {...(large && { role: 'region', 'aria-label': '拡大した写真', tabIndex: 0 })}
+    >
       {!readable ? (
         <p className="note">この書類は、アプリを新しくすると開けます。</p>
       ) : broken ? (

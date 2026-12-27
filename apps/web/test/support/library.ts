@@ -207,8 +207,10 @@ export class FakeLibraryServer {
       chunk: (fileId, index, bytes) =>
         this.#call('chunk', () => {
           this.gotChunks.push(`${fileId} ${String(index)}`);
-          const chunk = this.#file(fileId).chunks.get(index);
-          if (!chunk) throw new LibraryError('file-missing');
+          const { chunks, product } = this.#file(fileId);
+          const chunk = chunks.get(index);
+          // 製品に付いていないものは、渡さない
+          if (!chunk || product === null) throw new LibraryError('file-missing');
           if (chunk.length !== bytes) throw new LibraryError('trouble');
           return chunk;
         }),

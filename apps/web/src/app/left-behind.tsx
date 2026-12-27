@@ -124,8 +124,9 @@ export function LeftBehindScreen({
           <ExportUnsent
             key={accountId}
             make={() => make(accountId)}
-            onSaved={({ missing }) => {
-              if (missing === 0) setSaved((known) => [...known, accountId]);
+            sendable={reason === 'others'}
+            onSaved={({ missing, photos }) => {
+              if (missing === 0 && photos === 0) setSaved((known) => [...known, accountId]);
             }}
           />
         ))

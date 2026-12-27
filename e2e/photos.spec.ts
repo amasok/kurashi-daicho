@@ -418,3 +418,79 @@ test('10 枚続けて足しても、広げた画像とキャンバスを残さ�
   expect((await heldImages(page)).urls).toBe(0);
   await sent(page);
 });
+
+test('なぞらなくても、キーボードだけで隠せる。作り直している間は戻れない', async ({ page }) => {
+  await signUp(page, 'e2e-118@example.com');
+  await add(page, { 製品の名前: '炊飯器' });
+  await openNewDocument(page);
+  await pick(page, await draw(page, { width: 1000, height: 1000 }));
+  await pressReady(page, '1 ページ目：説明書 を切り抜く、隠す');
+  await expect(page.getByRole('img', { name: '編集している写真' })).toBeVisible();
+  await button(page, '四角を足す').press('Enter');
+  const cover = button(page, '隠す四角 1');
+  await expect(cover).toBeFocused();
+  // 真ん中 (0.4〜0.6) から、左へ 0.2、右下を下へ 0.2
+  for (let count = 0; count < 10; count += 1) await page.keyboard.press('ArrowLeft');
+  for (let count = 0; count < 10; count += 1) await page.keyboard.press('Shift+ArrowDown');
+  await expect(cover).toBeFocused();
+  await fits(page);
+
+  // 作り直しを、途中で止めておく
+  await page.evaluate(() => {
+    const toBlob = Reflect.get(HTMLCanvasElement.prototype, 'toBlob') as (
+      ...args: unknown[]
+    ) => void;
+    const waiting: (() => void)[] = [];
+    HTMLCanvasElement.prototype.toBlob = function (...args: unknown[]) {
+      waiting.push(() => {
+        toBlob.apply(this, args);
+      });
+    };
+    Object.assign(window, {
+      finishPhotos: () => {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        for (const work of waiting) work();
+      },
+    });
+  });
+  await button(page, 'この写真を使う').press('Enter');
+  await expect(button(page, '写真を作っています')).toHaveAttribute('aria-disabled', 'true');
+  await button(page, '戻る').press('Enter');
+  await button(page, '1 つ戻す').press('Enter');
+  await expect(title(page, '切り抜く、隠す')).toBeVisible();
+  await expect(cover).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { finishPhotos: () => void }).finishPhotos();
+  });
+  await expect(title(page, '撮った書類')).toBeVisible();
+  const { colors } = await colorsAt(page, '1 ページ目：説明書', [
+    [0.3, 0.5],
+    [0.3, 0.75],
+    [0.5, 0.5],
+    [0.3, 0.9],
+  ]);
+  near(colors[0], [0, 0, 0]);
+  near(colors[1], [0, 0, 0]);
+  near(colors[2], [255, 255, 255]);
+  near(colors[3], [255, 255, 255]);
+});
+
+test('まとめて選んだうちの 1 枚が開けなくても、残りを足す', async ({ page }) => {
+  await signUp(page, 'e2e-119@example.com');
+  await add(page, { 製品の名前: '炊飯器' });
+  await openNewDocument(page);
+  const photo = await draw(page, { width: 3000, height: 2000 });
+  await pick(page, [photo, Buffer.from('<!doctype html>'), photo]);
+  await expect(page.getByRole('alert').getByText('1 枚は足せませんでした。')).toBeVisible();
+  await expect(page.locator('.photos img')).toHaveCount(2);
+  // 並べるのは小さい写真。保存するのは大きいまま
+  const small = await colorsAt(page, '1 ページ目：説明書', []);
+  expect(Math.max(small.width, small.height)).toBe(640);
+  await save(page, 2);
+  await openDocument(page, '説明書');
+  const { width } = await colorsAt(page, '説明書 1 ページ目', []);
+  expect(width).toBe(2560);
+  await button(page, '拡大').click();
+  await page.getByRole('region', { name: '拡大した写真' }).focus();
+  await expect(page.getByRole('region', { name: '拡大した写真' })).toBeFocused();
+});

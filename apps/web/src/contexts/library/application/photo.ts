@@ -115,6 +115,23 @@ export function moveCorner(area: Area, corner: Corner, { x, y }: Point): Area {
   };
 }
 
+/** 隠す所を足すときの、真ん中の四角 */
+export const CENTER: Area = { left: 0.4, top: 0.4, right: 0.6, bottom: 0.6 };
+
+/** 四角を、大きさを変えずに動かす。写真の端で止める */
+export function moveArea(area: Area, { x, y }: Point): Area {
+  const [dx, dy] = [
+    Math.min(1 - area.right, Math.max(-area.left, x)),
+    Math.min(1 - area.bottom, Math.max(-area.top, y)),
+  ];
+  return {
+    left: area.left + dx,
+    right: area.right + dx,
+    top: area.top + dy,
+    bottom: area.bottom + dy,
+  };
+}
+
 /** 画素で測った四角 */
 export interface PixelArea {
   readonly x: number;

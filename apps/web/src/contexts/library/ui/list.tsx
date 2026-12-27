@@ -79,7 +79,7 @@ export function ListPane({
           state={state}
           online={online}
           onRetry={() => {
-            void library.sync();
+            void library.sync({ resend: true });
           }}
         />
         <div className={empty ? 'empty' : undefined}>

@@ -69,6 +69,8 @@ export interface LostDocument {
 export interface SenderPorts {
   readonly api: Pick<LibraryApi, 'put' | 'registerFile' | 'arrivedChunks' | 'putChunk'>;
   readonly files: FileShelf;
+  /** 前に写真を送れなかったので、間を空けている。写真を待つ製品は送らない */
+  readonly holdsFiles: boolean;
   readonly progress: (progress: Progress | null) => void;
   readonly lost: (documents: readonly LostDocument[]) => void;
   readonly now: () => number;
@@ -82,6 +84,10 @@ export interface Sent {
   readonly wrote: boolean;
   /** 送れなかった理由。待てば送れるかもしれないものだけ */
   readonly problem: LibraryErrorCode | null;
+  /** 写真を送れなかった理由。失敗も R2 の回数に数えるので、続けて試さない */
+  readonly filesProblem: LibraryErrorCode | null;
+  /** 写真を待っていて、送らなかった製品がある */
+  readonly skipped: boolean;
 }
 
 /** 送れるものを、製品ごとに 1 つずつ送る。1 つが止まっても次へ進む */
@@ -90,38 +96,48 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
   let problem: LibraryErrorCode | null = null;
   /** 1 日の上限に達した。消すことだけは、まだできる */
   let limited = false;
-  /** ファイルを送れない理由がある。失敗も R2 の回数に数えるので、続けて試さない */
-  let filesStopped = false;
+  let filesProblem: LibraryErrorCode | null = null;
+  let skipped = false;
   if (!shelf.position()) {
     // はじめて開いてから、まだ 1 度も受け取れていない
     try {
       await ports.receive();
     } catch (error) {
-      return { ...result, problem: codeOf(error) };
+      return { ...result, problem: codeOf(error), filesProblem, skipped };
     }
   }
   const waiting = [...shelf.products().values()].filter(isPending).map(({ id }) => id);
   for (const id of waiting) {
     const shown = shelf.products().get(id);
     if (limited && !isRemoval(shown)) continue;
-    if (filesStopped && (shown?.pending?.files.length ?? 0) > 0) continue;
+    if ((ports.holdsFiles || filesProblem) && hasFiles(shown)) {
+      skipped = true;
+      continue;
+    }
     try {
       await sendProduct(shelf, id, ports, result);
     } catch (error) {
       const code = codeOf(error);
-      filesStopped ||= error instanceof UploadStopped;
-      limited ||= code === 'daily-limit';
       const stops = STOPS.includes(code);
-      problem = limited && !stops ? 'daily-limit' : code;
+      const isUpload =
+        error instanceof UploadStopped ||
+        (code === 'trouble' && hasFiles(shelf.products().get(id)));
+      if (isUpload) filesProblem = code;
+      else {
+        limited ||= code === 'daily-limit';
+        problem = limited && !stops ? 'daily-limit' : code;
+      }
       if (stops) break;
     }
     if (!ports.current()) break;
   }
-  return { ...result, problem };
+  return { ...result, problem, filesProblem, skipped };
 }
 
 /** 製品ではなく、ファイルを送れなかった */
 class UploadStopped extends LibraryError {}
+
+const hasFiles = (shown: Shown | undefined): boolean => (shown?.pending?.files.length ?? 0) > 0;
 
 const isRemoval = (shown: Shown | undefined): boolean =>
   shown !== undefined && latestOf(shown)?.product.deletedAt !== undefined;
@@ -243,10 +259,12 @@ async function sendFiles(
           await refuseFiles(shelf, id, file, code as RefusedCode);
           return false;
         }
-        throw new UploadStopped(code);
+        throw error;
       }
     }
     return true;
+  } catch (error) {
+    throw new UploadStopped(codeOf(error));
   } finally {
     progress(null);
   }

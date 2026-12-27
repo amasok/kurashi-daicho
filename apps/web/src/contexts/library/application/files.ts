@@ -10,7 +10,13 @@ import {
 import type { FileType, ProductFile } from '@torisetsu/domain/library';
 import { decodeBase64Url, encodeBase64Url } from './base64-url.ts';
 import { isTooManyPixels, readImageHeader } from './image-header.ts';
-import type { FileChange, LibraryStore, UnsentFile, VaultPlace } from './ports.ts';
+import {
+  type FileChange,
+  LibraryError,
+  type LibraryStore,
+  type UnsentFile,
+  type VaultPlace,
+} from './ports.ts';
 
 /** 断片 1 つごとに増える大きさ。形式の版 (1) + IV (12) + 認証タグ (16) */
 const SEAL_LENGTH = 29;
@@ -88,7 +94,11 @@ export function createFileShelf(
     }
     const at = now();
     const file = { id, now: at, openedAt: unsent ? null : at };
-    return store.keepChunk(place, file, index, chunk).catch(() => false);
+    const isKept = await store.keepChunk(place, file, index, chunk).catch(() => false);
+    if (isKept || unsent) return isKept;
+    // 開いたものの控えは、端末に置けなくても、画面を閉じるまで取り直さない
+    memory.keep(id, index, chunk, { unsent });
+    return true;
   }
 
   /** 開いた日時を新しくする */
@@ -101,9 +111,19 @@ export function createFileShelf(
     await store.dropFiles(place, ids).catch(() => undefined);
   }
 
-  // 覚えない端末でも、前に覚えていたときの送信待ちのファイルが残っていることがある
-  const chunk = async (id: string, index: number): Promise<Bytes | null> =>
-    memory.chunk(id, index) ?? (await store.chunk(place, id, index).catch(() => null));
+  /**
+   * この端末にある断片。なければ null。読めなかっただけのときは、なくなったことにせず、投げる。
+   * 覚えない端末でも、前に覚えていたときの送信待ちのファイルが残っていることがある
+   */
+  async function chunk(id: string, index: number): Promise<Bytes | null> {
+    const held = memory.chunk(id, index);
+    if (held) return held;
+    try {
+      return await store.chunk(place, id, index);
+    } catch {
+      throw new LibraryError('trouble');
+    }
+  }
 
   return {
     keep,
@@ -132,7 +152,15 @@ export function createFileShelf(
       return { id, key: encodeBase64Url(key), type, size, pages };
     },
 
-    /** この端末にある断片だけで開く。足りないか、開けなければ null */
+    /** 断片が、この端末にそろっている */
+    async holds(file: UnsentFile): Promise<boolean> {
+      for (let index = 0; index < chunksOf(file); index += 1) {
+        if (!(await chunk(file.id, index))) return false;
+      }
+      return true;
+    },
+
+    /** この端末にある断片だけで開く。足りないか、開けなければ null。端末を読めなければ投げる */
     async open(file: ProductFile): Promise<Bytes | null> {
       const chunks: Bytes[] = [];
       for (let index = 0; index < chunkCount(file.size); index += 1) {

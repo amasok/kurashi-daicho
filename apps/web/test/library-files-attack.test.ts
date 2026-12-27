@@ -82,7 +82,7 @@ describe('端末の読み失敗', () => {
   });
 
   // 不具合: FileShelf.chunk が読み失敗を「ない」にするので、renewFiles が書類を外し、控えも消す
-  it.fails('作り直すときに端末を 1 度読めなかっただけで、書類を外さない', async () => {
+  it('作り直すときに端末を 1 度読めなかっただけで、書類を外さない', async () => {
     const library = await lostOnServer();
     const read = device.store.chunk.bind(device.store);
     let failures = 1;
@@ -103,8 +103,7 @@ describe('枚数の上限', () => {
     thumbnail: jpeg(96, 96),
   };
 
-  // 不具合: 替える前の写真も数えるので、40 枚ちょうどで写真を撮り直せない
-  it.fails('40 枚あっても、製品の写真は撮り直せる', async () => {
+  it('40 枚あっても、製品の写真は撮り直せる', async () => {
     const library = await opened();
     await add(library, { pages: Array.from({ length: MAX_FILES - 1 }, () => jpeg()) });
     await add(library, photo);

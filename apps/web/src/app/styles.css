@@ -1371,7 +1371,15 @@ footer.version {
 
 .cover-box {
   position: absolute;
+  padding: 0;
   background: #000000;
+  border: 0;
+}
+
+/* 写真の端にあっても、枠が切れないように、内側に出す */
+.cover-box:focus-visible {
+  outline: 3px solid var(--marker);
+  outline-offset: -3px;
 }
 
 /* 切り抜く外側を、暗くして見せる */

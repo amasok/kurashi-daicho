@@ -9,6 +9,7 @@ import {
   type Area,
   areaOf,
   layOut,
+  moveArea,
   moveCorner,
   nextTurn,
   toPhoto,
@@ -170,4 +171,17 @@ it('大きさを、短く書く', () => {
 it('書類が場所を取っていれば、書類を減らすように伝える', () => {
   const documents = Array.from({ length: 20 }, () => ({ name: 'あ'.repeat(50) }));
   expect(shorteningText({ note: 'メモ', warranties: [], documents })).toContain('書類');
+});
+
+describe('隠す四角を矢印キーで動かす', () => {
+  it('大きさを変えずに動き、写真の端で止まる', () => {
+    const area = { left: 0.5, top: 0.25, right: 0.75, bottom: 0.5 };
+    expect(moveArea(area, { x: -0.25, y: 0.25 })).toEqual({
+      left: 0.25,
+      top: 0.5,
+      right: 0.5,
+      bottom: 0.75,
+    });
+    expect(moveArea(area, { x: 1, y: -1 })).toEqual({ left: 0.75, top: 0, right: 1, bottom: 0.25 });
+  });
 });

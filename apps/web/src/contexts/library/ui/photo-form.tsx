@@ -25,13 +25,18 @@ import { PhotoEditor } from './photo-editor.tsx';
 import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
 
+/** 並べて見せるだけの写真の、長い辺の画素。大きいまま何枚も広げると、メモリが足りなくなる */
+const PREVIEW_SIDE = 640;
+
 /** 選んだ写真。元の写真は、この画面を閉じるまでだけ使う */
 interface Page {
   readonly id: string;
   readonly source: Blob;
   readonly edit: PhotoEdit;
-  /** 保存する JPEG。元の写真の情報も、隠した画素も入っていない。まだ作っていなければ null */
-  readonly jpeg: Bytes | null;
+  /** 保存する JPEG。元の写真の情報も、隠した画素も入っていない */
+  readonly jpeg: Bytes;
+  /** 並べて見せる、小さな JPEG */
+  readonly preview: Bytes;
 }
 
 type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
@@ -44,9 +49,11 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
 export function PhotoForm(props: Props) {
   const { state, navigation, entry } = props;
   // 撮っている間に、ほかの端末で消されても、撮ったものは残す
-  const [ready, setReady] = useState(false);
-  if (!ready && entry && !isDeleted(entry) && entry.locked === null) setReady(true);
-  if (!ready || !entry) {
+  const [last, setLast] = useState<ProductEntry | null>(null);
+  const isReady = last !== null || (entry && !isDeleted(entry) && entry.locked === null);
+  if (isReady && entry && entry !== last) setLast(entry);
+  const shown = isReady ? (entry ?? last) : null;
+  if (!shown) {
     return (
       <Missing
         state={state}
@@ -58,7 +65,7 @@ export function PhotoForm(props: Props) {
       />
     );
   }
-  return <Form {...props} entry={entry} />;
+  return <Form {...props} entry={shown} />;
 }
 
 function Form({
@@ -76,7 +83,11 @@ function Form({
   const [pages, setPages] = useState<readonly Page[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const [photoProblem, setPhotoProblem] = useState<PhotoProblem | null>(null);
+  const [failed, setFailed] = useState<{
+    readonly problem: PhotoProblem;
+    /** まとめて選んだうちの、開けなかった数。1 枚だけ選んだときは null */
+    readonly count: number | null;
+  } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [busy, problem, run] = useAction();
   const shown = useShown();
@@ -87,33 +98,38 @@ function Form({
   const leave = () => {
     navigation.goBack(productPath(id));
   };
-  /** 1 枚ずつ作り直す。開けないものがあれば、そこまでの分は残す */
+  const make = async (id: string, source: Blob, edit: PhotoEdit): Promise<Page> => {
+    const jpeg = await library.photos.render(source, edit, LONG_SIDE);
+    const preview = await library.photos.render(new Blob([jpeg]), UNEDITED, PREVIEW_SIDE);
+    return { id, source, edit, jpeg, preview };
+  };
+  /** 1 枚ずつ作り直す。開けないものは飛ばして、残りを足す */
   const read = async (sources: readonly Blob[]) => {
     if (reading || busy) return;
     setReading(true);
-    setPhotoProblem(null);
-    try {
-      for (const source of picture ? sources.slice(0, 1) : sources) {
-        const jpeg = await library.photos.render(source, UNEDITED, LONG_SIDE);
+    setFailed(null);
+    const chosen = picture ? sources.slice(0, 1) : sources;
+    const problems: PhotoProblem[] = [];
+    for (const source of chosen) {
+      try {
+        const page = await make(crypto.randomUUID(), source, UNEDITED);
         if (!shown()) return;
-        const page = { id: crypto.randomUUID(), source, edit: UNEDITED, jpeg };
         setPages((before) => (picture ? [page] : [...before, page]));
+      } catch (error) {
+        problems.push(error instanceof PhotoError ? error.problem : 'broken');
       }
-    } catch (error) {
-      setPhotoProblem(error instanceof PhotoError ? error.problem : 'broken');
-    } finally {
-      setReading(false);
     }
+    const [first] = problems;
+    if (first) setFailed({ problem: first, count: chosen.length > 1 ? problems.length : null });
+    setReading(false);
   };
   const apply = async (page: Page, edit: PhotoEdit): Promise<void> => {
-    const jpeg = await library.photos.render(page.source, edit, LONG_SIDE);
-    setPages((before) =>
-      before.map((other) => (other.id === page.id ? { ...page, edit, jpeg } : other)),
-    );
-    setEditing(null);
+    const made = await make(page.id, page.source, edit);
+    setPages((before) => before.map((other) => (other.id === page.id ? made : other)));
+    setEditing((current) => (current === page.id ? null : current));
   };
   const save = async (): Promise<WriteProblem | null> => {
-    const jpegs = pages.flatMap(({ jpeg }) => jpeg ?? []);
+    const jpegs = pages.map(({ jpeg }) => jpeg);
     const [first] = jpegs;
     if (!first) return 'invalid';
     const found = await library.addDocument(
@@ -207,7 +223,7 @@ function Form({
               return (
                 <li key={page.id}>
                   <figure>
-                    {page.jpeg && <Jpeg bytes={page.jpeg} alt={label} />}
+                    <Jpeg bytes={page.preview} alt={label} />
                     <figcaption>{label}</figcaption>
                   </figure>
                   <button
@@ -247,7 +263,12 @@ function Form({
         </div>
         <div role="status">{reading && <p className="aside">写真を読み込んでいます。</p>}</div>
         <div role="alert">
-          {photoProblem && <p className="problem">{PHOTO_PROBLEMS[photoProblem]}</p>}
+          {failed && (
+            <p className="problem">
+              {failed.count !== null && `${String(failed.count)} 枚は足せませんでした。`}
+              {PHOTO_PROBLEMS[failed.problem]}
+            </p>
+          )}
         </div>
         {taken ? (
           <>

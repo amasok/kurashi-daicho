@@ -90,10 +90,20 @@ export function WaitingNote({
       )}
       {step === 'refused' && FILE_REASONS.includes(waiting.reason) && (
         <Confirm
-          label="写真なしで送る"
-          name={`${productTitle(product)} を写真なしで送る`}
-          question="まだ送っていない写真を捨てて、ほかの変更だけを送りますか。写真は元に戻せません。"
-          answer="捨てて送る"
+          {...(waiting.reason === 'file-lost'
+            ? {
+                label: '消えた写真を外して送る',
+                name: `${productTitle(product)} の消えた写真を外して送る`,
+                question: 'この端末に残っていない写真だけを外して、残りを送りますか。',
+                answer: '外して送る',
+              }
+            : {
+                label: '写真なしで送る',
+                name: `${productTitle(product)} を写真なしで送る`,
+                question:
+                  'まだ送っていない写真を捨てて、ほかの変更だけを送りますか。写真は元に戻せません。',
+                answer: '捨てて送る',
+              })}
           disabled={busy}
           problemText={problemText}
           action={() => act(library.sendWithoutFiles(id, seen))}
@@ -184,7 +194,7 @@ export function UnsentScreen({
                 ? 'まだこの端末にしかありません。長く使わないと、ブラウザが消すことがあります。ホーム画面に追加しておくと、消されにくくなります。'
                 : 'この端末には残していません。送り終わる前に画面を閉じると、消えます。'}
             </p>
-            <ExportUnsent make={library.exportOpened} />
+            <ExportUnsent make={library.exportOpened} sendable={delivery !== 'never'} />
             {delivery === 'never' && (
               <Confirm
                 label="すべて捨てる"

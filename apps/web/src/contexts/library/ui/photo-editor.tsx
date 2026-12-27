@@ -1,9 +1,18 @@
 import type { Bytes } from '@torisetsu/crypto';
-import { type CSSProperties, type PointerEvent, useEffect, useState } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import {
   type Area,
   areaOf,
+  CENTER,
   type Corner,
+  moveArea,
   moveCorner,
   nextTurn,
   type PhotoEdit,
@@ -23,7 +32,7 @@ import { BackBar, Heading } from './parts.tsx';
 const PREVIEW_SIDE = 1280;
 /** なぞった所の周りに足す、指の太さの半分 (画面の px) */
 const FINGER = 10;
-/** 矢印キーで角を動かす幅 */
+/** 矢印キーで角や四角を動かす幅 */
 const KEY_STEP = 0.02;
 const CORNERS: Record<Corner, string> = {
   'top-left': '左上',
@@ -66,8 +75,11 @@ export function PhotoEditor({
   const [steps, setSteps] = useState<readonly [PhotoEdit, ...PhotoEdit[]]>([start]);
   const [mode, setMode] = useState<'crop' | 'cover'>('cover');
   const [drag, setDrag] = useState<Drag | null>(null);
+  /** ボタンで足したばかりの四角。続けて矢印キーで動かせるように、フォーカスを移す */
+  const [added, setAdded] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<PhotoProblem | null>(null);
+  const helpId = useId();
   const edit = steps.at(-1) ?? start;
   const { turns } = edit;
   const [preview, previewProblem] = usePreview(photos, source, turns);
@@ -75,6 +87,9 @@ export function PhotoEditor({
   const problem = failed ?? previewProblem;
 
   const push = (part: Partial<PhotoEdit>) => {
+    // 作り直している間に変えても、できあがりに入らない
+    if (saving) return;
+    setAdded(null);
     setSteps([...steps, { ...edit, ...part }] as unknown as typeof steps);
   };
   /** 見えている四角を、元の写真の四角にして残す */
@@ -120,6 +135,23 @@ export function PhotoEditor({
     }
     setDrag(null);
   };
+  const addCover = () => {
+    push({ covers: [...edit.covers, toSource(CENTER)] });
+    setAdded(edit.covers.length);
+  };
+  /** 矢印キーで動かす。Shift を押しながらなら、大きさを変える */
+  const moveCover = (event: KeyboardEvent, index: number) => {
+    const step = ARROWS[event.key];
+    const cover = edit.covers[index];
+    if (!step || !cover) return;
+    event.preventDefault();
+    const area = toScreen(cover, turns);
+    const [x, y] = step;
+    const moved = event.shiftKey
+      ? moveCorner(area, 'bottom-right', { x: area.right + x, y: area.bottom + y })
+      : moveArea(area, { x, y });
+    push({ covers: edit.covers.map((other, at) => (at === index ? toSource(moved) : other)) });
+  };
   const cancel = () => {
     setDrag(null);
   };
@@ -136,13 +168,15 @@ export function PhotoEditor({
   };
 
   const shownCrop = drag?.kind === 'crop' ? drag.area : crop;
-  const covers = [
-    ...edit.covers.map((cover) => toScreen(cover, turns)),
-    ...(drag?.kind === 'cover' ? [areaOf(drag.points, drag.margin)] : []),
-  ];
   return (
     <>
-      <BackBar title={<Heading>切り抜く、隠す</Heading>} onBack={onBack} />
+      <BackBar
+        title={<Heading>切り抜く、隠す</Heading>}
+        onBack={() => {
+          // 作り直している写真が、戻った後で替わらないように、終わるまで待つ
+          if (!saving) onBack();
+        }}
+      />
       <main className="photo-form photo-editor">
         <div className="stage">
           {preview ? (
@@ -155,9 +189,23 @@ export function PhotoEditor({
             >
               <Jpeg bytes={preview} alt="編集している写真" />
               <div className="covers">
-                {covers.map((cover, index) => (
-                  <span key={index} className="cover-box" style={boxOf(cover)} />
+                {edit.covers.map((cover, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    className="cover-box"
+                    aria-label={`隠す四角 ${String(index + 1)}`}
+                    aria-describedby={helpId}
+                    autoFocus={index === added}
+                    style={boxOf(toScreen(cover, turns))}
+                    onKeyDown={(event) => {
+                      moveCover(event, index);
+                    }}
+                  />
                 ))}
+                {drag?.kind === 'cover' && (
+                  <span className="cover-box" style={boxOf(areaOf(drag.points, drag.margin))} />
+                )}
                 <span className="crop" style={boxOf(shownCrop)} />
               </div>
               {(Object.keys(CORNERS) as Corner[]).map((corner) => (
@@ -204,8 +252,9 @@ export function PhotoEditor({
             <button
               type="button"
               className="button"
+              aria-disabled={saving}
               onClick={() => {
-                if (!saving) push({ turns: nextTurn(turns) });
+                push({ turns: nextTurn(turns) });
               }}
             >
               回す
@@ -213,10 +262,10 @@ export function PhotoEditor({
             <button
               type="button"
               className="button"
-              aria-disabled={steps.length === 1}
+              aria-disabled={saving || steps.length === 1}
               onClick={() => {
                 const [first, ...rest] = steps;
-                if (rest.length > 0) setSteps([first, ...rest.slice(0, -1)]);
+                if (!saving && rest.length > 0) setSteps([first, ...rest.slice(0, -1)]);
               }}
             >
               1 つ戻す
@@ -227,6 +276,23 @@ export function PhotoEditor({
               ? '残したい所に合わせて、赤い角を動かしてください。'
               : '隠したい所を、指でなぞってください。'}
           </p>
+          {mode === 'cover' && (
+            <>
+              <button
+                type="button"
+                className="button"
+                aria-disabled={saving || !preview}
+                onClick={() => {
+                  if (preview) addCover();
+                }}
+              >
+                四角を足す
+              </button>
+              <p id={helpId} className="aside">
+                足した四角は、矢印キーで動かせます。Shift を押しながらだと、大きさが変わります。
+              </p>
+            </>
+          )}
           <div className="stack push-down">
             <div role="alert">
               {preview && problem && <p className="problem">{PHOTO_PROBLEMS[problem]}</p>}
@@ -238,7 +304,7 @@ export function PhotoEditor({
               aria-disabled={saving || !preview}
               onClick={() => void submit()}
             >
-              この写真を使う
+              {saving ? '写真を作っています' : 'この写真を使う'}
             </button>
           </div>
         </div>

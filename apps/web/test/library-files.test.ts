@@ -306,6 +306,129 @@ describe('途中で切れたとき', () => {
   });
 });
 
+describe('端末を読めない', () => {
+  /** 次の 1 回だけ、断片を読めない */
+  function failOnce(): void {
+    const read = device.store.chunk.bind(device.store);
+    let left = 1;
+    device.store.chunk = (...args) =>
+      left-- > 0 ? Promise.reject(new Error('lost')) : read(...args);
+  }
+
+  it('送るときに 1 度読めなくても、消えたことにせず、次の機会に送る', async () => {
+    const library = await opened();
+    server.offline = true;
+    await library.addDocument(only(library).id, paper({ pages: [jpeg(), jpeg()] }));
+    await device.idle();
+    server.offline = false;
+    failOnce();
+    await device.retry();
+    expect(only(library).waiting?.step).toBe('send');
+    await device.retry();
+    expect(only(library).waiting).toBeNull();
+    expect(papers(library)[0]?.files).toHaveLength(2);
+  });
+
+  it('消えた写真だけを外して送り、残っている写真は送る', async () => {
+    const library = await opened();
+    server.offline = true;
+    await library.addDocument(only(library).id, paper({ pages: [jpeg(), jpeg()] }));
+    await library.addDocument(only(library).id, paper({ name: 'レシート' }));
+    await device.idle();
+    const [lost] = papers(library)[0]?.files ?? [];
+    for (const key of [...device.store.files.keys()]) {
+      if (key.endsWith(` ${lost?.id ?? ''}`)) device.store.files.delete(key);
+    }
+    server.offline = false;
+    await device.retry();
+    const { id, waiting } = only(library);
+    expect(waiting).toMatchObject({ step: 'refused', reason: 'file-lost' });
+    const { seen } = waiting as { seen: string };
+    expect(await library.sendWithoutFiles(id, seen)).toBeNull();
+    await flush(library);
+    expect(papers(library).map(({ files }) => files.length)).toEqual([1, 1]);
+    expect([...server.files.values()].filter(({ product }) => product === id)).toHaveLength(2);
+  });
+
+  it('端末の控えを読めなければ、サーバーから取って開く', async () => {
+    const library = await opened();
+    await library.addDocument(only(library).id, paper());
+    await flush(library);
+    failOnce();
+    expect(await read(library)).toMatchObject({ status: 'opened' });
+  });
+
+  it('控えを端末に置けなくても、続けて取りに行かない', async () => {
+    const library = await opened();
+    await library.addDocument(only(library).id, paper());
+    await flush(library);
+    const second = await opened(other);
+    other.store.full = true;
+    expect(await read(second)).toMatchObject({ status: 'opened' });
+    expect(await read(second)).toMatchObject({ status: 'opened' });
+    expect(server.gotChunks).toHaveLength(1);
+  });
+});
+
+describe('写真を送れない間', () => {
+  /** 断片を受け取る所が、失敗し続ける。数えるのは、試した回数 */
+  function breakUploads(): () => number {
+    let tries = 0;
+    server.before = (method) => {
+      if (method !== 'putChunk') return;
+      tries += 1;
+      throw new LibraryError('trouble');
+    };
+    return () => tries;
+  }
+  const delays = () => [...device.timers.values()].map(({ delay }) => delay);
+
+  it('保存や受け取りのたびには試さず、間を空ける。写真のない製品は送る', async () => {
+    const library = await opened();
+    const tries = breakUploads();
+    await library.addDocument(only(library).id, paper());
+    await device.idle();
+    expect(tries()).toBe(1);
+    for (const name of ['そらいろ掃除機', 'つきよ電子レンジ']) {
+      await library.edit().save(input({ name }));
+      await library.sync();
+      await device.idle();
+    }
+    expect(tries()).toBe(1);
+    expect(library.state()).toMatchObject({ unsent: 1, sendProblem: 'trouble' });
+    // 時間がたてば、また試す
+    await device.retry();
+    expect(tries()).toBe(2);
+    expect(delays()).toEqual([15_000]);
+  });
+
+  it('つながり直すか、本人が送り直すと、すぐに送る', async () => {
+    const library = await opened();
+    const tries = breakUploads();
+    await library.addDocument(only(library).id, paper());
+    await device.idle();
+    await library.sync({ resend: true });
+    await device.idle();
+    expect(tries()).toBe(2);
+    server.before = null;
+    expect(await library.flush()).toBe(true);
+  });
+
+  it('ほかの製品の失敗で、写真を試すまでの間隔が短くならない', async () => {
+    const library = await opened();
+    refuseFiles('file-daily-limit');
+    await library.addDocument(only(library).id, paper());
+    await device.idle();
+    server.fail('put');
+    await library.edit().save(input({ name: 'そらいろ掃除機' }));
+    await device.idle();
+    expect(delays()[0]).toBeLessThan(60 * 60_000);
+    await device.retry();
+    expect(delays()).toEqual([60 * 60_000]);
+    expect(library.state().unsent).toBe(1);
+  });
+});
+
 describe('変更の重なり', () => {
   it('2 台が別々に足した書類は、どちらも残る', async () => {
     const [mine, theirs] = [await opened(), await opened(other)];
@@ -337,6 +460,34 @@ describe('変更の重なり', () => {
     expect(only(library)).toMatchObject({ waiting: null, product: { note: 'メモ' } });
     expect(server.putChunks).toHaveLength(1);
     expect(papers(library)).toHaveLength(1);
+  });
+
+  it('まとめて 40 枚を超えても、書類を 1 つずつ消して送れる', async () => {
+    const mine = await opened();
+    const theirs = await opened(other);
+    const pages = Array.from({ length: 15 }, () => jpeg());
+    server.offline = true;
+    for (const name of ['a', 'b']) await mine.addDocument(only(mine).id, paper({ name, pages }));
+    await device.idle();
+    server.offline = false;
+    for (const name of ['c', 'd']) {
+      await theirs.addDocument(only(theirs).id, paper({ name, pages }));
+    }
+    await flush(theirs);
+    await flush(mine);
+    const { id, waiting } = only(mine);
+    expect(waiting).toMatchObject({ step: 'refused', reason: 'too-many-files' });
+    expect(await mine.addDocument(id, paper())).toBe('too-many-files');
+    // まだ多いままでも、減らすことと、ほかの項目を直すことはできる
+    const editor = mine.edit(id);
+    const edited = { ...toInput(only(mine).product as Product), note: 'メモ' };
+    expect(await editor.save(edited)).toEqual({ status: 'saved', id });
+    for (const { id: documentId } of papers(mine).slice(0, 2)) {
+      expect(await mine.removeDocument(id, documentId)).toBeNull();
+    }
+    await flush(mine);
+    expect(only(mine).waiting).toBeNull();
+    expect(papers(mine)).toHaveLength(2);
   });
 
   it('1 つの製品に 41 枚目は足せない', async () => {
@@ -372,6 +523,74 @@ describe('やめる・消す・戻す', () => {
     expect(server.putChunks.length).toBeLessThan(3);
     expect(library.state()).toMatchObject({ unsent: 0, lost: [] });
     expect(papers(library)).toHaveLength(0);
+  });
+
+  it('送る前に替えた写真は、開けないまま「消したもの」に残さない', async () => {
+    const library = await opened();
+    const photo = paper({ type: 'other', name: '製品の写真', thumbnail: jpeg(96, 96) });
+    server.offline = true;
+    await library.addDocument(only(library).id, photo);
+    await library.addDocument(only(library).id, photo);
+    await device.idle();
+    expect(device.store.files.size).toBe(1);
+    server.offline = false;
+    await flush(library);
+    expect(only(library).product.documents).toHaveLength(1);
+    expect(server.files.size).toBe(1);
+  });
+
+  it.each(['書けた', '書けていない'])(
+    '送っている間に足した書類を消すと、すぐに外す (%s)',
+    async (result) => {
+      const library = await opened();
+      const { id } = only(library);
+      const held = server.hold('put');
+      await library.addDocument(id, paper());
+      await held.reached;
+      await library.addDocument(id, paper({ name: 'レシート' }));
+      const added = papers(library).find(({ name }) => name === 'レシート');
+      if (result === '書けていない') server.fail('put', 'version-conflict');
+      expect(await library.removeDocument(id, added?.id ?? '')).toBeNull();
+      held.release();
+      await flush(library);
+      expect(only(library).product.documents.map(({ name }) => name)).toEqual(['保証書']);
+      expect(only(library).waiting).toBeNull();
+    },
+  );
+
+  it('送っている間に消した書類が書けていなければ、「消したもの」に残さない', async () => {
+    const library = await opened();
+    const { id } = only(library);
+    const held = server.hold('put');
+    await library.addDocument(id, paper());
+    await held.reached;
+    server.fail('put', 'version-conflict');
+    expect(await library.removeDocument(id, papers(library)[0]?.id ?? '')).toBeNull();
+    held.release();
+    await flush(library);
+    expect(only(library).product.documents).toEqual([]);
+    expect(only(library).waiting).toBeNull();
+    expect(device.store.files.size).toBe(0);
+  });
+
+  it('戻したことをまだ送っていなければ、なくなったとは言わず、送ると開ける', async () => {
+    const library = await opened();
+    const { id } = only(library);
+    await library.addDocument(id, paper());
+    await flush(library);
+    const document = papers(library)[0];
+    await library.removeDocument(id, document?.id ?? '');
+    await flush(library);
+    const second = await opened(other);
+    server.before = (method) => {
+      if (method === 'put') throw new LibraryError('trouble');
+    };
+    await second.restoreDocument(id, document?.id ?? '');
+    await other.idle();
+    expect(await read(second)).toEqual({ status: 'failed', problem: 'unsent' });
+    server.before = null;
+    await flush(second);
+    expect(await read(second)).toMatchObject({ status: 'opened' });
   });
 
   it('変更を捨てると、送っていない写真も端末から消える', async () => {
@@ -494,6 +713,31 @@ describe('見る', () => {
     await again.sync();
     expect(await read(again)).toMatchObject({ status: 'opened' });
     expect(server.gotChunks).toHaveLength(3);
+  });
+
+  it('開いている途中で書類が完全に消えたら、端末に控えを残さない', async () => {
+    const library = await opened();
+    await library.addDocument(only(library).id, paper());
+    await flush(library);
+    const second = await opened(other);
+    const { id: fileId } = firstFile(library);
+    const answered = {
+      ...(server.files.get(fileId) ?? { bytes: 0, chunks: new Map(), product: '' }),
+    };
+    const held = server.hold('chunk');
+    const reading = read(second);
+    await held.reached;
+    const [document] = papers(library);
+    await library.removeDocument(only(library).id, document?.id ?? '');
+    await flush(library);
+    expect(await library.purgeDocument(only(library).id, document?.id ?? '')).toBeNull();
+    await flush(library);
+    await second.sync({ fresh: true });
+    // 消える前に送り出した答えが、後から届く
+    server.files.set(fileId, answered);
+    held.release();
+    expect(await reading).toEqual({ status: 'failed', problem: 'changed' });
+    expect(stored(other)).toHaveLength(0);
   });
 
   it('同じ写真を続けて頼んでも、取りに行くのは 1 度だけ', async () => {
@@ -650,6 +894,21 @@ describe('端末の置き場所', () => {
     await add(library);
     await device.idle();
     expect(library.exportOpened()).toMatchObject({ count: 1, photos: 1, revisions: [] });
+  });
+
+  it('引き継いだ分に写真が残っていれば、書き出しても、消してよいものに数えない', async () => {
+    const library = await opened();
+    server.offline = true;
+    await library.addDocument(only(library).id, paper());
+    await device.idle();
+    library.close();
+    const next = device.tab();
+    next.open({ ...hanako, remembered: false });
+    await next.sync();
+    await device.idle();
+    const { revisions, photos } = next.exportOpened();
+    expect(photos).toBe(1);
+    expect(next.openedRevisions().every((revision) => revisions.includes(revision))).toBe(false);
   });
 
   it('作りかけのまま残ったファイルは、1 日たってから消す。送信待ちのものは消さない', async () => {
