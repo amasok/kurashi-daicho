@@ -29,6 +29,10 @@ const newVault = async (): Promise<OpenedVault> => ({
   key: await importVaultKey(generateVaultKey()),
 });
 
+/** 記録の鍵を導けない鍵 */
+const brokenKey = () =>
+  crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+
 const entryOf = (library: Library, id: string) => {
   const entry = library.state().entries.find((found) => found.id === id);
   return entry ?? expect.fail('製品がない');
@@ -147,6 +151,37 @@ describe('2 つの保管庫', () => {
     expect(shared.products.get(ids[1])?.version).toBe(2);
   });
 
+  it('片方の鍵が壊れていても、もう片方の送信待ちを書き出せる', async () => {
+    const { library, ids } = await openBoth();
+    [mine.offline, shared.offline] = [true, true];
+    for (const id of ids) await edit(library, id, { model: 'RC-55K' });
+    await device.idle();
+    const vaults = [{ ...personal, key: await brokenKey() }, household];
+    const { json } = await exportedBy(await library.exportLeft('hanako', vaults));
+    expect(json).toContain('家族の製品');
+  });
+
+  it('覚えない端末で開き直して、片方を開けなくなったら、その送信待ちを数えて残す', async () => {
+    const forgetful = { ...account, remembered: false };
+    const { library, ids } = await openBoth();
+    library.open(forgetful);
+    await library.sync();
+    [mine.offline, shared.offline] = [true, true];
+    await edit(library, ids[0], { model: 'RC-55K' });
+    await device.idle();
+    const broken = { ...personal, keyVersion: 2, key: await brokenKey() };
+    library.open({ ...forgetful, vaults: [broken, household] });
+    await library.sync();
+    expect(library.state().unsent).toBe(1);
+
+    [mine.offline, shared.offline] = [false, false];
+    library.open(forgetful);
+    await library.sync();
+    await device.idle();
+    expect(mine.products.get(ids[0])?.version).toBe(2);
+    expect(library.state().unsent).toBe(0);
+  });
+
   it('どちらも使えないときだけ、使えないと出す', async () => {
     refuse(mine, 'list', 'closed');
     refuse(shared, 'list', 'closed');
@@ -253,9 +288,7 @@ describe('2 つの保管庫', () => {
   ])(
     '%s を開けなくても、もう片方を使える。新しい製品を、ほかの保管庫に入れない',
     async (_n, at) => {
-      const key = (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-        'encrypt',
-      ]));
+      const key = await brokenKey();
       const vaults = account.vaults.map((vault, index) =>
         index === at ? { ...vault, key } : vault,
       );
@@ -427,6 +460,38 @@ describe('保管庫の鍵の版が進んだとき', () => {
     const library = await device.open(renewed);
     expect(only(library)).toMatchObject({ locked: null, product: { name: 'ほしぞら炊飯器' } });
     expect(library.state().unread).toBe(0);
+  });
+
+  it('新しい鍵の控えと、後から届いた読めない版があっても、鍵のないタブが控えを捨てない', async () => {
+    server.keyVersion = 2;
+    const { id } = only(await opened(renewed));
+    const [copy] = device.store.held();
+    const unread = { generation: 1, state: { id, version: 9, change: 9, changedAt: 1 } };
+    const record = new Uint8Array(40);
+    const vault = [...device.store.vaults.values()][0];
+    vault?.products.set(id, {
+      ...{ id, copy: copy?.copy ?? null },
+      unread: { ...unread, state: { ...unread.state, keyVersion: 1, record, deletedAt: null } },
+    });
+    server.offline = true;
+    const before = structuredClone(device.store.held());
+    expect((await device.open(hanako)).state()).toMatchObject({ entries: [], unread: 1 });
+    expect(device.store.held()).toEqual(before);
+  });
+
+  it('前の版の鍵で開き直しても、新しい鍵の送信待ちを、前の鍵で作り直さない', async () => {
+    server.keyVersion = 2;
+    const forgetful = { ...renewed, remembered: false };
+    const library = await opened(forgetful);
+    server.offline = true;
+    await edit(library, only(library).id, { model: 'RC-55K' });
+    await device.idle();
+    server.offline = false;
+    const sent = server.sent.length;
+    await reopen(library, { ...hanako, remembered: false });
+    expect(server.sent.slice(sent).filter(({ keyVersion }) => keyVersion === 1)).toEqual([]);
+    await reopen(library, forgetful);
+    expect(only(library)).toMatchObject({ waiting: null, product: { model: 'RC-55K' } });
   });
 
   it('前の鍵の送信待ちを、鍵がなければ触らずに残し、前の鍵で書き出せる', async () => {

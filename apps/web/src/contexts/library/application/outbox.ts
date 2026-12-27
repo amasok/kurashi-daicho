@@ -16,7 +16,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
-import { editable, latestOf, opened, type Shown } from './shelf.ts';
+import { editable, isClosedCopy, latestOf, opened, type Shown } from './shelf.ts';
 
 /** 人が選んだもの。`conflicts` の key ごとに、残す側 */
 export type Choices = Readonly<Partial<Record<string, Side>>>;
@@ -47,7 +47,7 @@ export function decide(shown: Shown, complete: boolean, choices: Choices = {}): 
   // 前に送ったものが書けたかどうかを、先に確かめる。知らない形の記録は、使っているファイルが
   // 分からず、送るとファイルが外れるので、送らない
   if (pending.started) return { step: editable(contents.mine) ? 'send' : 'update-required' };
-  if (unread) return { step: 'wait' };
+  if (unread || isClosedCopy(shown)) return { step: 'wait' };
   const { base, review } = pending;
   if (!copy) {
     if (!base && !review) return { step: 'send' };
@@ -170,7 +170,8 @@ export async function rewrite(
 export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
   const { pending, contents } = shown;
   if (!pending || pending.started || !contents.mine) return shown;
-  if (pending.mine.keyVersion === vault.keyVersion) return shown;
+  // 見たことのある版より、前の鍵には戻さない
+  if (pending.mine.keyVersion >= vault.keyVersion) return shown;
   const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
   const mine = { ...sealed, writeId: crypto.randomUUID() };
   return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };

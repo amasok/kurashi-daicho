@@ -8,7 +8,7 @@ import {
   type ProductState,
 } from './ports.ts';
 import { type OpenedProduct, openRecord, type RecordVault } from './records.ts';
-import { type Contents, EMPTY, type Shelf, type Shown } from './shelf.ts';
+import { type Contents, EMPTY, isClosedCopy, type Shelf, type Shown } from './shelf.ts';
 
 /** 受け取って、開いてみた版 */
 interface OpenedVersion extends Received {
@@ -109,34 +109,27 @@ async function replaceAll(
  */
 export async function repair(shelf: Shelf): Promise<void> {
   const { vault } = shelf;
-  const isClosed = ({ copy, contents }: Shown) =>
-    copy !== null && copy.state.record !== null && contents.copy === null;
-  /** 壊れてはいない。その版の鍵が届けば開ける */
-  const lacksKey = ({ copy }: Shown) =>
-    copy !== null && copy.state.record !== null && !vault.keys.has(copy.state.keyVersion);
-  const isBroken = (shown: Shown) => isClosed(shown) && !lacksKey(shown);
+  // 鍵がないだけなら、壊れてはいない。その版の鍵が届けば開けるので、控えを捨てない
+  const isBroken = (shown: Shown) =>
+    isClosedCopy(shown) && vault.keys.has(shown.copy.state.keyVersion);
   const needed = [...shelf.products().values()].filter(
-    (shown) => isClosed(shown) || shown.unread !== null,
+    (shown) => isBroken(shown) || shown.unread !== null,
   );
   if (needed.length === 0) return;
   await shelf.change('all', async ({ products }) => {
     const put: Shown[] = [];
     let broken = false;
-    for (const held of products.values()) {
-      if (isBroken(held)) {
+    for (const shown of products.values()) {
+      if (isBroken(shown)) {
         broken = true;
-        put.push({ ...held, copy: null, unread: null });
-        continue;
+        put.push({ ...shown, copy: null, unread: null });
+      } else if (shown.unread) {
+        const { generation, state } = shown.unread;
+        const again = await openVersion(vault, state);
+        if (again.readable) {
+          put.push(await take(vault, { ...shown, unread: null }, generation, again));
+        }
       }
-      const shown = lacksKey(held)
-        ? { ...held, copy: null, unread: held.unread ?? held.copy }
-        : held;
-      if (!shown.unread) continue;
-      const { generation, state } = shown.unread;
-      const again = await openVersion(vault, state);
-      if (again.readable) {
-        put.push(await take(vault, { ...shown, unread: null }, generation, again));
-      } else if (shown !== held) put.push(shown);
     }
     return { put, ...(broken && { position: () => null }) };
   });

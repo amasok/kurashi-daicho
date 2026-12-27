@@ -66,6 +66,7 @@ import {
   createShelf,
   editable,
   EMPTY,
+  isClosedCopy,
   openHeld,
   latestOf,
   type Shelf,
@@ -207,7 +208,7 @@ interface Opened {
   /** 保管庫の ID ごとの、送る様子 */
   readonly lanes: Map<string, Lane>;
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
-  readonly adopted: Map<string, string>;
+  readonly adopted: Map<string, { readonly vaultId: string; readonly revision: string }>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
   carried: readonly Carried[];
   cancelRetry: () => void;
@@ -263,7 +264,9 @@ export function createLibrary(ports: LibraryPorts) {
     for (const listener of listeners) listener();
   };
 
-  function show({ shelves }: Opened, change: Partial<LibraryState> = {}): void {
+  function show(mine: Opened, change: Partial<LibraryState> = {}): void {
+    const { shelves } = mine;
+    const left = mine.carried.filter(({ vaultId }) => isUnopened(mine, vaultId));
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
       [...shelf.products().values()].flatMap(
@@ -276,9 +279,12 @@ export function createLibrary(ports: LibraryPorts) {
       entries,
       complete: shelves.length > 0 && shelves.every(isComplete),
       unread: products.filter(
-        (shown) => shown.unread !== null || (shown.pending !== null && !latestOf(shown)),
+        (shown) =>
+          shown.unread !== null ||
+          isClosedCopy(shown) ||
+          (shown.pending !== null && !latestOf(shown)),
       ).length,
-      unsent: products.filter(isPending).length,
+      unsent: products.filter(isPending).length + left.length,
       kept: shelves.length > 0 && shelves.every((shelf) => shelf.kept()),
     });
   }
@@ -330,7 +336,7 @@ export function createLibrary(ports: LibraryPorts) {
       .flatMap((shelf) =>
         [...shelf.products().values()].filter(isPending).map((shown) => ({
           ...{ vaultId: shelf.vault.id, shown },
-          replaces: adopted.get(shown.id),
+          replaces: adopted.get(shown.id)?.revision,
         })),
       ),
   ];
@@ -489,18 +495,22 @@ export function createLibrary(ports: LibraryPorts) {
         left.map(({ id, pending }) => openHeld(shelf.vault, { ...BLANK, id, pending })),
       ),
     }));
-    for (const { id, pending } of left) adopted.set(id, pending.revision);
+    for (const { id, pending } of left) {
+      adopted.set(id, { vaultId: shelf.vault.id, revision: pending.revision });
+    }
   }
 
   /** 引き継いだ分のうち、書けたか捨てたものを、端末からも消す */
   async function clearAdopted({ account, adopted, shelves }: Opened): Promise<void> {
-    const isWaiting = (id: string) =>
-      shelves.some((shelf) => (shelf.products().get(id)?.pending ?? null) !== null);
-    const done = [...adopted].filter(([id]) => !isWaiting(id));
+    // 開けなかった保管庫の分は、送れたかどうかが分からないので、残す
+    const done = [...adopted].filter(([id, { vaultId }]) => {
+      const shelf = shelves.find(({ vault }) => vault.id === vaultId);
+      return shelf && !shelf.products().get(id)?.pending;
+    });
     if (done.length === 0) return;
     await store.discard(
       account.accountId,
-      done.map(([, revision]) => revision),
+      done.map(([, { revision }]) => revision),
     );
     for (const [id] of done) adopted.delete(id);
   }
@@ -633,6 +643,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (waits.length > 0) {
       const delay = Math.min(...waits.map(([, held]) => leftOf(held)));
       const due = waits.filter(([, held]) => leftOf(held) <= delay);
+      placing.cancelRetry();
       placing.cancelRetry = ports.later(delay, () => {
         for (const [vaultId] of due) placing.held.delete(vaultId);
         if (current()) fill();
@@ -914,7 +925,11 @@ export function createLibrary(ports: LibraryPorts) {
     const files = filesProblem ?? (sent.skipped ? sharedFiles : null);
     let { skipped } = sent;
     if (files && RETRIED.includes(files)) {
-      lane.heldFiles = { problem: files, until: now() + nextDelay(lane, files) };
+      const hold = { problem: files, until: now() + nextDelay(lane, files) };
+      // ほかの保管庫の短い理由で、上限に達して待っている分を縮めない
+      if (filesProblem || !lane.heldFiles || lane.heldFiles.until < hold.until) {
+        lane.heldFiles = hold;
+      }
       skipped = true;
     }
     const failure = problem ?? filesProblem;
@@ -1400,7 +1415,7 @@ export function createLibrary(ports: LibraryPorts) {
             ...opened.shelves.flatMap((shelf) =>
               [...shelf.products().values()].flatMap(({ pending }) => pending?.revision ?? []),
             ),
-            ...opened.adopted.values(),
+            ...[...opened.adopted.values()].map(({ revision }) => revision),
           ]
         : [],
 
@@ -1435,7 +1450,7 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** 開いているアカウントの、まだ送っていない分を書き出す */
     exportOpened: (): Exporting => {
-      const { shelves = [], adopted = new Map<string, string>() } = opened ?? {};
+      const { shelves = [], adopted = new Map<string, { revision: string }>() } = opened ?? {};
       const items = shelves.flatMap((shelf) =>
         [...shelf.products().values()].flatMap((shown): ExportItem[] => {
           const { id, pending } = shown;
@@ -1446,7 +1461,7 @@ export function createLibrary(ports: LibraryPorts) {
               id,
               product: latestOf(shown)?.product ?? null,
               // 前から端末にあった分も、同じ中身を引き継いでいる
-              revisions: [pending.revision, adopted.get(id) ?? []].flat(),
+              revisions: [pending.revision, adopted.get(id)?.revision ?? []].flat(),
               includes: (file: ProductFile) => waiting.has(file.id),
             },
           ];
@@ -1457,9 +1472,11 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** 残っている鍵で開いて、書き出す */
     async exportLeft(accountId: string, vaults: readonly OpenedVault[]): Promise<Exporting> {
+      // 壊れた鍵があっても、ほかの保管庫の分は書き出す
+      const found = await Promise.allSettled(vaults.map(recordVault));
       const keys = new Map(
-        await Promise.all(
-          vaults.map(async (vault) => [vault.id, await recordVault(vault)] as const),
+        found.flatMap((each) =>
+          each.status === 'fulfilled' ? [[each.value.id, each.value] as const] : [],
         ),
       );
       const left = (await store.unsent()).filter((unsent) => unsent.accountId === accountId);
