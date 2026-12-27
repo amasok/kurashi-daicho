@@ -173,6 +173,6 @@ test('断れて、「見るだけ」の人には頼めない。前のオーナ�
   await press(sora.page, '続ける');
   await expect(sora.page.getByText('オーナーがあおいさんに戻りました。')).toHaveCount(0);
   await expect(member(sora.page, 'あおい')).toHaveCount(0);
-  await expect(sora.page.getByText('オーナー', { exact: true })).toBeVisible();
+  await expect(sora.page.getByText(/^オーナー(・|$)/)).toBeVisible();
   await finish([aoi, sora]);
 });

@@ -32,6 +32,7 @@ npm run lint           # ESLint と、依存の向き
 npm test               # 単体・結合 (サーバーは Workers の実行環境で動く)
 npx playwright install chromium   # はじめの 1 回だけ
 npm run test:e2e       # 画面 (オフラインでの起動、更新、ヘッダ)
+npm run test:speed     # 速さ (ほかのテストと並べずに測る)
 npx playwright install chromium webkit firefox   # 次を流す前に、はじめの 1 回だけ
 npm run test:room      # PDF を描く部屋と、共有の保管庫の鍵 (3 つのブラウザ。中で build する)
 ```

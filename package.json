@@ -22,7 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
+    "test:speed": "playwright test --project=speed",
     "test:room": "playwright test -c playwright.room.config.ts",
     "account:disable": "node tools/disable-account/main.ts",
     "icons": "node tools/icons/generate.ts"

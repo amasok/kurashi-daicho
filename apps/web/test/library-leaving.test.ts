@@ -1,7 +1,7 @@
 // もう入っていない・見るだけになった・止めている保管庫と、前の鍵の記録 (docs/stage-5.md)。製品は架空のもの
 import { generateVaultKey, importVaultKey } from '@torisetsu/crypto';
 import type { Product } from '@torisetsu/domain/library';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryApi, ProductState } from '../src/contexts/library/application/ports.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../src/contexts/library/index.ts';
@@ -152,6 +152,32 @@ describe('もう入っていない保管庫', () => {
     expect(device.forgotten).toEqual([household.id]);
     expect(device.store.pending()).toEqual([]);
   });
+
+  it.each([
+    ['同じまま', false],
+    ['すぐに開き直した', true],
+  ])(
+    '置き場所を作るのが遅れても、消した保管庫の置き場所は残らない (%s)',
+    async (_name, reopens) => {
+      await place('共有の製品');
+      await open();
+      const admit = device.store.admit.bind(device.store);
+      const delayed = Promise.withResolvers<undefined>();
+      const late = vi.spyOn(device.store, 'admit').mockImplementation(async (...args) => {
+        await delayed.promise;
+        return admit(...args);
+      });
+      library.open(left());
+      await library.sync();
+      if (reopens) library.open({ ...account, vaults: [personal] });
+      delayed.resolve(undefined);
+      await device.idle();
+      await vi.waitFor(() => {
+        expect(late).toHaveBeenCalled();
+        expect([...device.store.vaults.keys()]).toEqual([`hanako ${personal.id}`]);
+      });
+    },
+  );
 
   it('捨てると決めたら、その変更だけを消す。決め終わるまで、鍵は消さない', async () => {
     const ids = [await place('一つ目'), await place('二つ目')];
