@@ -260,6 +260,26 @@ describe('覚えた端末', () => {
     expect(browser.store.current).not.toBeNull();
   });
 
+  it('起動の確かめの間に電波が切れても、終わってから確かめ直す', async () => {
+    const browser = new FakeBrowser();
+    const { server } = browser;
+    await signUp(await browser.open());
+    const identity = browser.tab();
+    const release = server.hold('session');
+    const starting = identity.start();
+    await vi.waitFor(() => {
+      expect(viewOf(identity, 'open').connection).toBe('checking');
+    });
+    // つながるという答えが届く前に、切れた
+    void identity.wake();
+    release();
+    await starting;
+    server.offline = true;
+    await vi.waitFor(() => {
+      expect(viewOf(identity, 'open').connection).toBe('offline');
+    });
+  });
+
   it('応答が遅くても、待たせずに見せる', async () => {
     const browser = new FakeBrowser();
     await signUp(await browser.open());
