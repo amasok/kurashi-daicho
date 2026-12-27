@@ -333,6 +333,11 @@ footer.version {
   gap: 12px;
 }
 
+/* 長い答えを、最後の 1 文字だけ折り返さない */
+.button-pair .button {
+  text-wrap: balance;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -1301,8 +1306,14 @@ footer.version {
   white-space: pre-wrap;
 }
 
-.stack[hidden] {
+.stack[hidden],
+.covered[hidden] {
   display: none;
+}
+
+/* 上に別の画面を重ねる間も残すもの。並びには影響させない */
+.covered {
+  display: contents;
 }
 
 .note-field textarea {

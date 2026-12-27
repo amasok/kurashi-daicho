@@ -4,6 +4,12 @@ import type { Disposal, NewerProduct, Product } from './product.ts';
 export const DISPOSAL_WAYS = ['sold', 'given', 'discarded'] as const;
 export type DisposalWay = (typeof DISPOSAL_WAYS)[number];
 
+export const DISPOSAL_NAMES: Record<DisposalWay, string> = {
+  sold: '売った',
+  given: '譲った',
+  discarded: '捨てた',
+};
+
 export const isKnownHow = (how: string): how is DisposalWay =>
   DISPOSAL_WAYS.some((known) => known === how);
 

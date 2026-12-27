@@ -1,6 +1,6 @@
 // 設定の「ログインと鍵」からの、鍵の変更と、「使わないときは鍵を閉じる」
 import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Identity, KeyChange, View } from '../src/contexts/identity/index.ts';
 import { CODE, FakeAuthenticator, FakeBrowser, type FakeServer } from './support/fakes.ts';
 
@@ -288,6 +288,50 @@ describe('復旧キーを作り直す', () => {
     viewOf(identity, 'recovery-key-replaced');
     await identity.keys.leave();
     viewOf(identity, 'entry');
+  });
+});
+
+describe('何も変えずに、本人かどうかを確かめる', () => {
+  it('パスキーか復旧キーで開けたときだけ true。画面を替えず、使った鍵を残さない', async () => {
+    const { identity, authenticator, recoveryKey } = await signUp();
+    const { account } = viewOf(identity, 'open');
+    expect(await identity.keys.canUsePasskey()).toBe(true);
+    const screens = new Set<string>();
+    const stop = identity.subscribe(() => screens.add(identity.state().view.screen));
+    expect(await identity.keys.confirm('passkey')).toBe(true);
+    expect(await identity.keys.confirm({ recoveryKey })).toBe(true);
+    stop();
+    expect([...screens]).toEqual(['open']);
+    expect(viewOf(identity, 'open').account.accountId).toBe(account.accountId);
+    expect(allZero(authenticator.outputs)).toBe(true);
+  });
+
+  it('違う復旧キー・取り消したパスキー・つながらないときは false で、理由を伝える', async () => {
+    const { identity, authenticator, server, recoveryKey } = await signUp();
+    const { recoveryKey: others } = await signUp();
+    const problemAfter = async (method: Parameters<Identity['keys']['confirm']>[0]) => {
+      expect(await identity.keys.confirm(method)).toBe(false);
+      expect(identity.state().view.screen).toBe('open');
+      return identity.state().problem;
+    };
+    expect(await problemAfter({ recoveryKey: others })).toBe('recovery-key-wrong');
+    expect(await problemAfter({ recoveryKey: 'ABC' })).toBe('recovery-key-typo');
+    authenticator.fail('get');
+    expect(await problemAfter('passkey')).toBe('passkey-cancelled');
+    server.offline = true;
+    expect(await problemAfter({ recoveryKey })).toBe('unreachable');
+  });
+
+  it('確かめている間にログインが切れたら、true にしない', async () => {
+    const { identity, authenticator, server } = await signUp();
+    const release = authenticator.hold();
+    const confirmed = identity.keys.confirm('passkey');
+    await vi.waitFor(() => {
+      expect(authenticator.asked.at(-1)).toBe('get');
+    });
+    server.session = null;
+    release();
+    expect(await confirmed).toBe(false);
   });
 });
 

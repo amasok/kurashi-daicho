@@ -4,6 +4,8 @@ import {
   currentPrice,
   type Deadline,
   type DeadlineAction,
+  type Disposal,
+  type DisposalWay,
   type HistoryEntry,
   initialMonths,
   isKnownAction,
@@ -276,3 +278,30 @@ export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry
 
 const isName = (text: string, before?: string): boolean =>
   text.trim() !== '' && (text.trim().length <= MAX_TEXT_LENGTH || text.trim() === before?.trim());
+
+/** 手放した記録の入力。日のほかは、空でよい */
+export interface DisposalInput {
+  readonly disposedOn: string;
+  readonly how: DisposalWay | '';
+  readonly amount: string;
+  readonly to: string;
+}
+
+export function disposalMistake(
+  { disposedOn, amount, to }: DisposalInput,
+  today: CalendarDate,
+): 'disposedOn' | 'amount' | 'to' | null {
+  const on = parseCalendarDate(disposedOn);
+  if (!on || on > today) return 'disposedOn';
+  if (amount.trim() !== '' && parsePrice(amount) === undefined) return 'amount';
+  return to.trim().length > MAX_TEXT_LENGTH ? 'to' : null;
+}
+
+export function toDisposal({ how, amount: text, to: entered }: DisposalInput): Disposal {
+  const [amount, to] = [parsePrice(text), entered.trim()];
+  return {
+    ...(how !== '' && { how }),
+    ...(amount !== undefined && { amount }),
+    ...(to && { to }),
+  };
+}

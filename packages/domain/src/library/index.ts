@@ -26,14 +26,21 @@ export {
   isPeriod,
   type ListedDeadline,
   monthsBetween,
+  nearestDeadline,
   nextDueOn,
   NOTICE_CHOICES,
   NOTICE_WHEN_CHOSEN,
   noticeDaysOf,
   shownDeadlines,
 } from './deadlines.ts';
-export { DISPOSAL_WAYS, disposalOf, type DisposalWay, isKnownHow } from './disposal.ts';
-export { historyOf, type Renewal, renewDeadline } from './history.ts';
+export {
+  DISPOSAL_NAMES,
+  DISPOSAL_WAYS,
+  disposalOf,
+  type DisposalWay,
+  isKnownHow,
+} from './disposal.ts';
+export { historyOf, type Renewal, renewDeadline, twinsOf } from './history.ts';
 export { accepts, type Kind, kindOf, type KindRule, KINDS } from './kinds.ts';
 export {
   type AmountChange,

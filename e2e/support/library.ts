@@ -88,20 +88,32 @@ export async function downloaded(
   return { name: saved.suggestedFilename(), bytes: await readFile(await saved.path()) };
 }
 
-/** 書き出した ZIP の中の、ファイルの名前と中身 */
-export async function exportedFiles(page: Page): Promise<Map<string, Buffer>> {
-  const { bytes } = await downloaded(page, () => pressExport(page));
+/**
+ * 書き出した ZIP の中の、ファイルの名前と中身
+ * @param recoveryKey 設定の「全部書き出す」では、確かめるのに要る
+ */
+export async function exportedFiles(
+  page: Page,
+  recoveryKey?: string,
+): Promise<Map<string, Buffer>> {
+  const { bytes } = await downloaded(page, () =>
+    recoveryKey === undefined
+      ? button(page, 'ファイルに書き出す').click()
+      : exportWithRecoveryKey(page, recoveryKey),
+  );
   await expect(page.getByText('件を書き出しました')).toBeVisible();
   return new Map([...unzip(bytes)].map(([name, content]) => [name, Buffer.from(content)]));
 }
 
-const pressExport = async (page: Page) => {
-  await button(page, 'ファイルに書き出す').click();
-};
+export async function exportWithRecoveryKey(page: Page, recoveryKey: string): Promise<void> {
+  await pressReady(page, '復旧キーで確かめて書き出す');
+  await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);
+  await button(page, '開く').click();
+}
 
-/** 書き出した ZIP の中の、products.json */
-export const exportedJson = async (page: Page): Promise<string> =>
-  (await exportedFiles(page)).get('products.json')?.toString('utf8') ?? '';
+/** 書き出した ZIP の中の、自分だけの保管庫の products.json */
+export const exportedJson = async (page: Page, recoveryKey?: string): Promise<string> =>
+  (await exportedFiles(page, recoveryKey)).get('自分だけ/products.json')?.toString('utf8') ?? '';
 
 /** 端末の控えに置いてあるもの。バイト列は、文字として読む */
 export function heldOnDevice(page: Page): Promise<{

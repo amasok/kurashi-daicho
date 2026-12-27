@@ -32,8 +32,8 @@ const order = (page: Page) => page.getByRole('combobox', { name: '並び' });
 
 async function dispose(page: Page): Promise<void> {
   await pressReady(page, '手放した');
-  await pressReady(page, '移す');
-  await expect(page.getByText('「手放したもの」に移しました')).toBeFocused();
+  await pressReady(page, '手放したものに移す');
+  await expect(page.getByText('手放したものに移しました')).toBeFocused();
 }
 
 test('くわしく入れたものが、もう 1 台と検索に出て、平文では残らない', async ({ browser, page }) => {
@@ -110,19 +110,19 @@ test('手放したものは、一覧と期限から外れ、検索に印が付�
   await expect(button(page, '手放した')).toHaveAttribute('aria-disabled', 'false');
   await button(page, '手放した').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('「手放したもの」に移します')).toBeFocused();
+  await expect(page.getByText('ふだんの一覧と期限から外します')).toBeFocused();
   const date = page.getByLabel('手放した日');
   const today = await page.evaluate(() => new Date().toLocaleDateString('sv-SE'));
   await expect(date).toHaveValue(today);
   await date.fill('');
-  await pressReady(page, '移す');
+  await pressReady(page, '手放したものに移す');
   await expect(date).toBeFocused();
   await expect(date).toHaveAccessibleDescription(/今日までの日付で入れてください/);
   await date.fill('2026-11-03');
-  await button(page, '移す').focus();
+  await button(page, '手放したものに移す').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('「手放したもの」に移しました')).toBeFocused();
-  await expect(page.locator('.facts')).toContainText('2026年11月3日');
+  await expect(page.getByText('手放したものに移しました')).toBeFocused();
+  await expect(page.getByText('2026年11月3日に手放しました')).toBeVisible();
   await expect(page.locator('.stamp')).toHaveCount(0);
   await sent(page);
 
@@ -211,7 +211,7 @@ test('2 台で別々に直したメモと価格は、読める文で選べる', 
   await fits(page);
   await pressReady(page, 'これを残す');
   await expect(page.locator('.facts')).toContainText('12,800円');
-  await expect(page.locator('.facts')).toContainText('手放した日');
+  await expect(page.getByText('に手放しました')).toBeVisible();
   await expect(page.locator('.written')).toHaveText('自分のメモ\n2 行目', { useInnerText: true });
   await sent(page);
   await phone.close();
@@ -235,10 +235,10 @@ for (const [timezoneId, email] of [
       const today = await page.evaluate(() => new Date().toLocaleDateString('sv-SE'));
       await expect(page.getByLabel('手放した日')).toHaveValue(today);
       await page.getByLabel('手放した日').fill('2026-03-01');
-      await pressReady(page, '移す');
-      await expect(page.locator('.facts')).toContainText('2026年3月1日');
+      await pressReady(page, '手放したものに移す');
+      await expect(page.getByText('2026年3月1日に手放しました')).toBeVisible();
       await page.reload();
-      await expect(page.locator('.facts')).toContainText('2026年3月1日');
+      await expect(page.getByText('2026年3月1日に手放しました')).toBeVisible();
     });
   });
 }
@@ -283,9 +283,9 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
   await pressReady(page, '手放した');
   await page.setViewportSize({ width: 320, height: 700 });
   await fits(page);
-  await pressReady(page, '移す');
+  await pressReady(page, '手放したものに移す');
   // 移し終わる前に、別の画面を開き直さない
-  await expect(page.getByText('「手放したもの」に移しました')).toBeFocused();
+  await expect(page.getByText('手放したものに移しました')).toBeFocused();
   await sent(page);
   await check(['/list', product], true);
 });

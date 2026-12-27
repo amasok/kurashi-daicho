@@ -205,7 +205,7 @@ test('読むだけで終わらない PDF を開いている間も、画面は動
 });
 
 test('設定から、すべてを書き出す。中身は登録したものと同じ', async ({ page }) => {
-  await signUp(page, 'e2e-164@example.com');
+  const { recoveryKey } = await signUp(page, 'e2e-164@example.com');
   await add(page, { 製品の名前: '炊飯器', 型番: '=RC-55K' });
   const manual = pages(2);
   await addPdf(page, manual, { pages: 2 });
@@ -219,19 +219,24 @@ test('設定から、すべてを書き出す。中身は登録したものと�
   const text = await page.request.get((await license.getAttribute('href')) ?? '');
   expect(text.headers()['content-type']).toContain('text/plain');
   expect(await text.text()).toContain('Apache License');
-  await page.getByRole('link', { name: /書き出し/ }).click();
-  await expect(title(page, '書き出し')).toBeVisible();
-  await expect(page.getByText('書き出したファイルは、暗号化されていません')).toBeVisible();
-  const files = await exportedFiles(page);
+  await page.getByRole('link', { name: /全部書き出す/ }).click();
+  await expect(title(page, '全部書き出す')).toBeVisible();
+  await expect(
+    page.getByText('ZIP の中身は、暗号化が外れて、だれでも読める形になります'),
+  ).toBeVisible();
+  const files = await exportedFiles(page, recoveryKey);
   expect([...files.keys()]).toEqual([
-    'products.json',
-    'products.csv',
-    '炊飯器/説明書.pdf',
-    '炊飯器/レシート.jpg',
+    'export.json',
+    '自分だけ/products.json',
+    '自分だけ/products.csv',
+    '自分だけ/炊飯器/説明書.pdf',
+    '自分だけ/炊飯器/レシート.jpg',
   ]);
-  expect(files.get('炊飯器/説明書.pdf')?.equals(manual)).toBe(true);
-  expect(files.get('炊飯器/レシート.jpg')?.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
-  expect(files.get('products.csv')?.toString('utf8')).toContain(`"'=RC-55K"`);
+  expect(files.get('自分だけ/炊飯器/説明書.pdf')?.equals(manual)).toBe(true);
+  expect(files.get('自分だけ/炊飯器/レシート.jpg')?.subarray(0, 2)).toEqual(
+    Buffer.from([0xff, 0xd8]),
+  );
+  expect(files.get('自分だけ/products.csv')?.toString('utf8')).toContain(`"'=RC-55K"`);
 });
 
 test('ほかの人の書類の URL を直接開いても、断られる', async ({ browser, page }) => {

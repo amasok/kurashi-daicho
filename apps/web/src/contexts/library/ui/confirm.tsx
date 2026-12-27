@@ -11,8 +11,6 @@ export function Confirm({
   disabled,
   problemId,
   problemText,
-  alarming = true,
-  onOpen,
   action,
   children,
 }: {
@@ -25,10 +23,6 @@ export function Confirm({
   /** 入れてもらう欄と、失敗の文を結ぶ */
   problemId?: string;
   problemText?: (problem: WriteProblem) => string;
-  /** 戻せない操作や、消す操作 */
-  alarming?: boolean;
-  /** 確かめる前に、入れてもらうものをはじめの値に戻す */
-  onOpen?: () => void;
   /** @returns できたら null */
   action: () => Promise<WriteProblem | null>;
   /** 確かめるときに、入れてもらうもの */
@@ -46,13 +40,11 @@ export function Confirm({
       <button
         ref={trigger}
         type="button"
-        className={`button button-text${alarming ? ' button-alarm' : ''}`}
+        className="button button-text button-alarm"
         aria-label={name}
         aria-disabled={disabled}
         onClick={() => {
-          if (disabled) return;
-          onOpen?.();
-          setAsking(true);
+          if (!disabled) setAsking(true);
         }}
       >
         {label}

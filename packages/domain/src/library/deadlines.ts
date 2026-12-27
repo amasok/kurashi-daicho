@@ -104,6 +104,23 @@ export function shownDeadlines(
     .sort((a, b) => a.daysLeft - b.daysLeft || a.name.localeCompare(b.name, 'ja'));
 }
 
+/**
+ * いちばん近い期限。保証も入れる。更新の手続きがまだのものは、過ぎていても入れる。
+ * 手放したものにはない
+ */
+export function nearestDeadline(product: AnyProduct, today: CalendarDate) {
+  if (product.disposedOn !== undefined) return undefined;
+  const coming = deadlinesOf(product).flatMap((deadline) => {
+    const { name, action } = deadline;
+    const dueOn = nextDueOn(deadline, today);
+    return action === 'renew' || dueOn >= today ? [{ name, dueOn, action }] : [];
+  });
+  return coming.reduce<(typeof coming)[number] | undefined>(
+    (nearest, deadline) => (nearest && nearest.dueOn <= deadline.dueOn ? nearest : deadline),
+    undefined,
+  );
+}
+
 /** 何日前に知らせるか。遠い順。知らせないなら空 */
 export function noticeDaysOf(
   product: Pick<AnyProduct, 'kind'>,

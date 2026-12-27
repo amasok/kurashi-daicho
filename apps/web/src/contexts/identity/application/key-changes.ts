@@ -215,6 +215,18 @@ export function createKeyChanges(host: KeyChangesHost) {
     }
   }
 
+  type Method = { recoveryKey: string } | 'passkey';
+
+  /** 本人が選んだ手段で開く。開いた AK は、呼び出し側が消す */
+  const openBy = async (
+    method: Method,
+    accountId: string,
+    current: () => boolean,
+  ): Promise<AccountKey> =>
+    method === 'passkey'
+      ? opener.withPasskey(accountId, await exclusive(() => api.passkeyKeyWraps()), current)
+      : exclusive(() => opener.withRecoveryKey(accountId, method.recoveryKey));
+
   /** 開いているアカウントのことを、画面のために聞く */
   async function ask<T>(question: () => Promise<T>): Promise<T> {
     try {
@@ -264,21 +276,14 @@ export function createKeyChanges(host: KeyChangesHost) {
       }),
 
     /** 鍵を開いて、頼まれた変更を行う */
-    open(method: { recoveryKey: string } | 'passkey'): Promise<void> {
+    open(method: Method): Promise<void> {
       const view = host.view();
       const account = host.account();
       if (view.screen !== 'key-unlock' || !account) return Promise.resolve();
       const { change } = view;
       const { accountId } = account;
       return perform(async (current) => {
-        const accountKey =
-          method === 'passkey'
-            ? await opener.withPasskey(
-                accountId,
-                await exclusive(() => api.passkeyKeyWraps()),
-                current,
-              )
-            : await exclusive(() => opener.withRecoveryKey(accountId, method.recoveryKey));
+        const accountKey = await openBy(method, accountId, current);
         try {
           if (!current()) return { view };
           if (change.kind === 'add-passkey') {
@@ -301,6 +306,33 @@ export function createKeyChanges(host: KeyChangesHost) {
           accountKey.fill(0);
         }
       });
+    },
+
+    /** 鍵を開けるパスキーがあり、このブラウザで使えるか */
+    canUsePasskey: (): Promise<boolean> => ask(() => opener.canUsePasskey()),
+
+    /**
+     * 何も変えずに、本人が鍵を開けることだけを確かめる。画面は替えない
+     * @returns 開けて、同じアカウントのままなら true。だめだった理由は `problem` に出す
+     */
+    async confirm(method: Method): Promise<boolean> {
+      const { screen } = host.view();
+      const accountId = host.account()?.accountId;
+      if (screen !== 'open' || accountId === undefined) return false;
+      let isConfirmed = false;
+      await perform(async (current) => {
+        const accountKey = await openBy(method, accountId, current);
+        accountKey.fill(0);
+        const outcome = await settled(look);
+        const { view } = outcome;
+        isConfirmed =
+          current() &&
+          view.screen === 'open' &&
+          view.connection === 'online' &&
+          view.account.accountId === accountId;
+        return outcome;
+      });
+      return isConfirmed;
     },
 
     /** 新しい復旧キーを控えた */

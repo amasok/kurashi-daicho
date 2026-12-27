@@ -15,7 +15,6 @@ import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
-import { ExportScreen } from './export.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane } from './list.tsx';
@@ -68,6 +67,7 @@ export function LibraryScreens({
   path,
   top,
   bars,
+  exportScreen,
   ...screen
 }: ScreenProps & {
   path: string;
@@ -75,6 +75,8 @@ export function LibraryScreens({
   top: TopPath;
   /** つながりなどの知らせ */
   bars: ReactNode;
+  /** 書き出す画面。鍵を確かめるので、app/ が用意する */
+  exportScreen: ReactNode;
 }) {
   const { state, navigation } = screen;
   const route = routeOf(path) ?? { screen: topScreen(top) };
@@ -129,7 +131,7 @@ export function LibraryScreens({
     return (
       <>
         {bars}
-        <ExportScreen {...screen} />
+        {exportScreen}
       </>
     );
   }
