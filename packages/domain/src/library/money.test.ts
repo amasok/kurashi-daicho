@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { amountChanges, currentPrice, paidEstimate, payingOf, totalsOf } from './money.ts';
+import {
+  amountChanges,
+  currentPrice,
+  hasPrice,
+  paidEstimate,
+  payingOf,
+  totalsOf,
+} from './money.ts';
 import type { HistoryEntry, Payment, Product } from './product.ts';
 import { date, id, product } from './test-support.ts';
 
@@ -44,6 +51,17 @@ describe('いまの金額', () => {
     const once = { id: id(1), on: today, amount: 5000 };
     expect(totalsOf([paying([once])], today)).toEqual({ monthly: 0, yearly: 0 });
   });
+});
+
+it.each<[string, readonly HistoryEntry[], Partial<Product>, boolean]>([
+  ['払っている', [price('2026-01-01', 700)], {}, true],
+  ['これから払う', [price('2099-01-01', 700)], {}, true],
+  ['止めた', [price('2026-01-01', 700)], { payments: [{ ...payment, stoppedOn: today }] }, true],
+  ['金額がない', [], {}, false],
+  ['使えない金額だけ', [price('2026-01-01', 700, 0)], {}, false],
+  ['支払いを消した', [price('2026-01-01', 700)], { payments: [] }, false],
+])('続く支払いの金額が入っているか: %s', (_name, history, fields, expected) => {
+  expect(hasPrice(paying(history, fields))).toBe(expected);
 });
 
 describe('合計', () => {

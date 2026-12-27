@@ -63,6 +63,10 @@ export function payingOf(product: AnyProduct, today: CalendarDate): Paying[] {
   });
 }
 
+/** 続く支払いの金額が 1 つでも入っている。止めたものや、これから始まるものも数える */
+export const hasPrice = (product: AnyProduct): boolean =>
+  (product.payments ?? []).some(({ id }) => amountsOf(product, id).length > 0);
+
 /** 毎月あたりと 1 年あたりの合計 (円)。最後にだけ丸める */
 export function totalsOf(
   products: readonly AnyProduct[],
@@ -74,8 +78,8 @@ export function totalsOf(
   return { monthly: total(1), yearly: total(12) };
 }
 
-/** 割り算の小さなずれで、ちょうど半分の額が切り捨てにならないようにする */
-const toYen = (value: number): number => Math.round(Number(value.toFixed(6)));
+/** 円に丸める。割り算の小さなずれで、ちょうど半分の額が切り捨てにならないようにする */
+export const toYen = (value: number): number => Math.round(Number(value.toFixed(6)));
 
 /** 金額か周期が変わった所。古い順 */
 export function amountChanges(product: AnyProduct, paymentId: string): AmountChange[] {

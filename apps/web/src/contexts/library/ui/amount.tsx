@@ -1,6 +1,13 @@
-import { everyText, priceText } from './messages.ts';
+import { createContext, use } from 'react';
+import { everyText, HIDDEN_AMOUNT, priceText } from './messages.ts';
 
-/** 金額。画面に出すときは、必ずこれを使う。後で、隠すスイッチをここだけで効かせるため */
+const Hidden = createContext(false);
+
+/** この下の画面で、金額を隠すかどうか。app/ が、端末の設定から渡す */
+export const HiddenAmountsProvider = Hidden.Provider;
+export const useAmountsHidden = (): boolean => use(Hidden);
+
+/** 金額。画面に出すときは、必ずこれを使う。隠すスイッチは、ここで効く */
 export function Amount({
   value,
   every,
@@ -9,10 +16,11 @@ export function Amount({
   /** 何か月ごとに払うか。続く支払いのときだけ */
   every?: number | undefined;
 }) {
+  const hidden = useAmountsHidden();
   return (
     <>
       {every !== undefined && `${everyText(every)} `}
-      {priceText(value)}
+      {hidden ? HIDDEN_AMOUNT : priceText(value)}
     </>
   );
 }

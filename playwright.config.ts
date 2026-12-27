@@ -1,9 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// サーバーが決める「今日」は日本の日付。テストとブラウザの時計もそろえないと、日本の 0:00 から 9:00 に 1 日ずれる
+const TIME_ZONE = 'Asia/Tokyo';
+process.env.TZ = TIME_ZONE;
+
 const PORT = 8790;
 const WORKER = `http://localhost:${String(PORT)}`;
 // テストごとに違うアドレスを使えるように、多めに許す
-const EMAILS = Array.from({ length: 200 }, (_, index) => `e2e-${String(index + 1)}@example.com`);
+const EMAILS = Array.from({ length: 400 }, (_, index) => `e2e-${String(index + 1)}@example.com`);
 
 export default defineConfig({
   testDir: 'e2e',
@@ -13,6 +17,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: WORKER,
+    timezoneId: TIME_ZONE,
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: devices['Desktop Chrome'] }],
