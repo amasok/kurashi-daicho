@@ -9,6 +9,10 @@ export type LinkInput = Omit<ProductLink, 'id'>;
 export const linksOf = ({ links = [] }: Pick<Product, 'links'>): ProductLink[] =>
   links.filter(({ url }) => isLinkUrl(url));
 
+/** 名前を 1 行にする。改行や、文字の向きを変える文字で、行き先を偽れないように */
+export const oneLine = (text: string): string =>
+  text.replace(/[\s\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu, ' ');
+
 /** @returns 決まりに合わなければ undefined */
 export function checkLink({ type, name, url }: LinkInput): LinkInput | undefined {
   const plain = name.trim();

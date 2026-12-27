@@ -2,6 +2,7 @@
 import { type LinkInput, linksOf, MAX_LINKS, type ProductLink } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
+import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import { sideText } from '../src/contexts/library/ui/messages.ts';
 import {
@@ -81,6 +82,15 @@ it('直して、外せる。「消したもの」には残らず、項目ごと�
   }
   await flush(library);
   expect(only(await opened(other)).product).not.toHaveProperty('links');
+});
+
+it('製品の編集を保存しても、リンクは残る', async () => {
+  const library = await opened();
+  await add(library);
+  const before = links(library);
+  const editor = library.edit(only(library).id);
+  await editor.save({ ...toInput(editor.start), note: 'メモ' });
+  expect(only(library).product).toMatchObject({ note: 'メモ', links: before });
 });
 
 it('決まりに合わないリンクは、足すことも、直すこともできない', async () => {
@@ -169,6 +179,16 @@ describe('ほかの端末との重なり', () => {
     await flush(library);
     expect(links(library)).toMatchObject([{ url: 'https://example.com/mine' }]);
   });
+});
+
+it('名前の改行や、向きを変える文字で、選ぶ画面の行き先を偽れない', () => {
+  const link = {
+    ...({ id: 'x', type: 'manual', url: MANUAL.url } as const),
+    name: '説明書\r\nhttps://safe.example/\u2028\u202e \u2066',
+  };
+  const conflict = { key: 'link:x', item: 'link', mine: link, theirs: undefined } as const;
+  expect(sideText(conflict, 'mine')).toBe(`説明書 説明書 https://safe.example/ \n${MANUAL.url}`);
+  expect(sideText(conflict, 'theirs')).toBe('なし');
 });
 
 describe('書き出し', () => {

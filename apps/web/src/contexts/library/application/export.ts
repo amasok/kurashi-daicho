@@ -4,6 +4,7 @@ import {
   type DocumentType,
   linksOf,
   type NewerProduct,
+  oneLine,
   type Product,
   type ProductDocument,
   type ProductFile,
@@ -335,9 +336,6 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
-
-/** 名前の中の改行で、リンクをもう 1 つあるように見せない */
-const oneLine = (text: string): string => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 
 /** 式として動く文字で始まる値には、`'` を付ける。全角の記号も、式とみなす表計算がある */
 function cell(value: string | number | undefined): string {

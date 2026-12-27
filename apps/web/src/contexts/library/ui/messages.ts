@@ -7,6 +7,7 @@ import {
   MAX_URL_LENGTH,
   type Product,
   type ProductDocument,
+  oneLine,
   type ProductLink,
   type Side,
   type UrlProblem,
@@ -284,7 +285,7 @@ function warrantyText(warranty: Warranty): string {
 }
 
 const linkText = ({ type, name, url }: ProductLink): string =>
-  `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${name}`}\n${url}`;
+  `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
 /** 重なった所の、片方の値 */
 export function sideText(conflict: Conflict, side: Side): string {

@@ -11,7 +11,15 @@ export {
   restoreDocument,
 } from './documents.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
-export { addLink, checkLink, type LinkInput, linksOf, removeLink, replaceLink } from './links.ts';
+export {
+  addLink,
+  checkLink,
+  type LinkInput,
+  linksOf,
+  oneLine,
+  removeLink,
+  replaceLink,
+} from './links.ts';
 export {
   type Conflict,
   mergeProducts,

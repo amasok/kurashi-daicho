@@ -3,6 +3,7 @@ import {
   type LinkInput,
   linksOf,
   MAX_TEXT_LENGTH,
+  oneLine,
   type ProductLink,
   readLinkUrl,
   type UrlProblem,
@@ -67,13 +68,13 @@ export function LinkScreen({
     >
       {isMoved && (
         <p role="alert" className="note written">
-          ほかの画面か端末で、「{link.name}」({link.url})
+          ほかの画面か端末で、「<bdi>{oneLine(link.name)}</bdi>」({link.url})
           に変わっていました。保存すると、いまの入力に替わります。
         </p>
       )}
       <Confirm
         label="このリンクを外す"
-        question={`「${link.name}」のリンクを外しますか。元の場所にある書類は消えません。外したリンクは「消したもの」に入らないので、また使うときは貼り直してください。`}
+        question={`「${oneLine(link.name)}」のリンクを外しますか。元の場所にある書類は消えません。外したリンクは「消したもの」に入らないので、また使うときは貼り直してください。`}
         answer="外す"
         disabled={!writable}
         problemText={problemText}

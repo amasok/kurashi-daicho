@@ -60,6 +60,13 @@ describe('リンクの URL', () => {
     }
   });
 
+  it('押したときの行き先と同じドメインを見せ、開けない URL にはドメインを出さない', () => {
+    expect(linkHost('https://0x7f.1/')).toBe('127.0.0.1');
+    for (const url of ['https://example.com:99999/', 'https://1.2.3.4.5/', 'javascript:1']) {
+      expect(linkHost(url), url).toBeUndefined();
+    }
+  });
+
   it('受け付けない理由を返す', () => {
     expect(readLinkUrl('example.com')).toEqual({ problem: 'not-https' });
     expect(readLinkUrl('http://example.com/')).toEqual({ problem: 'not-https' });

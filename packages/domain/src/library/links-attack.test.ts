@@ -53,8 +53,8 @@ function expectSafe(pasted: string) {
   expect(readLinkUrl(url), label).toEqual({ url });
   const read = new URL(url);
   expect([read.protocol, read.username, read.password], label).toEqual(['https:', '', '']);
-  // 画面に出す行き先は、ブラウザが実際に行く所と同じ。443 は省かれる
-  expect(linkHost(url).replace(/:443$/, ''), label).toBe(read.host);
+  // 画面に出す行き先は、ブラウザが実際に行く所と同じ
+  expect(linkHost(url), label).toBe(read.host);
 }
 
 describe('URL の難読化', () => {

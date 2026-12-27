@@ -3,6 +3,7 @@ import {
   hasManual,
   linkHost,
   linksOf,
+  oneLine,
   pictureOf,
   type ProductDocument,
 } from '@torisetsu/domain/library';
@@ -145,30 +146,34 @@ export function Documents({
             </Link>
           </li>
         ))}
-        {linksOf(product).map((link) => (
-          <li key={link.id}>
-            <a href={link.url} target="_blank" rel="noopener noreferrer">
-              <Icon name="link" />
-              <div>
-                <strong className="written">{link.name}</strong>
-                <span className="written">
-                  リンク / {linkHost(link.url)}
-                  {!online && ' / つながると開けます'}
-                </span>
-                <span className="visually-hidden">新しいタブで開きます</span>
-              </div>
-            </a>
-            {!disabled && (
-              <Link
-                to={linkPath(id, link.id)}
-                className="row-action"
-                aria-label={`${link.name} のリンクを直す`}
-              >
-                直す
-              </Link>
-            )}
-          </li>
-        ))}
+        {linksOf(product).map((link) => {
+          const host = linkHost(link.url);
+          const name = oneLine(link.name);
+          return (
+            <li key={link.id}>
+              <a href={host && link.url} target="_blank" rel="noopener noreferrer">
+                <Icon name="link" />
+                <div>
+                  <strong>{name}</strong>
+                  <span>
+                    リンク / {host ?? '開けない URL です'}
+                    {host && !online && ' / つながると開けます'}
+                  </span>
+                  {host && <span className="visually-hidden">新しいタブで開きます</span>}
+                </div>
+              </a>
+              {!disabled && (
+                <Link
+                  to={linkPath(id, link.id)}
+                  className="row-action"
+                  aria-label={`${name} のリンクを直す`}
+                >
+                  直す
+                </Link>
+              )}
+            </li>
+          );
+        })}
         {!disabled && (
           <>
             <li>
