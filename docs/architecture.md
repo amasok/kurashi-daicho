@@ -8,16 +8,16 @@ TypeScript の 1 つのリポジトリ (npm workspaces) に、画面とサーバ
 |---|---|---|---|
 | `identity` | だれか。登録・ログインと、本人の鍵 | アカウント、メールアドレス、コード、パスキー、復旧キー、アカウントの鍵、端末 | 2 |
 | `vault` | だれがどの保管庫を開けるか | 保管庫、保管庫の鍵、包み | 2 |
-| `library` | 保管庫の中身 | 製品、書類、保証 | 3 |
+| `library` | 保管庫の中身 | 製品 (`Product`。車・家・契約・人も同じ形)、書類、保証、期限、お金 | 3、6 |
 | `agent` | 外部のエージェント | トークン、許可 | 4 |
-| `household` | 家族との共有 | 家族、メンバー、家族への招待 | 5 |
-| `reminder` | 期限の通知 | 通知する日 | 6 |
+| `household` | 共有の保管庫と、そこに入る人 | 共有の保管庫、オーナー (`manager`)、メンバー、権限、招待、相手の控え | 5 |
+| `reminder` | 期限の通知 | 知らせる日、通知の宛先 | 7 |
 
 フォルダは、その段階で要るものだけを作る。
 
 ### 保管庫にまとめる
 
-製品は、必ず 1 つの**保管庫**に入る。個人のデータは「自分だけの保管庫」、家族と共有するデータは「家族の保管庫」に入れる。暗号化と MCP の許可は保管庫を単位にし、個人用と共有用で仕組みを分けない。容量だけは、ファイルを入れた人ごとに数える。そのため、書類には入れた人を記録する。
+記録は、必ず 1 つの**保管庫**に入る。自分だけのものは「自分だけの保管庫」、ほかの人と使うものは「共有の保管庫」に入れる。1 人が、いくつもの共有の保管庫に入れる。暗号化と MCP の許可は保管庫を単位にし、個人用と共有用で仕組みを分けない。容量だけは、ファイルを入れた人ごとに数える。そのため、書類には入れた人を記録する。
 
 ## フォルダ
 
@@ -75,17 +75,17 @@ ui / http ──▶ application ──▶ packages/domain
 
 エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies.ts`)。
 
-家族を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した鍵を `identity` が端末に置く。
+共有の保管庫を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した鍵を `identity` が端末に置く。
 
-エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。説明書の URL を確かめるときも、外に取りに行く `library` の `manualSource` を、`app/` が `agent` のポートに渡す。人やエージェントが渡した URL に `fetch` するのは `library/infrastructure/outside.ts` だけで、行き先の確かめもここに置く。説明書 (`manual-source.ts`) と、公式サイトのページと画像 (`site-source.ts`) は、これを使う。lint が、サーバーのほかの所の `fetch` を断る (例外は、決まった宛先に送る `mailer.ts`)。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。
+エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。説明書の URL を確かめるときも、外に取りに行く `library` の `manualSource` を、`app/` が `agent` のポートに渡す。人やエージェントが渡した URL に `fetch` するのは `library/infrastructure/outside.ts` だけで、行き先の確かめもここに置く。説明書 (`manual-source.ts`) と、公式サイトのページと画像 (`site-source.ts`) は、これを使う。lint が、サーバーのほかの所の `fetch` を断る (例外は、決まった宛先に送る `mailer.ts`。段階 7 で、決まったホストにだけ送る `reminder/infrastructure/push-sender.ts` を足す)。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。
 
 ### 2 つのコンテキストをまとめて書くとき
 
 登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`。`library` の使用量も減らす) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。
 
-製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies.ts`)。家族の保管庫を開けるかは、`household` の「いまのメンバーか」の条件を、`app/` が `vault` の条件に差し込む。エージェントには、自分だけの保管庫の条件だけを渡す。
+製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies.ts`)。共有の保管庫を開けるかは、`household` の「いまのメンバーか」の条件を、`app/` が `vault` の条件に差し込む。エージェントには、いまは自分だけの保管庫の条件だけを渡す。読む条件 (`vaultOpenable`) と書く条件 (`vaultWritable`) は、5-4 で分ける ([stage-5.md](stage-5.md) の「条件の組み立て」)。
 
-家族を作る・招く・申し込む・認めるときは、`household` が文をまとめて流す。`identity` の鍵の組と `vault` の保管庫・包みを書く文は、それぞれが組み立て、`app/` が渡す。`batch` のはじめの文で、できるかどうかをすべて確かめて 1 日の重さを数え、続く文は「いま数えたか」だけを条件にする (`household/infrastructure/conditions.ts` の `countOperation`)。できることの表は `packages/domain` の `canInHousehold` の 1 つだけで、サーバーはそれを SQL の条件にして使う。
+共有の保管庫を作る・招く・申し込む・認めるときは、`household` が文をまとめて流す。`identity` の鍵の組と `vault` の保管庫・包みを書く文は、それぞれが組み立て、`app/` が渡す。`batch` のはじめの文で、できるかどうかをすべて確かめて 1 日の重さを数え、続く文は「いま数えたか」だけを条件にする (`household/infrastructure/conditions.ts` の `countOperation`)。できることの表は `packages/domain` の `canInHousehold` の 1 つだけで、サーバーはそれを SQL の条件にして使う。
 
 ## E2EE と DDD の折り合い
 
