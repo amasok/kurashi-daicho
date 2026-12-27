@@ -1,6 +1,6 @@
 # くらし台帳
 
-家にある製品の説明書・保証書・保証期限を、端末どうしの暗号化 (E2EE) で保存し、家族と共有するアプリ。
+家にある製品の説明書・保証書・保証期限を、端末どうしの暗号化 (E2EE) で保存し、選んだ人と共有するアプリ。
 
 AI のエージェントに「これ買ったから登録しといて」と頼むと、MCP を通して説明書の PDF を取得し、登録できるようにする。
 
@@ -33,7 +33,7 @@ npm test               # 単体・結合 (サーバーは Workers の実行環�
 npx playwright install chromium   # はじめの 1 回だけ
 npm run test:e2e       # 画面 (オフラインでの起動、更新、ヘッダ)
 npx playwright install chromium webkit firefox   # 次を流す前に、はじめの 1 回だけ
-npm run test:room      # PDF を描く部屋と、家族の鍵 (3 つのブラウザ。中で build する)
+npm run test:room      # PDF を描く部屋と、共有の保管庫の鍵 (3 つのブラウザ。中で build する)
 ```
 
 名前・色・アイコンは、本番と開発で分けてある (`apps/web/public/production/` と `development/`)。`DEPLOY_ENVIRONMENT=production` を渡して build したときだけ本番の見た目になる。アイコンは、それぞれの `icon.svg` を直し、`npm run icons` で PNG を作り直す。
