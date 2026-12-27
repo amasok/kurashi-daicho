@@ -98,9 +98,9 @@ describe('名前', () => {
 });
 
 describe('できることの表に、知らない値を渡す', () => {
-  const roles = ['', 'owner', 'Manager', 'toString', 'constructor', '__proto__'];
+  const roles = ['', 'owner', 'member', 'Manager', 'toString', 'constructor', '__proto__'];
   const actions: Exclude<HouseholdAction, OwnedAction>[] = [
-    'use-products',
+    'change',
     'invite',
     'approve',
     'remove',
@@ -115,12 +115,12 @@ describe('できることの表に、知らない値を渡す', () => {
       expect(canInHousehold(role as HouseholdRole, action)).toBe(false);
     }
     expect(canWithProduct(role as HouseholdRole, 'erase', true)).toBe(false);
-    expect(canWithProduct(role as HouseholdRole, 'move-out', true)).toBe(false);
+    expect(canWithProduct(role as HouseholdRole, 'move', true)).toBe(false);
   });
 
   it('入れた人によって変わる操作は、入れた人を聞かない関数では、メンバーに許さない', () => {
-    for (const action of ['erase', 'move-out']) {
-      expect(canInHousehold('member', action as 'leave')).toBe(false);
+    for (const action of ['erase', 'move']) {
+      expect(canInHousehold('edit', action as 'leave')).toBe(false);
     }
   });
 });

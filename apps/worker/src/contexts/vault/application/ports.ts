@@ -5,7 +5,7 @@ export interface VaultKeyWrap {
   readonly keyWrap: string;
 }
 
-/** 登録のときに作る自分だけの保管庫か、家族を作るときの保管庫 */
+/** 登録のときに作る自分だけの保管庫か、共有の保管庫 */
 export interface NewVault {
   readonly id: string;
   /** 本人の AK から導いた鍵で包んだ VK */
@@ -24,6 +24,6 @@ export interface AgentKeyWrap {
 }
 
 export interface VaultStore {
-  /** アカウントの、自分だけの保管庫と、いまの版の鍵の包み。家族の保管庫は返さない */
+  /** アカウントの、自分だけの保管庫と、いまの版の鍵の包み。共有の保管庫は返さない */
   listKeyWraps(accountId: string): Promise<VaultKeyWrap[]>;
 }

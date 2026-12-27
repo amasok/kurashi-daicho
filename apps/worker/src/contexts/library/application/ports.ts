@@ -56,6 +56,8 @@ export type Refusal =
   | 'read-only'
   /** 保管庫か製品がないか、ほかの人のもの */
   | 'not-found'
+  /** 共有の保管庫で「見るだけ」の人 */
+  | 'view-only'
   | 'version-conflict'
   | 'vault-key-changed'
   /** 送信の ID を、ほかの書き込みに使っている */
@@ -63,6 +65,9 @@ export type Refusal =
   | 'too-many-products'
   | 'storage-full'
   | 'daily-limit';
+
+/** エージェントは、いまは自分だけの保管庫しか使わないので、「見るだけ」は起きない (5-11 で分ける) */
+export type AgentRefusal = Exclude<Refusal, 'view-only'>;
 
 /** エージェントが新しく足す製品。ID と送信の ID は、サーバーが要求ごとに作る */
 export interface AgentWrite {
@@ -83,7 +88,7 @@ export interface AgentEdit extends Pick<
 }
 
 export type AddRefusal =
-  | Refusal
+  | AgentRefusal
   /** 確かめた後に、保管庫が変わった */
   | 'vault-changed'
   /** 1 人が 1 日に書ける回数に達した */
@@ -94,6 +99,7 @@ export type FileRefusalReason =
   | 'read-only'
   /** ファイルか保管庫がないか、ほかの人のもの */
   | 'not-found'
+  | 'view-only'
   /** 同じ ID が、ほかのファイルに使われている */
   | 'file-id-taken'
   | 'file-storage-full'

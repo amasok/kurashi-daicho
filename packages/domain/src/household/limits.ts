@@ -1,7 +1,13 @@
-/** 1 つの家族の人数。管理者も入れる */
+/** 1 人がオーナーになれる保管庫の数。譲り受けた分も数える */
+export const MAX_OWNED_HOUSEHOLDS = 10;
+
+/** 1 人が入れる保管庫の数。オーナーの分も数える */
+export const MAX_JOINED_HOUSEHOLDS = 20;
+
+/** 1 つの保管庫の人数。オーナーも入れる */
 export const MAX_HOUSEHOLD_MEMBERS = 8;
 
-/** 1 つの家族で、同時に使える招待の数 */
+/** 1 つの保管庫で、同時に使えるリンクの招待の数 */
 export const MAX_HOUSEHOLD_INVITES = 3;
 
 const DAY = 24 * 60 * 60_000;

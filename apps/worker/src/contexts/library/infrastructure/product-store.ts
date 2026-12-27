@@ -25,6 +25,7 @@ import {
   latestChange,
   ONE_ROW,
   pageAfter,
+  productsIn,
 } from './conditions.ts';
 import {
   files,
@@ -41,6 +42,7 @@ export interface WriteAccess<Writer, Reason extends string = never> {
   /** それに加えて、書いてよい */
   readonly writable: (writer: Writer, now: number) => SQL;
   readonly vaultOpenable: AccessConditions['vaultOpenable'];
+  readonly vaultWritable: AccessConditions['vaultWritable'];
   /** ほかに、書く文で確かめること */
   readonly checks?: (writer: Writer, now: number) => readonly (readonly [Reason, SQL])[];
   /** 書いたときだけ、一緒に数える文 */
@@ -60,6 +62,7 @@ export function productStore(
       open: access.sessionOpen,
       writable: access.sessionWritable,
       vaultOpenable: access.vaultOpenable,
+      vaultWritable: access.vaultWritable,
     },
     writesPerDay,
   );
@@ -107,6 +110,7 @@ export function productStore(
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, vaultId)],
+        ['view-only', access.vaultWritable(accountId, vaultId)],
         ['not-found', sql`EXISTS (${current(sql`1`)})`],
         ['done', current(sql`record IS NOT NULL`)],
         ['version-conflict', current(sql`version = ${version} AND deleted_at IS NOT NULL`)],
@@ -199,16 +203,15 @@ export function productWriter<
       ['not-found', access.vaultOpenable(accountId, vaultId)],
       ['done', sql`(${written}) IS NOT ${version}`],
       ['write-id-reused', sql`NOT EXISTS (${written})`],
+      // 権限を下げられる前に書けていた送信は、上の 'done' で、書けたと伝える
+      ['view-only', access.vaultWritable(accountId, vaultId)],
       ['not-found', sql`${baseVersion} = 0 OR EXISTS (${current(sql`1`)})`],
       ['version-conflict', sql`coalesce((${current(sql`version`)}), 0) = ${baseVersion}`],
       ['version-conflict', sql`${baseVersion} = 0 OR (${current(sql`record IS NOT NULL`)})`],
       ['vault-key-changed', access.vaultOpenable(accountId, vaultId, keyVersion)],
       ['files-missing', sql`NOT EXISTS (SELECT 1 FROM ${blocked} WHERE missing)`],
       ['files-incomplete', sql`NOT EXISTS (SELECT 1 FROM ${blocked})`],
-      [
-        'too-many-products',
-        sql`${baseVersion} > 0 OR coalesce((SELECT products FROM product_counts WHERE vault_id = ${vaultId}), 0) < ${MAX_PRODUCTS}`,
-      ],
+      ['too-many-products', sql`${baseVersion} > 0 OR ${productsIn(vaultId)} < ${MAX_PRODUCTS}`],
       [
         'storage-full',
         sql`${growth} <= 0 OR CASE WHEN ${deleting} THEN ${growth} <= ${DELETION_RESERVE.perProduct} AND ${fitsAll(DELETION_RESERVE)} ELSE ${fitsAll()} END`,

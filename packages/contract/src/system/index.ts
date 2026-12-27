@@ -56,8 +56,14 @@ export const errorResponseSchema = z.strictObject({
     'upload_failed',
     // 1 人が使えるエージェントのトークンの数に達した
     'agent_token_limit_reached',
-    // もう家族に入っている。1 人が入れる家族は 1 つ
+    // 共有の保管庫では「見るだけ」の人。`forbidden` (書けないアカウント) とは分ける
+    'view_only',
+    // もうその保管庫に入っている。1 人 1 つだった `/api/household` では、ほかに入っているときも返す
     'already_in_household',
+    // 1 人が入れる共有の保管庫の数に達した
+    'household_limit_reached',
+    // 1 人がオーナーになれる共有の保管庫の数に達した
+    'owned_household_limit_reached',
     // ほかの端末が、先に別の鍵の組を作っていた。受け取り直す
     'key_pair_changed',
     // 招待は使えるが、もう申し込んだ人がいる。招待の秘密を知っている人にだけ返す

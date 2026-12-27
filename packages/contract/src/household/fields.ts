@@ -1,0 +1,33 @@
+import { MAX_HOUSEHOLD_NAME_LENGTH } from '@torisetsu/domain/household';
+import * as z from 'zod';
+import { base64Url, base64UrlBetween, wrappedKeySchema } from '../encoding/index.ts';
+
+/** 形式の版 (1) + IV (12) + 認証タグ (16) */
+const SEALED_OVERHEAD = 29;
+
+/** 暗号文。形式の版が 1 のものだけを受け付ける */
+const sealed = (maxPlainBytes: number) =>
+  base64UrlBetween(SEALED_OVERHEAD + 1, SEALED_OVERHEAD + maxPlainBytes).regex(/^A[Q-Za-f]/);
+
+/** 保管庫の名前と、ほかの人に見せる名前の暗号文。中身は UTF-8 の文字で、1 文字 3 バイトまで */
+export const encryptedNameSchema = sealed(MAX_HOUSEHOLD_NAME_LENGTH * 3);
+// JSON の中の名前は、1 文字が 6 バイト (\u0000 の形) になることがある
+export const inviteContentSchema = sealed(1024);
+export const requestContentSchema = sealed(512);
+/** 参加の知らせの中身。JSON で `{ "format": 1, "name": 参加した人の名前 }` */
+export const eventContentSchema = sealed(512);
+/** 控え。メンバー 7 人と、譲られたときの、前のオーナーの分 */
+export const notesSchema = sealed(4096);
+
+export const versionSchema = z.int().positive();
+export const authKeySchema = base64Url(32);
+/** 招待の秘密から導いた、探すための値。秘密は送らない */
+export const lookupSchema = base64Url(32);
+
+/** 本人の鍵の組の公開鍵 (圧縮しない点の 65 バイト)。曲線の上の点かどうかは、使う端末が確かめる */
+const publicKeySchema = base64Url(65).regex(/^B[A-P]/);
+export const keyPairSchema = z.strictObject({
+  publicKey: publicKeySchema,
+  /** AK から導いた鍵で包んだ秘密鍵 */
+  wrap: wrappedKeySchema,
+});

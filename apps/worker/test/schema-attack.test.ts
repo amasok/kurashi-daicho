@@ -107,8 +107,9 @@ describe('制約', () => {
     "INSERT INTO vault_key_wraps VALUES ('account', 'a', 'missing', 1, 'w', 0)",
     "INSERT INTO account_key_pairs VALUES ('missing', 'p', 'w', 0)",
     "INSERT INTO households VALUES ('v', 'a', 0, 'n', 1, 1, 0)",
-    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL)",
-    "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL)",
+    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 0, 1, 0, NULL, 'edit')",
+    "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'manager')",
+    "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL, 'edit')",
     "INSERT INTO household_events VALUES ('missing', 0, 'e', 'joined', 'a', 1, 'c')",
     "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
     "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 0, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
@@ -118,14 +119,14 @@ describe('制約', () => {
     await expect(run(statement)).rejects.toThrow(/constraint/i);
   });
 
-  it('終わっていないメンバーの行は、1 アカウントに 1 つ。終わったものは残せる', async () => {
-    const member = (vault: string, endedAt: string) =>
+  it('1 アカウントが、いくつもの保管庫のメンバーになれる。同じ保管庫の行は 1 つ', async () => {
+    const member = (vault: string) =>
       run(
-        `INSERT INTO household_members VALUES ('${vault}', 'a', 'n', 1, 1, 'c', 1, 1, 0, ${endedAt})`,
+        `INSERT INTO household_members VALUES ('${vault}', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'view')`,
       );
-    await member('v', '1');
-    await member('w', 'NULL');
-    await expect(member('x', 'NULL')).rejects.toThrow(/constraint/i);
+    await member('v');
+    await member('w');
+    await expect(member('w')).rejects.toThrow(/constraint/i);
   });
 
   it.each(['requested_by', 'requested_at', 'request', 'notes', 'notes_version'])(
@@ -133,7 +134,7 @@ describe('制約', () => {
     async (missing) => {
       await run("INSERT INTO vaults VALUES ('v', 'household', 1, 0)");
       await run(
-        "INSERT INTO household_invites VALUES ('v', 'i', 1, 'l', 'c', 's', 1, 'a', 1, 'r', 'n', 1)",
+        "INSERT INTO household_invites VALUES ('v', 'i', 1, 'l', 'c', 's', 1, 'a', 1, 'r', 'n', 1, 'edit')",
       );
       await expect(run(`UPDATE household_invites SET ${missing} = NULL`)).rejects.toThrow(
         /constraint/i,

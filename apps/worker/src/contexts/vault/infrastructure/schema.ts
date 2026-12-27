@@ -12,7 +12,7 @@ export const vaults = sqliteTable('vaults', {
 export const vaultKeyWraps = sqliteTable(
   'vault_key_wraps',
   {
-    holderKind: text('holder_kind', { enum: ['account', 'agent', 'member'] }).notNull(),
+    holderKind: text('holder_kind', { enum: ['account', 'agent', 'member', 'shared'] }).notNull(),
     holderId: text('holder_id').notNull(),
     vaultId: text('vault_id').notNull(),
     keyVersion: integer('key_version').notNull(),

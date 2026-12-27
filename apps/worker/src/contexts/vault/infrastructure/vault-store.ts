@@ -5,9 +5,15 @@ import { drizzle } from 'drizzle-orm/d1';
 import type { AgentKeyWrap, NewVault, VaultStore } from '../application/ports.ts';
 import { vaultKeyWraps, vaults } from './schema.ts';
 
-/** 家族の保管庫の、いまの版の鍵の包み */
-interface MemberKeyWrap {
-  /** 受け取る人 */
+/**
+ * 人が持つ、鍵の包みの種類。`member` はオーナーから届いたまま、`shared` は本人が包み直した、共有の
+ * 保管庫の鍵。`account` は自分だけの保管庫の鍵で、`/api/household` では共有の保管庫の鍵にも使う
+ */
+type PersonalWrap = 'account' | 'shared';
+
+/** 共有の保管庫の、いまの版の鍵の包み */
+interface HouseholdKeyWrap {
+  /** 開ける人 */
   readonly accountId: string | SQL;
   readonly vaultId: SQL;
   readonly keyVersion: number;
@@ -45,22 +51,32 @@ export function vaultStore(d1: D1Database): VaultStore {
   };
 }
 
+/** 共有の保管庫の人についての条件。household が自分の表を読んで組み立て、app/ が渡す */
+type HouseholdCondition = (accountId: string | SQL, vaultId: SQL) => SQL;
+
 /**
  * ほかのコンテキストの文に入れる、アカウントが保管庫を開ける条件。app/ が渡す。
- * 自分だけの保管庫は、いまの版の鍵の包みがあること。家族の保管庫は、いまのメンバーであること
- * @param memberOf household の表を読む条件。app/ が渡す
+ * 自分だけの保管庫は、いまの版の鍵の包みがあること。共有の保管庫は、いまのメンバーであること
  */
-export function vaultOpenable(memberOf: (accountId: string | SQL, vaultId: SQL) => SQL) {
+export const vaultOpenable = (memberOf: HouseholdCondition) => vaultWhere(memberOf);
+
+/**
+ * 保管庫に書ける条件。自分だけの保管庫は、開ける条件と同じ。共有の保管庫は、オーナーか
+ * 編集できるメンバーであること。「見るだけ」の人も鍵を持つので、書く文のすべてに入れて断る
+ */
+export const vaultWritable = (editorOf: HouseholdCondition) => vaultWhere(editorOf);
+
+function vaultWhere(inHousehold: HouseholdCondition) {
   /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
   return (accountId: string | SQL, vaultId: string | SQL, keyVersion?: number | SQL): SQL =>
     openable(
       vaultId,
       keyVersion,
-      sql`CASE opened.kind WHEN 'personal' THEN ${wrapHeld(accountId)} WHEN 'household' THEN ${memberOf(accountId, sql`opened.id`)} ELSE 0 END`,
+      sql`CASE opened.kind WHEN 'personal' THEN ${wrapHeld(accountId)} WHEN 'household' THEN ${inHousehold(accountId, sql`opened.id`)} ELSE 0 END`,
     );
 }
 
-/** 自分だけの保管庫に限る。家族の保管庫を指していれば、開けないものと同じに断る */
+/** 自分だけの保管庫に限る。共有の保管庫を指していれば、開けないものと同じに断る */
 export function personalVaultOpenable(
   accountId: string | SQL,
   vaultId: string | SQL,
@@ -153,7 +169,7 @@ export function keyVersionOf(vaultId: SQL): SQL<number> {
 
 /** ほかのコンテキストの文に入れる、いまの版の鍵の、その人の包み。なければ NULL */
 export function keyWrapOf(
-  kind: 'account' | 'member',
+  kind: PersonalWrap | 'member',
   accountId: SQL,
   vaultId: SQL,
 ): SQL<string | null> {
@@ -161,10 +177,10 @@ export function keyWrapOf(
   return sql`(SELECT held.wrap FROM vault_key_wraps AS held JOIN vaults AS locked ON locked.id = held.vault_id AND locked.key_version = held.key_version WHERE held.holder_kind = ${sql.raw(`'${kind}'`)} AND held.holder_id = ${accountId} AND held.vault_id = ${vaultId})`;
 }
 
-/** 家族の保管庫と、作った人の包みを置く文。household の文と 1 つの batch で流す */
+/** 共有の保管庫と、作った人の包みを置く文。household の文と 1 つの batch で流す */
 export function addHouseholdVault(
   d1: D1Database,
-  { id, keyWrap, ownerId, createdAt }: NewVault,
+  { id, keyWrap, ownerId, createdAt, kind }: NewVault & { readonly kind: PersonalWrap },
   when: SQL,
 ): BatchItem<'sqlite'>[] {
   const db = drizzle(d1);
@@ -176,15 +192,15 @@ export function addHouseholdVault(
     db
       .insert(vaultKeyWraps)
       .select(
-        sql`SELECT 'account', ${ownerId}, ${id}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+        sql`SELECT ${kind}, ${ownerId}, ${id}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
       ),
   ];
 }
 
-/** 管理者が、参加した人に渡す包みを置く文 */
+/** オーナーが、参加した人に渡す包みを置く文 */
 export function addMemberWrap(
   d1: D1Database,
-  { accountId, vaultId, keyVersion, keyWrap, createdAt }: MemberKeyWrap,
+  { accountId, vaultId, keyVersion, keyWrap, createdAt }: HouseholdKeyWrap,
   when: SQL,
 ): BatchItem<'sqlite'> {
   return drizzle(d1)
@@ -194,25 +210,44 @@ export function addMemberWrap(
     );
 }
 
-/** 管理者から届いた包みを、本人の AK から導いた鍵の包みに替える文 */
-export function replaceMemberWrap(
+/** 本人の AK から導いた鍵の包みを置く文。もうあれば、置き直す */
+export function putPersonalWrap(
   d1: D1Database,
-  { accountId, vaultId, keyVersion, keyWrap, createdAt }: MemberKeyWrap,
+  {
+    kind,
+    accountId,
+    vaultId,
+    keyVersion,
+    keyWrap,
+    createdAt,
+  }: HouseholdKeyWrap & { readonly kind: PersonalWrap },
   when: SQL,
-): BatchItem<'sqlite'>[] {
-  const db = drizzle(d1);
-  const mine = sql`${vaultKeyWraps.holderId} = ${accountId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion}`;
-  return [
-    db
-      .insert(vaultKeyWraps)
-      .select(
-        sql`SELECT 'account', ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
-      ),
-    // 上の文が書けたときだけ消す。書けた後は `when` が成り立たないので、置いたものを見る
-    db
-      .delete(vaultKeyWraps)
-      .where(
-        sql`${vaultKeyWraps.holderKind} = 'member' AND ${mine} AND EXISTS (SELECT 1 FROM vault_key_wraps AS placed WHERE placed.holder_kind = 'account' AND placed.holder_id = ${accountId} AND placed.vault_id = ${vaultId} AND placed.key_version = ${keyVersion} AND placed.wrap = ${keyWrap})`,
-      ),
-  ];
+): BatchItem<'sqlite'> {
+  const { holderKind, holderId, vaultId: vault, keyVersion: version } = vaultKeyWraps;
+  return drizzle(d1)
+    .insert(vaultKeyWraps)
+    .select(
+      sql`SELECT ${kind}, ${accountId}, ${vaultId}, ${keyVersion}, ${keyWrap}, ${createdAt} WHERE ${when}`,
+    )
+    .onConflictDoUpdate({
+      target: [holderKind, holderId, vault, version],
+      set: { wrap: sql`excluded.wrap`, createdAt: sql`excluded.created_at` },
+    });
+}
+
+/** オーナーから届いた包みを消す文 */
+export function removeMemberWrap(
+  d1: D1Database,
+  {
+    accountId,
+    vaultId,
+    keyVersion,
+  }: Pick<HouseholdKeyWrap, 'accountId' | 'vaultId' | 'keyVersion'>,
+  when: SQL,
+): BatchItem<'sqlite'> {
+  return drizzle(d1)
+    .delete(vaultKeyWraps)
+    .where(
+      sql`${vaultKeyWraps.holderKind} = 'member' AND ${vaultKeyWraps.holderId} = ${accountId} AND ${vaultKeyWraps.vaultId} = ${vaultId} AND ${vaultKeyWraps.keyVersion} = ${keyVersion} AND ${when}`,
+    );
 }

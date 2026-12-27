@@ -1,14 +1,24 @@
+import { MAX_OWNED_HOUSEHOLDS } from '@torisetsu/domain/household';
 import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
-import { and, asc, desc, eq, gt, gte, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import type { Household, HouseholdStore, Outcome, Refusal } from '../application/ports.ts';
+import type {
+  Household,
+  HouseholdStore,
+  LiveInvite,
+  Outcome,
+  Refusal,
+} from '../application/ports.ts';
 import {
   countOperation,
-  currentHousehold,
   firstUnmet,
   type HouseholdAccess,
+  type HouseholdSettings,
+  joinedBy,
+  MAX_EVENTS,
   memberOf,
   ONE_ROW,
+  ownedBy,
   permitted,
   proof,
   standing,
@@ -19,31 +29,30 @@ import {
 } from './conditions.ts';
 import { householdEvents, householdInvites, householdMembers, households } from './schema.ts';
 
-/** 1 回に返す知らせの数。新しいものから */
-const MAX_EVENTS = 200;
+/** 1 回に返す、もう入っていない保管庫の数。端末は、返ってこないものを消さないだけで済む */
+const MAX_ENDED = 100;
 
-/** @param weightPerDay アプリ全体で、1 日に数える、家族の操作の重さ (docs/cost.md) */
 export function householdStore(
   d1: D1Database,
   access: HouseholdAccess,
-  weightPerDay: number,
+  { weightPerDay, maxJoined, ownWrap }: HouseholdSettings,
 ): HouseholdStore {
   const db = drizzle(d1);
   return {
-    async find(session, since, now) {
+    async list(session, now) {
       const { accountId } = session;
       const outcome = firstUnmet<Refusal>(standing(access, session, now));
       const allowed = sql`${outcome} IS NULL`;
-      const vaultId = currentHousehold(accountId);
       const me = sql`${accountId}`;
-      const own = sql`${households.vaultId}`;
+      const vault = sql`${households.vaultId}`;
+      const mine = sql`(SELECT mine.vault_id FROM household_members AS mine WHERE mine.account_id = ${accountId} AND mine.ended_at IS NULL)`;
       // 1 つの batch で読むので、途中に書き込みが挟まって食い違うことはない
-      const [[decided], [found], members, invites, events] = await db.batch([
+      const [[decided], found, members, invites, ended] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
         db
           .select({
             id: households.vaultId,
-            keyVersion: access.keyVersionOf(own),
+            keyVersion: access.keyVersionOf(vault),
             managerId: households.managerId,
             term: households.term,
             name: {
@@ -51,43 +60,54 @@ export function householdStore(
               keyVersion: households.nameKeyVersion,
               version: households.nameVersion,
             },
-            accountWrap: access.keyWrapOf('account', me, own),
-            memberWrap: access.keyWrapOf('member', me, own),
+            sharedWrap: access.keyWrapOf('shared', me, vault),
+            memberWrap: access.keyWrapOf('member', me, vault),
             notes: {
               version: householdMembers.notesVersion,
               term: householdMembers.notesTerm,
               content: householdMembers.notes,
             },
+            latestChange: access.latestChange(vault),
+            products: access.productsIn(vault),
           })
-          .from(households)
-          .innerJoin(householdMembers, eq(householdMembers.vaultId, households.vaultId))
+          .from(householdMembers)
+          .innerJoin(households, eq(households.vaultId, householdMembers.vaultId))
           .where(
             and(
-              eq(households.vaultId, vaultId),
               eq(householdMembers.accountId, accountId),
+              isNull(householdMembers.endedAt),
               allowed,
             ),
-          ),
+          )
+          .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.vaultId)),
         db
           .select({
+            vaultId: householdMembers.vaultId,
             accountId: householdMembers.accountId,
             name: {
               content: householdMembers.name,
               keyVersion: householdMembers.nameKeyVersion,
               version: householdMembers.nameVersion,
             },
+            role: householdMembers.role,
             joinedAt: householdMembers.joinedAt,
           })
           .from(householdMembers)
           .where(
-            and(eq(householdMembers.vaultId, vaultId), isNull(householdMembers.endedAt), allowed),
+            and(
+              sql`${householdMembers.vaultId} IN ${mine}`,
+              isNull(householdMembers.endedAt),
+              allowed,
+            ),
           )
           .orderBy(asc(householdMembers.joinedAt), asc(householdMembers.accountId)),
         db
           .select({
+            vaultId: householdInvites.vaultId,
             id: householdInvites.id,
             keyVersion: householdInvites.keyVersion,
             secret: householdInvites.secret,
+            role: householdInvites.role,
             expiresAt: householdInvites.expiresAt,
             requestedBy: householdInvites.requestedBy,
             requestedAt: householdInvites.requestedAt,
@@ -101,13 +121,57 @@ export function householdStore(
           .from(householdInvites)
           .where(
             and(
-              eq(householdInvites.vaultId, vaultId),
+              sql`${householdInvites.vaultId} IN ${mine}`,
               gt(householdInvites.expiresAt, now),
-              permitted(accountId, 'invite'),
+              permitted(accountId, sql`${householdInvites.vaultId}`, 'invite'),
               allowed,
             ),
           )
           .orderBy(asc(householdInvites.expiresAt), asc(householdInvites.id)),
+        db
+          .select({
+            id: householdMembers.vaultId,
+            endedAt: sql<number>`${householdMembers.endedAt}`,
+          })
+          .from(householdMembers)
+          .where(
+            and(
+              eq(householdMembers.accountId, accountId),
+              isNotNull(householdMembers.endedAt),
+              allowed,
+            ),
+          )
+          .orderBy(desc(householdMembers.endedAt), asc(householdMembers.vaultId))
+          .limit(MAX_ENDED),
+      ]);
+      if (!decided) throw new Error('households were not read');
+      if (decided.outcome) return { refusal: decided.outcome };
+      return {
+        households: found.map(({ sharedWrap, memberWrap, ...household }) => ({
+          ...household,
+          keyWrap: toKeyWrap(sharedWrap, memberWrap),
+          members: members
+            .filter(({ vaultId }) => vaultId === household.id)
+            .map(({ accountId, name, role, joinedAt }) => ({ accountId, name, role, joinedAt })),
+          invites: invites
+            .filter(({ vaultId }) => vaultId === household.id)
+            .map(({ id, keyVersion, secret, role, expiresAt, ...asked }) => ({
+              ...{ id, keyVersion, secret, role, expiresAt },
+              request: toRequest(asked),
+            })),
+        })),
+        ended,
+      };
+    },
+
+    async events(session, vaultId, since, now) {
+      const { accountId } = session;
+      const outcome = firstUnmet<Refusal>([
+        ...standing(access, session, now),
+        ['not-found', memberOf(accountId, sql`${vaultId}`)],
+      ]);
+      const [[decided], events] = await db.batch([
+        db.select({ outcome }).from(ONE_ROW),
         db
           .select({
             id: householdEvents.id,
@@ -123,32 +187,15 @@ export function householdStore(
               eq(householdEvents.vaultId, vaultId),
               gte(householdEvents.createdAt, since),
               // 参加する前の知らせは返さない
-              sql`${householdEvents.createdAt} >= (SELECT joined.joined_at FROM household_members AS joined WHERE joined.account_id = ${accountId} AND joined.ended_at IS NULL)`,
-              allowed,
+              sql`${householdEvents.createdAt} >= (SELECT joined.joined_at FROM household_members AS joined WHERE joined.vault_id = ${vaultId} AND joined.account_id = ${accountId})`,
+              sql`${outcome} IS NULL`,
             ),
           )
           .orderBy(desc(householdEvents.createdAt), asc(householdEvents.id))
           .limit(MAX_EVENTS),
       ]);
-      if (!decided) throw new Error('household was not read');
-      if (decided.outcome) return { refusal: decided.outcome };
-      if (!found) return { household: null };
-      const { accountWrap, memberWrap, ...rest } = found;
-      return {
-        household: {
-          ...rest,
-          keyWrap: toKeyWrap(accountWrap, memberWrap),
-          members,
-          invites: invites.map(({ requestedBy, requestedAt, request, nameVersion, ...invite }) => ({
-            ...invite,
-            request:
-              requestedBy === null || requestedAt === null || request === null
-                ? null
-                : { accountId: requestedBy, content: request, requestedAt, nameVersion },
-          })),
-          events,
-        },
-      };
+      if (!decided) throw new Error('household events were not read');
+      return decided.outcome ? { refusal: decided.outcome } : { events };
     },
 
     async create(household, proven) {
@@ -159,7 +206,8 @@ export function householdStore(
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
         ['done', sql`NOT (${same})`],
-        ['already-in-household', sql`${currentHousehold(accountId)} IS NULL`],
+        ['too-many-households', sql`${joinedBy(accountId)} < ${maxJoined}`],
+        ['too-many-owned', sql`${ownedBy(accountId)} < ${MAX_OWNED_HOUSEHOLDS}`],
         [
           'id-taken',
           sql`NOT ${access.vaultExists(id)} AND NOT EXISTS (SELECT 1 FROM households AS taken WHERE taken.vault_id = ${id})`,
@@ -175,7 +223,7 @@ export function householdStore(
         access.addKeyPair(d1, { ...keyPair, accountId, createdAt: now }, counted),
         ...access.addHouseholdVault(
           d1,
-          { id, keyWrap, ownerId: accountId, createdAt: now },
+          { id, keyWrap, ownerId: accountId, createdAt: now, kind: ownWrap },
           counted,
         ),
         db
@@ -186,37 +234,91 @@ export function householdStore(
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL, 'edit' WHERE ${counted}`,
           ),
       ]);
       return toOutcome(decided);
     },
 
-    async rewrap({ keyVersion, keyWrap }, proven) {
+    async rewrap(vault, { keyVersion, keyWrap, notes }, proven) {
       const { session, now } = proven;
       const { accountId } = session;
-      const vaultId = currentHousehold(accountId);
+      const vaultId = sql`${vault}`;
       const me = sql`${accountId}`;
-      const outcome = firstUnmet<Outcome>([
+      const own = access.keyWrapOf(ownWrap, me, vaultId);
+      const received = access.keyWrapOf('member', me, vaultId);
+      const term = sql`(SELECT host.term FROM households AS host WHERE host.vault_id = ${vaultId})`;
+      const mine = (condition: SQL) =>
+        sql`EXISTS (SELECT 1 FROM household_members AS mine WHERE mine.vault_id = ${vaultId} AND mine.account_id = ${accountId} AND ${condition})`;
+      const allowedToAsk: Parameters<typeof firstUnmet<Outcome>>[0] = [
         ...proof(access, proven),
-        ['not-found', sql`${vaultId} IS NOT NULL`],
+        ['not-found', memberOf(accountId, vaultId)],
+      ];
+      const outcome = firstUnmet<Outcome>([
+        ...allowedToAsk,
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
-        // ほかの端末が先に包み直していても、いまの版の鍵を自分で開けるなら、することはない
-        ['done', sql`${access.keyWrapOf('account', me, vaultId)} IS NULL`],
-        ['not-found', sql`${access.keyWrapOf('member', me, vaultId)} IS NOT NULL`],
+        // 届いた包みがなければ、ほかの端末が先に包み直している。控えの代も新しければ、することはない
+        [
+          'done',
+          sql`${own} IS NULL OR ${received} IS NOT NULL OR ${notes ? mine(sql`mine.notes_term < ${term}`) : sql`0`}`,
+        ],
+        // 開ける包みが 1 つもない人に、包みを足させない
+        ['not-found', sql`${own} IS NOT NULL OR ${received} IS NOT NULL`],
+        [
+          'household-changed',
+          notes
+            ? sql`${notes.term} = ${term} AND ${mine(sql`mine.notes_version + 1 = ${notes.version}`)}`
+            : sql`1`,
+        ],
       ]);
-      const wrap = { accountId, vaultId, keyVersion, keyWrap, createdAt: now };
+      const allowed = sql`${outcome} IS NULL`;
+      const wrap = { accountId, vaultId, keyVersion, createdAt: now };
       const [[decided]] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
-        ...access.replaceMemberWrap(d1, wrap, sql`${outcome} IS NULL`),
+        // 控えを書くまで、`outcome` は変わらない。届いた包みを消す文は、いま書けたものを見る
+        access.putPersonalWrap(d1, { ...wrap, kind: ownWrap, keyWrap }, allowed),
+        ...(notes
+          ? [
+              db
+                .update(householdMembers)
+                .set({ notes: notes.content, notesVersion: notes.version, notesTerm: notes.term })
+                .where(
+                  and(
+                    eq(householdMembers.vaultId, vault),
+                    eq(householdMembers.accountId, accountId),
+                    allowed,
+                  ),
+                ),
+            ]
+          : []),
+        access.removeMemberWrap(
+          d1,
+          wrap,
+          sql`${firstUnmet(allowedToAsk)} IS NULL AND ${own} = ${keyWrap} AND ${notes ? mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`) : sql`1`}`,
+        ),
       ]);
       return toOutcome(decided);
     },
   };
 }
 
-function toKeyWrap(account: string | null, member: string | null): Household['keyWrap'] {
-  if (account !== null) return { kind: 'account', wrap: account };
-  if (member !== null) return { kind: 'member', wrap: member };
-  throw new Error('household key wrap is missing');
+function toRequest({
+  requestedBy,
+  requestedAt,
+  request,
+  nameVersion,
+}: {
+  readonly requestedBy: string | null;
+  readonly requestedAt: number | null;
+  readonly request: string | null;
+  readonly nameVersion: number;
+}): LiveInvite['request'] {
+  return requestedBy === null || requestedAt === null || request === null
+    ? null
+    : { accountId: requestedBy, content: request, requestedAt, nameVersion };
+}
+
+function toKeyWrap(shared: string | null, member: string | null): Household['keyWrap'] {
+  if (shared !== null) return { kind: 'shared', wrap: shared };
+  return member === null ? null : { kind: 'member', wrap: member };
 }

@@ -28,6 +28,8 @@ import {
 export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   // トークンの保管庫は、自分だけのものに限る
   const vaultOpenable = personalVaultOpenable;
+  // 自分だけの保管庫は、開ける人が書ける
+  const vault = { vaultOpenable, vaultWritable: vaultOpenable };
   const standing = { accountAttached, vaultOpenable, agentWrapOf };
   const { writesPerDay } = readLibrarySettings(env);
   const source = manualSource(outside(readOwnDomains(env)));
@@ -35,12 +37,8 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   return {
     sessions: agentSessionStore(env.DB, standing, readAgentCallLimits(env)),
     products: productReader(env.DB, agentOpen(standing)),
-    adder: productAdder(env.DB, { ...writing('add'), vaultOpenable }, writesPerDay),
-    editor: productEditor(
-      env.DB,
-      (action) => ({ ...writing(action), vaultOpenable }),
-      writesPerDay,
-    ),
+    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay),
+    editor: productEditor(env.DB, (action) => ({ ...writing(action), ...vault }), writesPerDay),
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
     now,
   };
