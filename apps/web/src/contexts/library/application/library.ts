@@ -890,6 +890,9 @@ export function createLibrary(ports: LibraryPorts) {
     removeDocument: documents.remove,
     restoreDocument: documents.restore,
     purgeDocument: documents.purge,
+    addLink: documents.addLink,
+    editLink: documents.editLink,
+    removeLink: documents.removeLink,
     sendWithoutFiles: documents.sendWithout,
     openFile,
     /** 選んだファイルが、受け付ける PDF かを確かめる。違えば PdfRefused */

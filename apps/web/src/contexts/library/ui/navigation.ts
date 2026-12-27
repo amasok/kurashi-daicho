@@ -22,6 +22,7 @@ export const overlapPath = (id: string): string => `/products/${id}/overlap`;
 export const newDocumentPath = (id: string): string => `/products/${id}/documents/new`;
 export const documentPath = (id: string, documentId: string): string =>
   `/products/${id}/documents/${documentId}`;
+export const linkPath = (id: string, linkId: string): string => `/products/${id}/links/${linkId}`;
 export const picturePath = (id: string): string => `/products/${id}/picture`;
 export const productPath = (id: string): string => `/products/${id}`;
 
@@ -34,7 +35,8 @@ export type Route =
       readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'new-document';
       readonly id: string;
     }
-  | { readonly screen: 'document'; readonly id: string; readonly documentId: string };
+  | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
+  | { readonly screen: 'link'; readonly id: string; readonly linkId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
   '/': { screen: 'list' },
@@ -61,9 +63,12 @@ export function routeOf(path: string): Route | null {
       ? { screen: 'new-document', id: owner }
       : { screen: 'document', id: owner, documentId };
   }
+  const [, pasted, linkId] =
+    /^\/products\/([0-9a-f-]{36})\/links\/([0-9a-f-]{36})$/.exec(path) ?? [];
+  if (pasted !== undefined && linkId !== undefined) return { screen: 'link', id: pasted, linkId };
   return ROUTES[path] ?? null;
 }
 
 /** 読み直すと、入力や撮った写真が消える画面か */
 export const isForm = (path: string): boolean =>
-  ['new', 'edit', 'new-document', 'picture'].includes(routeOf(path)?.screen ?? '');
+  ['new', 'edit', 'new-document', 'picture', 'link'].includes(routeOf(path)?.screen ?? '');

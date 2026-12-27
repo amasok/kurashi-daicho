@@ -4,6 +4,7 @@ import {
   type Picture,
   type Product,
   type ProductDocument,
+  type ProductLink,
   type Warranty,
 } from './product.ts';
 
@@ -63,6 +64,11 @@ export type Conflict = {
       readonly mine: ProductDocument | undefined;
       readonly theirs: ProductDocument | undefined;
     }
+  | {
+      readonly item: 'link';
+      readonly mine: ProductLink | undefined;
+      readonly theirs: ProductLink | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -81,7 +87,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証と書類は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンクは、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(
@@ -129,17 +135,29 @@ export function mergeProducts(
     return [name, values[side ?? 'theirs']] as const;
   });
 
-  const warranties = mergeItems(
-    mapVersions(versions, (product) => product.warranties),
-    (values, id) => {
+  /** 消すと、印を残さずに並びからなくなるもの */
+  const mergePlain = <T extends Warranty | ProductLink>(
+    item: 'warranty' | 'link',
+    lists: Versions<readonly T[]>,
+  ): T[] =>
+    mergeItems(lists, (values, id) => {
       const side =
         changedSide(values) ??
-        keptSide(values, (warranty) => (warranty === undefined ? Infinity : undefined));
+        keptSide(values, (found) => (found === undefined ? Infinity : undefined));
       if (side) return side;
       const { mine, theirs } = values;
-      if (mine && theirs && !isEqual(unknownIn(mine), unknownIn(theirs))) overlaps.push(id);
-      return choose({ key: `warranty:${id}`, item: 'warranty', mine, theirs });
-    },
+      const hidden = (found: T) => unknownFields(found, KNOWN_FIELDS[item]);
+      if (mine && theirs && !isEqual(hidden(mine), hidden(theirs))) overlaps.push(id);
+      // 項目の名前と値の型は、同じ並びから取り出したので、いつも合っている
+      return choose({ key: `${item}:${id}`, item, mine, theirs } as Conflict);
+    });
+  const warranties = mergePlain(
+    'warranty',
+    mapVersions(versions, (product) => product.warranties),
+  );
+  const links = mergePlain(
+    'link',
+    mapVersions(versions, (product) => product.links ?? []),
   );
 
   const documents = mergeItems(
@@ -164,6 +182,8 @@ export function mergeProducts(
       ...singles,
       ['warranties', warranties],
       ['documents', documents],
+      // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
+      ['links', links.length > 0 || theirs.links?.length === 0 ? links : undefined],
       ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],
       ['deletedAt', deletedAt],
       ...unknowns,
@@ -271,10 +291,6 @@ function hasHiddenDifference(mine: ProductDocument, theirs: ProductDocument): bo
       );
     })
   );
-}
-
-function unknownIn(warranty: Warranty): Fields {
-  return unknownFields(warranty, KNOWN_FIELDS.warranty);
 }
 
 function unknownFields(value: object, known: readonly string[]): Fields {

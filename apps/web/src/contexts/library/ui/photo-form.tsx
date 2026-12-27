@@ -1,5 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
-import { type DocumentType, documentsInUse, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
+import { type DocumentType, hasManual, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   LONG_SIDE,
@@ -9,10 +9,10 @@ import {
   UNEDITED,
 } from '../application/photo.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
-import { DOCUMENT_TYPES } from './documents.tsx';
 import { Jpeg } from './jpeg.tsx';
 import { type CheckedPdf, type PdfProblem, PdfRefused } from '../application/pdf.ts';
 import type { ScreenProps } from './library-screens.tsx';
+import { LinkForm } from './link.tsx';
 import {
   bytesText,
   calledName,
@@ -23,7 +23,7 @@ import {
   problemTextFor,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
-import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
+import { BackBar, Heading, ProblemText, TypeChoice, useAction, useShown } from './parts.tsx';
 import { PhotoEditor } from './photo-editor.tsx';
 import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
@@ -84,7 +84,7 @@ function Form({
   picture = false,
 }: Props & { entry: ProductEntry }) {
   const [type, setType] = useState<DocumentType>(() =>
-    documentsInUse(product).some((document) => document.type === 'manual') ? 'warranty' : 'manual',
+    hasManual(product) ? 'warranty' : 'manual',
   );
   /** 打っていなければ、種類の名前にする */
   const [name, setName] = useState<string | null>(null);
@@ -106,6 +106,7 @@ function Form({
     /** まとめて選んだうちの、開けなかった数。1 枚だけ選んだときは null */
     readonly count: number | null;
   } | null>(null);
+  const [linking, setLinking] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [busy, problem, run] = useAction();
   const shown = useShown();
@@ -201,6 +202,25 @@ function Form({
     );
   }
 
+  if (linking) {
+    return (
+      <LinkForm
+        title="リンクを貼る"
+        product={product}
+        type={type}
+        writable={writable}
+        onBack={() => {
+          setLinking(false);
+        }}
+        onSave={async (input) => {
+          const found = await library.addLink(id, input);
+          if (!found && shown()) leave();
+          return found;
+        }}
+      />
+    );
+  }
+
   const waiting = busy || reading !== null;
   return (
     <>
@@ -235,23 +255,7 @@ function Form({
             </div>
           </div>
         )}
-        {!picture && (
-          <fieldset className="orders">
-            <legend className="visually-hidden">書類の種類</legend>
-            {DOCUMENT_TYPES.map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={option === type}
-                onClick={() => {
-                  setType(option);
-                }}
-              >
-                {DOCUMENT_NAMES[option]}
-              </button>
-            ))}
-          </fieldset>
-        )}
+        {!picture && <TypeChoice type={type} onChoose={setType} />}
         {picture && !taken && (
           <p className="text">
             {calledName(product)}の写真を 1 枚付けます。一覧で、絵の代わりに出します。
@@ -329,9 +333,22 @@ function Form({
               {taken && picture ? 'ほかの写真を選ぶ' : '写真を選ぶ'}
             </PickButton>
             {!picture && !taken && (
-              <PickButton pdf disabled={waiting} onPick={readPdf}>
-                PDF を選ぶ
-              </PickButton>
+              <>
+                <PickButton pdf disabled={waiting} onPick={readPdf}>
+                  PDF を選ぶ
+                </PickButton>
+                <button
+                  type="button"
+                  className="button"
+                  aria-disabled={waiting}
+                  onClick={() => {
+                    if (!waiting) setLinking(true);
+                  }}
+                >
+                  <Icon name="link" />
+                  リンクを貼る
+                </button>
+              </>
             )}
           </div>
         )}

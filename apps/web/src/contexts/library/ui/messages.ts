@@ -3,9 +3,14 @@ import {
   type Conflict,
   type DocumentType,
   MAX_FILES,
+  MAX_LINKS,
+  MAX_URL_LENGTH,
   type Product,
   type ProductDocument,
+  oneLine,
+  type ProductLink,
   type Side,
+  type UrlProblem,
   type Warranty,
 } from '@torisetsu/domain/library';
 import type { PdfProblem } from '../application/pdf.ts';
@@ -40,6 +45,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'files-missing': '書類を送れませんでした。もう一度押してください。',
   'files-incomplete': '書類を送り終わっていません。もう一度押してください。',
   'too-many-files': `1 つの製品に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
+  'too-many-links': `1 つの製品に貼れるリンクは ${String(MAX_LINKS)} までです。使わないものを外してください。`,
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   rejected: 'この製品は、いまのアプリからは送れません。アプリを新しくしてください。',
@@ -98,6 +104,7 @@ export const CONFLICT_NAMES = {
   ...ITEM_NAMES,
   warranty: '保証',
   document: '書類',
+  link: 'リンク',
   picture: PICTURE_NAME,
 };
 
@@ -106,6 +113,14 @@ export const DOCUMENT_NAMES: Record<DocumentType, string> = {
   warranty: '保証書',
   receipt: 'レシート',
   other: 'その他',
+};
+
+/** 貼った URL を受け付けられない理由 */
+export const URL_PROBLEMS: Record<UrlProblem, string> = {
+  'not-https': '「https://」で始まる URL を貼ってください。',
+  credentials: 'ユーザー名やパスワードの入った URL は貼れません。',
+  'too-long': `URL が長すぎます。${MAX_URL_LENGTH.toLocaleString('ja-JP')} 文字までです。`,
+  broken: 'この URL は使えません。もう一度コピーして、貼ってください。',
 };
 
 /** 写真を受け付けられない理由 */
@@ -223,15 +238,20 @@ interface Sized {
   readonly note?: string;
   readonly warranties: readonly object[];
   readonly documents?: readonly object[];
+  readonly links?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
-export function shorteningText({ note, warranties, documents = [] }: Sized): string {
+export function shorteningText({ note, warranties, documents = [], links = [] }: Sized): string {
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
   const long = note ? bytes(note) : 0;
   const files = documents.length > 0 ? bytes(documents) : 0;
+  const pasted = links.length > 0 ? bytes(links) : 0;
+  if (pasted >= 1024 && pasted > Math.max(long, spare, files)) {
+    return 'リンクを減らすか、短い URL にしてください。';
+  }
   if (files >= 1024 && files > Math.max(long, spare)) return '書類を減らしてください。';
   // ほかの項目が場所を取っている
   if (long + spare < 1024) return '入れた内容を短くしてください。';
@@ -264,6 +284,9 @@ function warrantyText(warranty: Warranty): string {
   return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}`;
 }
 
+const linkText = ({ type, name, url }: ProductLink): string =>
+  `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
+
 /** 重なった所の、片方の値 */
 export function sideText(conflict: Conflict, side: Side): string {
   switch (conflict.item) {
@@ -276,6 +299,10 @@ export function sideText(conflict: Conflict, side: Side): string {
     case 'document': {
       const document = conflict[side];
       return document && document.deletedAt === undefined ? document.name : 'なし';
+    }
+    case 'link': {
+      const link = conflict[side];
+      return link ? linkText(link) : 'なし';
     }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';

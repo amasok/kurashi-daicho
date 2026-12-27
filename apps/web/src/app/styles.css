@@ -768,6 +768,10 @@ footer.version {
   color: var(--quiet);
 }
 
+.rows :is(strong, span) {
+  overflow-wrap: anywhere;
+}
+
 .rows .row-action {
   flex: none;
   min-width: 44px;
@@ -781,6 +785,15 @@ footer.version {
   border: 0;
   border-radius: 8px;
   cursor: pointer;
+}
+
+/* 消すのではなく、直す画面へ移るもの */
+.rows a.row-action {
+  justify-content: center;
+  margin: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .rows .row-action[aria-disabled='true'] {

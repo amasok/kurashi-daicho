@@ -1,7 +1,7 @@
-import type { WarrantyState } from '@torisetsu/domain/library';
+import { DOCUMENT_TYPES, type DocumentType, type WarrantyState } from '@torisetsu/domain/library';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { WriteProblem } from '../application/state.ts';
-import { problemText } from './messages.ts';
+import { DOCUMENT_NAMES, problemText } from './messages.ts';
 import { Icon } from './pictures.tsx';
 
 /** 画面の見出し。画面が替わったことが読み上げで分かるように、出たときにここへ移る */
@@ -59,6 +59,33 @@ export function ProblemText({
     <div id={id} role="alert">
       {problem && <p className="problem">{text(problem)}</p>}
     </div>
+  );
+}
+
+/** 書類の種類を選ぶ */
+export function TypeChoice({
+  type,
+  onChoose,
+}: {
+  type: DocumentType;
+  onChoose: (type: DocumentType) => void;
+}) {
+  return (
+    <fieldset className="orders">
+      <legend className="visually-hidden">書類の種類</legend>
+      {DOCUMENT_TYPES.map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={option === type}
+          onClick={() => {
+            onChoose(option);
+          }}
+        >
+          {DOCUMENT_NAMES[option]}
+        </button>
+      ))}
+    </fieldset>
   );
 }
 

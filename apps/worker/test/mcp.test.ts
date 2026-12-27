@@ -144,6 +144,24 @@ describe('find_products', () => {
     );
   });
 
+  it('説明書のリンクがあれば、説明書があるものとして扱う', async () => {
+    const { account, library, agent } = await setUp();
+    const link = (type: string) => ({
+      id: crypto.randomUUID(),
+      type,
+      name: '名前',
+      url: 'https://drive.example.com/1',
+    });
+    await addProduct(library, account, { name: 'リンク', links: [link('manual')] });
+    await addProduct(library, account, { name: 'レシートだけ', links: [link('receipt')] });
+    expect(namesOf(await agent.read('find_products', { waitingForManual: true }))).toEqual([
+      'レシートだけ',
+    ]);
+    expect((await agent.read('find_products', { query: 'リンク' })).products[0]?.manual).toBe(
+      'attached',
+    );
+  });
+
   it('消したものは出ない。開けない記録と読めない形は、数だけを返す', async () => {
     const { account, library, agent } = await setUp();
     await addProduct(library, account);
@@ -250,13 +268,19 @@ describe('続き', () => {
 });
 
 describe('get_product', () => {
-  it('保証の ID と期限、書類の種類・名前・ページ数を返し、ファイルの ID と鍵は返さない', async () => {
+  it('保証の ID と期限、書類の種類・名前・ページ数、リンクを返し、ファイルの ID と鍵は返さない', async () => {
     const { account, library, agent } = await setUp();
     const [maker, extended] = [
       warranty({ months: 12 }),
       warranty({ type: 'extended', endsOn: '2030-12-31' }),
     ];
     const [manual, removed] = [document(), document({ name: '消した書類', deletedAt: 1 })];
+    const link = {
+      id: crypto.randomUUID(),
+      type: 'receipt',
+      name: 'レシート',
+      url: 'https://drive.example.com/1',
+    };
     const picture = { documentId: manual.id, thumbnail: 'c2VjcmV0' };
     const id = crypto.randomUUID();
     await library.write(id, 0, {
@@ -269,6 +293,7 @@ describe('get_product', () => {
           note: '1 行目\n2 行目',
           warranties: [maker, extended],
           documents: [manual, removed],
+          links: [{ ...link, later: '後から足した項目' }],
           picture,
           later: '後から足した項目',
         }),
@@ -288,9 +313,12 @@ describe('get_product', () => {
         { id: extended.id, type: 'extended', endsOn: '2030-12-31', expiresOn: '2030-12-31' },
       ],
       documents: [{ type: 'manual', name: '架空の説明書', pages: 13 }],
+      links: [{ type: 'receipt', name: 'レシート', url: 'https://drive.example.com/1' }],
     });
     for (const hidden of [
       manual.id,
+      link.id,
+      '後から足した項目',
       ...manual.files.map((file) => file.id),
       FILE_KEY,
       'c2VjcmV0',

@@ -1,10 +1,16 @@
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+import { isLinkUrl } from './link-url.ts';
 
 /** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる */
 export const PRODUCT_FORMAT = 1;
 
 /** 1 つの製品に付けられるファイルの数。断るのはサーバー */
 export const MAX_FILES = 40;
+/**
+ * 1 つの製品に貼れるリンクの数。足すときだけ断る。
+ * 2 台で足したものをまとめて超えても、記録は読めなければならないので、読むときは断らない
+ */
+export const MAX_LINKS = 20;
 /** 1 つのファイルの大きさの上限 (バイト)。断るのはサーバー */
 export const MAX_FILE_BYTES = 30_000_000;
 
@@ -21,7 +27,8 @@ export const MAX_THUMBNAIL_BYTES = 4096;
 export const MAX_PRICE = 999_999_999;
 
 export type WarrantyType = 'maker' | 'extended';
-export type DocumentType = 'manual' | 'warranty' | 'receipt' | 'other';
+export const DOCUMENT_TYPES = ['manual', 'warranty', 'receipt', 'other'] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 export type FileType = 'pdf' | 'jpeg';
 
 /** 終わりは、長さ (月) か、終わりの日のどちらかで持つ */
@@ -54,6 +61,15 @@ export interface ProductDocument {
   readonly deletedAt?: number;
 }
 
+/** よそに置いてある書類への、リンク。先のものは、アプリに写さず、取りにも行かない */
+export interface ProductLink {
+  readonly id: string;
+  readonly type: DocumentType;
+  readonly name: string;
+  /** `https:` だけ。`isLinkUrl` に合うもの */
+  readonly url: string;
+}
+
 /** 製品の写真。元の大きさのものは書類に置き、一覧はこの小さな絵だけで描く */
 export interface Picture {
   /** 元の大きさの写真が入った書類の ID */
@@ -82,6 +98,7 @@ export interface Product {
   readonly disposedOn?: CalendarDate;
   readonly warranties: readonly Warranty[];
   readonly documents: readonly ProductDocument[];
+  readonly links?: readonly ProductLink[];
   readonly picture?: Picture;
   /** 端末の時計での日時 (ミリ秒) */
   readonly editedAt: number;
@@ -165,11 +182,18 @@ const WARRANTY = {
 
 const DOCUMENT = {
   id: isId,
-  type: oneOf(['manual', 'warranty', 'receipt', 'other'] satisfies DocumentType[]),
+  type: oneOf(DOCUMENT_TYPES),
   name: isText,
   files: listOf(FILE),
   deletedAt: optional(isTime),
 } satisfies Record<keyof ProductDocument, Check>;
+
+const LINK = {
+  id: isId,
+  type: oneOf(DOCUMENT_TYPES),
+  name: isText,
+  url: isLinkUrl,
+} satisfies Record<keyof ProductLink, Check>;
 
 const PICTURE = {
   documentId: isId,
@@ -193,6 +217,7 @@ const PRODUCT = {
     ({ months, endsOn }) => (months === undefined) !== (endsOn === undefined),
   ),
   documents: listOf(DOCUMENT),
+  links: optional(listOf(LINK)),
   picture: optional((value) => isFields(value) && conforms(value, PICTURE)),
   editedAt: isTime,
   deletedAt: optional(isTime),
@@ -204,6 +229,7 @@ export const KNOWN_FIELDS = {
   warranty: Object.keys(WARRANTY),
   document: Object.keys(DOCUMENT),
   file: Object.keys(FILE),
+  link: Object.keys(LINK),
 } as const;
 
 /** 復号した JSON を読む。形と長さを確かめ、値は作り変えない */

@@ -20,6 +20,9 @@ const THEIRS: Record<Overlap['origin'], string> = {
   screen: 'ほかの画面か端末',
 };
 
+/** 長くなるので、小さな字で、改行も出すもの */
+const WRITTEN: readonly Conflict['item'][] = ['note', 'link'];
+
 /** 送信待ちの重なり。選び終わるまで、自分の変更は消さない */
 export function OverlapScreen({
   library,
@@ -140,7 +143,7 @@ export function OverlapPicker({
                     <ProductImage product={option === 'mine' ? mine : theirs} width={76} />
                   )}
                   <span>
-                    <strong className={conflict.item === 'note' ? 'written' : undefined}>
+                    <strong className={WRITTEN.includes(conflict.item) ? 'written' : undefined}>
                       {sideText(conflict, option)}
                     </strong>
                     <span>
