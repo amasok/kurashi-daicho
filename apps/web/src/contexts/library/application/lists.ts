@@ -1,15 +1,21 @@
 import {
+  type AmountChange,
+  amountChanges,
   type CalendarDate,
   deadlinesOf,
   deletedDocuments,
+  hasPrice,
   type Kind,
   kindOf,
   KINDS,
   matchesSearch,
+  type Paying,
+  payingOf,
   type Product,
   type ProductDocument,
   searchKeys,
   shownDeadlines,
+  totalsOf,
   withoutExpired,
 } from '@torisetsu/domain/library';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
@@ -165,6 +171,56 @@ export function listDeadlines(entries: readonly ProductEntry[], today: CalendarD
 }
 
 const JAPANESE = new Intl.Collator('ja');
+
+/** お金の画面の、払っているものの 1 行 */
+export interface PayingRow extends Paying {
+  readonly entry: ProductEntry;
+  /** いちばん多いものを 1 としたときの、月あたりの割合 */
+  readonly share: number;
+}
+
+/** 金額が変わった記録の 1 行 */
+export interface ChangeRow extends AmountChange {
+  readonly entry: ProductEntry;
+  readonly payment: Paying['payment'];
+}
+
+export interface MoneyList {
+  readonly monthly: number;
+  readonly yearly: number;
+  /** 月あたりの多い順。同じなら名前の順 */
+  readonly paying: readonly PayingRow[];
+  /** いま払っているものの金額が変わった記録。新しい順。これから変わるものも入る */
+  readonly changes: readonly ChangeRow[];
+}
+
+/** 支払いを、1 つずつの行にする。1 つの記録に複数あれば、分けて出す */
+export function listMoney(items: readonly ListItem[], today: CalendarDate): MoneyList {
+  const nameOf = ({ entry: { product }, payment }: Omit<PayingRow, 'share'>) =>
+    `${product.nickname ?? product.name} ${payment.name}`;
+  const rows = items
+    .flatMap(({ entry }) => payingOf(entry.product, today).map((paying) => ({ entry, ...paying })))
+    .sort((a, b) => b.monthly - a.monthly || JAPANESE.compare(nameOf(a), nameOf(b)));
+  const most = rows[0]?.monthly ?? 0;
+  return {
+    ...totalsOf(
+      items.map(({ entry }) => entry.product),
+      today,
+    ),
+    paying: rows.map((row) => ({ ...row, share: most > 0 ? row.monthly / most : 0 })),
+    changes: rows
+      .flatMap(({ entry, payment }) =>
+        amountChanges(entry.product, payment.id)
+          .reverse()
+          .map((change) => ({ entry, payment, ...change })),
+      )
+      .sort((a, b) => compare(b.on, a.on)),
+  };
+}
+
+/** メニューに「お金」を出すか。使っているものに、続く支払いの金額が 1 つでもあれば出す */
+export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
+  entries.some((entry) => isInUse(entry) && hasPrice(entry.product));
 
 /** 使っている種類。決まった順に並べる */
 export function usedKinds(items: readonly ListItem[]): Kind[] {

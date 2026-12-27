@@ -1,0 +1,109 @@
+// お金の画面の並びと、重なりの画面で隠す金額。中身は架空のもの
+import type { CalendarDate, Conflict, Disposal, HistoryEntry } from '@torisetsu/domain/library';
+import { expect, it } from 'vitest';
+import { listMoney, listProducts } from '../src/contexts/library/application/lists.ts';
+import { hasMoney, type ProductEntry } from '../src/contexts/library/index.ts';
+import { showsAmount, sideText } from '../src/contexts/library/ui/messages.ts';
+import { routeOf } from '../src/contexts/library/ui/navigation.ts';
+
+const day = (text: string) => text as CalendarDate;
+const TODAY = day('2026-12-27');
+
+/** 支払いごとの、いつから・いくら・何か月ごと */
+type Prices = Record<string, readonly (readonly [on: string, amount: number, every: number])[]>;
+const entry = (name: string, prices: Prices, part: object = {}): ProductEntry => ({
+  ...{ id: name, vaultId: 'mine', version: 1, generation: 1, locked: null, waiting: null },
+  ...{ unsentFiles: [], expired: [], deletedAt: null },
+  product: {
+    ...{ format: 1, name, warranties: [], documents: [], editedAt: 1 },
+    payments: Object.keys(prices).map((payment) => ({ id: payment, name: payment })),
+    history: Object.entries(prices).flatMap(([paymentId, list]) =>
+      list.map(([on, amount, every], index) => ({
+        ...{ id: `${paymentId} ${String(index)}`, on: day(on), paymentId, amount, every },
+      })),
+    ),
+    ...part,
+  },
+});
+const moneyOf = (...entries: ProductEntry[]) => listMoney(listProducts(entries, TODAY), TODAY);
+
+it('支払いごとに、月あたりの多い順に並べ、いちばん多いものとの割合を付ける', () => {
+  const { monthly, yearly, paying } = moneyOf(
+    entry('動画', { 月額: [['2026-01-01', 1000, 1]] }),
+    entry('車', { 任意保険: [['2026-01-01', 60_000, 12]], 自動車税: [['2026-05-01', 12_000, 12]] }),
+    entry('音楽', { 月額: [['2026-01-01', 1000, 1]] }),
+    entry('手放した', { 月額: [['2026-01-01', 9000, 1]] }, { disposedOn: '2026-02-01' }),
+  );
+  expect([monthly, yearly]).toEqual([8000, 96_000]);
+  expect(paying.map(({ entry: { id }, payment, share }) => [id, payment.name, share])).toEqual([
+    ['車', '任意保険', 1],
+    ['音楽', '月額', 0.2],
+    ['車', '自動車税', 0.2],
+    ['動画', '月額', 0.2],
+  ]);
+  expect(moneyOf(entry('無料', { 月額: [['2026-01-01', 0, 1]] })).paying[0]?.share).toBe(0);
+});
+
+it('金額が変わった記録を、新しい順に並べる。払っていないものの分は出さない', () => {
+  const { changes } = moneyOf(
+    entry('動画', {
+      月額: [
+        ['2025-01-01', 990, 1],
+        ['2026-01-01', 1190, 1],
+        ['2027-02-01', 9900, 12],
+      ],
+    }),
+    entry('音楽', {
+      月額: [
+        ['2025-01-01', 980, 1],
+        ['2026-06-01', 880, 1],
+      ],
+    }),
+    entry(
+      'やめた',
+      {
+        月額: [
+          ['2025-01-01', 100, 1],
+          ['2025-06-01', 200, 1],
+        ],
+      },
+      { payments: [{ id: '月額', name: '月額', stoppedOn: '2026-01-01' }] },
+    ),
+  );
+  expect(changes.map((change) => [change.entry.id, change.on, change.difference])).toEqual([
+    ['動画', '2027-02-01', undefined],
+    ['音楽', '2026-06-01', -100],
+    ['動画', '2026-01-01', 200],
+  ]);
+});
+
+it('使っているものに続く支払いの金額があるときだけ、メニューに「お金」を出す', () => {
+  const paid = { 月額: [['2026-01-01', 100, 1]] } as const;
+  expect(hasMoney([entry('動画', paid)])).toBe(true);
+  expect(hasMoney([])).toBe(false);
+  expect(hasMoney([entry('買ったもの', {}, { price: 5000 })])).toBe(false);
+  expect(hasMoney([entry('金額なし', { 月額: [] })])).toBe(false);
+  expect(hasMoney([entry('手放した', paid, { disposedOn: '2026-02-01' })])).toBe(false);
+  expect(hasMoney([entry('消した', paid, { deletedAt: 1 })])).toBe(false);
+  expect(routeOf('/money')).toEqual({ screen: 'money' });
+});
+
+it('隠している間は、重なりのどの項目にも金額を出さない', () => {
+  const history = { id: 'h', on: TODAY, amount: 73_451, every: 1, note: '値上げ' } as HistoryEntry;
+  const disposal: Disposal = { how: 'sold', amount: 73_451, to: '架空の店' };
+  const conflicts = [
+    { item: 'price', key: 'price', mine: 73_451, theirs: undefined },
+    { item: 'history', key: 'history:h', mine: history, theirs: undefined },
+    { item: 'disposal', key: 'disposal', mine: disposal, theirs: undefined },
+  ] as unknown as Conflict[];
+  for (const conflict of conflicts) {
+    expect(showsAmount(conflict)).toBe(true);
+    expect(sideText(conflict, 'mine')).toContain('73,451円');
+    const hidden = sideText(conflict, 'mine', {}, {}, true);
+    expect(hidden).toContain('•••円');
+    expect(hidden).not.toMatch(/73|451/);
+    expect(sideText(conflict, 'theirs', {}, {}, true)).toBe('なし');
+  }
+  const note = { item: 'note', key: 'note', mine: 'a', theirs: 'b' } as unknown as Conflict;
+  expect(showsAmount(note)).toBe(false);
+});

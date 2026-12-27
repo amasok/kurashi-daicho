@@ -20,7 +20,8 @@ import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
-import { LIST_PATH, type Navigation, routeOf, type TopPath } from './navigation.ts';
+import { MoneyPane } from './money.tsx';
+import { type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
 import { PaymentScreen } from './payment-form.tsx';
@@ -70,20 +71,21 @@ export function LibraryScreens({
   ...screen
 }: ScreenProps & {
   path: string;
-  /** 最後に見ていた、期限か一覧。製品を開いている間は、横に残す */
+  /** 最後に見ていた、期限・一覧・お金。製品を開いている間は、横に残す */
   top: TopPath;
   /** つながりなどの知らせ */
   bars: ReactNode;
 }) {
   const { state, navigation } = screen;
-  const route = routeOf(path) ?? { screen: top === LIST_PATH ? 'list' : 'deadlines' };
+  const route = routeOf(path) ?? { screen: topScreen(top) };
+  const topName = topScreen(top);
   const wide = useWide();
   const today = useToday();
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<Kind | null>(null);
   /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
   const [unchecked, setUnchecked] = useState(false);
-  /** 期限か一覧に戻ったときに伝えること。そこから離れたら消す */
+  /** 期限・一覧・お金に戻ったときに伝えること。そこから離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
   const disposed = useMemo(() => listDisposed(state.entries), [state.entries]);
@@ -93,13 +95,13 @@ export function LibraryScreens({
     () => (searched.trim() === '' ? [] : search([...items, ...disposed], searched)),
     [items, disposed, searched],
   );
-  // 期限と一覧を行き来したら、検索を終える。製品を開いて戻ったときは残す
+  // 期限・一覧・お金を行き来したら、検索を終える。製品を開いて戻ったときは残す
   const [searchedIn, setSearchedIn] = useState(top);
   if (top !== searchedIn) {
     setSearchedIn(top);
     setQuery('');
   }
-  if (route.screen !== 'deadlines' && route.screen !== 'list' && notice !== null) setNotice(null);
+  if (route.screen !== topName && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
   if (unchecked && !items.some(({ entry }) => isUnchecked(entry))) setUnchecked(false);
   if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
@@ -156,7 +158,7 @@ export function LibraryScreens({
     settled: query === searched,
   };
   const list =
-    top === LIST_PATH ? (
+    topName === 'list' ? (
       <ListPane
         {...pane}
         key="list"
@@ -167,6 +169,8 @@ export function LibraryScreens({
         unchecked={unchecked}
         onUnchecked={setUnchecked}
       />
+    ) : topName === 'money' ? (
+      <MoneyPane {...pane} key="money" shown={inVault(items)} today={today} />
     ) : (
       <DeadlinesPane {...pane} key="deadlines" today={today} />
     );
@@ -249,7 +253,11 @@ export function LibraryScreens({
   return (
     <div className="panes">
       {(wide || !detail) && (
-        <Pane key="list" className="list-pane" aria-label={wide ? '記録の一覧' : undefined}>
+        <Pane
+          key="list"
+          className="list-pane"
+          aria-label={wide ? (topName === 'money' ? 'お金の一覧' : '記録の一覧') : undefined}
+        >
           {list}
         </Pane>
       )}

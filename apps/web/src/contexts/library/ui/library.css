@@ -141,6 +141,61 @@
   color: inherit;
 }
 
+/* お金 */
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 18px 20px;
+  margin: 0;
+  background: var(--marker);
+}
+
+.notices + .totals {
+  margin-top: 14px;
+}
+
+/* 桁が多くて並ばなければ、下に送る */
+.totals > div {
+  flex: 1 1 calc(50% - 6px);
+}
+
+.totals dt {
+  font-size: 13px;
+}
+
+.totals dd {
+  margin: 0;
+  font-size: clamp(20px, 6.4vw, 25px);
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.totals + .list {
+  padding-top: 20px;
+}
+
+.meter {
+  height: 8px;
+  margin-top: 6px;
+  background: var(--wash);
+  border-radius: 4px;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  border-radius: 4px;
+}
+
+.rows .row-amount .whole {
+  font-size: inherit;
+  color: inherit;
+}
+
 .days-left {
   flex: none;
   font-size: 15px;

@@ -1,8 +1,17 @@
 import { isEqual, MAX_NOTE_LENGTH, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
-import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type SubmitEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { WriteProblem } from '../application/state.ts';
-import { FIRST_DAY, LAST_DAY } from './messages.ts';
+import { useAmountsHidden } from './amount.tsx';
+import { FIRST_DAY, HIDDEN_AMOUNT, LAST_DAY } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 
 // 入力の欄と、欄の間違いの見せ方。登録・期限・支払い・記録の画面が、同じものを使う
@@ -32,9 +41,60 @@ export function DateField(props: FieldProps & { required?: boolean }) {
   return <Field {...props} type="date" min={FIRST_DAY} max={LAST_DAY} />;
 }
 
-/** 税込みの円。全角やカンマも読めるので、数字の欄にはしない */
-export function AmountField(props: FieldProps & { required?: boolean }) {
-  return <Field {...props} type="text" inputMode="numeric" />;
+/**
+ * 税込みの円。全角やカンマも読めるので、数字の欄にはしない。
+ * 金額を隠していても、欄に触れたら、直せるように見せる。画面を開き直すと、また隠れる
+ */
+export function AmountField({
+  value,
+  hint,
+  onChange,
+  ...props
+}: FieldProps & { required?: boolean }) {
+  const hidden = useAmountsHidden();
+  const [focused, setFocused] = useState(false);
+  /** 隠している間に触れた。離れても、直したものを確かめられるように見せておく */
+  const [revealed, setRevealed] = useState(false);
+  const masked = hidden && !focused && !revealed && value !== '';
+  const input = useRef<HTMLInputElement>(null);
+  /** 隠した欄を、押して開いているところ */
+  const pressing = useRef(false);
+  /** 隠した欄に入ったところ。中身が替わると選んだ所が消えるので、打てば置き換わるように、全体を選び直す */
+  const unmasking = useRef(false);
+  useLayoutEffect(() => {
+    if (unmasking.current) input.current?.select();
+    unmasking.current = false;
+  }, [masked]);
+  return (
+    <Field
+      {...props}
+      type="text"
+      inputMode="numeric"
+      value={masked ? HIDDEN_AMOUNT : value}
+      hint={masked ? `${hint ?? ''}隠しています。欄に触れると見えます。` : hint}
+      ref={input}
+      onPointerDown={() => {
+        pressing.current = masked;
+      }}
+      onMouseUp={(event) => {
+        // Safari は、指やボタンを離したときに、選んだ所を消す
+        if (pressing.current) event.preventDefault();
+        pressing.current = false;
+      }}
+      onFocus={() => {
+        unmasking.current = masked;
+        setFocused(true);
+        if (hidden) setRevealed(true);
+      }}
+      onBlur={() => {
+        setFocused(false);
+      }}
+      onChange={(entered) => {
+        // 隠した印に打ち足したものを、金額として受け取らない
+        if (!masked) onChange(entered);
+      }}
+    />
+  );
 }
 
 export function Field({
@@ -47,7 +107,18 @@ export function Field({
 }: FieldProps &
   Pick<
     React.ComponentProps<'input'>,
-    'type' | 'inputMode' | 'maxLength' | 'placeholder' | 'required' | 'min' | 'max'
+    | 'type'
+    | 'inputMode'
+    | 'maxLength'
+    | 'placeholder'
+    | 'required'
+    | 'min'
+    | 'max'
+    | 'ref'
+    | 'onFocus'
+    | 'onBlur'
+    | 'onPointerDown'
+    | 'onMouseUp'
   >) {
   const id = useId();
   return (

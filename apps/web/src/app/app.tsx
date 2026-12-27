@@ -5,9 +5,11 @@ import { JoinNote } from '../contexts/household/ui/join.tsx';
 import type { Identity } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
+import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
 import { isForm } from '../contexts/library/ui/navigation.ts';
 import { Cover } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
+import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
 import { InstallBar } from './install-guide.tsx';
 import { useLeaveWarning } from './use-leave-warning.ts';
@@ -26,6 +28,7 @@ export function App({
   households,
   updates,
   install,
+  amounts,
 }: {
   identity: Identity;
   library: Library;
@@ -33,6 +36,7 @@ export function App({
   households: Households;
   updates: Updates | null;
   install: Install;
+  amounts: HiddenAmounts;
 }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
   const updateReady = useSyncExternalStore(
@@ -44,6 +48,7 @@ export function App({
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const householdState = useSyncExternalStore(households.subscribe, households.state);
   const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
+  const { hidden } = useSyncExternalStore(amounts.subscribe, amounts.state);
   const path = usePath();
   // 読み直すと、入力した内容や、端末に残していない変更が消える
   const making =
@@ -62,7 +67,7 @@ export function App({
   }, [view.screen]);
 
   return (
-    <>
+    <HiddenAmountsProvider value={hidden}>
       {view.screen === 'open' ? (
         <Home
           key={view.account.accountId}
@@ -73,6 +78,7 @@ export function App({
           view={view}
           state={state}
           install={install}
+          amounts={amounts}
         />
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
@@ -114,6 +120,6 @@ export function App({
           </div>
         )}
       </div>
-    </>
+    </HiddenAmountsProvider>
   );
 }

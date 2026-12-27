@@ -158,6 +158,8 @@ export const everyText = (months: number): string =>
 
 /** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
 export const priceText = (price: number): string => `${price.toLocaleString('ja-JP')}円`;
+/** 隠した金額。桁の数も分からないように、いつも同じにする */
+export const HIDDEN_AMOUNT = '•••円';
 
 export const ORDER_NAMES: Record<ListOrder, string> = {
   deadline: '期限が近い順',
@@ -515,11 +517,16 @@ const paymentText = (
     stoppedOn !== undefined && `${dateText(stoppedOn)}に止めた`,
   );
 
-function historyText(entry: HistoryEntry, sides: Sides, other: HistoryEntry | undefined): string {
+function historyText(
+  entry: HistoryEntry,
+  sides: Sides,
+  other: HistoryEntry | undefined,
+  amountText: AmountText,
+): string {
   const { on, deadlineId, previousDueOn, paymentId, amount, every, note } = entry;
   const price = [
     paymentId !== undefined && nameIn('payments', paymentId, sides, other?.paymentId),
-    amount !== undefined && priceText(amount),
+    amount !== undefined && amountText(amount),
     every !== undefined && `${String(every)} か月ごと`,
   ];
   return linesOf(
@@ -541,27 +548,45 @@ const cancellationText = ({ web, url, phone, fee, note }: Cancellation): string 
     note,
   );
 
-const disposalText = ({ how, amount, to }: Disposal): string =>
+const disposalText = ({ how, amount, to }: Disposal, amountText: AmountText): string =>
   linesOf(
     how !== undefined && (isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方'),
-    amount !== undefined && priceText(amount),
+    amount !== undefined && amountText(amount),
     to !== undefined && `相手 ${oneLine(to)}`,
   );
 
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
+type AmountText = (amount: number) => string;
+
+/** 重なった所に、金額が出る */
+export function showsAmount(conflict: Conflict): boolean {
+  switch (conflict.item) {
+    case 'price':
+      return true;
+    case 'history':
+    case 'disposal':
+      return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
+    default:
+      return false;
+  }
+}
+
 /**
  * 重なった所の、片方の値
  * @param own その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
  * @param other もう片方の記録
+ * @param hidesAmounts 金額を隠す
  */
 export function sideText(
   conflict: Conflict,
   side: Side,
   own: Named = {},
   other: Named = {},
+  hidesAmounts = false,
 ): string {
+  const amountText = hidesAmounts ? () => HIDDEN_AMOUNT : priceText;
   const sides = { own, other, side };
   const opposite = side === 'mine' ? 'theirs' : 'mine';
   switch (conflict.item) {
@@ -589,7 +614,7 @@ export function sideText(
     }
     case 'history': {
       const entry = conflict[side];
-      return entry ? historyText(entry, sides, conflict[opposite]) : 'なし';
+      return entry ? historyText(entry, sides, conflict[opposite], amountText) : 'なし';
     }
     case 'cancellation': {
       const cancellation = conflict[side];
@@ -597,7 +622,7 @@ export function sideText(
     }
     case 'disposal': {
       const disposal = conflict[side];
-      return (disposal && disposalText(disposal)) || 'なし';
+      return (disposal && disposalText(disposal, amountText)) || 'なし';
     }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
@@ -611,7 +636,7 @@ export function sideText(
     }
     case 'price': {
       const price = conflict[side];
-      return price === undefined ? 'なし' : priceText(price);
+      return price === undefined ? 'なし' : amountText(price);
     }
     default:
       return conflict[side] ?? 'なし';

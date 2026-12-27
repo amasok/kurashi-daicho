@@ -7,7 +7,7 @@ import { Items } from './list.tsx';
 import { Heading } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 
-/** 期限と一覧の、どちらにも渡すもの */
+/** 期限・一覧・お金の、どれにも渡すもの */
 export interface TopPaneProps extends ScreenProps {
   /** すべての保管庫の、使っているもの */
   readonly items: readonly ListItem[];
@@ -188,7 +188,7 @@ function Empty({
 }
 
 /** 受け取りの様子と、読めなかったもの */
-function Receiving({
+export function Receiving({
   state: { status, complete, receiving, problem, unread, storageFailed },
   online,
   onRetry,
