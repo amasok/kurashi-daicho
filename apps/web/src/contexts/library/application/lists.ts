@@ -9,6 +9,7 @@ import {
   kindOf,
   KINDS,
   matchesSearch,
+  noticeDaysOf,
   type Paying,
   payingOf,
   type Product,
@@ -239,6 +240,16 @@ export function usageOf(entries: readonly ProductEntry[]): VaultUsage {
     bytes: files.reduce((total, { size }) => total + size, 0),
   };
 }
+
+/** 使っているものに、知らせる期限が 1 つでもあるか */
+export const hasNotice = (entries: readonly ProductEntry[]): boolean =>
+  entries.some(
+    (entry) =>
+      isInUse(entry) &&
+      deadlinesOf(entry.product).some(
+        (deadline) => noticeDaysOf(entry.product, deadline).length > 0,
+      ),
+  );
 
 /** 使っている種類。決まった順に並べる */
 export function usedKinds(items: readonly ListItem[]): Kind[] {

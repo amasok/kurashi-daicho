@@ -12,11 +12,18 @@ const invite = { id: ID, keyVersion: 1, secret: wrap, role: 'edit', expiresAt: 1
 const household = {
   ...{ id: ID, keyVersion: 1, managerId: ID, term: 1, name, latestChange: 0, products: 0 },
   keyWrap: { kind: 'shared', wrap },
+  previousKeys: [{ keyVersion: 1, previousVersion: 1, key: wrap }],
+  ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, managerDetachedBy: null },
+  left: [{ accountId: ID, name }],
   notes: { version: 1, term: 1, content: sealed },
   members: [member],
   invites: [invite],
 };
-const response = { enabled: true, households: [household], ended: [{ id: ID, endedAt: 1 }] };
+const response = {
+  enabled: true,
+  households: [household],
+  ended: [{ id: ID, endedAt: 1, reason: null }],
+};
 const event = {
   id: ID,
   kind: 'joined',

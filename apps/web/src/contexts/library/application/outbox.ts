@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  type Disposal,
   type Conflict,
   expiredDocuments,
   filesInUse,
@@ -111,15 +112,19 @@ export function withDeletion(product: Product, deletedAt: number | null): Produc
   return deletedAt === null ? marked : { ...marked, deletedAt };
 }
 
-/** 手放した日だけを変える */
+/** 手放した記録だけを変える。前の画面で取り消して、日のないまま残ったものも片付ける */
 export function withDisposal(
   product: Product,
   disposedOn: CalendarDate | null,
   editedAt: number,
+  disposal: Disposal = {},
 ): Product {
   const marked = { ...product, editedAt };
   delete marked.disposedOn;
-  return disposedOn === null ? marked : { ...marked, disposedOn };
+  delete marked.disposal;
+  if (disposedOn === null) return marked;
+  const isBlank = Object.keys(disposal).length === 0;
+  return { ...marked, disposedOn, ...(!isBlank && { disposal }) };
 }
 
 /**

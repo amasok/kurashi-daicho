@@ -11,15 +11,20 @@ type WithHistory = Pick<Product | NewerProduct, 'history'>;
  * ID が小さいほうだけを返す
  */
 export function historyOf({ history = [] }: WithHistory): HistoryEntry[] {
-  return smallestOf(history, sameness).sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const keys = samenessIn(history);
+  return smallestOf(history, (entry) => keys.get(entry) ?? entry.id).sort((a, b) =>
+    a.on < b.on ? -1 : a.on > b.on ? 1 : 0,
+  );
 }
 
 /** 同じ記録とみなす、ほかのものの ID。`historyOf` が隠しているもの */
 export function twinsOf({ history = [] }: WithHistory, id: string): string[] {
   const found = history.find((entry) => entry.id === id);
   if (!found) return [];
-  const key = sameness(found);
-  return history.flatMap((entry) => (entry.id !== id && sameness(entry) === key ? [entry.id] : []));
+  const keys = samenessIn(history);
+  return history.flatMap((entry) =>
+    entry.id !== id && keys.get(entry) === keys.get(found) ? [entry.id] : [],
+  );
 }
 
 /** `keyOf` が同じものの中で、ID がいちばん小さいものだけを、並びの順のまま残す */
@@ -37,16 +42,25 @@ export function smallestOf<T extends HistoryEntry>(
 }
 
 /**
- * 同じ記録とみなすもの。更新なら、押した日が違ってもよい。金額だけの記録は、日も比べる。
- * 値上げの後に前の金額へ戻したものを、同じ記録にしないため
+ * 同じ記録とみなすものに、同じ印を付ける。更新なら、押した日が違ってもよい。金額だけの記録は、日も比べる。
+ * 値上げの後に前の金額へ戻したものを、同じ記録にしないため。同じ日の中でも、間に違う金額があれば、
+ * 戻したものとみなす。2 台が別々に入れた同じ金額は、並びの中で続いている
  */
-function sameness({ on, deadlineId, previousDueOn, ...entry }: HistoryEntry): string {
-  const { paymentId, amount, every, note } = entry;
-  const isRenewal = deadlineId !== undefined && previousDueOn !== undefined;
-  return JSON.stringify([
-    ...[deadlineId, previousDueOn, paymentId, amount, every, note],
-    isRenewal ? null : on,
-  ]);
+function samenessIn(history: readonly HistoryEntry[]): ReadonlyMap<HistoryEntry, string> {
+  /** 支払いと日ごとの、最後の金額と、その日に変わった回数 */
+  const days = new Map<string, { readonly price: string; readonly changes: number }>();
+  return new Map(
+    history.map((entry) => {
+      const { on, deadlineId, previousDueOn, paymentId, amount, every, note } = entry;
+      const [day, price] = [JSON.stringify([paymentId, on]), JSON.stringify([amount, every])];
+      const last = days.get(day);
+      const changes = !last ? 0 : last.changes + (last.price === price ? 0 : 1);
+      days.set(day, { price, changes });
+      const isRenewal = deadlineId !== undefined && previousDueOn !== undefined;
+      const key = [deadlineId, previousDueOn, paymentId, amount, every, note];
+      return [entry, JSON.stringify([...key, ...(isRenewal ? [] : [on, changes])])];
+    }),
+  );
 }
 
 /** 「更新した」で入れるもの */

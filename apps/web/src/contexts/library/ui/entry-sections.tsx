@@ -203,7 +203,7 @@ function DeadlineCard({
 }
 
 /** 小さな入力の枠を 1 つだけ開き、閉じたら、開いたボタン (`data-panel`) へフォーカスを戻す */
-function usePanel<Name extends string>() {
+export function usePanel<Name extends string>() {
   const [panel, setPanel] = useState<Name | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const returning = useRef<Name | null>(null);

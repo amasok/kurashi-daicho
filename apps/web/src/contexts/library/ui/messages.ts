@@ -7,7 +7,7 @@ import {
   type Deadline,
   type DeadlineAction,
   type Disposal,
-  type DisposalWay,
+  DISPOSAL_NAMES,
   type DocumentType,
   type HistoryEntry,
   type ImageProblem,
@@ -129,12 +129,6 @@ export const ACTION_NAMES: Record<DeadlineAction, string> = {
   end: '終わるだけ',
 };
 
-const DISPOSAL_NAMES: Record<DisposalWay, string> = {
-  sold: '売った',
-  given: '譲った',
-  discarded: '捨てた',
-};
-
 /** 「あと 26 日」。遠いものは、月と年で出す */
 export function daysLeftText(days: number): string {
   if (days < 0) return `${String(-days)} 日過ぎ`;
@@ -145,9 +139,21 @@ export function daysLeftText(days: number): string {
     : `あと ${String(Math.floor(days / 365))} 年`;
 }
 
-/** 段 7 で、知らせを届けるまでの文 */
-export const NOTICE_NOT_YET =
-  'お知らせを届けるしくみは、準備中です。選んだ日は、先に覚えておきます。';
+/**
+ * 知らせを届けられるか。app/ が渡す
+ * - `unavailable`: 機能が切
+ * - `unknown`: まだ聞けていない
+ * - `off`: この端末には入れていない
+ */
+export type Delivers = 'unavailable' | 'unknown' | 'off' | 'on';
+
+/** 知らせる日を選ぶところに出す文 */
+export const NOTICE_TEXTS: Record<Delivers, string> = {
+  unavailable: 'いまは、お知らせを届けられません。選んだ日は、覚えておきます。',
+  unknown: '期限の近いものがあることだけを、朝に知らせます。名前は出ません。',
+  off: '期限の近いものがあることだけを、朝に知らせます。この端末には、まだ届きません。設定の「お知らせ」で入れられます。',
+  on: '期限の近いものがあることだけを、朝に知らせます。名前は出ません。',
+};
 
 export const noticeDayText = (days: number): string =>
   days === 365 ? '1 年前' : days === 1 ? '前日' : days === 0 ? '当日' : `${String(days)} 日前`;
@@ -561,9 +567,13 @@ const cancellationText = ({ web, url, phone, fee, note }: Cancellation): string 
     note,
   );
 
+/** どう手放したか。新しい画面が足した値は、名前が分からない */
+export const howText = (how: string): string =>
+  isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方';
+
 const disposalText = ({ how, amount, to }: Disposal, amountText: AmountText): string =>
   linesOf(
-    how !== undefined && (isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方'),
+    how !== undefined && howText(how),
     amount !== undefined && amountText(amount),
     to !== undefined && `相手 ${oneLine(to)}`,
   );
@@ -712,7 +722,10 @@ const PERSONAL_VAULT = '自分';
 const UNKNOWN_PERSON = '名前を開けない人';
 
 /** 保管庫の名前。どの画面でも、これで出す。共有の保管庫も「自分」と名付けられるので、見分けられるようにする */
-export const vaultName = ({ isPersonal, name }: VaultChoice): string =>
+export const vaultName = ({
+  isPersonal,
+  name,
+}: Pick<VaultChoice, 'isPersonal' | 'name'>): string =>
   isPersonal
     ? PERSONAL_VAULT
     : name === null

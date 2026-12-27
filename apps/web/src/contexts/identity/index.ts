@@ -10,6 +10,7 @@ export type {
   EntryNotice,
   IdentityState,
   KeyChange,
+  OpenedAccount,
   Problem,
   View,
 } from './application/state.ts';

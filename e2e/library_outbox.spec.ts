@@ -191,7 +191,9 @@ test('ログアウトの前に、送る・書き出す・捨てる・やめる�
   await tab(page, '設定').click();
   await press(page, 'ログアウト');
   await expect(button(page, '送ってからログアウト')).toHaveCount(0);
-  await expect(page.getByText('書き出したファイルは、暗号化されていません')).toBeVisible();
+  await expect(
+    page.getByText('ZIP の中身は、暗号化が外れて、だれでも読める形になります'),
+  ).toBeVisible();
   expect(await exportedJson(page)).toContain('RC-99');
   await pressReady(page, '書き出したので、ログアウト');
   await expect(heading(page, ENTRY)).toBeVisible();

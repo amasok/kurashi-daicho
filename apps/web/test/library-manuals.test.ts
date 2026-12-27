@@ -18,6 +18,7 @@ import {
   only,
   sealJson,
   text,
+  personalOnly,
 } from './support/library.ts';
 import { jpeg } from './support/photos.ts';
 
@@ -320,19 +321,22 @@ describe('書き出し', () => {
     expect(result.parts).toHaveLength(1);
     expect(result.parts[0]).toMatch(/^torisetsu-\d{4}-\d{2}-\d{2}\.zip$/);
     expect([...files.keys()]).toEqual([
-      'products.json',
-      'products.csv',
-      'ほしぞら炊飯器/説明書.pdf',
-      'ほしぞら炊飯器/レシート-1.jpg',
-      'ほしぞら炊飯器/レシート-2.jpg',
+      'export.json',
+      '自分/products.json',
+      '自分/products.csv',
+      '自分/ほしぞら炊飯器/説明書.pdf',
+      '自分/ほしぞら炊飯器/レシート-1.jpg',
+      '自分/ほしぞら炊飯器/レシート-2.jpg',
     ]);
-    expect(files.get('ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
-    expect(files.get('ほしぞら炊飯器/レシート-2.jpg')).toEqual(jpeg(640, 480));
+    expect(files.get('自分/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
+    expect(files.get('自分/ほしぞら炊飯器/レシート-2.jpg')).toEqual(jpeg(640, 480));
     for (const { key } of filesOf(library)) expect(json).not.toContain(key);
     const [written] = (JSON.parse(json) as { products: Product[] }).products;
     expect(written).toMatchObject({ name: product.name, editedAt: product.editedAt });
     expect(written?.documents).toHaveLength(2);
-    expect(written?.documents[0]?.files[0]).toMatchObject({ path: 'ほしぞら炊飯器/説明書.pdf' });
+    expect(written?.documents[0]?.files[0]).toMatchObject({
+      path: '自分/ほしぞら炊飯器/説明書.pdf',
+    });
   });
 
   it('つながっていなければ、端末にあるものだけを入れ、入らなかったものを一覧にする', async () => {
@@ -345,9 +349,9 @@ describe('書き出し', () => {
     server.offline = true;
     const { files, lost } = await exportedBy(second.exportAll());
     expect(lost).toBe(1);
-    expect(files.get('ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
-    expect(files.has('ほしぞら炊飯器/別冊.pdf')).toBe(false);
-    expect(text(files.get('入らなかったもの.txt'))).toContain('ほしぞら炊飯器/別冊.pdf');
+    expect(files.get('自分/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
+    expect(files.has('自分/ほしぞら炊飯器/別冊.pdf')).toBe(false);
+    expect(text(files.get('入らなかったもの.txt'))).toContain('自分/ほしぞら炊飯器/別冊.pdf');
   });
 
   it('途中で電波が切れても、つながれば、次の ZIP からまた取りに行く', async () => {
@@ -371,7 +375,7 @@ describe('書き出し', () => {
     server.offline = false;
     expect(first.result).toBeNull();
     const { files } = await exportedBy(exporting);
-    expect([...files.keys()]).toContain('ほしぞら炊飯器/9.pdf');
+    expect([...files.keys()]).toContain('自分/ほしぞら炊飯器/9.pdf');
   }, 60_000);
 
   it('1 つの書類だけを、開かれない形式で書き出す', async () => {
@@ -415,7 +419,7 @@ describe('書き出し', () => {
       }
       return read(id, file);
     };
-    const exporting = exportProducts(items, Date.now(), flaky, 130);
+    const exporting = exportProducts(personalOnly(items), Date.now(), flaky, 130);
     const first = await exporting.next(signal);
     expect(first.result).toBeNull();
     expect(first.name).toMatch(/-1\.zip$/);
@@ -423,18 +427,18 @@ describe('書き出し', () => {
     const { parts, files, lost } = await exportedBy(exporting);
     expect(parts).toHaveLength(1);
     expect(parts[0]).toMatch(/-2\.zip$/);
-    expect([...files.keys()]).toEqual(['炊飯器/説明書-3.pdf']);
+    expect([...files.keys()]).toEqual(['自分/炊飯器/説明書-3.pdf']);
     expect(lost).toBe(0);
   });
 
   it('同じ名前や危ない名前でも、フォルダの外に出ず、上書きしない', async () => {
     const names = ['../../etc', '炊飯器', '炊飯器', 'A/B', 'a b', '\u202efdp.exe', '..', 'CON'];
     const items = names.map((name) => ({ id: name, product: product({ name }, [{}]) }));
-    const { files } = await exportedBy(exportProducts(items, Date.now(), read));
+    const { files } = await exportedBy(exportProducts(personalOnly(items), Date.now(), read));
     const paths = [...files.keys()].filter((path) => path.endsWith('.pdf'));
     expect(new Set(paths.map((path) => path.toLowerCase())).size).toBe(names.length);
     for (const path of paths) {
-      expect(path.split('/')).toHaveLength(2);
+      expect(path.split('/')).toHaveLength(3);
       expect(path).not.toMatch(/\.\.|\\|^\/|\p{C}/u);
     }
     expect(safeName('CON')).toBe('_CON');
@@ -447,8 +451,7 @@ describe('書き出し', () => {
       { id: 'a', product: product({ name: '@SUM(1)', maker: '-1', model: '+1', note, price: 12 }) },
       { id: 'b', product: product({ name: '1 行目\n"2 行目"', maker: '＝1' }) },
     ];
-    const { files } = await exportedBy(exportProducts(items, Date.now(), read));
-    const csv = text(files.get('products.csv'));
+    const { csv } = await exportedBy(exportProducts(personalOnly(items), Date.now(), read));
     expect(csv).toContain(`"'@SUM(1)",,"'-1","'+1",,12,`);
     expect(csv).toContain(`"'=HYPERLINK(""https://example.com"")"`);
     expect(csv).toContain('"1 行目\n""2 行目""",,"\'＝1"');

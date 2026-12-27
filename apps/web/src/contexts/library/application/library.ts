@@ -1,10 +1,14 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  accepts,
   type CalendarDate,
   DELETED_LIFETIME,
+  type Disposal,
   documentsInUse,
   filesInUse,
+  kindOf,
   markChecked,
+  type NewerProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -22,6 +26,8 @@ import {
   type SavedFile,
   type UnsentGroup,
   unsentGroups,
+  VAULT_NAMES,
+  type VaultExport,
 } from './export.ts';
 import {
   createFileShelf,
@@ -262,6 +268,15 @@ interface Opened {
     readonly closing: AbortController;
     cancelRetry: () => void;
   };
+}
+
+/** 受け取り終えた、1 つの保管庫 */
+export interface Settled {
+  readonly id: string;
+  readonly generation: number;
+  /** 受け取った、いちばん新しい変更の番号 */
+  readonly change: number;
+  readonly products: () => readonly (Product | NewerProduct)[];
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -576,9 +591,13 @@ export function createLibrary(ports: LibraryPorts) {
     );
 
   /** メモリにある送信待ち。開けなかった保管庫の分も入る */
-  const waitingIn = (mine: Opened): readonly Shown[] => [
-    ...[...mine.shelves, ...mine.ended].flatMap((shelf) => [...shelf.products().values()]),
-    ...unopenedOf(mine).map(({ shown }) => shown),
+  const waitingIn = (
+    mine: Opened,
+  ): readonly { readonly vaultId: string; readonly shown: Shown }[] => [
+    ...[...mine.shelves, ...mine.ended].flatMap(({ products, vault }) =>
+      [...products().values()].map((shown) => ({ vaultId: vault.id, shown })),
+    ),
+    ...unopenedOf(mine),
   ];
 
   /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
@@ -1419,6 +1438,7 @@ export function createLibrary(ports: LibraryPorts) {
   function fileReader() {
     /** もう取りに行かないと決めた ZIP。次の ZIP では、また試す */
     let stopped: AbortSignal | undefined;
+    let limited = false;
     return async (productId: string, file: ProductFile, signal: AbortSignal) => {
       for (let tries = 1; stopped !== signal; tries += 1) {
         const found = await documents.open(productId, file);
@@ -1441,10 +1461,25 @@ export function createLibrary(ports: LibraryPorts) {
         }
         if (!EXPORT_STOPS.includes(problem)) return null;
         stopped = signal;
+        limited = problem === 'file-daily-limit';
       }
-      return documents.openHeld(productId, file);
+      return (await documents.openHeld(productId, file)) ?? (limited ? 'daily-limit' : null);
     };
   }
+
+  /**
+   * 書き出すものを、保管庫ごとに分ける
+   * @param vaultIds はじめのものが、自分だけの保管庫
+   */
+  const byVault = (
+    vaultIds: readonly string[],
+    items: readonly (ExportItem & { readonly vaultId: string })[],
+  ): VaultExport[] =>
+    [...new Set([...vaultIds, ...items.map(({ vaultId }) => vaultId)])].flatMap((id) => {
+      const found = items.filter(({ vaultId }) => vaultId === id);
+      const kind = id === vaultIds[0] ? 'personal' : 'shared';
+      return found.length > 0 ? [{ name: VAULT_NAMES[kind], kind, items: found }] : [];
+    });
 
   ports.tabs.listen(() => void reload());
 
@@ -1460,6 +1495,22 @@ export function createLibrary(ports: LibraryPorts) {
     close,
     tidy,
     sync,
+
+    /**
+     * 受け取り終えた保管庫の、サーバーにある版。送信待ちは入れないので、番号が同じなら、どの端末でも
+     * 同じ中身になる。まだ読めない版があるものは、足りない中身を渡さないように除く
+     */
+    settled: (): readonly Settled[] =>
+      state.status !== 'open' || receiving
+        ? []
+        : (opened?.shelves ?? []).flatMap((shelf) => {
+            const position = shelf.position();
+            const shown = [...shelf.products().values()];
+            if (!position?.complete || shown.some(hasUnread)) return [];
+            const { generation, after } = position;
+            const products = () => shown.flatMap(({ contents }) => contents.copy?.product ?? []);
+            return [{ id: shelf.vault.id, generation, change: after, products }];
+          }),
 
     /**
      * 受け取って、送れるものを送り終わるまで待つ
@@ -1610,17 +1661,22 @@ export function createLibrary(ports: LibraryPorts) {
     /**
      * 手放した日を付けて、「手放したもの」に移す。ほかの項目は変えない
      * @param disposedOn null なら、一覧に戻す
+     * @param disposal どうしたか・金額・相手
      */
     dispose: (
       { id }: ProductEntry,
       disposedOn: CalendarDate | null,
+      disposal?: Disposal,
     ): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
         if (!latest || hasUnread(shown)) return 'locked';
         // 見ている間に、ほかで消していた
         if (latest.deletedAt !== undefined) return 'changed';
-        const product = tidied(shown, withDisposal(latest, disposedOn, now()), checkedAt());
+        // 前の画面で手放したことにしたものは、どの種類でも一覧に戻せる
+        if (disposedOn !== null && !accepts(kindOf(latest), 'disposal')) return 'invalid';
+        const changed = withDisposal(latest, disposedOn, now(), disposal);
+        const product = tidied(shown, changed, checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),
@@ -1754,7 +1810,7 @@ export function createLibrary(ports: LibraryPorts) {
     openedRevisions: (): readonly string[] =>
       opened
         ? [
-            ...waitingIn(opened).flatMap(({ pending }) => pending?.revision ?? []),
+            ...waitingIn(opened).flatMap(({ shown }) => shown.pending?.revision ?? []),
             ...[...opened.adopted.values()].map(({ revision }) => revision),
           ]
         : [],
@@ -1764,15 +1820,28 @@ export function createLibrary(ports: LibraryPorts) {
       return unsentGroups(await store.unsent());
     },
 
-    /** 消したもののほかを、すべて書き出す。まだ送っていない分も入る */
-    exportAll: (): Exporting =>
-      exportProducts(
-        state.entries
-          .filter((entry) => !isDeleted(entry))
-          .map(({ id, product }) => ({ id, product })),
+    /**
+     * 選んだ保管庫の、消したもののほかを、すべて書き出す。まだ送っていない分も入る
+     * @param chosen 名前は、フォルダの名前にする。渡さなければ、開いている保管庫のすべて
+     */
+    exportAll(chosen?: readonly { readonly id: string; readonly name: string }[]): Exporting {
+      const mine = opened;
+      const ids = mine?.shelves.map(({ vault }) => vault.id) ?? [];
+      const kindIn = (id: string) =>
+        id === mine?.account.vaults[0]?.id ? ('personal' as const) : ('shared' as const);
+      const vaults = chosen ?? ids.map((id) => ({ id, name: VAULT_NAMES[kindIn(id)] }));
+      return exportProducts(
+        vaults.map(({ id, name }) => ({
+          name,
+          kind: kindIn(id),
+          items: ids.includes(id)
+            ? state.entries.filter((entry) => entry.vaultId === id && !isDeleted(entry))
+            : null,
+        })),
         now(),
         fileReader(),
-      ),
+      );
+    },
 
     /** 1 つの書類を書き出す。開けなければ、その理由を返す */
     async exportDocument(productId: string, documentId: string): Promise<SavedFile | WriteProblem> {
@@ -1791,13 +1860,13 @@ export function createLibrary(ports: LibraryPorts) {
     /** 開いているアカウントの、まだ送っていない分を書き出す */
     exportOpened: (): Exporting => {
       const mine = opened;
-      const items = (mine ? waitingIn(mine) : []).flatMap((shown): ExportItem[] => {
+      const items = (mine ? waitingIn(mine) : []).flatMap(({ vaultId, shown }) => {
         const { id, pending } = shown;
         if (!pending) return [];
         const waiting = new Set(pending.files.map((file) => file.id));
         return [
           {
-            id,
+            ...{ id, vaultId },
             product: latestOf(shown)?.product ?? null,
             // 前から端末にあった分も、同じ中身を引き継いでいる
             revisions: [pending.revision, mine?.adopted.get(id)?.revision ?? []].flat(),
@@ -1805,7 +1874,8 @@ export function createLibrary(ports: LibraryPorts) {
           },
         ];
       });
-      return exportProducts(items, now(), (id, file) => documents.openHeld(id, file));
+      const vaults = byVault(mine?.account.vaults.map(({ id }) => id) ?? [], items);
+      return exportProducts(vaults, now(), (id, file) => documents.openHeld(id, file));
     },
 
     /** 残っている鍵で開いて、書き出す */
@@ -1828,14 +1898,18 @@ export function createLibrary(ports: LibraryPorts) {
           shelves.set(id, createFileShelf(store, place, { memory, kept: () => true, now }));
           const waiting = new Set(pending.files.map((file) => file.id));
           return {
-            id,
+            ...{ id, vaultId },
             product: opened?.product ?? null,
             revisions: [pending.revision],
             includes: (file: ProductFile) => waiting.has(file.id),
           };
         }),
       );
-      return exportProducts(items, now(), async (id, file) => {
+      const groups = byVault(
+        vaults.map(({ id }) => id),
+        items,
+      );
+      return exportProducts(groups, now(), async (id, file) => {
         const bytes = await shelves
           .get(id)
           ?.open(file)

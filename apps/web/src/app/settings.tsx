@@ -36,6 +36,7 @@ export function Settings({
   available,
   sendable,
   amounts,
+  reminders,
   installGuide,
 }: {
   identity: Identity;
@@ -50,6 +51,8 @@ export function Settings({
   /** 変更を、いま送れる */
   sendable: boolean;
   amounts: HiddenAmounts;
+  /** 「お知らせ」 */
+  reminders: ReactNode;
   installGuide: ReactNode;
 }) {
   const { connection, account } = view;
@@ -121,8 +124,8 @@ export function Settings({
             <Link to={EXPORT_PATH}>
               <LibraryIcon name="download" />
               <div>
-                <strong>書き出し</strong>
-                <span>製品と書類を、ZIP にまとめて保存します</span>
+                <strong>全部書き出す</strong>
+                <span>書類と一覧を ZIP で持ち出せます</span>
               </div>
               <Icon name="forward" size={20} />
             </Link>
@@ -171,6 +174,7 @@ export function Settings({
           </div>
         </li>
       </ul>
+      {reminders}
       {installGuide}
       <SignOut
         identity={identity}

@@ -3,6 +3,7 @@ import {
   addMonths,
   type CalendarDate,
   dateInJapan,
+  daysBetween,
   deadlinesOf,
   lastDayOfPeriod,
   type NewerProduct,
@@ -25,8 +26,10 @@ export function reminderDays(
   now: number,
 ): CalendarDate[] {
   const today = dateInJapan(now);
-  const last = lastDayOfPeriod(today, AHEAD_MONTHS);
-  return [...new Set(products.flatMap((product) => daysOf(product, today, last)))].sort();
+  const last = daysBetween(today, lastDayOfPeriod(today, AHEAD_MONTHS));
+  const found = new Set<number>();
+  for (const product of products) addDaysOf(product, today, last, found);
+  return [...found].sort((a, b) => a - b).map((offset) => addDays(today, offset));
 }
 
 /**
@@ -41,29 +44,37 @@ export function isReminderRange(days: readonly CalendarDate[], now: number): boo
   );
 }
 
-function daysOf(
+/**
+ * 今日から数えた日数で足す。壊れた記録で、知らせる日が何千とあっても、日付の計算を期限の数だけにするため
+ * @param last 今日から 2 年の間の、最後の日
+ */
+function addDaysOf(
   product: Product | NewerProduct,
   today: CalendarDate,
-  last: CalendarDate,
-): CalendarDate[] {
-  if (product.disposedOn !== undefined || product.deletedAt !== undefined) return [];
+  last: number,
+  found: Set<number>,
+): void {
+  if (product.disposedOn !== undefined || product.deletedAt !== undefined) return;
   // shownDeadlines の期限は、次の日に進めた後のもの。そこから数えると、1 月 31 日から毎月のものが
   // 3 月 28 日にずれるので、記録にある日から数える
-  return deadlinesOf(product).flatMap((deadline) => {
+  for (const deadline of deadlinesOf(product)) {
     const notice = noticeDaysOf(product, deadline);
     const [longest] = notice;
-    if (longest === undefined) return [];
-    const days: CalendarDate[] = [];
-    // 2 年より先の期限でも、知らせる日は 2 年の間に入ることがある
-    const lastDue = addDays(last, longest);
+    if (longest === undefined) continue;
+    // もう、すべての日が入っている
+    if (found.size > last) return;
     let due = nextDueOn(deadline, today);
-    while (due <= lastDue) {
-      days.push(...notice.map((before) => addDays(due, -before)));
+    // 2 年より先の期限でも、知らせる日は 2 年の間に入ることがある
+    for (let left = daysBetween(today, due); left <= last + longest;) {
+      for (const before of notice) {
+        const offset = left - before;
+        if (offset >= 0 && offset <= last) found.add(offset);
+      }
       const following = nextDueOn(deadline, addDays(due, 1));
       // 自動で続くもののほかは、進まない
       if (following <= due) break;
       due = following;
+      left = daysBetween(today, due);
     }
-    return days.filter((day) => day >= today && day <= last);
-  });
+  }
 }

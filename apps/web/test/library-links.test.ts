@@ -15,6 +15,7 @@ import {
   only,
   sealJson,
   text,
+  personalOnly,
 } from './support/library.ts';
 
 const MANUAL: LinkInput = {
@@ -198,10 +199,9 @@ describe('書き出し', () => {
     const library = await opened();
     await add(library);
     await add(library, { ...RECEIPT, name: '1 枚目\nレシート 2 枚目 https://evil.example/' });
-    const { json, files } = await exportedBy(library.exportAll());
+    const { json, csv } = await exportedBy(library.exportAll());
     const { products } = JSON.parse(json) as { products: object[] };
     expect(products).toMatchObject([{ links: links(library) }]);
-    const csv = text(files.get('products.csv'));
     expect(csv).toContain(',"リンク"\r\n');
     // 名前の改行で、別のリンクに見せない
     expect(csv).toContain(
@@ -215,8 +215,8 @@ describe('書き出し', () => {
     const { id, product } = only(library);
     const hostile = { ...first(library), id: 'x', url: 'javascript:alert(1)' };
     const items = [{ id, product: { ...product, links: [hostile, first(library)] } }];
-    const { json, files } = await exportedBy(exportProducts(items, 0, read));
-    expect(json + text(files.get('products.csv'))).not.toContain('javascript:');
+    const { json, csv } = await exportedBy(exportProducts(personalOnly(items), 0, read));
+    expect(json + csv).not.toContain('javascript:');
     expect(json).toContain(MANUAL.url);
   });
 });

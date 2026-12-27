@@ -132,7 +132,7 @@
         // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
         "MANUAL_FETCH_DAILY_LIMIT": "30",
         // 共有の保管庫を作る・招く・参加する機能。切っても、入っている保管庫を見ることはできる
-        "HOUSEHOLD_ENABLED": "false",
+        "HOUSEHOLD_ENABLED": "true",
         // 共有の保管庫の操作の重さの、1 日の合計。アプリ全体で数え、重さ 1 につき D1 に 10 行まで (docs/cost.md)
         "HOUSEHOLD_DAILY_LIMIT": "30",
         // 期限の通知。切ると、知らせる日と宛先を書くことと、送ることを止める。宛先を消すことはできる

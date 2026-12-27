@@ -85,7 +85,7 @@ async function product(page: Page, name: string, price: string): Promise<string>
 test('隠した金額の欄は、押して打てば置き換わり、空・間違い・保存しないのどれでも壊れない', async ({
   page,
 }) => {
-  await signUp(page, 'e2e-178@example.com');
+  const { recoveryKey } = await signUp(page, 'e2e-178@example.com');
   const detail = await product(page, '架空の冷蔵庫', '734519');
   await toggle(page, true);
 
@@ -122,7 +122,7 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   await pressReady(page, '保存する');
   await expect(page.locator('.facts')).toContainText('•••円');
   await sent(page);
-  expect(await exportedAfterVisit(page)).toContain('945183');
+  expect(await exportedAfterVisit(page, recoveryKey)).toContain('945183');
 
   // 触れて空にしたら、金額は消える。印は残らない
   await edit();
@@ -134,7 +134,7 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   await expect(button(page, '編集')).toBeVisible();
   await expect(page.locator('.facts')).toHaveCount(0);
   await sent(page);
-  const emptied = await exportedAfterVisit(page);
+  const emptied = await exportedAfterVisit(page, recoveryKey);
   expect(emptied).not.toContain('945183');
   expect(emptied).not.toContain('•••');
 
@@ -160,7 +160,7 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   await expect(page).toHaveURL(new RegExp(`${paid}$`));
   await expect(page.locator('.payment .figures')).toContainText('毎月 •••円');
   await sent(page);
-  const saved = await exportedAfterVisit(page);
+  const saved = await exportedAfterVisit(page, recoveryKey);
   expect(saved).toContain('135791');
   expect(saved).toContain('246813');
   expect(saved).not.toContain('•••');
@@ -172,10 +172,9 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   await flashes();
 });
 
-async function exportedAfterVisit(page: Page): Promise<string> {
+async function exportedAfterVisit(page: Page, recoveryKey: string): Promise<string> {
   await page.goto('/settings/export');
-  await expect(button(page, 'ファイルに書き出す')).toBeVisible();
-  return exportedJson(page);
+  return exportedJson(page, recoveryKey);
 }
 
 test('別のタブ・手放したもの・消したもの・オフライン・送っていない変更・開き直しでも、金額が出ない', async ({
@@ -216,8 +215,10 @@ test('別のタブ・手放したもの・消したもの・オフライン・�
   // 手放したもの
   await page.goto(sold);
   await pressReady(page, '手放した');
-  await pressReady(page, '移す');
-  await expect(page.getByText('「手放したもの」に移しました。')).toBeVisible();
+  await fill(page, { いくらで: '321987' });
+  amounts.push('321987');
+  await pressReady(page, '手放したものに移す');
+  await expect(page.getByText('手放したものに移しました。')).toBeVisible();
   await sent(page);
   await hidesAll(page, ...amounts);
   await tab(page, '一覧').click();

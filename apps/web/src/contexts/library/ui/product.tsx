@@ -16,7 +16,7 @@ import {
   vaultOf,
 } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import { Dispose, MovedNotice, TakeBack } from './disposal.tsx';
+import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
 import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
 import { Amount } from './amount.tsx';
@@ -128,6 +128,7 @@ export function ProductScreen({
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>
         <MovedNotice text={moved} />
+        <DisposedNote product={product} />
         {viewOnly && <p className="note">{viewOnlyText(vault)}</p>}
         {locked && <p className="note">{LOCKED[locked]}</p>}
         {waiting?.step === 'send' && (
@@ -204,7 +205,7 @@ export function ProductScreen({
                 today={today}
                 disabled={!canEdit}
                 onDone={() => {
-                  setMoved('「手放したもの」に移しました。');
+                  setMoved('手放したものに移しました。');
                 }}
               />
             )
@@ -232,11 +233,11 @@ export function ProductScreen({
   );
 }
 
-/** 買ったときと、手放した日。1 つも入っていなければ出さない */
+/** 買ったときのことと、公式サイト。1 つも入っていなければ出さない */
 function Facts({ product }: { product: ProductEntry['product'] }) {
-  const { purchasedOn, price, siteUrl, disposedOn } = product;
+  const { purchasedOn, price, siteUrl } = product;
   const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
-  if ([purchasedOn, price, siteHost, disposedOn].every((fact) => fact === undefined)) return null;
+  if ([purchasedOn, price, siteHost].every((fact) => fact === undefined)) return null;
   return (
     <section className="section" aria-label="買ったとき">
       <dl className="facts">
@@ -252,12 +253,6 @@ function Facts({ product }: { product: ProductEntry['product'] }) {
             <dd>
               <Amount value={price} />
             </dd>
-          </div>
-        )}
-        {disposedOn !== undefined && (
-          <div>
-            <dt>{ITEM_NAMES.disposedOn}</dt>
-            <dd>{dateText(disposedOn)}</dd>
           </div>
         )}
         {siteHost !== undefined && (
