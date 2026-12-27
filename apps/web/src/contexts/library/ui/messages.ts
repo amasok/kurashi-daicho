@@ -6,7 +6,7 @@ import {
   type Deadline,
   type DeadlineAction,
   type Disposal,
-  type DisposalWay,
+  DISPOSAL_NAMES,
   type DocumentType,
   type HistoryEntry,
   type ImageProblem,
@@ -113,12 +113,6 @@ export const ACTION_NAMES: Record<DeadlineAction, string> = {
   renew: '手続きして更新する',
   auto: '自動で続く',
   end: '終わるだけ',
-};
-
-const DISPOSAL_NAMES: Record<DisposalWay, string> = {
-  sold: '売った',
-  given: '譲った',
-  discarded: '捨てた',
 };
 
 /** 「あと 26 日」。遠いものは、月と年で出す */
@@ -545,9 +539,13 @@ const cancellationText = ({ web, url, phone, fee, note }: Cancellation): string 
     note,
   );
 
+/** どう手放したか。新しい画面が足した値は、名前が分からない */
+export const howText = (how: string): string =>
+  isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方';
+
 const disposalText = ({ how, amount, to }: Disposal, amountText: AmountText): string =>
   linesOf(
-    how !== undefined && (isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方'),
+    how !== undefined && howText(how),
     amount !== undefined && amountText(amount),
     to !== undefined && `相手 ${oneLine(to)}`,
   );
@@ -693,7 +691,7 @@ export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'
   nickname ?? name;
 
 /** 保管庫の名前。どの画面でも、これで出す */
-export const vaultName = ({ isPersonal }: VaultChoice): string =>
+export const vaultName = ({ isPersonal }: Pick<VaultChoice, 'isPersonal'>): string =>
   isPersonal ? '自分だけ' : '共有の保管庫';
 
 /** 製品の名前と型番 */

@@ -2,6 +2,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { fits, press, signUp } from './support/identity.ts';
 import {
+  add,
   button,
   exportedJson,
   fill,
@@ -193,13 +194,23 @@ test('お金の合計・払っているもの・値上げを見て、保管庫�
 });
 
 test('隠すと、どの画面にも金額が出ず、開き直しても一瞬も見えない', async ({ page }) => {
-  await signUp(page, 'e2e-197@example.com');
+  const { recoveryKey } = await signUp(page, 'e2e-197@example.com');
   const errors = watchErrors(page);
   const sentBodies: string[] = [];
   page.on('request', (request) => {
-    sentBodies.push(`${request.url()} ${request.postData() ?? ''}`);
+    // 設定の画面が聞くものは、切り替えと重なることがある
+    if (request.method() !== 'GET') sentBodies.push(`${request.url()} ${request.postData() ?? ''}`);
   });
-  const amounts = ['734519', '862947', '945183'];
+  const amounts = ['734519', '862947', '945183', '391746'];
+  await add(page, { 製品の名前: '架空の除湿機' });
+  const disposed = new URL(page.url()).pathname;
+  await pressReady(page, '手放した');
+  await page.getByRole('radio', { name: '売った' }).check();
+  await fill(page, { いくらで: '391746' });
+  await pressReady(page, '手放したものに移す');
+  await expect(page.getByText('（売った、391,746円）')).toBeVisible();
+  await sent(page);
+  await tab(page, '一覧').click();
   await startNew(page, '車');
   await openDetails(page);
   await fill(page, { 名前: 'うちの車', 次の車検: '2096-03-14', 購入価格: '945183' });
@@ -277,6 +288,7 @@ test('隠すと、どの画面にも金額が出ず、開き直しても一瞬�
     ['/', page.getByRole('searchbox')],
     ['/list', row(page, 'うちの車')],
     [detail, page.locator('.payment')],
+    [disposed, page.getByText('（売った、•••円）')],
     [`${detail}/edit`, page.getByLabel('購入価格')],
     [history[0] ?? '', page.getByLabel(/^金額/)],
     [history[1] ?? '', page.getByLabel(/^金額/)],
@@ -291,7 +303,7 @@ test('隠すと、どの画面にも金額が出ず、開き直しても一瞬�
   }
   await look(page, '15-export-hidden');
   // 書き出したものには入る
-  const saved = await exportedJson(page);
+  const saved = await exportedJson(page, recoveryKey);
   for (const amount of amounts) expect(saved).toContain(amount);
 
   // 金額で探しても当たらない

@@ -26,6 +26,7 @@ import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import {
   DEADLINES_PATH,
+  EXPORT_PATH,
   isForm,
   isTopPath,
   LIST_PATH,
@@ -34,6 +35,7 @@ import {
   UNSENT_PATH,
 } from '../contexts/library/ui/navigation.ts';
 import { openableVaults } from '../contexts/vault/index.ts';
+import { ExportPage } from './export.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
@@ -104,8 +106,8 @@ export function Home({
     else if (!isVaultPath(window.location.pathname)) households.leave();
   }, [households]);
   const inVaults = isVaultPath(path);
-  /** 保管庫の一覧か、1 つの保管庫を出している */
-  const showsVaults = inVaults || path === '/settings';
+  /** 保管庫の一覧か、1 つの保管庫を出している。書き出すときも、名前を出して選んでもらう */
+  const showsVaults = inVaults || path === '/settings' || path === EXPORT_PATH;
   // ログインし直す間はこの画面ごと消えるので、ここで気づくのは、人が離れたときだけ
   const lastPath = useRef(path);
   useEffect(() => {
@@ -293,6 +295,19 @@ export function Home({
             writable={delivery !== 'never' && (products.kept || online)}
             delivery={delivery}
             PdfView={PdfView}
+            exportScreen={
+              <ExportPage
+                key={view.account.accountId}
+                identity={identity}
+                library={library}
+                navigation={NAVIGATION}
+                account={view.account}
+                state={state}
+                products={products}
+                household={householdState}
+                online={online}
+              />
+            }
           />
         )}
       </div>

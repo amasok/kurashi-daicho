@@ -1,6 +1,11 @@
 // 呼び名・購入価格・メモ・手放した日が、どの道を通っても消えないこと。製品は架空のもの
 import type { CalendarDate, Product } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  type DisposalInput,
+  disposalMistake,
+  toDisposal,
+} from '../src/contexts/library/application/entry-input.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import {
@@ -106,6 +111,56 @@ it('消してから戻しても、手放した日を覚えている', async () =
   await library.restore(only(library));
   await flush(library);
   expect(only(library).product).toMatchObject({ ...WRITTEN, disposedOn: DISPOSED_ON });
+});
+
+describe('手放した記録', () => {
+  const disposal = { how: 'sold', amount: 5000, to: '架空のリサイクル店' };
+
+  it('日と一緒に入り、もう 1 台に届き、取り消すとどちらも消える', async () => {
+    const library = await device.open(hanako);
+    await add(library, ENTERED);
+    expect(await library.dispose(only(library), DISPOSED_ON, disposal)).toBeNull();
+    await flush(library);
+    const second = await other.open(hanako);
+    expect(only(second).product).toMatchObject({ disposedOn: DISPOSED_ON, disposal });
+
+    expect(await second.dispose(only(second), null)).toBeNull();
+    expect(only(second).product).toMatchObject(WRITTEN);
+    expect(Object.keys(only(second).product)).not.toContain('disposal');
+    expect(Object.keys(only(second).product)).not.toContain('disposedOn');
+  });
+
+  it('入れ直したら、前の金額や相手を残さない', async () => {
+    const library = await device.open(hanako);
+    await add(library);
+    await library.dispose(only(library), DISPOSED_ON, disposal);
+    await library.dispose(only(library), DISPOSED_ON, { how: 'given' });
+    expect(only(library).product.disposal).toEqual({ how: 'given' });
+    await library.dispose(only(library), DISPOSED_ON);
+    expect(only(library).product).not.toHaveProperty('disposal');
+  });
+
+  it('契約と人は、手放せない', async () => {
+    const library = await device.open(hanako);
+    await add(library, { kind: 'contract' });
+    expect(await library.dispose(only(library), DISPOSED_ON)).toBe('invalid');
+    expect(only(library).product).not.toHaveProperty('disposedOn');
+  });
+
+  it('日だけが必ず要る。先の日と、読めない金額は断る', () => {
+    const blank: DisposalInput = { disposedOn: DISPOSED_ON, how: '', amount: '', to: '' };
+    const mistake = (part: Partial<DisposalInput>) =>
+      disposalMistake({ ...blank, ...part }, DISPOSED_ON);
+    expect(mistake({})).toBeNull();
+    expect(toDisposal(blank)).toEqual({});
+    expect(mistake({ disposedOn: '' })).toBe('disposedOn');
+    expect(mistake({ disposedOn: '2026-12-28' })).toBe('disposedOn');
+    expect(mistake({ amount: '5千円' })).toBe('amount');
+    expect(mistake({ to: 'あ'.repeat(101) })).toBe('to');
+    expect(toDisposal({ ...blank, how: 'given', amount: '０', to: ' 友だち ' })).toEqual({
+      ...{ how: 'given', amount: 0, to: '友だち' },
+    });
+  });
 });
 
 describe('変更の重なり', () => {

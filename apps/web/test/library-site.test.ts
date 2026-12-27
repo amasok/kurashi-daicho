@@ -37,7 +37,6 @@ import {
   input,
   newAccount,
   only,
-  text,
 } from './support/library.ts';
 import { jpeg, png } from './support/photos.ts';
 
@@ -440,10 +439,9 @@ describe('入力と書き出し', () => {
   it('JSON と表の両方に書き出す', async () => {
     server.sites.set(SITE, refuse(new ImageRefused('no_image', false)));
     const library = await device.open(hanako);
-    const { files, json: exported } = await exportedBy(library.exportAll());
+    const { csv, json: exported } = await exportedBy(library.exportAll());
     const json = JSON.parse(exported) as { products: Product[] };
     expect(json.products[0]?.siteUrl).toBe(SITE);
-    const csv = text(files.get('products.csv'));
     expect(csv).toContain('"公式サイト"');
     expect(csv).toContain(`"${SITE}"`);
   });

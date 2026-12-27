@@ -6,7 +6,11 @@ import {
   importVaultKey,
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
-import type { Exporting } from '../../src/contexts/library/application/export.ts';
+import type {
+  ExportItem,
+  Exporting,
+  VaultExport,
+} from '../../src/contexts/library/application/export.ts';
 import { chunksOf } from '../../src/contexts/library/application/files.ts';
 import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
@@ -685,6 +689,18 @@ export async function exportedBy(exporting: Exporting) {
     parts.push(name);
     for (const [path, bytes] of unzip(new Uint8Array(await blob.arrayBuffer())))
       files.set(path, bytes);
-    if (result) return { ...result, parts, files, json: text(files.get('products.json')) };
+    if (!result) continue;
+    /** 保管庫ごとのものを、つなげる */
+    const every = (end: string) =>
+      [...files].flatMap(([path, bytes]) => (path.endsWith(end) ? [text(bytes)] : [])).join('\n');
+    return {
+      ...{ ...result, parts, files },
+      ...{ json: every('/products.json'), csv: every('/products.csv') },
+    };
   }
 }
+
+/** 自分だけの保管庫の中身として書き出す */
+export const personalOnly = (items: readonly ExportItem[]): VaultExport[] => [
+  { name: '自分だけ', kind: 'personal', items },
+];
