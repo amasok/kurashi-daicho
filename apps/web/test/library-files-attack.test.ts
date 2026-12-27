@@ -163,6 +163,18 @@ describe('送っている途中で状況が変わる', () => {
     expect(device.store.pending()).toEqual([]);
   });
 
+  it('暗号化している間に製品が消されたら、足さず、置いた断片も残さない', async () => {
+    const library = await opened();
+    const keep = device.store.keepChunk.bind(device.store);
+    let kept = 0;
+    device.store.keepChunk = async (...args) => {
+      if (kept++ === 0) expect(await library.remove(only(library))).toBeNull();
+      return keep(...args);
+    };
+    expect(await library.addDocument(only(library).id, paper())).toBe('changed');
+    expect(device.store.files.size).toBe(0);
+  });
+
   it('写真を送っている途中で製品を消しても、戻せば写真が開ける', async () => {
     const library = await opened();
     const held = server.hold('putChunk');
