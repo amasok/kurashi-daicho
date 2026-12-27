@@ -54,8 +54,7 @@ async function register(page: Page, name: string) {
   await tab(page, '一覧').click();
   await startNew(page);
   await fill(page, { 製品の名前: name });
-  const mine = page.getByRole('radio', { name: '自分（あなただけ）' });
-  if (await mine.isVisible()) await mine.check();
+  await page.getByRole('radio', { name: '自分（あなただけ）' }).check();
   await pressReady(page, '保存する');
   await expect(title(page, name)).toBeVisible();
   await sent(page);
