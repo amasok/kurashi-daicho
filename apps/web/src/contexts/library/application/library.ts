@@ -115,6 +115,8 @@ interface Opened {
    * ほかの保存や受け取りのたびに試すと、失敗の分も R2 の回数に数えられるため
    */
   heldFiles: { readonly problem: LibraryErrorCode; readonly until: number } | null;
+  /** 写真を送れなかった製品の ID。古く失敗した順 */
+  failedFiles: readonly string[];
   /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
   readonly adopted: Map<string, string>;
   /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
@@ -183,6 +185,7 @@ export function createLibrary(ports: LibraryPorts) {
       sendAgain: false,
       failures: 0,
       heldFiles: null,
+      failedFiles: [],
       adopted: new Map(),
       carried,
       cancelRetry: () => undefined,
@@ -454,6 +457,7 @@ export function createLibrary(ports: LibraryPorts) {
     let filesProblem: LibraryErrorCode | null = null;
     let skipped = false;
     if (mine.heldFiles && now() >= mine.heldFiles.until) mine.heldFiles = null;
+    const wasHeld = mine.heldFiles !== null;
     for (const shelf of mine.shelves) {
       // 順番を待つ間に、ほかのタブが送っているかもしれない
       await shelf.reload().catch(() => undefined);
@@ -466,6 +470,7 @@ export function createLibrary(ports: LibraryPorts) {
         receive: () => receiveChanges(api, shelf, current),
         files: filesOf(shelf),
         holdsFiles: mine.heldFiles !== null || filesProblem !== null,
+        failedFiles: mine.failedFiles,
         progress: (progress) => {
           if (current()) update({ progress });
         },
@@ -477,6 +482,10 @@ export function createLibrary(ports: LibraryPorts) {
       problem ??= sent.problem;
       filesProblem ??= sent.filesProblem;
       skipped ||= sent.skipped;
+      const { failedAt } = sent;
+      if (failedAt !== null) {
+        mine.failedFiles = [...mine.failedFiles.filter((id) => id !== failedAt), failedAt];
+      }
     }
     if (mine !== opened) return;
     if (filesProblem && RETRIED.includes(filesProblem)) {
@@ -489,7 +498,11 @@ export function createLibrary(ports: LibraryPorts) {
     if (failure === 'unauthenticated') ports.sessionLost();
     if (wrote) void store.trimFiles(DEVICE_FILES_LIMIT).catch(() => undefined);
     if (wrote && !failure && !skipped) mine.failures = 0;
-    if (problem && RETRIED.includes(problem)) retryLater(mine, nextDelay(mine, problem));
+    const recordDelay = problem && RETRIED.includes(problem) ? nextDelay(mine, problem) : null;
+    if (failure) mine.failures += 1;
+    if (recordDelay !== null) retryLater(mine, recordDelay);
+    // 送っている間に、つながり直したか、本人が送り直した
+    else if (skipped && wasHeld && !heldFiles) mine.sendAgain = true;
     else if (skipped && heldFiles) {
       // 端末の時計が戻っていても、いつまでも待たない
       const left = Math.min(heldFiles.until - now(), DAILY_LIMIT_DELAY);
@@ -503,11 +516,8 @@ export function createLibrary(ports: LibraryPorts) {
 
   /** 次に送り直すまでの間隔。続くほど長くする */
   function nextDelay(mine: Opened, problem: LibraryErrorCode): number {
-    const delay = LONG_WAITS.includes(problem)
-      ? DAILY_LIMIT_DELAY
-      : (RETRY_DELAYS[mine.failures] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1]);
-    mine.failures += 1;
-    return delay ?? 0;
+    if (LONG_WAITS.includes(problem)) return DAILY_LIMIT_DELAY;
+    return RETRY_DELAYS[mine.failures] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1] ?? 0;
   }
 
   function retryLater(mine: Opened, delay: number, before: () => void = () => undefined): void {

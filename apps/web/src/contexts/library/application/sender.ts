@@ -4,7 +4,7 @@ import {
   type ProductFile,
   replaceFiles,
 } from '@torisetsu/domain/library';
-import { chunksOf, type FileShelf, toUnsent } from './files.ts';
+import { chunksOf, type FileShelf, toUnsent, UnreadableFile } from './files.ts';
 import { written } from './held.ts';
 import {
   advancePending,
@@ -71,6 +71,8 @@ export interface SenderPorts {
   readonly files: FileShelf;
   /** 前に写真を送れなかったので、間を空けている。写真を待つ製品は送らない */
   readonly holdsFiles: boolean;
+  /** 写真を送れなかった製品の ID。古く失敗した順。同じ製品で止まり続けないように、後に回す */
+  readonly failedFiles: readonly string[];
   readonly progress: (progress: Progress | null) => void;
   readonly lost: (documents: readonly LostDocument[]) => void;
   readonly now: () => number;
@@ -86,6 +88,8 @@ export interface Sent {
   readonly problem: LibraryErrorCode | null;
   /** 写真を送れなかった理由。失敗も R2 の回数に数えるので、続けて試さない */
   readonly filesProblem: LibraryErrorCode | null;
+  /** 写真を送れなかった製品の ID */
+  readonly failedAt: string | null;
   /** 写真を待っていて、送らなかった製品がある */
   readonly skipped: boolean;
 }
@@ -97,16 +101,20 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
   /** 1 日の上限に達した。消すことだけは、まだできる */
   let limited = false;
   let filesProblem: LibraryErrorCode | null = null;
+  let failedAt: string | null = null;
   let skipped = false;
   if (!shelf.position()) {
     // はじめて開いてから、まだ 1 度も受け取れていない
     try {
       await ports.receive();
     } catch (error) {
-      return { ...result, problem: codeOf(error), filesProblem, skipped };
+      return { ...result, problem: codeOf(error), filesProblem, failedAt, skipped };
     }
   }
-  const waiting = [...shelf.products().values()].filter(isPending).map(({ id }) => id);
+  const waiting = [...shelf.products().values()]
+    .filter(isPending)
+    .map(({ id }) => id)
+    .sort((a, b) => ports.failedFiles.indexOf(a) - ports.failedFiles.indexOf(b));
   for (const id of waiting) {
     const shown = shelf.products().get(id);
     if (limited && !isRemoval(shown)) continue;
@@ -119,11 +127,15 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
     } catch (error) {
       const code = codeOf(error);
       const stops = STOPS.includes(code);
+      // 端末を読めないだけなら、R2 は呼んでいない。ほかの製品の写真は送る
       const isUpload =
-        error instanceof UploadStopped ||
-        (code === 'trouble' && hasFiles(shelf.products().get(id)));
-      if (isUpload) filesProblem = code;
-      else {
+        !(error instanceof UnreadableFile) &&
+        (error instanceof UploadStopped ||
+          (code === 'trouble' && hasFiles(shelf.products().get(id))));
+      if (isUpload) {
+        filesProblem = code;
+        failedAt = id;
+      } else {
         limited ||= code === 'daily-limit';
         problem = limited && !stops ? 'daily-limit' : code;
       }
@@ -131,7 +143,7 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
     }
     if (!ports.current()) break;
   }
-  return { ...result, problem, filesProblem, skipped };
+  return { ...result, problem, filesProblem, failedAt, skipped };
 }
 
 /** 製品ではなく、ファイルを送れなかった */
@@ -264,7 +276,7 @@ async function sendFiles(
     }
     return true;
   } catch (error) {
-    throw new UploadStopped(codeOf(error));
+    throw error instanceof UnreadableFile ? error : new UploadStopped(codeOf(error));
   } finally {
     progress(null);
   }

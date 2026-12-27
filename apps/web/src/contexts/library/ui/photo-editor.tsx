@@ -195,7 +195,7 @@ export function PhotoEditor({
                     type="button"
                     className="cover-box"
                     aria-label={`隠す四角 ${String(index + 1)}`}
-                    aria-describedby={helpId}
+                    aria-describedby={mode === 'cover' ? helpId : undefined}
                     autoFocus={index === added}
                     style={boxOf(toScreen(cover, turns))}
                     onKeyDown={(event) => {

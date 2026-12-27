@@ -402,6 +402,66 @@ describe('写真を送れない間', () => {
     expect(delays()).toEqual([15_000]);
   });
 
+  /** 写真を待つ製品を 2 つ置く。電波はない */
+  async function twoWaiting(): Promise<{ library: Library; first: string }> {
+    const library = await opened();
+    await library.edit().save(input({ name: 'そらいろ掃除機' }));
+    await flush(library);
+    server.offline = true;
+    for (const { id } of library.state().entries) await library.addDocument(id, paper());
+    await device.idle();
+    server.offline = false;
+    const [entry] = library.state().entries;
+    return { library, first: entry?.product.documents[0]?.files[0]?.id ?? '' };
+  }
+
+  it('先の製品の断片をずっと読めなくても、後ろの製品の写真は送る', async () => {
+    const { library, first } = await twoWaiting();
+    const readChunk = device.store.chunk.bind(device.store);
+    device.store.chunk = (place, id, index) =>
+      id === first ? Promise.reject(new Error('broken')) : readChunk(place, id, index);
+    await device.retry();
+    expect(library.state().unsent).toBe(1);
+    expect(library.state().entries[0]?.waiting?.step).toBe('send');
+  });
+
+  it('1 つの製品の写真だけをサーバーが受け取れなくても、次の回にほかの製品を送る', async () => {
+    const { library } = await twoWaiting();
+    const refused: string[] = [];
+    // 最初に登録したファイルの断片だけを、受け取らない
+    server.before = (method) => {
+      if (method !== 'putChunk') return;
+      const [file] = server.files.keys();
+      if (server.files.size === 1 && file !== undefined) {
+        refused.push(file);
+        throw new LibraryError('trouble');
+      }
+    };
+    await device.retry();
+    expect(library.state().unsent).toBe(2);
+    await library.sync({ resend: true });
+    await device.idle();
+    expect(refused).toHaveLength(1);
+    expect(library.state().unsent).toBe(0);
+  });
+
+  it('送っている間に送り直しを頼み、受け取りに失敗しても、写真を送る予定を失わない', async () => {
+    const library = await opened();
+    breakUploads();
+    await library.addDocument(only(library).id, paper());
+    await device.idle();
+    const held = server.hold('put');
+    await library.edit().save(input({ name: 'そらいろ掃除機' }));
+    await held.reached;
+    // 送り終わった後の受け取りも失敗する
+    server.fail('list');
+    server.fail('list');
+    await library.sync({ fresh: true, resend: true });
+    held.release();
+    await device.idle();
+    expect(library.state().unsent).toBe(0);
+  });
+
   it('つながり直すか、本人が送り直すと、すぐに送る', async () => {
     const library = await opened();
     const tries = breakUploads();

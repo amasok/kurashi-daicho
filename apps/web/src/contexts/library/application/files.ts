@@ -20,6 +20,13 @@ import {
 
 /** 断片 1 つごとに増える大きさ。形式の版 (1) + IV (12) + 認証タグ (16) */
 const SEAL_LENGTH = 29;
+/** 端末にある断片を読めなかった。なくなったとは限らず、サーバーとも関わりがない */
+export class UnreadableFile extends LibraryError {
+  constructor() {
+    super('trouble');
+  }
+}
+
 /** 選んでいない書類の控えを、端末に置く量の上限 (バイト) */
 export const DEVICE_FILES_LIMIT = 500_000_000;
 /** 端末に置けないときに、メモリに置く量の上限 (バイト) */
@@ -121,7 +128,7 @@ export function createFileShelf(
     try {
       return await store.chunk(place, id, index);
     } catch {
-      throw new LibraryError('trouble');
+      throw new UnreadableFile();
     }
   }
 
