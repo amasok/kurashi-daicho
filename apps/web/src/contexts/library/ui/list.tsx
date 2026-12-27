@@ -9,7 +9,7 @@ import {
 } from '@torisetsu/domain/library';
 import { groupByPurchase, type ListItem, usedKinds } from '../application/lists.ts';
 import type { ListOrder } from '../application/ports.ts';
-import { isDisposed, isUnchecked, type ProductEntry } from '../application/state.ts';
+import { isDisposed, isUnchecked, needsCheck, type ProductEntry } from '../application/state.ts';
 import { Filter } from './filters.tsx';
 import { ProductImage } from './jpeg.tsx';
 import {
@@ -53,7 +53,7 @@ export function ListPane({
   const ofKind = (items: readonly ListItem[]) =>
     chosen === null ? items : items.filter(({ entry }) => kindOf(entry.product) === chosen);
   const found = ofKind(shown);
-  const waiting = found.filter(({ entry }) => isUnchecked(entry));
+  const waiting = found.filter(({ entry }) => needsCheck(state, entry));
   const items = unchecked ? waiting : found;
   const disposed = unchecked ? [] : ofKind(shownDisposed);
   const rows = { selected, vaultNameOf, delivery, Link: navigation.Link };

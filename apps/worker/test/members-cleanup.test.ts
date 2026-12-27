@@ -185,7 +185,7 @@ it('抜ける・外す・消す・片付けを混ぜても、使用量が、そ�
     keyVersion: await versionOf(first),
     deleted: true,
   });
-  expect((await vaultOf(guest, first).purge(product.id, product.version + 1)).status).toBe(204);
+  expect((await vaultOf(owner, first).purge(product.id, product.version + 1)).status).toBe(204);
   await both();
   await vanish(server, guest);
   await both();

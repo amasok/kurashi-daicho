@@ -52,7 +52,7 @@ export function ExportPage({
   const ids = joinedVaults(account.vaults, account.households).map(({ id }) => id);
   const names = ids.map((id, index) => {
     const name = index === 0 ? undefined : found.find((one) => one.id === id)?.name;
-    return name == null ? vaultName({ isPersonal: index === 0 }) : oneLine(name);
+    return vaultName({ isPersonal: index === 0, name: name == null ? null : oneLine(name) });
   });
   const labels = distinctNames(names);
   const answer = (isConfirmed: boolean) => {

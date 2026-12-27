@@ -10,7 +10,7 @@ import type { Bytes } from '@torisetsu/crypto';
 import { type Kind, kindOf } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { type ListItem, listDisposed, listProducts, search } from '../application/lists.ts';
-import { isUnchecked, type LibraryState, shownVaultOf } from '../application/state.ts';
+import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
 import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
@@ -29,6 +29,7 @@ import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
+import { EditGate } from './vault.tsx';
 import { UnsentScreen } from './waiting.tsx';
 import './library.css';
 
@@ -105,7 +106,7 @@ export function LibraryScreens({
   }
   if (route.screen !== topName && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
-  if (unchecked && !items.some(({ entry }) => isUnchecked(entry))) setUnchecked(false);
+  if (unchecked && !items.some(({ entry }) => needsCheck(state, entry))) setUnchecked(false);
   if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
 
   if (state.status === 'unavailable') {
@@ -152,8 +153,8 @@ export function LibraryScreens({
   const pane: TopPaneProps = {
     ...screen,
     ...{ items, disposed, selected, bars, notice, query, found },
-    vaultNameOf: ({ vaultId }) => {
-      const holder = state.vaults.find(({ id }) => id === vaultId);
+    vaultNameOf: (found) => {
+      const holder = vaultOf(state, found);
       return holder && state.vaults.length > 1 ? vaultName(holder) : undefined;
     },
     onQuery: setQuery,
@@ -177,24 +178,11 @@ export function LibraryScreens({
       <DeadlinesPane {...pane} key="deadlines" today={today} />
     );
   const entry = state.entries.find(({ id }) => id === selected) ?? null;
-  const detail =
-    route.screen === 'product' ? (
-      <ProductScreen
-        {...screen}
-        key={route.id}
-        entry={entry}
-        today={today}
-        onGone={() => {
-          navigation.goTo(top, { replace: true });
-        }}
-        onRemoved={({ product }) => {
-          navigation.goTo(top, { replace: true });
-          setNotice(
-            `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
-          );
-        }}
-      />
-    ) : route.screen === 'edit' ? (
+  const holder = entry && vaultOf(state, entry);
+  /** 「見るだけ」の保管庫のものには、足す・直す・消すを出さない */
+  const viewOnly = holder?.canChange === false;
+  const form =
+    route.screen === 'edit' ? (
       <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} today={today} />
     ) : route.screen === 'overlap' ? (
       <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
@@ -202,13 +190,6 @@ export function LibraryScreens({
       <PhotoForm {...screen} key={`new-document ${route.id}`} entry={entry} />
     ) : route.screen === 'picture' ? (
       <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
-    ) : route.screen === 'document' ? (
-      <DocumentScreen
-        {...screen}
-        key={route.documentId}
-        entry={entry}
-        documentId={route.documentId}
-      />
     ) : route.screen === 'link' ? (
       <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
     ) : route.screen === 'deadline' ? (
@@ -234,21 +215,51 @@ export function LibraryScreens({
         entry={entry}
         entryId={route.entryId}
       />
-    ) : route.screen === 'new' ? (
-      <ProductForm
-        {...screen}
-        key="new"
-        entry={null}
-        today={today}
-        isNew
-        onAdded={(added) => {
-          // 絞ったままだと、いま登録したものが見えない
-          if (added !== kind) setKind(null);
-          setUnchecked(false);
-          setQuery('');
-        }}
-      />
     ) : null;
+  const detail = form ? (
+    <EditGate key={path} state={state} entry={entry} navigation={navigation}>
+      {form}
+    </EditGate>
+  ) : route.screen === 'product' ? (
+    <ProductScreen
+      {...screen}
+      key={route.id}
+      writable={screen.writable && !viewOnly}
+      entry={entry}
+      today={today}
+      onGone={() => {
+        navigation.goTo(top, { replace: true });
+      }}
+      onRemoved={({ product }) => {
+        navigation.goTo(top, { replace: true });
+        setNotice(
+          `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
+        );
+      }}
+    />
+  ) : route.screen === 'document' ? (
+    <DocumentScreen
+      {...screen}
+      key={route.documentId}
+      entry={entry}
+      viewOnly={viewOnly}
+      documentId={route.documentId}
+    />
+  ) : route.screen === 'new' ? (
+    <ProductForm
+      {...screen}
+      key="new"
+      entry={null}
+      today={today}
+      isNew
+      onAdded={(added) => {
+        // 絞ったままだと、いま登録したものが見えない
+        if (added !== kind) setKind(null);
+        setUnchecked(false);
+        setQuery('');
+      }}
+    />
+  ) : null;
 
   const Pane = wide ? 'section' : 'main';
   // 端末を回して幅が替わっても、入力の途中の画面を作り直さない

@@ -1160,7 +1160,7 @@ describe('端末の置き場所', () => {
     const [revision] = library.openedRevisions();
     const exported = await exportedBy(library.exportOpened());
     expect(exported).toMatchObject({ count: 1, lost: 0, revisions: [revision] });
-    expect(exported.files.get('自分だけ/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
+    expect(exported.files.get('自分/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
     device.store.files.clear();
     const without = await exportedBy(library.exportOpened());
     expect(without).toMatchObject({ count: 1, lost: 1, revisions: [] });
@@ -1177,12 +1177,12 @@ describe('端末の置き場所', () => {
     const left = await exportedBy(await next.exportLeft('hanako', hanako.vaults));
     const [group] = await next.unsent();
     expect(left).toMatchObject({ lost: 0, revisions: group?.revisions });
-    expect(left.files.get('自分だけ/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
+    expect(left.files.get('自分/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
     next.open({ ...hanako, remembered: false });
     await next.sync();
     await device.idle();
     const { revisions, files } = await exportedBy(next.exportOpened());
-    expect(files.get('自分だけ/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
+    expect(files.get('自分/ほしぞら炊飯器/保証書.jpg')).toEqual(jpeg());
     expect(next.openedRevisions().every((revision) => revisions.includes(revision))).toBe(true);
   });
 

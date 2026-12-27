@@ -24,6 +24,7 @@ import { hasState, type Session } from '../../identity/index.ts';
 import { MAX_FILES_PER_ACCOUNT, MAX_RECORD_BYTES_TOTAL } from '../application/limits.ts';
 import { fetchManual } from '../application/manuals.ts';
 import type {
+  EraseRefusal,
   FileRefusal,
   FileRefusalReason,
   LibraryDependencies,
@@ -50,6 +51,8 @@ const REFUSALS = {
   'read-only': [403, 'forbidden'],
   'not-found': [404, 'not_found'],
   'view-only': [403, 'view_only'],
+  'not-creator': [403, 'not_creator'],
+  'others-files': [403, 'others_files'],
   'generation-changed': [409, 'generation_changed'],
   'version-conflict': [409, 'version_conflict'],
   'vault-key-changed': [409, 'vault_key_changed'],
@@ -64,7 +67,7 @@ const REFUSALS = {
   'upload-failed': [503, 'upload_failed'],
   'file-in-use': [409, 'file_in_use'],
 } as const satisfies Record<
-  'generation-changed' | Refusal | FileRefusalReason,
+  'generation-changed' | Refusal | EraseRefusal | FileRefusalReason,
   readonly [number, ErrorResponse['error']]
 >;
 
@@ -278,7 +281,8 @@ async function readJson<Schema extends z.ZodType>(
 }
 
 function toState(product: StoredProduct): ProductState {
-  const { id, version, change, changedAt, keyVersion, record, deletedAt } = product;
+  const { id, version, change, changedAt, keyVersion, record, deletedAt, createdBy } = product;
   const state = { id, version, change, changedAt };
-  return record === null ? { ...state, record } : { ...state, keyVersion, record, deletedAt };
+  if (record === null) return { ...state, record };
+  return { ...state, keyVersion, record, deletedAt, ...(createdBy !== undefined && { createdBy }) };
 }

@@ -12,7 +12,12 @@ export {
   MAX_JOINED_HOUSEHOLDS,
   MAX_OWNED_HOUSEHOLDS,
 } from './limits.ts';
-export { MAX_HOUSEHOLD_NAME_LENGTH, parseHouseholdName, shownHouseholdName } from './names.ts';
+export {
+  looksLikeWord,
+  MAX_HOUSEHOLD_NAME_LENGTH,
+  parseHouseholdName,
+  shownHouseholdName,
+} from './names.ts';
 export {
   canInHousehold,
   canWithProduct,

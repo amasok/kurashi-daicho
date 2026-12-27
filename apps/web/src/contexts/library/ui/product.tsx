@@ -8,7 +8,13 @@ import {
   nearestWarranty,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
-import { isDeleted, isDisposed, isUnchecked, type ProductEntry } from '../application/state.ts';
+import {
+  isDeleted,
+  isDisposed,
+  isUnchecked,
+  type ProductEntry,
+  vaultOf,
+} from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
@@ -16,10 +22,19 @@ import { CancellationNote, Deadlines, Payments, Renewals } from './entry-section
 import { Amount } from './amount.tsx';
 import { AgentNote } from './agent-note.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { agentDeed, calledName, dateText, ITEM_NAMES, nounOf, waitingText } from './messages.ts';
+import {
+  agentDeed,
+  calledName,
+  dateText,
+  ITEM_NAMES,
+  nounOf,
+  viewOnlyText,
+  waitingText,
+} from './messages.ts';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
+import { VaultFacts } from './vault.tsx';
 import { WaitingNote } from './waiting.tsx';
 
 const LOCKED = {
@@ -60,9 +75,12 @@ export function ProductScreen({
   const { nickname, note } = product;
   const kind = kindOf(product);
   const disposed = isDisposed(entry);
-  const canEdit = writable && locked === null;
+  const vault = vaultOf(state, entry);
+  /** いまだけできないのではないので、押せないボタンも出さない */
+  const viewOnly = vault?.canChange === false;
+  const canEdit = writable && !viewOnly && locked === null;
   const nearest = nearestWarranty(product, today);
-  const sections = { library, navigation, entry, today, disabled: !canEdit };
+  const sections = { library, navigation, entry, today, disabled: !canEdit, viewOnly };
   const rule: KindRule = KINDS[kind];
   const isAbove = rule.documents === 'above-deadlines';
   const documents = (
@@ -73,22 +91,25 @@ export function ProductScreen({
       navigation={navigation}
       entry={entry}
       disabled={!canEdit}
+      viewOnly={viewOnly}
       asking={!disposed}
     />
   );
   return (
     <>
       <BackBar onBack={back}>
-        <button
-          type="button"
-          className="bar-action"
-          aria-disabled={!canEdit}
-          onClick={() => {
-            if (canEdit) navigation.goTo(`${productPath(id)}/edit`);
-          }}
-        >
-          編集
-        </button>
+        {!viewOnly && (
+          <button
+            type="button"
+            className="bar-action"
+            aria-disabled={!canEdit}
+            onClick={() => {
+              if (canEdit) navigation.goTo(`${productPath(id)}/edit`);
+            }}
+          >
+            編集
+          </button>
+        )}
       </BackBar>
       <LargePicture library={library} entry={entry} delivery={delivery} />
       <main className="column screen product">
@@ -99,14 +120,16 @@ export function ProductScreen({
               {[nickname && product.name, product.maker, product.model].filter(Boolean).join(' ')}
             </p>
             {/* 直したことは、人が確かめ終われば出さない */}
-            {product.agent?.action === 'added' && !isUnchecked(entry) && (
+            {product.agent?.action === 'added' && (viewOnly || !isUnchecked(entry)) && (
               <p>{agentDeed(product.agent)}</p>
             )}
+            {vault && <VaultFacts entry={entry} vault={vault} />}
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>
         <MovedNotice text={moved} />
         <DisposedNote product={product} />
+        {viewOnly && <p className="note">{viewOnlyText(vault)}</p>}
         {locked && <p className="note">{LOCKED[locked]}</p>}
         {waiting?.step === 'send' && (
           <p role="status" className="waiting">
@@ -116,12 +139,13 @@ export function ProductScreen({
         <WaitingNote
           library={library}
           entry={entry}
+          viewOnly={viewOnly}
           Link={navigation.Link}
           onGone={() => {
             if (shown()) onGone();
           }}
         />
-        {!waitsForChoice(entry) && (
+        {!viewOnly && !waitsForChoice(entry) && (
           <AgentNote
             library={library}
             entry={entry}
@@ -136,7 +160,7 @@ export function ProductScreen({
         {!isAbove && documents}
         <Payments {...sections} />
         {(accepts(kind, 'cancellation') || product.cancellation !== undefined) && (
-          <CancellationNote cancellation={product.cancellation} />
+          <CancellationNote cancellation={product.cancellation} viewOnly={viewOnly} />
         )}
         <Facts product={product} />
         <Renewals {...sections} />
@@ -144,7 +168,7 @@ export function ProductScreen({
           <section className="section">
             <h2>{ITEM_NAMES.note}</h2>
             <p className="text written">{note}</p>
-            {!accepts(kind, 'note') && (
+            {!viewOnly && !accepts(kind, 'note') && (
               <Confirm
                 label="メモを消す"
                 question="「人」には、メモを入れない決まりです。このメモを消しますか。元に戻せません。"
@@ -161,16 +185,19 @@ export function ProductScreen({
               <p className="aside">
                 手放したものです。一覧のいちばん下にまとめてあります。期限には出しません。
               </p>
-              <TakeBack
-                library={library}
-                entry={entry}
-                disabled={!canEdit}
-                onDone={() => {
-                  setMoved('一覧に戻しました。');
-                }}
-              />
+              {!viewOnly && (
+                <TakeBack
+                  library={library}
+                  entry={entry}
+                  disabled={!canEdit}
+                  onDone={() => {
+                    setMoved('一覧に戻しました。');
+                  }}
+                />
+              )}
             </>
           ) : (
+            !viewOnly &&
             accepts(kind, 'disposal') && (
               <Dispose
                 library={library}
@@ -183,21 +210,23 @@ export function ProductScreen({
               />
             )
           )}
-          <Confirm
-            label={`この${nounOf(product)}を消す`}
-            question={
-              waiting
-                ? `この${nounOf(product)}を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。`
-                : `この${nounOf(product)}を消しますか。30 日の間は、設定の「消したもの」から戻せます。`
-            }
-            answer="消す"
-            disabled={!canEdit}
-            action={async () => {
-              const problem = await library.remove(entry);
-              if (!problem && shown()) onRemoved(entry);
-              return problem;
-            }}
-          />
+          {!viewOnly && (
+            <Confirm
+              label={`この${nounOf(product)}を消す`}
+              question={
+                waiting
+                  ? `この${nounOf(product)}を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。`
+                  : `この${nounOf(product)}を消しますか。30 日の間は、設定の「消したもの」から戻せます。`
+              }
+              answer="消す"
+              disabled={!canEdit}
+              action={async () => {
+                const problem = await library.remove(entry);
+                if (!problem && shown()) onRemoved(entry);
+                return problem;
+              }}
+            />
+          )}
         </div>
       </main>
     </>

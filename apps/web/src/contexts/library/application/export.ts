@@ -79,7 +79,7 @@ export interface VaultExport {
 
 /** 名前を渡されなかった保管庫の名前 */
 export const VAULT_NAMES: Record<VaultExport['kind'], string> = {
-  personal: '自分だけ',
+  personal: '自分',
   shared: '共有の保管庫',
 };
 

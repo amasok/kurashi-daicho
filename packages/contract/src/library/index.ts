@@ -46,6 +46,11 @@ export const productStateSchema = z.union([
     record: encryptedRecordSchema,
     /** 消した日時 (サーバーの時計)。戻せる間だけ、記録と一緒に返る */
     deletedAt: timestampSchema.nullable(),
+    /**
+     * 入れた人のアカウントの ID。共有の保管庫のときだけ返る。その人が出て数え直しても、変更の番号は
+     * 進まないので、もういない人のことがある
+     */
+    createdBy: idSchema.optional(),
   }),
   /** 完全に消した印 */
   z.object({ ...productStateShape, record: z.null() }),

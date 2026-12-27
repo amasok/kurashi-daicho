@@ -38,11 +38,14 @@ export function WaitingMark({
 export function WaitingNote({
   library,
   entry,
+  viewOnly,
   Link,
   onGone,
 }: {
   library: Library;
   entry: ProductEntry;
+  /** 「見るだけ」の保管庫のもの。送り直しても断られるので、選ばせない */
+  viewOnly: boolean;
   Link: Navigation['Link'];
   /** 捨てたか、別の製品として登録し直して、この製品がなくなった */
   onGone: () => void;
@@ -80,7 +83,7 @@ export function WaitingNote({
             : 'ほかの端末の新しいアプリで、同じ所が変わっていました。アプリを新しくすると送れます。'}
       </p>
       <ProblemText problem={problem} />
-      {step !== 'update-required' && (
+      {step !== 'update-required' && !viewOnly && (
         <button
           type="button"
           className="button"

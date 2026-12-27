@@ -224,8 +224,8 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
 
   await tab(page, '期限').click();
   const vaults = filter(page, '保管庫');
-  await expect(vaults.getByRole('button')).toHaveText(['すべて', '自分だけ', '共有の保管庫']);
-  const shared = '共有の保管庫';
+  await expect(vaults.getByRole('button')).toHaveText(['すべて', '自分', 'みどり家']);
+  const shared = 'みどり家（共有）';
   await register(page, '家', { 名前: 'みんなの給湯器', 次の点検の日: near }, shared);
   await register(page, '家', { 名前: 'みんなの家' }, shared);
   await page.goto('/');
@@ -238,11 +238,11 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
     .click();
 
   await page.goto('/');
-  await expect(band(page)).toContainText(/自分だけ|共有の保管庫/);
+  await expect(band(page)).toContainText(/自分|みどり家/);
   await expect(band(page)).toContainText('ほかに 1 件あります');
   await look(page, '09-vaults');
-  await expect(vaults.getByRole('button')).toHaveText(['すべて', '共有の保管庫', '自分だけ']);
-  await vaults.getByRole('button', { name: shared }).click();
+  await expect(vaults.getByRole('button')).toHaveText(['すべて', 'みどり家', '自分']);
+  await vaults.getByRole('button', { name: 'みどり家' }).click();
   await expect(band(page)).toContainText('みんなの給湯器');
   await expect(page.getByText('自分の車')).toHaveCount(0);
   // 一覧でも、開き直しても、同じ保管庫に絞ったまま
@@ -250,17 +250,17 @@ test('保管庫が 2 つあれば絞れ、選んだものと最後に登録し�
   await expect(names(page)).toHaveText(['みんなの給湯器', 'みんなの家']);
   await look(page, '10-list-of-vault');
   await page.reload();
-  await expect(vaults.getByRole('button', { name: shared })).toHaveAttribute(
+  await expect(vaults.getByRole('button', { name: 'みどり家' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await expect(names(page)).toHaveCount(2);
   // 探すときは、絞っていても全部から
   await page.getByRole('searchbox').fill('自分の車');
-  await expect(row(page, '自分の車')).toContainText('車・自分だけ');
+  await expect(row(page, '自分の車')).toContainText('車・自分');
   await page.getByRole('searchbox').fill('');
   // 絞って見えない保管庫に登録したら、絞るのをやめる
-  await register(page, '家', { 名前: '自分の給湯器' }, '自分だけ');
+  await register(page, '家', { 名前: '自分の給湯器' }, '自分（あなただけ）');
   await tab(page, '一覧').click();
   await expect(vaults.getByRole('button', { name: 'すべて' })).toHaveAttribute(
     'aria-pressed',

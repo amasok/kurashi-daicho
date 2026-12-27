@@ -227,16 +227,14 @@ test('設定から、すべてを書き出す。中身は登録したものと�
   const files = await exportedFiles(page, recoveryKey);
   expect([...files.keys()]).toEqual([
     'export.json',
-    '自分だけ/products.json',
-    '自分だけ/products.csv',
-    '自分だけ/炊飯器/説明書.pdf',
-    '自分だけ/炊飯器/レシート.jpg',
+    '自分/products.json',
+    '自分/products.csv',
+    '自分/炊飯器/説明書.pdf',
+    '自分/炊飯器/レシート.jpg',
   ]);
-  expect(files.get('自分だけ/炊飯器/説明書.pdf')?.equals(manual)).toBe(true);
-  expect(files.get('自分だけ/炊飯器/レシート.jpg')?.subarray(0, 2)).toEqual(
-    Buffer.from([0xff, 0xd8]),
-  );
-  expect(files.get('自分だけ/products.csv')?.toString('utf8')).toContain(`"'=RC-55K"`);
+  expect(files.get('自分/炊飯器/説明書.pdf')?.equals(manual)).toBe(true);
+  expect(files.get('自分/炊飯器/レシート.jpg')?.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+  expect(files.get('自分/products.csv')?.toString('utf8')).toContain(`"'=RC-55K"`);
 });
 
 test('ほかの人の書類の URL を直接開いても、断られる', async ({ browser, page }) => {

@@ -33,6 +33,8 @@ type Props = Pick<ScreenProps, 'library' | 'navigation'> & {
   entry: ProductEntry;
   today: CalendarDate;
   disabled: boolean;
+  /** 「見るだけ」の保管庫のもの。押せないボタンも出さない */
+  viewOnly: boolean;
 };
 
 /** 見出しと、右の端に置くもの */
@@ -105,6 +107,7 @@ function DeadlineCard({
   entry,
   today,
   disabled,
+  viewOnly,
   deadline,
   seen,
   onRenewed,
@@ -133,7 +136,7 @@ function DeadlineCard({
       {!disposed && !isOver && (
         <p className="aside">{deadlineDetail(deadline, noticeDaysOf(entry.product, deadline))}</p>
       )}
-      {!disposed && panel === null && (
+      {!disposed && !viewOnly && panel === null && (
         <div className="deadline-actions">
           {action === 'renew' && (
             <button
@@ -265,6 +268,7 @@ function PaymentCard({
   entry,
   today,
   disabled,
+  viewOnly,
   payment,
 }: Props & { payment: Payment }) {
   const { product } = entry;
@@ -319,7 +323,7 @@ function PaymentCard({
           />
         ))}
       </ul>
-      {!isDisposed(entry) && panel === null && (
+      {!isDisposed(entry) && !viewOnly && panel === null && (
         <div className="deadline-actions">
           <button
             type="button"
@@ -439,7 +443,13 @@ export function Renewals({ entry, navigation, disabled }: Props) {
 }
 
 /** 解約のしかた。契約でなくても、入っていれば見せる */
-export function CancellationNote({ cancellation }: { cancellation: Cancellation | undefined }) {
+export function CancellationNote({
+  cancellation,
+  viewOnly,
+}: {
+  cancellation: Cancellation | undefined;
+  viewOnly: boolean;
+}) {
   const { web, url, phone, fee, note } = cancellation ?? {};
   const host = url === undefined ? undefined : linkHost(url);
   const texts = [
@@ -452,7 +462,7 @@ export function CancellationNote({ cancellation }: { cancellation: Cancellation 
       <SectionHead title="解約のしかた" />
       {cancellation === undefined ? (
         <p className="aside">
-          まだ入れていません。「編集」から入れておくと、やめるときに迷いません。
+          まだ入れていません。{!viewOnly && '「編集」から入れておくと、やめるときに迷いません。'}
         </p>
       ) : (
         <dl className="figures figures-written">

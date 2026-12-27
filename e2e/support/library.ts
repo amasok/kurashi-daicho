@@ -113,7 +113,7 @@ export async function exportWithRecoveryKey(page: Page, recoveryKey: string): Pr
 
 /** 書き出した ZIP の中の、自分だけの保管庫の products.json */
 export const exportedJson = async (page: Page, recoveryKey?: string): Promise<string> =>
-  (await exportedFiles(page, recoveryKey)).get('自分だけ/products.json')?.toString('utf8') ?? '';
+  (await exportedFiles(page, recoveryKey)).get('自分/products.json')?.toString('utf8') ?? '';
 
 /** 端末の控えに置いてあるもの。バイト列は、文字として読む */
 export function heldOnDevice(page: Page): Promise<{

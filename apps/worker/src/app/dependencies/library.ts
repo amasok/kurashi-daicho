@@ -1,4 +1,8 @@
-import { editorOf, memberOf } from '../../contexts/household/infrastructure/conditions.ts';
+import {
+  editorOf,
+  eraserOf,
+  memberOf,
+} from '../../contexts/household/infrastructure/conditions.ts';
 import { sessionConditions } from '../../contexts/identity/infrastructure/account-conditions.ts';
 import type { LibraryDependencies } from '../../contexts/library/application/ports.ts';
 import { fileStore } from '../../contexts/library/infrastructure/file-store.ts';
@@ -8,7 +12,12 @@ import { outside } from '../../contexts/library/infrastructure/outside.ts';
 import { productStore } from '../../contexts/library/infrastructure/product-store.ts';
 import { fileBucket } from '../../contexts/library/infrastructure/r2.ts';
 import { siteSource } from '../../contexts/library/infrastructure/site-source.ts';
-import { vaultOpenable, vaultWritable } from '../../contexts/vault/infrastructure/vault-store.ts';
+import {
+  vaultErasable,
+  vaultOpenable,
+  vaultShared,
+  vaultWritable,
+} from '../../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAgentSettings,
   readFileSettings,
@@ -24,6 +33,8 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     ...sessionConditions,
     vaultOpenable: vaultOpenable(memberOf),
     vaultWritable: vaultWritable(editorOf),
+    vaultErasable: vaultErasable(eraserOf),
+    vaultShared,
   };
   const { creatable } = readAgentSettings(env);
   const visits = outside(readOwnDomains(env));

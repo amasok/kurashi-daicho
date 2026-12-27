@@ -171,7 +171,7 @@ test('お金の合計・払っているもの・値上げを見て、保管庫�
   await tab(page, 'お金').click();
   await page
     .getByRole('group', { name: '保管庫' })
-    .getByRole('button', { name: '共有の保管庫' })
+    .getByRole('button', { name: 'みどり家' })
     .click();
   await expect(totals(page)).toHaveText(['0円', '0円']);
   await expect(page.getByText('この保管庫には、いま払っているものがありません。')).toBeVisible();

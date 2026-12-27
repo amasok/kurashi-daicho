@@ -173,7 +173,7 @@ test('選んだ保管庫だけを書き出す。悪い名前の保管庫でも�
   await expect(page.getByRole('heading', { name: '山/の家' })).toBeVisible();
   await tab(page, '一覧').click();
   await startNew(page);
-  await page.getByRole('radio', { name: '共有の保管庫' }).check();
+  await page.getByRole('radio', { name: `${vault}（共有）` }).check();
   await fill(page, { 製品の名前: '架空のテント' });
   await pressReady(page, '保存する');
   await expect(title(page, '架空のテント')).toBeVisible();
@@ -181,7 +181,7 @@ test('選んだ保管庫だけを書き出す。悪い名前の保管庫でも�
 
   await page.goto(EXPORT);
   await expect(vaultChoice(page, vault)).toBeChecked();
-  await expect(vaultChoice(page, '自分だけ')).toBeChecked();
+  await expect(vaultChoice(page, '自分')).toBeChecked();
   await look(page, '20-vaults');
   const all = await exportedFiles(page, recoveryKey);
   const folders = new Set([...all.keys()].map((path) => path.split('/')[0]));
@@ -190,7 +190,7 @@ test('選んだ保管庫だけを書き出す。悪い名前の保管庫でも�
   expect(JSON.parse(all.get('export.json')?.toString('utf8') ?? '')).toMatchObject({
     format: 1,
     vaults: [
-      { folder: '自分だけ', name: '自分だけ', kind: 'personal' },
+      { folder: '自分', name: '自分', kind: 'personal' },
       { name: vault, kind: 'shared' },
     ],
   });
@@ -200,10 +200,10 @@ test('選んだ保管庫だけを書き出す。悪い名前の保管庫でも�
   // 人の名前は入れない
   expect(everything).not.toContain('あおい');
 
-  await vaultChoice(page, '自分だけ').uncheck();
+  await vaultChoice(page, '自分').uncheck();
   await exportWithRecoveryKey(page, recoveryKey.toLowerCase());
   await expect(page.getByText('1 件を書き出しました')).toBeVisible();
-  await expect(vaultChoice(page, '自分だけ')).not.toBeChecked();
+  await expect(vaultChoice(page, '自分')).not.toBeChecked();
   await vaultChoice(page, vault).uncheck();
   await expect(button(page, '復旧キーで確かめて書き出す')).toHaveAttribute('aria-disabled', 'true');
   await look(page, '21-none');

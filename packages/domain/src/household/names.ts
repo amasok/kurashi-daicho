@@ -25,3 +25,7 @@ export function shownHouseholdName(text: string): string | undefined {
     .trim();
   return isVisible(name) ? name : undefined;
 }
+
+/** 見えない文字を除くと、画面が使う言葉と同じ。見分けられるように、何かを添えて出す */
+export const looksLikeWord = (name: string, word: string): boolean =>
+  name.normalize('NFKC').replace(/[\p{Default_Ignorable_Code_Point}\s\u2800]/gu, '') === word;

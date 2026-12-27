@@ -11,7 +11,7 @@ import {
   type UrlProblem,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { isDeleted, type ProductEntry, vaultOf, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { DOCUMENT_NAMES, problemText, problemTextFor, URL_PROBLEMS } from './messages.ts';
@@ -86,6 +86,7 @@ export function LinkScreen({
       title="リンクを直す"
       product={product}
       start={start}
+      shared={vaultOf(state, entry)?.isPersonal === false}
       writable={writable}
       onBack={back}
       onSave={async (input) => finish(await library.editLink(id, link, input))}
@@ -107,6 +108,7 @@ export function LinkForm({
   product,
   start,
   type: firstType = 'manual',
+  shared,
   writable,
   onBack,
   onSave,
@@ -118,6 +120,8 @@ export function LinkForm({
   start?: ProductLink;
   /** 足すときに、選んでおく種類 */
   type?: DocumentType;
+  /** 共有の保管庫に入れる */
+  shared: boolean;
   writable: boolean;
   onBack: () => void;
   onSave: (input: LinkInput) => Promise<WriteProblem | null>;
@@ -193,6 +197,12 @@ export function LinkForm({
           <p className="note">
             書類は写さず、リンクだけを残します。開くにはネットがいります。元の場所で消したり移したりすると、開けなくなります。
           </p>
+          {shared && (
+            <p className="note">
+              この保管庫を見られる人には、この URL
+              も見えます。その人が書類を開けるかどうかは、元の場所の共有の設定で決まります。
+            </p>
+          )}
           <div className="stack push-down">
             <ProblemText problem={problem} text={problemTextFor({ ...product, links })} />
             <button type="submit" className="button button-main" aria-disabled={busy || !writable}>

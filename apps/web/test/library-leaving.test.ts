@@ -10,7 +10,13 @@ import { FakeDevice, FakeLibraryServer, flush, input, names } from './support/li
 import { jpeg } from './support/photos.ts';
 
 const newKey = () => importVaultKey(generateVaultKey());
-const OWNED: VaultAccess = { paused: false, canChange: true, isOwned: true };
+const OWNED: VaultAccess = {
+  paused: false,
+  canChange: true,
+  isOwned: true,
+  name: 'ふたり',
+  people: [],
+};
 const jsonOf = (name: string, more: object = {}) =>
   JSON.stringify({ format: 1, name, warranties: [], documents: [], editedAt: 1, ...more });
 

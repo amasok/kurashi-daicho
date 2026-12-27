@@ -1,9 +1,15 @@
+import { MAX_PRODUCTS } from '@torisetsu/domain/library';
 import type { HouseholdState } from '../contexts/household/index.ts';
-import { PERSONAL_NAME, vaultText, vaultTitle } from '../contexts/household/ui/messages.ts';
+import {
+  PERSONAL_NAME,
+  sharedVaultName,
+  vaultText,
+  vaultTitle,
+} from '../contexts/household/ui/messages.ts';
 import { JOIN_PATH, NEW_PATH, vaultPath } from '../contexts/household/ui/navigation.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { isInUse, type LibraryState } from '../contexts/library/index.ts';
-import { calledName } from '../contexts/library/ui/messages.ts';
+import { isInUse, type LibraryState, usageOf } from '../contexts/library/index.ts';
+import { bytesText, calledName } from '../contexts/library/ui/messages.ts';
 import { productPath } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
 
@@ -32,7 +38,7 @@ export function VaultsSection({
           <VaultRow
             key={household.id}
             id={household.id}
-            name={household.name ?? vaultTitle(household)}
+            name={household.name === null ? vaultTitle(household) : sharedVaultName(household.name)}
             text={vaultText(household)}
           />
         ))}
@@ -74,32 +80,53 @@ function VaultRow({ id, name, text }: { id: string; name: string; text: string }
   );
 }
 
-/** 保管庫に入っているもの。使っているものだけを、名前の順に出す */
+/** 保管庫に入っているもの (使っているものだけを、名前の順) と、使っている量 */
 export function VaultContents({ products, vaultId }: { products: LibraryState; vaultId: string }) {
   const found = products.entries
     .filter((entry) => entry.vaultId === vaultId && isInUse(entry))
     .map(({ id, product }) => ({ id, name: calledName(product), kind: product.maker }))
     .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const usage = usageOf(products.entries.filter((entry) => entry.vaultId === vaultId));
+  const isShared = products.vaults.some(({ id, isPersonal }) => id === vaultId && !isPersonal);
   return (
-    <section>
-      <h2 className="subheading">入っているもの</h2>
-      {found.length === 0 ? (
-        <p className="aside">{products.complete ? 'まだ何もありません。' : '受け取っています。'}</p>
-      ) : (
-        <ul className="rows">
-          {found.map(({ id, name, kind }) => (
-            <li key={id}>
-              <Link to={productPath(id)}>
-                <div>
-                  <strong>{name}</strong>
-                  {kind && <span>{kind}</span>}
-                </div>
-                <Icon name="forward" size={20} />
-              </Link>
-            </li>
-          ))}
-        </ul>
+    <>
+      <section>
+        <h2 className="subheading">入っているもの</h2>
+        {found.length === 0 ? (
+          <p className="aside">
+            {products.complete ? 'まだ何もありません。' : '受け取っています。'}
+          </p>
+        ) : (
+          <ul className="rows">
+            {found.map(({ id, name, kind }) => (
+              <li key={id}>
+                <Link to={productPath(id)}>
+                  <div>
+                    <strong>{name}</strong>
+                    {kind && <span>{kind}</span>}
+                  </div>
+                  <Icon name="forward" size={20} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {products.complete && (
+        <section>
+          <h2 className="subheading">使っている量</h2>
+          <p className="text">
+            記録 {usage.products.toLocaleString('ja-JP')} 個（{MAX_PRODUCTS.toLocaleString('ja-JP')}{' '}
+            個まで）。写真と PDF {usage.files.toLocaleString('ja-JP')} 個、{bytesText(usage.bytes)}
+            。
+          </p>
+          <p className="aside">
+            「消したもの」も入ります。
+            {isShared && '容量は、保管庫ではなく、入れた人ごとに数えます。'}
+            あなたが使っている量は、設定の「書類の量」に出ます。
+          </p>
+        </section>
       )}
-    </section>
+    </>
   );
 }

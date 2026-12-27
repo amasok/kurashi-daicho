@@ -398,8 +398,10 @@ describe('見るだけの人', () => {
   });
 
   it('下げられる前に完全に消せていたものは、送り直すと、消せたと返る', async () => {
-    const { viewer, library, deleted } = await withViewer();
+    const { viewer, library } = await withViewer();
     await setRole(viewer, 'edit');
+    const deleted = await library.add();
+    await library.write(deleted, 1, { deleted: true });
     expect((await library.purge(deleted, 2)).status).toBe(204);
     await setRole(viewer, 'view');
     const before = await dump();

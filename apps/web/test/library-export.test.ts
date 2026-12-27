@@ -59,35 +59,35 @@ const pathsOf = (files: ReadonlyMap<string, Bytes>) => [...files.keys()];
 describe('ZIP の形', () => {
   it('保管庫ごとのフォルダに分け、知らない項目も含めて、入れたものと同じものが入る', async () => {
     const vaults: VaultExport[] = [
-      { name: '自分だけ', kind: 'personal', items: [{ id: 'r1', product: CAR }] },
+      { name: '自分', kind: 'personal', items: [{ id: 'r1', product: CAR }] },
       { name: '山の家', kind: 'shared', items: [{ id: 'r2', product: DISPOSED }] },
     ];
     const { files } = await exportedBy(exportProducts(vaults, AT, read));
     expect(pathsOf(files)).toEqual([
       'export.json',
-      '自分だけ/products.json',
-      '自分だけ/products.csv',
+      '自分/products.json',
+      '自分/products.csv',
       '山の家/products.json',
       '山の家/products.csv',
-      '自分だけ/青い車/車検証.jpg',
+      '自分/青い車/車検証.jpg',
     ]);
     expect(JSON.parse(text(files.get('export.json')))).toEqual({
       format: 1,
       exportedAt: '2026-12-27T09:00:00.000Z',
       vaults: [
-        { folder: '自分だけ', name: '自分だけ', kind: 'personal' },
+        { folder: '自分', name: '自分', kind: 'personal' },
         { folder: '山の家', name: '山の家', kind: 'shared' },
       ],
     });
-    expect(files.get('自分だけ/青い車/車検証.jpg')).toEqual(BYTES);
+    expect(files.get('自分/青い車/車検証.jpg')).toEqual(BYTES);
     const { key, ...rest } = file('f1');
     const [document] = CAR.documents;
-    expect(JSON.parse(text(files.get('自分だけ/products.json')))).toEqual({
+    expect(JSON.parse(text(files.get('自分/products.json')))).toEqual({
       products: [
         {
           ...CAR,
           id: 'r1',
-          documents: [{ ...document, files: [{ ...rest, path: '自分だけ/青い車/車検証.jpg' }] }],
+          documents: [{ ...document, files: [{ ...rest, path: '自分/青い車/車検証.jpg' }] }],
         },
       ],
       missing: 0,
@@ -108,7 +108,7 @@ describe('ZIP の形', () => {
     expect(csv).toContain(
       '"いちばん近い期限","いまの金額と周期","手放した日","どう手放したか","手放した金額","手放した相手"',
     );
-    expect(csv).toContain('"自分だけ","車","架空の軽自動車","青い車"');
+    expect(csv).toContain('"自分","車","架空の軽自動車","青い車"');
     expect(csv).toContain('"2027-02-01 保険","保険料 42000 円 (12 か月ごと)"');
     // 相手の名前も、式として動かさない。手放したものの期限は出さない
     expect(csv).toContain(`"2026-11-03","売った",5000,"'=架空の店"`);
@@ -178,7 +178,7 @@ describe('端末からの書き出し', () => {
     const { hanako, library } = await openTwo();
     const [vault] = hanako.vaults;
     if (!vault) throw new Error('保管庫がない');
-    const chosen = [{ id: vault.id, name: '自分だけ' }];
+    const chosen = [{ id: vault.id, name: '自分' }];
     const { files, count } = await exportedBy(library.exportAll(chosen));
     expect(count).toBe(1);
     for (const [path, bytes] of files) {
@@ -205,7 +205,7 @@ describe('端末からの書き出し', () => {
     };
     const result = await exportedBy(second.exportAll());
     expect(result).toMatchObject({
-      ...{ count: 1, lost: 1, limited: true, lostPaths: ['自分だけ/炊飯器/レシート.jpg'] },
+      ...{ count: 1, lost: 1, limited: true, lostPaths: ['自分/炊飯器/レシート.jpg'] },
     });
     expect(text(result.files.get('入らなかったもの.txt'))).toContain('レシート.jpg');
   });

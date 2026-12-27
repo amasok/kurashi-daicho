@@ -322,20 +322,20 @@ describe('書き出し', () => {
     expect(result.parts[0]).toMatch(/^torisetsu-\d{4}-\d{2}-\d{2}\.zip$/);
     expect([...files.keys()]).toEqual([
       'export.json',
-      '自分だけ/products.json',
-      '自分だけ/products.csv',
-      '自分だけ/ほしぞら炊飯器/説明書.pdf',
-      '自分だけ/ほしぞら炊飯器/レシート-1.jpg',
-      '自分だけ/ほしぞら炊飯器/レシート-2.jpg',
+      '自分/products.json',
+      '自分/products.csv',
+      '自分/ほしぞら炊飯器/説明書.pdf',
+      '自分/ほしぞら炊飯器/レシート-1.jpg',
+      '自分/ほしぞら炊飯器/レシート-2.jpg',
     ]);
-    expect(files.get('自分だけ/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
-    expect(files.get('自分だけ/ほしぞら炊飯器/レシート-2.jpg')).toEqual(jpeg(640, 480));
+    expect(files.get('自分/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
+    expect(files.get('自分/ほしぞら炊飯器/レシート-2.jpg')).toEqual(jpeg(640, 480));
     for (const { key } of filesOf(library)) expect(json).not.toContain(key);
     const [written] = (JSON.parse(json) as { products: Product[] }).products;
     expect(written).toMatchObject({ name: product.name, editedAt: product.editedAt });
     expect(written?.documents).toHaveLength(2);
     expect(written?.documents[0]?.files[0]).toMatchObject({
-      path: '自分だけ/ほしぞら炊飯器/説明書.pdf',
+      path: '自分/ほしぞら炊飯器/説明書.pdf',
     });
   });
 
@@ -349,9 +349,9 @@ describe('書き出し', () => {
     server.offline = true;
     const { files, lost } = await exportedBy(second.exportAll());
     expect(lost).toBe(1);
-    expect(files.get('自分だけ/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
-    expect(files.has('自分だけ/ほしぞら炊飯器/別冊.pdf')).toBe(false);
-    expect(text(files.get('入らなかったもの.txt'))).toContain('自分だけ/ほしぞら炊飯器/別冊.pdf');
+    expect(files.get('自分/ほしぞら炊飯器/説明書.pdf')).toEqual(pdf());
+    expect(files.has('自分/ほしぞら炊飯器/別冊.pdf')).toBe(false);
+    expect(text(files.get('入らなかったもの.txt'))).toContain('自分/ほしぞら炊飯器/別冊.pdf');
   });
 
   it('途中で電波が切れても、つながれば、次の ZIP からまた取りに行く', async () => {
@@ -375,7 +375,7 @@ describe('書き出し', () => {
     server.offline = false;
     expect(first.result).toBeNull();
     const { files } = await exportedBy(exporting);
-    expect([...files.keys()]).toContain('自分だけ/ほしぞら炊飯器/9.pdf');
+    expect([...files.keys()]).toContain('自分/ほしぞら炊飯器/9.pdf');
   }, 60_000);
 
   it('1 つの書類だけを、開かれない形式で書き出す', async () => {
@@ -427,7 +427,7 @@ describe('書き出し', () => {
     const { parts, files, lost } = await exportedBy(exporting);
     expect(parts).toHaveLength(1);
     expect(parts[0]).toMatch(/-2\.zip$/);
-    expect([...files.keys()]).toEqual(['自分だけ/炊飯器/説明書-3.pdf']);
+    expect([...files.keys()]).toEqual(['自分/炊飯器/説明書-3.pdf']);
     expect(lost).toBe(0);
   });
 

@@ -1,5 +1,6 @@
 import {
   type HouseholdRole,
+  looksLikeWord,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
   MAX_JOINED_HOUSEHOLDS,
@@ -102,8 +103,17 @@ export const UNKNOWN_VAULT = '名前を開けない保管庫';
 export const PERSONAL_NAME = '自分';
 
 /** 「キャンプの保管庫」。名前を開けなければ「共有の保管庫」 */
-export const vaultTitle = ({ name }: Pick<Household, 'name'>): string =>
-  name === null ? '共有の保管庫' : name.endsWith('保管庫') ? name : `${name}の保管庫`;
+export function vaultTitle({ name }: Pick<Household, 'name'>): string {
+  if (name === null) return '共有の保管庫';
+  return name.endsWith('保管庫') ? name : `${sharedVaultName(name)}の保管庫`;
+}
+
+/** 自分だけの保管庫の題 */
+export const PERSONAL_TITLE = `${PERSONAL_NAME}の保管庫`;
+
+/** 共有の保管庫も「自分」と名付けられるので、自分だけの保管庫と見分けられるようにする */
+export const sharedVaultName = (name: string): string =>
+  looksLikeWord(name, PERSONAL_NAME) ? `${PERSONAL_NAME}（共有）` : name;
 
 /** 設定の一覧で、名前の下に出す文 */
 export function vaultText({ keys, role, members, invites, needsNewKey }: Household): string {

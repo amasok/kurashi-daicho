@@ -172,10 +172,10 @@ test('2 台で同じリンクを直したら、残すほうを選ぶ。書き出
   await tab(second, '設定').click();
   await second.getByRole('link', { name: /全部書き出す/ }).click();
   const files = await exportedFiles(second, recoveryKey);
-  expect(files.get('自分だけ/products.csv')?.toString('utf8')).toContain(
+  expect(files.get('自分/products.csv')?.toString('utf8')).toContain(
     '説明書 説明書 https://example.com/second',
   );
-  expect(files.get('自分だけ/products.json')?.toString('utf8')).toContain(
+  expect(files.get('自分/products.json')?.toString('utf8')).toContain(
     '"https://example.com/second"',
   );
 });

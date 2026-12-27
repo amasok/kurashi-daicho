@@ -18,6 +18,8 @@ export interface StoredProduct {
   readonly deletedAt: number | null;
   /** 完全に消したら null */
   readonly record: string | null;
+  /** 入れた人。共有の保管庫のときだけ */
+  readonly createdBy?: string;
 }
 
 export interface ProductPage {
@@ -66,6 +68,13 @@ export type Refusal =
   | 'storage-full'
   | 'daily-limit';
 
+/** 書けるが、すぐに完全に消すことはできない理由 */
+export type EraseRefusal =
+  /** ほかの人が入れたもの */
+  | 'not-creator'
+  /** 記録に、ほかの人が入れたファイルが付いている */
+  | 'others-files';
+
 /** エージェントは、いまは自分だけの保管庫しか使わないので、「見るだけ」は起きない (5-11 で分ける) */
 export type AgentRefusal = Exclude<Refusal, 'view-only'>;
 
@@ -111,6 +120,8 @@ export type FileRefusalReason =
   | 'upload-failed'
   /** 製品に付いている */
   | 'file-in-use'
+  /** 製品から外れた、ほかの人のファイル */
+  | 'not-creator'
   | 'daily-limit';
 
 export interface ProductStore {
@@ -127,13 +138,16 @@ export interface ProductStore {
     write: ProductWrite,
     now: number,
   ): Promise<'done' | Refusal | FileRefusal>;
-  /** 版が同じで、消した状態のときだけ、完全に消す。もう消えていれば 'done' を返す */
+  /**
+   * 版が同じで、消した状態のときだけ、完全に消す。共有の保管庫では、オーナーか、入れた本人だけ。
+   * もう消えていれば 'done' を返す
+   */
   purge(
     session: OpenSession,
     product: ProductKey,
     version: number,
     now: number,
-  ): Promise<'done' | Refusal>;
+  ): Promise<'done' | Refusal | EraseRefusal>;
   usage(accountId: string): Promise<Usage>;
 }
 
