@@ -4,7 +4,7 @@ export {
   type LibraryAccount,
   purgedAt,
 } from './application/library.ts';
-export { hasMoney } from './application/lists.ts';
+export { hasMoney, usageOf } from './application/lists.ts';
 export type { ExportResult } from './application/export.ts';
 export { type PdfPort, PdfRefused } from './application/pdf.ts';
 export type { Usage, LibraryErrorCode } from './application/ports.ts';
@@ -14,4 +14,5 @@ export {
   type LibraryState,
   type ProductEntry,
   type VaultAccess,
+  type VaultChoice,
 } from './application/state.ts';

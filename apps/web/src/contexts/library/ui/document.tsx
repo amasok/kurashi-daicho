@@ -17,6 +17,8 @@ type Props = Pick<
   'library' | 'state' | 'navigation' | 'writable' | 'delivery' | 'PdfView'
 > & {
   entry: ProductEntry | null;
+  /** 「見るだけ」の保管庫のもの。消すボタンを出さない */
+  viewOnly: boolean;
   documentId: string;
 };
 
@@ -59,6 +61,7 @@ export function DocumentScreen(props: Props) {
 function Viewer({
   library,
   writable,
+  viewOnly,
   delivery,
   entry: { id, product, locked },
   document,
@@ -75,7 +78,7 @@ function Viewer({
   const removal = {
     question: `「${document.name}」を消しますか。送り終わっていれば、30 日の間は、設定の「消したもの」から戻せます。`,
     answer: '消す',
-    disabled: !writable || locked !== null,
+    disabled: !writable || viewOnly || locked !== null,
     problemText,
     action: async () => {
       const problem = await library.removeDocument(id, document.id);
@@ -133,7 +136,7 @@ function Viewer({
         >
           <Icon name="download" size={24} />
         </button>
-        {isPdf && (
+        {isPdf && !viewOnly && (
           <button
             type="button"
             className="bar-action"
@@ -207,7 +210,7 @@ function Viewer({
             </button>
           </div>
         )}
-        {!isPdf && (
+        {!isPdf && !viewOnly && (
           <div className="column viewer-actions">
             <Confirm label="この書類を消す" {...removal} />
           </div>

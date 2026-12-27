@@ -84,10 +84,13 @@ export function Documents({
   navigation: { Link },
   entry,
   disabled,
+  viewOnly,
   asking,
 }: Pick<ScreenProps, 'library' | 'state' | 'online' | 'navigation'> & {
   entry: ProductEntry;
   disabled: boolean;
+  /** 「見るだけ」の保管庫のもの */
+  viewOnly: boolean;
   /** 説明書がなければ、足してもらう */
   asking: boolean;
 }) {
@@ -115,7 +118,11 @@ export function Documents({
         : `${String(pagesOf(document))} ページ / ${bytesText(
             document.files.reduce((total, { size }) => total + size, 0),
           )}${waits(document) ? ' / まだ送っていません' : ''}`;
-  if (!accepts(kind, 'documents') && documents.length === 0 && linksOf(product).length === 0) {
+  if (
+    (viewOnly || !accepts(kind, 'documents')) &&
+    documents.length === 0 &&
+    linksOf(product).length === 0
+  ) {
     return null;
   }
   return (
@@ -173,7 +180,9 @@ export function Documents({
         ))
       )}
       {/* 確かめるまでは、「合っています」と一緒に出す */}
-      {!uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
+      {(viewOnly || !uncheckedItems(product).includes(MANUAL_ITEM)) && (
+        <ManualSource product={product} />
+      )}
       <div role="status">
         {progress ? (
           <p className="waiting">{progressText(progress)}</p>

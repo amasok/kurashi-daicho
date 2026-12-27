@@ -7,6 +7,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { LibraryErrorCode, OnDevice, Preferences, RefusedCode } from './ports.ts';
 import type { Leftover } from './leaving.ts';
+import type { VaultPerson, VaultProfile } from './profile.ts';
 import type { LostDocument, Progress } from './sender.ts';
 
 /** まだサーバーに書けたことを確かめていない変更の、いまの様子 */
@@ -55,6 +56,8 @@ export interface ProductEntry {
   readonly locked: 'newer' | 'unread' | null;
   /** 消した日時 (サーバーの時計)。消していないか、まだ分からなければ null */
   readonly deletedAt: number | null;
+  /** 入れた人のアカウントの ID。自分だけの保管庫のものと、まだサーバーから受け取っていないものは null */
+  readonly createdBy: string | null;
   /** 消した書類のうち、もう戻せないと分かっているもの */
   readonly expired: readonly ProductDocument[];
   /** 送っていない変更がなければ null */
@@ -63,22 +66,54 @@ export interface ProductEntry {
   readonly unsentFiles: readonly string[];
 }
 
-/** 共有の保管庫で、サーバーに聞いた、いまできること */
-export interface VaultAccess {
+/** 共有の保管庫について、サーバーに聞いたこと */
+export interface VaultAccess extends VaultProfile {
   /** 受け取りも送りもしない */
   readonly paused: boolean;
-  /** 足す・直す・消すができる */
-  readonly canChange: boolean;
-  /** 自分がオーナー */
-  readonly isOwned: boolean;
 }
 
-/** 登録するときに選ぶ保管庫 */
-export interface VaultChoice {
+/** 開いている保管庫。共有のものは、まだ聞けていなければ、名前も人も分からず、できることは止めない */
+export interface VaultChoice extends VaultProfile {
   readonly id: string;
   /** 自分だけが見られる */
   readonly isPersonal: boolean;
 }
+
+/** 新しく登録できる保管庫 */
+export const writableVaults = (vaults: readonly VaultChoice[]): readonly VaultChoice[] =>
+  vaults.filter(({ canChange }) => canChange);
+
+export const vaultOf = (
+  { vaults }: Pick<LibraryState, 'vaults'>,
+  { vaultId }: Pick<ProductEntry, 'vaultId'>,
+): VaultChoice | undefined => vaults.find(({ id }) => id === vaultId);
+
+/**
+ * 記録を入れた人。まだサーバーから受け取っていなければ、自分。その人がもういなければ、サーバーが
+ * 数え直した先の人 (docs/stage-5.md の「使用量」)
+ * @returns 見られる人が、まだ分からなければ null
+ */
+export function creatorOf(
+  { createdBy }: Pick<ProductEntry, 'createdBy'>,
+  { people }: Pick<VaultChoice, 'people'>,
+): VaultPerson | null {
+  return (
+    people.find(({ accountId, isSelf }) =>
+      createdBy === null ? isSelf : accountId === createdBy,
+    ) ??
+    people.find(({ isOwner }) => isOwner) ??
+    people.find(({ canChange }) => canChange) ??
+    people[0] ??
+    null
+  );
+}
+
+/**
+ * すぐに完全に消してよいか。断るのはサーバーで、ほかの人の書類が付いているかは、頼むまで分からない
+ */
+export const canErase = (entry: Pick<ProductEntry, 'createdBy'>, vault: VaultChoice): boolean =>
+  vault.canChange &&
+  (vault.isPersonal || vault.isOwned || creatorOf(entry, vault)?.isSelf !== false);
 
 /** はじめに選んでおく保管庫。自分だけの保管庫を開けなければ、選んでもらう */
 export const defaultVault = (
@@ -128,7 +163,7 @@ export interface LibraryState extends Preferences {
   readonly fetchingManual: string | null;
   /** 説明書を、自分の側の理由で取ってこられずに待っている */
   readonly manualProblem: WriteProblem | null;
-  /** 新しく登録できる保管庫。はじめのものが、自分だけの保管庫 */
+  /** 開いている保管庫。はじめのものが、自分だけの保管庫。「見るだけ」のものも入る */
   readonly vaults: readonly VaultChoice[];
   /** 登録や編集を端末に残せる。false なら、送る前に画面を閉じると消える */
   readonly kept: boolean;
@@ -195,6 +230,10 @@ export const isDisposed = (entry: ProductEntry): boolean =>
 /** エージェントが入れて、まだ人が確かめていない */
 export const isUnchecked = ({ product }: ProductEntry): boolean =>
   uncheckedItems(product).length > 0;
+
+/** 確かめてもらうもの。「見るだけ」の人は確かめられないので、頼まない */
+export const needsCheck = (state: Pick<LibraryState, 'vaults'>, entry: ProductEntry): boolean =>
+  isUnchecked(entry) && vaultOf(state, entry)?.canChange !== false;
 
 /** ふだんの一覧と期限に出す製品 */
 export const isInUse = ({ product }: ProductEntry): boolean =>

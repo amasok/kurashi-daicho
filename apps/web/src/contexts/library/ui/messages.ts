@@ -42,7 +42,15 @@ import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
 import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
-import type { LibraryState, VaultChoice, Waiting, WriteProblem } from '../application/state.ts';
+import type { VaultPerson } from '../application/profile.ts';
+import {
+  creatorOf,
+  type LibraryState,
+  type ProductEntry,
+  type VaultChoice,
+  type Waiting,
+  type WriteProblem,
+} from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
 const PROBLEMS: Record<WriteProblem, string> = {
@@ -69,6 +77,10 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'file-missing': 'このファイルは、もう残っていません。',
   'file-id-taken': '書類を送れませんでした。もう一度押してください。',
   'file-in-use': 'この書類は、ほかの端末で戻されていました。',
+  'not-creator':
+    'ほかの人が入れたものなので、すぐに完全に消せるのは、入れた人とオーナーだけです。消してから 30 日たつと、消えます。',
+  'others-files':
+    'ほかの人が入れた書類が付いているので、すぐに完全に消せるのは、オーナーだけです。消してから 30 日たつと、消えます。',
   'files-missing': '書類を送れませんでした。もう一度押してください。',
   'files-incomplete': '書類を送り終わっていません。もう一度押してください。',
   'too-many-files': `1 つの記録に付けられるのは、写真の枚数と PDF の数を合わせて ${String(MAX_FILES)} までです。`,
@@ -695,9 +707,75 @@ export function dateTimeText(time: number, now = new Date()): string {
 export const calledName = ({ nickname, name }: Pick<Product, 'nickname' | 'name'>): string =>
   nickname ?? name;
 
-/** 保管庫の名前。どの画面でも、これで出す */
-export const vaultName = ({ isPersonal }: VaultChoice): string =>
-  isPersonal ? '自分だけ' : '共有の保管庫';
+const PERSONAL_VAULT = '自分';
+const UNKNOWN_PERSON = '名前を開けない人';
+
+/** 保管庫の名前。どの画面でも、これで出す。共有の保管庫も「自分」と名付けられるので、見分けられるようにする */
+export const vaultName = ({ isPersonal, name }: VaultChoice): string =>
+  isPersonal
+    ? PERSONAL_VAULT
+    : name === null
+      ? '共有の保管庫'
+      : name === PERSONAL_VAULT
+        ? `${name}（共有）`
+        : name;
+
+/** 入れ先を選ぶときの名前。だれかに見えるかを添える */
+export const vaultChoiceText = (vault: VaultChoice): string =>
+  vault.isPersonal
+    ? `${PERSONAL_VAULT}（あなただけ）`
+    : vault.name === null || vault.name === PERSONAL_VAULT
+      ? vaultName(vault)
+      : `${vault.name}（共有）`;
+
+/** 「ふたりの保管庫」 */
+export function vaultTitle(vault: VaultChoice): string {
+  const name = vaultName(vault);
+  return name.endsWith('保管庫') ? name : `${name}の保管庫`;
+}
+
+/** 人の名前。同じ名前の人がいれば、参加した日を添える */
+function personText(person: VaultPerson, people: readonly VaultPerson[]): string {
+  if (person.isSelf) return 'あなた';
+  const name = person.name ?? UNKNOWN_PERSON;
+  const isSame = people.some(
+    (other) => other.accountId !== person.accountId && other.name === person.name,
+  );
+  if (!isSame) return name;
+  const joined = new Date(person.joinedAt).toLocaleDateString('ja-JP', { dateStyle: 'long' });
+  return `${name}（${joined}に参加）`;
+}
+
+/** 「見られる人：あなた、はるか、あおい」。自分、オーナー、ほかの人の順 */
+export function viewersText({ isPersonal, people }: VaultChoice): string {
+  if (isPersonal) return '見られる人：あなただけ';
+  if (people.length === 0) return '見られる人は、つながると出ます';
+  const rank = ({ isSelf, isOwner }: VaultPerson) => (isSelf ? 0 : isOwner ? 1 : 2);
+  const names = [...people]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((person) => personText(person, people));
+  return `見られる人：${names.join('、')}`;
+}
+
+/** 入れた人。まだ分からなければ null */
+export function creatorText(
+  entry: Pick<ProductEntry, 'createdBy'>,
+  vault: VaultChoice,
+): string | null {
+  const creator = creatorOf(entry, vault);
+  return creator && personText(creator, vault.people);
+}
+
+/** 「見るだけ」の人に出す文 */
+export function viewOnlyText({ people }: Pick<VaultChoice, 'people'>): string {
+  const owner = people.find(({ isOwner }) => isOwner);
+  const asking = owner
+    ? `直したいときは、オーナーの${
+        owner.name === null ? UNKNOWN_PERSON : `${owner.name}さん`
+      }に頼んでください。`
+    : '';
+  return `この保管庫は「見るだけ」です。${asking}`;
+}
 
 /** 製品の名前と型番 */
 export const modelTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): string =>

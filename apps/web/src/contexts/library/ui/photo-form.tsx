@@ -17,7 +17,7 @@ import {
   type PhotoProblem,
   UNEDITED,
 } from '../application/photo.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { isDeleted, type ProductEntry, vaultOf, type WriteProblem } from '../application/state.ts';
 import type { SiteImageProblem, SiteImages } from '../application/site-images.ts';
 import { Jpeg } from './jpeg.tsx';
 import { type CheckedPdf, type PdfProblem, PdfRefused } from '../application/pdf.ts';
@@ -117,11 +117,14 @@ export function PhotoForm(props: Props) {
 
 function Form({
   library,
+  state,
   navigation,
   writable,
-  entry: { id, product, unsentFiles },
+  entry,
   picture = false,
 }: Props & { entry: ProductEntry }) {
+  const { id, product, unsentFiles } = entry;
+  const shared = vaultOf(state, entry)?.isPersonal === false;
   const [type, setType] = useState<DocumentType>(() =>
     hasManual(product) ? 'warranty' : 'manual',
   );
@@ -279,6 +282,7 @@ function Form({
         title="リンクを貼る"
         product={product}
         type={type}
+        shared={shared}
         writable={writable}
         onBack={() => {
           setLinking(false);

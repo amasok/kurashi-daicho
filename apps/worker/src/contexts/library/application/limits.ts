@@ -1,9 +1,8 @@
 import { DELETED_LIFETIME } from '@torisetsu/domain/library';
 
-const DAY = 24 * 60 * 60_000;
+export { MAX_PRODUCTS } from '@torisetsu/domain/library';
 
-/** 1 つの保管庫の製品の数。「消したもの」は数え、完全に消した印は数えない */
-export const MAX_PRODUCTS = 2_000;
+const DAY = 24 * 60 * 60_000;
 
 /** 記録の暗号文の合計 (バイト)。D1 の無料の枠は 1 つの DB で 500 MB */
 export const MAX_RECORD_BYTES_TOTAL = { perAccount: 20_000_000, all: 200_000_000 } as const;

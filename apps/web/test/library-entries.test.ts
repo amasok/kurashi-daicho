@@ -369,8 +369,8 @@ it('重なりの両側が別々の消したものを指していたら、見分�
 
 it('自分だけの保管庫を開けないときは、共有の保管庫を黙って選ばない', () => {
   const [mine, shared] = [
-    { id: 'mine', isPersonal: true },
-    { id: 'shared', isPersonal: false },
+    { id: 'mine', isPersonal: true, canChange: true, isOwned: true, name: null, people: [] },
+    { id: 'shared', isPersonal: false, canChange: true, isOwned: false, name: null, people: [] },
   ];
   expect(defaultVault([mine, shared], null)).toBe(mine);
   expect(defaultVault([mine, shared], 'shared')).toBe(shared);

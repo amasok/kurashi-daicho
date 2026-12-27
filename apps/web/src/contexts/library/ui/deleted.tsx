@@ -2,11 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { DELETED_LIFETIME, deleterOf, type ProductDocument } from '@torisetsu/domain/library';
 import { purgedAt } from '../application/library.ts';
 import { type DeletedDocument, listDeleted, listDeletedDocuments } from '../application/lists.ts';
-import type { ProductEntry, WriteProblem } from '../application/state.ts';
+import {
+  canErase,
+  type ProductEntry,
+  type VaultChoice,
+  vaultOf,
+  type WriteProblem,
+} from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { agentName, calledName, problemText, productTitle } from './messages.ts';
+import {
+  agentName,
+  calledName,
+  creatorText,
+  problemText,
+  productTitle,
+  vaultName,
+  viewOnlyText,
+} from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { WaitingMark, WaitingNote } from './waiting.tsx';
@@ -16,6 +30,9 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
   const entries = listDeleted(state.entries);
   const [openedAt] = useState(Date.now);
   const documents = listDeletedDocuments(state.entries);
+  /** 1 つしかなければ、どこのものかは書かない */
+  const holderOf = (entry: ProductEntry) =>
+    state.vaults.length > 1 ? vaultOf(state, entry) : undefined;
   /** 行ごと消えることがあるので、結果は画面のほうで伝える */
   const [notice, setNotice] = useState<string | null>(null);
   const result = useRef<HTMLParagraphElement>(null);
@@ -63,6 +80,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               navigation={navigation}
               delivery={delivery}
               entry={entry}
+              vault={holderOf(entry)}
               writable={writable}
               restore={() =>
                 act(
@@ -86,6 +104,7 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
                     key={`${document.id} ${String(document.deletedAt)}`}
                     deleted={{ entry, document }}
                     title={title}
+                    vault={holderOf(entry)}
                     openedAt={openedAt}
                     writable={writable}
                     online={delivery === 'now'}
@@ -109,12 +128,14 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
 function DeletedDocumentItem({
   deleted: { entry, document },
   title,
+  vault,
   openedAt,
   writable,
   online,
   restore,
   purge,
 }: {
+  vault: VaultChoice | undefined;
   deleted: DeletedDocument;
   title: string;
   openedAt: number;
@@ -125,6 +146,7 @@ function DeletedDocumentItem({
 }) {
   const [busy, problem, run] = useAction();
   const undecided = entry.waiting !== null && entry.waiting.step !== 'send';
+  const viewOnly = vault?.canChange === false;
   const disabled = !writable || busy || entry.locked !== null || undecided;
   return (
     <li>
@@ -133,29 +155,37 @@ function DeletedDocumentItem({
         <span className="item-text">
           <strong>{title}</strong>
           <span>{untilText(document, openedAt)}</span>
+          {vault && <span>{vaultName(vault)}</span>}
         </span>
-        <button
-          type="button"
-          className="button button-small"
-          aria-label={`${title} を戻す`}
-          aria-disabled={disabled}
-          onClick={() => {
-            if (!disabled) run(restore);
-          }}
-        >
-          戻す
-        </button>
+        {!viewOnly && (
+          <button
+            type="button"
+            className="button button-small"
+            aria-label={`${title} を戻す`}
+            aria-disabled={disabled}
+            onClick={() => {
+              if (!disabled) run(restore);
+            }}
+          >
+            戻す
+          </button>
+        )}
       </div>
       <ProblemText problem={problem} />
-      <Confirm
-        label="完全に消す"
-        name={`${title} を完全に消す`}
-        question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
-        answer="完全に消す"
-        disabled={disabled || !online}
-        problemText={problemText}
-        action={purge}
-      />
+      {viewOnly ? (
+        <p className="aside">{viewOnlyText(vault)}</p>
+      ) : (
+        // だれが入れた書類かは、端末では分からない。ほかの人のものなら、サーバーが断る
+        <Confirm
+          label="完全に消す"
+          name={`${title} を完全に消す`}
+          question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
+          answer="完全に消す"
+          disabled={disabled || !online}
+          problemText={problemText}
+          action={purge}
+        />
+      )}
     </li>
   );
 }
@@ -171,11 +201,13 @@ function DeletedItem({
   navigation,
   delivery,
   entry,
+  vault,
   writable,
   restore,
   purge,
 }: Pick<ScreenProps, 'library' | 'navigation' | 'delivery' | 'writable'> & {
   entry: ProductEntry;
+  vault: VaultChoice | undefined;
   restore: () => Promise<WriteProblem | null>;
   purge: () => Promise<WriteProblem | null>;
 }) {
@@ -184,6 +216,8 @@ function DeletedItem({
   const until = purgedAt(entry);
   const deleter = deleterOf(entry.product);
   const undecided = entry.waiting !== null && entry.waiting.step !== 'send';
+  const viewOnly = vault?.canChange === false;
+  const creator = vault && creatorText(entry, vault);
   const cannotRestore = !writable || busy || entry.locked !== null || undecided;
   return (
     <li>
@@ -196,38 +230,48 @@ function DeletedItem({
               {new Date(until).toLocaleDateString('ja-JP', { dateStyle: 'long' })}まで戻せます
             </span>
           )}
+          {vault && <span>{vaultName(vault)}</span>}
           {deleter && <span className="unchecked">{agentName(deleter)} が消した</span>}
           <WaitingMark waiting={entry.waiting} delivery={delivery} />
         </span>
-        <button
-          type="button"
-          className="button button-small"
-          aria-label={`${title} を戻す`}
-          aria-disabled={cannotRestore}
-          onClick={() => {
-            if (!cannotRestore) run(restore);
-          }}
-        >
-          戻す
-        </button>
+        {!viewOnly && (
+          <button
+            type="button"
+            className="button button-small"
+            aria-label={`${title} を戻す`}
+            aria-disabled={cannotRestore}
+            onClick={() => {
+              if (!cannotRestore) run(restore);
+            }}
+          >
+            戻す
+          </button>
+        )}
       </div>
       <ProblemText problem={problem} />
       <WaitingNote
         library={library}
         entry={entry}
+        viewOnly={viewOnly}
         Link={navigation.Link}
         onGone={() => undefined}
       />
-      <Confirm
-        label="完全に消す"
-        name={`${title} を完全に消す`}
-        question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
-        answer="完全に消す"
-        // 控えだけを消しても戻ってしまうので、つながっているときだけ
-        disabled={delivery !== 'now' || busy || undecided}
-        problemText={problemText}
-        action={purge}
-      />
+      {viewOnly ? (
+        <p className="aside">{viewOnlyText(vault)}</p>
+      ) : vault && !canErase(entry, vault) ? (
+        <p className="aside">すぐに完全に消せるのは、入れた人（{creator}）とオーナーだけです。</p>
+      ) : (
+        <Confirm
+          label="完全に消す"
+          name={`${title} を完全に消す`}
+          question={`「${title}」を完全に消しますか。すべての端末から消え、もう戻せません。`}
+          answer="完全に消す"
+          // 控えだけを消しても戻ってしまうので、つながっているときだけ
+          disabled={delivery !== 'now' || busy || undecided}
+          problemText={problemText}
+          action={purge}
+        />
+      )}
     </li>
   );
 }

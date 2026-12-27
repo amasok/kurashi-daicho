@@ -261,7 +261,7 @@ describe('できることと名前', () => {
     expect(aoi.accountKeys).toHaveLength(used);
     await sora.refresh();
     expect(sora.household.role).toBe('view');
-    expect(sora.access.get(id)).toEqual({ paused: false, canChange: false, isOwned: false });
+    expect(sora.access.get(id)).toMatchObject({ paused: false, canChange: false, isOwned: false });
     expect((await sora.notices())?.[0]).toMatchObject({
       ...{ kind: 'role-changed', isSelf: true, role: 'view' },
     });

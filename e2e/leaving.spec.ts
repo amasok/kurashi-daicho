@@ -96,7 +96,7 @@ async function share({ page }: Person, name: string) {
   await pressReady(page, '登録');
   await page.getByRole('button', { name: /^製品/ }).click();
   await page.getByLabel('製品の名前', { exact: true }).fill(name);
-  await page.getByRole('radio', { name: '共有の保管庫' }).check();
+  await page.getByRole('radio', { name: `${HOME}（共有）` }).check();
   await pressReady(page, '保存する');
   await expect(title(page, name)).toBeVisible();
   await sent(page);

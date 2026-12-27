@@ -1,3 +1,4 @@
+import { canInHousehold } from '@torisetsu/domain/household';
 import type { Agents } from '../contexts/agent/index.ts';
 import type { Households } from '../contexts/household/index.ts';
 import type { Identity, View } from '../contexts/identity/index.ts';
@@ -96,9 +97,23 @@ export function followIdentity(
     known = list;
     library.follow(
       new Map(
-        list.households.map(({ id, role, paused }): [string, VaultAccess] => [
+        list.households.map(({ id, role, paused, name, members }): [string, VaultAccess] => [
           id,
-          { paused, canChange: role !== 'view', isOwned: role === 'manager' },
+          {
+            ...{ paused, name },
+            canChange: canInHousehold(role, 'change'),
+            isOwned: role === 'manager',
+            people: [...members]
+              .sort((a, b) => a.joinedAt - b.joinedAt)
+              .map((member) => ({
+                accountId: member.accountId,
+                name: member.name,
+                isOwner: member.role === 'manager',
+                canChange: canInHousehold(member.role, 'change'),
+                isSelf: member.isSelf,
+                joinedAt: member.joinedAt,
+              })),
+          },
         ]),
       ),
     );

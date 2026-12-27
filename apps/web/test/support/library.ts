@@ -22,6 +22,7 @@ import {
   type Position,
   type Preferences,
   type ProductState,
+  type SealedProfile,
   type ProductWrite,
   type StoredVault,
   type VaultPlace,
@@ -196,7 +197,9 @@ export class FakeLibraryServer {
           // 本物と同じく、消した日時は、消した後に書き直しても変わらない
           const deletedAt = deleted ? (current?.deletedAt ?? this.time) : null;
           const version = baseVersion + 1;
-          this.place({ id, version, changedAt: this.time, keyVersion, record, deletedAt } as never);
+          const createdBy = current?.createdBy;
+          const next = { id, version, changedAt: this.time, keyVersion, record, deletedAt };
+          this.place({ ...next, createdBy } as never);
         }),
       purge: (_vaultId, { id, generation, version }) =>
         this.#call('purge', () => {
@@ -307,6 +310,7 @@ export class MemoryLibraryStore implements LibraryStore {
       products: Map<string, StoredCopy>;
       chosen?: Partial<Preferences>;
       renewals?: { day: number; count: number };
+      profile?: SealedProfile;
     }
   >();
   /** 鍵は「アカウント 保管庫 製品」 */
@@ -424,6 +428,17 @@ export class MemoryLibraryStore implements LibraryStore {
       this.vaults.delete(prefix);
       return true;
     });
+  }
+
+  keepProfile({ accountId, vaultId }: VaultPlace, profile: SealedProfile) {
+    return this.#run(() => {
+      const vault = this.vaults.get(`${accountId} ${vaultId}`);
+      if (vault) vault.profile = profile;
+    });
+  }
+
+  profile({ accountId, vaultId }: VaultPlace) {
+    return this.#run(() => this.vaults.get(`${accountId} ${vaultId}`)?.profile ?? null);
   }
 
   takeRenewal({ accountId, vaultId }: VaultPlace, day: number, limit: number) {

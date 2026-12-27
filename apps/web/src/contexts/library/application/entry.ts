@@ -6,11 +6,13 @@ import type { ProductEntry, Waiting } from './state.ts';
 /**
  * 一覧と製品の画面に出すもの。送っていない変更があれば、自分の値を出す
  * @param checkedAt 控えが最新だと確かめた、サーバーの時計での日時
+ * @param canChange この保管庫のものを直せる
  */
 export function toEntry(
   shown: Shown,
   complete: boolean,
   checkedAt: number | null,
+  canChange: boolean,
 ): Omit<ProductEntry, 'vaultId'> | null {
   const { id, copy, pending, contents } = shown;
   const mine = latestOf(shown);
@@ -29,16 +31,21 @@ export function toEntry(
     locked,
     deletedAt,
     expired: expiredOf(shown, checkedAt),
-    waiting: pending && waitingOf(shown, complete),
+    createdBy: (state?.record && state.createdBy) ?? null,
+    waiting: pending && waitingOf(shown, complete, canChange),
     unsentFiles: pending?.files.map((file) => file.id) ?? [],
   };
 }
 
-function waitingOf(shown: Shown, complete: boolean): Waiting {
+function waitingOf(shown: Shown, complete: boolean, canChange: boolean): Waiting {
   const seen = heldMark(shown);
   const { pending, contents } = shown;
   if (pending?.refused) return { step: 'refused', reason: pending.refused, seen };
   const decision = decide(shown, complete);
+  // 残すほうを選んでも、送れない。ほかの保管庫に入れるか、捨てるかを決めてもらう
+  if (!canChange && ['choose', 'gone', 'update-required'].includes(decision.step)) {
+    return { step: 'refused', reason: 'view-only', seen };
+  }
   const mine = editable(contents.mine);
   switch (decision.step) {
     case 'choose': {
