@@ -34,7 +34,7 @@ async function partOf(exporting: Exporting, signal = new AbortController().signa
 describe('分けた ZIP と、2 つの保管庫', () => {
   const vaults: VaultExport[] = [
     {
-      name: '自分だけ',
+      name: '自分',
       kind: 'personal',
       items: [
         { id: 'a', product: record('炊飯器', {}, 'f1'), revisions: ['r-a'] },
@@ -71,18 +71,18 @@ describe('分けた ZIP と、2 つの保管庫', () => {
     expect([...paths].sort()).toEqual(
       [
         'export.json',
-        '自分だけ/products.json',
-        '自分だけ/products.csv',
+        '自分/products.json',
+        '自分/products.csv',
         '山の家/products.json',
         '山の家/products.csv',
-        '自分だけ/炊飯器 (2)/レシート.jpg',
+        '自分/炊飯器 (2)/レシート.jpg',
         '山の家/炊飯器/レシート.jpg',
         '入らなかったもの.txt',
       ].sort(),
     );
     const result = parts.at(-1)?.result;
     expect(result).toMatchObject({ count: 3, lost: 1, limited: false });
-    expect(result?.lostPaths).toEqual(['自分だけ/炊飯器/レシート.jpg']);
+    expect(result?.lostPaths).toEqual(['自分/炊飯器/レシート.jpg']);
     // 同じ ID の、ほかの保管庫の分は、消してよいまま
     expect(result?.revisions).toEqual(['r-b', 'r-c']);
   });
@@ -123,7 +123,7 @@ describe('記録の名前', () => {
       }
     }
     for (const path of paths) {
-      expect(path.startsWith('自分だけ/')).toBe(true);
+      expect(path.startsWith('自分/')).toBe(true);
       expect(path.isWellFormed()).toBe(true);
       expect(path).not.toContain('\ufffd');
       for (const piece of path.split('/')) expect(piece).not.toMatch(/^[\s.]*$|^[\s.]|[\s.]$/);
