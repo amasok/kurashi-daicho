@@ -2,7 +2,17 @@
 import { expect, test } from '@playwright/test';
 import { AGENT, connectAgent, note } from './support/agents.ts';
 import { fits, signUp } from './support/identity.ts';
-import { add, button, fill, openDeleted, pressReady, row, sent, title } from './support/library.ts';
+import {
+  add,
+  button,
+  fill,
+  openDeleted,
+  pressReady,
+  row,
+  sent,
+  tab,
+  title,
+} from './support/library.ts';
 
 test.beforeEach(() => {
   // 登録と鍵の計算を、何度か挟む
@@ -50,6 +60,9 @@ test('エージェントが直した項目に印が付き、確かめると消�
   await fits(page);
   await pressReady(page, `${KETTLE} KT-2 を戻す`);
   await expect(page.getByText('を戻しました')).toBeVisible();
+  // 戻すと「消したもの」から行ごと消えるので、まだ送っていない印は一覧で見る
+  await tab(page, '一覧').click();
+  await expect(row(page, KETTLE)).toBeVisible();
   await sent(page);
   expect((await find(KETTLE)).id).toBe(id);
 });
