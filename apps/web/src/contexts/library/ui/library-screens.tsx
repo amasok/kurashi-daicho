@@ -72,6 +72,8 @@ export function LibraryScreens({
   const today = useToday();
   const [query, setQuery] = useState('');
   const [pane, setPane] = useState<'list' | 'search' | 'disposed'>('list');
+  /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
+  const [unchecked, setUnchecked] = useState(false);
   /** 一覧に戻ったときに伝えること。一覧から離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   const items = useMemo(() => listProducts(state.entries, today), [state.entries, today]);
@@ -141,6 +143,8 @@ export function LibraryScreens({
         selected={selected}
         bars={bars}
         notice={notice}
+        unchecked={unchecked}
+        onUnchecked={setUnchecked}
       />
     ) : pane === 'disposed' ? (
       <DisposedPane

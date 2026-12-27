@@ -1,4 +1,5 @@
 import {
+  type AgentMark,
   type CalendarDate,
   type Conflict,
   type DocumentType,
@@ -8,8 +9,10 @@ import {
   type Product,
   type ProductDocument,
   oneLine,
+  type NewerProduct,
   type ProductLink,
   type Side,
+  uncheckedItems,
   type UrlProblem,
   type Warranty,
 } from '@torisetsu/domain/library';
@@ -321,6 +324,23 @@ export function sideText(conflict: Conflict, side: Side): string {
     default:
       return conflict[side] ?? 'なし';
   }
+}
+
+/** エージェントに付けた名前。改行などで、ほかの文に見せかけられないようにする */
+export const agentName = ({ name }: AgentMark): string => oneLine(name);
+
+/** 「製品の名前、型番、保証 2 つ」 */
+export function uncheckedText(product: Product | NewerProduct): string {
+  const keys = uncheckedItems(product);
+  const names = Object.entries(ITEM_NAMES).flatMap(([key, name]) =>
+    keys.includes(key) ? [name] : [],
+  );
+  const counts = (['warranty', 'link'] as const).map((item) => {
+    const total = keys.filter((key) => key.startsWith(`${item}:`)).length;
+    return total > 0 && `${CONFLICT_NAMES[item]} ${String(total)} つ`;
+  });
+  // 新しい画面が足した項目は、名前が分からない
+  return [...names, ...counts].filter(Boolean).join('、') || 'ほかの項目';
 }
 
 /** いつの変更か。今日と昨日は、そう書く */

@@ -1,10 +1,22 @@
-import type { Conflict, Side } from '@torisetsu/domain/library';
+import {
+  type AgentMark,
+  type Conflict,
+  type Side,
+  uncheckedItems,
+} from '@torisetsu/domain/library';
 import { useId, useState } from 'react';
 import type { Chosen } from '../application/editor.ts';
 import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, CONFLICT_NAMES, dateTimeText, problemTextFor, sideText } from './messages.ts';
+import {
+  agentName,
+  calledName,
+  CONFLICT_NAMES,
+  dateTimeText,
+  problemTextFor,
+  sideText,
+} from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
@@ -83,6 +95,7 @@ export function OverlapPicker({
   const name = useId();
   const conflict = conflicts[index];
   if (!conflict) return null;
+  const agent = agentOf(conflict, theirs);
 
   const submit = () => {
     const chosen = { ...choices, [conflict.key]: side };
@@ -114,7 +127,7 @@ export function OverlapPicker({
             </>
           )}
         </Heading>
-        <p className="text">{reasonOf(conflict, origin)}</p>
+        <p className="text">{reasonOf(conflict, origin, agent)}</p>
         <form
           className="stack grow"
           onSubmit={(event) => {
@@ -126,8 +139,14 @@ export function OverlapPicker({
             <legend>残すほう</legend>
             {(['mine', 'theirs'] as const).map((option) => {
               const { deletedAt, editedAt } = option === 'mine' ? mine : theirs;
-              const place = option === 'theirs' ? THEIRS[origin] : 'この端末';
-              const at = conflict.item === 'deletion' ? (deletedAt ?? editedAt) : editedAt;
+              const place =
+                option === 'mine' ? 'この端末' : agent ? agentName(agent) : THEIRS[origin];
+              const at =
+                conflict.item === 'deletion'
+                  ? (deletedAt ?? editedAt)
+                  : option === 'theirs' && agent
+                    ? agent.at
+                    : editedAt;
               return (
                 <label key={option} className="option">
                   <input
@@ -172,7 +191,19 @@ export function OverlapPicker({
   );
 }
 
-function reasonOf(conflict: Conflict, origin: Overlap['origin']): string {
+/** 相手の値を入れたエージェント。人が確かめたか、人が入れた値なら undefined */
+const agentOf = ({ key }: Conflict, theirs: Overlap['theirs']): AgentMark | undefined =>
+  uncheckedItems(theirs).includes(key) ? theirs.agent : undefined;
+
+function reasonOf(
+  conflict: Conflict,
+  origin: Overlap['origin'],
+  agent: AgentMark | undefined,
+): string {
+  if (agent && origin !== 'server') {
+    const when = origin === 'device' ? 'つながっていない間' : '入力している間';
+    return `${when}に、${agentName(agent)} も同じ所を直していました。`;
+  }
   if (conflict.item !== 'deletion') return REASONS[origin];
   const { deletedBy } = conflict;
   if (origin === 'server') {

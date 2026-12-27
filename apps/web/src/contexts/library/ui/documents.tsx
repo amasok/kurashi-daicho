@@ -14,6 +14,7 @@ import type { ProductEntry } from '../application/state.ts';
 import { Jpeg, ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
+  agentName,
   bytesText,
   type Delivery,
   filesText,
@@ -116,11 +117,33 @@ export function Documents({
         !hasManual(product) && (
           <div className="dashed">
             <h2>説明書がまだありません</h2>
-            <p className="aside">紙の説明書を撮るか、PDF を足しておくと、いつでも見られます。</p>
-            <Link to={newDocumentPath(id)} className="button button-main">
-              <Icon name="add" />
-              説明書を足す
-            </Link>
+            {product.manual && product.agent ? (
+              <>
+                <p className="text">
+                  {agentName(product.agent)}
+                  が登録したときに、説明書は付いていませんでした。紙の説明書を撮るか、PDF
+                  を選んでください。
+                </p>
+                <Link to={newDocumentPath(id)} className="button button-main">
+                  <Icon name="camera" />
+                  説明書を撮る
+                </Link>
+                <Link to={newDocumentPath(id)} className="button">
+                  <Icon name="document" />
+                  PDF を選ぶ
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="aside">
+                  紙の説明書を撮るか、PDF を足しておくと、いつでも見られます。
+                </p>
+                <Link to={newDocumentPath(id)} className="button button-main">
+                  <Icon name="add" />
+                  説明書を足す
+                </Link>
+              </>
+            )}
           </div>
         )
       )}

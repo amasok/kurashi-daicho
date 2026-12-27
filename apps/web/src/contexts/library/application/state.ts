@@ -1,4 +1,9 @@
-import type { Conflict, NewerProduct, Product } from '@torisetsu/domain/library';
+import {
+  type Conflict,
+  type NewerProduct,
+  type Product,
+  uncheckedItems,
+} from '@torisetsu/domain/library';
 import type { LibraryErrorCode, ListOrder, OnDevice, RefusedCode } from './ports.ts';
 import type { LostDocument, Progress } from './sender.ts';
 
@@ -133,6 +138,10 @@ export const isDeleted = ({ product }: ProductEntry): boolean => product.deleted
 /** 手放した製品。消したものは、手放していても「消したもの」にだけ出す */
 export const isDisposed = (entry: ProductEntry): boolean =>
   !isDeleted(entry) && entry.product.disposedOn !== undefined;
+
+/** エージェントが入れて、まだ人が確かめていない */
+export const isUnchecked = ({ product }: ProductEntry): boolean =>
+  uncheckedItems(product).length > 0;
 
 /** ふだんの一覧と期限に出す製品 */
 export const isInUse = ({ product }: ProductEntry): boolean =>

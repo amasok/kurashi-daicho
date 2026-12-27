@@ -1,12 +1,14 @@
 import { type CalendarDate, nearestWarranty } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { warrantiesOf } from '../application/lists.ts';
-import { isDeleted, isDisposed, type ProductEntry } from '../application/state.ts';
+import { isDeleted, isDisposed, isUnchecked, type ProductEntry } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
+import { AgentNote } from './agent-note.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
+  agentName,
   calledName,
   dateText,
   ITEM_NAMES,
@@ -77,6 +79,7 @@ export function ProductScreen({
             <p>
               {[nickname && product.name, product.maker, product.model].filter(Boolean).join(' ')}
             </p>
+            {product.agent && !isUnchecked(entry) && <p>{agentName(product.agent)} が登録</p>}
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
         </div>
@@ -95,6 +98,16 @@ export function ProductScreen({
             if (shown()) navigation.goTo('/', { replace: true });
           }}
         />
+        {!waitsForChoice(entry) && (
+          <AgentNote
+            library={library}
+            entry={entry}
+            disabled={!canEdit}
+            onDone={() => {
+              setMoved('確かめました。');
+            }}
+          />
+        )}
         <dl className="facts">
           <div>
             <dt>購入日</dt>
@@ -205,6 +218,10 @@ export function ProductScreen({
     </>
   );
 }
+
+/** 先に、送っていない変更をどうするかを決めてもらう */
+const waitsForChoice = ({ waiting }: ProductEntry): boolean =>
+  waiting !== null && waiting.step !== 'send';
 
 /** 消したか、直せないか、まだ受け取っていないか、ない */
 export function Missing({
