@@ -1,4 +1,5 @@
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
 import { isLinkUrl } from './link-url.ts';
 
 /** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる */
@@ -14,6 +15,9 @@ export const MAX_LINKS = 20;
 /** 1 つのファイルの大きさの上限 (バイト)。断るのはサーバー */
 export const MAX_FILE_BYTES = 30_000_000;
 
+/** 消していない記録の、暗号文の上限 (バイト)。サーバーが断る 32 KiB より小さくし、消す印の分を空けておく */
+export const MAX_LIVE_RECORD_BYTES = 31 * 1024;
+
 /** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
 export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
 
@@ -25,6 +29,8 @@ export const MAX_NOTE_LENGTH = 2000;
 export const MAX_THUMBNAIL_BYTES = 4096;
 /** 購入価格の上限 (円) */
 export const MAX_PRICE = 999_999_999;
+/** 保証の長さの上限 (月) */
+export const MAX_WARRANTY_MONTHS = 1200;
 
 export type WarrantyType = 'maker' | 'extended';
 export const DOCUMENT_TYPES = ['manual', 'warranty', 'receipt', 'other'] as const;
@@ -78,6 +84,26 @@ export interface Picture {
   readonly thumbnail: string;
 }
 
+/** エージェントが最後に書いたこと */
+export interface AgentMark {
+  /** トークンに付けた名前 */
+  readonly name: string;
+  /** サーバーの時計での日時 (ミリ秒) */
+  readonly at: number;
+  readonly action: 'added' | 'edited';
+  /**
+   * エージェントが入れて、まだ人が確かめていない項目。`name`、`warranty:<ID>`、`link:<ID>` など。
+   * 印を出すためのもので、書ける項目を決めるものではない。知らない名前も読む
+   */
+  readonly unchecked: readonly string[];
+}
+
+/** 説明書の状態。説明書が付いたら消す */
+export interface ManualState {
+  /** `not-found` は、エージェントが説明書を付けずに登録した。状態は後の段階で足すので、知らない値も読む */
+  readonly status: string;
+}
+
 /**
  * 製品の記録。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
@@ -100,6 +126,8 @@ export interface Product {
   readonly documents: readonly ProductDocument[];
   readonly links?: readonly ProductLink[];
   readonly picture?: Picture;
+  readonly agent?: AgentMark;
+  readonly manual?: ManualState;
   /** 端末の時計での日時 (ミリ秒) */
   readonly editedAt: number;
   readonly deletedAt?: number;
@@ -117,7 +145,6 @@ export type ParsedProduct =
 type Fields = Readonly<Record<string, unknown>>;
 type Check = (value: unknown) => boolean;
 
-const MAX_MONTHS = 1200;
 const MAX_PAGES = 100_000;
 const MAX_TIME = 8.64e15;
 /** 知らない項目も、たどる処理があふれない深さまでにする */
@@ -143,6 +170,10 @@ const integer =
   (min: number, max: number): Check =>
   (value) =>
     Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+const fieldsOf =
+  (checks: Record<string, Check>): Check =>
+  (value) =>
+    isFields(value) && conforms(value, checks);
 /** ID で 1 つに決まる、checks に合うものの並び */
 const listOf =
   (checks: Record<string, Check>, also: (fields: Fields) => boolean = () => true): Check =>
@@ -176,7 +207,7 @@ const WARRANTY = {
   id: isId,
   type: oneOf(['maker', 'extended'] satisfies WarrantyType[]),
   startsOn: optional(isDate),
-  months: optional(integer(1, MAX_MONTHS)),
+  months: optional(integer(1, MAX_WARRANTY_MONTHS)),
   endsOn: optional(isDate),
 } satisfies Record<keyof Warranty, Check>;
 
@@ -202,6 +233,16 @@ const PICTURE = {
     (value as string).length <= Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3),
 } satisfies Record<keyof Picture, Check>;
 
+const AGENT = {
+  name: textWithin(MAX_AGENT_NAME_LENGTH),
+  at: isTime,
+  action: oneOf(['added', 'edited'] satisfies AgentMark['action'][]),
+  unchecked: (value) =>
+    Array.isArray(value) && value.every(isText) && new Set(value).size === value.length,
+} satisfies Record<keyof AgentMark, Check>;
+
+const MANUAL = { status: isText } satisfies Record<keyof ManualState, Check>;
+
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),
   name: isText,
@@ -218,7 +259,9 @@ const PRODUCT = {
   ),
   documents: listOf(DOCUMENT),
   links: optional(listOf(LINK)),
-  picture: optional((value) => isFields(value) && conforms(value, PICTURE)),
+  picture: optional(fieldsOf(PICTURE)),
+  agent: optional(fieldsOf(AGENT)),
+  manual: optional(fieldsOf(MANUAL)),
   editedAt: isTime,
   deletedAt: optional(isTime),
 } satisfies Record<keyof Product, Check>;

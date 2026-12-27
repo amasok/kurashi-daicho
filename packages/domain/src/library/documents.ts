@@ -35,12 +35,6 @@ export function pictureOf(product: WithDocuments): Picture | undefined {
     : undefined;
 }
 
-export function withoutPicture(product: Product): Product {
-  const plain = { ...product };
-  delete plain.picture;
-  return plain;
-}
-
 /**
  * 書類を足す
  * @param thumbnail 製品の写真として足すときの、小さな JPEG。前の写真は、消したことにする
@@ -53,11 +47,11 @@ export function addDocument(
 ): Product {
   const replaced = thumbnail === undefined ? undefined : pictureOf(product)?.documentId;
   const from = replaced === undefined ? product : removeDocument(product, replaced, now);
-  return {
+  return settled({
     ...edited(from, now),
     documents: [...kept(from, now), document],
     ...(thumbnail !== undefined && { picture: { documentId: document.id, thumbnail } }),
-  };
+  });
 }
 
 /** 消した印を付ける。30 日の間は戻せる */
@@ -76,15 +70,16 @@ export const dropDocument = (product: Product, id: string, now: number): Product
     documents: kept(product, now).filter((document) => document.id !== id),
   });
 
-export const restoreDocument = (product: Product, id: string, now: number): Product => ({
-  ...edited(product, now),
-  documents: kept(product, now).map((document) => {
-    if (document.id !== id) return document;
-    const restored = { ...document };
-    delete restored.deletedAt;
-    return restored;
-  }),
-});
+export const restoreDocument = (product: Product, id: string, now: number): Product =>
+  settled({
+    ...edited(product, now),
+    documents: kept(product, now).map((document) => {
+      if (document.id !== id) return document;
+      const restored = { ...document };
+      delete restored.deletedAt;
+      return restored;
+    }),
+  });
 
 /**
  * ファイルを、暗号化し直したものに替える
@@ -111,6 +106,10 @@ const edited = (product: Product, now: number): Product => ({ ...product, edited
 const kept = ({ documents }: Product, now: number): ProductDocument[] =>
   documents.filter((document) => document.deletedAt === undefined || isRestorable(document, now));
 
-/** 写真の書類がなくなったら、小さな絵も残さない */
-const settled = (product: Product): Product =>
-  product.picture && !pictureOf(product) ? withoutPicture(product) : product;
+/** 写真の書類がなくなったら、小さな絵も残さない。説明書が付いたら、「説明書がない」という状態も残さない */
+export function settled(product: Product): Product {
+  const plain = { ...product };
+  if (plain.picture && !pictureOf(plain)) delete plain.picture;
+  if (plain.manual && hasManual(plain)) delete plain.manual;
+  return plain;
+}

@@ -25,7 +25,7 @@ export function matchesSearch(keys: readonly string[], query: string): boolean {
 }
 
 /** 全角と半角、大文字と小文字、ひらがなとカタカナをそろえ、ハイフンと空白を除く */
-function fold(text: string): string {
+export function fold(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
