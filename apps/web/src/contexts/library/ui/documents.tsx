@@ -226,7 +226,11 @@ export function Documents({
                 <Icon name="camera" />
                 <div>
                   <strong>製品の写真を{picture ? '替える' : '付ける'}</strong>
-                  <span>一覧で、絵の代わりに出します</span>
+                  <span>
+                    {product.siteUrl === undefined
+                      ? '一覧で、絵の代わりに出します'
+                      : '撮る、写真を選ぶ、公式サイトから取ってくる'}
+                  </span>
                 </div>
                 <Icon name="forward" size={20} />
               </Link>

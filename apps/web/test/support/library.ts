@@ -12,6 +12,7 @@ import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
 import {
   type HeldProduct,
+  ImageRefused,
   type LibraryApi,
   LibraryError,
   type LibraryErrorCode,
@@ -79,7 +80,9 @@ export class FakeLibraryServer {
   pageSize = 100;
   time = 1_800_000_000_000;
   offline = false;
-  /** 説明書の取得元。例外を投げれば、その理由で断る。null なら、途中で切れる */
+  /** 公式サイトの、画像の候補 */
+  readonly sites = new Map<string, () => readonly string[]>();
+  /** 説明書と画像の取得元。例外を投げれば、その理由で断る。null なら、途中で切れる */
   readonly sources = new Map<string, () => Bytes | null>();
   /** 取りに行った URL */
   readonly fetched: string[] = [];
@@ -241,6 +244,20 @@ export class FakeLibraryServer {
           this.fetched.push(url);
           const source = this.sources.get(url);
           if (!source) throw new ManualRefused('not_found', false);
+          return source();
+        }),
+      siteImages: (url) =>
+        this.#call('siteImages', () => {
+          this.fetched.push(url);
+          const site = this.sites.get(url);
+          if (!site) throw new ImageRefused('not_found', false);
+          return site();
+        }),
+      siteImage: (url) =>
+        this.#call('siteImage', () => {
+          this.fetched.push(url);
+          const source = this.sources.get(url);
+          if (!source) throw new ImageRefused('not_found', false);
           return source();
         }),
     };
@@ -524,6 +541,7 @@ export class MemoryLibraryStore implements LibraryStore {
 
 /** 1 つの端末。`remembered` は、鍵を置いているアカウント */
 export class FakeDevice {
+  photos: PhotoPort = noPhotos;
   readonly store = new MemoryLibraryStore();
   readonly lostSessions: true[] = [];
   /** 後でもう一度送る予定。時間は進まないので、`retry` で起こす */
@@ -542,7 +560,9 @@ export class FakeDevice {
   }
 
   /** @param replaced 途中で手を入れるもの */
-  tab(replaced: { api?: LibraryApi; store?: LibraryStore; pdf?: PdfPort } = {}): Library {
+  tab(
+    replaced: { api?: LibraryApi; store?: LibraryStore; pdf?: PdfPort; photos?: PhotoPort } = {},
+  ): Library {
     let own: (() => void) | undefined;
     const library = createLibrary({
       api: this.#server.api,
@@ -577,7 +597,7 @@ export class FakeDevice {
         this.timers.set(key, { delay, work });
         return () => this.timers.delete(key);
       },
-      photos: noPhotos,
+      photos: this.photos,
       pdf: noPdf,
       keepStorage: () => undefined,
       sessionLost: () => this.lostSessions.push(true),

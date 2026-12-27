@@ -26,7 +26,11 @@ import {
   replaceFiles,
   replaceLink,
   restoreDocument,
+  type SitePictureFailure,
+  sitePictureToFetch,
+  type WaitingSitePicture,
   withFailedManual,
+  withFailedSitePicture,
   withManualRetried,
 } from '@torisetsu/domain/library';
 import { encodeBase64Url } from './base64-url.ts';
@@ -44,6 +48,7 @@ import { enqueue, isUnsentDocument, refuse, saveProblem } from './outbox.ts';
 import type { CheckedPdf } from './pdf.ts';
 import { type LibraryApi, LibraryError, type LibraryStore } from './ports.ts';
 import { type Change, editable, latestOf, type Shelf, type Shelved, type Shown } from './shelf.ts';
+import type { TakenPicture } from './site-pictures.ts';
 import type { WriteProblem } from './state.ts';
 import { isThumbnail } from './thumbnail.ts';
 
@@ -60,6 +65,8 @@ export interface NewDocument {
 
 /** 取ってきた説明書の名前 */
 const FETCHED_NAME = '説明書';
+/** 製品の写真の、書類としての名前 */
+export const PICTURE_NAME = '製品の写真';
 
 export type OpenedFile =
   | { readonly status: 'opened'; readonly bytes: Bytes }
@@ -85,6 +92,15 @@ const isSeen = (product: Product, seen: ProductLink): boolean =>
 const isWaitingFor = (product: Product, { url, documentId }: FoundManual): boolean => {
   const waiting = manualToFetch(product);
   return !hasManual(product) && waiting?.url === url && waiting.documentId === documentId;
+};
+
+/** まだ、その公式サイトの画像を待っているか。人が写真を付けていれば、待っていない */
+const isWaitingForPicture = (
+  product: Product,
+  { url, documentId }: WaitingSitePicture,
+): boolean => {
+  const waiting = sitePictureToFetch(product);
+  return waiting?.url === url && waiting.documentId === documentId;
 };
 
 /** 書類を足す・消す・戻す・見る。暗号化するのも開くのも、この端末の中だけで行う */
@@ -200,13 +216,14 @@ export function createDocuments(host: {
   }
 
   /**
-   * エージェントが渡した URL から取ってきた説明書を、書類にする。
+   * エージェントが渡した URL から取ってきたものを、書類にする。
    * 人が直したのではないので、直した日時は変えない
+   * @param complete 書類を足した製品。もう待っていなければ `changed`
    */
-  async function addFetched(
+  async function keepFetched(
     productId: string,
-    found: FoundManual,
-    { bytes, pages }: CheckedPdf,
+    { bytes, ...form }: { type: ProductFile['type']; bytes: Bytes; pages: number },
+    complete: (product: Product, file: ProductFile) => Product | 'changed',
   ): Promise<WriteProblem | null> {
     const place = host.shelfOf(productId);
     if (!place) return 'changed';
@@ -214,7 +231,7 @@ export function createDocuments(host: {
     if (shelf.kept() && !(await store.makeRoom(encryptedBytes(bytes.length)).catch(() => true))) {
       return 'not-kept';
     }
-    const file = await files.seal(bytes, { type: 'pdf', pages });
+    const file = await files.seal(bytes, form);
     if (!file) return 'not-kept';
     let problem: WriteProblem | null = 'trouble';
     try {
@@ -223,15 +240,8 @@ export function createDocuments(host: {
       problem = await changeProduct(
         productId,
         (product) => {
-          if (!isWaitingFor(product, found)) return 'changed';
-          const document = {
-            id: found.documentId,
-            type: 'manual' as const,
-            name: FETCHED_NAME,
-            files: [file],
-            sourceUrl: found.url,
-          };
-          return { ...addDocument(product, document, now()), editedAt: product.editedAt };
+          const added = complete(product, file);
+          return added === 'changed' ? added : { ...added, editedAt: product.editedAt };
         },
         [file],
       );
@@ -243,6 +253,33 @@ export function createDocuments(host: {
       }
     }
   }
+
+  const keepManual = (productId: string, found: FoundManual, pdf: CheckedPdf) =>
+    keepFetched(productId, { type: 'pdf', ...pdf }, (product, file) => {
+      if (!isWaitingFor(product, found)) return 'changed';
+      const { documentId: id, url: sourceUrl } = found;
+      const document = {
+        id,
+        type: 'manual' as const,
+        name: FETCHED_NAME,
+        files: [file],
+        sourceUrl,
+      };
+      return addDocument(product, document, now());
+    });
+
+  /** 公式サイトの画像から作った写真を、製品の写真にする */
+  const keepSitePicture = (
+    productId: string,
+    found: WaitingSitePicture,
+    { jpeg, thumbnail }: TakenPicture,
+  ) =>
+    keepFetched(productId, { type: 'jpeg', bytes: jpeg, pages: 1 }, (product, file) => {
+      if (!isWaitingForPicture(product, found)) return 'changed';
+      const { documentId: id, url: sourceUrl } = found;
+      const document = { id, type: 'other' as const, name: PICTURE_NAME, files: [file], sourceUrl };
+      return addDocument(product, document, now(), encodeBase64Url(thumbnail));
+    });
 
   /** 端末にあるものを開く。なければ取りに行き、覚えた端末には暗号文のまま置く */
   async function fetchFile(productId: string, file: ProductFile): Promise<OpenedFile> {
@@ -297,7 +334,8 @@ export function createDocuments(host: {
 
   return {
     add,
-    addFetched,
+    keepManual,
+    keepSitePicture,
 
     /** 説明書を取ってこられなかった。人に足してもらう */
     failManual: (
@@ -307,6 +345,16 @@ export function createDocuments(host: {
     ): Promise<WriteProblem | null> =>
       changeProduct(productId, (product) =>
         isWaitingFor(product, found) ? withFailedManual(product, reason) : 'changed',
+      ),
+
+    /** 公式サイトの画像を取ってこられなかった。同じサイトには、もう勝手に行かない */
+    failSitePicture: (
+      productId: string,
+      found: WaitingSitePicture,
+      reason: SitePictureFailure,
+    ): Promise<WriteProblem | null> =>
+      changeProduct(productId, (product) =>
+        isWaitingForPicture(product, found) ? withFailedSitePicture(product, reason) : 'changed',
       ),
 
     /** もう一度、取りに行く */

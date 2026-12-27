@@ -3,6 +3,7 @@ import {
   MAX_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   parseCalendarDate,
+  readLinkUrl,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
@@ -30,6 +31,7 @@ import {
   LAST_DAY,
   monthsText,
   problemTextFor,
+  URL_PROBLEMS,
   WARRANTY_NAMES,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -47,11 +49,12 @@ const MISTAKES = {
   startsOn: '保証の始まりの日を確かめてください。',
   endsOn: '保証の終わりの日を入れてください。',
   price: '購入価格は、「12800」のように数字だけで入れてください。',
+  siteUrl: URL_PROBLEMS.broken,
   note: `メモは ${MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字までです。短くしてください。`,
 } as const;
 type Mistake = keyof typeof MISTAKES;
 /** 「くわしく入れる」の中の欄 */
-const DETAILS: readonly string[] = ['nickname', 'price', 'note'];
+const DETAILS: readonly string[] = ['nickname', 'price', 'siteUrl', 'note'];
 
 /** 製品の登録と編集 */
 export function ProductForm({
@@ -90,7 +93,7 @@ function Form({
   const [input, setInput] = useState(() => toInput(editor.start));
   /** もう入っているものは、隠さずに見せる */
   const [detailed, setDetailed] = useState(
-    () => [input.nickname, input.price, input.note].join('') !== '',
+    () => [input.nickname, input.price, input.siteUrl, input.note].join('') !== '',
   );
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
   const [overlap, setOverlap] = useState<Overlap | null>(null);
@@ -305,6 +308,17 @@ function Form({
                 set({ price });
               }}
             />
+            <Field
+              {...field('siteUrl')}
+              label={ITEM_NAMES.siteUrl}
+              hint="製品のページの URL です。写真を付けるときに、ここから画像を取ってこられます。"
+              type="url"
+              placeholder="https://"
+              value={input.siteUrl}
+              onChange={(siteUrl) => {
+                set({ siteUrl });
+              }}
+            />
             <NoteField
               {...field('note')}
               label={ITEM_NAMES.note}
@@ -317,7 +331,11 @@ function Form({
           <div className="stack push-down">
             <div id={problemId} role="alert">
               {mistake !== null && (
-                <p className="problem">{MISTAKES[mistake.split(' ')[0] as Mistake]}</p>
+                <p className="problem">
+                  {mistake === 'siteUrl'
+                    ? URL_PROBLEMS[readLinkUrl(input.siteUrl).problem ?? 'broken']
+                    : MISTAKES[mistake.split(' ')[0] as Mistake]}
+                </p>
               )}
             </div>
             <ProblemText problem={problem} text={problemTextFor(input)} />
@@ -369,7 +387,7 @@ function Field({
 }: FieldProps &
   Pick<
     React.ComponentProps<'input'>,
-    'type' | 'inputMode' | 'maxLength' | 'required' | 'min' | 'max'
+    'type' | 'inputMode' | 'maxLength' | 'placeholder' | 'required' | 'min' | 'max'
   >) {
   const id = useId();
   return (

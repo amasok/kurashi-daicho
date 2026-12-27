@@ -1,5 +1,11 @@
 import type { Bytes } from '@torisetsu/crypto';
-import { type DocumentType, hasManual, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
+import {
+  type DocumentType,
+  hasManual,
+  linkHost,
+  MAX_TEXT_LENGTH,
+  pictureOf,
+} from '@torisetsu/domain/library';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   LONG_SIDE,
@@ -9,6 +15,7 @@ import {
   UNEDITED,
 } from '../application/photo.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import type { SiteImageProblem, SiteImages } from '../application/site-images.ts';
 import { Jpeg } from './jpeg.tsx';
 import { type CheckedPdf, type PdfProblem, PdfRefused } from '../application/pdf.ts';
 import type { ScreenProps } from './library-screens.tsx';
@@ -21,6 +28,7 @@ import {
   PHOTO_PROBLEMS,
   PICTURE_NAME,
   problemTextFor,
+  siteImageText,
 } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, TypeChoice, useAction, useShown } from './parts.tsx';
@@ -45,7 +53,15 @@ interface Page {
   readonly jpeg: Bytes;
   /** 並べて見せる、小さな JPEG */
   readonly preview: Bytes;
+  /** 公式サイトの画像なら、何番目の候補か */
+  readonly site?: { readonly index: number; readonly count: number };
 }
+
+const READING = {
+  photo: '写真を読み込んでいます。',
+  pdf: 'PDF を確かめています。',
+  site: '公式サイトの画像を取ってきています。',
+} as const;
 
 type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   entry: ProductEntry | null;
@@ -80,7 +96,7 @@ function Form({
   library,
   navigation,
   writable,
-  entry: { id, product },
+  entry: { id, product, unsentFiles },
   picture = false,
 }: Props & { entry: ProductEntry }) {
   const [type, setType] = useState<DocumentType>(() =>
@@ -92,8 +108,11 @@ function Form({
   const [editing, setEditing] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PickedPdf | null>(null);
   const [pdfProblem, setPdfProblem] = useState<PdfProblem | null>(null);
-  const [reading, setReading] = useState<'photo' | 'pdf' | null>(null);
-  /** 画面を閉じたら、PDF を確かめるのをやめる */
+  const [reading, setReading] = useState<'photo' | 'pdf' | 'site' | null>(null);
+  const [siteProblem, setSiteProblem] = useState<SiteImageProblem | null>(null);
+  /** 公式サイトの画像の候補。取ってきたものは、画面を閉じるまで覚える */
+  const site = useRef<{ readonly url: string; readonly images: SiteImages } | null>(null);
+  /** 画面を閉じたら、PDF を確かめるのも、画像を取ってくるのもやめる */
   const checking = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -112,6 +131,7 @@ function Form({
   const shown = useShown();
   const nameId = useId();
   const taken = pages.length > 0 || pdf !== null;
+  const shownSite = pages[0]?.site;
   useUnloadWarning(taken);
 
   const leave = () => {
@@ -122,12 +142,16 @@ function Form({
     const preview = await library.photos.render(new Blob([jpeg]), UNEDITED, PREVIEW_SIDE);
     return { id, source, edit, jpeg, preview };
   };
+  const clearProblems = () => {
+    setFailed(null);
+    setPdfProblem(null);
+    setSiteProblem(null);
+  };
   /** 1 枚ずつ作り直す。開けないものは飛ばして、残りを足す */
   const read = async (sources: readonly Blob[]) => {
     if (reading || busy) return;
     setReading('photo');
-    setFailed(null);
-    setPdfProblem(null);
+    clearProblems();
     const chosen = picture ? sources.slice(0, 1) : sources;
     const problems: PhotoProblem[] = [];
     for (const source of chosen) {
@@ -143,12 +167,33 @@ function Form({
     if (first) setFailed({ problem: first, count: chosen.length > 1 ? problems.length : null });
     setReading(null);
   };
+  /** 公式サイトの画像を 1 枚見せる。見せている候補があれば、その次 */
+  const readSite = async (url: string) => {
+    if (reading || busy) return;
+    const { signal } = (checking.current = new AbortController());
+    setReading('site');
+    clearProblems();
+    if (site.current?.url !== url) site.current = { url, images: library.siteImages(url) };
+    const next = shownSite ? shownSite.index + 1 : 0;
+    const result = await site.current.images.take(
+      next,
+      (image) => make(crypto.randomUUID(), image, UNEDITED),
+      signal,
+    );
+    if (signal.aborted) return;
+    if (result.status === 'found') {
+      const { made, index, count } = result;
+      setPages([{ ...made, site: { index, count } }]);
+    } else {
+      setSiteProblem(result.problem);
+    }
+    setReading(null);
+  };
   const readPdf = async ([source]: readonly Blob[]) => {
     if (!source || reading || busy) return;
     const { signal } = (checking.current = new AbortController());
     setReading('pdf');
-    setFailed(null);
-    setPdfProblem(null);
+    clearProblems();
     try {
       const checked = await library.readPdf(source, signal);
       if (signal.aborted) return;
@@ -160,7 +205,10 @@ function Form({
     setReading(null);
   };
   const apply = async (page: Page, edit: PhotoEdit): Promise<void> => {
-    const made = await make(page.id, page.source, edit);
+    const made = {
+      ...(await make(page.id, page.source, edit)),
+      ...(page.site && { site: page.site }),
+    };
     setPages((before) => before.map((other) => (other.id === page.id ? made : other)));
     setEditing((current) => (current === page.id ? null : current));
   };
@@ -222,6 +270,11 @@ function Form({
   }
 
   const waiting = busy || reading !== null;
+  const siteHost = picture && product.siteUrl !== undefined ? linkHost(product.siteUrl) : undefined;
+  const previous = picture ? pictureOf(product) : undefined;
+  const isPreviousSent = !product.documents
+    .find((document) => document.id === previous?.documentId)
+    ?.files.some((file) => unsentFiles.includes(file.id));
   return (
     <>
       <BackBar
@@ -295,7 +348,11 @@ function Form({
                 <li key={page.id}>
                   <figure>
                     <Jpeg bytes={page.preview} alt={label} />
-                    <figcaption>{label}</figcaption>
+                    <figcaption>
+                      {page.site
+                        ? `公式サイトの画像 ${String(page.site.index + 1)} / ${String(page.site.count)}`
+                        : label}
+                    </figcaption>
                   </figure>
                   <button
                     type="button"
@@ -332,6 +389,28 @@ function Form({
             <PickButton multiple={!picture} disabled={waiting} onPick={read}>
               {taken && picture ? 'ほかの写真を選ぶ' : '写真を選ぶ'}
             </PickButton>
+            {product.siteUrl !== undefined && siteHost !== undefined && (
+              <>
+                {(!shownSite || shownSite.count > 1) && (
+                  <button
+                    type="button"
+                    className="button"
+                    aria-disabled={waiting}
+                    onClick={() => {
+                      if (!waiting && product.siteUrl) void readSite(product.siteUrl);
+                    }}
+                  >
+                    <Icon name="link" />
+                    {shownSite ? 'ほかの候補を見る' : '公式サイトの画像を取ってくる'}
+                  </button>
+                )}
+                {!taken && (
+                  <p className="aside written">
+                    {siteHost} のページの画像を、候補として見せます。使うまでは、保存しません。
+                  </p>
+                )}
+              </>
+            )}
             {!picture && !taken && (
               <>
                 <PickButton pdf disabled={waiting} onPick={readPdf}>
@@ -352,13 +431,7 @@ function Form({
             )}
           </div>
         )}
-        <div role="status">
-          {reading && (
-            <p className="aside">
-              {reading === 'pdf' ? 'PDF を確かめています。' : '写真を読み込んでいます。'}
-            </p>
-          )}
-        </div>
+        <div role="status">{reading && <p className="aside">{READING[reading]}</p>}</div>
         <div role="alert">
           {failed && (
             <p className="problem">
@@ -366,11 +439,18 @@ function Form({
               {PHOTO_PROBLEMS[failed.problem]}
             </p>
           )}
+          {siteProblem && <p className="problem">{siteImageText(siteProblem)}</p>}
           {pdfProblem && <p className="problem">{PDF_PROBLEMS[pdfProblem]}</p>}
         </div>
+        {taken && previous && (
+          <p className="note">
+            保存すると、いまの写真と入れ替わります。
+            {isPreviousSent && '前の写真は、30 日の間「消したもの」から戻せます。'}
+          </p>
+        )}
         {taken ? (
           <>
-            {pdf ? (
+            {shownSite ? null : pdf ? (
               <p className="note">
                 PDF
                 は、中身を変えずに保存します。作った人の名前などが、中に残っていることがあります。
@@ -408,9 +488,11 @@ function Form({
           {taken && (
             <>
               <p className="aside">
-                {pdf
-                  ? 'この端末の中で暗号化してから送ります。'
-                  : '撮影した場所の情報は消し、暗号化して保存します。隠した所は元に戻せません。'}
+                {shownSite
+                  ? '縮めて作り直した画像だけを、暗号化して保存します。'
+                  : pdf
+                    ? 'この端末の中で暗号化してから送ります。'
+                    : '撮影した場所の情報は消し、暗号化して保存します。隠した所は元に戻せません。'}
               </p>
               <ProblemText problem={problem} text={problemTextFor(product)} />
               <button

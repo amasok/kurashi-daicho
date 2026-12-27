@@ -1,4 +1,4 @@
-import { type CalendarDate, nearestWarranty } from '@torisetsu/domain/library';
+import { type CalendarDate, linkHost, nearestWarranty } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { warrantiesOf } from '../application/lists.ts';
 import { isDeleted, isDisposed, isUnchecked, type ProductEntry } from '../application/state.ts';
@@ -18,6 +18,7 @@ import {
 } from './messages.ts';
 import { DELETED_PATH, DISPOSED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
+import { Icon } from './pictures.tsx';
 import { WaitingNote } from './waiting.tsx';
 
 const LOCKED = {
@@ -52,7 +53,8 @@ export function ProductScreen({
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
   const { id, product, locked, waiting } = entry;
-  const { nickname, price, note, disposedOn } = product;
+  const { nickname, price, note, siteUrl, disposedOn } = product;
+  const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
   const disposed = isDisposed(entry);
   const canEdit = writable && locked === null;
   const nearest = nearestWarranty(product, today);
@@ -138,6 +140,18 @@ export function ProductScreen({
             <div>
               <dt>{ITEM_NAMES.disposedOn}</dt>
               <dd>{dateText(disposedOn)}</dd>
+            </div>
+          )}
+          {siteHost !== undefined && (
+            <div className="wide">
+              <dt>{ITEM_NAMES.siteUrl}</dt>
+              <dd>
+                <a href={siteUrl} target="_blank" rel="noopener noreferrer" className="site-link">
+                  <Icon name="link" size={20} />
+                  <span>{siteHost}</span>
+                  <span className="visually-hidden">新しいタブで開きます</span>
+                </a>
+              </dd>
             </div>
           )}
         </dl>
