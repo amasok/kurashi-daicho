@@ -1,7 +1,7 @@
 // もう入っていない保管庫に残った変更と、鍵の入れ替えと重なるオフラインの編集を、壊しにいく。製品は架空のもの
 import { generateVaultKey, importVaultKey } from '@torisetsu/crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
+import type { LibraryApi, LibraryStore } from '../src/contexts/library/application/ports.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import type { OpenedVault } from '../src/contexts/vault/index.ts';
@@ -93,6 +93,32 @@ describe('外れた後の残りを移す途中で失敗する', () => {
     await flush(library);
     expect(personalCopies()).toBe(1);
     expect(device.forgotten).toEqual([household.id]);
+  });
+
+  it('書類を暗号化し直した後で記録を置けなければ、置いた書類を消し、残りは残す', async () => {
+    const id = await leftWithEdit();
+    library.close();
+    let failing = false;
+    const store = new Proxy(device.store, {
+      get(target, name) {
+        const value = Reflect.get(target, name) as unknown;
+        if (typeof value !== 'function') return value;
+        if (name !== 'update') return (value as () => unknown).bind(target);
+        return (...args: Parameters<LibraryStore['update']>) =>
+          failing && args[1] === personal.id
+            ? Promise.reject(new Error('full'))
+            : target.update(...args);
+      },
+    }) as LibraryStore;
+    library = device.tab({ api: api(), store });
+    await open(left());
+    const files = [...device.store.files.keys()].sort();
+    failing = true;
+    expect(await library.takeOut(id, leftover().seen)).toBe('not-kept');
+    await device.idle();
+    expect([...device.store.files.keys()].sort()).toEqual(files);
+    expect(library.state().leftovers).toHaveLength(1);
+    expect(personalCopies()).toBe(0);
   });
 
   it('入れた後に、開き直す (閉じたタブの代わり) と、残りは出ない', async () => {
