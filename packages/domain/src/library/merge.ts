@@ -1,13 +1,27 @@
 import { settled } from './documents.ts';
 import { isEqual } from './equal.ts';
-import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
+import { isKnownAction } from './deadlines.ts';
+import { isKnownHow } from './disposal.ts';
+import {
+  itemKey,
+  itemValue,
+  type ListItem,
+  LISTS,
+  SINGLE_FIELDS,
+  type SingleField,
+} from './items.ts';
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
+  type Cancellation,
+  type Deadline,
+  type Disposal,
+  type HistoryEntry,
   KNOWN_FIELDS,
+  type Payment,
   type Picture,
   type Product,
   type ProductDocument,
@@ -32,7 +46,7 @@ export type Conflict = {
   readonly key: string;
 } & (
   | {
-      readonly item: Exclude<SingleField, 'price' | 'picture'>;
+      readonly item: Exclude<SingleField, 'price' | 'picture' | 'cancellation' | 'disposal'>;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
     }
@@ -45,6 +59,16 @@ export type Conflict = {
       readonly item: 'picture';
       readonly mine: Picture | undefined;
       readonly theirs: Picture | undefined;
+    }
+  | {
+      readonly item: 'cancellation';
+      readonly mine: Cancellation | undefined;
+      readonly theirs: Cancellation | undefined;
+    }
+  | {
+      readonly item: 'disposal';
+      readonly mine: Disposal | undefined;
+      readonly theirs: Disposal | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -61,6 +85,21 @@ export type Conflict = {
       readonly item: 'link';
       readonly mine: ProductLink | undefined;
       readonly theirs: ProductLink | undefined;
+    }
+  | {
+      readonly item: 'deadline';
+      readonly mine: Deadline | undefined;
+      readonly theirs: Deadline | undefined;
+    }
+  | {
+      readonly item: 'payment';
+      readonly mine: Payment | undefined;
+      readonly theirs: Payment | undefined;
+    }
+  | {
+      readonly item: 'history';
+      readonly mine: HistoryEntry | undefined;
+      readonly theirs: HistoryEntry | undefined;
     }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
@@ -80,7 +119,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンクは、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -112,8 +151,10 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const singles = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
     const { mine, theirs } = values;
+    const changed = changedSide(values);
+    if (!changed && hasUnseenDifference(item, mine, theirs)) overlaps.push(item);
     // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
-    const side = changedSide(values) ?? choose({ key: item, item, mine, theirs } as Conflict);
+    const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
     return [item, values[side]] as const;
   });
 
@@ -127,29 +168,29 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   });
 
   /** 消すと、印を残さずに並びからなくなるもの */
-  const mergePlain = <T extends Warranty | ProductLink>(
-    item: 'warranty' | 'link',
-    lists: Versions<readonly T[]>,
-  ): T[] =>
-    mergeItems(lists, (values, id) => {
+  const mergeList = (item: ListItem): readonly { readonly id: string }[] => {
+    const lists = mapVersions(
+      versions,
+      (product): readonly { readonly id: string }[] => product[LISTS[item]] ?? [],
+    );
+    return mergeItems(lists, (values, id) => {
       const side =
         changedSide(values) ??
         keptSide(values, (found) => (found === undefined ? Infinity : undefined));
       if (side) return side;
       const { mine, theirs } = values;
-      const hidden = (found: T) => unknownFields(found, KNOWN_FIELDS[item]);
-      if (mine && theirs && !isEqual(hidden(mine), hidden(theirs))) overlaps.push(id);
+      if (hasUnseenDifference(item, mine, theirs)) overlaps.push(id);
       // 項目の名前と値の型は、同じ並びから取り出したので、いつも合っている
       return choose({ key: itemKey(item, id), item, mine, theirs } as Conflict);
     });
-  const warranties = mergePlain(
-    'warranty',
-    mapVersions(versions, (product) => product.warranties),
-  );
-  const links = mergePlain(
-    'link',
-    mapVersions(versions, (product) => product.links ?? []),
-  );
+  };
+  const warranties = mergeList('warranty');
+  const optionalLists = (['link', 'deadline', 'payment', 'history'] as const).map((item) => {
+    const list = mergeList(item);
+    // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
+    const isKept = list.length > 0 || theirs[LISTS[item]]?.length === 0;
+    return [LISTS[item], isKept ? list : undefined] as const;
+  });
 
   const documents = mergeItems(
     alignDeletions(mapVersions(versions, (product) => product.documents)),
@@ -172,11 +213,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const product = Object.fromEntries(
     [
       ['format', mine.format],
+      ['kind', mergeKind(versions)],
       ...singles,
       ['warranties', warranties],
       ['documents', documents],
-      // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
-      ['links', links.length > 0 || theirs.links?.length === 0 ? links : undefined],
+      ...optionalLists,
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
@@ -345,6 +386,37 @@ export const sameContent = (a: Product, b: Product): boolean => isEqual(content(
 
 function content(product: Product): Product {
   return { ...product, editedAt: 0 };
+}
+
+/** 種類は入れた後に変えないので、重ならない。片方にしかなければ、あるほうを残す */
+function mergeKind(versions: Versions<Product>): string | undefined {
+  const { mine, theirs } = versions;
+  if (mine.kind === undefined || theirs.kind === undefined) return theirs.kind ?? mine.kind;
+  return versions[changedSide(mapVersions(versions, ({ kind }) => kind)) ?? 'theirs'].kind;
+}
+
+/** 重なりの画面に、名前で出せない値か */
+const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
+  deadline: (value) => {
+    const { action } = value as Deadline;
+    return isKnownAction(action) ? {} : { action };
+  },
+  disposal: (value) => {
+    const { how } = value as Disposal;
+    return how === undefined || isKnownHow(how) ? {} : { how };
+  },
+};
+
+/** 両方にあるものの、知らない項目か、知らない値が違うか */
+function hasUnseenDifference(item: ListItem | SingleField, mine: unknown, theirs: unknown) {
+  if (!(item in LISTS) && item !== 'cancellation' && item !== 'disposal') return false;
+  if (mine === undefined || theirs === undefined) return false;
+  const known = KNOWN_FIELDS[item as ListItem | 'cancellation' | 'disposal'];
+  const unseen = (value: unknown) => ({
+    ...unknownFields(value as object, known),
+    ...UNSEEN_VALUES[item]?.(value as object),
+  });
+  return !isEqual(unseen(mine), unseen(theirs));
 }
 
 /**

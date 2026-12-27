@@ -49,3 +49,38 @@ export const product: Product = {
   documents: [document],
   editedAt: 1000,
 };
+
+/** 段 6-1 で足した項目が、すべて入った記録 */
+export const everything: Product = {
+  ...product,
+  kind: 'car',
+  warranties: [{ ...warranty, notice: [30, 7] }],
+  deadlines: [
+    { id: id(41), name: '車検', action: 'renew', dueOn: date('2027-01-31'), months: 24 },
+    {
+      id: id(42),
+      name: '任意保険',
+      action: 'auto',
+      dueOn: date('2026-05-01'),
+      months: 12,
+      notice: [],
+    },
+  ],
+  payments: [
+    { id: id(51), name: '任意保険', deadlineId: id(42) },
+    { id: id(52), name: '駐車場', stoppedOn: date('2026-09-30') },
+  ],
+  history: [
+    { id: id(61), on: date('2026-05-01'), paymentId: id(51), amount: 48_000, every: 12 },
+    {
+      id: id(62),
+      on: date('2025-01-20'),
+      deadlineId: id(41),
+      previousDueOn: date('2025-01-31'),
+      note: '架空の工場',
+    },
+  ],
+  cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
+  disposedOn: date('2026-12-01'),
+  disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
+};

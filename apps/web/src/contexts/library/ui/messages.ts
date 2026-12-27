@@ -1,9 +1,17 @@
 import {
+  actionOf,
   type AgentMark,
   type CalendarDate,
+  type Cancellation,
   type Conflict,
+  type Deadline,
+  type DeadlineAction,
+  type Disposal,
+  type DisposalWay,
   type DocumentType,
+  type HistoryEntry,
   type ImageProblem,
+  isKnownHow,
   MAX_FILES,
   MAX_LINKS,
   MAX_URL_LENGTH,
@@ -14,11 +22,13 @@ import {
   type ManualFailure,
   oneLine,
   type NewerProduct,
+  type Payment,
   type ProductLink,
   type Side,
   uncheckedItems,
   type UrlProblem,
   type Warranty,
+  WARRANTY_NAMES,
 } from '@torisetsu/domain/library';
 import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
@@ -87,9 +97,18 @@ export function dateText(date: CalendarDate): string {
   return `${String(year)}年${String(month)}月${String(day)}日`;
 }
 
-export const WARRANTY_NAMES: Record<Warranty['type'], string> = {
-  maker: 'メーカー保証',
-  extended: '延長保証',
+export { WARRANTY_NAMES };
+
+const ACTION_NAMES: Record<DeadlineAction, string> = {
+  renew: '手続きして更新する',
+  auto: '自動で続く',
+  end: '終わるだけ',
+};
+
+const DISPOSAL_NAMES: Record<DisposalWay, string> = {
+  sold: '売った',
+  given: '譲った',
+  discarded: '捨てた',
 };
 
 export const priceText = (price: number): string => `${price.toLocaleString('ja-JP')}円`;
@@ -109,6 +128,8 @@ export const ITEM_NAMES = {
   note: 'メモ',
   siteUrl: '公式サイト',
   disposedOn: '手放した日',
+  cancellation: '解約のしかた',
+  disposal: '手放した記録',
 };
 export { PICTURE_NAME };
 export const CONFLICT_NAMES = {
@@ -116,6 +137,9 @@ export const CONFLICT_NAMES = {
   warranty: '保証',
   document: '書類',
   link: 'リンク',
+  deadline: '期限',
+  payment: '支払い',
+  history: '更新と金額の記録',
   picture: PICTURE_NAME,
 };
 
@@ -362,14 +386,79 @@ function warrantyText(warranty: Warranty): string {
     warranty.endsOn === undefined
       ? monthsText(warranty.months)
       : `${dateText(warranty.endsOn)}まで`;
-  return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}`;
+  return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}${noticeText(warranty.notice)}`;
 }
+
+/** 初めの値のままなら、何も出さない */
+const noticeText = (notice: readonly number[] | undefined): string =>
+  notice === undefined
+    ? ''
+    : notice.length === 0
+      ? '\n知らせない'
+      : `\n${notice.map(String).join('・')} 日前に知らせる`;
+
+const linesOf = (...lines: readonly (string | false | undefined)[]): string =>
+  lines.filter((line) => line !== undefined && line !== false && line !== '').join('\n');
+
+const deadlineText = (deadline: Deadline): string =>
+  linesOf(
+    `${oneLine(deadline.name)} ${dateText(deadline.dueOn)}`,
+    ACTION_NAMES[actionOf(deadline)] +
+      (deadline.months === undefined ? '' : `、${String(deadline.months)} か月ごと`),
+  ) + noticeText(deadline.notice);
+
+type Named = Pick<Product, 'deadlines' | 'payments'>;
+
+const nameIn = (items: readonly { id: string; name: string }[] | undefined, id: string) =>
+  oneLine(items?.find((item) => item.id === id)?.name ?? '消したもの');
+
+const paymentText = ({ name, deadlineId, stoppedOn }: Payment, product: Named): string =>
+  linesOf(
+    oneLine(name),
+    deadlineId !== undefined && `「${nameIn(product.deadlines, deadlineId)}」の更新と一緒に払う`,
+    stoppedOn !== undefined && `${dateText(stoppedOn)}に止めた`,
+  );
+
+function historyText(entry: HistoryEntry, product: Named): string {
+  const { on, deadlineId, previousDueOn, paymentId, amount, every, note } = entry;
+  const price = [
+    paymentId !== undefined && nameIn(product.payments, paymentId),
+    amount !== undefined && priceText(amount),
+    every !== undefined && `${String(every)} か月ごと`,
+  ];
+  return linesOf(
+    dateText(on),
+    deadlineId !== undefined && `「${nameIn(product.deadlines, deadlineId)}」を更新`,
+    previousDueOn !== undefined && `前の期限 ${dateText(previousDueOn)}`,
+    price.filter(Boolean).join(' '),
+    note,
+  );
+}
+
+const cancellationText = ({ web, url, phone, fee, note }: Cancellation): string =>
+  linesOf(
+    web !== undefined && (web ? 'Web でできる' : 'Web ではできない'),
+    url,
+    phone !== undefined && `電話 ${oneLine(phone)}`,
+    fee !== undefined && `違約金 ${oneLine(fee)}`,
+    note,
+  );
+
+const disposalText = ({ how, amount, to }: Disposal): string =>
+  linesOf(
+    how !== undefined && (isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方'),
+    amount !== undefined && priceText(amount),
+    to !== undefined && `相手 ${oneLine(to)}`,
+  );
 
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
-/** 重なった所の、片方の値 */
-export function sideText(conflict: Conflict, side: Side): string {
+/**
+ * 重なった所の、片方の値
+ * @param product その側の記録。支払いと更新の記録が指す、期限と支払いの名前を出すのに使う
+ */
+export function sideText(conflict: Conflict, side: Side, product: Named = {}): string {
   switch (conflict.item) {
     case 'deletion':
       return conflict.deletedBy === side ? '消す' : '残す';
@@ -384,6 +473,26 @@ export function sideText(conflict: Conflict, side: Side): string {
     case 'link': {
       const link = conflict[side];
       return link ? linkText(link) : 'なし';
+    }
+    case 'deadline': {
+      const deadline = conflict[side];
+      return deadline ? deadlineText(deadline) : 'なし';
+    }
+    case 'payment': {
+      const payment = conflict[side];
+      return payment ? paymentText(payment, product) : 'なし';
+    }
+    case 'history': {
+      const entry = conflict[side];
+      return entry ? historyText(entry, product) : 'なし';
+    }
+    case 'cancellation': {
+      const cancellation = conflict[side];
+      return (cancellation && cancellationText(cancellation)) || 'なし';
+    }
+    case 'disposal': {
+      const disposal = conflict[side];
+      return (disposal && disposalText(disposal)) || 'なし';
     }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
@@ -418,16 +527,18 @@ export function uncheckedText(product: Product | NewerProduct): string {
   const names = Object.entries(ITEM_NAMES).flatMap(([key, name]) =>
     keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [],
   );
-  const counts = (['warranty', 'link'] as const).flatMap((item) => {
-    const marked = keys.filter((key) => key.startsWith(`${item}:`));
-    const gone = marked.filter(isGone).length;
-    const left = marked.length - gone;
-    return [
-      left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
-      gone > 0 &&
-        `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
-    ];
-  });
+  const counts = (['warranty', 'link', 'deadline', 'payment', 'history'] as const).flatMap(
+    (item) => {
+      const marked = keys.filter((key) => key.startsWith(`${item}:`));
+      const gone = marked.filter(isGone).length;
+      const left = marked.length - gone;
+      return [
+        left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
+        gone > 0 &&
+          `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
+      ];
+    },
+  );
   const manual = keys.includes(MANUAL_ITEM) && DOCUMENT_NAMES.manual;
   // 新しい画面が足した項目は、名前が分からない
   return [...names, ...counts, manual].filter(Boolean).join('、') || 'ほかの項目';

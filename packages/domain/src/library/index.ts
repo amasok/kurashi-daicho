@@ -7,7 +7,36 @@ export {
   markChecked,
   uncheckedItems,
 } from './agent-mark.ts';
-export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
+export { addMonths, type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
+export {
+  actionOf,
+  DEADLINE_ACTIONS,
+  type DeadlineAction,
+  deadlinesOf,
+  initialMonths,
+  isKnownAction,
+  isPeriod,
+  type ListedDeadline,
+  monthsBetween,
+  nextDueOn,
+  NOTICE_CHOICES,
+  NOTICE_WHEN_CHOSEN,
+  noticeDaysOf,
+  shownDeadlines,
+} from './deadlines.ts';
+export { DISPOSAL_WAYS, disposalOf, type DisposalWay, isKnownHow } from './disposal.ts';
+export { historyOf, type Renewal, renewDeadline } from './history.ts';
+export { accepts, type Kind, kindOf, KINDS } from './kinds.ts';
+export {
+  type AmountChange,
+  amountChanges,
+  currentPrice,
+  paidEstimate,
+  type Paying,
+  payingOf,
+  type Price,
+  totalsOf,
+} from './money.ts';
 export {
   addDocument,
   deletedDocuments,
@@ -67,22 +96,32 @@ export {
 export {
   type ManualState,
   type AgentMark,
+  type Cancellation,
+  type Deadline,
   DELETED_LIFETIME,
   DOCUMENT_TYPES,
+  type Disposal,
   type DocumentType,
   filesInUse,
   type FileType,
+  type HistoryEntry,
+  MAX_DEADLINES,
   MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_HISTORY,
   MAX_LINKS,
   MAX_LIVE_RECORD_BYTES,
   MAX_NOTE_LENGTH,
+  MAX_PAYMENTS,
+  MAX_PERIOD_MONTHS,
   MAX_PRICE,
+  MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   MAX_THUMBNAIL_BYTES,
   MAX_WARRANTY_MONTHS,
   type NewerProduct,
   type ParsedProduct,
+  type Payment,
   parseProduct,
   type Picture,
   type Product,
@@ -95,4 +134,10 @@ export {
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
 export { similarTo } from './similar.ts';
-export { nearestWarranty, warrantyExpiry, type WarrantyState, warrantyState } from './warranty.ts';
+export {
+  nearestWarranty,
+  WARRANTY_NAMES,
+  warrantyExpiry,
+  type WarrantyState,
+  warrantyState,
+} from './warranty.ts';

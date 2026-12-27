@@ -1,0 +1,71 @@
+import type { NewerProduct, Product } from './product.ts';
+
+/** 種類によって、入れる所があるかが変わる項目。`name` と `deadlines` は、どの種類にもある */
+type OptionalField =
+  | 'nickname'
+  | 'maker'
+  | 'model'
+  | 'purchasedOn'
+  | 'price'
+  | 'note'
+  | 'siteUrl'
+  | 'warranties'
+  | 'documents'
+  | 'links'
+  | 'payments'
+  | 'cancellation'
+  | 'disposal';
+
+interface KindRule {
+  readonly name: string;
+  readonly fields: readonly OptionalField[];
+  /** 書類と写真を置く所。なければ、書類を入れない */
+  readonly documents?: 'above-deadlines' | 'below-deadlines';
+}
+
+const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
+
+/** 種類ごとの項目 (docs/stage-6.md)。登録・詳細・エージェントの道具が、同じものを使う */
+export const KINDS = {
+  product: {
+    name: '製品',
+    fields: [
+      ...COMMON,
+      'maker',
+      'model',
+      'purchasedOn',
+      'price',
+      'siteUrl',
+      'warranties',
+      'disposal',
+    ],
+    documents: 'above-deadlines',
+  },
+  car: {
+    name: '車',
+    fields: [...COMMON, 'maker', 'model', 'purchasedOn', 'price', 'warranties', 'disposal'],
+    documents: 'below-deadlines',
+  },
+  home: {
+    name: '家',
+    fields: [...COMMON, 'purchasedOn', 'price', 'disposal'],
+    documents: 'above-deadlines',
+  },
+  contract: {
+    name: '契約',
+    fields: [...COMMON, 'siteUrl', 'cancellation'],
+    documents: 'below-deadlines',
+  },
+  // 番号と画像の入る所を作らない。更新のメモも、メモと同じに扱う
+  person: { name: '人', fields: ['nickname'] },
+} as const satisfies Record<string, KindRule>;
+
+export type Kind = keyof typeof KINDS;
+
+/** 知らない種類は、製品として扱う */
+export const kindOf = ({ kind }: Pick<Product | NewerProduct, 'kind'>): Kind =>
+  kind !== undefined && Object.hasOwn(KINDS, kind) ? (kind as Kind) : 'product';
+
+/** この種類に、入れてよい項目か */
+export const accepts = (kind: Kind, field: OptionalField): boolean =>
+  (KINDS[kind].fields as readonly OptionalField[]).includes(field);

@@ -1,6 +1,12 @@
 import { decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto';
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
-import { type NewerProduct, oneLine, parseProduct, type Product } from '@torisetsu/domain/library';
+import {
+  type Kind,
+  type NewerProduct,
+  oneLine,
+  parseProduct,
+  type Product,
+} from '@torisetsu/domain/library';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession, SealedProduct } from './ports.ts';
 
@@ -11,12 +17,18 @@ export type AnyProduct = Product | NewerProduct;
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
 
-/** 開けない・形が合わない・新しすぎて読めない、はどれも undefined にする */
+/** 種類が「人」の記録。許可を作るまでは、どの道具にも、ないものとして扱う (docs/stage-6.md) */
+export const HIDDEN = 'hidden';
+
+/**
+ * 暗号文を開く。どの道具も、ここを通る
+ * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined
+ */
 export async function openProduct(
   { vaultId, keyVersion }: AgentSession,
   key: RecordKey,
   sealed: SealedProduct,
-): Promise<AnyProduct | undefined> {
+): Promise<AnyProduct | typeof HIDDEN | undefined> {
   if (sealed.keyVersion !== keyVersion) return undefined;
   const { id, version } = sealed;
   let json: string;
@@ -32,7 +44,22 @@ export async function openProduct(
     return undefined;
   }
   const parsed = parseProduct(json);
-  return parsed.status === 'invalid' ? undefined : parsed.product;
+  const product = parsed.status === 'invalid' ? undefined : parsed.product;
+  if (product) return product.kind === PERSON ? HIDDEN : product;
+  // 読めないものの数にも、「人」を入れない
+  return isPerson(json) ? HIDDEN : undefined;
+}
+
+const PERSON: Kind = 'person';
+
+/** 形が合わない記録でも、種類だけは見る */
+function isPerson(json: string): boolean {
+  try {
+    const value: unknown = JSON.parse(json);
+    return typeof value === 'object' && value !== null && 'kind' in value && value.kind === PERSON;
+  } catch {
+    return false;
+  }
 }
 
 /** @param version 書いた後の版 */

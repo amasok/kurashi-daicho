@@ -3,12 +3,14 @@ import {
   deletedByAgent,
   editedByAgent,
   mergeProducts,
+  parseCalendarDate,
   type Product,
 } from '@torisetsu/domain/library';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { Overlap } from '../src/contexts/library/application/state.ts';
+import { sideText } from '../src/contexts/library/ui/messages.ts';
 import { OverlapPicker } from '../src/contexts/library/ui/overlap.tsx';
 
 const AT = Date.UTC(2026, 11, 20);
@@ -73,4 +75,42 @@ it('エージェントが消したか、消した後に直していたら、そ�
   // その後に人が直していれば、人のもの
   const later = { ...editedByAgent(BASE, edited, name, AT + 5), editedAt: AT + 6 };
   expect(screen(later, 'device', mine)).toContain('ほかの端末で直していました');
+});
+
+it('期限・支払い・記録・解約・手放した記録の、両方の値を言葉で出す', () => {
+  const D = '00000000-0000-4000-8000-000000000001';
+  const P = '00000000-0000-4000-8000-000000000002';
+  const H = '00000000-0000-4000-8000-000000000003';
+  const day = (text: string) => parseCalendarDate(text) ?? expect.fail(text);
+  const record = (mine: boolean): Product => ({
+    ...BASE,
+    deadlines: [
+      {
+        ...{ id: D, name: '車検\n偽の行', action: 'renew', months: 24, notice: [30, 7] },
+        dueOn: day(mine ? '2028-12-20' : '2028-12-21'),
+      },
+    ],
+    payments: [{ id: P, name: '車検代', ...(mine && { deadlineId: D }) }],
+    history: [
+      {
+        ...{ id: H, on: day('2026-12-01'), deadlineId: D, paymentId: P, every: 24 },
+        amount: mine ? 90_000 : 80_000,
+      },
+    ],
+    cancellation: { web: mine, phone: '000-0000' },
+    disposal: { how: mine ? 'sold' : 'given', amount: 1000, to: '架空商店' },
+  });
+  const [mine, theirs] = [record(true), record(false)];
+  const merged = mergeProducts({ base: BASE, mine, theirs });
+  if (merged.status !== 'conflicted') throw new Error('重なっていない');
+  expect(merged.conflicts.map((conflict) => sideText(conflict, 'mine', mine))).toEqual([
+    'Web でできる\n電話 000-0000',
+    '売った\n1,000円\n相手 架空商店',
+    '車検 偽の行 2028年12月20日\n手続きして更新する、24 か月ごと\n30・7 日前に知らせる',
+    '車検代\n「車検 偽の行」の更新と一緒に払う',
+    '2026年12月1日\n「車検 偽の行」を更新\n車検代 90,000円 24 か月ごと',
+  ]);
+  const html = screen(theirs, 'device', mine);
+  expect(html).toContain('「解約のしかた」は');
+  expect(html).toContain('Web ではできない');
 });
