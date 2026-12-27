@@ -1,19 +1,13 @@
 import { withoutGoneManual } from './agent-mark.ts';
 import { linksOf } from './links.ts';
+import { documentsInUse, pictureOf, type WithDocuments } from './picture.ts';
+import { withoutStaleSitePicture } from './site-picture.ts';
 import {
   DELETED_LIFETIME,
-  type Picture,
   type Product,
   type ProductDocument,
   type ProductFile,
 } from './product.ts';
-
-/** 書類を見るだけの所では、新しい画面が書いた製品も受け取る */
-type WithDocuments = Pick<Product, 'documents' | 'picture'>;
-
-/** 消していない書類 */
-export const documentsInUse = ({ documents }: WithDocuments): ProductDocument[] =>
-  documents.filter(({ deletedAt }) => deletedAt === undefined);
 
 /** 説明書があるか。リンクで貼ってあれば、足してもらわなくてよい */
 export const hasManual = (product: Pick<Product, 'documents' | 'links'>): boolean =>
@@ -27,14 +21,6 @@ export const recentlyDeleted = ({ documents }: WithDocuments, now: number): Prod
 
 const isRestorable = ({ deletedAt }: ProductDocument, now: number): boolean =>
   deletedAt !== undefined && now < deletedAt + DELETED_LIFETIME;
-
-/** 製品の写真。指している書類がなければ、写真もないものとする */
-export function pictureOf(product: WithDocuments): Picture | undefined {
-  const { picture } = product;
-  return picture && documentsInUse(product).some(({ id }) => id === picture.documentId)
-    ? picture
-    : undefined;
-}
 
 /**
  * 書類を足す
@@ -107,10 +93,10 @@ const edited = (product: Product, now: number): Product => ({ ...product, edited
 const kept = ({ documents }: Product, now: number): ProductDocument[] =>
   documents.filter((document) => document.deletedAt === undefined || isRestorable(document, now));
 
-/** 写真の書類がなくなったら、小さな絵も残さない。説明書が付いたら、「説明書がない」という状態も残さない */
+/** 写真の書類がなくなったら、小さな絵も残さない。説明書が付いたら、「説明書がない」という状態も残さない。写真の取り置きも同じ */
 export function settled(product: Product): Product {
   const plain = { ...product };
   if (plain.picture && !pictureOf(plain)) delete plain.picture;
   if (plain.manual && hasManual(plain)) delete plain.manual;
-  return withoutGoneManual(plain);
+  return withoutStaleSitePicture(withoutGoneManual(plain));
 }

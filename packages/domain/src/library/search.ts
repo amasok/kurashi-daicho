@@ -10,13 +10,14 @@ export function searchKeys({
   maker,
   model,
   note,
+  siteUrl,
 }: Product | NewerProduct): string[] {
-  return [name, nickname, maker, model, note].flatMap((text) =>
+  return [name, nickname, maker, model, note, siteUrl?.slice('https://'.length)].flatMap((text) =>
     text === undefined ? [] : [fold(text)],
   );
 }
 
-/** 空白で区切った言葉が、すべて名前・呼び名・メーカー・型番・メモのどこかに入っているか */
+/** 空白で区切った言葉が、すべて名前・呼び名・メーカー・型番・メモ・公式サイトのどこかに入っているか */
 export function matchesSearch(keys: readonly string[], query: string): boolean {
   return query
     .split(/\s+/u)

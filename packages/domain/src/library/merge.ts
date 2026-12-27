@@ -3,6 +3,8 @@ import { isEqual } from './equal.ts';
 import { itemKey, itemValue, SINGLE_FIELDS, type SingleField } from './items.ts';
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
+import { pictureOf } from './picture.ts';
+import { withoutFetchedPicture } from './site-picture.ts';
 import {
   type AgentMark,
   KNOWN_FIELDS,
@@ -81,11 +83,8 @@ const UNKNOWN = Symbol('unknown');
  * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンクは、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
-export function mergeProducts(
-  { base, theirs, ...versionsOfMine }: ProductVersions,
-  choices: Choices = {},
-): MergeResult {
-  const mine = withoutStaleFetch({ base, theirs, ...versionsOfMine });
+export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
+  const { base, mine, theirs } = withoutStalePicture({ ...all, mine: withoutStaleFetch(all) });
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
@@ -168,6 +167,7 @@ export function mergeProducts(
   if (overlaps.length > 0) return { status: 'update-required' };
   if (conflicts.length > 0) return { status: 'conflicted', conflicts };
   const manual = mapVersions(versions, (product) => product.manual);
+  const sitePicture = mapVersions(versions, (product) => product.sitePicture);
   // 知らない項目の名前が何であっても、ただの項目として写す
   const product = Object.fromEntries(
     [
@@ -179,6 +179,7 @@ export function mergeProducts(
       ['links', links.length > 0 || theirs.links?.length === 0 ? links : undefined],
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
+      ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
       ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],
       ['deletedAt', deletedAt],
       ...unknowns,
@@ -200,10 +201,28 @@ function withoutStaleFetch({ base, mine, theirs }: ProductVersions): Product {
   return isWaiting ? mine : withoutFetched(mine, base);
 }
 
-/** 説明書を取ってきたか、取ってこられなかっただけなら、人が消した製品を戻すかを聞かない */
-function withoutManualChange(product: Product, base: Product): Product {
-  const plain = { ...withoutFetched(product, base) };
+/**
+ * 公式サイトから取ってきた写真は、もう片方が待っていなければ捨てる。ほかの端末が先に取ってきたか、人が写真を
+ * 付けたか消したか、製品を消したか、公式サイトが変わった。人が付けた写真とぶつかっても、どちらを残すかを
+ * 聞かないように、相手が取ってきた分も同じに扱う
+ */
+function withoutStalePicture({ base, ...sides }: ProductVersions): ProductVersions {
+  const documentId = base?.sitePicture?.documentId;
+  if (!base || documentId === undefined) return { base, ...sides };
+  const isWaiting = (product: Product) =>
+    product.sitePicture?.documentId === documentId &&
+    product.deletedAt === undefined &&
+    !pictureOf(product);
+  const mine = isWaiting(sides.theirs) ? sides.mine : withoutFetchedPicture(sides.mine, base);
+  const theirs = isWaiting(mine) ? sides.theirs : withoutFetchedPicture(sides.theirs, base);
+  return { base, mine, theirs };
+}
+
+/** 端末が説明書か写真を取ってきたか、取ってこられなかっただけなら、人が消した製品を戻すかを聞かない */
+function withoutFetchedChange(product: Product, base: Product): Product {
+  const plain = { ...withoutFetchedPicture(withoutFetched(product, base), base) };
   delete plain.manual;
+  delete plain.sitePicture;
   return plain;
 }
 
@@ -292,8 +311,8 @@ function mergeDeletion({ base, mine, theirs }: Versions<Product>): {
   if (deleted.deletedAt === base.deletedAt) return {};
   // 「合っています」だけなら、中身は変わっていないので、聞かずに消す
   return sameContent(
-    markChecked(withoutManualChange(base, base)),
-    markChecked(withoutManualChange(other, base)),
+    markChecked(withoutFetchedChange(base, base)),
+    markChecked(withoutFetchedChange(other, base)),
   )
     ? { deletedAt: deleted.deletedAt }
     : { deletedBy };

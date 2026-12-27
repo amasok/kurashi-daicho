@@ -10,6 +10,7 @@ export const SINGLE_FIELDS = [
   'purchasedOn',
   'price',
   'note',
+  'siteUrl',
   'disposedOn',
   'picture',
 ] as const;

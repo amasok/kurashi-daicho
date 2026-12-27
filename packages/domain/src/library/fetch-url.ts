@@ -1,7 +1,7 @@
 import { linkHost, readLinkUrl } from './link-url.ts';
 
 /** サーバーが取りに行く URL の長さの上限 */
-export const MAX_MANUAL_URL_LENGTH = 2000;
+export const MAX_FETCH_URL_LENGTH = 2000;
 
 /** 家や会社の中だけで使う名前。その下も含む */
 const INNER_DOMAINS = ['localhost', 'local', 'internal', 'home.arpa'];
@@ -12,13 +12,10 @@ const INNER_DOMAINS = ['localhost', 'local', 'internal', 'home.arpa'];
  * @param ownDomains 断るドメイン。その下も断る。自分と同じドメインへの要求は、Workers の守りの外を通ることがある
  * @returns 取りに行かないものなら undefined
  */
-export function readManualUrl(
-  text: string,
-  ownDomains: readonly string[] = [],
-): string | undefined {
-  if (text.length > MAX_MANUAL_URL_LENGTH) return undefined;
+export function readFetchUrl(text: string, ownDomains: readonly string[] = []): string | undefined {
+  if (text.length > MAX_FETCH_URL_LENGTH) return undefined;
   const { url } = readLinkUrl(text);
-  if (url === undefined || url.length > MAX_MANUAL_URL_LENGTH) return undefined;
+  if (url === undefined || url.length > MAX_FETCH_URL_LENGTH) return undefined;
   // 443 は、読んだときに省かれている
   const host = linkHost(url);
   return host !== undefined && isPublicName(host, [...INNER_DOMAINS, ...ownDomains])
