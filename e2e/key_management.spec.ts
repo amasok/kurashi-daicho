@@ -62,7 +62,7 @@ test('最後のパスキーを消すと、そのパスキーでは入れず、�
   await press(page, 'パスキーで開く');
   await expect(page.getByText('パスキーを消しました')).toBeVisible();
   await expect(page.getByText('まだありません')).toBeVisible();
-  await expect.poll(() => subjects(email)).toContain('トリセツのパスキーを消しました');
+  await expect.poll(() => subjects(email)).toContain('くらし台帳のパスキーを消しました');
 
   await becomeNewDevice(page);
   await press(page, 'パスキーでログイン');
@@ -99,7 +99,7 @@ test('復旧キーを作り直す。応答が届かなくても、どちらが�
   await expect(heading(page, '復旧キーを作り直しました')).toBeVisible();
   await press(page, 'わかりました');
   await expect(heading(page, 'ログインと鍵')).toBeVisible();
-  await expect.poll(() => subjects(email)).toContain('トリセツの復旧キーを作り直しました');
+  await expect.poll(() => subjects(email)).toContain('くらし台帳の復旧キーを作り直しました');
 
   const other = await (await browser.newContext()).newPage();
   await other.goto('/');

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "トリセツ",
-  "short_name": "トリセツ",
+  "name": "くらし台帳",
+  "short_name": "くらし台帳",
   "description": "家にある製品の説明書と保証書を、暗号化してしまっておくアプリ",
   "lang": "ja",
   "start_url": "/",

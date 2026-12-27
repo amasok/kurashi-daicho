@@ -39,7 +39,7 @@ import {
 const PASSKEYS = '/api/identity/passkeys';
 const RECOVERY = '/api/identity/recovery-key';
 const REMOVE_DEVICE = '/api/identity/devices/remove';
-const CANCELLED = 'トリセツの作り直しの申し込みを取り消しました';
+const CANCELLED = 'くらし台帳の作り直しの申し込みを取り消しました';
 
 const setUp = () => ({ sent: captureMail(), server: new Server() });
 

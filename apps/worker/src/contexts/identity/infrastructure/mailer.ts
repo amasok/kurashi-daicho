@@ -62,12 +62,12 @@ function codeEmail(from: string, to: EmailAddress, code: string, purpose: CodePu
   return {
     from,
     to: [to],
-    subject: changing ? 'トリセツのメールアドレスを変えるコード' : 'トリセツの確認コード',
+    subject: changing ? 'くらし台帳のメールアドレスを変えるコード' : 'くらし台帳の確認コード',
     text: [
       `確認コード: ${code}`,
       '',
       ...(changing
-        ? ['トリセツのアカウントのメールアドレスを、このアドレスに変えるためのコードです。']
+        ? ['くらし台帳のアカウントのメールアドレスを、このアドレスに変えるためのコードです。']
         : []),
       `${String(EMAIL_CODE.lifetime / 60_000)} 分で使えなくなります。`,
       '心当たりがなければ、何もしなくて大丈夫です。',
@@ -96,31 +96,31 @@ const CHECK_SETTINGS =
 
 const NOTICES: Record<Notice['kind'], NoticeText> = {
   'passkey-added': {
-    subject: 'トリセツにパスキーを追加しました',
+    subject: 'くらし台帳にパスキーを追加しました',
     text: 'あなたのアカウントに、新しいパスキーを追加しました。',
   },
   'passkey-removed': {
-    subject: 'トリセツのパスキーを消しました',
+    subject: 'くらし台帳のパスキーを消しました',
     text: 'あなたのアカウントのパスキーを 1 つ消しました。',
   },
   'recovery-key-replaced': {
-    subject: 'トリセツの復旧キーを作り直しました',
+    subject: 'くらし台帳の復旧キーを作り直しました',
     text: 'あなたのアカウントの復旧キーを作り直しました。前の復旧キーは、もう使えません。',
   },
   'device-removed': {
-    subject: 'トリセツから端末を外しました',
+    subject: 'くらし台帳から端末を外しました',
     text: 'あなたのアカウントから、覚えた端末を 1 つ外しました。',
   },
   'other-sessions-ended': {
-    subject: 'トリセツのほかの端末をログアウトしました',
+    subject: 'くらし台帳のほかの端末をログアウトしました',
     text: 'あなたのアカウントで、1 つの端末を残して、ほかをすべてログアウトしました。',
   },
   'device-added': {
-    subject: 'トリセツに新しい端末を覚えました',
+    subject: 'くらし台帳に新しい端末を覚えました',
     text: 'あなたのアカウントの鍵を新しい端末で開き、その端末を覚えました。',
   },
   'reset-requested': {
-    subject: 'トリセツの作り直しの申し込みがありました',
+    subject: 'くらし台帳の作り直しの申し込みがありました',
     text: [
       '鍵をなくしたときの、アカウントの作り直しの申し込みがありました。',
       `${days(RESET.wait)} 日たってから ${days(RESET.lifetime)} 日たつまでの間に、もう一度メールのコードでログインすると、空の状態から作り直せます。`,
@@ -129,11 +129,11 @@ const NOTICES: Record<Notice['kind'], NoticeText> = {
     ].join('\n'),
   },
   'reset-cancelled': {
-    subject: 'トリセツの作り直しの申し込みを取り消しました',
+    subject: 'くらし台帳の作り直しの申し込みを取り消しました',
     text: `ログインが続いている端末からアカウントが使われたか、鍵が開かれたので、作り直しの申し込みを取り消しました。${days(RESET.blockAfterCancel)} 日の間は、新しい申し込みを受け付けません。`,
   },
   'account-reset': {
-    subject: 'トリセツのアカウントを作り直しました',
+    subject: 'くらし台帳のアカウントを作り直しました',
     text: [
       `アカウントを空の状態から作り直しました。前のアカウントは ${days(DETACHED_LIFETIME)} 日後に消えます。`,
       '',
@@ -141,11 +141,11 @@ const NOTICES: Record<Notice['kind'], NoticeText> = {
     ].join('\n'),
   },
   'agent-connected': {
-    subject: 'トリセツにエージェントをつなぎました',
+    subject: 'くらし台帳にエージェントをつなぎました',
     text: 'あなたのアカウントに、AI のエージェントをつなぐ文字列を作りました。これを持つエージェントは、許可した範囲で製品の記録を使えます。止めるには、設定の「AI のエージェント」で「つなぐのをやめる」を押してください。',
   },
   'email-changed': {
-    subject: 'トリセツのメールアドレスを変えました',
+    subject: 'くらし台帳のメールアドレスを変えました',
     text: 'あなたのアカウントのメールアドレスを、別のアドレスに変えました。これからは、このアドレスではログインできません。知らせも、新しいアドレスに送ります。',
     unexpected: [
       '心当たりがなければ、だれかがあなたのパスキーか復旧キーを使ったおそれがあります。ログインが続いている端末か、パスキーでアプリを開き、設定の「ログインと鍵」で、次のことをしてください。',
@@ -157,7 +157,7 @@ const NOTICES: Record<Notice['kind'], NoticeText> = {
     ].join('\n'),
   },
   withdrawn: {
-    subject: 'トリセツの退会を受け付けました',
+    subject: 'くらし台帳の退会を受け付けました',
     text: (createdAt) =>
       [
         `アカウントを使えなくしました。${dateOf(createdAt + DETACHED_LIFETIME)}を過ぎると、製品、書類、鍵、メールアドレスを完全に消します。消した後は、だれにも戻せません。`,
@@ -168,11 +168,11 @@ const NOTICES: Record<Notice['kind'], NoticeText> = {
       '心当たりがなければ、すぐにログインして取り消してください。その後、設定の「ログインと鍵」で、知らないパスキーを消し、復旧キーを作り直してください。',
   },
   'withdrawal-cancelled': {
-    subject: 'トリセツの退会を取り消しました',
+    subject: 'くらし台帳の退会を取り消しました',
     text: 'メールのコードでログインして鍵が開かれたので、退会を取り消しました。製品と書類は、そのまま残っています。ほかの端末では、もう一度ログインして鍵を開いてください。AI のエージェントは、つなぎ直してください。',
   },
   'account-restored': {
-    subject: 'トリセツのアカウントを元に戻しました',
+    subject: 'くらし台帳のアカウントを元に戻しました',
     text: `メールアドレスを、作り直す前のアカウントに戻しました。作り直したほうのアカウントは、見ることだけができ、${days(DETACHED_LIFETIME)} 日後に消えます。`,
   },
 };

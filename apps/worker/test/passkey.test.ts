@@ -467,7 +467,7 @@ describe('知らせのメール', () => {
     await addPasskey(browser, account);
 
     expect(sent.map(({ to }) => to)).toEqual([ALLOWED, ALLOWED]);
-    expect(sent[1]?.body).toMatchObject({ subject: 'トリセツにパスキーを追加しました' });
+    expect(sent[1]?.body).toMatchObject({ subject: 'くらし台帳にパスキーを追加しました' });
     expect(sent[1]?.body['text']).toContain('2026年12月26日 12:00 (日本時間)');
     expect(await count('notices')).toBe(0);
     expect(await count('email_sends', "scope = 'all' AND sent = 1")).toBe(2);

@@ -76,7 +76,7 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
   await expect(page.locator('.written')).toHaveText(note, { useInnerText: true });
   await sent(page);
   await expect(page.locator('img[src="x"], b')).toHaveCount(0);
-  await expect(page).toHaveTitle('トリセツ（開発）');
+  await expect(page).toHaveTitle('くらし台帳（開発）');
   const secret = /寝室|リモコン|128000|onerror|nickname/;
   expect(bodies.length).toBeGreaterThan(0);
   expect(bodies.join()).not.toMatch(secret);

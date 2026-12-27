@@ -30,8 +30,8 @@ import {
   unlock,
 } from './support/reset.ts';
 
-const CHANGED = 'トリセツのメールアドレスを変えました';
-const PASSKEY_ADDED = 'トリセツにパスキーを追加しました';
+const CHANGED = 'くらし台帳のメールアドレスを変えました';
+const PASSKEY_ADDED = 'くらし台帳にパスキーを追加しました';
 const MINUTE = 60_000;
 
 const setUp = async (overrides?: ConstructorParameters<typeof Server>[0]) => {

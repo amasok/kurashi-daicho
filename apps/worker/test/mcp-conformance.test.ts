@@ -25,7 +25,7 @@ import {
   setUp,
 } from './support/mcp.ts';
 
-const INFO = { name: 'torisetsu', title: 'トリセツ', version: 'dev' };
+const INFO = { name: 'torisetsu', title: 'くらし台帳', version: 'dev' };
 const RESULT = { content: [{ type: 'text' as const, text: 'same' }] };
 
 function sdkServer() {

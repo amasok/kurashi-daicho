@@ -43,7 +43,7 @@
 | D1・R2・秘密の値・`rp.id` | 専用 | 専用 |
 | 許可リスト | 確かめる人だけ | 使う人だけ |
 | データ | 架空のものだけ | 本物 |
-| 名前とアイコン | トリセツ（開発）、黄色に「開発」の印 | トリセツ、紺色 |
+| 名前とアイコン | くらし台帳（開発）、黄色に「開発」の印 | くらし台帳、紺色 |
 
 名前とアイコンは、build のときに `DEPLOY_ENVIRONMENT` で決まる。`production` のほかは、渡さないときも開発の見た目になる。中身は `apps/web/public/<環境>/` にあり、名前と色はその中の `manifest.webmanifest` だけに書く。出す前に `tools/deploy/check-look.ts` が、出す先と build の見た目が合うことを確かめ、合わなければ出さない。
 
@@ -110,7 +110,7 @@ Cloudflare:
 2. `npm ci` の後、`APP_VERSION` にコミットの先頭 12 文字、`DEPLOY_ENVIRONMENT` に `development` を渡して `npm run build` を動かす。続けて `DEPLOY_ENVIRONMENT=development node tools/deploy/check-look.ts` で、開発の名前とアイコンになったことを確かめる
 3. `DEPLOY_ENVIRONMENT=development` と `D1_DATABASE_ID` を渡して `node tools/deploy/write-config.ts` を動かす
 4. `release.yml` の「Migrate the database」「Deploy」と同じコマンドを、`--env development` で動かす
-5. `https://torisetsu-dev.kounoco.net/api/health` が、出した版を返すことを確かめる
+5. `https://kurashi-dev.kounoco.net/api/health` が、出した版を返すことを確かめる
 
 Worker の秘密の値は、先に運営者が置く。出力には ID が出ることがあるので、Issue や PR に貼らない。
 
@@ -139,6 +139,15 @@ Worker の秘密の値は、先に運営者が置く。出力には ID が出る
 - 数えていないファイルか、登録より大きいファイルが見つかると、ログに `uncounted_file` が出る。戻していないのに出たら、数え方が壊れているので、`FILE_UPLOADS_ENABLED` を `false` にして調べる
 - 戻した時点より後の退会は、なかったことになる。退会した人には、もう一度退会してもらう。メールアドレスの変更も戻る
 - 見つかったファイルは、持ち主が分からないまま 30 日残り、自動で消える。その間は使用量に数える
+
+## アドレスを変える
+
+2026-12 に、名前を「トリセツ」から「くらし台帳」に、アドレスを `torisetsu` から `kurashi` に変えた。パッケージ・Worker・D1・R2・Cookie・端末の DB の名前と、暗号の文脈の文字列 (`torisetsu/v1/…`) は、`torisetsu` のまま変えない。変えると、今あるデータを読めなくなる。
+
+- パスキーはアドレスに結び付いているので、新しいアドレスで作り直す。はじめは、メールのコードと復旧キーで入る
+- 端末に置いた鍵・控え・まだ送っていない変更は、アドレスごとに別になる。前のアドレスで送り終えてから移る。そのために、開発環境では前のアドレスにもしばらく出す。前のアドレスでは、パスキーのほかは今までどおり使える
+- 移り終えたら、`wrangler.jsonc` の `routes` と `config.test.ts` から前のアドレスを消し、Cloudflare でも独自ドメインを外す
+- 新しいアドレスは、出す前に Cloudflare で Worker に付けておく。CI のトークンには、独自ドメインを足す権限がない
 
 ## アカウントを無効にする
 

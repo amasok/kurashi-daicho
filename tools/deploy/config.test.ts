@@ -230,14 +230,15 @@ describe('デプロイの設定', () => {
 
   // 変えると、作ったパスキーがすべて使えなくなる
   it.each([
-    ['development', 'torisetsu-dev.kounoco.net'],
-    ['production', 'torisetsu.kounoco.net'],
-  ])('%s のパスキーは %s だけで使え、出す先と同じ', (environment, host) => {
+    // 開発環境だけは、まだ送っていない変更を送れるように、前のアドレスにも出す
+    ['development', 'kurashi-dev.kounoco.net', ['torisetsu-dev.kounoco.net']],
+    ['production', 'kurashi.kounoco.net', []],
+  ])('%s のパスキーは %s だけで使え、出す先と同じ', (environment, host, previous) => {
     const { env = {} } = withDatabaseId(jsonc, environment, ID) as {
       env?: Record<string, { vars: Record<string, string>; routes: { pattern: string }[] }>;
     };
     expect(env[environment]).toMatchObject({
-      routes: [{ pattern: host }],
+      routes: [host, ...previous].map((pattern) => ({ pattern })),
       vars: { PASSKEY_RP_ID: host, PASSKEY_ORIGINS: `https://${host}` },
     });
   });

@@ -37,7 +37,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != tag ]]; then
             {
               echo "environment=development"
-              echo "host=torisetsu-dev.kounoco.net"
+              echo "host=kurashi-dev.kounoco.net"
               echo "version=${GITHUB_SHA::12}"
             } >> "$GITHUB_OUTPUT"
             exit 0
@@ -52,7 +52,7 @@ jobs:
           fi
           {
             echo "environment=production"
-            echo "host=torisetsu.kounoco.net"
+            echo "host=kurashi.kounoco.net"
             echo "version=$GITHUB_REF_NAME"
           } >> "$GITHUB_OUTPUT"
 

@@ -11,9 +11,9 @@ test('電波を切っても起動する。API の応答は端末に残さない'
   await context.setOffline(true);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'トリセツ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'くらし台帳' })).toBeVisible();
   await page.goto('/products/unknown');
-  await expect(page.getByRole('heading', { name: 'トリセツ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'くらし台帳' })).toBeVisible();
 
   const api = await page.evaluate(() =>
     fetch('/api/health').then(

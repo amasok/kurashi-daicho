@@ -45,11 +45,11 @@ import {
   unlock,
 } from './support/reset.ts';
 
-const REQUESTED = 'トリセツの作り直しの申し込みがありました';
-const CANCELLED = 'トリセツの作り直しの申し込みを取り消しました';
-const REMADE = 'トリセツのアカウントを作り直しました';
-const RESTORED = 'トリセツのアカウントを元に戻しました';
-const DEVICE_ADDED = 'トリセツに新しい端末を覚えました';
+const REQUESTED = 'くらし台帳の作り直しの申し込みがありました';
+const CANCELLED = 'くらし台帳の作り直しの申し込みを取り消しました';
+const REMADE = 'くらし台帳のアカウントを作り直しました';
+const RESTORED = 'くらし台帳のアカウントを元に戻しました';
+const DEVICE_ADDED = 'くらし台帳に新しい端末を覚えました';
 
 const setUp = (overrides?: ConstructorParameters<typeof Server>[0]) => ({
   sent: captureMail(),

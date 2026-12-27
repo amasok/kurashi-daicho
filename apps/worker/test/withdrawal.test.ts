@@ -45,8 +45,8 @@ import {
   unlock,
 } from './support/reset.ts';
 
-const WITHDRAWN = 'トリセツの退会を受け付けました';
-const CANCELLED = 'トリセツの退会を取り消しました';
+const WITHDRAWN = 'くらし台帳の退会を受け付けました';
+const CANCELLED = 'くらし台帳の退会を取り消しました';
 
 const setUp = async (overrides?: ConstructorParameters<typeof Server>[0]) => {
   const sent = captureMail();

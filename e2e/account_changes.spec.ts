@@ -54,12 +54,12 @@ test('メールアドレスを変えると、新しいアドレスで同じ製�
   await press(page, '確かめる');
   await expect(heading(page, '最後に、鍵を')).toBeVisible();
   await fits(page);
-  expect(await subjects(before)).not.toContain('トリセツのメールアドレスを変えました');
+  expect(await subjects(before)).not.toContain('くらし台帳のメールアドレスを変えました');
   await openKeys(page, recoveryKey);
   await expect(page.getByText('メールアドレスを変えました')).toBeVisible();
   await expect(page.getByText(after)).toBeVisible();
   await fits(page);
-  await expect.poll(() => subjects(before)).toContain('トリセツのメールアドレスを変えました');
+  await expect.poll(() => subjects(before)).toContain('くらし台帳のメールアドレスを変えました');
   // この端末は、読み直してもそのまま使える
   await page.goto('/');
   await expect(row(page, '架空の炊飯器')).toBeVisible();
@@ -110,7 +110,7 @@ test('退会すると、すべての端末が使えなくなり、コードと�
   await expect(heading(page, ENTRY)).toBeVisible();
   await expect(page.getByText('退会しました。')).toBeVisible();
   expect((await storedOnDevice(page)).devices).toEqual([]);
-  await expect.poll(() => subjects(email)).toContain('トリセツの退会を受け付けました');
+  await expect.poll(() => subjects(email)).toContain('くらし台帳の退会を受け付けました');
   const deletedOn = new Date(Date.now() + 30 * DAY).toLocaleDateString('ja-JP', {
     dateStyle: 'long',
     timeZone: 'Asia/Tokyo',
@@ -129,7 +129,7 @@ test('退会すると、すべての端末が使えなくなり、コードと�
   await unlockWithRecoveryKey(page, recoveryKey);
   await expect(page.getByText('退会を取り消しました')).toBeVisible();
   await expect(row(page, '架空の洗濯機')).toBeVisible();
-  await expect.poll(() => subjects(email)).toContain('トリセツの退会を取り消しました');
+  await expect.poll(() => subjects(email)).toContain('くらし台帳の退会を取り消しました');
 });
 
 test('まだ送っていない変更があれば知らせ、退会すると消える', async ({ page }) => {

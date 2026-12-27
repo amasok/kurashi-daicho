@@ -33,7 +33,7 @@ import {
 import { meteredD1 } from './support/metered.ts';
 import { comeBack, DAY, remake, RESTORE, runDaily, subjects } from './support/reset.ts';
 
-const CONNECTED = 'トリセツにエージェントをつなぎました';
+const CONNECTED = 'くらし台帳にエージェントをつなぎました';
 const MINUTE = 60_000;
 
 async function setUp(overrides: Partial<Record<keyof Env, unknown>> = {}) {
