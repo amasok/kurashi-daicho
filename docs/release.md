@@ -74,8 +74,8 @@ GitHub (上から順に行う):
 
 Cloudflare:
 
-- R2 のバケットを、環境ごとに作る (`torisetsu-dev` と `torisetsu`)。保存の種類は Standard、jurisdiction は付けない。公開 (`r2.dev`、独自ドメイン)、ライフサイクルの規則、通知、Data Catalog、アクセスのログ、S3 用の鍵は、どれも足さない。先に、Budget alert を最小の額で付け、同じアカウントで使っている量が 1 GB より十分小さいことを確かめる ([cost.md](cost.md))
-- D1 のデータベースを、環境ごとに作る (`torisetsu-dev` と `torisetsu`)。ID は GitHub の `D1_DATABASE_ID` にだけ置く
+- R2 のバケットを、環境ごとに作る (`kurashi-daicho-dev` と `kurashi-daicho`)。保存の種類は Standard、jurisdiction は付けない。公開 (`r2.dev`、独自ドメイン)、ライフサイクルの規則、通知、Data Catalog、アクセスのログ、S3 用の鍵は、どれも足さない。先に、Budget alert を最小の額で付け、同じアカウントで使っている量が 1 GB より十分小さいことを確かめる ([cost.md](cost.md))
+- D1 のデータベースを、環境ごとに作る (`kurashi-daicho-dev` と `kurashi-daicho`)。ID は GitHub の `D1_DATABASE_ID` にだけ置く
 - Worker の秘密の値を、環境ごとに置く (下の表)。1 つでも足りないと、デプロイが失敗する
 - API トークンは環境ごとに分ける。はじめの 1 回は Worker を作るので Workers の Admin、作った後はその Worker だけの Editor に絞る。独自ドメインは Worker ごとの権限に対応していないとも書かれているので、絞って出せなければ Workers 全体の Editor にする。どちらにも、`kounoco.net` だけの Workers Routes の書き込みと、マイグレーションを流すための D1 の編集を付ける
   - 開発環境のトークンは、アカウントのもの (Account API token) で、Workers Scripts と D1 の編集だけにした。独自ドメインが付いた後は、Workers Routes の権限がなくても出せる。`cf` (Cloudflare の CLI) で作れて、値は画面に出さず、そのまま `gh secret set` に渡せる
@@ -101,18 +101,6 @@ Cloudflare:
 - 鍵は作り直せないので、Cloudflare のほかにも、運営者だけが読める場所に控えておく
 - 送信数の上限 (コードの `EMAIL_DAILY_LIMIT`・`EMAIL_MONTHLY_LIMIT` と、知らせの `EMAIL_NOTICE_DAILY_LIMIT`・`EMAIL_NOTICE_MONTHLY_LIMIT`) は秘密ではないので、`wrangler.jsonc` に書く。Resend の無料の枠 (1 日 100 通、1 か月 3,000 通。UTC の日付で区切る) は 1 つのチームで分け合うので、2 つの環境の、コードと知らせの合計を枠の半分までにする (`tools/deploy/config.test.ts` で確かめる)。残りの半分は、同じチームのほかのアプリの分
 - パスキーを使える場所 (`PASSKEY_RP_ID`・`PASSKEY_ORIGINS`) も `wrangler.jsonc` に書く。後から変えると、すべてのパスキーが使えなくなる
-
-## 自動のデプロイの前に、開発環境へ手元から出す
-
-`DEPLOY_ENABLED` を `true` にするまでの間だけ、開発環境に限って行ってよい。本番には使わない。
-
-1. CI が通った `main` のコミットを、変更のない状態で取り出す
-2. `npm ci` の後、`APP_VERSION` にコミットの先頭 12 文字、`DEPLOY_ENVIRONMENT` に `development` を渡して `npm run build` を動かす。続けて `DEPLOY_ENVIRONMENT=development node tools/deploy/check-look.ts` で、開発の名前とアイコンになったことを確かめる
-3. `DEPLOY_ENVIRONMENT=development` と `D1_DATABASE_ID` を渡して `node tools/deploy/write-config.ts` を動かす
-4. `release.yml` の「Migrate the database」「Deploy」と同じコマンドを、`--env development` で動かす
-5. `https://kurashi-dev.kounoco.net/api/health` が、出した版を返すことを確かめる
-
-Worker の秘密の値は、先に運営者が置く。出力には ID が出ることがあるので、Issue や PR に貼らない。
 
 ## D1 を前の時点に戻す
 
@@ -140,13 +128,12 @@ Worker の秘密の値は、先に運営者が置く。出力には ID が出る
 - 戻した時点より後の退会は、なかったことになる。退会した人には、もう一度退会してもらう。メールアドレスの変更も戻る
 - 見つかったファイルは、持ち主が分からないまま 30 日残り、自動で消える。その間は使用量に数える
 
-## アドレスを変える
+## 名前とアドレス
 
-2026-12 に、名前を「トリセツ」から「くらし台帳」に、アドレスを `torisetsu` から `kurashi` に変えた。パッケージ・Worker・D1・R2・Cookie・端末の DB の名前と、暗号の文脈の文字列 (`torisetsu/v1/…`) は、`torisetsu` のまま変えない。変えると、今あるデータを読めなくなる。
+2026-12 に、名前を「トリセツ」から「くらし台帳」に、アドレスを `torisetsu` から `kurashi` に、リポジトリ・Worker・D1・R2 の名前を `torisetsu` から `kurashi-daicho` に変えた。開発環境は、新しい名前で空から作り直した。
 
-- パスキーはアドレスに結び付いているので、新しいアドレスで作り直す。はじめは、メールのコードと復旧キーで入る
-- 端末に置いた鍵・控え・まだ送っていない変更は、アドレスごとに別になる。前のアドレスで送り終えてから移る。そのために、開発環境では前のアドレスにもしばらく出す。前のアドレスでは、パスキーのほかは今までどおり使える
-- 移り終えたら、`wrangler.jsonc` の `routes` と `config.test.ts` から前のアドレスを消し、Cloudflare でも独自ドメインを外す
+- パッケージ・Cookie・端末の DB の名前と、暗号の文脈の文字列 (`torisetsu/v1/…`) は、`torisetsu` のまま変えない。変えると、今あるデータを読めなくなる
+- パスキーと、端末に置いた鍵・控え・まだ送っていない変更は、アドレスに結び付いている。アドレスを変えると、パスキーは作り直しになり、送っていない変更は前のアドレスに残る
 - 新しいアドレスは、出す前に Cloudflare で Worker に付けておく。CI のトークンには、独自ドメインを足す権限がない
 
 ## アカウントを無効にする

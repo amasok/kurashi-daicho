@@ -36,7 +36,7 @@ describe('デプロイの設定', () => {
   it.each([
     ['development', undefined],
     ['development', ''],
-    ['development', 'torisetsu-dev'],
+    ['development', 'kurashi-daicho-dev'],
     ['staging', ID],
     [undefined, ID],
   ])('環境が %j で ID が %j なら、設定を作らない', (environment, id) => {
@@ -139,8 +139,8 @@ describe('デプロイの設定', () => {
         [top, ...environments.map(([, value]) => value)].map((value) => value.r2_buckets),
       ).toEqual([
         [{ binding: 'FILES', bucket_name: 'torisetsu-local' }],
-        [{ binding: 'FILES', bucket_name: 'torisetsu-dev' }],
-        [{ binding: 'FILES', bucket_name: 'torisetsu' }],
+        [{ binding: 'FILES', bucket_name: 'kurashi-daicho-dev' }],
+        [{ binding: 'FILES', bucket_name: 'kurashi-daicho' }],
       ]);
     });
 
@@ -248,15 +248,14 @@ describe('デプロイの設定', () => {
 
   // 変えると、作ったパスキーがすべて使えなくなる
   it.each([
-    // 開発環境だけは、まだ送っていない変更を送れるように、前のアドレスにも出す
-    ['development', 'kurashi-dev.kounoco.net', ['torisetsu-dev.kounoco.net']],
-    ['production', 'kurashi.kounoco.net', []],
-  ])('%s のパスキーは %s だけで使え、出す先と同じ', (environment, host, previous) => {
+    ['development', 'kurashi-dev.kounoco.net'],
+    ['production', 'kurashi.kounoco.net'],
+  ])('%s のパスキーは %s だけで使え、出す先と同じ', (environment, host) => {
     const { env = {} } = withDatabaseId(jsonc, environment, ID) as {
       env?: Record<string, { vars: Record<string, string>; routes: { pattern: string }[] }>;
     };
     expect(env[environment]).toMatchObject({
-      routes: [host, ...previous].map((pattern) => ({ pattern })),
+      routes: [{ pattern: host }],
       vars: { PASSKEY_RP_ID: host, PASSKEY_ORIGINS: `https://${host}` },
     });
   });
