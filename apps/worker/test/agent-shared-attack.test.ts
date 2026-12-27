@@ -213,6 +213,17 @@ describe('確かめ直し・抜けた後・なくした後', () => {
 describe('許していない「人」', () => {
   const PERSON = { kind: 'person', name: '架空の花子', deadlines: [] };
 
+  it('足す直前に「人」を止めたら、「人」も知らせも残らない', async () => {
+    const people = await setUpShared();
+    const { owner, vault, agent } = people;
+    await allowVault(owner, true, 'people');
+    beforeWrite(people, () => allowVault(owner, false, 'people'));
+    const input = { vault, name: '架空の次郎', kind: 'person' };
+    expect((await agent.result('add_product', input)).isError).toBe(true);
+    expect(await count('products')).toBe(0);
+    expect(await count("household_events WHERE kind = 'agent-added'")).toBe(0);
+  });
+
   it('どの直し方・消し方でも、ない ID と同じ答え', async () => {
     const { owner, vault, agent } = await setUpShared();
     const id = await addShared(owner, PERSON);
