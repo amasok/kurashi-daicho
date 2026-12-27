@@ -1,10 +1,13 @@
 import { type Bytes, encodeFields, uint32, utf8, versionNumber } from './bytes.ts';
 import { CryptoError } from './error.ts';
 import { FORMAT_VERSION, open, seal } from './seal.ts';
-import { type AccountKey, KEY_LENGTH, type VaultKey } from './secrets.ts';
+import { type AccountKey, type ExchangePrivateKey, KEY_LENGTH, type VaultKey } from './secrets.ts';
 
-/** 包みの種類。`passkey` と `recovery` は AK を、`vault` と `agent` は VK を包む */
-export type WrapKind = 'passkey' | 'recovery' | 'vault' | 'agent';
+/**
+ * 包みの種類。`passkey` と `recovery` は AK を、`vault` と `agent` は VK を包む。
+ * `exchange` は本人の鍵の組の秘密鍵を、`member` は家族の VK を (2 人だけの鍵で) 包む
+ */
+export type WrapKind = 'passkey' | 'recovery' | 'vault' | 'agent' | 'exchange' | 'member';
 
 /** 包む鍵。種類を鍵と一緒に持ち、包みの種類との取り違えを防ぐ */
 export interface WrappingKey<Kind extends WrapKind> {
@@ -17,13 +20,15 @@ type SecretOf<Kind extends WrapKind> = {
   recovery: AccountKey;
   vault: VaultKey;
   agent: VaultKey;
+  exchange: ExchangePrivateKey;
+  member: VaultKey;
 }[Kind];
 
 /** 包みがどれのものか。開くときに 1 つでも違えば失敗する */
 export interface WrapContext {
-  /** アカウントの ID */
+  /** アカウントの ID。`member` では、受け取る人 */
   readonly account: string;
-  /** 対象の ID。種類ごとの決まりは docs/stage-2.md の「鍵」 */
+  /** 対象の ID。種類ごとの決まりは docs/stage-2.md と docs/stage-5.md の「鍵」 */
   readonly target: string;
   /** 版。1 から始める */
   readonly version: number;

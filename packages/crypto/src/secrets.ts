@@ -23,6 +23,10 @@ export type AuthKey = Secret<'auth-key'>;
 export type FileKey = Secret<'file-key'>;
 /** エージェントに渡すトークンの、乱数の部分 */
 export type AgentToken = Secret<'agent-token'>;
+/** 本人の鍵の組の、秘密鍵の値。包むときと開くときだけに使う */
+export type ExchangePrivateKey = Secret<'exchange-private-key'>;
+/** 招待の秘密。リンクの `#` の後ろに入れる */
+export type InviteSecret = Secret<'invite-secret'>;
 
 export function generateAccountKey(): AccountKey {
   return randomBytes(KEY_LENGTH) as AccountKey;
@@ -38,6 +42,10 @@ export function generateFileKey(): FileKey {
 
 export function generateAgentToken(): AgentToken {
   return randomBytes(KEY_LENGTH) as AgentToken;
+}
+
+export function generateInviteSecret(): InviteSecret {
+  return randomBytes(KEY_LENGTH) as InviteSecret;
 }
 
 /** WebAuthn の `prf.results.first` を受け取る */

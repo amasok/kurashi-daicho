@@ -15,6 +15,11 @@ export const linksOf = ({ links = [] }: Pick<Product, 'links'>): ProductLink[] =
 export const oneLine = (text: string): string =>
   text.replace(/[\s\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu, ' ');
 
+/** 目に見える文字があるか。見えない文字だけにすると、空にしたのと同じになる */
+export const isVisible = (text: string): boolean =>
+  text.isWellFormed() &&
+  /[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Co}\s\u2800\u{1D159}]/u.test(text);
+
 /** @returns 決まりに合わなければ undefined */
 export function checkLink({ type, name, url }: LinkInput): LinkInput | undefined {
   const plain = name.trim();

@@ -7,8 +7,8 @@ const EMAILS = Array.from({ length: 190 }, (_, index) => `e2e-${String(index + 1
 
 export default defineConfig({
   testDir: 'e2e',
-  // 部屋の試しは playwright.room.config.ts で流す
-  testIgnore: 'room/**',
+  // 部屋と暗号の試しは playwright.room.config.ts で流す
+  testIgnore: ['room/**', 'crypto/**'],
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {

@@ -1,0 +1,94 @@
+import type { Bytes } from './bytes.ts';
+import {
+  type Contact,
+  decodeContent,
+  encodeContact,
+  encodeContent,
+  requireDistinct,
+  toContact,
+  toCount,
+  toList,
+} from './content.ts';
+import { CryptoError } from './error.ts';
+import { recordAdditionalData } from './record.ts';
+import { open, seal } from './seal.ts';
+
+/** 引き継ぎの伝言を暗号化する、2 人だけの鍵。家族の VK を包む鍵とは別のもの */
+export interface HandoverKey {
+  readonly kind: 'handover';
+  readonly key: CryptoKey;
+}
+
+/** どの伝言か。開くときに 1 つでも違えば失敗する */
+export interface HandoverContext {
+  /** 家族の保管庫の ID */
+  readonly vault: string;
+  /** 伝言を受け取る人のアカウントの ID */
+  readonly recipient: string;
+  /** 新しい代。はじめの管理者が 1 なので、2 から始まる */
+  readonly term: number;
+  /** 引き継いだときの、保管庫の鍵の版 */
+  readonly keyVersion: number;
+}
+
+export interface Handover {
+  /** 新しい管理者 */
+  readonly manager: Contact;
+  /** いまのメンバー全員。新しい管理者への伝言にだけ入る */
+  readonly members?: readonly Contact[];
+}
+
+const FIRST_HANDOVER_TERM = 2;
+
+/** @param members いまのメンバー全員。受け取るのが新しい管理者のときだけ、伝言に入る */
+export async function sealHandover(
+  handoverKey: HandoverKey,
+  context: HandoverContext,
+  manager: Contact,
+  members: readonly Contact[],
+): Promise<Bytes> {
+  requireMembers(manager, members);
+  const content = encodeContent({
+    manager: encodeContact(manager),
+    term: toCount(context.term),
+    keyVersion: toCount(context.keyVersion),
+    ...(context.recipient === manager.account ? { members: members.map(encodeContact) } : {}),
+  });
+  return seal(handoverKey.key, additionalData(context), content);
+}
+
+export async function openHandover(
+  handoverKey: HandoverKey,
+  context: HandoverContext,
+  sealed: Bytes,
+): Promise<Handover> {
+  const content = decodeContent(await open(handoverKey.key, additionalData(context), sealed));
+  if (content.term !== context.term || content.keyVersion !== context.keyVersion) {
+    throw new CryptoError('invalid-input');
+  }
+  const manager = toContact(content.manager);
+  if (context.recipient !== manager.account) return { manager };
+  const members = toList(content.members, toContact);
+  requireMembers(manager, members);
+  return { manager, members };
+}
+
+/** 新しい管理者も、同じ公開鍵でメンバーの中にいる */
+function requireMembers(manager: Contact, members: readonly Contact[]): void {
+  requireDistinct(members);
+  const listed = members.find(({ account }) => account === manager.account);
+  if (!listed || encodeContact(listed).publicKey !== encodeContact(manager).publicKey) {
+    throw new CryptoError('invalid-input');
+  }
+}
+
+function additionalData({ vault, recipient, term, keyVersion }: HandoverContext): Bytes {
+  if (term < FIRST_HANDOVER_TERM) throw new CryptoError('invalid-input');
+  return recordAdditionalData({
+    vault,
+    keyVersion,
+    type: 'household-handover',
+    id: recipient,
+    version: term,
+  });
+}

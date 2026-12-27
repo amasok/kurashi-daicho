@@ -1,0 +1,149 @@
+import type { Bytes } from './bytes.ts';
+import {
+  type Contact,
+  decodeContent,
+  encodeContact,
+  encodeContent,
+  requireDistinct,
+  toContact,
+  toCount,
+  toFields,
+  toList,
+} from './content.ts';
+import { CryptoError } from './error.ts';
+import { recordAdditionalData } from './record.ts';
+import { open, seal } from './seal.ts';
+import { type InviteSecret, KEY_LENGTH } from './secrets.ts';
+
+/** 控えの鍵。AK から導くので、本人しか読めず、書けない */
+export interface NotesKey {
+  readonly kind: 'notes';
+  readonly key: CryptoKey;
+}
+
+/** 控えの置き場所。開くときに 1 つでも違えば失敗する */
+export interface NotesContext {
+  /** 家族の保管庫の ID */
+  readonly vault: string;
+  /** 控えの持ち主のアカウントの ID */
+  readonly account: string;
+  /** 控えの版。1 から始め、書き直すたびに進める */
+  readonly version: number;
+}
+
+export interface NotedManager extends Contact {
+  /** 代 */
+  readonly term: number;
+  /** 次の人に引き継いだときの、保管庫の鍵の版。最後の 1 人 (いまの管理者) にはない */
+  readonly lastKeyVersion?: number;
+}
+
+/** 確かめた相手の公開鍵 */
+export interface HouseholdNotes {
+  /** 管理者を代の順に。自分が管理者なら、最後が自分 */
+  readonly managers: readonly NotedManager[];
+  /** 管理者だけが持つ、鍵を渡す相手 */
+  readonly members?: readonly Contact[];
+}
+
+/** AK の版。いまは替える操作がないので、常に 1 */
+const ACCOUNT_KEY_VERSION = 1;
+/** 招待の秘密は書き直さない */
+const INVITE_SECRET_VERSION = 1;
+
+export async function sealNotes(
+  notesKey: NotesKey,
+  context: NotesContext,
+  { managers, members }: HouseholdNotes,
+): Promise<Bytes> {
+  requireSuccession(managers);
+  requireDistinct(members ?? []);
+  const content = encodeContent({
+    managers: managers.map((manager) => ({
+      ...encodeContact(manager),
+      term: toCount(manager.term),
+      ...(manager.lastKeyVersion === undefined
+        ? {}
+        : { lastKeyVersion: toCount(manager.lastKeyVersion) }),
+    })),
+    ...(members ? { members: members.map(encodeContact) } : {}),
+  });
+  return seal(notesKey.key, notesAdditionalData(context), content);
+}
+
+export async function openNotes(
+  notesKey: NotesKey,
+  context: NotesContext,
+  sealed: Bytes,
+): Promise<HouseholdNotes> {
+  const content = decodeContent(await open(notesKey.key, notesAdditionalData(context), sealed));
+  const managers = toList(content.managers, toNotedManager);
+  requireSuccession(managers);
+  if (content.members === undefined) return { managers };
+  const members = toList(content.members, toContact);
+  requireDistinct(members);
+  return { managers, members };
+}
+
+/** 招待の秘密を、管理者のほかの端末でも使えるように、控えの鍵で暗号化する */
+export async function sealInviteSecret(
+  notesKey: NotesKey,
+  context: { readonly vault: string; readonly invite: string },
+  secret: InviteSecret,
+): Promise<Bytes> {
+  if (secret.length !== KEY_LENGTH) throw new CryptoError('invalid-input');
+  return seal(notesKey.key, inviteSecretAdditionalData(context), secret);
+}
+
+/** 使い終わったら 0 で埋める */
+export async function openInviteSecret(
+  notesKey: NotesKey,
+  context: { readonly vault: string; readonly invite: string },
+  sealed: Bytes,
+): Promise<InviteSecret> {
+  const secret = await open(notesKey.key, inviteSecretAdditionalData(context), sealed, KEY_LENGTH);
+  return secret as InviteSecret;
+}
+
+function toNotedManager(value: unknown): NotedManager {
+  const { term, lastKeyVersion } = toFields(value);
+  return {
+    ...toContact(value),
+    term: toCount(term),
+    ...(lastKeyVersion === undefined ? {} : { lastKeyVersion: toCount(lastKeyVersion) }),
+  };
+}
+
+/** どの版の鍵がどの管理者からのものかが、1 つに決まる並びだけを通す */
+function requireSuccession(managers: readonly NotedManager[]): void {
+  const isOrdered = managers.every(({ term, lastKeyVersion }, index) => {
+    const next = managers[index + 1];
+    if (!next) return lastKeyVersion === undefined;
+    return (
+      lastKeyVersion !== undefined &&
+      term < next.term &&
+      lastKeyVersion <= (next.lastKeyVersion ?? Infinity)
+    );
+  });
+  if (managers.length === 0 || !isOrdered) throw new CryptoError('invalid-input');
+}
+
+function notesAdditionalData({ vault, account, version }: NotesContext): Bytes {
+  return recordAdditionalData({
+    vault,
+    keyVersion: ACCOUNT_KEY_VERSION,
+    type: 'household-notes',
+    id: account,
+    version,
+  });
+}
+
+function inviteSecretAdditionalData({ vault, invite }: { vault: string; invite: string }): Bytes {
+  return recordAdditionalData({
+    vault,
+    keyVersion: ACCOUNT_KEY_VERSION,
+    type: 'household-invite-secret',
+    id: invite,
+    version: INVITE_SECRET_VERSION,
+  });
+}
