@@ -218,7 +218,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
   await env.DB.batch(
     Array.from({ length: 20 }, (_, index) => [crypto.randomUUID(), index] as const).flatMap(
       ([id, index]) => [
-        env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0)").bind(id),
+        env.DB.prepare("INSERT INTO vaults VALUES (?, 'household', 1, 0, NULL, 0)").bind(id),
         env.DB.prepare(
           "INSERT INTO vault_key_wraps SELECT 'shared', wraps.holder_id, ?, 1, wraps.wrap, 0 FROM vault_key_wraps AS wraps WHERE wraps.holder_kind = 'account' AND wraps.holder_id = ?",
         ).bind(id, owner.id),
@@ -229,7 +229,7 @@ it('8 人の保管庫 20 個に入っている人が開いても、1 つの要�
         env.DB.prepare(
           `INSERT INTO household_members
            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 7)
-           SELECT ?1, CASE i WHEN 0 THEN ?2 ELSE printf('00000000-0000-4000-8000-%012d', i) END, ?3, 1, 1, ?3, 1, 1, i, NULL, 'edit', NULL FROM n`,
+           SELECT ?1, CASE i WHEN 0 THEN ?2 ELSE printf('00000000-0000-4000-8000-%012d', i) END, ?3, 1, 1, ?3, 1, 1, i, NULL, 'edit', NULL, 0 FROM n`,
         ).bind(id, owner.id, NAME),
       ],
     ),

@@ -42,6 +42,8 @@
     // エージェントが製品を 1 日に足すか直せる回数と、消せる回数。1 人の分 (docs/stage-4.md)
     "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "10000",
     "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "10000",
+    // アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数
+    "AGENT_SHARED_WRITE_DAILY_LIMIT": "10000",
     // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
     "MANUAL_FETCH_DAILY_LIMIT": "10000",
     // 共有の保管庫を作る・招く・参加する機能。切っても、入っている保管庫を見ることはできる
@@ -129,6 +131,8 @@
         // エージェントが製品を 1 日に足すか直せる回数と、消せる回数。1 人の分 (docs/stage-4.md)
         "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "100",
         "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "20",
+        // アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数
+        "AGENT_SHARED_WRITE_DAILY_LIMIT": "50",
         // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
         "MANUAL_FETCH_DAILY_LIMIT": "30",
         // 共有の保管庫を作る・招く・参加する機能。切っても、入っている保管庫を見ることはできる
@@ -219,6 +223,8 @@
         // エージェントが製品を 1 日に足すか直せる回数と、消せる回数。1 人の分 (docs/stage-4.md)
         "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "200",
         "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "20",
+        // アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数
+        "AGENT_SHARED_WRITE_DAILY_LIMIT": "300",
         // エージェントが渡した URL の説明書を、1 日に取りに行く回数。アプリ全体の分 (docs/cost.md)
         "MANUAL_FETCH_DAILY_LIMIT": "200",
         // 共有の保管庫を作る・招く・参加する機能。切っても、入っている保管庫を見ることはできる

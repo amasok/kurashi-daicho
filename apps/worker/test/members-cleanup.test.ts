@@ -1,12 +1,13 @@
 // 数え直しと片付けと、D1 を戻したとき。docs/stage-5.md の「試すこと」の「数え直し」「片付け」「D1 を戻す」
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { newToken, TOKENS } from './support/agent.ts';
 import { count, expectError } from './support/client.ts';
 import { withdraw } from './support/email-change.ts';
 import { expectCovered, Files, stored } from './support/files.ts';
 import { agree, cancel, handOver, noteOwner } from './support/handover.ts';
 import { admit, type Person, setUp } from './support/household.ts';
-import { expectExactUsage, Library } from './support/library.ts';
+import { expectExactUsage, Library, recordOf } from './support/library.ts';
 import { DAY, runDaily } from './support/reset.ts';
 
 const libraryOf = (person: Person, vault = person.vault) => new Library(person.browser, vault);
@@ -135,7 +136,7 @@ describe('アカウントが消えたとき', () => {
   });
 });
 
-it('抜ける・外す・消す・片付けを混ぜても、使用量が、その人の行の合計と同じ', async () => {
+it('抜ける・外す・移す・消す・片付けを混ぜても、使用量が、その人の行の合計と同じ', async () => {
   const { server, owner, guest, others } = await setUp(5);
   const people = [guest, ...others];
   const [other] = others as [Person];
@@ -188,6 +189,21 @@ it('抜ける・外す・消す・片付けを混ぜても、使用量が、そ�
   });
   expect((await vaultOf(owner, first).purge(product.id, product.version + 1)).status).toBe(204);
   await both();
+  // 消えていく人が入れたものを、もう 1 つの保管庫へ移す
+  for (const { id, version, record } of (await vaultOf(owner, first).page()).products) {
+    if (record === null) continue;
+    const move = vaultOf(owner, first).newMove(vaultOf(owner, second), version, {
+      to: { keyVersion: await versionOf(second) },
+      event: {
+        id: crypto.randomUUID(),
+        keyVersion: await versionOf(first),
+        content: recordOf(60),
+      },
+    });
+    expect((await vaultOf(owner, first).move(id, move)).status).toBe(204);
+    await both();
+    break;
+  }
   await vanish(server, guest);
   await both();
   await add(owner, second);
@@ -272,6 +288,8 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
   const [ask = '', steps = ''] = [...section.matchAll(/```sql\n([^]*?)```/g)].map(
     ([, text = '']) => text,
   );
+  /** 「D1 を前の時点に戻す」の、必ず流す SQL */
+  const [, always = ''] = /```sql\n([^]*?)```/.exec(env.RELEASE_DOC) ?? [];
   const note = async () => Object.values((await env.DB.prepare(ask).first()) ?? {})[0] as string;
   const run = (ended: string, generation: number) =>
     env.DB.batch(
@@ -367,6 +385,33 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     // もう一度譲ると、代は、戻す前に使ったどの番号とも重ならない
     await handOver(owner, guest, everyone);
     expect(await other.shared()).toMatchObject({ managerId: guest.id, term: 2001 });
+  });
+
+  it('共有の保管庫がなくても、止めたエージェントと、切った設定が生き返らない', async () => {
+    const { owner } = await setUp(2);
+    const { body } = await newToken(owner.account);
+    expect((await owner.browser.post(TOKENS, body)).status).toBe(204);
+    await env.DB.batch(
+      always
+        .split(/;\n/)
+        .filter((query) => query.trim() !== '')
+        .map((query) => env.DB.prepare(query)),
+    );
+    expect(await count('agent_tokens', 'stopped_at IS NULL')).toBe(0);
+    expect(await count('agent_tokens', 'stopped_at IS NOT NULL')).toBe(1);
+    expect(await count('vaults', 'agent_access IS NOT 0 OR agent_people <> 0')).toBe(0);
+  });
+
+  it('戻した時点で許していた人のエージェントは、すべて切った状態から始まる', async () => {
+    const { server, owner, guest } = await setUp(2);
+    await owner.create();
+    await join(server, owner, guest);
+    await env.DB.prepare('UPDATE household_members SET agent_allowed = 1').run();
+    const restore = await snapshot();
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    expect(await count('household_members', 'agent_allowed <> 0')).toBe(0);
   });
 
   it('手順の間は、戻った人に何も渡さない', async () => {

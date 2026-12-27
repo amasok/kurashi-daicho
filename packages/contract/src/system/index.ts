@@ -40,6 +40,8 @@ export const errorResponseSchema = z.strictObject({
     'generation_changed',
     // 記録を暗号化した鍵が、保管庫のいまの鍵ではない
     'vault_key_changed',
+    // 記録を移す先の保管庫がないか、書けない
+    'destination_unavailable',
     // 保管庫の製品の数が上限に達した
     'product_limit_reached',
     // 記録の合計が、1 人か全体の上限に達した。消すときに、記録を 1 KiB より大きくしたときも返す
@@ -58,9 +60,9 @@ export const errorResponseSchema = z.strictObject({
     'agent_token_limit_reached',
     // 共有の保管庫では「見るだけ」の人。`forbidden` (書けないアカウント) とは分ける
     'view_only',
-    // ほかの人が入れたもの。すぐに完全に消せるのは、入れた本人とオーナーだけ
+    // ほかの人が入れたもの。すぐに完全に消すことと、外へ移すことは、入れた本人とオーナーだけができる
     'not_creator',
-    // 記録に、ほかの人が入れたファイルが付いている。完全に消せるのはオーナーだけ
+    // 記録に、ほかの人が入れたファイルが付いている。完全に消すことと移すことは、オーナーだけができる
     'others_files',
     // もうその保管庫に入っている。1 人 1 つだった `/api/household` では、ほかに入っているときも返す
     'already_in_household',

@@ -138,6 +138,7 @@ export function inviteStore(
             expiresAt: sql<number>`invite.expires_at`,
             requestedBy: sql<string | null>`invite.requested_by`,
             members: headsIn(vaultId),
+            agentAccess: sql<boolean>`${access.agentSettingOf('access', vaultId)}`.mapWith(Boolean),
             notesVersion: versionBefore('notes_version', vaultId, sql`${accountId}`),
           })
           .from(sql`household_invites AS invite`)
@@ -245,7 +246,7 @@ export function inviteStore(
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT asked.vault_id, asked.requested_by, ${memberName.content}, ${keyVersion}, ${memberName.version}, asked.notes, asked.notes_version, (SELECT host.term FROM households AS host WHERE host.vault_id = asked.vault_id), ${now}, NULL, asked.role, NULL ${invited}`,
+            sql`SELECT asked.vault_id, asked.requested_by, ${memberName.content}, ${keyVersion}, ${memberName.version}, asked.notes, asked.notes_version, (SELECT host.term FROM households AS host WHERE host.vault_id = asked.vault_id), ${now}, NULL, asked.role, NULL, 0 ${invited}`,
           )
           .onConflictDoUpdate({ target, set }),
         db

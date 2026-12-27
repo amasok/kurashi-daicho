@@ -1,3 +1,4 @@
+import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import {
   canInHousehold,
   canWithProduct,
@@ -88,6 +89,8 @@ export interface HouseholdAccess {
   readonly productsIn: (vaultId: SQL) => SQL<number>;
   /** 前の版の鍵の並びの JSON */
   readonly previousKeysOf: (vaultId: SQL) => SQL<string>;
+  /** 保管庫の、エージェントの設定 (0 か 1) */
+  readonly agentSettingOf: (setting: AgentVaultSetting, vaultId: SQL) => SQL<number>;
   /** アカウントを切り離した理由。切り離していなければ NULL */
   readonly detachedByOf: (accountId: SQL) => SQL<'reset' | 'restore' | 'withdrawal' | null>;
 }
@@ -180,20 +183,39 @@ export function permitted(
 export const editorOf = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`coalesce(${permitted(accountId, vaultId, 'change')}, 0)`;
 
-/**
- * ほかのコンテキストの文に入れる、その共有の保管庫のものを、すぐに完全に消せる人かの条件。app/ が渡す。
- * 確かめ直しを待つ間は、オーナーのほかの人には許さない
- * @param isOwn その人が入れたものか
- */
-export const eraserOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL => {
+/** 入れた人によって変わる操作ができるか。確かめ直しを待つ間は、オーナーのほかの人には許さない */
+const permittedWith = (
+  action: OwnedAction,
+  accountId: string | SQL,
+  vaultId: SQL,
+  isOwn: SQL,
+  ownerless = sql``,
+): SQL => {
   const can = (role: HouseholdRole) =>
-    canWithProduct(role, 'erase', false)
+    canWithProduct(role, action, false)
       ? sql`1`
-      : canWithProduct(role, 'erase', true)
+      : canWithProduct(role, action, true)
         ? sql`(${isOwn})`
         : sql`0`;
-  return sql`coalesce((SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN mine.check_due = 1 THEN 0 WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL), 0)`;
+  return sql`coalesce((SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN mine.check_due = 1 THEN 0${ownerless} WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL), 0)`;
 };
+
+/**
+ * ほかのコンテキストの文に入れる、その共有の保管庫のものを、すぐに完全に消せる人かの条件。app/ が渡す
+ * @param isOwn その人が入れたものか
+ */
+export const eraserOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL =>
+  permittedWith('erase', accountId, vaultId, isOwn);
+
+/** 同じく、外へ移せる人かの条件。オーナーがいなければ、編集できる人なら、だれが入れたものでも移せる */
+export const moverOf = (accountId: string | SQL, vaultId: SQL, isOwn: SQL): SQL =>
+  permittedWith(
+    'move',
+    accountId,
+    vaultId,
+    isOwn,
+    sql` WHEN mine.manager_id IS NULL AND me.role = 'edit' THEN 1`,
+  );
 
 type Check<Name extends string> = readonly (readonly [Name, SQL])[];
 
@@ -232,7 +254,8 @@ export function proof(access: HouseholdAccess, proven: Proven): Check<Refusal> {
 
 /**
  * 操作の重さ (docs/stage-5.md の「費用」)。1 につき 10 行まで。
- * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。`change` は、権限か名前を変えること。
+ * 認めることと名前で招くことには、その人が抜けるか外れるときに書く分も入れてある。
+ * `change` は、権限・名前・エージェントの設定を変えること
  * `handOver` は譲る頼みを出すことで、引き受けて替え、伝言を消すまでの分も入れてある
  */
 export const WEIGHTS = {
@@ -263,7 +286,7 @@ export function countOperation(d1: D1Database, weight: number, now: number, outc
     decide: db.select({ outcome: sql<string | null>`${outcome}` }).from(ONE_ROW),
     count: db
       .insert(householdCounts)
-      .select(sql`SELECT ${day}, ${weight}, ${operationId} WHERE ${outcome} IS NULL`)
+      .select(sql`SELECT ${day}, ${weight}, ${operationId}, 0 WHERE ${outcome} IS NULL`)
       .onConflictDoUpdate({
         target: householdCounts.day,
         set: {
@@ -341,5 +364,7 @@ export const REJOINED = {
     endedAt: null,
     endedBy: null,
     role: sql`excluded.role`,
+    // 前にいたときに許していても、オーナーが決め直すまで「不可」に戻す
+    agentAllowed: sql`excluded.agent_allowed`,
   },
 };

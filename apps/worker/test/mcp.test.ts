@@ -719,7 +719,7 @@ describe('回数', () => {
       .run();
     const before = read();
     expect((await agent.read('find_products')).unreadable).toBe(100);
-    expect(read() - before).toBeLessThan(750);
+    expect(read() - before).toBeLessThan(775);
   });
 });
 

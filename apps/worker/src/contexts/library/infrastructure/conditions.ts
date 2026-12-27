@@ -20,6 +20,11 @@ export interface AccessConditions {
    * @param isOwn 本人が入れたものか
    */
   readonly vaultErasable: (accountId: string, vaultId: string | SQL, isOwn: SQL) => SQL;
+  /**
+   * 記録を、保管庫の外へ移せる。`vaultErasable` と違い、オーナーのいない保管庫では、編集できる人なら移せる
+   * @param isOwn 本人が入れたものか
+   */
+  readonly vaultMovable: (accountId: string, vaultId: string | SQL, isOwn: SQL) => SQL;
   /** ほかの人と使う保管庫か */
   readonly vaultShared: (vaultId: string) => SQL;
 }
@@ -30,6 +35,9 @@ export const ONE_ROW = sql`(SELECT 1)`;
 /** 保管庫の中で、最後に付けた変更の番号。「消したもの」の分も入る */
 export const latestChange = (vaultId: string | SQL) =>
   sql<number>`(SELECT coalesce(max(latest.change), 0) FROM products AS latest WHERE latest.vault_id = ${vaultId})`;
+
+/** 次に付ける変更の番号 */
+export const nextChange = (vaultId: string): SQL => sql`${latestChange(vaultId)} + 1`;
 
 /** 保管庫の記録の数。「消したもの」も入る */
 export const productsIn = (vaultId: string | SQL) =>

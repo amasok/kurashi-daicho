@@ -57,6 +57,9 @@ export function HouseholdScreens({
   contents,
   unsentOf,
   toUnsent,
+  usesAgents,
+  agentNoteOf,
+  personalAgents,
 }: {
   households: Households;
   state: HouseholdState;
@@ -75,6 +78,12 @@ export function HouseholdScreens({
   /** その保管庫の、まだ送っていない変更の数 */
   unsentOf: (vaultId: string) => number;
   toUnsent: ReactNode;
+  /** エージェントの機能が入っているか。切でも、許してある保管庫では止められる */
+  usesAgents: boolean;
+  /** その保管庫を使うエージェントの、つなぎ方 */
+  agentNoteOf: (vaultId: string) => ReactNode;
+  /** 自分だけの保管庫の、エージェントの設定 */
+  personalAgents: ReactNode;
 }) {
   const { list, sending, invite, review, received, done } = state;
   // できたら、その保管庫の画面へ。申し込んだだけの保管庫は、まだ見えないので、その場で伝える
@@ -137,7 +146,12 @@ export function HouseholdScreens({
   }
   const id = reached ?? (route && 'id' in route ? route.id : null);
   if (id !== null && id === personalId) {
-    return <PersonalScreen onBack={common.onBack}>{contents(id)}</PersonalScreen>;
+    return (
+      <PersonalScreen onBack={common.onBack}>
+        {personalAgents}
+        {contents(id)}
+      </PersonalScreen>
+    );
   }
   const household = known?.households.find((joined) => joined.id === id);
   if (!household) {
@@ -207,6 +221,7 @@ export function HouseholdScreens({
           {...inside}
           key={member.accountId}
           member={member}
+          showsAgents={usesAgents || household.agentAccess}
           onHandOver={() => {
             households.dismiss();
             goTo(handoverPath(household.id, member.accountId));
@@ -228,6 +243,8 @@ export function HouseholdScreens({
       canInvite={canInvite}
       unsent={unsentOf(household.id)}
       toUnsent={toUnsent}
+      showsAgents={usesAgents || household.agentAccess}
+      agentNote={agentNoteOf(household.id)}
       onOpen={(to) => {
         households.dismiss();
         households.prepare({ choices: {} });

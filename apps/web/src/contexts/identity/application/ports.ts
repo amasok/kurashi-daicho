@@ -1,5 +1,5 @@
 import type { AccountKey, AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
-import type { AgentPermissions } from '@torisetsu/domain/agent';
+import type { AgentPermissions, AgentVaultSetting } from '@torisetsu/domain/agent';
 import type { MemberRole } from '@torisetsu/domain/household';
 import type { DetachReason, EmailAddress, ResetPhase } from '@torisetsu/domain/identity';
 import type { HouseholdKeys, OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
@@ -389,6 +389,8 @@ export type TabMessage = 'signed-in' | 'signed-out';
 /** つなぐエージェントの、名前と許可 */
 export interface NewAgent extends AgentPermissions {
   readonly name: string;
+  /** 一緒に使う、共有の保管庫の ID */
+  readonly shared: readonly string[];
 }
 
 /** 鍵を開いてからする、共有の保管庫の操作。招待の秘密は入れない */
@@ -420,6 +422,12 @@ export type HouseholdChange =
     }
   /** 「編集できる」に上げる。下げるのは、鍵を開かずにできる */
   | { readonly kind: 'raise'; readonly household: string; readonly member: string }
+  /** 保管庫か、1 人の、エージェントを許す。止めるのは、鍵を開かずにできる */
+  | {
+      readonly kind: 'allow-agents';
+      readonly household: string;
+      readonly target: { readonly setting: AgentVaultSetting } | { readonly member: string };
+    }
   | { readonly kind: 'disband'; readonly household: string }
   /** オーナーを譲り受ける頼みを、引き受ける。`request` は、画面で見た頼みの ID */
   | { readonly kind: 'take-over'; readonly household: string; readonly request: string }
@@ -459,6 +467,12 @@ export interface IdentityPorts {
     accountId: string,
     accountKey: AccountKey,
     agent: NewAgent,
+  ) => Promise<void>;
+  /** 開いてもらった AK で、自分だけの保管庫の、エージェントの設定を許す。失敗は、保管庫の画面が伝える */
+  readonly allowAgents: (
+    accountId: string,
+    accountKey: AccountKey,
+    setting: AgentVaultSetting,
   ) => Promise<void>;
   /**
    * 開いてもらった AK を使う、共有の保管庫のこと。どちらも、サーバーのセッションが開いているときに呼ぶ。

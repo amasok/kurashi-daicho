@@ -23,6 +23,7 @@ import {
   byteLength,
   dayOf,
   firstUnmet,
+  nextChange,
   latestChange,
   ONE_ROW,
   pageAfter,
@@ -31,6 +32,7 @@ import {
 import {
   files,
   productCounts,
+  productMoves,
   products,
   productWriteCounts,
   productWrites,
@@ -47,7 +49,7 @@ export interface WriteAccess<Writer, Reason extends string = never> {
   /** ほかに、書く文で確かめること */
   readonly checks?: (writer: Writer, now: number) => readonly (readonly [Reason, SQL])[];
   /** 書いたときだけ、一緒に数える文 */
-  readonly count?: (writer: Writer, now: number, when: SQL) => BatchItem<'sqlite'>;
+  readonly count?: (writer: Writer, now: number, when: SQL) => readonly BatchItem<'sqlite'>[];
 }
 
 /** @param writesPerDay アプリ全体で、1 日に製品を書ける回数 (docs/cost.md) */
@@ -71,7 +73,7 @@ export function productStore(
   return {
     put,
 
-    async list(session, vaultId, after, now) {
+    async list(session, vaultId, after, withMoves, now) {
       const readable = and(
         access.sessionOpen(session, now),
         access.vaultOpenable(session.accountId, vaultId),
@@ -95,16 +97,25 @@ export function productStore(
             deletedAt: products.deletedAt,
             record: products.record,
             createdBy: products.createdBy,
+            toVaultId: productMoves.toVaultId,
+            toProductId: productMoves.toProductId,
           })
           .from(page.source)
           .innerJoin(products, page.joined)
+          .leftJoin(
+            productMoves,
+            sql`${products.record} IS NULL AND ${productMoves.vaultId} = ${products.vaultId} AND ${productMoves.productId} = ${products.id}`,
+          )
           .where(and(page.fits, readable))
           .orderBy(products.change),
       ]);
       if (vault?.readable !== 1) return undefined;
-      const found = rows.map(({ createdBy, ...row }) => ({
+      const found = rows.map(({ createdBy, toVaultId, toProductId, ...row }) => ({
         ...row,
         ...(vault.shared === 1 && { createdBy }),
+        ...((vault.shared === 1 || withMoves) &&
+          toVaultId !== null &&
+          toProductId !== null && { movedTo: { vaultId: toVaultId, productId: toProductId } }),
       }));
       return { products: found, more: (rows.at(-1)?.change ?? after) < vault.latest };
     },
@@ -247,7 +258,7 @@ export function productWriter<
     // 付けたり外したりを繰り返して、D1 の書き込みの枠を使い切らせない。付け直しと外しは、
     // 4 個ごとに 1 回と数える
     const flipped = sql`(SELECT count(*) FROM files WHERE ${own} AND ${files.state} = CASE WHEN ${named} THEN 'detached' ELSE 'attached' END)`;
-    const counted = access.count?.(writer, now, recorded);
+    const counted = access.count?.(writer, now, recorded) ?? [];
     const [[decided], blockedFiles] = await db.batch([
       db.select({ outcome }).from(ONE_ROW),
       db.select({ id: sql<string>`id`, missing: sql<number>`missing` }).from(blocked),
@@ -265,7 +276,7 @@ export function productWriter<
         .set({ recordBytes: sql`${storageUsage.recordBytes} + ${growth}` })
         .where(sql`${storageUsage.scope} IN (${ALL}, ${owner}) AND ${recorded}`),
       countWrite(db, now, recorded, sql`1 + (${flipped} + 3) / 4`),
-      ...(counted ? [counted] : []),
+      ...counted,
       db
         .update(files)
         .set({ state: 'attached', productId, deleteAt: null })
@@ -313,7 +324,7 @@ export function productWriter<
 const isFileRefusal = (result: string): result is FileRefusal['refusal'] =>
   result === 'files-missing' || result === 'files-incomplete';
 
-const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`1`) =>
+export const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`1`) =>
   db
     .insert(productWriteCounts)
     .select(sql`SELECT ${dayOf(now)}, ${writes} WHERE ${when}`)
@@ -323,15 +334,11 @@ const countWrite = (db: DrizzleD1Database, now: number, when: SQL, writes = sql`
     });
 
 /** いまの製品の行から値を選ぶ問い合わせ */
-function currentProduct({ vaultId, productId }: ProductKey) {
+export function currentProduct({ vaultId, productId }: ProductKey) {
   return (value: SQL) =>
     sql`SELECT ${value} FROM products WHERE vault_id = ${vaultId} AND id = ${productId}`;
 }
 
-function nextChange(vaultId: string): SQL {
-  return sql`${latestChange(vaultId)} + 1`;
-}
-
-function writtenToday(now: number): SQL {
+export function writtenToday(now: number): SQL {
   return sql`coalesce((SELECT writes FROM product_write_counts WHERE day = ${dayOf(now)}), 0)`;
 }

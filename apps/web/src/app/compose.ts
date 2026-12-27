@@ -7,7 +7,7 @@ import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
-import { createHouseholds, type Households } from '../contexts/household/index.ts';
+import { createHouseholds, type Households, movedOutEvent } from '../contexts/household/index.ts';
 import {
   householdApi,
   householdError,
@@ -67,6 +67,8 @@ export function startApp(): {
     unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
     discardUnsent: (accountId, revisions) => store.discard(accountId, revisions),
     connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
+    allowAgents: (accountId, accountKey, setting) =>
+      agents.allowVault(accountId, accountKey, setting),
     household: {
       open: (accountId, accountKey, personal) =>
         households.openAlong(accountId, accountKey, personal),
@@ -77,6 +79,8 @@ export function startApp(): {
   const agents = createAgents({
     api: agentApi(httpClient(agentError), { encode: toBase64Url, decode: fromBase64Url }),
     vaultKeyWraps,
+    sharedVaultKeys: (accountId, accountKey, ids) =>
+      households.lendKeys(accountId, accountKey, ids),
     asOpened: identity.keys.ask,
     sessionLost: () => void identity.sessionLost(),
   });
@@ -94,6 +98,7 @@ export function startApp(): {
     pdf,
     withRemembered: identity.withRemembered,
     ...libraryTabs(),
+    movedOutEvent,
     keepStorage,
     vaultsEnded: (accountId, ids) => void identity.dropHouseholds(accountId, ids),
     accessChanged: () => void households.refresh(),

@@ -43,6 +43,7 @@ interface Member {
   notes: StoredHousehold['notes'];
   keyWrap: StoredHousehold['keyWrap'];
   joinedAt: number;
+  agentAllowed: boolean;
 }
 
 interface Invite {
@@ -74,6 +75,8 @@ export interface Home {
   /** 譲る頼み */
   handover: { id: string; accountId: string; expiresAt: number; acceptedAt: number | null } | null;
   handoverMessages: (HandoverMessage & { accountId: string; request: string })[];
+  agentAccess: boolean;
+  agentPeople: boolean;
   /** 「消したもの」のほかに、中身がある */
   hasProducts: boolean;
 }
@@ -204,6 +207,7 @@ export class FakeHouseholdServer {
             householdId: home.id,
             managerId: home.managerId ?? '',
             members: home.members.length,
+            agentAccess: home.agentAccess,
             requested: asked !== null,
             notesVersion: home.versionFloor,
           };
@@ -283,7 +287,7 @@ export class FakeHouseholdServer {
           home.directInvites.splice(home.directInvites.indexOf(invite), 1);
           home.handover = null;
           home.members.push({
-            ...{ accountId, joinedAt: this.time, role: invite.request.role },
+            ...{ accountId, joinedAt: this.time, role: invite.request.role, agentAllowed: false },
             notes: { ...notes, term: home.term },
             name: { ...memberName, keyVersion },
             keyWrap: { kind: 'shared', wrap: keyWrap },
@@ -316,6 +320,23 @@ export class FakeHouseholdServer {
           this.#note(home, accountId, 'role-changed', event);
           member.role = role;
           if (role === 'view' && home.handover?.accountId === accountId) home.handover = null;
+        });
+      },
+      setAgents: (vaultId, target, event, authKey) => {
+        if (authKey) this.authKeys.push(authKey);
+        const allowed = authKey !== null;
+        return this.#answer('setAgents', { target, allowed }, () => {
+          const home = this.#managed(accountOf(), vaultId);
+          if (home.events.some(({ id }) => id === event.id)) return;
+          if ('setting' in target) {
+            home[target.setting === 'access' ? 'agentAccess' : 'agentPeople'] = allowed;
+            this.#note(home, accountOf(), 'agents-changed', event);
+            return;
+          }
+          const member = home.members.find((it) => it.accountId === target.member);
+          if (!member) throw refused('household-changed');
+          member.agentAllowed = allowed;
+          this.#note(home, target.member, 'agent-allowed', event);
         });
       },
       rename: (vaultId, name) =>
@@ -424,6 +445,7 @@ export class FakeHouseholdServer {
             ...{ id, role, keyVersion, content, keyWrap, expiresAt },
             ...{ householdId: home.id, managerId: home.managerId ?? '', term: home.term },
             members: home.members.length,
+            agentAccess: home.agentAccess,
             ...{ notesVersion: home.versionFloor, nameVersion: home.versionFloor },
           };
           return this.tamperReceived?.(shown) ?? shown;
@@ -540,6 +562,7 @@ export class FakeHouseholdServer {
           notes: { version: 1, term: 1, content: made.notes },
           keyWrap: { kind: 'shared', wrap: made.keyWrap },
           joinedAt: this.time,
+          agentAllowed: false,
         },
       ],
       invites: [],
@@ -550,6 +573,7 @@ export class FakeHouseholdServer {
       ...{ needsNewKey: false, needsCheck: false, versionFloor: 0, left: [] },
       ...{ managerDetachedBy: null, hasProducts: false },
       ...{ handover: null, handoverMessages: [] },
+      ...{ agentAccess: false, agentPeople: false },
     });
   }
 
@@ -574,7 +598,7 @@ export class FakeHouseholdServer {
     this.#admitted.set(id, home.id);
     home.handover = null;
     home.members.push({
-      ...{ accountId, joinedAt: this.time, role: invite.request.role },
+      ...{ accountId, joinedAt: this.time, role: invite.request.role, agentAllowed: false },
       notes: { ...notes, term },
       name: { ...approval.memberName, keyVersion },
       keyWrap: { kind: 'member', wrap: approval.keyWrap },
@@ -638,9 +662,10 @@ export class FakeHouseholdServer {
         .map(({ term, managerId, keyVersion, content }) => ({
           ...{ term, managerId, keyVersion, content },
         })),
+      ...{ agentAccess: home.agentAccess, agentPeople: home.agentPeople },
       members: home.members.map((member) => ({
         ...{ accountId: member.accountId, name: member.name },
-        ...{ role: member.role, joinedAt: member.joinedAt },
+        ...{ role: member.role, joinedAt: member.joinedAt, agentAllowed: member.agentAllowed },
       })),
       invites:
         managerId === accountId

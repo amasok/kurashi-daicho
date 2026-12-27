@@ -39,12 +39,10 @@ export async function openRecord(
   id: string,
   sealed: SealedRecord,
 ): Promise<OpenedProduct | null> {
-  const key = vault.keys.get(sealed.keyVersion);
-  if (!key) return null;
   let json: string;
   try {
-    const context = contextOf(vault, id, sealed.version, sealed.keyVersion);
-    const plaintext = await decryptRecord(key, context, sealed.record);
+    const plaintext = await decrypt(vault, id, sealed);
+    if (!plaintext) return null;
     json = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
   } catch {
     return null;
@@ -66,6 +64,34 @@ export async function sealRecord(
   const plaintext = new TextEncoder().encode(JSON.stringify(product));
   const record = await encryptRecord(vault.key, context, plaintext);
   return { version, keyVersion: vault.keyVersion, record };
+}
+
+/**
+ * 中身を変えずに、別の保管庫の版 1 として暗号化し直す。この画面が知らない項目も失わない
+ * @returns 開けなければ null
+ */
+export async function resealRecord(
+  from: RecordVault,
+  id: string,
+  sealed: SealedRecord,
+  to: RecordVault,
+  newId: string,
+): Promise<SealedRecord | null> {
+  const plaintext = await decrypt(from, id, sealed).catch(() => null);
+  if (!plaintext) return null;
+  const context = contextOf(to, newId, 1, to.keyVersion);
+  return {
+    version: 1,
+    keyVersion: to.keyVersion,
+    record: await encryptRecord(to.key, context, plaintext),
+  };
+}
+
+/** @returns その版の鍵がなければ null。開けなければ投げる */
+async function decrypt(vault: RecordVault, id: string, sealed: SealedRecord) {
+  const key = vault.keys.get(sealed.keyVersion);
+  if (!key) return null;
+  return decryptRecord(key, contextOf(vault, id, sealed.version, sealed.keyVersion), sealed.record);
 }
 
 function contextOf(

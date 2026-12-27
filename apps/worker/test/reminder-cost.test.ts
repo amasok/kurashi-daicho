@@ -52,7 +52,7 @@ it('知らせる日は 2 行、宛先は、消えるときも入れて 3 行ま�
   await env.DB.batch([
     env.DB.prepare('DELETE FROM push_subscriptions'),
     env.DB.prepare(
-      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 19) SELECT 'v' || i, 'household', 1, 0 FROM n",
+      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 19) SELECT 'v' || i, 'household', 1, 0, NULL, 0 FROM n",
     ),
     env.DB.prepare(
       "INSERT INTO reminder_days SELECT id, 1, 0, '[]', '', 1 FROM vaults WHERE kind = 'household'",
@@ -128,10 +128,10 @@ it('100 台が 20 個ずつの保管庫に入っていても、朝の 1 回と�
   await addDevices(accountId, names(99), '2026-12-26');
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) SELECT 'v' || i, 'household', 1, 0 FROM n",
+      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) SELECT 'v' || i, 'household', 1, 0, NULL, 0 FROM n",
     ),
     env.DB.prepare(
-      "INSERT INTO household_members SELECT id, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL FROM vaults WHERE kind = 'household'",
+      "INSERT INTO household_members SELECT id, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL, 0 FROM vaults WHERE kind = 'household'",
     ).bind(accountId),
     env.DB.prepare(
       "INSERT INTO reminder_days SELECT id, 1, 0, '[]', '', 1 FROM vaults WHERE kind = 'household'",

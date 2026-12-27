@@ -11,8 +11,8 @@ export const listOrNone = <Item>(
 ): readonly Item[] | undefined => (after.length > 0 || before?.length === 0 ? after : undefined);
 
 /**
- * 渡したものだけを変え、残りは並びの順番も変えない。同じ中身のものがもうあれば、足さない。
- * 応答が届かずに送り直したものを、「変わりなし」にするため
+ * 渡したものだけを変え、残りは並びの順番も変えない。同じ中身のものが前からあれば、足さない。
+ * 応答が届かずに送り直したものを、「変わりなし」にするため。1 度に同じものを 2 つ渡されたら、2 つにする
  * @param itemOf `found` に重ねる。新しく足すときは undefined。なくす項目は、値を undefined にして返す
  * @returns 直すものが見つからなければ undefined
  */
@@ -34,10 +34,12 @@ export function changeItems<
     kept[index] = compact(itemOf(found.id, change, found)) as Item;
   }
   // 足すものは、直した後の中身と比べる。直す前と同じ中身のものを足しても、落とさないように
+  const unmatched = [...kept];
   for (const change of changes) {
     if (change.id !== undefined) continue;
-    const isSame = (found: Item) => isSubset(itemOf(found.id, change), found);
-    if (!kept.some(isSame)) kept.push(compact(itemOf(crypto.randomUUID(), change)) as Item);
+    const same = unmatched.findIndex((found) => isSubset(itemOf(found.id, change), found));
+    if (same >= 0) unmatched.splice(same, 1);
+    else kept.push(compact(itemOf(crypto.randomUUID(), change)) as Item);
   }
   return kept;
 }

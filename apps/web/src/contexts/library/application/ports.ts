@@ -1,5 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import type { ImageProblem, ManualProblem } from '@torisetsu/domain/library';
+import type { OpenedVault } from '../../vault/index.ts';
 import type { PdfPort } from './pdf.ts';
 import type { PhotoPort } from './photo.ts';
 
@@ -37,9 +38,11 @@ export type LibraryErrorCode =
   | 'file-id-taken'
   /** 製品に付いているファイルは、直接は消せない */
   | 'file-in-use'
-  /** すぐに完全に消せるのは、入れた本人とオーナーだけ */
+  /** 移す先の保管庫がないか、書けない */
+  | 'destination-unavailable'
+  /** すぐに完全に消すことと移すことは、入れた本人とオーナーだけができる */
   | 'not-creator'
-  /** ほかの人のファイルが付いているので、すぐに完全に消せるのはオーナーだけ */
+  /** ほかの人のファイルが付いているので、すぐに完全に消すことと移すことは、オーナーだけができる */
   | 'others-files'
   /** 記録が指すファイルが、サーバーにもうない (`fileIds`) */
   | 'files-missing'
@@ -106,9 +109,15 @@ export type ProductState = {
       /** 入れた人のアカウントの ID。自分だけの保管庫と、書いた後にまだ受け取っていないものには、ない */
       readonly createdBy?: string | undefined;
     }
-  /** 完全に消した印 */
-  | { readonly record: null }
+  /** 完全に消した印。別の保管庫へ移したものなら、移した先もある */
+  | { readonly record: null; readonly movedTo?: MovedTo | undefined }
 );
+
+/** 移した先。サーバーが付けるものなので、いま鍵を持っている保管庫のときだけ従う */
+export interface MovedTo {
+  readonly vaultId: string;
+  readonly productId: string;
+}
 
 export interface ProductPage {
   readonly generation: number;
@@ -133,6 +142,25 @@ export interface ProductWrite {
   readonly deleted: boolean;
 }
 
+/** 別の保管庫へ移すこと */
+export interface ProductMove {
+  readonly productId: string;
+  readonly generation: number;
+  /** 読んだときの版 */
+  readonly version: number;
+  /** 移す先の鍵で、版 1 として暗号化した記録 */
+  readonly to: MovedTo & { readonly keyVersion: number; readonly record: Bytes };
+  /** 元の保管庫の人への知らせ。自分だけの保管庫から移すときは null */
+  readonly event: MovedOutEvent | null;
+}
+
+/** 共有の保管庫の鍵で暗号化した知らせ */
+export interface MovedOutEvent {
+  readonly id: string;
+  readonly keyVersion: number;
+  readonly content: Bytes;
+}
+
 /** 失敗はすべて LibraryError */
 export interface LibraryApi {
   /** `after` より後の変更 */
@@ -142,6 +170,11 @@ export interface LibraryApi {
     vaultId: string,
     product: { readonly id: string; readonly generation: number; readonly version: number },
   ): Promise<void>;
+  /**
+   * 記録とファイルを、別の保管庫へ移す。同じ移した先なら、何度送ってもよい
+   * @returns もう移してあれば 'already-moved'。移した先にあるのは、前に送った暗号文
+   */
+  move(vaultId: string, move: ProductMove): Promise<'moved' | 'already-moved'>;
   /** 容量の枠を取る。同じものを何度送ってもよい */
   registerFile(vaultId: string, file: UnsentFile): Promise<void>;
   /** @returns 届いた断片の番号 */
@@ -382,6 +415,26 @@ export interface LibraryStore {
   /** 「端末に置く」を選んだままなら、`fileIds` に替える。選ぶのをやめていれば、何もせず false */
   renewPlaced(place: VaultPlace, productId: string, fileIds: readonly string[]): Promise<boolean>;
   /**
+   * 移した記録の、「端末に置く」の印と、端末にあるファイルを、移した先へ付け替える
+   * @param fileIds 印のほかに、付け替えるファイル
+   * @returns 移した先の置き場所がなければ、何もせず false
+   */
+  rehome(
+    from: VaultPlace & { readonly productId: string },
+    to: VaultPlace & { readonly productId: string },
+    fileIds: readonly string[],
+  ): Promise<boolean>;
+  /**
+   * 送信待ちを、移した先のものに置き換える。元の送信待ちは、そのファイルと一緒に消える
+   * @param revision 読んだときの、元の送信待ちの印
+   * @returns 元が書き換わっているか、移した先にもう送信待ちがあれば、何もせず false
+   */
+  transfer(
+    from: VaultPlace & { readonly productId: string; readonly revision: string },
+    to: VaultPlace & { readonly productId: string },
+    pending: Pending,
+  ): Promise<boolean>;
+  /**
    * 開いた書類の控えを、合計が `limit` バイトに収まるまで、古く開いた順に消す。
    * これから送るものと、「端末に置く」を選んだ製品のものは、数えず、消さない
    */
@@ -433,6 +486,16 @@ export interface LibraryPorts {
   };
   /** @returns 取り消す関数 */
   readonly later: (delay: number, work: () => void) => () => void;
+  /**
+   * 記録を外へ移した知らせを作る。household が暗号化する
+   * @param name 移した人の名前。分からなければ null
+   * @param title 記録の名前
+   */
+  readonly movedOutEvent: (
+    vault: OpenedVault,
+    name: string | null,
+    title: string,
+  ) => Promise<MovedOutEvent>;
   /** 端末のデータを消されにくくするよう、ブラウザに求める */
   readonly keepStorage: () => void;
   /** もう入っていない保管庫の、残った変更をどうするかが、すべて決まった。鍵を消してよい */

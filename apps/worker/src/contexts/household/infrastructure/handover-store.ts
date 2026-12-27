@@ -26,6 +26,7 @@ import {
   householdEvents,
   householdHandovers,
   householdInvites,
+  householdMembers,
   households,
 } from './schema.ts';
 
@@ -189,6 +190,18 @@ export function handoverStore(
           .insert(householdEvents)
           .select(
             sql`SELECT ${vaultId}, ${now}, ${event.id}, 'handed-over', ${heir}, ${keyVersion}, ${event.content} WHERE ${begun}`,
+          ),
+        // オーナーの行では見なかった値。前にメンバーだったときの「可」が、残っていることがある
+        db
+          .update(householdMembers)
+          .set({ agentAllowed: false })
+          .where(
+            and(
+              eq(householdMembers.vaultId, vault),
+              eq(householdMembers.accountId, accountId),
+              eq(householdMembers.agentAllowed, true),
+              begun,
+            ),
           ),
         db
           .update(households)

@@ -1,4 +1,8 @@
-import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
+import {
+  AGENT_VAULT_SETTINGS,
+  MAX_AGENT_NAME_LENGTH,
+  MAX_AGENT_SHARED_VAULTS,
+} from '@torisetsu/domain/agent';
 import * as z from 'zod';
 import {
   base64Url,
@@ -25,28 +29,68 @@ const tokenShape = {
 };
 
 /** 送り直すときは、`id` も含めて前と同じ内容を送る */
-export const createAgentTokenRequestSchema = z.strictObject({
-  ...tokenShape,
-  authKey: base64Url(32),
-  /** トークンから導いた、探すための値。トークンは送らない */
-  lookup: base64Url(32),
-  /** トークンから導いた鍵で包んだ VK */
-  keyWrap: wrappedKeySchema,
-});
-export type CreateAgentTokenRequest = z.infer<typeof createAgentTokenRequestSchema>;
+export const createAgentTokenRequestSchema = z
+  .strictObject({
+    ...tokenShape,
+    authKey: base64Url(32),
+    /** トークンから導いた、探すための値。トークンは送らない */
+    lookup: base64Url(32),
+    /** トークンから導いた鍵で包んだ VK */
+    keyWrap: wrappedKeySchema,
+    /** 一緒に使う共有の保管庫。1 つ前の画面は送らない */
+    shared: z
+      .array(
+        z.strictObject({
+          vaultId: idSchema,
+          keyVersion: z.int().positive(),
+          /** 同じ鍵で包んだ、共有の VK */
+          keyWrap: wrappedKeySchema,
+        }),
+      )
+      .max(MAX_AGENT_SHARED_VAULTS)
+      .default([]),
+  })
+  .refine(({ vaultId, shared }) => {
+    const ids = [vaultId, ...shared.map((one) => one.vaultId)];
+    return new Set(ids).size === ids.length;
+  });
+export type CreateAgentTokenRequest = z.input<typeof createAgentTokenRequestSchema>;
+
+/**
+ * `GET /tokens?shared=1` だけ、`sharedVaultIds` を付ける。1 つ前の画面は、知らない項目があると
+ * 応答ごと断るため
+ */
+export const listAgentTokensQuerySchema = z.object({ shared: z.literal('1').optional() });
 
 /** いま使えるもの。新しい順 */
-export const listAgentTokensResponseSchema = z.strictObject({
+export const listAgentTokensResponseSchema = z.object({
   /** 新しく作れるか。機能を止めている間も、一覧と止めることはできる */
   creatable: z.boolean(),
   tokens: z.array(
-    z.strictObject({
+    z.object({
       ...tokenShape,
       createdAt: timestampSchema,
       expiresAt: timestampSchema,
       /** 最後に使った日 (UTC)。まだ使っていなければ null */
       lastUsedOn: z.iso.date().nullable(),
+      /** いまの版の鍵を持っている、共有の保管庫。オーナーが許しているかは、ここでは見ない */
+      sharedVaultIds: z.array(idSchema).optional(),
     }),
   ),
 });
 export type ListAgentTokensResponse = z.infer<typeof listAgentTokensResponseSchema>;
+
+/** `GET /api/agent/vault`。自分だけの保管庫の、エージェントの設定 */
+export const agentVaultResponseSchema = z.object({ access: z.boolean(), people: z.boolean() });
+export type AgentVaultResponse = z.infer<typeof agentVaultResponseSchema>;
+
+/** `PUT /api/agent/vault`。1 つずつ変える。許すほうだけ、証しが要る */
+export const setAgentVaultRequestSchema = z.discriminatedUnion('allowed', [
+  z.strictObject({ setting: z.enum(AGENT_VAULT_SETTINGS), allowed: z.literal(false) }),
+  z.strictObject({
+    setting: z.enum(AGENT_VAULT_SETTINGS),
+    allowed: z.literal(true),
+    authKey: base64Url(32),
+  }),
+]);
+export type SetAgentVaultRequest = z.infer<typeof setAgentVaultRequestSchema>;

@@ -3,6 +3,7 @@ import type { AccountKey } from '@torisetsu/crypto';
 import type { MemberRole } from '@torisetsu/domain/household';
 import { expect } from 'vitest';
 import { followIdentity } from '../../src/app/follow-identity.ts';
+import type { Agents } from '../../src/contexts/agent/index.ts';
 import type { Household, Households } from '../../src/contexts/household/index.ts';
 import type { HouseholdChange, Identity } from '../../src/contexts/identity/index.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../../src/contexts/library/index.ts';
@@ -15,6 +16,8 @@ import type { FakeHouseholdServer } from './household.ts';
 export class Tab {
   readonly identity: Identity;
   readonly households: Households;
+  readonly agents: Agents;
+  readonly agentServer: FakeAgentServer;
   /** 受け取ったときに、製品のほうが開いていた保管庫 */
   readonly synced: (readonly OpenedVault[])[] = [];
   /** 使われた AK。使い終わったら 0 になる */
@@ -35,7 +38,7 @@ export class Tab {
     this.browser = browser;
     this.email = email;
     this.households = server.households(browser, () => this.identity);
-    this.identity = browser.tab(undefined, {
+    this.identity = browser.tab((...given) => this.agents.connect(...given), {
       open: (accountId, accountKey, personal) => {
         this.accountKeys.push(accountKey);
         return this.households.openAlong(accountId, accountKey, personal);
@@ -55,7 +58,11 @@ export class Tab {
       sync: () => Promise.resolve(this.synced.push(this.vaults)),
       tidy: () => Promise.resolve(),
     } as unknown as Library;
-    const agents = new FakeAgentServer().agents(this.identity);
+    this.agentServer = new FakeAgentServer(browser.server);
+    const agents = this.agentServer.agents(this.identity, (...given) =>
+      this.households.lendKeys(...given),
+    );
+    this.agents = agents;
     const open = agents.open.bind(agents);
     agents.open = (accountId, vaults) => {
       this.agentVaults = vaults;

@@ -783,6 +783,7 @@ export class FakeBrowser {
       open: () => Promise.resolve([]),
       change: () => Promise.resolve([]),
     },
+    allowAgents: IdentityPorts['allowAgents'] = () => Promise.resolve(),
   ) {
     let own: ((message: TabMessage) => void) | undefined;
     const ports: IdentityPorts = {
@@ -810,6 +811,7 @@ export class FakeBrowser {
         return Promise.resolve();
       },
       connectAgent,
+      allowAgents,
       household,
       now: () => this.time,
     };

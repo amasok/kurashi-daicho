@@ -1,3 +1,4 @@
+import { AGENT_VAULT_SETTINGS } from '@torisetsu/domain/agent';
 import {
   END_REASONS,
   HOUSEHOLD_EVENT_KINDS,
@@ -55,6 +56,8 @@ export const openSharedInviteResponseSchema = z.object({
   expiresAt: timestampSchema,
   /** いまの人数。オーナーも入れる */
   members: z.int().positive(),
+  /** いま、エージェントに使わせているか。オーナーは、参加した後でも変えられる */
+  agentAccess: z.boolean().default(false),
   /** もう自分が申し込んだか */
   requested: z.boolean(),
   /** この保管庫に前にいたときの、自分の控えの版。なければ 0 */
@@ -139,6 +142,29 @@ export const changeRoleRequestSchema = z.discriminatedUnion('role', [
   z.strictObject({ role: z.literal('edit'), event: keyedEventSchema, authKey: authKeySchema }),
 ]);
 export type ChangeRoleRequest = z.infer<typeof changeRoleRequestSchema>;
+
+/** 保管庫の、エージェントの設定を 1 つ変える。許すほうだけ、証しが要る */
+export const setVaultAgentsRequestSchema = z.discriminatedUnion('allowed', [
+  z.strictObject({
+    setting: z.enum(AGENT_VAULT_SETTINGS),
+    allowed: z.literal(false),
+    event: keyedEventSchema,
+  }),
+  z.strictObject({
+    setting: z.enum(AGENT_VAULT_SETTINGS),
+    allowed: z.literal(true),
+    event: keyedEventSchema,
+    authKey: authKeySchema,
+  }),
+]);
+export type SetVaultAgentsRequest = z.infer<typeof setVaultAgentsRequestSchema>;
+
+/** その人のエージェントに使わせるかを変える。許すほうだけ、証しが要る */
+export const setMemberAgentsRequestSchema = z.discriminatedUnion('allowed', [
+  z.strictObject({ allowed: z.literal(false), event: keyedEventSchema }),
+  z.strictObject({ allowed: z.literal(true), event: keyedEventSchema, authKey: authKeySchema }),
+]);
+export type SetMemberAgentsRequest = z.infer<typeof setMemberAgentsRequestSchema>;
 
 /** 保管庫の名前か、自分の名札を変える */
 export const renameRequestSchema = z.strictObject({
@@ -272,8 +298,14 @@ const sharedHouseholdSchema = z.object({
       /** オーナーの行では見ない */
       role: memberRoleSchema,
       joinedAt: timestampSchema,
+      /** その人のエージェントに使わせるか。オーナーの行では見ない */
+      agentAllowed: z.boolean().default(false),
     }),
   ),
+  /** エージェントに使わせるか。オーナーが無効か、いない間は、許していても使えない */
+  agentAccess: z.boolean().default(false),
+  /** 種類「人」の記録を、エージェントに見せるか */
+  agentPeople: z.boolean().default(false),
   /**
    * 名簿。まだなければ null。端末は、`term` と `version` の順で、見たことのあるものより古ければ使わない。
    * `seal` は自分への印で、オーナーか、印のない人には null
@@ -365,6 +397,8 @@ const receivedInviteSchema = z.object({
   expiresAt: timestampSchema,
   /** いまの人数。オーナーも入れる */
   members: z.int().positive(),
+  /** いま、エージェントに使わせているか */
+  agentAccess: z.boolean().default(false),
   /** この保管庫に前にいたときの、自分の控えと名札の版。なければ 0 */
   notesVersion: z.int().nonnegative(),
   nameVersion: z.int().nonnegative(),
@@ -404,7 +438,7 @@ export const sharedEventsResponseSchema = z.object({
         z.object({
           id: idSchema,
           kind: z.enum(HOUSEHOLD_EVENT_KINDS),
-          /** 参加した・抜けた・外された・権限が変わった人か、新しいオーナー */
+          /** 参加した・抜けた・外された・権限が変わった人か、新しいオーナーか、書いたエージェントの持ち主 */
           accountId: idSchema,
           createdAt: timestampSchema,
           keyVersion: versionSchema,

@@ -11,15 +11,22 @@ const KEY_WRAP =
 const RECORD =
   'AVpR_X1V6J80U37UQ_0cJQFQN5KdWu7IClqekVNUpp5a9HX7IA6FEl_LJwN128nHVYU-40uGL9-95mPWcGACUWGuC5wqHO7k9kk4z6Of_GUbARRizHHRdvEuIKzCpEq5hRm-WVK3kPNGVLc_tsyWe7y8SYWRDjvE44yv0pSBvynGenGK0L_dCg-m1NdSdzExy-qnAF2mQprb6fKekdUT_0MaAB8NZqclQaHYTXpcQx_DxZFkofZ44qJr5i1WdI4nZMXRDM-LwdClPfH9YclCxTNIGA-TbhPIsxFAnJp1NjgZWlpd9dPdCQHvHNOmtDotY97bf2tcMb5oK29EqSmPRSMHgkQT1XftCPr828MDr3N4NSdNGL9bItvNVOZf5T5GDx0mzXc9V6FiHT8rShn3gK9Ab0SN8xp19aKOg4bsiJhA9ASpQ7j-RGlbuhQl7eIM5Eed7fxtM13CaGvrdVqscsTX5dInCQ3kPGOWje-eluWetvuhzVy_Vz_g4MXtiQBdZeiTYUjoHDzII1CqXouijShKsr_CZrMrBRhP1ikbs75SDfTxHCUjzWlJlA5GAy3JHT5sOB2AD65GcO8WKssFQANFD03f2tpt6mLhA8uBqL0Z6tUMBI5LnSc6p6z1kStJFUgqvnfpD-jBtH7v80-MVAXj_Ml61cuYFa-s_3VrH6M3mZjR3M8CtN90iAMBk2KsU0YD9JzZ06z9qXaB4JSZBJrjwZxBAfDwxRSrDBA04vJgcLBm3ePLQ-uBNsCIPIpIMr209Dr0CLGjKOcMUj3ZpvphIZV03uv33SNbC7K1PAaCojNa-qBMu54821jkdKHEYRUr6meoPz0u9J6JmUQLNQAVT1_E3So0hAVHNFiDdKbXRSB1bHevTwjmamSelW2lMRRLY2uQ-AR86jKHbFJ5PQCjBSm6woHwz9dLAN6MlibBZpIOhXgFuT_eaTOMtojGD6uNVSeI1VvkZ9Hn_C-gg3l2dv-Zw8peuN3h6jdf8IGL-LFud5CJu4ihereG2QpJukbFBwPbBulisd9ByK-ovEuBqSAdZd1HtjBJz4f5NQvLY1UNrGdTGy6MtiXdFU9UH_4KB09ZF1nyC1bbfQfjMG8kGUGWJUGi7iAVsSW78XmNWXs0RzAfOaC3417H0DrD5PtxoqvaXMjCJfpnFcljhdtafAJGwXyyQhh4IvAorfE0eH6faNcJ_c25LPcfRU87SZbMjPwpQKvkqTWMI4YH1PeULR0K3Jl35fw8G_ne';
 
+const HOME = { vaultId: ID, keyVersion: 1, keyWrap: KEY_WRAP } as const;
 export const REHEARSED_SESSION = {
   id: ID,
   name: '',
   accountId: ID,
-  vaultId: ID,
-  keyVersion: 1,
-  keyWrap: KEY_WRAP,
+  ...HOME,
+  home: HOME,
+  isShared: false,
+  canWrite: true,
+  showsPeople: false,
+  previousKeys: [],
   canAdd: true,
   canDelete: false,
+  hasShared: false,
+  reachesPeople: false,
+  notice: undefined,
 } as const;
 
 /** 探すのと足すのは、架空の製品のすべてと比べる */
@@ -58,6 +65,9 @@ export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.product
       sessions: {
         find: () => Promise.resolve(REHEARSED_SESSION),
         countCall: () => Promise.resolve('counted'),
+        choose: () => Promise.resolve(undefined),
+        vaults: () => Promise.resolve({ home: true, shared: [] }),
+        whyClosed: () => Promise.resolve('unauthenticated'),
       },
       products: {
         page: () =>
@@ -66,7 +76,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.product
             more: false,
             latest: 1,
           }),
-        find: () => Promise.resolve(product),
+        find: () => Promise.resolve({ ...product, deleted: false }),
       },
       adder: { add: () => Promise.resolve('done') },
       editor: { write: () => Promise.resolve('done') },

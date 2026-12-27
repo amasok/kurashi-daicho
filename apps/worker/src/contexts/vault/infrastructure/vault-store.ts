@@ -72,6 +72,9 @@ export const vaultErasable =
   (accountId: string | SQL, vaultId: string | SQL, isOwn: SQL): SQL =>
     vaultWhere((account, vault) => eraserOf(account, vault, isOwn))(accountId, vaultId);
 
+/** 記録を、保管庫の外へ移せる条件。`vaultErasable` と同じ形で、共有の保管庫で許す人だけが違う */
+export const vaultMovable = vaultErasable;
+
 /** ほかの人と使う保管庫か */
 export const vaultShared = (vaultId: string | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM vaults AS opened WHERE opened.id = ${vaultId} AND opened.kind = 'household')`;
@@ -104,6 +107,10 @@ export function personalVaultOpenable(
 ): SQL {
   return openable(vaultId, keyVersion, sql`opened.kind = 'personal' AND ${wrapHeld(accountId)}`);
 }
+
+/** ほかのコンテキストの文に入れる、その人の自分だけの保管庫の ID。なければ NULL */
+export const personalVaultOf = (accountId: string): SQL =>
+  sql`(SELECT opened.id FROM vault_key_wraps AS held JOIN vaults AS opened ON opened.id = held.vault_id AND opened.key_version = held.key_version WHERE held.holder_kind = 'account' AND held.holder_id = ${accountId} AND opened.kind = 'personal' LIMIT 1)`;
 
 /** @param allowed `opened` という名前の、保管庫の行についての条件 */
 function openable(vaultId: string | SQL, keyVersion: number | SQL | undefined, allowed: SQL): SQL {
@@ -204,7 +211,7 @@ export function addHouseholdVault(
   return [
     db
       .insert(vaults)
-      .select(sql`SELECT ${id}, 'household', ${keyVersion}, ${createdAt} WHERE ${when}`),
+      .select(sql`SELECT ${id}, 'household', ${keyVersion}, ${createdAt}, NULL, 0 WHERE ${when}`),
     db
       .insert(vaultKeyWraps)
       .select(

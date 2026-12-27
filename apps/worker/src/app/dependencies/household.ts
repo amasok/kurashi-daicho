@@ -1,5 +1,6 @@
 import type { HouseholdDependencies } from '../../contexts/household/application/ports.ts';
 import type { DepartureAccess } from '../../contexts/household/infrastructure/conditions.ts';
+import { agentSettingStore } from '../../contexts/household/infrastructure/agent-setting-store.ts';
 import { directInviteStore } from '../../contexts/household/infrastructure/direct-invite-store.ts';
 import { handoverStore } from '../../contexts/household/infrastructure/handover-store.ts';
 import { householdStore } from '../../contexts/household/infrastructure/household-store.ts';
@@ -19,6 +20,10 @@ import {
   moveOwnership,
   releaseRecords,
 } from '../../contexts/library/infrastructure/ownership.ts';
+import {
+  agentSettingOf,
+  setAgentSetting,
+} from '../../contexts/vault/infrastructure/agent-access.ts';
 import {
   addHouseholdVault,
   addMemberWrap,
@@ -64,6 +69,8 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     latestChange,
     productsIn,
     previousKeysOf,
+    agentSettingOf,
+    setAgentSetting,
     detachedByOf,
     ...DEPARTURE_ACCESS,
   };
@@ -73,6 +80,7 @@ export function householdDependencies(env: Env, now: () => number): HouseholdDep
     invites: inviteStore(env.DB, access, { weightPerDay }),
     directInvites: directInviteStore(env.DB, access, { weightPerDay }),
     handovers: handoverStore(env.DB, access, { weightPerDay }),
+    agents: agentSettingStore(env.DB, access, { weightPerDay }),
     enabled,
     now,
   };

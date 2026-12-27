@@ -223,7 +223,7 @@ describe('作る', () => {
     await env.DB.prepare(change).run();
     const notice = newNotice('agent-connected', session.accountId, now);
     const write = { session, authKeyHash, notice, now };
-    expect(await tokens.create(next, write)).toBe('unauthenticated');
+    expect(await tokens.create({ ...next, shared: [] }, write)).toBe('unauthenticated');
     expect(await tokens.stop(session, body.id, now)).toBe('unauthenticated');
     expect([await count('agent_tokens', 'stopped_at IS NULL'), await wraps()]).toEqual([1, 1]);
     expect(await count('notices')).toBe(0);

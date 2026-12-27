@@ -13,7 +13,7 @@ import { FakeAgentServer } from './support/agents.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
 import { noHouseholds } from './support/household.ts';
 
-const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false };
+const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false, shared: [] };
 
 const noLibrary = {
   open: () => undefined,
@@ -110,6 +110,7 @@ describe('サーバーに送る形', () => {
       {
         get: () => Promise.resolve(null),
         post: (_path, body) => Promise.resolve(void posted.push(body)),
+        put: () => Promise.resolve(null),
         delete: () => Promise.resolve(null),
       },
       { encode: toBase64Url, decode: fromBase64Url },
@@ -132,6 +133,7 @@ describe('サーバーに送る形', () => {
       {
         get: () => Promise.resolve({ creatable: true, tokens: [{ id: 'trs_leaked' }] }),
         post: () => Promise.resolve(null),
+        put: () => Promise.resolve(null),
         delete: () => Promise.resolve(null),
       },
       { encode: toBase64Url, decode: fromBase64Url },

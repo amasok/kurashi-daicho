@@ -75,6 +75,8 @@ export function householdStore(
               },
               latestChange: access.latestChange(vault),
               products: access.productsIn(vault),
+              agentAccess: sql<boolean>`${access.agentSettingOf('access', vault)}`.mapWith(Boolean),
+              agentPeople: sql<boolean>`${access.agentSettingOf('people', vault)}`.mapWith(Boolean),
               previousKeys: access.previousKeysOf(vault),
               needsNewKey: households.rotationDue,
               needsCheck: households.checkDue,
@@ -105,6 +107,7 @@ export function householdStore(
               },
               role: householdMembers.role,
               joinedAt: householdMembers.joinedAt,
+              agentAllowed: householdMembers.agentAllowed,
             })
             .from(householdMembers)
             .where(
@@ -216,7 +219,10 @@ export function householdStore(
               .map(({ accountId, name }) => ({ accountId, name })),
             members: members
               .filter(({ vaultId }) => vaultId === household.id)
-              .map(({ accountId, name, role, joinedAt }) => ({ accountId, name, role, joinedAt })),
+              .map(({ accountId, name, role, joinedAt, agentAllowed }) => ({
+                ...{ accountId, name, role, joinedAt },
+                agentAllowed,
+              })),
             invites: invites
               .filter(({ vaultId }) => vaultId === household.id)
               .map(({ id, keyVersion, secret, role, expiresAt, ...asked }) => ({
@@ -301,7 +307,7 @@ export function householdStore(
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL, 'edit', NULL WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, ${memberName}, ${version}, 1, ${notes}, 1, 1, ${now}, NULL, 'edit', NULL, 0 WHERE ${counted}`,
           ),
       ]);
       return toOutcome(decided);

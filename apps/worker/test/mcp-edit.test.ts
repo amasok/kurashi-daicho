@@ -546,7 +546,7 @@ describe('版と送り直し', () => {
     await expectExactUsage();
   });
 
-  it('もう消えていれば「消えています」と返し、書かない。完全に消した後も同じ', async () => {
+  it('もう消えていれば「消えています」と返し、書かない。完全に消した後は、ないものと同じ', async () => {
     const { library, remover, register } = await setUp();
     const id = await register();
     const input = { id, version: 1, name: FULL.name };
@@ -566,7 +566,11 @@ describe('版と送り直し', () => {
     };
     await check();
     expect((await library.purge(id, 2)).status).toBe(204);
-    await check();
+    // 種類がもう分からないので、「人」だったかもしれないものを、あったとは言わない
+    const purged = await remover.result('delete_product', input);
+    const unknown = await remover.result('delete_product', { ...input, id: crypto.randomUUID() });
+    expect(purged).toEqual(unknown);
+    expect(purged.isError).toBe(true);
     expect(await usedOf('deletes')).toBe(1);
   });
 });

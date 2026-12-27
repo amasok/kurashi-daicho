@@ -109,6 +109,10 @@ export function readAgentWriteLimits(env: Env): WriteLimits {
   };
 }
 
+/** アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数 */
+export const readAgentSharedWriteLimit = (env: Env): number =>
+  readLimit('AGENT_SHARED_WRITE_DAILY_LIMIT', env.AGENT_SHARED_WRITE_DAILY_LIMIT);
+
 /** アプリ全体で、1 日に外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
 export const readManualLimit = (env: Env): number =>
   readLimit('MANUAL_FETCH_DAILY_LIMIT', env.MANUAL_FETCH_DAILY_LIMIT);

@@ -202,6 +202,18 @@ function describe(
           </p>
         ),
       };
+    case 'allow-agents':
+      return {
+        title: ALLOW_AGENTS.title,
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: <p className="text">{ALLOW_AGENTS.text}</p>,
+      };
     case 'household':
       return {
         title: HOUSEHOLD[change.change.kind].title,
@@ -239,6 +251,11 @@ function describe(
   }
 }
 
+const ALLOW_AGENTS = {
+  title: 'エージェントに使わせる',
+  text: 'エージェントに使わせてよいかを決めるときは、鍵を開いて確かめます。開くと、すぐに許します。',
+};
+
 const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }> = {
   create: {
     title: '保管庫を作る',
@@ -272,6 +289,7 @@ const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }
     title: 'できることを変える',
     text: '「編集できる」にするには、鍵を開いて確かめます。開くと、すぐに変えます。',
   },
+  'allow-agents': ALLOW_AGENTS,
   disband: {
     title: '保管庫をなくす',
     text: '保管庫をなくす前に、鍵を開いて確かめます。開くと、すぐになくします。',

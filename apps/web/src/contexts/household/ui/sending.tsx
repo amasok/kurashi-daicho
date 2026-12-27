@@ -11,6 +11,10 @@ const TITLES: Record<JobKind, { readonly sending: string; readonly unknown: stri
   approve: { sending: '参加を認めています', unknown: '参加を認めたか' },
   rotate: { sending: '鍵を入れ替えています', unknown: '鍵を入れ替えたか' },
   raise: { sending: 'できることを変えています', unknown: 'できることを変えたか' },
+  'allow-agents': {
+    sending: 'エージェントの設定を変えています',
+    unknown: 'エージェントの設定を変えたか',
+  },
   'take-over': { sending: 'オーナーを引き受けています', unknown: '引き受けたか' },
   'hand-over': { sending: 'オーナーを替えています', unknown: 'オーナーを替えたか' },
   disband: { sending: '保管庫をなくしています', unknown: '保管庫をなくしたか' },

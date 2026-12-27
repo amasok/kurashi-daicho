@@ -20,6 +20,8 @@ import {
   sharedEventsResponseSchema,
   type SharedResponse,
   sharedResponseSchema,
+  type SetMemberAgentsRequest,
+  type SetVaultAgentsRequest,
 } from '@torisetsu/contract/household';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
@@ -286,6 +288,22 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
         ? { role: 'edit' as const, event: encodeKeyed(event), authKey: encode(authKey) }
         : { role: 'view' as const, event: encodeKeyed(event) };
       await http.patch(`${SHARED}/${vaultId}/members/${member}`, body satisfies ChangeRoleRequest);
+    },
+    async setAgents(vaultId, target, event, authKey) {
+      const change = authKey
+        ? { allowed: true as const, event: encodeKeyed(event), authKey: encode(authKey) }
+        : { allowed: false as const, event: encodeKeyed(event) };
+      if ('setting' in target) {
+        await http.put(`${SHARED}/${vaultId}/agents`, {
+          setting: target.setting,
+          ...change,
+        } satisfies SetVaultAgentsRequest);
+      } else {
+        await http.put(
+          `${SHARED}/${vaultId}/members/${target.member}/agents`,
+          change satisfies SetMemberAgentsRequest,
+        );
+      }
     },
     async rename(vaultId, name) {
       await rename(`${SHARED}/${vaultId}`, name);

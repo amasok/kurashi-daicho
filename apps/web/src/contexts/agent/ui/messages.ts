@@ -13,7 +13,19 @@ export const PROBLEMS: Record<AgentErrorCode, string> = {
   'read-only': 'このアカウントは見ることだけができるので、つなげません。',
   closed: 'いまは、新しくつなげません。',
   rejected: 'つなげませんでした。画面を開き直して、もう一度試してください。',
+  'vault-unavailable':
+    '選んだ共有の保管庫の鍵を開けませんでした。保管庫の画面を開いて、様子を確かめてください。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
+};
+
+/** 自分だけの保管庫の設定を変えられなかったとき */
+export const SETTING_PROBLEMS: Record<AgentErrorCode, string> = {
+  ...PROBLEMS,
+  'daily-limit':
+    '今日は、これ以上許せません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'read-only': 'このアカウントは見ることだけができるので、変えられません。',
+  closed: 'いまは、変えられません。',
+  rejected: '変えられませんでした。画面を開き直して、もう一度試してください。',
 };
 
 /** つなぐことも、やめることもできない理由。できるなら null */
@@ -24,6 +36,15 @@ export const BLOCKED: Record<Connection, string | null> = {
   trouble: 'いまはサーバーにつながらないので、つなぐことも、やめることもできません。',
   'signed-out':
     'ログインが切れているので、つなぐことも、やめることもできません。もう一度ログインしてください。',
+};
+
+/** 設定を変えられない理由。変えられるなら null */
+export const BLOCKED_SETTING: Record<Connection, string | null> = {
+  online: null,
+  checking: null,
+  offline: 'オフラインなので、変えられません。電波のある所で開いてください。',
+  trouble: 'いまはサーバーにつながらないので、変えられません。',
+  'signed-out': 'ログインが切れているので、変えられません。もう一度ログインしてください。',
 };
 
 function dateText(year: number, month: number, day: number): string {

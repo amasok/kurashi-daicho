@@ -2,7 +2,7 @@ import { decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto'
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession } from './ports.ts';
 
-// 続きの場所は暗号化して渡す。中身を見せず、ほかの引数やほかのトークンで使わせないため
+// 続きの場所は暗号化して渡す。中身を見せず、ほかの引数やほかのトークン、ほかの保管庫で使わせないため
 
 /**
  * @param after ここまで見た、変更の番号
@@ -32,9 +32,11 @@ export async function openCursor(
   } catch {
     return undefined;
   }
-  // 認証付きの暗号で開いたので、sealCursor が作った形に決まっている
-  const [after, hash] = opened as [number, string];
-  return hash === (await hashOf(query)) ? after : undefined;
+  // 共有の保管庫では、一緒に使う人も同じ鍵を持つので、sealCursor が作った形とは限らない
+  if (!Array.isArray(opened)) return undefined;
+  const [after, hash] = opened as unknown[];
+  if (!Number.isSafeInteger(after) || hash !== (await hashOf(query))) return undefined;
+  return after as number;
 }
 
 const contextOf = ({ id, vaultId, keyVersion }: AgentSession) => ({

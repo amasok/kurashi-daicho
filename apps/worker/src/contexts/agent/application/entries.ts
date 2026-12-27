@@ -61,6 +61,7 @@ export function payingNow(product: AnyProduct, today: CalendarDate) {
 
 export function entriesOf(product: AnyProduct, today: CalendarDate) {
   const { cancellation, history } = product;
+  const showsNotes = accepts(kindOf(product), 'note');
   const disposal = disposalOf(product);
   return {
     deadlines: product.deadlines?.map((deadline) => {
@@ -81,7 +82,8 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
         .reverse()
         .slice(0, SHOWN_HISTORY)
         .map(({ id, on, deadlineId, previousDueOn, paymentId, amount, every, note }) => ({
-          ...{ id, on, deadlineId, previousDueOn, paymentId, amount, every, note },
+          ...{ id, on, deadlineId, previousDueOn, paymentId, amount, every },
+          note: showsNotes ? note : undefined,
         })),
     cancellation: cancellation && {
       ...{ web: cancellation.web, url: cancellation.url, phone: cancellation.phone },
@@ -100,17 +102,30 @@ export const LIMITED_FIELDS = [
   'siteUrl',
   'warranties',
   'cancellation',
+  // 「人」だけに、入れる所がない
+  'note',
+  'links',
+  'payments',
 ] as const;
 
 /** この種類に入れられない項目に、値を渡しているか。空にすることと、空の並びは、断らない */
 export const hasUnsupported = (
   kind: Kind,
-  input: { readonly [Name in (typeof LIMITED_FIELDS)[number]]?: unknown },
-): boolean =>
-  LIMITED_FIELDS.some((name) => {
-    const value = input[name];
-    return hasValue(value) && !accepts(kind, name);
-  });
+  input: { readonly [Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl']?: unknown } & {
+    readonly renew?: EntryChanges['renew'];
+  },
+): boolean => {
+  const { manualUrl, renew } = input;
+  const isRefused = (field: Parameters<typeof accepts>[1], value: unknown) =>
+    hasValue(value) && !accepts(kind, field);
+  return (
+    LIMITED_FIELDS.some((name) => isRefused(name, input[name])) ||
+    isRefused('documents', manualUrl) ||
+    // 更新のメモと金額も、メモと支払いと同じに扱う
+    isRefused('note', renew?.note) ||
+    isRefused('payments', renew?.amount)
+  );
+};
 
 /** 解約のしかたは、中のどれかに値があるか */
 const hasValue = (value: unknown): boolean =>
@@ -321,10 +336,14 @@ function changePayments(
     ...changes.filter(({ id }) => id !== undefined),
     ...changes.filter(({ id }) => id === undefined),
   ];
+  // 送り直しかを見るのは、前からあるものだけ。1 度に同じものを 2 つ渡されたら、2 つにする
+  const matched = new Set<string>();
+  const known = new Set((product.payments ?? []).map(({ id }) => id));
   for (const change of ordered) {
-    const next = changePayment(after, change, today);
+    const next = changePayment(after, change, today, (id) => known.has(id) && !matched.has(id));
     if (typeof next === 'string') return next;
-    after = next;
+    if (change.id === undefined && next.matchedId !== undefined) matched.add(next.matchedId);
+    after = next.product;
   }
   return after;
 }
@@ -334,11 +353,13 @@ function changePayment(
   product: Product,
   { id, name, amount, every, startsOn, deadlineId, stoppedOn }: PaymentChange,
   today: CalendarDate,
-): Product | EntryProblem {
+  isComparable: (id: string) => boolean,
+): { readonly product: Product; readonly matchedId: string | undefined } | EntryProblem {
   const { deadlines = [], payments = [] } = product;
   const on = (startsOn ?? today) as CalendarDate;
   const found = payments.find((payment) => {
     if (id !== undefined) return payment.id === id;
+    if (!isComparable(payment.id)) return false;
     // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
     const price = priceOf(product, payment.id, on);
     const isSamePrice = price?.amount === amount && price?.every === every;
@@ -367,8 +388,10 @@ function changePayment(
       ? payments.map((other) => (other === found ? payment : other))
       : [...payments, payment],
   };
-  if (amount === undefined && every === undefined) return changed;
-  return withPrice(changed, payment.id, on, { amount, every });
+  const matchedId = found?.id;
+  if (amount === undefined && every === undefined) return { product: changed, matchedId };
+  const priced = withPrice(changed, payment.id, on, { amount, every });
+  return typeof priced === 'string' ? priced : { product: priced, matchedId };
 }
 
 /** その日からの金額にする。片方だけなら、もう片方はその日の値のまま。もう同じなら、何も足さない */

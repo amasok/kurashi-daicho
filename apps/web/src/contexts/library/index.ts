@@ -11,6 +11,7 @@ export type { Usage, LibraryErrorCode } from './application/ports.ts';
 export {
   isDeleted,
   isInUse,
+  needsDecision,
   type LibraryState,
   type ProductEntry,
   type VaultAccess,

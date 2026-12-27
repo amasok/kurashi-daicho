@@ -180,7 +180,14 @@ export const personText = (
 export const namesText = (names: readonly (string | null)[]): string =>
   names.map((name) => (name === null ? UNKNOWN_NAME : `${name}さん`)).join('と');
 
-export function noticeText({ kind, name, isSelf, role }: Notice): string {
+const AGENT_WRITES = {
+  'agent-added': '足しました',
+  'agent-edited': '直しました',
+  'agent-deleted': '消しました',
+} as const;
+
+export function noticeText(notice: Notice): string {
+  const { kind, name, isSelf, role, title, setting, allowed, agent } = notice;
   const who = isSelf ? 'あなた' : namesText([name]);
   switch (kind) {
     case 'joined':
@@ -195,6 +202,27 @@ export function noticeText({ kind, name, isSelf, role }: Notice): string {
         : `${who}のできることが「${ROLE_NAMES[role]}」になりました`;
     case 'handed-over':
       return `オーナーが、${who}に替わりました`;
+    case 'moved-out':
+      return `${who}が${title === null ? '記録' : `「${title}」`}を外へ移しました`;
+    case 'agents-changed': {
+      if (setting === null || allowed === null) {
+        return 'オーナーが、エージェントの設定を変えました';
+      }
+      const what = setting === 'access' ? 'エージェントに使わせる' : '「人」をエージェントに見せる';
+      return `オーナーが、${what}ことを${allowed ? '許しました' : '止めました'}`;
+    }
+    case 'agent-allowed':
+      return allowed === null
+        ? `${who}のエージェントの設定が変わりました`
+        : `オーナーが、${who}のエージェントに使わせることを${allowed ? '許しました' : '止めました'}`;
+    case 'agent-added':
+    case 'agent-edited':
+    case 'agent-deleted': {
+      const by = agent?.name == null ? 'エージェント' : `エージェント「${agent.name}」`;
+      // 種類「人」の名前は、知らせに入らない
+      const what = agent?.record == null ? '記録' : `「${agent.record}」`;
+      return `${who}の${by}が、${what}を${AGENT_WRITES[kind]}`;
+    }
   }
 }
 

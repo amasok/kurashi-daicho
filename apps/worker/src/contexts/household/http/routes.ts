@@ -22,6 +22,7 @@ import {
 } from '@torisetsu/contract/household';
 import { Hono } from 'hono';
 import { prove } from '../application/prove.ts';
+import { agentSettingRoutes } from './agent-routes.ts';
 import { handoverRoutes } from './handover-routes.ts';
 import {
   type HouseholdEnv,
@@ -39,6 +40,7 @@ export type { HouseholdVariables } from './respond.ts';
 export function sharedRoutes() {
   const routes = new Hono<HouseholdEnv>();
   routes.use(requireOpen);
+  routes.route('/', agentSettingRoutes());
 
   routes.get('/', async (c) => {
     const { household, opened } = c.var;

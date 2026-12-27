@@ -117,7 +117,7 @@ describe('頼む・引き受ける', () => {
           `INSERT INTO households SELECT ?1, ?2, 1, name, 1, 1, 0, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL, NULL FROM households WHERE vault_id = ?3`,
         ).bind(vault, heir.id, owner.vault),
         env.DB.prepare(
-          "INSERT INTO household_members VALUES (?, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL)",
+          "INSERT INTO household_members VALUES (?, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL, 0)",
         ).bind(vault, heir.id),
       ]),
     );
@@ -173,6 +173,15 @@ describe('替える', () => {
     expect((await owner.list()).households).toEqual([]);
     expect(await count('household_handovers', `account_id = '${owner.id}'`)).toBe(0);
     expect(await outsider.vaultKey()).toEqual(await heir.vaultKey());
+  });
+
+  it('譲った人のエージェントは、前にメンバーとして許されていても、不可から始まる', async () => {
+    const { owner, heir, other, everyone } = await family();
+    await env.DB.prepare('UPDATE household_members SET agent_allowed = 1').run();
+    await handOver(owner, heir, everyone);
+    const { members } = await other.shared();
+    const allowed = Object.fromEntries(members.map((it) => [it.accountId, it.agentAllowed]));
+    expect(allowed).toMatchObject({ [owner.id]: false, [other.id]: true });
   });
 
   it('前のオーナーは、オーナーだけの操作のどれもできない', async () => {

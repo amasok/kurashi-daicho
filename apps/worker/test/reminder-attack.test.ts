@@ -84,7 +84,7 @@ const deviceRow = (id: string, accountId: string, removed = false) =>
     removed ? 1 : null,
   );
 const vaultRow = (id: string, kind: 'personal' | 'household', keyVersion = 1) =>
-  run('INSERT INTO vaults VALUES (?, ?, ?, 0)', id, kind, keyVersion);
+  run('INSERT INTO vaults VALUES (?, ?, ?, 0, NULL, 0)', id, kind, keyVersion);
 const wrapRow = (accountId: string, vaultId: string, keyVersion = 1) =>
   run(
     "INSERT INTO vault_key_wraps VALUES ('account', ?, ?, ?, 'x', 0)",
@@ -256,7 +256,7 @@ describe('確かめた後に割り込まれる', () => {
       ),
       ...[owner, guest].map(({ accountId }) =>
         run(
-          "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, NULL, 'edit', NULL)",
+          "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, NULL, 'edit', NULL, 0)",
           vault,
           accountId,
         ),
@@ -588,7 +588,7 @@ describe('送る相手と要るかを、素朴な答えと比べる', () => {
         const role = pick(['view', 'edit'] as const);
         statements.push(
           run(
-            "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, ?, ?, NULL)",
+            "INSERT INTO household_members VALUES (?, ?, 'n', 1, 1, 'n', 1, 1, 0, ?, ?, NULL, 0)",
             id,
             accountId,
             ended ? 1 : null,

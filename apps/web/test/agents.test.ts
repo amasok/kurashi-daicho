@@ -20,7 +20,7 @@ import { noHouseholds } from './support/household.ts';
 
 const HANAKO = 'hanako@example.com';
 const TARO = 'taro@example.com';
-const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false };
+const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false, shared: [] };
 
 /** 製品のほうは、ここでは見ない */
 const noLibrary = {
@@ -44,7 +44,11 @@ async function setUp(remember = true) {
   const browser = new FakeBrowser();
   const server = new FakeAgentServer(browser.server);
   const open = async () => {
-    const identity = browser.tab((...given) => agents.connect(...given));
+    const identity = browser.tab(
+      (...given) => agents.connect(...given),
+      undefined,
+      (...given) => agents.allowVault(...given),
+    );
     const agents: Agents = server.agents(identity);
     followIdentity(identity, noLibrary, agents, noHouseholds);
     await identity.start();
@@ -212,6 +216,8 @@ describe('ログアウトと重なる', () => {
     await identity.signOut();
     expect(agents.state()).toEqual({
       list: 'loading',
+      vault: null,
+      vaultProblem: null,
       connecting: null,
       problem: null,
       abandoned: null,
@@ -400,4 +406,46 @@ it.each([
   ['\ud800', null],
 ])('名前 %j は %j になる', (input, expected) => {
   expect(parseAgentName(input)).toBe(expected);
+});
+
+describe('自分だけの保管庫の設定', () => {
+  const allow = async (identity: Identity, recoveryKey: string, setting: 'access' | 'people') => {
+    await identity.keys.start({ kind: 'allow-agents', setting });
+    await identity.keys.open({ recoveryKey });
+  };
+
+  it('許すのは鍵を開いてから、止めるのは鍵を開かずに', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    await agents.askVault();
+    expect(agents.state().vault).toEqual({ access: true, people: false });
+    await allow(identity, recoveryKey, 'people');
+    expect(screenOf(identity)).toBe('open');
+    expect(server.vault).toEqual({ access: true, people: true });
+    expect(agents.state().vault).toEqual(server.vault);
+    expect(zeros(server.authKeys)).toBe(true);
+    await agents.stopVault('access');
+    expect(server.vault).toEqual({ access: false, people: true });
+    expect(agents.state().vault).toEqual(server.vault);
+  });
+
+  it('断られたら、理由を出し、設定は元のまま', async () => {
+    const { identity, agents, server, recoveryKey } = await setUp();
+    await agents.askVault();
+    server.fail('setVault', 'daily-limit');
+    await allow(identity, recoveryKey, 'people');
+    expect(agents.state()).toMatchObject({
+      vault: { access: true, people: false },
+      vaultProblem: 'daily-limit',
+    });
+  });
+
+  it('止めた応答だけが届かなければ、聞き直して合わせる', async () => {
+    const { agents, server } = await setUp();
+    await agents.askVault();
+    server.lose('setVault');
+    await agents.stopVault('access');
+    expect(agents.state()).toMatchObject({
+      ...{ vault: { access: false }, vaultProblem: 'unreachable' },
+    });
+  });
 });

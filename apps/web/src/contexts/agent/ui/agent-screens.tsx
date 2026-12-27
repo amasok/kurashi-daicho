@@ -10,11 +10,22 @@ const NEW_AGENT_PATH = '/settings/agents/new';
 export const isAgentPath = (path: string): boolean =>
   path === AGENTS_PATH || path === NEW_AGENT_PATH;
 
+/** つなぐときに選べる、共有の保管庫 */
+export interface AgentVault {
+  readonly id: string;
+  readonly name: string;
+  /** オーナーが、いま自分のエージェントに許しているか */
+  readonly isAllowed: boolean;
+  /** 自分が「見るだけ」の人でないか */
+  readonly canChange: boolean;
+}
+
 /** 設定の「AI のエージェント」から先 */
 export function AgentScreens({
   agents,
   state,
   path,
+  vaults,
   connection,
   writable,
   busy,
@@ -24,6 +35,8 @@ export function AgentScreens({
   agents: Agents;
   state: AgentsState;
   path: string;
+  /** 鍵を開いてある、共有の保管庫 */
+  vaults: readonly AgentVault[];
   connection: Connection;
   writable: boolean;
   /** 鍵を開く画面へ移っている */
@@ -54,6 +67,7 @@ export function AgentScreens({
       <NewAgentScreen
         agents={agents}
         state={state}
+        vaults={vaults}
         connection={connection}
         busy={busy}
         onBack={() => {
@@ -71,6 +85,7 @@ export function AgentScreens({
     <AgentsScreen
       agents={agents}
       state={state}
+      vaults={vaults}
       connection={connection}
       writable={writable}
       onBack={() => {

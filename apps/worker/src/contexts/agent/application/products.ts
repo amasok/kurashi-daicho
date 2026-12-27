@@ -1,5 +1,6 @@
-import type { AgentToken, RecordKey } from '@torisetsu/crypto';
+import type { AgentToken } from '@torisetsu/crypto';
 import {
+  accepts,
   type CalendarDate,
   dateInJapan,
   documentsInUse,
@@ -18,9 +19,9 @@ import {
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
-import { openRecordKey } from './session.ts';
+import { openVaultKeys, type VaultKeys } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
 
@@ -32,8 +33,7 @@ export interface ProductFilter {
 }
 
 export type ReadRefusal =
-  | 'unauthenticated'
-  | 'daily-limit'
+  | Exclude<CallOutcome, 'counted'>
   | 'cursor-mismatch'
   /** ないか、消してある。ほかの人のものも同じ */
   | 'not-found'
@@ -62,19 +62,19 @@ export async function findProducts(
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;
 
-  const key = await openRecordKey(session, token);
+  const keys = await openVaultKeys(session, token);
   const asked = ['find_products', query, expiresWithinDays, waitingForManual, kind];
-  const after = cursor === undefined ? 0 : await openCursor(session, key, cursor, asked);
+  const after = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (after === undefined) return { refusal: 'cursor-mismatch' } satisfies Refused;
   const page = await products.page(session, after, at);
-  if (!page) return { refusal: 'unauthenticated' } satisfies Refused;
+  if (!page) return { refusal: await sessions.whyClosed(session, at) } satisfies Refused;
 
   const today = dateInJapan(at);
   const filter = {
     ...{ query, kind, waitingForManual },
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
-  const opened = await openPage(session, key, page.products);
+  const opened = await openPage(session, keys, page.products);
   const found = opened.flatMap(({ sealed, product }) =>
     product && matches(product, filter, today) ? [summaryOf(sealed, product, today)] : [],
   );
@@ -84,7 +84,8 @@ export async function findProducts(
     products: found,
     /** 開けないか、新しすぎて読めないものの数 */
     unreadable,
-    cursor: page.more && last ? await sealCursor(session, key, last.change, asked) : undefined,
+    cursor:
+      page.more && last ? await sealCursor(session, keys.current, last.change, asked) : undefined,
   };
 }
 
@@ -98,9 +99,11 @@ export async function getProduct(
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;
   const sealed = await products.find(session, id, at);
-  if (sealed === undefined) return { refusal: 'unauthenticated' } satisfies Refused;
-  if (sealed === null || sealed === 'deleted') return { refusal: 'not-found' } satisfies Refused;
-  const product = await openProduct(session, await openRecordKey(session, token), sealed);
+  if (sealed === undefined) {
+    return { refusal: await sessions.whyClosed(session, at) } satisfies Refused;
+  }
+  if (!sealed || sealed.deleted) return { refusal: 'not-found' } satisfies Refused;
+  const product = await openProduct(session, await openVaultKeys(session, token), sealed);
   if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
   return product
     ? detailOf(sealed, product, dateInJapan(at))
@@ -110,13 +113,13 @@ export async function getProduct(
 /** 開けないものは、`product` が undefined になる。見せないものは、並びに入れない */
 export const openPage = async (
   session: AgentSession,
-  key: RecordKey,
+  keys: VaultKeys,
   products: readonly SealedProduct[],
 ) => {
   const opened = await Promise.all(
     products.map(async (sealed) => ({
       sealed,
-      product: await openProduct(session, key, sealed),
+      product: await openProduct(session, keys, sealed),
     })),
   );
   return opened.flatMap(({ sealed, product }) => (product === HIDDEN ? [] : [{ sealed, product }]));
@@ -139,7 +142,9 @@ function matches(
     const nearest = nearestDeadline(product, today);
     if (!nearest || nearest.dueOn > until) return false;
   }
-  return !waitingForManual || (product.disposedOn === undefined && !hasManual(product));
+  if (!waitingForManual) return true;
+  const isWaiting = product.disposedOn === undefined && !hasManual(product);
+  return isWaiting && accepts(kindOf(product), 'documents');
 }
 
 type Head = Pick<SealedProduct, 'id' | 'version'>;
@@ -190,7 +195,9 @@ export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate
 });
 
 export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate) {
-  const { price, note, siteUrl, purchasedOn } = product;
+  const { price, siteUrl, purchasedOn } = product;
+  // 前の画面で「人」に入ったメモには、番号が書いてあるかもしれない
+  const note = accepts(kindOf(product), 'note') ? product.note : undefined;
   return {
     ...headOf(sealed, product),
     price,

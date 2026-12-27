@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import type { ListItem } from '../application/lists.ts';
 import type { LibraryState, ProductEntry } from '../application/state.ts';
 import { VaultFilter } from './filters.tsx';
@@ -56,6 +56,13 @@ export function TopPane({
   pane: TopPaneProps;
   children: ReactNode;
 }) {
+  const result = useRef<HTMLParagraphElement>(null);
+  const last = useRef(notice);
+  // まとめて移す枠は、終わると消えるので、フォーカスを結果へ移す。画面を開いたときは、見出しに置く
+  useEffect(() => {
+    if (notice !== null && notice !== last.current) result.current?.focus();
+    last.current = notice;
+  }, [notice]);
   const register = () => {
     if (writable) navigation.goTo('/products/new');
   };
@@ -93,7 +100,13 @@ export function TopPane({
         </div>
       )}
       <div className="notices">
-        <div role="status">{notice && <p className="note">{notice}</p>}</div>
+        <div role="status">
+          {notice && (
+            <p ref={result} tabIndex={-1} className="note">
+              {notice}
+            </p>
+          )}
+        </div>
         <Receiving
           state={state}
           online={online}

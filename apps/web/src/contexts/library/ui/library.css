@@ -214,6 +214,49 @@
   margin-bottom: -18px;
 }
 
+/* 一覧で選んで、まとめて移す */
+.picking {
+  padding: 0 20px 8px;
+}
+
+.pick-start {
+  align-self: flex-start;
+  padding: 0;
+  margin-bottom: -18px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.pick-start[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.pick {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  cursor: pointer;
+}
+
+.pick input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.pick:has(:disabled) {
+  opacity: 0.6;
+}
+
 .order-choice {
   min-height: 44px;
   padding: 0;

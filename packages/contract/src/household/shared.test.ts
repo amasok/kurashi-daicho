@@ -6,7 +6,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const sealed = `AQ${'A'.repeat(40)}`;
 const wrap = `AQ${'A'.repeat(80)}`;
 const name = { content: sealed, keyVersion: 1, version: 1 };
-const member = { accountId: ID, name, role: 'view', joinedAt: 1 };
+const member = { accountId: ID, name, role: 'view', joinedAt: 1, agentAllowed: true };
 const request = { accountId: ID, content: sealed, requestedAt: 1, nameVersion: 0 };
 const invite = { id: ID, keyVersion: 1, secret: wrap, role: 'edit', expiresAt: 1, request };
 const household = {
@@ -22,10 +22,12 @@ const household = {
   directInvites: [{ id: ID, accountId: ID, role: 'view', expiresAt: 1 }],
   handover: { id: ID, accountId: ID, expiresAt: 1, acceptedAt: null },
   handoverMessages: [{ term: 2, managerId: ID, keyVersion: 1, content: sealed }],
+  ...{ agentAccess: true, agentPeople: true },
 };
 const received = {
   ...{ id: ID, householdId: ID, managerId: ID, term: 1, role: 'view', keyVersion: 1 },
   ...{ content: sealed, keyWrap: wrap, expiresAt: 1, members: 1, notesVersion: 0, nameVersion: 0 },
+  agentAccess: true,
 };
 const response = {
   enabled: true,
@@ -67,7 +69,7 @@ describe('後の段で、応答に足しても、前の画面が読める', () =
   });
 
   it('知らない種類の知らせは飛ばし、知っているものは読む', () => {
-    const events = [event, { kind: 'moved-out', to: ID }, { ...event, extra: 1 }];
+    const events = [event, { kind: 'made-up', to: ID }, { ...event, extra: 1 }];
     expect(sharedEventsResponseSchema.parse({ events, more: false })).toEqual({
       events: [event, event],
     });

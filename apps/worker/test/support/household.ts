@@ -736,7 +736,7 @@ export async function admit(owner: Person, guest: Person, role: MemberRole = 'ed
 }
 
 /** 共有の VK で、名前か知らせを暗号化する */
-async function seal(
+export async function seal(
   vaultKey: VaultKey,
   vault: string,
   type: string,

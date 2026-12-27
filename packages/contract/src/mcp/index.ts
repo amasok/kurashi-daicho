@@ -70,10 +70,23 @@ const DAYS = 'expiresWithinDays は 0 から 36500 までの整数にしてく�
 const CURSOR = 'cursor は、前の結果にある文字列をそのまま渡してください';
 const ID = 'id は、find_products が返した id を渡してください';
 
-/** エージェントが使える種類。ほかの種類の記録は、どの道具にも出さない (docs/stage-6.md) */
+/** いつでも使える種類。「人」は、保管庫で許したときだけ (docs/stage-5.md の「エージェント」) */
 const AGENT_KINDS = ['product', 'car', 'home', 'contract'] as const satisfies readonly Kind[];
 const KIND = `kind は ${AGENT_KINDS.join('・')} のどれかにしてください`;
 const kindSchema = z.enum(AGENT_KINDS, KIND);
+const PEOPLE_KINDS = [...AGENT_KINDS, 'person'] as const satisfies readonly Kind[];
+const peopleKindSchema = z.enum(
+  PEOPLE_KINDS,
+  `kind は ${PEOPLE_KINDS.join('・')} のどれかにしてください`,
+);
+
+const VAULT = 'vault は、list_vaults が返した id を渡してください';
+/** 共有の保管庫を使えるトークンにだけ、どの道具にも足す引数 */
+export const vaultArgumentSchema = idWithError(VAULT)
+  .optional()
+  .describe('使う保管庫の id。list_vaults が返した id。渡さなければ、自分だけの保管庫');
+
+export const listVaultsArgumentsSchema = z.strictObject({}, '使える引数はありません');
 
 export const findProductsArgumentsSchema = z.strictObject(
   {
@@ -107,6 +120,15 @@ export const findProductsArgumentsSchema = z.strictObject(
   },
   '使える引数は query・expiresWithinDays・kind・waitingForManual・cursor だけです',
 );
+
+/** 「人」を許した保管庫で使う */
+export const findPeopleArgumentsSchema = findProductsArgumentsSchema.extend({
+  kind: peopleKindSchema
+    .optional()
+    .describe(
+      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、person は人',
+    ),
+});
 
 export const getProductArgumentsSchema = z.strictObject(
   { id: idWithError(ID).describe('製品の ID。find_products が返した id') },
@@ -382,6 +404,15 @@ export const addProductArgumentsSchema = z.strictObject(
   },
   '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・links・manualUrl・notDuplicateOf・cursor だけです',
 );
+
+/** 「人」を許した保管庫で使う */
+export const addPersonArgumentsSchema = addProductArgumentsSchema.extend({
+  kind: peopleKindSchema
+    .optional()
+    .describe(
+      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
+    ),
+});
 
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
