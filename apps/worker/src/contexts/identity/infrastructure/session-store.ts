@@ -129,6 +129,13 @@ export function sessionStore(
               eq(accounts.detachedBy, 'withdrawal'),
               eq(accounts.authKeyHash, proof.authKeyHash),
               reachable(now),
+              // 端末を登録できずに開けないなら、退会も取り消さない
+              device
+                ? or(
+                    usableDevice ?? undefined,
+                    sql`NOT EXISTS (SELECT 1 FROM ${devices} WHERE ${devices.id} = ${device.id})`,
+                  )
+                : undefined,
               // 前のコードに戻していた間に、同じアドレスで登録されていた
               sql`NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL)`,
             )

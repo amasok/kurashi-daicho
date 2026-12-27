@@ -102,6 +102,8 @@ export function createKeyChanges(host: KeyChangesHost) {
     try {
       await api.withdraw(authKey);
     } catch (error) {
+      // はっきり断られた。退会は済んでいないので、何も消さずに確かめ直す
+      if (error instanceof ApiError && error.code === 'unauthenticated') return look();
       // 応答だけが届かなかったのなら、いまのログインも切れている。ほかの端末から切られたのかも
       // しれないので、済んだとは言わず、メールで確かめてもらう
       const session = await api.session().catch(() => undefined);

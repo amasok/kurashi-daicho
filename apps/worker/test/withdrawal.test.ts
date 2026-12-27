@@ -14,6 +14,7 @@ import {
   dump,
   expectError,
   newAccount,
+  newDevice,
   OTHER_ALLOWED,
   register,
   Server,
@@ -211,6 +212,19 @@ describe('取り消す', () => {
     const proof = await signUnlock(session, account, await back.unlockChallenge());
     await expectError(await back.post('/api/identity/unlock/device', proof), 403, 'proof_rejected');
     expect(await count('accounts', 'detached_at IS NULL')).toBe(0);
+  });
+
+  it('外された端末を付けて断られたら、退会も取り消さない。新しい端末なら開ける', async () => {
+    const { sent, server, browser, account } = await setUp();
+    await withdraw(browser, account);
+    const back = await comeIn(server, sent);
+    const { authKey, device } = account.request;
+    const open = (body: object | null) =>
+      back.post(AUTH_KEY, { authKey, device: body, cancelWithdrawal: true });
+    await expectError(await open(device), 403, 'proof_rejected');
+    expect(await count('accounts', 'detached_at IS NULL')).toBe(0);
+    await sessionOf(await open((await newDevice()).request));
+    expect(await count('accounts', 'detached_at IS NULL')).toBe(1);
   });
 
   it('ふつうのアカウントを開くときに付けても、知らせず、ただ開く', async () => {

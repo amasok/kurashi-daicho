@@ -1,5 +1,5 @@
 // 設定からの、メールアドレスの変更と退会
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Identity, View } from '../src/contexts/identity/index.ts';
 import { CODE, FakeAuthenticator, FakeBrowser } from './support/fakes.ts';
 
@@ -174,6 +174,22 @@ describe('退会する', () => {
     await identity.keys.open('passkey');
     expect(viewOf(identity, 'entry').notice).toBe('withdrawal-uncertain');
     expect(browser.store.current).toBeNull();
+  });
+
+  it('送る直前にログインが切れて断られたら、鍵も変更も消さない', async () => {
+    const { identity, browser, server } = await signUp();
+    await start(identity, ['r1']);
+    const release = server.hold('withdraw');
+    const opening = identity.keys.open('passkey');
+    await vi.waitFor(() => {
+      expect(server.calls).toContain('withdraw');
+    });
+    server.session = null;
+    release();
+    await opening;
+    expect(viewOf(identity, 'open').connection).toBe('signed-out');
+    expect(browser.store.current).not.toBeNull();
+    expect(browser.discarded).toEqual([]);
   });
 
   it('届かなかったときは、何も消さず、もう一度試せる', async () => {

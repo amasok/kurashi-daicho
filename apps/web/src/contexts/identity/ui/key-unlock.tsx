@@ -178,8 +178,7 @@ function describe(
           <>
             <p className="text">
               すべての端末がすぐに使えなくなり、30 日後に、製品も書類もすべて消えます。
-              {change.unsent.length > 0 &&
-                `まだ送っていない変更 ${String(change.unsent.length)} 件は、いま消えます。`}
+              {change.unsent.length > 0 && 'まだ送っていない変更は、いま消えます。'}
             </p>
             <p className="note">確かめるために、鍵を開いてください。開くと、すぐに退会します。</p>
           </>
