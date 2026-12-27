@@ -3,6 +3,7 @@ import {
   type CalendarDate,
   type Conflict,
   type DocumentType,
+  type ImageProblem,
   MAX_FILES,
   MAX_LINKS,
   MAX_URL_LENGTH,
@@ -19,10 +20,12 @@ import {
   type UrlProblem,
   type Warranty,
 } from '@torisetsu/domain/library';
+import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
 import type { Progress } from '../application/sender.ts';
+import type { SiteImageProblem } from '../application/site-images.ts';
 import type { LibraryState, Waiting, WriteProblem } from '../application/state.ts';
 
 /** 失敗の文。入力した値は入れない */
@@ -103,9 +106,10 @@ export const ITEM_NAMES = {
   purchasedOn: '購入日',
   price: '購入価格',
   note: 'メモ',
+  siteUrl: '公式サイト',
   disposedOn: '手放した日',
 };
-export const PICTURE_NAME = '製品の写真';
+export { PICTURE_NAME };
 export const CONFLICT_NAMES = {
   ...ITEM_NAMES,
   warranty: '保証',
@@ -136,6 +140,33 @@ export const PHOTO_PROBLEMS: Record<PhotoProblem, string> = {
   'too-large': '写真が大きすぎます。5,000 万画素までの写真を選んでください。',
   broken: '写真を開けませんでした。ほかの写真を選んでください。',
 };
+
+const SITE_IMAGE_REFUSALS: Record<ImageProblem, string> = {
+  not_found: '公式サイトに、ページか画像がもうありませんでした。',
+  no_image: '公式サイトのページに、使える画像がありませんでした。',
+  not_image: '公式サイトの画像は、使えない形式でした。',
+  too_large: '公式サイトの画像は、10 MB を超えていました。',
+  unknown_size: '公式サイトが、画像の大きさを伝えてきませんでした。',
+  unreachable: '公式サイトにつながらないか、断られました。',
+};
+
+/** 公式サイトの画像を取ってこられなかった理由と、次にできること */
+export function siteImageText(problem: SiteImageProblem): string {
+  const instead = '写真を撮るか、選んでください。';
+  if ('source' in problem) return SITE_IMAGE_REFUSALS[problem.source] + instead;
+  if ('photo' in problem) return `公式サイトの画像を開けませんでした。${instead}`;
+  switch (problem.code) {
+    case 'daily-limit':
+      return `今日は、公式サイトから取ってこられる回数に達しました。日本時間の朝 9 時を過ぎると、また使えます。いまは、${instead}`;
+    case 'unreachable':
+      return `つながらないので、公式サイトの画像を取ってこられませんでした。${instead}`;
+    case 'trouble':
+    case 'closed':
+      return `公式サイトの画像を取ってこられませんでした。${instead}`;
+    default:
+      return PROBLEMS[problem.code];
+  }
+}
 
 /** PDF を受け付けられない理由 */
 export const PDF_PROBLEMS: Record<PdfProblem, string> = {

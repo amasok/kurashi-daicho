@@ -2,14 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDocument,
-  documentsInUse,
   dropDocument,
-  pictureOf,
   recentlyDeleted,
   removeDocument,
   replaceFiles,
   restoreDocument,
 } from './documents.ts';
+import { documentsInUse, pictureOf } from './picture.ts';
 import { mergeProducts } from './merge.ts';
 import {
   DELETED_LIFETIME,

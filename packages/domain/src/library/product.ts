@@ -65,7 +65,7 @@ export interface ProductDocument {
   readonly files: readonly ProductFile[];
   /** 消した日時 (ミリ秒)。戻せる間だけ残る */
   readonly deletedAt?: number;
-  /** エージェントが渡した URL から取ってきたものなら、その URL */
+  /** エージェントが渡した URL から、端末が取ってきたものなら、その URL */
   readonly sourceUrl?: string;
 }
 
@@ -118,6 +118,27 @@ export interface ManualState {
 }
 
 /**
+ * エージェントが公式サイトを渡し、写真がなかったときに、次に開いた端末が画像を取ってくるための状態。
+ * 写真が付くか、公式サイトが変わったら消す
+ */
+export interface SitePictureState {
+  /**
+   * 知らない値も読む
+   * - `found`: まだ取りに行っていない
+   * - `failed`: 取ってこられなかった。同じ公式サイトには、もう勝手に行かない
+   */
+  readonly status: string;
+  /** 渡されたときの公式サイト */
+  readonly url?: string;
+  /** これから作る、写真の書類の ID。2 台が同時に取ってきても、1 つにまとめるために先に決める */
+  readonly documentId?: string;
+  /** 取得元の失敗で、試した回数。開き直しても、続きから数える */
+  readonly tries?: number;
+  /** `failed` の理由。知らない値も読む */
+  readonly reason?: string;
+}
+
+/**
  * 製品の記録。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
@@ -133,6 +154,8 @@ export interface Product {
   readonly price?: number;
   /** 改行も入る */
   readonly note?: string;
+  /** 製品の公式サイト。リンクと同じく `isLinkUrl` に合うもの */
+  readonly siteUrl?: string;
   /** 手放した日。`deletedAt` とは違い、30 日たっても消えない */
   readonly disposedOn?: CalendarDate;
   readonly warranties: readonly Warranty[];
@@ -141,6 +164,7 @@ export interface Product {
   readonly picture?: Picture;
   readonly agent?: AgentMark;
   readonly manual?: ManualState;
+  readonly sitePicture?: SitePictureState;
   /** 端末の時計での日時 (ミリ秒) */
   readonly editedAt: number;
   readonly deletedAt?: number;
@@ -262,6 +286,14 @@ const MANUAL = {
   reason: optional(isText),
 } satisfies Record<keyof ManualState, Check>;
 
+const SITE_PICTURE = {
+  status: isText,
+  url: optional(isLinkUrl),
+  documentId: optional(isId),
+  tries: optional((value) => Number.isSafeInteger(value) && Number(value) >= 0),
+  reason: optional(isText),
+} satisfies Record<keyof SitePictureState, Check>;
+
 const PRODUCT = {
   format: integer(1, Number.MAX_SAFE_INTEGER),
   name: isText,
@@ -271,6 +303,7 @@ const PRODUCT = {
   purchasedOn: optional(isDate),
   price: optional(integer(0, MAX_PRICE)),
   note: optional(textWithin(MAX_NOTE_LENGTH)),
+  siteUrl: optional(isLinkUrl),
   disposedOn: optional(isDate),
   warranties: listOf(
     WARRANTY,
@@ -281,6 +314,7 @@ const PRODUCT = {
   picture: optional(fieldsOf(PICTURE)),
   agent: optional(fieldsOf(AGENT)),
   manual: optional(fieldsOf(MANUAL)),
+  sitePicture: optional(fieldsOf(SITE_PICTURE)),
   editedAt: isTime,
   deletedAt: optional(isTime),
 } satisfies Record<keyof Product, Check>;

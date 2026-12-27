@@ -12,6 +12,7 @@ import {
   PRODUCT_FORMAT,
   similarTo,
   type WarrantyType,
+  withSitePictureWanted,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
@@ -29,6 +30,8 @@ export interface ProductToAdd {
   readonly purchasedOn?: string | undefined;
   readonly price?: number | undefined;
   readonly note?: string | undefined;
+  /** 製品の公式サイト。ここでは見に行かない */
+  readonly siteUrl?: string | undefined;
   readonly warranties?:
     | readonly {
         readonly type: WarrantyType;
@@ -139,11 +142,11 @@ export async function addProduct(
 
 /** `cursor` を結び付ける引数。書いた順番が違っても、同じ中身なら同じになる */
 const queryOf = (input: ProductToAdd): readonly unknown[] => {
-  const { name, nickname, maker, model, purchasedOn, price, note } = input;
+  const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
   const { warranties = [], links = [], manualUrl, notDuplicateOf = [] } = input;
   return [
     'add_product',
-    ...[name, nickname, maker, model, purchasedOn, price, note],
+    ...[name, nickname, maker, model, purchasedOn, price, note, siteUrl],
     warranties.map(({ type, startsOn, months, endsOn }) => [type, startsOn, months, endsOn]),
     links.map(({ type, name: label, url }) => [type, label, url]),
     manualUrl,
@@ -185,11 +188,11 @@ async function withManual(
 }
 
 function newProduct(input: ProductToAdd, at: number): Product {
-  const { name, nickname, maker, model, purchasedOn, price, note } = input;
+  const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
-  return {
+  const product = {
     format: PRODUCT_FORMAT,
-    ...{ name, nickname, maker, model, price, note },
+    ...{ name, nickname, maker, model, price, note, siteUrl },
     purchasedOn: purchasedOn as CalendarDate | undefined,
     warranties: (input.warranties ?? []).map((warranty) => ({
       id: crypto.randomUUID(),
@@ -200,6 +203,7 @@ function newProduct(input: ProductToAdd, at: number): Product {
       links.length > 0 ? links.map((link) => ({ id: crypto.randomUUID(), ...link })) : undefined,
     editedAt: at,
   } as unknown as Product;
+  return withSitePictureWanted(product, crypto.randomUUID());
 }
 
 /** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */

@@ -17,6 +17,7 @@ const eslint = new ESLint({
   ruleFilter: ({ ruleId }) =>
     [
       'no-restricted-globals',
+      'no-restricted-imports',
       'no-restricted-syntax',
       '@typescript-eslint/no-restricted-types',
     ].includes(ruleId),
@@ -95,6 +96,33 @@ describe('R2 を呼ぶ場所', () => {
     await expect(
       brokenRules(R2, "export const a = ({ FILES }: Env) => FILES.get('a');"),
     ).resolves.toEqual([]);
+  });
+});
+
+// 人やエージェントが渡した URL は、行き先を確かめるファイルからだけ取りに行く (docs/stage-4.md)
+describe('外の URL を取りに行く場所', () => {
+  const OUTSIDE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
+
+  it.each(['fetch(url)', "globalThis['fetch'](url)", 'self.fetch(url)', 'new WebSocket(url)'])(
+    'ほかのファイルからは使えない: %s',
+    async (call) => {
+      const code = `export const a = (url: string) => ${call};`;
+      for (const path of [
+        'apps/worker/src/app/a.ts',
+        'apps/worker/src/contexts/library/application/a.ts',
+        'apps/worker/src/contexts/library/http/outside.ts',
+        'apps/worker/src/contexts/library/infrastructure/site-source.ts',
+      ]) {
+        await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-globals']);
+      }
+      await expect(brokenRules(OUTSIDE, code)).resolves.toEqual([]);
+    },
+  );
+
+  it('ソケットも、ほかのファイルからは開けない', async () => {
+    const code = "import { connect } from 'cloudflare:sockets';\nexport const a = connect;";
+    const path = 'apps/worker/src/contexts/library/infrastructure/site-source.ts';
+    await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-imports']);
   });
 });
 

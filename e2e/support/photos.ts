@@ -257,3 +257,10 @@ export function filesOnDevice(
     return { files: files.length, chunks: chunks.length, text };
   });
 }
+
+/** JPEG にした後の色なので、少しの違いは許す */
+export const near = (actual: number[] | undefined, expected: number[]) => {
+  for (const [index, value] of expected.entries()) {
+    expect(Math.abs((actual?.[index] ?? -999) - value)).toBeLessThan(40);
+  }
+};

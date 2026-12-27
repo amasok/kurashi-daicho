@@ -1,8 +1,11 @@
 import { idSchema } from '@torisetsu/contract/encoding';
 import {
   fetchManualRequestSchema,
+  fetchSiteImageRequestSchema,
   type FileRefusalResponse,
   type FileStatusResponse,
+  findSiteImagesRequestSchema,
+  type ImageRefusalResponse,
   listProductsQuerySchema,
   type ManualRefusalResponse,
   type ListProductsResponse,
@@ -11,6 +14,7 @@ import {
   putProductRequestSchema,
   type PutProductResponse,
   registerFileRequestSchema,
+  type SiteImagesResponse,
   type UsageResponse,
 } from '@torisetsu/contract/library';
 import type { ErrorResponse } from '@torisetsu/contract/system';
@@ -25,9 +29,11 @@ import type {
   LibraryDependencies,
   OpenSession,
   Refusal,
+  SiteRefusal,
   StoredProduct,
 } from '../application/ports.ts';
 import { purgeProduct, putProduct } from '../application/products.ts';
+import { fetchSiteImage, findSiteImages } from '../application/site-images.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
 export interface LibraryVariables {
@@ -196,6 +202,27 @@ export function libraryRoutes() {
     return sendBytes(c, found);
   });
 
+  // ページの中身は端末に渡さない。返すのは、取りに行ってよいと確かめた画像の URL だけ
+  routes.post('/site-images', async (c) => {
+    const { library, opened } = c.var;
+    const body = await readJson(c, findSiteImagesRequestSchema);
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const found = await findSiteImages(library, opened, body.url);
+    if (typeof found === 'string') return refuse(c, found);
+    if ('reason' in found) return refuseImage(c, found);
+    return c.json<SiteImagesResponse>({ images: [...found] });
+  });
+
+  // 画像は保存せず、先頭だけを確かめて流す。画素数は、端末が広げる前に確かめる
+  routes.post('/site-images/fetch', async (c) => {
+    const { library, opened } = c.var;
+    const body = await readJson(c, fetchSiteImageRequestSchema);
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const found = await fetchSiteImage(library, opened, body.url);
+    if (typeof found === 'string') return refuse(c, found);
+    return 'reason' in found ? refuseImage(c, found) : sendBytes(c, found);
+  });
+
   routes.get('/usage', async (c) => {
     const { library, opened } = c.var;
     const { recordBytes, fileBytes, files } = await library.products.usage(opened.accountId);
@@ -212,6 +239,9 @@ export function libraryRoutes() {
 
   return routes;
 }
+
+const refuseImage = (c: Context, { reason, retryable }: SiteRefusal) =>
+  c.json<ImageRefusalResponse>({ error: 'image_refused', reason, retryable }, 422);
 
 /** URL を直接開かれても、画面として動かないようにする (docs/file-security.md) */
 const sendBytes = (c: Context, { body, bytes }: { body: ReadableStream; bytes: number }) =>

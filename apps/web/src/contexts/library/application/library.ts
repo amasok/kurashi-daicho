@@ -30,8 +30,9 @@ import {
   isViewable,
   type MemoryFiles,
 } from './files.ts';
+import { fetchWaiting, type FetchTry, hasWaiting } from './fetching.ts';
 import { heldMark, written } from './held.ts';
-import { fetchManuals, hasWaitingManual, type ManualTry } from './manuals.ts';
+import { manualKind } from './manuals.ts';
 import { type CheckedPdf, checkPdf } from './pdf.ts';
 import { fillPlaced } from './placing.ts';
 import {
@@ -70,6 +71,8 @@ import {
   type Shelved,
   type Shown,
 } from './shelf.ts';
+import { type SiteImages, siteImagesFor } from './site-images.ts';
+import { sitePictureKind } from './site-pictures.ts';
 import {
   CLOSED,
   isDeleted,
@@ -82,7 +85,7 @@ import {
 const RETRY_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
 /** 「端末に置く」を選んだ書類を、また取りに行くまでの間隔 */
 const PLACE_DELAY = 60_000;
-/** 説明書を取りに行けなかったときに、また試すまでの間隔。続くほど長くする */
+/** 説明書や写真を取りに行けなかったときに、また試すまでの間隔。続くほど長くする */
 const MANUAL_DELAYS = [60_000, 5 * 60_000, 60 * 60_000] as const;
 /** 1 日の上限に達したときの間隔 */
 const DAILY_LIMIT_DELAY = 60 * 60_000;
@@ -166,7 +169,7 @@ interface Opened {
     readonly failures: Map<string, number>;
     cancelRetry: () => void;
   };
-  /** エージェントが渡した URL の説明書を取ってくること */
+  /** エージェントが渡した URL の説明書と、公式サイトの写真を取ってくること */
   readonly manuals: {
     running: Promise<void> | null;
     again: boolean;
@@ -174,7 +177,7 @@ interface Opened {
     until: number;
     /** 自分の側の理由で、続けて止まった回数 */
     failures: number;
-    readonly tries: Map<string, ManualTry>;
+    readonly tries: Map<string, FetchTry>;
     readonly closing: AbortController;
     cancelRetry: () => void;
   };
@@ -258,7 +261,7 @@ export function createLibrary(ports: LibraryPorts) {
         until: 0,
         failures: 0,
         // 鍵が替わって開き直しても、取得元に何度も頼まない
-        tries: before?.manuals.tries ?? new Map<string, ManualTry>(),
+        tries: before?.manuals.tries ?? new Map<string, FetchTry>(),
         closing: new AbortController(),
         cancelRetry: () => undefined,
       },
@@ -565,7 +568,7 @@ export function createLibrary(ports: LibraryPorts) {
     }
   }
 
-  /** エージェントが渡した URL の説明書を取ってくる。つながっているときに呼ぶ */
+  /** エージェントが渡した URL の説明書と、公式サイトの写真を取ってくる。つながっているときに呼ぶ */
   function fetchFound(): void {
     const mine = opened;
     if (!mine) return;
@@ -585,6 +588,20 @@ export function createLibrary(ports: LibraryPorts) {
     })();
   }
 
+  const manual = manualKind({
+    api,
+    pdf: ports.pdf,
+    keep: (...args) => documents.keepManual(...args),
+    giveUp: (...args) => documents.failManual(...args),
+  });
+  const sitePicture = sitePictureKind({
+    api,
+    photos: ports.photos,
+    keep: (...args) => documents.keepSitePicture(...args),
+    noteTries: (...args) => documents.noteSitePictureTries(...args),
+    giveUp: (...args) => documents.failSitePicture(...args),
+  });
+
   async function fetchAll(mine: Opened): Promise<void> {
     const { manuals } = mine;
     const { signal } = manuals.closing;
@@ -593,32 +610,36 @@ export function createLibrary(ports: LibraryPorts) {
     let next = Infinity;
     for (const shelf of mine.shelves) {
       // 待っているものがなければ、ほかのタブを待たない
-      if (!hasWaitingManual(shelf)) continue;
+      if (!hasWaiting(shelf, manual) && !hasWaiting(shelf, sitePicture)) continue;
       await ports.manualAlone(async () => {
         // 順番を待つ間に、ほかのタブが取ってきたかもしれない
         await shelf.reload().catch(() => undefined);
         if (signal.aborted) return;
-        const outcome = await fetchManuals(shelf, {
-          api,
-          pdf: ports.pdf,
-          keep: documents.addFetched,
-          giveUp: documents.failManual,
-          tries: manuals.tries,
-          now,
+        const common = { api, tries: manuals.tries, now, signal };
+        const found = await fetchWaiting(shelf, manual, {
+          ...common,
           working: (id) => {
             if (mine === opened) update({ fetchingManual: id });
           },
-          signal,
         });
-        problem ??= outcome.problem;
-        if (outcome.stopped) stop ??= outcome.problem;
-        next = Math.min(next, outcome.next ?? Infinity);
+        problem ??= found.problem;
+        const outcomes = [found];
+        // 写真は、取れなくても黙って待つ。説明書の文に混ぜない
+        if (!found.stopped && mine === opened) {
+          outcomes.push(
+            await fetchWaiting(shelf, sitePicture, { ...common, working: () => undefined }),
+          );
+        }
+        for (const outcome of outcomes) {
+          if (outcome.stopped) stop ??= outcome.problem;
+          next = Math.min(next, outcome.next ?? Infinity);
+        }
       });
       if (mine !== opened) return;
     }
     if (mine !== opened) return;
     update({ manualProblem: problem });
-    if (problem === 'unauthenticated') ports.sessionLost();
+    if (stop === 'unauthenticated') ports.sessionLost();
     manuals.failures = stop ? manuals.failures + 1 : 0;
     if (stop) manuals.until = now() + manualDelay(stop, manuals.failures);
     const at = stop ? manuals.until : next;
@@ -984,6 +1005,8 @@ export function createLibrary(ports: LibraryPorts) {
     },
 
     photos: ports.photos,
+    /** 人が頼んだときに、公式サイトの画像を取ってくる */
+    siteImages: (url: string): SiteImages => siteImagesFor(url, { api, failed }),
 
     addDocument: (productId: string, document: NewDocument): Promise<WriteProblem | null> =>
       documents.add(productId, document),

@@ -389,6 +389,7 @@ describe('大きい保管庫', () => {
     for (const [who, input] of [
       [agent, { ...KETTLE, name: '架空の加湿器', cursor }],
       [agent, { ...KETTLE, note: 'メモ', cursor }],
+      [agent, { ...KETTLE, siteUrl: 'https://www.example.com/', cursor }],
       [agent, { ...KETTLE, warranties: [{ type: 'maker', months: 1 }], cursor }],
       [agent, { ...KETTLE, notDuplicateOf: [id], cursor }],
       [agent, { ...KETTLE, cursor: found.cursor }],

@@ -35,7 +35,7 @@ const THEIRS: Record<Overlap['origin'], string> = {
 };
 
 /** 長くなるので、小さな字で、改行も出すもの */
-const WRITTEN: readonly Conflict['item'][] = ['note', 'link'];
+const WRITTEN: readonly Conflict['item'][] = ['note', 'link', 'siteUrl'];
 
 /** 送信待ちの重なり。選び終わるまで、自分の変更は消さない */
 export function OverlapScreen({

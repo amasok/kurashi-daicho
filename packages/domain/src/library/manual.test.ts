@@ -11,7 +11,7 @@ import { addDocument, hasManual, removeDocument } from './documents.ts';
 import { itemValue } from './items.ts';
 import { addLink } from './links.ts';
 import { manualToFetch, withFailedManual, withFoundManual, withManualRetried } from './manual.ts';
-import { MAX_MANUAL_URL_LENGTH, readManualUrl } from './manual-url.ts';
+import { MAX_FETCH_URL_LENGTH, readFetchUrl } from './fetch-url.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product, type ProductDocument } from './product.ts';
 import { document, id, product, without } from './test-support.ts';
@@ -45,7 +45,7 @@ describe('サーバーが取りに行ってよい URL', () => {
     ['https://notlocalhost.example/', 'https://notlocalhost.example/'],
     ['https://torisetsu.example.com/', 'https://torisetsu.example.com/'],
   ])('%s は使える', (text, url) => {
-    expect(readManualUrl(text, ['app.example'])).toBe(url);
+    expect(readFetchUrl(text, ['app.example'])).toBe(url);
   });
 
   it.each([
@@ -83,12 +83,12 @@ describe('サーバーが取りに行ってよい URL', () => {
     'https://app.example./',
     'https://torisetsu.app.example/',
     'https://TORISETSU.app.example./',
-    `https://example.com/${'a'.repeat(MAX_MANUAL_URL_LENGTH)}`,
+    `https://example.com/${'a'.repeat(MAX_FETCH_URL_LENGTH)}`,
     // 決まった形にすると長くなる
     `https://example.com/${'あ'.repeat(300)}`,
     '',
   ])('%s は使えない', (text) => {
-    expect(readManualUrl(text, ['app.example'])).toBeUndefined();
+    expect(readFetchUrl(text, ['app.example'])).toBeUndefined();
   });
 });
 

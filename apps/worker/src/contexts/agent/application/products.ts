@@ -8,7 +8,9 @@ import {
   manualToFetch,
   matchesSearch,
   nearestWarranty,
+  pictureOf,
   searchKeys,
+  sitePictureToFetch,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
@@ -132,6 +134,16 @@ const manualStatusOf = (product: AnyProduct) =>
         ? 'failed'
         : 'none';
 
+/** 製品の写真。分かれ方は、説明書と同じ */
+const pictureStatusOf = (product: AnyProduct) =>
+  pictureOf(product)
+    ? 'attached'
+    : sitePictureToFetch(product)
+      ? 'found'
+      : product.sitePicture?.status === 'failed'
+        ? 'failed'
+        : 'none';
+
 function headOf({ id, version }: Head, product: AnyProduct) {
   const { name, nickname, maker, model, purchasedOn, disposedOn } = product;
   const manual = manualStatusOf(product);
@@ -144,11 +156,13 @@ export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate
 });
 
 export function detailOf(sealed: Head, product: AnyProduct) {
-  const { price, note, purchasedOn } = product;
+  const { price, note, siteUrl, purchasedOn } = product;
   return {
     ...headOf(sealed, product),
     price,
     note,
+    siteUrl,
+    picture: pictureStatusOf(product),
     warranties: product.warranties.map((warranty) => {
       const { id, type, startsOn, months, endsOn } = warranty;
       const expiresOn = warrantyExpiry(warranty, purchasedOn);

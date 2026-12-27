@@ -304,6 +304,7 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
     '保証',
     '手放した日',
     'メモ',
+    '公式サイト',
     '書類',
     'リンク',
   ];
@@ -323,6 +324,7 @@ function toCsv(items: readonly Planned['item'][], paths: ReadonlyMap<string, str
       .join('\n'),
     product.disposedOn,
     product.note,
+    product.siteUrl,
     documentsInUse(product)
       .flatMap(({ type, name, files }) =>
         files.map((file) =>

@@ -3,7 +3,7 @@ import {
   type ManualProblem,
   manualToFetch,
   type Product,
-  readManualUrl,
+  readFetchUrl,
   withFoundManual,
 } from '@torisetsu/domain/library';
 import type { ManualChecker } from './ports.ts';
@@ -15,7 +15,7 @@ export type ManualUrlProblem = ManualProblem | 'already_attached';
 export const needsCheck = (product: Product, manualUrl: string | undefined): boolean =>
   manualUrl !== undefined &&
   !hasManual(product) &&
-  manualToFetch(product)?.url !== readManualUrl(manualUrl);
+  manualToFetch(product)?.url !== readFetchUrl(manualUrl);
 
 /**
  * URL の先頭だけを見に行き、よければ残す。PDF は、次に開いた端末が取ってくる
@@ -26,7 +26,7 @@ export async function attachManual(
   product: Product,
   manualUrl: string,
 ): Promise<{ readonly product: Product; readonly problem?: ManualProblem }> {
-  const url = readManualUrl(manualUrl);
+  const url = readFetchUrl(manualUrl);
   const problem = url === undefined ? 'unreachable' : await manuals.check(url);
   return url === undefined || problem
     ? { product, problem: problem ?? 'unreachable' }

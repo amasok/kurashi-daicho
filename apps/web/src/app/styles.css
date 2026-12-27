@@ -1247,6 +1247,19 @@ footer.version {
   line-height: 1.7;
 }
 
+.facts .wide {
+  grid-column: 1 / -1;
+}
+
+.site-link {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
 /* 本人が書いた文。改行をそのまま出す */
 .written {
   overflow-wrap: anywhere;

@@ -16,6 +16,7 @@ import {
 import {
   colorsAt,
   draw,
+  near,
   filesOnDevice,
   heldImages,
   lastImage,
@@ -35,11 +36,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const RED = [255, 0, 0];
-const near = (actual: number[] | undefined, expected: number[]) => {
-  for (const [index, value] of expected.entries()) {
-    expect(Math.abs((actual?.[index] ?? -999) - value)).toBeLessThan(40);
-  }
-};
 
 async function offline(page: Page, value: boolean): Promise<void> {
   const bar = page.getByText('オフラインです');

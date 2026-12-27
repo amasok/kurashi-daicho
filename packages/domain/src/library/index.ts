@@ -10,16 +10,15 @@ export {
 export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
 export {
   addDocument,
-  documentsInUse,
   dropDocument,
   hasManual,
-  pictureOf,
   recentlyDeleted,
   removeDocument,
   replaceFiles,
   restoreDocument,
   settled,
 } from './documents.ts';
+export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
 export {
   addLink,
@@ -41,7 +40,19 @@ export {
   withFoundManual,
   withManualRetried,
 } from './manual.ts';
-export { MAX_MANUAL_URL_LENGTH, readManualUrl } from './manual-url.ts';
+export { MAX_FETCH_URL_LENGTH, readFetchUrl } from './fetch-url.ts';
+export {
+  IMAGE_PROBLEMS,
+  type ImageProblem,
+  MAX_SITE_IMAGE_BYTES,
+  MAX_SITE_IMAGES,
+  type SitePictureFailure,
+  sitePictureToFetch,
+  type WaitingSitePicture,
+  withFailedSitePicture,
+  withSitePictureTried,
+  withSitePictureWanted,
+} from './site-picture.ts';
 export {
   type Conflict,
   mergeProducts,

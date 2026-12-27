@@ -1,7 +1,10 @@
 import {
   type FetchManualRequest,
+  type FetchSiteImageRequest,
   fileRefusalResponseSchema,
   fileStatusResponseSchema,
+  type FindSiteImagesRequest,
+  imageRefusalResponseSchema,
   listProductsResponseSchema,
   manualRefusalResponseSchema,
   type ProductState as SentProductState,
@@ -9,12 +12,14 @@ import {
   type PutProductRequest,
   putProductResponseSchema,
   type RegisterFileRequest,
+  siteImagesResponseSchema,
   usageResponseSchema,
 } from '@torisetsu/contract/library';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
-import { MAX_FILE_BYTES } from '@torisetsu/domain/library';
+import { MAX_FILE_BYTES, MAX_SITE_IMAGE_BYTES } from '@torisetsu/domain/library';
 import {
+  ImageRefused,
   type LibraryApi,
   LibraryError,
   type LibraryErrorCode,
@@ -54,6 +59,8 @@ const FILE_REFUSALS = {
 export function libraryError(failure: keyof typeof CODES, body?: unknown): LibraryError {
   const refused = manualRefusalResponseSchema.safeParse(body).data;
   if (refused) return new ManualRefused(refused.reason, refused.retryable);
+  const image = imageRefusalResponseSchema.safeParse(body).data;
+  if (image) return new ImageRefused(image.reason, image.retryable);
   const refusal = fileRefusalResponseSchema.safeParse(body).data;
   return refusal
     ? new LibraryError(FILE_REFUSALS[refusal.error], refusal.fileIds)
@@ -152,6 +159,24 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
     manual(url, signal) {
       const request: FetchManualRequest = { url };
       return http.postForBytes('/api/library/manuals', request, MAX_FILE_BYTES, signal);
+    },
+
+    async siteImages(url) {
+      const request: FindSiteImagesRequest = { url };
+      const body = await http.post('/api/library/site-images', request);
+      const found = siteImagesResponseSchema.safeParse(body).data;
+      if (!found) throw libraryError('unexpected_response');
+      return found.images;
+    },
+
+    siteImage(url, signal) {
+      const request: FetchSiteImageRequest = { url };
+      return http.postForBytes(
+        '/api/library/site-images/fetch',
+        request,
+        MAX_SITE_IMAGE_BYTES,
+        signal,
+      );
     },
   };
 }

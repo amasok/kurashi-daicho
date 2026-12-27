@@ -7,6 +7,8 @@ import {
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
+  readLinkUrl,
+  settled,
   type Warranty,
   type WarrantyType,
 } from '@torisetsu/domain/library';
@@ -30,11 +32,12 @@ export interface ProductInput {
   readonly purchasedOn: string;
   readonly price: string;
   readonly note: string;
+  readonly siteUrl: string;
   readonly warranties: readonly WarrantyInput[];
 }
 
 /** 空にして保存したら、なくす項目 */
-const ENTERED = ['nickname', 'maker', 'model', 'purchasedOn', 'price', 'note'] as const;
+const ENTERED = ['nickname', 'maker', 'model', 'purchasedOn', 'price', 'note', 'siteUrl'] as const;
 
 export const blankWarranty = (type: WarrantyType): WarrantyInput => ({
   id: crypto.randomUUID(),
@@ -64,6 +67,7 @@ export function toInput(product: Product | null): ProductInput {
     purchasedOn: product?.purchasedOn ?? '',
     price: product?.price === undefined ? '' : String(product.price),
     note: product?.note ?? '',
+    siteUrl: product?.siteUrl ?? '',
     warranties: [maker, ...warranties.filter(({ id }) => id !== maker.id)],
   };
 }
@@ -111,6 +115,8 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   const purchasedOn = parseCalendarDate(input.purchasedOn);
   const price = parsePrice(input.price);
   if (price === undefined && input.price.trim() !== '') return null;
+  const { url: siteUrl } = readLinkUrl(input.siteUrl);
+  if (siteUrl === undefined && input.siteUrl.trim() !== '') return null;
   const [nickname, maker, model, note] = [
     input.nickname.trim(),
     input.maker.trim(),
@@ -129,15 +135,19 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     ...(purchasedOn && { purchasedOn }),
     ...(price !== undefined && { price }),
     ...(note && { note }),
+    ...(siteUrl !== undefined && { siteUrl }),
     warranties: [...warranties.values()],
     editedAt: now,
   };
-  return parseProduct(JSON.stringify(product)).status === 'editable' ? markChecked(product) : null;
+  // 公式サイトを替えたら、前のサイトの画像はもう待たない
+  return parseProduct(JSON.stringify(product)).status === 'editable'
+    ? settled(markChecked(product))
+    : null;
 }
 
 /** 決まりに合わない、はじめの項目。`id` は、保証のとき */
 export function firstMistake(input: ProductInput): {
-  readonly item: 'name' | 'purchasedOn' | 'startsOn' | 'endsOn' | 'price' | 'note';
+  readonly item: 'name' | 'purchasedOn' | 'startsOn' | 'endsOn' | 'price' | 'note' | 'siteUrl';
   readonly id?: string;
 } | null {
   if (input.name.trim() === '') return { item: 'name' };
@@ -149,6 +159,7 @@ export function firstMistake(input: ProductInput): {
   }
   if (input.price.trim() !== '' && parsePrice(input.price) === undefined) return { item: 'price' };
   if (input.note.trim().length > MAX_NOTE_LENGTH) return { item: 'note' };
+  if (input.siteUrl.trim() !== '' && readLinkUrl(input.siteUrl).problem) return { item: 'siteUrl' };
   return null;
 }
 

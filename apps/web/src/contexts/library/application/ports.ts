@@ -1,5 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
-import type { ManualProblem } from '@torisetsu/domain/library';
+import type { ImageProblem, ManualProblem } from '@torisetsu/domain/library';
 import type { PdfPort } from './pdf.ts';
 import type { PhotoPort } from './photo.ts';
 
@@ -69,6 +69,19 @@ export class ManualRefused extends LibraryError {
   }
 }
 
+/** 公式サイトのせいで、画像を取ってこられなかった */
+export class ImageRefused extends LibraryError {
+  readonly reason: ImageProblem;
+  readonly retryable: boolean;
+
+  constructor(reason: ImageProblem, retryable: boolean) {
+    super('trouble');
+    this.name = 'ImageRefused';
+    this.reason = reason;
+    this.retryable = retryable;
+  }
+}
+
 /** サーバーにある、製品の 1 つの版。中身は暗号文のまま */
 export type ProductState = {
   readonly id: string;
@@ -133,6 +146,17 @@ export interface LibraryApi {
    * @throws {ManualRefused} 取得元のせいで、取ってこられなかった
    */
   manual(url: string, signal: AbortSignal): Promise<Bytes | null>;
+  /**
+   * 公式サイトのページから、代表の画像の URL を、サーバーに探してもらう
+   * @throws {ImageRefused} 公式サイトのせいで、見つからなかった
+   */
+  siteImages(url: string): Promise<readonly string[]>;
+  /**
+   * 画像を、サーバーに取ってきてもらう。中身は、使う前に端末でも確かめる
+   * @returns 途中で切れたら null
+   * @throws {ImageRefused}
+   */
+  siteImage(url: string, signal: AbortSignal): Promise<Bytes | null>;
 }
 
 /** 本人が使っている量と上限 */
@@ -356,7 +380,7 @@ export interface LibraryPorts {
   readonly sendAlone: (work: () => Promise<void>) => Promise<void>;
   /** 選んだ製品の書類を取りに行くのも、1 つのタブだけにする */
   readonly placeAlone: (work: () => Promise<void>) => Promise<void>;
-  /** 説明書を取ってくるのも、1 つのタブだけにする */
+  /** 説明書と公式サイトの写真を取ってくるのも、1 つのタブだけにする */
   readonly manualAlone: (work: () => Promise<void>) => Promise<void>;
   /** 端末に置いたものを変えたことを、ほかのタブに知らせる */
   readonly tabs: {

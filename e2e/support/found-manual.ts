@@ -1,4 +1,4 @@
-// エージェントが説明書の URL を渡した製品を置く。サーバーに外の URL を見に行かせないため、
+// エージェントが説明書か公式サイトの URL を渡した製品を置く。サーバーに外の URL を見に行かせないため、
 // 復旧キーから鍵を開き、MCP が書くのと同じ形の記録を直接書く。製品は架空のもの
 import type { Page } from '@playwright/test';
 import {
@@ -18,7 +18,7 @@ const decode = (text: string) => Uint8Array.fromBase64(text, { alphabet: 'base64
 export async function putFoundManual(
   page: Page,
   recoveryKey: string,
-  { name, url }: { name: string; url: string },
+  { name, url, siteUrl }: { name: string; url?: string; siteUrl?: string },
 ): Promise<void> {
   const get = async <T>(path: string) => (await (await page.request.get(path)).json()) as T;
   const { accountId: account } = await get<{ accountId: string }>('/api/identity/session');
@@ -44,7 +44,13 @@ export async function putFoundManual(
   const product: Product = addedByAgent(
     {
       ...{ format: 1, name, warranties: [], documents: [], editedAt: at },
-      manual: { status: 'found', url, documentId: crypto.randomUUID() },
+      ...(url !== undefined && {
+        manual: { status: 'found', url, documentId: crypto.randomUUID() },
+      }),
+      ...(siteUrl !== undefined && {
+        siteUrl,
+        sitePicture: { status: 'found', url: siteUrl, documentId: crypto.randomUUID() },
+      }),
     },
     AGENT,
     at,
