@@ -1,7 +1,7 @@
 // 家族を作る・招く・参加するを、壊しにいく。割り込み、同時の操作、途中の失敗、混ぜた ID、境目
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { householdDependencies } from '../src/app/dependencies.ts';
+import { householdDependencies } from '../src/app/dependencies/household.ts';
 import type { HouseholdDependencies, Proven } from '../src/contexts/household/application/ports.ts';
 import { prove } from '../src/contexts/household/application/prove.ts';
 import type { OpenSession } from '../src/contexts/identity/index.ts';
@@ -78,7 +78,7 @@ async function stage() {
   const { server, manager, guest: member, others } = await setUp(5);
   const [waiting, visitor, founder] = others;
   if (!waiting || !visitor || !founder) throw new Error('unexpected');
-  await manager.create();
+  const { id } = await manager.create();
   await welcome(manager, member);
   const requested = await manager.invite();
   await waiting.join(requested);
@@ -86,7 +86,7 @@ async function stage() {
   const bodies = {
     create: without(await founder.newHousehold()),
     rewrap: without(await member.newRewrap()),
-    invite: without((await manager.newInvite()).body),
+    invite: { ...without((await manager.newInvite()).body), role: 'edit' as const },
     request: {
       ...without((await visitor.newRequest(open)).body),
       inviteId: open.id,
@@ -94,26 +94,33 @@ async function stage() {
     approve: { ...without(await manager.newApproval(requested.id)), inviteId: requested.id },
   };
   const operations = {
-    create: [founder, ({ deps, proven }) => deps.households.create(bodies.create, proven)],
-    rewrap: [member, ({ deps, proven }) => deps.households.rewrap(bodies.rewrap, proven)],
-    invite: [manager, ({ deps, proven }) => deps.invites.create(bodies.invite, proven)],
+    create: [founder, ({ deps, proven }) => deps.single.households.create(bodies.create, proven)],
+    rewrap: [
+      member,
+      ({ deps, proven }) => deps.single.households.rewrap(id, bodies.rewrap, proven),
+    ],
+    invite: [manager, ({ deps, proven }) => deps.single.invites.create(id, bodies.invite, proven)],
     cancel: [
       manager,
-      ({ deps, proven }) => deps.invites.cancel(proven.session, requested.id, proven.now),
+      ({ deps, proven }) =>
+        deps.single.invites.cancel(proven.session, id, requested.id, proven.now),
     ],
-    request: [visitor, ({ deps, proven }) => deps.invites.request(bodies.request, proven)],
-    approve: [manager, ({ deps, proven }) => deps.invites.approve(bodies.approve, proven)],
+    request: [visitor, ({ deps, proven }) => deps.single.invites.request(bodies.request, proven)],
+    approve: [
+      manager,
+      ({ deps, proven }) => deps.single.invites.approve(id, bodies.approve, proven),
+    ],
     find: [
       manager,
       async ({ deps, proven }) => {
-        const found = await deps.households.find(proven.session, 0, proven.now);
+        const found = await deps.single.reader.find(proven.session, 0, proven.now);
         return 'refusal' in found ? found.refusal : found.household;
       },
     ],
     open: [
       visitor,
       async ({ deps, proven }) => {
-        const found = await deps.invites.open(proven.session, open.lookup, proven.now);
+        const found = await deps.single.invites.open(proven.session, open.lookup, proven.now);
         return 'refusal' in found ? found.refusal : found.invite.id;
       },
     ],

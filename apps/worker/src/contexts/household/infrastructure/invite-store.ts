@@ -2,15 +2,18 @@ import {
   HOUSEHOLD_INVITE_LIFETIME,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
+  type MemberRole,
 } from '@torisetsu/domain/household';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { InviteStore, Outcome, Refusal } from '../application/ports.ts';
 import {
   countOperation,
-  currentHousehold,
   firstUnmet,
   type HouseholdAccess,
+  type HouseholdSettings,
+  joinedBy,
+  memberOf,
   ONE_ROW,
   permitted,
   proof,
@@ -20,41 +23,46 @@ import {
   WEIGHTS,
   withinLimit,
 } from './conditions.ts';
-import { householdEvents, householdInvites, householdMembers } from './schema.ts';
+import {
+  householdEvents,
+  householdInviteLookups,
+  householdInvites,
+  householdMembers,
+} from './schema.ts';
 
 const membersOf = (vaultId: SQL) =>
   sql<number>`(SELECT count(*) FROM household_members AS counted WHERE counted.vault_id = ${vaultId} AND counted.ended_at IS NULL)`;
 
-/** @param weightPerDay アプリ全体で、1 日に数える、家族の操作の重さ (docs/cost.md) */
 export function inviteStore(
   d1: D1Database,
   access: HouseholdAccess,
-  weightPerDay: number,
+  { weightPerDay, maxJoined }: HouseholdSettings,
 ): InviteStore {
   const db = drizzle(d1);
 
   /**
    * 探すための値で選んだ招待が、まだ使えるか。`invite` という名前の行について確かめる。
-   * 招いた管理者がもう認められないなら、切れたものと同じにする
+   * 招いたオーナーがもう認められないなら、切れたものと同じにする
    */
   const alive = (lookup: string, now: number) =>
     sql`invite.lookup = ${lookup} AND invite.expires_at > ${now} AND invite.key_version = ${access.keyVersionOf(sql`invite.vault_id`)} AND ${access.accountAttached(sql`(SELECT host.manager_id FROM households AS host WHERE host.vault_id = invite.vault_id)`)}`;
 
   return {
-    async create({ id, keyVersion, lookup, content, secret }, proven) {
+    async create(vault, { id, keyVersion, lookup, content, secret, role }, proven) {
       const { session, now } = proven;
       const { accountId } = session;
-      const vaultId = currentHousehold(accountId);
-      const same = sql`EXISTS (SELECT 1 FROM household_invites AS made WHERE made.vault_id = ${vaultId} AND made.id = ${id} AND made.lookup = ${lookup} AND made.content = ${content} AND made.secret = ${secret} AND made.expires_at > ${now})`;
+      const vaultId = sql`${vault}`;
+      const same = sql`EXISTS (SELECT 1 FROM household_invites AS made WHERE made.vault_id = ${vaultId} AND made.id = ${id} AND made.lookup = ${lookup} AND made.content = ${content} AND made.secret = ${secret} AND made.role = ${role} AND made.expires_at > ${now})`;
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
-        ['not-found', sql`${vaultId} IS NOT NULL`],
-        ['not-allowed', permitted(accountId, 'invite')],
+        ['not-found', memberOf(accountId, vaultId)],
+        ['not-allowed', permitted(accountId, vaultId, 'invite')],
         ['done', sql`NOT ${same}`],
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
         [
           'id-taken',
-          sql`NOT EXISTS (SELECT 1 FROM household_invites AS taken WHERE taken.lookup = ${lookup} OR (taken.vault_id = ${vaultId} AND taken.id = ${id}))`,
+          // 使った招待と取り消した招待の値でも作れない。前のリンクで、別の保管庫に誘わせないため
+          sql`NOT EXISTS (SELECT 1 FROM household_invite_lookups AS used WHERE used.lookup = ${lookup}) AND NOT EXISTS (SELECT 1 FROM household_invites AS taken WHERE taken.lookup = ${lookup} OR (taken.vault_id = ${vaultId} AND taken.id = ${id}))`,
         ],
         ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
         [
@@ -70,19 +78,20 @@ export function inviteStore(
         db
           .insert(householdInvites)
           .select(
-            sql`SELECT ${vaultId}, ${id}, ${keyVersion}, ${lookup}, ${content}, ${secret}, ${now + HOUSEHOLD_INVITE_LIFETIME}, NULL, NULL, NULL, NULL, NULL WHERE ${counted}`,
+            sql`SELECT ${vaultId}, ${id}, ${keyVersion}, ${lookup}, ${content}, ${secret}, ${now + HOUSEHOLD_INVITE_LIFETIME}, NULL, NULL, NULL, NULL, NULL, ${role} WHERE ${counted}`,
           ),
+        db.insert(householdInviteLookups).select(sql`SELECT ${lookup} WHERE ${counted}`),
       ]);
       return toOutcome(decided);
     },
 
-    async cancel(session, inviteId, now) {
+    async cancel(session, vault, inviteId, now) {
       const { accountId } = session;
-      const vaultId = currentHousehold(accountId);
+      const vaultId = sql`${vault}`;
       const outcome = firstUnmet<Refusal>([
         ...standing(access, session, now),
-        ['not-found', sql`${vaultId} IS NOT NULL`],
-        ['not-allowed', permitted(accountId, 'invite')],
+        ['not-found', memberOf(accountId, vaultId)],
+        ['not-allowed', permitted(accountId, vaultId, 'invite')],
         [
           'not-found',
           sql`EXISTS (SELECT 1 FROM household_invites AS made WHERE made.vault_id = ${vaultId} AND made.id = ${inviteId})`,
@@ -115,6 +124,7 @@ export function inviteStore(
             householdId: sql<string>`${vaultId}`,
             keyVersion: sql<number>`invite.key_version`,
             content: sql<string>`invite.content`,
+            role: sql<MemberRole>`invite.role`,
             expiresAt: sql<number>`invite.expires_at`,
             requestedBy: sql<string | null>`invite.requested_by`,
             members: membersOf(vaultId),
@@ -138,8 +148,9 @@ export function inviteStore(
         sql`EXISTS (SELECT 1 FROM household_invites AS invite WHERE invite.id = ${inviteId} AND ${alive(lookup, now)} AND ${condition})`;
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
-        ['already-in-household', sql`${currentHousehold(accountId)} IS NULL`],
+        ['too-many-households', sql`${joinedBy(accountId)} < ${maxJoined}`],
         ['not-found', found(sql`1`)],
+        ['already-in-household', sql`NOT ${found(memberOf(accountId, sql`invite.vault_id`))}`],
         [
           'done',
           sql`NOT ${found(sql`invite.requested_by = ${accountId} AND invite.request = ${content} AND invite.notes = ${notes.content}`)}`,
@@ -173,26 +184,30 @@ export function inviteStore(
       return toOutcome(decided);
     },
 
-    async approve({ inviteId, keyVersion, request, keyWrap, memberName, notes, event }, proven) {
+    async approve(
+      vault,
+      { inviteId, keyVersion, request, keyWrap, memberName, notes, event },
+      proven,
+    ) {
       const { session, now } = proven;
       const { accountId } = session;
-      const vaultId = currentHousehold(accountId);
+      const vaultId = sql`${vault}`;
       const applicant = sql`(SELECT asked.requested_by FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId})`;
       // 認めた後は、招待の行がない。暗号文は毎回違うので、名札が同じなら、同じ要求で入った人
       const same = sql`EXISTS (SELECT 1 FROM household_members AS joined WHERE joined.vault_id = ${vaultId} AND joined.name = ${memberName.content} AND joined.ended_at IS NULL)`;
       const outcome = firstUnmet<Outcome>([
         ...proof(access, proven),
-        ['not-found', sql`${vaultId} IS NOT NULL`],
-        ['not-allowed', permitted(accountId, 'approve')],
+        ['not-found', memberOf(accountId, vaultId)],
+        ['not-allowed', permitted(accountId, vaultId, 'approve')],
         ['done', sql`NOT ${same}`],
         [
           'not-found',
           sql`EXISTS (SELECT 1 FROM household_invites AS asked WHERE asked.vault_id = ${vaultId} AND asked.id = ${inviteId} AND asked.expires_at > ${now} AND asked.key_version = ${access.keyVersionOf(sql`asked.vault_id`)} AND asked.request = ${request} AND asked.notes_version = ${versionBefore('notes_version', sql`asked.vault_id`, sql`asked.requested_by`)} + 1)`,
         ],
-        // ほかの家族に入ったのか、使えないアカウントになったのかは、管理者に伝えない
+        // もう入っている・入れる数に達した・使えないアカウントになった、のどれなのかは、オーナーに伝えない
         [
           'not-found',
-          sql`${access.accountAttached(applicant)} AND ${currentHousehold(applicant)} IS NULL`,
+          sql`${access.accountAttached(applicant)} AND NOT ${memberOf(applicant, vaultId)} AND ${joinedBy(applicant)} < ${maxJoined}`,
         ],
         ['household-full', sql`${membersOf(vaultId)} < ${MAX_HOUSEHOLD_MEMBERS}`],
         ['vault-key-changed', sql`${access.keyVersionOf(vaultId)} = ${keyVersion}`],
@@ -216,7 +231,7 @@ export function inviteStore(
         db
           .insert(householdMembers)
           .select(
-            sql`SELECT asked.vault_id, asked.requested_by, ${memberName.content}, ${keyVersion}, ${memberName.version}, asked.notes, asked.notes_version, (SELECT host.term FROM households AS host WHERE host.vault_id = asked.vault_id), ${now}, NULL ${invited}`,
+            sql`SELECT asked.vault_id, asked.requested_by, ${memberName.content}, ${keyVersion}, ${memberName.version}, asked.notes, asked.notes_version, (SELECT host.term FROM households AS host WHERE host.vault_id = asked.vault_id), ${now}, NULL, asked.role ${invited}`,
           )
           .onConflictDoUpdate({ target, set }),
         db
@@ -258,5 +273,6 @@ const REJOINED = {
     notesTerm: sql`excluded.notes_term`,
     joinedAt: sql`excluded.joined_at`,
     endedAt: null,
+    role: sql`excluded.role`,
   },
 };

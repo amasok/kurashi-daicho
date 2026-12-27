@@ -1,3 +1,4 @@
+import { MEMBER_ROLES } from '@torisetsu/domain/household';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
@@ -25,6 +26,7 @@ export const householdMembers = sqliteTable(
     notesTerm: integer('notes_term').notNull(),
     joinedAt: integer('joined_at').notNull(),
     endedAt: integer('ended_at'),
+    role: text({ enum: MEMBER_ROLES }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.vaultId, table.accountId] })],
 );
@@ -44,9 +46,15 @@ export const householdInvites = sqliteTable(
     request: text(),
     notes: text(),
     notesVersion: integer('notes_version'),
+    role: text({ enum: MEMBER_ROLES }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.vaultId, table.id] })],
 );
+
+/** 招待に使った「探すための値」。消さない */
+export const householdInviteLookups = sqliteTable('household_invite_lookups', {
+  lookup: text().primaryKey(),
+});
 
 export const householdEvents = sqliteTable(
   'household_events',

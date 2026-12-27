@@ -12,7 +12,7 @@ export interface AgentWriter {
 /** だれが書けるかの条件と、その人の 1 日の回数。agent と vault の表を使うので、app/ が渡す */
 export interface AgentAccess<Writer> extends Pick<
   WriteAccess<Writer>,
-  'open' | 'writable' | 'vaultOpenable'
+  'open' | 'writable' | 'vaultOpenable' | 'vaultWritable'
 > {
   readonly withinLimit: (writer: Writer, now: number) => SQL;
   readonly count: NonNullable<WriteAccess<Writer>['count']>;
@@ -54,7 +54,7 @@ export function productAdder<Writer extends AgentWriter>(
       );
       // ファイルを渡していないので、ファイルのせいで断られることはない
       if (typeof result === 'object') throw new Error('unexpected file refusal');
-      return result;
+      return result === 'view-only' ? 'read-only' : result;
     },
   };
 }

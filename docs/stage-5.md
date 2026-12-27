@@ -448,7 +448,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 
 | 段 | 表 | 足すもの |
 |---|---|---|
-| 5-4 | `household_members` | 一意の索引 `household_members_current` を落とし、一意でない同じ形の索引にする。`role` (`view` か `edit`。`DEFAULT 'edit'`) |
+| 5-4 | `household_members` | 一意の索引 `household_members_current` を落とし、一意でない索引 (アカウントと終わった日時) にする。抜けたか外れた保管庫も引くので、終わった行も入れる。`role` (`view` か `edit`。`DEFAULT 'edit'`) |
 | 5-4 | `household_invites` | `role` |
 | 5-4 | `household_invite_lookups` (新しい) | 探すための値だけ |
 | 5-7 | `households` | 入れ替えが要る印、確かめ直しが要る印、次に書く番号の下限 (鍵・代・控えなどで共通)、なくした日時 |
@@ -484,7 +484,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 
 | 要求 | できる人 | すること | 段 |
 |---|---|---|---|
-| `GET /` | だれでも | 入っている保管庫のすべて。それぞれ、自分の包みと前の版の鍵、名前、オーナーと代、メンバーの名札と権限、名簿、いちばん新しい変更の番号、数。オーナーには招待と申し込みも。自分への名前の招待、相手の控え。外れたか、なくなったものは、そう返す | 5-4 |
+| `GET /` | だれでも | 入っている保管庫のすべて。それぞれ、自分の包みと前の版の鍵、名前、オーナーと代、メンバーの名札と権限、名簿、いちばん新しい変更の番号、数。オーナーには招待と申し込みも。自分への名前の招待、相手の控え。外れたか、なくなったものは、別の並び (`ended`) に ID と日時を返す (新しいものから 100 個) | 5-4。名簿・前の版の鍵・名前の招待・相手の控えは、それを足す段で |
 | `POST /` | だれでも | 作る。証し | 5-4 |
 | `POST /:v/invites`、`DELETE /:v/invites/:i` | オーナー | リンクで招く (証し)、取り消す | 5-4 |
 | `POST /invites/open` | だれでも | 探すための値を本文で渡し、招待の中身を受け取る | 5-4 |
@@ -503,14 +503,18 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 
 ほかに、`GET /api/identity/key-pair` で自分の公開鍵と包みを、`POST /api/library/vaults/:v/products/:p/move` で移す。自分だけの保管庫のエージェントの設定は `PUT /api/agent/vault`。
 
+- 前の `PUT /api/household/wrap` と `POST /api/household` を消す (5-6) まで、`HOUSEHOLD_ENABLED` を入れない。前の道は包みを `account` に置くので、`/api/shared` では開けない
+- いまの版の鍵の包みがなければ、その保管庫の包みを null にして返す。1 つの食い違いで、ほかの保管庫まで開けなくしないため
+- 前の `/api/household` は 1 人 1 つまでのまま。包みは `account` に置き、`shared` の包みがある保管庫は返さない。前の画面は `shared` を知らないため
 - 前の `/api/household` は、5-4 では残し、5-6 で画面が移った後に `GET /` だけにする。1 つ前の画面が受け取るたびに呼ぶので、1 リリースの間は、入っていないときと同じ形 (`{ enabled: false, household: null }`) を返し、その次に消す
 - `GET /api/vault/key-wraps` は、自分だけの保管庫の分だけを返し続ける。1 つ前の画面は、知らない種類が混じると応答ごと断るため
-- **`/api/shared` と、共有の保管庫の一覧の応答は、はじめ (5-4) から、知らない項目を捨て、知らない種類の知らせを飛ばして読む** (`z.strictObject` を使わない)。後の段で項目や知らせを足しても、1 つ前の画面の同期が止まらないように。送るほうの形は、今までどおり厳しく見る
-- 共有の保管庫の一覧 (`GET /api/library/vaults/:v/products`) だけ、入れた人を足して返す。移した先は、共有では 5-10 からいつも、自分だけの保管庫では `moves=1` のときだけ返す
+- **`/api/shared` と、保管庫の一覧の応答 (自分だけの保管庫も同じ形) は、はじめ (5-4) から、知らない項目を捨て、知らない種類の知らせを飛ばして読む** (`z.strictObject` を使わない)。後の段で項目や知らせを足しても、1 つ前の画面の同期が止まらないように。送るほうの形は、今までどおり厳しく見る
+- 共有の保管庫の一覧 (`GET /api/library/vaults/:v/products`) だけ、入れた人を足して返す (5-9)。移した先は、共有では 5-10 からいつも、自分だけの保管庫では `moves=1` のときだけ返す
 - `GET /` に変更の番号を入れるので、端末は、進んでいない保管庫の一覧を呼ばない。保管庫が 20 個でも、ふだん開くときの要求は 1 つ増えるだけで済む
 - 回数の上限は、`/api/library` と同じ 1 分 300 回を使う。申し込みには、接続元ごとに 1 分 5 回の上限も置く
+- 断る理由: 見るだけの人が書くと `view_only` (403)、20 個に達すると `household_limit_reached`、オーナーの 10 個に達すると `owned_household_limit_reached` (どちらも 409)
 - ないもの、入っていない保管庫、使えない招待は、同じ 404。ほかの人が申し込み済みの招待だけは、探すための値を示した人に、`invite_taken` と返す
-- 認めるときに、相手が 20 個に入っていた・使えないアカウントになっていたら、理由を分けずに 404 を返す
+- 認めるときに、相手がもうメンバーだった・20 個に入っていた・使えないアカウントになっていたら、理由を分けずに 404 を返す
 - 無効にした・切り離したアカウントは、この API を使えない。そのアカウントがオーナーなら、招待も使えない
 - スイッチは `HOUSEHOLD_ENABLED`。切では、作る・招く・申し込む・認める・受ける・権限を上げる・譲る頼み・エージェントを許すを断る。見る・取り消す・包み直す・抜ける・外す・権限を下げる・頼んだ譲渡を終える・止める・なくすは、いつでもできる
 
@@ -600,7 +604,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 - 上に入らないもの: 抜けた人が入れたものを数え直す行 (記録とファイル 1 つにつき 1 行。最大 7,000 行) と、保管庫を消すときの行。どちらも、前に数えて書いたものの数までで、同じものでは繰り返せない。止めずに優先する。上限をすべて使い切った日と重なると枠を超えうるが、次の日 (UTC) まで止まるだけで、請求はない
 - 1 人が抜けても、書き直すのはその保管庫だけ。いくつに入っていても、1 つ分の重さは変わらない。アカウントが消えるときは、入っていた数だけ重なる (20 個で、多くて 1,000 行ほど)。どれも参加のときに数えてある
 - 移すのは、1 回につき「2 回 + ファイル 2 個ごとに 1 回」と数える。元と先の記録・数・使用量・知らせで 16 行、ファイル 1 つにつき 3 行までの見込み。書類が 2 つのものを 500 個移すと 1,500 回で、1 日に収まる
-- 5-3 で測った行 (`apps/worker/test/household-cost.test.ts`): 作る 7、招く 3、申し込む 3、認める 7、包み直す 2。上の行は、これに足す分を加えた見込み。10 行を超えた操作は、重さを増やす
+- 5-4 で測った行 (`apps/worker/test/shared-cost.test.ts`): 作る 7、招く 4 (台帳の 1 行を含む)、申し込む 3、認める 7、包み直す 3 (控えの書き直しを含む)。上の行は、これに足す分を加えた見込み。10 行を超えた操作は、重さを増やす
 
 ### ほか
 
@@ -660,7 +664,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 | 5-4 サーバーの土台 | 0011。権限の列と `vaultWritable`・`view-only`。`/api/shared` (表の 5-4 の行)。`currentHousehold` を使わない文。台帳。上限。`dependencies.ts` をコンテキストごとのファイルに分ける。R2 と操作の上限を替える。前の `/api/household` は残す | `apps/worker/migrations/0011_*.sql`、`contexts/household/infrastructure/{conditions,household-store,invite-store,schema,cleanup}.ts`、`household/http/routes.ts`、`vault/infrastructure/vault-store.ts` (`vaultOpenable` の隣)、`library/infrastructure/{product-store,file-store,product-adder,product-editor}.ts` の書く条件、`app/dependencies.ts` → `app/dependencies/`、`packages/contract/src/{household,library}/`、`packages/domain/src/household/{limits,permissions}.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts`、`apps/worker/test/household*.test.ts` | 「参加」「権限」のサーバーの分。行の数。1 つ前の画面が動く。応答に知らない項目と知らせを足しても、画面の読む形が受け取る | — |
 | 5-5 鍵の形式 | `shared` の包み、相手の控え、名前の招待、名簿と印、リンクの招待の中身の権限 | `packages/crypto/src/{derive,wrap,invite,notes}.ts`、新しい `contacts.ts`・`direct-invite.ts`・`roster.ts`、`e2e/` (3 つのブラウザ) | 「鍵」 | — |
 | 5-6 画面を複数の保管庫に | `HouseholdKeys` と状態を保管庫ごとに。`/api/shared` に移る。作る・リンクで招く・参加・認める、設定の「保管庫」、保管庫の画面 (人と権限を見る)、「共有の保管庫を開く」。`shared` の包み。変わった保管庫だけを受け取る。前の `/api/household` を `GET` だけにする | `apps/web/src/contexts/household/` の全部、`vault/application/household-keys.ts`、`identity/infrastructure/device-store.ts` (`saveHousehold`)、`app/{compose,follow-identity,settings,home}`、`library/application/receiver.ts`、`apps/worker/src/contexts/household/http/routes.ts`、`README.md` と [file-security.md](file-security.md) の「家族」 | 2 つの保管庫に入った人の画面のテスト。言葉に「家族」が残っていない | 5-4、5-5 |
-| 5-7 外す・抜ける・なくす・権限 | 鍵の入れ替え、権限の変更、名前と名札の変更、退会との関係、数え直し、アカウントの片付け、前の鍵の記録の書き直し、外された・下げられた端末の扱い、確かめ直し、D1 を戻したときの手順 | マイグレーション、`apps/worker/src/contexts/household/`、`library/infrastructure/cleanup.ts`、`app/cleanup.ts` (`deleteOldAccounts`)、`vault-store.ts` (`replaceMemberWrap`)、`apps/web` の `household/`・`library/application/{sender,receiver,outbox}.ts`・`device-store.ts` (`leave`)・`app/left-behind.tsx`、`docs/release.md` | 「入れ替え」「D1 を戻す」「数え直し」「片付け」、「権限」の残り | 5-6 |
+| 5-7 外す・抜ける・なくす・権限 | 鍵の入れ替え、権限の変更、名前と名札の変更、退会との関係、数え直し、アカウントの片付け、前の鍵の記録の書き直し、外された・下げられた端末の扱い、確かめ直し、D1 を戻したときの手順 | マイグレーション、`apps/worker/src/contexts/household/`、`library/infrastructure/cleanup.ts`、`app/cleanup.ts` (`deleteOldAccounts`)、`vault-store.ts` (`putPersonalWrap`・`removeMemberWrap`)、`apps/web` の `household/`・`library/application/{sender,receiver,outbox}.ts`・`device-store.ts` (`leave`)・`app/left-behind.tsx`、`docs/release.md` | 「入れ替え」「D1 を戻す」「数え直し」「片付け」、「権限」の残り | 5-6 |
 | 5-8 名前で招く | 相手の控え、名前の招待、名簿と「オーナーが確かめていません」 | マイグレーション、`apps/worker/src/contexts/household/` (新しい `direct-invite-store.ts`・`contact-store.ts`)、`packages/contract/src/household/`、`apps/web/src/contexts/household/` | 「名前で招く」。行の数 | 5-7 |
 | 5-9 共有の中身 | 見るだけの画面、入れた人、完全に消せる人、だれが見られるかの表示、リンクの文、使っている量 | `library/ui/{product,product-form,photo-form,deleted,link,documents}.tsx`、`library/application/{lists,state}.ts`、`product-store.ts` (`purge`)・`file-store.ts`、`packages/contract/src/library/` | 2 人で足す・直す・消すが伝わり、オフラインの編集が重なってもまとまる。5 つの保管庫に合わせて 5,000 個で、一覧が 1 秒以内 | 5-7、6-3 |
 | 5-10 移す | 移す API、移した先の印、まとめて移す、送信待ちの付け替え、知らせ | マイグレーション、`library/infrastructure/` の新しい `product-mover.ts`、`library/http/routes.ts`、`library/application/{library,receiver,outbox}.ts`、`library-store.ts`、`library/ui/{product,list}.tsx`、`app/dependencies/library.ts` | 「移す」。D1 の 1 つの文に渡す値が 100 個に収まる | 5-9 |

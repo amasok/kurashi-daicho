@@ -328,7 +328,7 @@ describe('参加する', () => {
     const asks = sora.accountKeys.length;
     await sora.refresh();
     expect(sora.accountKeys).toHaveLength(asks);
-    expect(sora.household).toMatchObject({ name: 'みどり家', role: 'member', keys: 'open' });
+    expect(sora.household).toMatchObject({ name: 'みどり家', role: 'edit', keys: 'open' });
     expect(sora.stored?.vault).toMatchObject({ keyVersion: 1 });
     expect(sora.stored).not.toHaveProperty('waitingUntil');
     // 鍵だけが替わったときも、受け取って送る

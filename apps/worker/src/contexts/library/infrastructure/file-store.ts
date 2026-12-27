@@ -35,6 +35,7 @@ export function fileStore(
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, vaultId)],
+        ['view-only', access.vaultWritable(accountId, vaultId)],
         [
           'done',
           sql`NOT EXISTS (SELECT 1 FROM files WHERE id = ${fileId} AND vault_id = ${vaultId} AND created_by = ${accountId} AND bytes = ${bytes} AND state <> 'deleting')`,
@@ -102,6 +103,7 @@ export function fileStore(
           is(sql`created_by = ${accountId} AND state <> 'deleting' AND ${number} < chunks`),
         ],
         ['not-found', access.vaultOpenable(accountId, sql`(${value(sql`vault_id`)})`)],
+        ['view-only', access.vaultWritable(accountId, sql`(${value(sql`vault_id`)})`)],
         ['wrong-length', sql`${expected} = ${bytes}`],
         [
           'done',
@@ -183,6 +185,7 @@ export function fileStore(
         ['unauthenticated', access.sessionOpen(session, now)],
         ['read-only', access.sessionWritable(session, now)],
         ['not-found', access.vaultOpenable(accountId, sql`(${value(sql`vault_id`)})`)],
+        ['view-only', access.vaultWritable(accountId, sql`(${value(sql`vault_id`)})`)],
         ['not-found', is(sql`state <> 'uploading' OR created_by = ${accountId}`)],
         ['done', is(sql`state <> 'deleting'`)],
         ['file-in-use', is(sql`state <> 'attached'`)],

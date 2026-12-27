@@ -49,6 +49,7 @@ const REFUSALS = {
   unauthenticated: [401, 'unauthenticated'],
   'read-only': [403, 'forbidden'],
   'not-found': [404, 'not_found'],
+  'view-only': [403, 'view_only'],
   'generation-changed': [409, 'generation_changed'],
   'version-conflict': [409, 'version_conflict'],
   'vault-key-changed': [409, 'vault_key_changed'],

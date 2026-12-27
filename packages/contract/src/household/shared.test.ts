@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { listProductsResponseSchema } from '../library/index.ts';
+import { sharedEventsResponseSchema, sharedResponseSchema } from './index.ts';
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const sealed = `AQ${'A'.repeat(40)}`;
+const wrap = `AQ${'A'.repeat(80)}`;
+const name = { content: sealed, keyVersion: 1, version: 1 };
+const member = { accountId: ID, name, role: 'view', joinedAt: 1 };
+const request = { accountId: ID, content: sealed, requestedAt: 1, nameVersion: 0 };
+const invite = { id: ID, keyVersion: 1, secret: wrap, role: 'edit', expiresAt: 1, request };
+const household = {
+  ...{ id: ID, keyVersion: 1, managerId: ID, term: 1, name, latestChange: 0, products: 0 },
+  keyWrap: { kind: 'shared', wrap },
+  notes: { version: 1, term: 1, content: sealed },
+  members: [member],
+  invites: [invite],
+};
+const response = { enabled: true, households: [household], ended: [{ id: ID, endedAt: 1 }] };
+const event = {
+  id: ID,
+  kind: 'joined',
+  accountId: ID,
+  createdAt: 1,
+  keyVersion: 1,
+  content: sealed,
+};
+
+/** どのオブジェクトにも、知らない項目を足す */
+function withUnknown(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withUnknown);
+  if (typeof value !== 'object' || value === null) return value;
+  const entries = Object.entries(value).map(([key, inner]) => [key, withUnknown(inner)]);
+  return { ...Object.fromEntries(entries), 知らない項目: { a: 1 } };
+}
+
+describe('後の段で、応答に足しても、前の画面が読める', () => {
+  it('知らない項目は、どこにあっても捨てる', () => {
+    expect(sharedResponseSchema.parse(response)).toEqual(response);
+    expect(sharedResponseSchema.parse(withUnknown(response))).toEqual(response);
+  });
+
+  it('知らない種類の知らせは飛ばし、知っているものは読む', () => {
+    const events = [event, { kind: 'moved-out', to: ID }, { ...event, extra: 1 }];
+    expect(sharedEventsResponseSchema.parse({ events, more: false })).toEqual({
+      events: [event, event],
+    });
+  });
+
+  it('知っている種類の、形の違う知らせは断る', () => {
+    const broken = { events: [{ ...event, content: 'x' }] };
+    expect(sharedEventsResponseSchema.safeParse(broken).success).toBe(false);
+  });
+
+  it('保管庫の一覧も、知らない項目を捨てて読む', () => {
+    const state = { id: ID, version: 1, change: 1, changedAt: 1 };
+    const page = {
+      generation: 1,
+      more: false,
+      products: [
+        { ...state, keyVersion: 1, record: sealed, deletedAt: null },
+        { ...state, record: null },
+      ],
+    };
+    expect(listProductsResponseSchema.parse(withUnknown(page))).toEqual(page);
+  });
+});

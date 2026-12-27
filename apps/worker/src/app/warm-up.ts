@@ -1,5 +1,6 @@
 import type { OpenSession } from '../contexts/library/application/ports.ts';
-import { libraryDependencies, mcpDependencies } from './dependencies.ts';
+import { libraryDependencies } from './dependencies/library.ts';
+import { mcpDependencies } from './dependencies/mcp.ts';
 import { createApp } from './create-app.ts';
 import { REHEARSED_SESSION, rehearseMcp } from './rehearse-mcp.ts';
 

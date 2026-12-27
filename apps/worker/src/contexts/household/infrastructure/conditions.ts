@@ -1,6 +1,7 @@
 import {
   canInHousehold,
   type HouseholdAction,
+  type HouseholdRole,
   type OwnedAction,
 } from '@torisetsu/domain/household';
 import { type SQL, sql } from 'drizzle-orm';
@@ -10,8 +11,20 @@ import type { OpenSession } from '../../identity/index.ts';
 import type { KeyPair, Outcome, Proven, Refusal } from '../application/ports.ts';
 import { householdCounts } from './schema.ts';
 
+/** 本人が置く包みの種類。`account` は `/api/household` だけで使う */
+export type PersonalWrap = 'account' | 'shared';
+
+/** 使う API ごとの違い */
+export interface HouseholdSettings {
+  /** アプリ全体で、1 日に数える、共有の保管庫の操作の重さ (docs/cost.md) */
+  readonly weightPerDay: number;
+  /** 1 人が入れる数 */
+  readonly maxJoined: number;
+  readonly ownWrap: PersonalWrap;
+}
+
 /**
- * identity と vault の表に書く文と、その条件。それぞれのコンテキストが組み立て、app/ が渡す。
+ * identity・vault・library の表を読み書きする文と、その条件。それぞれのコンテキストが組み立て、app/ が渡す。
  * どれも書く文に入れて、確かめた後の割り込みも断る。
  */
 export interface HouseholdAccess {
@@ -33,7 +46,7 @@ export interface HouseholdAccess {
   readonly keyVersionOf: (vaultId: SQL) => SQL<number>;
   /** いまの版の鍵の、その人の包み。なければ NULL */
   readonly keyWrapOf: (
-    kind: 'account' | 'member',
+    kind: PersonalWrap | 'member',
     accountId: SQL,
     vaultId: SQL,
   ) => SQL<string | null>;
@@ -44,6 +57,7 @@ export interface HouseholdAccess {
       readonly keyWrap: string;
       readonly ownerId: string;
       readonly createdAt: number;
+      readonly kind: PersonalWrap;
     },
     when: SQL,
   ) => BatchItem<'sqlite'>[];
@@ -58,10 +72,11 @@ export interface HouseholdAccess {
     },
     when: SQL,
   ) => BatchItem<'sqlite'>;
-  /** `member` の包みを、`account` の包みに替える文 */
-  readonly replaceMemberWrap: (
+  /** 本人の鍵の包みを置く文。もうあれば、置き直す */
+  readonly putPersonalWrap: (
     d1: D1Database,
     wrap: {
+      readonly kind: PersonalWrap;
       readonly accountId: string;
       readonly vaultId: SQL;
       readonly keyVersion: number;
@@ -69,25 +84,52 @@ export interface HouseholdAccess {
       readonly createdAt: number;
     },
     when: SQL,
-  ) => BatchItem<'sqlite'>[];
+  ) => BatchItem<'sqlite'>;
+  readonly removeMemberWrap: (
+    d1: D1Database,
+    wrap: { readonly accountId: string; readonly vaultId: SQL; readonly keyVersion: number },
+    when: SQL,
+  ) => BatchItem<'sqlite'>;
+  /** 保管庫の中で、最後に付けた変更の番号 */
+  readonly latestChange: (vaultId: SQL) => SQL<number>;
+  /** 保管庫の記録の数 */
+  readonly productsIn: (vaultId: SQL) => SQL<number>;
 }
+
+/** 1 回に返す知らせの数。新しいものから */
+export const MAX_EVENTS = 200;
 
 /** 表を読まずに、式の値だけを選ぶとき */
 export const ONE_ROW = sql`(SELECT 1)`;
 
-/** その人がいま入っている家族の ID。なければ NULL */
-export const currentHousehold = (accountId: string | SQL): SQL<string | null> =>
-  sql`(SELECT current.vault_id FROM household_members AS current WHERE current.account_id = ${accountId} AND current.ended_at IS NULL)`;
+/** その人がいま入っている保管庫の数 */
+export const joinedBy = (accountId: string | SQL) =>
+  sql<number>`(SELECT count(*) FROM household_members AS joined WHERE joined.account_id = ${accountId} AND joined.ended_at IS NULL)`;
 
-/** ほかのコンテキストの文に入れる、その家族にいま入っている人かの条件。app/ が渡す */
+/** その人がオーナーの保管庫の数 */
+export const ownedBy = (accountId: string | SQL) =>
+  sql<number>`(SELECT count(*) FROM household_members AS owned JOIN households AS held ON held.vault_id = owned.vault_id AND held.manager_id = owned.account_id WHERE owned.account_id = ${accountId} AND owned.ended_at IS NULL)`;
+
+/** ほかのコンテキストの文に入れる、その共有の保管庫にいま入っている人かの条件。app/ が渡す */
 export const memberOf = (accountId: string | SQL, vaultId: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM household_members AS member WHERE member.vault_id = ${vaultId} AND member.account_id = ${accountId} AND member.ended_at IS NULL)`;
 
-/** 自分の家族で、その操作ができるか。できることの表は domain の 1 つだけにする */
-export function permitted(accountId: string, action: Exclude<HouseholdAction, OwnedAction>): SQL {
-  const can = (role: 'manager' | 'member') => sql.raw(canInHousehold(role, action) ? '1' : '0');
-  return sql`(SELECT CASE WHEN mine.manager_id = ${accountId} THEN ${can('manager')} ELSE ${can('member')} END FROM households AS mine WHERE mine.vault_id = ${currentHousehold(accountId)})`;
+/**
+ * その共有の保管庫で、その操作ができるか。入っていなければ NULL。
+ * できることの表は domain の 1 つだけにする
+ */
+export function permitted(
+  accountId: string | SQL,
+  vaultId: SQL,
+  action: Exclude<HouseholdAction, OwnedAction>,
+): SQL {
+  const can = (role: HouseholdRole) => sql.raw(canInHousehold(role, action) ? '1' : '0');
+  return sql`(SELECT CASE WHEN mine.manager_id = me.account_id THEN ${can('manager')} WHEN me.role = 'edit' THEN ${can('edit')} ELSE ${can('view')} END FROM household_members AS me JOIN households AS mine ON mine.vault_id = me.vault_id WHERE me.vault_id = ${vaultId} AND me.account_id = ${accountId} AND me.ended_at IS NULL)`;
 }
+
+/** ほかのコンテキストの文に入れる、その共有の保管庫に書ける人かの条件。app/ が渡す */
+export const editorOf = (accountId: string | SQL, vaultId: SQL): SQL =>
+  sql`coalesce(${permitted(accountId, vaultId, 'change')}, 0)`;
 
 type Check<Name extends string> = readonly (readonly [Name, SQL])[];
 
@@ -166,7 +208,7 @@ export function toOutcome(decided: { readonly outcome: string | null } | undefin
   return (decided.outcome ?? 'done') as Outcome;
 }
 
-/** その家族にいる人か、前にいた人の、控えか名札の版。なければ 0 */
+/** その保管庫にいる人か、前にいた人の、控えか名札の版。なければ 0 */
 export const versionBefore = (
   column: 'notes_version' | 'name_version',
   vaultId: SQL,

@@ -45,7 +45,7 @@ it('作る・招く・申し込む・認める・包み直すの行は、数え�
   const rewrapped = await rowsOf(() => guest.rewrap(rewrap));
   expect({ created, invited, requested, approved, rewrapped }).toEqual({
     created: 7,
-    invited: 3,
+    invited: 4,
     requested: 3,
     approved: 7,
     rewrapped: 2,

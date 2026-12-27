@@ -13,14 +13,20 @@ export interface AccessConditions {
   readonly sessionWritable: (session: OpenSession, now: number) => SQL;
   /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
   readonly vaultOpenable: (accountId: string, vaultId: string | SQL, keyVersion?: number) => SQL;
+  /** 保管庫に書ける。開けても「見るだけ」の人は書けない。書く文のすべてに入れる */
+  readonly vaultWritable: (accountId: string, vaultId: string | SQL) => SQL;
 }
 
 /** 表を読まずに、式の値だけを選ぶとき */
 export const ONE_ROW = sql`(SELECT 1)`;
 
 /** 保管庫の中で、最後に付けた変更の番号。「消したもの」の分も入る */
-export const latestChange = (vaultId: string) =>
+export const latestChange = (vaultId: string | SQL) =>
   sql<number>`(SELECT coalesce(max(latest.change), 0) FROM products AS latest WHERE latest.vault_id = ${vaultId})`;
+
+/** 保管庫の記録の数。「消したもの」も入る */
+export const productsIn = (vaultId: string | SQL) =>
+  sql<number>`coalesce((SELECT counted.products FROM product_counts AS counted WHERE counted.vault_id = ${vaultId}), 0)`;
 
 /** 全体の使用量の行 */
 export const ALL = 'all';

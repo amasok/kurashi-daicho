@@ -262,13 +262,13 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     return {
       id: found.id,
       name: vault && (await openName(vault, 'household', found.id, found.name)),
-      role: found.managerId === accountId ? 'manager' : 'member',
+      role: found.managerId === accountId ? 'manager' : 'edit',
       keys: status,
       members: await Promise.all(
         found.members.map(async (member) => ({
           accountId: member.accountId,
           name: vault && (await openName(vault, 'household-member', member.accountId, member.name)),
-          role: member.accountId === found.managerId ? ('manager' as const) : ('member' as const),
+          role: member.accountId === found.managerId ? ('manager' as const) : ('edit' as const),
           isSelf: member.accountId === accountId,
         })),
       ),

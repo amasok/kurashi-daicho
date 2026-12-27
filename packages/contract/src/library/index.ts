@@ -34,8 +34,12 @@ const productStateShape = {
   changedAt: timestampSchema,
 };
 
+/**
+ * 受け取る形は、知らない項目を捨てて読む。後から項目を足しても、1 つ前の画面の同期を止めないため
+ * (docs/stage-5.md の「API」)
+ */
 export const productStateSchema = z.union([
-  z.strictObject({
+  z.object({
     ...productStateShape,
     /** 記録を暗号化した、保管庫の鍵の版 */
     keyVersion: versionSchema,
@@ -44,11 +48,11 @@ export const productStateSchema = z.union([
     deletedAt: timestampSchema.nullable(),
   }),
   /** 完全に消した印 */
-  z.strictObject({ ...productStateShape, record: z.null() }),
+  z.object({ ...productStateShape, record: z.null() }),
 ]);
 export type ProductState = z.infer<typeof productStateSchema>;
 
-export const listProductsResponseSchema = z.strictObject({
+export const listProductsResponseSchema = z.object({
   generation: generationSchema,
   /** 変更の番号の順。最後の番号を、次の `after` にする */
   products: z.array(productStateSchema),

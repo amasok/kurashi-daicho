@@ -364,13 +364,17 @@ describe('応答の形', () => {
         products: [{ ...state, keyVersion: 1, deletedAt: null, record: '<script>'.repeat(9) }],
       }),
     ],
-    [
-      '知らない項目',
-      JSON.stringify({ generation: 1, more: false, products: [{ ...state, record: null, x: 1 }] }),
-    ],
   ])('一覧が %s なら、使わない', async (_name, body) => {
     respond(200, body);
     await expect(api().list('v', 0)).rejects.toMatchObject({ code: 'trouble' });
+  });
+
+  it('一覧に知らない項目があっても、それを捨てて受け取る', async () => {
+    const products = [{ ...state, record: null, x: 1 }];
+    respond(200, JSON.stringify({ generation: 1, more: false, products, y: 1 }));
+    const page = await api().list('v', 0);
+    expect(page.products).toMatchObject([{ id: state.id }]);
+    expect(JSON.stringify(page)).not.toMatch(/"[xy]"/);
   });
 
   it.each([

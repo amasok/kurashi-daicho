@@ -73,7 +73,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 ### ほかのコンテキストの鍵で書くとき
 
-エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies.ts`)。
+エージェントのトークンを作るには、`identity` が開いたアカウントの鍵で `vault` の鍵を取り出し、トークンで包む。画面では、`identity` が「鍵を開いた後にすること」をポートにし、`app/` が `agent` をつなぐ (`apps/web/src/app/compose.ts`)。サーバーでは、`identity` の `changeKeys` が証しの確かめと知らせを、`vault` が包みを、`agent` がトークンを受け持ち、`app/` が 1 つの `batch` にまとめる (`apps/worker/src/app/dependencies/`)。
 
 共有の保管庫を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した鍵を `identity` が端末に置く。
 
@@ -83,7 +83,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`。`library` の使用量も減らす) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。
 
-製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies.ts`)。共有の保管庫を開けるかは、`household` の「いまのメンバーか」の条件を、`app/` が `vault` の条件に差し込む。エージェントには、いまは自分だけの保管庫の条件だけを渡す。読む条件 (`vaultOpenable`) と書く条件 (`vaultWritable`) は、5-4 で分ける ([stage-5.md](stage-5.md) の「条件の組み立て」)。
+製品を書く文には、セッションと保管庫の条件も入れる。このときは、`identity` と `vault` が自分の表を読む条件 (SQL の式) を組み立て、`app/` が `library` に渡す (`apps/worker/src/app/dependencies/`)。共有の保管庫を開けるかは、`household` の「いまのメンバーか」(`memberOf`) と「書ける人か」(`editorOf`) の条件を、`app/` が `vault` の条件に差し込む。読む条件 (`vaultOpenable`) と書く条件 (`vaultWritable`) は分けてあり、書く文のすべてに両方を入れる ([stage-5.md](stage-5.md) の「条件の組み立て」)。エージェントには、いまは自分だけの保管庫の条件だけを渡す。
 
 共有の保管庫を作る・招く・申し込む・認めるときは、`household` が文をまとめて流す。`identity` の鍵の組と `vault` の保管庫・包みを書く文は、それぞれが組み立て、`app/` が渡す。`batch` のはじめの文で、できるかどうかをすべて確かめて 1 日の重さを数え、続く文は「いま数えたか」だけを条件にする (`household/infrastructure/conditions.ts` の `countOperation`)。できることの表は `packages/domain` の `canInHousehold` の 1 つだけで、サーバーはそれを SQL の条件にして使う。
 

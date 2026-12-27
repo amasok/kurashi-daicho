@@ -3,6 +3,8 @@ export {
   HOUSEHOLD_INVITE_LIFETIME,
   MAX_HOUSEHOLD_INVITES,
   MAX_HOUSEHOLD_MEMBERS,
+  MAX_JOINED_HOUSEHOLDS,
+  MAX_OWNED_HOUSEHOLDS,
 } from './limits.ts';
 export { MAX_HOUSEHOLD_NAME_LENGTH, parseHouseholdName, shownHouseholdName } from './names.ts';
 export {
@@ -10,5 +12,7 @@ export {
   canWithProduct,
   type HouseholdAction,
   type HouseholdRole,
+  MEMBER_ROLES,
+  type MemberRole,
   type OwnedAction,
 } from './permissions.ts';

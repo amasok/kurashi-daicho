@@ -75,6 +75,16 @@ export interface MadeInvite {
   readonly body: CreateInviteRequest;
 }
 
+type Stored = NonNullable<HouseholdResponse['household']>;
+
+/** `/api/household` と `/api/shared` の応答の、同じところ */
+export interface HouseholdState extends Pick<Stored, 'id' | 'keyVersion' | 'notes' | 'invites'> {
+  readonly keyWrap: {
+    readonly kind: 'account' | 'shared' | 'member';
+    readonly wrap: string;
+  } | null;
+}
+
 /** 1 人の端末 */
 export class Person {
   readonly browser: Browser;
@@ -127,6 +137,11 @@ export class Person {
     return household;
   }
 
+  /** 鍵を開くのに使う、いまの様子 */
+  protected state(): Promise<HouseholdState> {
+    return this.household();
+  }
+
   /** 鍵の組。まだなければ作る。送るのは、作った後の要求 */
   async keyPair(): Promise<{ own: ExchangeKeyPair; body: CreateHouseholdRequest['keyPair'] }> {
     const wrappingKey = await exchangeWrappingKeyFromAccountKey(this.account.accountKey);
@@ -146,12 +161,16 @@ export class Person {
     };
   }
 
-  async #notes(vault: string, version: number, notes: HouseholdNotes): Promise<string> {
+  protected async sealNotes(
+    vault: string,
+    version: number,
+    notes: HouseholdNotes,
+  ): Promise<string> {
     const key = await notesKeyFromAccountKey(this.account.accountKey);
     return base64Url(await sealNotes(key, { vault, account: this.id, version }, notes));
   }
 
-  async #ownWrap(vault: string, vaultKey: VaultKey): Promise<string> {
+  protected async ownWrap(vault: string, vaultKey: VaultKey): Promise<string> {
     const key = await wrappingKeyFromAccountKey(this.account.accountKey);
     const context = { account: this.id, target: vault, version: 1 };
     return base64Url(await wrapSecret(key, context, vaultKey));
@@ -165,11 +184,11 @@ export class Person {
     return {
       authKey: this.authKey,
       id,
-      keyWrap: await this.#ownWrap(id, vaultKey),
+      keyWrap: await this.ownWrap(id, vaultKey),
       keyPair,
       name: await seal(vaultKey, id, 'household', id, HOME),
       memberName: await seal(vaultKey, id, 'household-member', this.id, this.name),
-      notes: await this.#notes(id, 1, { managers: [manager], members: [] }),
+      notes: await this.sealNotes(id, 1, { managers: [manager], members: [] }),
     };
   }
 
@@ -181,10 +200,11 @@ export class Person {
 
   /** いま持っている包みから、家族の VK を開く。管理者からの包みは、控えの公開鍵で確かめる */
   async vaultKey(): Promise<VaultKey> {
-    const { id, keyVersion, keyWrap } = await this.household();
+    const { id, keyVersion, keyWrap } = await this.state();
     const context = { account: this.id, target: id, version: keyVersion };
+    if (!keyWrap) throw new Error('no wrap');
     const wrap = bytesOf(keyWrap.wrap);
-    if (keyWrap.kind === 'account') {
+    if (keyWrap.kind !== 'member') {
       return unwrapSecret(await wrappingKeyFromAccountKey(this.account.accountKey), context, wrap);
     }
     const manager = (await this.notes()).managers.at(-1);
@@ -194,7 +214,7 @@ export class Person {
   }
 
   async notes(): Promise<HouseholdNotes> {
-    const { id, notes } = await this.household();
+    const { id, notes } = await this.state();
     const key = await notesKeyFromAccountKey(this.account.accountKey);
     const context = { vault: id, account: this.id, version: notes.version };
     return openNotes(key, context, bytesOf(notes.content));
@@ -202,7 +222,7 @@ export class Person {
 
   /** 招く要求 */
   async newInvite(): Promise<MadeInvite> {
-    const { id: vault, keyVersion } = await this.household();
+    const { id: vault, keyVersion } = await this.state();
     const [id, secret] = [crypto.randomUUID(), generateInviteSecret()];
     const { own } = await this.keyPair();
     const manager = { account: this.id, publicKey: own.publicKey, name: this.name, term: 1 };
@@ -239,14 +259,18 @@ export class Person {
     return this.browser.post(OPEN, { lookup });
   }
 
+  protected async opened(lookup: string): Promise<OpenInviteResponse> {
+    const response = await this.openInvite(lookup);
+    expect(response.status).toBe(200);
+    return openInviteResponseSchema.parse(await response.json());
+  }
+
   /** 招待を開いて、申し込む要求を作る */
   async newRequest({ secret, lookup }: MadeInvite): Promise<{
     invite: OpenInviteResponse;
     body: RequestToJoinRequest;
   }> {
-    const response = await this.openInvite(lookup);
-    expect(response.status).toBe(200);
-    const invite = openInviteResponseSchema.parse(await response.json());
+    const invite = await this.opened(lookup);
     const { id, householdId: vault, keyVersion, content, notesVersion } = invite;
     const context = { vault, keyVersion, invite: id };
     const inviteKey = await inviteKeyFromSecret(secret);
@@ -261,7 +285,7 @@ export class Person {
         lookup,
         keyPair,
         content: base64Url(await sealRequest(inviteKey, context, request)),
-        notes: { version, content: await this.#notes(vault, version, { managers: [manager] }) },
+        notes: { version, content: await this.sealNotes(vault, version, { managers: [manager] }) },
       },
     };
   }
@@ -278,7 +302,7 @@ export class Person {
 
   /** サーバーにある申し込みを開いて、認める要求を作る。招待の秘密も、サーバーから取り戻す */
   async newApproval(inviteId: string): Promise<ApproveRequest> {
-    const { id: vault, keyVersion, invites, notes: stored } = await this.household();
+    const { id: vault, keyVersion, invites, notes: stored } = await this.state();
     const invite = invites.find(({ id }) => id === inviteId);
     if (!invite?.request) throw new Error('no request');
     const { accountId, content, nameVersion } = invite.request;
@@ -312,7 +336,10 @@ export class Person {
       },
       notes: {
         version: notesVersion,
-        content: await this.#notes(vault, notesVersion, { managers, members: [...others, added] }),
+        content: await this.sealNotes(vault, notesVersion, {
+          managers,
+          members: [...others, added],
+        }),
       },
       event: {
         id: eventId,
@@ -333,8 +360,8 @@ export class Person {
 
   /** 包み直す要求 */
   async newRewrap() {
-    const { id, keyVersion } = await this.household();
-    const keyWrap = await this.#ownWrap(id, await this.vaultKey());
+    const { id, keyVersion } = await this.state();
+    const keyWrap = await this.ownWrap(id, await this.vaultKey());
     return { authKey: this.authKey, keyVersion, keyWrap };
   }
 

@@ -35,33 +35,37 @@ describe('名前', () => {
 });
 
 describe('できること', () => {
-  // docs/stage-5.md の「言葉と決まり」の表
-  it.each<[Exclude<HouseholdAction, OwnedAction>, boolean, boolean]>([
-    ['use-products', true, true],
-    ['move-in', true, true],
-    ['invite', true, false],
-    ['approve', true, false],
-    ['remove', true, false],
-    ['replace-key', true, false],
-    ['rename', true, false],
-    ['disband', true, false],
-    ['configure-agents', true, false],
-    ['allow-agents', true, true],
-    ['hand-over', true, false],
-    ['answer-handover', false, true],
-    ['leave', false, true],
-  ])('%s は、管理者 %s・メンバー %s', (action, manager, member) => {
+  // docs/stage-5.md の「言葉と権限」の表
+  it.each<[Exclude<HouseholdAction, OwnedAction>, boolean, boolean, boolean]>([
+    ['view', true, true, true],
+    ['change', true, true, false],
+    ['invite', true, false, false],
+    ['approve', true, false, false],
+    ['remove', true, false, false],
+    ['change-role', true, false, false],
+    ['replace-key', true, false, false],
+    ['rename', true, false, false],
+    ['disband', true, false, false],
+    ['configure-agents', true, false, false],
+    ['hand-over', true, false, false],
+    ['answer-handover', false, true, false],
+    ['leave', false, true, true],
+  ])('%s は、オーナー %s・編集できる人 %s・見るだけの人 %s', (action, manager, edit, view) => {
     expect(canInHousehold('manager', action)).toBe(manager);
-    expect(canInHousehold('member', action)).toBe(member);
+    expect(canInHousehold('edit', action)).toBe(edit);
+    expect(canInHousehold('view', action)).toBe(view);
   });
 
-  it.each<OwnedAction>(['move-out', 'erase'])(
-    '%s は、管理者のほかは、自分が入れたものだけ',
+  it.each<OwnedAction>(['move', 'erase'])(
+    '%s は、オーナーのほかは、編集できる人が自分で入れたものだけ',
     (action) => {
       expect(canWithProduct('manager', action, false)).toBe(true);
       expect(canWithProduct('manager', action, true)).toBe(true);
-      expect(canWithProduct('member', action, true)).toBe(true);
-      expect(canWithProduct('member', action, false)).toBe(false);
+      expect(canWithProduct('edit', action, true)).toBe(true);
+      expect(canWithProduct('edit', action, false)).toBe(false);
+      // 「見るだけ」に下げられた人は、自分が入れたものでもできない
+      expect(canWithProduct('view', action, true)).toBe(false);
+      expect(canWithProduct('view', action, false)).toBe(false);
     },
   );
 });
