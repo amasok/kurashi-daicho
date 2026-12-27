@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import type {
   AccountStanding,
   Connection,
@@ -9,9 +9,10 @@ import type {
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
-import type { Library } from '../contexts/library/index.ts';
-import { isForm } from '../contexts/library/ui/navigation.ts';
+import type { Library, LibraryState } from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
+import type { Delivery } from '../contexts/library/ui/messages.ts';
+import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
 import { Settings } from './settings.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
@@ -47,13 +48,25 @@ export function Home({
   );
   // ログインが切れているときは、端末の署名で聞いたものを出す
   const standing = view.standing ?? (typeof asked === 'object' ? asked : null);
+  // 付け戻しで切り離されたアカウントは、見ることだけができる
+  const delivery: Delivery =
+    standing?.detached?.reason === 'restore'
+      ? 'never'
+      : online
+        ? 'now'
+        : view.connection === 'signed-out'
+          ? 'login'
+          : 'connect';
+  useLeaveWarning(!products.kept && products.unsent > 0);
   const bars = (
     <>
       <ConnectionBar
         connection={view.connection}
+        products={products}
         onSignIn={identity.signIn}
         entering={isForm(path)}
       />
+      {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
       {path !== '/settings/security' && <StandingBar standing={standing} online={online} />}
     </>
   );
@@ -72,9 +85,12 @@ export function Home({
             <Settings
               key={view.account.accountId}
               identity={identity}
+              library={library}
               view={view}
               state={state}
-              products={available ? products : null}
+              products={products}
+              available={available}
+              sendable={available && delivery === 'now'}
             />
           </>
         ) : path === '/settings/security' ? (
@@ -100,8 +116,9 @@ export function Home({
             path={path}
             bars={bars}
             online={online}
-            // 付け戻しで切り離されたアカウントは、見ることだけができる
-            writable={online && standing?.detached?.reason !== 'restore'}
+            // 端末に残せないときは、つながっているときだけ登録や編集ができる
+            writable={delivery !== 'never' && (products.kept || online)}
+            delivery={delivery}
           />
         )}
       </div>
@@ -131,59 +148,93 @@ function StandingBar({ standing, online }: { standing: AccountStanding | null; o
   );
 }
 
+/** つながっていても、人が決めるまで送れない変更 */
+function UnsentBar({ products, delivery }: { products: LibraryState; delivery: Delivery }) {
+  const undecided = products.entries.filter(
+    ({ waiting }) => waiting && waiting.step !== 'send',
+  ).length;
+  const count = delivery === 'never' ? products.unsent : undecided;
+  return (
+    <div role="status">
+      {count > 0 && (
+        <div className="connection">
+          <p>
+            <strong>
+              {delivery === 'never' ? '送れない変更' : '確かめてほしい変更'}が {count} 件あります
+            </strong>
+          </p>
+          <Link to={UNSENT_PATH}>見る</Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 端末に残していない変更があるときに画面を閉じようとしたら、ブラウザに確かめてもらう */
+function useLeaveWarning(needed: boolean): void {
+  useEffect(() => {
+    if (!needed) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [needed]);
+}
+
 const CONNECTIONS: Record<Connection, ReactNode> = {
   checking: null,
   online: null,
-  offline: (
-    <>
-      <Icon name="offline" size={26} />
-      <p>
-        <strong>オフラインです</strong>
-        見ることはできます。登録や変更は、つながってからできます
-      </p>
-    </>
-  ),
-  trouble: (
-    <p>
-      <strong>いまはつながりません</strong>
-      見ることはできます。登録や変更は、つながってからできます
-    </p>
-  ),
-  'signed-out': (
-    <p>
-      <strong>ログインが切れています</strong>
-      この端末にあるものは見られます
-    </p>
-  ),
+  offline: 'オフラインです',
+  trouble: 'いまはつながりません',
+  'signed-out': 'ログインが切れています',
 };
 
 function ConnectionBar({
   connection,
+  products: { unsent, kept },
   entering,
   onSignIn,
 }: {
   connection: Connection;
+  products: LibraryState;
   /** 入力の途中。ここでログインすると、入力は消える */
   entering: boolean;
   onSignIn: () => void;
 }) {
-  const message = CONNECTIONS[connection];
+  const title = CONNECTIONS[connection];
+  const signedOut = connection === 'signed-out';
+  const losing = !kept && unsent > 0;
+  const text = signedOut
+    ? entering
+      ? 'ここでログインすると、入力は消えます。残すには、別のタブでログインしてください'
+      : losing
+        ? 'ここでログインすると、まだ送っていない変更は消えます。残すには、別のタブでログインしてください'
+        : unsent > 0
+          ? `まだ送っていない変更が ${String(unsent)} 件あります。ログインすると送ります`
+          : 'この端末にあるものは見られます'
+    : unsent > 0
+      ? `まだ送っていない変更が ${String(unsent)} 件あります`
+      : kept
+        ? '登録や変更は、つながったら送ります'
+        : '見ることはできます。登録や変更は、つながってからできます';
   return (
     <div role="status">
-      {message && (
+      {title && (
         <div className="connection">
-          {connection === 'signed-out' && entering ? (
-            <p>
-              <strong>ログインが切れています</strong>
-              ここでログインすると、入力は消えます。残すには、別のタブでログインしてください
-            </p>
-          ) : (
-            message
-          )}
-          {connection === 'signed-out' && (
+          {connection === 'offline' && <Icon name="offline" size={26} />}
+          <p>
+            <strong>{title}</strong>
+            {text}
+          </p>
+          {signedOut ? (
             <button type="button" className="button" onClick={onSignIn}>
-              {entering ? '入力を消してログイン' : 'ログイン'}
+              {entering ? '入力を消してログイン' : losing ? '変更を消してログイン' : 'ログイン'}
             </button>
+          ) : (
+            unsent > 0 && <Link to={UNSENT_PATH}>くわしく</Link>
           )}
         </div>
       )}

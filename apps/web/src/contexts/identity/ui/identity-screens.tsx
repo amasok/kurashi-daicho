@@ -22,11 +22,20 @@ import { RestoreByEmailScreen } from './restore-by-email.tsx';
 import { UnlockScreen } from './unlock.tsx';
 
 /** 登録とログインの画面。どれでもなければ null */
-export function IdentityScreens({ identity, state }: { identity: Identity; state: IdentityState }) {
+export function IdentityScreens({
+  identity,
+  state,
+  unsent,
+}: {
+  identity: Identity;
+  state: IdentityState;
+  /** この端末に残っている、まだ送っていない変更の数 */
+  unsent: number;
+}) {
   const { view } = state;
   switch (view.screen) {
     case 'entry':
-      return <EntryScreen identity={identity} view={view} state={state} />;
+      return <EntryScreen identity={identity} view={view} state={state} unsent={unsent} />;
     case 'code':
       return <CodeScreen identity={identity} view={view} state={state} />;
     case 'recovery-key':

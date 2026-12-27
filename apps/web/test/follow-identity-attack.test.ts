@@ -5,7 +5,7 @@ import type { Identity, View } from '../src/contexts/identity/index.ts';
 import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
 import { createLibrary, type Library } from '../src/contexts/library/index.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
-import { FakeLibraryServer, input, MemoryLibraryStore, names } from './support/library.ts';
+import { FakeLibraryServer, flush, input, MemoryLibraryStore, names } from './support/library.ts';
 
 const HANAKO = 'hanako@example.com';
 const TARO = 'taro@example.com';
@@ -51,14 +51,34 @@ class Home {
     };
   }
 
+  readonly #listeners = new Set<() => void>();
+
   /** タブを開く。画面に出る製品が、開いている人のものだけかを、変わるたびに確かめる */
   async open() {
     const identity = this.browser.tab();
+    let own: (() => void) | undefined;
+    let sending: Promise<unknown> = Promise.resolve();
     const library = createLibrary({
       api: this.#api,
       store: this.store,
       withRemembered: identity.withRemembered,
-      sessionLost: () => void identity.wake(),
+      sendAlone: (work) => {
+        const turn = sending.then(work);
+        sending = turn.catch(() => undefined);
+        return turn;
+      },
+      tabs: {
+        announce: () => {
+          for (const listener of this.#listeners) if (listener !== own) listener();
+        },
+        listen: (listener) => {
+          own = listener;
+          this.#listeners.add(listener);
+        },
+      },
+      later: () => () => undefined,
+      keepStorage: () => undefined,
+      sessionLost: () => void identity.sessionLost(),
       now: () => this.browser.time,
     });
     followIdentity(identity, library);
@@ -80,8 +100,13 @@ class Home {
 
   async settle({ library }: { library: Library }) {
     await this.browser.idle();
-    await library.sync();
+    await flush(library);
+    this.browser.unsent = (await library.unsent()).map(({ accountId }) => accountId);
     await this.browser.idle();
+  }
+
+  own(name: string, accountId: string) {
+    this.#owners.set(name, accountId);
   }
 
   async add(tab: { identity: Identity; library: Library }, name: string) {
@@ -233,4 +258,151 @@ describe('identity とつないだ控え', () => {
     expect(home.store.vaults.size).toBe(0);
     expect([...tab.leaks, ...other.leaks]).toEqual([]);
   });
+});
+
+/** 花子が、つながらない間に製品を直した */
+async function withUnsent() {
+  const home = await withHanako();
+  const { tab } = home;
+  home.home.offline = true;
+  const [entry] = tab.library.state().entries;
+  if (!entry) throw new Error('製品がない');
+  home.home.own('花子の直した炊飯器', home.hanako);
+  const saved = await tab.library.edit(entry.id).save(input({ name: '花子の直した炊飯器' }));
+  expect(saved).toMatchObject({ status: 'saved' });
+  await home.home.settle(tab);
+  expect(tab.library.state().unsent).toBe(1);
+  return home;
+}
+
+describe('まだ送っていない変更', () => {
+  it('ログインが切れても残り、直すこともでき、ログインの後に送る', async () => {
+    const { home, tab, hanako } = await withUnsent();
+    home.browser.server.session = null;
+    await tab.identity.wake();
+    const [entry] = tab.library.state().entries;
+    home.own('もう一度直した炊飯器', hanako);
+    await tab.library.edit(entry?.id).save(input({ name: 'もう一度直した炊飯器' }));
+    expect(tab.library.state().unsent).toBe(1);
+    home.offline = false;
+    tab.identity.signIn();
+    await enter(tab.identity, HANAKO);
+    await home.settle(tab);
+    expect(names(tab.library)).toEqual(['もう一度直した炊飯器']);
+    expect(tab.library.state().unsent).toBe(0);
+    expect(tab.leaks).toEqual([]);
+  });
+
+  it('端末を外されたら、控えは消し、書き出すための鍵と送っていない分だけを残す', async () => {
+    const { home, tab, hanako } = await withUnsent();
+    home.browser.server.removeDevices();
+    await tab.identity.wake();
+    await home.browser.idle();
+    viewOf(tab.identity, 'entry');
+    expect(home.store.held()).toEqual([]);
+    expect(home.browser.store).toMatchObject({ current: null, candidate: null });
+    expect(await tab.identity.leftAccounts()).toEqual([hanako]);
+    const keys = await tab.identity.keysOf(hanako);
+    const file = await tab.library.exportLeft(hanako, keys?.vaults ?? []);
+    expect(file).toMatchObject({ count: 1, missing: 0 });
+    expect(file.json).toContain('花子の直した炊飯器');
+
+    await tab.identity.forgetLeft(hanako);
+    const [group] = await tab.library.unsent();
+    await tab.library.discardLeft(hanako, group?.revisions ?? []);
+    expect(await tab.identity.keysOf(hanako)).toBeNull();
+    expect(home.store.pending()).toEqual([]);
+  });
+
+  it('送っていない分がなければ、外された端末に鍵を残さない', async () => {
+    const { home, tab, hanako } = await withHanako();
+    home.browser.server.removeDevices();
+    await tab.identity.wake();
+    expect(await tab.identity.leftAccounts()).toEqual([]);
+    expect(await tab.identity.keysOf(hanako)).toBeNull();
+  });
+
+  it('使わないときに鍵を閉じても、待たずに閉じて残し、同じ人が開くと続きから送る', async () => {
+    const { home, tab, key, hanako } = await withUnsent();
+    await tab.identity.setLocksWhenIdle(true);
+    home.browser.time += 2 * DAY;
+    await tab.identity.lockIfIdle();
+    await home.browser.idle();
+    expect(tab.library.state()).toMatchObject({ status: 'closed', entries: [], unsent: 0 });
+    expect(await tab.identity.keysOf(hanako)).toBeNull();
+    expect(await tab.library.unsent()).toMatchObject([{ accountId: hanako }]);
+    expect(JSON.stringify(home.store.pending())).not.toContain('炊飯器');
+
+    home.offline = false;
+    await enter(tab.identity, HANAKO);
+    await tab.identity.unlockWithRecoveryKey(key, true);
+    await home.settle(tab);
+    expect(names(tab.library)).toEqual(['花子の直した炊飯器']);
+    expect(tab.library.state().unsent).toBe(0);
+  });
+
+  it.each([true, false])(
+    '違うアカウントで入っても、黙って消さず、次の人の保管庫にも送らない (覚える: %s)',
+    async (remember) => {
+      const { home, tab, key, hanako } = await withUnsent();
+      home.browser.server.session = null;
+      await tab.identity.wake();
+      tab.identity.signIn();
+      home.offline = false;
+      await signUp(tab.identity, TARO, remember);
+      await home.settle(tab);
+      expect(names(tab.library)).toEqual([]);
+      expect(tab.library.state().unsent).toBe(0);
+      expect(await tab.library.unsent()).toMatchObject([{ accountId: hanako }]);
+
+      await tab.identity.signOut();
+      await enter(tab.identity, HANAKO);
+      await tab.identity.unlockWithRecoveryKey(key, true);
+      await home.settle(tab);
+      expect(names(tab.library)).toEqual(['花子の直した炊飯器']);
+      expect(tab.library.state().unsent).toBe(0);
+      expect(tab.leaks).toEqual([]);
+    },
+  );
+
+  it('登録の途中でやめられる。前の人の鍵と変更は残る', async () => {
+    const { home, tab, hanako } = await withUnsent();
+    home.browser.server.session = null;
+    await tab.identity.wake();
+    tab.identity.signIn();
+    await enter(tab.identity, TARO);
+    viewOf(tab.identity, 'recovery-key');
+    await tab.identity.leaveRegistration();
+    expect(viewOf(tab.identity, 'entry').canReturn).toBe(true);
+    expect(tab.identity.state().drafting).toBe(false);
+    expect(await tab.identity.keysOf(hanako)).not.toBeNull();
+    expect(home.store.pending()).toHaveLength(1);
+  });
+
+  it('ログアウトで捨てると決めた分は、鍵を消した後に消す', async () => {
+    const { home, tab, hanako } = await withUnsent();
+    const [group] = await tab.library.unsent();
+    let keys: unknown = 'まだ呼ばれていない';
+    await tab.identity.signOut(() => {
+      keys = home.browser.store.current;
+      void tab.library.discardLeft(hanako, group?.revisions ?? []);
+    });
+    await home.browser.idle();
+    expect(keys).toBeNull();
+    expect(home.store.pending()).toEqual([]);
+  });
+});
+
+it('ログインは続いているのに一覧だけが 401 でも、受け取りを繰り返さない', async () => {
+  const { home, tab } = await withHanako();
+  const vault = viewOf(tab.identity, 'open').account.vaults[0]?.id ?? '';
+  const server = home.server(vault);
+  for (let count = 0; count < 20; count += 1) server.fail('list', 'unauthenticated');
+  const before = server.lists.length;
+  await tab.identity.wake();
+  await home.settle(tab);
+  await home.settle(tab);
+  // 届いた (断られずに答えた) ものはない
+  expect(server.lists.length).toBe(before);
+  viewOf(tab.identity, 'open');
 });

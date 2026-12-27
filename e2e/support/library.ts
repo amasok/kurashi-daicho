@@ -1,0 +1,105 @@
+import { type BrowserContext, expect, type Page } from '@playwright/test';
+import { enterByEmail, unlockWithRecoveryKey } from './identity.ts';
+
+export const PRODUCTS = '**/api/library/vaults/*/products**';
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const tab = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+export const row = (page: Page, name: string) => page.getByRole('link', { name });
+export const title = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
+
+/** つながりを確かめ終わって、押せるようになってから押す */
+export async function pressReady(page: Page, name: string): Promise<void> {
+  await expect(button(page, name)).toHaveAttribute('aria-disabled', 'false');
+  await button(page, name).click();
+}
+
+export async function fill(page: Page, fields: Record<string, string>): Promise<void> {
+  for (const [label, value] of Object.entries(fields)) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+}
+
+/** まだ送っていない変更の印がない */
+export async function sent(page: Page): Promise<void> {
+  await expect(page.locator('.waiting')).toHaveCount(0);
+}
+
+/** 一覧から登録し、製品の画面まで進む */
+export async function add(page: Page, fields: Record<string, string>): Promise<void> {
+  await enter(page, fields);
+  await sent(page);
+}
+
+/** つながっていなくても、登録できる */
+export async function enter(page: Page, fields: Record<string, string>): Promise<void> {
+  await pressReady(page, '登録');
+  await fill(page, fields);
+  await pressReady(page, '保存する');
+  await expect(title(page, fields['製品の名前'] ?? '')).toBeVisible();
+}
+
+export async function remove(page: Page): Promise<void> {
+  await pressReady(page, 'この製品を消す');
+  await pressReady(page, '消す');
+  await expect(page.getByText('を消しました')).toBeVisible();
+}
+
+export async function openDeleted(page: Page): Promise<void> {
+  await tab(page, '設定').click();
+  await page.getByRole('link', { name: /消したもの/ }).click();
+  await expect(title(page, '消したもの')).toBeVisible();
+}
+
+/** 同じ人の、2 台目の端末 */
+export async function secondDevice(
+  context: BrowserContext,
+  email: string,
+  first: string,
+  key: string,
+) {
+  const page = await context.newPage();
+  await page.goto('/');
+  await enterByEmail(page, email, first);
+  await unlockWithRecoveryKey(page, key);
+  return page;
+}
+
+/** 端末の控えに置いてあるもの。バイト列は、文字として読む */
+export function heldOnDevice(page: Page): Promise<{
+  vaults: number;
+  products: number;
+  unsent: number;
+  text: string;
+}> {
+  return page.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => {
+          resolve(request.result);
+        };
+        request.onerror = () => {
+          reject(new Error('IndexedDB'));
+        };
+      });
+    const names = (await indexedDB.databases()).map(({ name }) => name);
+    if (!names.includes('torisetsu-library'))
+      return { vaults: 0, products: 0, unsent: 0, text: '' };
+    const database = await done(indexedDB.open('torisetsu-library'));
+    const transaction = database.transaction(['vaults', 'products', 'outbox']);
+    const [vaults, products, outbox] = await Promise.all([
+      done(transaction.objectStore('vaults').getAll()),
+      done(transaction.objectStore('products').getAll()),
+      done(transaction.objectStore('outbox').getAll()),
+    ]);
+    database.close();
+    const text = JSON.stringify([vaults, products, outbox], (_name, value: unknown) =>
+      value instanceof Uint8Array ? new TextDecoder().decode(value) : value,
+    );
+    return {
+      vaults: vaults.length,
+      products: products.length,
+      unsent: outbox.length,
+      text,
+    };
+  });
+}

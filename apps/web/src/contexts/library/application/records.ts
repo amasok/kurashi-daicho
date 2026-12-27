@@ -1,5 +1,4 @@
 import {
-  type Bytes,
   decryptRecord,
   encryptRecord,
   type RecordContext,
@@ -8,7 +7,7 @@ import {
 } from '@torisetsu/crypto';
 import { type NewerProduct, parseProduct, type Product } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
-import type { ProductState } from './ports.ts';
+import type { SealedRecord } from './ports.ts';
 
 /** 保管庫の、記録を開く鍵 */
 export interface RecordVault {
@@ -29,12 +28,13 @@ export async function recordVault({ id, keyVersion, key }: OpenedVault): Promise
 /** 開けない・形が合わない・新しすぎて読めない、はどれも null にする */
 export async function openRecord(
   vault: RecordVault,
-  state: Extract<ProductState, { readonly record: Bytes }>,
+  id: string,
+  sealed: SealedRecord,
 ): Promise<OpenedProduct | null> {
   let json: string;
   try {
-    const context = contextOf(vault, state.id, state.version, state.keyVersion);
-    const plaintext = await decryptRecord(vault.key, context, state.record);
+    const context = contextOf(vault, id, sealed.version, sealed.keyVersion);
+    const plaintext = await decryptRecord(vault.key, context, sealed.record);
     json = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
   } catch {
     return null;
@@ -45,14 +45,17 @@ export async function openRecord(
   return { status: 'newer', product: parsed.product };
 }
 
-export function sealRecord(
+/** @param version これから書く版 */
+export async function sealRecord(
   vault: RecordVault,
   id: string,
   version: number,
-  product: Product,
-): Promise<Bytes> {
+  product: Product | NewerProduct,
+): Promise<SealedRecord> {
   const context = contextOf(vault, id, version, vault.keyVersion);
-  return encryptRecord(vault.key, context, new TextEncoder().encode(JSON.stringify(product)));
+  const plaintext = new TextEncoder().encode(JSON.stringify(product));
+  const record = await encryptRecord(vault.key, context, plaintext);
+  return { version, keyVersion: vault.keyVersion, record };
 }
 
 function contextOf(

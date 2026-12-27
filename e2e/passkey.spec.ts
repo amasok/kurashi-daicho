@@ -74,7 +74,10 @@ test('登録してパスキーを作り、ログアウトした後も、別の�
 
   const passkeyBodies = bodies.filter(({ path }) => /passkeys(\/login)?$/.test(path));
   expect(passkeyBodies).toHaveLength(3);
-  for (const { body } of bodies) expect(body).not.toMatch(/prf|clientExtensionResults/i);
+  // 乱数の値にも同じ文字が並ぶことがあるので、項目の名前だけを見る
+  for (const { body } of bodies) {
+    expect(body).not.toMatch(/"(?:prf|clientExtensionResults)"\s*:/i);
+  }
 });
 
 test('鍵のない端末にコードで入り、パスキーで鍵を開く。やめたら元の画面に残る', async ({ page }) => {

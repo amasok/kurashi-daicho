@@ -1,0 +1,178 @@
+import type { Conflict, Side } from '@torisetsu/domain/library';
+import { useId, useState } from 'react';
+import type { Chosen } from '../application/editor.ts';
+import type { Overlap, ProductEntry, WriteProblem } from '../application/state.ts';
+import type { ScreenProps } from './library-screens.tsx';
+import { CONFLICT_NAMES, dateTimeText, sideText } from './messages.ts';
+import { productPath } from './navigation.ts';
+import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
+import { Missing } from './product.tsx';
+
+const REASONS: Record<Overlap['origin'], string> = {
+  device: 'つながっていない間に、ほかの端末でも同じ所を直していました。',
+  server: 'サーバーの内容が、この端末で知っていたものと違います。',
+  screen: '入力している間に、ほかの画面か端末でも同じ所を直していました。',
+};
+const THEIRS: Record<Overlap['origin'], string> = {
+  device: 'ほかの端末',
+  server: 'サーバー',
+  screen: 'ほかの画面か端末',
+};
+
+/** 送信待ちの重なり。選び終わるまで、自分の変更は消さない */
+export function OverlapScreen({
+  library,
+  state,
+  navigation,
+  entry,
+}: Pick<ScreenProps, 'library' | 'state' | 'navigation'> & { entry: ProductEntry | null }) {
+  const shown = useShown();
+  const back = () => {
+    navigation.goBack(entry ? productPath(entry.id) : '/');
+  };
+  if (!entry) return <Missing state={state} entry={null} navigation={navigation} onBack={back} />;
+  const { id, waiting } = entry;
+  if (waiting?.step !== 'choose') {
+    return (
+      <>
+        <BackBar onBack={back} />
+        <main className="column screen">
+          <Heading>いまは、選ぶものはありません</Heading>
+        </main>
+      </>
+    );
+  }
+  return (
+    <OverlapPicker
+      // 選んでいる間に相手がまた変わったら、はじめから選び直してもらう
+      key={waiting.seen}
+      overlap={waiting}
+      onBack={back}
+      onChoose={async ({ choices, seen }) => {
+        const problem = await library.choose(id, seen, choices);
+        if (!problem && shown()) back();
+        return problem;
+      }}
+    />
+  );
+}
+
+/** 重なった所を 1 つずつ見せて、残すほうを選んでもらう */
+export function OverlapPicker({
+  overlap,
+  onBack,
+  onChoose,
+}: {
+  overlap: Overlap;
+  onBack: () => void;
+  onChoose: (chosen: Chosen) => Promise<WriteProblem | null>;
+}) {
+  const { origin, mine, theirs, seen } = overlap;
+  // 消すと決まれば、ほかは聞かなくてよい
+  const conflicts = [...overlap.conflicts].sort(
+    (a, b) => Number(b.item === 'deletion') - Number(a.item === 'deletion'),
+  );
+  const [index, setIndex] = useState(0);
+  const [choices, setChoices] = useState<Chosen['choices']>({});
+  const [side, setSide] = useState<Side>('mine');
+  const [busy, problem, run] = useAction();
+  const name = useId();
+  const conflict = conflicts[index];
+  if (!conflict) return null;
+
+  const submit = () => {
+    const chosen = { ...choices, [conflict.key]: side };
+    const removes = conflict.item === 'deletion' && conflict.deletedBy === side;
+    if (!removes && index + 1 < conflicts.length) {
+      setChoices(chosen);
+      setSide('mine');
+      setIndex(index + 1);
+    } else {
+      run(() => onChoose({ choices: chosen, seen }));
+    }
+  };
+  return (
+    <>
+      <BackBar title="変更が重なりました" onBack={onBack} />
+      <main className="column screen">
+        <Heading key={conflict.key} className="heading overlap-heading">
+          {conflict.item === 'deletion' ? (
+            <>
+              {mine.name}を
+              <br />
+              残しますか、消しますか
+            </>
+          ) : (
+            <>
+              {mine.name}の「{CONFLICT_NAMES[conflict.item]}」は
+              <br />
+              どちらが正しいですか
+            </>
+          )}
+        </Heading>
+        <p className="text">{reasonOf(conflict, origin)}</p>
+        <form
+          className="stack grow"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <fieldset className="options">
+            <legend>残すほう</legend>
+            {(['mine', 'theirs'] as const).map((option) => {
+              const { deletedAt, editedAt } = option === 'mine' ? mine : theirs;
+              const place = option === 'theirs' ? THEIRS[origin] : 'この端末';
+              const at = conflict.item === 'deletion' ? (deletedAt ?? editedAt) : editedAt;
+              return (
+                <label key={option} className="option">
+                  <input
+                    type="radio"
+                    name={name}
+                    value={option}
+                    checked={side === option}
+                    onChange={() => {
+                      setSide(option);
+                    }}
+                  />
+                  <span>
+                    <strong>{sideText(conflict, option)}</strong>
+                    <span>
+                      {origin === 'screen' && option === 'mine' ? 'いまの入力' : place}、
+                      {dateTimeText(at)}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+          <div className="stack push-down">
+            <ProblemText problem={problem} />
+            {conflicts.length > 1 && (
+              <p className="aside centered">
+                {conflicts.length} つのうち {index + 1} つ目
+              </p>
+            )}
+            <button type="submit" className="button button-main" aria-disabled={busy}>
+              これを残す
+            </button>
+          </div>
+        </form>
+      </main>
+    </>
+  );
+}
+
+function reasonOf(conflict: Conflict, origin: Overlap['origin']): string {
+  if (conflict.item !== 'deletion') return REASONS[origin];
+  const { deletedBy } = conflict;
+  if (origin === 'server') {
+    return deletedBy === 'mine'
+      ? 'この端末では消してありますが、サーバーには残っています。'
+      : 'サーバーでは消してありますが、この端末には残っています。';
+  }
+  const other = THEIRS[origin];
+  return deletedBy === 'mine'
+    ? `この端末で消しましたが、${other}で直していました。`
+    : `${other}で消していました。消すほうを選ぶと、まだ送っていない変更は捨てます。`;
+}

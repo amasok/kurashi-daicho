@@ -3,10 +3,11 @@ import { warrantiesOf } from '../application/lists.ts';
 import { isDeleted, type ProductEntry } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, removalProblemText, WARRANTY_NAMES } from './messages.ts';
+import { dateText, WARRANTY_NAMES, waitingText } from './messages.ts';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
+import { WaitingNote } from './waiting.tsx';
 
 const LOCKED = {
   newer:
@@ -20,6 +21,7 @@ export function ProductScreen({
   state,
   navigation,
   writable,
+  delivery,
   entry,
   today,
   onRemoved,
@@ -35,7 +37,7 @@ export function ProductScreen({
   if (!entry || isDeleted(entry)) {
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
-  const { id, product, locked } = entry;
+  const { id, product, locked, waiting } = entry;
   const canEdit = writable && locked === null;
   const nearest = nearestWarranty(product, today);
   const warranties = warrantiesOf(entry, today);
@@ -65,6 +67,19 @@ export function ProductScreen({
           {nearest && <Stamp state={nearest} size="large" />}
         </div>
         {locked && <p className="note">{LOCKED[locked]}</p>}
+        {waiting?.step === 'send' && (
+          <p role="status" className="waiting">
+            {waitingText(waiting, delivery)}
+          </p>
+        )}
+        <WaitingNote
+          library={library}
+          entry={entry}
+          Link={navigation.Link}
+          onGone={() => {
+            if (shown()) navigation.goTo('/', { replace: true });
+          }}
+        />
         <dl className="facts">
           <div>
             <dt>購入日</dt>
@@ -104,10 +119,13 @@ export function ProductScreen({
         <div className="push-down">
           <Confirm
             label="この製品を消す"
-            question="この製品を消しますか。30 日の間は、設定の「消したもの」から戻せます。"
+            question={
+              waiting
+                ? 'この製品を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。'
+                : 'この製品を消しますか。30 日の間は、設定の「消したもの」から戻せます。'
+            }
             answer="消す"
             disabled={!canEdit}
-            problemText={removalProblemText}
             action={async () => {
               const problem = await library.remove(entry);
               if (!problem && shown()) onRemoved(entry);

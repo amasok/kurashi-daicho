@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
   enterByEmail,
   fits,
@@ -11,84 +11,24 @@ import {
   signUp,
   unlockWithRecoveryKey,
 } from './support/identity.ts';
+import {
+  add,
+  button,
+  fill,
+  heldOnDevice,
+  openDeleted,
+  pressReady,
+  PRODUCTS,
+  remove,
+  row,
+  secondDevice,
+  sent,
+  tab,
+  title,
+} from './support/library.ts';
 
-const PRODUCTS = '**/api/library/vaults/*/products**';
 /** 開いてから中身が出るまでに、登録と鍵の計算を挟むものがある */
 const SLOW = 60_000;
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const tab = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
-const row = (page: Page, name: string) => page.getByRole('link', { name });
-const title = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
-
-/** つながりを確かめ終わって、押せるようになってから押す */
-async function pressReady(page: Page, name: string): Promise<void> {
-  await expect(button(page, name)).toHaveAttribute('aria-disabled', 'false');
-  await button(page, name).click();
-}
-
-async function fill(page: Page, fields: Record<string, string>): Promise<void> {
-  for (const [label, value] of Object.entries(fields)) {
-    await page.getByLabel(label, { exact: true }).fill(value);
-  }
-}
-
-/** 一覧から登録し、製品の画面まで進む */
-async function add(page: Page, fields: Record<string, string>): Promise<void> {
-  await pressReady(page, '登録');
-  await fill(page, fields);
-  await pressReady(page, '保存する');
-  await expect(title(page, fields['製品の名前'] ?? '')).toBeVisible();
-}
-
-async function remove(page: Page): Promise<void> {
-  await pressReady(page, 'この製品を消す');
-  await pressReady(page, '消す');
-  await expect(page.getByText('を消しました')).toBeVisible();
-}
-
-async function openDeleted(page: Page): Promise<void> {
-  await tab(page, '設定').click();
-  await page.getByRole('link', { name: /消したもの/ }).click();
-  await expect(title(page, '消したもの')).toBeVisible();
-}
-
-/** 同じ人の、2 台目の端末 */
-async function secondDevice(context: BrowserContext, email: string, first: string, key: string) {
-  const page = await context.newPage();
-  await page.goto('/');
-  await enterByEmail(page, email, first);
-  await unlockWithRecoveryKey(page, key);
-  return page;
-}
-
-/** 端末の控えに置いてあるもの。バイト列は、文字として読む */
-function heldOnDevice(page: Page): Promise<{ vaults: number; products: number; text: string }> {
-  return page.evaluate(async () => {
-    const done = <T>(request: IDBRequest<T>) =>
-      new Promise<T>((resolve, reject) => {
-        request.onsuccess = () => {
-          resolve(request.result);
-        };
-        request.onerror = () => {
-          reject(new Error('IndexedDB'));
-        };
-      });
-    const names = (await indexedDB.databases()).map(({ name }) => name);
-    if (!names.includes('torisetsu-library')) return { vaults: 0, products: 0, text: '' };
-    const database = await done(indexedDB.open('torisetsu-library'));
-    const transaction = database.transaction(['vaults', 'products']);
-    const [vaults, products] = await Promise.all([
-      done(transaction.objectStore('vaults').getAll()),
-      done(transaction.objectStore('products').getAll()),
-    ]);
-    database.close();
-    const text = JSON.stringify([vaults, products], (_name, value: unknown) =>
-      value instanceof Uint8Array ? new TextDecoder().decode(value) : value,
-    );
-    return { vaults: vaults.length, products: products.length, text };
-  });
-}
 
 test('登録・編集・削除・完全な削除が、もう 1 台に伝わる', async ({ browser, page }) => {
   test.setTimeout(SLOW);
@@ -103,6 +43,7 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
   await fill(other, { 型番: 'RC-55K' });
   await pressReady(other, '保存する');
   await expect(other.getByText('ミナト電機 RC-55K').last()).toBeVisible();
+  await sent(other);
 
   await page.reload();
   await expect(page.getByText('ミナト電機 RC-55K')).toBeVisible();
@@ -117,8 +58,9 @@ test('登録・編集・削除・完全な削除が、もう 1 台に伝わる',
   await openDeleted(other);
   await pressReady(other, '炊飯器 RC-55K を戻す');
   await expect(other.getByText('「炊飯器」を戻しました')).toBeVisible();
+  await sent(other);
   await pressReady(page, '完全に消す');
-  await expect(page.getByText('ほかの端末で変わっていました')).toBeVisible();
+  await expect(page.getByText('ほかで変わっていました')).toBeVisible();
   await tab(page, '一覧').click();
   await expect(row(page, '炊飯器 RC-55K')).toBeVisible();
 
@@ -177,8 +119,6 @@ test('電波を切っても見られる。中身は、端末にもサーバー�
   await page.reload();
   await expect(page.getByText('オフラインです')).toBeVisible();
   await expect(title(page, '炊飯器')).toBeVisible();
-  await expect(button(page, '編集')).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(page, 'この製品を消す')).toHaveAttribute('aria-disabled', 'true');
   await tab(page, '一覧').click();
   await page.getByRole('link', { name: 'さがす' }).click();
   await page.getByRole('searchbox').fill('ｒｃ５５');
@@ -231,7 +171,7 @@ test('名前に HTML を入れても動かない', async ({ page }) => {
   await expect(page).toHaveTitle('トリセツ');
 });
 
-test('直している間に変わっていたら、入力を残して伝え、新しい内容を見てから保存できる', async ({
+test('直している間に変わっていたら、別の項目はまとめ、同じ項目は選んでもらう', async ({
   context,
   page,
 }) => {
@@ -243,21 +183,26 @@ test('直している間に変わっていたら、入力を残して伝え、�
 
   const other = await context.newPage();
   await other.goto(page.url());
-  await fill(other, { メーカー: 'ミナト電機' });
+  await fill(other, { 製品の名前: '新しい炊飯器', メーカー: 'ミナト電機' });
   await pressReady(other, '保存する');
-  await expect(title(other, '炊飯器')).toBeVisible();
+  await expect(title(other, '新しい炊飯器')).toBeVisible();
 
   await pressReady(page, '保存する');
-  await expect(title(page, 'ほかの端末で変わっていました')).toBeFocused();
+  await expect(heading(page, '台所の炊飯器の「製品の名前」は')).toBeFocused();
+  // やめて直し直しても、入力は残っている
+  await button(page, '戻る').click();
   await expect(page.getByLabel('製品の名前')).toHaveValue('台所の炊飯器');
-  await expect(page.locator('.changes')).toContainText('ミナト電機');
-  await fill(page, { メーカー: 'ミナト電機' });
   await pressReady(page, '保存する');
+  await page.getByRole('radio', { name: '台所の炊飯器' }).check();
+  await pressReady(page, 'これを残す');
   await expect(title(page, '台所の炊飯器')).toBeVisible();
   await expect(page.getByText('ミナト電機').last()).toBeVisible();
+  // 開いているほかのタブにも、読み直さずに伝わる
+  await expect(title(other, '台所の炊飯器')).toBeVisible();
 });
 
-test('保存の応答が届かなくても、もう一度押せば 1 つだけ登録される', async ({ page }) => {
+test('保存の応答が届かなくても、送り直して 1 つだけ登録される', async ({ page }) => {
+  test.setTimeout(SLOW);
   await signUp(page, 'e2e-49@example.com');
   await pressReady(page, '登録');
   await fill(page, { 製品の名前: '炊飯器' });
@@ -270,11 +215,10 @@ test('保存の応答が届かなくても、もう一度押せば 1 つだけ�
     { times: 1 },
   );
   await pressReady(page, '保存する');
-  await expect(page.getByText('つながりませんでした')).toBeVisible();
-  await expect(page.getByLabel('製品の名前')).toHaveValue('炊飯器');
-  await pressReady(page, '保存する');
   await expect(title(page, '炊飯器')).toBeVisible();
+  await expect(page.locator('.waiting').last()).toBeVisible();
   await page.reload();
+  await sent(page);
   await expect(title(page, '炊飯器')).toBeVisible();
   await tab(page, '一覧').click();
   await expect(row(page, '炊飯器')).toHaveCount(1);
@@ -310,14 +254,12 @@ test('保存したら前の画面に戻り、待つ間に移った画面から�
   answer();
   await saved;
   // 広い画面では、横の一覧で、書けたことが分かる
+  await sent(page);
   await expect(row(page, '洗濯機')).toBeVisible();
   await expect(page.getByLabel('製品の名前')).toHaveValue('加湿器');
 });
 
-test('入力中にログインが切れても、別のタブでログインすれば、続けて保存できる', async ({
-  context,
-  page,
-}) => {
+test('ログインが切れても登録でき、別のタブでログインすれば送る', async ({ context, page }) => {
   test.setTimeout(SLOW);
   const email = 'e2e-77@example.com';
   const { code } = await signUp(page, email);
@@ -325,16 +267,19 @@ test('入力中にログインが切れても、別のタブでログインす�
   await fill(page, { 製品の名前: '炊飯器' });
   await context.clearCookies();
   await pressReady(page, '保存する');
-  await expect(page.getByText('ここでログインすると、入力は消えます')).toBeVisible();
+  await expect(title(page, '炊飯器')).toBeVisible();
+  // 送って断られたら、画面を開き直さなくても「ログイン」を出す
+  await expect(page.getByText('ログインが切れています')).toBeVisible();
+  await expect(page.locator('.waiting').first()).toHaveText('ログインすると送ります');
 
   const other = await context.newPage();
   await other.goto('/');
   await other.getByRole('button', { name: 'ログイン', exact: true }).click();
   await enterByEmail(other, email, code);
-  await expect(heading(other, HOME)).toBeVisible();
-  await expect(page.getByLabel('製品の名前')).toHaveValue('炊飯器');
-  await pressReady(page, '保存する');
-  await expect(title(page, '炊飯器')).toBeVisible();
+  await expect(row(other, '炊飯器')).toBeVisible();
+  await sent(other);
+  await sent(page);
+  await expect(page.getByText('ログインが切れています')).toHaveCount(0);
 });
 
 test('読めない変更がある製品の編集を直接開いても、消したとは言わない', async ({ page }) => {

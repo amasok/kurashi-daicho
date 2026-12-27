@@ -5,19 +5,23 @@ import type { LibraryState } from '../application/state.ts';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { ListPane, SearchPane } from './list.tsx';
+import type { Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
+import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { useToday } from './use-today.ts';
+import { UnsentScreen } from './waiting.tsx';
 
 /** どの画面にも渡すもの */
 export interface ScreenProps {
   readonly library: Library;
   readonly state: LibraryState;
   readonly navigation: Navigation;
-  /** つながっていて、書いてよい */
+  /** 登録や編集をしてよい。端末に残せるなら、つながっていなくてもできる */
   readonly writable: boolean;
+  readonly delivery: Delivery;
 }
 
 /** 一覧と製品を横に並べる幅。styles.css と同じ値 */
@@ -90,6 +94,15 @@ export function LibraryScreens({
     );
   }
 
+  if (route.screen === 'unsent') {
+    return (
+      <>
+        {bars}
+        <UnsentScreen {...screen} />
+      </>
+    );
+  }
+
   const selected = 'id' in route ? route.id : null;
   const list =
     pane === 'list' ? (
@@ -106,6 +119,7 @@ export function LibraryScreens({
         query={query}
         onQuery={setQuery}
         found={found}
+        delivery={screen.delivery}
         settled={query === searched}
         selected={selected}
         navigation={navigation}
@@ -129,6 +143,8 @@ export function LibraryScreens({
       />
     ) : route.screen === 'edit' ? (
       <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} />
+    ) : route.screen === 'overlap' ? (
+      <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
     ) : route.screen === 'new' ? (
       <ProductForm {...screen} key="new" entry={null} isNew />
     ) : null;

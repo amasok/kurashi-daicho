@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { Connection, Identity, IdentityState, View } from '../contexts/identity/index.ts';
-import { Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
+import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
-import { isDeleted, type LibraryState } from '../contexts/library/index.ts';
-import { DELETED_PATH } from '../contexts/library/ui/navigation.ts';
+import { isDeleted, type Library, type LibraryState } from '../contexts/library/index.ts';
+import { DELETED_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
+import { SignOut } from './sign-out.tsx';
 
 const LOGIN: Record<Connection, string> = {
   checking: '確かめています',
@@ -17,15 +18,22 @@ const LOGIN: Record<Connection, string> = {
 
 export function Settings({
   identity,
+  library,
   view,
   state,
   products,
+  available,
+  sendable,
 }: {
   identity: Identity;
+  library: Library;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
-  /** 製品の機能が切なら null */
-  products: LibraryState | null;
+  products: LibraryState;
+  /** 製品の機能が切なら false */
+  available: boolean;
+  /** 変更を、いま送れる */
+  sendable: boolean;
 }) {
   const { connection, account } = view;
   const online = connection === 'online';
@@ -50,7 +58,19 @@ export function Settings({
             <Icon name="forward" size={20} />
           </Link>
         </li>
-        {products && (
+        {products.unsent > 0 && (
+          <li>
+            <Link to={UNSENT_PATH}>
+              <Icon name="link" />
+              <div>
+                <strong>まだ送っていない変更</strong>
+                <span>{products.unsent} 件</span>
+              </div>
+              <Icon name="forward" size={20} />
+            </Link>
+          </li>
+        )}
+        {available && (
           <li>
             <Link to={DELETED_PATH}>
               <Icon name="trash" />
@@ -88,20 +108,15 @@ export function Settings({
           </div>
         </li>
       </ul>
-      <form
-        className="stack push-down"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void identity.signOut();
-        }}
-      >
-        <ProblemText problem={state.problem} />
-        <button type="submit" className="button" aria-disabled={state.busy}>
-          ログアウト
-        </button>
-        <p className="aside centered">ログアウトすると、この端末の鍵と製品の控えを消します。</p>
-        <p className="version">版 {__APP_VERSION__}</p>
-      </form>
+      <SignOut
+        identity={identity}
+        library={library}
+        state={state}
+        products={products}
+        accountId={account.accountId}
+        sendable={sendable}
+      />
+      <p className="version">版 {__APP_VERSION__}</p>
     </main>
   );
 }

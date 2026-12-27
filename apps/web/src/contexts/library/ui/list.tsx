@@ -2,10 +2,11 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import type { ListItem } from '../application/lists.ts';
 import type { LibraryState } from '../application/state.ts';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, productTitle } from './messages.ts';
+import { dateText, type Delivery, productTitle } from './messages.ts';
 import { type Navigation, productPath } from './navigation.ts';
 import { Heading, Stamp } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
+import { WaitingMark } from './waiting.tsx';
 
 /** 一覧 */
 export function ListPane({
@@ -13,6 +14,7 @@ export function ListPane({
   state,
   navigation,
   writable,
+  delivery,
   items,
   selected,
   bars,
@@ -96,7 +98,7 @@ export function ListPane({
             <p className="aside">名前だけでも登録できます。型番や保証は、あとから足せます。</p>
           </>
         ) : (
-          <Items items={items} selected={selected} Link={Link} />
+          <Items items={items} selected={selected} delivery={delivery} Link={Link} />
         )}
       </div>
     </>
@@ -110,6 +112,7 @@ export function SearchPane({
   found,
   settled,
   selected,
+  delivery,
   navigation,
   bars,
 }: {
@@ -119,6 +122,7 @@ export function SearchPane({
   /** いまの言葉で探し終わっている */
   settled: boolean;
   selected: string | null;
+  delivery: Delivery;
   navigation: Navigation;
   bars: ReactNode;
 }) {
@@ -157,7 +161,7 @@ export function SearchPane({
         <p role="status" className="aside">
           {asked && settled && `${String(found.length)} 件`}
         </p>
-        <Items items={found} selected={selected} Link={navigation.Link} />
+        <Items items={found} selected={selected} delivery={delivery} Link={navigation.Link} />
         <p className="aside">見つからないときは、型番の一部でもさがせます。</p>
       </div>
     </>
@@ -167,15 +171,17 @@ export function SearchPane({
 function Items({
   items,
   selected,
+  delivery,
   Link,
 }: {
   items: readonly ListItem[];
   selected: string | null;
+  delivery: Delivery;
   Link: Navigation['Link'];
 }) {
   return (
     <ul className="items">
-      {items.map(({ entry: { id, product }, warranty }) => (
+      {items.map(({ entry: { id, product, waiting }, warranty }) => (
         <li key={id}>
           <Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
             <ProductPicture name={product.name} width={58} />
@@ -191,6 +197,7 @@ function Items({
                     : `保証 ${dateText(warranty.expiresOn)}まで`}
                 </span>
               )}
+              <WaitingMark waiting={waiting} delivery={delivery} />
             </span>
             <Icon name="forward" size={20} />
           </Link>
@@ -255,7 +262,7 @@ function Receiving({
         )}
         {storageFailed && (
           <p className="note">
-            この端末に控えを置けません。電波がない所では、見られない製品があります。アプリを新しくし、空き容量を確かめてから、開き直してください。
+            この端末に書き込めません。電波がない所では、見られない製品や、保存できない変更があります。アプリを新しくし、空き容量を確かめてから、開き直してください。
           </p>
         )}
       </div>

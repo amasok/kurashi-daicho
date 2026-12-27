@@ -4,6 +4,7 @@ export {
   mergeProducts,
   type MergeResult,
   type ProductVersions,
+  sameContent,
   type Side,
 } from './merge.ts';
 export {

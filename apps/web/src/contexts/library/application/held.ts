@@ -1,12 +1,16 @@
 import type { Bytes } from '@torisetsu/crypto';
-import type {
-  Copy,
-  HeldProduct,
-  Position,
-  ProductState,
-  StoredChange,
-  StoredVault,
-} from './ports.ts';
+import type { Copy, HeldProduct, Position, ProductState } from './ports.ts';
+
+const markOf = (copy: Copy | null) =>
+  copy && [copy.generation, copy.state.version, copy.state.change, copy.written ?? false];
+
+/** 控えの印。同じなら、同じものを受け取っている */
+export const copyMark = ({ copy, unread }: Pick<HeldProduct, 'copy' | 'unread'>): string =>
+  JSON.stringify([markOf(copy), markOf(unread)]);
+
+/** 控えと送信待ちの印。読んだ後に、ほかのタブが書き換えていないかを見分ける */
+export const heldMark = (held: HeldProduct): string =>
+  `${held.id} ${copyMark(held)} ${held.pending?.revision ?? ''}`;
 
 /** サーバーから受け取り、開けるかを確かめた版 */
 export interface Received {
@@ -36,9 +40,8 @@ export function receive(
   const received = { generation, state };
   const copy = held?.copy ?? null;
   const usable = readable && (copy?.generation !== generation || follows(copy.state, state));
-  return usable
-    ? { id: state.id, copy: received, unread: null }
-    : { id: state.id, copy, unread: received };
+  const rest = { id: state.id, pending: held?.pending ?? null };
+  return usable ? { ...rest, copy: received, unread: null } : { ...rest, copy, unread: received };
 }
 
 /** 自分が書けた版にする。変更の番号はまだ分からないので、次に受け取ったときに入る */
@@ -51,88 +54,25 @@ export function written(
   const newer = copy?.generation === generation && copy.state.version >= state.version;
   if (held && newer) return held;
   const change = copy?.generation === generation ? copy.state.change : 0;
+  const unread = held?.unread ?? null;
+  // 前に書けていた分の応答だけが、後から届くことがある。その後の版は、まだ読めていないまま残す
+  const later = unread?.generation === generation && unread.state.version > state.version;
   return {
     id: state.id,
     copy: { generation, written: true, state: { ...state, change } },
-    unread: null,
+    unread: later ? unread : null,
+    pending: held?.pending ?? null,
   };
 }
 
-/**
- * 受け取ったひとまとまりを、控えに書く形にする
- * @param from この番号の後から受け取った
- */
-export function receiveAll(
-  stored: StoredVault,
-  from: number,
-  position: Position,
-  received: readonly Received[],
-): StoredChange | null {
-  const before = stored.position;
-  // 別のタブが、もう新しい世代で受け取り直している
-  if (before && before.generation !== position.generation) return null;
-  const held = new Map(stored.products.map((product) => [product.id, product]));
-  // 間の分を書けていなかったり、控えを捨てたりしていれば、位置を進めない。次に開いたときに受け取り直す
-  const joined = (before?.after ?? 0) >= from;
+/** ひとまとまりを受け取った後の位置。別のタブが先に進めていれば、戻さない */
+export function advance(before: Position | null, position: Position): Position {
+  if (before?.generation !== position.generation) return position;
   return {
-    position: !joined
-      ? before
-      : before
-        ? {
-            ...position,
-            after: Math.max(before.after, position.after),
-            complete: before.complete || position.complete,
-          }
-        : position,
-    put: changed(held, position.generation, received),
-    remove: [],
+    ...position,
+    after: Math.max(before.after, position.after),
+    complete: before.complete || position.complete,
   };
-}
-
-/**
- * 世代が変わったので、はじめから受け取り直したもので置き換える
- * @param replaced 受け取り直す前の世代
- */
-export function replaceAll(
-  stored: StoredVault,
-  replaced: number,
-  position: Position,
-  received: readonly Received[],
-): StoredChange | null {
-  const current = stored.position?.generation ?? replaced;
-  // 待つ間に、別のタブがもっと新しい世代に替えていた
-  if (current !== replaced && current !== position.generation) return null;
-  const held = new Map(stored.products.map((product) => [product.id, product]));
-  const ids = new Set(received.map(({ state }) => state.id));
-  return {
-    position,
-    put: changed(held, position.generation, received),
-    remove: [...held.keys()].filter((id) => !ids.has(id)),
-  };
-}
-
-/** 開けなかった控えを捨てて、はじめから受け取り直す。待つ間に置き換わったものは残す */
-export function discard(stored: StoredVault, broken: readonly HeldProduct[]): StoredChange {
-  const mark = ({ id, copy }: HeldProduct) =>
-    JSON.stringify([id, copy?.generation, copy?.state.version, copy?.state.change]);
-  const marks = new Set(broken.map(mark));
-  return {
-    position: null,
-    put: [],
-    remove: stored.products.filter((held) => marks.has(mark(held))).map(({ id }) => id),
-  };
-}
-
-function changed(
-  held: ReadonlyMap<string, HeldProduct>,
-  generation: number,
-  received: readonly Received[],
-): HeldProduct[] {
-  return received.flatMap((version) => {
-    const before = held.get(version.state.id);
-    const after = receive(before, generation, version);
-    return after === before ? [] : [after];
-  });
 }
 
 /** 前の版の後に来てよいか。同じ版なら、中身も同じものだけ */
@@ -143,6 +83,6 @@ function follows(before: ProductState, after: ProductState): boolean {
     : sameBytes(before.record, after.record);
 }
 
-function sameBytes(a: Bytes, b: Bytes): boolean {
+export function sameBytes(a: Bytes, b: Bytes): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }

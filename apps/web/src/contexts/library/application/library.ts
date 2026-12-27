@@ -1,25 +1,36 @@
 import { DELETED_LIFETIME, type Product } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
-import { type Attempt, type Base, isConflict, mayHaveWritten } from './attempt.ts';
-import { createEditor, type ProductEditor } from './editor.ts';
-import { discard, receive, receiveAll, type Received, replaceAll, written } from './held.ts';
+import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
+import { toEntry } from './entry.ts';
+import { exportProducts, type ProductsFile, type UnsentGroup, unsentGroups } from './export.ts';
+import { heldMark, written } from './held.ts';
 import {
-  type HeldProduct,
-  LibraryError,
-  type LibraryErrorCode,
-  type LibraryPorts,
-  type Position,
-  type ProductState,
-  type StoredChange,
-  type StoredVault,
-} from './ports.ts';
+  type Choices,
+  decide,
+  enqueue,
+  isPending,
+  isTooLargeToSave,
+  merge,
+  refuse,
+  rewrite,
+  withDeletion,
+  withoutPending,
+} from './outbox.ts';
+import { LibraryError, type LibraryErrorCode, type LibraryPorts } from './ports.ts';
+import { receiveChanges, repair } from './receiver.ts';
+import { openRecord, recordVault } from './records.ts';
+import { sendPending } from './sender.ts';
 import {
-  type OpenedProduct,
-  openRecord,
-  type RecordVault,
-  recordVault,
-  sealRecord,
-} from './records.ts';
+  type Change,
+  createShelf,
+  editable,
+  EMPTY,
+  openHeld,
+  latestOf,
+  type Shelf,
+  type Shelved,
+  type Shown,
+} from './shelf.ts';
 import {
   CLOSED,
   isDeleted,
@@ -28,8 +39,19 @@ import {
   type WriteProblem,
 } from './state.ts';
 
-/** 記録の暗号文の上限 (バイト)。サーバーの 32 KiB より小さくし、消す印の分を空けておく */
-const MAX_RECORD_BYTES = 31 * 1024;
+/** 送れなかったときに、次に送り直すまでの間隔。続くほど長くする */
+const RETRY_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
+/** 1 日の上限に達したときの間隔 */
+const DAILY_LIMIT_DELAY = 60 * 60_000;
+/** 待てば送れるもの。ほかは、ログインや、次に受け取ったときに送る */
+const RETRIED: readonly LibraryErrorCode[] = [
+  'unreachable',
+  'too-many-requests',
+  'daily-limit',
+  'trouble',
+];
+
+const BLANK = { copy: null, unread: null, pending: null };
 
 export interface LibraryAccount {
   readonly accountId: string;
@@ -38,32 +60,38 @@ export interface LibraryAccount {
   readonly vaults: readonly OpenedVault[];
 }
 
-/** メモリに置く、開いた製品 */
-interface Shown extends HeldProduct {
-  readonly entry: ProductEntry | null;
-}
-
-interface Vault extends RecordVault {
-  position: Position | null;
-  products: ReadonlyMap<string, Shown>;
+/** メモリにだけあった送信待ち */
+interface Carried {
+  readonly vaultId: string;
+  readonly shown: Shown;
+  /** 端末にもあれば、その行の印 */
+  readonly replaces: string | undefined;
 }
 
 /** 開いているアカウント。閉じたら、待っていた処理の結果はすべて捨てる */
 interface Opened {
   readonly account: LibraryAccount;
-  vaults: readonly Vault[];
-  /** 端末の控えを開き終わった */
+  shelves: readonly Shelf[];
+  /** 端末にあるものを開き終わった */
   ready: Promise<void>;
-  /** 端末に控えを置けるようになった。置かない人なら false */
-  storable: Promise<boolean | 'failed'>;
+  sending: Promise<void> | null;
+  /** 送っている間に、もう一度頼まれた */
+  sendAgain: boolean;
+  failures: number;
+  /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
+  readonly adopted: Map<string, string>;
+  /** 覚えない端末で開いていた間の送信待ち。同じ人が開き直したので、続きから送る */
+  carried: readonly Carried[];
+  cancelRetry: () => void;
 }
 
 export type Library = ReturnType<typeof createLibrary>;
 
 /**
- * 製品の一覧と、端末の控え。画面はこの状態を映すだけにする。
+ * 製品の一覧と、端末の控えと、送信待ち。画面はこの状態を映すだけにする。
  *
- * - 受け取った記録は、開いて確かめてから控えに置く
+ * - 登録や編集は、端末の送信待ちに置いてから送る。つながっていなくても、同じように使える
+ * - 送信待ちを消すのは、サーバーに書けたときと、本人が捨てると決めたときだけ
  * - 中身はメモリにだけ置き、アカウントが閉じたら捨てる
  */
 export function createLibrary(ports: LibraryPorts) {
@@ -72,53 +100,75 @@ export function createLibrary(ports: LibraryPorts) {
   let state = CLOSED;
   let opened: Opened | null = null;
   let receiving: Promise<LibraryErrorCode | null> | null = null;
-  /** 消す・戻すのうち、応答が届いていないもの */
-  const unanswered = new Map<string, Attempt>();
+  let reloading: Promise<void> | null = null;
+  let reloadAgain = false;
 
   const update = (change: Partial<LibraryState>) => {
     state = { ...state, ...change };
     for (const listener of listeners) listener();
   };
 
-  function show({ vaults }: Opened, change: Partial<LibraryState> = {}): void {
-    const products = vaults.flatMap((vault) => [...vault.products.values()]);
+  function show({ shelves }: Opened, change: Partial<LibraryState> = {}): void {
+    const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
+    const entries = shelves.flatMap((shelf) =>
+      [...shelf.products().values()].flatMap((shown) => toEntry(shown, isComplete(shelf)) ?? []),
+    );
+    const products = shelves.flatMap((shelf) => [...shelf.products().values()]);
     update({
       ...change,
-      entries: products.flatMap(({ entry }) => entry ?? []),
-      complete: vaults.length > 0 && vaults.every(({ position }) => position?.complete),
-      unread: products.filter(({ unread }) => unread !== null).length,
+      entries,
+      complete: shelves.length > 0 && shelves.every(isComplete),
+      unread: products.filter(
+        (shown) => shown.unread !== null || (shown.pending !== null && !latestOf(shown)),
+      ).length,
+      unsent: products.filter(isPending).length,
+      kept: shelves.length > 0 && shelves.every((shelf) => shelf.kept()),
     });
   }
-
-  const find = (id: string) => state.entries.find((entry) => entry.id === id) ?? null;
 
   function open(account: LibraryAccount): void {
     if (opened && sameAccount(opened.account, account)) return;
+    const carried = opened?.account.accountId === account.accountId ? carriedFrom(opened) : [];
     close();
     const mine: Opened = {
       account,
-      vaults: [],
+      shelves: [],
       ready: Promise.resolve(),
-      storable: prepareStore(account),
+      sending: null,
+      sendAgain: false,
+      failures: 0,
+      adopted: new Map(),
+      carried,
+      cancelRetry: () => undefined,
     };
     opened = mine;
     update({ ...CLOSED, status: 'opening' });
-    mine.ready = openHeld(mine);
-    void mine.storable.then((storable) => {
-      if (storable === 'failed' && mine === opened) update({ storageFailed: true });
-    });
+    mine.ready = openShelves(mine);
   }
 
-  /** ログアウトした、鍵を閉じた、など。中身をメモリから捨てる */
+  /** 覚えるかどうかや鍵が替わって開き直すときに、メモリにだけある変更を失わないようにする */
+  const carriedFrom = ({ shelves, adopted, carried }: Opened): readonly Carried[] => [
+    ...carried,
+    ...shelves
+      .filter((shelf) => !shelf.kept())
+      .flatMap((shelf) =>
+        [...shelf.products().values()].filter(isPending).map((shown) => ({
+          ...{ vaultId: shelf.vault.id, shown },
+          replaces: adopted.get(shown.id),
+        })),
+      ),
+  ];
+
+  /** ログアウトした、鍵を閉じた、など。中身をメモリから捨てる。端末の送信待ちは残る */
   function close(): void {
     if (!opened) return;
+    opened.cancelRetry();
     opened = null;
     receiving = null;
-    unanswered.clear();
     update(CLOSED);
   }
 
-  /** 鍵がこの端末にある人のほかの控えを消す。鍵は、先に消えている */
+  /** 鍵がこの端末にある人のほかの控えを消す。鍵は、先に消えている。送信待ちは残す */
   async function tidy(): Promise<void> {
     await ports
       .withRemembered(async (accountIds) => {
@@ -128,90 +178,162 @@ export function createLibrary(ports: LibraryPorts) {
       .catch(() => undefined);
   }
 
+  /** @returns 端末に置けるなら true */
   async function prepareStore({ accountId, remembered, vaults }: LibraryAccount) {
-    try {
-      return await ports.withRemembered(async (accountIds) => {
-        if (accountIds) await store.retain(accountIds);
-        if (!remembered || !accountIds?.includes(accountId)) return false;
-        await store.admit(
-          accountId,
-          vaults.map(({ id }) => id),
-        );
-        return true;
-      });
-    } catch {
-      return remembered && 'failed';
-    }
+    return ports.withRemembered(async (accountIds) => {
+      if (accountIds) await store.retain(accountIds);
+      if (!remembered || !accountIds?.includes(accountId)) return false;
+      await store.admit(
+        accountId,
+        vaults.map(({ id }) => id),
+      );
+      return true;
+    });
   }
 
-  /** 端末の控えを開く。電波を待たずに見せる */
-  async function openHeld(mine: Opened): Promise<void> {
-    const { accountId, remembered } = mine.account;
-    const vaults = await Promise.all(
-      mine.account.vaults.map(async (openedVault): Promise<Vault> => {
-        const vault = await recordVault(openedVault);
-        const empty = { ...vault, position: null, products: new Map<string, Shown>() };
-        if (!remembered) return empty;
+  /** 端末にあるものを開く。前に開いたことがあれば、電波もほかのタブも待たずに見せる */
+  async function openShelves(mine: Opened): Promise<void> {
+    const { account } = mine;
+    const failed = () => {
+      if (mine === opened) update({ storageFailed: true });
+    };
+    const prepared = prepareStore(account).catch(() => {
+      if (account.remembered) failed();
+      return false;
+    });
+    const shelves = await Promise.all(
+      account.vaults.map(async (vault) => {
+        const shelf = createShelf(
+          await recordVault(vault),
+          account.remembered ? store : null,
+          account.accountId,
+          {
+            changed: (stored) => {
+              if (stored) ports.tabs.announce();
+              if (mine !== opened || !mine.shelves.includes(shelf)) return;
+              show(mine);
+              void clearAdopted(mine).catch(() => undefined);
+            },
+            storageFailed: failed,
+          },
+        );
         try {
-          const stored = await store.load(accountId, vault.id);
-          const { broken, ...found } = await openStored(vault, stored);
-          if (broken.length > 0) {
-            const ids = broken.map(({ id }) => id);
-            await store.update(accountId, vault.id, ids, (current) => discard(current, broken));
-          }
-          return { ...vault, ...found };
+          const found = (await shelf.reload()) || ((await prepared) && (await shelf.reload()));
+          if (!found) shelf.useMemoryOnly();
+          else if (account.remembered) await repair(shelf);
+          else await adoptUnsent(mine, shelf);
         } catch {
-          if (mine === opened) update({ storageFailed: true });
-          return empty;
+          failed();
+          shelf.useMemoryOnly();
         }
+        await placeCarried(mine, shelf);
+        return shelf;
       }),
     );
     if (mine !== opened) return;
-    mine.vaults = vaults;
+    mine.shelves = shelves;
+    mine.carried = [];
     show(mine, { status: 'open' });
   }
 
-  async function openStored(vault: RecordVault, stored: StoredVault) {
-    const broken: HeldProduct[] = [];
-    const shown = await Promise.all(
-      stored.products.map(async (held) => {
-        const copy = held.copy && (await openVersion(vault, held.copy.state));
-        if (copy && !copy.readable) {
-          broken.push(held);
-          return null;
-        }
-        const base = toShown({ ...held, unread: null }, copy?.product ?? null);
-        if (!held.unread) return base;
-        // 前は読めなかったが、画面が新しくなって読めるようになったかもしれない
-        const { generation, state: unread } = held.unread;
-        const again = await openVersion(vault, unread);
-        return toShown(receive(base, generation, again), again.product, base);
-      }),
+  /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
+  async function placeCarried({ carried }: Opened, shelf: Shelf): Promise<void> {
+    const left = carried.filter(({ vaultId }) => vaultId === shelf.vault.id);
+    if (left.length === 0) return;
+    const { vault } = shelf;
+    const place = () =>
+      shelf.change(
+        left.map(({ shown }) => shown.id),
+        async ({ products }) => ({
+          put: await Promise.all(
+            left.map(async ({ shown, replaces }) => {
+              const { id, pending } = shown;
+              const found = products.get(id) ?? { ...BLANK, id, contents: EMPTY };
+              const waiting = found.pending?.revision;
+              if (waiting === undefined || waiting === replaces || waiting === pending?.revision) {
+                return openHeld(vault, { id, copy: found.copy, unread: found.unread, pending });
+              }
+              // ほかのタブでも同じ製品を変えていた。どちらも消さないように、別の製品として残す
+              const latest = latestOf(shown);
+              const fresh: Shown = { ...BLANK, id: crypto.randomUUID(), contents: EMPTY };
+              return latest ? rewrite(vault, fresh, latest.product) : found;
+            }),
+          ),
+        }),
+        { mustKeep: true },
+      );
+    if ((await place()) === 'done') return;
+    shelf.useMemoryOnly();
+    await place();
+  }
+
+  /** 前にこの端末を覚えていたときの送信待ちを、メモリに引き継いで続きから送る */
+  async function adoptUnsent({ account, adopted }: Opened, shelf: Shelf): Promise<void> {
+    const left = (await store.unsent()).filter(
+      ({ accountId, vaultId }) => accountId === account.accountId && vaultId === shelf.vault.id,
     );
-    return {
-      broken,
-      // 控えが壊れていたら、はじめから受け取り直す
-      position: broken.length > 0 ? null : stored.position,
-      products: new Map(shown.flatMap((product) => (product ? [[product.id, product]] : []))),
-    };
+    await shelf.change('all', async () => ({
+      put: await Promise.all(
+        left.map(({ id, pending }) => openHeld(shelf.vault, { ...BLANK, id, pending })),
+      ),
+    }));
+    for (const { id, pending } of left) adopted.set(id, pending.revision);
+  }
+
+  /** 引き継いだ分のうち、書けたか捨てたものを、端末からも消す */
+  async function clearAdopted({ account, adopted, shelves }: Opened): Promise<void> {
+    const isWaiting = (id: string) =>
+      shelves.some((shelf) => (shelf.products().get(id)?.pending ?? null) !== null);
+    const done = [...adopted].filter(([id]) => !isWaiting(id));
+    if (done.length === 0) return;
+    await store.discard(
+      account.accountId,
+      done.map(([, revision]) => revision),
+    );
+    for (const [id] of done) adopted.delete(id);
+  }
+
+  /** ほかのタブが、端末に置いたものを変えた。続けて届いたら、まとめて 1 度だけ読む */
+  function reload(): Promise<void> {
+    const mine = opened;
+    if (!mine) return Promise.resolve();
+    if (reloading) {
+      reloadAgain = true;
+      return reloading;
+    }
+    reloading = (async () => {
+      await mine.ready;
+      do {
+        reloadAgain = false;
+        // 読めなければ、いま見せているもののままにする
+        for (const shelf of mine.shelves) await shelf.reload().catch(() => undefined);
+      } while (reloadAgain as boolean);
+    })().finally(() => {
+      reloading = null;
+      if (reloadAgain) void reload();
+    });
+    return reloading;
   }
 
   /**
-   * サーバーから変更を受け取る。失敗したら、その理由を返す
+   * サーバーから変更を受け取り、残っている変更を送り始める。受け取れなければ、その理由を返す
    * @param fresh いま受け取っている分には入っていないかもしれないので、終わってからもう一度受け取る
    */
-  function sync({ fresh = false } = {}): Promise<LibraryErrorCode | null> {
+  const sync = ({ fresh = false } = {}) => receive({ fresh, sends: true });
+
+  /** @param sends 送れない理由があって間を空けている間は、false。受け取るたびに送り直して、繰り返さないため */
+  function receive({ fresh, sends }: { fresh: boolean; sends: boolean }) {
     const mine = opened;
     if (!mine) return Promise.resolve(null);
     if (receiving && !fresh) return receiving;
-    const next = (receiving ?? mine.ready).then(async () => {
+    const next: Promise<LibraryErrorCode | null> = (receiving ?? mine.ready).then(async () => {
       if (mine !== opened) return null;
       update({ receiving: true });
       let problem: LibraryErrorCode | null = null;
       try {
-        for (const vault of mine.vaults) await receiveVault(mine, vault);
+        for (const shelf of mine.shelves) await receiveChanges(api, shelf, () => mine === opened);
       } catch (error) {
-        problem = codeOf(error);
+        problem = failed(error);
       }
       if (mine !== opened) return null;
       if (receiving === next) receiving = null;
@@ -221,212 +343,203 @@ export function createLibrary(ports: LibraryPorts) {
         receiving: receiving !== null,
         status: unavailable ? 'unavailable' : 'open',
       });
+      if (!problem && sends) void send();
       return problem;
     });
     receiving = next;
     return next;
   }
 
-  async function receiveVault(mine: Opened, vault: Vault): Promise<void> {
-    let more = true;
-    while (more && mine === opened) {
-      const { position } = vault;
-      const from = position?.after ?? 0;
-      const page = await listAfter(vault, from);
-      const known = generationOf(vault);
-      if (known !== null && page.generation !== known) return replaceVault(mine, vault, known);
-      ({ more } = page);
-      const { generation, after, received } = page;
-      const complete = position?.complete ?? false;
-      await keep(mine, vault, received, (stored) =>
-        receiveAll(stored, from, { generation, after, complete: complete || !more }, received),
-      );
+  /** 送信待ちを送る。送れるものがなくなるか、止まるまで待つ */
+  function send(): Promise<void> {
+    const mine = opened;
+    if (!mine) return Promise.resolve();
+    if (mine.sending) {
+      mine.sendAgain = true;
+      return mine.sending;
     }
+    mine.cancelRetry();
+    mine.sending = (async () => {
+      await mine.ready;
+      do {
+        mine.sendAgain = false;
+        if (mine !== opened || !hasSendable(mine)) return;
+        await ports.sendAlone(() => sendAll(mine));
+      } while (mine.sendAgain as boolean);
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        mine.sending = null;
+        if (mine.sendAgain) void send();
+      });
+    return mine.sending;
   }
 
-  /** 運営者が、サーバーを前の時点に戻した。途中のものを混ぜないように、全部そろってから置き換える */
-  async function replaceVault(mine: Opened, vault: Vault, replaced: number): Promise<void> {
-    const received: OpenedVersion[] = [];
-    let page = await listAfter(vault, 0);
-    const { generation } = page;
-    received.push(...page.received);
-    while (page.more) {
+  async function sendAll(mine: Opened): Promise<void> {
+    let wrote = false;
+    let problem: LibraryErrorCode | null = null;
+    for (const shelf of mine.shelves) {
+      // 順番を待つ間に、ほかのタブが送っているかもしれない
+      await shelf.reload().catch(() => undefined);
       if (mine !== opened) return;
-      page = await listAfter(vault, page.after);
-      if (page.generation !== generation) throw new LibraryError('trouble');
-      received.push(...page.received);
-    }
-    const position = { generation, after: page.after, complete: true };
-    await keep(
-      mine,
-      vault,
-      received,
-      (stored) => replaceAll(stored, replaced, position, received),
-      'all',
-    );
-  }
-
-  async function listAfter(vault: Vault, after: number) {
-    const page = await api.list(vault.id, after);
-    let last = after;
-    // 同じ製品が 2 つあると、新しいほうを古いほうで上書きしてしまう
-    if (new Set(page.products.map(({ id }) => id)).size < page.products.length) {
-      throw new LibraryError('trouble');
-    }
-    for (const { change } of page.products) {
-      // 番号が進まないと、同じ所をいつまでも受け取り続ける
-      if (change <= last) throw new LibraryError('trouble');
-      last = change;
-    }
-    if (page.more && last === after) throw new LibraryError('trouble');
-    const received = await Promise.all(page.products.map((found) => openVersion(vault, found)));
-    return { generation: page.generation, more: page.more, after: last, received };
-  }
-
-  /** 端末の控えとメモリの両方に、同じ決まりで置く */
-  async function keep(
-    mine: Opened,
-    vault: Vault,
-    received: readonly OpenedVersion[],
-    change: (stored: StoredVault) => StoredChange | null,
-    ids: readonly string[] | 'all' = received.map(({ state: { id } }) => id),
-  ): Promise<void> {
-    if ((await mine.storable) === true) {
-      if (mine !== opened) return;
-      try {
-        await store.update(mine.account.accountId, vault.id, ids, change);
-      } catch {
-        // 位置も進んでいないので、次に開いたときに受け取り直す
-        if (mine === opened) update({ storageFailed: true });
-      }
+      const current = () => mine === opened;
+      const sent = await sendPending(shelf, {
+        api,
+        now,
+        current,
+        receive: () => receiveChanges(api, shelf, current),
+      });
+      wrote ||= sent.wrote;
+      problem ??= sent.problem;
     }
     if (mine !== opened) return;
-    const { position, products } = vault;
-    const next = change({ position, products: [...products.values()] });
-    if (!next) return;
-    const contents = new Map(received.map(({ state: { id }, product }) => [id, product]));
-    const shown = new Map(products);
-    for (const id of next.remove) shown.delete(id);
-    for (const held of next.put) {
-      shown.set(held.id, toShown(held, contents.get(held.id) ?? null, products.get(held.id)));
-    }
-    vault.position = next.position;
-    vault.products = shown;
-    show(mine);
+    if (problem === 'unauthenticated') ports.sessionLost();
+    if (wrote && !problem) mine.failures = 0;
+    if (problem && RETRIED.includes(problem)) retryLater(mine, problem);
+    // 変更の番号と、サーバーの時計での日時を受け取る
+    if (wrote) void receive({ fresh: true, sends: !problem });
+  }
+
+  function retryLater(mine: Opened, problem: LibraryErrorCode): void {
+    const delay =
+      problem === 'daily-limit'
+        ? DAILY_LIMIT_DELAY
+        : (RETRY_DELAYS[mine.failures] ?? RETRY_DELAYS[RETRY_DELAYS.length - 1]);
+    mine.failures += 1;
+    mine.cancelRetry();
+    mine.cancelRetry = ports.later(delay ?? 0, () => {
+      if (mine === opened) void send();
+    });
+  }
+
+  /** 人が選ぶのを待っているもののほかに、送るものがある */
+  const hasSendable = (mine: Opened): boolean =>
+    mine.shelves.some((shelf) => [...shelf.products().values()].some(isPending)) &&
+    state.entries.some(({ waiting }) => waiting?.step === 'send');
+
+  function failed(error: unknown): LibraryErrorCode {
+    const code = error instanceof LibraryError ? error.code : 'trouble';
+    if (code === 'unauthenticated') ports.sessionLost();
+    return code;
   }
 
   /** 書き始めた人が、いまも開いている。待つ間にアカウントが替わったら、ほかの人の保管庫に書かない */
   const openedBy = (accountId: string) => (opened?.account.accountId === accountId ? opened : null);
 
-  /** 新しい版を暗号化して、送れる形にする */
-  async function prepare(
+  /**
+   * 1 つの製品を変えて、送り始める
+   * @param decideChange 書かないときは、その理由を返す
+   */
+  async function write<Refusal>(
     accountId: string,
     id: string,
-    base: Base | null,
-    product: Product,
-  ): Promise<Attempt | WriteProblem> {
+    decideChange: (
+      shown: Shown | undefined,
+      shelved: Shelved,
+      shelf: Shelf,
+    ) => Promise<Change | Refusal>,
+    isChange: (result: Change | Refusal) => result is Change,
+  ): Promise<Refusal | WriteProblem | null> {
     const mine = openedBy(accountId);
     await mine?.ready;
-    const vault = mine?.vaults.find(({ products }) => products.has(id)) ?? mine?.vaults[0];
-    if (!mine || !vault) return 'trouble';
-    if (!vault.position) {
-      const problem = await sync();
-      if (problem) return problem;
-    }
-    if (!vault.position || mine !== opened) return 'trouble';
-    const { generation } = vault.position;
-    // 同じ版の番号が、別の中身に付き直されているかもしれない
-    if (base && base.generation !== generation) return 'generation-changed';
-    const baseVersion = base?.version ?? 0;
-    const deleted = product.deletedAt !== undefined;
-    const record = await sealRecord(vault, id, baseVersion + 1, product);
-    // 消す印の分は空けてあるので、消すときは確かめない
-    if (!deleted && record.length > MAX_RECORD_BYTES) return 'too-large';
-    const writeId = crypto.randomUUID();
-    const { keyVersion } = vault;
-    const target = { productId: id, generation, writeId, baseVersion, keyVersion };
-    if (mine !== opened) return 'trouble';
-    return { vaultId: vault.id, product, write: { ...target, record, deleted } };
-  }
-
-  /** @returns 書けたら null */
-  async function send(
-    accountId: string,
-    { vaultId, write, product }: Attempt,
-  ): Promise<LibraryErrorCode | null> {
-    const mine = openedBy(accountId);
-    const vault = mine?.vaults.find(({ id }) => id === vaultId);
-    if (!mine || !vault) return 'trouble';
-    try {
-      await api.put(vault.id, write);
-    } catch (error) {
-      return failed(error);
-    }
-    const { productId, baseVersion, keyVersion, record, deleted } = write;
-    await keepWritten(mine, vault, write.generation, {
-      state: {
-        ...{ id: productId, version: baseVersion + 1, change: 0, changedAt: now() },
-        ...{ keyVersion, record, deletedAt: deleted ? now() : null },
+    const shelf = mine?.shelves.find((found) => found.products().has(id)) ?? mine?.shelves[0];
+    if (!mine || !shelf || mine !== opened) return 'trouble';
+    const refused: { reason: Refusal | null } = { reason: null };
+    const outcome = await shelf.change(
+      [id],
+      async (shelved) => {
+        refused.reason = null;
+        const result = await decideChange(shelved.products.get(id), shelved, shelf);
+        if (isChange(result)) return result;
+        refused.reason = result;
+        return null;
       },
-      readable: true,
-      product: { status: 'editable', product },
-    });
+      { mustKeep: true },
+    );
+    if (refused.reason !== null) return refused.reason;
+    if (outcome !== 'done') return outcome === 'failed' ? 'not-kept' : 'trouble';
+    // 待つ間に閉じた。メモリにだけ置いたものは、もう残っていない
+    if (mine !== opened && !shelf.kept()) return 'trouble';
+    if (shelf.kept()) ports.keepStorage();
+    void send();
     return null;
   }
 
-  async function keepWritten(
-    mine: Opened,
-    vault: Vault,
-    generation: number,
-    version: OpenedVersion,
-  ): Promise<void> {
-    await keep(mine, vault, [version], ({ position, products }) => {
-      if (position?.generation !== generation) return null;
-      const { state: own } = version;
-      const held = products.find(({ id }) => id === own.id);
-      return { position, put: [written(held, generation, own)], remove: [] };
-    });
-    // 変更の番号と、サーバーの時計での日時を受け取る
-    void sync({ fresh: true });
+  /** 画面に出している製品を変える */
+  function change(
+    id: string,
+    decideChange: (shown: Shown, shelved: Shelved, shelf: Shelf) => Promise<Change | WriteProblem>,
+  ): Promise<WriteProblem | null> {
+    const accountId = opened?.account.accountId ?? '';
+    return write<WriteProblem>(
+      accountId,
+      id,
+      (shown, shelved, shelf) =>
+        shown ? decideChange(shown, shelved, shelf) : Promise.resolve('changed'),
+      (result) => typeof result !== 'string',
+    );
   }
 
-  function failed(error: unknown): LibraryErrorCode {
-    const code = codeOf(error);
-    if (code === 'unauthenticated') ports.sessionLost();
-    return code;
+  /** 重なりの画面などで決めたこと。見せた内容から変わっていたら、使わない */
+  const settle = (
+    id: string,
+    seen: string,
+    decideChange: (shown: Shown, shelved: Shelved, shelf: Shelf) => Promise<Change | WriteProblem>,
+  ) =>
+    change(id, (shown, shelved, shelf) =>
+      heldMark(shown) === seen
+        ? decideChange(shown, shelved, shelf)
+        : Promise.resolve<WriteProblem>('changed'),
+    );
+
+  /**
+   * 入力を、いま端末にある記録とまとめて、送信待ちに置く
+   * @param start 編集を始めたときの内容
+   */
+  async function keepInput(
+    accountId: string,
+    id: string,
+    start: Product | null,
+    product: Product,
+    chosen?: Chosen,
+  ): Promise<SaveResult> {
+    type Refusal = Exclude<SaveResult, { status: 'saved' }>;
+    const fail = (problem: WriteProblem): Refusal => ({ status: 'failed', problem });
+    const result = await write<Refusal>(
+      accountId,
+      id,
+      async (found, _shelved, { vault }) => {
+        const shown = found ?? { ...BLANK, id, contents: EMPTY };
+        const latest = latestOf(shown);
+        let next = product;
+        if (shown.unread || (shown.pending && !latest) || latest?.status === 'newer') {
+          return fail('locked');
+        }
+        const theirs = editable(latest);
+        if (theirs) {
+          const seen = heldMark(shown);
+          const choices = chosen?.seen === seen ? chosen.choices : {};
+          const merged = merge({ base: start, mine: product, theirs }, choices);
+          if (merged.status === 'update-required') return fail('locked');
+          if (merged.status === 'conflicted') {
+            const { conflicts } = merged;
+            return {
+              status: 'overlapped',
+              overlap: { origin: 'screen', conflicts, mine: product, theirs, seen },
+            };
+          }
+          next = merged.product;
+        } else if (start || shown.copy) return { status: 'gone' };
+        const queued = await enqueue(vault, shown, next);
+        return isTooLargeToSave(queued, next) ? fail('too-large') : { put: [queued] };
+      },
+      (outcome): outcome is Change => !('status' in outcome),
+    );
+    if (result === null) return { status: 'saved', id };
+    return typeof result === 'string' ? fail(result) : result;
   }
 
-  async function syncFor(accountId: string): Promise<LibraryErrorCode | null> {
-    const problem = openedBy(accountId) ? await sync({ fresh: true }) : null;
-    return openedBy(accountId) ? problem : 'trouble';
-  }
-
-  /** ほかの端末で変わっていた。新しい内容を受け取る */
-  async function refresh(accountId: string): Promise<WriteProblem> {
-    return (await syncFor(accountId)) ?? 'changed';
-  }
-
-  /** サーバーにある、いまの記録に、消す印だけを付けるか外す */
-  async function mark(entry: ProductEntry, deleted: boolean): Promise<WriteProblem | null> {
-    if (entry.locked || entry.product.format !== 1) return 'locked';
-    const accountId = opened?.account.accountId;
-    if (accountId === undefined) return 'trouble';
-    const { id, version, generation } = entry;
-    const key = [id, generation, version, deleted].join(' ');
-    let attempt = unanswered.get(key);
-    if (!attempt) {
-      const product = withDeletion(entry.product as Product, deleted ? now() : null);
-      const prepared = await prepare(accountId, id, entry, product);
-      if (prepared === 'generation-changed') return refresh(accountId);
-      if (typeof prepared === 'string') return prepared;
-      attempt = prepared;
-      unanswered.set(key, attempt);
-    }
-    const problem = await send(accountId, attempt);
-    if (problem === null || !mayHaveWritten(problem)) unanswered.delete(key);
-    if (problem === null || !isConflict(problem)) return problem;
-    return refresh(accountId);
-  }
+  ports.tabs.listen(() => void reload());
 
   return {
     subscribe: (listener: () => void): (() => void) => {
@@ -441,95 +554,181 @@ export function createLibrary(ports: LibraryPorts) {
     tidy,
     sync,
 
-    /** 製品の登録か編集を始める。開いた後の変更を、上書きしない */
-    edit(id?: string): ProductEditor {
-      const accountId = opened?.account.accountId ?? '';
-      const editing = {
-        find: (product: string) => (openedBy(accountId) ? find(product) : null),
-        prepare: prepare.bind(null, accountId),
-        send: send.bind(null, accountId),
-        sync: () => syncFor(accountId),
-        now,
-      };
-      return createEditor(editing, id);
+    /**
+     * 受け取って、送れるものを送り終わるまで待つ
+     * @returns すべて送れたら true。待つ間に閉じたか、別の人が開いたら false
+     */
+    async flush(): Promise<boolean> {
+      const mine = opened;
+      if (!(await sync({ fresh: true }))) await send();
+      return mine !== null && mine === opened && state.unsent === 0;
     },
 
-    /** 「消したもの」に移す */
-    remove: (entry: ProductEntry): Promise<WriteProblem | null> => mark(entry, true),
-    restore: (entry: ProductEntry): Promise<WriteProblem | null> => mark(entry, false),
+    /** 製品の登録か編集を始める。その後の変更とは、保存するときにまとめる */
+    edit(id?: string): ProductEditor {
+      const accountId = opened?.account.accountId ?? '';
+      const entry = state.entries.find((found) => found.id === id);
+      const start = entry && !entry.locked ? (entry.product as Product) : null;
+      return createEditor(
+        { keep: (...args) => keepInput(accountId, ...args), now },
+        id !== undefined && start ? { id, start } : null,
+      );
+    },
+
+    /** 「消したもの」に移す。まだ送っていない編集は、混ぜずに捨てる */
+    remove: ({ id }: ProductEntry): Promise<WriteProblem | null> =>
+      change(id, async (shown, { position }, { vault }) => {
+        const { pending, contents, copy, unread } = shown;
+        const latest = editable(latestOf(shown));
+        if (!latest || unread) return 'locked';
+        if (latest.deletedAt !== undefined) return {};
+        const current = editable(contents.copy);
+        if (!pending) return { put: [await rewrite(vault, shown, withDeletion(latest, now()))] };
+        if (pending.started) {
+          // 送っている途中の分は、書けたものとして続ける
+          const sent = editable(contents.mine) ?? latest;
+          return { put: [await enqueue(vault, shown, withDeletion(sent, now()))] };
+        }
+        const { step } = decide(shown, position?.complete ?? false);
+        if (pending.review || ['choose', 'gone', 'update-required'].includes(step)) {
+          return 'undecided';
+        }
+        // まだ一度も送っていなければ、自分の内容しかない
+        const product = withDeletion(copy && current ? current : latest, now());
+        return { put: [await rewrite(vault, shown, product)] };
+      }),
+
+    restore: ({ id }: ProductEntry): Promise<WriteProblem | null> =>
+      change(id, async (shown, _shelved, { vault }) => {
+        const latest = editable(latestOf(shown));
+        if (!latest || shown.unread) return 'locked';
+        return { put: [await enqueue(vault, shown, withDeletion(latest, null))] };
+      }),
+
+    /** 重なった所の、残すほうを決める */
+    choose: (id: string, seen: string, choices: Choices): Promise<WriteProblem | null> =>
+      settle(id, seen, async (shown, { position }, { vault }) => {
+        const decision = decide(shown, position?.complete ?? false, choices);
+        if (decision.step === 'settled') return { put: [withoutPending(shown)] };
+        if (decision.step !== 'rewrite') return 'changed';
+        const put = await rewrite(vault, shown, decision.product);
+        return put.pending?.refused === 'too-large' ? 'too-large' : { put: [put] };
+      }),
+
+    /** サーバーからなくなっていた製品を、登録し直す */
+    registerAgain: (id: string, seen: string): Promise<WriteProblem | null> =>
+      settle(id, seen, async (shown, _shelved, { vault }) => {
+        const mine = editable(latestOf(shown));
+        if (!mine) return 'locked';
+        const product = withDeletion(mine, null);
+        if (!shown.copy) return { put: [await rewrite(vault, shown, product)] };
+        // 完全に消した製品と同じ ID では、登録し直せない
+        const fresh: Shown = { ...BLANK, id: crypto.randomUUID(), contents: EMPTY };
+        return { put: [withoutPending(shown), await rewrite(vault, fresh, product)] };
+      }),
+
+    /** 本人が決めた。まだ送っていない変更を捨てる */
+    discard: (id: string, seen: string): Promise<WriteProblem | null> =>
+      settle(id, seen, (shown) => Promise.resolve({ put: [withoutPending(shown)] })),
+
+    /** 脇に置いたものを、もう一度送ってみる */
+    retry: (id: string, seen: string): Promise<WriteProblem | null> =>
+      settle(id, seen, (shown) => Promise.resolve({ put: [refuse(shown, null)] })),
 
     /** すぐに完全に消す。画面に出している版だけを消し、その後の変更は消さない */
     async purge(entry: ProductEntry): Promise<WriteProblem | null> {
       const mine = opened;
-      const vault = mine?.vaults.find(({ products }) => products.has(entry.id));
-      if (!mine || !vault || !isDeleted(entry)) return 'trouble';
+      const shelf = mine?.shelves.find((found) => found.products().has(entry.id));
+      if (!mine || !shelf || !isDeleted(entry)) return 'trouble';
+      if (entry.waiting) {
+        // 消す印を、まだ送っていない
+        await send();
+        const { waiting } = state.entries.find(({ id }) => id === entry.id) ?? {};
+        if (waiting) return waiting.step === 'send' ? 'unsent' : 'undecided';
+        // 送った版は、人がまだ見ていない版ではない
+        entry = state.entries.find(({ id }) => id === entry.id) ?? entry;
+        if (!isDeleted(entry)) return 'changed';
+      }
       // 見せていない変更があるときは、消さない
       if (entry.locked === 'unread') return 'locked';
       const { id, version, generation } = entry;
       try {
-        await api.purge(vault.id, { id, generation, version });
+        await api.purge(shelf.vault.id, { id, generation, version });
       } catch (error) {
         const problem = failed(error);
-        return isConflict(problem) ? refresh(mine.account.accountId) : problem;
+        if (problem !== 'version-conflict' && problem !== 'generation-changed') return problem;
+        return (await sync({ fresh: true })) ?? 'changed';
       }
-      await keepWritten(mine, vault, generation, {
-        state: { id, version: version + 1, change: 0, changedAt: now(), record: null },
-        readable: true,
-        product: null,
+      const purged = { id, version: version + 1, change: 0, changedAt: now(), record: null };
+      await shelf.change([id], ({ position, products }) => {
+        const shown = products.get(id);
+        if (!shown || position?.generation !== generation) return Promise.resolve(null);
+        const held = written(shown, generation, purged);
+        const copy = held === shown ? shown.contents.copy : null;
+        return Promise.resolve({ put: [{ ...held, contents: { ...shown.contents, copy } }] });
       });
+      void sync({ fresh: true });
       return null;
     },
+
+    /** いま画面に出している、まだ送っていない分。捨てるときに渡す */
+    openedRevisions: (): readonly string[] =>
+      opened
+        ? [
+            ...opened.shelves.flatMap((shelf) =>
+              [...shelf.products().values()].flatMap(({ pending }) => pending?.revision ?? []),
+            ),
+            ...opened.adopted.values(),
+          ]
+        : [],
+
+    /** この端末に残っている送信待ちを、人ごとに数える。鍵がなくても数えられる */
+    async unsent(): Promise<readonly UnsentGroup[]> {
+      return unsentGroups(await store.unsent());
+    },
+
+    /** 開いているアカウントの、まだ送っていない分を書き出す */
+    exportOpened: (): ProductsFile => {
+      const { shelves = [], adopted = new Map<string, string>() } = opened ?? {};
+      const found = shelves.flatMap((shelf) =>
+        [...shelf.products().values()].flatMap((shown) => {
+          const { id, pending } = shown;
+          if (!pending) return [];
+          return { id, revision: pending.revision, product: latestOf(shown)?.product ?? null };
+        }),
+      );
+      const file = exportProducts(found, now());
+      return { ...file, revisions: [...file.revisions, ...adopted.values()] };
+    },
+
+    /** 残っている鍵で開いて、書き出す */
+    async exportLeft(accountId: string, vaults: readonly OpenedVault[]): Promise<ProductsFile> {
+      const keys = new Map(
+        await Promise.all(
+          vaults.map(async (vault) => [vault.id, await recordVault(vault)] as const),
+        ),
+      );
+      const left = (await store.unsent()).filter((unsent) => unsent.accountId === accountId);
+      const products = await Promise.all(
+        left.map(async ({ id, vaultId, pending }) => {
+          const vault = keys.get(vaultId);
+          const sealed = pending.next ?? pending.mine;
+          const opened = vault ? await openRecord(vault, id, sealed) : null;
+          return { id, revision: pending.revision, product: opened?.product ?? null };
+        }),
+      );
+      return exportProducts(products, now());
+    },
+
+    /** 本人が決めた。見せた送信待ちを、端末から消す */
+    discardLeft: (accountId: string, revisions: readonly string[]): Promise<void> =>
+      store.discard(accountId, revisions),
   };
 }
 
 /** 完全に消える日時。まだ分からなければ null */
 export const purgedAt = ({ deletedAt }: ProductEntry): number | null =>
   deletedAt === null ? null : deletedAt + DELETED_LIFETIME;
-
-/** 控えの世代。位置を捨てていても、残した製品から分かる */
-function generationOf({ position, products }: Vault): number | null {
-  if (position) return position.generation;
-  const [held] = products.values();
-  return (held?.copy ?? held?.unread)?.generation ?? null;
-}
-
-interface OpenedVersion extends Received {
-  readonly product: OpenedProduct | null;
-}
-
-async function openVersion(vault: RecordVault, state: ProductState): Promise<OpenedVersion> {
-  if (state.record === null) return { state, readable: true, product: null };
-  const product = await openRecord(vault, state);
-  return { state, readable: product !== null, product };
-}
-
-/**
- * @param opened 新しく受け取った版の中身
- * @param before 控えが替わらなかったときに、中身を引き継ぐもの
- */
-function toShown(held: HeldProduct, opened: OpenedProduct | null, before?: Shown): Shown {
-  const { copy } = held;
-  if (!copy || copy.state.record === null) return { ...held, entry: null };
-  const { generation, state } = copy;
-  const kept = before?.copy?.state === state ? before.entry : null;
-  const product = kept?.product ?? opened?.product;
-  if (!product) return { ...held, entry: null };
-  const newer = kept ? kept.locked === 'newer' : opened?.status === 'newer';
-  const { id, version, deletedAt } = state;
-  const locked = newer ? 'newer' : held.unread ? 'unread' : null;
-  return { ...held, entry: { id, version, generation, product, locked, deletedAt } };
-}
-
-/** ほかの項目には触らない。直した日時も変えない */
-function withDeletion(product: Product, deletedAt: number | null): Product {
-  const marked = { ...product };
-  delete marked.deletedAt;
-  return deletedAt === null ? marked : { ...marked, deletedAt };
-}
-
-function codeOf(error: unknown): LibraryErrorCode {
-  return error instanceof LibraryError ? error.code : 'trouble';
-}
 
 /** 鍵が替わったときも、開き直す */
 function sameAccount(a: LibraryAccount, b: LibraryAccount): boolean {

@@ -14,7 +14,12 @@ export interface ScreenProps<Screen extends View['screen']> {
 }
 
 /** 入口。登録はメールアドレスから、ログインはメールアドレスかパスキーで始める */
-export function EntryScreen({ identity, view, state }: ScreenProps<'entry'>) {
+export function EntryScreen({
+  identity,
+  view,
+  state,
+  unsent,
+}: ScreenProps<'entry'> & { unsent: number }) {
   const id = useId();
   const [email, setEmail] = useState('');
   const aboutPasskey = state.problem?.startsWith('passkey-') ?? false;
@@ -37,6 +42,14 @@ export function EntryScreen({ identity, view, state }: ScreenProps<'entry'>) {
           ひとつにまとめる
         </Heading>
         <div role="status">{view.notice && <p className="note">{NOTICES[view.notice]}</p>}</div>
+        <div role="status">
+          {unsent > 0 && (
+            <p className="note">
+              この端末に、まだ送っていない変更が {unsent}{' '}
+              件あります。同じアカウントでログインして鍵を開くと、続きから送ります。
+            </p>
+          )}
+        </div>
         <form
           className="stack"
           noValidate

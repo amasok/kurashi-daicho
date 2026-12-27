@@ -16,6 +16,7 @@ import {
   ApiError,
   type IdentityPorts,
   type KeyPendingSession,
+  type LeftKeys,
   type OpenableAccount,
   type OpenSession,
   type PasskeySummary,
@@ -319,7 +320,7 @@ export function createIdentity(ports: IdentityPorts) {
           return { view: openView(device, 'online') };
         }
         if (await isRemoved(api, device)) {
-          await store.forget(device.deviceId);
+          await forgetRemoved(device);
           tabs.announce('signed-out');
           deviceRemoved = true;
         }
@@ -342,6 +343,20 @@ export function createIdentity(ports: IdentityPorts) {
     return selected;
   }
 
+  /** 外された端末の鍵を消す。まだ送っていない変更があれば、書き出すための鍵だけを残す */
+  async function forgetRemoved({ accountId, deviceId }: RememberedDevice): Promise<void> {
+    // 分からないときは、残すほうに倒す
+    const unsent = await ports.unsentAccounts().catch(() => [accountId]);
+    await (unsent.includes(accountId) ? store.leave(deviceId) : store.forget(deviceId));
+  }
+
+  /** ほかのアカウントの、まだ送っていない変更が残っている。分からないときも、確かめてもらう */
+  const hasUnsentOfOthers = async (accountId: string): Promise<boolean> =>
+    ports.unsentAccounts().then(
+      (accountIds) => accountIds.some((other) => other !== accountId),
+      () => true,
+    );
+
   /** セッションがない。鍵を消すのは、サーバーが「外された」とはっきり答えたときだけ */
   async function arriveSignedOut(stored: StoredDevices): Promise<Outcome> {
     if (opened?.deviceId === null) return { view: openView(opened, 'signed-out') };
@@ -351,7 +366,7 @@ export function createIdentity(ports: IdentityPorts) {
       if (known?.status !== 'removed') {
         return { view: openView(current, 'signed-out', known?.standing) };
       }
-      await store.forget(current.deviceId);
+      await forgetRemoved(current);
       opened = null;
       // ほかのタブも、メモリの鍵を捨てる
       tabs.announce('signed-out');
@@ -591,8 +606,10 @@ export function createIdentity(ports: IdentityPorts) {
     // 覚えた端末なら、端末の署名で開く。端末を二重に登録しないため
     const outcome = await arrive(session, await loadDevices());
     const { view } = outcome;
-    // 別のアカウントの鍵が残っているときは、消すことを伝えてから進む
-    if (session.state !== 'key-pending' || view.screen !== 'unlock' || view.replacesOther || !prf) {
+    if (session.state !== 'key-pending' || view.screen !== 'unlock' || !prf) return outcome;
+    // 別のアカウントの鍵や変更が残っているときと、外された端末では、確かめてもらってから進む
+    const { left } = await store.load();
+    if (view.replacesOther || left.length > 0 || (await hasUnsentOfOthers(session.accountId))) {
       return outcome;
     }
     try {
@@ -744,6 +761,10 @@ export function createIdentity(ports: IdentityPorts) {
 
     /** 起動したときと、つながらなかった後に、もう一度確かめる */
     start: (): Promise<void> => act(look, { interruptible: true }),
+
+    /** ほかの API が「ログインしていない」と答えた。`checks` は進めない。進めると、また受け取って断られ、繰り返す */
+    sessionLost: (): Promise<void> =>
+      state.view.screen === 'open' ? lookQuietly() : Promise.resolve(),
 
     /** 電波が戻った、画面に戻ってきた、など */
     async wake(): Promise<void> {
@@ -959,8 +980,32 @@ export function createIdentity(ports: IdentityPorts) {
         return { view: entryView(null, current !== null) };
       }),
 
-    /** 端末の鍵をすぐに消す。サーバーには、つながったときに伝える */
-    async signOut(): Promise<void> {
+    /** 登録をやめて、入口に戻る。作りかけの鍵は捨てる */
+    leaveRegistration: (): Promise<void> =>
+      act(async () => {
+        await api.logOut();
+        dropDraft();
+        const { current } = await store.load();
+        return { view: entryView(null, current !== null) };
+      }),
+
+    /** 中身を開く鍵が、この端末に残っていれば返す。まだ送っていない変更を書き出すため */
+    async keysOf(accountId: string): Promise<LeftKeys | null> {
+      const { current, candidate, left } = await store.load();
+      const found = [current, candidate, ...left].find((keys) => keys?.accountId === accountId);
+      return found ? { accountId, vaults: found.vaults } : null;
+    },
+
+    /** 外された端末に、鍵だけが残っているアカウント */
+    leftAccounts: async (): Promise<readonly string[]> =>
+      (await store.load()).left.map(({ accountId }) => accountId),
+    forgetLeft: (accountId: string): Promise<void> => exclusive(() => store.forgetLeft(accountId)),
+
+    /**
+     * 端末の鍵をすぐに消す。サーバーには、つながったときに伝える
+     * @param erased 鍵を消せたら、伝えるのを待たずに呼ぶ
+     */
+    async signOut(erased?: () => void): Promise<void> {
       if (blocked()) return;
       interruptible = false;
       epoch += 1;
@@ -972,6 +1017,7 @@ export function createIdentity(ports: IdentityPorts) {
         if (mine === epoch) update({ busy: false, problem: 'cannot-erase' });
         return;
       }
+      erased?.();
       opened = null;
       notRemembered = null;
       codeRequest = null;

@@ -9,6 +9,7 @@ import { createIdentity, type Identity } from '../contexts/identity/index.ts';
 import { createLibrary, type Library } from '../contexts/library/index.ts';
 import { libraryApi, libraryError } from '../contexts/library/infrastructure/library-api.ts';
 import { libraryStore } from '../contexts/library/infrastructure/library-store.ts';
+import { libraryTabs } from '../contexts/library/infrastructure/tabs.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
 import { followIdentity } from './follow-identity.ts';
 
@@ -18,6 +19,7 @@ const IDLE_CHECK_INTERVAL = 10 * 60_000;
 /** ポートに実装をつなぐ */
 export function startApp(): { identity: Identity; library: Library } {
   const http = httpClient();
+  const store = libraryStore();
   const identity = createIdentity({
     api: identityApi(http, {
       vaultKeyWraps: () => listVaultKeyWraps(http.get, fromBase64Url),
@@ -27,13 +29,16 @@ export function startApp(): { identity: Identity; library: Library } {
     authenticator: browserAuthenticator(),
     ...browserTabs(),
     keepStorage,
+    unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
     now: Date.now,
   });
   const library = createLibrary({
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
-    store: libraryStore(),
+    store,
     withRemembered: identity.withRemembered,
-    sessionLost: () => void identity.wake(),
+    ...libraryTabs(),
+    keepStorage,
+    sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
   followIdentity(identity, library);
