@@ -115,20 +115,21 @@ Worker の秘密の値は、先に運営者が置く。出力には ID が出る
 1. `wrangler.jsonc` の、その環境の `LIBRARY_ENABLED` を `false` にして出す。書き込みも、片付けも、R2 の呼び出しも止まる
 2. 10 分待つ。送っている途中の断片が、書き終わるか打ち切られるまで
 3. Cloudflare のダッシュボードか Wrangler で、その環境の D1 を Time Travel で戻す
-4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、戻す間にたった時間のせいで、使っているファイルが消えないようにする
+4. すぐに、D1 のコンソールで次の SQL を流す。見回りをはじめからにし、使っているファイルが、端末から付け直す前に消えないように 30 日待たせる。戻した先にまだない表の文は、飛ばしてよい
 
    ```sql
    UPDATE r2_audit SET position = '', finished_at = NULL;
-   UPDATE files SET created_at = unixepoch() * 1000 WHERE state = 'uploading';
+   UPDATE files SET created_at = (unixepoch() + 29 * 86400) * 1000 WHERE state = 'uploading';
    UPDATE files SET delete_at = (unixepoch() + 30 * 86400) * 1000 WHERE state = 'detached';
    UPDATE products SET deleted_at = unixepoch() * 1000 WHERE deleted_at IS NOT NULL AND record IS NOT NULL;
    ```
 
 5. `LIBRARY_GENERATION` を 1 つ増やし、`FILE_UPLOADS_ENABLED` を `false`、`LIBRARY_ENABLED` を `true` にして出す。製品は使えるが、新しいファイルは入れられない
 6. 見回りが 1 周するのを待つ。1 日に 1,000 件ずつ見るので、ファイルが多いと何日もかかる。`SELECT finished_at FROM r2_audit;` が空でなくなれば終わり
-7. `SELECT file_bytes FROM storage_usage WHERE scope = 'all';` が、ダッシュボードに出るバケットの大きさより小さくないことを確かめ、`FILE_UPLOADS_ENABLED` を `true` に戻して出す
+7. `SELECT file_bytes FROM storage_usage WHERE scope = 'all';` が、ダッシュボードに出るバケットの大きさより小さくないことを確かめ、`FILE_UPLOADS_ENABLED` を `true` に戻して出す。見回りは大きさを数え直さないものがあるので、この確かめは省かない。小さければ、`false` のまま調べる
 
-- 数えていないファイルが見つかると、ログに `uncounted_file` が出る。戻していないのに出たら、数え方が壊れているので、`FILE_UPLOADS_ENABLED` を `false` にして調べる
+- 1 日に R2 を呼んだ回数も戻るので、戻した日は、上限の 2 倍まで呼べる。上限は無料の枠の 1 割ほどなので収まる
+- 数えていないファイルか、登録より大きいファイルが見つかると、ログに `uncounted_file` が出る。戻していないのに出たら、数え方が壊れているので、`FILE_UPLOADS_ENABLED` を `false` にして調べる
 - 見つかったファイルは、持ち主が分からないまま 30 日残り、自動で消える。その間は使用量に数える
 
 ## アカウントを無効にする

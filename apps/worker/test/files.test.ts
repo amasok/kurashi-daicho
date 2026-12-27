@@ -551,6 +551,30 @@ describe('遅れて届く書き込み', () => {
     expect([await stored(), await expectCovered()]).toEqual([[], 0]);
   });
 
+  it('送り直したときは、最後の許可から 1 日待つ', async () => {
+    const { files, server } = await setUp();
+    const id = crypto.randomUUID();
+    await files.register(id, 100);
+    const cut = slowBody();
+    const first = files.put(id, 0, cut.body, { 'Content-Length': '100' });
+    void cut.abort();
+    await expectError(await first, 503, 'upload_failed');
+    server.time += DAY - 1;
+    const slow = slowBody();
+    const sending = files.put(id, 0, slow.body, { 'Content-Length': '100' });
+    await vi.waitFor(async () => {
+      expect((await operations()).write).toBe(2);
+    });
+    expect((await files.remove(id)).status).toBe(204);
+    await runDaily(server, server.time + 1);
+    expect(await stateOf(id)).toBe('deleting');
+    void slow.write(chunkOf(100));
+    void slow.close();
+    expect((await sending).status).toBe(204);
+    await runDaily(server, server.time + DAY);
+    expect([await stored(), await expectCovered()]).toEqual([[], 0]);
+  });
+
   it('10 分たっても受け取り終わらなければ、打ち切る', async () => {
     const { files } = await setUp();
     const id = crypto.randomUUID();

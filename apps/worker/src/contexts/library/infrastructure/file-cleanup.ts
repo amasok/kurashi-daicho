@@ -1,3 +1,4 @@
+import { ENCRYPTED_CHUNK_BYTES } from '@torisetsu/contract/library';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { DETACHED_FILE_LIFETIME, UPLOAD_LIFETIME } from '../application/limits.ts';
@@ -67,7 +68,8 @@ export async function deleteFiles(
     if (!permit || !found || found.ids === '[]') return;
     await bucket.delete(permit, JSON.parse(found.keys) as string[]);
 
-    const gone = sql`(SELECT value FROM json_each(${found.ids}))`;
+    // 片付けが 2 つ重なり、その間に同じ ID が登録し直されていたら、新しい行は消さない
+    const gone = sql`(SELECT ${files.id} FROM ${files} WHERE ${files.id} IN (SELECT value FROM json_each(${found.ids})) AND ${due})`;
     await db.batch([
       db
         .update(storageUsage)
@@ -92,7 +94,7 @@ const KEY = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(0|[1-9][0-9]?)$/;
 /**
  * 見回り。R2 の一覧を 1,000 件だけ読み、D1 に行がないファイルを、持ち主のないものとして足して数える。
  * D1 を前の時点に戻したときなどにできる。本物かもしれないので、すぐには消さず、30 日後に消す。
- * @returns 数えていないものが見つかったら true
+ * @returns 数えていないものか、登録より大きいものが見つかったら true
  */
 export async function auditBucket(
   d1: D1Database,
@@ -114,7 +116,9 @@ export async function auditBucket(
   });
   // 登録したファイルは、登録した大きさで数えてある。持ち主のないものだけを、断片の行がないときに 1 回だけ数える
   const uncounted = sql`(SELECT found.value ->> 0 AS id, found.value ->> 1 AS number, found.value ->> 2 AS bytes FROM json_each(${JSON.stringify(chunks)}) AS found WHERE NOT EXISTS (SELECT 1 FROM file_chunks WHERE file_id = found.value ->> 0 AND number = found.value ->> 1) AND NOT EXISTS (SELECT 1 FROM files WHERE id = found.value ->> 0 AND vault_id IS NOT NULL)) AS uncounted`;
-  const [counted] = await db.batch([
+  // 登録より大きいもの。D1 を戻す前に、同じ ID を登録し直していたとき。数え足りないので知らせる
+  const oversized = sql`EXISTS (SELECT 1 FROM json_each(${JSON.stringify(chunks)}) AS found JOIN ${files} ON ${files.id} = found.value ->> 0 WHERE ${files.vaultId} IS NOT NULL AND found.value ->> 2 > ${files.bytes} - (found.value ->> 1) * ${ENCRYPTED_CHUNK_BYTES})`;
+  const [counted, [found]] = await db.batch([
     db
       .update(storageUsage)
       .set({
@@ -123,6 +127,7 @@ export async function auditBucket(
       })
       .where(sql`${storageUsage.scope} = ${ALL} AND EXISTS (SELECT 1 FROM ${uncounted})`)
       .returning({ scope: storageUsage.scope }),
+    db.select({ oversized: sql<number>`${oversized}` }).from(r2Audit),
     db
       .insert(files)
       .select(
@@ -140,5 +145,5 @@ export async function auditBucket(
       .update(r2Audit)
       .set(more ? { position: objects.at(-1)?.key ?? '' } : { position: '', finishedAt: now }),
   ]);
-  return counted.length > 0 || chunks.length < objects.length;
+  return counted.length > 0 || found?.oversized === 1 || chunks.length < objects.length;
 }

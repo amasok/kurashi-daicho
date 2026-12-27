@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app/create-app.ts';
 import { warmUp } from '../src/app/warm-up.ts';
+import { deleteFiles } from '../src/contexts/library/infrastructure/file-cleanup.ts';
 import {
   Browser,
   captureMail,
@@ -141,6 +142,18 @@ it('1,000 件の区切りがファイルの途中に来ても、何周しても 
 describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
   const TABLES = ['files', 'file_chunks', 'storage_usage', 'r2_audit'] as const;
 
+  /** 手順の SQL を、文書から読む。時刻だけは、テストの時計にする */
+  function restoreSteps(now: number) {
+    const [, steps = ''] = /```sql\n([^]*?)```/.exec(env.RELEASE_DOC) ?? [];
+    const queries = steps.split(';').map((query) => query.trim().replaceAll(/\s+/g, ' '));
+    expect(queries.filter((query) => query !== '')).toHaveLength(4);
+    return queries
+      .filter((query) => query !== '')
+      .map((query) =>
+        env.DB.prepare(query.replaceAll('unixepoch()', String(Math.floor(now / 1000)))),
+      );
+  }
+
   async function snapshot() {
     const rows = new Map<string, Record<string, unknown>[]>();
     for (const table of TABLES) {
@@ -177,11 +190,7 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await files.remove(early);
     await runDaily(server, (server.time += 2 * DAY));
     await restore();
-    // 手順の SQL。時刻だけは、テストの時計にする
-    await env.DB.batch([
-      env.DB.prepare("UPDATE r2_audit SET position = '', finished_at = NULL"),
-      env.DB.prepare("UPDATE files SET created_at = ? WHERE state = 'uploading'").bind(server.time),
-    ]);
+    await env.DB.batch(restoreSteps(server.time));
     await runDaily(server);
     expect(await count('r2_audit', 'finished_at IS NOT NULL')).toBe(1);
     const actual = (await stored()).reduce((sum, { size }) => sum + size, 0);
@@ -192,9 +201,55 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await runDaily(server, (server.time += DAY));
     expect([await stored(), await expectCovered()]).toEqual([[], 0]);
   });
+
+  it('戻した後の 30 日は、送っている途中に戻ったファイルを消さず、付け直せる', async () => {
+    const { server, files, library } = await setUp();
+    const id = await files.upload();
+    const restore = await snapshot();
+    await restore();
+    await env.DB.batch(restoreSteps(server.time));
+    await runDaily(server, server.time + 29 * DAY);
+    expect((await library.put(crypto.randomUUID(), 0, { fileIds: [id] })).status).toBe(200);
+    expect((await files.read(id)).status).toBe(200);
+  });
+
+  it('同じ ID を大きく登録し直した後に戻したら、数え足りないことを知らせる', async () => {
+    const { server, files } = await setUp();
+    const id = await files.upload(30);
+    const restore = await snapshot();
+    await files.remove(id);
+    await runDaily(server, (server.time += 2 * DAY));
+    await files.upload(100, id);
+    await restore();
+    await env.DB.batch(restoreSteps(server.time));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await runDaily(server);
+    expect(logged.mock.calls).toEqual([['uncounted_file']]);
+  });
 });
 
-// 決まった乱数で、上限を小さくして混ぜる。失敗のたびに seed で同じ並びになる
+it('片付けが重なる間に同じ ID が登録し直されても、新しいファイルの行と使用量を消さない', async () => {
+  const { server, files } = await setUp();
+  const id = await files.upload();
+  await files.remove(id);
+  server.time += 2 * DAY;
+  const { FILES } = env;
+  const bucket = {
+    put: () => Promise.reject(new Error('unused')),
+    get: () => Promise.reject(new Error('unused')),
+    list: () => Promise.reject(new Error('unused')),
+    delete: async (_permit: unknown, keys: string[]) => {
+      await FILES.delete(keys);
+      await runDaily(server);
+      await files.upload(100, id);
+    },
+  };
+  await deleteFiles(env.DB, bucket, { writesPerDay: 100, readsPerDay: 100 }, server.time);
+  expect(await stored()).toHaveLength(1);
+  expect(await expectCovered()).toBe(100);
+});
+
+// 決まった乱数で、上限を小さくして混ぜる。同時に動かすので、seed が同じでも並びは少し変わる
 it.each([3, 29, 101])(
   'アカウントの削除・完全な削除・複数の断片を混ぜて同時に動かしても、数えた量と上限を守る (seed %i)',
   async (first) => {
@@ -233,7 +288,8 @@ it.each([3, 29, 101])(
         .bind(id)
         .first<number>('version')) ?? 0;
 
-    for (let round = 0; round < 50; round++) {
+    const idle = () => done.attached === 0 || done.read === 0;
+    for (let round = 0; round < 50 || (round < 500 && idle()); round++) {
       broken.time = server.time;
       await Promise.all(
         Array.from({ length: 5 }, async () => {

@@ -8,6 +8,7 @@ declare global {
     interface Env {
       /** vitest.config.ts が渡す */
       MIGRATIONS: D1Migration[];
+      RELEASE_DOC: string;
     }
   }
 }
