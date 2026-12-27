@@ -5,6 +5,8 @@ export const PRODUCT_FORMAT = 1;
 
 /** 1 つの製品に付けられるファイルの数。断るのはサーバー */
 export const MAX_FILES = 40;
+/** 1 つのファイルの大きさの上限 (バイト)。断るのはサーバー */
+export const MAX_FILE_BYTES = 30_000_000;
 
 /** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
 export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
@@ -99,7 +101,6 @@ type Fields = Readonly<Record<string, unknown>>;
 type Check = (value: unknown) => boolean;
 
 const MAX_MONTHS = 1200;
-const MAX_FILE_SIZE = 30_000_000;
 const MAX_PAGES = 100_000;
 const MAX_TIME = 8.64e15;
 /** 知らない項目も、たどる処理があふれない深さまでにする */
@@ -150,7 +151,7 @@ const FILE = {
   id: isId,
   key: matches(KEY),
   type: oneOf(['pdf', 'jpeg'] satisfies FileType[]),
-  size: integer(1, MAX_FILE_SIZE),
+  size: integer(1, MAX_FILE_BYTES),
   pages: integer(1, MAX_PAGES),
 } satisfies Record<keyof ProductFile, Check>;
 

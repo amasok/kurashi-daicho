@@ -22,6 +22,7 @@ export {
   type DocumentType,
   filesInUse,
   type FileType,
+  MAX_FILE_BYTES,
   MAX_FILES,
   MAX_NOTE_LENGTH,
   MAX_PRICE,

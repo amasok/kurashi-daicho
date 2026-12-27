@@ -1,10 +1,19 @@
-import { type ReactNode, useDeferredValue, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  type ComponentType,
+  type ReactNode,
+  useDeferredValue,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import type { Bytes } from '@torisetsu/crypto';
 import type { Library } from '../application/library.ts';
 import { listDisposed, listProducts, search } from '../application/lists.ts';
 import type { LibraryState } from '../application/state.ts';
 import { DeadlinesScreen } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
+import { ExportScreen } from './export.tsx';
 import { DisposedPane, ListPane, SearchPane } from './list.tsx';
 import { calledName, type Delivery } from './messages.ts';
 import { type Navigation, routeOf } from './navigation.ts';
@@ -24,6 +33,13 @@ export interface ScreenProps {
   /** 登録や編集をしてよい。端末に残せるなら、つながっていなくてもできる */
   readonly writable: boolean;
   readonly delivery: Delivery;
+  readonly online: boolean;
+  /** PDF を、鍵のない部屋で描いて見せる。app/ が用意する */
+  readonly PdfView: ComponentType<{
+    /** 同じ PDF を出している間は、同じものを渡す */
+    bytes: Bytes;
+    title: string;
+  }>;
 }
 
 /** 一覧と製品を横に並べる幅。styles.css と同じ値 */
@@ -43,13 +59,11 @@ const useWide = () =>
 export function LibraryScreens({
   path,
   bars,
-  online,
   ...screen
 }: ScreenProps & {
   path: string;
   /** つながりなどの知らせ */
   bars: ReactNode;
-  online: boolean;
 }) {
   const { state, navigation } = screen;
   const route = routeOf(path) ?? { screen: 'list' };
@@ -98,6 +112,15 @@ export function LibraryScreens({
     );
   }
 
+  if (route.screen === 'export') {
+    return (
+      <>
+        {bars}
+        <ExportScreen {...screen} />
+      </>
+    );
+  }
+
   if (route.screen === 'unsent') {
     return (
       <>
@@ -116,7 +139,6 @@ export function LibraryScreens({
         disposed={disposed.length}
         selected={selected}
         bars={bars}
-        online={online}
         notice={notice}
       />
     ) : pane === 'disposed' ? (

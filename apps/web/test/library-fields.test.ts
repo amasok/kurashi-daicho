@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import {
+  exportedBy,
   FakeDevice,
   FakeLibraryServer,
   flush,
@@ -51,7 +52,9 @@ it('オフラインで入れて手放しても、書き出しにも、もう 1 �
   expect(await first.dispose(only(first), DISPOSED_ON)).toBeNull();
   const again = await device.open(hanako);
   expect(only(again).product).toMatchObject({ ...WRITTEN, disposedOn: DISPOSED_ON });
-  const exported = JSON.parse(again.exportOpened().json) as { products: object[] };
+  const exported = JSON.parse((await exportedBy(again.exportOpened())).json) as {
+    products: object[];
+  };
   expect(exported.products).toMatchObject([{ ...WRITTEN, disposedOn: DISPOSED_ON }]);
 
   server.offline = false;

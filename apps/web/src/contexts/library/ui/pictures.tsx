@@ -13,6 +13,10 @@ const ICONS = {
       <circle cx="12" cy="13" r="3.5" />
     </>
   ),
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />,
+  offline: (
+    <path d="M4 4l16 16M8 9a8 8 0 0 0-3 2M12 8a10 10 0 0 1 7 3M9 14a4 4 0 0 1 5 0M12 18h.01" />
+  ),
   document: (
     <>
       <path d="M6 3h8l4 4v14H6z" />

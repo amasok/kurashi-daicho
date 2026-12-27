@@ -11,10 +11,13 @@ import {
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { DOCUMENT_TYPES } from './documents.tsx';
 import { Jpeg } from './jpeg.tsx';
+import { type CheckedPdf, type PdfProblem, PdfRefused } from '../application/pdf.ts';
 import type { ScreenProps } from './library-screens.tsx';
 import {
+  bytesText,
   calledName,
   DOCUMENT_NAMES,
+  PDF_PROBLEMS,
   PHOTO_PROBLEMS,
   PICTURE_NAME,
   problemTextFor,
@@ -27,6 +30,11 @@ import { Missing } from './product.tsx';
 
 /** 並べて見せるだけの写真の、長い辺の画素。大きいまま何枚も広げると、メモリが足りなくなる */
 const PREVIEW_SIDE = 640;
+
+/** 選んだ PDF。名前は、確かめてもらうために出すだけで、保存しない */
+interface PickedPdf extends CheckedPdf {
+  readonly fileName: string;
+}
 
 /** 選んだ写真。元の写真は、この画面を閉じるまでだけ使う */
 interface Page {
@@ -45,7 +53,7 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
   picture?: boolean;
 };
 
-/** 書類か、製品の写真を足す */
+/** 書類か、製品の写真を足す。PDF と写真は、別の書類にする */
 export function PhotoForm(props: Props) {
   const { state, navigation, entry } = props;
   // 撮っている間に、ほかの端末で消されても、撮ったものは残す
@@ -82,7 +90,17 @@ function Form({
   const [name, setName] = useState<string | null>(null);
   const [pages, setPages] = useState<readonly Page[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
+  const [pdf, setPdf] = useState<PickedPdf | null>(null);
+  const [pdfProblem, setPdfProblem] = useState<PdfProblem | null>(null);
+  const [reading, setReading] = useState<'photo' | 'pdf' | null>(null);
+  /** 画面を閉じたら、PDF を確かめるのをやめる */
+  const checking = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      checking.current?.abort();
+    },
+    [],
+  );
   const [failed, setFailed] = useState<{
     readonly problem: PhotoProblem;
     /** まとめて選んだうちの、開けなかった数。1 枚だけ選んだときは null */
@@ -92,7 +110,7 @@ function Form({
   const [busy, problem, run] = useAction();
   const shown = useShown();
   const nameId = useId();
-  const taken = pages.length > 0;
+  const taken = pages.length > 0 || pdf !== null;
   useUnloadWarning(taken);
 
   const leave = () => {
@@ -106,8 +124,9 @@ function Form({
   /** 1 枚ずつ作り直す。開けないものは飛ばして、残りを足す */
   const read = async (sources: readonly Blob[]) => {
     if (reading || busy) return;
-    setReading(true);
+    setReading('photo');
     setFailed(null);
+    setPdfProblem(null);
     const chosen = picture ? sources.slice(0, 1) : sources;
     const problems: PhotoProblem[] = [];
     for (const source of chosen) {
@@ -121,7 +140,23 @@ function Form({
     }
     const [first] = problems;
     if (first) setFailed({ problem: first, count: chosen.length > 1 ? problems.length : null });
-    setReading(false);
+    setReading(null);
+  };
+  const readPdf = async ([source]: readonly Blob[]) => {
+    if (!source || reading || busy) return;
+    const { signal } = (checking.current = new AbortController());
+    setReading('pdf');
+    setFailed(null);
+    setPdfProblem(null);
+    try {
+      const checked = await library.readPdf(source, signal);
+      if (signal.aborted) return;
+      setPdf({ ...checked, fileName: source instanceof File ? source.name : 'PDF' });
+    } catch (error) {
+      if (signal.aborted) return;
+      setPdfProblem(error instanceof PdfRefused ? error.problem : 'broken');
+    }
+    setReading(null);
   };
   const apply = async (page: Page, edit: PhotoEdit): Promise<void> => {
     const made = await make(page.id, page.source, edit);
@@ -131,17 +166,21 @@ function Form({
   const save = async (): Promise<WriteProblem | null> => {
     const jpegs = pages.map(({ jpeg }) => jpeg);
     const [first] = jpegs;
-    if (!first) return 'invalid';
     const found = await library.addDocument(
       id,
-      picture
+      picture && first
         ? {
             type: 'other',
             name: PICTURE_NAME,
             pages: [first],
             thumbnail: await library.photos.thumbnail(first),
           }
-        : { type, name: name ?? DOCUMENT_NAMES[type], pages: jpegs },
+        : {
+            type,
+            name: name ?? DOCUMENT_NAMES[type],
+            pages: jpegs,
+            ...(pdf && { pdf: { bytes: pdf.bytes, pages: pdf.pages } }),
+          },
     );
     if (!found && shown()) leave();
     return found;
@@ -162,11 +201,15 @@ function Form({
     );
   }
 
-  const waiting = busy || reading;
+  const waiting = busy || reading !== null;
   return (
     <>
       <BackBar
-        title={<Heading>{picture ? '製品の写真' : taken ? '撮った書類' : '書類を足す'}</Heading>}
+        title={
+          <Heading>
+            {picture ? '製品の写真' : pdf ? '選んだ PDF' : taken ? '撮った書類' : '書類を足す'}
+          </Heading>
+        }
         onBack={() => {
           if (taken) setLeaving(true);
           else leave();
@@ -175,7 +218,7 @@ function Form({
       <main className="column screen photo-form">
         {leaving && (
           <div role="alert" className="note stack">
-            <p>まだ保存していません。撮った写真を捨てて戻りますか。</p>
+            <p>まだ保存していません。{pdf ? '選んだ PDF ' : '撮った写真'}を捨てて戻りますか。</p>
             <div className="button-pair">
               <button
                 type="button"
@@ -214,7 +257,31 @@ function Form({
             {calledName(product)}の写真を 1 枚付けます。一覧で、絵の代わりに出します。
           </p>
         )}
-        {taken && (
+        {pdf && (
+          <ul className="rows">
+            <li>
+              <Icon name="document" />
+              <div>
+                <strong className="written">{pdf.fileName}</strong>
+                <span>
+                  {pdf.pages} ページ / {bytesText(pdf.bytes.length)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="row-action"
+                aria-label="選んだ PDF を外す"
+                aria-disabled={waiting}
+                onClick={() => {
+                  if (!waiting) setPdf(null);
+                }}
+              >
+                外す
+              </button>
+            </li>
+          </ul>
+        )}
+        {pages.length > 0 && (
           <ul className={picture ? 'photos photos-single' : 'photos'}>
             {pages.map((page, index) => {
               const label = picture
@@ -253,15 +320,28 @@ function Form({
             })}
           </ul>
         )}
-        <div className="stack">
-          <PhotoButton camera main={!taken} disabled={waiting} onPick={read}>
-            {!taken ? '撮る' : picture ? '撮り直す' : 'もう 1 枚撮る'}
-          </PhotoButton>
-          <PhotoButton multiple={!picture} disabled={waiting} onPick={read}>
-            {taken && picture ? 'ほかの写真を選ぶ' : '写真を選ぶ'}
-          </PhotoButton>
+        {!pdf && (
+          <div className="stack">
+            <PickButton camera main={!taken} disabled={waiting} onPick={read}>
+              {!taken ? '撮る' : picture ? '撮り直す' : 'もう 1 枚撮る'}
+            </PickButton>
+            <PickButton multiple={!picture} disabled={waiting} onPick={read}>
+              {taken && picture ? 'ほかの写真を選ぶ' : '写真を選ぶ'}
+            </PickButton>
+            {!picture && !taken && (
+              <PickButton pdf disabled={waiting} onPick={readPdf}>
+                PDF を選ぶ
+              </PickButton>
+            )}
+          </div>
+        )}
+        <div role="status">
+          {reading && (
+            <p className="aside">
+              {reading === 'pdf' ? 'PDF を確かめています。' : '写真を読み込んでいます。'}
+            </p>
+          )}
         </div>
-        <div role="status">{reading && <p className="aside">写真を読み込んでいます。</p>}</div>
         <div role="alert">
           {failed && (
             <p className="problem">
@@ -269,13 +349,21 @@ function Form({
               {PHOTO_PROBLEMS[failed.problem]}
             </p>
           )}
+          {pdfProblem && <p className="problem">{PDF_PROBLEMS[pdfProblem]}</p>}
         </div>
         {taken ? (
           <>
-            <p className="note">
-              <strong>住所や電話番号が写っていませんか。</strong>
-              保証に要らない所は、隠してから保存できます。
-            </p>
+            {pdf ? (
+              <p className="note">
+                PDF
+                は、中身を変えずに保存します。作った人の名前などが、中に残っていることがあります。
+              </p>
+            ) : (
+              <p className="note">
+                <strong>住所や電話番号が写っていませんか。</strong>
+                保証に要らない所は、隠してから保存できます。
+              </p>
+            )}
             {!picture && (
               <div className="field">
                 <label htmlFor={nameId}>書類の名前</label>
@@ -294,14 +382,18 @@ function Form({
           </>
         ) : (
           <p className="note">
-            電波がない所でも足せます。つながったときに、自動で送ります。撮った写真は、端末によっては写真アプリにも残ります。
+            電波がない所でも足せます。つながったときに、自動で送ります。
+            {!picture && 'PDF は 1 つ 30 MB までです。'}
+            撮った写真は、端末によっては写真アプリにも残ります。
           </p>
         )}
         <div className="stack push-down">
           {taken && (
             <>
               <p className="aside">
-                撮影した場所の情報は消し、暗号化して保存します。隠した所は元に戻せません。
+                {pdf
+                  ? 'この端末の中で暗号化してから送ります。'
+                  : '撮影した場所の情報は消し、暗号化して保存します。隠した所は元に戻せません。'}
               </p>
               <ProblemText problem={problem} text={problemTextFor(product)} />
               <button
@@ -316,7 +408,7 @@ function Form({
                   ? '保存しています'
                   : picture
                     ? 'この写真を使う'
-                    : `${String(pages.length)} ページを保存する`}
+                    : `${String(pdf?.pages ?? pages.length)} ページを保存する`}
               </button>
             </>
           )}
@@ -326,9 +418,10 @@ function Form({
   );
 }
 
-/** カメラか、写真の一覧を開くボタン */
-function PhotoButton({
+/** カメラか、写真か PDF の一覧を開くボタン */
+function PickButton({
   camera = false,
+  pdf = false,
   main = false,
   multiple = false,
   disabled,
@@ -336,6 +429,7 @@ function PhotoButton({
   children,
 }: {
   camera?: boolean;
+  pdf?: boolean;
   main?: boolean;
   multiple?: boolean;
   disabled: boolean;
@@ -353,15 +447,15 @@ function PhotoButton({
           if (!disabled) input.current?.click();
         }}
       >
-        <Icon name={camera ? 'camera' : 'image'} />
+        <Icon name={camera ? 'camera' : pdf ? 'document' : 'image'} />
         {children}
       </button>
       <input
         ref={input}
         type="file"
         hidden
-        accept="image/*"
-        aria-label={camera ? 'カメラ' : '写真'}
+        accept={pdf ? 'application/pdf,.pdf' : 'image/*'}
+        aria-label={camera ? 'カメラ' : pdf ? 'PDF' : '写真'}
         multiple={multiple}
         {...(camera && { capture: 'environment' })}
         onChange={({ target }) => {

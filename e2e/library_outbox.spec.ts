@@ -1,5 +1,4 @@
 // まだ送っていない変更: 送信待ち、変更の重なり、ログアウトなどで消える前の確かめ。製品は架空のもの
-import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import {
   ENTRY,
@@ -18,6 +17,7 @@ import {
   add,
   button,
   enter,
+  exportedJson,
   fill,
   heldOnDevice,
   openDeleted,
@@ -53,15 +53,6 @@ async function offline(page: Page, value: boolean): Promise<void> {
     await page.context().setOffline(value);
     await expect(bar).toHaveCount(value ? 1 : 0, { timeout: 1_000 });
   }).toPass();
-}
-
-/** 書き出したファイルの中身 */
-async function exported(page: Page): Promise<string> {
-  const download = page.waitForEvent('download');
-  await press(page, 'ファイルに書き出す');
-  const text = await readFile(await (await download).path(), 'utf8');
-  await expect(page.getByText('件を書き出しました')).toBeVisible();
-  return text;
 }
 
 async function twoDevices(browser: Browser, page: Page, email: string) {
@@ -197,7 +188,7 @@ test('ログアウトの前に、送る・書き出す・捨てる・やめる�
   await press(page, 'ログアウト');
   await expect(button(page, '送ってからログアウト')).toHaveCount(0);
   await expect(page.getByText('書き出したファイルは、暗号化されていません')).toBeVisible();
-  expect(await exported(page)).toContain('RC-99');
+  expect(await exportedJson(page)).toContain('RC-99');
   await pressReady(page, '書き出したので、ログアウト');
   await expect(heading(page, ENTRY)).toBeVisible();
   await expect(page.getByText('続きから送ります')).toHaveCount(0);
@@ -221,7 +212,7 @@ test('端末を外されたら、書き出すか捨てるかを選ぶまで残�
   expect(await heldOnDevice(other)).toMatchObject({ products: 0, unsent: 1 });
   // 読み直しても、選ぶまで残る
   await other.reload();
-  expect(await exported(other)).toContain('RC-55K');
+  expect(await exportedJson(other)).toContain('RC-55K');
   await pressReady(other, '端末から消して続ける');
   await pressReady(other, '消す');
   await expect(heading(other, ENTRY)).toBeVisible();
@@ -248,7 +239,7 @@ test('違うアカウントで続ける前に確かめ、やめれば元のま�
   expect((await heldOnDevice(page)).unsent).toBe(1);
 
   await enterByEmail(page, 'e2e-85@example.com', code);
-  expect(await exported(page)).toContain('花子の炊飯器');
+  expect(await exportedJson(page)).toContain('花子の炊飯器');
   await pressReady(page, '端末から消して続ける');
   await pressReady(page, '消す');
   await noteRecoveryKey(page);

@@ -16,6 +16,7 @@ import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
 import { Link } from './link.tsx';
+import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import { goBack, goTo, usePath } from './use-path.ts';
@@ -154,6 +155,7 @@ export function Home({
             // 端末に残せないときは、つながっているときだけ登録や編集ができる
             writable={delivery !== 'never' && (products.kept || online)}
             delivery={delivery}
+            PdfView={PdfView}
           />
         )}
       </div>
@@ -212,9 +214,9 @@ function LostBar({ library, lost }: { library: Library; lost: LibraryState['lost
       {lost.length > 0 && (
         <div className="connection">
           <p>
-            <strong>見つからない写真を外しました</strong>
+            <strong>見つからない書類を外しました</strong>
             {lost.map(({ product, document }) => `${product}の${document}`).join('、')}
-            。もう一度撮ってください
+            。もう一度足してください
           </p>
           <button type="button" className="button" onClick={library.dismissLost}>
             閉じる

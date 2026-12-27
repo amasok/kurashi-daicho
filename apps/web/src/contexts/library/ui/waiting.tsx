@@ -2,13 +2,14 @@ import type { Library } from '../application/library.ts';
 import type { LibraryErrorCode, RefusedCode } from '../application/ports.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import { ExportUnsent } from './export.tsx';
+import { ExportFiles } from './export.tsx';
 import { ProductImage } from './jpeg.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   type Delivery,
   problemText,
   productTitle,
+  filesText,
   progressText,
   refusalText,
   waitingText,
@@ -92,16 +93,16 @@ export function WaitingNote({
         <Confirm
           {...(waiting.reason === 'file-lost'
             ? {
-                label: '消えた写真を外して送る',
-                name: `${productTitle(product)} の消えた写真を外して送る`,
-                question: 'この端末に残っていない写真だけを外して、残りを送りますか。',
+                label: '消えた書類を外して送る',
+                name: `${productTitle(product)} の消えた書類を外して送る`,
+                question: 'この端末に残っていない写真と PDF だけを外して、残りを送りますか。',
                 answer: '外して送る',
               }
             : {
-                label: '写真なしで送る',
-                name: `${productTitle(product)} を写真なしで送る`,
+                label: '書類なしで送る',
+                name: `${productTitle(product)} を書類なしで送る`,
                 question:
-                  'まだ送っていない写真を捨てて、ほかの変更だけを送りますか。写真は元に戻せません。',
+                  'まだ送っていない写真と PDF を捨てて、ほかの変更だけを送りますか。捨てたものは元に戻せません。',
                 answer: '捨てて送る',
               })}
           disabled={busy}
@@ -122,9 +123,9 @@ export function WaitingNote({
   );
 }
 
-/** 写真だけが理由で、送れないもの */
+/** 書類だけが理由で、送れないもの */
 const FILE_REASONS: readonly RefusedCode[] = ['file-storage-full', 'file-lost'];
-/** 写真だけを、しばらく送れない理由 */
+/** 書類だけを、しばらく送れない理由 */
 const PHOTO_WAITS: readonly (LibraryErrorCode | null)[] = ['uploads-paused', 'file-daily-limit'];
 
 const DELIVERIES: Record<Delivery, string> = {
@@ -179,7 +180,7 @@ export function UnsentScreen({
                     <WaitingMark waiting={entry.waiting} delivery={delivery} />
                   )}
                   {entry.unsentFiles.length > 0 && (
-                    <span>まだ送っていない写真 {entry.unsentFiles.length} 枚</span>
+                    <span>まだ送っていない{filesText(entry.product, entry.unsentFiles)}</span>
                   )}
                 </span>
                 <Icon name="forward" size={20} />
@@ -194,7 +195,7 @@ export function UnsentScreen({
                 ? 'まだこの端末にしかありません。長く使わないと、ブラウザが消すことがあります。ホーム画面に追加しておくと、消されにくくなります。'
                 : 'この端末には残していません。送り終わる前に画面を閉じると、消えます。'}
             </p>
-            <ExportUnsent make={library.exportOpened} sendable={delivery !== 'never'} />
+            <ExportFiles make={library.exportOpened} />
             {delivery === 'never' && (
               <Confirm
                 label="すべて捨てる"

@@ -6,7 +6,9 @@ import {
   importVaultKey,
   recordKeyFromVaultKey,
 } from '@torisetsu/crypto';
+import type { Exporting } from '../../src/contexts/library/application/export.ts';
 import { chunksOf } from '../../src/contexts/library/application/files.ts';
+import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
 import {
   type HeldProduct,
@@ -31,6 +33,7 @@ import {
   type ProductInput,
   toInput,
 } from '../../src/contexts/library/application/product-input.ts';
+import { unzip } from './zip.ts';
 
 type Method = keyof LibraryApi;
 
@@ -255,6 +258,9 @@ export const noPhotos: PhotoPort = {
   thumbnail: () => Promise.reject(new Error('使わない')),
 };
 
+/** 部屋は、ブラウザのテストで確かめる。どの PDF も 3 ページと答える */
+export const noPdf: PdfPort = { countPages: () => Promise.resolve(3) };
+
 type StoredCopy = Omit<HeldProduct, 'pending'>;
 
 /** メモリに置く、端末の控えと送信待ち */
@@ -274,6 +280,8 @@ export class MemoryLibraryStore implements LibraryStore {
     string,
     { createdAt: number; openedAt: number | null; chunks: Map<number, Bytes> }
   >();
+  /** 「端末に置く」を選んだ製品のファイル。鍵は「アカウント 保管庫 製品」 */
+  readonly placed = new Map<string, readonly string[]>();
   /** これから空けられる量 (バイト) */
   room = Infinity;
 
@@ -285,6 +293,9 @@ export class MemoryLibraryStore implements LibraryStore {
     return this.#run(() => {
       for (const key of this.vaults.keys()) {
         if (!accountIds.includes(key.split(' ')[0] ?? '')) this.vaults.delete(key);
+      }
+      for (const key of this.placed.keys()) {
+        if (!accountIds.includes(key.split(' ')[0] ?? '')) this.placed.delete(key);
       }
       for (const key of this.files.keys()) {
         const [accountId = '', , id = ''] = key.split(' ');
@@ -399,12 +410,51 @@ export class MemoryLibraryStore implements LibraryStore {
     });
   }
 
+  onDevice({ accountId, vaultId }: VaultPlace) {
+    return this.#run(() => {
+      const prefix = `${accountId} ${vaultId} `;
+      const within = <T>(rows: Map<string, T>) =>
+        [...rows].flatMap(([key, value]) =>
+          key.startsWith(prefix) ? [[key.slice(prefix.length), value] as const] : [],
+        );
+      return {
+        placed: new Map(within(this.placed)),
+        files: new Map(
+          within(this.files).map(([id, { chunks }]) => [
+            id,
+            [...chunks.values()].reduce((sum, { length }) => sum + length, 0),
+          ]),
+        ),
+      };
+    });
+  }
+
+  place({ accountId, vaultId }: VaultPlace, id: string, fileIds: readonly string[] | null) {
+    return this.#run(() => {
+      if (!this.vaults.has(`${accountId} ${vaultId}`)) return false;
+      if (this.full) throw new Error('full');
+      if (fileIds) this.placed.set(`${accountId} ${vaultId} ${id}`, fileIds);
+      else this.placed.delete(`${accountId} ${vaultId} ${id}`);
+      return true;
+    });
+  }
+
+  renewPlaced({ accountId, vaultId }: VaultPlace, id: string, fileIds: readonly string[]) {
+    return this.#run(() => {
+      const key = `${accountId} ${vaultId} ${id}`;
+      if (!this.placed.has(key)) return false;
+      this.placed.set(key, fileIds);
+      return true;
+    });
+  }
+
   trimFiles(limit: number) {
     return this.#run(() => {
       const bytesOf = (chunks: Map<number, Bytes>) =>
         [...chunks.values()].reduce((sum, { length }) => sum + length, 0);
+      const chosen = new Set([...this.placed.values()].flat());
       const opened = [...this.files]
-        .filter(([, { openedAt }]) => openedAt !== null)
+        .filter(([key, { openedAt }]) => openedAt !== null && !chosen.has(key.split(' ')[2] ?? ''))
         .sort(([, a], [, b]) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
       let total = opened.reduce((sum, [, { chunks }]) => sum + bytesOf(chunks), 0);
       for (const [key, { chunks }] of opened) {
@@ -471,6 +521,7 @@ export class FakeDevice {
   readonly #tabs = new Set<() => void>();
   readonly #libraries = new Set<Library>();
   #sending: Promise<unknown> = Promise.resolve();
+  #placing: Promise<unknown> = Promise.resolve();
 
   constructor(server: FakeLibraryServer, remembered: readonly string[] | null) {
     this.#server = server;
@@ -489,6 +540,11 @@ export class FakeDevice {
         this.#sending = turn.catch(() => undefined);
         return turn;
       },
+      placeAlone: (work) => {
+        const turn = this.#placing.then(work);
+        this.#placing = turn.catch(() => undefined);
+        return turn;
+      },
       tabs: {
         announce: () => {
           for (const listener of this.#tabs) if (listener !== own) listener();
@@ -504,6 +560,7 @@ export class FakeDevice {
         return () => this.timers.delete(key);
       },
       photos: noPhotos,
+      pdf: noPdf,
       keepStorage: () => undefined,
       sessionLost: () => this.lostSessions.push(true),
       now: () => this.#server.time,
@@ -534,10 +591,11 @@ export class FakeDevice {
   async idle(): Promise<void> {
     for (let quiet = 0; quiet < 3; quiet += 1) {
       const before = this.#sending;
-      await before;
+      const placing = this.#placing;
+      await Promise.all([before, placing]);
       await new Promise((resolve) => setTimeout(resolve, 0));
       const receiving = [...this.#libraries].some((library) => library.state().receiving);
-      if (receiving || before !== this.#sending) quiet = -1;
+      if (receiving || before !== this.#sending || placing !== this.#placing) quiet = -1;
     }
   }
 }
@@ -567,4 +625,17 @@ export function only(library: Library) {
   return entry;
 }
 
-export const text = (bytes: Bytes): string => new TextDecoder().decode(bytes);
+export const text = (bytes: Bytes | undefined): string => new TextDecoder().decode(bytes);
+
+/** 書き出し終わるまで、すべての ZIP を作る */
+export async function exportedBy(exporting: Exporting) {
+  const files = new Map<string, Bytes>();
+  const parts: string[] = [];
+  for (;;) {
+    const { name, blob, result } = await exporting.next(new AbortController().signal);
+    parts.push(name);
+    for (const [path, bytes] of unzip(new Uint8Array(await blob.arrayBuffer())))
+      files.set(path, bytes);
+    if (result) return { ...result, parts, files, json: text(files.get('products.json')) };
+  }
+}

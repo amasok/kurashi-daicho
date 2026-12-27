@@ -10,6 +10,7 @@ import {
 import type { FileType, ProductFile } from '@torisetsu/domain/library';
 import { decodeBase64Url, encodeBase64Url } from './base64-url.ts';
 import { isTooManyPixels, readImageHeader } from './image-header.ts';
+import { isPdf } from './pdf.ts';
 import {
   type FileChange,
   LibraryError,
@@ -89,6 +90,17 @@ export function createFileShelf(
   place: VaultPlace,
   { memory, kept, now }: { memory: MemoryFiles; kept: () => boolean; now: () => number },
 ) {
+  async function putOnDevice(
+    id: string,
+    index: number,
+    chunk: Bytes,
+    { unsent }: { unsent: boolean },
+  ): Promise<boolean> {
+    const at = now();
+    const file = { id, now: at, openedAt: unsent ? null : at };
+    return store.keepChunk(place, file, index, chunk).catch(() => false);
+  }
+
   async function keep(
     id: string,
     index: number,
@@ -99,9 +111,7 @@ export function createFileShelf(
       memory.keep(id, index, chunk, { unsent });
       return true;
     }
-    const at = now();
-    const file = { id, now: at, openedAt: unsent ? null : at };
-    const isKept = await store.keepChunk(place, file, index, chunk).catch(() => false);
+    const isKept = await putOnDevice(id, index, chunk, { unsent });
     if (isKept || unsent) return isKept;
     // 開いたものの控えは、端末に置けなくても、画面を閉じるまで取り直さない
     memory.keep(id, index, chunk, { unsent });
@@ -179,10 +189,10 @@ export function createFileShelf(
     },
 
     /** メモリにあるファイルを、端末に移す。置けなければ false */
-    async moveToDevice(ids: readonly string[]): Promise<boolean> {
+    async moveToDevice(ids: readonly string[], { unsent }: { unsent: boolean }): Promise<boolean> {
       for (const id of ids) {
         for (const [index, found] of memory.chunksOf(id)) {
-          if (!(await keep(id, index, found, { unsent: true }))) return false;
+          if (!(await putOnDevice(id, index, found, { unsent }))) return false;
         }
       }
       memory.change({ sent: [], dropped: ids });
@@ -202,8 +212,9 @@ export async function unseal(file: ProductFile, chunks: readonly Bytes[]): Promi
   }
 }
 
-/** 開いた中身も信用しない。先頭のバイトと画素数を確かめ、JPEG のほかは見せない */
-export function isViewable(bytes: Bytes): boolean {
+/** 開いた中身も信用しない。先頭のバイトと画素数を確かめ、記録の形式と違うものは見せない */
+export function isViewable(type: FileType, bytes: Bytes): boolean {
+  if (type === 'pdf') return isPdf(bytes);
   const header = readImageHeader(bytes);
   return header?.type === 'jpeg' && !isTooManyPixels(header);
 }

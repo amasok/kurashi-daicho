@@ -245,7 +245,7 @@ test('電波がない所で撮った写真を、開き直してから送り、�
   near((await colorsAt(second, 'ひみつの領収書 1 ページ目', [[0.5, 0.2]])).colors[0], RED);
 
   await tab(page, '設定').click();
-  await expect(page.getByText('写真は 5,000 枚のうち 2 枚')).toBeVisible();
+  await expect(page.getByText('写真と PDF は 5,000 個のうち 2 個')).toBeVisible();
   await signOut(page);
   await expect.poll(async () => (await filesOnDevice(page)).chunks).toBe(0);
 });
