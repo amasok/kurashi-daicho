@@ -1,0 +1,133 @@
+/* PDF を読む画面。下のボタンがいつも見えるように、中だけを動かす */
+
+.pdf-view {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.pdf-area {
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+  /* 縦の帯が出入りすると、幅が変わって描き直しが続く */
+  scrollbar-gutter: stable;
+  background: var(--line);
+}
+
+.pdf-page {
+  position: relative;
+  margin: 0 auto;
+}
+
+/* 次のページを描くのに時間がかかるときだけ、薄くする */
+.pdf-area[aria-busy='true'] .pdf-page {
+  opacity: 0.5;
+  transition: opacity 0s 0.3s;
+}
+
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pdf-link {
+  position: absolute;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.pdf-link:hover {
+  background: rgb(29 47 138 / 15%);
+}
+
+.pdf-message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.pdf-message .button {
+  max-width: 20rem;
+}
+
+.pdf-note {
+  padding: 8px 20px;
+  font-size: 13px;
+  text-align: center;
+  background: var(--wash);
+}
+
+.pdf-footer {
+  padding: 4px 20px max(12px, env(safe-area-inset-bottom));
+  border-top: 2px solid var(--ink);
+}
+
+.pdf-zoom,
+.pdf-turn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 30rem;
+  margin: 0 auto;
+}
+
+.pdf-zoom {
+  justify-content: center;
+}
+
+.pdf-zoom span {
+  min-width: 4em;
+  text-align: center;
+}
+
+.pdf-footer button {
+  height: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pdf-footer button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.pdf-dialog {
+  width: min(26rem, calc(100% - 40px));
+  padding: 20px;
+  color: inherit;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.pdf-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pdf-url {
+  max-height: 8em;
+  overflow: auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.pdf-dialog a {
+  text-decoration: none;
+}

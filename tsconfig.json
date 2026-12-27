@@ -2,8 +2,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2024", "DOM", "DOM.Iterable", "ESNext.TypedArrays"],
-    "types": ["node"],
+    "types": ["node", "vite/client"],
+    "jsx": "react-jsx",
     "allowJs": true
   },
-  "include": ["*.config.ts", ".dependency-cruiser.mjs", "e2e", "tools"]
+  "include": ["*.config.ts", ".dependency-cruiser.mjs", "e2e", "tools", "apps/web/src/env.d.ts"]
 }

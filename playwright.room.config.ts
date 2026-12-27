@@ -1,8 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// PDF を描く「部屋」の試し。アプリを build せず、WebKit と Firefox でも流す
+// PDF を描く「部屋」のテスト。WebKit と Firefox でも流す。
+// アプリの build に試しの頁を足したものを、テストごとに小さなサーバーで配る
 export default defineConfig({
   testDir: 'e2e/room',
+  globalSetup: './e2e/room/support/build.ts',
+  // CI は手元の数倍遅い
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
   forbidOnly: Boolean(process.env.CI),
   fullyParallel: true,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
