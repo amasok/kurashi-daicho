@@ -150,7 +150,6 @@ test('作って招き、参加を認めると、2 人とも家族が見える。
   await openKeys(sora.page, soraKey);
   await expect(sora.page.getByText('参加を申し込みました')).toBeVisible();
   await fits(sora.page);
-  await expect(sora.page.getByRole('button', { name: '家族を作る' })).toHaveCount(0);
   await shoot(sora.page, '6-waiting');
 
   // 管理者は、開き直すと一覧に案内が出る
@@ -301,6 +300,43 @@ test('招待を取り消すと、リンクは使えない。貼ったものが�
   await press(other.page, '招待を開く');
   await expect(other.page.getByText('このリンクは使えません')).toBeVisible();
   await fits(other.page);
+  await other.context.close();
+});
+
+test('ログインが切れた端末でリンクを開いても、ログインし直すと続きが出る。開き直せる', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { recoveryKey } = await signUp(page, 'e2e-150@example.com');
+  await create(page, recoveryKey);
+  await expect(page.getByText('家族を作りました')).toBeVisible();
+  const link = await invite(page, recoveryKey);
+
+  const other = await phone(browser);
+  const { code } = await signUp(other.page, 'e2e-151@example.com');
+  await other.context.clearCookies();
+  await other.page.goto(link);
+  await expect(other.page.getByText('ログインが切れています').first()).toBeVisible();
+  await expect(heading(other.page, '家族に参加する')).toBeVisible();
+  await fits(other.page);
+  await press(other.page, 'ログイン');
+  await expect(other.page.getByText('招待のリンクを開きました')).toBeVisible();
+  let failed = false;
+  await other.page.route('**/api/household/invites/open', (route) => {
+    if (failed) return route.fallback();
+    failed = true;
+    return route.abort();
+  });
+  await enterByEmail(other.page, 'e2e-151@example.com', code);
+  await expect(other.page.getByText('つながりませんでした')).toBeVisible();
+  await fits(other.page);
+  await press(other.page, 'もう一度開く');
+  await expect(other.page.getByText(HOME)).toBeVisible();
+  // 離れると、リンクを捨てる
+  await press(other.page, '戻る');
+  await press(other.page, '招待のリンクを貼る');
+  await expect(other.page.getByLabel('招待のリンク')).toHaveValue('');
   await other.context.close();
 });
 

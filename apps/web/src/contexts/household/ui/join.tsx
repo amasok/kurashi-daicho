@@ -1,9 +1,13 @@
 import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useEffect, useId, useState } from 'react';
 import type { Household, HouseholdState, Joining } from '../application/state.ts';
+import type { HouseholdErrorCode } from '../application/ports.ts';
 import type { ScreenProps } from './household-screens.tsx';
 import { dateText, JOIN_PROBLEMS, UNKNOWN_NAME } from './messages.ts';
 import { BackBar, Heading, NameField, ProblemText } from './parts.tsx';
+
+/** 同じリンクでは、何度開いても変わらない理由。ほかは、つながり直すなどすれば開ける */
+const UNUSABLE: readonly HouseholdErrorCode[] = ['not-found', 'invite-taken', 'not-an-invite'];
 
 /** ログインする前の画面に出す案内 */
 export function JoinNote({ state: { joining } }: { state: HouseholdState }) {
@@ -46,6 +50,23 @@ export function JoinScreen({
             もう「{household.name ?? '名前を開けない家族'}
             」に入っています。1 人が入れる家族は 1 つです。
           </p>
+        ) : joining?.step === 'failed' && !UNUSABLE.includes(joining.problem) ? (
+          <div className="stack grow">
+            <ProblemText problem={joining.problem} texts={JOIN_PROBLEMS} />
+            <div className="stack push-down">
+              {blocked && <p className="note">{blocked}</p>}
+              <button
+                type="button"
+                className="button button-main"
+                aria-disabled={blocked !== null}
+                onClick={() => {
+                  if (!blocked) void households.openLink();
+                }}
+              >
+                もう一度開く
+              </button>
+            </div>
+          </div>
         ) : joining === null || joining.step === 'failed' ? (
           <PasteForm {...props} problem={joining?.problem ?? null} />
         ) : joining.step === 'opened' ? (

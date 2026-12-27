@@ -608,13 +608,17 @@ export function createIdentity(ports: IdentityPorts) {
     accountKey: AccountKey,
   ): Promise<Outcome> {
     if (outcome.view.screen !== 'open') return outcome;
-    return withHousehold(outcome, await ports.household.open(accountId, accountKey));
+    return withHousehold(outcome, accountId, await ports.household.open(accountId, accountKey));
   }
 
   /** 開いた家族の鍵を端末に置き、画面に渡す */
-  async function withHousehold(outcome: Outcome, keys: HouseholdKeys | null): Promise<Outcome> {
+  async function withHousehold(
+    outcome: Outcome,
+    accountId: string,
+    keys: HouseholdKeys | null,
+  ): Promise<Outcome> {
     const { view } = outcome;
-    if (!keys || view.screen !== 'open') return outcome;
+    if (!keys || view.screen !== 'open' || view.account.accountId !== accountId) return outcome;
     const household = await saveHousehold(view.account, keys);
     if (!household) return outcome;
     return { ...outcome, view: { ...view, account: { ...view.account, household } } };

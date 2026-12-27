@@ -129,9 +129,9 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 
   /** ログインする前に開いたリンクは、開いていたアカウントがなければ残す */
   function close(): void {
-    if (!opened) return;
     dropJob();
     dropPrepared();
+    if (!opened) return;
     dropLink();
     draft = EMPTY_DRAFT;
     opened = null;
@@ -318,7 +318,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   }
 
   /** @returns できたら、端末に置く鍵。聞き直すのは、呼び出し側がほかのタブに順番を譲ってから */
-  async function start(next: Job): Promise<HouseholdKeys | null> {
+  async function start(mine: Opened, next: Job): Promise<HouseholdKeys | null> {
+    // 用意する間に、ほかのタブがログアウトした。次に開いた人に、前の人の要求を見せない
+    if (mine !== opened) {
+      next.authKey.fill(0);
+      return null;
+    }
     dropJob();
     job = next;
     update({ sending: { kind: next.kind, step: 'sending', problem: null } });
@@ -353,7 +358,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
   ): Promise<HouseholdKeys | null> {
     const { request, keys } = await newHousehold(api, mine.accountId, accountKey, input);
     const authKey = await deriveAuthKey(accountKey);
-    return start({
+    return start(mine, {
       ...{ kind: 'create', authKey, keys },
       send: () => api.create(request, authKey),
       finished: () => {
@@ -371,7 +376,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     secret.fill(0);
     const authKey = await deriveAuthKey(accountKey);
     const { keys } = own;
-    await start({
+    await start(mine, {
       ...{ kind: 'invite', authKey, keys },
       send: () => api.invite(request, authKey),
       finished: () => {
@@ -390,11 +395,13 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     const current = link;
     if (!current?.opened) throw new HouseholdError('not-found');
     const { invite, contents } = current.opened;
+    // 待つ間に閉じると、元の秘密は 0 で埋まる。それで暗号化したものを送らない
+    const secret = current.secret.slice() as InviteSecret;
     const { request, keys } = await newRequest(api, mine.accountId, accountKey, {
-      ...{ secret: current.secret, invite, contents, memberName },
-    });
+      ...{ secret, invite, contents, memberName },
+    }).finally(() => secret.fill(0));
     const authKey = await deriveAuthKey(accountKey);
-    return start({
+    return start(mine, {
       ...{ kind: 'join', authKey, keys },
       send: () => sendRequest(() => api.request(invite.id, request, authKey), invite.householdId),
       finished: () => {
@@ -421,11 +428,11 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       if (!asked?.request) throw new HouseholdError('not-found');
       const { requestedAt } = asked.request;
       const made = await newApproval(mine.accountId, found, asked, asked.request, own);
+      const authKey = await deriveAuthKey(accountKey);
       dropPrepared();
-      if (made) {
-        const { approval } = made;
-        prepared = { inviteId, approval, authKey: await deriveAuthKey(accountKey) };
-      }
+      if (made && mine === opened) prepared = { inviteId, approval: made.approval, authKey };
+      else authKey.fill(0);
+      if (mine !== opened) return null;
       update({ review: { inviteId, requestedAt, name: made?.name ?? null } });
       return own.keys;
     } finally {
@@ -497,11 +504,16 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       if (!receive(text)) update({ joining: { step: 'failed', problem: 'not-an-invite' } });
       arrived = true;
     },
-    /** 開いたリンクの画面へ、これから案内するなら true。1 度だけ */
+    /** ログインした後に、開いたリンクの画面へ案内するなら true。申し込むか、離れるまでは、ログインし直しても戻す */
     arrive(): boolean {
-      const isNew = arrived;
+      const isNew = arrived || link !== null;
       arrived = false;
       return isNew;
+    },
+    /** 参加の画面から離れた */
+    dropLink(): void {
+      dropLink();
+      if (state.joining) update({ joining: null });
     },
     openLink,
 
@@ -521,19 +533,23 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       const mine = opened;
       if (mine?.accountId !== accountId || job) return null;
       update({ problem: null, done: null, invite: null });
-      try {
+      const work = () => {
         switch (change.kind) {
           case 'create':
-            return await create(mine, accountKey, change);
+            return create(mine, accountKey, change);
           case 'invite':
-            return await invite(mine, accountKey);
+            return invite(mine, accountKey);
           case 'join':
-            return await join(mine, accountKey, change.memberName);
+            return join(mine, accountKey, change.memberName);
           case 'review':
-            return await review(mine, accountKey, change.inviteId);
+            return review(mine, accountKey, change.inviteId);
           case 'open':
-            return await openKeys(accountId, accountKey, mine.keys);
+            return openKeys(accountId, accountKey, mine.keys);
         }
+      };
+      try {
+        const keys = await work();
+        return mine === opened ? keys : null;
       } catch (error) {
         noteSession(error);
         // まだ何も送っていない
@@ -582,7 +598,8 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
     /** 名前を見て、本人だと確かめた。用意した要求を送る */
     async approve(): Promise<void> {
       const ready = prepared;
-      if (!ready || job) return;
+      const mine = opened;
+      if (!ready || !mine || job) return;
       prepared = null;
       const { inviteId, approval, authKey } = ready;
       const next: Job = {
@@ -592,12 +609,12 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       };
       update({ review: null, problem: null });
       try {
-        await asOpened(() => start(next));
+        await asOpened(() => start(mine, next));
       } catch (error) {
         noteSession(error);
         // 送る前に断られた
         authKey.fill(0);
-        update({ problem: codeOf(error) });
+        if (mine === opened) update({ problem: codeOf(error) });
       }
     },
 
@@ -637,7 +654,6 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
 
     /** 家族の画面から離れた。開いたリンクと入力も捨てる。結果の分からないものだけは残す */
     leave(): void {
-      if (arrived) return;
       dropPrepared();
       dropLink();
       draft = EMPTY_DRAFT;

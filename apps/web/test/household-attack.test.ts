@@ -210,8 +210,6 @@ async function joined() {
 
 const CLEARED = { review: null, invite: null, sending: null, done: null, problem: null };
 
-// it.fails は、いま直っていない不具合の再現。`household.ts` は、鍵を開いている間に `close()` が
-// 呼ばれても、待った後で閉じたかを確かめずに、続きを進める。直したら it にする
 describe('鍵を開く操作の途中で、ほかのタブがログアウトする', () => {
   /** `method` で止めている間にログアウトし、放して終わりまで待つ */
   async function interrupted(tab: Tab, change: HouseholdChange, method: keyof HouseholdApi) {
@@ -227,27 +225,27 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
     await tab.idle();
   }
 
-  it.fails('申し込みを開く途中なら、申し込んだ人の名前を残さない', async () => {
+  it('申し込みを開く途中なら、申し込んだ人の名前を残さない', async () => {
     const { aoi } = await asked();
     await interrupted(aoi, { kind: 'review', inviteId: aoi.inviteId }, 'get');
     expect(aoi.households.state().review).toBeNull();
   });
 
-  it.fails('招待を作る途中なら、招待の秘密を画面の状態に残さず、要求も送らない', async () => {
+  it('招待を作る途中なら、招待の秘密を画面の状態に残さず、要求も送らない', async () => {
     const aoi = await manager();
     await interrupted(aoi, { kind: 'invite' }, 'get');
     expect(aoi.households.state().invite).toBeNull();
     expect(aoi.server.sent('invite')).toEqual([]);
   });
 
-  it.fails('残った招待の秘密は、同じタブで次に入った人にも見えない', async () => {
+  it('残った招待の秘密は、同じタブで次に入った人にも見えない', async () => {
     const aoi = await manager();
     await interrupted(aoi, { kind: 'invite' }, 'get');
     await aoi.register('umi@example.com');
     expect(aoi.households.state()).toMatchObject(CLEARED);
   });
 
-  it.fails('送っている途中で返事がなくなっても、前の人の要求を持ち続けない', async () => {
+  it('送っている途中で返事がなくなっても、前の人の要求を持ち続けない', async () => {
     const aoi = await manager();
     aoi.server.fail('invite');
     await interrupted(aoi, { kind: 'invite' }, 'get');
@@ -263,7 +261,7 @@ describe('鍵を開く操作の途中で、ほかのタブがログアウトす�
     expect(zeros(aoi.server.authKeys)).toBe(true);
   });
 
-  it.fails('申し込む途中なら、0 で埋めた秘密で作った要求を送らない', async () => {
+  it('申し込む途中なら、0 で埋めた秘密で作った要求を送らない', async () => {
     const server = new GatedServer();
     const aoi = await manager(server);
     const secret = await aoi.invite();

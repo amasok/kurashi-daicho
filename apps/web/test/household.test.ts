@@ -407,13 +407,47 @@ describe('参加する', () => {
     await umi.identity.recoveryKeySaved();
     await umi.identity.register(view.text.slice(-4), true);
     await umi.idle();
-    expect([umi.households.arrive(), umi.households.arrive()]).toEqual([true, false]);
+    // 申し込むか離れるまでは、ログインし直しても戻す
+    expect([umi.households.arrive(), umi.households.arrive()]).toEqual([true, true]);
     await umi.households.openLink();
     expect(umi.households.state().joining).toMatchObject({
       ...{ step: 'opened', household: 'みどり家', manager: 'あおい', members: 1 },
     });
     await umi.identity.signOut();
     expect(umi.households.state().joining).toBeNull();
+  });
+});
+
+describe('招待を開くとき', () => {
+  /** 申し込みを取り消した形にして、まだ使われていないリンクにする */
+  async function unused() {
+    const found = await asked();
+    const [home] = found.server.homes;
+    if (home?.invites[0]) home.invites[0].asked = null;
+    return { ...found, umi: await Tab.signUp(found.server, 'umi@example.com') };
+  }
+
+  it('1 度つながらなくても、同じリンクをもう一度開ける。離れると捨てる', async () => {
+    const { server, secret, umi } = await unused();
+    umi.households.receive(secret);
+    server.fail('openInvite');
+    await umi.households.openLink();
+    expect(umi.households.state().joining).toEqual({ step: 'failed', problem: 'unreachable' });
+    await umi.households.openLink();
+    expect(umi.households.state().joining).toMatchObject({ step: 'opened' });
+    umi.households.dropLink();
+    expect(umi.households.state().joining).toBeNull();
+    expect(umi.households.arrive()).toBe(false);
+  });
+
+  it('自分の鍵の組を替えられていたら、確かめられないと出して、申し込まない', async () => {
+    const { server, aoi, secret, umi } = await unused();
+    const other = server.keyPairs.get(aoi.accountId);
+    if (other) server.keyPairs.set(umi.accountId, other);
+    const before = server.sent('request').length;
+    await umi.join(secret, 'うみ');
+    expect(umi.households.state().problem).toBe('unverified');
+    expect(server.sent('request')).toHaveLength(before);
   });
 });
 

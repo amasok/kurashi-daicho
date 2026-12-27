@@ -16,7 +16,9 @@ if (!root) throw new Error('#root がありません');
 // ブラウザは、画面ができる前に知らせてくることがある
 const install = watchInstall();
 
-const updates = 'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker() : null;
+// 招待の秘密は、もうアドレス欄にない
+const updates =
+  'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker(invite !== null) : null;
 
 const { identity, library, agents, households } = startApp();
 if (invite !== null) households.receiveFromUrl(invite);

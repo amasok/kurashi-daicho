@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
 import type { Households } from '../contexts/household/index.ts';
@@ -67,16 +67,23 @@ export function Home({
   useEffect(() => {
     if (agents.state().connecting) goTo(AGENTS_PATH, { replace: true });
   }, [agents]);
-  // 招待のリンクで開いたときと、結果の分からないものがあるときは、家族の画面から始める
+  // 招待のリンクを開いてあるときと、結果の分からないものがあるときは、家族の画面から始める
   useEffect(() => {
     if (households.arrive()) goTo(JOIN_PATH, { replace: true });
     else if (households.state().sending) goTo(HOUSEHOLD_PATH, { replace: true });
+    else if (!isHouseholdPath(window.location.pathname)) households.leave();
   }, [households]);
   const inHousehold = isHouseholdPath(path);
+  // ログインし直す間はこの画面ごと消えるので、ここで気づくのは、人が離れたときだけ
+  const lastPath = useRef(path);
   useEffect(() => {
-    // すぐ上で移ったときは、`path` がまだ前の場所のまま
-    if (!isHouseholdPath(window.location.pathname)) households.leave();
-    else if (online) void households.refresh();
+    const before = lastPath.current;
+    lastPath.current = path;
+    if (isHouseholdPath(before) && !isHouseholdPath(path)) households.leave();
+    else if (before === JOIN_PATH && path !== JOIN_PATH) households.dropLink();
+  }, [households, path]);
+  useEffect(() => {
+    if (online && inHousehold) void households.refresh();
   }, [households, online, inHousehold]);
   const needsAgents = path === '/settings' || isAgentPath(path);
   useEffect(() => {

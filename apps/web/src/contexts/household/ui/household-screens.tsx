@@ -27,12 +27,11 @@ export interface ScreenProps {
 
 /**
  * 入口を出すか。機能が切で、家族とのつながりが何もなければ出さない
- * @param hasKeys この端末に、家族の鍵か、申し込んだときの鍵がある
+ * @param hasKeys この端末に、家族の鍵か、申し込んだときの鍵がある。まだ聞けていないときの手がかりにする
  */
 export const showsHousehold = ({ list, sending }: HouseholdState, hasKeys: boolean): boolean =>
-  hasKeys ||
   sending !== null ||
-  (typeof list === 'object' && (list.enabled || list.household !== null));
+  (typeof list === 'object' ? list.enabled || list.household !== null || list.waiting : hasKeys);
 
 /** 設定の「家族」から先 */
 export function HouseholdScreens({

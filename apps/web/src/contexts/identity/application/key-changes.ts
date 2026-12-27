@@ -40,7 +40,11 @@ export interface KeyChangesHost {
   /** @param accountKey 呼び出し側が消す */
   readonly household: IdentityPorts['household'];
   /** 開いた家族の鍵を端末に置き、画面に渡す */
-  readonly withHousehold: (outcome: Outcome, household: HouseholdKeys | null) => Promise<Outcome>;
+  readonly withHousehold: (
+    outcome: Outcome,
+    accountId: string,
+    household: HouseholdKeys | null,
+  ) => Promise<Outcome>;
   readonly lookQuietly: () => Promise<void>;
   /** 中身の画面に戻る */
   readonly backToOpen: (notice: KeyChangeNotice | null) => Promise<void>;
@@ -86,7 +90,7 @@ export function createKeyChanges(host: KeyChangesHost) {
     if (change.kind === 'household') {
       // できたかどうかは、家族の画面が伝える
       const keys = await host.household.change(accountId, accountKey, change.change);
-      return host.withHousehold(await look(), keys);
+      return host.withHousehold(await look(), accountId, keys);
     }
     if (change.kind === 'connect-agent') {
       // できたかどうかは、エージェントの画面が伝える
@@ -107,7 +111,7 @@ export function createKeyChanges(host: KeyChangesHost) {
   /** 鍵を開いたついでに、家族の鍵も開いて、確かめ直す */
   async function lookWithHousehold(accountId: string, accountKey: AccountKey): Promise<Outcome> {
     const keys = await host.household.open(accountId, accountKey);
-    return host.withHousehold(await look(), keys);
+    return host.withHousehold(await look(), accountId, keys);
   }
 
   async function withdraw(

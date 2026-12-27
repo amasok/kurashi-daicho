@@ -45,9 +45,13 @@ export async function ownKeyPair(
   const wrappingKey = await exchangeWrappingKeyFromAccountKey(accountKey);
   const stored = await api.keyPair();
   if (stored) {
-    const publicKey = toExchangePublicKey(stored.publicKey);
-    const exchange = await openExchangeKeyPair(wrappingKey, accountId, publicKey, stored.wrap);
-    return { exchange, stored };
+    try {
+      const publicKey = toExchangePublicKey(stored.publicKey);
+      const exchange = await openExchangeKeyPair(wrappingKey, accountId, publicKey, stored.wrap);
+      return { exchange, stored };
+    } catch (error) {
+      return unverified(error);
+    }
   }
   const { keyPair, wrapped } = await createExchangeKeyPair(wrappingKey, accountId);
   return { exchange: keyPair, stored: { publicKey: keyPair.publicKey, wrap: wrapped } };
@@ -66,7 +70,7 @@ export async function openWithAccountKey(
   before: HouseholdKeys | null,
 ): Promise<OpenedKeys> {
   requireNoOlder(found, before);
-  const { exchange } = await ownKeyPair(api, accountId, accountKey).catch(unverified);
+  const { exchange } = await ownKeyPair(api, accountId, accountKey);
   const notesKey = await notesKeyFromAccountKey(accountKey);
   const { id, keyWrap } = found;
   const context = { vault: id, account: accountId, version: found.notes.version };

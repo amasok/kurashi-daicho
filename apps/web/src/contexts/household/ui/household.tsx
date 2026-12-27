@@ -76,7 +76,7 @@ export function HouseholdScreen({
             {known.waiting ? (
               done !== 'join' && (
                 <p className="note">
-                  参加を申し込んでいます。管理者が認めると、家族のものが見えます。
+                  参加を申し込んでいます。管理者が認めると、家族のものが見えます。長く待つときは、管理者に確かめてください。
                 </p>
               )
             ) : (
@@ -86,17 +86,16 @@ export function HouseholdScreen({
             )}
             {known.enabled && (
               <div className="stack">
-                {!known.waiting && (
-                  <button
-                    type="button"
-                    className="button button-main"
-                    aria-disabled={blocked !== null}
-                    onClick={go(NEW_PATH)}
-                  >
-                    <Icon name="add" />
-                    家族を作る
-                  </button>
-                )}
+                {/* 断られたことは分からないので、待っている間も、ほかの道を選べるようにする */}
+                <button
+                  type="button"
+                  className={known.waiting ? 'button' : 'button button-main'}
+                  aria-disabled={blocked !== null}
+                  onClick={go(NEW_PATH)}
+                >
+                  <Icon name="add" />
+                  家族を作る
+                </button>
                 <button
                   type="button"
                   className="button"
