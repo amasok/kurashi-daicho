@@ -9,6 +9,7 @@ import {
   uncheckedItems,
 } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { withDeletion } from '../src/contexts/library/application/outbox.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import { agentDeed, agentName, uncheckedText } from '../src/contexts/library/ui/messages.ts';
@@ -293,4 +294,17 @@ it('書き出しに、印も説明書の状態も入る', async () => {
   const { json } = await exportedBy(library.exportAll());
   const { products } = JSON.parse(json) as { products: object[] };
   expect(products).toMatchObject([{ agent: KETTLE.agent, manual: KETTLE.manual }]);
+});
+
+it('エージェントが消したものを戻すと、消したときの印だけが外れ、確かめていない項目と登録の印は残る', () => {
+  const product: Product = {
+    ...{ format: 1, name: '架空のケトル', warranties: [], documents: [], editedAt: 1 },
+  };
+  const restored = (before: Product, name: string) =>
+    withDeletion(deletedByAgent(before, name, AT), null);
+  // 消す前と同じ大きさになるので、上限に近い記録も戻せる
+  expect(restored(product, '架空の助手')).toEqual(product);
+  const added = addedByAgent(product, '架空の助手', 1);
+  expect(restored(added, '架空の助手').agent).toMatchObject({ action: 'added' });
+  expect(uncheckedItems(restored(added, '別の助手'))).toEqual(['name']);
 });

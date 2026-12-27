@@ -142,6 +142,22 @@ describe('直す', () => {
     ]);
   });
 
+  it('直す前と同じ中身のものを足しても、並びの順によらず落とさない', async () => {
+    const { account, editor, register } = await setUp();
+    const id = await register();
+    const input = {
+      ...{ id, version: 1 },
+      warranties: [
+        { type: 'maker', startsOn: '2026-04-01', months: 12 },
+        { id: W1, months: 24 },
+      ],
+    };
+    expect((await update(editor, input)).updated).toBe(true);
+    const { warranties } = await openRecord(account, id);
+    expect(warranties.map(({ months }) => months)).toEqual([24, undefined, 12]);
+    expect((await update(editor, input)).message).toContain('変わりなし');
+  });
+
   it('「削除」もあれば、項目を空にし、保証とリンクを外せる。空にした項目にも印が付く', async () => {
     const { account, remover, register } = await setUp();
     const id = await register();
@@ -410,7 +426,11 @@ describe('許可', () => {
       ]);
     }
     for (const change of [
-      ...fields.flatMap((name) => ['', ' ', '\n', '\u200B', '\u202E'].map((v) => ({ [name]: v }))),
+      ...fields.flatMap((name) =>
+        ['', ' ', '\n', '\u200B', '\u202E', '\u2800', '\uFFF9', '\uE000'].map((v) => ({
+          [name]: v,
+        })),
+      ),
       { name: '\u2060' },
       { links: [{ id: L1, name: ' ' }] },
       { links: [{ id: L1, url: '' }] },

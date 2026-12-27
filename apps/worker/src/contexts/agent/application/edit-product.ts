@@ -253,15 +253,17 @@ function changeItems<
 ): readonly Item[] | undefined {
   const kept = items.filter(({ id }) => !removed.includes(id));
   for (const change of changes) {
-    if (change.id === undefined) {
-      const isSame = (found: Item) => isSubset(itemOf(found.id, change), found);
-      if (!kept.some(isSame)) kept.push(compact(itemOf(crypto.randomUUID(), change)) as Item);
-      continue;
-    }
+    if (change.id === undefined) continue;
     const index = kept.findIndex(({ id }) => id === change.id);
     const found = kept[index];
     if (!found) return undefined;
     kept[index] = compact(itemOf(found.id, change, found)) as Item;
+  }
+  // 足すものは、直した後の中身と比べる。直す前と同じ中身のものを足しても、落とさないように
+  for (const change of changes) {
+    if (change.id !== undefined) continue;
+    const isSame = (found: Item) => isSubset(itemOf(found.id, change), found);
+    if (!kept.some(isSame)) kept.push(compact(itemOf(crypto.randomUUID(), change)) as Item);
   }
   return kept;
 }
