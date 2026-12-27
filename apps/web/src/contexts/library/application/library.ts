@@ -66,7 +66,7 @@ import {
   createShelf,
   editable,
   EMPTY,
-  isClosedCopy,
+  hasUnread,
   openHeld,
   latestOf,
   type Shelf,
@@ -266,7 +266,6 @@ export function createLibrary(ports: LibraryPorts) {
 
   function show(mine: Opened, change: Partial<LibraryState> = {}): void {
     const { shelves } = mine;
-    const left = mine.carried.filter(({ vaultId }) => isUnopened(mine, vaultId));
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
       [...shelf.products().values()].flatMap(
@@ -279,12 +278,9 @@ export function createLibrary(ports: LibraryPorts) {
       entries,
       complete: shelves.length > 0 && shelves.every(isComplete),
       unread: products.filter(
-        (shown) =>
-          shown.unread !== null ||
-          isClosedCopy(shown) ||
-          (shown.pending !== null && !latestOf(shown)),
+        (shown) => hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
       ).length,
-      unsent: products.filter(isPending).length + left.length,
+      unsent: products.filter(isPending).length + unopenedOf(mine).length,
       kept: shelves.length > 0 && shelves.every((shelf) => shelf.kept()),
     });
   }
@@ -434,7 +430,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (mine !== opened) return;
     mine.shelves = shelves;
     // 開けなかった保管庫の送信待ちは、次に開き直すまで持っておく
-    mine.carried = mine.carried.filter(({ vaultId }) => isUnopened(mine, vaultId));
+    mine.carried = unopenedOf(mine);
     show(mine, { status: 'open', order });
     void refreshDevice(mine);
     if (account.remembered) {
@@ -442,9 +438,19 @@ export function createLibrary(ports: LibraryPorts) {
     }
   }
 
-  const isUnopened = ({ account, shelves }: Opened, vaultId: string): boolean =>
-    account.vaults.some(({ id }) => id === vaultId) &&
-    !shelves.some(({ vault }) => vault.id === vaultId);
+  /** 開けなかった保管庫の、メモリにだけある送信待ち */
+  const unopenedOf = ({ account, shelves, carried }: Opened): readonly Carried[] =>
+    carried.filter(
+      ({ vaultId }) =>
+        account.vaults.some(({ id }) => id === vaultId) &&
+        !shelves.some(({ vault }) => vault.id === vaultId),
+    );
+
+  /** メモリにある送信待ち。開けなかった保管庫の分も入る */
+  const waitingIn = (mine: Opened): readonly Shown[] => [
+    ...mine.shelves.flatMap((shelf) => [...shelf.products().values()]),
+    ...unopenedOf(mine).map(({ shown }) => shown),
+  ];
 
   /** 引き継いだ送信待ちを置く。端末に書けなければ、メモリに置く */
   async function placeCarried({ carried }: Opened, shelf: Shelf): Promise<void> {
@@ -1065,7 +1071,7 @@ export function createLibrary(ports: LibraryPorts) {
         const shown = found ?? { ...BLANK, id, contents: EMPTY };
         const latest = latestOf(shown);
         let next = product;
-        if (shown.unread || (shown.pending && !latest) || latest?.status === 'newer') {
+        if (hasUnread(shown) || (shown.pending && !latest) || latest?.status === 'newer') {
           return fail('locked');
         }
         const theirs = editable(latest);
@@ -1280,7 +1286,7 @@ export function createLibrary(ports: LibraryPorts) {
     ): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
-        if (!latest || shown.unread) return 'locked';
+        if (!latest || hasUnread(shown)) return 'locked';
         // 見ている間に、ほかで消していた
         if (latest.deletedAt !== undefined) return 'changed';
         const product = tidied(shown, withDisposal(latest, disposedOn, now()), checkedAt());
@@ -1292,7 +1298,7 @@ export function createLibrary(ports: LibraryPorts) {
     confirm: ({ id, product: seen }: ProductEntry): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault, checkedAt }) => {
         const latest = editable(latestOf(shown));
-        if (!latest || shown.unread) return 'locked';
+        if (!latest || hasUnread(shown)) return 'locked';
         if (!sameContent(latest, seen as Product)) return 'changed';
         const checked = { ...markChecked(latest), editedAt: now() };
         const product = tidied(shown, checked, checkedAt());
@@ -1303,9 +1309,9 @@ export function createLibrary(ports: LibraryPorts) {
     /** 「消したもの」に移す。まだ送っていない編集は、混ぜずに捨てる */
     remove: ({ id }: ProductEntry): Promise<WriteProblem | null> =>
       change(id, async (shown, { position }, { vault }) => {
-        const { pending, contents, copy, unread } = shown;
+        const { pending, contents, copy } = shown;
         const latest = editable(latestOf(shown));
-        if (!latest || unread) return 'locked';
+        if (!latest || hasUnread(shown)) return 'locked';
         if (latest.deletedAt !== undefined) return {};
         const current = editable(contents.copy);
         if (!pending) return { put: [await rewrite(vault, shown, withDeletion(latest, now()))] };
@@ -1326,7 +1332,7 @@ export function createLibrary(ports: LibraryPorts) {
     restore: ({ id }: ProductEntry): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault }) => {
         const latest = editable(latestOf(shown));
-        if (!latest || shown.unread) return 'locked';
+        if (!latest || hasUnread(shown)) return 'locked';
         return { put: [await enqueue(vault, shown, withDeletion(latest, null))] };
       }),
 
@@ -1412,9 +1418,7 @@ export function createLibrary(ports: LibraryPorts) {
     openedRevisions: (): readonly string[] =>
       opened
         ? [
-            ...opened.shelves.flatMap((shelf) =>
-              [...shelf.products().values()].flatMap(({ pending }) => pending?.revision ?? []),
-            ),
+            ...waitingIn(opened).flatMap(({ pending }) => pending?.revision ?? []),
             ...[...opened.adopted.values()].map(({ revision }) => revision),
           ]
         : [],
@@ -1450,23 +1454,21 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** 開いているアカウントの、まだ送っていない分を書き出す */
     exportOpened: (): Exporting => {
-      const { shelves = [], adopted = new Map<string, { revision: string }>() } = opened ?? {};
-      const items = shelves.flatMap((shelf) =>
-        [...shelf.products().values()].flatMap((shown): ExportItem[] => {
-          const { id, pending } = shown;
-          if (!pending) return [];
-          const waiting = new Set(pending.files.map((file) => file.id));
-          return [
-            {
-              id,
-              product: latestOf(shown)?.product ?? null,
-              // 前から端末にあった分も、同じ中身を引き継いでいる
-              revisions: [pending.revision, adopted.get(id)?.revision ?? []].flat(),
-              includes: (file: ProductFile) => waiting.has(file.id),
-            },
-          ];
-        }),
-      );
+      const mine = opened;
+      const items = (mine ? waitingIn(mine) : []).flatMap((shown): ExportItem[] => {
+        const { id, pending } = shown;
+        if (!pending) return [];
+        const waiting = new Set(pending.files.map((file) => file.id));
+        return [
+          {
+            id,
+            product: latestOf(shown)?.product ?? null,
+            // 前から端末にあった分も、同じ中身を引き継いでいる
+            revisions: [pending.revision, mine?.adopted.get(id)?.revision ?? []].flat(),
+            includes: (file: ProductFile) => waiting.has(file.id),
+          },
+        ];
+      });
       return exportProducts(items, now(), (id, file) => documents.openHeld(id, file));
     },
 

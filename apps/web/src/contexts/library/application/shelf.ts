@@ -294,6 +294,9 @@ export const isClosedCopy = (
   readonly copy: { readonly state: Extract<ProductState, { readonly keyVersion: number }> };
 } => shown.copy !== null && shown.copy.state.record !== null && shown.contents.copy === null;
 
+/** 使えていない版がある。いちばん新しい内容が分からないので、開けるまで変えさせない */
+export const hasUnread = (shown: Shown): boolean => shown.unread !== null || isClosedCopy(shown);
+
 /** 直せる形の中身。新しい画面が書いたものと、開けないものは null */
 export const editable = (opened: OpenedProduct | null): Product | null =>
   opened?.status === 'editable' ? opened.product : null;

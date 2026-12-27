@@ -16,7 +16,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { Copy, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
-import { editable, isClosedCopy, latestOf, opened, type Shown } from './shelf.ts';
+import { editable, hasUnread, latestOf, opened, type Shown } from './shelf.ts';
 
 /** 人が選んだもの。`conflicts` の key ごとに、残す側 */
 export type Choices = Readonly<Partial<Record<string, Side>>>;
@@ -42,12 +42,12 @@ export type Decision =
  * @param complete 最後まで受け取っている。まだなら、控えがなくても、サーバーにないとは言えない
  */
 export function decide(shown: Shown, complete: boolean, choices: Choices = {}): Decision {
-  const { copy, unread, pending, contents } = shown;
+  const { copy, pending, contents } = shown;
   if (!pending || !contents.mine) return { step: 'wait' };
   // 前に送ったものが書けたかどうかを、先に確かめる。知らない形の記録は、使っているファイルが
   // 分からず、送るとファイルが外れるので、送らない
   if (pending.started) return { step: editable(contents.mine) ? 'send' : 'update-required' };
-  if (unread || isClosedCopy(shown)) return { step: 'wait' };
+  if (hasUnread(shown)) return { step: 'wait' };
   const { base, review } = pending;
   if (!copy) {
     if (!base && !review) return { step: 'send' };

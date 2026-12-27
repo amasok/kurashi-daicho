@@ -173,6 +173,9 @@ describe('2 つの保管庫', () => {
     library.open({ ...forgetful, vaults: [broken, household] });
     await library.sync();
     expect(library.state().unsent).toBe(1);
+    const { json, revisions } = await exportedBy(library.exportOpened());
+    expect(json).toContain('自分の製品');
+    expect(revisions).toEqual(library.openedRevisions());
 
     [mine.offline, shared.offline] = [false, false];
     library.open(forgetful);
@@ -477,6 +480,26 @@ describe('保管庫の鍵の版が進んだとき', () => {
     const before = structuredClone(device.store.held());
     expect((await device.open(hanako)).state()).toMatchObject({ entries: [], unread: 1 });
     expect(device.store.held()).toEqual(before);
+  });
+
+  it('新しい鍵の版を受け取ったタブがあっても、前の鍵だけのタブは、読めない版の上に書かない', async () => {
+    const old = await opened();
+    const { id } = only(old);
+    server.offline = true;
+    await edit(old, id, { model: '自分の型番' });
+    await device.idle();
+    [server.offline, server.keyVersion] = [false, 2];
+    const theirs = { ...only(old).product, model: '相手の型番', maker: '架空電機' };
+    await server.write(latest, id, 2, JSON.stringify(theirs));
+    const renewedTab = await device.open(renewed);
+    expect(only(renewedTab).waiting).toMatchObject({ step: 'choose' });
+    await device.idle();
+
+    expect(only(old)).toMatchObject({ locked: 'unread', product: { model: '自分の型番' } });
+    expect(await old.remove(only(old))).toBe('locked');
+    await flush(renewedTab);
+    expect(server.products.get(id)?.version).toBe(2);
+    expect(only(renewedTab).waiting).toMatchObject({ step: 'choose', theirs });
   });
 
   it('前の版の鍵で開き直しても、新しい鍵の送信待ちを、前の鍵で作り直さない', async () => {
