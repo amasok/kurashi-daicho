@@ -48,6 +48,8 @@ async function readKeyPair(publicKey: string, privateKey: string): Promise<Crypt
   try {
     const point = decode(publicKey);
     if (point.length !== 65 || point[0] !== UNCOMPRESSED) throw new Error();
+    // 読むときは `=` や空白を見逃すが、公開鍵はそのまま見出しに入る
+    if (encode(point) !== publicKey) throw new Error();
     const jwk = {
       ...{ kty: 'EC', crv: 'P-256', d: privateKey },
       ...{ x: encode(point.subarray(1, 33)), y: encode(point.subarray(33)) },

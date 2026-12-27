@@ -88,6 +88,10 @@ describe('VAPID の署名', () => {
       { publicKey: others.publicKey },
       { publicKey: keys.publicKey.slice(0, 43) },
       { publicKey: keys.privateKey },
+      // 読めても、見出しにそのまま入れられない
+      { publicKey: `${keys.publicKey}=` },
+      { publicKey: ` ${keys.publicKey}` },
+      { publicKey: `${keys.publicKey.slice(0, 40)}\n${keys.publicKey.slice(40)}` },
     ]) {
       await expect(failure(broken)).resolves.toBe('Error: vapid keys are broken');
     }
