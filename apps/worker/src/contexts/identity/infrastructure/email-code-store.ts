@@ -1,7 +1,7 @@
 import { countingPeriods, EMAIL_CODE, EMAIL_SENDS_PER_ADDRESS } from '@torisetsu/domain/identity';
-import { and, eq, gt, lt, not, or, sql } from 'drizzle-orm';
+import { and, eq, gt, lt, not, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import type { EmailCodeStore, EmailLimits } from '../application/ports.ts';
+import type { CodeAttempt, EmailCodeStore, EmailLimits } from '../application/ports.ts';
 import { countSend } from './email-sends.ts';
 import { emailCodes, emailSends } from './schema.ts';
 
@@ -41,43 +41,74 @@ export function emailCodeStore(d1: D1Database, limits: EmailLimits): EmailCodeSt
       ]);
     },
 
-    async consumeCode({ requestId, cookieHash, codeHmac, now }) {
-      const { day } = countingPeriods(now);
-      const matches = sql<number>`(${emailCodes.sent} = 1 AND ${emailCodes.codeHmac} = ${codeHmac})`;
-      const usable = and(
-        eq(emailCodes.cookieHash, cookieHash),
-        eq(emailCodes.requestId, requestId),
-        eq(emailCodes.used, false),
-        lt(emailCodes.failures, EMAIL_CODE.maxFailures),
-        gt(emailCodes.expiresAt, now),
-      );
-      const addressHasFailuresLeft = sql`NOT EXISTS (SELECT 1 FROM ${emailSends} WHERE ${and(
-        eq(emailSends.scope, emailCodes.emailHmac),
-        eq(emailSends.period, day.name),
-        sql`${emailSends.failures} >= ${EMAIL_CODE.maxFailuresPerDay}`,
-      )})`;
+    async consumeCode(attempt) {
       const [, [checked]] = await db.batch([
-        // 間違いを、アドレスの 1 日の数に足す。下の文で数が増える前に行う
-        db
-          .insert(emailSends)
-          .select(
-            sql`SELECT ${emailCodes.emailHmac}, ${day.name}, 0, 1, ${day.endsAt} FROM ${emailCodes} WHERE ${and(usable, not(matches))}`,
-          )
-          .onConflictDoUpdate({
-            target: [emailSends.scope, emailSends.period],
-            set: { failures: sql`${emailSends.failures} + 1` },
-          }),
+        countFailure(attempt),
         // 回数を確かめるのと、数えるか使い捨てにするのを、1 つの文で行う
         db
           .update(emailCodes)
           .set({
-            failures: sql`${emailCodes.failures} + (NOT ${matches})`,
-            used: sql`${matches}`,
+            failures: sql`${emailCodes.failures} + (NOT ${matches(attempt)})`,
+            used: sql`${matches(attempt)}`,
           })
-          .where(and(usable, or(not(matches), addressHasFailuresLeft)))
+          .where(and(usable(attempt), or(not(matches(attempt)), failuresLeft(attempt.now))))
           .returning({ emailHmac: emailCodes.emailHmac, used: emailCodes.used }),
       ]);
       return checked?.used ? checked.emailHmac : undefined;
     },
+
+    async checkCode(attempt) {
+      const [, , [found]] = await db.batch([
+        countFailure(attempt),
+        db
+          .update(emailCodes)
+          .set({ failures: sql`${emailCodes.failures} + 1` })
+          .where(and(usable(attempt), not(matches(attempt)))),
+        db
+          .select({ emailHmac: emailCodes.emailHmac })
+          .from(emailCodes)
+          .where(codeAccepted(attempt)),
+      ]);
+      return found?.emailHmac;
+    },
   };
+
+  /** 間違いを、アドレスの 1 日の数に足す。コードの数が増える前に行う */
+  function countFailure(attempt: CodeAttempt) {
+    const { day } = countingPeriods(attempt.now);
+    return db
+      .insert(emailSends)
+      .select(
+        sql`SELECT ${emailCodes.emailHmac}, ${day.name}, 0, 1, ${day.endsAt} FROM ${emailCodes} WHERE ${and(usable(attempt), not(matches(attempt)))}`,
+      )
+      .onConflictDoUpdate({
+        target: [emailSends.scope, emailSends.period],
+        set: { failures: sql`${emailSends.failures} + 1` },
+      });
+  }
+}
+
+const matches = ({ codeHmac }: CodeAttempt) =>
+  sql<number>`(${emailCodes.sent} = 1 AND ${emailCodes.codeHmac} = ${codeHmac})`;
+
+const usable = ({ requestId, cookieHash, now }: CodeAttempt) =>
+  and(
+    eq(emailCodes.cookieHash, cookieHash),
+    eq(emailCodes.requestId, requestId),
+    eq(emailCodes.used, false),
+    lt(emailCodes.failures, EMAIL_CODE.maxFailures),
+    gt(emailCodes.expiresAt, now),
+  );
+
+/** そのアドレスの、1 日に間違えられる回数が残っている */
+const failuresLeft = (now: number) =>
+  sql`NOT EXISTS (SELECT 1 FROM ${emailSends} WHERE ${and(
+    eq(emailSends.scope, emailCodes.emailHmac),
+    eq(emailSends.period, countingPeriods(now).day.name),
+    sql`${emailSends.failures} >= ${EMAIL_CODE.maxFailuresPerDay}`,
+  )})`;
+
+/** コードが合っていて、まだ使える。数えも使い捨てにもしないので、書く文の条件に入れる */
+export function codeAccepted(attempt: CodeAttempt): SQL {
+  return and(usable(attempt), matches(attempt), failuresLeft(attempt.now)) as SQL;
 }

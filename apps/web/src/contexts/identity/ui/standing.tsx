@@ -4,6 +4,7 @@ import { dateOf } from './messages.ts';
 
 /** どの画面でも上に出す、切り離しと作り直しの知らせ。なければ null */
 export function standingMessage({ detached, reset }: AccountStanding): ReactNode {
+  // 退会したアカウントは、開けないので出ない
   if (detached) {
     return (
       <>

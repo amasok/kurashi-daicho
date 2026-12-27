@@ -109,9 +109,12 @@ export const resetResponseSchema = z.discriminatedUnion('phase', [
 ]);
 export type ResetResponse = z.infer<typeof resetResponseSchema>;
 
-/** 切り離したアカウントは、`deletedAt` に消える。`restore` は、見ることだけができる */
+/**
+ * 切り離したアカウントは、`deletedAt` に消える。`restore` は、見ることだけができる。
+ * `withdrawal` は、`cancelWithdrawal` を付けて鍵を開くまで、見ることもできない
+ */
 const detachmentSchema = z.strictObject({
-  reason: z.enum(['reset', 'restore']),
+  reason: z.enum(['reset', 'restore', 'withdrawal']),
   deletedAt: timestampSchema,
 });
 
@@ -176,7 +179,10 @@ export const unlockWithAuthKeyRequestSchema = z.strictObject({
   authKey: authKeySchema,
   /** 覚えない端末では null */
   device: newDeviceSchema.nullable(),
+  /** 退会したアカウントを、取り消して開く。付けなければ、退会したものは開けない */
+  cancelWithdrawal: z.literal(true).optional(),
 });
+export type UnlockWithAuthKeyRequest = z.infer<typeof unlockWithAuthKeyRequestSchema>;
 
 export const deviceStatusRequestSchema = z.strictObject({
   accountId: idSchema,
@@ -198,6 +204,22 @@ export type DeviceStatusResponse = z.infer<typeof deviceStatusResponseSchema>;
 /** 設定画面に出す、自分のアカウント */
 export const accountResponseSchema = z.strictObject({ email: emailSchema });
 export type AccountResponse = z.infer<typeof accountResponseSchema>;
+
+/** メールアドレスを変えるためのコードを申し込む。応答は `requestEmailCodeResponseSchema` で、送ったかどうかは分からない */
+export const requestEmailChangeCodeRequestSchema = requestEmailCodeRequestSchema;
+
+/** 鍵を開いてもらう前に、コードだけを確かめる。使い捨てにはしない */
+export const verifyEmailChangeCodeRequestSchema = verifyEmailCodeRequestSchema;
+
+/** 確かめたコードをもう一度付けて、切り替える。`email` は、コードを申し込んだアドレス */
+export const changeEmailRequestSchema = verifyEmailChangeCodeRequestSchema.extend({
+  authKey: authKeySchema,
+  email: emailSchema,
+});
+export type ChangeEmailRequest = z.infer<typeof changeEmailRequestSchema>;
+
+export const withdrawRequestSchema = z.strictObject({ authKey: authKeySchema });
+export type WithdrawRequest = z.infer<typeof withdrawRequestSchema>;
 
 export const removeDeviceRequestSchema = z.strictObject({
   authKey: authKeySchema,

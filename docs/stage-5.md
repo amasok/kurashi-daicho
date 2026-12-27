@@ -420,7 +420,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 
 ### D1 の書き込み
 
-いまの上限をすべて使い切ると、2 つの環境で 1 日 95,402 行。テストの上限は 96,000 行、枠は 100,000 行で、家族の分は 598 行しか残っていない。
+いまの上限をすべて使い切ると、2 つの環境で 1 日 95,972 行。テストの上限は 96,000 行、枠は 100,000 行で、家族の分は 28 行しか残っていない。
 
 **R2 の読み取りの上限を、本番で 1 日 20,000 回から 18,000 回に下げる。** 1 回に 1 行書くので、2,000 行が空く。写真と PDF を 1 日に 18,000 断片 (1 枚 1 断片なら 18,000 枚) 開けるので、困らない見込み。
 
@@ -431,7 +431,7 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 | トークンに、家族の鍵の包みを足す | 2 | 4 回 | 2 回 | 12 |
 | 移す・前の鍵の記録を書き直す | — | 今の、製品を書く 2,000 回の中 | 200 回の中 | 0 |
 
-95,402 − 2,000 + 1,862 = **95,264 行**。テストの上限まで 736 行残る。
+95,972 − 2,000 + 1,862 = **95,834 行**。テストの上限まで 166 行残る。
 
 家族の操作の重さ:
 
@@ -512,8 +512,8 @@ AK を知られたおそれがあるときは、書き出してから新しい�
 |---|---|---|---|
 | 5-1 下ごしらえ | 保管庫が 2 つでも止まらない (`fillAll`・`receive`・`sendAll`)。トークンを作る API に、種類が `personal` の条件。`listKeyWraps` を `personal` に絞る。鍵の版をいくつも持てる保管庫。AK を替える操作についてのコードの注釈を直す。`vault_key_changed` で暗号化し直して送る。見た目は変わらない | `apps/web/src/contexts/library/application/{library,receiver,sender,records,shelf}.ts`、`library/infrastructure/library-api.ts`、`contexts/vault/application/vault-keys.ts`、`identity/application/recovery.ts` (注釈)、`apps/worker/src/contexts/{vault/infrastructure/vault-store,agent/infrastructure/token-store}.ts` | 「試すこと」の「2 つの保管庫」。家族の保管庫を指すトークンを断る。鍵の版が進んでも、送信待ちが脇に置かれない |
 | 5-2 鍵の形式 | 鍵の組、2 人だけの鍵、招待の秘密、控え、`previous-key`。引き継ぎの伝言、名前の決まり、できることの表 | `packages/crypto/src/{derive,wrap,secrets}.ts` と新しい `exchange.ts`・`invite.ts`、`packages/domain/src/household/`、`e2e/` (3 つのブラウザ) | 「試すこと」の「鍵」 |
-| 5-3 作る・招く・参加 | 表、作る・招く・申し込む・認める・包み直す、上限、設定の「家族」、家族の鍵を開く、「知らせ」(参加)。R2 の読み取りの上限を下げる。鍵だけが替わったときも、続けて送る (`follow-identity`)。説明書と写真を取りに行く間隔 (`fetchAll`) を、保管庫ごとに分ける | `migrations/0009_*.sql`、`apps/worker/src/contexts/household/`、`apps/worker/src/app/{dependencies,settings,create-app}.ts`、`packages/contract/src/household/`、`apps/web/src/contexts/household/`、`identity/infrastructure/device-store.ts`、`app/{main,compose,follow-identity,settings}`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 「参加」。行の数。1 つ前の画面が、家族に入ったアカウントでも動く |
-| 5-4 外す・抜ける・なくす | 鍵の入れ替え、数え直し、アカウントの片付け、前の鍵の記録の書き直し、外された端末の扱い、確かめ直し、D1 を戻したときの手順 | `household/`、`library/infrastructure/cleanup.ts`、`apps/worker/src/app/cleanup.ts`、`vault-store.ts`、`apps/web` の `household`・`library`、`device-store.ts`、`docs/release.md` | 「入れ替え」「D1 を戻す」「数え直し」「片付け」 |
+| 5-3 作る・招く・参加 | 表、作る・招く・申し込む・認める・包み直す、上限、設定の「家族」、家族の鍵を開く、「知らせ」(参加)。R2 の読み取りの上限を下げる。鍵だけが替わったときも、続けて送る (`follow-identity`)。説明書と写真を取りに行く間隔 (`fetchAll`) を、保管庫ごとに分ける | `migrations/0010_*.sql`、`apps/worker/src/contexts/household/`、`apps/worker/src/app/{dependencies,settings,create-app}.ts`、`packages/contract/src/household/`、`apps/web/src/contexts/household/`、`identity/infrastructure/device-store.ts`、`app/{main,compose,follow-identity,settings}`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 「参加」。行の数。1 つ前の画面が、家族に入ったアカウントでも動く |
+| 5-4 外す・抜ける・なくす | 鍵の入れ替え、退会との関係 (家族に入れたものは家族に残す。管理者は、先に引き継ぐか家族をなくす)、数え直し、アカウントの片付け、前の鍵の記録の書き直し、外された端末の扱い、確かめ直し、D1 を戻したときの手順 | `household/`、`library/infrastructure/cleanup.ts`、`apps/worker/src/app/cleanup.ts`、`vault-store.ts`、`apps/web` の `household`・`library`、`device-store.ts`、`docs/release.md` | 「入れ替え」「D1 を戻す」「数え直し」「片付け」 |
 | 5-5 家族の製品 | 一覧の切り替え、だれが見られるか、入れた人、完全に消せる人、リンクの文、書き出し、使っている量 | `library/ui/{list,deadlines,deleted,product,product-form,photo-form,link,export}.tsx`、`library/application/{lists,export,state}.ts`、`product-store.ts`・`file-store.ts` の完全に消す条件、`packages/contract/src/library/` | 2 人で足す・直す・消すが伝わり、オフラインの編集が重なってもまとまる。2 つの保管庫に 2,000 個ずつで、一覧が 1 秒以内 |
 | 5-6 移す | 移す API、移した先の印、まとめて移す、送信待ちの付け替え、移した知らせ | `library/infrastructure/` の新しい `product-mover.ts`、`library/http/routes.ts`、`library/application/{library,receiver,outbox}.ts`、`library-store.ts`、`household/` (知らせ) | 「移す」。D1 の 1 つの文に渡す値が 100 個に収まる |
 | 5-7 エージェント | 設定と許可、参加での許可、トークンの「家族のものも」、`scope`、操作の知らせ | `apps/worker/src/contexts/agent/`、`household/`、`packages/contract/src/{agent,mcp,household}/`、`packages/domain/src/library/agent-mark.ts`、`apps/web` の `agent`・`household`、`warm-up.ts` | 「権限」の残りと「エージェント」。CPU を開発環境で測る |

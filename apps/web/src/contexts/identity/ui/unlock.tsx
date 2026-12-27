@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { OpenableAccount } from '../application/ports.ts';
+import type { Detached, OpenableAccount } from '../application/ports.ts';
 import type { ScreenProps } from './entry.tsx';
 import { dateOf, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, MainButton, ProblemText, RememberChoice } from './parts.tsx';
@@ -37,16 +37,18 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
       <div role="status">
         {state.notice && <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>}
       </div>
-      {view.deviceRemoved && (
+      {view.deviceRemoved && view.detached?.reason !== 'withdrawal' && (
         <p className="note">
           この端末は、ほかの端末から外されました。続けて使うには、もう一度鍵を開いてください。
         </p>
       )}
       {view.detached && (
         <p className="note">
-          {view.detached.reason === 'reset'
-            ? `作り直す前のアカウントです。${dateOf(view.detached.deletedAt)}に消えます。メールのコードでログインして鍵を開くと、元に戻せます。`
-            : `作り直したほうのアカウントです。見ることだけができ、${dateOf(view.detached.deletedAt)}に消えます。`}
+          {view.detached.reason === 'withdrawal'
+            ? `退会したアカウントです。${dateOf(view.detached.deletedAt)}に、すべて消えます。鍵を開くと、退会を取り消します。`
+            : view.detached.reason === 'reset'
+              ? `作り直す前のアカウントです。${dateOf(view.detached.deletedAt)}に消えます。メールのコードでログインして鍵を開くと、元に戻せます。`
+              : `作り直したほうのアカウントです。見ることだけができ、${dateOf(view.detached.deletedAt)}に消えます。`}
         </p>
       )}
       <p className="text">
@@ -73,6 +75,11 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
       {!view.canReset && !view.detached && (
         <p className="aside">
           どちらもなくしたときは、下のボタンでログアウトし、メールのコードで入り直してください。
+        </p>
+      )}
+      {view.detached?.reason === 'withdrawal' && (
+        <p className="aside">
+          パスキーも復旧キーもなくしたときは、取り消せません。消えた後に、同じメールアドレスで新しく登録できます。
         </p>
       )}
       <div className="stack push-down">
@@ -117,11 +124,17 @@ export function UnlockScreen({ identity, view, state }: ScreenProps<'unlock'>) {
   );
 }
 
+const NAMES: Record<Detached['reason'], string> = {
+  reset: '作り直す前のアカウント',
+  restore: '作り直したほうのアカウント',
+  withdrawal: '退会したアカウント',
+};
+
 /** 作り直しを重ねていて同じ名前が並ぶときだけ、消える日で見分ける */
 function nameOf({ detached }: OpenableAccount, all: readonly OpenableAccount[]): string {
   if (!detached) return 'いまのアカウント';
   const { reason, deletedAt } = detached;
-  const name = reason === 'reset' ? '作り直す前のアカウント' : '作り直したほうのアカウント';
+  const name = NAMES[reason];
   const alone = all.filter((other) => other.detached?.reason === reason).length === 1;
   return alone ? name : `${name} (${dateOf(deletedAt)}まで) `;
 }

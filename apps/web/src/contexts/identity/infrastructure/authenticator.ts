@@ -89,6 +89,17 @@ export function browserAuthenticator(): Authenticator {
         () => undefined,
       );
     },
+
+    rename(rpId, accountId, name) {
+      if (!isOwnHost(rpId)) return;
+      sendSignal({
+        signalName: 'currentUserDetails',
+        rpID: rpId,
+        userID: toBase64Url(utf8(accountId)),
+        userName: name,
+        userDisplayName: name,
+      }).catch(() => undefined);
+    },
   };
 }
 

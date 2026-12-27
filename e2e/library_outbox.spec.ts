@@ -207,7 +207,7 @@ test('端末を外されたら、書き出すか捨てるかを選ぶまで残�
   await expect(page.getByText('端末を外しました')).toBeVisible();
 
   await other.context().setOffline(false);
-  await expect(other.getByText('ほかの端末から外されました')).toBeVisible();
+  await expect(other.getByText('ほかの端末から外されたか')).toBeVisible();
   await expect(heading(other, `${UNSENT}が1 件あります`)).toBeVisible();
   expect(await heldOnDevice(other)).toMatchObject({ products: 0, unsent: 1 });
   // 読み直しても、選ぶまで残る

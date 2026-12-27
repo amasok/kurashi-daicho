@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Identity } from '../application/identity.ts';
 import type { IdentityState } from '../application/state.ts';
-import { CodeScreen } from './code.tsx';
+import { CodeScreen, NewEmailCodeScreen } from './code.tsx';
 import { EntryScreen } from './entry.tsx';
 import { KeyUnlockScreen } from './key-unlock.tsx';
 import { LostKeyScreen } from './lost-key.tsx';
@@ -12,6 +12,7 @@ import {
   RecoveryKeyReplacedScreen,
   RecoveryKeyUnknownScreen,
 } from './new-recovery-key.tsx';
+import { NewEmailScreen } from './new-email.tsx';
 import { PasskeyLoginOnlyScreen, PasskeySetupScreen } from './passkey.tsx';
 import {
   RecoveryKeyCheckScreen,
@@ -67,6 +68,10 @@ export function IdentityScreens({
       return <LostKeyScreen identity={identity} view={view} state={state} />;
     case 'key-unlock':
       return <KeyUnlockScreen identity={identity} view={view} state={state} />;
+    case 'new-email':
+      return <NewEmailScreen identity={identity} view={view} state={state} />;
+    case 'new-email-code':
+      return <NewEmailCodeScreen identity={identity} view={view} state={state} />;
     case 'restore-by-email':
       return <RestoreByEmailScreen identity={identity} state={state} />;
     case 'new-recovery-key':

@@ -28,6 +28,12 @@ export interface KeyChangesHost {
   readonly act: (work: () => Promise<Outcome>) => Promise<void>;
   readonly perform: (work: (current: () => boolean) => Promise<Outcome>) => Promise<void>;
   readonly look: () => Promise<Outcome>;
+  /** 退会した。この端末の鍵と、消してよいと決めてもらった変更を消し、入口に出す画面を返す */
+  readonly afterWithdrawal: (
+    accountId: string,
+    unsent: readonly string[],
+    notice: 'withdrawn' | 'withdrawal-uncertain',
+  ) => Promise<Outcome>;
   /** @param accountKey 呼び出し側が消す */
   readonly connectAgent: IdentityPorts['connectAgent'];
   readonly lookQuietly: () => Promise<void>;
@@ -42,6 +48,7 @@ const DONE = {
   'remove-device': 'device-removed',
   'end-other-sessions': 'other-sessions-ended',
   'restore-account': 'account-restored',
+  'change-email': 'email-changed',
 } as const satisfies Partial<Record<KeyChange['kind'], KeyChangeNotice>>;
 
 /**
@@ -78,7 +85,8 @@ export function createKeyChanges(host: KeyChangesHost) {
     }
     const authKey = await deriveAuthKey(accountKey);
     try {
-      await send(change, authKey);
+      if (change.kind === 'withdraw') return await withdraw(accountId, change.unsent, authKey);
+      await send(change, accountId, authKey);
     } finally {
       authKey.fill(0);
     }
@@ -86,8 +94,28 @@ export function createKeyChanges(host: KeyChangesHost) {
     return { ...(await look()), notice: DONE[change.kind] };
   }
 
+  async function withdraw(
+    accountId: string,
+    unsent: readonly string[],
+    authKey: AuthKey,
+  ): Promise<Outcome> {
+    try {
+      await api.withdraw(authKey);
+    } catch (error) {
+      // はっきり断られた。退会は済んでいないので、何も消さずに確かめ直す
+      if (error instanceof ApiError && error.code === 'unauthenticated') return look();
+      // 応答だけが届かなかったのなら、いまのログインも切れている。ほかの端末から切られたのかも
+      // しれないので、済んだとは言わず、メールで確かめてもらう
+      const session = await api.session().catch(() => undefined);
+      if (session !== null) throw error;
+      return host.afterWithdrawal(accountId, unsent, 'withdrawal-uncertain');
+    }
+    return host.afterWithdrawal(accountId, unsent, 'withdrawn');
+  }
+
   async function send(
     change: Extract<KeyChange, { kind: keyof typeof DONE }>,
+    accountId: string,
     authKey: AuthKey,
   ): Promise<void> {
     switch (change.kind) {
@@ -115,6 +143,20 @@ export function createKeyChanges(host: KeyChangesHost) {
           () => api.restoreAccount(authKey),
           async () => (await api.standing()).detached === null,
         );
+      case 'change-email': {
+        const { email } = change;
+        await confirmed(
+          () => api.changeEmail(authKey, change),
+          async () => (await api.email()) === email,
+        );
+        // 名前は、変わらなくても困らない
+        await api.passkeys().then(
+          ({ rpId, passkeys }) => {
+            if (passkeys.length > 0) authenticator.rename(rpId, accountId, email);
+          },
+          () => undefined,
+        );
+      }
     }
   }
 
@@ -224,8 +266,15 @@ export function createKeyChanges(host: KeyChangesHost) {
           }
           return await settled(() => run(change, accountId, accountKey));
         } catch (error) {
-          if (error instanceof ApiError && error.code === 'proof-rejected') {
-            return { view, problem: 'key-not-changed' };
+          const code = error instanceof ApiError ? error.code : null;
+          if (code === 'proof-rejected') return { view, problem: 'key-not-changed' };
+          // 鍵を開いている間に、コードが切れたか、ほかの人がそのアドレスを使った。申し込みからやり直す
+          if (
+            change.kind === 'change-email' &&
+            (code === 'code-rejected' || code === 'already-registered')
+          ) {
+            const { from } = change;
+            return { view: { screen: 'new-email', from, previousDeletedAt: null }, problem: code };
           }
           throw error;
         } finally {

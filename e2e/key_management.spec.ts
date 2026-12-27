@@ -133,7 +133,7 @@ test('端末を外すと、その端末は次につながったときに鍵を�
   await expect(page.getByText('端末を外しました')).toBeVisible();
   await expect(page.getByRole('button', { name: /を外す$/ })).toBeHidden();
   await other.reload();
-  await expect(other.getByText('ほかの端末から外されました')).toBeVisible();
+  await expect(other.getByText('ほかの端末から外されたか')).toBeVisible();
   expect((await storedOnDevice(other)).slots).toEqual([]);
 });
 

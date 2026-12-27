@@ -402,7 +402,10 @@ describe('ブラウザの認証器', () => {
     async (rpId) => {
       const { options } = stubBrowser({ enabled: true });
       const signal = vi.fn(() => Promise.resolve());
-      vi.stubGlobal('PublicKeyCredential', { signalUnknownCredential: signal });
+      vi.stubGlobal('PublicKeyCredential', {
+        signalUnknownCredential: signal,
+        signalCurrentUserDetails: signal,
+      });
       const authenticator = browserAuthenticator();
       const own = { accountId: 'account', name: HANAKO, registeredIds: [] };
       await expect(authenticator.create({ ...request, ...own, rpId })).rejects.toMatchObject({
@@ -412,10 +415,24 @@ describe('ブラウザの認証器', () => {
         code: 'passkey-failed',
       });
       authenticator.forgetUnknown(rpId, 'Y3JlZGVudGlhbC1pZC0wMQ');
+      authenticator.rename(rpId, 'account', HANAKO);
       expect(options).toEqual([]);
       expect(signal).not.toHaveBeenCalled();
     },
   );
+
+  it('名前を変えたことは、登録したときと同じ ID で伝える', () => {
+    stubBrowser({ enabled: true });
+    const signal = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('PublicKeyCredential', { signalCurrentUserDetails: signal });
+    browserAuthenticator().rename(request.rpId, 'account', HANAKO);
+    expect(signal).toHaveBeenCalledWith({
+      rpId: request.rpId,
+      userId: 'YWNjb3VudA',
+      name: HANAKO,
+      displayName: HANAKO,
+    });
+  });
 
   it('PRF の結果は、サーバーに送る項目に入らない', async () => {
     const first = SECRET.slice().buffer;

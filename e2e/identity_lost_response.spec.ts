@@ -145,6 +145,6 @@ test('「外された」とはっきり返ったときだけ、端末の鍵を�
     route.fulfill({ json: { status: 'removed' } }),
   );
   await page.reload();
-  await expect(page.getByText('この端末は、ほかの端末から外されました')).toBeVisible();
+  await expect(page.getByText('この端末は、ほかの端末から外されたか')).toBeVisible();
   expect((await storedOnDevice(page)).slots).toEqual([]);
 });

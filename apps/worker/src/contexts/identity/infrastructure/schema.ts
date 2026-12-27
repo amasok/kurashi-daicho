@@ -13,7 +13,7 @@ export const accounts = sqliteTable('accounts', {
   createdAt: integer('created_at').notNull(),
   disabledAt: integer('disabled_at'),
   detachedAt: integer('detached_at'),
-  detachedBy: text('detached_by', { enum: ['reset', 'restore'] }),
+  detachedBy: text('detached_by', { enum: ['reset', 'restore', 'withdrawal'] }),
   counterpartId: text('counterpart_id'),
 });
 
@@ -106,4 +106,6 @@ export const notices = sqliteTable('notices', {
   kind: text({ enum: NOTICE_KINDS }).notNull(),
   createdAt: integer('created_at').notNull(),
   expiresAt: integer('expires_at').notNull(),
+  emailCiphertext: text('email_ciphertext'),
+  emailKeyVersion: integer('email_key_version'),
 });

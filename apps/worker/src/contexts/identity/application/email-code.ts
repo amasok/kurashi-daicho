@@ -1,6 +1,6 @@
 import { EMAIL_CODE, type EmailAddress } from '@torisetsu/domain/identity';
 import { hashToken, randomToken } from './encoding.ts';
-import type { IdentityDependencies } from './ports.ts';
+import type { CodePurpose, IdentityDependencies } from './ports.ts';
 import {
   type IssuedSession,
   issueKeyPendingSession,
@@ -31,36 +31,62 @@ export async function requestEmailCode(
   email: EmailAddress,
   previousCookie: string | undefined,
 ): Promise<RequestedEmailCode | undefined> {
+  const cookie = randomToken();
+  const issued = await issueCode(deps, email, {
+    purpose: 'login',
+    cookieHash: await hashToken(cookie),
+    previousCookieHash: await hashToken(previousCookie ?? randomToken()),
+    codeHmac: (requestId, code) => deps.protector.codeHmac(requestId, code),
+  });
+  return issued && { ...issued, cookie };
+}
+
+/** コードを作って申し込みを置く。送るかどうかで、手順も結果の形も変えない */
+export async function issueCode(
+  deps: Pick<
+    IdentityDependencies,
+    'allowlist' | 'anonymousWrites' | 'protector' | 'mailer' | 'emailCodes' | 'now'
+  >,
+  email: EmailAddress,
+  use: {
+    readonly purpose: CodePurpose;
+    readonly cookieHash: string;
+    /** 置き換える、前の申し込み */
+    readonly previousCookieHash: string;
+    readonly codeHmac: (requestId: string, code: string) => Promise<string>;
+  },
+): Promise<Omit<RequestedEmailCode, 'cookie'> | undefined> {
   const now = deps.now();
   if (!(await deps.anonymousWrites.reserve('email-code', now))) return undefined;
   const requestId = crypto.randomUUID();
-  const cookie = randomToken();
   const code = randomCode();
   const emailHmac = await deps.protector.lookupHmac(email);
-  const codeHmac = await deps.protector.codeHmac(requestId, code);
+  const codeHmac = await use.codeHmac(requestId, code);
 
   const sent = await deps.emailCodes.reserveSend(emailHmac, deps.allowlist.includes(email), now);
   await deps.emailCodes.replaceRequest(
     {
       requestId,
-      cookieHash: await hashToken(cookie),
+      cookieHash: use.cookieHash,
       emailHmac,
       codeHmac: sent ? codeHmac : randomToken(),
       sent,
       expiresAt: now + EMAIL_CODE.lifetime,
     },
-    await hashToken(previousCookie ?? randomToken()),
+    use.previousCookieHash,
   );
   return {
     requestId,
-    cookie,
     deliver: async () => {
-      if (sent) await deps.mailer.sendCode(email, code);
+      if (sent) await deps.mailer.sendCode(email, code, use.purpose);
     },
   };
 }
 
-/** コードを確かめ、アカウントがあれば鍵待ち、なければ登録用のセッションを始める。失敗の理由は返さない */
+/**
+ * コードを確かめ、アカウントがあれば鍵待ち、なければ登録用のセッションを始める。失敗の理由は返さない。
+ * 退会したものなど、切り離して残しておく間のアカウントがあれば、登録ではなく、その鍵待ちにする。
+ */
 export async function verifyEmailCode(
   deps: Pick<
     IdentityDependencies,
@@ -79,7 +105,7 @@ export async function verifyEmailCode(
   });
   if (emailHmac === undefined || !(await isAllowed(deps, emailHmac))) return undefined;
 
-  const account = await deps.accounts.findByEmail(emailHmac);
+  const account = await deps.accounts.findByEmail(emailHmac, now);
   if (account?.disabled) return undefined;
   const issued = account
     ? await issueKeyPendingSession(account.id, 'email-code', now)
@@ -91,7 +117,7 @@ export async function verifyEmailCode(
   return issued;
 }
 
-async function isAllowed(
+export async function isAllowed(
   { allowlist, protector }: Pick<IdentityDependencies, 'allowlist' | 'protector'>,
   emailHmac: string,
 ): Promise<boolean> {

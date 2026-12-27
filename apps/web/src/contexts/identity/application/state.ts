@@ -42,7 +42,10 @@ export type EntryNotice =
   | 'idle-locked'
   | 'session-expired'
   /** 登録か「開く」を送ったが、通ったかどうかが分からない */
-  | 'unfinished';
+  | 'unfinished'
+  | 'withdrawn'
+  /** 退会を送ったが、済んだかどうかが分からない */
+  | 'withdrawal-uncertain';
 
 /** 設定からの、鍵の変更 */
 export type KeyChange =
@@ -54,6 +57,16 @@ export type KeyChange =
   | { readonly kind: 'end-other-sessions' }
   /** 作り直しで切り離されたこのアカウントに、アドレスを付け戻す */
   | { readonly kind: 'restore-account' }
+  /** 確かめたコードで、`from` から `email` に変える */
+  | {
+      readonly kind: 'change-email';
+      readonly from: string;
+      readonly email: string;
+      readonly requestId: string;
+      readonly code: string;
+    }
+  /** 退会する。`unsent` は、消してよいと決めてもらった、まだ送っていない変更 */
+  | { readonly kind: 'withdraw'; readonly unsent: readonly string[] }
   /** AI のエージェントに渡す文字列を作る */
   | { readonly kind: 'connect-agent'; readonly agent: NewAgent };
 
@@ -63,6 +76,9 @@ export type KeyChangeNotice =
   | 'device-removed'
   | 'other-sessions-ended'
   | 'account-restored'
+  | 'email-changed'
+  /** 鍵を開いて、退会を取り消した */
+  | 'withdrawal-cancelled'
   /** 復旧キーの作り直しを、送る前にやめた */
   | 'recovery-key-abandoned'
   /** 新しい復旧キーを見せた後、アカウントの作り直しをやめた */
@@ -134,6 +150,22 @@ export type View =
       readonly change: KeyChange;
       readonly canUsePasskey: boolean;
     }
+  /** 新しいメールアドレスを入れる */
+  | {
+      readonly screen: 'new-email';
+      /** いまのアドレス */
+      readonly from: string;
+      /** 作り直す前のアカウントが、いまのアドレスに残っている */
+      readonly previousDeletedAt: number | null;
+    }
+  /** 新しいアドレスに届いたコードを入れる */
+  | {
+      readonly screen: 'new-email-code';
+      readonly from: string;
+      readonly email: string;
+      readonly resendAt: number;
+      readonly resent: number;
+    }
   /** パスキーで入っているので、付け戻す前に、メールのコードで入り直してもらう */
   | { readonly screen: 'restore-by-email' }
   /** 作り直した復旧キーを控えてもらう。まだ替わっていない */
@@ -175,12 +207,15 @@ export type Problem =
   | 'passkey-not-added'
   | 'key-not-changed'
   | 'invalid-email'
+  | 'same-email'
   | 'invalid-code'
   | 'ending-mismatch'
   | 'recovery-key-typo'
   | 'recovery-key-wrong'
   /** 端末の鍵を消せず、ログアウトできなかった */
-  | 'cannot-erase';
+  | 'cannot-erase'
+  /** 退会は済んだが、端末の鍵を消せなかった */
+  | 'keys-not-erased';
 
 export interface IdentityState {
   readonly view: View;
@@ -207,6 +242,8 @@ export const PRIVATE_SCREENS: readonly View['screen'][] = [
   'unlock',
   'lost-key',
   'key-unlock',
+  'new-email',
+  'new-email-code',
   'restore-by-email',
   'new-recovery-key',
   'new-recovery-key-check',

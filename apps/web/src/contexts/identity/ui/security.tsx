@@ -18,6 +18,7 @@ export function SecurityScreen({
   online,
   standing,
   afterKeyChange,
+  onWithdraw,
   onBack,
 }: {
   identity: Identity;
@@ -29,9 +30,11 @@ export function SecurityScreen({
   standing: AccountStanding | null;
   /** パスキーか端末を外した後に足すもの。app/ が渡す */
   afterKeyChange: ReactNode;
+  onWithdraw: () => void;
   onBack: () => void;
 }) {
   const summary = useRemote(identity.keys.summary, online);
+  const email = useRemote(identity.email, online);
   // 付け戻しで切り離されたアカウントは、見ることだけができる
   const disabled = state.busy || !online || standing?.detached?.reason === 'restore';
   const start = (change: KeyChange) => {
@@ -55,6 +58,33 @@ export function SecurityScreen({
               start({ kind: 'restore-account' });
             }}
           />
+        )}
+        {/* 切り離したアカウントは、30 日で消える。アドレスは、もう別のアカウントのもの */}
+        {!standing?.detached && (
+          <section className="section">
+            <h2>メールアドレス</h2>
+            <p className="text">
+              {!online ? (
+                'つながっているときに出ます。'
+              ) : email === 'loading' ? (
+                '確かめています。'
+              ) : email === 'failed' ? (
+                'いまは確かめられません。'
+              ) : (
+                <span className="email">{email}</span>
+              )}
+            </p>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={disabled}
+              onClick={() => {
+                if (!disabled) void identity.emailChange.start();
+              }}
+            >
+              メールアドレスを変える
+            </button>
+          </section>
         )}
         <section className="section">
           <h2>パスキー</h2>
@@ -125,6 +155,17 @@ export function SecurityScreen({
             ほかの端末をすべてログアウト
           </button>
         </section>
+        {!standing?.detached && (
+          <section className="section">
+            <h2>退会</h2>
+            <p className="text">
+              アカウントと、製品や書類をすべて消します。30 日の間は取り消せます。
+            </p>
+            <button type="button" className="button button-text" onClick={onWithdraw}>
+              退会について見る
+            </button>
+          </section>
+        )}
       </main>
     </>
   );

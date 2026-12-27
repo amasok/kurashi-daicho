@@ -115,7 +115,7 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
@@ -126,7 +126,9 @@ describe('デプロイの設定', () => {
         // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
         total('AGENT_CALL_DAILY_LIMIT') * 2 +
         // 説明書を取りに行く前に、日ごとの回数を増やす
-        total('MANUAL_FETCH_DAILY_LIMIT');
+        total('MANUAL_FETCH_DAILY_LIMIT') +
+        // メールアドレスの変更か、退会とその取り消し。1 回ごとに、届いたコードが 1 つ要る
+        total('EMAIL_DAILY_LIMIT') * 15;
       expect(rows).toBeLessThanOrEqual(96_000);
     });
 

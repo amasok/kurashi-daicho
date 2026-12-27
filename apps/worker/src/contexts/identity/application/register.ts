@@ -82,13 +82,14 @@ export async function prepare<VerifiedBy extends RegistrationSession | KeyPendin
  * 新しいセッションを始めて成功にする。
  */
 export async function resumeRegistration(
-  deps: Pick<IdentityDependencies, 'accounts' | 'devices' | 'sessions'>,
+  deps: Pick<IdentityDependencies, 'accounts' | 'devices' | 'sessions' | 'now'>,
   registration: PreparedRegistration,
 ): Promise<'resumed' | 'already-registered' | 'not-registered'> {
-  const account = await deps.accounts.findByEmail(registration.emailHmac);
+  const account = await deps.accounts.findByEmail(registration.emailHmac, deps.now());
   if (!account) return 'not-registered';
   const same =
     !account.disabled &&
+    !account.detached &&
     account.id === registration.accountId &&
     account.registrationId === registration.registrationId &&
     account.authKeyHash === registration.authKeyHash &&

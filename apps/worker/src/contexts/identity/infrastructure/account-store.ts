@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle } from 'drizzle-orm/d1';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -7,28 +7,43 @@ import type { AccountStore, Detachment, DeviceStore } from '../application/ports
 import type { PreparedRegistration } from '../application/register.ts';
 import type { PreparedReset } from '../application/reset.ts';
 import type { RegistrationSession } from '../application/session.ts';
-import { usable } from './account-conditions.ts';
+import { emailTaken, kept, reachable } from './account-conditions.ts';
+import { codeAccepted } from './email-code-store.ts';
 import { keyChange, recordNotice } from './key-change.ts';
-import { resetConfirmable, verifiedByEmail } from './reset-store.ts';
-import { accounts, devices, recoveryKeys, resets, sessions } from './schema.ts';
+import { noResetPending, resetConfirmable, verifiedByEmail } from './reset-store.ts';
+import {
+  accounts,
+  devices,
+  emailCodes,
+  notices,
+  recoveryKeys,
+  resets,
+  sessions,
+} from './schema.ts';
 
 /** `accounts` の行と同じアドレスのアカウントが、最後に切り離された日時 */
 const lastDetachedAt = sql<
   number | null
 >`(SELECT max(latest.detached_at) FROM accounts AS latest WHERE latest.email_hmac = ${accounts.emailHmac})`;
 
-export function accountStore(d1: D1Database): AccountStore {
+/** `sessionStore` と同じ、エージェントを止める文 */
+type EndAgents = (accountId: string, now: number, when: SQL) => BatchItem<'sqlite'>[];
+
+export function accountStore(d1: D1Database, endAgents: EndAgents): AccountStore {
   const db = drizzle(d1);
   return {
-    async findByEmail(emailHmac) {
+    async findByEmail(emailHmac, now) {
       const [account] = await db
         .select()
         .from(accounts)
-        .where(and(eq(accounts.emailHmac, emailHmac), isNull(accounts.detachedAt)));
+        .where(and(eq(accounts.emailHmac, emailHmac), kept(now)))
+        .orderBy(sql`${accounts.detachedAt} DESC NULLS FIRST`, accounts.id)
+        .limit(1);
       return (
         account && {
           id: account.id,
           disabled: account.disabledAt !== null,
+          detached: account.detachedAt !== null,
           registrationId: account.registrationId,
           authKeyHash: account.authKeyHash,
         }
@@ -78,7 +93,9 @@ export function accountStore(d1: D1Database): AccountStore {
             verifiedBy === 'email-code'
               ? sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`
               : eq(accounts.id, accountId),
-            usable(now),
+            reachable(now),
+            // 退会は、アドレスを持つアカウントがあると取り消せない。前のコードに戻していた間に登録されたとき
+            sql`(${accounts.detachedBy} IS NOT 'withdrawal' OR NOT EXISTS (SELECT 1 FROM accounts AS attached WHERE attached.email_hmac = ${accounts.emailHmac} AND attached.detached_at IS NULL))`,
           ),
         )
         // 切り離していないものを先に、あとは新しく切り離した順
@@ -100,14 +117,14 @@ export function accountStore(d1: D1Database): AccountStore {
       const sameEmail = sql`${accounts.emailHmac} = (SELECT email_hmac FROM accounts AS own WHERE own.id = ${accountId})`;
       const [noticed] = await db.batch([
         record,
-        // 作り直しを重ねていたら、間のアカウントからも奪い返せないようにする
+        // 作り直しを重ねていたら、間のアカウントからも奪い返せないようにする。退会したものも、取り消させない
         db
           .update(accounts)
           .set({ detachedBy: 'restore' })
           .where(
             and(
               sameEmail,
-              eq(accounts.detachedBy, 'reset'),
+              inArray(accounts.detachedBy, ['reset', 'withdrawal']),
               ne(accounts.id, accountId),
               sql`${accounts.createdAt} >= (SELECT detached_at FROM accounts AS own WHERE own.id = ${accountId})`,
               recorded,
@@ -128,10 +145,97 @@ export function accountStore(d1: D1Database): AccountStore {
 
     async findEmail(accountId) {
       const [account] = await db
-        .select({ ciphertext: accounts.emailCiphertext, keyVersion: accounts.emailKeyVersion })
+        .select({
+          ciphertext: accounts.emailCiphertext,
+          keyVersion: accounts.emailKeyVersion,
+          hmac: accounts.emailHmac,
+        })
         .from(accounts)
         .where(eq(accounts.id, accountId));
       return account;
+    },
+
+    async changeEmail({ from, to, code }, change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        and(
+          isNull(accounts.detachedAt),
+          eq(accounts.emailHmac, from),
+          noResetPending(accountId, change.now),
+          sql`EXISTS (SELECT 1 FROM ${emailCodes} WHERE ${and(codeAccepted(code), eq(emailCodes.emailHmac, to.hmac))})`,
+          sql`NOT ${emailTaken(to.hmac, change.now)}`,
+        ),
+      );
+      const previous = (column: 'email_ciphertext' | 'email_key_version') =>
+        sql`(SELECT ${sql.identifier(column)} FROM accounts AS own WHERE own.id = ${accountId})`;
+      const [noticed] = await db.batch([
+        record,
+        // 替える前に、まだ送れていない知らせの宛先を、前のアドレスに決める
+        db
+          .update(notices)
+          .set({
+            emailCiphertext: previous('email_ciphertext'),
+            emailKeyVersion: previous('email_key_version'),
+          })
+          .where(and(eq(notices.accountId, accountId), isNull(notices.emailCiphertext), recorded)),
+        db
+          .update(accounts)
+          .set({
+            emailHmac: to.hmac,
+            emailCiphertext: to.ciphertext,
+            emailKeyVersion: to.keyVersion,
+          })
+          .where(and(eq(accounts.id, accountId), recorded)),
+        db
+          .update(emailCodes)
+          .set({ used: true })
+          .where(and(eq(emailCodes.cookieHash, code.cookieHash), recorded)),
+        // 前のアドレスのコードで入った人に、作り直しを申し込ませない
+        db
+          .delete(sessions)
+          .where(
+            and(
+              eq(sessions.accountId, accountId),
+              eq(sessions.state, 'key-pending'),
+              isNull(sessions.passkeyId),
+              recorded,
+            ),
+          ),
+      ]);
+      return noticed.length === 1;
+    },
+
+    async isEmailTaken(emailHmac, now) {
+      const [found] = await db.all<{ taken: number }>(
+        sql`SELECT ${emailTaken(emailHmac, now)} AS taken`,
+      );
+      return found?.taken === 1;
+    },
+
+    async withdraw(change) {
+      const { accountId } = change.session;
+      const { record, recorded } = keyChange(
+        db,
+        change,
+        and(isNull(accounts.detachedAt), noResetPending(accountId, change.now)),
+      );
+      const [noticed] = await db.batch([
+        record,
+        db
+          .update(accounts)
+          .set({ detachedAt: change.now, detachedBy: 'withdrawal' })
+          .where(and(eq(accounts.id, accountId), recorded)),
+        // ほかの端末に「外された」と答え、置いた鍵を消させる
+        db
+          .update(devices)
+          .set({ removedAt: change.now })
+          .where(and(eq(devices.accountId, accountId), isNull(devices.removedAt), recorded)),
+        db.delete(sessions).where(and(eq(sessions.accountId, accountId), recorded)),
+        ...endAgents(accountId, change.now, recorded),
+      ]);
+      return noticed.length === 1;
     },
 
     async findRecoveryKeyWrap(accountId) {
@@ -238,7 +342,8 @@ type Statements = [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]];
 
 /**
  * 登録で identity の表に書く文。ほかのコンテキストの文と 1 つの batch で流す (docs/architecture.md)。
- * 登録用のセッションが切れていればアカウントの行ができず、続く文が外部キーで失敗して、全体が戻る。
+ * 登録用のセッションが切れているか、退会などで切り離したアカウントがアドレスに残っていれば、
+ * アカウントの行ができず、続く文が外部キーで失敗して、全体が戻る。
  */
 export function registrationStatements(
   d1: D1Database,
@@ -253,7 +358,7 @@ export function registrationStatements(
       eq(sessions.state, 'registration'),
       eq(sessions.emailHmac, emailHmac),
       gt(sessions.expiresAt, createdAt),
-    )})`,
+    )}) AND NOT ${emailTaken(emailHmac, createdAt)}`,
   );
 }
 

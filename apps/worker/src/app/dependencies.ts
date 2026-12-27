@@ -1,3 +1,4 @@
+import type { SQL } from 'drizzle-orm';
 import type { AgentDependencies, McpDependencies } from '../contexts/agent/application/ports.ts';
 import {
   agentOpen,
@@ -60,6 +61,8 @@ import {
 export function identityDependencies(env: Env, now: () => number): IdentityDependencies {
   const { DB, APP_ENV, RESEND_API_KEY, EMAIL_SENDER } = env;
   const limits = readEmailLimits(env);
+  const endAgents = (accountId: string, at: number, when: SQL) =>
+    stopAllAgents(DB, removeAgentWraps, accountId, at, when);
   return {
     allowlist: readAllowlist(env),
     protector: emailProtector(readEmailKeys(env)),
@@ -69,11 +72,9 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
         : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
     anonymousWrites: anonymousWrites(DB, readAnonymousWriteLimits(env)),
     emailCodes: emailCodeStore(DB, limits),
-    accounts: accountStore(DB),
+    accounts: accountStore(DB, endAgents),
     devices: deviceStore(DB),
-    sessions: sessionStore(DB, (accountId, at, when) =>
-      stopAllAgents(DB, removeAgentWraps, accountId, at, when),
-    ),
+    sessions: sessionStore(DB, endAgents),
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
     passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),

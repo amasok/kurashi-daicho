@@ -68,6 +68,15 @@ export function restoreAccount(
   );
 }
 
+/** 退会する。30 日の間は、メールのコードで入って鍵を開くと取り消せる */
+export function withdraw(
+  deps: Pick<IdentityDependencies, 'accounts' | 'now'>,
+  session: OpenSession,
+  input: Proof,
+): Promise<Notice | undefined> {
+  return changeKeys(deps, session, input, 'withdrawn', (change) => deps.accounts.withdraw(change));
+}
+
 export function endOtherSessions(
   deps: Pick<IdentityDependencies, 'sessions' | 'now'>,
   session: OpenSession,

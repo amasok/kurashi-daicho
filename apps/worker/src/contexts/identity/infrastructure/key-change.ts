@@ -21,7 +21,7 @@ export function recordNotice(
     record: db
       .insert(notices)
       .select(
-        sql`SELECT ${notice.id}, ${accounts.id}, ${notice.kind}, ${notice.createdAt}, ${notice.expiresAt} FROM ${from} WHERE ${allowed}`,
+        sql`SELECT ${notice.id}, ${accounts.id}, ${notice.kind}, ${notice.createdAt}, ${notice.expiresAt}, NULL, NULL FROM ${from} WHERE ${allowed}`,
       )
       .returning({ id: notices.id }),
     recorded: sql`EXISTS (SELECT 1 FROM notices AS recorded WHERE recorded.id = ${notice.id})`,

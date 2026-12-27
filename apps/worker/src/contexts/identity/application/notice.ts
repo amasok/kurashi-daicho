@@ -19,7 +19,7 @@ export function newNotice(kind: Notice['kind'], accountId: string, now: number):
 
 /** 知らせを送る。送れなければ DB に残り、resendNotices が送り直す */
 export async function sendNotice(deps: NoticeDependencies, notice: Notice): Promise<void> {
-  const encrypted = await deps.accounts.findEmail(notice.accountId);
+  const encrypted = notice.email ?? (await deps.accounts.findEmail(notice.accountId));
   const email = encrypted && (await deps.protector.decrypt(encrypted, notice.accountId));
   // 許可リストから外したアドレスには、知らせも送らない
   if (email !== undefined && deps.allowlist.includes(email)) {

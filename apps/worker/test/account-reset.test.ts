@@ -847,7 +847,7 @@ describe('0003 のマイグレーション', () => {
     const { sent, server } = setUp();
     const { browser, account } = await register(server, sent);
     await addPasskey(browser, account);
-    await env.DB.prepare("INSERT INTO notices VALUES ('n', ?, 'passkey-added', 1, 2)")
+    await env.DB.prepare("INSERT INTO notices VALUES ('n', ?, 'passkey-added', 1, 2, NULL, NULL)")
       .bind(account.request.accountId)
       .run();
     const current = await rowsOf(TABLES);
@@ -856,7 +856,9 @@ describe('0003 のマイグレーション', () => {
     await applyD1Migrations(env.DB, env.MIGRATIONS.slice(0, 2));
     const added = ['email_verified_at', 'detached_at', 'detached_by', 'counterpart_id'];
     const insert = async (table: string, row: object) => {
-      const columns = Object.entries(row).filter(([name]) => !added.includes(name));
+      const columns = Object.entries(row).filter(
+        ([name]) => !added.includes(name) && !(table === 'notices' && name.startsWith('email_')),
+      );
       await env.DB.prepare(
         `INSERT INTO ${table} (${columns.map(([name]) => name).join()}) VALUES (${columns.map(() => '?').join()})`,
       )
