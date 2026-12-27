@@ -338,7 +338,9 @@ describe('エージェントが URL を渡す', () => {
       manualProblem: reason,
       product: { manual: 'none' },
     });
-    expect(JSON.stringify(result)).not.toMatch(/ひみつ|himitsu|internal|50\d|410|example\.com/);
+    // 乱数の ID には、状態の番号と同じ並びが入りうる
+    const shown = JSON.stringify(result).replaceAll(result.product.id, '');
+    expect(shown).not.toMatch(/ひみつ|himitsu|internal|50\d|410|example\.com/);
     expect((await openRecord(account, result.product.id)).manual).toEqual({ status: 'not-found' });
   });
 
