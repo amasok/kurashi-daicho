@@ -387,12 +387,12 @@ test('家族の保管庫があれば、入れる所を選べ、次もそこを�
   await startNew(page, '車');
   await expect(page.getByLabel('自分だけ')).toBeChecked();
   await fill(page, { 名前: 'うちの車' });
-  await page.getByLabel('家族と共有').check();
+  await page.getByLabel('共有の保管庫').check();
   await look(page, '40-vaults');
   await pressReady(page, '保存する');
   await expect(title(page, 'うちの車')).toBeVisible();
   await sent(page);
   await toList(page);
   await startNew(page, '家');
-  await expect(page.getByLabel('家族と共有')).toBeChecked();
+  await expect(page.getByLabel('共有の保管庫')).toBeChecked();
 });
