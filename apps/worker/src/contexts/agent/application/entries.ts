@@ -41,7 +41,7 @@ export function shownKind(product: AnyProduct): Kind | undefined {
 
 /**
  * その支払いの記録だけにする。金額を求めるたびに、記録の全部を比べて並べ直すので、
- * 支払いと記録の多いものを 100 個読むと、CPU の枠を超えてしまう
+ * 支払いと記録の多いものを 1 回の数だけ読むと、CPU の枠を超えてしまう
  */
 const withHistoryOf = (product: AnyProduct, paymentId: string): AnyProduct => ({
   ...product,

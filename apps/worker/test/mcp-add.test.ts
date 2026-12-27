@@ -2,6 +2,7 @@
 import type { AgentMark } from '@torisetsu/domain/library';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { NAME, stopToken } from './support/agent.ts';
 import { count, dump, OTHER_ALLOWED, register } from './support/client.ts';
 import { expectExactUsage, setUsage } from './support/library.ts';
@@ -276,10 +277,15 @@ describe('2 重に登録しにくくする', () => {
     expect(await count('products')).toBe(2);
   });
 
-  it('50 個を続けて足せる', async () => {
+  it('50 個を続けて足せる。1 回の数を超えて入っていれば、続きを 1 度呼ぶ', async () => {
     const { agent } = await setUp();
-    for (const name of numbered(50)) {
-      expect(await add(agent, { name })).toMatchObject({ added: true, product: { name } });
+    for (const [existing, name] of numbered(50).entries()) {
+      let result = await add(agent, { name });
+      if (existing > AGENT_PAGE.products) {
+        expect(result).toMatchObject({ added: false, cursor: expect.any(String) as string });
+        result = await add(agent, { name, cursor: result.cursor });
+      }
+      expect(result).toMatchObject({ added: true, product: { name } });
     }
     expect(await count('products')).toBe(50);
     expect((await writes()).results).toEqual([{ writes: 50 }]);
@@ -290,16 +296,16 @@ describe('比べた後の割り込み', () => {
   it('同じものが先に書かれたら、増えた分だけを比べ直し、足さない', async () => {
     const made = await setUp();
     const { account, library, agent } = made;
-    await fill(made, numbered(100));
+    await fill(made, numbered(AGENT_PAGE.products));
     let theirs = '';
     beforeWrite(made, async (attempt) => {
       if (attempt === 1) theirs = await addOwn(library, account, KETTLE);
     });
     const decrypt = vi.spyOn(crypto.subtle, 'decrypt');
     expect(await add(agent, KETTLE)).toMatchObject({ added: false, similar: [{ id: theirs }] });
-    // 100 個と、増えた 1 個と、鍵の包みと、トークンの名前
-    expect(decrypt).toHaveBeenCalledTimes(103);
-    expect(await count('products')).toBe(101);
+    // 1 回の数と、増えた 1 個と、鍵の包みと、トークンの名前
+    expect(decrypt).toHaveBeenCalledTimes(AGENT_PAGE.products + 3);
+    expect(await count('products')).toBe(AGENT_PAGE.products + 1);
   });
 
   it('違うものなら、もう 1 度だけ書く。また挟まったら、書かずに呼び直してもらう', async () => {
@@ -351,24 +357,24 @@ describe('比べた後の割り込み', () => {
 });
 
 describe('大きい保管庫', () => {
-  it('101 個あれば、比べ終わるまで書かずに続きを返し、101 個目も見つける', async () => {
+  it('1 回の数より 1 個多ければ、比べ終わるまで書かずに続きを返し、最後の 1 個も見つける', async () => {
     const made = await setUp();
     const { agent } = made;
-    const ids = await fill(made, [...numbered(100), '架空のケトル']);
+    const ids = await fill(made, [...numbered(AGENT_PAGE.products), '架空のケトル']);
     const first = await add(agent, KETTLE);
     expect(first).toMatchObject({ added: false, cursor: expect.any(String) as string });
     expect(first.message).toContain('まだ足していません');
     const { cursor } = first;
     // 引数を書く順番が違っても、同じものとみなす
     const second = await add(agent, { cursor, model: KETTLE.model, name: KETTLE.name });
-    expect(second).toMatchObject({ added: false, similar: [{ id: ids[100] }] });
-    expect(await count('products')).toBe(101);
+    expect(second).toMatchObject({ added: false, similar: [{ id: ids.at(-1) }] });
+    expect(await count('products')).toBe(AGENT_PAGE.products + 1);
   });
 
   it('似たものがなければ、最後の回で書く。途中で変わった製品も、後の回で見る', async () => {
     const made = await setUp();
     const { account, library, agent } = made;
-    const [id = ''] = await fill(made, numbered(101));
+    const [id = ''] = await fill(made, numbered(AGENT_PAGE.products + 1));
     const { cursor } = await add(agent, KETTLE);
     expect((await add(agent, { ...KETTLE, cursor })).added).toBe(true);
     const other = { name: '架空の加湿器' };
@@ -382,7 +388,7 @@ describe('大きい保管庫', () => {
   it('cursor は、別の製品・別の道具・notDuplicateOf を足したとき・別のトークンでは使えない', async () => {
     const made = await setUp();
     const { server, browser, account, agent } = made;
-    const [id = ''] = await fill(made, numbered(101));
+    const [id = ''] = await fill(made, numbered(AGENT_PAGE.products + 1));
     const { cursor } = await add(agent, KETTLE);
     const found = await agent.read('find_products');
     const other = new Agent(server, (await connect(browser, account)).text);
@@ -398,7 +404,7 @@ describe('大きい保管庫', () => {
       const { text, isError } = await who.result('add_product', input);
       expect([isError, text]).toEqual([true, expect.stringContaining('cursor を外して')]);
     }
-    expect(await count('products')).toBe(101);
+    expect(await count('products')).toBe(AGENT_PAGE.products + 1);
   });
 });
 

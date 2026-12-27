@@ -3,6 +3,7 @@ import { decryptRecord, importVaultKey, recordKeyFromVaultKey } from '@torisetsu
 import { parseProduct } from '@torisetsu/domain/library';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_PAGE } from '../src/contexts/library/application/limits.ts';
 import { type Account, count } from './support/client.ts';
 import { expectExactUsage } from './support/library.ts';
 import { addProduct, Agent, rpc, setUp } from './support/mcp.ts';
@@ -10,6 +11,7 @@ import { addProduct, Agent, rpc, setUp } from './support/mcp.ts';
 interface Added {
   readonly added: boolean;
   readonly product?: { readonly id: string };
+  readonly cursor?: string;
 }
 
 beforeEach(() => {
@@ -172,13 +174,19 @@ describe('引数の境界', () => {
     const attempt = async (tail: number) => {
       // 似たものにならないように、記号を含む別々の名前にする
       const input = { name: `品-${String(tail)}-`, model: `Z${String(tail)}Z`, links: links(tail) };
-      const { text, isError } = await agent.result('add_product', input);
-      if (isError) {
-        expect(text).toContain('内容が多すぎます');
-        return undefined;
+      let cursor: string | undefined;
+      // 大きい記録が増えると、1 回では比べ終わらない
+      for (;;) {
+        const { text, isError } = await agent.result('add_product', { ...input, cursor });
+        if (isError) {
+          expect(text).toContain('内容が多すぎます');
+          return undefined;
+        }
+        const result = JSON.parse(text.slice(text.indexOf('\n') + 1)) as Added;
+        if (result.product) return (await stored(account, result.product.id)).bytes;
+        expect(result.cursor).toBeDefined();
+        ({ cursor } = result);
       }
-      const { product } = JSON.parse(text.slice(text.indexOf('\n') + 1)) as Added;
-      return (await stored(account, product?.id ?? '')).bytes;
     };
     let [low, high] = [1, 1970];
     expect(await attempt(low)).toBeLessThanOrEqual(31 * 1024);
@@ -198,7 +206,7 @@ describe('引数の境界', () => {
 describe('cursor', () => {
   it('書き換えたものや途中で切ったものは断り、何も書かない', async () => {
     const { account, library, agent } = await setUp();
-    for (let index = 0; index < 101; index += 1) {
+    for (let index = 0; index <= AGENT_PAGE.products; index += 1) {
       await addProduct(library, account, { name: `品${String(index)}号` });
     }
     const input = { name: '架空のケトル' };
@@ -209,7 +217,7 @@ describe('cursor', () => {
       const { text, isError } = await agent.result('add_product', { ...input, cursor: broken });
       expect([broken, isError, text.includes('Internal')]).toEqual([broken, true, false]);
     }
-    expect(await count('products')).toBe(101);
+    expect(await count('products')).toBe(AGENT_PAGE.products + 1);
     // 使い終わった cursor をもう一度使っても、いま足したものは後ろにあるので、見つける
     const first = await new Agent(agent.server, agent.token).read<Added>('add_product', {
       ...input,
