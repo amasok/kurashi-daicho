@@ -55,11 +55,24 @@ export function nearestDeadline(product: AnyProduct, today: CalendarDate) {
   );
 }
 
+/**
+ * その支払いの記録だけにする。金額を求めるたびに、記録の全部を比べて並べ直すので、
+ * 支払いと記録の多いものを 100 個読むと、CPU の枠を超えてしまう
+ */
+const withHistoryOf = (product: AnyProduct, paymentId: string): AnyProduct => ({
+  ...product,
+  history: (product.history ?? []).filter((entry) => entry.paymentId === paymentId),
+});
+const priceOf = (product: AnyProduct, paymentId: string, on: CalendarDate) =>
+  currentPrice(withHistoryOf(product, paymentId), paymentId, on);
+
 /** いま払っているもの。1 つもなければ undefined */
 export function payingNow(product: AnyProduct, today: CalendarDate) {
-  const paying = payingOf(product, today).map(({ payment: { name }, amount, every }) => ({
-    ...{ name, amount, every },
-  }));
+  const paying = (product.payments ?? []).flatMap((payment) =>
+    payingOf({ ...withHistoryOf(product, payment.id), payments: [payment] }, today).map(
+      ({ amount, every }) => ({ name: payment.name, amount, every }),
+    ),
+  );
   return paying.length > 0 ? paying : undefined;
 }
 
@@ -76,7 +89,7 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       };
     }),
     payments: product.payments?.map(({ id, name, deadlineId, stoppedOn }) => {
-      const { amount, every } = currentPrice(product, id, today) ?? {};
+      const { amount, every } = priceOf(product, id, today) ?? {};
       return { id, name, amount, every, deadlineId, stoppedOn };
     }),
     history:
@@ -113,9 +126,14 @@ export const hasUnsupported = (
 ): boolean =>
   LIMITED_FIELDS.some((name) => {
     const value = input[name];
-    const isSet = Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null;
-    return isSet && !accepts(kind, name);
+    return hasValue(value) && !accepts(kind, name);
   });
+
+/** 解約のしかたは、中のどれかに値があるか */
+const hasValue = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null
+    ? Object.values(value).some(hasValue)
+    : value !== undefined && value !== null;
 
 export interface DeadlineToAdd {
   readonly name: string;
@@ -340,13 +358,12 @@ function changePayment(
 ): Product | EntryProblem {
   const { deadlines = [], payments = [] } = product;
   const on = (startsOn ?? today) as CalendarDate;
-  const isKept = (value: unknown, before: unknown) => value === undefined || value === before;
   const found = payments.find((payment) => {
     if (id !== undefined) return payment.id === id;
-    // 同じ中身のものがもうあれば、送り直しとみなして足さない
-    const price = currentPrice(product, payment.id, on);
+    // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
+    const price = priceOf(product, payment.id, on);
     const isSamePrice = price?.amount === amount && price?.every === every;
-    const isSame = isKept(deadlineId, payment.deadlineId) && isKept(stoppedOn, payment.stoppedOn);
+    const isSame = payment.deadlineId === deadlineId && payment.stoppedOn === stoppedOn;
     return payment.name === name && isSamePrice && isSame;
   });
   if (id !== undefined && !found) return 'unknown-item';
@@ -382,16 +399,17 @@ function withPrice(
   on: CalendarDate,
   given: { readonly amount: number | undefined; readonly every: number | undefined },
 ): Product | EntryProblem {
-  const before = currentPrice(product, paymentId, on);
+  const before = priceOf(product, paymentId, on);
   const [amount, every] = [given.amount ?? before?.amount, given.every ?? before?.every];
   if (amount === undefined || every === undefined) return 'payment-price';
   if (before?.amount === amount && before.every === every) return product;
   const { history = [] } = product;
   if (history.length >= MAX_HISTORY) return 'too-many-history';
   const entry = { id: crypto.randomUUID(), on, paymentId, amount, every };
-  // 同じ日に、前の金額へ戻すとき。同じ記録が前にあると、足したほうが隠れることがある
-  const others = history.filter((other) => !isSameEntry(other, entry));
-  return { ...product, history: [...others, entry] };
+  // 同じ日に、前の金額へ戻すとき。同じ記録が前にあると、足したほうが隠れることがあるので、後ろへ移す
+  const same = history.filter((other) => isSameEntry(other, entry));
+  const others = history.filter((other) => !same.includes(other));
+  return { ...product, history: [...others, { ...same[0], ...entry }] };
 }
 
 /** 画面の「更新した」と同じ。一緒に払う支払いがあれば、その金額の記録にもする */
@@ -415,12 +433,15 @@ function renewed(
   return renewDeadline(product, entry, product.editedAt);
 }
 
-/** 送り直しか。いちばん新しい更新の記録が、渡されたものと同じ */
+/** 送り直しか。いまの期限に進めた記録が、渡されたものと同じ。更新した日は、前後していることがある */
 function isRecorded(product: Product, renewal: NonNullable<EntryChanges['renew']>): boolean {
-  const last = historyOf(product).findLast(
-    ({ deadlineId, previousDueOn }) =>
-      deadlineId === renewal.deadlineId && previousDueOn !== undefined,
-  );
+  const last = historyOf(product)
+    .filter(({ deadlineId }) => deadlineId === renewal.deadlineId)
+    .reduce<HistoryEntry | undefined>((latest, entry) => {
+      const { previousDueOn } = entry;
+      if (previousDueOn === undefined || previousDueOn >= renewal.dueOn) return latest;
+      return (latest?.previousDueOn ?? '') > previousDueOn ? latest : entry;
+    }, undefined);
   return (
     last !== undefined &&
     (['on', 'amount', 'note'] as const).every(

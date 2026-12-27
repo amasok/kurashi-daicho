@@ -78,7 +78,7 @@ const REFUSALS = {
   'unsupported-item': `この kind には入れられない項目があります。使えるのは、${FIELDS_BY_KIND} だけです。`,
   'too-many-deadlines': `期限は、1 つの記録に ${String(MAX_DEADLINES)} 個までです。`,
   'too-many-payments': `支払いは、1 つの記録に ${String(MAX_PAYMENTS)} 個までです。`,
-  'too-many-history': `更新と金額の記録は、1 つの記録に ${String(MAX_HISTORY)} 個までです。古いものを消してよいかを、人に確かめてください。`,
+  'too-many-history': `更新と金額の記録は、1 つの記録に ${String(MAX_HISTORY)} 個までです。古いものを、アプリで消してもらってください。`,
   'deadline-months':
     'action が auto の期限には、months が要ります。end の期限には、months を付けられません。',
   'payment-price':

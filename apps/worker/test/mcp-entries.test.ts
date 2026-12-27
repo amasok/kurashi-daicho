@@ -360,6 +360,35 @@ describe('直す', () => {
     expect(before).toMatchObject({ deadlines: { length: 3 }, payments: { length: 3 } });
   });
 
+  it('止めた支払いと同じ名前と金額でも、また払い始めたものとして足せる', async () => {
+    const { editor, change, register, record } = await setUp();
+    const stopped = { id: P1, name: '月額', stoppedOn: '2026-06-30' };
+    const id = await register({
+      payments: [stopped],
+      history: [{ id: H1, on: '2026-01-01', paymentId: P1, amount: 980, every: 1 }],
+    });
+    const input = { payments: [{ name: '月額', amount: 980, every: 1 }] };
+    const { updated, product } = await change(editor, id, 1, input);
+    expect(updated).toBe(true);
+    expect(product.payments).toMatchObject([stopped, { name: '月額', amount: 980, every: 1 }]);
+    expect((await change(editor, id, 1, input)).updated).toBe(false);
+    expect((await record(id)).payments).toHaveLength(2);
+  });
+
+  it('更新した日が前の記録より古くても、送り直しは「変わりなし」', async () => {
+    const { editor, change, register } = await setUp();
+    const id = await register({
+      ...CAR,
+      history: [{ id: H1, on: '2026-06-01', deadlineId: D1, previousDueOn: '2025-01-31' }],
+    });
+    const input = { renew: { deadlineId: D1, dueOn: '2029-01-31', on: '2026-01-10' } };
+    expect((await change(editor, id, 1, input)).updated).toBe(true);
+    for (const version of [1, 2]) {
+      const again = await change(editor, id, version, input);
+      expect(again).toMatchObject({ message: expect.stringContaining('変わりなし') as unknown });
+    }
+  });
+
   it('解約のしかたは、渡した所だけが変わる', async () => {
     const { editor, change, register, record } = await setUp();
     const id = await register(CONTRACT);
@@ -571,6 +600,19 @@ describe('許可', () => {
     });
     await change(remover, id, 1, { removeHistoryIds: [uuid(51)] });
     expect((await record(id)).history?.map((entry) => entry.id)).toEqual([uuid(53)]);
+  });
+
+  it('種類に合わない項目が前から入っていれば、空にできる', async () => {
+    const { remover, change, register, record } = await setUp();
+    const id = await register({
+      ...CAR,
+      siteUrl: 'https://example.com/',
+      cancellation: { phone: '0' },
+    });
+    await change(remover, id, 1, { siteUrl: null, cancellation: { phone: null } });
+    const written = await record(id);
+    expect(written).not.toHaveProperty('siteUrl');
+    expect(written).not.toHaveProperty('cancellation');
   });
 
   it('解約のしかたを、1 つずつでも全部でも空にできる', async () => {
