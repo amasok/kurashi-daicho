@@ -219,6 +219,17 @@ describe('「追加」だけでは、値が消えない', () => {
     expect(await record(id)).toEqual(before);
   });
 
+  it('renew を配列で渡すと、1 つだけ渡すことを伝えて断る', async () => {
+    const { editor, register, record } = await setUp();
+    const id = await register(FULL);
+    const before = await record(id);
+    const renew = [{ deadlineId: D1, dueOn: '2030-01-01' }];
+    expect(
+      JSON.stringify(await answered(editor, 'update_product', { id, version: 1, renew })),
+    ).toContain('renew は配列にせず、1 回に 1 つだけ');
+    expect(await record(id)).toEqual(before);
+  });
+
   it('直す・足す・更新しても、前の値は、書き換えた所のほかは残る', async () => {
     const { editor, change, register, record } = await setUp();
     const id = await register(FULL);
