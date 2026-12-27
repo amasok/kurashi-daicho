@@ -1,9 +1,14 @@
-import { type Bytes, utf8 } from './bytes.ts';
+import { type Bytes, encodeFields, utf8 } from './bytes.ts';
+import type { ExchangePublicKey } from './exchange.ts';
+import type { HandoverKey } from './handover.ts';
+import type { InviteKey } from './invite.ts';
+import type { NotesKey } from './notes.ts';
 import {
   type AccountKey,
   type AgentToken,
   type AuthKey,
   importAesKey,
+  type InviteSecret,
   KEY_LENGTH,
   type PrfOutput,
   type RecoveryKey,
@@ -19,7 +24,17 @@ const INFO = {
   auth: 'torisetsu/v1/account-key/auth-key',
   record: 'torisetsu/v1/vault-key/record',
   lookup: 'torisetsu/v1/agent-token/lookup',
-} as const satisfies Record<WrapKind | 'auth' | 'record' | 'lookup', string>;
+  exchange: 'torisetsu/v1/account-key/wrap-exchange-key',
+  notes: 'torisetsu/v1/account-key/notes',
+  member: 'torisetsu/v1/exchange/wrap-vault-key',
+  handover: 'torisetsu/v1/exchange/handover',
+  invite: 'torisetsu/v1/invite-secret/invite',
+  inviteLookup: 'torisetsu/v1/invite-secret/lookup',
+} as const satisfies Record<WrapKind, string> & Record<string, string>;
+
+type Purpose = keyof typeof INFO;
+/** 2 人だけの鍵から導くもの。必ず、2 人の公開鍵と一緒に導く */
+type SharedPurpose = 'member' | 'handover';
 
 /**
  * パスキーの PRF に渡す入力。名前なしのログインではどのパスキーか先に分からないので、全員で同じ。
@@ -61,6 +76,50 @@ export async function deriveAuthKey(accountKey: AccountKey): Promise<AuthKey> {
   return (await derive('auth', accountKey)) as AuthKey;
 }
 
+/** AK から、本人の鍵の組の秘密鍵を包む鍵を導く */
+export function exchangeWrappingKeyFromAccountKey(
+  accountKey: AccountKey,
+): Promise<WrappingKey<'exchange'>> {
+  return deriveWrappingKey('exchange', accountKey);
+}
+
+/** AK から、控えの鍵を導く */
+export async function notesKeyFromAccountKey(accountKey: AccountKey): Promise<NotesKey> {
+  return { kind: 'notes', key: await deriveAesKey('notes', accountKey) };
+}
+
+/** 招待の秘密から、招待と申し込みの中身を暗号化する鍵を導く */
+export async function inviteKeyFromSecret(secret: InviteSecret): Promise<InviteKey> {
+  return { kind: 'invite', key: await deriveAesKey('invite', secret) };
+}
+
+/** 招待の秘密から、サーバーがどの招待かを探すための値を導く。ここから秘密には戻せない */
+export function deriveInviteLookup(secret: InviteSecret): Promise<Bytes> {
+  return derive('inviteLookup', secret);
+}
+
+/** 鍵を送る人と受け取る人。向きを入れ替えると、別の鍵になる */
+export interface ExchangeDirection {
+  readonly sender: ExchangePublicKey;
+  readonly recipient: ExchangePublicKey;
+}
+
+/** ECDH で得た値から、家族の VK を包む鍵を導く */
+export async function memberKeyFromShared(
+  shared: Bytes,
+  direction: ExchangeDirection,
+): Promise<WrappingKey<'member'>> {
+  return { kind: 'member', key: await deriveSharedKey('member', shared, direction) };
+}
+
+/** ECDH で得た値から、引き継ぎの伝言を暗号化する鍵を導く */
+export async function handoverKeyFromShared(
+  shared: Bytes,
+  direction: ExchangeDirection,
+): Promise<HandoverKey> {
+  return { kind: 'handover', key: await deriveSharedKey('handover', shared, direction) };
+}
+
 /** 端末に置いた VK は取り出せないので、CryptoKey のまま導く。VK から導くのはこの 1 つだけ */
 export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
   return crypto.subtle.deriveKey(
@@ -72,20 +131,38 @@ export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
   );
 }
 
-async function deriveWrappingKey<Kind extends WrapKind>(
+async function deriveWrappingKey<Kind extends Exclude<WrapKind, SharedPurpose>>(
   kind: Kind,
   secret: Bytes,
 ): Promise<WrappingKey<Kind>> {
-  const bytes = await derive(kind, secret);
+  return { kind, key: await deriveAesKey(kind, secret) };
+}
+
+function deriveAesKey(purpose: Exclude<Purpose, SharedPurpose>, secret: Bytes): Promise<CryptoKey> {
+  return importAndErase(derive(purpose, secret));
+}
+
+// ECDH で得た値は一様ではないが、HKDF が一様にする
+function deriveSharedKey(
+  purpose: SharedPurpose,
+  shared: Bytes,
+  { sender, recipient }: ExchangeDirection,
+): Promise<CryptoKey> {
+  const info = encodeFields(utf8(INFO[purpose]), sender, recipient);
+  return importAndErase(hkdfSha256(shared, new Uint8Array(0), info, KEY_LENGTH));
+}
+
+async function importAndErase(derived: Promise<Bytes>): Promise<CryptoKey> {
+  const bytes = await derived;
   try {
-    return { kind, key: await importAesKey(bytes) };
+    return await importAesKey(bytes);
   } finally {
     bytes.fill(0);
   }
 }
 
 // 元になる値はどれも一様な乱数なので、salt は使わない
-function derive(purpose: WrapKind | 'auth' | 'lookup', secret: Bytes): Promise<Bytes> {
+function derive(purpose: Exclude<Purpose, SharedPurpose>, secret: Bytes): Promise<Bytes> {
   return hkdfSha256(secret, new Uint8Array(0), utf8(INFO[purpose]), KEY_LENGTH);
 }
 

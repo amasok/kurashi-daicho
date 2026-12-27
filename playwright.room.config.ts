@@ -1,9 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// PDF を描く「部屋」のテスト。WebKit と Firefox でも流す。
+// PDF を描く「部屋」と暗号のテスト。WebKit と Firefox でも流す。
 // アプリの build に試しの頁を足したものを、テストごとに小さなサーバーで配る
 export default defineConfig({
-  testDir: 'e2e/room',
+  testDir: 'e2e',
+  testMatch: ['room/**/*.spec.ts', 'crypto/**/*.spec.ts'],
   globalSetup: './e2e/room/support/build.ts',
   // CI は手元の数倍遅い
   timeout: 90_000,

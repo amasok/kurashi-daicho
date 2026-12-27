@@ -1,6 +1,7 @@
 import {
   checkLink,
   DOCUMENT_TYPES,
+  isVisible,
   MAX_LINKS,
   MAX_FETCH_URL_LENGTH,
   MAX_NOTE_LENGTH,
@@ -121,10 +122,6 @@ const dateOf = (name: string) => {
   return z.string(problem).refine((text) => parseCalendarDate(text) !== undefined, problem);
 };
 const PRICE = `price は 0 から ${String(MAX_PRICE)} までの整数にしてください`;
-/** 目に見える文字があるか。見えない文字だけにすると、空にしたのと同じになる */
-const isVisible = (text: string): boolean =>
-  text.isWellFormed() &&
-  /[^\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{Co}\s\u2800\u{1D159}]/u.test(text);
 const NOTE = `note は 1 文字以上 ${String(MAX_NOTE_LENGTH)} 文字までの文字列にしてください`;
 const WARRANTIES = `warranties は ${String(MAX_NEW_WARRANTIES)} 個までの並びにしてください`;
 const WARRANTY =

@@ -25,6 +25,7 @@ export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } fro
 export {
   addLink,
   checkLink,
+  isVisible,
   type LinkInput,
   linksOf,
   oneLine,
