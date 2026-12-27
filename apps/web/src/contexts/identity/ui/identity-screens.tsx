@@ -27,19 +27,30 @@ export function IdentityScreens({
   identity,
   state,
   unsent,
+  invite,
   afterKeyChange,
 }: {
   identity: Identity;
   state: IdentityState;
   /** この端末に残っている、まだ送っていない変更の数 */
   unsent: number;
+  /** 入口に足す、インストールの案内。app/ が渡す */
+  invite: ReactNode;
   /** 鍵を変え終わった画面に足すもの。app/ が渡す */
   afterKeyChange: ReactNode;
 }) {
   const { view } = state;
   switch (view.screen) {
     case 'entry':
-      return <EntryScreen identity={identity} view={view} state={state} unsent={unsent} />;
+      return (
+        <EntryScreen
+          identity={identity}
+          view={view}
+          state={state}
+          unsent={unsent}
+          invite={invite}
+        />
+      );
     case 'code':
       return <CodeScreen identity={identity} view={view} state={state} />;
     case 'recovery-key':

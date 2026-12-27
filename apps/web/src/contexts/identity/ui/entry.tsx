@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import type { Identity } from '../application/identity.ts';
 import type { IdentityState, View } from '../application/state.ts';
 import { NOTICES } from './messages.ts';
@@ -19,7 +19,8 @@ export function EntryScreen({
   view,
   state,
   unsent,
-}: ScreenProps<'entry'> & { unsent: number }) {
+  invite,
+}: ScreenProps<'entry'> & { unsent: number; invite: ReactNode }) {
   const id = useId();
   const [email, setEmail] = useState('');
   const aboutPasskey = state.problem?.startsWith('passkey-') ?? false;
@@ -27,7 +28,7 @@ export function EntryScreen({
     <>
       <div className="band">
         <div className="column">
-          <span className="brand">トリセツ</span>
+          <span className="brand">{import.meta.env.APP_NAME}</span>
           <div className="band-pictures">
             <Picture name="riceCooker" width={104} />
             <Picture name="washer" width={124} />
@@ -35,6 +36,7 @@ export function EntryScreen({
           </div>
         </div>
       </div>
+      {invite}
       <main className="column screen">
         <Heading>
           家のものの説明書を

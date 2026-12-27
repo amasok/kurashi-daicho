@@ -15,6 +15,8 @@ import type { Library, LibraryState } from '../contexts/library/index.ts';
 import { LibraryScreens } from '../contexts/library/ui/library-screens.tsx';
 import type { Delivery } from '../contexts/library/ui/messages.ts';
 import { isForm, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
+import type { Install } from './install.ts';
+import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { Link } from './link.tsx';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { Settings } from './settings.tsx';
@@ -36,12 +38,14 @@ export function Home({
   agents,
   view,
   state,
+  install,
 }: {
   identity: Identity;
   library: Library;
   agents: Agents;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
+  install: Install;
 }) {
   const path = usePath();
   const products = useSyncExternalStore(library.subscribe, library.state);
@@ -73,6 +77,8 @@ export function Home({
         : view.connection === 'signed-out'
           ? 'login'
           : 'connect';
+  // 送れない変更を、先に送るようには言わない
+  const toSend = delivery === 'never' ? 0 : products.unsent;
   const bars = (
     <>
       <ConnectionBar
@@ -93,7 +99,7 @@ export function Home({
   const currentTab = tabs.find((tab) => tab.path !== '/' && path.startsWith(tab.path)) ?? tabs[0];
   return (
     <div className="home">
-      <span className="brand home-brand">トリセツ</span>
+      <span className="brand home-brand">{import.meta.env.APP_NAME}</span>
       <div className="home-content">
         {path === '/settings' ? (
           <>
@@ -108,6 +114,7 @@ export function Home({
               products={products}
               available={available}
               sendable={available && delivery === 'now'}
+              installGuide={<InstallGuide install={install} unsent={toSend} />}
             />
           </>
         ) : path === '/settings/security' ? (
@@ -150,7 +157,12 @@ export function Home({
             state={products}
             navigation={NAVIGATION}
             path={path}
-            bars={bars}
+            bars={
+              <>
+                {bars}
+                {path === '/' && <InstallBar install={install} unsent={toSend} />}
+              </>
+            }
             online={online}
             // 端末に残せないときは、つながっているときだけ登録や編集ができる
             writable={delivery !== 'never' && (products.kept || online)}

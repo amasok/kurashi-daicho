@@ -133,6 +133,12 @@ footer.version {
   font-weight: 700;
 }
 
+/* 開発環境の長い名前は、「（開発）」の前で折り返す */
+.brand,
+.cover-title {
+  word-break: keep-all;
+}
+
 .band {
   padding: max(26px, env(safe-area-inset-top)) 0 18px;
   background: var(--marker);
@@ -1607,6 +1613,59 @@ footer.version {
 .pdf-document .pdf-view {
   flex: 1;
   height: auto;
+}
+
+/* インストールの案内 */
+
+.install {
+  padding: 8px 12px 8px 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  background: var(--wash);
+}
+
+/* 設定では、ほかの行と幅をそろえる */
+.screen > .install {
+  padding: 8px 20px;
+  border-radius: 8px;
+}
+
+.install-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.install-close {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 6px;
+}
+
+.install-steps ol {
+  padding-left: 1.5em;
+  margin: 0;
+}
+
+.install-steps .icon {
+  vertical-align: middle;
 }
 
 /* 新しい版の知らせ */

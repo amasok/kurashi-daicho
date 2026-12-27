@@ -9,7 +9,6 @@ import { PASSKEY_ALGORITHMS } from '@torisetsu/contract/identity';
 import { type Authenticator, PasskeyError } from '../application/ports.ts';
 import { toBase64Url } from './base64-url.ts';
 
-const APP_NAME = 'トリセツ';
 /** サーバーの使い捨ての値は 5 分で切れるので、それより短くする */
 const TIMEOUT = 3 * 60_000;
 
@@ -31,7 +30,7 @@ export function browserAuthenticator(): Authenticator {
       const { id, response, authenticatorAttachment, clientExtensionResults } = await attempt(() =>
         startRegistration({
           optionsJSON: {
-            rp: { id: rpId, name: APP_NAME },
+            rp: { id: rpId, name: import.meta.env.APP_NAME },
             // ID の文字列のまま使う。ログインのときに、サーバーが同じ値かを確かめる
             user: { id: toBase64Url(utf8(accountId)), name, displayName: name },
             challenge: toBase64Url(challenge),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
 import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
@@ -30,6 +30,7 @@ export function Settings({
   products,
   available,
   sendable,
+  installGuide,
 }: {
   identity: Identity;
   library: Library;
@@ -41,6 +42,7 @@ export function Settings({
   available: boolean;
   /** 変更を、いま送れる */
   sendable: boolean;
+  installGuide: ReactNode;
 }) {
   const { connection, account } = view;
   const online = connection === 'online';
@@ -157,6 +159,7 @@ export function Settings({
           </div>
         </li>
       </ul>
+      {installGuide}
       <SignOut
         identity={identity}
         library={library}
