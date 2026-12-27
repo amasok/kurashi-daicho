@@ -317,6 +317,8 @@ function Form({
               value={input.siteUrl}
               onChange={(siteUrl) => {
                 set({ siteUrl });
+                // 前の URL の間違いを、直した URL に出さない
+                if (mistake === 'siteUrl') setMistake(null);
               }}
             />
             <NoteField
