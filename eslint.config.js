@@ -97,6 +97,8 @@ const R2_INSIDE = [
 const OUTSIDE_MODULE = 'apps/worker/src/contexts/library/infrastructure/outside.ts';
 /** 決まった宛先 (Resend) にだけ送る */
 const MAIL_MODULE = 'apps/worker/src/contexts/identity/infrastructure/mailer.ts';
+/** 決まったホスト (通知のサービス) にだけ送る。行き先は、送る直前にも確かめる (docs/stage-7.md) */
+const PUSH_MODULE = 'apps/worker/src/contexts/reminder/infrastructure/push-sender.ts';
 
 export default defineConfig(
   globalIgnores([
@@ -135,7 +137,7 @@ export default defineConfig(
   },
   {
     files: [`apps/worker/src/**/${SOURCE}`],
-    ignores: [OUTSIDE_MODULE, MAIL_MODULE],
+    ignores: [OUTSIDE_MODULE, MAIL_MODULE, PUSH_MODULE],
     rules: {
       'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'globalThis', 'self'],
       'no-restricted-imports': ['error', 'cloudflare:sockets'],

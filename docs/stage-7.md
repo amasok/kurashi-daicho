@@ -18,7 +18,7 @@
 ## 知らせる日
 
 - 期限ごとに、`noticeDaysOf` の日数を期限から引いた日。日本の日付で数える (`dateInJapan`)
-- 入れるのは、今日から 2 年先まで。重なりを除いて近い順に並べる。多くて 731 個、1 万バイトに届かない。その先は、次に開いたときに足される。自動で続くものは、2 年の間の分をすべて入れる
+- 入れるのは、今日から 2 年の間 (今日を含み、2 年後の同じ日は含まない)。重なりを除いて近い順に並べる。多くて 731 個、1 万バイトに届かない。その先は、次に開いたときに足される。自動で続くものは、2 年の間の分をすべて入れる
 - 過ぎてしまった知らせる日は、端末は入れない。サーバーは、書き直すときに、前の並びにあった 3 日前までの日を残す。上限や失敗で送れなかった日が、端末の書き直しで落ちないように。期限の 20 日前に登録したら、次は 7 日前
 - 消したもの・手放したものの分は入れない
 
@@ -74,7 +74,7 @@
 
 ### VAPID
 
-- 鍵の組 (P-256) を、環境ごとに 1 つ作る。秘密鍵は Worker の秘密の値 `VAPID_PRIVATE_KEY`、公開鍵は `wrangler.jsonc` の `VAPID_PUBLIC_KEY`。公開鍵を替えると、全員が入れ直しになる
+- 鍵の組 (P-256) を、環境ごとに 1 つ作る。秘密鍵は Worker の秘密の値 `VAPID_PRIVATE_KEY`、公開鍵は `wrangler.jsonc` の `VAPID_PUBLIC_KEY`。どちらも base64url (`=` なし) で、秘密鍵は 32 バイトの数、公開鍵は圧縮しない 65 バイトの点。組になっていなければ、1 台にも送らずに失敗する。公開鍵を替えると、全員が入れ直しになる
 - 署名する中身は、送り先の origin、期限 (12 時間後。決まりは 24 時間まで)、連絡先。連絡先 (`sub`) は、アプリ自身の `https` の URL にする。公開リポジトリと宛先のサービスに、メールアドレスを出さないため
 - 署名は、1 回の実行で、origin ごとに 1 度だけ作って使い回す。同じ会社のサービスでもホストが分かれることがあるので、多ければ送る数 (40) と同じになる。CPU は、その数で測る
 
@@ -95,7 +95,7 @@ Cloudflare の無料の枠は、Cron が 1 回 10 ミリ秒の CPU、外への�
 | 201 などの 2xx | 最後に送った日と、試した日時を書く。続けて失敗した数を 0 に戻す |
 | 404・410 | 宛先を消す。端末には、次に開いたときに「通知が切れています」と出す |
 | 429・5xx・時間切れ | 試した日時と、続けて失敗した数だけを書く。次の回か、次の日に送り直す |
-| 400・403・413 など | 同じ。件数だけをログに出す。鍵の設定まちがいのことがあるので、すぐには消さない |
+| 400・403・413・転送など | 同じ。送る直前の確かめで断った宛先も、ここに入れる。件数だけをログに出す。鍵の設定まちがいのことがあるので、すぐには消さない |
 
 書くのは送った後にする。途中で落ちると同じ日に 2 回届くことがあるが、届かないよりよい。`Topic` が同じなので、まだ届いていないものは 1 つにまとまる。10 台ごとに書く。**選ぶのは、試した日時の古い順** (試したことのないものが先)。失敗し続ける宛先が先頭に残り、ほかの人に届かなくなるのを防ぐ。続けて 14 回失敗した宛先は消す。端末は、次に開いたときに登録し直す。
 
@@ -170,7 +170,7 @@ D1 の書き込み (全体の計算は [cost.md](cost.md)):
 
 | PR | 入るもの | 触る主なファイル | 終わりの条件 (テストで示す) | 先に要る段 |
 |---|---|---|---|---|
-| 7-1 計算と送る部品 | 知らせる日の計算、宛先の確かめ、VAPID の署名、送る部品。まだどこからも呼ばない | 新しい `packages/domain/src/reminder/{days,endpoint}.ts`、`apps/worker/src/contexts/reminder/infrastructure/{vapid,push-sender}.ts`、`eslint.config.js` (`fetch` の例外)、`.dependency-cruiser.mjs` (要れば) | 年をまたぐ・月末・日本の日付の変わり目。内側のアドレス・似せたホスト (`push.apple.com.example`、`evilpush.apple.com`)・ポート・転送を断る。署名を、公開鍵で確かめられる | 6-1 |
+| 7-1 計算と送る部品 | 知らせる日の計算、宛先の確かめ、VAPID の署名、送る部品。まだどこからも呼ばない | 新しい `packages/domain/src/reminder/{days,endpoint}.ts`、`apps/worker/src/contexts/reminder/application/ports.ts` (送る部品のポート)、`apps/worker/src/contexts/reminder/infrastructure/{vapid,push-sender}.ts`、`eslint.config.js` (`fetch` の例外)、`.dependency-cruiser.mjs` (要れば) | 年をまたぐ・月末・日本の日付の変わり目。内側のアドレス・似せたホスト (`push.apple.com.example`、`evilpush.apple.com`)・ポート・転送を断る。署名を、公開鍵で確かめられる | 6-1 |
 | 7-2 サーバー | 表、API、選んで送る、片付け、上限、スイッチ、Cron の時刻 | マイグレーション、`apps/worker/src/contexts/reminder/`、`packages/contract/src/reminder/`、`app/index.ts` (`scheduled`)、`app/cleanup.ts`、`app/dependencies/reminder.ts`、`app/settings.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 外した人・無効な人・切った保管庫に送らない。見るだけの人の日付を断る。古い番号を断る。429 の後に次の回で送る。410 で消える。403 を返し続ける宛先が 80 台あっても、正しい宛先に届く。40 台で、外への要求と D1 の呼び出しが 48 まで。行の数 | 5-4、7-1 |
 | 7-3 端末 | 宛先の登録、`push.js`、設定、期限ごとの時期、知らせる日を送る、iPhone の案内 | 新しい `apps/web/src/contexts/reminder/`、`apps/web/public/push.js`、`apps/web/vite.config.ts`、`app/{compose,settings,home,sign-out}`、`library/ui/deadline-form.tsx` (時期の説明) | 保管庫を切ると届かない。ログアウトすると宛先が消える。開発環境と実物の iPhone・Android で届く。CPU を測る | 6-4、7-2 |
 
