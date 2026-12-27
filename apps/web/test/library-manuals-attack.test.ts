@@ -233,15 +233,13 @@ describe('書き出し', () => {
       { id: 'b', product: partly, revisions: ['rb'] },
       { id: 'c', product: null, revisions: ['rc'] },
     ];
-    const missing = partly.documents[0]?.files[1]?.id;
+    const [missing, later] = partly.documents[0]?.files.map(({ id }) => id) ?? [];
     const controller = new AbortController();
     let aborting = true;
     const exporting = exportProducts(items, Date.now(), (id, file) => {
-      if (file.id === missing) {
-        if (aborting) controller.abort();
-        return Promise.resolve(null);
-      }
-      return read(id, file);
+      // 入らないファイルを数えた後で、やめる
+      if (file.id === later && aborting) controller.abort();
+      return file.id === missing ? Promise.resolve(null) : read(id, file);
     });
     await expect(exporting.next(controller.signal)).rejects.toThrow();
     aborting = false;
@@ -267,7 +265,8 @@ describe('書き出し', () => {
     const part = await exportProducts(items, 0, read).next(signal);
     for (const path of unzip(new Uint8Array(await part.blob.arrayBuffer())).keys()) {
       for (const piece of path.split('/')) {
-        expect(piece.isWellFormed()).toBe(true);
+        // 半分に切れた文字は、ZIP の名前では置き換えの文字になる
+        expect(piece).not.toContain('\uFFFD');
         expect(new TextEncoder().encode(piece).length).toBeLessThanOrEqual(255);
       }
     }
