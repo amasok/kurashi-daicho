@@ -1242,9 +1242,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
         if (refusal) throw refusal.error;
       });
       // 招待の画面は、もう出ない
+      if (before === null || before !== opened) return problem;
       if (problem === 'accepted-first' || problem === 'not-found') update({ problem });
-      const keys = before && before === opened ? keysOf(before, household) : undefined;
-      if (problem === null && before && keys?.members?.includes(accountId)) {
+      const keys = keysOf(before, household);
+      if (problem === null && keys?.members?.includes(accountId)) {
         // この人を混ぜられても、確かめた人として出さない
         const members = keys.members.filter((member) => member !== accountId);
         await hold(before, [{ ...keys, members }]);

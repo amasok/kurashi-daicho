@@ -270,6 +270,18 @@ describe('取り消しと鍵の入れ替え', () => {
     },
   );
 
+  it('取り消しを待つ間に閉じたら、次に開いた人に、前の人の理由を見せない', async () => {
+    const { aoi, sora, id } = await invited();
+    const [guest] = aoi.named(CAMP).invited;
+    if (!guest) return expect.fail('招待がない');
+    await open(sora, id);
+    await sora.households.accept('そら');
+    const asked = aoi.households.uninvite(id, guest, false);
+    aoi.households.close();
+    await asked;
+    expect(aoi.households.state().problem).toBeNull();
+  });
+
   it('入れ替えの印まで付いて、応答だけが届かなかったのなら、できたことにする', async () => {
     const { server, aoi, id } = await invited();
     const [guest] = aoi.named(CAMP).invited;
