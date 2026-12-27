@@ -93,6 +93,8 @@ async function owner(browser: Browser, email: string): Promise<Person> {
 async function openDocument(page: Page) {
   await page
     .getByRole('link', { name: /保証書|その他|レシート|説明書/ })
+    // 書類の付いた版が届く前は、「説明書を足す」だけがある
+    .filter({ hasNotText: 'を足す' })
     .first()
     .click();
   await expect(page.locator('main img, main canvas').first()).toBeVisible();

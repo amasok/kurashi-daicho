@@ -50,7 +50,8 @@ test('リンクで確かめた人を、次の保管庫には名前で招く。�
   ).toBeVisible();
   await look(aoi.page, '33-uninvite');
   await press(aoi.page, '取り消して、鍵を入れ替える');
-  await press(aoi.page, '鍵を入れ替える');
+  // 前の画面の「取り消して、鍵を入れ替える」を、もう一度押さない
+  await button(aoi.page, '鍵を入れ替える').click();
   await openKeys(aoi);
   await expect(aoi.page.getByText('鍵を新しくしました。')).toBeVisible();
   await expect(member(aoi.page, 'そら')).toHaveCount(0);
