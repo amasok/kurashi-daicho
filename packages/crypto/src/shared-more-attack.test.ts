@@ -706,7 +706,7 @@ describe('相手の控えの境目', () => {
   ])('%i 人に 1 人足すと %i 人になり、古い人から外れる', async (before, after, dropped) => {
     const contacts = many(before);
     const added: ConfirmedContact = { ...contact, confirmedAt: 9000 };
-    const kept = rememberContact(contacts, added);
+    const kept = rememberContact('account-manager', contacts, added);
     expect(kept).toHaveLength(after);
     expect(accounts(kept)).toContain('account-member');
     expect(accounts(contacts).filter((one) => !accounts(kept).includes(one))).toEqual(dropped);
@@ -719,13 +719,13 @@ describe('相手の控えの境目', () => {
   it('50 人いて、知っている人を確かめ直しても、だれも外れない', () => {
     const contacts = many(MAX_CONTACTS);
     for (const index of [1, 25, MAX_CONTACTS]) {
-      const kept = rememberContact(contacts, numbered(index, 9000));
+      const kept = rememberContact('account-manager', contacts, numbered(index, 9000));
       expect(accounts(kept).sort()).toEqual(accounts(contacts).sort());
     }
   });
 
   it('日時がすべて同じでも、足した人は残り、外れるのは 1 人', () => {
-    const kept = rememberContact(many(MAX_CONTACTS, 1000), contact);
+    const kept = rememberContact('account-manager', many(MAX_CONTACTS, 1000), contact);
     expect(kept).toHaveLength(MAX_CONTACTS);
     expect(new Set(accounts(kept)).size).toBe(MAX_CONTACTS);
     expect(kept.at(-1)).toEqual(contact);

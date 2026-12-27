@@ -32,7 +32,7 @@ export interface ContactsContext {
 
 /** リンクで確かめ合った相手。譲る伝言や名簿で知った人は入れない */
 export interface ConfirmedContact extends Contact {
-  /** 確かめたときに見せていた名前。出す前に domain の shownHouseholdName を通す */
+  /** 確かめたときに見せていた名前。長いままためないように、入れる前にも domain の shownHouseholdName を通す */
   readonly name: string;
   /** 確かめた日時 (1970 年からのミリ秒) */
   readonly confirmedAt: number;
@@ -67,13 +67,18 @@ export async function openContacts(
 
 /**
  * 確かめた相手を足す。もういる人は、名前と日時を新しくする。
- * 鍵の組は替えないので、同じ人に違う公開鍵が来たら、書き換えずに断る
+ * 鍵の組は替えないので、同じ人に違う公開鍵が来たら、書き換えずに断る。
+ * 招待と申し込みの中身のアカウントの ID は、相手が好きに書ける。サーバーが返した相手の ID と
+ * 同じことを確かめてから呼ぶ。違うまま入れると、名乗られた本人を後から足せなくなる
+ * @param account 控えの持ち主のアカウントの ID。自分は足さない
  */
 export function rememberContact(
+  account: string,
   contacts: readonly ConfirmedContact[],
   confirmed: ConfirmedContact,
 ): ConfirmedContact[] {
-  const known = contacts.find(({ account }) => account === confirmed.account);
+  if (confirmed.account === account) throw new CryptoError('invalid-input');
+  const known = contacts.find((contact) => contact.account === confirmed.account);
   if (known && !isSameContact(known, confirmed)) throw new CryptoError('invalid-input');
   const others = contacts
     .filter((contact) => contact !== known)

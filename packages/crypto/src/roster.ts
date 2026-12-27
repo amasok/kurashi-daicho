@@ -10,7 +10,7 @@ import {
   toList,
 } from './content.ts';
 import { CryptoError } from './error.ts';
-import { type ExchangeKeyPair, rosterSealKeyFor } from './exchange.ts';
+import { type ExchangeKeyPair, rosterSealKeyFor, toExchangePublicKey } from './exchange.ts';
 import { recordAdditionalData, type RecordKey } from './record.ts';
 import { open, seal } from './seal.ts';
 
@@ -26,7 +26,10 @@ export interface RosterContext {
   readonly vault: string;
   /** 名簿を暗号化した、保管庫の鍵の版 */
   readonly keyVersion: number;
-  /** 印を付けたオーナーの代 */
+  /**
+   * 印を付けたオーナーの代。古さは (代, 版) の順で比べる。見たことのある名簿の代より前なら、
+   * 版が大きくても、開く前に断る。前のオーナーは、前の代の名簿をいつまでも作れるため
+   */
   readonly term: number;
   /** 名簿の版。1 から始め、書き直すたびに進める */
   readonly version: number;
@@ -56,12 +59,16 @@ export async function sealRoster(
   requireListed(members, { account: manager.account, publicKey: manager.keyPair.publicKey });
   const content = encodeContent({ members: members.map(encodeContact) });
   // 待つ間に元のバッファが変わっても、名簿に入れた公開鍵で印を付ける
+  const keyPair = {
+    privateKey: manager.keyPair.privateKey,
+    publicKey: toExchangePublicKey(manager.keyPair.publicKey),
+  };
   const listed = toMembers(content);
   const digest = await sha256(content);
   const recipients = listed.filter(({ account }) => account !== manager.account);
   const seals = await Promise.all(
     recipients.map(async ({ account, publicKey }) => {
-      const { key } = await rosterSealKeyFor(manager.keyPair, publicKey);
+      const { key } = await rosterSealKeyFor(keyPair, publicKey);
       return { account, seal: await seal(key, sealAdditionalData(context, account), digest) };
     }),
   );

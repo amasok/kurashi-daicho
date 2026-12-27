@@ -50,7 +50,7 @@ export interface HouseholdNotes {
    * D1 を戻して前の管理者に戻ったら、その人より後を取り除き、いまの管理者として書く
    */
   readonly managers: readonly NotedManager[];
-  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、自分を足して渡す */
+  /** 管理者だけが持つ、鍵を渡す相手。自分は入れない。引き継ぎの伝言には、招待中の人を除き、自分を足して渡す */
   readonly members?: readonly NotedMember[];
 }
 

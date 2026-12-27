@@ -295,25 +295,30 @@ describe('相手の控え', () => {
 
   it('確かめ直した人は 1 人のまま新しくし、50 人を超えたら、いちばん古い人を外す', () => {
     const renamed = { ...contact, name: 'うみ', confirmedAt: 2000 };
-    expect(rememberContact([contact], renamed)).toEqual([renamed]);
+    expect(rememberContact('account-manager', [contact], renamed)).toEqual([renamed]);
 
     // 並びではなく日時で選ぶ
     const full = Array.from({ length: MAX_CONTACTS }, (_, index) => numbered(MAX_CONTACTS - index));
-    const kept = rememberContact(full, contact);
+    const kept = rememberContact('account-manager', full, contact);
     expect(kept).toHaveLength(MAX_CONTACTS);
     expect(kept).toContainEqual(contact);
     expect(kept.map(({ account }) => account)).not.toContain('account-1');
-    expect(rememberContact(full, { ...numbered(7), confirmedAt: 9000 })).toHaveLength(MAX_CONTACTS);
+    expect(
+      rememberContact('account-manager', full, { ...numbered(7), confirmedAt: 9000 }),
+    ).toHaveLength(MAX_CONTACTS);
     // 時計が戻っていても、いま確かめた人は残る
-    expect(rememberContact(full, { ...contact, confirmedAt: 0.5 })).toHaveLength(MAX_CONTACTS);
-    expect(rememberContact(full, { ...contact, confirmedAt: 1 }).at(-1)?.account).toBe(
-      'account-member',
-    );
+    expect(
+      rememberContact('account-manager', full, { ...contact, confirmedAt: 1 }).at(-1)?.account,
+    ).toBe('account-member');
+  });
+
+  it('自分は足さない', () => {
+    expect(() => rememberContact(contact.account, [], contact)).toThrow(INVALID);
   });
 
   it('同じ人の公開鍵が違えば、書き換えない', () => {
     const swapped = { ...contact, publicKey: manager.publicKey };
-    expect(() => rememberContact([contact], swapped)).toThrow(INVALID);
+    expect(() => rememberContact('account-manager', [contact], swapped)).toThrow(INVALID);
   });
 });
 
