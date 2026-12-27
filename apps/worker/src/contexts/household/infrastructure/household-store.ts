@@ -30,7 +30,8 @@ import {
   withinLimit,
 } from './conditions.ts';
 import { selectInvited, selectReceived } from './direct-invite-store.ts';
-import { firstRoster, toRoster } from './roster.ts';
+import { NO_HANDOVER_VALUES, selectHandoverMessages, selectHandoverRequests } from './handovers.ts';
+import { firstRoster, rosterFollows, rosterValues, toRoster } from './roster.ts';
 import { householdEvents, householdInvites, householdMembers, households } from './schema.ts';
 
 /** 1 回に返す、もう入っていない保管庫の数。端末は、返ってこないものを消さないだけで済む */
@@ -51,7 +52,7 @@ export function householdStore(
       const vault = sql`${households.vaultId}`;
       const mine = sql`(SELECT mine.vault_id FROM household_members AS mine WHERE mine.account_id = ${accountId} AND mine.ended_at IS NULL)`;
       // 1 つの batch で読むので、途中に書き込みが挟まって食い違うことはない
-      const [[decided], found, members, invites, left, ended, invited, received, [contacts]] =
+      const [[decided], found, members, invites, left, ended, invited, received, ...rest] =
         await db.batch([
           db.select({ outcome }).from(ONE_ROW),
           db
@@ -187,8 +188,11 @@ export function householdStore(
           selectInvited(db, access, accountId, now, allowed),
           selectReceived(db, access, accountId, now, allowed),
           selectContacts(db, accountId, allowed),
+          selectHandoverRequests(db, accountId, now, allowed),
+          selectHandoverMessages(db, accountId, allowed),
         ]);
       if (!decided) throw new Error('households were not read');
+      const [[contacts], asked, messages] = rest;
       if (decided.outcome) return { refusal: decided.outcome };
       return {
         households: found.map(
@@ -201,6 +205,10 @@ export function householdStore(
                 ...{ id, role, expiresAt },
                 accountId: guest,
               })),
+            handover: asked.find(({ vaultId }) => vaultId === household.id)?.request ?? null,
+            handoverMessages: messages
+              .filter(({ vaultId }) => vaultId === household.id)
+              .map(({ message }) => message),
             // 確かめ直しを待つ間は、オーナーのほかの人に鍵を渡さない
             keyWrap: opened ? toKeyWrap(sharedWrap, memberWrap) : null,
             previousKeys: opened ? (JSON.parse(household.previousKeys) as PreviousKey[]) : [],
@@ -294,7 +302,7 @@ export function householdStore(
         db
           .insert(households)
           .select(
-            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL, ${firstRoster(roster)} WHERE ${counted}`,
+            sql`SELECT ${id}, ${accountId}, 1, ${name}, ${version}, 1, ${now}, 0, 0, 0, NULL, ${firstRoster(roster)}, ${NO_HANDOVER_VALUES} WHERE ${counted}`,
           ),
         db
           .insert(householdMembers)
@@ -305,7 +313,7 @@ export function householdStore(
       return toOutcome(decided);
     },
 
-    async rewrap(vault, { keyVersion, keyWrap, notes, contacts }, proven) {
+    async rewrap(vault, { keyVersion, keyWrap, notes, contacts, roster }, proven) {
       const { session, now } = proven;
       const { accountId } = session;
       const vaultId = sql`${vault}`;
@@ -318,6 +326,8 @@ export function householdStore(
       const allowedToAsk: Parameters<typeof firstUnmet<Outcome>>[0] = [
         ...proof(access, proven),
         ['not-found', memberOf(accountId, vaultId)],
+        // 名簿を作れるのは、いまのオーナーだけ
+        ['not-allowed', roster ? permitted(accountId, vaultId, 'approve') : sql`1`],
       ];
       const outcome = firstUnmet<Outcome>([
         ...allowedToAsk,
@@ -331,15 +341,23 @@ export function householdStore(
         ['not-found', sql`${own} IS NOT NULL OR ${received} IS NOT NULL`],
         [
           'household-changed',
-          sql`${notes.term} = ${term} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version} AND ${contactsFollow(accountId, contacts)}`,
+          sql`${notes.term} = ${term} AND ${versionBefore('notes_version', vaultId, me)} + 1 = ${notes.version} AND ${contactsFollow(accountId, contacts)} AND ${rosterFollows(vaultId, roster)}`,
         ],
       ]);
       const allowed = sql`${outcome} IS NULL`;
       const wrap = { accountId, vaultId, keyVersion, createdAt: now };
+      const written = mine(
+        sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`,
+      );
       const [[decided]] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
         // 控えを書くまで、`outcome` は変わらない。届いた包みを消す文は、いま書けたものを見る
-        access.putSharedWrap(d1, { ...wrap, keyWrap }, allowed),
+        access.putSharedWrap(
+          d1,
+          { ...wrap, keyWrap },
+          // オーナーが替わって控えを書き足すだけなら、包みはそのまま
+          sql`${allowed} AND (${own} IS NULL OR ${received} IS NOT NULL)`,
+        ),
         db
           .update(householdMembers)
           .set({ notes: notes.content, notesVersion: notes.version, notesTerm: notes.term })
@@ -350,16 +368,31 @@ export function householdStore(
               allowed,
             ),
           ),
+        ...(roster
+          ? [
+              db
+                .update(households)
+                .set(rosterValues(roster, keyVersion))
+                .where(
+                  and(
+                    eq(households.vaultId, vault),
+                    written,
+                    rosterFollows(vaultId, roster),
+                    sql`${firstUnmet(allowedToAsk)} IS NULL`,
+                  ),
+                ),
+            ]
+          : []),
         ...putContacts(
           d1,
           accountId,
           contacts,
-          sql`${mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`)} AND ${contactsFollow(accountId, contacts)} AND ${firstUnmet(allowedToAsk)} IS NULL`,
+          sql`${written} AND ${contactsFollow(accountId, contacts)} AND ${firstUnmet(allowedToAsk)} IS NULL`,
         ),
         access.removeMemberWrap(
           d1,
           wrap,
-          sql`${firstUnmet(allowedToAsk)} IS NULL AND ${own} = ${keyWrap} AND ${mine(sql`mine.notes_version = ${notes.version} AND mine.notes = ${notes.content}`)}`,
+          sql`${firstUnmet(allowedToAsk)} IS NULL AND ${own} = ${keyWrap} AND ${written}`,
         ),
       ]);
       return toOutcome(decided);

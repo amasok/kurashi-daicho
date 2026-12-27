@@ -1,8 +1,11 @@
 import {
   type AcceptDirectInviteRequest,
+  type AcceptHandoverRequest,
   type ApproveRequest,
   type CancelDirectInviteRequest,
+  type CancelHandoverRequest,
   type ChangeRoleRequest,
+  type CompleteHandoverRequest,
   type CreateDirectInviteRequest,
   type CreateHouseholdRequest,
   type CreateSharedInviteRequest,
@@ -11,6 +14,7 @@ import {
   openSharedInviteResponseSchema,
   type RemoveMembersRequest,
   type RenameRequest,
+  type RequestHandoverRequest,
   type RequestToJoinRequest,
   type RewrapSharedRequest,
   sharedEventsResponseSchema,
@@ -77,6 +81,7 @@ interface Encoding {
 
 const SHARED = '/api/shared';
 const invitesOf = (vaultId: string) => `${SHARED}/${vaultId}/invites`;
+const handoverOf = (vaultId: string) => `${SHARED}/${vaultId}/handover`;
 const directInvitesOf = (vaultId: string) => `${SHARED}/${vaultId}/direct-invites`;
 
 /** @param http 自分の API を呼ぶ。失敗は `householdError` で作った例外になる */
@@ -124,6 +129,7 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
       ...opened(found.roster),
       seal: found.roster.seal === null ? null : decode(found.roster.seal),
     },
+    handoverMessages: found.handoverMessages.map(opened),
   });
 
   return {
@@ -167,13 +173,14 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
         roster: encodeRoster(roster),
       } satisfies CreateHouseholdRequest);
     },
-    async rewrap(vaultId, { keyVersion, keyWrap, notes, contacts }, authKey) {
+    async rewrap(vaultId, { keyVersion, keyWrap, notes, contacts, roster }, authKey) {
       await http.put(`${SHARED}/${vaultId}/wrap`, {
         authKey: encode(authKey),
         keyVersion,
         keyWrap: encode(keyWrap),
         notes: { ...encodeVersioned(notes), term: notes.term },
         ...(contacts && { contacts: encodeVersioned(contacts) }),
+        ...(roster && { roster: encodeRoster(roster) }),
       } satisfies RewrapSharedRequest);
     },
     async invite(vaultId, { id, keyVersion, lookup, content, secret, role }, authKey) {
@@ -306,6 +313,28 @@ export function householdApi(http: Http, { encode, decode }: Encoding): Househol
     },
     async disband(vaultId, authKey) {
       await http.delete(`${SHARED}/${vaultId}`, { authKey: encode(authKey) });
+    },
+    async askHandover(vaultId, id, accountId) {
+      await http.post(handoverOf(vaultId), { id, accountId } satisfies RequestHandoverRequest);
+    },
+    async cancelHandover(vaultId, id) {
+      await http.delete(handoverOf(vaultId), { id } satisfies CancelHandoverRequest);
+    },
+    async acceptHandover(vaultId, id, authKey) {
+      await http.post(`${handoverOf(vaultId)}/accept`, {
+        ...{ id, authKey: encode(authKey) },
+      } satisfies AcceptHandoverRequest);
+    },
+    async completeHandover(vaultId, handover, authKey) {
+      const { id, accountId, keyVersion, term, messages, event } = handover;
+      await http.post(`${handoverOf(vaultId)}/complete`, {
+        ...{ id, accountId, keyVersion, term, authKey: encode(authKey) },
+        messages: messages.map((message) => ({
+          accountId: message.accountId,
+          content: encode(message.content),
+        })),
+        event: encodeEvent(event),
+      } satisfies CompleteHandoverRequest);
     },
   };
 }

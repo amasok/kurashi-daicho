@@ -499,5 +499,29 @@ describe('ほかのタブと鍵を分け合う', () => {
       seen: { name: 2, notes: 4 },
     });
     expect(seen.seen).toEqual({ name: 3, notes: 4 });
+
+    // オーナーは、後から確かめたほう。前のオーナーに戻ったと確かめたら、代が小さくても新しい
+    const { manager } = keys;
+    const heir = { ...manager, account: 'heir', term: 2 };
+    const given = { ...at(1), manager: heir, former: [manager], seen: { 'roster:2': 5, notes: 1 } };
+    const back = { ...at(1), manager, ownerFloor: 2000 };
+    for (const [before, next] of [
+      [given, at(1)],
+      [at(1), given],
+      [at(2), given],
+    ] as const) {
+      expect(only([before], next)).toMatchObject({ manager: heir, former: [manager] });
+    }
+    for (const [before, next] of [
+      [given, back],
+      [back, given],
+      [{ ...at(2), ...given, vault: at(2).vault }, back],
+    ] as const) {
+      const kept = only([before], next);
+      expect(kept).toMatchObject({ manager: { term: 1 }, ownerFloor: 2000 });
+      expect(kept.former).toBeUndefined();
+      // 後の代の名簿を見たことは忘れる
+      expect(kept.seen).not.toHaveProperty(['roster:2']);
+    }
   });
 });

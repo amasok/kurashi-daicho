@@ -235,10 +235,10 @@ export class Person {
 
   /** 招く要求 */
   async newInvite(role: MemberRole = 'edit'): Promise<MadeInvite> {
-    const { id: vault, keyVersion } = await this.shared();
+    const { id: vault, keyVersion, term } = await this.shared();
     const [id, secret] = [crypto.randomUUID(), generateInviteSecret()];
     const { own } = await this.keyPair();
-    const manager = { account: this.id, publicKey: own.publicKey, name: this.name, term: 1 };
+    const manager = { account: this.id, publicKey: own.publicKey, name: this.name, term };
     const context = { vault, keyVersion, invite: id };
     const lookup = base64Url(await deriveInviteLookup(secret));
     const notesKey = await notesKeyFromAccountKey(this.account.accountKey);

@@ -15,7 +15,7 @@
 ## よく使うコマンド
 
 - 確かめる: `npm run format:check && npm run typecheck && npm run lint && npm run build && npm test`
-- 画面のテスト: `npm run test:e2e` (中で build する)
+- 画面のテスト: `npm run test:e2e` (中で build する)。速さだけは、ほかと並べずに `npm run test:speed` で測る
 - PDF を描く部屋の形の試し: `npm run test:room` (Chromium・WebKit・Firefox。build はしない)
 - 1 つだけ: `npx vitest run --project worker`、`npx playwright test e2e/offline.spec.ts`
 - 依存の向き: `npm run lint:deps`。規則は `.dependency-cruiser.mjs`、違反の見本は `tools/boundaries/`

@@ -1,12 +1,14 @@
 import {
   type Contact,
+  type NotedManager,
   openRoster,
   recordKeyFromVaultKey,
   rosterSealKeyFrom,
   sealRoster,
 } from '@torisetsu/crypto';
-import type { HouseholdKeys, OpenedVault } from '../../vault/index.ts';
+import { type HouseholdKeys, type OpenedVault, ROSTER_SEEN as SEEN } from '../../vault/index.ts';
 import { nextVersion, type OwnKeys } from './keys.ts';
+import { chainOf } from './owners.ts';
 import type { NewRoster, StoredHousehold } from './ports.ts';
 
 // 名簿。オーナーが確かめた全員の並び。サーバーが人を混ぜて見せるのに、ほかの人も気づけるようにする
@@ -34,9 +36,7 @@ export async function newRoster(
   };
 }
 
-/** 見たことのある名簿の版を、代ごとに覚える項目 */
-const SEEN = 'roster:';
-
+/** 見たことのある名簿の版を、代ごとに覚える */
 const seenIn = (seen: HouseholdKeys['seen'], term: number): number =>
   seen?.[`${SEEN}${String(term)}`] ?? 0;
 
@@ -55,28 +55,43 @@ export const withRoster = (
 ): HouseholdKeys => ({ ...keys, seen: { ...keys.seen, [`${SEEN}${String(term)}`]: version } });
 
 /**
+ * その名簿を作った、確かめたオーナー。譲り受けた人が次に鍵を開くまでは、前の代のものを使う
+ * @returns 名簿がないか、見たことのあるものより古いか、確かめていない人のものなら undefined
+ */
+export function authorOf(
+  { keyVersion, roster }: Pick<StoredHousehold, 'keyVersion' | 'roster'>,
+  keys: HouseholdKeys,
+): NotedManager | undefined {
+  // 鍵を入れ替えた後の、前の名簿には、外した人が残っている
+  if (!roster || roster.keyVersion !== keyVersion || keys.vault?.keyVersion !== keyVersion) {
+    return undefined;
+  }
+  const { term, version } = roster;
+  if (isOlder(keys.seen ?? {}, term, version)) return undefined;
+  return chainOf(keys).find((owner) => owner.term === term);
+}
+
+/**
  * オーナーが確かめた人の ID
  * @returns 名簿がないか、使えなければ null。だれも確かめていないのと同じに扱う
  */
 export async function readRoster(
   accountId: string,
-  { id, keyVersion, roster }: StoredHousehold,
-  { vault, exchange, manager, seen = {} }: HouseholdKeys,
+  found: StoredHousehold,
+  keys: HouseholdKeys,
 ): Promise<{
   readonly accounts: ReadonlySet<string>;
   readonly seen: Readonly<Record<string, number>>;
 } | null> {
-  // 鍵を入れ替えた後の、前の名簿には、外した人が残っている
-  if (!roster?.seal || roster.keyVersion !== keyVersion || vault?.keyVersion !== keyVersion) {
-    return null;
-  }
+  const author = authorOf(found, keys);
+  const { id, keyVersion, roster } = found;
+  const { vault, exchange } = keys;
+  if (!author || !vault || !roster?.seal) return null;
   const { term, version, content, seal } = roster;
-  // 確かめたオーナーの、いまの代のものだけを使う
-  if (term !== manager.term || isOlder(seen, term, version)) return null;
   try {
     const members = await openRoster(
       await recordKeyFromVaultKey(vault.key),
-      await rosterSealKeyFrom(manager.publicKey, exchange),
+      await rosterSealKeyFrom(author.publicKey, exchange),
       { vault: id, keyVersion, term, version, recipient: accountId },
       { roster: content, seal },
     );

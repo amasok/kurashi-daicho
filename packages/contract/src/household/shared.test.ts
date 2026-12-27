@@ -20,6 +20,8 @@ const household = {
   left: [{ accountId: ID, name }],
   roster: { version: 1, term: 1, keyVersion: 1, content: sealed, seal: wrap },
   directInvites: [{ id: ID, accountId: ID, role: 'view', expiresAt: 1 }],
+  handover: { id: ID, accountId: ID, expiresAt: 1, acceptedAt: null },
+  handoverMessages: [{ term: 2, managerId: ID, keyVersion: 1, content: sealed }],
   ...{ agentAccess: true, agentPeople: true },
 };
 const received = {

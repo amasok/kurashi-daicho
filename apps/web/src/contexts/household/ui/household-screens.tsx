@@ -5,11 +5,12 @@ import type { Households } from '../application/household.ts';
 import type { HouseholdState } from '../application/state.ts';
 import { NewHouseholdScreen } from './create.tsx';
 import { InvitedScreen, ReceivedScreen } from './direct-invite.tsx';
+import { HandOverScreen, TakeOverScreen } from './handover.tsx';
 import { HouseholdScreen, MissingScreen, PersonalScreen } from './household.tsx';
 import { InviteMadeScreen, InviteScreen } from './invite.tsx';
 import { JoinScreen } from './join.tsx';
 import { BLOCKED, READ_ONLY } from './messages.ts';
-import { invitePath, rotatePath, vaultPath, vaultRouteOf } from './navigation.ts';
+import { handoverPath, invitePath, rotatePath, vaultPath, vaultRouteOf } from './navigation.ts';
 import { MemberScreen, NamesScreen } from './people.tsx';
 import { ReviewScreen } from './review.tsx';
 import { RotateScreen } from './rotate.tsx';
@@ -184,6 +185,21 @@ export function HouseholdScreens({
       route.screen === 'person' && isManager
         ? household.invited.find(({ accountId }) => accountId === route.accountId)
         : undefined;
+    const { handover } = household;
+    if (route.screen === 'handover' && household.keys === 'open') {
+      const heir = household.members.find(({ accountId }) => accountId === route.accountId);
+      const onEnded = () => {
+        goTo(vaultPath(household.id), { replace: true });
+      };
+      if (isManager && heir && !heir.isSelf) {
+        return <HandOverScreen {...inside} key={heir.accountId} member={heir} onEnded={onEnded} />;
+      }
+      if (heir?.isSelf && handover?.accountId === heir.accountId) {
+        return (
+          <TakeOverScreen {...inside} key={handover.id} handover={handover} onEnded={onEnded} />
+        );
+      }
+    }
     if (guest) {
       return (
         <InvitedScreen
@@ -206,6 +222,10 @@ export function HouseholdScreens({
           key={member.accountId}
           member={member}
           showsAgents={usesAgents || household.agentAccess}
+          onHandOver={() => {
+            households.dismiss();
+            goTo(handoverPath(household.id, member.accountId));
+          }}
           onRemove={() => {
             households.dismiss();
             households.prepare({ choices: { [member.accountId]: 'remove' } });

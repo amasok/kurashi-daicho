@@ -1,3 +1,6 @@
+import type { HouseholdState } from '../contexts/household/index.ts';
+import { vaultTitle } from '../contexts/household/ui/messages.ts';
+import { vaultPath } from '../contexts/household/ui/navigation.ts';
 import type { Identity, IdentityState } from '../contexts/identity/index.ts';
 import { BackBar, Heading, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import type { Library, LibraryState } from '../contexts/library/index.ts';
@@ -11,6 +14,7 @@ export function WithdrawScreen({
   library,
   state,
   products,
+  households: { list },
   online,
   available,
   detached,
@@ -20,6 +24,7 @@ export function WithdrawScreen({
   library: Library;
   state: IdentityState;
   products: LibraryState;
+  households: HouseholdState;
   online: boolean;
   /** 製品の機能が切なら false */
   available: boolean;
@@ -28,6 +33,11 @@ export function WithdrawScreen({
   onBack: () => void;
 }) {
   const { unsent } = products;
+  /** ほかの人もいる、オーナーの保管庫 */
+  const owned =
+    typeof list === 'object'
+      ? list.households.filter(({ role, members }) => role === 'manager' && members.length > 1)
+      : [];
   const disabled = state.busy || !online || detached;
   return (
     <>
@@ -53,6 +63,20 @@ export function WithdrawScreen({
             取り消すかもしれないなら、復旧キーを捨てないでください。どちらの鍵もないと、取り消せません。
           </p>
         </section>
+        {owned.length > 0 && (
+          <section className="section">
+            <h2>オーナーの保管庫</h2>
+            <p className="note">
+              退会すると、30
+              日後に、オーナーのいない保管庫になり、だれも人を招いたり外したりできなくなります。先に、ほかの人にオーナーを譲るか、全員を外してなくしてください。
+            </p>
+            {owned.map((household) => (
+              <Link key={household.id} className="button" to={vaultPath(household.id)}>
+                {vaultTitle(household)}を見る
+              </Link>
+            ))}
+          </section>
+        )}
         {available && (
           <section className="section">
             <h2>先に書き出す</h2>

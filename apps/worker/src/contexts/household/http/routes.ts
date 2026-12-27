@@ -23,6 +23,7 @@ import {
 import { Hono } from 'hono';
 import { prove } from '../application/prove.ts';
 import { agentSettingRoutes } from './agent-routes.ts';
+import { handoverRoutes } from './handover-routes.ts';
 import {
   type HouseholdEnv,
   invalid,
@@ -54,6 +55,7 @@ export function sharedRoutes() {
         previousKeys: [...one.previousKeys],
         left: [...one.left],
         directInvites: [...one.directInvites],
+        handoverMessages: [...one.handoverMessages],
       })),
       received: [...found.received],
       contacts: found.contacts,
@@ -258,6 +260,8 @@ export function sharedRoutes() {
       await household.directInvites.accept(vaultId, { ...acceptance, inviteId }, proven),
     );
   });
+
+  routes.route('/:vault/handover', handoverRoutes());
 
   return routes;
 }

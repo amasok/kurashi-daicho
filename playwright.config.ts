@@ -11,8 +11,6 @@ const EMAILS = Array.from({ length: 400 }, (_, index) => `e2e-${String(index + 1
 
 export default defineConfig({
   testDir: 'e2e',
-  // 部屋と暗号の試しは playwright.room.config.ts で流す
-  testIgnore: ['room/**', 'crypto/**'],
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
@@ -20,7 +18,16 @@ export default defineConfig({
     timezoneId: TIME_ZONE,
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: devices['Desktop Chrome'] }],
+  projects: [
+    // 部屋と暗号の試しは playwright.room.config.ts で流す
+    {
+      name: 'chromium',
+      testIgnore: ['room/**', 'crypto/**', 'speed/**'],
+      use: devices['Desktop Chrome'],
+    },
+    // 速さは、ほかのテストと並べずに測る
+    { name: 'speed', testDir: 'e2e/speed', use: devices['Desktop Chrome'] },
+  ],
   // 本番と同じ配り方 (静的ファイルと Worker) で確かめる
   webServer: [
     {

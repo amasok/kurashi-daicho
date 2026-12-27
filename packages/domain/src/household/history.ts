@@ -4,6 +4,7 @@ export const HOUSEHOLD_EVENT_KINDS = [
   'left',
   'removed',
   'role-changed',
+  'handed-over',
   /** 記録を、別の保管庫へ移した */
   'moved-out',
   /** エージェントの設定を変えた。`accountId` は、保管庫の設定ならオーナー、人ごとの可・不可ならその人 */

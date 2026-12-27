@@ -5,6 +5,7 @@ import { newToken, TOKENS } from './support/agent.ts';
 import { count, expectError } from './support/client.ts';
 import { withdraw } from './support/email-change.ts';
 import { expectCovered, Files, stored } from './support/files.ts';
+import { agree, cancel, handOver, noteOwner } from './support/handover.ts';
 import { admit, type Person, setUp } from './support/household.ts';
 import { expectExactUsage, Library, recordOf } from './support/library.ts';
 import { DAY, runDaily } from './support/reset.ts';
@@ -252,6 +253,7 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     'household_members',
     'household_invites',
     'household_events',
+    'household_handovers',
     'products',
     'product_counts',
     'files',
@@ -349,6 +351,40 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await run(ended, 2);
     expect(await guest.shared()).toMatchObject({ managerId: null, needsCheck: false });
     await libraryOf(guest).add();
+  });
+
+  it.each([
+    ['前のオーナーに戻る', false],
+    ['譲った後に外された前のオーナーは、オーナーに戻らない', true],
+  ])('譲る前に戻すと、%s', async (_name, isRemoved) => {
+    const { server, owner, guest, others } = await setUp(3);
+    const [other] = others as [Person];
+    const everyone = [owner, guest, other];
+    await owner.create();
+    await join(server, owner, guest, other);
+    const asked = await agree(owner, guest);
+    const restore = await snapshot();
+    expect((await cancel(owner, asked)).status).toBe(204);
+    await handOver(owner, guest, everyone);
+    expect((await guest.rewrap(await noteOwner(guest))).status).toBe(204);
+    if (isRemoved) await guest.remove(owner);
+    const ended = await note();
+    await restore();
+    await run(ended, 2);
+    // 頼んでいた譲渡も消える
+    expect(await guest.shared()).toMatchObject({
+      ...{ managerId: isRemoved ? null : owner.id, term: 1 },
+      ...{ needsCheck: !isRemoved, handover: null, handoverMessages: [] },
+    });
+    if (isRemoved) {
+      expect((await owner.list()).households).toEqual([]);
+      return;
+    }
+    await owner.remove();
+    expect(await guest.shared()).toMatchObject({ managerId: owner.id, term: 1 });
+    // もう一度譲ると、代は、戻す前に使ったどの番号とも重ならない
+    await handOver(owner, guest, everyone);
+    expect(await other.shared()).toMatchObject({ managerId: guest.id, term: 2001 });
   });
 
   it('共有の保管庫がなくても、止めたエージェントと、切った設定が生き返らない', async () => {

@@ -21,6 +21,7 @@ import {
   withinLimit,
 } from './conditions.ts';
 import { heirOf } from './departures.ts';
+import { dropHandover, dropMessages, NO_HANDOVER } from './handovers.ts';
 import { rosterFollows, rosterValues } from './roster.ts';
 import {
   householdDirectInvites,
@@ -170,6 +171,7 @@ export function memberStore(
             nameVersion: name.version,
             rotationDue: false,
             checkDue: false,
+            ...NO_HANDOVER,
             ...rosterValues(roster, nextKeyVersion),
           })
           .where(and(eq(households.vaultId, vault), begun)),
@@ -177,6 +179,7 @@ export function memberStore(
         db
           .delete(householdDirectInvites)
           .where(and(eq(householdDirectInvites.vaultId, vault), begun)),
+        dropMessages(d1, { accountIds: leaving, vaultId: vault }, begun),
         db
           .insert(householdEvents)
           .select(
@@ -222,8 +225,13 @@ export function memberStore(
         ...(event ? [addEvent('left', { ...event, vaultId, accountId, now }, allowed)] : []),
         db
           .update(households)
-          .set({ rotationDue: true, endedAt: sql`CASE WHEN ${heir} IS NULL THEN ${now} END` })
+          .set({
+            rotationDue: true,
+            endedAt: sql`CASE WHEN ${heir} IS NULL THEN ${now} END`,
+            ...NO_HANDOVER,
+          })
           .where(and(eq(households.vaultId, vault), allowed)),
+        dropMessages(d1, { accountIds: me, vaultId: vault }, allowed),
         // 鍵の版の条件も、保管庫と一緒に消える。続く文は、終わった保管庫かどうかを見る
         access.deleteHouseholdVaults(d1, last),
         db
@@ -275,6 +283,12 @@ export function memberStore(
         const outcome = firstUnmet(checks);
         const [[decided]] = await db.batch([
           db.select({ outcome }).from(ONE_ROW),
+          // 「見るだけ」の人は、オーナーを譲り受けられない
+          dropHandover(
+            d1,
+            vault,
+            sql`${households.handoverTo} = ${memberId} AND ${outcome} IS NULL`,
+          ),
           ...write(sql`${outcome} IS NULL`),
         ]);
         return toOutcome(decided);
