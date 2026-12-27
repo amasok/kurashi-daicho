@@ -4,6 +4,7 @@ declare const calendar: unique symbol;
 export type CalendarDate = string & { readonly [calendar]: true };
 
 const DAY = 24 * 60 * 60_000;
+const JAPAN_OFFSET = 9 * 60 * 60_000;
 // 月を足しても年が 4 桁に収まり、文字列の順が崩れない範囲
 const PATTERN = /^(?:19|2\d)\d{2}-\d{2}-\d{2}$/;
 
@@ -30,6 +31,9 @@ export function lastDayOfPeriod(start: CalendarDate, months: number): CalendarDa
 export function daysBetween(from: CalendarDate, to: CalendarDate): number {
   return (Date.parse(to) - Date.parse(from)) / DAY;
 }
+
+/** 日本の日付。使う人の時差が分からない、サーバーで使う */
+export const dateInJapan = (now: number): CalendarDate => format(now + JAPAN_OFFSET);
 
 function parts(date: string) {
   return {

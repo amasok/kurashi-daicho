@@ -1,7 +1,7 @@
 // 暗号の部品。Web 標準の WebCrypto だけを使い、端末と Workers の両方で動く。
 export { hashAuthKey, verifyAuthKey } from './auth-key.ts';
 export type { Bytes } from './bytes.ts';
-export { formatAgentToken } from './agent-token.ts';
+export { formatAgentToken, parseAgentToken } from './agent-token.ts';
 export {
   deriveAgentTokenLookup,
   deriveAuthKey,

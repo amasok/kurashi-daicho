@@ -1,4 +1,4 @@
-export { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+export { type CalendarDate, dateInJapan, parseCalendarDate } from './calendar-date.ts';
 export {
   addDocument,
   documentsInUse,

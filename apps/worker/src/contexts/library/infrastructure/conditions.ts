@@ -1,5 +1,6 @@
-import { type SQL, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { OpenSession } from '../application/ports.ts';
+import { products } from './schema.ts';
 
 /**
  * だれが保管庫を開けるかの条件。identity と vault の表を読むので、それぞれのコンテキストが
@@ -22,6 +23,23 @@ export const ALL = 'all';
 
 /** base64url (`=` なし) の文字列の、元のバイト数 */
 export const byteLength = (text: SQL) => sql`(length(${text}) * 3 / 4)`;
+
+/**
+ * `after` より後の変更の、1 回に返す分。記録を読む前に大きさで切る。1 つ目は、大きさによらず入れる
+ * @param only 数える前に除くものがあれば、その条件
+ */
+export function pageAfter(
+  vaultId: string,
+  after: number,
+  size: { readonly products: number; readonly recordBytes: number },
+  only = sql`1`,
+) {
+  return {
+    source: sql`(SELECT sized.id, row_number() OVER (ORDER BY sized.change) AS position, sum(sized.bytes) OVER (ORDER BY sized.change) AS total FROM (SELECT id, change, coalesce(${byteLength(sql`record`)}, 0) AS bytes FROM products WHERE vault_id = ${vaultId} AND change > ${after} AND ${only} ORDER BY change LIMIT ${size.products}) AS sized) AS page`,
+    joined: and(eq(products.vaultId, vaultId), eq(products.id, sql`page.id`)),
+    fits: sql`(page.position = 1 OR page.total <= ${size.recordBytes})`,
+  };
+}
 
 /** 上から順に見て、はじめに成り立たなかったものの名前。すべて成り立てば NULL */
 export const firstUnmet = <Name extends string>(checks: readonly (readonly [Name, SQL])[]) =>

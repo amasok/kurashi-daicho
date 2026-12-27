@@ -115,15 +115,16 @@ describe('デプロイの設定', () => {
     });
 
     it('ファイルの分を足しても、1 日に D1 に書く行は無料の枠 (10 万行) に収まる', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・agent-tokens・mcp で測る
       const rows =
         total('R2_WRITE_DAILY_LIMIT') * 12 +
         total('R2_READ_DAILY_LIMIT') +
         total('LIBRARY_WRITE_DAILY_LIMIT') * 8 +
         total('ANONYMOUS_CODE_DAILY_LIMIT') * 20 +
         total('ANONYMOUS_CHALLENGE_DAILY_LIMIT') * 3 +
-        total('AGENT_TOKEN_DAILY_LIMIT') * 12;
-      expect(rows).toBeLessThanOrEqual(92_000);
+        total('AGENT_TOKEN_DAILY_LIMIT') * 12 +
+        total('AGENT_CALL_DAILY_LIMIT');
+      expect(rows).toBeLessThanOrEqual(94_000);
     });
 
     it('環境ごとに 1 つのバケットだけを使い、名前のほかは何も付けない', () => {
@@ -182,16 +183,25 @@ describe('デプロイの設定', () => {
     expect(env.production?.vars.LIBRARY_ENABLED).toBe('false');
   });
 
-  it('エージェントをつなぐ機能は、できるまで切っておく。作る数は、知らせのメールの枠の半分まで', () => {
+  it('エージェントをつなぐ機能は、できるまで本番では切っておく。作る数は、知らせのメールの枠の半分まで', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
     expect(Object.keys(env)).toEqual(['development', 'production']);
+    expect(env.production?.vars.AGENT_ENABLED).toBe('false');
     for (const { vars } of Object.values(env)) {
-      expect(vars.AGENT_ENABLED).toBe('false');
       const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];
       expect(Number(made)).toBeLessThanOrEqual(Number(notices) / 2);
     }
+  });
+
+  it('画面のファイルより先に Worker に渡すのは、API・MCP・/.well-known/ だけ', () => {
+    const { assets } = parseJsonc(jsonc) as { assets: { run_worker_first: string[] } };
+    expect(assets.run_worker_first).toEqual([
+      ...['/api', '/api/*'],
+      ...['/mcp', '/mcp/*'],
+      '/.well-known/*',
+    ]);
   });
 
   // 変えると、作ったパスキーがすべて使えなくなる

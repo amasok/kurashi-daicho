@@ -1,4 +1,5 @@
 import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
+import type { CallLimits } from '../contexts/agent/infrastructure/session-store.ts';
 import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
 import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
@@ -48,6 +49,14 @@ export function readAgentSettings(env: Env): { creatable: boolean; createsPerDay
   return {
     creatable: text(env.AGENT_ENABLED) === 'true',
     createsPerDay: readLimit('AGENT_TOKEN_DAILY_LIMIT', env.AGENT_TOKEN_DAILY_LIMIT),
+  };
+}
+
+export function readAgentCallLimits(env: Env): CallLimits {
+  const { AGENT_ACCOUNT_CALL_DAILY_LIMIT, AGENT_CALL_DAILY_LIMIT } = env;
+  return {
+    perAccount: readLimit('AGENT_ACCOUNT_CALL_DAILY_LIMIT', AGENT_ACCOUNT_CALL_DAILY_LIMIT),
+    all: readLimit('AGENT_CALL_DAILY_LIMIT', AGENT_CALL_DAILY_LIMIT),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCalendarDate } from './calendar-date.ts';
+import { dateInJapan, parseCalendarDate } from './calendar-date.ts';
 import { date, id, product } from './test-support.ts';
 import { nearestWarranty, warrantyExpiry, warrantyState } from './warranty.ts';
 
@@ -28,6 +28,11 @@ describe('日付', () => {
   ])('%j を断る', (text) => {
     expect(parseCalendarDate(text)).toBeUndefined();
   });
+});
+
+it('日本の日付は、UTC の 15 時に変わる', () => {
+  expect(dateInJapan(Date.UTC(2026, 11, 31, 14, 59, 59, 999))).toBe('2026-12-31');
+  expect(dateInJapan(Date.UTC(2026, 11, 31, 15))).toBe('2027-01-01');
 });
 
 describe('保証の期限', () => {
