@@ -7,5 +7,5 @@ export async function listVaultKeyWraps(
   decode: (text: string) => VaultKeyWrap['wrap'],
 ): Promise<VaultKeyWrap[]> {
   const { vaults } = vaultKeyWrapsResponseSchema.parse(await get('/api/vault/key-wraps'));
-  return vaults.map(({ id, keyVersion, keyWrap }) => ({ id, keyVersion, wrap: decode(keyWrap) }));
+  return vaults.map(({ keyWrap, ...vault }) => ({ ...vault, wrap: decode(keyWrap) }));
 }

@@ -2,7 +2,7 @@ import { filesInUse, MAX_FILES, type Product } from '@torisetsu/domain/library';
 import { toEntry } from './entry.ts';
 import { encryptedBytes } from './files.ts';
 import { type LibraryApi, LibraryError, type Usage } from './ports.ts';
-import { editable, latestOf, type Shelf, type Shown } from './shelf.ts';
+import { editable, latestOf, type Shelf, type Shown, hasUnread } from './shelf.ts';
 import type { WriteProblem } from './state.ts';
 
 /** 取得元の失敗で、間を空けて試す回数 */
@@ -160,7 +160,7 @@ export const hasWaiting = <Found>(shelf: Shelf, kind: Waiting<Found>): boolean =
 /** 人が選ぶのを待っている変更があれば、決まるまで取りに行かない */
 function waitingIn<Found>(shown: Shown, kind: { waiting: (product: Product) => Found }) {
   const product = editable(latestOf(shown));
-  if (!product || product.deletedAt !== undefined || shown.unread) return undefined;
+  if (!product || product.deletedAt !== undefined || hasUnread(shown)) return undefined;
   const waiting = shown.pending && toEntry(shown, true, null)?.waiting;
   return waiting && waiting.step !== 'send' ? undefined : kind.waiting(product);
 }

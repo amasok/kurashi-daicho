@@ -1,6 +1,13 @@
 import type { NewerProduct, Product } from '@torisetsu/domain/library';
 import { copyMark, heldMark } from './held.ts';
-import type { FileChange, HeldProduct, LibraryStore, Position, SealedRecord } from './ports.ts';
+import type {
+  FileChange,
+  HeldProduct,
+  LibraryStore,
+  Position,
+  ProductState,
+  SealedRecord,
+} from './ports.ts';
 import { type OpenedProduct, openRecord, type RecordVault } from './records.ts';
 
 /** 開いた中身。ないか、開けなければ null */
@@ -279,6 +286,16 @@ export function latestOf({ pending, contents }: Shown): OpenedProduct | null {
   if (!pending) return contents.copy;
   return pending.next ? contents.next : contents.mine;
 }
+
+/** 控えはあるが、壊れているか、その版の鍵がまだなくて開けない */
+export const isClosedCopy = (
+  shown: Shown,
+): shown is Shown & {
+  readonly copy: { readonly state: Extract<ProductState, { readonly keyVersion: number }> };
+} => shown.copy !== null && shown.copy.state.record !== null && shown.contents.copy === null;
+
+/** 使えていない版がある。いちばん新しい内容が分からないので、開けるまで変えさせない */
+export const hasUnread = (shown: Shown): boolean => shown.unread !== null || isClosedCopy(shown);
 
 /** 直せる形の中身。新しい画面が書いたものと、開けないものは null */
 export const editable = (opened: OpenedProduct | null): Product | null =>

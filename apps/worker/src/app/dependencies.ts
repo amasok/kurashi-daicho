@@ -38,6 +38,7 @@ import {
   addAgentWrap,
   agentWrapHeld,
   agentWrapOf,
+  personalVaultOpenable,
   removeAgentWraps,
   vaultOpenable,
 } from '../contexts/vault/infrastructure/vault-store.ts';
@@ -109,7 +110,7 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
     ...sessionConditions,
     authKeyMatches,
     keyChange,
-    vaultOpenable,
+    personalVaultOpenable,
     addAgentWrap,
     agentWrapHeld,
     removeAgentWraps,

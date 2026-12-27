@@ -8,7 +8,7 @@ import {
   type ProductState,
 } from './ports.ts';
 import { type OpenedProduct, openRecord, type RecordVault } from './records.ts';
-import { type Contents, EMPTY, type Shelf, type Shown } from './shelf.ts';
+import { type Contents, EMPTY, isClosedCopy, type Shelf, type Shown } from './shelf.ts';
 
 /** 受け取って、開いてみた版 */
 interface OpenedVersion extends Received {
@@ -108,8 +108,10 @@ async function replaceAll(
  * 前は読めなかった版も、画面が新しくなって読めるようになったかもしれない
  */
 export async function repair(shelf: Shelf): Promise<void> {
-  const isBroken = ({ copy, contents }: Shown) =>
-    copy !== null && copy.state.record !== null && contents.copy === null;
+  const { vault } = shelf;
+  // 鍵がないだけなら、壊れてはいない。その版の鍵が届けば開けるので、控えを捨てない
+  const isBroken = (shown: Shown) =>
+    isClosedCopy(shown) && vault.keys.has(shown.copy.state.keyVersion);
   const needed = [...shelf.products().values()].filter(
     (shown) => isBroken(shown) || shown.unread !== null,
   );
@@ -123,9 +125,9 @@ export async function repair(shelf: Shelf): Promise<void> {
         put.push({ ...shown, copy: null, unread: null });
       } else if (shown.unread) {
         const { generation, state } = shown.unread;
-        const again = await openVersion(shelf.vault, state);
+        const again = await openVersion(vault, state);
         if (again.readable) {
-          put.push(await take(shelf.vault, { ...shown, unread: null }, generation, again));
+          put.push(await take(vault, { ...shown, unread: null }, generation, again));
         }
       }
     }

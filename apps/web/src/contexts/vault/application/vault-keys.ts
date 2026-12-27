@@ -12,6 +12,7 @@ import {
 /** サーバーに置く、VK の包み */
 export interface VaultKeyWrap {
   readonly id: string;
+  readonly kind: 'personal' | 'household';
   readonly keyVersion: number;
   readonly wrap: Bytes;
 }
@@ -19,6 +20,17 @@ export interface VaultKeyWrap {
 /** 開いた保管庫。鍵は取り出せないので、そのまま IndexedDB に置ける */
 export interface OpenedVault {
   readonly id: string;
+  /** いまの鍵の版。新しく書くものは、いつもこの鍵で暗号化する */
+  readonly keyVersion: number;
+  readonly key: CryptoKey;
+  /**
+   * 前の版の鍵。その版で暗号化した控えか送信待ちが残る間は、消さずに渡す。鍵を替えたことがなければない。
+   * 端末に置いた形にも、鍵を 1 つしか持てなかった画面が書いたものにもない
+   */
+  readonly previous?: readonly PreviousKey[];
+}
+
+export interface PreviousKey {
   readonly keyVersion: number;
   readonly key: CryptoKey;
 }
@@ -39,7 +51,7 @@ export async function createPersonalVault(
       vaultKey,
     );
     return {
-      wrapped: { ...vault, wrap },
+      wrapped: { ...vault, kind: 'personal', wrap },
       opened: { ...vault, key: await importVaultKey(vaultKey) },
     };
   } finally {
@@ -57,8 +69,8 @@ export async function withPersonalVaultKey<T>(
   wraps: readonly VaultKeyWrap[],
   use: (vault: { id: string; keyVersion: number; key: VaultKey }) => Promise<T>,
 ): Promise<T> {
-  // いまは 1 人に 1 つ。共有の保管庫を足すときは、種類を見て選ぶ
-  const [wrap, ...others] = wraps;
+  // 自分だけの保管庫は、1 人に 1 つ。家族の鍵を、代わりに渡さない
+  const [wrap, ...others] = wraps.filter(({ kind }) => kind === 'personal');
   if (!wrap || others.length > 0) throw new Error('personal vault is ambiguous');
   const { id, keyVersion } = wrap;
   const context = { account: accountId, target: id, version: keyVersion };
