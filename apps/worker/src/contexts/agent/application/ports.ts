@@ -61,6 +61,8 @@ export interface AgentTokenStore {
 export interface AgentSession extends AgentPermissions {
   /** トークンの ID */
   readonly id: string;
+  /** 名前の暗号文 */
+  readonly name: string;
   readonly accountId: string;
   readonly vaultId: string;
   readonly keyVersion: number;
@@ -87,22 +89,60 @@ export interface SealedProduct {
   readonly record: string;
 }
 
+export interface SealedPage {
+  readonly products: SealedProduct[];
+  readonly more: boolean;
+  /** 同じ時点の保管庫の、最後の変更の番号。「消したもの」の分も入る */
+  readonly latest: number;
+}
+
 /** どちらも、トークンがもう使えなければ undefined */
 export interface ProductReader {
   /** `after` より後に変わったもの。1 回の要求で復号できる分だけ */
-  page(
-    session: AgentSession,
-    after: number,
-    now: number,
-  ): Promise<{ readonly products: SealedProduct[]; readonly more: boolean } | undefined>;
+  page(session: AgentSession, after: number, now: number): Promise<SealedPage | undefined>;
   /** なければ null */
   find(session: AgentSession, id: string, now: number): Promise<SealedProduct | null | undefined>;
+}
+
+/** 新しい製品の暗号文。ID は、どちらもサーバーが作る */
+export interface NewProduct {
+  readonly productId: string;
+  readonly writeId: string;
+  readonly record: string;
+  /** 似たものがないと確かめたときの、`SealedPage` の `latest` */
+  readonly compared: number;
+}
+
+/** 足せなかった理由 */
+export type AddRefusal =
+  /** 確かめた後に、トークンが使えなくなった */
+  | 'unauthenticated'
+  /** 追加の許可がない */
+  | 'read-only'
+  /** 確かめた後に、保管庫が変わった */
+  | 'vault-changed'
+  | 'too-many-products'
+  | 'storage-full'
+  /** アプリ全体で、1 日に製品を書ける回数 */
+  | 'daily-limit'
+  /** 1 人が、1 日に書ける回数 */
+  | 'account-daily-limit'
+  /** 新しく作った ID が、もう使われていた、など。起きないはずのもの */
+  | 'not-found'
+  | 'version-conflict'
+  | 'vault-key-changed'
+  | 'write-id-reused';
+
+export interface ProductAdder {
+  /** トークンの許可・回数・`compared` のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
+  add(session: AgentSession, product: NewProduct, now: number): Promise<'done' | AddRefusal>;
 }
 
 /** エージェントからの要求に答えるときに使うもの */
 export interface McpDependencies {
   readonly sessions: AgentSessionStore;
   readonly products: ProductReader;
+  readonly adder: ProductAdder;
   readonly now: () => number;
 }
 

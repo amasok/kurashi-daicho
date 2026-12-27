@@ -63,6 +63,22 @@ export type Refusal =
   | 'storage-full'
   | 'daily-limit';
 
+/** エージェントが新しく足す製品。ID と送信の ID は、サーバーが要求ごとに作る */
+export interface AgentWrite {
+  readonly productId: string;
+  readonly writeId: string;
+  readonly record: string;
+  /** 似たものがないと確かめたときの、保管庫の変更の番号 */
+  readonly compared: number;
+}
+
+export type AddRefusal =
+  | Refusal
+  /** 確かめた後に、保管庫が変わった */
+  | 'vault-changed'
+  /** 1 人が 1 日に書ける回数に達した */
+  | 'account-daily-limit';
+
 export type FileRefusalReason =
   | 'unauthenticated'
   | 'read-only'

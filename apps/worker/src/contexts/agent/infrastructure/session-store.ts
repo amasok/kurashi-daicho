@@ -50,6 +50,37 @@ export const agentOpen =
       usable(standing, now),
     )})`;
 
+/**
+ * その日 (UTC) の回数。止めたトークンの分も足す。日付の変わり目に、前の日の要求が後から届いても、
+ * 回数を 1 に戻さない。新しいほうの日に数える
+ * @param accountId 渡せば、その人の分だけ
+ */
+const usedToday = (kind: 'calls' | 'writes', now: number, accountId?: string): SQL =>
+  sql`(SELECT coalesce(sum(${sql.raw(`used.${kind}`)}), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${dayOf(now)}${accountId === undefined ? sql`` : sql` AND used.account_id = ${accountId}`})`;
+
+const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
+
+/**
+ * 製品を足す文に入れる条件と、一緒に数える文。app/ が library に渡す
+ * @param writesPerDay 1 人が 1 日に書ける回数。その人のトークンを、止めたものも足して数える
+ */
+export function agentWriting(d1: D1Database, standing: AgentStanding, writesPerDay: number) {
+  const db = drizzle(d1);
+  return {
+    open: agentOpen(standing),
+    writable: (session: AgentSession): SQL =>
+      sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(eq(id, session.id), eq(agentTokens.canAdd, true))})`,
+    withinLimit: ({ accountId: owner }: AgentSession, now: number): SQL =>
+      sql`${usedToday('writes', now, owner)} < ${writesPerDay}`,
+    /** 同じ要求で、先に `countCall` が日付をそろえている */
+    count: (session: AgentSession, _now: number, when: SQL) =>
+      db
+        .update(agentTokens)
+        .set({ writes: sql`${agentTokens.writes} + 1` })
+        .where(and(eq(id, session.id), when)),
+  };
+}
+
 export function agentSessionStore(
   d1: D1Database,
   standing: AgentStanding,
@@ -64,6 +95,7 @@ export function agentSessionStore(
           accountId,
           vaultId,
           keyVersion,
+          name: agentTokens.name,
           keyWrap: wrapOf(standing),
           canAdd: agentTokens.canAdd,
           canDelete: agentTokens.canDelete,
@@ -76,10 +108,7 @@ export function agentSessionStore(
     },
 
     async countCall(session, now) {
-      const today = new Date(now).toISOString().slice(0, 10);
-      // 日付の変わり目に、前の日の要求が後から届いても、回数を 1 に戻さない。新しいほうの日に数える
-      const callsToday = (whose = sql`1`) =>
-        sql`(SELECT coalesce(sum(used.calls), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${today} AND ${whose})`;
+      const today = dayOf(now);
       const count = (column: SQL, added: 0 | 1) =>
         sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${today} THEN ${column} + ${added} ELSE ${added} END`;
       const open = agentOpen(standing)(session, now);
@@ -96,8 +125,8 @@ export function agentSessionStore(
             and(
               eq(id, session.id),
               open,
-              sql`${callsToday(sql`used.account_id = ${session.accountId}`)} < ${limits.perAccount}`,
-              sql`${callsToday()} < ${limits.all}`,
+              sql`${usedToday('calls', now, session.accountId)} < ${limits.perAccount}`,
+              sql`${usedToday('calls', now)} < ${limits.all}`,
             ),
           )
           .returning({ id }),

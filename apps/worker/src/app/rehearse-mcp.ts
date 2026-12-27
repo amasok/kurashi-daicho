@@ -12,26 +12,33 @@ const RECORD =
 
 export const REHEARSED_SESSION = {
   id: ID,
+  name: '',
   accountId: ID,
   vaultId: ID,
   keyVersion: 1,
   keyWrap: KEY_WRAP,
-  canAdd: false,
+  canAdd: true,
   canDelete: false,
 } as const;
 
+/** どちらも、架空の製品のすべてと比べる */
+const CALLS = {
+  find_products: { query: 'warm', expiresWithinDays: 1000 },
+  add_product: { name: 'rehearsal', warranties: [{ type: 'maker', months: 12 }] },
+} as const;
+
 /**
- * 架空の製品を、開いて探すところまで通す。DB は呼ばない
+ * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すほうは、乱数で ID を作る所で終わる
  * @param count 1 回で読む数と同じだけ繰り返すと、JavaScript のエンジンが速い形に直し終わる
  */
-export function rehearseMcp(count = AGENT_PAGE.products) {
+export function rehearseMcp(name: keyof typeof CALLS, count = AGENT_PAGE.products) {
   const product = { id: ID, version: 1, keyVersion: 1, change: 1, record: RECORD };
   const headers: Record<string, string> = {
     Authorization: `Bearer ${TOKEN}`,
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
-  const params = { name: 'find_products', arguments: { query: 'warm', expiresWithinDays: 1000 } };
+  const params = { name, arguments: CALLS[name] };
   return answerMcp(
     {
       sessions: {
@@ -40,9 +47,14 @@ export function rehearseMcp(count = AGENT_PAGE.products) {
       },
       products: {
         page: () =>
-          Promise.resolve({ products: Array<typeof product>(count).fill(product), more: false }),
+          Promise.resolve({
+            products: Array<typeof product>(count).fill(product),
+            more: false,
+            latest: 1,
+          }),
         find: () => Promise.resolve(product),
       },
+      adder: { add: () => Promise.resolve('done') },
       now: () => Date.UTC(2026, 0, 1),
       version: 'rehearsal',
       reportError: () => undefined,

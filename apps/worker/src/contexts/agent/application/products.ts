@@ -63,12 +63,7 @@ export async function findProducts(
   if (!page) return { refusal: 'unauthenticated' } satisfies Refused;
 
   const today = dateInJapan(at);
-  const opened = await Promise.all(
-    page.products.map(async (sealed) => ({
-      sealed,
-      product: await openProduct(session, key, sealed),
-    })),
-  );
+  const opened = await openPage(session, key, page.products);
   const found = opened.flatMap(({ sealed, product }) =>
     product && matches(product, { query, expiresWithinDays, waitingForManual }, today)
       ? [summaryOf(sealed, product, today)]
@@ -99,6 +94,19 @@ export async function getProduct(
   const product = await openProduct(session, await openRecordKey(session, token), sealed);
   return product ? detailOf(sealed, product) : ({ refusal: 'unreadable' } satisfies Refused);
 }
+
+/** 開けないものは、`product` が undefined になる */
+export const openPage = (
+  session: AgentSession,
+  key: RecordKey,
+  products: readonly SealedProduct[],
+) =>
+  Promise.all(
+    products.map(async (sealed) => ({
+      sealed,
+      product: await openProduct(session, key, sealed),
+    })),
+  );
 
 /** 開けない・形が合わない・新しすぎて読めない、はどれも undefined にする */
 async function openProduct(
@@ -139,18 +147,20 @@ function matches(
   return !waitingForManual || (product.disposedOn === undefined && !hasManual(product));
 }
 
-function headOf({ id, version }: SealedProduct, product: AnyProduct) {
+type Head = Pick<SealedProduct, 'id' | 'version'>;
+
+function headOf({ id, version }: Head, product: AnyProduct) {
   const { name, nickname, maker, model, purchasedOn, disposedOn } = product;
   const manual = hasManual(product) ? 'attached' : 'none';
   return { id, version, name, nickname, maker, model, purchasedOn, disposedOn, manual } as const;
 }
 
-const summaryOf = (sealed: SealedProduct, product: AnyProduct, today: CalendarDate) => ({
+export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate) => ({
   ...headOf(sealed, product),
   warrantyExpiresOn: nearestWarranty(product, today)?.expiresOn,
 });
 
-function detailOf(sealed: SealedProduct, product: AnyProduct) {
+export function detailOf(sealed: Head, product: AnyProduct) {
   const { price, note, purchasedOn } = product;
   return {
     ...headOf(sealed, product),

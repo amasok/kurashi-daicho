@@ -18,7 +18,7 @@ import {
   isEarlier,
   readCall,
 } from './json-rpc.ts';
-import { TOOL_LIST, toolNamed } from './tools.ts';
+import { toolNamed, toolsFor } from './tools.ts';
 
 export interface McpRequest {
   readonly header: Header;
@@ -71,11 +71,11 @@ async function dispatch(
 
   if (method === 'tools/list') {
     if (!listToolsParamsSchema.safeParse(params ?? {}).success) return wrong();
-    return success(server, call, { tools: TOOL_LIST, ...(current && UNCACHED) });
+    return success(server, call, { tools: toolsFor(session), ...(current && UNCACHED) });
   }
   if (method === 'tools/call') {
     const { data } = callToolParamsSchema.safeParse(params);
-    const tool = data && toolNamed(data.name);
+    const tool = data && toolNamed(data.name, session);
     if (!tool) return wrong();
     try {
       const result = await tool.run(server, session, token, data.arguments);

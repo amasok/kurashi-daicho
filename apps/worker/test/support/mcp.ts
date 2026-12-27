@@ -28,8 +28,12 @@ export async function setUp(overrides: Partial<Record<keyof Env, unknown>> = {})
   return { sent, server, browser, account, library, made, agent: new Agent(server, made.text) };
 }
 
-export async function connect(browser: Browser, account: Account): Promise<MadeToken> {
-  const made = await newToken(account);
+export async function connect(
+  browser: Browser,
+  account: Account,
+  overrides: Parameters<typeof newToken>[1] = {},
+): Promise<MadeToken> {
+  const made = await newToken(account, overrides);
   expect((await browser.post(TOKENS, made.body)).status).toBe(204);
   return made;
 }
