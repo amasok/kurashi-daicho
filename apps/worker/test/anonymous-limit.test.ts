@@ -1,8 +1,7 @@
 // だれでも書ける API の、アプリ全体の 1 日の上限。D1 の無料の枠を使い切らせない (docs/cost.md)
-import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import worker from '../src/app/index.ts';
+import { runDailyCleanUp } from '../src/app/daily.ts';
 import {
   addPasskey,
   ALLOWED,
@@ -124,11 +123,7 @@ describe('1 日の上限', () => {
 describe('1 回で書く行の数。1 日 1 回の片付けも含める', () => {
   /** R2 の見回りが、1 日に必ず書く行 (回数と位置)。要求の数では増えない */
   const AUDIT = 2;
-  const cleanUp = (server: Server) =>
-    worker.scheduled(
-      createScheduledController({ scheduledTime: server.time + 40 * DAY, cron: '' }),
-      server.env,
-    );
+  const cleanUp = (server: Server) => runDailyCleanUp(server.env, server.time + 40 * DAY);
 
   it('コードの申し込みと、5 回の間違いで 19 行まで。日をまたぐと 1 行増える', async () => {
     const { server, written } = setUp({});

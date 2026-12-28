@@ -9,10 +9,9 @@ import {
   passkeyKeyWrapsResponseSchema,
   passkeysResponseSchema,
 } from '@torisetsu/contract/identity';
-import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
-import worker from '../src/app/index.ts';
+import { runDailyCleanUp } from '../src/app/daily.ts';
 import { Authenticator, type Overrides, RP_ID } from './support/authenticator.ts';
 import {
   addPasskey,
@@ -455,12 +454,8 @@ describe('パスキーで入る', () => {
 });
 
 describe('知らせのメール', () => {
-  const run = (scheduledTime: number, overrides: Partial<Record<keyof Env, unknown>> = {}) =>
-    worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), {
-      ...env,
-      EMAIL_RECIPIENT_ALLOWLIST: ALLOWED,
-      ...overrides,
-    } as Env);
+  const run = (now: number, overrides: Partial<Record<keyof Env, unknown>> = {}) =>
+    runDailyCleanUp({ ...env, EMAIL_RECIPIENT_ALLOWLIST: ALLOWED, ...overrides } as Env, now);
 
   it('足したことを本人に送る。コードの上限に達していても送り、コードの枠も使わない', async () => {
     const sent = captureMail();

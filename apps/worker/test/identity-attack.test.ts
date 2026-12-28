@@ -1,9 +1,8 @@
 // 壊しにいく側のテスト: 区切りの境目、途中で状態が変わる、batch の途中の失敗、外への送信の失敗
 import { signDeviceProof } from '@torisetsu/crypto';
-import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
-import worker from '../src/app/index.ts';
+import { runDailyCleanUp } from '../src/app/daily.ts';
 import {
   ALLOWED,
   base64Url,
@@ -484,8 +483,7 @@ describe('漏らさない (正常な流れの応答)', () => {
 });
 
 describe('片付けの境界', () => {
-  const run = (scheduledTime: number) =>
-    worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), env);
+  const run = (now: number) => runDailyCleanUp(env, now);
 
   it('期限ちょうどの行は消し、1 回で消すのは表ごとに 10,000 行まで', async () => {
     await env.DB.prepare(

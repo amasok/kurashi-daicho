@@ -5,10 +5,9 @@ import {
   resetResponseSchema,
   type ConfirmResetRequest,
 } from '@torisetsu/contract/identity';
-import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { expect } from 'vitest';
-import worker from '../../src/app/index.ts';
+import { runDailyCleanUp } from '../../src/app/daily.ts';
 import {
   type Account,
   ALLOWED,
@@ -103,9 +102,9 @@ export async function remake(server: Server, sent: Sent) {
   return { before, after };
 }
 
-/** 1 日 1 回の処理 */
+/** 1 日 1 回の片付け。本物は決まった時刻にだけ動く (schedule.test.ts) が、期限の境を確かめるため、好きな時刻で動かす */
 export async function runDaily(server: Server, scheduledTime = server.time): Promise<void> {
-  await worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), server.env);
+  await runDailyCleanUp(server.env, scheduledTime);
 }
 
 /** すべての行。表の名前ごとに分ける */

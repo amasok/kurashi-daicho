@@ -88,7 +88,7 @@
 
 Cloudflare の無料の枠は、Cron が 1 回 10 ミリ秒の CPU、外への要求が 1 回 50、Cron の数がアカウント全体で 5。
 
-- **Cron は 1 環境 1 個のまま**、時刻を足す: `23 18,22,23 * * *` (UTC)。日本の 3:23 に今の片付け、7:23 と 8:23 に通知。どれかは `scheduledTime` の時と分で分ける。しばらく 3 つの環境があっても 3 個
+- **Cron は 1 環境 1 個のまま**、時刻を足す: `23 18,22,23 * * *` (UTC)。日本の 3:23 に今の片付け、7:23 と 8:23 に通知。どれかは `scheduledTime` の時と分で分け、ほかの時刻に呼ばれたら何もしない。しばらく 3 つの環境があっても 3 個
 - 1 回に 40 台まで、同時に 5 つずつ送る。D1 の呼び出しは 1 回に 8 つまでにする。D1 も 50 に数えられるとしても、40 + 8 で収まる
 - 本番で 1 日 80 台まで。1 日の数を 2 回で半分ずつに分けるので、開発環境 (20 台) は 1 回 10 台。残りは次の日の朝に送る。「今日が知らせる日」ではなく、「最後に送った日より後で、3 日前から今日までに知らせる日がある」を条件にするので、3 日のうちなら飛ばさない
 - 1 台に送るのは、1 日 1 通まで。いくつの保管庫に知らせる日があっても、まとめて 1 通
@@ -178,7 +178,7 @@ D1 の書き込み (全体の計算は [cost.md](cost.md)):
 | PR | 入るもの | 触る主なファイル | 終わりの条件 (テストで示す) | 先に要る段 |
 |---|---|---|---|---|
 | 7-1 計算と送る部品 | 知らせる日の計算、宛先の確かめ、VAPID の署名、送る部品。まだどこからも呼ばない | 新しい `packages/domain/src/reminder/{days,endpoint}.ts`、`apps/worker/src/contexts/reminder/application/ports.ts` (送る部品のポート)、`apps/worker/src/contexts/reminder/infrastructure/{vapid,push-sender}.ts`、`eslint.config.js` (`fetch` の例外)、`.dependency-cruiser.mjs` (要れば) | 年をまたぐ・月末・日本の日付の変わり目。内側のアドレス・似せたホスト (`push.apple.com.example`、`evilpush.apple.com`)・ポート・転送を断る。署名を、公開鍵で確かめられる | 6-1 |
-| 7-2 サーバー | 表、API、選んで送る、片付け、上限、スイッチ、Cron の時刻 | マイグレーション、`apps/worker/src/contexts/reminder/`、`packages/contract/src/reminder/`、`app/index.ts` (`scheduled`)、`app/cleanup.ts`、`app/dependencies/reminder.ts`、`app/settings.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 外した人・無効な人・切った保管庫に送らない。見るだけの人の日付を断る。古い番号を断る。429 の後に次の回で送る。410 で消える。403 を返し続ける宛先が 80 台あっても、正しい宛先に届く。40 台で、外への要求と D1 の呼び出しが 48 まで。行の数 | 5-4、7-1 |
+| 7-2 サーバー | 表、API、選んで送る、片付け、上限、スイッチ、Cron の時刻 | マイグレーション、`apps/worker/src/contexts/reminder/`、`packages/contract/src/reminder/`、`app/index.ts` (`scheduled`)、`app/daily.ts`、`app/cleanup.ts`、`app/dependencies/reminder.ts`、`app/settings.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 外した人・無効な人・切った保管庫に送らない。見るだけの人の日付を断る。古い番号を断る。429 の後に次の回で送る。410 で消える。403 を返し続ける宛先が 80 台あっても、正しい宛先に届く。40 台で、外への要求と D1 の呼び出しが 48 まで。行の数 | 5-4、7-1 |
 | 7-3 端末 | 宛先の登録、`push.js`、設定、期限ごとの時期、知らせる日を送る、iPhone の案内 | 新しい `apps/web/src/contexts/reminder/`、`apps/web/public/push.js`、`apps/web/vite.config.ts`、`app/{compose,settings,home,sign-out}`、`library/ui/deadline-form.tsx` (時期の説明) | 保管庫を切ると届かない。ログアウトすると宛先が消える。開発環境と実物の iPhone・Android で届く。CPU を測る | 6-4、7-2 |
 
 `REMINDER_ENABLED` を入にする前に、運営者が環境ごとに鍵の組を作り、`VAPID_PRIVATE_KEY` を置く ([release.md](release.md) の「通知の鍵」)。入にする PR で、公開鍵を書き、`secrets.required` に `VAPID_PRIVATE_KEY` を足して、置いていないとデプロイが失敗するようにする (`tools/deploy/config.test.ts` が確かめる)。
