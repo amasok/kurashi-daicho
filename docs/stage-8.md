@@ -191,6 +191,7 @@
 - 「通知に文を出す」の下に「鍵のかかった画面にも出ます」と書く
 - だれにも届かないとき (この端末で通知を入れていない、相手が全員抜けた) は、詳細に書く。ほかの人が通知を入れているかは分からないので、「届くのは、知らせを受け取る設定にした端末だけです」と書く
 - 合図の行がないか、`schedule` が記録と違うものには「お知らせが止まっています」か「前の時刻で知らせています」と、「もう一度知らせる」を出す。押すと、`from` をいまにして書き直す。機能が切の間や、前の版で直したものが、ここで直る。1 回だけの済んだものと、30 日たったものには出さない。編集できる人にだけ出す
+- 比べるのは、送り終えた版の記録だけ。`signal` の付いた書き込みが通ったら、手元の合図も同じものに替える。違いが見つかったら `GET` を 1 度呼び直し、それでも違うときだけ出す
 
 ## 権限
 
@@ -264,7 +265,7 @@
 | PR | 入るもの | 触る主なファイル | 終わりの条件 (テストで示す) | 先に要る段 |
 |---|---|---|---|---|
 | 8-1 形とサーバー | 種類と `schedule`、次の時刻の計算、表、合図を書く・進める・送る、「やった」、署名の使い回し、片付け、上限、スイッチ、エージェントの製品の道具から `todo` を外すこと、片付けの時刻を決める直し。Cron はまだ変えない | `packages/domain/src/library/` の `product`・`kinds`・`items`・`merge`、新しい `packages/domain/src/reminder/rounds.ts`、`packages/contract/src/` の `library`・`reminder`、マイグレーション、`apps/worker/src/contexts/reminder/` (新しい `application/signal.ts` と `infrastructure/{signal-store,signal-queue,signature-store}.ts`、`reminder-store.ts`、`vapid.ts`)、`product-store.ts` の `productWriter`、完全に消す所と移す所、`agent/application/records.ts` の `openProduct`、`app/index.ts` の `scheduled`、`app/dependencies/`、`app/settings.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 月の終わり・年またぎ。1 時間より遅れたものと、上限が戻った朝の前の晩の分を送らない。100 個のときに 1 つ消すと足せ、戻すと断る。製品の道具に、リマインダーの文が出ない。書く文に渡す値が 100 個を超えない (いまは多くて 86 個ほど)。スイッチを切ると専用の応答で断る。1 つ前の画面で直しても `schedule` が残る。外した人・抜けた人・切った保管庫・古い Service Worker の宛先に送らない。見るだけの人が自分あてだけ「やった」を押せる。同時の「やった」、送る直前の「やった」。消す・完全に消す・移すと止まる。記録が断られたら行も書かない。30 台で外への要求と D1 が 40 まで。続けて失敗しても宛先が消えない。Cron のどの時刻でも、片付けは 1 日 1 回。行の数 | 7-3 |
-| 8-2 画面 | 登録、一覧、詳細、最初の画面、「やった」とその送信待ち、Cron の刻み。通知は決まった文だけ | `apps/web/src/contexts/reminder/`、`library/application/{sender,outbox}.ts` (`signal` を付ける)、`library/ui/` の `kind-choice`・`deadlines`・新しい `reminder-form`・`reminders`、`identity/infrastructure/device-store.ts` (`push-view`)、`app/{compose,home,settings,sign-out}`、`public/push.js` (文と、版を聞かれたときの答え)、`wrangler.jsonc`、`tools/deploy/{config,push-script}.test.ts` (Cron の時刻と、決まった文) | オフラインで押した「やった」が、つながると 1 回だけ送られ、次の回を消さない。ほかの人に替わると使わない。429・403・401 で、上の表のとおりに動く。`signal` を断られても、記録は脇に置かれず届く。ずれた合図を見つけて直せる。見るだけの人に「直す」が出ない。入力の途中が消えない。最初の画面の並びが、リマインダーがなければ今と同じ | 8-1 |
+| 8-2 画面 | 登録、一覧、詳細、最初の画面、「やった」とその送信待ち、Cron の刻み。通知は決まった文だけ | `apps/web/src/contexts/reminder/`、`library/application/{sender,outbox}.ts` (`signal` を付ける)、`library/ui/` の `kind-choice`・`deadlines`・新しい `reminder-form`・`reminders`、`identity/infrastructure/device-store.ts` (`push-view`)、`app/{compose,home,settings,sign-out}`、`public/push.js` (文と、版を聞かれたときの答え)、`wrangler.jsonc`、`tools/deploy/{config,push-script}.test.ts` (Cron の時刻と、決まった文) | オフラインで押した「やった」が、つながると 1 回だけ送られ、次の回を消さない。ほかの人に替わると使わない。429・403・401 で、上の表のとおりに動く。`signal` を断られても、記録は脇に置かれず届く。ずれた合図を見つけて直せ、足した直後と送信待ちの間には「お知らせが止まっています」が出ない。見るだけの人に「直す」が出ない。入力の途中が消えない。最初の画面の並びが、リマインダーがなければ今と同じ | 8-1 |
 | 8-3 通知の文 | Service Worker が控えから文を出す、期限の名前 | 新しい `apps/web/src/app/push/`、`apps/web/vite.config.ts` の `pushScript`、`public/push.js`、`app/{follow-reminder,settings}`、`.dependency-cruiser.mjs`、`eslint.config.js`、`tools/deploy/{push-script,look}.test.ts` | 鍵がない・`logout-pending`・`idle-lock`・控えがない・版が違う・壊れた控え・DB がない・401・503・応答がない、のどれでも、5 秒のうちに 1 つだけ出る。別のアカウント・外した人・`hidesText`・済んだもの・製品や契約の ID を返されたときに、文が出ない。外した保管庫と切った保管庫の期限の名前が出ない。DB を作らず、書かない。期限の通知の日に、期限の文が落ちない。セキュリティレビューを 1 回する。実物の iPhone・Android で届く。CPU を測る | 8-2 |
 | 8-4 エージェント | 4 つの道具 | `packages/contract/src/mcp/`、`apps/worker/src/contexts/agent/http/tools.ts`、新しい `agent/application/reminders.ts`、`product-adder.ts`・`product-editor.ts` (`signal` を渡す) | 許可・見るだけ・保管庫の決まりを守る。送り直しで 2 つにならない。人の ID が出ない。CPU を開発環境で測る | 8-1 |
 
@@ -272,7 +273,7 @@
 
 | 決めたこと | 理由 |
 |---|---|
-| 15 分刻み | 合図が埋まっても、読みの枠に収まる (上の「枠に収まるか」)。5 分刻みでは、Cron だけで 3 倍の 349 万行になり、収まらない |
+| 15 分刻み | 合図が埋まっても、読みの枠に収まる (上の「枠に収まるか」)。5 分刻みでは、Cron だけで 3 倍の 348 万行になり、収まらない |
 | 記録の 1 つの種類にする | 新しい同期と暗号の形を作らずに済むため |
 | 時刻の決まりごとサーバーに渡す | 日時の並びを渡すより見えるものは少し増えるが、端末を開かなくても尽きず、書く回数も減る |
 | 「やった」を記録に入れない | 見るだけの人も押せ、同時に押しても重ならず、1 回 8 行が 2 行で済む。記録に入れると、見るだけの人の分を、編集できる人の端末が書き写す仕組みが要る |
