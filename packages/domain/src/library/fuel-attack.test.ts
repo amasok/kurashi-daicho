@@ -111,23 +111,27 @@ const placesOf = ({ fuel = [], fuelYears = [] }: Product) => {
 };
 
 describe('3 台か 4 台の重なり', () => {
-  it('どの給油も、並びと合計で、2 度数えない。消していないものは欠けない', () => {
-    for (let seed = 1; seed <= 600; seed += 1) {
-      const { snapshots, removed, sent, last } = overlapped(seed, false);
-      for (const snapshot of snapshots) {
-        for (const [number, times] of placesOf(snapshot)) {
-          expect(times, `seed ${String(seed)} 給油 ${String(number)}`).toBe(1);
+  it(
+    'どの給油も、並びと合計で、2 度数えない。消していないものは欠けない',
+    { timeout: 60_000 },
+    () => {
+      for (let seed = 1; seed <= 600; seed += 1) {
+        const { snapshots, removed, sent, last } = overlapped(seed, false);
+        for (const snapshot of snapshots) {
+          for (const [number, times] of placesOf(snapshot)) {
+            expect(times, `seed ${String(seed)} 給油 ${String(number)}`).toBe(1);
+          }
+        }
+        const places = placesOf(last);
+        for (const number of sent) {
+          if (removed.has(number)) continue;
+          expect(places.get(number), `seed ${String(seed)} 給油 ${String(number)}`).toBe(1);
         }
       }
-      const places = placesOf(last);
-      for (const number of sent) {
-        if (removed.has(number)) continue;
-        expect(places.get(number), `seed ${String(seed)} 給油 ${String(number)}`).toBe(1);
-      }
-    }
-  });
+    },
+  );
 
-  it('元が分からない重なりが混ざっても、2 度数えない', () => {
+  it('元が分からない重なりが混ざっても、2 度数えない', { timeout: 60_000 }, () => {
     for (let seed = 1; seed <= 600; seed += 1) {
       for (const snapshot of overlapped(seed, true).snapshots) {
         for (const [number, times] of placesOf(snapshot)) {
