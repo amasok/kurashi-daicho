@@ -74,11 +74,7 @@ describe('例外', () => {
   it('設定の環境の名前が知らないものなら、そのまま返さずに失敗する', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const response = await createApp().request(
-      '/api/health',
-      {},
-      { ...env, APP_ENV: 'staging' as never },
-    );
+    const response = await createApp().request('/api/health', {}, { ...env, APP_ENV: 'staging' });
 
     expect(response.status).toBe(500);
   });

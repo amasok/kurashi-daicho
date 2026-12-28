@@ -228,22 +228,22 @@ describe('デプロイの設定', () => {
     });
   });
 
-  it('製品の API は、本番では切っておく', () => {
+  it('製品の API は、本番では入にする', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
     // 開発環境は、D1 を戻すときに切るので固定しない (docs/release.md)
     expect(['true', 'false']).toContain(env.development?.vars.LIBRARY_ENABLED);
     // 本番を入にする PR で、開発環境と同じ確かめに変える。残すと、戻す手順が CI で止まる
-    expect(env.production?.vars.LIBRARY_ENABLED).toBe('false');
+    expect(env.production?.vars.LIBRARY_ENABLED).toBe('true');
   });
 
-  it('エージェントをつなぐ機能は、できるまで本番では切っておく。作る数は、知らせのメールの枠の半分まで', () => {
+  it('エージェントをつなぐ機能は、どちらの環境でも入にする。作る数は、知らせのメールの枠の半分まで', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
     expect(Object.keys(env)).toEqual(['development', 'production']);
-    expect(env.production?.vars.AGENT_ENABLED).toBe('false');
+    expect(env.production?.vars.AGENT_ENABLED).toBe('true');
     // 1 人が 1 日に書ける回数は、道具を呼べる回数より少なくする
     expect(Object.values(env).map(({ vars }) => vars.AGENT_ACCOUNT_WRITE_DAILY_LIMIT)).toEqual([
       '100',
@@ -269,7 +269,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('共有の保管庫の機能は、開発環境だけで入れておく', () => {
+  it('共有の保管庫の機能は、どちらの環境でも入にする', () => {
     const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
       env?: Record<string, { vars: Record<string, string> }>;
     };
@@ -281,11 +281,11 @@ describe('デプロイの設定', () => {
       ]),
     ).toEqual([
       ['development', 'true', '30'],
-      ['production', 'false', '120'],
+      ['production', 'true', '120'],
     ]);
   });
 
-  it('通知は、開発環境だけ入にする。入の環境には、鍵が要る', () => {
+  it('通知は、どちらの環境でも入にする。入の環境には、鍵が要る', () => {
     const { env = {}, vars: local } = parseJsonc(jsonc) as {
       env?: Record<string, { vars: Record<string, string>; secrets: { required: string[] } }>;
       vars: Record<string, string>;
@@ -300,7 +300,7 @@ describe('デプロイの設定', () => {
       ]),
     ).toEqual([
       ['development', 'true', '50', '10', '20'],
-      ['production', 'false', '300', '30', '80'],
+      ['production', 'true', '300', '30', '80'],
     ]);
     for (const { vars, secrets } of Object.values(env)) {
       expect(vars).not.toHaveProperty('VAPID_PRIVATE_KEY');
