@@ -140,7 +140,7 @@ const put = async (
   mutedVaultIds: string[] = [],
 ) => {
   const endpoint = await protector().seal(endpointOf(name), session.deviceId);
-  return store.putSubscription(session, { endpoint, mutedVaultIds }, now);
+  return store.putSubscription(session, { endpoint, mutedVaultIds, signals: false }, now);
 };
 const write = (
   store: ReturnType<typeof storeWith>,
@@ -626,7 +626,7 @@ describe('送る相手と要るかを、素朴な答えと比べる', () => {
       statements.push(
         deviceRow(id, account.id, removed),
         run(
-          "INSERT INTO push_subscriptions VALUES (?, 'x', 1, ?, ?, NULL, 0, 0)",
+          "INSERT INTO push_subscriptions VALUES (?, 'x', 1, ?, ?, NULL, 0, 0, 0, NULL)",
           id,
           JSON.stringify(muted),
           lastSentOn,

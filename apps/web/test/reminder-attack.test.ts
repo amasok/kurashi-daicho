@@ -12,6 +12,7 @@ import {
 } from '../src/contexts/reminder/infrastructure/reminder-api.ts';
 import { reminderMemory } from '../src/contexts/reminder/infrastructure/reminder-memory.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
+import { SignalServer } from './support/signals.ts';
 import { DAY, Device, HANAKO, MINE, product, SHARED, type Step } from './support/reminder.ts';
 
 const TARO = { accountId: 'taro', remembered: true };
@@ -404,7 +405,7 @@ describe('identity とつないだ宛先', () => {
       remembered: () => identity.withRemembered((ids) => Promise.resolve(ids)),
     });
     const library = { subscribe: () => () => undefined } as unknown as Library;
-    followReminder(identity, library, reminder);
+    followReminder(identity, library, reminder, new SignalServer().tab());
     await identity.start();
     await identity.requestCode(EMAIL);
     await identity.verifyCode(CODE);

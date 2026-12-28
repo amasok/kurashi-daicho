@@ -6,22 +6,33 @@ import type { VapidSigner } from './vapid.ts';
 
 const TIMEOUT = 5_000;
 const HEADERS = {
-  // 12 時間のうちに届かなければ、捨ててもらう
-  TTL: '43200',
-  Urgency: 'normal',
-  // 届く前の古いものと置き換わる
-  Topic: 'deadline',
+  deadline: {
+    // 12 時間のうちに届かなければ、捨ててもらう
+    TTL: '43200',
+    Urgency: 'normal',
+    // 届く前の古いものと置き換わる
+    Topic: 'deadline',
+  },
+  // 古いものが、何時間も後に届かないようにする
+  reminder: { TTL: '3600', Urgency: 'high', Topic: 'reminder' },
 };
 
-/** @param request テストで替える */
-export function pushSender(authorize: VapidSigner, request: typeof fetch = fetch): PushSender {
+/**
+ * @param request テストで替える
+ * @param topic 期限の通知か、リマインダーか
+ */
+export function pushSender(
+  authorize: VapidSigner,
+  request: typeof fetch = fetch,
+  topic: keyof typeof HEADERS = 'deadline',
+): PushSender {
   return {
     async send(endpoint) {
       if (!isPushEndpoint(endpoint)) return 'refused';
       try {
         const response = await request(endpoint, {
           method: 'POST',
-          headers: { ...HEADERS, Authorization: await authorize(new URL(endpoint).origin) },
+          headers: { ...HEADERS[topic], Authorization: await authorize(new URL(endpoint).origin) },
           redirect: 'manual',
           signal: AbortSignal.timeout(TIMEOUT),
         });

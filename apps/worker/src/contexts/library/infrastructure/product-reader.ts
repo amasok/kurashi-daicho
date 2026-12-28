@@ -6,7 +6,7 @@ import { latestChange, ONE_ROW, pageAfter } from './conditions.ts';
 import { products } from './schema.ts';
 
 const LIVE = sql`deleted_at IS NULL AND record IS NOT NULL`;
-const COLUMNS = {
+export const COLUMNS = {
   id: products.id,
   version: products.version,
   keyVersion: products.keyVersion,

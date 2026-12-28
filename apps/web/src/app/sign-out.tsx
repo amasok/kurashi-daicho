@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Identity, IdentityState } from '../contexts/identity/index.ts';
 import { ProblemText } from '../contexts/identity/ui/parts.tsx';
 import type { Library, LibraryState, ExportResult } from '../contexts/library/index.ts';
+import type { Signals } from '../contexts/reminder/index.ts';
 import { ExportFiles } from '../contexts/library/ui/export.tsx';
 
 /** ログアウト。まだ送っていない変更があれば、どうするかを選んでもらう */
@@ -9,7 +10,9 @@ export function SignOut({
   identity,
   library,
   state,
-  products: { unsent },
+  products,
+  signals,
+  undone,
   accountId,
   sendable,
 }: {
@@ -17,6 +20,9 @@ export function SignOut({
   library: Library;
   state: IdentityState;
   products: LibraryState;
+  signals: Signals;
+  /** まだ送っていない「やった」の数 */
+  undone: number;
   accountId: string;
   /** つながっていて、送れる */
   sendable: boolean;
@@ -27,11 +33,14 @@ export function SignOut({
   /** 送ろうとしたが、残った */
   const [remained, setRemained] = useState(false);
   const busy = state.busy || sending;
+  const unsent = products.unsent + undone;
 
   const revisions = library.openedRevisions();
   // 書き出した後に変わっていたら、もう一度決めてもらう
   const saved =
-    file?.missing === 0 && revisions.every((revision) => file.revisions.includes(revision));
+    undone === 0 &&
+    file?.missing === 0 &&
+    revisions.every((revision) => file.revisions.includes(revision));
 
   // いま見せている分だけを消す。ほかのタブで増えた分は残し、入口で伝える
   const signOut = () =>
@@ -42,7 +51,8 @@ export function SignOut({
     setSending(true);
     setRemained(false);
     // 待つ間に別の人が入っていたら、その人をログアウトさせない
-    const sent = await library.flush();
+    // 「やった」は、記録を送り終わってから送る
+    const sent = (await library.flush()) && (await signals.flush());
     setSending(false);
     if (sent) await identity.signOut();
     else setRemained(true);
@@ -97,13 +107,14 @@ export function SignOut({
         ) : (
           remained && (
             <p className="note">
-              {unsent}{' '}
-              件は送れませんでした。「まだ送っていない変更」で確かめるか、書き出してください。
+              {unsent} 件は送れませんでした。
+              {products.unsent > 0 && '「まだ送っていない変更」で確かめるか、書き出してください。'}
             </p>
           )
         )}
       </div>
-      <ExportFiles make={library.exportOpened} onSaved={setFile} />
+      {/* 「やった」は、書き出せない */}
+      {products.unsent > 0 && <ExportFiles make={library.exportOpened} onSaved={setFile} />}
       <ProblemText problem={state.problem} />
       <button
         type="button"

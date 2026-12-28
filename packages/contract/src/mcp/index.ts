@@ -42,6 +42,7 @@ import {
   readLinkUrl,
   readFetchUrl,
 } from '@torisetsu/domain/library';
+import { isSignalTime, MAX_AGAIN, readRound } from '@torisetsu/domain/reminder';
 import * as z from 'zod';
 import { idWithError } from '../encoding/index.ts';
 
@@ -1273,4 +1274,162 @@ export const deleteProductArgumentsSchema = z.strictObject(
       .describe('消す製品の、いまの name。違うものを消さないように確かめる'),
   },
   '使える引数は id・version・name だけです',
+);
+
+// リマインダーの道具 (docs/stage-8.md の「権限」)
+
+const REMINDER_ID = 'id は、find_reminders が返した id を渡してください';
+const REMINDER_VERSION = 'version は、find_reminders が返した version を渡してください';
+const REPEATS = ['once', 'daily', 'weekly', 'monthly'] as const;
+const REPEAT = `repeat は ${REPEATS.join('・')} のどれかにしてください`;
+const TIME = 'time は、15 分刻みの時刻を 07:15 の形で渡してください';
+const WEEKDAYS =
+  'weekdays は、0 (日曜) から 6 (土曜) までの整数を、重ねずに 1 つ以上並べてください';
+const MONTH_DAY = 'day は 1 から 31 までの整数にしてください';
+const TIMING =
+  'repeat が once なら date を、weekly なら weekdays を、monthly なら day を、それだけ一緒に渡してください。daily には、どれも付けないでください';
+const AGAIN = `again は 0 から ${String(MAX_AGAIN)} までの整数にしてください`;
+const REMIND_TO = 'to は me か everyone にしてください';
+const HIDES_TEXT = 'hidesText は true か false にしてください';
+const ROUND = 'round は、find_reminders が返した pending か next を、そのまま渡してください';
+const REMINDER_DUPLICATES = `notDuplicateOf は、add_reminder が similar で返した id を ${String(MAX_NOT_DUPLICATES)} 個まで並べてください`;
+
+const reminderSchemas = {
+  name: lineOf('name').describe(
+    '通知に出す文。「植木に水をやる」のように短く書く。暗証番号やパスワードは入れない',
+  ),
+  note: noteSchema.describe('メモ。通知には出ない'),
+  repeat: z
+    .enum(REPEATS, REPEAT)
+    .describe('once は 1 回だけ、daily は毎日、weekly は決まった曜日、monthly は毎月の決まった日'),
+  time: z.string(TIME).refine(isSignalTime, TIME).describe('日本の時刻。15 分刻みで、07:15 の形'),
+  date: dateOf('date').describe('once の日'),
+  weekdays: z
+    .array(z.int(WEEKDAYS).min(0, WEEKDAYS).max(6, WEEKDAYS), WEEKDAYS)
+    .min(1, WEEKDAYS)
+    .max(7, WEEKDAYS)
+    .refine((days) => new Set(days).size === days.length, WEEKDAYS)
+    .describe('weekly の曜日。0 が日曜、1 が月曜、6 が土曜'),
+  day: z
+    .int(MONTH_DAY)
+    .min(1, MONTH_DAY)
+    .max(31, MONTH_DAY)
+    .describe('monthly の日。その日のない月は、月の終わりの日になる'),
+  again: z
+    .int(AGAIN)
+    .min(0, AGAIN)
+    .max(MAX_AGAIN, AGAIN)
+    .describe('済むまで、1 時間おきに知らせ直す回数'),
+  to: z
+    .enum(['me', 'everyone'], REMIND_TO)
+    .describe('知らせる相手。me はこのトークンの持ち主だけ、everyone は保管庫の全員'),
+  hidesText: z.boolean(HIDES_TEXT).describe('true なら、通知に文を出さない'),
+};
+
+/** 繰り返しに要るものが、過不足なくあるか */
+const isTimingGiven = ({
+  repeat,
+  date,
+  weekdays,
+  day,
+}: {
+  repeat?: (typeof REPEATS)[number] | undefined;
+  date?: string | undefined;
+  weekdays?: number[] | undefined;
+  day?: number | undefined;
+}): boolean =>
+  (date !== undefined) === (repeat === 'once') &&
+  (weekdays !== undefined) === (repeat === 'weekly') &&
+  (day !== undefined) === (repeat === 'monthly');
+
+export const findRemindersArgumentsSchema = z.strictObject(
+  {
+    query: z
+      .string(QUERY)
+      .max(200, QUERY)
+      .optional()
+      .describe('探す言葉。文とメモから探す。空白で区切ると、すべてを含むものだけを返す'),
+    cursor: z
+      .string(CURSOR)
+      .max(400, CURSOR)
+      .optional()
+      .describe('続きを読むとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+  },
+  '使える引数は query・cursor だけです',
+);
+
+export const addReminderArgumentsSchema = z
+  .strictObject(
+    {
+      name: reminderSchemas.name,
+      note: reminderSchemas.note.optional(),
+      repeat: reminderSchemas.repeat,
+      time: reminderSchemas.time,
+      date: reminderSchemas.date.optional(),
+      weekdays: reminderSchemas.weekdays.optional(),
+      day: reminderSchemas.day.optional(),
+      again: reminderSchemas.again
+        .optional()
+        .describe('済むまで、1 時間おきに知らせ直す回数。渡さなければ 1'),
+      to: reminderSchemas.to
+        .optional()
+        .describe(
+          '知らせる相手。me はこのトークンの持ち主だけ、everyone は保管庫の全員。渡さなければ me',
+        ),
+      hidesText: reminderSchemas.hidesText.optional(),
+      notDuplicateOf: z
+        .array(idWithError(REMINDER_DUPLICATES), REMINDER_DUPLICATES)
+        .max(MAX_NOT_DUPLICATES, REMINDER_DUPLICATES)
+        .optional()
+        .describe('似ていても別のものだと、人に確かめたリマインダーの id'),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('続きを比べるとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は name・note・repeat・time・date・weekdays・day・again・to・hidesText・notDuplicateOf・cursor だけです',
+  )
+  .refine(isTimingGiven, TIMING);
+
+export const updateReminderArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(REMINDER_ID).describe('直すリマインダーの id'),
+      version: z
+        .int(REMINDER_VERSION)
+        .min(1, REMINDER_VERSION)
+        .describe('find_reminders が返した version'),
+      name: reminderSchemas.name.optional(),
+      note: reminderSchemas.note.nullable().optional().describe(`メモ。通知には出ない。${EMPTIES}`),
+      repeat: reminderSchemas.repeat
+        .optional()
+        .describe(
+          '繰り返しか日を変えるときに渡す。once は 1 回だけ、daily は毎日、weekly は決まった曜日、monthly は毎月の決まった日',
+        ),
+      time: reminderSchemas.time.optional(),
+      date: reminderSchemas.date.optional(),
+      weekdays: reminderSchemas.weekdays.optional(),
+      day: reminderSchemas.day.optional(),
+      again: reminderSchemas.again.optional(),
+      to: reminderSchemas.to
+        .optional()
+        .describe(
+          '知らせる相手。me はこのトークンの持ち主だけ、everyone は保管庫の全員。渡さなければ、アプリで選んだ人のまま変わらない',
+        ),
+      hidesText: reminderSchemas.hidesText.optional(),
+    },
+    '使える引数は id・version・name・note・repeat・time・date・weekdays・day・again・to・hidesText だけです',
+  )
+  .refine(isTimingGiven, TIMING);
+
+export const completeReminderArgumentsSchema = z.strictObject(
+  {
+    id: idWithError(REMINDER_ID).describe('済んだリマインダーの id'),
+    round: z
+      .string(ROUND)
+      .refine((text) => readRound(text) !== undefined, ROUND)
+      .describe('済んだ回。find_reminders が返した pending。今日のこれからの回なら next'),
+  },
+  '使える引数は id・round だけです',
 );

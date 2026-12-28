@@ -2,6 +2,10 @@ import type { Permission, PushPort } from '../application/ports.ts';
 
 /** Service Worker が動き出すのを待つ長さ */
 const READY_TIMEOUT = 10_000;
+/** 動いている Service Worker の答えを待つ長さ。1 つ前のものは、答えない */
+const ANSWER_TIMEOUT = 3_000;
+/** push.js と同じ言葉 */
+const ASKS_SIGNALS = 'receives-signals';
 
 interface Encoding {
   readonly encode: (bytes: Uint8Array<ArrayBuffer>) => string;
@@ -45,6 +49,23 @@ export function browserPush({ encode, decode }: Encoding): PushPort {
       return { endpoint, publicKey };
     },
     drop,
+    async receivesSignals() {
+      const active = (await navigator.serviceWorker.getRegistration())?.active;
+      if (!active) return false;
+      const { port1, port2 } = new MessageChannel();
+      return new Promise((resolve) => {
+        const answer = (receives: boolean) => {
+          clearTimeout(timer);
+          port1.close();
+          resolve(receives);
+        };
+        const timer = setTimeout(answer, ANSWER_TIMEOUT, false);
+        port1.onmessage = ({ data }) => {
+          answer(data === true);
+        };
+        active.postMessage(ASKS_SIGNALS, [port2]);
+      });
+    },
   };
 }
 

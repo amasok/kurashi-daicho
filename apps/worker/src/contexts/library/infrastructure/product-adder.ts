@@ -1,7 +1,7 @@
 import { type SQL, sql } from 'drizzle-orm';
-import type { AddRefusal, AgentWrite } from '../application/ports.ts';
+import type { AddRefusal, AgentWrite, SignalRefusal } from '../application/ports.ts';
 import { latestChange } from './conditions.ts';
-import { productWriter, type WriteAccess } from './product-store.ts';
+import { productWriter, type RecordSignals, type WriteAccess } from './product-store.ts';
 
 export interface AgentWriter {
   readonly accountId: string;
@@ -27,13 +27,14 @@ export function productAdder<Writer extends AgentWriter>(
   d1: D1Database,
   access: AgentAccess<Writer>,
   writesPerDay: number,
+  signals: RecordSignals,
 ) {
   return {
     async add(
       writer: Writer,
       { compared, ...write }: AgentWrite,
       now: number,
-    ): Promise<'done' | AddRefusal> {
+    ): Promise<'done' | AddRefusal | SignalRefusal> {
       const { vaultId, keyVersion } = writer;
       const put = productWriter<Writer, 'vault-changed' | 'account-daily-limit'>(
         d1,
@@ -46,14 +47,15 @@ export function productAdder<Writer extends AgentWriter>(
           ],
         },
         writesPerDay,
+        signals,
       );
       const result = await put(
         writer,
         { ...write, vaultId, keyVersion, baseVersion: 0, deleted: false, fileIds: [] },
         now,
       );
-      // ファイルを渡していないので、ファイルのせいで断られることはない
-      if (typeof result === 'object') throw new Error('unexpected file refusal');
+      // ファイルを渡していないので、そのせいで断られることはない
+      if (typeof result === 'object') throw new Error('unexpected refusal');
       return result;
     },
   };

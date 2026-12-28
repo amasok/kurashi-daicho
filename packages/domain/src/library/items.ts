@@ -18,6 +18,7 @@ export const SINGLE_FIELDS = [
   'standard',
   'vehicle',
   'vehicleNumbers',
+  'schedule',
 ] as const;
 export type SingleField = (typeof SINGLE_FIELDS)[number];
 

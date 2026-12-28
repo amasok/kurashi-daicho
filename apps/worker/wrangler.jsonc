@@ -19,9 +19,10 @@
     "enabled": true,
     "logs": { "invocation_logs": false },
   },
-  // 日本の 3:23 に期限の切れた行を消し、7:23 と 8:23 に通知を送る (src/app/index.ts)。
+  // 23 分は、日本の 3 時に期限の切れた行を消し、7 時と 8 時に期限の通知を送る。ほかの時は何もしない。
+  // 1・16・31・46 分は、リマインダーを送る (src/app/index.ts)。
   // 無料プランでは、アカウント全体で 5 個までなので、1 個に時刻を並べる
-  "triggers": { "crons": ["23 18,22,23 * * *"] },
+  "triggers": { "crons": ["1,16,23,31,46 * * * *"] },
   // APP_VERSION は、デプロイのときに --var で渡す
   "vars": {
     "APP_ENV": "local",
@@ -56,6 +57,12 @@
     "REMINDER_DAYS_DAILY_LIMIT": "10000",
     "PUSH_SUBSCRIPTION_DAILY_LIMIT": "10000",
     "PUSH_SEND_DAILY_LIMIT": "80",
+    // リマインダー。切ると、画面は種類を隠し、合図を書くことと送ることを止める。消すことはできる (docs/stage-8.md)
+    "TODO_ENABLED": "false",
+    // 合図の決まりを書く回数、「やった」の回数、合図を進めた数と送ろうとした台数の合計。どれもアプリ全体の 1 日の分
+    "SIGNAL_WRITE_DAILY_LIMIT": "10000",
+    "SIGNAL_DONE_DAILY_LIMIT": "10000",
+    "SIGNAL_SEND_DAILY_LIMIT": "1000",
     // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
     "R2_STORAGE_LIMIT_BYTES": "200000000",
     "R2_WRITE_DAILY_LIMIT": "2000",
@@ -151,6 +158,12 @@
         "REMINDER_DAYS_DAILY_LIMIT": "50",
         "PUSH_SUBSCRIPTION_DAILY_LIMIT": "10",
         "PUSH_SEND_DAILY_LIMIT": "20",
+        // リマインダー。切ると、画面は種類を隠し、合図を書くことと送ることを止める。消すことはできる (docs/stage-8.md)
+        "TODO_ENABLED": "true",
+        // 合図の決まりを書く回数、「やった」の回数、合図を進めた数と送ろうとした台数の合計。どれもアプリ全体の 1 日の分
+        "SIGNAL_WRITE_DAILY_LIMIT": "50",
+        "SIGNAL_DONE_DAILY_LIMIT": "40",
+        "SIGNAL_SEND_DAILY_LIMIT": "200",
         // 通知の送り主を示す公開鍵。秘密ではない。鍵の組を作るまでは空で、空なら使えない (docs/release.md)
         "VAPID_PUBLIC_KEY": "BELRJUUSCD5p1hy_qALo6v178zjXFjCbjvegyn6MWLJAfgcDgWDgv2mnhgygUCAFKFxtbAEBtFn5dxDYl-AovW0",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
@@ -249,6 +262,12 @@
         "REMINDER_DAYS_DAILY_LIMIT": "300",
         "PUSH_SUBSCRIPTION_DAILY_LIMIT": "30",
         "PUSH_SEND_DAILY_LIMIT": "80",
+        // リマインダー。切ると、画面は種類を隠し、合図を書くことと送ることを止める。消すことはできる (docs/stage-8.md)
+        "TODO_ENABLED": "false",
+        // 合図の決まりを書く回数、「やった」の回数、合図を進めた数と送ろうとした台数の合計。どれもアプリ全体の 1 日の分
+        "SIGNAL_WRITE_DAILY_LIMIT": "300",
+        "SIGNAL_DONE_DAILY_LIMIT": "200",
+        "SIGNAL_SEND_DAILY_LIMIT": "1000",
         // 通知の送り主を示す公開鍵。秘密ではない。鍵の組を作るまでは空で、空なら使えない (docs/release.md)
         "VAPID_PUBLIC_KEY": "BKzGwBUfDVHjRkEYmbgRESbpJ821uArjNkjA960pweWS_lkzhAAwBLjMogTDO0yPvX_cPMkzhVpiLs4-8EGi-m4",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)

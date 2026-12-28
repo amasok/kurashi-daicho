@@ -34,7 +34,7 @@ export class Library {
   }
 
   put(productId: string, baseVersion: number, overrides: Partial<PutProductRequest> = {}) {
-    const body: Record<keyof PutProductRequest, unknown> = {
+    const body: Partial<Record<keyof PutProductRequest, unknown>> = {
       generation: 1,
       writeId: crypto.randomUUID(),
       baseVersion,

@@ -173,6 +173,17 @@
   margin: 8px 0;
 }
 
+.reminder-note a {
+  color: inherit;
+}
+
+.reminder-done {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* 詳細のメンテ。1 つずつの枠にすると、車の画面が長くなりすぎる */
 
 .care-tasks {
@@ -434,6 +445,19 @@
   border: 2px solid var(--ink);
   border-radius: 22px;
   cursor: pointer;
+}
+
+/* 曜日。幅 320 でも、7 つを 1 行に並べる */
+.chips-week label {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  max-width: 56px;
+  padding: 0;
+}
+
+.chips-week {
+  gap: 4px;
 }
 
 /* 押す所と読み上げは残して、丸だけを隠す */

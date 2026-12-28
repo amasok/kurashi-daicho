@@ -5,6 +5,7 @@ import type { EmailKeys } from '../contexts/identity/infrastructure/email-protec
 import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
 import { MAX_PUSHES_PER_RUN } from '../contexts/reminder/application/send.ts';
 import type { ReminderLimits } from '../contexts/reminder/infrastructure/reminder-store.ts';
+import type { SignalLimits } from '../contexts/reminder/infrastructure/signal-store.ts';
 import type { VapidSettings } from '../contexts/reminder/infrastructure/vapid.ts';
 import type { PasskeySettings } from '../contexts/identity/infrastructure/passkey-verifier.ts';
 
@@ -69,6 +70,19 @@ export function readHouseholdSettings(env: Env): { enabled: boolean; weightPerDa
 /** 通知の機能。記録の番号を比べるので、D1 を戻す間に記録を止めたら、一緒に止める */
 export const reminderEnabled = (env: Env): boolean =>
   [env.REMINDER_ENABLED, env.LIBRARY_ENABLED].every((value) => text(value) === 'true');
+
+/** リマインダー。期限の通知と別に止められる。期限の通知が切なら、送れないので、これも切にする */
+export const todoEnabled = (env: Env): boolean =>
+  text(env.TODO_ENABLED) === 'true' && reminderEnabled(env);
+
+export function readSignalLimits(env: Env): SignalLimits & { readonly sendsPerDay: number } {
+  const { SIGNAL_WRITE_DAILY_LIMIT, SIGNAL_DONE_DAILY_LIMIT, SIGNAL_SEND_DAILY_LIMIT } = env;
+  return {
+    writesPerDay: readLimit('SIGNAL_WRITE_DAILY_LIMIT', SIGNAL_WRITE_DAILY_LIMIT),
+    donesPerDay: readLimit('SIGNAL_DONE_DAILY_LIMIT', SIGNAL_DONE_DAILY_LIMIT),
+    sendsPerDay: readLimit('SIGNAL_SEND_DAILY_LIMIT', SIGNAL_SEND_DAILY_LIMIT),
+  };
+}
 
 export function readReminderLimits(env: Env): ReminderLimits {
   const { REMINDER_DAYS_DAILY_LIMIT, PUSH_SUBSCRIPTION_DAILY_LIMIT } = env;

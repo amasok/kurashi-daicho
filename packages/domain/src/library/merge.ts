@@ -36,6 +36,7 @@ import {
   type ProductDocument,
   type ProductLink,
   type Purchase,
+  type Schedule,
   type Standard,
   type Stock,
   type Vehicle,
@@ -69,6 +70,7 @@ export type Conflict = {
         | 'standard'
         | 'vehicle'
         | 'vehicleNumbers'
+        | 'schedule'
       >;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
@@ -107,6 +109,11 @@ export type Conflict = {
       readonly item: 'vehicleNumbers';
       readonly mine: VehicleNumbers | undefined;
       readonly theirs: VehicleNumbers | undefined;
+    }
+  | {
+      readonly item: 'schedule';
+      readonly mine: Schedule | undefined;
+      readonly theirs: Schedule | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -523,6 +530,10 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
   vehicle: (value) => {
     const { fuel } = value as Vehicle;
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
+  },
+  schedule: (value) => {
+    const { repeat } = value as Schedule;
+    return ['once', 'daily', 'weekly', 'monthly'].includes(repeat) ? {} : { repeat };
   },
 };
 

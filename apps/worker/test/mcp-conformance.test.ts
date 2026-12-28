@@ -35,12 +35,10 @@ function sdkServer() {
     cacheHints: { 'tools/list': { ttlMs: 0, cacheScope: 'private' } },
   });
   server.setRequestHandler('tools/list', () => ({
-    tools: toolsFor({
-      canAdd: true,
-      canDelete: false,
-      hasShared: false,
-      reachesPeople: false,
-    }) as never,
+    tools: toolsFor(
+      { canAdd: true, canDelete: false, hasShared: false, reachesPeople: false },
+      { reminders: null },
+    ) as never,
   }));
   server.setRequestHandler('tools/call', ({ params: { name } }) => {
     if (name === 'find_products') return server.projectCallToolResult(RESULT, undefined);

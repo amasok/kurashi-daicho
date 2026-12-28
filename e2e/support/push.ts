@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 
 const KEY = 'fake-push';
 
@@ -56,3 +56,47 @@ export interface Reminder {
 /** サーバーにある、この端末の様子 */
 export const reminderOf = async (page: Page): Promise<Reminder> =>
   (await (await page.request.get('/api/reminder')).json()) as Reminder;
+
+/** 動いている、本物の Service Worker */
+export interface PushWorker {
+  readonly worker: Worker;
+  /** 中身のない通知を届ける */
+  readonly push: (data?: string) => Promise<void>;
+  /** 出そうとした通知の、題と本文 */
+  readonly shown: () => Promise<[title: string, body: string | undefined][]>;
+}
+
+/** 画面のない Chromium は通知を許さないので、出そうとしたことを集める */
+export async function pushWorker(context: BrowserContext, page: Page): Promise<PushWorker> {
+  const started = context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker');
+  const cdp = await context.newCDPSession(page);
+  const registered = new Promise<string>((resolve) => {
+    cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      const active = versions.find(({ status }) => status === 'activated');
+      if (active) resolve(active.registrationId);
+    });
+  });
+  await cdp.send('ServiceWorker.enable');
+  if (page.url() === 'about:blank') await page.goto('/');
+  const registrationId = await registered;
+  const worker = await started;
+  await worker.evaluate(() => {
+    const shown: unknown[] = [];
+    Object.assign(self, { shown });
+    Object.assign(ServiceWorkerRegistration.prototype, {
+      showNotification: (title: string, { body }: NotificationOptions) => {
+        shown.push([title, body]);
+        return Promise.resolve();
+      },
+    });
+  });
+  const { origin } = new URL(page.url());
+  return {
+    worker,
+    push: async (data = '') => {
+      await cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data });
+    },
+    shown: () =>
+      worker.evaluate(() => (self as unknown as { shown: [string, string | undefined][] }).shown),
+  };
+}

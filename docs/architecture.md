@@ -69,6 +69,7 @@ ui / http ──▶ application ──▶ packages/domain
 - `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` だけ。`src` の外も含め、ほかの場所に置いたファイルは使えない
 - テストの補助ファイルは `apps/*/test/support/` に置き、同じアプリの `test/` からだけ使う
 - R2 の binding と型を使えるのは `apps/worker/src/contexts/library/infrastructure/r2.ts` だけ。どの操作も、D1 で回数を増やしたときに返る許可を渡す ([cost.md](cost.md))
+- 通知を受けた Service Worker が文を作る所 (`apps/web/src/app/push/`) は、端末の DB を読むだけにする。使えるのは、計算と、暗号を開く部品と、行を読む部品 (`device-rows.ts`・`library-rows.ts`) だけで、書く実装に届く import と、DB に書く呼び出しを lint が断る ([stage-8.md](stage-8.md) の「Service Worker が鍵を触る危険」)
 - `import()` の行き先は文字列で書く。`import.meta` は `import.meta.env` だけを使う。lint から行き先が見えないため
 
 ### ほかのコンテキストの鍵で書くとき

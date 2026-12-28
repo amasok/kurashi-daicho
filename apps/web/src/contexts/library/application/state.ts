@@ -157,6 +157,10 @@ export const shownVaultOf = ({
 }: Pick<LibraryState, 'vaults' | 'shownVault'>): VaultChoice | null =>
   vaults.length > 1 ? (vaults.find(({ id }) => id === shownVault) ?? null) : null;
 
+/** 先に、送っていない変更をどうするかを決めてもらう */
+export const waitsForChoice = ({ waiting }: Pick<ProductEntry, 'waiting'>): boolean =>
+  waiting !== null && waiting.step !== 'send';
+
 export interface LibraryState extends Preferences {
   /**
    * - `closed`: アカウントが開いていない

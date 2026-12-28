@@ -28,6 +28,7 @@ import {
   type Preferences,
   type ProductState,
   type SealedProfile,
+  type SignalPort,
   type ProductMove,
   type ProductWrite,
   type StoredVault,
@@ -669,12 +670,20 @@ export class MemoryLibraryStore implements LibraryStore {
   }
 }
 
+export const noSignals: SignalPort = {
+  accepts: () => Promise.resolve(false),
+  written: () => undefined,
+  unavailable: () => undefined,
+};
+
 /** 1 つの端末。`remembered` は、鍵を置いているアカウント */
 export class FakeDevice {
   photos: PhotoPort = noPhotos;
   /** 端末の時計の、サーバーとのずれ */
   skew = 0;
   readonly store = new MemoryLibraryStore();
+  /** リマインダーの合図。初めは切 */
+  signals: SignalPort = noSignals;
   readonly lostSessions: true[] = [];
   /** 鍵を消してよいと伝わった保管庫 */
   readonly forgotten: string[] = [];
@@ -704,6 +713,7 @@ export class FakeDevice {
     let own: (() => void) | undefined;
     const library = createLibrary({
       api: this.#server.api,
+      signals: this.signals,
       store: this.store,
       withRemembered: (work) => work(this.remembered),
       sendAlone: (work) => {

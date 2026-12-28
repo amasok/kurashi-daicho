@@ -138,11 +138,12 @@ test('端末を外すと、その端末は次につながったときに鍵を�
 });
 
 test('「使わないときは鍵を閉じる」を選ぶと、24 時間で鍵を消す', async ({ page }) => {
+  const FLAGS = ['idle-lock', 'push-view'];
   await page.clock.install();
   await signUp(page, 'e2e-54@example.com');
   await openSecurity(page);
   await page.getByLabel('使わないときは鍵を閉じる').check();
-  await expect.poll(async () => (await storedOnDevice(page)).flags).toEqual(['idle-lock']);
+  await expect.poll(async () => (await storedOnDevice(page)).flags).toEqual(FLAGS);
   await page.reload();
   await expect(page.getByLabel('使わないときは鍵を閉じる')).toBeChecked();
   await page.clock.fastForward('23:00:00');
@@ -150,7 +151,8 @@ test('「使わないときは鍵を閉じる」を選ぶと、24 時間で鍵�
   await expect(heading(page, 'ログインと鍵')).toBeVisible();
   await page.clock.fastForward('24:00:00');
   await expect(page.getByText('しばらく使わなかったので')).toBeVisible();
-  expect(await storedOnDevice(page)).toMatchObject({ slots: [], flags: ['idle-lock'] });
+  // 送っていない「やった」を失わないように、リマインダーの様子は残す。文と鍵は入っていない
+  expect(await storedOnDevice(page)).toMatchObject({ slots: [], flags: FLAGS });
 });
 
 test('幅 320 でも、横にはみ出さない', async ({ page }) => {

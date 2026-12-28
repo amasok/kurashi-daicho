@@ -26,6 +26,8 @@ export interface ReminderState {
   readonly broken: boolean;
   /** この端末で切った保管庫 */
   readonly muted: readonly string[];
+  /** 通知に、期限の名前を出す */
+  readonly names: boolean;
   readonly busy: boolean;
   readonly problem: ReminderProblem | null;
   /** 「知らせを受け取りますか」に、もう答えた */
@@ -39,6 +41,7 @@ export const CLOSED: ReminderState = {
   on: false,
   broken: false,
   muted: [],
+  names: false,
   busy: false,
   problem: null,
   answered: true,

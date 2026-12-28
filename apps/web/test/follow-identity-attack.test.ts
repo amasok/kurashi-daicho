@@ -16,6 +16,7 @@ import {
   names,
   noPdf,
   noPhotos,
+  noSignals,
 } from './support/library.ts';
 
 const HANAKO = 'hanako@example.com';
@@ -91,6 +92,7 @@ class Home {
         },
       },
       later: () => () => undefined,
+      signals: noSignals,
       photos: noPhotos,
       pdf: noPdf,
       movedOutEvent: () => Promise.reject(new Error('使わない')),

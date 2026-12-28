@@ -373,13 +373,19 @@ export function careNoticeDaysOf(task: CareTask): readonly number[] {
   return isLong ? INITIAL_NOTICE : [];
 }
 
-/** 目安の日と、何日前に知らせるか。知らせる日の計算 (`reminder/days.ts`) が使う */
+/** やることの名前、目安の日と、何日前に知らせるか。知らせる日の計算 (`reminder/days.ts`) が使う */
 export const careNotices = (
   product: AnyProduct,
   today: CalendarDate,
-): { readonly dueOn: CalendarDate; readonly notice: readonly number[] }[] =>
+): {
+  readonly name: string;
+  readonly dueOn: CalendarDate;
+  readonly notice: readonly number[];
+}[] =>
   shownCare(product, today).flatMap(({ task, outlook }) =>
-    'dueOn' in outlook ? [{ dueOn: outlook.dueOn, notice: careNoticeDaysOf(task) }] : [],
+    'dueOn' in outlook
+      ? [{ name: task.name, dueOn: outlook.dueOn, notice: careNoticeDaysOf(task) }]
+      : [],
   );
 
 /**

@@ -16,7 +16,7 @@ beforeEach(async () => {
 const settled = (library: Library) =>
   library.settled().map(({ generation, change, products }) => ({
     ...{ generation, change },
-    names: products().map(({ name }) => name),
+    names: products().map(({ product }) => product.name),
   }));
 const add = (library: Library, name: string) => library.edit().save(input({ name }));
 

@@ -27,6 +27,8 @@ import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import {
   hasMoney,
   hasNotice,
+  isTodo,
+  isInUse,
   type Library,
   type LibraryState,
   needsDecision,
@@ -44,7 +46,8 @@ import {
   UNSENT_PATH,
 } from '../contexts/library/ui/navigation.ts';
 import { NoticeDeliveryProvider } from '../contexts/library/ui/notice.tsx';
-import type { Reminder } from '../contexts/reminder/index.ts';
+import { RemindersProvider } from '../contexts/library/ui/reminders.tsx';
+import type { Reminder, Signals } from '../contexts/reminder/index.ts';
 import { ReminderOffer } from '../contexts/reminder/ui/offer.tsx';
 import { showsReminders } from '../contexts/reminder/ui/reminder-section.tsx';
 import { joinedVaults } from '../contexts/vault/index.ts';
@@ -97,6 +100,7 @@ export function Home({
   agents,
   households,
   reminder,
+  signals,
   view,
   state,
   install,
@@ -107,6 +111,7 @@ export function Home({
   agents: Agents;
   households: Households;
   reminder: Reminder;
+  signals: Signals;
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   install: Install;
@@ -120,6 +125,7 @@ export function Home({
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const householdState = useSyncExternalStore(households.subscribe, households.state);
   const reminderState = useSyncExternalStore(reminder.subscribe, reminder.state);
+  const signalsState = useSyncExternalStore(signals.subscribe, signals.state);
   const online = view.connection === 'online';
   // 切れたログインを続けたとき、結果の分からないトークンの画面に戻す
   useEffect(() => {
@@ -210,7 +216,13 @@ export function Home({
   const available = products.status !== 'unavailable';
   // 絞り込みでは消さない
   const withMoney = useMemo(() => hasMoney(products.entries), [products.entries]);
-  const withNotice = useMemo(() => hasNotice(products.entries), [products.entries]);
+  const hasSignals = signalsState.enabled;
+  const withNotice = useMemo(
+    () =>
+      hasNotice(products.entries) ||
+      (hasSignals && products.entries.some((entry) => isTodo(entry) && isInUse(entry))),
+    [products.entries, hasSignals],
+  );
   const { way } = useSyncExternalStore(install.subscribe, install.state);
   // iPhone と iPad では、ホーム画面のアプリだけが知らせを受け取れる。手順は「お知らせ」に出す
   const mustInstall = way === 'home-screen' || way === 'other-app';
@@ -219,6 +231,16 @@ export function Home({
     delivers: delivers(reminderState),
     sharedVaults: openedIds.filter((id) => id !== personalId),
     settings: <Link to="/settings">設定を開く</Link>,
+  };
+  const reminders = {
+    state: signalsState,
+    accountId: view.account.accountId,
+    delivers: noticeDelivery.delivers,
+    settings: noticeDelivery.settings,
+    complete: (vaultId: string, recordId: string, through: number) => {
+      void signals.done(vaultId, recordId, through);
+    },
+    forgive: signals.forgive,
   };
   const tabs = TABS.filter(
     (tab) =>
@@ -243,6 +265,8 @@ export function Home({
               view={view}
               state={state}
               products={products}
+              signals={signals}
+              undone={Object.keys(signalsState.unsent).length}
               available={available}
               sendable={available && delivery === 'now'}
               amounts={amounts}
@@ -255,6 +279,7 @@ export function Home({
                   household={householdState}
                   online={online}
                   installGuide={mustInstall ? installGuide : null}
+                  hasSignals={hasSignals}
                 />
               }
               installGuide={!(mustInstall && showsReminders(reminderState)) && installGuide}
@@ -372,49 +397,52 @@ export function Home({
             />
           </>
         ) : (
-          <NoticeDeliveryProvider value={noticeDelivery}>
-            <LibraryScreens
-              library={library}
-              state={products}
-              navigation={NAVIGATION}
-              path={path}
-              top={top}
-              bars={
-                <>
-                  {bars}
-                  {path === '/' && <InstallBar install={install} unsent={toSend} />}
-                  {!isForm(path) && (
-                    <ReminderOffer
-                      reminder={reminder}
-                      state={reminderState}
-                      hasNotice={withNotice && online}
-                      onFailed={() => {
-                        goTo('/settings');
-                      }}
-                    />
-                  )}
-                </>
-              }
-              online={online}
-              // 端末に残せないときは、つながっているときだけ登録や編集ができる
-              writable={delivery !== 'never' && (products.kept || online)}
-              delivery={delivery}
-              PdfView={PdfView}
-              exportScreen={
-                <ExportPage
-                  key={view.account.accountId}
-                  identity={identity}
-                  library={library}
-                  navigation={NAVIGATION}
-                  account={view.account}
-                  state={state}
-                  products={products}
-                  household={householdState}
-                  online={online}
-                />
-              }
-            />
-          </NoticeDeliveryProvider>
+          <RemindersProvider value={reminders}>
+            <NoticeDeliveryProvider value={noticeDelivery}>
+              <LibraryScreens
+                library={library}
+                state={products}
+                navigation={NAVIGATION}
+                path={path}
+                top={top}
+                bars={
+                  <>
+                    {bars}
+                    {path === '/' && <InstallBar install={install} unsent={toSend} />}
+                    {!isForm(path) && (
+                      <ReminderOffer
+                        reminder={reminder}
+                        state={reminderState}
+                        hasNotice={withNotice && online}
+                        hasSignals={hasSignals}
+                        onFailed={() => {
+                          goTo('/settings');
+                        }}
+                      />
+                    )}
+                  </>
+                }
+                online={online}
+                // 端末に残せないときは、つながっているときだけ登録や編集ができる
+                writable={delivery !== 'never' && (products.kept || online)}
+                delivery={delivery}
+                PdfView={PdfView}
+                exportScreen={
+                  <ExportPage
+                    key={view.account.accountId}
+                    identity={identity}
+                    library={library}
+                    navigation={NAVIGATION}
+                    account={view.account}
+                    state={state}
+                    products={products}
+                    household={householdState}
+                    online={online}
+                  />
+                }
+              />
+            </NoticeDeliveryProvider>
+          </RemindersProvider>
         )}
       </div>
       <nav className="tabs" aria-label="メイン">

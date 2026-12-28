@@ -34,7 +34,13 @@ import {
 } from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import { sealNotice } from './notice.ts';
-import type { AgentSession, CallOutcome, EditAction, McpDependencies } from './ports.ts';
+import type {
+  AgentSession,
+  CallOutcome,
+  EditAction,
+  McpDependencies,
+  ProductEdit,
+} from './ports.ts';
 import { detailOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
 import {
@@ -105,8 +111,11 @@ export type EditProductRefusal =
   | 'unsupported-item'
   | 'too-many-links'
   | 'name-mismatch'
+  /** リマインダーが、読んだ後に変わっていた */
+  | 'stale-reminder'
   | 'too-large'
   | 'busy'
+  | 'too-many-reminders'
   | 'storage-full'
   | 'write-daily-limit'
   | 'account-write-daily-limit'
@@ -150,11 +159,19 @@ export function deleteProduct(
   token: AgentToken,
   target: Target & { readonly name: string },
 ) {
-  return rewrite(dependencies, session, token, target, (product) => ({
-    action: 'delete',
-    // エージェントに見せた形で比べる
-    after: agentText(product.name) === agentText(target.name) ? product : 'name-mismatch',
-  }));
+  return rewrite(
+    dependencies,
+    session,
+    token,
+    target,
+    (product) => ({
+      action: 'delete',
+      // エージェントに見せた形で比べる
+      after: agentText(product.name) === agentText(target.name) ? product : 'name-mismatch',
+    }),
+    // リマインダーを消す道具は、分けない (docs/stage-8.md)
+    'todo',
+  );
 }
 
 /** いまの製品を開いて、`plan` のとおりに書く。版が違えば書かず、いまの中身を返す */
@@ -171,6 +188,7 @@ async function rewrite(
     /** 書く中身か、版が同じでも書けない理由 */
     readonly after: Product | EditProductRefusal;
   },
+  shows?: 'todo',
 ) {
   if (!session.canWrite) return refuse('view-only');
   const at = now();
@@ -183,7 +201,7 @@ async function rewrite(
     const sealed = await products.find(session, id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (sealed === null) return refuse('not-found');
-    const product = await openProduct(session, keys, sealed);
+    const product = await openProduct(session, keys, sealed, shows);
     // 消してあることも、「人」なら伝えない
     if (product === HIDDEN) return refuse('not-found');
     if (sealed.deleted) return product ? ({ status: 'gone' } as const) : refuse('not-found');
@@ -204,7 +222,11 @@ async function rewrite(
         manualProblem: ignored(planned, manualUrl),
       } as const;
     }
-    if (sealed.version !== version) return { status: 'stale', ...current() } as const;
+    if (sealed.version !== version) {
+      // リマインダーの文は、製品の道具では返さない
+      if (kindOf(product) === 'todo') return refuse('stale-reminder');
+      return { status: 'stale', ...current() } as const;
+    }
     if (!isPlanned) return refuse(planned);
     // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
     const { product: after, problem } =
@@ -245,11 +267,13 @@ export async function writeEdit(
     action,
     before,
     after,
+    signal,
     at,
   }: Target & {
     readonly action: EditAction;
     readonly before: Product;
     readonly after: Product;
+    readonly signal?: ProductEdit['signal'];
     readonly at: number;
   },
 ) {
@@ -276,7 +300,7 @@ export async function writeEdit(
   const outcome = await editor.write(
     { ...session, notice },
     {
-      ...{ action, record },
+      ...{ action, record, signal },
       ...{ productId: id, writeId: crypto.randomUUID(), baseVersion: version },
       fileIds: filesInUse(product).map((file) => file.id),
     },
@@ -301,6 +325,7 @@ export async function writeEdit(
     case 'unauthenticated':
       return refuse(await sessions.whyClosed(session, at));
     case 'view-only':
+    case 'too-many-reminders':
     case 'storage-full':
       return refuse(outcome);
     default:

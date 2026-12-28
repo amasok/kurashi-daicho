@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import type { AgentEdit, Refusal } from '../application/ports.ts';
+import type { AgentEdit, Refusal, SignalRefusal } from '../application/ports.ts';
 import type { AgentAccess, AgentWriter } from './product-adder.ts';
-import { productWriter } from './product-store.ts';
+import { productWriter, type RecordSignals } from './product-store.ts';
 
 /**
  * エージェントが、いまある製品を直すか、「消したもの」に移す。書く文は画面と同じ
@@ -12,13 +12,14 @@ export function productEditor<Writer extends AgentWriter>(
   d1: D1Database,
   accessOf: (action: AgentEdit['action']) => AgentAccess<Writer>,
   writesPerDay: number,
+  signals: RecordSignals,
 ) {
   return {
     async write(
       writer: Writer,
       { action, ...edit }: AgentEdit,
       now: number,
-    ): Promise<'done' | Refusal | 'account-daily-limit' | 'files-refused'> {
+    ): Promise<'done' | Refusal | SignalRefusal | 'account-daily-limit' | 'files-refused'> {
       const { vaultId, keyVersion } = writer;
       // 版 0 は「新しく足す」になる。足す道の、似たものの確かめを通らないので、ここでは受けない
       if (edit.baseVersion < 1) return 'version-conflict';
@@ -35,14 +36,14 @@ export function productEditor<Writer extends AgentWriter>(
           ],
         },
         writesPerDay,
+        signals,
       );
       const result = await put(
         writer,
         { ...edit, vaultId, keyVersion, deleted: action === 'delete' },
         now,
       );
-      if (typeof result === 'object') return 'files-refused';
-      return result;
+      return typeof result === 'object' ? 'files-refused' : result;
     },
   };
 }

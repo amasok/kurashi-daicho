@@ -220,7 +220,7 @@ test('本物の Service Worker が、中身のない通知でも 1 つだけ出�
   });
   const shown = () => worker.evaluate(() => (self as unknown as { shown: unknown[] }).shown);
   const { origin } = new URL(page.url());
-  const one = ['期限の近いものがあります', 'deadline'];
+  const one = ['お知らせがあります', 'reminder'];
   await cdp.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data: '' });
   await expect.poll(shown).toEqual([one]);
   const data = '{"title":"架空の名前"}';

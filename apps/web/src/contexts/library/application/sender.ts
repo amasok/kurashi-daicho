@@ -1,9 +1,11 @@
 import {
   filesInUse,
+  kindOf,
   type Product,
   type ProductFile,
   replaceFiles,
 } from '@torisetsu/domain/library';
+import { readSignalSchedule } from '@torisetsu/domain/reminder';
 import { chunksOf, type FileShelf, toUnsent, UnreadableFile } from './files.ts';
 import { written } from './held.ts';
 import {
@@ -24,6 +26,7 @@ import {
   type ProductState,
   type ProductWrite,
   type RefusedCode,
+  type SignalPort,
   type UnsentFile,
 } from './ports.ts';
 import { editable, latestOf, type Shelf, type Shown } from './shelf.ts';
@@ -45,6 +48,7 @@ const STOPS: readonly LibraryErrorCode[] = [
 ];
 const REFUSALS: readonly LibraryErrorCode[] = [
   'too-many-products',
+  'too-many-reminders',
   'storage-full',
   'file-storage-full',
   'rejected',
@@ -71,6 +75,7 @@ export interface LostDocument {
 
 export interface SenderPorts {
   readonly api: Pick<LibraryApi, 'put' | 'registerFile' | 'arrivedChunks' | 'putChunk'>;
+  readonly signals: SignalPort;
   readonly files: FileShelf;
   /** 前に写真を送れなかったので、間を空けている。写真を待つ製品は送らない */
   readonly holdsFiles: boolean;
@@ -103,6 +108,8 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
   let problem: LibraryErrorCode | null = null;
   /** 1 日の上限に達した。消すことだけは、まだできる */
   let limited = false;
+  /** 合図を付けたものだけが、1 日の上限に達したかもしれない。ほかの記録は、まだ送れる */
+  let signalsLimited = false;
   let filesProblem: LibraryErrorCode | null = null;
   let failedAt: string | null = null;
   let skipped = false;
@@ -120,7 +127,7 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
     .sort((a, b) => ports.failedFiles.indexOf(a) - ports.failedFiles.indexOf(b));
   for (const id of waiting) {
     const shown = shelf.products().get(id);
-    if (limited && !isRemoval(shown)) continue;
+    if ((limited || (signalsLimited && isTodo(shown))) && !isRemoval(shown)) continue;
     if ((ports.holdsFiles || filesProblem) && hasFiles(shown)) {
       skipped = true;
       continue;
@@ -139,8 +146,11 @@ export async function sendPending(shelf: Shelf, ports: SenderPorts): Promise<Sen
         filesProblem = code;
         failedAt = id;
       } else {
-        limited ||= code === 'daily-limit';
-        problem = limited && !stops ? 'daily-limit' : code;
+        if (code === 'daily-limit') {
+          if (isTodo(shelf.products().get(id))) signalsLimited = true;
+          else limited = true;
+        }
+        problem = (limited || signalsLimited) && !stops ? 'daily-limit' : code;
       }
       if (stops) break;
     }
@@ -157,6 +167,11 @@ const hasFiles = (shown: Shown | undefined): boolean => (shown?.pending?.files.l
 const isRemoval = (shown: Shown | undefined): boolean =>
   shown !== undefined && latestOf(shown)?.product.deletedAt !== undefined;
 
+const isTodo = (shown: Shown | undefined): boolean => {
+  const product = shown && latestOf(shown)?.product;
+  return product !== undefined && kindOf(product) === 'todo';
+};
+
 const codeOf = (error: unknown): LibraryErrorCode =>
   error instanceof LibraryError ? error.code : 'trouble';
 
@@ -167,11 +182,18 @@ async function sendProduct(
   ports: SenderPorts,
   result: { wrote: boolean },
 ): Promise<void> {
-  const { api, now, receive, current } = ports;
+  const { api, now, receive, current, signals } = ports;
+  /** 合図を断られた。外して送る */
+  let isRefused = false;
   /** 届いたことを確かめたファイル */
   const arrived = new Set<string>();
   let attempt = 0;
   while (attempt < MAX_ATTEMPTS && current()) {
+    // 送り始めた印を付ける前に聞く。聞けなければ、まだ何も送っていないままにする。
+    // 消したものを、送っている間に戻すことがあるので、毎回決める
+    const before = shelf.products().get(id);
+    const withSignal =
+      !isRefused && isTodo(before) && !isRemoval(before) && (await signals.accepts());
     const started = await startSending(shelf, id, now, arrived);
     if (!started || !current()) return;
     if ('files' in started) {
@@ -182,12 +204,18 @@ async function sendProduct(
       continue;
     }
     attempt += 1;
-    const { write, isFirst } = started;
+    const { isFirst } = started;
+    const { signal, ...unsigned } = started.write;
+    const write: ProductWrite = withSignal && signal ? { ...unsigned, signal } : unsigned;
     try {
       await api.put(shelf.vault.id, write);
     } catch (error) {
       const code = codeOf(error);
-      if (code === 'version-conflict') {
+      if (write.signal && (code === 'signal-unavailable' || code === 'rejected')) {
+        // 切か、1 つ前の Worker。記録は脇に置かず、合図を外して、同じ送信の ID で送り直す
+        isRefused = true;
+        if (code === 'signal-unavailable') signals.unavailable();
+      } else if (code === 'version-conflict') {
         // 同じ送信の ID では書けていないと分かった
         await changeSent(shelf, write, (shown) => unstart(shelf.vault, shown));
         await receive();
@@ -228,6 +256,9 @@ async function sendProduct(
     // 端末から消せなければ、同じものを送り続けないように、間を空ける
     if (!(await finish(shelf, write, now()))) throw new LibraryError('trouble');
     result.wrote = true;
+    if (write.signal ?? write.deleted) {
+      signals.written(shelf.vault.id, id, write.signal ?? null);
+    }
   }
   // ほかの端末が書き続けている。間を空けて、また送る
   if (current()) throw new LibraryError('trouble');
@@ -416,6 +447,7 @@ async function startSending(
         record: mine.record,
         fileIds,
         deleted: product.deletedAt !== undefined,
+        ...signalOf(product),
       };
       found = { write, isFirst: !pending.started };
       if (pending.started) return null;
@@ -427,6 +459,13 @@ async function startSending(
     { mustKeep: true },
   );
   return outcome === 'done' ? found : null;
+}
+
+/** 記録から、サーバーに渡す合図の決まりを作る。送信待ちには置かない */
+function signalOf(product: Product): Pick<ProductWrite, 'signal'> {
+  if (kindOf(product) !== 'todo' || product.deletedAt !== undefined) return {};
+  const signal = product.schedule && readSignalSchedule(product.schedule);
+  return signal ? { signal } : {};
 }
 
 type Start =

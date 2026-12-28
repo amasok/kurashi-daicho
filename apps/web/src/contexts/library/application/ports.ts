@@ -1,5 +1,6 @@
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import type { Bytes } from '@torisetsu/crypto';
-import type { ImageProblem, ManualProblem } from '@torisetsu/domain/library';
+import type { ImageProblem, ManualProblem, Schedule } from '@torisetsu/domain/library';
 import type { OpenedVault } from '../../vault/index.ts';
 import type { PdfPort } from './pdf.ts';
 import type { PhotoPort } from './photo.ts';
@@ -48,6 +49,10 @@ export type LibraryErrorCode =
   | 'files-missing'
   /** 記録が指すファイルに、まだ届いていない断片がある (`fileIds`) */
   | 'files-incomplete'
+  /** 1 つの保管庫の、リマインダーの数の上限 */
+  | 'too-many-reminders'
+  /** リマインダーの機能が切。合図を外せば書ける */
+  | 'signal-unavailable'
   /** 送った形を、サーバーが受け付けない。同じものを送り直しても変わらない */
   | 'rejected'
   | 'trouble';
@@ -140,6 +145,8 @@ export interface ProductWrite {
   /** 記録が使っているファイルの ID。ここから外れたファイルは、サーバーが 30 日後に消す */
   readonly fileIds: readonly string[];
   readonly deleted: boolean;
+  /** リマインダーの合図の決まり。なければ、サーバーにあるものは変わらない */
+  readonly signal?: SignalSchedule;
 }
 
 /** 別の保管庫へ移すこと */
@@ -269,6 +276,7 @@ export interface Pending {
 
 export type RefusedCode =
   | 'too-many-products'
+  | 'too-many-reminders'
   | 'storage-full'
   | 'rejected'
   | 'too-large'
@@ -469,8 +477,27 @@ export interface VaultPlace {
   readonly vaultId: string;
 }
 
+/** サーバーにあるものと同じだと分かっている、1 つのリマインダー */
+export interface SentReminder {
+  readonly vaultId: string;
+  readonly id: string;
+  readonly version: number;
+  readonly schedule: Schedule | undefined;
+}
+
+/** リマインダーの合図。記録と同じ要求で送る (docs/stage-8.md) */
+export interface SignalPort {
+  /** サーバーが合図を受け取れるか。聞けなければ LibraryError で、後で送り直す */
+  readonly accepts: () => Promise<boolean>;
+  /** 記録と一緒に、合図も書けた。消したら `schedule` は null */
+  readonly written: (vaultId: string, recordId: string, schedule: SignalSchedule | null) => void;
+  /** 機能が切だと断られた */
+  readonly unavailable: () => void;
+}
+
 export interface LibraryPorts {
   readonly api: LibraryApi;
+  readonly signals: SignalPort;
   readonly store: LibraryStore;
   readonly photos: PhotoPort;
   readonly pdf: PdfPort;

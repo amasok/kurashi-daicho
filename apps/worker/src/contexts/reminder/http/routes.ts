@@ -1,13 +1,17 @@
 import { idSchema } from '@torisetsu/contract/encoding';
 import {
+  completeSignalRequestSchema,
+  type CurrentSignalsResponse,
   putReminderDaysRequestSchema,
   putSubscriptionRequestSchema,
   removeSubscriptionRequestSchema,
   type ReminderResponse,
+  signalsQuerySchema,
+  type SignalsResponse,
 } from '@torisetsu/contract/reminder';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { CalendarDate } from '@torisetsu/domain/library';
-import { isReminderRange } from '@torisetsu/domain/reminder';
+import { isDoable, isReminderRange } from '@torisetsu/domain/reminder';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import type { z } from 'zod';
 import { hasState, type OpenSession, type Session } from '../../identity/index.ts';
@@ -34,8 +38,9 @@ const REFUSALS = {
   'daily-limit': [429, 'daily_limit_reached'],
   invalid: [400, 'invalid_request'],
   unavailable: [503, 'reminder_unavailable'],
+  'signal-unavailable': [503, 'signal_unavailable'],
 } as const satisfies Record<
-  Refusal | 'generation-changed' | 'invalid' | 'unavailable',
+  Refusal | 'generation-changed' | 'invalid' | 'unavailable' | 'signal-unavailable',
   readonly [number, ErrorResponse['error']]
 >;
 
@@ -84,7 +89,11 @@ export function reminderRoutes() {
     const body = await readJson(c, putSubscriptionRequestSchema);
     if (!body) return refuse(c, 'invalid');
     const endpoint = await reminder.protector.seal(body.endpoint, opened.deviceId);
-    const subscription = { endpoint, mutedVaultIds: body.mutedVaultIds };
+    const subscription = {
+      endpoint,
+      mutedVaultIds: body.mutedVaultIds,
+      signals: body.signals === true,
+    };
     return respond(c, await reminder.store.putSubscription(opened, subscription, reminder.now()));
   });
 
@@ -111,8 +120,51 @@ export function reminderRoutes() {
     return respond(c, await reminder.store.putDays(opened, written, now));
   });
 
+  // 止めている間も「使えない」と答える。画面は、これを見て種類を隠す
+  routes.get('/signals', async (c) => {
+    const { reminder, opened } = c.var;
+    const query = signalsQuerySchema.safeParse(c.req.query()).data;
+    if (!query) return refuse(c, 'invalid');
+    const { signals } = reminder;
+    const { accountId } = opened;
+    const enabled = signals !== null;
+    const now = reminder.now();
+    if (query.now === '1') {
+      const found = (await signals?.ringing(opened, now)) ?? { vaults: [], deadlines: false };
+      return c.json({ enabled, accountId, ...found } satisfies Shown<CurrentSignalsResponse>);
+    }
+    const vaults = (await signals?.list(opened, now)) ?? [];
+    // 鍵が使えなければ届かないので、画面には使えないと答える
+    const usable = enabled && (await reminder.publicKey()) !== null;
+    return c.json({
+      enabled: usable,
+      accountId,
+      vaults: usable ? vaults : [],
+    } satisfies Shown<SignalsResponse>);
+  });
+
+  routes.post('/signals/:vault/:record/done', async (c) => {
+    const { reminder, opened } = c.var;
+    if (!reminder.signals) return refuse(c, 'signal-unavailable');
+    const vaultId = idSchema.safeParse(c.req.param('vault')).data;
+    const recordId = idSchema.safeParse(c.req.param('record')).data;
+    if (vaultId === undefined || recordId === undefined) return refuse(c, 'not-found');
+    const body = await readJson(c, completeSignalRequestSchema);
+    const now = reminder.now();
+    if (!body || !isDoable(body.through, now)) return refuse(c, 'invalid');
+    const signal = { vaultId, recordId, through: body.through };
+    return respond(c, await reminder.signals.complete(opened, signal, now));
+  });
+
   return routes;
 }
+
+/** 応答の形。書き換えないので、並びは読むだけでよい */
+type Shown<T> = T extends readonly (infer Item)[]
+  ? readonly Shown<Item>[]
+  : T extends object
+    ? { readonly [Name in keyof T]: Shown<T[Name]> }
+    : T;
 
 const onDevice = (session: OpenSession): session is DeviceSession => session.deviceId !== null;
 

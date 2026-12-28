@@ -1,5 +1,5 @@
 import type { SQL } from 'drizzle-orm';
-import type { McpDependencies } from '../../contexts/agent/application/ports.ts';
+import type { AgentSession, McpDependencies } from '../../contexts/agent/application/ports.ts';
 import {
   agentOpen,
   agentSessionStore,
@@ -18,6 +18,12 @@ import { outside } from '../../contexts/library/infrastructure/outside.ts';
 import { productAdder } from '../../contexts/library/infrastructure/product-adder.ts';
 import { productEditor } from '../../contexts/library/infrastructure/product-editor.ts';
 import { productReader } from '../../contexts/library/infrastructure/product-reader.ts';
+import { reminderReader } from '../../contexts/library/infrastructure/reminder-reader.ts';
+import { signalsIn } from '../../contexts/reminder/infrastructure/conditions.ts';
+import {
+  agentCompleter,
+  recordSignals,
+} from '../../contexts/reminder/infrastructure/signal-store.ts';
 import {
   agentSettingOf,
   agentVaultOpenable,
@@ -36,6 +42,8 @@ import {
   readAgentWriteLimits,
   readLibrarySettings,
   readOwnDomains,
+  readSignalLimits,
+  todoEnabled,
 } from '../settings.ts';
 
 /**
@@ -63,6 +71,8 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   };
   const { writesPerDay } = readLibrarySettings(env);
   const sharedWritesPerDay = readAgentSharedWriteLimit(env);
+  const signalLimits = readSignalLimits(env);
+  const signals = recordSignals(env.DB, signalLimits.writesPerDay);
   const source = manualSource(outside(readOwnDomains(env)));
   const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env), {
     writesLeft: (at) => agentWritesLeft(sharedWritesPerDay, at),
@@ -71,9 +81,29 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   return {
     sessions: agentSessionStore(env.DB, standing, columns, readAgentCallLimits(env)),
     products: productReader(env.DB, agentOpen(standing)),
-    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay),
-    editor: productEditor(env.DB, (action) => ({ ...writing(action), ...vault }), writesPerDay),
+    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay, signals),
+    editor: productEditor(
+      env.DB,
+      (action) => ({ ...writing(action), ...vault }),
+      writesPerDay,
+      signals,
+    ),
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
+    reminders: todoEnabled(env)
+      ? {
+          ...reminderReader(env.DB, agentOpen(standing), signalsIn),
+          complete: agentCompleter<AgentSession>(
+            env.DB,
+            {
+              open: agentOpen(standing),
+              // 知らせは残さないので、書く人の知らせも要らない
+              writable: (session) => writing('add').writable({ ...session, notice: undefined }),
+              vaultWritable: vault.vaultWritable,
+            },
+            signalLimits,
+          ),
+        }
+      : null,
     now,
   };
 }

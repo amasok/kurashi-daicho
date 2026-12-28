@@ -27,6 +27,14 @@ import {
 } from '@torisetsu/domain/library';
 import { parsePrice } from './price.ts';
 import {
+  isUnknown,
+  scheduleInput,
+  type ScheduleInput,
+  type ScheduleMistake,
+  scheduleMistake,
+  toSchedule,
+} from './schedule-input.ts';
+import {
   quantityInput,
   type QuantityInput,
   quantityMistake,
@@ -106,6 +114,8 @@ export interface ProductInput {
   readonly cancellation: CancellationInput;
   /** 消耗品の、標準の量 */
   readonly standard: QuantityInput;
+  /** リマインダーの、いつ・だれに・何回 */
+  readonly schedule: ScheduleInput;
   /** 直すときは null */
   readonly first: FirstEntries | null;
 }
@@ -183,6 +193,7 @@ export function toInput(product: Product | null): ProductInput {
       note: note ?? '',
     },
     standard: quantityInput(product?.standard),
+    schedule: scheduleInput(product?.schedule),
     first: null,
   };
 }
@@ -254,11 +265,20 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     warranties: [...warranties.values()],
     editedAt: now,
   };
-  const supplied = accepts(kind, 'purchases') ? withSupply(product, input, !base, now) : product;
+  const scheduled = accepts(kind, 'schedule')
+    ? withSchedule(product, input.schedule, now)
+    : product;
+  const supplied =
+    scheduled && accepts(kind, 'purchases') ? withSupply(scheduled, input, !base, now) : scheduled;
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
   return supplied && parseProduct(JSON.stringify(supplied)).status === 'editable'
     ? settled(markChecked(supplied))
     : null;
+}
+
+function withSchedule(product: Product, input: ScheduleInput, now: number): Product | null {
+  const schedule = toSchedule(input, product.schedule, now);
+  return schedule ? { ...product, schedule } : null;
 }
 
 /** 消耗品の標準の量と、登録のときの、はじめの買った記録と、家にある量を入れる */
@@ -372,11 +392,11 @@ function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit
 
 /**
  * 決まりに合わない、はじめの項目。`id` は、保証のとき
- * @param before 直す前の記録。前から入っている標準の量は、断らずに残す
+ * @param before 直す前の記録。前から入っている標準の量と、この版が知らない時刻の決まりは、断らずに残す
  */
 export function firstMistake(
   input: ProductInput,
-  before?: Pick<Product, 'standard'> | null,
+  before?: Pick<Product, 'standard' | 'schedule'> | null,
 ): {
   readonly item:
     | 'name'
@@ -393,10 +413,15 @@ export function firstMistake(
     | 'price'
     | 'note'
     | 'siteUrl'
-    | 'leaveUrl';
+    | 'leaveUrl'
+    | ScheduleMistake;
   readonly id?: string;
 } | null {
   if (input.name.trim() === '') return { item: 'name' };
+  if (accepts(input.kind, 'schedule') && !isUnknown(before?.schedule)) {
+    const mistake = scheduleMistake(input.schedule);
+    if (mistake) return { item: mistake };
+  }
   if (accepts(input.kind, 'purchases')) {
     const mistake =
       quantityMistake(input.standard, before?.standard) ??

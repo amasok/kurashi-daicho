@@ -95,6 +95,30 @@ describe('違反', () => {
       { 'apps/web/src/app/pdf/pdf-view.tsx': imports('pdfjs-dist') },
     ],
     [
+      '通知の文を作るところが、ほかの application を使う',
+      'push-reads-only',
+      {
+        'apps/web/src/app/push/main.ts': imports('../../contexts/library/application/library.ts'),
+        [`${WEB}/library/application/library.ts`]: EMPTY,
+      },
+    ],
+    [
+      '通知の文を作るところが、npm のパッケージを使う',
+      'push-reads-only',
+      { 'apps/web/src/app/push/main.ts': imports('zod') },
+    ],
+    [
+      '通知の文を作るところから、間を挟んで、書く実装に届く',
+      'push-never-reaches-writers',
+      {
+        'apps/web/src/app/push/main.ts': imports(
+          '../../contexts/identity/infrastructure/device-rows.ts',
+        ),
+        [`${WEB}/identity/infrastructure/device-rows.ts`]: imports('./device-store.ts'),
+        [`${WEB}/identity/infrastructure/device-store.ts`]: EMPTY,
+      },
+    ],
+    [
       '1. domain が npm のパッケージを使う',
       'domain-imports-nothing',
       { 'packages/domain/src/index.ts': imports('zod') },

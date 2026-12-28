@@ -122,10 +122,12 @@ export async function expectCovered(): Promise<number> {
 }
 
 /** 数えてある、R2 を呼んだ回数 */
-export async function operations(): Promise<{ write: number; read: number }> {
+export async function operations(since = 0): Promise<{ write: number; read: number }> {
   const { results } = await env.DB.prepare(
-    'SELECT kind, sum(operations) AS n FROM r2_operations GROUP BY kind',
-  ).all<{ kind: 'write' | 'read'; n: number }>();
+    'SELECT kind, sum(operations) AS n FROM r2_operations WHERE day >= ? GROUP BY kind',
+  )
+    .bind(new Date(since).toISOString().slice(0, 10))
+    .all<{ kind: 'write' | 'read'; n: number }>();
   const of = (kind: string) => results.find((row) => row.kind === kind)?.n ?? 0;
   return { write: of('write'), read: of('read') };
 }

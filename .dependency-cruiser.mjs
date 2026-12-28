@@ -10,6 +10,12 @@ const TEST_SUPPORT = '^apps/[^/]+/test/support/';
 const DOMAIN = '^packages/domain/src/';
 const CRYPTO = '^packages/crypto/src/';
 const CONTRACT = '^packages/contract/src/';
+const PUSH = '^apps/web/src/app/push/';
+/** 端末の DB の行の形と、読むだけの部品 */
+const PUSH_ROWS = [
+  '^apps/web/src/contexts/identity/infrastructure/device-rows\\.ts$',
+  '^apps/web/src/contexts/library/infrastructure/library-rows\\.ts$',
+];
 
 /** 層から層への向きを断る規則 */
 const layerRule = (name, comment, from, forbidden) => ({
@@ -127,6 +133,37 @@ export default {
       severity: 'error',
       from: { pathNot: '^apps/web/src/app/pdf/room/' },
       to: { path: '(?:^|/)node_modules/pdfjs-dist/' },
+    },
+    {
+      name: 'push-reads-only',
+      comment:
+        '通知の文を作るところ (app/push/) は、読むだけの部品と、計算と、開く所だけを使う (docs/stage-8.md)',
+      severity: 'error',
+      from: { path: PUSH },
+      to: {
+        pathNot: [
+          PUSH,
+          DOMAIN,
+          CRYPTO,
+          CONTRACT,
+          ...PUSH_ROWS,
+          '^apps/web/src/contexts/identity/application/idle\\.ts$',
+          '^apps/web/src/contexts/library/application/(?:ports|records)\\.ts$',
+          '^apps/web/src/contexts/reminder/application/progress\\.ts$',
+          '^apps/web/src/contexts/(?:reminder|vault)/index\\.ts$',
+        ],
+      },
+    },
+    {
+      name: 'push-never-reaches-writers',
+      comment: '間に何を挟んでも、端末やサーバーに書く実装には届かない',
+      severity: 'error',
+      from: { path: PUSH },
+      to: {
+        path: '^apps/web/src/(?:contexts/[^/]+/(?:infrastructure|ui)/|app/)',
+        pathNot: [PUSH, ...PUSH_ROWS],
+        reachable: true,
+      },
     },
     {
       name: 'known-places-only',

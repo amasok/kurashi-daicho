@@ -19,7 +19,7 @@ export interface VapidSettings {
 export type VapidSigner = (origin: string) => Promise<string>;
 
 /**
- * 1 回の実行の間だけ使う。署名は origin ごとに 1 度だけ作る
+ * 署名は origin ごとに 1 度だけ作る。ここでは覚えておくだけで、実行をまたいで使うのは `reusedSigner`
  * @throws 鍵がないか、組になっていない。例外に鍵を入れない
  */
 export async function vapidSigner(

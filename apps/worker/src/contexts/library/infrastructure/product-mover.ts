@@ -16,7 +16,7 @@ import {
   ONE_ROW,
   productsIn,
 } from './conditions.ts';
-import { countWrite, currentProduct, writtenToday } from './product-store.ts';
+import { countWrite, currentProduct, type RecordSignals, writtenToday } from './product-store.ts';
 import { files, productCounts, productMoves, products, storageUsage } from './schema.ts';
 
 export interface MoveAccess extends AccessConditions {
@@ -37,6 +37,7 @@ export function productMover(
   d1: D1Database,
   access: MoveAccess,
   writesPerDay: number,
+  signals: Pick<RecordSignals, 'remove'>,
 ): ProductMover {
   const db = drizzle(d1);
   return {
@@ -179,6 +180,8 @@ export function productMover(
               ),
             ]
           : []),
+        // 移した先には、合図を持っていかない。相手が変わるため
+        signals.remove(from, recorded),
         db
           .update(products)
           .set({

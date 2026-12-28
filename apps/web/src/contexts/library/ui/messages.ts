@@ -1,5 +1,8 @@
 import { looksLikeWord } from '@torisetsu/domain/household';
 import {
+  type Schedule,
+  dateInJapan,
+  addDays,
   type AgentMark,
   type CalendarDate,
   type Cancellation,
@@ -54,6 +57,7 @@ import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
+import type { Repeat } from '../application/schedule-input.ts';
 import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
 import type { VaultPerson } from '../application/profile.ts';
@@ -82,6 +86,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'version-conflict': 'ほかの端末で変わっていました。もう一度押してください。',
   'generation-changed': 'サーバーのデータが入れ替わりました。もう一度押してください。',
   'vault-key-changed': 'うまくいきませんでした。少し待って、もう一度押してください。',
+  'too-many-reminders': 'リマインダーの数が上限に達しました。済んだものを消すと、足せます。',
+  'signal-unavailable': 'いまは、リマインダーを使えません。',
   'too-many-products':
     '登録できる数に達しました。使わないものを消してから、設定の「消したもの」で完全に消すと、また登録できます。',
   'storage-full':
@@ -240,6 +246,7 @@ export const ITEM_NAMES = {
   standard: '標準の量',
   vehicle: '車両情報',
   vehicleNumbers: 'ナンバーと車台番号',
+  schedule: 'いつ知らせるか',
 };
 export { PICTURE_NAME };
 /** 種類に合わせた、項目の名前 */
@@ -247,7 +254,9 @@ export const itemName = (item: keyof typeof CONFLICT_NAMES, kind: Kind): string 
   kind === 'product'
     ? CONFLICT_NAMES[item]
     : item === 'name'
-      ? '名前'
+      ? kind === 'todo'
+        ? 'やること'
+        : '名前'
       : item === 'disposedOn' && kind === 'supply'
         ? '買うのをやめた日'
         : item === 'picture'
@@ -493,6 +502,8 @@ export function waitingText(waiting: Waiting, delivery: Delivery): string {
 
 /** 脇に置いた理由と、どうすれば送れるか */
 const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
+  'too-many-reminders':
+    'リマインダーの数が上限に達したので、送れませんでした。済んだものを消すと、足せます。',
   'too-many-products':
     '登録できる数に達したので、送れませんでした。使わないものを消してから、設定の「消したもの」で完全に消すと、また送れます。',
   'storage-full':
@@ -870,6 +881,8 @@ export function sideText(
       const numbers = conflict[side];
       return rowsText(numberRows(numbers)) || 'なし';
     }
+    case 'schedule':
+      return scheduleSummary(conflict[side]);
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
     case 'purchasedOn': {
@@ -986,8 +999,24 @@ export function vaultTitle(vault: VaultChoice): string {
 
 const SELF = 'あなた';
 
+/** リマインダーを知らせる相手 */
+export function peopleText(to: Schedule['to'], { people }: VaultChoice, accountId: string): string {
+  if (typeof to === 'string') return '全員';
+  return to
+    .map((id) => {
+      if (id === accountId) return SELF;
+      const person = people.find((each) => each.accountId === id);
+      return person
+        ? personText(person, people)
+        : people.length > 0
+          ? 'もういない人'
+          : UNKNOWN_PERSON;
+    })
+    .join('、');
+}
+
 /** 人の名前。同じ名前の人がいるか、自分に見える名前なら、参加した日を添える */
-function personText(person: VaultPerson, people: readonly VaultPerson[]): string {
+export function personText(person: VaultPerson, people: readonly VaultPerson[]): string {
   if (person.isSelf) return SELF;
   const name = person.name ?? UNKNOWN_PERSON;
   const isSame = people.some(
@@ -1059,3 +1088,68 @@ export const modelTitle = ({ name, model }: Pick<Product, 'name' | 'model'>): st
 /** 一覧などで、1 つの製品を表す文 */
 export const productTitle = (product: Pick<Product, 'nickname' | 'name' | 'model'>): string =>
   product.nickname ?? modelTitle(product);
+
+/** 直せない理由 */
+export const LOCKED = {
+  newer:
+    '新しい版のアプリで書かれています。見ることはできます。直すときは、アプリを新しくしてください。',
+  unread: 'この記録には、まだ読めない変更があります。いま出ているのは、その前の内容です。',
+};
+
+export const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+export const REPEAT_NAMES: Record<Repeat, string> = {
+  once: '1 回だけ',
+  daily: '毎日',
+  weekly: '曜日',
+  monthly: '毎月',
+};
+
+/** 「07:15」を「7:15」に */
+const clockText = (time: string): string => time.replace(/^0/, '');
+
+/** 「毎週 月・木 7:15」。この版が知らない繰り返しなら、時刻だけ */
+export function scheduleText({ repeat, time, date, weekdays = [], day }: Schedule): string {
+  const on =
+    repeat === 'once' && date !== undefined
+      ? dateText(date)
+      : repeat === 'daily'
+        ? '毎日'
+        : repeat === 'weekly'
+          ? `毎週 ${[...weekdays]
+              .sort((a, b) => a - b)
+              .map((each) => WEEKDAYS[each] ?? '')
+              .join('・')}`
+          : repeat === 'monthly' && day !== undefined
+            ? `毎月 ${String(day)} 日`
+            : '';
+  return [on, clockText(time)].filter(Boolean).join(' ');
+}
+
+export const againText = (again: number): string =>
+  again === 0 ? 'しない' : `1 時間おきに ${String(again)} 回`;
+
+/** 重なったときに、どちらを残すかを選べるだけの中身 */
+const scheduleSummary = (schedule: Schedule | undefined): string =>
+  schedule === undefined
+    ? 'なし'
+    : [
+        scheduleText(schedule),
+        `知らせる相手 ${typeof schedule.to === 'string' ? '全員' : `${String(schedule.to.length)} 人`}`,
+        `知らせ直す ${againText(schedule.again)}`,
+        ...(schedule.hidesText ? ['文を出さない'] : []),
+      ].join('、');
+
+/** リマインダーの回の日時。端末がどこにあっても、日本の時刻で出す */
+export function roundText(at: number, now: number): string {
+  const [date, today] = [dateInJapan(at), dateInJapan(now)];
+  const clock = new Date(at).toLocaleTimeString('ja-JP', {
+    ...{ timeZone: 'Asia/Tokyo', hour: 'numeric', minute: '2-digit' },
+  });
+  if (date === today) return `今日 ${clock}`;
+  if (date === addDays(today, 1)) return `明日 ${clock}`;
+  if (date === addDays(today, -1)) return `昨日 ${clock}`;
+  const [year, month, day] = date.split('-').map(Number);
+  const weekday = WEEKDAYS[new Date(date).getUTCDay()] ?? '';
+  const isSameYear = date.slice(0, 4) === today.slice(0, 4);
+  return `${isSameYear ? '' : `${String(year)}年`}${String(month)}月${String(day)}日（${weekday}）${clock}`;
+}

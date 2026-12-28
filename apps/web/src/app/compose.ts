@@ -3,7 +3,7 @@ import { agentApi, agentError } from '../contexts/agent/infrastructure/agent-api
 import { browserAuthenticator } from '../contexts/identity/infrastructure/authenticator.ts';
 import { fromBase64Url, toBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
 import { deviceLabel, keepStorage } from '../contexts/identity/infrastructure/browser.ts';
-import { deviceStore } from '../contexts/identity/infrastructure/device-store.ts';
+import { deviceStore, pushViewStore } from '../contexts/identity/infrastructure/device-store.ts';
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
 import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
@@ -16,6 +16,7 @@ import { createIdentity, type Identity } from '../contexts/identity/index.ts';
 import {
   createLibrary,
   type Library,
+  LibraryError,
   type PdfPort,
   PdfRefused,
 } from '../contexts/library/index.ts';
@@ -24,11 +25,21 @@ import { libraryStore } from '../contexts/library/infrastructure/library-store.t
 import { createPhotos } from '../contexts/library/infrastructure/photos.ts';
 import { libraryTabs } from '../contexts/library/infrastructure/tabs.ts';
 import { listVaultKeyWraps } from '../contexts/vault/infrastructure/vault-api.ts';
-import { createReminder, type Reminder } from '../contexts/reminder/index.ts';
+import {
+  createReminder,
+  createSignals,
+  type Reminder,
+  ReminderError,
+  type Signals,
+} from '../contexts/reminder/index.ts';
 import { browserPush } from '../contexts/reminder/infrastructure/push.ts';
-import { reminderApi, reminderError } from '../contexts/reminder/infrastructure/reminder-api.ts';
+import {
+  reminderApi,
+  reminderError,
+  signalsApi,
+} from '../contexts/reminder/infrastructure/reminder-api.ts';
 import { reminderMemory } from '../contexts/reminder/infrastructure/reminder-memory.ts';
-import { reminderTabs } from '../contexts/reminder/infrastructure/tabs.ts';
+import { reminderTabs, signalsTabs } from '../contexts/reminder/infrastructure/tabs.ts';
 import { followIdentity } from './follow-identity.ts';
 import { followReminder } from './follow-reminder.ts';
 import { keepReconnecting } from './reconnect.ts';
@@ -52,6 +63,7 @@ export function startApp(): {
   agents: Agents;
   households: Households;
   reminder: Reminder;
+  signals: Signals;
 } {
   const http = httpClient();
   const store = libraryStore();
@@ -92,7 +104,22 @@ export function startApp(): {
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
+  const pushViews = pushViewStore();
+  const signals = createSignals({
+    api: signalsApi(httpClient(reminderError)),
+    store: pushViews,
+    ...signalsTabs(),
+    reminders: () => library.sentReminders(),
+    recordState: (vaultId, id) => library.recordState(vaultId, id),
+    sessionLost: () => void identity.sessionLost(),
+    now: Date.now,
+  });
   const library = createLibrary({
+    signals: {
+      accepts: () => signals.accepts().catch(asSendProblem),
+      written: signals.written,
+      unavailable: signals.unavailable,
+    },
     api: libraryApi(httpClient(libraryError), { encode: toBase64Url, decode: fromBase64Url }),
     store,
     photos: createPhotos(),
@@ -110,14 +137,16 @@ export function startApp(): {
     api: reminderApi(httpClient(reminderError)),
     push: browserPush({ encode: toBase64Url, decode: fromBase64Url }),
     memory: reminderMemory(),
+    store: pushViews,
     ...reminderTabs(),
     settled: library.settled,
+    acceptsSignals: signals.accepts,
     remembered: () => identity.withRemembered((accountIds) => Promise.resolve(accountIds)),
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
   followIdentity(identity, library, agents, households);
-  followReminder(identity, library, reminder);
+  followReminder(identity, library, reminder, signals);
 
   const reconnect = keepReconnecting(identity, () => document.visibilityState === 'visible');
 
@@ -145,5 +174,13 @@ export function startApp(): {
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
   void identity.start().then(use);
-  return { identity, library, agents, households, reminder };
+  return { identity, library, agents, households, reminder, signals };
+}
+
+/** 合図を使えるかを聞けなかった。合図なしで送ると、黙って鳴らないリマインダーになるので、後で送り直す */
+function asSendProblem(error: unknown): never {
+  const code = error instanceof ReminderError ? error.code : 'trouble';
+  const isKnown =
+    code === 'unreachable' || code === 'too-many-requests' || code === 'unauthenticated';
+  throw new LibraryError(isKnown ? code : 'trouble');
 }

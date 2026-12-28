@@ -426,7 +426,9 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '給油',
     '給油の年ごとの合計',
   ];
-  const rows = readable.map(({ id, product }) => [
+  // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
+  const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
+  const rows = listed.map(({ id, product }) => [
     vault,
     KINDS[kindOf(product)].name,
     product.name,

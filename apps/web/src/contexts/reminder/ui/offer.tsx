@@ -6,12 +6,15 @@ export function ReminderOffer({
   reminder,
   state: { status, remembered, permission, on, answered, busy },
   hasNotice,
+  hasSignals,
   onFailed,
 }: {
   reminder: Reminder;
   state: ReminderState;
   /** 知らせる期限があり、いま入れられる */
   hasNotice: boolean;
+  /** リマインダーも使える */
+  hasSignals: boolean;
   /** 入れられなかった。理由は、設定に出ている */
   onFailed: () => void;
 }) {
@@ -29,7 +32,9 @@ export function ReminderOffer({
         <div className="connection reminder-offer">
           <p>
             <strong>知らせを受け取りますか</strong>
-            期限の近いものがあることだけを、朝に知らせます。名前は出ません。
+            {hasSignals
+              ? '期限の近いものがあることと、リマインダーの時刻が来たことを知らせます。'
+              : '期限の近いものがあることだけを、朝に知らせます。名前は出ません。'}
           </p>
           <div>
             <button

@@ -45,8 +45,9 @@ export function actionOf({ action, months }: Pick<Deadline, 'action' | 'months'>
   return action === 'auto' && !isPeriod(months) ? 'renew' : action;
 }
 
-/** 期限と保証の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない */
+/** 期限と保証の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない。リマインダーには期限がない */
 export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
+  if (kindOf(product) === 'todo') return [];
   const { deadlines = [], warranties, purchasedOn } = product;
   return [
     ...deadlines.map((deadline): ListedDeadline => {

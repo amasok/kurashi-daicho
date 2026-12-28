@@ -1,7 +1,7 @@
 // Service Worker の中の、通知を出すところ (public/push.js)
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 const source = readFileSync(new URL('../../apps/web/public/push.js', import.meta.url), 'utf8');
 
@@ -11,12 +11,16 @@ interface Page {
   readonly postMessage: (message: unknown) => void;
 }
 
-function worker(pages: Page[] = []) {
+function worker(pages: Page[] = [], composeNotice?: () => unknown) {
   const listeners = new Map<string, (event: object) => void>();
-  const showNotification = vi.fn(() => Promise.resolve());
+  const showNotification = vi.fn<(title: string, options: object) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
   const openWindow = vi.fn(() => Promise.resolve());
   runInNewContext(source, {
+    ...{ setTimeout, clearTimeout },
     self: {
+      composeNotice,
       addEventListener: (type: string, listener: (event: object) => void) =>
         listeners.set(type, listener),
       registration: { showNotification },
@@ -29,7 +33,8 @@ function worker(pages: Page[] = []) {
     expect(waits).toHaveLength(1);
     await Promise.all(waits);
   };
-  return { fire, showNotification, openWindow };
+  const tell = (event: object) => listeners.get('message')?.(event);
+  return { fire, tell, showNotification, openWindow };
 }
 
 const page = (focused: boolean, focus?: () => Promise<Page>) => {
@@ -45,12 +50,77 @@ it.each([null, { json: () => ({ title: '架空の名前', url: 'https://example.
     await fire('push', { data });
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification).toHaveBeenCalledWith(
-      '期限の近いものがあります',
-      expect.objectContaining({ tag: 'deadline' }),
+      'お知らせがあります',
+      expect.objectContaining({ tag: 'reminder', renotify: true }),
     );
     expect(JSON.stringify(showNotification.mock.calls)).not.toMatch(/架空|example/);
   },
 );
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PLAIN = [
+  'お知らせがあります',
+  expect.objectContaining({ body: '開いて確かめてください。' }) as object,
+];
+
+it('文を作れたら、それを 1 つだけ出す。通知には、文のほかに何も入れない', async () => {
+  const found = { title: '植木に水をやる', body: '期限の近いものもあります', data: 'x' };
+  const { fire, showNotification } = worker([], () => Promise.resolve(found));
+  await fire('push');
+  expect(showNotification.mock.calls).toEqual([
+    [
+      found.title,
+      {
+        ...{ body: found.body, icon: '/apple-touch-icon.png' },
+        ...{ lang: 'ja', tag: 'reminder', renotify: true },
+      },
+    ],
+  ]);
+});
+
+it.each<[string, () => unknown]>([
+  [
+    'すぐに失敗する',
+    () => {
+      throw new Error('壊れている');
+    },
+  ],
+  ['後で失敗する', () => Promise.reject(new Error('読めない'))],
+  ['何も返さない', () => undefined],
+  ['文がない', () => Promise.resolve(null)],
+  ['形が違う', () => Promise.resolve({ title: 1, body: '' })],
+  ['題が空', () => Promise.resolve({ title: '', body: 'a' })],
+])('文を作れなければ、決まった文を 1 つだけ出す: %s', async (_name, compose) => {
+  const { fire, showNotification } = worker([], compose);
+  await fire('push');
+  expect(showNotification.mock.calls).toEqual([PLAIN]);
+});
+
+it('遅れたら 5 秒のうちに決まった文を出し、後からできた文は出さない', async () => {
+  vi.useFakeTimers();
+  const late = Promise.withResolvers<object>();
+  const compose = () => late.promise;
+  const { fire, showNotification } = worker([], compose);
+  const firing = fire('push');
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(showNotification).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(showNotification.mock.calls).toEqual([PLAIN]);
+  late.resolve({ title: '遅い', body: '' });
+  await firing;
+  await vi.runAllTimersAsync();
+  expect(showNotification).toHaveBeenCalledOnce();
+});
+
+it('文を出せなかったら、決まった文でやり直す', async () => {
+  const { fire, showNotification } = worker([], () => ({ title: 'あ', body: '' }));
+  showNotification.mockRejectedValueOnce(new TypeError('出せない'));
+  await fire('push');
+  expect(showNotification.mock.calls.map(([title]) => title)).toEqual(['あ', PLAIN[0]]);
+});
 
 it('押すと、開いている画面に伝え、なければ期限の画面を開く', async () => {
   const close = vi.fn();
@@ -68,4 +138,17 @@ it('押すと、開いている画面に伝え、なければ期限の画面を�
     await none.fire('notificationclick', { notification: { close, data: 'https://example.com' } });
     expect(none.openWindow).toHaveBeenCalledWith('/');
   }
+});
+
+it('リマインダーの合図を受けられるかを聞かれたときだけ、答える', () => {
+  const { tell, showNotification } = worker();
+  const postMessage = vi.fn();
+  for (const data of [null, 'open-deadlines', { type: 'receives-signals' }]) {
+    tell({ data, ports: [{ postMessage }] });
+  }
+  tell({ data: 'receives-signals', ports: [] });
+  expect(postMessage).not.toHaveBeenCalled();
+  tell({ data: 'receives-signals', ports: [{ postMessage }] });
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith(true);
+  expect(showNotification).not.toHaveBeenCalled();
 });
