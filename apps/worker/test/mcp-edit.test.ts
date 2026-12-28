@@ -383,7 +383,14 @@ describe('許可', () => {
     [{ canAdd: false, canDelete: false }, []],
     [
       { canAdd: true, canDelete: false },
-      ['add_product', 'record_purchase', 'record_stock', 'record_care', 'update_product'],
+      [
+        'add_product',
+        'record_purchase',
+        'record_stock',
+        'record_care',
+        'record_fuel',
+        'update_product',
+      ],
     ],
     [{ canAdd: false, canDelete: true }, ['delete_product']],
     [
@@ -393,6 +400,7 @@ describe('許可', () => {
         'record_purchase',
         'record_stock',
         'record_care',
+        'record_fuel',
         'update_product',
         'delete_product',
       ],

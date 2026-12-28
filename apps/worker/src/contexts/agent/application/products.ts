@@ -19,6 +19,7 @@ import {
 } from '@torisetsu/domain/library';
 import { careOf, careSoonOf } from './care.ts';
 import { openCursor, sealCursor } from './cursor.ts';
+import { fuelOf } from './fuel.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
@@ -238,6 +239,7 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate)
     ...entriesOf(product, today),
     ...suppliesOf(product, today),
     ...careOf(product, today),
+    ...fuelOf(product, today),
     documents: documentsInUse(product).map(({ type, name, files }) => ({
       type,
       name,

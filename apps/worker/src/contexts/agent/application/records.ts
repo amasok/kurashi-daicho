@@ -2,6 +2,7 @@ import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
+  fittedFuel,
   type Kind,
   kindOf,
   MAX_LIVE_RECORD_BYTES,
@@ -102,14 +103,15 @@ export async function sealProduct(
   // 外したことを忘れて書くと、人が入れた番号が消える
   if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
   const vehicleNumbers = opened && heldNumbers.get(opened);
-  const shown = { ...product, vehicleNumbers: undefined };
+  const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
+  const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);
+  // 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)
+  const shown = { ...fittedFuel(product, room), vehicleNumbers: undefined };
   const plaintext = new TextEncoder().encode(JSON.stringify({ ...shown, vehicleNumbers }));
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };
     const record = await encryptRecord(key, context, plaintext);
-    const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
-    const reserved = accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0;
-    const bytes = record.length - held + Math.max(held, reserved);
+    const bytes = record.length - held + room;
     const fits =
       bytes <= MAX_LIVE_RECORD_BYTES ||
       (opened !== undefined && byteLength(shown) <= byteLength(opened));

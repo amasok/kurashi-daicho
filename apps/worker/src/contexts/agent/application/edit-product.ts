@@ -42,6 +42,7 @@ import {
   type SupplyChanges,
   type SupplyProblem,
 } from './purchases.ts';
+import { applyFuel, type FuelChanges, type FuelProblem, isEmptyingFuel } from './fuel.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 interface Target {
@@ -51,7 +52,8 @@ interface Target {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない。null は「空にする」 */
-export interface ProductChange extends Target, EntryChanges, SupplyChanges, CareChanges {
+export interface ProductChange
+  extends Target, EntryChanges, SupplyChanges, CareChanges, FuelChanges {
   readonly name?: string | undefined;
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
@@ -95,6 +97,7 @@ export type EditProductRefusal =
   | EntryProblem
   | SupplyProblem
   | CareProblem
+  | FuelProblem
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
@@ -184,7 +187,8 @@ async function rewrite(
     // 新しい形の記録は、使っているファイルが分からず、書くとファイルが外れる
     if (!product || !isEditable(product)) return refuse('unreadable');
 
-    const current = { product: detailOf(sealed, product, today) };
+    // 目安と燃費の計算は重いので、書けたときは求めない
+    const current = () => ({ product: detailOf(sealed, product, today) });
     const { action, after: planned } = plan(product, today);
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
@@ -193,11 +197,11 @@ async function rewrite(
     if (isSame && !checks) {
       return {
         status: 'unchanged',
-        ...current,
+        ...current(),
         manualProblem: ignored(planned, manualUrl),
       } as const;
     }
-    if (sealed.version !== version) return { status: 'stale', ...current } as const;
+    if (sealed.version !== version) return { status: 'stale', ...current() } as const;
     if (!isPlanned) return refuse(planned);
     // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
     const { product: after, problem } =
@@ -205,7 +209,7 @@ async function rewrite(
         ? await attachManual(manuals, planned, manualUrl)
         : { product: planned, problem: ignored(planned, manualUrl) };
     if (isSame && problem) {
-      return { status: 'unchanged', ...current, manualProblem: problem } as const;
+      return { status: 'unchanged', ...current(), manualProblem: problem } as const;
     }
 
     const written = await writeEdit({ sessions, editor }, session, token, keys, {
@@ -311,13 +315,21 @@ const isEmptying = (change: ProductChange): boolean =>
   [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
   isEmptyingEntries(change) ||
   isEmptyingSupplies(change) ||
-  isEmptyingCare(change);
+  isEmptyingCare(change) ||
+  isEmptyingFuel(change);
 
 function applyChange(
   product: Product,
   change: ProductChange,
   today: CalendarDate,
-): Product | EntryProblem | SupplyProblem | CareProblem | 'unsupported-item' | 'too-many-links' {
+):
+  | Product
+  | EntryProblem
+  | SupplyProblem
+  | CareProblem
+  | FuelProblem
+  | 'unsupported-item'
+  | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const entered = applyEntries(product, change, today);
   if (typeof entered === 'string') return entered;
@@ -325,6 +337,8 @@ function applyChange(
   if (typeof supplied === 'string') return supplied;
   const cared = applyCare(supplied, change, today);
   if (typeof cared === 'string') return cared;
+  const fueled = applyFuel(cared, change, today);
+  if (typeof fueled === 'string') return fueled;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -342,7 +356,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...cared,
+    ...fueled,
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),
