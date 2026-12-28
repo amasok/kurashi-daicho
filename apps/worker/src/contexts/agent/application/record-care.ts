@@ -23,6 +23,7 @@ import {
   shownTask,
   tasksOf,
 } from './care.ts';
+import { withRecentFuel } from './fuel.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { summaryOf } from './products.ts';
@@ -137,10 +138,11 @@ function planOf(
       answer: { status: 'duplicate', duplicates: duplicates.map(shownCareRecord), ...shown },
     };
   }
+  // 直近の範囲より古い給油は、エージェントに見せない (docs/care.md の「エージェント」)
   const mismatch =
     odometer === undefined || input.odometerChecked
       ? undefined
-      : odometerMismatch(product, { on, odometer });
+      : odometerMismatch(withRecentFuel(product), { on, odometer });
   if (mismatch) {
     const odometerMismatch = { on: mismatch.on, odometer: mismatch.odometer };
     return { answer: { status: 'odometer', odometerMismatch, ...shown } };

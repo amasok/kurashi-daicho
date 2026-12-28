@@ -228,6 +228,32 @@ describe('書かずに返す', () => {
   });
 });
 
+describe('エージェントに見せない給油', () => {
+  const fills = Array.from({ length: 12 }, (_, index) => ({
+    ...{ id: `3000000000${String(index + 10)}`, quantity: 30 },
+    on: `2026-${index < 2 ? '01' : '11'}-${String(index + 1).padStart(2, '0')}`,
+    odometer: index < 2 ? 54_321 : 10_000 + index * 100,
+  }));
+
+  it('直近 10 回より古い給油とは比べず、日付と距離も返さない', async () => {
+    const { agent, add } = await start();
+    const id = await add('架空の車', { fuel: fills });
+    const input = { id, taskId: OIL, odometer: 12_000 };
+    const { text } = await agent.result('record_care', input);
+    expect(text).not.toContain('54321');
+    expect(text).toContain('"recorded":true');
+  });
+
+  it('直近の給油とは比べる', async () => {
+    const { add, record } = await start();
+    const id = await add('架空の車', { fuel: fills });
+    expect(await record({ id, taskId: OIL, odometer: 9000 })).toMatchObject({
+      recorded: false,
+      odometerMismatch: { on: '2026-11-12', odometer: 11_100 },
+    });
+  });
+});
+
 describe('重なりと大きい保管庫', () => {
   it('読んだ後にほかで記録されたら、読み直して二重を止める', async () => {
     const { server, account, library, add, record, logOf } = await start();
