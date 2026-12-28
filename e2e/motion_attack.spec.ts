@@ -317,6 +317,14 @@ test('シートは、Esc の連打・引いている途中の「戻る」・進�
     await closed();
   }
 
+  // 同じ瞬間に「やめる」が 2 回届いても、戻るのは 1 つ
+  await open();
+  await button(page, 'やめる').evaluate((element: HTMLElement) => {
+    element.click();
+    element.click();
+  });
+  await closed();
+
   // 閉じた後の「進む」で、もう一度出て、閉じられる
   await traverse(page, 1);
   await expect(sheet(page)).toBeVisible();
