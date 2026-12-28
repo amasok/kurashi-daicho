@@ -1,6 +1,7 @@
 import {
   completeSignal,
   firstSignalAt,
+  latestRound,
   MAX_SIGNALS,
   readSignalSchedule,
   type SignalSchedule,
@@ -38,14 +39,15 @@ const usedToday = (column: 'writes' | 'dones', now: number) =>
 const parseSchedule = (text: string): SignalSchedule | undefined =>
   readSignalSchedule(JSON.parse(text) as Record<string, never>);
 
+const signalOf = (vaultId: string, recordId: string) =>
+  sql`reminder_signals AS signal WHERE signal.vault_id = ${vaultId} AND signal.record_id = ${recordId}`;
+
 export function signalStore(
   d1: D1Database,
   access: ReminderAccess,
   { donesPerDay }: SignalLimits,
 ): SignalStore {
   const db = drizzle(d1);
-  const signalOf = (vaultId: string, recordId: string) =>
-    sql`reminder_signals AS signal WHERE signal.vault_id = ${vaultId} AND signal.record_id = ${recordId}`;
 
   return {
     async list(session, now) {
@@ -102,76 +104,138 @@ export function signalStore(
 
     async complete(session, { vaultId, recordId, through }, now) {
       const { accountId } = session;
-      const checks: readonly (readonly [Refusal, SQL])[] = [
-        ['unauthenticated', access.sessionOpen(session, now)],
-        ['read-only', access.sessionWritable(session, now)],
-        ['not-found', access.vaultOpenable(accountId, vaultId)],
-        ['not-found', sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)})`],
-        // 見るだけの人も、自分あてなら押せる。預かるのは、回の日時だけ
+      const outcome = await completer(d1, donesPerDay)<Refusal>(
+        { vaultId, recordId, through },
         [
-          'view-only',
-          sql`${access.vaultWritable(accountId, vaultId)} OR EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND ${addressedTo(accountId)})`,
+          ['unauthenticated', access.sessionOpen(session, now)],
+          ['read-only', access.sessionWritable(session, now)],
+          ['not-found', access.vaultOpenable(accountId, vaultId)],
+          ['not-found', sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)})`],
+          // 見るだけの人も、自分あてなら押せる。預かるのは、回の日時だけ
+          [
+            'view-only',
+            sql`${access.vaultWritable(accountId, vaultId)} OR EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND ${addressedTo(accountId)})`,
+          ],
         ],
-      ];
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-        const [[allowed], [signal]] = await db.batch([
-          db.select({ outcome: firstUnmet<Refusal>(checks) }).from(ONE_ROW),
-          db
-            .select({
-              schedule: sql<string>`signal.schedule`,
-              nextAt: sql<number | null>`signal.next_at`,
-            })
-            .from(signalOf(vaultId, recordId)),
-        ]);
-        if (allowed?.outcome) return allowed.outcome;
-        if (!signal) return 'not-found';
-        const schedule = parseSchedule(signal.schedule);
-        // 後の版が書いた決まり。済んだことにせず、端末に送り直してもらう
-        if (!schedule) throw new Error('unknown schedule');
-        const next = completeSignal(schedule, signal, through);
-        // 決めた日時より前の回しかない。時刻を変えた後に、前の回の分が届いた
-        if (!next) return 'done';
-
-        const [day, operationId] = [dayOf(now), crypto.randomUUID()];
-        const outcome = firstUnmet<Refusal | 'done' | 'changed'>([
-          ...checks,
-          [
-            'done',
-            sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND coalesce(signal.done_through, -1) < ${next.doneThrough})`,
-          ],
-          [
-            'changed',
-            sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND signal.schedule = ${signal.schedule} AND signal.next_at IS ${signal.nextAt})`,
-          ],
-          ['daily-limit', sql`${usedToday('dones', now)} < ${donesPerDay}`],
-        ]);
-        const [[decided]] = await db.batch([
-          db.select({ outcome }).from(ONE_ROW),
-          db
-            .insert(signalCounts)
-            .select(sql`SELECT ${day}, 0, 1, 0, ${operationId} WHERE ${outcome} IS NULL`)
-            .onConflictDoUpdate({
-              target: signalCounts.day,
-              set: {
-                dones: sql`${signalCounts.dones} + 1`,
-                operationId: sql`excluded.operation_id`,
-              },
-            }),
-          db
-            .update(reminderSignals)
-            .set({ doneThrough: next.doneThrough, nextAt: next.nextAt })
-            .where(
-              sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${recordId} AND EXISTS (SELECT 1 FROM signal_counts AS counted WHERE counted.day = ${day} AND counted.operation_id = ${operationId})`,
-            ),
-        ]);
-        if (!decided) throw new Error('signal was not decided');
-        if (decided.outcome !== 'changed') return decided.outcome ?? 'done';
-      }
-      // 端末は、間を空けて送り直す
-      throw new Error('signal kept changing');
+        now,
+      );
+      // 決めた日時より前の回しかない。時刻を変えた後に、前の回の分が届いた
+      return outcome === 'no-round' ? 'done' : outcome;
     },
   };
 }
+
+/**
+ * 「やった」を書く道。画面とエージェントで同じものを使い、だれが押せるかの条件だけを差し替える
+ * @returns 済んだことにできる回がなければ 'no-round'
+ */
+function completer(d1: D1Database, donesPerDay: number) {
+  const db = drizzle(d1);
+  return async <Reason extends string>(
+    { vaultId, recordId, through }: SignalRound,
+    checks: readonly (readonly [Reason, SQL])[],
+    now: number,
+    /** 済ませてよい回か。`round` は、`through` までの、いちばん新しい回 */
+    isAccepted: (schedule: SignalSchedule, round: number) => boolean = () => true,
+  ): Promise<Reason | 'not-found' | 'daily-limit' | 'done' | 'no-round'> => {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const [[allowed], [signal]] = await db.batch([
+        db.select({ outcome: firstUnmet<Reason>(checks) }).from(ONE_ROW),
+        db
+          .select({
+            schedule: sql<string>`signal.schedule`,
+            nextAt: sql<number | null>`signal.next_at`,
+          })
+          .from(signalOf(vaultId, recordId)),
+      ]);
+      if (allowed?.outcome) return allowed.outcome;
+      if (!signal) return 'not-found';
+      const schedule = parseSchedule(signal.schedule);
+      // 後の版が書いた決まり。済んだことにせず、端末に送り直してもらう
+      if (!schedule) throw new Error('unknown schedule');
+      const next = completeSignal(schedule, signal, through);
+      if (!next || !isAccepted(schedule, next.doneThrough)) return 'no-round';
+
+      const [day, operationId] = [dayOf(now), crypto.randomUUID()];
+      const outcome = firstUnmet<Reason | 'not-found' | 'daily-limit' | 'done' | 'changed'>([
+        ...checks,
+        [
+          'done',
+          sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND coalesce(signal.done_through, -1) < ${next.doneThrough})`,
+        ],
+        [
+          'changed',
+          sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND signal.schedule = ${signal.schedule} AND signal.next_at IS ${signal.nextAt})`,
+        ],
+        ['daily-limit', sql`${usedToday('dones', now)} < ${donesPerDay}`],
+      ]);
+      const [[decided]] = await db.batch([
+        db.select({ outcome }).from(ONE_ROW),
+        db
+          .insert(signalCounts)
+          .select(sql`SELECT ${day}, 0, 1, 0, ${operationId} WHERE ${outcome} IS NULL`)
+          .onConflictDoUpdate({
+            target: signalCounts.day,
+            set: {
+              dones: sql`${signalCounts.dones} + 1`,
+              operationId: sql`excluded.operation_id`,
+            },
+          }),
+        db
+          .update(reminderSignals)
+          .set({ doneThrough: next.doneThrough, nextAt: next.nextAt })
+          .where(
+            sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${recordId} AND EXISTS (SELECT 1 FROM signal_counts AS counted WHERE counted.day = ${day} AND counted.operation_id = ${operationId})`,
+          ),
+      ]);
+      if (!decided) throw new Error('signal was not decided');
+      if (decided.outcome !== 'changed') return decided.outcome ?? 'done';
+    }
+    // 端末は、間を空けて送り直す
+    throw new Error('signal kept changing');
+  };
+}
+
+interface SignalRound {
+  readonly vaultId: string;
+  readonly recordId: string;
+  readonly through: number;
+}
+
+/** エージェントが「やった」を押せるかの条件。agent と vault が組み立て、app/ が渡す */
+export interface AgentSignalAccess<Writer> {
+  /** トークンと、使う保管庫が、まだ使える */
+  readonly open: (writer: Writer, now: number) => SQL;
+  /** それに加えて、「追加」の許可がある */
+  readonly writable: (writer: Writer) => SQL;
+  readonly vaultWritable: (accountId: string, vaultId: string) => SQL;
+}
+
+/**
+ * エージェントの「やった」。見るだけの人のエージェントは、自分あてでも押せない
+ * (docs/stage-8.md の「権限」)
+ */
+export const agentCompleter =
+  <Writer extends { readonly accountId: string; readonly vaultId: string }>(
+    d1: D1Database,
+    access: AgentSignalAccess<Writer>,
+    { donesPerDay }: SignalLimits,
+  ) =>
+  (writer: Writer, { recordId, through }: Omit<SignalRound, 'vaultId'>, now: number) => {
+    const { accountId, vaultId } = writer;
+    return completer(d1, donesPerDay)<'unauthenticated' | 'read-only' | 'view-only' | 'not-found'>(
+      { vaultId, recordId, through },
+      [
+        ['unauthenticated', access.open(writer, now)],
+        ['read-only', access.writable(writer)],
+        ['view-only', access.vaultWritable(accountId, vaultId)],
+        ['not-found', sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)})`],
+      ],
+      now,
+      // 古い回を 1 つずつ済ませて、アプリ全体の 1 日の回数を使い切らせない
+      (schedule, round) => round === through && round >= (latestRound(schedule, now) ?? 0),
+    );
+  };
 
 function byVault<Signal>(
   rows: readonly (readonly [string, Signal | null])[],

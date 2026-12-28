@@ -45,6 +45,10 @@ export const unmuted = (subscription: 'subscribed' | 'push_subscriptions', vault
 export const addressedTo = (accountId: string | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM json_each(signal.schedule, '$.to') AS addressed WHERE addressed.value IN ('all', ${accountId}))`;
 
+/** エージェントに見せるリマインダーを選ぶ問い合わせ。app/ が library に渡す */
+export const signalsIn = (vaultId: string): SQL =>
+  sql`SELECT stored.record_id, stored.schedule, stored.done_through FROM reminder_signals AS stored WHERE stored.vault_id = ${vaultId}`;
+
 /** いま知らせている回があり、まだ済んでいない。最後の 1 度から 1 時間の間だけ */
 export const isRinging = (now: number): SQL =>
   sql`(signal.round_at > coalesce(signal.done_through, -1) AND signal.round_at + (signal.sent - 1) * ${sql.raw(String(AGAIN_AFTER))} >= ${now - AGAIN_AFTER})`;

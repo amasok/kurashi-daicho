@@ -96,4 +96,6 @@ it('起動のときの MCP の予行は、架空の製品を開くところま�
   // 架空の製品は車なので、探し終わる所まで
   expect(JSON.stringify(await rehearseMcp('record_stock', 1))).toContain('この名前の消耗品は');
   expect(JSON.stringify(await rehearseMcp('update_product'))).toMatch(/updated\W+true/);
+  expect(JSON.stringify(await rehearseMcp('find_reminders', 2))).toContain('2026-01-05T07:15');
+  expect(JSON.stringify(await rehearseMcp('add_reminder', 1))).toMatch(/added\W+true/);
 });

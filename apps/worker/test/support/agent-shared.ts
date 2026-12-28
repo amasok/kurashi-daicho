@@ -10,6 +10,7 @@ import {
 } from '@torisetsu/crypto';
 import type { AgentVaultSetting } from '@torisetsu/domain/agent';
 import type { MemberRole } from '@torisetsu/domain/household';
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import { env } from 'cloudflare:workers';
 import { expect } from 'vitest';
 import { newToken, TOKENS } from './agent.ts';
@@ -117,12 +118,16 @@ export async function setUpShared(
 }
 
 /** 端末と同じに、共有の保管庫に記録を足す */
-export async function addShared(person: Person, fields: object = {}): Promise<string> {
+export async function addShared(
+  person: Person,
+  fields: object = {},
+  signal?: SignalSchedule,
+): Promise<string> {
   const { id: vault, keyVersion } = await person.shared();
   const id = crypto.randomUUID();
   const json = JSON.stringify(newProduct(fields));
   const record = await seal(await person.vaultKey(), vault, 'product', id, json, 1, keyVersion);
-  await new Library(person.browser, vault).write(id, 0, { keyVersion, record });
+  await new Library(person.browser, vault).write(id, 0, { keyVersion, record, signal });
   return id;
 }
 

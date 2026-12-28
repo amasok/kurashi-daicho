@@ -22,7 +22,13 @@ import { openCursor, sealCursor } from './cursor.ts';
 import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
 import { type CareToAdd, newCare, newCareId, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
-import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
+import type {
+  AddRefusal,
+  AgentSession,
+  ManualChecker,
+  McpDependencies,
+  NewProduct,
+} from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { sealNotice } from './notice.ts';
 import { holdsPurchases, type NewPurchase, type NewStock, withNewPurchase } from './purchases.ts';
@@ -74,7 +80,10 @@ type Refusal =
   | 'busy'
   | 'write-daily-limit'
   | 'account-write-daily-limit'
-  | Extract<AddRefusal, 'read-only' | 'view-only' | 'too-many-products' | 'storage-full'>;
+  | Extract<
+      AddRefusal,
+      'read-only' | 'view-only' | 'too-many-products' | 'too-many-reminders' | 'storage-full'
+    >;
 export type AddProductRefusal = Refusal;
 
 type Refused = { readonly refusal: Refusal };
@@ -155,13 +164,14 @@ export async function addProduct(
 export async function insert(
   { sessions, adder }: Pick<McpDependencies, 'sessions' | 'adder'>,
   session: AgentSession,
-  { productId, writeId, record, notice }: Awaited<ReturnType<typeof sealNew>>,
+  { productId, writeId, record, notice }: Awaited<ReturnType<typeof sealAdded>>,
   compared: number,
   at: number,
+  signal?: NewProduct['signal'],
 ): Promise<'done' | 'vault-changed' | Refused> {
   const outcome = await adder.add(
     { ...session, notice },
-    { productId, writeId, record, compared },
+    { productId, writeId, record, compared, signal },
     at,
   );
   switch (outcome) {
@@ -177,6 +187,7 @@ export async function insert(
     case 'read-only':
     case 'view-only':
     case 'too-many-products':
+    case 'too-many-reminders':
     case 'storage-full':
       return refuse(outcome);
     default:
@@ -220,19 +231,30 @@ export async function sealNew(
   at: number,
   purchase?: NewPurchase,
 ) {
-  const productId = crypto.randomUUID();
   const { product: entered, problem: manualProblem } = await withManual(
     manuals,
     withFirstPurchase(newProduct(input, at), purchase),
     input.manualUrl,
   );
+  return { ...(await sealAdded(session, token, keys, entered, at)), manualProblem };
+}
+
+/** エージェントの印を付けて、新しい記録として暗号化する */
+export async function sealAdded(
+  session: AgentSession,
+  token: AgentToken,
+  keys: VaultKeys,
+  entered: Product,
+  at: number,
+) {
+  const productId = crypto.randomUUID();
   const name = await openAgentName(session, token, keys);
   const by = session.isShared ? session.accountId : undefined;
   const product = readable(addedByAgent(entered, name, at, by));
   const target = { id: productId, version: 1 };
   const sealed = await sealProduct(session, keys.current, target, product, undefined);
   const notice = await sealNotice(session, keys.current, 'add', name, product);
-  return { ...sealed, productId, writeId: crypto.randomUUID(), product, notice, manualProblem };
+  return { ...sealed, productId, writeId: crypto.randomUUID(), product, notice };
 }
 
 function withFirstPurchase(product: Product, purchase: NewPurchase | undefined): Product {

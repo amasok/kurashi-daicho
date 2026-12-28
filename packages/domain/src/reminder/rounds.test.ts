@@ -8,7 +8,9 @@ import {
   isDoable,
   latestRound,
   nextRound,
+  readRound,
   readSignalSchedule,
+  roundText,
   type SignalProgress,
   type SignalSchedule,
 } from './index.ts';
@@ -197,5 +199,20 @@ describe('「やった」', () => {
     const now = at('2027-01-01 08:00');
     expect(isDoable(at('2027-01-01 23:45'), now)).toBe(true);
     expect(isDoable(at('2027-01-02 00:00'), now)).toBe(false);
+  });
+});
+
+describe('回の日時の文', () => {
+  it('日本の日時にして、元に戻せる', () => {
+    const round = at('2027-01-01 00:15');
+    expect(roundText(round)).toBe('2027-01-01T00:15');
+    expect(readRound('2027-01-01T00:15')).toBe(round);
+  });
+
+  it.each([
+    ...['', '2027-01-01', '2027-02-29T07:15', '2027-01-01T07:10', '2027-01-01T24:00'],
+    ...['2027-01-01T07:15:00', '2027-01-01T07:15Z', '2027-01-01T07:15T', '2027-01-01T07:15\n'],
+  ])('%j は読まない', (text) => {
+    expect(readRound(text)).toBeUndefined();
   });
 });

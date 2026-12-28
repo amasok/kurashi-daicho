@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { AgentEdit, Refusal } from '../application/ports.ts';
+import type { AgentEdit, Refusal, SignalRefusal } from '../application/ports.ts';
 import type { AgentAccess, AgentWriter } from './product-adder.ts';
 import { productWriter, type RecordSignals } from './product-store.ts';
 
@@ -19,7 +19,7 @@ export function productEditor<Writer extends AgentWriter>(
       writer: Writer,
       { action, ...edit }: AgentEdit,
       now: number,
-    ): Promise<'done' | Refusal | 'account-daily-limit' | 'files-refused'> {
+    ): Promise<'done' | Refusal | SignalRefusal | 'account-daily-limit' | 'files-refused'> {
       const { vaultId, keyVersion } = writer;
       // 版 0 は「新しく足す」になる。足す道の、似たものの確かめを通らないので、ここでは受けない
       if (edit.baseVersion < 1) return 'version-conflict';
@@ -43,10 +43,7 @@ export function productEditor<Writer extends AgentWriter>(
         { ...edit, vaultId, keyVersion, deleted: action === 'delete' },
         now,
       );
-      if (typeof result === 'object') return 'files-refused';
-      // 合図は渡していない
-      if (result === 'too-many-reminders') throw new Error('unexpected refusal');
-      return result;
+      return typeof result === 'object' ? 'files-refused' : result;
     },
   };
 }
