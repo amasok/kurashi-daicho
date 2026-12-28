@@ -86,15 +86,15 @@ test('2 つのタブで同じ「やった」を押し、片方を開いたまま
   const detail = new URL(page.url()).pathname;
   // `deaf` の間は、ほかのタブの知らせを聞かない。読み込み直すと戻る
   await page.context().addInitScript(() => {
-    const listen = BroadcastChannel.prototype.addEventListener;
     BroadcastChannel.prototype.addEventListener = function (
       this: BroadcastChannel,
       type: string,
       listener: EventListener,
     ) {
-      listen.call(this, type, (event: Event) => {
+      const heard = (event: Event) => {
         if (!('deaf' in globalThis)) listener(event);
-      });
+      };
+      EventTarget.prototype.addEventListener.call(this, type, heard);
     };
   });
   const other = await open(page, detail);
