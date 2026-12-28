@@ -110,17 +110,23 @@ export interface ReminderMemory {
   answer(): void;
 }
 
+export interface SettledProduct {
+  readonly id: string;
+  readonly product: Product | NewerProduct;
+}
+
 /** 受け取り終えた、1 つの保管庫の記録 */
 export interface SettledVault extends RecordPosition {
   readonly id: string;
   /** サーバーにある版の中身。送信待ちは入らない */
-  readonly products: () => readonly (Product | NewerProduct)[];
+  readonly products: () => readonly SettledProduct[];
 }
 
 export interface ReminderPorts {
   readonly api: ReminderApi;
   readonly push: PushPort;
   readonly memory: ReminderMemory;
+  readonly store: PushViewStore;
   /** 受け取り終えた保管庫 */
   readonly settled: () => readonly SettledVault[];
   /** リマインダーを使えるか。サーバーに聞き終わるまで待つ */
@@ -173,14 +179,25 @@ export interface PushView {
   readonly done: Rounds;
   /** 「やった」のうち、まだ送っていないもの */
   readonly unsent: Rounds;
+  /** この端末で切った保管庫。1 つ前の画面が書いたものにはなく、そのときは分からない */
+  readonly muted?: readonly string[];
+  /** 日ごとの、知らせる期限のある記録 (`signalKey`)。期限の名前を出さない端末にはない */
+  readonly deadlines?: DeadlineIndex;
 }
+
+/** 日本の日付ごとの、保管庫と記録の ID (`signalKey`)。近いうちの分だけで、1 日に 4 つまで */
+export type DeadlineIndex = Readonly<Record<string, readonly string[]>>;
+
+export const blankView = (accountId: string): PushView => ({
+  ...{ accountId, enabled: false, done: {}, unsent: {} },
+});
 
 /** 端末の、鍵と同じ所。鍵がその人のものでなければ、読み書きしない。失敗したら例外 */
 export interface PushViewStore {
   /** @returns その人の鍵がないか、その人のものがなければ null */
   load(accountId: string): Promise<PushView | null>;
   /**
-   * 読んでから書くまでの間に、ほかのタブの書き込みを挟まない
+   * 読んでから書くまでの間に、ほかのタブの書き込みを挟まない。読んだものをそのまま返したら、書かない
    * @returns 書いたもの。その人の鍵がなくて書けなければ null
    */
   update(accountId: string, change: (found: PushView | null) => PushView): Promise<PushView | null>;

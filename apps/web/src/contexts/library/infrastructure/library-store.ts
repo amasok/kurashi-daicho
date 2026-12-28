@@ -1,6 +1,5 @@
 import { contentMark, copyMark } from '../application/held.ts';
 import type {
-  HeldProduct,
   LibraryStore,
   Pending,
   Position,
@@ -10,9 +9,16 @@ import type {
   StoredVault,
   Unsent,
 } from '../application/ports.ts';
+import {
+  DATABASE,
+  FORMAT,
+  OUTBOX,
+  type ProductKey,
+  type ProductRow,
+  PRODUCTS,
+  type VaultKey,
+} from './library-rows.ts';
 
-/** 鍵の DB (`torisetsu`) とは分ける。片方が壊れても、もう片方を使えるようにする */
-const DATABASE = 'torisetsu-library';
 /**
  * - 1: 控えだけ
  * - 2: 送信待ちを足した
@@ -24,8 +30,6 @@ const DATABASE = 'torisetsu-library';
  */
 const DATABASE_VERSION = 4;
 const VAULTS = 'vaults';
-const PRODUCTS = 'products';
-const OUTBOX = 'outbox';
 /** ファイルごとの、大きさと日時 */
 const FILES = 'files';
 /** ファイルの断片。中身は暗号文 */
@@ -35,12 +39,6 @@ const PLACED = 'placed';
 const STORES = [VAULTS, PRODUCTS, OUTBOX, FILES, CHUNKS, PLACED] as const;
 /** 空きがないときに、1 度に空ける量 (バイト) */
 const ROOM = 32 * 1024 * 1024;
-/** 端末に置く形の版。知らない版は、消さずに残す (docs/release.md) */
-const FORMAT = 1;
-
-type VaultKey = [accountId: string, vaultId: string];
-type ProductKey = [...VaultKey, productId: string];
-
 /** 画面で選んだものは、その人のどの行にも同じものを置く。まだ選んでいなければない */
 interface VaultRow extends Partial<Preferences> {
   readonly format: typeof FORMAT;
@@ -49,11 +47,6 @@ interface VaultRow extends Partial<Preferences> {
   readonly renewals?: { readonly day: number; readonly count: number };
   /** 共有の保管庫の名前や人 */
   readonly profile?: SealedProfile;
-}
-
-interface ProductRow {
-  readonly format: typeof FORMAT;
-  readonly product: Omit<HeldProduct, 'pending'>;
 }
 
 interface PendingRow {

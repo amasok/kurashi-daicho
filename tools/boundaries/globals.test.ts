@@ -137,6 +137,31 @@ describe('外の URL を取りに行く場所', () => {
   });
 });
 
+describe('通知を受けた Service Worker の、文を作るところ', () => {
+  const PUSH = 'apps/web/src/app/push/a.ts';
+  const ROWS = 'apps/web/src/contexts/identity/infrastructure/device-rows.ts';
+
+  it.each([
+    "export const a = (db: IDBDatabase) => db.transaction('a', 'readwrite');",
+    'export const a = (store: IDBObjectStore) => store.put(1);',
+    'export const a = (store: IDBObjectStore) => store.delete(1);',
+    'export const a = (db: IDBDatabase) => db.createObjectStore("a");',
+    "indexedDB.deleteDatabase('a');",
+  ])('端末の DB に書けない: %s', async (code) => {
+    for (const path of [PUSH, ROWS]) {
+      await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-syntax']);
+    }
+  });
+
+  it('ほかの置き場所も使えない。読むことはできる', async () => {
+    for (const code of ["localStorage.getItem('a');", "void caches.open('a');"]) {
+      await expect(brokenRules(PUSH, code)).resolves.toEqual(['no-restricted-globals']);
+    }
+    const code = "export const a = (db: IDBDatabase) => db.transaction('a', 'readonly');";
+    await expect(brokenRules(PUSH, code)).resolves.toEqual([]);
+  });
+});
+
 describe('守っている書き方', () => {
   it('crypto は WebCrypto を使える', async () => {
     await expect(

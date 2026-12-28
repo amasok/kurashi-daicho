@@ -1,23 +1,29 @@
-import {
-  type CalendarDate,
-  dateInJapan,
-  type NewerProduct,
-  type Product,
-} from '@torisetsu/domain/library';
+import { addDays, type CalendarDate, dateInJapan } from '@torisetsu/domain/library';
 import { isPushEndpoint, reminderDays } from '@torisetsu/domain/reminder';
 import {
+  blankView,
+  type DeadlineIndex,
   type Kept,
+  type PushView,
   type RecordPosition,
   ReminderError,
   type ReminderErrorCode,
   type ReminderPorts,
   type ServerReminder,
+  type SettledProduct,
   type SettledVault,
 } from './ports.ts';
+import { signalKey, vaultOfKey } from './progress.ts';
 import { CLOSED, type ReminderProblem, type ReminderState } from './state.ts';
 
 /** 続けて計算してよい長さ (ミリ秒)。超えたら、画面に順番を譲る */
 const SLICE = 8;
+/**
+ * 期限の名前を出すために、何日先まで、1 日にいくつまで、記録の ID を端末に置くか。
+ * 通知に出すのは 3 つまで。ほかにもあることが分かるように、1 つ多く置く (app/push/compose.ts)
+ */
+const NAMED_AHEAD_DAYS = 90;
+const NAMED_A_DAY = 4;
 
 export interface ReminderAccount {
   readonly accountId: string;
@@ -43,6 +49,13 @@ interface Opened {
   /** 押したが、まだ書いていない切り替え。保管庫の ID ごとの、切るか */
   readonly switches: Map<string, boolean>;
   saving: boolean;
+  /** 保管庫の ID ごとの、知らせる日と記録。期限の名前を出すときだけ計算する */
+  readonly named: Map<
+    string,
+    { readonly place: string; readonly days: ReadonlyMap<CalendarDate, readonly string[]> }
+  >;
+  naming: boolean;
+  nameAgain: boolean;
 }
 
 export type Reminder = ReturnType<typeof createReminder>;
@@ -58,6 +71,9 @@ export function createReminder(ports: ReminderPorts) {
   const update = (change: Partial<ReminderState>) => {
     state = { ...state, ...change };
     for (const listener of listeners) listener();
+    const { muted } = change;
+    // 通知を受けた Service Worker は、localStorage を読めない
+    if (muted && opened) void changeView(opened, (view) => ({ ...view, muted }));
   };
   const today = () => new Date(ports.now()).toISOString().slice(0, 10);
 
@@ -95,6 +111,9 @@ export function createReminder(ports: ReminderPorts) {
       deliverAgain: false,
       switches: new Map(),
       saving: false,
+      named: new Map(),
+      naming: false,
+      nameAgain: false,
     };
     opened = mine;
     refreshing = null;
@@ -109,6 +128,7 @@ export function createReminder(ports: ReminderPorts) {
       answered: memory.answered(),
     });
     void tidy();
+    void readNames(mine);
   }
 
   function close(): void {
@@ -137,6 +157,7 @@ export function createReminder(ports: ReminderPorts) {
     const mine = opened;
     if (!mine) return Promise.resolve();
     if (refreshing) return refreshing;
+    void readNames(mine);
     const next = ports
       .exclusive(async () => {
         if (mine !== opened) return;
@@ -348,10 +369,13 @@ export function createReminder(ports: ReminderPorts) {
       })
       .catch((): ReminderProblem => 'trouble');
     if (mine !== opened) return;
-    if (problem === null) mine.switches.clear();
+    if (problem === null) {
+      mine.switches.clear();
+      void changeView(mine, withoutNames);
+    }
     update({
       ...{ busy: false, problem },
-      ...(problem === null && { on: false, broken: false, muted: [] }),
+      ...(problem === null && { on: false, broken: false, muted: [], names: false }),
     });
   }
 
@@ -387,6 +411,118 @@ export function createReminder(ports: ReminderPorts) {
     if (mine === opened) deliver();
   }
 
+  /**
+   * 端末に置く、通知を受けたときに読むもの (`push-view`) を直す。同じなら書かない
+   * @returns 置けなければ false
+   */
+  async function changeView(mine: Opened, next: (view: PushView) => PushView): Promise<boolean> {
+    const { accountId, remembered } = mine.account;
+    if (!remembered) return false;
+    try {
+      const stored = await ports.store.update(accountId, (found) => {
+        const changed = next(found ?? blankView(accountId));
+        const view = changed.deadlines
+          ? { ...changed, deadlines: indexOf(mine, changed) }
+          : changed;
+        return found && JSON.stringify(found) === JSON.stringify(view) ? found : view;
+      });
+      return stored !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 日ごとの、知らせる記録。まだ計算していない保管庫の分は、前のものを後ろに残す */
+  function indexOf(mine: Opened, { muted = [], deadlines = {} }: PushView): DeadlineIndex {
+    const first = dateInJapan(ports.now());
+    const last = addDays(first, NAMED_AHEAD_DAYS);
+    const found = new Map<string, string[]>();
+    const add = (day: string, keys: readonly string[]) => {
+      if (day < first || day > last) return;
+      const known = found.get(day) ?? [];
+      const shown = keys.filter((key) => !muted.includes(vaultOfKey(key)));
+      const all = [...known, ...shown].slice(0, NAMED_A_DAY);
+      if (all.length > 0) found.set(day, all);
+    };
+    for (const { days } of mine.named.values()) {
+      for (const [day, keys] of days) add(day, keys);
+    }
+    for (const [day, keys] of Object.entries(deadlines)) {
+      add(
+        day,
+        keys.filter((key) => !mine.named.has(vaultOfKey(key))),
+      );
+    }
+    return Object.fromEntries([...found].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+
+  /** 期限の名前を出すかを、端末から読む。ほかのタブで変えたかもしれない */
+  async function readNames(mine: Opened): Promise<void> {
+    if (!mine.account.remembered) return;
+    const before = state.names;
+    const view = await ports.store.load(mine.account.accountId).catch(() => null);
+    const names = view?.deadlines !== undefined;
+    // 読む間に押したものを、前の値に戻さない
+    if (mine !== opened || state.names !== before) return;
+    if (names !== before) update({ names });
+    nameDeadlines();
+  }
+
+  /** 通知に、期限の名前を出すか。この端末だけの設定で、つながっていなくても変えられる */
+  async function showNames(names: boolean): Promise<void> {
+    const mine = opened;
+    if (!mine || state.busy || !state.on || state.broken) return;
+    update({ names, problem: null });
+    const isKept = await changeView(mine, (view) =>
+      names ? { ...view, deadlines: view.deadlines ?? {} } : withoutNames(view),
+    );
+    if (mine !== opened) return;
+    if (isKept) nameDeadlines();
+    else update({ names: !names, problem: 'not-kept' });
+  }
+
+  /** 記録か日付が変わった保管庫の、知らせる日ごとの記録を計算し直す */
+  function nameDeadlines(): void {
+    const mine = opened;
+    if (!mine || !state.names) return;
+    if (mine.naming) {
+      mine.nameAgain = true;
+      return;
+    }
+    const changed = ports
+      .settled()
+      .filter((vault) => mine.named.get(vault.id)?.place !== placeOf(vault));
+    if (changed.length === 0) return;
+    mine.naming = true;
+    void (async () => {
+      for (const vault of changed) {
+        const place = placeOf(vault);
+        const days = await recordsByDay(vault);
+        if (mine !== opened) return;
+        mine.named.set(vault.id, { place, days });
+      }
+      await changeView(mine, (view) => view);
+    })().finally(() => {
+      mine.naming = false;
+      if (!mine.nameAgain) return;
+      mine.nameAgain = false;
+      nameDeadlines();
+    });
+  }
+
+  async function recordsByDay({ id: vaultId, products }: SettledVault) {
+    const found = new Map<CalendarDate, readonly string[]>();
+    const last = addDays(dateInJapan(ports.now()), NAMED_AHEAD_DAYS);
+    await eachDays(products(), (days, id) => {
+      for (const day of days) {
+        if (day > last) break;
+        const known = found.get(day) ?? [];
+        if (known.length < NAMED_A_DAY) found.set(day, [...known, signalKey(vaultId, id)]);
+      }
+    });
+    return found;
+  }
+
   /** 比べていない保管庫 */
   const waiting = (mine: Opened): readonly SettledVault[] =>
     mine.publicKey === null
@@ -405,6 +541,7 @@ export function createReminder(ports: ReminderPorts) {
 
   /** 知らせる日が前と違えば送る。記録を受け取り終えたときに呼ぶ */
   function deliver(): void {
+    nameDeadlines();
     const mine = opened;
     // 聞いている間は、答えが届いてから送る
     if (!mine || refreshing) return;
@@ -466,20 +603,27 @@ export function createReminder(ports: ReminderPorts) {
     return true;
   }
 
-  /** 数が多くても画面を止めないように、少しずつ計算する */
-  async function daysOf(
-    products: readonly (Product | NewerProduct)[],
-  ): Promise<readonly CalendarDate[]> {
-    const started = ports.now();
+  async function daysOf(products: readonly SettledProduct[]): Promise<readonly CalendarDate[]> {
     const found = new Set<CalendarDate>();
+    await eachDays(products, (days) => {
+      for (const day of days) found.add(day);
+    });
+    return [...found].sort();
+  }
+
+  /** 1 つの記録ごとに、知らせる日を渡す。数が多くても画面を止めないように、少しずつ計算する */
+  async function eachDays(
+    products: readonly SettledProduct[],
+    use: (days: readonly CalendarDate[], id: string) => void,
+  ): Promise<void> {
+    const started = ports.now();
     let since = started;
-    for (const product of products) {
-      for (const day of reminderDays([product], started)) found.add(day);
+    for (const { id, product } of products) {
+      use(reminderDays([product], started), id);
       if (Math.abs(ports.now() - since) < SLICE) continue;
       await ports.pause();
       since = ports.now();
     }
-    return [...found].sort();
   }
 
   function failed(error: unknown): ReminderErrorCode {
@@ -504,6 +648,7 @@ export function createReminder(ports: ReminderPorts) {
     turnOn,
     turnOff,
     mute,
+    showNames,
     /** 端末の設定で許可を変えて、戻ってきたかもしれない */
     recheck(): void {
       const permission = push.permission();
@@ -515,6 +660,13 @@ export function createReminder(ports: ReminderPorts) {
       update({ answered: true });
     },
   };
+}
+
+/** 記録の ID の並びも消す */
+function withoutNames(view: PushView): PushView {
+  const rest: { -readonly [Name in keyof PushView]: PushView[Name] } = { ...view };
+  delete rest.deadlines;
+  return rest;
 }
 
 async function markOf(text: string): Promise<string> {

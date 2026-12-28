@@ -39,7 +39,7 @@ export function ReminderSection({
       <h2 className="subheading" id={id}>
         お知らせ
       </h2>
-      <Switches {...{ reminder, state, vaults, online, isPhone, installGuide }} />
+      <Switches {...{ reminder, state, vaults, online, isPhone, installGuide, hasSignals }} />
       <p className="aside">
         {hasSignals
           ? '期限とリマインダーを知らせます。期限は、朝に知らせます。リマインダーの文も、名前や金額も、運営者にも見えません。'
@@ -51,12 +51,13 @@ export function ReminderSection({
 
 function Switches({
   reminder,
-  state: { status, remembered, permission, on, broken, muted, busy, problem },
+  state: { status, remembered, permission, on, broken, muted, names, busy, problem },
   vaults,
   online,
   isPhone,
   installGuide,
-}: Omit<Parameters<typeof ReminderSection>[0], 'hasSignals'>) {
+  hasSignals,
+}: Parameters<typeof ReminderSection>[0]) {
   if (installGuide !== null) {
     return (
       <>
@@ -77,6 +78,9 @@ function Switches({
   }
   const canChange = online && status === 'ready' && !busy;
   const isBlocked = permission === 'denied';
+  // この端末だけの設定なので、つながっていなくても変えられる。
+  // リマインダーが切の間は、サーバーが期限の通知の日かを答えないので、入れても出ない
+  const canName = hasSignals && on && !broken && !isBlocked;
   // 1 つしかなければ、端末のスイッチと同じになる。切ってあれば、戻せるように出す
   const listed = vaults.length > 1 || vaults.some(({ id }) => muted.includes(id)) ? vaults : [];
   return (
@@ -105,7 +109,22 @@ function Switches({
                 }}
               />
             ))}
+          {canName && (
+            <SwitchRow
+              name="期限の名前を出す"
+              checked={names}
+              disabled={busy}
+              onChange={() => {
+                void reminder.showNames(!names);
+              }}
+            />
+          )}
         </ul>
+      )}
+      {canName && (
+        <p className="aside">
+          「期限の名前を出す」を入れると、何の期限が近いかも知らせます。鍵のかかった画面にも出ます。
+        </p>
       )}
       {isBlocked && (
         <p className="note">

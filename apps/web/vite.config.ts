@@ -33,33 +33,36 @@ const room = await buildRoom();
 const roomIntegrity = integrity(room.code);
 const headers = withRoomHash(readFileSync(new URL('./public/_headers', import.meta.url), 'utf8'));
 
+/** ほかのファイルを読みに行かない、1 つのただのスクリプトにする */
+async function compile(entry: string) {
+  const root = import.meta.dirname;
+  const result = await build({
+    configFile: false,
+    root,
+    logLevel: 'warn',
+    publicDir: false,
+    build: {
+      write: false,
+      modulePreload: false,
+      rolldownOptions: {
+        input: resolve(root, 'src/app', entry),
+        // 部屋では blob: の Worker に、通知では sw.js の一部にするので、モジュールにしない
+        output: { format: 'iife' },
+        transform: { define: { 'import.meta': '{}' } },
+      },
+    },
+  });
+  const [output, ...others] = [result].flat().flatMap((one) => ('output' in one ? one.output : []));
+  if (output?.type !== 'chunk' || others.length > 0) throw new Error(`${entry} が 1 つにならない`);
+  return output.code;
+}
+
 async function buildRoom() {
   const root = import.meta.dirname;
-  const compile = async (name: string) => {
-    const result = await build({
-      configFile: false,
-      root,
-      logLevel: 'warn',
-      publicDir: false,
-      build: {
-        write: false,
-        // 部屋では、ほかのファイルを読みに行かない
-        modulePreload: false,
-        rolldownOptions: {
-          input: resolve(root, `src/app/pdf/room/${name}.ts`),
-          // blob: の Worker にするので、ただのスクリプトにする
-          output: { format: 'iife' },
-          transform: { define: { 'import.meta': '{}' } },
-        },
-      },
-    });
-    const [output, ...others] = [result]
-      .flat()
-      .flatMap((one) => ('output' in one ? one.output : []));
-    if (output?.type !== 'chunk' || others.length > 0) throw new Error(`${name} が 1 つにならない`);
-    return output.code;
-  };
-  const [worker, room] = await Promise.all([compile('worker'), compile('room')]);
+  const [worker, room] = await Promise.all([
+    compile('pdf/room/worker.ts'),
+    compile('pdf/room/room.ts'),
+  ]);
   // HTML の中に置くので、タグに見える文字を残さない
   const workerCode = JSON.stringify(worker).replaceAll('<', '\\x3c');
   const code = `const WORKER_CODE=${workerCode};\n${room}`;
@@ -149,7 +152,9 @@ function pdfRoom(): Plugin {
 /**
  * 期限の通知を出すところ (public/push.js) を、できあがった sw.js の先頭に入れる。別のファイルにして
  * importScripts で読むと、中身を確かめられず、配り直しの途中に読めなかったとき、中身のない
- * Service Worker が置かれる。workbox の部品を待つ前に登録するので、起こされた通知を逃さない
+ * Service Worker が置かれる。workbox の部品を待つ前に登録するので、起こされた通知を逃さない。
+ *
+ * 文を作るところ (src/app/push/) は、その後に入れる。読み込みで失敗しても、決まった文は出る
  */
 function pushScript(): Plugin {
   return {
@@ -157,11 +162,17 @@ function pushScript(): Plugin {
     apply: 'build',
     closeBundle: {
       order: 'post',
-      handler() {
+      async handler() {
         const path = resolve(outDir, 'sw.js');
+        const compose = await compile('push/main.ts');
         const push = readFileSync(resolve(import.meta.dirname, 'public/push.js'), 'utf8');
         // workbox の部品と、名前がぶつからないように囲む
-        writeFileSync(path, `(() => {\n${push}})();\n${readFileSync(path, 'utf8')}`);
+        const parts = [
+          `(() => {\n${push}})();`,
+          `try {\n${compose}\n} catch {}`,
+          readFileSync(path, 'utf8'),
+        ];
+        writeFileSync(path, parts.join('\n'));
       },
     },
   };

@@ -10,6 +10,8 @@ const DAY = 24 * 60 * 60_000;
 
 /** 保管庫が違えば、同じ ID の記録でも、別のものとして扱う */
 export const signalKey = (vaultId: string, recordId: string): string => `${vaultId} ${recordId}`;
+/** `signalKey` の、保管庫の ID */
+export const vaultOfKey = (key: string): string => key.split(' ')[0] ?? '';
 
 /** 時刻が来て、まだ済んでいない回。30 日より前のものは、済んだとみなす */
 export function dueRound(

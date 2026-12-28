@@ -1,5 +1,6 @@
 import { readSignalSchedule, type SignalSchedule } from '@torisetsu/domain/reminder';
 import {
+  blankView,
   type PushView,
   ReminderError,
   type ReminderErrorCode,
@@ -89,9 +90,6 @@ export function createSignals(ports: SignalsPorts) {
     for (const listener of listeners) listener();
   };
   const today = () => new Date(now()).toISOString().slice(0, 10);
-  const blank = (accountId: string): PushView => ({
-    ...{ accountId, enabled: false, done: {}, unsent: {} },
-  });
 
   function show(mine: Opened): void {
     if (mine !== opened) return;
@@ -109,7 +107,7 @@ export function createSignals(ports: SignalsPorts) {
     const late = mine.unsaved;
     try {
       const stored = await store.update(accountId, (found) =>
-        [...late, next].reduce((view, each) => each(view), found ?? blank(accountId)),
+        [...late, next].reduce((view, each) => each(view), found ?? blankView(accountId)),
       );
       mine.writing.delete(next);
       mine.unsaved = mine.unsaved.filter((each) => !late.includes(each));
@@ -138,7 +136,7 @@ export function createSignals(ports: SignalsPorts) {
     close();
     const mine: Opened = {
       account,
-      view: blank(account.accountId),
+      view: blankView(account.accountId),
       writing: new Set(),
       unsaved: [],
       ready: Promise.resolve().then(() => reload(mine)),

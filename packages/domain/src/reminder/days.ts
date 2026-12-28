@@ -33,6 +33,22 @@ export function reminderDays(
   return [...found].sort((a, b) => a - b).map((offset) => addDays(today, offset));
 }
 
+/** 今日が知らせる日のものの名前。1 つでもあれば、`reminderDays` に今日が入る。通知に名前を出すときに使う */
+export function namesDueToday(product: Product | NewerProduct, now: number): string[] {
+  const today = dateInJapan(now);
+  if (product.disposedOn !== undefined || product.deletedAt !== undefined) return [];
+  const deadlines = deadlinesOf(product).filter((deadline) =>
+    noticeDaysOf(product, deadline).some((before) => {
+      const due = addDays(today, before);
+      return nextDueOn(deadline, due) === due;
+    }),
+  );
+  const care = careNotices(product, today).filter(({ dueOn, notice }) =>
+    notice.includes(daysBetween(today, dueOn)),
+  );
+  return [...deadlines, ...care].map(({ name }) => name);
+}
+
 /**
  * サーバーが受け取ってよい並びか。重なりのない近い順で、昨日から 2 年と 1 日先まで。
  * 1 日ずつ広いのは、端末の時計のずれと、日付の変わり目に届いた分のため

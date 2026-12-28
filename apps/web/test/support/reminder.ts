@@ -4,6 +4,7 @@ import {
   type Kept,
   type Permission,
   type PushTarget,
+  type PushView,
   type RecordPosition,
   ReminderError,
   type ReminderErrorCode,
@@ -65,6 +66,9 @@ export class Device {
     } as Storage,
   });
   full = false;
+  /** 端末の、鍵と同じ所にあるもの */
+  view: PushView | null = null;
+  viewWrites = 0;
   #queue: Promise<unknown> = Promise.resolve();
 
   /** 次の呼び出しを、手で放すまで止める場所 */
@@ -94,7 +98,11 @@ export class Device {
   }
 
   vault(id: string, change: number, ...products: Product[]): SettledVault {
-    return { id, generation: 1, change, products: () => products };
+    return {
+      ...{ id, generation: 1, change },
+      products: () =>
+        products.map((one, index) => ({ id: `${id}-${String(index)}`, product: one })),
+    };
   }
 
   /** タブを開く */
@@ -166,6 +174,17 @@ export class Device {
       },
       acceptsSignals: () => Promise.resolve(this.signals.server),
       memory: this.memory,
+      store: {
+        load: (accountId) => Promise.resolve(this.view?.accountId === accountId ? this.view : null),
+        update: (accountId, change) => {
+          if (!this.remembered?.includes(accountId)) return Promise.resolve(null);
+          const found = this.view?.accountId === accountId ? this.view : null;
+          const next = change(found);
+          if (next !== found) this.viewWrites += 1;
+          this.view = next;
+          return Promise.resolve(next);
+        },
+      },
       settled: () => this.vaults,
       remembered: () => Promise.resolve(this.remembered),
       exclusive: (work) => {

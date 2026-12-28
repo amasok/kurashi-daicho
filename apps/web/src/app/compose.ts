@@ -104,9 +104,10 @@ export function startApp(): {
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
+  const pushViews = pushViewStore();
   const signals = createSignals({
     api: signalsApi(httpClient(reminderError)),
-    store: pushViewStore(),
+    store: pushViews,
     ...signalsTabs(),
     reminders: () => library.sentReminders(),
     recordState: (vaultId, id) => library.recordState(vaultId, id),
@@ -136,6 +137,7 @@ export function startApp(): {
     api: reminderApi(httpClient(reminderError)),
     push: browserPush({ encode: toBase64Url, decode: fromBase64Url }),
     memory: reminderMemory(),
+    store: pushViews,
     ...reminderTabs(),
     settled: library.settled,
     acceptsSignals: signals.accepts,

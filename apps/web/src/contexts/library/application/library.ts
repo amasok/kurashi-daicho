@@ -313,7 +313,10 @@ export interface Settled {
   readonly generation: number;
   /** 受け取った、いちばん新しい変更の番号 */
   readonly change: number;
-  readonly products: () => readonly (Product | NewerProduct)[];
+  readonly products: () => readonly {
+    readonly id: string;
+    readonly product: Product | NewerProduct;
+  }[];
 }
 
 export type Library = ReturnType<typeof createLibrary>;
@@ -1767,7 +1770,10 @@ export function createLibrary(ports: LibraryPorts) {
             const shown = [...shelf.products().values()];
             if (!position?.complete || shown.some(hasUnread)) return [];
             const { generation, after } = position;
-            const products = () => shown.flatMap(({ contents }) => contents.copy?.product ?? []);
+            const products = () =>
+              shown.flatMap(({ id, contents: { copy } }) =>
+                copy ? [{ id, product: copy.product }] : [],
+              );
             return [{ id: shelf.vault.id, generation, change: after, products }];
           }),
 

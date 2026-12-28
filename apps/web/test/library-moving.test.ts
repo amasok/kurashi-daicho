@@ -291,7 +291,9 @@ describe('移す', () => {
     await place(personal, jsonOf('架空の免許'));
     const { library, device } = await phone();
     const settled = () =>
-      library.settled().map(({ id, products }) => [id, products().map(({ name }) => name)]);
+      library
+        .settled()
+        .map(({ id, products }) => [id, products().map(({ product }) => product.name)]);
     expect(settled()).toContainEqual([personal.id, ['架空の免許']]);
     const before = library.settled().find(({ id }) => id === personal.id)?.change;
     await library.move(find(library, '架空の免許'), household.id);

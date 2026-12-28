@@ -1,24 +1,44 @@
 // 期限とリマインダーの通知。ビルドが、Service Worker (sw.js) の先頭に入れる (vite.config.ts)。
-// 鍵と端末の DB には触らない。届いたものは読まず、決まった文だけを出す
-/* global self */
+// 届いたものは読まない。文は、続けて入れる composeNotice (src/app/push/) が端末の控えから作る。
+// それがないか、失敗するか、遅れても、ここだけで決まった文を出す
+/* global self, setTimeout, clearTimeout */
 
 const DEADLINES = '/';
+// 期限かリマインダーかは、届いただけでは分からない
+const PLAIN = { title: 'お知らせがあります', body: '開いて確かめてください。' };
+/** 文を待つ長さ (ミリ秒)。通知は、届いてから 5 秒のうちに出す */
+const WAIT = 4_500;
 
 self.addEventListener('push', (event) => {
   // 見えない通知を続けると、iPhone は許可を取り消す。何が届いても、必ず 1 つ出す
-  event.waitUntil(
-    // 期限かリマインダーかは、届いただけでは分からない
-    self.registration.showNotification('お知らせがあります', {
-      body: '開いて確かめてください。',
-      // どの環境のアイコンにもある名前
-      icon: '/apple-touch-icon.png',
-      lang: 'ja',
-      // 前のものと置き換える
-      tag: 'reminder',
-      renotify: true,
-    }),
-  );
+  event.waitUntil(notice().then((found) => show(found).catch(() => show(PLAIN))));
 });
+
+const show = async ({ title, body }) =>
+  self.registration.showNotification(title, {
+    body,
+    // どの環境のアイコンにもある名前
+    icon: '/apple-touch-icon.png',
+    lang: 'ja',
+    // 前のものと置き換える
+    tag: 'reminder',
+    renotify: true,
+  });
+
+/** 失敗しない。間に合わなかった文は、後から出さない */
+function notice() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(PLAIN), WAIT);
+    const settle = (found) => {
+      clearTimeout(timer);
+      const isNotice = typeof found?.title === 'string' && typeof found.body === 'string';
+      resolve(isNotice && found.title !== '' ? found : PLAIN);
+    };
+    Promise.resolve()
+      .then(() => self.composeNotice())
+      .then(settle, () => settle(null));
+  });
+}
 
 // リマインダーの合図も受けられる版かを、画面が聞く (reminder の infrastructure/push.ts)。1 つ前の版は答えない
 self.addEventListener('message', (event) => {

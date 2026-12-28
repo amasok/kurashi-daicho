@@ -99,6 +99,24 @@ const OUTSIDE_MODULE = 'apps/worker/src/contexts/library/infrastructure/outside.
 const MAIL_MODULE = 'apps/worker/src/contexts/identity/infrastructure/mailer.ts';
 /** 決まったホスト (通知のサービス) にだけ送る。行き先は、送る直前にも確かめる (docs/stage-7.md) */
 const PUSH_MODULE = 'apps/worker/src/contexts/reminder/infrastructure/push-sender.ts';
+/** 通知を受けた Service Worker が文を作るところと、そこで使う行の部品。端末の DB を読むだけにする (docs/stage-8.md) */
+const READ_ONLY_MODULES = [
+  `apps/web/src/app/push/**/${SOURCE}`,
+  'apps/web/src/contexts/identity/infrastructure/device-rows.ts',
+  'apps/web/src/contexts/library/infrastructure/library-rows.ts',
+];
+const READ_ONLY = [
+  {
+    selector:
+      'Literal[value=/^(?:readwrite|versionchange)/], TemplateElement[value.raw=/readwrite|versionchange/]',
+    message: 'ここでは端末の DB に書かない',
+  },
+  {
+    selector:
+      'MemberExpression[property.name=/^(?:put|add|clear|delete|createObjectStore|deleteObjectStore|createIndex|deleteDatabase)$/]',
+    message: 'ここでは端末の DB に書かない',
+  },
+];
 
 export default defineConfig(
   globalIgnores([
@@ -141,6 +159,16 @@ export default defineConfig(
     rules: {
       'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'globalThis', 'self'],
       'no-restricted-imports': ['error', 'cloudflare:sockets'],
+    },
+  },
+  {
+    files: READ_ONLY_MODULES,
+    rules: {
+      'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...READ_ONLY],
+      'no-restricted-globals': [
+        'error',
+        ...['localStorage', 'sessionStorage', 'caches', 'cookieStore', 'BroadcastChannel'],
+      ],
     },
   },
   {

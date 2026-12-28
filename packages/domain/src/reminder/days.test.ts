@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type Deadline, parseCalendarDate, type Product } from '../library/index.ts';
-import { MAX_REMINDER_DAYS, reminderDays } from './days.ts';
+import { dateInJapan, type Deadline, parseCalendarDate, type Product } from '../library/index.ts';
+import { MAX_REMINDER_DAYS, namesDueToday, reminderDays } from './days.ts';
 
 function date(text: string) {
   const parsed = parseCalendarDate(text);
@@ -183,4 +183,41 @@ it('メンテは、6 か月以上の間隔のものだけを、目安の 7 日�
   expect(reminderDays([car], NOW)).toEqual(['2027-01-09', '2027-06-03']);
   expect(reminderDays([{ ...car, disposedOn: date('2026-12-11') }], NOW)).toEqual([]);
   expect(reminderDays([car], noon('2028-01-01'))).toEqual([]);
+});
+
+describe('今日が知らせる日のものの名前', () => {
+  const isToday = (one: Product, now: number) => reminderDays([one], now)[0] === dateInJapan(now);
+  const care: Product = {
+    ...{ ...sample, kind: 'car', name: 'あおぞら号' },
+    care: [{ id: 'oil', name: 'オイル交換', every: 6, unit: 'month' }],
+    careLog: [{ id: 'r', taskId: 'oil', on: date('2026-07-31') }],
+  };
+
+  it('知らせる日の計算と、いつも同じ答えになる', () => {
+    const samples = [
+      product({ dueOn: date('2027-01-31'), notice: [30, 7, 0] }),
+      product({ dueOn: date('2027-01-31'), notice: [30, 0], action: 'auto', months: 1 }),
+      product({ dueOn: date('2026-12-31') }, { name: '車検', dueOn: date('2027-02-28') }),
+      care,
+    ];
+    let named = 0;
+    for (const one of samples) {
+      for (let day = 0; day < 120; day += 1) {
+        const now = NOW + day * 24 * 60 * 60_000;
+        const names = namesDueToday(one, now);
+        expect(names.length > 0, `${one.name} ${dateInJapan(now)}`).toBe(isToday(one, now));
+        named += names.length;
+      }
+    }
+    expect(named).toBeGreaterThan(5);
+  });
+
+  it('その日のものだけを返す。手放したものは返さない', () => {
+    const two = product(
+      { name: '車検', dueOn: date('2027-01-03'), notice: [7] },
+      { name: '保険', dueOn: date('2027-01-04'), notice: [7] },
+    );
+    expect(namesDueToday(two, NOW)).toEqual(['車検']);
+    expect(namesDueToday({ ...two, disposedOn: date('2026-12-01') }, NOW)).toEqual([]);
+  });
 });

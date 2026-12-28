@@ -17,6 +17,7 @@ import { accountKeyOpener } from './account-key.ts';
 import { createAccountReset } from './account-reset.ts';
 import { createEmailChange } from './email-change.ts';
 import { createDevice, deviceStatus, isRemoved, openedBy, openWithDevice } from './device.ts';
+import { isIdleTooLong } from './idle.ts';
 import { createKeyChanges } from './key-changes.ts';
 import { PasskeySetup } from './passkey-setup.ts';
 import {
@@ -54,8 +55,6 @@ import {
   type View,
 } from './state.ts';
 
-/** 「使わないときは鍵を閉じる」を選んだ人の鍵を、最後に使ってから残しておく長さ */
-const IDLE_LIMIT = 24 * 60 * 60_000;
 /** 使ったことを、この間隔より細かくは残さない */
 const USE_INTERVAL = 60_000;
 
@@ -194,9 +193,7 @@ export function createIdentity(ports: IdentityPorts) {
   }
 
   function isIdle({ idleLock, current, candidate }: StoredDevices): boolean {
-    if (!idleLock || !(current ?? candidate)) return false;
-    // 時計が戻っていたときも、使っていた長さは分からない
-    return Math.abs(now() - idleLock.lastUsedAt) >= IDLE_LIMIT;
+    return (current ?? candidate) !== null && isIdleTooLong(idleLock, now());
   }
 
   /** 端末の鍵を読む。使わないまま時間がたっていたら、読まずに消す */

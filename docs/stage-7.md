@@ -107,10 +107,10 @@ Cloudflare の無料の枠は、Cron が 1 回 10 ミリ秒の CPU、外への�
 
 ## 端末の側
 
-- Service Worker は今のまま workbox が作り、できた `sw.js` の先頭に、ビルドが `push.js` (`apps/web/public/`) の中身を入れる。中は `push` と `notificationclick` だけ。鍵にも IndexedDB にも触らない。`importScripts` で別のファイルを読む形にしないのは、`integrity` を付けられず、配り直しの途中に読めなかったとき、中身のない Service Worker が置かれるため
+- Service Worker は今のまま workbox が作り、できた `sw.js` の先頭に、ビルドが `push.js` (`apps/web/public/`) の中身を入れる。中は `push` と `notificationclick` と、画面への答えだけで、ここは鍵にも IndexedDB にも触らない。段階 8 で、続けて、控えから文を作るところ (`src/app/push/`) も入れる ([stage-8.md](stage-8.md) の「通知の文」)。`importScripts` で別のファイルを読む形にしないのは、`integrity` を付けられず、配り直しの途中に読めなかったとき、中身のない Service Worker が置かれるため
 - `push` では、何があっても必ず通知を出す。Apple の文書は、見えない通知を許さず、出さないと許可を取り消すと書いている
 - 通知は 1 つにまとめる (`tag: 'deadline'`)。押すと、開いている画面があればそこを、なければ新しく `/` を開く。開いている画面は、期限の画面に移る。入力の途中なら、消さないように移らない。通知から受け取った文字列で、行き先を決めない
-- **名前は出さない。** Service Worker は IndexedDB の鍵で控えを開けるので、端末の中で名前を足すことはできる。ただ、鍵のかかった画面にも出て、Service Worker に鍵を触らせることになるので、作らない
+- **名前は、初めは出さない。** 鍵のかかった画面にも出るため。段階 8 から、設定で選んだ端末だけが、端末の控えを開いて出す ([stage-8.md](stage-8.md) の「期限の名前」)
 
 ### iPhone と iPad
 

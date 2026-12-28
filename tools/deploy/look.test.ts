@@ -77,7 +77,13 @@ describe.each([
     const [before, after, ...others] = worker.split(push);
     expect([before, others]).toEqual(['(() => {\n', []]);
     expect(after).toMatch(/^\}\)\(\);\n/);
-    expect(after).toContain('precacheAndRoute');
+    // 文を作るところが、その後に入る。失敗しても、続きを止めない
+    const [compose = '', ...rest] = (after ?? '').slice('})();\n'.length).split('} catch {}\n');
+    expect(rest.length).toBeGreaterThan(0);
+    expect(compose).toMatch(/^try \{\n/);
+    expect(compose).toMatch(/composeNotice/);
+    expect(compose).not.toMatch(/readwrite|precacheAndRoute|import\.meta|\bimport\(/);
+    expect(rest.join('')).toContain('precacheAndRoute');
     const [, icon = ''] = /icon: '\/([^']+)'/.exec(push) ?? [];
     expect(await readdir(join(builds, dist))).toContain(icon);
   });
