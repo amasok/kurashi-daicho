@@ -112,6 +112,40 @@ describe('給油以外を足して超える', () => {
     expect(Math.max(...sentSizes())).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
   });
 
+  const sell = (library: Library) =>
+    library.dispose(only(library), '2026-12-01' as Fill['on'], {
+      ...{ how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
+    });
+
+  it('画面の保存を通らない操作 (手放す) でも、まとめて送る', async () => {
+    const { library } = await nearLimit(30);
+    expect(await sell(library)).toBeNull();
+    await flush(library);
+    const product = only(library).product as Product;
+    expectFolded(product);
+    expect(product.disposal).toMatchObject({ how: 'sold' });
+    expect(await onOther()).toEqual(product);
+  });
+
+  it('送り始めた後の「次」が、手放す操作でも、まとめて送る', async () => {
+    const { library } = await nearLimit(40);
+    const held = server.hold('put');
+    // 上限に収まる小さな直しを、先に送り始める
+    await save(library, { nickname: 'a' });
+    await held.reached;
+    expect(only(library).product.fuel).toHaveLength(30);
+    expect(await sell(library)).toBeNull();
+    const shown = only(library).product as Product;
+    expectFolded(shown);
+    held.release();
+    await flush(library);
+    await device.idle();
+    await flush(library);
+    expect(library.state().unsent).toBe(0);
+    expect(await onOther()).toEqual(shown);
+    expect(Math.max(...sentSizes())).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+  });
+
   it('まとめても収まらなければ、断り、給油も中身も変えない', async () => {
     const { library } = await nearLimit(100);
     const before = only(library).product;

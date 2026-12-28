@@ -173,6 +173,17 @@ describe('壊れた値', () => {
   });
 });
 
+describe('まとめても収まらないとき', () => {
+  it('重ねた結果が大きすぎても、給油はまとめない', () => {
+    const base: Product = { ...car, fuel: range(0, MAX_FILLS - 1).map(fill) };
+    const theirs: Product = { ...base, note: 'あ'.repeat(11_000), editedAt: 2 };
+    const result = mergeProducts({ base, mine: done(addFill(base, fill(40), 3)), theirs });
+    if (result.status !== 'merged') throw new Error(result.status);
+    // 数の上限を超える 1 つだけがまとまる
+    expect(result.product.fuel).toHaveLength(MAX_FILLS);
+  });
+});
+
 describe('燃費の端の条件', () => {
   const at = (number: number, on: string, rest: Partial<Fill>): Fill => ({
     ...{ id: careIdOf(number), on: date(on) },
@@ -213,6 +224,17 @@ describe('燃費の端の条件', () => {
         at(1, '2026-10-01', { odometer: 1000, quantity: 30 }),
         at(2, '2026-11-01', { odometer: 1600, quantity: 40 }),
         at(3, '2026-12-01', { odometer: 900, quantity: 40 }),
+      ),
+    ).toEqual([[600, 40]]);
+  });
+
+  it('けたを打ち間違えた走行距離の給油が終わりにある区間は、出さない', () => {
+    expect(
+      intervalsOf(
+        at(1, '2026-10-01', { odometer: 1000, quantity: 30 }),
+        at(2, '2026-11-01', { odometer: 1600, quantity: 40 }),
+        at(3, '2026-11-02', { odometer: 90_000, quantity: 40 }),
+        at(4, '2026-12-01', { odometer: 2200, quantity: 40 }),
       ),
     ).toEqual([[600, 40]]);
   });
