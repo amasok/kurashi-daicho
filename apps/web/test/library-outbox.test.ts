@@ -1144,6 +1144,9 @@ describe('端末に残った送信待ち', () => {
     await edit(library, { name: '次の製品' });
     await device.idle();
     const seen = library.openedRevisions();
+    // 見せた後に、何も変えずに保存し直しても同じ
+    await edit(library, {});
+    await device.idle();
     server.offline = false;
     // 先の分は書けて、次は届かない
     let puts = 0;

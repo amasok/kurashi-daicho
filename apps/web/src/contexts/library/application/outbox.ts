@@ -443,6 +443,7 @@ export function advancePending(shown: Shown, generation: number): Shown {
         pending.files.filter(({ id }) => !sent.has(id)),
         [contents.next?.product ?? null],
       ),
+      ...(pending.sameAs && { sameAs: pending.sameAs }),
     },
     contents: { ...contents, base: contents.mine, mine: contents.next, next: null },
   };
