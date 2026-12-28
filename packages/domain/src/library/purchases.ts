@@ -190,11 +190,12 @@ function toPurchase(
     oneLine(input.shop ?? '').trim(),
     (input.note ?? '').trim(),
   ];
+  const isKeptUnit = found?.quantity === undefined && unit === oneLine(found?.unit ?? '').trim();
   const isKept = (name: 'price' | 'quantity') => found && input[name] === found[name];
   if (
     !(isPrice(price) || isKept('price')) ||
     !(quantity === undefined || isQuantity(quantity) || isKept('quantity')) ||
-    (quantity === undefined && unit !== '') ||
+    (quantity === undefined && unit !== '' && !isKeptUnit) ||
     !fits(unit, MAX_UNIT_LENGTH, knownUnit) ||
     !fits(shop, MAX_SHOP_LENGTH, found?.shop) ||
     !fits(note, MAX_PURCHASE_NOTE_LENGTH, found?.note)
@@ -213,7 +214,8 @@ function toPurchase(
 }
 
 const fits = (text: string, length: number, before: string | undefined): boolean =>
-  text.isWellFormed() && (text.length <= length || text === before?.trim());
+  text.isWellFormed() &&
+  (text.length <= length || text === before?.trim() || text === oneLine(before ?? '').trim());
 
 /** 1 つもなくなったら、項目ごと外す */
 const withPurchases = (

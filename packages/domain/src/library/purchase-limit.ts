@@ -32,11 +32,12 @@ export function withinLimit(
   return kept;
 }
 
-/** 上限のために外れたもの。人かエージェントが消したものとは、いっぱいのままかどうかで分ける */
+/** 上限のために外れたもの。数が減っているか、いっぱいでなければ、人かエージェントが消したもの */
 export function droppedPurchases(before: WithPurchases, after: WithPurchases): Purchase[] {
   const left = after.purchases ?? [];
   const oldest = oldestOf(left);
-  if (!oldest || left.length < MAX_PURCHASES) return [];
+  const { purchases = [] } = before;
+  if (!oldest || left.length < Math.max(MAX_PURCHASES, purchases.length)) return [];
   const ids = new Set(left.map(({ id }) => id));
-  return (before.purchases ?? []).filter(({ id, on }) => !ids.has(id) && on <= oldest.on);
+  return purchases.filter(({ id, on }) => !ids.has(id) && on <= oldest.on);
 }

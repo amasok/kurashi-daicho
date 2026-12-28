@@ -102,6 +102,10 @@ describe('足す・直す・消す', () => {
     expect((result as Product).purchases).toEqual([
       { id: odd.id, on: at(2), price: -5, note: odd.note, later: true },
     ]);
+    const kept = { id: odd.id, on: at(1), price: 1, unit: 'kg', shop: 'あ\n'.repeat(30) };
+    expect(replacePurchase(withAll(kept), { ...kept, on: at(2) }, 2000)).toMatchObject({
+      purchases: [{ on: at(2), unit: 'kg' }],
+    });
     expect(removePurchase(withAll(odd), odd.id, 3)).not.toHaveProperty('purchases');
   });
 
@@ -198,6 +202,11 @@ describe('2 台の重なり', () => {
     expect(marks()).toEqual(idsOf(product).map((each) => `purchase:${each}`));
     product = editedByAgent(product, removePurchase(product, id(1005), 9), 'お手伝い', 9);
     expect(marks()).toContain(`purchase:${id(1005)}`);
+
+    // 上限を超えた記録でも、消したものは消したと分かる
+    const more = withAll(...(full.purchases ?? []), bought(200, 200));
+    const less = editedByAgent(more, removePurchase(more, id(1000), 9), 'お手伝い', 9);
+    expect(uncheckedItems(less)).toEqual([`purchase:${id(1000)}`]);
 
     const agent = addedByAgent(full, 'お手伝い', 1);
     const [mine, theirs] = [

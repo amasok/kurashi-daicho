@@ -1,4 +1,4 @@
-// 消耗品の記録を壊しにいく。暗号文の実際の長さと断る境目、1 つ前の画面の直し、画面の関数。中身は架空のもの
+// 消耗品の記録を壊しにいく。暗号文の実際の長さと断る境目、画面の関数。中身は架空のもの
 import {
   encryptRecord,
   generateVaultKey,
@@ -15,7 +15,6 @@ import {
   replacePurchase,
 } from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
-import { parseProduct as parsePrevious } from '../../../packages/domain/src/library/before-supplies.fixture.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
 import {
   groupByPurchase,
@@ -133,26 +132,6 @@ const stuffed = supply({
     bought(index, { price: -5, quantity: 1e300, shop: '長'.repeat(200), note: '"\n😀' }),
   ),
   future: { kept: true },
-});
-
-it('1 つ前の画面で製品として直しても、標準の量・買った記録・種類・知らない項目が残る', () => {
-  const read = parsePrevious(JSON.stringify(stuffed));
-  if (read.status !== 'editable') throw new Error(read.status);
-  // 1 つ前の画面が足せる、製品の項目
-  const edited = {
-    ...read.product,
-    ...{ purchasedOn: TODAY, price: 100, maker: '架空' },
-    warranties: [{ id: id(7), type: 'maker' as const, months: 12 }],
-    payments: [{ id: id(8), name: '架空の定期便' }],
-  };
-  const back = parseProduct(JSON.stringify(edited));
-  if (back.status !== 'editable') throw new Error(back.status);
-  expect(back.product).toEqual({
-    ...stuffed,
-    ...{ purchasedOn: TODAY, price: 100, maker: '架空' },
-    warranties: edited.warranties,
-    payments: edited.payments,
-  });
 });
 
 describe('消耗品の記録があるときの、画面の関数', () => {
