@@ -223,6 +223,10 @@ describe('同時に動かす', () => {
     expect(server.sent).toHaveLength(sent);
     expect(library.state().unsent).toBe(1);
     expect(await buy(9)).toBe('too-large');
+    // 買った記録のほかの道でも、増える保存は通さない
+    const longer = { ...toInput(product()), name: `${product().name}の長い名前` };
+    expect(await library.edit(id).save(longer)).toMatchObject({ problem: 'too-large' });
+    expect(await library.dispose(only(library), TODAY)).toBe('too-large');
     expect(ids()).toEqual([uuid(2), uuid(3)]);
     expect(server.sent).toHaveLength(sent);
   });
@@ -269,6 +273,8 @@ describe('見せるもの', () => {
     const purchases = [bought(1, { on: day('2026-10-30') }), bought(2, { on: day('2026-11-29') })];
     const rows = (part: object) => listSoon([entry(supply({ purchases, ...part }))], TODAY);
     expect(rows({})).toHaveLength(1);
+    // まだ先のものは出ない
+    expect(listSoon([entry(supply({ purchases }))], day('2026-11-30'))).toHaveLength(0);
     expect(rows({ disposedOn: TODAY })).toHaveLength(0);
     expect(rows({ deletedAt: 1 })).toHaveLength(0);
   });
