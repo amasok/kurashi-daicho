@@ -124,14 +124,14 @@ describe('合図を断られる', () => {
     const library = await open();
     await add(library);
     const entry = only(library);
-    let restored: Promise<unknown> | null = null;
+    const restored: Promise<unknown>[] = [];
     refuse = () => {
-      restored ??= library.restore(only(library));
+      if (restored.length === 0) restored.push(library.restore(only(library)));
       return null;
     };
     await library.remove(entry);
     await device.idle();
-    await restored;
+    await Promise.all(restored);
     await flush(library);
     expect(sent.slice(1)).toEqual([
       { signed: false, deleted: true },
