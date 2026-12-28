@@ -95,6 +95,8 @@ describe('信用できない入力', () => {
       '{"through":1e400}',
       '{"through":9007199254740993}',
       `{"through":${String(ROUND)},"doneThrough":1}`,
+      // 日本の明日の回
+      `{"through":${String(at('2026-12-27 00:00'))}}`,
     ]) {
       await expectError(await raw(browser, path, body), 400, 'invalid_request');
     }
@@ -249,6 +251,35 @@ describe('権限', () => {
     const between = done();
     await expectError(response, 404, 'not_found');
     expect(await dump()).toBe(between);
+  });
+});
+
+it('確かめた後、書く前にログアウトしたら、「やった」は書かない', async () => {
+  const { server, browser, vault } = await setUp();
+  const id = await addSignal(browser, vault);
+  const done = beforeBatch(server, /signal_counts/, () =>
+    ok(beside(browser).post('/api/identity/logout')),
+  );
+  const response = await complete(browser, vault, id, ROUND);
+  const between = done();
+  await expectError(response, 401, 'unauthenticated');
+  expect(await dump()).toBe(between);
+});
+
+describe('通知のサービスの失敗', () => {
+  it.each([429, 500, 503])('%i なら印を残し、直った次の回で 1 通だけ届く', async (status) => {
+    const { server, browser, vault } = await setUp();
+    await receive(browser, 'phone');
+    await addSignal(browser, vault, { again: 0 });
+    let answer = status;
+    const push = pushService(() => answer);
+    await tick(server, '2026-12-27 07:16');
+    expect(push.arrived()).toEqual(['phone']);
+    expect(await count('push_subscriptions', 'signaled_at IS NOT NULL')).toBe(1);
+    answer = 201;
+    await tick(server, '2026-12-27 07:31');
+    await tick(server, '2026-12-27 07:46');
+    expect(push.arrived()).toEqual(['phone']);
   });
 });
 
