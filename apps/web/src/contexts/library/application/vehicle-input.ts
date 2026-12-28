@@ -80,7 +80,9 @@ export function drivenSince(
   const start = vehicle?.odometer;
   const readings = steadyReadings(product, today);
   const newest = readings.at(-1);
-  if (start === undefined || !newest) return undefined;
+  // 範囲を外れた距離は、ほかの計算と同じく使わない
+  const isUsable = Number.isInteger(start) && Number(start) >= 0 && Number(start) <= MAX_ODOMETER;
+  if (start === undefined || !isUsable || !newest) return undefined;
   const isUsed =
     purchasedOn === undefined ||
     readings.some(({ on, odometer }) => on === purchasedOn && odometer === start);
@@ -111,19 +113,24 @@ export const vehicleFields = ({
   chassis: vehicleNumbers.chassis ?? '',
 });
 
-/** 元号の 1 年の、前の年 */
-const ERAS: Partial<Record<string, number>> = { 令和: 2018, r: 2018, 平成: 1988, h: 1988 };
+/** 元号の 1 年の、前の年と、終わりの年 */
+const ERAS: Partial<Record<string, readonly [before: number, last: number]>> = {
+  ...{ 令和: [2018, 99], r: [2018, 99], 平成: [1988, 31], h: [1988, 31] },
+  ...{ 昭和: [1925, 64], s: [1925, 64] },
+};
 
 /** 車検証のとおりの「令和5年4月」も、「2023年4月」「2023-04」「2023/4」も読む */
 export function parseMonth(text: string): string | undefined {
   const [, era = '', digits, part] =
-    /^(令和|平成|r|h)?\s*(元|\d{1,4})\s*[-/.年]\s*(\d{1,2})\s*月?$/.exec(
+    /^(令和|平成|昭和|r|h|s)?\s*(元|\d{1,4})\s*[-/.年]\s*(\d{1,2})\s*月?$/.exec(
       text.normalize('NFKC').trim().toLowerCase(),
     ) ?? [];
   if (digits === undefined || part === undefined) return undefined;
-  const year = (digits === '元' ? 1 : Number(digits)) + (ERAS[era] ?? 0);
+  const [before, last] = ERAS[era] ?? [0, 9999];
+  const count = digits === '元' ? 1 : Number(digits);
+  const year = before + count;
   // 元号のない「5年4月」は、いつか分からない。元号に西暦の年は付かない
-  if (era === '' ? digits.length !== 4 : digits.length > 2) return undefined;
+  if (era === '' ? digits.length !== 4 : count < 1 || count > last) return undefined;
   const month = `${String(year)}-${part.padStart(2, '0')}`;
   return parseCalendarDate(`${month}-01`) && month;
 }

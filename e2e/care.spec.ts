@@ -61,6 +61,9 @@ const dayBefore = (page: Page, days: number) =>
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const care = (page: Page) => section(page, 'メンテ');
 const frame = (page: Page) => section(page, 'そろそろやること');
+/** 目安まで読み上げるので、名前のはじめだけで探す */
+const edit = (page: Page, name: string) =>
+  page.getByRole('link', { name: new RegExp(`^${name} ?を直す`) });
 const summary = (page: Page) => care(page).getByText(/^やった記録 \d+ 件を見る$/);
 
 async function register(page: Page, kind: string, fields: Record<string, string>): Promise<void> {
@@ -183,7 +186,7 @@ test('候補から選んで足し、「やった」を押すと、目安と最�
   await expect(records).toHaveCount(3);
 
   // やることを消すと、記録も消える
-  await tab(page, 'オイル交換を直す').click();
+  await edit(page, 'オイル交換').click();
   await pressReady(page, 'このメンテを消す');
   await expect(page.getByText('やった記録 2 件も一緒に消えます。')).toBeVisible();
   await pressReady(page, '消す');
@@ -207,16 +210,16 @@ test('「やった」の枠は、どの幅でも収まる。知らせる日を�
     await expect(page.getByLabel('店')).toBeVisible();
   });
   await button(page, 'やめる').click();
-  await tab(page, 'オイル交換を直す').click();
+  await edit(page, 'オイル交換').click();
   await page.getByRole('checkbox', { name: '30 日前' }).check();
   await pressReady(page, '保存する');
-  await tab(page, 'オイル交換を直す').click();
+  await edit(page, 'オイル交換').click();
   await expect(page.getByRole('checkbox', { name: '30 日前' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '7 日前' })).toBeChecked();
   await page.getByRole('radio', { name: '知らせない', exact: true }).check();
   await look(page, '06-edit-task');
   await pressReady(page, '保存する');
-  await tab(page, 'オイル交換を直す').click();
+  await edit(page, 'オイル交換').click();
   await expect(page.getByRole('radio', { name: '知らせない', exact: true })).toBeChecked();
 });
 
@@ -270,6 +273,17 @@ test('洗車のように回数の多いものが並びすぎても、3 件まで
   await look(page, '09-frame-many');
   await button(page, 'ほかの 3 件も見る').click();
   await expect(rows).toHaveCount(6);
+  // 開いている枠は、畳んでも消えない
+  const last = rows.last().getByRole('button', { name: /をやった$/ });
+  await expect(last).toHaveAttribute('aria-disabled', 'false');
+  await last.click();
+  await fill(page, { 払った額: '1200' });
+  await button(page, '近いものだけにする').click();
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByLabel('払った額')).toHaveValue('1200');
+  await button(page, 'やめる').click();
+  await expect(rows).toHaveCount(3);
+  await button(page, 'ほかの 3 件も見る').click();
   await button(page, '近いものだけにする').click();
   await expect(rows).toHaveCount(3);
 });

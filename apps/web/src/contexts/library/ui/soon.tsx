@@ -29,7 +29,12 @@ export function SoonFrame({
 }) {
   const [done, setDone] = useState<string | null>(null);
   const [isWhole, setWhole] = useState(false);
-  const more = rows.length - SHOWN_ROWS;
+  /** 枠を開いている行。順番が後ろにずれても、入力を消さないように畳まない */
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const shown = rows.filter(
+    (row, index) => isWhole || index < SHOWN_ROWS || open.includes(keyOf(row)),
+  );
+  const more = rows.length - shown.length;
   return (
     <>
       <Done text={done} />
@@ -37,10 +42,17 @@ export function SoonFrame({
         <section className="soon-frame" aria-label="そろそろやること">
           <h2>そろそろやること</h2>
           <ul className="items">
-            {(isWhole ? rows : rows.slice(0, SHOWN_ROWS)).map((row) => (
+            {shown.map((row) => (
               <Row
-                key={`${row.entry.id} ${row.task?.id ?? ''}`}
+                key={keyOf(row)}
                 {...{ row, today, pane }}
+                onPanel={(isOpen) => {
+                  const key = keyOf(row);
+                  setOpen((keys) => [
+                    ...keys.filter((each) => each !== key),
+                    ...(isOpen ? [key] : []),
+                  ]);
+                }}
                 onDone={() => {
                   const name = calledName(row.entry.product);
                   setDone(
@@ -52,7 +64,7 @@ export function SoonFrame({
               />
             ))}
           </ul>
-          {more > 0 && (
+          {(more > 0 || isWhole) && rows.length > SHOWN_ROWS && (
             <button
               type="button"
               className="button button-small soon-more"
@@ -71,18 +83,26 @@ export function SoonFrame({
   );
 }
 
+const keyOf = ({ entry, task }: SoonRow): string => `${entry.id} ${task?.id ?? ''}`;
+
 function Row({
   row: { entry, task, dueOn, daysLeft },
   today,
   pane: { library, state, navigation, writable, vaultNameOf, selected, delivery },
+  onPanel,
   onDone,
 }: {
   row: SoonRow;
   today: CalendarDate;
   pane: TopPaneProps;
+  onPanel: (isOpen: boolean) => void;
   onDone: () => void;
 }) {
-  const [card, panel, setPanel] = usePanel<'bought' | 'done'>();
+  const [card, panel, change] = usePanel<'bought' | 'done'>();
+  const setPanel = (...next: Parameters<typeof change>) => {
+    change(...next);
+    onPanel(next[0] !== null);
+  };
   const { id, product, waiting, locked } = entry;
   const vault = vaultNameOf(entry);
   const canChange = locked === null && vaultOf(state, entry)?.canChange !== false;

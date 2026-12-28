@@ -104,7 +104,7 @@ test('2 つのタブで同じ「やった」を押し、片方を開いたまま
 
   // 開いている間に、名前が変わる
   await pressReady(other, 'オイル交換をやった');
-  await tab(page, 'オイル交換を直す').click();
+  await page.getByRole('link', { name: /^オイル交換 ?を直す/ }).click();
   await fill(page, { やること: 'エンジンオイル' });
   await pressReady(page, '保存する');
   await expect(other.locator('.entry-panel')).toHaveAttribute('aria-label', /エンジンオイル/);
@@ -112,14 +112,14 @@ test('2 つのタブで同じ「やった」を押し、片方を開いたまま
 
   // 直す画面を開いている間に、やることが消える
   const editing = await open(page, detail);
-  await tab(editing, 'エンジンオイルを直す').click();
+  await editing.getByRole('link', { name: /^エンジンオイル ?を直す/ }).click();
   await expect(title(editing, 'メンテを直す')).toBeVisible();
   const watching = await open(page, detail);
   await summary(watching).click();
   await records(watching).first().getByRole('link').click();
   await expect(title(watching, 'メンテの記録')).toBeVisible();
 
-  await tab(page, 'エンジンオイルを直す').click();
+  await page.getByRole('link', { name: /^エンジンオイル ?を直す/ }).click();
   await pressReady(page, 'このメンテを消す');
   await pressReady(page, '消す');
   await expect(care(page)).not.toContainText('エンジンオイル');
@@ -154,10 +154,10 @@ test('「記録する」の連打は 1 回分。つながらない間の、足�
   await records(page).first().getByRole('link').click();
   await fill(page, { 払った額: '1,234' });
   await pressReady(page, '保存する');
-  await tab(page, '洗車を直す').click();
+  await page.getByRole('link', { name: /^洗車 ?を直す/ }).click();
   await fill(page, { やること: '手洗い' });
   await pressReady(page, '保存する');
-  await tab(page, 'ワイパーを直す').click();
+  await page.getByRole('link', { name: /^ワイパー ?を直す/ }).click();
   await pressReady(page, 'このメンテを消す');
   await pressReady(page, '消す');
   await tab(page, '車両情報を入れる').click();
@@ -253,11 +253,11 @@ async function noWays(page: Page): Promise<void> {
 async function formPaths(page: Page): Promise<string[]> {
   await summary(page).click();
   const record = await records(page).first().getByRole('link').getAttribute('href');
-  const link = async (name: string) =>
+  const link = async (name: string | RegExp) =>
     (await page.getByRole('link', { name, exact: true }).getAttribute('href')) ?? '';
   return [
     await link('やることを足す'),
-    await link('洗車を直す'),
+    await link(/^洗車 ?を直す/),
     record ?? '',
     await link('車両情報を直す'),
   ];

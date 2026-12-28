@@ -107,6 +107,8 @@ describe('やることの入力', () => {
     ['distance', { distance: '1000000' }],
     ['lastOn', { lastOn: '2026-12-29' }],
     [null, { every: '５２０', unit: 'week' }],
+    [null, { every: '2 週間', unit: 'week' }],
+    [null, { every: '6ヶ月' }],
     [null, { distance: '5,000 km', lastOn: '2026-12-28' }],
     [null, {}],
   ] as const)('%s: %o', (mistake, part) => {
@@ -270,6 +272,8 @@ describe('車両情報', () => {
     ['2023年4月', '2023-04'],
     ['2023/04', '2023-04'],
     ['2023-13', undefined],
+    ['昭和64年1月', '1989-01'],
+    ['平成99年4月', undefined],
     ['5年4月', undefined],
     ['令和2023年4月', undefined],
     ['きのう', undefined],

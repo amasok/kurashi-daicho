@@ -90,7 +90,10 @@ function TaskRow({
   const name = oneLine(task.name);
   const text = (
     <span className="item-text">
-      <strong>{name}</strong>
+      <strong>
+        {name}
+        {!disabled && <span className="visually-hidden">を直す</span>}
+      </strong>
       <OutlookText outlook={outlook} />
     </span>
   );
@@ -101,7 +104,7 @@ function TaskRow({
           {disabled ? (
             text
           ) : (
-            <navigation.Link to={carePath(entry.id, task.id)} aria-label={`${name}を直す`}>
+            <navigation.Link to={carePath(entry.id, task.id)}>
               {text}
               <Icon name="forward" size={20} />
             </navigation.Link>

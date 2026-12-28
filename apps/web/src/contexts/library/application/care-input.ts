@@ -37,11 +37,22 @@ export const hasCare = (product: Pick<AnyProduct, 'kind'>): boolean =>
 export const hasOdometer = (product: Pick<AnyProduct, 'kind'>): boolean =>
   accepts(kindOf(product), 'vehicle');
 
+/** 後ろに付けてよい単位。欄と違う単位を捨てると、「2 週」が 2 か月になる */
+const COUNT_UNITS = {
+  km: /\s*(?:km|キロ)$/,
+  week: /\s*週間?$/,
+  month: /\s*[かヶカケ]月$/,
+} as const;
+
 /** 全角の数字と、3 桁ごとのカンマと、後ろの単位も読む。数でないものと、範囲を外れたものは undefined */
-export function parseCount(text: string, max: number): number | undefined {
+export function parseCount(
+  text: string,
+  max: number,
+  unit: keyof typeof COUNT_UNITS = 'km',
+): number | undefined {
   const [, digits] =
-    /^(\d+|\d{1,3}(?:,\d{3})+)\s*(?:km|か月|週間?)?$/.exec(
-      text.normalize('NFKC').trim().toLowerCase(),
+    /^(\d+|\d{1,3}(?:,\d{3})+)$/.exec(
+      text.normalize('NFKC').trim().toLowerCase().replace(COUNT_UNITS[unit], ''),
     ) ?? [];
   const count = Number(digits?.replaceAll(',', ''));
   return count <= max ? count : undefined;
@@ -118,8 +129,11 @@ function intervalOf(
   input: CareTaskFields,
   seen: CareTask | undefined,
 ): Pick<CareTask, 'every' | 'unit' | 'distance'> {
-  const max = isKnownCareUnit(input.unit) ? MAX_CARE_EVERY[input.unit] : 0;
-  const every = isIntervalKept(input, seen) ? seen?.every : parseCount(input.every, max);
+  const every = isIntervalKept(input, seen)
+    ? seen?.every
+    : isKnownCareUnit(input.unit)
+      ? parseCount(input.every, MAX_CARE_EVERY[input.unit], input.unit)
+      : undefined;
   const unit = isIntervalKept(input, seen) ? seen?.unit : input.unit;
   const distance = isKept(input.distance, seen?.distance)
     ? seen?.distance
