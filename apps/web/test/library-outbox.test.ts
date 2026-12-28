@@ -1,7 +1,7 @@
 // 送信待ち・送り直し・変更の重なり。製品は架空のもの
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Product } from '@torisetsu/domain/library';
-import type { LibraryErrorCode } from '../src/contexts/library/application/ports.ts';
+import { LibraryError, type LibraryErrorCode } from '../src/contexts/library/application/ports.ts';
 import type { Waiting } from '../src/contexts/library/application/state.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount, ProductEntry } from '../src/contexts/library/index.ts';
@@ -1030,5 +1030,69 @@ describe('端末に残った送信待ち', () => {
     await library.discardLeft('hanako', group?.revisions ?? []);
     expect(device.store.pending()).toHaveLength(1);
     expect(names(await device.open(hanako))).toEqual(['直した製品']);
+  });
+
+  /** まだ 1 度も送り始めていない変更を、1 件残す */
+  async function waitingOne() {
+    const library = await device.open(hanako);
+    // 新しい鍵が届くまで、書けていないと分かっているので、送り始めていない形に戻る
+    server.fail('put', 'vault-key-changed');
+    await library.edit().save(input({ name: '捨てる製品' }));
+    await device.idle();
+    expect(device.store.pending()).toMatchObject([{ started: null }]);
+    return { library, seen: library.openedRevisions() };
+  }
+
+  /** つながったが、送ったものの応答が届かない */
+  async function startSending(library: Library) {
+    server.fail('put');
+    await library.sync();
+    await device.idle();
+    expect(device.store.pending()).toMatchObject([{ started: { generation: 1 } }]);
+  }
+
+  it('捨てるかを確かめている間に送り始めても、見せた分は消す', async () => {
+    const { library, seen } = await waitingOne();
+    const { revisions } = await exportedBy(library.exportOpened());
+    const [group] = await library.unsent();
+    await startSending(library);
+    // 書き出した後に送り始めても、書き出したことは変わらない
+    expect(library.openedRevisions()).toEqual(revisions);
+    expect(group?.revisions).toEqual(seen);
+    library.close();
+    await library.discardLeft('hanako', seen);
+    expect(device.store.pending()).toEqual([]);
+  });
+
+  it('送り始めた後に、ほかのタブで直した分は残す', async () => {
+    const { library, seen } = await waitingOne();
+    await startSending(library);
+    server.offline = true;
+    const elsewhere = await device.open(hanako);
+    await edit(elsewhere, { name: '後で直した製品' });
+    await device.idle();
+    library.close();
+    await library.discardLeft('hanako', seen);
+    expect(names(await device.open(hanako))).toEqual(['後で直した製品']);
+  });
+
+  it('送り始めた分と、その次の両方を見せていれば、先の分が書けた後でも、次を消す', async () => {
+    const { library } = await waitingOne();
+    await startSending(library);
+    server.offline = true;
+    await edit(library, { name: '次の製品' });
+    await device.idle();
+    const seen = library.openedRevisions();
+    server.offline = false;
+    // 先の分は書けて、次は届かない
+    let puts = 0;
+    server.before = (method) => {
+      if (method === 'put' && ++puts === 2) throw new LibraryError('unreachable');
+    };
+    await library.sync();
+    await device.idle();
+    expect(device.store.pending()).toMatchObject([{ base: { version: 1 }, next: null }]);
+    await library.discardLeft('hanako', seen);
+    expect(device.store.pending()).toEqual([]);
   });
 });

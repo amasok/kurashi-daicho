@@ -510,6 +510,30 @@ describe('保管庫の鍵の版が進んだとき', () => {
     expect(names(other)).toHaveLength(2);
   });
 
+  it('捨てるかを確かめている間に、新しい鍵で暗号化し直して送り始めても、見せた分は消す', async () => {
+    const library = await opened();
+    const { id } = only(library);
+    server.keyVersion = 2;
+    await edit(library, id, { model: 'RC-55K' });
+    await device.idle();
+    expect(device.store.pending()).toMatchObject([{ mine: { keyVersion: 1 }, started: null }]);
+    const seen = library.openedRevisions();
+    server.fail('put');
+    await reopen(library, renewed);
+    expect(device.store.pending()).toMatchObject([
+      { mine: { keyVersion: 2 }, started: { generation: 1 } },
+    ]);
+    expect(library.openedRevisions()).toEqual(seen);
+    // その後で直したものは、見せていない
+    server.offline = true;
+    await edit(library, id, { model: 'RC-60K' });
+    await device.idle();
+    await library.discardLeft('hanako', seen);
+    expect(device.store.pending()).toHaveLength(1);
+    await library.discardLeft('hanako', library.openedRevisions());
+    expect(device.store.pending()).toEqual([]);
+  });
+
   it('新しい鍵がまだなければ、脇に置かずに待ち、届いたら送る', async () => {
     const library = await opened();
     const { id } = only(library);

@@ -38,7 +38,7 @@ import {
   type MemoryFiles,
 } from './files.ts';
 import { fetchWaiting, type FetchTry, hasWaiting } from './fetching.ts';
-import { heldMark, written } from './held.ts';
+import { contentMark, heldMark, written } from './held.ts';
 import {
   carryOver,
   type Destination,
@@ -272,7 +272,7 @@ interface Opened {
   readonly problems: Map<string, LibraryErrorCode>;
   /** 前の鍵の記録の書き直し。`spentOn` は、その日の分を使い切った日 */
   readonly renewing: { readonly skipped: Set<string>; readonly spentOn: Map<string, number> };
-  /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の印 */
+  /** 覚えない端末で開いたときに、前から端末に残っていて引き継いだ送信待ち。製品の ID → 端末の行の中身の印 */
   readonly adopted: Map<
     string,
     { readonly vaultId: string; readonly revisions: readonly string[] }
@@ -704,11 +704,10 @@ export function createLibrary(ports: LibraryPorts) {
             left.map(async ({ shown, replaces }) => {
               const { id, pending } = shown;
               const found = products.get(id) ?? { ...BLANK, id, contents: EMPTY };
-              const waiting = found.pending?.revision;
               if (
-                waiting === undefined ||
-                replaces.includes(waiting) ||
-                waiting === pending?.revision
+                !found.pending ||
+                replaces.includes(contentMark(found.pending)) ||
+                found.pending.revision === pending?.revision
               ) {
                 // もう開いてある。いまの鍵だけでは開き直せないこともある
                 const { base, mine, next } = shown.contents;
@@ -745,7 +744,7 @@ export function createLibrary(ports: LibraryPorts) {
       ),
     }));
     for (const { id, pending } of left) {
-      adopted.set(id, { vaultId: shelf.vault.id, revisions: [pending.revision] });
+      adopted.set(id, { vaultId: shelf.vault.id, revisions: [contentMark(pending)] });
     }
   }
 
@@ -2129,11 +2128,13 @@ export function createLibrary(ports: LibraryPorts) {
       return null;
     },
 
-    /** いま画面に出している、まだ送っていない分。捨てるときに渡す */
+    /** いま画面に出している、まだ送っていない分の、中身の印。捨てるときに渡す */
     openedRevisions: (): readonly string[] =>
       opened
         ? [
-            ...waitingIn(opened).flatMap(({ shown }) => shown.pending?.revision ?? []),
+            ...waitingIn(opened).flatMap(({ shown }) =>
+              shown.pending ? [contentMark(shown.pending)] : [],
+            ),
             ...[...opened.adopted.values()].flatMap(({ revisions }) => revisions),
           ]
         : [],
@@ -2192,7 +2193,7 @@ export function createLibrary(ports: LibraryPorts) {
             ...{ id, vaultId },
             product: latestOf(shown)?.product ?? null,
             // 前から端末にあった分も、同じ中身を引き継いでいる
-            revisions: [pending.revision, mine?.adopted.get(id)?.revisions ?? []].flat(),
+            revisions: [contentMark(pending), mine?.adopted.get(id)?.revisions ?? []].flat(),
             includes: (file: ProductFile) => waiting.has(file.id),
           },
         ];
@@ -2223,7 +2224,7 @@ export function createLibrary(ports: LibraryPorts) {
           return {
             ...{ id, vaultId },
             product: opened?.product ?? null,
-            revisions: [pending.revision],
+            revisions: [contentMark(pending)],
             includes: (file: ProductFile) => waiting.has(file.id),
           };
         }),

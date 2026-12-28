@@ -1,5 +1,5 @@
 import type { Bytes } from '@torisetsu/crypto';
-import type { Copy, HeldProduct, Position, ProductState } from './ports.ts';
+import type { Copy, HeldProduct, Pending, Position, ProductState } from './ports.ts';
 
 /**
  * 移した先の版 1 より前の中身を元にした、という印。元の保管庫の版は、移した先の版とは比べられない。
@@ -17,6 +17,26 @@ export const copyMark = ({ copy, unread }: Pick<HeldProduct, 'copy' | 'unread'>)
 /** 控えと送信待ちの印。読んだ後に、ほかのタブが書き換えていないかを見分ける */
 export const heldMark = (held: HeldProduct): string =>
   `${held.id} ${copyMark(held)} ${held.pending?.revision ?? ''}`;
+
+/** 暗号文の終わりの認証タグの長さ (バイト) */
+const TAG_LENGTH = 16;
+
+/** 暗号化するたびに替わる、暗号文の印 */
+export const recordMark = (record: Bytes): string =>
+  Array.from(record.slice(-TAG_LENGTH), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/**
+ * 送信待ちの、いちばん新しい中身の印。送り始めても、送れずに戻っても替わらず、人が直すと替わる。
+ * 暗号文から決めるので、これを知らない 1 つ前の画面が直しても替わる
+ */
+export function contentMark({
+  mine,
+  next,
+  sameAs,
+}: Pick<Pending, 'mine' | 'next' | 'sameAs'>): string {
+  const mark = recordMark((next ?? mine).record);
+  return sameAs?.now === mark ? sameAs.first : mark;
+}
 
 /** サーバーから受け取り、開けるかを確かめた版 */
 export interface Received {

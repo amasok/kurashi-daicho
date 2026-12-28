@@ -371,7 +371,8 @@ test('端末の置き場所は、送信待ちの写真を、上限・片付け�
         ),
       ),
     ];
-    await store.discard('b', ['r-q']);
+    // 中身の印は、暗号文の終わり
+    await store.discard('b', ['00']);
     await snapshot('discarded');
     return seen;
   });

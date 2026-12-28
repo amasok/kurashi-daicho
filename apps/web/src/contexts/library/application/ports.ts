@@ -260,6 +260,11 @@ export interface Pending {
   readonly refused: RefusedCode | null;
   /** 記録より先に送るファイル。暗号文は、断片にして端末に置いてある */
   readonly files: readonly UnsentFile[];
+  /**
+   * 中身を変えずに暗号化し直した。`now` は、し直した暗号文の印で、いまの暗号文と違えば、その後で直してある。
+   * `first` は、し直す前の中身の印 (`contentMark`)
+   */
+  readonly sameAs?: { readonly now: string; readonly first: string };
 }
 
 export type RefusedCode =
@@ -375,7 +380,10 @@ export interface LibraryStore {
   profile(place: VaultPlace): Promise<SealedProfile | null>;
   /** すべてのアカウントの送信待ち */
   unsent(): Promise<readonly Unsent[]>;
-  /** 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に書き換わったものは残す */
+  /**
+   * 本人が捨てると決めた送信待ちを、そのファイルと一緒に消す。見せた後に中身が変わったものは残す
+   * @param revisions 見せた中身の印 (`contentMark`)
+   */
   discard(accountId: string, revisions: readonly string[]): Promise<void>;
   /**
    * もう入っていない保管庫のものを、すべて消す

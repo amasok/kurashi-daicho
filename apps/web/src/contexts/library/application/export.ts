@@ -25,6 +25,7 @@ import {
   type WarrantyType,
 } from '@torisetsu/domain/library';
 import { careNameOf, intervalTexts } from './care-input.ts';
+import { contentMark } from './held.ts';
 import type { Unsent } from './ports.ts';
 import { numberRows, vehicleRows } from './vehicle-input.ts';
 import { createZip } from './zip.ts';
@@ -32,7 +33,7 @@ import { createZip } from './zip.ts';
 /** 端末に残っている、1 人の送信待ち */
 export interface UnsentGroup {
   readonly accountId: string;
-  /** 捨てるときに渡す。見せた後に書き換わったものを、捨てないため */
+  /** 中身の印。捨てるときに渡す。見せた後に中身が変わったものを、捨てないため */
   readonly revisions: readonly string[];
 }
 
@@ -42,7 +43,7 @@ export function unsentGroups(unsent: readonly Unsent[]): UnsentGroup[] {
     accountId,
     revisions: unsent
       .filter((found) => found.accountId === accountId)
-      .map(({ pending }) => pending.revision),
+      .map(({ pending }) => contentMark(pending)),
   }));
 }
 
@@ -69,7 +70,7 @@ export interface ExportItem {
   readonly id: string;
   /** null は、開けなかったもの */
   readonly product: Product | NewerProduct | null;
-  /** 入れた後に端末から消してもよい、送信待ちの印 */
+  /** 入れた後に端末から消してもよい、送信待ちの中身の印 */
   readonly revisions?: readonly string[];
   /** 書類を選ぶ。なければ、消していないものをすべて入れる */
   readonly includes?: (file: ProductFile) => boolean;

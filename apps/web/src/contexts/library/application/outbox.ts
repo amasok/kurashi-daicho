@@ -17,7 +17,7 @@ import {
   type ProductDocument,
   withoutExpired,
 } from '@torisetsu/domain/library';
-import { BEFORE_MOVE } from './held.ts';
+import { BEFORE_MOVE, contentMark, recordMark } from './held.ts';
 import type { Copy, MovedTo, Pending, RefusedCode, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
 import { editable, hasUnread, latestOf, opened, type Shown } from './shelf.ts';
@@ -187,7 +187,8 @@ export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
   if (pending.mine.keyVersion >= vault.keyVersion) return shown;
   const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
   const mine = { ...sealed, writeId: crypto.randomUUID() };
-  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };
+  const sameAs = { now: recordMark(mine.record), first: contentMark(pending) };
+  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine, sameAs } };
 }
 
 /**
@@ -242,6 +243,8 @@ async function waiting(
       : null;
   const { contents } = shown;
   const sameBase = shown.pending?.base === base;
+  const before = shown.pending && latestOf(shown);
+  const isSame = before && sameContent(before.product as Product, product as Product);
   return {
     ...shown,
     pending: {
@@ -253,6 +256,10 @@ async function waiting(
       review,
       refused,
       files: unsentFiles([...(shown.pending?.files ?? []), ...files], [product]),
+      ...(shown.pending &&
+        isSame && {
+          sameAs: { now: recordMark(sealed.record), first: contentMark(shown.pending) },
+        }),
     },
     contents: {
       ...contents,
