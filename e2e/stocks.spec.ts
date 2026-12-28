@@ -197,7 +197,7 @@ test('買った記録の抜けは、足すか「このままにする」まで�
   await expect(missing).toHaveCount(0);
   await sent(page);
   await page.reload();
-  await expect(stocks(page).first()).toContainText('買った記録より 1 本多いまま');
+  await expect(stocks(page).first()).toContainText('4 本');
   await expect(missing).toHaveCount(0);
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -206,6 +206,24 @@ test('買った記録の抜けは、足すか「このままにする」まで�
   await expect(stocks(other)).toHaveCount(2);
   await expect(other.getByText('買った記録が抜けているかもしれません')).toHaveCount(0);
   await context.close();
+});
+
+test('抜けが出ている日のふつうの「買った」は、数えた量に足さず、抜けを埋める', async ({ page }) => {
+  await signUp(page, 'e2e-400@example.com');
+  await battery(page);
+  await count(page, '1', 20);
+  // 同じ日に続けて入れても、知らせにフォーカスが移る
+  await count(page, '3');
+  await count(page, '2');
+  const missing = page.getByText('買った記録が抜けているかもしれません');
+  await expect(missing).toBeVisible();
+  await openBought(page);
+  await expect(apart(page)).not.toBeChecked();
+  await pressReady(page, '記録する');
+  await expect(page.getByText('に買ったことを記録しました。')).toBeFocused();
+  await expect(missing).toHaveCount(0);
+  await expect(stocks(page).first()).toContainText('2 本');
+  await sent(page);
 });
 
 test('オフラインで入れた量が、つながると送られる', async ({ context, page }) => {

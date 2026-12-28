@@ -4,7 +4,6 @@ import {
   oneLine,
   type Purchase,
   purchasesOf,
-  type Stock,
   type StockGap,
   stockGap,
   stocksOf,
@@ -62,7 +61,7 @@ function OutlookCard({
   viewOnly,
   outlook,
   onDone,
-}: SectionProps & { outlook: Outlook; onDone: (text: string) => void }) {
+}: SectionProps & { outlook: Outlook; onDone: (text: string | null) => void }) {
   const [card, panel, setPanel] = usePanel<'bought' | 'stock' | 'gap'>();
   const { id, product } = entry;
   const name = calledName(product);
@@ -73,6 +72,11 @@ function OutlookCard({
     onClose: () => {
       setPanel(null);
     },
+  };
+  /** 前の知らせを消す。同じ文でも、次に出したときに読み上げ、フォーカスを移すため */
+  const open = (name: 'bought' | 'stock' | 'gap') => {
+    onDone(null);
+    setPanel(name);
   };
   const finish = (text: string) => {
     setPanel(null, { returns: false });
@@ -88,7 +92,7 @@ function OutlookCard({
             name={name}
             disabled={disabled}
             onOpen={() => {
-              setPanel('bought');
+              open('bought');
             }}
           />
           <button
@@ -98,7 +102,7 @@ function OutlookCard({
             aria-label={`${oneLine(name)}の家にある量を入れる`}
             aria-disabled={disabled}
             onClick={() => {
-              if (!disabled) setPanel('stock');
+              if (!disabled) open('stock');
             }}
           >
             家にある量
@@ -112,7 +116,7 @@ function OutlookCard({
           disabled={disabled}
           problemText={problemTextFor(product)}
           onAdd={() => {
-            setPanel('gap');
+            open('gap');
           }}
           onKeep={async () => {
             const problem = await library.entries.keepStockGap(id, gap, today);
@@ -124,7 +128,7 @@ function OutlookCard({
       {(panel === 'bought' || panel === 'gap') && (
         <BoughtPanel
           {...panelProps}
-          gap={panel === 'gap' ? gap : undefined}
+          fillsGap={panel === 'gap'}
           onDone={(on, after) => {
             finish(
               `${dateText(on)}に買ったことを記録しました。${after ? recountedText(after) : ''}`,
@@ -333,7 +337,6 @@ function Stocks({ entry, navigation, disabled }: SectionProps) {
             to={canEdit ? stockPath(entry.id, stock.id) : null}
             Link={navigation.Link}
             title={dateText(stock.on)}
-            details={keptText(stock)}
             amount={quantityText(stock)}
           />
         ))}
@@ -341,11 +344,6 @@ function Stocks({ entry, navigation, disabled }: SectionProps) {
     </section>
   );
 }
-
-const keptText = ({ extra, unit }: Stock): string[] =>
-  extra === undefined
-    ? []
-    : [`買った記録より ${quantityWith({ quantity: extra, unit }, '多いまま')}`];
 
 function detailsOf(purchase: Purchase): ReactNode[] {
   const { quantity, unit, shop, note } = purchase;

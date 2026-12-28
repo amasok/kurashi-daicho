@@ -7,6 +7,7 @@ import {
   MAX_UNIT_LENGTH,
   type Purchase,
   type StockGap,
+  stockGap,
   type StockInput,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useState } from 'react';
@@ -74,11 +75,13 @@ export function QuantityFields({
   value: QuantityInput;
   onChange: (value: QuantityInput) => void;
 }) {
+  const hintId = useId();
   return (
     <div className="stack-tight">
       <div className="field-pair">
         <TextField
           {...field('quantity')}
+          noteId={hint && hintId}
           label={label}
           inputMode="decimal"
           placeholder="例：1.5"
@@ -98,7 +101,11 @@ export function QuantityFields({
           }}
         />
       </div>
-      {hint && <p className="aside">{hint}</p>}
+      {hint && (
+        <p id={hintId} className="aside">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -141,8 +148,8 @@ interface BoughtProps {
   readonly entry: ProductEntry;
   readonly today: CalendarDate;
   readonly disabled: boolean;
-  /** 抜けているかもしれない分を足すときに渡す。日と量を入れておく */
-  readonly gap?: StockGap | undefined;
+  /** 抜けているかもしれない分を足す。その日と量を入れておく */
+  readonly fillsGap?: boolean;
   readonly onClose: () => void;
   /** @param after 数えた量にも足したなら、足した後の量 */
   readonly onDone: (on: CalendarDate, after?: StockInput) => void;
@@ -178,8 +185,24 @@ export const Moved = () => (
 
 /** 「買った」。前と同じ金額と標準の量が入れてあるので、同じならそのまま押せば済む */
 export function BoughtPanel(props: BoughtProps) {
-  const { gap } = props;
-  const { seen: shown, ...rest } = useSeen({ seen: seenPurchases(props.entry.product), gap });
+  const { entry, today, fillsGap = false, onClose } = props;
+  const { seen: shown, ...rest } = useSeen({
+    seen: seenPurchases(entry.product),
+    gap: stockGap(entry.product, today),
+  });
+  // ふつうの「買った」に替えると、そのまま押したときに、もう 1 回分になる
+  if (fillsGap && !shown.gap) {
+    return (
+      <div className="entry-panel">
+        <p role="alert" className="note">
+          ほかの画面か端末で変わり、抜けはなくなりました。
+        </p>
+        <button type="button" className="button" onClick={onClose}>
+          閉じる
+        </button>
+      </div>
+    );
+  }
   return <BoughtForm {...props} {...shown} {...rest} key={JSON.stringify(shown)} />;
 }
 
@@ -190,17 +213,20 @@ function BoughtForm({
   disabled,
   onClose,
   onDone,
+  fillsGap = false,
   gap,
   seen,
   isMoved,
   saveBy,
 }: BoughtProps & {
+  /** いま抜けているかもしれない分 */
+  gap: StockGap | undefined;
   seen: SeenPurchases;
   isMoved: boolean;
   saveBy: ReturnType<typeof useStart>['saveBy'];
 }) {
   const [purchaseId] = useState(() => crypto.randomUUID());
-  const [start] = useState(() => boughtFields(product, today, gap));
+  const [start] = useState(() => boughtFields(product, today, fillsGap ? gap : undefined));
   const [input, setInput] = useState(start);
   /** 数えた量に、この分が入っていない。人が選ぶまでは、日付で決める */
   const [isApart, setApart] = useState<boolean | null>(null);
@@ -209,10 +235,12 @@ function BoughtForm({
     setInput((before) => ({ ...before, ...part }));
   };
   const counted = recounted(product, given);
+  const isGapDay = counted !== undefined && counted.stock.id === gap?.stockId;
   // 抜けているかもしれない分は、数えた量に入っている
-  const offered = counted && counted.stock.id !== gap?.stockId ? counted : undefined;
-  // 今日なら、数えた後に買ったことが多い。前の日の分は、入れて数えたものとする
-  const isAdded = isApart ?? input.on === today;
+  const offered = fillsGap && isGapDay ? undefined : counted;
+  // 今日なら、数えた後に買ったことが多い。前の日の分と、数えた量が買った記録より多いときは、入れて数えた
+  // ものとする。足すと、抜けが埋まらない
+  const isAdded = isApart ?? (input.on === today && !isGapDay);
   const form = useEntryForm({
     mistakes: BOUGHT_MISTAKES,
     disabled,
@@ -238,7 +266,7 @@ function BoughtForm({
       disabled={disabled}
       answer="記録する"
       intro={
-        gap
+        fillsGap
           ? '抜けていた分を記録します。日と量が違えば、直してください。'
           : last === undefined
             ? 'はじめての記録です。'

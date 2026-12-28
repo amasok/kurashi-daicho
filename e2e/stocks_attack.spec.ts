@@ -53,7 +53,7 @@ async function gapped(page: Page) {
   await expect(missing(page)).toBeVisible();
 }
 
-test('続けて押しても 1 回分で送るのも 1 回。2 つのタブで抜けを足すと、もう片方は作り直す', async ({
+test('続けて押しても 1 回分で送るのも 1 回。2 つのタブで抜けを足すと、もう片方は閉じてもらう', async ({
   context,
   page,
 }) => {
@@ -93,11 +93,13 @@ test('続けて押しても 1 回分で送るのも 1 回。2 つのタブで抜
   await pressReady(page, '買った記録を足す');
   await pressReady(page, '記録する');
   await expect(missing(page)).toHaveCount(0);
-  await expect(other.getByText('ほかの画面か端末で変わっていました。')).toBeVisible();
+  await expect(other.getByText('ほかの画面か端末で変わり、抜けはなくなりました。')).toBeVisible();
   await expect(missing(other)).toHaveCount(0);
   await expect(records(other)).toHaveCount(2);
-  // 抜けを足す枠は、ふつうの「買った」に替わり、押すまで記録しない
-  await expect(other.getByLabel('払った額')).toBeVisible();
+  // ふつうの「買った」に替えない。そのまま押すと、もう 1 回分になるため
+  await expect(button(other, '記録する')).toHaveCount(0);
+  await button(other, '閉じる').click();
+  await expect(button(other, `${NAME}を買った`)).toBeVisible();
   await expect(records(page)).toHaveCount(2);
 });
 
@@ -235,6 +237,6 @@ test('オフラインの「このままにする」は、開き直してつな�
   await put;
   await sent(page);
   await page.reload();
-  await expect(stocks(page).first()).toContainText('買った記録より 2 本多いまま');
+  await expect(stocks(page).first()).toContainText('3 本');
   await expect(missing(page)).toHaveCount(0);
 });
