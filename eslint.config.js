@@ -113,8 +113,12 @@ const READ_ONLY = [
   },
   {
     selector:
-      'MemberExpression[property.name=/^(?:put|add|clear|delete|createObjectStore|deleteObjectStore|createIndex|deleteDatabase)$/]',
+      'MemberExpression[property.name=/^(?:put|add|clear|delete|createObjectStore|deleteObjectStore|createIndex|deleteDatabase|update)$/]',
     message: 'ここでは端末の DB に書かない',
+  },
+  {
+    selector: 'CallExpression[callee.property.name="open"][arguments.length>1]',
+    message: '端末の DB の版を決めない。上げると、画面が開けなくなる',
   },
 ];
 

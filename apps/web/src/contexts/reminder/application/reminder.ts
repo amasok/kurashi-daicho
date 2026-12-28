@@ -489,10 +489,13 @@ export function createReminder(ports: ReminderPorts) {
       mine.nameAgain = true;
       return;
     }
-    const changed = ports
-      .settled()
-      .filter((vault) => mine.named.get(vault.id)?.place !== placeOf(vault));
-    if (changed.length === 0) return;
+    const settled = ports.settled();
+    if (settled.length === 0) return;
+    // 抜けた保管庫の分が、ほかの保管庫の枠をふさがないように
+    const gone = [...mine.named.keys()].filter((id) => !settled.some((vault) => vault.id === id));
+    for (const id of gone) mine.named.delete(id);
+    const changed = settled.filter((vault) => mine.named.get(vault.id)?.place !== placeOf(vault));
+    if (changed.length + gone.length === 0) return;
     mine.naming = true;
     void (async () => {
       for (const vault of changed) {

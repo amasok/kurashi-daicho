@@ -189,6 +189,20 @@ describe('リマインダー', () => {
     await expect(compose()).resolves.toEqual({ title: 'ごみ出し', body: '' });
   });
 
+  it('押して送っていないものは、4 つ目からも数えない', async () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    for (const id of ids) await put(MINE, id, todo(`用事 ${id}`));
+    ring(MINE, ...ids);
+    const unsent = (...done: string[]) => {
+      const rounds = Object.fromEntries(done.map((id) => [`${MINE} ${id}`, ROUND]));
+      device = { ...device, view: view({ unsent: rounds }) };
+    };
+    unsent(...ids);
+    await expect(compose()).resolves.toBeNull();
+    unsent('a');
+    await expect(compose()).resolves.toEqual({ title: '用事 b', body: '用事 c\n用事 d' });
+  });
+
   it('切った保管庫のものは数えない。切ったかが分からなければ、文を出さない', async () => {
     await put(SHARED, 'a', todo('秘密'));
     ring(SHARED, 'a');
@@ -247,6 +261,12 @@ describe('決まった文にするとき', () => {
     }
   });
 
+  it('文を作る間に、保管庫を切ったら、使わない', async () => {
+    const found = vi.fn<NoticePorts['device']>().mockResolvedValueOnce(device);
+    found.mockResolvedValue({ ...device, view: view({ muted: [MINE] }) });
+    await expect(compose({ device: found })).resolves.toBeNull();
+  });
+
   it('知らせることが何もなければ、決まった文にする', async () => {
     ring(MINE);
     await expect(compose()).resolves.toBeNull();
@@ -283,6 +303,15 @@ describe('期限', () => {
     );
     dueToday(`${MINE} car`);
     expect((await compose())?.title).toMatch(/^あおぞら号の🌱{99}…の期限が近づいています$/u);
+  });
+
+  it('開けない保管庫の ID が先にあっても、開けるものの名前を出す', async () => {
+    await put(MINE, 'car', car());
+    dueToday('vault-gone 1', 'vault-gone 2', 'vault-gone 3', `${MINE} car`);
+    await expect(compose()).resolves.toEqual({
+      title: 'あおぞら号の車検の期限が近づいています',
+      body: '',
+    });
   });
 
   it('一部だけ開けたか、4 つ以上あれば、ほかにもあると伝える', async () => {

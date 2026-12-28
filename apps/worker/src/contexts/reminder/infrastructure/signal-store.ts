@@ -72,6 +72,8 @@ export function signalStore(
       const vault = sql`signal.vault_id`;
       const today = dateInJapan(now);
       const opened = access.openableVaults(accountId);
+      // 合図ごとに読み直さないように、行に結び付けない
+      const muted = sql`COALESCE((SELECT muted FROM push_subscriptions WHERE device_id = ${deviceId}), '')`;
       const [rows, [state]] = await db.batch([
         db
           .select({
@@ -82,7 +84,7 @@ export function signalStore(
             ),
           })
           .from(
-            sql`(${opened}) AS opened LEFT JOIN reminder_signals AS signal ON ${vault} = opened.vault_id AND ${isRinging(now)} AND ${addressedTo(accountId)}`,
+            sql`(${opened}) AS opened LEFT JOIN reminder_signals AS signal ON ${vault} = opened.vault_id AND ${isRinging(now)} AND ${addressedTo(accountId)} AND instr(${muted}, ${vault}) = 0`,
           )
           .where(access.sessionOpen(session, now)),
         db

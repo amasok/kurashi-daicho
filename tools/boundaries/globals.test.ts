@@ -147,6 +147,8 @@ describe('通知を受けた Service Worker の、文を作るところ', () => 
     'export const a = (store: IDBObjectStore) => store.delete(1);',
     'export const a = (db: IDBDatabase) => db.createObjectStore("a");',
     "indexedDB.deleteDatabase('a');",
+    "indexedDB.open('a', 2);",
+    'export const a = (cursor: IDBCursor) => cursor.update(1);',
   ])('端末の DB に書けない: %s', async (code) => {
     for (const path of [PUSH, ROWS]) {
       await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-syntax']);

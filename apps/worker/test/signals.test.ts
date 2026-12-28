@@ -374,6 +374,24 @@ describe('送る', () => {
     expect(await sentWith('DELETE FROM products')).toEqual([]);
   });
 
+  it('いまの合図に、その端末で切った保管庫のものを入れない', async () => {
+    const { server, owner, guest } = await setUpShared(2, ON);
+    await owner.create();
+    await admit(owner, guest);
+    await receive(guest.browser, 'guest');
+    const id = await addSignal(owner.browser, owner.vault);
+    pushService();
+    await tick(server, '2026-12-27 07:16');
+    const ringing = async () =>
+      (await ringingOf(guest.browser)).vaults.find((vault) => vault.id === owner.vault);
+    expect(await ringing()).toEqual({ id: owner.vault, signals: [{ id, version: 1 }] });
+    await env.DB.prepare('UPDATE push_subscriptions SET muted = ?')
+      .bind(JSON.stringify([owner.vault]))
+      .run();
+    // 開けることに変わりはない
+    expect(await ringing()).toEqual({ id: owner.vault, signals: [] });
+  });
+
   it('印を付けた後に外した人には、送り直さない', async () => {
     const { server, owner, guest } = await setUpShared(2, ON);
     await owner.create();

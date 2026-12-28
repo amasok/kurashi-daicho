@@ -7,7 +7,7 @@ import {
   recordVault,
   type RecordVault,
 } from '../../contexts/library/application/records.ts';
-import { signalKey } from '../../contexts/reminder/application/progress.ts';
+import { signalKey, vaultOfKey } from '../../contexts/reminder/application/progress.ts';
 import type { PushView } from '../../contexts/reminder/index.ts';
 import type { OpenedVault } from '../../contexts/vault/index.ts';
 
@@ -52,36 +52,39 @@ export async function composeNotice(ports: NoticePorts): Promise<Notice | null> 
   if (!device) return null;
   const answer = await ports.ask();
   if (!answer.enabled || answer.accountId !== device.accountId) return null;
-  const open = opener(ports, device, answer);
+  const usable = usableVaults(device, answer);
+  const open = opener(ports, device, usable);
   const reminders = await reminderLines(ports, device, answer, open);
   const deadlines = answer.deadlines
-    ? await deadlineLines(ports, device, open, reminders.length === 0)
+    ? await deadlineLines(ports, device, usable, open, reminders.length === 0)
     : [];
   const [title, ...body] = [...reminders, ...deadlines];
   if (title === undefined) return null;
   // 開く間に、ログアウトしたか、鍵を閉じたかもしれない
   const still = await ports.device();
   if (still?.deviceId !== device.deviceId || still.accountId !== device.accountId) return null;
+  // 保管庫か名前を切ったか、「やった」を押したかもしれない
+  if (JSON.stringify(still.view) !== JSON.stringify(device.view)) return null;
   return { title, body: body.join('\n') };
 }
 
 type Open = (vaultId: string, id: string, version?: number) => Promise<Product | null>;
 
-/** 切っていない保管庫の控えを開く。サーバーが「いま開ける」と答え、鍵のある保管庫だけ */
-function opener(
-  ports: NoticePorts,
-  { accountId, vaults, view }: OpenDevice,
-  answer: CurrentSignalsResponse,
-): Open {
-  const muted = view?.muted;
-  const keys = new Map<string, Promise<RecordVault>>();
-  const usable = new Map(
+type UsableVaults = ReadonlyMap<string, OpenedVault>;
+
+/** 控えを開いてよい保管庫。サーバーが「いま開ける」と答え、鍵があり、切っていないものだけ */
+const usableVaults = ({ vaults, view }: OpenDevice, answer: CurrentSignalsResponse): UsableVaults =>
+  new Map(
     vaults
       .filter(
-        ({ id }) => muted?.includes(id) === false && answer.vaults.some((one) => one.id === id),
+        ({ id }) =>
+          view?.muted?.includes(id) === false && answer.vaults.some((one) => one.id === id),
       )
       .map((vault) => [vault.id, vault]),
   );
+
+function opener(ports: NoticePorts, { accountId }: OpenDevice, usable: UsableVaults): Open {
+  const keys = new Map<string, Promise<RecordVault>>();
   return async (vaultId, id, version) => {
     const vault = usable.get(vaultId);
     if (!vault) return null;
@@ -112,7 +115,8 @@ async function reminderLines(
     // 「やった」を押したかもしれないものは、後で開く
     .sort((a, b) => Number(isUnsent(a.key)) - Number(isUnsent(b.key)));
   const texts: string[] = [];
-  let others = Math.max(0, ringing.length - MAX_OPENED);
+  // 開かないもののうち、「やった」を押したものは、まだ済んでいないとは言えないので数えない
+  let others = ringing.slice(MAX_OPENED).filter(({ key }) => !isUnsent(key)).length;
   for (const { vaultId, id, version, key } of ringing.slice(0, MAX_OPENED)) {
     const product = await open(vaultId, id, version).catch(() => null);
     const found = product && view ? readReminder(product, accountId, now()) : null;
@@ -139,10 +143,14 @@ function readReminder(product: Product, accountId: string, now: number) {
 async function deadlineLines(
   { now }: NoticePorts,
   { view }: OpenDevice,
+  usable: UsableVaults,
   open: Open,
   isAlone: boolean,
 ): Promise<string[]> {
-  const keys = view?.deadlines?.[dateInJapan(now())] ?? [];
+  // 抜けた保管庫の ID が、並びに残っていることがある
+  const keys = (view?.deadlines?.[dateInJapan(now())] ?? []).filter((key) =>
+    usable.has(vaultOfKey(key)),
+  );
   const names: string[] = [];
   let hasMore = keys.length > MAX_OPENED;
   for (const key of keys.slice(0, MAX_OPENED)) {

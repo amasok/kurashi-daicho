@@ -54,6 +54,19 @@ describe('期限の名前', () => {
     expect(index()).toHaveLength(4);
   });
 
+  it('抜けた保管庫の ID が、ほかの保管庫の枠をふさがない', async () => {
+    const device = new Device();
+    const many = [1, 2, 3, 4].map(() => product(DUE));
+    device.vaults = [device.vault(SHARED, 1, ...many), device.vault(MINE, 1, product(DUE))];
+    const reminder = await device.subscribed();
+    await reminder.showNames(true);
+    await device.idle();
+    device.vaults = device.vaults.slice(1);
+    reminder.deliver();
+    await device.idle();
+    expect(device.view?.deadlines?.[DAY_OF]?.[0]).toBe(`${MINE} ${MINE}-0`);
+  });
+
   it('記録か日付が変わったときだけ、計算し直して書く', async () => {
     const device = new Device();
     device.vaults = [device.vault(MINE, 1, product(DUE))];
