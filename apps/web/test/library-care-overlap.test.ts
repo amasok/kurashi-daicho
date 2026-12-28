@@ -27,6 +27,16 @@ it('やることと記録を、名前と間隔が分かる文にする', () => {
   expect(mineOf(careLog, {}, {}, true)).toContain(HIDDEN_AMOUNT);
 });
 
+it('給油を、量と走行距離が分かる文にする', () => {
+  const fill = { id: '000000000021', on, price: 6500, quantity: 38.52, odometer: 45_210 };
+  const partial = { id: fill.id, on, partial: true, shop: 'ほしぞら商店' };
+  const fuel: Conflict = { key: 'fuel:1', item: 'fuel', mine: fill, theirs: partial };
+  expect(mineOf(fuel)).toContain('に給油\n6,500円\n38.52 L\n45,210 km');
+  expect(sideText(fuel, 'theirs')).toContain('に給油\n満タンではない\nほしぞら商店');
+  expect(showsAmount(fuel)).toBe(true);
+  expect(mineOf(fuel, {}, {}, true)).toContain(HIDDEN_AMOUNT);
+});
+
 it('車両情報と番号を、項目の名前を付けて出す', () => {
   const vehicle = { firstRegistered: '2026-03', fuel: 'regular', tank: 42, oilQuantity: 3.5 };
   expect(mineOf({ key: 'vehicle', item: 'vehicle', mine: vehicle, theirs: undefined })).toBe(
@@ -39,11 +49,18 @@ it('車両情報と番号を、項目の名前を付けて出す', () => {
 });
 
 it('エージェントが入れて、まだ確かめていないメンテを、名前で出す', () => {
-  const unchecked = ['care:000000000001', 'careLog:000000000011', 'careLog:000000000012'];
+  const unchecked = [
+    'care:000000000001',
+    'careLog:000000000011',
+    'careLog:000000000012',
+    'fuel:000000000021',
+  ];
   const product: Product = {
     ...{ format: 1, kind: 'car', name: '架空の車', warranties: [], documents: [], editedAt: 1 },
     ...{ care: [task], careLog: [record] },
     agent: { name: 'お手伝い', at: 1, action: 'edited', unchecked },
   };
-  expect(uncheckedText(product)).toBe('メンテ 1 つ、メンテの記録 1 つ、消したメンテの記録 1 つ');
+  expect(uncheckedText(product)).toBe(
+    'メンテ 1 つ、メンテの記録 1 つ、消したメンテの記録 1 つ、消した給油 1 つ',
+  );
 });

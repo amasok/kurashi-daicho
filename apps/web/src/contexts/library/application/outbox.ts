@@ -4,12 +4,14 @@ import {
   type Conflict,
   expiredDocuments,
   filesInUse,
+  fittedFuel,
   MAX_FILES,
   MAX_LIVE_RECORD_BYTES,
   type MergeResult,
   mergeProducts,
   type NewerProduct,
   type Product,
+  PRODUCT_FORMAT,
   sameContent,
   type Side,
   type ProductDocument,
@@ -228,9 +230,10 @@ async function waiting(
   shown: Shown,
   base: Pending['base'],
   version: number,
-  product: Product | NewerProduct,
+  edited: Product | NewerProduct,
   { review, files = [] }: { review: boolean; files?: readonly UnsentFile[] },
 ): Promise<Shown> {
+  const product = fitted(edited);
   const sealed = await sealRecord(vault, shown.id, version, product);
   const refused = isTooLarge(product, sealed.record.length)
     ? 'too-large'
@@ -260,6 +263,10 @@ async function waiting(
   };
 }
 
+/** 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)。知らない形の記録は変えない */
+const fitted = (product: Product | NewerProduct): Product | NewerProduct =>
+  product.format === PRODUCT_FORMAT ? fittedFuel(product as Product) : product;
+
 // 消す印の分は空けてあるので、消すときは確かめない
 const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>
   deletedAt === undefined && bytes > MAX_LIVE_RECORD_BYTES;
@@ -287,7 +294,8 @@ export async function enqueue(
       : rewrite(vault, shown, product, { files });
   }
   if (pending.started) {
-    const next = await sealRecord(vault, shown.id, pending.mine.version + 1, product);
+    const later = fitted(product);
+    const next = await sealRecord(vault, shown.id, pending.mine.version + 1, later);
     return {
       ...shown,
       pending: {
@@ -299,7 +307,7 @@ export async function enqueue(
           [shown.contents.mine?.product ?? null, product],
         ),
       },
-      contents: { ...shown.contents, next: opened(product) },
+      contents: { ...shown.contents, next: opened(later) },
     };
   }
   const { base, mine, review } = pending;

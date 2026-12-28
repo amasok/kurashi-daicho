@@ -131,6 +131,23 @@ export {
   withVehicle,
   withVehicleNumbers,
 } from './vehicle.ts';
+export {
+  addFill,
+  type FillInput,
+  type FillProblem,
+  fillsOf,
+  type FuelEconomy,
+  fuelEconomy,
+  type FuelInterval,
+  fuelIntervals,
+  fuelPriceRise,
+  fuelSpending,
+  fuelYearsOf,
+  literPrice,
+  removeFill,
+  replaceFill,
+} from './fuel.ts';
+export { fittedFuel } from './record-input.ts';
 export type { Spending } from './estimate.ts';
 export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
@@ -190,6 +207,9 @@ export {
   type DocumentType,
   filesInUse,
   type FileType,
+  type Fill,
+  type FoldedFill,
+  type FuelYear,
   type HistoryEntry,
   MAX_CARE_DISTANCE,
   MAX_CARE_EVERY,
@@ -199,6 +219,7 @@ export {
   MAX_DEADLINES,
   MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_FILLS,
   MAX_PRODUCTS,
   MAX_HISTORY,
   MAX_LINKS,

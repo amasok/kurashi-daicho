@@ -25,7 +25,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
- * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録とやった記録は、消したことにしない。印が増え続けるため
+ * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録とやった記録と、合計にまとめた給油は、消したことにしない。印が増え続けるため
  */
 export function editedByAgent(
   before: Product,
@@ -35,6 +35,7 @@ export function editedByAgent(
   by?: string,
 ): Product {
   const dropped = [
+    ...(after.fuelFolded ?? []).map(({ id }) => itemKey('fuel', id)),
     ...droppedPurchases(before, after).map(({ id }) => itemKey('purchase', id)),
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),
   ];

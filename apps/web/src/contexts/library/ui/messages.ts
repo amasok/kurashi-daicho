@@ -9,6 +9,7 @@ import {
   type Deadline,
   type DeadlineAction,
   type Disposal,
+  type Fill,
   DISPOSAL_NAMES,
   type DocumentType,
   type HistoryEntry,
@@ -262,6 +263,7 @@ export const CONFLICT_NAMES = {
   purchase: '買った記録',
   care: 'メンテ',
   careLog: 'メンテの記録',
+  fuel: '給油',
   picture: PICTURE_NAME,
 };
 
@@ -707,6 +709,20 @@ const careRecordText = (
     note,
   );
 
+const fillText = (
+  { on, price, quantity, odometer, partial, shop, note }: Fill,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${dateText(on)}に給油`,
+    price !== undefined && amountText(price),
+    quantity !== undefined && `${quantity.toLocaleString('ja-JP')} L`,
+    partial && '満タンではない',
+    odometer !== undefined && distanceText(odometer),
+    shop !== undefined && oneLine(shop),
+    note,
+  );
+
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
@@ -719,6 +735,7 @@ export function showsAmount(conflict: Conflict): boolean {
       return true;
     case 'purchase':
     case 'careLog':
+    case 'fuel':
       return [conflict.mine, conflict.theirs].some((value) => value?.price !== undefined);
     case 'history':
     case 'disposal':
@@ -795,6 +812,10 @@ export function sideText(
       const record = conflict[side];
       return record ? careRecordText(record, sides, conflict[opposite], amountText) : 'なし';
     }
+    case 'fuel': {
+      const fill = conflict[side];
+      return fill ? fillText(fill, amountText) : 'なし';
+    }
     case 'vehicle': {
       const vehicle = conflict[side];
       return rowsText(vehicleRows(vehicle)) || 'なし';
@@ -841,7 +862,17 @@ export function uncheckedText(product: Product | NewerProduct): string {
     return keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [];
   });
   const counts = (
-    ['warranty', 'link', 'deadline', 'payment', 'history', 'purchase', 'care', 'careLog'] as const
+    [
+      'warranty',
+      'link',
+      'deadline',
+      'payment',
+      'history',
+      'purchase',
+      'care',
+      'careLog',
+      'fuel',
+    ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));
     const gone = marked.filter(isGone).length;

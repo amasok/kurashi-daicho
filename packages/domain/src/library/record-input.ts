@@ -1,5 +1,6 @@
 import { oneLine } from './links.ts';
-import { MAX_LIVE_RECORD_BYTES, type Product } from './product.ts';
+import { foldFills } from './fuel-fold.ts';
+import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, type Product } from './product.ts';
 
 // 記録に 1 つずつ足すものの、入れる前の確かめ
 
@@ -11,10 +12,36 @@ export const fits = (text: string, length: number, before: string | undefined): 
   text.isWellFormed() &&
   (text.length <= length || text === before?.trim() || text === oneLine(before ?? '').trim());
 
-/** 端末に置く前に断る。前より小さくなるなら、超えていても断らない。減らせなくなるため */
+/**
+ * 端末に置く前に断る。断る前に、古い給油をまとめる。前より小さくなるなら、超えていても断らない。
+ * 減らせなくなるため
+ */
 export function sized(before: Product, after: Product): Product | 'too-large' {
-  const bytes = sealedBytes(after);
-  return bytes > MAX_LIVE_RECORD_BYTES && bytes > sealedBytes(before) ? 'too-large' : after;
+  const fitted = fittedFuel(after);
+  const bytes = sealedBytes(fitted);
+  return bytes > MAX_LIVE_RECORD_BYTES && bytes > sealedBytes(before) ? 'too-large' : fitted;
+}
+
+/**
+ * 大きさの上限を超えていれば、収まるまで、古い給油を年ごとの合計にまとめる。直近の 10 回は残す。
+ * 10 回にしても収まらなければ、まとめても足しにならないので、そのまま返す
+ * @param reserved 空けておく大きさ (バイト)
+ */
+export function fittedFuel(product: Product, reserved = 0): Product {
+  const isWithin = (each: Product) => sealedBytes(each) + reserved <= MAX_LIVE_RECORD_BYTES;
+  const count = product.fuel?.length ?? 0;
+  if (count <= MIN_FILLS || product.deletedAt !== undefined || isWithin(product)) return product;
+  let fitted = foldFills(product, MIN_FILLS);
+  if (!isWithin(fitted)) return product;
+  // 大きさを測るのは重いので、残せる数を、半分ずつにして探す
+  let [kept, over] = [MIN_FILLS, count];
+  while (over - kept > 1) {
+    const middle = Math.floor((kept + over) / 2);
+    const folded = foldFills(product, middle);
+    if (isWithin(folded)) [kept, fitted] = [middle, folded];
+    else over = middle;
+  }
+  return fitted;
 }
 
 export const sealedBytes = (product: Product): number =>

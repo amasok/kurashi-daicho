@@ -1,15 +1,19 @@
 // 車の記録が、数の上限まで埋まっても 31 KiB に収まること (docs/care.md の「大きさ」)。値は架空のもの
 import { describe, expect, it } from 'vitest';
 import { addCareRecord } from './care.ts';
+import { foldFills } from './fuel-fold.ts';
 import {
   MAX_CARE_RECORDS,
   MAX_CARE_TASKS,
+  MAX_FILLS,
+  MAX_FOLDED_FILLS,
   MAX_HISTORY,
   MAX_LIVE_RECORD_BYTES,
+  MIN_FILLS,
   parseProduct,
   type Product,
 } from './product.ts';
-import { sealedBytes } from './record-input.ts';
+import { fittedFuel, sealedBytes } from './record-input.ts';
 import { careIdOf, date, file, id, without } from './test-support.ts';
 
 const listOf = <T>(length: number, make: (index: number) => T): T[] =>
@@ -17,8 +21,7 @@ const listOf = <T>(length: number, make: (index: number) => T): T[] =>
 const on = date('2026-12-28');
 const price = 48_000;
 
-/** 給油の記録 (F-1) は、まだ知らない項目。設計書の形で入れる */
-const FILLS = 30;
+/** 給油の合計の年の数。同じ車に 20 年乗る */
 const YEARS = 20;
 const parts = {
   basic: {
@@ -67,7 +70,7 @@ const parts = {
     })),
   },
   fuel: {
-    fuel: listOf(FILLS, (index) => ({
+    fuel: listOf(MAX_FILLS, (index) => ({
       ...{ id: careIdOf(index), on, price: 6500, quantity: 38.52, odometer: 45_210 },
       ...{ shop: '長'.repeat(6), partial: true },
     })),
@@ -75,7 +78,7 @@ const parts = {
       ...{ year: 2026 + index, count: 50, price: 312_345, quantity: 1802.35 },
       ...{ from: 112_345, to: 124_690 },
     })),
-    fuelFolded: listOf(FILLS, careIdOf),
+    fuelFolded: listOf(MAX_FOLDED_FILLS, (index) => ({ id: careIdOf(100 + index) })),
   },
 };
 const marks = {
@@ -85,25 +88,32 @@ const marks = {
       'vehicle',
       ...listOf(MAX_CARE_TASKS, (index) => `care:${careIdOf(index)}`),
       ...listOf(MAX_CARE_RECORDS, (index) => `careLog:${careIdOf(index)}`),
-      ...listOf(FILLS, (index) => `fuel:${careIdOf(index)}`),
+      ...listOf(MAX_FILLS, (index) => `fuel:${careIdOf(index)}`),
     ],
   },
 };
 const full = { ...Object.assign({}, ...Object.values(parts)), ...marks } as Product;
 
-/** 給油を、直近の 10 回までまとめたもの (docs/care.md の「古い分をまとめる」) */
-const folded = (product: Product): Product => {
-  const fuel = parts.fuel.fuel.slice(0, 10);
-  const unchecked = marks.agent.unchecked.filter(
-    (key) => !key.startsWith('fuel:') || fuel.some(({ id: kept }) => key === `fuel:${kept}`),
-  );
-  return { ...product, fuel, agent: { ...marks.agent, unchecked } } as unknown as Product;
-};
-
 describe('車の記録の大きさ', () => {
-  it('数の上限まで埋まり、確かめていない印が付いても、給油を 10 回にまとめれば収まる', () => {
+  it('数の上限まで埋まり、確かめていない印が付いていれば、給油をまとめて収める', () => {
     expect(parseProduct(JSON.stringify(full)).status).toBe('editable');
-    expect(sealedBytes(folded(full))).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    expect(sealedBytes(full)).toBeGreaterThan(MAX_LIVE_RECORD_BYTES);
+    const fitted = fittedFuel(full);
+    expect(sealedBytes(fitted)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    // 要る分だけをまとめる
+    expect(fitted.fuel?.length).toBeGreaterThan(20);
+    expect(sealedBytes(foldFills(full, (fitted.fuel?.length ?? 0) + 1))).toBeGreaterThan(
+      MAX_LIVE_RECORD_BYTES,
+    );
+    expect(sealedBytes(foldFills(full, MIN_FILLS))).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    expect(parseProduct(JSON.stringify(fitted)).status).toBe('editable');
+  });
+
+  it('給油をすべて直していても、まとめれば収まる', () => {
+    const fuel = (full.fuel ?? []).map((fill) => ({ ...fill, edited: true }));
+    const fitted = fittedFuel({ ...full, fuel });
+    expect(sealedBytes(fitted)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    expect(fitted.fuel?.length).toBeGreaterThanOrEqual(MIN_FILLS);
   });
 
   it('人が確かめて印が外れていれば、まとめなくても収まる', () => {
@@ -116,13 +126,33 @@ describe('車の記録の大きさ', () => {
       ...{ id: id(index), on, deadlineId: id(1), previousDueOn: on, paymentId: id(1) },
       ...{ amount: price, every: 12 },
     }));
-    const marked = folded({ ...full, history, documents: full.documents.slice(0, 4) });
-    const long = without(marked, 'agent');
+    const marked = { ...full, history, documents: full.documents.slice(0, 4) };
+    const long = fittedFuel(without(marked, 'agent'));
     expect(sealedBytes(long)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
   });
 
-  it('超えるときは、いまの記録を変えずに断る', () => {
-    const large = { ...full, note: '長'.repeat(2000), careLog: [] };
+  it('メンテを足して超えるなら、断る前に、古い給油をまとめる', () => {
+    const before = fittedFuel({ ...full, careLog: full.careLog?.slice(1) ?? [] });
+    const added = addCareRecord(
+      before,
+      {
+        ...{ id: careIdOf(900), taskId: careIdOf(1), on: date('2026-12-29') },
+        ...{ shop: '長'.repeat(40), note: '長'.repeat(100) },
+      },
+      5,
+    );
+    if (typeof added === 'string') throw new Error(added);
+    expect(sealedBytes(added)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    const folded = (before.fuel?.length ?? 0) - (added.fuel?.length ?? 0);
+    expect(folded).toBeGreaterThan(0);
+    const countOf = ({ fuelYears = [] }: Product) =>
+      fuelYears.reduce((sum, { count }) => sum + count, 0);
+    expect(countOf(added)).toBe(countOf(before) + folded);
+    expect(added.careLog?.at(-1)?.id).toBe(careIdOf(900));
+  });
+
+  it('給油をまとめても超えるときは、いまの記録を変えずに断る', () => {
+    const large = { ...foldFills(full, MIN_FILLS), note: '長'.repeat(2000), careLog: [] };
     const input = {
       ...{ id: careIdOf(900), taskId: careIdOf(1), on },
       ...{ shop: '長'.repeat(40), note: '長'.repeat(100) },

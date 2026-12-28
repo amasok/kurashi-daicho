@@ -20,7 +20,9 @@ type OptionalField =
   /** 定期メンテの、やることと、やった記録 */
   | 'care'
   /** 車両情報・番号・走行距離 */
-  | 'vehicle';
+  | 'vehicle'
+  /** 給油 */
+  | 'fuel';
 
 export interface KindRule {
   readonly name: string;
@@ -59,6 +61,7 @@ export const KINDS = {
       'disposal',
       'care',
       'vehicle',
+      'fuel',
     ],
     documents: 'below-deadlines',
   },

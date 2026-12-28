@@ -63,6 +63,12 @@ export const MAX_ODOMETER = 9_999_999;
 /** 車両情報の、文と、量 (L) の上限 */
 export const MAX_VEHICLE_TEXT_LENGTH = 40;
 export const MAX_LITERS = 999;
+/** 1 つの記録に入れられる、給油の数。超えたら、古いものを年ごとの合計にまとめる (`fuel-fold.ts`) */
+export const MAX_FILLS = 30;
+/** 大きさの上限を超えるときに、まとめずに残す給油の数 */
+export const MIN_FILLS = 10;
+/** まとめた給油のうち、ID を残しておく数 */
+export const MAX_FOLDED_FILLS = 30;
 /** 違約金と、更新のメモの長さの上限 */
 export const MAX_SHORT_NOTE_LENGTH = 200;
 /** 期限の長さと、支払いの周期の上限 (月) */
@@ -233,6 +239,46 @@ export interface VehicleNumbers {
   readonly chassis?: string;
 }
 
+/** 給油。範囲を外れた値の扱いは `fuel.ts` */
+export interface Fill {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  readonly on: CalendarDate;
+  /** 払った額。税込みの円 */
+  readonly price?: number;
+  /** 入れた量 (L) */
+  readonly quantity?: number;
+  /** そのときの走行距離 (km) */
+  readonly odometer?: number;
+  /** 満タンでなければ true。満タンなら入れない */
+  readonly partial?: boolean;
+  readonly shop?: string;
+  readonly note?: string;
+  /** 日付・金額・量を直したことがあれば true。まとめるときに、値も残す */
+  readonly edited?: boolean;
+}
+
+/** まとめた給油の、年ごとの合計 */
+export interface FuelYear {
+  readonly year: number;
+  readonly count: number;
+  /** 円 */
+  readonly price: number;
+  /** L */
+  readonly quantity: number;
+  /** いちばん小さい走行距離と、いちばん大きい走行距離 (km) */
+  readonly from?: number;
+  readonly to?: number;
+}
+
+/** まとめた給油。直したことのあるものだけ、合計に入れた値も持つ (`year` がなければ、値はない) */
+export interface FoldedFill {
+  readonly id: string;
+  readonly year?: number;
+  readonly price?: number;
+  readonly quantity?: number;
+}
+
 /** 解約のしかた */
 export interface Cancellation {
   readonly web?: boolean;
@@ -348,6 +394,9 @@ export interface Product {
   readonly careLog?: readonly CareRecord[];
   readonly vehicle?: Vehicle;
   readonly vehicleNumbers?: VehicleNumbers;
+  readonly fuel?: readonly Fill[];
+  readonly fuelYears?: readonly FuelYear[];
+  readonly fuelFolded?: readonly FoldedFill[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly picture?: Picture;
@@ -402,13 +451,17 @@ const fieldsOf =
   (checks: Record<string, Check>): Check =>
   (value) =>
     isFields(value) && conforms(value, checks);
-/** ID で 1 つに決まる、checks に合うものの並び */
+/** ID (か `key` の項目) で 1 つに決まる、checks に合うものの並び */
 const listOf =
-  (checks: Record<string, Check>, also: (fields: Fields) => boolean = () => true): Check =>
+  (
+    checks: Record<string, Check>,
+    also: (fields: Fields) => boolean = () => true,
+    key = 'id',
+  ): Check =>
   (value) =>
     Array.isArray(value) &&
     value.every((item) => isFields(item) && conforms(item, checks) && also(item)) &&
-    new Set(value.map((item: Fields) => item.id)).size === value.length;
+    new Set(value.map((item: Fields) => item[key])).size === value.length;
 
 const isId = matches(ID);
 const isTime = integer(0, MAX_TIME);
@@ -426,6 +479,7 @@ const isText = textWithin(MAX_TEXT_LENGTH);
 /** 長さと範囲は、足すときに確かめる。後で上限を変えても、前の画面が読めるように、ここでは断らない */
 const isAnyText = textWithin(Infinity);
 const isNumber: Check = (value) => Number.isFinite(value);
+const isBoolean: Check = (value) => typeof value === 'boolean';
 const isNotice: Check = (value) => Array.isArray(value) && value.every(isNumber);
 
 const FILE = {
@@ -541,6 +595,34 @@ const VEHICLE_NUMBERS = {
   chassis: optional(isAnyText),
 } satisfies Record<keyof VehicleNumbers, Check>;
 
+const FUEL = {
+  id: matches(CARE_ID),
+  on: isDate,
+  price: optional(isNumber),
+  quantity: optional(isNumber),
+  odometer: optional(isNumber),
+  partial: optional(isBoolean),
+  shop: optional(isAnyText),
+  note: optional(isAnyText),
+  edited: optional(isBoolean),
+} satisfies Record<keyof Fill, Check>;
+
+const FUEL_YEAR = {
+  year: isNumber,
+  count: isNumber,
+  price: isNumber,
+  quantity: isNumber,
+  from: optional(isNumber),
+  to: optional(isNumber),
+} satisfies Record<keyof FuelYear, Check>;
+
+const FUEL_FOLDED = {
+  id: matches(CARE_ID),
+  year: optional(isNumber),
+  price: optional(isNumber),
+  quantity: optional(isNumber),
+} satisfies Record<keyof FoldedFill, Check>;
+
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
   url: optional(isLinkUrl),
@@ -613,6 +695,9 @@ const PRODUCT = {
   careLog: optional(listOf(CARE_LOG)),
   vehicle: optional(fieldsOf(VEHICLE)),
   vehicleNumbers: optional(fieldsOf(VEHICLE_NUMBERS)),
+  fuel: optional(listOf(FUEL)),
+  fuelYears: optional(listOf(FUEL_YEAR, undefined, 'year')),
+  fuelFolded: optional(listOf(FUEL_FOLDED)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   picture: optional(fieldsOf(PICTURE)),
@@ -639,6 +724,8 @@ export const KNOWN_FIELDS = {
   careLog: Object.keys(CARE_LOG),
   vehicle: Object.keys(VEHICLE),
   vehicleNumbers: Object.keys(VEHICLE_NUMBERS),
+  fuel: Object.keys(FUEL),
+  fuelYear: Object.keys(FUEL_YEAR),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
 } as const;

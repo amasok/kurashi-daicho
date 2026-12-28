@@ -51,6 +51,7 @@ const WRITTEN: readonly Conflict['item'][] = [
   'purchase',
   'care',
   'careLog',
+  'fuel',
   'vehicle',
   'vehicleNumbers',
 ];

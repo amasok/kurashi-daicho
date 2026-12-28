@@ -31,6 +31,7 @@ export const LISTS = {
   purchase: 'purchases',
   care: 'care',
   careLog: 'careLog',
+  fuel: 'fuel',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];

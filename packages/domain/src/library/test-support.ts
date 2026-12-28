@@ -53,7 +53,7 @@ export const product: Product = {
   editedAt: 1000,
 };
 
-/** 段 6-1・消耗品・定期メンテと車両情報で足した項目が、すべて入った記録。種類に合わない項目も、消さずに残す */
+/** 段 6-1・消耗品・定期メンテと車両情報・給油で足した項目が、すべて入った記録。種類に合わない項目も、消さずに残す */
 export const everything: Product = {
   ...product,
   kind: 'car',
@@ -101,6 +101,15 @@ export const everything: Product = {
   ],
   vehicle: { firstRegistered: '2026-03', color: '白', odometer: 10, fuel: 'regular', tank: 42 },
   vehicleNumbers: { plate: '架空 300 あ 00-00', chassis: 'ABC00-0000000' },
+  fuel: [
+    {
+      ...{ id: careIdOf(21), on: date('2026-10-10'), price: 6500, quantity: 38.52 },
+      ...{ odometer: 12_300, shop: 'ほしぞら商店', note: '洗車も', edited: true },
+    },
+    { id: careIdOf(22), on: date('2026-11-10'), quantity: 20, partial: true },
+  ],
+  fuelYears: [{ year: 2026, count: 2, price: 12_000, quantity: 70.5, from: 100, to: 900 }],
+  fuelFolded: [{ id: careIdOf(23) }, { id: careIdOf(24), year: 2026, price: 6000, quantity: 35.5 }],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
