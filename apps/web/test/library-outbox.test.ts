@@ -1076,6 +1076,67 @@ describe('端末に残った送信待ち', () => {
     expect(names(await device.open(hanako))).toEqual(['後で直した製品']);
   });
 
+  it.each<[string, () => void]>([
+    [
+      '送れずに「次」だけになっても',
+      () => {
+        server.fail('put', 'vault-key-changed');
+      },
+    ],
+    [
+      '世代が変わって、選んでもらう形になっても',
+      () => {
+        server.rollBack(new Map());
+      },
+    ],
+  ])('捨てるかを確かめている間に、%s、見せた分は消す', async (_name, happen) => {
+    const { library } = await waitingOne();
+    await startSending(library);
+    server.offline = true;
+    await edit(library, { name: '次の製品' });
+    await device.idle();
+    const seen = library.openedRevisions();
+    server.offline = false;
+    happen();
+    await library.sync();
+    await device.idle();
+    expect(device.store.pending()).toMatchObject([{ started: null, next: null }]);
+    expect(library.openedRevisions()).toEqual(seen);
+    await library.discardLeft('hanako', seen);
+    expect(device.store.pending()).toEqual([]);
+  });
+
+  it('送り始めた後に、何も変えずに保存し直しても、見せた分は消す', async () => {
+    const { library, seen } = await waitingOne();
+    await startSending(library);
+    server.offline = true;
+    await edit(library, {});
+    await device.idle();
+    await library.discardLeft('hanako', seen);
+    expect(device.store.pending()).toEqual([]);
+  });
+
+  it('自動でまとめて中身が変わったものは、見せた中身と違うので残す', async () => {
+    const { first, second } = await overlap(
+      (library) => edit(library, { model: 'HZ-200' }),
+      () => Promise.resolve(),
+    );
+    server.fail('put', 'vault-key-changed');
+    await edit(first, { model: 'HZ-300' });
+    await device.idle();
+    const seen = first.openedRevisions();
+    await second.sync();
+    await edit(second, { maker: 'ほしぞら電機' });
+    await flush(second);
+    // 受け取ってまとめるが、送ったものは届かない
+    server.fail('put');
+    await first.sync();
+    await device.idle();
+    expect(only(first).product).toMatchObject({ model: 'HZ-300', maker: 'ほしぞら電機' });
+    await first.discardLeft('hanako', seen);
+    expect(device.store.pending()).toHaveLength(1);
+  });
+
   it('送り始めた分と、その次の両方を見せていれば、先の分が書けた後でも、次を消す', async () => {
     const { library } = await waitingOne();
     await startSending(library);
