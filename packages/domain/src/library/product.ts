@@ -398,17 +398,21 @@ const integer =
   (min: number, max: number): Check =>
   (value) =>
     Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
-const fieldsOf =
-  (checks: Record<string, Check>): Check =>
-  (value) =>
-    isFields(value) && conforms(value, checks);
+const fieldsOf = (checks: Record<string, Check>): Check => {
+  const list = Object.entries(checks);
+  return (value) => isFields(value) && conforms(value, list);
+};
 /** ID で 1 つに決まる、checks に合うものの並び */
-const listOf =
-  (checks: Record<string, Check>, also: (fields: Fields) => boolean = () => true): Check =>
-  (value) =>
+const listOf = (
+  checks: Record<string, Check>,
+  also: (fields: Fields) => boolean = () => true,
+): Check => {
+  const list = Object.entries(checks);
+  return (value) =>
     Array.isArray(value) &&
-    value.every((item) => isFields(item) && conforms(item, checks) && also(item)) &&
+    value.every((item) => isFields(item) && conforms(item, list) && also(item)) &&
     new Set(value.map((item: Fields) => item.id)).size === value.length;
+};
 
 const isId = matches(ID);
 const isTime = integer(0, MAX_TIME);
@@ -623,6 +627,8 @@ const PRODUCT = {
   deletedAt: optional(isTime),
 } satisfies Record<keyof Product, Check>;
 
+const PRODUCT_CHECKS = Object.entries(PRODUCT);
+
 /** この版が知っている項目の名前。これ以外は、知らない項目として残す */
 export const KNOWN_FIELDS = {
   product: Object.keys(PRODUCT),
@@ -647,7 +653,7 @@ export const KNOWN_FIELDS = {
 export function parseProduct(json: string): ParsedProduct {
   const value = parseJson(json);
   if (!isFields(value) || !PRODUCT.format(value.format)) return { status: 'invalid' };
-  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT);
+  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT_CHECKS);
   if (value.format !== PRODUCT_FORMAT) {
     return { status: 'newer', product: readable ? (value as unknown as NewerProduct) : undefined };
   }
@@ -679,11 +685,18 @@ function isFields(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function conforms(fields: Fields, checks: Record<string, Check>): boolean {
-  return Object.entries(checks).every(([name, check]) => check(fields[name]));
+// 一覧を出すたびに、すべての記録のすべての項目を通るので、並びを作り直さない
+function conforms(fields: Fields, checks: readonly (readonly [string, Check])[]): boolean {
+  for (const [name, check] of checks) if (!check(fields[name])) return false;
+  return true;
 }
 
 function isWithin(value: unknown, depth: number): boolean {
   if (typeof value !== 'object' || value === null) return true;
-  return depth > 0 && Object.values(value).every((child) => isWithin(child, depth - 1));
+  if (depth === 0) return false;
+  // 文字と数は、呼び出さずに飛ばす。買った記録が多いと、ここで時間がかかる
+  for (const child of Array.isArray(value) ? value : Object.values(value)) {
+    if (typeof child === 'object' && !isWithin(child, depth - 1)) return false;
+  }
+  return true;
 }
