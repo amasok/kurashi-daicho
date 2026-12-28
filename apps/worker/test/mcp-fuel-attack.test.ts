@@ -12,7 +12,7 @@ const fills = Array.from({ length: 30 }, (_, index) => ({
   ...{ price: 6543, quantity: 38.52, odometer: 1000 + index * 300 },
   ...{ shop: 'ほしぞら商店', note: 'QQ-FUEL' },
 })) as Fill[];
-const SECRET = /QQ-FUEL|ほしぞら|38\.52|6543|fuel|98-76|ZZZ99/;
+const SECRET = /fuelYears|fuelFolded|98-76|ZZZ99/;
 const size = (value: object) => new TextEncoder().encode(JSON.stringify(value)).length + 29;
 
 /** 給油 30 回の車を、上限まであと `free` バイトの大きさで置く */
@@ -50,7 +50,7 @@ const storedBytes = async (id: string) => {
 };
 
 describe('給油のある車に、エージェントが書く', () => {
-  it('update_product で超えるなら、まとめて書き、番号は残り、給油は答えに出ない', async () => {
+  it('update_product で超えるなら、まとめて書き、番号は残り、答えには直近の 10 回だけが出る', async () => {
     const { agent, account, id } = await start(200);
     const answer = await agent.result('update_product', {
       id,
@@ -64,6 +64,13 @@ describe('給油のある車に、エージェントが書く', () => {
     expect(await storedBytes(id)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
     expect((await agent.result('get_product', { id })).text).not.toMatch(SECRET);
     expect((await agent.result('find_products', {})).text).not.toMatch(SECRET);
+    const { fuel } = await agent.read<{ fuel: Fill[] }>('get_product', { id });
+    expect(fuel.map((fill) => fill.on)).toEqual(
+      fills
+        .map(({ on }) => on)
+        .slice(-10)
+        .reverse(),
+    );
     expect((await agent.result('find_products', { query: 'QQ-FUEL' })).text).not.toContain(id);
   });
 

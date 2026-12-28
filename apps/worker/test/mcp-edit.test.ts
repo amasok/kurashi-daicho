@@ -383,12 +383,19 @@ describe('許可', () => {
     [{ canAdd: false, canDelete: false }, []],
     [
       { canAdd: true, canDelete: false },
-      ['add_product', 'record_purchase', 'record_care', 'update_product'],
+      ['add_product', 'record_purchase', 'record_care', 'record_fuel', 'update_product'],
     ],
     [{ canAdd: false, canDelete: true }, ['delete_product']],
     [
       { canAdd: true, canDelete: true },
-      ['add_product', 'record_purchase', 'record_care', 'update_product', 'delete_product'],
+      [
+        'add_product',
+        'record_purchase',
+        'record_care',
+        'record_fuel',
+        'update_product',
+        'delete_product',
+      ],
     ],
   ])('%j では、書く道具は %j だけ。ほかは、ない道具と同じに断る', async (permissions, allowed) => {
     const { server, browser, account, register } = await setUp();

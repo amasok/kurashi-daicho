@@ -114,7 +114,13 @@ export const hasUnsupported = (
   kind: Kind,
   input: {
     readonly [
-      Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl' | 'standard' | 'purchases' | 'vehicle'
+      Name in
+        | (typeof LIMITED_FIELDS)[number]
+        | 'manualUrl'
+        | 'standard'
+        | 'purchases'
+        | 'vehicle'
+        | 'fuel'
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
@@ -133,6 +139,7 @@ export const hasUnsupported = (
     isRefused('care', input.care) ||
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||
+    isRefused('fuel', input.fuel) ||
     // 家には、走行距離がない
     (input.care ?? []).some(({ distance }) => isRefused('vehicle', distance)) ||
     (input.careLog ?? []).some(({ odometer }) => isRefused('vehicle', odometer)) ||

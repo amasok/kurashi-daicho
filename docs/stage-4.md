@@ -138,7 +138,7 @@
 
 種類・期限・支払い・記録と「更新した」は、6-6 で足した。引数と返すものは [stage-6.md](stage-6.md) の「エージェントの道具」。
 
-7 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
+8 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
 
 | 名前 | すること | 許可 | 注釈 |
 |---|---|---|---|
@@ -147,6 +147,7 @@
 | `add_product` | 1 つ足す | 追加 | `destructiveHint: false`、`openWorldHint` |
 | `record_purchase` | 消耗品の買った記録を 1 つ足す。なければ、印を付けると登録も一緒に行う | 追加 | `destructiveHint: false` |
 | `record_care` | 車か家の手入れをやった記録を 1 つ足す。やることがなければ、間隔を渡すと一緒に作る | 追加 | `destructiveHint: false` |
+| `record_fuel` | 車の給油を 1 つ足す | 追加 | `destructiveHint: false` |
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
 
@@ -164,7 +165,8 @@
 | `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。車両情報 (`vehicle`) は、渡した所だけを直す |
+| `record_fuel` | `id` か `name` の片方と、`price` か `quantity` の少なくとも片方 (必須)、`on`、`odometer`、`full` (満タンか)、`shop`、`note`、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
@@ -245,7 +247,7 @@
 - 走行距離が、いまある記録とつじつまが合わなければ、書かずに、いちばん日付の近いもの (`odometerMismatch`) を返す。正しければ `odometerChecked` を付けて呼び直す。`update_product` で直すときは、直す相手の値がおかしいこともあるので、確かめない
 - 同じ名前のやることを `update_product` で 2 つ作らせない (`same-care`)。名前で決まらなくなるため。人が 2 つ作ったものは、ID で指す
 
-`record_purchase` に混ぜなかったのは、金額が必須かどうか、二重の決まり、次にすることが違い、1 つにすると「どの引数がどちらのものか」を長く書くことになるため。給油 (F-2) は、車を探す所と走行距離の確かめを `record_care` と同じ部品で作れる。
+`record_purchase` に混ぜなかったのは、金額が必須かどうか、二重の決まり、次にすることが違い、1 つにすると「どの引数がどちらのものか」を長く書くことになるため。給油の `record_fuel` も、同じ理由で分けた。車を探す所と走行距離の確かめは `record_care` と同じ部品で、違うところは [care.md](care.md) の「エージェント」の「給油」。
 
 ## 記録に足す項目
 
@@ -507,6 +509,21 @@ Workers でできること、できないこと ([公式の文書](https://devel
 - いちばん重いのは、記録が上限まで入った車が 20 台ある保管庫で、日付の計算が大半。1 台あたり 0.3 ミリ秒ほどなので、数台なら目立たない
 - 開発環境では、まだ測っていない
 - 道具の一覧 (`tools/list`。「追加」のトークン) は、18,553 文字から 25,772 文字に増えた。`update_product` が 3,078、`record_care` が 2,235、`add_product` が 1,509 文字分
+
+給油の道具 1 回。同じやり方で、上限の近くまで埋めた車 1 個 (31 KB。やること 12、記録 30、給油 30) を、足す前のコードと比べた。5 度の幅:
+
+| 道 | 足す前: 1 回目 / 中央値 | 足した後 |
+|---|---|---|
+| `get_product` | 2.2〜3.3 / 1.2〜1.5 ミリ秒 | 3.3〜3.7 / 1.1〜1.4 ミリ秒 |
+| `update_product` (メモだけ) | 6.5〜8.1 / 2.7〜3.4 ミリ秒 | 4.9〜5.8 / 2.3〜2.7 ミリ秒 |
+| `update_product` (やること 5・記録 5) | 9.9〜11.2 / 4.8〜5.2 ミリ秒 | 8.5〜9.4 / 4.2〜4.3 ミリ秒 |
+| `update_product` (給油 5) | — | 7.1〜7.6 / 3.1〜3.5 ミリ秒 |
+| `record_fuel` (`id` で) | — | 6.4〜6.7 / 3.0〜3.9 ミリ秒 |
+
+- 直すのが軽くなったのは、書けたときに、前の中身の目安を求めないようにしたため
+- 燃費の計算は、走行距離のある記録の数の 2 乗で増えるので、直近の 10 回と、その間のやった記録だけを使う
+- 手元の Node.js の値で、ほかの作業も動いていた。開発環境では、まだ測っていない
+- 道具の一覧は、25,793 文字から 28,819 文字に増えた。`record_fuel` が 1,859、`update_product` が 913、`get_product` が 253 文字分
 
 説明書を 30 MB 流す 1 回を、手元の Workers の実行環境 (workerd) で、配るのと同じ `manual-source.ts` (いまは `outside.ts`) を使って測ると、プロセス全体の CPU 時間で 16.7 ミリ秒 (100 回の平均)。通信の処理を含む。無料の枠で数える CPU にどこまで入るかは、開発環境で測って決める。
 

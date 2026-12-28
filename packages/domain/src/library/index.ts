@@ -161,7 +161,7 @@ export {
   replaceFill,
 } from './fuel.ts';
 export { fittedFuel } from './record-input.ts';
-export type { Spending } from './estimate.ts';
+export { isPrice, type Spending } from './estimate.ts';
 export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
@@ -254,6 +254,7 @@ export {
   MAX_UNIT_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_FILLS,
   MIN_QUANTITY,
   type NewerProduct,
   type ParsedProduct,

@@ -59,7 +59,7 @@ export const shownVehicle = (vehicle: { readonly [Name in keyof Vehicle]: unknow
  * 目安の計算に使う、やることと記録と給油の数。上限 (12 と 30 と 30) を超えた記録も読めるので、共有の相手が何百個も
  * 入れると、走行距離のつじつまを見る計算が 1 回の CPU の枠を超えてしまう
  */
-const MOST_COUNTED = 60;
+export const MOST_COUNTED = 60;
 
 function careOutlooks(product: AnyProduct, today: CalendarDate) {
   const { care = [], careLog = [], fuel = [] } = product;
@@ -273,7 +273,10 @@ function changedVehicle(product: Product, change: CareChanges['vehicle']): Produ
 }
 
 /** 渡されなければ、いまの値のまま。null なら、なくす */
-const changed = <Value>(given: Value | null | undefined, current: Value): Value | undefined =>
+export const changed = <Value>(
+  given: Value | null | undefined,
+  current: Value,
+): Value | undefined =>
   given === undefined ? current : (sameToAgent(given, current) ?? undefined);
 
 const problemOr = (result: Product | RecordProblem): Product | CareProblem =>

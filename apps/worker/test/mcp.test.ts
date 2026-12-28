@@ -414,6 +414,7 @@ describe('引数の間違い', () => {
       ['add_product', expect.objectContaining({ type: 'object', required: ['name'] })],
       ['record_purchase', expect.objectContaining({ type: 'object', required: ['price'] })],
       ['record_care', expect.objectContaining({ type: 'object', additionalProperties: false })],
+      ['record_fuel', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
     ]);
   });

@@ -27,6 +27,7 @@ const car = {
   vehicle: { color: '白' },
   care: [{ id: TASK, name: '洗車' }],
   careLog: [{ id: '000000000002', taskId: TASK, on: '2026-01-31' }],
+  fuel: [{ id: '000000000003', on: '2026-01-31', price: 100, quantity: 1, odometer: 500 }],
 };
 
 async function start(fields: object = {}, permissions: Parameters<typeof connect>[2] = {}) {
@@ -52,6 +53,10 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['record_care', { ...extra, name: '架空の車両', taskId: TASK }],
   ['record_care', { ...extra, id: crypto.randomUUID(), taskId: TASK }],
   ['record_care', { ...extra, id, taskId: TASK, vehicleNumbers }],
+  ['record_fuel', { ...extra, name: '架空の車', price: 100, on: '2026-01-31' }],
+  ['record_fuel', { ...extra, name: '架空の車', price: 200, odometer: 1 }],
+  ['record_fuel', { ...extra, name: '架空の車両', price: 200 }],
+  ['record_fuel', { ...extra, id, price: 200, vehicleNumbers }],
   ['add_product', { ...extra, name: '架空の車', kind: 'car' }],
   ['add_product', { ...extra, name: '架空の車2', kind: 'car', vehicleNumbers }],
   ['update_product', { ...extra, id, version: 9, maker: '古い版' }],
@@ -61,11 +66,13 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['update_product', { ...extra, id, version: 1, removeLinkIds: [crypto.randomUUID()] }],
   ['update_product', { ...extra, id, version: 1, vehicle: { plate: '0', chassis: '0' } }],
   ['update_product', { ...extra, id, version: 1, maker: '架空社', vehicle: { color: '青' } }],
+  ['update_product', { ...extra, id, version: 1, fuel: [{ id: 'ffffffffffff', price: 1 }] }],
   ['update_product', { ...extra, id, version: 1, maker: '架空社' }],
   ['delete_product', { ...extra, id, version: 1, name: '架空の車' }],
   ['delete_product', { ...extra, id, version: 2, name: '違う名前' }],
   ['delete_product', { ...extra, id, version: 2, name: '架空の車' }],
   ['record_care', { ...extra, id, taskId: TASK }],
+  ['record_fuel', { ...extra, id, price: 100 }],
   ['delete_product', { ...extra, id, version: 3, name: '架空の車' }],
   ['update_product', { ...extra, id, version: 3, maker: '消した後' }],
   ['get_product', { ...extra, id }],
