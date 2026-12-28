@@ -57,7 +57,7 @@ export const shownVehicle = (vehicle: { readonly [Name in keyof Vehicle]: unknow
 
 /**
  * 目安の計算に使う、やることと記録と給油の数。上限 (12 と 30 と 30) を超えた記録も読めるので、共有の相手が何百個も
- * 入れると、走行距離のつじつまを見る計算が 1 回の CPU の枠を超えてしまう
+ * 入れると、目安の計算が 1 回の CPU の枠を超えてしまう
  */
 export const MOST_COUNTED = 60;
 

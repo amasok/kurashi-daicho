@@ -278,7 +278,7 @@ export const careOutlook = (
   task: CareTask,
   today: CalendarDate,
 ): CareOutlook | undefined =>
-  isCaredFor(product) ? outlookOf(product, task, steadyReadings(product, today), today) : undefined;
+  isCaredFor(product) ? outlookOf(product, task, drivingOf(product, today), today) : undefined;
 
 /** やることと、その目安。目安の近い順で、目安のないものは後ろに、並びの順 */
 export function shownCare(
@@ -286,10 +286,10 @@ export function shownCare(
   today: CalendarDate,
 ): { readonly task: CareTask; readonly outlook: CareOutlook }[] {
   if (!isCaredFor(product)) return [];
-  const readings = steadyReadings(product, today);
+  const driving = drivingOf(product, today);
   const dueOf = (outlook: CareOutlook) => ('dueOn' in outlook ? outlook.daysLeft : Infinity);
   return (product.care ?? [])
-    .map((task) => ({ task, outlook: outlookOf(product, task, readings, today) }))
+    .map((task) => ({ task, outlook: outlookOf(product, task, driving, today) }))
     .sort(({ outlook: a }, { outlook: b }) => (dueOf(a) === dueOf(b) ? 0 : dueOf(a) - dueOf(b)));
 }
 
@@ -298,10 +298,22 @@ const isCaredFor = (product: AnyProduct): boolean =>
   product.disposedOn === undefined &&
   product.deletedAt === undefined;
 
+/** 走り方。どのやることにも同じなので、1 度だけ求める */
+interface Driving {
+  readonly readings: readonly OdometerReading[];
+  /** 最近の、1 日に走る距離 (km)。分からなければ undefined */
+  readonly perDay: number | undefined;
+}
+
+function drivingOf(product: AnyProduct, today: CalendarDate): Driving {
+  const readings = steadyReadings(product, today);
+  return { readings, perDay: dailyDistance(readings) };
+}
+
 function outlookOf(
   product: AnyProduct,
   task: CareTask,
-  readings: readonly OdometerReading[],
+  driving: Driving,
   today: CalendarDate,
 ): CareOutlook {
   // 先の日付は、まだやっていないものとして、計算に入れない
@@ -316,7 +328,7 @@ function outlookOf(
     date &&
     (date.unit === 'week' ? addDays(lastOn, date.every * 7) : addMonths(lastOn, date.every));
   const last = done.filter(({ on }) => on === lastOn);
-  const byDistance = distance && reachedOn(readings, last, lastOn, distance);
+  const byDistance = distance && reachedOn(driving, last, lastOn, distance);
   const isByDate = byDate !== undefined && (!byDistance || byDate <= byDistance);
   const dueOn = isByDate ? byDate : byDistance;
   if (!dueOn) return { status: 'unknown-pace', lastOn };
@@ -331,7 +343,7 @@ function outlookOf(
  * @returns 走り方が分からなければ undefined
  */
 function reachedOn(
-  readings: readonly OdometerReading[],
+  { readings, perDay }: Driving,
   last: readonly CareRecord[],
   lastOn: CalendarDate,
   distance: number,
@@ -340,7 +352,6 @@ function reachedOn(
     ({ on, odometer }) => on === lastOn && last.some((record) => record.odometer === odometer),
   );
   const newest = readings.at(-1);
-  const perDay = dailyDistance(readings);
   // 割り算の小さなずれで、ちょうどの日が 1 日早くならないようにする
   const after = (days: number) => addDays(lastOn, withinDays(Math.floor(Number(days.toFixed(6)))));
   if (!from || !newest) {

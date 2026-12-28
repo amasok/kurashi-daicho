@@ -40,7 +40,7 @@ export const withRecentFuel = <Some extends AnyProduct>(product: Some) => ({
   fuel: fillsOf({ fuel: newestFills(product, SHOWN_FILLS) }),
 });
 
-/** 燃費の計算は、走行距離のある記録の数の 2 乗で増えるので、やった記録も、その間のものだけにする */
+/** 上限を超えて入ったやった記録で、燃費の計算が重くならないように、その間のものだけにする */
 function countedFuel(product: AnyProduct) {
   const seen = withRecentFuel(product);
   const from = seen.fuel[0]?.on ?? '';
