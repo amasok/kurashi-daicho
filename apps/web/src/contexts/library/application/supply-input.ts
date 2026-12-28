@@ -114,7 +114,9 @@ export const lastPurchase = (
  * 金額は、同じ量を買ったときのものだけにする。まとめて買った額を 1 つ分として入れると、単価が狂うため
  */
 export function boughtFields(product: AnyProduct, today: CalendarDate): PurchaseFields {
-  const amount = quantityInput(standardOf(product) ?? lastPurchase(product, today));
+  const offered = quantityInput(standardOf(product) ?? lastPurchase(product, today));
+  // ほかの経路で入った、決まりを外れた量と単位は、入れておくと断られるので空にする
+  const amount = quantityMistake(offered) === null ? offered : quantityInput(undefined);
   const same = purchasesOf(product)
     .filter(({ on }) => on <= today)
     .filter((purchase) => isEqual(quantityInput(purchase), amount))
@@ -133,6 +135,15 @@ export const purchaseFields = (purchase: Purchase): PurchaseFields => ({
   shop: purchase.shop ?? '',
   note: purchase.note ?? '',
 });
+
+/**
+ * 入れておいた量だけを消したら、残った単位も消したものとみなす。書き換えた単位は残し、断る
+ * @param start 開いたときに入れておいたもの
+ */
+export const withoutLeftUnit = (input: PurchaseFields, start: PurchaseFields): PurchaseFields =>
+  start.quantity !== '' && input.quantity.trim() === '' && input.unit.trim() === start.unit.trim()
+    ? { ...input, unit: '' }
+    : input;
 
 /**
  * 決まりに合わない、はじめの欄

@@ -67,7 +67,7 @@ function OutlookCard({
   const rise = listedRise(entry.product, today);
   return (
     <div ref={card} className="deadline">
-      <OutlookText outlook={outlook} />
+      <OutlookText outlook={outlook} viewOnly={viewOnly} />
       {rise && <Rise rise={rise} />}
       {!viewOnly && panel === null && (
         <div className="deadline-actions">
@@ -121,7 +121,7 @@ function BoughtButton({
   );
 }
 
-function OutlookText({ outlook }: { outlook: Outlook }) {
+function OutlookText({ outlook, viewOnly }: { outlook: Outlook; viewOnly: boolean }) {
   if (outlook.status === 'too-few') {
     return <p>あと {outlook.needed} 回記録すると、目安が出ます。</p>;
   }
@@ -136,9 +136,8 @@ function OutlookText({ outlook }: { outlook: Outlook }) {
       {!isLapsed && <p className="deadline-date">{dateText(dueOn)}</p>}
       <p className="aside">
         前に買ったのは {dateText(lastOn)} で、{expectedDays} 日ほどもつ見込み
-        {isLapsed
-          ? `でした。使わなくなったなら、下の「もう買わない」で一覧から外せます。`
-          : 'です。'}
+        {isLapsed ? 'でした。' : 'です。'}
+        {isLapsed && !viewOnly && '使わなくなったなら、下の「もう買わない」で一覧から外せます。'}
       </p>
     </>
   );

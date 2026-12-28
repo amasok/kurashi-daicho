@@ -21,6 +21,7 @@ import {
   seenPurchases,
   standardOf,
   toPurchaseInput,
+  withoutLeftUnit,
 } from '../application/supply-input.ts';
 import { Confirm } from './confirm.tsx';
 import {
@@ -70,6 +71,7 @@ export function QuantityFields({
         <TextField
           {...field('quantity')}
           label={label}
+          inputMode="decimal"
           placeholder="例：1.5"
           value={quantity}
           onChange={(entered) => {
@@ -178,7 +180,9 @@ function BoughtForm({
   saveBy: ReturnType<typeof useStart>['saveBy'];
 }) {
   const [purchaseId] = useState(() => crypto.randomUUID());
-  const [input, setInput] = useState(() => boughtFields(product, today));
+  const [start] = useState(() => boughtFields(product, today));
+  const [input, setInput] = useState(start);
+  const given = withoutLeftUnit(input, start);
   const set = (part: Partial<PurchaseFields>) => {
     setInput((before) => ({ ...before, ...part }));
   };
@@ -186,10 +190,10 @@ function BoughtForm({
     mistakes: BOUGHT_MISTAKES,
     disabled,
     problemText: problemTextFor(product),
-    check: () => purchaseMistake(input, today),
+    check: () => purchaseMistake(given, today),
     save: () =>
       saveBy(async () => {
-        const purchase = toPurchaseInput(purchaseId, input, today);
+        const purchase = toPurchaseInput(purchaseId, given, today);
         if (!purchase) return 'invalid';
         const problem = await library.entries.addPurchase(id, seen, purchase);
         if (!problem) onDone(purchase.on);
@@ -309,6 +313,7 @@ function PurchaseForm({
   onDone: () => void;
 }) {
   const [input, setInput] = useState(() => purchaseFields(seen));
+  const given = withoutLeftUnit(input, purchaseFields(seen));
   const set = (part: Partial<PurchaseFields>) => {
     setInput((before) => ({ ...before, ...part }));
   };
@@ -320,10 +325,10 @@ function PurchaseForm({
     mistakes: BOUGHT_MISTAKES,
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => purchaseMistake(input, today, seen),
+    check: () => purchaseMistake(given, today, seen),
     save: () =>
       saveBy(async () => {
-        const purchase = toPurchaseInput(seen.id, input, today, seen);
+        const purchase = toPurchaseInput(seen.id, given, today, seen);
         return purchase
           ? finish(await library.entries.editPurchase(id, seen, purchase))
           : 'invalid';

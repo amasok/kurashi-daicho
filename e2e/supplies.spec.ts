@@ -284,3 +284,18 @@ test('2 つのタブで開いていても、もう記録したことが分かる
   await expect(other.getByText('ほかの画面か端末で変わっていました。')).toBeVisible();
   await expect(records(other)).toHaveCount(2);
 });
+
+test('「買った」で量だけを空にすると、標準の量で記録できる', async ({ page }) => {
+  await signUp(page, 'e2e-365@example.com');
+  await startNew(page, '消耗品');
+  await openDetails(page);
+  await fill(page, { 名前: 'ほしぞら洗剤', 標準の量: '1.5', 単位: 'kg' });
+  await pressReady(page, '保存する');
+  await expect(title(page, 'ほしぞら洗剤')).toBeVisible();
+  await pressReady(page, 'ほしぞら洗剤を買った');
+  await expect(page.getByText('量を空にすると、標準の量（1.5 kg）で記録します。')).toBeVisible();
+  await fill(page, { 払った額: '1200', 量: '' });
+  await pressReady(page, '記録する');
+  await expect(page.getByText('に買ったことを記録しました。')).toBeVisible();
+  await expect(records(page)).toContainText(['1.5 kg（1 kg あたり 800円）']);
+});

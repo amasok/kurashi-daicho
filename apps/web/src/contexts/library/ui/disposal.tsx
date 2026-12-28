@@ -57,7 +57,7 @@ export function Dispose(props: Props) {
         </button>
       ) : isSupplied ? (
         <Question
-          question="もう買わないことにしますか。ふだんの一覧と「そろそろ買うもの」から外します。買った記録は残り、いつでも戻せます。"
+          question="もう買わないことにしますか。ふだんの一覧と期限の画面から外し、期限のお知らせも止まります。買った記録は残り、いつでも戻せます。"
           answer="もう買わない"
           disabled={disabled}
           problemText={problemTextFor(entry.product)}

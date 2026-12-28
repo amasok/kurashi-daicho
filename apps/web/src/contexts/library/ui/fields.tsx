@@ -33,7 +33,12 @@ interface FieldProps extends FieldState {
 export function TextField({
   maxLength = MAX_TEXT_LENGTH,
   ...props
-}: FieldProps & { required?: boolean; maxLength?: number; placeholder?: string | undefined }) {
+}: FieldProps & {
+  required?: boolean;
+  maxLength?: number;
+  placeholder?: string | undefined;
+  inputMode?: 'decimal';
+}) {
   return <Field {...props} type="text" maxLength={maxLength} />;
 }
 
