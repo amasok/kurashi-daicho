@@ -137,8 +137,14 @@ test('退会すると、すべての端末が使えなくなり、コードと�
 
 test('まだ送っていない変更があれば知らせ、退会すると消える', async ({ page }) => {
   const { recoveryKey } = await signUp(page, 'e2e-195@example.com');
-  await page.route('**/api/library/vaults/*/products/*', (route) => route.abort());
+  let tries = 0;
+  await page.route('**/api/library/vaults/*/products/*', (route) => {
+    tries += 1;
+    return route.abort();
+  });
   await enter(page, { 製品の名前: '架空の加湿器' });
+  // はじめて送るときに、送信待ちの印が替わる。退会を確かめている間に替わると、捨てずに残る
+  await expect.poll(() => tries).toBeGreaterThan(0);
   await page.goto('/');
   await openSecurity(page);
   await press(page, '退会について見る');
