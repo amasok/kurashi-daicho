@@ -399,11 +399,12 @@ describe('探す', () => {
   it('過ぎた 1 回だけのものも、合図がずれていて済んでいなければ、止まっていると伝える', async () => {
     const { server, agent, account, library } = await setUp();
     const id = crypto.randomUUID();
-    const once = { ...newSchedule({ from: at('2026-12-20 00:00') }), repeat: 'once' };
+    const from = at('2026-12-20 00:00');
+    const once = (date: string) => newSchedule({ from, repeat: 'once', date });
     const todo = newProduct({
-      ...{ kind: 'todo', name: '用事', schedule: { ...once, date: '2026-12-26' } },
+      ...{ kind: 'todo', name: '用事', schedule: once('2026-12-26') },
     });
-    const signal = { ...once, date: '2026-12-25' };
+    const signal = once('2026-12-25');
     await library.write(id, 0, { record: await sealProduct(account, id, todo), signal });
     const [found] = await find(agent);
     expect(found).toMatchObject({ stopped: true });
