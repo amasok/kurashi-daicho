@@ -2,6 +2,8 @@ import { advanceSignal, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { EndpointProtector, PushSender, SignalQueue, SignalStep } from './ports.ts';
 import { type PushCounts, sendAll } from './send.ts';
 
+const DAY = 24 * 60 * 60_000;
+
 /** 1 回に進める合図の数 */
 export const MAX_SIGNALS_PER_RUN = 50;
 /** 1 回に送る台数。D1 の呼び出しも外とのやりとりに数えたとしても、合わせて 40 に収める */
@@ -33,10 +35,10 @@ export async function sendSignals(
   const steps = signals.slice(0, left).map((signal): SignalStep => {
     const { vaultId, recordId, schedule: text, nextAt: from } = signal;
     const schedule = readSignalSchedule(JSON.parse(text) as Record<string, never>);
-    // 書くときに確かめてあるので、読めないのは、後の版が書いたものだけ。止めておく
+    // 書くときに確かめてあるので、読めないのは、後の版が書いたものだけ。消さずに、次の日にまた見る
     const step = schedule
       ? advanceSignal(schedule, signal, now)
-      : { roundAt: signal.roundAt, sent: signal.sent, nextAt: null, sends: false };
+      : { roundAt: signal.roundAt, sent: signal.sent, nextAt: now + DAY, sends: false };
     return { vaultId, recordId, schedule: text, from, ...step };
   });
   const limit = Math.min(MAX_SIGNAL_PUSHES_PER_RUN, left - steps.length);

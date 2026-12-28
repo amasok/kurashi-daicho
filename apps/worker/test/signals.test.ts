@@ -1,6 +1,6 @@
 // リマインダーの合図を、書く・送る・「やった」にする (docs/stage-8.md)
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Browser,
   captureMail,
@@ -11,6 +11,7 @@ import {
   Server,
 } from './support/client.ts';
 import { admit, setUp as setUpShared } from './support/household.ts';
+import { beforeBatch } from './support/interrupt.ts';
 import { Library, recordOf } from './support/library.ts';
 import { addDevices, first, pushService, putDays, subscribe } from './support/reminder.ts';
 import { DAY, runDaily } from './support/reset.ts';
@@ -451,6 +452,45 @@ describe('送る', () => {
     expect(await tick(server, '2026-12-27 07:31')).toEqual(SENT(1));
   });
 
+  it('同じ時刻の Cron が重なって呼ばれても、1 台に 1 通', async () => {
+    const { server, browser, vault } = await setUp();
+    await receive(browser, 'phone');
+    await addSignal(browser, vault);
+    const push = pushService();
+    const other = under(browser, {}).server;
+    // 片方が読んだ後、進める前に、もう片方が最後まで動く
+    const done = beforeBatch(server, /update "reminder_signals"/i, () =>
+      tick(other, '2026-12-27 07:16'),
+    );
+    await tick(server, '2026-12-27 07:16');
+    done();
+    expect(push.arrived()).toEqual(['phone']);
+  });
+
+  it('置いた署名を読めなくても、期限の通知を送る', async () => {
+    const { server, browser, vault } = await setUp();
+    await receive(browser, 'phone');
+    await ok(putDays(browser, vault, ['2026-12-27']));
+    const push = pushService();
+    const { DB } = server.env;
+    server.env.DB = {
+      prepare: (query: string) => {
+        if (/^select.*push_signatures/i.test(query)) throw new Error('D1 is down');
+        return DB.prepare(query);
+      },
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+    } as unknown as D1Database;
+    expect(await tick(server, '2026-12-27 07:23')).toEqual(SENT(1));
+    expect(push.arrived()).toEqual(['phone']);
+  });
+
+  it('鍵が使えなければ、画面には使えないと答える', async () => {
+    const { browser, vault } = await setUp();
+    await addSignal(browser, vault);
+    const broken = under(browser, { VAPID_PRIVATE_KEY: 'x' });
+    expect(await signalsOf(broken)).toMatchObject({ enabled: false, vaults: [] });
+  });
+
   it('署名は 8 時間使い回し、公開鍵が違えば使わない', async () => {
     const { server, browser, vault } = await setUp();
     await receive(browser, 'phone');
@@ -653,7 +693,12 @@ describe('読む', () => {
     expect(signals.find(({ id }) => id === b)?.schedule).toEqual(newSchedule());
     pushService();
     expect(await tick(server, '2026-12-27 07:16')).toEqual([]);
-    expect([(await rowOf(a))?.next_at, (await rowOf(b))?.sent]).toEqual([null, 1]);
+    expect((await rowOf(b))?.sent).toBe(1);
+    // 止めずに、次の日にまた見る。「やった」も、済んだことにしない
+    expect((await rowOf(a))?.next_at).toBe(at('2026-12-28 07:16'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await complete(browser, vault, a, server.time)).status).toBe(500);
+    expect((await rowOf(a))?.done_through).toBeNull();
   });
 });
 

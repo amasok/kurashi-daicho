@@ -134,7 +134,13 @@ export function reminderRoutes() {
       return c.json({ enabled, accountId, ...found } satisfies Shown<CurrentSignalsResponse>);
     }
     const vaults = (await signals?.list(opened, now)) ?? [];
-    return c.json({ enabled, accountId, vaults } satisfies Shown<SignalsResponse>);
+    // 鍵が使えなければ届かないので、画面には使えないと答える
+    const usable = enabled && (await reminder.publicKey()) !== null;
+    return c.json({
+      enabled: usable,
+      accountId,
+      vaults: usable ? vaults : [],
+    } satisfies Shown<SignalsResponse>);
   });
 
   routes.post('/signals/:vault/:record/done', async (c) => {

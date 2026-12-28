@@ -54,10 +54,10 @@ const names = (length: number) => Array.from({ length }, (_, index) => `n${Strin
 const fill = (vault: string, size: number, nextAt: number) =>
   env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO products WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(size)}) SELECT ?, 'r' || i, 1, 1, 'x', i + 1000, 0, NULL, 'x' FROM n`,
+      `INSERT INTO products WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(size)}) SELECT ?, printf('10000000-0000-4000-8000-%012d', i), 1, 1, 'x', i + 1000, 0, NULL, 'x' FROM n`,
     ).bind(vault),
     env.DB.prepare(
-      "INSERT INTO reminder_signals SELECT vault_id, id, ?, NULL, NULL, 0, ? FROM products WHERE id LIKE 'r%' AND vault_id = ?",
+      "INSERT INTO reminder_signals SELECT vault_id, id, ?, NULL, NULL, 0, ? FROM products WHERE id LIKE '10000000-%' AND vault_id = ?",
     ).bind(JSON.stringify(newSchedule()), nextAt, vault),
   ]);
 
@@ -127,15 +127,21 @@ it('保管庫が 20 個で 100 個ずつ埋まっていても、1 回と問い�
   await receive(browser, 'phone');
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) SELECT 'v' || i, 'household', 1, 0, NULL, 0 FROM n",
+      "INSERT INTO vaults WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20) SELECT printf('20000000-0000-4000-8000-%012d', i), 'household', 1, 0, NULL, 0 FROM n",
     ),
     env.DB.prepare(
       "INSERT INTO household_members SELECT id, ?, 'x', 1, 1, 'x', 1, 1, 0, NULL, 'edit', NULL, 0 FROM vaults WHERE kind = 'household'",
     ).bind(accountId),
+    env.DB.prepare(
+      "INSERT INTO households (vault_id, manager_id, term, name, name_key_version, name_version, created_at) SELECT id, NULL, 1, 'x', 1, 1, 0 FROM vaults WHERE kind = 'household'",
+    ),
   ]);
+  expect((await signalsOf(browser)).vaults).toHaveLength(21);
   const later = at('2026-12-28 07:15');
   await fill(vault, 100, later);
-  for (let index = 1; index <= 20; index++) await fill(`v${String(index)}`, 100, later);
+  for (let index = 1; index <= 20; index++) {
+    await fill(`20000000-0000-4000-8000-${String(index).padStart(12, '0')}`, 100, later);
+  }
   const size = 2_100;
   // 何も時刻が来ていない回は、合図の表を 1 度見るだけ
   const idle = await measure(() => tick(server, '2026-12-27 06:01'));
@@ -150,4 +156,11 @@ it('保管庫が 20 個で 100 個ずつ埋まっていても、1 回と問い�
     .run();
   const busy = await measure(() => tick(server, '2026-12-27 07:16'));
   expect(busy.read).toBeLessThan(5 * size);
+  // 開ける合図のすべてを、いま知らせているとき。記録の版も 1 つずつ引く
+  await env.DB.prepare('UPDATE reminder_signals SET round_at = ?, sent = 1')
+    .bind(at('2026-12-27 07:15'))
+    .run();
+  const ringing = await measure(() => ringingOf(browser));
+  expect(ringing.read).toBeGreaterThan(2 * size);
+  expect(ringing.read).toBeLessThan(2 * size + 300);
 });

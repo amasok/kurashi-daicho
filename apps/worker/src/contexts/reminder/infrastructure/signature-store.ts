@@ -29,7 +29,9 @@ export async function reusedSigner(
     .from(pushSignatures)
     .where(
       sql`${pushSignatures.usableUntil} > ${now} AND ${pushSignatures.publicKey} = ${publicKey}`,
-    );
+    )
+    // 読めなければ、その場で作る
+    .catch(() => []);
   const kept = new Map(rows.map(({ origin, authorization }) => [origin, authorization]));
   const made = new Map<string, string>();
   let signer = kept.size > 0 ? undefined : vapidSigner(settings, now);

@@ -126,7 +126,9 @@ export function signalStore(
         if (allowed?.outcome) return allowed.outcome;
         if (!signal) return 'not-found';
         const schedule = parseSchedule(signal.schedule);
-        const next = schedule && completeSignal(schedule, signal, through);
+        // 後の版が書いた決まり。済んだことにせず、端末に送り直してもらう
+        if (!schedule) throw new Error('unknown schedule');
+        const next = completeSignal(schedule, signal, through);
         // 決めた日時より前の回しかない。時刻を変えた後に、前の回の分が届いた
         if (!next) return 'done';
 

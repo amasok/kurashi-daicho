@@ -28,13 +28,14 @@ export function signalQueue(
     sql`subscribed.signals = 1 AND subscribed.signaled_at > ${now - AGAIN_AFTER}`;
 
   /**
-   * いま知らせている合図の、相手の端末を選ぶ問い合わせ。その保管庫をもう開けない人、相手でない人、
+   * 名前を渡した合図の、相手の端末を選ぶ問い合わせ。その保管庫をもう開けない人、相手でない人、
    * 保管庫を切った端末は、ここで外れる。宛先のほうから見て、合図の表のすべては読まない
    * @param columns `subscribed` の列
    * @param named `v` と `r` のある、合図の JSON の並び
+   * @param step どの合図を使うか
    */
-  const receiving = (columns: SQL, named: string, now: number, when: SQL, step = sql`1`) =>
-    sql`WITH ringing AS MATERIALIZED (SELECT signal.vault_id, signal.schedule FROM json_each(${named}) AS named CROSS JOIN reminder_signals AS signal ON signal.vault_id = named.value ->> 'v' AND signal.record_id = named.value ->> 'r' WHERE ${step} AND ${isRinging(now)} AND ${access.liveVersionOf(sql`signal.vault_id`, sql`signal.record_id`)} IS NOT NULL) SELECT ${columns} FROM push_subscriptions AS subscribed CROSS JOIN (${access.liveDevices}) AS live ON live.device_id = subscribed.device_id WHERE ${when} AND EXISTS (SELECT 1 FROM ringing AS signal WHERE ${addressedTo(sql`live.account_id`)} AND ${unmuted('subscribed', sql`signal.vault_id`)} AND ${access.vaultOpenable(sql`live.account_id`, sql`signal.vault_id`)})`;
+  const receiving = (columns: SQL, named: string, when: SQL, step: SQL) =>
+    sql`WITH ringing AS MATERIALIZED (SELECT signal.vault_id, signal.schedule FROM json_each(${named}) AS named CROSS JOIN reminder_signals AS signal ON signal.vault_id = named.value ->> 'v' AND signal.record_id = named.value ->> 'r' WHERE ${step} AND ${access.liveVersionOf(sql`signal.vault_id`, sql`signal.record_id`)} IS NOT NULL) SELECT ${columns} FROM push_subscriptions AS subscribed CROSS JOIN (${access.liveDevices}) AS live ON live.device_id = subscribed.device_id WHERE ${when} AND EXISTS (SELECT 1 FROM ringing AS signal WHERE ${addressedTo(sql`live.account_id`)} AND ${unmuted('subscribed', sql`signal.vault_id`)} AND ${access.vaultOpenable(sql`live.account_id`, sql`signal.vault_id`)})`;
 
   return {
     async due(now, limit) {
@@ -85,10 +86,23 @@ export function signalQueue(
         sql`${receiving(
           columns,
           JSON.stringify(ringing.map(({ vaultId, recordId }) => ({ v: vaultId, r: recordId }))),
-          now,
           isWaiting(now),
+          isRinging(now),
         )} ORDER BY subscribed.last_tried_at NULLS FIRST, subscribed.signaled_at, subscribed.created_at, subscribed.device_id LIMIT ${limit}`;
       const [, , , pushes] = await db.batch([
+        // 進める前に、これから進めるものの相手に印を付ける。後にすると、重なって動いた Cron が
+        // 進めたものにも当たり、2 通届く
+        db
+          .update(pushSubscriptions)
+          .set({ signaledAt: now })
+          .where(
+            sql`${pushSubscriptions.deviceId} IN (${receiving(
+              sql`subscribed.device_id`,
+              named,
+              sql`subscribed.signals = 1`,
+              sql`named.value ->> 'sends' = 1 AND signal.schedule = named.value ->> 'schedule' AND signal.next_at = named.value ->> 'from' AND coalesce(signal.done_through, -1) < named.value ->> 'round'`,
+            )})`,
+          ),
         // 読んだ後に「やった」が入ったか、決まりが変わったものは、ここで外れる
         db
           .update(reminderSignals)
@@ -100,19 +114,6 @@ export function signalQueue(
           .from(sql`json_each(${named}) AS step`)
           .where(
             sql`${reminderSignals.vaultId} = ${field('v')} AND ${reminderSignals.recordId} = ${field('r')} AND ${reminderSignals.schedule} = ${field('schedule')} AND ${reminderSignals.nextAt} = ${field('from')}`,
-          ),
-        // いま進めたものだけの相手に、印を付ける
-        db
-          .update(pushSubscriptions)
-          .set({ signaledAt: now })
-          .where(
-            sql`${pushSubscriptions.deviceId} IN (${receiving(
-              sql`subscribed.device_id`,
-              named,
-              now,
-              sql`subscribed.signals = 1`,
-              sql`named.value ->> 'sends' = 1 AND signal.round_at = named.value ->> 'round' AND signal.sent = named.value ->> 'sent' AND signal.next_at IS named.value ->> 'next'`,
-            )})`,
           ),
         // 送る前に数える。途中で落ちても、上限を超えて送り続けない。送れる台数より多く印を付けたら、
         // その数にする。1 つにつき 2 行に収めるため (docs/cost.md)
