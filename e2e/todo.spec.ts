@@ -80,10 +80,15 @@ test('登録すると最初の画面と一覧に出て、直しても残り、�
     const days = await page
       .getByRole('group', { name: '曜日' })
       .locator('label')
-      .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().toJSON()));
+      .evaluateAll((labels) =>
+        labels.map((label) => {
+          const { top, height } = label.getBoundingClientRect();
+          return { top, height };
+        }),
+      );
     expect(days).toHaveLength(7);
-    expect(new Set(days.map(({ top }: DOMRect) => top)).size, String(width)).toBe(1);
-    for (const day of days as DOMRect[]) expect(day.height).toBeGreaterThanOrEqual(44);
+    expect(new Set(days.map(({ top }) => top)).size, String(width)).toBe(1);
+    for (const day of days) expect(day.height).toBeGreaterThanOrEqual(44);
   }
 
   // 過ぎた日時は、直してもらう
