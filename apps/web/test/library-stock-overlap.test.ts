@@ -11,7 +11,7 @@ it('日と量と、「そのまま」にした量を出す', () => {
   const mine = { ...stock, extra: 2 };
   const conflict: Conflict = { key: 'stock:1', item: 'stock', mine, theirs: undefined };
   expect(sideText(conflict, 'mine')).toMatch(
-    /12月1日に、家に 3 本\n買った記録より 2 本 多いのを、そのままにした$/,
+    /12月1日に、家に 3 本\n買った記録より 2 本多いのを、そのままにした$/,
   );
   expect(sideText(conflict, 'theirs')).toBe('なし');
   expect(showsAmount(conflict)).toBe(false);

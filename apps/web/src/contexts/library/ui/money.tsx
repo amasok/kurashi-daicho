@@ -124,7 +124,14 @@ export function MoneyPane({
 }
 
 /** 消耗品か、メンテに払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
-function Spent({ title, spending: { monthly, months } }: { title: string; spending: Spending }) {
+function Spent({
+  title,
+  spending: { monthly, months, unpriced = 0 },
+}: {
+  title: string;
+  /** `unpriced` は、金額が分からなくて、平均に入れていない記録の数 */
+  spending: Spending & { readonly unpriced?: number };
+}) {
   return (
     <section aria-label={title}>
       <h2>{title}</h2>
@@ -137,6 +144,7 @@ function Spent({ title, spending: { monthly, months } }: { title: string; spendi
       <p className="aside">
         {months === 1 ? 'この 1 か月に払った額' : `直近 ${String(months)} か月に払った額の平均`}
         です。上の「毎月あたり」と「1 年あたり」には足していません。
+        {unpriced > 0 && `金額のない記録 ${String(unpriced)} 回は、入っていません。`}
       </p>
     </section>
   );

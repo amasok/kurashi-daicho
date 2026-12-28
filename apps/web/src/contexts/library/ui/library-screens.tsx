@@ -30,6 +30,7 @@ import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
+import { StockScreen } from './stock-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
 import { VehicleScreen } from './vehicle.tsx';
@@ -251,6 +252,14 @@ export function LibraryScreens({
         key={`purchase ${route.entryId}`}
         entry={entry}
         purchaseId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'stock' ? (
+      <StockScreen
+        {...screen}
+        key={`stock ${route.entryId}`}
+        entry={entry}
+        stockId={route.entryId}
         today={today}
       />
     ) : route.screen === 'care' ? (

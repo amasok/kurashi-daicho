@@ -253,6 +253,7 @@ export {
   type WarrantyType,
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
+export { unitKey } from './quantity.ts';
 export { isSameName, similarTo } from './similar.ts';
 export {
   nearestWarranty,

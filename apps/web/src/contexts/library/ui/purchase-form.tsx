@@ -6,8 +6,10 @@ import {
   MAX_SHOP_LENGTH,
   MAX_UNIT_LENGTH,
   type Purchase,
+  type StockGap,
+  type StockInput,
 } from '@torisetsu/domain/library';
-import { useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import type { Library } from '../application/library.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import {
@@ -17,6 +19,8 @@ import {
   type PurchaseFields,
   purchaseMistake,
   type QuantityInput,
+  type Recounted,
+  recounted,
   type SeenPurchases,
   seenPurchases,
   standardOf,
@@ -35,14 +39,14 @@ import {
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, dateText, problemTextFor, quantityText } from './messages.ts';
+import { calledName, dateText, problemTextFor, quantityText, quantityWith } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
 
 export const BOUGHT_MISTAKES = {
   on: '買った日を、今日までの日付で入れてください。',
-  price: '払った額は、「1280」のように数字だけで入れてください。',
+  price: '払った額は、「1280」のように数字だけで入れるか、空のままにしてください。',
   quantity: `量は、「1.5」のように、0.001 から ${MAX_QUANTITY.toLocaleString('ja-JP')} までの数字で入れてください。`,
   unit: `単位は ${String(MAX_UNIT_LENGTH)} 文字までで、量と一緒に入れてください。`,
   shop: `店は ${String(MAX_SHOP_LENGTH)} 文字までです。`,
@@ -51,16 +55,21 @@ export const BOUGHT_MISTAKES = {
 
 type FieldOf = (name: string) => FieldState;
 
-/** 量と単位。標準の量と、買った量に使う */
+/** 金額の欄に添える説明 */
+export const PRICE_HINT = '分からなければ、空のままで。';
+
+/** 量と単位。標準の量と、買った量と、家にある量に使う */
 export function QuantityFields({
   field,
   label = '量',
+  unitLabel = '単位',
   hint,
   value: { quantity, unit },
   onChange,
 }: {
   field: FieldOf;
   label?: string;
+  unitLabel?: ReactNode;
   hint?: string | undefined;
   value: QuantityInput;
   onChange: (value: QuantityInput) => void;
@@ -80,7 +89,7 @@ export function QuantityFields({
         />
         <TextField
           {...field('unit')}
-          label="単位"
+          label={unitLabel}
           placeholder="例：kg"
           maxLength={MAX_UNIT_LENGTH}
           value={unit}
@@ -132,36 +141,46 @@ interface BoughtProps {
   readonly entry: ProductEntry;
   readonly today: CalendarDate;
   readonly disabled: boolean;
+  /** 抜けているかもしれない分を足すときに渡す。日と量を入れておく */
+  readonly gap?: StockGap | undefined;
   readonly onClose: () => void;
-  readonly onDone: (on: CalendarDate) => void;
+  /** @param after 数えた量にも足したなら、足した後の量 */
+  readonly onDone: (on: CalendarDate, after?: StockInput) => void;
 }
 
-/** 「買った」。前と同じ金額と標準の量が入れてあるので、同じならそのまま押せば済む */
-export function BoughtPanel(props: BoughtProps) {
-  const found = seenPurchases(props.entry.product);
+/**
+ * 枠を開いている間に見せているもの。ほかで変わったら、新しいものに替えて `isMoved` にする。
+ * 自分の保存で変わったときは替えない。続けて押したときに、もう 1 回分にしないため
+ */
+export function useSeen<T>(found: T) {
   const [seen, setSeen] = useState(found);
   const [saving, setSaving] = useState(false);
-  /** 開いている間に、ほかで記録されたか、標準の量が変わった */
   const [isMoved, setMoved] = useState(false);
-  // 自分の保存で変わったときは作り直さない。続けて押したときに、もう 1 回分にしないため
   if (!saving && !isEqual(found, seen)) {
     setSeen(found);
     setMoved(true);
   }
-  return (
-    <BoughtForm
-      {...props}
-      key={JSON.stringify(seen)}
-      seen={seen}
-      isMoved={isMoved}
-      saveBy={async (save) => {
-        setSaving(true);
-        const problem = await save();
-        if (problem) setSaving(false);
-        return problem;
-      }}
-    />
-  );
+  const saveBy: ReturnType<typeof useStart>['saveBy'] = async (save) => {
+    setSaving(true);
+    const problem = await save();
+    if (problem) setSaving(false);
+    return problem;
+  };
+  return { seen, isMoved, saveBy };
+}
+
+/** ほかの画面か端末で変わったので、入力を作り直した */
+export const Moved = () => (
+  <p role="alert" className="note">
+    ほかの画面か端末で変わっていました。新しい内容に替えました。
+  </p>
+);
+
+/** 「買った」。前と同じ金額と標準の量が入れてあるので、同じならそのまま押せば済む */
+export function BoughtPanel(props: BoughtProps) {
+  const { gap } = props;
+  const { seen: shown, ...rest } = useSeen({ seen: seenPurchases(props.entry.product), gap });
+  return <BoughtForm {...props} {...shown} {...rest} key={JSON.stringify(shown)} />;
 }
 
 function BoughtForm({
@@ -171,6 +190,7 @@ function BoughtForm({
   disabled,
   onClose,
   onDone,
+  gap,
   seen,
   isMoved,
   saveBy,
@@ -180,12 +200,19 @@ function BoughtForm({
   saveBy: ReturnType<typeof useStart>['saveBy'];
 }) {
   const [purchaseId] = useState(() => crypto.randomUUID());
-  const [start] = useState(() => boughtFields(product, today));
+  const [start] = useState(() => boughtFields(product, today, gap));
   const [input, setInput] = useState(start);
+  /** 数えた量に、この分が入っていない。人が選ぶまでは、日付で決める */
+  const [isApart, setApart] = useState<boolean | null>(null);
   const given = withoutLeftUnit(input, start);
   const set = (part: Partial<PurchaseFields>) => {
     setInput((before) => ({ ...before, ...part }));
   };
+  const counted = recounted(product, given);
+  // 抜けているかもしれない分は、数えた量に入っている
+  const offered = counted && counted.stock.id !== gap?.stockId ? counted : undefined;
+  // 今日なら、数えた後に買ったことが多い。前の日の分は、入れて数えたものとする
+  const isAdded = isApart ?? input.on === today;
   const form = useEntryForm({
     mistakes: BOUGHT_MISTAKES,
     disabled,
@@ -195,8 +222,9 @@ function BoughtForm({
       saveBy(async () => {
         const purchase = toPurchaseInput(purchaseId, given, today);
         if (!purchase) return 'invalid';
-        const problem = await library.entries.addPurchase(id, seen, purchase);
-        if (!problem) onDone(purchase.on);
+        const after = isAdded ? offered?.after : undefined;
+        const problem = await library.entries.addPurchase(id, seen, purchase, after);
+        if (!problem) onDone(purchase.on, after);
         return problem;
       }),
   });
@@ -210,19 +238,17 @@ function BoughtForm({
       disabled={disabled}
       answer="記録する"
       intro={
-        last === undefined
-          ? 'はじめての記録です。'
-          : last.on === today
-            ? '今日の分は、もう記録してあります。もう 1 つ買ったときだけ、記録してください。'
-            : `前に買ったのは ${dateText(last.on)} です。`
+        gap
+          ? '抜けていた分を記録します。日と量が違えば、直してください。'
+          : last === undefined
+            ? 'はじめての記録です。'
+            : last.on === today
+              ? '今日の分は、もう記録してあります。もう 1 つ買ったときだけ、記録してください。'
+              : `前に買ったのは ${dateText(last.on)} です。`
       }
       onClose={onClose}
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       {/* 横に並べると、カードの中では年が切れる */}
       <DateField
         {...field('on')}
@@ -232,12 +258,13 @@ function BoughtForm({
         value={input.on}
         onChange={(on) => {
           set({ on });
+          setApart(null);
         }}
       />
       <AmountField
         {...field('price')}
         label="払った額"
-        required
+        hint={PRICE_HINT}
         value={input.price}
         onChange={(price) => {
           set({ price });
@@ -249,6 +276,7 @@ function BoughtForm({
         hint={standard && `量を空にすると、標準の量（${quantityText(standard)}）で記録します。`}
         onChange={set}
       />
+      {offered && <ApartField recounted={offered} checked={isAdded} onChange={setApart} />}
       <details className="more-fields">
         <summary>店とメモを残す</summary>
         <div className="stack">
@@ -256,6 +284,40 @@ function BoughtForm({
         </div>
       </details>
     </EntryPanel>
+  );
+}
+
+/** 数えた日と同じ日に買ったとき。数えた量は、その日の終わりの量なので、入っていなければ足す */
+function ApartField({
+  recounted: { stock, after },
+  checked,
+  onChange,
+}: {
+  recounted: Recounted;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="choice">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        aria-describedby={`${id}-note`}
+        onChange={({ target }) => {
+          onChange(target.checked);
+        }}
+      />
+      <div>
+        <label htmlFor={id}>数えた {quantityWith(stock, 'に、この分は入っていない')}</label>
+        <p id={`${id}-note`}>
+          {checked
+            ? `家にある量も ${quantityWith(after, 'にします。')}`
+            : `家にある量は ${quantityWith(stock, 'のままにします。')}`}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -351,11 +413,7 @@ function PurchaseForm({
         />
       }
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       <div className="field-pair">
         <DateField
           {...field('on')}
@@ -371,7 +429,7 @@ function PurchaseForm({
         <AmountField
           {...field('price')}
           label="払った額"
-          required={seen.price !== undefined}
+          hint={PRICE_HINT}
           value={input.price}
           onChange={(price) => {
             set({ price });

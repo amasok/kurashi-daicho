@@ -1,7 +1,9 @@
 import {
   accepts,
   addPurchase,
+  addStock,
   type CalendarDate,
+  careId,
   type Cancellation,
   type Deadline,
   type DeadlineAction,
@@ -24,7 +26,14 @@ import {
   withStandard,
 } from '@torisetsu/domain/library';
 import { parsePrice } from './price.ts';
-import { quantityInput, type QuantityInput, quantityMistake, toStandard } from './supply-input.ts';
+import {
+  quantityInput,
+  type QuantityInput,
+  quantityMistake,
+  stockMistake,
+  toStandard,
+  toStockInput,
+} from './supply-input.ts';
 
 /** 保証の入力。日付は、入れていなければ空 */
 export interface WarrantyInput {
@@ -46,7 +55,7 @@ export interface CancellationInput {
   readonly note: string;
 }
 
-/** 登録のときにだけ入れる、はじめの期限と支払いと、買った記録。後からは、詳細の画面で 1 つずつ直す */
+/** 登録のときにだけ入れる、はじめの期限と支払いと、買った記録と、家にある量。後からは、詳細の画面で 1 つずつ直す */
 export interface FirstEntries {
   /** 保存に失敗して押し直しても、同じ ID のままにする */
   readonly ids: {
@@ -54,12 +63,15 @@ export interface FirstEntries {
     readonly payment: string;
     readonly history: string;
     readonly purchase: string;
+    readonly stock: string;
   };
   readonly dueOn: string;
   /** 続く支払いの金額か、消耗品に払った額 */
   readonly amount: string;
   /** 消耗品を買った日 */
   readonly boughtOn: string;
+  /** 消耗品の、いま家にある量。単位を省けば、標準の単位 */
+  readonly stock: QuantityInput;
   /** 何か月ごとに払うか */
   readonly every: 1 | 12;
   /** 自動で続くものを、更新の前に知らせる */
@@ -129,7 +141,9 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
       payment: crypto.randomUUID(),
       history: crypto.randomUUID(),
       purchase: crypto.randomUUID(),
+      stock: careId(crypto.randomUUID()),
     },
+    stock: { quantity: '', unit: '' },
     ...{ dueOn: '', amount: '', boughtOn: today, every: 1, notifies: false, today },
   },
 });
@@ -247,7 +261,7 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     : null;
 }
 
-/** 消耗品の標準の量と、登録のときの、はじめの買った記録を入れる */
+/** 消耗品の標準の量と、登録のときの、はじめの買った記録と、家にある量を入れる */
 function withSupply(
   product: Product,
   { standard: entered, first }: ProductInput,
@@ -258,11 +272,21 @@ function withSupply(
   if (standard === null) return null;
   const measured = withStandard(product, standard, now);
   if (measured === 'invalid') return null;
-  if (!isNew || !first || isBlankPurchase(first)) return measured;
-  const [on, price] = [parseCalendarDate(first.boughtOn), parsePrice(first.amount)];
-  if (!on || on > first.today || price === undefined) return null;
-  const bought = addPurchase(measured, { id: first.ids.purchase, on, price }, now);
-  return typeof bought === 'string' ? null : bought;
+  if (!isNew || !first) return measured;
+  if (boughtMistake(first) !== null || firstStockMistake(first) !== null) return null;
+  const on = parseCalendarDate(first.boughtOn);
+  const purchase = { id: first.ids.purchase, price: parsePrice(first.amount) };
+  const bought =
+    on && !isBlankPurchase(first) ? addPurchase(measured, { ...purchase, on }, now) : measured;
+  if (typeof bought === 'string') return null;
+  const stock = toStockInput(first.ids.stock, { ...first.stock, on: first.today }, first.today);
+  if (!stock) return bought;
+  const counted = addStock(
+    bought,
+    { ...stock, unit: stock.unit?.trim() ? stock.unit : undefined },
+    now,
+  );
+  return typeof counted === 'string' ? null : counted;
 }
 
 /** 金額も日付も、入れていない */
@@ -336,7 +360,14 @@ function boughtMistake(first: FirstEntries | null): 'boughtOn' | 'amount' | null
   if (!first || isBlankPurchase(first)) return null;
   const on = parseCalendarDate(first.boughtOn);
   if (!on || on > first.today) return 'boughtOn';
-  return parsePrice(first.amount) === undefined ? 'amount' : null;
+  return first.amount.trim() !== '' && parsePrice(first.amount) === undefined ? 'amount' : null;
+}
+
+/** 量も単位も空なら、数えていない */
+function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit' | null {
+  if (stock.quantity.trim() === '' && stock.unit.trim() === '') return null;
+  const mistake = stockMistake({ ...stock, on: today }, today);
+  return mistake && (mistake === 'unit' ? 'stockUnit' : 'stock');
 }
 
 /**
@@ -352,6 +383,8 @@ export function firstMistake(
     | 'amount'
     | 'dueOn'
     | 'boughtOn'
+    | 'stock'
+    | 'stockUnit'
     | 'quantity'
     | 'unit'
     | 'purchasedOn'
@@ -365,7 +398,10 @@ export function firstMistake(
 } | null {
   if (input.name.trim() === '') return { item: 'name' };
   if (accepts(input.kind, 'purchases')) {
-    const mistake = quantityMistake(input.standard, before?.standard) ?? boughtMistake(input.first);
+    const mistake =
+      quantityMistake(input.standard, before?.standard) ??
+      boughtMistake(input.first) ??
+      (input.first && firstStockMistake(input.first));
     if (mistake) return { item: mistake };
   }
   const { amount, dueOn } = input.first ?? { amount: '', dueOn: '' };

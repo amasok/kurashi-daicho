@@ -1,4 +1,4 @@
-import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { type CalendarDate, oneLine, type StockInput } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { seenCare } from '../application/care-input.ts';
 import type { SoonRow } from '../application/lists.ts';
@@ -7,7 +7,7 @@ import { DonePanel } from './care-form.tsx';
 import { DoneButton } from './care.tsx';
 import { Done, usePanel } from './entry-sections.tsx';
 import { ProductImage } from './jpeg.tsx';
-import { calledName, dateText, daysLeftText } from './messages.ts';
+import { calledName, dateText, daysLeftText, recountedText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BoughtPanel } from './purchase-form.tsx';
 import { BoughtButton } from './supply.tsx';
@@ -53,12 +53,16 @@ export function SoonFrame({
                     ...(isOpen ? [key] : []),
                   ]);
                 }}
-                onDone={() => {
+                onDone={(after) => {
                   const name = calledName(row.entry.product);
                   setDone(
                     row.task
                       ? `「${name}」の「${oneLine(row.task.name)}」をやったことを記録しました。まちがえたときは、開いて記録を消してください。`
-                      : `「${name}」を買ったことを記録しました。まちがえたときは、開いて記録を消してください。`,
+                      : `「${name}」を買ったことを記録しました。${
+                          after
+                            ? `${recountedText(after)}まちがえたときは、開いて記録を消し、家にある量も直してください。`
+                            : 'まちがえたときは、開いて記録を消してください。'
+                        }`,
                   );
                 }}
               />
@@ -76,7 +80,7 @@ export function SoonFrame({
               {isWhole ? '近いものだけにする' : `ほかの ${String(more)} 件も見る`}
             </button>
           )}
-          <p className="aside">買った間隔と、メンテの間隔からの目安です。</p>
+          <p className="aside">買った間隔や家にある量と、メンテの間隔からの目安です。</p>
         </section>
       )}
     </>
@@ -96,7 +100,8 @@ function Row({
   today: CalendarDate;
   pane: TopPaneProps;
   onPanel: (isOpen: boolean) => void;
-  onDone: () => void;
+  /** @param after 数えた量にも足したなら、足した後の量 */
+  onDone: (after?: StockInput) => void;
 }) {
   const [card, panel, change] = usePanel<'bought' | 'done'>();
   const setPanel = (...next: Parameters<typeof change>) => {
@@ -112,10 +117,9 @@ function Row({
     onClose: () => {
       setPanel(null);
     },
-    onDone: () => {
-      setPanel(null, { returns: false });
-      onDone();
-    },
+  };
+  const close = () => {
+    setPanel(null, { returns: false });
   };
   return (
     <li>
@@ -156,8 +160,25 @@ function Row({
               />
             ))}
         </div>
-        {panel === 'bought' && <BoughtPanel {...panelProps} />}
-        {panel === 'done' && seen && <DonePanel {...panelProps} found={seen} />}
+        {panel === 'bought' && (
+          <BoughtPanel
+            {...panelProps}
+            onDone={(_on, after) => {
+              close();
+              onDone(after);
+            }}
+          />
+        )}
+        {panel === 'done' && seen && (
+          <DonePanel
+            {...panelProps}
+            found={seen}
+            onDone={() => {
+              close();
+              onDone();
+            }}
+          />
+        )}
       </div>
     </li>
   );

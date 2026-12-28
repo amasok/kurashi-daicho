@@ -23,7 +23,7 @@ export interface FieldState {
 }
 
 interface FieldProps extends FieldState {
-  label: string;
+  label: ReactNode;
   value: string;
   /** 欄の下に出す説明 */
   hint?: string | undefined;

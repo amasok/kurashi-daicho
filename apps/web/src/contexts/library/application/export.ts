@@ -18,6 +18,7 @@ import {
   type ProductDocument,
   type ProductFile,
   purchasesOf,
+  stocksOf,
   warrantyExpiry,
   type WarrantyType,
 } from '@torisetsu/domain/library';
@@ -418,6 +419,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     'メンテの記録',
     '車両情報',
     'ナンバーと車台番号',
+    '家にある量',
   ];
   const rows = readable.map(({ id, product }) => [
     vault,
@@ -492,6 +494,11 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     linesOf(vehicleRows(product.vehicle)),
     linesOf(numberRows(product.vehicleNumbers)),
+    // いちばん新しいもの。同じ日に数え直していれば、後のもの
+    stocksOf(product)
+      .slice(-1)
+      .map((stock) => `${stock.on} ${quantityText(stock)}`)
+      .join(),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }

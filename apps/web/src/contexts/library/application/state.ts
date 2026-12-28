@@ -256,6 +256,8 @@ export type WriteProblem =
   | 'too-many-history'
   /** 買った記録がいっぱいで、残っているどれよりも古い */
   | 'too-old'
+  /** 家にある量の記録がいっぱいで、残っているどれよりも古い */
+  | 'too-old-stock'
   /** メンテのやることの数 */
   | 'too-many-care'
   /** メンテの記録がいっぱいで、足しても、すぐに外れる古い日付 */

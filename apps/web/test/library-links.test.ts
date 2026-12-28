@@ -205,7 +205,7 @@ describe('書き出し', () => {
     expect(csv).toContain(',"リンク","標準の量","買った記録",');
     // 名前の改行で、別のリンクに見せない
     expect(csv).toContain(
-      `"説明書 取扱説明書 ${MANUAL.url}\nレシート 1 枚目 レシート 2 枚目 https://evil.example/ ${RECEIPT.url}",,"","","","",""\r\n`,
+      `"説明書 取扱説明書 ${MANUAL.url}\nレシート 1 枚目 レシート 2 枚目 https://evil.example/ ${RECEIPT.url}",,"","","","","",""\r\n`,
     );
   });
 

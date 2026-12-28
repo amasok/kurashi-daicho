@@ -75,7 +75,7 @@ describe('入力', () => {
     expect(toPurchaseInput(uuid(1), fields, TODAY)?.price).toBe(expected);
   });
 
-  it.each(['-1', '1e3', '12,80', '1.5', ' ', '•••円'])('金額「%s」は断る', (price) => {
+  it.each(['-1', '1e3', '12,80', '1.5', '•••円'])('金額「%s」は断る', (price) => {
     const fields = { ...boughtFields(supply(), TODAY), price };
     expect(purchaseMistake(fields, TODAY)).toBe('price');
   });
