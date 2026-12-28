@@ -326,6 +326,16 @@ describe('直近の 10 回の境目', () => {
     expect((await made.open(id)).fuel).toContainEqual(future);
   });
 
+  it('直近の 10 回に先の日付があっても、月の平均に入れない', async () => {
+    const made = await start();
+    const monthly = Array.from({ length: 9 }, (_, index) =>
+      fillOn(hex(index), day(4 + index, 1), 1000 + index * 300),
+    );
+    const id = await made.add({ fuel: [...monthly, fillOn(hex(9), '2027-03-01', 4000)] });
+    const read = await answer(made.agent, 'get_product', { id });
+    expect(read.fuelSummary).toMatchObject({ spending: { monthly: 6000, months: 6 } });
+  });
+
   it('壊れた値が数百個あっても、読めて、足せて、記録は開けるまま', async () => {
     const made = await start();
     const broken = [
@@ -379,6 +389,11 @@ describe('満タン', () => {
     const again = await answer(made.agent, 'update_product', { id, version: 3, fuel: same });
     expect([again.isError, again.updated]).toEqual([false, false]);
     expect(await dump()).toBe(before);
+    // 満タンでないに直すと、その区間の燃費は出なくなる
+    const partial = [{ id: found.fill?.id, full: false }];
+    await answer(made.agent, 'update_product', { id, version: 3, fuel: partial });
+    const changed = await answer(made.agent, 'get_product', { id });
+    expect([changed.fuel?.[0]?.full, changed.fuel?.[0]?.kmPerLiter]).toEqual([false, undefined]);
   });
 });
 
