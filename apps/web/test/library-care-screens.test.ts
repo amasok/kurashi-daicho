@@ -109,6 +109,7 @@ describe('やることの入力', () => {
     [null, { every: '５２０', unit: 'week' }],
     [null, { every: '2 週間', unit: 'week' }],
     [null, { every: '6ヶ月' }],
+    [null, { every: '6ヵ月' }],
     [null, { distance: '5,000 km', lastOn: '2026-12-28' }],
     [null, {}],
   ] as const)('%s: %o', (mistake, part) => {

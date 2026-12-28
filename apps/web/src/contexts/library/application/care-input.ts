@@ -41,7 +41,7 @@ export const hasOdometer = (product: Pick<AnyProduct, 'kind'>): boolean =>
 const COUNT_UNITS = {
   km: /\s*(?:km|キロ)$/,
   week: /\s*週間?$/,
-  month: /\s*[かヶカケ]月$/,
+  month: /\s*[かヵヶカケ]月$/,
 } as const;
 
 /** 全角の数字と、3 桁ごとのカンマと、後ろの単位も読む。数でないものと、範囲を外れたものは undefined */
