@@ -49,6 +49,20 @@ export const MIN_QUANTITY = 0.001;
 export const MAX_UNIT_LENGTH = 10;
 export const MAX_SHOP_LENGTH = 40;
 export const MAX_PURCHASE_NOTE_LENGTH = 100;
+/** 1 つの記録に入れられる、メンテのやることの数 */
+export const MAX_CARE_TASKS = 12;
+/** 1 つの記録に入れられる、メンテをやった記録の数。超えたら、古いものから外す (`care-limit.ts`) */
+export const MAX_CARE_RECORDS = 30;
+/** やることの名前の長さの上限。店とメモは、買った記録と同じ */
+export const MAX_CARE_NAME_LENGTH = 40;
+/** メンテの間隔の上限。どちらも 10 年 */
+export const MAX_CARE_EVERY = { week: 520, month: 120 } as const;
+/** メンテの間隔にする距離と、走行距離の上限 (km) */
+export const MAX_CARE_DISTANCE = 999_999;
+export const MAX_ODOMETER = 9_999_999;
+/** 車両情報の、文と、量 (L) の上限 */
+export const MAX_VEHICLE_TEXT_LENGTH = 40;
+export const MAX_LITERS = 999;
 /** 違約金と、更新のメモの長さの上限 */
 export const MAX_SHORT_NOTE_LENGTH = 200;
 /** 期限の長さと、支払いの周期の上限 (月) */
@@ -158,6 +172,65 @@ export interface Purchase {
   readonly unit?: string;
   readonly shop?: string;
   readonly note?: string;
+}
+
+/** 定期メンテの、やること。範囲を外れた値の扱いは `care.ts` */
+export interface CareTask {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  /** 「オイル交換」「換気扇」 */
+  readonly name: string;
+  /** 何週か何か月ごとか。`unit` は `week`・`month`。知らない値も読む */
+  readonly every?: number;
+  readonly unit?: string;
+  /** 何 km ごとか。車だけ。両方あれば、早いほう */
+  readonly distance?: number;
+  /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
+}
+
+/** メンテをやった記録 */
+export interface CareRecord {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  readonly taskId: string;
+  readonly on: CalendarDate;
+  /** 払った額。税込みの円 */
+  readonly price?: number;
+  readonly shop?: string;
+  /** そのときの走行距離 (km)。車だけ */
+  readonly odometer?: number;
+  readonly note?: string;
+}
+
+/** 車両情報。購入日・購入金額・メーカー・型番は、ほかの種類と同じ所に置く */
+export interface Vehicle {
+  /** 初度登録の年月。`2026-03` */
+  readonly firstRegistered?: string;
+  readonly grade?: string;
+  readonly color?: string;
+  /** 買ったときの走行距離 (km) */
+  readonly odometer?: number;
+  /** `FUEL_TYPES` の値。知らない値も読む */
+  readonly fuel?: string;
+  /** タンクの容量 (L) */
+  readonly tank?: number;
+  readonly tire?: string;
+  /** オイルの粘度。「0W-20」 */
+  readonly oil?: string;
+  /** オイルの量 (L) */
+  readonly oilQuantity?: number;
+  readonly battery?: string;
+  readonly wiper?: string;
+}
+
+/**
+ * ナンバーと車台番号。エージェントには見せず、書かせない。`Vehicle` と分けて置き、サーバーは、記録を開いた
+ * 所で、この項目ごと外す (docs/care.md の「番号を、エージェントに出さない」)
+ */
+export interface VehicleNumbers {
+  readonly plate?: string;
+  readonly chassis?: string;
 }
 
 /** 解約のしかた */
@@ -271,6 +344,10 @@ export interface Product {
   readonly history?: readonly HistoryEntry[];
   readonly standard?: Standard;
   readonly purchases?: readonly Purchase[];
+  readonly care?: readonly CareTask[];
+  readonly careLog?: readonly CareRecord[];
+  readonly vehicle?: Vehicle;
+  readonly vehicleNumbers?: VehicleNumbers;
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly picture?: Picture;
@@ -300,6 +377,8 @@ const MAX_TIME = 8.64e15;
 const MAX_DEPTH = 32;
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** メンテの短い ID。前の画面が読めるように、ほかと同じ長い ID も読む */
+const CARE_ID = /^[0-9a-f-]{12,36}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
@@ -335,6 +414,7 @@ const isId = matches(ID);
 const isTime = integer(0, MAX_TIME);
 const isDate: Check = (value) =>
   typeof value === 'string' && parseCalendarDate(value) !== undefined;
+const isMonth: Check = (value) => typeof value === 'string' && isDate(`${value}-01`);
 const textWithin =
   (length: number): Check =>
   (value) =>
@@ -423,6 +503,44 @@ const PURCHASE = {
   note: optional(isAnyText),
 } satisfies Record<keyof Purchase, Check>;
 
+const CARE = {
+  id: matches(CARE_ID),
+  name: isAnyText,
+  every: optional(isNumber),
+  unit: optional(isAnyText),
+  distance: optional(isNumber),
+  notice: optional(isNotice),
+} satisfies Record<keyof CareTask, Check>;
+
+const CARE_LOG = {
+  id: matches(CARE_ID),
+  taskId: matches(CARE_ID),
+  on: isDate,
+  price: optional(isNumber),
+  shop: optional(isAnyText),
+  odometer: optional(isNumber),
+  note: optional(isAnyText),
+} satisfies Record<keyof CareRecord, Check>;
+
+const VEHICLE = {
+  firstRegistered: optional(isMonth),
+  grade: optional(isAnyText),
+  color: optional(isAnyText),
+  odometer: optional(isNumber),
+  fuel: optional(isAnyText),
+  tank: optional(isNumber),
+  tire: optional(isAnyText),
+  oil: optional(isAnyText),
+  oilQuantity: optional(isNumber),
+  battery: optional(isAnyText),
+  wiper: optional(isAnyText),
+} satisfies Record<keyof Vehicle, Check>;
+
+const VEHICLE_NUMBERS = {
+  plate: optional(isAnyText),
+  chassis: optional(isAnyText),
+} satisfies Record<keyof VehicleNumbers, Check>;
+
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
   url: optional(isLinkUrl),
@@ -491,6 +609,10 @@ const PRODUCT = {
   history: optional(listOf(HISTORY)),
   standard: optional(fieldsOf(STANDARD)),
   purchases: optional(listOf(PURCHASE)),
+  care: optional(listOf(CARE)),
+  careLog: optional(listOf(CARE_LOG)),
+  vehicle: optional(fieldsOf(VEHICLE)),
+  vehicleNumbers: optional(fieldsOf(VEHICLE_NUMBERS)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   picture: optional(fieldsOf(PICTURE)),
@@ -513,6 +635,10 @@ export const KNOWN_FIELDS = {
   history: Object.keys(HISTORY),
   standard: Object.keys(STANDARD),
   purchase: Object.keys(PURCHASE),
+  care: Object.keys(CARE),
+  careLog: Object.keys(CARE_LOG),
+  vehicle: Object.keys(VEHICLE),
+  vehicleNumbers: Object.keys(VEHICLE_NUMBERS),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
 } as const;

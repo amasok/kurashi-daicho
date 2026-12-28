@@ -49,6 +49,10 @@ const WRITTEN: readonly Conflict['item'][] = [
   'cancellation',
   'disposal',
   'purchase',
+  'care',
+  'careLog',
+  'vehicle',
+  'vehicleNumbers',
 ];
 
 /** 送信待ちの重なり。選び終わるまで、自分の変更は消さない */

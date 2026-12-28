@@ -13,7 +13,20 @@ import { openRecordKey, type VaultKeys } from './session.ts';
 
 // 製品とトークンの名前の暗号文を、開くか作る。平文のバイト列は、使い終わったら 0 で埋める
 
+/** 記録。ナンバーと車台番号は、`openProduct` で外してある (docs/care.md) */
 export type AnyProduct = Product | NewerProduct;
+
+/**
+ * 外した番号。道具に渡した記録ごとに覚えておき、書くときに戻す。道具は、番号があることも知らない。
+ * 記録が使い終わられると、一緒に消える
+ */
+const heldNumbers = new WeakMap<object, Product['vehicleNumbers']>();
+
+function withoutNumbers(product: Product | NewerProduct): AnyProduct {
+  const { vehicleNumbers, ...shown } = product;
+  heldNumbers.set(shown, vehicleNumbers);
+  return shown;
+}
 
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
@@ -22,7 +35,7 @@ const UNKNOWN_AGENT = 'AI のエージェント';
 export const HIDDEN = 'hidden';
 
 /**
- * 暗号文を開く。どの道具も、ここを通る
+ * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined
  */
 export async function openProduct(
@@ -47,7 +60,7 @@ export async function openProduct(
   }
   const parsed = parseProduct(json);
   const product = parsed.status === 'invalid' ? undefined : parsed.product;
-  if (product) return product.kind === PERSON && !showsPeople ? HIDDEN : product;
+  if (product) return product.kind === PERSON && !showsPeople ? HIDDEN : withoutNumbers(product);
   // 読めないものの数にも、「人」を入れない
   return !showsPeople && isPerson(json) ? HIDDEN : undefined;
 }
@@ -64,14 +77,23 @@ function isPerson(json: string): boolean {
   }
 }
 
-/** @param version 書いた後の版 */
+/**
+ * ナンバーと車台番号は、道具が入れても捨て、`openProduct` で外したものを戻す
+ * @param version 書いた後の版
+ * @param opened 直すときは、`openProduct` が返したもの。新しく足すときは undefined
+ */
 export async function sealProduct(
   { vaultId, keyVersion }: AgentSession,
   key: RecordKey,
   { id, version }: Pick<SealedProduct, 'id' | 'version'>,
   product: Product,
+  opened: object | undefined,
 ): Promise<{ readonly record: string; readonly bytes: number }> {
-  const plaintext = new TextEncoder().encode(JSON.stringify(product));
+  // 外したことを忘れて書くと、人が入れた番号が消える
+  if (opened && !heldNumbers.has(opened)) throw new Error('not an opened product');
+  const vehicleNumbers = opened && heldNumbers.get(opened);
+  const whole = { ...product, vehicleNumbers };
+  const plaintext = new TextEncoder().encode(JSON.stringify(whole));
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };
     const record = await encryptRecord(key, context, plaintext);

@@ -16,7 +16,11 @@ type OptionalField =
   | 'cancellation'
   | 'disposal'
   /** 買った記録と、標準の量 */
-  | 'purchases';
+  | 'purchases'
+  /** 定期メンテの、やることと、やった記録 */
+  | 'care'
+  /** 車両情報・番号・走行距離 */
+  | 'vehicle';
 
 export interface KindRule {
   readonly name: string;
@@ -27,7 +31,7 @@ export interface KindRule {
 
 const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
 
-/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md)。登録・詳細・エージェントの道具が、同じものを使う */
+/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md)。登録・詳細・エージェントの道具が、同じものを使う */
 export const KINDS = {
   product: {
     name: '製品',
@@ -45,12 +49,22 @@ export const KINDS = {
   },
   car: {
     name: '車',
-    fields: [...COMMON, 'maker', 'model', 'purchasedOn', 'price', 'warranties', 'disposal'],
+    fields: [
+      ...COMMON,
+      'maker',
+      'model',
+      'purchasedOn',
+      'price',
+      'warranties',
+      'disposal',
+      'care',
+      'vehicle',
+    ],
     documents: 'below-deadlines',
   },
   home: {
     name: '家',
-    fields: [...COMMON, 'purchasedOn', 'price', 'disposal'],
+    fields: [...COMMON, 'purchasedOn', 'price', 'disposal', 'care'],
     documents: 'above-deadlines',
   },
   contract: {

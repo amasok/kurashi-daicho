@@ -121,16 +121,18 @@ export function nearestDeadline(product: AnyProduct, today: CalendarDate) {
   );
 }
 
+/** 使える日数だけを、重なりを除いて遠い順に */
+export const usableNotice = (notice: readonly number[]): readonly number[] =>
+  [...new Set(notice)]
+    .filter((days) => Number.isInteger(days) && days >= 0 && days <= MAX_NOTICE_DAYS)
+    .sort((a, b) => b - a);
+
 /** 何日前に知らせるか。遠い順。知らせないなら空 */
 export function noticeDaysOf(
   product: Pick<AnyProduct, 'kind'>,
   deadline: Pick<Deadline, 'name' | 'action' | 'months' | 'notice'>,
 ): readonly number[] {
-  if (deadline.notice) {
-    return [...new Set(deadline.notice)]
-      .filter((days) => Number.isInteger(days) && days >= 0 && days <= MAX_NOTICE_DAYS)
-      .sort((a, b) => b - a);
-  }
+  if (deadline.notice) return usableNotice(deadline.notice);
   const kind = kindOf(product);
   if (actionOf(deadline) === 'auto' || kind === 'contract') return [];
   if (kind === 'person') return [365, 180, 90];

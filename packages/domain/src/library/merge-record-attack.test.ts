@@ -8,7 +8,7 @@ import { mergeProducts, type Side } from './merge.ts';
 import { paidEstimate } from './money.ts';
 import { parseProduct as parsePrevious } from './previous-product.fixture.ts';
 import { type Deadline, type Payment, parseProduct, type Product } from './product.ts';
-import { date, everything, id, without } from './test-support.ts';
+import { careIdOf, date, everything, id, without } from './test-support.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -38,7 +38,9 @@ const listOf = (product: Product, item: ListItem) =>
   (product[LISTS[item]] ?? []) as readonly Fields[];
 
 const base = (): Product => {
-  const plain = without(everything, 'disposedOn', 'disposal');
+  const { careLog = [], ...rest } = without(everything, 'disposedOn', 'disposal');
+  // やることを消しても、記録が残っていれば戻る。ここでは項目ごとの決まりだけを見るので、切り離しておく
+  const plain = { ...rest, careLog: careLog.map((found) => ({ ...found, taskId: careIdOf(99) })) };
   return JSON.parse(JSON.stringify(plain)) as Product;
 };
 
@@ -73,7 +75,9 @@ function change(next: Random, product: Product, value: () => string): Product {
     case 4:
       if (item === 'deadline') return put({ name: value() });
       if (item === 'payment') return put({ name: value() });
-      if (item === 'history' || item === 'purchase') return put({ note: value() });
+      if (item === 'care') return put({ name: value() });
+      if (item === 'history' || item === 'purchase' || item === 'careLog')
+        return put({ note: value() });
       if (item === 'link') return put({ name: value() });
       return put({ notice: [n()] });
     case 5:
@@ -83,15 +87,21 @@ function change(next: Random, product: Product, value: () => string): Product {
     case 6:
       return target ? withList(list.filter((found) => found !== target)) : product;
     case 7: {
-      const added = id(500 + next(3));
+      const isCare = item === 'care' || item === 'careLog';
+      const added = isCare ? careIdOf(500 + next(3)) : id(500 + next(3));
       if (list.some((found) => found.id === added) || item === 'link' || item === 'warranty')
         return product;
       const made =
         item === 'deadline'
           ? { id: added, name: value(), action: 'renew', dueOn: date('2027-03-01') }
-          : item === 'payment'
+          : item === 'payment' || item === 'care'
             ? { id: added, name: value() }
-            : { id: added, on: date('2026-07-01'), note: value() };
+            : {
+                id: added,
+                on: date('2026-07-01'),
+                note: value(),
+                ...(isCare && { taskId: careIdOf(99) }),
+              };
       return withList([...list, made]);
     }
     case 8:

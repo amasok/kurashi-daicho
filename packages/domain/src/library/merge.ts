@@ -1,5 +1,7 @@
 import { settled } from './documents.ts';
+import { careWithin, withTasksOf } from './care-limit.ts';
 import { isEqual } from './equal.ts';
+import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
 import {
@@ -14,10 +16,13 @@ import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { withinLimit } from './purchase-limit.ts';
+import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
   type Cancellation,
+  type CareRecord,
+  type CareTask,
   type Deadline,
   type Disposal,
   type HistoryEntry,
@@ -29,6 +34,8 @@ import {
   type ProductLink,
   type Purchase,
   type Standard,
+  type Vehicle,
+  type VehicleNumbers,
   type Warranty,
 } from './product.ts';
 
@@ -51,7 +58,13 @@ export type Conflict = {
   | {
       readonly item: Exclude<
         SingleField,
-        'price' | 'picture' | 'cancellation' | 'disposal' | 'standard'
+        | 'price'
+        | 'picture'
+        | 'cancellation'
+        | 'disposal'
+        | 'standard'
+        | 'vehicle'
+        | 'vehicleNumbers'
       >;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
@@ -80,6 +93,16 @@ export type Conflict = {
       readonly item: 'standard';
       readonly mine: Standard | undefined;
       readonly theirs: Standard | undefined;
+    }
+  | {
+      readonly item: 'vehicle';
+      readonly mine: Vehicle | undefined;
+      readonly theirs: Vehicle | undefined;
+    }
+  | {
+      readonly item: 'vehicleNumbers';
+      readonly mine: VehicleNumbers | undefined;
+      readonly theirs: VehicleNumbers | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -117,6 +140,16 @@ export type Conflict = {
       readonly mine: Purchase | undefined;
       readonly theirs: Purchase | undefined;
     }
+  | {
+      readonly item: 'care';
+      readonly mine: CareTask | undefined;
+      readonly theirs: CareTask | undefined;
+    }
+  | {
+      readonly item: 'careLog';
+      readonly mine: CareRecord | undefined;
+      readonly theirs: CareRecord | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -135,7 +168,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・メンテは、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -203,14 +236,24 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const warranties = mergeList('warranty');
   const purchases = mergeList('purchase') as readonly Purchase[];
   const keptPurchases = withinLimit(purchases, mine, theirs);
-  const optionalLists = (['link', 'deadline', 'payment', 'history', 'purchase'] as const).map(
-    (item) => {
-      const list = item === 'purchase' ? keptPurchases : mergeList(item);
-      // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
-      const isKept = list.length > 0 || theirs[LISTS[item]]?.length === 0;
-      return [LISTS[item], isKept ? list : undefined] as const;
-    },
-  );
+  const careLog = mergeList('careLog') as readonly CareRecord[];
+  const keptCareLog = careWithin(careLog, mine, theirs);
+  const care = withTasksOf(keptCareLog, mergeList('care') as readonly CareTask[], all);
+  const optionalLists = (
+    [
+      ['link', mergeList('link')],
+      ['deadline', mergeList('deadline')],
+      ['payment', mergeList('payment')],
+      ['history', mergeList('history')],
+      ['purchase', keptPurchases],
+      ['care', care],
+      ['careLog', keptCareLog],
+    ] as const
+  ).map(([item, list]) => {
+    // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
+    const isKept = list.length > 0 || theirs[LISTS[item]]?.length === 0;
+    return [LISTS[item], isKept ? list : undefined] as const;
+  });
 
   const documents = mergeItems(
     alignDeletions(mapVersions(versions, (product) => product.documents)),
@@ -247,9 +290,14 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     ].filter(([, value]) => value !== undefined),
   ) as unknown as Product;
   // 上限で外したものに、「消した」という印を残さない
-  const dropped = purchases
-    .filter((purchase) => !keptPurchases.includes(purchase))
-    .map(({ id }) => itemKey('purchase', id));
+  const dropped = [
+    ...purchases
+      .filter((purchase) => !keptPurchases.includes(purchase))
+      .map(({ id }) => itemKey('purchase', id)),
+    ...careLog
+      .filter((record) => !keptCareLog.includes(record))
+      .map(({ id }) => itemKey('careLog', id)),
+  ];
   const agent = mergeAgent(
     versions,
     product,
@@ -433,13 +481,22 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     const { how } = value as Disposal;
     return how === undefined || isKnownHow(how) ? {} : { how };
   },
+  care: (value) => {
+    const { unit } = value as CareTask;
+    return unit === undefined || isKnownCareUnit(unit) ? {} : { unit };
+  },
+  vehicle: (value) => {
+    const { fuel } = value as Vehicle;
+    return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
+  },
 };
 
 /** 両方にあるものの、知らない項目か、知らない値が違うか */
 function hasUnseenDifference(item: ListItem | SingleField, mine: unknown, theirs: unknown) {
   if (!(item in LISTS) && !(item in KNOWN_FIELDS)) return false;
   if (mine === undefined || theirs === undefined) return false;
-  const known = KNOWN_FIELDS[item as ListItem | 'cancellation' | 'disposal' | 'standard'];
+  const known =
+    KNOWN_FIELDS[item as ListItem | (Exclude<SingleField, 'name'> & keyof typeof KNOWN_FIELDS)];
   const unseen = (value: unknown) => ({
     ...unknownFields(value as object, known),
     ...UNSEEN_VALUES[item]?.(value as object),

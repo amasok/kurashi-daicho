@@ -2,6 +2,7 @@ import {
   addDays,
   addMonths,
   type CalendarDate,
+  careNotices,
   dateInJapan,
   daysBetween,
   deadlinesOf,
@@ -75,6 +76,14 @@ function addDaysOf(
       if (following <= due) break;
       due = following;
       left = daysBetween(today, due);
+    }
+  }
+  // メンテの目安は、次にやるまで進まない (docs/care.md)
+  for (const { dueOn, notice } of careNotices(product, today)) {
+    const left = daysBetween(today, dueOn);
+    for (const before of notice) {
+      const offset = left - before;
+      if (offset >= 0 && offset <= last) found.add(offset);
     }
   }
 }

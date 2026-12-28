@@ -1,13 +1,11 @@
 import { markItemChecked } from './agent-mark.ts';
-import { addDays, addMonths, type CalendarDate, daysBetween } from './calendar-date.ts';
+import { addDays, type CalendarDate, daysBetween } from './calendar-date.ts';
 import { without } from './entries.ts';
 import { itemKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { oneLine } from './links.ts';
-import { toYen } from './money.ts';
+import { isPrice, recentSpending, soonLead, type Spending, withinDays } from './estimate.ts';
 import {
-  MAX_LIVE_RECORD_BYTES,
-  MAX_PRICE,
   MAX_PURCHASE_NOTE_LENGTH,
   MAX_PURCHASES,
   MAX_QUANTITY,
@@ -19,6 +17,7 @@ import {
   type Purchase,
   type Standard,
 } from './product.ts';
+import { fits, sized } from './record-input.ts';
 import { oldestOf } from './purchase-limit.ts';
 import { fold } from './search.ts';
 
@@ -30,29 +29,16 @@ type AnyProduct = Product | NewerProduct;
 const RULES = {
   /** 間隔と単価の中央値に使う、直近の回数 */
   recent: 6,
-  /** 「そろそろ」にするのは、目安の何日前からか */
-  soonDays: 7,
-  /** 間隔が短いものは、間隔をこれで割った日数の前から */
-  soonDivisor: 5,
   /** 見込みの何倍の日数がたったら「買わなくなった？」にするか */
   lapsedTimes: 2,
   /** 値上がりとみなす、上がった割合 */
   rise: 0.15,
   /** 値上がりを見るのに要る、前の記録の数 */
   previousPrices: 2,
-  /** 月の平均を出す、直近の月数 */
-  months: 6,
 } as const;
-
-/** 見込みの日数の上限。日付のまちがいや極端な量で、暦に収まらない日を出さない */
-const MAX_EXPECTED_DAYS = 3650;
-/** 暗号にすると増えるバイト数 (形の版 1、IV 12、確かめる値 16) */
-const SEALED_OVERHEAD = 29;
 
 const isQuantity = (quantity: number | undefined): quantity is number =>
   quantity !== undefined && quantity >= MIN_QUANTITY && quantity <= MAX_QUANTITY;
-const isPrice = (price: number | undefined): price is number =>
-  Number.isInteger(price) && Number(price) >= 0 && Number(price) <= MAX_PRICE;
 
 /** 買った記録。古い順で、同じ日なら並びの順。範囲を外れた値も、そのまま返す */
 export const purchasesOf = ({ purchases = [] }: Pick<AnyProduct, 'purchases'>): Purchase[] =>
@@ -213,10 +199,6 @@ function toPurchase(
   };
 }
 
-const fits = (text: string, length: number, before: string | undefined): boolean =>
-  text.isWellFormed() &&
-  (text.length <= length || text === before?.trim() || text === oneLine(before ?? '').trim());
-
 /** 1 つもなくなったら、項目ごと外す */
 const withPurchases = (
   product: Product,
@@ -227,16 +209,6 @@ const withPurchases = (
   ...(purchases.length > 0 && { purchases }),
   editedAt,
 });
-
-/** 端末に置く前に断る。前より小さくなるなら、超えていても断らない。減らせなくなるため */
-function sized(before: Product, after: Product): Product | 'too-large' {
-  const bytes = sealedBytes(after);
-  return bytes > MAX_LIVE_RECORD_BYTES && bytes > sealedBytes(before) ? 'too-large' : after;
-}
-
-const sealedBytes = (product: Product): number =>
-  encodeURIComponent(JSON.stringify(product)).replace(/%[0-9A-F]{2}/g, '_').length +
-  SEALED_OVERHEAD;
 
 /** 単位の書き方の違い (全角、大文字) をそろえる。g と kg のような換算はしない */
 const unitKey = ({ unit = '' }: Pick<Purchase, 'unit'>): string => fold(unit);
@@ -266,7 +238,7 @@ export function supplyOutlook(product: AnyProduct, today: CalendarDate): Outlook
   const expectedDays = expectedDaysOf(days, last);
   const dueOn = addDays(last.on, expectedDays);
   const daysLeft = daysBetween(today, dueOn);
-  const lead = Math.min(RULES.soonDays, Math.floor(expectedDays / RULES.soonDivisor));
+  const lead = soonLead(expectedDays);
   const isLapsed = daysBetween(last.on, today) >= expectedDays * RULES.lapsedTimes;
   const status = isLapsed ? 'lapsed' : daysLeft <= lead ? 'soon' : 'later';
   return { status, dueOn, daysLeft, expectedDays, lastOn: last.on };
@@ -317,7 +289,7 @@ function expectedDaysOf(days: readonly PurchaseDay[], last: PurchaseDay): number
       ? recentMedian(paces) * last.quantity
       : recentMedian(spans.map(({ length }) => length));
   // 割って掛けたときの小さなずれで、日が変わらないようにする
-  return Math.min(MAX_EXPECTED_DAYS, Math.max(1, Math.round(Number(expected.toFixed(6)))));
+  return withinDays(Math.round(Number(expected.toFixed(6))));
 }
 
 /** 直近の回の中央値。values は古い順で、1 つ以上 */
@@ -367,13 +339,6 @@ export function priceRise(product: AnyProduct, today: CalendarDate): PriceRise |
   return rate >= RULES.rise ? { latest: latest.amount, usual, rate } : undefined;
 }
 
-export interface Spending {
-  /** 月の平均 (円) */
-  readonly monthly: number;
-  /** 何か月分の平均か。1 から 6 */
-  readonly months: number;
-}
-
 /**
  * 消耗品に払った額の、月の平均。はじめの記録から 6 か月たっていなければ、たった月数で割り、
  * 1 か月に満たない分は 1 か月と数える。払った額なので、もう買わないものの分も入れる
@@ -387,14 +352,5 @@ export function supplySpending(
     .filter((product) => product.deletedAt === undefined && accepts(kindOf(product), 'purchases'))
     .flatMap((product) => boughtBy(product, today))
     .flatMap(({ on, price }) => (isPrice(price) ? [{ on, price }] : []));
-  if (paid.length === 0) return undefined;
-  const isAllWithin = (months: number) => {
-    const from = addMonths(today, -months);
-    return paid.every(({ on }) => on > from);
-  };
-  let months = 1;
-  while (months < RULES.months && !isAllWithin(months)) months += 1;
-  const from = addMonths(today, -months);
-  const total = paid.reduce((sum, { on, price }) => (on > from ? sum + price : sum), 0);
-  return { monthly: toYen(total / months), months };
+  return recentSpending(paid, today);
 }

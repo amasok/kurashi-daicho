@@ -256,7 +256,7 @@ export async function writeEdit(
   if (parsed.status !== 'editable') throw new Error('invalid product');
   const { product } = parsed;
   const next = { id, version: version + 1 };
-  const { record, bytes } = await sealProduct(session, keys.current, next, product);
+  const { record, bytes } = await sealProduct(session, keys.current, next, product, before);
   // 消す印の分は空けてあるので、消すときは確かめない
   if (action !== 'delete' && bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
 

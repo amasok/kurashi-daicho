@@ -223,7 +223,7 @@ export async function sealNew(
   const by = session.isShared ? session.accountId : undefined;
   const product = readable(addedByAgent(entered, name, at, by));
   const target = { id: productId, version: 1 };
-  const sealed = await sealProduct(session, keys.current, target, product);
+  const sealed = await sealProduct(session, keys.current, target, product, undefined);
   const notice = await sealNotice(session, keys.current, 'add', name, product);
   return { ...sealed, productId, writeId: crypto.randomUUID(), product, notice, manualProblem };
 }

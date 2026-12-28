@@ -3,6 +3,8 @@ import {
   type AgentMark,
   type CalendarDate,
   type Cancellation,
+  type CareRecord,
+  type CareTask,
   type Conflict,
   type Deadline,
   type DeadlineAction,
@@ -38,6 +40,10 @@ import {
   type UrlProblem,
   type Warranty,
   WARRANTY_NAMES,
+  FUEL_NAMES,
+  isKnownFuel,
+  type Vehicle,
+  type VehicleNumbers,
 } from '@torisetsu/domain/library';
 import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
@@ -223,6 +229,8 @@ export const ITEM_NAMES = {
   cancellation: '解約のしかた',
   disposal: '手放した記録',
   standard: '標準の量',
+  vehicle: '車両情報',
+  vehicleNumbers: 'ナンバーと車台番号',
 };
 export { PICTURE_NAME };
 /** 種類に合わせた、項目の名前 */
@@ -250,6 +258,8 @@ export const CONFLICT_NAMES = {
   payment: '支払い',
   history: '更新と金額の記録',
   purchase: '買った記録',
+  care: 'メンテ',
+  careLog: 'メンテの記録',
   picture: PICTURE_NAME,
 };
 
@@ -559,7 +569,7 @@ const deadlineText = (deadline: Deadline): string =>
       (deadline.months === undefined ? '' : `、${String(deadline.months)} か月ごと`),
   ) + noticeText(deadline.notice);
 
-type Named = Pick<Product, 'deadlines' | 'payments' | 'kind'>;
+type Named = Pick<Product, 'deadlines' | 'payments' | 'care' | 'kind'>;
 
 /** 重なりの片方の記録と、もう片方の記録 */
 interface Sides {
@@ -569,11 +579,11 @@ interface Sides {
 }
 
 /**
- * 記録が指す、期限か支払いの名前。片方で消していても、もう片方に残っていれば、その名前を出す
+ * 記録が指す、期限か支払いかメンテの名前。片方で消していても、もう片方に残っていれば、その名前を出す
  * @param otherId もう片方の値が指すもの。どちらも名前が分からなくて違うものなら、見分けられるようにする
  */
 function nameIn(
-  list: 'deadlines' | 'payments',
+  list: 'deadlines' | 'payments' | 'care',
   id: string,
   { own, other, side }: Sides,
   otherId?: string,
@@ -667,6 +677,61 @@ const purchaseText = (
     note,
   );
 
+/** 1 行ずつ「項目 値」にする。入れていないものは出さない */
+const fieldsText = (fields: readonly (readonly [string, string | undefined])[]): string =>
+  linesOf(...fields.map(([name, value]) => value !== undefined && `${name} ${oneLine(value)}`));
+
+const withUnit = (value: number | undefined, unit: string): string | undefined =>
+  value === undefined ? undefined : `${value.toLocaleString('ja-JP')} ${unit}`;
+
+function careTaskText({ name, every, unit, distance, notice }: CareTask): string {
+  const units: Partial<Record<string, string>> = { week: '週', month: 'か月' };
+  return (
+    linesOf(
+      oneLine(name),
+      every !== undefined && `${String(every)} ${units[unit ?? ''] ?? '（分からない単位）'}ごと`,
+      distance !== undefined && `${distance.toLocaleString('ja-JP')} km ごと`,
+    ) + noticeText(notice)
+  );
+}
+
+const careRecordText = (
+  { on, taskId, price, shop, odometer, note }: CareRecord,
+  sides: Sides,
+  other: CareRecord | undefined,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${dateText(on)}に「${nameIn('care', taskId, sides, other?.taskId)}」をやった`,
+    price !== undefined && amountText(price),
+    shop !== undefined && oneLine(shop),
+    withUnit(odometer, 'km'),
+    note,
+  );
+
+function vehicleText(vehicle: Vehicle): string {
+  const { firstRegistered, fuel } = vehicle;
+  return fieldsText([
+    ['初度登録', firstRegistered?.replace(/^(\d+)-0?(\d+)$/, '$1年$2月')],
+    ['グレード', vehicle.grade],
+    ['色', vehicle.color],
+    ['買ったときの走行距離', withUnit(vehicle.odometer, 'km')],
+    ['燃料', fuel !== undefined && isKnownFuel(fuel) ? FUEL_NAMES[fuel] : fuel],
+    ['タンクの容量', withUnit(vehicle.tank, 'L')],
+    ['タイヤのサイズ', vehicle.tire],
+    ['オイルの粘度', vehicle.oil],
+    ['オイルの量', withUnit(vehicle.oilQuantity, 'L')],
+    ['バッテリーの型', vehicle.battery],
+    ['ワイパーの長さ', vehicle.wiper],
+  ]);
+}
+
+const vehicleNumbersText = ({ plate, chassis }: VehicleNumbers): string =>
+  fieldsText([
+    ['ナンバー', plate],
+    ['車台番号', chassis],
+  ]);
+
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
@@ -678,6 +743,7 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'price':
       return true;
     case 'purchase':
+    case 'careLog':
       return [conflict.mine, conflict.theirs].some((value) => value?.price !== undefined);
     case 'history':
     case 'disposal':
@@ -746,6 +812,22 @@ export function sideText(
       const purchase = conflict[side];
       return purchase ? purchaseText(purchase, amountText) : 'なし';
     }
+    case 'care': {
+      const task = conflict[side];
+      return task ? careTaskText(task) : 'なし';
+    }
+    case 'careLog': {
+      const record = conflict[side];
+      return record ? careRecordText(record, sides, conflict[opposite], amountText) : 'なし';
+    }
+    case 'vehicle': {
+      const vehicle = conflict[side];
+      return (vehicle && vehicleText(vehicle)) || 'なし';
+    }
+    case 'vehicleNumbers': {
+      const numbers = conflict[side];
+      return (numbers && vehicleNumbersText(numbers)) || 'なし';
+    }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
     case 'purchasedOn': {
@@ -784,7 +866,7 @@ export function uncheckedText(product: Product | NewerProduct): string {
     return keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [];
   });
   const counts = (
-    ['warranty', 'link', 'deadline', 'payment', 'history', 'purchase'] as const
+    ['warranty', 'link', 'deadline', 'payment', 'history', 'purchase', 'care', 'careLog'] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));
     const gone = marked.filter(isGone).length;

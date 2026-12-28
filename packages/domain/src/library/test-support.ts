@@ -6,6 +6,9 @@ export function id(number: number): string {
   return `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 }
 
+/** メンテの短い ID */
+export const careIdOf = (number: number): string => String(number).padStart(12, '0');
+
 export function date(text: string): CalendarDate {
   const parsed = parseCalendarDate(text);
   if (!parsed) throw new Error(`暦にない日: ${text}`);
@@ -50,7 +53,7 @@ export const product: Product = {
   editedAt: 1000,
 };
 
-/** 段 6-1 と、消耗品で足した項目が、すべて入った記録。種類に合わない項目も、消さずに残す */
+/** 段 6-1・消耗品・定期メンテと車両情報で足した項目が、すべて入った記録。種類に合わない項目も、消さずに残す */
 export const everything: Product = {
   ...product,
   kind: 'car',
@@ -85,6 +88,19 @@ export const everything: Product = {
     { id: id(71), on: date('2026-10-01'), price: 1200, quantity: 1.5, unit: 'kg' },
     { id: id(72), on: date('2026-10-31'), price: 1280, shop: 'ほしぞら商店', note: '詰め替え' },
   ],
+  care: [
+    { id: careIdOf(1), name: 'オイル交換', every: 6, unit: 'month', distance: 5000, notice: [7] },
+    { id: careIdOf(2), name: '洗車', every: 2, unit: 'week' },
+  ],
+  careLog: [
+    {
+      ...{ id: careIdOf(11), taskId: careIdOf(1), on: date('2026-10-01'), price: 5500 },
+      ...{ shop: 'ほしぞら商店', odometer: 12_000, note: 'フィルターも' },
+    },
+    { id: careIdOf(12), taskId: careIdOf(2), on: date('2026-11-01') },
+  ],
+  vehicle: { firstRegistered: '2026-03', color: '白', odometer: 10, fuel: 'regular', tank: 42 },
+  vehicleNumbers: { plate: '架空 300 あ 00-00', chassis: 'ABC00-0000000' },
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
