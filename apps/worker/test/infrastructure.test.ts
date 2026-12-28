@@ -1,9 +1,8 @@
 import { parseEmailAddress } from '@torisetsu/domain/identity';
-import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
+import { runDailyCleanUp } from '../src/app/daily.ts';
 import { clientKey } from '../src/app/guards.ts';
-import worker from '../src/app/index.ts';
 import { readEmailKeys, readEmailLimits, readPasskeySettings } from '../src/app/settings.ts';
 import {
   type EmailKeys,
@@ -181,8 +180,7 @@ describe('片付け', () => {
     const { browser } = await register(server, sent);
     await browser.statusChallenge();
     await new Browser(server).requestCode(ALLOWED);
-    const run = (scheduledTime: number) =>
-      worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), env);
+    const run = (now: number) => runDailyCleanUp(env, now);
     const counts = async () => ({
       sessions: await count('sessions'),
       codes: await count('email_codes'),

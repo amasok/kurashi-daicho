@@ -1,9 +1,9 @@
 // パスキーを壊しにいく側のテスト: 同時実行、途中の失敗、壊れた本文、知らせの枠、マイグレーション
 import { passkeysResponseSchema } from '@torisetsu/contract/identity';
-import { applyD1Migrations, createScheduledController, reset } from 'cloudflare:test';
+import { applyD1Migrations, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it, vi } from 'vitest';
-import worker from '../src/app/index.ts';
+import { runDailyCleanUp } from '../src/app/daily.ts';
 import {
   addPasskey,
   ALLOWED,
@@ -26,12 +26,11 @@ const PASSKEYS = '/api/identity/passkeys';
 const LOGIN = `${PASSKEYS}/login`;
 const HOUR = 60 * 60_000;
 
-const run = (scheduledTime: number, overrides: Partial<Record<keyof Env, unknown>> = {}) =>
-  worker.scheduled(createScheduledController({ scheduledTime, cron: '' }), {
-    ...env,
-    EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`,
-    ...overrides,
-  } as Env);
+const run = (now: number, overrides: Partial<Record<keyof Env, unknown>> = {}) =>
+  runDailyCleanUp(
+    { ...env, EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`, ...overrides } as Env,
+    now,
+  );
 
 /** batch が `size` 個そろうまで待たせて、読んだ後・書く前で必ず重ならせる */
 function lockstep() {
