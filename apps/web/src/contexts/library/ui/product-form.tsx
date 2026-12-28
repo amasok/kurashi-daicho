@@ -632,11 +632,7 @@ function Form({
               <Field
                 {...field('siteUrl')}
                 label={ITEM_NAMES.siteUrl}
-                hint={
-                  isContract
-                    ? 'サービスのページの URL です。写真を付けるときに、ここから画像を取ってこられます。'
-                    : '製品のページの URL です。写真を付けるときに、ここから画像を取ってこられます。'
-                }
+                hint={`${isContract ? 'サービス' : kind === 'car' ? '車種' : '製品'}のページの URL です。写真を付けるときに、ここから画像を取ってこられます。`}
                 type="url"
                 placeholder="https://"
                 value={input.siteUrl}

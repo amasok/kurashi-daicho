@@ -256,7 +256,10 @@ describe('足す', () => {
     for (const [input, expected] of [
       [{ kind: 'person' }, 'product・car・home・contract'],
       [{ kind: 'ひみつ' }, 'kind は'],
-      [{ kind: 'car', siteUrl: 'https://example.com/ひみつ' }, 'siteUrl は product・contract'],
+      [
+        { kind: 'home', siteUrl: 'https://example.com/ひみつ' },
+        'siteUrl は product・car・contract',
+      ],
       [{ kind: 'home', maker: 'ひみつ' }, 'maker は product・car'],
       [{ kind: 'contract', price: 1 }, 'price は product・car・home'],
       [{ kind: 'contract', warranties: [{ type: 'maker', months: 1 }] }, 'warranties は'],
@@ -437,7 +440,6 @@ describe('直す', () => {
     for (const [target, input, expected] of [
       [id, { kind: 'person' }, '使える引数'],
       [id, { kind: 'product' }, '使える引数'],
-      [id, { siteUrl: 'https://example.com/' }, 'この kind には'],
       [id, { cancellation: { web: true } }, 'この kind には'],
       [contract, { maker: 'a' }, 'この kind には'],
       [id, { deadlines: [{ id: P1, name: 'a' }] }, 'この製品にない id'],
