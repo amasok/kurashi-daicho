@@ -10,7 +10,6 @@ import {
   type Kind,
   kindOf,
   type LinkInput,
-  MAX_LIVE_RECORD_BYTES,
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
@@ -21,6 +20,7 @@ import {
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
+import { type CareToAdd, newCare, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
@@ -30,7 +30,7 @@ import { openAgentName, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
-export interface ProductToAdd {
+export interface ProductToAdd extends CareToAdd {
   /** なければ製品 */
   readonly kind?: Kind | undefined;
   readonly name: string;
@@ -130,7 +130,7 @@ export async function addProduct(
 
     // 外を見に行くのは、書くと決まってから、1 度だけ
     sealed ??= await sealNew(session, token, keys, input, manuals, at);
-    if (sealed.bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
+    if (!sealed.fits) return refuse('too-large');
     const outcome = await insert({ sessions, adder }, session, sealed, page.latest, at);
     if (typeof outcome === 'object') return outcome;
     if (outcome === 'done') {
@@ -197,6 +197,8 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     (input.payments ?? []).map((item) => [item.name, item.amount, item.every, item.startsOn]),
     [web, url, phone, fee, cancellationNote],
     [input.standard?.quantity, input.standard?.unit],
+    (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),
+    shownVehicle(input.vehicle ?? {}),
   ];
 };
 
@@ -267,6 +269,7 @@ function newProduct(input: ProductToAdd, at: number): Product {
     })),
     ...newEntries(kind, deadlines, payments, dateInJapan(at)),
     standard: input.standard,
+    ...newCare(input),
     cancellation: Object.keys(cancellation).length > 0 ? cancellation : undefined,
     documents: [],
     links:

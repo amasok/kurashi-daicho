@@ -58,6 +58,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     rehearseMcp('update_product'),
     // 開いて比べる所は `add_product` で通してあるので、1 個でよい
     rehearseMcp('record_purchase', 1),
+    rehearseMcp('record_care', 1),
     agents.sessions.find('', 0),
     agents.sessions.countCall(REHEARSED_SESSION, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),

@@ -1,15 +1,25 @@
 import {
   agentText,
+  CARE_UNITS,
   checkLink,
   DEADLINE_ACTIONS,
   DOCUMENT_TYPES,
+  FUEL_TYPES,
+  isSameName,
   isVisible,
   type Kind,
+  MAX_CARE_DISTANCE,
+  MAX_CARE_EVERY,
+  MAX_CARE_NAME_LENGTH,
+  MAX_CARE_RECORDS,
+  MAX_CARE_TASKS,
   MAX_DEADLINES,
   MAX_FETCH_URL_LENGTH,
   MAX_HISTORY,
   MAX_LINKS,
+  MAX_LITERS,
   MAX_NOTE_LENGTH,
+  MAX_ODOMETER,
   MAX_PAYMENTS,
   MAX_PERIOD_MONTHS,
   MAX_PRICE,
@@ -21,6 +31,7 @@ import {
   MAX_TEXT_LENGTH,
   MAX_UNIT_LENGTH,
   MAX_URL_LENGTH,
+  MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
   MIN_QUANTITY,
   oneLine,
@@ -128,6 +139,12 @@ export const findProductsArgumentsSchema = z.strictObject(
       .boolean('buySoon は true か false にしてください')
       .optional()
       .describe('true なら、そろそろ買う目安の消耗品 (outlook の status が soon) だけを返す'),
+    careSoon: z
+      .boolean('careSoon は true か false にしてください')
+      .optional()
+      .describe(
+        'true なら、そろそろやること (オイル交換など) のある車と家だけを返す。buySoon とは分けて呼ぶ',
+      ),
     waitingForManual: z
       .boolean('waitingForManual は true か false にしてください')
       .optional()
@@ -138,7 +155,7 @@ export const findProductsArgumentsSchema = z.strictObject(
       .optional()
       .describe('続きを読むとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は query・expiresWithinDays・kind・buySoon・waitingForManual・cursor だけです',
+  '使える引数は query・expiresWithinDays・kind・buySoon・careSoon・waitingForManual・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -298,6 +315,62 @@ const quantityOf = (name: string) =>
 const unitOf = (name: string) => lineOf(name, MAX_UNIT_LENGTH);
 const STANDARD = 'standard は quantity・unit だけで書き、quantity は必ず渡してください';
 
+const CARE_ID = (name: string) => `${name} は、get_product が返した id を渡してください`;
+/** やることと、やった記録の ID。ほかの ID より短い */
+const careIdOf = (error: string) => z.string(error).regex(/^[0-9a-f-]{12,36}$/, error);
+const INTERVAL = (name: string) =>
+  `${name}の every は 1 から ${String(MAX_CARE_EVERY.month)} (unit が week なら ${String(MAX_CARE_EVERY.week)}) まで、distance は 1 から ${String(MAX_CARE_DISTANCE)} までの整数、unit は ${CARE_UNITS.join('・')} のどれかにして、every と unit は一緒に渡してください`;
+const intervalOf = (error: string) => ({
+  every: z.int(error).min(1, error).max(MAX_CARE_EVERY.week, error),
+  unit: z.enum(CARE_UNITS, error),
+  distance: z.int(error).min(1, error).max(MAX_CARE_DISTANCE, error),
+});
+/** `every` と `unit` は、どちらも値か、どちらも null か、どちらもなし */
+const isInterval = ({
+  every,
+  unit,
+}: {
+  readonly every?: number | null | undefined;
+  readonly unit?: (typeof CARE_UNITS)[number] | null | undefined;
+}): boolean => (every && unit ? every <= MAX_CARE_EVERY[unit] : every === unit);
+const INTERVAL_NOTE =
+  '間隔は every と unit (「6」と「month」で 6 か月ごと) か、車なら distance (km)。両方なら早いほう';
+const ODOMETER = (name: string) =>
+  `${name} は 0 から ${String(MAX_ODOMETER)} までの整数にしてください`;
+const odometerOf = (name: string) =>
+  z.int(ODOMETER(name)).min(0, ODOMETER(name)).max(MAX_ODOMETER, ODOMETER(name));
+
+const CARE = `care は ${String(MAX_CARE_TASKS)} 個までの並びで、1 つずつは name・every・unit・distance だけで書き、name は必ず渡し、同じ名前を 2 つ入れないでください`;
+const CARE_INTERVAL = INTERVAL('care ');
+const careInterval = intervalOf(CARE_INTERVAL);
+const careNameSchema = lineOf('care の name', MAX_CARE_NAME_LENGTH);
+
+const VEHICLE =
+  'vehicle は firstRegistered・grade・color・odometer・fuel・tank・tire・oil・oilQuantity・battery・wiper だけで書いてください';
+const FIRST_REGISTERED = 'vehicle の firstRegistered は、年と月を 2026-03 の形で渡してください';
+const FUEL = `vehicle の fuel は ${FUEL_TYPES.join('・')} のどれかにしてください`;
+const vehicleTextOf = (name: string) => lineOf(`vehicle の ${name}`, MAX_VEHICLE_TEXT_LENGTH);
+const litersOf = (name: string) => {
+  const problem = `vehicle の ${name} は 0 より大きく ${String(MAX_LITERS)} までの数にしてください`;
+  return z.number(problem).gt(0, problem).max(MAX_LITERS, problem);
+};
+const vehicleSchemas = {
+  firstRegistered: z
+    .string(FIRST_REGISTERED)
+    .refine((text) => parseCalendarDate(`${text}-01`) !== undefined, FIRST_REGISTERED)
+    .describe('初度登録の年月。2026-03 の形'),
+  grade: vehicleTextOf('grade').describe('グレード'),
+  color: vehicleTextOf('color'),
+  odometer: odometerOf('vehicle の odometer').describe('買ったときの走行距離 (km)。いまのではない'),
+  fuel: z.enum(FUEL_TYPES, FUEL).describe('premium はハイオク、diesel は軽油'),
+  tank: litersOf('tank').describe('タンクの容量 (L)'),
+  tire: vehicleTextOf('tire').describe('タイヤのサイズ'),
+  oil: vehicleTextOf('oil').describe('オイルの粘度'),
+  oilQuantity: litersOf('oilQuantity').describe('オイルの量 (L)'),
+  battery: vehicleTextOf('battery').describe('バッテリーの型'),
+  wiper: vehicleTextOf('wiper').describe('ワイパーのサイズ'),
+};
+
 export const addProductArgumentsSchema = z.strictObject(
   {
     kind: kindSchema
@@ -405,6 +478,52 @@ export const addProductArgumentsSchema = z.strictObject(
       )
       .optional()
       .describe('1 回に買う標準の量。消耗品だけで使える'),
+    care: z
+      .array(
+        z
+          .strictObject(
+            {
+              name: careNameSchema,
+              every: careInterval.every.optional(),
+              unit: careInterval.unit.optional(),
+              distance: careInterval.distance.optional(),
+            },
+            CARE,
+          )
+          .refine(isInterval, CARE_INTERVAL),
+        CARE,
+      )
+      .max(MAX_CARE_TASKS, CARE)
+      .refine(
+        (tasks) =>
+          tasks.every(({ name }, index) =>
+            tasks.slice(0, index).every((other) => !isSameName(other.name, name)),
+          ),
+        CARE,
+      )
+      .optional()
+      .describe(
+        `定期メンテ。「オイル交換」のように繰り返しやること。車と家だけで使える。${INTERVAL_NOTE}。やった記録は、足した後に record_care で入れる`,
+      ),
+    vehicle: z
+      .strictObject(
+        {
+          firstRegistered: vehicleSchemas.firstRegistered.optional(),
+          grade: vehicleSchemas.grade.optional(),
+          color: vehicleSchemas.color.optional(),
+          odometer: vehicleSchemas.odometer.optional(),
+          fuel: vehicleSchemas.fuel.optional(),
+          tank: vehicleSchemas.tank.optional(),
+          tire: vehicleSchemas.tire.optional(),
+          oil: vehicleSchemas.oil.optional(),
+          oilQuantity: vehicleSchemas.oilQuantity.optional(),
+          battery: vehicleSchemas.battery.optional(),
+          wiper: vehicleSchemas.wiper.optional(),
+        },
+        VEHICLE,
+      )
+      .optional()
+      .describe('車両情報。車だけで使える'),
     links: z
       .array(
         z
@@ -436,7 +555,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・links・manualUrl・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・care・vehicle・links・manualUrl・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -498,6 +617,79 @@ export const recordPurchaseArgumentsSchema = z
   )
   .refine(({ quantity, unit }) => unit === undefined || quantity !== undefined, PURCHASE_UNIT);
 
+const CARE_TARGET =
+  'id か name の、どちらか片方だけと、taskId か task の、どちらか片方だけを渡してください';
+const CARE_NAME_ONLY = 'cursor は name と、createTask は task と一緒に使ってください';
+const CARE_CREATE = 'createTask は every・unit・distance だけで書いてください';
+const CARE_CREATE_INTERVAL = INTERVAL('createTask ');
+const createInterval = intervalOf(CARE_CREATE_INTERVAL);
+const CARE_DUPLICATES = `notDuplicateOf は、record_care が duplicates で返した id を ${String(MAX_CARE_RECORDS)} 個まで並べてください`;
+
+/** 値の決まりは `packages/domain` の `care.ts` と同じ */
+export const recordCareArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('車か家の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('車か家の名前か呼び名'),
+      taskId: careIdOf(CARE_ID('taskId'))
+        .optional()
+        .describe('やることの id。分かっていれば、task の代わりに渡す'),
+      task: lineOf('task', MAX_CARE_NAME_LENGTH)
+        .optional()
+        .describe('やったことの名前。「オイル交換」など'),
+      on: dateOf('on').optional().describe('やった日。2026-03-14 の形。渡さなければ今日'),
+      price: priceSchema.optional().describe('払った額。税込みの円。払っていなければ渡さない'),
+      shop: lineOf('shop', MAX_SHOP_LENGTH).optional().describe('頼んだ店'),
+      odometer: odometerOf('odometer')
+        .optional()
+        .describe('やったときの走行距離 (km)。車だけで使える'),
+      note: lineOf('note', MAX_PURCHASE_NOTE_LENGTH).optional().describe('この 1 回のメモ'),
+      createTask: z
+        .strictObject(
+          {
+            every: createInterval.every.optional(),
+            unit: createInterval.unit.optional(),
+            distance: createInterval.distance.optional(),
+          },
+          CARE_CREATE,
+        )
+        .refine(isInterval, CARE_CREATE_INTERVAL)
+        .optional()
+        .describe(
+          `渡すと、同じ名前も似た名前もないときに、やることも一緒に作る。人に確かめてから付ける。${INTERVAL_NOTE}。決めないなら {} (目安は出ない)`,
+        ),
+      odometerChecked: z
+        .boolean('odometerChecked は true か false にしてください')
+        .optional()
+        .describe('odometerMismatch を返され、odometer が正しいと人に確かめたときだけ true'),
+      notDuplicateOf: z
+        .array(careIdOf(CARE_DUPLICATES), CARE_DUPLICATES)
+        .max(MAX_CARE_RECORDS, CARE_DUPLICATES)
+        .optional()
+        .describe(
+          '同じ日の別の 1 回だと、人に確かめた記録の id。duplicates を返されたときだけ、そのすべてを並べる',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・taskId・task・on・price・shop・odometer・note・createTask・odometerChecked・notDuplicateOf・cursor だけです',
+  )
+  .refine(
+    ({ id, name, taskId, task }) =>
+      (id === undefined) !== (name === undefined) &&
+      (taskId === undefined) !== (task === undefined),
+    CARE_TARGET,
+  )
+  .refine(
+    ({ id, taskId, createTask, cursor }) =>
+      (id === undefined || cursor === undefined) &&
+      (taskId === undefined || createTask === undefined),
+    CARE_NAME_ONLY,
+  );
+
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
   'warranties の 1 つずつは id・type・startsOn・months・endsOn だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
@@ -507,7 +699,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・買った記録は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・買った記録・やること・やった記録は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -529,6 +721,19 @@ const MAX_PURCHASE_CHANGES = 5;
 const PURCHASES = `purchases は ${String(MAX_PURCHASE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const PURCHASE_CHANGE =
   'purchases の 1 つずつは id・on・price・quantity・unit・shop・note だけで書き、id は必ず渡してください。買った記録を足すときは、record_purchase を使ってください';
+/** 1 度に直せる、やることと、やった記録の数。どちらも、買った記録と同じ理由で少なくする */
+const MAX_CARE_CHANGES = 5;
+const CARES = `care は ${String(MAX_CARE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const CARE_CHANGE =
+  'care の 1 つずつは id・name・every・unit・distance だけで書いてください。直すなら id を、足すなら id を付けずに name を渡してください';
+const CARE_LOG = `careLog は ${String(MAX_CARE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const CARE_LOG_CHANGE =
+  'careLog の 1 つずつは id・taskId・on・price・shop・odometer・note だけで書き、id は必ず渡してください。やった記録を足すときは、record_care を使ってください';
+const removedCareSchema = (name: string, count: number) =>
+  z
+    .array(careIdOf(REMOVED(name, count)), REMOVED(name, count))
+    .max(count, REMOVED(name, count))
+    .optional();
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
 /** 渡さなかった項目は変えない。`null` は「空にする」 */
@@ -735,6 +940,75 @@ export const updateProductArgumentsSchema = z
         .describe(
           `直す買った記録だけを ${String(MAX_PURCHASE_CHANGES)} 個まで並べ、渡した所だけが変わる。足すときは record_purchase を使う。${EMPTIES}`,
         ),
+      care: z
+        .array(
+          z
+            .strictObject(
+              {
+                id: careIdOf(CARE_ID('care の id'))
+                  .optional()
+                  .describe('直すやることの id。付けなければ、新しく足す'),
+                name: careNameSchema.optional(),
+                every: careInterval.every.nullable().optional(),
+                unit: careInterval.unit.nullable().optional(),
+                distance: careInterval.distance.nullable().optional(),
+              },
+              CARE_CHANGE,
+            )
+            .refine(isInterval, CARE_INTERVAL)
+            .refine(
+              ({ id, name, every, distance }) =>
+                id !== undefined || (name !== undefined && every !== null && distance !== null),
+              CARE_CHANGE,
+            ),
+          CARES,
+        )
+        .max(MAX_CARE_CHANGES, CARES)
+        .optional()
+        .describe(
+          `直すか足すやること (定期メンテ) だけを ${String(MAX_CARE_CHANGES)} 個まで並べる。車と家だけで使える。${INTERVAL_NOTE}。目安だけを止めるなら、消さずに間隔を null にする。${EMPTIES}`,
+        ),
+      careLog: z
+        .array(
+          z.strictObject(
+            {
+              id: careIdOf(CARE_LOG_CHANGE),
+              taskId: careIdOf(CARE_ID('careLog の taskId')).optional(),
+              on: dateOf('careLog の on').optional(),
+              price: amountOf('careLog の price').nullable().optional(),
+              shop: lineOf('careLog の shop', MAX_SHOP_LENGTH).nullable().optional(),
+              odometer: odometerOf('careLog の odometer').nullable().optional(),
+              note: lineOf('careLog の note', MAX_PURCHASE_NOTE_LENGTH).nullable().optional(),
+            },
+            CARE_LOG_CHANGE,
+          ),
+          CARE_LOG,
+        )
+        .max(MAX_CARE_CHANGES, CARE_LOG)
+        .optional()
+        .describe(
+          `直すやった記録だけを ${String(MAX_CARE_CHANGES)} 個まで並べ、渡した所だけが変わる。足すときは record_care を使う。${EMPTIES}`,
+        ),
+      vehicle: z
+        .strictObject(
+          {
+            firstRegistered: vehicleSchemas.firstRegistered.nullable().optional(),
+            grade: vehicleSchemas.grade.nullable().optional(),
+            color: vehicleSchemas.color.nullable().optional(),
+            odometer: vehicleSchemas.odometer.nullable().optional(),
+            fuel: vehicleSchemas.fuel.nullable().optional(),
+            tank: vehicleSchemas.tank.nullable().optional(),
+            tire: vehicleSchemas.tire.nullable().optional(),
+            oil: vehicleSchemas.oil.nullable().optional(),
+            oilQuantity: vehicleSchemas.oilQuantity.nullable().optional(),
+            battery: vehicleSchemas.battery.nullable().optional(),
+            wiper: vehicleSchemas.wiper.nullable().optional(),
+          },
+          VEHICLE,
+        )
+        .nullable()
+        .optional()
+        .describe(`車両情報。車だけで使える。渡した所だけが変わる。${EMPTIES}`),
       renew: z
         .strictObject(
           {
@@ -773,8 +1047,14 @@ export const updateProductArgumentsSchema = z
       removePurchaseIds: removedSchema('removePurchaseIds', MAX_PURCHASES).describe(
         '消す買った記録の id (「削除」の許可が要る)',
       ),
+      removeCareIds: removedCareSchema('removeCareIds', MAX_CARE_TASKS).describe(
+        '消すやることの id (「削除」の許可が要る)。やった記録も消える',
+      ),
+      removeCareLogIds: removedCareSchema('removeCareLogIds', MAX_CARE_RECORDS).describe(
+        '消すやった記録の id (「削除」の許可が要る)',
+      ),
     },
-    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・care・careLog・vehicle・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeCareIds・removeCareLogIds だけです',
   )
   .refine((input) => {
     const {
@@ -783,6 +1063,8 @@ export const updateProductArgumentsSchema = z
       deadlines = [],
       payments = [],
       purchases = [],
+      care = [],
+      careLog = [],
       renew,
     } = input;
     const isDistinct = (
@@ -798,7 +1080,9 @@ export const updateProductArgumentsSchema = z
       isDistinct(links, input.removeLinkIds) &&
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
       isDistinct(payments, input.removePaymentIds) &&
-      isDistinct(purchases, input.removePurchaseIds)
+      isDistinct(purchases, input.removePurchaseIds) &&
+      isDistinct(care, input.removeCareIds) &&
+      isDistinct(careLog, input.removeCareLogIds)
     );
   }, REPEATED);
 

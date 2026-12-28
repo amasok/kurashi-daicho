@@ -138,7 +138,7 @@
 
 種類・期限・支払い・記録と「更新した」は、6-6 で足した。引数と返すものは [stage-6.md](stage-6.md) の「エージェントの道具」。
 
-6 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
+7 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
 
 | 名前 | すること | 許可 | 注釈 |
 |---|---|---|---|
@@ -146,6 +146,7 @@
 | `get_product` | 1 つを詳しく見る | 閲覧 | `readOnlyHint` |
 | `add_product` | 1 つ足す | 追加 | `destructiveHint: false`、`openWorldHint` |
 | `record_purchase` | 消耗品の買った記録を 1 つ足す。なければ、印を付けると登録も一緒に行う | 追加 | `destructiveHint: false` |
+| `record_care` | 車か家の手入れをやった記録を 1 つ足す。やることがなければ、間隔を渡すと一緒に作る | 追加 | `destructiveHint: false` |
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
 
@@ -158,11 +159,12 @@
 
 | 道具 | 引数 |
 |---|---|
-| `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`waitingForManual`、`cursor` |
+| `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない |
+| `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。車両情報 (`vehicle`) は、渡した所だけを直す |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
@@ -183,6 +185,7 @@
 - 一覧は、ID・版・名前・呼び名・メーカー・型番・購入日・期限・説明書の状態と、6-6 で足した種類・いまの支払いだけ。購入価格とメモは `get_product` だけが返す
 - `get_product` は、保証とリンクの ID も返す。`update_product` で指すため
 - 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
+- 車と家には、そろそろやること (`careSoon`。やることの ID・名前・目安の日) を付ける。`get_product` は、やること (`care`) と目安・最後にやった日、やった記録 (`careLog`。新しいものから 20 個)、車なら車両情報 (`vehicle`) も返す。計算は [care.md](care.md) の「目安の計算」。知らせる日 (`notice`) は、期限と同じく、返さず、変えさせない
 - 書類は、種類・名前・ページ数だけ。ファイルの ID と鍵は、どの道具も返さない
 - リンク ([stage-3.md](stage-3.md) の「リンク」) は、`get_product` が種類・名前・URL を返す。URL を知っていれば開ける共有のリンクなら、エージェントも中身を読める。サーバーは、先のものを取りに行かない
 - 公式サイト (`siteUrl`) と、製品の写真の状態 (`picture`) は、`get_product` と書いた後の結果が返す。`picture` は `attached`・`found`・`failed`・`none` のどれか。ページの題名など、サイトに書いてある文字は返さない
@@ -192,7 +195,8 @@
 - 「何日以内」と「今日」は、日本の日付で数える。サーバーは、使う人の時差を知らないため
 - 開けない記録は、数だけを `unreadable` で返す
 - 結果は、文 1 つ (はじめの断りと、JSON) だけ。同じ中身を `structuredContent` で 2 度返さない。断りが付かない形だけを読まれないため
-- 記録の大きさの上限 (31 KiB) は、画面と同じ値 (`packages/domain`) で断る。消す印の分を必ず空けるため
+- 記録の大きさの上限 (31 KiB) は、画面と同じ値 (`packages/domain`) で断る。消す印の分を必ず空けるため。前より小さくなるなら、画面と同じく、超えていても断らない
+- **車だけは、300 バイト早く断る。** エージェントに出さない番号 ([care.md](care.md)) のあるときだけ早く断ると、入る大きさを試して、番号があることと長さが分かる。番号があってもなくても、同じ大きさで断る
 - 期限は、計算した日付で返す。足したときも返し、会話の中で確かめられるようにする
 
 ### 1 回で読む量
@@ -229,6 +233,19 @@
 - 読んだ後に変わっていたら、読み直して、二重でないかも確かめ直し、もう 1 度だけ書く。登録も、`add_product` と同じく、比べた後に保管庫が変わっていなければ書く
 - 先の日付は、回数に数えずに断る。直すときも、先の日付には変えられない
 - 数は「足す・直す」の 1 日の回数に入れる。書く行は `update_product` か `add_product` と同じ
+
+## やった記録を足す
+
+車と家の定期メンテ ([care.md](care.md)) をやるたびに呼ぶ `record_care` の決まり。車か家を名前で探すこと、続きの `cursor`、日付、二重の確かめ、書く途中で変わったときは、「買った記録を足す」と同じコード (`named-target.ts`) で行う。違うのは次のところ。
+
+- 車と家そのものは作らない。なければ `add_product` で足してもらう
+- やることも、同じ名前のものが 1 つだけなら決まる。同じものが 2 つ以上か、似たものしかなければ、その `tasks` を、どれでもなければ、いまあるやることの全部を返す。言い方が違うだけのものを、新しく作らせないため
+- `createTask` を付けて呼び直されると、やることと 1 回目の記録を 1 回で書く。作る印と間隔を 1 つの引数にしたのは、印を忘れて間隔だけを渡す間違いをなくすため。もうやることがあれば記録だけを足し、間隔は変えない
+- **同じ日の同じやることの記録がもうあれば、金額が違っても、書かずに `duplicates` を返す。** 1 日に 2 度やることは少ないため
+- 走行距離が、いまある記録とつじつまが合わなければ、書かずに、いちばん日付の近いもの (`odometerMismatch`) を返す。正しければ `odometerChecked` を付けて呼び直す。`update_product` で直すときは、直す相手の値がおかしいこともあるので、確かめない
+- 同じ名前のやることを `update_product` で 2 つ作らせない (`same-care`)。名前で決まらなくなるため。人が 2 つ作ったものは、ID で指す
+
+`record_purchase` に混ぜなかったのは、金額が必須かどうか、二重の決まり、次にすることが違い、1 つにすると「どの引数がどちらのものか」を長く書くことになるため。給油 (F-2) は、車を探す所と走行距離の確かめを `record_care` と同じ部品で作れる。
 
 ## 記録に足す項目
 
@@ -468,6 +485,27 @@ Workers でできること、できないこと ([公式の文書](https://devel
 
 - `add_product` と、ほとんど変わらない。100 個は比べるためだけで、1 回に読むのは 40 個のまま。`id` で渡されれば 1 個しか開かず、買った記録が 99 個あっても中央値は 1.4 ミリ秒
 - 開発環境では、まだ測っていない
+
+定期メンテの道具 1 回。同じやり方 (起動のときの予行の後、トークンの確かめから応答まで、D1 は除く) で、手元の Node.js の 1 つのスレッドの CPU 時間を測った。1 回目は 3 度の幅、中央値は 30 回。`record_purchase` も、同じ日に測り直した:
+
+| 道 | 記録 | 1 回目 / 中央値 |
+|---|---|---|
+| `record_purchase` (名前で) | 消耗品 40 個・680 バイト | 3.7〜3.8 / 1.4 ミリ秒 |
+| `record_care` (名前で) | 車 40 個・1 KB (やること 3、記録 4 ずつ) | 5.0〜5.4 / 1.8 ミリ秒 |
+| `record_care` (やることも一緒に作る) | 同じ | 4.8〜5.2 / 1.9 ミリ秒 |
+| `record_care` (名前で) | 車 20 個・5.9 KB (やること 12、記録 30 ずつ) | 6.6〜10.6 / 3.5 ミリ秒 |
+| `record_care` (`id` で) | 車 1 個・30 KB (同じ) | 5.6〜7.0 / 2.1 ミリ秒 |
+| `find_products` (`careSoon`) | 車 40 個・1 KB | 4.1〜5.9 / 2.5 ミリ秒 |
+| `find_products` (`careSoon`) | 車 20 個・5.9 KB | 8.5〜9.6 / 6.5 ミリ秒 |
+| `get_product` | 車 1 個・30 KB | 1.9〜2.6 / 0.8 ミリ秒 |
+| `add_product` (やること 12) | 車 40 個・1 KB | 6.2〜7.0 / 2.0 ミリ秒 |
+| `update_product` (メモだけ) | 車 1 個・30 KB | 3.0〜4.3 / 1.3 ミリ秒 |
+| `update_product` (やること 5・記録 5・車両情報) | 同じ | 6.2〜6.8 / 3.2 ミリ秒 |
+
+- 1 度に直せる数を 5 個ずつにしたのは、1 つ直すたびに記録の全部の大きさを測るため
+- いちばん重いのは、記録が上限まで入った車が 20 台ある保管庫で、日付の計算が大半。1 台あたり 0.3 ミリ秒ほどなので、数台なら目立たない
+- 開発環境では、まだ測っていない
+- 道具の一覧 (`tools/list`。「追加」のトークン) は、18,553 文字から 25,772 文字に増えた。`update_product` が 3,078、`record_care` が 2,235、`add_product` が 1,509 文字分
 
 説明書を 30 MB 流す 1 回を、手元の Workers の実行環境 (workerd) で、配るのと同じ `manual-source.ts` (いまは `outside.ts`) を使って測ると、プロセス全体の CPU 時間で 16.7 ミリ秒 (100 回の平均)。通信の処理を含む。無料の枠で数える CPU にどこまで入るかは、開発環境で測って決める。
 
