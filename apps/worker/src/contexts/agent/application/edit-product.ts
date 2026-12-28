@@ -36,7 +36,13 @@ import { sealNotice } from './notice.ts';
 import type { AgentSession, CallOutcome, EditAction, McpDependencies } from './ports.ts';
 import { detailOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
-import { openVaultKeys } from './session.ts';
+import {
+  applySupplies,
+  isEmptyingSupplies,
+  type SupplyChanges,
+  type SupplyProblem,
+} from './purchases.ts';
+import { openVaultKeys, type VaultKeys } from './session.ts';
 
 interface Target {
   readonly id: string;
@@ -45,7 +51,7 @@ interface Target {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない。null は「空にする」 */
-export interface ProductChange extends Target, EntryChanges {
+export interface ProductChange extends Target, EntryChanges, SupplyChanges {
   readonly name?: string | undefined;
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
@@ -87,6 +93,7 @@ export type EditProductRefusal =
   | 'cannot-delete'
   /** 直そうとした保証・リンク・期限・支払いが、この製品にないとき ('unknown-item') など */
   | EntryProblem
+  | SupplyProblem
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
@@ -200,83 +207,120 @@ async function rewrite(
       return { status: 'unchanged', ...current, manualProblem: problem } as const;
     }
 
-    const name = await openAgentName(session, token, keys);
-    const by = session.isShared ? session.accountId : undefined;
-    const written =
-      action === 'delete'
-        ? deletedByAgent(product, name, at, by)
-        : editedByAgent(product, settled(after), name, at, by);
-    // 読めない記録を書くと、どの端末でも開けなくなる
-    const parsed = parseProduct(JSON.stringify(written));
-    if (parsed.status !== 'editable') throw new Error('invalid product');
-    const next = { id, version: version + 1 };
-    const { record, bytes } = await sealProduct(session, keys.current, next, parsed.product);
-    // 消す印の分は空けてあるので、消すときは確かめない
-    if (action !== 'delete' && bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
-
-    const notice = await sealNotice(session, keys.current, action, name, parsed.product);
-    const outcome = await editor.write(
-      { ...session, notice },
-      {
-        ...{ action, record },
-        ...{ productId: id, writeId: crypto.randomUUID(), baseVersion: version },
-        fileIds: filesInUse(parsed.product).map((file) => file.id),
-      },
-      at,
-    );
-    switch (outcome) {
-      case 'done':
-        return {
-          status: 'written',
-          product: detailOf(next, parsed.product, today),
-          manualProblem: problem,
-        } as const;
-      case 'not-found':
-      case 'version-conflict':
-        break;
-      case 'read-only':
-        return refuse(action === 'edit' ? 'read-only' : 'cannot-delete');
-      case 'daily-limit':
-        return refuse('write-daily-limit');
-      case 'account-daily-limit':
-        return refuse(
-          action === 'delete' ? 'account-delete-daily-limit' : 'account-write-daily-limit',
-        );
-      case 'files-refused':
-        return refuse('unreadable');
-      case 'unauthenticated':
-        return refuse(await sessions.whyClosed(session, at));
-      case 'view-only':
-      case 'storage-full':
-        return refuse(outcome);
-      default:
-        throw new Error('unexpected refusal');
-    }
+    const written = await writeEdit({ sessions, editor }, session, token, keys, {
+      ...{ id, version, action, at },
+      ...{ before: product, after },
+    });
+    if (written === 'conflict') continue;
+    if ('refusal' in written) return written;
+    return {
+      status: 'written',
+      product: detailOf(written, written.product, today),
+      manualProblem: problem,
+    } as const;
   }
   return refuse('busy');
+}
+
+/**
+ * エージェントの印を付けて暗号にし、読んだ版が変わっていなければ書く
+ * @returns 書いた後の版と中身。読んだ後に変わっていたら 'conflict'
+ */
+export async function writeEdit(
+  { sessions, editor }: Pick<McpDependencies, 'sessions' | 'editor'>,
+  session: AgentSession,
+  token: AgentToken,
+  keys: VaultKeys,
+  {
+    id,
+    version,
+    action,
+    before,
+    after,
+    at,
+  }: Target & {
+    readonly action: EditAction;
+    readonly before: Product;
+    readonly after: Product;
+    readonly at: number;
+  },
+) {
+  const name = await openAgentName(session, token, keys);
+  const by = session.isShared ? session.accountId : undefined;
+  const written =
+    action === 'delete'
+      ? deletedByAgent(before, name, at, by)
+      : editedByAgent(before, settled(after), name, at, by);
+  // 読めない記録を書くと、どの端末でも開けなくなる
+  const parsed = parseProduct(JSON.stringify(written));
+  if (parsed.status !== 'editable') throw new Error('invalid product');
+  const { product } = parsed;
+  const next = { id, version: version + 1 };
+  const { record, bytes } = await sealProduct(session, keys.current, next, product);
+  // 消す印の分は空けてあるので、消すときは確かめない
+  if (action !== 'delete' && bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
+
+  const notice = await sealNotice(session, keys.current, action, name, product);
+  const outcome = await editor.write(
+    { ...session, notice },
+    {
+      ...{ action, record },
+      ...{ productId: id, writeId: crypto.randomUUID(), baseVersion: version },
+      fileIds: filesInUse(product).map((file) => file.id),
+    },
+    at,
+  );
+  switch (outcome) {
+    case 'done':
+      return { ...next, product };
+    case 'not-found':
+    case 'version-conflict':
+      return 'conflict';
+    case 'read-only':
+      return refuse(action === 'edit' ? 'read-only' : 'cannot-delete');
+    case 'daily-limit':
+      return refuse('write-daily-limit');
+    case 'account-daily-limit':
+      return refuse(
+        action === 'delete' ? 'account-delete-daily-limit' : 'account-write-daily-limit',
+      );
+    case 'files-refused':
+      return refuse('unreadable');
+    case 'unauthenticated':
+      return refuse(await sessions.whyClosed(session, at));
+    case 'view-only':
+    case 'storage-full':
+      return refuse(outcome);
+    default:
+      throw new Error('unexpected refusal');
+  }
 }
 
 /** 説明書がもうあるので、渡された URL を使わなかった */
 const ignored = (product: Product, manualUrl: string | undefined): ManualUrlProblem | undefined =>
   manualUrl !== undefined && hasManual(product) ? 'already_attached' : undefined;
 
-const isEditable = (product: AnyProduct): product is Product => product.format === PRODUCT_FORMAT;
+export const isEditable = (product: AnyProduct): product is Product =>
+  product.format === PRODUCT_FORMAT;
 
 /** 空にするか、保証・リンク・期限・支払い・記録を消す。もう空かどうかは見ない */
 const isEmptying = (change: ProductChange): boolean =>
   FIELDS.some((name) => change[name] === null) ||
   (change.warranties ?? []).some(({ startsOn }) => startsOn === null) ||
   [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
-  isEmptyingEntries(change);
+  isEmptyingEntries(change) ||
+  isEmptyingSupplies(change);
 
 function applyChange(
   product: Product,
   change: ProductChange,
   today: CalendarDate,
-): Product | EntryProblem | 'unsupported-item' | 'too-many-links' {
+): Product | EntryProblem | SupplyProblem | 'unsupported-item' | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const entered = applyEntries(product, change, today);
   if (typeof entered === 'string') return entered;
+  const supplied = applySupplies(entered, change, today);
+  if (typeof supplied === 'string') return supplied;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -294,7 +338,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...entered,
+    ...supplied,
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),

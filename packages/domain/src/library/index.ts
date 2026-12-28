@@ -188,7 +188,7 @@ export {
   type WarrantyType,
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
-export { similarTo } from './similar.ts';
+export { isSameName, similarTo } from './similar.ts';
 export {
   nearestWarranty,
   WARRANTY_NAMES,

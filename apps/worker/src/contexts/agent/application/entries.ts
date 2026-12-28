@@ -112,9 +112,11 @@ export const LIMITED_FIELDS = [
 /** この種類に入れられない項目に、値を渡しているか。空にすることと、空の並びは、断らない */
 export const hasUnsupported = (
   kind: Kind,
-  input: { readonly [Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl']?: unknown } & {
-    readonly renew?: EntryChanges['renew'];
-  },
+  input: {
+    readonly [
+      Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl' | 'standard' | 'purchases'
+    ]?: unknown;
+  } & { readonly renew?: EntryChanges['renew'] },
 ): boolean => {
   const { manualUrl, renew } = input;
   const isRefused = (field: Parameters<typeof accepts>[1], value: unknown) =>
@@ -122,6 +124,8 @@ export const hasUnsupported = (
   return (
     LIMITED_FIELDS.some((name) => isRefused(name, input[name])) ||
     isRefused('documents', manualUrl) ||
+    isRefused('purchases', input.standard) ||
+    isRefused('purchases', input.purchases) ||
     // 更新のメモと金額も、メモと支払いと同じに扱う
     isRefused('note', renew?.note) ||
     isRefused('payments', renew?.amount)

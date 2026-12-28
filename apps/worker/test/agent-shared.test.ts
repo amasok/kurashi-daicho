@@ -237,7 +237,7 @@ describe('今までのトークン', () => {
     const agent = new Agent(owner.browser.server, text);
     const tools = await toolsOf(agent);
     expect(tools.map(({ name }) => name)).toEqual([
-      ...['find_products', 'get_product', 'add_product', 'update_product'],
+      ...['find_products', 'get_product', 'add_product', 'record_purchase', 'update_product'],
     ]);
     expect(JSON.stringify(tools)).not.toMatch(/"vault"|list_vaults|person|ほかの保管庫/);
     const denied = await agent.result('find_products', { vault: owner.vault });

@@ -19,6 +19,7 @@ import {
 } from '@torisetsu/domain/library';
 import { openCursor, sealCursor } from './cursor.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
+import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
@@ -29,6 +30,8 @@ export interface ProductFilter {
   readonly query?: string | undefined;
   readonly expiresWithinDays?: number | undefined;
   readonly kind?: Kind | undefined;
+  /** そろそろ買う目安の消耗品だけ */
+  readonly buySoon?: boolean | undefined;
   readonly waitingForManual?: boolean | undefined;
 }
 
@@ -53,6 +56,7 @@ export async function findProducts(
     query,
     expiresWithinDays,
     kind,
+    buySoon,
     waitingForManual,
   }: ProductFilter & {
     readonly cursor?: string | undefined;
@@ -63,7 +67,7 @@ export async function findProducts(
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;
 
   const keys = await openVaultKeys(session, token);
-  const asked = ['find_products', query, expiresWithinDays, waitingForManual, kind];
+  const asked = ['find_products', query, expiresWithinDays, waitingForManual, kind, buySoon];
   const after = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (after === undefined) return { refusal: 'cursor-mismatch' } satisfies Refused;
   const page = await products.page(session, after, at);
@@ -71,7 +75,7 @@ export async function findProducts(
 
   const today = dateInJapan(at);
   const filter = {
-    ...{ query, kind, waitingForManual },
+    ...{ query, kind, buySoon, waitingForManual },
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
   const opened = await openPage(session, keys, page.products);
@@ -132,6 +136,7 @@ function matches(
     query,
     kind,
     until,
+    buySoon,
     waitingForManual,
   }: Omit<ProductFilter, 'expiresWithinDays'> & { readonly until: CalendarDate | undefined },
   today: CalendarDate,
@@ -142,9 +147,11 @@ function matches(
     const nearest = nearestDeadline(product, today);
     if (!nearest || nearest.dueOn > until) return false;
   }
+  if (buySoon && outlookSummary(product, today)?.status !== 'soon') return false;
   if (!waitingForManual) return true;
   const isWaiting = product.disposedOn === undefined && !hasManual(product);
-  return isWaiting && accepts(kindOf(product), 'documents');
+  const kindOfProduct = kindOf(product);
+  return isWaiting && kindOfProduct !== 'supply' && accepts(kindOfProduct, 'documents');
 }
 
 type Head = Pick<SealedProduct, 'id' | 'version'>;
@@ -192,6 +199,7 @@ export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate
   warrantyExpiresOn: nearestWarranty(product, today)?.expiresOn,
   nextDeadline: nearestDeadline(product, today),
   payments: payingNow(product, today),
+  outlook: outlookSummary(product, today),
 });
 
 export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate) {
@@ -210,6 +218,7 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate)
       return { id, type, startsOn, months, endsOn, expiresOn };
     }),
     ...entriesOf(product, today),
+    ...suppliesOf(product, today),
     documents: documentsInUse(product).map(({ type, name, files }) => ({
       type,
       name,

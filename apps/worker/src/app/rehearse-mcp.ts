@@ -39,6 +39,7 @@ const CALLS = {
     payments: [{ name: 'fee', amount: 1000, every: 12 }],
     manualUrl: 'https://example.com/a.pdf',
   },
+  record_purchase: { name: 'rehearsal', price: 100, quantity: 1, createIfMissing: true },
   // 足すものを渡すと、ID を作る所で終わり、比べるところまで進まない
   update_product: {
     ...{ id: ID, version: 1, note: 'rehearsal' },
