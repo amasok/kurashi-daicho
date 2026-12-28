@@ -187,7 +187,7 @@ test('「給油した」の枠は、どの幅でも収まる。店でも探せ�
     const more = page.locator('.entry-panel details');
     if ((await more.getAttribute('open')) === null) await more.locator('summary').click();
     await expect(page.getByLabel('店')).toBeVisible();
-    await expect(page.getByText(/前の給油は .*（45,000 km）です。/)).toBeVisible();
+    await expect(page.getByText(/前の給油は .* です（45,000 km）。/)).toBeVisible();
   });
   await fill(page, { '量（L）': '31.25', 店: 'みどり石油' });
   await pressReady(page, '記録する');

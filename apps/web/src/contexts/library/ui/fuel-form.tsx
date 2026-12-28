@@ -184,9 +184,9 @@ export function FillPanel({
           ? 'はじめての記録です。額と走行距離は、空でもかまいません。'
           : last.on === today
             ? '今日の分は、もう記録してあります。もう 1 回入れたときだけ、記録してください。'
-            : `前の給油は ${dateText(last.on)}${
+            : `前の給油は ${dateText(last.on)} です${
                 last.odometer === undefined ? '' : `（${distanceText(last.odometer)}）`
-              } です。額と走行距離は、空でもかまいません。`
+              }。額と走行距離は、空でもかまいません。`
       }
       onClose={onClose}
     >
