@@ -260,7 +260,7 @@ export type Outlook =
 export function supplyOutlook(product: AnyProduct, today: CalendarDate): Outlook | undefined {
   if (!accepts(kindOf(product), 'purchases')) return undefined;
   if (product.disposedOn !== undefined || product.deletedAt !== undefined) return undefined;
-  const days = shoppingDays(boughtBy(product, today));
+  const days = purchaseDays(boughtBy(product, today));
   const last = days.at(-1);
   if (!last || days.length < 2) return { status: 'too-few', needed: 2 - days.length };
   const expectedDays = expectedDaysOf(days, last);
@@ -272,7 +272,7 @@ export function supplyOutlook(product: AnyProduct, today: CalendarDate): Outlook
   return { status, dueOn, daysLeft, expectedDays, lastOn: last.on };
 }
 
-interface ShoppingDay {
+interface PurchaseDay {
   readonly on: CalendarDate;
   /** その日に買った量の合計。1 つでも分からないか、単位が混ざっていれば undefined */
   readonly quantity: number | undefined;
@@ -280,8 +280,8 @@ interface ShoppingDay {
 }
 
 /** 同じ日の分を合わせる。古い順 */
-function shoppingDays(purchases: readonly Purchase[]): ShoppingDay[] {
-  const days = new Map<CalendarDate, ShoppingDay>();
+function purchaseDays(purchases: readonly Purchase[]): PurchaseDay[] {
+  const days = new Map<CalendarDate, PurchaseDay>();
   for (const purchase of purchases) {
     const { on } = purchase;
     const [quantity, unit] = [
@@ -304,7 +304,7 @@ function shoppingDays(purchases: readonly Purchase[]): ShoppingDay[] {
  * 量 1 つ分が何日もつかの中央値に、最後に買った量を掛ける。最後と同じ単位の回だけを使う。
  * 1 つもなければ (単位を替えたばかりか、量が分からない)、量を見ずに、間隔の中央値にする
  */
-function expectedDaysOf(days: readonly ShoppingDay[], last: ShoppingDay): number {
+function expectedDaysOf(days: readonly PurchaseDay[], last: PurchaseDay): number {
   const spans = days.slice(1).flatMap(({ on }, index) => {
     const from = days[index];
     return from ? [{ from, length: daysBetween(from.on, on) }] : [];
