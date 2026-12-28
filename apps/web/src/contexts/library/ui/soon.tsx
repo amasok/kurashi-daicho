@@ -28,6 +28,8 @@ export function SoonFrame({
   pane: TopPaneProps;
 }) {
   const [done, setDone] = useState<string | null>(null);
+  /** 伝えているのは、買ったことではなく、やったこと */
+  const [isTask, setTask] = useState(false);
   const [isWhole, setWhole] = useState(false);
   /** 枠を開いている行。順番が後ろにずれても、入力を消さないように畳まない */
   const [open, setOpen] = useState<readonly string[]>([]);
@@ -37,7 +39,7 @@ export function SoonFrame({
   const more = rows.length - shown.length;
   return (
     <>
-      <Done text={done} />
+      <Done text={done} Tick={isTask ? pane.navigation.Tick : undefined} />
       {rows.length > 0 && (
         <section className="soon-frame" aria-label="そろそろやること">
           <h2>そろそろやること</h2>
@@ -57,6 +59,7 @@ export function SoonFrame({
                 }}
                 onDone={(after) => {
                   const name = calledName(row.entry.product);
+                  setTask(row.task !== undefined);
                   setDone(
                     row.task
                       ? `「${name}」の「${oneLine(row.task.name)}」をやったことを記録しました。まちがえたときは、開いて記録を消してください。`
@@ -126,42 +129,52 @@ function Row({
   return (
     <li>
       <div ref={card}>
-        <div className="soon-row">
-          <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
-            <ProductImage product={product} width={46} />
-            <span className="item-text">
-              <strong>{calledName(product)}</strong>
-              <span>
-                {task && `${oneLine(task.name)}\u3000`}
-                <span className="whole">{daysLeftText(daysLeft)}</span>
-                {'\u3000'}
-                <span className="whole">{dateText(dueOn)}</span>
+        <navigation.SwipeDone
+          disabled={!task || !canChange || !writable || panel !== null}
+          onDone={() => {
+            setPanel('done');
+          }}
+        >
+          <div className="soon-row">
+            <navigation.Link
+              to={productPath(id)}
+              aria-current={id === selected ? 'page' : undefined}
+            >
+              <ProductImage product={product} width={46} />
+              <span className="item-text">
+                <strong>{calledName(product)}</strong>
+                <span>
+                  {task && `${oneLine(task.name)}\u3000`}
+                  <span className="whole">{daysLeftText(daysLeft)}</span>
+                  {'\u3000'}
+                  <span className="whole">{dateText(dueOn)}</span>
+                </span>
+                {vault !== undefined && <span>{vault}</span>}
+                <WaitingMark waiting={waiting} delivery={delivery} />
               </span>
-              {vault !== undefined && <span>{vault}</span>}
-              <WaitingMark waiting={waiting} delivery={delivery} />
-            </span>
-          </navigation.Link>
-          {canChange &&
-            panel === null &&
-            (task ? (
-              <DoneButton
-                name={`${calledName(product)}の${oneLine(task.name)}`}
-                disabled={!writable}
-                isMain
-                onOpen={() => {
-                  setPanel('done');
-                }}
-              />
-            ) : (
-              <BoughtButton
-                name={calledName(product)}
-                disabled={!writable}
-                onOpen={() => {
-                  setPanel('bought');
-                }}
-              />
-            ))}
-        </div>
+            </navigation.Link>
+            {canChange &&
+              panel === null &&
+              (task ? (
+                <DoneButton
+                  name={`${calledName(product)}の${oneLine(task.name)}`}
+                  disabled={!writable}
+                  isMain
+                  onOpen={() => {
+                    setPanel('done');
+                  }}
+                />
+              ) : (
+                <BoughtButton
+                  name={calledName(product)}
+                  disabled={!writable}
+                  onOpen={() => {
+                    setPanel('bought');
+                  }}
+                />
+              ))}
+          </div>
+        </navigation.SwipeDone>
         {panel === 'bought' && (
           <BoughtPanel
             {...panelProps}

@@ -23,7 +23,7 @@ import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, daysLeftText, deadlineDetail } from './messages.ts';
-import { deadlinePath, historyPath, paymentPath } from './navigation.ts';
+import { deadlinePath, historyPath, type Navigation, paymentPath } from './navigation.ts';
 import { NoticePanel } from './notice.tsx';
 import { PricePanel } from './payment-form.tsx';
 import { Icon } from './pictures.tsx';
@@ -220,7 +220,14 @@ export function usePanel<Name extends string>() {
 }
 
 /** 更新したか、買った結果。押したボタンは消えるので、フォーカスをここへ移す */
-export function Done({ text }: { text: string | null }) {
+export function Done({
+  text,
+  Tick,
+}: {
+  text: string | null;
+  /** 「やった」の結果にだけ付ける、チェックの印 */
+  Tick?: Navigation['Tick'] | undefined;
+}) {
   const notice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (text !== null) notice.current?.focus();
@@ -229,6 +236,7 @@ export function Done({ text }: { text: string | null }) {
     <div role="status">
       {text !== null && (
         <p ref={notice} tabIndex={-1} className="note">
+          {Tick && <Tick />}
           {text}
         </p>
       )}

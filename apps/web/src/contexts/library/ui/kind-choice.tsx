@@ -1,4 +1,5 @@
 import { type Kind, KINDS } from '@torisetsu/domain/library';
+import type { Navigation } from './navigation.ts';
 import { BackBar, Heading } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
 import { useReminders } from './reminders.tsx';
@@ -16,9 +17,12 @@ const EXAMPLES: Record<Kind, string> = {
 
 /** 登録するものの種類を選ぶ。使っていない種類も、ここでは全部を出す */
 export function KindChoice({
+  Sheet,
   onBack,
   onChoose,
 }: {
+  /** 渡されたら、画面ではなくシートで出す */
+  Sheet?: Navigation['Sheet'] | undefined;
   onBack: () => void;
   onChoose: (kind: Kind) => void;
 }) {
@@ -26,27 +30,38 @@ export function KindChoice({
   const kinds = (Object.keys(EXAMPLES) as Kind[]).filter(
     (kind) => kind !== 'todo' || state.enabled,
   );
+  const title = <Heading>何を登録しますか</Heading>;
+  const choices = (
+    <>
+      <div className="kinds">
+        {kinds.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => {
+              onChoose(kind);
+            }}
+          >
+            <ProductPicture name="" kind={kind} width={64} />
+            <strong>{KINDS[kind].name}</strong>
+            <span>{EXAMPLES[kind]}</span>
+          </button>
+        ))}
+      </div>
+      <p className="aside">種類は、後から変えられません。</p>
+    </>
+  );
+  if (Sheet) {
+    return (
+      <Sheet title={title} onClose={onBack}>
+        {choices}
+      </Sheet>
+    );
+  }
   return (
     <>
-      <BackBar title={<Heading>何を登録しますか</Heading>} onBack={onBack} />
-      <main className="column screen product-form">
-        <div className="kinds">
-          {kinds.map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              onClick={() => {
-                onChoose(kind);
-              }}
-            >
-              <ProductPicture name="" kind={kind} width={64} />
-              <strong>{KINDS[kind].name}</strong>
-              <span>{EXAMPLES[kind]}</span>
-            </button>
-          ))}
-        </div>
-        <p className="aside">種類は、後から変えられません。</p>
-      </main>
+      <BackBar title={title} onBack={onBack} />
+      <main className="column screen product-form">{choices}</main>
     </>
   );
 }

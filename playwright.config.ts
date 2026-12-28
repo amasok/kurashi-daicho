@@ -19,6 +19,8 @@ export default defineConfig({
     baseURL: WORKER,
     timezoneId: TIME_ZONE,
     trace: 'retain-on-failure',
+    // 動いている間は、前の画面の写しも出る。動きは e2e/motion.spec.ts だけで入れて確かめる
+    contextOptions: { reducedMotion: 'reduce' },
   },
   projects: [
     // 部屋と暗号の試しは playwright.room.config.ts で流す

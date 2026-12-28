@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
 import { PersonalAgents } from '../contexts/agent/ui/personal-vault.tsx';
@@ -59,12 +67,16 @@ import { InstallBar, InstallGuide } from './install-guide.tsx';
 import { delivers, Reminders } from './reminders.tsx';
 import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
+import { Cheer, cheer, SwipeDone, Tick } from './motion/done.tsx';
+import { watchEdge } from './motion/edge.ts';
+import { Sheet } from './motion/sheet.tsx';
+import { arrive, slideTo, watchStage } from './motion/stage.ts';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { PEOPLE_PATH, PeopleScreen } from './people.tsx';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import { WithdrawScreen } from './withdraw.tsx';
-import { goBack, goTo, usePath } from './use-path.ts';
+import { goBack, goTo, isLeaving, usePath } from './use-path.ts';
 import { VaultContents } from './vaults.tsx';
 
 /** 結果の分からないものを確かめる画面。断られたときに、入力と理由を出せるところ */
@@ -84,7 +96,7 @@ const SENDING_PATHS = {
 };
 const SECURITY_PATH = '/settings/security';
 const WITHDRAW_PATH = '/settings/withdraw';
-const NAVIGATION = { Link, goTo, goBack };
+const NAVIGATION = { Link, goTo, goBack, slideTo, Sheet, SwipeDone, Cheer, cheer, Tick };
 
 const TABS = [
   { path: DEADLINES_PATH, label: '期限', icon: 'calendar' },
@@ -118,6 +130,9 @@ export function Home({
   amounts: HiddenAmounts;
 }) {
   const path = usePath();
+  useLayoutEffect(watchStage, []);
+  useEffect(() => watchEdge(isLeaving), []);
+  useLayoutEffect(arrive, [path]);
   /** 最後に見ていた、期限・一覧・お金。製品を開いている間も、下のメニューと横の一覧に残す */
   const [top, setTop] = useState<TopPath>(isTopPath(path) ? path : DEADLINES_PATH);
   if (isTopPath(path) && path !== top) setTop(path);
@@ -183,10 +198,10 @@ export function Home({
             : 'connect';
   // 送れない変更を、先に送るようには言わない
   const toSend = delivery === 'never' ? 0 : products.unsent;
-  const bars = (
+  const barsAt = (place: string) => (
     <>
       <div role="status">
-        {state.notice === 'withdrawal-cancelled' && path !== SECURITY_PATH && (
+        {state.notice === 'withdrawal-cancelled' && place !== SECURITY_PATH && (
           <div className="connection">
             <p>{KEY_CHANGE_NOTICES[state.notice]}</p>
           </div>
@@ -196,11 +211,11 @@ export function Home({
         connection={view.connection}
         products={products}
         onSignIn={identity.signIn}
-        entering={isForm(path)}
+        entering={isForm(place)}
       />
       <LostBar library={library} lost={products.lost} />
-      {path !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
-      {path !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
+      {place !== UNSENT_PATH && <UnsentBar products={products} delivery={delivery} />}
+      {place !== SECURITY_PATH && <StandingBar standing={standing} online={online} />}
       <DepartedBar households={households} state={householdState} />
       <HouseholdBar
         state={householdState}
@@ -209,6 +224,7 @@ export function Home({
       />
     </>
   );
+  const bars = barsAt(path);
   const { vaults, households: shared } = view.account;
   const personalId = vaults[0]?.id;
   const openedIds = joinedVaults(vaults, shared).map(({ id }) => id);
@@ -242,6 +258,23 @@ export function Home({
     },
     forgive: signals.forgive,
   };
+  const libraryBars = (place: string) => (
+    <>
+      {barsAt(place)}
+      {place === '/' && <InstallBar install={install} unsent={toSend} />}
+      {!isForm(place) && (
+        <ReminderOffer
+          reminder={reminder}
+          state={reminderState}
+          hasNotice={withNotice && online}
+          hasSignals={hasSignals}
+          onFailed={() => {
+            goTo('/settings');
+          }}
+        />
+      )}
+    </>
+  );
   const tabs = TABS.filter(
     (tab) =>
       (available || (tab.path !== LIST_PATH && tab.path !== MONEY_PATH)) &&
@@ -302,7 +335,7 @@ export function Home({
                 goTo(WITHDRAW_PATH);
               }}
               onBack={() => {
-                goTo('/settings');
+                goTo('/settings', { back: true });
               }}
             />
           </>
@@ -405,23 +438,8 @@ export function Home({
                 navigation={NAVIGATION}
                 path={path}
                 top={top}
-                bars={
-                  <>
-                    {bars}
-                    {path === '/' && <InstallBar install={install} unsent={toSend} />}
-                    {!isForm(path) && (
-                      <ReminderOffer
-                        reminder={reminder}
-                        state={reminderState}
-                        hasNotice={withNotice && online}
-                        hasSignals={hasSignals}
-                        onFailed={() => {
-                          goTo('/settings');
-                        }}
-                      />
-                    )}
-                  </>
-                }
+                bars={libraryBars(path)}
+                barsBehind={libraryBars(top)}
                 online={online}
                 // 端末に残せないときは、つながっているときだけ登録や編集ができる
                 writable={delivery !== 'never' && (products.kept || online)}

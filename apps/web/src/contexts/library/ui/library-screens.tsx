@@ -23,6 +23,7 @@ import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
 import { MoneyPane } from './money.tsx';
+import { KindChoice } from './kind-choice.tsx';
 import { LIST_PATH, type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
@@ -58,22 +59,27 @@ export interface ScreenProps {
 
 /** 一覧と製品を横に並べる幅。styles.css と同じ値 */
 const WIDE = matchMedia('(min-width: 1040px)');
-const useWide = () =>
+/** タブが下にある幅。styles.css と同じ値 */
+const NARROW = matchMedia('(max-width: 799px)');
+const useMatch = (query: MediaQueryList) =>
   useSyncExternalStore(
     (listener) => {
-      WIDE.addEventListener('change', listener);
+      query.addEventListener('change', listener);
       return () => {
-        WIDE.removeEventListener('change', listener);
+        query.removeEventListener('change', listener);
       };
     },
-    () => WIDE.matches,
+    () => query.matches,
   );
+/** 古いブラウザには `showModal` がない。そのときは、画面で選んでもらう */
+const HAS_MODAL = 'HTMLDialogElement' in window;
 
 /** 製品の画面。場所 (path) から選ぶ */
 export function LibraryScreens({
   path,
   top,
   bars,
+  barsBehind,
   exportScreen,
   ...screen
 }: ScreenProps & {
@@ -82,16 +88,23 @@ export function LibraryScreens({
   top: TopPath;
   /** つながりなどの知らせ */
   bars: ReactNode;
+  /** シートの裏に残す、一覧の側の知らせ。シートを開いたときに、裏が動かないようにする */
+  barsBehind: ReactNode;
   /** 書き出す画面。鍵を確かめるので、app/ が用意する */
   exportScreen: ReactNode;
 }) {
   const { state, navigation } = screen;
   const route = routeOf(path) ?? { screen: topScreen(top) };
   const topName = topScreen(top);
-  const wide = useWide();
+  const wide = useMatch(WIDE);
+  const narrow = useMatch(NARROW);
   const today = useToday();
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<Kind | null>(null);
+  /** 登録する種類。選ぶ前と、登録の画面を離れたら null */
+  const [newKind, setNewKind] = useState<Kind | null>(null);
+  if (route.screen !== 'new' && newKind !== null) setNewKind(null);
+  const isSheet = route.screen === 'new' && newKind === null && narrow && HAS_MODAL;
   /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
   const [unchecked, setUnchecked] = useState(false);
   /** 期限・一覧・お金に戻ったときに伝えること。そこから離れたら消す */
@@ -133,7 +146,7 @@ export function LibraryScreens({
     setSearchedIn(top);
     setQuery('');
   }
-  if (route.screen !== topName && notice !== null) setNotice(null);
+  if (route.screen !== topName && !isSheet && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
   if (unchecked && !items.some(({ entry }) => needsCheck(state, entry))) setUnchecked(false);
   if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
@@ -181,7 +194,9 @@ export function LibraryScreens({
     vault ? all.filter(({ entry }) => entry.vaultId === vault.id) : all;
   const pane: TopPaneProps = {
     ...screen,
-    ...{ items, disposed, selected, bars, notice, query, found },
+    ...{ items, disposed, selected, notice, query, found },
+    bars: isSheet ? barsBehind : bars,
+    choosing: isSheet,
     vaultNameOf: (found) => {
       const holder = vaultOf(state, found);
       return holder && state.vaults.length > 1 ? vaultName(holder) : undefined;
@@ -333,13 +348,15 @@ export function LibraryScreens({
       viewOnly={viewOnly}
       documentId={route.documentId}
     />
-  ) : route.screen === 'new' ? (
+  ) : route.screen === 'new' && !isSheet ? (
     <ProductForm
       {...screen}
       key="new"
       entry={null}
       today={today}
       isNew
+      kind={newKind}
+      onKind={setNewKind}
       onAdded={(added) => {
         // 絞ったままだと、いま登録したものが見えない
         if (added !== kind) setKind(null);
@@ -361,6 +378,20 @@ export function LibraryScreens({
         >
           {list}
         </Pane>
+      )}
+      {isSheet && (
+        <KindChoice
+          key="kinds"
+          Sheet={navigation.Sheet}
+          onBack={() => {
+            navigation.goBack(top);
+          }}
+          onChoose={(chosen) => {
+            navigation.slideTo(() => {
+              setNewKind(chosen);
+            });
+          }}
+        />
       )}
       {(wide || detail) && (
         <div key="detail" className="detail-pane">

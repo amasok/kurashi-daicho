@@ -174,7 +174,14 @@ export function ReminderScreen({
                   ? `${roundText(round, now)} の分が、まだです。`
                   : `${roundText(round, now)} の分`}
               </p>
-              <DoneButton entry={entry} round={round} isMain={round <= now} />
+              <DoneButton
+                entry={entry}
+                round={round}
+                isMain={round <= now}
+                onDone={(button) => {
+                  navigation.cheer(button.closest('.reminder-done'));
+                }}
+              />
             </div>
           )}
           {enabled && signal && (nextAt !== undefined || comingRound(signal, through, now)) && (

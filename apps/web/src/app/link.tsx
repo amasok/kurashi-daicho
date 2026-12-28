@@ -13,7 +13,7 @@ export function Link({
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
-        goTo(to);
+        goTo(to, { link: event.currentTarget });
       }}
     />
   );

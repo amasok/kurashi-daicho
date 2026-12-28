@@ -12,6 +12,24 @@ export interface Navigation {
   readonly goTo: (path: string, options?: { replace?: boolean }) => void;
   /** 1 つ前の画面に戻る。アプリの外から直接来たときは、`fallback` へ */
   readonly goBack: (fallback: string) => void;
+  /** 場所を変えずに、先の画面へ進む */
+  readonly slideTo: (change: () => void) => void;
+  /** 下から出るシート */
+  readonly Sheet: ComponentType<{ title: ReactNode; onClose: () => void; children: ReactNode }>;
+  /** 右へ払うと「やった」になる行。`at` は指を離した時刻 */
+  readonly SwipeDone: ComponentType<{
+    disabled: boolean;
+    /** 済むと消える行。印は `Cheer` で出す */
+    goes?: boolean;
+    onDone: (at: number) => void;
+    children: ReactNode;
+  }>;
+  /** 済んで消える行を、消す前に少しだけおおう */
+  readonly Cheer: ComponentType<{ onEnd: () => void }>;
+  /** ボタンで「やった」にしたことを、震えと、`row` の上の印で伝える */
+  readonly cheer: (row: Element | null) => void;
+  /** 動いて現れるチェック */
+  readonly Tick: ComponentType;
 }
 
 export const DEADLINES_PATH = '/';
@@ -27,6 +45,8 @@ export type TopPath = keyof typeof TOP_SCREENS;
 type TopScreen = (typeof TOP_SCREENS)[TopPath];
 export const isTopPath = (path: string): path is TopPath => Object.hasOwn(TOP_SCREENS, path);
 export const topScreen = (path: TopPath): TopScreen => TOP_SCREENS[path];
+/** 登録。スマホの幅では、種類を選ぶ間は、前の画面の上にシートで出す */
+export const NEW_RECORD_PATH = '/products/new';
 export const DELETED_PATH = '/settings/deleted';
 export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';
@@ -83,7 +103,7 @@ export type Route =
     };
 
 const ROUTES: Partial<Record<string, Route>> = {
-  '/products/new': { screen: 'new' },
+  [NEW_RECORD_PATH]: { screen: 'new' },
   [DELETED_PATH]: { screen: 'deleted' },
   [EXPORT_PATH]: { screen: 'export' },
   [UNSENT_PATH]: { screen: 'unsent' },
