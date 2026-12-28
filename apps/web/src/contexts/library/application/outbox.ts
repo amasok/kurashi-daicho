@@ -17,8 +17,8 @@ import {
   type ProductDocument,
   withoutExpired,
 } from '@torisetsu/domain/library';
-import { BEFORE_MOVE } from './held.ts';
-import type { Copy, MovedTo, Pending, RefusedCode, UnsentFile } from './ports.ts';
+import { BEFORE_MOVE, contentMark, recordMark } from './held.ts';
+import type { Copy, MovedTo, Pending, RefusedCode, SealedRecord, UnsentFile } from './ports.ts';
 import { type OpenedProduct, type RecordVault, sealRecord } from './records.ts';
 import { editable, hasUnread, latestOf, opened, type Shown } from './shelf.ts';
 
@@ -187,7 +187,8 @@ export async function reseal(vault: RecordVault, shown: Shown): Promise<Shown> {
   if (pending.mine.keyVersion >= vault.keyVersion) return shown;
   const sealed = await sealRecord(vault, shown.id, pending.mine.version, contents.mine.product);
   const mine = { ...sealed, writeId: crypto.randomUUID() };
-  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine } };
+  const sameAs = { now: recordMark(mine.record), first: contentMark(pending) };
+  return { ...shown, pending: { ...pending, revision: crypto.randomUUID(), mine, sameAs } };
 }
 
 /**
@@ -225,6 +226,19 @@ function unsentFiles(
 export const fileIdsOf = ({ documents }: Pick<Product, 'documents'>): string[] =>
   documents.flatMap(({ files }) => files.map(({ id }) => id));
 
+/** 前の送信待ちと同じ中身なら、中身の印を引き継ぐ。まとめて変わったものには引き継がない */
+function sameAsBefore(
+  shown: Shown,
+  product: Product | NewerProduct,
+  { record }: SealedRecord,
+): Pick<Pending, 'sameAs'> {
+  const before = shown.pending && latestOf(shown);
+  if (!shown.pending || !before) return {};
+  return sameContent(before.product as Product, product as Product)
+    ? { sameAs: { now: recordMark(record), first: contentMark(shown.pending) } }
+    : {};
+}
+
 async function waiting(
   vault: RecordVault,
   shown: Shown,
@@ -253,6 +267,7 @@ async function waiting(
       review,
       refused,
       files: unsentFiles([...(shown.pending?.files ?? []), ...files], [product]),
+      ...sameAsBefore(shown, product, sealed),
     },
     contents: {
       ...contents,
@@ -302,6 +317,7 @@ export async function enqueue(
         ...pending,
         revision: crypto.randomUUID(),
         next,
+        ...sameAsBefore(shown, later, next),
         files: unsentFiles(
           [...pending.files, ...files],
           [shown.contents.mine?.product ?? null, product],
@@ -427,6 +443,7 @@ export function advancePending(shown: Shown, generation: number): Shown {
         pending.files.filter(({ id }) => !sent.has(id)),
         [contents.next?.product ?? null],
       ),
+      ...(pending.sameAs && { sameAs: pending.sameAs }),
     },
     contents: { ...contents, base: contents.mine, mine: contents.next, next: null },
   };

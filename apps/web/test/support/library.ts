@@ -12,6 +12,7 @@ import type {
   VaultExport,
 } from '../../src/contexts/library/application/export.ts';
 import { chunksOf } from '../../src/contexts/library/application/files.ts';
+import { contentMark } from '../../src/contexts/library/application/held.ts';
 import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
 import {
@@ -448,11 +449,13 @@ export class MemoryLibraryStore implements LibraryStore {
 
   discard(accountId: string, revisions: readonly string[]) {
     return this.#run(() => {
-      for (const [key, { revision, files }] of this.outbox) {
-        if (key.startsWith(`${accountId} `) && revisions.includes(revision)) {
+      for (const [key, pending] of this.outbox) {
+        if (key.startsWith(`${accountId} `) && revisions.includes(contentMark(pending))) {
           this.outbox.delete(key);
           const [, vaultId = ''] = key.split(' ');
-          for (const { id } of files) this.files.delete(`${accountId} ${vaultId} ${id}`);
+          for (const { id } of pending.files) {
+            this.files.delete(`${accountId} ${vaultId} ${id}`);
+          }
         }
       }
     });

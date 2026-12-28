@@ -1,4 +1,4 @@
-import { copyMark } from '../application/held.ts';
+import { contentMark, copyMark } from '../application/held.ts';
 import type {
   HeldProduct,
   LibraryStore,
@@ -190,7 +190,7 @@ export function libraryStore(): LibraryStore {
         const keys = (await done(outbox.getAllKeys(ofAccount(accountId)))) as ProductKey[];
         for (const key of keys) {
           const pending = pendingOf((await done(outbox.get(key))) as PendingRow | undefined);
-          if (!pending || !revisions.includes(pending.revision)) continue;
+          if (!pending || !revisions.includes(contentMark(pending))) continue;
           outbox.delete(key);
           for (const { id } of pending.files) deleteFile(stores, [key[0], key[1], id]);
         }
