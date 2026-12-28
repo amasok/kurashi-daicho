@@ -306,7 +306,9 @@ test('オフラインの「給油した」が、つながると送られる。2 
   await expect(other.getByText('別の給油なら、もう一度押してください。')).toBeVisible();
   await expect(summary(other)).toHaveText('給油の記録 1 件を見る');
   await button(other, 'やめる').click();
-  const put = page.waitForResponse(
+  // どちらのタブが送ってもよい
+  const put = context.waitForEvent(
+    'response',
     (response) => response.request().method() === 'PUT' && response.ok(),
   );
   await context.setOffline(false);
