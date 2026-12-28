@@ -131,8 +131,21 @@ export function countedStocks(product: Pick<AnyProduct, 'stocks'>, today: Calend
   return [...new Map(usable.map((stock) => [stock.on, stock])).values()];
 }
 
+/** その日に使う記録。同じ日に数え直していれば、後のもの */
+export function stockOn(product: Pick<AnyProduct, 'stocks'>, on: CalendarDate): Stock | undefined {
+  const last = countedStocks(product, on).at(-1);
+  return last?.on === on ? last : undefined;
+}
+
+/** 足そうとしているものが、もう記録してあるか。単位を省けば、標準の単位で比べる */
+export const isSameStock = (
+  { standard }: Pick<AnyProduct, 'standard'>,
+  stock: Stock,
+  { quantity, unit = standard?.unit }: Pick<StockInput, 'quantity' | 'unit'>,
+): boolean => stock.quantity === quantity && unitKey(stock) === unitKey({ unit });
+
 /** 在庫と在庫の間 */
-export interface StockSpan {
+interface StockSpan {
   readonly from: Stock;
   readonly to: Stock;
   readonly days: number;
@@ -141,7 +154,7 @@ export interface StockSpan {
 }
 
 /** 使った量が分かる区間だけ。間に買った量が分からないか、単位が違えば、入れない */
-export function stockSpans(
+function stockSpans(
   stocks: readonly Stock[],
   purchases: readonly Purchase[],
 ): readonly StockSpan[] {
@@ -154,6 +167,34 @@ export function stockSpans(
     const used = rounded(from.quantity + bought - to.quantity);
     return [{ from, to, days: daysBetween(from.on, to.on), used }];
   });
+}
+
+/** 量 1 つ分が何日もつか。`on` は、それが分かった日 */
+export interface Pace {
+  readonly on: CalendarDate;
+  readonly pace: number;
+}
+
+/**
+ * 在庫と在庫の間の減りから求めたペース。`unit` と同じ単位の区間だけを使う。
+ * 減りがちょうど 0 の区間は、その日数を次の区間に足す。捨てると、こまめに数えるほど速く出るため。
+ * 増えた区間と、使った量の分からない区間は外し、足してきた日数もそこで切る。家に 1 つもなかった
+ * 区間も切る。使わなかったのではなく、使えなかったため。最後が 0 の区間なら、次に減るまで使わない
+ */
+export function stockPaces(
+  stocks: readonly Stock[],
+  purchases: readonly Purchase[],
+  unit: string,
+): readonly Pace[] {
+  const paces: Pace[] = [];
+  let unchanged: { readonly to: Stock; readonly days: number } | undefined;
+  for (const { from, to, days: length, used } of stockSpans(stocks, purchases)) {
+    if (unitKey(to) !== unit) continue;
+    const days = length + (unchanged?.to === from ? unchanged.days : 0);
+    unchanged = used === 0 && to.quantity > 0 ? { to, days } : undefined;
+    if (used > 0) paces.push({ on: to.on, pace: days / used });
+  }
+  return paces;
 }
 
 /** 買った量の合計。1 つでも、量が分からないか、単位が違えば undefined */

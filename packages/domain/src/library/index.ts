@@ -97,12 +97,14 @@ export {
 } from './purchases.ts';
 export {
   addStock,
+  isSameStock,
   keepStockGap,
   removeStock,
   replaceStock,
   type StockGap,
   stockGap,
   type StockInput,
+  stockOn,
   type StockProblem,
   stocksOf,
 } from './stocks.ts';

@@ -249,6 +249,39 @@ describe('目安', () => {
     expect(stockGap(withAll(again), at(10))).toBeUndefined();
   });
 
+  it('量が変わらないうちに何度も数えても、ペースが速くならない', () => {
+    const weekly = [left(0, 5), left(7, 5), left(14, 5), left(21, 5), left(28, 4)];
+    const monthly = [left(0, 5), left(28, 4)];
+    expect(outlook(28, weekly)).toMatchObject({ expectedDays: 112, dueOn: at(140) });
+    expect(outlook(28, weekly)).toEqual(outlook(28, monthly));
+    // 買った分とちょうど同じだけ増えていても、使っていない
+    const more = [left(0, 5), left(14, 6), left(28, 5)];
+    expect(outlook(28, more, bought(1, 10))).toMatchObject({ dueOn: at(28 + 5 * 28) });
+  });
+
+  it('最後が 0 の区間なら、その日数は、次に減るまでペースに入れない', () => {
+    const [before, same] = [[left(0, 9), left(10, 8)], left(40, 8)];
+    expect(outlook(40, [...before, same])).toMatchObject({ expectedDays: 80, dueOn: at(120) });
+    // 1 つ減るのに、10 日と 40 日
+    expect(outlook(50, [...before, same, left(50, 7)])).toMatchObject({ expectedDays: 175 });
+  });
+
+  it('増えた・単位が違う・買った量が分からない・家になかった区間で、足してきた日数を切る', () => {
+    const last = [left(90, 5), left(100, 4)];
+    for (const [stocks, ...purchases] of [
+      [[left(0, 5), left(50, 5), left(60, 6), ...last], bought(1, 85, { unit: '箱' })],
+      [[left(0, 4), left(50, 4), ...last]],
+      [[left(0, 5), left(50, 5), left(60, 5, { unit: '箱' }), ...last]],
+      [[left(0, 5), left(50, 5), ...last], without(bought(1, 60), 'quantity')],
+      [[left(0, 0), left(89, 0), ...last]],
+    ] as [Stock[], ...Purchase[]][]) {
+      expect(outlook(100, stocks, ...purchases)).toMatchObject({ expectedDays: 40 });
+    }
+    // なくなっていた 30 日は、次に買った分を使った日数に入れない
+    const empty = [left(0, 0), left(30, 0), left(40, 1)];
+    expect(outlook(40, empty, bought(1, 31, { quantity: 2 }))).toMatchObject({ expectedDays: 10 });
+  });
+
   it('減りが 0 以下・単位が違う・買った量が分からない区間は、ペースから外す', () => {
     const steady = [left(0, 9), left(10, 8)];
     const ten = { expectedDays: 80, dueOn: at(110) };
