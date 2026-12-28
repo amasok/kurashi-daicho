@@ -13,10 +13,16 @@ import {
   MAX_PAYMENTS,
   MAX_PERIOD_MONTHS,
   MAX_PRICE,
+  MAX_PURCHASE_NOTE_LENGTH,
+  MAX_PURCHASES,
+  MAX_QUANTITY,
+  MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
+  MAX_UNIT_LENGTH,
   MAX_URL_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_QUANTITY,
   oneLine,
   parseCalendarDate,
   readLinkUrl,
@@ -72,10 +78,16 @@ const CURSOR = 'cursor は、前の結果にある文字列をそのまま渡し
 const ID = 'id は、find_products が返した id を渡してください';
 
 /** いつでも使える種類。「人」は、保管庫で許したときだけ (docs/stage-5.md の「エージェント」) */
-const AGENT_KINDS = ['product', 'car', 'home', 'contract'] as const satisfies readonly Kind[];
+const AGENT_KINDS = [
+  'product',
+  'car',
+  'home',
+  'contract',
+  'supply',
+] as const satisfies readonly Kind[];
 const KIND = `kind は ${AGENT_KINDS.join('・')} のどれかにしてください`;
 const kindSchema = z.enum(AGENT_KINDS, KIND);
-/** エージェントに見せる種類の全部。消耗品は、道具ができるまで入れない (docs/supplies.md の S-3) */
+/** エージェントに見せる種類の全部 */
 export const PEOPLE_KINDS = [...AGENT_KINDS, 'person'] as const satisfies readonly Kind[];
 const peopleKindSchema = z.enum(
   PEOPLE_KINDS,
@@ -109,7 +121,13 @@ export const findProductsArgumentsSchema = z.strictObject(
       ),
     kind: kindSchema
       .optional()
-      .describe('この種類だけを返す。product は製品、car は車、home は家、contract は契約'),
+      .describe(
+        'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品',
+      ),
+    buySoon: z
+      .boolean('buySoon は true か false にしてください')
+      .optional()
+      .describe('true なら、そろそろ買う目安の消耗品 (outlook の status が soon) だけを返す'),
     waitingForManual: z
       .boolean('waitingForManual は true か false にしてください')
       .optional()
@@ -120,7 +138,7 @@ export const findProductsArgumentsSchema = z.strictObject(
       .optional()
       .describe('続きを読むとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は query・expiresWithinDays・kind・waitingForManual・cursor だけです',
+  '使える引数は query・expiresWithinDays・kind・buySoon・waitingForManual・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -128,7 +146,7 @@ export const findPeopleArgumentsSchema = findProductsArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、person は人',
+      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、person は人',
     ),
 });
 
@@ -273,12 +291,19 @@ const cancellationSchemas = {
   note: lineOf('cancellation の note', MAX_SHORT_NOTE_LENGTH).describe('解約のメモ'),
 };
 
+const QUANTITY = (name: string) =>
+  `${name} は ${String(MIN_QUANTITY)} から ${String(MAX_QUANTITY)} までの数にしてください`;
+const quantityOf = (name: string) =>
+  z.number(QUANTITY(name)).min(MIN_QUANTITY, QUANTITY(name)).max(MAX_QUANTITY, QUANTITY(name));
+const unitOf = (name: string) => lineOf(name, MAX_UNIT_LENGTH);
+const STANDARD = 'standard は quantity・unit だけで書き、quantity は必ず渡してください';
+
 export const addProductArgumentsSchema = z.strictObject(
   {
     kind: kindSchema
       .optional()
       .describe(
-        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
+        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
       ),
     name: lineOf('name').describe('名前。製品なら「炊飯器」のような呼び方だけでもよい'),
     nickname: lineOf('nickname')
@@ -370,6 +395,16 @@ export const addProductArgumentsSchema = z.strictObject(
       )
       .optional()
       .describe('解約のしかた。契約だけで使える'),
+    standard: z
+      .strictObject(
+        {
+          quantity: quantityOf('standard の quantity'),
+          unit: unitOf('standard の unit').optional().describe('「kg」「本」など'),
+        },
+        STANDARD,
+      )
+      .optional()
+      .describe('1 回に買う標準の量。消耗品だけで使える'),
     links: z
       .array(
         z
@@ -401,7 +436,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・links・manualUrl・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・links・manualUrl・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -409,9 +444,59 @@ export const addPersonArgumentsSchema = addProductArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
+      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
     ),
 });
+
+const PURCHASE_TARGET = 'id か name の、どちらか片方だけを渡してください';
+const PURCHASE_ID_ONLY = 'createIfMissing と cursor は、name と一緒に使ってください';
+const PURCHASE_UNIT = 'unit は quantity と一緒に渡してください';
+const PURCHASE_DUPLICATES = `notDuplicateOf は、record_purchase が duplicates で返した id を ${String(MAX_PURCHASES)} 個まで並べてください`;
+
+/** 値の決まりは `packages/domain` の `purchases.ts` と同じ */
+export const recordPurchaseArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('消耗品の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('消耗品の名前か呼び名。「洗剤」など'),
+      price: priceSchema.describe('払った額の合計。税込みの円'),
+      on: dateOf('on').optional().describe('買った日。2026-03-14 の形。渡さなければ今日'),
+      quantity: quantityOf('quantity')
+        .optional()
+        .describe('買った量。いつもと同じなら渡さない。標準の量が入る'),
+      unit: unitOf('unit')
+        .optional()
+        .describe('量の単位。「kg」「本」など。渡さなければ標準の単位'),
+      shop: lineOf('shop', MAX_SHOP_LENGTH).optional().describe('買った店'),
+      note: lineOf('note', MAX_PURCHASE_NOTE_LENGTH).optional().describe('この買い物のメモ'),
+      createIfMissing: z
+        .boolean('createIfMissing は true か false にしてください')
+        .optional()
+        .describe(
+          'true なら、同じ名前も似た名前もないときに、消耗品の登録も一緒に行う。渡した量は、標準の量にもなる。人に確かめてから付ける',
+        ),
+      notDuplicateOf: z
+        .array(idWithError(PURCHASE_DUPLICATES), PURCHASE_DUPLICATES)
+        .max(MAX_PURCHASES, PURCHASE_DUPLICATES)
+        .optional()
+        .describe(
+          '別の買い物だと、人に確かめた記録の id。duplicates を返されたときだけ、そのすべてを並べる',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・price・on・quantity・unit・shop・note・createIfMissing・notDuplicateOf・cursor だけです',
+  )
+  .refine(({ id, name }) => (id === undefined) !== (name === undefined), PURCHASE_TARGET)
+  .refine(
+    ({ id, createIfMissing, cursor }) =>
+      id === undefined || (createIfMissing !== true && cursor === undefined),
+    PURCHASE_ID_ONLY,
+  )
+  .refine(({ quantity, unit }) => unit === undefined || quantity !== undefined, PURCHASE_UNIT);
 
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
@@ -422,7 +507,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払いは、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・買った記録は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -439,6 +524,9 @@ const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 const RENEW =
   'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
+const PURCHASES = `purchases は ${String(MAX_PURCHASES)} 個までの並びにしてください`;
+const PURCHASE_CHANGE =
+  'purchases の 1 つずつは id・on・price・quantity・unit・shop・note だけで書き、id は必ず渡してください。買った記録を足すときは、record_purchase を使ってください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
 /** 渡さなかった項目は変えない。`null` は「空にする」 */
@@ -608,6 +696,43 @@ export const updateProductArgumentsSchema = z
         .nullable()
         .optional()
         .describe(`解約のしかた。契約だけで使える。渡した所だけが変わる。${EMPTIES}`),
+      standard: z
+        .strictObject(
+          {
+            quantity: quantityOf('standard の quantity'),
+            unit: unitOf('standard の unit').nullable().optional().describe(`単位。${EMPTIES}`),
+          },
+          STANDARD,
+        )
+        .nullable()
+        .optional()
+        .describe(
+          `1 回に買う標準の量。消耗品だけで使える。前の買った記録の量は変わらない。${EMPTIES}`,
+        ),
+      purchases: z
+        .array(
+          z.strictObject(
+            {
+              id: idWithError(PURCHASE_CHANGE),
+              on: dateOf('purchases の on').optional(),
+              price: amountOf('purchases の price').optional(),
+              quantity: quantityOf('purchases の quantity')
+                .nullable()
+                .optional()
+                .describe('null なら、単位もなくなる'),
+              unit: unitOf('purchases の unit').nullable().optional(),
+              shop: lineOf('purchases の shop', MAX_SHOP_LENGTH).nullable().optional(),
+              note: lineOf('purchases の note', MAX_PURCHASE_NOTE_LENGTH).nullable().optional(),
+            },
+            PURCHASE_CHANGE,
+          ),
+          PURCHASES,
+        )
+        .max(MAX_PURCHASES, PURCHASES)
+        .optional()
+        .describe(
+          `直す買った記録だけを並べ、渡した所だけが変わる。足すときは record_purchase を使う。${EMPTIES}`,
+        ),
       renew: z
         .strictObject(
           {
@@ -643,11 +768,21 @@ export const updateProductArgumentsSchema = z
       removeHistoryIds: removedSchema('removeHistoryIds', MAX_HISTORY).describe(
         '消す記録の id (「削除」の許可が要る)',
       ),
+      removePurchaseIds: removedSchema('removePurchaseIds', MAX_PURCHASES).describe(
+        '消す買った記録の id (「削除」の許可が要る)',
+      ),
     },
-    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds だけです',
   )
   .refine((input) => {
-    const { warranties = [], links = [], deadlines = [], payments = [], renew } = input;
+    const {
+      warranties = [],
+      links = [],
+      deadlines = [],
+      payments = [],
+      purchases = [],
+      renew,
+    } = input;
     const isDistinct = (
       items: readonly { id?: string | undefined }[],
       removed: readonly string[] = [],
@@ -660,7 +795,8 @@ export const updateProductArgumentsSchema = z
       isDistinct(warranties, input.removeWarrantyIds) &&
       isDistinct(links, input.removeLinkIds) &&
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
-      isDistinct(payments, input.removePaymentIds)
+      isDistinct(payments, input.removePaymentIds) &&
+      isDistinct(purchases, input.removePurchaseIds)
     );
   }, REPEATED);
 

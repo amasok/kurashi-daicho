@@ -31,3 +31,9 @@ export function similarTo(candidate: Named): (product: Named) => boolean {
     return name.includes(otherName) || otherName.includes(name);
   };
 }
+
+/** 名前が同じか。比べ方は `similarTo` と同じで、片方がもう片方を含むだけなら、同じとしない */
+export function isSameName(a: string, b: string): boolean {
+  const name = comparable(a);
+  return name === '' ? a.normalize('NFKC') === b.normalize('NFKC') : name === comparable(b);
+}

@@ -138,13 +138,14 @@
 
 種類・期限・支払い・記録と「更新した」は、6-6 で足した。引数と返すものは [stage-6.md](stage-6.md) の「エージェントの道具」。
 
-5 つだけ。`tools/list` は、トークンの許可で使えるものだけを返す。
+6 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
 
 | 名前 | すること | 許可 | 注釈 |
 |---|---|---|---|
 | `find_products` | 探す。言葉、期限が何日以内か、説明書待ちだけ、で絞る。何も渡さなければ全部 | 閲覧 | `readOnlyHint` |
 | `get_product` | 1 つを詳しく見る | 閲覧 | `readOnlyHint` |
 | `add_product` | 1 つ足す | 追加 | `destructiveHint: false`、`openWorldHint` |
+| `record_purchase` | 消耗品の買った記録を 1 つ足す。なければ、印を付けると登録も一緒に行う | 追加 | `destructiveHint: false` |
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
 
@@ -157,10 +158,11 @@
 
 | 道具 | 引数 |
 |---|---|
-| `find_products` | `query`、`expiresWithinDays`、`waitingForManual`、`cursor` |
+| `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る) |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `record_purchase` | `id` か `name` の片方 (必須)、`price` (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で直し、`removePurchaseIds` で消す。足すことはできない |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
@@ -184,7 +186,7 @@
 - リンク ([stage-3.md](stage-3.md) の「リンク」) は、`get_product` が種類・名前・URL を返す。URL を知っていれば開ける共有のリンクなら、エージェントも中身を読める。サーバーは、先のものを取りに行かない
 - 公式サイト (`siteUrl`) と、製品の写真の状態 (`picture`) は、`get_product` と書いた後の結果が返す。`picture` は `attached`・`found`・`failed`・`none` のどれか。ページの題名など、サイトに書いてある文字は返さない
 - 手放したものには、手放した日を付ける。期限か説明書で絞ったときは、手放したものを除く
-- `waitingForManual` は「説明書が、書類にもリンクにもないもの」。画面で登録した、`manual` のない製品も、`found` と `failed` も入れる
+- `waitingForManual` は「説明書が、書類にもリンクにもないもの」。画面で登録した、`manual` のない製品も、`found` と `failed` も入れる。消耗品は、探してもらわないので入れない
 - 製品の `manual` は、`attached` (書類かリンクがある)・`found`・`failed`・`none` のどれか。取得元の URL は返さない
 - 「何日以内」と「今日」は、日本の日付で数える。サーバーは、使う人の時差を知らないため
 - 開けない記録は、数だけを `unreadable` で返す
@@ -213,6 +215,19 @@
 - 応答が届かずに同じものを送り直しても、似たものとして見つかるので増えない。2 台目を足したときも、いま足したものが `notDuplicateOf` にないので止まる
 - 大きい保管庫では、足せる数が減る。1,000 個なら 1 つ足すのに 25 回呼ぶので、道具を呼ぶ上限 (本番で 1 人 1 日 500 回) までに足せるのは 20 個。記録が 1 個 2.5 KB ほどより大きければ、100 KiB で先に切れて、もっと少ない。1 回の CPU を枠に収めやすくするために、100 個ずつ (10 回、1 日 50 個) から減らした。40 個までなら、ふつうは 1 回で済む
 - 道具の説明に「まとめて足すときは、先に `find_products` で全部を見て、足すものを人に見せてから、1 つずつ呼ぶ」と書く
+
+## 買った記録を足す
+
+消耗品 ([supplies.md](supplies.md)) を買うたびに呼ぶ `record_purchase` の決まり。書かずに返すときは、`recorded: false` と、次にすることを返す。
+
+- 名前で指されたら、その保管庫の消耗品の、名前と呼び名で比べる。比べ方は `add_product` と同じで、全角と半角などの違いは見ない。同じものが 1 つだけなら記録する。同じものが 2 つ以上か、似たものしかなければ、`candidates` を返す。ほかの種類とは比べない。種類は後から変えられず、製品として登録したものには記録を入れられないため
+- どれでもなければ「ない」と返す。`createIfMissing` を付けて呼び直されると、登録と 1 回目の記録を 1 回で書く。渡された量は、標準の量にもする。次から量を省けるように。似たものがあれば、付いていても書かない。別のものなら、`add_product` で登録してもらう
+- 40 個か 100 KiB を超える保管庫では、最後まで見てから決める。`cursor` には、見つけた 1 つの ID と、似たものがあったかも入れる。1 つに決まれば、その 1 個だけを読み直して書く
+- **同じ日・同じ金額の記録がもうあれば、書かずに `duplicates` を返す。** 別の買い物なら、その ID を `notDuplicateOf` に並べて呼び直す。確かめた印だけにすると、印を付けた呼び出しを送り直したときに増える。ID なら、いま足したものが並びにないので止まる
+- 日付を省いた呼び出しは、1 時間前の日付からを「同じ日」とみなす。日付が変わってすぐに送り直されても、増えないように
+- 読んだ後に変わっていたら、読み直して、二重でないかも確かめ直し、もう 1 度だけ書く。登録も、`add_product` と同じく、比べた後に保管庫が変わっていなければ書く
+- 先の日付は、回数に数えずに断る。直すときも、先の日付には変えられない
+- 数は「足す・直す」の 1 日の回数に入れる。書く行は `update_product` か `add_product` と同じ
 
 ## 記録に足す項目
 
@@ -439,6 +454,18 @@ Workers でできること、できないこと ([公式の文書](https://devel
 | `delete_product` | 8〜13 ミリ秒 | 3〜5 ミリ秒 | 2.1 ミリ秒 |
 
 - 記録が 600 バイトでも 2.5 KB でも、ほとんど変わらない。ほかの製品は開かないので、足すより軽い
+`record_purchase` 1 回を、消耗品だけの保管庫で `add_product` と比べた。手元の Node.js で、起動のときの予行の後に、トークンの確かめから応答まで。D1 は除く。1 回目は 3 度の幅、中央値は 30 回:
+
+| 道 | 40 個・560 バイト | 40 個・2.3 KB (買った記録 17 個ずつ) | 100 個・560 バイト |
+|---|---|---|---|
+| `add_product` | 2.7〜4.2 / 1.9 ミリ秒 | 3.9〜5.7 / 2.5 ミリ秒 | 6.6〜7.0 / 3.3 ミリ秒 |
+| `record_purchase` (名前で探して足す) | 3.2〜3.3 / 1.8 ミリ秒 | 5.8〜6.2 / 3.0 ミリ秒 | 7.3〜8.8 / 3.4 ミリ秒 |
+| `record_purchase` (登録も一緒に) | 3.0〜4.0 / 1.8 ミリ秒 | 5.2〜6.0 / 2.6 ミリ秒 | 6.8〜8.0 / 3.6 ミリ秒 |
+| `find_products` (`buySoon`) | 2.1〜2.2 / 1.6 ミリ秒 | 4.5〜4.9 / 2.8 ミリ秒 | 5.7〜5.9 / 3.4 ミリ秒 |
+
+- `add_product` と、ほとんど変わらない。100 個は比べるためだけで、1 回に読むのは 40 個のまま。`id` で渡されれば 1 個しか開かず、買った記録が 99 個あっても中央値は 1.4 ミリ秒
+- 開発環境では、まだ測っていない
+
 - 起動のときの予行に、暗号化の手前までの `update_product` と、書く文の組み立てを足した。1 回目は、足すときと同じく 10 ミリ秒を超えうるので、開発環境で測って決める
 
 説明書を 30 MB 流す 1 回を、手元の Workers の実行環境 (workerd) で、配るのと同じ `manual-source.ts` (いまは `outside.ts`) を使って測ると、プロセス全体の CPU 時間で 16.7 ミリ秒 (100 回の平均)。通信の処理を含む。無料の枠で数える CPU にどこまで入るかは、開発環境で測って決める。

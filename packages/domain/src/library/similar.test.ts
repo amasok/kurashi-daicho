@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { similarTo } from './similar.ts';
+import { isSameName, similarTo } from './similar.ts';
 
 const similar = (
   [name, model]: readonly [string, string?],
@@ -32,4 +32,15 @@ it.each([
 ] as const)('%j と %j', (candidate, other, expected) => {
   expect(similar(candidate, other)).toBe(expected);
   expect(similar(other, candidate)).toBe(expected);
+});
+
+it.each([
+  ['架空の洗剤', '架空の 洗剤', true],
+  ['ＡＢＣ', 'abc', true],
+  ['架空の洗剤', '架空の洗剤 詰め替え', false],
+  ['架空の洗剤', '-', false],
+  ['-', '?', false],
+  ['-', '-', true],
+])('同じ名前か: %s と %s は %s', (a, b, same) => {
+  expect([isSameName(a, b), isSameName(b, a)]).toEqual([same, same]);
 });
