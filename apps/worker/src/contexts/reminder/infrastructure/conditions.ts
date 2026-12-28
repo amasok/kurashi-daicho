@@ -45,6 +45,14 @@ export const unmuted = (subscription: 'subscribed' | 'push_subscriptions', vault
 export const addressedTo = (accountId: string | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM json_each(signal.schedule, '$.to') AS addressed WHERE addressed.value IN ('all', ${accountId}))`;
 
+/** エージェントの読む文に入れる、合図の行。app/ が library に渡す */
+export const signalRows = {
+  recordsIn: (vaultId: string): SQL =>
+    sql`SELECT held.record_id FROM reminder_signals AS held WHERE held.vault_id = ${vaultId}`,
+  doneThroughOf: (vaultId: SQL, recordId: SQL): SQL<number | null> =>
+    sql`(SELECT held.done_through FROM reminder_signals AS held WHERE held.vault_id = ${vaultId} AND held.record_id = ${recordId})`,
+};
+
 /** いま知らせている回があり、まだ済んでいない。最後の 1 度から 1 時間の間だけ */
 export const isRinging = (now: number): SQL =>
   sql`(signal.round_at > coalesce(signal.done_through, -1) AND signal.round_at + (signal.sent - 1) * ${sql.raw(String(AGAIN_AFTER))} >= ${now - AGAIN_AFTER})`;

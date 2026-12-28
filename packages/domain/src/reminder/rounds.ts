@@ -12,6 +12,7 @@ import {
 // 時刻は日本のもので、日時はミリ秒で表す
 
 const HOUR = 60 * 60_000;
+const JAPAN_OFFSET = 9 * HOUR;
 
 /** 知らせ直す間隔。これより遅れたものは、もう送らない */
 export const AGAIN_AFTER = HOUR;
@@ -25,6 +26,9 @@ export const MAX_SIGNALS = 100;
 export const FINISHED_SIGNAL_DAYS = 30;
 
 const TIME = /^(?:[01][0-9]|2[0-3]):(?:00|15|30|45)$/;
+/** 選べる時刻か。15 分刻み */
+export const isSignalTime = (text: string): boolean => TIME.test(text);
+
 /** 日付が 4 桁の年に収まる範囲 */
 const LAST_FROM = Date.UTC(2900, 0, 1);
 
@@ -92,6 +96,17 @@ const isWithin = (value: number | undefined, min: number, max: number): value is
 
 const roundOn = (date: CalendarDate, time: string): number =>
   Date.parse(`${date}T${time}:00+09:00`);
+
+/** 回の日時を、日本の日時の文にする。`2026-12-28T07:15` の形 */
+export const roundText = (round: number): string =>
+  `${dateInJapan(round)}T${new Date(round + JAPAN_OFFSET).toISOString().slice(11, 16)}`;
+
+/** `roundText` の逆。暦にない日と、選べない時刻なら undefined */
+export function readRound(text: string): number | undefined {
+  const [day = '', time = '', ...rest] = text.split('T');
+  const date = parseCalendarDate(day);
+  return date && isSignalTime(time) && rest.length === 0 ? roundOn(date, time) : undefined;
+}
 
 /** `after` より後の、はじめの回。もうなければ undefined */
 export function nextRound(schedule: SignalSchedule, after: number): number | undefined {

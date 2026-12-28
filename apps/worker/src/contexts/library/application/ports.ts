@@ -113,12 +113,14 @@ export interface AgentWrite {
   readonly record: string;
   /** 似たものがないと確かめたときの、保管庫の変更の番号 */
   readonly compared: number;
+  /** リマインダーなら、合図の決まり */
+  readonly signal?: SignalSchedule | undefined;
 }
 
 /** エージェントが直すか消す製品。`fileIds` から漏れたファイルは、製品から外れる */
 export interface AgentEdit extends Pick<
   ProductWrite,
-  'productId' | 'writeId' | 'baseVersion' | 'record' | 'fileIds'
+  'productId' | 'writeId' | 'baseVersion' | 'record' | 'fileIds' | 'signal'
 > {
   /** `delete` は「消したもの」に移す。ほかは、確かめる許可だけが違う */
   readonly action: 'edit' | 'empty' | 'delete';

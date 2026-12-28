@@ -56,15 +56,19 @@ export const byteLength = (text: SQL) => sql`(length(${text}) * 3 / 4)`;
 /**
  * `after` より後の変更の、1 回に返す分。記録を読む前に大きさで切る。1 つ目は、大きさによらず入れる
  * @param only 数える前に除くものがあれば、その条件
+ * @param listed 渡せば、この ID のものだけ。少ないので、変更の番号の索引ではなく、ID で 1 つずつ引く
  */
 export function pageAfter(
   vaultId: string,
   after: number,
   size: { readonly products: number; readonly recordBytes: number },
   only = sql`1`,
+  listed?: SQL,
 ) {
+  const change = listed ? sql`+change` : sql`change`;
+  const among = listed ? sql` AND id IN (${listed})` : sql``;
   return {
-    source: sql`(SELECT sized.id, row_number() OVER (ORDER BY sized.change) AS position, sum(sized.bytes) OVER (ORDER BY sized.change) AS total FROM (SELECT id, change, coalesce(${byteLength(sql`record`)}, 0) AS bytes FROM products WHERE vault_id = ${vaultId} AND change > ${after} AND ${only} ORDER BY change LIMIT ${size.products}) AS sized) AS page`,
+    source: sql`(SELECT sized.id, row_number() OVER (ORDER BY sized.change) AS position, sum(sized.bytes) OVER (ORDER BY sized.change) AS total FROM (SELECT id, change, coalesce(${byteLength(sql`record`)}, 0) AS bytes FROM products WHERE vault_id = ${vaultId} AND ${change} > ${after} AND ${only}${among} ORDER BY ${change} LIMIT ${size.products}) AS sized) AS page`,
     joined: and(eq(products.vaultId, vaultId), eq(products.id, sql`page.id`)),
     fits: sql`(page.position = 1 OR page.total <= ${size.recordBytes})`,
   };

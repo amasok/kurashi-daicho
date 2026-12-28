@@ -34,7 +34,13 @@ import {
 } from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import { sealNotice } from './notice.ts';
-import type { AgentSession, CallOutcome, EditAction, McpDependencies } from './ports.ts';
+import type {
+  AgentSession,
+  CallOutcome,
+  EditAction,
+  McpDependencies,
+  ProductEdit,
+} from './ports.ts';
 import { detailOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
 import {
@@ -109,6 +115,7 @@ export type EditProductRefusal =
   | 'stale-reminder'
   | 'too-large'
   | 'busy'
+  | 'too-many-reminders'
   | 'storage-full'
   | 'write-daily-limit'
   | 'account-write-daily-limit'
@@ -260,11 +267,13 @@ export async function writeEdit(
     action,
     before,
     after,
+    signal,
     at,
   }: Target & {
     readonly action: EditAction;
     readonly before: Product;
     readonly after: Product;
+    readonly signal?: ProductEdit['signal'];
     readonly at: number;
   },
 ) {
@@ -291,7 +300,7 @@ export async function writeEdit(
   const outcome = await editor.write(
     { ...session, notice },
     {
-      ...{ action, record },
+      ...{ action, record, signal },
       ...{ productId: id, writeId: crypto.randomUUID(), baseVersion: version },
       fileIds: filesInUse(product).map((file) => file.id),
     },
@@ -316,6 +325,7 @@ export async function writeEdit(
     case 'unauthenticated':
       return refuse(await sessions.whyClosed(session, at));
     case 'view-only':
+    case 'too-many-reminders':
     case 'storage-full':
       return refuse(outcome);
     default:

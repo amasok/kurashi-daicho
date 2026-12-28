@@ -5,6 +5,7 @@ import type {
 } from '@torisetsu/domain/agent';
 import type { AgentEventKind } from '@torisetsu/domain/household';
 import type { ManualProblem } from '@torisetsu/domain/library';
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import type { KeyChange, OpenSession } from '../../identity/index.ts';
 
 /** サーバーに置くもの。トークンも名前も、サーバーには読めない形で届く */
@@ -224,6 +225,8 @@ export interface NewProduct {
   readonly record: string;
   /** 似たものがないと確かめたときの、`SealedPage` の `latest` */
   readonly compared: number;
+  /** リマインダーの合図の決まり。記録と一緒に書く */
+  readonly signal?: SignalSchedule | undefined;
 }
 
 /** 足せなかった理由 */
@@ -237,6 +240,8 @@ export type AddRefusal =
   /** 確かめた後に、保管庫が変わった */
   | 'vault-changed'
   | 'too-many-products'
+  /** 1 つの保管庫の、リマインダーの数 */
+  | 'too-many-reminders'
   | 'storage-full'
   /** アプリ全体で、1 日に製品を書ける回数 */
   | 'daily-limit'
@@ -271,6 +276,8 @@ export interface ProductEdit {
   readonly record: string;
   /** 記録が使っているファイル。ここから漏れたものは、製品から外れる */
   readonly fileIds: readonly string[];
+  /** リマインダーの合図の決まり。なければ、いまの合図を変えない */
+  readonly signal?: SignalSchedule | undefined;
 }
 
 /** 直すか消すことが、できなかった理由 */
@@ -282,6 +289,45 @@ export type EditRefusal =
 export interface ProductEditor {
   /** トークンの許可・回数・版のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
   write(writer: AgentWriter, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
+}
+
+/** 暗号文のままのリマインダー */
+export interface SealedReminder extends SealedProduct {
+  /** どの回まで済んだか */
+  readonly doneThrough: number | null;
+}
+
+/** リマインダーの合図のある記録だけを読む。読む量と、読めないときの答えは `ProductReader` と同じ */
+export interface AgentReminders {
+  page(
+    session: AgentSession,
+    after: number,
+    now: number,
+  ): Promise<(Omit<SealedPage, 'products'> & { readonly products: SealedReminder[] }) | undefined>;
+  /** 合図がなくても、記録があれば返す */
+  find(
+    session: AgentSession,
+    id: string,
+    now: number,
+  ): Promise<(SealedReminder & { readonly deleted: boolean }) | null | undefined>;
+  /**
+   * その日時の回までを、済んだことにする。もう済んでいれば、1 行も書かずに 'done' を返す。
+   * 許可と保管庫は、書く文の条件で確かめる
+   */
+  complete(
+    session: AgentSession,
+    signal: { readonly recordId: string; readonly through: number },
+    now: number,
+  ): Promise<
+    | 'done'
+    | 'unauthenticated'
+    | 'read-only'
+    | 'view-only'
+    | 'not-found'
+    /** その日時の回がない */
+    | 'no-round'
+    | 'daily-limit'
+  >;
 }
 
 export interface ManualChecker {
@@ -296,6 +342,8 @@ export interface McpDependencies {
   readonly adder: ProductAdder;
   readonly editor: ProductEditor;
   readonly manuals: ManualChecker;
+  /** リマインダーを止めていれば null。道具も見せない */
+  readonly reminders: AgentReminders | null;
   readonly now: () => number;
 }
 

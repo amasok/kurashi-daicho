@@ -71,11 +71,11 @@ async function dispatch(
 
   if (method === 'tools/list') {
     if (!listToolsParamsSchema.safeParse(params ?? {}).success) return wrong();
-    return success(server, call, { tools: toolsFor(session), ...(current && UNCACHED) });
+    return success(server, call, { tools: toolsFor(session, server), ...(current && UNCACHED) });
   }
   if (method === 'tools/call') {
     const { data } = callToolParamsSchema.safeParse(params);
-    const tool = data && toolNamed(data.name, session);
+    const tool = data && toolNamed(data.name, session, server);
     if (!tool) return wrong();
     try {
       const result = await tool.run(server, session, token, data.arguments);

@@ -61,6 +61,9 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     rehearseMcp('record_stock', 1),
     rehearseMcp('record_care', 1),
     rehearseMcp('record_fuel', 1),
+    // 回の計算は、ほかの道具では通らない
+    rehearseMcp('find_reminders'),
+    rehearseMcp('add_reminder', 1),
     agents.sessions.find('', 0),
     agents.sessions.countCall(REHEARSED_SESSION, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),

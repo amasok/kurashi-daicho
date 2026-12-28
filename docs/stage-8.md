@@ -206,6 +206,12 @@
 - エージェントの許可は、今の決まりのまま。読むのは「閲覧」、足す・直す・「やった」は「追加」、消すのは「削除」。書くには、持ち主が編集できることも要る。**見るだけの人のエージェントは、「やった」も押せない**
 - 道具は `find_reminders`・`add_reminder`・`update_reminder`・`complete_reminder` を足す。消すのは今の `delete_product` を使う。`find_reminders` は、合図の行から記録の ID を引き、今の 1 回の上限 (40 個・100 KiB) まで開く。済んで 30 日たったものは出ない
 - `add_reminder` は、似た文と同じ時刻のものがあれば書かずに返す。二重に足さないため
+- 似ているとみなすのは、時刻が同じで、名前が似ているもの (比べ方は `add_product` と同じ)。1 回だけのものどうしなら、日も同じとき。本当に別のものなら、その ID を `notDuplicateOf` に並べて呼び直す。40 個を超えるときの `cursor` も `add_product` と同じ
+- `find_reminders` は、まだ済んでいない回 (`pending`) と次の回 (`next`) の日時も返す。`complete_reminder` には、そのどちらかを渡す。その日時の回がなければ書かずに断る。時刻が変わった後に、別の回を済ませないため
+- 過ぎた日時だけになる足し方と直し方は、断る。文だけを直したときは、合図を書かない
+- 「やった」の回数は、アプリ全体の `SIGNAL_DONE_DAILY_LIMIT` と、道具を呼ぶ回数で抑える
+- 共有でない保管庫では、相手はいつも `me` と見せ、`all` と書く。アプリで選んだ人がいるものは `some` とだけ見せる
+- `TODO_ENABLED` が切なら、4 つの道具は一覧に出さず、呼ばれても、ない道具と同じに断る
 - 「だれに」は `me` か `everyone` だけ。人の名前と ID は、エージェントに見せない。人を選んであるものを直すときは、渡さなければ変わらない
 - 足す・直す・消すは、今までどおり全員に知らせる (`agent_events`)。「やった」は知らせない。1 日に何度もあるため
 
@@ -269,7 +275,7 @@
 | 8-1 形とサーバー | 種類と `schedule`、次の時刻の計算、表、合図を書く・進める・送る、「やった」、署名の使い回し、片付け、上限、スイッチ、エージェントの製品の道具から `todo` を外すこと。片付けの時刻を決める直しは、この前に別の PR で入れる。Cron はまだ変えない | `packages/domain/src/library/` の `product`・`kinds`・`items`・`merge`、新しい `packages/domain/src/reminder/rounds.ts`、`packages/contract/src/` の `library`・`reminder`、マイグレーション、`apps/worker/src/contexts/reminder/` (新しい `application/signal.ts` と `infrastructure/{signal-store,signal-queue,signature-store}.ts`、`reminder-store.ts`、`vapid.ts`)、`product-store.ts` の `productWriter`、完全に消す所と移す所、`agent/application/records.ts` の `openProduct`、`app/index.ts` の `scheduled`、`app/dependencies/`、`app/settings.ts`、`wrangler.jsonc`、`tools/deploy/config.test.ts` | 月の終わり・年またぎ。1 時間より遅れたものと、上限が戻った朝の前の晩の分を送らない。100 個のときに 1 つ消すと足せ、戻すと断る。製品の道具に、リマインダーの文が出ない。書く文に渡す値が 100 個を超えない (いまは多くて 86 個ほど)。スイッチを切ると専用の応答で断る。1 つ前の画面で直しても `schedule` が残る。外した人・抜けた人・切った保管庫・古い Service Worker の宛先に送らない。見るだけの人が自分あてだけ「やった」を押せる。同時の「やった」、送る直前の「やった」。消す・完全に消す・移すと止まる。記録が断られたら行も書かない。30 台で外への要求と D1 が 40 まで。続けて失敗しても宛先が消えない。Cron のどの時刻でも、片付けは 1 日 1 回。行の数 | 7-3 |
 | 8-2 画面 | 登録、一覧、詳細、最初の画面、「やった」とその送信待ち、Cron の刻み。通知は決まった文だけ | `apps/web/src/contexts/reminder/`、`library/application/{sender,outbox}.ts` (`signal` を付ける)、`library/application/export.ts` の CSV とお金の画面 (リマインダーを除く)、`library/ui/` の `kind-choice`・`deadlines`・新しい `reminder-form`・`reminders`、`identity/infrastructure/device-store.ts` (`push-view`)、`app/{compose,home,settings,sign-out}`、`public/push.js` (文と、版を聞かれたときの答え)、`wrangler.jsonc`、`tools/deploy/{config,push-script}.test.ts` (Cron の時刻と、決まった文) | オフラインで押した「やった」が、つながると 1 回だけ送られ、次の回を消さない。ほかの人に替わると使わない。429・403・401 で、上の表のとおりに動く。`signal` を断られても、記録は脇に置かれず届く。ずれた合図を見つけて直せ、足した直後と送信待ちの間には「お知らせが止まっています」が出ない。見るだけの人に「直す」が出ない。入力の途中が消えない。最初の画面の並びが、リマインダーがなければ今と同じ | 8-1 |
 | 8-3 通知の文 | Service Worker が控えから文を出す、期限の名前 | 新しい `apps/web/src/app/push/`、`apps/web/vite.config.ts` の `pushScript`、`public/push.js`、`app/{follow-reminder,settings}`、`.dependency-cruiser.mjs`、`eslint.config.js`、`tools/deploy/{push-script,look}.test.ts` | 鍵がない・`logout-pending`・`idle-lock`・控えがない・版が違う・壊れた控え・DB がない・401・503・応答がない、のどれでも、5 秒のうちに 1 つだけ出る。別のアカウント・外した人・`hidesText`・済んだもの・製品や契約の ID を返されたときに、文が出ない。外した保管庫と切った保管庫の期限の名前が出ない。DB を作らず、書かない。期限の通知の日に、期限の文が落ちない。セキュリティレビューを 1 回する。実物の iPhone・Android で届く。CPU を測る | 8-2 |
-| 8-4 エージェント | 4 つの道具 | `packages/contract/src/mcp/`、`apps/worker/src/contexts/agent/http/tools.ts`、新しい `agent/application/reminders.ts`、`product-adder.ts`・`product-editor.ts` (`signal` を渡す) | 許可・見るだけ・保管庫の決まりを守る。送り直しで 2 つにならない。人の ID が出ない。CPU を開発環境で測る | 8-1 |
+| 8-4 エージェント | 4 つの道具 | `packages/contract/src/mcp/`、`apps/worker/src/contexts/agent/http/tools.ts`、新しい `agent/application/reminders.ts`、`product-adder.ts`・`product-editor.ts` (`signal` を渡す)、`product-reader.ts` (合図のある記録だけを読む)、`signal-store.ts` (エージェントの「やった」)、`app/dependencies/mcp.ts` | 許可・見るだけ・保管庫の決まりを守る。送り直しで 2 つにならない。人の ID が出ない。CPU を開発環境で測る | 8-1 |
 
 ## 決めたことと理由
 
