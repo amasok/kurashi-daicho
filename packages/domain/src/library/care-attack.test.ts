@@ -259,6 +259,18 @@ describe('上限とやること', () => {
     expect(again.careLog ?? []).toEqual([]);
   });
 
+  it('どのやることも 1 回ずつなら、上限を超えていても外さない (新しい画面が、やることを増やした)', () => {
+    const care = tasks(31);
+    const base = car({
+      care,
+      careLog: care.slice(1).map(({ id }, index) => ({
+        ...{ id: careIdOf(200 + index), taskId: id, on: TODAY },
+      })),
+    });
+    const added = addCareRecord(base, { id: careIdOf(900), taskId: careIdOf(1), on: TODAY }, 2);
+    expect(typeof added === 'string' ? added : added.careLog?.length).toBe(31);
+  });
+
   it('上限より多い記録を持つ記録に足しても、数は増えず、足したものは残る', () => {
     const base = car({
       care: tasks(1),

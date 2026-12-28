@@ -1,5 +1,7 @@
 // ナンバーと車台番号を、失敗や重なりの答えと、共有の保管庫から引き出そうとする (docs/care.md)。中身は架空のもの
+import { importVaultKey, recordKeyFromVaultKey } from '@torisetsu/crypto';
 import { describe, expect, it } from 'vitest';
+import { openProduct } from '../src/contexts/agent/application/records.ts';
 import { addShared, openShared, setUpShared } from './support/agent-shared.ts';
 import { seal } from './support/household.ts';
 import { Library } from './support/library.ts';
@@ -167,5 +169,19 @@ describe('番号を引き出す', () => {
     const record = await seal(key, vault, 'product', id, json, 1, keyVersion);
     await new Library(owner.browser, vault).write(id, 0, { keyVersion, record });
     for (const text of await answersOf(agent, id, { vault })) expect(text).not.toMatch(SECRET);
+  });
+
+  it('開いた記録そのものに、番号がない。道具が何を返しても、出せない', async () => {
+    const { account, id } = await start();
+    const record = await sealProduct(account, id, newProduct(car));
+    const key = await recordKeyFromVaultKey(await importVaultKey(account.vaultKey));
+    type Args = Parameters<typeof openProduct>;
+    const session = { vaultId: account.request.vault.id, showsPeople: false } as Args[0];
+    const keys = { current: key, at: () => Promise.resolve(key) } as unknown as Args[1];
+    const opened = await openProduct(session, keys, {
+      ...{ id, version: 1, keyVersion: 1, record },
+    } as Args[2]);
+    expect(opened).toMatchObject({ vehicle: { color: '白' } });
+    expect(JSON.stringify(opened)).not.toMatch(SECRET);
   });
 });
