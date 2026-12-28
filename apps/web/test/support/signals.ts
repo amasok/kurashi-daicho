@@ -47,6 +47,8 @@ export class SignalServer {
   /** 端末に鍵を置いている人 */
   remembered = ['hanako'];
   view: PushView | null = null;
+  /** 端末に書けない */
+  full = false;
   readonly timers: { delay: number; work: () => void }[] = [];
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -89,6 +91,7 @@ export class SignalServer {
               : null,
           ),
         update: (accountId, change) => {
+          if (this.full) return Promise.reject(new Error('空きがない'));
           if (!this.remembered.includes(accountId)) return Promise.resolve(null);
           this.view = change(this.view?.accountId === accountId ? this.view : null);
           return Promise.resolve(this.view);

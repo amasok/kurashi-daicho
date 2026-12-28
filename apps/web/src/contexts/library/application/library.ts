@@ -2054,9 +2054,11 @@ export function createLibrary(ports: LibraryPorts) {
         const at = now();
         const moved = { ...latest.schedule, from: at };
         const signal = readSignalSchedule(moved);
-        // 1 回だけのもので時刻を過ぎていたら、始まりを変えると、済んでいない回まで消えてしまう
+        // 1 回だけのもので時刻を過ぎていたら、いまにすると、済んでいない回まで消えてしまう。
+        // 中身が同じだと送らないので、回の変わらない分だけ早める
         const isAhead = signal !== undefined && nextRound(signal, at) !== undefined;
-        const schedule = isAhead ? moved : latest.schedule;
+        const from = isAhead ? at : latest.schedule.from - 1;
+        const schedule = { ...latest.schedule, from };
         return { put: [await enqueue(vault, shown, { ...latest, schedule, editedAt: at })] };
       }),
 

@@ -1,6 +1,12 @@
 import { createContext, type ReactNode, use, useSyncExternalStore } from 'react';
 import type { SignalsState } from '../../reminder/index.ts';
-import { type DoneRounds, keyOf, listToday, type TodayRow } from '../application/reminders.ts';
+import {
+  createPressGuard,
+  type DoneRounds,
+  keyOf,
+  listToday,
+  type TodayRow,
+} from '../application/reminders.ts';
 import { type ProductEntry, shownVaultOf } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import { calledName, type Delivers, roundText } from './messages.ts';
@@ -154,6 +160,8 @@ function Row({
   );
 }
 
+const acceptsPress = createPressGuard();
+
 /** 押すと、すぐに済みになる。つながっていなくても押せる */
 export function DoneButton({
   entry: { id, vaultId, product },
@@ -170,8 +178,8 @@ export function DoneButton({
       type="button"
       className={`button button-small${isMain ? ' button-main' : ''}`}
       aria-label={`「${calledName(product)}」をやった`}
-      onClick={() => {
-        complete(vaultId, id, round);
+      onClick={({ timeStamp }) => {
+        if (acceptsPress(timeStamp)) complete(vaultId, id, round);
       }}
     >
       やった

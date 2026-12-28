@@ -52,6 +52,8 @@ interface Opened {
   view: PushView;
   /** 端末に書いている途中のもの。読み直したものに、当て直す */
   readonly writing: Set<ViewChange>;
+  /** 端末に書けなかったもの。次に書くときに、一緒に書く */
+  unsaved: readonly ViewChange[];
   /** 端末から読み終えた */
   readonly ready: Promise<void>;
   /** サーバーの合図。まだ聞けていなければ null */
@@ -66,6 +68,8 @@ interface Opened {
   heard: boolean;
   /** 1 日の上限に達した日 (UTC) */
   fullOn: string | null;
+  /** 送れなかった。時間がたつか、人が押すか、聞き直せるまで送らない */
+  holdsSend: boolean;
   failures: number;
   cancelRetry: () => void;
 }
@@ -102,16 +106,23 @@ export function createSignals(ports: SignalsPorts) {
     if (!mine.account.remembered) return;
     const { accountId } = mine.account;
     mine.writing.add(next);
-    const stored = await store
-      .update(accountId, (found) => next(found ?? blank(accountId)))
-      .catch(() => null);
-    mine.writing.delete(next);
-    if (stored) adopt(mine, stored);
+    const late = mine.unsaved;
+    try {
+      const stored = await store.update(accountId, (found) =>
+        [...late, next].reduce((view, each) => each(view), found ?? blank(accountId)),
+      );
+      mine.writing.delete(next);
+      mine.unsaved = mine.unsaved.filter((each) => !late.includes(each));
+      if (stored) adopt(mine, stored);
+    } catch {
+      mine.writing.delete(next);
+      mine.unsaved = [...mine.unsaved, next];
+    }
   }
 
   /** ほかのタブが書いたものを取り込む */
   function adopt(mine: Opened, stored: PushView): void {
-    mine.view = [...mine.writing].reduce((view, next) => next(view), stored);
+    mine.view = [...mine.unsaved, ...mine.writing].reduce((view, next) => next(view), stored);
     show(mine);
   }
 
@@ -129,12 +140,14 @@ export function createSignals(ports: SignalsPorts) {
       account,
       view: blank(account.accountId),
       writing: new Set(),
+      unsaved: [],
       ready: Promise.resolve().then(() => reload(mine)),
       signals: null,
       written: [],
       rechecked: new Set(),
       ...{ holdsRecheck: false, heard: false },
       fullOn: null,
+      holdsSend: false,
       failures: 0,
       cancelRetry: () => undefined,
     };
@@ -151,7 +164,15 @@ export function createSignals(ports: SignalsPorts) {
 
   /** サーバーの合図を聞く。開いたとき・つながり直したとき・画面に戻ったときに呼ぶ */
   function refresh(): Promise<void> {
-    return load().catch(() => undefined);
+    const mine = opened;
+    return load().then(
+      () => {
+        if (!mine || mine !== opened) return;
+        mine.holdsSend = false;
+        void send();
+      },
+      () => undefined,
+    );
   }
 
   /** @returns 聞けなければ ReminderError */
@@ -207,7 +228,12 @@ export function createSignals(ports: SignalsPorts) {
       ]),
     );
     mine.signals = signals;
-    for (const { vaultId, id, signal } of mine.written) put(signals, vaultId, id, signal);
+    for (const { vaultId, id, signal } of mine.written) {
+      // どこまで済んだかは、いま聞いた答えのほうが新しいことがある
+      const heard = signals.get(vaultId)?.get(id)?.doneThrough ?? null;
+      const doneThrough = Math.max(heard ?? 0, signal?.doneThrough ?? 0) || null;
+      put(signals, vaultId, id, signal && { ...signal, doneThrough });
+    }
     const done: Record<string, number> = {};
     for (const [vaultId, found] of signals) {
       for (const [id, { doneThrough }] of found) {
@@ -300,6 +326,7 @@ export function createSignals(ports: SignalsPorts) {
     forgive(key);
     await change(mine, (view) => ({ ...view, unsent: latest(view.unsent, { [key]: through }) }));
     mine.failures = 0;
+    mine.holdsSend = false;
     await send();
   }
 
@@ -319,24 +346,25 @@ export function createSignals(ports: SignalsPorts) {
       return sending;
     }
     sending = (async () => {
+      // `sending` に入れ終わってから始める
+      await Promise.resolve();
       do {
         sendAgain = false;
         const mine = opened;
-        if (!mine || !isSendable(mine)) return;
+        if (!mine || !isSendable(mine)) continue;
         mine.cancelRetry();
-        await ports.exclusive(() => sendAll(mine));
+        await ports.exclusive(() => sendAll(mine)).catch(() => undefined);
       } while (sendAgain as boolean);
-    })()
-      .catch(() => undefined)
-      .finally(() => {
-        sending = null;
-      });
+      // 頼まれたことを落とさないように、見終わったらすぐに空ける
+      sending = null;
+    })();
     return sending;
   }
 
   function isSendable(mine: Opened): boolean {
     return (
       mine.view.enabled &&
+      !mine.holdsSend &&
       mine.fullOn !== today() &&
       Object.keys(mine.view.unsent).some((key) => stateOf(key) !== 'waiting')
     );
@@ -383,6 +411,7 @@ export function createSignals(ports: SignalsPorts) {
   }
 
   function retryLater(mine: Opened, code: ReminderErrorCode): void {
+    mine.holdsSend = true;
     // ログインし直したら、また開いて送る
     if (code === 'unauthenticated') return;
     if (code === 'daily-limit') mine.fullOn = today();
@@ -393,8 +422,12 @@ export function createSignals(ports: SignalsPorts) {
     mine.failures += 1;
     const again = () => {
       if (mine !== opened) return;
-      if (mine.fullOn === today()) mine.cancelRetry = ports.later(DAILY_LIMIT_DELAY, again);
-      else void send();
+      if (mine.fullOn === today()) {
+        mine.cancelRetry = ports.later(DAILY_LIMIT_DELAY, again);
+        return;
+      }
+      mine.holdsSend = false;
+      void send();
     };
     mine.cancelRetry = ports.later(delay, again);
   }
@@ -450,6 +483,8 @@ export function createSignals(ports: SignalsPorts) {
     async flush(): Promise<boolean> {
       const mine = opened;
       if (!mine) return false;
+      // 人が「送ってからログアウト」を押した
+      mine.holdsSend = false;
       await send();
       return mine === opened && Object.keys(mine.view.unsent).length === 0;
     },

@@ -27,6 +27,7 @@ import {
 } from '@torisetsu/domain/library';
 import { parsePrice } from './price.ts';
 import {
+  isUnknown,
   scheduleInput,
   type ScheduleInput,
   type ScheduleMistake,
@@ -391,11 +392,11 @@ function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit
 
 /**
  * 決まりに合わない、はじめの項目。`id` は、保証のとき
- * @param before 直す前の記録。前から入っている標準の量は、断らずに残す
+ * @param before 直す前の記録。前から入っている標準の量と、この版が知らない時刻の決まりは、断らずに残す
  */
 export function firstMistake(
   input: ProductInput,
-  before?: Pick<Product, 'standard'> | null,
+  before?: Pick<Product, 'standard' | 'schedule'> | null,
 ): {
   readonly item:
     | 'name'
@@ -417,7 +418,7 @@ export function firstMistake(
   readonly id?: string;
 } | null {
   if (input.name.trim() === '') return { item: 'name' };
-  if (accepts(input.kind, 'schedule')) {
+  if (accepts(input.kind, 'schedule') && !isUnknown(before?.schedule)) {
     const mistake = scheduleMistake(input.schedule);
     if (mistake) return { item: mistake };
   }

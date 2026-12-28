@@ -213,6 +213,8 @@ export function LibraryScreens({
         today={today}
         onReminders={() => {
           setKind('todo');
+          setUnchecked(false);
+          setQuery('');
           navigation.goTo(LIST_PATH);
         }}
       />

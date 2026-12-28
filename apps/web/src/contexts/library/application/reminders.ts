@@ -59,6 +59,22 @@ export const listToday = (
     })
     .sort((a, b) => a.round - b.round || a.entry.product.editedAt - b.entry.product.editedAt);
 
+/** 続けて 2 度押したとみなす間隔 */
+const DOUBLE_PRESS = 1000;
+
+/**
+ * 「やった」を押すと、同じ所に、次の回やほかの行のボタンがすぐに来る。2 度押したときに、そちらまで済みにしない
+ * @returns 受けてよければ true
+ */
+export function createPressGuard(): (at: number) => boolean {
+  let last = -Infinity;
+  return (at) => {
+    const isDouble = at - last < DOUBLE_PRESS;
+    last = at;
+    return !isDouble;
+  };
+}
+
 /** 済んだ、1 回だけのもの */
 export function isOver(entry: ProductEntry, done: DoneRounds, now: number): boolean {
   const signal = signalOf(entry);

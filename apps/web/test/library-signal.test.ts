@@ -170,7 +170,11 @@ describe('リマインダーの記録', () => {
     const { from } = only(library).product.schedule ?? {};
     server.time += 3 * 86_400_000;
     expect(await library.signalAgain(only(library))).toBeNull();
-    expect(only(library).product.schedule?.from).toBe(from);
+    expect(only(library).product.schedule?.from).toBe((from ?? 0) - 1);
+    // 合図を付けて書き直す
+    await flush(library);
+    expect(sent.map(({ signed }) => signed)).toEqual([true, true]);
+    expect(only(library).waiting).toBeNull();
   });
 
   it('時刻を変えたときだけ、始まりをいまにする', async () => {

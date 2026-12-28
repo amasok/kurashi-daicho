@@ -65,6 +65,55 @@ describe('やった', () => {
     },
   );
 
+  it.each<ReminderErrorCode>(['too-many-requests', 'trouble', 'unauthenticated'])(
+    '%s の間は、記録の様子が変わっても送らず、押し直せば送る',
+    async (code) => {
+      const signals = await server.open();
+      server.refusal = code;
+      await signals.done('home', 'water', MORNING);
+      for (let count = 0; count < 5; count += 1) {
+        signals.follow();
+        await server.idle();
+      }
+      expect(server.calls).toBe(1);
+      server.refusal = null;
+      await signals.done('home', 'water', MORNING);
+      expect(server.completed).toEqual([['water', MORNING]]);
+    },
+  );
+
+  it('端末に書けなくても送り、書けるようになっても、済んだものを送り直さない', async () => {
+    const signals = await server.open();
+    server.full = true;
+    server.refusal = 'unreachable';
+    await signals.done('home', 'water', MORNING);
+    expect(signals.state().unsent).toEqual({ [KEY]: MORNING });
+    server.refusal = null;
+    await server.retry();
+    expect(server.completed).toEqual([['water', MORNING]]);
+    expect(signals.state()).toMatchObject({ unsent: {}, done: { [KEY]: MORNING } });
+
+    server.full = false;
+    await signals.done('home', 'water', MORNING + DAY);
+    await signals.refresh();
+    await server.idle();
+    expect(server.calls).toBe(3);
+    expect(server.view).toMatchObject({ unsent: {}, done: { [KEY]: MORNING + DAY } });
+  });
+
+  it('聞いている間に記録を書いても、ほかの人の「やった」を戻さない', async () => {
+    const signals = await server.open();
+    server.signals.set('water', signalOf(daily, MORNING));
+    let release = () => {};
+    server.gate = new Promise((resolve) => (release = resolve));
+    const asked = signals.refresh();
+    await Promise.resolve();
+    signals.written('home', 'water', signalOf(daily).schedule);
+    release();
+    await asked;
+    expect(signals.state().done).toEqual({ [KEY]: MORNING });
+  });
+
   it('1 日の上限なら、次の日まで送らない', async () => {
     const signals = await server.open();
     server.refusal = 'daily-limit';

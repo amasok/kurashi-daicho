@@ -39,6 +39,17 @@ export const scheduleInput = (schedule: Schedule | undefined): ScheduleInput => 
   showsText: schedule?.hidesText !== true,
 });
 
+/** この版が知らない決まり。読み違えたまま書き直さないように、前のものを残す */
+export const isUnknown = (schedule: Schedule | undefined): boolean =>
+  schedule !== undefined && !readSignalSchedule(schedule);
+
+/** 相手が、もうだれも保管庫にいない。人がまだ分からなければ、いるものとする */
+export const isToNobody = (
+  { to }: Pick<ScheduleInput, 'to'>,
+  people: readonly { readonly accountId: string }[],
+): boolean =>
+  to !== 'all' && people.length > 0 && !people.some(({ accountId }) => to.includes(accountId));
+
 export function scheduleMistake(input: ScheduleInput): ScheduleMistake | null {
   if (input.repeat === 'once' && !parseCalendarDate(input.date)) return 'date';
   if (input.repeat === 'weekly' && input.weekdays.length === 0) return 'weekdays';
@@ -91,6 +102,7 @@ export function toSchedule(
   before: Schedule | undefined,
   now: number,
 ): Schedule | null {
+  if (before && isUnknown(before)) return before;
   if (scheduleMistake(input) !== null) return null;
   const others = Object.entries(before ?? {}).filter(([name]) => !ENTERED.includes(name));
   const schedule = {

@@ -188,5 +188,14 @@ test('保管庫を選び直すと「だれに」は自分に戻り、相手が�
 
   await page.goto(address);
   await expect(page.getByText('知らせる相手が、もうこの保管庫にいません。')).toBeVisible();
+  // 選び直すまで保存しない
+  await pressReady(page, '直す');
+  await pressReady(page, '保存する');
+  await expect(page.getByText('知らせる人を 1 人は選んでください。')).toBeVisible();
+  await page.getByRole('radio', { name: '自分', exact: true }).check();
+  await pressReady(page, '保存する');
+  await expect(page.getByText('毎日', { exact: false }).first()).toBeVisible();
+  await sent(page);
+  await expect(page.getByText('知らせる相手が、もうこの保管庫にいません。')).toHaveCount(0);
   await finish([aoi, sora]);
 });

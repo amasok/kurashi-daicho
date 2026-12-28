@@ -183,13 +183,17 @@ async function sendProduct(
   result: { wrote: boolean },
 ): Promise<void> {
   const { api, now, receive, current, signals } = ports;
-  // 送り始めた印を付ける前に聞く。聞けなければ、まだ何も送っていないままにする
-  const before = shelf.products().get(id);
-  let withSignal = isTodo(before) && !isRemoval(before) && (await signals.accepts());
+  /** 合図を断られた。外して送る */
+  let isRefused = false;
   /** 届いたことを確かめたファイル */
   const arrived = new Set<string>();
   let attempt = 0;
   while (attempt < MAX_ATTEMPTS && current()) {
+    // 送り始めた印を付ける前に聞く。聞けなければ、まだ何も送っていないままにする。
+    // 消したものを、送っている間に戻すことがあるので、毎回決める
+    const before = shelf.products().get(id);
+    const withSignal =
+      !isRefused && isTodo(before) && !isRemoval(before) && (await signals.accepts());
     const started = await startSending(shelf, id, now, arrived);
     if (!started || !current()) return;
     if ('files' in started) {
@@ -209,7 +213,7 @@ async function sendProduct(
       const code = codeOf(error);
       if (write.signal && (code === 'signal-unavailable' || code === 'rejected')) {
         // 切か、1 つ前の Worker。記録は脇に置かず、合図を外して、同じ送信の ID で送り直す
-        withSignal = false;
+        isRefused = true;
         if (code === 'signal-unavailable') signals.unavailable();
       } else if (code === 'version-conflict') {
         // 同じ送信の ID では書けていないと分かった

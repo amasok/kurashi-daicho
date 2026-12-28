@@ -1,7 +1,8 @@
 // 「きょうのリマインダー」の並びと、いつ知らせるかの入力。中身は架空のもの
-import type { Schedule } from '@torisetsu/domain/library';
+import type { Product, Schedule } from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
 import {
+  createPressGuard,
   doableRound,
   isOver,
   keyOf,
@@ -10,10 +11,12 @@ import {
 import {
   firstSchedule,
   isPast,
+  isToNobody,
   keepsTiming,
   scheduleInput,
   toSchedule,
 } from '../src/contexts/library/application/schedule-input.ts';
+import { firstMistake, toInput } from '../src/contexts/library/application/product-input.ts';
 import type { ProductEntry } from '../src/contexts/library/application/state.ts';
 import { againText, roundText, scheduleText } from '../src/contexts/library/ui/messages.ts';
 
@@ -64,6 +67,11 @@ describe('きょうのリマインダー', () => {
     expect(doableRound(one, { [keyOf(one)]: round ?? 0 }, tomorrow)).toBe(tomorrow);
   });
 
+  it('続けて 2 度押しても、次の回や下の行までは済みにしない', () => {
+    const accepts = createPressGuard();
+    expect([0, 300, 1300].map(accepts)).toEqual([true, false, true]);
+  });
+
   it('この版が知らない繰り返しなら、出さない', () => {
     expect(idsOf([entry('読めない', { repeat: 'yearly' })])).toEqual([]);
   });
@@ -102,6 +110,26 @@ describe('いつ知らせるかの入力', () => {
     expect(toSchedule(input, before, NOW)).toEqual({
       ...{ ...before, again: 3, to: 'all', hidesText: true },
     });
+  });
+
+  it.each([{ repeat: 'yearly', date: '2027-01-01' }, { to: 'owners' }])(
+    'この版が知らない決まりは、メモを直しても変えない %o',
+    (part) => {
+      const schedule = { ...daily, ...part } as unknown as Schedule;
+      const { product } = entry('後の版', schedule);
+      const start = product as Product;
+      const input = { ...toInput(start), note: 'メモ' };
+      expect(firstMistake(input, start)).toBeNull();
+      expect(toSchedule(input.schedule, schedule, NOW)).toBe(schedule);
+    },
+  );
+
+  it('相手がもうだれもいなければ、選び直してもらう', () => {
+    const people = [{ accountId: 'hanako' }];
+    expect(isToNobody({ to: ['taro'] }, people)).toBe(true);
+    expect(isToNobody({ to: ['taro', 'hanako'] }, people)).toBe(false);
+    expect(isToNobody({ to: 'all' }, people)).toBe(false);
+    expect(isToNobody({ to: ['taro'] }, [])).toBe(false);
   });
 
   it('繰り返しを変えたら、前の繰り返しの項目を残さず、いまから始める', () => {

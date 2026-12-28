@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { comingRound, nextNoticeAt } from '../../reminder/index.ts';
 import { doableRound, isTo, keyOf, signalOf } from '../application/reminders.ts';
+import { isToNobody } from '../application/schedule-input.ts';
 import { isUnchecked, type ProductEntry, vaultOf, waitsForChoice } from '../application/state.ts';
 import { AgentNote } from './agent-note.tsx';
 import { Confirm } from './confirm.tsx';
@@ -64,12 +65,7 @@ export function ReminderScreen({
   const round = enabled && (isMine || !viewOnly) ? doableRound(entry, done, now) : undefined;
   const nextAt = signal && nextNoticeAt(signal, through, now);
   const drift = canEdit && waiting === null ? drifts.get(key) : undefined;
-  const people = vault?.people ?? [];
-  const isNobody =
-    signal !== undefined &&
-    signal.to !== 'all' &&
-    people.length > 0 &&
-    !people.some(({ accountId }) => signal.to.includes(accountId));
+  const isNobody = signal !== undefined && isToNobody(signal, vault?.people ?? []);
   return (
     <>
       <BackBar onBack={onBack}>

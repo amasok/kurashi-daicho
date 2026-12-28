@@ -107,8 +107,8 @@ export function SignOut({
         ) : (
           remained && (
             <p className="note">
-              {unsent}{' '}
-              件は送れませんでした。「まだ送っていない変更」で確かめるか、書き出してください。
+              {unsent} 件は送れませんでした。
+              {products.unsent > 0 && '「まだ送っていない変更」で確かめるか、書き出してください。'}
             </p>
           )
         )}

@@ -120,6 +120,25 @@ describe('合図を断られる', () => {
     expect(sent).toContainEqual({ signed: false, deleted: true });
   });
 
+  it('消す要求を送っている間に戻したら、合図を付けて送る', async () => {
+    const library = await open();
+    await add(library);
+    const entry = only(library);
+    let restored: Promise<unknown> | null = null;
+    refuse = () => {
+      restored ??= library.restore(only(library));
+      return null;
+    };
+    await library.remove(entry);
+    await device.idle();
+    await restored;
+    await flush(library);
+    expect(sent.slice(1)).toEqual([
+      { signed: false, deleted: true },
+      { signed: true, deleted: false },
+    ]);
+  });
+
   it('聞けない間も、ほかの種類の記録は送る', async () => {
     accepts = 'too-many-requests';
     const library = await open();

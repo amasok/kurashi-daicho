@@ -137,7 +137,9 @@ function People({ value: { to }, field, vault, onChange }: Parameters<typeof Sch
     to === 'all' ? 'all' : to.length === 1 && to[0] === accountId ? 'me' : 'some';
   /** 「人を選ぶ」で自分だけを選んでも、選ぶ所を閉じない */
   const [picking, setPicking] = useState(() => audienceOf() === 'some');
-  if (people.length < 2) return null;
+  /** 1 人だけになっていても、抜けた人あてのままなら、選び直せるようにする */
+  const [isStray] = useState(() => people.length === 1 && audienceOf() !== 'me');
+  if (people.length < 2 && !isStray) return null;
   const audience = to !== 'all' && picking ? 'some' : audienceOf();
   const present =
     to === 'all' ? [] : to.filter((id) => people.some((each) => each.accountId === id));

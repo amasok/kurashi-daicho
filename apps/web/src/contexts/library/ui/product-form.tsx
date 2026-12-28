@@ -25,7 +25,13 @@ import {
   toWarranty,
   type WarrantyInput,
 } from '../application/product-input.ts';
-import { firstSchedule, isPast, keepsTiming } from '../application/schedule-input.ts';
+import {
+  firstSchedule,
+  isPast,
+  isToNobody,
+  isUnknown,
+  keepsTiming,
+} from '../application/schedule-input.ts';
 import {
   defaultVault,
   isDeleted,
@@ -255,15 +261,21 @@ function Form({
   const [maker, ...rest] = input.warranties;
   /** 契約だけは、金額と更新日も畳まない */
   const isContract = kind === 'contract';
+  const choosesSchedule = isTodo && !isUnknown(editor.start?.schedule);
+  /** 入れる保管庫か、入っている保管庫 */
+  const home = isNew ? vault : (state.vaults.find((each) => each.id === vaultId) ?? null);
 
   const submit = () => {
     if (!writable || busy) return;
     const found =
       findMistake(form.current, input, editor.start) ??
       // 済んだものの、ほかの所だけを直すことはできる
-      (isTodo && !keepsTiming(input.schedule, editor.start?.schedule) && isPast(input.schedule)
+      (choosesSchedule &&
+      !keepsTiming(input.schedule, editor.start?.schedule) &&
+      isPast(input.schedule)
         ? 'past'
         : null) ??
+      (choosesSchedule && isToNobody(input.schedule, home?.people ?? []) ? 'to' : null) ??
       (isNew && vault === null && vaults.length > 0 ? 'vault' : null);
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
@@ -364,12 +376,17 @@ function Form({
               }}
             />
           )}
-          {isTodo && (
+          {isTodo && !choosesSchedule && (
+            <p className="note">
+              いつ・だれに知らせるかは、新しい版のアプリで決めてあります。ここでは変えられません。
+            </p>
+          )}
+          {choosesSchedule && (
             <ScheduleFields
               key={vault?.id}
               value={input.schedule}
               field={field}
-              vault={isNew ? vault : (state.vaults.find((each) => each.id === vaultId) ?? null)}
+              vault={home}
               onChange={(part) => {
                 setInput((before) => ({ ...before, schedule: { ...before.schedule, ...part } }));
               }}
