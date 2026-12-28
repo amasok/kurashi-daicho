@@ -46,7 +46,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +60,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: tools/ci/install-browsers.sh chromium
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
       # 落ちたときの画面と通信の記録。中身は架空のものだけ
       - if: failure()
@@ -72,7 +72,7 @@ jobs:
 
   speed:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,12 +82,12 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: tools/ci/install-browsers.sh chromium
       - run: npm run test:speed
 
   room:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,7 +97,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium webkit firefox
+      - run: tools/ci/install-browsers.sh chromium webkit firefox
       - run: npm run test:room
 
   # main の必須の確認。ほかがすべて通ったときだけ通る。飛ばされると通ったことになるので、必ず動かす
