@@ -77,11 +77,12 @@ describe('足す・直す・消す', () => {
     expect(replaceStock(supply, input, 1)).toBe('changed');
   });
 
-  it('直すと、知らない項目と、前からの範囲外の値が残る。単位が変われば「そのまま」は消える', () => {
+  it('直すと、知らない項目と、前からの範囲外の値が残る。日か単位が変われば「そのまま」は消える', () => {
     const odd = { ...left(1, -5, { extra: 2 }), later: true };
     const product = withAll([odd]);
+    expect(done(replaceStock(product, { ...odd, unit: ' 本' }, 9)).stocks).toEqual([odd]);
     expect(done(replaceStock(product, { ...odd, on: at(2) }, 9)).stocks).toEqual([
-      { ...odd, on: at(2) },
+      { ...without(odd, 'extra'), on: at(2) },
     ]);
     const changed = replaceStock(product, { id: odd.id, on: at(1), quantity: 4, unit: '箱' }, 9);
     expect(done(changed).stocks).toEqual([
@@ -218,6 +219,21 @@ describe('目安', () => {
     expect(outlook(60, stocks, bought(1, 60, { quantity: 2 }))).toMatchObject({
       ...{ dueOn: at(80), expectedDays: 20, lastOn: at(60) },
     });
+  });
+
+  it('数えてから 4 日分買ったら、在庫を使わない。使うのが遅くなっても、目安が遅れ続けない', () => {
+    // 1 本ずつ、30 日おきに 180 日目まで、その後は 45 日おき
+    const days = [30, 60, 90, 120, 150, 180, 225, 270, 315, 360];
+    for (const count of [4, 7, 8, 9, 10]) {
+      const purchases = days.slice(0, count).map((day, index) => bought(index, day));
+      const today = days[count - 1] ?? 0;
+      const plain = outlook(today, [], ...purchases);
+      expect(plain).not.toHaveProperty('stock');
+      expect(outlook(today, [left(0, 1)], ...purchases)).toEqual(plain);
+    }
+    const three = days.slice(0, 3).map((day, index) => bought(index, day));
+    // 同じ日に 2 回買っても 1 日分
+    expect(outlook(90, [left(0, 1)], ...three, bought(9, 90))).toHaveProperty('stock');
   });
 
   it('同じ日に買った分は、その日の在庫に入っているものとする', () => {

@@ -38,6 +38,8 @@ const RULES = {
   recent: 6,
   /** 見込みの何倍の日数がたったら「買わなくなった？」にするか */
   lapsedTimes: 2,
+  /** 在庫を使うのは、その後に買った日がこれまでの間。ペースのずれが、買うたびに積もるため */
+  stockPurchases: 3,
   /** 値上がりとみなす、上がった割合 */
   rise: 0.15,
   /** 値上がりを見るのに要る、前の記録の数 */
@@ -270,7 +272,7 @@ function supplyFromPurchases(days: readonly PurchaseDay[]): Supply | undefined {
 
 /**
  * 最後に数えた家にある量と、その後に買った量が、いつまでもつか。なくなってから買った分は、買った日から数える
- * @returns 使えるペースがないか、その後に買った量が分からなければ undefined
+ * @returns 使えるペースがないか、その後に買った量が分からないか、数えてから何度も買っていれば undefined
  */
 function supplyFromStock(
   stocks: readonly Stock[],
@@ -282,6 +284,7 @@ function supplyFromStock(
   const key = unitKey(stock);
   const later = purchases.filter(({ on }) => on > stock.on);
   if (boughtIn(key, later) === undefined) return undefined;
+  if (days.filter(({ on }) => on > stock.on).length > RULES.stockPurchases) return undefined;
   const paces = [
     ...purchasePaces(days, key),
     ...stockSpans(stocks, purchases).flatMap(({ to, days: length, used }) =>

@@ -38,6 +38,8 @@ const filled = (note: number, shop: number): Product =>
     },
     'お手伝い',
     1_790_000_000_000,
+    // 共有の保管庫では、だれのエージェントかも入る
+    id(1),
   );
 
 it.each([

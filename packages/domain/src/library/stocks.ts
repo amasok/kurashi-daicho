@@ -80,9 +80,9 @@ export function replaceStock(
   if (!found) return 'changed';
   const stock = toStock(input, found, found.unit);
   if (!stock) return 'invalid';
-  // 単位が変われば、「そのまま」にした量も意味が変わる
-  const isSameUnit = unitKey(stock) === unitKey(found);
-  const rest = without(found, isSameUnit ? ['unit'] : ['unit', 'extra']);
+  // 日か単位が変われば、「そのまま」にした量も意味が変わる
+  const isSameSpan = stock.on === found.on && unitKey(stock) === unitKey(found);
+  const rest = without(found, isSameSpan ? ['unit'] : ['unit', 'extra']);
   return withReplaced(product, { ...rest, ...stock }, now);
 }
 
