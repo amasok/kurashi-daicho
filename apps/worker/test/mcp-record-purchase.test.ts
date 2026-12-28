@@ -7,7 +7,9 @@ import { addShared, noticesOf, openShared, setUpShared } from './support/agent-s
 import { meteredD1 } from './support/metered.ts';
 import {
   addProduct,
+  Agent,
   beforeWrite,
+  connect,
   newProduct,
   openRecord,
   sealProduct,
@@ -86,14 +88,15 @@ describe('記録する', () => {
   });
 
   it('100 個あれば、いちばん古いものを外し、印も増え続けない。もっと古い日は断る', async () => {
-    const { account, add, agent, record } = await start();
+    const { server, browser, account, add } = await start();
+    const agent = new Agent(server, (await connect(browser, account, { canDelete: true })).text);
     const purchases = Array.from({ length: 100 }, (_, index) => ({
       ...{ id: crypto.randomUUID(), on: index === 0 ? '2026-01-01' : '2026-02-01', price: 1 },
     }));
     const id = await add('架空の洗剤', { purchases });
     const old = await agent.result('record_purchase', { id, price: 5, on: '2025-12-31' });
     expect([old.isError, old.text]).toEqual([true, expect.stringContaining('古い日')]);
-    const { purchase } = await record({ id, price: 5 });
+    const { purchase } = await agent.read<Recorded>('record_purchase', { id, price: 5 });
     const saved = await openRecord(account, id);
     expect(saved.purchases).toHaveLength(100);
     expect(saved.purchases?.some(({ on }) => on === '2026-01-01')).toBe(false);

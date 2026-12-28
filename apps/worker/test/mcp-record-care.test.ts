@@ -115,14 +115,15 @@ describe('記録する', () => {
   });
 
   it('30 回を超えると、いちばん多いやることの古いものだけが外れ、印も増え続けない', async () => {
-    const { account, add, record } = await start();
+    const { server, browser, account, add } = await start();
+    const deleter = new Agent(server, (await connect(browser, account, { canDelete: true })).text);
     const washes = Array.from({ length: 29 }, (_, index) => ({
       id: `1000000000${String(index + 10)}`,
       ...{ taskId: WASH, on: `2026-11-${String(index + 1).padStart(2, '0')}` },
     }));
     const oil = { id: '200000000000', taskId: OIL, on: '2020-01-01' };
     const id = await add('架空の車', { careLog: [oil, ...washes] });
-    const { record: made } = await record({ id, taskId: WASH });
+    const { record: made } = await deleter.read<Recorded>('record_care', { id, taskId: WASH });
     const saved = await openRecord(account, id);
     expect(saved.careLog).toEqual([oil, ...washes.slice(1), made]);
     expect(saved.agent?.unchecked).toEqual([`careLog:${made.id}`]);

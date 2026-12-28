@@ -9,6 +9,7 @@ import {
   hasManual,
   kindOf,
   type LinkInput,
+  losesChecked,
   MAX_LINKS,
   parseProduct,
   type Product,
@@ -93,6 +94,8 @@ export type EditProductRefusal =
   | 'view-only'
   /** 削除の許可がない */
   | 'cannot-delete'
+  /** 「削除」の許可がなく、足すと、人が入れたか確かめた記録が、数の上限で外れる */
+  | 'drops-checked'
   /** 直そうとした保証・リンク・期限・支払いが、この製品にないとき ('unknown-item') など */
   | EntryProblem
   | SupplyProblem
@@ -250,6 +253,10 @@ export async function writeEdit(
     readonly at: number;
   },
 ) {
+  // 足すことだけを許されたトークンが、上限まで足して、人の記録を消せないようにする
+  if (action === 'edit' && !session.canDelete && losesChecked(before, after)) {
+    return refuse('drops-checked');
+  }
   const name = await openAgentName(session, token, keys);
   const by = session.isShared ? session.accountId : undefined;
   const written =
