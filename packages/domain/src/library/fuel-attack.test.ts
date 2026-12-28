@@ -142,6 +142,53 @@ describe('3 台か 4 台の重なり', () => {
   });
 });
 
+describe('まとめた ID の残し方', () => {
+  // 元の時点で、ID は 30 個まで埋まっている。並びは 100 から 129
+  const base: Product = {
+    ...car,
+    fuel: range(100, 129).map(fill),
+    fuelYears: [{ year: 2000, count: 30, price: 30_000, quantity: 303 }],
+    fuelFolded: range(1, 30).map((number) => ({ id: careIdOf(number) })),
+  };
+
+  it('重ねた後も、元より後にまとめた ID は、30 個に収まる限り残る', () => {
+    // 片方は大きさのために 20 個をまとめ、もう片方は 1 個だけまとめた
+    const many = foldFills(base, 10);
+    const one = foldFills(base, 29);
+    const result = mergeProducts({ base, mine: one, theirs: many });
+    if (result.status !== 'merged') throw new Error(result.status);
+    const kept = new Set(result.product.fuelFolded?.map(({ id }) => Number(id)));
+    expect(range(100, 119).filter((number) => !kept.has(number))).toEqual([]);
+  });
+
+  it('その後に、まとめる前の端末が重なっても、2 度数えない', () => {
+    const merged = mergeProducts({ base, mine: foldFills(base, 29), theirs: foldFills(base, 10) });
+    if (merged.status !== 'merged') throw new Error(merged.status);
+    // 3 台目は、元の時点から、1 個だけまとめた
+    const third = mergeProducts({ base, mine: foldFills(base, 29), theirs: merged.product });
+    if (third.status !== 'merged') throw new Error(third.status);
+    const count = (third.product.fuelYears ?? []).reduce((sum, each) => sum + each.count, 0);
+    expect(count + (third.product.fuel?.length ?? 0)).toBe(60);
+  });
+});
+
+describe('合計の、知らない項目', () => {
+  it('両方が同じ値に直していれば、元の古い値に戻さない', () => {
+    const version = (count: number, value: number, id: number): Product => ({
+      ...car,
+      fuelYears: [{ year: 2001, count, price: count, quantity: count, ...{ later: value } }],
+      fuelFolded: [{ id: careIdOf(id) }],
+    });
+    const result = mergeProducts({
+      base: version(1, 1, 1),
+      mine: version(2, 2, 2),
+      theirs: version(3, 2, 3),
+    });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(result.product.fuelYears?.[0]).toMatchObject({ count: 4, later: 2 });
+  });
+});
+
 describe('壊れた値', () => {
   const huge = 1e308;
   const broken: Product = {
@@ -189,6 +236,13 @@ describe('まとめても収まらないとき', () => {
 });
 
 describe('燃費の端の条件', () => {
+  it('0.001 L より少ない量は、断り、入っていても燃費を無限大にしない', () => {
+    const tiny = { ...fill(2), quantity: 0.0004 };
+    expect(addFill(car, tiny, 2)).toBe('invalid');
+    const filled = { ...car, fuel: [fill(1), { ...tiny, on: addDays(fill(1).on, 1) }] };
+    expect(fuelIntervals(filled, date('2026-12-28'))).toEqual([]);
+  });
+
   const at = (number: number, on: string, rest: Partial<Fill>): Fill => ({
     ...{ id: careIdOf(number), on: date(on) },
     ...rest,

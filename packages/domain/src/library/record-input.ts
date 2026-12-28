@@ -31,10 +31,16 @@ export function fittedFuel(product: Product, reserved = 0): Product {
   const isWithin = (each: Product) => sealedBytes(each) + reserved <= MAX_LIVE_RECORD_BYTES;
   const count = product.fuel?.length ?? 0;
   if (count <= MIN_FILLS || product.deletedAt !== undefined || isWithin(product)) return product;
-  let fitted = foldFills(product, MIN_FILLS);
-  if (!isWithin(fitted)) return product;
-  // 大きさを測るのは重いので、残せる数を、半分ずつにして探す
-  let [kept, over] = [MIN_FILLS, count];
+  // 大きさを測るのは重い。たいていは 1 つか 2 つで足りるので、減らす数を倍にしながら、収まる所を探す
+  let [kept, over] = [count - 1, count];
+  let fitted = foldFills(product, kept);
+  while (!isWithin(fitted)) {
+    if (kept === MIN_FILLS) return product;
+    over = kept;
+    kept = Math.max(MIN_FILLS, 2 * kept - count);
+    fitted = foldFills(product, kept);
+  }
+  // 通り過ぎた分を、半分ずつにして戻す
   while (over - kept > 1) {
     const middle = Math.floor((kept + over) / 2);
     const folded = foldFills(product, middle);
@@ -44,6 +50,17 @@ export function fittedFuel(product: Product, reserved = 0): Product {
   return fitted;
 }
 
-export const sealedBytes = (product: Product): number =>
-  encodeURIComponent(JSON.stringify(product)).replace(/%[0-9A-F]{2}/g, '_').length +
-  SEALED_OVERHEAD;
+/**
+ * 暗号にした後の大きさ (バイト)。1 回の書き込みで何度も測るので、文字を 1 回なめるだけにする。
+ * 対にならないサロゲートは、`JSON.stringify` が `\ud800` の形に直してある
+ */
+export function sealedBytes(product: Product): number {
+  const json = JSON.stringify(product);
+  let bytes = SEALED_OVERHEAD;
+  for (let index = 0; index < json.length; index += 1) {
+    const code = json.charCodeAt(index);
+    const isSurrogate = code >= 0xd800 && code <= 0xdfff;
+    bytes += code < 0x80 ? 1 : code < 0x800 || isSurrogate ? 2 : 3;
+  }
+  return bytes;
+}

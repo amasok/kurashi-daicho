@@ -11,6 +11,7 @@ import {
   MAX_FILLS,
   MAX_FOLDED_FILLS,
   MAX_LITERS,
+  MIN_QUANTITY,
   type Product,
 } from './product.ts';
 
@@ -24,7 +25,7 @@ type WithFuel = Folded & Pick<Product, 'fuel'>;
 type Amount = Pick<FuelYear, 'year' | 'count' | 'price' | 'quantity'>;
 
 export const isLiters = (quantity: number | undefined): quantity is number =>
-  quantity !== undefined && quantity > 0 && quantity <= MAX_LITERS;
+  quantity !== undefined && quantity >= MIN_QUANTITY && quantity <= MAX_LITERS;
 
 /** 足し引きを繰り返しても、小数の小さなずれがたまらないようにする。0.001 L まで */
 export const rounded = (value: number): number => Number(value.toFixed(3));
@@ -62,8 +63,8 @@ function summed(
       [before.to, each.to].filter((value) => value !== undefined),
     ];
     sums.set(year, {
-      ...before,
-      ...each,
+      // 知らない項目は、引く側の古い値で上書きしない
+      ...(sign > 0 ? { ...before, ...each } : { ...each, ...before }),
       count: before.count + sign * total(each.count),
       price: before.price + sign * total(each.price),
       quantity: before.quantity + sign * total(each.quantity),
@@ -182,6 +183,7 @@ function fromBase({ base, mine, theirs }: FuelVersions & { readonly base: WithFu
     const value = foldedAmount(entry) ?? from;
     const isMine = isEqual(value, from);
     const left = isMine ? value : (foldedAmount(other) ?? from);
+    // 元にない給油を両方がまとめていることは、元が両方の共通の祖先なら起きない
     if (left) unchosen.push(left);
     return isMine ? other : entry;
   });
@@ -191,7 +193,7 @@ function fromBase({ base, mine, theirs }: FuelVersions & { readonly base: WithFu
       [],
       [...(base.fuelYears ?? []), ...unchosen],
     ),
-    fuelFolded: joined(shared, mine, theirs),
+    fuelFolded: joined(shared, mine, theirs, known),
   };
 }
 
@@ -216,8 +218,22 @@ function withoutBase(mine: WithFuel, theirs: WithFuel): Folded {
   };
 }
 
-const joined = (shared: readonly FoldedFill[], mine: Folded, theirs: Folded): FoldedFill[] => {
+/**
+ * まとめた給油の ID を合わせる。30 個に切るときに、新しくまとめたものを残すように、元からあるものを前に置く
+ * @param known 元で、もうまとめてあった ID
+ */
+const joined = (
+  shared: readonly FoldedFill[],
+  mine: Folded,
+  theirs: Folded,
+  known: ReadonlySet<string> = new Set(),
+): FoldedFill[] => {
   const ids = foldedIds(theirs);
   const others = (mine.fuelFolded ?? []).filter(({ id }) => !ids.has(id));
-  return newest([...shared, ...others], mine, theirs);
+  const all = [...shared, ...others];
+  const sorted = [
+    ...all.filter(({ id }) => known.has(id)),
+    ...all.filter(({ id }) => !known.has(id)),
+  ];
+  return newest(sorted, mine, theirs);
 };

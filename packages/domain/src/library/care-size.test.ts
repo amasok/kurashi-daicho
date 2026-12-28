@@ -94,6 +94,13 @@ const marks = {
 };
 const full = { ...Object.assign({}, ...Object.values(parts)), ...marks } as Product;
 
+it('暗号の大きさは、UTF-8 のバイト数に、暗号の分を足したもの', () => {
+  const note = 'aé長🚗\ud800"\n߿ࠀ\uffff';
+  const product = { ...full, note };
+  const utf8 = encodeURIComponent(JSON.stringify(product)).replace(/%[0-9A-F]{2}/g, '_').length;
+  expect(sealedBytes(product)).toBe(utf8 + 29);
+});
+
 describe('車の記録の大きさ', () => {
   it('数の上限まで埋まり、確かめていない印が付いていれば、給油をまとめて収める', () => {
     expect(parseProduct(JSON.stringify(full)).status).toBe('editable');

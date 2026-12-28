@@ -7,6 +7,7 @@ import {
   type CareProblem as RecordProblem,
   type CareRecord,
   type CareTask,
+  fillsOf,
   isSameName,
   kindOf,
   type Product,
@@ -55,18 +56,22 @@ export const shownVehicle = (vehicle: { readonly [Name in keyof Vehicle]: unknow
 };
 
 /**
- * 目安の計算に使う、やることと記録の数。上限 (12 と 30) を超えた記録も読めるので、共有の相手が何百個も
+ * 目安の計算に使う、やることと記録と給油の数。上限 (12 と 30 と 30) を超えた記録も読めるので、共有の相手が何百個も
  * 入れると、走行距離のつじつまを見る計算が 1 回の CPU の枠を超えてしまう
  */
 const MOST_COUNTED = 60;
 
 function careOutlooks(product: AnyProduct, today: CalendarDate) {
-  const { care = [], careLog = [] } = product;
-  if (care.length <= MOST_COUNTED && careLog.length <= MOST_COUNTED) {
+  const { care = [], careLog = [], fuel = [] } = product;
+  if ([care, careLog, fuel].every(({ length }) => length <= MOST_COUNTED)) {
     return shownCare(product, today);
   }
-  const recent = careLogOf(product).slice(-MOST_COUNTED);
-  return shownCare({ ...product, care: care.slice(0, MOST_COUNTED), careLog: recent }, today);
+  const counted = {
+    care: care.slice(0, MOST_COUNTED),
+    careLog: careLogOf(product).slice(-MOST_COUNTED),
+    fuel: fillsOf(product).slice(-MOST_COUNTED),
+  };
+  return shownCare({ ...product, ...counted }, today);
 }
 
 /** 一覧に出す、そろそろやること。近い順。1 つもなければ undefined */
