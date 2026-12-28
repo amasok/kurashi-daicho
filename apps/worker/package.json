@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "npm run migrate && wrangler dev",
     "migrate": "wrangler d1 migrations apply DB --local",
-    "typegen": "wrangler types",
+    "typegen": "wrangler types --strict-vars=false",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
