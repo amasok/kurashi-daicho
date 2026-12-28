@@ -2,6 +2,8 @@
 
 要件は [requirements.md](requirements.md)、期限と知らせる時期は [stage-6.md](stage-6.md)、保管庫は [stage-5.md](stage-5.md)、料金の守りは [cost.md](cost.md)。
 
+この段の後で変わること (リマインダー、期限の名前を出すスイッチ、署名の使い回し) は [stage-8.md](stage-8.md)。ここには、この段で作った形を書く。
+
 ## できるようになること
 
 - 期限が近づくと、スマートフォンやパソコンに Web Push で知らせる
