@@ -97,7 +97,15 @@ test('2 つのタブで同じ「やった」を押し、片方を開いたまま
       EventTarget.prototype.addEventListener.call(this, type, heard);
     };
   });
+  // 開いたタブがはじめの受け取りを終える前に進めると、片方で記録したものを、そこで受け取ってしまう
+  const received = page
+    .context()
+    .waitForEvent(
+      'response',
+      (response) => response.url().includes('/products?after=') && response.frame().page() !== page,
+    );
   const other = await open(page, detail);
+  await received;
   errors.push(...watchErrors(other));
 
   // 両方で開き、片方で記録したことが画面に届く前に、もう片方でも押す
