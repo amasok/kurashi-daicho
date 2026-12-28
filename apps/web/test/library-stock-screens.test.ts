@@ -299,7 +299,7 @@ describe('保存', () => {
 });
 
 describe('見せるもの', () => {
-  it('CSV の最後に、いちばん新しい量の列がある', async () => {
+  it('CSV に、いちばん新しい量の列がある', async () => {
     const stocks = [left(2, '2026-12-20', 2), left(1, '2026-12-01', 3)];
     const items = [{ id: 'r1', product: supply({ stocks }) }];
     const { csv } = await exportedBy(
@@ -308,8 +308,8 @@ describe('見せるもの', () => {
       }),
     );
     const [header, row] = csv.split('\r\n');
-    expect(header?.endsWith(',"家にある量"')).toBe(true);
-    expect(row?.endsWith(',"2026-12-20 2 本"')).toBe(true);
+    expect(header?.includes(',"家にある量","給油"')).toBe(true);
+    expect(row?.endsWith(',"2026-12-20 2 本","",""')).toBe(true);
   });
 
   it('大きすぎるときは、家にある量も、買った記録と合わせて数える', () => {

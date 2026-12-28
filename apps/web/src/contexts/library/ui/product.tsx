@@ -32,6 +32,7 @@ import {
   viewOnlyText,
   waitingText,
 } from './messages.ts';
+import { Fuel } from './fuel.tsx';
 import { Move } from './move.tsx';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
@@ -167,6 +168,7 @@ export function ProductScreen({
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         <Deadlines {...sections} />
+        {accepts(kind, 'fuel') && <Fuel {...sections} />}
         {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
         <Payments {...sections} />

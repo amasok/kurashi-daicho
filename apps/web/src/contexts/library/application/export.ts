@@ -5,6 +5,8 @@ import {
   disposalOf,
   documentsInUse,
   type DocumentType,
+  fillsOf,
+  fuelYearsOf,
   isKnownHow,
   kindOf,
   KINDS,
@@ -420,6 +422,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '車両情報',
     'ナンバーと車台番号',
     '家にある量',
+    '給油',
+    '給油の年ごとの合計',
   ];
   const rows = readable.map(({ id, product }) => [
     vault,
@@ -499,6 +503,34 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .slice(-1)
       .map((stock) => `${stock.on} ${quantityText(stock)}`)
       .join(),
+    fillsOf(product)
+      .map(({ on, price, quantity, partial, odometer, shop, note }) =>
+        [
+          on,
+          price !== undefined && `${String(price)} 円`,
+          quantity !== undefined && `${String(quantity)} L`,
+          partial && '満タンではない',
+          odometer !== undefined && `${String(odometer)} km`,
+          shop !== undefined && oneLine(shop),
+          note !== undefined && oneLine(note),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
+    fuelYearsOf(product)
+      .map(({ year, count, price, quantity, from, to }) =>
+        [
+          `${String(year)}年`,
+          `${String(count)} 回`,
+          `${String(price)} 円`,
+          `${String(quantity)} L`,
+          from !== undefined && to !== undefined && `${String(from)}〜${String(to)} km`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }

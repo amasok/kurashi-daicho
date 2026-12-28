@@ -25,6 +25,7 @@ import {
   withoutExpired,
 } from '@torisetsu/domain/library';
 import { hasCare } from './care-input.ts';
+import { hasFuel } from './fuel-input.ts';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
 import { isSupply } from './supply-input.ts';
 
@@ -257,7 +258,7 @@ export function listMoney(items: readonly ListItem[], today: CalendarDate): Mone
 }
 
 /**
- * メニューに「お金」を出すか。使っているものに続く支払いの金額があるか、消耗品とメンテに払った
+ * メニューに「お金」を出すか。使っているものに続く支払いの金額があるか、消耗品とメンテと給油に払った
  * 金額が 1 つでもあれば出す。払ったことは変わらないので、もう買わない消耗品と、手放したものも数える
  */
 export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
@@ -267,7 +268,10 @@ export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
 
 const hasPaid = ({ product }: ProductEntry): boolean =>
   (isSupply(product) && (product.purchases ?? []).some(({ price }) => price !== undefined)) ||
-  (hasCare(product) && (product.careLog ?? []).some(({ price }) => price !== undefined));
+  (hasCare(product) && (product.careLog ?? []).some(({ price }) => price !== undefined)) ||
+  (hasFuel(product) &&
+    ((product.fuel ?? []).some(({ price }) => price !== undefined) ||
+      (product.fuelYears ?? []).some(({ price }) => price > 0)));
 
 /** 保管庫で使っている量 */
 export interface VaultUsage {

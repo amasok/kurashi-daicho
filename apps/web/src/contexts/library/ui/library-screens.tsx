@@ -17,6 +17,7 @@ import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
+import { FillScreen } from './fuel-form.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
@@ -276,6 +277,14 @@ export function LibraryScreens({
         key={`care-record ${route.entryId}`}
         entry={entry}
         recordId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'fill' ? (
+      <FillScreen
+        {...screen}
+        key={`fill ${route.entryId}`}
+        entry={entry}
+        fillId={route.entryId}
         today={today}
       />
     ) : route.screen === 'vehicle' ? (

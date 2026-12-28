@@ -71,7 +71,8 @@ describe('給油のある車に、エージェントが書く', () => {
         .slice(-10)
         .reverse(),
     );
-    expect((await agent.result('find_products', { query: 'QQ-FUEL' })).text).not.toContain(id);
+    // 店とメモでは、メンテと同じく見つかる
+    expect((await agent.result('find_products', { query: 'QQ-FUEL' })).text).toContain(id);
   });
 
   it('record_care で超えるなら、まとめて記録する', async () => {

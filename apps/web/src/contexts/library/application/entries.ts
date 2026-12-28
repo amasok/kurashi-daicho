@@ -3,6 +3,7 @@ import {
   addCareRecord,
   addCareTask,
   addEntry,
+  addFill,
   addPurchase,
   addStock,
   type CalendarDate,
@@ -11,6 +12,8 @@ import {
   type CareRecordInput,
   type CareTaskInput,
   type Deadline,
+  type Fill,
+  type FillInput,
   type HistoryEntry,
   isEqual,
   itemKey,
@@ -25,6 +28,7 @@ import {
   removeCareRecord,
   removeCareTask,
   removeDeadline,
+  removeFill,
   removeHistory,
   removeNote,
   removePayment,
@@ -35,6 +39,7 @@ import {
   replaceCareRecord,
   replaceCareTask,
   replaceEntry,
+  replaceFill,
   replacePurchase,
   replaceStock,
   type Stock,
@@ -48,6 +53,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
+import { type SeenFuel, seenFuel } from './fuel-input.ts';
 import type { WriteProblem } from './state.ts';
 import {
   type SeenPurchases,
@@ -58,7 +64,8 @@ import {
 } from './supply-input.ts';
 import { type SeenVehicle, seenVehicle, type VehicleInputs } from './vehicle-input.ts';
 
-type Item = 'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'stock' | 'careLog';
+type Item =
+  'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'stock' | 'careLog' | 'fuel';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -76,7 +83,7 @@ const careResult = (changed: Product | CareProblem): Product | WriteProblem =>
 const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
   changed === 'too-old' ? 'too-old-stock' : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -283,6 +290,33 @@ export function createEntries({
 
     removeCareRecord: (productId: string, seen: CareRecord): Result =>
       change(productId, 'careLog', seen, (product) => removeCareRecord(product, seen.id, now())),
+
+    /**
+     * 「給油した」。見せていた給油から変わっていたら断る。2 つのタブで押しても、1 回分にするため
+     * @returns 記録できたら、並びに入ったか (`listed`)、古いので、すぐ年ごとの合計に入ったか (`folded`)
+     */
+    addFill: async (
+      productId: string,
+      seen: SeenFuel,
+      fill: FillInput,
+    ): Promise<WriteProblem | 'listed' | 'folded'> => {
+      const added = { isListed: true };
+      const problem = await amend(productId, (product) => {
+        if (!isEqual(seenFuel(product), seen)) return 'changed';
+        const changed = addFill(product, fill, now());
+        if (typeof changed !== 'string') {
+          added.isListed = (changed.fuel ?? []).some(({ id }) => id === fill.id);
+        }
+        return changed;
+      });
+      return problem ?? (added.isListed ? 'listed' : 'folded');
+    },
+
+    editFill: (productId: string, seen: Fill, fill: FillInput): Result =>
+      change(productId, 'fuel', seen, (product) => replaceFill(product, fill, now())),
+
+    removeFill: (productId: string, seen: Fill): Result =>
+      change(productId, 'fuel', seen, (product) => removeFill(product, seen.id, now())),
 
     editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
       amend(productId, (product) => {
