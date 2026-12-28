@@ -600,7 +600,12 @@ function Form({
               )}
             </div>
             <ProblemText problem={problem} text={problemTextFor({ ...editor.start, ...input })} />
-            <button type="submit" className="button button-main" aria-disabled={busy || !writable}>
+            <button
+              type="submit"
+              className="button button-main"
+              aria-busy={busy}
+              aria-disabled={busy || !writable}
+            >
               保存する
             </button>
             <p role="status" className="aside centered">

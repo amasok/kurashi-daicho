@@ -130,7 +130,9 @@ test('登録する前なら外せて、コードが届かなくなる', async ({
   await expect(page.getByText('まだいません')).toBeVisible();
   await expect(page.getByText('処理しています')).toHaveCount(0);
   await look(page, '7-removed');
-  expect(owner.errors.splice(0)).toEqual([expect.stringContaining('ERR_FAILED')]);
+  // 画面が替わるより後に、記録が届くことがある
+  await expect.poll(() => owner.errors).toEqual([expect.stringContaining('ERR_FAILED')]);
+  owner.errors.splice(0);
 
   await stranger.goto('/');
   await expect(heading(stranger, ENTRY)).toBeVisible();

@@ -79,6 +79,7 @@ export function SignOut({
         <button
           type="button"
           className="button button-main"
+          aria-busy={busy}
           aria-disabled={busy}
           onClick={() => {
             if (!busy) void sendFirst();
@@ -89,7 +90,10 @@ export function SignOut({
       )}
       <div role="status">
         {sending ? (
-          <p className="aside centered">送っています</p>
+          <p className="aside centered">
+            <span className="spinner" aria-hidden="true" />
+            送っています
+          </p>
         ) : (
           remained && (
             <p className="note">

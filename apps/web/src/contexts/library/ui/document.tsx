@@ -259,7 +259,10 @@ function Page({
         />
       ) : (
         <div role="status" className="note stack">
-          <p>{opened ? openProblemText(opened.problem) : '開いています。'}</p>
+          <p>
+            {!opened && <span className="spinner" aria-hidden="true" />}
+            {opened ? openProblemText(opened.problem) : '開いています。'}
+          </p>
           {opened && (
             <button
               type="button"

@@ -215,7 +215,10 @@ export function Receiving({
     <>
       <div role="status">
         {status === 'opening' || (!complete && receiving) ? (
-          <p className="aside">読み込んでいます。</p>
+          <p className="aside loading">
+            <span className="spinner" aria-hidden="true" />
+            読み込んでいます。
+          </p>
         ) : failed ? (
           <p className="text">
             {complete ? '新しい内容を確かめられませんでした。' : 'まだ読み込めていません。'}

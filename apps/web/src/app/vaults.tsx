@@ -108,6 +108,9 @@ export function VaultContents({ products, vaultId }: { products: LibraryState; v
         <h2 className="subheading">入っているもの</h2>
         {found.length === 0 ? (
           <p className="aside">
+            {!products.complete && products.receiving && (
+              <span className="spinner" aria-hidden="true" />
+            )}
             {products.complete ? 'まだ何もありません。' : '受け取っています。'}
           </p>
         ) : (

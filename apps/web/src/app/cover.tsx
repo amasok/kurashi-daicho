@@ -25,6 +25,12 @@ export function Cover({
         <h1 className="cover-title">{import.meta.env.APP_NAME}</h1>
         {view.screen === 'closed' && <p className="cover-status">準備中</p>}
         <div role="status">
+          {view.screen === 'starting' && (
+            <p className="text loading">
+              <span className="spinner" aria-hidden="true" />
+              開いています
+            </p>
+          )}
           {view.screen === 'unreachable' && <p className="text">{REASONS[view.reason]}</p>}
         </div>
         {view.screen === 'unreachable' && (

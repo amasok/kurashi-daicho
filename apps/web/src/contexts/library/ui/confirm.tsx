@@ -103,6 +103,7 @@ export function Question({
         <button
           type="button"
           className="button button-main"
+          aria-busy={busy}
           aria-disabled={busy || disabled}
           onClick={() => {
             if (!disabled) run(action);

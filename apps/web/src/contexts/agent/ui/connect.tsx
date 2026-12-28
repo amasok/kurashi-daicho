@@ -144,6 +144,7 @@ export function NewAgentScreen({
             <button
               type="submit"
               className="button button-main"
+              aria-busy={busy}
               aria-disabled={busy || blocked !== null}
             >
               接続用の文字列を作る
@@ -229,7 +230,7 @@ export function ConnectingScreen({
         }}
       >
         <ProblemText problem={problem} />
-        <button type="submit" className="button button-main" aria-disabled={busy}>
+        <button type="submit" className="button button-main" aria-busy={busy} aria-disabled={busy}>
           もう一度確かめる
         </button>
         <button

@@ -230,6 +230,7 @@ export function PhotoEditor({
             </div>
           ) : (
             <p role="status" className="note">
+              {!problem && <span className="spinner" aria-hidden="true" />}
               {problem ? PHOTO_PROBLEMS[problem] : '写真を開いています。'}
             </p>
           )}
@@ -301,6 +302,7 @@ export function PhotoEditor({
             <button
               type="button"
               className="button button-main"
+              aria-busy={saving}
               aria-disabled={saving || !preview}
               onClick={() => void submit()}
             >

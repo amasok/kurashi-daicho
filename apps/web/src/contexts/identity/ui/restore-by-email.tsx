@@ -27,6 +27,7 @@ export function RestoreByEmailScreen({
           <button
             type="button"
             className="button button-main"
+            aria-busy={state.busy}
             aria-disabled={state.busy}
             onClick={identity.signIn}
           >

@@ -88,6 +88,7 @@ export function JoinScreen(props: ScreenProps) {
         ) : (
           ((blocked && <p className="note">{blocked}</p>) ?? (
             <p role="status" className="text">
+              <span className="spinner" aria-hidden="true" />
               招待を開いています。
             </p>
           ))
@@ -217,6 +218,7 @@ function RequestForm({
             <button
               type="submit"
               className="button button-main"
+              aria-busy={busy}
               aria-disabled={busy || blocked !== null}
             >
               参加を申し込む

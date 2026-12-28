@@ -235,7 +235,12 @@ export function OverlapPicker({
                 {conflicts.length} つのうち {index + 1} つ目
               </p>
             )}
-            <button type="submit" className="button button-main" aria-disabled={busy || isUnseen}>
+            <button
+              type="submit"
+              className="button button-main"
+              aria-busy={busy}
+              aria-disabled={busy || isUnseen}
+            >
               これを残す
             </button>
           </div>

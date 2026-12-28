@@ -157,6 +157,7 @@ export function UnlockMethods({
         <button
           type="button"
           className="button button-main"
+          aria-busy={busy}
           aria-disabled={busy}
           onClick={onPasskey}
         >

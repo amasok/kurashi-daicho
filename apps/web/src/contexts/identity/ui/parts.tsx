@@ -49,7 +49,12 @@ export function MainButton({
 }) {
   return (
     <>
-      <button type="submit" className="button button-main" aria-disabled={busy || disabled}>
+      <button
+        type="submit"
+        className="button button-main"
+        aria-busy={busy}
+        aria-disabled={busy || disabled}
+      >
         {children}
       </button>
       <span role="status" className="visually-hidden">
