@@ -411,7 +411,9 @@ test('オフラインの「やった」が、つながると送られる。2 つ
   await expect(page.locator('.waiting').first()).toBeVisible();
   await expect(other.getByText('今日の分は、もう記録してあります。')).toBeVisible();
   await expect(other.getByText('ほかの画面か端末で変わっていました。')).toBeVisible();
-  const put = page.waitForResponse(
+  // どちらのタブが送ってもよい
+  const put = context.waitForEvent(
+    'response',
     (response) => response.request().method() === 'PUT' && response.ok(),
   );
   await context.setOffline(false);
