@@ -7,6 +7,7 @@ import {
   type CareRecordInput,
   type CareTask,
   type CareTaskInput,
+  type CareUnit,
   careInterval,
   careLogOf,
   careNoticeDaysOf,
@@ -294,15 +295,17 @@ export function careNameOf({ care = [] }: Pick<AnyProduct, 'care'>, taskId: stri
   return name === undefined ? '消したやること' : oneLine(name);
 }
 
-const UNITS: Partial<Record<string, string>> = { week: '週', month: 'か月' };
+const UNITS: Readonly<Record<CareUnit, string>> = { week: '週', month: 'か月' };
+
+/** 記録の単位は、ほかの端末かエージェントが入れた、どんな文字列でもありうる */
+const unitText = (unit = ''): string =>
+  isKnownCareUnit(unit) ? UNITS[unit] : '（分からない単位）';
 
 export const distanceText = (distance: number): string => `${distance.toLocaleString('ja-JP')} km`;
 
 /** 「6 か月ごと」「5,000 km ごと」 */
 export const intervalTexts = ({ every, unit, distance }: CareTask): string[] => [
-  ...(every === undefined
-    ? []
-    : [`${String(every)} ${UNITS[unit ?? ''] ?? '（分からない単位）'}ごと`]),
+  ...(every === undefined ? [] : [`${String(every)} ${unitText(unit)}ごと`]),
   ...(distance === undefined ? [] : [`${distanceText(distance)} ごと`]),
 ];
 
