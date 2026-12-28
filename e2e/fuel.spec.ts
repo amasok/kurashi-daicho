@@ -191,6 +191,9 @@ test('「給油した」の枠は、どの幅でも収まる。店でも探せ�
   });
   await fill(page, { '量（L）': '31.25', 店: 'みどり石油' });
   await pressReady(page, '記録する');
+  await refuel(page, { '量（L）': '5' });
+  // 同じ文でも、もう一度伝える
+  await refuel(page, { '量（L）': '6' });
   await sent(page);
   await tab(page, '一覧').click();
   await page.getByRole('searchbox').fill('ミドリ石油');
@@ -298,6 +301,10 @@ test('オフラインの「給油した」が、つながると送られる。2 
   await expect(other.getByText('今日の分は、もう記録してあります。')).toBeVisible();
   await expect(other.getByText('給油の記録が変わりました。')).toBeVisible();
   await expect(other.getByLabel('量（L）')).toHaveValue('30');
+  // 気付かずに押しても、1 度は止まる
+  await pressReady(other, '記録する');
+  await expect(other.getByText('別の給油なら、もう一度押してください。')).toBeVisible();
+  await expect(summary(other)).toHaveText('給油の記録 1 件を見る');
   await button(other, 'やめる').click();
   const put = page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.ok(),

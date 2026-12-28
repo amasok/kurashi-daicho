@@ -193,6 +193,15 @@ describe('燃費に、あと要るもの', () => {
     expect(economyNeed(car({ fuel }), TODAY)).toBe(need);
   });
 
+  it('買ったときの距離とだけつじつまが合わないなら、満タンの記録を見直してもらう', () => {
+    const fuel = [at(1, '2026-12-01', 3050)];
+    const bought = { purchasedOn: day('2026-09-01'), vehicle: { odometer: 30_000 } };
+    expect(economyNeed(car({ fuel, ...bought }), TODAY)).toBe('mismatch');
+    // 正しい並びが長ければ、1 つだけの打ちまちがいには引きずられない
+    const others = [at(2, '2026-12-05', 30_900, { partial: true }), at(3, '2026-12-10', 31_000)];
+    expect(economyNeed(car({ fuel: [...fuel, ...others], ...bought }), TODAY)).toBe('one-more');
+  });
+
   it('「あと 1 回」のとおりに 1 回足すと、燃費が出る', () => {
     const fuel = [at(1, '2026-11-01', 100), at(2, '2026-11-10', undefined, { partial: true })];
     expect(economyNeed(car({ fuel }), TODAY)).toBe('one-more');

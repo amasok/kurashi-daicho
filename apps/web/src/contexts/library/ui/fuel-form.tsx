@@ -140,12 +140,12 @@ export function FillPanel({
   const found = seenFuel(product);
   const [seen, setSeen] = useState(found);
   const [saving, setSaving] = useState(false);
-  /** 開いている間に、ほかで給油が記録されたか、直された */
-  const [isMoved, setMoved] = useState(false);
+  /** 開いている間に、ほかで給油が記録されたか、直された。`asked` なら、同じ分でないかをもう確かめた */
+  const [moved, setMoved] = useState<'no' | 'yes' | 'asked'>('no');
   // 前の記録から入れておくものはないので、変わっても、打ったものは消さない
   if (!saving && !isEqual(found, seen)) {
     setSeen(found);
-    setMoved(true);
+    setMoved('yes');
   }
   const [fillId] = useState(() => careId(crypto.randomUUID()));
   const [input, setInput] = useState(() => newFillFields(today));
@@ -154,10 +154,20 @@ export function FillPanel({
   };
   const odometer = useOdometerCheck([input.on, input.odometer], '記録する');
   const form = useEntryForm({
-    mistakes: { ...MISTAKES, ...(odometer.text && { odometer: odometer.text }) },
+    mistakes: {
+      ...MISTAKES,
+      ...(odometer.text && { odometer: odometer.text }),
+      moved: 'ほかで給油の記録が変わりました。別の給油なら、もう一度押してください。',
+    },
     disabled,
     problemText: problemTextFor(product),
-    check: () => odometer.check(fillMistake(input, today), () => fillMismatch(product, input)),
+    check: () => {
+      const mistake = odometer.check(fillMistake(input, today), () => fillMismatch(product, input));
+      // 知らせに気付かずに押しても、同じ給油を 2 回分にしない
+      if (mistake !== null || moved !== 'yes') return mistake;
+      setMoved('asked');
+      return 'moved';
+    },
     save: async () => {
       const fill = toFillInput(fillId, input, today);
       if (!fill) return 'invalid';
@@ -190,7 +200,7 @@ export function FillPanel({
       }
       onClose={onClose}
     >
-      {isMoved && (
+      {moved !== 'no' && (
         <p role="alert" className="note">
           ほかの画面か端末で、給油の記録が変わりました。同じ分なら、記録せずに「やめる」を押してください。
         </p>

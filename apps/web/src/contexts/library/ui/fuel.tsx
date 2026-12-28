@@ -56,7 +56,10 @@ export function Fuel(props: SectionProps) {
               className="button button-main button-small"
               aria-disabled={disabled}
               onClick={() => {
-                if (!disabled) setPanel('fill');
+                if (disabled) return;
+                // 同じ日にもう 1 回記録しても、結果を伝え直せるようにする
+                setDone(null);
+                setPanel('fill');
               }}
             >
               給油した
@@ -114,7 +117,10 @@ function Figures({ entry: { product }, today, canAdd }: SectionProps & { canAdd:
               <dd>
                 <strong>{economyText(economy.perLiter)}</strong>
                 {last && intervals.length > 1 && (
-                  <span className="aside">直近は {economyText(last.perLiter)}</span>
+                  <span className="aside">
+                    直近は {economyText(last.perLiter)}{' '}
+                    <span className="whole">（{dateText(last.to)}）</span>
+                  </span>
                 )}
               </dd>
             </div>

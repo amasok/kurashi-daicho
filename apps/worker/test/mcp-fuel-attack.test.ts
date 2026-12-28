@@ -64,7 +64,8 @@ describe('給油のある車に、エージェントが書く', () => {
     expect(await storedBytes(id)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
     expect((await agent.result('get_product', { id })).text).not.toMatch(SECRET);
     expect((await agent.result('find_products', {})).text).not.toMatch(SECRET);
-    expect((await agent.result('find_products', { query: 'QQ-FUEL' })).text).not.toContain(id);
+    // 店とメモでは、メンテと同じく見つかる
+    expect((await agent.result('find_products', { query: 'QQ-FUEL' })).text).toContain(id);
   });
 
   it('record_care で超えるなら、まとめて記録する', async () => {

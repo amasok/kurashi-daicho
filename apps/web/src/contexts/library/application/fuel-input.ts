@@ -177,10 +177,12 @@ export function economyNeed(
   const index = fills.findLastIndex(({ partial }) => !partial);
   const start = fills[index];
   if (start?.odometer === undefined) return 'two-more';
-  const isSteady = steadyReadings(product, today).some(
-    ({ on, odometer }) => on === start.on && odometer === start.odometer,
-  );
-  if (!isSteady) return 'mismatch';
+  const { id, on, odometer } = start;
+  const steady = steadyReadings(product, today);
+  const isSteady = steady.some((reading) => reading.on === on && reading.odometer === odometer);
+  // ほかの記録のどれとも並ばないなら、この距離のほうが打ちまちがいかもしれない
+  const isAlone = steady.length === 1 && odometerMismatch(product, { id, on, odometer });
+  if (!isSteady || isAlone) return 'mismatch';
   // 満タンの後に量の欠けた給油があると、次の満タンまでの燃費は出ない
   return fills.slice(index + 1).every(({ quantity }) => isLiters(quantity))
     ? 'one-more'
