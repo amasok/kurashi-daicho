@@ -35,6 +35,7 @@ import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import {
   hasMoney,
   hasNotice,
+  isDeleted,
   isTodo,
   isInUse,
   type Library,
@@ -70,7 +71,7 @@ import { Link } from './link.tsx';
 import { Cheer, cheer, SwipeDone, Tick } from './motion/done.tsx';
 import { watchEdge } from './motion/edge.ts';
 import { Sheet } from './motion/sheet.tsx';
-import { arrive, slideTo, watchStage } from './motion/stage.ts';
+import { arrive, forget, slideTo, watchStage } from './motion/stage.ts';
 import { PdfView } from './pdf/pdf-view.tsx';
 import { PEOPLE_PATH, PeopleScreen } from './people.tsx';
 import { Settings } from './settings.tsx';
@@ -137,6 +138,15 @@ export function Home({
   const [top, setTop] = useState<TopPath>(isTopPath(path) ? path : DEADLINES_PATH);
   if (isTopPath(path) && path !== top) setTop(path);
   const products = useSyncExternalStore(library.subscribe, library.state);
+  const isHidden = useSyncExternalStore(amounts.subscribe, () => amounts.state().hidden);
+  useLayoutEffect(forget, [isHidden]);
+  const known = useRef<ReadonlySet<string>>(new Set());
+  // 消した記録や、外れた保管庫の記録も、前の画面の写しに残さない
+  useLayoutEffect(() => {
+    const ids = new Set(products.entries.flatMap((entry) => (isDeleted(entry) ? [] : [entry.id])));
+    if ([...known.current].some((id) => !ids.has(id))) forget();
+    known.current = ids;
+  }, [products.entries]);
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const householdState = useSyncExternalStore(households.subscribe, households.state);
   const reminderState = useSyncExternalStore(reminder.subscribe, reminder.state);

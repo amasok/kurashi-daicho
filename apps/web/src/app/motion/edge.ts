@@ -45,6 +45,8 @@ export function watchEdge(isLeaving: () => boolean): () => void {
         drag(distance / width);
       },
       onEnd: ({ distance, isFast, isCancelled }) => {
+        // 払っている間に、ほかの操作で移ったか、幅が変わった
+        if (!isHeld()) return;
         const button = backButton();
         if (isCancelled || !button || !(isFast || distance / width > ENOUGH)) {
           release();

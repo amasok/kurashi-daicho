@@ -4,6 +4,8 @@ import { lower, raise, rise } from './stage.ts';
 
 /** 下げた割合が、これを超えたら閉じる */
 const ENOUGH = 0.3;
+/** 開くボタンを 2 度押したときの 2 つ目で、閉じない */
+const DOUBLE_PRESS = 350;
 
 /**
  * 下から出るシート。閉じ方はどれも `onClose` を呼ぶだけで、消すのは親が行う。
@@ -20,11 +22,13 @@ export function Sheet({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const isGone = useRef(false);
+  const shownAt = useRef(0);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
     isGone.current = false;
     element.showModal();
+    shownAt.current = performance.now();
     rise(element);
     return () => {
       isGone.current = true;
@@ -45,9 +49,16 @@ export function Sheet({
         close();
       }}
       // Android の「戻る」を続けて押すと、`cancel` を飛ばして閉じることがある
-      onClose={close}
+      onClose={() => {
+        if (!dialog.current?.open) close();
+      }}
     >
-      <div className="sheet-shade" onClick={close} />
+      <div
+        className="sheet-shade"
+        onClick={({ timeStamp }) => {
+          if (timeStamp - shownAt.current > DOUBLE_PRESS) close();
+        }}
+      />
       <div className="sheet">
         <div
           className="sheet-head"

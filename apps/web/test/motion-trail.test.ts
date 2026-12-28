@@ -66,4 +66,16 @@ describe('画面の移り方', () => {
     for (let index = 7; index >= 0; index -= 1) steps.move(`/p${String(index)}`, 'pop');
     expect(steps.before()).toBeNull();
   });
+
+  it('残したものは、まとめて捨てられる。同じ道の前の画面のものは使わない', () => {
+    const steps = trail();
+    steps.move('/a', 'push');
+    steps.leave('はじめ');
+    steps.forget();
+    expect(steps.before()).toBeNull();
+    steps.move('/b', 'push');
+    steps.leave('a');
+    steps.move('/a', 'replace');
+    expect(steps.before()).toBeNull();
+  });
 });

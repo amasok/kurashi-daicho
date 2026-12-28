@@ -63,8 +63,15 @@ export function createTrail<Left>(isTop: (path: string) => boolean, start: strin
       const before = steps[at - 1];
       if (before) before.left = left;
     },
-    /** 1 つ前の画面が残したもの */
-    before: () => steps[at - 1]?.left ?? null,
+    /** 1 つ前の画面が残したもの。同じ道なら、戻っても画面は変わらないので、使わない */
+    before: () => {
+      const before = steps[at - 1];
+      return before && before.path !== current().path ? before.left : null;
+    },
+    /** 残したものを、すべて捨てる */
+    forget: () => {
+      for (const step of steps) step.left = null;
+    },
     /** いまの画面が、前に残したもの */
     left: () => current().left,
   };

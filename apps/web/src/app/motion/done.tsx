@@ -83,16 +83,16 @@ const Under = () => (
   </div>
 );
 
-/** 右へ払うと「やった」になる行。ボタンと同じことをするだけなので、読み上げには出さない */
+/**
+ * 右へ払うと「やった」になる行。ボタンと同じことをするだけなので、読み上げには出さない。
+ * まだ済んだとは限らないので、済んだ印は、済ませた側が出す
+ */
 export function SwipeDone({
   disabled,
-  goes = false,
   onDone,
   children,
 }: {
   disabled: boolean;
-  /** 済むと消える行。印は、残した行の側で出す */
-  goes?: boolean;
   /** @param at 指を離した時刻。`timeStamp` と同じ */
   onDone: (at: number) => void;
   children: ReactNode;
@@ -136,9 +136,10 @@ export function SwipeDone({
             place(distance < LOOSE ? distance : LOOSE + (distance - LOOSE) * 0.35);
           },
           onEnd: ({ distance, isCancelled, at }) => {
+            // 払っている間に、ほかの画面へ移った
+            if (!row.current) return;
             const isDone = !isCancelled && distance >= ENOUGH;
-            if (isDone && !goes && row.current) flash(row.current);
-            row.current?.removeAttribute('data-enough');
+            row.current.removeAttribute('data-enough');
             const from = face.current?.style.transform ?? '';
             face.current?.style.removeProperty('transform');
             if (isDone || from === '' || !face.current) setSwiping(false);

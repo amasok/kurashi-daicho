@@ -480,7 +480,7 @@ async function addDaily(page: Page, name: string): Promise<void> {
   await sent(page);
 }
 
-test('つながらない間の払いは 1 回だけ済みになり、2 行を続けて払う扱いはボタンと同じ', async ({
+test('つながらない間の払いは 1 回だけ済みになり、2 行を続けて払うと 2 つとも済む', async ({
   page,
 }) => {
   await signUp(page, 'e2e-277@example.com');
@@ -517,7 +517,7 @@ test('つながらない間の払いは 1 回だけ済みになり、2 行を続
   await expect(today.getByRole('listitem')).toHaveCount(2);
   await expect(today).not.toContainText('植木に水をやる');
 
-  // 続けて (1 秒以内に) 2 行。ボタンの二度押しよけと同じで、2 つ目は受けず、行は残る
+  // 続けて (1 秒以内に) 2 行。払いは行を狙ってするので、どちらも済む
   await still(page);
   const [, first] = await middle(today.getByRole('listitem').nth(0));
   const [, second] = await middle(today.getByRole('listitem').nth(1));
@@ -526,10 +526,14 @@ test('つながらない間の払いは 1 回だけ済みになり、2 行を続
     await finger.pull([110, y], [160, 0]);
     await finger.send('touchEnd');
   }
-  await expect(page.locator('.cheer')).toHaveCount(1);
+  await expect(page.locator('.cheer')).toHaveCount(2);
   await resume(page);
   await still(page);
-  await expect(today.getByRole('listitem')).toHaveCount(1);
+  await expect(today).toHaveCount(0);
+  await sent(page);
+  await page.reload();
+  await expect(tab(page, '期限')).toBeVisible();
+  await expect(today).toHaveCount(0);
   expect(errors.filter((message) => !message.includes('Failed to load resource'))).toEqual([]);
 });
 

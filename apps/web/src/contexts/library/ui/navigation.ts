@@ -19,8 +19,6 @@ export interface Navigation {
   /** 右へ払うと「やった」になる行。`at` は指を離した時刻 */
   readonly SwipeDone: ComponentType<{
     disabled: boolean;
-    /** 済むと消える行。印は `Cheer` で出す */
-    goes?: boolean;
     onDone: (at: number) => void;
     children: ReactNode;
   }>;
@@ -47,6 +45,8 @@ export const isTopPath = (path: string): path is TopPath => Object.hasOwn(TOP_SC
 export const topScreen = (path: TopPath): TopScreen => TOP_SCREENS[path];
 /** 登録。スマホの幅では、種類を選ぶ間は、前の画面の上にシートで出す */
 export const NEW_RECORD_PATH = '/products/new';
+/** 古いブラウザには `showModal` がない。そのときは、シートにせず、画面で選んでもらう */
+export const HAS_MODAL = 'HTMLDialogElement' in globalThis;
 export const DELETED_PATH = '/settings/deleted';
 export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';

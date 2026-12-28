@@ -374,6 +374,51 @@ test('登録はシートで開き、どの閉じ方でも元の画面とボタ�
   expect(errors).toEqual([]);
 });
 
+test('開くボタンを 2 度押しても、シートは開いたまま', async ({ page }) => {
+  await signUp(page, 'e2e-297@example.com');
+  await add2(page, '架空の炊飯器');
+  await still(page);
+  // 2 つ目の押した所に、シートの裏が来たことにする
+  await button(page, '登録').evaluate((opener: HTMLElement) => {
+    opener.click();
+    document.querySelector<HTMLElement>('.sheet-shade')?.click();
+  });
+  await expect(choice(page)).toBeFocused();
+  await still(page);
+  await expect(sheet(page)).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/products/new');
+});
+
+test('金額を隠したら、前に開いた画面の写しにも残さない', async ({ page }) => {
+  await signUp(page, 'e2e-298@example.com');
+  await tab(page, '一覧').click();
+  await startNew(page, '契約');
+  await fill(page, { 名前: '架空の配信', 金額: '73451' });
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空の配信')).toBeVisible();
+  await tab(page, 'お金').click();
+  await row(page, '架空の配信').first().click();
+  await expect(title(page, '架空の配信')).toBeVisible();
+  await still(page);
+  const finger = await Finger.on(page);
+  // 隠す前は、後ろに写しが見える
+  await finger.pull([8, 500], [110, 0]);
+  await expect(page.locator('.motion-layer')).toContainText('73,451');
+  await finger.send('touchCancel');
+  await still(page);
+
+  await tab(page, '設定').click();
+  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await page.goBack();
+  await expect(title(page, '架空の配信')).toBeVisible();
+  await still(page);
+  await finger.pull([8, 500], [110, 0]);
+  await expect(page.locator('.motion-layer')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toMatch(/73,?451/);
+  await finger.send('touchCancel');
+  await still(page);
+});
+
 const dayBefore = (page: Page, days: number) =>
   page.evaluate((count) => new Date(Date.now() - count * 864e5).toLocaleDateString('sv-SE'), days);
 
@@ -416,6 +461,8 @@ test('メンテの行を右へ払うと、ボタンと同じ枠が開き、勝�
   await shoot(page, '09-care-swipe-390');
   await finger.send('touchEnd');
   await expect(panel).toBeVisible();
+  // まだ記録していないので、済んだ印は出さない
+  await expect(page.locator('.cheer')).toHaveCount(0);
   await expect(page.getByText('やった記録 1 件を見る')).toBeVisible();
   await still(page);
   await pressReady(page, '記録する');

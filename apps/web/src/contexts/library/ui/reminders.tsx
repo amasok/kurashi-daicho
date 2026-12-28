@@ -173,9 +173,8 @@ function Row({
     <li inert={isGone} className={isGone ? 'cheering' : undefined}>
       <navigation.SwipeDone
         disabled={isGone}
-        goes
         onDone={(at) => {
-          if (!acceptsPress(at)) return;
+          if (!guard.swipe(keyOf(entry), at)) return;
           onDone();
           complete(entry.vaultId, id, round);
         }}
@@ -201,16 +200,23 @@ function Row({
           />
         </div>
       </navigation.SwipeDone>
-      {isGone && <navigation.Cheer onEnd={onGone} />}
+      {isGone && (
+        <navigation.Cheer
+          onEnd={() => {
+            guard.shift(performance.now());
+            onGone();
+          }}
+        />
+      )}
     </li>
   );
 }
 
-const acceptsPress = createPressGuard();
+const guard = createPressGuard();
 
 /** 押すと、すぐに済みになる。つながっていなくても押せる */
 export function DoneButton({
-  entry: { id, vaultId, product },
+  entry,
   round,
   isMain,
   onDone,
@@ -222,13 +228,14 @@ export function DoneButton({
   onDone: (button: Element) => void;
 }) {
   const { complete } = useReminders();
+  const { id, vaultId, product } = entry;
   return (
     <button
       type="button"
       className={`button button-small${isMain ? ' button-main' : ''}`}
       aria-label={`「${calledName(product)}」をやった`}
       onClick={({ timeStamp, currentTarget }) => {
-        if (!acceptsPress(timeStamp)) return;
+        if (!guard.press(keyOf(entry), timeStamp)) return;
         onDone(currentTarget);
         complete(vaultId, id, round);
       }}

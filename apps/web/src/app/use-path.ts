@@ -72,6 +72,8 @@ export function goTo(
   }: { replace?: boolean; back?: boolean; link?: Element | null } = {},
 ): void {
   if (path === window.location.pathname) return;
+  // 戻るのを取り消して、ほかへ移る。`popstate` が届かないことがある
+  isBacking = false;
   const keepsPlace = leave(path, replace ? 'replace' : 'push', { isBack: back, link });
   if (replace) {
     window.history.replaceState(window.history.state, '', path);

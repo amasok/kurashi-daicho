@@ -1,7 +1,7 @@
 // 画面の移り方。決まりは docs/design.md の「画面の動き」
 import { flushSync } from 'react-dom';
 import { deviceLabel } from '../../contexts/identity/infrastructure/browser.ts';
-import { isTopPath, NEW_RECORD_PATH } from '../../contexts/library/ui/navigation.ts';
+import { HAS_MODAL, isTopPath, NEW_RECORD_PATH } from '../../contexts/library/ui/navigation.ts';
 import {
   copy,
   copySheet,
@@ -99,6 +99,11 @@ export function watchStage(): () => void {
   };
 }
 
+/** 前の画面の写しを捨てる。もう見せてはいけないものが、写っていることがある */
+export function forget(): void {
+  trail?.forget();
+}
+
 /**
  * 場所が変わる直前か (`goTo`)、変わった直後 (`popstate`) で、まだ前の画面が出ている間に呼ぶ
  * @param isBack 戻るつもりで移る
@@ -116,7 +121,7 @@ export function leave(
 ): boolean {
   const home = homeOf();
   const sheet = openSheet();
-  const opens = to === NEW_RECORD_PATH && NARROW.matches;
+  const opens = to === NEW_RECORD_PATH && NARROW.matches && HAS_MODAL;
   const seen = change === 'pop' ? scroll : window.scrollY;
   const from = held ?? 0;
   const way = trail?.move(to, change, isBack) ?? 'none';
@@ -331,8 +336,10 @@ const openedOf = (home: HTMLElement, to: string, link: Element | null): Opened |
 export function hold(): void {
   finish();
   const home = homeOf();
-  held = 0;
-  if (!home || !slides()) return;
+  if (!home || !slides()) {
+    held = 0;
+    return;
+  }
   const before = trail?.before()?.shot ?? null;
   const scene = open(home, 'forward', before?.hasTabs ?? tabsOf(home) !== null);
   const behind = before?.view ?? null;
@@ -345,16 +352,18 @@ export function hold(): void {
     for (const element of [...scene.live, behind]) element?.style.removeProperty('transform');
     dragged = null;
   });
+  held = 0;
   drag(0);
 }
 
-/** 指で動かしたまま、まだどこへも移っていない */
+/** 指で動かしたまま、まだどこへも移っていない。`finish` で片付いたら、同じ指では動かし直さない */
 export const isHeld = (): boolean => held !== null;
 
 let dragged: { readonly scene: Scene; readonly behind: HTMLElement | null } | null = null;
 
 /** @param part 画面の幅に対する、指の動いた割合 */
 export function drag(part: number): void {
+  if (held === null) return;
   held = Math.min(1, Math.max(0, part));
   if (!dragged) return;
   const { scene, behind } = dragged;

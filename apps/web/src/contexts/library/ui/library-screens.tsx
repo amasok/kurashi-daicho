@@ -24,7 +24,14 @@ import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
 import { MoneyPane } from './money.tsx';
 import { KindChoice } from './kind-choice.tsx';
-import { LIST_PATH, type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
+import {
+  HAS_MODAL,
+  LIST_PATH,
+  type Navigation,
+  routeOf,
+  type TopPath,
+  topScreen,
+} from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
 import { PaymentScreen } from './payment-form.tsx';
@@ -71,8 +78,6 @@ const useMatch = (query: MediaQueryList) =>
     },
     () => query.matches,
   );
-/** 古いブラウザには `showModal` がない。そのときは、画面で選んでもらう */
-const HAS_MODAL = 'HTMLDialogElement' in window;
 
 /** 製品の画面。場所 (path) から選ぶ */
 export function LibraryScreens({
