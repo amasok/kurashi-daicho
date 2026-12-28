@@ -39,6 +39,8 @@ export class SignalServer {
   loadRefusal: ReminderErrorCode | null = null;
   /** 聞かれた答えを、手で放すまで止める */
   gate: Promise<void> | null = null;
+  /** 「やった」の答えを、手で放すまで止める */
+  sending: Promise<void> | null = null;
   sessionsLost = 0;
   reminders: SentReminder[] | null = [];
   states: Record<string, 'sent' | 'waiting' | 'gone'> = {};
@@ -67,16 +69,16 @@ export class SignalServer {
           if (this.loadRefusal) throw new ReminderError(this.loadRefusal);
           return { enabled, accountId, vaults: enabled ? [{ id: 'home', signals }] : [] };
         },
-        complete: (_vaultId, id, through) => {
+        complete: async (_vaultId, id, through) => {
           this.calls += 1;
+          await this.sending;
           const signal = this.signals.get(id);
-          if (this.refusal) return Promise.reject(new ReminderError(this.refusal));
-          if (!signal?.schedule) return Promise.reject(new ReminderError('closed'));
+          if (this.refusal) throw new ReminderError(this.refusal);
+          if (!signal?.schedule) throw new ReminderError('closed');
           const found = completeSignal(signal.schedule, { nextAt: null }, through);
           const doneThrough = Math.max(signal.doneThrough ?? 0, found?.doneThrough ?? 0);
           this.signals.set(id, { ...signal, doneThrough });
           this.completed.push([id, through]);
-          return Promise.resolve();
         },
       },
       store: {

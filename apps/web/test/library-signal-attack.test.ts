@@ -100,6 +100,26 @@ describe('合図を断られる', () => {
     expect(removed?.waiting).toBeNull();
   });
 
+  it('合図の上限で止まった後ろにある「消す」も、同じ回で送る', async () => {
+    const library = await open();
+    await add(library);
+    await library.edit().save({ ...watering, name: 'ごみを出す' });
+    await flush(library);
+    const [first, second] = library.state().entries;
+    if (!first || !second) throw new Error('ない');
+    const inOrder = first.product.name === watering.name ? [first, second] : [second, first];
+    const [older, newer] = inOrder as [typeof first, typeof first];
+    accepts = 'unreachable';
+    await library.edit(older.id).save({ ...watering, name: '花に水をやる' });
+    await library.remove(newer);
+    await device.idle();
+    refuse = (signed) => (signed ? 'daily-limit' : null);
+    accepts = true;
+    sent = [];
+    await device.retry();
+    expect(sent).toContainEqual({ signed: false, deleted: true });
+  });
+
   it('聞けない間も、ほかの種類の記録は送る', async () => {
     accepts = 'too-many-requests';
     const library = await open();

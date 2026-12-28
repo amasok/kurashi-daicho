@@ -46,6 +46,29 @@ describe('2 つのタブ', () => {
     expect(server.completed.at(-1)).toEqual(['water', MORNING]);
     expect(server.view).toMatchObject({ unsent: {}, done: { [KEY]: MORNING } });
   });
+
+  it('後の回を押した後に、古い画面で前の回を押しても、戻らない', async () => {
+    const [first, second] = [await server.open(), await server.open()];
+    server.refusal = 'unreachable';
+    await first.done('home', 'water', MORNING);
+    await second.done('home', 'water', MORNING - DAY);
+    expect(server.view?.unsent).toEqual({ [KEY]: MORNING });
+  });
+
+  it('送っている間に後の回を押したら、それも送る', async () => {
+    const signals = await server.open();
+    let release = () => {};
+    server.sending = new Promise((resolve) => (release = resolve));
+    const first = signals.done('home', 'water', MORNING - DAY);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(server.calls).toBe(1);
+    const second = signals.done('home', 'water', MORNING);
+    release();
+    await Promise.all([first, second]);
+    await server.idle();
+    expect(server.completed.map(([, through]) => through)).toEqual([MORNING - DAY, MORNING]);
+    expect(server.view?.unsent).toEqual({});
+  });
 });
 
 describe('ログアウトと、人が替わるとき', () => {
@@ -110,6 +133,14 @@ describe('途中で変わる', () => {
     expect(signals.state().done).toEqual({ [TRASH]: MORNING });
   });
 
+  it('途中で権限が下がって断られたら、捨てて伝える', async () => {
+    const signals = await server.open();
+    server.refusal = 'read-only';
+    await signals.done('home', 'water', MORNING);
+    expect(signals.state()).toMatchObject({ done: {}, unsent: {}, refused: new Set([KEY]) });
+    expect(server.timers).toEqual([]);
+  });
+
   it('途中で機能が切になっても「やった」は残し、入になったら 1 回だけ送る', async () => {
     const signals = await server.open();
     server.refusal = 'signals-off';
@@ -142,6 +173,8 @@ describe('途中で変わる', () => {
     signals.follow();
     await server.idle();
     expect(server.calls).toBe(1);
+    // 時間をおいても変わらないので、送り直しは仕掛けない
+    expect(server.timers).toEqual([]);
     expect(Object.keys(server.view?.unsent ?? {})).toHaveLength(2);
   });
 });
