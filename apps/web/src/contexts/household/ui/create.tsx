@@ -60,6 +60,7 @@ export function NewHouseholdScreen({
             <button
               type="submit"
               className="button button-main"
+              aria-busy={busy}
               aria-disabled={busy || blocked !== null}
             >
               作る

@@ -172,7 +172,9 @@ export function Home({
         ? 'now'
         : view.connection === 'signed-out'
           ? 'login'
-          : 'connect';
+          : view.connection === 'checking'
+            ? 'check'
+            : 'connect';
   // 送れない変更を、先に送るようには言わない
   const toSend = delivery === 'never' ? 0 : products.unsent;
   const bars = (

@@ -528,6 +528,7 @@ function Form({
               <button
                 type="button"
                 className="button button-main"
+                aria-busy={waiting}
                 aria-disabled={waiting || !writable}
                 onClick={() => {
                   if (!waiting && writable) run(save);

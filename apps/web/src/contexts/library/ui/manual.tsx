@@ -28,7 +28,10 @@ export function ManualOnItsWay({
   const isFetching = state.fetchingManual === id;
   return (
     <div className="dashed" role="status">
-      <h2>{isFetching ? '説明書を取ってきています' : '説明書を待っています'}</h2>
+      <h2>
+        {isFetching && <span className="spinner" aria-hidden="true" />}
+        {isFetching ? '説明書を取ってきています' : '説明書を待っています'}
+      </h2>
       <p className="text">{manualWaitText(state.manualProblem, { isFetching, online })}</p>
     </div>
   );

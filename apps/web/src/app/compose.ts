@@ -31,6 +31,7 @@ import { reminderMemory } from '../contexts/reminder/infrastructure/reminder-mem
 import { reminderTabs } from '../contexts/reminder/infrastructure/tabs.ts';
 import { followIdentity } from './follow-identity.ts';
 import { followReminder } from './follow-reminder.ts';
+import { keepReconnecting } from './reconnect.ts';
 import { countPdfPages, PdfError } from './pdf/pdf-room.ts';
 
 const WAKE_INTERVAL = 60_000;
@@ -118,6 +119,8 @@ export function startApp(): {
   followIdentity(identity, library, agents, households);
   followReminder(identity, library, reminder);
 
+  const reconnect = keepReconnecting(identity, () => document.visibilityState === 'visible');
+
   let wokenAt = Date.now();
   const wake = () => {
     wokenAt = Date.now();
@@ -134,7 +137,7 @@ export function startApp(): {
     if (document.visibilityState !== 'visible') return;
     reminder.recheck();
     use();
-    if (due) wake();
+    if (!reconnect() && due) wake();
   });
   for (const type of ['pointerdown', 'keydown']) {
     document.addEventListener(type, use, { capture: true, passive: true });

@@ -429,14 +429,16 @@ export function bytesText(bytes: number): string {
 
 /**
  * まだ送っていない変更を、いつ送れるか
+ * - `check`: つながるかを確かめている
  * - `connect`: つながったら
  * - `login`: ログインしたら
  * - `never`: 見ることだけのアカウントなので、送れない
  */
-export type Delivery = 'now' | 'connect' | 'login' | 'never';
+export type Delivery = 'now' | 'check' | 'connect' | 'login' | 'never';
 
 const SENDING: Record<Delivery, string> = {
   now: '送っています',
+  check: 'つながりを確かめています',
   connect: 'つながったら送ります',
   login: 'ログインすると送ります',
   never: '送れません',
@@ -467,6 +469,10 @@ export function movedNoteText({ how, vault }: Extract<Waiting, { step: 'moved' }
       return 'ほかの保管庫に移されました。まだ送っていない変更を、自分だけの保管庫に入れるか、捨てるかを選んでください。この端末にない書類は入りません。';
   }
 }
+
+/** いま進んでいて、待てば終わる */
+export const isSending = (waiting: Waiting, delivery: Delivery): boolean =>
+  waiting.step === 'send' && (delivery === 'now' || delivery === 'check');
 
 export function waitingText(waiting: Waiting, delivery: Delivery): string {
   switch (waiting.step) {

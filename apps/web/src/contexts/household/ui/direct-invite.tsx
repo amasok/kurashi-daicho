@@ -49,6 +49,7 @@ export function ReceivedScreen({
               <button
                 type="button"
                 className="button button-main"
+                aria-busy={busy}
                 aria-disabled={busy || blocked !== null}
                 onClick={() => {
                   if (busy || blocked) return;

@@ -205,7 +205,12 @@ export function LinkForm({
           )}
           <div className="stack push-down">
             <ProblemText problem={problem} text={problemTextFor({ ...product, links })} />
-            <button type="submit" className="button button-main" aria-disabled={busy || !writable}>
+            <button
+              type="submit"
+              className="button button-main"
+              aria-busy={busy}
+              aria-disabled={busy || !writable}
+            >
               {busy ? '保存しています' : '保存する'}
             </button>
           </div>

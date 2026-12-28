@@ -1942,4 +1942,53 @@ footer.version {
   }
 }
 
-/* 動きは付けていない。足すときは prefers-reduced-motion: no-preference の中に書く */
+/* 待っている印。動きは prefers-reduced-motion: no-preference の中だけに書く。止まっていても、隣の文で分かる */
+
+.spinner,
+.button[aria-busy='true']::before {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.5em;
+  vertical-align: -0.125em;
+  content: '';
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+.button[aria-busy='true'] > svg {
+  display: none;
+}
+
+/* 待てば終わるので、気を付けてほしい色にしない */
+.waiting:has(> .spinner),
+.items .item-text .waiting:has(> .spinner) {
+  color: var(--quiet);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner,
+  .button[aria-busy='true']::before {
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* すぐ終わるときに、ちらつかせない */
+  .loading {
+    animation: appear 0.2s 0.3s backwards;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

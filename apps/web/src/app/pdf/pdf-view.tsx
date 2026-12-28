@@ -87,7 +87,10 @@ export function PdfView({
         <Pages pdf={opened.pdf} title={title} onProblem={setProblem} />
       ) : (
         <div className="pdf-message">
-          <p role="status">開いています</p>
+          <p role="status">
+            <span className="spinner" aria-hidden="true" />
+            開いています
+          </p>
         </div>
       )}
     </div>

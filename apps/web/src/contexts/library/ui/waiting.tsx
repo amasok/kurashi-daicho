@@ -20,6 +20,7 @@ import {
   progressText,
   refusalText,
   vaultName,
+  isSending,
   waitingText,
 } from './messages.ts';
 import { DELETED_PATH, type Navigation, overlapPath, productPath } from './navigation.ts';
@@ -34,7 +35,14 @@ export function WaitingMark({
   waiting: ProductEntry['waiting'];
   delivery: Delivery;
 }) {
-  return waiting && <span className="waiting">{waitingText(waiting, delivery)}</span>;
+  return (
+    waiting && (
+      <span className="waiting">
+        {isSending(waiting, delivery) && <span className="spinner" aria-hidden="true" />}
+        {waitingText(waiting, delivery)}
+      </span>
+    )
+  );
 }
 
 /** 送るのを待っていて、人に決めてもらうこと */
@@ -221,6 +229,7 @@ const PHOTO_WAITS: readonly (LibraryErrorCode | null)[] = ['uploads-paused', 'fi
 
 const DELIVERIES: Record<Delivery, string> = {
   now: 'つながっているので、送れるものは順に送ります。',
+  check: 'つながりを確かめています。',
   connect: 'つながったら、アプリを開いている間に送ります。',
   login: 'ログインすると送ります。',
   never:

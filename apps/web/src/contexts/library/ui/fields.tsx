@@ -362,7 +362,12 @@ export function EntryScreen({
           {children}
           <div className="stack push-down">
             {problems}
-            <button type="submit" className="button button-main" aria-disabled={busy || disabled}>
+            <button
+              type="submit"
+              className="button button-main"
+              aria-busy={busy}
+              aria-disabled={busy || disabled}
+            >
               {answer}
             </button>
             <p role="status" className="aside centered">
@@ -436,7 +441,12 @@ export function EntryPanel({
         >
           やめる
         </button>
-        <button type="submit" className="button button-main" aria-disabled={busy || disabled}>
+        <button
+          type="submit"
+          className="button button-main"
+          aria-busy={busy}
+          aria-disabled={busy || disabled}
+        >
           {answer}
         </button>
       </div>

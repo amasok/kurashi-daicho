@@ -30,6 +30,7 @@ import {
   ITEM_NAMES,
   nounOf,
   viewOnlyText,
+  isSending,
   waitingText,
 } from './messages.ts';
 import { Fuel } from './fuel.tsx';
@@ -143,6 +144,7 @@ export function ProductScreen({
         {locked && <p className="note">{LOCKED[locked]}</p>}
         {waiting?.step === 'send' && (
           <p role="status" className="waiting">
+            {isSending(waiting, delivery) && <span className="spinner" aria-hidden="true" />}
             {waitingText(waiting, delivery)}
           </p>
         )}
