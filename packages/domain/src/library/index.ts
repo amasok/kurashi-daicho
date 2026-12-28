@@ -84,15 +84,30 @@ export {
   priceRise,
   type PurchaseInput,
   type PurchaseProblem,
+  maybeSamePurchase,
   purchasesOf,
   removePurchase,
   replacePurchase,
   supplyOutlook,
+  type SupplySpending,
   supplySpending,
   type UnitPrice,
   unitPriceOf,
   withStandard,
 } from './purchases.ts';
+export {
+  addStock,
+  isSameStock,
+  keepStockGap,
+  latestStock,
+  removeStock,
+  replaceStock,
+  type StockGap,
+  stockGap,
+  type StockInput,
+  type StockProblem,
+  stocksOf,
+} from './stocks.ts';
 export {
   addCareRecord,
   addCareTask,
@@ -131,7 +146,25 @@ export {
   withVehicle,
   withVehicleNumbers,
 } from './vehicle.ts';
-export type { Spending } from './estimate.ts';
+export {
+  addFill,
+  type FillInput,
+  type FillProblem,
+  fillsOf,
+  type FuelEconomy,
+  fuelEconomy,
+  type FuelInterval,
+  fuelIntervals,
+  fuelPriceRise,
+  fuelSpending,
+  fuelYearsOf,
+  literPrice,
+  removeFill,
+  replaceFill,
+} from './fuel.ts';
+export { newestFills } from './fuel-fold.ts';
+export { fittedFuel } from './record-input.ts';
+export { isPrice, type Spending } from './estimate.ts';
 export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
@@ -190,6 +223,9 @@ export {
   type DocumentType,
   filesInUse,
   type FileType,
+  type Fill,
+  type FoldedFill,
+  type FuelYear,
   type HistoryEntry,
   MAX_CARE_DISTANCE,
   MAX_CARE_EVERY,
@@ -199,6 +235,7 @@ export {
   MAX_DEADLINES,
   MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_FILLS,
   MAX_PRODUCTS,
   MAX_HISTORY,
   MAX_LINKS,
@@ -214,11 +251,13 @@ export {
   MAX_QUANTITY,
   MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
+  MAX_STOCKS,
   MAX_TEXT_LENGTH,
   MAX_THUMBNAIL_BYTES,
   MAX_UNIT_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_FILLS,
   MIN_QUANTITY,
   type NewerProduct,
   type ParsedProduct,
@@ -232,12 +271,14 @@ export {
   type ProductLink,
   type Purchase,
   type Standard,
+  type Stock,
   type Vehicle,
   type VehicleNumbers,
   type Warranty,
   type WarrantyType,
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
+export { unitKey } from './quantity.ts';
 export { isSameName, similarTo } from './similar.ts';
 export {
   nearestWarranty,

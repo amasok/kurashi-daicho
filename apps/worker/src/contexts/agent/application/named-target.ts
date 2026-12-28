@@ -11,9 +11,9 @@ import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.t
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
-import type { VaultKeys } from './session.ts';
+import { openVaultKeys, type VaultKeys } from './session.ts';
 
-// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_care`) が、同じに行うこと。
+// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`) が、同じに行うこと。
 // 決まりは docs/stage-4.md の「買った記録を足す」
 
 /** 探した後か読んだ後に、ほかの書き込みが挟まったら、確かめ直して、もう 1 度だけ書く */
@@ -203,6 +203,77 @@ export async function recordInto<
     return 'refusal' in written ? written : planned.done(written);
   }
   return { refusal: 'busy' };
+}
+
+/** 新しいものを作らない道具の、はじめから終わりまで。`id` か `name` の、片方だけがある */
+export async function recordToNamed<
+  Refusal extends string,
+  Answer extends object,
+  Done extends object,
+>(
+  dependencies: McpDependencies,
+  session: AgentSession,
+  token: AgentToken,
+  {
+    id,
+    name,
+    on,
+    cursor,
+  }: {
+    readonly id?: string | undefined;
+    readonly name?: string | undefined;
+    readonly on?: string | undefined;
+    readonly cursor?: string | undefined;
+  },
+  {
+    asked,
+    holds,
+    otherwise,
+    plan,
+  }: {
+    /** `cursor` を結び付ける引数 */
+    readonly asked: readonly unknown[];
+    /** 記録を入れられる種類か */
+    readonly holds: (product: AnyProduct) => boolean;
+    /** 入れられない種類を断る理由 */
+    readonly otherwise: Refusal;
+    readonly plan: (
+      product: Product,
+      sealed: SealedProduct,
+      at: number,
+      today: CalendarDate,
+    ) => RecordPlan<Refusal, Answer, Done>;
+  },
+) {
+  const { sessions, now } = dependencies;
+  const at = now();
+  const today = dateInJapan(at);
+  // 引数の間違いなので、回数に数えない
+  if (on !== undefined && on > today) return { refusal: 'future-date' } as const;
+  if (!session.canWrite) return { refusal: 'view-only' } as const;
+  const counted = await sessions.countCall(session, at);
+  if (counted !== 'counted') return { refusal: counted };
+
+  const keys = await openVaultKeys(session, token);
+  const record = (target: Target) =>
+    recordInto(
+      ...([dependencies, session, token, keys, target, at] as const),
+      (product, sealed) => plan(product, sealed, at, today),
+      (product) => (holds(product) ? undefined : otherwise),
+    );
+  if (id !== undefined) return record({ id });
+  if (name === undefined) throw new Error('no target');
+
+  const place = await startSearch(session, keys, cursor, asked);
+  if (!place) return { refusal: 'cursor-mismatch' } as const;
+  const found = await searchByName(dependencies, session, keys, { name, holds, asked, at }, place);
+  if ('refusal' in found) return found;
+  const { unreadable } = found;
+  if (found.status === 'missing') return { status: 'missing', unreadable } as const;
+  if (found.status !== 'found') return found;
+  const result = await record(found.target);
+  if (!('refusal' in result)) return { ...result, unreadable };
+  return isGone(result, cursor) ? ({ refusal: 'cursor-mismatch' } as const) : result;
 }
 
 /** 名前か呼び名で比べる。同じかどうかも、画面の検索と同じく、全角と半角などの違いを見ない */

@@ -46,7 +46,7 @@ export const NUMBER_NAMES = {
 const monthText = (month: string): string =>
   month.replace(/^(\d+)-0?(\d+)$/, (_all, year: string, part: string) => `${year}年${part}月`);
 
-const literText = (liters: number): string => `${liters.toLocaleString('ja-JP')} L`;
+export const literText = (liters: number): string => `${liters.toLocaleString('ja-JP')} L`;
 
 const rowsOf = <T extends object>(
   names: Readonly<Record<keyof T & string, string>>,

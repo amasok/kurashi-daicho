@@ -165,6 +165,8 @@ export function createDocuments(host: {
       if (latest.deletedAt !== undefined) return 'changed';
       const decided = decide(latest, shown);
       if (typeof decided === 'string') return decided;
+      // 変えるものがなければ、書かない
+      if (decided === latest) return {};
       const product = tidied(shown, decided, checkedAt());
       const queued = await enqueue(vault, shown, product, added.map(toUnsent));
       return saveProblem(queued, product, latest) ?? { put: [queued] };

@@ -4,22 +4,29 @@ import { without } from './entries.ts';
 import { itemKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { oneLine } from './links.ts';
-import { isPrice, recentSpending, soonLead, type Spending, withinDays } from './estimate.ts';
+import {
+  isPrice,
+  recentSpending,
+  soonLead,
+  type Spending,
+  spendingAfter,
+  withinDays,
+} from './estimate.ts';
 import {
   MAX_PURCHASE_NOTE_LENGTH,
   MAX_PURCHASES,
-  MAX_QUANTITY,
   MAX_SHOP_LENGTH,
   MAX_UNIT_LENGTH,
-  MIN_QUANTITY,
   type NewerProduct,
   type Product,
   type Purchase,
   type Standard,
+  type Stock,
 } from './product.ts';
 import { fits, sized } from './record-input.ts';
 import { oldestOf } from './purchase-limit.ts';
-import { fold } from './search.ts';
+import { isQuantity, unitKey } from './quantity.ts';
+import { boughtIn, countedStocks, type Pace, stockPaces } from './stocks.ts';
 
 // 消耗品の、買った記録と、そこから求める目安 (docs/supplies.md)
 
@@ -31,14 +38,13 @@ const RULES = {
   recent: 6,
   /** 見込みの何倍の日数がたったら「買わなくなった？」にするか */
   lapsedTimes: 2,
+  /** 在庫を使うのは、その後に買った日がこれまでの間。ペースのずれが、買うたびに積もるため */
+  stockPurchases: 3,
   /** 値上がりとみなす、上がった割合 */
   rise: 0.15,
   /** 値上がりを見るのに要る、前の記録の数 */
   previousPrices: 2,
 } as const;
-
-const isQuantity = (quantity: number | undefined): quantity is number =>
-  quantity !== undefined && quantity >= MIN_QUANTITY && quantity <= MAX_QUANTITY;
 
 /** 買った記録。古い順で、同じ日なら並びの順。範囲を外れた値も、そのまま返す */
 export const purchasesOf = ({ purchases = [] }: Pick<AnyProduct, 'purchases'>): Purchase[] =>
@@ -53,6 +59,7 @@ export interface PurchaseInput {
   /** 新しく作るか、直す記録の ID */
   readonly id: string;
   readonly on: CalendarDate;
+  /** 分からなければ省く。目安には使い、値上がりと月の平均には入れない */
   readonly price?: number | undefined;
   /** 足すときに省けば、標準の量と単位になる */
   readonly quantity?: number | undefined;
@@ -179,7 +186,7 @@ function toPurchase(
   const isKeptUnit = found?.quantity === undefined && unit === oneLine(found?.unit ?? '').trim();
   const isKept = (name: 'price' | 'quantity') => found && input[name] === found[name];
   if (
-    !(isPrice(price) || isKept('price')) ||
+    !(price === undefined || isPrice(price) || isKept('price')) ||
     !(quantity === undefined || isQuantity(quantity) || isKept('quantity')) ||
     (quantity === undefined && unit !== '' && !isKeptUnit) ||
     !fits(unit, MAX_UNIT_LENGTH, knownUnit) ||
@@ -210,12 +217,9 @@ const withPurchases = (
   editedAt,
 });
 
-/** 単位の書き方の違い (全角、大文字) をそろえる。g と kg のような換算はしない */
-const unitKey = ({ unit = '' }: Pick<Purchase, 'unit'>): string => fold(unit);
-
 /** 次に買う目安 */
 export type Outlook =
-  /** 買った日が 2 日分に満たない。`needed` は、あと何日分の記録が要るか */
+  /** 使うペースが分からない。`needed` は、買った日か、家にある量を数えた日が、あと何日分要るか */
   | { readonly status: 'too-few'; readonly needed: number }
   | {
       /** `lapsed` は「買わなくなった？」。`soon` には入れない */
@@ -223,25 +227,86 @@ export type Outlook =
       readonly dueOn: CalendarDate;
       /** 目安の日まで。過ぎていれば負の数 */
       readonly daysLeft: number;
-      /** 最後に買った日から、目安の日までの日数。1 以上 */
+      /** `lastOn` から、目安の日までの日数。1 以上。家にある量が 0 で、その後に買っていなければ 0 */
       readonly expectedDays: number;
+      /** 最後に買った日。家にある量を使い、数えた日のほうが新しければ、その日 */
       readonly lastOn: CalendarDate;
+      /** 家にある量から出したときの、いちばん新しい記録。その後に買った分は入っていない */
+      readonly stock?: Pick<Stock, 'on' | 'quantity' | 'unit'>;
     };
 
 /** @returns 消耗品でないか、もう買わない (手放した) か、消していれば undefined */
 export function supplyOutlook(product: AnyProduct, today: CalendarDate): Outlook | undefined {
   if (!accepts(kindOf(product), 'purchases')) return undefined;
   if (product.disposedOn !== undefined || product.deletedAt !== undefined) return undefined;
-  const days = purchaseDays(boughtBy(product, today));
-  const last = days.at(-1);
-  if (!last || days.length < 2) return { status: 'too-few', needed: 2 - days.length };
-  const expectedDays = expectedDaysOf(days, last);
-  const dueOn = addDays(last.on, expectedDays);
+  const purchases = boughtBy(product, today);
+  const days = purchaseDays(purchases);
+  const stocks = countedStocks(product, today);
+  const supply = supplyFromStock(stocks, purchases, days) ?? supplyFromPurchases(days);
+  if (!supply) {
+    return { status: 'too-few', needed: Math.max(1, 2 - Math.max(days.length, stocks.length)) };
+  }
+  const { cycle, ...shown } = supply;
+  const dueOn = addDays(shown.lastOn, shown.expectedDays);
   const daysLeft = daysBetween(today, dueOn);
-  const lead = soonLead(expectedDays);
-  const isLapsed = daysBetween(last.on, today) >= expectedDays * RULES.lapsedTimes;
-  const status = isLapsed ? 'lapsed' : daysLeft <= lead ? 'soon' : 'later';
-  return { status, dueOn, daysLeft, expectedDays, lastOn: last.on };
+  const isLapsed = -daysLeft >= cycle * (RULES.lapsedTimes - 1);
+  const status = isLapsed ? 'lapsed' : daysLeft <= soonLead(cycle) ? 'soon' : 'later';
+  return { status, dueOn, daysLeft, ...shown };
+}
+
+interface Supply {
+  readonly lastOn: CalendarDate;
+  readonly expectedDays: number;
+  /** いつもの 1 回分がもつ日数。「そろそろ」と「買わなくなった？」の境目に使う */
+  readonly cycle: number;
+  readonly stock?: Pick<Stock, 'on' | 'quantity' | 'unit'>;
+}
+
+/** 買った間隔だけから求める。買った日が 2 日分に満たなければ undefined */
+function supplyFromPurchases(days: readonly PurchaseDay[]): Supply | undefined {
+  const last = days.at(-1);
+  if (!last || days.length < 2) return undefined;
+  const expectedDays = expectedDaysOf(days, last);
+  return { lastOn: last.on, expectedDays, cycle: expectedDays };
+}
+
+/**
+ * 最後に数えた家にある量と、その後に買った量が、いつまでもつか。なくなってから買った分は、買った日から数える
+ * @returns 使えるペースがないか、その後に買った量が分からないか、数えてから何度も買っていれば undefined
+ */
+function supplyFromStock(
+  stocks: readonly Stock[],
+  purchases: readonly Purchase[],
+  days: readonly PurchaseDay[],
+): Supply | undefined {
+  const stock = stocks.at(-1);
+  if (!stock) return undefined;
+  const key = unitKey(stock);
+  const later = purchases.filter(({ on }) => on > stock.on);
+  if (boughtIn(key, later) === undefined) return undefined;
+  if (days.filter(({ on }) => on > stock.on).length > RULES.stockPurchases) return undefined;
+  const paces = [...purchasePaces(days, key), ...stockPaces(stocks, purchases, key)].sort((a, b) =>
+    a.on < b.on ? -1 : a.on > b.on ? 1 : 0,
+  );
+  if (paces.length === 0) return undefined;
+  const pace = recentMedian(paces.map((each) => each.pace));
+
+  let until = stock.quantity * pace;
+  for (const { on, quantity = 0 } of later) {
+    until = Math.max(until, daysBetween(stock.on, on)) + quantity * pace;
+  }
+  const lastOn = later.at(-1)?.on ?? stock.on;
+  const isGone = later.length === 0 && stock.quantity === 0;
+  const expectedDays = isGone ? 0 : wholeDays(until - daysBetween(stock.on, lastOn));
+  const bought = days.filter(({ quantity, unit }) => quantity !== undefined && unit === key);
+  const usual =
+    bought.at(-1)?.quantity ??
+    Math.max(...stocks.filter((each) => unitKey(each) === key).map(({ quantity }) => quantity));
+  const { on, quantity, unit } = stock;
+  return {
+    ...{ lastOn, expectedDays, cycle: Math.max(expectedDays, wholeDays(usual * pace)) },
+    stock: { on, quantity, ...(unit !== undefined && { unit }) },
+  };
 }
 
 interface PurchaseDay {
@@ -272,25 +337,34 @@ function purchaseDays(purchases: readonly Purchase[]): PurchaseDay[] {
   return [...days.values()];
 }
 
+/** 買った日から次に買った日まで */
+const purchaseSpans = (days: readonly PurchaseDay[]) =>
+  days.slice(1).flatMap(({ on }, index) => {
+    const from = days[index];
+    return from ? [{ from, on, length: daysBetween(from.on, on) }] : [];
+  });
+
+/** 買った間隔から求めたペース */
+const purchasePaces = (days: readonly PurchaseDay[], unit: string): Pace[] =>
+  purchaseSpans(days).flatMap(({ from, on, length }) =>
+    from.quantity !== undefined && from.unit === unit ? [{ on, pace: length / from.quantity }] : [],
+  );
+
 /**
  * 量 1 つ分が何日もつかの中央値に、最後に買った量を掛ける。最後と同じ単位の回だけを使う。
  * 1 つもなければ (単位を替えたばかりか、量が分からない)、量を見ずに、間隔の中央値にする
  */
 function expectedDaysOf(days: readonly PurchaseDay[], last: PurchaseDay): number {
-  const spans = days.slice(1).flatMap(({ on }, index) => {
-    const from = days[index];
-    return from ? [{ from, length: daysBetween(from.on, on) }] : [];
-  });
-  const paces = spans.flatMap(({ from, length }) =>
-    from.quantity !== undefined && from.unit === last.unit ? [length / from.quantity] : [],
-  );
-  const expected =
+  const paces = purchasePaces(days, last.unit).map(({ pace }) => pace);
+  return wholeDays(
     last.quantity !== undefined && paces.length > 0
       ? recentMedian(paces) * last.quantity
-      : recentMedian(spans.map(({ length }) => length));
-  // 割って掛けたときの小さなずれで、日が変わらないようにする
-  return withinDays(Math.round(Number(expected.toFixed(6))));
+      : recentMedian(purchaseSpans(days).map(({ length }) => length)),
+  );
 }
+
+/** 割って掛けたときの小さなずれで、日が変わらないようにする */
+const wholeDays = (days: number): number => withinDays(Math.round(Number(days.toFixed(6))));
 
 /** 直近の回の中央値。values は古い順で、1 つ以上 */
 function recentMedian(values: readonly number[]): number {
@@ -340,17 +414,37 @@ export function priceRise(product: AnyProduct, today: CalendarDate): PriceRise |
 }
 
 /**
- * 消耗品に払った額の、月の平均。はじめの記録から 6 か月たっていなければ、たった月数で割り、
+ * 同じ買い物かもしれないか。同じ日かどうかは、呼ぶ側で見る。金額が同じか、どちらかの金額が分からなければ、
+ * 人に確かめる。量は見ない。片方だけが、量を省くか、標準の量で埋まっていることがあるため
+ */
+export const maybeSamePurchase = (
+  a: { readonly price?: number | undefined },
+  b: { readonly price?: number | undefined },
+): boolean => !isPrice(a.price) || !isPrice(b.price) || a.price === b.price;
+
+export interface SupplySpending extends Spending {
+  /** 平均を出した期間の、金額が分からなくて入れていない、買った記録の数 */
+  readonly unpriced: number;
+}
+
+/**
+ * 消耗品に払った額の、月の平均。金額のある、はじめの記録から 6 か月たっていなければ、たった月数で割り、
  * 1 か月に満たない分は 1 か月と数える。払った額なので、もう買わないものの分も入れる
  * @returns 金額のある記録が 1 つもなければ undefined
  */
 export function supplySpending(
   products: readonly AnyProduct[],
   today: CalendarDate,
-): Spending | undefined {
-  const paid = products
+): SupplySpending | undefined {
+  const purchases = products
     .filter((product) => product.deletedAt === undefined && accepts(kindOf(product), 'purchases'))
-    .flatMap((product) => boughtBy(product, today))
-    .flatMap(({ on, price }) => (isPrice(price) ? [{ on, price }] : []));
-  return recentSpending(paid, today);
+    .flatMap((product) => boughtBy(product, today));
+  const spending = recentSpending(
+    purchases.flatMap(({ on, price }) => (isPrice(price) ? [{ on, price }] : [])),
+    today,
+  );
+  if (!spending) return undefined;
+  const after = spendingAfter(today, spending.months);
+  const unpriced = purchases.filter(({ on, price }) => on > after && !isPrice(price)).length;
+  return { ...spending, unpriced };
 }

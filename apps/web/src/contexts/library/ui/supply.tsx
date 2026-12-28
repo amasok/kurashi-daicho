@@ -1,13 +1,16 @@
 import {
-  type CalendarDate,
+  daysBetween,
   type Outlook,
   oneLine,
   type Purchase,
   purchasesOf,
+  type StockGap,
+  stockGap,
+  stocksOf,
   supplyOutlook,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useState } from 'react';
-import { isDisposed } from '../application/state.ts';
+import { isDisposed, type WriteProblem } from '../application/state.ts';
 import { type ListedRise, listedRise, shownUnitPrice } from '../application/supply-input.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
@@ -15,37 +18,37 @@ import {
   calledName,
   dateText,
   daysLeftText,
+  problemTextFor,
+  recountedText,
   perUnitText,
   quantityText,
+  quantityWith,
   roundedUnitPrice,
 } from './messages.ts';
-import { purchasePath } from './navigation.ts';
+import { purchasePath, stockPath } from './navigation.ts';
+import { ProblemText, useAction } from './parts.tsx';
 import { BoughtPanel } from './purchase-form.tsx';
+import { StockPanel } from './stock-form.tsx';
 
 /** はじめから見せる記録の数。残りは畳む */
 const SHOWN_PURCHASES = 10;
 
-/** 消耗品の、次に買う目安と、買った記録 */
+/** 消耗品の、次に買う目安と、買った記録と、家にある量 */
 export function Supply(props: SectionProps) {
   const { entry, today } = props;
-  const [bought, setBought] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const outlook = supplyOutlook(entry.product, today);
   return (
     <>
       {outlook && (
         <section className="section" aria-label="次に買う目安">
           <SectionHead title="次に買う目安" />
-          <Done text={bought} />
-          <OutlookCard
-            {...props}
-            outlook={outlook}
-            onBought={(on) => {
-              setBought(`${dateText(on)}に買ったことを記録しました。`);
-            }}
-          />
+          <Done text={done} />
+          <OutlookCard {...props} outlook={outlook} onDone={setDone} />
         </section>
       )}
       <Purchases {...props} />
+      <Stocks {...props} />
     </>
   );
 }
@@ -57,10 +60,28 @@ function OutlookCard({
   disabled,
   viewOnly,
   outlook,
-  onBought,
-}: SectionProps & { outlook: Outlook; onBought: (on: CalendarDate) => void }) {
-  const [card, panel, setPanel] = usePanel<'bought'>();
-  const rise = listedRise(entry.product, today);
+  onDone,
+}: SectionProps & { outlook: Outlook; onDone: (text: string | null) => void }) {
+  const [card, panel, setPanel] = usePanel<'bought' | 'stock' | 'gap'>();
+  const { id, product } = entry;
+  const name = calledName(product);
+  const rise = listedRise(product, today);
+  const gap = stockGap(product, today);
+  const panelProps = {
+    ...{ library, entry, today, disabled },
+    onClose: () => {
+      setPanel(null);
+    },
+  };
+  /** 前の知らせを消す。同じ文でも、次に出したときに読み上げ、フォーカスを移すため */
+  const open = (name: 'bought' | 'stock' | 'gap') => {
+    onDone(null);
+    setPanel(name);
+  };
+  const finish = (text: string) => {
+    setPanel(null, { returns: false });
+    onDone(text);
+  };
   return (
     <div ref={card} className="deadline">
       <OutlookText outlook={outlook} viewOnly={viewOnly} />
@@ -68,26 +89,116 @@ function OutlookCard({
       {!viewOnly && panel === null && (
         <div className="deadline-actions">
           <BoughtButton
-            name={calledName(entry.product)}
+            name={name}
             disabled={disabled}
             onOpen={() => {
-              setPanel('bought');
+              open('bought');
             }}
           />
+          <button
+            type="button"
+            data-panel="stock"
+            className="button button-small"
+            aria-label={`${oneLine(name)}の家にある量を入れる`}
+            aria-disabled={disabled}
+            onClick={() => {
+              if (!disabled) open('stock');
+            }}
+          >
+            家にある量
+          </button>
         </div>
       )}
-      {panel === 'bought' && (
-        <BoughtPanel
-          {...{ library, entry, today, disabled }}
-          onClose={() => {
-            setPanel(null);
+      {gap && panel === null && (
+        <Gap
+          gap={gap}
+          viewOnly={viewOnly}
+          disabled={disabled}
+          problemText={problemTextFor(product)}
+          onAdd={() => {
+            open('gap');
           }}
-          onDone={(on) => {
-            setPanel(null, { returns: false });
-            onBought(on);
+          onKeep={async () => {
+            const problem = await library.entries.keepStockGap(id, gap, today);
+            if (!problem) onDone('買った記録は足さずに、このままにしました。');
+            return problem;
           }}
         />
       )}
+      {(panel === 'bought' || panel === 'gap') && (
+        <BoughtPanel
+          {...panelProps}
+          fillsGap={panel === 'gap'}
+          onDone={(on, after) => {
+            finish(
+              `${dateText(on)}に買ったことを記録しました。${after ? recountedText(after) : ''}`,
+            );
+          }}
+        />
+      )}
+      {panel === 'stock' && (
+        <StockPanel
+          {...panelProps}
+          onDone={(on) => {
+            finish(`${dateText(on)}の、家にある量を記録しました。`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 買った記録が抜けているかもしれない。前に数えた量と、その後に買った量より、多く残っている */
+function Gap({
+  gap: { after, until, quantity, unit },
+  viewOnly,
+  disabled,
+  problemText,
+  onAdd,
+  onKeep,
+}: {
+  gap: StockGap;
+  viewOnly: boolean;
+  disabled: boolean;
+  problemText: (problem: WriteProblem) => string;
+  onAdd: () => void;
+  onKeep: () => Promise<WriteProblem | null>;
+}) {
+  const [busy, problem, run] = useAction();
+  return (
+    <div className="stock-gap">
+      <p>
+        <strong>買った記録が抜けているかもしれません</strong>
+        <br />
+        {dateText(after)}の後から {dateText(until)}までに、あと{' '}
+        {quantityWith({ quantity, unit }, '買っていませんか。')}
+      </p>
+      {!viewOnly && (
+        <div className="deadline-actions">
+          <button
+            type="button"
+            data-panel="gap"
+            className="button button-small"
+            aria-disabled={disabled || busy}
+            onClick={() => {
+              if (!disabled && !busy) onAdd();
+            }}
+          >
+            買った記録を足す
+          </button>
+          <button
+            type="button"
+            className="button button-small"
+            aria-disabled={disabled || busy}
+            onClick={() => {
+              if (!disabled) run(onKeep);
+            }}
+          >
+            このままにする
+          </button>
+        </div>
+      )}
+      <ProblemText problem={problem} text={problemText} />
     </div>
   );
 }
@@ -119,9 +230,9 @@ export function BoughtButton({
 
 function OutlookText({ outlook, viewOnly }: { outlook: Outlook; viewOnly: boolean }) {
   if (outlook.status === 'too-few') {
-    return <p>あと {outlook.needed} 回記録すると、目安が出ます。</p>;
+    return <p>あと {outlook.needed} 回、買った日か家にある量を記録すると、目安が出ます。</p>;
   }
-  const { status, dueOn, daysLeft, expectedDays, lastOn } = outlook;
+  const { status, dueOn, daysLeft } = outlook;
   const isLapsed = status === 'lapsed';
   return (
     <>
@@ -131,12 +242,31 @@ function OutlookText({ outlook, viewOnly }: { outlook: Outlook; viewOnly: boolea
       </div>
       {!isLapsed && <p className="deadline-date">{dateText(dueOn)}</p>}
       <p className="aside">
-        前に買ったのは {dateText(lastOn)} で、{expectedDays} 日ほどもつ見込み
-        {isLapsed ? 'でした。' : 'です。'}
+        {lastingText(outlook, isLapsed ? 'でした。' : 'です。')}
         {isLapsed && !viewOnly && '使わなくなったなら、下の「もう買わない」で一覧から外せます。'}
       </p>
     </>
   );
+}
+
+/** いつの、どれだけの量が、何日もつか */
+function lastingText(
+  { stock, lastOn, expectedDays, dueOn }: Exclude<Outlook, { status: 'too-few' }>,
+  end: string,
+): string {
+  const isAfter = stock !== undefined && lastOn > stock.on;
+  if (stock?.quantity === 0 && !isAfter) {
+    return `${dateText(stock.on)}に数えたときに、なくなっていました。`;
+  }
+  // 数えたときになければ、もつのは、その後に買った分だけ
+  if (!stock || stock.quantity === 0) {
+    return `前に買ったのは ${dateText(lastOn)} で、${String(expectedDays)} 日ほどもつ見込み${end}`;
+  }
+  // 数えた日からの日数。`expectedDays` は、最後に買った日から数えている
+  const days = daysBetween(stock.on, dueOn);
+  const counted = `${dateText(stock.on)}に数えた `;
+  const rest = `${isAfter ? 'と、その後に買った分' : ''}で、${String(days)} 日ほどもつ見込み${end}`;
+  return `${counted}${quantityWith(stock, rest)}`;
 }
 
 /** 上がった割合からも金額の見当がつくので、隠している間は、上がったことだけを出す */
@@ -188,6 +318,29 @@ function Purchases({ entry, navigation, disabled }: SectionProps) {
           {rows(older)}
         </details>
       )}
+    </section>
+  );
+}
+
+/** 家にある量を数えた記録。新しいものから。1 つもなければ、枠ごと出さない */
+function Stocks({ entry, navigation, disabled }: SectionProps) {
+  const stocks = stocksOf(entry.product).reverse();
+  if (stocks.length === 0) return null;
+  const canEdit = !disabled && !isDisposed(entry);
+  return (
+    <section className="section" aria-label="家にある量">
+      <SectionHead title="家にある量" />
+      <ul className="rows">
+        {stocks.map((stock) => (
+          <HistoryRow
+            key={stock.id}
+            to={canEdit ? stockPath(entry.id, stock.id) : null}
+            Link={navigation.Link}
+            title={dateText(stock.on)}
+            amount={quantityText(stock)}
+          />
+        ))}
+      </ul>
     </section>
   );
 }

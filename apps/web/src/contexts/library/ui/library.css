@@ -193,6 +193,16 @@
   border-top: 0;
 }
 
+/* 給油の、古い分の合計。上の並びと見分ける */
+.fuel-years {
+  padding-top: 18px;
+}
+
+.fuel-years h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
 /* 上の欄の説明なので、欄に寄せる */
 .stack > .care-hint {
   margin-top: -12px;
@@ -532,6 +542,13 @@
   margin-top: 8px;
 }
 
+/* 買った記録が抜けているかもしれないとき */
+.stock-gap {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
 .entry-panel {
   display: flex;
   flex-direction: column;
@@ -540,6 +557,11 @@
   padding-top: 12px;
   margin-top: 8px;
   border-top: 1px solid var(--line);
+}
+
+.entry-panel .choice {
+  padding: 0;
+  border-bottom: 0;
 }
 
 .entry-panel p:focus {

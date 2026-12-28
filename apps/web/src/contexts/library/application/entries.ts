@@ -3,17 +3,22 @@ import {
   addCareRecord,
   addCareTask,
   addEntry,
+  addFill,
   addPurchase,
+  addStock,
   type CalendarDate,
   type CareProblem,
   type CareRecord,
   type CareRecordInput,
   type CareTaskInput,
   type Deadline,
+  type Fill,
+  type FillInput,
   type HistoryEntry,
   isEqual,
   itemKey,
   itemValue,
+  keepStockGap,
   kindOf,
   parseProduct,
   type Payment,
@@ -23,27 +28,44 @@ import {
   removeCareRecord,
   removeCareTask,
   removeDeadline,
+  removeFill,
   removeHistory,
   removeNote,
   removePayment,
   removePurchase,
+  removeStock,
   type Renewal,
   renewDeadline,
   replaceCareRecord,
   replaceCareTask,
   replaceEntry,
+  replaceFill,
   replacePurchase,
+  replaceStock,
+  type Stock,
+  type StockGap,
+  type StockInput,
+  type StockProblem,
+  unitKey,
   withNotice,
   withVehicle,
   withVehicleNumbers,
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
+import { type SeenFuel, seenFuel } from './fuel-input.ts';
 import type { WriteProblem } from './state.ts';
-import { type SeenPurchases, seenPurchases } from './supply-input.ts';
+import {
+  type SeenPurchases,
+  seenPurchases,
+  type SeenStocks,
+  seenStocks,
+  stockOn,
+} from './supply-input.ts';
 import { type SeenVehicle, seenVehicle, type VehicleInputs } from './vehicle-input.ts';
 
-type Item = 'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'careLog';
+type Item =
+  'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'stock' | 'careLog' | 'fuel';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -57,7 +79,11 @@ const isTaken = (product: Product, item: Item, id: string): boolean =>
 const careResult = (changed: Product | CareProblem): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-care' : changed === 'too-old' ? 'too-old-care' : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・メンテ・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 家にある量の断り方を、画面の文に合わせる */
+const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
+  changed === 'too-old' ? 'too-old-stock' : changed;
+
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -187,18 +213,55 @@ export function createEntries({
 
     /**
      * 「買った」。記録を 1 つ足す
-     * @param seen 見せていた、買った記録と標準の量。変わっていたら断る。2 つのタブで押しても、1 回分にするため
+     * @param seen 見せていた、買った記録・標準の量・家にある量。変わっていたら断る。2 つのタブで
+     * 押しても、1 回分にするため
+     * @param after 同じ日に数えた量に、この分が入っていなければ、足した後の量。1 回で保存する
      */
-    addPurchase: (productId: string, seen: SeenPurchases, purchase: PurchaseInput): Result =>
-      amend(productId, (product) =>
-        isEqual(seenPurchases(product), seen) ? addPurchase(product, purchase, now()) : 'changed',
-      ),
+    addPurchase: (
+      productId: string,
+      seen: SeenPurchases,
+      purchase: PurchaseInput,
+      after?: StockInput,
+    ): Result =>
+      amend(productId, (product) => {
+        if (!isEqual(seenPurchases(product), seen)) return 'changed';
+        const added = addPurchase(product, purchase, now());
+        return typeof added === 'string' || !after
+          ? added
+          : stockResult(replaceStock(added, after, now()));
+      }),
 
     editPurchase: (productId: string, seen: Purchase, purchase: PurchaseInput): Result =>
       change(productId, 'purchase', seen, (product) => replacePurchase(product, purchase, now())),
 
     removePurchase: (productId: string, seen: Purchase): Result =>
       change(productId, 'purchase', seen, (product) => removePurchase(product, seen.id, now())),
+
+    /**
+     * 家にある量を数えた。その日に使う記録が、もう同じ量と単位なら、書かない。足すと、「このままにする」を
+     * 選んだ抜けを、また聞くことになるため
+     */
+    addStock: (productId: string, seen: SeenStocks, stock: StockInput): Result =>
+      amend(productId, (product) => {
+        if (!isEqual(seenStocks(product), seen)) return 'changed';
+        const { unit = product.standard?.unit } = stock;
+        const counted = stockOn(product, stock.on);
+        return counted?.quantity === stock.quantity && unitKey(counted) === unitKey({ unit })
+          ? product
+          : stockResult(addStock(product, stock, now()));
+      }),
+
+    editStock: (productId: string, seen: Stock, stock: StockInput): Result =>
+      change(productId, 'stock', seen, (product) =>
+        stockResult(replaceStock(product, stock, now())),
+      ),
+
+    removeStock: (productId: string, seen: Stock): Result =>
+      change(productId, 'stock', seen, (product) => removeStock(product, seen.id, now())),
+
+    /** 買った記録が抜けているかもしれないのを、このままにする */
+    keepStockGap: (productId: string, seen: StockGap, today: CalendarDate): Result =>
+      amend(productId, (product) => stockResult(keepStockGap(product, seen, today, now()))),
 
     /** @param last 前にやった日。分からなければ渡さない */
     addCareTask: (productId: string, task: CareTaskInput, last?: CareRecordInput): Result =>
@@ -227,6 +290,33 @@ export function createEntries({
 
     removeCareRecord: (productId: string, seen: CareRecord): Result =>
       change(productId, 'careLog', seen, (product) => removeCareRecord(product, seen.id, now())),
+
+    /**
+     * 「給油した」。見せていた給油から変わっていたら断る。2 つのタブで押しても、1 回分にするため
+     * @returns 記録できたら、並びに入ったか (`listed`)、古いので、すぐ年ごとの合計に入ったか (`folded`)
+     */
+    addFill: async (
+      productId: string,
+      seen: SeenFuel,
+      fill: FillInput,
+    ): Promise<WriteProblem | 'listed' | 'folded'> => {
+      const added = { isListed: true };
+      const problem = await amend(productId, (product) => {
+        if (!isEqual(seenFuel(product), seen)) return 'changed';
+        const changed = addFill(product, fill, now());
+        if (typeof changed !== 'string') {
+          added.isListed = (changed.fuel ?? []).some(({ id }) => id === fill.id);
+        }
+        return changed;
+      });
+      return problem ?? (added.isListed ? 'listed' : 'folded');
+    },
+
+    editFill: (productId: string, seen: Fill, fill: FillInput): Result =>
+      change(productId, 'fuel', seen, (product) => replaceFill(product, fill, now())),
+
+    removeFill: (productId: string, seen: Fill): Result =>
+      change(productId, 'fuel', seen, (product) => removeFill(product, seen.id, now())),
 
     editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
       amend(productId, (product) => {

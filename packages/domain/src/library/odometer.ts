@@ -2,7 +2,7 @@ import { type CalendarDate, daysBetween } from './calendar-date.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { MAX_ODOMETER, type NewerProduct, type Product } from './product.ts';
 
-// 走行距離から、最近の走り方を見積もる (docs/care.md)。給油の距離も、ここに足す
+// 走行距離から、最近の走り方を見積もる (docs/care.md)。やった記録と、給油の距離も使う
 
 /** しきい値。仮の値なので、変えるときはここだけを直す */
 const RULES = {
@@ -28,10 +28,10 @@ function readingsOf(
   exceptId?: string,
 ): readonly OdometerReading[] {
   if (!accepts(kindOf(product), 'vehicle')) return [];
-  const { purchasedOn, vehicle, careLog = [] } = product;
+  const { purchasedOn, vehicle, careLog = [], fuel = [] } = product;
   return [
     { on: purchasedOn, odometer: vehicle?.odometer },
-    ...careLog.filter(({ id }) => id !== exceptId),
+    ...[...careLog, ...fuel].filter(({ id }) => id !== exceptId),
   ]
     .flatMap(({ on, odometer }) =>
       on !== undefined && isOdometer(odometer) ? [{ on, odometer }] : [],

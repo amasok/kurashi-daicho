@@ -399,10 +399,14 @@ describe('目安の境目', () => {
   it('月の平均は、月末とうるう日でも、月の数を数え違えない', () => {
     const spending = (today: string, ...days: string[]) =>
       supplySpending([supplyWith(days.map((day) => ({ on: date(day), price: 600 })))], date(today));
-    expect(spending('2028-02-29', '2028-02-29')).toEqual({ monthly: 600, months: 1 });
-    expect(spending('2026-03-31', '2026-03-01')).toEqual({ monthly: 600, months: 1 });
-    expect(spending('2026-12-28', '2025-01-01')).toEqual({ monthly: 0, months: 6 });
-    expect(spending('2026-12-28', '2026-06-29', '2026-12-28')).toEqual({ monthly: 200, months: 6 });
+    expect(spending('2028-02-29', '2028-02-29')).toEqual({ monthly: 600, months: 1, unpriced: 0 });
+    expect(spending('2026-03-31', '2026-03-01')).toEqual({ monthly: 600, months: 1, unpriced: 0 });
+    expect(spending('2026-12-28', '2025-01-01')).toEqual({ monthly: 0, months: 6, unpriced: 0 });
+    expect(spending('2026-12-28', '2026-06-29', '2026-12-28')).toEqual({
+      monthly: 200,
+      months: 6,
+      unpriced: 0,
+    });
     expect(spending('2026-12-28', '2026-12-29')).toBeUndefined();
   });
 });

@@ -23,10 +23,12 @@ export interface FieldState {
 }
 
 interface FieldProps extends FieldState {
-  label: string;
+  label: ReactNode;
   value: string;
   /** 欄の下に出す説明 */
   hint?: string | undefined;
+  /** ほかの場所に出した説明の ID */
+  noteId?: string | undefined;
   onChange: (value: string) => void;
 }
 
@@ -110,6 +112,7 @@ export function Field({
   invalid,
   problemId,
   hint,
+  noteId,
   onChange,
   ...input
 }: FieldProps &
@@ -139,7 +142,7 @@ export function Field({
         autoComplete="off"
         spellCheck={false}
         aria-invalid={invalid}
-        aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`)}
+        aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`, noteId)}
         onChange={({ target }) => {
           onChange(target.value);
         }}

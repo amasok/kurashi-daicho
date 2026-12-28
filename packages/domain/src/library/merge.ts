@@ -1,6 +1,8 @@
 import { settled } from './documents.ts';
 import { careWithin, withRemovedCare } from './care-limit.ts';
 import { isEqual } from './equal.ts';
+import { foldedIds, mergeFolded, withinFills } from './fuel-fold.ts';
+import { fittedFuel } from './record-input.ts';
 import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
@@ -15,7 +17,7 @@ import {
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
-import { withinLimit } from './purchase-limit.ts';
+import { stocksWithin, withinLimit } from './purchase-limit.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
@@ -25,6 +27,7 @@ import {
   type CareTask,
   type Deadline,
   type Disposal,
+  type Fill,
   type HistoryEntry,
   KNOWN_FIELDS,
   type Payment,
@@ -34,6 +37,7 @@ import {
   type ProductLink,
   type Purchase,
   type Standard,
+  type Stock,
   type Vehicle,
   type VehicleNumbers,
   type Warranty,
@@ -141,6 +145,11 @@ export type Conflict = {
       readonly theirs: Purchase | undefined;
     }
   | {
+      readonly item: 'stock';
+      readonly mine: Stock | undefined;
+      readonly theirs: Stock | undefined;
+    }
+  | {
       readonly item: 'care';
       readonly mine: CareTask | undefined;
       readonly theirs: CareTask | undefined;
@@ -149,6 +158,11 @@ export type Conflict = {
       readonly item: 'careLog';
       readonly mine: CareRecord | undefined;
       readonly theirs: CareRecord | undefined;
+    }
+  | {
+      readonly item: 'fuel';
+      readonly mine: Fill | undefined;
+      readonly theirs: Fill | undefined;
     }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
@@ -168,7 +182,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・メンテは、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -217,10 +231,12 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   });
 
   /** 消すと、印を残さずに並びからなくなるもの */
-  const mergeList = (item: ListItem): readonly { readonly id: string }[] => {
-    const lists = mapVersions(
-      versions,
-      (product): readonly { readonly id: string }[] => product[LISTS[item]] ?? [],
+  const mergeList = (
+    item: ListItem,
+    excepted: ReadonlySet<string> = new Set(),
+  ): readonly { readonly id: string }[] => {
+    const lists = mapVersions(versions, (product): readonly { readonly id: string }[] =>
+      (product[LISTS[item]] ?? []).filter(({ id }) => !excepted.has(id)),
     );
     return mergeItems(lists, (values, id) => {
       const side =
@@ -236,12 +252,22 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const warranties = mergeList('warranty');
   const purchases = mergeList('purchase') as readonly Purchase[];
   const keptPurchases = withinLimit(purchases, mine, theirs);
+  const stocks = mergeList('stock') as readonly Stock[];
+  const keptStocks = stocksWithin(stocks, mine, theirs);
   const { care, careLog } = withRemovedCare(
     mergeList('care') as readonly CareTask[],
     mergeList('careLog') as readonly CareRecord[],
     all,
   );
   const keptCareLog = careWithin(careLog, mine, theirs);
+  // どちらかがまとめた給油は、もう合計に入っている
+  const folded = foldedIds(mine, theirs);
+  const edited = new Set((theirs.fuel ?? []).flatMap(({ id, edited }) => (edited ? [id] : [])));
+  const fuel = (mergeList('fuel', folded) as readonly Fill[]).map((fill) =>
+    // 直したことは、直していないほうを選んでも残す。その値を、ほかの端末がもう受け取っているため
+    edited.has(fill.id) && !fill.edited ? { ...fill, edited: true } : fill,
+  );
+  if (hasUnseenYears(versions)) overlaps.push('fuelYears');
   const optionalLists = (
     [
       ['link', mergeList('link')],
@@ -249,8 +275,10 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['payment', mergeList('payment')],
       ['history', mergeList('history')],
       ['purchase', keptPurchases],
+      ['stock', keptStocks],
       ['care', care],
       ['careLog', keptCareLog],
+      ['fuel', fuel],
     ] as const
   ).map(([item, list]) => {
     // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
@@ -284,6 +312,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['warranties', warranties],
       ['documents', documents],
       ...optionalLists,
+      ...Object.entries(mergeFolded({ base, mine, theirs })),
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
@@ -297,9 +326,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     ...purchases
       .filter((purchase) => !keptPurchases.includes(purchase))
       .map(({ id }) => itemKey('purchase', id)),
+    ...stocks.filter((stock) => !keptStocks.includes(stock)).map(({ id }) => itemKey('stock', id)),
     ...careLog
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),
+    ...[...folded].map((id) => itemKey('fuel', id)),
   ];
   const agent = mergeAgent(
     versions,
@@ -307,7 +338,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     (key) => choiceOf(choices, key) !== undefined || dropped.includes(key),
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
-  return { status: 'merged', product: settled({ ...product, ...(agent && { agent }) }) };
+  const merged = settled({ ...product, ...(agent && { agent }) });
+  return { status: 'merged', product: fittedFuel(withinFills(merged, mine, theirs)) };
 }
 
 /**
@@ -493,6 +525,21 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
   },
 };
+
+/** 給油の合計に、知らない項目があって、両方が変えているか。合計は作り直すので、知らない項目は合わせられない */
+function hasUnseenYears(versions: Versions<Product>): boolean {
+  const years = mapVersions(versions, ({ fuelYears = [], fuelFolded = [] }) => ({
+    folded: [fuelYears, fuelFolded],
+    unseen: fuelYears.flatMap((each) => {
+      const unseen = unknownFields(each, KNOWN_FIELDS.fuelYear);
+      return Object.keys(unseen).length > 0 ? [{ year: each.year, unseen }] : [];
+    }),
+  }));
+  return (
+    !changedSide(mapVersions(years, ({ folded }) => folded)) &&
+    !isEqual(years.mine.unseen, years.theirs.unseen)
+  );
+}
 
 /** 両方にあるものの、知らない項目か、知らない値が違うか */
 function hasUnseenDifference(item: ListItem | SingleField, mine: unknown, theirs: unknown) {

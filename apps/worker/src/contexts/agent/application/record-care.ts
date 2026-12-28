@@ -6,7 +6,6 @@ import {
   type CalendarDate,
   careLogOf,
   type CareTask,
-  dateInJapan,
   isSameName,
   kindOf,
   odometerMismatch,
@@ -24,18 +23,9 @@ import {
   shownTask,
   tasksOf,
 } from './care.ts';
-import {
-  duplicatesSince,
-  isGone,
-  recordInto,
-  type RecordPlan,
-  searchByName,
-  startSearch,
-  type Target,
-} from './named-target.ts';
+import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { summaryOf } from './products.ts';
-import { openVaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` と、`taskId` か `task` の、それぞれ片方だけがある */
 export interface CareToRecord {
@@ -62,49 +52,23 @@ export interface CareToRecord {
  * 車か家の、やった記録を 1 つ足す (docs/care.md の「エージェント」)。
  * どれに足すかが 1 つに決まらないか、もう記録してあるか、走行距離がおかしければ、書かずに返す
  */
-export async function recordCare(
+export function recordCare(
   dependencies: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   input: CareToRecord,
 ) {
-  const { sessions, now } = dependencies;
-  const at = now();
-  const today = dateInJapan(at);
-  // 引数の間違いなので、回数に数えない
-  if (input.on !== undefined && input.on > today) return { refusal: 'future-date' } as const;
-  if (!session.canWrite) return { refusal: 'view-only' } as const;
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted };
-
-  const keys = await openVaultKeys(session, token);
-  const { id, name, cursor } = input;
-  const plan = (product: Product, sealed: SealedProduct) =>
-    planOf(product, sealed, input, at, today);
-  const record = (target: Target) =>
-    recordInto(dependencies, session, token, keys, target, at, plan, (product) =>
-      holdsCare(product) ? undefined : 'not-cared',
-    );
-  if (id !== undefined) return record({ id });
-  if (name === undefined) throw new Error('no target');
-
   const { every, unit, distance } = input.createTask ?? {};
-  const asked = [
-    ...['record_care', name, input.taskId, input.task, input.on, input.price, input.shop],
-    ...[input.odometer, input.note, input.createTask && [every, unit, distance]],
-    ...[input.odometerChecked, [...(input.notDuplicateOf ?? [])].sort()],
-  ];
-  const place = await startSearch(session, keys, cursor, asked);
-  if (!place) return { refusal: 'cursor-mismatch' } as const;
-  const search = { name, holds: holdsCare, asked, at };
-  const found = await searchByName(dependencies, session, keys, search, place);
-  if ('refusal' in found) return found;
-  const { unreadable } = found;
-  if (found.status === 'missing') return { status: 'missing', unreadable } as const;
-  if (found.status !== 'found') return found;
-  const result = await record(found.target);
-  if (!('refusal' in result)) return { ...result, unreadable };
-  return isGone(result, cursor) ? ({ refusal: 'cursor-mismatch' } as const) : result;
+  return recordToNamed(dependencies, session, token, input, {
+    asked: [
+      ...['record_care', input.name, input.taskId, input.task, input.on, input.price, input.shop],
+      ...[input.odometer, input.note, input.createTask && [every, unit, distance]],
+      ...[input.odometerChecked, [...(input.notDuplicateOf ?? [])].sort()],
+    ],
+    holds: holdsCare,
+    otherwise: 'not-cared',
+    plan: (product, sealed, at, today) => planOf(product, sealed, input, at, today),
+  });
 }
 
 type CareAnswer = { readonly product: ReturnType<typeof summaryOf> } & (

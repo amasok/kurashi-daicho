@@ -72,9 +72,9 @@ const RECORD_MISTAKES = {
   note: `メモは ${String(MAX_PURCHASE_NOTE_LENGTH)} 文字までです。`,
 } satisfies Record<keyof CareRecordFields, string>;
 
-type FieldOf = (name: string) => FieldState;
+export type FieldOf = (name: string) => FieldState;
 
-function OdometerField({
+export function OdometerField({
   field,
   value,
   onChange,
@@ -95,14 +95,14 @@ function OdometerField({
   );
 }
 
-function ShopAndNote({
+export function ShopAndNote({
   field,
   value,
   onChange,
 }: {
   field: FieldOf;
-  value: CareRecordFields;
-  onChange: (part: Partial<CareRecordFields>) => void;
+  value: Pick<CareRecordFields, 'shop' | 'note'>;
+  onChange: (part: Partial<Pick<CareRecordFields, 'shop' | 'note'>>) => void;
 }) {
   return (
     <>

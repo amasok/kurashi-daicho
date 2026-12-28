@@ -15,6 +15,7 @@ import {
   MAX_CARE_TASKS,
   MAX_DEADLINES,
   MAX_FETCH_URL_LENGTH,
+  MAX_FILLS,
   MAX_HISTORY,
   MAX_LINKS,
   MAX_LITERS,
@@ -28,11 +29,13 @@ import {
   MAX_QUANTITY,
   MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
+  MAX_STOCKS,
   MAX_TEXT_LENGTH,
   MAX_UNIT_LENGTH,
   MAX_URL_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_FILLS,
   MIN_QUANTITY,
   oneLine,
   parseCalendarDate,
@@ -313,6 +316,15 @@ const QUANTITY = (name: string) =>
 const quantityOf = (name: string) =>
   z.number(QUANTITY(name)).min(MIN_QUANTITY, QUANTITY(name)).max(MAX_QUANTITY, QUANTITY(name));
 const unitOf = (name: string) => lineOf(name, MAX_UNIT_LENGTH);
+/** 家にある量。なくなっていれば 0 */
+const leftOf = (name: string) => {
+  const problem = `${name} は 0 (なくなった) か、${String(MIN_QUANTITY)} から ${String(MAX_QUANTITY)} までの数にしてください`;
+  return z
+    .number(problem)
+    .max(MAX_QUANTITY, problem)
+    .refine((left) => left === 0 || left >= MIN_QUANTITY, problem);
+};
+const STOCK = 'stock は quantity・unit・on だけで書き、quantity は必ず渡してください';
 const STANDARD = 'standard は quantity・unit だけで書き、quantity は必ず渡してください';
 
 const CARE_ID = (name: string) => `${name} は、get_product が返した id を渡してください`;
@@ -478,6 +490,17 @@ export const addProductArgumentsSchema = z.strictObject(
       )
       .optional()
       .describe('1 回に買う標準の量。消耗品だけで使える'),
+    stock: z
+      .strictObject(
+        {
+          quantity: leftOf('stock の quantity'),
+          unit: unitOf('stock の unit').optional().describe('渡さなければ標準の単位'),
+          on: dateOf('stock の on').optional().describe('数えた日。渡さなければ今日'),
+        },
+        STOCK,
+      )
+      .optional()
+      .describe('いま家にある量。消耗品だけで使える。人が数えたときだけ渡す'),
     care: z
       .array(
         z
@@ -555,7 +578,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・care・vehicle・links・manualUrl・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -569,6 +592,9 @@ export const addPersonArgumentsSchema = addProductArgumentsSchema.extend({
 
 const PURCHASE_TARGET = 'id か name の、どちらか片方だけを渡してください';
 const PURCHASE_ID_ONLY = 'createIfMissing と cursor は、name と一緒に使ってください';
+const PURCHASE_PRICE =
+  'price は、推し量らずに、人に 1 度聞いてください。聞いても分からなければ、price の代わりに priceUnknown を true にしてください';
+const PURCHASE_PRICE_BOTH = 'price と priceUnknown は、どちらか片方だけを渡してください';
 const PURCHASE_UNIT = 'unit は quantity と一緒に渡してください';
 const PURCHASE_DUPLICATES = `notDuplicateOf は、record_purchase が duplicates で返した id を ${String(MAX_PURCHASES)} 個まで並べてください`;
 
@@ -578,7 +604,13 @@ export const recordPurchaseArgumentsSchema = z
     {
       id: idWithError(ID).optional().describe('消耗品の id。分かっていれば、name の代わりに渡す'),
       name: lineOf('name').optional().describe('消耗品の名前か呼び名。「洗剤」など'),
-      price: priceSchema.describe('払った額の合計。税込みの円'),
+      price: priceSchema
+        .optional()
+        .describe('払った額の合計。税込みの円。分からなければ、人に 1 度聞く'),
+      priceUnknown: z
+        .boolean('priceUnknown は true か false にしてください')
+        .optional()
+        .describe('人に聞いても金額が分からなかったときだけ true。金額を空で記録する'),
       on: dateOf('on').optional().describe('買った日。2026-03-14 の形。渡さなければ今日'),
       quantity: quantityOf('quantity')
         .optional()
@@ -607,7 +639,7 @@ export const recordPurchaseArgumentsSchema = z
         .optional()
         .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
     },
-    '使える引数は id・name・price・on・quantity・unit・shop・note・createIfMissing・notDuplicateOf・cursor だけです',
+    '使える引数は id・name・price・priceUnknown・on・quantity・unit・shop・note・createIfMissing・notDuplicateOf・cursor だけです',
   )
   .refine(({ id, name }) => (id === undefined) !== (name === undefined), PURCHASE_TARGET)
   .refine(
@@ -615,7 +647,32 @@ export const recordPurchaseArgumentsSchema = z
       id === undefined || (createIfMissing !== true && cursor === undefined),
     PURCHASE_ID_ONLY,
   )
+  .refine(({ price, priceUnknown }) => price !== undefined || priceUnknown, PURCHASE_PRICE)
+  .refine(({ price, priceUnknown }) => price === undefined || !priceUnknown, PURCHASE_PRICE_BOTH)
   .refine(({ quantity, unit }) => unit === undefined || quantity !== undefined, PURCHASE_UNIT);
+
+/** 値の決まりは `packages/domain` の `stocks.ts` と同じ */
+export const recordStockArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('消耗品の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('消耗品の名前か呼び名'),
+      quantity: leftOf('quantity').describe('数えた日の終わりに家にある量。なくなっていれば 0'),
+      unit: unitOf('unit').optional().describe('量の単位。渡さなければ標準の単位'),
+      on: dateOf('on').optional().describe('数えた日。渡さなければ今日'),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・quantity・unit・on・cursor だけです',
+  )
+  .refine(({ id, name }) => (id === undefined) !== (name === undefined), PURCHASE_TARGET)
+  .refine(
+    ({ id, cursor }) => id === undefined || cursor === undefined,
+    'cursor は、name と一緒に使ってください',
+  );
 
 const CARE_TARGET =
   'id か name の、どちらか片方だけと、taskId か task の、どちらか片方だけを渡してください';
@@ -690,6 +747,62 @@ export const recordCareArgumentsSchema = z
     CARE_NAME_ONLY,
   );
 
+const FUEL_TARGET =
+  'id か name の、どちらか片方だけと、price か quantity の、少なくとも片方を渡してください';
+const FUEL_NAME_ONLY = 'cursor は name と一緒に使ってください';
+const FUEL_DUPLICATES = `notDuplicateOf は、record_fuel が duplicates で返した id を ${String(MAX_FILLS)} 個まで並べてください`;
+const fillLitersOf = (name: string) => {
+  const problem = `${name} は ${String(MIN_QUANTITY)} から ${String(MAX_LITERS)} までの数にしてください`;
+  return z.number(problem).min(MIN_QUANTITY, problem).max(MAX_LITERS, problem);
+};
+const fullOf = (name: string) => z.boolean(`${name} は true か false にしてください`);
+
+/** 値の決まりは `packages/domain` の `fuel.ts` と同じ */
+export const recordFuelArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('車の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('車の名前か呼び名'),
+      on: dateOf('on').optional().describe('給油した日。2026-03-14 の形。渡さなければ今日'),
+      price: priceSchema.optional().describe('払った額の合計。税込みの円。1 L の値段ではない'),
+      quantity: fillLitersOf('quantity').optional().describe('入れた量 (L)'),
+      odometer: odometerOf('odometer')
+        .optional()
+        .describe('給油したときの走行距離 (km)。車の累計で、前の給油からの距離ではない'),
+      full: fullOf('full')
+        .optional()
+        .describe(
+          '満タンにしたなら true、していなければ false。人に確かめ、分からなければ渡さない。推し量って true にすると、燃費が狂う',
+        ),
+      shop: lineOf('shop', MAX_SHOP_LENGTH).optional().describe('給油した店'),
+      note: lineOf('note', MAX_PURCHASE_NOTE_LENGTH).optional().describe('この 1 回のメモ'),
+      odometerChecked: z
+        .boolean('odometerChecked は true か false にしてください')
+        .optional()
+        .describe('odometerMismatch を返され、odometer が正しいと人に確かめたときだけ true'),
+      notDuplicateOf: z
+        .array(careIdOf(FUEL_DUPLICATES), FUEL_DUPLICATES)
+        .max(MAX_FILLS, FUEL_DUPLICATES)
+        .optional()
+        .describe(
+          '別の 1 回だと、人に確かめた給油の id。duplicates を返されたときだけ、そのすべてを並べる',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・on・price・quantity・odometer・full・shop・note・odometerChecked・notDuplicateOf・cursor だけです',
+  )
+  .refine(
+    ({ id, name, price, quantity }) =>
+      (id === undefined) !== (name === undefined) &&
+      (price !== undefined || quantity !== undefined),
+    FUEL_TARGET,
+  )
+  .refine(({ id, cursor }) => id === undefined || cursor === undefined, FUEL_NAME_ONLY);
+
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
   'warranties の 1 つずつは id・type・startsOn・months・endsOn だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
@@ -699,7 +812,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・買った記録・やること・やった記録は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・買った記録・家にある量・やること・やった記録・給油は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -716,11 +829,14 @@ const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 const RENEW =
   'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
-/** 1 度に直せる買った記録の数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
+/** 1 度に直せる、買った記録と、家にある量の、それぞれの数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
 const MAX_PURCHASE_CHANGES = 5;
 const PURCHASES = `purchases は ${String(MAX_PURCHASE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const PURCHASE_CHANGE =
   'purchases の 1 つずつは id・on・price・quantity・unit・shop・note だけで書き、id は必ず渡してください。買った記録を足すときは、record_purchase を使ってください';
+const STOCKS = `stocks は ${String(MAX_PURCHASE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const STOCK_CHANGE =
+  'stocks の 1 つずつは id・on・quantity・unit だけで書き、id は必ず渡してください。家にある量を足すときは、record_stock を使ってください';
 /** 1 度に直せる、やることと、やった記録の数。どちらも、買った記録と同じ理由で少なくする */
 const MAX_CARE_CHANGES = 5;
 const CARES = `care は ${String(MAX_CARE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
@@ -729,11 +845,16 @@ const CARE_CHANGE =
 const CARE_LOG = `careLog は ${String(MAX_CARE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const CARE_LOG_CHANGE =
   'careLog の 1 つずつは id・taskId・on・price・shop・odometer・note だけで書き、id は必ず渡してください。やった記録を足すときは、record_care を使ってください';
-const removedCareSchema = (name: string, count: number) =>
+const removedShortSchema = (name: string, count: number) =>
   z
     .array(careIdOf(REMOVED(name, count)), REMOVED(name, count))
     .max(count, REMOVED(name, count))
     .optional();
+const FUELS = `fuel は ${String(MAX_CARE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const FUEL_CHANGE =
+  'fuel の 1 つずつは id・on・price・quantity・odometer・full・shop・note だけで書き、id は必ず渡してください。給油を足すときは、record_fuel を使ってください';
+/** どれも、1 つ直すたびに記録の全部の大きさを測る。一緒に受け取ると、CPU の枠を超える */
+const FUEL_ALONE = 'fuel は、care・careLog と分けて呼んでください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
 /** 渡さなかった項目は変えない。`null` は「空にする」 */
@@ -922,7 +1043,7 @@ export const updateProductArgumentsSchema = z
             {
               id: idWithError(PURCHASE_CHANGE),
               on: dateOf('purchases の on').optional(),
-              price: amountOf('purchases の price').optional(),
+              price: amountOf('purchases の price').nullable().optional(),
               quantity: quantityOf('purchases の quantity')
                 .nullable()
                 .optional()
@@ -940,6 +1061,22 @@ export const updateProductArgumentsSchema = z
         .describe(
           `直す買った記録だけを ${String(MAX_PURCHASE_CHANGES)} 個まで並べ、渡した所だけが変わる。足すときは record_purchase を使う。${EMPTIES}`,
         ),
+      stocks: z
+        .array(
+          z.strictObject(
+            {
+              id: careIdOf(STOCK_CHANGE),
+              on: dateOf('stocks の on').optional(),
+              quantity: leftOf('stocks の quantity').optional(),
+              unit: unitOf('stocks の unit').nullable().optional(),
+            },
+            STOCK_CHANGE,
+          ),
+          STOCKS,
+        )
+        .max(MAX_PURCHASE_CHANGES, STOCKS)
+        .optional()
+        .describe('直す家にある量だけを、purchases と同じに並べる。足すときは record_stock を使う'),
       care: z
         .array(
           z
@@ -1009,6 +1146,28 @@ export const updateProductArgumentsSchema = z
         .nullable()
         .optional()
         .describe(`車両情報。車だけで使える。渡した所だけが変わる。${EMPTIES}`),
+      fuel: z
+        .array(
+          z.strictObject(
+            {
+              id: careIdOf(FUEL_CHANGE),
+              on: dateOf('fuel の on').optional(),
+              price: amountOf('fuel の price').nullable().optional(),
+              quantity: fillLitersOf('fuel の quantity').nullable().optional(),
+              odometer: odometerOf('fuel の odometer').nullable().optional(),
+              full: fullOf('fuel の full').optional(),
+              shop: lineOf('fuel の shop', MAX_SHOP_LENGTH).nullable().optional(),
+              note: lineOf('fuel の note', MAX_PURCHASE_NOTE_LENGTH).nullable().optional(),
+            },
+            FUEL_CHANGE,
+          ),
+          FUELS,
+        )
+        .max(MAX_CARE_CHANGES, FUELS)
+        .optional()
+        .describe(
+          `直す給油だけを ${String(MAX_CARE_CHANGES)} 個まで並べ、渡した所だけが変わる。care・careLog とは分けて呼ぶ。足すときは record_fuel を使う。${EMPTIES}`,
+        ),
       renew: z
         .strictObject(
           {
@@ -1047,14 +1206,20 @@ export const updateProductArgumentsSchema = z
       removePurchaseIds: removedSchema('removePurchaseIds', MAX_PURCHASES).describe(
         '消す買った記録の id (「削除」の許可が要る)',
       ),
-      removeCareIds: removedCareSchema('removeCareIds', MAX_CARE_TASKS).describe(
+      removeStockIds: removedShortSchema('removeStockIds', MAX_STOCKS).describe(
+        '消す家にある量の id (「削除」の許可が要る)',
+      ),
+      removeCareIds: removedShortSchema('removeCareIds', MAX_CARE_TASKS).describe(
         '消すやることの id (「削除」の許可が要る)。やった記録も消える',
       ),
-      removeCareLogIds: removedCareSchema('removeCareLogIds', MAX_CARE_RECORDS).describe(
+      removeCareLogIds: removedShortSchema('removeCareLogIds', MAX_CARE_RECORDS).describe(
         '消すやった記録の id (「削除」の許可が要る)',
       ),
+      removeFuelIds: removedShortSchema('removeFuelIds', MIN_FILLS).describe(
+        '消す給油の id (「削除」の許可が要る)',
+      ),
     },
-    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・care・careLog・vehicle・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeCareIds・removeCareLogIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
   )
   .refine((input) => {
     const {
@@ -1063,8 +1228,10 @@ export const updateProductArgumentsSchema = z
       deadlines = [],
       payments = [],
       purchases = [],
+      stocks = [],
       care = [],
       careLog = [],
+      fuel = [],
       renew,
     } = input;
     const isDistinct = (
@@ -1081,10 +1248,17 @@ export const updateProductArgumentsSchema = z
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
       isDistinct(payments, input.removePaymentIds) &&
       isDistinct(purchases, input.removePurchaseIds) &&
+      isDistinct(stocks, input.removeStockIds) &&
       isDistinct(care, input.removeCareIds) &&
-      isDistinct(careLog, input.removeCareLogIds)
+      isDistinct(careLog, input.removeCareLogIds) &&
+      isDistinct(fuel, input.removeFuelIds)
     );
-  }, REPEATED);
+  }, REPEATED)
+  .refine(
+    ({ fuel = [], care = [], careLog = [] }) =>
+      fuel.length === 0 || care.length + careLog.length === 0,
+    FUEL_ALONE,
+  );
 
 const NAME = 'name は、get_product が返した、いまの名前をそのまま渡してください';
 

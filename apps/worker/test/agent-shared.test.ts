@@ -242,7 +242,9 @@ describe('今までのトークン', () => {
         'get_product',
         'add_product',
         'record_purchase',
+        'record_stock',
         'record_care',
+        'record_fuel',
         'update_product',
       ],
     ]);

@@ -2,6 +2,8 @@ import type { AgentToken } from '@torisetsu/crypto';
 import {
   type CalendarDate,
   dateInJapan,
+  latestStock,
+  maybeSamePurchase,
   type Product,
   purchasesOf,
 } from '@torisetsu/domain/library';
@@ -19,14 +21,23 @@ import {
 } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { summaryOf } from './products.ts';
-import { holdsPurchases, shownPurchase, shownRise, withNewPurchase } from './purchases.ts';
+import {
+  holdsPurchases,
+  shownPurchase,
+  shownRise,
+  shownStock,
+  withNewPurchase,
+} from './purchases.ts';
 import { openVaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` の片方だけがある */
 export interface PurchaseToRecord {
   readonly id?: string | undefined;
   readonly name?: string | undefined;
-  readonly price: number;
+  /** なければ、`priceUnknown` がある */
+  readonly price?: number | undefined;
+  /** 人に聞いても、金額が分からなかった */
+  readonly priceUnknown?: boolean | undefined;
   /** なければ、日本の今日 */
   readonly on?: string | undefined;
   readonly quantity?: number | undefined;
@@ -35,7 +46,7 @@ export interface PurchaseToRecord {
   readonly note?: string | undefined;
   /** 同じ名前も似た名前もなければ、登録も一緒に行う */
   readonly createIfMissing?: boolean | undefined;
-  /** 同じ日・同じ金額でも、別の買い物だと分かっている記録の ID */
+  /** 同じ日・同じ金額か、金額が分からなくても、別の買い物だと分かっている記録の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
   readonly cursor?: string | undefined;
 }
@@ -75,12 +86,15 @@ export async function recordPurchase(
   const known: ReadonlySet<string> = new Set(input.notDuplicateOf);
   const plan = (product: Product, sealed: SealedProduct): PurchasePlan => {
     const duplicates = purchasesOf(product).filter(
-      (each) => each.price === price && each.on >= since && each.on <= on,
+      (each) => maybeSamePurchase(each, { price }) && each.on >= since && each.on <= on,
     );
-    if (duplicates.some((each) => !known.has(each.id))) {
+    const unsure = duplicates.filter((each) => !known.has(each.id));
+    if (unsure.length > 0) {
+      // 同じ金額のものが 1 つでもあれば、送り直しとみるほうが確か
+      const isPriced = price === undefined || unsure.some((each) => each.price === price);
       return {
         answer: {
-          status: 'duplicate',
+          status: isPriced ? 'duplicate' : 'unpriced-duplicate',
           duplicates: duplicates.map(shownPurchase),
           product: summaryOf(sealed, product, today),
         },
@@ -103,7 +117,7 @@ export async function recordPurchase(
 
   const asked = [
     ...['record_purchase', name, price, input.on, quantity, unit, shop, note],
-    createIfMissing,
+    ...[createIfMissing, input.priceUnknown],
     [...known].sort(),
   ];
   let place = await startSearch(session, keys, cursor, asked);
@@ -153,7 +167,8 @@ export async function recordPurchase(
 type PurchasePlan = RecordPlan<
   RecordPurchaseRefusal,
   {
-    readonly status: 'duplicate';
+    /** `unpriced-duplicate` は、今回は分かる金額が、記録のほうにない */
+    readonly status: 'duplicate' | 'unpriced-duplicate';
     readonly duplicates: readonly ReturnType<typeof shownPurchase>[];
     readonly product: ReturnType<typeof summaryOf>;
   },
@@ -169,10 +184,13 @@ interface Written {
 function recordedOf(written: Written, purchaseId: string | undefined, today: CalendarDate) {
   const { product } = written;
   const purchase = product.purchases?.find(({ id }) => id === purchaseId);
+  const stock = purchase && latestStock(product, purchase.on);
   return {
     status: 'recorded',
     purchase: purchase && shownPurchase(purchase),
     product: summaryOf(written, product, today),
     priceRise: shownRise(product, today),
+    /** 買った日に数えた、家にある量。今回の分が入っているとは限らない */
+    sameDayStock: stock && stock.on === purchase.on ? shownStock(stock) : undefined,
   } as const;
 }

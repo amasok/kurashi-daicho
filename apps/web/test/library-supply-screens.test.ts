@@ -96,14 +96,20 @@ describe('登録', () => {
     ['unit', { standard: { quantity: '', unit: 'kg' } }, {}],
     ['unit', { standard: { quantity: '1', unit: 'あ'.repeat(11) } }, {}],
     ['amount', {}, { amount: '12,80' }],
-    // 日付だけを直したら、黙って捨てない
-    ['amount', {}, { boughtOn: '2026-12-01' }],
     ['boughtOn', {}, { amount: '1', boughtOn: '2026-12-28' }],
     ['boughtOn', {}, { amount: '1', boughtOn: '' }],
   ] as const)('%s を直してもらう', (item, part, first) => {
     const input = entered(part, first);
     expect(firstMistake(input)).toEqual({ item });
     expect(applyInput(null, input, 5)).toBeNull();
+  });
+
+  it('日付だけを直せば、金額のない記録になる', () => {
+    const input = entered({}, { boughtOn: '2026-12-01' });
+    expect(firstMistake(input)).toBeNull();
+    expect(applyInput(null, input, 5)?.purchases).toEqual([
+      { id: input.first?.ids.purchase, on: '2026-12-01' },
+    ]);
   });
 
   it('編集で標準の量を替えても空にしても、買った記録は変わらない', () => {
@@ -184,7 +190,8 @@ describe('買った', () => {
     const fields = { ...boughtFields(supply(), TODAY), price: '100' };
     expect(purchaseMistake(fields, TODAY)).toBeNull();
     expect(purchaseMistake({ ...fields, on: '2026-12-28' }, TODAY)).toBe('on');
-    expect(purchaseMistake({ ...fields, price: '' }, TODAY)).toBe('price');
+    expect(purchaseMistake({ ...fields, price: '' }, TODAY)).toBeNull();
+    expect(purchaseMistake({ ...fields, price: 'x' }, TODAY)).toBe('price');
     expect(purchaseMistake({ ...fields, unit: 'kg' }, TODAY)).toBe('unit');
     expect(purchaseMistake({ ...fields, shop: 'あ'.repeat(41) }, TODAY)).toBe('shop');
     expect(purchaseMistake({ ...fields, note: 'あ'.repeat(101) }, TODAY)).toBe('note');

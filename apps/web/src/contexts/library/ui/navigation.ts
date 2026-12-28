@@ -46,11 +46,16 @@ export const historyPath = (id: string, entryId: string): string =>
 /** 買った記録を 1 つずつ直す画面。足すのは、詳細と期限の画面の中で行う */
 export const purchasePath = (id: string, purchaseId: string): string =>
   `/products/${id}/purchases/${purchaseId}`;
+/** 家にある量を 1 つずつ直す画面。ID は短い (`careId`) */
+export const stockPath = (id: string, stockId: string): string =>
+  `/products/${id}/stocks/${stockId}`;
 /** メンテのやることを、1 つずつ足すか直す画面。ID は短い (`careId`) */
 export const carePath = (id: string, taskId = 'new'): string => `/products/${id}/care/${taskId}`;
 /** やった記録を 1 つずつ直す画面。足すのは、詳細と期限の画面の中で行う */
 export const careRecordPath = (id: string, recordId: string): string =>
   `/products/${id}/care-log/${recordId}`;
+/** 給油を 1 つずつ直す画面。足すのは、詳細の中で行う。ID は短い (`careId`) */
+export const fillPath = (id: string, fillId: string): string => `/products/${id}/fuel/${fillId}`;
 /** 車両情報と、ナンバーと車台番号 */
 export const vehiclePath = (id: string): string => `/products/${id}/vehicle`;
 export const productPath = (id: string): string => `/products/${id}`;
@@ -72,7 +77,7 @@ export type Route =
       readonly entryId: string | null;
     }
   | {
-      readonly screen: 'history' | 'purchase' | 'care-record';
+      readonly screen: 'history' | 'purchase' | 'stock' | 'care-record' | 'fill';
       readonly id: string;
       readonly entryId: string;
     };
@@ -116,12 +121,21 @@ export function routeOf(path: string): Route | null {
     }
   }
   const [, cared, careList, careEntry] =
-    /^\/products\/([0-9a-f-]{36})\/(care|care-log)\/(new|[0-9a-f-]{12,36})$/.exec(path) ?? [];
+    /^\/products\/([0-9a-f-]{36})\/(care|care-log|stocks)\/(new|[0-9a-f-]{12,36})$/.exec(path) ??
+    [];
   if (cared !== undefined && careEntry !== undefined) {
     if (careList === 'care') {
       return { screen: 'care', id: cared, entryId: careEntry === 'new' ? null : careEntry };
     }
-    if (careEntry !== 'new') return { screen: 'care-record', id: cared, entryId: careEntry };
+    if (careEntry !== 'new') {
+      const screen = careList === 'stocks' ? 'stock' : 'care-record';
+      return { screen, id: cared, entryId: careEntry };
+    }
+  }
+  const [, fueled, fillId] =
+    /^\/products\/([0-9a-f-]{36})\/fuel\/([0-9a-f-]{12,36})$/.exec(path) ?? [];
+  if (fueled !== undefined && fillId !== undefined) {
+    return { screen: 'fill', id: fueled, entryId: fillId };
   }
   return ROUTES[path] ?? null;
 }
@@ -130,6 +144,6 @@ export function routeOf(path: string): Route | null {
 export const isForm = (path: string): boolean =>
   [
     ...['new', 'edit', 'new-document', 'picture', 'link'],
-    ...['deadline', 'payment', 'history', 'purchase'],
-    ...['care', 'care-record', 'vehicle'],
+    ...['deadline', 'payment', 'history', 'purchase', 'stock'],
+    ...['care', 'care-record', 'vehicle', 'fill'],
   ].includes(routeOf(path)?.screen ?? '');

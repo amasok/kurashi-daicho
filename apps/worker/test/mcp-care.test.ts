@@ -142,6 +142,19 @@ it('上限を超えて記録の入った車でも、新しい 60 個だけで目
   expect(found.care).toHaveLength(3);
 });
 
+it('上限を超えて給油の入った車でも、新しい 60 個だけで目安を出す', async () => {
+  const at = (index: number) =>
+    day(new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10));
+  const fuel = Array.from({ length: 200 }, (_, index) => ({
+    ...{ id: String(index).padStart(12, '0'), on: at(index), odometer: index * 40 },
+  })).reverse();
+  const done = { id: FIRST, taskId: OIL, on: at(0), odometer: 0 };
+  const { agent } = await start({ care: care.slice(0, 1), careLog: [done], fuel });
+  const { products } = await agent.read('find_products', { careSoon: true });
+  // 5,000 km は 125 日目だが、残るのは 140 日目から
+  expect(products[0]?.careSoon).toEqual([{ id: OIL, name: 'オイル交換', dueOn: '2025-05-21' }]);
+});
+
 describe('足す', () => {
   it('やることと車両情報を入れて登録でき、印が付く。大きさは変えない', async () => {
     const { account, agent } = await start();

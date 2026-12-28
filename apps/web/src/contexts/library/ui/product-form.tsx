@@ -67,6 +67,7 @@ import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx'
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './product.tsx';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
+import { STOCK_MISTAKES } from './stock-form.tsx';
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
@@ -77,6 +78,8 @@ const MISTAKES = {
   amount: '金額は、「980」のように数字だけで入れてください。',
   dueOn: '日付を確かめてください。',
   boughtOn: BOUGHT_MISTAKES.on,
+  stock: STOCK_MISTAKES.quantity,
+  stockUnit: STOCK_MISTAKES.unit,
   quantity: BOUGHT_MISTAKES.quantity,
   unit: BOUGHT_MISTAKES.unit,
   purchasedOn: '購入日を確かめてください。',
@@ -498,9 +501,26 @@ function Form({
                   />
                 </div>
                 <p className="aside">
-                  払った額を、税込みの円で入れると、1 回目の記録になります。空なら、記録しません。
+                  払った額を税込みの円で入れるか、買った日を直すと、1
+                  回目の記録になります。どちらもそのままなら、記録しません。
                 </p>
               </fieldset>
+            )}
+            {takes('purchases') && input.first && (
+              <QuantityFields
+                field={(name) => field(name === 'quantity' ? 'stock' : 'stockUnit')}
+                label="いま家にある量"
+                unitLabel={
+                  <>
+                    <span className="visually-hidden">いま家にある量の</span>単位
+                  </>
+                }
+                hint="数えて入れると、目安に使います。今日買った分も入れてください。単位が空なら、標準の量の単位にします。"
+                value={input.first.stock}
+                onChange={(stock) => {
+                  setFirst({ stock });
+                }}
+              />
             )}
             {takes('cancellation') && (
               <CancellationFields

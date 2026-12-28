@@ -91,7 +91,9 @@ test('名前だけで登録し、買うたびに記録すると、目安と値�
   await expect(page.getByLabel('標準の量')).toBeHidden();
   await fill(page, { 名前: 'みなもの柔軟剤' });
   await pressReady(page, '保存する');
-  await expect(page.getByText('あと 2 回記録すると、目安が出ます。')).toBeVisible();
+  await expect(
+    page.getByText('あと 2 回、買った日か家にある量を記録すると、目安が出ます。'),
+  ).toBeVisible();
   // 期限も目安もなければ、枠ごと出さない。金額がなければ、「お金」も出さない
   await tab(page, '期限').click();
   await expect(frame(page)).toHaveCount(0);
@@ -104,7 +106,9 @@ test('名前だけで登録し、買うたびに記録すると、目安と値�
   await fill(page, { 買った日: await dayBefore(page, 90), 払った額: '1200' });
   await look(page, '01-new');
   await pressReady(page, '保存する');
-  await expect(page.getByText('あと 1 回記録すると、目安が出ます。')).toBeVisible();
+  await expect(
+    page.getByText('あと 1 回、買った日か家にある量を記録すると、目安が出ます。'),
+  ).toBeVisible();
   await expect(records(page)).toContainText(['1.5 kg（1 kg あたり 800円）']);
   await look(page, '02-too-few');
 

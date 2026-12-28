@@ -17,6 +17,7 @@ import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
 import { DocumentScreen } from './document.tsx';
+import { FillScreen } from './fuel-form.tsx';
 import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
@@ -30,6 +31,7 @@ import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
+import { StockScreen } from './stock-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
 import { VehicleScreen } from './vehicle.tsx';
@@ -253,6 +255,14 @@ export function LibraryScreens({
         purchaseId={route.entryId}
         today={today}
       />
+    ) : route.screen === 'stock' ? (
+      <StockScreen
+        {...screen}
+        key={`stock ${route.entryId}`}
+        entry={entry}
+        stockId={route.entryId}
+        today={today}
+      />
     ) : route.screen === 'care' ? (
       <CareTaskScreen
         {...screen}
@@ -267,6 +277,14 @@ export function LibraryScreens({
         key={`care-record ${route.entryId}`}
         entry={entry}
         recordId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'fill' ? (
+      <FillScreen
+        {...screen}
+        key={`fill ${route.entryId}`}
+        entry={entry}
+        fillId={route.entryId}
         today={today}
       />
     ) : route.screen === 'vehicle' ? (

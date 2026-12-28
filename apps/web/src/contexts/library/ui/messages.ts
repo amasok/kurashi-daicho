@@ -9,7 +9,9 @@ import {
   type Deadline,
   type DeadlineAction,
   type Disposal,
+  type Fill,
   DISPOSAL_NAMES,
+  fillsOf,
   type DocumentType,
   type HistoryEntry,
   type ImageProblem,
@@ -26,7 +28,9 @@ import {
   MAX_LINKS,
   MAX_PAYMENTS,
   MAX_PURCHASES,
+  MAX_STOCKS,
   MAX_URL_LENGTH,
+  MIN_FILLS,
   type Product,
   type ProductDocument,
   itemValue,
@@ -37,6 +41,8 @@ import {
   type Payment,
   type ProductLink,
   type Purchase,
+  type Stock,
+  type StockInput,
   type Side,
   uncheckedItems,
   type UrlProblem,
@@ -102,6 +108,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-payments': `1 つの記録に入れられる支払いは ${String(MAX_PAYMENTS)} までです。使わないものを消してください。`,
   'too-many-history': `更新と金額の記録は、合わせて ${String(MAX_HISTORY)} までです。古いものを消してから、もう一度押してください。`,
   'too-old': `買った記録は ${String(MAX_PURCHASES)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
+  'too-old-stock': `家にある量は ${String(MAX_STOCKS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'too-many-care': `1 つの記録に入れられる「やること」は ${String(MAX_CARE_TASKS)} までです。使わないものを消してください。`,
   'too-old-care': `メンテの記録は、合わせて ${String(MAX_CARE_RECORDS)} 回分までです。いっぱいなので、古い日付のものは足せません。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
@@ -260,8 +267,10 @@ export const CONFLICT_NAMES = {
   payment: '支払い',
   history: '更新と金額の記録',
   purchase: '買った記録',
+  stock: '家にある量',
   care: 'メンテ',
   careLog: 'メンテの記録',
+  fuel: '給油',
   picture: PICTURE_NAME,
 };
 
@@ -498,14 +507,16 @@ interface Sized {
   readonly links?: readonly object[];
   readonly history?: readonly object[];
   readonly purchases?: readonly object[];
+  readonly stocks?: readonly object[];
   readonly care?: readonly object[];
   readonly careLog?: readonly object[];
+  readonly fuel?: readonly Fill[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
 export function shorteningText(product: Sized): string {
   const { note, warranties, documents = [], links = [], history = [], purchases = [] } = product;
-  const { care = [], careLog = [] } = product;
+  const { stocks = [], care = [], careLog = [] } = product;
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
@@ -513,8 +524,15 @@ export function shorteningText(product: Sized): string {
   const files = documents.length > 0 ? bytes(documents) : 0;
   const pasted = links.length > 0 ? bytes(links) : 0;
   const past = history.length > 0 ? bytes(history) : 0;
-  const bought = purchases.length > 0 ? bytes(purchases) : 0;
+  // 家にある量は 12 回までで小さいので、買った記録と合わせて数える
+  const bought = purchases.length > 0 ? bytes([purchases, stocks]) : 0;
   const cared = care.length + careLog.length > 0 ? bytes([care, careLog]) : 0;
+  // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
+  const fuel = fillsOf(product).slice(-MIN_FILLS);
+  const filled = fuel.length > 0 ? bytes(fuel) : 0;
+  if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
+    return '給油の店とメモを短くしてください。';
+  }
   if (cared >= 1024 && cared > Math.max(long, spare, files, pasted, past, bought)) {
     return 'メンテの店とメモを短くするか、古い記録を消してください。';
   }
@@ -667,6 +685,19 @@ export const quantityText = ({
   readonly unit?: string | undefined;
 }): string => `${String(quantity)} ${oneLine(unit)}`.trimEnd();
 
+/** 量に、文の続きをつなぐ。「3 本です」「1.5 kg です」のように、英数字の後だけ空ける */
+export function quantityWith(
+  quantity: Parameters<typeof quantityText>[0],
+  following: string,
+): string {
+  const text = quantityText(quantity);
+  return `${text}${/[a-z\d]$/i.test(text) ? ' ' : ''}${following}`;
+}
+
+/** 「買った」と一緒に、数えた量にも足したとき */
+export const recountedText = (after: Pick<StockInput, 'quantity' | 'unit'>): string =>
+  `家にある量は ${quantityWith(after, 'になりました。')}`;
+
 /** 「1 kg あたり」「1 本あたり」。量が入っていなければ「1 回あたり」 */
 export function perUnitText({ quantity, unit }: Pick<Purchase, 'quantity' | 'unit'>): string {
   if (quantity === undefined) return '1 回あたり';
@@ -684,6 +715,13 @@ const purchaseText = (
     quantity !== undefined && quantityText({ quantity, unit }),
     shop !== undefined && oneLine(shop),
     note,
+  );
+
+const stockText = ({ on, quantity, unit, extra }: Stock): string =>
+  linesOf(
+    `${dateText(on)}に、家に ${quantityText({ quantity, unit })}`,
+    extra !== undefined &&
+      `買った記録より ${quantityWith({ quantity: extra, unit }, '多いのを、そのままにした')}`,
   );
 
 /** 1 行ずつ「項目 値」にする */
@@ -707,6 +745,20 @@ const careRecordText = (
     note,
   );
 
+const fillText = (
+  { on, price, quantity, odometer, partial, shop, note }: Fill,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${dateText(on)}に給油`,
+    price !== undefined && amountText(price),
+    quantity !== undefined && `${quantity.toLocaleString('ja-JP')} L`,
+    partial && '満タンではない',
+    odometer !== undefined && distanceText(odometer),
+    shop !== undefined && oneLine(shop),
+    note,
+  );
+
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
@@ -719,6 +771,7 @@ export function showsAmount(conflict: Conflict): boolean {
       return true;
     case 'purchase':
     case 'careLog':
+    case 'fuel':
       return [conflict.mine, conflict.theirs].some((value) => value?.price !== undefined);
     case 'history':
     case 'disposal':
@@ -787,6 +840,10 @@ export function sideText(
       const purchase = conflict[side];
       return purchase ? purchaseText(purchase, amountText) : 'なし';
     }
+    case 'stock': {
+      const stock = conflict[side];
+      return stock ? stockText(stock) : 'なし';
+    }
     case 'care': {
       const task = conflict[side];
       return task ? careTaskText(task) : 'なし';
@@ -794,6 +851,10 @@ export function sideText(
     case 'careLog': {
       const record = conflict[side];
       return record ? careRecordText(record, sides, conflict[opposite], amountText) : 'なし';
+    }
+    case 'fuel': {
+      const fill = conflict[side];
+      return fill ? fillText(fill, amountText) : 'なし';
     }
     case 'vehicle': {
       const vehicle = conflict[side];
@@ -841,7 +902,18 @@ export function uncheckedText(product: Product | NewerProduct): string {
     return keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [];
   });
   const counts = (
-    ['warranty', 'link', 'deadline', 'payment', 'history', 'purchase', 'care', 'careLog'] as const
+    [
+      'warranty',
+      'link',
+      'deadline',
+      'payment',
+      'history',
+      'purchase',
+      'stock',
+      'care',
+      'careLog',
+      'fuel',
+    ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));
     const gone = marked.filter(isGone).length;

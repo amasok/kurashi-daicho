@@ -422,7 +422,14 @@ describe('許可', () => {
     expect(await namesOf(viewer)).toEqual(['find_products', 'get_product']);
     expect(await namesOf(agent)).toEqual([
       ...['find_products', 'get_product'],
-      ...['add_product', 'record_purchase', 'record_care', 'update_product'],
+      ...[
+        'add_product',
+        'record_purchase',
+        'record_stock',
+        'record_care',
+        'record_fuel',
+        'update_product',
+      ],
     ]);
     const before = await dump();
     const refused = await (await viewer.call('add_product', KETTLE)).text();
