@@ -254,6 +254,7 @@ export {
   MAX_UNIT_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_FILLS,
   MIN_QUANTITY,
   type NewerProduct,
   type ParsedProduct,

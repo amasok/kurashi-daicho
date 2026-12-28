@@ -11,6 +11,7 @@ import {
   type Disposal,
   type Fill,
   DISPOSAL_NAMES,
+  fillsOf,
   type DocumentType,
   type HistoryEntry,
   type ImageProblem,
@@ -28,6 +29,7 @@ import {
   MAX_PAYMENTS,
   MAX_PURCHASES,
   MAX_URL_LENGTH,
+  MIN_FILLS,
   type Product,
   type ProductDocument,
   itemValue,
@@ -504,6 +506,7 @@ interface Sized {
   readonly purchases?: readonly object[];
   readonly care?: readonly object[];
   readonly careLog?: readonly object[];
+  readonly fuel?: readonly Fill[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
@@ -519,6 +522,12 @@ export function shorteningText(product: Sized): string {
   const past = history.length > 0 ? bytes(history) : 0;
   const bought = purchases.length > 0 ? bytes(purchases) : 0;
   const cared = care.length + careLog.length > 0 ? bytes([care, careLog]) : 0;
+  // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
+  const fuel = fillsOf(product).slice(-MIN_FILLS);
+  const filled = fuel.length > 0 ? bytes(fuel) : 0;
+  if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
+    return '給油の店とメモを短くしてください。';
+  }
   if (cared >= 1024 && cared > Math.max(long, spare, files, pasted, past, bought)) {
     return 'メンテの店とメモを短くするか、古い記録を消してください。';
   }

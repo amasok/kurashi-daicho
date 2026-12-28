@@ -1,6 +1,7 @@
 import {
   type CalendarDate,
   careSpending,
+  fuelSpending,
   oneLine,
   type Spending,
   supplySpending,
@@ -39,7 +40,11 @@ export function MoneyPane({
     const products = state.entries
       .filter((entry) => vaultId === undefined || entry.vaultId === vaultId)
       .map(({ product }) => product);
-    return { supply: supplySpending(products, today), care: careSpending(products, today) };
+    return {
+      supply: supplySpending(products, today),
+      care: careSpending(products, today),
+      fuel: fuelSpending(products, today),
+    };
   }, [state.entries, today, vaultId]);
   const { monthly, yearly, paying, changes } = useMemo(
     () => listMoney(shown, today),
@@ -88,6 +93,7 @@ export function MoneyPane({
       <div className="list">
         {state.complete && paid.supply && <Spent title="消耗品（実績）" spending={paid.supply} />}
         {state.complete && paid.care && <Spent title="メンテ（実績）" spending={paid.care} />}
+        {state.complete && paid.fuel && <Spent title="給油（実績）" spending={paid.fuel} />}
         <section aria-label="払っているもの">
           <h2>払っているもの</h2>
           {paying.length > 0 ? (
@@ -123,7 +129,7 @@ export function MoneyPane({
   );
 }
 
-/** 消耗品か、メンテに払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
+/** 消耗品か、メンテか、給油に払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
 function Spent({ title, spending: { monthly, months } }: { title: string; spending: Spending }) {
   return (
     <section aria-label={title}>
