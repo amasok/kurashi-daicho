@@ -307,6 +307,12 @@ test('登録はシートで開き、どの閉じ方でも元の画面とボタ�
     await expect(choice(page)).toBeFocused();
     await risen();
   };
+  /** シートの上の、裏の見えている所。シートの高さは、端末の文字で変わる */
+  const above = async () => {
+    const top = (await page.locator('.sheet').boundingBox())?.y ?? 0;
+    expect(top).toBeGreaterThan(20);
+    return top / 2;
+  };
   const closed = async () => {
     await expect(sheet(page)).toHaveCount(0);
     await still(page);
@@ -328,14 +334,14 @@ test('登録はシートで開き、どの閉じ方でも元の画面とボタ�
   await page.keyboard.press('Escape');
   await closed();
   await open();
-  await page.mouse.click(200, 30);
+  await page.mouse.click(200, await above());
   await closed();
   await open();
   await page.goBack();
   await closed();
   // 続けて 2 度押しても、もう 1 つ前までは戻らず、裏の行も開かない
   await open();
-  await page.mouse.dblclick(200, 100);
+  await page.mouse.dblclick(200, await above());
   await closed();
 
   const finger = await Finger.on(page);

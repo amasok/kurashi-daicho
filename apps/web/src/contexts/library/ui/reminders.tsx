@@ -75,16 +75,6 @@ export function TodayReminders({ pane, onAll }: { pane: TopPaneProps; onAll: () 
   const refused = entries.filter((entry) => state.refused.has(keyOf(entry)));
   return (
     <>
-      <UnsentDones entries={entries} unsent={state.unsent} />
-      {refused.map((entry) => (
-        <Refused
-          key={entry.id}
-          name={calledName(entry.product)}
-          onClose={() => {
-            forgive(keyOf(entry));
-          }}
-        />
-      ))}
       {shown.length > 0 && (
         <section className="soon-frame" aria-label="きょうのリマインダー">
           <h2>きょうのリマインダー</h2>
@@ -113,6 +103,17 @@ export function TodayReminders({ pane, onAll }: { pane: TopPaneProps; onAll: () 
           )}
         </section>
       )}
+      {/* 続けて「やった」にする行が、出たり消えたりする知らせでずれないように、枠の下に置く */}
+      <UnsentDones entries={entries} unsent={state.unsent} />
+      {refused.map((entry) => (
+        <Refused
+          key={entry.id}
+          name={calledName(entry.product)}
+          onClose={() => {
+            forgive(keyOf(entry));
+          }}
+        />
+      ))}
     </>
   );
 }

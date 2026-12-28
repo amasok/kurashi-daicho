@@ -499,6 +499,7 @@ test('つながらない間の払いは 1 回だけ済みになり、2 行を続
     await finger.send('touchEnd');
   };
   await page.context().setOffline(true);
+  await expect(page.getByText('オフラインです')).toBeVisible();
   await freeze(page);
   await swipe('植木に水をやる');
   await expect(page.locator('.cheer')).toHaveCount(1);
@@ -513,6 +514,7 @@ test('つながらない間の払いは 1 回だけ済みになり、2 行を続
   await expect(today).not.toContainText('植木に水をやる');
   await page.context().setOffline(false);
   await sent(page);
+  await expect(page.getByText('まだ送っていません')).toHaveCount(0);
   await page.reload();
   await expect(today.getByRole('listitem')).toHaveCount(2);
   await expect(today).not.toContainText('植木に水をやる');
@@ -521,12 +523,24 @@ test('つながらない間の払いは 1 回だけ済みになり、2 行を続
   await still(page);
   const [, first] = await middle(today.getByRole('listitem').nth(0));
   const [, second] = await middle(today.getByRole('listitem').nth(1));
+  // 送り終わらない間に出る知らせで、行がずれると、払う相手が変わってしまう
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/reminder/signals/*/*/done', async (route) => {
+    await held;
+    await route.continue();
+  });
   await freeze(page);
   for (const y of [first, second]) {
     await finger.pull([110, y], [160, 0]);
     await finger.send('touchEnd');
   }
   await expect(page.locator('.cheer')).toHaveCount(2);
+  await expect(page.getByText('まだ送っていません')).toBeVisible();
+  expect((await middle(today.getByRole('listitem').nth(1)))[1]).toBe(second);
+  answer();
   await resume(page);
   await still(page);
   await expect(today).toHaveCount(0);
