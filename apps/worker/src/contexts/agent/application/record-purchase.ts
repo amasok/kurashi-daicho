@@ -151,7 +151,13 @@ export async function recordPurchase(
         unreadable,
       } as const;
     }
-    if (target !== undefined) return record(target, same[0], isSame);
+    if (target !== undefined) {
+      const result = await record(target, same[0], isSame);
+      if (!('refusal' in result)) return { ...result, unreadable };
+      // 前の回で見つけたものが、名前を変えたか消えた。同じ cursor では、何度呼ばれても進めない
+      const isGone = result.refusal === 'busy' || result.refusal === 'not-found';
+      return cursor !== undefined && isGone ? refuse('cursor-mismatch') : result;
+    }
     if (seen.hasSimilar) {
       return { status: 'ambiguous', candidates: summaries(similar), unreadable } as const;
     }
@@ -246,7 +252,7 @@ async function recordInto(
       continue;
     }
     if ('refusal' in written) return written;
-    return { ...recordedOf(written, purchaseId, today), created: false, unreadable: 0 };
+    return { ...recordedOf(written, purchaseId, today), created: false };
   }
   return refuse('busy');
 }

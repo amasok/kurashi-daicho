@@ -524,7 +524,9 @@ const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 const RENEW =
   'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
-const PURCHASES = `purchases は ${String(MAX_PURCHASES)} 個までの並びにしてください`;
+/** 1 度に直せる買った記録の数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
+const MAX_PURCHASE_CHANGES = 5;
+const PURCHASES = `purchases は ${String(MAX_PURCHASE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const PURCHASE_CHANGE =
   'purchases の 1 つずつは id・on・price・quantity・unit・shop・note だけで書き、id は必ず渡してください。買った記録を足すときは、record_purchase を使ってください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
@@ -728,10 +730,10 @@ export const updateProductArgumentsSchema = z
           ),
           PURCHASES,
         )
-        .max(MAX_PURCHASES, PURCHASES)
+        .max(MAX_PURCHASE_CHANGES, PURCHASES)
         .optional()
         .describe(
-          `直す買った記録だけを並べ、渡した所だけが変わる。足すときは record_purchase を使う。${EMPTIES}`,
+          `直す買った記録だけを ${String(MAX_PURCHASE_CHANGES)} 個まで並べ、渡した所だけが変わる。足すときは record_purchase を使う。${EMPTIES}`,
         ),
       renew: z
         .strictObject(

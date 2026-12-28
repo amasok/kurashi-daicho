@@ -158,6 +158,10 @@ it.each([
   [{ purchases: [{ id: crypto.randomUUID(), price: 1 }] }, 'この製品にない id'],
   [{ purchases: [{ on: '2026-12-01', price: 1 }] }, 'record_purchase を使って'],
   [{ purchases: [{ id: 'ID', quantity: null, unit: 'kg' }] }, '単位には、量が要ります'],
+  [
+    { purchases: Array.from({ length: 6 }, () => ({ id: crypto.randomUUID(), price: 1 })) },
+    '5 個までの並びにして、多ければ分けて',
+  ],
   [{ purchases: [{ id: 'ID', price: 1 }], removePurchaseIds: ['ID'] }, '同じ id の'],
 ])('直せない記録は、書かずに理由を返す: %j', async (change, message) => {
   const purchase = bought('2026-12-01');

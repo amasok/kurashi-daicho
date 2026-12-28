@@ -412,6 +412,15 @@ describe('続きのある保管庫', () => {
     expect(await dump()).toBe(before);
   });
 
+  it('間に名前が変われば、cursor を外して呼び直すように返す', async () => {
+    const { id, cursor, rewrite, agent } = await paged();
+    await rewrite(id, 1, { kind: 'supply', name: '架空の柔軟剤' });
+    const before = await dump();
+    const { text } = await attempt(agent, { ...input, cursor });
+    expect(text).toContain('cursor を外して、はじめから');
+    expect(await dump()).toBe(before);
+  });
+
   it('間に消えれば、書かない', async () => {
     const made = await paged();
     const { id, cursor, agent } = made;

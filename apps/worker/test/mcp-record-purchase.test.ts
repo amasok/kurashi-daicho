@@ -178,6 +178,15 @@ describe('書かずに返す', () => {
     expect((await record({ id, price: 1280 })).recorded).toBe(true);
   });
 
+  it('読めない記録があれば、記録できたときも、その数を伝える', async () => {
+    const { account, library, add, record } = await start();
+    const broken = crypto.randomUUID();
+    await library.write(broken, 0, { record: await sealProduct(account, broken, 'x') });
+    await add('架空の洗剤');
+    const found = await record({ name: '架空の洗剤', price: 1 });
+    expect(found).toMatchObject({ recorded: true, unreadable: 1 });
+  });
+
   it('消耗品でないもの・ないもの・引数の間違いは、直し方を返す', async () => {
     const { add, agent } = await start();
     const id = await add('架空の加湿器', { kind: undefined });

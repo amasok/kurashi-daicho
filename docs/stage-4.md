@@ -162,7 +162,7 @@
 | `get_product` | `id` |
 | `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で直し、`removePurchaseIds` で消す。足すことはできない |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
@@ -223,7 +223,7 @@
 
 - 名前で指されたら、その保管庫の消耗品の、名前と呼び名で比べる。比べ方は `add_product` と同じで、全角と半角などの違いは見ない。同じものが 1 つだけなら記録する。同じものが 2 つ以上か、似たものしかなければ、`candidates` を返す。ほかの種類とは比べない。種類は後から変えられず、製品として登録したものには記録を入れられないため
 - どれでもなければ「ない」と返す。`createIfMissing` を付けて呼び直されると、登録と 1 回目の記録を 1 回で書く。渡された量は、標準の量にもする。次から量を省けるように。似たものがあれば、付いていても書かない。別のものなら、`add_product` で登録してもらう
-- 40 個か 100 KiB を超える保管庫では、最後まで見てから決める。`cursor` には、見つけた 1 つの ID と、似たものがあったかも入れる。1 つに決まれば、その 1 個だけを読み直して書く
+- 40 個か 100 KiB を超える保管庫では、最後まで見てから決める。`cursor` には、見つけた 1 つの ID と、似たものがあったかも入れる。1 つに決まれば、その 1 個だけを読み直して書く。その間に名前が変わったか消えていれば、`cursor` を外して、はじめから呼び直してもらう
 - **同じ日・同じ金額の記録がもうあれば、書かずに `duplicates` を返す。** 別の買い物なら、その ID を `notDuplicateOf` に並べて呼び直す。確かめた印だけにすると、印を付けた呼び出しを送り直したときに増える。ID なら、いま足したものが並びにないので止まる
 - 日付を省いた呼び出しは、1 時間前の日付からを「同じ日」とみなす。日付が変わってすぐに送り直されても、増えないように
 - 読んだ後に変わっていたら、読み直して、二重でないかも確かめ直し、もう 1 度だけ書く。登録も、`add_product` と同じく、比べた後に保管庫が変わっていなければ書く
