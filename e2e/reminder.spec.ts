@@ -11,7 +11,7 @@ import {
   tab,
   title,
 } from './support/library.ts';
-import { fakePush, hasTarget, reminderOf } from './support/push.ts';
+import { fakePush, hasTarget, pushWorker, reminderOf } from './support/push.ts';
 
 const OFFER = '知らせを受け取りますか';
 
@@ -273,4 +273,80 @@ test('通知を断っていたら、端末の設定で直すことを伝える',
   await expect(section(page)).toContainText('通知が止められています');
   await expect(section(page).getByRole('switch')).toHaveCount(0);
   await look(page, '09-denied');
+});
+
+test('受け取っている端末でだけ、試しの通知を頼める。続けて押しても 1 つだけ出る', async ({
+  context,
+  page,
+}) => {
+  await fakePush(page);
+  await signUp(page, 'e2e-228@example.com');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const { worker, shown } = await pushWorker(context, page);
+  // 5 秒の待ちは、手で放すまで止める
+  await worker.evaluate(() => {
+    const original = self.setTimeout.bind(self);
+    const held: (() => void)[] = [];
+    Object.assign(self, {
+      held,
+      setTimeout: (run: () => void, wait: number) =>
+        wait === 5_000 ? held.push(run) : original(run, wait),
+    });
+  });
+  await tab(page, '設定').click();
+  await expect(main(page)).toHaveAttribute('aria-disabled', 'false');
+  const trial = section(page).getByRole('button', { name: '試しに知らせる' });
+  await expect(trial).toHaveCount(0);
+  await main(page).click();
+  await trial.click();
+  const accepted = section(page).getByText('5 秒ほど後に知らせます。');
+  await expect(accepted).toBeVisible();
+  await trial.click();
+  await expect(accepted).toBeVisible();
+  expect(await shown()).toEqual([]);
+  const release = () =>
+    worker.evaluate(() => {
+      const { held } = self as unknown as { held: (() => void)[] };
+      for (const run of held) run();
+      return held.length;
+    });
+  expect(await release()).toBe(1);
+  await expect
+    .poll(shown)
+    .toEqual([['お知らせの試しです', '音が鳴って、この通知が見えれば大丈夫です。']]);
+
+  await section(page).getByText('音やポップアップが出ないとき').click();
+  await expect(section(page).getByRole('heading', { level: 3 })).toHaveText(['Android', 'iPhone']);
+  await look(page, '10-trial');
+
+  await main(page).click();
+  await expect(main(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(trial).toHaveCount(0);
+});
+
+test('前の版の Service Worker が答えなければ、開き直すように伝える', async ({ page }) => {
+  await fakePush(page);
+  await signUp(page, 'e2e-229@example.com');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await tab(page, '設定').click();
+  await main(page).click();
+  // 前の版は、知らない頼みに答えない。答えを待つ 3 秒は、待たずに進める
+  await page.evaluate(() => {
+    const post = Reflect.get(ServiceWorker.prototype, 'postMessage') as (
+      ...sent: unknown[]
+    ) => void;
+    Object.assign(ServiceWorker.prototype, {
+      postMessage(this: ServiceWorker, message: unknown, ...rest: unknown[]) {
+        if (message !== 'try-notice') post.call(this, message, ...rest);
+      },
+    });
+    const original = window.setTimeout.bind(window);
+    Object.assign(window, {
+      setTimeout: (run: (...given: unknown[]) => void, wait?: number, ...given: unknown[]) =>
+        original(run, wait === 3_000 ? 0 : wait, ...given),
+    });
+  });
+  await section(page).getByRole('button', { name: '試しに知らせる' }).click();
+  await expect(section(page)).toContainText('アプリを開き直してください。');
+  await look(page, '11-trial-old');
 });

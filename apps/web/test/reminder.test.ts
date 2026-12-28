@@ -370,3 +370,28 @@ describe('リマインダーの合図', () => {
     expect(device.row).toMatchObject({ signals: true });
   });
 });
+
+describe('試しの通知', () => {
+  it('受け取っている端末でだけ頼み、サーバーには何も送らない', async () => {
+    const device = new Device();
+    const reminder = await device.open();
+    expect(await reminder.tryNotice()).toBe(false);
+    expect(device.trials).toBe(0);
+
+    await reminder.turnOn();
+    await device.idle();
+    const before = [device.loads, device.puts, device.dayCalls];
+    expect(await reminder.tryNotice()).toBe(true);
+    expect(device.trials).toBe(1);
+    expect([device.loads, device.puts, device.dayCalls]).toEqual(before);
+  });
+
+  it('Service Worker が答えないか、頼めなければ、false にする', async () => {
+    const device = new Device();
+    const reminder = await device.subscribed();
+    device.trial = () => Promise.resolve(false);
+    expect(await reminder.tryNotice()).toBe(false);
+    device.trial = () => Promise.reject(new Error('頼めない'));
+    expect(await reminder.tryNotice()).toBe(false);
+  });
+});

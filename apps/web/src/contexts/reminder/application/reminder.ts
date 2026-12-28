@@ -14,7 +14,7 @@ import {
   type SettledVault,
 } from './ports.ts';
 import { signalKey, vaultOfKey } from './progress.ts';
-import { CLOSED, type ReminderProblem, type ReminderState } from './state.ts';
+import { CLOSED, receivesNotices, type ReminderProblem, type ReminderState } from './state.ts';
 
 /** 続けて計算してよい長さ (ミリ秒)。超えたら、画面に順番を譲る */
 const SLICE = 8;
@@ -379,6 +379,14 @@ export function createReminder(ports: ReminderPorts) {
     });
   }
 
+  /**
+   * 試しの通知を、この端末だけで出す。サーバーは通さない
+   * @returns 頼めなければ false
+   */
+  async function tryNotice(): Promise<boolean> {
+    return receivesNotices(state) && (await push.tryNotice().catch(() => false));
+  }
+
   /** 1 つの保管庫を、この端末で切るか入れる。続けて押したら、最後のものだけを書く */
   function mute(vaultId: string, muted: boolean): void {
     const mine = opened;
@@ -650,6 +658,7 @@ export function createReminder(ports: ReminderPorts) {
     deliver,
     turnOn,
     turnOff,
+    tryNotice,
     mute,
     showNames,
     /** 端末の設定で許可を変えて、戻ってきたかもしれない */

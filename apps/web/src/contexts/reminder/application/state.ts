@@ -34,6 +34,10 @@ export interface ReminderState {
   readonly answered: boolean;
 }
 
+/** この端末に、いま知らせが届く */
+export const receivesNotices = ({ on, broken, permission }: ReminderState): boolean =>
+  on && !broken && permission === 'granted';
+
 export const CLOSED: ReminderState = {
   status: 'unknown',
   remembered: false,

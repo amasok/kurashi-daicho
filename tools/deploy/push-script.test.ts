@@ -75,7 +75,7 @@ it('文を作れたら、それを 1 つだけ出す。通知には、文のほ�
       found.title,
       {
         ...{ body: found.body, icon: '/apple-touch-icon.png' },
-        ...{ lang: 'ja', tag: 'reminder', renotify: true },
+        ...{ lang: 'ja', tag: 'reminder', renotify: true, vibrate: [200, 100, 200] },
       },
     ],
   ]);
@@ -151,4 +151,36 @@ it('リマインダーの合図を受けられるかを聞かれたときだけ�
   tell({ data: 'receives-signals', ports: [{ postMessage }] });
   expect(postMessage).toHaveBeenCalledExactlyOnceWith(true);
   expect(showNotification).not.toHaveBeenCalled();
+});
+
+it('試しを頼まれたら、5 秒後に、本物と同じ見せ方で 1 つだけ出す。本物は置き換えない', async () => {
+  vi.useFakeTimers();
+  const { fire, showNotification } = worker([], () => ({ title: 'あ', body: '' }));
+  const postMessage = vi.fn();
+  const ask = () => fire('message', { data: 'try-notice', ports: [{ postMessage }] });
+  const asked = [ask(), ask()];
+  expect(postMessage.mock.calls).toEqual([[true], [true]]);
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(showNotification).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await Promise.all(asked);
+  expect(showNotification).toHaveBeenCalledOnce();
+
+  await fire('push');
+  const [[title, trial] = [], [, real] = []] = showNotification.mock.calls;
+  expect(title).toBe('お知らせの試しです');
+  expect(trial).toEqual({
+    ...real,
+    ...{ tag: 'trial', body: '音が鳴って、この通知が見えれば大丈夫です。' },
+  });
+
+  // 出し終えたら、また試せる。出せなかった後も同じ
+  showNotification.mockRejectedValueOnce(new TypeError('出せない'));
+  const failing = expect(ask()).rejects.toThrow('出せない');
+  await vi.advanceTimersByTimeAsync(5_000);
+  await failing;
+  const again = ask();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await again;
+  expect(showNotification).toHaveBeenCalledTimes(4);
 });

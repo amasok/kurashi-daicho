@@ -1743,6 +1743,22 @@ footer.version {
   vertical-align: middle;
 }
 
+/* 音やポップアップが出ないとき */
+.notice-help {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.notice-help h3 {
+  margin: 8px 0 4px;
+  font-size: 15px;
+}
+
+.notice-help ol {
+  padding-left: 1.5em;
+  margin: 0 0 12px;
+}
+
 /* 知らせを受け取るかを聞く */
 .reminder-offer {
   flex-wrap: wrap;

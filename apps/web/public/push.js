@@ -8,21 +8,26 @@ const DEADLINES = '/';
 const PLAIN = { title: 'お知らせがあります', body: '開いて確かめてください。' };
 /** 文を待つ長さ (ミリ秒)。通知は、届いてから 5 秒のうちに出す */
 const WAIT = 4_500;
+/** 設定の「試しに知らせる」。その間に、画面を閉じるかロックできる */
+const TRIAL = { title: 'お知らせの試しです', body: '音が鳴って、この通知が見えれば大丈夫です。' };
+const TRIAL_WAIT = 5_000;
 
 self.addEventListener('push', (event) => {
   // 見えない通知を続けると、iPhone は許可を取り消す。何が届いても、必ず 1 つ出す
   event.waitUntil(notice().then((found) => show(found).catch(() => show(PLAIN))));
 });
 
-const show = async ({ title, body }) =>
+/** @param tag 同じ印の、前のものと置き換える */
+const show = async ({ title, body }, tag = 'reminder') =>
   self.registration.showNotification(title, {
     body,
     // どの環境のアイコンにもある名前
     icon: '/apple-touch-icon.png',
     lang: 'ja',
-    // 前のものと置き換える
-    tag: 'reminder',
+    tag,
     renotify: true,
+    // iPhone には、この指定がなく、無視される
+    vibrate: [200, 100, 200],
   });
 
 /** 失敗しない。間に合わなかった文は、後から出さない */
@@ -40,10 +45,26 @@ function notice() {
   });
 }
 
-// リマインダーの合図も受けられる版かを、画面が聞く (reminder の infrastructure/push.ts)。1 つ前の版は答えない
+// 画面からの頼み (reminder の infrastructure/push.ts)。知らないものには答えないので、画面は、前の版だと分かる
 self.addEventListener('message', (event) => {
+  // リマインダーの合図も受けられる版か
   if (event.data === 'receives-signals') event.ports[0]?.postMessage(true);
+  if (event.data === 'try-notice') {
+    event.waitUntil(tryNotice());
+    event.ports[0]?.postMessage(true);
+  }
 });
+
+let trying = null;
+/** 待つ間にまた頼まれても、1 つだけ出す */
+function tryNotice() {
+  trying ??= new Promise((resolve) => setTimeout(resolve, TRIAL_WAIT))
+    .then(() => show(TRIAL, 'trial'))
+    .finally(() => {
+      trying = null;
+    });
+  return trying;
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

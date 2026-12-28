@@ -50,6 +50,8 @@ export class Device {
   loads = 0;
   dayCalls = 0;
   dropFails = false;
+  trials = 0;
+  trial = () => Promise.resolve(true);
   puts = 0;
   /** 次からの要求を断る理由 */
   readonly refusals: Partial<Record<'load' | 'put' | 'remove' | 'days', ReminderErrorCode>> = {};
@@ -171,6 +173,10 @@ export class Device {
           this.target = null;
         },
         receivesSignals: () => Promise.resolve(this.signals.worker),
+        tryNotice: () => {
+          this.trials += 1;
+          return this.trial();
+        },
       },
       acceptsSignals: () => Promise.resolve(this.signals.server),
       memory: this.memory,

@@ -84,6 +84,8 @@ export interface PushPort {
   drop(): Promise<void>;
   /** 動いている Service Worker が、リマインダーの合図も受けられる新しいものか。答えがなければ false */
   receivesSignals(): Promise<boolean>;
+  /** Service Worker に、数秒後に試しの通知を出すように頼む。古いもので、答えがなければ false */
+  tryNotice(): Promise<boolean>;
 }
 
 /** 覚えた端末に置くもの。宛先と日付は置かず、比べるための印 (SHA-256) だけにする */
