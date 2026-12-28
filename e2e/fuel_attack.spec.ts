@@ -88,22 +88,10 @@ test('連打と 2 つのタブは 1 回分。直している間の、直し・�
   const other = await open(page, detail);
   errors.push(...watchErrors(other));
 
-  // 両方で開いて、同時に押す。ほかで記録されたと知らせる前に押した分は、1 回分
+  // 両方で開いて、同時に押す。どの順で届いても 1 回分
   for (const each of [page, other]) {
     await pressReady(each, '給油した');
     await fill(each, { '量（L）': '20' });
-    // 押した時に、知らせが出ていたかを覚える
-    await each.evaluate(() => {
-      document.addEventListener(
-        'submit',
-        () => {
-          document.body.dataset['told'] = String(
-            document.body.textContent.includes('給油の記録が変わりました'),
-          );
-        },
-        { capture: true },
-      );
-    });
   }
   await Promise.all([
     button(page, '記録する').click(),
@@ -118,10 +106,8 @@ test('連打と 2 つのタブは 1 回分。直している間の、直し・�
   ).toBeVisible();
   await sent(page);
   await sent(other);
-  const told = await Promise.all(
-    [page, other].map((each) => each.evaluate(() => document.body.dataset['told'] === 'true')),
-  );
-  const count = told.includes(true) ? 3 : 2;
+  // 知らせが出た後に押しても、1 度目は、同じ分でないかを尋ねて記録しない
+  const count = 2;
   await page.reload();
   await expect(summary(page)).toHaveText(`給油の記録 ${String(count)} 件を見る`);
   await other.reload();
