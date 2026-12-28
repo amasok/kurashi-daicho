@@ -149,6 +149,20 @@ describe('保存を壊しにいく', () => {
     expect(product().stocks).toEqual([stock(1, 4)]);
   });
 
+  it('「買った」を開いている間に、別のタブで数え直したら断り、古い量から足さない', async () => {
+    await count(1, 3);
+    const seen = seenPurchases(product());
+    const fields = boughtFields(product(), TODAY);
+    const after = recounted(product(), fields)?.after;
+    const other = await secondTab();
+    expect(await count(2, 8, undefined, other)).toBeNull();
+    await device.idle();
+    const purchase = { id: uuid(1), on: TODAY, quantity: 1, unit: '本' };
+    expect(await library.entries.addPurchase(id, seen, purchase, after)).toBe('changed');
+    expect(product()).not.toHaveProperty('purchases');
+    expect(product().stocks?.map(({ quantity }) => quantity)).toEqual([3, 8]);
+  });
+
   it('2 つのタブで同じ量を数えても、記録は 1 つ', async () => {
     const other = await secondTab();
     const seen = seenStocks(product());
