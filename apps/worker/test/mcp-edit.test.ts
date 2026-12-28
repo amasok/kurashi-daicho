@@ -706,7 +706,7 @@ describe('上限', () => {
     const change = { id, version: 1, note: '長いメモ'.repeat(100) };
     expect((await remover.result('update_product', change)).text).toContain('アプリで書き込める');
     expect((await remove(remover, { id: other, version: 1, name: FULL.name })).deleted).toBe(true);
-    server.env.LIBRARY_WRITE_DAILY_LIMIT = '100' as never;
+    server.env.LIBRARY_WRITE_DAILY_LIMIT = '100';
     await setUsage(account.request.accountId, 20_000_000);
     expect((await remover.result('update_product', change)).text).toContain('保存できる量');
     expect((await remove(remover, { id, version: 1, name: FULL.name })).deleted).toBe(true);

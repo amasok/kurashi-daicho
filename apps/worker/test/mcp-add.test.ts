@@ -495,7 +495,7 @@ describe('上限', () => {
     await add(agent, KETTLE);
     const refusal = async () => (await agent.result('add_product', { name: '架空の加湿器' })).text;
     expect(await refusal()).toContain('アプリで書き込める回数');
-    server.env.LIBRARY_WRITE_DAILY_LIMIT = '100' as never;
+    server.env.LIBRARY_WRITE_DAILY_LIMIT = '100';
     await env.DB.prepare('UPDATE product_counts SET products = 2000').run();
     expect(await refusal()).toContain('登録できる数');
     await env.DB.prepare('UPDATE product_counts SET products = 1').run();
