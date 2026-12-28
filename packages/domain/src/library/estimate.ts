@@ -33,6 +33,10 @@ export interface Spending {
   readonly months: number;
 }
 
+/** 月の平均に入れるのは、この日より後 */
+export const spendingAfter = (today: CalendarDate, months: number): CalendarDate =>
+  addMonths(today, -months);
+
 /**
  * 直近 6 か月に払った額の、月の平均。はじめの記録から 6 か月たっていなければ、たった月数で割り、
  * 1 か月に満たない分は 1 か月と数える
@@ -45,12 +49,12 @@ export function recentSpending(
 ): Spending | undefined {
   if (paid.length === 0) return undefined;
   const isAllWithin = (months: number) => {
-    const from = addMonths(today, -months);
+    const from = spendingAfter(today, months);
     return paid.every(({ on }) => on > from);
   };
   let months = 1;
   while (months < RULES.months && !isAllWithin(months)) months += 1;
-  const from = addMonths(today, -months);
+  const from = spendingAfter(today, months);
   const total = paid.reduce((sum, { on, price }) => (on > from ? sum + price : sum), 0);
   return { monthly: toYen(total / months), months };
 }

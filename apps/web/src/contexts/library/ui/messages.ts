@@ -38,6 +38,7 @@ import {
   type Payment,
   type ProductLink,
   type Purchase,
+  type Stock,
   type Side,
   uncheckedItems,
   type UrlProblem,
@@ -261,6 +262,7 @@ export const CONFLICT_NAMES = {
   payment: '支払い',
   history: '更新と金額の記録',
   purchase: '買った記録',
+  stock: '家にある量',
   care: 'メンテ',
   careLog: 'メンテの記録',
   fuel: '給油',
@@ -688,6 +690,13 @@ const purchaseText = (
     note,
   );
 
+const stockText = ({ on, quantity, unit, extra }: Stock): string =>
+  linesOf(
+    `${dateText(on)}に、家に ${quantityText({ quantity, unit })}`,
+    extra !== undefined &&
+      `買った記録より ${quantityText({ quantity: extra, unit })} 多いのを、そのままにした`,
+  );
+
 /** 1 行ずつ「項目 値」にする */
 const rowsText = (rows: readonly (readonly [string, string])[]): string =>
   linesOf(...rows.map((row) => row.join(' ')));
@@ -804,6 +813,10 @@ export function sideText(
       const purchase = conflict[side];
       return purchase ? purchaseText(purchase, amountText) : 'なし';
     }
+    case 'stock': {
+      const stock = conflict[side];
+      return stock ? stockText(stock) : 'なし';
+    }
     case 'care': {
       const task = conflict[side];
       return task ? careTaskText(task) : 'なし';
@@ -869,6 +882,7 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'payment',
       'history',
       'purchase',
+      'stock',
       'care',
       'careLog',
       'fuel',

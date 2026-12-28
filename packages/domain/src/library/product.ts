@@ -45,6 +45,8 @@ export const MAX_PURCHASES = 100;
 /** 買った量と、標準の量の上限と下限 */
 export const MAX_QUANTITY = 999_999;
 export const MIN_QUANTITY = 0.001;
+/** 1 つの記録に入れられる、家にある量の記録の数。超えたら、古いものから外す。記録の大きさに収まる数 */
+export const MAX_STOCKS = 12;
 /** 量の単位、買った店、買った記録のメモの長さの上限。100 回分が、記録の大きさに収まるように短くする */
 export const MAX_UNIT_LENGTH = 10;
 export const MAX_SHOP_LENGTH = 40;
@@ -178,6 +180,18 @@ export interface Purchase {
   readonly unit?: string;
   readonly shop?: string;
   readonly note?: string;
+}
+
+/** 数えた日の終わりに、家にある量。範囲を外れた値の扱いは `stocks.ts` */
+export interface Stock {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  readonly on: CalendarDate;
+  /** なくなっていれば 0 */
+  readonly quantity: number;
+  readonly unit?: string;
+  /** 買った記録より多く残っていて、人が「そのまま」にした量 */
+  readonly extra?: number;
 }
 
 /** 定期メンテの、やること。範囲を外れた値の扱いは `care.ts` */
@@ -390,6 +404,7 @@ export interface Product {
   readonly history?: readonly HistoryEntry[];
   readonly standard?: Standard;
   readonly purchases?: readonly Purchase[];
+  readonly stocks?: readonly Stock[];
   readonly care?: readonly CareTask[];
   readonly careLog?: readonly CareRecord[];
   readonly vehicle?: Vehicle;
@@ -447,21 +462,22 @@ const integer =
   (min: number, max: number): Check =>
   (value) =>
     Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
-const fieldsOf =
-  (checks: Record<string, Check>): Check =>
-  (value) =>
-    isFields(value) && conforms(value, checks);
+const fieldsOf = (checks: Record<string, Check>): Check => {
+  const list = Object.entries(checks);
+  return (value) => isFields(value) && conforms(value, list);
+};
 /** ID (か `key` の項目) で 1 つに決まる、checks に合うものの並び */
-const listOf =
-  (
-    checks: Record<string, Check>,
-    also: (fields: Fields) => boolean = () => true,
-    key = 'id',
-  ): Check =>
-  (value) =>
+const listOf = (
+  checks: Record<string, Check>,
+  also: (fields: Fields) => boolean = () => true,
+  key = 'id',
+): Check => {
+  const list = Object.entries(checks);
+  return (value) =>
     Array.isArray(value) &&
-    value.every((item) => isFields(item) && conforms(item, checks) && also(item)) &&
+    value.every((item) => isFields(item) && conforms(item, list) && also(item)) &&
     new Set(value.map((item: Fields) => item[key])).size === value.length;
+};
 
 const isId = matches(ID);
 const isTime = integer(0, MAX_TIME);
@@ -556,6 +572,14 @@ const PURCHASE = {
   shop: optional(isAnyText),
   note: optional(isAnyText),
 } satisfies Record<keyof Purchase, Check>;
+
+const STOCK = {
+  id: matches(CARE_ID),
+  on: isDate,
+  quantity: isNumber,
+  unit: optional(isAnyText),
+  extra: optional(isNumber),
+} satisfies Record<keyof Stock, Check>;
 
 const CARE = {
   id: matches(CARE_ID),
@@ -691,6 +715,7 @@ const PRODUCT = {
   history: optional(listOf(HISTORY)),
   standard: optional(fieldsOf(STANDARD)),
   purchases: optional(listOf(PURCHASE)),
+  stocks: optional(listOf(STOCK)),
   care: optional(listOf(CARE)),
   careLog: optional(listOf(CARE_LOG)),
   vehicle: optional(fieldsOf(VEHICLE)),
@@ -708,6 +733,8 @@ const PRODUCT = {
   deletedAt: optional(isTime),
 } satisfies Record<keyof Product, Check>;
 
+const PRODUCT_CHECKS = Object.entries(PRODUCT);
+
 /** この版が知っている項目の名前。これ以外は、知らない項目として残す */
 export const KNOWN_FIELDS = {
   product: Object.keys(PRODUCT),
@@ -720,6 +747,7 @@ export const KNOWN_FIELDS = {
   history: Object.keys(HISTORY),
   standard: Object.keys(STANDARD),
   purchase: Object.keys(PURCHASE),
+  stock: Object.keys(STOCK),
   care: Object.keys(CARE),
   careLog: Object.keys(CARE_LOG),
   vehicle: Object.keys(VEHICLE),
@@ -734,7 +762,7 @@ export const KNOWN_FIELDS = {
 export function parseProduct(json: string): ParsedProduct {
   const value = parseJson(json);
   if (!isFields(value) || !PRODUCT.format(value.format)) return { status: 'invalid' };
-  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT);
+  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT_CHECKS);
   if (value.format !== PRODUCT_FORMAT) {
     return { status: 'newer', product: readable ? (value as unknown as NewerProduct) : undefined };
   }
@@ -766,11 +794,18 @@ function isFields(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function conforms(fields: Fields, checks: Record<string, Check>): boolean {
-  return Object.entries(checks).every(([name, check]) => check(fields[name]));
+// 一覧を出すたびに、すべての記録のすべての項目を通るので、並びを作り直さない
+function conforms(fields: Fields, checks: readonly (readonly [string, Check])[]): boolean {
+  for (const [name, check] of checks) if (!check(fields[name])) return false;
+  return true;
 }
 
 function isWithin(value: unknown, depth: number): boolean {
   if (typeof value !== 'object' || value === null) return true;
-  return depth > 0 && Object.values(value).every((child) => isWithin(child, depth - 1));
+  if (depth === 0) return false;
+  // 文字と数は、呼び出さずに飛ばす。買った記録が多いと、ここで時間がかかる
+  for (const child of Array.isArray(value) ? value : Object.values(value)) {
+    if (typeof child === 'object' && !isWithin(child, depth - 1)) return false;
+  }
+  return true;
 }

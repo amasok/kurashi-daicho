@@ -50,8 +50,8 @@ export async function holdRecords(perVault: number): Promise<number> {
           warranties: [],
           documents: [],
           note: '架空の覚え書き。'.repeat(20),
-          // 10 に 1 つは、買った記録がいっぱいの消耗品
-          ...(index % 10 === 0 && { kind: 'supply', purchases: purchasesUntil(now) }),
+          // 50 に 1 つ (5,000 個なら 100 個) は、買った記録がいっぱいの消耗品
+          ...(index % 50 === 0 && { kind: 'supply', purchases: purchasesUntil(now) }),
         } as never);
         const state = { id, change: 1, changedAt: now, deletedAt: null, ...sealed };
         return { id, copy: { generation: 1, state }, unread: null };
