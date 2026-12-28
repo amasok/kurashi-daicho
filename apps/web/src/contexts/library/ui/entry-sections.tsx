@@ -29,7 +29,7 @@ import { PricePanel } from './payment-form.tsx';
 import { Icon } from './pictures.tsx';
 import { RenewPanel } from './renew.tsx';
 
-type Props = Pick<ScreenProps, 'library' | 'navigation'> & {
+export type SectionProps = Pick<ScreenProps, 'library' | 'navigation'> & {
   entry: ProductEntry;
   today: CalendarDate;
   disabled: boolean;
@@ -48,7 +48,7 @@ export function SectionHead({ title, children }: { title: string; children?: Rea
 }
 
 /** 期限と保証。手放したものは、日付だけを見せる */
-export function Deadlines(props: Props) {
+export function Deadlines(props: SectionProps) {
   const { entry, today, disabled, navigation } = props;
   const { product } = entry;
   /** 更新した期限と、次の日付 */
@@ -111,7 +111,7 @@ function DeadlineCard({
   deadline,
   seen,
   onRenewed,
-}: Props & {
+}: SectionProps & {
   /** 自動で続くものの日付は、次の日にしてある */
   deadline: ListedDeadline;
   seen: Deadline | Warranty;
@@ -219,8 +219,8 @@ export function usePanel<Name extends string>() {
   return [card, panel, change] as const;
 }
 
-/** 更新した結果。押したボタンは消えるので、フォーカスをここへ移す */
-function Done({ text }: { text: string | null }) {
+/** 更新したか、買った結果。押したボタンは消えるので、フォーカスをここへ移す */
+export function Done({ text }: { text: string | null }) {
   const notice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (text !== null) notice.current?.focus();
@@ -237,7 +237,7 @@ function Done({ text }: { text: string | null }) {
 }
 
 /** 続く支払い。金額は、記録から求める */
-export function Payments(props: Props) {
+export function Payments(props: SectionProps) {
   const { entry, disabled, navigation, today } = props;
   const { product } = entry;
   const { payments = [] } = product;
@@ -270,7 +270,7 @@ function PaymentCard({
   disabled,
   viewOnly,
   payment,
-}: Props & { payment: Payment }) {
+}: SectionProps & { payment: Payment }) {
   const { product } = entry;
   const [card, panel, setPanel] = usePanel<'price'>();
   const name = oneLine(payment.name);
@@ -361,7 +361,7 @@ function PaymentCard({
 }
 
 /** 記録の 1 行。直せるときは、押すと直す画面へ移る */
-function HistoryRow({
+export function HistoryRow({
   to,
   Link,
   title,
@@ -369,9 +369,9 @@ function HistoryRow({
   amount,
 }: {
   to: string | null;
-  Link: Props['navigation']['Link'];
+  Link: SectionProps['navigation']['Link'];
   title: string;
-  details?: readonly string[];
+  details?: readonly ReactNode[];
   amount?: ReactNode;
 }) {
   const row = (
@@ -403,7 +403,7 @@ function HistoryRow({
  * 更新の記録。新しいものから。続く支払いの金額だけの記録は、「お金」に出す。
  * 支払いのほうが、ほかの端末で消えていたら、消せるようにここに出す
  */
-export function Renewals({ entry, navigation, disabled }: Props) {
+export function Renewals({ entry, navigation, disabled }: SectionProps) {
   const { product } = entry;
   const renewals = historyOf(product)
     .filter(

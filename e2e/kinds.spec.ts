@@ -83,8 +83,9 @@ test('5 種類を、名前だけでも、くわしくも登録して直せる', 
 
   await pressReady(page, '登録');
   await expect(title(page, '何を登録しますか')).toBeFocused();
-  // 消耗品は、入れる画面ができるまで出さない
-  await expect(page.locator('.kinds strong')).toHaveText(['製品', '車', '家', '契約', '人']);
+  await expect(page.locator('.kinds strong')).toHaveText([
+    ...['製品', '車', '家', '契約', '人', '消耗品'],
+  ]);
   await look(page, '01-kinds');
   await page.getByRole('button', { name: /^製品/ }).click();
   await expect(page.getByLabel('型番')).toBeHidden();

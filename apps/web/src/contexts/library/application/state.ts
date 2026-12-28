@@ -254,6 +254,8 @@ export type WriteProblem =
   | 'too-many-deadlines'
   | 'too-many-payments'
   | 'too-many-history'
+  /** 買った記録がいっぱいで、残っているどれよりも古い */
+  | 'too-old'
   /** 次の期限が、いまの期限より後でない */
   | 'not-later'
   /** 開いた中身が、記録と違うか、受け付けない形式 */

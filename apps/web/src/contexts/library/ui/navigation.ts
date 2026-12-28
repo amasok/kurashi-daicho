@@ -43,6 +43,9 @@ export const paymentPath = (id: string, paymentId = 'new'): string =>
   `/products/${id}/payments/${paymentId}`;
 export const historyPath = (id: string, entryId: string): string =>
   `/products/${id}/history/${entryId}`;
+/** 買った記録を 1 つずつ直す画面。足すのは、詳細と期限の画面の中で行う */
+export const purchasePath = (id: string, purchaseId: string): string =>
+  `/products/${id}/purchases/${purchaseId}`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 export type Route =
@@ -61,7 +64,7 @@ export type Route =
       readonly id: string;
       readonly entryId: string | null;
     }
-  | { readonly screen: 'history'; readonly id: string; readonly entryId: string };
+  | { readonly screen: 'history' | 'purchase'; readonly id: string; readonly entryId: string };
 
 const ROUTES: Partial<Record<string, Route>> = {
   '/products/new': { screen: 'new' },
@@ -89,14 +92,17 @@ export function routeOf(path: string): Route | null {
     /^\/products\/([0-9a-f-]{36})\/links\/([0-9a-f-]{36})$/.exec(path) ?? [];
   if (pasted !== undefined && linkId !== undefined) return { screen: 'link', id: pasted, linkId };
   const [, holder, list, entryId] =
-    /^\/products\/([0-9a-f-]{36})\/(deadlines|payments|history)\/(new|[0-9a-f-]{36})$/.exec(path) ??
-    [];
+    /^\/products\/([0-9a-f-]{36})\/(deadlines|payments|history|purchases)\/(new|[0-9a-f-]{36})$/.exec(
+      path,
+    ) ?? [];
   if (holder !== undefined && entryId !== undefined) {
-    if (list !== 'history') {
+    if (list === 'deadlines' || list === 'payments') {
       const screen = list === 'deadlines' ? 'deadline' : 'payment';
       return { screen, id: holder, entryId: entryId === 'new' ? null : entryId };
     }
-    if (entryId !== 'new') return { screen: 'history', id: holder, entryId };
+    if (entryId !== 'new') {
+      return { screen: list === 'history' ? 'history' : 'purchase', id: holder, entryId };
+    }
   }
   return ROUTES[path] ?? null;
 }
@@ -105,5 +111,5 @@ export function routeOf(path: string): Route | null {
 export const isForm = (path: string): boolean =>
   [
     ...['new', 'edit', 'new-document', 'picture', 'link'],
-    ...['deadline', 'payment', 'history'],
+    ...['deadline', 'payment', 'history', 'purchase'],
   ].includes(routeOf(path)?.screen ?? '');

@@ -321,6 +321,7 @@ function Row({
 
 /** 「2026年11月3日に売った」 */
 function disposedText(product: ProductEntry['product'], on: CalendarDate): string {
+  if (kindOf(product) === 'supply') return `${dateText(on)}に買うのをやめた`;
   const how = disposalOf(product)?.how;
   return `${dateText(on)}に${how !== undefined && isKnownHow(how) ? DISPOSAL_NAMES[how] : '手放した'}`;
 }

@@ -64,7 +64,19 @@ it('種類・期限・支払い・書類の名前と、手放した相手でも�
 
 it('消した書類と、取り消した手放しの相手では、見つけない', () => {
   const removed = { ...document, name: '消した証券', deletedAt: 1 };
-  const kept = searchKeys({ ...without(everything, 'disposedOn'), documents: [removed] });
+  const kept = searchKeys({
+    ...without(everything, 'disposedOn', 'purchases'),
+    documents: [removed],
+  });
   expect(matchesSearch(kept, '証券')).toBe(false);
   expect(matchesSearch(kept, 'ほしぞら商店')).toBe(false);
+});
+
+it('買った店とメモでも探せる。金額と量では見つけない', () => {
+  const purchases = [
+    { id: 'p1', on: '2026-12-01', price: 1280, quantity: 15, shop: 'みどり薬局', note: '特売の日' },
+  ] as unknown as NonNullable<(typeof product)['purchases']>;
+  const keys = searchKeys({ ...product, purchases });
+  for (const word of ['みどり', 'ミドリ薬局', '特売']) expect(matchesSearch(keys, word)).toBe(true);
+  for (const word of ['1280', '15']) expect(matchesSearch(keys, word)).toBe(false);
 });

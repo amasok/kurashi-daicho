@@ -1,6 +1,7 @@
 import {
   accepts,
   addEntry,
+  addPurchase,
   type CalendarDate,
   type Deadline,
   type HistoryEntry,
@@ -11,19 +12,24 @@ import {
   parseProduct,
   type Payment,
   type Product,
+  type Purchase,
+  type PurchaseInput,
   removeDeadline,
   removeHistory,
   removeNote,
   removePayment,
+  removePurchase,
   type Renewal,
   renewDeadline,
   replaceEntry,
+  replacePurchase,
   withNotice,
 } from '@torisetsu/domain/library';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import type { WriteProblem } from './state.ts';
+import { type SeenPurchases, seenPurchases } from './supply-input.ts';
 
-type Item = 'deadline' | 'payment' | 'history' | 'warranty';
+type Item = 'deadline' | 'payment' | 'history' | 'warranty' | 'purchase';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -33,7 +39,7 @@ const isSeen = (product: Product, item: Item, seen: { readonly id: string }): bo
 const isTaken = (product: Product, item: Item, id: string): boolean =>
   itemValue(product, itemKey(item, id)).value !== undefined;
 
-/** 期限・支払い・更新と金額の記録を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 期限・支払い・更新と金額の記録・買った記録を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -150,6 +156,21 @@ export function createEntries({
 
     removeHistory: (productId: string, seen: HistoryEntry): Result =>
       change(productId, 'history', seen, (product) => removeHistory(product, seen.id, now())),
+
+    /**
+     * 「買った」。記録を 1 つ足す
+     * @param seen 見せていた、買った記録と標準の量。変わっていたら断る。2 つのタブで押しても、1 回分にするため
+     */
+    addPurchase: (productId: string, seen: SeenPurchases, purchase: PurchaseInput): Result =>
+      amend(productId, (product) =>
+        isEqual(seenPurchases(product), seen) ? addPurchase(product, purchase, now()) : 'changed',
+      ),
+
+    editPurchase: (productId: string, seen: Purchase, purchase: PurchaseInput): Result =>
+      change(productId, 'purchase', seen, (product) => replacePurchase(product, purchase, now())),
+
+    removePurchase: (productId: string, seen: Purchase): Result =>
+      change(productId, 'purchase', seen, (product) => removePurchase(product, seen.id, now())),
   };
 }
 

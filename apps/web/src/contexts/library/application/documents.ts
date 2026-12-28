@@ -89,9 +89,6 @@ class NotSentYet extends Error {}
 /** 開けなかったファイルを、次に取りに行くまでの間隔。続くほど長くする */
 const REST_DELAYS = [5_000, 15_000, 60_000, 5 * 60_000] as const;
 
-const jsonBytes = (product: Product): number =>
-  new TextEncoder().encode(JSON.stringify(product)).length;
-
 /** 見せていたリンクが、そのまま残っているか */
 const isSeen = (product: Product, seen: ProductLink): boolean =>
   linksOf(product).some(
@@ -170,10 +167,7 @@ export function createDocuments(host: {
       if (typeof decided === 'string') return decided;
       const product = tidied(shown, decided, checkedAt());
       const queued = await enqueue(vault, shown, product, added.map(toUnsent));
-      const problem = saveProblem(queued, product, latest);
-      // まとめて大きさの上限を超えたものは、1 つずつしか減らせない。収まるまでは、送らずに端末に残す
-      const isShrinking = problem === 'too-large' && jsonBytes(product) < jsonBytes(latest);
-      return problem && !isShrinking ? problem : { put: [queued] };
+      return saveProblem(queued, product, latest) ?? { put: [queued] };
     });
 
   /** 送りかけのファイルを、サーバーからも消す。伝わらなくても、1 日で消える */

@@ -6,6 +6,7 @@ import {
   MAX_NOTE_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   parseCalendarDate,
+  type Product,
   readLinkUrl,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
@@ -65,6 +66,7 @@ import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './product.tsx';
+import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 
 /** 選べる長さ (月)。ほかの長さは、終わりの日で入れてもらう */
 const TERMS = [6, 12, 24, 36, 60, 120];
@@ -74,6 +76,9 @@ const MISTAKES = {
   name: '名前を入れてください。',
   amount: '金額は、「980」のように数字だけで入れてください。',
   dueOn: '日付を確かめてください。',
+  boughtOn: BOUGHT_MISTAKES.on,
+  quantity: BOUGHT_MISTAKES.quantity,
+  unit: BOUGHT_MISTAKES.unit,
   purchasedOn: '購入日を確かめてください。',
   startsOn: '保証の始まりの日を確かめてください。',
   endsOn: '保証の終わりの日を入れてください。',
@@ -233,7 +238,7 @@ function Form({
   const submit = () => {
     if (!writable || busy) return;
     const found =
-      findMistake(form.current, input) ??
+      findMistake(form.current, input, editor.start) ??
       (isNew && vault === null && vaults.length > 0 ? 'vault' : null);
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
@@ -459,6 +464,44 @@ function Form({
                 延長保証を足す
               </button>
             )}
+            {takes('purchases') && (
+              <QuantityFields
+                field={field}
+                label="標準の量"
+                hint="1 回に買う量です。買った量を省くと、この量で記録します。"
+                value={input.standard}
+                onChange={(standard) => {
+                  set({ standard });
+                }}
+              />
+            )}
+            {takes('purchases') && input.first && (
+              <fieldset className="warranty">
+                <legend>はじめの買った記録</legend>
+                <div className="field-pair">
+                  <DateField
+                    {...field('boughtOn')}
+                    label="買った日"
+                    max={today}
+                    value={input.first.boughtOn}
+                    onChange={(boughtOn) => {
+                      setFirst({ boughtOn });
+                    }}
+                  />
+                  <AmountField
+                    {...field('amount')}
+                    label="払った額"
+                    value={input.first.amount}
+                    onChange={(amount) => {
+                      setFirst({ amount });
+                    }}
+                  />
+                </div>
+                <p className="aside">
+                  払った額を、税込みの円で入れると、1 回目の記録になります。空なら、記録しません。
+                </p>
+              </fieldset>
+            )}
             {takes('cancellation') && (
               <CancellationFields
                 value={input.cancellation}
@@ -536,7 +579,7 @@ function Form({
                 </p>
               )}
             </div>
-            <ProblemText problem={problem} text={problemTextFor(input)} />
+            <ProblemText problem={problem} text={problemTextFor({ ...editor.start, ...input })} />
             <button type="submit" className="button button-main" aria-disabled={busy || !writable}>
               保存する
             </button>
@@ -763,9 +806,13 @@ function WarrantyDates({
 }
 
 /** 直してもらう欄の名前。途中まで打った日付は、値が空になるので、欄に聞く */
-function findMistake(form: HTMLFormElement | null, input: ProductInput): string | null {
+function findMistake(
+  form: HTMLFormElement | null,
+  input: ProductInput,
+  before: Product | null,
+): string | null {
   const invalid = invalidField(form);
   if (invalid !== undefined) return invalid;
-  const mistake = firstMistake(input);
+  const mistake = firstMistake(input, before);
   return mistake && [mistake.item, mistake.id].filter(Boolean).join(' ');
 }

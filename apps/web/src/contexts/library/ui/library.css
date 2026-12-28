@@ -141,7 +141,50 @@
   color: inherit;
 }
 
+/* 期限の画面の、期限とは別の枠 */
+
+.soon-frame {
+  padding: 14px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.soon-frame .items > li:last-child {
+  border-bottom: 0;
+}
+
+.soon-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.soon-row a {
+  flex: 1;
+  min-width: 0;
+}
+
+.soon-frame .entry-panel {
+  padding-bottom: 14px;
+  margin-top: 0;
+}
+
+/* まだ何も伝えていない知らせの場所に、すき間を空けない */
+.list > [role='status']:empty {
+  position: absolute;
+}
+
+.stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* お金 */
+
+.spending strong {
+  font-size: 18px;
+}
 
 .totals {
   display: flex;

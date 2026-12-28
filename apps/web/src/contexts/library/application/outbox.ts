@@ -313,7 +313,8 @@ export async function enqueue(
 
 /**
  * 端末に置く前に断る理由。直せば保存できる
- * @param before 変える前の製品。まとめた結果 40 枚を超えたものは、減らせるように、増やすときだけ断る
+ * @param before 変える前の製品。まとめた結果、枚数か大きさの上限を超えたものは、減らせるように、増やすときだけ断る。
+ * 減らした後もまだ大きすぎれば、収まるまでは、送らずに端末に残す
  */
 export function saveProblem(
   { pending }: Shown,
@@ -325,8 +326,12 @@ export function saveProblem(
   const isLarge = pending?.next
     ? isTooLarge(product, pending.next.record.length)
     : pending?.refused === 'too-large';
-  return isLarge ? 'too-large' : null;
+  const isShrinking = before !== null && jsonBytes(product) < jsonBytes(before);
+  return isLarge && !isShrinking ? 'too-large' : null;
 }
+
+const jsonBytes = (product: Product): number =>
+  new TextEncoder().encode(JSON.stringify(product)).length;
 
 /** まだ 1 度も送っていない書類。サーバーは、そのファイルを製品に付けていない */
 export function isUnsentDocument({ pending, contents }: Shown, documentId: string): boolean {

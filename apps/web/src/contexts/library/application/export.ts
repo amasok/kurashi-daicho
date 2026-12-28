@@ -16,6 +16,7 @@ import {
   type Product,
   type ProductDocument,
   type ProductFile,
+  purchasesOf,
   warrantyExpiry,
   type WarrantyType,
 } from '@torisetsu/domain/library';
@@ -408,6 +409,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '公式サイト',
     '書類',
     'リンク',
+    '標準の量',
+    '買った記録',
   ];
   const rows = readable.map(({ id, product }) => [
     vault,
@@ -449,9 +452,26 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     linksOf(product)
       .map(({ type, name, url }) => `${DOCUMENT_NAMES[type]} ${oneLine(name)} ${url}`)
       .join('\n'),
+    product.standard && quantityText(product.standard),
+    purchasesOf(product)
+      .map(({ on, price, quantity, unit = '', shop, note }) =>
+        [
+          on,
+          price !== undefined && `${String(price)} 円`,
+          quantity !== undefined && quantityText({ quantity, unit }),
+          shop !== undefined && oneLine(shop),
+          note !== undefined && oneLine(note),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
+
+const quantityText = ({ quantity, unit = '' }: { quantity: number; unit?: string }): string =>
+  `${String(quantity)} ${oneLine(unit)}`.trimEnd();
 
 const deadlineText = (deadline: ReturnType<typeof nearestDeadline>): string | undefined =>
   deadline && `${deadline.dueOn} ${oneLine(deadline.name)}`;

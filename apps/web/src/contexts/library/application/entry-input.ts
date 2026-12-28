@@ -23,7 +23,8 @@ import {
   type Product,
   type Renewal,
 } from '@torisetsu/domain/library';
-import { isDateOrBlank, parsePrice } from './product-input.ts';
+import { parsePrice } from './price.ts';
+import { isDateOrBlank } from './product-input.ts';
 
 // 期限・支払い・更新と金額の記録の入力。空の欄は、項目ごと外す。空のまま入れると、記録ごと読めなくなる
 

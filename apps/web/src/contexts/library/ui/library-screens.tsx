@@ -28,6 +28,7 @@ import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
+import { PurchaseScreen } from './purchase-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
 import { EditGate } from './vault.tsx';
@@ -241,6 +242,14 @@ export function LibraryScreens({
         key={`history ${route.entryId}`}
         entry={entry}
         entryId={route.entryId}
+      />
+    ) : route.screen === 'purchase' ? (
+      <PurchaseScreen
+        {...screen}
+        key={`purchase ${route.entryId}`}
+        entry={entry}
+        purchaseId={route.entryId}
+        today={today}
       />
     ) : null;
   const detail = form ? (

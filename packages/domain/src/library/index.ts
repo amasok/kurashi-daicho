@@ -87,6 +87,7 @@ export {
   purchasesOf,
   removePurchase,
   replacePurchase,
+  type Spending,
   supplyOutlook,
   supplySpending,
   type UnitPrice,

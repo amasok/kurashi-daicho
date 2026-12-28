@@ -17,6 +17,14 @@ const done = <T>(request: IDBRequest<T>) =>
     };
   });
 
+/** 今日まで 10 日ごとに、100 回買った */
+const purchasesUntil = (now: number) =>
+  Array.from({ length: 100 }, (_, index) => ({
+    id: crypto.randomUUID(),
+    on: new Date(now - index * 10 * 864e5).toISOString().slice(0, 10),
+    ...{ price: 1280, quantity: 1.5, unit: 'kg', shop: '架空商店' },
+  }));
+
 /** @returns 置いた保管庫の数 */
 export async function holdRecords(perVault: number): Promise<number> {
   const identity = await done(indexedDB.open('torisetsu'));
@@ -42,6 +50,8 @@ export async function holdRecords(perVault: number): Promise<number> {
           warranties: [],
           documents: [],
           note: '架空の覚え書き。'.repeat(20),
+          // 10 に 1 つは、買った記録がいっぱいの消耗品
+          ...(index % 10 === 0 && { kind: 'supply', purchases: purchasesUntil(now) }),
         } as never);
         const state = { id, change: 1, changedAt: now, deletedAt: null, ...sealed };
         return { id, copy: { generation: 1, state }, unread: null };

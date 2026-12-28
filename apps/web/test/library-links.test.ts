@@ -202,10 +202,10 @@ describe('書き出し', () => {
     const { json, csv } = await exportedBy(library.exportAll());
     const { products } = JSON.parse(json) as { products: object[] };
     expect(products).toMatchObject([{ links: links(library) }]);
-    expect(csv).toContain(',"リンク"\r\n');
+    expect(csv).toContain(',"リンク","標準の量","買った記録"\r\n');
     // 名前の改行で、別のリンクに見せない
     expect(csv).toContain(
-      `"説明書 取扱説明書 ${MANUAL.url}\nレシート 1 枚目 レシート 2 枚目 https://evil.example/ ${RECEIPT.url}"\r\n`,
+      `"説明書 取扱説明書 ${MANUAL.url}\nレシート 1 枚目 レシート 2 枚目 https://evil.example/ ${RECEIPT.url}",,""\r\n`,
     );
   });
 

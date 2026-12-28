@@ -149,7 +149,7 @@ describe('消耗品の記録があるときの、画面の関数', () => {
     expired: [],
   })) as unknown as Parameters<typeof listProducts>[0];
 
-  it('一覧・検索・期限・お金の関数が壊れず、期限とお金に混ざらない', () => {
+  it('一覧・検索・期限・お金の関数が壊れず、期限と続く支払いに混ざらない', () => {
     const items = listProducts(entries, TODAY);
     expect(items.length).toBeGreaterThan(0);
     expect(search(items, '消耗品')).toHaveLength(items.length);
@@ -158,7 +158,7 @@ describe('消耗品の記録があるときの、画面の関数', () => {
       ...{ overdue: [], within30Days: [], withinHalfYear: [], later: [] },
     });
     expect(listMoney(items, TODAY)).toEqual({ monthly: 0, yearly: 0, paying: [], changes: [] });
-    expect([hasMoney(entries), hasNotice(entries)]).toEqual([false, false]);
+    expect([hasMoney(entries), hasNotice(entries)]).toEqual([true, false]);
     expect(usedKinds(items)).toEqual(['supply']);
     expect(usageOf(entries).products).toBe(products.length);
     expect(listDisposed(entries).length).toBe(1);

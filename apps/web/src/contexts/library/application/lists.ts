@@ -16,10 +16,12 @@ import {
   type ProductDocument,
   searchKeys,
   shownDeadlines,
+  supplyOutlook,
   totalsOf,
   withoutExpired,
 } from '@torisetsu/domain/library';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
+import { isSupply } from './supply-input.ts';
 
 /** 期限の画面に出す期限。自動で続くものは、次の日にしてある */
 export type ShownDeadline = ReturnType<typeof shownDeadlines>[number];
@@ -173,6 +175,26 @@ export function listDeadlines(entries: readonly ProductEntry[], today: CalendarD
 
 const JAPANESE = new Intl.Collator('ja');
 
+/** 「そろそろ買うもの」の 1 行 */
+export interface SoonRow {
+  readonly entry: ProductEntry;
+  readonly dueOn: CalendarDate;
+  /** 目安の日まで。過ぎていれば負の数 */
+  readonly daysLeft: number;
+}
+
+/** 買う目安が近いものと、過ぎたもの。近い順で、同じ日なら名前の順。買わなくなったらしいものは入れない */
+export function listSoon(entries: readonly ProductEntry[], today: CalendarDate): SoonRow[] {
+  const nameOf = ({ entry: { product } }: SoonRow) => product.nickname ?? product.name;
+  return entries
+    .flatMap((entry) => {
+      const outlook = supplyOutlook(entry.product, today);
+      if (outlook?.status !== 'soon') return [];
+      return [{ entry, dueOn: outlook.dueOn, daysLeft: outlook.daysLeft }];
+    })
+    .sort((a, b) => a.daysLeft - b.daysLeft || JAPANESE.compare(nameOf(a), nameOf(b)));
+}
+
 /** お金の画面の、払っているものの 1 行 */
 export interface PayingRow extends Paying {
   readonly entry: ProductEntry;
@@ -219,9 +241,17 @@ export function listMoney(items: readonly ListItem[], today: CalendarDate): Mone
   };
 }
 
-/** メニューに「お金」を出すか。使っているものに、続く支払いの金額が 1 つでもあれば出す */
+/**
+ * メニューに「お金」を出すか。使っているものに続く支払いの金額があるか、消耗品を買った金額が 1 つでもあれば出す。
+ * 払ったことは変わらないので、もう買わない消耗品も数える
+ */
 export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
-  entries.some((entry) => isInUse(entry) && hasPrice(entry.product));
+  entries.some(
+    (entry) => (isInUse(entry) && hasPrice(entry.product)) || (!isDeleted(entry) && hasPaid(entry)),
+  );
+
+const hasPaid = ({ product }: ProductEntry): boolean =>
+  isSupply(product) && (product.purchases ?? []).some(({ price }) => price !== undefined);
 
 /** 保管庫で使っている量 */
 export interface VaultUsage {

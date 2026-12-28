@@ -1,4 +1,10 @@
-import { type CalendarDate, oneLine, toYen } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  oneLine,
+  type Spending,
+  supplySpending,
+  toYen,
+} from '@torisetsu/domain/library';
 import { type ReactNode, useMemo } from 'react';
 import {
   type ChangeRow,
@@ -27,6 +33,17 @@ export function MoneyPane({
   today: CalendarDate;
 }) {
   const { library, state, items, online, bars, notice } = pane;
+  const vaultId = shownVaultOf(state)?.id;
+  const spending = useMemo(
+    () =>
+      supplySpending(
+        state.entries
+          .filter((entry) => vaultId === undefined || entry.vaultId === vaultId)
+          .map(({ product }) => product),
+        today,
+      ),
+    [state.entries, today, vaultId],
+  );
   const { monthly, yearly, paying, changes } = useMemo(
     () => listMoney(shown, today),
     [shown, today],
@@ -72,6 +89,7 @@ export function MoneyPane({
         </dl>
       )}
       <div className="list">
+        {state.complete && spending && <SupplySpending spending={spending} />}
         <section aria-label="払っているもの">
           <h2>払っているもの</h2>
           {paying.length > 0 ? (
@@ -104,6 +122,25 @@ export function MoneyPane({
         )}
       </div>
     </>
+  );
+}
+
+/** 消耗品に払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
+function SupplySpending({ spending: { monthly, months } }: { spending: Spending }) {
+  return (
+    <section aria-label="消耗品（実績）">
+      <h2>消耗品（実績）</h2>
+      <p className="spending">
+        月あたり{' '}
+        <strong className="whole">
+          <Amount value={monthly} />
+        </strong>
+      </p>
+      <p className="aside">
+        {months === 1 ? 'この 1 か月に払った額' : `直近 ${String(months)} か月に払った額の平均`}
+        です。上の「毎月あたり」と「1 年あたり」には足していません。
+      </p>
+    </section>
   );
 }
 
