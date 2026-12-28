@@ -222,6 +222,14 @@ describe('距離の目安', () => {
     }
   });
 
+  it('割り算のずれで、1 日早くならない', () => {
+    const log = [
+      done(WASH, '2026-01-01', { odometer: 0 }),
+      done(OIL, '2026-02-12', { odometer: 7500 }),
+    ];
+    expect(outlookOf({ distance: 5000 }, log, '2026-02-12')).toMatchObject({ dueOn: '2026-03-12' });
+  });
+
   it('ほとんど走らなくても、暦に収まる日にする', () => {
     const log = [
       done(OIL, '2020-01-01', { odometer: 0 }),
@@ -388,7 +396,8 @@ describe('数の上限', () => {
 });
 
 it('片方がやることを消し、もう片方がやっていたら、やることも残る。もう一度消せば消える', () => {
-  const base = car({ care: [task()], careLog: [done(OIL, '2026-01-01')] });
+  const before = done(OIL, '2026-01-01');
+  const base = car({ care: [task()], careLog: [before] });
   const removed = { ...removeCareTask(base, OIL, 5), name: '名前' };
   const record = { id: careIdOf(50), taskId: OIL, on: date('2026-12-01') };
   const recorded = ok(addCareRecord(base, record, 6));
@@ -398,7 +407,8 @@ it('片方がやることを消し、もう片方がやっていたら、やる�
   ] as const) {
     const result = mergeProducts({ base, mine, theirs });
     if (result.status !== 'merged') throw new Error(result.status);
-    expect(result.product).toMatchObject({ care: [task()], careLog: [record] });
+    expect(result.product.care).toEqual([task()]);
+    expect(new Set(result.product.careLog)).toEqual(new Set([before, record]));
     const again = mergeProducts({
       base: result.product,
       mine: removeCareTask(result.product, OIL, 7),
@@ -408,6 +418,31 @@ it('片方がやることを消し、もう片方がやっていたら、やる�
     expect(again.product).not.toHaveProperty('care');
     expect(again.product).not.toHaveProperty('careLog');
   }
+});
+
+it('片方がやることを消し、もう片方が間隔だけを直したら、記録も残る。1 つずつ消した記録は戻らない', () => {
+  const [first, second] = [done(OIL, '2026-01-01'), done(OIL, '2026-06-01')];
+  const base = car({ care: [task()], careLog: [first, second] });
+  const removed = removeCareTask(base, OIL, 5);
+  const edited = ok(
+    replaceCareTask(
+      removeCareRecord(base, first.id, 6),
+      { ...task(), every: 12, unit: 'month' },
+      6,
+    ),
+  );
+  for (const [mine, theirs] of [
+    [removed, edited],
+    [edited, removed],
+  ] as const) {
+    const result = mergeProducts({ base, mine, theirs });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(result.product.care).toEqual(edited.care);
+    expect(result.product.careLog).toEqual([second]);
+  }
+  const untouched = mergeProducts({ base, mine: removed, theirs: { ...base, name: '別' } });
+  expect(untouched).toMatchObject({ status: 'merged' });
+  expect(untouched).not.toHaveProperty('product.careLog');
 });
 
 it('初めから知らせるのは、6 か月以上の間隔か、距離だけのもの', () => {

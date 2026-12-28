@@ -90,7 +90,7 @@ export async function sealProduct(
   opened: object | undefined,
 ): Promise<{ readonly record: string; readonly bytes: number }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
-  if (opened && !heldNumbers.has(opened)) throw new Error('not an opened product');
+  if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
   const vehicleNumbers = opened && heldNumbers.get(opened);
   const whole = { ...product, vehicleNumbers };
   const plaintext = new TextEncoder().encode(JSON.stringify(whole));

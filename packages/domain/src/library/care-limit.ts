@@ -55,27 +55,46 @@ export function droppedCareRecords(before: WithLog, after: WithLog): CareRecord[
   );
 }
 
+interface CareVersions {
+  readonly base: Pick<Product, 'care' | 'careLog'> | null;
+  readonly mine: Pick<Product, 'care' | 'careLog'>;
+  readonly theirs: Pick<Product, 'care' | 'careLog'>;
+}
+
 /**
- * 片方がやることを消し、もう片方がそれをやっていたら、やることを戻す。新しい記録が、何の記録か
- * 分からなくなるため。もう一度消せば、記録も一緒に消える
+ * 片方がやることを消し、もう片方がそれを直すか「やった」なら、やることも、一緒に消えた記録も戻す。
+ * 戻さないと、新しい記録が何の記録か分からなくなり、何も消していない人の記録がなくなる。
+ * もう一度消せば、どちらも消える。1 つずつ消した記録は戻さない
+ * @param tasks まとめた、やること
+ * @param records まとめた、やった記録。上限で外す前のもの
  */
-export function withTasksOf(
-  records: readonly CareRecord[],
+export function withRemovedCare(
   tasks: readonly CareTask[],
-  {
-    base,
-    mine,
-    theirs,
-  }: {
-    readonly base: Pick<Product, 'care'> | null;
-    readonly mine: Pick<Product, 'care'>;
-    readonly theirs: Pick<Product, 'care'>;
-  },
-): readonly CareTask[] {
-  const known = new Set(tasks.map(({ id }) => id));
+  records: readonly CareRecord[],
+  { base, mine, theirs }: CareVersions,
+): { readonly care: readonly CareTask[]; readonly careLog: readonly CareRecord[] } {
+  const listed = idsOf(tasks);
+  const needed = new Set(records.map(({ taskId }) => taskId));
   const others = new Map(
     [base, mine, theirs].flatMap((version) => (version?.care ?? []).map((task) => [task.id, task])),
   );
-  const needed = new Set(records.map(({ taskId }) => taskId));
-  return [...tasks, ...[...others.values()].filter(({ id }) => needed.has(id) && !known.has(id))];
+  const care = [
+    ...tasks,
+    ...[...others.values()].filter(({ id }) => needed.has(id) && !listed.has(id)),
+  ];
+  const [before, kept, known] = [idsOf(base?.care), idsOf(care), idsOf(records)];
+  const removedWith = (removing: CareVersions['mine'], other: CareVersions['mine']) => {
+    const left = idsOf(removing.care);
+    return (other.careLog ?? []).filter(
+      ({ id, taskId }) =>
+        before.has(taskId) && !left.has(taskId) && kept.has(taskId) && !known.has(id),
+    );
+  };
+  return {
+    care,
+    careLog: [...records, ...removedWith(mine, theirs), ...removedWith(theirs, mine)],
+  };
 }
+
+const idsOf = (list: readonly { readonly id: string }[] = []): ReadonlySet<string> =>
+  new Set(list.map(({ id }) => id));

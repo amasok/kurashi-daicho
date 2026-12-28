@@ -1,5 +1,5 @@
 import { settled } from './documents.ts';
-import { careWithin, withTasksOf } from './care-limit.ts';
+import { careWithin, withRemovedCare } from './care-limit.ts';
 import { isEqual } from './equal.ts';
 import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
@@ -236,9 +236,12 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const warranties = mergeList('warranty');
   const purchases = mergeList('purchase') as readonly Purchase[];
   const keptPurchases = withinLimit(purchases, mine, theirs);
-  const careLog = mergeList('careLog') as readonly CareRecord[];
+  const { care, careLog } = withRemovedCare(
+    mergeList('care') as readonly CareTask[],
+    mergeList('careLog') as readonly CareRecord[],
+    all,
+  );
   const keptCareLog = careWithin(careLog, mine, theirs);
-  const care = withTasksOf(keptCareLog, mergeList('care') as readonly CareTask[], all);
   const optionalLists = (
     [
       ['link', mergeList('link')],

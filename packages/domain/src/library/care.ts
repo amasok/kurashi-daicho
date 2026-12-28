@@ -341,7 +341,8 @@ function reachedOn(
   );
   const newest = readings.at(-1);
   const perDay = dailyDistance(readings);
-  const after = (days: number) => addDays(lastOn, withinDays(Math.floor(days)));
+  // 割り算の小さなずれで、ちょうどの日が 1 日早くならないようにする
+  const after = (days: number) => addDays(lastOn, withinDays(Math.floor(Number(days.toFixed(6)))));
   if (!from || !newest) {
     // やったときの距離が分からない。最近の走り方のまま、走り続けたとみなす
     return perDay === undefined ? undefined : after(distance / perDay);

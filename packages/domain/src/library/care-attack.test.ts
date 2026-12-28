@@ -1,6 +1,6 @@
 // 定期メンテを壊しにいくテスト。2 台の重なり、上限、壊れた値、大きさの境目 (docs/care.md)。値は架空のもの
 import { describe, expect, it } from 'vitest';
-import { isReminderRange, MAX_REMINDER_DAYS, reminderDays } from '../reminder/days.ts';
+import { isReminderRange, MAX_REMINDER_DAYS, reminderDays } from '../reminder/index.ts';
 import {
   addCareRecord,
   addCareTask,
@@ -123,14 +123,27 @@ const latestByTask = (records: readonly CareRecord[]) => {
 };
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** 2 台の分から、上限で外す前に残るはずのやった記録。片方が消して片方が直していれば、直したほう */
-function expectedRecords(base: Product, mine: Product, theirs: Product, side: Side): CareRecord[] {
+/** 消した台が、やることごと消していて、そのやることが残ったか */
+const isRevived = (base: Product, device: Product, merged: Product, { taskId }: CareRecord) =>
+  idsOf(base.care).has(taskId) && !idsOf(device.care).has(taskId) && idsOf(merged.care).has(taskId);
+
+/**
+ * 2 台の分から、上限で外す前に残るはずのやった記録。片方が消して片方が直していれば、直したほう。
+ * 片方がやることごと消しても、やることが残ったなら、一緒に消えた記録も残る
+ */
+function expectedRecords(
+  { base, mine, theirs }: { readonly [Name in 'base' | 'mine' | 'theirs']: Product },
+  side: Side,
+  merged: Product,
+): CareRecord[] {
   const maps = [base, mine, theirs].map(
     ({ careLog = [] }) => new Map(careLog.map((record) => [record.id, record])),
   );
   const [from, left, right] = maps as [(typeof maps)[0], (typeof maps)[0], (typeof maps)[0]];
   return [...new Set([...left.keys(), ...right.keys()])].flatMap((id) => {
     const [b, m, t] = [from.get(id), left.get(id), right.get(id)];
+    if (b && !m && t && isRevived(base, mine, merged, t)) return [t];
+    if (b && !t && m && isRevived(base, theirs, merged, m)) return [m];
     let chosen: CareRecord | undefined;
     if (equal(m, t) || equal(b, m)) chosen = t;
     else if (equal(b, t)) chosen = m;
@@ -179,7 +192,7 @@ describe('2 台で何度も重ねる', () => {
       expect(contents(flipped), where).toEqual(contents(merged));
 
       // 残るはずのものから、同じ決まりで外したものと一致する。外れるのは、上限を超えたときだけ
-      const before = expectedRecords(base, mine, theirs, side);
+      const before = expectedRecords({ base, mine, theirs }, side, merged);
       const kept = careWithin(before, mine, theirs);
       expect(sorted(merged.careLog), where).toEqual(sorted(kept));
       expect((merged.careLog ?? []).length, where).toBeLessThanOrEqual(
@@ -201,7 +214,8 @@ describe('2 台で何度も重ねる', () => {
         for (const record of base[item] ?? []) {
           const isGone = !idsOf(device[item]).has(record.id);
           const isUntouched = (other[item] ?? []).some((each) => equal(each, record));
-          if (isGone && isUntouched) expect(idsOf(merged[item]).has(record.id), where).toBe(false);
+          if (isGone && isUntouched && !isRevived(base, device, merged, record))
+            expect(idsOf(merged[item]).has(record.id), where).toBe(false);
         }
       }
 

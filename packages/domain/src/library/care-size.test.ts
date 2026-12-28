@@ -10,7 +10,7 @@ import {
   type Product,
 } from './product.ts';
 import { sealedBytes } from './record-input.ts';
-import { careIdOf, date, file, id } from './test-support.ts';
+import { careIdOf, date, file, id, without } from './test-support.ts';
 
 const listOf = <T>(length: number, make: (index: number) => T): T[] =>
   Array.from({ length }, (_, index) => make(index));
@@ -69,17 +69,21 @@ const parts = {
   fuel: {
     fuel: listOf(FILLS, (index) => ({
       ...{ id: careIdOf(index), on, price: 6500, quantity: 38.52, odometer: 45_210 },
+      ...{ shop: '長'.repeat(6), partial: true },
     })),
     fuelYears: listOf(YEARS, (index) => ({
       ...{ year: 2026 + index, count: 50, price: 312_345, quantity: 1802.35 },
       ...{ from: 112_345, to: 124_690 },
     })),
+    fuelFolded: listOf(FILLS, careIdOf),
   },
 };
 const marks = {
   agent: {
     ...{ name: 'お手伝い', at: 1_790_000_000_000, action: 'edited' },
     unchecked: [
+      'vehicle',
+      ...listOf(MAX_CARE_TASKS, (index) => `care:${careIdOf(index)}`),
       ...listOf(MAX_CARE_RECORDS, (index) => `careLog:${careIdOf(index)}`),
       ...listOf(FILLS, (index) => `fuel:${careIdOf(index)}`),
     ],
@@ -87,22 +91,33 @@ const marks = {
 };
 const full = { ...Object.assign({}, ...Object.values(parts)), ...marks } as Product;
 
+/** 給油を、直近の 10 回までまとめたもの (docs/care.md の「古い分をまとめる」) */
+const folded = (product: Product): Product => {
+  const fuel = parts.fuel.fuel.slice(0, 10);
+  const unchecked = marks.agent.unchecked.filter(
+    (key) => !key.startsWith('fuel:') || fuel.some(({ id: kept }) => key === `fuel:${kept}`),
+  );
+  return { ...product, fuel, agent: { ...marks.agent, unchecked } } as unknown as Product;
+};
+
 describe('車の記録の大きさ', () => {
-  it('数の上限まで埋まり、確かめていない印が付いても、31 KiB に収まる', () => {
+  it('数の上限まで埋まり、確かめていない印が付いても、給油を 10 回にまとめれば収まる', () => {
     expect(parseProduct(JSON.stringify(full)).status).toBe('editable');
-    expect(sealedBytes(full)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    expect(sealedBytes(folded(full))).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
   });
 
-  it('更新の記録の全部に、期限と支払いの両方が入っていても、給油を 10 回にまとめれば収まる', () => {
+  it('人が確かめて印が外れていれば、まとめなくても収まる', () => {
+    const plain = without(full, 'agent');
+    expect(sealedBytes(plain)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+  });
+
+  it('更新の記録の全部に、期限と支払いの両方が入っていても、書類が 4 つで印がなければ収まる', () => {
     const history = listOf(MAX_HISTORY, (index) => ({
       ...{ id: id(index), on, deadlineId: id(1), previousDueOn: on, paymentId: id(1) },
       ...{ amount: price, every: 12 },
     }));
-    const long = {
-      ...{ ...full, history, documents: full.documents.slice(0, 4) },
-      fuel: parts.fuel.fuel.slice(0, 10),
-      agent: { ...marks.agent, unchecked: marks.agent.unchecked.slice(0, MAX_CARE_RECORDS + 10) },
-    } as unknown as Product;
+    const marked = folded({ ...full, history, documents: full.documents.slice(0, 4) });
+    const long = without(marked, 'agent');
     expect(sealedBytes(long)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
   });
 
