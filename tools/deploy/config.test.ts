@@ -324,7 +324,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('リマインダーは、開発環境と実物で確かめるまで、どこでも切にする', () => {
+  it('リマインダーは、実物で確かめるまで、開発環境だけで入にする', () => {
     const { env = {}, vars: local } = parseJsonc(jsonc) as {
       env?: Record<string, { vars: Record<string, string> }>;
       vars: Record<string, string>;
@@ -339,7 +339,7 @@ describe('デプロイの設定', () => {
         vars.SIGNAL_SEND_DAILY_LIMIT,
       ]),
     ).toEqual([
-      ['development', 'false', '50', '40', '200'],
+      ['development', 'true', '50', '40', '200'],
       ['production', 'false', '300', '200', '1000'],
     ]);
   });

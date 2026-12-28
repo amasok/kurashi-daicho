@@ -272,7 +272,7 @@
 
 ## 作る順番
 
-1 段 = 1 PR。`TODO_ENABLED` の裏に置き、8-3 まで入って、開発環境と実物で確かめてから入にする。8-4 は後でもよい。
+1 段 = 1 PR。`TODO_ENABLED` の裏に置き、8-3 まで入ったら開発環境で入にし、実物で確かめてから本番で入にする。8-4 は後でもよい。
 
 | PR | 入るもの | 触る主なファイル | 終わりの条件 (テストで示す) | 先に要る段 |
 |---|---|---|---|---|
@@ -298,7 +298,7 @@
 
 確かめたもの (2026-12-28): [Workers の制限](https://developers.cloudflare.com/workers/platform/limits/) (CPU、Cron の数、外への要求。D1 などの内側への要求は別枠で 1 回 1,000 とあるが、今までどおり 50 に入れて数える)、[D1 の制限](https://developers.cloudflare.com/d1/platform/limits/)と[料金](https://developers.cloudflare.com/d1/platform/pricing/)、[Cron の書き方](https://developers.cloudflare.com/workers/configuration/cron-triggers/) (変えてから行き渡るまで、最大 15 分)、[Apple の送り方](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) (見えない通知、署名の作り直し、`Topic`、`Urgency`)、[WebKit の説明](https://webkit.org/blog/16535/meet-declarative-web-push/) (通知を出せないと、購読を取り消す)、[ブラウザの対応表](https://github.com/mdn/browser-compat-data/blob/main/api/ServiceWorkerRegistration.json) (`actions`・`tag`・`renotify`)。
 
-まだのもの (`TODO_ENABLED` を入にする前に、開発環境と実物で確かめる):
+まだのもの (本番の `TODO_ENABLED` を入にする前に、開発環境と実物で確かめる):
 
 - Cron の実際の遅れ
 - 30 台に送るときの CPU
