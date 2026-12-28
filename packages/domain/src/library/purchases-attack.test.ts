@@ -201,6 +201,30 @@ describe('上限の近くで、複数の端末とエージェントが足す・�
   });
 });
 
+it.each([
+  ['ID の順', [1, 2]],
+  ['並びが逆', [2, 1]],
+])('上限で、いちばん古い日と同じ日は足せて、ID が小さいものが外れる (%s)', (_, firsts) => {
+  const full: Product = {
+    ...supply,
+    purchases: [
+      ...firsts.map((number) => ({ id: id(number), on: START })),
+      ...Array.from({ length: MAX_PURCHASES - 2 }, (_, day) => ({
+        id: id(100 + day),
+        on: addDays(START, day + 1),
+      })),
+    ],
+  };
+  const result = addPurchase(full, { id: id(3), on: START, price: 1 }, 2000);
+  if (typeof result === 'string') throw new Error(result);
+  expect(listOf(result)).toHaveLength(MAX_PURCHASES);
+  expect(idsOf(result)).toContain(id(2));
+  expect(idsOf(result)).toContain(id(3));
+  expect(idsOf(result)).not.toContain(id(1));
+  const early = { id: id(3), on: addDays(START, -1), price: 1 };
+  expect(addPurchase(full, early, 2000)).toBe('too-old');
+});
+
 const TODAY = date('2026-12-28');
 const supplyWith = (purchases: readonly Partial<Purchase>[]): Product => ({
   ...supply,
