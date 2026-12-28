@@ -14,7 +14,14 @@ import {
   supplySpending,
 } from './purchases.ts';
 import { sealedBytes } from './record-input.ts';
-import { addStock, keepStockGap, removeStock, replaceStock, stockGap } from './stocks.ts';
+import {
+  addStock,
+  keepStockGap,
+  removeStock,
+  replaceStock,
+  stockGap,
+  stockPaces,
+} from './stocks.ts';
 import { careIdOf, date, id, supply, without } from './test-support.ts';
 
 const START = date('2026-01-01');
@@ -430,5 +437,69 @@ describe('31 KiB の上限', () => {
       3000,
     );
     expect(done(result).stocks).toHaveLength(MAX_STOCKS);
+  });
+});
+
+describe('量が変わらないうちに何度数えても、ペースは同じ', () => {
+  /** 毎日いくつか使い、時々買い足して、時々数える */
+  function history(seed: number) {
+    const { below, pick } = random(seed);
+    const step = pick([1, 0.1, 0.001]);
+    const counts: Stock[] = [];
+    const purchases: Purchase[] = [];
+    let quantity = below(10);
+    for (let day = 0; day < 200; day++) {
+      if (below(20) === 0) {
+        const more = 1 + below(5);
+        // 2 割は、買った記録を忘れる
+        if (below(5) > 0) {
+          const amount = Number((more * step).toFixed(3));
+          purchases.push(bought(day, day, { quantity: amount }));
+        }
+        quantity += more;
+      }
+      if (below(6) === 0 && quantity > 0) quantity -= 1;
+      if (below(4) === 0) {
+        counts.push(left(day, day, Number((quantity * step).toFixed(3))));
+      }
+    }
+    return { counts, purchases };
+  }
+
+  /** 減りがちょうど 0 で、家に残っていた数え方を省く */
+  function whenChanged(counts: readonly Stock[], purchases: readonly Purchase[]) {
+    return counts.filter((to, index) => {
+      const from = counts[index - 1];
+      if (!from || to.quantity === 0) return true;
+      const got = purchases
+        .filter(({ on }) => on > from.on && on <= to.on)
+        .reduce((sum, { quantity = 0 }) => sum + quantity, 0);
+      return Number((from.quantity + got - to.quantity).toFixed(6)) !== 0;
+    });
+  }
+
+  it('変わった時だけ数えたときと、同じになる', () => {
+    let skipped = 0;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const { counts, purchases } = history(seed);
+      const sparse = whenChanged(counts, purchases);
+      skipped += counts.length - sparse.length;
+      const paces = stockPaces(sparse, purchases, '本');
+      expect(stockPaces(counts, purchases, '本'), String(seed)).toEqual(paces);
+      for (const { pace } of paces) expect(pace > 0 && Number.isFinite(pace)).toBe(true);
+    }
+    expect(skipped).toBeGreaterThan(10_000);
+  });
+
+  it('暦の端まで離れていても、目安の日は暦に収まる', () => {
+    const stocks = [
+      { ...left(1, 0, 999_999), on: date('2000-01-01') },
+      { ...left(2, 0, 999_999), on: date('2013-01-01') },
+      { ...left(3, 0, 999_998.999), on: date('2026-01-01') },
+    ];
+    expect(supplyOutlook(withAll(stocks), date('2026-01-01'))).toMatchObject({
+      expectedDays: 3650,
+      status: 'later',
+    });
   });
 });

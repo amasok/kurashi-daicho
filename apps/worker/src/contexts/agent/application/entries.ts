@@ -114,7 +114,9 @@ export const hasUnsupported = (
   kind: Kind,
   input: {
     readonly [
-      Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl' | 'standard' | 'purchases' | 'vehicle'
+      Name in
+        | (typeof LIMITED_FIELDS)[number]
+        | ('manualUrl' | 'standard' | 'purchases' | 'stock' | 'stocks' | 'vehicle')
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
@@ -128,8 +130,9 @@ export const hasUnsupported = (
   return (
     LIMITED_FIELDS.some((name) => isRefused(name, input[name])) ||
     isRefused('documents', manualUrl) ||
-    isRefused('purchases', input.standard) ||
-    isRefused('purchases', input.purchases) ||
+    [input.standard, input.purchases, input.stock, input.stocks].some((value) =>
+      isRefused('purchases', value),
+    ) ||
     isRefused('care', input.care) ||
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||

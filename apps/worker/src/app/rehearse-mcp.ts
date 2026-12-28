@@ -40,6 +40,7 @@ const CALLS = {
     manualUrl: 'https://example.com/a.pdf',
   },
   record_purchase: { name: 'rehearsal', price: 100, quantity: 1, createIfMissing: true },
+  record_stock: { name: 'rehearsal', quantity: 1 },
   record_care: { name: 'rehearsal', task: 'rehearsal', odometer: 1000, createTask: {} },
   // 足すものを渡すと、ID を作る所で終わり、比べるところまで進まない
   update_product: {

@@ -84,19 +84,30 @@ test('2 つのタブで同じ「やった」を押し、片方を開いたまま
   await addTask(page, { 前にやった日: await dayBefore(page, 200) }, 'オイル交換');
   await sent(page);
   const detail = new URL(page.url()).pathname;
+  // `deaf` の間は、ほかのタブの知らせを聞かない。読み込み直すと戻る
+  await page.context().addInitScript(() => {
+    const listen = BroadcastChannel.prototype.addEventListener;
+    BroadcastChannel.prototype.addEventListener = function (
+      this: BroadcastChannel,
+      type: string,
+      listener: EventListener,
+    ) {
+      listen.call(this, type, (event: Event) => {
+        if (!('deaf' in globalThis)) listener(event);
+      });
+    };
+  });
   const other = await open(page, detail);
   errors.push(...watchErrors(other));
 
-  // 両方で開いて、同時に押す
+  // 両方で開き、片方で記録したことが画面に届く前に、もう片方でも押す
   await pressReady(page, 'オイル交換をやった');
   await pressReady(other, 'オイル交換をやった');
-  await Promise.all([
-    button(page, '記録する').click(),
-    button(other, '記録する')
-      .click({ timeout: 3000 })
-      .catch(() => undefined),
-  ]);
+  await other.evaluate(() => Object.assign(globalThis, { deaf: true }));
+  await pressReady(page, '記録する');
   await expect(summary(page)).toHaveText('やった記録 2 件を見る');
+  await pressReady(other, '記録する');
+  await expect(other.getByText('ほかで変わっていました。')).toBeVisible();
   await sent(page);
   await page.reload();
   await expect(summary(page)).toHaveText('やった記録 2 件を見る');

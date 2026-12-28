@@ -26,7 +26,7 @@ import {
 import { fits, sized } from './record-input.ts';
 import { oldestOf } from './purchase-limit.ts';
 import { isQuantity, unitKey } from './quantity.ts';
-import { boughtIn, countedStocks, stockSpans } from './stocks.ts';
+import { boughtIn, countedStocks, type Pace, stockPaces } from './stocks.ts';
 
 // 消耗品の、買った記録と、そこから求める目安 (docs/supplies.md)
 
@@ -285,12 +285,9 @@ function supplyFromStock(
   const later = purchases.filter(({ on }) => on > stock.on);
   if (boughtIn(key, later) === undefined) return undefined;
   if (days.filter(({ on }) => on > stock.on).length > RULES.stockPurchases) return undefined;
-  const paces = [
-    ...purchasePaces(days, key),
-    ...stockSpans(stocks, purchases).flatMap(({ to, days: length, used }) =>
-      used > 0 && unitKey(to) === key ? [{ on: to.on, pace: length / used }] : [],
-    ),
-  ].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const paces = [...purchasePaces(days, key), ...stockPaces(stocks, purchases, key)].sort((a, b) =>
+    a.on < b.on ? -1 : a.on > b.on ? 1 : 0,
+  );
   if (paces.length === 0) return undefined;
   const pace = recentMedian(paces.map((each) => each.pace));
 
@@ -347,8 +344,8 @@ const purchaseSpans = (days: readonly PurchaseDay[]) =>
     return from ? [{ from, on, length: daysBetween(from.on, on) }] : [];
   });
 
-/** 買った間隔から求めた、量 1 つ分が何日もつか。`on` は、それが分かった日 */
-const purchasePaces = (days: readonly PurchaseDay[], unit: string) =>
+/** 買った間隔から求めたペース */
+const purchasePaces = (days: readonly PurchaseDay[], unit: string): Pace[] =>
   purchaseSpans(days).flatMap(({ from, on, length }) =>
     from.quantity !== undefined && from.unit === unit ? [{ on, pace: length / from.quantity }] : [],
   );

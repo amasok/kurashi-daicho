@@ -13,7 +13,7 @@ import { openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import type { VaultKeys } from './session.ts';
 
-// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_care`) が、同じに行うこと。
+// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`) が、同じに行うこと。
 // 決まりは docs/stage-4.md の「買った記録を足す」
 
 /** 探した後か読んだ後に、ほかの書き込みが挟まったら、確かめ直して、もう 1 度だけ書く */

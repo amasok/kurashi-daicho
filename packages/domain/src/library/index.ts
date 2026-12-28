@@ -97,7 +97,9 @@ export {
 } from './purchases.ts';
 export {
   addStock,
+  isSameStock,
   keepStockGap,
+  latestStock,
   removeStock,
   replaceStock,
   type StockGap,
