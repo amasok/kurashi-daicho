@@ -7,12 +7,10 @@ import {
   supplyOutlook,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useState } from 'react';
-import type { SoonRow } from '../application/lists.ts';
-import { isDisposed, vaultOf } from '../application/state.ts';
+import { isDisposed } from '../application/state.ts';
 import { type ListedRise, listedRise, shownUnitPrice } from '../application/supply-input.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
-import { ProductImage } from './jpeg.tsx';
 import {
   calledName,
   dateText,
@@ -21,10 +19,8 @@ import {
   quantityText,
   roundedUnitPrice,
 } from './messages.ts';
-import { productPath, purchasePath } from './navigation.ts';
+import { purchasePath } from './navigation.ts';
 import { BoughtPanel } from './purchase-form.tsx';
-import type { TopPaneProps } from './top-pane.tsx';
-import { WaitingMark } from './waiting.tsx';
 
 /** はじめから見せる記録の数。残りは畳む */
 const SHOWN_PURCHASES = 10;
@@ -96,7 +92,7 @@ function OutlookCard({
   );
 }
 
-function BoughtButton({
+export function BoughtButton({
   name,
   disabled,
   onOpen,
@@ -213,101 +209,4 @@ function detailsOf(purchase: Purchase): ReactNode[] {
     shop !== undefined && oneLine(shop),
     note,
   ].filter((detail) => detail !== false && detail !== undefined);
-}
-
-/** 期限の画面の、期限とは別の枠。目安が近いものがなければ、枠ごと出さない */
-export function SoonFrame({
-  rows,
-  today,
-  pane,
-}: {
-  rows: readonly SoonRow[];
-  today: CalendarDate;
-  pane: TopPaneProps;
-}) {
-  const [bought, setBought] = useState<string | null>(null);
-  return (
-    <>
-      <Done text={bought} />
-      {rows.length > 0 && (
-        <section className="soon-frame" aria-label="そろそろ買うもの">
-          <h2>そろそろ買うもの</h2>
-          <ul className="items">
-            {rows.map((row) => (
-              <SupplyRow
-                key={row.entry.id}
-                {...{ row, today, pane }}
-                onBought={() => {
-                  setBought(
-                    `「${calledName(row.entry.product)}」を買ったことを記録しました。まちがえたときは、開いて記録を消してください。`,
-                  );
-                }}
-              />
-            ))}
-          </ul>
-          <p className="aside">買った間隔からの目安です。</p>
-        </section>
-      )}
-    </>
-  );
-}
-
-function SupplyRow({
-  row: { entry, dueOn, daysLeft },
-  today,
-  pane: { library, state, navigation, writable, vaultNameOf, selected, delivery },
-  onBought,
-}: {
-  row: SoonRow;
-  today: CalendarDate;
-  pane: TopPaneProps;
-  onBought: () => void;
-}) {
-  const [card, panel, setPanel] = usePanel<'bought'>();
-  const { id, product, waiting, locked } = entry;
-  const vault = vaultNameOf(entry);
-  const canChange = locked === null && vaultOf(state, entry)?.canChange !== false;
-  return (
-    <li>
-      <div ref={card}>
-        <div className="soon-row">
-          <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
-            <ProductImage product={product} width={46} />
-            <span className="item-text">
-              <strong>{calledName(product)}</strong>
-              <span>
-                <span className="whole">{daysLeftText(daysLeft)}</span>
-                {'\u3000'}
-                <span className="whole">{dateText(dueOn)}</span>
-              </span>
-              {vault !== undefined && <span>{vault}</span>}
-              <WaitingMark waiting={waiting} delivery={delivery} />
-            </span>
-          </navigation.Link>
-          {canChange && panel === null && (
-            <BoughtButton
-              name={calledName(product)}
-              disabled={!writable}
-              onOpen={() => {
-                setPanel('bought');
-              }}
-            />
-          )}
-        </div>
-        {panel === 'bought' && (
-          <BoughtPanel
-            {...{ library, entry, today }}
-            disabled={!writable}
-            onClose={() => {
-              setPanel(null);
-            }}
-            onDone={() => {
-              setPanel(null, { returns: false });
-              onBought();
-            }}
-          />
-        )}
-      </div>
-    </li>
-  );
 }

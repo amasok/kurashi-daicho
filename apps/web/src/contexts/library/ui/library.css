@@ -169,6 +169,48 @@
   margin-top: 0;
 }
 
+.soon-frame .soon-more {
+  margin: 8px 0;
+}
+
+/* 詳細のメンテ。1 つずつの枠にすると、車の画面が長くなりすぎる */
+
+.care-tasks {
+  border-top: 1px solid var(--line);
+}
+
+.care-tasks .item-text {
+  padding: 12px 0;
+}
+
+.care-tasks a .item-text {
+  padding: 0;
+}
+
+.care-tasks .entry-panel {
+  padding: 4px 0 16px;
+  margin-top: 0;
+  border-top: 0;
+}
+
+/* 上の欄の説明なので、欄に寄せる */
+.stack > .care-hint {
+  margin-top: -12px;
+}
+
+.vehicle-numbers {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.vehicle-numbers legend {
+  padding: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
 /* まだ何も伝えていない知らせの場所に、すき間を空けない */
 .list > [role='status']:empty {
   position: absolute;

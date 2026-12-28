@@ -57,7 +57,7 @@ const dayBefore = (page: Page, days: number) =>
   page.evaluate((count) => new Date(Date.now() - count * 864e5).toLocaleDateString('sv-SE'), days);
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const records = (page: Page) => section(page, '買った記録').getByRole('listitem');
-const frame = (page: Page) => section(page, 'そろそろ買うもの');
+const frame = (page: Page) => section(page, 'そろそろやること');
 
 /** 消耗品を登録し、はじめの買った記録まで入れる */
 async function supply(

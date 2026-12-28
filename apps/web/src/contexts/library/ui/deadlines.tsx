@@ -10,7 +10,7 @@ import { shownVaultOf } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import { calledName, dateText, daysLeftText } from './messages.ts';
 import { productPath } from './navigation.ts';
-import { SoonFrame } from './supply.tsx';
+import { SoonFrame } from './soon.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting.tsx';
 

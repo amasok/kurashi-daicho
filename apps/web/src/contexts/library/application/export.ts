@@ -1,5 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
   documentsInUse,
@@ -20,7 +21,9 @@ import {
   warrantyExpiry,
   type WarrantyType,
 } from '@torisetsu/domain/library';
+import { careNameOf, intervalTexts } from './care-input.ts';
 import type { Unsent } from './ports.ts';
+import { numberRows, vehicleRows } from './vehicle-input.ts';
 import { createZip } from './zip.ts';
 
 /** 端末に残っている、1 人の送信待ち */
@@ -411,6 +414,10 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     'リンク',
     '標準の量',
     '買った記録',
+    'メンテ',
+    'メンテの記録',
+    '車両情報',
+    'ナンバーと車台番号',
   ];
   const rows = readable.map(({ id, product }) => [
     vault,
@@ -466,9 +473,31 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
           .join(' '),
       )
       .join('\n'),
+    (product.care ?? [])
+      .map((task) => [oneLine(task.name), ...intervalTexts(task)].join(' '))
+      .join('\n'),
+    careLogOf(product)
+      .map(({ on, taskId, price, shop, odometer, note }) =>
+        [
+          on,
+          careNameOf(product, taskId),
+          price !== undefined && `${String(price)} 円`,
+          shop !== undefined && oneLine(shop),
+          odometer !== undefined && `${String(odometer)} km`,
+          note !== undefined && oneLine(note),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
+    linesOf(vehicleRows(product.vehicle)),
+    linesOf(numberRows(product.vehicleNumbers)),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
+
+const linesOf = (rows: readonly (readonly [string, string])[]): string =>
+  rows.map((row) => row.join(' ')).join('\n');
 
 const quantityText = ({ quantity, unit = '' }: { quantity: number; unit?: string }): string =>
   `${String(quantity)} ${oneLine(unit)}`.trimEnd();

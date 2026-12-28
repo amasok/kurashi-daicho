@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  careSpending,
   oneLine,
   type Spending,
   supplySpending,
@@ -34,16 +35,12 @@ export function MoneyPane({
 }) {
   const { library, state, items, online, bars, notice } = pane;
   const vaultId = shownVaultOf(state)?.id;
-  const spending = useMemo(
-    () =>
-      supplySpending(
-        state.entries
-          .filter((entry) => vaultId === undefined || entry.vaultId === vaultId)
-          .map(({ product }) => product),
-        today,
-      ),
-    [state.entries, today, vaultId],
-  );
+  const paid = useMemo(() => {
+    const products = state.entries
+      .filter((entry) => vaultId === undefined || entry.vaultId === vaultId)
+      .map(({ product }) => product);
+    return { supply: supplySpending(products, today), care: careSpending(products, today) };
+  }, [state.entries, today, vaultId]);
   const { monthly, yearly, paying, changes } = useMemo(
     () => listMoney(shown, today),
     [shown, today],
@@ -89,7 +86,8 @@ export function MoneyPane({
         </dl>
       )}
       <div className="list">
-        {state.complete && spending && <SupplySpending spending={spending} />}
+        {state.complete && paid.supply && <Spent title="消耗品（実績）" spending={paid.supply} />}
+        {state.complete && paid.care && <Spent title="メンテ（実績）" spending={paid.care} />}
         <section aria-label="払っているもの">
           <h2>払っているもの</h2>
           {paying.length > 0 ? (
@@ -125,11 +123,11 @@ export function MoneyPane({
   );
 }
 
-/** 消耗品に払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
-function SupplySpending({ spending: { monthly, months } }: { spending: Spending }) {
+/** 消耗品か、メンテに払った額の平均。これから払う決まった額ではないので、上の合計には足さない */
+function Spent({ title, spending: { monthly, months } }: { title: string; spending: Spending }) {
   return (
-    <section aria-label="消耗品（実績）">
-      <h2>消耗品（実績）</h2>
+    <section aria-label={title}>
+      <h2>{title}</h2>
       <p className="spending">
         月あたり{' '}
         <strong className="whole">

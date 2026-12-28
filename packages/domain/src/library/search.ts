@@ -8,15 +8,28 @@ const TO_KATAKANA = 0x60;
 
 /** 探すときに比べる形にする。製品 1 つにつき 1 度だけ作り、メモリだけに置く */
 export function searchKeys(product: Product | NewerProduct): string[] {
-  const { name, nickname, maker, model, note, siteUrl, deadlines = [], payments = [] } = product;
+  const {
+    name,
+    nickname,
+    maker,
+    model,
+    note,
+    siteUrl,
+    deadlines = [],
+    payments = [],
+    care = [],
+  } = product;
   // 同じ店で何度も買うので、重なりを除く
   const bought = new Set((product.purchases ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
+  // ナンバーと車台番号は入れない。エージェントの検索も、この関数を使う
+  const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   return [
     ...[name, nickname, maker, model, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
-    ...[...deadlines, ...payments, ...documentsInUse(product)].map((item) => item.name),
+    ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
     disposalOf(product)?.to,
     ...bought,
+    ...cared,
   ].flatMap((text) => (text === undefined ? [] : [fold(text)]));
 }
 

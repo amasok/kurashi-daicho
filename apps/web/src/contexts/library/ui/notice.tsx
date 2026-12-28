@@ -50,11 +50,16 @@ export function NoticeNote({
 
 /** 何日前に知らせるか */
 export function NoticeChoice({
+  legend = '期限の前に知らせますか',
+  chosen = NOTICE_WHEN_CHOSEN,
   days,
   vaultId,
   linked = false,
   onChange,
 }: {
+  legend?: string;
+  /** 「知らせる」を選んだときの日 */
+  chosen?: readonly number[];
   days: readonly number[];
   vaultId: string;
   /** 設定へ移っても、失う入力がない */
@@ -69,14 +74,14 @@ export function NoticeChoice({
   return (
     <>
       <Radios
-        legend="期限の前に知らせますか"
+        legend={legend}
         value={notifies ? 'yes' : 'no'}
         options={[
           ['no', '知らせない'],
           ['yes', '知らせる'],
         ]}
         onChange={(value) => {
-          if ((value === 'yes') !== notifies) onChange(value === 'yes' ? NOTICE_WHEN_CHOSEN : []);
+          if ((value === 'yes') !== notifies) onChange(value === 'yes' ? chosen : []);
         }}
       />
       {notifies && (

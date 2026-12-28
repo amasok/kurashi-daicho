@@ -37,7 +37,7 @@ export function TextField({
   required?: boolean;
   maxLength?: number;
   placeholder?: string | undefined;
-  inputMode?: 'decimal';
+  inputMode?: 'decimal' | 'numeric';
 }) {
   return <Field {...props} type="text" maxLength={maxLength} />;
 }

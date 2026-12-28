@@ -18,6 +18,8 @@ import {
   type Kind,
   kindOf,
   type ListedDeadline,
+  MAX_CARE_RECORDS,
+  MAX_CARE_TASKS,
   MAX_DEADLINES,
   MAX_FILES,
   MAX_HISTORY,
@@ -40,11 +42,8 @@ import {
   type UrlProblem,
   type Warranty,
   WARRANTY_NAMES,
-  FUEL_NAMES,
-  isKnownFuel,
-  type Vehicle,
-  type VehicleNumbers,
 } from '@torisetsu/domain/library';
+import { intervalTexts, distanceText } from '../application/care-input.ts';
 import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
@@ -62,6 +61,7 @@ import {
   type Waiting,
   type WriteProblem,
 } from '../application/state.ts';
+import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
 /** 失敗の文。入力した値は入れない */
 const PROBLEMS: Record<WriteProblem, string> = {
@@ -102,6 +102,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-payments': `1 つの記録に入れられる支払いは ${String(MAX_PAYMENTS)} までです。使わないものを消してください。`,
   'too-many-history': `更新と金額の記録は、合わせて ${String(MAX_HISTORY)} までです。古いものを消してから、もう一度押してください。`,
   'too-old': `買った記録は ${String(MAX_PURCHASES)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
+  'too-many-care': `1 つの記録に入れられる「やること」は ${String(MAX_CARE_TASKS)} までです。使わないものを消してください。`,
+  'too-old-care': `メンテの記録は、合わせて ${String(MAX_CARE_RECORDS)} 回分までです。いっぱいなので、古い日付のものは足せません。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
@@ -496,11 +498,14 @@ interface Sized {
   readonly links?: readonly object[];
   readonly history?: readonly object[];
   readonly purchases?: readonly object[];
+  readonly care?: readonly object[];
+  readonly careLog?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
 export function shorteningText(product: Sized): string {
   const { note, warranties, documents = [], links = [], history = [], purchases = [] } = product;
+  const { care = [], careLog = [] } = product;
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
@@ -509,6 +514,10 @@ export function shorteningText(product: Sized): string {
   const pasted = links.length > 0 ? bytes(links) : 0;
   const past = history.length > 0 ? bytes(history) : 0;
   const bought = purchases.length > 0 ? bytes(purchases) : 0;
+  const cared = care.length + careLog.length > 0 ? bytes([care, careLog]) : 0;
+  if (cared >= 1024 && cared > Math.max(long, spare, files, pasted, past, bought)) {
+    return 'メンテの店とメモを短くするか、古い記録を消してください。';
+  }
   if (bought >= 1024 && bought > Math.max(long, spare, files, pasted, past)) {
     return '買った記録の店とメモを短くするか、古い記録を消してください。';
   }
@@ -677,23 +686,12 @@ const purchaseText = (
     note,
   );
 
-/** 1 行ずつ「項目 値」にする。入れていないものは出さない */
-const fieldsText = (fields: readonly (readonly [string, string | undefined])[]): string =>
-  linesOf(...fields.map(([name, value]) => value !== undefined && `${name} ${oneLine(value)}`));
+/** 1 行ずつ「項目 値」にする */
+const rowsText = (rows: readonly (readonly [string, string])[]): string =>
+  linesOf(...rows.map((row) => row.join(' ')));
 
-const withUnit = (value: number | undefined, unit: string): string | undefined =>
-  value === undefined ? undefined : `${value.toLocaleString('ja-JP')} ${unit}`;
-
-function careTaskText({ name, every, unit, distance, notice }: CareTask): string {
-  const units: Partial<Record<string, string>> = { week: '週', month: 'か月' };
-  return (
-    linesOf(
-      oneLine(name),
-      every !== undefined && `${String(every)} ${units[unit ?? ''] ?? '（分からない単位）'}ごと`,
-      distance !== undefined && `${distance.toLocaleString('ja-JP')} km ごと`,
-    ) + noticeText(notice)
-  );
-}
+const careTaskText = (task: CareTask): string =>
+  linesOf(oneLine(task.name), ...intervalTexts(task)) + noticeText(task.notice);
 
 const careRecordText = (
   { on, taskId, price, shop, odometer, note }: CareRecord,
@@ -705,32 +703,9 @@ const careRecordText = (
     `${dateText(on)}に「${nameIn('care', taskId, sides, other?.taskId)}」をやった`,
     price !== undefined && amountText(price),
     shop !== undefined && oneLine(shop),
-    withUnit(odometer, 'km'),
+    odometer !== undefined && distanceText(odometer),
     note,
   );
-
-function vehicleText(vehicle: Vehicle): string {
-  const { firstRegistered, fuel } = vehicle;
-  return fieldsText([
-    ['初度登録', firstRegistered?.replace(/^(\d+)-0?(\d+)$/, '$1年$2月')],
-    ['グレード', vehicle.grade],
-    ['色', vehicle.color],
-    ['買ったときの走行距離', withUnit(vehicle.odometer, 'km')],
-    ['燃料', fuel !== undefined && isKnownFuel(fuel) ? FUEL_NAMES[fuel] : fuel],
-    ['タンクの容量', withUnit(vehicle.tank, 'L')],
-    ['タイヤのサイズ', vehicle.tire],
-    ['オイルの粘度', vehicle.oil],
-    ['オイルの量', withUnit(vehicle.oilQuantity, 'L')],
-    ['バッテリーの型', vehicle.battery],
-    ['ワイパーの長さ', vehicle.wiper],
-  ]);
-}
-
-const vehicleNumbersText = ({ plate, chassis }: VehicleNumbers): string =>
-  fieldsText([
-    ['ナンバー', plate],
-    ['車台番号', chassis],
-  ]);
 
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
@@ -822,11 +797,11 @@ export function sideText(
     }
     case 'vehicle': {
       const vehicle = conflict[side];
-      return (vehicle && vehicleText(vehicle)) || 'なし';
+      return rowsText(vehicleRows(vehicle)) || 'なし';
     }
     case 'vehicleNumbers': {
       const numbers = conflict[side];
-      return (numbers && vehicleNumbersText(numbers)) || 'なし';
+      return rowsText(numberRows(numbers)) || 'なし';
     }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';

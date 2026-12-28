@@ -12,6 +12,7 @@ import { type Kind, kindOf } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { type ListItem, listDisposed, listProducts, search } from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
+import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
 import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
@@ -31,6 +32,7 @@ import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
+import { VehicleScreen } from './vehicle.tsx';
 import { EditGate } from './vault.tsx';
 import { UnsentScreen } from './waiting.tsx';
 import './library.css';
@@ -251,6 +253,24 @@ export function LibraryScreens({
         purchaseId={route.entryId}
         today={today}
       />
+    ) : route.screen === 'care' ? (
+      <CareTaskScreen
+        {...screen}
+        key={`care ${String(route.entryId)}`}
+        entry={entry}
+        taskId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'care-record' ? (
+      <CareRecordScreen
+        {...screen}
+        key={`care-record ${route.entryId}`}
+        entry={entry}
+        recordId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'vehicle' ? (
+      <VehicleScreen {...screen} key={`vehicle ${route.id}`} entry={entry} />
     ) : null;
   const detail = form ? (
     <EditGate key={path} state={state} entry={entry} navigation={navigation}>

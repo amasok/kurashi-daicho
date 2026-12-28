@@ -120,7 +120,7 @@ export {
   careInterval,
   isKnownCareUnit,
 } from './care-interval.ts';
-export { type OdometerReading, odometerMismatch } from './odometer.ts';
+export { type OdometerReading, odometerMismatch, steadyReadings } from './odometer.ts';
 export {
   FUEL_NAMES,
   FUEL_TYPES,

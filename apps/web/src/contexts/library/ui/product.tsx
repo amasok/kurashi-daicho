@@ -21,6 +21,7 @@ import { Documents, LargePicture } from './documents.tsx';
 import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
 import { Amount } from './amount.tsx';
 import { AgentNote } from './agent-note.tsx';
+import { Care } from './care.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   agentDeed,
@@ -36,6 +37,7 @@ import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { Supply } from './supply.tsx';
+import { VehicleFacts } from './vehicle.tsx';
 import { VaultFacts } from './vault.tsx';
 import { WaitingNote } from './waiting.tsx';
 
@@ -165,12 +167,14 @@ export function ProductScreen({
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         <Deadlines {...sections} />
+        {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
         <Payments {...sections} />
         {(accepts(kind, 'cancellation') || product.cancellation !== undefined) && (
           <CancellationNote cancellation={product.cancellation} viewOnly={viewOnly} />
         )}
         <Facts product={product} />
+        {accepts(kind, 'vehicle') && <VehicleFacts {...sections} />}
         <Renewals {...sections} />
         {note !== undefined && (
           <section className="section">

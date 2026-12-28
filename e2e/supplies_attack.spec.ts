@@ -23,7 +23,7 @@ const dayBefore = (page: Page, days: number) =>
   page.evaluate((count) => new Date(Date.now() - count * 864e5).toLocaleDateString('sv-SE'), days);
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const records = (page: Page) => section(page, '買った記録').getByRole('listitem');
-const frame = (page: Page) => section(page, 'そろそろ買うもの');
+const frame = (page: Page) => section(page, 'そろそろやること');
 const vaults = (page: Page) => page.getByRole('group', { name: '保管庫' });
 
 /** 30 日ごとに 2 回買って、「そろそろ」に入る消耗品を登録する */

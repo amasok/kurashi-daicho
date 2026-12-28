@@ -65,7 +65,7 @@ it('種類・期限・支払い・書類の名前と、手放した相手でも�
 it('消した書類と、取り消した手放しの相手では、見つけない', () => {
   const removed = { ...document, name: '消した証券', deletedAt: 1 };
   const kept = searchKeys({
-    ...without(everything, 'disposedOn', 'purchases'),
+    ...without(everything, 'disposedOn', 'purchases', 'careLog'),
     documents: [removed],
   });
   expect(matchesSearch(kept, '証券')).toBe(false);
@@ -79,4 +79,17 @@ it('買った店とメモでも探せる。金額と量では見つけない', (
   const keys = searchKeys({ ...product, purchases });
   for (const word of ['みどり', 'ミドリ薬局', '特売']) expect(matchesSearch(keys, word)).toBe(true);
   for (const word of ['1280', '15']) expect(matchesSearch(keys, word)).toBe(false);
+});
+
+it('メンテの名前と、やった店とメモでも探せる。金額・距離と、車の番号では見つけない', () => {
+  const keys = searchKeys({
+    ...without(everything, 'purchases', 'disposedOn', 'disposal'),
+    vehicleNumbers: { plate: '架空 300 あ 00-01', chassis: 'KAKU-0000001' },
+  });
+  for (const word of ['オイル交換', '洗車', 'ホシゾラ商店', 'フィルター']) {
+    expect([word, matchesSearch(keys, word)]).toEqual([word, true]);
+  }
+  for (const word of ['5500', '12000', 'KAKU', '00-01']) {
+    expect([word, matchesSearch(keys, word)]).toEqual([word, false]);
+  }
 });
