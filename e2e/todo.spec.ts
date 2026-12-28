@@ -75,6 +75,16 @@ test('登録すると最初の画面と一覧に出て、直しても残り、�
   await look(page, '02-form-once');
   await page.getByRole('radio', { name: '曜日' }).check();
   await look(page, '03-form-weekly');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const days = await page
+      .getByRole('group', { name: '曜日' })
+      .locator('label')
+      .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().toJSON()));
+    expect(days).toHaveLength(7);
+    expect(new Set(days.map(({ top }: DOMRect) => top)).size, String(width)).toBe(1);
+    for (const day of days as DOMRect[]) expect(day.height).toBeGreaterThanOrEqual(44);
+  }
 
   // 過ぎた日時は、直してもらう
   await page.getByLabel('やること', { exact: true }).fill(WATER);

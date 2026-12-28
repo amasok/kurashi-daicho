@@ -447,6 +447,19 @@
   cursor: pointer;
 }
 
+/* 曜日。幅 320 でも、7 つを 1 行に並べる */
+.chips-week label {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  max-width: 56px;
+  padding: 0;
+}
+
+.chips-week {
+  gap: 4px;
+}
+
 /* 押す所と読み上げは残して、丸だけを隠す */
 .chips input {
   position: absolute;

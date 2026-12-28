@@ -46,7 +46,7 @@ export function ScheduleFields({
         />
       )}
       {value.repeat === 'weekly' && (
-        <fieldset className="chips">
+        <fieldset className="chips chips-week">
           <legend>曜日</legend>
           {WEEKDAYS.map((name, day) => (
             <label key={name}>
