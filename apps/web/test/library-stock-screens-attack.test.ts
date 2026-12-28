@@ -8,7 +8,7 @@ import {
   type Stock,
   stockGap,
 } from '@torisetsu/domain/library';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
 import {
   applyInput,
@@ -172,6 +172,11 @@ describe('保存を壊しにいく', () => {
     ]);
     expect(results.filter((problem) => problem === null)).toHaveLength(1);
     await device.idle();
+    // もう片方が最新を読む前に数えると、見ていたものと違うので断られる
+    await vi.waitFor(() => {
+      expect(product(other).stocks).toEqual(product().stocks);
+      expect(product(other).stocks).toHaveLength(1);
+    });
     expect(await count(3, 3, undefined, other)).toBeNull();
     await device.idle();
     await flush(library);

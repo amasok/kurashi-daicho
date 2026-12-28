@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isApple, leave } from './motion/stage.ts';
 
 /** アプリの中から移ってきた印 */
 const FROM_APP = { fromApp: true };
@@ -20,30 +21,65 @@ function settle(): void {
 }
 
 const listeners = new Set<() => void>();
+/** `goBack` を呼んで、まだ戻っていない。続けて押しても、2 つ戻らない */
+let isBacking = false;
+export const isLeaving = (): boolean => isBacking;
+
+function moved(event: PopStateEvent): void {
+  const isBack = isBacking;
+  isBacking = false;
+  settle();
+  // 前の画面が残っているうちに写す
+  leave(currentPath(), 'pop', {
+    isBack,
+    // iPhone では、アプリのボタンでない「戻る」は、ほぼ端からの払い。動きは OS がもう付けている
+    byOs: event.hasUAVisualTransition || (isApple && !isBack),
+  });
+  for (const listener of listeners) listener();
+}
+
+function shown(): void {
+  isBacking = false;
+}
 
 function subscribe(listener: () => void): () => void {
-  const moved = () => {
-    settle();
-    listener();
-  };
   settle();
+  if (listeners.size === 0) {
+    window.addEventListener('popstate', moved);
+    window.addEventListener('pageshow', shown);
+  }
   listeners.add(listener);
-  window.addEventListener('popstate', moved);
   return () => {
     listeners.delete(listener);
+    if (listeners.size > 0) return;
     window.removeEventListener('popstate', moved);
+    window.removeEventListener('pageshow', shown);
   };
 }
 
 export const usePath = () => useSyncExternalStore(subscribe, currentPath);
 
-export function goTo(path: string, { replace = false } = {}): void {
+/**
+ * @param back 戻る動きで移る。履歴の持ち方は変わらない
+ * @param link 押したリンク。中の絵を、次の画面の絵へ動かす
+ */
+export function goTo(
+  path: string,
+  {
+    replace = false,
+    back = false,
+    link = null,
+  }: { replace?: boolean; back?: boolean; link?: Element | null } = {},
+): void {
   if (path === window.location.pathname) return;
+  // 戻るのを取り消して、ほかへ移る。`popstate` が届かないことがある
+  isBacking = false;
+  const keepsPlace = leave(path, replace ? 'replace' : 'push', { isBack: back, link });
   if (replace) {
     window.history.replaceState(window.history.state, '', path);
   } else {
     window.history.pushState(FROM_APP, '', path);
-    window.scrollTo(0, 0);
+    if (!keepsPlace) window.scrollTo(0, 0);
   }
   for (const listener of listeners) listener();
 }
@@ -51,6 +87,9 @@ export function goTo(path: string, { replace = false } = {}): void {
 /** 1 つ前の画面に戻る。アプリの外から直接来たときは、`fallback` へ */
 export function goBack(fallback: string): void {
   const state = window.history.state as typeof FROM_APP | null;
-  if (state?.fromApp) window.history.back();
-  else goTo(fallback, { replace: true });
+  if (!state?.fromApp) goTo(fallback, { replace: true, back: true });
+  else if (!isBacking) {
+    isBacking = true;
+    window.history.back();
+  }
 }

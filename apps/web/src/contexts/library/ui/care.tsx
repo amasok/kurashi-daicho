@@ -41,7 +41,7 @@ export function Care(props: SectionProps) {
           </navigation.Link>
         )}
       </SectionHead>
-      <Done text={done} />
+      <Done text={done} Tick={navigation.Tick} />
       {tasks.length > 0 ? (
         <ul className="items care-tasks">
           {tasks.map(({ task, outlook }) => {
@@ -107,30 +107,33 @@ function TaskRow({
       <OutlookText outlook={outlook} />
     </span>
   );
+  const open = () => {
+    onOpen();
+    setPanel('done');
+  };
   return (
     <li>
       <div ref={card}>
-        <div className="soon-row">
-          {disabled ? (
-            text
-          ) : (
-            <navigation.Link to={carePath(entry.id, task.id)}>
-              {text}
-              <Icon name="forward" size={20} />
-            </navigation.Link>
-          )}
-          {!viewOnly && panel === null && (
-            <DoneButton
-              name={name}
-              disabled={disabled}
-              isMain={outlook.status === 'soon'}
-              onOpen={() => {
-                onOpen();
-                setPanel('done');
-              }}
-            />
-          )}
-        </div>
+        <navigation.SwipeDone disabled={disabled || viewOnly || panel !== null} onDone={open}>
+          <div className="soon-row">
+            {disabled ? (
+              text
+            ) : (
+              <navigation.Link to={carePath(entry.id, task.id)}>
+                {text}
+                <Icon name="forward" size={20} />
+              </navigation.Link>
+            )}
+            {!viewOnly && panel === null && (
+              <DoneButton
+                name={name}
+                disabled={disabled}
+                isMain={outlook.status === 'soon'}
+                onOpen={open}
+              />
+            )}
+          </div>
+        </navigation.SwipeDone>
         {panel === 'done' && (
           <DonePanel
             {...{ library, entry, today, disabled }}

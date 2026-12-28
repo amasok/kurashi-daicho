@@ -41,7 +41,7 @@ export function AgentScreens({
   writable: boolean;
   /** 鍵を開く画面へ移っている */
   busy: boolean;
-  goTo: (path: string, options?: { replace?: boolean }) => void;
+  goTo: (path: string, options?: { replace?: boolean; back?: boolean }) => void;
   onSubmit: (input: AgentInput) => void;
 }) {
   const { connecting, list } = state;
@@ -89,7 +89,7 @@ export function AgentScreens({
       connection={connection}
       writable={writable}
       onBack={() => {
-        goTo('/settings');
+        goTo('/settings', { back: true });
       }}
       onConnect={() => {
         goTo(NEW_AGENT_PATH);

@@ -1992,3 +1992,281 @@ footer.version {
     opacity: 0;
   }
 }
+
+/* 画面の動き。動かし方は app/motion/ にあり、決まりは docs/design.md の「画面の動き」 */
+
+.motion-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.motion-view,
+.motion-page,
+.motion-dim {
+  position: absolute;
+  inset: 0;
+}
+
+/* 写しの中の `sticky` と縦の位置が、本物と同じになるように、ここを送る */
+.motion-page {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.motion-page > .home {
+  flex: 1 0 auto;
+}
+
+.motion-page .items > li {
+  content-visibility: visible;
+}
+
+.motion-dim {
+  background: #0b1546;
+  opacity: 0;
+}
+
+.motion-fly {
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.motion-fly > * {
+  flex: none;
+  max-width: none;
+}
+
+[data-flying]:not(.product-picture),
+.product-picture[data-flying] > * {
+  opacity: 0;
+}
+
+/* 動いている間に続けて押しても、次の画面のものを押さない */
+.home[data-motion] {
+  pointer-events: none;
+}
+
+.home:is([data-motion='forward'], [data-motion='back']) {
+  overflow-x: clip;
+}
+
+.home[data-motion] > .home-content {
+  background: var(--paper);
+}
+
+.home[data-motion='forward'] > .home-content {
+  position: relative;
+  z-index: 2;
+}
+
+.home[data-motion='forward'] > .home-content,
+.motion-dim + .motion-view {
+  box-shadow: -10px 0 30px rgb(29 47 138 / 20%);
+}
+
+.home[data-motion='forward'] > .tabs {
+  z-index: 2;
+}
+
+.home[data-tabs-stay] > .tabs {
+  z-index: 3;
+}
+
+/* 横の動きをブラウザに渡さない。縦に送るのと、2 本の指で大きくするのは、そのまま */
+[data-edge-back] .home-content,
+.swipe:not([data-off]) {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* 下から出るシート */
+
+.sheet-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.sheet-dialog::backdrop {
+  background: transparent;
+}
+
+.sheet-shade {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  background: #0b1546;
+  opacity: 0.45;
+}
+
+.sheet {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 92%;
+  padding: 0 20px max(14px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  border-radius: 18px 18px 0 0;
+}
+
+.sheet-head {
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet-head .heading {
+  font-size: 20px;
+}
+
+.sheet-grip {
+  display: grid;
+  place-items: center;
+  height: 34px;
+}
+
+.sheet-grip::before {
+  width: 44px;
+  height: 5px;
+  content: '';
+  background: var(--line);
+  border-radius: 3px;
+}
+
+.motion-over {
+  z-index: 5;
+}
+
+/* 「やった」 */
+
+.swipe {
+  position: relative;
+}
+
+.swipe[data-swiping] {
+  overflow: hidden;
+}
+
+.swipe[data-swiping] > .swipe-face {
+  position: relative;
+  background: var(--paper);
+}
+
+.swipe-under,
+.cheer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 16px;
+  font-weight: 700;
+  background: var(--marker);
+}
+
+.swipe-under {
+  position: absolute;
+  inset: 0;
+}
+
+.swipe-under > svg {
+  opacity: 0.35;
+}
+
+.swipe[data-enough] .swipe-under > svg {
+  opacity: 1;
+}
+
+.cheering {
+  position: relative;
+}
+
+.cheering > .cheer {
+  inset: 0;
+}
+
+.cheer {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+:is(.tick, .swipe-under) svg {
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tick {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.tick > span,
+.tick svg {
+  display: block;
+}
+
+.note > .tick {
+  margin-right: 8px;
+}
+
+/* 覆いを左から外して、書いているように見せる。中は逆に動かして、止まって見せる */
+@media (prefers-reduced-motion: no-preference) {
+  .tick {
+    animation: tick-pop 0.32s ease-out;
+  }
+
+  .tick > span {
+    overflow: hidden;
+    animation: tick-uncover 0.32s linear;
+  }
+
+  .tick svg {
+    animation: tick-stay 0.32s linear;
+  }
+}
+
+@keyframes tick-pop {
+  from {
+    transform: scale(0.86);
+  }
+
+  60% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tick-uncover {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes tick-stay {
+  from {
+    transform: translateX(100%);
+  }
+}

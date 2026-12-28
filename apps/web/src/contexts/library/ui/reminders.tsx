@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, use, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, use, useState, useSyncExternalStore } from 'react';
 import type { SignalsState } from '../../reminder/index.ts';
 import {
   createPressGuard,
@@ -60,15 +60,50 @@ const SHOWN_ROWS = 5;
 export function TodayReminders({ pane, onAll }: { pane: TopPaneProps; onAll: () => void }) {
   const { state, accountId, forgive } = useReminders();
   const now = useNow();
+  /** いま済んだ行。印を見せる間だけ残す。送るのは、これを待たない */
+  const [gone, setGone] = useState<readonly { row: TodayRow; index: number }[]>([]);
   if (!state.enabled) return null;
   const vaultId = shownVaultOf(pane.state)?.id;
   const entries = pane.state.entries.filter(
     (entry) => vaultId === undefined || entry.vaultId === vaultId,
   );
   const rows = listToday(entries, accountId, state.done, now);
+  const shown = rows.slice(0, SHOWN_ROWS);
+  for (const { row, index } of gone) {
+    if (!shown.some(({ entry }) => entry.id === row.entry.id)) shown.splice(index, 0, row);
+  }
   const refused = entries.filter((entry) => state.refused.has(keyOf(entry)));
   return (
     <>
+      {shown.length > 0 && (
+        <section className="soon-frame" aria-label="きょうのリマインダー">
+          <h2>きょうのリマインダー</h2>
+          <ul className="items">
+            {shown.map((row, index) => {
+              const { id } = row.entry;
+              return (
+                <Row
+                  key={id}
+                  {...{ row, now, pane }}
+                  isGone={gone.some((each) => each.row.entry.id === id)}
+                  onDone={() => {
+                    setGone((all) => [...all, { row, index }]);
+                  }}
+                  onGone={() => {
+                    setGone((all) => all.filter((each) => each.row.entry.id !== id));
+                  }}
+                />
+              );
+            })}
+          </ul>
+          {rows.length > SHOWN_ROWS && (
+            <button type="button" className="button button-small soon-more" onClick={onAll}>
+              すべて見る（ほか {rows.length - SHOWN_ROWS} 件）
+            </button>
+          )}
+        </section>
+      )}
+      {/* 続けて「やった」にする行が、出たり消えたりする知らせでずれないように、枠の下に置く */}
       <UnsentDones entries={entries} unsent={state.unsent} />
       {refused.map((entry) => (
         <Refused
@@ -79,21 +114,6 @@ export function TodayReminders({ pane, onAll }: { pane: TopPaneProps; onAll: () 
           }}
         />
       ))}
-      {rows.length > 0 && (
-        <section className="soon-frame" aria-label="きょうのリマインダー">
-          <h2>きょうのリマインダー</h2>
-          <ul className="items">
-            {rows.slice(0, SHOWN_ROWS).map((row) => (
-              <Row key={row.entry.id} {...{ row, now, pane }} />
-            ))}
-          </ul>
-          {rows.length > SHOWN_ROWS && (
-            <button type="button" className="button button-small soon-more" onClick={onAll}>
-              すべて見る（ほか {rows.length - SHOWN_ROWS} 件）
-            </button>
-          )}
-        </section>
-      )}
     </>
   );
 }
@@ -135,51 +155,90 @@ function Row({
   row: { entry, round },
   now,
   pane: { navigation, vaultNameOf, selected, delivery },
+  isGone,
+  onDone,
+  onGone,
 }: {
   row: TodayRow;
   now: number;
   pane: TopPaneProps;
+  /** もう済んでいて、印を見せている */
+  isGone: boolean;
+  onDone: () => void;
+  onGone: () => void;
 }) {
   const { id, product, waiting } = entry;
   const vault = vaultNameOf(entry);
+  const { complete } = useReminders();
   return (
-    <li>
-      <div className="soon-row">
-        <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
-          <ProductImage product={product} width={46} />
-          <span className="item-text">
-            <strong>{calledName(product)}</strong>
-            <span>{roundText(round, now)}</span>
-            {vault !== undefined && <span>{vault}</span>}
-            <WaitingMark waiting={waiting} delivery={delivery} />
-          </span>
-        </navigation.Link>
-        <DoneButton entry={entry} round={round} isMain={round <= now} />
-      </div>
+    <li inert={isGone} className={isGone ? 'cheering' : undefined}>
+      <navigation.SwipeDone
+        disabled={isGone}
+        onDone={(at) => {
+          if (!guard.swipe(keyOf(entry), at)) return;
+          onDone();
+          complete(entry.vaultId, id, round);
+        }}
+      >
+        <div className="soon-row">
+          <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
+            <ProductImage product={product} width={46} />
+            <span className="item-text">
+              <strong>{calledName(product)}</strong>
+              <span>{roundText(round, now)}</span>
+              {vault !== undefined && <span>{vault}</span>}
+              <WaitingMark waiting={waiting} delivery={delivery} />
+            </span>
+          </navigation.Link>
+          <DoneButton
+            entry={entry}
+            round={round}
+            isMain={round <= now}
+            onDone={() => {
+              navigation.cheer(null);
+              onDone();
+            }}
+          />
+        </div>
+      </navigation.SwipeDone>
+      {isGone && (
+        <navigation.Cheer
+          onEnd={() => {
+            guard.shift(performance.now());
+            onGone();
+          }}
+        />
+      )}
     </li>
   );
 }
 
-const acceptsPress = createPressGuard();
+const guard = createPressGuard();
 
 /** 押すと、すぐに済みになる。つながっていなくても押せる */
 export function DoneButton({
-  entry: { id, vaultId, product },
+  entry,
   round,
   isMain,
+  onDone,
 }: {
   entry: ProductEntry;
   round: number;
   isMain: boolean;
+  /** 済みにする直前に呼ぶ */
+  onDone: (button: Element) => void;
 }) {
   const { complete } = useReminders();
+  const { id, vaultId, product } = entry;
   return (
     <button
       type="button"
       className={`button button-small${isMain ? ' button-main' : ''}`}
       aria-label={`「${calledName(product)}」をやった`}
-      onClick={({ timeStamp }) => {
-        if (acceptsPress(timeStamp)) complete(vaultId, id, round);
+      onClick={({ timeStamp, currentTarget }) => {
+        if (!guard.press(keyOf(entry), timeStamp)) return;
+        onDone(currentTarget);
+        complete(vaultId, id, round);
       }}
     >
       やった

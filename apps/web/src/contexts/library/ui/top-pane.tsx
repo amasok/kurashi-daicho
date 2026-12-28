@@ -4,6 +4,7 @@ import type { LibraryState, ProductEntry } from '../application/state.ts';
 import { VaultFilter } from './filters.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { Items } from './list.tsx';
+import { NEW_RECORD_PATH } from './navigation.ts';
 import { Heading } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 
@@ -27,6 +28,8 @@ export interface TopPaneProps extends ScreenProps {
   readonly found: readonly ListItem[];
   /** いまの言葉で探し終わっている */
   readonly settled: boolean;
+  /** 登録する種類を選ぶシートを、上に重ねている */
+  readonly choosing: boolean;
 }
 
 /** 期限と一覧の枠。見出し・登録・検索と、保管庫の切り替え。言葉が入っている間は、見つかったものだけを出す */
@@ -49,6 +52,7 @@ export function TopPane({
     onQuery,
     found,
     settled,
+    choosing,
   },
   children,
 }: {
@@ -63,8 +67,15 @@ export function TopPane({
     if (notice !== null && notice !== last.current) result.current?.focus();
     last.current = notice;
   }, [notice]);
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasChoosing = useRef(choosing);
+  // シートを閉じたら、開いたボタンへ戻す
+  useEffect(() => {
+    if (wasChoosing.current && !choosing) opener.current?.focus({ preventScroll: true });
+    wasChoosing.current = choosing;
+  }, [choosing]);
   const register = () => {
-    if (writable) navigation.goTo('/products/new');
+    if (writable) navigation.goTo(NEW_RECORD_PATH);
   };
   const hasAny = items.length + disposed.length > 0;
   return (
@@ -72,6 +83,7 @@ export function TopPane({
       <header className="list-header">
         <Heading className="top-title">{title}</Heading>
         <button
+          ref={opener}
           type="button"
           className="button button-main button-small"
           aria-disabled={!writable}

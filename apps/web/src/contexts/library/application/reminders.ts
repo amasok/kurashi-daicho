@@ -63,15 +63,32 @@ export const listToday = (
 const DOUBLE_PRESS = 1000;
 
 /**
- * 「やった」を押すと、同じ所に、次の回やほかの行のボタンがすぐに来る。2 度押したときに、そちらまで済みにしない
- * @returns 受けてよければ true
+ * 「やった」を押すと、同じ所に、次の回やほかの行のボタンがすぐに来る。2 度押したときに、そちらまで済みにしない。
+ * 時刻はどれも `timeStamp` と同じ数え方。`key` は記録ごとに違うもの
  */
-export function createPressGuard(): (at: number) => boolean {
+export function createPressGuard() {
   let last = -Infinity;
-  return (at) => {
-    const isDouble = at - last < DOUBLE_PRESS;
+  let accepted: string | null = null;
+  const isSoon = (at: number) => at - last < DOUBLE_PRESS;
+  const accept = (key: string, at: number) => {
+    accepted = key;
     last = at;
-    return !isDouble;
+    return true;
+  };
+  return {
+    /** @returns 受けてよければ true */
+    press: (key: string, at: number): boolean => {
+      if (!isSoon(at)) return accept(key, at);
+      last = at;
+      return false;
+    },
+    /** 払いは行を狙ってするので、断るのは、同じ記録を続けたときだけ */
+    swipe: (key: string, at: number): boolean =>
+      !(isSoon(at) && key === accepted) && accept(key, at),
+    /** 済んだ行が外れて、下の行が上がってきた。間隔を、ここから数え直す */
+    shift: (at: number): void => {
+      last = at;
+    },
   };
 }
 

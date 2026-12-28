@@ -157,6 +157,8 @@ test('2 人で足す・直す・消すが伝わり、オフラインの編集が
   await register(sora.page, '製品', { 製品の名前: '架空の加湿器' }, `${HOME}（共有）`);
   await remove(sora.page);
   await openDeleted(sora.page);
+  // 送り終わると行が新しくなり、開いていた確かめは閉じる
+  await sent(sora.page);
   await pressReady(sora.page, '架空の加湿器 を完全に消す');
   await pressReady(sora.page, '完全に消す');
   await expect(sora.page.getByText('「架空の加湿器」を完全に消しました。')).toBeVisible();

@@ -68,8 +68,26 @@ describe('きょうのリマインダー', () => {
   });
 
   it('続けて 2 度押しても、次の回や下の行までは済みにしない', () => {
-    const accepts = createPressGuard();
-    expect([0, 300, 1300].map(accepts)).toEqual([true, false, true]);
+    const { press } = createPressGuard();
+    expect([0, 300, 1300].map((time) => press('a', time))).toEqual([true, false, true]);
+  });
+
+  it('済んだ行が遅れて外れても、上がってきた行のボタンまでは押させない', () => {
+    const { press, shift } = createPressGuard();
+    expect(press('a', 0)).toBe(true);
+    shift(620);
+    expect(press('b', 1100)).toBe(false);
+    expect(press('b', 2100)).toBe(true);
+  });
+
+  it('続けて払っても、ほかの記録なら受ける。同じ記録の次の回は受けない', () => {
+    const { press, swipe } = createPressGuard();
+    expect(swipe('a', 0)).toBe(true);
+    expect(swipe('a', 300)).toBe(false);
+    expect(swipe('b', 500)).toBe(true);
+    expect(press('c', 900)).toBe(false);
+    expect(swipe('c', 1000)).toBe(true);
+    expect(swipe('c', 2000)).toBe(true);
   });
 
   it('この版が知らない繰り返しなら、出さない', () => {

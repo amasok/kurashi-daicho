@@ -125,14 +125,18 @@ const NAME_EXAMPLES: Record<Kind, string> = {
 /** 製品の登録と編集 */
 export function ProductForm({
   isNew = false,
+  kind = null,
+  onKind,
   ...props
 }: ScreenProps & {
   entry: ProductEntry | null;
   today: CalendarDate;
   isNew?: boolean;
+  /** 登録する種類。まだ選んでいなければ null */
+  kind?: Kind | null;
+  onKind?: (kind: Kind | null) => void;
   onAdded?: (kind: Kind) => void;
 }) {
-  const [kind, setKind] = useState<Kind | null>(null);
   // 直している間に、ほかの端末で消されても、入力は残す
   const [ready, setReady] = useState(isNew);
   const { entry, state, navigation } = props;
@@ -165,7 +169,9 @@ export function ProductForm({
       onBack={() => {
         navigation.goBack('/');
       }}
-      onChoose={setKind}
+      onChoose={(chosen) => {
+        onKind?.(chosen);
+      }}
     />
   ) : (
     <Form
@@ -173,7 +179,7 @@ export function ProductForm({
       id={undefined}
       kind={kind}
       onBack={() => {
-        setKind(null);
+        onKind?.(null);
       }}
     />
   );
