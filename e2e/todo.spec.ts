@@ -30,7 +30,7 @@ async function look(page: Page, name: string): Promise<void> {
 }
 
 const today = (page: Page) => page.getByRole('region', { name: 'きょうのリマインダー' });
-const doneButton = (page: Page, name = WATER) => button(page, `${name}をやった`);
+const doneButton = (page: Page, name = WATER) => button(page, `「${name}」をやった`);
 
 /** 毎日、日が変わる前の時刻に知らせる。今日のこれからの回が、いつもある */
 async function addDaily(page: Page, name = WATER, more?: () => Promise<void>): Promise<void> {
@@ -213,6 +213,8 @@ test('見るだけの人は、自分あてに「やった」だけを押せる',
   await expect(button(guest, '直す')).toHaveCount(0);
   await expect(button(guest, 'このリマインダーを消す')).toHaveCount(0);
   await look(guest, '11-view-only');
+  // 幅を戻した直後は、広い画面の左の列がまだ残っている
+  await expect(doneButton(guest, 'ごみを出す')).toHaveCount(1);
   await doneButton(guest, 'ごみを出す').click();
   await expect(doneButton(guest, 'ごみを出す')).toHaveCount(0);
   await expect

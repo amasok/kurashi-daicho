@@ -169,7 +169,7 @@ export function DoneButton({
     <button
       type="button"
       className={`button button-small${isMain ? ' button-main' : ''}`}
-      aria-label={`${calledName(product)}をやった`}
+      aria-label={`「${calledName(product)}」をやった`}
       onClick={() => {
         complete(vaultId, id, round);
       }}
