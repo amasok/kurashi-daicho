@@ -45,6 +45,8 @@ export const MAX_PURCHASES = 100;
 /** 買った量と、標準の量の上限と下限 */
 export const MAX_QUANTITY = 999_999;
 export const MIN_QUANTITY = 0.001;
+/** 1 つの記録に入れられる、家にある量の記録の数。超えたら、古いものから外す。記録の大きさに収まる数 */
+export const MAX_STOCKS = 12;
 /** 量の単位、買った店、買った記録のメモの長さの上限。100 回分が、記録の大きさに収まるように短くする */
 export const MAX_UNIT_LENGTH = 10;
 export const MAX_SHOP_LENGTH = 40;
@@ -172,6 +174,18 @@ export interface Purchase {
   readonly unit?: string;
   readonly shop?: string;
   readonly note?: string;
+}
+
+/** 数えた日の終わりに、家にある量。範囲を外れた値の扱いは `stocks.ts` */
+export interface Stock {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  readonly on: CalendarDate;
+  /** なくなっていれば 0 */
+  readonly quantity: number;
+  readonly unit?: string;
+  /** 買った記録より多く残っていて、人が「そのまま」にした量 */
+  readonly extra?: number;
 }
 
 /** 定期メンテの、やること。範囲を外れた値の扱いは `care.ts` */
@@ -344,6 +358,7 @@ export interface Product {
   readonly history?: readonly HistoryEntry[];
   readonly standard?: Standard;
   readonly purchases?: readonly Purchase[];
+  readonly stocks?: readonly Stock[];
   readonly care?: readonly CareTask[];
   readonly careLog?: readonly CareRecord[];
   readonly vehicle?: Vehicle;
@@ -503,6 +518,14 @@ const PURCHASE = {
   note: optional(isAnyText),
 } satisfies Record<keyof Purchase, Check>;
 
+const STOCK = {
+  id: matches(CARE_ID),
+  on: isDate,
+  quantity: isNumber,
+  unit: optional(isAnyText),
+  extra: optional(isNumber),
+} satisfies Record<keyof Stock, Check>;
+
 const CARE = {
   id: matches(CARE_ID),
   name: isAnyText,
@@ -609,6 +632,7 @@ const PRODUCT = {
   history: optional(listOf(HISTORY)),
   standard: optional(fieldsOf(STANDARD)),
   purchases: optional(listOf(PURCHASE)),
+  stocks: optional(listOf(STOCK)),
   care: optional(listOf(CARE)),
   careLog: optional(listOf(CARE_LOG)),
   vehicle: optional(fieldsOf(VEHICLE)),
@@ -635,6 +659,7 @@ export const KNOWN_FIELDS = {
   history: Object.keys(HISTORY),
   standard: Object.keys(STANDARD),
   purchase: Object.keys(PURCHASE),
+  stock: Object.keys(STOCK),
   care: Object.keys(CARE),
   careLog: Object.keys(CARE_LOG),
   vehicle: Object.keys(VEHICLE),

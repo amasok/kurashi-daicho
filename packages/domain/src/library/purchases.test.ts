@@ -70,7 +70,6 @@ describe('足す・直す・消す', () => {
   it('決まりに合わないものを断る', () => {
     const input = { id: id(1), on: at(0), price: 100 };
     for (const bad of [
-      { price: undefined },
       { price: -1 },
       { price: 1.5 },
       { price: Number.NaN },
@@ -360,18 +359,26 @@ describe('月の実績', () => {
 
   it('はじめの記録から 6 か月までは、たった月数で割る', () => {
     expect(supplySpending([], at(0))).toBeUndefined();
-    expect(spent('2026-06-30', ['2026-06-30', 900])).toEqual({ monthly: 900, months: 1 });
-    expect(spent('2026-06-30', ['2026-05-30', 900])).toEqual({ monthly: 450, months: 2 });
+    expect(spent('2026-06-30', ['2026-06-30', 900])).toEqual({
+      monthly: 900,
+      months: 1,
+      unpriced: 0,
+    });
+    expect(spent('2026-06-30', ['2026-05-30', 900])).toEqual({
+      monthly: 450,
+      months: 2,
+      unpriced: 0,
+    });
     expect(
       spent('2026-08-31', ['2025-01-01', 5000], ['2026-02-28', 5000], ['2026-03-01', 600]),
-    ).toEqual({ monthly: 100, months: 6 });
+    ).toEqual({ monthly: 100, months: 6, unpriced: 0 });
     expect(spent('2026-06-30', ['2026-07-01', 900])).toBeUndefined();
   });
 
   it('もう買わないものは入れ、消したものと範囲外の額は入れない', () => {
     const one = withAll(bought(1, 0), bought(2, 1, { price: -1 }));
     expect(supplySpending([{ ...one, disposedOn: at(2) }], at(2))).toEqual({
-      ...{ monthly: 1000, months: 1 },
+      ...{ monthly: 1000, months: 1, unpriced: 1 },
     });
     expect(supplySpending([{ ...one, deletedAt: 1 }], at(2))).toBeUndefined();
   });

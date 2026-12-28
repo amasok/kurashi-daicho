@@ -15,7 +15,7 @@ type OptionalField =
   | 'payments'
   | 'cancellation'
   | 'disposal'
-  /** 買った記録と、標準の量 */
+  /** 買った記録と、標準の量と、家にある量 */
   | 'purchases'
   /** 定期メンテの、やることと、やった記録 */
   | 'care'

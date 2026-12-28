@@ -15,7 +15,7 @@ import {
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
-import { withinLimit } from './purchase-limit.ts';
+import { stocksWithin, withinLimit } from './purchase-limit.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
@@ -34,6 +34,7 @@ import {
   type ProductLink,
   type Purchase,
   type Standard,
+  type Stock,
   type Vehicle,
   type VehicleNumbers,
   type Warranty,
@@ -141,6 +142,11 @@ export type Conflict = {
       readonly theirs: Purchase | undefined;
     }
   | {
+      readonly item: 'stock';
+      readonly mine: Stock | undefined;
+      readonly theirs: Stock | undefined;
+    }
+  | {
       readonly item: 'care';
       readonly mine: CareTask | undefined;
       readonly theirs: CareTask | undefined;
@@ -168,7 +174,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・メンテは、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテは、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -236,6 +242,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const warranties = mergeList('warranty');
   const purchases = mergeList('purchase') as readonly Purchase[];
   const keptPurchases = withinLimit(purchases, mine, theirs);
+  const stocks = mergeList('stock') as readonly Stock[];
+  const keptStocks = stocksWithin(stocks, mine, theirs);
   const { care, careLog } = withRemovedCare(
     mergeList('care') as readonly CareTask[],
     mergeList('careLog') as readonly CareRecord[],
@@ -249,6 +257,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['payment', mergeList('payment')],
       ['history', mergeList('history')],
       ['purchase', keptPurchases],
+      ['stock', keptStocks],
       ['care', care],
       ['careLog', keptCareLog],
     ] as const
@@ -297,6 +306,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     ...purchases
       .filter((purchase) => !keptPurchases.includes(purchase))
       .map(({ id }) => itemKey('purchase', id)),
+    ...stocks.filter((stock) => !keptStocks.includes(stock)).map(({ id }) => itemKey('stock', id)),
     ...careLog
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),

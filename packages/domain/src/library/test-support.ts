@@ -88,6 +88,10 @@ export const everything: Product = {
     { id: id(71), on: date('2026-10-01'), price: 1200, quantity: 1.5, unit: 'kg' },
     { id: id(72), on: date('2026-10-31'), price: 1280, shop: 'ほしぞら商店', note: '詰め替え' },
   ],
+  stocks: [
+    { id: careIdOf(21), on: date('2026-10-01'), quantity: 2, unit: 'kg' },
+    { id: careIdOf(22), on: date('2026-11-15'), quantity: 0.5, unit: 'kg', extra: 0.5 },
+  ],
   care: [
     { id: careIdOf(1), name: 'オイル交換', every: 6, unit: 'month', distance: 5000, notice: [7] },
     { id: careIdOf(2), name: '洗車', every: 2, unit: 'week' },

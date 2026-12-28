@@ -79,6 +79,7 @@ function change(next: Random, product: Product, value: () => string): Product {
       if (item === 'history' || item === 'purchase' || item === 'careLog')
         return put({ note: value() });
       if (item === 'link') return put({ name: value() });
+      if (item === 'stock') return put({ unit: value() });
       return put({ notice: [n()] });
     case 5:
       if (item === 'deadline') return put({ action: next(2) ? value() : 'auto' });
@@ -88,7 +89,7 @@ function change(next: Random, product: Product, value: () => string): Product {
       return target ? withList(list.filter((found) => found !== target)) : product;
     case 7: {
       const isCare = item === 'care' || item === 'careLog';
-      const added = isCare ? careIdOf(500 + next(3)) : id(500 + next(3));
+      const added = isCare || item === 'stock' ? careIdOf(500 + next(3)) : id(500 + next(3));
       if (list.some((found) => found.id === added) || item === 'link' || item === 'warranty')
         return product;
       const made =
@@ -99,7 +100,7 @@ function change(next: Random, product: Product, value: () => string): Product {
             : {
                 id: added,
                 on: date('2026-07-01'),
-                note: value(),
+                ...(item === 'stock' ? { quantity: 1, unit: value() } : { note: value() }),
                 ...(isCare && { taskId: careIdOf(99) }),
               };
       return withList([...list, made]);
