@@ -185,6 +185,43 @@ test('サーバーの合図がなくなっていたら伝え、「もう一度�
   await expect(page.getByText('お知らせが止まっています')).toHaveCount(0);
 });
 
+test('使えるか聞けない間は、合図なしで送らず、聞けたら合図も一緒に送る', async ({ page }) => {
+  await signUp(page, 'e2e-319@example.com');
+  await expect.poll(async () => (await signalsOf(page)).length).toBe(0);
+  const SIGNALS = '**/api/reminder/signals';
+  let asked = 0;
+  await page.route(SIGNALS, (route) => {
+    asked += 1;
+    return route.fulfill({ status: 500, body: '' });
+  });
+  const bodies: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes('/products/')) {
+      bodies.push(request.postData() ?? '');
+    }
+  });
+  await page.reload();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  const before = asked;
+  await tab(page, '期限').click();
+  await startNew(page, 'リマインダー');
+  await page.getByLabel('やること', { exact: true }).fill(WATER);
+  await page.getByRole('radio', { name: '毎日' }).check();
+  await pressReady(page, '保存する');
+  await expect(title(page, WATER)).toBeVisible();
+  // 送る前に、もう一度聞いて、断られた
+  await expect.poll(() => asked).toBeGreaterThan(before);
+  expect(bodies).toEqual([]);
+
+  // 間を空けて送り直すのを待たずに、開き直す
+  await page.unroute(SIGNALS);
+  await page.reload();
+  await expect.poll(async () => (await signalsOf(page)).length).toBe(1);
+  await sent(page);
+  expect(bodies).toHaveLength(1);
+  expect(JSON.parse(bodies[0] ?? '')).toHaveProperty('signal');
+});
+
 test('見るだけの人は、自分あてに「やった」だけを押せる', async ({ browser }) => {
   const [aoi, sora] = await Promise.all([
     person(browser, 'e2e-309@example.com'),

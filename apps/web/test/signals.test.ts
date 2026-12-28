@@ -195,6 +195,15 @@ describe('やった', () => {
     expect(signals.state().enabled).toBe(true);
     await expect(signals.accepts()).rejects.toMatchObject({ code: 'unreachable' });
   });
+
+  it('聞き終わる前に閉じたら、使えないとは答えず、分からないとする', async () => {
+    const signals = server.tab();
+    signals.open(HANAKO);
+    const asked = signals.accepts();
+    signals.close();
+    await expect(asked).rejects.toMatchObject({ code: 'trouble' });
+    await expect(signals.accepts()).rejects.toMatchObject({ code: 'trouble' });
+  });
 });
 
 describe('機能が切', () => {

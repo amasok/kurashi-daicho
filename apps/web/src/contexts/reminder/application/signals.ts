@@ -453,12 +453,12 @@ export function createSignals(ports: SignalsPorts) {
     done,
     forgive,
 
-    /** サーバーが合図を受け取れるか。まだ聞けていなければ、聞き終わるまで待つ。聞けなければ ReminderError */
+    /** サーバーが合図を受け取れるか。まだ聞けていなければ、聞き終わるまで待つ。分からなければ ReminderError */
     accepts: async (): Promise<boolean> => {
       const mine = opened;
-      if (!mine) return false;
-      if (!mine.heard) await load();
-      return mine === opened && mine.signals !== null;
+      if (mine && !mine.heard) await load();
+      if (!mine || mine !== opened) throw new ReminderError('trouble');
+      return mine.signals !== null;
     },
 
     /** 記録と一緒に、合図も書けた。聞き直さずに、手元の合図も同じものにする */

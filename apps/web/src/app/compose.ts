@@ -175,11 +175,10 @@ export function startApp(): {
   return { identity, library, agents, households, reminder, signals };
 }
 
-/** 合図を使えるかを聞けなかった。待てば聞けるなら、記録もその後に送る。ほかは、合図を付けずに送る */
-function asSendProblem(error: unknown): false {
+/** 合図を使えるかを聞けなかった。合図なしで送ると、黙って鳴らないリマインダーになるので、後で送り直す */
+function asSendProblem(error: unknown): never {
   const code = error instanceof ReminderError ? error.code : 'trouble';
-  if (code === 'unreachable' || code === 'too-many-requests' || code === 'unauthenticated') {
-    throw new LibraryError(code);
-  }
-  return false;
+  const isKnown =
+    code === 'unreachable' || code === 'too-many-requests' || code === 'unauthenticated';
+  throw new LibraryError(isKnown ? code : 'trouble');
 }
