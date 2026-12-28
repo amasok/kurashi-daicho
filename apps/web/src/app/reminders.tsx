@@ -29,7 +29,8 @@ export function Reminders({
     const shared = found?.name ?? vaultTitle({ name: null });
     return { id, name: id === personalId ? PERSONAL_NAME : shared };
   });
-  return <ReminderSection {...section} vaults={vaults} isPhone={isPhone()} />;
+  const isApple = ['iphone', 'ipad'].includes(deviceLabel());
+  return <ReminderSection {...section} {...{ vaults, isApple }} isPhone={isPhone()} />;
 }
 
 /** 知らせる日を選ぶところに、何と書くか */

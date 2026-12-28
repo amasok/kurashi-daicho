@@ -1,7 +1,8 @@
 import { type ReactNode, useId } from 'react';
 import type { Reminder } from '../application/reminder.ts';
-import type { ReminderState } from '../application/state.ts';
+import { receivesNotices, type ReminderState } from '../application/state.ts';
 import { PROBLEMS } from './messages.ts';
+import { Trial } from './trial.tsx';
 
 export interface NamedVault {
   readonly id: string;
@@ -19,6 +20,7 @@ export function ReminderSection({
   vaults,
   online,
   isPhone,
+  isApple,
   installGuide,
   hasSignals,
 }: {
@@ -27,6 +29,8 @@ export function ReminderSection({
   vaults: readonly NamedVault[];
   online: boolean;
   isPhone: boolean;
+  /** iPhone か iPad */
+  isApple: boolean;
   /** iPhone と iPad のブラウザで開いているときの、ホーム画面に追加する手順。ほかでは null */
   installGuide: ReactNode;
   /** リマインダーも使える */
@@ -45,6 +49,9 @@ export function ReminderSection({
           ? '期限とリマインダーを知らせます。期限は、朝に知らせます。リマインダーの文も、名前や金額も、運営者にも見えません。'
           : '朝に、期限の近いものがあることだけを知らせます。名前や金額は、運営者にも見えません。'}
       </p>
+      {installGuide === null && state.remembered && receivesNotices(state) && (
+        <Trial reminder={reminder} isApple={isApple} />
+      )}
     </section>
   );
 }
@@ -57,7 +64,7 @@ function Switches({
   isPhone,
   installGuide,
   hasSignals,
-}: Parameters<typeof ReminderSection>[0]) {
+}: Omit<Parameters<typeof ReminderSection>[0], 'isApple'>) {
   if (installGuide !== null) {
     return (
       <>

@@ -6,6 +6,7 @@ const READY_TIMEOUT = 10_000;
 const ANSWER_TIMEOUT = 3_000;
 /** push.js と同じ言葉 */
 const ASKS_SIGNALS = 'receives-signals';
+const ASKS_TRIAL = 'try-notice';
 
 interface Encoding {
   readonly encode: (bytes: Uint8Array<ArrayBuffer>) => string;
@@ -49,24 +50,28 @@ export function browserPush({ encode, decode }: Encoding): PushPort {
       return { endpoint, publicKey };
     },
     drop,
-    async receivesSignals() {
-      const active = (await navigator.serviceWorker.getRegistration())?.active;
-      if (!active) return false;
-      const { port1, port2 } = new MessageChannel();
-      return new Promise((resolve) => {
-        const answer = (receives: boolean) => {
-          clearTimeout(timer);
-          port1.close();
-          resolve(receives);
-        };
-        const timer = setTimeout(answer, ANSWER_TIMEOUT, false);
-        port1.onmessage = ({ data }) => {
-          answer(data === true);
-        };
-        active.postMessage(ASKS_SIGNALS, [port2]);
-      });
-    },
+    receivesSignals: () => askWorker(ASKS_SIGNALS),
+    tryNotice: () => askWorker(ASKS_TRIAL),
   };
+}
+
+/** 動いている Service Worker に頼む。答えがなければ false */
+async function askWorker(message: string): Promise<boolean> {
+  const active = (await navigator.serviceWorker.getRegistration())?.active;
+  if (!active) return false;
+  const { port1, port2 } = new MessageChannel();
+  return new Promise((resolve) => {
+    const answer = (accepts: boolean) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(accepts);
+    };
+    const timer = setTimeout(answer, ANSWER_TIMEOUT, false);
+    port1.onmessage = ({ data }) => {
+      answer(data === true);
+    };
+    active.postMessage(message, [port2]);
+  });
 }
 
 /** `ready` は、登録に失敗していると、いつまでも終わらない */
