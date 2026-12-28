@@ -29,8 +29,13 @@ export function send(browser: Browser, method: string, path: string, body: unkno
   });
 }
 
-export const subscribe = (browser: Browser, name: string, mutedVaultIds: string[] = []) =>
-  send(browser, 'PUT', SUBSCRIPTION, { endpoint: endpointOf(name), mutedVaultIds });
+/** @param more `signals` を付けると、リマインダーの合図も受ける */
+export const subscribe = (
+  browser: Browser,
+  name: string,
+  mutedVaultIds: string[] = [],
+  more: { readonly signals?: boolean } = {},
+) => send(browser, 'PUT', SUBSCRIPTION, { endpoint: endpointOf(name), mutedVaultIds, ...more });
 
 export const putDays = (
   browser: Browser,
@@ -78,7 +83,12 @@ export async function storedDays(vault: string): Promise<string[] | undefined> {
 }
 
 /** 1 人に、端末と宛先を直接足す。1 日の上限も、1 人 10 台の上限も通らない */
-export async function addDevices(accountId: string, names: readonly string[], lastSentOn: string) {
+export async function addDevices(
+  accountId: string,
+  names: readonly string[],
+  lastSentOn: string,
+  signals: 0 | 1 = 0,
+) {
   const protector = endpointProtector(readEmailKeys(env).encryption);
   const statements = await Promise.all(
     names.map(async (name, index) => {
@@ -89,13 +99,9 @@ export async function addDevices(accountId: string, names: readonly string[], la
           id,
           accountId,
         ),
-        env.DB.prepare("INSERT INTO push_subscriptions VALUES (?, ?, ?, '[]', ?, NULL, 0, ?)").bind(
-          id,
-          ciphertext,
-          keyVersion,
-          lastSentOn,
-          index,
-        ),
+        env.DB.prepare(
+          "INSERT INTO push_subscriptions VALUES (?, ?, ?, '[]', ?, NULL, 0, ?, ?, NULL)",
+        ).bind(id, ciphertext, keyVersion, lastSentOn, index, signals),
       ];
     }),
   );

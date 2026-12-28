@@ -22,6 +22,20 @@ export async function sendReminders(
   now: number,
   limit: number,
 ): Promise<PushCounts> {
+  const pushes = await queue.due(now, Math.min(limit, MAX_PUSHES_PER_RUN));
+  return sendAll({ queue, protector, sender }, pushes, now);
+}
+
+/** 送って、結果を少しずつ書く */
+export async function sendAll(
+  {
+    queue,
+    protector,
+    sender,
+  }: { queue: Pick<PushQueue, 'record'>; protector: EndpointProtector; sender: PushSender },
+  pushes: readonly DuePush[],
+  now: number,
+): Promise<PushCounts> {
   const counts: PushCounts = { sent: 0, gone: 0, retry: 0, refused: 0 };
   const send = async (push: DuePush) => {
     const endpoint = await protector.open(push.endpoint, push.deviceId);
@@ -30,7 +44,6 @@ export async function sendReminders(
     counts[outcome] += 1;
     return { push, outcome };
   };
-  const pushes = await queue.due(now, Math.min(limit, MAX_PUSHES_PER_RUN));
   for (let start = 0; start < pushes.length; start += PER_WRITE) {
     await queue.record(await inParallel(pushes.slice(start, start + PER_WRITE), send), now);
   }

@@ -1,9 +1,10 @@
 import { sendReminders } from '../contexts/reminder/application/send.ts';
+import { sendSignals } from '../contexts/reminder/application/signal.ts';
 import { createApp } from './create-app.ts';
 import { runDailyCleanUp } from './daily.ts';
-import { reminderSending } from './dependencies/reminder.ts';
+import { reminderSending, signalSending } from './dependencies/reminder.ts';
 import { logPushes, logPushKeysUnusable, logUnhandledError } from './log.ts';
-import { readPushesPerRun, reminderEnabled } from './settings.ts';
+import { readPushesPerRun, readSignalLimits, reminderEnabled, todoEnabled } from './settings.ts';
 import { warmUp } from './warm-up.ts';
 
 const app = createApp();
@@ -15,6 +16,8 @@ warmUp(app).catch(() => undefined);
 const CLEAN_UP_TIME = '18:23';
 /** 期限の通知を送る時刻。日本の 7:23 と 8:23 */
 const REMINDER_TIMES = ['22:23', '23:23'];
+/** リマインダーを送る分。選べる時刻 (15 分刻み) の 1 分後 */
+const SIGNAL_MINUTES = ['01', '16', '31', '46'];
 
 export default {
   fetch: app.fetch,
@@ -23,6 +26,7 @@ export default {
     const time = new Date(now).toISOString().slice(11, 16);
     if (time === CLEAN_UP_TIME) await runDailyCleanUp(env, now);
     else if (REMINDER_TIMES.includes(time)) await remind(env, now);
+    else if (SIGNAL_MINUTES.includes(time.slice(3))) await signal(env, now);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -37,6 +41,25 @@ async function remind(env: Env, now: number): Promise<void> {
       return;
     }
     logPushes(await sendReminders(sending, now, readPushesPerRun(env, REMINDER_TIMES.length)));
+    await sending.keep();
+  } catch {
+    logUnhandledError();
+  }
+}
+
+/** 時刻の来たリマインダーの相手の端末へ、中身のない通知を送る */
+async function signal(env: Env, now: number): Promise<void> {
+  if (env.IDENTITY_ENABLED !== 'true' || !todoEnabled(env)) return;
+  try {
+    const sending = signalSending(env, now);
+    const result = await sendSignals(sending, now, readSignalLimits(env).sendsPerDay);
+    if (result === undefined) return;
+    if (result === 'keys-unusable') {
+      logPushKeysUnusable();
+      return;
+    }
+    logPushes(result);
+    await sending.keep();
   } catch {
     logUnhandledError();
   }

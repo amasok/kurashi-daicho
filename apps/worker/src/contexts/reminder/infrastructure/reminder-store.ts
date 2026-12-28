@@ -98,7 +98,7 @@ export function reminderStore(
       }));
     },
 
-    async putSubscription(session, { endpoint, mutedVaultIds }, now) {
+    async putSubscription(session, { endpoint, mutedVaultIds, signals }, now) {
       const { accountId, deviceId } = session;
       const { decide, count, counted } = countWrite(
         'subscription_writes',
@@ -119,7 +119,7 @@ export function reminderStore(
           .insert(pushSubscriptions)
           .select(
             // 前の分がまとめて届かないように、入れた日に送ったことにする
-            sql`SELECT ${deviceId}, ${endpoint.ciphertext}, ${endpoint.keyVersion}, ${JSON.stringify(mutedVaultIds)}, ${dateInJapan(now)}, NULL, 0, ${now} WHERE ${counted}`,
+            sql`SELECT ${deviceId}, ${endpoint.ciphertext}, ${endpoint.keyVersion}, ${JSON.stringify(mutedVaultIds)}, ${dateInJapan(now)}, NULL, 0, ${now}, ${signals ? 1 : 0}, NULL WHERE ${counted}`,
           )
           .onConflictDoUpdate({
             target: pushSubscriptions.deviceId,
@@ -130,6 +130,7 @@ export function reminderStore(
               muted: sql`excluded.muted`,
               failures: 0,
               createdAt: sql`excluded.created_at`,
+              signals: sql`excluded.signals`,
             },
           }),
         db

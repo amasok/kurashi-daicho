@@ -18,6 +18,7 @@ import { outside } from '../../contexts/library/infrastructure/outside.ts';
 import { productAdder } from '../../contexts/library/infrastructure/product-adder.ts';
 import { productEditor } from '../../contexts/library/infrastructure/product-editor.ts';
 import { productReader } from '../../contexts/library/infrastructure/product-reader.ts';
+import { recordSignals } from '../../contexts/reminder/infrastructure/signal-store.ts';
 import {
   agentSettingOf,
   agentVaultOpenable,
@@ -36,6 +37,7 @@ import {
   readAgentWriteLimits,
   readLibrarySettings,
   readOwnDomains,
+  readSignalLimits,
 } from '../settings.ts';
 
 /**
@@ -63,6 +65,7 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   };
   const { writesPerDay } = readLibrarySettings(env);
   const sharedWritesPerDay = readAgentSharedWriteLimit(env);
+  const signals = recordSignals(env.DB, readSignalLimits(env).writesPerDay);
   const source = manualSource(outside(readOwnDomains(env)));
   const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env), {
     writesLeft: (at) => agentWritesLeft(sharedWritesPerDay, at),
@@ -71,8 +74,13 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
   return {
     sessions: agentSessionStore(env.DB, standing, columns, readAgentCallLimits(env)),
     products: productReader(env.DB, agentOpen(standing)),
-    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay),
-    editor: productEditor(env.DB, (action) => ({ ...writing(action), ...vault }), writesPerDay),
+    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay, signals),
+    editor: productEditor(
+      env.DB,
+      (action) => ({ ...writing(action), ...vault }),
+      writesPerDay,
+      signals,
+    ),
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
     now,
   };

@@ -1,4 +1,5 @@
 import type { ImageProblem, ManualProblem } from '@torisetsu/domain/library';
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import type { Session } from '../../identity/index.ts';
 
 export type OpenSession = Extract<Session, { state: 'open' }>;
@@ -45,7 +46,12 @@ export interface ProductWrite extends ProductKey {
   readonly deleted: boolean;
   /** 使っているファイル。重なりはない */
   readonly fileIds: readonly string[];
+  /** リマインダーの、合図の決まり。なければ、いまの合図を変えない */
+  readonly signal?: SignalSchedule | undefined;
 }
+
+/** 合図の付いた記録だけで断る理由 */
+export type SignalRefusal = 'too-many-reminders';
 
 /** 記録が指すファイルのうち、書けなかった理由になったもの */
 export interface FileRefusal {
@@ -163,7 +169,7 @@ export interface ProductStore {
     session: OpenSession,
     write: ProductWrite,
     now: number,
-  ): Promise<'done' | Refusal | FileRefusal>;
+  ): Promise<'done' | Refusal | SignalRefusal | FileRefusal>;
   /**
    * 版が同じで、消した状態のときだけ、完全に消す。共有の保管庫では、オーナーか、入れた本人だけ。
    * もう消えていれば 'done' を返す
@@ -284,6 +290,8 @@ export interface LibraryDependencies {
   readonly manuals: ManualSource | null;
   readonly site: SiteSource;
   readonly fetches: OutsideFetches;
+  /** リマインダーを使えるか。使えない間も、消した記録の合図は消す */
+  readonly acceptsSignals: boolean;
   /** いまの世代 (docs/stage-3.md の「受け取る」) */
   readonly generation: number;
   readonly now: () => number;

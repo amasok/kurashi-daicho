@@ -8,17 +8,19 @@ import type {
   ProductMove,
   ProductWrite,
   Refusal,
+  SignalRefusal,
 } from './ports.ts';
 
 /** D1 を前の時点に戻すと、同じ版の番号が別の中身に付き直されるので、版より先に世代を比べる */
 type Outcome = 'done' | 'generation-changed' | Refusal;
 
 export async function putProduct(
-  { products, generation, now }: LibraryDependencies,
+  { products, generation, acceptsSignals, now }: LibraryDependencies,
   session: OpenSession,
   { generation: known, ...write }: ProductWrite & { readonly generation: number },
-): Promise<Outcome | FileRefusal> {
+): Promise<Outcome | SignalRefusal | 'signal-unavailable' | FileRefusal> {
   if (known !== generation) return 'generation-changed';
+  if (write.signal && !write.deleted && !acceptsSignals) return 'signal-unavailable';
   return products.put(session, write, now());
 }
 

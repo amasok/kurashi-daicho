@@ -41,17 +41,22 @@ const NUMBERS_RESERVE = 300;
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
 
-/** 種類が「人」の記録。保管庫で許すまでは、どの道具にも、ないものとして扱う (docs/stage-5.md) */
+/**
+ * 道具に見せない記録。ないものとして扱う。種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
+ * リマインダーは、製品の道具のすべてで (docs/stage-8.md)
+ */
 export const HIDDEN = 'hidden';
 
 /**
  * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す
+ * @param shows いつもは見せない種類のうち、見せてよいもの
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined
  */
 export async function openProduct(
   { vaultId, showsPeople }: AgentSession,
   keys: VaultKeys,
   sealed: SealedProduct,
+  shows?: 'todo',
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
   const { id, version, keyVersion } = sealed;
   const key = await keys.at(keyVersion);
@@ -70,20 +75,23 @@ export async function openProduct(
   }
   const parsed = parseProduct(json);
   const product = parsed.status === 'invalid' ? undefined : parsed.product;
-  if (product) return product.kind === PERSON && !showsPeople ? HIDDEN : withoutNumbers(product);
-  // 読めないものの数にも、「人」を入れない
-  return !showsPeople && isPerson(json) ? HIDDEN : undefined;
+  const isHidden = (kind: unknown) =>
+    (kind === PERSON && !showsPeople) || (kind === TODO && shows !== TODO);
+  if (product) return isHidden(product.kind) ? HIDDEN : withoutNumbers(product);
+  // 読めないものの数にも入れない
+  return isHidden(kindIn(json)) ? HIDDEN : undefined;
 }
 
-const PERSON: Kind = 'person';
+const PERSON = 'person' satisfies Kind;
+const TODO = 'todo' satisfies Kind;
 
 /** 形が合わない記録でも、種類だけは見る */
-function isPerson(json: string): boolean {
+function kindIn(json: string): unknown {
   try {
     const value: unknown = JSON.parse(json);
-    return typeof value === 'object' && value !== null && 'kind' in value && value.kind === PERSON;
+    return typeof value === 'object' && value !== null && 'kind' in value ? value.kind : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 

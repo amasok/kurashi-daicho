@@ -116,7 +116,7 @@ describe('デプロイの設定', () => {
     });
 
     describe('1 日に D1 に書く行', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people・signals-cost で測る
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
         R2_READ_DAILY_LIMIT: 1,
@@ -145,9 +145,19 @@ describe('デプロイの設定', () => {
         REMINDER_DAYS_DAILY_LIMIT: 2,
         PUSH_SUBSCRIPTION_DAILY_LIMIT: 3,
         PUSH_SEND_DAILY_LIMIT: 2,
+        // リマインダー。決まりを書く (数える・いつか消す分も)、「やった」(数える分も)、
+        // 合図を 1 つ進めるか、1 台に送る (印を付ける・消す)。signals-cost で測る
+        SIGNAL_WRITE_DAILY_LIMIT: 3,
+        SIGNAL_DONE_DAILY_LIMIT: 2,
+        SIGNAL_SEND_DAILY_LIMIT: 2,
         // 運営者が、登録できる人を足す 3 行。外すのは 2 行。残りの 1 行は、数の片付けに充てる
         ALLOWED_PEOPLE_DAILY_LIMIT: 4,
       };
+      /**
+       * リマインダーを送る回ごとに書くもの。送った数を足す 1 日 96 回と片付け (100 行) と、
+       * 署名 10 個を 1 日 3 回と片付け (40 行)
+       */
+      const ROWS_PER_ENVIRONMENT = 100 + 40;
       /**
        * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
        * ほかの人の回数で断らないように、アプリ全体の上限を置かない。人が増えたら、ここも増やす (docs/cost.md)
@@ -163,7 +173,7 @@ describe('デプロイの設定', () => {
       const rowsOf = (vars: Partial<Record<string, string | number>>) =>
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
       const current = environments.reduce(
-        (sum, [, { vars }]) => sum + rowsOf(vars),
+        (sum, [, { vars }]) => sum + rowsOf(vars) + ROWS_PER_ENVIRONMENT,
         ROWS_PER_PERSON * PEOPLE,
       );
 
@@ -177,7 +187,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(84_209);
+        expect(current).toBe(88_419);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });
@@ -312,6 +322,26 @@ describe('デプロイの設定', () => {
         expect(secrets.required).toContain('VAPID_PRIVATE_KEY');
       }
     }
+  });
+
+  it('リマインダーは、画面ができるまで、どこでも切にする', () => {
+    const { env = {}, vars: local } = parseJsonc(jsonc) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+      vars: Record<string, string>;
+    };
+    expect(local.TODO_ENABLED).toBe('false');
+    expect(
+      Object.entries(env).map(([name, { vars }]) => [
+        name,
+        vars.TODO_ENABLED,
+        vars.SIGNAL_WRITE_DAILY_LIMIT,
+        vars.SIGNAL_DONE_DAILY_LIMIT,
+        vars.SIGNAL_SEND_DAILY_LIMIT,
+      ]),
+    ).toEqual([
+      ['development', 'false', '50', '40', '200'],
+      ['production', 'false', '300', '200', '1000'],
+    ]);
   });
 
   it('Cron は 1 個だけで、片付けと、通知を送る 2 回の時刻を並べる', () => {

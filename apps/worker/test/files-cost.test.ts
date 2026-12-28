@@ -106,9 +106,11 @@ describe('D1 が失敗したとき', () => {
           const { next, reached } = failOnce(at, fault);
           const broken = faulty(next);
           broken.server.time = server.time;
-          const before = await operations();
+          // 途中の片付けで消える、古い日の分は入れない
+          const since = server.time;
+          const before = await operations(since);
           await action(broken);
-          const after = await operations();
+          const after = await operations(since);
           // 操作の準備で使う、失敗しない組の分も数えてあるので、差は多めに出る
           expect(broken.calls.write).toBeLessThanOrEqual(after.write - before.write);
           expect(broken.calls.read).toBeLessThanOrEqual(after.read - before.read);
@@ -151,7 +153,7 @@ it('登録・途中で切る・やめる・送り直す・付ける・外す・�
   const other = new Files(new Library(browser, account));
   // 同じ並びになるように、決まった乱数で選ぶ。片付けの文の数が変わると並びがずれ、最後に残る
   // ファイルが少なくなることがある。そのときは種を替える (量の確かめは、どの種でも成り立つ)
-  let seed = 13;
+  let seed = 7;
   const pick = (size: number) => {
     seed = (seed * 48_271) % 2_147_483_647;
     return seed % size;

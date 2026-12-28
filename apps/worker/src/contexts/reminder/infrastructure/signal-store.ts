@@ -1,0 +1,261 @@
+import {
+  completeSignal,
+  firstSignalAt,
+  MAX_SIGNALS,
+  readSignalSchedule,
+  type SignalSchedule,
+} from '@torisetsu/domain/reminder';
+import { dateInJapan } from '@torisetsu/domain/library';
+import { type SQL, sql } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
+import { drizzle } from 'drizzle-orm/d1';
+import type { Refusal, SignalStore, StoredSignal, VaultSignals } from '../application/ports.ts';
+import {
+  addressedTo,
+  dayOf,
+  firstUnmet,
+  isRinging,
+  ONE_ROW,
+  type ReminderAccess,
+  unmuted,
+} from './conditions.ts';
+import { hasUnsentDay } from './push-queue.ts';
+import { reminderSignals, signalCounts } from './schema.ts';
+
+export interface SignalLimits {
+  /** 合図の決まりを、アプリ全体で 1 日 (UTC) に書ける回数 */
+  readonly writesPerDay: number;
+  /** 「やった」を、アプリ全体で 1 日に書ける回数 */
+  readonly donesPerDay: number;
+}
+
+/** 読んだ後に、合図が進むか決まりが変わったら、読み直して試す回数 */
+const MAX_ATTEMPTS = 3;
+
+const usedToday = (column: 'writes' | 'dones', now: number) =>
+  sql`coalesce((SELECT counted.${sql.raw(column)} FROM signal_counts AS counted WHERE counted.day = ${dayOf(now)}), 0)`;
+
+const parseSchedule = (text: string): SignalSchedule | undefined =>
+  readSignalSchedule(JSON.parse(text) as Record<string, never>);
+
+export function signalStore(
+  d1: D1Database,
+  access: ReminderAccess,
+  { donesPerDay }: SignalLimits,
+): SignalStore {
+  const db = drizzle(d1);
+  const signalOf = (vaultId: string, recordId: string) =>
+    sql`reminder_signals AS signal WHERE signal.vault_id = ${vaultId} AND signal.record_id = ${recordId}`;
+
+  return {
+    async list(session, now) {
+      const rows = await db.all<{
+        vaultId: string;
+        id: string | null;
+        schedule: string;
+        doneThrough: number | null;
+      }>(
+        sql`SELECT opened.vault_id AS vaultId, signal.record_id AS id, signal.schedule AS schedule, signal.done_through AS doneThrough FROM (${access.openableVaults(session.accountId)}) AS opened LEFT JOIN reminder_signals AS signal ON signal.vault_id = opened.vault_id WHERE ${access.sessionOpen(session, now)}`,
+      );
+      return byVault<StoredSignal>(
+        rows.map(({ vaultId, id, schedule, doneThrough }) => [
+          vaultId,
+          id === null ? null : { id, schedule: parseSchedule(schedule) ?? null, doneThrough },
+        ]),
+      );
+    },
+
+    async ringing(session, now) {
+      const { accountId, deviceId } = session;
+      const vault = sql`signal.vault_id`;
+      const today = dateInJapan(now);
+      const opened = access.openableVaults(accountId);
+      const [rows, [state]] = await db.batch([
+        db
+          .select({
+            vaultId: sql<string>`opened.vault_id`,
+            id: sql<string | null>`signal.record_id`,
+            version: sql<number | null>`${access.liveVersionOf(vault, sql`signal.record_id`)}`.as(
+              'version',
+            ),
+          })
+          .from(
+            sql`(${opened}) AS opened LEFT JOIN reminder_signals AS signal ON ${vault} = opened.vault_id AND ${isRinging(now)} AND ${addressedTo(accountId)}`,
+          )
+          .where(access.sessionOpen(session, now)),
+        db
+          .select({
+            deadlines: sql<number>`EXISTS (SELECT 1 FROM push_subscriptions AS subscribed CROSS JOIN reminder_days AS stored WHERE subscribed.device_id = ${deviceId} AND stored.vault_id IN (${opened}) AND ${unmuted('subscribed', sql`stored.vault_id`)} AND (instr(stored.days, ${today}) > 0 OR ${hasUnsentDay(today)}) AND ${access.sessionOpen(session, now)})`,
+          })
+          .from(ONE_ROW),
+      ]);
+      return {
+        vaults: byVault(
+          rows.map(({ vaultId, id, version }) => [
+            vaultId,
+            id === null || version === null ? null : { id, version },
+          ]),
+        ),
+        deadlines: state?.deadlines === 1,
+      };
+    },
+
+    async complete(session, { vaultId, recordId, through }, now) {
+      const { accountId } = session;
+      const checks: readonly (readonly [Refusal, SQL])[] = [
+        ['unauthenticated', access.sessionOpen(session, now)],
+        ['read-only', access.sessionWritable(session, now)],
+        ['not-found', access.vaultOpenable(accountId, vaultId)],
+        ['not-found', sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)})`],
+        // 見るだけの人も、自分あてなら押せる。預かるのは、回の日時だけ
+        [
+          'view-only',
+          sql`${access.vaultWritable(accountId, vaultId)} OR EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND ${addressedTo(accountId)})`,
+        ],
+      ];
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+        const [[allowed], [signal]] = await db.batch([
+          db.select({ outcome: firstUnmet<Refusal>(checks) }).from(ONE_ROW),
+          db
+            .select({
+              schedule: sql<string>`signal.schedule`,
+              nextAt: sql<number | null>`signal.next_at`,
+            })
+            .from(signalOf(vaultId, recordId)),
+        ]);
+        if (allowed?.outcome) return allowed.outcome;
+        if (!signal) return 'not-found';
+        const schedule = parseSchedule(signal.schedule);
+        const next = schedule && completeSignal(schedule, signal, through);
+        // 決めた日時より前の回しかない。時刻を変えた後に、前の回の分が届いた
+        if (!next) return 'done';
+
+        const [day, operationId] = [dayOf(now), crypto.randomUUID()];
+        const outcome = firstUnmet<Refusal | 'done' | 'changed'>([
+          ...checks,
+          [
+            'done',
+            sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND coalesce(signal.done_through, -1) < ${next.doneThrough})`,
+          ],
+          [
+            'changed',
+            sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND signal.schedule = ${signal.schedule} AND signal.next_at IS ${signal.nextAt})`,
+          ],
+          ['daily-limit', sql`${usedToday('dones', now)} < ${donesPerDay}`],
+        ]);
+        const [[decided]] = await db.batch([
+          db.select({ outcome }).from(ONE_ROW),
+          db
+            .insert(signalCounts)
+            .select(sql`SELECT ${day}, 0, 1, 0, ${operationId} WHERE ${outcome} IS NULL`)
+            .onConflictDoUpdate({
+              target: signalCounts.day,
+              set: {
+                dones: sql`${signalCounts.dones} + 1`,
+                operationId: sql`excluded.operation_id`,
+              },
+            }),
+          db
+            .update(reminderSignals)
+            .set({ doneThrough: next.doneThrough, nextAt: next.nextAt })
+            .where(
+              sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${recordId} AND EXISTS (SELECT 1 FROM signal_counts AS counted WHERE counted.day = ${day} AND counted.operation_id = ${operationId})`,
+            ),
+        ]);
+        if (!decided) throw new Error('signal was not decided');
+        if (decided.outcome !== 'changed') return decided.outcome ?? 'done';
+      }
+      // 端末は、間を空けて送り直す
+      throw new Error('signal kept changing');
+    },
+  };
+}
+
+function byVault<Signal>(
+  rows: readonly (readonly [string, Signal | null])[],
+): VaultSignals<Signal>[] {
+  const vaults = new Map<string, Signal[]>();
+  for (const [vaultId, signal] of rows) {
+    const signals = vaults.get(vaultId) ?? [];
+    if (signal) signals.push(signal);
+    vaults.set(vaultId, signals);
+  }
+  return [...vaults].map(([id, signals]) => ({ id, signals }));
+}
+
+interface RecordKey {
+  readonly vaultId: string;
+  readonly productId: string;
+}
+
+/**
+ * 記録と同じ batch で、合図を書くか消す文。library の文に、app/ が渡す
+ * (docs/stage-8.md の「サーバーに渡すもの」)
+ */
+export function recordSignals(d1: D1Database, writesPerDay: number) {
+  const db = drizzle(d1);
+  const at = ({ vaultId, productId }: RecordKey) =>
+    sql`SELECT held.schedule FROM reminder_signals AS held WHERE held.vault_id = ${vaultId} AND held.record_id = ${productId}`;
+  return {
+    /** 決まりが同じなら、何も書かないので、上限も見ない */
+    checks: (
+      key: RecordKey,
+      schedule: SignalSchedule,
+      now: number,
+    ): readonly (readonly ['too-many-reminders' | 'daily-limit', SQL])[] => [
+      [
+        'too-many-reminders',
+        sql`(SELECT count(*) FROM reminder_signals AS held WHERE held.vault_id = ${key.vaultId} AND held.record_id <> ${key.productId}) < ${sql.raw(String(MAX_SIGNALS))}`,
+      ],
+      [
+        'daily-limit',
+        sql`(${at(key)}) IS ${JSON.stringify(schedule)} OR ${usedToday('writes', now)} < ${writesPerDay}`,
+      ],
+    ],
+
+    put: (
+      key: RecordKey,
+      schedule: SignalSchedule,
+      now: number,
+      when: SQL,
+    ): readonly BatchItem<'sqlite'>[] => {
+      const { vaultId, productId } = key;
+      const text = JSON.stringify(schedule);
+      // 相手や回数だけを変えたら、いま知らせている回の進み具合を残す
+      const isSameStart = sql`json_extract(${reminderSignals.schedule}, '$.from') = json_extract(excluded.schedule, '$.from')`;
+      return [
+        db
+          .insert(signalCounts)
+          .select(
+            sql`SELECT ${dayOf(now)}, 1, 0, 0, '' WHERE ${when} AND (${at(key)}) IS NOT ${text}`,
+          )
+          .onConflictDoUpdate({
+            target: signalCounts.day,
+            set: { writes: sql`${signalCounts.writes} + 1` },
+          }),
+        db
+          .insert(reminderSignals)
+          .select(
+            sql`SELECT ${vaultId}, ${productId}, ${text}, NULL, NULL, 0, ${firstSignalAt(schedule, now)} WHERE ${when}`,
+          )
+          .onConflictDoUpdate({
+            target: [reminderSignals.vaultId, reminderSignals.recordId],
+            set: {
+              schedule: sql`excluded.schedule`,
+              nextAt: sql`excluded.next_at`,
+              roundAt: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.roundAt} END`,
+              sent: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.sent} ELSE 0 END`,
+            },
+            setWhere: sql`${reminderSignals.schedule} <> excluded.schedule`,
+          }),
+      ];
+    },
+
+    remove: ({ vaultId, productId }: RecordKey, when: SQL): BatchItem<'sqlite'> =>
+      db
+        .delete(reminderSignals)
+        .where(
+          sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${productId} AND ${when}`,
+        ),
+  };
+}

@@ -43,6 +43,10 @@ export const nextChange = (vaultId: string): SQL => sql`${latestChange(vaultId)}
 export const productsIn = (vaultId: string | SQL) =>
   sql<number>`coalesce((SELECT counted.products FROM product_counts AS counted WHERE counted.vault_id = ${vaultId}), 0)`;
 
+/** ほかのコンテキストの文に入れる、消していない記録の版。ないか、消してあれば NULL */
+export const liveVersionOf = (vaultId: SQL, productId: SQL): SQL<number | null> =>
+  sql`(SELECT live.version FROM products AS live WHERE live.vault_id = ${vaultId} AND live.id = ${productId} AND live.record IS NOT NULL AND live.deleted_at IS NULL)`;
+
 /** 全体の使用量の行 */
 export const ALL = 'all';
 

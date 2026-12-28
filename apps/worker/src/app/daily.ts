@@ -11,7 +11,10 @@ import {
   expireFiles,
 } from '../contexts/library/infrastructure/file-cleanup.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
-import { deleteUnwantedReminders } from '../contexts/reminder/infrastructure/cleanup.ts';
+import {
+  deleteUnwantedReminders,
+  deleteUnwantedSignals,
+} from '../contexts/reminder/infrastructure/cleanup.ts';
 import { deleteOldAccounts, deleteOldTokens } from './cleanup.ts';
 import { identityDependencies } from './dependencies/identity.ts';
 import { reminderAccess } from './dependencies/reminder.ts';
@@ -37,6 +40,7 @@ export async function runDailyCleanUp(env: Env, now: number): Promise<void> {
     () => deleteExpiredWrites(DB, now),
     () => deleteExpiredHouseholdRows(DB, now),
     () => deleteUnwantedReminders(DB, reminderAccess, now),
+    () => deleteUnwantedSignals(DB, reminderAccess, now),
   ];
   // D1 を前の時点に戻す間は、スイッチを切って止める。R2 も呼ばない (docs/stage-3.md)
   if (env.LIBRARY_ENABLED === 'true') {

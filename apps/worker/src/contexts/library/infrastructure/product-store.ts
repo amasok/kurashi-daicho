@@ -1,3 +1,4 @@
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import { and, eq, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
@@ -16,6 +17,7 @@ import type {
   ProductStore,
   ProductWrite,
   Refusal,
+  SignalRefusal,
 } from '../application/ports.ts';
 import {
   type AccessConditions,
@@ -52,11 +54,28 @@ export interface WriteAccess<Writer, Reason extends string = never> {
   readonly count?: (writer: Writer, now: number, when: SQL) => readonly BatchItem<'sqlite'>[];
 }
 
+/** 記録と同じ batch で書く、リマインダーの合図の文。reminder が組み立て、app/ が渡す */
+export interface RecordSignals {
+  readonly checks: (
+    key: ProductKey,
+    schedule: SignalSchedule,
+    now: number,
+  ) => readonly (readonly [SignalRefusal | 'daily-limit', SQL])[];
+  readonly put: (
+    key: ProductKey,
+    schedule: SignalSchedule,
+    now: number,
+    when: SQL,
+  ) => readonly BatchItem<'sqlite'>[];
+  readonly remove: (key: ProductKey, when: SQL) => BatchItem<'sqlite'>;
+}
+
 /** @param writesPerDay アプリ全体で、1 日に製品を書ける回数 (docs/cost.md) */
 export function productStore(
   d1: D1Database,
   access: AccessConditions,
   writesPerDay: number,
+  signals: RecordSignals,
 ): ProductStore {
   const db = drizzle(d1);
   const put = productWriter(
@@ -68,6 +87,7 @@ export function productStore(
       vaultWritable: access.vaultWritable,
     },
     writesPerDay,
+    signals,
   );
 
   return {
@@ -175,6 +195,7 @@ export function productStore(
               allowed,
             ),
           ),
+        signals.remove(product, allowed),
         db
           .update(products)
           .set({
@@ -202,13 +223,18 @@ export function productStore(
 export function productWriter<
   Writer extends { readonly accountId: string },
   Reason extends string = never,
->(d1: D1Database, access: WriteAccess<Writer, Reason>, writesPerDay: number) {
+>(
+  d1: D1Database,
+  access: WriteAccess<Writer, Reason>,
+  writesPerDay: number,
+  signals: RecordSignals,
+) {
   const db = drizzle(d1);
   return async (
     writer: Writer,
     write: ProductWrite,
     now: number,
-  ): Promise<'done' | Refusal | FileRefusal | Reason> => {
+  ): Promise<'done' | Refusal | SignalRefusal | FileRefusal | Reason> => {
     const { vaultId, productId, writeId, baseVersion, keyVersion, record, deleted } = write;
     const fileIds = sql`json_each(${JSON.stringify(write.fileIds)})`;
     const { accountId } = writer;
@@ -229,7 +255,9 @@ export function productWriter<
     const own = sql`${files.vaultId} = ${vaultId} AND ${files.productId} = ${productId}`;
     const named = sql`${files.id} IN (SELECT value FROM ${fileIds})`;
 
-    const outcome = firstUnmet<'done' | Refusal | FileRefusal['refusal'] | Reason>([
+    // 消すときは、決まりが付いていても使わない
+    const signal = deleted ? undefined : write.signal;
+    const outcome = firstUnmet<'done' | Refusal | SignalRefusal | FileRefusal['refusal'] | Reason>([
       ['unauthenticated', access.open(writer, now)],
       ['read-only', access.writable(writer, now)],
       ['not-found', access.vaultOpenable(accountId, vaultId)],
@@ -250,6 +278,7 @@ export function productWriter<
       ],
       ['daily-limit', sql`${deleting} OR ${writtenToday(now)} < ${writesPerDay}`],
       ...(access.checks?.(writer, now) ?? []),
+      ...(signal ? signals.checks(write, signal, now) : []),
     ]);
 
     // 1 つの batch は途中にほかの書き込みを挟まない。送信の ID の行が書けて、製品がまだ元の版の
@@ -277,6 +306,8 @@ export function productWriter<
         .where(sql`${storageUsage.scope} IN (${ALL}, ${owner}) AND ${recorded}`),
       countWrite(db, now, recorded, sql`1 + (${flipped} + 3) / 4`),
       ...counted,
+      ...(signal ? signals.put(write, signal, now, recorded) : []),
+      ...(deleted ? [signals.remove(write, recorded)] : []),
       db
         .update(files)
         .set({ state: 'attached', productId, deleteAt: null })

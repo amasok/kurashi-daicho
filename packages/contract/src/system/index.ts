@@ -94,6 +94,10 @@ export const errorResponseSchema = z.strictObject({
     'reminder_unavailable',
     // 通知を受ける人がいないので、知らせる日を置かない
     'reminder_not_wanted',
+    // 1 つの保管庫のリマインダーの数が、上限に達した
+    'too_many_reminders',
+    // リマインダーを使えない。端末は、合図を外して記録だけを送り直す
+    'signal_unavailable',
     'internal_error',
   ]),
 });

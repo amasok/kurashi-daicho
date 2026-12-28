@@ -1,4 +1,5 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
+import type { SignalProgress, SignalSchedule } from '@torisetsu/domain/reminder';
 import type { OpenSession } from '../../identity/index.ts';
 
 /**
@@ -59,7 +60,12 @@ export interface ReminderStore {
   readonly listVaults: (session: OpenSession, now: number) => Promise<ReminderVault[]>;
   readonly putSubscription: (
     session: DeviceSession,
-    subscription: { readonly endpoint: SealedEndpoint; readonly mutedVaultIds: readonly string[] },
+    subscription: {
+      readonly endpoint: SealedEndpoint;
+      readonly mutedVaultIds: readonly string[];
+      /** リマインダーの合図も受けられる */
+      readonly signals: boolean;
+    },
     now: number,
   ) => Promise<Refusal | 'done'>;
   readonly removeSubscription: (session: DeviceSession, now: number) => Promise<void>;
@@ -70,8 +76,41 @@ export interface ReminderStore {
   ) => Promise<Refusal | 'done'>;
 }
 
+/** いま開ける保管庫と、その合図 */
+export interface VaultSignals<Signal> {
+  readonly id: string;
+  readonly signals: readonly Signal[];
+}
+
+export interface StoredSignal {
+  /** 記録の ID */
+  readonly id: string;
+  readonly schedule: SignalSchedule | null;
+  readonly doneThrough: number | null;
+}
+
+export interface SignalStore {
+  readonly list: (session: OpenSession, now: number) => Promise<VaultSignals<StoredSignal>[]>;
+  /** 自分あてで、いま知らせているもの。`deadlines` は、この端末にとって期限の通知の日か */
+  readonly ringing: (
+    session: OpenSession,
+    now: number,
+  ) => Promise<{
+    readonly vaults: VaultSignals<{ readonly id: string; readonly version: number }>[];
+    readonly deadlines: boolean;
+  }>;
+  /** `through` までの回を、済んだことにする。もう済んでいれば、何も書かずに 'done' を返す */
+  readonly complete: (
+    session: OpenSession,
+    signal: { readonly vaultId: string; readonly recordId: string; readonly through: number },
+    now: number,
+  ) => Promise<Refusal | 'done'>;
+}
+
 export interface ReminderDependencies {
   readonly store: ReminderStore;
+  /** リマインダーを止めていれば null */
+  readonly signals: SignalStore | null;
   readonly protector: EndpointProtector;
   /** 通知を使えるときの公開鍵。止めているか、鍵がないか壊れていれば null */
   readonly publicKey: () => Promise<string | null>;
@@ -95,4 +134,51 @@ export interface PushQueue {
     results: readonly { readonly push: DuePush; readonly outcome: PushOutcome }[],
     now: number,
   ) => Promise<void>;
+}
+
+/** 時刻の来た合図 */
+export interface DueSignal extends SignalProgress {
+  readonly vaultId: string;
+  readonly recordId: string;
+  /** 決まりの JSON。読んだ後に変わっていないかも、これで確かめる */
+  readonly schedule: string;
+}
+
+export interface SignalKey {
+  readonly vaultId: string;
+  readonly recordId: string;
+}
+
+/** 合図を進めた後の形。`sends` なら、相手の端末に印を付ける */
+export interface SignalStep extends SignalKey {
+  readonly schedule: string;
+  readonly from: number | null;
+  readonly roundAt: number | null;
+  readonly sent: number;
+  readonly nextAt: number | null;
+  readonly sends: boolean;
+}
+
+export interface SignalQueue extends Pick<PushQueue, 'record'> {
+  /** 時刻の来た合図 (古い順に `limit` 個まで) と、いま知らせている合図と、まだ送れていない印があるか */
+  readonly due: (
+    now: number,
+    limit: number,
+  ) => Promise<{
+    readonly signals: readonly DueSignal[];
+    readonly ringing: readonly SignalKey[];
+    readonly isWaiting: boolean;
+    /** 今日、もう使った数 */
+    readonly used: number;
+  }>;
+  /**
+   * 合図を進め、相手の端末に印を付け、数を足して、送る宛先を返す。どれも 1 つの batch で行う
+   * @param limit 送る台数
+   */
+  readonly advance: (
+    steps: readonly SignalStep[],
+    ringing: readonly SignalKey[],
+    now: number,
+    limit: number,
+  ) => Promise<DuePush[]>;
 }

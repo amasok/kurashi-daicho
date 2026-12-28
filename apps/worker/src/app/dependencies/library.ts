@@ -15,6 +15,7 @@ import { productMover } from '../../contexts/library/infrastructure/product-move
 import { productStore } from '../../contexts/library/infrastructure/product-store.ts';
 import { fileBucket } from '../../contexts/library/infrastructure/r2.ts';
 import { siteSource } from '../../contexts/library/infrastructure/site-source.ts';
+import { recordSignals } from '../../contexts/reminder/infrastructure/signal-store.ts';
 import {
   vaultErasable,
   vaultMovable,
@@ -28,6 +29,8 @@ import {
   readLibrarySettings,
   readManualLimit,
   readOwnDomains,
+  readSignalLimits,
+  todoEnabled,
 } from '../settings.ts';
 
 /** library のポートに実装をつなぐ。だれが保管庫を開けるかの条件は、identity・vault・household が組み立てる */
@@ -42,6 +45,7 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     vaultShared,
   };
   const { creatable } = readAgentSettings(env);
+  const signals = recordSignals(env.DB, readSignalLimits(env).writesPerDay);
   const visits = outside(readOwnDomains(env));
   return {
     // エージェントが渡した URL しか取りに行かないので、つなぐ機能と一緒に止める
@@ -49,9 +53,10 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     // 人が入れた公式サイトにも行くので、エージェントとは関わりなく使える
     site: siteSource(visits),
     fetches: manualFetchCounter(env.DB, access, readManualLimit(env)),
-    products: productStore(env.DB, access, writesPerDay),
-    mover: productMover(env.DB, { ...access, addMovedOutEvent }, writesPerDay),
+    products: productStore(env.DB, access, writesPerDay, signals),
+    mover: productMover(env.DB, { ...access, addMovedOutEvent }, writesPerDay, signals),
     files: fileStore(env.DB, access, fileBucket(env), readFileSettings(env)),
+    acceptsSignals: todoEnabled(env),
     generation,
     now,
   };

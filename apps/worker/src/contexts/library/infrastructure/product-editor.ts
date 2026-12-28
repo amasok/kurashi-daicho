@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { AgentEdit, Refusal } from '../application/ports.ts';
 import type { AgentAccess, AgentWriter } from './product-adder.ts';
-import { productWriter } from './product-store.ts';
+import { productWriter, type RecordSignals } from './product-store.ts';
 
 /**
  * エージェントが、いまある製品を直すか、「消したもの」に移す。書く文は画面と同じ
@@ -12,6 +12,7 @@ export function productEditor<Writer extends AgentWriter>(
   d1: D1Database,
   accessOf: (action: AgentEdit['action']) => AgentAccess<Writer>,
   writesPerDay: number,
+  signals: RecordSignals,
 ) {
   return {
     async write(
@@ -35,6 +36,7 @@ export function productEditor<Writer extends AgentWriter>(
           ],
         },
         writesPerDay,
+        signals,
       );
       const result = await put(
         writer,
@@ -42,6 +44,8 @@ export function productEditor<Writer extends AgentWriter>(
         now,
       );
       if (typeof result === 'object') return 'files-refused';
+      // 合図は渡していない
+      if (result === 'too-many-reminders') throw new Error('unexpected refusal');
       return result;
     },
   };

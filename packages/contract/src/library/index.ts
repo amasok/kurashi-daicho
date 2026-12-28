@@ -6,6 +6,7 @@ import {
 } from '@torisetsu/domain/library';
 import * as z from 'zod';
 import { base64UrlBetween, idSchema, timestampSchema } from '../encoding/index.ts';
+import { signalScheduleSchema } from '../reminder/index.ts';
 
 /** 記録の暗号文の大きさ (バイト)。端末は、消す印の分を空けて 31 KiB で断る */
 export const MAX_RECORD_BYTES = 32 * 1024;
@@ -90,6 +91,11 @@ export const putProductRequestSchema = z.strictObject({
     .max(MAX_FILES)
     .refine((ids) => new Set(ids).size === ids.length),
   deleted: z.boolean(),
+  /**
+   * リマインダーの、合図の決まり。記録と一緒に書く。なければ、いまの合図を変えない。
+   * 消すときは、なくても合図が消える
+   */
+  signal: signalScheduleSchema.optional(),
 });
 export type PutProductRequest = z.infer<typeof putProductRequestSchema>;
 

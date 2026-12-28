@@ -33,6 +33,7 @@ import type {
   MoveRefusal,
   OpenSession,
   Refusal,
+  SignalRefusal,
   SiteRefusal,
   StoredProduct,
 } from '../application/ports.ts';
@@ -71,8 +72,16 @@ const REFUSALS = {
   'wrong-length': [400, 'invalid_request'],
   'upload-failed': [503, 'upload_failed'],
   'file-in-use': [409, 'file_in_use'],
+  'too-many-reminders': [409, 'too_many_reminders'],
+  'signal-unavailable': [503, 'signal_unavailable'],
 } as const satisfies Record<
-  'generation-changed' | Refusal | EraseRefusal | MoveRefusal | FileRefusalReason,
+  | 'generation-changed'
+  | 'signal-unavailable'
+  | Refusal
+  | SignalRefusal
+  | EraseRefusal
+  | MoveRefusal
+  | FileRefusalReason,
   readonly [number, ErrorResponse['error']]
 >;
 
@@ -125,7 +134,7 @@ export function libraryRoutes() {
     if (!key) return refuse(c, 'not-found');
     const body = await readJson(c, putProductRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
-    const { generation, writeId, baseVersion, keyVersion, record, fileIds, deleted } = body;
+    const { generation, writeId, baseVersion, keyVersion, record, fileIds, deleted, signal } = body;
     const outcome = await putProduct(library, opened, {
       ...key,
       generation,
@@ -135,6 +144,7 @@ export function libraryRoutes() {
       record,
       fileIds,
       deleted,
+      signal,
     });
     if (typeof outcome === 'object') {
       const { refusal, fileIds } = outcome;

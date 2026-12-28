@@ -1,3 +1,4 @@
+import { AGAIN_AFTER } from '@torisetsu/domain/reminder';
 import { type SQL, sql } from 'drizzle-orm';
 import type { OpenSession } from '../../identity/index.ts';
 
@@ -19,6 +20,8 @@ export interface ReminderAccess {
   readonly membersOf: (vaultId: SQL) => SQL;
   /** 保管庫の中で、最後に付けた変更の番号 */
   readonly latestChange: (vaultId: string | SQL) => SQL;
+  /** 記録の、いまの版。ないか、消してあれば NULL */
+  readonly liveVersionOf: (vaultId: SQL, productId: SQL) => SQL<number | null>;
 }
 
 /** 表を読まずに、式の値だけを選ぶとき */
@@ -37,6 +40,14 @@ export const firstUnmet = <Name extends string>(checks: readonly (readonly [Name
 /** その宛先が、その保管庫を切っていない。ID は決まった長さなので、部分だけが合うことはない */
 export const unmuted = (subscription: 'subscribed' | 'push_subscriptions', vaultId: SQL): SQL =>
   sql`instr(${sql.raw(subscription)}.muted, ${vaultId}) = 0`;
+
+/** 相手に入っている。`signal` は、合図の行の名前 */
+export const addressedTo = (accountId: string | SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM json_each(signal.schedule, '$.to') AS addressed WHERE addressed.value IN ('all', ${accountId}))`;
+
+/** いま知らせている回があり、まだ済んでいない。最後の 1 度から 1 時間の間だけ */
+export const isRinging = (now: number): SQL =>
+  sql`(signal.round_at > coalesce(signal.done_through, -1) AND signal.round_at + (signal.sent - 1) * ${sql.raw(String(AGAIN_AFTER))} >= ${now - AGAIN_AFTER})`;
 
 /** UTC の日付。上限を数えるのに使う */
 export const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
