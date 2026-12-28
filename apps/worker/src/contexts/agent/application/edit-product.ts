@@ -10,7 +10,6 @@ import {
   kindOf,
   type LinkInput,
   MAX_LINKS,
-  MAX_LIVE_RECORD_BYTES,
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
@@ -23,6 +22,7 @@ import {
   type WarrantyType,
   withSitePictureWanted,
 } from '@torisetsu/domain/library';
+import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
   applyEntries,
@@ -51,7 +51,7 @@ interface Target {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない。null は「空にする」 */
-export interface ProductChange extends Target, EntryChanges, SupplyChanges {
+export interface ProductChange extends Target, EntryChanges, SupplyChanges, CareChanges {
   readonly name?: string | undefined;
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
@@ -94,6 +94,7 @@ export type EditProductRefusal =
   /** 直そうとした保証・リンク・期限・支払いが、この製品にないとき ('unknown-item') など */
   | EntryProblem
   | SupplyProblem
+  | CareProblem
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
@@ -256,9 +257,9 @@ export async function writeEdit(
   if (parsed.status !== 'editable') throw new Error('invalid product');
   const { product } = parsed;
   const next = { id, version: version + 1 };
-  const { record, bytes } = await sealProduct(session, keys.current, next, product, before);
+  const { record, fits } = await sealProduct(session, keys.current, next, product, before);
   // 消す印の分は空けてあるので、消すときは確かめない
-  if (action !== 'delete' && bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
+  if (action !== 'delete' && !fits) return refuse('too-large');
 
   const notice = await sealNotice(session, keys.current, action, name, product);
   const outcome = await editor.write(
@@ -309,18 +310,21 @@ const isEmptying = (change: ProductChange): boolean =>
   (change.warranties ?? []).some(({ startsOn }) => startsOn === null) ||
   [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
   isEmptyingEntries(change) ||
-  isEmptyingSupplies(change);
+  isEmptyingSupplies(change) ||
+  isEmptyingCare(change);
 
 function applyChange(
   product: Product,
   change: ProductChange,
   today: CalendarDate,
-): Product | EntryProblem | SupplyProblem | 'unsupported-item' | 'too-many-links' {
+): Product | EntryProblem | SupplyProblem | CareProblem | 'unsupported-item' | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const entered = applyEntries(product, change, today);
   if (typeof entered === 'string') return entered;
   const supplied = applySupplies(entered, change, today);
   if (typeof supplied === 'string') return supplied;
+  const cared = applyCare(supplied, change, today);
+  if (typeof cared === 'string') return cared;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -338,7 +342,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...supplied,
+    ...cared,
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),

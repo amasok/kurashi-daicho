@@ -46,6 +46,12 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['record_purchase', { ...extra, id, price: 100 }],
   ['record_purchase', { ...extra, name: '架空の車', price: 100 }],
   ['record_purchase', { ...extra, name: '架空の車両', price: 100 }],
+  ['record_care', { ...extra, name: '架空の車', task: '洗' }],
+  ['record_care', { ...extra, name: '架空の車', task: 'オイル交換' }],
+  ['record_care', { ...extra, name: '架空の車', taskId: TASK, on: '2026-01-31' }],
+  ['record_care', { ...extra, name: '架空の車両', taskId: TASK }],
+  ['record_care', { ...extra, id: crypto.randomUUID(), taskId: TASK }],
+  ['record_care', { ...extra, id, taskId: TASK, vehicleNumbers }],
   ['add_product', { ...extra, name: '架空の車', kind: 'car' }],
   ['add_product', { ...extra, name: '架空の車2', kind: 'car', vehicleNumbers }],
   ['update_product', { ...extra, id, version: 9, maker: '古い版' }],
@@ -53,11 +59,13 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['update_product', { ...extra, id, version: 1, vehicleNumbers: { plate: '0' } }],
   ['update_product', { ...extra, id, version: 1, standard: { quantity: 1 } }],
   ['update_product', { ...extra, id, version: 1, removeLinkIds: [crypto.randomUUID()] }],
-  ['update_product', { ...extra, id, version: 1, maker: '架空社' }],
+  ['update_product', { ...extra, id, version: 1, vehicle: { plate: '0', chassis: '0' } }],
+  ['update_product', { ...extra, id, version: 1, maker: '架空社', vehicle: { color: '青' } }],
   ['update_product', { ...extra, id, version: 1, maker: '架空社' }],
   ['delete_product', { ...extra, id, version: 1, name: '架空の車' }],
   ['delete_product', { ...extra, id, version: 2, name: '違う名前' }],
   ['delete_product', { ...extra, id, version: 2, name: '架空の車' }],
+  ['record_care', { ...extra, id, taskId: TASK }],
   ['delete_product', { ...extra, id, version: 3, name: '架空の車' }],
   ['update_product', { ...extra, id, version: 3, maker: '消した後' }],
   ['get_product', { ...extra, id }],
@@ -147,6 +155,33 @@ describe('番号を引き出す', () => {
     expect(text).not.toMatch(SECRET);
     expect([isError, text]).toEqual([true, expect.stringContaining('多すぎます')]);
     expect((await openRecord(account, id)).vehicleNumbers).toEqual(vehicleNumbers);
+  });
+
+  /** 入る大きさの境目を、番号のある車とない車で比べる */
+  it('記録できる大きさが、番号があってもなくても同じ', async () => {
+    const { agent, account, library } = await start();
+    const longest = { plate: '"'.repeat(39) + '長', chassis: '長'.repeat(40) };
+    const add = (fields: object, length: number) =>
+      addProduct(library, account, { ...car, ...fields, future: 'a'.repeat(length) });
+    const answerOf = async (fields: object, length: number) => {
+      const id = await add(fields, length);
+      const input = { id, taskId: TASK };
+      const { text } = await agent.result('record_care', input);
+      return text;
+    };
+    const plain = { vehicleNumbers: undefined };
+    // 番号のない車で、入る最大の大きさを探す
+    let [low, high] = [30_000, 31_700];
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if ((await answerOf(plain, middle)).includes('"recorded":true')) low = middle;
+      else high = middle;
+    }
+    for (const numbers of [vehicleNumbers, longest, { plate: '1' }]) {
+      const fields = { vehicleNumbers: numbers };
+      expect(await answerOf(fields, low)).toContain('"recorded":true');
+      expect(await answerOf(fields, high)).toBe(await answerOf(plain, high));
+    }
   });
 
   it.each([

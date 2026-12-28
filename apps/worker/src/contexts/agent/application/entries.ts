@@ -114,9 +114,13 @@ export const hasUnsupported = (
   kind: Kind,
   input: {
     readonly [
-      Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl' | 'standard' | 'purchases'
+      Name in (typeof LIMITED_FIELDS)[number] | 'manualUrl' | 'standard' | 'purchases' | 'vehicle'
     ]?: unknown;
-  } & { readonly renew?: EntryChanges['renew'] },
+  } & {
+    readonly renew?: EntryChanges['renew'];
+    readonly care?: readonly { readonly distance?: unknown }[] | undefined;
+    readonly careLog?: readonly { readonly odometer?: unknown }[] | undefined;
+  },
 ): boolean => {
   const { manualUrl, renew } = input;
   const isRefused = (field: Parameters<typeof accepts>[1], value: unknown) =>
@@ -126,6 +130,12 @@ export const hasUnsupported = (
     isRefused('documents', manualUrl) ||
     isRefused('purchases', input.standard) ||
     isRefused('purchases', input.purchases) ||
+    isRefused('care', input.care) ||
+    isRefused('care', input.careLog) ||
+    isRefused('vehicle', input.vehicle) ||
+    // 家には、走行距離がない
+    (input.care ?? []).some(({ distance }) => isRefused('vehicle', distance)) ||
+    (input.careLog ?? []).some(({ odometer }) => isRefused('vehicle', odometer)) ||
     // 更新のメモと金額も、メモと支払いと同じに扱う
     isRefused('note', renew?.note) ||
     isRefused('payments', renew?.amount)

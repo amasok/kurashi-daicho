@@ -17,6 +17,7 @@ import {
   sitePictureToFetch,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
+import { careOf, careSoonOf } from './care.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
@@ -32,6 +33,8 @@ export interface ProductFilter {
   readonly kind?: Kind | undefined;
   /** そろそろ買う目安の消耗品だけ */
   readonly buySoon?: boolean | undefined;
+  /** そろそろやることのある、車と家だけ */
+  readonly careSoon?: boolean | undefined;
   readonly waitingForManual?: boolean | undefined;
 }
 
@@ -57,6 +60,7 @@ export async function findProducts(
     expiresWithinDays,
     kind,
     buySoon,
+    careSoon,
     waitingForManual,
   }: ProductFilter & {
     readonly cursor?: string | undefined;
@@ -67,7 +71,15 @@ export async function findProducts(
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;
 
   const keys = await openVaultKeys(session, token);
-  const asked = ['find_products', query, expiresWithinDays, waitingForManual, kind, buySoon];
+  const asked = [
+    'find_products',
+    query,
+    expiresWithinDays,
+    waitingForManual,
+    kind,
+    buySoon,
+    careSoon,
+  ];
   const after = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (after === undefined) return { refusal: 'cursor-mismatch' } satisfies Refused;
   const page = await products.page(session, after, at);
@@ -79,9 +91,12 @@ export async function findProducts(
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
   const opened = await openPage(session, keys, page.products);
-  const found = opened.flatMap(({ sealed, product }) =>
-    product && matches(product, filter, today) ? [summaryOf(sealed, product, today)] : [],
-  );
+  const found = opened
+    .flatMap(({ sealed, product }) =>
+      product && matches(product, filter, today) ? [summaryOf(sealed, product, today)] : [],
+    )
+    // 目安の計算は重いので、2 度しない
+    .filter((summary) => !careSoon || summary.careSoon);
   const unreadable = opened.filter(({ product }) => !product).length;
   const last = page.products.at(-1);
   return {
@@ -138,7 +153,9 @@ function matches(
     until,
     buySoon,
     waitingForManual,
-  }: Omit<ProductFilter, 'expiresWithinDays'> & { readonly until: CalendarDate | undefined },
+  }: Omit<ProductFilter, 'expiresWithinDays' | 'careSoon'> & {
+    readonly until: CalendarDate | undefined;
+  },
   today: CalendarDate,
 ): boolean {
   if (kind !== undefined && kindOf(product) !== kind) return false;
@@ -200,6 +217,7 @@ export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate
   nextDeadline: nearestDeadline(product, today),
   payments: payingNow(product, today),
   outlook: outlookSummary(product, today),
+  careSoon: careSoonOf(product, today),
 });
 
 export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate) {
@@ -219,6 +237,7 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate)
     }),
     ...entriesOf(product, today),
     ...suppliesOf(product, today),
+    ...careOf(product, today),
     documents: documentsInUse(product).map(({ type, name, files }) => ({
       type,
       name,

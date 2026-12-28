@@ -1,7 +1,10 @@
 import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@torisetsu/crypto';
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
+  accepts,
   type Kind,
+  kindOf,
+  MAX_LIVE_RECORD_BYTES,
   type NewerProduct,
   oneLine,
   parseProduct,
@@ -27,6 +30,12 @@ function withoutNumbers(product: Product | NewerProduct): AnyProduct {
   heldNumbers.set(shown, vehicleNumbers);
   return shown;
 }
+
+/**
+ * 車なら、番号がなくても空けておく大きさ (バイト)。番号のあるときだけ早く断ると、入る大きさを試して、
+ * 番号があることと、その長さが分かる。どちらも上限の 40 文字で 283 バイト
+ */
+const NUMBERS_RESERVE = 300;
 
 /** 名前を開けないトークンの、代わりの名前 */
 const UNKNOWN_AGENT = 'AI のエージェント';
@@ -80,6 +89,7 @@ function isPerson(json: string): boolean {
 /**
  * ナンバーと車台番号は、道具が入れても捨て、`openProduct` で外したものを戻す
  * @param version 書いた後の版
+ * @returns `fits` は、大きさの上限に収まるか。前より小さくなるなら、超えていても収まるとみなす。減らせなくなるため
  * @param opened 直すときは、`openProduct` が返したもの。新しく足すときは undefined
  */
 export async function sealProduct(
@@ -88,20 +98,29 @@ export async function sealProduct(
   { id, version }: Pick<SealedProduct, 'id' | 'version'>,
   product: Product,
   opened: object | undefined,
-): Promise<{ readonly record: string; readonly bytes: number }> {
+): Promise<{ readonly record: string; readonly fits: boolean }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
   if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
   const vehicleNumbers = opened && heldNumbers.get(opened);
-  const whole = { ...product, vehicleNumbers };
-  const plaintext = new TextEncoder().encode(JSON.stringify(whole));
+  const shown = { ...product, vehicleNumbers: undefined };
+  const plaintext = new TextEncoder().encode(JSON.stringify({ ...shown, vehicleNumbers }));
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };
     const record = await encryptRecord(key, context, plaintext);
-    return { record: toBase64Url(record), bytes: record.length };
+    const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
+    const reserved = accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0;
+    const bytes = record.length - held + Math.max(held, reserved);
+    const fits =
+      bytes <= MAX_LIVE_RECORD_BYTES ||
+      (opened !== undefined && byteLength(shown) <= byteLength(opened));
+    return { record: toBase64Url(record), fits };
   } finally {
     plaintext.fill(0);
   }
 }
+
+const byteLength = (value: object): number =>
+  new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** トークンに付けた名前 */
 export async function openAgentName(
