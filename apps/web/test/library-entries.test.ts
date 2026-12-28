@@ -71,6 +71,16 @@ describe('種類ごとの登録', () => {
     ]);
   });
 
+  it('車にも、公式サイトを入れて、直して、消せる', () => {
+    const siteUrl = 'https://a.example/cars/';
+    const car = applyInput(null, entered('car', { siteUrl }), 5);
+    expect(car).toMatchObject({ kind: 'car', siteUrl });
+    const input = toInput(car);
+    expect(input.siteUrl).toBe(siteUrl);
+    expect(applyInput(car, { ...input, siteUrl: '' }, 6)).not.toHaveProperty('siteUrl');
+    expect(firstMistake({ ...input, siteUrl: 'http://a.example/' })).toEqual({ item: 'siteUrl' });
+  });
+
   it('種類に合わない項目は、渡されても入れない', () => {
     const extra = {
       note: '番号 123',

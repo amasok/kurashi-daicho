@@ -43,6 +43,19 @@ async function setUp() {
 
 const uuid = () => crypto.randomUUID();
 describe('公式サイトの URL', () => {
+  it('車でも、足すか後から渡すと、同じ状態になる', async () => {
+    const { account, agent, update } = await setUp();
+    const car = { kind: 'car', name: '架空のあおぞら号' };
+    const { product } = await agent.read<Result>('add_product', { ...car, siteUrl: SITE });
+    expect(product).toMatchObject({ siteUrl: SITE, picture: 'found' });
+    const { id, version } = product;
+    expect(await update({ id, version, siteUrl: OTHER })).toMatchObject({
+      updated: true,
+      product: { siteUrl: OTHER, picture: 'found' },
+    });
+    expect((await openRecord(account, id)).sitePicture).toMatchObject({ url: OTHER });
+  });
+
   it('足すと、端末が画像を取りに行く状態になる。ここでは見に行かず、数えない', async () => {
     const { account, agent } = await setUp();
     const input = { ...KETTLE, siteUrl: 'HTTPS://WWW.Example.com/products/kt-1/' };

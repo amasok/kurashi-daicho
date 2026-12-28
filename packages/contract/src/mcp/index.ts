@@ -403,7 +403,7 @@ export const addProductArgumentsSchema = z.strictObject(
     siteUrl: siteUrlSchema
       .optional()
       .describe(
-        'メーカーの公式サイトにある、この製品のページの URL。検索の結果や店のページではなく、公式のものを探し、推し量って作らない。開けるかは確かめない。次に人がアプリを開いたときに、ページの代表の画像を製品の写真にする',
+        'メーカーの公式サイトにある、この製品か車種のページの URL。検索の結果や店のページではなく、公式のものを探し、推し量って作らない。開けるかは確かめない。次に人がアプリを開いたときに、ページの代表の画像を製品の写真にする',
       ),
     warranties: z
       .array(
@@ -881,7 +881,7 @@ export const updateProductArgumentsSchema = z
         .nullable()
         .optional()
         .describe(
-          `メーカーの公式サイトにある、この製品のページの URL。推し量って作らない。製品の写真がまだなければ、次に人がアプリを開いたときに、ページの代表の画像を写真にする。いまの写真は替えない。${EMPTIES}`,
+          `メーカーの公式サイトにある、この製品か車種のページの URL。推し量って作らない。製品の写真がまだなければ、次に人がアプリを開いたときに、ページの代表の画像を写真にする。いまの写真は替えない。${EMPTIES}`,
         ),
       warranties: z
         .array(

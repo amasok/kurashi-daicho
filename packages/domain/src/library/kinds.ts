@@ -59,6 +59,7 @@ export const KINDS = {
       'model',
       'purchasedOn',
       'price',
+      'siteUrl',
       'warranties',
       'disposal',
       'care',

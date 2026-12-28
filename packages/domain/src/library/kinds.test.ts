@@ -24,7 +24,8 @@ it('書類を置く所は、書類を入れられる種類にだけある', () =
   }
   expect(accepts('contract', 'cancellation')).toBe(true);
   expect(accepts('contract', 'disposal')).toBe(false);
-  expect(accepts('car', 'siteUrl')).toBe(false);
+  expect(accepts('car', 'siteUrl')).toBe(true);
+  expect(accepts('home', 'siteUrl')).toBe(false);
 });
 
 it('手放した日がなければ、手放した記録もないものとする', () => {
