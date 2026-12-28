@@ -1,6 +1,6 @@
 import type { NewerProduct, Product } from './product.ts';
 
-/** 種類によって、入れる所があるかが変わる項目。`name` と `deadlines` は、どの種類にもある */
+/** 種類によって、入れる所があるかが変わる項目。`name` はどの種類にも、`deadlines` は `todo` のほかの種類にある */
 type OptionalField =
   | 'nickname'
   | 'maker'
@@ -22,7 +22,9 @@ type OptionalField =
   /** 車両情報・番号・走行距離 */
   | 'vehicle'
   /** 給油 */
-  | 'fuel';
+  | 'fuel'
+  /** リマインダーの、いつ・だれに */
+  | 'schedule';
 
 export interface KindRule {
   readonly name: string;
@@ -33,7 +35,7 @@ export interface KindRule {
 
 const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
 
-/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md)。登録・詳細・エージェントの道具が、同じものを使う */
+/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md・docs/stage-8.md)。登録・詳細・エージェントの道具が、同じものを使う */
 export const KINDS = {
   product: {
     name: '製品',
@@ -83,6 +85,8 @@ export const KINDS = {
     fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
     documents: 'below-deadlines',
   },
+  // `reminder` は期限の通知が使っている名前なので、コードでは分ける
+  todo: { name: 'リマインダー', fields: ['note', 'schedule'] },
 } as const satisfies Record<string, KindRule>;
 
 export type Kind = keyof typeof KINDS;

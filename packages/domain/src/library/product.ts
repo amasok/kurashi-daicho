@@ -374,13 +374,35 @@ export interface SitePictureState {
   readonly reason?: string;
 }
 
+/** リマインダーの、いつ・だれに・何回。使える値かは、`readSignalSchedule` が確かめる (docs/stage-8.md) */
+export interface Schedule {
+  /** `once`・`daily`・`weekly`・`monthly`。知らない値も読む */
+  readonly repeat: string;
+  /** 日本の時刻。`07:15` の形で、15 分刻み */
+  readonly time: string;
+  /** 1 回だけのときの日 */
+  readonly date?: CalendarDate;
+  /** 曜日。0 が日曜 */
+  readonly weekdays?: readonly number[];
+  /** 毎月の日 */
+  readonly day?: number;
+  /** 決めた日時。これより前の回は、ないものとする */
+  readonly from: number;
+  /** 知らせ直す回数 */
+  readonly again: number;
+  /** `all` か、アカウントの ID の並び */
+  readonly to: string | readonly string[];
+  /** 通知に文を出さない */
+  readonly hidesText?: boolean;
+}
+
 /**
- * 製品の記録。車・家・契約・人・消耗品も、同じ形で持つ。JSON にして暗号化する。
+ * 製品の記録。車・家・契約・人・消耗品・リマインダーも、同じ形で持つ。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
   readonly format: typeof PRODUCT_FORMAT;
-  /** `car`・`home`・`contract`・`person`・`supply`。なければ製品。入れた後は変えない。知らない値も読む */
+  /** `car`・`home`・`contract`・`person`・`supply`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
   /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
@@ -414,6 +436,7 @@ export interface Product {
   readonly fuelFolded?: readonly FoldedFill[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
+  readonly schedule?: Schedule;
   readonly picture?: Picture;
   readonly agent?: AgentMark;
   readonly manual?: ManualState;
@@ -661,6 +684,18 @@ const DISPOSAL = {
   to: optional(isAnyText),
 } satisfies Record<keyof Disposal, Check>;
 
+const SCHEDULE = {
+  repeat: isAnyText,
+  time: isAnyText,
+  date: optional(isDate),
+  weekdays: optional((value) => Array.isArray(value) && value.every(isNumber)),
+  day: optional(isNumber),
+  from: isTime,
+  again: isNumber,
+  to: (value) => isAnyText(value) || (Array.isArray(value) && value.every(isAnyText)),
+  hidesText: optional(isBoolean),
+} satisfies Record<keyof Schedule, Check>;
+
 const PICTURE = {
   documentId: isId,
   thumbnail: (value) =>
@@ -725,6 +760,7 @@ const PRODUCT = {
   fuelFolded: optional(listOf(FUEL_FOLDED)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
+  schedule: optional(fieldsOf(SCHEDULE)),
   picture: optional(fieldsOf(PICTURE)),
   agent: optional(fieldsOf(AGENT)),
   manual: optional(fieldsOf(MANUAL)),
@@ -756,6 +792,7 @@ export const KNOWN_FIELDS = {
   fuelYear: Object.keys(FUEL_YEAR),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
+  schedule: Object.keys(SCHEDULE),
 } as const;
 
 /** 復号した JSON を読む。形と長さを確かめ、値は作り変えない */

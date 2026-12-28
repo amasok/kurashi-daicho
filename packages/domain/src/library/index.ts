@@ -271,6 +271,7 @@ export {
   type ProductFile,
   type ProductLink,
   type Purchase,
+  type Schedule,
   type Standard,
   type Stock,
   type Vehicle,

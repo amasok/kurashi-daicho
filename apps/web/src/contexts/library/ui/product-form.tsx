@@ -105,6 +105,7 @@ const NAME_EXAMPLES: Record<Kind, string> = {
   contract: '音楽配信',
   person: '運転免許',
   supply: '食器用洗剤',
+  todo: '植木に水をやる',
 };
 
 /** 製品の登録と編集 */

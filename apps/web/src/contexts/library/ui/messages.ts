@@ -240,6 +240,7 @@ export const ITEM_NAMES = {
   standard: '標準の量',
   vehicle: '車両情報',
   vehicleNumbers: 'ナンバーと車台番号',
+  schedule: 'いつ知らせるか',
 };
 export { PICTURE_NAME };
 /** 種類に合わせた、項目の名前 */
@@ -870,6 +871,8 @@ export function sideText(
       const numbers = conflict[side];
       return rowsText(numberRows(numbers)) || 'なし';
     }
+    case 'schedule':
+      return conflict[side]?.time ?? 'なし';
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
     case 'purchasedOn': {
