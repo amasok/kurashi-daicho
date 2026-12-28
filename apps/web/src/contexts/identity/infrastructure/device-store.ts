@@ -1,3 +1,4 @@
+import type { PushView, PushViewStore } from '../../reminder/index.ts';
 import { mergeKeys, openableVaults, withoutEnded } from '../../vault/index.ts';
 import {
   type DeviceStore,
@@ -13,6 +14,8 @@ const DEVICES = 'devices';
 const FLAGS = 'flags';
 const LOGOUT_PENDING = 'logout-pending';
 const IDLE_LOCK = 'idle-lock';
+/** リマインダーの様子 (docs/stage-8.md)。1 つ前の画面は、この行を読まずに残す */
+const PUSH_VIEW = 'push-view';
 /** 端末に置く形の版。知らない版は、消さずに更新を促す (docs/release.md) */
 const FORMAT = 1;
 
@@ -27,6 +30,11 @@ interface LeftRow {
 }
 
 type IdleLock = NonNullable<StoredDevices['idleLock']>;
+
+interface PushViewRow {
+  readonly format: typeof FORMAT;
+  readonly view: PushView;
+}
 
 interface DeviceRow {
   readonly format: typeof FORMAT;
@@ -96,14 +104,16 @@ export function deviceStore(): DeviceStore {
       }),
 
     forget: (deviceId) =>
-      transact('readwrite', async ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         for (const slot of ['current', 'candidate'] as const) {
-          if ((await read(devices, slot))?.deviceId === deviceId) devices.delete(slot);
+          if ((await read(devices, slot))?.deviceId !== deviceId) continue;
+          devices.delete(slot);
+          if (slot === 'current') flags.delete(PUSH_VIEW);
         }
       }),
 
     leave: (deviceId) =>
-      transact('readwrite', async ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         for (const slot of ['current', 'candidate'] as const) {
           const device = await read(devices, slot);
           if (device?.deviceId !== deviceId) continue;
@@ -112,6 +122,7 @@ export function deviceStore(): DeviceStore {
           const row = { format: FORMAT, keys: { accountId, vaults } } satisfies LeftRow;
           devices.put(row, [LEFT, accountId] satisfies LeftKey);
           devices.delete(slot);
+          if (slot === 'current') flags.delete(PUSH_VIEW);
         }
       }),
 
@@ -123,12 +134,14 @@ export function deviceStore(): DeviceStore {
     clear: () =>
       transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
+        flags.delete(PUSH_VIEW);
         await unlock(flags);
       }),
 
     signOut: () =>
       transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
+        flags.delete(PUSH_VIEW);
         flags.put(true, LOGOUT_PENDING);
         await unlock(flags);
       }),
@@ -155,6 +168,33 @@ export function deviceStore(): DeviceStore {
       transact('readwrite', async ({ flags }) => {
         const idleLock = await readIdleLock(flags);
         if (idleLock) writeIdleLock(flags, { ...idleLock, lastUsedAt: at });
+      }),
+  };
+}
+
+/** リマインダーの様子を、鍵と同じ DB に置く。鍵のない人の分は、読まず、書かない */
+export function pushViewStore(): PushViewStore {
+  const isRemembered = async (devices: IDBObjectStore, accountId: string) =>
+    (await read(devices, 'current'))?.accountId === accountId ||
+    (await read(devices, 'candidate'))?.accountId === accountId;
+  const find = async (flags: IDBObjectStore, accountId: string): Promise<PushView | null> => {
+    const row = (await done(flags.get(PUSH_VIEW))) as PushViewRow | { format: unknown } | undefined;
+    if (row === undefined) return null;
+    if (row.format !== FORMAT) throw new StorageError('outdated');
+    const { view } = row as PushViewRow;
+    return view.accountId === accountId ? view : null;
+  };
+  return {
+    load: (accountId) =>
+      transact('readonly', async ({ devices, flags }) =>
+        (await isRemembered(devices, accountId)) ? find(flags, accountId) : null,
+      ),
+    update: (accountId, change) =>
+      transact('readwrite', async ({ devices, flags }) => {
+        if (!(await isRemembered(devices, accountId))) return null;
+        const view = change(await find(flags, accountId));
+        flags.put({ format: FORMAT, view } satisfies PushViewRow, PUSH_VIEW);
+        return view;
       }),
   };
 }

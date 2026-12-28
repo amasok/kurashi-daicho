@@ -14,7 +14,9 @@ import {
   isUnchecked,
   type ProductEntry,
   vaultOf,
+  waitsForChoice,
 } from '../application/state.ts';
+import { isTodo } from '../application/lists.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
@@ -28,12 +30,14 @@ import {
   calledName,
   dateText,
   ITEM_NAMES,
+  LOCKED,
   nounOf,
   viewOnlyText,
   isSending,
   waitingText,
 } from './messages.ts';
 import { Fuel } from './fuel.tsx';
+import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
@@ -42,12 +46,6 @@ import { Supply } from './supply.tsx';
 import { VehicleFacts } from './vehicle.tsx';
 import { VaultFacts } from './vault.tsx';
 import { WaitingNote } from './waiting.tsx';
-
-const LOCKED = {
-  newer:
-    '新しい版のアプリで書かれています。見ることはできます。直すときは、アプリを新しくしてください。',
-  unread: 'この記録には、まだ読めない変更があります。いま出ているのは、その前の内容です。',
-};
 
 /** 1 つの製品 */
 export function ProductScreen({
@@ -81,6 +79,14 @@ export function ProductScreen({
   };
   if (!entry || isDeleted(entry)) {
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
+  }
+  if (isTodo(entry)) {
+    return (
+      <ReminderScreen
+        {...{ library, state, navigation, writable, delivery, entry, onRemoved, onGone }}
+        onBack={back}
+      />
+    );
   }
   const { id, product, locked, waiting } = entry;
   const { nickname, note } = product;
@@ -303,10 +309,6 @@ function Facts({ product }: { product: ProductEntry['product'] }) {
     </section>
   );
 }
-
-/** 先に、送っていない変更をどうするかを決めてもらう */
-const waitsForChoice = ({ waiting }: ProductEntry): boolean =>
-  waiting !== null && waiting.step !== 'send';
 
 /** 消したか、直せないか、まだ受け取っていないか、ない */
 export function Missing({

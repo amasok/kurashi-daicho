@@ -10,6 +10,7 @@ import { shownVaultOf } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import { calledName, dateText, daysLeftText } from './messages.ts';
 import { productPath } from './navigation.ts';
+import { TodayReminders } from './reminders.tsx';
 import { SoonFrame } from './soon.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting.tsx';
@@ -27,9 +28,12 @@ const SOON_WITHIN_DAYS = 30;
 /** 期限。すべての種類を混ぜて、近い順に出す。はじめに開く画面 */
 export function DeadlinesPane({
   today,
+  onReminders,
   ...pane
 }: TopPaneProps & {
   today: CalendarDate;
+  /** 一覧で、リマインダーをすべて見る */
+  onReminders: () => void;
 }) {
   const { state } = pane;
   const vaultId = shownVaultOf(state)?.id;
@@ -54,6 +58,7 @@ export function DeadlinesPane({
     >
       {urgent && <Urgent row={urgent} more={list.moreUrgent} pane={pane} />}
       <div className="list">
+        <TodayReminders pane={pane} onAll={onReminders} />
         {SECTIONS.map(([title, name]) => (
           <Fragment key={name}>
             {/* 目安なので、過ぎた期限と 30 日以内の期限より下、まだ先の期限より上に置く */}

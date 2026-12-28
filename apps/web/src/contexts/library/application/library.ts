@@ -13,6 +13,7 @@ import {
   type ProductFile,
   sameContent,
 } from '@torisetsu/domain/library';
+import { nextRound, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
 import { createEntries } from './entries.ts';
@@ -73,6 +74,7 @@ import {
   type LibraryPorts,
   type MovedTo,
   type OnDevice,
+  type SentReminder,
   type Preferences,
   type Usage,
   type VaultPlace,
@@ -1287,6 +1289,7 @@ export function createLibrary(ports: LibraryPorts) {
         api,
         now,
         current,
+        signals: ports.signals,
         receive: () => receiveChanges(api, shelf, current),
         files: filesOf(shelf),
         holdsFiles: lane.heldFiles !== null || sharedFiles !== null,
@@ -1769,6 +1772,45 @@ export function createLibrary(ports: LibraryPorts) {
           }),
 
     /**
+     * サーバーにあるものと同じだと分かっている、リマインダー。合図と比べるために使う。
+     * @returns 受け取っている途中か、まだ開いていなければ null
+     */
+    sentReminders(): readonly SentReminder[] | null {
+      if (state.status !== 'open' || receiving) return null;
+      return (opened?.shelves ?? []).flatMap((shelf) =>
+        !shelf.position()?.complete
+          ? []
+          : [...shelf.products().values()].flatMap((shown) => {
+              const product = editable(shown.contents.copy);
+              if (!shown.copy || !product || isPending(shown) || hasUnread(shown)) return [];
+              if (kindOf(product) !== 'todo' || product.deletedAt !== undefined) return [];
+              const { version } = shown.copy.state;
+              return [
+                { vaultId: shelf.vault.id, id: shown.id, version, schedule: product.schedule },
+              ];
+            }),
+      );
+    },
+
+    /**
+     * その記録が、サーバーにあるか
+     * - `sent`: ある
+     * - `waiting`: 送っていない変更があるか、まだ分からない
+     * - `gone`: もうない
+     */
+    recordState(vaultId: string, id: string): 'sent' | 'waiting' | 'gone' {
+      const shelf = opened?.shelves.find(({ vault }) => vault.id === vaultId);
+      if (state.status !== 'open' || !shelf) return 'waiting';
+      const shown = shelf.products().get(id);
+      if (!shown) return !receiving && shelf.position()?.complete ? 'gone' : 'waiting';
+      // 断られて脇に置いたものは、もう送られない。サーバーにある版の分を送る
+      if (shown.pending && !(shown.pending.refused && shown.copy)) return 'waiting';
+      if (!shown.copy) return 'waiting';
+      const isGone = shown.copy.state.record === null || shown.copy.state.deletedAt !== null;
+      return isGone ? 'gone' : 'sent';
+    },
+
+    /**
      * 受け取って、送れるものを送り終わるまで待つ
      * @returns すべて送れたら true。待つ間に閉じたか、別の人が開いたら false
      */
@@ -2003,6 +2045,21 @@ export function createLibrary(ports: LibraryPorts) {
         return saveProblem(queued, product, latest) ?? { put: [queued] };
       }),
 
+    /** 止まっているリマインダーの合図を、いまから先の回で書き直す */
+    signalAgain: ({ id }: ProductEntry): Promise<WriteProblem | null> =>
+      change(id, async (shown, _shelved, { vault }) => {
+        const latest = editable(latestOf(shown));
+        if (!latest || hasUnread(shown)) return 'locked';
+        if (latest.deletedAt !== undefined || !latest.schedule) return 'changed';
+        const at = now();
+        const moved = { ...latest.schedule, from: at };
+        const signal = readSignalSchedule(moved);
+        // 1 回だけのもので時刻を過ぎていたら、始まりを変えると、済んでいない回まで消えてしまう
+        const isAhead = signal !== undefined && nextRound(signal, at) !== undefined;
+        const schedule = isAhead ? moved : latest.schedule;
+        return { put: [await enqueue(vault, shown, { ...latest, schedule, editedAt: at })] };
+      }),
+
     /** エージェントが入れた内容は合っている。画面に出していた内容から変わっていたら、見直してもらう */
     confirm: ({ id, product: seen }: ProductEntry): Promise<WriteProblem | null> =>
       change(id, async (shown, _shelved, { vault, checkedAt }) => {
@@ -2042,7 +2099,10 @@ export function createLibrary(ports: LibraryPorts) {
       change(id, async (shown, _shelved, { vault }) => {
         const latest = editable(latestOf(shown));
         if (!latest || hasUnread(shown)) return 'locked';
-        return { put: [await enqueue(vault, shown, withDeletion(latest, null))] };
+        const { schedule } = latest;
+        // 消していた間の回は、知らせなかったことにする。いまから先の回だけを動かす
+        const back = schedule ? { ...latest, schedule: { ...schedule, from: now() } } : latest;
+        return { put: [await enqueue(vault, shown, withDeletion(back, null))] };
       }),
 
     /** 重なった所の、残すほうを決める */

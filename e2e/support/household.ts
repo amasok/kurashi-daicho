@@ -60,10 +60,15 @@ export async function openVault({ page }: Person, name = HOME) {
   await expect(title(page, `${name}の保管庫`)).toBeVisible();
 }
 
-export async function admit(owner: Person, guest: Person, memberName: string, name = HOME) {
+export async function admit(
+  owner: Person,
+  guest: Person,
+  memberName: string,
+  { name = HOME, role = '編集できる' }: { name?: string; role?: '編集できる' | '見るだけ' } = {},
+) {
   await openVault(owner, name);
   await press(owner.page, '人を招く');
-  await owner.page.getByRole('radio', { name: '編集できる' }).check();
+  await owner.page.getByRole('radio', { name: role }).check();
   await press(owner.page, 'リンクを作る');
   await openKeys(owner);
   const link = await owner.page.getByLabel('招待のリンク', { exact: true }).inputValue();
@@ -79,7 +84,7 @@ export async function admit(owner: Person, guest: Person, memberName: string, na
   await press(owner.page, '参加を認める');
   await expect(owner.page.getByText('参加を認めました')).toBeVisible();
   await guest.page.goto('/settings');
-  await expect(vaultRow(guest.page, name)).toContainText('編集できる');
+  await expect(vaultRow(guest.page, name)).toContainText(role);
 }
 
 /** 保管庫を作る */

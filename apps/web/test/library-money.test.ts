@@ -115,3 +115,9 @@ it('隠している間は、重なりのどの項目にも金額を出さない'
   const note = { item: 'note', key: 'note', mine: 'a', theirs: 'b' } as unknown as Conflict;
   expect(showsAmount(note)).toBe(false);
 });
+
+it('リマインダーは、支払いが入っていても、お金に数えない', () => {
+  const todo = entry('水やり', { 月額: [['2026-01-01', 1000, 1]] }, { kind: 'todo' });
+  expect(hasMoney([todo])).toBe(false);
+  expect(moneyOf(todo)).toMatchObject({ monthly: 0, paying: [], changes: [] });
+});

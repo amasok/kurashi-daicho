@@ -234,7 +234,8 @@ export interface MoneyList {
 }
 
 /** 支払いを、1 つずつの行にする。1 つの記録に複数あれば、分けて出す */
-export function listMoney(items: readonly ListItem[], today: CalendarDate): MoneyList {
+export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyList {
+  const items = all.filter(({ entry }) => !isTodo(entry));
   const nameOf = ({ entry: { product }, payment }: Omit<PayingRow, 'share'>) =>
     `${product.nickname ?? product.name} ${payment.name}`;
   const rows = items
@@ -263,8 +264,14 @@ export function listMoney(items: readonly ListItem[], today: CalendarDate): Mone
  */
 export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
   entries.some(
-    (entry) => (isInUse(entry) && hasPrice(entry.product)) || (!isDeleted(entry) && hasPaid(entry)),
+    (entry) =>
+      (isInUse(entry) && !isTodo(entry) && hasPrice(entry.product)) ||
+      (!isDeleted(entry) && hasPaid(entry)),
   );
+
+/** リマインダー */
+export const isTodo = ({ product }: Pick<ProductEntry, 'product'>): boolean =>
+  kindOf(product) === 'todo';
 
 const hasPaid = ({ product }: ProductEntry): boolean =>
   (isSupply(product) && (product.purchases ?? []).some(({ price }) => price !== undefined)) ||

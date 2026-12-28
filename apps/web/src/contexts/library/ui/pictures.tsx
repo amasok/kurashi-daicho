@@ -172,6 +172,13 @@ const OTHER_PICTURES: readonly (readonly [words: RegExp, picture: ReactNode])[] 
 
 /** 種類ごとの、はじめの絵 */
 const KIND_PICTURES: Partial<Record<Kind, ReactNode>> = {
+  todo: (
+    <>
+      <path className="picture-body" d="M24 82V52a36 36 0 0 1 72 0v30l10 8H14z" />
+      <path className="picture-accent" d="M24 66h72v16H24z" />
+      <path d="M50 96a10 10 0 0 0 20 0M60 16V8" />
+    </>
+  ),
   car: (
     <>
       <path className="picture-body" d="M10 78V58l14-6 14-24h42l16 24 14 5v21z" />
@@ -242,7 +249,7 @@ export function ProductPicture({
       ? PICTURES
       : kind === 'home'
         ? [...PICTURES, ...OTHER_PICTURES]
-        : kind === 'car' || kind === 'supply'
+        : kind === 'car' || kind === 'supply' || kind === 'todo'
           ? []
           : OTHER_PICTURES;
   return (

@@ -324,7 +324,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('リマインダーは、画面ができるまで、どこでも切にする', () => {
+  it('リマインダーは、開発環境と実物で確かめるまで、どこでも切にする', () => {
     const { env = {}, vars: local } = parseJsonc(jsonc) as {
       env?: Record<string, { vars: Record<string, string> }>;
       vars: Record<string, string>;
@@ -344,9 +344,9 @@ describe('デプロイの設定', () => {
     ]);
   });
 
-  it('Cron は 1 個だけで、片付けと、通知を送る 2 回の時刻を並べる', () => {
+  it('Cron は 1 個だけで、片付けと期限の通知の 23 分と、リマインダーの 15 分ごとを並べる', () => {
     const { triggers } = parseJsonc(jsonc) as { triggers: { crons: string[] } };
-    expect(triggers).toEqual({ crons: ['23 18,22,23 * * *'] });
+    expect(triggers).toEqual({ crons: ['1,16,23,31,46 * * * *'] });
   });
 
   it('画面のファイルより先に Worker に渡すのは、API・MCP・/.well-known/ だけ', () => {

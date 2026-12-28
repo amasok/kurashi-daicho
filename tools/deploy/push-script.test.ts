@@ -29,7 +29,8 @@ function worker(pages: Page[] = []) {
     expect(waits).toHaveLength(1);
     await Promise.all(waits);
   };
-  return { fire, showNotification, openWindow };
+  const tell = (event: object) => listeners.get('message')?.(event);
+  return { fire, tell, showNotification, openWindow };
 }
 
 const page = (focused: boolean, focus?: () => Promise<Page>) => {
@@ -45,8 +46,8 @@ it.each([null, { json: () => ({ title: '架空の名前', url: 'https://example.
     await fire('push', { data });
     expect(showNotification).toHaveBeenCalledOnce();
     expect(showNotification).toHaveBeenCalledWith(
-      '期限の近いものがあります',
-      expect.objectContaining({ tag: 'deadline' }),
+      'お知らせがあります',
+      expect.objectContaining({ tag: 'reminder', renotify: true }),
     );
     expect(JSON.stringify(showNotification.mock.calls)).not.toMatch(/架空|example/);
   },
@@ -68,4 +69,17 @@ it('押すと、開いている画面に伝え、なければ期限の画面を�
     await none.fire('notificationclick', { notification: { close, data: 'https://example.com' } });
     expect(none.openWindow).toHaveBeenCalledWith('/');
   }
+});
+
+it('リマインダーの合図を受けられるかを聞かれたときだけ、答える', () => {
+  const { tell, showNotification } = worker();
+  const postMessage = vi.fn();
+  for (const data of [null, 'open-deadlines', { type: 'receives-signals' }]) {
+    tell({ data, ports: [{ postMessage }] });
+  }
+  tell({ data: 'receives-signals', ports: [] });
+  expect(postMessage).not.toHaveBeenCalled();
+  tell({ data: 'receives-signals', ports: [{ postMessage }] });
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith(true);
+  expect(showNotification).not.toHaveBeenCalled();
 });

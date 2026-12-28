@@ -40,7 +40,9 @@ export class Device {
   sessionsLost = 0;
 
   publicKey: string | null = 'key-1';
-  row: { endpoint: string; muted: readonly string[] } | null = null;
+  row: { endpoint: string; muted: readonly string[]; signals?: true } | null = null;
+  /** サーバーと、動いている Service Worker が、リマインダーの合図を扱える */
+  signals = { server: false, worker: false };
   readonly wanted = new Set<string>();
   readonly current = new Map<string, RecordPosition>();
   readonly sent: [string, number, readonly string[]][] = [];
@@ -119,11 +121,11 @@ export class Device {
                   })),
           };
         },
-        putSubscription: async (endpoint, muted) => {
+        putSubscription: async (endpoint, muted, signals) => {
           this.puts += 1;
           await this.#pass('put');
           fail('put');
-          this.row = { endpoint, muted };
+          this.row = { endpoint, muted, ...(signals && { signals }) };
           this.#answer('put');
         },
         removeSubscription: async () => {
@@ -160,7 +162,9 @@ export class Device {
           if (this.dropFails) throw new Error('宛先を捨てられない');
           this.target = null;
         },
+        receivesSignals: () => Promise.resolve(this.signals.worker),
       },
+      acceptsSignals: () => Promise.resolve(this.signals.server),
       memory: this.memory,
       settled: () => this.vaults,
       remembered: () => Promise.resolve(this.remembered),

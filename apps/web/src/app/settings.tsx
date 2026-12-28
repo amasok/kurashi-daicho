@@ -14,6 +14,7 @@ import type {
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
+import type { Signals } from '../contexts/reminder/index.ts';
 import { isDeleted, type Library, type LibraryState } from '../contexts/library/index.ts';
 import { bytesText } from '../contexts/library/ui/messages.ts';
 import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/navigation.ts';
@@ -41,6 +42,8 @@ export function Settings({
   view,
   state,
   products,
+  signals,
+  undone,
   available,
   sendable,
   amounts,
@@ -56,6 +59,9 @@ export function Settings({
   view: Extract<View, { screen: 'open' }>;
   state: IdentityState;
   products: LibraryState;
+  signals: Signals;
+  /** まだ送っていない「やった」の数 */
+  undone: number;
   /** 製品の機能が切なら false */
   available: boolean;
   /** 変更を、いま送れる */
@@ -202,6 +208,8 @@ export function Settings({
         library={library}
         state={state}
         products={products}
+        signals={signals}
+        undone={undone}
         accountId={account.accountId}
         sendable={sendable}
       />

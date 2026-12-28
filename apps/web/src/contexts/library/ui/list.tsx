@@ -8,7 +8,8 @@ import {
   KINDS,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { groupByPurchase, type ListItem, usedKinds } from '../application/lists.ts';
+import { groupByPurchase, isTodo, type ListItem, usedKinds } from '../application/lists.ts';
+import { isOver } from '../application/reminders.ts';
 import type { ListOrder } from '../application/ports.ts';
 import {
   isDisposed,
@@ -26,10 +27,12 @@ import {
   modelTitle,
   ORDER_NAMES,
   productTitle,
+  scheduleText,
 } from './messages.ts';
 import { isMovable, MoveChosen } from './move.tsx';
 import { type Navigation, productPath } from './navigation.ts';
 import { Icon } from './pictures.tsx';
+import { useNow, useReminders } from './reminders.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting.tsx';
 
@@ -77,7 +80,12 @@ export function ListPane({
     chosen === null ? items : items.filter(({ entry }) => kindOf(entry.product) === chosen);
   const found = ofKind(shown);
   const waiting = found.filter(({ entry }) => needsCheck(state, entry));
-  const items = unchecked ? waiting : found;
+  const listed = unchecked ? waiting : found;
+  const { state: signals } = useReminders();
+  const now = useNow();
+  /** 済んだ、1 回だけのリマインダー。確かめるものは、畳まずに出す */
+  const over = unchecked ? [] : listed.filter(({ entry }) => isOver(entry, signals.done, now));
+  const items = over.length > 0 ? listed.filter((item) => !over.includes(item)) : listed;
   const disposed = unchecked ? [] : ofKind(shownDisposed);
   const canPick =
     writableVaults(state.vaults).length > 1 &&
@@ -182,6 +190,12 @@ export function ListPane({
             </section>
           ))
         )}
+        {over.length > 0 && (
+          <details className="more-fields">
+            <summary>済んだリマインダー {over.length} 件</summary>
+            <Items items={over} {...rows} />
+          </details>
+        )}
         {disposed.length > 0 && (
           <section aria-label="手放したもの">
             <h2>手放したもの</h2>
@@ -244,10 +258,12 @@ export function Items({
             <span className="item-text">
               <strong>{productTitle(product)}</strong>
               <span>
-                {product.nickname !== undefined
-                  ? modelTitle(product)
-                  : (product.maker ??
-                    (product.purchasedOn && `${dateText(product.purchasedOn)}購入`))}
+                {product.schedule && isTodo(entry)
+                  ? scheduleText(product.schedule)
+                  : product.nickname !== undefined
+                    ? modelTitle(product)
+                    : (product.maker ??
+                      (product.purchasedOn && `${dateText(product.purchasedOn)}購入`))}
               </span>
               <span>
                 {[KINDS[kindOf(product)].name, vaultNameOf(entry)].filter(Boolean).join('・')}

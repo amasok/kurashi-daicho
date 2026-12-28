@@ -200,6 +200,14 @@ export function createReminder(ports: ReminderPorts) {
     if (isUsable && device.endpoint === (await markOf(current.endpoint))) {
       if (mine !== opened) return;
       write(mine, { device: { ...device, muted } });
+      if (!device.signals && mine.fullOn !== today() && (await receivesSignals())) {
+        if (mine !== opened) return;
+        // 書けなくても、期限の通知は、前の宛先のまま届く
+        if ((await register(mine, muted, false)) !== null) {
+          write(mine, { device: { ...device, muted } });
+        }
+        if (mine !== opened) return;
+      }
       update({
         status: 'ready',
         permission,
@@ -236,6 +244,11 @@ export function createReminder(ports: ReminderPorts) {
     if (kept.length < Object.keys(sent).length) write(mine, { sent: Object.fromEntries(kept) });
   }
 
+  /** この端末は、リマインダーの合図も受けられる。切なら、Service Worker にも聞かない */
+  const receivesSignals = async (): Promise<boolean> =>
+    (await ports.acceptsSignals().catch(() => false)) &&
+    (await push.receivesSignals().catch(() => false));
+
   /**
    * 宛先をサーバーに書く。済むまでは、書けていない印にしておく
    * @param fresh 前の宛先を使わずに、作り直す
@@ -260,17 +273,18 @@ export function createReminder(ports: ReminderPorts) {
       return 'unknown-service';
     }
     const mark = await markOf(endpoint);
+    const signals = await receivesSignals();
     // 待つ間に閉じていたら、書かない
     if (mine !== opened) return 'trouble';
     try {
-      await api.putSubscription(endpoint, muted);
+      await api.putSubscription(endpoint, muted, signals);
     } catch (error) {
       const code = failed(error);
       if (code === 'daily-limit') mine.fullOn = today();
       return code;
     }
     // 待つ間にログアウトしていたら、この後の片付けが、印を見て宛先を捨てる
-    write(mine, { device: { endpoint: mark, muted } });
+    write(mine, { device: { endpoint: mark, muted, ...(signals && { signals }) } });
     for (const [id, vault] of mine.vaults) {
       if (!muted.includes(id)) mine.vaults.set(id, { ...vault, wanted: true });
     }

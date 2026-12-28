@@ -9,6 +9,7 @@ import {
   vaultOf,
   writableVaults,
 } from '../application/state.ts';
+import { isTodo } from '../application/lists.ts';
 import { usePanel } from './entry-sections.tsx';
 import { EntryPanel, Radios, useEntryForm } from './fields.tsx';
 import {
@@ -26,7 +27,8 @@ const MISTAKES = { vault: 'いまとは違う保管庫を選んでください�
 /** 一覧で選べるもの。消したものは、戻してから移す */
 export const isMovable = (state: Pick<LibraryState, 'vaults'>, entry: ProductEntry): boolean => {
   const vault = vaultOf(state, entry);
-  return vault !== undefined && canMove(entry, vault);
+  // リマインダーは、知らせる相手が変わるので移せない
+  return vault !== undefined && !isTodo(entry) && canMove(entry, vault);
 };
 
 /** 移すと、だれが見られなくなり、だれが見られるようになるか */

@@ -21,6 +21,7 @@ export function Reminders({
   household: HouseholdState;
   online: boolean;
   installGuide: ReactNode;
+  hasSignals: boolean;
 }) {
   const known = typeof list === 'object' ? list.households : [];
   const vaults = openedIds.map((id) => {

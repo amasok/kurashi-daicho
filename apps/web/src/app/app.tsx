@@ -7,7 +7,7 @@ import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
 import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
 import { DEADLINES_PATH, isForm } from '../contexts/library/ui/navigation.ts';
-import type { Reminder } from '../contexts/reminder/index.ts';
+import type { Reminder, Signals } from '../contexts/reminder/index.ts';
 import { Cover } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
@@ -28,6 +28,7 @@ export function App({
   agents,
   households,
   reminder,
+  signals,
   updates,
   install,
   amounts,
@@ -37,6 +38,7 @@ export function App({
   agents: Agents;
   households: Households;
   reminder: Reminder;
+  signals: Signals;
   updates: Updates | null;
   install: Install;
   amounts: HiddenAmounts;
@@ -80,6 +82,7 @@ export function App({
           agents={agents}
           households={households}
           reminder={reminder}
+          signals={signals}
           view={view}
           state={state}
           install={install}

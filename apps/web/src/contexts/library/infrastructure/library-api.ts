@@ -20,6 +20,7 @@ import {
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
 import { MAX_FILE_BYTES, MAX_SITE_IMAGE_BYTES } from '@torisetsu/domain/library';
+import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import {
   ImageRefused,
   type LibraryApi,
@@ -45,6 +46,8 @@ const CODES: Partial<
   version_conflict: 'version-conflict',
   generation_changed: 'generation-changed',
   product_limit_reached: 'too-many-products',
+  too_many_reminders: 'too-many-reminders',
+  signal_unavailable: 'signal-unavailable',
   record_storage_full: 'storage-full',
   invalid_request: 'rejected',
   payload_too_large: 'rejected',
@@ -132,11 +135,13 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
       };
     },
 
-    async put(vaultId, { productId, record, fileIds, ...write }) {
+    async put(vaultId, { productId, record, fileIds, signal, ...write }) {
       const request: PutProductRequest = {
         ...write,
         record: encode(record),
         fileIds: [...fileIds],
+        // 1 つ前の Worker は、知らない項目を断る
+        ...(signal && { signal: signalOf(signal) }),
       };
       const body = await http.put(`${productsOf(vaultId)}/${productId}`, request);
       const written = putProductResponseSchema.safeParse(body).data;
@@ -222,3 +227,10 @@ const productsOf = (vaultId: string) => `/api/library/vaults/${vaultId}/products
 function toState(product: SentProductState, decode: Encoding['decode']): ProductState {
   return product.record === null ? product : { ...product, record: decode(product.record) };
 }
+
+/** 並びを、JSON にする形に写す */
+const signalOf = (signal: SignalSchedule): NonNullable<PutProductRequest['signal']> => ({
+  ...signal,
+  to: signal.to === 'all' ? signal.to : [...signal.to],
+  ...('weekdays' in signal && { weekdays: [...signal.weekdays] }),
+});

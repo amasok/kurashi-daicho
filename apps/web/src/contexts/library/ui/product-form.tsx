@@ -25,6 +25,7 @@ import {
   toWarranty,
   type WarrantyInput,
 } from '../application/product-input.ts';
+import { firstSchedule, isPast, keepsTiming } from '../application/schedule-input.ts';
 import {
   defaultVault,
   isDeleted,
@@ -46,6 +47,8 @@ import {
   TextField,
 } from './fields.tsx';
 import { KindChoice } from './kind-choice.tsx';
+import { ScheduleFields } from './reminder-form.tsx';
+import { useReminders } from './reminders.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   dateText,
@@ -88,6 +91,11 @@ const MISTAKES = {
   price: '購入価格は、「12800」のように数字だけで入れてください。',
   siteUrl: URL_PROBLEMS.broken,
   leaveUrl: URL_PROBLEMS.broken,
+  date: '日を入れてください。',
+  past: '過ぎた日時です。これからの日時を選んでください。',
+  weekdays: '曜日を 1 つは選んでください。',
+  time: '時刻を選んでください。',
+  to: '知らせる人を 1 人は選んでください。',
   note: `メモは ${MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字までです。短くしてください。`,
 } as const;
 type Mistake = keyof typeof MISTAKES;
@@ -187,13 +195,20 @@ function Form({
 }) {
   const [editor] = useState(() => library.edit(id));
   const isNew = editor.start === null;
+  const { accountId } = useReminders();
   const [input, setInput] = useState(() =>
-    isNew ? newInput(newKind, today) : toInput(editor.start),
+    isNew
+      ? {
+          ...newInput(newKind, today),
+          ...(newKind === 'todo' && { schedule: firstSchedule(accountId, Date.now()) }),
+        }
+      : toInput(editor.start),
   );
   const { kind } = input;
   const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
   /** 登録は、名前だけで済む。直すときは、すべて見せる */
-  const [detailed, setDetailed] = useState(!isNew);
+  const isTodo = kind === 'todo';
+  const [detailed, setDetailed] = useState(!isNew || isTodo);
   /**
    * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
    * 見せたものと違う保管庫に入れないため
@@ -207,6 +222,8 @@ function Form({
   /** 入力している間に変わっていた所。残すほうを選んでもらう */
   const [overlap, setOverlap] = useState<Overlap | null>(null);
   const [gone, setGone] = useState(false);
+  /** 直しているものの保管庫。ほかの端末で消されても、入力の途中では変えない */
+  const [vaultId] = useState(() => state.entries.find((entry) => entry.id === id)?.vaultId);
   /** 直してもらう欄の名前 */
   const [mistake, setMistake] = useState<string | null>(null);
   const [busy, problem, run] = useAction();
@@ -231,7 +248,7 @@ function Form({
   };
   const field = (name: string) => ({
     name,
-    invalid: mistake === name,
+    invalid: mistake === name || (mistake === 'past' && name === 'date'),
     problemId,
   });
   const purchasedOn = parseCalendarDate(input.purchasedOn);
@@ -243,6 +260,10 @@ function Form({
     if (!writable || busy) return;
     const found =
       findMistake(form.current, input, editor.start) ??
+      // 済んだものの、ほかの所だけを直すことはできる
+      (isTodo && !keepsTiming(input.schedule, editor.start?.schedule) && isPast(input.schedule)
+        ? 'past'
+        : null) ??
       (isNew && vault === null && vaults.length > 0 ? 'vault' : null);
     // 隠れている欄にはフォーカスを移せないので、先に出す
     flushSync(() => {
@@ -255,7 +276,7 @@ function Form({
       }
     });
     if (found !== null) {
-      focusField(form.current, found);
+      focusField(form.current, found === 'past' ? 'date' : found);
       return;
     }
     run(() => save());
@@ -325,9 +346,34 @@ function Form({
             />
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
-          {isNew && <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>}
+          {isNew && !isTodo && (
+            <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>
+          )}
           {isNew && (
-            <VaultField field={field('vault')} vaults={vaults} chosen={vault} onChoose={setVault} />
+            <VaultField
+              field={field('vault')}
+              vaults={vaults}
+              chosen={vault}
+              onChoose={(chosen) => {
+                setVault(chosen);
+                // 前の保管庫の人を、相手に残さない
+                const { schedule } = input;
+                if (isTodo && schedule.to !== 'all' && chosen.id !== vault?.id) {
+                  set({ schedule: { ...schedule, to: [accountId] } });
+                }
+              }}
+            />
+          )}
+          {isTodo && (
+            <ScheduleFields
+              key={vault?.id}
+              value={input.schedule}
+              field={field}
+              vault={isNew ? vault : (state.vaults.find((each) => each.id === vaultId) ?? null)}
+              onChange={(part) => {
+                setInput((before) => ({ ...before, schedule: { ...before.schedule, ...part } }));
+              }}
+            />
           )}
           {isContract && input.first && (
             <>
@@ -355,7 +401,7 @@ function Form({
               />
             </>
           )}
-          {isNew && (
+          {isNew && !isTodo && (
             <button
               type="button"
               className="button button-text"
@@ -533,19 +579,21 @@ function Form({
                 }}
               />
             )}
-            <TextField
-              {...field('nickname')}
-              label={ITEM_NAMES.nickname}
-              hint={
-                kind === 'product'
-                  ? '「寝室のエアコン」のように、見分けやすい名前です。'
-                  : '入れると、名前の代わりに出します。'
-              }
-              value={input.nickname}
-              onChange={(nickname) => {
-                set({ nickname });
-              }}
-            />
+            {!isTodo && (
+              <TextField
+                {...field('nickname')}
+                label={ITEM_NAMES.nickname}
+                hint={
+                  kind === 'product'
+                    ? '「寝室のエアコン」のように、見分けやすい名前です。'
+                    : '入れると、名前の代わりに出します。'
+                }
+                value={input.nickname}
+                onChange={(nickname) => {
+                  set({ nickname });
+                }}
+              />
+            )}
             {takes('price') && (
               <AmountField
                 {...field('price')}

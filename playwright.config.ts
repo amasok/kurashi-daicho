@@ -33,13 +33,14 @@ export default defineConfig({
   // 本番と同じ配り方 (静的ファイルと Worker) で確かめる
   webServer: [
     {
+      // リマインダーは、まだどの環境でも切 (docs/stage-8.md)。切のときの画面は e2e/todo.spec.ts で確かめる。
       // 送信数の上限に前の回の分が残らないように、DB は毎回新しい場所に作る
       command: [
         'npm run build',
         'cd apps/worker',
         'state=$(mktemp -d)',
         'npx wrangler d1 migrations apply DB --local --persist-to "$state"',
-        `npx wrangler dev --port ${String(PORT)} --persist-to "$state" --var EMAIL_RECIPIENT_ALLOWLIST:${EMAILS.join()}`,
+        `npx wrangler dev --port ${String(PORT)} --persist-to "$state" --var TODO_ENABLED:true --var EMAIL_RECIPIENT_ALLOWLIST:${EMAILS.join()}`,
       ].join(' && '),
       url: `${WORKER}/api/health`,
       reuseExistingServer: false,

@@ -173,6 +173,17 @@
   margin: 8px 0;
 }
 
+.reminder-note a {
+  color: inherit;
+}
+
+.reminder-done {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* 詳細のメンテ。1 つずつの枠にすると、車の画面が長くなりすぎる */
 
 .care-tasks {

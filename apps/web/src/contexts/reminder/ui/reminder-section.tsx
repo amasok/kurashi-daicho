@@ -20,6 +20,7 @@ export function ReminderSection({
   online,
   isPhone,
   installGuide,
+  hasSignals,
 }: {
   reminder: Reminder;
   state: ReminderState;
@@ -28,6 +29,8 @@ export function ReminderSection({
   isPhone: boolean;
   /** iPhone と iPad のブラウザで開いているときの、ホーム画面に追加する手順。ほかでは null */
   installGuide: ReactNode;
+  /** リマインダーも使える */
+  hasSignals: boolean;
 }) {
   const id = useId();
   if (!showsReminders(state)) return null;
@@ -38,7 +41,9 @@ export function ReminderSection({
       </h2>
       <Switches {...{ reminder, state, vaults, online, isPhone, installGuide }} />
       <p className="aside">
-        朝に、期限の近いものがあることだけを知らせます。名前や金額は、運営者にも見えません。
+        {hasSignals
+          ? '期限とリマインダーを知らせます。期限は、朝に知らせます。リマインダーの文も、名前や金額も、運営者にも見えません。'
+          : '朝に、期限の近いものがあることだけを知らせます。名前や金額は、運営者にも見えません。'}
       </p>
     </section>
   );
@@ -51,7 +56,7 @@ function Switches({
   online,
   isPhone,
   installGuide,
-}: Parameters<typeof ReminderSection>[0]) {
+}: Omit<Parameters<typeof ReminderSection>[0], 'hasSignals'>) {
   if (installGuide !== null) {
     return (
       <>

@@ -23,7 +23,7 @@ import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
 import { MoneyPane } from './money.tsx';
-import { type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
+import { LIST_PATH, type Navigation, routeOf, type TopPath, topScreen } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
 import { Heading } from './parts.tsx';
 import { PaymentScreen } from './payment-form.tsx';
@@ -207,7 +207,15 @@ export function LibraryScreens({
     ) : topName === 'money' ? (
       <MoneyPane {...pane} key="money" shown={inVault(items)} today={today} />
     ) : (
-      <DeadlinesPane {...pane} key="deadlines" today={today} />
+      <DeadlinesPane
+        {...pane}
+        key="deadlines"
+        today={today}
+        onReminders={() => {
+          setKind('todo');
+          navigation.goTo(LIST_PATH);
+        }}
+      />
     );
   const entry = state.entries.find(({ id }) => id === selected) ?? null;
   const holder = entry && vaultOf(state, entry);

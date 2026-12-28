@@ -330,3 +330,43 @@ it.each(['{', '{"accountId":1}', '{"accountId":"a","sent":{},"device":{"endpoint
     expect((await device.subscribed()).state().on).toBe(true);
   },
 );
+
+describe('リマインダーの合図', () => {
+  it('サーバーと Service Worker の両方が扱えるときだけ、受けられると書く', async () => {
+    for (const [server, worker] of [
+      [false, true],
+      [true, false],
+    ] as const) {
+      const device = new Device();
+      device.signals = { server, worker };
+      await device.subscribed();
+      expect(device.row).toEqual({ endpoint: `${device.host}1`, muted: [] });
+    }
+    const device = new Device();
+    device.signals = { server: true, worker: true };
+    await device.subscribed();
+    expect(device.row).toMatchObject({ signals: true });
+  });
+
+  it('前から入れてある宛先は、作り直さずに 1 度だけ書き直す', async () => {
+    const device = new Device();
+    await device.subscribed();
+    device.signals = { server: true, worker: true };
+    await device.open();
+    await device.open();
+    expect(device.row).toEqual({ endpoint: `${device.host}1`, muted: [], signals: true });
+    expect(device.puts).toBe(2);
+  });
+
+  it('書き直せなくても、期限の通知は入ったままにする', async () => {
+    const device = new Device();
+    await device.subscribed();
+    device.signals = { server: true, worker: true };
+    device.refusals.put = 'rejected';
+    const reminder = await device.open();
+    expect(reminder.state()).toMatchObject({ on: true, broken: false, problem: null });
+    delete device.refusals.put;
+    await device.open();
+    expect(device.row).toMatchObject({ signals: true });
+  });
+});
