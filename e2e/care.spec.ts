@@ -108,6 +108,30 @@ async function threeSoon(page: Page): Promise<void> {
   await sent(page);
 }
 
+test('同じ日にもう 1 回「やった」を記録しても、結果へフォーカスが移る。期限の枠でも同じ', async ({
+  page,
+}) => {
+  await signUp(page, 'e2e-377@example.com');
+  const errors = watchErrors(page);
+  await register(page, '車', { 名前: 'あおぞら号' });
+  await addTask(page, { やること: 'ガラスの撥水' });
+  await done(page, 'ガラスの撥水');
+  await pressReady(page, 'ガラスの撥水をやった');
+  // 前の知らせを残すと、同じ文では読み上げられず、フォーカスも移らない
+  await expect(page.getByText(/をやったことを記録しました。/)).toHaveCount(0);
+  await pressReady(page, '記録する');
+  await expect(page.getByText(/をやったことを記録しました。/)).toBeFocused();
+  await expect(summary(page)).toHaveText('やった記録 2 件を見る');
+
+  // 古い日付で記録すると、目安は近いままなので、期限の枠に残る
+  const old = { やった日: await dayBefore(page, 40) };
+  await addTask(page, { 前にやった日: await dayBefore(page, 50) }, '洗車');
+  await tab(page, '期限').click();
+  await done(page, 'あおぞら号の洗車', old);
+  await done(page, 'あおぞら号の洗車', old);
+  expect(errors).toEqual([]);
+});
+
 test('候補から選んで足し、「やった」を押すと、目安と最後の日が出る。1 件ずつ直して消せる', async ({
   page,
 }) => {
