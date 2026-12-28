@@ -92,6 +92,10 @@ const newest = (folded: readonly FoldedFill[], ...versions: readonly Folded[]): 
     -Math.max(MAX_FOLDED_FILLS, ...versions.map(({ fuelFolded = [] }) => fuelFolded.length)),
   );
 
+/** 直近の `count` 回。まとめるときに残すものと同じ選び方をする */
+export const newestFills = ({ fuel = [] }: Pick<Product, 'fuel'>, count: number): Fill[] =>
+  [...fuel].sort((a, b) => (isOlder(a, b) ? -1 : 1)).slice(-count);
+
 /**
  * 直近の `keep` 回を残し、それより古い給油を、年ごとの合計にまとめる。「確かめていない」印も外す。
  * 入っているものだけで決まるので、どの端末でも同じものがまとまる
@@ -99,9 +103,8 @@ const newest = (folded: readonly FoldedFill[], ...versions: readonly Folded[]): 
 export function foldFills(product: Product, keep: number): Product {
   const { fuel = [], fuelYears = [], fuelFolded = [] } = product;
   if (fuel.length <= keep) return product;
-  const gone = [...fuel]
-    .sort((a, b) => (isOlder(a, b) ? -1 : 1))
-    .slice(0, Math.max(0, fuel.length - keep));
+  const sorted = newestFills(product, fuel.length);
+  const gone = sorted.slice(0, Math.max(0, fuel.length - keep));
   const kept = fuel.filter((fill) => !gone.includes(fill));
   const amounts = gone.map((fill) => {
     const { odometer } = fill;

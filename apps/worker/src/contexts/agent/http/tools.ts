@@ -140,7 +140,7 @@ const REFUSALS = {
     'これは車でも家でもないので、やった記録を入れられません。find_products で探し直してください。',
   'not-car': 'これは車ではないので、給油を入れられません。find_products で探し直してください。',
   'invalid-fuel': '給油の値が違います。get_product で、いまの値を確かめてください。',
-  'old-fill': `これより新しい給油が、もう ${String(MIN_FILLS)} 回分あるので、この日付の給油は、ここでは扱えません。日付が合っているかを人に確かめ、合っていれば、アプリで入れるように伝えてください。何回分も足すときは、古い順に呼んでください。`,
+  'old-fill': `この日付は、直近 ${String(MIN_FILLS)} 回の給油のいちばん古い日か、それより前なので、ここでは入れることも、この日付に直すこともできません。日付が合っているかを人に確かめ、合っていれば、アプリで入れるか直すように伝えてください。何回分も足すときは、古い順に呼んでください。新しい日付なのに断られたら、get_product の fuel に、先の日付のものがないかを見てください。`,
   'invalid-care':
     'やること・やった記録・車両情報のどれかの、値の組み合わせが違います。get_product で、いまの値を確かめてください。',
   'too-many-care': `やることは、1 つの記録に ${String(MAX_CARE_TASKS)} 個までです。`,
@@ -390,7 +390,7 @@ const TOOLS: readonly Tool[] = [
   },
   {
     name: 'get_product',
-    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した記録 (disposal)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個)、次に買う目安 (outlook。買った間隔からの見込みで、当たるとは限らない)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、量と走行距離のそろった満タンが 2 回続くと出る。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
+    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した記録 (disposal)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個)、次に買う目安 (outlook。買った間隔からの見込みで、当たるとは限らない)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);

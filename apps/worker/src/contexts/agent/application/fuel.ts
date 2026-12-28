@@ -15,6 +15,7 @@ import {
   kindOf,
   literPrice,
   MIN_FILLS,
+  newestFills,
   type Product,
   removeFill,
   replaceFill,
@@ -36,7 +37,7 @@ const SHOWN_FILLS = MIN_FILLS;
 /** 直近の給油だけにする */
 export const withRecentFuel = <Some extends AnyProduct>(product: Some) => ({
   ...product,
-  fuel: fillsOf(product).slice(-SHOWN_FILLS),
+  fuel: fillsOf({ fuel: newestFills(product, SHOWN_FILLS) }),
 });
 
 /** 燃費の計算は、走行距離のある記録の数の 2 乗で増えるので、やった記録も、その間のものだけにする */
@@ -51,7 +52,9 @@ function countedFuel(product: AnyProduct) {
 export function isTooOld(product: Product, on: CalendarDate): boolean {
   const { fuel } = withRecentFuel(product);
   const [oldest] = fuel;
-  return fuel.length === SHOWN_FILLS && oldest !== undefined && on <= oldest.on;
+  // 消して 10 回より少なくなっていても、まとめたものがあれば、その時期のものは足せない
+  const isLimited = fuel.length === SHOWN_FILLS || product.fuelYears !== undefined;
+  return isLimited && oldest !== undefined && on <= oldest.on;
 }
 
 /** 割り切れないときの、長い端数を落とす */
@@ -96,6 +99,7 @@ const MOST_MONTHS = 6;
 
 /**
  * 給油に払った額の、月の平均。絞った分が 6 か月に届かないのに 6 か月で割ると、少なく出る。届いている月数だけで出す
+ * @returns 1 か月にも届かなければ undefined
  */
 function recentAverage(
   seen: ReturnType<typeof countedFuel>,
@@ -104,6 +108,7 @@ function recentAverage(
   const { fuel: fills } = seen;
   const [oldest] = fills;
   if (fills.length === SHOWN_FILLS && oldest) {
+    if (oldest.on > addMonths(today, -1)) return undefined;
     for (let months = MOST_MONTHS; months > 0; months -= 1) {
       const from = addMonths(today, -months);
       if (oldest.on > from) continue;

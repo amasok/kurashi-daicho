@@ -160,6 +160,7 @@ export {
   removeFill,
   replaceFill,
 } from './fuel.ts';
+export { newestFills } from './fuel-fold.ts';
 export { fittedFuel } from './record-input.ts';
 export { isPrice, type Spending } from './estimate.ts';
 export { isEqual } from './equal.ts';

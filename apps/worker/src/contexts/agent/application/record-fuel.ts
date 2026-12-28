@@ -81,20 +81,21 @@ function planOf(
 ): FuelPlan {
   const { price, quantity, odometer, full, shop, note } = input;
   const on = (input.on ?? today) as CalendarDate;
-  if (isTooOld(product, on)) return { refusal: 'old-fill' };
-
   const shown = { product: summaryOf(sealed, product, today) };
   const [since, known] = [duplicatesSince(input.on, at), new Set(input.notDuplicateOf)];
-  const duplicates = (product.fuel ?? []).filter(
+  const seen = withRecentFuel(product);
+  const duplicates = seen.fuel.filter(
     (each) => each.on >= since && each.on <= on && maybeSamePurchase(each, { price }),
   );
   if (duplicates.some((each) => !known.has(each.id))) {
     return { answer: { status: 'duplicate', duplicates: duplicates.map(shownFillOnly), ...shown } };
   }
+  // 足したものが、範囲のいちばん古いものになることがある。送り直しを「足していない」と断らないように、二重を先に見る
+  if (isTooOld(product, on)) return { refusal: 'old-fill' };
   const mismatch =
     odometer === undefined || input.odometerChecked
       ? undefined
-      : odometerMismatch(withRecentFuel(product), { on, odometer });
+      : odometerMismatch(seen, { on, odometer });
   if (mismatch) {
     const odometerMismatch = { on: mismatch.on, odometer: mismatch.odometer };
     return { answer: { status: 'odometer', odometerMismatch, ...shown } };

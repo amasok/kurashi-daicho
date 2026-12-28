@@ -148,25 +148,29 @@ describe('上限に近い車で、まとめながら書く', () => {
   });
 
   /**
-   * 見える 10 回は日付と距離の順、まとめる順は日付と ID の順。境目の日に 2 回あると、違う方がまとまる
+   * 並べる順は日付と距離、まとめる順は日付と ID。見える 10 回を並べる順で選ぶと、境目の日に 2 回あるとき、違う方がまとまる
    */
   it('境目の日に 2 回あっても、見えていた給油は、直して大きくなっても並びに残る', async () => {
     const made = await start({ vehicleNumbers: numbers });
-    const [hidden, shown] = ['ffffffffffff', '000000000001'];
+    const pair = ['ffffffffffff', '000000000001'] as const;
+    // まとめた分だけ空くように、店の名前を長くする
     const fuel = [
-      fillOn(hidden, day(9, 1), 100),
-      fillOn(shown, day(9, 1), 200),
+      { ...fillOn(pair[0], day(9, 1), 100), shop: '長'.repeat(40) },
+      { ...fillOn(pair[1], day(9, 1), 200), shop: '長'.repeat(40) },
       ...daily(9),
     ] as Fill[];
     const id = await made.addNearLimit(500, { fuel });
     const before = await answer(made.agent, 'get_product', { id });
-    expect(before.fuel?.map((fill) => fill.id)).toContain(shown);
-    expect(before.fuel?.map((fill) => fill.id)).not.toContain(hidden);
+    const visible = pair.filter((each) => before.fuel?.some((fill) => fill.id === each));
+    expect(visible).toHaveLength(1);
+    const [shown] = visible;
 
-    const change = [{ id: shown, note: '長'.repeat(100) }];
+    const change = [{ id: shown, note: '長'.repeat(80) }];
     const found = await answer(made.agent, 'update_product', { id, version: 1, fuel: change });
     expect(found.updated).toBe(true);
-    expect(((await made.open(id)).fuel ?? []).map((fill) => fill.id)).toContain(shown);
+    const saved = await made.open(id);
+    expect(saved.fuelYears).toMatchObject([{ count: 1 }]);
+    expect((saved.fuel ?? []).map((fill) => fill.id)).toContain(shown);
   });
 
   it('10 回しかなく、足しても収まらなければ、断って、何も変えない', async () => {

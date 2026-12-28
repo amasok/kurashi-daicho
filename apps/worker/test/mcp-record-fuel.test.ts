@@ -221,6 +221,30 @@ describe('直近の 10 回の範囲だけを扱う', () => {
     },
   );
 
+  it('足したものが、範囲のいちばん古いものになっても、送り直しは二重として返す', async () => {
+    const fuel = many(10);
+    const { record, saved } = await start(fuel);
+    const input = { on: '2026-11-28', price: 1234 };
+    const first = await record(input);
+    expect([fuel[0]?.on, first.recorded]).toEqual(['2026-11-27', true]);
+    const again = await record(input);
+    expect([again.recorded, again.duplicates]).toEqual([false, [first.fill]]);
+    expect((await saved()).fuel).toHaveLength(11);
+  });
+
+  it('消して 10 回より少なくなっても、まとめた時期のものは足せない', async () => {
+    const fuelYears = [{ year: 2026, count: 20, price: 1, quantity: 1 }];
+    const { id, deleter, refusalOf, saved } = await start(many(10), { fuelYears });
+    const removeFuelIds = many(10)
+      .slice(0, 2)
+      .map((fill) => fill.id);
+    await deleter.read('update_product', { id, version: 1, removeFuelIds });
+    expect(await refusalOf('record_fuel', { id, price: 1, on: '2026-06-01' })).toContain(
+      '古い順に',
+    );
+    expect((await saved()).fuel).toHaveLength(8);
+  });
+
   it('10 回に満たなければ、古い日のものも足せる', async () => {
     const { record, saved } = await start(many(9));
     expect((await record({ price: 1, on: '2020-01-01' })).recorded).toBe(true);
@@ -285,13 +309,18 @@ describe('get_product', () => {
   });
 
   it('月の平均は、10 回が届く月数で出し、少なく見せない', async () => {
-    // 月に 10 回。直近の 10 回が、ちょうど 1 か月より前から始まる
     const weekly = Array.from({ length: 30 }, (_, index) =>
       fillAt(index, 360 - 7 * (29 - index), { price: 7000 }),
     );
     const { detail } = await start(weekly);
     // 10-25 から 9 週。11-26 と 10-26 より後は 5 回と 9 回で、2 か月分だけが届く
     expect((await detail()).fuelSummary?.spending).toEqual({ monthly: 31_500, months: 2 });
+  });
+
+  it('10 回が 1 か月に届かなければ、少なく見せず、月の平均を返さない', async () => {
+    const daily = Array.from({ length: 30 }, (_, index) => fillAt(index, 331 + index));
+    const { detail } = await start(daily);
+    expect((await detail()).fuelSummary).not.toHaveProperty('spending');
   });
 
   it('給油のない車と、車でないものには付かない', async () => {
