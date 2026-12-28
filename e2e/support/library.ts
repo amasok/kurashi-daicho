@@ -29,7 +29,11 @@ export async function sent(page: Page): Promise<void> {
 /** 種類を選んで、登録の画面を開く */
 export async function startNew(page: Page, kind = '製品'): Promise<void> {
   await pressReady(page, '登録');
-  await page.getByRole('button', { name: new RegExp(`^${kind}`) }).click();
+  // シートの後ろには、同じ名前の絞り込みのボタンが残っている
+  await page
+    .getByRole('button', { name: new RegExp(`^${kind}`) })
+    .and(page.locator(':not([aria-pressed])'))
+    .click();
   await expect(title(page, `${kind}を登録`)).toBeVisible();
 }
 

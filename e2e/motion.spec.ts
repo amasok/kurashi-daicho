@@ -379,9 +379,11 @@ test('開くボタンを 2 度押しても、シートは開いたまま', async
   await add2(page, '架空の炊飯器');
   await still(page);
   // 2 つ目の押した所に、シートの裏が来たことにする
-  await button(page, '登録').evaluate((opener: HTMLElement) => {
+  await button(page, '登録').evaluate(async (opener: HTMLElement) => {
     opener.click();
-    document.querySelector<HTMLElement>('.sheet-shade')?.click();
+    const shade = () => document.querySelector<HTMLElement>('.sheet-shade');
+    while (!shade()) await Promise.resolve();
+    shade()?.click();
   });
   await expect(choice(page)).toBeFocused();
   await still(page);
