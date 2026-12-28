@@ -99,4 +99,17 @@ describe('期限の名前のスイッチ', () => {
     await device.idle();
     expect(Object.keys(device.view?.deadlines ?? {})).toEqual(['2027-03-29']);
   });
+
+  it('開き直して、記録を受け取る前に日付が変わっても、過ぎた日は残さない', async () => {
+    const device = new Device();
+    device.vaults = [device.vault(MINE, 1, product(DAY_OF, [0]), product('2026-12-30', [0]))];
+    await (await device.subscribed()).showNames(true);
+    await device.idle();
+    device.vaults = [];
+    device.time += DAY;
+    const next = await device.open();
+    next.mute(SHARED, true);
+    await device.idle();
+    expect(Object.keys(device.view?.deadlines ?? {})).toEqual(['2026-12-30']);
+  });
 });

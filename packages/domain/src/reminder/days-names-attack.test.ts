@@ -38,6 +38,10 @@ function sample(seed: number): Product {
       [{ id: 'w', type: 'maker', endsOn: pick(DATES), notice: [0, 30] }],
     ]),
     deadlines: [deadline('a'), deadline('b')],
+    care: [{ id: 'oil', name: 'オイル交換', every: pick([1, 6, 12]), unit: 'month' }],
+    careLog: [{ id: 'r', taskId: 'oil', on: pick(['2026-07-31', '2026-12-10', '2026-02-28']) }],
+    ...(pick([true, false, false, false]) && { disposedOn: '2026-12-01' }),
+    ...(pick([true, false, false, false]) && { deletedAt: 5 }),
   } as unknown as Product;
 }
 
