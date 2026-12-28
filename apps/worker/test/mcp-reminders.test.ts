@@ -382,6 +382,40 @@ describe('探す', () => {
     expect(await find(agent)).toEqual([reminder]);
     expect((await read(agent, 'update_reminder', change)).updated).toBe(false);
   });
+
+  it('止まっていたものを同じ時刻で書き直すと、止まっていた間の回は、済んでいないことにならない', async () => {
+    const { server, agent, account, library } = await setUp();
+    const id = crypto.randomUUID();
+    const schedule = newSchedule({ from: at('2026-12-20 00:00') });
+    const todo = newProduct({ kind: 'todo', name: '用事', schedule });
+    const signal = newSchedule({ time: '19:15' });
+    await library.write(id, 0, { record: await sealProduct(account, id, todo), signal });
+    const { reminder } = await read(agent, 'update_reminder', { id, version: 1, time: '07:15' });
+    expect(reminder).toMatchObject({ version: 2, next: '2026-12-27T07:15' });
+    expect(reminder).not.toHaveProperty('pending');
+    expect((await openRecord(account, id)).schedule).toMatchObject({ from: server.time });
+  });
+
+  it('過ぎた 1 回だけのものも、合図がずれていて済んでいなければ、止まっていると伝える', async () => {
+    const { server, agent, account, library } = await setUp();
+    const id = crypto.randomUUID();
+    const once = { ...newSchedule({ from: at('2026-12-20 00:00') }), repeat: 'once' };
+    const todo = newProduct({
+      ...{ kind: 'todo', name: '用事', schedule: { ...once, date: '2026-12-26' } },
+    });
+    const signal = { ...once, date: '2026-12-25' };
+    await library.write(id, 0, { record: await sealProduct(account, id, todo), signal });
+    const [found] = await find(agent);
+    expect(found).toMatchObject({ stopped: true });
+    const change = { id, version: 1, time: '07:15' };
+    const { updated, reminder } = await read(agent, 'update_reminder', change);
+    expect(updated).toBe(true);
+    expect(reminder).toMatchObject({ pending: '2026-12-26T07:15' });
+    expect(reminder).not.toHaveProperty('stopped');
+    // 30 日たてば、済んだとみなす
+    server.time = at('2027-01-26 12:00');
+    expect((await find(agent))[0]).not.toHaveProperty('pending');
+  });
 });
 
 describe('直す', () => {

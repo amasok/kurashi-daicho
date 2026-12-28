@@ -223,7 +223,8 @@ export async function updateReminder(
       return refuse('unreadable-reminder');
     }
 
-    const { entered, isMoved } = changedSchedule(session, schedule, before, change, at);
+    const wasStopped = isStopped(sealed, before, at);
+    const { entered, isMoved } = changedSchedule(session, schedule, before, change, wasStopped, at);
     const signal = readSignalSchedule(entered);
     if (!signal) throw new Error('invalid schedule');
     const after = compact({
@@ -235,7 +236,7 @@ export async function updateReminder(
     }) as unknown as Product;
     const current = () => shownReminder(session, { sealed, product, schedule: before }, at);
     // 送り直しなら、版は進んでいても、もうその通りになっている。合図がずれていれば、同じ中身でも書いて直す
-    if (!isStopped(sealed, before, at) && sameContent(product, after)) {
+    if (!wasStopped && sameContent(product, after)) {
       return { status: 'unchanged', reminder: current() } as const;
     }
     if (sealed.version !== version) return { status: 'stale', reminder: current() } as const;
@@ -247,8 +248,7 @@ export async function updateReminder(
     }
 
     // 文だけを直したときは、合図がずれていなければ書かない
-    const writesSignal =
-      JSON.stringify(signal) !== JSON.stringify(before) || isStopped(sealed, before, at);
+    const writesSignal = wasStopped || JSON.stringify(signal) !== JSON.stringify(before);
     const written = await writeEdit({ sessions, editor }, session, token, keys, {
       ...{ id, version, at, action: empties ? 'empty' : 'edit' },
       ...{ before: product, after },
@@ -335,15 +335,31 @@ async function openReminders(
   return { opened, unreadable: all.length - opened.length };
 }
 
+/** 時刻が来て、まだ済んでいない回。30 日より前の回は、済んだとみなす。画面と同じ */
+function dueRound(
+  schedule: SignalSchedule,
+  doneThrough: number | null,
+  now: number,
+): number | undefined {
+  const latest = latestRound(schedule, now);
+  const isDue =
+    latest !== undefined &&
+    latest > (doneThrough ?? -1) &&
+    now - latest <= FINISHED_SIGNAL_DAYS * DAY;
+  return isDue ? latest : undefined;
+}
+
 /**
  * 合図が記録とずれているか、なくなっている。サーバーは合図のとおりに知らせるので、記録の日時は知らせない。
- * これからの回がなければ、止まったとはみなさない
+ * これからの回も、済んでいない回もなければ、止まったとはみなさない
  */
 const isStopped = (
-  { signal }: Pick<SealedReminder, 'signal'>,
+  { signal, doneThrough }: Pick<SealedReminder, 'signal' | 'doneThrough'>,
   schedule: SignalSchedule,
   now: number,
-): boolean => signal !== JSON.stringify(schedule) && nextRound(schedule, now) !== undefined;
+): boolean =>
+  signal !== JSON.stringify(schedule) &&
+  (nextRound(schedule, now) !== undefined || dueRound(schedule, doneThrough, now) !== undefined);
 
 function shownReminder(
   session: AgentSession,
@@ -352,15 +368,9 @@ function shownReminder(
 ) {
   const { id, version, doneThrough } = sealed;
   const { repeat, time, again, to } = schedule;
-  const latest = latestRound(schedule, now);
+  const due = dueRound(schedule, doneThrough, now);
   const next = nextRound(schedule, Math.max(now, doneThrough ?? 0));
-  // 30 日より前の回は、済んだとみなす。画面と同じ
   const isRunning = sealed.signal === JSON.stringify(schedule);
-  const isPending =
-    isRunning &&
-    latest !== undefined &&
-    latest > (doneThrough ?? -1) &&
-    now - latest <= FINISHED_SIGNAL_DAYS * DAY;
   return {
     ...{ id, version, name: product.name, note: product.note },
     ...{ repeat, time },
@@ -370,7 +380,7 @@ function shownReminder(
     again,
     to: shownTo(session, to),
     hidesText: product.schedule?.hidesText === true ? true : undefined,
-    pending: isPending ? roundText(latest) : undefined,
+    pending: isRunning && due !== undefined ? roundText(due) : undefined,
     next: isRunning && next !== undefined ? roundText(next) : undefined,
     stopped: isStopped(sealed, schedule, now) ? true : undefined,
   } as const;
@@ -392,13 +402,15 @@ const isSameTime = (a: SignalSchedule, b: SignalSchedule): boolean =>
   a.time === b.time && (a.repeat !== 'once' || b.repeat !== 'once' || a.date === b.date);
 
 /**
- * 直した後の `schedule`。知らない項目は残す。時刻か繰り返しが変わったら (`isMoved`)、いまより前の回をなくす
+ * 直した後の `schedule`。知らない項目は残す。時刻か繰り返しが変わったら (`isMoved`)、いまより前の回をなくす。
+ * 止まっていたものを書き直すときも、同じにする。ただし、過ぎた 1 回だけのものは、その回まで消えるので変えない
  */
 function changedSchedule(
   session: AgentSession,
   schedule: Schedule,
   before: SignalSchedule,
   { repeat, time, date, weekdays, day, again, to, hidesText }: ReminderChange,
+  wasStopped: boolean,
   at: number,
 ): { readonly entered: Schedule; readonly isMoved: boolean } {
   const timed = compact({
@@ -408,9 +420,11 @@ function changedSchedule(
   }) as unknown as Schedule;
   const wanted = readSignalSchedule(timed);
   const isMoved = JSON.stringify(wanted) !== JSON.stringify(before);
+  const restarts = isMoved || (wasStopped && nextRound(before, at) !== undefined);
   const isSameTo = to === undefined || shownTo(session, before.to) === to;
   const entered = {
-    ...(isMoved ? { ...timed, from: at } : schedule),
+    ...(isMoved ? timed : schedule),
+    ...(restarts && { from: at }),
     ...(again !== undefined && { again }),
     ...(!isSameTo && { to: toOf(session, to) }),
     ...(hidesText !== undefined && hidesText !== (schedule.hidesText ?? false) && { hidesText }),
