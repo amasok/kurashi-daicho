@@ -138,7 +138,7 @@
 
 種類・期限・支払い・記録と「更新した」は、6-6 で足した。引数と返すものは [stage-6.md](stage-6.md) の「エージェントの道具」。
 
-7 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
+8 つだけ (共有の保管庫を使うトークンには、ほかに `list_vaults`)。`tools/list` は、トークンの許可で使えるものだけを返す。
 
 | 名前 | すること | 許可 | 注釈 |
 |---|---|---|---|
@@ -146,6 +146,7 @@
 | `get_product` | 1 つを詳しく見る | 閲覧 | `readOnlyHint` |
 | `add_product` | 1 つ足す | 追加 | `destructiveHint: false`、`openWorldHint` |
 | `record_purchase` | 消耗品の買った記録を 1 つ足す。なければ、印を付けると登録も一緒に行う | 追加 | `destructiveHint: false` |
+| `record_stock` | 消耗品の、家にある量の記録を 1 つ足す | 追加 | `destructiveHint: false` |
 | `record_care` | 車か家の手入れをやった記録を 1 つ足す。やることがなければ、間隔を渡すと一緒に作る | 追加 | `destructiveHint: false` |
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
@@ -161,10 +162,11 @@
 |---|---|
 | `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
-| `record_purchase` | `id` か `name` の片方 (必須)、`price` (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `record_purchase` | `id` か `name` の片方 (必須)、`price` か `priceUnknown` の片方 (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。車両情報 (`vehicle`) は、渡した所だけを直す |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。車両情報 (`vehicle`) は、渡した所だけを直す |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
@@ -184,7 +186,7 @@
 
 - 一覧は、ID・版・名前・呼び名・メーカー・型番・購入日・期限・説明書の状態と、6-6 で足した種類・いまの支払いだけ。購入価格とメモは `get_product` だけが返す
 - `get_product` は、保証とリンクの ID も返す。`update_product` で指すため
-- 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
+- 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・家にある量 (`stocks`)・抜けているかもしれない分 (`stockGap`)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
 - 車と家には、そろそろやること (`careSoon`。やることの ID・名前・目安の日) を付ける。`get_product` は、やること (`care`) と目安・最後にやった日、やった記録 (`careLog`。新しいものから 20 個)、車なら車両情報 (`vehicle`) も返す。計算は [care.md](care.md) の「目安の計算」。知らせる日 (`notice`) は、期限と同じく、返さず、変えさせない
 - 書類は、種類・名前・ページ数だけ。ファイルの ID と鍵は、どの道具も返さない
 - リンク ([stage-3.md](stage-3.md) の「リンク」) は、`get_product` が種類・名前・URL を返す。URL を知っていれば開ける共有のリンクなら、エージェントも中身を読める。サーバーは、先のものを取りに行かない
@@ -228,11 +230,16 @@
 - 名前で指されたら、その保管庫の消耗品の、名前と呼び名で比べる。比べ方は `add_product` と同じで、全角と半角などの違いは見ない。同じものが 1 つだけなら記録する。同じものが 2 つ以上か、似たものしかなければ、`candidates` を返す。ほかの種類とは比べない。種類は後から変えられず、製品として登録したものには記録を入れられないため
 - どれでもなければ「ない」と返す。`createIfMissing` を付けて呼び直されると、登録と 1 回目の記録を 1 回で書く。渡された量は、標準の量にもする。次から量を省けるように。似たものがあれば、付いていても書かない。別のものなら、`add_product` で登録してもらう
 - 40 個か 100 KiB を超える保管庫では、最後まで見てから決める。`cursor` には、見つけた 1 つの ID と、似たものがあったかも入れる。1 つに決まれば、その 1 個だけを読み直して書く。その間に名前が変わったか消えていれば、`cursor` を外して、はじめから呼び直してもらう
-- **同じ日・同じ金額の記録がもうあれば、書かずに `duplicates` を返す。** 別の買い物なら、その ID を `notDuplicateOf` に並べて呼び直す。確かめた印だけにすると、印を付けた呼び出しを送り直したときに増える。ID なら、いま足したものが並びにないので止まる
+- 金額 (`price`) は、`priceUnknown` を付けたときだけ省ける。どちらもなければ、人に 1 度聞くように返す。回数には数えない
+- **同じ日の、金額が同じか、どちらかの金額が分からない記録がもうあれば、書かずに `duplicates` を返す。** 別の買い物なら、その ID を `notDuplicateOf` に並べて呼び直す。確かめた印だけにすると、印を付けた呼び出しを送り直したときに増える。ID なら、いま足したものが並びにないので止まる
 - 日付を省いた呼び出しは、1 時間前の日付からを「同じ日」とみなす。日付が変わってすぐに送り直されても、増えないように
 - 読んだ後に変わっていたら、読み直して、二重でないかも確かめ直し、もう 1 度だけ書く。登録も、`add_product` と同じく、比べた後に保管庫が変わっていなければ書く
 - 先の日付は、回数に数えずに断る。直すときも、先の日付には変えられない
 - 数は「足す・直す」の 1 日の回数に入れる。書く行は `update_product` か `add_product` と同じ
+
+## 家にある量を足す
+
+消耗品を数えたときに呼ぶ `record_stock` の決まりは、[supplies.md](supplies.md) の「S-4c で足すもの」。探し方・日付・書く途中で変わったときは「買った記録を足す」と同じコードで行い、消耗品は作らない。その日の量がもう同じなら、書かずに `recorded: true` を返す。
 
 ## やった記録を足す
 
@@ -507,6 +514,21 @@ Workers でできること、できないこと ([公式の文書](https://devel
 - いちばん重いのは、記録が上限まで入った車が 20 台ある保管庫で、日付の計算が大半。1 台あたり 0.3 ミリ秒ほどなので、数台なら目立たない
 - 開発環境では、まだ測っていない
 - 道具の一覧 (`tools/list`。「追加」のトークン) は、18,553 文字から 25,772 文字に増えた。`update_product` が 3,078、`record_care` が 2,235、`add_product` が 1,509 文字分
+
+家にある量の道具 1 回。測り方は定期メンテと同じ。消耗品は、買った記録 17 個ずつの 40 個 (家にある量なしは 1.9 KB、12 個ずつなら 2.7 KB) か、買った記録 99・家にある量 12 の 1 個 (11 KB):
+
+| 道 | 前 | 後 |
+|---|---|---|
+| `record_purchase` (名前で。40 個) | 4.3〜4.5 / 1.9 ミリ秒 | 4.0〜4.5 / 1.9 ミリ秒 |
+| `record_purchase` (名前で。家にある量も入った 40 個) | 4.6〜5.1 / 2.3 ミリ秒 | 4.9〜5.0 / 2.4 ミリ秒 |
+| `find_products` (`buySoon`。同じ 40 個) | 4.9〜5.7 / 3.2 ミリ秒 | 4.9〜5.4 / 3.1 ミリ秒 |
+| `record_stock` (名前で。同じ 40 個) | — | 5.1〜5.4 / 2.3 ミリ秒 |
+| `record_stock` (`id` で。1 個) | — | 2.9〜3.6 / 1.5 ミリ秒 |
+| `get_product` (1 個) | 1.4〜1.5 / 0.4 ミリ秒 | 1.5〜2.1 / 0.5 ミリ秒 |
+| `update_product` (買った記録 5・家にある量 5。1 個) | — | 4.5〜4.9 / 2.7 ミリ秒 |
+
+- 開発環境では、まだ測っていない
+- 道具の一覧は、25,793 文字から 27,992 文字に増えた。`record_stock` が 1,053、`update_product` が 586、`add_product` が 321 文字分
 
 説明書を 30 MB 流す 1 回を、手元の Workers の実行環境 (workerd) で、配るのと同じ `manual-source.ts` (いまは `outside.ts`) を使って測ると、プロセス全体の CPU 時間で 16.7 ミリ秒 (100 回の平均)。通信の処理を含む。無料の枠で数える CPU にどこまで入るかは、開発環境で測って決める。
 

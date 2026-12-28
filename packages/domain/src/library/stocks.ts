@@ -131,11 +131,11 @@ export function countedStocks(product: Pick<AnyProduct, 'stocks'>, today: Calend
   return [...new Map(usable.map((stock) => [stock.on, stock])).values()];
 }
 
-/** その日に使う記録。同じ日に数え直していれば、後のもの */
-export function stockOn(product: Pick<AnyProduct, 'stocks'>, on: CalendarDate): Stock | undefined {
-  const last = countedStocks(product, on).at(-1);
-  return last?.on === on ? last : undefined;
-}
+/** その日までの、使える記録で、いちばん新しいもの。同じ日に数え直していれば、後のもの */
+export const latestStock = (
+  product: Pick<AnyProduct, 'stocks'>,
+  by: CalendarDate,
+): Stock | undefined => countedStocks(product, by).at(-1);
 
 /** 足そうとしているものが、もう記録してあるか。単位を省けば、標準の単位で比べる */
 export const isSameStock = (

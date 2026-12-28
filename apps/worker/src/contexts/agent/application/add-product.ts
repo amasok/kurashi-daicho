@@ -20,12 +20,12 @@ import {
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
-import { type CareToAdd, newCare, shownVehicle } from './care.ts';
+import { type CareToAdd, newCare, newCareId, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { sealNotice } from './notice.ts';
-import { holdsPurchases, type NewPurchase, withNewPurchase } from './purchases.ts';
+import { holdsPurchases, type NewPurchase, type NewStock, withNewPurchase } from './purchases.ts';
 import { openAgentName, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
@@ -56,6 +56,8 @@ export interface ProductToAdd extends CareToAdd {
     { readonly [Name in keyof Cancellation]: Cancellation[Name] | undefined } | undefined;
   /** 消耗品の、1 回に買う量 */
   readonly standard?: { readonly quantity: number; readonly unit?: string | undefined } | undefined;
+  /** 消耗品の、いま家にある量。日付がなければ、日本の今日 */
+  readonly stock?: (Omit<NewStock, 'on'> & { readonly on?: string | undefined }) | undefined;
   readonly links?: readonly LinkInput[] | undefined;
   /** 説明書の PDF の URL */
   readonly manualUrl?: string | undefined;
@@ -67,6 +69,7 @@ type Refusal =
   | Exclude<ReadRefusal, 'not-found' | 'unreadable'>
   /** この種類には入れられない項目 */
   | 'unsupported-item'
+  | 'future-date'
   | 'too-large'
   | 'busy'
   | 'write-daily-limit'
@@ -92,8 +95,10 @@ export async function addProduct(
 ) {
   // 引数の間違いなので、回数に数えない
   if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
-  if (!session.canWrite) return refuse('view-only');
   const at = now();
+  const today = dateInJapan(at);
+  if (input.stock?.on !== undefined && input.stock.on > today) return refuse('future-date');
+  if (!session.canWrite) return refuse('view-only');
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
 
@@ -102,7 +107,6 @@ export async function addProduct(
   const start = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (start === undefined) return refuse('cursor-mismatch');
 
-  const today = dateInJapan(at);
   const isSimilar = similarTo({
     name: input.name,
     ...(input.model !== undefined && { model: input.model }),
@@ -199,6 +203,7 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     [input.standard?.quantity, input.standard?.unit],
     (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),
     shownVehicle(input.vehicle ?? {}),
+    [input.stock?.quantity, input.stock?.unit, input.stock?.on],
   ];
 };
 
@@ -256,7 +261,8 @@ async function withManual(
 function newProduct(input: ProductToAdd, at: number): Product {
   const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
-  const { kind = 'product', deadlines, payments } = input;
+  const { kind = 'product', deadlines, payments, standard, stock } = input;
+  const today = dateInJapan(at);
   const cancellation = compact(input.cancellation ?? {});
   const product = {
     format: PRODUCT_FORMAT,
@@ -267,8 +273,10 @@ function newProduct(input: ProductToAdd, at: number): Product {
       id: crypto.randomUUID(),
       ...warranty,
     })),
-    ...newEntries(kind, deadlines, payments, dateInJapan(at)),
-    standard: input.standard,
+    ...newEntries(kind, deadlines, payments, today),
+    standard,
+    // 大きさは、暗号にした後に確かめる
+    stocks: stock && [{ id: newCareId(), on: today, unit: standard?.unit, ...stock }],
     ...newCare(input),
     cancellation: Object.keys(cancellation).length > 0 ? cancellation : undefined,
     documents: [],
