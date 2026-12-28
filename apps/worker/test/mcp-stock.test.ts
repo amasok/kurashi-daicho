@@ -211,6 +211,7 @@ describe('買った記録の抜け', () => {
     };
     expect(found.stockGap).toEqual(gap);
     expect(found.message).toContain('人に聞いてください');
+    expect(found.message).toContain('stockGap の quantity と unit を付けて');
     expect((await get(id)).stockGap).toEqual(gap);
     // 送り直しでも、また返す
     expect((await count({ id, quantity: 5 })).stockGap).toEqual(gap);
@@ -411,7 +412,7 @@ describe('許可・保管庫・回数', () => {
     ]);
   });
 
-  it('「見るだけ」の人と、「追加」のないトークンでは、書けない', async () => {
+  it('「見るだけ」の人のトークンでは、書けない', async () => {
     const { owner, vault, agent } = await setUpShared({ role: 'view' });
     const id = await addShared(owner, { kind: 'supply', name: NAME });
     const { text } = await agent.result('record_stock', { vault, id, quantity: 1 });

@@ -207,7 +207,7 @@ const STOCK_MESSAGES = {
   recorded:
     '記録しました。日付と量を人に伝えて確かめてください。間違いは update_product の stocks で直せ、removeStockIds で消せます。',
   unchanged: '同じ量で、もう記録できています。増やしていません。',
-  gap: '買った記録と前の量より多く残っています (stockGap)。after の後から until までに、あと quantity だけ買っていないかを、人に聞いてください。買っていれば record_purchase で足し、分からなければ、何もしないでください。',
+  gap: '買った記録と前の量より多く残っています (stockGap)。after の後から until までに、あと quantity だけ買っていないかを、人に聞いてください。買っていれば、stockGap の quantity と unit を付けて record_purchase で足してください。その分は、数えた量にもう入っているので、数え直した記録は要りません。分からなければ、何もしないでください。',
 } as const;
 
 const CARE_MESSAGES = {
@@ -361,7 +361,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'find_products',
     description:
-      '登録されている製品・車・家・契約・消耗品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。kind がなければ製品。nextDeadline は、保証も含めていちばん近い期限の名前・日・動き (action)。renew は手続きして更新するもので、済むまでは過ぎた日のまま返す。auto は自動で続くもので、次の日を返す。end は終わるだけ。payments は、いま払っているものの金額 (税込みの円) と、何か月ごとか (every)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう手放している。outlook は消耗品を次に買う目安で、status は soon (そろそろ)・later (まだ)・lapsed (買わなくなったかもしれない)・too-few (記録が足りない。あと needed 日分で出る)、dueOn は目安の日。careSoon は、車と家で、そろそろやる目安の定期メンテ。購入価格・メモ・保証と期限の一覧は get_product で見る。',
+      '登録されている製品・車・家・契約・消耗品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。kind がなければ製品。nextDeadline は、保証も含めていちばん近い期限の名前・日・動き (action)。renew は手続きして更新するもので、済むまでは過ぎた日のまま返す。auto は自動で続くもので、次の日を返す。end は終わるだけ。payments は、いま払っているものの金額 (税込みの円) と、何か月ごとか (every)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう手放している。outlook は消耗品を次に買う目安で、status は soon (そろそろ)・later (まだ)・lapsed (買わなくなったかもしれない)・too-few (記録が足りない。あと needed 日分ほど。数えた量が減るまでは出ない)、dueOn は目安の日。careSoon は、車と家で、そろそろやる目安の定期メンテ。購入価格・メモ・保証と期限の一覧は get_product で見る。',
     annotations: { ...READ_ONLY },
     ...withArguments(
       findProductsArgumentsSchema,
@@ -458,7 +458,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'record_stock',
     description:
-      '消耗品の、家に残っている量を数えた記録を 1 つ足す。買ったことは record_purchase で記録し、買うたび使うたびには呼ばない。探し方と、返ってくるものは record_purchase と同じ。人が数えた量だけを渡し、推し量らない。結果の recorded が true のときだけ、記録できている。stockGap が返ったら、message のとおりに人に聞く。',
+      '消耗品の、家に残っている量を数えた記録を 1 つ足す。買ったことは record_purchase で記録し、買うたび使うたびには呼ばない。探し方と、candidates・cursor の使い方は record_purchase と同じで、なければ作らない。人が数えた量だけを渡し、推し量らない。結果の recorded が true のときだけ、記録できている。stockGap が返ったら、message のとおりに人に聞く。',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
