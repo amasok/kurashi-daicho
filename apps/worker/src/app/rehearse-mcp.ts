@@ -13,6 +13,11 @@ const RECORD =
 const REMINDER =
   'ARkoW-riTMqU7WthhYc0zpCN2rC_LJtYHXZt7xjreRvjotCSYtZ_bec0CyVCRLrKqlweke6liQ83ExwPcZnQ5xGsV81OaiNmWU7dWMqJam2TK-VtHUeRG946Q6MQfVuDMxv0WkVmiccjzbwuwugYUecyXknXnt86CbJXU4JxvD3zL9wacJP99E685QVunuqVd7hKykBVhsWOsy1wT2tdxxPp3Mpo-H_yrGkAWXT-K0obUBBTdLKj8xmUgBSpLwmB0LyWqgx9GF6iT32AZd0XTrHFDVbh5VfVig';
 
+/** 上の記録の合図 */
+const REMINDER_SIGNAL = JSON.stringify({
+  ...{ repeat: 'weekly', time: '07:15', from: 0, again: 1, to: 'all', weekdays: [1, 4] },
+});
+
 const HOME = { vaultId: ID, keyVersion: 1, keyWrap: KEY_WRAP } as const;
 export const REHEARSED_SESSION = {
   id: ID,
@@ -65,7 +70,7 @@ const REHEARSED_PRODUCTS = 100;
  */
 export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS) {
   const product = { id: ID, version: 1, keyVersion: 1, change: 1, record: RECORD };
-  const reminder = { ...product, record: REMINDER, doneThrough: null };
+  const reminder = { ...product, record: REMINDER, signal: REMINDER_SIGNAL, doneThrough: null };
   const headers: Record<string, string> = {
     Authorization: `Bearer ${TOKEN}`,
     'Content-Type': 'application/json',

@@ -1,6 +1,7 @@
 import {
   completeSignal,
   firstSignalAt,
+  latestRound,
   MAX_SIGNALS,
   readSignalSchedule,
   type SignalSchedule,
@@ -134,8 +135,8 @@ function completer(d1: D1Database, donesPerDay: number) {
     { vaultId, recordId, through }: SignalRound,
     checks: readonly (readonly [Reason, SQL])[],
     now: number,
-    /** `through` が、ちょうど回の日時でなければ書かない */
-    isExact = false,
+    /** 済ませてよい回か。`round` は、`through` までの、いちばん新しい回 */
+    isAccepted: (schedule: SignalSchedule, round: number) => boolean = () => true,
   ): Promise<Reason | 'not-found' | 'daily-limit' | 'done' | 'no-round'> => {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       const [[allowed], [signal]] = await db.batch([
@@ -153,7 +154,7 @@ function completer(d1: D1Database, donesPerDay: number) {
       // 後の版が書いた決まり。済んだことにせず、端末に送り直してもらう
       if (!schedule) throw new Error('unknown schedule');
       const next = completeSignal(schedule, signal, through);
-      if (!next || (isExact && next.doneThrough !== through)) return 'no-round';
+      if (!next || !isAccepted(schedule, next.doneThrough)) return 'no-round';
 
       const [day, operationId] = [dayOf(now), crypto.randomUUID()];
       const outcome = firstUnmet<Reason | 'not-found' | 'daily-limit' | 'done' | 'changed'>([
@@ -231,7 +232,8 @@ export const agentCompleter =
         ['not-found', sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)})`],
       ],
       now,
-      true,
+      // 古い回を 1 つずつ済ませて、アプリ全体の 1 日の回数を使い切らせない
+      (schedule, round) => round === through && round >= (latestRound(schedule, now) ?? 0),
     );
   };
 

@@ -175,10 +175,12 @@ const REFUSALS = {
   'unreadable-reminder': 'このリマインダーは、ここでは読めません。アプリで開いて確かめてください。',
   'past-time':
     'この日時は、もう過ぎています。日本の時刻で、これからの日時かを、人に確かめてください。',
+  'already-done':
+    'この日時より後の回まで、もう済んだことになっているので、これでは知らせません。もっと後の日時にするか、新しく足すかを、人に確かめてください。',
   'future-round':
     '明日より先の回は、まだ済んだことにできません。find_reminders が返した pending か、今日の next を渡してください。',
   'no-round':
-    'この日時の回は、ありません。時刻が変わったのかもしれません。find_reminders で確かめてください。',
+    'この日時の回はないか、もっと新しい回の時刻が来ています。find_reminders で読み直し、いまの pending か next を渡してください。',
   'done-daily-limit':
     '今日は、リマインダーを済んだことにできる回数に達しました。日本時間の朝 9 時を過ぎてから、もう一度呼んでください。',
   'too-many-reminders':
@@ -665,7 +667,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'find_reminders',
     description:
-      'リマインダー (決めた時刻に知らせる文) を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。time は日本の時刻。repeat は once (1 回だけ。日は date)・daily (毎日)・weekly (曜日は weekdays で、0 が日曜)・monthly (毎月の日は day)。again は、済むまで 1 時間おきに知らせ直す回数。to は知らせる相手で、me はこのトークンの持ち主だけ、everyone は保管庫の全員、some はアプリで選んだ人。pending は、時刻が来て、まだ済んでいない、いちばん新しい回の日時。next は次の回の日時。どちらもなければ、済んでいる。hidesText が true なら、通知に文を出さない。済んで 30 日たった 1 回だけのものは、返さないことがある。済んだら complete_reminder、直すときは update_reminder を使う。消すときは、delete_product があれば、返ってきた id・version・name をそのまま渡す。',
+      'リマインダー (決めた時刻に知らせる文) を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。time は日本の時刻。repeat は once (1 回だけ。日は date)・daily (毎日)・weekly (曜日は weekdays で、0 が日曜)・monthly (毎月の日は day)。again は、済むまで 1 時間おきに知らせ直す回数。to は知らせる相手で、me はこのトークンの持ち主だけ、everyone は保管庫の全員、some はアプリで選んだ人。pending は、時刻が来て、まだ済んでいない、いちばん新しい回の日時。next は次の回の日時。どちらもなければ、済んでいる。ただし stopped が true のものは、お知らせが止まっている。人に確かめてから、update_reminder に同じ time を渡すと、また知らせる。hidesText が true なら、通知に文を出さない。済んで 30 日たった 1 回だけのものは、返さないことがある。済んだら complete_reminder、直すときは update_reminder を使う。消すときは、delete_product があれば、返ってきた id・version・name をそのまま渡す。',
     annotations: { ...READ_ONLY },
     needsReminders: true,
     ...withArguments(findRemindersArgumentsSchema, async (dependencies, session, token, input) => {

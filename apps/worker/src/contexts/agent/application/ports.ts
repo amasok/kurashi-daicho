@@ -293,6 +293,8 @@ export interface ProductEditor {
 
 /** 暗号文のままのリマインダー */
 export interface SealedReminder extends SealedProduct {
+  /** 合図の決まりの JSON。合図がなければ null */
+  readonly signal: string | null;
   /** どの回まで済んだか */
   readonly doneThrough: number | null;
 }
@@ -311,7 +313,7 @@ export interface AgentReminders {
     now: number,
   ): Promise<(SealedReminder & { readonly deleted: boolean }) | null | undefined>;
   /**
-   * その日時の回までを、済んだことにする。もう済んでいれば、1 行も書かずに 'done' を返す。
+   * その日時の回までを、済んだことにする。古い回では、いちばん新しい回が残るので断る。もう済んでいれば、1 行も書かずに 'done' を返す。
    * 許可と保管庫は、書く文の条件で確かめる
    */
   complete(
@@ -324,7 +326,7 @@ export interface AgentReminders {
     | 'read-only'
     | 'view-only'
     | 'not-found'
-    /** その日時の回がない */
+    /** その日時の回がないか、もっと新しい回の時刻が来ている */
     | 'no-round'
     | 'daily-limit'
   >;

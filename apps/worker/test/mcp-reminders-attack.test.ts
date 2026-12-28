@@ -530,13 +530,16 @@ describe('「やった」の後に、時刻を変える', () => {
 });
 
 describe('1 回だけのものを、先に済ませた後で、前の時刻にする', () => {
-  it('知らせない回を next として返さず、直せたと答えるなら次の回がある', async () => {
+  it('もう知らせることがないので、断って書かない。後の時刻なら直せる', async () => {
     const { agent } = await setUp();
     const { id } = await add(agent, { repeat: 'once', date: '2026-12-26', time: '19:00' });
     await read(agent, 'complete_reminder', { id, round: '2026-12-26T19:00' });
-    const answer = await read(agent, 'update_reminder', { id, version: 1, time: '13:00' });
-    // 「直せた」なら知らせる回がある。なければ、断るはず
-    expect([answer.updated, answer.reminder.next]).toEqual([true, '2026-12-26T13:00']);
+    const row = await rowOf(id);
+    const earlier = { id, version: 1, time: '13:00' };
+    expect(await refused(agent, 'update_reminder', earlier)).toContain('もう済んだこと');
+    expect(await rowOf(id)).toEqual(row);
+    const later = await read(agent, 'update_reminder', { id, version: 1, time: '20:00' });
+    expect(later.reminder.next).toBe('2026-12-26T20:00');
   });
 });
 

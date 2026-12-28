@@ -311,18 +311,76 @@ describe('探す', () => {
     expect(compared).toMatchObject({ added: false, similar: [{ name: DAILY.name }] });
   });
 
-  it('保管庫に製品が 1,000 個あっても、読む行は、リマインダーの数で決まる', async () => {
+  it('合図が 100 個と製品が 1,000 個あっても、1 回で読む行は、文書の計算に収まる', async () => {
     const metered = meteredD1(env.DB);
-    const { agent, vault } = await setUp({ DB: metered.DB });
-    await add(agent);
-    await env.DB.prepare(
-      "INSERT INTO products WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT ?, printf('10000000-0000-4000-8000-%012d', i), 1, 1, 'x', i + 1000, 0, NULL, 'x' FROM n",
-    )
-      .bind(vault)
-      .run();
-    const before = metered.read();
-    expect(await find(agent)).toHaveLength(1);
-    expect(metered.read() - before).toBeLessThan(100);
+    const { agent, account, vault } = await setUp({ DB: metered.DB });
+    const made = crypto.randomUUID();
+    const todo = newProduct({ kind: 'todo', name: '用事', schedule: newSchedule() });
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO products WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) SELECT ?, printf('10000000-0000-4000-8000-%012d', i), 1, 1, 'x', i, 0, NULL, ? FROM n",
+      ).bind(vault, await sealProduct(account, made, todo)),
+      env.DB.prepare(
+        'INSERT INTO reminder_signals SELECT vault_id, id, ?, NULL, NULL, 0, NULL FROM products WHERE change % 11 = 0',
+      ).bind(JSON.stringify(newSchedule())),
+    ]);
+    const measure = async (tool: string, input: object) => {
+      const before = metered.read();
+      const answer = await read(agent, tool, input);
+      return { answer, rows: metered.read() - before };
+    };
+    const pages: number[] = [];
+    let cursor: string | undefined;
+    do {
+      const { answer, rows } = await measure(
+        'find_reminders',
+        cursor === undefined ? {} : { cursor },
+      );
+      pages.push(rows);
+      ({ cursor } = answer);
+    } while (cursor !== undefined);
+    expect(pages).toHaveLength(3);
+    // 足すときも、比べるために同じだけ読む
+    pages.push((await measure('add_reminder', DAILY)).rows);
+    expect(Math.max(...pages)).toBeLessThan(500);
+  });
+
+  it('大きいものは、100 KiB で切って、続きに回す', async () => {
+    const { agent, account, library } = await setUp();
+    for (let index = 0; index < 6; index += 1) {
+      const id = crypto.randomUUID();
+      const fields = { kind: 'todo', name: '用事', note: '架空のメモ' };
+      const todo = newProduct({ ...fields, schedule: newSchedule(), later: 'x'.repeat(29_000) });
+      const record = await sealProduct(account, id, todo);
+      await library.write(id, 0, { record, signal: newSchedule() });
+    }
+    const first = await read(agent, 'find_reminders');
+    expect(first.reminders).toHaveLength(3);
+    const rest = await read(agent, 'find_reminders', { cursor: first.cursor });
+    expect(rest.reminders).toHaveLength(3);
+    expect(rest.cursor).toBeUndefined();
+  });
+
+  it('合図が記録とずれていれば、日時を出さずに止まっていると伝え、直すと戻る', async () => {
+    const { agent, account, library } = await setUp();
+    const id = crypto.randomUUID();
+    const todo = newProduct({
+      kind: 'todo',
+      name: '用事',
+      schedule: newSchedule({ time: '19:15' }),
+    });
+    await library.write(id, 0, {
+      ...{ record: await sealProduct(account, id, todo), signal: newSchedule() },
+    });
+    const [found] = await find(agent);
+    expect(found).toMatchObject({ time: '19:15', stopped: true });
+    expect(found).not.toHaveProperty('next');
+    const change = { id, version: 1, time: '19:15' };
+    const { updated, reminder } = await read(agent, 'update_reminder', change);
+    expect([updated, reminder.next]).toEqual([true, '2026-12-26T19:15']);
+    expect(reminder).not.toHaveProperty('stopped');
+    expect(await find(agent)).toEqual([reminder]);
+    expect((await read(agent, 'update_reminder', change)).updated).toBe(false);
   });
 });
 
@@ -465,6 +523,17 @@ describe('「やった」', () => {
     const text = await refused(agent, 'complete_reminder', { id: ids[1], round });
     expect(text).toContain('済んだことにできる回数');
   });
+});
+
+it('ためた古い回は 1 つずつ済ませられず、いちばん新しい回で、まとめて済む', async () => {
+  const { server, agent } = await setUp();
+  const { id } = await add(agent);
+  server.time = at('2026-12-30 09:00');
+  const old = { id, round: '2026-12-28T07:15' };
+  expect(await refused(agent, 'complete_reminder', old)).toContain('もっと新しい回');
+  const latest = { id, round: '2026-12-30T07:15' };
+  expect((await read(agent, 'complete_reminder', latest)).completed).toBe(true);
+  expect((await find(agent))[0]).not.toHaveProperty('pending');
 });
 
 describe('共有の保管庫', () => {

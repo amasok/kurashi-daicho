@@ -75,6 +75,8 @@ export type ReminderRefusal =
   | 'unreadable-reminder'
   /** これから知らせる回が 1 つもない */
   | 'past-time'
+  /** これからの回が、どれも、もう済んだことになっている */
+  | 'already-done'
   | 'future-round'
   | 'no-round'
   | 'done-daily-limit';
@@ -179,7 +181,10 @@ export async function addReminder(
     if (typeof outcome === 'object') return outcome;
     if (outcome === 'done') {
       const added = {
-        sealed: { id: sealed.productId, version: 1, doneThrough: null },
+        sealed: {
+          ...{ id: sealed.productId, version: 1, doneThrough: null },
+          signal: JSON.stringify(signal),
+        },
         ...{ product: sealed.product, schedule: signal },
       };
       return { status: 'added', reminder: shownReminder(session, added, at), unreadable } as const;
@@ -229,20 +234,25 @@ export async function updateReminder(
       schedule: entered,
     }) as unknown as Product;
     const current = () => shownReminder(session, { sealed, product, schedule: before }, at);
-    // 送り直しなら、版は進んでいても、もうその通りになっている
-    if (sameContent(product, after)) {
+    // 送り直しなら、版は進んでいても、もうその通りになっている。合図がずれていれば、同じ中身でも書いて直す
+    if (!isStopped(sealed, before, at) && sameContent(product, after)) {
       return { status: 'unchanged', reminder: current() } as const;
     }
     if (sealed.version !== version) return { status: 'stale', reminder: current() } as const;
-    if (isMoved && nextRound(signal, at) === undefined) {
-      return refuse('past-time');
+    if (isMoved) {
+      if (nextRound(signal, at) === undefined) return refuse('past-time');
+      if (nextRound(signal, Math.max(at, sealed.doneThrough ?? 0)) === undefined) {
+        return refuse('already-done');
+      }
     }
 
+    // 文だけを直したときは、合図がずれていなければ書かない
+    const writesSignal =
+      JSON.stringify(signal) !== JSON.stringify(before) || isStopped(sealed, before, at);
     const written = await writeEdit({ sessions, editor }, session, token, keys, {
       ...{ id, version, at, action: empties ? 'empty' : 'edit' },
       ...{ before: product, after },
-      // 文だけを直したときは、いまの合図を変えない
-      signal: JSON.stringify(signal) === JSON.stringify(before) ? undefined : signal,
+      signal: writesSignal ? signal : undefined,
     });
     if (written === 'conflict') continue;
     if ('refusal' in written) {
@@ -253,7 +263,10 @@ export async function updateReminder(
     }
     const { doneThrough } = sealed;
     const found = {
-      sealed: { id, version: written.version, doneThrough },
+      sealed: {
+        ...{ id, version: written.version, doneThrough },
+        signal: writesSignal ? JSON.stringify(signal) : sealed.signal,
+      },
       ...{ product: written.product, schedule: signal },
     };
     return { status: 'written', reminder: shownReminder(session, found, at) } as const;
@@ -298,7 +311,7 @@ function inUse(reminders: AgentReminders | null): AgentReminders {
 }
 
 interface OpenedReminder {
-  readonly sealed: Pick<SealedReminder, 'id' | 'version' | 'doneThrough'>;
+  readonly sealed: Pick<SealedReminder, 'id' | 'version' | 'signal' | 'doneThrough'>;
   readonly product: AnyProduct;
   readonly schedule: SignalSchedule;
 }
@@ -322,6 +335,16 @@ async function openReminders(
   return { opened, unreadable: all.length - opened.length };
 }
 
+/**
+ * 合図が記録とずれているか、なくなっている。サーバーは合図のとおりに知らせるので、記録の日時は知らせない。
+ * これからの回がなければ、止まったとはみなさない
+ */
+const isStopped = (
+  { signal }: Pick<SealedReminder, 'signal'>,
+  schedule: SignalSchedule,
+  now: number,
+): boolean => signal !== JSON.stringify(schedule) && nextRound(schedule, now) !== undefined;
+
 function shownReminder(
   session: AgentSession,
   { sealed, product, schedule }: OpenedReminder,
@@ -332,7 +355,9 @@ function shownReminder(
   const latest = latestRound(schedule, now);
   const next = nextRound(schedule, Math.max(now, doneThrough ?? 0));
   // 30 日より前の回は、済んだとみなす。画面と同じ
+  const isRunning = sealed.signal === JSON.stringify(schedule);
   const isPending =
+    isRunning &&
     latest !== undefined &&
     latest > (doneThrough ?? -1) &&
     now - latest <= FINISHED_SIGNAL_DAYS * DAY;
@@ -346,7 +371,8 @@ function shownReminder(
     to: shownTo(session, to),
     hidesText: product.schedule?.hidesText === true ? true : undefined,
     pending: isPending ? roundText(latest) : undefined,
-    next: next === undefined ? undefined : roundText(next),
+    next: isRunning && next !== undefined ? roundText(next) : undefined,
+    stopped: isStopped(sealed, schedule, now) ? true : undefined,
   } as const;
 }
 

@@ -18,7 +18,8 @@ import { outside } from '../../contexts/library/infrastructure/outside.ts';
 import { productAdder } from '../../contexts/library/infrastructure/product-adder.ts';
 import { productEditor } from '../../contexts/library/infrastructure/product-editor.ts';
 import { productReader } from '../../contexts/library/infrastructure/product-reader.ts';
-import { signalRows } from '../../contexts/reminder/infrastructure/conditions.ts';
+import { reminderReader } from '../../contexts/library/infrastructure/reminder-reader.ts';
+import { signalsIn } from '../../contexts/reminder/infrastructure/conditions.ts';
 import {
   agentCompleter,
   recordSignals,
@@ -90,7 +91,7 @@ export function mcpDependencies(env: Env, now: () => number): McpDependencies {
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
     reminders: todoEnabled(env)
       ? {
-          ...productReader(env.DB, agentOpen(standing), signalRows),
+          ...reminderReader(env.DB, agentOpen(standing), signalsIn),
           complete: agentCompleter<AgentSession>(
             env.DB,
             {
