@@ -263,7 +263,7 @@
         "PUSH_SUBSCRIPTION_DAILY_LIMIT": "30",
         "PUSH_SEND_DAILY_LIMIT": "80",
         // リマインダー。切ると、画面は種類を隠し、合図を書くことと送ることを止める。消すことはできる (docs/stage-8.md)
-        "TODO_ENABLED": "false",
+        "TODO_ENABLED": "true",
         // 合図の決まりを書く回数、「やった」の回数、合図を進めた数と送ろうとした台数の合計。どれもアプリ全体の 1 日の分
         "SIGNAL_WRITE_DAILY_LIMIT": "300",
         "SIGNAL_DONE_DAILY_LIMIT": "200",

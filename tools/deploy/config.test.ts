@@ -324,7 +324,7 @@ describe('デプロイの設定', () => {
     }
   });
 
-  it('リマインダーは、実物で確かめるまで、開発環境だけで入にする', () => {
+  it('リマインダーは、どちらの環境でも入にし、手元だけは切にする', () => {
     const { env = {}, vars: local } = parseJsonc(jsonc) as {
       env?: Record<string, { vars: Record<string, string> }>;
       vars: Record<string, string>;
@@ -340,7 +340,7 @@ describe('デプロイの設定', () => {
       ]),
     ).toEqual([
       ['development', 'true', '50', '40', '200'],
-      ['production', 'false', '300', '200', '1000'],
+      ['production', 'true', '300', '200', '1000'],
     ]);
   });
 
