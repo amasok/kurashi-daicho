@@ -386,6 +386,23 @@ describe('試しの通知', () => {
     expect([device.loads, device.puts, device.dayCalls]).toEqual(before);
   });
 
+  it('通知が切れているか、許可を取り消した端末では、頼まない', async () => {
+    const device = new Device();
+    const reminder = await device.subscribed();
+    device.permission = 'denied';
+    reminder.recheck();
+    expect(reminder.state()).toMatchObject({ on: true, broken: false });
+    expect(await reminder.tryNotice()).toBe(false);
+
+    device.permission = 'granted';
+    device.target = null;
+    device.refusals.put = 'trouble';
+    const again = await device.open();
+    expect(again.state()).toMatchObject({ on: true, broken: true, permission: 'granted' });
+    expect(await again.tryNotice()).toBe(false);
+    expect(device.trials).toBe(0);
+  });
+
   it('Service Worker が答えないか、頼めなければ、false にする', async () => {
     const device = new Device();
     const reminder = await device.subscribed();

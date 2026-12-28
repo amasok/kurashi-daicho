@@ -262,6 +262,22 @@ test.describe('iPhone のブラウザ', () => {
     await expect(section(page).getByRole('listitem')).toHaveCount(3);
     await look(page, '08-iphone');
   });
+
+  test('ホーム画面のアプリでは、iPhone の案内を先に出す', async ({ page }) => {
+    await fakePush(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { get: () => true });
+    });
+    await signUp(page, 'e2e-230@example.com');
+    await tab(page, '設定').click();
+    await section(page).getByRole('switch', { name: 'このスマホに知らせる' }).click();
+    await section(page).getByText('音やポップアップが出ないとき').click();
+    await expect(section(page).getByRole('heading', { level: 3 })).toHaveText([
+      'iPhone',
+      'Android',
+    ]);
+    await look(page, '12-trial-iphone');
+  });
 });
 
 test('通知を断っていたら、端末の設定で直すことを伝える', async ({ page }) => {
