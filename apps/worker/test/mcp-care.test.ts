@@ -1,7 +1,15 @@
 // 定期メンテと車両情報を、読む・探す・足す・直す道具 (docs/care.md の「エージェント」)。中身は架空のもの
 import type { CalendarDate, CareRecord, CareTask, Vehicle } from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
-import { addProduct, Agent, connect, type Found, openRecord, setUp } from './support/mcp.ts';
+import {
+  addProduct,
+  Agent,
+  connect,
+  type Found,
+  newProduct,
+  openRecord,
+  setUp,
+} from './support/mcp.ts';
 
 // テストの「今日」は 2026-12-26 (日本の 12 時)
 const [OIL, WASH, WIPER] = ['00000000000a', '00000000000b', '00000000000c'];
@@ -117,6 +125,21 @@ describe('読む・探す', () => {
     expect(products.map((each) => [each.id, each.careSoon])).toEqual([[id, expected]]);
     expect((await agent.read('find_products', {})).products).toHaveLength(3);
   });
+});
+
+it('上限を超えて記録の入った車でも、新しい 60 個だけで目安を出す', async () => {
+  const at = (index: number) =>
+    day(new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10));
+  // 古いほうの 1 つだけが、距離の間隔のあるやることの記録
+  const many = Array.from({ length: 200 }, (_, index) => ({
+    ...{ id: String(index).padStart(12, '0'), taskId: index === 0 ? OIL : WASH },
+    ...{ on: at(index), odometer: index * 40 },
+  }));
+  const { agent, id } = await start({ careLog: many });
+  const { products } = await agent.read('find_products', { careSoon: true });
+  expect(products[0]?.careSoon).toEqual([{ id: WASH, name: '洗車', dueOn: '2025-07-26' }]);
+  const found = await agent.read<{ care: unknown[] }>('get_product', { id });
+  expect(found.care).toHaveLength(3);
 });
 
 describe('足す', () => {
@@ -238,6 +261,21 @@ describe('直す', () => {
     expect(last).not.toHaveProperty('vehicle');
     expect(last).not.toHaveProperty('careLog');
     expect(last.care).toEqual([{ id: WASH, name: '洗車' }, care[2]]);
+  });
+
+  it('上限いっぱいの車でも、記録を短くしながらやることを足して、差し引きで小さくなれば書ける', async () => {
+    const { account, add, deleter } = await start();
+    const fields = { careLog: [{ ...careLog[0], note: '長'.repeat(100) }] };
+    const json = JSON.stringify(newProduct({ ...car, ...fields, future: '' }));
+    const room = 31 * 1024 - 29 - new TextEncoder().encode(json).length;
+    const id = await add({ ...fields, future: 'x'.repeat(room) });
+    const { updated } = await deleter.read<Changed>('update_product', {
+      ...{ id, version: 1 },
+      careLog: [{ id: FIRST, note: '短' }],
+      care: [{ name: '床みがき' }],
+    });
+    expect(updated).toBe(true);
+    expect((await openRecord(account, id)).care).toHaveLength(4);
   });
 
   it('1 度に直せるのは 5 個まで。同じ ID は 2 度使えない', async () => {

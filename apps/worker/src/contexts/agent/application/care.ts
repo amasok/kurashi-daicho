@@ -54,10 +54,25 @@ export const shownVehicle = (vehicle: { readonly [Name in keyof Vehicle]: unknow
   };
 };
 
+/**
+ * 目安の計算に使う、やることと記録の数。上限 (12 と 30) を超えた記録も読めるので、共有の相手が何百個も
+ * 入れると、走行距離のつじつまを見る計算が 1 回の CPU の枠を超えてしまう
+ */
+const MOST_COUNTED = 60;
+
+function careOutlooks(product: AnyProduct, today: CalendarDate) {
+  const { care = [], careLog = [] } = product;
+  if (care.length <= MOST_COUNTED && careLog.length <= MOST_COUNTED) {
+    return shownCare(product, today);
+  }
+  const recent = careLogOf(product).slice(-MOST_COUNTED);
+  return shownCare({ ...product, care: care.slice(0, MOST_COUNTED), careLog: recent }, today);
+}
+
 /** 一覧に出す、そろそろやること。近い順。1 つもなければ undefined */
 export function careSoonOf(product: AnyProduct, today: CalendarDate) {
   if (!product.care) return undefined;
-  const soon = shownCare(product, today).flatMap(({ task: { id, name }, outlook }) =>
+  const soon = careOutlooks(product, today).flatMap(({ task: { id, name }, outlook }) =>
     outlook.status === 'soon' ? [{ id, name, dueOn: outlook.dueOn }] : [],
   );
   return soon.length > 0 ? soon : undefined;
@@ -65,7 +80,9 @@ export function careSoonOf(product: AnyProduct, today: CalendarDate) {
 
 /** やることと、その目安。手放したものには、目安が付かない */
 export function tasksOf(product: AnyProduct, today: CalendarDate) {
-  const outlooks = new Map(shownCare(product, today).map(({ task, outlook }) => [task, outlook]));
+  const outlooks = new Map(
+    careOutlooks(product, today).map(({ task, outlook }) => [task, outlook]),
+  );
   return product.care?.map((task) => ({ ...shownTask(task), outlook: outlooks.get(task) }));
 }
 
@@ -160,7 +177,10 @@ export const isEmptyingCare = ({
   vehicle === null ||
   [...care, ...careLog, vehicle ?? {}].some((change) => Object.values(change).includes(null));
 
-/** 消す・やること・記録・車両情報の順に重ねる。人が確かめたことにはしないので、印は変えない */
+/**
+ * 消す・記録・やること・車両情報の順に重ねる。1 つごとに大きさを確かめるので、記録を短くした後に足す。
+ * 人が確かめたことにはしないので、印は変えない
+ */
 export function applyCare(
   product: Product,
   { care = [], careLog = [], vehicle, removeCareIds = [], removeCareLogIds = [] }: CareChanges,
@@ -171,8 +191,8 @@ export function applyCare(
   for (const id of removeCareIds) after = removeCareTask(after, id, editedAt);
   for (const id of removeCareLogIds) after = removeCareRecord(after, id, editedAt);
   const steps = [
-    ...care.map((change) => (now: Product) => changedTask(now, change)),
     ...careLog.map((change) => (now: Product) => changedRecord(now, change, today)),
+    ...care.map((change) => (now: Product) => changedTask(now, change)),
     (now: Product) => changedVehicle(now, vehicle),
   ];
   for (const step of steps) {
