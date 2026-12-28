@@ -32,7 +32,7 @@ export function AgentNote({
         {agent.action === 'added' ? '入れた項目' : '入れたか、変えた項目'}：{uncheckedText(product)}
         <br />
         {agent.action === 'edited' && '前の内容は残っていません。'}
-        違う所があれば、「編集」で直してください。
+        違う所があれば、「編集」か、それぞれの欄で直してください。
       </p>
       {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       <ProblemText problem={problem} text={problemTextFor(product)} />

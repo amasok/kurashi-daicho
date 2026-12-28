@@ -370,14 +370,14 @@ describe('送る', () => {
     expect(device.timers.size).toBe(0);
   });
 
-  it('大きすぎる記録は、保存するときに断る。消すことはできる', async () => {
+  it('大きすぎる記録は、短くならなければ、保存するときに断る。消すことはできる', async () => {
     const library = await device.open(hanako);
     await add(library);
     const { id, product } = only(library);
     const json = JSON.stringify({ ...product, 知らない項目: 'あ'.repeat(10_600) });
     await server.write(hanako, id, 2, json);
     await library.sync();
-    expect(await edit(library, { name: '直した名前' })).toEqual({
+    expect(await edit(library, { name: '長く直した名前'.repeat(10) })).toEqual({
       status: 'failed',
       problem: 'too-large',
     });

@@ -1,10 +1,16 @@
 import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
-import { useMemo } from 'react';
-import { type DeadlineList, type DeadlineRow, listDeadlines } from '../application/lists.ts';
+import { Fragment, useMemo } from 'react';
+import {
+  type DeadlineList,
+  type DeadlineRow,
+  listDeadlines,
+  listSoon,
+} from '../application/lists.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { ProductImage } from './jpeg.tsx';
 import { calledName, dateText, daysLeftText } from './messages.ts';
 import { productPath } from './navigation.ts';
+import { SoonFrame } from './soon.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting.tsx';
 
@@ -27,18 +33,14 @@ export function DeadlinesPane({
 }) {
   const { state } = pane;
   const vaultId = shownVaultOf(state)?.id;
-  const list = useMemo(
-    () =>
-      listDeadlines(
-        vaultId === undefined
-          ? state.entries
-          : state.entries.filter((entry) => entry.vaultId === vaultId),
-        today,
-      ),
-    [state.entries, today, vaultId],
-  );
+  const { list, soon } = useMemo(() => {
+    const entries =
+      vaultId === undefined
+        ? state.entries
+        : state.entries.filter((entry) => entry.vaultId === vaultId);
+    return { list: listDeadlines(entries, today), soon: listSoon(entries, today) };
+  }, [state.entries, today, vaultId]);
   const { urgent } = list;
-  const sections = SECTIONS.filter(([, name]) => list[name].length > 0);
   return (
     <TopPane
       title={
@@ -52,22 +54,32 @@ export function DeadlinesPane({
     >
       {urgent && <Urgent row={urgent} more={list.moreUrgent} pane={pane} />}
       <div className="list">
-        {sections.map(([title, name]) => (
-          <section key={name} aria-label={title}>
-            <h2>{title}</h2>
-            <ul className="items">
-              {list[name].map((row) => (
-                <Row key={`${row.entry.id} ${row.deadline.id}`} row={row} pane={pane} />
-              ))}
-            </ul>
-          </section>
+        {SECTIONS.map(([title, name]) => (
+          <Fragment key={name}>
+            {/* 目安なので、過ぎた期限と 30 日以内の期限より下、まだ先の期限より上に置く */}
+            {name === 'withinHalfYear' && <SoonFrame rows={soon} today={today} pane={pane} />}
+            {list[name].length > 0 && (
+              <section aria-label={title}>
+                <h2>{title}</h2>
+                <ul className="items">
+                  {list[name].map((row) => (
+                    <Row key={`${row.entry.id} ${row.deadline.id}`} row={row} pane={pane} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </Fragment>
         ))}
-        {!urgent && sections.length === 0 && state.complete && pane.items.length > 0 && (
-          <p className="note">
-            {vaultId !== undefined && 'この保管庫には、'}
-            まだ期限がありません。「登録」から足せます。
-          </p>
-        )}
+        {!urgent &&
+          soon.length === 0 &&
+          SECTIONS.every(([, name]) => list[name].length === 0) &&
+          state.complete &&
+          pane.items.length > 0 && (
+            <p className="note">
+              {vaultId !== undefined && 'この保管庫には、'}
+              まだ期限がありません。「登録」から足せます。
+            </p>
+          )}
       </div>
     </TopPane>
   );

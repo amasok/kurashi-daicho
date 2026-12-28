@@ -10,7 +10,6 @@ import {
   type Kind,
   kindOf,
   type LinkInput,
-  MAX_LIVE_RECORD_BYTES,
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
@@ -21,15 +20,17 @@ import {
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
+import { type CareToAdd, newCare, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type { AddRefusal, AgentSession, ManualChecker, McpDependencies } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { sealNotice } from './notice.ts';
+import { holdsPurchases, type NewPurchase, withNewPurchase } from './purchases.ts';
 import { openAgentName, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
-export interface ProductToAdd {
+export interface ProductToAdd extends CareToAdd {
   /** なければ製品 */
   readonly kind?: Kind | undefined;
   readonly name: string;
@@ -53,6 +54,8 @@ export interface ProductToAdd {
   readonly payments?: readonly PaymentToAdd[] | undefined;
   readonly cancellation?:
     { readonly [Name in keyof Cancellation]: Cancellation[Name] | undefined } | undefined;
+  /** 消耗品の、1 回に買う量 */
+  readonly standard?: { readonly quantity: number; readonly unit?: string | undefined } | undefined;
   readonly links?: readonly LinkInput[] | undefined;
   /** 説明書の PDF の URL */
   readonly manualUrl?: string | undefined;
@@ -127,37 +130,54 @@ export async function addProduct(
 
     // 外を見に行くのは、書くと決まってから、1 度だけ
     sealed ??= await sealNew(session, token, keys, input, manuals, at);
-    if (sealed.bytes > MAX_LIVE_RECORD_BYTES) return refuse('too-large');
-    const { productId, writeId, record, product, notice, manualProblem } = sealed;
-    const write = { productId, writeId, record, compared: page.latest };
-    const outcome = await adder.add({ ...session, notice }, write, at);
-    switch (outcome) {
-      case 'done':
-        return {
-          status: 'added',
-          product: detailOf({ id: productId, version: 1 }, product, today),
-          manualProblem,
-          unreadable,
-        } as const;
-      case 'vault-changed':
-        after = page.latest;
-        break;
-      case 'daily-limit':
-        return refuse('write-daily-limit');
-      case 'account-daily-limit':
-        return refuse('account-write-daily-limit');
-      case 'unauthenticated':
-        return refuse(await sessions.whyClosed(session, at));
-      case 'read-only':
-      case 'view-only':
-      case 'too-many-products':
-      case 'storage-full':
-        return refuse(outcome);
-      default:
-        throw new Error('unexpected refusal');
+    if (!sealed.fits) return refuse('too-large');
+    const outcome = await insert({ sessions, adder }, session, sealed, page.latest, at);
+    if (typeof outcome === 'object') return outcome;
+    if (outcome === 'done') {
+      const { productId, product, manualProblem } = sealed;
+      return {
+        status: 'added',
+        product: detailOf({ id: productId, version: 1 }, product, today),
+        manualProblem,
+        unreadable,
+      } as const;
     }
+    after = page.latest;
   }
   return refuse('busy');
+}
+
+/** 比べた後に保管庫が変わっていなければ書く。変わっていたら 'vault-changed' */
+export async function insert(
+  { sessions, adder }: Pick<McpDependencies, 'sessions' | 'adder'>,
+  session: AgentSession,
+  { productId, writeId, record, notice }: Awaited<ReturnType<typeof sealNew>>,
+  compared: number,
+  at: number,
+): Promise<'done' | 'vault-changed' | Refused> {
+  const outcome = await adder.add(
+    { ...session, notice },
+    { productId, writeId, record, compared },
+    at,
+  );
+  switch (outcome) {
+    case 'done':
+    case 'vault-changed':
+      return outcome;
+    case 'daily-limit':
+      return refuse('write-daily-limit');
+    case 'account-daily-limit':
+      return refuse('account-write-daily-limit');
+    case 'unauthenticated':
+      return refuse(await sessions.whyClosed(session, at));
+    case 'read-only':
+    case 'view-only':
+    case 'too-many-products':
+    case 'storage-full':
+      return refuse(outcome);
+    default:
+      throw new Error('unexpected refusal');
+  }
 }
 
 /** `cursor` を結び付ける引数。書いた順番が違っても、同じ中身なら同じになる */
@@ -176,31 +196,44 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     (input.deadlines ?? []).map((item) => [item.name, item.action, item.dueOn, item.months]),
     (input.payments ?? []).map((item) => [item.name, item.amount, item.every, item.startsOn]),
     [web, url, phone, fee, cancellationNote],
+    [input.standard?.quantity, input.standard?.unit],
+    (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),
+    shownVehicle(input.vehicle ?? {}),
   ];
 };
 
-/** 新しい記録を作って暗号化する。ID は、どれもここで作る */
-async function sealNew(
+/**
+ * 新しい記録を作って暗号化する。ID は、どれもここで作る
+ * @param purchase 消耗品の、1 回目の買った記録
+ */
+export async function sealNew(
   session: AgentSession,
   token: AgentToken,
   keys: VaultKeys,
   input: ProductToAdd,
   manuals: ManualChecker,
   at: number,
+  purchase?: NewPurchase,
 ) {
   const productId = crypto.randomUUID();
   const { product: entered, problem: manualProblem } = await withManual(
     manuals,
-    newProduct(input, at),
+    withFirstPurchase(newProduct(input, at), purchase),
     input.manualUrl,
   );
   const name = await openAgentName(session, token, keys);
   const by = session.isShared ? session.accountId : undefined;
   const product = readable(addedByAgent(entered, name, at, by));
   const target = { id: productId, version: 1 };
-  const sealed = await sealProduct(session, keys.current, target, product);
+  const sealed = await sealProduct(session, keys.current, target, product, undefined);
   const notice = await sealNotice(session, keys.current, 'add', name, product);
   return { ...sealed, productId, writeId: crypto.randomUUID(), product, notice, manualProblem };
+}
+
+function withFirstPurchase(product: Product, purchase: NewPurchase | undefined): Product {
+  const added = purchase ? withNewPurchase(product, crypto.randomUUID(), purchase) : product;
+  if (typeof added === 'string') throw new Error('invalid purchase');
+  return added;
 }
 
 /** 説明書のリンクも一緒に渡されたら、リンクだけを残す */
@@ -213,7 +246,10 @@ async function withManual(
   if (hasManual(product)) {
     return { product, ...(manualUrl !== undefined && { problem: 'already_attached' }) };
   }
-  const waiting = { ...product, manual: { status: 'not-found' } };
+  // 消耗品の説明書は、探してもらわない
+  const waiting = holdsPurchases(product)
+    ? product
+    : { ...product, manual: { status: 'not-found' } };
   return manualUrl === undefined ? { product: waiting } : attachManual(manuals, waiting, manualUrl);
 }
 
@@ -232,6 +268,8 @@ function newProduct(input: ProductToAdd, at: number): Product {
       ...warranty,
     })),
     ...newEntries(kind, deadlines, payments, dateInJapan(at)),
+    standard: input.standard,
+    ...newCare(input),
     cancellation: Object.keys(cancellation).length > 0 ? cancellation : undefined,
     documents: [],
     links:

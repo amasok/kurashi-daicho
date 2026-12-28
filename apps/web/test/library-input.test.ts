@@ -14,11 +14,11 @@ import {
   applyInput,
   blankWarranty,
   firstMistake,
-  parsePrice,
   toInput,
 } from '../src/contexts/library/application/product-input.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 import { shorteningText, sideText } from '../src/contexts/library/ui/messages.ts';
+import { parsePrice } from '../src/contexts/library/application/price.ts';
 import { input } from './support/library.ts';
 
 const day = (text: string) => text as CalendarDate;

@@ -381,9 +381,15 @@ describe('許可', () => {
 
   it.each([
     [{ canAdd: false, canDelete: false }, []],
-    [{ canAdd: true, canDelete: false }, ['add_product', 'update_product']],
+    [
+      { canAdd: true, canDelete: false },
+      ['add_product', 'record_purchase', 'record_care', 'update_product'],
+    ],
     [{ canAdd: false, canDelete: true }, ['delete_product']],
-    [{ canAdd: true, canDelete: true }, ['add_product', 'update_product', 'delete_product']],
+    [
+      { canAdd: true, canDelete: true },
+      ['add_product', 'record_purchase', 'record_care', 'update_product', 'delete_product'],
+    ],
   ])('%j では、書く道具は %j だけ。ほかは、ない道具と同じに断る', async (permissions, allowed) => {
     const { server, browser, account, register } = await setUp();
     const id = await register();
@@ -393,6 +399,7 @@ describe('許可', () => {
     const unknown = await (await agent.call('unknown', {})).text();
     for (const [name, input] of [
       ['add_product', { name: '架空の加湿器' }],
+      ['record_purchase', { id, price: 1 }],
       ['update_product', { id, version: 1, name: 'a' }],
       ['delete_product', { id, version: 1, name: FULL.name }],
     ] as const) {

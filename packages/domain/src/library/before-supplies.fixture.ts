@@ -1,0 +1,515 @@
+// テストだけが使う。消耗品 (docs/supplies.md) を足す前の product.ts の写し。1 つ前の画面が、いまの記録を読めるかを確かめる。書き換えない
+import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
+import { isLinkUrl } from './link-url.ts';
+
+/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる */
+export const PRODUCT_FORMAT = 1;
+
+/** 1 つの製品に付けられるファイルの数。断るのはサーバー */
+export const MAX_FILES = 40;
+/** 1 つの保管庫の記録の数。「消したもの」は数え、完全に消した印は数えない */
+export const MAX_PRODUCTS = 2_000;
+/**
+ * 1 つの製品に貼れるリンクの数。足すときだけ断る。
+ * 2 台で足したものをまとめて超えても、記録は読めなければならないので、読むときは断らない
+ */
+export const MAX_LINKS = 20;
+/** 1 つのファイルの大きさの上限 (バイト)。断るのはサーバー */
+export const MAX_FILE_BYTES = 30_000_000;
+
+/** 消していない記録の、暗号文の上限 (バイト)。サーバーが断る 32 KiB より小さくし、消す印の分を空けておく */
+export const MAX_LIVE_RECORD_BYTES = 31 * 1024;
+
+/** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
+export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
+
+/** 名前・メーカー・型番・呼び名の長さの上限 */
+export const MAX_TEXT_LENGTH = 100;
+/** メモの長さの上限 */
+export const MAX_NOTE_LENGTH = 2000;
+/** 一覧に出す小さな JPEG の大きさの上限 (バイト)。記録と一緒に、すべての端末が受け取る */
+export const MAX_THUMBNAIL_BYTES = 4096;
+/** 購入価格の上限 (円) */
+export const MAX_PRICE = 999_999_999;
+/** 保証の長さの上限 (月) */
+export const MAX_WARRANTY_MONTHS = 1200;
+// 次の 4 つと、足した項目の文の長さは、リンクの数と同じく、足すときだけ断る
+/** 1 つの記録に入れられる期限の数 */
+export const MAX_DEADLINES = 20;
+/** 1 つの記録に入れられる支払いの数 */
+export const MAX_PAYMENTS = 10;
+/** 1 つの記録に入れられる、更新と金額の記録の数 */
+export const MAX_HISTORY = 60;
+/** 違約金と、更新のメモの長さの上限 */
+export const MAX_SHORT_NOTE_LENGTH = 200;
+/** 期限の長さと、支払いの周期の上限 (月) */
+export const MAX_PERIOD_MONTHS = 1200;
+
+export type WarrantyType = 'maker' | 'extended';
+export const DOCUMENT_TYPES = ['manual', 'warranty', 'receipt', 'other'] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export type FileType = 'pdf' | 'jpeg';
+
+/** 終わりは、長さ (月) か、終わりの日のどちらかで持つ */
+export type Warranty = {
+  readonly id: string;
+  readonly type: WarrantyType;
+  /** なければ、製品の購入日から数える */
+  readonly startsOn?: CalendarDate;
+  /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
+} & (
+  | { readonly months: number; readonly endsOn?: never }
+  | { readonly endsOn: CalendarDate; readonly months?: never }
+);
+
+export interface ProductFile {
+  readonly id: string;
+  /** ファイルの鍵 (32 バイトの base64url) */
+  readonly key: string;
+  readonly type: FileType;
+  /** 元の大きさ (バイト) */
+  readonly size: number;
+  readonly pages: number;
+}
+
+export interface ProductDocument {
+  readonly id: string;
+  readonly type: DocumentType;
+  readonly name: string;
+  readonly files: readonly ProductFile[];
+  /** 端末の時計での、消した日時 (ミリ秒)。ずれていることがあるので、期限の判断には使わない */
+  readonly deletedAt?: number;
+  /** エージェントが渡した URL から、端末が取ってきたものなら、その URL */
+  readonly sourceUrl?: string;
+}
+
+/** よそに置いてある書類への、リンク。先のものは、アプリに写さず、取りにも行かない */
+export interface ProductLink {
+  readonly id: string;
+  readonly type: DocumentType;
+  readonly name: string;
+  /** `https:` だけ。`isLinkUrl` に合うもの */
+  readonly url: string;
+}
+
+/** 期限。範囲を外れた値の扱いは `deadlines.ts` */
+export interface Deadline {
+  readonly id: string;
+  /** 「車検」「免許」 */
+  readonly name: string;
+  /** `renew` (手続きして更新する)・`auto` (自動で続く)・`end` (終わるだけ)。知らない値も読む */
+  readonly action: string;
+  readonly dueOn: CalendarDate;
+  /** 次までの長さ。`end` にはない */
+  readonly months?: number;
+  /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
+}
+
+/** 続く支払い。金額は持たず、`history` から求める */
+export interface Payment {
+  readonly id: string;
+  /** 「任意保険」「月額」 */
+  readonly name: string;
+  /** 更新と一緒に払うものなら、その期限 */
+  readonly deadlineId?: string;
+  readonly stoppedOn?: CalendarDate;
+}
+
+/** 更新の記録と、金額の記録。更新と一緒に金額が変われば、1 つに両方を入れる */
+export interface HistoryEntry {
+  readonly id: string;
+  /** 更新した日か、金額が変わった日 */
+  readonly on: CalendarDate;
+  readonly deadlineId?: string;
+  readonly previousDueOn?: CalendarDate;
+  readonly paymentId?: string;
+  /** 税込みの円 */
+  readonly amount?: number;
+  /** 何か月ごとに払うか */
+  readonly every?: number;
+  readonly note?: string;
+}
+
+/** 解約のしかた */
+export interface Cancellation {
+  readonly web?: boolean;
+  /** `isLinkUrl` に合うもの */
+  readonly url?: string;
+  readonly phone?: string;
+  /** 違約金。「2 年以内は 1 万円」のような文 */
+  readonly fee?: string;
+  readonly note?: string;
+}
+
+/** 手放した記録。日は `disposedOn` に置き、それがなければ、ないものとして扱う */
+export interface Disposal {
+  /** `sold`・`given`・`discarded`。知らない値も読む */
+  readonly how?: string;
+  readonly amount?: number;
+  readonly to?: string;
+}
+
+/** 製品の写真。元の大きさのものは書類に置き、一覧はこの小さな絵だけで描く */
+export interface Picture {
+  /** 元の大きさの写真が入った書類の ID */
+  readonly documentId: string;
+  /** 小さな JPEG (base64url)。ここでは長さだけを見る。描く前に、中身を確かめる */
+  readonly thumbnail: string;
+}
+
+/** エージェントが最後に書いたこと */
+export interface AgentMark {
+  /** トークンに付けた名前 */
+  readonly name: string;
+  /** サーバーの時計での日時 (ミリ秒) */
+  readonly at: number;
+  readonly action: 'added' | 'edited';
+  /**
+   * エージェントが入れて、まだ人が確かめていない項目。`name`、`warranty:<ID>`、`link:<ID>` など。
+   * 印を出すためのもので、書ける項目を決めるものではない。知らない名前も読む
+   */
+  readonly unchecked: readonly string[];
+  /** トークンの持ち主のアカウントの ID。共有の保管庫だけ */
+  readonly by?: string;
+}
+
+/** 説明書の状態。説明書が付いたら消す */
+export interface ManualState {
+  /**
+   * 後の段階で足すかもしれないので、知らない値も読む
+   * - `not-found`: エージェントが、説明書を付けずに登録した
+   * - `found`: PDF の URL がある。次に開いた端末が取ってきて、書類にする
+   * - `failed`: 取ってこられなかった
+   */
+  readonly status: string;
+  /** PDF の URL */
+  readonly url?: string;
+  /** これから作る書類の ID。2 台が同時に取ってきても、1 つにまとめるために先に決める */
+  readonly documentId?: string;
+  /** `failed` の理由。知らない値も読む */
+  readonly reason?: string;
+}
+
+/**
+ * エージェントが公式サイトを渡し、写真がなかったときに、次に開いた端末が画像を取ってくるための状態。
+ * 写真が付くか、公式サイトが変わったら消す
+ */
+export interface SitePictureState {
+  /**
+   * 知らない値も読む
+   * - `found`: まだ取りに行っていない
+   * - `failed`: 取ってこられなかった。同じ公式サイトには、もう勝手に行かない
+   */
+  readonly status: string;
+  /** 渡されたときの公式サイト */
+  readonly url?: string;
+  /** これから作る、写真の書類の ID。2 台が同時に取ってきても、1 つにまとめるために先に決める */
+  readonly documentId?: string;
+  /** 取得元の失敗で、試した回数。開き直しても、続きから数える */
+  readonly tries?: number;
+  /** `failed` の理由。知らない値も読む */
+  readonly reason?: string;
+}
+
+/**
+ * 製品の記録。車・家・契約・人も、同じ形で持つ。JSON にして暗号化する。
+ * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
+ */
+export interface Product {
+  readonly format: typeof PRODUCT_FORMAT;
+  /** `car`・`home`・`contract`・`person`。なければ製品。入れた後は変えない。知らない値も読む */
+  readonly kind?: string;
+  readonly name: string;
+  /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
+  readonly nickname?: string;
+  readonly maker?: string;
+  readonly model?: string;
+  readonly purchasedOn?: CalendarDate;
+  /** 購入価格。税込みの円 */
+  readonly price?: number;
+  /** 改行も入る */
+  readonly note?: string;
+  /** 製品の公式サイト。リンクと同じく `isLinkUrl` に合うもの */
+  readonly siteUrl?: string;
+  /** 手放した日。`deletedAt` とは違い、30 日たっても消えない */
+  readonly disposedOn?: CalendarDate;
+  readonly warranties: readonly Warranty[];
+  readonly documents: readonly ProductDocument[];
+  readonly links?: readonly ProductLink[];
+  readonly deadlines?: readonly Deadline[];
+  readonly payments?: readonly Payment[];
+  readonly history?: readonly HistoryEntry[];
+  readonly cancellation?: Cancellation;
+  readonly disposal?: Disposal;
+  readonly picture?: Picture;
+  readonly agent?: AgentMark;
+  readonly manual?: ManualState;
+  readonly sitePicture?: SitePictureState;
+  /** 端末の時計での日時 (ミリ秒) */
+  readonly editedAt: number;
+  readonly deletedAt?: number;
+}
+
+/** 新しい画面が書いた記録。`format` の型が違うので、直す関数や、まとめる関数には渡せない */
+export type NewerProduct = Omit<Product, 'format'> & { readonly format: number };
+
+export type ParsedProduct =
+  | { readonly status: 'editable'; readonly product: Product }
+  /** 知らない `format`。読むだけにして、更新を促す。いまの形として読めなければ product はない */
+  | { readonly status: 'newer'; readonly product: NewerProduct | undefined }
+  | { readonly status: 'invalid' };
+
+type Fields = Readonly<Record<string, unknown>>;
+type Check = (value: unknown) => boolean;
+
+const MAX_PAGES = 100_000;
+const MAX_TIME = 8.64e15;
+/** 知らない項目も、たどる処理があふれない深さまでにする */
+const MAX_DEPTH = 32;
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+
+const optional =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
+const matches =
+  (pattern: RegExp): Check =>
+  (value) =>
+    typeof value === 'string' && pattern.test(value);
+const oneOf =
+  (names: readonly string[]): Check =>
+  (value) =>
+    typeof value === 'string' && names.includes(value);
+const integer =
+  (min: number, max: number): Check =>
+  (value) =>
+    Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+const fieldsOf =
+  (checks: Record<string, Check>): Check =>
+  (value) =>
+    isFields(value) && conforms(value, checks);
+/** ID で 1 つに決まる、checks に合うものの並び */
+const listOf =
+  (checks: Record<string, Check>, also: (fields: Fields) => boolean = () => true): Check =>
+  (value) =>
+    Array.isArray(value) &&
+    value.every((item) => isFields(item) && conforms(item, checks) && also(item)) &&
+    new Set(value.map((item: Fields) => item.id)).size === value.length;
+
+const isId = matches(ID);
+const isTime = integer(0, MAX_TIME);
+const isDate: Check = (value) =>
+  typeof value === 'string' && parseCalendarDate(value) !== undefined;
+const textWithin =
+  (length: number): Check =>
+  (value) =>
+    typeof value === 'string' &&
+    value.length <= length &&
+    value.trim() !== '' &&
+    value.isWellFormed();
+const isText = textWithin(MAX_TEXT_LENGTH);
+/** 長さと範囲は、足すときに確かめる。後で上限を変えても、前の画面が読めるように、ここでは断らない */
+const isAnyText = textWithin(Infinity);
+const isNumber: Check = (value) => Number.isFinite(value);
+const isNotice: Check = (value) => Array.isArray(value) && value.every(isNumber);
+
+const FILE = {
+  id: isId,
+  key: matches(KEY),
+  type: oneOf(['pdf', 'jpeg'] satisfies FileType[]),
+  size: integer(1, MAX_FILE_BYTES),
+  pages: integer(1, MAX_PAGES),
+} satisfies Record<keyof ProductFile, Check>;
+
+const WARRANTY = {
+  id: isId,
+  type: oneOf(['maker', 'extended'] satisfies WarrantyType[]),
+  startsOn: optional(isDate),
+  months: optional(integer(1, MAX_WARRANTY_MONTHS)),
+  endsOn: optional(isDate),
+  notice: optional(isNotice),
+} satisfies Record<keyof Warranty, Check>;
+
+const DOCUMENT = {
+  id: isId,
+  type: oneOf(DOCUMENT_TYPES),
+  name: isText,
+  files: listOf(FILE),
+  deletedAt: optional(isTime),
+  sourceUrl: optional(isLinkUrl),
+} satisfies Record<keyof ProductDocument, Check>;
+
+const LINK = {
+  id: isId,
+  type: oneOf(DOCUMENT_TYPES),
+  name: isText,
+  url: isLinkUrl,
+} satisfies Record<keyof ProductLink, Check>;
+
+const DEADLINE = {
+  id: isId,
+  name: isAnyText,
+  action: isAnyText,
+  dueOn: isDate,
+  months: optional(isNumber),
+  notice: optional(isNotice),
+} satisfies Record<keyof Deadline, Check>;
+
+const PAYMENT = {
+  id: isId,
+  name: isAnyText,
+  deadlineId: optional(isId),
+  stoppedOn: optional(isDate),
+} satisfies Record<keyof Payment, Check>;
+
+const HISTORY = {
+  id: isId,
+  on: isDate,
+  deadlineId: optional(isId),
+  previousDueOn: optional(isDate),
+  paymentId: optional(isId),
+  amount: optional(isNumber),
+  every: optional(isNumber),
+  note: optional(isAnyText),
+} satisfies Record<keyof HistoryEntry, Check>;
+
+const CANCELLATION = {
+  web: optional((value) => typeof value === 'boolean'),
+  url: optional(isLinkUrl),
+  phone: optional(isAnyText),
+  fee: optional(isAnyText),
+  note: optional(isAnyText),
+} satisfies Record<keyof Cancellation, Check>;
+
+const DISPOSAL = {
+  how: optional(isAnyText),
+  amount: optional(isNumber),
+  to: optional(isAnyText),
+} satisfies Record<keyof Disposal, Check>;
+
+const PICTURE = {
+  documentId: isId,
+  thumbnail: (value) =>
+    matches(BASE64URL)(value) &&
+    (value as string).length <= Math.ceil((MAX_THUMBNAIL_BYTES * 4) / 3),
+} satisfies Record<keyof Picture, Check>;
+
+const AGENT = {
+  name: textWithin(MAX_AGENT_NAME_LENGTH),
+  at: isTime,
+  action: oneOf(['added', 'edited'] satisfies AgentMark['action'][]),
+  unchecked: (value) =>
+    Array.isArray(value) && value.every(isText) && new Set(value).size === value.length,
+  by: optional(isText),
+} satisfies Record<keyof AgentMark, Check>;
+
+const MANUAL = {
+  status: isText,
+  url: optional(isLinkUrl),
+  documentId: optional(isId),
+  reason: optional(isText),
+} satisfies Record<keyof ManualState, Check>;
+
+const SITE_PICTURE = {
+  status: isText,
+  url: optional(isLinkUrl),
+  documentId: optional(isId),
+  tries: optional((value) => Number.isSafeInteger(value) && Number(value) >= 0),
+  reason: optional(isText),
+} satisfies Record<keyof SitePictureState, Check>;
+
+const PRODUCT = {
+  format: integer(1, Number.MAX_SAFE_INTEGER),
+  kind: optional(isAnyText),
+  name: isText,
+  nickname: optional(isText),
+  maker: optional(isText),
+  model: optional(isText),
+  purchasedOn: optional(isDate),
+  price: optional(integer(0, MAX_PRICE)),
+  note: optional(textWithin(MAX_NOTE_LENGTH)),
+  siteUrl: optional(isLinkUrl),
+  disposedOn: optional(isDate),
+  warranties: listOf(
+    WARRANTY,
+    ({ months, endsOn }) => (months === undefined) !== (endsOn === undefined),
+  ),
+  documents: listOf(DOCUMENT),
+  links: optional(listOf(LINK)),
+  deadlines: optional(listOf(DEADLINE)),
+  payments: optional(listOf(PAYMENT)),
+  history: optional(listOf(HISTORY)),
+  cancellation: optional(fieldsOf(CANCELLATION)),
+  disposal: optional(fieldsOf(DISPOSAL)),
+  picture: optional(fieldsOf(PICTURE)),
+  agent: optional(fieldsOf(AGENT)),
+  manual: optional(fieldsOf(MANUAL)),
+  sitePicture: optional(fieldsOf(SITE_PICTURE)),
+  editedAt: isTime,
+  deletedAt: optional(isTime),
+} satisfies Record<keyof Product, Check>;
+
+/** この版が知っている項目の名前。これ以外は、知らない項目として残す */
+export const KNOWN_FIELDS = {
+  product: Object.keys(PRODUCT),
+  warranty: Object.keys(WARRANTY),
+  document: Object.keys(DOCUMENT),
+  file: Object.keys(FILE),
+  link: Object.keys(LINK),
+  deadline: Object.keys(DEADLINE),
+  payment: Object.keys(PAYMENT),
+  history: Object.keys(HISTORY),
+  cancellation: Object.keys(CANCELLATION),
+  disposal: Object.keys(DISPOSAL),
+} as const;
+
+/** 復号した JSON を読む。形と長さを確かめ、値は作り変えない */
+export function parseProduct(json: string): ParsedProduct {
+  const value = parseJson(json);
+  if (!isFields(value) || !PRODUCT.format(value.format)) return { status: 'invalid' };
+  const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT);
+  if (value.format !== PRODUCT_FORMAT) {
+    return { status: 'newer', product: readable ? (value as unknown as NewerProduct) : undefined };
+  }
+  return readable
+    ? { status: 'editable', product: value as unknown as Product }
+    : { status: 'invalid' };
+}
+
+/**
+ * 製品が使っているファイル。消した書類の分は入れない。サーバーに送る並びと、数の上限に使う。
+ * ファイルは書類の間で移さない。それでも 2 つの書類が同じファイルを指していたら、1 つと数える。
+ */
+export function filesInUse(product: Product): ProductFile[] {
+  const files = product.documents.flatMap((document) =>
+    document.deletedAt === undefined ? document.files : [],
+  );
+  return [...new Map(files.map((file) => [file.id, file])).values()];
+}
+
+function parseJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function conforms(fields: Fields, checks: Record<string, Check>): boolean {
+  return Object.entries(checks).every(([name, check]) => check(fields[name]));
+}
+
+function isWithin(value: unknown, depth: number): boolean {
+  if (typeof value !== 'object' || value === null) return true;
+  return depth > 0 && Object.values(value).every((child) => isWithin(child, depth - 1));
+}

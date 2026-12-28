@@ -2,6 +2,9 @@ import {
   type AmountChange,
   amountChanges,
   type CalendarDate,
+  careInterval,
+  careNoticeDaysOf,
+  type CareTask,
   deadlinesOf,
   deletedDocuments,
   hasPrice,
@@ -15,11 +18,15 @@ import {
   type Product,
   type ProductDocument,
   searchKeys,
+  shownCare,
   shownDeadlines,
+  supplyOutlook,
   totalsOf,
   withoutExpired,
 } from '@torisetsu/domain/library';
+import { hasCare } from './care-input.ts';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
+import { isSupply } from './supply-input.ts';
 
 /** 期限の画面に出す期限。自動で続くものは、次の日にしてある */
 export type ShownDeadline = ReturnType<typeof shownDeadlines>[number];
@@ -173,6 +180,36 @@ export function listDeadlines(entries: readonly ProductEntry[], today: CalendarD
 
 const JAPANESE = new Intl.Collator('ja');
 
+/** 「そろそろやること」の 1 行 */
+export interface SoonRow {
+  readonly entry: ProductEntry;
+  /** メンテのやること。なければ、買うもの */
+  readonly task?: CareTask;
+  readonly dueOn: CalendarDate;
+  /** 目安の日まで。過ぎていれば負の数 */
+  readonly daysLeft: number;
+}
+
+/** 買う目安とメンテの目安が近いものと、過ぎたもの。混ぜて近い順にし、同じ日なら名前の順。買わなくなったらしいものは入れない */
+export function listSoon(entries: readonly ProductEntry[], today: CalendarDate): SoonRow[] {
+  const nameOf = ({ entry: { product }, task }: SoonRow) =>
+    `${product.nickname ?? product.name} ${task?.name ?? ''}`;
+  return entries
+    .flatMap((entry): SoonRow[] => {
+      if (hasCare(entry.product)) {
+        return shownCare(entry.product, today).flatMap(({ task, outlook }) =>
+          outlook.status === 'soon'
+            ? [{ entry, task, dueOn: outlook.dueOn, daysLeft: outlook.daysLeft }]
+            : [],
+        );
+      }
+      const outlook = supplyOutlook(entry.product, today);
+      if (outlook?.status !== 'soon') return [];
+      return [{ entry, dueOn: outlook.dueOn, daysLeft: outlook.daysLeft }];
+    })
+    .sort((a, b) => a.daysLeft - b.daysLeft || JAPANESE.compare(nameOf(a), nameOf(b)));
+}
+
 /** お金の画面の、払っているものの 1 行 */
 export interface PayingRow extends Paying {
   readonly entry: ProductEntry;
@@ -219,9 +256,18 @@ export function listMoney(items: readonly ListItem[], today: CalendarDate): Mone
   };
 }
 
-/** メニューに「お金」を出すか。使っているものに、続く支払いの金額が 1 つでもあれば出す */
+/**
+ * メニューに「お金」を出すか。使っているものに続く支払いの金額があるか、消耗品とメンテに払った
+ * 金額が 1 つでもあれば出す。払ったことは変わらないので、もう買わない消耗品と、手放したものも数える
+ */
 export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
-  entries.some((entry) => isInUse(entry) && hasPrice(entry.product));
+  entries.some(
+    (entry) => (isInUse(entry) && hasPrice(entry.product)) || (!isDeleted(entry) && hasPaid(entry)),
+  );
+
+const hasPaid = ({ product }: ProductEntry): boolean =>
+  (isSupply(product) && (product.purchases ?? []).some(({ price }) => price !== undefined)) ||
+  (hasCare(product) && (product.careLog ?? []).some(({ price }) => price !== undefined));
 
 /** 保管庫で使っている量 */
 export interface VaultUsage {
@@ -241,15 +287,22 @@ export function usageOf(entries: readonly ProductEntry[]): VaultUsage {
   };
 }
 
-/** 使っているものに、知らせる期限が 1 つでもあるか */
+/** 使っているものに、知らせる期限かメンテが 1 つでもあるか */
 export const hasNotice = (entries: readonly ProductEntry[]): boolean =>
   entries.some(
     (entry) =>
       isInUse(entry) &&
-      deadlinesOf(entry.product).some(
+      (deadlinesOf(entry.product).some(
         (deadline) => noticeDaysOf(entry.product, deadline).length > 0,
-      ),
+      ) ||
+        (hasCare(entry.product) && (entry.product.care ?? []).some(isNotified))),
   );
+
+/** 間隔のないものは、目安が出ないので知らせない */
+function isNotified(task: CareTask): boolean {
+  const { date, distance } = careInterval(task);
+  return (date !== undefined || distance !== undefined) && careNoticeDaysOf(task).length > 0;
+}
 
 /** 使っている種類。決まった順に並べる */
 export function usedKinds(items: readonly ListItem[]): Kind[] {

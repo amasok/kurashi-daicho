@@ -1,5 +1,6 @@
 import {
   accepts,
+  addPurchase,
   type CalendarDate,
   type Cancellation,
   type Deadline,
@@ -9,7 +10,6 @@ import {
   kindOf,
   markChecked,
   MAX_NOTE_LENGTH,
-  MAX_PRICE,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   NOTICE_WHEN_CHOSEN,
@@ -21,7 +21,10 @@ import {
   settled,
   type Warranty,
   type WarrantyType,
+  withStandard,
 } from '@torisetsu/domain/library';
+import { parsePrice } from './price.ts';
+import { quantityInput, type QuantityInput, quantityMistake, toStandard } from './supply-input.ts';
 
 /** 保証の入力。日付は、入れていなければ空 */
 export interface WarrantyInput {
@@ -43,17 +46,25 @@ export interface CancellationInput {
   readonly note: string;
 }
 
-/** 登録のときにだけ入れる、はじめの期限と支払い。後からは、詳細の画面で 1 つずつ直す */
+/** 登録のときにだけ入れる、はじめの期限と支払いと、買った記録。後からは、詳細の画面で 1 つずつ直す */
 export interface FirstEntries {
   /** 保存に失敗して押し直しても、同じ ID のままにする */
-  readonly ids: { readonly deadline: string; readonly payment: string; readonly history: string };
+  readonly ids: {
+    readonly deadline: string;
+    readonly payment: string;
+    readonly history: string;
+    readonly purchase: string;
+  };
   readonly dueOn: string;
+  /** 続く支払いの金額か、消耗品に払った額 */
   readonly amount: string;
+  /** 消耗品を買った日 */
+  readonly boughtOn: string;
   /** 何か月ごとに払うか */
   readonly every: 1 | 12;
   /** 自動で続くものを、更新の前に知らせる */
   readonly notifies: boolean;
-  /** 金額の記録を始める日 */
+  /** 金額の記録を始める日。買った日は、これより後にできない */
   readonly today: CalendarDate;
 }
 
@@ -81,6 +92,8 @@ export interface ProductInput {
   readonly siteUrl: string;
   readonly warranties: readonly WarrantyInput[];
   readonly cancellation: CancellationInput;
+  /** 消耗品の、標準の量 */
+  readonly standard: QuantityInput;
   /** 直すときは null */
   readonly first: FirstEntries | null;
 }
@@ -115,8 +128,9 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
       deadline: crypto.randomUUID(),
       payment: crypto.randomUUID(),
       history: crypto.randomUUID(),
+      purchase: crypto.randomUUID(),
     },
-    ...{ dueOn: '', amount: '', every: 1, notifies: false, today },
+    ...{ dueOn: '', amount: '', boughtOn: today, every: 1, notifies: false, today },
   },
 });
 
@@ -154,6 +168,7 @@ export function toInput(product: Product | null): ProductInput {
       fee: fee ?? '',
       note: note ?? '',
     },
+    standard: quantityInput(product?.standard),
     first: null,
   };
 }
@@ -165,19 +180,6 @@ export function toWarranty(input: WarrantyInput): Warranty | undefined {
   if (typeof input.term === 'number') return { ...from, months: input.term };
   const endsOn = input.term === 'date' ? parseCalendarDate(input.endsOn) : undefined;
   return endsOn && { ...from, endsOn };
-}
-
-/**
- * 購入価格を読む。全角の数字、3 桁ごとのカンマ、「¥」「円」があってもよい。
- * 「12,80」のように、数を打ち間違えていそうなものは読まない
- * @returns 読めなければ undefined
- */
-export function parsePrice(text: string): number | undefined {
-  // 日本語のキーボードでは、¥ が \ として入ることがある
-  const [, digits] =
-    /^[¥\\]?\s*(\d+|\d{1,3}(?:,\d{3})+)\s*円?$/.exec(text.normalize('NFKC').trim()) ?? [];
-  const price = Number(digits?.replaceAll(',', ''));
-  return price <= MAX_PRICE ? price : undefined;
 }
 
 /**
@@ -238,11 +240,34 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     warranties: [...warranties.values()],
     editedAt: now,
   };
+  const supplied = accepts(kind, 'purchases') ? withSupply(product, input, !base, now) : product;
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
-  return parseProduct(JSON.stringify(product)).status === 'editable'
-    ? settled(markChecked(product))
+  return supplied && parseProduct(JSON.stringify(supplied)).status === 'editable'
+    ? settled(markChecked(supplied))
     : null;
 }
+
+/** 消耗品の標準の量と、登録のときの、はじめの買った記録を入れる */
+function withSupply(
+  product: Product,
+  { standard: entered, first }: ProductInput,
+  isNew: boolean,
+  now: number,
+): Product | null {
+  const standard = toStandard(entered, product.standard);
+  if (standard === null) return null;
+  const measured = withStandard(product, standard, now);
+  if (measured === 'invalid') return null;
+  if (!isNew || !first || isBlankPurchase(first)) return measured;
+  const [on, price] = [parseCalendarDate(first.boughtOn), parsePrice(first.amount)];
+  if (!on || on > first.today || price === undefined) return null;
+  const bought = addPurchase(measured, { id: first.ids.purchase, on, price }, now);
+  return typeof bought === 'string' ? null : bought;
+}
+
+/** 金額も日付も、入れていない */
+const isBlankPurchase = ({ amount, boughtOn, today }: FirstEntries): boolean =>
+  amount.trim() === '' && (boughtOn === today || boughtOn === '');
 
 /** @returns 何も入っていなければ undefined、決まりに合わなければ null */
 function toCancellation(
@@ -307,12 +332,28 @@ function toFirstEntries(
   };
 }
 
-/** 決まりに合わない、はじめの項目。`id` は、保証のとき */
-export function firstMistake(input: ProductInput): {
+function boughtMistake(first: FirstEntries | null): 'boughtOn' | 'amount' | null {
+  if (!first || isBlankPurchase(first)) return null;
+  const on = parseCalendarDate(first.boughtOn);
+  if (!on || on > first.today) return 'boughtOn';
+  return parsePrice(first.amount) === undefined ? 'amount' : null;
+}
+
+/**
+ * 決まりに合わない、はじめの項目。`id` は、保証のとき
+ * @param before 直す前の記録。前から入っている標準の量は、断らずに残す
+ */
+export function firstMistake(
+  input: ProductInput,
+  before?: Pick<Product, 'standard'> | null,
+): {
   readonly item:
     | 'name'
     | 'amount'
     | 'dueOn'
+    | 'boughtOn'
+    | 'quantity'
+    | 'unit'
     | 'purchasedOn'
     | 'startsOn'
     | 'endsOn'
@@ -323,6 +364,10 @@ export function firstMistake(input: ProductInput): {
   readonly id?: string;
 } | null {
   if (input.name.trim() === '') return { item: 'name' };
+  if (accepts(input.kind, 'purchases')) {
+    const mistake = quantityMistake(input.standard, before?.standard) ?? boughtMistake(input.first);
+    if (mistake) return { item: mistake };
+  }
   const { amount, dueOn } = input.first ?? { amount: '', dueOn: '' };
   if (amount.trim() !== '' && parsePrice(amount) === undefined) return { item: 'amount' };
   if (!isDateOrBlank(dueOn)) return { item: 'dueOn' };

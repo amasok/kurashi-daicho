@@ -1,7 +1,14 @@
 import {
   accepts,
+  addCareRecord,
+  addCareTask,
   addEntry,
+  addPurchase,
   type CalendarDate,
+  type CareProblem,
+  type CareRecord,
+  type CareRecordInput,
+  type CareTaskInput,
   type Deadline,
   type HistoryEntry,
   isEqual,
@@ -11,19 +18,32 @@ import {
   parseProduct,
   type Payment,
   type Product,
+  type Purchase,
+  type PurchaseInput,
+  removeCareRecord,
+  removeCareTask,
   removeDeadline,
   removeHistory,
   removeNote,
   removePayment,
+  removePurchase,
   type Renewal,
   renewDeadline,
+  replaceCareRecord,
+  replaceCareTask,
   replaceEntry,
+  replacePurchase,
   withNotice,
+  withVehicle,
+  withVehicleNumbers,
 } from '@torisetsu/domain/library';
+import { type SeenCare, seenCare } from './care-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import type { WriteProblem } from './state.ts';
+import { type SeenPurchases, seenPurchases } from './supply-input.ts';
+import { type SeenVehicle, seenVehicle, type VehicleInputs } from './vehicle-input.ts';
 
-type Item = 'deadline' | 'payment' | 'history' | 'warranty';
+type Item = 'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'careLog';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -33,7 +53,11 @@ const isSeen = (product: Product, item: Item, seen: { readonly id: string }): bo
 const isTaken = (product: Product, item: Item, id: string): boolean =>
   itemValue(product, itemKey(item, id)).value !== undefined;
 
-/** 期限・支払い・更新と金額の記録を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** メンテの断り方を、画面の文に合わせる */
+const careResult = (changed: Product | CareProblem): Product | WriteProblem =>
+  changed === 'too-many' ? 'too-many-care' : changed === 'too-old' ? 'too-old-care' : changed;
+
+/** 期限・支払い・更新と金額の記録・買った記録・メンテ・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -61,6 +85,16 @@ export function createEntries({
     decide: (product: Product) => Product | WriteProblem,
   ): Result =>
     amend(productId, (product) => (isSeen(product, item, seen) ? decide(product) : 'changed'));
+
+  /** 見せていた、やることとその記録から変わっていなければ変える */
+  const changeCare = (
+    productId: string,
+    seen: SeenCare,
+    decide: (product: Product) => Product | CareProblem,
+  ): Result =>
+    amend(productId, (product) =>
+      isEqual(seenCare(product, seen.task.id), seen) ? careResult(decide(product)) : 'changed',
+    );
 
   return {
     addDeadline: (productId: string, deadline: Deadline): Result =>
@@ -150,6 +184,58 @@ export function createEntries({
 
     removeHistory: (productId: string, seen: HistoryEntry): Result =>
       change(productId, 'history', seen, (product) => removeHistory(product, seen.id, now())),
+
+    /**
+     * 「買った」。記録を 1 つ足す
+     * @param seen 見せていた、買った記録と標準の量。変わっていたら断る。2 つのタブで押しても、1 回分にするため
+     */
+    addPurchase: (productId: string, seen: SeenPurchases, purchase: PurchaseInput): Result =>
+      amend(productId, (product) =>
+        isEqual(seenPurchases(product), seen) ? addPurchase(product, purchase, now()) : 'changed',
+      ),
+
+    editPurchase: (productId: string, seen: Purchase, purchase: PurchaseInput): Result =>
+      change(productId, 'purchase', seen, (product) => replacePurchase(product, purchase, now())),
+
+    removePurchase: (productId: string, seen: Purchase): Result =>
+      change(productId, 'purchase', seen, (product) => removePurchase(product, seen.id, now())),
+
+    /** @param last 前にやった日。分からなければ渡さない */
+    addCareTask: (productId: string, task: CareTaskInput, last?: CareRecordInput): Result =>
+      amend(productId, (product) => {
+        const added = addCareTask(product, task, now());
+        return careResult(
+          typeof added === 'string' || !last ? added : addCareRecord(added, last, now()),
+        );
+      }),
+
+    editCareTask: (productId: string, seen: SeenCare, task: CareTaskInput): Result =>
+      changeCare(productId, seen, (product) => replaceCareTask(product, task, now())),
+
+    /** やった記録も一緒に消える */
+    removeCareTask: (productId: string, seen: SeenCare): Result =>
+      changeCare(productId, seen, (product) => removeCareTask(product, seen.task.id, now())),
+
+    /** 「やった」。見せていた記録から変わっていたら断る。2 つのタブで押しても、1 回分にするため */
+    addCareRecord: (productId: string, seen: SeenCare, record: CareRecordInput): Result =>
+      changeCare(productId, seen, (product) => addCareRecord(product, record, now())),
+
+    editCareRecord: (productId: string, seen: CareRecord, record: CareRecordInput): Result =>
+      change(productId, 'careLog', seen, (product) =>
+        careResult(replaceCareRecord(product, record, now())),
+      ),
+
+    removeCareRecord: (productId: string, seen: CareRecord): Result =>
+      change(productId, 'careLog', seen, (product) => removeCareRecord(product, seen.id, now())),
+
+    editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
+      amend(productId, (product) => {
+        if (!isEqual(seenVehicle(product), seen)) return 'changed';
+        const changed = withVehicle(product, input.vehicle, now());
+        return typeof changed === 'string'
+          ? changed
+          : withVehicleNumbers(changed, input.numbers, now());
+      }),
   };
 }
 

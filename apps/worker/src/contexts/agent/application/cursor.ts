@@ -13,8 +13,12 @@ export async function sealCursor(
   key: RecordKey,
   after: number,
   query: readonly unknown[],
+  /** 見終わった分から、続きに引き継ぐもの */
+  state?: unknown,
 ): Promise<string> {
-  const plaintext = new TextEncoder().encode(JSON.stringify([after, await hashOf(query)]));
+  const plaintext = new TextEncoder().encode(
+    JSON.stringify([after, await hashOf(query), ...(state === undefined ? [] : [state])]),
+  );
   return toBase64Url(await encryptRecord(key, contextOf(session), plaintext));
 }
 
@@ -25,6 +29,16 @@ export async function openCursor(
   cursor: string,
   query: readonly unknown[],
 ): Promise<number | undefined> {
+  return (await openCursorWithState(session, key, cursor, query))?.after;
+}
+
+/** `state` の形は、呼ぶ側で確かめる */
+export async function openCursorWithState(
+  session: AgentSession,
+  key: RecordKey,
+  cursor: string,
+  query: readonly unknown[],
+): Promise<{ readonly after: number; readonly state: unknown } | undefined> {
   let opened: unknown;
   try {
     const plaintext = await decryptRecord(key, contextOf(session), fromBase64Url(cursor));
@@ -34,9 +48,9 @@ export async function openCursor(
   }
   // 共有の保管庫では、一緒に使う人も同じ鍵を持つので、sealCursor が作った形とは限らない
   if (!Array.isArray(opened)) return undefined;
-  const [after, hash] = opened as unknown[];
+  const [after, hash, state] = opened as unknown[];
   if (!Number.isSafeInteger(after) || hash !== (await hashOf(query))) return undefined;
-  return after as number;
+  return { after: after as number, state };
 }
 
 const contextOf = ({ id, vaultId, keyVersion }: AgentSession) => ({

@@ -168,3 +168,19 @@ describe('自動で続く期限', () => {
     expect(days).toEqual(['2027-01-10', '2027-07-11', '2028-01-11', '2028-07-10']);
   });
 });
+
+it('メンテは、6 か月以上の間隔のものだけを、目安の 7 日前に知らせる。知らせる日は選べる', () => {
+  const [oil, wash, battery] = ['000000000001', '000000000002', '000000000003'] as const;
+  const care = [
+    { id: oil, name: 'オイル交換', every: 6, unit: 'month' },
+    { id: wash, name: '洗車', every: 1, unit: 'month' },
+    { id: battery, name: '電池', every: 1, unit: 'month', notice: [1] },
+  ];
+  const careLog = [oil, wash, battery].map((taskId) => ({
+    ...{ id: taskId, taskId, on: date('2026-12-10') },
+  }));
+  const car = { ...sample, kind: 'car', care, careLog };
+  expect(reminderDays([car], NOW)).toEqual(['2027-01-09', '2027-06-03']);
+  expect(reminderDays([{ ...car, disposedOn: date('2026-12-11') }], NOW)).toEqual([]);
+  expect(reminderDays([car], noon('2028-01-01'))).toEqual([]);
+});

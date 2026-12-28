@@ -401,8 +401,10 @@ describe('引数の間違い', () => {
               maximum: 36_500,
             }) as unknown,
             kind: expect.objectContaining({
-              enum: ['product', 'car', 'home', 'contract'],
+              enum: ['product', 'car', 'home', 'contract', 'supply'],
             }) as unknown,
+            buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
+            careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
             waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
             cursor: expect.objectContaining({ type: 'string' }) as unknown,
           },
@@ -410,6 +412,8 @@ describe('引数の間違い', () => {
       ],
       ['get_product', expect.objectContaining({ type: 'object', required: ['id'] })],
       ['add_product', expect.objectContaining({ type: 'object', required: ['name'] })],
+      ['record_purchase', expect.objectContaining({ type: 'object', required: ['price'] })],
+      ['record_care', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
     ]);
   });

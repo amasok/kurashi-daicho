@@ -151,7 +151,8 @@ function withEntries(
   };
 }
 
-const without = <T extends object, Name extends string>(
+/** 項目を除いた写し */
+export const without = <T extends object, Name extends string>(
   value: T,
   names: readonly Name[],
 ): Omit<T, Name> =>

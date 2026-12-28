@@ -204,6 +204,17 @@ const KIND_PICTURES: Partial<Record<Kind, ReactNode>> = {
       <path d="M26 74c2-14 20-14 22 0M62 40h34M62 54h34M62 68h20" />
     </>
   ),
+  supply: (
+    <>
+      <path
+        className="picture-body"
+        d="M34 46c0-8 8-12 14-12h24c6 0 14 4 14 12v50a6 6 0 0 1-6 6H40a6 6 0 0 1-6-6z"
+      />
+      <path className="picture-accent" d="M34 58h52v28H34z" />
+      <path className="picture-body" d="M50 34V22h20v12" />
+      <path d="M46 22V12h28v10zM46 72h28" />
+    </>
+  ),
 };
 
 /** どれにも当てはまらないときの、箱 */
@@ -231,7 +242,7 @@ export function ProductPicture({
       ? PICTURES
       : kind === 'home'
         ? [...PICTURES, ...OTHER_PICTURES]
-        : kind === 'car'
+        : kind === 'car' || kind === 'supply'
           ? []
           : OTHER_PICTURES;
   return (

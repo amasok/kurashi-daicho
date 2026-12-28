@@ -92,5 +92,6 @@ it('起動のときの MCP の予行は、架空の製品を開くところま�
   expect(found).toContain('nextDeadline');
   // 足すのと直すのは、起動中に作れない乱数の手前まで通る。ここでは乱数を作れるので、最後まで進む
   expect(JSON.stringify(await rehearseMcp('add_product'))).toContain('added');
+  expect(JSON.stringify(await rehearseMcp('record_purchase', 1))).toMatch(/recorded\W+true/);
   expect(JSON.stringify(await rehearseMcp('update_product'))).toMatch(/updated\W+true/);
 });

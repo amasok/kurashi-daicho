@@ -15,6 +15,9 @@ export const SINGLE_FIELDS = [
   'picture',
   'cancellation',
   'disposal',
+  'standard',
+  'vehicle',
+  'vehicleNumbers',
 ] as const;
 export type SingleField = (typeof SINGLE_FIELDS)[number];
 
@@ -25,6 +28,9 @@ export const LISTS = {
   deadline: 'deadlines',
   payment: 'payments',
   history: 'history',
+  purchase: 'purchases',
+  care: 'care',
+  careLog: 'careLog',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];

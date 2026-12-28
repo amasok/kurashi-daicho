@@ -1,0 +1,164 @@
+import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { useState } from 'react';
+import { seenCare } from '../application/care-input.ts';
+import type { SoonRow } from '../application/lists.ts';
+import { vaultOf } from '../application/state.ts';
+import { DonePanel } from './care-form.tsx';
+import { DoneButton } from './care.tsx';
+import { Done, usePanel } from './entry-sections.tsx';
+import { ProductImage } from './jpeg.tsx';
+import { calledName, dateText, daysLeftText } from './messages.ts';
+import { productPath } from './navigation.ts';
+import { BoughtPanel } from './purchase-form.tsx';
+import { BoughtButton } from './supply.tsx';
+import type { TopPaneProps } from './top-pane.tsx';
+import { WaitingMark } from './waiting.tsx';
+
+/** はじめから見せる数。目安のものが、まだ先の期限を押し下げすぎないように、残りは畳む */
+const SHOWN_ROWS = 3;
+
+/** 期限の画面の、期限とは別の枠。買うものとメンテ。目安が近いものがなければ、枠ごと出さない */
+export function SoonFrame({
+  rows,
+  today,
+  pane,
+}: {
+  rows: readonly SoonRow[];
+  today: CalendarDate;
+  pane: TopPaneProps;
+}) {
+  const [done, setDone] = useState<string | null>(null);
+  const [isWhole, setWhole] = useState(false);
+  /** 枠を開いている行。順番が後ろにずれても、入力を消さないように畳まない */
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const shown = rows.filter(
+    (row, index) => isWhole || index < SHOWN_ROWS || open.includes(keyOf(row)),
+  );
+  const more = rows.length - shown.length;
+  return (
+    <>
+      <Done text={done} />
+      {rows.length > 0 && (
+        <section className="soon-frame" aria-label="そろそろやること">
+          <h2>そろそろやること</h2>
+          <ul className="items">
+            {shown.map((row) => (
+              <Row
+                key={keyOf(row)}
+                {...{ row, today, pane }}
+                onPanel={(isOpen) => {
+                  const key = keyOf(row);
+                  setOpen((keys) => [
+                    ...keys.filter((each) => each !== key),
+                    ...(isOpen ? [key] : []),
+                  ]);
+                }}
+                onDone={() => {
+                  const name = calledName(row.entry.product);
+                  setDone(
+                    row.task
+                      ? `「${name}」の「${oneLine(row.task.name)}」をやったことを記録しました。まちがえたときは、開いて記録を消してください。`
+                      : `「${name}」を買ったことを記録しました。まちがえたときは、開いて記録を消してください。`,
+                  );
+                }}
+              />
+            ))}
+          </ul>
+          {(more > 0 || isWhole) && rows.length > SHOWN_ROWS && (
+            <button
+              type="button"
+              className="button button-small soon-more"
+              aria-expanded={isWhole}
+              onClick={() => {
+                setWhole(!isWhole);
+              }}
+            >
+              {isWhole ? '近いものだけにする' : `ほかの ${String(more)} 件も見る`}
+            </button>
+          )}
+          <p className="aside">買った間隔と、メンテの間隔からの目安です。</p>
+        </section>
+      )}
+    </>
+  );
+}
+
+const keyOf = ({ entry, task }: SoonRow): string => `${entry.id} ${task?.id ?? ''}`;
+
+function Row({
+  row: { entry, task, dueOn, daysLeft },
+  today,
+  pane: { library, state, navigation, writable, vaultNameOf, selected, delivery },
+  onPanel,
+  onDone,
+}: {
+  row: SoonRow;
+  today: CalendarDate;
+  pane: TopPaneProps;
+  onPanel: (isOpen: boolean) => void;
+  onDone: () => void;
+}) {
+  const [card, panel, change] = usePanel<'bought' | 'done'>();
+  const setPanel = (...next: Parameters<typeof change>) => {
+    change(...next);
+    onPanel(next[0] !== null);
+  };
+  const { id, product, waiting, locked } = entry;
+  const vault = vaultNameOf(entry);
+  const canChange = locked === null && vaultOf(state, entry)?.canChange !== false;
+  const seen = task && seenCare(product, task.id);
+  const panelProps = {
+    ...{ library, entry, today, disabled: !writable },
+    onClose: () => {
+      setPanel(null);
+    },
+    onDone: () => {
+      setPanel(null, { returns: false });
+      onDone();
+    },
+  };
+  return (
+    <li>
+      <div ref={card}>
+        <div className="soon-row">
+          <navigation.Link to={productPath(id)} aria-current={id === selected ? 'page' : undefined}>
+            <ProductImage product={product} width={46} />
+            <span className="item-text">
+              <strong>{calledName(product)}</strong>
+              <span>
+                {task && `${oneLine(task.name)}\u3000`}
+                <span className="whole">{daysLeftText(daysLeft)}</span>
+                {'\u3000'}
+                <span className="whole">{dateText(dueOn)}</span>
+              </span>
+              {vault !== undefined && <span>{vault}</span>}
+              <WaitingMark waiting={waiting} delivery={delivery} />
+            </span>
+          </navigation.Link>
+          {canChange &&
+            panel === null &&
+            (task ? (
+              <DoneButton
+                name={`${calledName(product)}の${oneLine(task.name)}`}
+                disabled={!writable}
+                isMain
+                onOpen={() => {
+                  setPanel('done');
+                }}
+              />
+            ) : (
+              <BoughtButton
+                name={calledName(product)}
+                disabled={!writable}
+                onOpen={() => {
+                  setPanel('bought');
+                }}
+              />
+            ))}
+        </div>
+        {panel === 'bought' && <BoughtPanel {...panelProps} />}
+        {panel === 'done' && seen && <DonePanel {...panelProps} found={seen} />}
+      </div>
+    </li>
+  );
+}

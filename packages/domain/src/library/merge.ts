@@ -1,5 +1,7 @@
 import { settled } from './documents.ts';
+import { careWithin, withRemovedCare } from './care-limit.ts';
 import { isEqual } from './equal.ts';
+import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
 import {
@@ -13,10 +15,14 @@ import {
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
+import { withinLimit } from './purchase-limit.ts';
+import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
   type Cancellation,
+  type CareRecord,
+  type CareTask,
   type Deadline,
   type Disposal,
   type HistoryEntry,
@@ -26,6 +32,10 @@ import {
   type Product,
   type ProductDocument,
   type ProductLink,
+  type Purchase,
+  type Standard,
+  type Vehicle,
+  type VehicleNumbers,
   type Warranty,
 } from './product.ts';
 
@@ -46,7 +56,16 @@ export type Conflict = {
   readonly key: string;
 } & (
   | {
-      readonly item: Exclude<SingleField, 'price' | 'picture' | 'cancellation' | 'disposal'>;
+      readonly item: Exclude<
+        SingleField,
+        | 'price'
+        | 'picture'
+        | 'cancellation'
+        | 'disposal'
+        | 'standard'
+        | 'vehicle'
+        | 'vehicleNumbers'
+      >;
       readonly mine: string | undefined;
       readonly theirs: string | undefined;
     }
@@ -69,6 +88,21 @@ export type Conflict = {
       readonly item: 'disposal';
       readonly mine: Disposal | undefined;
       readonly theirs: Disposal | undefined;
+    }
+  | {
+      readonly item: 'standard';
+      readonly mine: Standard | undefined;
+      readonly theirs: Standard | undefined;
+    }
+  | {
+      readonly item: 'vehicle';
+      readonly mine: Vehicle | undefined;
+      readonly theirs: Vehicle | undefined;
+    }
+  | {
+      readonly item: 'vehicleNumbers';
+      readonly mine: VehicleNumbers | undefined;
+      readonly theirs: VehicleNumbers | undefined;
     }
   /** 元が分からないときは、片方にしかないものも選んでもらう。ない側は undefined */
   | {
@@ -101,6 +135,21 @@ export type Conflict = {
       readonly mine: HistoryEntry | undefined;
       readonly theirs: HistoryEntry | undefined;
     }
+  | {
+      readonly item: 'purchase';
+      readonly mine: Purchase | undefined;
+      readonly theirs: Purchase | undefined;
+    }
+  | {
+      readonly item: 'care';
+      readonly mine: CareTask | undefined;
+      readonly theirs: CareTask | undefined;
+    }
+  | {
+      readonly item: 'careLog';
+      readonly mine: CareRecord | undefined;
+      readonly theirs: CareRecord | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -119,7 +168,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・メンテは、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -185,8 +234,25 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     });
   };
   const warranties = mergeList('warranty');
-  const optionalLists = (['link', 'deadline', 'payment', 'history'] as const).map((item) => {
-    const list = mergeList(item);
+  const purchases = mergeList('purchase') as readonly Purchase[];
+  const keptPurchases = withinLimit(purchases, mine, theirs);
+  const { care, careLog } = withRemovedCare(
+    mergeList('care') as readonly CareTask[],
+    mergeList('careLog') as readonly CareRecord[],
+    all,
+  );
+  const keptCareLog = careWithin(careLog, mine, theirs);
+  const optionalLists = (
+    [
+      ['link', mergeList('link')],
+      ['deadline', mergeList('deadline')],
+      ['payment', mergeList('payment')],
+      ['history', mergeList('history')],
+      ['purchase', keptPurchases],
+      ['care', care],
+      ['careLog', keptCareLog],
+    ] as const
+  ).map(([item, list]) => {
     // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
     const isKept = list.length > 0 || theirs[LISTS[item]]?.length === 0;
     return [LISTS[item], isKept ? list : undefined] as const;
@@ -226,7 +292,20 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ...unknowns,
     ].filter(([, value]) => value !== undefined),
   ) as unknown as Product;
-  const agent = mergeAgent(versions, product, (key) => choiceOf(choices, key) !== undefined);
+  // 上限で外したものに、「消した」という印を残さない
+  const dropped = [
+    ...purchases
+      .filter((purchase) => !keptPurchases.includes(purchase))
+      .map(({ id }) => itemKey('purchase', id)),
+    ...careLog
+      .filter((record) => !keptCareLog.includes(record))
+      .map(({ id }) => itemKey('careLog', id)),
+  ];
+  const agent = mergeAgent(
+    versions,
+    product,
+    (key) => choiceOf(choices, key) !== undefined || dropped.includes(key),
+  );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
   return { status: 'merged', product: settled({ ...product, ...(agent && { agent }) }) };
 }
@@ -279,18 +358,18 @@ function withoutFetchedChange(product: Product, base: Product): Product {
  * まだ確かめていない項目を、1 つずつまとめる。片方が確かめて外したものは、もう片方がその後に別の値を
  * 入れて、それが残ったときだけ「まだ」にする
  * @param product まとめ終わった、ほかの項目
- * @param isChosen 重なりの画面で、人が値を見て選んだ項目か
+ * @param isSettled 重なりの画面で人が値を見て選んだか、数の上限で外したので、もう確かめなくてよい項目か
  */
 function mergeAgent(
   { base, mine, theirs }: Versions<Product>,
   product: Product,
-  isChosen: (key: string) => boolean,
+  isSettled: (key: string) => boolean,
 ): AgentMark | undefined {
   const latest = (mine.agent?.at ?? -1) > (theirs.agent?.at ?? -1) ? mine.agent : theirs.agent;
   if (!latest) return undefined;
   const [left, right] = [uncheckedItems(theirs), uncheckedItems(mine)];
   const isUnchecked = (key: string): boolean => {
-    if (isChosen(key)) return false;
+    if (isSettled(key)) return false;
     if (left.includes(key) && right.includes(key)) return true;
     const [marked, other] = left.includes(key) ? [theirs, mine] : [mine, theirs];
     const wasUnchecked = base !== UNKNOWN && uncheckedItems(base).includes(key);
@@ -405,13 +484,22 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     const { how } = value as Disposal;
     return how === undefined || isKnownHow(how) ? {} : { how };
   },
+  care: (value) => {
+    const { unit } = value as CareTask;
+    return unit === undefined || isKnownCareUnit(unit) ? {} : { unit };
+  },
+  vehicle: (value) => {
+    const { fuel } = value as Vehicle;
+    return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
+  },
 };
 
 /** 両方にあるものの、知らない項目か、知らない値が違うか */
 function hasUnseenDifference(item: ListItem | SingleField, mine: unknown, theirs: unknown) {
-  if (!(item in LISTS) && item !== 'cancellation' && item !== 'disposal') return false;
+  if (!(item in LISTS) && !(item in KNOWN_FIELDS)) return false;
   if (mine === undefined || theirs === undefined) return false;
-  const known = KNOWN_FIELDS[item as ListItem | 'cancellation' | 'disposal'];
+  const known =
+    KNOWN_FIELDS[item as ListItem | (Exclude<SingleField, 'name'> & keyof typeof KNOWN_FIELDS)];
   const unseen = (value: unknown) => ({
     ...unknownFields(value as object, known),
     ...UNSEEN_VALUES[item]?.(value as object),

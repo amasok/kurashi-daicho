@@ -11,7 +11,9 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { type DisposalInput, disposalMistake, toDisposal } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
+import { isSupply } from '../application/supply-input.ts';
 import { Amount } from './amount.tsx';
+import { Question } from './confirm.tsx';
 import { usePanel } from './entry-sections.tsx';
 import { AmountField, DateField, EntryPanel, Radios, TextField, useEntryForm } from './fields.tsx';
 import { dateText, howText, ITEM_NAMES, problemTextFor } from './messages.ts';
@@ -31,10 +33,14 @@ interface Props {
   readonly onDone: () => void;
 }
 
-/** 手放したことにする。押すと、その場で日付などを聞く */
+/** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする */
 export function Dispose(props: Props) {
   const [card, panel, setPanel] = usePanel<'dispose'>();
-  const { disabled } = props;
+  const { disabled, entry } = props;
+  const isSupplied = isSupply(entry.product);
+  const close = () => {
+    setPanel(null);
+  };
   return (
     <div ref={card}>
       {panel === null ? (
@@ -47,15 +53,23 @@ export function Dispose(props: Props) {
             if (!disabled) setPanel('dispose');
           }}
         >
-          手放した
+          {isSupplied ? 'もう買わない' : '手放した'}
         </button>
-      ) : (
-        <DisposePanel
-          {...props}
-          onClose={() => {
-            setPanel(null);
+      ) : isSupplied ? (
+        <Question
+          question="もう買わないことにしますか。ふだんの一覧と期限の画面から外し、期限のお知らせも止まります。買った記録は残り、いつでも戻せます。"
+          answer="もう買わない"
+          disabled={disabled}
+          problemText={problemTextFor(entry.product)}
+          onClose={close}
+          action={async () => {
+            const problem = await props.library.dispose(entry, props.today);
+            if (!problem) props.onDone();
+            return problem;
           }}
         />
+      ) : (
+        <DisposePanel {...props} onClose={close} />
       )}
     </div>
   );
@@ -146,6 +160,9 @@ function DisposePanel({
 /** 「2026年11月3日に手放しました（売った、5,000円、架空の店）」 */
 export function DisposedNote({ product }: Pick<ProductEntry, 'product'>) {
   if (product.disposedOn === undefined) return null;
+  if (isSupply(product)) {
+    return <p className="note">{dateText(product.disposedOn)}に、買うのをやめました</p>;
+  }
   const { how, amount, to } = disposalOf(product) ?? {};
   const facts: ReactNode[] = [
     how !== undefined && howText(how),

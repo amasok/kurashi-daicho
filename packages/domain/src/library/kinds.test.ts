@@ -32,3 +32,10 @@ it('手放した日がなければ、手放した記録もないものとする'
   expect(disposalOf({ disposal })).toBeUndefined();
   expect(disposalOf({ disposal, disposedOn: date('2026-12-01') })).toBe(disposal);
 });
+
+it('メンテは車と家、車両情報は車だけに入れられる', () => {
+  const kindsWith = (field: 'care' | 'vehicle') =>
+    (Object.keys(KINDS) as Kind[]).filter((kind) => accepts(kind, field));
+  expect(kindsWith('care')).toEqual(['car', 'home']);
+  expect(kindsWith('vehicle')).toEqual(['car']);
+});

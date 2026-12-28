@@ -14,7 +14,13 @@ type OptionalField =
   | 'links'
   | 'payments'
   | 'cancellation'
-  | 'disposal';
+  | 'disposal'
+  /** 買った記録と、標準の量 */
+  | 'purchases'
+  /** 定期メンテの、やることと、やった記録 */
+  | 'care'
+  /** 車両情報・番号・走行距離 */
+  | 'vehicle';
 
 export interface KindRule {
   readonly name: string;
@@ -25,7 +31,7 @@ export interface KindRule {
 
 const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
 
-/** 種類ごとの項目 (docs/stage-6.md)。登録・詳細・エージェントの道具が、同じものを使う */
+/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md)。登録・詳細・エージェントの道具が、同じものを使う */
 export const KINDS = {
   product: {
     name: '製品',
@@ -43,12 +49,22 @@ export const KINDS = {
   },
   car: {
     name: '車',
-    fields: [...COMMON, 'maker', 'model', 'purchasedOn', 'price', 'warranties', 'disposal'],
+    fields: [
+      ...COMMON,
+      'maker',
+      'model',
+      'purchasedOn',
+      'price',
+      'warranties',
+      'disposal',
+      'care',
+      'vehicle',
+    ],
     documents: 'below-deadlines',
   },
   home: {
     name: '家',
-    fields: [...COMMON, 'purchasedOn', 'price', 'disposal'],
+    fields: [...COMMON, 'purchasedOn', 'price', 'disposal', 'care'],
     documents: 'above-deadlines',
   },
   contract: {
@@ -58,6 +74,12 @@ export const KINDS = {
   },
   // 番号と画像の入る所を作らない。更新のメモも、メモと同じに扱う
   person: { name: '人', fields: ['nickname'] },
+  // 続く支払いは入れない。払った額は、買った記録から求める (docs/supplies.md)
+  supply: {
+    name: '消耗品',
+    fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
+    documents: 'below-deadlines',
+  },
 } as const satisfies Record<string, KindRule>;
 
 export type Kind = keyof typeof KINDS;
