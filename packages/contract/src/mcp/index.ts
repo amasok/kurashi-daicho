@@ -75,7 +75,8 @@ const ID = 'id は、find_products が返した id を渡してください';
 const AGENT_KINDS = ['product', 'car', 'home', 'contract'] as const satisfies readonly Kind[];
 const KIND = `kind は ${AGENT_KINDS.join('・')} のどれかにしてください`;
 const kindSchema = z.enum(AGENT_KINDS, KIND);
-const PEOPLE_KINDS = [...AGENT_KINDS, 'person'] as const satisfies readonly Kind[];
+/** エージェントに見せる種類の全部。消耗品は、道具ができるまで入れない (docs/supplies.md の S-3) */
+export const PEOPLE_KINDS = [...AGENT_KINDS, 'person'] as const satisfies readonly Kind[];
 const peopleKindSchema = z.enum(
   PEOPLE_KINDS,
   `kind は ${PEOPLE_KINDS.join('・')} のどれかにしてください`,

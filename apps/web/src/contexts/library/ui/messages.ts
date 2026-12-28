@@ -31,6 +31,8 @@ import {
   type NewerProduct,
   type Payment,
   type ProductLink,
+  type Purchase,
+  type Standard,
   type Side,
   uncheckedItems,
   type UrlProblem,
@@ -216,6 +218,7 @@ export const ITEM_NAMES = {
   disposedOn: '手放した日',
   cancellation: '解約のしかた',
   disposal: '手放した記録',
+  standard: '標準の量',
 };
 export { PICTURE_NAME };
 /** 種類に合わせた、項目の名前 */
@@ -240,6 +243,7 @@ export const CONFLICT_NAMES = {
   deadline: '期限',
   payment: '支払い',
   history: '更新と金額の記録',
+  purchase: '買った記録',
   picture: PICTURE_NAME,
 };
 
@@ -625,6 +629,21 @@ const disposalText = ({ how, amount, to }: Disposal, amountText: AmountText): st
     to !== undefined && `相手 ${oneLine(to)}`,
   );
 
+const quantityText = ({ quantity, unit = '' }: Standard): string =>
+  `${String(quantity)} ${oneLine(unit)}`.trimEnd();
+
+const purchaseText = (
+  { on, price, quantity, unit, shop, note }: Purchase,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${dateText(on)}に買った`,
+    price !== undefined && amountText(price),
+    quantity !== undefined && quantityText({ quantity, ...(unit !== undefined && { unit }) }),
+    shop !== undefined && oneLine(shop),
+    note,
+  );
+
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
@@ -635,6 +654,8 @@ export function showsAmount(conflict: Conflict): boolean {
   switch (conflict.item) {
     case 'price':
       return true;
+    case 'purchase':
+      return [conflict.mine, conflict.theirs].some((value) => value?.price !== undefined);
     case 'history':
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
@@ -694,6 +715,14 @@ export function sideText(
       const disposal = conflict[side];
       return (disposal && disposalText(disposal, amountText)) || 'なし';
     }
+    case 'standard': {
+      const standard = conflict[side];
+      return standard ? quantityText(standard) : 'なし';
+    }
+    case 'purchase': {
+      const purchase = conflict[side];
+      return purchase ? purchaseText(purchase, amountText) : 'なし';
+    }
     case 'picture':
       return conflict[side] ? 'この写真' : '写真なし';
     case 'purchasedOn': {
@@ -729,18 +758,18 @@ export function uncheckedText(product: Product | NewerProduct): string {
     const name = itemName(key, kind);
     return keys.includes(key) ? [isGone(key) ? `${name}（空にした）` : name] : [];
   });
-  const counts = (['warranty', 'link', 'deadline', 'payment', 'history'] as const).flatMap(
-    (item) => {
-      const marked = keys.filter((key) => key.startsWith(`${item}:`));
-      const gone = marked.filter(isGone).length;
-      const left = marked.length - gone;
-      return [
-        left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
-        gone > 0 &&
-          `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
-      ];
-    },
-  );
+  const counts = (
+    ['warranty', 'link', 'deadline', 'payment', 'history', 'purchase'] as const
+  ).flatMap((item) => {
+    const marked = keys.filter((key) => key.startsWith(`${item}:`));
+    const gone = marked.filter(isGone).length;
+    const left = marked.length - gone;
+    return [
+      left > 0 && `${CONFLICT_NAMES[item]} ${String(left)} つ`,
+      gone > 0 &&
+        `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
+    ];
+  });
   const manual = keys.includes(MANUAL_ITEM) && DOCUMENT_NAMES.manual;
   // 新しい画面が足した項目は、名前が分からない
   return [...names, ...counts, manual].filter(Boolean).join('、') || 'ほかの項目';

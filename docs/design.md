@@ -1,6 +1,6 @@
 # 設計
 
-2026-12-27 時点の方針。コードの分け方は [architecture.md](architecture.md)、できるようにすることは [requirements.md](requirements.md)、段階ごとの詳しい設計は [stage-2.md](stage-2.md) から [stage-7.md](stage-7.md) まで、写真と PDF の守りは [file-security.md](file-security.md)、開発とリリースの進め方は [release.md](release.md)。
+2026-12-27 時点の方針。コードの分け方は [architecture.md](architecture.md)、できるようにすることは [requirements.md](requirements.md)、段階ごとの詳しい設計は [stage-2.md](stage-2.md) から [stage-7.md](stage-7.md) までと、消耗品の [supplies.md](supplies.md)、写真と PDF の守りは [file-security.md](file-security.md)、開発とリリースの進め方は [release.md](release.md)。
 
 ## 決めたこと
 
@@ -133,6 +133,7 @@ E2EE の例外は、MCP を使う人の要求の間と、エージェントが�
 5. 共有の保管庫 ([stage-5.md](stage-5.md)。済み)
 6. 5 種類の記録と画面 ([stage-6.md](stage-6.md))
 7. 期限の通知 ([stage-7.md](stage-7.md))
+8. 消耗品 ([supplies.md](supplies.md)。最初の本番の次の版)
 
 残りの段は、次の順に進める。1 段 = 1 PR。同じ行の 2 つは、同じファイルを触らないので並行してよい。
 
@@ -151,7 +152,7 @@ E2EE の例外は、MCP を使う人の要求の間と、エージェントが�
 
 - 並行する 2 つがどちらもマイグレーションを足すときは、番号は先に取り込むほうから付ける
 - 10 の後に、セキュリティレビューを 1 回してから、本番のスイッチを入れる
-- 最初の本番の後: 写真からの期限の読み取り、オーナーの引き継ぎ、書き出した ZIP の読み込み
+- 最初の本番の後: 消耗品 (S-1 → S-2 → S-3)、写真からの期限の読み取り、オーナーの引き継ぎ、書き出した ZIP の読み込み
 
 ## 技術の確認の結果
 

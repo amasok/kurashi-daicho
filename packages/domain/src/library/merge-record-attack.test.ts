@@ -73,7 +73,7 @@ function change(next: Random, product: Product, value: () => string): Product {
     case 4:
       if (item === 'deadline') return put({ name: value() });
       if (item === 'payment') return put({ name: value() });
-      if (item === 'history') return put({ note: value() });
+      if (item === 'history' || item === 'purchase') return put({ note: value() });
       if (item === 'link') return put({ name: value() });
       return put({ notice: [n()] });
     case 5:

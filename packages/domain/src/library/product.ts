@@ -33,13 +33,22 @@ export const MAX_THUMBNAIL_BYTES = 4096;
 export const MAX_PRICE = 999_999_999;
 /** 保証の長さの上限 (月) */
 export const MAX_WARRANTY_MONTHS = 1200;
-// 次の 4 つと、足した項目の文の長さは、リンクの数と同じく、足すときだけ断る
+// 次の 4 つと、足した項目の文の長さ、買った記録の上限は、リンクの数と同じく、足すときだけ見る
 /** 1 つの記録に入れられる期限の数 */
 export const MAX_DEADLINES = 20;
 /** 1 つの記録に入れられる支払いの数 */
 export const MAX_PAYMENTS = 10;
 /** 1 つの記録に入れられる、更新と金額の記録の数 */
 export const MAX_HISTORY = 60;
+/** 1 つの記録に入れられる、買った記録の数。超えたら、古いものから外す */
+export const MAX_PURCHASES = 100;
+/** 買った量と、標準の量の上限と下限 */
+export const MAX_QUANTITY = 999_999;
+export const MIN_QUANTITY = 0.001;
+/** 量の単位、買った店、買った記録のメモの長さの上限。100 回分が、記録の大きさに収まるように短くする */
+export const MAX_UNIT_LENGTH = 10;
+export const MAX_SHOP_LENGTH = 40;
+export const MAX_PURCHASE_NOTE_LENGTH = 100;
 /** 違約金と、更新のメモの長さの上限 */
 export const MAX_SHORT_NOTE_LENGTH = 200;
 /** 期限の長さと、支払いの周期の上限 (月) */
@@ -132,6 +141,25 @@ export interface HistoryEntry {
   readonly note?: string;
 }
 
+/** 消耗品の、1 回に買う標準の量。「1.5 kg」「20 本」 */
+export interface Standard {
+  readonly quantity: number;
+  readonly unit?: string;
+}
+
+/** 買った記録。範囲を外れた値の扱いは `purchases.ts` */
+export interface Purchase {
+  readonly id: string;
+  readonly on: CalendarDate;
+  /** 払った額。税込みの円 */
+  readonly price?: number;
+  /** 買った量。省いたときは、そのときの標準の量を書き込んである */
+  readonly quantity?: number;
+  readonly unit?: string;
+  readonly shop?: string;
+  readonly note?: string;
+}
+
 /** 解約のしかた */
 export interface Cancellation {
   readonly web?: boolean;
@@ -214,12 +242,12 @@ export interface SitePictureState {
 }
 
 /**
- * 製品の記録。車・家・契約・人も、同じ形で持つ。JSON にして暗号化する。
+ * 製品の記録。車・家・契約・人・消耗品も、同じ形で持つ。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
   readonly format: typeof PRODUCT_FORMAT;
-  /** `car`・`home`・`contract`・`person`。なければ製品。入れた後は変えない。知らない値も読む */
+  /** `car`・`home`・`contract`・`person`・`supply`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
   /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
@@ -241,6 +269,8 @@ export interface Product {
   readonly deadlines?: readonly Deadline[];
   readonly payments?: readonly Payment[];
   readonly history?: readonly HistoryEntry[];
+  readonly standard?: Standard;
+  readonly purchases?: readonly Purchase[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly picture?: Picture;
@@ -378,6 +408,21 @@ const HISTORY = {
   note: optional(isAnyText),
 } satisfies Record<keyof HistoryEntry, Check>;
 
+const STANDARD = {
+  quantity: isNumber,
+  unit: optional(isAnyText),
+} satisfies Record<keyof Standard, Check>;
+
+const PURCHASE = {
+  id: isId,
+  on: isDate,
+  price: optional(isNumber),
+  quantity: optional(isNumber),
+  unit: optional(isAnyText),
+  shop: optional(isAnyText),
+  note: optional(isAnyText),
+} satisfies Record<keyof Purchase, Check>;
+
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
   url: optional(isLinkUrl),
@@ -444,6 +489,8 @@ const PRODUCT = {
   deadlines: optional(listOf(DEADLINE)),
   payments: optional(listOf(PAYMENT)),
   history: optional(listOf(HISTORY)),
+  standard: optional(fieldsOf(STANDARD)),
+  purchases: optional(listOf(PURCHASE)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   picture: optional(fieldsOf(PICTURE)),
@@ -464,6 +511,8 @@ export const KNOWN_FIELDS = {
   deadline: Object.keys(DEADLINE),
   payment: Object.keys(PAYMENT),
   history: Object.keys(HISTORY),
+  standard: Object.keys(STANDARD),
+  purchase: Object.keys(PURCHASE),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
 } as const;

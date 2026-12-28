@@ -2,7 +2,8 @@ import { type Kind, KINDS } from '@torisetsu/domain/library';
 import { BackBar, Heading } from './parts.tsx';
 import { ProductPicture } from './pictures.tsx';
 
-const EXAMPLES: Record<Kind, string> = {
+/** 選べる種類と、その例。消耗品は、入れる画面ができるまで出さない (docs/supplies.md の S-2) */
+const EXAMPLES: Record<Exclude<Kind, 'supply'>, string> = {
   product: '保証・説明書',
   car: '車検・保険・税',
   home: '火災保険・点検・税',
@@ -23,7 +24,7 @@ export function KindChoice({
       <BackBar title={<Heading>何を登録しますか</Heading>} onBack={onBack} />
       <main className="column screen product-form">
         <div className="kinds">
-          {(Object.keys(KINDS) as Kind[]).map((kind) => (
+          {(Object.keys(EXAMPLES) as (keyof typeof EXAMPLES)[]).map((kind) => (
             <button
               key={kind}
               type="button"

@@ -77,6 +77,22 @@ export {
   replaceEntry,
   withNotice,
 } from './entries.ts';
+export {
+  addPurchase,
+  type Outlook,
+  type PriceRise,
+  priceRise,
+  type PurchaseInput,
+  type PurchaseProblem,
+  purchasesOf,
+  removePurchase,
+  replacePurchase,
+  supplyOutlook,
+  supplySpending,
+  type UnitPrice,
+  unitPriceOf,
+  withStandard,
+} from './purchases.ts';
 export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
 export { isLinkUrl, linkHost, MAX_URL_LENGTH, readLinkUrl, type UrlProblem } from './link-url.ts';
@@ -145,10 +161,16 @@ export {
   MAX_PAYMENTS,
   MAX_PERIOD_MONTHS,
   MAX_PRICE,
+  MAX_PURCHASE_NOTE_LENGTH,
+  MAX_PURCHASES,
+  MAX_QUANTITY,
+  MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   MAX_THUMBNAIL_BYTES,
+  MAX_UNIT_LENGTH,
   MAX_WARRANTY_MONTHS,
+  MIN_QUANTITY,
   type NewerProduct,
   type ParsedProduct,
   type Payment,
@@ -159,6 +181,8 @@ export {
   type ProductDocument,
   type ProductFile,
   type ProductLink,
+  type Purchase,
+  type Standard,
   type Warranty,
   type WarrantyType,
 } from './product.ts';

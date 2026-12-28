@@ -1,5 +1,6 @@
-import { changedItems, enteredItems, MANUAL_ITEM, manualSource } from './items.ts';
+import { changedItems, enteredItems, itemKey, MANUAL_ITEM, manualSource } from './items.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
+import { droppedPurchases } from './purchase-limit.ts';
 
 type Marked = Product | NewerProduct;
 
@@ -23,7 +24,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
- * 前から残っているものは、そのまま残す
+ * 前から残っているものは、そのまま残す。数の上限で外れた買った記録は、消したことにしない。印が増え続けるため
  */
 export function editedByAgent(
   before: Product,
@@ -32,7 +33,10 @@ export function editedByAgent(
   at: number,
   by?: string,
 ): Product {
-  const unchecked = [...new Set([...uncheckedItems(before), ...changedItems(before, after)])];
+  const dropped = droppedPurchases(before, after).map(({ id }) => itemKey('purchase', id));
+  const unchecked = [
+    ...new Set([...uncheckedItems(before), ...changedItems(before, after)]),
+  ].filter((key) => !dropped.includes(key));
   const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
   return withoutGoneManual({ ...after, editedAt: at, agent: signed(mark, name, at, by) });
 }

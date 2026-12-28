@@ -50,7 +50,7 @@ export const product: Product = {
   editedAt: 1000,
 };
 
-/** 段 6-1 で足した項目が、すべて入った記録 */
+/** 段 6-1 と、消耗品で足した項目が、すべて入った記録。種類に合わない項目も、消さずに残す */
 export const everything: Product = {
   ...product,
   kind: 'car',
@@ -80,7 +80,30 @@ export const everything: Product = {
       note: '架空の工場',
     },
   ],
+  standard: { quantity: 1.5, unit: 'kg' },
+  purchases: [
+    { id: id(71), on: date('2026-10-01'), price: 1200, quantity: 1.5, unit: 'kg' },
+    { id: id(72), on: date('2026-10-31'), price: 1280, shop: 'ほしぞら商店', note: '詰め替え' },
+  ],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
+};
+
+/** 30 日おきに 2 回買った消耗品 */
+export const supply: Product = {
+  format: 1,
+  kind: 'supply',
+  name: 'ほしぞら洗剤',
+  standard: { quantity: 1.5, unit: 'kg' },
+  purchases: [
+    { id: id(81), on: date('2026-10-01'), price: 1200, quantity: 1.5, unit: 'kg' },
+    {
+      ...{ id: id(82), on: date('2026-10-31'), price: 1280, quantity: 1.5, unit: 'kg' },
+      ...{ shop: 'ほしぞら商店', note: '詰め替え' },
+    },
+  ],
+  warranties: [],
+  documents: [],
+  editedAt: 1000,
 };
