@@ -476,7 +476,8 @@ describe('大きさと 100 個', () => {
     }));
 
   it('いっぱいで大きすぎるときは、古いものも外さない', async () => {
-    const { add, agent } = await start();
+    const made = await start();
+    const [{ add }, agent] = [made, await deleter(made)];
     const fields = { purchases: full({ shop: 'あ'.repeat(40) }) };
     // 上限まで、あと少しにする
     const json = JSON.stringify(newProduct({ kind: 'supply', name: '架空の洗剤', ...fields }));
@@ -508,10 +509,13 @@ describe('大きさと 100 個', () => {
   });
 
   it('何度足しても 100 個のままで、印が指すのは残っている記録だけ', async () => {
-    const { add, record, account } = await start();
+    const started = await start();
+    const [{ add, account }, agent] = [started, await deleter(started)];
     const id = await add('架空の洗剤', { purchases: full() });
     const made = [];
-    for (const price of [2, 3, 4]) made.push((await record({ id, price })).purchase.id);
+    for (const price of [2, 3, 4]) {
+      made.push((await agent.read<Recorded>('record_purchase', { id, price })).purchase.id);
+    }
     const saved = await openRecord(account, id);
     expect(saved.purchases).toHaveLength(100);
     expect(saved.agent?.unchecked).toEqual(made.map((each) => `purchase:${each}`));

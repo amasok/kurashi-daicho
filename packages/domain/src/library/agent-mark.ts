@@ -1,4 +1,4 @@
-import { changedItems, enteredItems, itemKey, MANUAL_ITEM, manualSource } from './items.ts';
+import { changedItems, enteredItems, itemKey, LISTS, MANUAL_ITEM, manualSource } from './items.ts';
 import { droppedCareRecords } from './care-limit.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 import { droppedPurchases, droppedStocks } from './purchase-limit.ts';
@@ -70,6 +70,21 @@ export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
 /** エージェントが入れて、まだ人が確かめていない項目の名前 */
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>
   agent?.unchecked ?? [];
+
+/** 数の上限を超えると、古いものが外れる並び。給油は、合計にまとまるので入れない */
+const LIMITED_LISTS = ['purchase', 'stock', 'careLog'] as const;
+
+/**
+ * 書くと、人が入れたか確かめた、買った記録・家にある量・やった記録のどれかがなくなるか。印は、書く前の
+ * 記録で見る。書いた後の印は、外れた記録の分をもう除いてある
+ */
+export const losesChecked = (before: Product, after: Product): boolean =>
+  LIMITED_LISTS.some((item) => {
+    const left = new Set((after[LISTS[item]] ?? []).map(({ id }) => id));
+    return (before[LISTS[item]] ?? []).some(
+      ({ id }) => !left.has(id) && !uncheckedItems(before).includes(itemKey(item, id)),
+    );
+  });
 
 /** 人が確かめた。だれが登録したかは残す */
 export const markChecked = (product: Product): Product => withUnchecked(product, () => false);

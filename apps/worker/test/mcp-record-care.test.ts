@@ -115,14 +115,15 @@ describe('記録する', () => {
   });
 
   it('30 回を超えると、いちばん多いやることの古いものだけが外れ、印も増え続けない', async () => {
-    const { account, add, record } = await start();
+    const { server, browser, account, add } = await start();
+    const deleter = new Agent(server, (await connect(browser, account, { canDelete: true })).text);
     const washes = Array.from({ length: 29 }, (_, index) => ({
       id: `1000000000${String(index + 10)}`,
       ...{ taskId: WASH, on: `2026-11-${String(index + 1).padStart(2, '0')}` },
     }));
     const oil = { id: '200000000000', taskId: OIL, on: '2020-01-01' };
     const id = await add('架空の車', { careLog: [oil, ...washes] });
-    const { record: made } = await record({ id, taskId: WASH });
+    const { record: made } = await deleter.read<Recorded>('record_care', { id, taskId: WASH });
     const saved = await openRecord(account, id);
     expect(saved.careLog).toEqual([oil, ...washes.slice(1), made]);
     expect(saved.agent?.unchecked).toEqual([`careLog:${made.id}`]);
@@ -224,6 +225,32 @@ describe('書かずに返す', () => {
     expect(await logOf(id)).toEqual([last]);
     const checked = await record({ id, taskId: OIL, odometer: 3000, odometerChecked: true });
     expect([checked.recorded, await logOf(id)]).toEqual([true, [last, checked.record]]);
+  });
+});
+
+describe('エージェントに見せない給油', () => {
+  const fills = Array.from({ length: 12 }, (_, index) => ({
+    ...{ id: `3000000000${String(index + 10)}`, quantity: 30 },
+    on: `2026-${index < 2 ? '01' : '11'}-${String(index + 1).padStart(2, '0')}`,
+    odometer: index < 2 ? 54_321 : 10_000 + index * 100,
+  }));
+
+  it('直近 10 回より古い給油とは比べず、日付と距離も返さない', async () => {
+    const { agent, add } = await start();
+    const id = await add('架空の車', { fuel: fills });
+    const input = { id, taskId: OIL, odometer: 12_000 };
+    const { text } = await agent.result('record_care', input);
+    expect(text).not.toContain('54321');
+    expect(text).toContain('"recorded":true');
+  });
+
+  it('直近の給油とは比べる', async () => {
+    const { add, record } = await start();
+    const id = await add('架空の車', { fuel: fills });
+    expect(await record({ id, taskId: OIL, odometer: 9000 })).toMatchObject({
+      recorded: false,
+      odometerMismatch: { on: '2026-11-12', odometer: 11_100 },
+    });
   });
 });
 

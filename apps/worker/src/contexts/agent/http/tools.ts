@@ -116,6 +116,8 @@ const REFUSALS = {
   'read-only': 'このトークンには「追加」の許可がありません。',
   'cannot-delete':
     'このトークンには「削除」の許可がありません。項目を空にすること、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油を消すこと、製品を消すことは、アプリでできます。',
+  'drops-checked':
+    '記録がいっぱいで、足すと、人が入れたか確かめた古い記録が外れて消えます。このトークンには「削除」の許可がないので、足せません。アプリで足してもらうか、「削除」の許可のあるトークンを使うように、人に伝えてください。',
   'unknown-item':
     'warranties・links・deadlines・payments・purchases・stocks・renew・care・careLog・fuel のどれかに、この製品にない id があります。get_product で確かめてください。足すときは、id を付けないでください (買った記録は record_purchase、家にある量は record_stock、やった記録は record_care、給油は record_fuel で足します)。給油は、get_product に出る新しいものだけを直すか消せます。それより古いものは、アプリで変えるように、人に伝えてください。',
   'unsupported-item': `この kind には入れられない項目があります。使えるのは、${FIELDS_BY_KIND} だけです。家のやることに、distance と odometer は使えません。`,

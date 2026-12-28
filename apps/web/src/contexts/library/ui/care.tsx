@@ -53,6 +53,10 @@ export function Care(props: SectionProps) {
                   {...props}
                   seen={seen}
                   outlook={outlook}
+                  onOpen={() => {
+                    // 同じ日にもう 1 回記録しても、結果を伝え直せるようにする
+                    setDone(null);
+                  }}
                   onDone={(text) => {
                     setDone(text);
                   }}
@@ -83,8 +87,14 @@ function TaskRow({
   viewOnly,
   seen,
   outlook,
+  onOpen,
   onDone,
-}: SectionProps & { seen: SeenCare; outlook: CareOutlook; onDone: (text: string) => void }) {
+}: SectionProps & {
+  seen: SeenCare;
+  outlook: CareOutlook;
+  onOpen: () => void;
+  onDone: (text: string) => void;
+}) {
   const [card, panel, setPanel] = usePanel<'done'>();
   const { task } = seen;
   const name = oneLine(task.name);
@@ -115,6 +125,7 @@ function TaskRow({
               disabled={disabled}
               isMain={outlook.status === 'soon'}
               onOpen={() => {
+                onOpen();
                 setPanel('done');
               }}
             />

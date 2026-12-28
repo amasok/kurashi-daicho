@@ -4,6 +4,7 @@ export {
   deleterOf,
   editedByAgent,
   editorOf,
+  losesChecked,
   markChecked,
   uncheckedItems,
 } from './agent-mark.ts';

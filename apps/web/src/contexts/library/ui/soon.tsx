@@ -47,6 +47,8 @@ export function SoonFrame({
                 key={keyOf(row)}
                 {...{ row, today, pane }}
                 onPanel={(isOpen) => {
+                  // 同じものをもう 1 回記録しても、結果を伝え直せるようにする
+                  if (isOpen) setDone(null);
                   const key = keyOf(row);
                   setOpen((keys) => [
                     ...keys.filter((each) => each !== key),

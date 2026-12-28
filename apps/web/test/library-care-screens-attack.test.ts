@@ -13,6 +13,7 @@ import {
   careTaskFields,
   careTaskMistake,
   doneFields,
+  intervalTexts,
   seenCare,
   toCareRecord,
   toCareTask,
@@ -88,6 +89,15 @@ describe('買ってからの距離', () => {
 });
 
 describe('ほかの経路で入った、決まりを外れた値', () => {
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'fortnight', ''])(
+    '知らない単位 %j は、中身を出さずに「分からない単位」とする',
+    (unit) => {
+      expect(intervalTexts({ id: 'a', name: 'a', every: 2, unit })).toEqual([
+        '2 （分からない単位）ごと',
+      ]);
+    },
+  );
+
   const broken = car({
     care: [
       task(1, { every: 1e21, unit: 'fortnight', distance: -5 }),
