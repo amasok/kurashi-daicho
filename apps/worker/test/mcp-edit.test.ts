@@ -271,7 +271,8 @@ describe('直す', () => {
       [{ ...base, manualUrl: 'https://localhost/ひみつ' }, 'manualUrl'],
       // アプリだけで変えるもの
       [{ ...base, documents: [] }, '使える引数'],
-      [{ ...base, disposedOn: '2026-01-01' }, '使える引数'],
+      [{ ...base, disposal: { how: 'sold' } }, '使える引数'],
+      [{ ...base, disposedOn: '2026-02-30' }, 'disposedOn は、暦にある日'],
       [{ ...base, deletedAt: 1 }, '使える引数'],
       [{ ...base, agent: null }, '使える引数'],
     ] as const) {

@@ -276,6 +276,8 @@ export type WriteProblem =
   | 'too-many-deadlines'
   | 'too-many-payments'
   | 'too-many-history'
+  /** 直すと、見えているほかの記録と同じになる */
+  | 'same-history'
   /** 買った記録がいっぱいで、残っているどれよりも古い */
   | 'too-old'
   /** 家にある量の記録がいっぱいで、残っているどれよりも古い */

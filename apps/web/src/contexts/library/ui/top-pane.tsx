@@ -12,7 +12,7 @@ import { Icon, ProductPicture } from './pictures.tsx';
 export interface TopPaneProps extends ScreenProps {
   /** すべての保管庫の、使っているもの */
   readonly items: readonly ListItem[];
-  /** すべての保管庫の、手放したもの */
+  /** すべての保管庫の、手放したものと、解約済みの契約 */
   readonly disposed: readonly ListItem[];
   /** 横に開いている記録 */
   readonly selected: string | null;

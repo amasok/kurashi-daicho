@@ -16,6 +16,7 @@ import {
   agentName,
   calledName,
   creatorText,
+  partingOf,
   problemText,
   productTitle,
   vaultName,
@@ -86,7 +87,9 @@ export function DeletedScreen({ library, state, navigation, writable, delivery }
               restore={() =>
                 act(
                   calledName(entry.product),
-                  entry.product.disposedOn ? '「手放したもの」に戻しました' : '戻しました',
+                  entry.product.disposedOn
+                    ? `「${partingOf(entry.product).group}」に戻しました`
+                    : '戻しました',
                   library.restore(entry),
                 )
               }

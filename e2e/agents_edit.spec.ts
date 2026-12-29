@@ -10,6 +10,7 @@ import {
   pressReady,
   row,
   sent,
+  startNew,
   tab,
   title,
 } from './support/library.ts';
@@ -66,6 +67,36 @@ test('エージェントが直した項目に印が付き、確かめると消�
   await expect(row(page, KETTLE)).toBeVisible();
   await sent(page);
   expect((await find(KETTLE)).id).toBe(id);
+});
+
+test('エージェントが解約済みにした契約は、「確かめるもの」に出て、確かめるか戻せる', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { recoveryKey } = await signUp(page, 'e2e-368@example.com');
+  await tab(page, '一覧').click();
+  await startNew(page, '契約');
+  await fill(page, { 名前: '架空の回線' });
+  await pressReady(page, '保存する');
+  await sent(page);
+  const { call, find } = await connectAgent(page, request, recoveryKey);
+  const change = { ...(await find('架空の回線')), disposedOn: '2026-03-14' };
+  expect(await call('update_product', change)).toContain('"updated":true');
+
+  await page.goto('/list');
+  const narrow = page.getByRole('button', { name: /^確かめるもの/ });
+  await expect(narrow).toHaveText('確かめるもの 1 件');
+  await narrow.click();
+  const ended = page.getByRole('region', { name: '解約済みの契約' });
+  await expect(ended.getByRole('link')).toContainText(`${AGENT} が直した。確かめてください`);
+  await fits(page);
+  await ended.getByRole('link').click();
+  await expect(note(page)).toContainText('解約した日');
+  await pressReady(page, '一覧に戻す');
+  await expect(note(page)).toHaveCount(0);
+  await tab(page, '一覧').click();
+  await expect(narrow).toHaveCount(0);
 });
 
 test('オフラインで直した所をエージェントも直していたら、名前を見て選ぶ', async ({

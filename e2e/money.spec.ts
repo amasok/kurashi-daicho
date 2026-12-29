@@ -454,3 +454,64 @@ test('重なりを選ぶ画面でも隠し、押したときだけ見せる。�
   await hidesAll(page, '734519', '862947');
   await phone.close();
 });
+
+test('契約を解約済みにすると、期限とお金から外れ、一覧の下で記録を見られ、戻せる', async ({
+  page,
+}) => {
+  await signUp(page, 'e2e-369@example.com');
+  const errors = watchErrors(page);
+  await contract(page, 'ほしぞら動画配信', '990', '毎月');
+  const detail = new URL(page.url()).pathname;
+  await expect(tab(page, 'お金')).toBeVisible();
+
+  // 消すときに、解約したことにする道を伝える
+  await pressReady(page, 'この記録を消す');
+  await expect(page.getByText(/「解約した」にすると、記録が残ります/)).toBeVisible();
+  await button(page, 'やめる').click();
+
+  await pressReady(page, '解約した');
+  const panel = page.getByRole('form', { name: '解約した' });
+  await expect(panel.getByRole('radio')).toHaveCount(0);
+  await expect(panel.getByLabel(/いくらで|相手/)).toHaveCount(0);
+  const today = await page.evaluate(() => new Date().toLocaleDateString('sv-SE'));
+  await expect(panel.getByLabel('解約した日')).toHaveValue(today);
+  await look(page, '40-end-panel');
+  await fill(page, { 解約した日: '2999-01-01' });
+  await pressReady(page, '解約済みにする');
+  await expect(panel.getByText(/終わる日が来てから、「解約した」に/)).toBeVisible();
+  await expect(panel.getByLabel('解約した日')).toBeFocused();
+  await fill(page, { 解約した日: '2026-03-14', メモ: '見る番組がなくなったので、別の配信へ' });
+  await pressReady(page, '解約済みにする');
+  await expect(page.getByText('解約済みの契約に移しました。')).toBeFocused();
+  const done = page.getByText('2026年3月14日に解約しました');
+  await expect(done).toContainText('見る番組がなくなったので、別の配信へ');
+  await expect(section(page, 'お金')).toContainText('毎月 990円');
+  await expect(button(page, '解約した')).toHaveCount(0);
+  await sent(page);
+  await look(page, '41-ended');
+  // 払っているものがなくなったので、お金は出さない
+  await expect(tab(page, 'お金')).toHaveCount(0);
+
+  // 使っている契約がなくても、契約で絞れる
+  await tab(page, '一覧').click();
+  await startNew(page, '家');
+  await fill(page, { 名前: '給湯器' });
+  await pressReady(page, '保存する');
+  await sent(page);
+  await tab(page, '一覧').click();
+  await page.getByRole('group', { name: '種類' }).getByRole('button', { name: '契約' }).click();
+  await expect(row(page, '給湯器')).toHaveCount(0);
+  const ended = section(page, '解約済みの契約');
+  await expect(ended.getByRole('link')).toContainText('2026年3月14日に解約');
+  await expect(section(page, '手放したもの')).toHaveCount(0);
+  await look(page, '42-ended-list');
+  await page.getByLabel('探す').fill('別の配信');
+  await expect(row(page, 'ほしぞら動画配信')).toContainText('2026年3月14日に解約');
+
+  await page.goto(detail);
+  await pressReady(page, '一覧に戻す');
+  await expect(done).toHaveCount(0);
+  await expect(button(page, '解約した')).toBeVisible();
+  await expect(tab(page, 'お金')).toBeVisible();
+  expect(errors).toEqual([]);
+});

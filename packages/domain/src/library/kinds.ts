@@ -78,7 +78,7 @@ export const KINDS = {
   },
   contract: {
     name: '契約',
-    fields: [...COMMON, 'siteUrl', 'cancellation'],
+    fields: [...COMMON, 'siteUrl', 'cancellation', 'disposal'],
     documents: 'below-deadlines',
   },
   // 番号と画像の入る所を作らない。更新のメモも、メモと同じに扱う

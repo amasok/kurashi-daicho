@@ -39,6 +39,7 @@ import {
   replaceCareRecord,
   replaceCareTask,
   replaceEntry,
+  replaceHistory,
   replaceFill,
   replacePurchase,
   replaceStock,
@@ -199,7 +200,7 @@ export function createEntries({
 
     editHistory: (productId: string, seen: HistoryEntry, entry: HistoryEntry): Result =>
       change(productId, 'history', seen, (product) =>
-        replaceEntry(product, 'history', withinKind(product, entry, seen), now()),
+        replaceHistory(product, withinKind(product, entry, seen), now()),
       ),
 
     /** 「人」に、前の画面で入れたメモを消す */

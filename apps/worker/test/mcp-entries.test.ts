@@ -828,3 +828,91 @@ it('「人」は、足した引数で探しても直しても、ないものと�
   });
   expect(await listed.text()).not.toMatch(/person|「人」/);
 });
+
+describe('手放した・解約した', () => {
+  const PAID = {
+    ...CONTRACT,
+    deadlines: [{ id: D1, name: '更新', action: 'auto', dueOn: '2027-01-10', months: 1 }],
+    payments: [{ id: P1, name: '月額', x: 1 }],
+    history: [{ id: H1, on: '2026-01-10', paymentId: P1, amount: 980, every: 1 }],
+    y: 1,
+  };
+
+  it('「追加」だけで、解約した日とメモを付けられる。期限といまの支払いから外れ、記録は残る', async () => {
+    const { editor, register, record, change } = await setUp();
+    const id = await register(PAID);
+    const input = { disposedOn: TODAY, disposalNote: '乗り換え' };
+    const { updated, product } = await change(editor, id, 1, input);
+    expect(updated).toBe(true);
+    expect(product).toMatchObject({
+      ...{ disposedOn: TODAY, disposal: { note: '乗り換え' } },
+      ...{ history: PAID.history, cancellation: { web: true } },
+    });
+    const { products } = await editor.read('find_products', { kind: 'contract' });
+    expect(products).toEqual([expect.objectContaining({ id, disposedOn: TODAY })]);
+    expect(products[0]).not.toHaveProperty('nextDeadline');
+    expect(products[0]).not.toHaveProperty('payments');
+    const written = await record(id);
+    expect(written).toMatchObject({ ...PAID, disposedOn: TODAY, disposal: { note: '乗り換え' } });
+    expect(written.agent?.unchecked).toEqual(['disposedOn', 'disposal']);
+    expect((await change(editor, id, 1, input)).updated).toBe(false);
+  });
+
+  it('日付を直しても、渡さなかったメモと、手放した記録は残る', async () => {
+    const { editor, register, record, change } = await setUp();
+    const disposal = { how: 'sold', amount: 1, to: '架空の店', x: 1 };
+    const car = await register({ ...CAR, disposedOn: '2026-12-01', disposal });
+    await change(editor, car, 1, { disposedOn: '2026-12-02' });
+    expect(await record(car)).toMatchObject({ disposedOn: '2026-12-02', disposal });
+    // 日のない記録は、前の画面で取り消した残りなので、使わない
+    const left = await register({ ...PAID, disposal });
+    await change(editor, left, 1, { disposedOn: '2026-12-02' });
+    expect(await record(left)).not.toHaveProperty('disposal');
+  });
+
+  it('戻すには「削除」の許可が要り、日も記録も消える', async () => {
+    const { editor, remover, register, record, change } = await setUp();
+    const id = await register({ ...PAID, disposedOn: '2026-12-01', disposal: { note: 'a' } });
+    const before = await stored();
+    const refused = await editor.result('update_product', { id, version: 1, disposedOn: null });
+    expect(refused.text).toContain('「削除」の許可');
+    expect(await stored()).toBe(before);
+    expect((await change(remover, id, 1, { disposedOn: null })).updated).toBe(true);
+    expect(await record(id)).not.toHaveProperty('disposedOn');
+    expect(await record(id)).not.toHaveProperty('disposal');
+  });
+
+  it('先の日付、日付のないメモ、契約でないもののメモは断り、書かない', async () => {
+    const { remover, register } = await setUp();
+    const id = await register(PAID);
+    const car = await register(CAR);
+    const before = await stored();
+    const refusal = async (target: string, input: object) => {
+      const { isError, text } = await remover.result('update_product', {
+        ...{ id: target, version: 1 },
+        ...input,
+      });
+      expect(isError).toBe(true);
+      return text;
+    };
+    expect(await refusal(id, { disposedOn: '2026-12-27' })).toContain('終わる日が来てから');
+    expect(await refusal(id, { disposalNote: 'a' })).toContain('disposedOn の日付と一緒に');
+    expect(await refusal(id, { disposedOn: null, disposalNote: 'a' })).toContain('一緒に');
+    expect(await refusal(car, { disposedOn: TODAY, disposalNote: 'a' })).toContain(
+      'disposalNote は contract だけ',
+    );
+    expect(await stored()).toBe(before);
+  });
+
+  it('解約済みの同じ名前の契約があっても、確かめれば、また足せる', async () => {
+    const { editor, register } = await setUp();
+    const id = await register({ ...PAID, disposedOn: '2026-12-01' });
+    const again = { kind: 'contract', name: PAID.name };
+    const found = await editor.read('add_product', again);
+    expect(found).toMatchObject({ added: false, similar: [{ id, disposedOn: '2026-12-01' }] });
+    expect(found.message).toContain('契約し直した');
+    expect(await editor.read('add_product', { ...again, notDuplicateOf: [id] })).toMatchObject({
+      added: true,
+    });
+  });
+});

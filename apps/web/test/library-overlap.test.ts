@@ -10,7 +10,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { Overlap } from '../src/contexts/library/application/state.ts';
-import { sideText } from '../src/contexts/library/ui/messages.ts';
+import { itemName, sideText, uncheckedText } from '../src/contexts/library/ui/messages.ts';
 import { OverlapPicker } from '../src/contexts/library/ui/overlap.tsx';
 
 const AT = Date.UTC(2026, 11, 20);
@@ -113,4 +113,23 @@ it('期限・支払い・記録・解約・手放した記録の、両方の値�
   const html = screen(theirs, 'device', mine);
   expect(html).toContain('「解約のしかた」は');
   expect(html).toContain('Web ではできない');
+});
+
+it('契約の解約は、手放したと書かない', () => {
+  const day = parseCalendarDate('2026-03-14') ?? expect.fail();
+  const base: Product = { ...BASE, kind: 'contract' };
+  const mine: Product = { ...base, disposedOn: day, disposal: { note: '高いので\n乗り換え' } };
+  const conflict = { key: 'disposedOn', item: 'disposedOn', mine: day, theirs: undefined };
+  const text = (side: 'mine' | 'theirs') =>
+    sideText(conflict as Parameters<typeof sideText>[0], side, base, base);
+  expect([text('mine'), text('theirs')]).toEqual(['2026年3月14日に解約', '解約していない']);
+  expect(itemName('disposedOn', 'contract')).toBe('解約した日');
+  expect(itemName('disposedOn', 'car')).toBe('手放した日');
+  const html = screen({ ...mine, disposal: { note: '別のメモ' } }, 'device', mine);
+  expect(html).toContain('「解約したときのメモ」は');
+  expect(html).toContain('高いので\n乗り換え');
+  expect(html).toContain('別のメモ');
+  expect(uncheckedText(editedByAgent(base, mine, '手伝い', AT))).toBe(
+    '解約した日、解約したときのメモ',
+  );
 });

@@ -863,6 +863,7 @@ const FUEL_CHANGE =
   'fuel の 1 つずつは id・on・price・quantity・odometer・full・shop・note だけで書き、id は必ず渡してください。給油を足すときは、record_fuel を使ってください';
 /** どれも、1 つ直すたびに記録の全部の大きさを測る。一緒に受け取ると、CPU の枠を超える */
 const FUEL_ALONE = 'fuel は、care・careLog と分けて呼んでください';
+const DISPOSAL_NOTE = 'disposalNote は、disposedOn の日付と一緒に渡してください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
 /** 渡さなかった項目は変えない。`null` は「空にする」 */
@@ -1220,6 +1221,15 @@ export const updateProductArgumentsSchema = z
         .describe(
           '更新の手続きが済んだ期限 (action が renew のもの) を、次へ進め、記録 (history) を 1 つ足す',
         ),
+      disposedOn: dateOf('disposedOn')
+        .nullable()
+        .optional()
+        .describe(
+          `手放した日。契約なら解約した日、消耗品なら買うのをやめた日。今日までの日。渡すと、期限のお知らせが止まり、期限とお金の合計から外れる。null は、使っているものに戻し、手放した記録も消す (「削除」の許可が要る)`,
+        ),
+      disposalNote: lineOf('disposalNote', MAX_SHORT_NOTE_LENGTH)
+        .optional()
+        .describe('解約したときのメモ。契約だけで使え、disposedOn の日付と一緒に渡す'),
       manualUrl: manualUrlSchema,
       removeWarrantyIds:
         removedSchema('removeWarrantyIds').describe('消す保証の id (「削除」の許可が要る)'),
@@ -1250,7 +1260,7 @@ export const updateProductArgumentsSchema = z
         '消す給油の id (「削除」の許可が要る)',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
   )
   .refine((input) => {
     const {
@@ -1291,6 +1301,10 @@ export const updateProductArgumentsSchema = z
     ({ fuel = [], care = [], careLog = [] }) =>
       fuel.length === 0 || care.length + careLog.length === 0,
     FUEL_ALONE,
+  )
+  .refine(
+    ({ disposedOn, disposalNote }) => disposalNote === undefined || typeof disposedOn === 'string',
+    DISPOSAL_NOTE,
   );
 
 const NAME = 'name は、get_product が返した、いまの名前をそのまま渡してください';

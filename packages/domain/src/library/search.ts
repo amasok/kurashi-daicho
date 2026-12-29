@@ -30,6 +30,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     KINDS[kindOf(product)].name,
     ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
     disposalOf(product)?.to,
+    disposalOf(product)?.note,
     ...bought,
     ...cared,
     ...filled,

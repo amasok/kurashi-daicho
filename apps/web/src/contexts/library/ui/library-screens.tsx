@@ -8,9 +8,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Bytes } from '@torisetsu/crypto';
-import { type Kind, kindOf } from '@torisetsu/domain/library';
+import type { Kind } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
-import { type ListItem, listDisposed, listProducts, search } from '../application/lists.ts';
+import {
+  filterKinds,
+  type ListItem,
+  listDisposed,
+  listProducts,
+  search,
+} from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
 import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
 import { DeadlineScreen } from './deadline-form.tsx';
@@ -153,8 +159,10 @@ export function LibraryScreens({
   }
   if (route.screen !== topName && !isSheet && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
-  if (unchecked && !items.some(({ entry }) => needsCheck(state, entry))) setUnchecked(false);
-  if (kind !== null && !items.some(({ entry }) => kindOf(entry.product) === kind)) setKind(null);
+  if (unchecked && ![...items, ...disposed].some(({ entry }) => needsCheck(state, entry))) {
+    setUnchecked(false);
+  }
+  if (kind !== null && !filterKinds(items, disposed).includes(kind)) setKind(null);
 
   if (state.status === 'unavailable') {
     return (

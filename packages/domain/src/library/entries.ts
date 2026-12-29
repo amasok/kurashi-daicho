@@ -1,5 +1,5 @@
 import { markItemChecked } from './agent-mark.ts';
-import { twinsOf } from './history.ts';
+import { hidesShown, twinsOf } from './history.ts';
 import { itemKey, type ListItem, LISTS } from './items.ts';
 import {
   type Deadline,
@@ -62,6 +62,16 @@ export function replaceEntry<Name extends Entry>(
     replaced.filter(({ id }) => !hidden.includes(id)),
     now,
   );
+}
+
+/** 更新か金額の記録を直す。見えているほかの記録と同じになるなら断る。人が消していない記録を、隠して消さないため */
+export function replaceHistory(
+  product: Product,
+  entry: HistoryEntry,
+  now: number,
+): Product | 'same-history' {
+  const replaced = replaceEntry(product, 'history', entry, now);
+  return hidesShown(product, replaced) ? 'same-history' : replaced;
 }
 
 /** 期限を消す。更新の記録は残し、一緒に払う支払いは、期限と切り離す */

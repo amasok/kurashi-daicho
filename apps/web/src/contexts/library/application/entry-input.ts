@@ -300,23 +300,28 @@ export interface DisposalInput {
   readonly how: DisposalWay | '';
   readonly amount: string;
   readonly to: string;
+  /** 契約だけ */
+  readonly note: string;
 }
 
 export function disposalMistake(
-  { disposedOn, amount, to }: DisposalInput,
+  { disposedOn, amount, to, note }: DisposalInput,
   today: CalendarDate,
-): 'disposedOn' | 'amount' | 'to' | null {
+): 'disposedOn' | 'amount' | 'to' | 'note' | null {
   const on = parseCalendarDate(disposedOn);
   if (!on || on > today) return 'disposedOn';
   if (amount.trim() !== '' && parsePrice(amount) === undefined) return 'amount';
-  return to.trim().length > MAX_TEXT_LENGTH ? 'to' : null;
+  if (to.trim().length > MAX_TEXT_LENGTH) return 'to';
+  return note.trim().length > MAX_SHORT_NOTE_LENGTH ? 'note' : null;
 }
 
-export function toDisposal({ how, amount: text, to: entered }: DisposalInput): Disposal {
-  const [amount, to] = [parsePrice(text), entered.trim()];
+export function toDisposal(input: DisposalInput): Disposal {
+  const { how } = input;
+  const [amount, to, note] = [parsePrice(input.amount), input.to.trim(), input.note.trim()];
   return {
     ...(how !== '' && { how }),
     ...(amount !== undefined && { amount }),
     ...(to && { to }),
+    ...(note && { note }),
   };
 }

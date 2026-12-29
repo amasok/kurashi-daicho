@@ -8,6 +8,7 @@ import {
   type DeadlineAction,
   disposalOf,
   type HistoryEntry,
+  hidesShown,
   historyOf,
   initialMonths,
   isEqual,
@@ -91,7 +92,10 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       ...{ web: cancellation.web, url: cancellation.url, phone: cancellation.phone },
       ...{ fee: cancellation.fee, note: cancellation.note },
     },
-    disposal: disposal && { how: disposal.how, amount: disposal.amount, to: disposal.to },
+    disposal: disposal && {
+      ...{ how: disposal.how, amount: disposal.amount, to: disposal.to },
+      note: showsNotes ? disposal.note : undefined,
+    },
   };
 }
 
@@ -125,6 +129,8 @@ export const hasUnsupported = (
         | 'stocks'
         | 'vehicle'
         | 'fuel'
+        | 'disposedOn'
+        | 'disposalNote'
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
@@ -146,6 +152,8 @@ export const hasUnsupported = (
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||
     isRefused('fuel', input.fuel) ||
+    isRefused('disposal', input.disposedOn) ||
+    (hasValue(input.disposalNote) && kind !== 'contract') ||
     // 家には、走行距離がない
     (input.care ?? []).some(({ distance }) => isRefused('vehicle', distance)) ||
     (input.careLog ?? []).some(({ odometer }) => isRefused('vehicle', odometer)) ||
@@ -407,9 +415,7 @@ function changeHistory(
         .map((other) => (other === found ? entry : other)),
     };
   }
-  // 数では比べない。隠れていたものが 1 つ見えると、同じになった記録と差し引きされる
-  const shown = new Set(historyOf(after).map(({ id }) => id));
-  return historyOf(product).every(({ id }) => shown.has(id)) ? after : 'same-history';
+  return hidesShown(product, after) ? 'same-history' : after;
 }
 
 function changePayments(

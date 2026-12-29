@@ -2029,9 +2029,9 @@ export function createLibrary(ports: LibraryPorts) {
     prefer,
 
     /**
-     * 手放した日を付けて、「手放したもの」に移す。ほかの項目は変えない
+     * 手放した日 (契約なら解約した日) を付けて、使っているものから外す。ほかの項目は変えない
      * @param disposedOn null なら、一覧に戻す
-     * @param disposal どうしたか・金額・相手
+     * @param disposal どうしたか・金額・相手。契約ならメモ
      */
     dispose: (
       { id }: ProductEntry,
