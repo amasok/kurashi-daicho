@@ -49,16 +49,20 @@ export function PasskeySetupScreen({ identity, view, state }: ScreenProps<'passk
             パスキーの種類によっては、ログインだけに使えます。そのときは、作った後に伝えます。
           </p>
           <ProblemText problem={state.problem} />
+          <div role="status">
+            {state.busy && (
+              <p className="aside">
+                {registering
+                  ? '確かめる画面が出ないか、進まないときは、「あとで作る」で先へ進めます。パスキーは、後から設定で足せます。'
+                  : '確かめる画面が出ないか、進まないときは、左上から戻れます。'}
+              </p>
+            )}
+          </div>
           <MainButton busy={state.busy}>
             {view.started ? 'もう一度確かめる' : 'パスキーを作る'}
           </MainButton>
           {registering && (
-            <button
-              type="button"
-              className="button button-text"
-              aria-disabled={state.busy}
-              onClick={leave}
-            >
+            <button type="button" className="button button-text" onClick={leave}>
               あとで作る
             </button>
           )}

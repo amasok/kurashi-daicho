@@ -805,6 +805,13 @@ export class FakeBrowser {
     this.#authenticator = authenticator;
   }
 
+  /** どのタブの操作も、1 つずつ行う */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#queue.then(work);
+    this.#queue = turn.catch(() => undefined);
+    return turn;
+  }
+
   /** まだ起動していないタブ */
   tab(
     connectAgent: IdentityPorts['connectAgent'] = () => Promise.resolve(),
@@ -819,11 +826,7 @@ export class FakeBrowser {
       api: this.server.api,
       store: this.store,
       authenticator: this.#authenticator,
-      exclusive: (work) => {
-        const turn = this.#queue.then(work);
-        this.#queue = turn.catch(() => undefined);
-        return turn;
-      },
+      exclusive: (work) => this.exclusive(work),
       tabs: {
         announce: (message) => {
           for (const listener of this.#listeners) if (listener !== own) listener(message);

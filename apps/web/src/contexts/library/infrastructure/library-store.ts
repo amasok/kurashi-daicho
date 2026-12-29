@@ -86,7 +86,7 @@ type Stores = Readonly<Record<(typeof STORES)[number], IDBObjectStore>>;
 export function libraryStore(): LibraryStore {
   return {
     retain: (accountIds) =>
-      transact('readwrite', async (stores) => {
+      transactInTurn('readwrite', async (stores) => {
         const waiting = await waitingFiles(stores);
         const placed = (await done(stores.files.getAllKeys())) as FileKey[];
         for (const key of placed) {
@@ -102,7 +102,7 @@ export function libraryStore(): LibraryStore {
       }),
 
     admit: (accountId, vaultIds) =>
-      transact('readwrite', async ({ vaults }) => {
+      transactInTurn('readwrite', async ({ vaults }) => {
         for (const vaultId of vaultIds) {
           const key: VaultKey = [accountId, vaultId];
           if ((await done(vaults.count(key))) > 0) continue;
@@ -167,7 +167,7 @@ export function libraryStore(): LibraryStore {
       }),
 
     unsent: () =>
-      transact('readonly', async ({ outbox }) => {
+      transactInTurn('readonly', async ({ outbox }) => {
         const [keys, rows] = await Promise.all([
           done(outbox.getAllKeys()) as Promise<ProductKey[]>,
           done(outbox.getAll()) as Promise<PendingRow[]>,
@@ -180,7 +180,7 @@ export function libraryStore(): LibraryStore {
       }),
 
     discard: (accountId, revisions) =>
-      transact('readwrite', async (stores) => {
+      transactInTurn('readwrite', async (stores) => {
         const { outbox } = stores;
         const keys = (await done(outbox.getAllKeys(ofAccount(accountId)))) as ProductKey[];
         for (const key of keys) {
@@ -548,12 +548,19 @@ function within(key: readonly string[]): IDBKeyRange {
   return IDBKeyRange.bound(key, [...key, []]);
 }
 
+/** identity の順番 (Web Locks) の中で呼ばれるもの。DB が開かなければ、待つのをやめて順番を放す */
+const transactInTurn = <T>(
+  mode: IDBTransactionMode,
+  work: (stores: Stores) => Promise<T>,
+): Promise<T> => transact(mode, work, OPEN_TIMEOUT);
+
 /** 書き終わるまで待つ。途中で失敗したら、何も変えない */
 async function transact<T>(
   mode: IDBTransactionMode,
   work: (stores: Stores) => Promise<T>,
+  timeout?: number,
 ): Promise<T> {
-  const database = await open();
+  const database = await open(timeout);
   try {
     // 「保存しました」と伝えた変更が、電源が落ちても残るようにする
     const transaction = database.transaction(STORES, mode, {
@@ -605,8 +612,21 @@ function abort(transaction: IDBTransaction): void {
   }
 }
 
-function open(): Promise<IDBDatabase> {
+/**
+ * 順番の中で、DB が開くのを待つ長さ。答えがないまま待ち続けると、ほかのタブの起動まで止める。
+ * 開く前にやめるので、後から何かを書くことはない
+ */
+const OPEN_TIMEOUT = 15_000;
+
+/** @param timeout この長さで開かなければ失敗にする。なければ、開くまで待つ */
+function open(timeout?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let expired = false;
+    const expire = () => {
+      expired = true;
+      reject(new Error('cannot open'));
+    };
+    const timer = timeout === undefined ? undefined : setTimeout(expire, timeout);
     const request = indexedDB.open(DATABASE, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const { objectStoreNames: names } = request.result;
@@ -615,9 +635,12 @@ function open(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => {
-      resolve(request.result);
+      clearTimeout(timer);
+      if (expired) request.result.close();
+      else resolve(request.result);
     };
     request.onerror = () => {
+      clearTimeout(timer);
       reject(new Error('cannot open'));
     };
   });

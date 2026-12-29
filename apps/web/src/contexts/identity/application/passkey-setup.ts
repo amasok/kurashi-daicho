@@ -92,11 +92,15 @@ export class PasskeySetup {
 
   async #create(locked: <T>(work: () => Promise<T>) => Promise<T>): Promise<CreatedPasskey> {
     const { challenge, rpId, registeredIds, name } = await locked(async () => {
+      // 順番を待つ間にやめていたら、頼まれていない確かめの画面を出さない
+      this.#checkNotDisposed();
       await this.#checkSession();
       const email = await this.#api.email();
+      this.#checkNotDisposed();
       return { ...(await this.#api.passkeyRegistrationChallenge()), name: email };
     });
     if (registeredIds.length >= MAX_PASSKEYS) throw new PasskeyError('passkey-limit');
+    this.#checkNotDisposed();
     const { attestation, place, prf } = await this.#authenticator.create({
       challenge,
       rpId,
@@ -110,8 +114,15 @@ export class PasskeySetup {
       this.#authenticator.forgetUnknown(rpId, attestation.id);
       throw new PasskeyError('passkey-cancelled');
     }
-    const keyWrap = prf === 'ask-again' ? prf : await this.#wrap(attestation.id, prf);
-    return { challenge, rpId, attestation, place, keyWrap, sent: false };
+    try {
+      const keyWrap = prf === 'ask-again' ? prf : await this.#wrap(attestation.id, prf);
+      this.#checkNotDisposed();
+      return { challenge, rpId, attestation, place, keyWrap, sent: false };
+    } catch (error) {
+      // 包む間にやめた。まだ #created に入れていないので、dispose では消えない
+      this.#authenticator.forgetUnknown(rpId, attestation.id);
+      throw error;
+    }
   }
 
   async #wrap(id: string, prf: PrfOutput | null): Promise<Bytes | null> {
@@ -136,20 +147,24 @@ export class PasskeySetup {
     if (resending && (await this.#isRegistered(attestation.id))) return;
     this.#checkNotDisposed();
     const authKey = await deriveAuthKey(this.#accountKey);
-    created.sent = true;
     try {
+      // 導く間にやめたら、端末からはもう消してある。サーバーにだけ足さない
+      this.#checkNotDisposed();
+      created.sent = true;
       await this.#api.addPasskey(authKey, challenge, { attestation, place, keyWrap });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
       // 確かめる前に断られたので、足せていない
       if (!resending && (code === 'too-many-requests' || code === 'forbidden')) {
         created.sent = false;
+        // 送っている間にやめていれば、もう送り直さない
+        if (this.#disposed) this.#abandon(created);
       }
       if (code === 'passkey-rejected') {
         // 前に送った分か、ブラウザが自動で送り直した分が、先に届いていたのかもしれない
         if (await this.#isRegistered(attestation.id)) return;
         // サーバーがはっきり断った。作り直せるように、端末に残ったほうは消してもらう
-        this.#abandon();
+        this.#abandon(created);
       }
       throw error;
     } finally {
@@ -175,8 +190,7 @@ export class PasskeySetup {
     if (this.#disposed) throw new PasskeyError('passkey-cancelled');
   }
 
-  #abandon(): void {
-    const created = this.#created;
+  #abandon(created = this.#created): void {
     this.#created = null;
     if (!created) return;
     this.#authenticator.forgetUnknown(created.rpId, created.attestation.id);

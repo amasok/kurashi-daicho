@@ -1049,10 +1049,11 @@ export function createIdentity(ports: IdentityPorts) {
     createPasskey: (): Promise<void> =>
       perform(async () => {
         const account = opened;
-        if (!setup || !account) return settled(look);
+        const mine = setup;
+        if (!mine || !account) return settled(look);
         let opensKeys: boolean;
         try {
-          opensKeys = await setup.passkey.run(exclusive);
+          opensKeys = await mine.passkey.run(exclusive);
         } catch (error) {
           const problem = problemOf(error);
           return {
@@ -1060,13 +1061,21 @@ export function createIdentity(ports: IdentityPorts) {
             problem: problem === 'passkey-rejected' ? 'passkey-not-added' : problem,
           };
         }
-        closeSetup();
+        // 待つ間に先へ進み、また作り始めていれば、そちらは閉じない
+        if (setup === mine) closeSetup();
         return { view: opensKeys ? openView(account, 'online') : { screen: 'passkey-login-only' } };
       }),
 
-    /** パスキーを作らずに、または作り終えて、中身に戻る */
+    /**
+     * パスキーを作らずに、または作り終えて、中身に戻る。認証器やほかのタブを待っている間でも、
+     * 待つのをやめて進める。後から認証器が作り終えたら、PasskeySetup が消してもらう
+     */
     async leavePasskeySetup(): Promise<void> {
-      if (state.busy) return;
+      if (state.busy) {
+        if (state.view.screen !== 'passkey-setup') return;
+        epoch += 1;
+        update({ busy: false });
+      }
       closeSetup();
       return backToOpen();
     },
