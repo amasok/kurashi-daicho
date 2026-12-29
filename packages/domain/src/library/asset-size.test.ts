@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import { addedByAgent, editedByAgent } from './agent-mark.ts';
 import { addMonths } from './calendar-date.ts';
 import {
+  MAX_BENEFIT_STEPS,
+  MAX_BENEFITS,
   MAX_DIVIDEND_RECORDS,
   MAX_DIVIDENDS,
   MAX_LIVE_RECORD_BYTES,
@@ -63,13 +65,23 @@ const paid: Partial<Product> = {
   })),
 };
 
-it('株の持ち分・値段・配当が、どれもいっぱいで、どれも確かめていなくても収まる', () => {
+const benefits: Product['benefits'] = listOf(MAX_BENEFITS, (index) => ({
+  ...{ id: careIdOf(200 + index), name: '長'.repeat(12), kind: 'percent', months: [3, 6, 9, 12] },
+  steps: listOf(MAX_BENEFIT_STEPS, (step) => ({ quantity: 10_000 * (step + 1), value: 12.5 })),
+  ...{ spend: 1_234_567, cap: 123_456, unused: true, note: '長'.repeat(20) },
+}));
+
+it('株の持ち分・値段・配当・優待が、どれもいっぱいで、どれも確かめていなくても収まる', () => {
   const lots = listOf(MAX_LOTS, (index) => ({
     ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
     ...{ wrapper: 'nisa-tsumitate', quantity: 12_345.6789, cost: 12_345.6789, boughtOn: on },
   }));
   const asset = { ...full.asset, type: 'stock-jp' };
-  const marked = addedByAgent({ ...full, ...paid, asset, lots }, 'お手伝い', 1_790_000_000_000);
+  const marked = addedByAgent(
+    { ...full, ...paid, asset, lots, benefits },
+    'お手伝い',
+    1_790_000_000_000,
+  );
   expect(parseProduct(JSON.stringify(marked)).status).toBe('editable');
   expect(sealedBytes(marked)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
 });

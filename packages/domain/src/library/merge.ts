@@ -21,6 +21,7 @@ import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
 import { quotesWithin } from './quote-limit.ts';
+import { isBenefitKind } from './benefit.ts';
 import { canChangeType, isUndone } from './asset-record.ts';
 import { isKnownAssetType, isKnownWrapper } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
@@ -38,6 +39,7 @@ import {
   type CareTask,
   type Deadline,
   type Disposal,
+  type Benefit,
   type Dividend,
   type DividendRecord,
   type Fill,
@@ -209,6 +211,11 @@ export type Conflict = {
       readonly theirs: DividendRecord | undefined;
     }
   | {
+      readonly item: 'benefit';
+      readonly mine: Benefit | undefined;
+      readonly theirs: Benefit | undefined;
+    }
+  | {
       readonly item: 'trade';
       readonly mine: Trade | undefined;
       readonly theirs: Trade | undefined;
@@ -231,7 +238,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・売買は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -360,6 +367,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['trade', trades],
       ['dividend', mergeList('dividend')],
       ['dividendLog', keptDividendLog],
+      ['benefit', mergeList('benefit')],
     ] as const
   ).map(([item, list]) => {
     // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
@@ -655,13 +663,13 @@ function mergeLots(
   return { lots: owners, trades: [...parts, ...taken] };
 }
 
-/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段か配当を入れた */
+/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段か配当か、当てはまらない優待を入れた */
 function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
   if (base === UNKNOWN) return false;
   const isMixed = (changed: Product, other: Product) =>
     changed.asset !== undefined &&
     changed.asset.type !== base.asset?.type &&
-    (['lots', 'trades', 'quotes', 'dividends', 'dividendLog'] as const).some(
+    (['lots', 'trades', 'quotes', 'dividends', 'dividendLog', 'benefits'] as const).some(
       (name) => !isEqual(other[name], base[name]),
     ) &&
     !canChangeType(other, changed.asset.type);
@@ -801,6 +809,13 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
       ...unseenPart('split', split),
       ...(terms.length > 0 && { terms }),
     };
+  },
+  benefit: (value) => {
+    const { kind, steps } = value as Benefit;
+    const parts = steps
+      .map((step) => unknownFields(step, KNOWN_FIELDS.benefitStep))
+      .filter((unseen) => Object.keys(unseen).length > 0);
+    return { ...(!isBenefitKind(kind) && { kind }), ...(parts.length > 0 && { steps: parts }) };
   },
   trade: (value) => {
     const { kind } = value as Trade;

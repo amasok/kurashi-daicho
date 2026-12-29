@@ -150,6 +150,16 @@ export const everything: Product = {
     { id: careIdOf(53), on: date('2026-06-10'), amount: 42 },
     { id: careIdOf(54), on: date('2026-12-04'), amount: 42.5, received: 58_733 },
   ],
+  benefits: [
+    {
+      ...{ id: careIdOf(55), name: '買い物券', kind: 'amount', months: [3, 9], note: '店で使う' },
+      steps: [{ quantity: 100, value: 1000 }, { quantity: 500 }],
+    },
+    {
+      ...{ id: careIdOf(56), name: '割引券', kind: 'percent', months: [3], unused: true },
+      ...{ steps: [{ quantity: 100, value: 10 }], spend: 50_000, cap: 4000 },
+    },
+  ],
   trades: [
     {
       ...{ id: careIdOf(61), lotId: careIdOf(41), on: date('2026-02-01'), kind: 'buy' },
