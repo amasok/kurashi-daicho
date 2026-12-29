@@ -124,7 +124,7 @@ export const findProductsArgumentsSchema = z.strictObject(
       .max(200, QUERY)
       .optional()
       .describe(
-        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・メモ・公式サイト、種類・期限・支払い・書類・メンテの名前、買った記録とやった記録の店とメモから、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
+        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・設置場所・メモ・公式サイト、種類・期限・支払い・書類・メンテの名前、買った記録とやった記録の店とメモから、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
       ),
     expiresWithinDays: z
       .int(DAYS)
@@ -397,6 +397,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .describe('呼び名。「寝室のエアコン」のように、同じ種類が何台もあるときに付ける'),
     maker: lineOf('maker').optional().describe('メーカー'),
     model: lineOf('model').optional().describe('型番。分からなければ渡さない'),
+    place: lineOf('place').optional().describe('設置場所。「キッチン」「2 階の寝室」など'),
     purchasedOn: dateOf('purchasedOn').optional().describe('購入日。2026-03-14 の形'),
     price: priceSchema.optional().describe('購入価格。税込みの円'),
     note: noteSchema.optional().describe('メモ'),
@@ -579,7 +580,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -868,6 +869,7 @@ export const updateProductArgumentsSchema = z
       nickname: lineOf('nickname').nullable().optional().describe(`呼び名。${EMPTIES}`),
       maker: lineOf('maker').nullable().optional().describe(`メーカー。${EMPTIES}`),
       model: lineOf('model').nullable().optional().describe(`型番。${EMPTIES}`),
+      place: lineOf('place').nullable().optional().describe(`設置場所。${EMPTIES}`),
       purchasedOn: dateOf('purchasedOn')
         .nullable()
         .optional()
@@ -1220,7 +1222,7 @@ export const updateProductArgumentsSchema = z
         '消す給油の id (「削除」の許可が要る)',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
   )
   .refine((input) => {
     const {

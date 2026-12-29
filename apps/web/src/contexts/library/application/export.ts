@@ -425,6 +425,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '家にある量',
     '給油',
     '給油の年ごとの合計',
+    '設置場所',
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
@@ -534,6 +535,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
           .join(' '),
       )
       .join('\n'),
+    product.place,
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }

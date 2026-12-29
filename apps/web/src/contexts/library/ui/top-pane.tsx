@@ -144,7 +144,7 @@ export function TopPane({
             Link={navigation.Link}
           />
           {settled && found.length === 0 && (
-            <p className="aside">名前、メーカー、書類、メモの言葉で探せます。</p>
+            <p className="aside">名前、メーカー、設置場所、書類、メモの言葉で探せます。</p>
           )}
         </section>
       ) : (

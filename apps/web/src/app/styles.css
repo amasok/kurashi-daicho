@@ -1287,6 +1287,10 @@ footer.version {
   line-height: 1.7;
 }
 
+.facts .place {
+  overflow-wrap: anywhere;
+}
+
 .facts .wide {
   grid-column: 1 / -1;
 }

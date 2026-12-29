@@ -13,6 +13,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     nickname,
     maker,
     model,
+    place,
     note,
     siteUrl,
     deadlines = [],
@@ -25,7 +26,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
   const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const filled = new Set((product.fuel ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   return [
-    ...[name, nickname, maker, model, note, siteUrl?.slice('https://'.length)],
+    ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
     ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
     disposalOf(product)?.to,

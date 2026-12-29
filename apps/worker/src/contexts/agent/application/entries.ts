@@ -98,6 +98,7 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
 export const LIMITED_FIELDS = [
   'maker',
   'model',
+  'place',
   'purchasedOn',
   'price',
   'siteUrl',

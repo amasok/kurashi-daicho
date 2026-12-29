@@ -23,7 +23,7 @@ export const MAX_LIVE_RECORD_BYTES = 31 * 1024;
 /** 消した製品と書類を戻せる長さ (ミリ秒)。過ぎたら、サーバーが完全に消す */
 export const DELETED_LIFETIME = 30 * 24 * 60 * 60_000;
 
-/** 名前・メーカー・型番・呼び名の長さの上限 */
+/** 名前・メーカー・型番・呼び名・設置場所の長さの上限 */
 export const MAX_TEXT_LENGTH = 100;
 /** メモの長さの上限 */
 export const MAX_NOTE_LENGTH = 2000;
@@ -409,6 +409,8 @@ export interface Product {
   readonly nickname?: string;
   readonly maker?: string;
   readonly model?: string;
+  /** 設置場所。「キッチン」「2 階の寝室」など。製品だけに入れる */
+  readonly place?: string;
   readonly purchasedOn?: CalendarDate;
   /** 購入価格。税込みの円 */
   readonly price?: number;
@@ -734,6 +736,7 @@ const PRODUCT = {
   nickname: optional(isText),
   maker: optional(isText),
   model: optional(isText),
+  place: optional(isText),
   purchasedOn: optional(isDate),
   price: optional(integer(0, MAX_PRICE)),
   note: optional(textWithin(MAX_NOTE_LENGTH)),

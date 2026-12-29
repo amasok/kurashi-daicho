@@ -271,14 +271,20 @@ export function ProductScreen({
   );
 }
 
-/** 買ったときのことと、公式サイト。1 つも入っていなければ出さない */
+/** 設置場所と、買ったときのことと、公式サイト。1 つも入っていなければ出さない */
 function Facts({ product }: { product: ProductEntry['product'] }) {
-  const { purchasedOn, price, siteUrl } = product;
+  const { place, purchasedOn, price, siteUrl } = product;
   const siteHost = siteUrl === undefined ? undefined : linkHost(siteUrl);
-  if ([purchasedOn, price, siteHost].every((fact) => fact === undefined)) return null;
+  if ([place, purchasedOn, price, siteHost].every((fact) => fact === undefined)) return null;
   return (
-    <section className="section" aria-label="買ったとき">
+    <section className="section" aria-label="くわしいこと">
       <dl className="facts">
+        {place !== undefined && (
+          <div className="wide">
+            <dt>{ITEM_NAMES.place}</dt>
+            <dd className="place">{place}</dd>
+          </div>
+        )}
         {purchasedOn !== undefined && (
           <div>
             <dt>{ITEM_NAMES.purchasedOn}</dt>

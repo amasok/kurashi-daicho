@@ -106,6 +106,7 @@ export interface ProductInput {
   readonly nickname: string;
   readonly maker: string;
   readonly model: string;
+  readonly place: string;
   readonly purchasedOn: string;
   readonly price: string;
   readonly note: string;
@@ -125,6 +126,7 @@ const ENTERED = [
   'nickname',
   'maker',
   'model',
+  'place',
   'purchasedOn',
   'price',
   'note',
@@ -178,6 +180,7 @@ export function toInput(product: Product | null): ProductInput {
     nickname: product?.nickname ?? '',
     maker: product?.maker ?? '',
     model: product?.model ?? '',
+    place: accepts(kind, 'place') ? (product?.place ?? '') : '',
     purchasedOn: product?.purchasedOn ?? '',
     price: product?.price === undefined ? '' : String(product.price),
     note: accepts(kind, 'note') ? (product?.note ?? '') : '',
@@ -232,10 +235,11 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   if (price === undefined && input.price.trim() !== '') return null;
   const { url: siteUrl } = readLinkUrl(input.siteUrl);
   if (siteUrl === undefined && input.siteUrl.trim() !== '') return null;
-  const [nickname, maker, model, note] = [
+  const [nickname, maker, model, place, note] = [
     input.nickname.trim(),
     input.maker.trim(),
     input.model.trim(),
+    input.place.trim(),
     input.note.trim(),
   ];
   const cancellation = toCancellation(base?.cancellation, input.cancellation);
@@ -246,6 +250,7 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     ...(nickname && { nickname }),
     ...(maker && { maker }),
     ...(model && { model }),
+    ...(place && { place }),
     ...(purchasedOn && { purchasedOn }),
     ...(price !== undefined && { price }),
     ...(note && { note }),

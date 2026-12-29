@@ -105,3 +105,9 @@ it('給油の店とメモでも探せる。金額・量・距離では見つけ�
     expect([word, matchesSearch(keys, word)]).toEqual([word, false]);
   }
 });
+
+it('設置場所でも探せる', () => {
+  const keys = searchKeys({ ...product, place: '2 階のキッチン' });
+  for (const word of ['きっちん', '２階']) expect(matchesSearch(keys, word)).toBe(true);
+  expect(matchesSearch(searchKeys(product), 'キッチン')).toBe(false);
+});

@@ -40,3 +40,9 @@ it('メンテは車と家、車両情報は車だけに入れられる', () => {
   expect(kindsWith('care')).toEqual(['car', 'home']);
   expect(kindsWith('vehicle')).toEqual(['car']);
 });
+
+it('設置場所は、製品だけに入れられる', () => {
+  expect((Object.keys(KINDS) as Kind[]).filter((kind) => accepts(kind, 'place'))).toEqual([
+    'product',
+  ]);
+});
