@@ -423,7 +423,8 @@
 /* 配当 */
 
 .dividends .holder-filter,
-.dividends > .filter {
+.dividends > .filter,
+.stack-tight > .filter {
   padding: 0;
 }
 
@@ -532,6 +533,13 @@
 .yield-table {
   width: 100%;
   border-collapse: collapse;
+}
+
+.yield-table caption {
+  padding: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: start;
 }
 
 .yield-table :is(th, td) {

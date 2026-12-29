@@ -206,7 +206,7 @@ export function ProductScreen({
             {dispose}
           </div>
         )}
-        {isAsset && <AssetSections {...sections} />}
+        {isAsset && <AssetSections {...sections} countsBenefits={state.countsBenefits} />}
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         {(!isAsset || product.deadlines !== undefined) && <Deadlines {...sections} />}

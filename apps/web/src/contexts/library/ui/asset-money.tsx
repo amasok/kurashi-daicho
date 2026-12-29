@@ -14,9 +14,12 @@ import {
   staleRates,
 } from '../application/assets.ts';
 import {
+  benefitChoice,
+  benefitsOfRows,
   comingMonths,
   type DividendRow,
   dividendRows,
+  hasBenefits,
   incomeName,
   listYields,
   nextDividend,
@@ -27,7 +30,8 @@ import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
-import { Excluded, Unplanned, yieldText } from './dividends.tsx';
+import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
+import { Excluded, Unplanned } from './dividends.tsx';
 import { SectionHead } from './entry-sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
 import { calledName, dateText, monthText } from './messages.ts';
@@ -41,6 +45,7 @@ import {
 import { Icon } from './pictures.tsx';
 import { useNow } from './reminders.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
+import { yieldText } from './yield-text.ts';
 
 const SPACE = '\u3000';
 
@@ -93,6 +98,7 @@ export function AssetMoney({
   const dividends = useMemo(() => dividendRows(list), [list]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const income = nameOfIncome(dividends);
+  const { yen } = benefitsOfRows(dividends);
   const hasLots = rows.some(({ lots }) => lots.length > 0);
   return (
     <>
@@ -115,6 +121,15 @@ export function AssetMoney({
               <dd>
                 <Amount value={totalOfRows(dividends).net} />
                 <span>税引き後の目安</span>
+              </dd>
+            </div>
+          )}
+          {yen > 0 && (
+            <div>
+              <dt>1 年の優待</dt>
+              <dd>
+                <BenefitYen yen={yen} />
+                <span>{income}には入れていません</span>
               </dd>
             </div>
           )}
@@ -180,7 +195,7 @@ export function AssetMoney({
             </li>
           </ul>
         )}
-        {complete && <DividendEntrances {...{ dividends, today, navigation }} />}
+        {complete && <DividendEntrances {...{ library, state, dividends, today, navigation }} />}
         <section aria-label="持っているもの">
           <h2>持っているもの</h2>
           {rows.length > 0 ? (
@@ -219,24 +234,31 @@ export function AssetMoney({
 const nameOfIncome = (rows: readonly DividendRow[]): string =>
   incomeName(rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])));
 
-/** 配当の画面への入口。予定も高配当の印もなければ、出さない */
+/** 配当の画面への入口。予定も高配当の印も優待もなければ、出さない */
 function DividendEntrances({
+  library,
+  state,
   dividends,
   today,
   navigation,
-}: {
+}: Pick<TopPaneProps, 'library' | 'state'> & {
   dividends: readonly DividendRow[];
   today: CalendarDate;
   navigation: TopPaneProps['navigation'];
 }) {
   const hidden = useAmountsHidden();
-  const { rows: high, total, unplanned } = listYields(dividends, 'high');
+  const { canChoose, counts } = benefitChoice(state);
+  const high = listYields(dividends, 'high', counts);
+  // 高配当の印がなくても、優待があれば、入れるかどうかを選んだ結果をここで見せる
+  const isHigh = high.rows.length > 0 || !canChoose;
+  const { rows, total, unplanned, benefits } = isHigh ? high : listYields(dividends, 'all', counts);
   const next = nextDividend(comingMonths(dividends, today, hidden));
-  if (high.length === 0 && !next) return null;
+  const isGiven = dividends.some(({ entry }) => hasBenefits(entry.product));
+  if (high.rows.length === 0 && !next && !isGiven) return null;
   const income = nameOfIncome(dividends);
   // 債券には、高配当の印を付けられない
   const canPick = dividends.some(({ entry }) => plansDividends(entry.product));
-  const title = canPick ? '高配当の銘柄' : '利回り';
+  const title = canPick && isHigh ? '高配当の銘柄' : '利回り';
   return (
     <>
       <section className="stack-tight" aria-label={title}>
@@ -245,7 +267,8 @@ function DividendEntrances({
             利回りの一覧
           </navigation.Link>
         </SectionHead>
-        {high.length > 0 ? (
+        {canChoose && <BenefitSwitch {...{ library, counts, income }} />}
+        {rows.length > 0 ? (
           <>
             <dl className="figures">
               <div>
@@ -261,9 +284,16 @@ function DividendEntrances({
                 </dd>
               </div>
             </dl>
-            <p className="aside">印を付けた {high.length} 銘柄。税を引く前。</p>
+            <p className="aside">
+              {canChoose && `${basisText(counts, income)}です。`}
+              {isHigh
+                ? `印を付けた ${String(rows.length)} 銘柄。`
+                : `${income}${counts ? 'か優待' : ''}のある ${String(rows.length)} 銘柄。`}
+              税を引く前。
+            </p>
             <Excluded total={total} />
-            <Unplanned count={unplanned} />
+            <Unplanned count={unplanned} counts={counts} />
+            {counts && <Unpriced count={benefits.unpriced} />}
           </>
         ) : (
           <p className="aside">

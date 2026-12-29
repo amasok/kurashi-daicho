@@ -218,7 +218,7 @@ describe('一覧の並び', () => {
     const vault = (id: string, canChange: boolean) => ({ id, canChange }) as unknown as VaultChoice;
     const entries = [...ALL, { ...FOOD, id: '見るだけ', vaultId: 'theirs' }];
     const found = highChoices(
-      { entries, vaults: [vault('mine', true), vault('theirs', false)] },
+      { entries, vaults: [vault('mine', true), vault('theirs', false)], countsBenefits: true },
       TODAY,
     );
     expect(names(found).sort()).toEqual([FUND, FOOD, ETF, BANK, CAR].map(({ id }) => id).sort());

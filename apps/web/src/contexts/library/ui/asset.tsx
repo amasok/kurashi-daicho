@@ -53,6 +53,7 @@ import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../applicat
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
 import { wrapperText } from './asset-fields.tsx';
+import { Benefits } from './benefits.tsx';
 import { Dividends } from './dividends.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
 import { dateText, daysLeftText, noticeDayText } from './messages.ts';
@@ -184,14 +185,18 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   );
 }
 
-/** 持ち分と、債券の利率と満期と、配当と、金を手に入れた流れと、値段と、会社のこと */
-export function AssetSections(props: SectionProps) {
+/** 持ち分と、債券の利率と満期と、配当と、株主優待と、金を手に入れた流れと、値段と、会社のこと */
+export function AssetSections({
+  countsBenefits,
+  ...props
+}: SectionProps & { countsBenefits: boolean }) {
   const hasBars = isGold(props.entry.product.asset);
   return (
     <>
       <Lots {...props} />
       <BondFacts {...props} />
-      <Dividends {...props} />
+      <Dividends {...props} countsBenefits={countsBenefits} />
+      <Benefits {...props} />
       {hasBars && <GoldHistory {...props} />}
       {/* 個人向け国債は額面のままなので、値段を入れない */}
       {!isAtPar(props.entry.product.asset) && <Quotes {...props} />}
