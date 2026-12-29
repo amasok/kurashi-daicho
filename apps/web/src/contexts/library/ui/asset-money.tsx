@@ -12,13 +12,28 @@ import {
   listAssets,
   staleAssets,
 } from '../application/assets.ts';
+import {
+  comingMonths,
+  type DividendRow,
+  dividendRows,
+  nextDividend,
+  totalOfRows,
+} from '../application/dividends.ts';
 import type { Holder } from '../application/ports.ts';
 import { shownVaultOf } from '../application/state.ts';
-import { Amount, useAmountsHidden } from './amount.tsx';
+import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
+import { yieldText } from './dividends.tsx';
+import { SectionHead } from './entry-sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
-import { calledName, dateText } from './messages.ts';
-import { NEW_ASSET_PATH, productPath, STALE_ASSETS_PATH } from './navigation.ts';
+import { calledName, dateText, monthText } from './messages.ts';
+import {
+  DIVIDENDS_PATH,
+  YIELDS_PATH,
+  NEW_ASSET_PATH,
+  productPath,
+  STALE_ASSETS_PATH,
+} from './navigation.ts';
 import { Icon } from './pictures.tsx';
 import { useNow } from './reminders.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
@@ -64,6 +79,8 @@ export function AssetMoney({
     [entries, vaults, today, now],
   );
   const { rows, total, oldest } = list;
+  const dividends = useMemo(() => dividendRows(list), [list]);
+  const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const hasLots = rows.some(({ lots }) => lots.length > 0);
   return (
     <>
@@ -78,7 +95,19 @@ export function AssetMoney({
         />
       )}
       {/* 途中の額を、合計として見せない */}
-      {complete && hasLots && <AssetFigures total={total} label={totalLabel(options, chosen)} />}
+      {complete && hasLots && (
+        <AssetFigures total={total} label={totalLabel(options, chosen)}>
+          {hasDividends && (
+            <div>
+              <dt>1 年の配当の予定</dt>
+              <dd>
+                <Amount value={totalOfRows(dividends).net} />
+                <span>税引き後の目安</span>
+              </dd>
+            </div>
+          )}
+        </AssetFigures>
+      )}
       <div className="list">
         {complete && hasLots && (
           <div className="stack-tight">
@@ -134,6 +163,7 @@ export function AssetMoney({
             </li>
           </ul>
         )}
+        {complete && <DividendEntrances {...{ dividends, today, navigation }} />}
         <section aria-label="持っているもの">
           <h2>持っているもの</h2>
           {rows.length > 0 ? (
@@ -168,6 +198,80 @@ export function AssetMoney({
   );
 }
 
+/** 配当の画面への入口。予定も高配当の印もなければ、出さない */
+function DividendEntrances({
+  dividends,
+  today,
+  navigation,
+}: {
+  dividends: readonly DividendRow[];
+  today: CalendarDate;
+  navigation: TopPaneProps['navigation'];
+}) {
+  const hidden = useAmountsHidden();
+  const high = dividends.filter(({ isHigh }) => isHigh);
+  const total = totalOfRows(high);
+  const next = nextDividend(comingMonths(dividends, today, hidden));
+  if (high.length === 0 && !next) return null;
+  return (
+    <>
+      <section className="stack-tight" aria-label="高配当の銘柄">
+        <SectionHead title="高配当の銘柄">
+          <navigation.Link to={YIELDS_PATH} className="section-action">
+            利回りの一覧
+          </navigation.Link>
+        </SectionHead>
+        {high.length > 0 ? (
+          <>
+            <dl className="figures">
+              <div>
+                <dt>買った額での利回り</dt>
+                <dd>
+                  <strong>{yieldText(total.onCost)}</strong>
+                </dd>
+              </div>
+              <div>
+                <dt>いまの値段での利回り</dt>
+                <dd>
+                  <strong>{yieldText(total.onValue)}</strong>
+                </dd>
+              </div>
+            </dl>
+            <p className="aside">印を付けた {high.length} 銘柄。税を引く前。</p>
+          </>
+        ) : (
+          <p className="aside">「利回りの一覧」から、高配当の銘柄に印を付けられます。</p>
+        )}
+      </section>
+      {next && (
+        <section aria-label="次の配当">
+          <SectionHead title="次の配当">
+            <navigation.Link to={DIVIDENDS_PATH} className="section-action">
+              配当の予定
+            </navigation.Link>
+          </SectionHead>
+          <ul className="rows">
+            <li>
+              <navigation.Link to={productPath(next.entry.id)}>
+                <div>
+                  <strong>{calledName(next.entry.product)}</strong>
+                  <span>{monthText(next.month)}ごろ 入る予定</span>
+                  {next.others > 0 && <span>この月は、ほかに {next.others} 銘柄</span>}
+                </div>
+                <strong className="row-amount">
+                  <Amount value={next.net} />
+                  <span>税引き後の目安</span>
+                </strong>
+                <Icon name="forward" size={20} />
+              </navigation.Link>
+            </li>
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
 function totalLabel(options: readonly Holder[], chosen: readonly Holder[]): string {
   if (options.length === 0) return 'いまの評価額';
   return `${chosen.length === 0 ? 'みんな' : chosen.map(holderName).join('と')}の評価額`;
@@ -198,7 +302,7 @@ function Group({ group: { name, value, share, unvalued } }: { group: AssetGroup 
 }
 
 /** 少しでもあるものを「0%」としない */
-const shareText = (share: number): string =>
+export const shareText = (share: number): string =>
   share > 0 && share < 0.01 ? '1% 未満' : `${String(Math.round(share * 100))}%`;
 
 function Row({
@@ -209,6 +313,7 @@ function Row({
   pane: TopPaneProps;
 }) {
   const hidden = useAmountsHidden();
+  const countText = useCountText();
   const { asset } = entry.product;
   const [only, ...others] = lots;
   const { value, gain } = total;
@@ -222,7 +327,9 @@ function Row({
       >
         <span className="item-text">
           <strong>{calledName(entry.product)}</strong>
-          <span>{[typeName(asset), ...(only ? [heldText(asset, lots)] : [])].join(SPACE)}</span>
+          <span>
+            {[typeName(asset), ...(only ? [countText(heldText(asset, lots))] : [])].join(SPACE)}
+          </span>
           {!place ? (
             <span>持ち分がまだです</span>
           ) : others.length > 0 ? (

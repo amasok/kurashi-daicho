@@ -95,7 +95,7 @@ export const isBarWeight = (weight: number | undefined): weight is number =>
   isDecimal(weight, MAX_BAR_WEIGHT) && weight > 0;
 
 /** 掛けて割り、円に四捨五入する。どれも 0 以上。正しく表せないほど大きければ undefined */
-function yenOf(factors: readonly number[], divisors: readonly number[]): number | undefined {
+export function yenOf(factors: readonly number[], divisors: readonly number[]): number | undefined {
   let [top, bottom] = [1n, 1n];
   for (const factor of factors) [top, bottom] = [top * scaled(factor), bottom * ONE];
   for (const divisor of divisors) [top, bottom] = [top * ONE, bottom * scaled(divisor)];

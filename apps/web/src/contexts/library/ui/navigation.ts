@@ -36,6 +36,10 @@ export const LIST_PATH = '/list';
 export const MONEY_PATH = '/money';
 /** 資産の値段の、古いものだけを並べて更新する画面 */
 export const STALE_ASSETS_PATH = '/money/update';
+/** 配当の予定・利回りの一覧・高配当の銘柄を選ぶ画面 */
+export const DIVIDENDS_PATH = '/money/dividends';
+export const YIELDS_PATH = '/money/yields';
+export const HIGH_DIVIDENDS_PATH = '/money/high-dividends';
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
 const TOP_SCREENS = {
   [DEADLINES_PATH]: 'deadlines',
@@ -91,6 +95,11 @@ export const lotPath = (id: string, lotId = 'new'): string => `/products/${id}/l
 export const splitPath = (id: string): string => `/products/${id}/split`;
 /** 資産の値段を、1 つずつ入れるか直す画面。値段は、日付で 1 つに決まる */
 export const quotePath = (id: string, on = 'new'): string => `/products/${id}/quotes/${on}`;
+/** 1 年分の配当の予定を直すときの `dividendPath` の 2 つ目。予定は、まとめて直す */
+export const DIVIDEND_PLAN = 'plan';
+/** 配当を足すか、直す画面。入った額は 1 つずつで、ID は短い (`careId`) */
+export const dividendPath = (id: string, recordId = 'new'): string =>
+  `/products/${id}/dividends/${recordId}`;
 /** 会社のことを書く画面 */
 export const profilePath = (id: string): string => `/products/${id}/profile`;
 export const productPath = (id: string): string => `/products/${id}`;
@@ -100,7 +109,15 @@ type PartScreen =
 
 export type Route =
   | {
-      readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'stale-assets';
+      readonly screen:
+        | TopScreen
+        | 'deleted'
+        | 'export'
+        | 'unsent'
+        | 'stale-assets'
+        | 'dividends'
+        | 'yields'
+        | 'high-dividends';
     }
   /** `kind` は、もう決まっている種類 */
   | { readonly screen: 'new'; readonly kind?: Kind }
@@ -112,7 +129,7 @@ export type Route =
   | { readonly screen: 'link'; readonly id: string; readonly linkId: string }
   /** `entryId` が null なら、新しく足す */
   | {
-      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote';
+      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend';
       readonly id: string;
       readonly entryId: string | null;
     }
@@ -126,6 +143,9 @@ const ROUTES: Partial<Record<string, Route>> = {
   [NEW_RECORD_PATH]: { screen: 'new' },
   [NEW_ASSET_PATH]: { screen: 'new', kind: 'asset' },
   [STALE_ASSETS_PATH]: { screen: 'stale-assets' },
+  [DIVIDENDS_PATH]: { screen: 'dividends' },
+  [YIELDS_PATH]: { screen: 'yields' },
+  [HIGH_DIVIDENDS_PATH]: { screen: 'high-dividends' },
   [DELETED_PATH]: { screen: 'deleted' },
   [EXPORT_PATH]: { screen: 'export' },
   [UNSENT_PATH]: { screen: 'unsent' },
@@ -187,6 +207,11 @@ export function routeOf(path: string): Route | null {
     const screen = ownedList === 'lots' ? 'lot' : 'quote';
     return { screen, id: owned, entryId: ownedEntry === 'new' ? null : ownedEntry };
   }
+  const [, payer, dividendId] =
+    /^\/products\/([0-9a-f-]{36})\/dividends\/(new|plan|[0-9a-f-]{12,36})$/.exec(path) ?? [];
+  if (payer !== undefined && dividendId !== undefined) {
+    return { screen: 'dividend', id: payer, entryId: dividendId === 'new' ? null : dividendId };
+  }
   return ROUTES[path] ?? null;
 }
 
@@ -196,5 +221,5 @@ export const isForm = (path: string): boolean =>
     ...['new', 'edit', 'new-document', 'picture', 'link'],
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
-    ...['lot', 'split', 'quote', 'profile'],
+    ...['lot', 'split', 'quote', 'profile', 'dividend', 'high-dividends'],
   ].includes(routeOf(path)?.screen ?? '');

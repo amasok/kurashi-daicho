@@ -1,0 +1,231 @@
+import {
+  type DividendRecord,
+  dividendLogOf,
+  dividendsOf,
+  nextHoldOn,
+  nextPaidIn,
+  oneLine,
+  paysDividends,
+  yearlyDividend,
+} from '@torisetsu/domain/library';
+import { useState } from 'react';
+import { pricedUnitText } from '../application/asset-input.ts';
+import { listAssets } from '../application/assets.ts';
+import { holdText } from '../application/dividend-input.ts';
+import { dividendRows } from '../application/dividends.ts';
+import { isDisposed } from '../application/state.ts';
+import { Amount } from './amount.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { dateText, monthText, problemTextFor } from './messages.ts';
+import { DIVIDEND_PLAN, dividendPath } from './navigation.ts';
+import { ProblemText, useAction } from './parts.tsx';
+
+/** 利回り。求められなければ「まだ」にする。0 % とは違う */
+export const yieldText = (rate: number | undefined): string =>
+  rate === undefined
+    ? 'まだ'
+    : `${(rate * 100).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
+/** すぐに見せる、入った配当の数 */
+const SHOWN_RECORDS = 3;
+
+/** 詳細の「配当」。株・ETF・投資信託だけに出す */
+export function Dividends(props: SectionProps) {
+  const { entry, today, disabled, navigation } = props;
+  const { product } = entry;
+  const { asset } = product;
+  const isGone = isDisposed(entry);
+  const canEdit = !disabled && !isGone && asset !== undefined;
+  const log = dividendLogOf(product);
+  // 手放したものは、これからの予定を出さない
+  const plans = isGone ? [] : dividendsOf(product);
+  const hasPlan = !isGone && (product.dividends ?? []).length > 0;
+  if (!paysDividends(product) || (!canEdit && log.length === 0 && !hasPlan)) return null;
+  const [row] = dividendRows(listAssets([entry], [], today, false));
+  const yearly = isGone ? undefined : yearlyDividend(product);
+  const unit = pricedUnitText(asset);
+  const total = row && row.lots.length > 0 ? row.total : undefined;
+  const planned = plans
+    .map((dividend) => {
+      const payments = (row?.lots ?? []).flatMap(({ dividend: { payments } }) =>
+        payments.filter((payment) => payment.dividend.id === dividend.id),
+      );
+      const sum = (name: 'gross' | 'net') => payments.reduce((all, each) => all + each[name], 0);
+      return {
+        dividend,
+        month: nextPaidIn(dividend, log, today),
+        ...{ isHeld: payments.length > 0, gross: sum('gross'), net: sum('net') },
+      };
+    })
+    .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+  const recordRow = (record: DividendRecord) => (
+    <HistoryRow
+      key={record.id}
+      to={canEdit ? dividendPath(entry.id, record.id) : null}
+      Link={navigation.Link}
+      title={`${dateText(record.on)} 入った`}
+      details={[
+        <>
+          {unit} <Amount value={record.amount} />
+          {'\u3000'}実際の額
+        </>,
+      ]}
+      amount={
+        record.received !== undefined && (
+          <>
+            <Amount value={record.received} />
+            <span>手取り</span>
+          </>
+        )
+      }
+    />
+  );
+  return (
+    <section className="section" aria-label="配当">
+      <SectionHead title="配当">
+        {canEdit && (
+          <navigation.Link to={dividendPath(entry.id)} className="section-action">
+            配当を足す
+          </navigation.Link>
+        )}
+      </SectionHead>
+      {(yearly !== undefined || asset?.payoutRatio !== undefined) && !isGone && (
+        <dl className="figures">
+          {total && (
+            <>
+              <div>
+                <dt>買った額での利回り</dt>
+                <dd>
+                  <strong>{yieldText(total.onCost)}</strong>
+                </dd>
+              </div>
+              <div>
+                <dt>いまの値段での利回り</dt>
+                <dd>
+                  <strong>{yieldText(total.onValue)}</strong>
+                </dd>
+              </div>
+            </>
+          )}
+          {yearly !== undefined && (
+            <div>
+              <dt>1 年の配当（{unit}）</dt>
+              <dd>
+                <strong>
+                  <Amount value={yearly} />
+                </strong>
+              </dd>
+            </div>
+          )}
+          {asset?.payoutRatio !== undefined && (
+            <div>
+              <dt>配当性向（利益のうち、配当に回す割合）</dt>
+              <dd>
+                <strong>{asset.payoutRatio}%</strong>
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {total && <Excluded total={total} />}
+      {!isGone && <HighDividend {...props} canEdit={canEdit} />}
+      {(planned.length > 0 || log.length > 0) && (
+        <ul className="rows">
+          {planned.map(({ dividend, month, isHeld, gross, net }) => {
+            const { id, amount, holdUntil } = dividend;
+            return (
+              <HistoryRow
+                key={id}
+                to={canEdit ? dividendPath(entry.id, DIVIDEND_PLAN) : null}
+                Link={navigation.Link}
+                title={`${monthText(month)}ごろ 入る予定`}
+                details={[
+                  <>
+                    {unit} <Amount value={amount} />
+                  </>,
+                  ...(nextHoldOn(dividend, today) && holdUntil !== undefined
+                    ? [`${oneLine(holdText(holdUntil))}まで持っていると、もらえます（目安）`]
+                    : []),
+                ]}
+                amount={
+                  isHeld && (
+                    <>
+                      <Amount value={net} />
+                      <span>{net === gross ? '税なし' : '税引き後の目安'}</span>
+                    </>
+                  )
+                }
+              />
+            );
+          })}
+          {log.slice(0, SHOWN_RECORDS).map(recordRow)}
+        </ul>
+      )}
+      {log.length > SHOWN_RECORDS && (
+        <details className="more-fields">
+          <summary>前に入った配当 {log.length - SHOWN_RECORDS} 件を見る</summary>
+          <ul className="rows">{log.slice(SHOWN_RECORDS).map(recordRow)}</ul>
+        </details>
+      )}
+      {planned.length === 0 && log.length === 0 && (
+        <p className="aside">1 株あたりの額と入る月を入れると、1 年の配当と利回りが出ます。</p>
+      )}
+    </section>
+  );
+}
+
+/** 利回りに入れていない持ち分の数 */
+export function Excluded({
+  total: { uncosted, unvalued, onCost, onValue },
+}: {
+  total: Record<'uncosted' | 'unvalued', number> & Record<'onCost' | 'onValue', number | undefined>;
+}) {
+  const texts = [
+    uncosted > 0 &&
+      (onCost === undefined
+        ? '買値を入れると、買った額での利回りが出ます。'
+        : `買値の分からない持ち分が ${String(uncosted)} つあり、買った額での利回りに入れていません。`),
+    unvalued > 0 &&
+      (onValue === undefined
+        ? '値段を入れると、いまの値段での利回りが出ます。'
+        : `値段の分からない持ち分が ${String(unvalued)} つあり、いまの値段での利回りに入れていません。`),
+  ].filter((text) => text !== false);
+  return texts.map((text) => (
+    <p key={text} className="aside">
+      {text}
+    </p>
+  ));
+}
+
+function HighDividend({ library, entry, canEdit }: SectionProps & { canEdit: boolean }) {
+  const [busy, problem, run] = useAction();
+  const { id, product } = entry;
+  const isHigh = product.asset?.highDividend === true;
+  /** 保存している間も、押したとおりに見せる */
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  if (!canEdit) return isHigh ? <p className="aside">高配当の銘柄として数えています。</p> : null;
+  return (
+    <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={wanted ?? isHigh}
+          aria-disabled={busy}
+          onChange={() => {
+            if (busy) return;
+            setWanted(!isHigh);
+            run(async () => {
+              try {
+                return await library.entries.setHighDividend(id, !isHigh);
+              } finally {
+                setWanted(null);
+              }
+            });
+          }}
+        />
+        高配当の銘柄として数える
+      </label>
+      <ProblemText problem={problem} text={problemTextFor(product)} />
+    </>
+  );
+}

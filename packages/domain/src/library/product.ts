@@ -82,6 +82,12 @@ export const MAX_PROFILE_LENGTH = 400;
 /** 持ち分の数 (株・口・本) と、金の 1 本の重さ (g) の上限 */
 export const MAX_HOLDING = 9_999_999_999;
 export const MAX_BAR_WEIGHT = 99_999;
+/** 1 つの資産に入れられる、配当の予定の数。毎月の分 */
+export const MAX_DIVIDENDS = 12;
+/** 1 つの資産に入れられる、実際に入った配当の数。超えたら、古いものから外す */
+export const MAX_DIVIDEND_RECORDS = 40;
+/** 配当性向の上限 (%) */
+export const MAX_PAYOUT_RATIO = 9_999;
 /** 違約金と、更新のメモの長さの上限 */
 export const MAX_SHORT_NOTE_LENGTH = 200;
 /** 期限の長さと、支払いの周期の上限 (月) */
@@ -329,6 +335,10 @@ export interface Asset {
   readonly per?: number;
   /** 金の純度 */
   readonly purity?: string;
+  /** 高配当の銘柄として数えるか */
+  readonly highDividend?: boolean;
+  /** 配当性向 (%) */
+  readonly payoutRatio?: number;
   readonly profile?: AssetProfile;
 }
 
@@ -385,6 +395,33 @@ export interface Quote {
   readonly price: number;
   /** いつ確かめたか (ミリ秒) */
   readonly checkedAt: number;
+}
+
+/** 配当の予定。毎年くり返す。範囲を外れた値の扱いは `dividend.ts` */
+export interface Dividend {
+  /** 短い ID。`setDividends` が決める */
+  readonly id: string;
+  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の円。小数 4 桁まで */
+  readonly amount: number;
+  /** 入るころの月 */
+  readonly month: number;
+  /** いつまで持っていればもらえるか。年は持たない。「03-29」 */
+  readonly holdUntil?: string;
+  /** `holdUntil` の何日前に知らせるか。[] は知らせない。なければ初めの値 */
+  readonly notice?: readonly number[];
+  /** いつ確かめたか (ミリ秒) */
+  readonly checkedAt: number;
+}
+
+/** 実際に入った配当 */
+export interface DividendRecord {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  readonly on: CalendarDate;
+  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の円。小数 4 桁まで */
+  readonly amount: number;
+  /** 手取りの合計 (円) */
+  readonly received?: number;
 }
 
 /** 解約のしかた */
@@ -535,6 +572,8 @@ export interface Product {
   readonly asset?: Asset;
   readonly lots?: readonly Lot[];
   readonly quotes?: readonly Quote[];
+  readonly dividends?: readonly Dividend[];
+  readonly dividendLog?: readonly DividendRecord[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly schedule?: Schedule;
@@ -790,6 +829,8 @@ const ASSET = {
   region: optional(isAnyText),
   per: optional(isNumber),
   purity: optional(isAnyText),
+  highDividend: optional(isBoolean),
+  payoutRatio: optional(isNumber),
   profile: optional(fieldsOf(PROFILE)),
 } satisfies Record<keyof Asset, Check>;
 
@@ -820,6 +861,22 @@ const QUOTE = {
   price: isNumber,
   checkedAt: isTime,
 } satisfies Record<keyof Quote, Check>;
+
+const DIVIDEND = {
+  id: matches(CARE_ID),
+  amount: isNumber,
+  month: isNumber,
+  holdUntil: optional(isAnyText),
+  notice: optional(isNotice),
+  checkedAt: isTime,
+} satisfies Record<keyof Dividend, Check>;
+
+const DIVIDEND_LOG = {
+  id: matches(CARE_ID),
+  on: isDate,
+  amount: isNumber,
+  received: optional(isNumber),
+} satisfies Record<keyof DividendRecord, Check>;
 
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
@@ -914,6 +971,8 @@ const PRODUCT = {
   asset: optional(fieldsOf(ASSET)),
   lots: optional(listOf(LOT)),
   quotes: optional(listOf(QUOTE, undefined, 'on')),
+  dividends: optional(listOf(DIVIDEND)),
+  dividendLog: optional(listOf(DIVIDEND_LOG)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   schedule: optional(fieldsOf(SCHEDULE)),
@@ -951,6 +1010,8 @@ export const KNOWN_FIELDS = {
   profile: Object.keys(PROFILE),
   lot: Object.keys(LOT),
   split: Object.keys(SPLIT),
+  dividend: Object.keys(DIVIDEND),
+  dividendLog: Object.keys(DIVIDEND_LOG),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
   schedule: Object.keys(SCHEDULE),

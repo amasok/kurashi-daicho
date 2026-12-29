@@ -14,7 +14,7 @@ import {
   totalWeight,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
-import { type ComponentType, useEffect, useState } from 'react';
+import { type ComponentType, type ReactNode, useEffect, useState } from 'react';
 import {
   goldPurchases,
   gramsText,
@@ -25,8 +25,9 @@ import {
   weightText,
 } from '../application/asset-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
-import { Amount, useAmountsHidden } from './amount.tsx';
+import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
+import { Dividends } from './dividends.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
 import { dateText } from './messages.ts';
 import { lotPath, profilePath, quotePath, splitPath } from './navigation.ts';
@@ -48,7 +49,7 @@ export function assetLine(asset: Asset | undefined): string {
 export const profileName = (asset: Asset | undefined): string =>
   asset?.type.startsWith('stock') ? '会社のこと' : 'この資産のこと';
 
-const wrapperText = (wrapper: string): string =>
+export const wrapperText = (wrapper: string): string =>
   isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
 
 export const rateText = (rate: number): string =>
@@ -59,10 +60,12 @@ export function AssetFigures({
   total: { value, cost, gain },
   label,
   className = '',
+  children,
 }: {
   total: AssetTotal;
   label: string;
   className?: string;
+  children?: ReactNode;
 }) {
   const hidden = useAmountsHidden();
   return (
@@ -92,6 +95,7 @@ export function AssetFigures({
           </div>
         )
       )}
+      {children}
     </dl>
   );
 }
@@ -125,12 +129,13 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   );
 }
 
-/** 持ち分と、金を手に入れた流れと、値段と、会社のこと */
+/** 持ち分と、配当と、金を手に入れた流れと、値段と、会社のこと */
 export function AssetSections(props: SectionProps) {
   const hasBars = isGold(props.entry.product.asset);
   return (
     <>
       <Lots {...props} />
+      <Dividends {...props} />
       {hasBars && <GoldHistory {...props} />}
       <Quotes {...props} />
       <Profile {...props} />
@@ -138,7 +143,7 @@ export function AssetSections(props: SectionProps) {
   );
 }
 
-const canChange = ({ entry, disabled }: Pick<SectionProps, 'entry' | 'disabled'>): boolean =>
+export const canChange = ({ entry, disabled }: Pick<SectionProps, 'entry' | 'disabled'>): boolean =>
   !disabled && !isDisposed(entry);
 
 /** 見出しと、読み上げで使う名前 */
@@ -151,6 +156,7 @@ function Lots(props: SectionProps) {
   const { asset, lots = [] } = product;
   const canEdit = canChange(props);
   const title = isGold(asset) ? '持っている分' : '持ち分';
+  const hidden = useAmountsHidden();
   // 手放したものは、いまの値段で計算しない
   const price = isDisposed(entry) ? undefined : latestQuote(product, today)?.price;
   if (lots.length === 0 && !canEdit) return null;
@@ -163,7 +169,7 @@ function Lots(props: SectionProps) {
           </navigation.Link>
         )}
       </SectionHead>
-      {lots.map((lot) => {
+      {lots.map((lot, index) => {
         const card = { entry, lot, price };
         const { account } = lot;
         return (
@@ -173,7 +179,7 @@ function Lots(props: SectionProps) {
               <navigation.Link
                 to={lotPath(entry.id, lot.id)}
                 className="section-action"
-                aria-label={`${lotName(lot)}（${[account && oneLine(account), holdingText(asset, lot)].filter(Boolean).join('、')}）を直す`}
+                aria-label={`${lotName(lot)}（${[account && oneLine(account), hidden ? `${String(index + 1)} つ目` : holdingText(asset, lot)].filter(Boolean).join('、')}）を直す`}
               >
                 直す
               </navigation.Link>
@@ -196,6 +202,7 @@ interface CardProps {
 
 function LotCard({ entry: { product }, lot, price }: CardProps) {
   const { asset } = product;
+  const countText = useCountText();
   const { value, cost } = lotFigures(product, lot, price);
   const { account, wrapper, boughtOn } = lot;
   const place = [account && oneLine(account), wrapper && wrapperText(wrapper)]
@@ -224,7 +231,7 @@ function LotCard({ entry: { product }, lot, price }: CardProps) {
         </p>
       )}
       <p className="aside">
-        <span className="whole">{holdingText(asset, lot)}</span>
+        <span className="whole">{countText(holdingText(asset, lot))}</span>
         {lot.cost !== undefined && (
           <>
             {SPACE}
@@ -248,13 +255,14 @@ function GoldCard({ entry: { product }, lot, price }: CardProps) {
   const { asset } = product;
   const { holder, account, quantity, weight, split } = lot;
   const one = lotFigures(product, oneBarOf(lot), price);
+  const countText = useCountText();
   const each = quantity > 1 ? '1 本の' : '';
   return (
     <>
       <div className="deadline-head">
-        <h3>{holdingText(asset, lot)}</h3>
+        <h3>{countText(holdingText(asset, lot))}</h3>
         {weight !== undefined && quantity > 1 && Number.isInteger(quantity) && (
-          <strong>合わせて {gramsText(totalWeight(weight, quantity))}</strong>
+          <strong>合わせて {countText(gramsText(totalWeight(weight, quantity)))}</strong>
         )}
       </div>
       {(holder ?? account) !== undefined && (
@@ -306,6 +314,8 @@ function GoldHistory(props: SectionProps) {
   const { product } = entry;
   const { asset, lots = [] } = product;
   const canEdit = canChange(props);
+  const hidden = useAmountsHidden();
+  const countText = useCountText();
   const purchases = goldPurchases(lots);
   const splits = lots
     .flatMap((lot) => (lot.split ? [{ lot, split: lot.split }] : []))
@@ -330,7 +340,11 @@ function GoldHistory(props: SectionProps) {
               key={`bought ${lotId}`}
               to={to(lotId)}
               Link={navigation.Link}
-              title={`${lot.weight === undefined ? '金' : weightText(lot.weight)} を ${String(lot.quantity)} 本買った`}
+              title={
+                hidden
+                  ? '金を買った'
+                  : `${lot.weight === undefined ? '金' : weightText(lot.weight)} を ${String(lot.quantity)} 本買った`
+              }
               details={[
                 ...(lot.boughtOn === undefined ? [] : [dateText(lot.boughtOn)]),
                 ...(lot.shop === undefined ? [] : [oneLine(lot.shop)]),
@@ -354,14 +368,18 @@ function GoldHistory(props: SectionProps) {
               key={`split ${lot.id}`}
               to={to(lot.id)}
               Link={navigation.Link}
-              title={`${holdingText(asset, { ...(weight !== undefined && { weight }), quantity: into })}に分割`}
+              title={
+                hidden
+                  ? '精錬分割'
+                  : `${holdingText(asset, { ...(weight !== undefined && { weight }), quantity: into })}に分割`
+              }
               details={[
                 dateText(split.on),
                 ...(shop === undefined ? [] : [oneLine(shop)]),
                 ...(weight === undefined
                   ? []
                   : [
-                      `${gramsText(totalWeight(split.weight, split.quantity))} → ${gramsText(totalWeight(weight, into))}`,
+                      `${countText(gramsText(totalWeight(split.weight, split.quantity)))} → ${countText(gramsText(totalWeight(weight, into)))}`,
                     ]),
               ]}
               amount={

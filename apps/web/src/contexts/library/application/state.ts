@@ -289,6 +289,10 @@ export type WriteProblem =
   | 'too-old-care'
   /** 資産の持ち分の数 */
   | 'too-many-lots'
+  /** 配当の予定の数 */
+  | 'too-many-dividends'
+  /** 入った配当の記録がいっぱいで、残っているどれよりも古い */
+  | 'too-old-dividend'
   /** 値段がいっぱいで、足しても、すぐに間引かれる古い日付 */
   | 'too-old-quote'
   /** 次の期限が、いまの期限より後でない */

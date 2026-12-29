@@ -48,6 +48,11 @@ export function SectionHead({ title, children }: { title: string; children?: Rea
   );
 }
 
+/** `deadlines` か保証のもの。「いつまで持つか」は、配当の所に出す */
+type DatedDeadline = ListedDeadline & { readonly item: 'deadline' | 'warranty' };
+const isDated = (deadline: ListedDeadline): deadline is DatedDeadline =>
+  deadline.item !== 'dividend';
+
 /** 期限と保証。手放したものは、日付だけを見せる */
 export function Deadlines(props: SectionProps) {
   const { entry, today, disabled, navigation } = props;
@@ -55,6 +60,7 @@ export function Deadlines(props: SectionProps) {
   /** 更新した期限と、次の日付 */
   const [renewed, setRenewed] = useState<string | null>(null);
   const deadlines = deadlinesOf(product)
+    .filter(isDated)
     .map((deadline) => ({ ...deadline, dueOn: nextDueOn(deadline, today) }))
     .sort((a, b) => {
       const isOver = ({ action, dueOn }: ListedDeadline) => action === 'end' && dueOn < today;
@@ -114,7 +120,7 @@ function DeadlineCard({
   onRenewed,
 }: SectionProps & {
   /** 自動で続くものの日付は、次の日にしてある */
-  deadline: ListedDeadline;
+  deadline: DatedDeadline;
   seen: Deadline | Warranty;
   onRenewed: (dueOn: CalendarDate) => void;
 }) {

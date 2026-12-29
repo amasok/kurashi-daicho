@@ -51,6 +51,25 @@ describe('知らせる日', () => {
     ]);
   });
 
+  it('配当のために「いつまで持つか」は、7 日前を毎年くり返す。知らせないものは入れない', () => {
+    const stock = (notice?: number[]): Product => ({
+      ...{ ...sample, kind: 'asset', asset: { type: 'stock-jp' } },
+      lots: [{ id: '000000000001', quantity: 100 }],
+      dividends: [
+        {
+          ...{ id: '000000000002', amount: 45, month: 6, holdUntil: '03-29', checkedAt: 1 },
+          ...(notice && { notice }),
+        },
+      ],
+    });
+    expect(reminderDays([stock()], NOW)).toEqual(['2027-03-22', '2028-03-22']);
+    expect(reminderDays([stock([])], NOW)).toEqual([]);
+    expect(reminderDays([{ ...stock(), lots: [] }], NOW)).toEqual([]);
+    expect(reminderDays([{ ...stock(), disposedOn: date('2026-12-01') }], NOW)).toEqual([]);
+    expect(namesDueToday(stock(), noon('2027-03-22'))).toHaveLength(1);
+    expect(namesDueToday(stock(), noon('2027-03-23'))).toEqual([]);
+  });
+
   it('何千日分もの知らせが入った壊れた記録でも、2 年の間の日を 1 つずつだけ返す', () => {
     const notice = Array.from({ length: 5000 }, (_, days) => days);
     const broken = { action: 'auto', months: 1, dueOn: date('2020-01-31'), notice };

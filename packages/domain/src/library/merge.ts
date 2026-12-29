@@ -1,5 +1,6 @@
 import { settled } from './documents.ts';
 import { careWithin, withRemovedCare } from './care-limit.ts';
+import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { foldedIds, mergeFolded, withinFills } from './fuel-fold.ts';
 import { fittedFuel } from './record-input.ts';
@@ -18,7 +19,7 @@ import {
 import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
-import { stocksWithin, withinLimit } from './purchase-limit.ts';
+import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
 import { quotesWithin } from './quote-limit.ts';
 import { canChangeType, isUndone } from './asset-record.ts';
 import { isKnownAssetType, isKnownWrapper } from './asset.ts';
@@ -32,6 +33,8 @@ import {
   type CareTask,
   type Deadline,
   type Disposal,
+  type Dividend,
+  type DividendRecord,
   type Fill,
   type HistoryEntry,
   KNOWN_FIELDS,
@@ -189,6 +192,16 @@ export type Conflict = {
       readonly mine: Lot | undefined;
       readonly theirs: Lot | undefined;
     }
+  | {
+      readonly item: 'dividend';
+      readonly mine: Dividend | undefined;
+      readonly theirs: Dividend | undefined;
+    }
+  | {
+      readonly item: 'dividendLog';
+      readonly mine: DividendRecord | undefined;
+      readonly theirs: DividendRecord | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -207,7 +220,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -265,6 +278,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     );
     return mergeItems(lists, (values, id) => {
       const side =
+        (item === 'dividend'
+          ? changedDividend(values as Versions<Dividend | undefined>)
+          : undefined) ??
         changedSide(values) ??
         (item === 'lot' && isUndoneByOne(versions, id)
           ? undefined
@@ -295,6 +311,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     edited.has(fill.id) && !fill.edited ? { ...fill, edited: true } : fill,
   );
   if (hasUnseenYears(versions)) overlaps.push('fuelYears');
+  const dividendLog = mergeList('dividendLog') as readonly DividendRecord[];
+  const keptDividendLog = dividendRecordsWithin(dividendLog, mine, theirs);
   const quotes = mergeQuotes(versions);
   const keptQuotes = quotesWithin(quotes, mine, theirs);
   const optionalLists = (
@@ -309,6 +327,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['careLog', keptCareLog],
       ['fuel', fuel],
       ['lot', mergeList('lot')],
+      ['dividend', mergeList('dividend')],
+      ['dividendLog', keptDividendLog],
     ] as const
   ).map(([item, list]) => {
     // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
@@ -362,6 +382,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),
     ...[...folded].map((id) => itemKey('fuel', id)),
+    ...dividendLog
+      .filter((record) => !keptDividendLog.includes(record))
+      .map(({ id }) => itemKey('dividendLog', id)),
     ...quotes.filter((quote) => !keptQuotes.includes(quote)).map(quoteKey),
   ];
   const agent = mergeAgent(
@@ -456,6 +479,19 @@ function changedSide({ base, mine, theirs }: Versions<unknown>): Side | undefine
 }
 
 /**
+ * 配当の予定は、まとめて保存すると、変えていないものの確かめた時刻も進む。時刻だけの違いでは、人に聞かない。
+ * 中身が同じなら、後で確かめたほうを残す
+ */
+function changedDividend(values: Versions<Dividend | undefined>): Side | undefined {
+  const { mine, theirs } = values;
+  const contents = mapVersions(values, (found) => found && without(found, ['checkedAt']));
+  if (mine && theirs && isEqual(contents.mine, contents.theirs)) {
+    return mine.checkedAt > theirs.checkedAt ? 'mine' : 'theirs';
+  }
+  return changedSide(contents);
+}
+
+/**
  * 両方が変えたもののうち、片方が消していれば、直したほう。両方が直しているか、同じ日時に消していれば undefined。
  * deletedAt は、消していなければ undefined、並びから完全に消えたものは Infinity を返す。
  * 完全に消えたものは戻せないので、両方が消していれば、そちらに合わせる。
@@ -485,13 +521,15 @@ function isUndoneByOne({ base, mine, theirs }: Versions<Product>, id: string): b
   );
 }
 
-/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段を入れた */
+/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段か配当を入れた */
 function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
   if (base === UNKNOWN) return false;
   const isMixed = (changed: Product, other: Product) =>
     changed.asset !== undefined &&
     changed.asset.type !== base.asset?.type &&
-    !(isEqual(other.lots, base.lots) && isEqual(other.quotes, base.quotes)) &&
+    (['lots', 'quotes', 'dividends', 'dividendLog'] as const).some(
+      (name) => !isEqual(other[name], base[name]),
+    ) &&
     !canChangeType(other, changed.asset.type);
   return isMixed(mine, theirs) || isMixed(theirs, mine);
 }

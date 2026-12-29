@@ -410,6 +410,164 @@
   border-radius: 4px;
 }
 
+/* 配当 */
+
+.dividends .holder-filter,
+.dividends > .filter {
+  padding: 0;
+}
+
+.dividends > .filter {
+  flex-wrap: wrap;
+}
+
+/* 金額の下に、税のことを小さく添える */
+.rows .row-amount > span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.check-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.check-row > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.check-row .aside {
+  font-weight: 400;
+}
+
+.check-row input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.high-choices .check-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.month-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* 棒の高さの割合は、月の数字を除いた所で決まる */
+.month-bars > div {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  height: 140px;
+}
+
+.month-bars span {
+  align-self: end;
+  background: var(--ink);
+  border-radius: 3px 3px 0 0;
+}
+
+.month-bars span[data-empty='true'] {
+  background: var(--line);
+}
+
+.month-bars small {
+  font-size: 12px;
+  text-align: center;
+}
+
+.month-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 0 6px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.month-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.yield-totals {
+  padding-bottom: 14px;
+  margin: 0 -20px;
+  background: var(--marker);
+}
+
+.yield-totals .totals {
+  padding-bottom: 6px;
+}
+
+.yield-totals p {
+  padding: 0 20px;
+  font-size: 13px;
+}
+
+.yield-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.yield-table :is(th, td) {
+  padding: 10px 0 10px 8px;
+  font-weight: 700;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+
+.yield-table thead th {
+  width: 4.6em;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--quiet);
+  vertical-align: bottom;
+  border-bottom: 2px solid var(--ink);
+}
+
+.yield-table th:first-child {
+  width: auto;
+  padding-left: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.yield-table tbody th a {
+  display: inline-block;
+  color: inherit;
+  text-underline-offset: 4px;
+}
+
+.yield-table tbody th span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.yield-table .yield-share {
+  font-weight: 400;
+}
+
+.yield-table tfoot :is(th, td) {
+  border-bottom: 0;
+}
+
 /* 1 つの記録に支払いが複数あるときの、合計と内訳 */
 .items .item-text .paying-total,
 .items .item-text .paying-total .whole {

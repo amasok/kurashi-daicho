@@ -11,7 +11,7 @@ import {
 import { flushSync } from 'react-dom';
 import type { WriteProblem } from '../application/state.ts';
 import { useAmountsHidden } from './amount.tsx';
-import { FIRST_DAY, HIDDEN_AMOUNT, LAST_DAY } from './messages.ts';
+import { FIRST_DAY, HIDDEN_AMOUNT, HIDDEN_COUNT, LAST_DAY } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 
 // 入力の欄と、欄の間違いの見せ方。登録・期限・支払い・記録の画面が、同じものを使う
@@ -61,9 +61,14 @@ export function AmountField({
   value,
   hint,
   inputMode = 'numeric',
+  hiddenText = HIDDEN_AMOUNT,
   onChange,
   ...props
-}: FieldProps & { required?: boolean; inputMode?: 'decimal' | 'numeric' }) {
+}: FieldProps & {
+  required?: boolean;
+  inputMode?: 'decimal' | 'numeric';
+  hiddenText?: string;
+}) {
   const hidden = useAmountsHidden();
   const [focused, setFocused] = useState(false);
   /** 隠している間に触れた。離れても、直したものを確かめられるように見せておく */
@@ -83,7 +88,7 @@ export function AmountField({
       {...props}
       type="text"
       inputMode={inputMode}
-      value={masked ? HIDDEN_AMOUNT : value}
+      value={masked ? hiddenText : value}
       hint={masked ? `${hint ?? ''}隠しています。欄に触れると見えます。` : hint}
       ref={input}
       onPointerDown={() => {
@@ -109,6 +114,11 @@ export function AmountField({
     />
   );
 }
+
+/** 株数・口数・重さ。金額と同じに隠す */
+export const CountField = (props: Omit<React.ComponentProps<typeof AmountField>, 'hiddenText'>) => (
+  <AmountField {...props} hiddenText={HIDDEN_COUNT} />
+);
 
 export function Field({
   label,

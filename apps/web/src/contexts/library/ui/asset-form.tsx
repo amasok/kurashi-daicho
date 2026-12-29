@@ -38,12 +38,13 @@ import {
 } from '../application/asset-input.ts';
 import { parseDecimal } from '../application/price.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
-import { Amount } from './amount.tsx';
+import { Amount, useAmountsHidden } from './amount.tsx';
 import { LotFieldset, lotMistakes, QUOTE_MISTAKES } from './asset-fields.tsx';
 import { profileName } from './asset.tsx';
 import { Confirm } from './confirm.tsx';
 import {
   AmountField,
+  CountField,
   DateField,
   EntryScreen,
   NoteField,
@@ -60,11 +61,11 @@ import { Missing } from './product.tsx';
 
 // 資産の、持ち分・精錬分割・値段・会社のことを、1 つずつ入れて直す画面 (docs/assets.md)
 
-type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
+export type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   entry: ProductEntry | null;
   today: CalendarDate;
 };
-type FormOf<T> = Omit<ScreenOf, 'entry'> & {
+export type FormOf<T> = Omit<ScreenOf, 'entry'> & {
   entry: ProductEntry;
   /** 見せているもの。新しく足すときは undefined */
   seen: T;
@@ -74,7 +75,7 @@ type FormOf<T> = Omit<ScreenOf, 'entry'> & {
   onDone: () => void;
 };
 
-const Moved = () => (
+export const Moved = () => (
   <p role="alert" className="note">
     ほかの画面か端末で変わっていました。新しい内容に替えました。
   </p>
@@ -85,7 +86,7 @@ const Moved = () => (
  * @param found 直すもの
  * @param missing 直すものがないときの文。開けるなら null
  */
-function AssetScreen<T extends object | undefined>({
+export function AssetScreen<T extends object | undefined>({
   found,
   missing,
   children,
@@ -159,6 +160,7 @@ function LotForm({
   onDone,
 }: FormOf<Lot | undefined>) {
   const { asset = { type: 'other' } } = product;
+  const hidden = useAmountsHidden();
   const before = seen?.split;
   const [lotId] = useState(() => seen?.id ?? careId(crypto.randomUUID()));
   const [input, setInput] = useState(() => lotFields(seen));
@@ -223,7 +225,7 @@ function LotForm({
             {before && (
               <Confirm
                 label="精錬分割を取り消す"
-                question={`入れ間違えた精錬分割を取り消して、${holdingText(asset, before)}に戻しますか。${seen.quantity < (before.into ?? seen.quantity) ? '分割した後に売った分も、戻ります。' : ''}`}
+                question={`入れ間違えた精錬分割を取り消して、${hidden ? '分割する前' : holdingText(asset, before)}に戻しますか。${seen.quantity < (before.into ?? seen.quantity) ? '分割した後に売った分も、戻ります。' : ''}`}
                 answer="取り消す"
                 disabled={!writable}
                 action={() => saveBy(async () => finish(await library.entries.undoSplit(id, seen)))}
@@ -289,10 +291,10 @@ function SplitFieldset({
       <DateField {...set('on')} label="分割した日" required max={max} />
       <TextField {...set('shop')} label="頼んだ所" maxLength={MAX_ASSET_TEXT_LENGTH} />
       <div className="field-pair">
-        <TextField {...set('weight')} label="前の 1 本の重さ（g）" inputMode="decimal" />
-        <TextField {...set('quantity')} label="前の本数" inputMode="numeric" />
+        <CountField {...set('weight')} label="前の 1 本の重さ（g）" inputMode="decimal" />
+        <CountField {...set('quantity')} label="前の本数" inputMode="numeric" />
       </div>
-      <TextField
+      <CountField
         {...set('into')}
         label="受け取った本数"
         inputMode="numeric"
@@ -330,6 +332,7 @@ function SplitForm({
   onDone,
 }: FormOf<Lot[]>) {
   const { asset } = product;
+  const hidden = useAmountsHidden();
   const [input, setInput] = useState<SplitPlanFields>(() => ({
     ...{ id: lots[0]?.id ?? '', count: String(lots[0]?.quantity ?? 1) },
     ...{ on: '', shop: '', fee: '', weight: '', into: '' },
@@ -341,7 +344,9 @@ function SplitForm({
     mistakes: {
       ...SPLIT_MISTAKES,
       ...(isHeavier && { into: TOGETHER.heavier }),
-      count: `分割する本数を、1 から ${String(lot?.quantity ?? 1)} までの数字で入れてください。`,
+      count: hidden
+        ? '分割する本数を、持っている数までの数字で入れてください。'
+        : `分割する本数を、1 から ${String(lot?.quantity ?? 1)} までの数字で入れてください。`,
     },
     disabled: !writable,
     problemText: problemTextFor(product),
@@ -389,10 +394,10 @@ function SplitForm({
           {...form.field('id')}
           label="どのバーを"
           value={lot.id}
-          options={lots.map((each) => [
+          options={lots.map((each, index) => [
             each.id,
             [
-              holdingText(asset, each),
+              hidden ? `${String(index + 1)} つ目` : holdingText(asset, each),
               each.holder,
               each.boughtOn && `${dateText(each.boughtOn)}に買った`,
               each.account,
@@ -406,7 +411,7 @@ function SplitForm({
           }}
         />
         {lot.quantity > 1 && (
-          <TextField
+          <CountField
             {...set('count')}
             label="分割する本数"
             inputMode="numeric"
@@ -418,8 +423,8 @@ function SplitForm({
             '買値は、まだ入れていません。'
           ) : (
             <>
-              買値 1 g <Amount value={lot.cost} />、{holdingText(asset, lot)}で{' '}
-              <Amount value={cost} />
+              買値 1 g <Amount value={lot.cost} />、
+              {hidden ? '合わせて' : `${holdingText(asset, lot)}で`} <Amount value={cost} />
             </>
           )}
         </p>
@@ -427,8 +432,8 @@ function SplitForm({
       <fieldset className="warranty">
         <legend>分割した後</legend>
         <div className="field-pair">
-          <TextField {...set('weight')} label="1 本の重さ（g）" inputMode="decimal" />
-          <TextField {...set('into')} label="本数" inputMode="numeric" />
+          <CountField {...set('weight')} label="1 本の重さ（g）" inputMode="decimal" />
+          <CountField {...set('into')} label="本数" inputMode="numeric" />
         </div>
         <SplitWeight input={input} lot={lot} />
       </fieldset>
@@ -437,7 +442,7 @@ function SplitForm({
         買った日と買値は、分割した後のバーに引き継ぎます。
         {received && costOfOne !== undefined && (
           <>
-            {weightText(received.weight)} の 1 本あたり <Amount value={costOfOne} />
+            {!hidden && `${weightText(received.weight)} の `}1 本あたり <Amount value={costOfOne} />
             です。
           </>
         )}
@@ -449,6 +454,7 @@ function SplitForm({
 
 /** 分割の前と後の、重さの違い */
 function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Lot }) {
+  const hidden = useAmountsHidden();
   const [weight, into, count] = [input.weight, input.into, input.count].map(parseDecimal);
   if (!isBarWeight(weight) || !isBarWeight(into) || !isBarWeight(count)) return null;
   const [after, before] = [totalWeight(weight, into), totalWeight(lot.weight ?? 0, count)];
@@ -456,13 +462,12 @@ function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Lot }) {
   return (
     <p>
       <strong>
-        合わせて {gramsText(after)}
-        {'\u3000'}
+        {!hidden && `合わせて ${gramsText(after)}\u3000`}
         {less === 0
           ? '分割の前と同じです'
           : less > 0
-            ? `分割の前より ${gramsText(less)} 少なくなります`
-            : `分割の前より ${gramsText(-less)} 重くなっています`}
+            ? `分割の前より${hidden ? '' : ` ${gramsText(less)} `}少なくなります`
+            : `分割の前より${hidden ? '' : ` ${gramsText(-less)} `}重くなっています`}
       </strong>
     </p>
   );

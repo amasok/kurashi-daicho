@@ -1,0 +1,492 @@
+import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { type ReactNode, useMemo, useState } from 'react';
+import { holdingText, typeName } from '../application/asset-input.ts';
+import { holderChoice, listAssets } from '../application/assets.ts';
+import {
+  comingMonths,
+  type DividendRow,
+  dividendRows,
+  highChoices,
+  listHolds,
+  listYields,
+  monthlyNets,
+  shareRows,
+  totalOfRows,
+} from '../application/dividends.ts';
+import { type LibraryState, shownVaultOf, type WriteProblem } from '../application/state.ts';
+import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
+import { shareText } from './asset-money.tsx';
+import { wrapperText } from './asset.tsx';
+import { TAX_NOTE } from './dividend-form.tsx';
+import { Excluded, yieldText } from './dividends.tsx';
+import { SectionHead } from './entry-sections.tsx';
+import { EntryScreen, useEntryForm } from './fields.tsx';
+import { Filter, HolderFilter } from './filters.tsx';
+import type { ScreenProps } from './library-screens.tsx';
+import {
+  calledName,
+  dateText,
+  daysLeftText,
+  monthText,
+  problemText,
+  vaultName,
+} from './messages.ts';
+import { HIGH_DIVIDENDS_PATH, MONEY_PATH, productPath, YIELDS_PATH } from './navigation.ts';
+import { BackBar, Heading, useShown } from './parts.tsx';
+import { Icon } from './pictures.tsx';
+
+type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation'> & { today: CalendarDate };
+
+const SPACE = '\u3000';
+
+/** 「お金」の資産と同じ、選んだ保管庫と、選んだ人の持ち分だけ */
+function useDividendRows(state: LibraryState, today: CalendarDate) {
+  const { entries, holders } = state;
+  const vault = shownVaultOf(state);
+  const vaultId = vault?.id;
+  const hidden = useAmountsHidden();
+  const { options, chosen } = useMemo(() => holderChoice({ entries, holders }), [entries, holders]);
+  const rows = useMemo(
+    () =>
+      dividendRows(
+        listAssets(
+          entries.filter((entry) => vaultId === undefined || entry.vaultId === vaultId),
+          chosen,
+          today,
+          hidden,
+        ),
+      ),
+    [entries, vaultId, chosen, today, hidden],
+  );
+  return { options, chosen, rows, vault, hidden };
+}
+
+function Frame({
+  title,
+  library,
+  state,
+  navigation,
+  choice: { options, chosen, vault },
+  children,
+}: Omit<Props, 'today'> & {
+  title: string;
+  choice: Pick<ReturnType<typeof useDividendRows>, 'options' | 'chosen' | 'vault'>;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <BackBar
+        title={<Heading>{title}</Heading>}
+        onBack={() => {
+          navigation.goBack(MONEY_PATH);
+        }}
+      />
+      <main className="column screen dividends">
+        {/* 受け取り終わるまでは、いる人も合計も分からない */}
+        {state.complete ? (
+          <>
+            {vault && state.vaults.length > 1 && (
+              <p className="aside">「{vaultName(vault)}」の保管庫の分だけです。</p>
+            )}
+            <HolderFilter
+              options={options}
+              chosen={chosen}
+              onChoose={(holders) => {
+                library.prefer({ holders });
+              }}
+            />
+            {children}
+          </>
+        ) : (
+          <p className="aside">受け取っています。</p>
+        )}
+      </main>
+    </>
+  );
+}
+
+/** 配当の予定。いつ、いくら入るか */
+export function DividendPlanScreen({ today, ...props }: Props) {
+  const { state, navigation } = props;
+  const choice = useDividendRows(state, today);
+  const { rows, hidden } = choice;
+  const months = useMemo(() => comingMonths(rows, today, hidden), [rows, today, hidden]);
+  const shares = shareRows(rows, hidden);
+  const holds = listHolds(rows, today);
+  const { gross, net } = totalOfRows(rows);
+  return (
+    <Frame {...props} title="配当の予定" choice={choice}>
+      {months.length === 0 ? (
+        <p className="text">
+          配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。
+        </p>
+      ) : (
+        <>
+          <dl className="totals asset-totals">
+            <div>
+              <dt>これから 1 年に入る予定</dt>
+              <dd>
+                <Amount value={net} />
+                <span>税引き後の目安</span>
+              </dd>
+            </div>
+            <div>
+              <dt>税を引く前</dt>
+              <dd>
+                <Amount value={gross} />
+              </dd>
+            </div>
+          </dl>
+          {/* 棒の高さからも、額の比が分かる */}
+          {!hidden && <MonthBars nets={monthlyNets(months)} />}
+          <section className="section" aria-label="銘柄ごとの割合">
+            <SectionHead title="銘柄ごとの割合">
+              <navigation.Link to={YIELDS_PATH} className="section-action">
+                利回りの一覧
+              </navigation.Link>
+            </SectionHead>
+            <ul className="asset-groups">
+              {shares.map(({ entry, total, share }) => (
+                <li key={entry.id}>
+                  <div className="breakdown-row">
+                    <strong>{calledName(entry.product)}</strong>{' '}
+                    <span className="whole">
+                      <strong>
+                        <Amount value={total.gross} />
+                      </strong>
+                      {!hidden && <span className="share">{shareText(share)}</span>}
+                    </span>
+                  </div>
+                  {!hidden && (
+                    <span className="meter" aria-hidden="true">
+                      <span style={{ width: `${String(share * 100)}%` }} />
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="aside">税を引く前の、1 年の額です。</p>
+          </section>
+          {holds.length > 0 && (
+            <section className="section" aria-label="近いうちに決まる日">
+              <h2>近いうちに決まる日</h2>
+              <ul className="rows">
+                {holds.map(({ entry, dividend, on, daysLeft }) => (
+                  <li key={`${entry.id} ${dividend.id}`}>
+                    <navigation.Link to={productPath(entry.id)}>
+                      <div>
+                        <strong>{calledName(entry.product)}</strong>
+                        <span>
+                          {dateText(on)}まで持っていると、{dividend.month}
+                          月ごろの配当がもらえます
+                        </span>
+                      </div>
+                      <strong className="days-left">{daysLeftText(daysLeft)}</strong>
+                      <Icon name="forward" size={20} />
+                    </navigation.Link>
+                  </li>
+                ))}
+              </ul>
+              <p className="aside">
+                日付は目安です。知らせるものは、「期限」の画面と通知にも出ます。
+              </p>
+            </section>
+          )}
+          <section className="section" aria-label="入る予定">
+            <h2>入る予定</h2>
+            {months.map(({ month, net, payments }) => (
+              <section key={month} aria-label={`${monthText(month)}ごろ`}>
+                <div className="month-head">
+                  <h3>{monthText(month)}ごろ</h3>
+                  <strong>
+                    <Amount value={net} />
+                  </strong>
+                </div>
+                <ul className="rows">
+                  {payments.map((payment) => (
+                    <PaymentRow
+                      key={`${payment.entry.id} ${payment.lot.id} ${payment.dividend.id}`}
+                      payment={payment}
+                      navigation={navigation}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </section>
+          <div className="note">
+            <p>
+              登録した 1 株あたりの額で計算した目安です。配当は、変わったり、なくなったりします。
+            </p>
+            <p>{TAX_NOTE}</p>
+          </div>
+        </>
+      )}
+    </Frame>
+  );
+}
+
+function PaymentRow({
+  payment: { entry, lot, dividend, gross, net },
+  navigation,
+}: {
+  payment: ReturnType<typeof comingMonths>[number]['payments'][number];
+  navigation: Props['navigation'];
+}) {
+  const countText = useCountText();
+  const { product } = entry;
+  const place = [lot.holder && oneLine(lot.holder), lot.wrapper && wrapperText(lot.wrapper)]
+    .filter(Boolean)
+    .join(SPACE);
+  return (
+    <li>
+      <navigation.Link to={productPath(entry.id)}>
+        <div>
+          <strong>{calledName(product)}</strong>
+          {place !== '' && <span>{place}</span>}
+          <span>
+            {countText(holdingText(product.asset, lot))} × <Amount value={dividend.amount} />
+          </span>
+        </div>
+        <strong className="row-amount">
+          <Amount value={net} />
+          <span>{net === gross ? '税なし' : '税引き後'}</span>
+        </strong>
+        <Icon name="forward" size={20} />
+      </navigation.Link>
+    </li>
+  );
+}
+
+/** 1 月から 12 月までの棒。同じ額が下の「入る予定」にあるので、読み上げない */
+function MonthBars({ nets }: { nets: readonly number[] }) {
+  const most = Math.max(...nets, 1);
+  return (
+    <section className="section" aria-label="月ごと">
+      <h2>月ごと</h2>
+      <div className="month-bars" aria-hidden="true">
+        {nets.map((net, index) => (
+          <div key={index}>
+            <span
+              data-empty={net === 0}
+              style={{ height: net === 0 ? '2px' : `${String(Math.max(3, (net / most) * 100))}%` }}
+            />
+            <small>{index + 1}</small>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 利回りの一覧 */
+export function YieldScreen({ today, ...props }: Props) {
+  const { state, navigation } = props;
+  const choice = useDividendRows(state, today);
+  const { rows, hidden } = choice;
+  const hasHigh = rows.some(({ isHigh }) => isHigh);
+  const [picked, setOnly] = useState<'high' | 'all' | null>(null);
+  // 1 つも印がなければ、空の一覧から始めない
+  const only = picked ?? (hasHigh ? 'high' : 'all');
+  const list = listYields(rows, only);
+  const { total } = list;
+  return (
+    <Frame {...props} title="配当利回り" choice={choice}>
+      <Filter
+        label="どの銘柄"
+        options={[
+          ['high', '高配当だけ'],
+          ['all', '配当のあるものすべて'],
+        ]}
+        chosen={only}
+        onChoose={setOnly}
+      />
+      {list.rows.length === 0 ? (
+        <p className="text">
+          {only === 'high'
+            ? '高配当の印を付けた銘柄が、ここにはありません。'
+            : '配当の予定を入れた銘柄が、ここにはありません。'}
+        </p>
+      ) : (
+        <>
+          <YieldTotals total={total}>
+            <p>
+              {list.rows.length} 銘柄{SPACE}
+              <span className="whole">
+                1 年の配当 <Amount value={total.gross} />
+                （税を引く前）
+              </span>
+            </p>
+          </YieldTotals>
+          <Excluded total={total} />
+          {list.unplanned > 0 && (
+            <p className="aside">
+              配当の予定のない銘柄が {list.unplanned} つあり、計算に入れていません。
+            </p>
+          )}
+          <table className="yield-table">
+            <thead>
+              <tr>
+                <th scope="col">銘柄</th>
+                <th scope="col">買った額で</th>
+                <th scope="col">いまの値段で</th>
+                {!hidden && <th scope="col">配当の割合</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {list.rows.map((row) => (
+                <YieldRow key={row.entry.id} row={row} navigation={navigation} />
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">全体</th>
+                <td>{yieldText(total.onCost)}</td>
+                <td>{yieldText(total.onValue)}</td>
+                {!hidden && <td>{total.gross > 0 ? '100%' : 'まだ'}</td>}
+              </tr>
+            </tfoot>
+          </table>
+        </>
+      )}
+      <button
+        type="button"
+        className="button"
+        onClick={() => {
+          navigation.goTo(HIGH_DIVIDENDS_PATH);
+        }}
+      >
+        高配当の銘柄を選ぶ
+      </button>
+      <div className="note">
+        <p>買った額での利回りは、1 年の配当 ÷ 買った額。</p>
+        <p>いまの値段での利回りは、1 年の配当 ÷ いまの評価額。</p>
+        <p>どちらも税を引く前で、全体は、合計どうしで割っています。</p>
+      </div>
+    </Frame>
+  );
+}
+
+/** 2 つの利回りの帯 */
+function YieldTotals({
+  total: { onCost, onValue },
+  children,
+}: {
+  total: Pick<DividendRow['total'], 'onCost' | 'onValue'>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="yield-totals">
+      <dl className="totals">
+        <div>
+          <dt>買った額での利回り</dt>
+          <dd>{yieldText(onCost)}</dd>
+        </div>
+        <div>
+          <dt>いまの値段での利回り</dt>
+          <dd>{yieldText(onValue)}</dd>
+        </div>
+      </dl>
+      {children}
+    </div>
+  );
+}
+
+function YieldRow({
+  row: { entry, lots, total, share },
+  navigation,
+}: {
+  row: ReturnType<typeof listYields>['rows'][number];
+  navigation: Props['navigation'];
+}) {
+  const hidden = useAmountsHidden();
+  const isPlanned = lots.length > 0;
+  return (
+    <tr>
+      <th scope="row">
+        <navigation.Link to={productPath(entry.id)}>{calledName(entry.product)}</navigation.Link>
+        <span>
+          {isPlanned ? (
+            <>
+              1 年 <Amount value={total.gross} />
+            </>
+          ) : (
+            '配当の予定なし'
+          )}
+        </span>
+      </th>
+      <td>{yieldText(total.onCost)}</td>
+      <td>{yieldText(total.onValue)}</td>
+      {!hidden && <td className="yield-share">{isPlanned ? shareText(share) : 'まだ'}</td>}
+    </tr>
+  );
+}
+
+/** 高配当の銘柄を、まとめて選ぶ */
+export function HighDividendScreen({
+  library,
+  state,
+  navigation,
+  writable,
+  today,
+}: Props & Pick<ScreenProps, 'writable'>) {
+  const shown = useShown();
+  const choices = useMemo(() => highChoices(state, today), [state, today]);
+  /** 替えたものだけ。ほかの端末で変わったものを、前の印で上書きしない */
+  const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const back = () => {
+    navigation.goBack(YIELDS_PATH);
+  };
+  const form = useEntryForm({
+    mistakes: {},
+    check: () => null,
+    disabled: !writable,
+    problemText,
+    save: async (): Promise<WriteProblem | null> => {
+      for (const { entry, isHigh } of choices) {
+        const next = changes.get(entry.id);
+        if (next === undefined || next === isHigh) continue;
+        // 記録は 1 つずつ別なので、途中で断られたら、済んだ分は残して伝える
+        const problem = await library.entries.setHighDividend(entry.id, next);
+        if (problem) return problem;
+      }
+      if (shown()) back();
+      return null;
+    },
+  });
+  return (
+    <EntryScreen title="高配当の銘柄を選ぶ" form={form} disabled={!writable} onBack={back}>
+      <p className="aside">印を付けた銘柄だけで、全体の利回りを出します。</p>
+      {choices.length > 0 ? (
+        <div className="high-choices">
+          {choices.map(({ entry, isHigh, onCost, isPlanned }) => (
+            <label key={entry.id} className="check-row">
+              <input
+                type="checkbox"
+                checked={changes.get(entry.id) ?? isHigh}
+                onChange={({ target }) => {
+                  setChanges((all) => new Map(all).set(entry.id, target.checked));
+                }}
+              />
+              <span>
+                <strong>{calledName(entry.product)}</strong>
+                <span className="aside">
+                  {[
+                    typeName(entry.product.asset),
+                    isPlanned
+                      ? onCost !== undefined && `買った額で ${yieldText(onCost)}`
+                      : '配当の登録なし',
+                  ]
+                    .filter(Boolean)
+                    .join(SPACE)}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : (
+        state.complete && <p className="text">選べる株・ETF・投資信託は、まだありません。</p>
+      )}
+    </EntryScreen>
+  );
+}

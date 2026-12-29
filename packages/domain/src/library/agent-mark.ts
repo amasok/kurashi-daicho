@@ -9,7 +9,7 @@ import {
 } from './items.ts';
 import { droppedCareRecords } from './care-limit.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
-import { droppedPurchases, droppedStocks } from './purchase-limit.ts';
+import { droppedDividendRecords, droppedPurchases, droppedStocks } from './purchase-limit.ts';
 import { droppedQuotes } from './quote-limit.ts';
 
 type Marked = Product | NewerProduct;
@@ -34,7 +34,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
- * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段と、合計にまとめた給油は、消したことにしない。印が増え続けるため
+ * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・入った配当と、合計にまとめた給油は、消したことにしない。印が増え続けるため
  */
 export function editedByAgent(
   before: Product,
@@ -48,6 +48,7 @@ export function editedByAgent(
     ...droppedPurchases(before, after).map(({ id }) => itemKey('purchase', id)),
     ...droppedStocks(before, after).map(({ id }) => itemKey('stock', id)),
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),
+    ...droppedDividendRecords(before, after).map(({ id }) => itemKey('dividendLog', id)),
     ...droppedQuotes(before, after).map(quoteKey),
   ];
   const unchecked = [
@@ -82,10 +83,10 @@ export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly strin
   agent?.unchecked ?? [];
 
 /** 数の上限を超えると、古いものが外れる並び。給油は、合計にまとまるので入れない */
-const LIMITED_LISTS = ['purchase', 'stock', 'careLog'] as const;
+const LIMITED_LISTS = ['purchase', 'stock', 'careLog', 'dividendLog'] as const;
 
 /**
- * 書くと、人が入れたか確かめた、買った記録・家にある量・やった記録のどれかがなくなるか。印は、書く前の
+ * 書くと、人が入れたか確かめた、買った記録・家にある量・やった記録・入った配当のどれかがなくなるか。印は、書く前の
  * 記録で見る。書いた後の印は、外れた記録の分をもう除いてある
  */
 export const losesChecked = (before: Product, after: Product): boolean =>
