@@ -184,7 +184,8 @@ describe.each([
 });
 
 const agentCalls = async () =>
-  (await env.DB.prepare('SELECT calls FROM agent_tokens').first<number>('calls')) ?? 0;
+  (await env.DB.prepare('SELECT sum(calls) AS calls FROM agent_tokens').first<number>('calls')) ??
+  0;
 
 describe('国を足す・外すと、呼び出しの競争', () => {
   async function ready() {
