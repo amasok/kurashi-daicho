@@ -152,6 +152,7 @@
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `list_stale_assets` | 更新が要る資産だけを、まとめて返す。資産の道具は、どれも [assets.md](assets.md) の「エージェント」 | 追加 | `readOnlyHint` |
 | `update_assets` | 資産の値段・配当の予定・会社のことを、2 件までまとめて書く | 追加 (配当の回を減らすことは「削除」も) | `destructiveHint: true`、`idempotentHint` |
+| `record_trade` | 資産を買い増したか、一部を売ったことを足す | 追加 | `destructiveHint: false` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
 
 - `openWorldHint` は、外の URL を見に行くため。ほかは `false` と書く (既定が `true`)。`add_product` と `update_product` は、`manualUrl` を渡されたときだけ見に行く
@@ -170,9 +171,10 @@
 | `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
 | `record_fuel` | `id` か `name` の片方と、`price` か `quantity` の少なくとも片方 (必須)、`on`、`odometer`、`full` (満タンか)、`shop`、`note`、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
-| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。更新と金額の記録 (`history`) は、入れ間違いを 5 個まで直すだけで、消すのは `removeHistoryIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す。資産の `asset`・`lots`・`dividends`・`dividendLog` は [assets.md](assets.md) の「エージェント」 |
+| `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。更新と金額の記録 (`history`) は、入れ間違いを 5 個まで直すだけで、消すのは `removeHistoryIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す。資産の `asset`・`lots`・`dividends`・`dividendLog`・`trades` は [assets.md](assets.md) の「エージェント」 |
 | `list_stale_assets` | `cursor` |
 | `update_assets` | `updates` (2 件まで。1 件は `id`・`price` と `priceOn`・`priceChecked`・`dividends`・`payoutRatio`・`profile`) |
+| `record_trade` | `id` か `name`、`kind` (`buy`・`sell`)・`on`・`quantity`・`price` か `priceUnknown`、`lotId` か `holder`・`account`・`wrapper`、`weight` (金だけ)・`notDuplicateOf`・`cursor` |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない

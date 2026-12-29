@@ -11,10 +11,14 @@ import {
   type DividendProblem,
   dividendsOf,
   dividendTotal,
+  type HeldLot,
+  heldLot,
   isEqual,
   isGold,
   isPayoutRatio,
   isSameHolder,
+  isTraded,
+  isTradeKind,
   kindOf,
   latestQuote,
   type Lot,
@@ -26,11 +30,14 @@ import {
   quotesOf,
   removeDividendRecord,
   removeLot,
+  removeTrade,
   replaceDividendRecord,
   replaceLot,
+  replaceTrade,
   sameToAgent,
   setDividends,
   splitLot,
+  type TradeProblem,
   withAsset,
   withHighDividend,
   withProfile,
@@ -39,6 +46,7 @@ import {
 import { changed, newCareId } from './care.ts';
 import { compact } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
+import { tradesOf } from './trades.ts';
 
 // 資産の、銘柄のこと・持ち分・配当 (docs/assets.md の「エージェント」)。値段は `asset-updates.ts` で書く。
 // 返す項目は 1 つずつ選ぶ。形と長さは、もう確かめてある
@@ -71,9 +79,10 @@ const percent = (rate: number | undefined): number | undefined =>
 
 const figuresOf = (product: AnyProduct, today: CalendarDate) => {
   const price = latestQuote(product, today)?.price;
-  return (product.lots ?? [])
-    .slice(0, SHOWN.lots)
-    .map((lot) => ({ lot, figures: lotFigures(product, lot, price) }));
+  return (product.lots ?? []).slice(0, SHOWN.lots).map((start) => {
+    const lot = heldLot(product, start);
+    return { lot, figures: lotFigures(product, lot, price) };
+  });
 };
 
 const totalOf = (figures: ReturnType<typeof figuresOf>) => {
@@ -126,6 +135,10 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       value,
       paid: cost,
     })),
+    ...tradesOf(
+      product,
+      figures.map(({ lot }) => lot.start),
+    ),
     total: totalOf(figures),
     dividends: dividendsOf(product)
       .slice(0, SHOWN.dividends)
@@ -139,10 +152,14 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
   };
 }
 
-const shownLot = (lot: Lot) => {
-  const { id, holder, account, wrapper, quantity, weight, cost, boughtOn, shop, split } = lot;
+/** `quantity` と `cost` は、売買を当てた、いまの数と平均の買値 */
+export const shownLot = (lot: HeldLot) => {
+  const { id, holder, account, wrapper, quantity, weight, average, boughtOn, shop, split } = lot;
   return {
-    ...{ id, holder, account, wrapper, quantity, weight, cost, boughtOn, shop },
+    ...{ id, holder, account, wrapper, quantity, weight, cost: average, boughtOn, shop },
+    ...(lot.isTraded && { startedWith: { quantity: lot.start.quantity, cost: lot.start.cost } }),
+    // 数が合わないことを、黙っていない
+    ...(quantity === undefined && { mismatched: true }),
     split: split && {
       ...{ on: split.on, weight: split.weight, quantity: split.quantity },
       ...{ into: split.into, shop: split.shop, fee: split.fee },
@@ -196,6 +213,14 @@ interface LotChange {
   readonly split?: SplitToSet | undefined;
 }
 
+interface TradeChange {
+  readonly id: string;
+  readonly on?: string | undefined;
+  readonly quantity?: number | undefined;
+  readonly price?: Given<number>;
+  readonly cost?: Given<number>;
+}
+
 /** 配当の予定の 1 回。1 年分をまとめて渡す */
 export interface DividendRound {
   readonly amount: number;
@@ -213,9 +238,12 @@ interface RecordChange {
 export interface AssetChanges {
   readonly asset?: AssetFacts | undefined;
   readonly lots?: readonly LotChange[] | undefined;
+  /** 直すものだけ。足すのは `record_trade` */
+  readonly trades?: readonly TradeChange[] | undefined;
   readonly dividends?: readonly DividendRound[] | undefined;
   readonly dividendLog?: readonly RecordChange[] | undefined;
   readonly removeLotIds?: readonly string[] | undefined;
+  readonly removeTradeIds?: readonly string[] | undefined;
   readonly removeDividendLogIds?: readonly string[] | undefined;
   /** 似ていても別のものだと、人に確かめた、持ち分か入った配当の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
@@ -236,7 +264,20 @@ export type AssetRefusal =
   /** 同じ持ち分かもしれないものが、もうある */
   | 'same-lot'
   /** 同じ月の、入った配当の記録がもうある */
-  | 'same-dividend';
+  | 'same-dividend'
+  /** 売買のある持ち分の、いまの数か平均の買値を、じかに直そうとした */
+  | 'traded-lot'
+  /** 売買のある持ち分の、1 本の重さ */
+  | 'traded-weight'
+  /** 買った日が、売買より後になる */
+  | 'traded-before'
+  /** 持っている数より多く売ることになる */
+  | 'not-enough'
+  | 'before-start'
+  | 'in-folded'
+  | 'split-later'
+  | 'split-lot'
+  | 'other-weight';
 
 const PROBLEMS = {
   invalid: 'invalid-asset',
@@ -244,22 +285,34 @@ const PROBLEMS = {
   'too-many': 'too-many-lots',
   'too-old': 'too-old',
   'too-large': 'too-large',
-} as const satisfies Record<AssetProblem | DividendProblem, AssetRefusal>;
+  'traded-weight': 'traded-weight',
+  'traded-before': 'traded-before',
+  'not-enough': 'not-enough',
+  'before-start': 'before-start',
+  'in-folded': 'in-folded',
+  'split-later': 'split-later',
+  'split-lot': 'split-lot',
+  'other-weight': 'other-weight',
+} as const satisfies Record<AssetProblem | DividendProblem | TradeProblem, AssetRefusal>;
 
 export const assetProblemOr = (
-  result: Product | AssetProblem | DividendProblem,
+  result: Product | AssetProblem | DividendProblem | TradeProblem,
 ): Product | AssetRefusal => (typeof result === 'string' ? PROBLEMS[result] : result);
 
 /** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
 export const isEmptyingAsset = ({
   asset = {},
   lots = [],
+  trades = [],
   dividendLog = [],
   removeLotIds = [],
+  removeTradeIds = [],
   removeDividendLogIds = [],
 }: AssetChanges): boolean =>
-  removeLotIds.length + removeDividendLogIds.length > 0 ||
-  [asset, ...lots, ...dividendLog].some((change) => Object.values(change).includes(null));
+  removeLotIds.length + removeTradeIds.length + removeDividendLogIds.length > 0 ||
+  [asset, ...lots, ...trades, ...dividendLog].some((change) =>
+    Object.values(change).includes(null),
+  );
 
 /** 新しい記録に、銘柄のことと持ち分を入れる */
 export function withNewAsset(
@@ -277,7 +330,7 @@ export function withNewAsset(
 }
 
 /**
- * 消す・銘柄のこと・持ち分・配当の予定・入った配当の順に重ねる。人が確かめたことにはしないので、印は変えない
+ * 消す・銘柄のこと・持ち分・売買・配当の予定・入った配当の順に重ねる。人が確かめたことにはしないので、印は変えない
  * @param at 配当の予定を確かめた時刻にする
  */
 export function applyAsset(
@@ -287,20 +340,35 @@ export function applyAsset(
   at: number,
 ): Product | AssetRefusal {
   const { agent } = product;
-  const { asset, lots = [], dividends, dividendLog = [], notDuplicateOf = [] } = change;
-  const { removeLotIds = [], removeDividendLogIds = [] } = change;
+  const {
+    asset,
+    lots = [],
+    trades = [],
+    dividends,
+    dividendLog = [],
+    notDuplicateOf = [],
+  } = change;
+  const { removeLotIds = [], removeTradeIds = [], removeDividendLogIds = [] } = change;
   let after = product;
   for (const id of removeLotIds) after = removeLot(after, id, at);
   for (const id of removeDividendLogIds) after = removeDividendRecord(after, id, at);
 
   const known = { product: after, allowed: new Set(notDuplicateOf), matched: new Set<string>() };
   const steps: ((now: Product) => Product | AssetRefusal)[] = [
+    // もうないものは、送り直しなので、断らない
+    ...removeTradeIds.map(
+      (id) => (now: Product) =>
+        now.trades?.some((trade) => trade.id === id)
+          ? assetProblemOr(removeTrade(now, id, at))
+          : now,
+    ),
     (now) => changedFacts(now, asset, today, at),
     // 足すものは、直した後の中身と比べる
     ...lots.filter(isEdit).map((lot) => (now: Product) => editedLot(now, lot, today, at)),
     ...lots
       .filter((lot) => !isEdit(lot))
       .map((lot) => (now: Product) => addedLot(now, lot, known, today, at)),
+    ...trades.map((trade) => (now: Product) => editedTrade(now, trade, today, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
     ...dividendLog.filter(isEdit).map((record) => (now: Product) => {
       return editedRecord(now, record, today, at);
@@ -395,25 +463,70 @@ const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
   ...{ on: on as CalendarDate, weight, quantity, into, shop, fee },
 });
 
-function editedLot(
+/** 渡さなかった項目は変えない */
+function editedTrade(
   product: Product,
-  change: LotChange & { readonly id: string },
+  change: TradeChange,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
-  const found = product.lots?.find(({ id }) => id === change.id);
+  const found = product.trades?.find(({ id }) => id === change.id);
   if (!found) return 'unknown-item';
-  const { split } = change;
+  const { id, lotId, kind } = found;
+  if (!isTradeKind(kind)) return 'invalid-asset';
+  if (isAhead(change.on, today, found.on)) return 'future-date';
+  const input = {
+    ...{ id, lotId, kind, on: (change.on ?? found.on) as CalendarDate },
+    quantity: change.quantity ?? found.quantity,
+    price: changed(change.price, found.price),
+    cost: changed(change.cost, found.cost),
+    from: found.from,
+  };
+  return assetProblemOr(replaceTrade(product, input, at));
+}
+
+/**
+ * 売買のある持ち分に見せる数と買値は、計算したもの。そのまま返されたら、始まりのものに読み替え、違う値なら断る
+ * @param isSplitting まだ分割していないバーの、精錬分割か。数は、受け取った本数
+ */
+function withStart(
+  product: Product,
+  found: Lot,
+  change: LotChange,
+  isSplitting: boolean,
+): LotChange | 'traded-lot' {
+  if (!isTraded(product, found.id)) return change;
+  const { quantity, average } = heldLot(product, found);
+  const isSame =
+    (isSplitting || change.quantity === undefined || change.quantity === quantity) &&
+    (change.cost === undefined || change.cost === average);
+  if (!isSame) return 'traded-lot';
+  return { ...change, cost: undefined, ...(!isSplitting && { quantity: undefined }) };
+}
+
+function editedLot(
+  product: Product,
+  given: LotChange & { readonly id: string },
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const found = product.lots?.find(({ id }) => id === given.id);
+  if (!found) return 'unknown-item';
+  const { split } = given;
+  const change = withStart(product, found, given, split !== undefined && !found.split);
+  if (typeof change === 'string') return change;
   if (isAhead(change.boughtOn, today, found.boughtOn) || isAhead(split?.on, today)) {
     return 'future-date';
   }
   const input = lotInput(change, found);
   if (!split || found.split) {
-    const given = split && {
+    const divided = split && {
       ...found.split,
       ...compact(splitInput({ ...split, shop: sameToAgent(split.shop, found.split?.shop) })),
     };
-    return assetProblemOr(replaceLot(product, { ...input, split: given as LotInput['split'] }, at));
+    return assetProblemOr(
+      replaceLot(product, { ...input, split: divided as LotInput['split'] }, at),
+    );
   }
   // まだ分割していないバーの、精錬分割。渡された重さと本数は、受け取ったほう
   const { weight, quantity } = change;
@@ -475,7 +588,15 @@ function addedLot(
     matched.add(same.id);
     return product;
   }
-  if (known.some((lot) => !allowed.has(lot.id) && maybeSameLot(input, lot))) return 'same-lot';
+  // 売買があれば、始まりの数でも、いまの数でも比べる
+  const isAlike = (lot: Lot) => {
+    const { quantity: held, average } = heldLot(before, lot);
+    return (
+      maybeSameLot(input, lot) ||
+      (held !== undefined && maybeSameLot(input, { ...lot, quantity: held, cost: average }))
+    );
+  };
+  if (known.some((lot) => !allowed.has(lot.id) && isAlike(lot))) return 'same-lot';
   if (!split) return assetProblemOr(addLot(product, input, at));
   if (weight === undefined || quantity === undefined) return 'invalid-asset';
   // 分割する前のバーとして足してから、全部を分割する。買った日・買値・店が、前のものとして残る
@@ -507,7 +628,10 @@ const isResent = (
  * - 持ち主・口座・区分が同じか、どちらかが入っていなくて、買った日か、数と重さと買値が同じ
  * - 持ち主か口座が違っても、買った日・数・重さ・買値が、どれも入っていて同じ
  */
-function maybeSameLot(input: Omit<LotInput, 'split'>, lot: Lot): boolean {
+function maybeSameLot(
+  input: Omit<LotInput, 'split'>,
+  lot: Omit<Lot, 'cost'> & { readonly cost?: number | undefined },
+): boolean {
   const isAlike = <T>(a: T | undefined, b: T | undefined) =>
     a === undefined || b === undefined || a === b;
   const isPlace = (name: 'holder' | 'account') =>

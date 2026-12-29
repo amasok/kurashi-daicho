@@ -155,6 +155,7 @@ export const hasUnsupported = (
         | 'fuel'
         | 'asset'
         | 'lots'
+        | 'trades'
         | 'dividends'
         | 'dividendLog'
         | 'disposedOn'
@@ -180,7 +181,7 @@ export const hasUnsupported = (
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||
     isRefused('fuel', input.fuel) ||
-    [input.asset, input.lots, input.dividends, input.dividendLog].some((value) =>
+    [input.asset, input.lots, input.trades, input.dividends, input.dividendLog].some((value) =>
       isRefused('asset', value),
     ) ||
     isRefused('disposal', input.disposedOn) ||
