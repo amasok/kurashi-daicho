@@ -30,7 +30,7 @@ import { openPage, type ReadRefusal } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
-// 値段・配当・会社のことを、まとめて更新する (docs/assets.md の「エージェント」)
+// 更新が要る資産を返し、値段・配当・会社のことを更新する (docs/assets.md の「エージェント」)
 
 /**
  * 更新が要る資産だけを、1 回で読める分から返す。積立と再投資で足りない日も、日付だけを返し、額は返さない。数・買値・持ち主・口座・保管場所・評価額は返さない。
@@ -73,6 +73,12 @@ export async function listStaleAssets(
 /** 1 つの資産で、1 度に頼む日の数。残りは、入れた後の次の回に頼む */
 const SHOWN_DATES = 12;
 
+/** 値段の要る日。日付だけで、額は返さない */
+const shownPastDates = (product: AnyProduct, today: CalendarDate) =>
+  pastDates(product, today)
+    .slice(0, SHOWN_DATES)
+    .map(({ on, needsDistribution }) => ({ on, ...(needsDistribution && { needsDistribution }) }));
+
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
   product: AnyProduct,
@@ -81,7 +87,7 @@ function staleOf(
 ) {
   const stale = staleItemsOf(product, at, today);
   const { name, asset } = product;
-  const dates = pastDates(product, today).slice(0, SHOWN_DATES);
+  const dates = shownPastDates(product, today);
   if (stale.length + dates.length === 0 || !asset) return [];
   const { type, code, purity } = asset;
   return [
@@ -90,12 +96,7 @@ function staleOf(
       pricedPer: pricedPer(product),
       last: shownQuote(product, today),
       stale,
-      ...(dates.length > 0 && {
-        pastDates: dates.map(({ on, needsDistribution }) => ({
-          on,
-          ...(needsDistribution && { needsDistribution }),
-        })),
-      }),
+      ...(dates.length > 0 && { pastDates: dates }),
     },
   ];
 }
@@ -145,6 +146,8 @@ type Result = { readonly id: string } & (
       readonly status: 'written' | 'unchanged';
       /** 頼んでいないか、もう済んでいて、使わなかった日 */
       readonly ignored?: readonly string[];
+      /** まだ値段の要る日。続けて呼べば済むように返す */
+      readonly pastDates?: ReturnType<typeof shownPastDates>;
     }
   | {
       readonly status: 'refused';
@@ -156,16 +159,10 @@ type Result = { readonly id: string } & (
     }
 );
 
-/** どの資産でも同じ答えになるもの。続きを試さない */
-const FINAL: readonly AssetUpdateRefusal[] = [
-  ...(['unauthenticated', 'vault-unavailable', 'daily-limit', 'view-only'] as const),
-  ...(['read-only', 'write-daily-limit', 'account-write-daily-limit'] as const),
-];
-
 /** ほかの変更と重なったら、読み直して、もう 1 度だけ書く */
 const MAX_ATTEMPTS = 2;
 
-/** 1 件ずつ書く。1 つを断っても、ほかは続ける。書いた後に送り直しても、同じ中身なら増えない */
+/** 1 度に渡せる数は、道具の引数で決めている。書いた後に送り直しても、同じ中身なら増えない */
 export async function updateAssets(
   dependencies: McpDependencies,
   session: AgentSession,
@@ -180,18 +177,14 @@ export async function updateAssets(
   const keys = await openVaultKeys(session, token);
 
   const results: Result[] = [];
-  let final: AssetUpdateRefusal | undefined;
   for (const update of updates) {
-    const result: Result = final
-      ? { id: update.id, status: 'refused', refusal: final }
-      : { id: update.id, ...(await tryUpdate(dependencies, session, token, keys, update, at)) };
-    results.push(result);
-    if (result.status === 'refused' && FINAL.includes(result.refusal)) final = result.refusal;
+    const result = await tryUpdate(dependencies, session, token, keys, update, at);
+    results.push({ id: update.id, ...result });
   }
   return { results };
 }
 
-/** 例外が出ても、残りと、もう書けた分の結果を返せるようにする */
+/** 例外が出ても、書けたか分からないことを返せるようにする */
 async function tryUpdate(...args: Parameters<typeof updateOne>) {
   try {
     return await updateOne(...args);
@@ -237,8 +230,12 @@ async function updateOne(
       const isCompared = after === 'older-price' || after === 'price-jump';
       return refuse(after, isCompared ? shownQuote(product, today) : undefined);
     }
-    const ignored = filled.ignored.length > 0 && { ignored: filled.ignored };
-    if (after === product) return { status: 'unchanged', ...ignored } as const;
+    const left = shownPastDates(after, today);
+    const rest = {
+      ...(filled.ignored.length > 0 && { ignored: filled.ignored }),
+      ...(left.length > 0 && { pastDates: left }),
+    };
+    if (after === product) return { status: 'unchanged', ...rest } as const;
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id: update.id, version: sealed.version, at },
       ...{ action: isDropping ? 'empty' : 'edit', before: product, after },
@@ -246,7 +243,7 @@ async function updateOne(
     if (written === 'conflict') continue;
     return 'refusal' in written
       ? refuse(written.refusal)
-      : ({ status: 'written', ...ignored } as const);
+      : ({ status: 'written', ...rest } as const);
   }
   return refuse('busy');
 }

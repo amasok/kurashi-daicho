@@ -95,7 +95,7 @@ export function StaleAssetsScreen({
           <section className="section">
             <h2>エージェントに頼む</h2>
             <p className="note">
-              エージェントをつないでいれば、「資産を更新して」と頼むと、まとめて更新できます。
+              エージェントをつないでいれば、「資産を更新して」と頼むと、1 つずつ順に更新します。
             </p>
           </section>
         )}

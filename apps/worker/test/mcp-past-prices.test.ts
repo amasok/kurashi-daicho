@@ -94,6 +94,23 @@ describe('list_stale_assets', () => {
 });
 
 describe('update_assets の dates', () => {
+  it('いまの値段と一緒に入れられ、残っている日を返すので、続けて呼べば済む', async () => {
+    const { update, saved } = await start();
+    const first = await update({ price: 25_000, priceOn: '2026-12-25', dates: PLANS });
+    expect(first).toEqual({
+      ...{ id: expect.any(String) as string, updated: true },
+      pastDates: [{ on: '2026-12-21', needsDistribution: true }],
+      message: expect.stringContaining('続けて update_assets') as string,
+    });
+    // 残りの日を渡さなくても、残っていることは伝える
+    expect(await update({ profile: '架空の投資信託。' })).toHaveProperty('pastDates');
+    const last = await update({ dates: [{ ...at('2026-12-21'), distribution: 50 }] });
+    expect(last).toMatchObject({ updated: true });
+    expect(last).not.toHaveProperty('pastDates');
+    expect(last).not.toHaveProperty('message');
+    expect((await saved()).quotes?.at(-1)?.price).toBe(25_000);
+  });
+
   it('頼んだ日の値段を入れると、全員の分を買い増し、いまの値段は変えない', async () => {
     const { update, saved, asked } = await start();
     expect(await update({ dates: PLANS })).toMatchObject({ updated: true });

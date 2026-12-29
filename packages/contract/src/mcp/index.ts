@@ -1785,9 +1785,9 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
   '使える引数は cursor だけです',
 );
 
-/** 1 度に更新できる資産の数。書く文を組み立てる CPU から決めた (docs/assets.md の「1 回の件数」) */
-export const MAX_ASSET_UPDATES = 2;
-const UPDATES = `updates は 1 個以上 ${String(MAX_ASSET_UPDATES)} 個までの並びにして、同じ id を 2 つ入れず、多ければ分けて呼んでください`;
+/** 1 度に更新できる資産の数。開発環境で測った CPU から決めた (docs/assets.md の「1 回の件数」) */
+export const MAX_ASSET_UPDATES = 1;
+const UPDATES = `updates に入れられる資産は、1 回に ${String(MAX_ASSET_UPDATES)} つだけです。いくつもあれば、1 つずつ分けて呼んでください`;
 const UPDATE =
   'updates の 1 つずつは id・price・priceOn・priceChecked・dates・dividends・payoutRatio・profile だけで書き、id と、price・dates・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
 
@@ -1880,8 +1880,9 @@ export const updateAssetsArgumentsSchema = z.strictObject(
       )
       .min(1, UPDATES)
       .max(MAX_ASSET_UPDATES, UPDATES)
-      .refine((updates) => new Set(updates.map(({ id }) => id)).size === updates.length, UPDATES)
-      .describe('更新する資産。1 つずつ、分かった項目だけを渡す。渡さなかった項目は変わらない'),
+      .describe(
+        '更新する資産を 1 つだけ入れる。分かった項目だけを渡す。渡さなかった項目は変わらない',
+      ),
   },
   '使える引数は updates だけです',
 );

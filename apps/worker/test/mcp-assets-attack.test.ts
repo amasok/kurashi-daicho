@@ -223,11 +223,12 @@ describe('list_stale_assets と、断りの文は、持ち分の中身を出さ�
     const { cursor } = await agent.read('find_products');
     expect(cursor).toBeDefined();
     expect((await agent.result('list_stale_assets', { cursor })).isError).toBe(true);
-    const { text } = await agent.result('update_assets', {
-      updates: [todo, person].map((id) => ({ id, ...price(1) })),
-    });
-    expectClean(text);
-    expect(text).toContain('ありません');
+    for (const hidden of [todo, person]) {
+      const updates = [{ id: hidden, ...price(1) }];
+      const { text } = await agent.result('update_assets', { updates });
+      expectClean(text);
+      expect(text).toContain('ありません');
+    }
   });
 });
 
@@ -322,39 +323,32 @@ describe('同じ送信を、同時に何度も', () => {
   });
 });
 
-describe('途中で、使えなくなる', () => {
-  it('トークンを止めたら、そこから先は書かない', async () => {
-    const { server, browser, made, add, id, account, agent } = await start();
-    const ids = [id, await add(STOCK)];
-    beforeWrite({ server }, async (attempt) => {
-      if (attempt !== 2) return;
+describe('書く直前に、使えなくなる', () => {
+  it('トークンを止めたら、書かない', async () => {
+    const { server, browser, made, id, account, agent } = await start();
+    beforeWrite({ server }, async () => {
       const response = await browser.send(`${TOKENS}/${made.body.id}`, {
         method: 'DELETE',
         headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
       });
       expect(response.status).toBe(204);
     });
-    const updates = ids.map((key) => ({ id: key, ...price(2700) }));
-    const { results } = await agent.read<Updated>('update_assets', { updates });
-    expect(results.map(({ updated }) => updated)).toEqual([true, false]);
-    for (const key of ids.slice(1)) {
-      expect((await openRecord(account, key)).quotes).toEqual([quoteOf(2650)]);
-    }
+    const response = await agent.call('update_assets', { updates: [{ id, ...price(2700) }] });
+    expect(response.status).toBe(401);
+    expect((await openRecord(account, id)).quotes).toEqual([quoteOf(2650)]);
   });
 
-  it('途中で「見るだけ」にされたら、そこから先は書かず、知らせない', async () => {
+  it('「見るだけ」にされたら、書かず、知らせない', async () => {
     const { server, owner, guest, vault, agent } = await setUpShared();
-    const ids = [await addShared(owner, STOCK), await addShared(owner, STOCK)];
-    beforeWrite({ server }, async (attempt) => {
-      if (attempt === 2) await owner.setRole(guest, 'view');
+    const id = await addShared(owner, STOCK);
+    beforeWrite({ server }, async () => {
+      await owner.setRole(guest, 'view');
     });
-    const updates = ids.map((id) => ({ id, ...price(2700) }));
+    const updates = [{ id, ...price(2700) }];
     const { results } = await agent.read<Updated>('update_assets', { vault, updates });
-    expect(results.map(({ updated }) => updated)).toEqual([true, false]);
-    for (const id of ids.slice(1)) {
-      expect(await openShared(owner, id)).toMatchObject({ quotes: [quoteOf(2650)] });
-    }
-    expect(await noticesOf(owner, 'agent-edited')).toHaveLength(1);
+    expect(results.map(({ updated }) => updated)).toEqual([false]);
+    expect(await openShared(owner, id)).toMatchObject({ quotes: [quoteOf(2650)] });
+    expect(await noticesOf(owner, 'agent-edited')).toHaveLength(0);
   });
 });
 
@@ -401,7 +395,7 @@ describe('境界', () => {
     expect((await update(price(next))).updated).toBe(isTaken);
   });
 
-  it('記録がいっぱいに近ければ、増える 1 件だけを断り、ほかは書く', async () => {
+  it('記録がいっぱいに近ければ、増える分だけを断り、ほかの資産は書ける', async () => {
     const full = { ...STOCK, quotes: [quoteOf(2650)], extra: '' };
     const size = new TextEncoder().encode(JSON.stringify(newProduct(full))).length;
     const { add, id, updateAll, saved } = await start({
@@ -410,11 +404,10 @@ describe('境界', () => {
     });
     const other = await add(STOCK);
     const before = await saved();
-    const { results } = await updateAll([
-      { id, ...price(2700), profile: 'あ'.repeat(400) },
-      { id: other, ...price(2700) },
-    ]);
-    expect(results.map(({ updated }) => updated)).toEqual([false, true]);
+    const isUpdated = async (update: object) =>
+      (await updateAll([update])).results.map(({ updated }) => updated);
+    expect(await isUpdated({ id, ...price(2700), profile: 'あ'.repeat(400) })).toEqual([false]);
+    expect(await isUpdated({ id: other, ...price(2700) })).toEqual([true]);
     expect(await saved()).toEqual(before);
   });
 });
