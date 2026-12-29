@@ -47,7 +47,7 @@ async function look(page: Page, name: string): Promise<void> {
     const cut = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll(
-          '.list-pane, .detail-pane, .totals, .totals dd, .items a, .rows li, .tabs a, .payment, .switch-row, .option, .field',
+          '.list-pane, .detail-pane, .totals, .totals dd, .items a, .rows li, .breakdown, .breakdown-row, .tabs a, .payment, .switch-row, .option, .field',
         ),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -189,7 +189,62 @@ test('お金の合計・払っているもの・値上げを見て、保管庫�
   );
   await tab(page, 'お金').click();
   await expect(totals(page).first()).toHaveText('1,000,006,789円');
+  // 支払いが増えても、記録ごとに 1 つのまま
+  await expect(paying).toHaveCount(3);
   await look(page, '05-large');
+  expect(errors).toEqual([]);
+});
+
+test('1 つの契約の支払いを、合計と内訳にまとめて見られる', async ({ page }) => {
+  await signUp(page, 'e2e-340@example.com');
+  const errors = watchErrors(page);
+  const start = await monthAgo(page, 1);
+  await contract(page, 'ほしぞら動画配信', '1190', '毎月');
+  // 間隔が混じるもの。1,530 + 4,120 ÷ 12 = 1,873.33…
+  await contract(page, 'こぐま天気図鑑', '1530', '毎月');
+  await addPayment(page, { 何の支払い: '別冊の付録', 金額: '4120', いつから: start }, '毎年');
+  // 間隔が同じもの
+  await contract(page, 'みずうみ貸し農園', '3270', '毎月');
+  await addPayment(page, { 何の支払い: 'となりの区画', 金額: '4560', いつから: start }, '毎月');
+
+  await tab(page, 'お金').click();
+  // 7,830 + 1,873.33… + 1,190
+  await expect(totals(page)).toHaveText(['10,893円', '130,720円']);
+  const links = section(page, '払っているもの').getByRole('link');
+  // 読み上げる名前でも、合計と内訳が分かる
+  await expect(links).toHaveCount(3);
+  await expect(links.nth(0)).toHaveAccessibleName(
+    /^みずうみ貸し農園\s*合計\s*毎月 7,830円\s*内訳\s*となりの区画\s*毎月 4,560円\s*月額\s*毎月 3,270円$/,
+  );
+  await expect(links.nth(1)).toHaveAccessibleName(
+    /^こぐま天気図鑑\s*合計\s*月あたり 1,873円\s*内訳\s*月額\s*毎月 1,530円\s*別冊の付録\s*毎年 4,120円$/,
+  );
+  await expect(links.nth(2)).toHaveAccessibleName(/^ほしぞら動画配信\s*月額\s*毎月 1,190円$/);
+  await expect(page.locator('.meter')).toHaveCount(3);
+  await look(page, '50-groups');
+
+  await tab(page, '設定').click();
+  await hide(page).click();
+  await tab(page, 'お金').click();
+  await expect(links.nth(1)).toHaveAccessibleName(
+    /合計\s*月あたり •••円\s*内訳\s*月額\s*毎月 •••円\s*別冊の付録\s*毎年 •••円$/,
+  );
+  await expect(page.locator('.meter')).toHaveCount(0);
+  await hidesAll(page, '1530', '4120', '3270', '4560');
+  await look(page, '51-groups-hidden');
+  await tab(page, '設定').click();
+  await hide(page).click();
+
+  // 長い名前と 7 桁の金額でも、はみ出さない
+  await tab(page, 'お金').click();
+  await links.nth(1).click();
+  await expect(title(page, 'こぐま天気図鑑')).toBeVisible();
+  const long = '途中で切れ目のないとても長い名前の支払い'.repeat(3);
+  await addPayment(page, { 何の支払い: long, 金額: '9999999', いつから: start }, '2 年ごと');
+  await addPayment(page, { 何の支払い: 'W'.repeat(60), 金額: '9999999', いつから: start }, '毎月');
+  await tab(page, 'お金').click();
+  await expect(links.nth(0)).toContainText('2 年ごと 9,999,999円');
+  await look(page, '52-groups-long');
   expect(errors).toEqual([]);
 });
 
