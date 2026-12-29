@@ -359,39 +359,61 @@ function termsAfter<Kind extends RoundKind>(
   return ('stopsAt' in next ? kept : [...kept, next]) as unknown as NonNullable<Lot[`${Kind}s`]>;
 }
 
-type WithRounds = Pick<Product, 'rounds'>;
+type WithRounds = Pick<Product, 'rounds' | 'lots'>;
 
 /**
  * 2 台の進み具合を合わせる。どちらかで済んだ月は、済んだことにする。日を替えたものは、変えたほうを、両方が
  * 変えていれば後の日を取り、人には聞かない
- * @param isKept まとめた後に残る持ち分か
+ * @param lots まとめた後の持ち分
  */
 export function mergeRounds(
   base: WithRounds | null,
   mine: WithRounds,
   theirs: WithRounds,
-  isKept: (lotId: string) => boolean,
+  lots: readonly Lot[],
 ): readonly LotRounds[] | undefined {
   const ids = [...(theirs.rounds ?? []), ...(mine.rounds ?? [])].map(({ id }) => id);
-  const found = [...new Set(ids)].filter(isKept).map((id): LotRounds => {
+  const found = [...new Set(ids)].flatMap((id): LotRounds[] => {
+    const lot = lots.find((each) => each.id === id);
+    if (!lot) return [];
     const [from, own, other] = [base, mine, theirs].map((version) =>
       version?.rounds?.find((each) => each.id === id),
     );
-    if (!own || !other || isEqual(own, other)) return other ?? own ?? { id };
+    if (isEqual(own, other)) return other ? [other] : [];
+    /** 替えた日は、設定の日から数えたもの。まとめた後の設定の日が違えば、使えない */
+    const isMovable = (version: WithRounds, kind: RoundKind) => (month: string) => {
+      const before = version.lots?.find((each) => each.id === id);
+      return kind === 'reinvest' || dayIn(before, month) === dayIn(lot, month);
+    };
     const tracks = (['plan', 'reinvest'] as const).flatMap((kind) => {
-      const [left, right] = [own[kind], other[kind]];
-      const track = left && right ? mergedTrack(from?.[kind], left, right) : (left ?? right);
-      return track ? [[kind, track] as const] : [];
+      const track = mergedTrack(
+        from?.[kind],
+        { track: own?.[kind] ?? {}, isMovable: isMovable(mine, kind) },
+        { track: other?.[kind] ?? {}, isMovable: isMovable(theirs, kind) },
+      );
+      return Object.keys(track).length > 0 ? [[kind, track] as const] : [];
     });
-    return { ...own, ...other, ...Object.fromEntries(tracks) };
+    const rest = without({ ...own, ...other, id }, ['plan', 'reinvest']);
+    const both = { ...rest, ...Object.fromEntries(tracks) };
+    return Object.keys(both).length > 1 ? [both] : [];
   });
   return found.length > 0 ? found : undefined;
 }
 
+/** その月の、積立の設定の日 */
+const dayIn = (lot: Pick<Lot, 'plans'> | undefined, month: string): number | undefined =>
+  lot?.plans?.find(({ from, until = month }) => from <= month && month <= until)?.day;
+
+interface TrackSide {
+  readonly track: RoundTrack;
+  /** その月の、替えた日を使えるか */
+  readonly isMovable: (month: string) => boolean;
+}
+
 function mergedTrack(
   base: RoundTrack | undefined,
-  mine: RoundTrack,
-  theirs: RoundTrack,
+  { track: mine, isMovable: isMine }: TrackSide,
+  { track: theirs, isMovable: isTheirs }: TrackSide,
 ): RoundTrack {
   const until = [mine.until, theirs.until]
     .filter((each) => each !== undefined)
@@ -401,14 +423,14 @@ function mergedTrack(
     [...(mine.moved ?? []), ...(theirs.moved ?? [])].map(({ month }) => month),
   );
   const moved = [...months].flatMap((month) => {
-    const [from, own, other] = [base, mine, theirs].map((track) =>
+    const [from, left, right] = [base, mine, theirs].map((track) =>
       track?.moved?.find((each) => each.month === month),
     );
-    if (!own || !other) {
-      const kept = own ?? other;
-      // 片方が、設定を替えて消したものは、戻さない
-      return !kept || isEqual(kept, from) ? [] : kept;
-    }
+    // 片方が、設定を替えて消したものは、戻さない
+    if ((!left && isEqual(right, from)) || (!right && isEqual(left, from))) return [];
+    const own = isMine(month) ? left : undefined;
+    const other = isTheirs(month) ? right : undefined;
+    if (!own || !other) return own ?? other ?? [];
     if (isEqual(own, from)) return other;
     if (isEqual(other, from)) return own;
     if (own.on !== other.on) return own.on > other.on ? own : other;

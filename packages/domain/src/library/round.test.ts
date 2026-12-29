@@ -430,6 +430,28 @@ describe('2 台で変える', () => {
     }
   });
 
+  it('設定を替えた月に、もう片方が「ない」と返していても、新しい設定の日になる', () => {
+    const plan = { amount: 1000, day: 25, from: '2026-10' };
+    const none = (product: Product, on: string) => filled(product, '2026-11-01', [on]);
+    const datesOf = (product: Product) =>
+      dueRounds(product, date('2026-11-01'))
+        .filter(({ lotId }) => lotId === HARUTO)
+        .map(({ on }) => on);
+    for (const [start, on] of [
+      [none(fund, '2026-10-13'), '2026-10-14'],
+      [fund, '2026-10-13'],
+    ] as const) {
+      const mine = done(setPlan(start, HARUTO, { plan, settlesNextDay: false }, NOW));
+      const theirs = none(start, on);
+      expect(datesOf(merged(start, mine, theirs))).toEqual(['2026-10-26']);
+      expect(datesOf(merged(start, theirs, mine))).toEqual(['2026-10-26']);
+      // 替えた後に、同じ端末で直した日は残る
+      const again = none(mine, '2026-10-26');
+      expect(datesOf(merged(start, again, theirs))).toEqual(['2026-10-27']);
+      expect(datesOf(merged(start, theirs, again))).toEqual(['2026-10-27']);
+    }
+  });
+
   it('日を替えたものは後の日を取り、片方で済んでいれば済んだことにする', () => {
     const mine = filled(fund, '2026-12-15', ['2026-10-13'], ['2026-10-14'], ['2026-11-10']);
     const theirs = filled(fund, '2026-12-15', ['2026-10-13'], ['2026-11-10', 20_000]);

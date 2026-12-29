@@ -279,8 +279,8 @@ export function blocksOf(
       let block: RoundBlock | undefined;
       if (sums.some((sum) => isInside(sum, round.on, 'buy'))) block = 'in-folded';
       else if (round.kind === 'reinvest') {
-        const isKnown = lot && heldBefore(product, lot, round.on) !== undefined;
-        block = waiting ?? (isKnown ? undefined : 'unknown-held');
+        const isKnown = () => lot && heldBefore(product, lot, round.on) !== undefined;
+        block = waiting ?? (isKnown() ? undefined : 'unknown-held');
       }
       if (block) blocks.set(round, block);
       const isForPerson = round.isStopped || (block !== undefined && block !== 'earlier-first');

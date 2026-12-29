@@ -398,7 +398,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ...Object.entries(
         mergeTradeSums({ base, mine, theirs }, (id) => lots.some((lot) => lot.id === id)),
       ),
-      ['rounds', mergeRounds(base, mine, theirs, (id) => lots.some((lot) => lot.id === id))],
+      ['rounds', mergeRounds(base, mine, theirs, lots)],
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
