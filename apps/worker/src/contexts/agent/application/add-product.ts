@@ -19,7 +19,13 @@ import {
 } from '@torisetsu/domain/library';
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
-import { type DeadlineToAdd, hasUnsupported, newEntries, type PaymentToAdd } from './entries.ts';
+import {
+  type DeadlineToAdd,
+  hasLoanAhead,
+  hasUnsupported,
+  newEntries,
+  type PaymentToAdd,
+} from './entries.ts';
 import { type CareToAdd, newCare, newCareId, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type {
@@ -109,6 +115,7 @@ export async function addProduct(
   const at = now();
   const today = dateInJapan(at);
   if (input.stock?.on !== undefined && input.stock.on > today) return refuse('future-date');
+  if (hasLoanAhead(input.payments, today)) return refuse('future-date');
   if (!session.canWrite) return refuse('view-only');
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
@@ -211,7 +218,11 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     [...notDuplicateOf].sort(),
     input.kind,
     (input.deadlines ?? []).map((item) => [item.name, item.action, item.dueOn, item.months]),
-    (input.payments ?? []).map((item) => [item.name, item.amount, item.every, item.startsOn]),
+    (input.payments ?? []).map(({ name: label, amount, every, startsOn, loan }) => [
+      ...[label, amount, every, startsOn],
+      // ローンでなければ、前の版が渡した cursor と同じ並びにする
+      ...(loan ? [loan.balance, loan.on, loan.ratePercent] : []),
+    ]),
     [web, url, phone, fee, cancellationNote],
     [input.standard?.quantity, input.standard?.unit],
     (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),

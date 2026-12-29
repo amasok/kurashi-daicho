@@ -22,6 +22,7 @@ import { renewalPayment } from '../application/entry-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
+import { LoanFigures } from './loan.tsx';
 import { dateText, daysLeftText, deadlineDetail } from './messages.ts';
 import { deadlinePath, historyPath, type Navigation, paymentPath } from './navigation.ts';
 import { NoticePanel } from './notice.tsx';
@@ -320,6 +321,7 @@ function PaymentCard({
           {dateText(stoppedOn)}に{stoppedOn > today ? '止めます' : '止めました'}。
         </p>
       )}
+      <LoanFigures {...{ product, payment, today, canEdit }} />
       <ul className="rows">
         {amounts.map(({ id, on, amount = 0, every }) => (
           <HistoryRow

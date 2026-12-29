@@ -163,7 +163,7 @@
 |---|---|
 | `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`deadlines`、`payments` (ローンなら `loan` も。[stage-6.md](stage-6.md))、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` か `priceUnknown` の片方 (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |

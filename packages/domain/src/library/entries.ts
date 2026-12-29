@@ -27,7 +27,7 @@ export type EntryLimit = (typeof LIMITS)[Entry][0];
 /** なくてもよい項目。直した後の値になければ、前の値も消す */
 const OPTIONAL = {
   deadline: ['months', 'notice'],
-  payment: ['deadlineId', 'stoppedOn'],
+  payment: ['deadlineId', 'stoppedOn', 'loan'],
   history: ['paymentId', 'amount', 'every', 'note'],
 } as const satisfies { [Name in Entry]: readonly (keyof EntryOf[Name])[] };
 

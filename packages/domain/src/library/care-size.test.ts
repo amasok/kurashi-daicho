@@ -42,7 +42,10 @@ const parts = {
       ...{ id: id(index), name: '長'.repeat(5), action: 'renew', dueOn: on, months: 24 },
       notice: [90, 30, 7],
     })),
-    payments: listOf(4, (index) => ({ id: id(index), name: '長'.repeat(5), deadlineId: id(1) })),
+    payments: listOf(4, (index) => ({
+      ...{ id: id(index), name: '長'.repeat(5), deadlineId: id(1) },
+      loan: { balance: 3_000_000, on, rate: 1234 },
+    })),
   },
   /** 半分は期限の更新、半分は税や保険の金額 */
   history: {

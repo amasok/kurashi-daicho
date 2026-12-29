@@ -146,6 +146,19 @@ export interface Payment {
   /** 更新と一緒に払うものなら、その期限 */
   readonly deadlineId?: string;
   readonly stoppedOn?: CalendarDate;
+  readonly loan?: Loan;
+}
+
+/**
+ * ローンの返済なら、ある日の残高と金利。返済額と間隔は、金額の記録から取る。計算と、範囲を外れた値の扱いは `loan.ts`
+ */
+export interface Loan {
+  /** 残高 (円) */
+  readonly balance: number;
+  /** いつの時点の残高か。この日の返済は、もう済んだものとする */
+  readonly on: CalendarDate;
+  /** 年利。小数の誤差を避けるため、0.001 % を 1 とする整数。1.3 % なら 1300 */
+  readonly rate: number;
 }
 
 /** 更新の記録と、金額の記録。更新と一緒に金額が変われば、1 つに両方を入れる */
@@ -567,11 +580,18 @@ const DEADLINE = {
   notice: optional(isNotice),
 } satisfies Record<keyof Deadline, Check>;
 
+const LOAN = {
+  balance: isNumber,
+  on: isDate,
+  rate: isNumber,
+} satisfies Record<keyof Loan, Check>;
+
 const PAYMENT = {
   id: isId,
   name: isAnyText,
   deadlineId: optional(isId),
   stoppedOn: optional(isDate),
+  loan: optional(fieldsOf(LOAN)),
 } satisfies Record<keyof Payment, Check>;
 
 const HISTORY = {
@@ -786,6 +806,7 @@ export const KNOWN_FIELDS = {
   link: Object.keys(LINK),
   deadline: Object.keys(DEADLINE),
   payment: Object.keys(PAYMENT),
+  loan: Object.keys(LOAN),
   history: Object.keys(HISTORY),
   standard: Object.keys(STANDARD),
   purchase: Object.keys(PURCHASE),

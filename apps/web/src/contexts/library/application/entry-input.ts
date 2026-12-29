@@ -11,7 +11,9 @@ import {
   isKnownAction,
   isPeriod,
   type Kind,
+  isEqual,
   kindOf,
+  type Loan,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   type NewerProduct,
@@ -23,7 +25,7 @@ import {
   type Product,
   type Renewal,
 } from '@torisetsu/domain/library';
-import { parsePrice } from './price.ts';
+import { parsePrice, parseRate, rateText } from './price.ts';
 import { isDateOrBlank } from './product-input.ts';
 
 // 期限・支払い・更新と金額の記録の入力。空の欄は、項目ごと外す。空のまま入れると、記録ごと読めなくなる
@@ -132,6 +134,16 @@ export interface PaymentInput {
   /** 一緒に払う期限の ID。なければ空 */
   readonly deadlineId: string;
   readonly stoppedOn: string;
+  readonly loan: LoanInput;
+}
+
+/** ローンの入力。すべて空なら、ローンではない */
+export interface LoanInput {
+  readonly balance: string;
+  /** いつの残高か */
+  readonly on: string;
+  /** 年利 (%) */
+  readonly rate: string;
 }
 
 /** 金額の入力 */
@@ -146,25 +158,65 @@ export const paymentInput = (payment?: Payment): PaymentInput => ({
   name: payment?.name ?? '',
   deadlineId: payment?.deadlineId ?? '',
   stoppedOn: payment?.stoppedOn ?? '',
+  loan: loanInput(payment?.loan),
 });
 
+const loanInput = (loan?: Loan): LoanInput =>
+  loan
+    ? { balance: String(loan.balance), on: loan.on, rate: rateText(loan.rate) }
+    : { balance: '', on: '', rate: '' };
+
+/** @param seen 直す前のもの */
 export function paymentMistake(
-  { name, stoppedOn }: PaymentInput,
-  before?: string,
-): 'name' | 'stoppedOn' | null {
-  if (!isName(name, before)) return 'name';
-  return isDateOrBlank(stoppedOn) ? null : 'stoppedOn';
+  { name, stoppedOn, loan }: PaymentInput,
+  today: CalendarDate,
+  seen?: Payment,
+): 'name' | 'stoppedOn' | LoanMistake | null {
+  if (!isName(name, seen?.name)) return 'name';
+  if (!isDateOrBlank(stoppedOn)) return 'stoppedOn';
+  return loanMistake(loan, today, seen?.loan);
 }
 
-/** @param before 直す前の名前 */
-export function toPayment(id: string, input: PaymentInput, before?: string): Payment | null {
-  if (paymentMistake(input, before) !== null) return null;
+type LoanMistake = 'balance' | 'balanceOn' | 'rate';
+
+/** 3 つそろっているか、すべて空か。前から入っていたものは、触っていなければ断らない */
+function loanMistake(input: LoanInput, today: CalendarDate, seen?: Loan): LoanMistake | null {
+  if (isEqual(input, loanInput(seen)) || isBlankLoan(input)) return null;
+  if (parsePrice(input.balance) === undefined) return 'balance';
+  const on = parseCalendarDate(input.on);
+  if (!on || on > today) return 'balanceOn';
+  return parseRate(input.rate) === undefined ? 'rate' : null;
+}
+
+const isBlankLoan = (input: LoanInput): boolean =>
+  Object.values(input).every((text: string) => text.trim() === '');
+
+/** 新しい画面が足した項目は残す */
+function toLoan(input: LoanInput, seen?: Loan): Loan | undefined {
+  if (isEqual(input, loanInput(seen))) return seen;
+  const [balance, on] = [parsePrice(input.balance), parseCalendarDate(input.on)];
+  const rate = parseRate(input.rate);
+  return balance !== undefined && on && rate !== undefined
+    ? { ...seen, balance, on, rate }
+    : undefined;
+}
+
+/** @param seen 直す前のもの */
+export function toPayment(
+  id: string,
+  input: PaymentInput,
+  today: CalendarDate,
+  seen?: Payment,
+): Payment | null {
+  if (paymentMistake(input, today, seen) !== null) return null;
   const stoppedOn = parseCalendarDate(input.stoppedOn);
+  const loan = toLoan(input.loan, seen?.loan);
   return {
     id,
     name: input.name.trim(),
     ...(input.deadlineId !== '' && { deadlineId: input.deadlineId }),
     ...(stoppedOn && { stoppedOn }),
+    ...(loan && { loan }),
   };
 }
 

@@ -57,6 +57,7 @@ import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
+import { rateText } from '../application/price.ts';
 import type { Repeat } from '../application/schedule-input.ts';
 import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
@@ -164,6 +165,10 @@ export function dateText(date: CalendarDate): string {
   const [year, month, day] = date.split('-').map(Number);
   return `${String(year)}年${String(month)}月${String(day)}日`;
 }
+
+/** 「2050年3月」 */
+export const monthText = (date: CalendarDate): string =>
+  `${String(Number(date.slice(0, 4)))}年${String(Number(date.slice(5, 7)))}月`;
 
 export { WARRANTY_NAMES };
 
@@ -703,15 +708,18 @@ function nameIn(
 }
 
 const paymentText = (
-  { name, deadlineId, stoppedOn }: Payment,
+  { name, deadlineId, stoppedOn, loan }: Payment,
   sides: Sides,
   other: Payment | undefined,
+  amountText: AmountText,
 ): string =>
   linesOf(
     oneLine(name),
     deadlineId !== undefined &&
       `「${nameIn('deadlines', deadlineId, sides, other?.deadlineId)}」の更新と一緒に払う`,
     stoppedOn !== undefined && `${dateText(stoppedOn)}に止めた`,
+    loan &&
+      `ローンの残高 ${amountText(loan.balance)}（${dateText(loan.on)}）、金利 年 ${rateText(loan.rate)}%`,
   );
 
 function historyText(
@@ -856,6 +864,8 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'history':
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
+    case 'payment':
+      return [conflict.mine, conflict.theirs].some((value) => value?.loan !== undefined);
     default:
       return false;
   }
@@ -898,7 +908,7 @@ export function sideText(
     }
     case 'payment': {
       const payment = conflict[side];
-      return payment ? paymentText(payment, sides, conflict[opposite]) : 'なし';
+      return payment ? paymentText(payment, sides, conflict[opposite], amountText) : 'なし';
     }
     case 'history': {
       const entry = conflict[side];

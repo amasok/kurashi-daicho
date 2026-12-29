@@ -34,6 +34,7 @@ import {
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
+import { LoanFields, nextRepayment } from './loan.tsx';
 import { dateText, everyText, problemTextFor } from './messages.ts';
 import { historyPath, productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
@@ -44,6 +45,9 @@ const MISTAKES = {
   amount: '金額は、「980」のように数字だけで入れてください。',
   on: 'いつからかを入れてください。',
   stoppedOn: '止めた日を確かめてください。',
+  balance: 'ローンの残高を、「25000000」のように数字だけで入れてください。',
+  balanceOn: 'いつの残高かを、今日までの日で入れてください。',
+  rate: 'ローンの金利を、「1.3」のように、小数 3 桁までの数字で入れてください。',
 };
 /** 選べる間隔 (月) */
 const CYCLES = [1, 2, 3, 6, 12, 24, 36, 60];
@@ -129,10 +133,11 @@ function PaymentForm({
     mistakes: MISTAKES,
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => paymentMistake(input, seen?.name) ?? (seen ? null : priceMistake(price)),
+    check: () =>
+      paymentMistake(input, today, seen ?? undefined) ?? (seen ? null : priceMistake(price)),
     save: () =>
       saveBy(async () => {
-        const payment = toPayment(ids.payment, input, seen?.name);
+        const payment = toPayment(ids.payment, input, today, seen ?? undefined);
         if (!payment) return 'invalid';
         if (seen) return finish(await library.entries.editPayment(id, seen, payment));
         const first = toPriceEntry(ids.history, payment.id, price);
@@ -216,6 +221,15 @@ function PaymentForm({
           }}
         />
       )}
+      <LoanFields
+        field={field}
+        loan={input.loan}
+        isOpen={seen?.loan !== undefined}
+        today={today}
+        onChange={(loan) => {
+          set({ loan });
+        }}
+      />
     </EntryScreen>
   );
 }
@@ -261,10 +275,13 @@ function CurrentPrice({
 function PriceFields({
   field,
   price,
+  startHint,
   onChange,
 }: {
   field: ReturnType<typeof useEntryForm>['field'];
   price: PriceInput;
+  /** 「いつから」の下に出す説明 */
+  startHint?: string | undefined;
   onChange: (price: PriceInput) => void;
 }) {
   return (
@@ -292,6 +309,7 @@ function PriceFields({
         {...field('on')}
         label="いつから"
         required
+        hint={startHint}
         value={price.on}
         onChange={(on) => {
           onChange({ ...price, on });
@@ -321,7 +339,8 @@ export function PricePanel({
   const [price, setPrice] = useState<PriceInput>(() => ({
     amount: '',
     every: currentPrice(product, payment.id, today)?.every ?? 1,
-    on: today,
+    // ローンは、この日から返済の日を数える。返済の日でない日にすると、1 回多く返した計算になる
+    on: nextRepayment(product, payment, today) ?? today,
   }));
   const form = useEntryForm({
     mistakes: MISTAKES,
@@ -349,7 +368,15 @@ export function PricePanel({
       }
       onClose={onClose}
     >
-      <PriceFields field={form.field} price={price} onChange={setPrice} />
+      <PriceFields
+        field={form.field}
+        price={price}
+        startHint={
+          payment.loan &&
+          '新しい金額で、はじめて返済する日を入れます。返済の日は、この日から数えます。'
+        }
+        onChange={setPrice}
+      />
     </EntryPanel>
   );
 }

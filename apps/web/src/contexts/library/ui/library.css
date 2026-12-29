@@ -654,6 +654,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* 桁の多い金額が、狭い画面で途中から折り返さないように、1 行を使う */
+.figures .figure-wide {
+  grid-column: 1 / -1;
+}
+
 .figures dt {
   font-size: 13px;
   color: var(--quiet);

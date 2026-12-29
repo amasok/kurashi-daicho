@@ -19,6 +19,7 @@ import {
   MAX_HISTORY,
   MAX_LINKS,
   MAX_LITERS,
+  MAX_LOAN_RATE,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
   MAX_PAYMENTS,
@@ -39,6 +40,8 @@ import {
   MIN_QUANTITY,
   oneLine,
   parseCalendarDate,
+  percentOfRate,
+  rateOfPercent,
   readLinkUrl,
   readFetchUrl,
 } from '@torisetsu/domain/library';
@@ -261,7 +264,7 @@ const DEADLINE_ACTION = `deadlines の action は ${DEADLINE_ACTIONS.join('・')
 const DEADLINE_MONTHS = `deadlines の months は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const PAYMENTS = `payments は ${String(MAX_PAYMENTS)} 個までの並びにしてください`;
 const PAYMENT =
-  'payments の 1 つずつは name・amount・every・startsOn だけで書き、name・amount・every はどれも渡してください';
+  'payments の 1 つずつは name・amount・every・startsOn・loan だけで書き、name・amount・every はどれも渡してください';
 const AMOUNT = (name: string) => `${name} は 0 から ${String(MAX_PRICE)} までの整数にしてください`;
 const EVERY = (name: string) =>
   `${name} は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
@@ -303,6 +306,28 @@ const everySchema = everyOf('payments の every').describe(
   '何か月ごとに払うか。毎月なら 1、毎年なら 12',
 );
 const priceStartsOnSchema = dateOf('payments の startsOn');
+const LOAN =
+  'payments の loan は balance・on・ratePercent だけで書き、直すときも 3 つとも渡してください';
+const LOAN_RATE = `loan の ratePercent は 0 から ${String(percentOfRate(MAX_LOAN_RATE))} までの、小数 3 桁までの数にしてください`;
+const loanSchema = z
+  .strictObject(
+    {
+      balance: amountOf('loan の balance').describe('その日の残高。円'),
+      on: dateOf('loan の on').describe(
+        'いつの時点の残高か。今日までの日。この日の返済は済んだものとして、次の回から数える',
+      ),
+      ratePercent: z
+        .number(LOAN_RATE)
+        .min(0, LOAN_RATE)
+        .max(percentOfRate(MAX_LOAN_RATE), LOAN_RATE)
+        .refine((percent) => percentOfRate(rateOfPercent(percent)) === percent, LOAN_RATE)
+        .describe('年利 (%)。1.3 % なら 1.3'),
+    },
+    LOAN,
+  )
+  .describe(
+    'ローンの返済なら、銀行の返済予定表にある残高と金利。元金・利息・残りの目安を、アプリが計算する。推し量って渡さない。金利が変わったか、繰り上げて返したら、新しい残高・日・金利を渡す。前の値は残らない',
+  );
 const cancellationSchemas = {
   web: z.boolean(CANCELLATION_WEB).describe('Web で解約できるか'),
   url: pageUrlOf(CANCELLATION_URL).describe('解約の手続きのページの URL。推し量って作らない'),
@@ -461,7 +486,10 @@ export const addProductArgumentsSchema = z.strictObject(
             every: everySchema,
             startsOn: priceStartsOnSchema
               .optional()
-              .describe('この金額になった日。渡さなければ今日'),
+              .describe(
+                'この金額になった日。渡さなければ今日。ローンなら、返済の日をここから数えるので、この金額で返済した日を必ず渡す',
+              ),
+            loan: loanSchema.optional(),
           },
           PAYMENT,
         ),
@@ -829,7 +857,7 @@ const removedSchema = (name: string, count = MAX_LINKS) =>
 const DEADLINE_CHANGE =
   'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
-  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
+  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 /** 1 度に直せる、更新と金額の記録の数。直すたびに、同じ記録がないかを見比べるので、少なくする */
 const MAX_HISTORY_CHANGES = 5;
 const HISTORIES = `history は ${String(MAX_HISTORY_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
@@ -992,7 +1020,7 @@ export const updateProductArgumentsSchema = z
                 startsOn: priceStartsOnSchema
                   .optional()
                   .describe(
-                    'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る',
+                    'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る。ローンなら、返済の日をここから数えるので、この金額ではじめて返済する日を必ず渡す',
                   ),
                 deadlineId: idWithError(ITEM_ID('payments の deadlineId'))
                   .nullable()
@@ -1002,15 +1030,20 @@ export const updateProductArgumentsSchema = z
                   .nullable()
                   .optional()
                   .describe(`払うのをやめた日。${EMPTIES}`),
+                loan: loanSchema
+                  .nullable()
+                  .optional()
+                  .describe(`${loanSchema.description ?? ''}。${EMPTIES}`),
               },
               PAYMENT_CHANGE,
             )
-            .refine(({ id, name, amount, every, startsOn, deadlineId, stoppedOn }) => {
+            .refine(({ id, name, amount, every, startsOn, deadlineId, stoppedOn, loan }) => {
               if (id === undefined) {
                 return (
                   ![name, amount, every].includes(undefined) &&
                   deadlineId !== null &&
-                  stoppedOn !== null
+                  stoppedOn !== null &&
+                  loan !== null
                 );
               }
               return startsOn === undefined || amount !== undefined || every !== undefined;

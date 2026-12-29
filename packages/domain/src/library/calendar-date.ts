@@ -27,8 +27,11 @@ export function lastDayOfPeriod(start: CalendarDate, months: number): CalendarDa
 /** months か月後の同じ日。同じ日がない月なら、その月の末日 */
 export function addMonths(date: CalendarDate, months: number): CalendarDate {
   const { year, month, day, last } = monthLater(date, months);
-  return format(Date.UTC(year, month - 1, Math.min(day, last)));
+  // ローンの計算で何千回も呼ぶので、遅い `Date` を通さない
+  return `${String(year)}-${twoDigits(month)}-${twoDigits(Math.min(day, last))}` as CalendarDate;
 }
+
+const twoDigits = (value: number): string => (value < 10 ? `0${String(value)}` : String(value));
 
 /** days 日後。負の数なら、前の日 */
 export const addDays = (date: CalendarDate, days: number): CalendarDate =>
