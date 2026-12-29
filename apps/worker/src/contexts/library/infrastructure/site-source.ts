@@ -61,7 +61,9 @@ const MAX_CALLS = 100;
 /** 本文の画像。ほかになければ、メニューの画像も使う。`<footer>` の画像は、出てくる順で後ろになる */
 const BODY_ORDER = 3;
 const ASIDE_ORDER = 4;
-const ASIDE_IMAGE = 'header img, nav img';
+/** `body` を付け、本文の前の `<img>` では JavaScript を呼ばない。候補にならないのに、CPU の枠を超える */
+const BODY_IMAGE = 'body img';
+const ASIDE_IMAGE = 'body header img, body nav img';
 /** `<img>` をこれだけ見たら、残りは読まない。1 つずつ属性を読むので、代表の画像より重い */
 const MAX_IMAGES = 100;
 /** 本文の画像がこれだけ集まったら、残りは読まない。使えないものを除く前なので、返す数より多くする */
@@ -71,10 +73,10 @@ const MIN_SIDE = 100;
 /** `src` が空か、つなぎの画像のときに、本物が書いてある所 */
 const IMAGE_SOURCES = ['src', 'data-src', 'srcset', 'data-srcset'];
 /** 写真の道が受け付けない形式。ロゴと飾りに多い */
-const UNUSABLE_FILE = /\.(?:svg|gif)$/i;
+const UNUSABLE_FILE = /\.(?:svg|gif|avif)$/i;
 /** `silicone` の中の `icon` などには当てない */
 const DECORATION =
-  /(?<![a-z])(?:logo|icon|sprite|spacer|banner|bnr|btn)s?(?![a-z])|ロゴ|アイコン|バナー/i;
+  /(?<!cata)logo(?:type)?s?(?![a-z])|(?<![a-z])(?:icon|sprite|spacer|banner|bnr|btn)s?(?![a-z])|ロゴ|アイコン|バナー/i;
 /** 本物が届くまでのつなぎ。`class` では、本物の写真にも付く言葉なので、ファイルの名前だけで見る */
 const PLACEHOLDER = /(?<![a-z])(?:blank|dummy|loading|placeholder)(?![a-z])/i;
 
@@ -140,7 +142,7 @@ async function findImages(body: ReadableStream<Uint8Array>): Promise<string[]> {
         progress.isAside = true;
       },
     })
-    .on('img', {
+    .on(BODY_IMAGE, {
       element(image) {
         const order = progress.isAside ? ASIDE_ORDER : BODY_ORDER;
         progress.isAside = false;
@@ -148,9 +150,14 @@ async function findImages(body: ReadableStream<Uint8Array>): Promise<string[]> {
         if (progress.ended) return;
         progress.images += 1;
         progress.ended ||= progress.images >= MAX_IMAGES;
-        if (!progress.inBody) return;
         const text = photoIn(image);
-        if (text === undefined || found.some((other) => other.text === text)) return;
+        if (text === undefined) return;
+        const same = found.findIndex((other) => other.text === text);
+        if (same >= 0) {
+          // メニューにも本文にもあれば、本文の画像として扱う
+          if ((found[same]?.order ?? order) <= order) return;
+          found.splice(same, 1);
+        }
         const { length } = found.filter((other) => other.order === order);
         if (length < ENOUGH_IN_BODY) found.push({ order, text });
         progress.ended ||= order === BODY_ORDER && length + 1 >= ENOUGH_IN_BODY;

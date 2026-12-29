@@ -227,8 +227,9 @@ describe('head に代表の画像がないとき、本文から探す', () => {
   it.each([
     ['空の src', '<img src=""><img src="  "><img>'],
     ['data:', '<img src="data:image/png;base64,AAAA">'],
-    ['SVG と GIF', '<img src="/a.svg?v=1"><img src="/a.GIF#x">'],
+    ['SVG と GIF と AVIF', '<img src="/a.svg?v=1"><img src="/a.GIF#x"><img src="/a.avif">'],
     ['小さい', '<img src="/a.jpg" width="1" height="1"><img src="/b.jpg" height="40px">'],
+    ['続けて書いたロゴ', '<img src="/siteLogo.png"><img src="/logotype.png">'],
     ['名前', '<img src="/site-logo.png"><img src="/icons/a.png"><img src="/btn_buy.png">'],
     ['class', '<img src="/a.png" class="head Logo"><img src="/b.png" class="sprite">'],
     ['alt', '<img src="/a.png" alt="架空の会社のロゴ"><img src="/b.png" alt="Banner">'],
@@ -248,11 +249,12 @@ describe('head に代表の画像がないとき、本文から探す', () => {
   it('紛らわしい名前と大きさは外さない', async () => {
     const body = [
       '<img src="/silicone/lid.jpg">',
+      '<img src="/catalogo/a.jpg">',
       '<img src="https://logo.example.net/a.jpg" width="100%" height="auto">',
       '<img src="/b.jpg?from=banner" class="lazy loading" width="390" height="414">',
     ];
     expect(await images(body.join(''))).toEqual([
-      ...here('/silicone/lid.jpg'),
+      ...here('/silicone/lid.jpg', '/catalogo/a.jpg'),
       'https://logo.example.net/a.jpg',
       ...here('/b.jpg?from=banner'),
     ]);
@@ -273,6 +275,22 @@ describe('head に代表の画像がないとき、本文から探す', () => {
     expect(await images(`${header}<img src="/a.jpg"><img src="/a.jpg">`)).toEqual(
       here('/a.jpg', '/menu/0.jpg', '/menu/1.jpg', '/menu/2.jpg', '/menu/3.jpg'),
     );
+  });
+
+  it('メニューにも本文にもある画像は、本文の順で返す', async () => {
+    const body =
+      '<nav><img src="/a.jpg"><img src="/z.jpg"></nav><img src="/a.jpg"><img src="/b.jpg">';
+    expect(await images(body)).toEqual(here('/a.jpg', '/b.jpg', '/z.jpg'));
+  });
+
+  it.each([
+    ['本文の画像を数え、上限で止まる', '<head></head><body>', '', undefined],
+    ['本文の前の画像は数えない', '<head>', '<body>', { images: here('/a.jpg') }],
+  ])('1 度に大きく届いても、%s', async (_, before, after, expected) => {
+    const icons = '<img src="/icon.png">'.repeat(2000);
+    const page = `${before}${icons}${after}<img src="/a.jpg">`;
+    const { body } = await find(() => new Response(page));
+    expect(body).toEqual(expected ?? refusal('no_image'));
   });
 
   it('head に代表の画像があれば、本文の画像は返さない', async () => {
