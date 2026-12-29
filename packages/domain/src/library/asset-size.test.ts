@@ -97,9 +97,25 @@ it('毎月の積立が 4 つある投資信託は、値段と分配金がいっ�
     ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
     ...{ wrapper: 'nisa-tsumitate', quantity: 12_345.6789, cost: 12_345.6789 },
     boughtOn: date('2006-01-01'),
+    plans: listOf(2, (term) => ({
+      ...{ amount: 123_456, day: 10, from: `20${String(26 + term)}-01`, until: '2027-12' },
+    })),
+    reinvests: [{ from: '2006-01' }],
   }));
+  /** 1 年分が途中で抜け、日も替えてある */
+  const track = {
+    ...{ until: '2025-12', done: listOf(3, (month) => `2027-0${String(month + 1)}`) },
+    moved: listOf(3, (month) => ({ month: `2026-0${String(month + 1)}`, on, tries: 10 })),
+  };
+  const rounds = lots.map((lot) => ({ id: lot.id, plan: track, reinvest: track }));
   let product: Product = addedByAgent(
-    { ...full, ...paid, asset: { ...full.asset, type: 'fund', per: 10_000 }, lots },
+    {
+      ...{ ...full, ...paid, lots, rounds },
+      asset: {
+        ...{ ...full.asset, type: 'fund', per: 10_000, settlesNextDay: true },
+        distribution: { day: 31, months: listOf(12, (month) => month + 1) },
+      },
+    },
     'お手伝い',
     1_790_000_000_000,
   );
@@ -120,7 +136,8 @@ it('毎月の積立が 4 つある投資信託は、値段と分配金がいっ�
     }
   }
   expect(parseProduct(JSON.stringify(product)).status).toBe('editable');
-  expect(product.trades?.length).toBeGreaterThanOrEqual(36);
+  // 積立の設定と進み具合が入った分、残る売買は減る
+  expect(product.trades?.length).toBeGreaterThanOrEqual(20);
   expect(product.tradeSums).toHaveLength(4);
   expect(heldLots(product).map(({ quantity }) => quantity)).toEqual(
     lots.map(() => Number((12_345.6789 * 241).toFixed(4))),

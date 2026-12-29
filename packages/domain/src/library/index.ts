@@ -209,6 +209,40 @@ export {
   type TradeProblem,
 } from './trade-record.ts';
 export { isSplitTaken, SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
+export {
+  blockOf,
+  distributedOn,
+  distributionOf,
+  dueRounds,
+  hasRounds,
+  isDone,
+  isMonthDay,
+  isPlanAmount,
+  monthAfter,
+  nextRound,
+  type PastDate,
+  pastDates,
+  planOf,
+  reinvestOf,
+  type Round,
+  type RoundBlock,
+  type RoundKind,
+  settlesOn,
+  trackOf,
+} from './round.ts';
+export {
+  type DatedPrice,
+  type Filled,
+  type RoundProblem,
+  fillRounds,
+  moveRounds,
+  type PlanInput,
+  type PlanProblem,
+  reinvested,
+  roundTradeId,
+  setPlan,
+  skipRound,
+} from './round-record.ts';
 export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,
@@ -355,6 +389,7 @@ export {
   type FoldedFill,
   type FuelYear,
   type HistoryEntry,
+  type Distribution,
   type Lot,
   MAX_ASSET_TEXT_LENGTH,
   MAX_BAR_WEIGHT,
