@@ -33,42 +33,9 @@ import { DAY, enter, RESET, unlock } from './support/reset.ts';
 const REGISTRATION = '/api/registration';
 const MINUTE = 60_000;
 
-/** 許可を外す文の直前に 1 度だけ割り込む。batch ではないので、`beforeBatch` は使えない */
+/** 許可を外す文を含む batch の直前に、1 度だけ割り込む */
 function beforeDelete(server: Server, action: () => Promise<unknown>) {
-  const { DB } = server.env;
-  let done = false;
-  const interrupt = async () => {
-    if (done) return;
-    done = true;
-    server.env.DB = DB;
-    await action();
-    server.env.DB = wrapped;
-  };
-  const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
-    new Proxy(statement, {
-      get(target, key) {
-        const value: unknown = Reflect.get(target, key);
-        if (typeof value !== 'function') return value;
-        const method = value.bind(target) as (...args: unknown[]) => unknown;
-        if (key === 'bind') {
-          return (...args: unknown[]) => wrap(method(...args) as D1PreparedStatement);
-        }
-        return async (...args: unknown[]) => {
-          await interrupt();
-          return method(...args);
-        };
-      },
-    });
-  const wrapped = {
-    prepare: (query: string) =>
-      /^delete from "allowed_people"/i.test(query) ? wrap(DB.prepare(query)) : DB.prepare(query),
-    batch: (list: D1PreparedStatement[]) => DB.batch(list),
-  } as unknown as D1Database;
-  server.env.DB = wrapped;
-  return () => {
-    server.env.DB = DB;
-    expect(done).toBe(true);
-  };
+  return beforeBatch(server, /^delete from "allowed_people"/i, action);
 }
 
 const changesCounted = async () =>
