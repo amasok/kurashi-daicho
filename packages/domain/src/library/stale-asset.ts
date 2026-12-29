@@ -1,6 +1,7 @@
-import { isGold, isStaleQuote, latestQuote } from './asset.ts';
+import { isAtPar, isBond, isGold, isStaleQuote, latestQuote } from './asset.ts';
+import { isMatured, needsRate } from './bond.ts';
 import { type CalendarDate, daysBetween } from './calendar-date.ts';
-import { paysDividends } from './dividend.ts';
+import { plansDividends } from './dividend.ts';
 import { heldLots, isHeld } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { NewerProduct, Product } from './product.ts';
@@ -9,17 +10,22 @@ import type { NewerProduct, Product } from './product.ts';
 
 type AnyProduct = Product | NewerProduct;
 
-/** 調べ直すもの。値段・配当の予定・会社のこと */
-export type StaleItem = 'price' | 'dividends' | 'profile';
+/** 調べ直すもの。値段・債券の変動する利率・配当の予定・会社のこと */
+export type StaleItem = 'price' | 'rate' | 'dividends' | 'profile';
 
 /** 配当と会社のことを、確かめてから古いとみなすまで (日) */
 const FACTS_LIFETIME_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** 値段が要るか。数の分かる持ち分がなければ、値段があっても評価額を出せない */
+/**
+ * 値段が要るか。数の分かる持ち分がなければ、値段があっても評価額を出せない。個人向け国債は額面のままで、
+ * 満期の来た債券は、お金が返ってくるのを待つだけなので、要らない
+ */
 export const needsQuotes = (
   product: Pick<AnyProduct, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
-): boolean => heldLots(product).some(isHeld);
+  today: CalendarDate,
+): boolean =>
+  !isAtPar(product.asset) && !isMatured(product.asset, today) && heldLots(product).some(isHeld);
 
 /** 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、先のものも古いとみなす */
 const isOld = (checkedAt: number, now: number): boolean =>
@@ -27,16 +33,18 @@ const isOld = (checkedAt: number, now: number): boolean =>
 
 /**
  * 古いか、まだ入っていないもの。手放したものと、持ち分のないものには、何もない。
- * 金には、配当も会社のこともない
+ * 金と債券には、配当の予定も会社のこともない
  */
 export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDate): StaleItem[] {
   const { asset } = product;
-  if (!asset || !accepts(kindOf(product), 'asset') || !needsQuotes(product)) return [];
+  if (!asset || !accepts(kindOf(product), 'asset') || !heldLots(product).some(isHeld)) return [];
   if (product.disposedOn !== undefined || product.deletedAt !== undefined) return [];
   const quote = latestQuote(product, today);
-  const stale: StaleItem[] = !quote || isStaleQuote(quote, now) ? ['price'] : [];
-  if (isGold(asset)) return stale;
-  if (paysDividends(product) && hasOldDividends(product, now)) stale.push('dividends');
+  const stale: StaleItem[] =
+    needsQuotes(product, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
+  if (needsRate(product, now, today)) stale.push('rate');
+  if (isGold(asset) || isBond(asset)) return stale;
+  if (plansDividends(product) && hasOldDividends(product, now)) stale.push('dividends');
   const { profile } = asset;
   if (!profile || Math.abs(daysBetween(profile.on, today)) >= FACTS_LIFETIME_DAYS) {
     stale.push('profile');

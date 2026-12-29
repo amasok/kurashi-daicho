@@ -74,6 +74,27 @@ it('株の持ち分・値段・配当が、どれもいっぱいで、どれも�
   expect(sealedBytes(marked)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
 });
 
+it('債券の持ち分・値段・入った利子が、どれもいっぱいで、どれも確かめていなくても収まる', () => {
+  const lots = listOf(MAX_LOTS, (index) => ({
+    ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
+    ...{ wrapper: 'specific', quantity: 1_234_567_890, cost: 12_345.6789, boughtOn: on },
+  }));
+  const { code, region, sector, profile } = full.asset ?? {};
+  const asset = {
+    ...{ type: 'bond', per: 100, code: code ?? '', region: region ?? '', sector: sector ?? '' },
+    ...(profile && { profile }),
+    bond: {
+      ...{ rate: 12_345, months: listOf(12, (month) => month + 1), maturesOn: on },
+      ...{ floating: true, notice: [365, 180, 90, 60, 30, 14, 7, 3, 1, 0] },
+    },
+    rateCheckedAt: 1_790_000_000_000,
+  };
+  const { dividendLog = [] } = paid;
+  const marked = addedByAgent({ ...full, asset, lots, dividendLog }, 'お手伝い', 1_790_000_000_000);
+  expect(parseProduct(JSON.stringify(marked)).status).toBe('editable');
+  expect(sealedBytes(marked)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+});
+
 it('持ち分がすべて精錬分割したもので、値段がいっぱいで、どれも確かめていなくても収まる', () => {
   const marked = addedByAgent(full, 'お手伝い', 1_790_000_000_000);
   expect(parseProduct(JSON.stringify(marked)).status).toBe('editable');

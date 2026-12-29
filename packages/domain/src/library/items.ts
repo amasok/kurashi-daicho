@@ -101,10 +101,9 @@ export const changedItems = (before: Items, after: Items): string[] =>
     (key) => !isEqual(factsOf(itemValue(before, key).value), factsOf(itemValue(after, key).value)),
   );
 
-/** 値段と配当を確かめた時刻を除いた、人に見てもらう中身 */
+const CHECKED_AT = ['checkedAt', 'dividendsCheckedAt', 'rateCheckedAt'];
+/** 値段と配当と利率を確かめた時刻を除いた、人に見てもらう中身 */
 function factsOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).filter(([name]) => name !== 'checkedAt' && name !== 'dividendsCheckedAt'),
-  );
+  return Object.fromEntries(Object.entries(value).filter(([name]) => !CHECKED_AT.includes(name)));
 }

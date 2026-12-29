@@ -150,6 +150,8 @@ export {
   holdersOf,
   isBarCount,
   isBarWeight,
+  isAtPar,
+  isBond,
   isGold,
   isHolding,
   isKnownAssetType,
@@ -160,15 +162,19 @@ export {
   latestQuote,
   namesOf,
   type LotFigures,
+  PAR,
   perOf,
   quotesOf,
   totalWeight,
+  assetPriceOf,
   WRAPPER_NAMES,
   WRAPPERS,
+  wrappersFor,
 } from './asset.ts';
 export {
   addLot,
   type AssetInput,
+  type BondInput,
   type AssetProblem,
   canChangeType,
   type LotInput,
@@ -181,6 +187,7 @@ export {
   type SplitPlan,
   undoSplit,
   withAsset,
+  withRate,
   withProfile,
 } from './asset-record.ts';
 export {
@@ -244,9 +251,20 @@ export {
   setPlan,
   skipRound,
 } from './round-record.ts';
+export {
+  bondOf,
+  INITIAL_MATURITY_NOTICE,
+  interestMonths,
+  interestOf,
+  interestPerPar,
+  isBondRate,
+  isMatured,
+  needsRate,
+} from './bond.ts';
 export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,
+  comingDividends,
   dividendLogOf,
   type DividendPayment,
   dividendsOf,
@@ -262,6 +280,7 @@ export {
   nextHoldOn,
   nextPaidIn,
   paysDividends,
+  plansDividends,
   yearlyDividend,
 } from './dividend.ts';
 export {
@@ -374,6 +393,7 @@ export {
   type AgentMark,
   type Asset,
   type AssetProfile,
+  type Bond,
   type Cancellation,
   type CareRecord,
   type CareTask,

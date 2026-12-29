@@ -56,7 +56,7 @@ const inputs = ({ dividends = [] }: Product): DividendInput[] =>
   }));
 const lotsOf = (product: Product, price?: number): LotDividend[] =>
   heldLots(product).flatMap(
-    (lot) => lotDividend(product, lot, lotFigures(product, lot, price)) ?? [],
+    (lot) => lotDividend(product, lot, lotFigures(product, lot, price), date('2026-12-28')) ?? [],
   );
 
 describe('税引き後の目安', () => {
@@ -97,23 +97,31 @@ describe('1 年の配当と利回り', () => {
 
   it('全体の利回りは、合計どうしで割る', () => {
     const total = dividendTotal([
-      { gross: 10, net: 8, value: 100, cost: 1000 },
-      { gross: 90, net: 72, value: 9900, cost: 1000 },
+      { yearly: 10, gross: 10, net: 8, value: 100, cost: 1000 },
+      { yearly: 90, gross: 90, net: 72, value: 9900, cost: 1000 },
     ]);
     expect(total).toEqual({
-      ...{ gross: 100, net: 80, onCost: 0.05, onValue: 0.01, uncosted: 0, unvalued: 0 },
+      ...{
+        yearly: 100,
+        gross: 100,
+        net: 80,
+        onCost: 0.05,
+        onValue: 0.01,
+        uncosted: 0,
+        unvalued: 0,
+      },
     });
   });
 
   it('買値か値段のない持ち分は、その利回りから、配当も一緒に外す', () => {
     const total = dividendTotal([
-      { gross: 10, net: 8, value: undefined, cost: 100 },
-      { gross: 90, net: 72, value: 1000, cost: undefined },
+      { yearly: 10, gross: 10, net: 8, value: undefined, cost: 100 },
+      { yearly: 90, gross: 90, net: 72, value: 1000, cost: undefined },
     ]);
     expect(total).toMatchObject({ gross: 100, onCost: 0.1, onValue: 0.09 });
     expect(total).toMatchObject({ uncosted: 1, unvalued: 1 });
     expect(dividendTotal([])).toMatchObject({ gross: 0, onCost: undefined, onValue: undefined });
-    const free = { gross: 10, net: 8, value: 100, cost: 0 };
+    const free = { yearly: 10, gross: 10, net: 8, value: 100, cost: 0 };
     expect(dividendTotal([free])).toMatchObject({ onCost: undefined, onValue: 0.1 });
   });
 

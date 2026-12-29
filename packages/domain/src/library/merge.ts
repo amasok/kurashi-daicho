@@ -531,14 +531,19 @@ function changedDividend(values: Versions<Dividend | undefined>): Side | undefin
 }
 
 /**
- * 配当がないと確かめた時刻だけの違いでは、人に聞かない。もう片方が変えた中身を残し、中身が同じなら、
+ * 配当がないことか、利率を確かめた時刻だけの違いでは、人に聞かない。もう片方が変えた中身を残し、中身が同じなら、
  * 後で確かめたほうを残す
  */
 function changedAsset(values: Versions<Asset | undefined>): Side | undefined {
   const { mine, theirs } = values;
-  const contents = mapVersions(values, (found) => found && without(found, ['dividendsCheckedAt']));
+  const contents = mapVersions(
+    values,
+    (found) => found && without(found, ['dividendsCheckedAt', 'rateCheckedAt']),
+  );
   if (mine && theirs && isEqual(contents.mine, contents.theirs)) {
-    return (mine.dividendsCheckedAt ?? 0) > (theirs.dividendsCheckedAt ?? 0) ? 'mine' : 'theirs';
+    const checkedAt = ({ dividendsCheckedAt = 0, rateCheckedAt = 0 }: Asset) =>
+      Math.max(dividendsCheckedAt, rateCheckedAt);
+    return checkedAt(mine) > checkedAt(theirs) ? 'mine' : 'theirs';
   }
   return changedSide(contents);
 }
@@ -772,10 +777,11 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
   },
   asset: (value) => {
-    const { type, profile, distribution } = value as Asset;
+    const { type, profile, distribution, bond } = value as Asset;
     return {
       ...(!isKnownAssetType(type) && { type }),
       ...unseenPart('distribution', distribution),
+      ...unseenPart('bond', bond),
       ...unseenPart('profile', profile),
     };
   },
@@ -802,7 +808,10 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
 };
 
 /** 中に入った値の、知らない項目。なければ、その値がないときと同じにする */
-function unseenPart(name: 'profile' | 'split' | 'distribution', value: object | undefined): object {
+function unseenPart(
+  name: 'profile' | 'split' | 'distribution' | 'bond',
+  value: object | undefined,
+): object {
   const unseen = unknownFields(value ?? {}, KNOWN_FIELDS[name]);
   return Object.keys(unseen).length > 0 ? { [name]: unseen } : {};
 }
