@@ -69,6 +69,16 @@ describe.each([
     expect((await read(script)).includes('（開発）')).toBe(name.includes('（開発）'));
   });
 
+  it('紹介のページも同じ名前と色で、スクリプトがなく、端末に置くものに入らない', async () => {
+    const [html, worker] = await Promise.all([read('about/index.html'), read('sw.js')]);
+    expect(html).toContain(`<title>${name}で`);
+    expect(html).toContain(`<meta property="og:title" content="${name}で`);
+    expect(html).toContain(`<meta name="theme-color" content="${theme}" />`);
+    // CSP に断られるもの
+    expect(html).not.toMatch(/%[A-Z_]+%|<script|<style|\sstyle=|data:/);
+    expect(worker).not.toContain('"about/');
+  });
+
   it('通知を出すところが sw.js の先頭に入り、そのアイコンもある', async () => {
     const [worker, push] = await Promise.all([
       read('sw.js'),
