@@ -158,10 +158,8 @@ export {
   isStaleQuote,
   isUnitPrice,
   latestQuote,
-  lotFigures,
   namesOf,
   type LotFigures,
-  oneBarOf,
   perOf,
   quotesOf,
   totalWeight,
@@ -185,6 +183,33 @@ export {
   withAsset,
   withProfile,
 } from './asset-record.ts';
+export {
+  type HeldLot,
+  heldLot,
+  heldLots,
+  isEmptied,
+  isHeld,
+  isTradeKind,
+  lotFigures,
+  oneBarOf,
+  TRADE_KINDS,
+  type TradeItem,
+  type TradeKind,
+  type TradeRow,
+  tradeRows,
+} from './holding.ts';
+export {
+  addTrade,
+  isTraded,
+  removeTrade,
+  replaceTrade,
+  splitSourceOf,
+  tradableFrom,
+  type TradeInput,
+  type TradeLimit,
+  type TradeProblem,
+} from './trade-record.ts';
+export { SPLIT_ORIGIN } from './trade-fold.ts';
 export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,
@@ -263,7 +288,7 @@ export {
   hasCarLog,
 } from './car-log.ts';
 export { newestFills } from './fuel-fold.ts';
-export { fittedFuel } from './record-input.ts';
+export { fittedRecord } from './record-input.ts';
 export { isPrice, type Spending } from './estimate.ts';
 export { isEqual } from './equal.ts';
 export { documentsInUse, pictureOf } from './picture.ts';
@@ -352,6 +377,7 @@ export {
   MAX_HOLDING,
   MAX_LIVE_RECORD_BYTES,
   MAX_LOTS,
+  MAX_TRADES,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
   MAX_PAYMENTS,
@@ -388,6 +414,8 @@ export {
   type Quote,
   type Schedule,
   type Split,
+  type Trade,
+  type TradeSum,
   type Standard,
   type Stock,
   type Vehicle,

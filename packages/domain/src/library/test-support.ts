@@ -140,6 +140,27 @@ export const everything: Product = {
     { id: careIdOf(53), on: date('2026-06-10'), amount: 42 },
     { id: careIdOf(54), on: date('2026-12-04'), amount: 42.5, received: 58_733 },
   ],
+  trades: [
+    {
+      ...{ id: careIdOf(61), lotId: careIdOf(41), on: date('2026-02-01'), kind: 'buy' },
+      ...{ quantity: 1, price: 19_000.5, weight: 1000 },
+    },
+    {
+      ...{ id: careIdOf(62), lotId: careIdOf(41), on: date('2026-03-01'), kind: 'adjust' },
+      ...{ quantity: 4, cost: 15_000, weight: 1000 },
+    },
+  ],
+  tradeSums: [
+    {
+      ...{ id: careIdOf(63), lotId: careIdOf(41), kind: 'buy', from: date('2025-01-01') },
+      ...{ to: date('2025-02-01'), count: 2, quantity: '20000', amount: '360000000000' },
+      ...{ unpriced: 1, weight: 1000 },
+    },
+  ],
+  tradeFolded: [
+    { id: careIdOf(63), sum: careIdOf(63), quantity: 1, price: 18_000 },
+    { id: careIdOf(64), sum: careIdOf(63), quantity: 1 },
+  ],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },

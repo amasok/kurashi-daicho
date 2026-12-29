@@ -1,14 +1,7 @@
 // 資産の計算と、銘柄のこと・持ち分・精錬分割・値段の記録 (docs/assets.md)。値は架空のもの
 import { describe, expect, it } from 'vitest';
-import {
-  assetTotal,
-  holdersOf,
-  isSameHolder,
-  latestQuote,
-  lotFigures,
-  oneBarOf,
-  totalWeight,
-} from './asset.ts';
+import { assetTotal, holdersOf, isSameHolder, latestQuote, totalWeight } from './asset.ts';
+import { heldLot, lotFigures, oneBarOf } from './holding.ts';
 import {
   addLot,
   canChangeType,
@@ -28,7 +21,11 @@ import { careIdOf, date, gold, product as plain, stock, without } from './test-s
 
 const today = date('2026-12-28');
 const totalFor = (product: Product, lots: readonly Lot[] = product.lots ?? []) =>
-  assetTotal(lots.map((lot) => lotFigures(product, lot, latestQuote(product, today)?.price)));
+  assetTotal(
+    lots.map((lot) =>
+      lotFigures(product, heldLot(product, lot), latestQuote(product, today)?.price),
+    ),
+  );
 
 function done(changed: Product | string): Product {
   if (typeof changed === 'string') throw new Error(changed);
@@ -65,7 +62,8 @@ describe('評価額・買った額・差', () => {
   it('小数の掛け算の誤差で、円がずれない', () => {
     const lot = (quantity: number, cost: number): Lot => ({ id: careIdOf(1), quantity, cost });
     const costOf = (type: string, quantity: number, cost: number) =>
-      lotFigures({ asset: { type } }, lot(quantity, cost), undefined).cost;
+      lotFigures({ asset: { type } }, heldLot({ asset: { type } }, lot(quantity, cost)), undefined)
+        .cost;
     // 1.005 * 100 は 100.49999999999999
     expect(costOf('stock-jp', 100, 1.005)).toBe(101);
     expect(costOf('stock-jp', 0.1, 0.0001)).toBe(0);
@@ -248,7 +246,10 @@ describe('精錬分割', () => {
     const left = done(replaceLot({ ...gold, lots: [bar] }, { ...bar, quantity: 10 }, 5));
     expect(left.lots?.[0]?.split?.into).toBe(30);
     expect(costOf(left)).toBe(4_300_500);
-    expect(lotFigures(gold, oneBarOf(bar), 20_000)).toEqual({ value: 1_998_000, cost: 430_050 });
+    expect(lotFigures(gold, oneBarOf(heldLot(gold, bar)), 20_000)).toEqual({
+      value: 1_998_000,
+      cost: 430_050,
+    });
     // 受け取った本数より多くは持てない
     expect(replaceLot({ ...gold, lots: [bar] }, { ...bar, quantity: 31 }, 5)).toBe('invalid');
   });

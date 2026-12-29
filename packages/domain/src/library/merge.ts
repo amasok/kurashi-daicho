@@ -3,7 +3,7 @@ import { careWithin, withRemovedCare } from './care-limit.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { foldedIds, mergeFolded, withinFills } from './fuel-fold.ts';
-import { fittedFuel } from './record-input.ts';
+import { fittedRecord } from './record-input.ts';
 import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
@@ -24,6 +24,10 @@ import { quotesWithin } from './quote-limit.ts';
 import { canChangeType, isUndone } from './asset-record.ts';
 import { isKnownAssetType, isKnownWrapper } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
+import { isTradeKind } from './holding.ts';
+import { withRemoved } from './removed.ts';
+import { foldedTradeIds, mergeTradeSums, withinTrades } from './trade-fold.ts';
+import { splitSourceOf } from './trade-record.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
@@ -51,6 +55,7 @@ import {
   type Stock,
   type Vehicle,
   type VehicleNumbers,
+  type Trade,
   type Warranty,
 } from './product.ts';
 
@@ -202,6 +207,11 @@ export type Conflict = {
       readonly mine: DividendRecord | undefined;
       readonly theirs: DividendRecord | undefined;
     }
+  | {
+      readonly item: 'trade';
+      readonly mine: Trade | undefined;
+      readonly theirs: Trade | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -220,7 +230,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・売買は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -286,7 +296,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
         (item === 'dividend'
           ? changedDividend(values as Versions<Dividend | undefined>)
           : undefined) ??
-        changedSide(values) ??
+        (item === 'lot' && isUndoneBesideTrades(versions, id) ? undefined : changedSide(values)) ??
         (item === 'lot' && isUndoneByOne(versions, id)
           ? undefined
           : keptSide(values, (found) => (found === undefined ? Infinity : undefined)));
@@ -318,6 +328,14 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   if (hasUnseenYears(versions)) overlaps.push('fuelYears');
   const dividendLog = mergeList('dividendLog') as readonly DividendRecord[];
   const keptDividendLog = dividendRecordsWithin(dividendLog, mine, theirs);
+  if (hasUnseenSums(versions)) overlaps.push('tradeSums');
+  const { lots, trades } = mergeLots(
+    mergeList('lot') as readonly Lot[],
+    mergeList('trade', foldedTradeIds(mine, theirs)) as readonly Trade[],
+    { base, mine, theirs },
+    // 人が、なくすほうを選んだ持ち分は、売買があっても戻さない
+    (id) => discarded || choiceOf(choices, itemKey('lot', id)) !== undefined,
+  );
   const quotes = mergeQuotes(versions);
   const keptQuotes = quotesWithin(quotes, mine, theirs);
   const optionalLists = (
@@ -331,7 +349,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['care', care],
       ['careLog', keptCareLog],
       ['fuel', fuel],
-      ['lot', mergeList('lot')],
+      ['lot', lots],
+      ['trade', trades],
       ['dividend', mergeList('dividend')],
       ['dividendLog', keptDividendLog],
     ] as const
@@ -369,6 +388,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ...optionalLists,
       ['quotes', keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined],
       ...Object.entries(mergeFolded({ base, mine, theirs })),
+      ...Object.entries(
+        mergeTradeSums({ base, mine, theirs }, (id) => lots.some((lot) => lot.id === id)),
+      ),
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
@@ -387,6 +409,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),
     ...[...folded].map((id) => itemKey('fuel', id)),
+    ...[...foldedTradeIds(mine, theirs)].map((id) => itemKey('trade', id)),
     ...dividendLog
       .filter((record) => !keptDividendLog.includes(record))
       .map(({ id }) => itemKey('dividendLog', id)),
@@ -399,7 +422,10 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
   const merged = settled({ ...product, ...(agent && { agent }) });
-  return { status: 'merged', product: fittedFuel(withinFills(merged, mine, theirs)) };
+  return {
+    status: 'merged',
+    product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
+  };
 }
 
 /**
@@ -531,12 +557,54 @@ function keptSide<T>(
  */
 function isUndoneByOne({ base, mine, theirs }: Versions<Product>, id: string): boolean {
   if (base === UNKNOWN) return false;
-  const { lots: before = [] } = base;
-  const lot = before.find((each) => each.id === id);
+  const lot = base.lots?.find((each) => each.id === id);
   return [mine, theirs].some(
-    ({ lots = [] }) =>
-      lot !== undefined && !lots.some((each) => each.id === id) && isUndone(lot, before, lots),
+    (side) =>
+      lot !== undefined && !side.lots?.some((each) => each.id === id) && isUndone(lot, base, side),
   );
+}
+
+/** 片方が精錬分割を取り消し、もう片方が、分割した分の持ち分は直さずに、売買だけを足すか直した */
+function isUndoneBesideTrades(versions: Versions<Product>, id: string): boolean {
+  if (!isUndoneByOne(versions, id)) return false;
+  const tradesOf = ({ trades = [] }: Product) => trades.filter(({ lotId }) => lotId === id);
+  const { base, mine, theirs } = mapVersions(versions, tradesOf);
+  const isGone = ({ lots = [] }: Product) => !lots.some((lot) => lot.id === id);
+  if (isGone(versions.mine) && isGone(versions.theirs)) return false;
+  const left = isGone(versions.mine) ? theirs : mine;
+  return base !== UNKNOWN && left.some((trade) => !base.some((each) => isEqual(each, trade)));
+}
+
+/**
+ * 持ち分と売買を合わせる。片方が持ち分を消し、もう片方が直すか売買を足していたら、持ち分も売買も戻す
+ * (docs/care.md の、やることと同じ)
+ * @param isChosen 人が選んで決めた持ち分か
+ */
+function mergeLots(
+  lots: readonly Lot[],
+  trades: readonly Trade[],
+  { base, mine, theirs }: ProductVersions,
+  isChosen: (id: string) => boolean,
+): { readonly lots: readonly Lot[]; readonly trades: readonly Trade[] } {
+  const isGone = (id: string) => isChosen(id) && !lots.some((lot) => lot.id === id);
+  const partsOf = ({ lots = [], trades = [] }: Product) => ({
+    owners: lots.filter(({ id }) => !isGone(id)),
+    parts: trades.filter(({ lotId }) => !isGone(lotId)),
+  });
+  const { owners, parts } = withRemoved(
+    { owners: lots, parts: trades.filter(({ lotId }) => !isGone(lotId)) },
+    { base: base && partsOf(base), mine: partsOf(mine), theirs: partsOf(theirs) },
+    ({ lotId }) => lotId,
+  );
+  // 分割した分が残るなら、元の持ち分から出したことも残す。片方だけだと、金が増える
+  const taken = owners.flatMap(({ id }) => {
+    const source = [theirs, mine, base]
+      .map((side) => side && splitSourceOf(side, id))
+      .find(Boolean);
+    const isLeft = source && owners.some((lot) => lot.id === source.lotId);
+    return isLeft && !parts.some((trade) => trade.id === source.id) ? [source] : [];
+  });
+  return { lots: owners, trades: [...parts, ...taken] };
 }
 
 /** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段か配当を入れた */
@@ -545,7 +613,7 @@ function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
   const isMixed = (changed: Product, other: Product) =>
     changed.asset !== undefined &&
     changed.asset.type !== base.asset?.type &&
-    (['lots', 'quotes', 'dividends', 'dividendLog'] as const).some(
+    (['lots', 'trades', 'quotes', 'dividends', 'dividendLog'] as const).some(
       (name) => !isEqual(other[name], base[name]),
     ) &&
     !canChangeType(other, changed.asset.type);
@@ -679,6 +747,10 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
       ...unseenPart('split', split),
     };
   },
+  trade: (value) => {
+    const { kind } = value as Trade;
+    return isTradeKind(kind) ? {} : { kind };
+  },
   schedule: (value) => {
     const { repeat } = value as Schedule;
     return ['once', 'daily', 'weekly', 'monthly'].includes(repeat) ? {} : { repeat };
@@ -703,6 +775,21 @@ function hasUnseenYears(versions: Versions<Product>): boolean {
   return (
     !changedSide(mapVersions(years, ({ folded }) => folded)) &&
     !isEqual(years.mine.unseen, years.theirs.unseen)
+  );
+}
+
+/** 売買の合計も、同じ */
+function hasUnseenSums(versions: Versions<Product>): boolean {
+  const sums = mapVersions(versions, ({ tradeSums = [] }) => ({
+    sums: tradeSums,
+    unseen: tradeSums.flatMap((each) => {
+      const unseen = unknownFields(each, KNOWN_FIELDS.tradeSum);
+      return Object.keys(unseen).length > 0 ? [{ id: each.id, unseen }] : [];
+    }),
+  }));
+  return (
+    !changedSide(mapVersions(sums, (each) => each.sums)) &&
+    !isEqual(sums.mine.unseen, sums.theirs.unseen)
   );
 }
 

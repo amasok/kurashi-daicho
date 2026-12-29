@@ -11,6 +11,7 @@ import {
   setDividends,
   withHighDividend,
 } from './dividend-record.ts';
+import { heldLot } from './holding.ts';
 import { afterTax, dividendsOf, lotDividend } from './dividend.ts';
 import { mergeProducts, type Side } from './merge.ts';
 import {
@@ -190,7 +191,10 @@ describe('壊れた値と、大きな記録', () => {
       const product = broken(next, next(20));
       expect(parseProduct(JSON.stringify(product)).status).toBe('editable');
       for (const { month } of dividendsOf(product)) expect(month >= 1 && month <= 12).toBe(true);
-      lotDividend(product, { id: careIdOf(1), quantity: 9_999_999_999 }, { value: 1, cost: 1 });
+      lotDividend(product, heldLot(product, { id: careIdOf(1), quantity: 9_999_999_999 }), {
+        value: 1,
+        cost: 1,
+      });
       shownDeadlines(product, TODAY);
       reminderDays([product], now);
     }

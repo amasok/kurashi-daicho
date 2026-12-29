@@ -1,0 +1,268 @@
+import { markItemChecked } from './agent-mark.ts';
+import { isBarCount, isGold, isHolding, isUnitPrice, scaled } from './asset.ts';
+import { without } from './entries.ts';
+import { isEqual } from './equal.ts';
+import { inTradeOrder, stepsOf } from './holding.ts';
+import { itemKey } from './items.ts';
+import {
+  type FoldedTrade,
+  MAX_FOLDED_TRADES,
+  MAX_TRADES,
+  type Product,
+  type Trade,
+  type TradeSum,
+} from './product.ts';
+
+// 古い売買は、消さずに、続けて買った分か、続けて売った分ごとの合計にまとめる。買った分どうし、売った分どうしは、
+// まとめて当てても結果が変わらないので、数も平均の買値も、まとめる前と同じになる。2 台が別々にまとめても、
+// 売買 1 つにつき 1 度だけ数える (docs/assets.md の「まとめ方」)
+
+type Folded = Pick<Product, 'tradeSums' | 'tradeFolded'>;
+type WithTrades = Folded & Pick<Product, 'trades' | 'lots'>;
+
+/** 精錬分割に出した分の印 */
+export const SPLIT_ORIGIN = 'split';
+
+/** 合計に足し引きする値 */
+interface Amount {
+  readonly count: number;
+  readonly quantity: bigint;
+  readonly amount: bigint;
+  readonly unpriced: number;
+}
+
+const amountOf = ({ quantity, price }: Pick<Trade, 'quantity' | 'price'>): Amount => {
+  // ほかの画面が書いた範囲を外れた値でも、計算を止めない
+  const count = isHolding(quantity) ? scaled(quantity) : 0n;
+  return isUnitPrice(price)
+    ? { count: 1, quantity: count, amount: count * scaled(price), unpriced: 0 }
+    : { count: 1, quantity: count, amount: 0n, unpriced: 1 };
+};
+const amountIn = ({ count, quantity, amount, unpriced = 0 }: TradeSum): Amount => ({
+  ...{ count, unpriced },
+  ...{ quantity: BigInt(quantity), amount: BigInt(amount) },
+});
+
+const plus = (a: Amount, b: Amount, sign: 1 | -1): Amount => ({
+  count: a.count + sign * b.count,
+  quantity: a.quantity + BigInt(sign) * b.quantity,
+  amount: a.amount + BigInt(sign) * b.amount,
+  unpriced: a.unpriced + sign * b.unpriced,
+});
+
+const positive = (value: bigint): string => (value > 0n ? value : 0n).toString();
+const withAmount = (sum: TradeSum, value: Amount): TradeSum => ({
+  ...without(sum, ['unpriced']),
+  ...{ count: value.count, quantity: positive(value.quantity), amount: positive(value.amount) },
+  ...(value.unpriced > 0 && { unpriced: value.unpriced }),
+});
+
+const earlier = <T extends string>(a: T, b: T): T => (a < b ? a : b);
+const later = <T extends string>(a: T, b: T): T => (a > b ? a : b);
+
+/** どの端末でも、同じ並びにする */
+const ordered = (sums: readonly TradeSum[]): TradeSum[] =>
+  [...sums].sort((a, b) => (a.from === b.from ? (a.id < b.id ? -1 : 1) : a.from < b.from ? -1 : 1));
+
+/** まとめてよいか。実際の数に合わせたものと、精錬分割に出した分と、計算に使えないものは、そのまま残す */
+const isFoldable = ({ asset }: Product, { kind, quantity, price, from }: Trade): boolean =>
+  (kind === 'buy' || kind === 'sell') &&
+  from !== SPLIT_ORIGIN &&
+  (isGold(asset) ? isBarCount(quantity) : isHolding(quantity)) &&
+  (price === undefined || isUnitPrice(price));
+
+/** 1 つを合計に入れる */
+const joined = (sum: TradeSum, trade: Trade): TradeSum => ({
+  ...withAmount(sum, plus(amountIn(sum), amountOf(trade), 1)),
+  ...{ from: earlier(sum.from, trade.on), to: later(sum.to, trade.on) },
+});
+
+const emptySum = ({ id, lotId, kind, on, weight }: Trade): TradeSum => ({
+  ...{ id, lotId, kind, from: on, to: on, count: 0, quantity: '0', amount: '0' },
+  ...(weight !== undefined && { weight }),
+});
+
+/**
+ * 1 つの持ち分の、まとめる売買を合計に入れる。当てる順で隣にある、同じことの合計があれば、それに足す。
+ * なければ、新しく作る
+ * @returns 合計と、どの売買をどの合計に入れたか
+ */
+function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
+  const lot = product.lots?.find(({ id }) => id === lotId) ?? { id: lotId, quantity: 0 };
+  const placed: { sum?: TradeSum }[] = stepsOf(product, lot).map(({ item }) =>
+    'sum' in item ? { sum: item.sum } : { ...item },
+  );
+  const into = new Map<Trade, string>();
+  let last: { sum?: TradeSum } | undefined;
+  placed.forEach((step, index) => {
+    const { trade } = step as { trade?: Trade };
+    if (trade && gone.has(trade)) {
+      const near = [last, placed[index + 1]].find(
+        (each) => each?.sum?.kind === trade.kind && each.sum.weight === trade.weight,
+      );
+      const place = near ?? step;
+      place.sum = joined(near?.sum ?? emptySum(trade), trade);
+      into.set(trade, place.sum.id);
+      if (near && near !== last) return;
+      last = place;
+      return;
+    }
+    last = step;
+  });
+  return { sums: placed.flatMap(({ sum }) => (sum ? [sum] : [])), into };
+}
+
+/** 新しい画面が上限を上げていて、もう超えていれば、その数までは残す */
+const newest = (entries: readonly FoldedTrade[], ...versions: readonly Folded[]): FoldedTrade[] =>
+  entries.slice(
+    -Math.max(MAX_FOLDED_TRADES, ...versions.map(({ tradeFolded = [] }) => tradeFolded.length)),
+  );
+
+/**
+ * 直近の `keep` 個を残し、それより古い売買を、合計にまとめる。「確かめていない」印も外す。
+ * 入っているものだけで決まるので、どの端末でも同じものがまとまる
+ */
+export function foldTrades(product: Product, keep: number): Product {
+  const { trades = [] } = product;
+  if (trades.length <= keep) return product;
+  const gone = trades
+    .filter((trade) => isFoldable(product, trade))
+    .sort(inTradeOrder)
+    .slice(0, trades.length - keep);
+  if (gone.length === 0) return product;
+  const chosen = new Set(gone);
+  const lotIds = new Set(gone.map(({ lotId }) => lotId));
+  const folds = [...lotIds].map((lotId) => foldedLot(product, lotId, chosen));
+  const entries = gone.map((trade): FoldedTrade => {
+    const { id, quantity, price } = trade;
+    const sum = folds.find(({ into }) => into.has(trade))?.into.get(trade) ?? id;
+    return { id, sum, quantity, ...(price !== undefined && { price }) };
+  });
+  const { tradeSums = [], tradeFolded = [] } = product;
+  const kept = trades.filter((trade) => !chosen.has(trade));
+  const marked = gone.reduce(
+    (each, { id }) => markItemChecked(each, itemKey('trade', id)),
+    product,
+  );
+  return {
+    ...without(marked, ['trades']),
+    ...(kept.length > 0 && { trades: kept }),
+    tradeSums: ordered([
+      ...tradeSums.filter(({ lotId }) => !lotIds.has(lotId)),
+      ...folds.flatMap(({ sums }) => sums),
+    ]),
+    tradeFolded: newest([...tradeFolded, ...entries], product),
+  };
+}
+
+/** 上限の数に収める。`versions` のどれかがもう超えていれば、その数までは残す */
+export const withinTrades = (product: Product, ...versions: readonly WithTrades[]): Product =>
+  foldTrades(product, Math.max(MAX_TRADES, ...versions.map(({ trades = [] }) => trades.length)));
+
+/** どちらかがまとめた売買の ID。もう片方が直すか消していても、合計に入っているほうを正とする */
+export const foldedTradeIds = (...versions: readonly Folded[]): ReadonlySet<string> =>
+  new Set(versions.flatMap(({ tradeFolded = [] }) => tradeFolded.map(({ id }) => id)));
+
+interface TradeVersions {
+  readonly base: WithTrades | null;
+  readonly mine: WithTrades;
+  readonly theirs: WithTrades;
+}
+
+const ofLot = ({ tradeSums = [], tradeFolded = [] }: Folded, lotId: string) => {
+  const sums = tradeSums.filter((sum) => sum.lotId === lotId);
+  return { sums, entries: tradeFolded.filter((entry) => sums.some(({ id }) => id === entry.sum)) };
+};
+type LotFold = ReturnType<typeof ofLot>;
+
+/**
+ * 2 台の合計を、持ち分ごとに合わせる。両方の合計を足し、元の合計を引くと、両方がまとめた売買だけが 2 度入って
+ * いるので、自分が入れた分を引く
+ * @param isKept まとめた後に残る持ち分か
+ */
+export function mergeTradeSums(
+  { base, mine, theirs }: TradeVersions,
+  isKept: (lotId: string) => boolean,
+): Folded {
+  const lotIds = new Set(
+    [theirs, mine].flatMap(({ tradeSums = [] }) => tradeSums.map(({ lotId }) => lotId)),
+  );
+  const folds = [...lotIds].filter(isKept).map((lotId): LotFold => {
+    const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
+    const has = ({ lots = [] }: WithTrades) => lots.some(({ id }) => id === lotId);
+    // 片方が持ち分ごと消していたら、残したほうの合計だけを使う
+    if (has(mine) !== has(theirs)) return has(mine) ? own : other;
+    if (isEqual(own, other)) return other;
+    return base ? fromBase(ofLot(base, lotId), own, other) : withoutBase(own, other, mine, theirs);
+  });
+  const sums = ordered(folds.flatMap((fold) => fold.sums));
+  if (sums.length === 0) return {};
+  const known = foldedTradeIds(base ?? {});
+  const entries = folds.flatMap((fold) => fold.entries);
+  // 数を切るときに、新しくまとめたものを残すように、元からあるものを前に置く
+  const sorted = [
+    ...entries.filter(({ id }) => known.has(id)),
+    ...entries.filter(({ id }) => !known.has(id)),
+  ];
+  return { tradeSums: sums, tradeFolded: newest(sorted, mine, theirs) };
+}
+
+function fromBase(base: LotFold, mine: LotFold, theirs: LotFold): LotFold {
+  const known = new Set(base.entries.map(({ id }) => id));
+  const others = new Set(theirs.entries.map(({ id }) => id));
+  const twice = mine.entries.filter(({ id }) => others.has(id) && !known.has(id));
+  return {
+    sums: summed(
+      [...theirs.sums, ...mine.sums],
+      [
+        ...base.sums.map((sum) => [sum.id, amountIn(sum)] as const),
+        ...twice.map((entry) => [entry.sum, amountOf(entry)] as const),
+      ],
+    ),
+    entries: [...theirs.entries, ...mine.entries.filter(({ id }) => !others.has(id))],
+  };
+}
+
+/** 元が分からない。数の多いほうに、もう片方だけがまとめていて、自分の並びにまだあった売買を足す */
+function withoutBase(own: LotFold, other: LotFold, mine: WithTrades, theirs: WithTrades): LotFold {
+  const countOf = ({ sums }: LotFold) => sums.reduce((all, { count }) => all + count, 0);
+  const isMine = countOf(own) > countOf(other);
+  const [larger, smaller] = isMine ? [own, other] : [other, own];
+  const listed = new Set(((isMine ? mine : theirs).trades ?? []).map(({ id }) => id));
+  const counted = new Set(larger.entries.map(({ id }) => id));
+  const left = smaller.entries.filter(({ id }) => listed.has(id) && !counted.has(id));
+  const added = smaller.sums.flatMap((sum) => {
+    const entries = left.filter((entry) => entry.sum === sum.id);
+    const none: Amount = { count: 0, quantity: 0n, amount: 0n, unpriced: 0 };
+    const value = entries.reduce((all, entry) => plus(all, amountOf(entry), 1), none);
+    return entries.length > 0 ? [withAmount(sum, value)] : [];
+  });
+  return { sums: summed([...larger.sums, ...added], []), entries: [...larger.entries, ...left] };
+}
+
+/** ID ごとに足し引きする。何も残らないものは外す */
+function summed(
+  added: readonly TradeSum[],
+  subtracted: readonly (readonly [string, Amount])[],
+): TradeSum[] {
+  const sums = new Map<string, { readonly sum: TradeSum; readonly value: Amount }>();
+  for (const sum of added) {
+    const found = sums.get(sum.id);
+    sums.set(sum.id, {
+      sum: found
+        ? {
+            ...{ ...sum, ...found.sum },
+            ...{ from: earlier(sum.from, found.sum.from), to: later(sum.to, found.sum.to) },
+          }
+        : sum,
+      value: found ? plus(found.value, amountIn(sum), 1) : amountIn(sum),
+    });
+  }
+  for (const [id, value] of subtracted) {
+    const found = sums.get(id);
+    if (found) sums.set(id, { ...found, value: plus(found.value, value, -1) });
+  }
+  return [...sums.values()].flatMap(({ sum, value }) =>
+    value.count > 0 ? [withAmount(sum, value)] : [],
+  );
+}

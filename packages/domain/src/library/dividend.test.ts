@@ -1,7 +1,7 @@
 // 配当の計算・記録・まとめ方・期限 (docs/assets.md の A-3)。値は架空のもの
 import { describe, expect, it } from 'vitest';
 import { addedByAgent, uncheckedItems } from './agent-mark.ts';
-import { lotFigures } from './asset.ts';
+import { heldLots, lotFigures } from './holding.ts';
 import { canChangeType, withAsset } from './asset-record.ts';
 import { parseProduct as parsePrevious } from './before-place.fixture.ts';
 import { nextDueOn, shownDeadlines } from './deadlines.ts';
@@ -55,7 +55,7 @@ const inputs = ({ dividends = [] }: Product): DividendInput[] =>
     ...{ id, amount, month, holdUntil, notice },
   }));
 const lotsOf = (product: Product, price?: number): LotDividend[] =>
-  (product.lots ?? []).flatMap(
+  heldLots(product).flatMap(
     (lot) => lotDividend(product, lot, lotFigures(product, lot, price)) ?? [],
   );
 

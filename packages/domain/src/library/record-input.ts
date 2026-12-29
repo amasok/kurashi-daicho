@@ -1,6 +1,7 @@
 import { oneLine } from './links.ts';
 import { foldFills } from './fuel-fold.ts';
-import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, type Product } from './product.ts';
+import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, MIN_TRADES, type Product } from './product.ts';
+import { foldTrades } from './trade-fold.ts';
 
 // 記録に 1 つずつ足すものの、入れる前の確かめ
 
@@ -13,41 +14,56 @@ export const fits = (text: string, length: number, before: string | undefined): 
   (text.length <= length || text === before?.trim() || text === oneLine(before ?? '').trim());
 
 /**
- * 端末に置く前に断る。断る前に、古い給油をまとめる。前より小さくなるなら、超えていても断らない。
+ * 端末に置く前に断る。断る前に、古い給油と売買をまとめる。前より小さくなるなら、超えていても断らない。
  * 減らせなくなるため
  */
 export function sized(before: Product, after: Product): Product | 'too-large' {
-  const fitted = fittedFuel(after);
+  const fitted = fittedRecord(after);
   const bytes = sealedBytes(fitted);
   return bytes > MAX_LIVE_RECORD_BYTES && bytes > sealedBytes(before) ? 'too-large' : fitted;
 }
 
 /**
- * 大きさの上限を超えていれば、収まるまで、古い給油を年ごとの合計にまとめる。直近の 10 回は残す。
- * 10 回にしても収まらなければ、まとめても足しにならないので、そのまま返す
+ * 大きさの上限を超えていれば、収まるまで、古い給油を年ごとの合計に、古い売買を持ち分ごとの合計にまとめる。
+ * 直近の給油 10 回と、売買 12 個は残す。それでも収まらなければ、まとめても足しにならないので、そのまま返す
  * @param reserved 空けておく大きさ (バイト)
  */
-export function fittedFuel(product: Product, reserved = 0): Product {
+export const fittedRecord = (product: Product, reserved = 0): Product =>
+  fitted(
+    fitted(product, reserved, 'fuel', MIN_FILLS, foldFills),
+    reserved,
+    'trades',
+    MIN_TRADES,
+    foldTrades,
+  );
+
+function fitted(
+  product: Product,
+  reserved: number,
+  list: 'fuel' | 'trades',
+  least: number,
+  fold: (product: Product, keep: number) => Product,
+): Product {
   const isWithin = (each: Product) => sealedBytes(each) + reserved <= MAX_LIVE_RECORD_BYTES;
-  const count = product.fuel?.length ?? 0;
-  if (count <= MIN_FILLS || product.deletedAt !== undefined || isWithin(product)) return product;
+  const count = product[list]?.length ?? 0;
+  if (count <= least || product.deletedAt !== undefined || isWithin(product)) return product;
   // 大きさを測るのは重い。たいていは 1 つか 2 つで足りるので、減らす数を倍にしながら、収まる所を探す
   let [kept, over] = [count - 1, count];
-  let fitted = foldFills(product, kept);
-  while (!isWithin(fitted)) {
-    if (kept === MIN_FILLS) return product;
+  let found = fold(product, kept);
+  while (!isWithin(found)) {
+    if (kept === least) return product;
     over = kept;
-    kept = Math.max(MIN_FILLS, 2 * kept - count);
-    fitted = foldFills(product, kept);
+    kept = Math.max(least, 2 * kept - count);
+    found = fold(product, kept);
   }
   // 通り過ぎた分を、半分ずつにして戻す
   while (over - kept > 1) {
     const middle = Math.floor((kept + over) / 2);
-    const folded = foldFills(product, middle);
-    if (isWithin(folded)) [kept, fitted] = [middle, folded];
+    const folded = fold(product, middle);
+    if (isWithin(folded)) [kept, found] = [middle, folded];
     else over = middle;
   }
-  return fitted;
+  return found;
 }
 
 /**

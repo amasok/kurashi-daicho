@@ -8,6 +8,7 @@ import {
   yenOf,
 } from './asset.ts';
 import { addMonths, type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+import { type HeldLot, heldLots, isHeld } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { Asset, Dividend, DividendRecord, Lot, NewerProduct, Product } from './product.ts';
 import { nameKey } from './similar.ts';
@@ -130,19 +131,20 @@ export interface LotDividend extends LotFigures {
 /**
  * 1 回ごとに円へ四捨五入してから足す。どう分けて足しても、合計が合う
  * @param figures `lotFigures` の結果
- * @returns 予定がないか、数が分からなければ undefined で、0 円とはみなさない
+ * @returns 予定がないか、いま持っている数が分からないか、もう持っていなければ undefined で、0 円とはみなさない
  */
 export function lotDividend(
   product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends'>,
-  lot: Lot,
+  lot: HeldLot,
   { value, cost }: LotFigures,
 ): LotDividend | undefined {
   const { asset } = product;
   const per = perOf(asset);
   const dividends = dividendsOf(product);
-  if (dividends.length === 0 || !isHolding(lot.quantity) || !isHolding(per)) return undefined;
+  const { quantity } = lot;
+  if (dividends.length === 0 || !isHolding(quantity) || !isHolding(per)) return undefined;
   const payments = dividends.flatMap((dividend): DividendPayment[] => {
-    const gross = yenOf([dividend.amount, lot.quantity], [per]);
+    const gross = yenOf([dividend.amount, quantity], [per]);
     return gross === undefined ? [] : [{ dividend, gross, net: afterTax(gross, asset, lot) }];
   });
   if (payments.length < dividends.length) return undefined;
@@ -202,7 +204,7 @@ export const holdNoticeOf = ({ notice }: Pick<Dividend, 'notice'>): readonly num
 
 /** 期限の画面と通知に出す「いつまで持つか」。持ち分のないものには、出さない */
 export const holdDays = (product: AnyProduct) =>
-  (product.lots ?? []).some(({ quantity }) => isHolding(quantity))
+  heldLots(product).some(isHeld)
     ? dividendsOf(product).flatMap((dividend) => {
         const day = holdDayOf(dividend.holdUntil);
         return day ? [{ dividend, day, notice: holdNoticeOf(dividend) }] : [];

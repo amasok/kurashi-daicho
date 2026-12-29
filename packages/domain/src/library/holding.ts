@@ -1,0 +1,330 @@
+import {
+  isBarCount,
+  isBarWeight,
+  isGold,
+  isHolding,
+  isUnitPrice,
+  type LotFigures,
+  ONE,
+  perOf,
+  roundedYen,
+  scaled,
+  yenOf,
+} from './asset.ts';
+import type { CalendarDate } from './calendar-date.ts';
+import type { Asset, Lot, NewerProduct, Product, Trade, TradeSum } from './product.ts';
+
+// 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
+// 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
+// 渡すと、型が合わない
+
+type AnyProduct = Product | NewerProduct;
+type Trading = Pick<AnyProduct, 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+
+export const TRADE_KINDS = ['buy', 'sell', 'adjust'] as const;
+export type TradeKind = (typeof TRADE_KINDS)[number];
+export const isTradeKind = (kind: string): kind is TradeKind =>
+  TRADE_KINDS.some((known) => known === kind);
+
+/** 平均の買値。割り切れないことがあるので、分数のまま持つ。0.0001 円を 1 とする */
+interface Fraction {
+  readonly top: bigint;
+  readonly bottom: bigint;
+}
+
+/** 売買を順に当てた、いまの持ち分 */
+export interface HeldLot extends Omit<Lot, 'quantity' | 'cost'> {
+  /** 入れたままの、始まりの持ち分 */
+  readonly start: Lot;
+  /** いまの数。売買と数が合わなければ undefined で、0 とはみなさない */
+  readonly quantity: number | undefined;
+  /** 平均の買値。見せるために、小数 4 桁に丸めてある。額の計算には使わない */
+  readonly average: number | undefined;
+  /** 丸めていない、平均の買値 */
+  readonly unitCost: Fraction | undefined;
+  /** 売買の記録か、まとめた合計がある */
+  readonly isTraded: boolean;
+}
+
+/** 並べて順に当てる、1 つの売買か、まとめた合計 */
+interface Step {
+  readonly item: { readonly trade: Trade } | { readonly sum: TradeSum };
+  readonly id: string;
+  readonly on: CalendarDate;
+  readonly kind: string;
+  /** 0.0001 を 1 とする */
+  readonly quantity: bigint;
+  /** 数 × 値段。0.00000001 を 1 とする。値段が分からなければ undefined */
+  readonly amount: bigint | undefined;
+  /** `adjust` の平均の買値 */
+  readonly cost: number | undefined;
+  /** 計算に使えない値か、この版の知らない種類 */
+  readonly isBad: boolean;
+}
+
+export type TradeItem = Step['item'];
+
+/** 1 つ当てた後 */
+interface Applied {
+  readonly step: Step;
+  /** 当てた後の数。合わなければ undefined */
+  readonly quantity: number | undefined;
+  /** 当てる前の、平均の買値。売っても変わらないので、売った分の買った額に使う */
+  readonly before: Fraction | undefined;
+  readonly after: Fraction | undefined;
+}
+
+/**
+ * 同じ日なら、買った・売った・実際の数に合わせた、の順。まとめた合計は、買った分ははじめの日、売った分は終わりの
+ * 日に置く。持っていないうちに売ったことにしないため
+ */
+const RANKS: Partial<Record<string, number>> = { buy: 0, sell: 1, adjust: 2 };
+const rankOf = (kind: string): number => RANKS[kind] ?? 3;
+/** 当てる順 */
+export const inTradeOrder = (
+  a: Pick<Trade, 'id' | 'on' | 'kind'>,
+  b: Pick<Trade, 'id' | 'on' | 'kind'>,
+): number =>
+  a.on === b.on
+    ? rankOf(a.kind) - rankOf(b.kind) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    : a.on < b.on
+      ? -1
+      : 1;
+
+/** 計算に使える売買か。金は、持ち分と同じ重さのものだけ */
+const isUsableTrade = (asset: Asset | undefined, lot: Lot, trade: Trade): boolean =>
+  (isGold(asset) ? isBarCount(trade.quantity) : isHolding(trade.quantity)) &&
+  (trade.price === undefined || isUnitPrice(trade.price)) &&
+  (trade.cost === undefined || isUnitPrice(trade.cost)) &&
+  isSameWeight(asset, lot, trade);
+
+const isSameWeight = (
+  asset: Asset | undefined,
+  { weight }: Lot,
+  item: Pick<Trade, 'weight'>,
+): boolean => !isGold(asset) || item.weight === weight;
+
+function stepOf(asset: Asset | undefined, lot: Lot, trade: Trade): Step {
+  const { id, on, kind, price, cost } = trade;
+  const isUsable = isUsableTrade(asset, lot, trade);
+  const quantity = isUsable ? scaled(trade.quantity) : 0n;
+  return {
+    ...{ item: { trade }, id, on, kind, quantity, cost },
+    amount: isUsable && price !== undefined ? quantity * scaled(price) : undefined,
+    // 精錬分割した持ち分には、買い足せない
+    isBad: !isUsable || !isTradeKind(kind) || (kind === 'buy' && lot.split !== undefined),
+  };
+}
+
+const sumStepOf = (asset: Asset | undefined, lot: Lot, sum: TradeSum): Step => ({
+  ...{ item: { sum }, id: sum.id, kind: sum.kind, cost: undefined },
+  on: sum.kind === 'buy' ? sum.from : sum.to,
+  quantity: BigInt(sum.quantity),
+  amount: sum.unpriced ? undefined : BigInt(sum.amount),
+  isBad:
+    !isSameWeight(asset, lot, sum) ||
+    !(sum.kind === 'sell' || (sum.kind === 'buy' && lot.split === undefined)),
+});
+
+/** 1 つの持ち分の売買を、当てる順に並べる */
+export function stepsOf({ asset, trades = [], tradeSums = [] }: Trading, lot: Lot): Step[] {
+  const sums = tradeSums.filter(({ lotId }) => lotId === lot.id);
+  const steps = trades
+    .filter(({ lotId }) => lotId === lot.id)
+    .map((trade) => {
+      const step = stepOf(asset, lot, trade);
+      // まとめた合計のどこに入るのか分からないので、前の分と後の分を分けられない
+      return step.kind === 'adjust' && sums.some((sum) => isInside(sum, step.on, 'adjust'))
+        ? { ...step, isBad: true }
+        : step;
+    });
+  return [...sums.map((sum) => sumStepOf(asset, lot, sum)), ...steps].sort(inTradeOrder);
+}
+
+/** まとめた合計の途中に入る日か。同じことどうしなら、順を替えても結果は変わらない */
+export function isInside(
+  { kind, from, to }: Pick<TradeSum, 'kind' | 'from' | 'to'>,
+  on: CalendarDate,
+  entered: string,
+): boolean {
+  if (kind === entered) return false;
+  // 同じ日なら、買った分を先に当てる
+  return entered === 'buy' ? from < on && on <= to : from <= on && on < to;
+}
+
+const WHOLE_PRICE = (price: number): Fraction => ({ top: scaled(price), bottom: 1n });
+
+/** 売買を、古い順に当てる。途中では丸めない */
+function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] {
+  const { asset } = product;
+  const isKnown = isGold(asset) ? isBarCount(lot.quantity) : isHolding(lot.quantity);
+  let quantity = isKnown ? scaled(lot.quantity) : 0n;
+  let unitCost = isUnitPrice(lot.cost) ? WHOLE_PRICE(lot.cost) : undefined;
+  /** 持っている数より多く売ったか、使えない値があった。実際の数に合わせれば、直る */
+  let isBroken = !isKnown;
+  return steps.map((step) => {
+    const before = unitCost;
+    if (step.isBad) {
+      isBroken = true;
+    } else if (step.kind === 'adjust') {
+      quantity = step.quantity;
+      if (step.cost !== undefined) unitCost = WHOLE_PRICE(step.cost);
+      isBroken = false;
+    } else if (step.kind === 'sell') {
+      quantity -= step.quantity;
+      if (quantity < 0n) isBroken = true;
+    } else {
+      if (!isBroken) unitCost = averageOf(quantity, unitCost, step);
+      quantity += step.quantity;
+    }
+    return {
+      ...{ step, before, after: unitCost },
+      quantity: isBroken ? undefined : Number(quantity) / Number(ONE),
+    };
+  });
+}
+
+/**
+ * (前の買った額 + 今回の額) ÷ 合わせた数。1 つも持っていなければ、前の買値は残さない。約分は、桁の多い割り算を
+ * 何百回も繰り返すので、しない。桁は、売買の数に比例して増えるだけ
+ */
+function averageOf(
+  held: bigint,
+  unitCost: Fraction | undefined,
+  { quantity, amount }: Step,
+): Fraction | undefined {
+  if (amount === undefined) return undefined;
+  if (held === 0n) return { top: amount, bottom: quantity };
+  if (!unitCost) return undefined;
+  const { top, bottom } = unitCost;
+  return { top: held * top + amount * bottom, bottom: bottom * (held + quantity) };
+}
+
+const roundedCost = ({ top, bottom }: Fraction): number =>
+  Number((top * 2n + bottom) / (bottom * 2n)) / Number(ONE);
+
+/** 売買を当てた、いまの持ち分 */
+export function heldLot(product: Trading, lot: Lot): HeldLot {
+  const { quantity, cost, ...rest } = lot;
+  const last = applied(product, lot, stepsOf(product, lot)).at(-1);
+  if (!last) {
+    const unitCost = isUnitPrice(cost) ? WHOLE_PRICE(cost) : undefined;
+    return { ...rest, start: lot, quantity, average: cost, unitCost, isTraded: false };
+  }
+  return {
+    ...{ ...rest, start: lot, isTraded: true, quantity: last.quantity },
+    average: last.after && roundedCost(last.after),
+    unitCost: last.after,
+  };
+}
+
+/** いまの持ち分。売り切ったものも、数が合わないものも入る */
+export const heldLots = (product: Trading): HeldLot[] =>
+  (product.lots ?? []).map((lot) => heldLot(product, lot));
+
+/** 数の分かる分を、いま持っているか */
+export const isHeld = ({ quantity }: Pick<HeldLot, 'quantity'>): boolean => isHolding(quantity);
+/** 全部売ったか、全部を精錬分割した */
+export const isEmptied = ({ quantity, isTraded }: HeldLot): boolean => isTraded && quantity === 0;
+
+/** 1 つの持ち分の額。`@param price` いまの値段。なければ undefined */
+export const lotFigures = (
+  { asset }: Pick<AnyProduct, 'asset'>,
+  lot: HeldLot,
+  price: number | undefined,
+): LotFigures =>
+  isEmptied(lot)
+    ? { value: 0, cost: 0, isEmpty: true }
+    : { value: valueOf(asset, lot, price), cost: costOf(asset, lot) };
+
+function valueOf(
+  asset: Asset | undefined,
+  { quantity, weight }: Pick<HeldLot, 'quantity' | 'weight'>,
+  price: number | undefined,
+): number | undefined {
+  if (!isUnitPrice(price)) return undefined;
+  if (isGold(asset)) {
+    return isBarCount(quantity) && isBarWeight(weight)
+      ? yenOf([price, weight, quantity], [])
+      : undefined;
+  }
+  const per = perOf(asset);
+  return isHolding(quantity) && isHolding(per) ? yenOf([price, quantity], [per]) : undefined;
+}
+
+/**
+ * 買った額。精錬分割したものは、分割する前の重さから求める。後の重さが少し減っても、買った額は変わらない。
+ * 受け取ったうちの一部を売っていれば、残っている本数の分だけにする
+ */
+function costOf(
+  asset: Asset | undefined,
+  lot: Pick<HeldLot, 'quantity' | 'weight' | 'unitCost' | 'split' | 'start'>,
+): number | undefined {
+  const { quantity, weight, unitCost, split } = lot;
+  if (split && isGold(asset)) {
+    const { into = lot.start.quantity, paid } = split;
+    const { cost } = lot.start;
+    if (!isBarCount(quantity) || !isBarCount(into) || quantity > into) return undefined;
+    if (paid !== undefined) {
+      return Number.isSafeInteger(paid) && paid >= 0
+        ? roundedYen(BigInt(paid) * scaled(quantity), scaled(into))
+        : undefined;
+    }
+    return isUnitPrice(cost) && isBarWeight(split.weight) && isBarCount(split.quantity)
+      ? yenOf([cost, split.weight, split.quantity, quantity], [into])
+      : undefined;
+  }
+  if (!unitCost) return undefined;
+  const { top, bottom } = unitCost;
+  if (isGold(asset)) {
+    return isBarCount(quantity) && isBarWeight(weight)
+      ? roundedYen(top * scaled(quantity) * scaled(weight), bottom * ONE ** 3n)
+      : undefined;
+  }
+  const per = perOf(asset);
+  return isHolding(quantity) && isHolding(per)
+    ? roundedYen(top * scaled(quantity), bottom * ONE * scaled(per))
+    : undefined;
+}
+
+/** 金の、1 本だけの持ち分にする。1 本の評価額と買った額を出すのに使う */
+export const oneBarOf = (lot: HeldLot): HeldLot => ({
+  ...lot,
+  quantity: 1,
+  ...(lot.split && { split: { ...lot.split, into: lot.split.into ?? lot.start.quantity } }),
+});
+
+/** 売買の履歴の 1 行 */
+export interface TradeRow {
+  readonly item: TradeItem;
+  /** その後の数。合わなければ undefined */
+  readonly quantity: number | undefined;
+  /** その後の、平均の買値 */
+  readonly average: number | undefined;
+  /** 売ったか、精錬分割に出した分の、買った額 (円) */
+  readonly cost: number | undefined;
+  /** 売った額と、その分の買った額との差 (円)。どちらかが分からなければ undefined */
+  readonly gain: number | undefined;
+  /** 後の「実際の数に合わせる」より前のもので、いまの数の計算には使わない */
+  readonly isPast: boolean;
+}
+
+/** 1 つの持ち分の売買。新しい順 */
+export function tradeRows(product: Trading, lot: Lot): TradeRow[] {
+  const { asset } = product;
+  const steps = applied(product, lot, stepsOf(product, lot));
+  const last = steps.findLastIndex(({ step }) => step.kind === 'adjust' && !step.isBad);
+  return steps
+    .map(({ step: { item, kind, isBad }, quantity, before, after }, index): TradeRow => {
+      const trade = 'trade' in item && kind === 'sell' && !isBad ? item.trade : undefined;
+      const sold = trade && { ...lot, start: lot, quantity: trade.quantity, unitCost: before };
+      const cost = sold && costOf(asset, sold);
+      const value = sold && valueOf(asset, sold, trade.price);
+      return {
+        ...{ item, quantity, average: after && roundedCost(after), cost },
+        gain: value === undefined || cost === undefined ? undefined : value - cost,
+        isPast: index < last,
+      };
+    })
+    .reverse();
+}
