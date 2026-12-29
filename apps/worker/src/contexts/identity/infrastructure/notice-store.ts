@@ -8,6 +8,9 @@ import { notices, resets } from './schema.ts';
 /** 知らせの数。コードの数とは別に数える。宛先ごとの数は、後ろに種類とアドレスの HMAC を付ける */
 const SCOPE = 'notice';
 
+/** 待機リストから足した人への知らせは、持ち主がどれも運営者になる。宛先が違うので、1 通ずつ分けて数える */
+const recipient = sql`CASE WHEN kind = 'waitlist-approved' THEN id END`;
+
 const isImportant = inArray(notices.kind, [...IMPORTANT_NOTICES]);
 
 export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
@@ -16,8 +19,8 @@ export function noticeStore(d1: D1Database, limits: EmailLimits): NoticeStore {
     async listUnsent(createdBefore, now, limit) {
       const { ordinary, perImportantKind } = NOTICE_SENDS_PER_ADDRESS;
       // place は同じアカウントの同じ枠の中、turn は同じアカウントの中の順番。暗号文は毎回変わるので、宛先では分けない
-      const waiting = sql`SELECT id, account_id, created_at, ${isImportant} AS important, row_number() OVER (PARTITION BY account_id, CASE WHEN ${isImportant} THEN kind END ORDER BY created_at, id) AS place FROM notices WHERE ${and(lte(notices.createdAt, createdBefore), gt(notices.expiresAt, now))}`;
-      const ranked = sql`(SELECT id, important, row_number() OVER (PARTITION BY account_id ORDER BY important DESC, place, created_at, id) AS turn FROM (${waiting}) WHERE place <= CASE WHEN important THEN ${perImportantKind} ELSE ${ordinary} END) AS ranked`;
+      const waiting = sql`SELECT id, account_id, created_at, ${isImportant} AS important, ${recipient} AS recipient, row_number() OVER (PARTITION BY account_id, ${recipient}, CASE WHEN ${isImportant} THEN kind END ORDER BY created_at, id) AS place FROM notices WHERE ${and(lte(notices.createdAt, createdBefore), gt(notices.expiresAt, now))}`;
+      const ranked = sql`(SELECT id, important, row_number() OVER (PARTITION BY account_id, recipient ORDER BY important DESC, place, created_at, id) AS turn FROM (${waiting}) WHERE place <= CASE WHEN important THEN ${perImportantKind} ELSE ${ordinary} END) AS ranked`;
       const unsent = await db
         .select({ notice: notices })
         .from(notices)

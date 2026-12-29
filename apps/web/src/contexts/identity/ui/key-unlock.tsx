@@ -191,6 +191,28 @@ function describe(
           </>
         ),
       };
+    case 'approve-waiting':
+      return {
+        title: '使えるようにする',
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <>
+            <p className="text">
+              <strong className="email">{change.email}</strong>{' '}
+              の人が、このアプリに登録できるようにします。本人に、メールで知らせます。
+            </p>
+            <p className="note">
+              確かめるために、鍵を開いてください。開くと、すぐに使えるようにします。
+            </p>
+          </>
+        ),
+      };
     case 'withdraw':
       return {
         title: '退会する',

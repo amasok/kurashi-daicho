@@ -34,6 +34,8 @@ import {
   type Session,
   type StoredDevices,
   type TabMessage,
+  type WaitingPeople,
+  type WaitingPerson,
 } from './ports.ts';
 import { openAccountKeyWithPrf } from './recovery.ts';
 import { RegistrationDraft } from './registration.ts';
@@ -1197,6 +1199,18 @@ export function createIdentity(ports: IdentityPorts) {
     email: (): Promise<string> => api.email(),
     account: (): Promise<OwnAccount> => api.account(),
 
+    /** 使えるようになるのを待つ申し込み。ログインしていない人も使う */
+    waitlist: {
+      isOpen: (): Promise<boolean> => api.waitlistOpen(),
+
+      /** @returns 受け付けたら null */
+      join(input: string): Promise<Problem | null> {
+        const email = parseEmailAddress(input);
+        if (email === undefined) return Promise.resolve('invalid-email');
+        return api.joinWaitlist(email).then(() => null, problemOf);
+      },
+    },
+
     /** 運営者が見る「使える人」 */
     people: {
       list: (): Promise<AllowedPeople> => keys.ask(() => api.people()),
@@ -1212,6 +1226,19 @@ export function createIdentity(ports: IdentityPorts) {
       /** @returns 外せたら null */
       remove: (id: string): Promise<Problem | null> =>
         keys.ask(() => api.removePerson(id)).then(() => null, problemOf),
+
+      /** 使えるようになるのを待っている人 */
+      waiting: (): Promise<WaitingPeople> => keys.ask(() => api.waitingPeople()),
+
+      waitingCount: (): Promise<number> => keys.ask(() => api.waitingCount()),
+
+      /** 使えるようにするのは、鍵を開いた後 */
+      approve: ({ id, email }: Pick<WaitingPerson, 'id' | 'email'>): Promise<void> =>
+        keys.start({ kind: 'approve-waiting', id, email }),
+
+      /** @returns 待機リストから消せたら null */
+      dismiss: (id: string): Promise<Problem | null> =>
+        keys.ask(() => api.dismissWaiting(id)).then(() => null, problemOf),
 
       /** 画面を離れた。伝えたことを、ほかの画面に残さない */
       leave() {

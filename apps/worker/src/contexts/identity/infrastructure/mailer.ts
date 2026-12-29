@@ -15,6 +15,8 @@ const TIMEOUT = 10_000;
 export function resendMailer(settings: {
   apiKey: string | undefined;
   sender: string | undefined;
+  /** 知らせに書く、アプリの URL */
+  appUrl: string;
 }): Mailer {
   const send = async (compose: (from: string) => Email, headers: Record<string, string> = {}) => {
     const { apiKey, sender } = settings;
@@ -25,16 +27,18 @@ export function resendMailer(settings: {
     sendCode: (to, code, purpose) => send((from) => codeEmail(from, to, code, purpose)),
     // 送れたのに記録できず、送り直したときも、届くのを 1 通にする
     sendNotice: (to, notice) =>
-      send((from) => noticeEmail(from, to, notice), { 'Idempotency-Key': notice.id }),
+      send((from) => noticeEmail(from, to, notice, settings.appUrl), {
+        'Idempotency-Key': notice.id,
+      }),
   };
 }
 
 /** 手元だけで使う。外には送らない */
-export function localMailer(): Mailer {
+export function localMailer(appUrl: string): Mailer {
   const sender = 'torisetsu@example.com';
   return {
     sendCode: (to, code, purpose) => post(LOCAL_SINK_URL, {}, codeEmail(sender, to, code, purpose)),
-    sendNotice: (to, notice) => post(LOCAL_SINK_URL, {}, noticeEmail(sender, to, notice)),
+    sendNotice: (to, notice) => post(LOCAL_SINK_URL, {}, noticeEmail(sender, to, notice, appUrl)),
   };
 }
 
@@ -86,7 +90,7 @@ const dateOf = (time: number) =>
 
 interface NoticeText {
   readonly subject: string;
-  readonly text: string | ((createdAt: number) => string);
+  readonly text: string | ((createdAt: number, appUrl: string) => string);
   /** 心当たりがないときにすること。ふつうは `CHECK_SETTINGS` */
   readonly unexpected?: string;
 }
@@ -171,20 +175,36 @@ const NOTICES: Record<Notice['kind'], NoticeText> = {
     subject: 'くらし台帳の退会を取り消しました',
     text: 'メールのコードでログインして鍵が開かれたので、退会を取り消しました。製品と書類は、そのまま残っています。ほかの端末では、もう一度ログインして鍵を開いてください。AI のエージェントは、つなぎ直してください。',
   },
+  'waitlist-approved': {
+    subject: 'くらし台帳を使えるようになりました',
+    text: (_createdAt, appUrl) =>
+      [
+        '待機リストに申し込んでくださり、ありがとうございます。くらし台帳を使えるようになりました。',
+        '',
+        '次のページを開き、このメールアドレスを入れて、登録してください。',
+        appUrl,
+      ].join('\n'),
+    unexpected: '申し込んだ覚えがなければ、何もしなくて大丈夫です。',
+  },
   'account-restored': {
     subject: 'くらし台帳のアカウントを元に戻しました',
     text: `メールアドレスを、作り直す前のアカウントに戻しました。作り直したほうのアカウントは、見ることだけができ、${days(DETACHED_LIFETIME)} 日後に消えます。`,
   },
 };
 
-function noticeEmail(from: string, to: EmailAddress, { kind, createdAt }: Notice): Email {
+function noticeEmail(
+  from: string,
+  to: EmailAddress,
+  { kind, createdAt }: Notice,
+  appUrl: string,
+): Email {
   const { subject, text, unexpected = CHECK_SETTINGS } = NOTICES[kind];
   return {
     from,
     to: [to],
     subject,
     text: [
-      typeof text === 'string' ? text : text(createdAt),
+      typeof text === 'string' ? text : text(createdAt, appUrl),
       '',
       `日時: ${dateOf(createdAt)} (日本時間)`,
       '',

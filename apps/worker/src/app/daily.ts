@@ -35,6 +35,7 @@ export async function runDailyCleanUp(env: Env, now: number): Promise<void> {
   }
   const cleanUps: (() => Promise<void>)[] = [
     () => deleteExpiredRows(DB, now),
+    () => identityDependencies(env, () => now).allowedPeople.tidyWaiting(now),
     () => deleteOldAccounts(DB, now, logCleanUpFailure),
     () => deleteOldTokens(DB, now),
     () => deleteExpiredWrites(DB, now),

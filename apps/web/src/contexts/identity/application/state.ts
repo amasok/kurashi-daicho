@@ -72,6 +72,8 @@ export type KeyChange =
     }
   /** 運営者が、使える人を足す */
   | { readonly kind: 'add-person'; readonly email: string }
+  /** 運営者が、待っている人を使えるようにする */
+  | { readonly kind: 'approve-waiting'; readonly id: string; readonly email: string }
   /** 退会する。`unsent` は、消してよいと決めてもらった、まだ送っていない変更 */
   | { readonly kind: 'withdraw'; readonly unsent: readonly string[] }
   /** AI のエージェントに渡す文字列を作る */
@@ -90,6 +92,8 @@ export type KeyChangeNotice =
   | 'email-changed'
   /** 使える人を足した。「使える人」の画面で伝える */
   | 'person-added'
+  /** 待っている人を使えるようにした。伝える所は同じ */
+  | 'person-approved'
   /** 鍵を開いて、退会を取り消した */
   | 'withdrawal-cancelled'
   /** 復旧キーの作り直しを、送る前にやめた */

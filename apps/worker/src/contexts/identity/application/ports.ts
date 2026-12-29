@@ -21,6 +21,9 @@ export interface EmailProtector {
   /** 画面から足した人のアドレス。アカウントのものとは、入れ替えて使えない */
   encryptAllowed(email: EmailAddress, id: string): Promise<EncryptedEmail>;
   decryptAllowed(email: EncryptedEmail, id: string): Promise<EmailAddress>;
+  /** 待機リストのアドレス。ほかのものとは、入れ替えて使えない */
+  encryptWaiting(email: EmailAddress, id: string): Promise<EncryptedEmail>;
+  decryptWaiting(email: EncryptedEmail, id: string): Promise<EmailAddress>;
 }
 
 export interface EncryptedEmail {
@@ -48,11 +51,18 @@ export interface AddressHolder extends EncryptedEmail {
   readonly state: 'using' | 'leaving' | 'stopped';
 }
 
+/** 待機リストの 1 つの申し込み */
+export interface WaitingPerson extends AddedPerson {
+  readonly requestedAt: number;
+}
+
 /**
  * - `listed`: もう許している
  * - `crowded`: 人数の上限に達している
+ * - `not-waiting`: 待機リストから足そうとしたが、もう載っていない
  */
-export type AddPersonOutcome = 'added' | 'listed' | 'crowded' | 'daily-limit' | 'refused';
+export type AddPersonOutcome =
+  'added' | 'listed' | 'crowded' | 'daily-limit' | 'refused' | 'not-waiting';
 
 /** `in-use` は、アカウントがあって外せない。もういない人は `removed` にする */
 export type RemovePersonOutcome = 'removed' | 'in-use' | 'daily-limit' | 'refused';
@@ -71,10 +81,54 @@ export interface AllowedPeople {
     /** 人数の上限 */
     readonly limit: number;
   }>;
-  /** 運営者であること、鍵の証し、人数と 1 日の回数を、書く文の条件で確かめる */
-  add(person: AddedPerson, proof: KeyProof): Promise<AddPersonOutcome>;
+  /**
+   * 運営者であること、鍵の証し、人数と 1 日の回数を、書く文の条件で確かめる。
+   * 足せたら、同じアドレスの待機リストの申し込みを消す。
+   * @param notice 待機リストから足すとき。その申し込みがまだあることも確かめ、知らせを一緒に書く
+   */
+  add(
+    person: AddedPerson,
+    proof: KeyProof,
+    from?: { readonly waitingId: string; readonly notice: Notice },
+  ): Promise<AddPersonOutcome>;
   /** 運営者であることと、使っているアカウントがないことを、書く文の条件で確かめる */
   remove(id: string, session: OpenSession, now: number): Promise<RemovePersonOutcome>;
+  /** 待っている人。もう許している人は除き、同じアドレスは、いちばん古い申し込みにまとめる */
+  waiting(
+    now: number,
+    limit: number,
+  ): Promise<{
+    /** `limit` で切らない数 */
+    readonly count: number;
+    /** 申し込みの古い順 */
+    readonly people: readonly WaitingPerson[];
+    /** 待機リストから足したが、まだ知らせを送れていない人の ID (`AddedPerson` の `id`) */
+    readonly unsent: readonly string[];
+    /** 合計の上限に達していて、新しい申し込みを断っている */
+    readonly full: boolean;
+  }>;
+  /** `waiting` の `count` だけ */
+  countWaiting(now: number): Promise<number>;
+  /**
+   * 運営者に見せない行 (もう許している人のものと、同じアドレスの 2 つ目から) のうち、古いものを消す。
+   * 見えない行だけで合計の上限が埋まり、だれも申し込めなくなるのを防ぐ
+   */
+  tidyWaiting(now: number): Promise<void>;
+  findWaiting(id: string, now: number): Promise<WaitingPerson | undefined>;
+  /**
+   * 同じアドレスの申し込みを、まとめて消す。運営者であることを、書く文の条件で確かめる。もういなければ、何もしない。
+   * 消せるのは、申し込みで書いた行だけなので、回数は数えない
+   */
+  dismiss(id: string, session: OpenSession, now: number): Promise<void>;
+}
+
+/** 使えるようになるのを待つ人の申し込み (docs/stage-2.md の「待機リスト」) */
+export interface Waitlist {
+  /**
+   * 1 行足す。もう載っている人も、許している人も、確かめずに同じ文で足す。
+   * 1 日の数か、合計の上限に達していたら、だれの申し込みでも 1 行も書かずに false を返す
+   */
+  join(person: WaitingPerson & { readonly expiresAt: number }): Promise<boolean>;
 }
 
 export interface Mailer {
@@ -432,6 +486,7 @@ export const NOTICE_KINDS = [
   'email-changed',
   'withdrawn',
   'withdrawal-cancelled',
+  'waitlist-approved',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -447,6 +502,7 @@ export const IMPORTANT_NOTICES: readonly NoticeKind[] = [
 /** 鍵の変更などを、本人に知らせるメール */
 export interface Notice {
   readonly id: string;
+  /** 送る相手。`waitlist-approved` では、相手にまだアカウントがないので、足した運営者 */
   readonly accountId: string;
   readonly kind: NoticeKind;
   readonly createdAt: number;
@@ -498,6 +554,8 @@ export interface ResetStore {
 
 export interface IdentityDependencies {
   readonly allowedPeople: AllowedPeople;
+  /** 受け付けていなければ null */
+  readonly waitlist: Waitlist | null;
   readonly protector: EmailProtector;
   readonly mailer: Mailer;
   readonly anonymousWrites: AnonymousWrites;

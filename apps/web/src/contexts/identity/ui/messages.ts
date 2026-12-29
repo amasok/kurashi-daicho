@@ -27,6 +27,7 @@ export const PROBLEMS: Record<Problem, string> = {
   'already-listed': 'このアドレスの人は、もう使えます。',
   'people-full': '人数の上限に達しているので、足せません。',
   'person-in-use': 'もう使っているので、外せません。',
+  'not-waiting': 'この人は、もう「待っている人」にいません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   outdated: 'この画面が古いので進めません。アプリを新しくしてください。',
   storage:
@@ -55,6 +56,8 @@ export const KEY_CHANGE_NOTICES: Record<KeyChangeNotice, string> = {
     'メールアドレスを変えました。次からは、新しいアドレスでログインしてください。前のアドレスにも知らせました。',
   'person-added':
     '足しました。相手には知らせていません。まだ登録していない人には、下の「送る文をコピー」で写して、送ってください。',
+  'person-approved':
+    '使えるようにしました。本人にメールで知らせます。送れなかったときは、下の「足した人」に出ます。',
   'withdrawal-cancelled':
     '退会を取り消しました。製品と書類は、そのまま残っています。ほかの端末では、もう一度ログインして鍵を開いてください。エージェントは、つなぎ直してください。',
   'recovery-key-abandoned':

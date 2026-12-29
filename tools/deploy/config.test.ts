@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { OWN_WRITES_PER_DAY, PENDING_WRITES } from '@torisetsu/domain/identity';
+import { OWN_WRITES_PER_DAY, PENDING_WRITES, WAITLIST } from '@torisetsu/domain/identity';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { parseJsonc, withDatabaseId } from './config.ts';
@@ -76,7 +76,9 @@ describe('デプロイの設定', () => {
     const rows = Object.values(env).map(
       ({ vars }) =>
         Number(vars.ANONYMOUS_CODE_DAILY_LIMIT) * 20 +
-        Number(vars.ANONYMOUS_CHALLENGE_DAILY_LIMIT) * 3,
+        Number(vars.ANONYMOUS_CHALLENGE_DAILY_LIMIT) * 3 +
+        // waitlist.test.ts で測る
+        Number(vars.WAITLIST_DAILY_LIMIT) * 4,
     );
     expect(rows).toHaveLength(2);
     expect(rows.reduce((sum, count) => sum + count)).toBeLessThanOrEqual(10_000);
@@ -116,7 +118,7 @@ describe('デプロイの設定', () => {
     });
 
     describe('1 日に D1 に書く行', () => {
-      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people・signals-cost で測る
+      // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・waitlist・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people・signals-cost で測る
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
         R2_READ_DAILY_LIMIT: 1,
@@ -150,8 +152,11 @@ describe('デプロイの設定', () => {
         SIGNAL_WRITE_DAILY_LIMIT: 3,
         SIGNAL_DONE_DAILY_LIMIT: 2,
         SIGNAL_SEND_DAILY_LIMIT: 2,
-        // 運営者が、登録できる人を足す 3 行。外すのは 2 行。残りの 1 行は、数の片付けに充てる
-        ALLOWED_PEOPLE_DAILY_LIMIT: 4,
+        // 運営者が、登録できる人を足す 3 行。待機リストから足すと、知らせを置いて消す 2 行も。外すのは 2 行。
+        // 残りの 1 行は、数の片付けに充てる
+        ALLOWED_PEOPLE_DAILY_LIMIT: 6,
+        // 待機リストの申し込み。数える・置く・いつか消すの 3 行と、数の片付けの 1 行。waitlist.test.ts で測る
+        WAITLIST_DAILY_LIMIT: 4,
       };
       /**
        * リマインダーを送る回ごとに書くもの。送った数を足す 1 日 96 回と片付け (100 行) と、
@@ -187,7 +192,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(88_819);
+        expect(current).toBe(88_999);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });
@@ -276,6 +281,28 @@ describe('デプロイの設定', () => {
     for (const { vars } of Object.values(env)) {
       const [made, notices] = [vars.AGENT_TOKEN_DAILY_LIMIT, vars.EMAIL_NOTICE_DAILY_LIMIT];
       expect(Number(made)).toBeLessThanOrEqual(Number(notices) / 2);
+    }
+  });
+
+  it('待機リストは、どちらの環境でも入にし、1 日の数と合計を置く', () => {
+    const { env = {} } = withDatabaseId(jsonc, 'development', ID) as {
+      env?: Record<string, { vars: Record<string, string> }>;
+    };
+    expect(
+      Object.entries(env).map(([name, { vars }]) => [
+        name,
+        vars.WAITLIST_ENABLED,
+        vars.WAITLIST_DAILY_LIMIT,
+        vars.WAITLIST_LIMIT,
+      ]),
+    ).toEqual([
+      ['development', 'true', '5', '50'],
+      ['production', 'true', '20', '200'],
+    ]);
+    // 運営者に見えない行は、この日数で片付ける。それまでに、見えない行だけで合計が埋まらない
+    const days = WAITLIST.tidyAfter / (24 * 60 * 60_000) + 1;
+    for (const { vars } of Object.values(env)) {
+      expect(Number(vars.WAITLIST_DAILY_LIMIT) * days).toBeLessThan(Number(vars.WAITLIST_LIMIT));
     }
   });
 

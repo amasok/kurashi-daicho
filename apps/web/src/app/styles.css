@@ -289,6 +289,34 @@ footer.version {
   border-radius: 8px;
 }
 
+.note p + p,
+.note p + ul {
+  margin-top: 8px;
+}
+
+.trial ul,
+ul.text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin-bottom: 0;
+  list-style: none;
+}
+
+ul.text {
+  padding-left: 1.2em;
+  margin-top: 0;
+  list-style: disc;
+}
+
+.trial a {
+  display: inline-block;
+  padding: 6px 0;
+  font-weight: 700;
+  color: inherit;
+}
+
 .problem {
   font-size: 15px;
   font-weight: 700;

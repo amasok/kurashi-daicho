@@ -29,6 +29,8 @@ import {
   type SelectAccountRequest,
   sessionResponseSchema,
   type UnlockWithAuthKeyRequest,
+  waitingCountResponseSchema,
+  waitlistResponseSchema,
   type WithdrawRequest,
 } from '@torisetsu/contract/identity';
 import type { VaultKeyWrap } from '../../vault/index.ts';
@@ -46,6 +48,8 @@ import type { Http } from './http.ts';
 const ROOT = '/api/identity';
 const PASSKEYS = `${ROOT}/passkeys`;
 const PEOPLE = `${ROOT}/people`;
+const WAITLIST = `${ROOT}/waitlist`;
+const WAITING = `${PEOPLE}/waitlist`;
 
 export function identityApi(
   http: Http,
@@ -221,6 +225,18 @@ export function identityApi(
       const { email, operator = false } = accountResponseSchema.parse(body);
       return { email, isOperator: operator };
     },
+    async waitlistOpen() {
+      try {
+        await http.get(WAITLIST);
+        return true;
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'closed') return false;
+        throw error;
+      }
+    },
+    async joinWaitlist(email) {
+      await http.post(WAITLIST, { email });
+    },
     people: () => asOperator(async () => peopleResponseSchema.parse(await http.get(PEOPLE))),
     addPerson: (authKey, email) =>
       asOperator(async () => {
@@ -229,6 +245,20 @@ export function identityApi(
     removePerson: (id) =>
       asOperator(async () => {
         await http.post(`${PEOPLE}/remove`, { id });
+      }),
+    waitingPeople: () =>
+      asOperator(async () => waitlistResponseSchema.parse(await http.get(WAITING))),
+    waitingCount: () =>
+      asOperator(
+        async () => waitingCountResponseSchema.parse(await http.get(`${WAITING}/count`)).count,
+      ),
+    approveWaiting: (authKey, id) =>
+      asOperator(async () => {
+        await http.post(`${WAITING}/approve`, { authKey: toBase64Url(authKey), id });
+      }),
+    dismissWaiting: (id) =>
+      asOperator(async () => {
+        await http.post(`${WAITING}/dismiss`, { id });
       }),
   };
 }

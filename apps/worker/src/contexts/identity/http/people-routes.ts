@@ -1,7 +1,11 @@
 import {
   addPersonRequestSchema,
+  approveWaitingRequestSchema,
+  dismissWaitingRequestSchema,
   type PeopleResponse,
   removePersonRequestSchema,
+  type WaitingCountResponse,
+  type WaitlistResponse,
 } from '@torisetsu/contract/identity';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
@@ -11,6 +15,9 @@ import {
   operatorSession,
   removePerson,
 } from '../application/allowed-people.ts';
+import { sendNotice } from '../application/notice.ts';
+import type { AddPersonOutcome } from '../application/ports.ts';
+import { approveWaiting, listWaiting } from '../application/waitlist.ts';
 import { fail, type IdentityEnv, refuseForToday } from './env.ts';
 import { readJson } from './json.ts';
 
@@ -32,18 +39,43 @@ export function peopleRoutes() {
     const body = await readJson(c, addPersonRequestSchema);
     const email = body && parseEmailAddress(body.email);
     if (!body || email === undefined) return fail(c, 400, 'invalid_request');
-    switch (await addPerson(c.var.identity, session, { authKey: body.authKey, email })) {
-      case 'added':
-        return c.body(null, 204);
-      case 'listed':
-        return fail(c, 409, 'already_listed');
-      case 'crowded':
-        return fail(c, 409, 'people_limit_reached');
-      case 'daily-limit':
-        return refuseForToday(c);
-      case 'refused':
-        return fail(c, 403, 'proof_rejected');
-    }
+    const added = await addPerson(c.var.identity, session, { authKey: body.authKey, email });
+    return added === 'added' ? c.body(null, 204) : refuseToAdd(c, added);
+  });
+
+  routes.get('/waitlist', async (c) => {
+    if (!(await operatorOf(c))) return notFound(c);
+    return c.json<WaitlistResponse>(await listWaiting(c.var.identity));
+  });
+
+  // 設定の入口に出す分。アドレスは開かない
+  routes.get('/waitlist/count', async (c) => {
+    if (!(await operatorOf(c))) return notFound(c);
+    const { allowedPeople, now } = c.var.identity;
+    return c.json<WaitingCountResponse>({ count: await allowedPeople.countWaiting(now()) });
+  });
+
+  routes.post('/waitlist/approve', async (c) => {
+    const session = await operatorOf(c);
+    if (!session) return notFound(c);
+    const body = await readJson(c, approveWaitingRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { identity, reportMailFailure } = c.var;
+    const approved = await approveWaiting(identity, session, body);
+    if (typeof approved === 'string') return refuseToAdd(c, approved);
+    // すぐ後に出す一覧で、送れたかどうかが分かるように、送り終えてから返す
+    await sendNotice(identity, approved).catch(reportMailFailure);
+    return c.body(null, 204);
+  });
+
+  routes.post('/waitlist/dismiss', async (c) => {
+    const session = await operatorOf(c);
+    if (!session) return notFound(c);
+    const body = await readJson(c, dismissWaitingRequestSchema);
+    if (!body) return fail(c, 400, 'invalid_request');
+    const { allowedPeople, now } = c.var.identity;
+    await allowedPeople.dismiss(body.id, session, now());
+    return c.body(null, 204);
   });
 
   routes.post('/remove', async (c) => {
@@ -64,6 +96,21 @@ export function peopleRoutes() {
   });
 
   return routes;
+}
+
+function refuseToAdd(c: Context<IdentityEnv>, outcome: Exclude<AddPersonOutcome, 'added'>) {
+  switch (outcome) {
+    case 'listed':
+      return fail(c, 409, 'already_listed');
+    case 'crowded':
+      return fail(c, 409, 'people_limit_reached');
+    case 'not-waiting':
+      return fail(c, 409, 'not_waiting');
+    case 'daily-limit':
+      return refuseForToday(c);
+    case 'refused':
+      return fail(c, 403, 'proof_rejected');
+  }
 }
 
 const operatorOf = (c: Context<IdentityEnv>) => operatorSession(c.var.identity, c.var.session);

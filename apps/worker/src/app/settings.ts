@@ -2,6 +2,7 @@ import { type EmailAddress, parseAllowlist } from '@torisetsu/domain/identity';
 import type { CallLimits, WriteLimits } from '../contexts/agent/infrastructure/session-store.ts';
 import type { AnonymousWriteLimits, EmailLimits } from '../contexts/identity/application/ports.ts';
 import type { EmailKeys } from '../contexts/identity/infrastructure/email-protector.ts';
+import type { WaitlistLimits } from '../contexts/identity/infrastructure/waitlist.ts';
 import type { FileSettings } from '../contexts/library/infrastructure/file-store.ts';
 import { MAX_PUSHES_PER_RUN } from '../contexts/reminder/application/send.ts';
 import type { ReminderLimits } from '../contexts/reminder/infrastructure/reminder-store.ts';
@@ -160,6 +161,15 @@ export function readAllowedPeopleLimits(env: Env): { limit: number; changesPerDa
   return {
     limit: readLimit('ALLOWED_PEOPLE_LIMIT', env.ALLOWED_PEOPLE_LIMIT),
     changesPerDay: readLimit('ALLOWED_PEOPLE_DAILY_LIMIT', env.ALLOWED_PEOPLE_DAILY_LIMIT),
+  };
+}
+
+/** 待機リスト。1 日に受け付ける数と、残しておく合計。どちらもアプリ全体の分 (docs/cost.md) */
+export function readWaitlistSettings(env: Env): { enabled: boolean } & WaitlistLimits {
+  return {
+    enabled: text(env.WAITLIST_ENABLED) === 'true',
+    perDay: readLimit('WAITLIST_DAILY_LIMIT', env.WAITLIST_DAILY_LIMIT),
+    total: readLimit('WAITLIST_LIMIT', env.WAITLIST_LIMIT),
   };
 }
 

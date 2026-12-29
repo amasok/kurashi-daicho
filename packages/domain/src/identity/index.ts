@@ -14,3 +14,4 @@ export {
   resetPhase,
   type ResetRequest,
 } from './reset.ts';
+export { WAITLIST } from './waitlist.ts';

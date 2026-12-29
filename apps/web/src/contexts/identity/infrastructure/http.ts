@@ -26,6 +26,7 @@ const CODES: Partial<Record<HttpFailure, ApiErrorCode>> = {
   already_listed: 'already-listed',
   people_limit_reached: 'people-full',
   person_in_use: 'person-in-use',
+  not_waiting: 'not-waiting',
 };
 
 export interface TimedBody {
