@@ -60,6 +60,13 @@ test('ローンの残高と金利を入れると、次の返済の元金と利�
   await sent(page);
   await look(page, 'card');
 
+  // 返済額が変わったときの日付には、次の返済の日が入っている
+  await pressReady(page, '住宅ローンの金額が変わった');
+  await expect(page.getByLabel('いつから')).not.toHaveValue(on);
+  await expect(page.getByText('返済の日は、この日から数えます。')).toBeVisible();
+  await look(page, 'price');
+  await pressReady(page, 'やめる');
+
   // 合計は、返済額だけ
   await tab(page, 'お金').click();
   await expect(page.locator('.totals dd').first()).toHaveText('28,228円');

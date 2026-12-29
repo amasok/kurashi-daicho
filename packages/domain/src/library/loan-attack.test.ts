@@ -1,7 +1,7 @@
 // ローンの返済の目安を、壊しにいくテスト。別に書いた素朴な計算と突き合わせる。製品と金額は架空のもの
 import { describe, expect, it, vi } from 'vitest';
 import { addMonths, type CalendarDate } from './calendar-date.ts';
-import { loanEstimate, type LoanEstimate } from './loan.ts';
+import { loanEstimate, type LoanEstimate, MAX_LOAN_ROUNDS } from './loan.ts';
 import { paidEstimate, paymentDays } from './money.ts';
 import type { HistoryEntry, Payment, Product } from './product.ts';
 import { date, id, product } from './test-support.ts';
@@ -106,7 +106,7 @@ function referenceEstimate(record: Product, payment: Payment, today: string): Lo
   for (const { on, amount, every } of referenceDays(record, payment, '2999-12-31')) {
     if (on <= loan.on) continue;
     index += 1;
-    if (index >= 1200) return stuck('too-many-rounds');
+    if (index >= MAX_LOAN_ROUNDS) return stuck('too-many-rounds');
     const interest = (balance * BigInt(loan.rate) * BigInt(every)) / 1_200_000n;
     if (BigInt(amount) <= interest) return stuck('not-decreasing');
     let principal = BigInt(amount) - interest;

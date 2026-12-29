@@ -486,7 +486,9 @@ export const addProductArgumentsSchema = z.strictObject(
             every: everySchema,
             startsOn: priceStartsOnSchema
               .optional()
-              .describe('この金額になった日。渡さなければ今日'),
+              .describe(
+                'この金額になった日。渡さなければ今日。ローンなら、返済の日をここから数えるので、この金額で返済した日を必ず渡す',
+              ),
             loan: loanSchema.optional(),
           },
           PAYMENT,
@@ -1018,7 +1020,7 @@ export const updateProductArgumentsSchema = z
                 startsOn: priceStartsOnSchema
                   .optional()
                   .describe(
-                    'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る',
+                    'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る。ローンなら、返済の日をここから数えるので、この金額ではじめて返済する日を必ず渡す',
                   ),
                 deadlineId: idWithError(ITEM_ID('payments の deadlineId'))
                   .nullable()

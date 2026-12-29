@@ -34,7 +34,7 @@ import {
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { LoanFields } from './loan.tsx';
+import { LoanFields, nextRepayment } from './loan.tsx';
 import { dateText, everyText, problemTextFor } from './messages.ts';
 import { historyPath, productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
@@ -275,10 +275,13 @@ function CurrentPrice({
 function PriceFields({
   field,
   price,
+  startHint,
   onChange,
 }: {
   field: ReturnType<typeof useEntryForm>['field'];
   price: PriceInput;
+  /** 「いつから」の下に出す説明 */
+  startHint?: string | undefined;
   onChange: (price: PriceInput) => void;
 }) {
   return (
@@ -306,6 +309,7 @@ function PriceFields({
         {...field('on')}
         label="いつから"
         required
+        hint={startHint}
         value={price.on}
         onChange={(on) => {
           onChange({ ...price, on });
@@ -335,7 +339,8 @@ export function PricePanel({
   const [price, setPrice] = useState<PriceInput>(() => ({
     amount: '',
     every: currentPrice(product, payment.id, today)?.every ?? 1,
-    on: today,
+    // ローンは、この日から返済の日を数える。返済の日でない日にすると、1 回多く返した計算になる
+    on: nextRepayment(product, payment, today) ?? today,
   }));
   const form = useEntryForm({
     mistakes: MISTAKES,
@@ -363,7 +368,15 @@ export function PricePanel({
       }
       onClose={onClose}
     >
-      <PriceFields field={form.field} price={price} onChange={setPrice} />
+      <PriceFields
+        field={form.field}
+        price={price}
+        startHint={
+          payment.loan &&
+          '新しい金額で、はじめて返済する日を入れます。返済の日は、この日から数えます。'
+        }
+        onChange={setPrice}
+      />
     </EntryPanel>
   );
 }

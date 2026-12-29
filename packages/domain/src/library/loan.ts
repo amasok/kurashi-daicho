@@ -8,8 +8,8 @@ import { type Loan, MAX_PRICE, type NewerProduct, type Payment, type Product } f
 const RATE_PER_PERCENT = 1000;
 /** 年利の上限 (100 %) */
 export const MAX_LOAN_RATE = 100 * RATE_PER_PERCENT;
-/** 残高の日から数える、返済の回数の上限。毎月なら 100 年分 */
-export const MAX_LOAN_ROUNDS = 1200;
+/** 残高の日から数える、返済の回数の上限。毎月なら 60 年分 */
+export const MAX_LOAN_ROUNDS = 720;
 
 export const percentOfRate = (rate: number): number => rate / RATE_PER_PERCENT;
 /** 小数 3 桁までの % から。4 桁目からは丸める */

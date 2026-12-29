@@ -199,7 +199,7 @@ describe('終わりと、計算できないもの', () => {
       estimate(slow, { ...payment, loan: { ...loan, rate: 0, on: date('1900-01-31') } }),
     ).toEqual({ status: 'unknown', problem: 'too-many-rounds' });
     const last = paymentOf({ balance: MAX_LOAN_ROUNDS, rate: 0 });
-    expect(estimate([price('2026-12-27', 1)], last)).toMatchObject({ endsOn: '2126-12-27' });
+    expect(estimate([price('2026-12-27', 1)], last)).toMatchObject({ endsOn: '2086-12-27' });
   });
 });
 

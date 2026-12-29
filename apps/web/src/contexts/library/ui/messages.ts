@@ -864,6 +864,8 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'history':
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
+    case 'payment':
+      return [conflict.mine, conflict.theirs].some((value) => value?.loan !== undefined);
     default:
       return false;
   }

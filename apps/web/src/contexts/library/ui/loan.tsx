@@ -4,7 +4,9 @@ import {
   type LoanProblem,
   type Payment,
 } from '@torisetsu/domain/library';
+import { useState } from 'react';
 import type { LoanInput } from '../application/entry-input.ts';
+import { rateText } from '../application/price.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { AmountField, DateField, type EntryForm, TextField } from './fields.tsx';
@@ -34,6 +36,7 @@ export function LoanFields({
   today: CalendarDate;
   onChange: (loan: LoanInput) => void;
 }) {
+  const [latest] = useState(() => (loan.on > today ? loan.on : today));
   const set = (part: Partial<LoanInput>) => {
     onChange({ ...loan, ...part });
   };
@@ -56,7 +59,8 @@ export function LoanFields({
           {...field('balanceOn')}
           label="いつの残高か"
           hint="返済した後の残高なら、その返済の日を入れます。"
-          max={today}
+          // 前から入っている先の日は、触らなければ断らない
+          max={latest}
           value={loan.on}
           onChange={(on) => {
             set({ on });
@@ -76,6 +80,16 @@ export function LoanFields({
       </div>
     </details>
   );
+}
+
+/** 次の返済の日。ローンでないか、計算できなければ undefined */
+export function nextRepayment(
+  product: ProductEntry['product'],
+  payment: Payment,
+  today: CalendarDate,
+): CalendarDate | undefined {
+  const estimate = loanEstimate(product, payment, today);
+  return estimate?.status === 'repaying' ? estimate.next.on : undefined;
 }
 
 /** 次の返済の元金と利息と、残りの目安 */
@@ -107,12 +121,20 @@ export function LoanFigures({
   }
   const { balance } = estimate;
   if (estimate.status === 'stopped') {
+    const isStopping =
+      product.disposedOn === undefined &&
+      payment.stoppedOn !== undefined &&
+      payment.stoppedOn > today;
     return (
       <>
         <dl className="figures">
-          <Figure name="止めたときの残り" value={balance} isWide />
+          <Figure
+            name={isStopping ? '止めるときの残り' : '止めたときの残り'}
+            value={balance}
+            isWide
+          />
         </dl>
-        <Rough />
+        <Rough loan={payment.loan} />
       </>
     );
   }
@@ -128,7 +150,7 @@ export function LoanFigures({
         次の返済は {dateText(next.on)}です。
         {endsOn && `このまま返すと ${monthText(endsOn)}に終わります。`}
       </p>
-      <Rough />
+      <Rough loan={payment.loan} />
     </>
   );
 }
@@ -152,8 +174,15 @@ const Figure = ({
   </div>
 );
 
-const Rough = () => (
+/** 何から計算したか。エージェントが入れた値も、ここで確かめられる */
+const Rough = ({ loan }: { loan: Payment['loan'] }) => (
   <p className="aside">
+    {loan && (
+      <>
+        {dateText(loan.on)}の残高 <Amount value={loan.balance} />
+        、年 {rateText(loan.rate)}% から計算しています。
+      </>
+    )}
     ローンの数字は目安です。端数やボーナス払いなどで、銀行の計算とは少しずれます。
   </p>
 );
