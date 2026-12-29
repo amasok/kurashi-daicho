@@ -216,7 +216,9 @@ function foldedSince(base: WithTrades, version: WithTrades, lotId: string): Fold
     .filter((trade) => trade.lotId === lotId && !listed.has(trade.id) && !known.has(trade.id))
     .sort(inTradeOrder)
     .flatMap(({ id, kind, on, quantity, price }): FoldedTrade[] => {
-      const sum = after.sums.find((each) => each.kind === kind && each.from <= on && on <= each.to);
+      const sums = after.sums.filter((each) => each.kind === kind);
+      // 日付を直してからまとめていれば、元の日付はどの合計にも入らない
+      const sum = sums.find(({ from, to }) => from <= on && on <= to) ?? sums[0];
       return sum ? [{ id, sum: sum.id, quantity, ...(price !== undefined && { price }) }] : [];
     });
   const ids = new Set(version.tradeFoldedIds);

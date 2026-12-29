@@ -309,6 +309,13 @@ describe('元の記録より後に、30 個を超えてまとめたとき', () =
     }
   });
 
+  it('いちばん古い売買の日付を後ろに直してまとめても、二重に数えない', () => {
+    const moved = done(replaceTrade(full, { ...trade(0), kind: 'buy', on: addDays(START, 30) }, 3));
+    const product = merged(full, foldTrades(moved, 10), foldTrades(full, 50));
+    expect(countOf(product)).toBe(60);
+    expect(heldLots(product)[0]?.quantity).toBe(1060.006);
+  });
+
   it('3 台で 150 個まで足して何度も合わせても、二重に数えず、抜けない', () => {
     const random = randomOf(77);
     for (let turn = 0; turn < 12; turn += 1) {

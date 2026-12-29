@@ -13,6 +13,7 @@ import {
   dividendTotal,
   type HeldLot,
   heldLot,
+  heldLots,
   isEqual,
   isGold,
   isPayoutRatio,
@@ -79,10 +80,9 @@ const percent = (rate: number | undefined): number | undefined =>
 
 const figuresOf = (product: AnyProduct, today: CalendarDate) => {
   const price = latestQuote(product, today)?.price;
-  return (product.lots ?? []).slice(0, SHOWN.lots).map((start) => {
-    const lot = heldLot(product, start);
-    return { lot, figures: lotFigures(product, lot, price) };
-  });
+  return heldLots(product)
+    .slice(0, SHOWN.lots)
+    .map((lot) => ({ lot, figures: lotFigures(product, lot, price) }));
 };
 
 const totalOf = (figures: ReturnType<typeof figuresOf>) => {
