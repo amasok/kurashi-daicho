@@ -25,6 +25,8 @@ export function searchKeys(product: Product | NewerProduct): string[] {
   // ナンバーと車台番号は入れない。エージェントの検索も、この関数を使う
   const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const filled = new Set((product.fuel ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
+  const { code, sector, region, profile } = product.asset ?? {};
+  const held = new Set((product.lots ?? []).flatMap((lot) => [lot.holder, lot.account, lot.shop]));
   return [
     ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
@@ -34,6 +36,8 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...bought,
     ...cared,
     ...filled,
+    ...[code, sector, region, profile?.text],
+    ...held,
   ].flatMap((text) => (text === undefined ? [] : [fold(text)]));
 }
 

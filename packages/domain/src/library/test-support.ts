@@ -114,6 +114,21 @@ export const everything: Product = {
   ],
   fuelYears: [{ year: 2026, count: 2, price: 12_000, quantity: 70.5, from: 100, to: 900 }],
   fuelFolded: [{ id: careIdOf(23) }, { id: careIdOf(24), year: 2026, price: 6000, quantity: 35.5 }],
+  asset: { type: 'gold', purity: '99.99%', profile: { text: 'メモ', on: date('2026-12-01') } },
+  lots: [
+    { id: careIdOf(41), holder: 'はると', account: '貸金庫', quantity: 2, weight: 1000 },
+    {
+      ...{
+        id: careIdOf(42),
+        quantity: 10,
+        weight: 100,
+        cost: 4300.5,
+        boughtOn: date('2012-05-18'),
+      },
+      split: { on: date('2024-09-03'), fee: 165_000, weight: 1000, quantity: 1, into: 10 },
+    },
+  ],
+  quotes: [{ on: date('2026-12-01'), price: 20_000.5, checkedAt: 1 }],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
@@ -132,6 +147,52 @@ export const supply: Product = {
       ...{ shop: 'ほしぞら商店', note: '詰め替え' },
     },
   ],
+  warranties: [],
+  documents: [],
+  editedAt: 1000,
+};
+
+/** 2 人で持っている株 */
+export const stock: Product = {
+  format: 1,
+  kind: 'asset',
+  name: 'ほしぞら自動車',
+  asset: {
+    ...{ type: 'stock-jp', code: '0000', sector: '輸送用機器', region: '日本' },
+    profile: { text: '架空の自動車会社', on: date('2026-12-01') },
+  },
+  lots: [
+    {
+      ...{ id: careIdOf(1), holder: 'はると', account: 'ひかり証券', wrapper: 'nisa-growth' },
+      ...{ quantity: 1000, cost: 2000, boughtOn: date('2024-02-13') },
+    },
+    {
+      ...{ id: careIdOf(2), holder: 'みお', account: 'みなみ証券', wrapper: 'specific' },
+      ...{ quantity: 500, cost: 2400 },
+    },
+  ],
+  quotes: [
+    { on: date('2026-11-28'), price: 2500, checkedAt: 1 },
+    { on: date('2026-12-28'), price: 2650, checkedAt: 2 },
+  ],
+  warranties: [],
+  documents: [],
+  editedAt: 1000,
+};
+
+/** 1 kg のバー 3 本 */
+export const gold: Product = {
+  format: 1,
+  kind: 'asset',
+  name: '金地金',
+  asset: { type: 'gold', purity: '99.99%' },
+  lots: [
+    {
+      ...{ id: careIdOf(1), holder: 'はると', account: '貸金庫', quantity: 3, weight: 1000 },
+      ...{ cost: 4300.5, boughtOn: date('2012-05-18'), shop: 'かがやき貴金属' },
+    },
+  ],
+  quotes: [{ on: date('2026-12-27'), price: 20_000, checkedAt: 1 }],
   warranties: [],
   documents: [],
   editedAt: 1000,

@@ -79,6 +79,7 @@ function change(next: Random, product: Product, value: () => string): Product {
       if (['history', 'purchase', 'careLog', 'fuel'].includes(item)) return put({ note: value() });
       if (item === 'link') return put({ name: value() });
       if (item === 'stock') return put({ unit: value() });
+      if (item === 'lot') return put({ holder: value() });
       return put({ notice: [n()] });
     case 5:
       if (item === 'deadline') return put({ action: next(2) ? value() : 'auto' });
@@ -87,7 +88,7 @@ function change(next: Random, product: Product, value: () => string): Product {
     case 6:
       return target ? withList(list.filter((found) => found !== target)) : product;
     case 7: {
-      const isCare = item === 'care' || item === 'careLog' || item === 'fuel';
+      const isCare = item === 'care' || item === 'careLog' || item === 'fuel' || item === 'lot';
       const added = isCare || item === 'stock' ? careIdOf(500 + next(3)) : id(500 + next(3));
       if (list.some((found) => found.id === added) || item === 'link' || item === 'warranty')
         return product;
@@ -96,12 +97,14 @@ function change(next: Random, product: Product, value: () => string): Product {
           ? { id: added, name: value(), action: 'renew', dueOn: date('2027-03-01') }
           : item === 'payment' || item === 'care'
             ? { id: added, name: value() }
-            : {
-                id: added,
-                on: date('2026-07-01'),
-                ...(item === 'stock' ? { quantity: 1, unit: value() } : { note: value() }),
-                ...(item === 'careLog' && { taskId: careIdOf(99) }),
-              };
+            : item === 'lot'
+              ? { id: added, quantity: 1, holder: value() }
+              : {
+                  id: added,
+                  on: date('2026-07-01'),
+                  ...(item === 'stock' ? { quantity: 1, unit: value() } : { note: value() }),
+                  ...(item === 'careLog' && { taskId: careIdOf(99) }),
+                };
       return withList([...list, made]);
     }
     case 8:

@@ -71,6 +71,17 @@ export const MAX_FILLS = 30;
 export const MIN_FILLS = 10;
 /** まとめた給油のうち、ID を残しておく数 */
 export const MAX_FOLDED_FILLS = 30;
+/** 1 つの資産に入れられる持ち分の数 */
+export const MAX_LOTS = 20;
+/** 1 つの資産に入れられる値段の数。超えたら、古いものを間引く (`quote-limit.ts`) */
+export const MAX_QUOTES = 40;
+/** 資産の、名前・口座・セクター・地域・店などの長さの上限 */
+export const MAX_ASSET_TEXT_LENGTH = 40;
+/** 会社のことの長さの上限 */
+export const MAX_PROFILE_LENGTH = 400;
+/** 持ち分の数 (株・口・本) と、金の 1 本の重さ (g) の上限 */
+export const MAX_HOLDING = 9_999_999_999;
+export const MAX_BAR_WEIGHT = 99_999;
 /** 違約金と、更新のメモの長さの上限 */
 export const MAX_SHORT_NOTE_LENGTH = 200;
 /** 期限の長さと、支払いの周期の上限 (月) */
@@ -306,6 +317,76 @@ export interface FoldedFill {
   readonly quantity?: number;
 }
 
+/** 資産の、銘柄のこと。範囲を外れた値の扱いは `asset.ts` */
+export interface Asset {
+  /** `ASSET_TYPES` の値。知らない値も読む */
+  readonly type: string;
+  /** 証券コードなど */
+  readonly code?: string;
+  readonly sector?: string;
+  readonly region?: string;
+  /** 値段がいくつ分か。投資信託は 10,000 口。なければ 1 */
+  readonly per?: number;
+  /** 金の純度 */
+  readonly purity?: string;
+  readonly profile?: AssetProfile;
+}
+
+/** 会社のこと */
+export interface AssetProfile {
+  readonly text: string;
+  /** いつ書いたか */
+  readonly on: CalendarDate;
+}
+
+/** 持ち分。だれが・どこで・いくつ持っているか */
+export interface Lot {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  /** だれのものか。同じ人かは `isSameHolder` で比べる */
+  readonly holder?: string;
+  /** 証券会社の名前。金は保管場所 */
+  readonly account?: string;
+  /** `WRAPPERS` の値。知らない値も読む */
+  readonly wrapper?: string;
+  /** 株・口。金は本数 */
+  readonly quantity: number;
+  /** 金の 1 本の重さ (g) */
+  readonly weight?: number;
+  /** 買値。株は 1 株、投資信託は `per` 口、金は 1 g あたりの円。小数 4 桁まで */
+  readonly cost?: number;
+  readonly boughtOn?: CalendarDate;
+  /** 金を買った店 */
+  readonly shop?: string;
+  /** 精錬分割したものだけ */
+  readonly split?: Split;
+}
+
+/** 精錬分割。持ち分の `cost`・`boughtOn`・`shop` は、分割する前のもの */
+export interface Split {
+  readonly on: CalendarDate;
+  /** 頼んだ所 */
+  readonly shop?: string;
+  /** 手数料 (円) */
+  readonly fee?: number;
+  /** 前の 1 本の重さ (g) */
+  readonly weight: number;
+  /** 前の本数 */
+  readonly quantity: number;
+  /** 受け取った本数。後で一部を売っても変えない。なければ、いまの本数 */
+  readonly into?: number;
+}
+
+/** 値段。日付ごとに 1 つ */
+export interface Quote {
+  /** いつの値段か */
+  readonly on: CalendarDate;
+  /** 円。小数 4 桁まで */
+  readonly price: number;
+  /** いつ確かめたか (ミリ秒) */
+  readonly checkedAt: number;
+}
+
 /** 解約のしかた */
 export interface Cancellation {
   readonly web?: boolean;
@@ -412,12 +493,12 @@ export interface Schedule {
 }
 
 /**
- * 製品の記録。車・家・契約・人・消耗品・リマインダーも、同じ形で持つ。JSON にして暗号化する。
+ * 製品の記録。車・家・契約・人・消耗品・資産・リマインダーも、同じ形で持つ。JSON にして暗号化する。
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
   readonly format: typeof PRODUCT_FORMAT;
-  /** `car`・`home`・`contract`・`person`・`supply`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
+  /** `car`・`home`・`contract`・`person`・`supply`・`asset`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
   /** 「寝室のエアコン」のように、本人が付けた呼び方。あれば、名前より大きく出す */
@@ -451,6 +532,9 @@ export interface Product {
   readonly fuel?: readonly Fill[];
   readonly fuelYears?: readonly FuelYear[];
   readonly fuelFolded?: readonly FoldedFill[];
+  readonly asset?: Asset;
+  readonly lots?: readonly Lot[];
+  readonly quotes?: readonly Quote[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly schedule?: Schedule;
@@ -694,6 +778,49 @@ const FUEL_FOLDED = {
   quantity: optional(isNumber),
 } satisfies Record<keyof FoldedFill, Check>;
 
+const PROFILE = {
+  text: isAnyText,
+  on: isDate,
+} satisfies Record<keyof AssetProfile, Check>;
+
+const ASSET = {
+  type: isAnyText,
+  code: optional(isAnyText),
+  sector: optional(isAnyText),
+  region: optional(isAnyText),
+  per: optional(isNumber),
+  purity: optional(isAnyText),
+  profile: optional(fieldsOf(PROFILE)),
+} satisfies Record<keyof Asset, Check>;
+
+const SPLIT = {
+  on: isDate,
+  shop: optional(isAnyText),
+  fee: optional(isNumber),
+  weight: isNumber,
+  quantity: isNumber,
+  into: optional(isNumber),
+} satisfies Record<keyof Split, Check>;
+
+const LOT = {
+  id: matches(CARE_ID),
+  holder: optional(isAnyText),
+  account: optional(isAnyText),
+  wrapper: optional(isAnyText),
+  quantity: isNumber,
+  weight: optional(isNumber),
+  cost: optional(isNumber),
+  boughtOn: optional(isDate),
+  shop: optional(isAnyText),
+  split: optional(fieldsOf(SPLIT)),
+} satisfies Record<keyof Lot, Check>;
+
+const QUOTE = {
+  on: isDate,
+  price: isNumber,
+  checkedAt: isTime,
+} satisfies Record<keyof Quote, Check>;
+
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
   url: optional(isLinkUrl),
@@ -784,6 +911,9 @@ const PRODUCT = {
   fuel: optional(listOf(FUEL)),
   fuelYears: optional(listOf(FUEL_YEAR, undefined, 'year')),
   fuelFolded: optional(listOf(FUEL_FOLDED)),
+  asset: optional(fieldsOf(ASSET)),
+  lots: optional(listOf(LOT)),
+  quotes: optional(listOf(QUOTE, undefined, 'on')),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   schedule: optional(fieldsOf(SCHEDULE)),
@@ -817,6 +947,10 @@ export const KNOWN_FIELDS = {
   vehicleNumbers: Object.keys(VEHICLE_NUMBERS),
   fuel: Object.keys(FUEL),
   fuelYear: Object.keys(FUEL_YEAR),
+  asset: Object.keys(ASSET),
+  profile: Object.keys(PROFILE),
+  lot: Object.keys(LOT),
+  split: Object.keys(SPLIT),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
   schedule: Object.keys(SCHEDULE),
