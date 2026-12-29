@@ -102,6 +102,14 @@ describe('何か月もためた後', () => {
     expect(counted + (after.trades?.length ?? 0)).toBe(36 * 2 + 6);
   });
 
+  it('前の積立が残っている決算日は、同じ日の値段をいくつ持っていても入らない', () => {
+    const answer = { on: date('2026-12-21'), price: 20_000, distribution: 100 };
+    expect(fillRounds(backlog('2026-01'), [answer], TODAY, 2)).toEqual({
+      problem: 'earlier-first',
+      on: '2026-12-21',
+    });
+  });
+
   it('2 台で別々に一部を入れて、どちらの順で何度合わせても、同じになる', () => {
     const base = backlog('2026-01');
     const expected = quantities(fillAll(base));
