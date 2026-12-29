@@ -42,7 +42,7 @@ const lotsIn = (product: Held): readonly HeldLot[] =>
 const holderOf = ({ holder }: Pick<Lot, 'holder'>): Holder => (holder?.trim() ? holder : null);
 const isSame = (a: Holder, b: Holder): boolean => isSameHolder(a ?? undefined, b ?? undefined);
 
-const assetsIn = (entries: readonly ProductEntry[]): readonly ProductEntry[] =>
+export const assetsIn = (entries: readonly ProductEntry[]): readonly ProductEntry[] =>
   entries.filter((entry) => isInUse(entry) && isAsset(entry));
 
 export interface HolderChoice {

@@ -391,6 +391,7 @@ export {
   type HistoryEntry,
   type Distribution,
   type Lot,
+  type PlanTerm,
   MAX_ASSET_TEXT_LENGTH,
   MAX_BAR_WEIGHT,
   MAX_CARE_DISTANCE,

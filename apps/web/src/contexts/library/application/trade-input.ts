@@ -9,6 +9,7 @@ import {
   isHolding,
   isSplitTaken,
   isTradeKind,
+  oneLine,
   type Lot,
   parseCalendarDate,
   type NewerProduct,
@@ -38,6 +39,19 @@ export const TRADE_NAMES: Record<TradeKind, string> = {
   sell: '一部を売った',
   adjust: '実際の数に合わせる',
 };
+
+/** したこと。積立と再投資でできたものは、それと分かるようにする */
+export const tradeName = ({
+  kind,
+  from,
+}: Pick<Trade, 'kind'> & { readonly from?: string | undefined }): string =>
+  from === 'plan' && kind === 'buy'
+    ? '積立で買った'
+    : from === 'reinvest' && kind === 'buy'
+      ? '分配金を再投資した'
+      : isTradeKind(kind)
+        ? TRADE_NAMES[kind]
+        : oneLine(kind);
 
 /** 1 つの持ち分と、その売買。足すまでに変わっていないかを比べる */
 export interface SeenTrades {

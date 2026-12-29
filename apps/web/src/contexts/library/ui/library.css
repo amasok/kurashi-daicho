@@ -371,6 +371,12 @@
   margin-top: 6px;
 }
 
+.asset-lot > .lot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .asset-lot .asset-value {
   font-size: 18px;
 }
@@ -762,6 +768,11 @@
   min-width: 0;
   max-width: 56px;
   padding: 0;
+}
+
+.chips-months label {
+  min-width: 60px;
+  justify-content: center;
 }
 
 .chips-week {

@@ -20,6 +20,7 @@ import {
   toTrade,
   TRADE_NAMES,
   tradeFields,
+  tradeName,
   type TradeFields,
 } from '../application/trade-input.ts';
 import { Amount, useCountText } from './amount.tsx';
@@ -152,7 +153,7 @@ function TradeForm({
         before && (
           <Confirm
             label="この記録を消す"
-            question="この売買の記録を消しますか。いまの数と平均の買値を、計算し直します。元に戻せません。"
+            question={`この売買の記録を消しますか。いまの数と平均の買値を、計算し直します。元に戻せません。${before.from === 'plan' || before.from === 'reinvest' ? '積立や再投資でできた分は、消しても、もう一度は記録しません。' : ''}`}
             answer="消す"
             disabled={!writable}
             action={() => saveBy(async () => finish(await library.entries.removeTrade(id, before)))}
@@ -174,7 +175,7 @@ function TradeForm({
       </p>
       {before ? (
         <p>
-          <strong>{TRADE_NAMES[kind]}</strong>
+          <strong>{tradeName(before)}</strong>
         </p>
       ) : (
         <Radios

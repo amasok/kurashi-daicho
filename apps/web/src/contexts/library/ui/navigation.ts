@@ -94,6 +94,10 @@ export const lotPath = (id: string, lotId = 'new'): string => `/products/${id}/l
 /** 持ち分に、買い増したか、一部を売ったことを足す画面 */
 export const newTradePath = (id: string, lotId: string): string =>
   `/products/${id}/lots/${lotId}/trade`;
+/** 持ち分の、積立と再投資を決める画面 */
+export const planPath = (id: string, lotId: string): string => `/products/${id}/lots/${lotId}/plan`;
+/** 積立か再投資で足りない、1 日分の値段を入れる画面 */
+export const askedPath = (id: string, on: string): string => `/products/${id}/asked/${on}`;
 /** 売買を 1 つずつ直す画面 */
 export const tradePath = (id: string, tradeId: string): string =>
   `/products/${id}/trades/${tradeId}`;
@@ -133,7 +137,8 @@ export type Route =
     }
   | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
   | { readonly screen: 'link'; readonly id: string; readonly linkId: string }
-  | { readonly screen: 'new-trade'; readonly id: string; readonly lotId: string }
+  | { readonly screen: 'new-trade' | 'plan'; readonly id: string; readonly lotId: string }
+  | { readonly screen: 'asked'; readonly id: string; readonly on: string }
   /** `entryId` が null なら、新しく足す */
   | {
       readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend';
@@ -215,15 +220,21 @@ export function routeOf(path: string): Route | null {
     return { screen, id: owned, entryId: ownedEntry === 'new' ? null : ownedEntry };
   }
   const [, traded, tradedList, tradedEntry, added] =
-    /^\/products\/([0-9a-f-]{36})\/(lots|trades)\/([0-9a-f-]{12,36})(\/trade)?$/.exec(path) ?? [];
+    /^\/products\/([0-9a-f-]{36})\/(lots|trades)\/([0-9a-f-]{12,36})(\/trade|\/plan)?$/.exec(
+      path,
+    ) ?? [];
   if (traded !== undefined && tradedEntry !== undefined) {
     if (tradedList === 'trades' && added === undefined) {
       return { screen: 'trade', id: traded, entryId: tradedEntry };
     }
     if (tradedList === 'lots' && added !== undefined) {
-      return { screen: 'new-trade', id: traded, lotId: tradedEntry };
+      const screen = added === '/plan' ? 'plan' : 'new-trade';
+      return { screen, id: traded, lotId: tradedEntry };
     }
   }
+  const [, asked, on] =
+    /^\/products\/([0-9a-f-]{36})\/asked\/(\d{4}-\d{2}-\d{2})$/.exec(path) ?? [];
+  if (asked !== undefined && on !== undefined) return { screen: 'asked', id: asked, on };
   const [, payer, dividendId] =
     /^\/products\/([0-9a-f-]{36})\/dividends\/(new|plan|[0-9a-f-]{12,36})$/.exec(path) ?? [];
   if (payer !== undefined && dividendId !== undefined) {
@@ -239,4 +250,5 @@ export const isForm = (path: string): boolean =>
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
     ...['lot', 'trade', 'new-trade', 'split', 'quote', 'profile', 'dividend', 'high-dividends'],
+    ...['plan', 'asked'],
   ].includes(routeOf(path)?.screen ?? '');

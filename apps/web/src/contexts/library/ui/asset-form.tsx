@@ -2,6 +2,7 @@ import {
   type AssetProfile,
   type CalendarDate,
   careId,
+  hasRounds,
   isBarWeight,
   isGold,
   kindOf,
@@ -236,7 +237,7 @@ function LotForm({
             )}
             <Confirm
               label="この持ち分を消す"
-              question={`この持ち分${hasTrades ? 'と、その売買の記録' : ''}を消しますか。元に戻せません。売ったときは、消さずに「買った・売った」で記録します。`}
+              question={`この持ち分${hasTrades ? 'と、その売買の記録' : ''}${seen.plans || seen.reinvests ? 'と、積立・再投資の設定' : ''}を消しますか。元に戻せません。売ったときは、消さずに「買った・売った」で記録します。`}
               answer="消す"
               disabled={!writable}
               action={() => saveBy(async () => finish(await library.entries.removeLot(id, seen)))}
@@ -250,6 +251,9 @@ function LotForm({
         <p className="note">
           売買の記録があります。ここの数と買値は、記録を当てる前の、始まりのものです。いまの数を直すときは、「買った・売った」の「実際の数に合わせる」を使います。
         </p>
+      )}
+      {seen && hasRounds(product) && (
+        <p className="aside">毎月の積立と、分配金の再投資は、詳細の「積立・再投資」で決めます。</p>
       )}
       <LotFieldset
         asset={asset}

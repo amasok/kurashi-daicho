@@ -2,6 +2,9 @@ import {
   type Asset,
   type AssetTotal,
   assetTotal,
+  type CalendarDate,
+  dueRounds,
+  hasRounds,
   type HeldLot,
   heldLot,
   heldLots,
@@ -10,9 +13,12 @@ import {
   isTradeKind,
   isKnownWrapper,
   latestQuote,
+  type Lot,
   lotFigures,
+  nextRound,
   oneBarOf,
   oneLine,
+  planOf,
   type Quote,
   quotesOf,
   SPLIT_ORIGIN,
@@ -33,7 +39,7 @@ import {
   weightText,
 } from '../application/asset-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
-import { canEditTrade, type TradeMark, tradeMarks } from '../application/trade-input.ts';
+import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
 import { Dividends } from './dividends.tsx';
@@ -42,6 +48,7 @@ import { dateText } from './messages.ts';
 import {
   lotPath,
   newTradePath,
+  planPath,
   profilePath,
   quotePath,
   splitPath,
@@ -218,6 +225,7 @@ function Lots(props: SectionProps) {
                 {canEdit && '「買った・売った」の「実際の数に合わせる」で直せます。'}
               </p>
             )}
+            {!isDisposed(entry) && <LotPlan product={product} lot={lot.start} today={today} />}
             {canEdit && (
               <div className="lot-actions">
                 <navigation.Link
@@ -227,6 +235,15 @@ function Lots(props: SectionProps) {
                 >
                   買った・売った
                 </navigation.Link>
+                {hasRounds(product) && (
+                  <navigation.Link
+                    to={planPath(entry.id, lot.id)}
+                    className="button button-small"
+                    aria-label={`${name}の、積立・再投資`}
+                  >
+                    積立・再投資
+                  </navigation.Link>
+                )}
               </div>
             )}
             <Trades {...props} lot={lot} name={name} canEdit={canEdit} />
@@ -237,6 +254,44 @@ function Lots(props: SectionProps) {
         <p className="aside">だれが・どこで・いくつ持っているかを、いくつでも入れられます。</p>
       )}
     </section>
+  );
+}
+
+/** 積立と再投資の設定と、次の日。値段を待っている日があれば、その数も */
+function LotPlan({
+  product,
+  lot,
+  today,
+}: {
+  product: ProductEntry['product'];
+  lot: Lot;
+  today: CalendarDate;
+}) {
+  if (!hasRounds(product)) return null;
+  const plan = planOf(lot);
+  const [saving, paying] = (['plan', 'reinvest'] as const).map((kind) =>
+    nextRound(product, lot, kind, today),
+  );
+  const waiting = dueRounds(product, today).filter(({ lotId }) => lotId === lot.id);
+  if (!plan && !saving && !paying && waiting.length === 0) return null;
+  return (
+    <div className="lot-plan">
+      {plan && (
+        <p>
+          <span className="whole">積立 毎月 {plan.day} 日に</span>{' '}
+          <span className="whole">
+            <Amount value={plan.amount} />
+          </span>
+        </p>
+      )}
+      {saving && <p className="aside">次の約定は {dateText(saving.on)}</p>}
+      {paying && <p className="aside">分配金は再投資。次の決算日は {dateText(paying.on)}</p>}
+      {waiting.length > 0 && (
+        <p className="aside">
+          値段を待っている分が {waiting.length} つあります。「資産の更新」で入れられます。
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -300,6 +355,9 @@ function tradeTitle({ item }: TradeRow): string {
   }
   const { on, kind, from } = item.trade;
   if (from === SPLIT_ORIGIN) return `${dateText(on)}に精錬分割`;
+  if (kind === 'buy' && (from === 'plan' || from === 'reinvest')) {
+    return `${dateText(on)}に${tradeName({ kind, from })}`;
+  }
   const done = { buy: 'に買った', sell: 'に売った', adjust: 'の数に合わせた' };
   return `${dateText(on)}${isTradeKind(kind) ? done[kind] : `：${oneLine(kind)}`}`;
 }

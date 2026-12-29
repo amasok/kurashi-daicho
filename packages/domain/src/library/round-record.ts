@@ -2,7 +2,7 @@ import { markItemChecked } from './agent-mark.ts';
 import { isHolding, isUnitPrice, perOf, scaled, yenOf } from './asset.ts';
 import { nextBusinessDay } from './business-day.ts';
 import type { CalendarDate } from './calendar-date.ts';
-import { afterTax, isMonth } from './dividend.ts';
+import { afterTax } from './dividend.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { itemKey } from './items.ts';
@@ -20,6 +20,7 @@ import {
 import { sized } from './record-input.ts';
 import {
   blockOf,
+  distributionOf,
   dueRounds,
   hasRounds,
   heldBefore,
@@ -28,8 +29,6 @@ import {
   isPlanAmount,
   monthAfter,
   openMonths,
-  planOf,
-  reinvestOf,
   type Round,
   type RoundKind,
   trackOf,
@@ -259,11 +258,13 @@ export const moveRounds = (
     editedAt: now,
   });
 
-/** 設定の入力。`from` は、この設定で記録するか、やめる、はじめの月 */
+/** 設定の入力。渡さなかったものは変えない。`from` は、この設定で記録する、はじめの月 */
 export interface PlanInput {
-  readonly plan: (Pick<PlanTerm, 'amount' | 'day'> & Pick<RoundTerm, 'from'>) | Stopping;
-  readonly reinvest: (Pick<RoundTerm, 'from'> & { readonly distribution: Distribution }) | Stopping;
-  /** 積立を、注文の翌営業日の基準価額で買う */
+  readonly plan?: PlanTerm | Stopping | undefined;
+  readonly reinvest?: Pick<RoundTerm, 'from'> | Stopping | undefined;
+  /** 銘柄の決算日 */
+  readonly distribution?: Distribution | undefined;
+  /** 積立を、注文の翌営業日の基準価額で買う。銘柄の全部の持ち分に効く */
   readonly settlesNextDay: boolean;
 }
 /** この月の分からは、しない */
@@ -282,57 +283,60 @@ export type PlanProblem =
 export function setPlan(
   product: Product,
   lotId: string,
-  { plan, reinvest, settlesNextDay }: PlanInput,
+  { plan, reinvest, distribution, settlesNextDay }: PlanInput,
   now: number,
 ): Product | PlanProblem {
   const { asset, lots = [] } = product;
   const lot = lots.find(({ id }) => id === lotId);
   if (!lot || !asset) return 'changed';
   if (!hasRounds(product)) return 'invalid';
-  if ('amount' in plan && !(isPlanAmount(plan.amount) && isMonthDay(plan.day))) return 'invalid';
-  if ('distribution' in reinvest) {
-    const { day, months } = reinvest.distribution;
-    if (!isMonthDay(day) || months.length === 0 || !months.every(isMonth)) return 'invalid';
+  if (plan && 'amount' in plan && !(isPlanAmount(plan.amount) && isMonthDay(plan.day))) {
+    return 'invalid';
   }
-  const current = planOf(lot);
-  const plans =
-    'amount' in plan && plan.amount === current?.amount && plan.day === current.day
-      ? lot.plans
-      : termsAfter(product, lot, 'plan', plan);
-  const reinvests =
-    'distribution' in reinvest && reinvestOf(lot)
-      ? lot.reinvests
-      : termsAfter(
-          product,
-          lot,
-          'reinvest',
-          'distribution' in reinvest ? { from: reinvest.from } : reinvest,
-        );
+  const nextAsset = {
+    ...without(asset, ['settlesNextDay']),
+    ...(settlesNextDay && { settlesNextDay }),
+    ...(distribution && {
+      distribution: {
+        ...{ ...asset.distribution, day: distribution.day },
+        months: [...new Set(distribution.months)].sort((a, b) => a - b),
+      },
+    }),
+  };
+  // 決算日が分からなければ、再投資の日も決まらない
+  if ((distribution || (reinvest && 'from' in reinvest)) && !distributionOf(nextAsset)) {
+    return 'invalid';
+  }
+  const plans = plan ? termsAfter(product, lot, 'plan', plan) : lot.plans;
+  const reinvests = reinvest ? termsAfter(product, lot, 'reinvest', reinvest) : lot.reinvests;
   if (Math.max(plans?.length ?? 0, reinvests?.length ?? 0) > MAX_TERMS) return 'too-many-terms';
   const next: Lot = {
     ...without(lot, ['plans', 'reinvests']),
     ...(plans && plans.length > 0 && { plans }),
     ...(reinvests && reinvests.length > 0 && { reinvests }),
   };
-  const nextAsset = {
-    ...without(asset, ['settlesNextDay']),
-    ...(settlesNextDay && { settlesNextDay }),
-    ...('distribution' in reinvest && {
-      distribution: {
-        ...asset.distribution,
-        day: reinvest.distribution.day,
-        months: [...new Set(reinvest.distribution.months)].sort((a, b) => a - b),
-      },
-    }),
-  };
   const lotMarked = isEqual(next, lot) ? product : markItemChecked(product, itemKey('lot', lotId));
   const marked = isEqual(nextAsset, asset) ? lotMarked : markItemChecked(lotMarked, 'asset');
-  return sized(product, {
+  const changed: Product = {
     ...marked,
     asset: nextAsset,
     lots: lots.map((each) => (each === lot ? next : each)),
     editedAt: now,
-  });
+  };
+  // 設定を替えた月の、前の設定で決めた約定の日は残さない
+  return sized(product, plan ? withoutMoves(changed, lotId, 'plan', startOf(plan)) : changed);
+}
+
+const startOf = (next: RoundTerm | Stopping): string =>
+  'stopsAt' in next ? next.stopsAt : next.from;
+
+function withoutMoves(product: Product, lotId: string, kind: RoundKind, from: string): Product {
+  const track = trackOf(product, lotId, kind);
+  const { until, done = [], moved = [] } = track;
+  const kept = moved.filter(({ month }) => month < from);
+  return kept.length === moved.length
+    ? product
+    : withTrack(product, lotId, kind, trackWith(track, until, done, kept));
 }
 
 /** 前の設定を、その月の前で終わらせて、新しいものを足す。もう全部済んだ設定は残さない */
@@ -342,7 +346,7 @@ function termsAfter<Kind extends RoundKind>(
   kind: Kind,
   next: RoundTerm | PlanTerm | Stopping,
 ): NonNullable<Lot[`${Kind}s`]> {
-  const from = 'stopsAt' in next ? next.stopsAt : next.from;
+  const from = startOf(next);
   const last = monthAfter(from, -1);
   const { until = '' } = trackOf(product, lot.id, kind);
   const kept = (lot[`${kind}s`] ?? [])

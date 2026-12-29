@@ -238,10 +238,7 @@ describe('分配金の再投資', () => {
 
 describe('設定を替える', () => {
   const input = (part: Partial<PlanInput> = {}): PlanInput => ({
-    plan: { amount: 50_000, day: 10, from: '2026-10' },
-    reinvest: { stopsAt: '2026-12' },
-    settlesNextDay: false,
-    ...part,
+    ...{ settlesNextDay: false, ...part },
   });
   const set = (product: Product, part?: Partial<PlanInput>) =>
     done(setPlan(product, HARUTO, input(part), NOW));
@@ -264,10 +261,24 @@ describe('設定を替える', () => {
     expect(set(after, { plan: { stopsAt: '2026-12' } }).lots?.[0]?.plans).toBeUndefined();
   });
 
-  it('同じ設定で保存しても、変わらない', () => {
-    expect(set(fund, { plan: { amount: 50_000, day: 10, from: '2027-05' } }).lots).toEqual(
-      fund.lots,
-    );
+  it('渡さなかったものは変わらず、決算日だけを直せる', () => {
+    const { lots, asset } = set(fund, { distribution: { day: 25, months: [12, 6, 6] } });
+    expect(lots).toEqual(fund.lots);
+    expect(asset?.distribution).toEqual({ day: 25, months: [6, 12] });
+    expect(set(fund, { settlesNextDay: true }).asset).toMatchObject({ settlesNextDay: true });
+  });
+
+  it('替えた月からは、前に決めた約定の日を使わない', () => {
+    const [, , december] = dueRounds(fund, TODAY).filter(({ lotId }) => lotId === HARUTO);
+    if (!december) throw new Error('回がない');
+    const moved = done(moveRounds(fund, [december], date('2026-12-14'), NOW));
+    const changed = set(moved, { plan: { amount: 10_000, day: 2, from: '2026-12' } });
+    expect(asked(changed, '2026-12-15')).toEqual([
+      '2026-10-13',
+      '2026-11-10',
+      '2026-12-02',
+      '2026-12-10',
+    ]);
   });
 
   it('決まりに合わない値と、投資信託でないものは断る', () => {
@@ -275,8 +286,11 @@ describe('設定を替える', () => {
       setPlan(product, HARUTO, input(part), NOW);
     expect(refused(fund, { plan: { amount: 0, day: 10, from: '2026-10' } })).toBe('invalid');
     expect(refused(fund, { plan: { amount: 1, day: 32, from: '2026-10' } })).toBe('invalid');
-    const distribution = { day: 1, months: [] };
-    expect(refused(fund, { reinvest: { from: '2026-10', distribution } })).toBe('invalid');
+    const reinvest = { from: '2026-10' };
+    expect(refused(fund, { distribution: { day: 1, months: [] } })).toBe('invalid');
+    const { distribution, ...asset } = fund.asset ?? { type: 'fund' };
+    expect(distribution).toBeDefined();
+    expect(refused({ ...fund, asset }, { reinvest })).toBe('invalid');
     expect(refused(stock, {})).toBe('invalid');
   });
 
@@ -285,6 +299,11 @@ describe('設定を替える', () => {
     const edited = done(replaceLot(after, { id: HARUTO, quantity: 1 }, NOW));
     expect(edited.lots?.[0]?.plans).toEqual(fund.lots?.[0]?.plans);
     expect(removeLot(after, HARUTO, NOW).rounds?.map(({ id }) => id)).toEqual([MIO]);
+  });
+
+  it('銘柄のことを直しても、決算日は残る', () => {
+    const edited = done(withAsset(fund, { type: 'fund', region: '日本' }, NOW));
+    expect(edited.asset?.distribution).toEqual(fund.asset?.distribution);
   });
 
   it('種類を替えると、決算日もなくなる', () => {
@@ -327,10 +346,7 @@ describe('2 台で変える', () => {
       setPlan(
         fund,
         HARUTO,
-        {
-          ...{ plan: { amount: 1000, day: 5, from: '2027-01' }, settlesNextDay: true },
-          reinvest: { stopsAt: '2027-01' },
-        },
+        { plan: { amount: 1000, day: 5, from: '2027-01' }, settlesNextDay: true },
         NOW,
       ),
     );
