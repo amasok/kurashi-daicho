@@ -128,6 +128,7 @@ test('持ち分の数と小数の買値、走行距離と間隔にもカンマ�
   await pressReady(page, '記録する');
   await expect(page.getByText(/の給油を記録しました。/)).toBeFocused();
   const fuel = page.getByRole('region', { name: '給油', exact: true });
+  await fuel.getByText('給油の記録 1 件を見る').click();
   await fuel.locator('.rows').first().getByRole('link').click();
   await expect(odometer).toHaveValue('123,456');
   await expect(page.getByLabel('払った額')).toHaveValue('5,480');

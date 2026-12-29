@@ -51,7 +51,7 @@ export function regroup(
 /** カンマだけを消したら、付け直されて何も起きなかったように見えるので、その隣の数字を消す */
 function withoutCommaNeighbor({ text, caret, how = '' }: Entered, shown: string): Entered {
   const isCommaDeleted =
-    (how === '' || how.startsWith('delete')) &&
+    (how === '' || (how.startsWith('delete') && how !== 'deleteByCut')) &&
     shown === `${text.slice(0, caret)},${text.slice(caret)}` &&
     ungroup(shown) !== shown;
   if (!isCommaDeleted) return { text, caret };
