@@ -110,6 +110,7 @@ describe('部分の直し', () => {
     const fields = retail({}, { rateCheckedAt: 5 });
     const { edit, saved } = await start(fields);
     await edit({ asset: { bond: { maturesOn: '2036-11-15' } } });
+    expect((await saved()).asset?.bond).toMatchObject({ retail: true, floating: true });
     expect((await saved()).asset?.rateCheckedAt).toBe(5);
     await edit({ asset: { bond: { ratePercent: 1.25 } } });
     expect((await saved()).asset?.rateCheckedAt).toBe(5);
@@ -156,6 +157,13 @@ describe('時計のずれと境目', () => {
     expect(found.map((each) => each.stale)).toEqual([['price', 'rate']]);
     expect(JSON.stringify(found)).not.toMatch(/はると|ひかり証券|1234567|99\.25|specific/);
   });
+});
+
+it('確かめた直後でも、違う利率は書く', async () => {
+  const { update, saved } = await start();
+  await update({ ratePercent: 1.4 });
+  expect(await update({ ratePercent: 1.5 })).toMatchObject({ updated: true });
+  expect((await saved()).asset?.bond?.rate).toBe(1500);
 });
 
 describe('割り込み', () => {

@@ -101,7 +101,11 @@ describe('利子の計算', () => {
   });
 
   it('利子の月の重なりは 1 回と数える', () => {
-    expect(incomeOf(having({ months: [6, 6, 12, 6] }))[0]?.gross).toBe(12_500);
+    const [found] = incomeOf(having({ months: [6, 6, 12, 6] }));
+    expect(found?.payments.map(({ dividend: { month }, gross }) => [month, gross])).toEqual([
+      [6, 6250],
+      [12, 6250],
+    ]);
   });
 });
 

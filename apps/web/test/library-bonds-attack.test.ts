@@ -93,13 +93,24 @@ describe('入力の利率と満期', () => {
     ...{ type: 'bond', rate: '1', months: [6], maturesOn: '2036-12-15' },
   };
 
-  it.each(['-1', '+1', '1e2', '0x10', '1,5', '1.', '.5', '100.001', '1000', 'NaN', '1 %%', '  '])(
-    '利率「%s」は読まない',
-    (rate) => {
-      expect(assetMistake({ ...fields, rate }, undefined)).toBe('rate');
-      expect(toBondRate(rate)).toBeUndefined();
-    },
-  );
+  it.each([
+    '-1',
+    '+1',
+    '1e2',
+    '0x10',
+    '1,5',
+    '1.',
+    '.5',
+    '100.001',
+    '1000',
+    '1.2345',
+    'NaN',
+    '1 %%',
+    '  ',
+  ])('利率「%s」は読まない', (rate) => {
+    expect(assetMistake({ ...fields, rate }, undefined)).toBe('rate');
+    expect(toBondRate(rate)).toBeUndefined();
+  });
 
   it.each([
     ['１．２５％', 1250],
