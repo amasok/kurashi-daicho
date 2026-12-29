@@ -419,6 +419,34 @@ describe('直す', () => {
     expect((await record(id)).history).toHaveLength(history.length);
   });
 
+  it('隠れていた記録が見えるようになっても、ほかの 2 つを同じにする直し方は断る', async () => {
+    const { editor, register } = await setUp();
+    const entry = (n: number, on: string, amount: number) => ({
+      ...{ id: uuid(n), on, paymentId: P1, amount, every: 1 },
+    });
+    const id = await register({
+      ...CAR,
+      history: [
+        entry(40, '2026-01-01', 700),
+        entry(41, '2026-03-01', 900),
+        entry(42, '2026-01-01', 700),
+        entry(50, '2026-05-01', 1000),
+        entry(51, '2026-06-01', 1100),
+      ],
+    });
+    const { isError, text } = await editor.result('update_product', {
+      ...{ id, version: 1 },
+      history: [
+        { id: uuid(41), on: '2026-01-01' },
+        { id: uuid(50), on: '2026-06-01', amount: 1100 },
+      ],
+    });
+    expect([isError, text]).toEqual([
+      true,
+      expect.stringContaining('ほかの更新と金額の記録と同じになります'),
+    ]);
+  });
+
   it('記録は、直すだけで足せない。金額のない記録の金額と、続く支払いでない記録の周期は断る', async () => {
     const { editor, register } = await setUp();
     const renewal = { id: uuid(23), on: '2026-06-01', deadlineId: D1, previousDueOn: '2025-01-31' };

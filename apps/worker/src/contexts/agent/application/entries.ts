@@ -407,7 +407,9 @@ function changeHistory(
         .map((other) => (other === found ? entry : other)),
     };
   }
-  return historyOf(after).length < historyOf(product).length ? 'same-history' : after;
+  // 数では比べない。隠れていたものが 1 つ見えると、同じになった記録と差し引きされる
+  const shown = new Set(historyOf(after).map(({ id }) => id));
+  return historyOf(product).every(({ id }) => shown.has(id)) ? after : 'same-history';
 }
 
 function changePayments(
