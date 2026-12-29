@@ -426,8 +426,8 @@ const vehicleSchemas = {
 
 // 資産 (docs/assets.md の「エージェント」)。値の決まりは `packages/domain` の `asset.ts` と `dividend.ts` と同じ
 
-/** 番号が続くもの。口座や会員の番号とみなす */
-const LONG_NUMBER = /\p{Nd}(?:[\s\p{Pd}]*\p{Nd}){5,}/u;
+/** 番号が続くもの。口座や会員の番号とみなす。区切りには、ハイフンの代わりに入りやすい記号と長音も数える */
+const LONG_NUMBER = /\p{Nd}(?:[\s\p{Pd}\u2212ーｰ_./・･,，()（）]*\p{Nd}){5,}/u;
 const assetTextOf = (name: string) => lineOf(name, MAX_ASSET_TEXT_LENGTH);
 const unnumberedOf = (name: string) =>
   assetTextOf(name).refine(
@@ -495,7 +495,7 @@ const lotSchemas = {
   boughtOn: dateOf('lots の boughtOn').describe(
     '買った日。何度かに分けて買ったなら、買うたびに分ける',
   ),
-  shop: assetTextOf('lots の shop').describe('買った店'),
+  shop: unnumberedOf('lots の shop').describe('買った店'),
   split: z
     .strictObject(
       {
@@ -505,7 +505,7 @@ const lotSchemas = {
         into: heldOf('split の into')
           .optional()
           .describe('受け取った本数。一部をもう売っていて、いまの本数と違うときだけ渡す'),
-        shop: assetTextOf('split の shop').optional().describe('頼んだ所'),
+        shop: unnumberedOf('split の shop').optional().describe('頼んだ所'),
         fee: amountOf('split の fee').optional().describe('手数料 (円)'),
       },
       SPLIT,
@@ -1673,7 +1673,7 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
 );
 
 /** 1 度に更新できる資産の数。書く文を組み立てる CPU から決めた (docs/assets.md の「1 回の件数」) */
-export const MAX_ASSET_UPDATES = 3;
+export const MAX_ASSET_UPDATES = 2;
 const UPDATES = `updates は 1 個以上 ${String(MAX_ASSET_UPDATES)} 個までの並びにして、同じ id を 2 つ入れず、多ければ分けて呼んでください`;
 const UPDATE =
   'updates の 1 つずつは id・price・priceOn・priceChecked・dividends・payoutRatio・profile だけで書き、id と、price・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';

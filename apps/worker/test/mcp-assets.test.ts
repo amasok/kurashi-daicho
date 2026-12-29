@@ -1,7 +1,7 @@
 // 資産をまとめて更新する道具と、持ち分を足す・直す・見る道具 (docs/assets.md の「エージェント」)。値は架空のもの
 import { MAX_ASSET_UPDATES } from '@torisetsu/contract/mcp';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addShared, noticesOf, openShared, setUpShared } from './support/agent-shared.ts';
 import {
   addProduct,
@@ -86,8 +86,15 @@ async function start(fields: object = STOCK, overrides: Parameters<typeof setUp>
   const add = (more: object) => addProduct(library, account, more);
   const id = await add(fields);
   const stale = () => agent.read<Stale>('list_stale_assets');
-  const updateAll = (updates: object[], by = agent) =>
-    by.read<Updated>('update_assets', { updates });
+  /** 1 回の上限より多ければ、分けて呼ぶ */
+  const updateAll = async (updates: object[], by = agent) => {
+    const results: Updated['results'][number][] = [];
+    for (let from = 0; from < updates.length; from += MAX_ASSET_UPDATES) {
+      const part = updates.slice(from, from + MAX_ASSET_UPDATES);
+      results.push(...(await by.read<Updated>('update_assets', { updates: part })).results);
+    }
+    return { results };
+  };
   /** 1 件だけの結果 */
   const update = async (input: object, by = agent) => {
     const { results } = await updateAll([{ id, ...input }], by);
@@ -251,17 +258,14 @@ describe('update_assets', () => {
     const broken = crypto.randomUUID();
     await library.write(broken, 0, { record: await sealProduct(account, broken, '{}') });
     const missing = crypto.randomUUID();
-    const { results: first } = await updateAll([
+    const { results } = await updateAll([
       { id: missing, ...price(1) },
       { id: supply, ...price(1) },
       { id: sold, ...price(1) },
-    ]);
-    const { results: second } = await updateAll([
       { id: broken, ...price(1) },
       { id, ...price(26_500) },
       { id: other, ...price(100) },
     ]);
-    const results = [...first, ...second];
     expect(results.map(({ id: key, updated }) => [key, updated])).toEqual([
       ...[missing, supply, sold, broken, id].map((key) => [key, false]),
       [other, true],
@@ -335,6 +339,32 @@ describe('update_assets', () => {
       const { results } = await updateAll([{ id: gold, ...price(20_000), ...extra }]);
       expect(results[0]?.message).toContain('組み合わせ');
     }
+  });
+
+  it('1 件で例外が出ても、ほかは書き、結果を返す。例外の中身は出さない', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { server, id, add, updateAll, saved } = await start();
+    const other = await add(STOCK);
+    beforeWrite({ server }, (attempt) =>
+      attempt === 1 ? Promise.reject(new Error('ひみつ')) : Promise.resolve(),
+    );
+    const { results } = await updateAll([id, other].map((key) => ({ id: key, ...price(2700) })));
+    expect(results.map(({ updated }) => updated)).toEqual([false, true]);
+    expect(results[0]?.message).toContain('もう一度');
+    expect(JSON.stringify(results)).not.toContain('ひみつ');
+    expect((await saved()).quotes).toEqual([quoteOf(2650)]);
+  });
+
+  it('値段がいっぱいなら、人が入れた古いものを、画面と同じに間引いて書く', async () => {
+    const quotes = Array.from({ length: 40 }, (_, index) =>
+      quoteOf(2650, 2 * DAY, new Date(NOW - (41 - index) * DAY).toISOString().slice(0, 10)),
+    );
+    const { update, saved } = await start({ ...STOCK, quotes });
+    expect((await update(price(2700))).updated).toBe(true);
+    const after = (await saved()).quotes ?? [];
+    expect(after.length).toBeLessThan(40);
+    expect(after.slice(-10, -1)).toEqual(quotes.slice(-9));
+    expect(after.at(-1)?.price).toBe(2700);
   });
 
   it('読んでから書くまでに人が直しても、どちらも残る', async () => {
@@ -514,6 +544,9 @@ describe('持ち分を足す', () => {
       [{ ...stock, lots: [{ quantity: 1, boughtOn: '2026-12-27' }] }, '今日まで'],
       [{ ...stock, lots: [{ quantity: 1, account: 'ひかり証券 123-4567890' }] }, '口座番号'],
       [{ ...stock, lots: [{ quantity: 1, holder: '１２３４５６７' }] }, '口座番号'],
+      ...['123\u22124567890', '123ー4567890', '123.456.7890', '(123)4567890'].map(
+        (shop) => [{ ...stock, lots: [{ quantity: 1, shop }] }, '口座番号'] as const,
+      ),
       [{ ...stock, price: 100 }, 'price'],
     ] as const) {
       const { text, isError } = await agent.result('add_product', input);
@@ -702,7 +735,7 @@ describe('費用', () => {
     const others = [id, await add(STOCK), await add(STOCK)];
     const before = written();
     await updateAll(others.map((key) => ({ id: key, ...price(2800) })));
-    expect(written() - before).toBe(1 + 3 * 7);
+    expect(written() - before).toBe(2 + 3 * 7);
   });
 
   it('まとめて書いても、1 件 7 行と、呼んだ 1 行。共有なら 1 件に 2 行増える', async () => {

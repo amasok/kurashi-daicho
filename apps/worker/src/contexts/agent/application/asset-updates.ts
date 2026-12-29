@@ -112,7 +112,9 @@ export type AssetUpdateRefusal =
   /** 前の値段の 2 倍を超えるか、半分に満たない */
   | 'price-jump'
   /** いまある予定が減るか、「いつまで持つか」がなくなる */
-  | 'drops-dividends';
+  | 'drops-dividends'
+  /** 例外が出た。書けたかどうかは分からない */
+  | 'write-failed';
 
 type Result = { readonly id: string } & (
   | { readonly status: 'written' | 'unchanged' }
@@ -152,11 +154,22 @@ export async function updateAssets(
   for (const update of updates) {
     const result: Result = final
       ? { id: update.id, status: 'refused', refusal: final }
-      : { id: update.id, ...(await updateOne(dependencies, session, token, keys, update, at)) };
+      : { id: update.id, ...(await tryUpdate(dependencies, session, token, keys, update, at)) };
     results.push(result);
     if (result.status === 'refused' && FINAL.includes(result.refusal)) final = result.refusal;
   }
   return { results };
+}
+
+/** 例外が出ても、残りと、もう書けた分の結果を返せるようにする */
+async function tryUpdate(...args: Parameters<typeof updateOne>) {
+  try {
+    return await updateOne(...args);
+  } catch {
+    // 例外には、鍵や中身が入りうる
+    args[0].reportError?.();
+    return { status: 'refused', refusal: 'write-failed' } as const;
+  }
 }
 
 async function updateOne(

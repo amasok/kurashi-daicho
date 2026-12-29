@@ -325,7 +325,7 @@ describe('同じ送信を、同時に何度も', () => {
 describe('途中で、使えなくなる', () => {
   it('トークンを止めたら、そこから先は書かない', async () => {
     const { server, browser, made, add, id, account, agent } = await start();
-    const ids = [id, await add(STOCK), await add(STOCK)];
+    const ids = [id, await add(STOCK)];
     beforeWrite({ server }, async (attempt) => {
       if (attempt !== 2) return;
       const response = await browser.send(`${TOKENS}/${made.body.id}`, {
@@ -336,7 +336,7 @@ describe('途中で、使えなくなる', () => {
     });
     const updates = ids.map((key) => ({ id: key, ...price(2700) }));
     const { results } = await agent.read<Updated>('update_assets', { updates });
-    expect(results.map(({ updated }) => updated)).toEqual([true, false, false]);
+    expect(results.map(({ updated }) => updated)).toEqual([true, false]);
     for (const key of ids.slice(1)) {
       expect((await openRecord(account, key)).quotes).toEqual([quoteOf(2650)]);
     }
@@ -344,17 +344,13 @@ describe('途中で、使えなくなる', () => {
 
   it('途中で「見るだけ」にされたら、そこから先は書かず、知らせない', async () => {
     const { server, owner, guest, vault, agent } = await setUpShared();
-    const ids = [
-      await addShared(owner, STOCK),
-      await addShared(owner, STOCK),
-      await addShared(owner, STOCK),
-    ];
+    const ids = [await addShared(owner, STOCK), await addShared(owner, STOCK)];
     beforeWrite({ server }, async (attempt) => {
       if (attempt === 2) await owner.setRole(guest, 'view');
     });
     const updates = ids.map((id) => ({ id, ...price(2700) }));
     const { results } = await agent.read<Updated>('update_assets', { vault, updates });
-    expect(results.map(({ updated }) => updated)).toEqual([true, false, false]);
+    expect(results.map(({ updated }) => updated)).toEqual([true, false]);
     for (const id of ids.slice(1)) {
       expect(await openShared(owner, id)).toMatchObject({ quotes: [quoteOf(2650)] });
     }

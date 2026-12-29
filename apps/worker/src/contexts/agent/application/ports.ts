@@ -347,6 +347,8 @@ export interface McpDependencies {
   /** リマインダーを止めていれば null。道具も見せない */
   readonly reminders: AgentReminders | null;
   readonly now: () => number;
+  /** 例外があったことだけを知らせる。まとめて書くときに、1 件の失敗でほかを止めないために使う */
+  readonly reportError?: () => void;
 }
 
 export interface AgentDependencies {
