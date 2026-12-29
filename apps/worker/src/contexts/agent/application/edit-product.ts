@@ -31,7 +31,6 @@ import {
   type EntryProblem,
   hasUnsupported,
   isEmptyingEntries,
-  losesPaymentItems,
 } from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import { sealNotice } from './notice.ts';
@@ -149,14 +148,10 @@ export async function updateProduct(
 ) {
   const empties = isEmptying(change);
   if (empties && !session.canDelete) return refuse('cannot-delete');
-  return rewrite(dependencies, session, token, change, (product, today) => {
-    // 内訳は、読んだ中身と比べないと、減るかどうかが分からない
-    const loses = losesPaymentItems(product, change);
-    return {
-      action: empties || loses ? 'empty' : 'edit',
-      after: loses && !session.canDelete ? 'cannot-delete' : applyChange(product, change, today),
-    };
-  });
+  return rewrite(dependencies, session, token, change, (product, today) => ({
+    action: empties ? 'empty' : 'edit',
+    after: applyChange(product, change, today),
+  }));
 }
 
 /** 「消したもの」に移す */

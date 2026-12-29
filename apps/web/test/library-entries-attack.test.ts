@@ -237,7 +237,7 @@ describe('境界の値', () => {
       toDeadline('a', { ...blankDeadline('car'), name, dueOn: '2027-01-10' }, null, context);
     for (const name of ['', '  ', '\u3000\t', 'あ'.repeat(101)]) {
       expect(named(name)).toBeNull();
-      expect(toPayment('p', { name, deadlineId: '', stoppedOn: '', items: [] })).toBeNull();
+      expect(toPayment('p', { name, deadlineId: '', stoppedOn: '' })).toBeNull();
       expect(applyInput(null, entered('car', { name }), 1)).toBeNull();
     }
     expect(named(` \u3000${'あ'.repeat(100)}\u3000 `)?.name).toHaveLength(100);
@@ -337,12 +337,7 @@ it('知らない項目・動き・種類は、どの操作でも消えない', a
   const linked = { linked: renewalPayment(product(), d1, TODAY), today: TODAY };
   expect(await entries.renew(id, get(d1), renewal(get(d1)), linked)).toBeNull();
   const [payment] = product().payments ?? [];
-  const stopped = toPayment(p1, {
-    name: '保険',
-    deadlineId: d1,
-    stoppedOn: '2027-12-01',
-    items: [],
-  });
+  const stopped = toPayment(p1, { name: '保険', deadlineId: d1, stoppedOn: '2027-12-01' });
   expect(await entries.editPayment(id, payment as never, stopped as never)).toBeNull();
   const price = product().history?.find((found) => found.id === h1) as HistoryEntry;
   const fixed = toHistory(price, { on: '2026-01-11', amount: '600', note: '' });

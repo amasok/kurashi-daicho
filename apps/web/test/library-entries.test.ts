@@ -255,12 +255,7 @@ describe('端末の記録を 1 つずつ変える', () => {
     expect(await library.entries.editHistory(id, entry as HistoryEntry, written)).toBeNull();
     expect(only(library).product.history?.[0]).not.toHaveProperty('note');
 
-    const payment = toPayment(uuid(4), {
-      name: '手数料',
-      deadlineId: '',
-      stoppedOn: '',
-      items: [],
-    });
+    const payment = toPayment(uuid(4), { name: '手数料', deadlineId: '', stoppedOn: '' });
     const price = toPriceEntry(uuid(5), uuid(4), { amount: '1', every: 1, on: TODAY });
     expect(await library.entries.addPayment(id, payment as Payment, price as HistoryEntry)).toBe(
       'invalid',

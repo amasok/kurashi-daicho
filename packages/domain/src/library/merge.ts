@@ -515,13 +515,6 @@ function mergeKind(versions: Versions<Product>): string | undefined {
 
 /** 重なりの画面に、名前で出せない値か */
 const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
-  // 内訳の中の、知らない項目
-  payment: (value) => ({
-    items: ((value as Payment).items ?? []).flatMap((item) => {
-      const unseen = unknownFields(item, KNOWN_FIELDS.paymentItem);
-      return Object.keys(unseen).length > 0 ? [{ id: item.id, unseen }] : [];
-    }),
-  }),
   deadline: (value) => {
     const { action } = value as Deadline;
     return isKnownAction(action) ? {} : { action };

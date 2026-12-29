@@ -211,10 +211,7 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     [...notDuplicateOf].sort(),
     input.kind,
     (input.deadlines ?? []).map((item) => [item.name, item.action, item.dueOn, item.months]),
-    (input.payments ?? []).map(({ name: label, amount, every, startsOn, items = [] }) => [
-      ...[label, amount, every, startsOn],
-      items.map((item) => [item.name, item.amount]),
-    ]),
+    (input.payments ?? []).map((item) => [item.name, item.amount, item.every, item.startsOn]),
     [web, url, phone, fee, cancellationNote],
     [input.standard?.quantity, input.standard?.unit],
     (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),

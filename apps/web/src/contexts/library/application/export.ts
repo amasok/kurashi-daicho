@@ -15,7 +15,6 @@ import {
   type NewerProduct,
   oneLine,
   parseCalendarDate,
-  type Payment,
   payingOf,
   type Product,
   type ProductDocument,
@@ -451,7 +450,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       payingOf(product, today)
         .map(
           ({ payment, amount, every }) =>
-            `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)${itemsText(payment)}`,
+            `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)`,
         )
         .join('\n'),
     product.disposedOn,
@@ -546,15 +545,6 @@ const linesOf = (rows: readonly (readonly [string, string])[]): string =>
 
 const quantityText = ({ quantity, unit = '' }: { quantity: number; unit?: string }): string =>
   `${String(quantity)} ${oneLine(unit)}`.trimEnd();
-
-const itemsText = ({ items = [] }: Payment): string =>
-  items.length === 0
-    ? ''
-    : ` 内訳: ${items
-        .map(({ name, amount }) =>
-          [oneLine(name), amount !== undefined && `${String(amount)} 円`].filter(Boolean).join(' '),
-        )
-        .join('、')}`;
 
 const deadlineText = (deadline: ReturnType<typeof nearestDeadline>): string | undefined =>
   deadline && `${deadline.dueOn} ${oneLine(deadline.name)}`;

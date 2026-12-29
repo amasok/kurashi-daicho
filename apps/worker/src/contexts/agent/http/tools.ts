@@ -129,7 +129,7 @@ const REFUSALS = {
   unreadable: 'この製品は、ここでは読めません。アプリで開いて確かめてください。',
   'read-only': 'このトークンには「追加」の許可がありません。',
   'cannot-delete':
-    'このトークンには「削除」の許可がありません。項目を空にすること、保証・リンク・期限・支払い・支払いの内訳 (items)・記録・買った記録・家にある量・やること・やった記録・給油を消すこと、製品を消すことは、アプリでできます。',
+    'このトークンには「削除」の許可がありません。項目を空にすること、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油を消すこと、製品を消すことは、アプリでできます。',
   'drops-checked':
     '記録がいっぱいで、足すと、人が入れたか確かめた古い記録が外れて消えます。このトークンには「削除」の許可がないので、足せません。アプリで足してもらうか、「削除」の許可のあるトークンを使うように、人に伝えてください。',
   'unknown-item':
@@ -456,7 +456,7 @@ const TOOLS: readonly Tool[] = [
   },
   {
     name: 'get_product',
-    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額と、入っていれば内訳 (payments の items。amount がなければ、額が分からない)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した記録 (disposal)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
+    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した記録 (disposal)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);
@@ -619,7 +619,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'update_product',
     description:
-      '登録されている製品・車・家・契約・消耗品を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油は、直すか消すだけ。支払いの内訳 (items) は、渡すと丸ごと置き換わる。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付の入れ間違いは、history で、その記録を直す。証明書・会員・口座・車両などの番号は、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・支払いの内訳・記録・買った記録・家にある量・やること・やった記録・給油を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
+      '登録されている製品・車・家・契約・消耗品を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油は、直すか消すだけ。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付の入れ間違いは、history で、その記録を直す。証明書・会員・口座・車両などの番号は、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く
     annotations: {
       readOnlyHint: false,

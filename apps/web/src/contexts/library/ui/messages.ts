@@ -523,7 +523,6 @@ interface Sized {
   readonly warranties: readonly object[];
   readonly documents?: readonly object[];
   readonly links?: readonly object[];
-  readonly payments?: readonly { readonly items?: readonly object[] }[];
   readonly history?: readonly object[];
   readonly purchases?: readonly object[];
   readonly stocks?: readonly object[];
@@ -535,7 +534,7 @@ interface Sized {
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
 export function shorteningText(product: Sized): string {
   const { note, warranties, documents = [], links = [], history = [], purchases = [] } = product;
-  const { stocks = [], care = [], careLog = [], payments = [] } = product;
+  const { stocks = [], care = [], careLog = [] } = product;
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
   // 保証が 1 つだけなら、減らしても足しにならない
   const spare = warranties.length > 1 ? bytes(warranties) : 0;
@@ -543,20 +542,12 @@ export function shorteningText(product: Sized): string {
   const files = documents.length > 0 ? bytes(documents) : 0;
   const pasted = links.length > 0 ? bytes(links) : 0;
   const past = history.length > 0 ? bytes(history) : 0;
-  const parts = payments.flatMap(({ items = [] }) => items);
-  const divided = parts.length > 0 ? bytes(parts) : 0;
   // 家にある量は 12 回までで小さいので、買った記録と合わせて数える
   const bought = purchases.length > 0 ? bytes([purchases, stocks]) : 0;
   const cared = care.length + careLog.length > 0 ? bytes([care, careLog]) : 0;
   // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
   const fuel = fillsOf(product).slice(-MIN_FILLS);
   const filled = fuel.length > 0 ? bytes(fuel) : 0;
-  if (
-    divided >= 1024 &&
-    divided > Math.max(long, spare, files, pasted, past, bought, cared, filled)
-  ) {
-    return '支払いの内訳を減らすか、名前を短くしてください。';
-  }
   if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
     return '給油の店とメモを短くしてください。';
   }
@@ -651,20 +642,15 @@ function nameIn(
 }
 
 const paymentText = (
-  { name, deadlineId, stoppedOn, items = [] }: Payment,
+  { name, deadlineId, stoppedOn }: Payment,
   sides: Sides,
   other: Payment | undefined,
-  amountText: AmountText,
 ): string =>
   linesOf(
     oneLine(name),
     deadlineId !== undefined &&
       `「${nameIn('deadlines', deadlineId, sides, other?.deadlineId)}」の更新と一緒に払う`,
     stoppedOn !== undefined && `${dateText(stoppedOn)}に止めた`,
-    ...items.map(
-      ({ name: item, amount }) =>
-        `内訳 ${oneLine(item)}${amount === undefined ? '' : ` ${amountText(amount)}`}`,
-    ),
   );
 
 function historyText(
@@ -805,10 +791,6 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'careLog':
     case 'fuel':
       return [conflict.mine, conflict.theirs].some((value) => value?.price !== undefined);
-    case 'payment':
-      return [conflict.mine, conflict.theirs].some((value) =>
-        value?.items?.some(({ amount }) => amount !== undefined),
-      );
     case 'history':
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
@@ -854,7 +836,7 @@ export function sideText(
     }
     case 'payment': {
       const payment = conflict[side];
-      return payment ? paymentText(payment, sides, conflict[opposite], amountText) : 'なし';
+      return payment ? paymentText(payment, sides, conflict[opposite]) : 'なし';
     }
     case 'history': {
       const entry = conflict[side];

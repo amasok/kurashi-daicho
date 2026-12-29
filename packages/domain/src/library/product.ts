@@ -38,9 +38,6 @@ export const MAX_WARRANTY_MONTHS = 1200;
 export const MAX_DEADLINES = 20;
 /** 1 つの記録に入れられる支払いの数 */
 export const MAX_PAYMENTS = 10;
-/** 1 つの支払いに入れられる内訳の数と、その名前の長さの上限 */
-export const MAX_PAYMENT_ITEMS = 10;
-export const MAX_PAYMENT_ITEM_NAME_LENGTH = 40;
 /** 1 つの記録に入れられる、更新と金額の記録の数 */
 export const MAX_HISTORY = 60;
 /** 1 つの記録に入れられる、買った記録の数。超えたら、古いものから外す */
@@ -141,16 +138,6 @@ export interface Deadline {
   readonly notice?: readonly number[];
 }
 
-/** 1 回に払う額の、いまの中身の 1 つ。合計にも、値上げの記録にも使わない */
-export interface PaymentItem {
-  /** `careId` で作る、短い ID */
-  readonly id: string;
-  /** 「水泳教室」「追加プラン」 */
-  readonly name: string;
-  /** 税込みの円 */
-  readonly amount?: number;
-}
-
 /** 続く支払い。金額は持たず、`history` から求める */
 export interface Payment {
   readonly id: string;
@@ -159,8 +146,6 @@ export interface Payment {
   /** 更新と一緒に払うものなら、その期限 */
   readonly deadlineId?: string;
   readonly stoppedOn?: CalendarDate;
-  /** 内訳。入れた順。範囲を外れた金額の扱いは `money.ts` */
-  readonly items?: readonly PaymentItem[];
 }
 
 /** 更新の記録と、金額の記録。更新と一緒に金額が変われば、1 つに両方を入れる */
@@ -580,18 +565,11 @@ const DEADLINE = {
   notice: optional(isNotice),
 } satisfies Record<keyof Deadline, Check>;
 
-const PAYMENT_ITEM = {
-  id: matches(CARE_ID),
-  name: isAnyText,
-  amount: optional(isNumber),
-} satisfies Record<keyof PaymentItem, Check>;
-
 const PAYMENT = {
   id: isId,
   name: isAnyText,
   deadlineId: optional(isId),
   stoppedOn: optional(isDate),
-  items: optional(listOf(PAYMENT_ITEM)),
 } satisfies Record<keyof Payment, Check>;
 
 const HISTORY = {
@@ -805,7 +783,6 @@ export const KNOWN_FIELDS = {
   link: Object.keys(LINK),
   deadline: Object.keys(DEADLINE),
   payment: Object.keys(PAYMENT),
-  paymentItem: Object.keys(PAYMENT_ITEM),
   history: Object.keys(HISTORY),
   standard: Object.keys(STANDARD),
   purchase: Object.keys(PURCHASE),

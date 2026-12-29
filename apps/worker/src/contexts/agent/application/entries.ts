@@ -3,7 +3,6 @@ import {
   actionOf,
   type CalendarDate,
   type Cancellation,
-  careId,
   currentPrice,
   type Deadline,
   type DeadlineAction,
@@ -20,7 +19,6 @@ import {
   MAX_PAYMENTS,
   nextDueOn,
   type Payment,
-  type PaymentItem,
   payingOf,
   type Product,
   renewDeadline,
@@ -76,15 +74,9 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
         nextDueOn: action === 'auto' ? nextDueOn(deadline, today) : undefined,
       };
     }),
-    payments: product.payments?.map(({ id, name, deadlineId, stoppedOn, items = [] }) => {
+    payments: product.payments?.map(({ id, name, deadlineId, stoppedOn }) => {
       const { amount, every } = priceOf(product, id, today) ?? {};
-      return {
-        ...{ id, name, amount, every, deadlineId, stoppedOn },
-        items:
-          items.length > 0
-            ? items.map((item) => ({ id: item.id, name: item.name, amount: item.amount }))
-            : undefined,
-      };
+      return { id, name, amount, every, deadlineId, stoppedOn };
     }),
     history:
       history &&
@@ -186,14 +178,6 @@ export interface PaymentToAdd {
   readonly every: number;
   /** この金額になった日。なければ今日 */
   readonly startsOn?: string | undefined;
-  readonly items?: readonly PaymentItemToPut[] | undefined;
-}
-
-/** 内訳。`id` は、前からあるものを残すときだけ付ける */
-interface PaymentItemToPut {
-  readonly id?: string | undefined;
-  readonly name: string;
-  readonly amount?: number | undefined;
 }
 
 /** null は「空にする」 */
@@ -264,58 +248,6 @@ export const isEmptyingEntries = (change: EntryChanges): boolean =>
   [change.removeDeadlineIds, change.removePaymentIds, change.removeHistoryIds].some(
     (ids = []) => ids.length > 0,
   );
-
-/**
- * 渡された内訳の 1 つずつに、前からあるものを当てる。id がなければ、同じ名前のものにする
- * @returns ない id があれば undefined
- */
-function matchItems(
-  before: readonly PaymentItem[],
-  given: readonly PaymentItemToPut[],
-):
-  | readonly { readonly put: PaymentItemToPut; readonly found: PaymentItem | undefined }[]
-  | undefined {
-  const byId = given.map(({ id }) => before.find((item) => item.id === id));
-  if (given.some(({ id }, index) => id !== undefined && !byId[index])) return undefined;
-  const left = before.filter((item) => !byId.includes(item));
-  return given.map((put, index) => {
-    if (put.id !== undefined) return { put, found: byId[index] };
-    const same = left.findIndex((item) => sameToAgent(put.name, item.name) === item.name);
-    return { put, found: same < 0 ? undefined : left.splice(same, 1)[0] };
-  });
-}
-
-/** 前からある内訳か、その金額がなくなるか。並びを丸ごと渡すので、いまの記録と比べて決める */
-export const losesPaymentItems = (product: Product, { payments = [] }: EntryChanges): boolean =>
-  payments.some(({ id, items }) => {
-    const { items: before = [] } = product.payments?.find((payment) => payment.id === id) ?? {};
-    const matched = items && matchItems(before, items);
-    if (!matched) return false;
-    return before.some((item) => {
-      const kept = matched.find(({ found }) => found === item);
-      return !kept || (item.amount !== undefined && kept.put.amount === undefined);
-    });
-  });
-
-/** @returns ない id があれば 'unknown-item' */
-function changedPaymentItems(
-  before: Payment['items'],
-  given: readonly PaymentItemToPut[] | undefined,
-): Payment['items'] | 'unknown-item' {
-  if (!given) return before;
-  const matched = matchItems(before ?? [], given);
-  if (!matched) return 'unknown-item';
-  const items = matched.map(
-    ({ put, found }) =>
-      compact({
-        ...found,
-        id: found?.id ?? careId(crypto.randomUUID()),
-        name: sameToAgent(put.name, found?.name),
-        amount: put.amount,
-      }) as PaymentItem,
-  );
-  return listOrNone(items, before);
-}
 
 /** 消す・期限・記録の直し・支払い・更新の順に重ねる。支払いは、足した期限と直した記録の後、更新は、直した金額の後にする */
 export function applyEntries(
@@ -499,7 +431,7 @@ function changePayments(
 /** 金額は支払いに持たず、記録に足す。前の金額は消さない */
 function changePayment(
   product: Product,
-  { id, name, amount, every, startsOn, deadlineId, stoppedOn, items: given }: PaymentChange,
+  { id, name, amount, every, startsOn, deadlineId, stoppedOn }: PaymentChange,
   today: CalendarDate,
   isComparable: (id: string) => boolean,
 ): { readonly product: Product; readonly matchedId: string | undefined } | EntryProblem {
@@ -512,8 +444,7 @@ function changePayment(
     const price = priceOf(product, payment.id, on);
     const isSamePrice = price?.amount === amount && price?.every === every;
     const isSame = payment.deadlineId === deadlineId && payment.stoppedOn === stoppedOn;
-    const isSameName = sameToAgent(name, payment.name) === payment.name;
-    return isSameName && isSamePrice && isSame && hasSameItems(payment.items, given);
+    return sameToAgent(name, payment.name) === payment.name && isSamePrice && isSame;
   });
   if (id !== undefined && !found) return 'unknown-item';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
@@ -524,15 +455,12 @@ function changePayment(
   ) {
     return 'unknown-item';
   }
-  const items = changedPaymentItems(found?.items, given);
-  if (items === 'unknown-item') return items;
   const payment = compact({
     ...found,
     id: found?.id ?? crypto.randomUUID(),
     name: sameToAgent(name, found?.name) ?? found?.name,
     deadlineId: deadlineId === undefined ? found?.deadlineId : (deadlineId ?? undefined),
     stoppedOn: stoppedOn === undefined ? found?.stoppedOn : (stoppedOn ?? undefined),
-    items,
   }) as Payment;
   const changed = {
     ...product,
@@ -545,18 +473,6 @@ function changePayment(
   const priced = withPrice(changed, payment.id, on, { amount, every });
   return typeof priced === 'string' ? priced : { product: priced, matchedId };
 }
-
-/** 送り直しかを見るときの、内訳の比べ方。渡されていなければ、違うとはみなさない */
-const hasSameItems = (
-  held: Payment['items'] = [],
-  given: readonly PaymentItemToPut[] | undefined,
-): boolean =>
-  given === undefined ||
-  (held.length === given.length &&
-    held.every(({ name, amount }, index) => {
-      const put = given[index];
-      return put && sameToAgent(put.name, name) === name && put.amount === amount;
-    }));
 
 /** その日からの金額にする。片方だけなら、もう片方はその日の値のまま。もう同じなら、何も足さない */
 function withPrice(
@@ -614,14 +530,6 @@ function isRecorded(product: Product, renewal: NonNullable<EntryChanges['renew']
   );
 }
 
-const newPaymentItems = (given: readonly PaymentItemToPut[] = []): Payment['items'] =>
-  given.length === 0
-    ? undefined
-    : given.map(({ name, amount }) => ({
-        ...{ id: careId(crypto.randomUUID()), name },
-        ...(amount !== undefined && { amount }),
-      }));
-
 /** 新しい記録に入れる期限と支払い。1 つもなければ、項目を作らない */
 export function newEntries(
   kind: Kind,
@@ -629,12 +537,11 @@ export function newEntries(
   payments: readonly PaymentToAdd[] = [],
   today: CalendarDate,
 ): Pick<Product, 'deadlines' | 'payments' | 'history'> {
-  const priced = payments.map(({ name, amount, every, startsOn = today, items: given }) => {
+  const priced = payments.map(({ name, amount, every, startsOn = today }) => {
     const paymentId = crypto.randomUUID();
     const on = startsOn as CalendarDate;
-    const items = newPaymentItems(given);
     return {
-      payment: { id: paymentId, name, ...(items && { items }) },
+      payment: { id: paymentId, name },
       entry: { id: crypto.randomUUID(), on, paymentId, amount, every },
     };
   });
