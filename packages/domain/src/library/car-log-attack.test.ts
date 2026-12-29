@@ -141,6 +141,13 @@ describe('境目', () => {
     expect(carLog(product, date('2026-12-29'), 'all').folded).toBe(40);
   });
 
+  it('「この 1 年」では、期間より前の年の合計を、欠けた回数に数えない', () => {
+    const years = [2024, 2025, 2026].map((year) => ({ year, count: 2, price: 1, quantity: 1 }));
+    const product = car({ fuelYears: years });
+    expect(carLog(product, date('2026-12-29'), 'year').folded).toBe(2);
+    expect(carLog(product, date('2026-11-30'), 'year').folded).toBe(4);
+  });
+
   it('記号だけの店は、記号ごとに分ける', () => {
     const at = (shop: string, price: number) => fill('2026-12-01', { shop, price, quantity: 10 });
     const { shops } = carLog(
