@@ -186,7 +186,7 @@ test('「人」には、メモ・書類・リンク・金額を入れる道が�
   await expect(page.getByRole('textbox', { name: /メモ|金額/ })).toHaveCount(0);
   await pressReady(page, '更新する');
   await page.getByRole('link', { name: /有効期限を更新/ }).click();
-  await expect(title(page, '更新の記録')).toBeVisible();
+  await expect(title(page, '更新の記録を直す')).toBeVisible();
   await expect(page.getByRole('textbox', { name: /メモ|金額/ })).toHaveCount(0);
 
   // 場所を直に開いても入れられない

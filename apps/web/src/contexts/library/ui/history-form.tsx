@@ -7,8 +7,9 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import {
+  hasCycle,
+  type HistoryEdit,
   historyInput,
-  type HistoryInput,
   historyMistake,
   isPriceOnly,
   toHistory,
@@ -19,14 +20,16 @@ import {
   AmountField,
   DateField,
   EntryScreen,
+  SelectField,
   TextField,
   useEntryForm,
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, everyText, problemTextFor } from './messages.ts';
+import { dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
+import { cycleOptions } from './payment-form.tsx';
 import { Missing } from './product.tsx';
 
 const MISTAKES = {
@@ -87,8 +90,8 @@ function HistoryForm({
   onBack: () => void;
   onDone: () => void;
 }) {
-  const [input, setInput] = useState<HistoryInput>(() => historyInput(seen));
-  const set = (part: Partial<HistoryInput>) => {
+  const [input, setInput] = useState<HistoryEdit>(() => historyInput(seen));
+  const set = (part: Partial<HistoryEdit>) => {
     setInput((before) => ({ ...before, ...part }));
   };
   const finish = (problem: WriteProblem | null) => {
@@ -109,9 +112,21 @@ function HistoryForm({
       }),
   });
   const { field } = form;
+  const amount = (
+    <AmountField
+      {...field('amount')}
+      label="金額"
+      hint="税込みの円で入れます。"
+      required={isPrice}
+      value={input.amount}
+      onChange={(amount) => {
+        set({ amount });
+      }}
+    />
+  );
   return (
     <EntryScreen
-      title={isPrice ? '金額の記録' : '更新の記録'}
+      title={isPrice ? '金額の記録を直す' : '更新の記録を直す'}
       form={form}
       disabled={!writable}
       onBack={onBack}
@@ -130,6 +145,11 @@ function HistoryForm({
           ほかの画面か端末で変わっていました。新しい内容に替えました。
         </p>
       )}
+      {isPrice && (
+        <p className="aside">
+          入れ間違いを直す画面です。値上げや値下げがあったときは、ここではなく、詳細の「金額が変わった」で足してください。
+        </p>
+      )}
       <DateField
         {...field('on')}
         label={isPrice ? 'いつから' : '更新した日'}
@@ -142,18 +162,22 @@ function HistoryForm({
       {seen.previousDueOn !== undefined && (
         <p className="aside">前の期限は {dateText(seen.previousDueOn)} でした。</p>
       )}
-      {accepts(kind, 'payments') && (
-        <AmountField
-          {...field('amount')}
-          label={seen.every === undefined ? '金額' : `金額（${everyText(seen.every)}）`}
-          hint="税込みの円で入れます。"
-          required={isPrice}
-          value={input.amount}
-          onChange={(amount) => {
-            set({ amount });
-          }}
-        />
-      )}
+      {accepts(kind, 'payments') &&
+        (hasCycle(seen) && input.every !== undefined ? (
+          <div className="field-pair">
+            {amount}
+            <SelectField
+              label="払う間隔"
+              value={String(input.every)}
+              options={cycleOptions(input.every)}
+              onChange={(every) => {
+                set({ every: Number(every) });
+              }}
+            />
+          </div>
+        ) : (
+          amount
+        ))}
       {accepts(kind, 'note') && (
         <TextField
           {...field('note')}

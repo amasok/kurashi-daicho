@@ -311,9 +311,20 @@ export function toRenewal(
   };
 }
 
-export const historyInput = ({ on, amount, note }: HistoryEntry): HistoryInput => ({
+/** 直すときの入力 */
+export interface HistoryEdit extends HistoryInput {
+  /** 払う間隔。続く支払いの金額の記録だけ。なければ、いまのまま */
+  readonly every?: number | undefined;
+}
+
+/** 払う間隔を直せる、続く支払いの金額の記録。更新と一緒に払ったものも入る */
+export const hasCycle = ({ paymentId, every }: HistoryEntry): boolean =>
+  paymentId !== undefined && every !== undefined;
+
+export const historyInput = ({ on, amount, every, note }: HistoryEntry): HistoryEdit => ({
   on,
   amount: amount === undefined ? '' : String(amount),
+  every,
   note: note ?? '',
 });
 
@@ -321,13 +332,16 @@ export const historyInput = ({ on, amount, note }: HistoryEntry): HistoryInput =
 export const isPriceOnly = ({ deadlineId, paymentId }: HistoryEntry): boolean =>
   deadlineId === undefined && paymentId !== undefined;
 
-/** 日・金額・メモだけを直す。どの期限と支払いのものかは変えない */
-export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry | null {
+/** 日・金額・払う間隔・メモだけを直す。どの期限と支払いのものかは変えない */
+export function toHistory(seen: HistoryEntry, input: HistoryEdit): HistoryEntry | null {
   const on = parseCalendarDate(input.on);
   if (!on || historyMistake(input, seen) !== null) return null;
   const amount = parsePrice(input.amount);
   const note = input.note.trim();
-  const { id, deadlineId, previousDueOn, paymentId, every } = seen;
+  const { id, deadlineId, previousDueOn, paymentId } = seen;
+  const every = hasCycle(seen) ? (input.every ?? seen.every) : seen.every;
+  // 範囲を外れて入っていた間隔も、触っていなければ残す
+  if (every !== seen.every && !isPeriod(every)) return null;
   return {
     ...{ id, on },
     ...(deadlineId !== undefined && { deadlineId }),

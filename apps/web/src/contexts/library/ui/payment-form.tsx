@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   careId,
   currentPrice,
+  currentPriceEntry,
   kindOf,
   MAX_PAYMENT_ITEM_NAME_LENGTH,
   MAX_PAYMENT_ITEMS,
@@ -41,8 +42,8 @@ import {
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { everyText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
+import { dateText, everyText, problemTextFor } from './messages.ts';
+import { historyPath, productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
@@ -70,7 +71,7 @@ const mistakesWith = (items: readonly PaymentItemInput[]): Readonly<Record<strin
 });
 /** 選べる間隔 (月) */
 const CYCLES = [1, 2, 3, 6, 12, 24, 36, 60];
-const cycleOptions = (current: number) =>
+export const cycleOptions = (current: number) =>
   [...new Set([...CYCLES, current])]
     .sort((a, b) => a - b)
     .map((months) => [String(months), everyText(months)] as const);
@@ -118,6 +119,7 @@ export function PaymentScreen(props: Props) {
 
 function PaymentForm({
   library,
+  navigation,
   writable,
   entry: { id, product },
   seen,
@@ -192,6 +194,17 @@ function PaymentForm({
           ほかの画面か端末で変わっていました。新しい内容に替えました。
         </p>
       )}
+      {seen && accepts(kindOf(product), 'payments') && (
+        <CurrentPrice {...{ product, payment: seen, today }}>
+          {(entryId) =>
+            writable && (
+              <navigation.Link to={historyPath(id, entryId)} className="section-action">
+                金額を直す
+              </navigation.Link>
+            )
+          }
+        </CurrentPrice>
+      )}
       <TextField
         {...field('name')}
         label="何の支払い"
@@ -245,6 +258,44 @@ function PaymentForm({
         />
       )}
     </EntryScreen>
+  );
+}
+
+/** いまの金額と、入れ間違いを直す画面への入り口 */
+function CurrentPrice({
+  product,
+  payment,
+  today,
+  children,
+}: {
+  product: ProductEntry['product'];
+  payment: Payment;
+  today: CalendarDate;
+  /** 金額の記録を直す画面へのリンク */
+  children: (entryId: string) => ReactNode;
+}) {
+  const entry = currentPriceEntry(product, payment.id, today);
+  if (!entry) {
+    return (
+      <p className="aside">金額は、まだありません。詳細の「金額が変わった」で入れられます。</p>
+    );
+  }
+  const { id, on, amount, every } = entry;
+  return (
+    <section className="current-price" aria-label="金額">
+      <div>
+        <p>
+          <strong>
+            <Amount value={amount} every={every} />
+          </strong>
+          （{dateText(on)}から）
+        </p>
+        {children(id)}
+      </div>
+      <p className="aside">
+        入れ間違いは「金額を直す」で直します。値上げや値下げは、詳細の「金額が変わった」で足してください。
+      </p>
+    </section>
   );
 }
 
@@ -468,7 +519,11 @@ export function PricePanel({
       form={form}
       disabled={disabled}
       answer="保存する"
-      intro="新しい金額を入れてください。前の金額は、記録に残ります。"
+      intro={
+        currentPriceEntry(product, payment.id, today)
+          ? '新しい金額を入れてください。前の金額は、記録に残ります。入れ間違いなら、上の記録を押すと直せます。'
+          : '新しい金額を入れてください。'
+      }
       onClose={onClose}
     >
       <PriceFields field={form.field} price={price} onChange={setPrice} />

@@ -268,7 +268,8 @@ const PAYMENT_ITEMS = `payments の items は ${String(MAX_PAYMENT_ITEMS)} 個�
 const PAYMENT_ITEM =
   'payments の items の 1 つずつは name・amount だけで書き、name は必ず渡してください。前からあるものを残すときだけ、get_product が返した id も付けてください';
 const AMOUNT = (name: string) => `${name} は 0 から ${String(MAX_PRICE)} までの整数にしてください`;
-const EVERY = `payments の every は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
+const EVERY = (name: string) =>
+  `${name} は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const CANCELLATION = 'cancellation は web・url・phone・fee・note だけで書いてください';
 const CANCELLATION_WEB = 'cancellation の web は true か false にしてください';
 const CANCELLATION_URL = `cancellation の url は https:// で始まり、ユーザー名やパスワードの入っていない、${String(MAX_URL_LENGTH)} 文字までの URL にしてください`;
@@ -311,11 +312,11 @@ const paymentItemFields = {
     .describe('その分の額。税込みの円。分からなければ渡さない'),
 };
 const paymentAmountSchema = amountOf('payments の amount').describe('1 回に払う額。税込みの円');
-const everySchema = z
-  .int(EVERY)
-  .min(1, EVERY)
-  .max(MAX_PERIOD_MONTHS, EVERY)
-  .describe('何か月ごとに払うか。毎月なら 1、毎年なら 12');
+const everyOf = (name: string) =>
+  z.int(EVERY(name)).min(1, EVERY(name)).max(MAX_PERIOD_MONTHS, EVERY(name));
+const everySchema = everyOf('payments の every').describe(
+  '何か月ごとに払うか。毎月なら 1、毎年なら 12',
+);
 const priceStartsOnSchema = dateOf('payments の startsOn');
 const cancellationSchemas = {
   web: z.boolean(CANCELLATION_WEB).describe('Web で解約できるか'),
@@ -834,7 +835,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・買った記録・家にある量・やること・やった記録・給油は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 /** 同じ id を 2 回使っていないか */
 function isDistinct(
@@ -859,6 +860,11 @@ const DEADLINE_CHANGE =
   'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
   'payments の 1 つずつは id・name・amount・every・startsOn・items・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに (items の中にも付けずに) name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
+/** 1 度に直せる、更新と金額の記録の数。直すたびに、同じ記録がないかを見比べるので、少なくする */
+const MAX_HISTORY_CHANGES = 5;
+const HISTORIES = `history は ${String(MAX_HISTORY_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const HISTORY_CHANGE =
+  'history の 1 つずつは id・on・amount・every だけで書き、id は必ず渡してください。金額が変わったときは、history ではなく payments の amount を渡してください';
 const RENEW =
   'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
 /** 1 度に直せる、買った記録と、家にある量の、それぞれの数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
@@ -1063,6 +1069,28 @@ export const updateProductArgumentsSchema = z
         .max(MAX_PAYMENTS, PAYMENTS)
         .optional()
         .describe('直すか足す支払いだけを並べる。並べなかった支払いは、そのまま残る'),
+      history: z
+        .array(
+          z.strictObject(
+            {
+              id: idWithError(HISTORY_CHANGE),
+              on: dateOf('history の on').optional().describe('更新した日か、その金額になった日'),
+              amount: amountOf('history の amount')
+                .optional()
+                .describe('払った額。税込みの円。金額のある記録だけ'),
+              every: everyOf('history の every')
+                .optional()
+                .describe('何か月ごとに払うか。続く支払いの金額の記録だけ'),
+            },
+            HISTORY_CHANGE,
+          ),
+          HISTORIES,
+        )
+        .max(MAX_HISTORY_CHANGES, HISTORIES)
+        .optional()
+        .describe(
+          `入れ間違えた、更新と金額の記録を ${String(MAX_HISTORY_CHANGES)} 個まで並べ、渡した所だけを直す。前の値は残らない。値上げや値下げがあったときは、ここではなく payments の amount を渡す`,
+        ),
       cancellation: z
         .strictObject(
           {
@@ -1272,7 +1300,7 @@ export const updateProductArgumentsSchema = z
         '消す給油の id (「削除」の許可が要る)',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・manualUrl・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds だけです',
   )
   .refine((input) => {
     const {
@@ -1280,6 +1308,7 @@ export const updateProductArgumentsSchema = z
       links = [],
       deadlines = [],
       payments = [],
+      history = [],
       purchases = [],
       stocks = [],
       care = [],
@@ -1293,6 +1322,7 @@ export const updateProductArgumentsSchema = z
       isDistinct(links, input.removeLinkIds) &&
       isDistinct([...deadlines, ...renewed], input.removeDeadlineIds) &&
       isDistinct(payments, input.removePaymentIds) &&
+      isDistinct(history, input.removeHistoryIds) &&
       isDistinct(purchases, input.removePurchaseIds) &&
       isDistinct(stocks, input.removeStockIds) &&
       isDistinct(care, input.removeCareIds) &&

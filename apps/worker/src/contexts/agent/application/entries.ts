@@ -11,6 +11,7 @@ import {
   type HistoryEntry,
   historyOf,
   initialMonths,
+  isEqual,
   isPeriod,
   type Kind,
   kindOf,
@@ -135,6 +136,7 @@ export const hasUnsupported = (
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
+    readonly history?: EntryChanges['history'];
     readonly care?: readonly { readonly distance?: unknown }[] | undefined;
     readonly careLog?: readonly { readonly odometer?: unknown }[] | undefined;
   },
@@ -157,7 +159,11 @@ export const hasUnsupported = (
     (input.careLog ?? []).some(({ odometer }) => isRefused('vehicle', odometer)) ||
     // 更新のメモと金額も、メモと支払いと同じに扱う
     isRefused('note', renew?.note) ||
-    isRefused('payments', renew?.amount)
+    isRefused('payments', renew?.amount) ||
+    isRefused(
+      'payments',
+      input.history?.map(({ amount, every }) => [amount, every]),
+    )
   );
 };
 
@@ -202,6 +208,15 @@ export interface EntryChanges {
       })[]
     | undefined;
   readonly payments?: readonly PaymentChange[] | undefined;
+  /** 入れ間違えた、更新と金額の記録を直す。足すことはできない */
+  readonly history?:
+    | readonly {
+        readonly id: string;
+        readonly on?: string | undefined;
+        readonly amount?: number | undefined;
+        readonly every?: number | undefined;
+      }[]
+    | undefined;
   readonly cancellation?: CancellationChange | null | undefined;
   /** 「更新した」 */
   readonly renew?:
@@ -234,6 +249,8 @@ export type EntryProblem =
   | 'deadline-months'
   /** 金額と周期の片方しか分からない */
   | 'payment-price'
+  /** 金額のない記録の金額か、続く支払いでない記録の周期 */
+  | 'history-price'
   | 'not-renewable'
   | 'not-later';
 
@@ -300,7 +317,7 @@ function changedPaymentItems(
   return listOrNone(items, before);
 }
 
-/** 消す・期限・支払い・更新の順に重ねる。支払いは足した期限の後、更新は直した金額の後にする */
+/** 消す・期限・記録の直し・支払い・更新の順に重ねる。支払いは、足した期限と直した記録の後、更新は、直した金額の後にする */
 export function applyEntries(
   product: Product,
   change: EntryChanges,
@@ -308,6 +325,7 @@ export function applyEntries(
 ): Product | EntryProblem {
   const steps = [
     (now: Product) => changeDeadlines(now, change.deadlines),
+    (now: Product) => changeHistory(now, change.history),
     (now: Product) => changePayments(now, change.payments, today),
     (now: Product) => renewed(now, change.renew, today),
   ];
@@ -421,6 +439,38 @@ function deadlineOf(kind: Kind, id: string, change: DeadlineChange, found?: Dead
     action: change.action ?? kept,
     months: change.action === 'end' ? undefined : length,
   } as unknown as Deadline;
+}
+
+/** 画面で直すのと同じ。2 台が別々に入れて隠れているほうは、一緒に消す。残すと、直す前のものが出てくる */
+function changeHistory(
+  product: Product,
+  changes: EntryChanges['history'] = [],
+): Product | EntryProblem {
+  let after = product;
+  for (const { id, on, amount, every } of changes) {
+    const { history = [] } = after;
+    const found = history.find((entry) => entry.id === id);
+    if (!found) return 'unknown-item';
+    const isPaid = found.amount !== undefined;
+    const hasCycle = isPaid && found.paymentId !== undefined && found.every !== undefined;
+    if ((amount !== undefined && !isPaid) || (every !== undefined && !hasCycle)) {
+      return 'history-price';
+    }
+    const entry = {
+      ...found,
+      ...compact({ on: on as CalendarDate | undefined, amount, every }),
+    };
+    // 直した後で、ほかの記録と同じになることがある。送り直しで、それを消さない
+    if (isEqual(entry, found)) continue;
+    const hidden = twinsOf(after, id);
+    after = {
+      ...after,
+      history: history
+        .filter((other) => !hidden.includes(other.id))
+        .map((other) => (other === found ? entry : other)),
+    };
+  }
+  return after;
 }
 
 function changePayments(

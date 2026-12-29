@@ -48,6 +48,7 @@ export {
   type AmountChange,
   amountChanges,
   currentPrice,
+  currentPriceEntry,
   hasPrice,
   itemAmount,
   itemsRest,
