@@ -857,7 +857,7 @@ const removedSchema = (name: string, count = MAX_LINKS) =>
 const DEADLINE_CHANGE =
   'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
-  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
+  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください。日付の入れ間違いだけを直すなら、history の on を渡してください';
 /** 1 度に直せる、更新と金額の記録の数。直すたびに、同じ記録がないかを見比べるので、少なくする */
 const MAX_HISTORY_CHANGES = 5;
 const HISTORIES = `history は ${String(MAX_HISTORY_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
@@ -1013,14 +1013,16 @@ export const updateProductArgumentsSchema = z
               {
                 id: idWithError(ITEM_ID('payments の id'))
                   .optional()
-                  .describe('直す支払いの id。付けなければ、新しく足す'),
+                  .describe(
+                    '直すときは必ず付ける、支払いの id。付けなければ、新しい支払いとして足す',
+                  ),
                 name: paymentNameSchema.optional(),
                 amount: paymentAmountSchema.optional(),
                 every: everySchema.optional(),
                 startsOn: priceStartsOnSchema
                   .optional()
                   .describe(
-                    'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る。ローンなら、返済の日をここから数えるので、この金額ではじめて返済する日を必ず渡す',
+                    'この金額になった日。渡さなければ今日。前に入れた日の間違いは、ここではなく history の on で直す。前の金額は、記録 (history) に残る。ローンなら、返済の日をここから数えるので、この金額ではじめて返済する日を必ず渡す',
                   ),
                 deadlineId: idWithError(ITEM_ID('payments の deadlineId'))
                   .nullable()
@@ -1058,7 +1060,11 @@ export const updateProductArgumentsSchema = z
           z.strictObject(
             {
               id: idWithError(HISTORY_CHANGE),
-              on: dateOf('history の on').optional().describe('更新した日か、その金額になった日'),
+              on: dateOf('history の on')
+                .optional()
+                .describe(
+                  '更新した日か、その金額になった日 (ローンなら、返済の日をここから数える)',
+                ),
               amount: amountOf('history の amount')
                 .optional()
                 .describe('払った額。税込みの円。金額のある記録だけ'),
@@ -1073,7 +1079,7 @@ export const updateProductArgumentsSchema = z
         .max(MAX_HISTORY_CHANGES, HISTORIES)
         .optional()
         .describe(
-          `入れ間違えた、更新と金額の記録を ${String(MAX_HISTORY_CHANGES)} 個まで並べ、渡した所だけを直す。前の値は残らない。値上げや値下げがあったときは、ここではなく payments の amount を渡す`,
+          `入れ間違えた、更新と金額の記録を ${String(MAX_HISTORY_CHANGES)} 個まで並べ、渡した所だけを直す。金額の日付・ローンの返済の日の間違いも、ここで直す。前の値は残らない。値上げや値下げがあったときは、ここではなく payments の amount を渡す`,
         ),
       cancellation: z
         .strictObject(
