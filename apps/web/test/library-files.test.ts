@@ -1022,6 +1022,35 @@ describe('見る', () => {
     expect(new Set(server.gotChunks).size).toBe(server.gotChunks.length);
   });
 
+  it('開いている途中で、抜けた保管庫が片付いて開き直しても、続けて開ける', async () => {
+    const library = await opened();
+    await add(library);
+    await flush(library);
+    const { id } = only(library);
+    const file = firstFile(library);
+    const [reading, held] = [
+      Promise.withResolvers<undefined>(),
+      Promise.withResolvers<undefined>(),
+    ];
+    const chunk = device.store.chunk.bind(device.store);
+    device.store.chunk = async (...args) => {
+      device.store.chunk = chunk;
+      reading.resolve(undefined);
+      await held.promise;
+      return chunk(...args);
+    };
+    const before = library.openFile(id, file);
+    await reading.promise;
+    const [left] = (await newAccount('left')).vaults;
+    if (!left) throw new Error('保管庫がない');
+    library.open({ ...hanako, ended: [left] });
+    // 前の画面で開いていた分は、開き直した後に終わる
+    held.resolve(undefined);
+    expect(await before).toMatchObject({ status: 'failed' });
+    await library.sync();
+    expect(await read(library, file)).toEqual({ status: 'opened', bytes: jpeg() });
+  });
+
   it('断られたら、しばらく取りに行かない', async () => {
     const { second } = await withPaper();
     let calls = 0;

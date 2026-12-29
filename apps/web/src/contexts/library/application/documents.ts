@@ -533,6 +533,8 @@ export function createDocuments(host: {
           problem: error instanceof NotSentYet ? 'unsent' : host.failed(error),
         }))
         .then((opened) => {
+          // 待つ間に開き直した。前の棚での失敗を、開き直した後に持ち込まない
+          if (opening.get(file.id) !== next) return opened;
           opening.delete(file.id);
           if (opened.status === 'opened') resting.delete(file.id);
           // 電波がないだけなら、サーバーには届いていない。送るのを待つだけなら、送れば開ける
