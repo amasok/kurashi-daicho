@@ -48,6 +48,7 @@ test('ほかの画面が順番を返さなくても、することを見せ、�
   await expect(late(page)).toBeHidden();
   await page.clock.fastForward(1_000);
   await expect(late(page)).toBeVisible();
+  await expect(page.getByText('すべてのアプリを閉じてから')).toBeVisible();
   await expect(page.getByText('データは消さないでください')).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/stuck-start.png` });
 

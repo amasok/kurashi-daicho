@@ -92,11 +92,15 @@ export class PasskeySetup {
 
   async #create(locked: <T>(work: () => Promise<T>) => Promise<T>): Promise<CreatedPasskey> {
     const { challenge, rpId, registeredIds, name } = await locked(async () => {
+      // 順番を待つ間にやめていたら、頼まれていない確かめの画面を出さない
+      this.#checkNotDisposed();
       await this.#checkSession();
       const email = await this.#api.email();
+      this.#checkNotDisposed();
       return { ...(await this.#api.passkeyRegistrationChallenge()), name: email };
     });
     if (registeredIds.length >= MAX_PASSKEYS) throw new PasskeyError('passkey-limit');
+    this.#checkNotDisposed();
     const { attestation, place, prf } = await this.#authenticator.create({
       challenge,
       rpId,
@@ -143,8 +147,10 @@ export class PasskeySetup {
     if (resending && (await this.#isRegistered(attestation.id))) return;
     this.#checkNotDisposed();
     const authKey = await deriveAuthKey(this.#accountKey);
-    created.sent = true;
     try {
+      // 導く間にやめたら、端末からはもう消してある。サーバーにだけ足さない
+      this.#checkNotDisposed();
+      created.sent = true;
       await this.#api.addPasskey(authKey, challenge, { attestation, place, keyWrap });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;

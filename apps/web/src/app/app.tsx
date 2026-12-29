@@ -92,7 +92,13 @@ export function App({
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (
-        <Cover identity={identity} view={view} busy={state.busy} invited={invited} />
+        <Cover
+          identity={identity}
+          view={view}
+          busy={state.busy}
+          invited={invited}
+          drafting={state.drafting}
+        />
       ) : left ? (
         <LeftBehindScreen
           key={left.reason}
@@ -104,7 +110,7 @@ export function App({
           onDone={recheck}
         />
       ) : checking ? (
-        <LateCheck invited={invited} />
+        <LateCheck invited={invited} drafting={state.drafting} />
       ) : (
         <IdentityScreens
           identity={identity}

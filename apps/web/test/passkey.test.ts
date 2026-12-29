@@ -220,7 +220,7 @@ describe('パスキーを作る', () => {
   });
 
   it('ほかのタブの順番が来なくても「あとで」で進め、来たら確かめ直す', async () => {
-    const { browser, identity, authenticator } = await signUp();
+    const { browser, identity, authenticator, server } = await signUp();
     const { promise: stuck, resolve: release } = Promise.withResolvers<undefined>();
     const holding = browser.exclusive(() => stuck);
     const creating = identity.createPasskey();
@@ -232,7 +232,9 @@ describe('パスキーを作る', () => {
     release(undefined);
     await Promise.all([holding, creating, leaving]);
     expect(viewOf(identity, 'open').connection).toBe('online');
-    expect(authenticator.passkeys.size).toBe(0);
+    // やめた後に、確かめの画面を出さず、使い捨ての値も作らせない
+    expect(authenticator.asked).toEqual([]);
+    expect(server.calls).not.toContain('passkeyRegistrationChallenge');
   });
 
   it('送っている間に「あとで」で進んで、はっきり断られたら、端末からも消す', async () => {
@@ -248,6 +250,31 @@ describe('パスキーを作る', () => {
     release();
     await Promise.all([creating, leaving]);
     viewOf(identity, 'open');
+    expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
+  });
+
+  it('authKey を導く間に「あとで」で進んだら、端末から消したものを、サーバーに足さない', async () => {
+    const { identity, authenticator, server } = await signUp();
+    const { promise: gate, resolve: release } = Promise.withResolvers<undefined>();
+    const { promise: deriving, resolve: reached } = Promise.withResolvers<undefined>();
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle);
+    let count = 0;
+    const spy = vi.spyOn(crypto.subtle, 'deriveBits').mockImplementation(async (...args) => {
+      count += 1;
+      const isAuthKey = count === 2; // 1 回目は、PRF から包む鍵を導く
+      const bits = await derive(...args);
+      if (isAuthKey) {
+        reached(undefined);
+        await gate;
+      }
+      return bits;
+    });
+    const creating = identity.createPasskey();
+    await deriving;
+    const leaving = identity.leavePasskeySetup();
+    release(undefined);
+    await Promise.all([creating, leaving]);
+    spy.mockRestore();
     expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
   });
 });
