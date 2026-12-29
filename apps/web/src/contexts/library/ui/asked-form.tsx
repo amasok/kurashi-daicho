@@ -15,6 +15,7 @@ import {
   askedDates,
   type AskedFields,
   monthName,
+  type PersonBlock,
   toDatedPrice,
   toMovedDate,
 } from '../application/plan-input.ts';
@@ -58,7 +59,7 @@ function AskedForm({
   onDone,
 }: FormOf<AskedDate>) {
   const { asset } = product;
-  const { on, rounds, needsDistribution, isStopped, isBlocked } = seen;
+  const { on, rounds, needsDistribution, isStopped, blocked } = seen;
   const [input, setInput] = useState<AskedFields>({ price: '', distribution: '' });
   const answer = toDatedPrice(input, seen);
   const finish = (problem: WriteProblem | null) => {
@@ -143,11 +144,11 @@ function AskedForm({
           次の営業日の値段を何度も頼みましたが、見つかりませんでした。証券会社の画面で、買われた日を確かめてください。
         </p>
       )}
-      {isBlocked && (
-        <p className="note">
-          この日に持っていた口数が分からないので、再投資の分は計算できません。「買った・売った」で足してから、下の「飛ばす」を押してください。
+      {blocked.map((block) => (
+        <p key={block} className="note">
+          {BLOCK_TEXTS[block]}
         </p>
-      )}
+      ))}
       <AmountField
         {...set('price')}
         label={`この日の値段（${pricedUnitText(asset)}、円）`}
@@ -178,6 +179,14 @@ function AskedForm({
   );
 }
 
+const BLOCK_TEXTS: Record<PersonBlock, string> = {
+  'earlier-stopped':
+    '再投資の口数は、その前の分で決まります。「資産の更新」で、「要確認」の付いた前の日を先に決めてください。',
+  'unknown-held':
+    'この日に持っていた口数が分からないので、再投資の分は計算できません。「買った・売った」で足してから、下の「飛ばす」を押してください。',
+  'in-folded':
+    'この日のあたりの売買は、もう合計にまとめてあるので、間に足せない分があります。「買った・売った」の「実際の数に合わせる」で数を直してから、下の「飛ばす」を押してください。',
+};
 const ROUND_NAMES: Record<Round['kind'], string> = { plan: '積立', reinvest: '再投資' };
 
 /** 「はるとの分 積立 50,000円」と、買える口数 */
@@ -228,7 +237,10 @@ function MoveForm({
   const [text, setText] = useState<string>(seen.on);
   const moved = toMovedDate(text, product, seen);
   const form = useEntryForm({
-    mistakes: { moved: '約定の日を、いまと違う、買った日より後の日付で入れてください。' },
+    mistakes: {
+      moved:
+        '買われた日を、いまと違う、設定の月から 2 か月後までの日付で入れてください。持ち分の「買った日」より前にはできません。',
+    },
     disabled: !writable,
     problemText: problemTextFor(product),
     check: () => (moved ? null : 'moved'),

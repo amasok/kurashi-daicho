@@ -19,7 +19,7 @@ import {
 } from './product.ts';
 import { sized } from './record-input.ts';
 import {
-  blockOf,
+  blocksOf,
   distributionOf,
   dueRounds,
   hasRounds,
@@ -28,7 +28,7 @@ import {
   isMonthDay,
   isPlanAmount,
   monthAfter,
-  openMonths,
+  firstOpenMonth,
   type Round,
   type RoundKind,
   trackOf,
@@ -127,10 +127,10 @@ function filled(
   if (distribution !== undefined && !(isUnitPrice(distribution) && distribution < price)) {
     return 'invalid';
   }
-  const blocks = rounds.map((round) => blockOf(product, round, due));
-  if (blocks.includes('earlier-first')) return 'earlier-first';
-  // 計算できないものは、残しておく
-  const ready = rounds.filter((_, index) => blocks[index] === undefined);
+  const blocks = blocksOf(product, due);
+  if (rounds.some((round) => blocks.get(round) === 'earlier-first')) return 'earlier-first';
+  // 人が決めるのを待つものは残し、同じ日のほかの分は記録する
+  const ready = rounds.filter((round) => !blocks.has(round));
   if (distribution === undefined && ready.some(({ kind }) => kind === 'reinvest')) {
     return 'needs-distribution';
   }
@@ -216,8 +216,9 @@ function withDone(
   const marked = withTrack(product, lotId, kind, { ...track, done });
   const lot = product.lots?.find(({ id }) => id === lotId);
   const last = done.at(-1) ?? month;
-  const open = lot && openMonths(marked, lot, kind, last)[0];
-  const reached = open === undefined ? last : done.filter((each) => each < open).at(-1);
+  const open = lot && firstOpenMonth(marked, lot, kind);
+  const reached =
+    open === undefined || open > last ? last : done.filter((each) => each < open).at(-1);
   return withTrack(product, lotId, kind, trackWith(track, reached ?? until, done, moved));
 }
 
@@ -403,10 +404,15 @@ function mergedTrack(
     const [from, own, other] = [base, mine, theirs].map((track) =>
       track?.moved?.find((each) => each.month === month),
     );
-    if (!own || !other) return own ?? other ?? [];
+    if (!own || !other) {
+      const kept = own ?? other;
+      // 片方が、設定を替えて消したものは、戻さない
+      return !kept || isEqual(kept, from) ? [] : kept;
+    }
     if (isEqual(own, from)) return other;
     if (isEqual(other, from)) return own;
-    return own.on > other.on ? own : other;
+    if (own.on !== other.on) return own.on > other.on ? own : other;
+    return (own.tries ?? 0) > (other.tries ?? 0) ? own : other;
   });
   const done = [...(mine.done ?? []), ...(theirs.done ?? [])];
   return trackWith({ ...mine, ...theirs }, until, done, moved);

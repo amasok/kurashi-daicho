@@ -239,7 +239,10 @@ function PlanForm({
               set({ paidDay });
             }}
           />
-          {hasOthers && <p className="aside">決算日は、この銘柄の全部の持ち分に効きます。</p>}
+          <p className="aside">
+            {hasOthers && '決算日は、この銘柄の全部の持ち分に効きます。'}
+            替えると、まだ値段を待っている分も、新しい決算日で数えます。
+          </p>
         </>
       )}
       {(reinvests === YES ? paidMonths.length > 0 : isReinvesting) && (

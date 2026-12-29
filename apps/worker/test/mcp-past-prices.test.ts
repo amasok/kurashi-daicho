@@ -138,6 +138,20 @@ describe('update_assets の dates', () => {
     expect((await saved()).trades).toBeUndefined();
   });
 
+  it('「ない」の次の営業日と、止まった日は、値段を確かめていないので、頼むまで使わない', async () => {
+    const { update, saved, asked } = await start();
+    const result = await update({ dates: [{ on: '2026-10-13', none: true }, at('2026-10-14', 1)] });
+    expect(result).toMatchObject({ updated: true, ignoredDates: ['2026-10-14'] });
+    for (let count = 0; count < 10; count += 1) {
+      await update({ dates: [{ on: (await asked())?.[0], none: true }] });
+    }
+    expect((await asked())?.[0]).toBe('2026-11-10');
+    expect(await update({ dates: [at('2026-10-28', 1)] })).toMatchObject({
+      ...{ unchanged: true, ignoredDates: ['2026-10-28'] },
+    });
+    expect((await saved()).trades).toBeUndefined();
+  });
+
   it('決算日は、分配金を付けて、前の日から順に入れる', async () => {
     const { update, saved, asked } = await start();
     const paid = { ...at('2026-12-21'), distribution: 100 };

@@ -3,7 +3,7 @@ import { businessDayFrom, nextBusinessDay } from './business-day.ts';
 import { addMonths, type CalendarDate } from './calendar-date.ts';
 import { isMonth } from './dividend.ts';
 import { isPrice } from './estimate.ts';
-import { heldLot } from './holding.ts';
+import { heldLot, isInside } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import {
   type Asset,
@@ -101,6 +101,19 @@ export const planOf = (lot: Pick<Lot, 'plans'>): PlanTerm | undefined => {
   const last = planTerms(lot).at(-1);
   return last?.until === undefined ? last : undefined;
 };
+/** まだ記録する月のある積立。先の月でやめることにしていても、その月までは返す */
+export function runningPlanOf(
+  product: Pick<AnyProduct, 'rounds'>,
+  lot: Lot,
+  today: CalendarDate,
+): PlanTerm | undefined {
+  const track = trackOf(product, lot.id, 'plan');
+  const month = today.slice(0, 7);
+  const terms = planTerms(lot).filter(
+    ({ until }) => until === undefined || (until >= month && !isDone(track, until)),
+  );
+  return terms.find(({ from }) => from <= month) ?? terms[0];
+}
 /** 分配金を再投資しているか */
 export const reinvestOf = ({ reinvests }: Pick<Lot, 'reinvests'>): RoundTerm | undefined => {
   const last = inOrder(reinvests).at(-1);
@@ -166,14 +179,10 @@ function* openRounds(
   }
 }
 
-/** まだ済んでいない月。`last` の月まで */
-export function openMonths(product: AnyProduct, lot: Lot, kind: RoundKind, last: string): string[] {
-  const found: string[] = [];
-  for (const { round } of openRounds(product, lot, kind)) {
-    if (round.month > last) break;
-    found.push(round.month);
-  }
-  return found;
+/** まだ済んでいない、はじめの月。細工した記録では何千か月もあるので、1 つ見つけたら止める */
+export function firstOpenMonth(product: AnyProduct, lot: Lot, kind: RoundKind): string | undefined {
+  for (const { round } of openRounds(product, lot, kind)) return round.month;
+  return undefined;
 }
 
 /** 日の順。同じ日なら、積立が先 */
@@ -238,27 +247,47 @@ export function heldBefore(product: AnyProduct, lot: Lot, on: CalendarDate): num
   return quantity === 0 || isHolding(quantity) ? quantity : undefined;
 }
 
-/** 分配金を計算できないわけ */
+/** 値段があっても、まだ記録できないわけ */
 export type RoundBlock =
-  /** 同じ持ち分の、それより前の回が、まだ済んでいない */
+  /** 同じ持ち分の、それより前の回が、まだ済んでいない。値段を入れれば進む */
   | 'earlier-first'
-  /** 前の回が、人が日を決めるのを待っている */
+  /** 前の回が、人が決めるのを待っている */
   | 'earlier-stopped'
   /** その日の口数が分からない */
-  | 'unknown-held';
+  | 'unknown-held'
+  /** まとめた売買の途中の日で、間に足せない */
+  | 'in-folded';
 
-/** 再投資は、その日までの口数で決まるので、前の回から順に入れる。積立は、いつでも入れられる */
-export function blockOf(
+/** 記録できない回と、そのわけ。`due` は `dueRounds` が返した順のもの */
+export function blocksOf(
   product: AnyProduct,
-  { kind, lotId, on }: Round,
   due: readonly Round[],
-): RoundBlock | undefined {
-  if (kind === 'plan') return undefined;
-  const earlier = due.filter((each) => each.lotId === lotId && each.on < on);
-  if (earlier.some(({ isStopped }) => isStopped)) return 'earlier-stopped';
-  if (earlier.length > 0) return 'earlier-first';
-  const lot = product.lots?.find(({ id }) => id === lotId);
-  return lot && heldBefore(product, lot, on) !== undefined ? undefined : 'unknown-held';
+): ReadonlyMap<Round, RoundBlock> {
+  const blocks = new Map<Round, RoundBlock>();
+  for (const lotId of new Set(due.map((round) => round.lotId))) {
+    const lot = product.lots?.find(({ id }) => id === lotId);
+    const sums = (product.tradeSums ?? []).filter((sum) => sum.lotId === lotId);
+    /** これより前の日に、待っている回があるか。その中に、人が決めるものがあれば 'earlier-stopped' */
+    let waiting: RoundBlock | undefined;
+    /** 同じ日の回まで入れた、上の値。次の日から使う */
+    let next: RoundBlock | undefined;
+    let day = '';
+    for (const round of due) {
+      if (round.lotId !== lotId) continue;
+      if (round.on !== day) waiting = next;
+      day = round.on;
+      let block: RoundBlock | undefined;
+      if (sums.some((sum) => isInside(sum, round.on, 'buy'))) block = 'in-folded';
+      else if (round.kind === 'reinvest') {
+        const isKnown = lot && heldBefore(product, lot, round.on) !== undefined;
+        block = waiting ?? (isKnown ? undefined : 'unknown-held');
+      }
+      if (block) blocks.set(round, block);
+      const isForPerson = round.isStopped || (block !== undefined && block !== 'earlier-first');
+      next = isForPerson || next === 'earlier-stopped' ? 'earlier-stopped' : 'earlier-first';
+    }
+  }
+  return blocks;
 }
 
 /** 値段の要る日 */
@@ -274,10 +303,11 @@ export interface PastDate {
  */
 export function pastDates(product: AnyProduct, today: CalendarDate): PastDate[] {
   const due = dueRounds(product, today);
+  const blocks = blocksOf(product, due);
   const found = new Map<CalendarDate, boolean>();
   for (const round of due) {
     if (round.isStopped) continue;
-    const block = blockOf(product, round, due);
+    const block = blocks.get(round);
     // 前の日から順に入れてもらえば、入る
     if (block !== undefined && block !== 'earlier-first') continue;
     found.set(round.on, found.get(round.on) === true || round.kind === 'reinvest');

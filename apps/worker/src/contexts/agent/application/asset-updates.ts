@@ -271,13 +271,19 @@ function withPastPrices(
       asked.has(on) && price !== undefined && !priceChecked && last && isJump(price, last.price),
   );
   if (jumped) return { refusal: 'price-jump', date: jumped.on };
-  const answers = dates.map(({ on, price, distribution }): DatedPrice => ({
-    on: on as CalendarDate,
-    price,
-    distribution,
-  }));
+  // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
+  const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
+  const answers = dates
+    .filter(({ on }) => asked.has(on))
+    .map(({ on, price, distribution }): DatedPrice => ({
+      on: on as CalendarDate,
+      price,
+      distribution,
+    }));
   const filled = fillRounds(product, answers, today, at);
-  if ('product' in filled) return filled;
+  if ('product' in filled) {
+    return { product: filled.product, ignored: [...unasked, ...filled.ignored] };
+  }
   const refusal = assetProblemOr(filled.problem);
   // 理由を渡したので、記録は返らない
   return { refusal: typeof refusal === 'string' ? refusal : 'busy', date: filled.on };

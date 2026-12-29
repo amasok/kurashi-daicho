@@ -18,9 +18,9 @@ import {
   nextRound,
   oneBarOf,
   oneLine,
-  planOf,
   type Quote,
   quotesOf,
+  runningPlanOf,
   SPLIT_ORIGIN,
   totalWeight,
   type TradeRow,
@@ -38,6 +38,7 @@ import {
   typeName,
   weightText,
 } from '../application/asset-input.ts';
+import { monthName } from '../application/plan-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
@@ -268,7 +269,7 @@ function LotPlan({
   today: CalendarDate;
 }) {
   if (!hasRounds(product)) return null;
-  const plan = planOf(lot);
+  const plan = runningPlanOf(product, lot, today);
   const [saving, paying] = (['plan', 'reinvest'] as const).map((kind) =>
     nextRound(product, lot, kind, today),
   );
@@ -282,6 +283,9 @@ function LotPlan({
           <span className="whole">
             <Amount value={plan.amount} />
           </span>
+          {plan.until !== undefined && (
+            <span className="whole">（{monthName(plan.until)}の分まで）</span>
+          )}
         </p>
       )}
       {saving && <p className="aside">次の約定は {dateText(saving.on)}</p>}

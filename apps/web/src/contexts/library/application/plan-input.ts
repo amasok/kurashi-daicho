@@ -1,5 +1,5 @@
 import {
-  blockOf,
+  blocksOf,
   type CalendarDate,
   type DatedPrice,
   distributedOn,
@@ -18,6 +18,7 @@ import {
   type Product,
   reinvestOf,
   type Round,
+  type RoundBlock,
   type RoundKind,
   settlesOn,
   trackOf,
@@ -199,6 +200,8 @@ export const seenPlan = (product: AnyProduct, lotId: string) => {
 };
 export type SeenPlan = NonNullable<ReturnType<typeof seenPlan>>;
 
+export type PersonBlock = Exclude<RoundBlock, 'earlier-first'>;
+
 /** 値段を待っている 1 日。同じ日に、何人かの分がある */
 export interface AskedDate {
   readonly on: CalendarDate;
@@ -206,19 +209,27 @@ export interface AskedDate {
   readonly needsDistribution: boolean;
   /** 次の営業日を何度も頼んだので、もうエージェントには頼まない */
   readonly isStopped: boolean;
-  /** 数が合わないか、分からないので、計算できない分がある */
-  readonly isBlocked: boolean;
+  /** 人が決めるのを待っていて、値段があっても記録できない分のわけ */
+  readonly blocked: readonly PersonBlock[];
 }
 
 export function askedDates(product: AnyProduct, today: CalendarDate): AskedDate[] {
   const due = dueRounds(product, today);
+  const blocks = blocksOf(product, due);
   return [...new Set(due.map(({ on }) => on))].map((on) => {
     const rounds = due.filter((round) => round.on === on);
     return {
       ...{ on, rounds },
       needsDistribution: rounds.some(({ kind }) => kind === 'reinvest'),
       isStopped: rounds.every(({ isStopped }) => isStopped),
-      isBlocked: rounds.some((round) => blockOf(product, round, due) === 'unknown-held'),
+      blocked: [
+        ...new Set(
+          rounds.flatMap((round) => {
+            const block = blocks.get(round);
+            return block === undefined || block === 'earlier-first' ? [] : [block];
+          }),
+        ),
+      ],
     };
   });
 }
@@ -251,7 +262,7 @@ export function toDatedPrice(
     : { on, price: value, distribution: paid };
 }
 
-/** 人が決める約定の日。どの持ち分も買う前にはできない */
+/** 人が決める約定の日。どの持ち分も買う前にはできない。書き間違いで、ずっと先の日にもしない */
 export function toMovedDate(
   text: string,
   { lots = [] }: Pick<AnyProduct, 'lots'>,
@@ -259,6 +270,10 @@ export function toMovedDate(
 ): CalendarDate | undefined {
   const moved = parseCalendarDate(text);
   if (!moved || moved === on) return undefined;
+  const month = moved.slice(0, 7);
+  if (rounds.some((round) => month < round.month || month > monthAfter(round.month, 2))) {
+    return undefined;
+  }
   const isEarly = rounds.some(({ lotId }) => {
     const boughtOn = lots.find(({ id }) => id === lotId)?.boughtOn;
     return boughtOn !== undefined && moved < boughtOn;

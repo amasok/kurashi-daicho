@@ -210,7 +210,7 @@ export {
 } from './trade-record.ts';
 export { isSplitTaken, SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 export {
-  blockOf,
+  blocksOf,
   distributedOn,
   distributionOf,
   dueRounds,
@@ -224,6 +224,7 @@ export {
   pastDates,
   planOf,
   reinvestOf,
+  runningPlanOf,
   type Round,
   type RoundBlock,
   type RoundKind,

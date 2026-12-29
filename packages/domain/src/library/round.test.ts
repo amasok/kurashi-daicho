@@ -13,7 +13,7 @@ import {
   setPlan,
   skipRound,
 } from './round-record.ts';
-import { dueRounds, nextRound, pastDates, settlesOn, trackOf } from './round.ts';
+import { dueRounds, nextRound, runningPlanOf, pastDates, settlesOn, trackOf } from './round.ts';
 import { careIdOf, date, fund, stock } from './test-support.ts';
 import { removeTrade } from './trade-record.ts';
 
@@ -236,6 +236,62 @@ describe('分配金の再投資', () => {
   });
 });
 
+describe('人が決めるのを待つもの', () => {
+  const sumOf = (kind: string, from: string, to: string) => ({
+    ...{ id: careIdOf(90), lotId: HARUTO, kind, count: 2, quantity: '20000', amount: '0' },
+    ...{ unpriced: 2, from: date(from), to: date(to) },
+  });
+  const other = { id: MIO, quantity: 1, plans: [{ amount: 1000, day: 20, from: '2026-12' }] };
+  /** 6 月の決算日の口数が分からない */
+  const unknown: Product = {
+    ...lotOf({ reinvests: [{ from: '2026-06' }] }, { distribution: { day: 20, months: [6, 12] } }),
+    tradeSums: [sumOf('buy', '2026-05-01', '2026-07-01')],
+  };
+
+  it('口数の分からない再投資があれば、その後の決算日も頼まない', () => {
+    expect(dueRounds(unknown, date('2026-12-28'))).toHaveLength(2);
+    expect(asked(unknown, '2026-12-28')).toEqual([]);
+  });
+
+  it('同じ日の、ほかの人の積立は記録する', () => {
+    const product = { ...unknown, lots: [...(unknown.lots ?? []), other] };
+    expect(asked(product, '2026-12-28')).toEqual(['2026-12-21']);
+    const after = filled(product, '2026-12-28', ['2026-12-21', 20_000]);
+    expect(after.trades?.map(({ lotId }) => lotId)).toEqual([MIO]);
+  });
+
+  it('まとめた売りの途中に入る積立は頼まず、ほかの日と、ほかの人の分は記録する', () => {
+    const product = { ...fund, tradeSums: [sumOf('sell', '2026-10-01', '2026-10-30')] };
+    const after = filled(product, '2026-12-15', ['2026-10-13', 20_000], ['2026-11-10', 20_000]);
+    expect(after.trades?.map(({ lotId, on }) => `${lotId} ${on}`)).toEqual([
+      `${MIO} 2026-10-13`,
+      `${HARUTO} 2026-11-10`,
+      `${MIO} 2026-11-10`,
+    ]);
+    expect(asked(after, '2026-12-15')).toEqual(['2026-12-10']);
+  });
+});
+
+it('済んだ月がずっと先にある細工した記録でも、1 か月ずつ調べない', () => {
+  const lots = Array.from({ length: 40 }, (_, index) => ({
+    ...{ id: careIdOf(index + 1), quantity: 1 },
+    plans: [{ amount: 1000, day: 1, from: '1900-01' }],
+  }));
+  const rounds = lots.map(({ id }) => ({ id, plan: { done: ['2999-12'] } }));
+  const [first] = pastDates({ ...lotOf({}), lots, rounds }, TODAY);
+  if (!first) throw new Error('頼む日がない');
+  const start = Date.now();
+  const result = fillRounds(
+    { ...lotOf({}), lots, rounds },
+    [{ on: first.on, price: 100 }],
+    TODAY,
+    NOW,
+  );
+  expect('product' in result).toBe(true);
+  // 1 か月ずつ調べると、1 秒近くかかる
+  expect(Date.now() - start).toBeLessThan(200);
+});
+
 describe('設定を替える', () => {
   const input = (part: Partial<PlanInput> = {}): PlanInput => ({
     ...{ settlesNextDay: false, ...part },
@@ -279,6 +335,13 @@ describe('設定を替える', () => {
       '2026-12-02',
       '2026-12-10',
     ]);
+  });
+
+  it('先の月からやめても、それまでの積立は続いている', () => {
+    const [lot] = set(fund, { plan: { stopsAt: '2027-03' } }).lots ?? [];
+    if (!lot) throw new Error('持ち分がない');
+    expect(runningPlanOf(fund, lot, TODAY)).toMatchObject({ amount: 50_000, until: '2027-02' });
+    expect(runningPlanOf(fund, lot, date('2027-03-01'))).toBeUndefined();
   });
 
   it('決まりに合わない値と、投資信託でないものは断る', () => {
@@ -356,6 +419,17 @@ describe('2 台で変える', () => {
     expect(trackOf(both, HARUTO, 'plan')).toEqual({ until: '2026-10' });
   });
 
+  it('設定を替えて消した約定の日は、もう片方が値段だけを書いていても戻らない', () => {
+    const start = filled(fund, '2026-12-15', ['2026-10-13']);
+    const plan = { amount: 1000, day: 25, from: '2026-10' };
+    const mine = done(setPlan(start, HARUTO, { plan, settlesNextDay: false }, NOW));
+    const theirs = filled(start, '2026-12-15', ['2026-11-10', 20_000]);
+    for (const both of [merged(start, mine, theirs), merged(start, theirs, mine)]) {
+      const own = dueRounds(both, TODAY).filter(({ lotId }) => lotId === HARUTO);
+      expect(own.map(({ on }) => on)).toEqual(['2026-10-26']);
+    }
+  });
+
   it('日を替えたものは後の日を取り、片方で済んでいれば済んだことにする', () => {
     const mine = filled(fund, '2026-12-15', ['2026-10-13'], ['2026-10-14'], ['2026-11-10']);
     const theirs = filled(fund, '2026-12-15', ['2026-10-13'], ['2026-11-10', 20_000]);
@@ -378,14 +452,4 @@ describe('2 台で変える', () => {
     const theirs = done(addLot(start, { id: careIdOf(9), quantity: 1 }, NOW));
     expect(merged(start, mine, theirs).rounds?.map(({ id }) => id)).toEqual([MIO]);
   });
-});
-
-it('売った分をまとめた合計の途中に入る日は断る', () => {
-  const sum = {
-    ...{ id: careIdOf(90), lotId: HARUTO, kind: 'sell', count: 2, quantity: '20000' },
-    ...{ amount: '0', unpriced: 2, from: date('2026-10-01'), to: date('2026-10-30') },
-  };
-  expect(fill({ ...fund, tradeSums: [sum] }, '2026-12-15', ['2026-10-13', 20_000])).toBe(
-    'in-folded',
-  );
 });

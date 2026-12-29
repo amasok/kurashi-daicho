@@ -183,6 +183,7 @@ describe('足りない日の値段', () => {
     const seen = askedIn(held.product);
     expect(toMovedDate('2026-11-10', held.product, seen)).toBeUndefined();
     const moved = toMovedDate('2026-11-12', held.product, seen);
+    expect(toMovedDate('2062-11-12', held.product, seen)).toBeUndefined();
     if (!moved) throw new Error('読めない');
     await entries.moveRounds('p', seen, moved, TODAY);
     const next = askedIn(held.product, '2026-11-12');
@@ -191,6 +192,18 @@ describe('足りない日の値段', () => {
     await entries.skipRound('p', next, round, TODAY);
     expect(askedDates(held.product, TODAY).map(({ on }) => on)).toEqual(['2026-12-10']);
     expect(held.product.trades).toBeUndefined();
+  });
+
+  it('人が決めるのを待つ分には、わけを出す', () => {
+    const rounds = [
+      { id: LOT.id, plan: { moved: [{ month: '2026-11', on: day('2026-11-25'), tries: 11 }] } },
+    ];
+    const product = fund([{ ...SAVING, ...PAID, plans: SAVING.plans ?? [] }], {
+      ...YEARLY,
+      rounds,
+    });
+    expect(askedIn(product, '2026-11-25')).toMatchObject({ isStopped: true, blocked: [] });
+    expect(askedIn(product, '2026-12-11').blocked).toEqual(['earlier-stopped']);
   });
 
   it('買った日より前には直せない', () => {

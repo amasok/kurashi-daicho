@@ -29,9 +29,9 @@ import {
   type LotInput,
   perOf,
   type Product,
-  planOf,
   quotesOf,
   reinvestOf,
+  runningPlanOf,
   removeDividendRecord,
   removeLot,
   removeTrade,
@@ -136,7 +136,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       .map(({ on, price }) => ({ on, price })),
     lots: figures.map(({ lot, figures: { value, cost } }) => ({
       ...shownLot(lot),
-      ...shownPlan(product, lot.start),
+      ...shownPlan(product, lot.start, today),
       value,
       paid: cost,
     })),
@@ -158,11 +158,15 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
 }
 
 /** 積立と再投資。アプリが記録するので、エージェントが売買として足さないように見せる */
-function shownPlan(product: AnyProduct, lot: Lot) {
+function shownPlan(product: AnyProduct, lot: Lot, today: CalendarDate) {
   if (!hasRounds(product)) return {};
-  const plan = planOf(lot);
+  const plan = runningPlanOf(product, lot, today);
   return {
-    ...(plan && { monthlyPlan: { amount: plan.amount, day: plan.day, from: plan.from } }),
+    ...(plan && {
+      monthlyPlan: {
+        ...{ amount: plan.amount, day: plan.day, from: plan.from, until: plan.until },
+      },
+    }),
     ...(reinvestOf(lot) && { reinvestsDistributions: true }),
   };
 }

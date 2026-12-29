@@ -69,7 +69,7 @@ export function StaleAssetsScreen({
                         {dateText(on)}の値段{each.needsDistribution && 'と分配金'}
                       </span>
                     </div>
-                    {(each.isStopped || each.isBlocked) && (
+                    {(each.isStopped || each.blocked.length > 0) && (
                       <strong className="days-left" data-soon="true">
                         要確認
                       </strong>
