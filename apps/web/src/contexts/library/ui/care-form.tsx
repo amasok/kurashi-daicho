@@ -98,10 +98,13 @@ export function OdometerField({
 export function ShopAndNote({
   field,
   value,
+  shops = [],
   onChange,
 }: {
   field: FieldOf;
   value: Pick<CareRecordFields, 'shop' | 'note'>;
+  /** 前に入れた店。候補に出す */
+  shops?: readonly string[];
   onChange: (part: Partial<Pick<CareRecordFields, 'shop' | 'note'>>) => void;
 }) {
   return (
@@ -110,6 +113,7 @@ export function ShopAndNote({
         {...field('shop')}
         label="店"
         maxLength={MAX_SHOP_LENGTH}
+        suggestions={shops}
         value={value.shop}
         onChange={(shop) => {
           onChange({ shop });

@@ -37,7 +37,7 @@ import {
   isSending,
   waitingText,
 } from './messages.ts';
-import { Fuel } from './fuel.tsx';
+import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
 import { DELETED_PATH, productPath } from './navigation.ts';
@@ -178,6 +178,7 @@ export function ProductScreen({
         {isAbove && documents}
         <Deadlines {...sections} />
         {accepts(kind, 'fuel') && <Fuel {...sections} />}
+        <CarLogLink {...sections} />
         {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
         <Payments {...sections} />

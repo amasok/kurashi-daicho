@@ -8,6 +8,7 @@ import {
   fuelPriceRise,
   type FuelYear,
   fuelYearsOf,
+  hasCarLog,
   literPrice,
   oneLine,
 } from '@torisetsu/domain/library';
@@ -20,7 +21,8 @@ import { Amount, useAmountsHidden } from './amount.tsx';
 import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
 import { FillPanel } from './fuel-form.tsx';
 import { dateText, roundedUnitPrice } from './messages.ts';
-import { fillPath } from './navigation.ts';
+import { carLogPath, fillPath } from './navigation.ts';
+import { Icon } from './pictures.tsx';
 
 const NEEDS = {
   'one-more': 'あと 1 回、満タンの記録に走行距離を入れると、燃費が出ます。',
@@ -83,12 +85,23 @@ export function Fuel(props: SectionProps) {
   );
 }
 
+/** 給油とメンテを合わせて眺める画面への入口。手放した車でも、見るだけの人でも開ける */
+export function CarLogLink({ entry, navigation }: Pick<SectionProps, 'entry' | 'navigation'>) {
+  if (!hasCarLog(entry.product)) return null;
+  return (
+    <navigation.Link to={carLogPath(entry.id)} className="section-action car-log-link">
+      費用と燃費の動きを見る
+      <Icon name="forward" size={20} />
+    </navigation.Link>
+  );
+}
+
 const doneText = (on: CalendarDate, isFolded: boolean): string =>
   isFolded
     ? `${dateText(on)}の給油を記録しました。残っているどの記録よりも古いので、${on.slice(0, 4)}年の合計に入れました。1 回ずつの並びには出ません。`
     : `${dateText(on)}の給油を記録しました。`;
 
-const economyText = (perLiter: number): string =>
+export const economyText = (perLiter: number): string =>
   `${perLiter.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/L`;
 
 /** 燃費と、1 km あたりの額と、1 L の値段。出せないものは、何があれば出るかを書く */
@@ -192,28 +205,43 @@ function Records({ entry, navigation, today, disabled }: SectionProps) {
           ))}
         </ul>
       )}
-      {years.length > 0 && (
-        <div className="fuel-years">
-          <h3>古い分の、年ごとの合計</h3>
-          <p className="aside">
-            古い給油は、1 回ずつではなく、合計で残します。
-            {fills.length > 0 && '上に並んでいる分は、入っていません。'}
-          </p>
-          <ul className="rows">
-            {years.map((each) => (
-              <HistoryRow
-                key={each.year}
-                to={null}
-                Link={navigation.Link}
-                title={`${String(each.year)}年`}
-                details={yearDetails(each)}
-                amount={each.price > 0 && <Amount value={each.price} />}
-              />
-            ))}
-          </ul>
-        </div>
-      )}
+      <FuelYears years={years} isBelowFills={fills.length > 0} Link={navigation.Link} />
     </details>
+  );
+}
+
+/** 古い分の、年ごとの合計。新しいものから */
+export function FuelYears({
+  years,
+  isBelowFills,
+  Link,
+}: {
+  years: readonly FuelYear[];
+  /** 上に、1 回ずつの給油が並んでいる */
+  isBelowFills: boolean;
+  Link: SectionProps['navigation']['Link'];
+}) {
+  if (years.length === 0) return null;
+  return (
+    <div className="fuel-years">
+      <h3>古い分の、年ごとの合計</h3>
+      <p className="aside">
+        古い給油は、1 回ずつではなく、合計で残します。
+        {isBelowFills && '上に並んでいる分は、入っていません。'}
+      </p>
+      <ul className="rows">
+        {years.map((each) => (
+          <HistoryRow
+            key={each.year}
+            to={null}
+            Link={Link}
+            title={`${String(each.year)}年`}
+            details={yearDetails(each)}
+            amount={each.price > 0 && <Amount value={each.price} />}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 

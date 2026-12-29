@@ -176,6 +176,16 @@ export {
   removeFill,
   replaceFill,
 } from './fuel.ts';
+export {
+  type CarLog,
+  carLog,
+  type CarLogBar,
+  type CarLogMonth,
+  type CarLogPeriod,
+  type CarLogRow,
+  type CarLogShop,
+  hasCarLog,
+} from './car-log.ts';
 export { newestFills } from './fuel-fold.ts';
 export { fittedFuel } from './record-input.ts';
 export { isPrice, type Spending } from './estimate.ts';
@@ -295,7 +305,7 @@ export {
 } from './product.ts';
 export { matchesSearch, searchKeys } from './search.ts';
 export { unitKey } from './quantity.ts';
-export { isSameName, similarTo } from './similar.ts';
+export { isSameName, nameKey, similarTo } from './similar.ts';
 export {
   nearestWarranty,
   WARRANTY_NAMES,
