@@ -46,6 +46,14 @@ export {
 export { hidesShown, historyOf, type Renewal, renewDeadline, twinsOf } from './history.ts';
 export { accepts, type Kind, kindOf, type KindRule, KINDS } from './kinds.ts';
 export {
+  loanEstimate,
+  type LoanEstimate,
+  type LoanProblem,
+  MAX_LOAN_RATE,
+  percentOfRate,
+  rateOfPercent,
+} from './loan.ts';
+export {
   type AmountChange,
   amountChanges,
   currentPrice,
@@ -267,6 +275,7 @@ export {
   MIN_QUANTITY,
   type NewerProduct,
   type ParsedProduct,
+  type Loan,
   type Payment,
   parseProduct,
   type Picture,

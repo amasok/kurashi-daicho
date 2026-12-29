@@ -519,6 +519,10 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     const { action } = value as Deadline;
     return isKnownAction(action) ? {} : { action };
   },
+  payment: (value) => {
+    const { loan } = value as Payment;
+    return loan ? unknownFields(loan, KNOWN_FIELDS.loan) : {};
+  },
   disposal: (value) => {
     const { how } = value as Disposal;
     return how === undefined || isKnownHow(how) ? {} : { how };

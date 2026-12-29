@@ -1,4 +1,4 @@
-import { addMonths, type CalendarDate } from './calendar-date.ts';
+import { addMonths, type CalendarDate, calendarMonthsBetween } from './calendar-date.ts';
 import { isPeriod } from './deadlines.ts';
 import { historyOf, smallestOf } from './history.ts';
 import {
@@ -126,40 +126,67 @@ export function amountChanges(product: AnyProduct, paymentId: string): AmountCha
   });
 }
 
+/** 払う日と、その日の金額 */
+export interface PaymentDay extends Price {
+  readonly on: CalendarDate;
+}
+
+/** 日付として読める、最後の日。続く支払いを、ここまでで止める */
+const LAST_DAY = '2999-12-31' as CalendarDate;
+
 /**
- * 払った額の目安 (円)。金額の記録ごとに、その日から `every` か月ごとに、次の記録か、止めた日か、
- * 手放した日か、今日まで払ったとみなす。止めた日と手放した日の分は数えない。同じ期限を 2 台が違う金額で更新していたら、ID が小さいほうだけを数える
+ * 払う日を、古い順に 1 つずつ。金額の記録ごとに、その日から `every` か月ごとに、次の記録か、止めた日か、
+ * 手放した日の前まで。先の日も続くので、使う側で止める。同じ期限を 2 台が違う金額で更新していたら、
+ * ID が小さいほうだけを数える
+ * @param after これより後の日だけにする
  */
-export function paidEstimate(
+export function* paymentDays(
   product: AnyProduct,
   { id, stoppedOn }: Payment,
-  today: CalendarDate,
-): number {
+  after?: CalendarDate,
+): Generator<PaymentDay, void> {
   const amounts = smallestOf(amountsOf(product, id), (entry) =>
     entry.deadlineId === undefined || entry.previousDueOn === undefined
       ? entry.id
       : `${entry.deadlineId} ${entry.previousDueOn}`,
   );
-  return amounts.reduce((total, entry, index) => {
+  const isWanted = (on: CalendarDate) => after === undefined || on > after;
+  for (const [index, entry] of amounts.entries()) {
     const next = amounts[index + 1];
+    // 次の記録までの日は、どれも `after` 以前
+    if (next && !isWanted(next.on)) continue;
     const isPaid = (on: CalendarDate) =>
-      on <= today &&
+      on <= LAST_DAY &&
       (stoppedOn === undefined || on < stoppedOn) &&
       (product.disposedOn === undefined || on < product.disposedOn) &&
       (next === undefined || on < next.on);
-    if (!isPaid(entry.on)) return total;
-    let count = 1;
-    let isLate = false;
+    if (!isPaid(entry.on)) continue;
+    const { amount, every } = entry;
+    if (isWanted(entry.on)) yield { on: entry.on, amount, every };
     const start = nextCycle(entry);
-    for (let months = entry.every; ; months += entry.every) {
+    // `after` の月までの回は、たどらずに飛ばす
+    const skipped = after ? Math.floor(calendarMonthsBetween(start, after) / every) : 0;
+    for (let months = Math.max(1, skipped) * every; ; months += every) {
       const on = addMonths(start, months);
       if (!isPaid(on)) break;
-      count += 1;
-      isLate ||= next?.previousDueOn !== undefined && on >= next.previousDueOn;
+      // 期限を過ぎてから更新したら、期限の日の分は、次の記録で払っている
+      const isLate =
+        next?.previousDueOn !== undefined &&
+        on >= next.previousDueOn &&
+        (months === every || addMonths(start, months - every) < next.previousDueOn);
+      if (!isLate && isWanted(on)) yield { on, amount, every };
     }
-    // 期限を過ぎてから更新したら、期限の日の分は、次の記録で払っている
-    return total + entry.amount * (isLate ? count - 1 : count);
-  }, 0);
+  }
+}
+
+/** 払った額の目安 (円)。今日までの分を、すべて払ったとみなす */
+export function paidEstimate(product: AnyProduct, payment: Payment, today: CalendarDate): number {
+  let total = 0;
+  for (const { on, amount } of paymentDays(product, payment)) {
+    if (on > today) break;
+    total += amount;
+  }
+  return total;
 }
 
 /** 期限より早く更新したら、次に払うのは、更新した日からではなく、前の期限から数えた日 */

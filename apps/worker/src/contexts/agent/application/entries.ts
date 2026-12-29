@@ -15,13 +15,17 @@ import {
   isPeriod,
   type Kind,
   kindOf,
+  type Loan,
+  loanEstimate,
   MAX_DEADLINES,
   MAX_HISTORY,
   MAX_PAYMENTS,
   nextDueOn,
   type Payment,
   payingOf,
+  percentOfRate,
   type Product,
+  rateOfPercent,
   renewDeadline,
   sameToAgent,
   twinsOf,
@@ -75,9 +79,17 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
         nextDueOn: action === 'auto' ? nextDueOn(deadline, today) : undefined,
       };
     }),
-    payments: product.payments?.map(({ id, name, deadlineId, stoppedOn }) => {
-      const { amount, every } = priceOf(product, id, today) ?? {};
-      return { id, name, amount, every, deadlineId, stoppedOn };
+    payments: product.payments?.map((payment) => {
+      const { id, name, deadlineId, stoppedOn, loan } = payment;
+      const own = withHistoryOf(product, id);
+      const { amount, every } = currentPrice(own, id, today) ?? {};
+      return {
+        ...{ id, name, amount, every, deadlineId, stoppedOn },
+        loan: loan && {
+          ...{ balance: loan.balance, on: loan.on, ratePercent: percentOfRate(loan.rate) },
+          estimate: loanEstimate(own, payment, today),
+        },
+      };
     }),
     history:
       history &&
@@ -186,7 +198,34 @@ export interface PaymentToAdd {
   readonly every: number;
   /** この金額になった日。なければ今日 */
   readonly startsOn?: string | undefined;
+  readonly loan?: LoanToSet | undefined;
 }
+
+/** ローンの、ある日の残高と金利。いつも 3 つそろえて渡す */
+export interface LoanToSet {
+  readonly balance: number;
+  readonly on: string;
+  readonly ratePercent: number;
+}
+
+/** 新しい画面が足した項目は残す */
+const loanOf = ({ balance, on, ratePercent }: LoanToSet, found?: Loan): Loan => ({
+  ...found,
+  ...{ balance, on: on as CalendarDate, rate: rateOfPercent(ratePercent) },
+});
+
+/** 先の日の残高では、いまの残りを出せない。前から入っているものは断らない */
+const isLoanAhead = (
+  loan: LoanToSet | null | undefined,
+  today: CalendarDate,
+  found?: Loan,
+): boolean => !!loan && loan.on > today && loan.on !== found?.on;
+
+/** 新しい記録に入れるローンの、残高の日が先か */
+export const hasLoanAhead = (
+  payments: readonly PaymentToAdd[] | undefined,
+  today: CalendarDate,
+): boolean => (payments ?? []).some(({ loan }) => isLoanAhead(loan, today));
 
 /** null は「空にする」 */
 type CancellationChange = {
@@ -226,8 +265,9 @@ export interface EntryChanges {
 }
 type DeadlineChange = NonNullable<EntryChanges['deadlines']>[number];
 type PaymentChange = { readonly id?: string | undefined } & {
-  readonly [Name in keyof PaymentToAdd]?: PaymentToAdd[Name] | undefined;
+  readonly [Name in keyof Omit<PaymentToAdd, 'loan'>]?: PaymentToAdd[Name] | undefined;
 } & {
+  readonly loan?: LoanToSet | null | undefined;
   readonly deadlineId?: string | null | undefined;
   readonly stoppedOn?: string | null | undefined;
 };
@@ -245,13 +285,14 @@ export type EntryProblem =
   | 'history-price'
   /** 直すと、ほかの記録と同じになる */
   | 'same-history'
+  | 'future-date'
   | 'not-renewable'
   | 'not-later';
 
 /** 空にするか、消す。もう空かどうかは見ない */
 export const isEmptyingEntries = (change: EntryChanges): boolean =>
   (change.payments ?? []).some(
-    ({ deadlineId, stoppedOn }) => deadlineId === null || stoppedOn === null,
+    ({ deadlineId, stoppedOn, loan }) => deadlineId === null || stoppedOn === null || loan === null,
   ) ||
   change.cancellation === null ||
   Object.values(change.cancellation ?? {}).includes(null) ||
@@ -444,7 +485,7 @@ function changePayments(
 /** 金額は支払いに持たず、記録に足す。前の金額は消さない */
 function changePayment(
   product: Product,
-  { id, name, amount, every, startsOn, deadlineId, stoppedOn }: PaymentChange,
+  { id, name, amount, every, startsOn, deadlineId, stoppedOn, loan }: PaymentChange,
   today: CalendarDate,
   isComparable: (id: string) => boolean,
 ): { readonly product: Product; readonly matchedId: string | undefined } | EntryProblem {
@@ -456,11 +497,15 @@ function changePayment(
     // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
     const price = priceOf(product, payment.id, on);
     const isSamePrice = price?.amount === amount && price?.every === every;
-    const isSame = payment.deadlineId === deadlineId && payment.stoppedOn === stoppedOn;
+    const isSame =
+      payment.deadlineId === deadlineId &&
+      payment.stoppedOn === stoppedOn &&
+      isEqual(payment.loan, loan ? loanOf(loan, payment.loan) : undefined);
     return sameToAgent(name, payment.name) === payment.name && isSamePrice && isSame;
   });
   if (id !== undefined && !found) return 'unknown-item';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
+  if (isLoanAhead(loan, today, found?.loan)) return 'future-date';
   if (
     typeof deadlineId === 'string' &&
     deadlineId !== found?.deadlineId &&
@@ -474,6 +519,7 @@ function changePayment(
     name: sameToAgent(name, found?.name) ?? found?.name,
     deadlineId: deadlineId === undefined ? found?.deadlineId : (deadlineId ?? undefined),
     stoppedOn: stoppedOn === undefined ? found?.stoppedOn : (stoppedOn ?? undefined),
+    loan: loan === undefined ? found?.loan : loan ? loanOf(loan, found?.loan) : undefined,
   }) as Payment;
   const changed = {
     ...product,
@@ -550,11 +596,11 @@ export function newEntries(
   payments: readonly PaymentToAdd[] = [],
   today: CalendarDate,
 ): Pick<Product, 'deadlines' | 'payments' | 'history'> {
-  const priced = payments.map(({ name, amount, every, startsOn = today }) => {
+  const priced = payments.map(({ name, amount, every, startsOn = today, loan }) => {
     const paymentId = crypto.randomUUID();
     const on = startsOn as CalendarDate;
     return {
-      payment: { id: paymentId, name },
+      payment: { id: paymentId, name, ...(loan && { loan: loanOf(loan) }) },
       entry: { id: crypto.randomUUID(), on, paymentId, amount, every },
     };
   });

@@ -38,6 +38,8 @@ const CONTRACT = {
   cancellation: { web: true, phone: '0000', fee: 'なし', x: 1 },
 };
 
+const LOAN = { balance: 10_000_000, on: TODAY, ratePercent: 1 };
+
 interface Written {
   readonly updated?: boolean;
   readonly added?: boolean;
@@ -279,6 +281,20 @@ describe('足す', () => {
       [{ payments: [{ name: 'ひみつ', amount: 1 }] }, 'payments の every'],
       [{ payments: [{ ...payment, name: '\u200B' }] }, 'payments の name'],
       [{ payments: Array(11).fill(payment) }, '10 個'],
+      ...(
+        [
+          [{ ...LOAN, balance: undefined }, 'loan の balance'],
+          [{ ...LOAN, balance: 1_000_000_000 }, 'loan の balance'],
+          [{ ...LOAN, on: '2026-02-29' }, 'loan の on'],
+          [{ ...LOAN, on: '2026-12-27' }, 'ローンの残高の日'],
+          [{ ...LOAN, ratePercent: -1 }, 'ratePercent'],
+          [{ ...LOAN, ratePercent: 100.001 }, 'ratePercent'],
+          [{ ...LOAN, ratePercent: 1.2345 }, 'ratePercent'],
+          [{ ...LOAN, ratePercent: 'ひみつ' }, 'ratePercent'],
+          [{ ...LOAN, rate: 1 }, '3 つとも'],
+          [null, '3 つとも'],
+        ] as const
+      ).map(([loan, expected]) => [{ payments: [{ ...payment, loan }] }, expected] as const),
       [{ kind: 'contract', cancellation: { phone: '' } }, 'cancellation の phone'],
       [{ kind: 'contract', cancellation: { fee: 'ひ'.repeat(201) } }, '200 文字'],
       [{ kind: 'contract', cancellation: { url: 'javascript:ひみつ' } }, 'cancellation の url'],
@@ -914,5 +930,65 @@ describe('手放した・解約した', () => {
     expect(await editor.read('add_product', { ...again, notDuplicateOf: [id] })).toMatchObject({
       added: true,
     });
+  });
+});
+
+describe('ローンの返済', () => {
+  const HOME = {
+    kind: 'home',
+    name: '架空の家',
+    payments: [{ id: P1, name: '住宅ローン', x: 1 }],
+    history: [{ id: H1, on: '2020-01-27', paymentId: P1, amount: 28_228, every: 1 }],
+  };
+  const estimate = {
+    status: 'repaying',
+    balance: 10_000_000,
+    next: { on: '2026-12-27', principal: 19_895, interest: 8333 },
+    endsOn: '2061-12-27',
+  };
+
+  it('足して読むと、入れた値と目安を返す。送り直しても増えない', async () => {
+    const { editor, change, record } = await setUp();
+    const payment = { name: '住宅ローン', amount: 28_228, every: 1, startsOn: '2020-01-27' };
+    const input = { payments: [{ ...payment, loan: LOAN }] };
+    const { product } = await editor.read<Written>('add_product', {
+      ...{ kind: 'home', name: '架空の家', ...input },
+    });
+    expect((await record(product.id)).payments).toMatchObject([
+      { name: '住宅ローン', loan: { balance: 10_000_000, on: TODAY, rate: 1000 } },
+    ]);
+    const read = await editor.read('get_product', { id: product.id });
+    expect(read).toMatchObject({
+      payments: [{ amount: 28_228, every: 1, loan: { ...LOAN, estimate } }],
+    });
+    const again = await change(editor, product.id, product.version, input);
+    expect(again.updated).toBe(false);
+  });
+
+  it('残高と金利を直しても、知らない項目は残る。空にするには「削除」の許可が要る', async () => {
+    const { editor, remover, change, register, record } = await setUp();
+    const loan = { balance: 1, on: '2026-01-27', rate: 500, later: 1 };
+    const id = await register({ ...HOME, payments: [{ ...HOME.payments[0], loan }] });
+    const input = { payments: [{ id: P1, loan: { ...LOAN, ratePercent: 1.235 } }] };
+    const { updated, product } = await change(editor, id, 1, input);
+    expect(updated).toBe(true);
+    const written = {
+      ...HOME.payments[0],
+      loan: { ...loan, balance: 10_000_000, on: TODAY, rate: 1235 },
+    };
+    expect((await record(id)).payments).toEqual([written]);
+    expect((await record(id)).agent?.unchecked).toEqual([`payment:${P1}`]);
+
+    const emptied = { payments: [{ id: P1, loan: null }] };
+    const refused = await editor.result('update_product', {
+      id,
+      version: product.version,
+      ...emptied,
+    });
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.text).toContain('「削除」の許可がありません');
+    expect((await record(id)).payments).toEqual([written]);
+    expect((await change(remover, id, product.version, emptied)).updated).toBe(true);
+    expect((await record(id)).payments).toEqual(HOME.payments);
   });
 });
