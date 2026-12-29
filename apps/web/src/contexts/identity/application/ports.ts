@@ -28,6 +28,8 @@ export type ApiErrorCode =
   | 'people-full'
   /** もうアカウントがあるので、外せない */
   | 'person-in-use'
+  /** 使えるようにしようとした人は、もう待機リストにいない */
+  | 'not-waiting'
   | 'trouble';
 
 /** 種類だけを持つ。送った値や、応答の中身は入れない */
@@ -207,6 +209,22 @@ export interface AllowedPeople {
   readonly limit: number;
 }
 
+/** 使えるようになるのを待っている 1 人 */
+export interface WaitingPerson {
+  readonly id: string;
+  readonly email: string;
+  readonly requestedAt: number;
+}
+
+export interface WaitingPeople {
+  /** `people` に出していない人も入れた数 */
+  readonly count: number;
+  /** 申し込みの古い順 */
+  readonly people: readonly WaitingPerson[];
+  /** ここから使えるようにしたが、知らせのメールをまだ送れていない人。`AllowedPerson` の `removableId` */
+  readonly unsent: readonly string[];
+}
+
 /** 失敗はすべて ApiError */
 export interface IdentityApi {
   /** セッションがなければ null */
@@ -267,11 +285,20 @@ export interface IdentityApi {
   logOut(): Promise<void>;
   email(): Promise<string>;
   account(): Promise<OwnAccount>;
-  /** ここから 3 つは、運営者だけができる。ほかの人では 'forbidden' になる */
+  /** 待機リストに申し込めるか */
+  waitlistOpen(): Promise<boolean>;
+  /** もう載っているか、もう使えるかは分からない。受け付けていなければ 'closed'、数の上限なら 'daily-limit' */
+  joinWaitlist(email: EmailAddress): Promise<void>;
+  /** ここから下は、運営者だけができる。ほかの人では 'forbidden' になる */
   people(): Promise<AllowedPeople>;
   addPerson(authKey: AuthKey, email: string): Promise<void>;
   /** もういない人でも、成功にする */
   removePerson(id: string): Promise<void>;
+  waitingPeople(): Promise<WaitingPeople>;
+  /** 待っている人を使えるようにし、本人に知らせのメールを送る */
+  approveWaiting(authKey: AuthKey, id: string): Promise<void>;
+  /** もういない人でも、成功にする */
+  dismissWaiting(id: string): Promise<void>;
 }
 
 /** 覚えた端末に置くもの。鍵はどちらも取り出せない */

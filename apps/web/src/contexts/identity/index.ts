@@ -7,6 +7,8 @@ export type {
   DeviceSummary,
   HouseholdChange,
   PasskeySummary,
+  WaitingPeople,
+  WaitingPerson,
 } from './application/ports.ts';
 export type {
   Connection,

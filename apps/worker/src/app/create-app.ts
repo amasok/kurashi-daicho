@@ -122,6 +122,8 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }
+  // 開いているかを聞くだけなら、数えない
+  app.post('/api/identity/waitlist', limitRate('ANONYMOUS_WRITE_LIMITER'));
   for (const path of [
     '/api/identity/*',
     '/api/vault/*',

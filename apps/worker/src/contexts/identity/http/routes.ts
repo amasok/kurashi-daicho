@@ -62,6 +62,7 @@ import { emailChangeRoutes } from './email-change-routes.ts';
 import { passkeyRoutes } from './passkey-routes.ts';
 import { peopleRoutes } from './people-routes.ts';
 import { resetRoutes } from './reset-routes.ts';
+import { waitlistRoutes } from './waitlist-routes.ts';
 
 /** `/api/identity` の下に置く */
 export function identityRoutes() {
@@ -233,6 +234,7 @@ export function identityRoutes() {
   routes.route('/email-change', emailChangeRoutes());
   routes.route('/passkeys', passkeyRoutes());
   routes.route('/people', peopleRoutes());
+  routes.route('/waitlist', waitlistRoutes());
   routes.route('/', resetRoutes());
 
   return routes;

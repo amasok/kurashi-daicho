@@ -18,6 +18,7 @@ import { Home } from './home.tsx';
 import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
 import type { Updates } from './service-worker.ts';
 import { goTo, usePath } from './use-path.ts';
+import { TrialNote, WAITLIST_PATH, WaitlistScreen } from './waitlist.tsx';
 
 const noSubscription = () => () => undefined;
 const noUpdate = () => false;
@@ -78,8 +79,9 @@ export function App({
   useLeaveWarning(making || (view.screen === 'open' && !products.kept && products.unsent > 0));
   useOpenDeadlines(view.screen === 'open' && !entering);
   useEffect(() => {
-    // 次にログインしたときは、一覧から始める
-    if (view.screen === 'entry') goTo('/', { replace: true });
+    // 次にログインしたときは、一覧から始める。待機リストだけは、ログインしていない人も開ける
+    if (view.screen === 'entry' && window.location.pathname !== WAITLIST_PATH)
+      goTo('/', { replace: true });
   }, [view.screen]);
 
   return (
@@ -124,6 +126,8 @@ export function App({
         />
       ) : checking ? (
         <LateCheck invited={invited} drafting={state.drafting} />
+      ) : view.screen === 'entry' && path === WAITLIST_PATH ? (
+        <WaitlistScreen identity={identity} />
       ) : (
         <IdentityScreens
           identity={identity}
@@ -135,6 +139,7 @@ export function App({
               <JoinNote state={householdState} />
             </>
           }
+          trial={<TrialNote invited={invited} />}
           afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
         />
       )}

@@ -63,6 +63,7 @@ const DONE = {
   'restore-account': 'account-restored',
   'change-email': 'email-changed',
   'add-person': 'person-added',
+  'approve-waiting': 'person-approved',
 } as const satisfies Partial<Record<KeyChange['kind'], KeyChangeNotice>>;
 
 /** もう一度送れば、済むかもしれない失敗 */
@@ -190,10 +191,14 @@ export function createKeyChanges(host: KeyChangesHost) {
         );
         return;
       }
-      case 'add-person': {
+      case 'add-person':
+      case 'approve-waiting': {
         const { email } = change;
         return confirmed(
-          () => api.addPerson(authKey, email),
+          () =>
+            change.kind === 'add-person'
+              ? api.addPerson(authKey, email)
+              : api.approveWaiting(authKey, change.id),
           async () =>
             (await api.people()).people.some(
               // 許可から外れている人も一覧にいる。足せたとは限らない
@@ -334,7 +339,8 @@ export function createKeyChanges(host: KeyChangesHost) {
             return { view: { screen: 'new-email', from, previousDeletedAt: null }, problem: code };
           }
           // 鍵を開き直しても足せない。一覧に戻って伝える
-          if (change.kind === 'add-person' && code && !RETRIABLE.includes(code)) {
+          const adds = change.kind === 'add-person' || change.kind === 'approve-waiting';
+          if (adds && code && !RETRIABLE.includes(code)) {
             return { ...(await settled(look)), problem: code };
           }
           throw error;

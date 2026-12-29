@@ -93,6 +93,9 @@ export class FakeServer {
   isOperator = false;
   /** 画面から足した人の、ID とアドレス */
   readonly added = new Map<string, string>();
+  /** 待っている人の、ID とアドレス */
+  readonly waiting = new Map<string, string>();
+  waitlistOpen = true;
   /** 許可から外れているが、アカウントは残っている人のアドレス */
   readonly unlisted = new Set<string>();
   /** おかしなサーバー。保管庫の鍵の包みを、1 つも返さない */
@@ -381,6 +384,29 @@ export class FakeServer {
       },
       email: () => Promise.resolve(this.#verified),
       account: () => Promise.resolve({ email: this.#verified, isOperator: this.isOperator }),
+      waitlistOpen: () => Promise.resolve(this.waitlistOpen),
+      joinWaitlist: (email) => {
+        if (!this.waitlistOpen) throw new ApiError('closed');
+        this.waiting.set(crypto.randomUUID(), email);
+        return Promise.resolve();
+      },
+      waitingPeople: () => {
+        if (!this.isOperator) throw new ApiError('forbidden');
+        const people = [...this.waiting].map(([id, email]) => ({ id, email, requestedAt: 0 }));
+        return Promise.resolve({ count: people.length, people, unsent: [] });
+      },
+      approveWaiting: async (authKey, id) => {
+        await this.#proven(authKey);
+        const email = this.waiting.get(id);
+        if (email === undefined) throw new ApiError('not-waiting');
+        if (this.added.size >= 3) throw new ApiError('people-full');
+        this.waiting.delete(id);
+        this.added.set(crypto.randomUUID(), email);
+      },
+      dismissWaiting: (id) => {
+        this.waiting.delete(id);
+        return Promise.resolve();
+      },
       people: () => {
         if (!this.isOperator) throw new ApiError('forbidden');
         const people = [...this.added].map(([id, email]) => ({

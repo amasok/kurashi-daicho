@@ -20,6 +20,8 @@ export function CodeScreen({ identity, view, state }: ScreenProps<'code'>) {
       title="コードの入力"
       action="ログイン"
       onBack={identity.leaveCode}
+      // 許しているアドレスかどうかは、画面にも知らされない。だれにでも同じ文を出す
+      whyMissing="いまは試験中で、使えるのは、運営者が許したアドレスの方だけです。ほかのアドレスには届きません。"
       onSubmit={(code) => void identity.verifyCode(code)}
       onResend={() => void identity.resendCode()}
     />
@@ -47,6 +49,7 @@ function CodeForm({
   state,
   title,
   action,
+  whyMissing,
   onBack,
   onSubmit,
   onResend,
@@ -56,6 +59,8 @@ function CodeForm({
   title: string;
   /** 送るボタンの名前 */
   action: string;
+  /** 届かないときの、ほかの理由 */
+  whyMissing?: string;
   onBack: () => void;
   onSubmit: (code: string) => void;
   onResend: () => void;
@@ -120,6 +125,7 @@ function CodeForm({
         </button>
         <div className="note push-down">
           <p>届かないときは、迷惑メールと、アドレスの打ち間違いを確かめてください。</p>
+          {whyMissing && <p>{whyMissing}</p>}
           <p>
             何度も続けて申し込むと、しばらくメールを送れなくなります。10
             分ほど待ってから、送り直してください。

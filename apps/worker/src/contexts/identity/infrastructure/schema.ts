@@ -115,6 +115,15 @@ export const passkeys = sqliteTable('passkeys', {
   createdAt: integer('created_at').notNull(),
 });
 
+export const waitlist = sqliteTable('waitlist', {
+  id: text().primaryKey(),
+  emailHmac: text('email_hmac').notNull(),
+  emailCiphertext: text('email_ciphertext').notNull(),
+  emailKeyVersion: integer('email_key_version').notNull(),
+  requestedAt: integer('requested_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});
+
 export const notices = sqliteTable('notices', {
   id: text().primaryKey(),
   accountId: text('account_id').notNull(),

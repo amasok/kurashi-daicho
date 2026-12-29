@@ -1,7 +1,13 @@
 import { countingPeriods, type EmailAddress } from '@torisetsu/domain/identity';
-import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import type { AddressHolder, AllowedBy, AllowedPeople } from '../application/ports.ts';
+import type {
+  AddressHolder,
+  AllowedBy,
+  AllowedPeople,
+  Notice,
+  WaitingPerson,
+} from '../application/ports.ts';
 import type { OpenSession } from '../application/session.ts';
 import {
   kept,
@@ -12,10 +18,11 @@ import {
 } from './account-conditions.ts';
 import { anyFull, countSend, increase } from './email-sends.ts';
 import { proven } from './key-change.ts';
-import { accounts, allowedPeople as people } from './schema.ts';
+import { accounts, allowedPeople as people, notices, waitlist } from './schema.ts';
 
 /** 足す・外すを合わせて数える、`email_sends` の名前。アドレスの HMAC とは重ならない */
 const CHANGES = 'allowed-people';
+const APPROVED = 'waitlist-approved';
 
 /**
  * 秘密の値の許可リストと、運営者が画面から足した人の表を、合わせて 1 つに見せる。
@@ -86,7 +93,7 @@ export function allowedPeople(
       };
     },
 
-    async add({ id, emailHmac, ciphertext, keyVersion }, proof) {
+    async add({ id, emailHmac, ciphertext, keyVersion }, proof, from) {
       const { now } = proof;
       const counter = counterAt(now);
       const secret = await commandedRows();
@@ -96,6 +103,10 @@ export function allowedPeople(
       const counted = sql`(SELECT value AS hmac FROM ${secret} UNION SELECT ${people.emailHmac} FROM ${people} UNION SELECT ${accounts.emailHmac} FROM ${accounts} WHERE ${reachable(now)})`;
       // もう数えているアドレスを許しても、人は増えない
       const roomy = sql`((SELECT count(*) FROM ${counted}) < ${limit} OR ${emailHmac} IN ${counted})`;
+      const waiting = from
+        ? sql`EXISTS (SELECT 1 FROM ${waitlist} WHERE ${and(eq(waitlist.id, from.waitingId), eq(waitlist.emailHmac, emailHmac))})`
+        : sql`1`;
+      const written = sql`EXISTS (SELECT 1 FROM ${people} WHERE ${eq(people.id, id)})`;
       const [[decided], added] = await db.batch([
         db
           .select({
@@ -104,19 +115,23 @@ export function allowedPeople(
             ),
             listed: sql<number>`${listed}`.as('listed'),
             roomy: sql<number>`${roomy}`.as('roomy'),
+            waiting: sql<number>`${waiting}`.as('waiting'),
           })
           .from(sql`(SELECT 1)`),
         db
           .insert(people)
           .select(
-            sql`SELECT ${id}, ${emailHmac}, ${ciphertext}, ${keyVersion}, ${now} FROM ${OPEN_SESSION_TABLES} WHERE ${and(allowed, sql`NOT ${listed}`, roomy, sql`NOT ${anyFull([counter])}`)}`,
+            sql`SELECT ${id}, ${emailHmac}, ${ciphertext}, ${keyVersion}, ${now} FROM ${OPEN_SESSION_TABLES} WHERE ${and(allowed, sql`NOT ${listed}`, roomy, waiting, sql`NOT ${anyFull([counter])}`)}`,
           )
           .returning({ id: people.id }),
-        increase(db, [counter], sql`EXISTS (SELECT 1 FROM ${people} WHERE ${eq(people.id, id)})`),
+        increase(db, [counter], written),
+        ...(from ? [recordApproval(from.notice, written)] : []),
+        db.delete(waitlist).where(and(eq(waitlist.emailHmac, emailHmac), written)),
       ]);
       if (added.length === 1) return 'added';
       if (decided?.allowed !== 1) return 'refused';
       if (decided.listed === 1) return 'listed';
+      if (decided.waiting !== 1) return 'not-waiting';
       return decided.roomy === 1 ? 'daily-limit' : 'crowded';
     },
 
@@ -141,7 +156,70 @@ export function allowedPeople(
       if (decided.existing !== 1) return 'removed';
       return decided.used === 1 ? 'in-use' : 'daily-limit';
     },
+
+    async waiting(now, limit) {
+      // 許した後に申し込んだ人の行も残っている。min() と一緒に選ぶ列は、いちばん古い行のものになる
+      const [found, unsent] = await db.batch([
+        db
+          .select({
+            ...{ id: waitlist.id, emailHmac: waitlist.emailHmac },
+            ...{ ciphertext: waitlist.emailCiphertext, keyVersion: waitlist.emailKeyVersion },
+            requestedAt: sql<number>`min(${waitlist.requestedAt})`.as('first_requested_at'),
+            count: sql<number>`count(*) OVER ()`.as('people_count'),
+          })
+          .from(waitlist)
+          .where(
+            and(
+              gt(waitlist.expiresAt, now),
+              sql`${waitlist.emailHmac} NOT IN (SELECT ${people.emailHmac} FROM ${people} UNION SELECT value FROM ${await commandedRows()})`,
+            ),
+          )
+          .groupBy(waitlist.emailHmac)
+          .orderBy(sql`first_requested_at`, waitlist.id)
+          .limit(limit),
+        db
+          .select({ id: people.id })
+          .from(people)
+          .innerJoin(notices, and(eq(notices.id, people.id), eq(notices.kind, APPROVED))),
+      ]);
+      return {
+        count: found[0]?.count ?? 0,
+        people: found.map(({ id, emailHmac, ciphertext, keyVersion, requestedAt }) => ({
+          ...{ id, emailHmac, ciphertext, keyVersion, requestedAt },
+        })),
+        unsent: unsent.map(({ id }) => id),
+      };
+    },
+
+    async findWaiting(id, now): Promise<WaitingPerson | undefined> {
+      const [found] = await db
+        .select()
+        .from(waitlist)
+        .where(and(eq(waitlist.id, id), gt(waitlist.expiresAt, now)));
+      return found && { ...encryptedOf(found), id: found.id, requestedAt: found.requestedAt };
+    },
+
+    async dismiss(id, session, now) {
+      const operator = await operatorSession(session, now);
+      await db
+        .delete(waitlist)
+        .where(
+          and(
+            sql`${waitlist.emailHmac} IN (SELECT chosen.email_hmac FROM waitlist AS chosen WHERE chosen.id = ${id})`,
+            operator,
+          ),
+        );
+    },
   };
+
+  /** 足した人への知らせ。ID は足した人と同じにし、まだ送れていないことを一覧に出せるようにする */
+  function recordApproval({ id, accountId, kind, createdAt, expiresAt, email }: Notice, when: SQL) {
+    return db
+      .insert(notices)
+      .select(
+        sql`SELECT ${id}, ${accountId}, ${kind}, ${createdAt}, ${expiresAt}, ${email?.ciphertext ?? null}, ${email?.keyVersion ?? null} WHERE ${when}`,
+      );
+  }
 }
 
 /**

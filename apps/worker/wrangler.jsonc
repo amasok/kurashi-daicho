@@ -82,6 +82,11 @@
     "ALLOWED_PEOPLE_LIMIT": "10000",
     // 画面で 1 日に足すか外せる回数。アプリ全体の分
     "ALLOWED_PEOPLE_DAILY_LIMIT": "10000",
+    // 待機リスト。切ると、申し込みを断る。運営者は、待っている人を見ることも消すこともできる
+    "WAITLIST_ENABLED": "true",
+    // だれでも書ける。1 日に受け付ける数と、残しておく合計。アプリ全体の分 (docs/cost.md)
+    "WAITLIST_DAILY_LIMIT": "10000",
+    "WAITLIST_LIMIT": "10000",
     // 順に、dev:worker・dev:web・画面のテスト
     "PASSKEY_RP_ID": "localhost",
     "PASSKEY_ORIGINS": "http://localhost:8787,http://localhost:5173,http://localhost:8790",
@@ -185,6 +190,11 @@
         "ALLOWED_PEOPLE_LIMIT": "3",
         // 画面で 1 日に足すか外せる回数。アプリ全体の分
         "ALLOWED_PEOPLE_DAILY_LIMIT": "20",
+        // 待機リスト。切ると、申し込みを断る。運営者は、待っている人を見ることも消すこともできる
+        "WAITLIST_ENABLED": "true",
+        // だれでも書ける。1 日に受け付ける数と、残しておく合計。アプリ全体の分 (docs/cost.md)
+        "WAITLIST_DAILY_LIMIT": "5",
+        "WAITLIST_LIMIT": "50",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi-dev.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi-dev.kounoco.net",
@@ -289,6 +299,11 @@
         "ALLOWED_PEOPLE_LIMIT": "8",
         // 画面で 1 日に足すか外せる回数。アプリ全体の分
         "ALLOWED_PEOPLE_DAILY_LIMIT": "20",
+        // 待機リスト。切ると、申し込みを断る。運営者は、待っている人を見ることも消すこともできる
+        "WAITLIST_ENABLED": "true",
+        // だれでも書ける。1 日に受け付ける数と、残しておく合計。アプリ全体の分 (docs/cost.md)
+        "WAITLIST_DAILY_LIMIT": "20",
+        "WAITLIST_LIMIT": "200",
         // 後から変えると、すべてのパスキーが使えなくなる。親のドメインにしない
         "PASSKEY_RP_ID": "kurashi.kounoco.net",
         "PASSKEY_ORIGINS": "https://kurashi.kounoco.net",

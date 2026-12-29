@@ -234,6 +234,25 @@ export const addPersonRequestSchema = z.strictObject({
 
 export const removePersonRequestSchema = z.strictObject({ id: idSchema });
 
+/** 使えるようになるのを待つ申し込み。もう載っていても、もう使えても、同じ応答を返す */
+export const joinWaitlistRequestSchema = z.strictObject({ email: emailSchema });
+
+/** 運営者が見る、待っている人。運営者でなければ、下の 2 つも 404 になる */
+export const waitlistResponseSchema = z.strictObject({
+  /** `people` に出していない人も入れた数 */
+  count: z.int().nonnegative(),
+  /** 申し込みの古い順 */
+  people: z.array(
+    z.strictObject({ id: idSchema, email: emailSchema, requestedAt: timestampSchema }),
+  ),
+  /** ここから使えるようにしたが、知らせのメールをまだ送れていない人。`peopleResponseSchema` の `removableId` */
+  unsent: z.array(idSchema),
+});
+export type WaitlistResponse = z.infer<typeof waitlistResponseSchema>;
+
+export const approveWaitingRequestSchema = z.strictObject({ authKey: authKeySchema, id: idSchema });
+export const dismissWaitingRequestSchema = z.strictObject({ id: idSchema });
+
 /** メールアドレスを変えるためのコードを申し込む。応答は `requestEmailCodeResponseSchema` で、送ったかどうかは分からない */
 export const requestEmailChangeCodeRequestSchema = requestEmailCodeRequestSchema;
 

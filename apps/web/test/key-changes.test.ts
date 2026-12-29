@@ -580,6 +580,64 @@ describe('使える人を足す', () => {
     expect(identity.state()).toMatchObject({ view: { screen: 'open' }, problem: 'forbidden' });
   });
 
+  describe('待っている人', () => {
+    async function waiting() {
+      const at = await operator();
+      expect(await at.identity.waitlist.join(' Added@Example.com ')).toBeNull();
+      const [person] = (await at.identity.people.waiting()).people;
+      if (!person) throw new Error('not waiting');
+      expect(person.email).toBe(ADDED);
+      const approve = async () => {
+        await at.identity.people.approve(person);
+        viewOf(at.identity, 'key-unlock');
+        await at.identity.keys.open('passkey');
+      };
+      return { ...at, person, approve };
+    }
+
+    it('鍵を開いて使えるようにし、使った鍵を残さない', async () => {
+      const { identity, server, authenticator, approve } = await waiting();
+      await approve();
+      viewOf(identity, 'open');
+      expect(identity.state().notice).toBe('person-approved');
+      expect([...server.added.values()]).toEqual([ADDED]);
+      expect((await identity.people.waiting()).count).toBe(0);
+      expect(allZero([...server.authKeys, ...authenticator.outputs])).toBe(true);
+    });
+
+    it('応答が届かなくても、足せていれば済んだと分かる', async () => {
+      const { identity, server, approve } = await waiting();
+      server.lose('approveWaiting');
+      await approve();
+      expect(identity.state()).toMatchObject({ notice: 'person-approved', problem: null });
+    });
+
+    it('もういない・上限のときは、一覧に戻って伝える', async () => {
+      const { identity, server, person, approve } = await waiting();
+      for (const name of ['a', 'b', 'c']) server.added.set(name, `${name}@example.com`);
+      await approve();
+      expect(identity.state()).toMatchObject({
+        ...{ view: { screen: 'open' }, problem: 'people-full', notice: null },
+      });
+      expect(await identity.people.dismiss(person.id)).toBeNull();
+      await approve();
+      expect(identity.state()).toMatchObject({
+        ...{ view: { screen: 'open' }, problem: 'not-waiting', notice: null },
+      });
+    });
+
+    it('申し込めなければ、理由を返す', async () => {
+      const { identity, server } = await operator();
+      expect(await identity.waitlist.join('added@')).toBe('invalid-email');
+      expect(server.calls).not.toContain('joinWaitlist');
+      server.fail('joinWaitlist', 'daily-limit');
+      expect(await identity.waitlist.join(ADDED)).toBe('daily-limit');
+      server.waitlistOpen = false;
+      expect(await identity.waitlist.join(ADDED)).toBe('closed');
+      expect(await identity.waitlist.isOpen()).toBe(false);
+    });
+  });
+
   it('外せなければ、理由を返す', async () => {
     const { identity, server, add } = await operator();
     await add();

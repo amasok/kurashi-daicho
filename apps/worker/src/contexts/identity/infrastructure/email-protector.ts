@@ -15,7 +15,7 @@ export interface EmailKeys {
 const IV_LENGTH = 12;
 
 /** 暗号文が何のものか。別のものの暗号文と入れ替えられても、開けないようにする */
-type Use = 'account-email' | 'allowed-email';
+type Use = 'account-email' | 'allowed-email' | 'waitlist-email';
 
 export function emailProtector(keys: EmailKeys): EmailProtector {
   return {
@@ -27,6 +27,8 @@ export function emailProtector(keys: EmailKeys): EmailProtector {
     decrypt: (email, accountId) => decryptEmail(keys, email, 'account-email', accountId),
     encryptAllowed: (email, id) => encryptEmail(keys, email, 'allowed-email', id),
     decryptAllowed: (email, id) => decryptEmail(keys, email, 'allowed-email', id),
+    encryptWaiting: (email, id) => encryptEmail(keys, email, 'waitlist-email', id),
+    decryptWaiting: (email, id) => decryptEmail(keys, email, 'waitlist-email', id),
   };
 }
 

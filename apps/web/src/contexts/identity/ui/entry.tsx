@@ -20,7 +20,8 @@ export function EntryScreen({
   state,
   unsent,
   invite,
-}: ScreenProps<'entry'> & { unsent: number; invite: ReactNode }) {
+  trial,
+}: ScreenProps<'entry'> & { unsent: number; invite: ReactNode; trial: ReactNode }) {
   const id = useId();
   const [email, setEmail] = useState('');
   const aboutPasskey = state.problem?.startsWith('passkey-') ?? false;
@@ -52,6 +53,7 @@ export function EntryScreen({
             </p>
           )}
         </div>
+        {trial}
         <form
           className="stack"
           noValidate
@@ -102,7 +104,7 @@ export function EntryScreen({
           </button>
         )}
         <p className="aside push-down">
-          初めての方も、同じ画面から登録できます。製品名や説明書の中身は、運営者にも読めない形で保存します。
+          使えるようになった方は、初めてでも、この画面から登録できます。製品名や説明書の中身は、運営者にも読めない形で保存します。
         </p>
       </main>
     </>

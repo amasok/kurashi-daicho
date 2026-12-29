@@ -17,6 +17,7 @@ import {
   challengeStore,
   sessionStore,
 } from '../../contexts/identity/infrastructure/session-store.ts';
+import { waitlistStore } from '../../contexts/identity/infrastructure/waitlist.ts';
 import {
   removeSubscriptions,
   subscribed,
@@ -30,6 +31,7 @@ import {
   readEmailLimits,
   readKeyChangeLimit,
   readPasskeySettings,
+  readWaitlistSettings,
 } from '../settings.ts';
 
 /** identity のポートに実装をつなぐ */
@@ -41,6 +43,9 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     stopAllAgents(DB, removeAgentWraps, accountId, at, when);
   const endPushes = (deviceIds: SQL, when: SQL) => removeSubscriptions(DB, deviceIds, when);
   const protector = emailProtector(readEmailKeys(env));
+  const passkeys = readPasskeySettings(env);
+  const appUrl = `${passkeys.origins[0] ?? ''}/`;
+  const { enabled: takesWaiting, ...waitlistLimits } = readWaitlistSettings(env);
   return {
     allowedPeople: allowedPeople(
       DB,
@@ -48,11 +53,12 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
       (email) => protector.lookupHmac(email),
       readAllowedPeopleLimits(env),
     ),
+    waitlist: takesWaiting ? waitlistStore(DB, waitlistLimits) : null,
     protector,
     mailer:
       APP_ENV === 'local'
-        ? localMailer()
-        : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER }),
+        ? localMailer(appUrl)
+        : resendMailer({ apiKey: RESEND_API_KEY, sender: EMAIL_SENDER, appUrl }),
     anonymousWrites: anonymousWrites(DB, readAnonymousWriteLimits(env)),
     emailCodes: emailCodeStore(DB, limits),
     ownWrites: ownWrites(DB, keyChangesPerDay),
@@ -64,7 +70,7 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
     }),
     challenges: challengeStore(DB),
     passkeys: passkeyStore(DB),
-    passkeyVerifier: passkeyVerifier(readPasskeySettings(env)),
+    passkeyVerifier: passkeyVerifier(passkeys),
     notices: noticeStore(DB, limits),
     resets: resetStore(DB),
     keyPairs: keyPairStore(DB),

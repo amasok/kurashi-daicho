@@ -4,8 +4,9 @@ import type {
   Identity,
   IdentityState,
   Problem,
+  WaitingPeople,
 } from '../contexts/identity/index.ts';
-import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
+import { dateOf, KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/security.tsx';
@@ -39,7 +40,7 @@ export function PeopleScreen({
       <BackBar title={<Heading>使える人</Heading>} onBack={onBack} />
       <main className="column screen sections">
         <div role="status">
-          {state.notice === 'person-added' && (
+          {(state.notice === 'person-added' || state.notice === 'person-approved') && (
             <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>
           )}
         </div>
@@ -70,6 +71,8 @@ function People({
   const [refused, setRefused] = useState<Problem | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRemote(identity.people.list, online, changes);
+  const waiting = useRemote(identity.people.waiting, online, changes);
+  const unsent = typeof waiting === 'object' ? waiting.unsent : [];
   // 聞き直せなくても、外した人は出さない
   const known =
     typeof list === 'object'
@@ -97,6 +100,16 @@ function People({
         )}
         <AddForm identity={identity} state={state} disabled={!online || isFull} />
       </section>
+      <Waiting
+        identity={identity}
+        waiting={waiting}
+        online={online}
+        busy={state.busy}
+        isFull={isFull}
+        onDismissed={() => {
+          setChanges((count) => count + 1);
+        }}
+      />
       <section className="section">
         <h2 ref={heading} tabIndex={-1}>
           足した人
@@ -127,10 +140,18 @@ function People({
                   <strong>{person.email}</strong>
                 </p>
                 <p>{STATES[person.state]}</p>
+                {person.state === 'waiting' && unsent.includes(person.removableId ?? '') && (
+                  <p className="note">
+                    使えるようになったことを知らせるメールを、まだ送れていません。7 日の間は、1 日 1
+                    回送り直します。急ぐときは、下の文を写して、本人に送ってください。
+                  </p>
+                )}
                 {person.state === 'waiting' && <CopyMessage email={person.email} />}
                 {person.removableId !== null && (
                   <Remove
                     email={person.email}
+                    action="外す"
+                    question="外すと、このアドレスでは登録できなくなります。"
                     disabled={!online}
                     remove={() => identity.people.remove(person.removableId ?? '')}
                     onRemoved={() => {
@@ -179,6 +200,100 @@ function People({
         </section>
       )}
     </>
+  );
+}
+
+/** 待機リストに申し込んだ人。1 人もいなければ、申し込みを受け付けていないときも、同じに見せる */
+function Waiting({
+  identity,
+  waiting,
+  online,
+  busy,
+  isFull,
+  onDismissed,
+}: {
+  identity: Identity;
+  waiting: WaitingPeople | 'loading' | 'failed';
+  online: boolean;
+  busy: boolean;
+  isFull: boolean;
+  onDismissed: () => void;
+}) {
+  // 聞き直せなくても、消した人は出さない
+  const [dismissed, setDismissed] = useState<{ ids: readonly string[]; email: string } | null>(
+    null,
+  );
+  const heading = useRef<HTMLHeadingElement>(null);
+  const known = typeof waiting === 'object' ? waiting : null;
+  const people = (known?.people ?? []).filter(({ id }) => !dismissed?.ids.includes(id));
+  const more = known ? known.count - known.people.length : 0;
+  return (
+    <section className="section">
+      <h2 ref={heading} tabIndex={-1}>
+        待っている人
+      </h2>
+      <div role="status">
+        {dismissed && (
+          <p className="note">
+            <span className="email">{dismissed.email}</span> を、待っている人から消しました。
+          </p>
+        )}
+      </div>
+      {!known ? (
+        <p className="text">
+          {!online
+            ? 'つながっているときに出ます。'
+            : waiting === 'loading'
+              ? '確かめています。'
+              : 'いまは確かめられません。'}
+        </p>
+      ) : people.length === 0 ? (
+        <p className="text">いまはいません。</p>
+      ) : (
+        <>
+          <p className="text">
+            申し込みの古い順です。使えるようにすると、本人にメールで知らせます。アドレスが本人のものかは、確かめていません。
+          </p>
+          <ul className="agents">
+            {people.map((person) => (
+              <li key={person.id}>
+                <p>
+                  <strong>{person.email}</strong>
+                </p>
+                <p>{dateOf(person.requestedAt)}に申し込み</p>
+                <button
+                  type="button"
+                  className="button"
+                  aria-label={`${person.email} を使えるようにする`}
+                  aria-disabled={!online || busy || isFull}
+                  onClick={() => {
+                    if (online && !busy && !isFull) void identity.people.approve(person);
+                  }}
+                >
+                  使えるようにする
+                </button>
+                <Remove
+                  email={person.email}
+                  action="消す"
+                  question="消すと、申し込みがなかったことになります。本人には知らせません。"
+                  disabled={!online}
+                  remove={() => identity.people.dismiss(person.id)}
+                  onRemoved={() => {
+                    setDismissed((before) => ({
+                      ids: [...(before?.ids ?? []), person.id],
+                      email: person.email,
+                    }));
+                    onDismissed();
+                    heading.current?.focus();
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+          {more > 0 && <p className="aside">ほかに {more} 人が待っています。</p>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -290,19 +405,25 @@ function CopyMessage({ email }: { email: string }) {
   );
 }
 
-/** 押したら、その場で確かめてから外す */
+/** 押したら、その場で確かめてから、外すか消す */
 function Remove({
   email,
+  action,
+  question: questionText,
   disabled,
   remove,
   onRemoved,
   onInUse,
 }: {
   email: string;
+  /** ボタンの名前 */
+  action: string;
+  /** 押した後に確かめる文 */
+  question: string;
   disabled: boolean;
   remove: () => Promise<Problem | null>;
   onRemoved: () => void;
-  onInUse: () => void;
+  onInUse?: () => void;
 }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -316,20 +437,20 @@ function Remove({
       <button
         type="button"
         className="button button-stop"
-        aria-label={`${email} を外す`}
+        aria-label={`${email} を${action}`}
         aria-disabled={disabled}
         onClick={() => {
           if (!disabled) setAsking(true);
         }}
       >
-        外す
+        {action}
       </button>
     );
   }
   return (
     <div className="stack">
       <p ref={question} tabIndex={-1}>
-        外すと、このアドレスでは登録できなくなります。
+        {questionText}
       </p>
       <ProblemText problem={problem} />
       <div className="button-pair">
@@ -346,7 +467,7 @@ function Remove({
         <button
           type="button"
           className="button button-stop"
-          aria-label={`${email} を外す`}
+          aria-label={`${email} を${action}`}
           aria-disabled={busy || disabled}
           onClick={() => {
             if (busy || disabled) return;
@@ -359,12 +480,12 @@ function Remove({
               }
               setBusy(false);
               // もう登録していたら、外せない人として出し直す
-              if (found === 'person-in-use') onInUse();
+              if (found === 'person-in-use' && onInUse) onInUse();
               else setProblem(found);
             });
           }}
         >
-          外す
+          {action}
         </button>
       </div>
       <span role="status" className="visually-hidden">

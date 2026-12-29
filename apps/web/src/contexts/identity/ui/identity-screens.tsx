@@ -29,6 +29,7 @@ export function IdentityScreens({
   state,
   unsent,
   invite,
+  trial,
   afterKeyChange,
 }: {
   identity: Identity;
@@ -37,6 +38,8 @@ export function IdentityScreens({
   unsent: number;
   /** 入口に足す、インストールの案内。app/ が渡す */
   invite: ReactNode;
+  /** 入口の、アドレスの欄の上に出す、試験中の案内。app/ が渡す */
+  trial: ReactNode;
   /** 鍵を変え終わった画面に足すもの。app/ が渡す */
   afterKeyChange: ReactNode;
 }) {
@@ -50,6 +53,7 @@ export function IdentityScreens({
           state={state}
           unsent={unsent}
           invite={invite}
+          trial={trial}
         />
       );
     case 'code':

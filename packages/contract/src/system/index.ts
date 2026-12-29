@@ -36,6 +36,8 @@ export const errorResponseSchema = z.strictObject({
     'already_listed',
     // 登録できる人の数が、上限に達した
     'people_limit_reached',
+    // 使えるようにしようとした人は、もう待機リストにいない
+    'not_waiting',
     // もうアカウントがあるので、許可を外せない
     'person_in_use',
     // 作り直しを申し込めない・確定できない。待つ間・取り消した・期限切れなど
