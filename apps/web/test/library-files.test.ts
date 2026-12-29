@@ -1051,6 +1051,20 @@ describe('見る', () => {
     expect(await read(library, file)).toEqual({ status: 'opened', bytes: jpeg() });
   });
 
+  it('開き直している最中に頼んで失敗しても、開き直した後に開ける', async () => {
+    const library = await opened();
+    await add(library);
+    await flush(library);
+    const { id } = only(library);
+    const file = firstFile(library);
+    const [left] = (await newAccount('left')).vaults;
+    if (!left) throw new Error('保管庫がない');
+    library.open({ ...hanako, ended: [left] });
+    expect(await library.openFile(id, file)).toMatchObject({ status: 'failed' });
+    await library.sync();
+    expect(await read(library, file)).toEqual({ status: 'opened', bytes: jpeg() });
+  });
+
   it('断られたら、しばらく取りに行かない', async () => {
     const { second } = await withPaper();
     let calls = 0;

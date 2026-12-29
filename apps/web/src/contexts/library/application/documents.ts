@@ -521,6 +521,10 @@ export function createDocuments(host: {
      * 同じものを続けて頼んでも、取りに行くのは 1 度だけ。失敗したら、しばらく取りに行かない
      */
     open(productId: string, file: ProductFile): Promise<OpenedFile> {
+      // 開き直している間は、まだ棚がない。何も試していないので、休ませない
+      if (!host.shelfOf(productId)) {
+        return Promise.resolve({ status: 'failed', problem: 'trouble' });
+      }
       const rest = resting.get(file.id);
       if (rest && now() < rest.until) {
         return Promise.resolve({ status: 'failed', problem: rest.problem });
