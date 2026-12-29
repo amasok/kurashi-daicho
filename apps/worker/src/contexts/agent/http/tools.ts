@@ -144,6 +144,8 @@ const REFUSALS = {
     'この支払いには、その日の金額がまだありません。amount と every を両方渡してください。',
   'history-price':
     'history の amount は、金額のある記録だけ、every は、続く支払いの金額の記録 (paymentId と every のあるもの) だけで直せます。get_product で確かめてください。',
+  'same-history':
+    '直すと、ほかの更新と金額の記録と同じになります。どちらかが要らないなら、人に確かめて、removeHistoryIds で消してください。',
   'not-renewable':
     'renew で更新できるのは、action が renew の期限だけです。auto は自動で次へ進み、end には次がありません。',
   'not-later':

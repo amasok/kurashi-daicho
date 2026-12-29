@@ -235,6 +235,8 @@ export type EntryProblem =
   | 'payment-price'
   /** 金額のない記録の金額か、続く支払いでない記録の周期 */
   | 'history-price'
+  /** 直すと、ほかの記録と同じになる */
+  | 'same-history'
   | 'not-renewable'
   | 'not-later';
 
@@ -373,7 +375,10 @@ function deadlineOf(kind: Kind, id: string, change: DeadlineChange, found?: Dead
   } as unknown as Deadline;
 }
 
-/** 画面で直すのと同じ。2 台が別々に入れて隠れているほうは、一緒に消す。残すと、直す前のものが出てくる */
+/**
+ * 画面で直すのと同じ。2 台が別々に入れて隠れているほうは、一緒に消す。残すと、直す前のものが出てくる。
+ * 見えている記録と同じにするのは断る。片方が隠れ、次に直したときに、「削除」の許可なしで消えるため
+ */
 function changeHistory(
   product: Product,
   changes: EntryChanges['history'] = [],
@@ -392,9 +397,9 @@ function changeHistory(
       ...found,
       ...compact({ on: on as CalendarDate | undefined, amount, every }),
     };
-    // 直した後で、ほかの記録と同じになることがある。送り直しで、それを消さない
     if (isEqual(entry, found)) continue;
-    const hidden = twinsOf(after, id);
+    // 途中で同じになった記録を消さないように、直す前のもので決める
+    const hidden = twinsOf(product, id);
     after = {
       ...after,
       history: history
@@ -402,7 +407,7 @@ function changeHistory(
         .map((other) => (other === found ? entry : other)),
     };
   }
-  return after;
+  return historyOf(after).length < historyOf(product).length ? 'same-history' : after;
 }
 
 function changePayments(

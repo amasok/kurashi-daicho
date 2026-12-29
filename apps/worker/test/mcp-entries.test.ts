@@ -371,18 +371,52 @@ describe('直す', () => {
     expect((await record(id)).history).toHaveLength(2);
   });
 
-  it('隠れている同じ記録も一緒に直し、直して同じになった記録は、送り直しても消さない', async () => {
+  it('隠れている同じ記録も、一緒に直す', async () => {
     const { editor, change, register, record } = await setUp();
     const [first, second] = CAR.history;
-    const twin = { ...first, id: uuid(23) };
-    const other = { ...first, id: uuid(24), amount: 50_000 };
-    const id = await register({ ...CAR, history: [first, twin, other, second] });
-    const input = { history: [{ id: H1, amount: 50_000 }] };
-    await change(editor, id, 1, input);
-    const written = (await record(id)).history;
-    expect(written?.map((entry) => entry.id)).toEqual([H1, other.id, H2]);
-    expect((await change(editor, id, 2, input)).updated).toBe(false);
-    expect((await record(id)).history).toEqual(written);
+    const id = await register({ ...CAR, history: [first, { ...first, id: uuid(23) }, second] });
+    await change(editor, id, 1, { history: [{ id: H1, amount: 50_000 }] });
+    expect((await record(id)).history).toEqual([{ ...first, amount: 50_000 }, second]);
+  });
+
+  it('ほかの記録と同じになる直し方は断る。「削除」の許可なしで、記録は減らない', async () => {
+    const { editor, change, register, record } = await setUp();
+    const [first, second] = CAR.history;
+    const [middle, last] = [uuid(23), uuid(24)];
+    const history = [
+      { ...first, amount: 800 },
+      { ...first, id: middle, amount: 900 },
+      { ...first, id: last, amount: 800 },
+      { ...first, id: uuid(25), on: '2026-03-01', amount: 1000 },
+      second,
+    ];
+    const id = await register({ ...CAR, history });
+    const before = await stored();
+    for (const changes of [
+      [{ id: middle, amount: 800 }],
+      [{ id: uuid(25), on: first?.on, amount: 800 }],
+      // 間の記録がなくなって、残りの 2 つが同じになる
+      [{ id: middle, on: '2026-04-01' }],
+    ]) {
+      const { isError, text } = await editor.result('update_product', {
+        ...{ id, version: 1, history: changes },
+      });
+      expect([changes, isError, text]).toEqual([
+        changes,
+        true,
+        expect.stringContaining('ほかの更新と金額の記録と同じになります'),
+      ]);
+    }
+    expect(await stored()).toBe(before);
+    // 1 度に入れ替えるのは、途中で同じになっても、どちらも残る
+    await change(editor, id, 1, {
+      history: [
+        { id: middle, on: '2026-03-01', amount: 1000 },
+        { id: uuid(25), on: '2026-05-01', amount: 900 },
+        { id: last, amount: 850 },
+      ],
+    });
+    expect((await record(id)).history).toHaveLength(history.length);
   });
 
   it('記録は、直すだけで足せない。金額のない記録の金額と、続く支払いでない記録の周期は断る', async () => {

@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   currentPrice,
   currentPriceEntry,
+  isEqual,
   kindOf,
   oneLine,
   type Payment,
@@ -168,11 +169,15 @@ function PaymentForm({
       {seen && accepts(kindOf(product), 'payments') && (
         <CurrentPrice {...{ product, payment: seen, today }}>
           {(entryId) =>
-            writable && (
+            writable &&
+            // 別の画面へ移ると、入れかけたものが消える
+            (isEqual(input, paymentInput(seen)) ? (
               <navigation.Link to={historyPath(id, entryId)} className="section-action">
                 金額を直す
               </navigation.Link>
-            )
+            ) : (
+              <span className="aside">先に、この画面を保存してください</span>
+            ))
           }
         </CurrentPrice>
       )}

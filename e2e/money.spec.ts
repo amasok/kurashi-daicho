@@ -230,6 +230,11 @@ test('入れ間違えた金額を、「お金」と「支払いを直す」か�
   await page.getByRole('link', { name: '月額の支払いを直す' }).click();
   await expect(section(page, '金額')).toContainText('毎月 1,190円');
   await look(page, '36-edit-payment-price');
+  // 入れかけたものがある間は、別の画面へ移らせない
+  await fill(page, { 何の支払い: '月額プラン' });
+  await expect(page.getByText('先に、この画面を保存してください')).toBeVisible();
+  await expect(page.getByRole('link', { name: '金額を直す' })).toHaveCount(0);
+  await fill(page, { 何の支払い: '月額' });
   await page.getByRole('link', { name: '金額を直す' }).click();
   await page.getByLabel('払う間隔').selectOption('毎年');
   await pressReady(page, '保存する');
