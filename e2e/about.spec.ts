@@ -19,7 +19,9 @@ test('JavaScript を切っても読めて、写真がすべて出て、CSP に�
 
   await expect(headline(page)).toBeVisible();
   await expect(page.getByText('招待した人だけが使えます').first()).toBeVisible();
-  for (const image of await page.getByRole('img').all()) {
+  const images = page.getByRole('img');
+  await expect(images).toHaveCount(13);
+  for (const image of await images.all()) {
     await image.scrollIntoViewIfNeeded();
     await expect
       .poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
