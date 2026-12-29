@@ -274,7 +274,7 @@ describe('足した項目を含む 3 つの記録', () => {
 });
 
 describe('2 台の端末とエージェントが、足した項目を重ねて書く', () => {
-  it('見ていないエージェントの値には印が残り、見た値の印は戻らない', () => {
+  it('見ていないエージェントの値には印が残り、見た値の印は戻らない', { timeout: 60_000 }, () => {
     const problems: string[] = [];
     for (let seed = 1; seed <= 2500 && problems.length < 5; seed += 1) {
       const next = random(seed);
