@@ -633,6 +633,29 @@
   font-size: 16px;
 }
 
+/* 「金額を直す」 */
+.current-price {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.current-price > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rows .row-hint {
+  flex: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .payment .rows li:last-child {
   border-bottom: 0;
 }

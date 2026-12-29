@@ -15,11 +15,11 @@ import {
   listMoney,
   type PayingRow,
 } from '../application/lists.ts';
-import { shownVaultOf } from '../application/state.ts';
+import { shownVaultOf, vaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
-import { productPath } from './navigation.ts';
+import { historyPath, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { Receiving, type TopPaneProps } from './top-pane.tsx';
@@ -119,7 +119,7 @@ export function MoneyPane({
             <h2>金額が変わった記録</h2>
             <ul className="rows">
               {changes.map((change, index) => (
-                <ChangeItem key={index} change={change} />
+                <ChangeItem key={index} change={change} pane={pane} />
               ))}
             </ul>
           </section>
@@ -198,34 +198,41 @@ function PayingItem({
 
 /** 前の金額と、いまの金額と、その差。周期も変わっていれば、差は比べられないので、周期を添える */
 function ChangeItem({
-  change: { entry, payment, on, amount, every, previous, difference },
+  change: { entry, id, payment, on, amount, every, previous, difference },
+  pane: { state, navigation, writable },
 }: {
   change: ChangeRow;
+  pane: TopPaneProps;
 }) {
+  // 見るだけの保管庫のものなど、直せないときは、詳細を見せる
+  const canEdit = writable && entry.locked === null && vaultOf(state, entry)?.canChange !== false;
   const cycle = (months: number) => (difference === undefined ? months : undefined);
   return (
     <li>
-      <div>
-        <strong>{calledName(entry.product)}</strong>
-        <span>
-          {`${oneLine(payment.name)}\u3000`}
-          <Whole>{dateText(on)}から</Whole>
-        </span>
-        {difference !== undefined && (
+      <navigation.Link to={canEdit ? historyPath(entry.id, id) : productPath(entry.id)}>
+        <div>
+          <strong>{calledName(entry.product)}</strong>
           <span>
-            <Amount value={Math.abs(difference)} />
-            {difference > 0 ? 'の値上げ' : 'の値下げ'}
+            {`${oneLine(payment.name)}\u3000`}
+            <Whole>{dateText(on)}から</Whole>
           </span>
-        )}
-      </div>
-      <strong className="row-amount">
-        <Whole>
-          <Amount value={previous.amount} every={cycle(previous.every)} /> →
-        </Whole>{' '}
-        <Whole>
-          <Amount value={amount} every={cycle(every)} />
-        </Whole>
-      </strong>
+          {difference !== undefined && (
+            <span>
+              <Amount value={Math.abs(difference)} />
+              {difference > 0 ? 'の値上げ' : 'の値下げ'}
+            </span>
+          )}
+        </div>
+        <strong className="row-amount">
+          <Whole>
+            <Amount value={previous.amount} every={cycle(previous.every)} /> →
+          </Whole>{' '}
+          <Whole>
+            <Amount value={amount} every={cycle(every)} />
+          </Whole>
+        </strong>
+        <Icon name="forward" size={20} />
+      </navigation.Link>
     </li>
   );
 }

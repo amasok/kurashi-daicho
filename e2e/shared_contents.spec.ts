@@ -182,6 +182,13 @@ test('見るだけの保管庫では、足す・直す・消すを出さず、�
   await create(aoi, CAMP);
   await admit(aoi, sora, CAMP, '見るだけ');
   await register(aoi.page, '車', { 名前: '架空のワゴン' }, `${CAMP}（共有）`);
+  await aoi.page.getByRole('link', { name: '支払いを足す' }).click();
+  await fill(aoi.page, { 何の支払い: '駐車場代', 金額: '9000', いつから: '2026-01-01' });
+  await press(aoi.page, '保存する');
+  await press(aoi.page, '駐車場代の金額が変わった');
+  await fill(aoi.page, { 金額: '9500' });
+  await press(aoi.page, '保存する');
+  await expect(aoi.page.locator('.payment .figures')).toContainText('毎月 9,500円');
   // リンクを入れるとき、だれに見えるかを出す
   await aoi.page.getByRole('link', { name: /書類を足す/ }).click();
   await press(aoi.page, 'リンクを貼る');
@@ -217,6 +224,15 @@ test('見るだけの保管庫では、足す・直す・消すを出さず、�
   await expect(page.getByText('架空のテント')).toBeVisible();
   await expect(page.getByRole('button', { name: /戻す|完全に消す/ })).toHaveCount(0);
   await look(page, '08-deleted-view-only');
+
+  // 金額が変わった記録を押しても、直す画面ではなく、詳細が開く
+  await page.goto('/money');
+  await page
+    .getByRole('region', { name: '金額が変わった記録' })
+    .getByRole('link', { name: /架空のワゴン/ })
+    .click();
+  await expect(title(page, '架空のワゴン')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(path);
 
   // 絞り込みには出し、登録先には出さない
   await page.goto('/');

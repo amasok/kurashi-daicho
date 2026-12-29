@@ -328,6 +328,7 @@ function PaymentCard({
             Link={navigation.Link}
             title={`${dateText(on)}から`}
             amount={<Amount value={amount} every={every} />}
+            isNamed
           />
         ))}
       </ul>
@@ -351,7 +352,7 @@ function PaymentCard({
               className="section-action"
               aria-label={`${name}の支払いを直す`}
             >
-              直す
+              支払いを直す
             </navigation.Link>
           )}
         </div>
@@ -375,12 +376,15 @@ export function HistoryRow({
   title,
   details = [],
   amount,
+  isNamed = false,
 }: {
   to: string | null;
   Link: SectionProps['navigation']['Link'];
   title: string;
   details?: readonly ReactNode[];
   amount?: ReactNode;
+  /** 押すと直せることを、文で出す */
+  isNamed?: boolean;
 }) {
   const row = (
     <>
@@ -400,7 +404,7 @@ export function HistoryRow({
       ) : (
         <Link to={to}>
           {row}
-          <Icon name="forward" size={20} />
+          {isNamed ? <span className="row-hint">直す</span> : <Icon name="forward" size={20} />}
         </Link>
       )}
     </li>

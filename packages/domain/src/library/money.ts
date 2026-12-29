@@ -26,6 +26,8 @@ export interface Paying extends Price {
 }
 
 export interface AmountChange extends Price {
+  /** 金額の記録の ID */
+  readonly id: string;
   readonly on: CalendarDate;
   readonly previous: Price;
   /** 前との差。値下げなら負の数。周期も変わっていれば、比べられないので undefined */
@@ -51,6 +53,16 @@ export function currentPrice(
 ): Price | undefined {
   const latest = amountsOf(product, paymentId).findLast(({ on }) => on <= today);
   return latest && { amount: latest.amount, every: latest.every };
+}
+
+/** いまの金額の記録。まだ始まっていなければ、いちばん先に始まるもの。金額がなければ undefined */
+export function currentPriceEntry(
+  product: AnyProduct,
+  paymentId: string,
+  today: CalendarDate,
+): (HistoryEntry & Price) | undefined {
+  const amounts = amountsOf(product, paymentId);
+  return amounts.findLast(({ on }) => on <= today) ?? amounts[0];
 }
 
 /** いま払っているもの。止めたもの・金額のないもの・手放したか消したものの分は入れない */
@@ -84,12 +96,12 @@ export const toYen = (value: number): number => Math.round(Number(value.toFixed(
 /** 金額か周期が変わった所。古い順 */
 export function amountChanges(product: AnyProduct, paymentId: string): AmountChange[] {
   const amounts = amountsOf(product, paymentId);
-  return amounts.flatMap(({ on, amount, every }, index) => {
+  return amounts.flatMap(({ id, on, amount, every }, index) => {
     const before = amounts[index - 1];
     if (!before || (before.amount === amount && before.every === every)) return [];
     const difference = before.every === every ? amount - before.amount : undefined;
     const previous = { amount: before.amount, every: before.every };
-    return [{ on, amount, every, previous, difference }];
+    return [{ id, on, amount, every, previous, difference }];
   });
 }
 

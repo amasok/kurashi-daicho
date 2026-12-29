@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   amountChanges,
   currentPrice,
+  currentPriceEntry,
   hasPrice,
   paidEstimate,
   payingOf,
@@ -32,6 +33,18 @@ describe('いまの金額', () => {
     const same = [...history, price('2026-12-27', 950)];
     expect(currentPrice(paying(same), PAY, today)?.amount).toBe(950);
     expect(currentPrice(paying(history), PAY, date('2025-12-31'))).toBeUndefined();
+  });
+
+  it('直す記録は、いまの金額のもの。まだ始まっていなければ、いちばん先に始まるもの', () => {
+    const [old, now, next] = [
+      price('2026-01-01', 700),
+      price('2026-12-27', 900),
+      price('2027-01-01', 1200),
+    ];
+    const entryOf = (...history: HistoryEntry[]) => currentPriceEntry(paying(history), PAY, today);
+    expect(entryOf(next, now, old)).toEqual(now);
+    expect(entryOf(price('2027-02-01', 1300), next)).toEqual(next);
+    expect(entryOf()).toBeUndefined();
   });
 
   it.each<[string, Partial<HistoryEntry>]>([
@@ -111,15 +124,15 @@ it('金額か周期が変わった所を、前との差と一緒に並べる', (
   ];
   expect(amountChanges(paying(history), PAY)).toEqual([
     {
-      ...{ on: '2026-04-01', amount: 1200, every: 1, difference: 200 },
+      ...{ id: history[1]?.id, on: '2026-04-01', amount: 1200, every: 1, difference: 200 },
       previous: { amount: 1000, every: 1 },
     },
     {
-      ...{ on: '2026-08-01', amount: 10_000, every: 12, difference: undefined },
+      ...{ id: history[3]?.id, on: '2026-08-01', amount: 10_000, every: 12, difference: undefined },
       previous: { amount: 1200, every: 1 },
     },
     {
-      ...{ on: '2026-09-01', amount: 9000, every: 12, difference: -1000 },
+      ...{ id: history[4]?.id, on: '2026-09-01', amount: 9000, every: 12, difference: -1000 },
       previous: { amount: 10_000, every: 12 },
     },
   ]);

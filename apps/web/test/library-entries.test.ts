@@ -308,6 +308,19 @@ describe('端末の記録を 1 つずつ変える', () => {
     expect(only(library).product.history).toEqual([{ ...old, on: '2026-01-11' }]);
   });
 
+  it('続く支払いの記録は、払う間隔も直せる。ほかの記録には、間隔を入れない', () => {
+    const price = { id: uuid(5), on: TODAY, paymentId: uuid(4), amount: 980, every: 1 };
+    const read = historyInput(price);
+    expect(toHistory(price, read)).toEqual(price);
+    expect(toHistory(price, { ...read, every: 12 })).toEqual({ ...price, every: 12 });
+    expect(toHistory(price, { ...read, every: 0 })).toBeNull();
+    // 範囲を外れて入っていた間隔は、触っていなければ残す
+    const odd = { ...price, every: 0 };
+    expect(toHistory(odd, { ...historyInput(odd), amount: '1' })).toEqual({ ...odd, amount: 1 });
+    const once = { id: uuid(6), on: TODAY, deadlineId: uuid(7), amount: 500 };
+    expect(toHistory(once, { ...historyInput(once), every: 12 })).toEqual(once);
+  });
+
   it('支払いは、はじめの金額と一緒に足し、消すと金額の記録も消える', async () => {
     const id = await saved('home');
     const payment = { id: uuid(4), name: '火災保険料' };

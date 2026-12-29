@@ -193,6 +193,56 @@ test('お金の合計・払っているもの・値上げを見て、保管庫�
   expect(errors).toEqual([]);
 });
 
+test('入れ間違えた金額を、「お金」と「支払いを直す」から直せる', async ({ page }) => {
+  await signUp(page, 'e2e-339@example.com');
+  const errors = watchErrors(page);
+  // 1 つの契約に、払う間隔の違う支払いを並べる
+  await contract(page, 'ほしぞら動画配信', '990', '毎月');
+  await page.getByRole('link', { name: '支払いを足す' }).click();
+  await fill(page, { 何の支払い: '年会費', 金額: '6000' });
+  await page.getByLabel('払う間隔').selectOption('毎年');
+  await pressReady(page, '保存する');
+  await pressReady(page, '月額の金額が変わった');
+  await expect(page.getByText('入れ間違いなら、上の記録を押すと直せます。')).toBeVisible();
+  await fill(page, { 金額: '11900' });
+  await pressReady(page, '保存する');
+  await expect(page.locator('.payment .figures')).toContainText(['毎月 11,900円', '毎年 6,000円']);
+  await expect(page.locator('.payment .rows a').first()).toContainText('直す');
+  await look(page, '33-detail-history');
+
+  await tab(page, 'お金').click();
+  const changes = section(page, '金額が変わった記録');
+  await look(page, '34-money');
+  await changes.getByRole('link', { name: /ほしぞら動画配信/ }).click();
+  await expect(title(page, '金額の記録を直す')).toBeVisible();
+  await expect(page.getByLabel('金額', { exact: true })).toHaveValue('11900');
+  await look(page, '35-edit-history');
+  await fill(page, { 金額: '1190' });
+  await pressReady(page, '保存する');
+  // 直しても、戻っても、「お金」に戻る
+  await expect(title(page, 'お金')).toBeVisible();
+  await expect(changes).toContainText('990円 → 1,190円');
+  await changes.getByRole('link').click();
+  await button(page, '戻る').click();
+  await expect(title(page, 'お金')).toBeVisible();
+
+  await row(page, 'ほしぞら動画配信').first().click();
+  await page.getByRole('link', { name: '月額の支払いを直す' }).click();
+  await expect(section(page, '金額')).toContainText('毎月 1,190円');
+  await look(page, '36-edit-payment-price');
+  // 入れかけたものがある間は、別の画面へ移らせない
+  await fill(page, { 何の支払い: '月額プラン' });
+  await expect(page.getByText('先に、この画面を保存してください')).toBeVisible();
+  await expect(page.getByRole('link', { name: '金額を直す' })).toHaveCount(0);
+  await fill(page, { 何の支払い: '月額' });
+  await page.getByRole('link', { name: '金額を直す' }).click();
+  await page.getByLabel('払う間隔').selectOption('毎年');
+  await pressReady(page, '保存する');
+  await expect(title(page, '支払いを直す')).toBeVisible();
+  await expect(section(page, '金額')).toContainText('毎年 1,190円');
+  expect(errors).toEqual([]);
+});
+
 test('隠すと、どの画面にも金額が出ず、開き直しても一瞬も見えない', async ({ page }) => {
   const { recoveryKey } = await signUp(page, 'e2e-197@example.com');
   const errors = watchErrors(page);
@@ -252,7 +302,7 @@ test('隠すと、どの画面にも金額が出ず、開き直しても一瞬�
   await hidesAll(page, ...amounts);
   await look(page, '12-money-hidden');
   await page.setViewportSize({ width: 1200, height: 844 });
-  await row(page, 'うちの車').click();
+  await row(page, 'うちの車').first().click();
   await expect(page.locator('.payment')).toContainText('約 •••円');
   await hidesAll(page, ...amounts);
   await page.setViewportSize({ width: 390, height: 844 });

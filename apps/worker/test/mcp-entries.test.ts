@@ -347,6 +347,138 @@ describe('直す', () => {
     ]);
   });
 
+  it('入れ間違えた記録の、日・金額・周期を直せる。記録は増えず、送り直しは「変わりなし」', async () => {
+    const { editor, change, register, record } = await setUp();
+    const id = await register(CAR);
+    const input = { history: [{ id: H1, on: '2026-02-28', amount: 4800, every: 1 }] };
+    const { updated, product } = await change(editor, id, 1, input);
+    expect(updated).toBe(true);
+    expect(product.payments).toMatchObject([{ id: P1, amount: 4800, every: 1 }, { id: P2 }]);
+    const written = await record(id);
+    expect(written.history).toEqual([
+      { id: H1, on: '2026-02-28', paymentId: P1, amount: 4800, every: 1 },
+      CAR.history[1],
+    ]);
+    expect(written.agent?.unchecked).toEqual([`history:${H1}`]);
+    expect((await change(editor, id, 2, input)).updated).toBe(false);
+    // 直した記録を見てから、いまの金額を足す
+    const both = {
+      history: [{ id: H1, amount: 5000 }],
+      payments: [{ id: P1, amount: 5000 }],
+    };
+    const { product: after } = await change(editor, id, 2, both);
+    expect(after.payments).toMatchObject([{ id: P1, amount: 5000 }, { id: P2 }]);
+    expect((await record(id)).history).toHaveLength(2);
+  });
+
+  it('隠れている同じ記録も、一緒に直す', async () => {
+    const { editor, change, register, record } = await setUp();
+    const [first, second] = CAR.history;
+    const id = await register({ ...CAR, history: [first, { ...first, id: uuid(23) }, second] });
+    await change(editor, id, 1, { history: [{ id: H1, amount: 50_000 }] });
+    expect((await record(id)).history).toEqual([{ ...first, amount: 50_000 }, second]);
+  });
+
+  it('ほかの記録と同じになる直し方は断る。「削除」の許可なしで、記録は減らない', async () => {
+    const { editor, change, register, record } = await setUp();
+    const [first, second] = CAR.history;
+    const [middle, last] = [uuid(23), uuid(24)];
+    const history = [
+      { ...first, amount: 800 },
+      { ...first, id: middle, amount: 900 },
+      { ...first, id: last, amount: 800 },
+      { ...first, id: uuid(25), on: '2026-03-01', amount: 1000 },
+      second,
+    ];
+    const id = await register({ ...CAR, history });
+    const before = await stored();
+    for (const changes of [
+      [{ id: middle, amount: 800 }],
+      [{ id: uuid(25), on: first?.on, amount: 800 }],
+      // 間の記録がなくなって、残りの 2 つが同じになる
+      [{ id: middle, on: '2026-04-01' }],
+    ]) {
+      const { isError, text } = await editor.result('update_product', {
+        ...{ id, version: 1, history: changes },
+      });
+      expect([changes, isError, text]).toEqual([
+        changes,
+        true,
+        expect.stringContaining('ほかの更新と金額の記録と同じになります'),
+      ]);
+    }
+    expect(await stored()).toBe(before);
+    // 1 度に入れ替えるのは、途中で同じになっても、どちらも残る
+    await change(editor, id, 1, {
+      history: [
+        { id: middle, on: '2026-03-01', amount: 1000 },
+        { id: uuid(25), on: '2026-05-01', amount: 900 },
+        { id: last, amount: 850 },
+      ],
+    });
+    expect((await record(id)).history).toHaveLength(history.length);
+  });
+
+  it('隠れていた記録が見えるようになっても、ほかの 2 つを同じにする直し方は断る', async () => {
+    const { editor, register } = await setUp();
+    const entry = (n: number, on: string, amount: number) => ({
+      ...{ id: uuid(n), on, paymentId: P1, amount, every: 1 },
+    });
+    const id = await register({
+      ...CAR,
+      history: [
+        entry(40, '2026-01-01', 700),
+        entry(41, '2026-03-01', 900),
+        entry(42, '2026-01-01', 700),
+        entry(50, '2026-05-01', 1000),
+        entry(51, '2026-06-01', 1100),
+      ],
+    });
+    const { isError, text } = await editor.result('update_product', {
+      ...{ id, version: 1 },
+      history: [
+        { id: uuid(41), on: '2026-01-01' },
+        { id: uuid(50), on: '2026-06-01', amount: 1100 },
+      ],
+    });
+    expect([isError, text]).toEqual([
+      true,
+      expect.stringContaining('ほかの更新と金額の記録と同じになります'),
+    ]);
+  });
+
+  it('記録は、直すだけで足せない。金額のない記録の金額と、続く支払いでない記録の周期は断る', async () => {
+    const { editor, register } = await setUp();
+    const renewal = { id: uuid(23), on: '2026-06-01', deadlineId: D1, previousDueOn: '2025-01-31' };
+    const paid = { ...renewal, id: uuid(24), previousDueOn: '2023-01-31', amount: 100 };
+    const id = await register({ ...CAR, history: [...CAR.history, renewal, paid] });
+    const before = await stored();
+    for (const [history, expected] of [
+      [[{ amount: 1 }], 'id は必ず'],
+      [[{ id: uuid(99), amount: 1 }], 'この製品にない id'],
+      [[{ id: renewal.id, amount: 1 }], 'history の amount は、金額のある記録だけ'],
+      [[{ id: paid.id, every: 12 }], 'every は、続く支払い'],
+      [[{ id: H1, every: 0 }], 'history の every は 1 から'],
+      [[{ id: H1, every: 1201 }], 'history の every は 1 から'],
+      [[{ id: H1, amount: -1 }], 'history の amount は 0 から'],
+      [[{ id: H1, amount: null }], 'history の amount は 0 から'],
+      [[{ id: H1, on: '2026-02-30' }], 'history の on'],
+      [[{ id: H1, note: 'a' }], 'id・on・amount・every だけ'],
+      [Array.from({ length: 6 }, (_, index) => ({ id: uuid(index + 40) })), '5 個まで'],
+      [
+        [
+          { id: H1, amount: 1 },
+          { id: H1, amount: 2 },
+        ],
+        '同じ id',
+      ],
+    ] as const) {
+      const { isError, text } = await editor.result('update_product', { id, version: 1, history });
+      expect([history, isError, text]).toEqual([history, true, expect.stringContaining(expected)]);
+    }
+    expect(await stored()).toBe(before);
+  });
+
   it('同じ日に前の金額へ戻しても、戻したほうが「いまの金額」になる', async () => {
     const { editor, change, register } = await setUp();
     const id = await register(CAR);
