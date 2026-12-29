@@ -663,6 +663,60 @@ ul.text {
   outline: none;
 }
 
+.agent-places {
+  overflow-wrap: anywhere;
+}
+
+.agent-places :is(h3, p) {
+  margin: 0;
+}
+
+.agent-places h3 {
+  font-size: 15px;
+}
+
+.agent-places :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.agent-countries li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.agent-countries .button {
+  width: auto;
+}
+
+.agent-uses > li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-uses > li li {
+  font-size: 15px;
+}
+
+.agent-uses .agent-new {
+  padding: 1px 8px;
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+
 .button-stop {
   color: var(--alarm);
   border-color: var(--alarm);

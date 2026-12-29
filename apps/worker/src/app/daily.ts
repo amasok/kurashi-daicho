@@ -1,3 +1,4 @@
+import { deleteOldUses } from '../contexts/agent/infrastructure/use-store.ts';
 import { deleteExpiredHouseholdRows } from '../contexts/household/infrastructure/cleanup.ts';
 import { resendNotices } from '../contexts/identity/application/notice.ts';
 import { deleteExpiredRows } from '../contexts/identity/infrastructure/cleanup.ts';
@@ -38,6 +39,7 @@ export async function runDailyCleanUp(env: Env, now: number): Promise<void> {
     () => identityDependencies(env, () => now).allowedPeople.tidyWaiting(now),
     () => deleteOldAccounts(DB, now, logCleanUpFailure),
     () => deleteOldTokens(DB, now),
+    () => deleteOldUses(DB, now),
     () => deleteExpiredWrites(DB, now),
     () => deleteExpiredHouseholdRows(DB, now),
     () => deleteUnwantedReminders(DB, reminderAccess, now),

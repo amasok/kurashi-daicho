@@ -69,6 +69,7 @@ describe('作る', () => {
           expiresAt: server.time + 90 * DAY,
           lastUsedOn: null,
           rest: { paused: null, idleDays: null, triedOn: null, isOutdated: false },
+          places: { anywhere: false, countries: null, blocked: [] },
         },
       ],
     });

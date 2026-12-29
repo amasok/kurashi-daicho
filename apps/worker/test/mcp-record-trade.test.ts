@@ -360,7 +360,7 @@ describe('許可と費用', () => {
     expect((await openShared(owner, id)).trades).toHaveLength(1);
   });
 
-  it('1 件 7 行と、呼んだ 1 行。書かずに返せば、呼んだ 1 行だけ', async () => {
+  it('1 件 7 行と、呼んだ 2 行。書かずに返せば、呼んだ 2 行だけ', async () => {
     const { DB, written } = meteredD1(env.DB);
     const { record } = await start(STOCK, { DB });
     const measure = async (work: () => Promise<unknown>) => {
@@ -370,8 +370,8 @@ describe('許可と費用', () => {
     };
     // はじめの 1 回で、日ごとの行を作っておく
     await record(BUY);
-    expect(await measure(() => record({ ...BUY, on: '2026-12-02' }))).toBe(1 + 7);
-    expect(await measure(() => record(BUY))).toBe(1);
+    expect(await measure(() => record({ ...BUY, on: '2026-12-02' }))).toBe(2 + 7);
+    expect(await measure(() => record(BUY))).toBe(2);
   });
 
   it('1 日に書ける回数は、ほかの道具と合わせて数える', async () => {

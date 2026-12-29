@@ -443,7 +443,7 @@ it('共有の保管庫に書くと、全員に知らせる', async () => {
   expect(await noticesOf(owner)).toHaveLength(before + 1);
 });
 
-it('書く行は、直すのと同じ。書かずに返すときは、道具を呼んだ 1 行だけ', async () => {
+it('書く行は、直すのと同じ。書かずに返すときは、道具を呼んだ 2 行だけ', async () => {
   const { server, agent, id, record } = await start();
   const metered = meteredD1(server.env.DB);
   (server.env as { DB: D1Database }).DB = metered.DB;
@@ -456,6 +456,6 @@ it('書く行は、直すのと同じ。書かずに返すときは、道具を�
   await record({ price: 1 });
   const updating = await rowsOf(() => agent.read('update_product', { id, version: 2, note: 'a' }));
   expect(await rowsOf(() => record({ price: 2 }))).toBe(updating);
-  expect(await rowsOf(() => record({ price: 2 }))).toBe(1);
+  expect(await rowsOf(() => record({ price: 2 }))).toBe(2);
   expect(await rowsOf(() => agent.result('record_fuel', { id }))).toBe(0);
 });

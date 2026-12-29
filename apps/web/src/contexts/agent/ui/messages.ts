@@ -1,4 +1,4 @@
-import { type AgentIdleDays, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import { type AgentIdleDays, MAX_AGENT_COUNTRIES, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
 import type { Connection } from '../../identity/index.ts';
 import type { AgentErrorCode } from '../application/ports.ts';
 
@@ -10,6 +10,7 @@ export const PROBLEMS: Record<AgentErrorCode, string> = {
   'too-many-agents': `つなげるのは ${String(MAX_AGENT_TOKENS)} つまでです。使わないものをやめてから、もう一度つないでください。`,
   'daily-limit':
     '今日は、つなげる数に達しました。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  'too-many-countries': `いつもの国は ${String(MAX_AGENT_COUNTRIES)} つまでです。使わない国を外してから、もう一度試してください。`,
   'read-only': 'このアカウントは見ることだけができるので、つなげません。',
   closed: 'いまは、新しくつなげません。',
   rejected: 'つなげませんでした。画面を開き直して、もう一度試してください。',
@@ -34,6 +35,12 @@ export const REST_PROBLEMS: Record<AgentErrorCode, string> = {
   'daily-limit':
     '今日は、これ以上、再開したり、日数を長くしたりできません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
   closed: 'もうつながっていないので、変えられません。',
+};
+
+/** 使える国を、変えられなかったとき */
+export const PLACE_PROBLEMS: Record<AgentErrorCode, string> = {
+  ...SETTING_PROBLEMS,
+  closed: REST_PROBLEMS.closed,
 };
 
 /** 何日使わなかったら止めるか */
@@ -75,4 +82,28 @@ export function lastUsedText(day: string | null): string {
   if (day === null) return 'まだありません';
   const [year = 0, month = 0, date = 0] = day.split('-').map(Number);
   return dateText(year, month, date);
+}
+
+/** 日本の日付と時刻 */
+const JAPAN_TIME = new Intl.DateTimeFormat('ja-JP', {
+  ...{ month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' },
+  timeZone: 'Asia/Tokyo',
+});
+
+function japanParts(time: number): Partial<Record<Intl.DateTimeFormatPartTypes, string>> {
+  return Object.fromEntries(
+    JAPAN_TIME.formatToParts(time).map(({ type, value }) => [type, value] as const),
+  );
+}
+
+/** 日本時間の時刻 */
+export function clockText(time: number): string {
+  const { hour = '', minute = '' } = japanParts(time);
+  return `${hour}:${minute}`;
+}
+
+/** 日本時間の日付と時刻 */
+export function momentText(time: number): string {
+  const { month = '', day = '' } = japanParts(time);
+  return `${month}月${day}日 ${clockText(time)}`;
 }

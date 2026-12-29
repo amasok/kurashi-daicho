@@ -5,8 +5,10 @@ import {
   listToolsParamsSchema,
   META,
 } from '@torisetsu/contract/mcp';
-import type { AgentLogin, McpDependencies, PausedLogin } from '../application/ports.ts';
+import { newNotice, type Notice } from '../../identity/index.ts';
+import type { AgentLogin, HeldLogin, McpDependencies } from '../application/ports.ts';
 import { findSession } from '../application/session.ts';
+import { watchUse } from '../application/uses.ts';
 import {
   type Answer,
   type Call,
@@ -18,7 +20,7 @@ import {
   isEarlier,
   readCall,
 } from './json-rpc.ts';
-import { PAUSED, toolNamed, toolsFor } from './tools.ts';
+import { AWAY, PAUSED, toolNamed, toolsFor } from './tools.ts';
 
 export interface McpRequest {
   readonly header: Header;
@@ -30,6 +32,10 @@ export interface McpServer extends McpDependencies {
   readonly version: string;
   /** 例外があったことだけを知らせる */
   readonly reportError: () => void;
+  /** 応答の後に行う。失敗しても、答えは変わらない */
+  readonly later: (task: () => Promise<void>) => void;
+  /** 書き終えた知らせを、応答の後に送る */
+  readonly announce: (notice: Notice) => void;
 }
 
 /** どの理由でも、同じ応答で断る。OAuth の案内は付けない */
@@ -62,16 +68,25 @@ export async function answerMcp(
 
 async function dispatch(
   server: McpServer,
-  session: AgentLogin | PausedLogin,
+  session: AgentLogin | HeldLogin,
   token: AgentToken,
   call: Call,
 ): Promise<Answer | Unauthenticated> {
   const { method, params, current } = call;
-  /** 正しいトークンだが、止まっている。使おうとされたことを残して、それだけを伝える */
-  const paused = async () => {
+  /** 正しいトークンだが、いまは使えない。使おうとされたことを残して、それだけを伝える */
+  const refuse = async ({ held, id, accountId }: HeldLogin) => {
     // 残せなくても、答えは変えない
-    await server.sessions.noteTried(session.id, server.now()).catch(server.reportError);
-    return success(server, call, PAUSED);
+    try {
+      if (held === 'paused') {
+        await server.sessions.noteTried(id, server.now());
+      } else {
+        const notice = newNotice('agent-blocked', accountId, server.now());
+        if (await server.uses.noteBlocked(id, notice, server.now())) server.announce(notice);
+      }
+    } catch {
+      server.reportError();
+    }
+    return success(server, call, held === 'paused' ? PAUSED : AWAY);
   };
   const wrong = () => failure(200, ERROR.invalidParams, 'Invalid params', call.id);
 
@@ -83,16 +98,21 @@ async function dispatch(
     const { data } = callToolParamsSchema.safeParse(params);
     const tool = data && toolNamed(data.name, session, server);
     if (!tool) return wrong();
-    if (session.isPaused) return paused();
+    if (session.held) return refuse(session);
+    const { watched, counts } = watchUse(server);
     try {
-      const result = await tool.run(server, session, token, data.arguments);
+      const result = await tool.run(watched, session, token, data.arguments);
       if (result !== 'unauthenticated') return success(server, call, result);
-      // 確かめた後に止められたのなら、次からと同じ答えにする
-      return (await findSession(server, token))?.isPaused ? await paused() : result;
+      // 確かめた後に止められたか、同時に来た別の国が先に覚えられたのなら、次からと同じ答えにする
+      const again = await findSession(server, token);
+      return again?.held ? await refuse(again) : result;
     } catch {
       // 例外には、鍵や中身が入りうる
       server.reportError();
       return failure(200, ERROR.internal, 'Internal error', call.id);
+    } finally {
+      const counted = counts();
+      if (counted) server.later(() => server.uses.note(session.id, counted, server.now()));
     }
   }
   if (current && method === 'server/discover') {

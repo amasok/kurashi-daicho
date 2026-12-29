@@ -703,7 +703,7 @@ describe('回数', () => {
     expect((await usage()).results).toMatchObject([{ calls: 5 }]);
   });
 
-  it('書く行は 1 回につき 1 行。上限の後・間違ったトークン・一覧では 1 行も書かない', async () => {
+  it('書く行は、回数と使った記録で、1 回につき 2 行。上限の後・間違ったトークン・一覧では 1 行も書かない', async () => {
     const { DB, written, read } = meteredD1(env.DB);
     const { server, account, library, agent } = await setUp({
       DB,
@@ -715,8 +715,8 @@ describe('回数', () => {
       await action();
       return [written() - before[0], read() - before[1]] as const;
     };
-    expect((await cost(() => agent.read('find_products')))[0]).toBe(1);
-    expect((await cost(() => agent.read<unknown>('get_product', { id })))[0]).toBe(1);
+    expect((await cost(() => agent.read('find_products')))[0]).toBe(2);
+    expect((await cost(() => agent.read<unknown>('get_product', { id })))[0]).toBe(2);
     expect((await cost(() => agent.result('find_products')))[0]).toBe(0);
     expect((await cost(() => agent.send(LIST)))[0]).toBe(0);
     const unknown = new Agent(server, formatAgentToken(generateAgentToken()));

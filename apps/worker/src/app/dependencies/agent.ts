@@ -13,6 +13,7 @@ import {
   WEIGHTS,
   withinLimit,
 } from '../../contexts/household/infrastructure/conditions.ts';
+import { agentUseStore } from '../../contexts/agent/infrastructure/use-store.ts';
 import { agentVaultStore } from '../../contexts/agent/infrastructure/vault-setting-store.ts';
 import {
   addSharedAgentWraps,
@@ -62,6 +63,7 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
   return {
     tokens: agentTokenStore(env.DB, access, createsPerDay),
     rest: agentRestStore(env.DB, { ...settings, personalVaultOpenable }),
+    uses: agentUseStore(env.DB),
     vault: agentVaultStore(env.DB, settings),
     creatable,
     now,

@@ -50,7 +50,7 @@ export async function setAgentVault(
   );
 }
 
-/** 一時停止・再開・止まるまでの日数の変更。鍵の変更ではないので、知らせのメールは送らない */
+/** 一時停止・再開・止まるまでの日数・使える国の変更。鍵の変更ではないので、知らせのメールは送らない */
 export async function changeRest(
   { rest, now }: AgentDependencies,
   session: OpenSession,

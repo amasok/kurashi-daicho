@@ -227,6 +227,7 @@ describe('ログアウトと重なる', () => {
       vault: null,
       vaultProblem: null,
       loosenProblem: null,
+      uses: null,
       connecting: null,
       problem: null,
       abandoned: null,
@@ -459,25 +460,27 @@ describe('自分だけの保管庫の設定', () => {
   });
 });
 
-describe('一時停止', () => {
-  async function connected() {
-    const made = await setUp();
-    await connect(made.identity, made.agents, made.recoveryKey);
-    made.agents.finish();
-    await made.agents.refresh();
-    const [id = ''] = made.server.tokens.keys();
-    const rest = () => {
-      const { list } = made.agents.state();
-      return typeof list === 'object' ? list.agents[0]?.rest : undefined;
-    };
-    const loosen = async (change: AgentLoosening) => {
-      await made.identity.keys.start({ kind: 'loosen-agent', id, name: INPUT.name, change });
-      await made.identity.keys.open({ recoveryKey: made.recoveryKey });
-    };
-    made.server.authKeys.length = 0;
-    return { ...made, id, rest, loosen };
-  }
+async function connected() {
+  const made = await setUp();
+  await connect(made.identity, made.agents, made.recoveryKey);
+  made.agents.finish();
+  await made.agents.refresh();
+  const [id = ''] = made.server.tokens.keys();
+  const shown = () => {
+    const { list } = made.agents.state();
+    return typeof list === 'object' ? list.agents[0] : undefined;
+  };
+  const rest = () => shown()?.rest;
+  const places = () => shown()?.places;
+  const loosen = async (change: AgentLoosening) => {
+    await made.identity.keys.start({ kind: 'loosen-agent', id, name: INPUT.name, change });
+    await made.identity.keys.open({ recoveryKey: made.recoveryKey });
+  };
+  made.server.authKeys.length = 0;
+  return { ...made, id, rest, places, loosen };
+}
 
+describe('一時停止', () => {
   it('止めるのは鍵を開かずに、再開と長くするのは鍵を開いてから。証しは使い終わったら消す', async () => {
     const { identity, agents, server, id, rest, loosen } = await connected();
     expect(rest()).toMatchObject({ paused: null, idleDays: 14 });
@@ -531,5 +534,75 @@ describe('一時停止', () => {
     server.tokens.set(id, { ...token, rest: null });
     await agents.refresh();
     expect(rest()).toBeNull();
+  });
+});
+
+describe('使える国と、使った記録', () => {
+  const BLOCKED = { country: 'US', at: 1 };
+
+  async function away() {
+    const made = await connected();
+    const token = made.server.tokens.get(made.id);
+    if (!token) throw new Error('unexpected');
+    const places = { anywhere: false, countries: ['JP'], blocked: [BLOCKED] };
+    made.server.tokens.set(made.id, { ...token, places });
+    await made.agents.refresh();
+    return made;
+  }
+
+  it('減らすのは鍵を開かずに、増やすのは鍵を開いてから。証しは使い終わったら消す', async () => {
+    const { agents, server, id, places, loosen } = await away();
+    expect(places()).toEqual({ anywhere: false, countries: ['JP'], blocked: [BLOCKED] });
+    await loosen({ change: 'allow-country', country: 'US' });
+    expect(places()).toEqual({ anywhere: false, countries: ['JP', 'US'], blocked: [] });
+    await loosen({ change: 'anywhere' });
+    expect(places()?.anywhere).toBe(true);
+    expect(server.authKeys).toHaveLength(2);
+    expect(zeros(server.authKeys)).toBe(true);
+    expect(await agents.tighten(id, { change: 'usual-countries' })).toBeNull();
+    expect(await agents.tighten(id, { change: 'forbid-country', country: 'JP' })).toBeNull();
+    expect(places()).toEqual({ anywhere: false, countries: ['US'], blocked: [] });
+    expect(server.tokens.get(id)?.places).toEqual(places());
+    expect(server.authKeys).toHaveLength(2);
+  });
+
+  it('断られたら理由を出し、応答だけが届かなければ、聞き直して合わせる', async () => {
+    const { agents, server, id, places, loosen } = await away();
+    const change = { change: 'allow-country', country: 'US' } as const;
+    server.fail('loosen', 'too-many-countries');
+    await loosen(change);
+    expect(agents.state().loosenProblem).toEqual({ id, change, problem: 'too-many-countries' });
+    expect(places()?.countries).toEqual(['JP']);
+    server.lose('loosen');
+    await loosen(change);
+    expect(agents.state().loosenProblem?.problem).toBe('unreachable');
+    await agents.refresh();
+    expect(agents.state().loosenProblem).toBeNull();
+    server.lose('tighten');
+    expect(await agents.tighten(id, { change: 'forbid-country', country: 'JP' })).toBeNull();
+    expect(places()?.countries).toEqual(['US']);
+  });
+
+  it('使った記録を聞く。聞き直せなくても前のものを出し、閉じたら捨てる', async () => {
+    const { identity, agents, server, id } = await connected();
+    const use = { day: '2026-12-30', place: null, reads: 1, writes: 0, deletes: 0, lastAt: 1 };
+    server.uses.set(id, [use]);
+    server.fail('uses');
+    await agents.askUses(id);
+    expect(agents.state().uses).toEqual({ id, list: 'failed' });
+    await agents.askUses(id);
+    expect(agents.state().uses).toEqual({ id, list: [use] });
+    server.fail('uses');
+    await agents.askUses(id);
+    expect(agents.state().uses).toEqual({ id, list: [use] });
+
+    const release = server.hold();
+    const asking = agents.askUses('other');
+    expect(agents.state().uses).toEqual({ id: 'other', list: 'loading' });
+    // 聞き終わるのを待ってから、ログアウトする
+    const leaving = identity.signOut();
+    release();
+    await Promise.all([asking, leaving]);
+    expect(agents.state().uses).toBeNull();
   });
 });

@@ -4,4 +4,6 @@ export const NOTICE_SENDS_PER_ADDRESS = {
   ordinary: 3,
   /** アカウントを失うことにつながる知らせの、種類ごとの数。ほかの知らせでは使い切れない。1 度送り損ねても足りる */
   perImportantKind: 2,
+  /** 鍵は変わっていない知らせの数。ほかの知らせの数には入れない */
+  later: 1,
 } as const;

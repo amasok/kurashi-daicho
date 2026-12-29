@@ -631,7 +631,7 @@ describe('書く行の数', () => {
     expect(creating).toBe(adding);
   });
 
-  it('書かずに返すときは、道具を呼んだ 1 行だけ', async () => {
+  it('書かずに返すときは、道具を呼んだ 2 行だけ', async () => {
     const { agent, add, record, rowsOf } = await metered();
     const id = await add('架空の洗剤');
     const newer = await add('架空の電池', { format: 2 });
@@ -650,7 +650,7 @@ describe('書く行の数', () => {
     ]) {
       expect([input, await rowsOf(() => agent.result('record_purchase', input))]).toEqual([
         input,
-        1,
+        2,
       ]);
     }
   });

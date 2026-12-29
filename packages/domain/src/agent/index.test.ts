@@ -4,7 +4,11 @@ import {
   agentIdlesAt,
   agentPauseOf,
   type AgentTimes,
+  agentUseDay,
+  countryName,
+  isCountry,
   loosensIdle,
+  oldestAgentUseDay,
 } from './index.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -53,4 +57,24 @@ it.each([
   [null, null, false],
 ] as const)('%s 日から %s 日への変更は、長くするか: %s', (from, to, expected) => {
   expect(loosensIdle(from, to)).toBe(expected);
+});
+
+describe('国', () => {
+  it.each([
+    ['JP', '日本', true],
+    ['US', 'アメリカ', true],
+    ['XX', '分からない国', false],
+    ['T1', 'Tor（発信元を隠す仕組み）', false],
+    ['', '分からない国', false],
+    ['USA', '分からない国', false],
+  ])('%s は「%s」。いつもの国にできるか: %s', (code, name, expected) => {
+    expect(countryName(code)).toBe(name);
+    expect(isCountry(code)).toBe(expected);
+  });
+});
+
+it('使った記録の日は、日本の日付。今日を入れて 30 日を残す', () => {
+  const midnight = Date.UTC(2026, 11, 29, 15);
+  expect([agentUseDay(midnight - 1), agentUseDay(midnight)]).toEqual(['2026-12-29', '2026-12-30']);
+  expect(oldestAgentUseDay(midnight)).toBe('2026-12-01');
 });
