@@ -244,3 +244,34 @@ describe('細工した記録を開く', () => {
     });
   });
 });
+
+it('値段を待っている回は、持ち分がいくつあっても、1 度だけ数える', () => {
+  let count = 0;
+  const lots = Array.from({ length: 10 }, (_, index) => {
+    const base: Lot = { id: id(index + 1), quantity: 1 };
+    return {
+      ...base,
+      plans: [
+        {
+          ...{ day: 10, from: '2026-01' },
+          get amount() {
+            count += 1;
+            return 1000;
+          },
+        },
+      ],
+    };
+  });
+  const product = (shown: number): Product => ({
+    ...{ ...GOLD, quotes: [], lots: lots.slice(0, shown) },
+    asset: { type: 'fund', per: 10_000 },
+  });
+  const read = (shown: number) => {
+    count = 0;
+    const props = { entry: entry(product(shown)), today: TODAY, navigation, disabled: false };
+    html(AssetSections, props, false);
+    return count;
+  };
+  // 持ち分の数だけ増える。持ち分ごとに全部を数え直すと、その 2 乗になる
+  expect(read(10)).toBe(read(1) * 10);
+});
