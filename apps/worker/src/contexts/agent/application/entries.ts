@@ -1,9 +1,11 @@
 import {
   accepts,
   actionOf,
+  agentText,
   type CalendarDate,
   type Cancellation,
   currentPrice,
+  currentPriceEntry,
   type Deadline,
   type DeadlineAction,
   disposalOf,
@@ -13,6 +15,7 @@ import {
   initialMonths,
   isEqual,
   isPeriod,
+  isSameName,
   type Kind,
   kindOf,
   type Loan,
@@ -53,8 +56,17 @@ const withHistoryOf = (product: AnyProduct, paymentId: string): AnyProduct => ({
   ...product,
   history: (product.history ?? []).filter((entry) => entry.paymentId === paymentId),
 });
-const priceOf = (product: AnyProduct, paymentId: string, on: CalendarDate) =>
-  currentPrice(withHistoryOf(product, paymentId), paymentId, on);
+/** その日の金額の記録 */
+function priceEntryOf(product: AnyProduct, paymentId: string, on: CalendarDate) {
+  const entry = currentPriceEntry(withHistoryOf(product, paymentId), paymentId, on);
+  return entry && entry.on <= on ? entry : undefined;
+}
+/** その日より後の、はじめの金額の記録 */
+function nextPriceEntryOf(product: AnyProduct, paymentId: string, on: CalendarDate) {
+  const own = withHistoryOf(product, paymentId);
+  const later = own.history?.filter((entry) => entry.on > on) ?? [];
+  return currentPriceEntry({ ...own, history: later }, paymentId, on);
+}
 
 /** いま払っているもの。1 つもなければ undefined */
 export function payingNow(product: AnyProduct, today: CalendarDate) {
@@ -281,6 +293,10 @@ export type EntryProblem =
   | 'deadline-months'
   /** 金額と周期の片方しか分からない */
   | 'payment-price'
+  /** 同じ金額が、違う日から入っている。日付の入れ間違いは、記録のほうを直す */
+  | 'price-date'
+  /** 払うのをやめていない、同じ名前の支払いがもうある */
+  | 'same-payment'
   /** 金額のない記録の金額か、続く支払いでない記録の周期 */
   | 'history-price'
   /** 直すと、ほかの記録と同じになる */
@@ -474,7 +490,9 @@ function changePayments(
   const matched = new Set<string>();
   const known = new Set((product.payments ?? []).map(({ id }) => id));
   for (const change of ordered) {
-    const next = changePayment(after, change, today, (id) => known.has(id) && !matched.has(id));
+    const isKnown = (id: string) => known.has(id);
+    const isComparable = (id: string) => isKnown(id) && !matched.has(id);
+    const next = changePayment(after, change, today, isKnown, isComparable);
     if (typeof next === 'string') return next;
     if (change.id === undefined && next.matchedId !== undefined) matched.add(next.matchedId);
     after = next.product;
@@ -487,23 +505,40 @@ function changePayment(
   product: Product,
   { id, name, amount, every, startsOn, deadlineId, stoppedOn, loan }: PaymentChange,
   today: CalendarDate,
+  isKnown: (id: string) => boolean,
   isComparable: (id: string) => boolean,
 ): { readonly product: Product; readonly matchedId: string | undefined } | EntryProblem {
   const { deadlines = [], payments = [] } = product;
   const on = (startsOn ?? today) as CalendarDate;
-  const found = payments.find((payment) => {
+  /** 1 度に足すものどうしは比べない。新しいものが始まる日までに止めるものも、もう払っていないとみなす */
+  const hasSameName = (added: string) =>
+    payments.some(
+      (payment) =>
+        isKnown(payment.id) &&
+        isSameName(agentText(payment.name), added) &&
+        (payment.stoppedOn === undefined || (payment.stoppedOn > today && payment.stoppedOn > on)),
+    );
+  const candidates = payments.filter((payment) => {
     if (id !== undefined) return payment.id === id;
     if (!isComparable(payment.id)) return false;
     // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
-    const price = priceOf(product, payment.id, on);
-    const isSamePrice = price?.amount === amount && price?.every === every;
     const isSame =
+      sameToAgent(name, payment.name) === payment.name &&
       payment.deadlineId === deadlineId &&
       payment.stoppedOn === stoppedOn &&
       isEqual(payment.loan, loan ? loanOf(loan, payment.loan) : undefined);
-    return sameToAgent(name, payment.name) === payment.name && isSamePrice && isSame;
+    if (!isSame) return false;
+    const price = priceEntryOf(product, payment.id, on);
+    return price?.amount === amount && price?.every === every;
   });
+  // 同じ中身のものが 2 つあれば、日も同じほうを、送り直されたものとみなす
+  const found =
+    candidates.length > 1
+      ? (candidates.find((payment) => priceEntryOf(product, payment.id, on)?.on === on) ??
+        candidates[0])
+      : candidates[0];
   if (id !== undefined && !found) return 'unknown-item';
+  if (!found && hasSameName(name ?? '')) return 'same-payment';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
   if (isLoanAhead(loan, today, found?.loan)) return 'future-date';
   if (
@@ -529,21 +564,38 @@ function changePayment(
   };
   const matchedId = found?.id;
   if (amount === undefined && every === undefined) return { product: changed, matchedId };
-  const priced = withPrice(changed, payment.id, on, { amount, every });
+  const priced = withPrice(changed, payment.id, on, { amount, every }, startsOn !== undefined);
   return typeof priced === 'string' ? priced : { product: priced, matchedId };
 }
 
-/** その日からの金額にする。片方だけなら、もう片方はその日の値のまま。もう同じなら、何も足さない */
+/**
+ * その日からの金額にする。片方だけなら、もう片方はその日の値のまま。もう同じなら、何も足さない。
+ * 日を渡されて、同じ金額が違う日から入っていれば断る。日付を直すつもりのものを、黙って捨てるか、
+ * 記録を増やすだけにしないため
+ */
 function withPrice(
   product: Product,
   paymentId: string,
   on: CalendarDate,
   given: { readonly amount: number | undefined; readonly every: number | undefined },
+  isDateGiven: boolean,
 ): Product | EntryProblem {
-  const before = priceOf(product, paymentId, on);
+  const before = priceEntryOf(product, paymentId, on);
   const [amount, every] = [given.amount ?? before?.amount, given.every ?? before?.every];
+  if (before && before.amount === amount && before.every === every) {
+    return isDateGiven && before.on !== on ? 'price-date' : product;
+  }
+  const next = isDateGiven ? nextPriceEntryOf(product, paymentId, on) : undefined;
+  // 更新の記録の前に、同じ金額の時期があるのは、入れ間違いではない
+  if (
+    next &&
+    next.previousDueOn === undefined &&
+    (amount ?? next.amount) === next.amount &&
+    (every ?? next.every) === next.every
+  ) {
+    return 'price-date';
+  }
   if (amount === undefined || every === undefined) return 'payment-price';
-  if (before?.amount === amount && before.every === every) return product;
   const { history = [] } = product;
   if (history.length >= MAX_HISTORY) return 'too-many-history';
   const entry = { id: crypto.randomUUID(), on, paymentId, amount, every };

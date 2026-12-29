@@ -107,7 +107,7 @@ describe('ローンの道具', () => {
     expect(await record(id)).toMatchObject({ name: '架空の家', editedAt: 0 });
   });
 
-  it('同じ直しと、ローン付きの支払いの追加は、送り直しても変わらない。残高が違えば別の支払い', async () => {
+  it('同じ直しと、ローン付きの支払いの追加は、送り直しても変わらない。残高が違えば、同じ名前では足せない', async () => {
     const { editor, register, record } = await setUp();
     const id = await register(HOME);
     const update = { payments: [{ id: P1, loan: LOAN }] };
@@ -125,8 +125,14 @@ describe('ローンの道具', () => {
     expect([second.updated, again.updated]).toEqual([true, false]);
     expect((await record(id)).payments).toHaveLength(2);
     const other = { payments: [{ ...payment, loan: { ...LOAN, balance: 1 } }] };
-    await editor.read('update_product', { id, version: second.product.version, ...other });
-    expect((await record(id)).payments).toHaveLength(3);
+    const refused = await editor.result('update_product', {
+      ...{ id, version: second.product.version, ...other },
+    });
+    expect([refused.isError, refused.text]).toEqual([
+      true,
+      expect.stringContaining('同じ名前の支払いが、もうあります'),
+    ]);
+    expect((await record(id)).payments).toHaveLength(2);
   });
 
   it('前から入っている先の日は、そのままなら直せる。別の先の日は断る', async () => {

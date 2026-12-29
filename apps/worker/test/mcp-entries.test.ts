@@ -387,6 +387,120 @@ describe('直す', () => {
     expect((await record(id)).history).toHaveLength(2);
   });
 
+  it('同じ金額で startsOn だけが違えば、黙って捨てず、記録も増やさずに断り、history を示す', async () => {
+    const { editor, change, register, record } = await setUp();
+    const id = await register({
+      ...CAR,
+      history: [
+        ...CAR.history,
+        { id: uuid(23), on: '2026-06-01', paymentId: P2, amount: 9500, every: 1 },
+      ],
+    });
+    const before = await stored();
+    for (const payment of [
+      { id: P1, amount: 48_000, every: 12, startsOn: '2026-02-10' },
+      { id: P1, amount: 48_000, every: 12, startsOn: '2026-01-10' },
+      { id: P1, amount: 48_000, startsOn: '2026-01-10' },
+      { id: P1, every: 12, startsOn: '2026-02-10', name: '別の名前' },
+      // 前に違う金額があっても、次の記録と同じなら、その日付を直すつもりとみなす
+      { id: P2, amount: 9500, startsOn: '2026-05-01' },
+      { name: '駐車場代', amount: 9500, every: 1, startsOn: '2026-07-01' },
+    ]) {
+      const { isError, text } = await editor.result('update_product', {
+        ...{ id, version: 1, payments: [payment] },
+      });
+      expect([payment, isError, text]).toEqual([
+        ...[payment, true],
+        expect.stringMatching(
+          /history で.*id と、正しい日 \(on\).*amount・every・startsOn のどれも渡さないで/,
+        ),
+      ]);
+    }
+    expect(await stored()).toBe(before);
+    // 日が同じ送り直しと、日を渡さないものは、今までどおり何も足さない
+    for (const payment of [
+      { id: P1, amount: 48_000, every: 12, startsOn: '2026-01-31' },
+      { id: P1, amount: 48_000, every: 12 },
+    ]) {
+      expect((await change(editor, id, 1, { payments: [payment] })).updated).toBe(false);
+    }
+    // 記録の日を一緒に直していれば、通る
+    const { updated } = await change(editor, id, 1, {
+      history: [{ id: H1, on: '2026-02-10' }],
+      payments: [{ id: P1, amount: 48_000, every: 12, startsOn: '2026-02-10' }],
+    });
+    expect(updated).toBe(true);
+    expect((await record(id)).history).toHaveLength(3);
+  });
+
+  it('更新の記録より前の、同じ金額の時期は足せる', async () => {
+    const { editor, change, register, record } = await setUp();
+    const renewal = { id: H1, on: '2026-06-01', deadlineId: D1, previousDueOn: '2026-06-10' };
+    const id = await register({
+      ...CAR,
+      history: [{ ...renewal, paymentId: P1, amount: 48_000, every: 12 }],
+    });
+    await change(editor, id, 1, {
+      payments: [{ id: P1, amount: 48_000, every: 12, startsOn: '2025-06-10' }],
+    });
+    expect((await record(id)).history).toHaveLength(2);
+  });
+
+  it('払っている同じ名前の支払いがあれば、id のないものは足さずに断る', async () => {
+    const { editor, change, register, record } = await setUp();
+    const id = await register(CAR);
+    const before = await stored();
+    const parking = { name: '駐車場代', amount: 9000, every: 1, startsOn: '2026-02-01' };
+    for (const input of [
+      { payments: [{ ...parking, amount: 9500 }] },
+      { payments: [{ ...parking, startsOn: '2026-01-01' }] },
+      { payments: [{ ...parking, loan: LOAN }] },
+      { payments: [{ ...parking, name: '駐車場代 ', amount: 9500 }] },
+      { payments: [parking, { ...parking, amount: 9500 }] },
+      // やめる日が、新しいものが始まるより後
+      {
+        payments: [
+          { id: P2, stoppedOn: '2027-03-31' },
+          { ...parking, startsOn: '2027-03-01' },
+        ],
+      },
+    ]) {
+      const { isError, text } = await editor.result('update_product', { id, version: 1, ...input });
+      expect([input, isError, text]).toEqual([
+        ...[input, true],
+        expect.stringMatching(/同じ名前の支払い.*id を付けて.*違う名前に/),
+      ]);
+    }
+    expect(await stored()).toBe(before);
+    expect((await change(editor, id, 1, { payments: [parking] })).updated).toBe(false);
+    // やめる日からの新しいものと、違う名前のものは足せる
+    const { updated } = await change(editor, id, 1, {
+      payments: [
+        { id: P2, stoppedOn: '2027-03-31' },
+        { ...parking, amount: 9500, startsOn: '2027-03-31' },
+        { ...parking, name: '駐車場代 (2 台目)' },
+      ],
+    });
+    expect(updated).toBe(true);
+    expect((await record(id)).payments).toHaveLength(4);
+  });
+
+  it('同じ中身で日だけが違う 2 つがあっても、片方の送り直しは「変わりなし」', async () => {
+    const { editor, change, register } = await setUp();
+    const id = await register({
+      payments: [
+        { id: P1, name: '月額' },
+        { id: P2, name: '月額' },
+      ],
+      history: [
+        { id: H1, on: '2026-01-01', paymentId: P1, amount: 980, every: 1 },
+        { id: H2, on: '2026-02-01', paymentId: P2, amount: 980, every: 1 },
+      ],
+    });
+    const payment = { name: '月額', amount: 980, every: 1, startsOn: '2026-02-01' };
+    expect((await change(editor, id, 1, { payments: [payment] })).updated).toBe(false);
+  });
+
   it('隠れている同じ記録も、一緒に直す', async () => {
     const { editor, change, register, record } = await setUp();
     const [first, second] = CAR.history;
@@ -963,6 +1077,27 @@ describe('ローンの返済', () => {
     });
     const again = await change(editor, product.id, product.version, input);
     expect(again.updated).toBe(false);
+  });
+
+  it('返済の日を、history で前にも後にも直せる。支払いも記録も増えず、次の返済の日が変わる', async () => {
+    const { editor, change, register, record } = await setUp();
+    const loan = { balance: 10_000_000, on: TODAY, rate: 1000 };
+    const id = await register({ ...HOME, payments: [{ ...HOME.payments[0], loan }] });
+    let version = 1;
+    for (const [on, next] of [
+      ['2020-01-10', '2027-01-10'],
+      ['2020-02-28', '2026-12-28'],
+    ]) {
+      const { updated, product } = await change(editor, id, version, { history: [{ id: H1, on }] });
+      expect(updated).toBe(true);
+      expect(product.payments).toMatchObject([
+        { id: P1, loan: { estimate: { next: { on: next } } } },
+      ]);
+      version = product.version;
+      const written = await record(id);
+      expect(written.payments).toEqual([{ ...HOME.payments[0], loan }]);
+      expect(written.history).toEqual([{ ...HOME.history[0], on }]);
+    }
   });
 
   it('残高と金利を直しても、知らない項目は残る。空にするには「削除」の許可が要る', async () => {
