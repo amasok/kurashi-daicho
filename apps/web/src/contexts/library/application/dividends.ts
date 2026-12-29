@@ -124,21 +124,26 @@ export function comingMonths(
       }
     }
   }
-  const sumOf = (payments: readonly ComingDividend[], id: string) =>
-    payments.reduce((all, { entry, net }) => all + (entry.id === id ? net : 0), 0);
   return [...months]
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([month, payments]) => ({
-      month,
-      net: payments.reduce((all, { net }) => all + net, 0),
-      // 同じ銘柄の持ち分は、続けて並べる
-      payments: payments.sort(
-        (a, b) =>
-          (isHidden ? 0 : sumOf(payments, b.entry.id) - sumOf(payments, a.entry.id)) ||
-          byName(a, b) ||
-          (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
-      ),
-    }));
+    .map(([month, payments]) => {
+      const sums = new Map<string, number>();
+      for (const { entry, net } of payments) {
+        sums.set(entry.id, (sums.get(entry.id) ?? 0) + net);
+      }
+      const sumOf = ({ entry }: ComingDividend) => sums.get(entry.id) ?? 0;
+      return {
+        month,
+        net: payments.reduce((all, { net }) => all + net, 0),
+        // 同じ銘柄の持ち分は、続けて並べる
+        payments: payments.sort(
+          (a, b) =>
+            (isHidden ? 0 : sumOf(b) - sumOf(a)) ||
+            byName(a, b) ||
+            (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0),
+        ),
+      };
+    });
 }
 
 /** 1 月から 12 月までの、税引き後の額 */

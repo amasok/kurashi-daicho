@@ -96,19 +96,41 @@ function later({ amount, holdUntil, month }: RoundFields, months: number): Round
 
 const intervalOf = (count: number): number => Math.floor(12 / count);
 
+/** はじめの回から作ったまま、手を付けていない回か。入っている予定は、手を付けたものとして扱う */
+const isMade = (round: RoundFields, first: RoundFields, months: number): boolean => {
+  const made = later(first, months);
+  return (
+    round.id === undefined &&
+    (['amount', 'holdUntil', 'month'] as const).every(
+      (name) => round[name].trim() === '' || round[name] === made[name],
+    )
+  );
+};
+
 /**
- * 回数を替える。足りない分は、はじめの回から等しい間を空けて作る。まだ何も入れていない回も作り直す
+ * 回数を替える。はじめの回から等しい間を空けた月に置き、入っている予定と手を付けた回は、月を変えずに残す。
+ * 減らすときは、等しい間に当たる回から残す
  */
 export function withRounds(rounds: readonly RoundFields[], count: number): RoundFields[] {
-  const [first = NO_ROUND] = rounds;
-  return Array.from({ length: count }, (_, index) => {
-    const found = rounds[index];
-    return found && !isBlankRound(found) ? found : later(first, index * intervalOf(count));
-  });
+  const [first = NO_ROUND, ...rest] = rounds;
+  const made = Array.from({ length: count }, (_, index) => later(first, index * intervalOf(count)));
+  const places = new Set(made.map(({ month }) => month));
+  const own = rest.filter(
+    (round, index) => !isMade(round, first, (index + 1) * intervalOf(rounds.length)),
+  );
+  const isPlaced = ({ month }: RoundFields) => places.has(month) && month !== first.month;
+  const kept = [first, ...own.filter(isPlaced), ...own.filter((round) => !isPlaced(round))].slice(
+    0,
+    count,
+  );
+  const used = new Set(kept.map(({ month }) => month).filter((month) => month !== ''));
+  const added = made.slice(1).filter(({ month }) => !used.has(month));
+  const distance = ({ month }: RoundFields) =>
+    month === '' || first.month === '' ? 0 : (Number(month) - Number(first.month) + 12) % 12;
+  return [...kept, ...added.slice(0, count - kept.length)].sort(
+    (x, y) => distance(x) - distance(y),
+  );
 }
-
-const isBlankRound = ({ id, amount, holdUntil, month }: RoundFields): boolean =>
-  id === undefined && [amount, holdUntil, month].every((text) => text.trim() === '');
 
 /** はじめの回を直したら、それに合わせて入れておいた回の、まだ手を付けていない欄も替える */
 export function withRound(
@@ -139,8 +161,17 @@ const read = <T>(text: string, shown: string, before: T, parse: (text: string) =
 /** @returns 決まりに合わなければ、直してもらう欄。回の欄は「0 amount」のように、番号を付ける */
 export function toPlan(input: PlanFields, seen: SeenDividends): DividendPlan | string {
   const dividends: DividendPlan['dividends'][number][] = [];
+  const isChanged = input.notifies !== planFields(seen).notifies;
+  /** なくしてから、同じ月に足し直したものは、前の予定を直したことにする */
+  const left = (seen.dividends ?? []).filter(
+    ({ id }) => !input.rounds.some((each) => each.id === id),
+  );
   for (const [index, round] of input.rounds.entries()) {
-    const found = seen.dividends?.find(({ id }) => id === round.id);
+    const again = left.findIndex(
+      ({ month }) => round.id === undefined && String(month) === round.month,
+    );
+    const found =
+      again >= 0 ? left.splice(again, 1)[0] : seen.dividends?.find(({ id }) => id === round.id);
     const amount = read(round.amount, textOf(found?.amount), found?.amount, parseUnitPrice);
     const month = read(round.month, textOf(found?.month), found?.month, (text) =>
       /^\d{1,2}$/.test(text) ? Number(text) : undefined,
@@ -157,7 +188,7 @@ export function toPlan(input: PlanFields, seen: SeenDividends): DividendPlan | s
     dividends.push({
       ...(found && { id: found.id }),
       ...{ amount, month, holdUntil },
-      ...(holdUntil !== undefined && { notice: noticeOf(found, input.notifies) }),
+      ...(holdUntil !== undefined && { notice: noticeOf(found, input.notifies, isChanged) }),
     });
   }
   const payoutRatio = read(input.payoutRatio, textOf(seen.payoutRatio), seen.payoutRatio, (text) =>
@@ -169,8 +200,13 @@ export function toPlan(input: PlanFields, seen: SeenDividends): DividendPlan | s
   return { dividends, ...(payoutRatio !== undefined && { payoutRatio }) };
 }
 
-/** 知らせるなら、前に選んだ日数か、初めの値。初めの値は、記録に書かない */
-function noticeOf(found: Dividend | undefined, notifies: boolean): readonly number[] | undefined {
+/** 知らせるなら、前に選んだ日数か、初めの値。初めの値は、記録に書かない。選び直していなければ、回ごとに前のまま */
+function noticeOf(
+  found: Dividend | undefined,
+  notifies: boolean,
+  isChanged: boolean,
+): readonly number[] | undefined {
+  if (!isChanged && found?.holdUntil !== undefined) return found.notice;
   if (!notifies) return [];
   return found?.notice && found.notice.length > 0 ? found.notice : undefined;
 }

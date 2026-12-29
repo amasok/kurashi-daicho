@@ -277,6 +277,53 @@ describe('入力', () => {
     expect(roundChoices(3)).toEqual([1, 2, 3, 4, 12]);
   });
 
+  const months = (rounds: readonly { month: string }[]) => rounds.map(({ month }) => Number(month));
+
+  it('はじめの回を入れてから回数を替えても、月が重ならず、抜けない', () => {
+    const two = withRound(blank.rounds, 0, { amount: '45', holdUntil: '3月31日', month: '6' });
+    expect(months(two)).toEqual([6, 12]);
+    expect(months(withRounds(two, 4))).toEqual([6, 9, 12, 3]);
+    expect(withRounds(two, 4)[1]?.holdUntil).toBe('6月30日');
+    expect(months(withRounds(two, 12))).toEqual([6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5]);
+    expect(withRounds(withRounds(two, 12), 2)).toEqual(two);
+    // 手を付けた回は残す
+    const edited = withRound(two, 1, { amount: '50' });
+    expect(withRounds(edited, 4).map(({ amount }) => amount)).toEqual(['45', '45', '50', '45']);
+    expect(withRounds(blank.rounds, 4)).toHaveLength(4);
+  });
+
+  it('入っている予定は、回数を増やしても減らしても、月も ID も変えない', () => {
+    const two = planFields({ dividends: [pay(45, 6), pay(45, 12)] }).rounds;
+    const four = withRounds(two, 4);
+    expect(months(four)).toEqual([6, 9, 12, 3]);
+    expect([four[0], four[2]]).toEqual(two);
+    const quarterly = planFields({ dividends: [3, 6, 9, 12].map((month) => pay(1, month)) });
+    expect(months(withRounds(quarterly.rounds, 2))).toEqual([3, 9]);
+    const uneven = planFields({ dividends: [pay(1, 6), pay(1, 11)] }).rounds;
+    expect(months(withRounds(uneven, 4))).toEqual([6, 9, 11, 12]);
+  });
+
+  it('回をなくして同じ月に足し直したら、前の予定を直したことにする', () => {
+    const later = { ...pay(45, 12, '09-28'), notice: [30] };
+    const seen = { dividends: [pay(45, 6, '03-29'), later] };
+    const fields = planFields(seen);
+    const plan = toPlan({ ...fields, rounds: withRounds(withRounds(fields.rounds, 1), 2) }, seen);
+    if (typeof plan === 'string') throw new Error(plan);
+    expect(plan.dividends[1]).toMatchObject({ id: later.id, month: 12, notice: [30] });
+  });
+
+  it('知らせるかを選び直さなければ、回ごとの違いを残す', () => {
+    const seen = {
+      dividends: [{ ...pay(1, 1, '01-31'), notice: [] }, pay(1, 7, '07-31')],
+    };
+    const save = (notifies: boolean) => {
+      const plan = toPlan({ ...planFields(seen), notifies }, seen);
+      return typeof plan === 'string' ? plan : plan.dividends.map(({ notice }) => notice);
+    };
+    expect(save(true)).toEqual([[], undefined]);
+    expect(save(false)).toEqual([[], []]);
+  });
+
   it('決まりに合わない欄の名前を返す', () => {
     const round = { amount: '45', holdUntil: '3月29日', month: '6' };
     const plan = (part: object, more = {}) =>

@@ -1,4 +1,4 @@
-import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { type CalendarDate, isUntaxed, oneLine } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo, useState } from 'react';
 import { holdingText, typeName } from '../application/asset-input.ts';
 import { holderChoice, listAssets } from '../application/assets.ts';
@@ -18,7 +18,7 @@ import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { shareText } from './asset-money.tsx';
 import { wrapperText } from './asset.tsx';
 import { TAX_NOTE } from './dividend-form.tsx';
-import { Excluded, yieldText } from './dividends.tsx';
+import { Excluded, Unplanned, yieldText } from './dividends.tsx';
 import { SectionHead } from './entry-sections.tsx';
 import { EntryScreen, useEntryForm } from './fields.tsx';
 import { Filter, HolderFilter } from './filters.tsx';
@@ -215,9 +215,7 @@ export function DividendPlanScreen({ today, ...props }: Props) {
             ))}
           </section>
           <div className="note">
-            <p>
-              登録した 1 株あたりの額で計算した目安です。配当は、変わったり、なくなったりします。
-            </p>
+            <p>登録した額で計算した目安です。配当は、変わったり、なくなったりします。</p>
             <p>{TAX_NOTE}</p>
           </div>
         </>
@@ -227,7 +225,7 @@ export function DividendPlanScreen({ today, ...props }: Props) {
 }
 
 function PaymentRow({
-  payment: { entry, lot, dividend, gross, net },
+  payment: { entry, lot, dividend, net },
   navigation,
 }: {
   payment: ReturnType<typeof comingMonths>[number]['payments'][number];
@@ -250,7 +248,7 @@ function PaymentRow({
         </div>
         <strong className="row-amount">
           <Amount value={net} />
-          <span>{net === gross ? '税なし' : '税引き後'}</span>
+          <span>{isUntaxed(product.asset, lot) ? '税なし' : '税引き後'}</span>
         </strong>
         <Icon name="forward" size={20} />
       </navigation.Link>
@@ -262,9 +260,9 @@ function PaymentRow({
 function MonthBars({ nets }: { nets: readonly number[] }) {
   const most = Math.max(...nets, 1);
   return (
-    <section className="section" aria-label="月ごと">
+    <section className="section" aria-hidden="true">
       <h2>月ごと</h2>
-      <div className="month-bars" aria-hidden="true">
+      <div className="month-bars">
         {nets.map((net, index) => (
           <div key={index}>
             <span
@@ -319,11 +317,7 @@ export function YieldScreen({ today, ...props }: Props) {
             </p>
           </YieldTotals>
           <Excluded total={total} />
-          {list.unplanned > 0 && (
-            <p className="aside">
-              配当の予定のない銘柄が {list.unplanned} つあり、計算に入れていません。
-            </p>
-          )}
+          <Unplanned count={list.unplanned} />
           <table className="yield-table">
             <thead>
               <tr>

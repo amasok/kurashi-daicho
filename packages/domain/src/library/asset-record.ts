@@ -79,7 +79,9 @@ export const canChangeType = (
 ): boolean =>
   !asset ||
   asset.type === type ||
-  [lots, quotes, dividends, dividendLog].every((list) => list.length === 0) ||
+  [lots, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
+    (list) => list.length === 0,
+  ) ||
   (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type));
 
 /** 銘柄のことを入れるか替える */

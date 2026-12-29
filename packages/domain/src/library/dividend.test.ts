@@ -312,6 +312,8 @@ it('配当だけが入っていても、単位の違う種類には替えられ�
   expect(canChangeType({ asset: { type: 'stock-jp' }, dividends }, 'fund')).toBe(false);
   const dividendLog = [{ id: careIdOf(1), on: TODAY, amount: 1 }];
   expect(canChangeType({ asset: { type: 'stock-jp' }, dividendLog }, 'gold')).toBe(false);
+  // 重なりで金になったものは、戻せる
+  expect(canChangeType({ asset: { type: 'gold' }, dividends, dividendLog }, 'stock-jp')).toBe(true);
 });
 
 describe('2 台の重なり', () => {

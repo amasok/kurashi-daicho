@@ -2,6 +2,7 @@ import {
   type DividendRecord,
   dividendLogOf,
   dividendsOf,
+  isUntaxed,
   nextHoldOn,
   nextPaidIn,
   oneLine,
@@ -47,14 +48,16 @@ export function Dividends(props: SectionProps) {
   const total = row && row.lots.length > 0 ? row.total : undefined;
   const planned = plans
     .map((dividend) => {
-      const payments = (row?.lots ?? []).flatMap(({ dividend: { payments } }) =>
+      const lots = row?.lots ?? [];
+      const payments = lots.flatMap(({ dividend: { payments } }) =>
         payments.filter((payment) => payment.dividend.id === dividend.id),
       );
-      const sum = (name: 'gross' | 'net') => payments.reduce((all, each) => all + each[name], 0);
+      const net = payments.reduce((all, each) => all + each.net, 0);
       return {
         dividend,
         month: nextPaidIn(dividend, log, today),
-        ...{ isHeld: payments.length > 0, gross: sum('gross'), net: sum('net') },
+        ...{ isHeld: payments.length > 0, net },
+        isFree: lots.every(({ lot }) => isUntaxed(asset, lot)),
       };
     })
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
@@ -131,7 +134,7 @@ export function Dividends(props: SectionProps) {
       {!isGone && <HighDividend {...props} canEdit={canEdit} />}
       {(planned.length > 0 || log.length > 0) && (
         <ul className="rows">
-          {planned.map(({ dividend, month, isHeld, gross, net }) => {
+          {planned.map(({ dividend, month, isHeld, isFree, net }) => {
             const { id, amount, holdUntil } = dividend;
             return (
               <HistoryRow
@@ -151,7 +154,7 @@ export function Dividends(props: SectionProps) {
                   isHeld && (
                     <>
                       <Amount value={net} />
-                      <span>{net === gross ? '税なし' : '税引き後の目安'}</span>
+                      <span>{isFree ? '税なし' : '税引き後の目安'}</span>
                     </>
                   )
                 }
@@ -168,7 +171,7 @@ export function Dividends(props: SectionProps) {
         </details>
       )}
       {planned.length === 0 && log.length === 0 && (
-        <p className="aside">1 株あたりの額と入る月を入れると、1 年の配当と利回りが出ます。</p>
+        <p className="aside">{unit}あたりの額と入る月を入れると、1 年の配当と利回りが出ます。</p>
       )}
     </section>
   );
@@ -196,6 +199,12 @@ export function Excluded({
     </p>
   ));
 }
+
+/** 計算に入れていない銘柄の数 */
+export const Unplanned = ({ count }: { count: number }) =>
+  count > 0 && (
+    <p className="aside">配当の予定のない銘柄が {count} つあり、計算に入れていません。</p>
+  );
 
 function HighDividend({ library, entry, canEdit }: SectionProps & { canEdit: boolean }) {
   const [busy, problem, run] = useAction();

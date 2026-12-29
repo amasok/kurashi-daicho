@@ -16,6 +16,7 @@ import {
   comingMonths,
   type DividendRow,
   dividendRows,
+  listYields,
   nextDividend,
   totalOfRows,
 } from '../application/dividends.ts';
@@ -23,7 +24,7 @@ import type { Holder } from '../application/ports.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
-import { yieldText } from './dividends.tsx';
+import { Excluded, Unplanned, yieldText } from './dividends.tsx';
 import { SectionHead } from './entry-sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
 import { calledName, dateText, monthText } from './messages.ts';
@@ -209,8 +210,7 @@ function DividendEntrances({
   navigation: TopPaneProps['navigation'];
 }) {
   const hidden = useAmountsHidden();
-  const high = dividends.filter(({ isHigh }) => isHigh);
-  const total = totalOfRows(high);
+  const { rows: high, total, unplanned } = listYields(dividends, 'high');
   const next = nextDividend(comingMonths(dividends, today, hidden));
   if (high.length === 0 && !next) return null;
   return (
@@ -238,6 +238,8 @@ function DividendEntrances({
               </div>
             </dl>
             <p className="aside">印を付けた {high.length} 銘柄。税を引く前。</p>
+            <Excluded total={total} />
+            <Unplanned count={unplanned} />
           </>
         ) : (
           <p className="aside">「利回りの一覧」から、高配当の銘柄に印を付けられます。</p>

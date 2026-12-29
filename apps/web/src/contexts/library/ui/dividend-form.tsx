@@ -43,7 +43,7 @@ import { NoticeNote } from './notice.tsx';
 
 /** 税の決まり。額を出す画面に、いつも添える */
 export const TAX_NOTE =
-  '税引き後は目安です。NISA と iDeCo の国内のものは引かず、ほかは 20.315% を引いています。地域が「米国」の株と ETF は、先に 10% を引いています。ほかの国の税は引いていません。';
+  '税引き後は目安です。NISA と iDeCo は国内の税を引かず、ほかの口座は 20.315% を引いています。地域が「米国」の株と ETF は、どの口座でも先に 10% を引いています。ほかの国の税は引いていません。';
 
 type Which = 'plan' | 'record';
 
@@ -202,7 +202,7 @@ function PlanForm({
       {rounds.map((round, index) => (
         <Round
           // 途中の回を消しても、ほかの欄は番号で同じになる
-          key={index}
+          key={round.id ?? index}
           {...{ round, index, unit }}
           field={(name) => form.field(`${String(index)} ${name}`)}
           onChange={(part) => {

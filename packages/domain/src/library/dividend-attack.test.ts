@@ -1,6 +1,6 @@
 // 配当を壊しにいく (docs/assets.md の A-3)。2 台とエージェントの直し、壊れた値、税引き後の計算。値は架空のもの
 import { describe, expect, it } from 'vitest';
-import { reminderDays } from '../reminder/days.ts';
+import { reminderDays } from '../reminder/index.ts';
 import { editedByAgent } from './agent-mark.ts';
 import { addMonths } from './calendar-date.ts';
 import { shownDeadlines } from './deadlines.ts';
