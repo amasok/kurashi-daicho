@@ -239,7 +239,7 @@ test('ほかのタブでログアウトして別の人が登録しても、閉�
   await expect(page.getByText(PRODUCT)).toHaveCount(0);
 });
 
-test('外された端末: 未送信がなければ鍵も設定も消え、あれば閉じたまま、開いてから書き出せる', async ({
+test('外された端末に未送信の変更があれば、鍵の置き方が変わっても閉じたまま', async ({
   browser,
   page,
   context,
