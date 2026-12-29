@@ -33,7 +33,7 @@ import {
   type WarrantyType,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
-import { holdingText, pricedUnitText } from './asset-input.ts';
+import { bondTexts, holdingText, pricedUnitText } from './asset-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
 import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
@@ -604,6 +604,7 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,
     ...settlementTexts(asset),
+    ...bondTexts(asset, (on) => on),
     profile && `${oneLine(profile.text)} (${profile.on})`,
   ]
     .filter(Boolean)

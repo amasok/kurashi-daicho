@@ -87,6 +87,7 @@ import {
   withHighDividend,
   withNotice,
   withProfile,
+  withRate,
   withVehicle,
   withVehicleNumbers,
 } from '@torisetsu/domain/library';
@@ -491,6 +492,14 @@ export function createEntries({
 
     removeQuote: (productId: string, seen: Quote): Result =>
       changeQuote(productId, seen, (product) => removeQuote(product, seen.on, now())),
+
+    /** 変動金利の債券の、新しい利率。同じ利率でも、確かめたことになる */
+    setBondRate: (productId: string, seen: number, rate: number): Result =>
+      amend(productId, (product) =>
+        product.asset?.bond?.rate === seen
+          ? assetResult(withRate(product, rate, now()))
+          : 'changed',
+      ),
 
     /** @param profile 空の文なら、なくす */
     editProfile: (

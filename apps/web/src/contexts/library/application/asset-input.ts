@@ -2,11 +2,17 @@ import {
   type Asset,
   ASSET_TYPE_NAMES,
   type AssetInput,
+  type Bond,
+  type BondInput,
+  bondOf,
   type CalendarDate,
   type HeldLot,
   heldLots,
   isBarCount,
+  INITIAL_MATURITY_NOTICE,
   isBarWeight,
+  isBond,
+  isBondRate,
   isGold,
   isHolding,
   isKnownAssetType,
@@ -26,14 +32,27 @@ import {
   splitSourceOf,
   totalWeight,
 } from '@torisetsu/domain/library';
-import { parseDecimal, parsePrice, parseUnitPrice } from './price.ts';
+import { parseDecimal, parsePrice, parseRate, parseUnitPrice, rateText } from './price.ts';
 import { isDeleted, type ProductEntry } from './state.ts';
 
 // 資産の、銘柄のこと・持ち分・精錬分割・値段の入力 (docs/assets.md)。どれも文字列のまま持つ
 
 export type AssetFields = Readonly<
   Record<'type' | 'code' | 'sector' | 'region' | 'purity', string>
->;
+> &
+  BondFields;
+/** 債券のこと */
+export interface BondFields {
+  readonly issue: 'retail' | 'other';
+  readonly rateKind: 'fixed' | 'floating';
+  /** 年の利率 (%) */
+  readonly rate: string;
+  /** 利子の入る月 */
+  readonly months: readonly number[];
+  readonly maturesOn: string;
+  /** 満期の何日前に知らせるか */
+  readonly notice: readonly number[];
+}
 export type LotFields = Readonly<
   Record<
     'holder' | 'account' | 'wrapper' | 'quantity' | 'weight' | 'cost' | 'boughtOn' | 'shop',
@@ -78,18 +97,92 @@ export const assetFields = (asset: Asset | undefined): AssetFields => ({
   sector: asset?.sector ?? '',
   region: asset?.region ?? '',
   purity: asset?.purity ?? '',
+  ...bondFields(bondOf(asset)),
 });
 
+const bondFields = (bond: Bond | undefined): BondFields => ({
+  // はじめは、いちばん多い、個人向け国債の変動 10 年
+  issue: bond && !bond.retail ? 'other' : 'retail',
+  rateKind: bond && !bond.floating ? 'fixed' : 'floating',
+  rate: bond ? rateText(bond.rate) : '',
+  months: bond?.months ?? [],
+  maturesOn: bond?.maturesOn ?? '',
+  notice: bond?.notice ?? INITIAL_MATURITY_NOTICE,
+});
+
+/** 登録と編集で選んでいる途中のものも含めて、個人向け国債か */
+export const isRetailBond = ({ type, issue }: Pick<AssetFields, 'type' | 'issue'>): boolean =>
+  isBond({ type }) && issue === 'retail';
+
+/** @returns 決まりに合わなければ、直してもらう欄 */
+function readBond(fields: BondFields, before: Bond | undefined): BondInput | keyof BondFields {
+  const { issue, rateKind, months } = fields;
+  const rate =
+    before && fields.rate === rateText(before.rate) ? before.rate : parseRate(fields.rate);
+  if (rate === undefined) return 'rate';
+  if (rate > 0 && months.length === 0 && before?.months.length !== 0) return 'months';
+  const maturesOn = parseCalendarDate(fields.maturesOn);
+  if (!maturesOn) return 'maturesOn';
+  const notice = [...new Set(fields.notice)].sort((a, b) => b - a);
+  // 初めの値のままなら、記録に入れない
+  const isInitial = notice.join() === INITIAL_MATURITY_NOTICE.join();
+  return {
+    ...{ rate, maturesOn, months },
+    ...(issue === 'retail' && { retail: true }),
+    ...(rateKind === 'floating' && { floating: true }),
+    ...(!isInitial && { notice }),
+  };
+}
+
+/** 債券の決まりを、1 行ずつ */
+export function bondTexts(
+  asset: Asset | undefined,
+  dateText: (on: CalendarDate) => string,
+): string[] {
+  const bond = bondOf(asset);
+  if (!bond) return [];
+  const { rate, months, maturesOn, retail, floating, notice = INITIAL_MATURITY_NOTICE } = bond;
+  return [
+    ...(retail ? ['個人向け国債'] : []),
+    `年 ${rateText(rate)}%（${floating ? '変動金利' : '固定金利'}）`,
+    ...(months.length > 0 ? [`利子の入る月 ${monthsOf(months)}`] : []),
+    `満期 ${dateText(maturesOn)}`,
+    notice.length > 0
+      ? `満期の ${notice.map(String).join('・')} 日前に知らせる`
+      : '満期を知らせない',
+  ];
+}
+
+/** 「6・12月」 */
+export const monthsOf = (months: readonly number[]): string => `${months.map(String).join('・')}月`;
+
+/** 確かめた利率を読む。空にはできない */
+export const toBondRate = (text: string): number | undefined => {
+  const rate = parseRate(text);
+  return rate !== undefined && isBondRate(rate) ? rate : undefined;
+};
+
 /** 種類に合わない欄は、画面に出さない。前から入っていれば残す */
-export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => ({
-  type: fields.type,
+export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => {
+  const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
+  return {
+    type: fields.type,
+    ...(typeof bond === 'object' && { bond }),
+    ...toTexts(fields, before),
+  };
+};
+
+const toTexts = (fields: AssetFields, before: Asset | undefined) => ({
   ...(isGold(fields)
     ? {
         ...{ code: before?.code, sector: before?.sector, region: before?.region },
         purity: fields.purity,
       }
     : {
-        ...{ code: fields.code, sector: fields.sector, region: fields.region },
+        ...(isRetailBond(fields)
+          ? { code: before?.code, region: before?.region }
+          : { code: fields.code, region: fields.region }),
+        sector: isBond(fields) ? before?.sector : fields.sector,
         purity: before?.purity,
       }),
 });
@@ -97,10 +190,14 @@ export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetIn
 export const assetMistake = (
   fields: AssetFields,
   before: Asset | undefined,
-): keyof AssetFields | null =>
-  (['code', 'sector', 'region', 'purity'] as const).find((name) =>
+): keyof AssetFields | null => {
+  const long = (['code', 'sector', 'region', 'purity'] as const).find((name) =>
     isTooLong(fields[name], before?.[name]),
-  ) ?? null;
+  );
+  if (long) return long;
+  const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
+  return typeof bond === 'string' ? bond : null;
+};
 
 export const lotFields = (lot?: Lot): LotFields => ({
   holder: lot?.holder ?? '',
@@ -368,6 +465,7 @@ const UNITS: Partial<Record<string, string>> = {
   'stock-jp': '株',
   'stock-foreign': '株',
   fund: '口',
+  bond: '円',
   gold: '本',
 };
 /** 数の単位。分からなければ空 */
@@ -376,6 +474,7 @@ export const unitOf = (asset: AssetType): string => UNITS[asset?.type ?? ''] ?? 
 /** 値段がいくつ分か。「1 株」「1 万口」「1 g」 */
 export function pricedUnitText(asset: Pick<Asset, 'type' | 'per'> | undefined): string {
   if (isGold(asset)) return '1 g';
+  if (isBond(asset)) return `額面 ${count(perOf(asset))} 円`;
   const per = perOf(asset);
   return `${per === 10_000 ? '1 万' : count(per)} ${unitOf(asset) || 'つ'}`.replace('万 ', '万');
 }
@@ -396,5 +495,6 @@ export function holdingText(
   if (isGold(asset)) {
     return `${weight === undefined ? '' : `${weightText(weight)} × `}${count(quantity)} 本`;
   }
+  if (isBond(asset)) return `額面 ${count(quantity)}円`;
   return `${count(quantity)} ${unitOf(asset)}`.trimEnd();
 }

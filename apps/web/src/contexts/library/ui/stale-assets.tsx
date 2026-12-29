@@ -1,11 +1,12 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
 import { priceTitle } from '../application/asset-input.ts';
-import { staleAssets } from '../application/assets.ts';
+import { staleAssets, staleRates } from '../application/assets.ts';
 import { askedAssets } from '../application/plan-input.ts';
+import { rateText } from '../application/price.ts';
 import { Amount } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText } from './messages.ts';
-import { askedPath, MONEY_PATH, quotePath } from './navigation.ts';
+import { askedPath, bondRatePath, MONEY_PATH, quotePath } from './navigation.ts';
 import { BackBar, Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { useNow } from './reminders.tsx';
@@ -16,9 +17,11 @@ export function StaleAssetsScreen({
   navigation,
   today,
 }: Pick<ScreenProps, 'state' | 'navigation'> & { today: CalendarDate }) {
-  const stale = staleAssets(state, today, useNow());
+  const now = useNow();
+  const stale = staleAssets(state, today, now);
+  const rates = staleRates(state, today, now);
   const asked = askedAssets(state, today);
-  const count = stale.length + asked.length;
+  const count = stale.length + asked.length + rates.length;
   return (
     <>
       <BackBar
@@ -84,11 +87,34 @@ export function StaleAssetsScreen({
             </p>
           </section>
         )}
-        {count === 0 && state.complete && (
-          <p className="text">値段の更新が要るものは、ありません。</p>
+        {rates.length > 0 && (
+          <section className="section" aria-label="利率を確かめるもの">
+            <h2>利率を確かめるもの</h2>
+            <ul className="rows">
+              {rates.map(({ id, product }) => (
+                <li key={id}>
+                  <navigation.Link to={bondRatePath(id)}>
+                    <div>
+                      <strong>{calledName(product)}</strong>
+                      <span>
+                        変動金利
+                        {product.asset?.bond &&
+                          `\u3000前は 年 ${rateText(product.asset.bond.rate)}%`}
+                      </span>
+                    </div>
+                    <Icon name="forward" size={20} />
+                  </navigation.Link>
+                </li>
+              ))}
+            </ul>
+            <p className="aside">
+              利子の入る月が終わると、次の利子の利率を確かめるために、ここに出ます。同じ利率でも、入れ直せば確かめたことになります。
+            </p>
+          </section>
         )}
+        {count === 0 && state.complete && <p className="text">更新が要るものは、ありません。</p>}
         <p className="aside">
-          押すと、値段を入れられます。確かめてから 1
+          押すと、値段を入れられます。値段は、確かめてから 1
           日たつと、またここに出ます。値段が同じでも、入れ直せば確かめたことになります。
         </p>
         {count > 0 && (

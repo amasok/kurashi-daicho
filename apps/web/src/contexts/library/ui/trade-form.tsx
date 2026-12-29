@@ -2,6 +2,8 @@ import {
   careId,
   type HeldLot,
   heldLot,
+  isAtPar,
+  isBond,
   isGold,
   oneLine,
   type Product,
@@ -109,12 +111,17 @@ function TradeForm({
     return problem;
   };
   const hasBars = isGold(asset);
+  const countName = `${COUNT_NAMES[kind]}${isBond(asset) ? '額面' : '数'}`;
+  // 個人向け国債は、いつも額面と同じ額なので、値段を聞かない。入っている値段は、見せる
+  const [asksPrice] = useState(() => !isAtPar(asset) || input.price !== '');
   const form = useEntryForm({
     mistakes: {
       on: `${DAY_NAMES[kind]}を、今日までの日付で入れてください。`,
       quantity: hasBars
         ? '本数を、「3」のように数字で入れてください。'
-        : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
+        : isBond(asset)
+          ? '額面を、「1000000」のように数字で入れてください。'
+          : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
       price: `${kind === 'adjust' ? '平均の買値' : '値段'}は、「2650」か「2650.5」のように、小数 4 桁までの数字で入れるか、空にしてください。`,
     },
     disabled: !writable,
@@ -200,12 +207,16 @@ function TradeForm({
       />
       <CountField
         {...set('quantity')}
-        label={`${COUNT_NAMES[kind]}${unit ? `（${unit}）` : ''}`}
+        label={`${countName}${unit ? `（${unit}）` : ''}`}
         inputMode={hasBars ? 'numeric' : 'decimal'}
         required
-        hint={kind === 'sell' ? '全部売ったときは、持っている数を入れます。' : undefined}
+        hint={
+          kind === 'sell'
+            ? `全部売ったときは、持っている${isBond(asset) ? '額面' : '数'}を入れます。`
+            : undefined
+        }
       />
-      {(kind !== 'adjust' || !lot.split) && (
+      {asksPrice && (kind !== 'adjust' || !lot.split) && (
         <AmountField
           {...set('price')}
           label={`${PRICE_NAMES[kind]}（${pricedUnitText(asset)}、円）`}
@@ -255,9 +266,9 @@ const DAY_NAMES: Record<TradeKind, string> = {
   adjust: 'いつの数か',
 };
 const COUNT_NAMES: Record<TradeKind, string> = {
-  buy: '買った数',
-  sell: '売った数',
-  adjust: '実際の数',
+  buy: '買った',
+  sell: '売った',
+  adjust: '実際の',
 };
 const PRICE_NAMES: Record<TradeKind, string> = {
   buy: '買った値段',

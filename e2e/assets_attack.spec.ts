@@ -234,7 +234,7 @@ test('値段は 24 時間の手前では出さず、時計が戻っても入れ�
   // 同じ値段でも、入れ直せば確かめたことになる
   await fill(page, { '1 株の値段（円）': '2650' });
   await pressReady(page, '保存する');
-  await expect(page.getByText('値段の更新が要るものは、ありません。')).toBeVisible();
+  await expect(page.getByText('更新が要るものは、ありません。')).toBeVisible();
   await button(page, '戻る').click();
   await expect(title(page, 'お金')).toBeVisible();
 

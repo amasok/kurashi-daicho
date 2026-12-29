@@ -1,4 +1,4 @@
-import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
+import { type CalendarDate, oneLine, plansDividends } from '@torisetsu/domain/library';
 import { useMemo } from 'react';
 import { typeName } from '../application/asset-input.ts';
 import {
@@ -11,11 +11,13 @@ import {
   holderChoice,
   listAssets,
   staleAssets,
+  staleRates,
 } from '../application/assets.ts';
 import {
   comingMonths,
   type DividendRow,
   dividendRows,
+  incomeName,
   listYields,
   nextDividend,
   totalOfRows,
@@ -76,15 +78,21 @@ export function AssetMoney({
       ),
     [entries, vaultId, chosen, today, hidden],
   );
+  const rates = useMemo(
+    () => staleRates({ entries, vaults }, today, now).length,
+    [entries, vaults, today, now],
+  );
   const stale = useMemo(
     () =>
       staleAssets({ entries, vaults }, today, now).length +
-      askedAssets({ entries, vaults }, today).length,
-    [entries, vaults, today, now],
+      askedAssets({ entries, vaults }, today).length +
+      rates,
+    [entries, vaults, today, now, rates],
   );
   const { rows, total, oldest } = list;
   const dividends = useMemo(() => dividendRows(list), [list]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
+  const income = nameOfIncome(dividends);
   const hasLots = rows.some(({ lots }) => lots.length > 0);
   return (
     <>
@@ -103,7 +111,7 @@ export function AssetMoney({
         <AssetFigures total={total} label={totalLabel(options, chosen)}>
           {hasDividends && (
             <div>
-              <dt>1 年の配当の予定</dt>
+              <dt>1 年の{income}の予定</dt>
               <dd>
                 <Amount value={totalOfRows(dividends).net} />
                 <span>税引き後の目安</span>
@@ -159,9 +167,12 @@ export function AssetMoney({
             <li>
               <navigation.Link to={STALE_ASSETS_PATH}>
                 <div>
-                  <strong>値段の更新が要るもの {stale} 件</strong>
+                  <strong>
+                    {rates > 0 ? '値段か利率' : '値段'}の更新が要るもの {stale} 件
+                  </strong>
                   <span>
                     確かめてから 1 日以上たったものと、まだ値段のないものと、積立・再投資の日のもの
+                    {rates > 0 && 'と、利率の変わる債券'}
                   </span>
                 </div>
                 <Icon name="forward" size={20} />
@@ -204,6 +215,10 @@ export function AssetMoney({
   );
 }
 
+/** 入る予定のあるものだけで決める呼び方 */
+const nameOfIncome = (rows: readonly DividendRow[]): string =>
+  incomeName(rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])));
+
 /** 配当の画面への入口。予定も高配当の印もなければ、出さない */
 function DividendEntrances({
   dividends,
@@ -218,10 +233,14 @@ function DividendEntrances({
   const { rows: high, total, unplanned } = listYields(dividends, 'high');
   const next = nextDividend(comingMonths(dividends, today, hidden));
   if (high.length === 0 && !next) return null;
+  const income = nameOfIncome(dividends);
+  // 債券には、高配当の印を付けられない
+  const canPick = dividends.some(({ entry }) => plansDividends(entry.product));
+  const title = canPick ? '高配当の銘柄' : '利回り';
   return (
     <>
-      <section className="stack-tight" aria-label="高配当の銘柄">
-        <SectionHead title="高配当の銘柄">
+      <section className="stack-tight" aria-label={title}>
+        <SectionHead title={title}>
           <navigation.Link to={YIELDS_PATH} className="section-action">
             利回りの一覧
           </navigation.Link>
@@ -247,14 +266,18 @@ function DividendEntrances({
             <Unplanned count={unplanned} />
           </>
         ) : (
-          <p className="aside">「利回りの一覧」から、高配当の銘柄に印を付けられます。</p>
+          <p className="aside">
+            {canPick
+              ? '「利回りの一覧」から、高配当の銘柄に印を付けられます。'
+              : '買った額と、いまの値段での利回りを見られます。'}
+          </p>
         )}
       </section>
       {next && (
-        <section aria-label="次の配当">
-          <SectionHead title="次の配当">
+        <section aria-label={`次の${income}`}>
+          <SectionHead title={`次の${income}`}>
             <navigation.Link to={DIVIDENDS_PATH} className="section-action">
-              配当の予定
+              {income}の予定
             </navigation.Link>
           </SectionHead>
           <ul className="rows">

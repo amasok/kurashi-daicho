@@ -2,9 +2,13 @@ import {
   careId,
   type DividendRecord,
   heldLots,
+  interestOf,
+  interestPerPar,
+  isBond,
   isMonth,
   oneLine,
   paysDividends,
+  plansDividends,
   type Product,
   setDividends,
 } from '@torisetsu/domain/library';
@@ -24,7 +28,7 @@ import {
   withRound,
   withRounds,
 } from '../application/dividend-input.ts';
-import { dividendRows } from '../application/dividends.ts';
+import { dividendRows, incomeOf } from '../application/dividends.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
 import { Amount, useCountText } from './amount.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
@@ -43,8 +47,11 @@ import { DIVIDEND_PLAN } from './navigation.ts';
 import { NoticeNote } from './notice.tsx';
 
 /** 税の決まり。額を出す画面に、いつも添える */
-export const TAX_NOTE =
+const TAX_NOTE =
   '税引き後は目安です。NISA と iDeCo は国内の税を引かず、ほかの口座は 20.315% を引いています。地域が「米国」の株と ETF は、どの口座でも先に 10% を引いています。ほかの国の税は引いていません。';
+
+export const taxNote = (hasBonds: boolean): string =>
+  `${TAX_NOTE}${hasBonds ? '債券の利子は、どこの国のものでも 20.315% だけを引いています。' : ''}`;
 
 type Which = 'plan' | 'record';
 
@@ -61,17 +68,20 @@ export function DividendScreen({
   const product = props.entry?.product;
   const [chosen, setWhich] = useState<Which | null>(null);
   // 予定がもうあれば、足すのは入った額のことが多い。保存して予定ができても替わらないように、はじめに決めておく
-  const which = chosen ?? ((product?.dividends ?? []).length > 0 ? 'record' : 'plan');
+  const isPlanned = product === undefined || plansDividends(product);
+  const which = chosen ?? (!isPlanned || (product?.dividends ?? []).length > 0 ? 'record' : 'plan');
   if (product && chosen === null) setWhich(which);
   const shown: Which = recordId === null ? which : recordId === DIVIDEND_PLAN ? 'plan' : 'record';
   const record = product?.dividendLog?.find(({ id }) => id === recordId);
   const missing =
     product && !(product.asset && paysDividends(product))
       ? '配当は、株・ETF・投資信託に入れられます'
-      : recordId !== null && shown === 'record' && !record
-        ? 'この配当の記録は見つかりません'
-        : null;
-  const choice = recordId === null && (
+      : shown === 'plan' && !isPlanned
+        ? '債券の利子の予定は、利率と利子の入る月から計算します。「編集」で直せます'
+        : recordId !== null && shown === 'record' && !record
+          ? `この${incomeOf(product ?? {})}の記録は見つかりません`
+          : null;
+  const choice = recordId === null && isPlanned && (
     <Radios
       legend="どちらを入れる？"
       value={which}
@@ -341,7 +351,13 @@ function RecordForm({
 }: FormOf<DividendRecord | undefined> & { choice: React.ReactNode }) {
   const { id, product } = entry;
   const [recordId] = useState(() => seen?.id ?? careId(crypto.randomUUID()));
-  const [input, setInput] = useState(() => recordFields(seen, today));
+  const interest = interestOf(product.asset);
+  const [input, setInput] = useState(() => ({
+    ...recordFields(seen, today),
+    // いまの利率での 1 回分。保存した後は、利率が変わっても変えない
+    ...(!seen && interest && { amount: String(interestPerPar(interest)) }),
+  }));
+  const name = incomeOf(product);
   const unit = pricedUnitText(product.asset);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
@@ -380,7 +396,7 @@ function RecordForm({
   });
   return (
     <EntryScreen
-      title={seen ? '入った配当' : '配当を足す'}
+      title={seen ? `入った${name}` : isBond(product.asset) ? '入った利子を足す' : '配当を足す'}
       form={form}
       disabled={!writable}
       onBack={onBack}
@@ -388,7 +404,7 @@ function RecordForm({
         seen && (
           <Confirm
             label="この記録を消す"
-            question="この入った配当の記録を消しますか。元に戻せません。"
+            question={`この入った${name}の記録を消しますか。元に戻せません。`}
             answer="消す"
             disabled={!writable}
             action={() =>
@@ -412,6 +428,9 @@ function RecordForm({
         label={`${unit}あたり（円、税を引く前）`}
         inputMode="decimal"
         required
+        hint={
+          !seen && interest ? 'いまの利率での 1 回分を入れてあります。違えば直します。' : undefined
+        }
       />
       <AmountField
         {...set('received')}

@@ -7,7 +7,9 @@ import {
   heldLots,
   holdersOf,
   isBarCount,
+  isAtPar,
   isBarWeight,
+  isBond,
   isEmptied,
   isGold,
   isHolding,
@@ -20,9 +22,11 @@ import {
   lotFigures,
   nameKey,
   needsQuotes,
+  needsRate,
   oneLine,
   type Quote,
   totalWeight,
+  assetPriceOf,
 } from '@torisetsu/domain/library';
 import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
@@ -94,7 +98,8 @@ export interface AssetRow {
 export interface AssetList {
   readonly rows: readonly AssetRow[];
   readonly total: AssetTotal;
-  /** 評価額に使った値段のうち、いちばん古い日 */
+  readonly today: CalendarDate;
+  /** 評価額に使った値段のうち、いちばん古い日。個人向け国債は、額面のままなので入れない */
   readonly oldest: CalendarDate | undefined;
 }
 
@@ -121,8 +126,9 @@ export function listAssets(
     .map((entry) => {
       const { product } = entry;
       const lots = lotsOf(product, chosen);
-      const quote = latestQuote(product, today);
-      const figures = lots.map((lot) => lotFigures(product, lot, quote?.price));
+      const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
+      const price = assetPriceOf(product, today);
+      const figures = lots.map((lot) => lotFigures(product, lot, price));
       return { row: { entry, lots, figures, total: assetTotal(figures) }, quote };
     });
   const used = found.flatMap(({ row, quote }) =>
@@ -139,6 +145,7 @@ export function listAssets(
         ),
       ),
     total: assetTotal(found.flatMap(({ row }) => row.figures)),
+    today,
     oldest: used.sort().at(0),
   };
 }
@@ -197,6 +204,7 @@ export function groupAssets(
 }
 
 const PHYSICAL_GOLD = '金（現物）';
+const NOT_NISA = 'NISA でない口座';
 
 function groupName(
   way: AssetWay,
@@ -215,12 +223,22 @@ function groupName(
     case 'account':
       return written(lot.account, isGold(asset) ? '保管場所なし' : '口座なし');
     case 'nisa':
-      return isGold(asset) ? PHYSICAL_GOLD : nisaName(lot.wrapper);
+      return isGold(asset)
+        ? PHYSICAL_GOLD
+        : // 債券は、NISA では買えない
+          isBond(asset) && lot.wrapper === undefined
+          ? NOT_NISA
+          : nisaName(lot.wrapper);
     case 'region':
+      return written(
+        asset?.region,
+        // 個人向け国債には、地域を聞かない
+        isGold(asset) ? PHYSICAL_GOLD : isAtPar(asset) ? '日本' : '地域なし',
+      );
     case 'sector':
       return written(
-        asset?.[way],
-        isGold(asset) ? PHYSICAL_GOLD : way === 'region' ? '地域なし' : 'セクターなし',
+        asset?.sector,
+        isGold(asset) ? PHYSICAL_GOLD : isBond(asset) ? typeName(asset) : 'セクターなし',
       );
   }
 }
@@ -228,7 +246,7 @@ function groupName(
 function nisaName(wrapper: string | undefined): string {
   if (wrapper === undefined) return '区分なし';
   if (!isKnownWrapper(wrapper)) return oneLine(wrapper);
-  return wrapper.startsWith('nisa') ? 'NISA' : 'NISA でない口座';
+  return wrapper.startsWith('nisa') ? 'NISA' : NOT_NISA;
 }
 
 /** 持ち分を合わせた数。「1,500 株」。金は「1,000 g」。範囲を外れた数は、評価額と同じく入れない */
@@ -248,6 +266,14 @@ export function heldText(
     : holdingText(asset, { quantity: sum(lots.map(({ quantity }) => quantity).filter(isHolding)) });
 }
 
+/** 債券の額面の合計。債券でないか、数の分かる持ち分がなければ undefined */
+export function faceOf(product: Held): number | undefined {
+  const known = lotsIn(product).flatMap(({ quantity }) => (isHolding(quantity) ? [quantity] : []));
+  return isBond(product.asset) && known.length > 0
+    ? Number(known.reduce((all, each) => all + each, 0).toFixed(4))
+    : undefined;
+}
+
 export interface StaleAsset {
   readonly entry: ProductEntry;
   /** 前の値段と、確かめてからの日数。まだ値段がなければ undefined */
@@ -255,6 +281,21 @@ export interface StaleAsset {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+
+const changeable = (state: Pick<LibraryState, 'entries' | 'vaults'>): ProductEntry[] =>
+  assetsIn(state.entries).filter(
+    (entry) => entry.locked === null && vaultOf(state, entry)?.canChange !== false,
+  );
+
+/** 変動金利の利率を、確かめ直すもの。名前の順 */
+export const staleRates = (
+  state: Pick<LibraryState, 'entries' | 'vaults'>,
+  today: CalendarDate,
+  now: number,
+): ProductEntry[] =>
+  changeable(state)
+    .filter(({ product }) => needsRate(product, now, today))
+    .sort((a, b) => JAPANESE.compare(a.product.name, b.product.name));
 
 /**
  * 値段の更新が要るもの。値段がまだないもの、確かめてから長くたったものの順。
@@ -265,10 +306,9 @@ export const staleAssets = (
   today: CalendarDate,
   now: number,
 ): StaleAsset[] =>
-  assetsIn(state.entries)
-    .filter((entry) => entry.locked === null && vaultOf(state, entry)?.canChange !== false)
+  changeable(state)
     // 数の分かる持ち分がなければ、値段を入れても評価額は出ない。エージェントの一覧とそろえる
-    .filter(({ product }) => needsQuotes(product))
+    .filter(({ product }) => needsQuotes(product, today))
     .flatMap((entry): StaleAsset[] => {
       const quote = latestQuote(entry.product, today);
       if (!quote) return [{ entry, last: undefined }];

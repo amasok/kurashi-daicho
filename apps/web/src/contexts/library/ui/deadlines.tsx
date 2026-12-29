@@ -101,6 +101,7 @@ function Urgent({
   pane: TopPaneProps;
 }) {
   const { product } = entry;
+  const isMaturity = deadline.item === 'maturity';
   return (
     <navigation.Link
       to={productPath(entry.id)}
@@ -109,9 +110,13 @@ function Urgent({
     >
       <span className="next-text">
         <span>
-          {deadline.daysLeft < 0
-            ? '過ぎています。もう済んでいれば、開いて「更新した」を押してください'
-            : 'そろそろ手続きが要ります'}
+          {isMaturity
+            ? deadline.daysLeft > 0
+              ? 'もうすぐ満期です'
+              : '満期が来ました。お金が返ってきたら、開いて「返ってきた」を押してください'
+            : deadline.daysLeft < 0
+              ? '過ぎています。もう済んでいれば、開いて「更新した」を押してください'
+              : 'そろそろ手続きが要ります'}
         </span>
         <strong>
           {`${oneLine(calledName(product))}の${oneLine(deadline.name)}\u3000`}

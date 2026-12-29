@@ -66,7 +66,7 @@ import {
   WARRANTY_NAMES,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
-import { holdingText, pricedUnitText } from '../application/asset-input.ts';
+import { bondTexts, holdingText, pricedUnitText } from '../application/asset-input.ts';
 import { holdText } from '../application/dividend-input.ts';
 import { intervalTexts, distanceText } from '../application/care-input.ts';
 import { PICTURE_NAME } from '../application/documents.ts';
@@ -944,6 +944,7 @@ const assetText = ({
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
     ...settlementTexts({ type, ...others }),
+    ...bondTexts({ type, ...others }, dateText),
     profile?.text,
   );
 

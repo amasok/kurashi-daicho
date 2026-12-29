@@ -1,22 +1,27 @@
 import {
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
+  isBond,
+  INITIAL_MATURITY_NOTICE,
   isGold,
   isKnownAssetType,
-  isKnownWrapper,
   isSameHolder,
+  isKnownWrapper,
   MAX_ASSET_TEXT_LENGTH,
+  oneLine,
   WRAPPER_NAMES,
-  WRAPPERS,
+  wrappersFor,
 } from '@torisetsu/domain/library';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import {
   type AssetFields,
   type AssetNames,
+  isRetailBond,
   type LotFields,
   pricedUnitText,
   unitOf,
 } from '../application/asset-input.ts';
+import { NoticeChoice } from './notice.tsx';
 import {
   AmountField,
   CountField,
@@ -38,6 +43,12 @@ export const ASSET_MISTAKES = {
   sector: `セクターは、${TOO_LONG}`,
   region: `地域は、${TOO_LONG}`,
   purity: `純度は、${TOO_LONG}`,
+  issue: 'どの債券かを選んでください。',
+  rateKind: '金利を選んでください。',
+  rate: '年の利率は、「1.25」のように、小数 3 桁までの % の数字で入れてください。利子がなければ 0 です。',
+  months: '利子の入る月を選んでください。利子がなければ、利率を 0 にします。',
+  maturesOn: '満期の日を入れてください。',
+  notice: '知らせる日を選んでください。',
 } satisfies Record<keyof AssetFields, string>;
 export const lotMistakes = (asset: Pick<AssetFields, 'type'> | undefined) =>
   ({
@@ -46,7 +57,9 @@ export const lotMistakes = (asset: Pick<AssetFields, 'type'> | undefined) =>
     wrapper: '口座の区分を選んでください。',
     quantity: isGold(asset)
       ? '本数を、「3」のように数字で入れてください。'
-      : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
+      : isBond(asset)
+        ? '額面を、「1000000」のように数字で入れてください。'
+        : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
     weight: '1 本の重さを、「100」のように g の数字で入れてください。',
     cost: `買値は、${UNIT_PRICE}`,
     boughtOn: '買った日を、今日までの日付で入れるか、空にしてください。',
@@ -59,6 +72,9 @@ export const QUOTE_MISTAKES = {
 
 const accountName = (asset: Pick<AssetFields, 'type'> | undefined): string =>
   isGold(asset) ? '保管場所' : '証券口座';
+
+export const wrapperText = (wrapper: string): string =>
+  isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
 
 /** 東京証券取引所の 33 業種 */
 const SECTORS = [
@@ -78,10 +94,12 @@ export function AssetFieldset({
   value,
   field,
   names,
+  vaultId,
   allows = () => true,
   onChange,
 }: {
   value: AssetFields;
+  vaultId: string | undefined;
   field: FieldOf;
   names: AssetNames;
   /** 替えてよい種類か。替えられないものは、選ばせない */
@@ -89,7 +107,7 @@ export function AssetFieldset({
   onChange: (part: Partial<AssetFields>) => void;
 }) {
   const types = ASSET_TYPES.filter((type) => allows(type) || type === value.type);
-  const text = (name: Exclude<keyof AssetFields, 'type'>) => ({
+  const text = (name: 'code' | 'sector' | 'region' | 'purity') => ({
     ...field(name),
     maxLength: MAX_ASSET_TEXT_LENGTH,
     value: value[name],
@@ -118,6 +136,20 @@ export function AssetFieldset({
       )}
       {isGold(value) ? (
         <TextField {...text('purity')} label="純度" placeholder="例：99.99%" />
+      ) : isBond(value) ? (
+        <BondFieldset {...{ value, field, vaultId, onChange }}>
+          {!isRetailBond(value) && (
+            <div className="field-pair">
+              <TextField {...text('code')} label="コード" />
+              <TextField
+                {...text('region')}
+                label="地域"
+                placeholder="例：日本、米国"
+                suggestions={withUsed(names.regions, REGIONS)}
+              />
+            </div>
+          )}
+        </BondFieldset>
       ) : (
         <>
           <div className="field-pair">
@@ -139,6 +171,111 @@ export function AssetFieldset({
           />
         </>
       )}
+    </>
+  );
+}
+
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+
+/** 債券のこと。利子と満期は、ここから計算する */
+function BondFieldset({
+  value,
+  field,
+  vaultId,
+  onChange,
+  children,
+}: {
+  value: AssetFields;
+  field: FieldOf;
+  vaultId: string | undefined;
+  onChange: (part: Partial<AssetFields>) => void;
+  children: ReactNode;
+}) {
+  const { months } = value;
+  return (
+    <>
+      <Radios
+        {...field('issue')}
+        legend="どの債券"
+        value={value.issue}
+        options={[
+          ['retail', '個人向け国債'],
+          ['other', '社債・外国の債券など'],
+        ]}
+        onChange={(issue) => {
+          onChange({ issue });
+        }}
+      />
+      <p className="aside">
+        {isRetailBond(value)
+          ? '値段は動かないので、評価額は額面のままです。'
+          : '値段を入れて、評価額を出します。外国の債券は、額面も値段も円にして入れます。為替は計算しません。'}
+      </p>
+      {children}
+      <Radios
+        {...field('rateKind')}
+        legend="金利"
+        value={value.rateKind}
+        options={[
+          ['floating', '変動'],
+          ['fixed', '固定'],
+        ]}
+        onChange={(rateKind) => {
+          onChange({ rateKind });
+        }}
+      />
+      <TextField
+        {...field('rate')}
+        label="年の利率（%、税を引く前）"
+        inputMode="decimal"
+        required
+        hint="利子がなければ 0 にします。"
+        value={value.rate}
+        onChange={(rate) => {
+          onChange({ rate });
+        }}
+      />
+      <fieldset className="chips chips-months">
+        <legend>利子の入る月</legend>
+        {MONTHS.map((month) => (
+          <label key={month}>
+            <input
+              type="checkbox"
+              name={field('months').name}
+              checked={months.includes(month)}
+              onChange={({ target }) => {
+                onChange({
+                  months: target.checked
+                    ? [...months, month].sort((a, b) => a - b)
+                    : months.filter((each) => each !== month),
+                });
+              }}
+            />
+            {month}月
+          </label>
+        ))}
+      </fieldset>
+      <p className="aside">
+        1 回の利子は、額面 × 利率 ÷ 選んだ月の数です。途中で買ったときの経過利子は計算しません。
+      </p>
+      <DateField
+        {...field('maturesOn')}
+        label="満期の日"
+        required
+        value={value.maturesOn}
+        onChange={(maturesOn) => {
+          onChange({ maturesOn });
+        }}
+      />
+      <NoticeChoice
+        legend="満期の前に知らせますか"
+        chosen={INITIAL_MATURITY_NOTICE}
+        days={value.notice}
+        vaultId={vaultId}
+        onChange={(notice) => {
+          onChange({ notice });
+        }}
+      />
     </>
   );
 }
@@ -201,6 +338,7 @@ export function LotFieldset({
   today,
   isSplit = false,
   isTraded = false,
+  isAtPar = false,
   onChange,
 }: {
   asset: Pick<AssetFields, 'type'> & { readonly per?: number };
@@ -212,9 +350,15 @@ export function LotFieldset({
   isSplit?: boolean;
   /** 売買の記録がある。数と買値は、それを当てる前の、始まりのもの */
   isTraded?: boolean;
+  /** 個人向け国債。いつも額面と同じ額で買うので、買値を聞かない */
+  isAtPar?: boolean;
   onChange: (part: Partial<LotFields>) => void;
 }) {
   const hasBars = isGold(asset);
+  // 入っている買値は、見えないまま保存しない
+  const [hadCost, setHadCost] = useState(value.cost !== '');
+  if (!hadCost && value.cost !== '') setHadCost(true);
+  const wrappers = wrappersFor(asset);
   const set = (name: keyof LotFields) => ({
     ...field(name),
     value: value[name],
@@ -226,7 +370,7 @@ export function LotFieldset({
   const quantity = (
     <CountField
       {...set('quantity')}
-      label={`${isTraded ? '始まりの' : ''}${hasBars ? '本数' : unit ? `数（${unit}）` : '数'}`}
+      label={`${isTraded ? '始まりの' : ''}${hasBars ? '本数' : isBond(asset) ? '額面（円）' : unit ? `数（${unit}）` : '数'}`}
       inputMode="decimal"
     />
   );
@@ -277,20 +421,24 @@ export function LotFieldset({
             legend="口座の区分"
             value={value.wrapper}
             options={[
-              ...WRAPPERS.map((wrapper) => [wrapper, WRAPPER_NAMES[wrapper]] as const),
-              ...(value.wrapper === '' || isKnownWrapper(value.wrapper)
+              ...wrappers.map((wrapper) => [wrapper, WRAPPER_NAMES[wrapper]] as const),
+              ...(value.wrapper === '' || wrappers.some((wrapper) => wrapper === value.wrapper)
                 ? []
-                : [[value.wrapper, value.wrapper] as const]),
+                : [[value.wrapper, wrapperText(value.wrapper)] as const]),
               ['', '決めない'],
             ]}
             onChange={(wrapper) => {
               onChange({ wrapper });
             }}
           />
-          <div className="field-pair">
-            {quantity}
-            {cost}
-          </div>
+          {isAtPar && !hadCost ? (
+            quantity
+          ) : (
+            <div className="field-pair">
+              {quantity}
+              {cost}
+            </div>
+          )}
         </>
       )}
       {boughtOn}

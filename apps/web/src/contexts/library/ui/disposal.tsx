@@ -3,6 +3,9 @@ import {
   DISPOSAL_NAMES,
   DISPOSAL_WAYS,
   disposalOf,
+  bondOf,
+  isBond,
+  isMatured,
   kindOf,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
@@ -14,6 +17,7 @@ import { type DisposalInput, disposalMistake, toDisposal } from '../application/
 import type { Library } from '../application/library.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { isSupply } from '../application/supply-input.ts';
+import { faceOf } from '../application/assets.ts';
 import { Amount } from './amount.tsx';
 import { Question } from './confirm.tsx';
 import { usePanel } from './entry-sections.tsx';
@@ -33,6 +37,9 @@ const CONTRACT_MISTAKES = {
     '解約した日を、今日までの日付で入れてください。これから終わる契約は、終わる日が来てから、「解約した」にしてください。',
 };
 
+/** 満期の来た債券で、手放したことにするボタン */
+const BACK = '返ってきた';
+
 interface Props {
   readonly library: Library;
   readonly entry: ProductEntry;
@@ -41,11 +48,12 @@ interface Props {
   readonly onDone: () => void;
 }
 
-/** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする。契約は「解約した」とし、日付とメモだけを聞く */
+/** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする。契約は「解約した」とし、日付とメモだけを聞く。満期の来た債券は「返ってきた」とする */
 export function Dispose(props: Props) {
   const [card, panel, setPanel] = usePanel<'dispose'>();
   const { disabled, entry } = props;
   const isSupplied = isSupply(entry.product);
+  const isBack = isMatured(entry.product.asset, props.today);
   const close = () => {
     setPanel(null);
   };
@@ -55,13 +63,13 @@ export function Dispose(props: Props) {
         <button
           type="button"
           data-panel="dispose"
-          className="button button-text"
+          className={isBack ? 'button' : 'button button-text'}
           aria-disabled={disabled}
           onClick={() => {
             if (!disabled) setPanel('dispose');
           }}
         >
-          {partingOf(entry.product).act}
+          {isBack ? BACK : partingOf(entry.product).act}
         </button>
       ) : isSupplied ? (
         <Question
@@ -91,9 +99,15 @@ function DisposePanel({
   onDone,
   onClose,
 }: Props & { onClose: () => void }) {
-  const [input, setInput] = useState<DisposalInput>({
+  const { product } = entry;
+  const isBack = isMatured(product.asset, today);
+  const face = isBack ? faceOf(product) : undefined;
+  const [input, setInput] = useState<DisposalInput>(() => ({
     ...{ disposedOn: today, how: '', amount: '', to: '', note: '' },
-  });
+    // 満期の日に、額面の合計が返ってくる
+    ...(isBack && { disposedOn: bondOf(product.asset)?.maturesOn ?? today, how: 'matured' }),
+    ...(face !== undefined && Number.isInteger(face) && { amount: String(face) }),
+  }));
   const set = (part: Partial<DisposalInput>) => {
     setInput((before) => ({ ...before, ...part }));
   };
@@ -125,7 +139,7 @@ function DisposePanel({
       }}
     />
   );
-  const panel = { label: words.act, form, disabled, onClose };
+  const panel = { label: isBack ? BACK : words.act, form, disabled, onClose };
   if (isContract) {
     return (
       <EntryPanel
@@ -159,7 +173,9 @@ function DisposePanel({
         {...field('how')}
         legend="どうしましたか"
         value={input.how}
-        options={DISPOSAL_WAYS.map((way) => [way, DISPOSAL_NAMES[way]] as const)}
+        options={DISPOSAL_WAYS.filter((way) => way !== 'matured' || isBond(product.asset)).map(
+          (way) => [way, DISPOSAL_NAMES[way]] as const,
+        )}
         onChange={(how) => {
           set({ how });
         }}
