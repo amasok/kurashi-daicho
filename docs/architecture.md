@@ -12,6 +12,7 @@ TypeScript の 1 つのリポジトリ (npm workspaces) に、画面とサーバ
 | `agent` | 外部のエージェント | トークン、許可 | 4 |
 | `household` | 共有の保管庫と、そこに入る人 | 共有の保管庫、オーナー (`manager`)、メンバー、権限、招待、相手の控え | 5 |
 | `reminder` | 期限の通知 | 知らせる日、通知の宛先 | 7 |
+| `rates` | 1 日 1 回のドル円 | レート、出典 | 資産の A-9 |
 
 フォルダは、その段階で要るものだけを作る。
 
@@ -78,7 +79,7 @@ ui / http ──▶ application ──▶ packages/domain
 
 共有の保管庫を作る・招く・申し込む・認めるときの画面も同じ形で、`identity` が開いた AK を `app/` が `household` に渡し、`household` が返した、保管庫ごとの鍵を `identity` が端末に置く。設定の「保管庫」の一覧と、保管庫に入っているものは、`household` と `library` の両方を見せるので、`app/vaults.tsx` に置く。
 
-エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。説明書の URL を確かめるときも、外に取りに行く `library` の `manualSource` を、`app/` が `agent` のポートに渡す。人やエージェントが渡した URL に `fetch` するのは `library/infrastructure/outside.ts` だけで、行き先の確かめもここに置く。説明書 (`manual-source.ts`) と、公式サイトのページと画像 (`site-source.ts`) は、これを使う。lint が、サーバーのほかの所の `fetch` を断る (例外は、決まった宛先に送る `mailer.ts` と、決まったホストにだけ通知を送る `reminder/infrastructure/push-sender.ts`)。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。 共有の保管庫では、「いま使ってよいか」の条件 (オーナーの許し、人ごとの許し、いまのメンバーか) を `household` が、保管庫の設定の条件を `vault` が作り、`app/` が `agent` のセッションと製品の文に差し込む。画面で共有の保管庫を選んでつなぐときは、`household` が開いた鍵を `app/` が `agent` に貸し、`agent` が包んだ後に消す。
+エージェントが製品を読むとき (`/mcp`) は、鍵を開いて選ぶ処理を `agent` が、製品を読む文を `library` が受け持つ。「いま読んでよいか」の条件は `agent` が SQL で作り、`app/` が `library` の `productReader` に渡す。確かめた後に止められたトークンでは、読む文が 0 行になる。製品を足す・直す・消すときも、画面からの書き込みと同じ文を使い、「いま書いてよいか」(することごとの許可) とその日の回数の条件を `app/` が `library` の `productAdder` と `productEditor` に渡す。説明書の URL を確かめるときも、外に取りに行く `library` の `manualSource` を、`app/` が `agent` のポートに渡す。人やエージェントが渡した URL に `fetch` するのは `library/infrastructure/outside.ts` だけで、行き先の確かめもここに置く。説明書 (`manual-source.ts`) と、公式サイトのページと画像 (`site-source.ts`) は、これを使う。lint が、サーバーのほかの所の `fetch` を断る (例外は、決まった宛先に送る `mailer.ts` と、決まったホストにだけ通知を送る `reminder/infrastructure/push-sender.ts` と、決まった 1 つの URL を読む `rates/infrastructure/ecb.ts`)。要求の形は `packages/contract/src/mcp`、JSON-RPC の決まりは `agent/http` に置く。 共有の保管庫では、「いま使ってよいか」の条件 (オーナーの許し、人ごとの許し、いまのメンバーか) を `household` が、保管庫の設定の条件を `vault` が作り、`app/` が `agent` のセッションと製品の文に差し込む。画面で共有の保管庫を選んでつなぐときは、`household` が開いた鍵を `app/` が `agent` に貸し、`agent` が包んだ後に消す。
 
 ### 2 つのコンテキストをまとめて書くとき
 

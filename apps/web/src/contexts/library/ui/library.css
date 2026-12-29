@@ -885,6 +885,10 @@
   line-height: 1.35;
 }
 
+.note > .deadline-actions {
+  padding-bottom: 6px;
+}
+
 .deadline-actions {
   display: flex;
   flex-wrap: wrap;
