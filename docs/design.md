@@ -87,6 +87,15 @@ E2EE ではサーバーで画面を組み立てる利点が薄いので、画面
 - 閉じるか、ブラウザの確認で断ると、入口と一覧には 30 日出さない。閉じた時刻だけを、端末の `localStorage` に置く。設定には出し続ける
 - iPhone と iPad では、ホーム画面のアプリとブラウザで、端末のデータが別になる。もう一度ログインが要ることと、送信待ちは移らないことを、手順と一緒に伝える
 
+### 紹介のページ
+
+`/about/` は、くらし台帳を知らない人に URL を送って見せる 1 枚のページ。`apps/web/about/` に置き、アプリの React とは別の入口として build する。
+
+- JavaScript のない HTML と CSS だけにする。画面と同じ CSP で動かし、`style` 属性・外のフォント・解析は使わない
+- Service Worker は、`/about` を画面の index.html で返さず、ネットワークに任せる。写真も端末に置かない (`globIgnores`)。電波のない所では開かない
+- 書くのは、いまの版でできることだけ。要件やサーバーから見えるものを変えたら、このページも直す
+- 写真は `npm run shots:about` で撮り直す (`e2e/shots/about.spec.ts`)。中身は架空のもの。大きさが変わったら、HTML の `width`・`height` も直す。絵は `library/ui/pictures.tsx` の写し
+
 ## 画面の動き
 
 コードは `apps/web/src/app/motion/` にまとめ、ほかの画面には `Navigation` で渡す。

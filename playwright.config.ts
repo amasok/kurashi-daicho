@@ -26,11 +26,17 @@ export default defineConfig({
     // 部屋と暗号の試しは playwright.room.config.ts で流す
     {
       name: 'chromium',
-      testIgnore: ['room/**', 'crypto/**', 'speed/**'],
+      testIgnore: ['room/**', 'crypto/**', 'speed/**', 'shots/**'],
       use: devices['Desktop Chrome'],
     },
     // 速さは、ほかのテストと並べずに測る
     { name: 'speed', testDir: 'e2e/speed', use: devices['Desktop Chrome'] },
+    // 確かめるものではなく、紹介のページの写真を撮り直すためのもの
+    {
+      name: 'shots',
+      testDir: 'e2e/shots',
+      use: { ...devices['Desktop Chrome'], deviceScaleFactor: 2 },
+    },
   ],
   // 本番と同じ配り方 (静的ファイルと Worker) で確かめる
   webServer: [

@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="%THEME_COLOR%" />
+    <title>%APP_NAME%でできることと使い方</title>
+    <meta
+      name="description"
+      content="家電の説明書や保証、車検や免許の期限、サブスクの値上がり、株や投資信託まで。家のことを 1 か所にしまう、暗号化した台帳です。いまは試験中で、招待した人だけが使えます。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:site_name" content="%APP_NAME%" />
+    <meta property="og:title" content="%APP_NAME%でできることと使い方" />
+    <meta
+      property="og:description"
+      content="家電の説明書や保証、車検や免許の期限、サブスクの値上がり、株や投資信託まで。家のことを 1 か所にしまう、暗号化した台帳です。いまは試験中で、招待した人だけが使えます。"
+    />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./about.css" />
+  </head>
+  <body>
+    <!-- 絵は apps/web/src/contexts/library/ui/pictures.tsx と同じもの -->
+    <svg class="symbols" aria-hidden="true">
+      <symbol id="picture-washer" viewBox="0 0 120 110">
+        <rect class="picture-body" x="24" y="10" width="72" height="88" rx="6" />
+        <path d="M24 28h72" />
+        <circle class="picture-body" cx="60" cy="62" r="25" />
+        <circle class="picture-accent" cx="60" cy="62" r="17" />
+        <path d="M46 64c6-6 10 5 15 0s9 2 13-1" />
+        <path d="M32 19h16" />
+        <circle cx="84" cy="19" r="4" />
+        <path d="M32 98v4M88 98v4" />
+      </symbol>
+      <symbol id="picture-tv" viewBox="0 0 120 110">
+        <rect class="picture-body" x="12" y="20" width="96" height="62" rx="6" />
+        <path class="picture-accent" d="M50 36l26 15-26 15z" />
+        <path d="M42 96h36" />
+      </symbol>
+      <symbol id="picture-car" viewBox="0 0 120 110">
+        <path class="picture-body" d="M10 78V58l14-6 14-24h42l16 24 14 5v21z" />
+        <path class="picture-accent" d="M32 52l10-17h15v17zM64 35h13l11 17H64z" />
+        <circle class="picture-body" cx="34" cy="80" r="11" />
+        <circle class="picture-body" cx="86" cy="80" r="11" />
+        <path d="M10 66h8M103 66h7" />
+      </symbol>
+      <symbol id="picture-home" viewBox="0 0 120 110">
+        <path class="picture-body" d="M26 48v50h68V48L60 20z" />
+        <path class="picture-accent" d="M14 56l46-40 46 40-8 6-38-33-38 33z" />
+        <path class="picture-body" d="M52 98V72h16v26" />
+        <path d="M36 66h8v10h-8zM76 66h8v10h-8z" />
+      </symbol>
+      <symbol id="picture-person" viewBox="0 0 120 110">
+        <rect class="picture-body" x="12" y="22" width="96" height="66" rx="8" />
+        <rect class="picture-accent" x="22" y="34" width="30" height="42" rx="3" />
+        <circle class="picture-body" cx="37" cy="49" r="7" />
+        <path d="M26 74c2-14 20-14 22 0M62 40h34M62 54h34M62 68h20" />
+      </symbol>
+      <symbol id="picture-supply" viewBox="0 0 120 110">
+        <path
+          class="picture-body"
+          d="M34 46c0-8 8-12 14-12h24c6 0 14 4 14 12v50a6 6 0 0 1-6 6H40a6 6 0 0 1-6-6z"
+        />
+        <path class="picture-accent" d="M34 58h52v28H34z" />
+        <path class="picture-body" d="M50 34V22h20v12" />
+        <path d="M46 22V12h28v10zM46 72h28" />
+      </symbol>
+      <symbol id="picture-gold" viewBox="0 0 120 110">
+        <path class="picture-accent" d="M10 88l10-34h80l10 34z" />
+        <path class="picture-body" d="M20 54l12-20h56l12 20z" />
+        <path d="M42 66h36M46 76h28" />
+      </symbol>
+    </svg>
+    <main>
+      <section class="top">
+        <div class="lead">
+          <p class="brand">%APP_NAME%</p>
+          <h1>
+            家のものの<wbr />説明書と期限と<wbr />お金を、<wbr />1&nbsp;か所に<wbr />しまう台帳
+          </h1>
+          <p>
+            保証書はどこか。車検はいつか。毎月いくら払っているか。スマホで開けば分かるようにしておくアプリです。
+          </p>
+          <p class="trial">
+            <strong>いまは試験中で、招待した人だけが使えます。</strong
+            >招待していないメールアドレスには、ログイン用のコードが届きません。
+          </p>
+          <p class="actions">
+            <a class="button button-main" href="/waitlist">使ってみたい</a
+            ><a class="button" href="/">招待された人はログイン</a>
+          </p>
+        </div>
+        <nav class="house" aria-label="しまえるものの例">
+          <div class="roof">
+            <svg
+              class="roof-line"
+              viewBox="0 0 400 160"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path d="M4 157L200 4l196 153z" vector-effect="non-scaling-stroke" /></svg
+            ><a class="room" href="#asset"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-gold" /></svg
+              ><span class="label"
+                ><span class="room-name">資産</span><span class="tag">6&nbsp;月に配当</span></span
+              ></a
+            >
+          </div>
+          <div class="rooms">
+            <a class="room" href="#product"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-washer" /></svg
+              ><span class="label"
+                ><span class="room-name">製品</span
+                ><span class="tag">保証 あと&nbsp;64&nbsp;日</span></span
+              ></a
+            >
+            <a class="room" href="#contract"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-tv" /></svg
+              ><span class="label"
+                ><span class="room-name">契約</span><span class="tag">200円 値上げ</span></span
+              ></a
+            >
+            <a class="room" href="#person"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-person" /></svg
+              ><span class="label"
+                ><span class="room-name">人</span
+                ><span class="tag">免許 あと&nbsp;64&nbsp;日</span></span
+              ></a
+            >
+            <a class="room" href="#supply"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-supply" /></svg
+              ><span class="label"
+                ><span class="room-name">消耗品</span
+                ><span class="tag">次は 12&nbsp;日後</span></span
+              ></a
+            >
+            <a class="room garage" href="#car"
+              ><svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+                <use href="#picture-car" /></svg
+              ><span class="label"
+                ><span class="room-name">車</span
+                ><span class="tag tag-soon">車検 あと&nbsp;23&nbsp;日</span></span
+              ></a
+            >
+          </div>
+        </nav>
+      </section>
+
+      <section>
+        <div class="ledger-head">
+          <h2>しまえるもの</h2>
+          <p>名前だけでも登録できます。ほかのことは、分かったときに足せます。</p>
+          <p class="note">画面の写真に出てくる名前・日付・金額は、すべて架空のものです。</p>
+        </div>
+        <article class="entry" id="product">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-washer" />
+            </svg>
+            <h3>製品</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              説明書を PDF
+              か写真で入れておくと、いつでも開けます。保証書とレシートも一緒にしまえます。
+            </p>
+            <p>
+              保証が残っているかは、名前の横の印で分かります。買った日、値段、型番、置いてある場所も残せて、置き場所からも探せます。
+            </p>
+            <p>「端末に置く」を選んだ書類は、電波のない所でも読めます。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/product.webp"
+                width="780"
+                height="798"
+                loading="lazy"
+                decoding="async"
+                alt="炊飯器の画面。名前の横に「保証 有効」の印があり、下に「説明書を開く」のボタンがある"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="car">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-car" />
+            </svg>
+            <h3>車</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              車検、自賠責、任意保険、税の期限を並べておけます。済んだら「更新した」を押すと、次の期限が入ります。
+            </p>
+            <p>
+              オイル交換や洗車は、「やった」を押すと次の目安が出ます。給油の量と走行距離を入れると、燃費と
+              1 km あたりの額が分かります。
+            </p>
+            <p>タイヤのサイズやオイルの粘度のような、店で聞かれることも残せます。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot shot-card">
+              <img
+                src="./shots/car.webp"
+                width="700"
+                height="342"
+                loading="lazy"
+                decoding="async"
+                alt="車検の期限。あと 23 日と出ていて、「更新した」のボタンがある"
+              />
+            </figure>
+            <figure class="shot">
+              <img
+                src="./shots/fuel.webp"
+                width="780"
+                height="574"
+                loading="lazy"
+                decoding="async"
+                alt="給油のまとめ。燃費の平均と、1 km あたりの額、1 L の値段が出ている"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="contract">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-tv" />
+            </svg>
+            <h3>契約とサブスク</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              サブスク、保険、回線の、更新日と金額を残せます。値上がりは、いつからいくらになったかが並びます。
+            </p>
+            <p>
+              ほかの支払いと合わせて、毎月あたりと 1
+              年あたりの合計も出ます。解約のしかたも、ここに書いておけます。
+            </p>
+            <p>ローンは、残高と金利を 1 度入れると、今日の残りと、終わる年月の目安を計算します。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot shot-card">
+              <img
+                src="./shots/contract.webp"
+                width="700"
+                height="580"
+                loading="lazy"
+                decoding="async"
+                alt="音楽のサブスクの金額の記録。毎月 980円から 1,080円、1,280円へと変わっている"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="supply">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-supply" />
+            </svg>
+            <h3>消耗品</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              洗剤や電池を買うたびに残します。前と同じ買い物なら、量や金額を入れ直さずに記録できます。
+            </p>
+            <p>
+              買う間隔から、次に買う日の目安が出ます。1 kg あたりや 1
+              本あたりの値段が上がったことにも気づけます。
+            </p>
+          </div>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/supply.webp"
+                width="780"
+                height="992"
+                loading="lazy"
+                decoding="async"
+                alt="洗剤の画面。次に買う目安の日と、これまでに買った日と金額が並んでいる"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="person">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-person" />
+            </svg>
+            <h3>人</h3>
+          </div>
+          <div class="entry-text">
+            <p>家族の免許やパスポートの期限です。</p>
+            <p>入れるのは期限だけで、番号や書類の画像を入れる欄はありません。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot shot-card">
+              <img
+                src="./shots/person.webp"
+                width="700"
+                height="342"
+                loading="lazy"
+                decoding="async"
+                alt="運転免許の期限。あと 64 日と出ている"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="home">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-home" />
+            </svg>
+            <h3>家</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              火災保険、固定資産税、設備の点検の期限です。換気扇の掃除のような、繰り返しの手入れも入れられます。
+            </p>
+          </div>
+          <div class="shots">
+            <figure class="shot shot-card">
+              <img
+                src="./shots/home.webp"
+                width="700"
+                height="342"
+                loading="lazy"
+                decoding="async"
+                alt="火災保険の期限。あと 5 か月と出ている"
+              />
+            </figure>
+          </div>
+        </article>
+        <article class="entry" id="asset">
+          <div class="entry-name">
+            <svg class="picture" viewBox="0 0 120 110" aria-hidden="true">
+              <use href="#picture-gold" />
+            </svg>
+            <h3>資産</h3>
+          </div>
+          <div class="entry-text">
+            <p>
+              株、投資信託、債券、金を、だれが、どの口座で持っているかまで残せます。いまの評価額と買った額との差、配当や利子がいつごろいくら入るかを見られます。
+            </p>
+            <p>
+              値段と配当の予定は、自動では入りません。自分か、つないだ AI
+              のエージェントが入れます。証券会社とはつながらず、口座番号を入れる欄もありません。
+            </p>
+            <p>金額は、まとめて隠せます。</p>
+          </div>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/assets.webp"
+                width="780"
+                height="1176"
+                loading="lazy"
+                decoding="async"
+                alt="資産の合計と、投資信託・日本株・金・債券の内訳"
+              />
+            </figure>
+            <figure class="shot">
+              <img
+                src="./shots/dividends.webp"
+                width="780"
+                height="620"
+                loading="lazy"
+                decoding="async"
+                alt="これから 1 年に入る配当と利子の合計と、月ごとの棒グラフ"
+              />
+            </figure>
+          </div>
+        </article>
+      </section>
+
+      <section class="together">
+        <div class="topic">
+          <h2>期限が近づくと、知らせる</h2>
+          <p>
+            アプリを開くと、期限の近い順に並びます。通知を入れておくと、朝に知らせが届きます。ふつうの期限は
+            90 日前、30 日前、7 日前で、期限ごとに変えられます。契約は、選んだものだけを知らせます。
+          </p>
+          <p>
+            期限の通知に出るのは、はじめは「期限の近いものがある」ことだけです。名前を出すかは、端末ごとに選べます。
+          </p>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/deadlines.webp"
+                width="780"
+                height="1688"
+                loading="lazy"
+                decoding="async"
+                alt="はじめの画面。いちばん上に車検まであと 23 日と出て、下に免許や保証の期限が近い順に並ぶ"
+              />
+            </figure>
+          </div>
+        </div>
+        <div class="topic">
+          <h2>用事を思い出させる</h2>
+          <p>
+            「植木に水をやる」のような用事は、リマインダーに入れます。1
+            回だけ、毎日、曜日、毎月から選べます。
+          </p>
+          <p>「やった」を押すまで、1 時間おきに 3 回まで知らせ直せます。</p>
+          <p>
+            通知には、入れた文がそのまま出ます。鍵のかかった画面にも出るので、見られたくないものは、出さないことも選べます。何分か遅れたり、届かなかったりすることがあるので、遅れると困ることには使わないでください。
+          </p>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/todo.webp"
+                width="780"
+                height="1100"
+                loading="lazy"
+                decoding="async"
+                alt="リマインダーを登録する画面。「植木に水をやる」を毎日 8 時に知らせる"
+              />
+            </figure>
+          </div>
+        </div>
+        <div class="topic">
+          <h2>家族と分け合う</h2>
+          <p>
+            自分だけの保管庫と、家族などと使う共有の保管庫があります。見せたいものだけを、共有のほうに入れます。後から移すこともできます。
+          </p>
+          <p>
+            招いた人にできることは、「見るだけ」か「編集できる」から選びます。1 つの保管庫を、8
+            人まで使えます。
+          </p>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="./shots/vault.webp"
+                width="780"
+                height="732"
+                loading="lazy"
+                decoding="async"
+                alt="「みどり家」の共有の保管庫。見られる人として 2 人の名前と、「人を招く」のボタンがある"
+              />
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="how">
+        <h2>使い方</h2>
+        <ol>
+          <li>
+            <h3>登録して、復旧キーを控える</h3>
+            <p>
+              招待されたメールアドレスを入れると、6
+              桁のコードが届きます。コードを入れて進むと、「復旧キー」が出ます。パスキーが使えないときに中身を開くための鍵なので、紙などに控えてください。
+            </p>
+            <p>続けてパスキーを作ると、次から指紋や顔で開けます。</p>
+          </li>
+          <li>
+            <h3>1 つ入れてみる</h3>
+            <p>
+              最近買ったものがおすすめです。名前を入れて「保存する」で、登録は終わりです。説明書や保証は、後から足せます。
+            </p>
+          </li>
+          <li>
+            <h3>ホーム画面に置く</h3>
+            <dl class="phones">
+              <div>
+                <dt>Android</dt>
+                <dd>
+                  画面に出る「アプリをインストール」を押します。出ないときは、Chrome
+                  のメニューから、ホーム画面に追加します。
+                </dd>
+              </div>
+              <div>
+                <dt>iPhone</dt>
+                <dd>
+                  Safari
+                  で開き、共有ボタンから「ホーム画面に追加」を選びます。ホーム画面のアプリでは、もう一度ログインします。iPhone
+                  で通知を受け取るには、この手順が要ります。
+                </dd>
+              </div>
+            </dl>
+          </li>
+          <li>
+            <h3>家族を招く</h3>
+            <p>
+              設定で共有の保管庫を作り、「人を招く」からリンクか QR
+              を渡します。相手が申し込んだら、本人だと確かめてから認めます。
+            </p>
+            <p>試験中は、家族のメールアドレスも、先に招待されている必要があります。</p>
+          </li>
+          <li>
+            <h3>AI のエージェントに頼む</h3>
+            <p>
+              MCP に対応した AI
+              のアプリをお使いなら、設定で作った接続先と文字列を入れると、くらし台帳とつながります。つながるのは
+              90 日間で、いつでも止められます。
+            </p>
+            <blockquote class="ask">これ買ったから登録しといて</blockquote>
+            <p>エージェントが入れたものには印が付くので、合っているかを確かめてください。</p>
+            <div class="shots">
+              <figure class="shot shot-card">
+                <img
+                  src="./shots/agent.webp"
+                  width="700"
+                  height="476"
+                  loading="lazy"
+                  decoding="async"
+                  alt="「AI のアプリ が登録」という知らせ。入れた項目が並び、下に「合っています」のボタンがある"
+                />
+              </figure>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="guard">
+        <h2>中身は、運営者にも読めません</h2>
+        <p>
+          入れたものは、スマホやパソコンの中で暗号化してから送ります。開くための鍵は、サーバーに読める形では置いていません。ただし、何もかもが見えないわけではありません。
+        </p>
+        <div class="sides">
+          <div>
+            <h3>サーバーから読めないもの</h3>
+            <ul>
+              <li>ものの名前、期限の中身、金額、メモ</li>
+              <li>説明書、保証書、写真</li>
+              <li>共有の保管庫の名前と、ほかの人に見せる名前</li>
+            </ul>
+          </div>
+          <div>
+            <h3>サーバーから見えるもの</h3>
+            <ul>
+              <li>メールアドレス。暗号化して置きますが、サーバーは開けます</li>
+              <li>期限を知らせる日。何の期限かは見えません</li>
+              <li>
+                リマインダーの時刻、繰り返し、知らせ直す回数、相手と、いつ「やった」にしたか。文は見えません
+              </li>
+              <li>入れたものの件数と大きさ、書いた時刻</li>
+              <li>だれがだれを招いて、同じ保管庫を使っているか。それぞれに何ができるか</li>
+              <li>通知の宛先と、通知を切った保管庫</li>
+              <li>つないだエージェントの数、許可、期限、使った日</li>
+            </ul>
+          </div>
+        </div>
+        <p>
+          くわしくは、<a
+            href="https://github.com/amasok/kurashi-daicho/blob/main/docs/design.md#サーバーから見えるもの"
+            >設計の文書</a
+          >にあります。
+        </p>
+        <p>
+          AI
+          のエージェントをつなぐと、エージェントが使っている間だけ、サーバーが中身を開きます。保存はしませんが、その間にサーバーが乗っ取られると、読まれるおそれがあります。開いた中身は、あなたが選んだ
+          AI のサービスに渡ります。つながなければ、この動きはありません。
+        </p>
+        <p>
+          公式サイトから説明書や画像を取ってくるときは、そのページの URL
+          と、公開されているページや画像が、サーバーを通ります。
+        </p>
+        <p class="lost">
+          <strong
+            >パスキーと復旧キーを両方なくすと、新しい端末では中身を開けません。運営者にも戻せません。</strong
+          >復旧キーは、必ず控えておいてください。
+        </p>
+      </section>
+
+      <section class="start">
+        <h2>使ってみるには</h2>
+        <p>
+          いまは試験中で、招待した人だけが使えます。使ってみたい方は、順番待ちに登録してください。
+        </p>
+        <p class="actions">
+          <a class="button button-main" href="/waitlist">使ってみたい</a
+          ><a class="button" href="/">招待された人はログイン</a>
+        </p>
+        <dl class="facts">
+          <div>
+            <dt>料金</dt>
+            <dd>無料です。個人が、試しに動かしています。</dd>
+          </div>
+          <div>
+            <dt>使える場所</dt>
+            <dd>日本の中だけです。海外からは開けません。</dd>
+          </div>
+          <div>
+            <dt>ソースコード</dt>
+            <dd>
+              <a href="https://github.com/amasok/kurashi-daicho">GitHub で公開しています</a>。
+            </dd>
+          </div>
+          <div>
+            <dt>やめるとき</dt>
+            <dd>
+              入れたものは、いつでも ZIP
+              に書き出せます。書き出したファイルは暗号化されていません。設定から退会もできます。
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+  </body>
+</html>
