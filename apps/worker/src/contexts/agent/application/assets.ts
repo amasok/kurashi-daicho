@@ -328,6 +328,8 @@ export type AssetRefusal =
   | 'not-enough'
   /** 決算日なのに、分配金の額がない */
   | 'needs-distribution'
+  /** 積立の額で 1 口も買えない値段 */
+  | 'no-units'
   /** それより前の日の値段が、まだ入っていない */
   | 'earlier-date-first'
   | 'before-start'
@@ -355,6 +357,7 @@ const PROBLEMS = {
   'split-lot': 'split-lot',
   'other-weight': 'other-weight',
   'needs-distribution': 'needs-distribution',
+  'no-units': 'no-units',
   'earlier-first': 'earlier-date-first',
 } as const satisfies Record<Problem, AssetRefusal>;
 

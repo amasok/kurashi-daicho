@@ -450,6 +450,8 @@ export interface RoundTrack {
   readonly done?: readonly string[];
   /** 日を替えた、まだ済んでいない月。古い順 */
   readonly moved?: readonly MovedRound[];
+  /** 済んだことにした後で、人が「もう一度入れる」を選んだ月。古い順。`until`・`done` より優先する */
+  readonly again?: readonly string[];
 }
 
 export interface MovedRound {
@@ -1030,6 +1032,7 @@ const TRACK = {
   until: optional(isMonth),
   done: optional((value) => Array.isArray(value) && value.every(isMonth)),
   moved: optional(listOf(MOVED, undefined, 'month')),
+  again: optional((value) => Array.isArray(value) && value.every(isMonth)),
 } satisfies Record<keyof RoundTrack, Check>;
 
 const ROUNDS = {

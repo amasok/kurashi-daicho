@@ -133,3 +133,45 @@ test('新しい版の画面が作った控えの DB は、版も中身も変え�
   const versions = await page.evaluate(async () => indexedDB.databases());
   expect(versions).toContainEqual({ name: 'torisetsu-library', version: 5 });
 });
+
+test('記録の画面を描けなくても、アプリは消えず、戻ってほかの記録を開ける', async ({ page }) => {
+  test.setTimeout(SLOW);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signUp(page, 'e2e-240@example.com');
+  await toList(page);
+  await add(page, '架空のポット');
+  await button(page, '戻る').click();
+  await add(page, '架空の炊飯器');
+  await expect(title(page, '架空の炊飯器')).toBeVisible();
+  await button(page, '戻る').click();
+  await sent(page);
+
+  // 記録の画面だけが使う部品を、描く途中で例外を出すようにする
+  await page.evaluate(() => {
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, 'filter');
+    if (!original) throw new Error('filter がない');
+    Object.assign(window, { original });
+    const filter = original.value as (...args: unknown[]) => unknown;
+    Object.defineProperty(Array.prototype, 'filter', {
+      ...original,
+      value(this: unknown[], ...args: unknown[]) {
+        if (location.pathname.startsWith('/products/') && this.includes(undefined)) {
+          throw new RangeError('架空の失敗');
+        }
+        return filter.apply(this, args);
+      },
+    });
+  });
+  await row(page, '架空のポット').click();
+  await expect(title(page, 'この記録を開けませんでした')).toBeVisible();
+  await page.evaluate(() => {
+    const { original } = window as unknown as { original: PropertyDescriptor };
+    Object.defineProperty(Array.prototype, 'filter', original);
+  });
+  await button(page, '戻る').click();
+  await row(page, '架空の炊飯器').click();
+  await expect(title(page, '架空の炊飯器')).toBeVisible();
+  await button(page, '戻る').click();
+  await row(page, '架空のポット').click();
+  await expect(title(page, '架空のポット')).toBeVisible();
+});

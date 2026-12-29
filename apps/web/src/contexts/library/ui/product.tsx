@@ -42,7 +42,7 @@ import {
 import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
-import { DELETED_PATH, productPath } from './navigation.ts';
+import { askedPath, DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
@@ -191,6 +191,9 @@ export function ProductScreen({
             disabled={!canEdit}
             onDone={() => {
               setMoved('確かめました。');
+            }}
+            onAsk={(on) => {
+              navigation.goTo(askedPath(id, on));
             }}
           />
         )}

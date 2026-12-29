@@ -1169,6 +1169,8 @@ export function createIdentity(ports: IdentityPorts) {
         return;
       }
       erased?.();
+      // 前に頼まれた確かめ直しが後から走ると、つながらないときに、入口が「鍵がない」の画面に替わる
+      lookAgain = null;
       opened = null;
       notRemembered = null;
       codeRequest = null;

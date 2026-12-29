@@ -58,6 +58,7 @@ import { ProductForm } from './product-form.tsx';
 import { PlanScreen } from './plan-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
+import { ScreenBoundary } from './screen-boundary.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
 import { StockScreen } from './stock-form.tsx';
 import { NewTradeScreen, TradeScreen } from './trade-form.tsx';
@@ -525,7 +526,17 @@ export function LibraryScreens({
       {(wide || detail) && (
         <div key="detail" className="detail-pane">
           {!wide && bars}
-          {detail ?? (
+          {detail ? (
+            <ScreenBoundary
+              path={path}
+              isRecord={selected !== null}
+              onBack={() => {
+                navigation.goBack(top);
+              }}
+            >
+              {detail}
+            </ScreenBoundary>
+          ) : (
             <main className="column screen">
               {items.length > 0 && <p className="aside">記録を選ぶと、ここに出ます。</p>}
             </main>

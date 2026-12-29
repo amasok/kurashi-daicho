@@ -25,6 +25,7 @@ import {
   oneLine,
   type Quote,
   quotesOf,
+  type Round,
   runningPlanOf,
   SPLIT_ORIGIN,
   totalWeight,
@@ -218,6 +219,8 @@ function Lots(props: SectionProps) {
   // 手放したものは、いまの値段で計算しない
   const price = isDisposed(entry) ? undefined : assetPriceOf(product, today);
   if (lots.length === 0 && !canEdit) return null;
+  // 記録の全部を調べるので、持ち分ごとには計算しない
+  const due = dueRounds(product, today);
   return (
     <section className="section" aria-label={title}>
       <SectionHead title={title}>
@@ -249,7 +252,9 @@ function Lots(props: SectionProps) {
                 {canEdit && '「買った・売った」の「実際の数に合わせる」で直せます。'}
               </p>
             )}
-            {!isDisposed(entry) && <LotPlan product={product} lot={lot.start} today={today} />}
+            {!isDisposed(entry) && (
+              <LotPlan product={product} lot={lot.start} today={today} due={due} />
+            )}
             {canEdit && (
               <div className="lot-actions">
                 <navigation.Link
@@ -343,17 +348,20 @@ function LotPlan({
   product,
   lot,
   today,
+  due,
 }: {
   product: ProductEntry['product'];
   lot: Lot;
   today: CalendarDate;
+  /** この記録の、値段を待っている回の全部 */
+  due: readonly Round[];
 }) {
   if (!hasRounds(product)) return null;
   const plan = runningPlanOf(product, lot, today);
   const [saving, paying] = (['plan', 'reinvest'] as const).map((kind) =>
     nextRound(product, lot, kind, today),
   );
-  const waiting = dueRounds(product, today).filter(({ lotId }) => lotId === lot.id);
+  const waiting = due.filter(({ lotId }) => lotId === lot.id);
   if (!plan && !saving && !paying && waiting.length === 0) return null;
   return (
     <div className="lot-plan">

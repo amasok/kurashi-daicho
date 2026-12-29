@@ -1,4 +1,4 @@
-import { markItemChecked } from './agent-mark.ts';
+import { goneRounds, markItemChecked } from './agent-mark.ts';
 import {
   initialPer,
   isAtPar,
@@ -266,12 +266,11 @@ const hasTradeBefore = (
 /** 売買の記録と、積立の進み具合も、一緒に消す */
 export function removeLot(product: Product, id: string, now: number): Product {
   const rounds = (product.rounds ?? []).filter((each) => each.id !== id);
+  const lots = (product.lots ?? []).filter((lot) => lot.id !== id);
+  const marked = goneRounds(product, { lots }).reduce(markItemChecked, markLot(product, id));
   return withLots(
-    {
-      ...without(withoutTradesOf(markLot(product, id), id), ['rounds']),
-      ...(rounds.length > 0 && { rounds }),
-    },
-    (product.lots ?? []).filter((lot) => lot.id !== id),
+    { ...without(withoutTradesOf(marked, id), ['rounds']), ...(rounds.length > 0 && { rounds }) },
+    lots,
     now,
   );
 }

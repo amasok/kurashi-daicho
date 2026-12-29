@@ -1,17 +1,18 @@
-import { markItemChecked } from './agent-mark.ts';
+import { markItemChecked, uncheckedItems } from './agent-mark.ts';
 import { isHolding, isUnitPrice, perOf, scaled, yenOf } from './asset.ts';
 import { nextBusinessDay } from './business-day.ts';
 import type { CalendarDate } from './calendar-date.ts';
 import { afterTax } from './dividend.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
-import { itemKey } from './items.ts';
+import { itemKey, roundKey, roundOfKey } from './items.ts';
 import {
   type Distribution,
   type Lot,
   type LotRounds,
   MAX_TERMS,
   type MovedRound,
+  type NewerProduct,
   type PlanTerm,
   type Product,
   type RoundTerm,
@@ -29,6 +30,7 @@ import {
   isPlanAmount,
   monthAfter,
   firstOpenMonth,
+  reopenedRound,
   type Round,
   type RoundKind,
   trackOf,
@@ -62,6 +64,8 @@ export type RoundProblem =
   | TradeProblem
   /** 決算日なのに、分配金の額がない */
   | 'needs-distribution'
+  /** 積立の額で 1 口も買えない。値段の桁を間違えている */
+  | 'no-units'
   /** それより前の日の分が、まだ入っていない */
   | 'earlier-first';
 
@@ -70,6 +74,8 @@ export type Filled =
       readonly product: Product;
       /** 頼んでいないか、もう済んでいる日 */
       readonly ignored: readonly CalendarDate[];
+      /** 分配金が 0 か、1 口に足りずに、買い増しを足さなかった、再投資の回の印の名前。人に確かめてもらう */
+      readonly empty: readonly string[];
     }
   | { readonly problem: RoundProblem; readonly on: CalendarDate | undefined };
 
@@ -85,6 +91,7 @@ export function fillRounds(
 ): Filled {
   let after = product;
   const ignored: CalendarDate[] = [];
+  const empty: string[] = [];
   const touched = new Set<string>();
   for (const answer of [...answers].sort((a, b) => (a.on < b.on ? -1 : 1))) {
     const due = dueRounds(after, today);
@@ -92,17 +99,17 @@ export function fillRounds(
     const next =
       answer.price === undefined
         ? withoutPrice(after, rounds)
-        : filled(after, rounds, due, answer, now);
+        : filled(after, rounds, due, answer, now, empty);
     if (typeof next === 'string') return { problem: next, on: answer.on };
     if (next === after) ignored.push(answer.on);
     else for (const { lotId } of rounds) touched.add(lotId);
     after = next;
   }
-  if (after === product) return { product, ignored };
+  if (after === product) return { product, ignored, empty };
   const result = withinLimits(product, { ...after, editedAt: now }, [...touched]);
   return typeof result === 'string'
     ? { problem: result, on: undefined }
-    : { product: result, ignored };
+    : { product: result, ignored, empty };
 }
 
 /** 次の営業日を頼み直す。何度もないと言われたら、そこで止まる */
@@ -121,6 +128,7 @@ function filled(
   due: readonly Round[],
   { price, distribution }: DatedPrice,
   now: number,
+  empty: string[],
 ): Product | RoundProblem {
   if (!isUnitPrice(price) || price === 0 || !isHolding(perOf(product.asset))) return 'invalid';
   // 分配金は、基準価額から出る。基準価額より多ければ、値段と取り違えている
@@ -136,14 +144,17 @@ function filled(
   }
   const inputs: TradeInput[] = [];
   for (const round of ready) {
-    const quantity = unitsOf(product, round, price, distribution);
-    // 分配金が出なかったか、1 口に足りなければ、確かめたことだけを残す
-    if (quantity === 0) continue;
-    const { kind, lotId, on } = round;
     const id = roundTradeId(round);
-    if (!isTradeTaken(product, id)) {
-      inputs.push({ id, lotId, on, kind: 'buy', quantity, price, from: kind });
+    if (isTradeTaken(product, id)) continue;
+    const quantity = unitsOf(product, round, price, distribution);
+    if (quantity === 0) {
+      if (round.kind === 'plan') return 'no-units';
+      // 分配金が出なかったか、1 口に足りなければ、済んだことだけを残す。持っていなければ、確かめることもない
+      if (heldAt(product, round) !== 0) empty.push(roundKey(round));
+      continue;
     }
+    const { kind, lotId, on } = round;
+    inputs.push({ id, lotId, on, kind: 'buy', quantity, price, from: kind });
   }
   const added = withAdded(product, inputs, now);
   return typeof added === 'string' ? added : ready.reduce(withDone, added);
@@ -161,14 +172,20 @@ function unitsOf(
   return Number((BigInt(amount ?? 0) * scaled(perOf(product.asset))) / scaled(price));
 }
 
+/** その日に分配金をもらえる口数 */
+function heldAt(product: Product, { lotId, on }: Pick<Round, 'lotId' | 'on'>): number | undefined {
+  const lot = product.lots?.find(({ id }) => id === lotId);
+  return lot && heldBefore(product, lot, on);
+}
+
 /** 税を引いた分配金 (円)。特別分配金は見分けない */
 export function reinvested(
   product: Product,
-  { lotId, on }: Pick<Round, 'lotId' | 'on'>,
+  round: Pick<Round, 'lotId' | 'on'>,
   distribution: number,
 ): number {
-  const lot = product.lots?.find(({ id }) => id === lotId);
-  const held = lot && heldBefore(product, lot, on);
+  const lot = product.lots?.find(({ id }) => id === round.lotId);
+  const held = heldAt(product, round);
   if (!lot || held === undefined) return 0;
   const gross = yenOf([distribution, held], [perOf(product.asset)]) ?? 0;
   return afterTax(gross, product.asset, lot);
@@ -191,16 +208,19 @@ const trackWith = (
   until: string | undefined,
   done: readonly string[],
   moved: readonly MovedRound[],
+  again: readonly string[] = track.again ?? [],
 ): RoundTrack => {
   const left = done.filter((month) => until === undefined || month > until);
   const kept = moved.filter(
-    ({ month }) => (until === undefined || month > until) && !left.includes(month),
+    ({ month }) =>
+      again.includes(month) || ((until === undefined || month > until) && !left.includes(month)),
   );
   return {
-    ...without(track, ['until', 'done', 'moved']),
+    ...without(track, ['until', 'done', 'moved', 'again']),
     ...(until !== undefined && { until }),
     ...(left.length > 0 && { done: [...new Set(left)].sort() }),
     ...(kept.length > 0 && { moved: [...kept].sort((a, b) => (a.month < b.month ? -1 : 1)) }),
+    ...(again.length > 0 && { again: [...new Set(again)].sort() }),
   };
 };
 
@@ -212,14 +232,18 @@ function withDone(
   const track = trackOf(product, lotId, kind);
   if (isDone(track, month)) return product;
   const { until, moved = [] } = track;
+  const again = (track.again ?? []).filter((each) => each !== month);
   const done = [...(track.done ?? []), month].sort();
-  const marked = withTrack(product, lotId, kind, { ...track, done });
+  // もう一度入れる月が残っていても、ほかの月は 1 つの月にまとめる
+  const marked = withTrack(product, lotId, kind, { ...without(track, ['again']), done });
   const lot = product.lots?.find(({ id }) => id === lotId);
   const last = done.at(-1) ?? month;
   const open = lot && firstOpenMonth(marked, lot, kind);
   const reached =
     open === undefined || open > last ? last : done.filter((each) => each < open).at(-1);
-  return withTrack(product, lotId, kind, trackWith(track, reached ?? until, done, moved));
+  // 入れ直した月は `until` より前なので、戻さない
+  const next = reached !== undefined && reached > (until ?? '') ? reached : until;
+  return withTrack(product, lotId, kind, trackWith(track, next, done, moved, again));
 }
 
 const movedOf = (
@@ -246,6 +270,80 @@ function withMoved(
 /** 買われなかった月。もう頼まない */
 export const skipRound = (product: Product, round: Round, now: number): Product | 'too-large' =>
   sized(product, { ...withDone(product, round), editedAt: now });
+
+/** 買い増しを足さずに済ませた、再投資の 1 回。人に確かめてもらう */
+export interface EmptyRound {
+  readonly lotId: string;
+  readonly month: string;
+  /** もう一度入れられるなら、その日。設定が残っていないか、手放していれば、ない */
+  readonly on: CalendarDate | undefined;
+}
+
+const withAgain = (product: Product, lotId: string, again: readonly string[]): Product => {
+  const track = trackOf(product, lotId, 'reinvest');
+  const { until, done = [], moved = [] } = track;
+  return withTrack(product, lotId, 'reinvest', trackWith(track, until, done, moved, again));
+};
+
+export const emptyRounds = (product: Product | NewerProduct): EmptyRound[] =>
+  uncheckedItems(product).flatMap((key) => {
+    const round = roundOfKey(key);
+    const lot = product.lots?.find(({ id }) => id === round?.lotId);
+    if (!round || !lot) return [];
+    // 手放したものの値段は頼まないので、入れ直すと、印だけが消えてしまう
+    const isGone = product.disposedOn !== undefined || product.deletedAt !== undefined;
+    return [{ ...round, on: isGone ? undefined : reopenedRound(product, lot, round.month)?.on }];
+  });
+
+/**
+ * もう一度入れる月を、いまの設定と売買に合わせる。もう片方で買い増してあれば、頼まない。設定が変わって
+ * 頼めなくなったものは、黙って消えないように、印に戻す
+ */
+export function withFittedAgain(product: Product): Product {
+  if (!hasRounds(product)) return product;
+  let after = product;
+  for (const { id: lotId, reinvest } of product.rounds ?? []) {
+    const lot = product.lots?.find(({ id }) => id === lotId);
+    const { again = [] } = reinvest ?? {};
+    if (!lot || again.length === 0) continue;
+    const isBought = (month: string) =>
+      isTradeTaken(product, roundTradeId({ kind: 'reinvest', lotId, month }));
+    const waiting = again.filter((month) => !isBought(month));
+    const kept = waiting.filter((month) => reopenedRound(product, lot, month) !== undefined);
+    const keysOf = (months: readonly string[]) => months.map((month) => roundKey({ lotId, month }));
+    const [asking, lost] = [keysOf(kept), keysOf(waiting.filter((month) => !kept.includes(month)))];
+    if (kept.length < again.length) after = withAgain(after, lotId, kept);
+    const { agent } = after;
+    if (!agent) continue;
+    // また頼んでいる間は、もう片方で付いた印は要らない
+    const unchecked = agent.unchecked.filter((key) => !asking.includes(key));
+    after = { ...after, agent: { ...agent, unchecked: [...new Set([...unchecked, ...lost])] } };
+  }
+  return after;
+}
+
+/** 印の付いた回のうち、まとめた後の記録には買い増しがあるもの */
+export const boughtRounds = (marked: Pick<Product, 'agent'>, product: Product): string[] =>
+  uncheckedItems(marked).filter((key) => {
+    const round = roundOfKey(key);
+    return round && isTradeTaken(product, roundTradeId({ kind: 'reinvest', ...round }));
+  });
+
+/** 足さずに済ませた再投資を、もう一度頼む。それより後に足した分の口数は、計算し直さない */
+export function reopenRound(
+  product: Product,
+  round: Pick<EmptyRound, 'lotId' | 'month'>,
+  now: number,
+): Product | 'changed' | 'too-large' {
+  const isOpenable = emptyRounds(product).some(
+    ({ lotId, month, on }) => lotId === round.lotId && month === round.month && on !== undefined,
+  );
+  if (!isOpenable) return 'changed';
+  const { lotId, month } = round;
+  const again = [...(trackOf(product, lotId, 'reinvest').again ?? []), month];
+  const after = markItemChecked(withAgain(product, lotId, again), roundKey(round));
+  return sized(product, { ...after, editedAt: now });
+}
 
 /** 人が、約定の日を決める */
 export const moveRounds = (
@@ -325,7 +423,8 @@ export function setPlan(
     editedAt: now,
   };
   // 設定を替えた月の、前の設定で決めた約定の日は残さない
-  return sized(product, plan ? withoutMoves(changed, lotId, 'plan', startOf(plan)) : changed);
+  const fitted = withFittedAgain(changed);
+  return sized(product, plan ? withoutMoves(fitted, lotId, 'plan', startOf(plan)) : fitted);
 }
 
 const startOf = (next: RoundTerm | Stopping): string =>
@@ -349,13 +448,16 @@ function termsAfter<Kind extends RoundKind>(
 ): NonNullable<Lot[`${Kind}s`]> {
   const from = startOf(next);
   const last = monthAfter(from, -1);
-  const { until = '' } = trackOf(product, lot.id, kind);
+  const { until = '', again = [] } = trackOf(product, lot.id, kind);
   const kept = (lot[`${kind}s`] ?? [])
     .filter((term) => term.from < from)
     .map((term) =>
       term.until !== undefined && term.until <= last ? term : { ...term, until: last },
     )
-    .filter((term) => (term.until ?? last) > until);
+    .filter(
+      ({ from: start, until: end = last }) =>
+        end > until || again.some((month) => start <= month && month <= end),
+    );
   return ('stopsAt' in next ? kept : [...kept, next]) as unknown as NonNullable<Lot[`${Kind}s`]>;
 }
 
@@ -437,5 +539,11 @@ function mergedTrack(
     return (own.tries ?? 0) > (other.tries ?? 0) ? own : other;
   });
   const done = [...(mine.done ?? []), ...(theirs.done ?? [])];
-  return trackWith({ ...mine, ...theirs }, until, done, moved);
+  // 片方が入れ直して外したものは、戻さない
+  const again = [...new Set([...(mine.again ?? []), ...(theirs.again ?? [])])].filter(
+    (month) =>
+      !base?.again?.includes(month) ||
+      (mine.again?.includes(month) && theirs.again?.includes(month)),
+  );
+  return trackWith({ ...mine, ...theirs }, until, done, moved, again);
 }

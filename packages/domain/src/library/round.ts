@@ -86,8 +86,25 @@ export const trackOf = (
 ): RoundTrack => rounds.find(({ id }) => id === lotId)?.[kind] ?? {};
 
 /** もう済んだ月か */
-export const isDone = ({ until, done = [] }: RoundTrack, month: string): boolean =>
-  (until !== undefined && month <= until) || done.includes(month);
+export const isDone = ({ until, done = [], again = [] }: RoundTrack, month: string): boolean =>
+  !again.includes(month) && ((until !== undefined && month <= until) || done.includes(month));
+
+/** 調べる月。もう一度入れる月と、`until` より後の月だけを、古い順に返す。済んだ何年分もは数えない。`again` は古い順 */
+function* monthsIn(
+  until: string | undefined,
+  again: ReadonlySet<string>,
+  from: string,
+  last: string | undefined,
+): Generator<string> {
+  const isInside = (month: string) => from <= month && (last === undefined || month <= last);
+  if (until !== undefined) {
+    for (const month of again) if (month <= until && isInside(month)) yield month;
+  }
+  const next = until === undefined ? from : monthAfter(until, 1);
+  for (let month = next > from ? next : from; isInside(month); month = monthAfter(month, 1)) {
+    yield month;
+  }
+}
 
 const inOrder = <T extends RoundTerm>(terms: readonly T[] = []): T[] =>
   [...terms].sort((a, b) => (a.from < b.from ? -1 : 1));
@@ -145,6 +162,7 @@ function* openRounds(
   if (kind === 'reinvest' && !distribution) return;
   const track = trackOf(product, lot.id, kind);
   const done = new Set(track.done);
+  const again = new Set([...(track.again ?? [])].sort());
   const moved = new Map(track.moved?.map((each) => [each.month, each]));
   const terms: readonly (RoundTerm & Partial<PlanTerm>)[] =
     kind === 'plan' ? planTerms(lot) : inOrder(lot.reinvests);
@@ -152,7 +170,6 @@ function* openRounds(
     const next = terms[index + 1];
     const start = [
       ...[term.from, since],
-      ...(track.until ? [monthAfter(track.until, 1)] : []),
       // 始まりの数にもう入っている月は、飛ばす。休みで次の月にずれるものがあるので、前の月から見る
       ...(lot.boughtOn ? [monthAfter(lot.boughtOn.slice(0, 7), -1)] : []),
     ];
@@ -160,9 +177,8 @@ function* openRounds(
       (each) => each !== undefined,
     );
     const last = end.sort()[0];
-    let month = start.sort().at(-1) ?? term.from;
-    for (; last === undefined || month <= last; month = monthAfter(month, 1)) {
-      if (done.has(month)) continue;
+    for (const month of monthsIn(track.until, again, start.sort().at(-1) ?? term.from, last)) {
+      if (done.has(month) && !again.has(month)) continue;
       if (distribution && kind === 'reinvest') {
         if (!distribution.months.includes(Number(month.slice(5)))) continue;
       }
@@ -183,6 +199,28 @@ function* openRounds(
 export function firstOpenMonth(product: AnyProduct, lot: Lot, kind: RoundKind): string | undefined {
   for (const { round } of openRounds(product, lot, kind)) return round.month;
   return undefined;
+}
+
+/** その月の回が、まだ済んでいなければ返す */
+export function openRoundOf(
+  product: AnyProduct,
+  lot: Lot,
+  kind: RoundKind,
+  month: string,
+): Round | undefined {
+  if (!hasRounds(product)) return undefined;
+  for (const { round } of openRounds(product, lot, kind, month)) {
+    return round.month === month ? round : undefined;
+  }
+  return undefined;
+}
+
+/** その月をもう一度入れるときの、再投資の回。設定が残っていなければ undefined */
+export function reopenedRound(product: AnyProduct, lot: Lot, month: string): Round | undefined {
+  const { moved = [] } = trackOf(product, lot.id, 'reinvest');
+  // ほかの月の `again` は見ない。印がいくつあっても、掛け合わせて調べないように
+  const reinvest = { until: month, again: [month], moved };
+  return openRoundOf({ ...product, rounds: [{ id: lot.id, reinvest }] }, lot, 'reinvest', month);
 }
 
 /** 日の順。同じ日なら、積立が先 */

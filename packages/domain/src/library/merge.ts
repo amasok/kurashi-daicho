@@ -16,7 +16,7 @@ import {
   SINGLE_FIELDS,
   type SingleField,
 } from './items.ts';
-import { markChecked, uncheckedItems } from './agent-mark.ts';
+import { goneRounds, markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
@@ -27,7 +27,7 @@ import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
 import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
-import { mergeRounds } from './round-record.ts';
+import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
@@ -422,6 +422,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       .filter((record) => !keptDividendLog.includes(record))
       .map(({ id }) => itemKey('dividendLog', id)),
     ...quotes.filter((quote) => !keptQuotes.includes(quote)).map(quoteKey),
+    // もう片方が買い増しを記録していれば、足さずに済ませたことにはならない
+    ...[mine, theirs].flatMap((side) => [
+      ...goneRounds(side, product),
+      ...boughtRounds(side, product),
+    ]),
   ];
   const agent = mergeAgent(
     versions,
@@ -429,7 +434,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     (key) => choiceOf(choices, key) !== undefined || dropped.includes(key),
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
-  const merged = settled({ ...product, ...(agent && { agent }) });
+  const merged = settled(withFittedAgain({ ...product, ...(agent && { agent }) }));
   return {
     status: 'merged',
     product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),

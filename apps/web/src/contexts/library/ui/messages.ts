@@ -50,6 +50,7 @@ import {
   type ProductDocument,
   itemValue,
   MANUAL_ITEM,
+  roundOfKey,
   type ManualFailure,
   oneLine,
   type NewerProduct,
@@ -149,6 +150,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'earlier-first':
     '再投資の口数は、その前の買い増しで決まります。「資産の更新」で、前の日の値段を先に入れてください。',
   'needs-distribution': '分配金を入れてください。出なかったときは 0 です。',
+  'no-units':
+    'この値段では、積立の額で 1 口も買えません。値段の桁を確かめてください。買われなかった月なら、下の「日付が違う・買われなかった」で飛ばせます。',
   'split-later':
     '後で精錬分割した分の、買った額が変わります。先に、分割した持ち分の画面で、精錬分割を取り消してください。',
   'adjusted-later':
@@ -1205,9 +1208,14 @@ export function uncheckedText(product: Product | NewerProduct): string {
         `${item === 'link' ? '外した' : '消した'}${CONFLICT_NAMES[item]} ${String(gone)} つ`,
     ];
   });
+  const rounds = keys.filter((key) => roundOfKey(key) !== undefined).length;
   const manual = keys.includes(MANUAL_ITEM) && DOCUMENT_NAMES.manual;
   // 新しい画面が足した項目は、名前が分からない
-  return [...names, ...counts, manual].filter(Boolean).join('、') || 'ほかの項目';
+  return (
+    [...names, ...counts, rounds > 0 && `買い増さなかった再投資 ${String(rounds)} 回`, manual]
+      .filter(Boolean)
+      .join('、') || 'ほかの項目'
+  );
 }
 
 /** いつの変更か。今日と昨日は、そう書く */

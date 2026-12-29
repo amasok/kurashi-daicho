@@ -2,10 +2,14 @@
 import {
   type CalendarDate,
   type Conflict,
+  editedByAgent,
+  fillRounds,
   heldLots,
   type Lot,
   type Product,
 } from '@torisetsu/domain/library';
+import { createElement, type FunctionComponent } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createEntries } from '../src/contexts/library/application/entries.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
@@ -23,7 +27,8 @@ import {
   toPlan,
 } from '../src/contexts/library/application/plan-input.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
-import { sideText } from '../src/contexts/library/ui/messages.ts';
+import { AgentNote } from '../src/contexts/library/ui/agent-note.tsx';
+import { sideText, uncheckedText } from '../src/contexts/library/ui/messages.ts';
 import { askedPath, isForm, planPath, routeOf } from '../src/contexts/library/ui/navigation.ts';
 import { exportedBy, personalOnly } from './support/library.ts';
 
@@ -204,6 +209,28 @@ describe('足りない日の値段', () => {
     });
     expect(askedIn(product, '2026-11-25')).toMatchObject({ isStopped: true, blocked: [] });
     expect(askedIn(product, '2026-12-11').blocked).toEqual(['earlier-stopped']);
+  });
+
+  it('エージェントが 0 で済ませた再投資を、1 度だけ、もう一度頼める', async () => {
+    const start = fund([PAID], YEARLY);
+    const zero = [{ on: day('2026-12-11'), price: 25_000, distribution: 0 }];
+    const result = fillRounds(start, zero, TODAY, 5);
+    if ('problem' in result) throw new Error(result.problem);
+    const product = editedByAgent(start, result.product, '架空', 5, undefined, result.empty);
+    expect(uncheckedText(product)).toContain('買い増さなかった再投資 1 回');
+    const { held, entries } = device(product);
+    const round = { lotId: LOT.id, month: '2026-12' };
+    const library = { entries };
+    const note = createElement(AgentNote as unknown as FunctionComponent<object>, {
+      ...{ library, entry: entry(product), disabled: false, onDone: () => undefined },
+    });
+    const shown = renderToStaticMarkup(note);
+    expect(shown).toContain('はるとの分の、2026年12月の再投資は、分配金が 0 か');
+    expect(shown).toContain('もう一度入れる');
+    expect(shown).toContain('合っています');
+    expect(await entries.reopenRound('p', round)).toBeNull();
+    expect(await entries.reopenRound('p', round)).toBe('changed');
+    expect(askedDates(held.product, TODAY).map(({ on }) => on)).toEqual(['2026-12-11']);
   });
 
   it('買った日より前には直せない', () => {
