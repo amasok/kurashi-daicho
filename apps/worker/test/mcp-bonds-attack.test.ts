@@ -144,7 +144,8 @@ describe('時計のずれと境目', () => {
     ['今日が満期の社債', corporate({ maturesOn: TODAY }), []],
     ['明日が満期の社債', corporate({ maturesOn: '2026-12-27' }), [['price']]],
     ['今月が満期の変動金利', retail({ maturesOn: '2026-12-31' }), []],
-    ['来月が満期の変動金利', retail({ maturesOn: '2027-01-01' }), [['rate']]],
+    ['来月が満期の変動金利', retail({ months: [1, 7], maturesOn: '2027-01-01' }), [['rate']]],
+    ['満期までに利子の入らない変動金利', retail({ months: [5, 11], maturesOn: '2027-01-01' }), []],
     ['持ち分のない変動金利', { ...retail(), lots: [] }, []],
   ])('%sの更新の対象', async (_, fields, expected) => {
     const { stale } = await start(fields);

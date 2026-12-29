@@ -56,6 +56,8 @@ test('個人向け国債と社債を登録し、利子と満期を見て、利�
   await tab(page, '一覧').click();
   await startNew(page, '資産');
   await fill(page, { 名前: '個人向け国債 変動10年 第0回' });
+  // 前の種類で選んだ NISA は、債券では選び直してもらう
+  await choose(page, 'NISA 成長投資枠');
   await choose(page, '債券');
   await look(page, '01-new');
   // 利率も満期も、入れるまで保存できない
@@ -68,11 +70,13 @@ test('個人向け国債と社債を登録し、利子と満期を見て、利�
   await expect(page.getByRole('alert').getByText(/利子の入る月を選んで/)).toBeVisible();
   await check(page, far.month);
   await check(page, far.half);
-  // NISA では買えない。個人向け国債には、買値も聞かない
-  await expect(page.getByRole('radio', { name: /NISA|iDeCo/ })).toHaveCount(0);
+  // 個人向け国債には、買値を聞かない
   await expect(page.getByLabel(/買値/)).toHaveCount(0);
-  await choose(page, '特定口座');
   await fill(page, { だれのもの: 'はると', '額面（円）': '1000000' });
+  await pressReady(page, '保存する');
+  await expect(page.getByRole('alert').getByText('口座の区分を選んでください。')).toBeVisible();
+  await choose(page, '特定口座');
+  await expect(page.getByRole('radio', { name: /NISA|iDeCo/ })).toHaveCount(0);
   await look(page, '02-filled');
   await pressReady(page, '保存する');
   await expect(title(page, '個人向け国債 変動10年 第0回')).toBeVisible();

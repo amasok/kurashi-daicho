@@ -281,6 +281,9 @@ function Lots(props: SectionProps) {
   );
 }
 
+const maturityText = (days: number): string =>
+  days === 0 ? '今日が満期です' : `満期${days < 0 ? 'から' : 'まで'} ${daysLeftText(days)}`;
+
 /** 債券の利率と、利子の入る月と、満期 */
 function BondFacts(props: SectionProps) {
   const { entry, today, navigation } = props;
@@ -288,7 +291,7 @@ function BondFacts(props: SectionProps) {
   const bond = bondOf(asset);
   if (!bond) return null;
   const { rate, months, maturesOn, floating, notice = INITIAL_MATURITY_NOTICE } = bond;
-  const canEdit = canChange(props) && floating === true;
+  const canEdit = canChange(props) && floating === true && months.length > 0;
   return (
     <section className="section" aria-label="利率と満期">
       <SectionHead title="利率と満期">
@@ -320,8 +323,7 @@ function BondFacts(props: SectionProps) {
       </dl>
       {!isDisposed(entry) && (
         <p className="aside">
-          {daysBetween(today, maturesOn) < 0 ? '満期から' : '満期まで'}{' '}
-          {daysLeftText(daysBetween(today, maturesOn))}。
+          {maturityText(daysBetween(today, maturesOn))}。
           {notice.length > 0
             ? `お知らせ：${notice.map(noticeDayText).join('、')}`
             : '満期は、お知らせしません'}

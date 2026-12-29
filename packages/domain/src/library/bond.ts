@@ -59,19 +59,27 @@ export const isMatured = (asset: Asset | undefined, today: CalendarDate): boolea
 /** 満期を知らせる日数の、初めの値 */
 export const INITIAL_MATURITY_NOTICE: readonly number[] = [30, 7];
 
-/** 期限の画面と通知に出す、満期。もう 1 つも持っていないものには、出さない */
+/** 期限の画面と通知に出す、満期。持ち分をまだ入れていないものにも出し、全部売ったものには出さない */
 export function maturityOf(
   product: AnyProduct,
 ): { readonly dueOn: CalendarDate; readonly notice: readonly number[] } | undefined {
   const bond = bondOf(product.asset);
   if (!bond || !accepts(kindOf(product), 'asset')) return undefined;
   // 売買と数が合わないものも、持っている。満期を見落とさないように出す
-  if (heldLots(product).every(isEmptied)) return undefined;
+  const lots = heldLots(product);
+  if (lots.length > 0 && lots.every(isEmptied)) return undefined;
   return { dueOn: bond.maturesOn, notice: bond.notice ?? INITIAL_MATURITY_NOTICE };
+}
+
+/** 満期が来て、「返ってきた」を押すのを待っているか */
+export function awaitsReturn(product: AnyProduct, today: CalendarDate): boolean {
+  const maturity = maturityOf(product);
+  return maturity !== undefined && maturity.dueOn <= today;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
 const monthOf = (on: string): string => on.slice(0, 7);
+const monthStart = (on: CalendarDate) => `${monthOf(on)}-01` as CalendarDate;
 
 /**
  * 変動金利の利率を、確かめ直すか。新しい利率は、利子の入った次の回から使うので、利子の入る月が終わってから
@@ -83,11 +91,16 @@ export function needsRate(product: AnyProduct, now: number, today: CalendarDate)
   const bond = bondOf(asset);
   if (bond?.floating !== true || !heldLots(product).some(isHeld)) return false;
   const months = interestMonths(bond);
-  if (months.length === 0 || monthOf(bond.maturesOn) <= monthOf(today)) return false;
+  if (monthOf(bond.maturesOn) <= monthOf(today)) return false;
+  // 今月から満期の月までに、利子の入る月が 1 つでもあるか
+  const ahead = Array.from({ length: 12 }, (_, index) => addMonths(monthStart(today), index));
+  if (!ahead.some((on) => months.includes(Number(on.slice(5, 7))) && on <= bond.maturesOn)) {
+    return false;
+  }
   const checkedAt = asset?.rateCheckedAt;
   // 時計の進んだ端末で入れたものが、いつまでも新しく見えないように
   if (checkedAt === undefined || checkedAt - now >= DAY) return true;
-  let since = `${monthOf(today)}-01` as CalendarDate;
+  let since = monthStart(today);
   while (!months.includes(Number(addMonths(since, -1).slice(5, 7)))) since = addMonths(since, -1);
   return dateInJapan(checkedAt) < since;
 }

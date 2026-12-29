@@ -7,6 +7,8 @@ import {
   assetMistake,
   bondTexts,
   holdingText,
+  lotFields,
+  lotMistake,
   pricedUnitText,
   toAsset,
   toBondRate,
@@ -125,6 +127,15 @@ describe('入力', () => {
   ])('利率 %s', (text, rate) => {
     expect(toBondRate(text)).toBe(rate);
   });
+});
+
+it('NISA を選んでから債券に替えたら、区分の欄へ戻す。前から入っているものは残せる', () => {
+  const fields = { ...lotFields(), quantity: '1000000', wrapper: 'nisa-growth' };
+  expect(lotMistake(fields, { type: 'stock-jp' }, TODAY)).toBeNull();
+  expect(lotMistake(fields, { type: 'bond' }, TODAY)).toBe('wrapper');
+  expect(lotMistake({ ...fields, wrapper: 'specific' }, { type: 'bond' }, TODAY)).toBeNull();
+  const before = lot(1, 1_000_000, { wrapper: 'nisa-growth' });
+  expect(lotMistake(fields, { type: 'bond' }, TODAY, before)).toBeNull();
 });
 
 describe('まとめ', () => {

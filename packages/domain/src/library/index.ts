@@ -258,7 +258,7 @@ export {
   interestOf,
   interestPerPar,
   isBondRate,
-  isMatured,
+  awaitsReturn,
   needsRate,
 } from './bond.ts';
 export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';

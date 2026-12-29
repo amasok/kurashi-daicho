@@ -160,7 +160,9 @@ function toBond(input: BondInput | undefined, found: Bond | undefined): Bond | u
   const months = isEqual(input.months, found?.months) ? input.months : interestMonths(input);
   if (!isBondRate(rate) && rate !== found?.rate) return undefined;
   // 利子のない債券は、利率を 0 にする
-  if (months.length === 0 && rate > 0 && found?.months.length !== 0) return undefined;
+  if (months.length === 0 && rate > 0 && !(found?.months.length === 0 && rate === found.rate)) {
+    return undefined;
+  }
   return {
     ...without(found ?? {}, ['retail', 'floating', 'notice']),
     ...{ rate, months, maturesOn },
@@ -188,10 +190,13 @@ export function withRate(
   if (!accepts(kindOf(product), 'asset') || !isBond(asset) || !asset?.bond?.floating) {
     return 'invalid';
   }
+  const { bond } = asset;
   if (!isBondRate(rate)) return 'invalid';
+  // 利子の入る月がなければ、利率だけを付けない
+  if (rate > 0 && rate !== bond.rate && bond.months.length === 0) return 'invalid';
   return sized(product, {
     ...markItemChecked(product, 'asset'),
-    asset: { ...asset, bond: { ...asset.bond, rate }, rateCheckedAt: now },
+    asset: { ...asset, bond: { ...bond, rate }, rateCheckedAt: now },
     editedAt: now,
   });
 }

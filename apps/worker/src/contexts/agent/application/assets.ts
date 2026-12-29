@@ -141,6 +141,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
   const paid = canCount
     ? figures.flatMap(({ lot, figures: each }) => lotDividend(product, lot, each, today) ?? [])
     : [];
+  const coming = comingDividends(product, today);
   const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
   return {
     asset: {
@@ -165,10 +166,12 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       figures.map(({ lot }) => lot.start),
     ),
     total: totalOf(figures),
-    dividends: comingDividends(product, today)
+    dividends: coming
       .slice(0, SHOWN.dividends)
       .map(({ month, amount, holdUntil }) => ({ month, amount, holdUntil })),
-    yearlyDividend: canCount ? yearlyDividend(product) : undefined,
+    // 満期までに利子の入らない債券では、返さない
+    yearlyDividend:
+      canCount && (!isBond(asset) || coming.length > 0) ? yearlyDividend(product) : undefined,
     dividendTotal: yearly && {
       ...{ gross: yearly.gross, net: yearly.net },
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },

@@ -1,6 +1,6 @@
 import {
   accepts,
-  isMatured,
+  awaitsReturn,
   type CalendarDate,
   type KindRule,
   kindOf,
@@ -118,7 +118,7 @@ export function ProductScreen({
     />
   );
   /** 満期の来た債券。することがあるので、上に出す */
-  const isBack = dispose !== false && isMatured(product.asset, today);
+  const isBack = dispose !== false && awaitsReturn(product, today);
   const documents = (
     <Documents
       library={library}

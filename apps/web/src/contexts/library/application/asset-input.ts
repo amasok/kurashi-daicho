@@ -31,6 +31,7 @@ import {
   type SplitPlan,
   splitSourceOf,
   totalWeight,
+  wrappersFor,
 } from '@torisetsu/domain/library';
 import { parseDecimal, parsePrice, parseRate, parseUnitPrice, rateText } from './price.ts';
 import { isDeleted, type ProductEntry } from './state.ts';
@@ -120,7 +121,9 @@ function readBond(fields: BondFields, before: Bond | undefined): BondInput | key
   const rate =
     before && fields.rate === rateText(before.rate) ? before.rate : parseRate(fields.rate);
   if (rate === undefined) return 'rate';
-  if (rate > 0 && months.length === 0 && before?.months.length !== 0) return 'months';
+  if (rate > 0 && months.length === 0 && !(before?.months.length === 0 && rate === before.rate)) {
+    return 'months';
+  }
   const maturesOn = parseCalendarDate(fields.maturesOn);
   if (!maturesOn) return 'maturesOn';
   const notice = [...new Set(fields.notice)].sort((a, b) => b - a);
@@ -254,6 +257,11 @@ export function lotMistake(
   );
   if (long) return long;
   if (isGold(asset) && weight === undefined) return 'weight';
+  // 種類を替えると、選べない区分が残ることがある
+  const isOffered = wrappersFor(asset).some((wrapper) => wrapper === fields.wrapper);
+  if (!isGold(asset) && fields.wrapper !== '' && !isOffered && fields.wrapper !== before?.wrapper) {
+    return 'wrapper';
+  }
   if (quantity === undefined) return 'quantity';
   if (cost === null) return 'cost';
   const isLater = boughtOn && boughtOn > today && boughtOn !== before?.boughtOn;

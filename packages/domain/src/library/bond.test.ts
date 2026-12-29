@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { reminderDays } from '../reminder/index.ts';
 import { addLot, setQuote, withAsset, withRate } from './asset-record.ts';
 import { assetPriceOf } from './asset.ts';
-import { needsRate } from './bond.ts';
-import type { CalendarDate } from './calendar-date.ts';
+import { awaitsReturn, needsRate } from './bond.ts';
+import { addDays, type CalendarDate } from './calendar-date.ts';
 import { nearestDeadline, shownDeadlines } from './deadlines.ts';
 import { addDividendRecord, setDividends, withHighDividend } from './dividend-record.ts';
 import {
@@ -156,14 +156,18 @@ describe('満期', () => {
     expect(shownDeadlines(silent, TODAY)).toHaveLength(1);
   });
 
-  it('全部売ったものと、持ち分のないものには出さない。数が合わないものには出す', () => {
+  it('全部売ったものには出さない。数が合わないものと、持ち分をまだ入れていないものには出す', () => {
     const sale = { lotId: careIdOf(1), on: date('2026-12-20'), kind: 'sell' };
     const only = { lots: (bond.lots ?? []).slice(0, 1) };
     const sold = (quantity: number) =>
       having({}, { ...only, trades: [{ ...sale, id: careIdOf(9), quantity }] });
     expect(shownDeadlines(sold(1_000_000), TODAY)).toEqual([]);
     expect(shownDeadlines(sold(1_000_001), TODAY)).toHaveLength(1);
-    expect(shownDeadlines(having({}, { lots: [] }), TODAY)).toEqual([]);
+    expect(shownDeadlines(having({}, { lots: [] }), TODAY)).toHaveLength(1);
+    const matured = date('2036-12-15');
+    expect(awaitsReturn(bond, matured)).toBe(true);
+    expect(awaitsReturn(bond, addDays(matured, -1))).toBe(false);
+    expect(awaitsReturn(sold(1_000_000), matured)).toBe(false);
     expect(shownDeadlines({ ...bond, kind: 'car' }, TODAY)).toEqual([]);
   });
 });
@@ -231,7 +235,7 @@ describe('変動金利', () => {
     expect(isStale(having({ floating: false }), day)).toBe(false);
     expect(isStale(having({ months: [] }), day)).toBe(false);
     expect(isStale(having({ maturesOn: date('2027-01-31') }), day)).toBe(false);
-    expect(isStale(having({ maturesOn: date('2027-02-01') }), day)).toBe(true);
+    expect(isStale(having({ months: [2, 8], maturesOn: date('2027-02-01') }), day)).toBe(true);
     expect(isStale(having({}, { lots: [] }), day)).toBe(false);
     expect(withRate(having({ floating: false }), 1000, NOW)).toBe('invalid');
     expect(withRate(stock, 1000, NOW)).toBe('invalid');
@@ -326,4 +330,19 @@ it('読めない形の債券のことは、記録ごと直せないものにす�
   for (const fields of [{ rate: '1' }, { months: 6 }, { maturesOn: '2036-13-01' }]) {
     expect(broken(fields)).not.toBe('editable');
   }
+});
+
+it('利子の月がない債券に、利率だけを付けられない。前からのものは、そのまま直せる', () => {
+  const none = having({ rate: 0, months: [] });
+  expect(withRate(none, 1250, NOW)).toBe('invalid');
+  const input = { type: 'bond', bond: { rate: 1250, months: [], maturesOn: date('2036-12-15') } };
+  expect(withAsset(none, input, NOW)).toBe('invalid');
+  expect(withAsset(having({ months: [] }), input, NOW)).toMatchObject({ name: bond.name });
+});
+
+it('満期までに利子の月がなければ、利率を確かめない', () => {
+  const checked = (maturesOn: string) => having({ maturesOn: date(maturesOn) });
+  const [today, now] = [date('2027-01-05'), Date.parse('2027-01-05T03:00:00Z')];
+  expect(needsRate(checked('2027-03-15'), now, today)).toBe(false);
+  expect(needsRate(checked('2027-06-01'), now, today)).toBe(true);
 });

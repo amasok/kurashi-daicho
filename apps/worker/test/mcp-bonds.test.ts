@@ -232,3 +232,12 @@ it('record_trade は、数を額面として足す', async () => {
     product: { total: { value: 1_200_000, cost: 1_200_000 } },
   });
 });
+
+it('満期までに利子の入らない債券では、1 年の利子を返さない', async () => {
+  const bond = { ...RETAIL.asset.bond, maturesOn: '2027-03-15' };
+  const { detail } = await start({ ...RETAIL, asset: { ...RETAIL.asset, bond } });
+  const found = await detail();
+  expect(found.dividends).toEqual([]);
+  expect(found).not.toHaveProperty('yearlyDividend');
+  expect(found).not.toHaveProperty('dividendTotal');
+});

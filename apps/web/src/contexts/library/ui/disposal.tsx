@@ -5,7 +5,8 @@ import {
   disposalOf,
   bondOf,
   isBond,
-  isMatured,
+  awaitsReturn,
+  isPrice,
   kindOf,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
@@ -53,7 +54,7 @@ export function Dispose(props: Props) {
   const [card, panel, setPanel] = usePanel<'dispose'>();
   const { disabled, entry } = props;
   const isSupplied = isSupply(entry.product);
-  const isBack = isMatured(entry.product.asset, props.today);
+  const isBack = awaitsReturn(entry.product, props.today);
   const close = () => {
     setPanel(null);
   };
@@ -100,13 +101,13 @@ function DisposePanel({
   onClose,
 }: Props & { onClose: () => void }) {
   const { product } = entry;
-  const isBack = isMatured(product.asset, today);
+  const isBack = awaitsReturn(product, today);
   const face = isBack ? faceOf(product) : undefined;
   const [input, setInput] = useState<DisposalInput>(() => ({
     ...{ disposedOn: today, how: '', amount: '', to: '', note: '' },
-    // 満期の日に、額面の合計が返ってくる
+    // 満期の日に、額面の合計が返ってくる。値段の上限を超える額は、入れておかない
     ...(isBack && { disposedOn: bondOf(product.asset)?.maturesOn ?? today, how: 'matured' }),
-    ...(face !== undefined && Number.isInteger(face) && { amount: String(face) }),
+    ...(face !== undefined && isPrice(face) && { amount: String(face) }),
   }));
   const set = (part: Partial<DisposalInput>) => {
     setInput((before) => ({ ...before, ...part }));
