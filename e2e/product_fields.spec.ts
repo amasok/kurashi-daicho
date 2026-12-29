@@ -54,7 +54,7 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
     製品の名前: 'エアコン',
     型番: 'AC-20',
     呼び名: '<b>寝室</b>のエアコン',
-    購入価格: '12,80',
+    購入価格: '12.80',
     メモ: note,
   });
   await button(page, 'くわしく入れる').click();
@@ -91,7 +91,7 @@ test('くわしく入れたものが、もう 1 台と検索に出て、平文�
   await row(other, 'のエアコン').click();
   await pressReady(other, '編集');
   // もう入っているので、開いている
-  await expect(other.getByLabel('購入価格')).toHaveValue('128000');
+  await expect(other.getByLabel('購入価格')).toHaveValue('128,000');
   await expect(other.getByLabel('メモ')).toHaveValue(note);
   await phone.close();
 });

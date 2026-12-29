@@ -156,7 +156,7 @@ test('個人向け国債と社債を登録し、利子と満期を見て、利�
   await look(page, '14-overdue');
   await page.locator('.next').click();
   await pressReady(page, '返ってきた');
-  await expect(page.getByLabel('いくらで')).toHaveValue('2000000');
+  await expect(page.getByLabel('いくらで')).toHaveValue('2,000,000');
   await look(page, '15-back');
   await pressReady(page, '手放したものに移す');
   await expect(page.getByText(/に手放しました（満期で返ってきた、2,000,000円）/)).toBeVisible();

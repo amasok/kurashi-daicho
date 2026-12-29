@@ -11,6 +11,7 @@ import {
 import { flushSync } from 'react-dom';
 import type { WriteProblem } from '../application/state.ts';
 import { useAmountsHidden } from './amount.tsx';
+import { useGroupedInput } from './grouped-input.ts';
 import { FIRST_DAY, HIDDEN_AMOUNT, HIDDEN_COUNT, LAST_DAY } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 
@@ -46,6 +47,16 @@ export function TextField({
   return <Field {...props} type="text" maxLength={maxLength} />;
 }
 
+/** 走行距離や量など、大きくなる数。3 桁ごとのカンマは欄の中だけに出し、`onChange` へは渡さない */
+export function NumberField({
+  value,
+  onChange,
+  ...props
+}: Omit<React.ComponentProps<typeof Field>, 'type' | 'suggestions' | 'onEntered'>) {
+  const { onChange: onEntered, ...input } = useGroupedInput(value, onChange);
+  return <Field {...props} {...input} type="text" onChange={onChange} onEntered={onEntered} />;
+}
+
 export function DateField({
   max = LAST_DAY,
   ...props
@@ -54,7 +65,7 @@ export function DateField({
 }
 
 /**
- * 税込みの円。全角やカンマも読めるので、数字の欄にはしない。
+ * 税込みの円。全角やカンマも読めるので、`type` は数字にしない。
  * 金額を隠していても、欄に触れたら、直せるように見せる。画面を開き直すと、また隠れる
  */
 export function AmountField({
@@ -84,9 +95,8 @@ export function AmountField({
     unmasking.current = false;
   }, [masked]);
   return (
-    <Field
+    <NumberField
       {...props}
-      type="text"
       inputMode={inputMode}
       value={masked ? hiddenText : value}
       hint={masked ? `${hint ?? ''}隠しています。欄に触れると見えます。` : hint}
@@ -128,8 +138,13 @@ export function Field({
   noteId,
   suggestions = [],
   onChange,
+  onEntered,
   ...input
-}: FieldProps & { suggestions?: readonly string[] } & Pick<
+}: FieldProps & {
+  suggestions?: readonly string[];
+  /** 欄そのものを見て扱うとき。渡せば、`onChange` は呼ばない */
+  onEntered?: React.ChangeEventHandler<HTMLInputElement>;
+} & Pick<
     React.ComponentProps<'input'>,
     | 'type'
     | 'inputMode'
@@ -143,6 +158,9 @@ export function Field({
     | 'onBlur'
     | 'onPointerDown'
     | 'onMouseUp'
+    | 'onKeyDown'
+    | 'onCompositionStart'
+    | 'onCompositionEnd'
   >) {
   const id = useId();
   return (
@@ -157,9 +175,12 @@ export function Field({
         spellCheck={false}
         aria-invalid={invalid}
         aria-describedby={describedBy(invalid && problemId, hint && `${id}-hint`, noteId)}
-        onChange={({ target }) => {
-          onChange(target.value);
-        }}
+        onChange={
+          onEntered ??
+          (({ target }) => {
+            onChange(target.value);
+          })
+        }
       />
       {suggestions.length > 0 && (
         <datalist id={`${id}-suggestions`}>

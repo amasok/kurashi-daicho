@@ -270,7 +270,7 @@ test('入れ間違えた金額を、「お金」と「支払いを直す」か�
   await look(page, '34-money');
   await changes.getByRole('link', { name: /ほしぞら動画配信/ }).click();
   await expect(title(page, '金額の記録を直す')).toBeVisible();
-  await expect(page.getByLabel('金額', { exact: true })).toHaveValue('11900');
+  await expect(page.getByLabel('金額', { exact: true })).toHaveValue('11,900');
   await look(page, '35-edit-history');
   await fill(page, { 金額: '1190' });
   await pressReady(page, '保存する');
@@ -430,11 +430,11 @@ test('隠すと、どの画面にも金額が出ず、開き直しても一瞬�
   await expect(page.getByText('鍵は玄関')).toBeVisible();
   await pressReady(page, '編集');
   await price.focus();
-  await expect(price).toHaveValue('945183');
+  await expect(price).toHaveValue('945,183');
   // 打つと、前の金額と置き換わる
   await page.keyboard.type('950000');
   await page.getByLabel('メモ').focus();
-  await expect(price).toHaveValue('950000');
+  await expect(price).toHaveValue('950,000');
   await look(page, '17-edit-touched');
   await pressReady(page, '保存する');
   await expect(page.locator('.facts')).toContainText('•••円');
