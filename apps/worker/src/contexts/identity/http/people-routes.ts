@@ -4,6 +4,7 @@ import {
   dismissWaitingRequestSchema,
   type PeopleResponse,
   removePersonRequestSchema,
+  type WaitingCountResponse,
   type WaitlistResponse,
 } from '@torisetsu/contract/identity';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
@@ -45,6 +46,13 @@ export function peopleRoutes() {
   routes.get('/waitlist', async (c) => {
     if (!(await operatorOf(c))) return notFound(c);
     return c.json<WaitlistResponse>(await listWaiting(c.var.identity));
+  });
+
+  // 設定の入口に出す分。アドレスは開かない
+  routes.get('/waitlist/count', async (c) => {
+    if (!(await operatorOf(c))) return notFound(c);
+    const { allowedPeople, now } = c.var.identity;
+    return c.json<WaitingCountResponse>({ count: await allowedPeople.countWaiting(now()) });
   });
 
   routes.post('/waitlist/approve', async (c) => {

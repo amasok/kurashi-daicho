@@ -29,6 +29,7 @@ import {
   type SelectAccountRequest,
   sessionResponseSchema,
   type UnlockWithAuthKeyRequest,
+  waitingCountResponseSchema,
   waitlistResponseSchema,
   type WithdrawRequest,
 } from '@torisetsu/contract/identity';
@@ -247,6 +248,10 @@ export function identityApi(
       }),
     waitingPeople: () =>
       asOperator(async () => waitlistResponseSchema.parse(await http.get(WAITING))),
+    waitingCount: () =>
+      asOperator(
+        async () => waitingCountResponseSchema.parse(await http.get(`${WAITING}/count`)).count,
+      ),
     approveWaiting: (authKey, id) =>
       asOperator(async () => {
         await http.post(`${WAITING}/approve`, { authKey: toBase64Url(authKey), id });

@@ -44,6 +44,8 @@ export function PeopleScreen({
             <p className="note">{KEY_CHANGE_NOTICES[state.notice]}</p>
           )}
         </div>
+        {/* 足すときも、待っている人を使えるようにするときも、鍵の画面から戻って最初に見える所に出す */}
+        {state.problem !== 'invalid-email' && <ProblemText problem={state.problem} />}
         {operator === 'yes' ? (
           <People identity={identity} state={state} online={online} />
         ) : (
@@ -239,6 +241,11 @@ function Waiting({
           </p>
         )}
       </div>
+      {known?.full && (
+        <p className="note">
+          いっぱいなので、新しい申し込みを断っています。使えるようにするか消すと、また受け付けます。
+        </p>
+      )}
       {!known ? (
         <p className="text">
           {!online
@@ -347,7 +354,7 @@ function AddForm({
           }}
         />
       </div>
-      <ProblemText id={`${id}-problem`} problem={problem} />
+      <ProblemText id={`${id}-problem`} problem={problem === 'invalid-email' ? problem : null} />
       <MainButton busy={busy} disabled={disabled}>
         足す
       </MainButton>

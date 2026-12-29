@@ -47,12 +47,10 @@ export function identityDependencies(env: Env, now: () => number): IdentityDepen
   const appUrl = `${passkeys.origins[0] ?? ''}/`;
   const { enabled: takesWaiting, ...waitlistLimits } = readWaitlistSettings(env);
   return {
-    allowedPeople: allowedPeople(
-      DB,
-      readAllowlist(env),
-      (email) => protector.lookupHmac(email),
-      readAllowedPeopleLimits(env),
-    ),
+    allowedPeople: allowedPeople(DB, readAllowlist(env), (email) => protector.lookupHmac(email), {
+      ...readAllowedPeopleLimits(env),
+      waitingRows: waitlistLimits.total,
+    }),
     waitlist: takesWaiting ? waitlistStore(DB, waitlistLimits) : null,
     protector,
     mailer:

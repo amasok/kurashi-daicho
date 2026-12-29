@@ -33,8 +33,8 @@
   - 切では、知らせる日と宛先を書くことと、送ることが止まる。宛先を消すことはできる
   - 画面は、切なら設定に「お知らせ」を出さない
 - **リマインダー** (`TODO_ENABLED`): `REMINDER_ENABLED` も要る。[stage-8.md](stage-8.md)
-- **待機リスト** (`WAITLIST_ENABLED`): 申し込みだけを止める。画面は「いまは受け付けていません」と出す。運営者は、待っている人を見ることも消すこともできる
   - 切では、合図を書くことと「やった」を 503 `signal_unavailable` で断り、送ることも止まる。入れてある記録は、読むことと消すことができ、消すと合図も消える
+- **待機リスト** (`WAITLIST_ENABLED`): 申し込みだけを止める。画面は「いまは受け付けていません」と出す。運営者は、待っている人を見ることも消すこともできる
 - **新しいファイル** (`FILE_UPLOADS_ENABLED`): 運用のためのもので、出し終わっても残す
 
 ## 決まり
@@ -121,7 +121,7 @@ Cloudflare:
 | `VAPID_PRIVATE_KEY` | 通知の送り主を示す秘密鍵。`REMINDER_ENABLED` が切の間は、なくてもよい | 下の「通知の鍵」 |
 
 - 鍵は、それぞれ別に作る。同じ値を使い回していると API が動かない
-- `EMAIL_ENCRYPTION_KEYS` を替えるときは、`2:<新しい鍵>,1:<前の鍵>` のように足す。新しい書き込みから、いちばん大きい版を使う。前の鍵は、その版の行がなくなるまで消さない。行があるのは `accounts`・`notices`・`allowed_people`。通知の宛先 (`push_subscriptions`) も、この鍵から導いた鍵で暗号化している
+- `EMAIL_ENCRYPTION_KEYS` を替えるときは、`2:<新しい鍵>,1:<前の鍵>` のように足す。新しい書き込みから、いちばん大きい版を使う。前の鍵は、その版の行がなくなるまで消さない。行があるのは `accounts`・`notices`・`allowed_people`・`waitlist`。待機リストの行は最長 180 日、待機リストから足した人への送れなかった知らせは、その人を外すまで残る。通知の宛先 (`push_subscriptions`) も、この鍵から導いた鍵で暗号化している
 - `EMAIL_LOOKUP_KEY` をなくしたり、ただ替えたりすると、登録済みの人がログインできなくなる。替えるには、すべてのアドレスの HMAC を計算し直す
 - `VAPID_PRIVATE_KEY` のほかの鍵は作り直せないので、Cloudflare のほかにも、運営者だけが読める場所に控えておく
 - 送信数の上限 (コードの `EMAIL_DAILY_LIMIT`・`EMAIL_MONTHLY_LIMIT` と、知らせの `EMAIL_NOTICE_DAILY_LIMIT`・`EMAIL_NOTICE_MONTHLY_LIMIT`) は秘密ではないので、`wrangler.jsonc` に書く。Resend の無料の枠 (1 日 100 通、1 か月 3,000 通。UTC の日付で区切る) は 1 つのチームで分け合うので、2 つの環境の、コードと知らせの合計を枠の半分までにする (`tools/deploy/config.test.ts` で確かめる)。残りの半分は、同じチームのほかのアプリの分

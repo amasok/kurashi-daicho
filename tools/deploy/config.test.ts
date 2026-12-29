@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { OWN_WRITES_PER_DAY, PENDING_WRITES } from '@torisetsu/domain/identity';
+import { OWN_WRITES_PER_DAY, PENDING_WRITES, WAITLIST } from '@torisetsu/domain/identity';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { parseJsonc, withDatabaseId } from './config.ts';
@@ -299,6 +299,11 @@ describe('デプロイの設定', () => {
       ['development', 'true', '5', '50'],
       ['production', 'true', '20', '200'],
     ]);
+    // 運営者に見えない行は、この日数で片付ける。それまでに、見えない行だけで合計が埋まらない
+    const days = WAITLIST.tidyAfter / (24 * 60 * 60_000) + 1;
+    for (const { vars } of Object.values(env)) {
+      expect(Number(vars.WAITLIST_DAILY_LIMIT) * days).toBeLessThan(Number(vars.WAITLIST_LIMIT));
+    }
   });
 
   it('共有の保管庫の機能は、どちらの環境でも入にする', () => {

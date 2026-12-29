@@ -52,6 +52,8 @@ test('入口の案内から申し込める。許しているかどうかで、�
   await page.getByLabel('メールアドレス').fill('waitlist-visitor@example.com');
   await page.keyboard.press('Enter');
   await expect(page.getByText('受け付けました')).toBeVisible();
+  // 押したボタンは消えるので、結果に移る
+  await expect(page.getByRole('status').filter({ hasText: '受け付けました' })).toBeFocused();
   await look(page, '4-accepted');
   expect(await mailsTo('waitlist-visitor@example.com')).toEqual([]);
   await press(page, '戻る');
@@ -107,6 +109,9 @@ test('運営者が、待っている人を使えるようにするか、消す',
   await join(visitor, unwanted);
   const owner = await person(browser, 'e2e-402@example.com');
   const { page } = owner;
+  // ログインしている人には、待機リストの番地を残さない
+  await page.goto('/waitlist');
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.getByRole('link', { name: '設定' }).click();
   await expect(page.getByRole('link', { name: /使える人/ })).toContainText(/[0-9]+ 人が、使える/);
   await look(page, '9-settings');
@@ -132,6 +137,18 @@ test('運営者が、待っている人を使えるようにするか、消す',
   await expect(page.getByText('待っている人から消しました')).toBeVisible();
   await expect(page.getByRole('button', { name: `${unwanted} を使えるようにする` })).toHaveCount(0);
 
+  // 断られたら、鍵の画面から戻った所に、理由が 1 つだけ出る
+  await page.route('**/api/identity/people/waitlist/approve', (route) =>
+    route.fulfill({ status: 409, json: { error: 'people_limit_reached' } }),
+  );
+  await page.getByRole('button', { name: `${welcome} を使えるようにする` }).click();
+  await openKeys(owner);
+  await expect(page.getByRole('alert').filter({ hasText: '上限' })).toHaveCount(1);
+  await expect(page.getByRole('alert').filter({ hasText: '上限' })).toBeInViewport();
+  await look(page, '15-refused');
+  await page.unroute('**/api/identity/people/waitlist/approve');
+  expect(owner.errors.splice(0)).toEqual([expect.stringContaining('409')]);
+
   await page.getByRole('button', { name: `${welcome} を使えるようにする` }).click();
   await expect(page.getByText('本人に、メールで知らせます')).toBeVisible();
   await look(page, '12-unlock');
@@ -151,10 +168,11 @@ test('運営者が、待っている人を使えるようにするか、消す',
       people: { email: string; removableId: string | null }[];
     };
     const unsent = people.flatMap((one) => (one.email === welcome ? (one.removableId ?? []) : []));
-    await route.fulfill({ json: { count: 0, people: [], unsent } });
+    await route.fulfill({ json: { count: 0, people: [], unsent, full: true } });
   });
   await page.reload();
   await expect(row(page, welcome)).toContainText('まだ送れていません');
+  await expect(page.getByText('新しい申し込みを断っています')).toBeVisible();
   await look(page, '14-unsent');
   await finish([owner]);
 });

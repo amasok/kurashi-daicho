@@ -82,6 +82,9 @@ export function App({
     // 次にログインしたときは、一覧から始める。待機リストだけは、ログインしていない人も開ける
     if (view.screen === 'entry' && window.location.pathname !== WAITLIST_PATH)
       goTo('/', { replace: true });
+    // ログインしている人には、待機リストは要らない。番地を残すと、ログアウトした後に出る
+    if (view.screen === 'open' && window.location.pathname === WAITLIST_PATH)
+      goTo('/', { replace: true });
   }, [view.screen]);
 
   return (

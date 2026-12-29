@@ -237,7 +237,7 @@ export const removePersonRequestSchema = z.strictObject({ id: idSchema });
 /** 使えるようになるのを待つ申し込み。もう載っていても、もう使えても、同じ応答を返す */
 export const joinWaitlistRequestSchema = z.strictObject({ email: emailSchema });
 
-/** 運営者が見る、待っている人。運営者でなければ、下の 2 つも 404 になる */
+/** 運営者が見る、待っている人。運営者でなければ、下の 3 つも 404 になる */
 export const waitlistResponseSchema = z.strictObject({
   /** `people` に出していない人も入れた数 */
   count: z.int().nonnegative(),
@@ -247,8 +247,14 @@ export const waitlistResponseSchema = z.strictObject({
   ),
   /** ここから使えるようにしたが、知らせのメールをまだ送れていない人。`peopleResponseSchema` の `removableId` */
   unsent: z.array(idSchema),
+  /** 合計の上限に達していて、新しい申し込みを断っている */
+  full: z.boolean(),
 });
 export type WaitlistResponse = z.infer<typeof waitlistResponseSchema>;
+
+/** 設定の入口に出す、待っている人の数 */
+export const waitingCountResponseSchema = z.strictObject({ count: z.int().nonnegative() });
+export type WaitingCountResponse = z.infer<typeof waitingCountResponseSchema>;
 
 export const approveWaitingRequestSchema = z.strictObject({ authKey: authKeySchema, id: idSchema });
 export const dismissWaitingRequestSchema = z.strictObject({ id: idSchema });

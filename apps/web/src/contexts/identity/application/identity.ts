@@ -1230,6 +1230,8 @@ export function createIdentity(ports: IdentityPorts) {
       /** 使えるようになるのを待っている人 */
       waiting: (): Promise<WaitingPeople> => keys.ask(() => api.waitingPeople()),
 
+      waitingCount: (): Promise<number> => keys.ask(() => api.waitingCount()),
+
       /** 使えるようにするのは、鍵を開いた後 */
       approve: ({ id, email }: Pick<WaitingPerson, 'id' | 'email'>): Promise<void> =>
         keys.start({ kind: 'approve-waiting', id, email }),

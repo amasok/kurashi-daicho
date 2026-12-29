@@ -1,5 +1,5 @@
-import { countingPeriods, type EmailAddress } from '@torisetsu/domain/identity';
-import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
+import { countingPeriods, type EmailAddress, WAITLIST } from '@torisetsu/domain/identity';
+import { and, eq, gt, isNull, lte, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type {
   AddressHolder,
@@ -32,7 +32,11 @@ export function allowedPeople(
   d1: D1Database,
   commandedEmails: readonly EmailAddress[],
   lookupHmac: (email: EmailAddress) => Promise<string>,
-  { limit, changesPerDay }: { limit: number; changesPerDay: number },
+  {
+    limit,
+    changesPerDay,
+    waitingRows,
+  }: { limit: number; changesPerDay: number; waitingRows: number },
 ): AllowedPeople {
   const db = drizzle(d1);
   let computed: Promise<{ email: EmailAddress; emailHmac: string }[]> | undefined;
@@ -143,10 +147,16 @@ export function allowedPeople(
       const removable = and(operator, exists, sql`NOT ${inUse}`);
       if (await countSend(db, [counter], [counter], removable)) {
         // 数えた後に登録されていたら、消さない。登録のほうも、この行があることを確かめて書く
-        const removed = await db
-          .delete(people)
-          .where(and(eq(people.id, id), removable))
-          .returning({ id: people.id });
+        const [removed] = await db.batch([
+          db
+            .delete(people)
+            .where(and(eq(people.id, id), removable))
+            .returning({ id: people.id }),
+          // 足し直したときに、前の知らせまで送り直さない
+          db
+            .delete(notices)
+            .where(and(eq(notices.id, id), eq(notices.kind, APPROVED), sql`NOT ${exists}`)),
+        ]);
         if (removed.length === 1) return 'removed';
       }
       const [decided] = await db.all<{ operating: number; existing: number; used: number }>(
@@ -159,7 +169,7 @@ export function allowedPeople(
 
     async waiting(now, limit) {
       // 許した後に申し込んだ人の行も残っている。min() と一緒に選ぶ列は、いちばん古い行のものになる
-      const [found, unsent] = await db.batch([
+      const [found, unsent, [stored]] = await db.batch([
         db
           .select({
             ...{ id: waitlist.id, emailHmac: waitlist.emailHmac },
@@ -168,12 +178,7 @@ export function allowedPeople(
             count: sql<number>`count(*) OVER ()`.as('people_count'),
           })
           .from(waitlist)
-          .where(
-            and(
-              gt(waitlist.expiresAt, now),
-              sql`${waitlist.emailHmac} NOT IN (SELECT ${people.emailHmac} FROM ${people} UNION SELECT value FROM ${await commandedRows()})`,
-            ),
-          )
+          .where(and(gt(waitlist.expiresAt, now), sql`NOT ${await waitedInVain()}`))
           .groupBy(waitlist.emailHmac)
           .orderBy(sql`first_requested_at`, waitlist.id)
           .limit(limit),
@@ -181,6 +186,7 @@ export function allowedPeople(
           .select({ id: people.id })
           .from(people)
           .innerJoin(notices, and(eq(notices.id, people.id), eq(notices.kind, APPROVED))),
+        db.select({ rows: sql<number>`count(*)`.as('stored_rows') }).from(waitlist),
       ]);
       return {
         count: found[0]?.count ?? 0,
@@ -188,7 +194,28 @@ export function allowedPeople(
           ...{ id, emailHmac, ciphertext, keyVersion, requestedAt },
         })),
         unsent: unsent.map(({ id }) => id),
+        full: (stored?.rows ?? 0) >= waitingRows,
       };
+    },
+
+    async countWaiting(now) {
+      const [found] = await db
+        .select({ count: sql<number>`count(DISTINCT ${waitlist.emailHmac})`.as('people_count') })
+        .from(waitlist)
+        .where(and(gt(waitlist.expiresAt, now), sql`NOT ${await waitedInVain()}`));
+      return found?.count ?? 0;
+    },
+
+    async tidyWaiting(now) {
+      const repeated = sql`EXISTS (SELECT 1 FROM waitlist AS earlier WHERE earlier.email_hmac = ${waitlist.emailHmac} AND (earlier.requested_at, earlier.id) < (${waitlist.requestedAt}, ${waitlist.id}))`;
+      await db
+        .delete(waitlist)
+        .where(
+          and(
+            lte(waitlist.requestedAt, now - WAITLIST.tidyAfter),
+            sql`(${await waitedInVain()} OR ${repeated})`,
+          ),
+        );
     },
 
     async findWaiting(id, now): Promise<WaitingPerson | undefined> {
@@ -211,6 +238,11 @@ export function allowedPeople(
         );
     },
   };
+
+  /** 申し込みの行が、もう許している人のものか */
+  async function waitedInVain(): Promise<SQL> {
+    return sql`(${waitlist.emailHmac} IN (SELECT ${people.emailHmac} FROM ${people} UNION SELECT value FROM ${await commandedRows()}))`;
+  }
 
   /** 足した人への知らせ。ID は足した人と同じにし、まだ送れていないことを一覧に出せるようにする */
   function recordApproval({ id, accountId, kind, createdAt, expiresAt, email }: Notice, when: SQL) {

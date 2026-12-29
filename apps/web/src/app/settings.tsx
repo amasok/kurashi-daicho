@@ -74,7 +74,7 @@ export function Settings({
   const { connection, account } = view;
   const online = connection === 'online';
   const passkeys = useRemote(identity.passkeys, online);
-  const waiting = useRemote(identity.people.waiting, online && self?.isOperator === true);
+  const waiting = useRemote(identity.people.waitingCount, online && self?.isOperator === true);
   const usage = useRemote(library.usage, online && available);
   const remembered = account.deviceId !== null;
   return (
@@ -117,8 +117,8 @@ export function Settings({
               <div>
                 <strong>使える人</strong>
                 <span>
-                  {typeof waiting === 'object' && waiting.count > 0
-                    ? `${String(waiting.count)} 人が、使えるようになるのを待っています`
+                  {typeof waiting === 'number' && waiting > 0
+                    ? `${String(waiting)} 人が、使えるようになるのを待っています`
                     : '登録できる人を足す・外す'}
                 </span>
               </div>

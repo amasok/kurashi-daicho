@@ -393,8 +393,9 @@ export class FakeServer {
       waitingPeople: () => {
         if (!this.isOperator) throw new ApiError('forbidden');
         const people = [...this.waiting].map(([id, email]) => ({ id, email, requestedAt: 0 }));
-        return Promise.resolve({ count: people.length, people, unsent: [] });
+        return Promise.resolve({ count: people.length, people, unsent: [], full: false });
       },
+      waitingCount: () => Promise.resolve(this.waiting.size),
       approveWaiting: async (authKey, id) => {
         await this.#proven(authKey);
         const email = this.waiting.get(id);

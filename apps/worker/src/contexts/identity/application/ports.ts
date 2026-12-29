@@ -104,7 +104,16 @@ export interface AllowedPeople {
     readonly people: readonly WaitingPerson[];
     /** 待機リストから足したが、まだ知らせを送れていない人の ID (`AddedPerson` の `id`) */
     readonly unsent: readonly string[];
+    /** 合計の上限に達していて、新しい申し込みを断っている */
+    readonly full: boolean;
   }>;
+  /** `waiting` の `count` だけ */
+  countWaiting(now: number): Promise<number>;
+  /**
+   * 運営者に見せない行 (もう許している人のものと、同じアドレスの 2 つ目から) のうち、古いものを消す。
+   * 見えない行だけで合計の上限が埋まり、だれも申し込めなくなるのを防ぐ
+   */
+  tidyWaiting(now: number): Promise<void>;
   findWaiting(id: string, now: number): Promise<WaitingPerson | undefined>;
   /**
    * 同じアドレスの申し込みを、まとめて消す。運営者であることを、書く文の条件で確かめる。もういなければ、何もしない。

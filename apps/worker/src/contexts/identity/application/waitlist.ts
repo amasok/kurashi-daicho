@@ -29,7 +29,7 @@ type OperatorDependencies = Pick<IdentityDependencies, 'allowedPeople' | 'protec
 
 /** 運営者が見る、待っている人 */
 export async function listWaiting({ allowedPeople, protector, now }: OperatorDependencies) {
-  const { count, people, unsent } = await allowedPeople.waiting(now(), WAITLIST.shown);
+  const { count, people, unsent, full } = await allowedPeople.waiting(now(), WAITLIST.shown);
   return {
     count,
     people: await Promise.all(
@@ -40,6 +40,7 @@ export async function listWaiting({ allowedPeople, protector, now }: OperatorDep
       })),
     ),
     unsent: [...unsent],
+    full,
   };
 }
 

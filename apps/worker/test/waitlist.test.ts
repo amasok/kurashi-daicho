@@ -17,7 +17,15 @@ import {
 } from './support/client.ts';
 import { beforeBatch } from './support/interrupt.ts';
 import { meteredD1 } from './support/metered.ts';
-import { ADDED, allow, PEOPLE, peopleOf, personOf, setUpOperator } from './support/people.ts';
+import {
+  ADDED,
+  allow,
+  PEOPLE,
+  peopleOf,
+  personOf,
+  removeListed,
+  setUpOperator,
+} from './support/people.ts';
 import { DAY, runDaily, subjects } from './support/reset.ts';
 
 const JOIN = '/api/identity/waitlist';
@@ -226,6 +234,51 @@ describe('運営者の一覧', () => {
   });
 });
 
+describe('合計の上限', () => {
+  it('もう使える人と同じアドレスの行だけで埋まっても、7 日たつと片付けで空く', async () => {
+    const { server, operator, account } = await setUpOperator({ WAITLIST_LIMIT: '6' });
+    await allow(operator, account, DENIED);
+    const start = server.time;
+    for (const email of [ADDED, ADDED, ADDED, DENIED, ALLOWED, DENIED]) {
+      expect((await waitingOf(operator)).full).toBe(false);
+      await joined(server, email);
+      server.time += 1000;
+    }
+    expect(await waitingOf(operator)).toMatchObject({ count: 1, full: true });
+    await expectError(await join(server, 'new@example.com'), 429, 'daily_limit_reached');
+    // 空き方からアドレスの有無を探りにくいように、すぐには消さない
+    server.time = start + 7 * DAY - 1;
+    await runDaily(server);
+    expect(await count('waitlist')).toBe(6);
+    server.time = start + 7 * DAY + 5000;
+    await runDaily(server);
+    // いちばん古い申し込みは残る
+    expect(await waitingOf(operator)).toMatchObject({
+      count: 1,
+      people: [{ email: ADDED, requestedAt: start }],
+      full: false,
+    });
+    expect(await count('waitlist')).toBe(1);
+    await joined(server, 'new@example.com');
+  });
+
+  it('人数だけを、一覧と同じ数え方で返す。運営者でなければ、ない道と同じ', async () => {
+    const { sent, server, operator, account } = await setUpOperator();
+    await allow(operator, account, DENIED);
+    for (const email of [ADDED, ADDED, 'b@example.com', DENIED, ALLOWED]) {
+      await joined(server, email);
+    }
+    const response = await operator.get(`${WAITING}/count`);
+    expect(await response.json()).toEqual({ count: 2 });
+    const other = await register(server, sent, DENIED);
+    for (const browser of [other.browser, new Browser(server)]) {
+      expect(await shapeOf(await browser.get(`${WAITING}/count`))).toEqual(
+        await shapeOf(await browser.get('/api/identity/nowhere')),
+      );
+    }
+  });
+});
+
 describe('使えるようにする', () => {
   it('待機リストから消えて登録でき、知らせが 1 通だけ届く', async () => {
     const { sent, server, operator, account } = await setUpOperator();
@@ -316,6 +369,41 @@ describe('使えるようにする', () => {
     await runDaily(server);
     expect(sent.map(({ to }) => to)).toEqual([ADDED]);
     expect((await waitingOf(operator)).unsent).toEqual([]);
+  });
+
+  it('送れない宛先が 5 つ並んでも、後ろの人への知らせを止めない', async () => {
+    const { server, operator, account } = await setUpOperator();
+    const emails = Array.from({ length: 5 }, (_, index) => `many-${String(index)}@example.com`);
+    captureMail(() => new Response(null, { status: 500 }));
+    for (const email of emails) {
+      await joined(server, email);
+      expect((await approve(operator, account, await idOf(operator, email))).status).toBe(204);
+      server.time += 1000;
+    }
+    const tried = captureMail(() => new Response(null, { status: 500 }));
+    server.time += DAY;
+    await runDaily(server);
+    expect(tried.map(({ to }) => to).sort()).toEqual(emails);
+    const sent = captureMail();
+    server.time += DAY;
+    await runDaily(server);
+    expect(sent.map(({ to }) => to).sort()).toEqual(emails);
+    expect((await waitingOf(operator)).unsent).toEqual([]);
+  });
+
+  it('送れないまま外して、もう一度使えるようにしても、知らせは 1 通だけ送り直す', async () => {
+    const { server, operator, account } = await setUpOperator();
+    captureMail(() => new Response(null, { status: 500 }));
+    await joined(server);
+    await approve(operator, account, await idOf(operator));
+    expect((await removeListed(operator)).status).toBe(204);
+    expect(await count('notices')).toBe(0);
+    await joined(server);
+    await approve(operator, account, await idOf(operator));
+    const sent = captureMail();
+    server.time += DAY;
+    await runDaily(server);
+    expect(sent.map(({ to }) => to)).toEqual([ADDED]);
   });
 
   it('知らせの枠がなければ送らず、7 日であきらめた後も、外すまでは分かる', async () => {

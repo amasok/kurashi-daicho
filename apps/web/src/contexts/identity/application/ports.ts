@@ -223,6 +223,8 @@ export interface WaitingPeople {
   readonly people: readonly WaitingPerson[];
   /** ここから使えるようにしたが、知らせのメールをまだ送れていない人。`AllowedPerson` の `removableId` */
   readonly unsent: readonly string[];
+  /** 合計の上限に達していて、新しい申し込みを断っている */
+  readonly full: boolean;
 }
 
 /** 失敗はすべて ApiError */
@@ -295,6 +297,7 @@ export interface IdentityApi {
   /** もういない人でも、成功にする */
   removePerson(id: string): Promise<void>;
   waitingPeople(): Promise<WaitingPeople>;
+  waitingCount(): Promise<number>;
   /** 待っている人を使えるようにし、本人に知らせのメールを送る */
   approveWaiting(authKey: AuthKey, id: string): Promise<void>;
   /** もういない人でも、成功にする */

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { WAITLIST } from '@torisetsu/domain/identity';
 import type { Identity, Problem } from '../contexts/identity/index.ts';
 import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/ui/parts.tsx';
@@ -45,6 +45,12 @@ export function WaitlistScreen({ identity }: { identity: Identity }) {
   // 聞けなければ、欄を出しておく。受け付けていなければ、送ったときに分かる
   const open = useRemote(identity.waitlist.isOpen, true);
   const closed = open === false || result === 'closed';
+  const answered = result === 'accepted' || result === 'closed';
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 押したボタンが欄ごと消えるので、結果に移る
+    if (answered) answer.current?.focus();
+  }, [answered]);
   return (
     <>
       <BackBar
@@ -59,7 +65,7 @@ export function WaitlistScreen({ identity }: { identity: Identity }) {
           <br />
           お知らせします
         </Heading>
-        <div role="status">
+        <div ref={answer} role="status" tabIndex={-1}>
           {closed && <p className="note">いまは受け付けていません。</p>}
           {result === 'accepted' && (
             <p className="note">
