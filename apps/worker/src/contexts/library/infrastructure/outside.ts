@@ -109,7 +109,17 @@ export function outside(ownDomains: readonly string[]) {
       const whole = setTimeout(abort, TOTAL_TIMEOUT);
       try {
         const reached = await request(url, controller.signal, { Accept: kind.accept });
-        const found = await inspect(reached?.response, [200], kind);
+        let found = await inspect(reached?.response, [200], kind);
+        // 圧縮して返すときだけ、大きさを付けない取得元がある。Workers が Accept-Encoding を
+        // 書き換えると、こちらの identity は届かない。範囲で頼めば、圧縮されず大きさも付く
+        if (reached && 'reason' in found && found.reason === 'unknown_size') {
+          const ranged = await request(reached.url, controller.signal, {
+            Accept: kind.accept,
+            Range: 'bytes=0-',
+          });
+          const again = await inspect(ranged?.response, [200, 206], kind, true);
+          if (!('reason' in again) || again.reason === 'too_large') found = again;
+        }
         if ('reason' in found) {
           clearTimeout(whole);
           return found;
@@ -183,11 +193,15 @@ function refusalOf(
   return refuse('unreachable', status === 408 || status === 429 || status >= 500);
 }
 
-/** 先頭と大きさを確かめる。断るときは、残りを読まずに切る */
+/**
+ * 先頭と大きさを確かめる。断るときは、残りを読まずに切る
+ * @param whole 範囲で返ってきても、終わりまで入っているものだけを受け取る
+ */
 async function inspect<Problem extends string>(
   response: Response | undefined,
   accepted: readonly number[],
   { markBytes, matches, mismatch, maxBytes }: FileKind<Problem>,
+  whole = false,
 ): Promise<Inspected | SourceRefusal<Problem | CommonProblem>> {
   if (!response) return refuse('unreachable');
   const { status, headers } = response;
@@ -203,19 +217,22 @@ async function inspect<Problem extends string>(
   const head = await readHead(body, markBytes);
   if (!matches(startOf(head, markBytes))) return stop(refuse(mismatch));
   const encoding = headers.get('Content-Encoding') ?? 'identity';
-  const bytes = encoding.toLowerCase() === 'identity' ? sizeOf(status, headers) : undefined;
+  const bytes = encoding.toLowerCase() === 'identity' ? sizeOf(status, headers, whole) : undefined;
   if (bytes === undefined) return stop(refuse('unknown_size'));
   if (bytes > maxBytes) return stop(refuse('too_large'));
   return { bytes, head, rest: body };
 }
 
 /** 全体の大きさ。分からなければ undefined */
-function sizeOf(status: number, headers: Headers): number | undefined {
-  const size =
-    status === 206
-      ? /^bytes 0-\d+\/(\d{1,15})$/.exec(headers.get('Content-Range') ?? '')?.[1]
-      : /^\d{1,15}$/.exec(headers.get('Content-Length') ?? '')?.[0];
-  return size === undefined ? undefined : Number(size);
+function sizeOf(status: number, headers: Headers, whole: boolean): number | undefined {
+  if (status !== 206) {
+    const length = /^\d{1,15}$/.exec(headers.get('Content-Length') ?? '')?.[0];
+    return length === undefined ? undefined : Number(length);
+  }
+  const range = /^bytes 0-(\d{1,15})\/(\d{1,15})$/.exec(headers.get('Content-Range') ?? '');
+  if (!range) return undefined;
+  const size = Number(range[2]);
+  return whole && Number(range[1]) !== size - 1 ? undefined : size;
 }
 
 /** 印の分が届くまで読む。残りは、そのまま続きから読める */

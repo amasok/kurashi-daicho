@@ -126,6 +126,47 @@ describe('端末に流す', () => {
     expect(requests).toHaveLength(8);
   });
 
+  it('圧縮して返すときだけ大きさを付けない取得元には、転送の先に、範囲で頼み直す', async () => {
+    const { browser } = await setUp();
+    const bytes = pdfOf(200_000);
+    const last = 'https://manuals.example.com/moved.pdf';
+    const requests = serveSites({
+      [PDF_URL]: () => redirect('/moved.pdf'),
+      [last]: (request) =>
+        request.headers.get('Range') === 'bytes=0-'
+          ? new Response(bytes, {
+              status: 206,
+              headers: { 'Content-Range': 'bytes 0-199999/200000' },
+            })
+          : lengthy(bytes, null, { 'Content-Encoding': 'gzip' }),
+    });
+    const response = await browser.post(MANUALS, { url: PDF_URL });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Length')).toBe('200000');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(requests.map(({ request }) => request.url)).toEqual([PDF_URL, last, last]);
+    // 頼み直しは、1 日の回数に数えない
+    expect(await fetches()).toBe(1);
+  });
+
+  it.each<[string, string, number, string]>([
+    ['途中までの範囲', 'bytes 0-49/100', 206, 'unknown_size'],
+    ['全体の大きさが分からない範囲', 'bytes 0-99/*', 206, 'unknown_size'],
+    ['大きすぎる', `bytes 0-${String(MAX)}/${String(MAX + 1)}`, 206, 'too_large'],
+    ['範囲を断る', 'bytes */100', 416, 'unknown_size'],
+  ])('範囲で頼み直しても受け取らない: %s', async (_name, range, status, reason) => {
+    const { browser } = await setUp();
+    const requests = serveSites({
+      [PDF_URL]: (request) =>
+        request.headers.has('Range')
+          ? new Response(pdfOf(100), { status, headers: { 'Content-Range': range } })
+          : lengthy(pdfOf(100), null),
+    });
+    const response = await browser.post(MANUALS, { url: PDF_URL });
+    expect([response.status, await response.json()]).toEqual([422, refusal(reason)]);
+    expect(requests).toHaveLength(2);
+  });
+
   const pdf = pdfOf(100);
   it.each<[string, () => Response, string, boolean]>([
     ['大きすぎる', () => lengthy(pdf, MAX + 1), 'too_large', false],

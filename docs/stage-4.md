@@ -339,9 +339,9 @@
 | 内側のアドレス | IP アドレスの直書き、点のない名前、`localhost`・`.local`・`.internal`・`.home.arpa`、このアプリの親のドメインとその下を断る。`URL` で読んだ後の名前から、末尾の点を除いて比べる (`localhost.` もすり抜けさせない) |
 | 転送 | `redirect: 'manual'` で受け、3 回まで。1 回ごとに、上の確かめをやり直す |
 | DNS の書き換え | 下のとおり、Workers に任せる |
-| 大きさと時間 | 30 MB。`Accept-Encoding: identity` で頼み、`Content-Length` のない応答と、圧縮された応答は断る。言われた長さどおりにしか流さない (`FixedLengthStream`)。サーバーが 1 かけらずつ数えなくても、上限を守れる。応答が始まるまで 10 秒、全部で 5 分 |
+| 大きさと時間 | 30 MB。`Accept-Encoding: identity` で頼み、`Content-Length` のない応答か、圧縮された応答が来たら、`Range: bytes=0-` で 1 度だけ頼み直す (Workers が `Accept-Encoding` を書き換え、圧縮するときだけ長さを付けない取得元があるため)。全体の大きさが分かり、終わりまで入っている 206 だけを受け取り、それでも分からなければ断る。言われた長さどおりにしか流さない (`FixedLengthStream`)。サーバーが 1 かけらずつ数えなくても、上限を守れる。応答が始まるまで 10 秒、全部で 5 分 |
 | 形式 | `Content-Type` は信じず、先頭のバイトを見る。違えば流さない |
-| 送るもの | Cookie・認証・利用者の情報を付けない。付けるのは `Accept` と `Accept-Encoding`、エージェントの要求では `Range` だけ |
+| 送るもの | Cookie・認証・利用者の情報を付けない。付けるのは `Accept` と `Accept-Encoding`、エージェントの要求と、大きさを知るための頼み直しでは `Range` だけ |
 | 返すもの | 端末には `application/octet-stream` と、file-security.md のヘッダ。エージェントには決まった理由 (`not_found`・`not_pdf`・`too_large`・`unknown_size`・`unreachable`) だけ。応答の中身や状態の番号は返さない |
 
 Workers でできること、できないこと ([公式の文書](https://developers.cloudflare.com/workers/runtime-apis/fetch/)):
