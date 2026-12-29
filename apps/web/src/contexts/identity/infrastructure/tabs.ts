@@ -1,6 +1,8 @@
+import type { AppLockPorts } from '../application/app-lock.ts';
 import type { IdentityPorts, TabMessage } from '../application/ports.ts';
 
 const NAME = 'torisetsu-identity';
+const APP_LOCK = 'torisetsu-app-lock';
 
 /** 同じ端末で開いている、ほかのタブとのやりとり。鍵や ID は送らない */
 export function browserTabs(): Pick<IdentityPorts, 'tabs' | 'exclusive'> {
@@ -16,6 +18,21 @@ export function browserTabs(): Pick<IdentityPorts, 'tabs' | 'exclusive'> {
           listener(data);
         });
       },
+    },
+  };
+}
+
+/** 画面のロックの設定が変わったことだけを伝える */
+export function appLockTabs(): AppLockPorts['tabs'] {
+  const channel = new BroadcastChannel(APP_LOCK);
+  return {
+    announce: () => {
+      channel.postMessage('changed');
+    },
+    listen: (listener) => {
+      channel.addEventListener('message', () => {
+        listener();
+      });
     },
   };
 }

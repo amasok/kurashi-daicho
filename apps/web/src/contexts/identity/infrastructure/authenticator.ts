@@ -7,6 +7,7 @@ import {
 import { passkeyPrfInput, type PrfOutput, toPrfOutput } from '@torisetsu/crypto';
 import { PASSKEY_ALGORITHMS } from '@torisetsu/contract/identity';
 import { type Authenticator, PasskeyError } from '../application/ports.ts';
+import { isAnswerTo } from './assertion.ts';
 import { toBase64Url } from './base64-url.ts';
 
 /** サーバーの使い捨ての値は 5 分で切れるので、それより短くする */
@@ -76,10 +77,14 @@ export function browserAuthenticator(): Authenticator {
         }),
       );
       const { clientDataJSON, authenticatorData, signature, userHandle = '' } = response;
-      return {
-        assertion: { id, clientDataJSON, authenticatorData, signature, userHandle },
-        prf: takePrf(clientExtensionResults).output,
-      };
+      const assertion = { id, clientDataJSON, authenticatorData, signature, userHandle };
+      const prf = takePrf(clientExtensionResults).output;
+      // サーバーに送らずに使うことがあるので、ここで確かめる
+      if (!(await isAnswerTo({ challenge, rpId, ids, origin: location.origin }, assertion))) {
+        prf?.fill(0);
+        throw new PasskeyError('passkey-failed');
+      }
+      return { assertion, prf };
     },
 
     forgetUnknown(rpId, id) {

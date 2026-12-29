@@ -29,10 +29,17 @@ p {
   margin: 0;
 }
 
-#root {
+#root,
+#app-lock {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
+}
+
+/* 画面のロックを選んだ端末で、裏に回っている間。ダイアログは最前面に出るので、別に消す */
+[data-covered] :is(#root, #root dialog, .motion-layer, .motion-fly) {
+  opacity: 0 !important;
+  transition: none !important;
 }
 
 :focus-visible {
@@ -475,6 +482,11 @@ footer.version {
 .choice label {
   font-size: 16px;
   font-weight: 700;
+}
+
+.choice p strong {
+  display: block;
+  color: var(--ink);
 }
 
 .choice p {
@@ -1825,6 +1837,10 @@ footer.version {
 }
 
 @media (max-width: 359px) {
+  .lock-delays.role-choice div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .recovery-key {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

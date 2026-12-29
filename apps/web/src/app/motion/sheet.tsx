@@ -27,7 +27,9 @@ export function Sheet({
     const element = dialog.current;
     if (!element) return;
     isGone.current = false;
-    element.showModal();
+    // 画面のロックで文書から外れている。戻すときに、最前面に出す (app-lock-gate.tsx)
+    if (element.isConnected) element.showModal();
+    else element.setAttribute('open', '');
     shownAt.current = performance.now();
     rise(element);
     return () => {

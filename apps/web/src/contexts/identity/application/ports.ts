@@ -391,6 +391,7 @@ export class PasskeyError extends Error {
 
 /**
  * 端末の認証器。本人確認 (指紋や PIN) は必ず求める。失敗はすべて PasskeyError。
+ * `get` が返すのは、渡した `challenge` への、このサイトの、本人確認を済ませた応答だけ。
  * PRF の出力は応答から分けて返し、受け取った側が使い終わったら消す。
  */
 export interface Authenticator {

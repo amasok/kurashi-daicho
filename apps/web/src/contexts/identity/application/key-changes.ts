@@ -1,6 +1,7 @@
 import { type AccountKey, type AuthKey, deriveAuthKey } from '@torisetsu/crypto';
 import type { HouseholdKeys } from '../../vault/index.ts';
 import type { AccountKeyOpener } from './account-key.ts';
+import type { AppLockKeys } from './app-lock.ts';
 import {
   ApiError,
   type ApiErrorCode,
@@ -345,6 +346,15 @@ export function createKeyChanges(host: KeyChangesHost) {
 
     /** 鍵を開けるパスキーがあり、このブラウザで使えるか */
     canUsePasskey: (): Promise<boolean> => ask(() => opener.canUsePasskey()),
+
+    /** 画面のロックを、つながっていないときも確かめるための包み */
+    wraps: (): Promise<AppLockKeys> =>
+      ask(async () => {
+        const accountId = host.account()?.accountId;
+        if (accountId === undefined) throw new ApiError('unauthenticated');
+        const [wraps, recovery] = await Promise.all([api.passkeyKeyWraps(), api.recoveryKeyWrap()]);
+        return { accountId, ...wraps, recovery };
+      }),
 
     /**
      * 何も変えずに、本人が鍵を開けることだけを確かめる。画面は替えない

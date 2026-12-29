@@ -1,3 +1,4 @@
+export { type AppLockControl, type AppLockState, createAppLock } from './application/app-lock.ts';
 export { createIdentity, type Identity } from './application/identity.ts';
 export type {
   AccountStanding,

@@ -1,18 +1,22 @@
 import { MAX_PASSKEYS } from '@torisetsu/domain/identity';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import type { AppLockControl } from '../application/app-lock.ts';
 import type { Identity } from '../application/identity.ts';
 import type { AccountStanding, DeviceSummary, PasskeySummary } from '../application/ports.ts';
 import type { IdentityState, KeyChange } from '../application/state.ts';
+import { AppLockChoice, type UsablePasskeys } from './app-lock-choice.tsx';
 import { dateOf, deviceName, KEY_CHANGE_NOTICES } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { StandingSection } from './standing.tsx';
+import { RecoveryKeyForm } from './unlock.tsx';
 
 type Remote<T> = T | 'loading' | 'failed';
 
 /** 設定の「ログインと鍵」 */
 export function SecurityScreen({
   identity,
+  appLock,
   state,
   deviceId,
   online,
@@ -22,6 +26,7 @@ export function SecurityScreen({
   onBack,
 }: {
   identity: Identity;
+  appLock: AppLockControl;
   state: Pick<IdentityState, 'busy' | 'problem' | 'notice'>;
   /** この端末。覚えていなければ null */
   deviceId: string | null;
@@ -40,6 +45,25 @@ export function SecurityScreen({
   const start = (change: KeyChange) => {
     if (!disabled) void identity.keys.start(change);
   };
+  const lock = useSyncExternalStore(appLock.subscribe, appLock.state);
+  /** 画面のロックの設定を変える前に、復旧キーを入れてもらっている */
+  const [submit, setSubmit] = useState<((recoveryKey: string) => Promise<boolean>) | null>(null);
+  if (submit) {
+    return (
+      <RecoveryKeyForm
+        state={{ busy: lock.busy !== null, problem: lock.problem }}
+        onBack={() => {
+          appLock.cancel();
+          setSubmit(null);
+        }}
+        onSubmit={(recoveryKey) => {
+          void submit(recoveryKey).then((isDone) => {
+            if (isDone) setSubmit(null);
+          });
+        }}
+      />
+    );
+  }
   return (
     <>
       <BackBar title={<Heading>ログインと鍵</Heading>} onBack={onBack} />
@@ -131,7 +155,16 @@ export function SecurityScreen({
           {deviceId === null ? (
             <p className="text">覚えていないので、画面を閉じると鍵を消します。</p>
           ) : (
-            <IdleLockChoice identity={identity} />
+            <>
+              <AppLockChoice
+                lock={appLock}
+                passkeys={usableOf(summary, online, identity.supportsPasskeys)}
+                askRecoveryKey={(next) => {
+                  setSubmit(() => next);
+                }}
+              />
+              <IdleLockChoice identity={identity} />
+            </>
           )}
         </section>
         <section className="section">
@@ -345,6 +378,17 @@ function IdleLockChoice({ identity }: { identity: Identity }) {
       </div>
     </>
   );
+}
+
+function usableOf(
+  summary: Remote<{ passkeys: readonly PasskeySummary[] }>,
+  online: boolean,
+  isSupported: boolean,
+): UsablePasskeys {
+  if (!online || typeof summary !== 'object') return 'unknown';
+  if (!isSupported) return 'unsupported';
+  if (summary.passkeys.length === 0) return 'none';
+  return summary.passkeys.some(({ opensKeys }) => opensKeys) ? 'usable' : 'login-only';
 }
 
 const isFull = (summary: Remote<{ passkeys: readonly PasskeySummary[] }>) =>

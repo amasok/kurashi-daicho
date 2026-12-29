@@ -184,7 +184,7 @@ export function RecoveryKeyForm({
   onBack,
   onSubmit,
 }: {
-  state: ScreenProps<'unlock'>['state'];
+  state: Pick<ScreenProps<'unlock'>['state'], 'busy' | 'problem'>;
   onBack: () => void;
   onSubmit: (text: string) => void;
 }) {

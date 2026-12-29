@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { guardScreen } from './app-lock-gate.tsx';
 import { App } from './app.tsx';
 import { startApp } from './compose.ts';
 import { watchHiddenAmounts } from './hidden-amounts.ts';
@@ -22,13 +23,16 @@ const amounts = watchHiddenAmounts();
 const updates =
   'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker(invite !== null) : null;
 
-const { identity, library, agents, households, reminder, signals } = startApp();
+const { identity, appLock, library, agents, households, reminder, signals } = startApp();
+// 中身を描くより先に、文書から外せるようにする
+guardScreen(appLock, root);
 if (invite !== null) households.receiveFromUrl(invite);
 
 createRoot(root).render(
   <StrictMode>
     <App
       identity={identity}
+      appLock={appLock}
       library={library}
       agents={agents}
       households={households}
