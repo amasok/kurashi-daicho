@@ -9,6 +9,11 @@ const RULES = {
   fencePoints: 5,
   /** 幅が狭すぎるときに、代わりに使う幅。真ん中の値に掛ける */
   leastSpread: 0.1,
+  /**
+   * 折れ線の縦の幅の、いちばん小さい値。真ん中の値に掛ける。割り算の端数の違いだけを、大きな動きに見せない。
+   * 幅が 0 に近いと、目盛りが 1 本になって、置く所も決まらない
+   */
+  leastRange: 0.02,
   /** 点が少なくても、真ん中の値のこの倍より大きいか、この分の 1 より小さければ、飛び抜けている */
   ratio: 2,
 } as const;
@@ -56,12 +61,11 @@ export function lineScale(values: readonly number[], guide?: number): LineScale 
   const outside = outliersOf(values);
   const inside = values.filter((_, index) => !outside.has(index));
   if (guide !== undefined) inside.push(guide);
-  const [low, high] = [Math.min(...inside), Math.max(...inside)];
-  const spread = high - low || Math.abs(high) * RULES.leastSpread || 1;
-  return {
-    ...scaleOf(low, high === low ? low + spread : high, niceStep(spread / RULES.steps)),
-    outside,
-  };
+  const [least, most] = [Math.min(...inside), Math.max(...inside)];
+  const middle = (least + most) / 2;
+  const range = Math.max(most - least, middle * RULES.leastRange) || 1;
+  const low = Math.max(0, middle - range / 2);
+  return { ...scaleOf(low, low + range, niceStep(range / RULES.steps)), outside };
 }
 
 function outliersOf(values: readonly number[]): ReadonlySet<number> {

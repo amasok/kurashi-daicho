@@ -102,7 +102,7 @@ test('直す画面から消して戻っても、期間を保つ。全部消す�
 test('大きな額と距離、空白のない長い店の名前でも、320px ではみ出さない', async ({ page }) => {
   await signUp(page, 'e2e-334@example.com');
   await register(page);
-  const most = '9999999';
+  const most = '999999999';
   for (const [days, odometer, quantity, shop] of [
     [80, '9990000', '999', 'W'.repeat(40)],
     [45, '9999000', '1', 'あ'.repeat(40)],

@@ -283,6 +283,11 @@ test('「見るだけ」の保管庫の車には、「給油した」も直す�
   await expect(button(page, '給油した')).toHaveCount(0);
   await expect(fuel(page).getByRole('link')).toHaveCount(0);
   await expect(fuel(page)).not.toContainText('あと ');
+  // 車の記録は開けて、直す道だけがない
+  await page.getByRole('link', { name: '費用と燃費の動きを見る' }).click();
+  const road = page.getByRole('region', { name: '年表', exact: true });
+  await expect(road.getByRole('listitem')).toHaveCount(1);
+  await expect(road.getByRole('link')).toHaveCount(0);
   await page.goto(link);
   await expect(title(page, 'ここでは直せません')).toBeVisible();
   await expect(button(page, '保存する')).toHaveCount(0);

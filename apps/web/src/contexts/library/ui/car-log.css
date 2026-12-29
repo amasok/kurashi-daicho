@@ -4,6 +4,16 @@
   margin-top: -4px;
 }
 
+/* 桁の多い額は、重ねずに次の行へ送る */
+.car-figures {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.car-figures > div {
+  flex: 1 1 calc(50% - 6px);
+}
+
 .car-figures dd {
   font-size: clamp(19px, 6vw, 24px);
   line-height: 1.3;

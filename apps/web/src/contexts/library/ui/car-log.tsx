@@ -142,7 +142,7 @@ function Shown({
             </button>
           ))}
         </fieldset>
-        <Summary log={log} />
+        <Summary log={log} period={period} />
         {charts.length > 0 && (
           <section className="section car-charts" aria-label="グラフ">
             <SectionHead title="動き" />
@@ -189,19 +189,20 @@ function Shown({
   );
 }
 
-function Summary({ log }: { log: CarLog }) {
+function Summary({ log, period }: { log: CarLog; period: CarLogPeriod }) {
   const { spent, unpriced, distance, perKm, monthly, folded, isCareFull, future } = log;
   const needs = [
     !spent && '金額を入れると、かかった額が出ます。',
-    distance === undefined && '走行距離の入った記録が 2 つあると、走った距離が出ます。',
+    distance === undefined && '走行距離の違う記録が 2 つあると、走った距離が出ます。',
     perKm === undefined &&
       '走行距離と金額を入れた給油が、30 日以上あけて 2 回あると、1 km あたりの額が出ます。',
   ].filter((text) => text !== false);
   const missing = [
     folded > 0 &&
-      `古い給油 ${folded.toLocaleString('ja-JP')} 回分は、年ごとの合計にまとめてあるので、ここの数字・グラフ・年表には入っていません。`,
+      // 年の合計からは、期間に入る回数までは分からない
+      `古い給油${period === 'all' ? ` ${folded.toLocaleString('ja-JP')} 回分` : 'の一部'}は、年ごとの合計にまとめてあるので、ここの数字・グラフ・年表には入っていません。`,
     isCareFull && 'メンテの記録は、数の上限で外れた古いものが、入っていないことがあります。',
-    unpriced > 0 && `金額のない給油が ${String(unpriced)} 回あります。`,
+    unpriced > 0 && `金額のない給油 ${String(unpriced)} 回は、額に入っていません。`,
     future > 0 && `先の日付の記録 ${String(future)} 件は、入れていません。`,
   ].filter((text) => text !== false);
   const figures: readonly (readonly [string, ReactNode])[] = [
@@ -322,6 +323,7 @@ function Row({
             interval && economyText(interval.perLiter),
           ),
           shop !== undefined && oneLine(shop),
+          fill.partial && '満タンではない',
         ].filter(Boolean)}
         amount={price !== undefined && <Amount value={price} />}
       />

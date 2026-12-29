@@ -22,6 +22,21 @@ describe('目盛り', () => {
     expect(flat.high).toBeGreaterThan(170);
   });
 
+  it('割り算の端数だけが違う値でも、範囲がつぶれず、大きな動きにも見せない', () => {
+    const steady = 450 / 28.7;
+    for (const [values, guide] of [
+      [[5100 / 30, 2737 / 16.1], undefined],
+      [[5100 / 30, 1411 / 8.3], undefined],
+      [[steady, steady, steady], 1350 / (28.7 + 28.7 + 28.7)],
+      [[4330 / 25.47, 5120 / 30.12, 4867 / 28.63], undefined],
+    ] as const) {
+      const { low, high, ticks } = lineScale(values, guide);
+      expect(high - low).toBeGreaterThanOrEqual(values[0] * 0.02);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+    }
+    expect(lineScale([0, 0]).low).toBe(0);
+  });
+
   it('飛び抜けた 1 点は、範囲から外す。平均は必ず入れる', () => {
     const scale = lineScale([14, 15, 16, 48, 15.5, 14.5], 17.8);
     expect([...scale.outside]).toEqual([3]);
