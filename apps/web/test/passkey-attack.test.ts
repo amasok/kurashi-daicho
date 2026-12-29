@@ -205,19 +205,49 @@ describe('「あとで作る」の直後の操作', () => {
     expect([signed.server.passkeys.size, signed.authenticator.passkeys.size]).toEqual([1, 1]);
   });
 
-  it('前の送信が後から成功しても、もう一度足している途中の分は、閉じない', async () => {
+  it('前の送信が順番を持つ間に足し直しても、後から開いた足す画面は使える', async () => {
     const signed = await signUp();
     const answer = await leaveWhileSending(signed);
     // 設定から足し直す。順番は前の送信が持っているので、答えが来てから進む
     const again = addAgain(signed);
     await answer();
     await again;
-    // 同じ認証器には 2 つ作れない。閉じられていれば、認証器を呼ばずに中身へ戻る
+    // 同じ認証器には 2 つ作れないので、断られれば、認証器まで届いている
     await signed.identity.createPasskey();
     expect(signed.identity.state()).toMatchObject({
       view: { screen: 'passkey-setup' },
       problem: 'passkey-exists',
     });
+  });
+
+  it('鍵を包んでいる間に進んだら、作ったパスキーを端末から消して、送らない', async () => {
+    const signed = await signUp();
+    const release = signed.authenticator.hold();
+    const creating = signed.identity.createPasskey();
+    await vi.waitFor(() => {
+      expect(signed.authenticator.asked).toEqual(['create']);
+    });
+    const { promise: gate, resolve: answer } = Promise.withResolvers<undefined>();
+    const derive = crypto.subtle.deriveBits.bind(crypto.subtle);
+    const wrapping = vi
+      .spyOn(crypto.subtle, 'deriveBits')
+      .mockImplementationOnce(async (...args) => {
+        const bits = await derive(...args);
+        await gate;
+        return bits;
+      });
+    release();
+    await vi.waitFor(() => {
+      expect(wrapping).toHaveBeenCalled();
+    });
+    const leaving = signed.identity.leavePasskeySetup();
+    answer(undefined);
+    await Promise.all([creating, leaving]);
+    wrapping.mockRestore();
+    viewOf(signed.identity, 'open');
+    expect(signed.server.calls).not.toContain('addPasskey');
+    expect([signed.server.passkeys.size, signed.authenticator.passkeys.size]).toEqual([0, 0]);
+    expect(allZero(signed.authenticator.outputs)).toBe(true);
   });
 
   it('設定から足す途中で戻り、すぐ戻り直しても、前の認証器の分は残らない', async () => {

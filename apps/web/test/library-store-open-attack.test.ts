@@ -45,10 +45,10 @@ it('15 秒の直前に開けば、やめずに使い、時間切れの後も閉�
   await vi.advanceTimersByTimeAsync(14_999);
   expect(result.message).toBeUndefined();
   requests[0]?.onsuccess?.();
+  expect(vi.getTimerCount()).toBe(0);
   await vi.advanceTimersByTimeAsync(1);
   expect(transaction).toHaveBeenCalledOnce();
   expect(result.message).toBe('transaction');
-  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('失敗が返れば、時間切れを残さない', async () => {
