@@ -195,7 +195,7 @@ const pictureStatusOf = (product: AnyProduct) =>
         : 'none';
 
 function headOf({ id, version }: Head, product: AnyProduct) {
-  const { name, nickname, maker, model, purchasedOn, disposedOn } = product;
+  const { name, nickname, maker, model, place, purchasedOn, disposedOn } = product;
   const manual = manualStatusOf(product);
   const kind = shownKind(product);
   return {
@@ -206,6 +206,7 @@ function headOf({ id, version }: Head, product: AnyProduct) {
     nickname,
     maker,
     model,
+    place,
     purchasedOn,
     disposedOn,
     manual,

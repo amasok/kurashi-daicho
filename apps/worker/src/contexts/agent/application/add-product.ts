@@ -43,6 +43,8 @@ export interface ProductToAdd extends CareToAdd {
   readonly nickname?: string | undefined;
   readonly maker?: string | undefined;
   readonly model?: string | undefined;
+  /** 設置場所。製品だけ */
+  readonly place?: string | undefined;
   readonly purchasedOn?: string | undefined;
   readonly price?: number | undefined;
   readonly note?: string | undefined;
@@ -215,6 +217,7 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     (input.care ?? []).map((task) => [task.name, task.every, task.unit, task.distance]),
     shownVehicle(input.vehicle ?? {}),
     [input.stock?.quantity, input.stock?.unit, input.stock?.on],
+    input.place,
   ];
 };
 
@@ -281,7 +284,7 @@ async function withManual(
 }
 
 function newProduct(input: ProductToAdd, at: number): Product {
-  const { name, nickname, maker, model, purchasedOn, price, note, siteUrl } = input;
+  const { name, nickname, maker, model, place, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
   const { kind = 'product', deadlines, payments, standard, stock } = input;
   const today = dateInJapan(at);
@@ -289,7 +292,7 @@ function newProduct(input: ProductToAdd, at: number): Product {
   const product = {
     format: PRODUCT_FORMAT,
     kind: kind === 'product' ? undefined : kind,
-    ...{ name, nickname, maker, model, price, note, siteUrl },
+    ...{ name, nickname, maker, model, place, price, note, siteUrl },
     purchasedOn: purchasedOn as CalendarDate | undefined,
     warranties: (input.warranties ?? []).map((warranty) => ({
       id: crypto.randomUUID(),

@@ -289,3 +289,40 @@ test('長い呼び名とメモでも、どの幅でも横にはみ出さない',
   await sent(page);
   await check(['/list', product], true);
 });
+
+test('設置場所を入れると、詳しい画面と検索に出て、次の登録で候補になる', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signUp(page, 'e2e-366@example.com');
+  const long = `2階のLONG${'W'.repeat(80)}`;
+  await add(page, { 製品の名前: '架空の冷蔵庫', 設置場所: 'キッチン' });
+  await expect(page.locator('.facts')).toContainText('設置場所キッチン');
+  await fits(page);
+
+  await tab(page, '一覧').click();
+  await startNew(page);
+  await openDetails(page);
+  const place = page.getByLabel('設置場所', { exact: true });
+  const offered = () =>
+    place.evaluate((input: HTMLInputElement) =>
+      [...(input.list?.options ?? [])].map(({ value }) => value),
+    );
+  expect(await offered()).toEqual(['キッチン']);
+  await fill(page, { 製品の名前: '架空のエアコン', 設置場所: long });
+  await fits(page);
+  await pressReady(page, '保存する');
+  await expect(page.locator('.facts')).toContainText(long);
+  await fits(page);
+  await sent(page);
+
+  await tab(page, '一覧').click();
+  await page.getByRole('searchbox').fill('きっちん');
+  await expect(row(page, '架空の冷蔵庫')).toBeVisible();
+  await expect(row(page, '架空のエアコン')).toHaveCount(0);
+  await row(page, '架空の冷蔵庫').click();
+  await pressReady(page, '編集');
+  expect((await offered()).sort()).toEqual([long, 'キッチン'].sort());
+  await place.fill('');
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空の冷蔵庫')).toBeVisible();
+  await expect(page.locator('.facts')).toHaveCount(0);
+});

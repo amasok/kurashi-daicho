@@ -163,7 +163,7 @@
 |---|---|
 | `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` か `priceUnknown` の片方 (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
@@ -186,7 +186,7 @@
 
 ### 返すもの
 
-- 一覧は、ID・版・名前・呼び名・メーカー・型番・購入日・期限・説明書の状態と、6-6 で足した種類・いまの支払いだけ。購入価格とメモは `get_product` だけが返す
+- 一覧は、ID・版・名前・呼び名・メーカー・型番・設置場所・購入日・期限・説明書の状態と、6-6 で足した種類・いまの支払いだけ。購入価格とメモは `get_product` だけが返す
 - `get_product` は、保証とリンクの ID も返す。`update_product` で指すため
 - 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・家にある量 (`stocks`)・抜けているかもしれない分 (`stockGap`)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
 - 車と家には、そろそろやること (`careSoon`。やることの ID・名前・目安の日) を付ける。`get_product` は、やること (`care`) と目安・最後にやった日、やった記録 (`careLog`。新しいものから 20 個)、車なら車両情報 (`vehicle`) も返す。計算は [care.md](care.md) の「目安の計算」。知らせる日 (`notice`) は、期限と同じく、返さず、変えさせない

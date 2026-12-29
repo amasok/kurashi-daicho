@@ -236,6 +236,7 @@ export const ITEM_NAMES = {
   nickname: '呼び名',
   maker: 'メーカー',
   model: '型番',
+  place: '設置場所',
   purchasedOn: '購入日',
   price: '購入価格',
   note: 'メモ',

@@ -5,6 +5,8 @@ type OptionalField =
   | 'nickname'
   | 'maker'
   | 'model'
+  /** 設置場所 */
+  | 'place'
   | 'purchasedOn'
   | 'price'
   | 'note'
@@ -43,6 +45,7 @@ export const KINDS = {
       ...COMMON,
       'maker',
       'model',
+      'place',
       'purchasedOn',
       'price',
       'siteUrl',

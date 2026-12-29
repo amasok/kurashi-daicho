@@ -40,6 +40,8 @@ export function TextField({
   maxLength?: number;
   placeholder?: string | undefined;
   inputMode?: 'decimal' | 'numeric';
+  /** 選べる候補。ほかの文も入れられる */
+  suggestions?: readonly string[];
 }) {
   return <Field {...props} type="text" maxLength={maxLength} />;
 }
@@ -113,10 +115,10 @@ export function Field({
   problemId,
   hint,
   noteId,
+  suggestions = [],
   onChange,
   ...input
-}: FieldProps &
-  Pick<
+}: FieldProps & { suggestions?: readonly string[] } & Pick<
     React.ComponentProps<'input'>,
     | 'type'
     | 'inputMode'
@@ -138,6 +140,7 @@ export function Field({
       <input
         {...input}
         id={id}
+        list={suggestions.length > 0 ? `${id}-suggestions` : undefined}
         // 前に入れた製品の名前を、ブラウザに覚えさせない。綴りの確かめで、外にも送らせない
         autoComplete="off"
         spellCheck={false}
@@ -147,6 +150,13 @@ export function Field({
           onChange(target.value);
         }}
       />
+      {suggestions.length > 0 && (
+        <datalist id={`${id}-suggestions`}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+      )}
       {hint && (
         <p id={`${id}-hint`} className="aside">
           {hint}

@@ -7,6 +7,7 @@ export const SINGLE_FIELDS = [
   'nickname',
   'maker',
   'model',
+  'place',
   'purchasedOn',
   'price',
   'note',

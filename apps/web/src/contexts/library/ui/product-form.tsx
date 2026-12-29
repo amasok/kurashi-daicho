@@ -36,6 +36,7 @@ import {
   defaultVault,
   isDeleted,
   type Overlap,
+  placesIn,
   type ProductEntry,
   type VaultChoice,
   writableVaults,
@@ -614,6 +615,18 @@ function Form({
                 value={input.nickname}
                 onChange={(nickname) => {
                   set({ nickname });
+                }}
+              />
+            )}
+            {takes('place') && (
+              <TextField
+                {...field('place')}
+                label={ITEM_NAMES.place}
+                placeholder="例：キッチン、2 階の寝室"
+                suggestions={placesIn(state.entries, isNew ? vault?.id : vaultId)}
+                value={input.place}
+                onChange={(place) => {
+                  set({ place });
                 }}
               />
             )}

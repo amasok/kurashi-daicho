@@ -65,6 +65,7 @@ export interface ProductChange
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
   readonly model?: string | null | undefined;
+  readonly place?: string | null | undefined;
   readonly purchasedOn?: string | null | undefined;
   readonly price?: number | null | undefined;
   readonly note?: string | null | undefined;
@@ -131,6 +132,7 @@ const FIELDS = [
   'nickname',
   'maker',
   'model',
+  'place',
   'purchasedOn',
   'price',
   'note',

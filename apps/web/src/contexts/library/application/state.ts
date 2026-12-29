@@ -1,5 +1,7 @@
 import {
+  accepts,
   type Conflict,
+  kindOf,
   type NewerProduct,
   type Product,
   type ProductDocument,
@@ -101,6 +103,22 @@ export interface VaultChoice extends VaultProfile {
 /** 新しく登録できる保管庫 */
 export const writableVaults = (vaults: readonly VaultChoice[]): readonly VaultChoice[] =>
   vaults.filter(({ canChange }) => canChange);
+
+/** 同じ保管庫の製品にもう入れてある設置場所。同じものは 1 つにする */
+export const placesIn = (
+  entries: readonly ProductEntry[],
+  vaultId: string | undefined,
+): readonly string[] =>
+  [
+    ...new Set(
+      entries.flatMap((entry) => {
+        const { place } = entry.product;
+        const isUsed =
+          entry.vaultId === vaultId && !isDeleted(entry) && accepts(kindOf(entry.product), 'place');
+        return isUsed && place !== undefined ? [place.trim()] : [];
+      }),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'ja'));
 
 export const vaultOf = (
   { vaults }: Pick<LibraryState, 'vaults'>,
