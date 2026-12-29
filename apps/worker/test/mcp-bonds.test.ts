@@ -154,7 +154,7 @@ describe('update_assets', () => {
     await update({ ratePercent: 1.3 });
     const before = written();
     await update({ ratePercent: 1.4 });
-    expect(written() - before).toBe(1 + 7);
+    expect(written() - before).toBe(2 + 7);
   });
 });
 

@@ -10,10 +10,13 @@ import type {
   PreviousKey,
 } from '../application/ports.ts';
 import { isPaused } from './pause.ts';
+import { isAway, learned } from './places.ts';
 import { agentTokens } from './schema.ts';
 
 /** identity・vault・household の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
 export interface AgentStanding {
+  /** 要求が来た国 */
+  readonly country: string;
   /** 無効にも、切り離しにもなっていない */
   readonly accountAttached: (accountId: SQL) => SQL;
   /** トークンの、自分だけの保管庫。エージェントに使わせるかは見ない */
@@ -71,7 +74,7 @@ const COLUMNS = {
 const wrapOf = ({ agentWrapOf }: AgentStanding) =>
   agentWrapOf(COLUMNS.token, COLUMNS.vault, COLUMNS.keyVersion);
 
-/** トークンの行が、生きているものか。一時停止は見ない */
+/** トークンの行が、生きているものか。一時停止と国は見ない */
 const alive = (standing: AgentStanding, now: number) =>
   and(
     isNull(agentTokens.stoppedAt),
@@ -82,11 +85,12 @@ const alive = (standing: AgentStanding, now: number) =>
   );
 
 /**
- * トークンの行が、いま使えるものか。読む文と書く文のすべてに入れる。一時停止したものも使えない。
+ * トークンの行が、いま使えるものか。読む文と書く文のすべてに入れる。一時停止したものと、違う国からの
+ * 要求では使えない。確かめた後に、持ち主が止めるか国を外しても、読めも書けもしない。
  * 保管庫を使えるかは、`vaultOpen` で確かめる
  */
 const usable = (standing: AgentStanding, now: number) =>
-  and(alive(standing, now), sql`NOT ${isPaused(now)}`);
+  and(alive(standing, now), sql`NOT ${isPaused(now)}`, sql`NOT ${isAway(standing.country)}`);
 
 /** トークンの行から見て、保管庫をいま使えるか。渡さなければ、トークンの自分だけの保管庫 */
 const vaultOpen = (
@@ -242,6 +246,7 @@ export function agentSessionStore(
           canAdd: agentTokens.canAdd,
           canDelete: agentTokens.canDelete,
           isPaused: isPaused(now).mapWith(Boolean),
+          isAway: isAway(standing.country).mapWith(Boolean),
           showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
           hasShared: sql`EXISTS (SELECT 1 FROM ${held})`.mapWith(Boolean),
           reachesPeople:
@@ -252,15 +257,16 @@ export function agentSessionStore(
         .from(agentTokens)
         .where(and(eq(agentTokens.lookup, lookup), alive(standing, now)));
       if (!token) return undefined;
-      const { keyWrap, isPaused: paused, ...rest } = token;
+      const { keyWrap, isPaused: paused, isAway: away, ...rest } = token;
       if (keyWrap === null) return undefined;
-      if (paused) {
-        const { id: tokenId, canAdd, canDelete, hasShared, reachesPeople } = rest;
-        return { isPaused: true, id: tokenId, canAdd, canDelete, hasShared, reachesPeople };
+      if (paused || away) {
+        const { id: tokenId, accountId: owner, canAdd, canDelete, hasShared, reachesPeople } = rest;
+        const reach = { canAdd, canDelete, hasShared, reachesPeople };
+        return { held: paused ? 'paused' : 'away', id: tokenId, accountId: owner, ...reach };
       }
       const home = { vaultId: rest.vaultId, keyVersion: rest.keyVersion, keyWrap };
       return {
-        ...{ ...rest, ...home, home, isPaused: false },
+        ...{ ...rest, ...home, home, held: null },
         ...{ isShared: false, canWrite: true, previousKeys: [] },
       };
     },
@@ -333,6 +339,8 @@ export function agentSessionStore(
             calls: count(sql`${agentTokens.calls}`, 1),
             writes: count(sql`${agentTokens.writes}`, 0),
             deletes: count(sql`${agentTokens.deletes}`, 0),
+            // 2 つの国から同時に来ても、先に書いた 1 つに決まり、後のものは下の条件で断る
+            countries: learned(standing.country),
           })
           .where(
             and(

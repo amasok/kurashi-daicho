@@ -5,6 +5,7 @@ import {
   AgentError,
   type AgentErrorCode,
   type AgentPorts,
+  type AgentUse,
   type NewAgentToken,
   type StoredAgent,
 } from '../../src/contexts/agent/application/ports.ts';
@@ -21,6 +22,7 @@ export class FakeAgentServer {
   readonly requests: NewAgentToken[] = [];
   /** 使い終わったら 0 になる、送った側のバイト列 */
   readonly authKeys: Bytes[] = [];
+  readonly uses = new Map<string, readonly AgentUse[]>();
   creatable = true;
   vault: AgentVaultSettings = { access: true, people: false };
   readonly #server: FakeServer | undefined;
@@ -88,6 +90,7 @@ export class FakeAgentServer {
           lastUsedOn: null,
           sharedVaultIds: request.shared.map(({ vaultId }) => vaultId),
           rest: { paused: null, idleDays: request.idleDays, triedOn: null, isOutdated: false },
+          places: { anywhere: false, countries: null, blocked: [] },
         });
       });
     },
@@ -95,6 +98,7 @@ export class FakeAgentServer {
       this.#answer('stop', () => {
         if (!this.tokens.delete(id)) throw new AgentError('closed');
       }),
+    uses: (id) => this.#answer('uses', () => this.uses.get(id) ?? []),
     tighten: (id, change) =>
       this.#answer('tighten', () => {
         this.#change(id, change);
@@ -116,17 +120,31 @@ export class FakeAgentServer {
 
   #change(id: string, change: AgentRestChange): void {
     const token = this.tokens.get(id);
-    if (!token?.rest) throw new AgentError('closed');
-    const { rest } = token;
-    this.tokens.set(id, {
-      ...token,
-      rest: {
-        ...rest,
-        ...(change.change === 'idle'
-          ? { idleDays: change.idleDays }
-          : { paused: change.change === 'pause' ? 'person' : null, triedOn: null }),
-      },
-    });
+    if (!token?.rest || !token.places) throw new AgentError('closed');
+    const { rest, places } = token;
+    const { countries } = places;
+    const next = {
+      pause: { rest: { ...rest, paused: 'person' as const, triedOn: null } },
+      resume: { rest: { ...rest, paused: null, triedOn: null } },
+      idle: { rest: { ...rest, ...('idleDays' in change && { idleDays: change.idleDays }) } },
+      ...('country' in change && {
+        'allow-country': {
+          places: {
+            ...{ anywhere: places.anywhere, countries: [...(countries ?? []), change.country] },
+            blocked: places.blocked.filter(({ country }) => country !== change.country),
+          },
+        },
+        'forbid-country': {
+          places: {
+            ...places,
+            countries: countries && countries.filter((country) => country !== change.country),
+          },
+        },
+      }),
+      anywhere: { places: { ...places, anywhere: true, blocked: [] } },
+      'usual-countries': { places: { ...places, anywhere: false } },
+    }[change.change];
+    this.tokens.set(id, { ...token, ...next });
   }
 
   async #answer<T>(method: Method, work: () => T): Promise<T> {

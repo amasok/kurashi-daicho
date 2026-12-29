@@ -1,4 +1,5 @@
 import {
+  type AgentUsesResponse,
   type AgentVaultResponse,
   changeAgentTokenRequestSchema,
   createAgentTokenRequestSchema,
@@ -10,7 +11,7 @@ import { idSchema } from '@torisetsu/contract/encoding';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import { type Context, Hono } from 'hono';
 import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
-import type { AgentDependencies, CreateRefusal } from '../application/ports.ts';
+import type { AgentDependencies, CreateRefusal, RestRefusal } from '../application/ports.ts';
 import { changeRest, createAgentToken, setAgentVault } from '../application/tokens.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
@@ -34,9 +35,10 @@ const REFUSALS = {
   'id-taken': [400, 'invalid_request'],
   'too-many-tokens': [409, 'agent_token_limit_reached'],
   'daily-limit': [429, 'daily_limit_reached'],
-} as const satisfies Record<CreateRefusal, readonly [number, ErrorResponse['error']]>;
+  'too-many-countries': [409, 'agent_country_limit_reached'],
+} as const satisfies Record<CreateRefusal | RestRefusal, readonly [number, ErrorResponse['error']]>;
 
-function refuse(c: Context<AgentEnv>, refusal: CreateRefusal) {
+function refuse(c: Context<AgentEnv>, refusal: CreateRefusal | RestRefusal) {
   const [status, error] = REFUSALS[refusal];
   return c.json<ErrorResponse>({ error }, status);
 }
@@ -76,6 +78,14 @@ export function agentRoutes() {
     return c.body(null, 204);
   });
 
+  routes.get('/tokens/:id/uses', async (c) => {
+    const { agent, opened } = c.var;
+    const { data: id } = idSchema.safeParse(c.req.param('id'));
+    const uses =
+      id === undefined ? undefined : await agent.uses.list(opened.accountId, id, agent.now());
+    return uses ? c.json<AgentUsesResponse>({ uses }) : refuse(c, 'not-found');
+  });
+
   // 急いで止められるように、鍵の証しは求めない
   routes.delete('/tokens/:id', async (c) => {
     const { agent, opened } = c.var;
@@ -92,7 +102,7 @@ export function agentRoutes() {
     if (id === undefined) return refuse(c, 'not-found');
     const body = changeAgentTokenRequestSchema.safeParse(parseJson(await c.req.text())).data;
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
-    const authKey = body.change === 'pause' ? undefined : body.authKey;
+    const authKey = 'authKey' in body ? body.authKey : undefined;
     const result = await changeRest(agent, opened, id, body, authKey);
     return result === 'done' ? c.body(null, 204) : refuse(c, result);
   });

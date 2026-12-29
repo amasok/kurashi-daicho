@@ -34,7 +34,7 @@ export const REHEARSED_SESSION = {
   previousKeys: [],
   canAdd: true,
   canDelete: false,
-  isPaused: false,
+  held: null,
   hasShared: false,
   reachesPeople: false,
   notice: undefined,
@@ -119,6 +119,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
         vaults: () => Promise.resolve({ home: true, shared: [] }),
         whyClosed: () => Promise.resolve('unauthenticated'),
       },
+      uses: { note: () => Promise.resolve(), noteBlocked: () => Promise.resolve(false) },
       products: {
         page: () =>
           Promise.resolve({
@@ -144,6 +145,8 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
       now: () => Date.UTC(2026, 0, 1),
       version: 'rehearsal',
       reportError: () => undefined,
+      later: () => undefined,
+      announce: () => undefined,
     },
     {
       header: (name) => headers[name],

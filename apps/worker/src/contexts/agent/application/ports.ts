@@ -9,7 +9,7 @@ import type {
 import type { AgentEventKind } from '@torisetsu/domain/household';
 import type { ManualProblem } from '@torisetsu/domain/library';
 import type { SignalSchedule } from '@torisetsu/domain/reminder';
-import type { KeyChange, OpenSession } from '../../identity/index.ts';
+import type { KeyChange, Notice, OpenSession } from '../../identity/index.ts';
 
 /** サーバーに置くもの。トークンも名前も、サーバーには読めない形で届く */
 interface SealedToken extends AgentPermissions {
@@ -52,6 +52,14 @@ export interface AgentToken extends SealedToken {
     /** 保管庫の鍵が替わって、もう使えない */
     readonly isOutdated: boolean;
   };
+  readonly places: {
+    /** どの国からでも使える */
+    readonly anywhere: boolean;
+    /** いつもの国。まだ覚えていなければ null */
+    readonly countries: string[] | null;
+    /** 断った国と、その日のはじめの日時。新しい順。いまは使える国は入れない */
+    readonly blocked: { readonly country: string; readonly at: number }[];
+  };
 }
 
 /** 書けなかった理由 */
@@ -88,12 +96,16 @@ export interface AgentTokenStore {
   ): Promise<'stopped' | 'not-found' | 'unauthenticated'>;
 }
 
-/** 一時停止のことを変えられなかった理由 */
-export type RestRefusal = SettingRefusal | Extract<CreateRefusal, 'vault-key-changed'>;
+/** 一時停止と使える国を変えられなかった理由 */
+export type RestRefusal =
+  | SettingRefusal
+  | Extract<CreateRefusal, 'vault-key-changed'>
+  /** いつもの国の数の上限 */
+  | 'too-many-countries';
 
 export interface AgentRestStore {
   /**
-   * 一時停止・再開・止まるまでの日数を変える。もうそうなっていれば、何も書かずに 'done' を返す。
+   * 一時停止・再開・止まるまでの日数・使える国を変える。もうそうなっていれば、何も書かずに 'done' を返す。
    * ほかの人のものは、ないのと同じにする
    * @param authKeyHash null なら、止めるほうの変更だけができる。渡せば、許すほうの変更として数える
    */
@@ -104,6 +116,49 @@ export interface AgentRestStore {
     authKeyHash: string | null,
     now: number,
   ): Promise<'done' | RestRefusal>;
+}
+
+/** 要求が来た場所。Cloudflare が付けた `request.cf` だけから作る。IP アドレスは持たない */
+export interface AgentPlace {
+  /** 2 文字の符号。分からなければ `XX`、Tor は `T1` */
+  readonly country: string;
+  /** ネットワークの番号。分からなければ 0 */
+  readonly asn: number;
+  /** ネットワークの名前。分からなければ空 */
+  readonly network: string;
+}
+
+/** 1 回の呼び出しで、読んだ・足したか直した・消した数 */
+export interface AgentUseCounts {
+  readonly reads: number;
+  readonly writes: number;
+  readonly deletes: number;
+}
+
+/** 1 日の、1 つの場所からの利用 */
+export interface AgentUse extends AgentUseCounts {
+  /** 日本の日付 */
+  readonly day: string;
+  /** null は、1 日に残せる数を超えた分をまとめた「そのほか」 */
+  readonly place: (AgentPlace & { readonly isNew: boolean }) | null;
+  readonly lastAt: number;
+}
+
+export interface AgentUseStore {
+  /** 新しい日が先。ほかの人のものと、もう使えないものは undefined */
+  list(accountId: string, tokenId: string, now: number): Promise<AgentUse[] | undefined>;
+}
+
+/** 使った場所を残す。場所は、作るときに決まっている */
+export interface AgentUseLog {
+  /** 1 回の呼び出しにつき 1 行だけ書く */
+  note(tokenId: string, counts: AgentUseCounts, now: number): Promise<void>;
+  /**
+   * 違う国からの利用を断ったことを残す。1 つのトークンにつき、国ごとに 1 日 1 行、合わせて 3 行まで
+   * @param notice 前に知らせてから 7 日たっていれば、一緒に書く
+   * @returns 知らせを書いたか
+   */
+  noteBlocked(tokenId: string, notice: Notice, now: number): Promise<boolean>;
 }
 
 /** 保管庫の設定を変えられなかった理由 */
@@ -167,13 +222,15 @@ export interface AgentReach {
 }
 
 /** `find` が返すもの。使う保管庫は、自分だけの保管庫 */
-export type AgentLogin = AgentSession & AgentReach & { readonly isPaused: false };
+export type AgentLogin = AgentSession & AgentReach & { readonly held: null };
 
-/** 正しいトークンだが、一時停止している。鍵の包みも、保管庫も渡さない */
-export interface PausedLogin extends AgentPermissions, AgentReach {
-  readonly isPaused: true;
+/** 正しいトークンだが、いまは使えない。鍵の包みも、保管庫も渡さない */
+export interface HeldLogin extends AgentPermissions, AgentReach {
+  /** 一時停止しているか、いつもと違う国から使われた。どちらもなら `paused` */
+  readonly held: 'paused' | 'away';
   /** トークンの ID */
   readonly id: string;
+  readonly accountId: string;
 }
 
 /** いま使える、共有の保管庫 */
@@ -197,7 +254,7 @@ export type CallOutcome =
 
 export interface AgentSessionStore {
   /** 止めた・切れた・切り離した・知らないトークンは、どれも undefined */
-  find(lookup: string, now: number): Promise<AgentLogin | PausedLogin | undefined>;
+  find(lookup: string, now: number): Promise<AgentLogin | HeldLogin | undefined>;
   /** 止まっている間に使おうとされたことを残す。書くのは、1 つのトークンにつき 1 日 (UTC) 1 行まで */
   noteTried(tokenId: string, now: number): Promise<void>;
   /** 使う保管庫を、共有のものに替える。いま使えなければ undefined */
@@ -208,7 +265,8 @@ export interface AgentSessionStore {
     now: number,
   ): Promise<{ readonly home: boolean; readonly shared: readonly SharedVault[] }>;
   /**
-   * 道具を呼ぶ 1 回を数える。まだ使えることも、同じ文で確かめる。断るときは、1 行も書かない
+   * 道具を呼ぶ 1 回を数え、まだ国を覚えていなければ、いまの国を覚える。まだ使えることも、同じ文で
+   * 確かめる。断るときは、1 行も書かない
    * @param needsVault 使う保管庫がまだ使えることも確かめるか
    */
   countCall(session: AgentSession, now: number, needsVault?: boolean): Promise<CallOutcome>;
@@ -380,6 +438,7 @@ export interface ManualChecker {
 /** エージェントからの要求に答えるときに使うもの */
 export interface McpDependencies {
   readonly sessions: AgentSessionStore;
+  readonly uses: AgentUseLog;
   readonly products: ProductReader;
   readonly adder: ProductAdder;
   readonly editor: ProductEditor;
@@ -394,6 +453,7 @@ export interface McpDependencies {
 export interface AgentDependencies {
   readonly tokens: AgentTokenStore;
   readonly rest: AgentRestStore;
+  readonly uses: AgentUseStore;
   readonly vault: AgentVaultStore;
   /** 新しく作れるか。切っている間も、一覧と止めることはできる */
   readonly creatable: boolean;

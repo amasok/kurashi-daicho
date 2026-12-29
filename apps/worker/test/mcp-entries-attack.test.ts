@@ -600,7 +600,7 @@ describe('料金', () => {
     await editor.read('add_product', { name: '架空の加湿器' });
     let added: Written | undefined;
     expect(await rowsOf(async () => (added = await editor.read<Written>('add_product', ADD)))).toBe(
-      9,
+      10,
     );
     const id = added?.product.id ?? '';
     const { deadlines = [] } = await record(id);
@@ -608,8 +608,8 @@ describe('料金', () => {
       deadlines: deadlines.map((deadline) => ({ id: deadline.id, action: 'renew', months: 1 })),
       payments: (await record(id)).payments?.map((payment) => ({ id: payment.id, amount: 2 })),
     };
-    expect(await rowsOf(() => change(editor, id, 1, input))).toBe(8);
-    expect(await rowsOf(() => change(editor, id, 1, input))).toBe(1);
+    expect(await rowsOf(() => change(editor, id, 1, input))).toBe(9);
+    expect(await rowsOf(() => change(editor, id, 1, input))).toBe(2);
   });
 
   it('どの文に渡す値も、増えない', async () => {

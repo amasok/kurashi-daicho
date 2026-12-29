@@ -168,13 +168,23 @@ export function headersOf(changes: Headers): Record<string, string> {
   );
 }
 
+/** `request.cf` のうち、使った場所に関わるもの */
+export interface Cf {
+  readonly country?: unknown;
+  readonly asn?: unknown;
+  readonly asOrganization?: unknown;
+}
+
 export class Agent {
   readonly server: Server;
   readonly token: string;
+  /** 要求が来た場所。なければ、手元と同じに `request.cf` を付けない */
+  cf: Cf | undefined;
 
-  constructor(server: Server, token: string) {
+  constructor(server: Server, token: string, cf?: Cf) {
     this.server = server;
     this.token = token;
+    this.cf = cf;
   }
 
   /** 本文が文字列なら、そのまま送る */
@@ -183,7 +193,8 @@ export class Agent {
       method,
       headers: headersOf({ Authorization: `Bearer ${this.token}`, ...headers }),
       ...(method === 'POST' && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
-    });
+      ...(this.cf && { cf: this.cf }),
+    } as RequestInit);
   }
 
   call(name: string, input?: unknown): Promise<Response> {

@@ -1,5 +1,5 @@
 import type { AgentIdleDays } from '@torisetsu/domain/agent';
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
 
@@ -23,4 +23,34 @@ export const agentTokens = sqliteTable('agent_tokens', {
   idleDays: integer('idle_days').$type<AgentIdleDays>(),
   resumedAt: integer('resumed_at'),
   triedDay: text('tried_day'),
+  countries: text(),
+  anyCountry: integer('any_country', { mode: 'boolean' }).notNull().default(false),
+  blockNotifiedAt: integer('block_notified_at'),
 });
+
+export const agentUses = sqliteTable(
+  'agent_uses',
+  {
+    tokenId: text('token_id').notNull(),
+    day: text().notNull(),
+    country: text().notNull(),
+    asn: integer().notNull(),
+    network: text().notNull(),
+    isNew: integer('is_new', { mode: 'boolean' }).notNull(),
+    reads: integer().notNull(),
+    writes: integer().notNull(),
+    deletes: integer().notNull(),
+    lastAt: integer('last_at').notNull(),
+  },
+  ({ tokenId, day, country, asn }) => [primaryKey({ columns: [tokenId, day, country, asn] })],
+);
+
+export const agentBlocks = sqliteTable(
+  'agent_blocks',
+  {
+    tokenId: text('token_id').notNull(),
+    country: text().notNull(),
+    blockedAt: integer('blocked_at').notNull(),
+  },
+  ({ tokenId, country }) => [primaryKey({ columns: [tokenId, country] })],
+);

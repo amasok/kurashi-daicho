@@ -1,4 +1,5 @@
 import {
+  countryName,
   DEFAULT_AGENT_IDLE_DAYS,
   MAX_AGENT_NAME_LENGTH,
   MAX_AGENT_SHARED_VAULTS,
@@ -157,6 +158,11 @@ export function NewAgentScreen({
           />
           <p className="aside">
             止まっている間は、中身を読めません。あなたが再開すると、設定し直さずに、また使えます。
+          </p>
+          <p className="aside">
+            はじめて使った国を、いつもの国として覚え、ほかの国からは使えないようにします。
+            クラウドで動くエージェントでは、「{countryName('US')}
+            」のように、あなたのいる所と違う国になることがあります。覚えた国は、後から見たり、変えたりできます。
           </p>
           <div className="stack push-down">
             <p className="text">90 日で切れます。</p>

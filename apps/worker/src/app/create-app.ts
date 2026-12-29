@@ -7,7 +7,9 @@ import { Hono } from 'hono';
 import { defineMiddleware } from 'hono/handler';
 import { mcpRoutes, type McpVariables } from '../contexts/agent/http/mcp-routes.ts';
 import { agentRoutes, type AgentVariables } from '../contexts/agent/http/routes.ts';
+import { sendNotice } from '../contexts/identity/application/notice.ts';
 import { authenticate } from '../contexts/identity/application/session.ts';
+import { afterResponse } from '../contexts/identity/http/after-response.ts';
 import { sessionToken } from '../contexts/identity/http/cookies.ts';
 import { type IdentityVariables, sendAfterResponse } from '../contexts/identity/http/env.ts';
 import { type HouseholdVariables, sharedRoutes } from '../contexts/household/http/routes.ts';
@@ -26,6 +28,7 @@ import { mcpDependencies } from './dependencies/mcp.ts';
 import { reminderDependencies } from './dependencies/reminder.ts';
 import { limitBody, limitMcpBody, limitRate, noForeignOrigin, sameOriginJson } from './guards.ts';
 import { logMailFailure, logUnhandledError } from './log.ts';
+import { placeOf } from './place.ts';
 import { confirmReset, register } from './registration.ts';
 
 interface AppEnv {
@@ -107,7 +110,19 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     const { IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED, APP_VERSION } = c.env;
     const switches = [IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED];
     if (switches.some((value) => value !== 'true')) return c.notFound();
-    c.set('mcp', { ...mcpDependencies(c.env, now), version: APP_VERSION, reportError });
+    const later = (task: () => Promise<void>, report = reportError) => {
+      c.executionCtx.waitUntil(afterResponse(task).catch(report));
+    };
+    c.set('mcp', {
+      ...mcpDependencies(c.env, now, placeOf(c.req.raw, c.env.APP_ENV)),
+      ...{ version: APP_VERSION, reportError },
+      later: (task) => {
+        later(task);
+      },
+      announce: (notice) => {
+        later(() => sendNotice(identityDependencies(c.env, now), notice), logMailFailure);
+      },
+    });
     return next();
   });
 

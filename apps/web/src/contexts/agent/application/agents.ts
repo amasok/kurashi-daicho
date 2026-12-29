@@ -7,7 +7,14 @@ import type {
   AgentVaultSettings,
 } from '@torisetsu/domain/agent';
 import type { OpenedVault } from '../../vault/index.ts';
-import { AgentError, type AgentErrorCode, type AgentPorts, type AgentRest } from './ports.ts';
+import {
+  AgentError,
+  type AgentErrorCode,
+  type AgentPlaces,
+  type AgentPorts,
+  type AgentRest,
+  type AgentUse,
+} from './ports.ts';
 import { type AgentInput, type MadeToken, makeToken, openName } from './sealed-token.ts';
 
 export interface Agent extends AgentPermissions {
@@ -21,6 +28,8 @@ export interface Agent extends AgentPermissions {
   readonly sharedVaultIds: readonly string[];
   /** 一時停止のこと。サーバーがまだ知らなければ null */
   readonly rest: AgentRest | null;
+  /** 使える国のこと。サーバーがまだ知らなければ null */
+  readonly places: AgentPlaces | null;
 }
 
 export interface AgentList {
@@ -55,7 +64,12 @@ export interface AgentsState {
   readonly vault: AgentVaultSettings | null;
   /** 設定を変えられなかった理由 */
   readonly vaultProblem: AgentErrorCode | null;
-  /** 鍵を開いた後に、再開か日数の変更ができなかったもの */
+  /** 最後に見たエージェントの、使った記録 */
+  readonly uses: {
+    readonly id: string;
+    readonly list: readonly AgentUse[] | 'loading' | 'failed';
+  } | null;
+  /** 鍵を開いた後に、許すほうの変更ができなかったもの */
   readonly loosenProblem: {
     readonly id: string;
     readonly change: AgentLoosening;
@@ -66,7 +80,7 @@ export interface AgentsState {
 const CLOSED: AgentsState = {
   list: 'loading',
   ...{ connecting: null, problem: null, abandoned: null },
-  ...{ vault: null, vaultProblem: null, loosenProblem: null },
+  ...{ vault: null, vaultProblem: null, uses: null, loosenProblem: null },
 };
 
 /** 前に送った分がどうなったかまでは分からない答え。ほかの答えなら、作られていない */
@@ -127,9 +141,11 @@ export function createAgents({
         creatable,
         agents: await Promise.all(
           agents.map(async (agent) => {
-            const { id, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds, rest } = agent;
+            const { id, canAdd, canDelete, expiresAt, lastUsedOn } = agent;
+            const { sharedVaultIds, rest, places } = agent;
             const name = await openName(agent, account.vaults);
-            return { id, name, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds, rest };
+            const shown = { id, name, canAdd, canDelete, expiresAt, lastUsedOn };
+            return { ...shown, sharedVaultIds, rest, places };
           }),
         ),
       };
@@ -147,13 +163,11 @@ export function createAgents({
   }
 
   /** できた変更を、一覧に映す。前に聞いた一覧が後から届いて、戻って見えることがないようにする */
-  function patchRest(id: string, change: AgentLoosening | AgentTightening): void {
+  function patch(id: string, change: AgentLoosening | AgentTightening): void {
     if (typeof state.list !== 'object') return;
     refreshes += 1;
     const agents = state.list.agents.map((agent) =>
-      agent.id === id && agent.rest
-        ? { ...agent, rest: { ...agent.rest, ...restAfter(change) } }
-        : agent,
+      agent.id === id ? changed(agent, change) : agent,
     );
     update({ list: { ...state.list, agents } });
   }
@@ -297,6 +311,23 @@ export function createAgents({
 
     askVault,
 
+    /** 使った記録を聞く。同じエージェントのものは、聞き直せなくても出し続ける */
+    async askUses(id: string): Promise<void> {
+      const account = opened;
+      if (!account) return;
+      if (state.uses?.id !== id) update({ uses: { id, list: 'loading' } });
+      let list: readonly AgentUse[] | null = null;
+      try {
+        list = await asOpened(() => api.uses(id));
+      } catch (error) {
+        noteSession(error);
+      }
+      // 待つ間に、閉じたか、ほかのエージェントを見た
+      if (account !== opened || state.uses?.id !== id) return;
+      if (list) update({ uses: { id, list } });
+      else if (typeof state.uses.list === 'string') update({ uses: { id, list: 'failed' } });
+    },
+
     /**
      * 開いてもらった AK で、自分だけの保管庫の設定を許す。結果は `state` に出し、例外にしない
      * @param accountKey 呼び出し側が消す
@@ -365,14 +396,14 @@ export function createAgents({
       });
     },
 
-    /** 一時停止するか、止まるまでの日数を短くする。鍵は開かない。できたら null */
+    /** 一時停止するか、止まるまでの日数を短くするか、使える国を減らす。鍵は開かない。できたら null */
     async tighten(id: string, change: AgentTightening): Promise<AgentErrorCode | null> {
       const account = opened;
       update({ loosenProblem: null });
       let problem: AgentErrorCode | null = null;
       try {
         await asOpened(() => api.tighten(id, change));
-        if (account === opened) patchRest(id, change);
+        if (account === opened) patch(id, change);
       } catch (error) {
         noteSession(error);
         problem = codeOf(error);
@@ -383,7 +414,8 @@ export function createAgents({
     },
 
     /**
-     * 開いてもらった AK で、再開するか、止まるまでの日数を長くする。結果は `state` に出し、例外にしない
+     * 開いてもらった AK で、再開するか、止まるまでの日数を長くするか、使える国を増やす。結果は
+     * `state` に出し、例外にしない
      * @param accountKey 呼び出し側が消す
      */
     async loosen(
@@ -398,7 +430,7 @@ export function createAgents({
       const authKey = await deriveAuthKey(accountKey);
       try {
         await api.loosen(id, change, authKey);
-        if (account === opened) patchRest(id, change);
+        if (account === opened) patch(id, change);
       } catch (error) {
         if (account === opened) update({ loosenProblem: { id, change, problem: codeOf(error) } });
       } finally {
@@ -428,34 +460,59 @@ export function createAgents({
   };
 }
 
-/** 日数を変えても、止まっているものは止まったまま */
-function restAfter(change: AgentLoosening | AgentTightening): Partial<AgentRest> {
+type Change = AgentLoosening | AgentTightening;
+
+/** できた変更を映したもの。日数を変えても、止まっているものは止まったまま */
+function changed(agent: Agent, change: Change): Agent {
+  const { rest, places } = agent;
+  const withRest = (part: Partial<AgentRest>) => ({ ...agent, rest: rest && { ...rest, ...part } });
+  const withPlaces = (part: (now: AgentPlaces) => Partial<AgentPlaces>) => ({
+    ...agent,
+    places: places && { ...places, ...part(places) },
+  });
   switch (change.change) {
     case 'pause':
-      return { paused: 'person' };
+      return withRest({ paused: 'person' });
     case 'resume':
-      return { paused: null, triedOn: null };
+      return withRest({ paused: null, triedOn: null });
     case 'idle':
-      return { idleDays: change.idleDays };
+      return withRest({ idleDays: change.idleDays });
+    case 'allow-country':
+      return withPlaces(({ countries, blocked }) => ({
+        countries: [...(countries ?? []), change.country],
+        blocked: blocked.filter(({ country }) => country !== change.country),
+      }));
+    case 'forbid-country':
+      return withPlaces(({ countries }) => ({
+        countries: countries && countries.filter((country) => country !== change.country),
+      }));
+    case 'anywhere':
+      return withPlaces(() => ({ anywhere: true, blocked: [] }));
+    case 'usual-countries':
+      return withPlaces(() => ({ anywhere: false }));
   }
 }
 
 /** 一覧で、もう望みどおりになっているか */
-function isMet(
-  list: AgentsState['list'],
-  id: string,
-  change: AgentLoosening | AgentTightening,
-): boolean {
-  const rest =
-    typeof list === 'object' ? list.agents.find((agent) => agent.id === id)?.rest : undefined;
-  if (!rest) return false;
+function isMet(list: AgentsState['list'], id: string, change: Change): boolean {
+  const agent = typeof list === 'object' ? list.agents.find((one) => one.id === id) : undefined;
+  if (!agent) return false;
+  const { rest, places } = agent;
   switch (change.change) {
     case 'pause':
-      return rest.paused !== null;
+      return rest !== null && rest.paused !== null;
     case 'resume':
-      return rest.paused === null;
+      return rest?.paused === null;
     case 'idle':
-      return rest.idleDays === change.idleDays;
+      return rest?.idleDays === change.idleDays;
+    case 'allow-country':
+      return places?.countries?.includes(change.country) === true;
+    case 'forbid-country':
+      return places !== null && !places.countries?.includes(change.country);
+    case 'anywhere':
+      return places?.anywhere === true;
+    case 'usual-countries':
+      return places?.anywhere === false;
   }
 }
 

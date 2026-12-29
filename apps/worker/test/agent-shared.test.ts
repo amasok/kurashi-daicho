@@ -595,8 +595,8 @@ describe('費用', () => {
     const edit = await measure(() =>
       agent.read('update_product', { vault, id, version: 1, ...input }),
     );
-    // 記録 8 行、トークンの回数 2 行、共有への書き込み 3 行
-    expect(edit).toBeLessThanOrEqual(8 + 2 + 3 - 1);
+    // 記録 8 行、トークンの回数 2 行、使った記録 1 行、共有への書き込み 3 行
+    expect(edit).toBeLessThanOrEqual(8 + 2 + 1 + 3 - 1);
     expect(mostValues()).toBeLessThanOrEqual(100);
 
     const post = async (person: Person, vaults: string[]) => {

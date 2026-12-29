@@ -6,6 +6,7 @@ import type { AgentErrorCode, AgentRest } from '../application/ports.ts';
 import type { AgentVault } from './agent-screens.tsx';
 import { BLOCKED, expiryText, lastUsedText, REST_PROBLEMS } from './messages.ts';
 import { BackBar, Heading, Icon, ProblemText } from './parts.tsx';
+import { isPlaceChange, PlaceSummary } from './places.tsx';
 import { IdleSetting, PauseButton, RestState } from './rest.tsx';
 
 /** つないでいるエージェントの一覧 */
@@ -19,6 +20,7 @@ export function AgentsScreen({
   onBack,
   onConnect,
   onLoosen,
+  onOpenPlaces,
 }: {
   agents: Agents;
   state: AgentsState;
@@ -31,6 +33,7 @@ export function AgentsScreen({
   onBack: () => void;
   onConnect: () => void;
   onLoosen: (id: string, name: string, change: AgentLoosening) => void;
+  onOpenPlaces: (id: string) => void;
 }) {
   const { list } = state;
   const blocked = BLOCKED[connection];
@@ -59,6 +62,7 @@ export function AgentsScreen({
             writable={writable}
             loosenProblem={state.loosenProblem}
             onLoosen={onLoosen}
+            onOpenPlaces={onOpenPlaces}
           />
         ) : (
           !blocked && (
@@ -103,6 +107,7 @@ function AgentCards({
   writable,
   loosenProblem,
   onLoosen,
+  onOpenPlaces,
 }: {
   agents: Agents;
   list: readonly Agent[];
@@ -111,6 +116,7 @@ function AgentCards({
   writable: boolean;
   loosenProblem: AgentsState['loosenProblem'];
   onLoosen: (id: string, name: string, change: AgentLoosening) => void;
+  onOpenPlaces: (id: string) => void;
 }) {
   if (list.length === 0) return <p className="text">つないでいるエージェントは、ありません。</p>;
   const restOf = (agent: Agent, rest: AgentRest) => ({
@@ -132,7 +138,11 @@ function AgentCards({
               <RestState rest={agent.rest} />
               <PauseButton {...restOf(agent, agent.rest)} />
               <ProblemText
-                problem={loosenProblem?.id === agent.id ? loosenProblem.problem : null}
+                problem={
+                  loosenProblem?.id === agent.id && !isPlaceChange(loosenProblem.change)
+                    ? loosenProblem.problem
+                    : null
+                }
                 texts={REST_PROBLEMS}
               />
             </>
@@ -145,6 +155,15 @@ function AgentCards({
           )}
           <p>最後に使った日：{lastUsedText(agent.lastUsedOn)}</p>
           <p>期限：{expiryText(agent.expiresAt)}</p>
+          {agent.places && (
+            <PlaceSummary
+              name={nameOf(agent)}
+              places={agent.places}
+              onOpen={() => {
+                onOpenPlaces(agent.id);
+              }}
+            />
+          )}
           {agent.rest && <IdleSetting {...restOf(agent, agent.rest)} />}
           <StopButton
             name={nameOf(agent)}

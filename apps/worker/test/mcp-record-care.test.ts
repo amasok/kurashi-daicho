@@ -296,7 +296,7 @@ it('共有の保管庫に書くと、全員に知らせる。見るだけの人�
   expect(await noticesOf(owner)).toHaveLength(before + 1);
 });
 
-it('書く行は、直すのと同じ。書かずに返すときと上限の後は、道具を呼んだ 1 行だけ', async () => {
+it('書く行は、直すのと同じ。書かずに返すときと上限の後は、道具を呼んだ 2 行だけ', async () => {
   const { server, agent, add, record } = await start({ AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '4' });
   const id = await add('架空の車');
   const metered = meteredD1(server.env.DB);
@@ -310,7 +310,7 @@ it('書く行は、直すのと同じ。書かずに返すときと上限の後�
   await record({ id, taskId: OIL });
   const updating = await rowsOf(() => agent.read('update_product', { id, version: 2, note: 'a' }));
   expect(await rowsOf(() => record({ id, taskId: WASH }))).toBe(updating);
-  expect(await rowsOf(() => record({ id, taskId: WASH }))).toBe(1);
+  expect(await rowsOf(() => record({ id, taskId: WASH }))).toBe(2);
   expect(await rowsOf(() => record({ id, task: 'ワイパー', createTask: {} }))).toBe(updating);
   const { text } = await agent.result('record_care', { id, taskId: OIL, on: '2026-01-01' });
   expect(text).toContain('足したり直したりできる回数');

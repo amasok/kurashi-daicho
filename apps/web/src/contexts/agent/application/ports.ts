@@ -18,6 +18,8 @@ export type AgentErrorCode =
   | 'too-many-agents'
   /** 今日、アプリ全体で作れる数に達した */
   | 'daily-limit'
+  /** いつもの国の数に達した */
+  | 'too-many-countries'
   /** 見ることだけができるアカウント */
   | 'read-only'
   /** 機能が切か、もうない */
@@ -80,6 +82,34 @@ export interface AgentRest {
   readonly isOutdated: boolean;
 }
 
+/** 使える国のこと */
+export interface AgentPlaces {
+  /** どの国からでも使える */
+  readonly anywhere: boolean;
+  /** いつもの国の、2 文字の符号。まだ覚えていなければ null */
+  readonly countries: readonly string[] | null;
+  /** 断った国と、その日のはじめの日時。新しい順。いまは使える国は入らない */
+  readonly blocked: readonly { readonly country: string; readonly at: number }[];
+}
+
+/** 1 日の、1 つの場所からの利用 */
+export interface AgentUse {
+  /** 日本の日付 (YYYY-MM-DD) */
+  readonly day: string;
+  /** null は、サーバーが分けて残せる数を超えた分をまとめた「そのほか」 */
+  readonly place: {
+    readonly country: string;
+    /** ネットワークの番号。分からなければ 0 */
+    readonly asn: number;
+    readonly network: string;
+    readonly isNew: boolean;
+  } | null;
+  readonly reads: number;
+  readonly writes: number;
+  readonly deletes: number;
+  readonly lastAt: number;
+}
+
 export interface StoredAgent extends SealedAgent {
   readonly createdAt: number;
   readonly expiresAt: number;
@@ -89,6 +119,8 @@ export interface StoredAgent extends SealedAgent {
   readonly sharedVaultIds: readonly string[];
   /** 1 つ前の Worker は返さない。そのときは null */
   readonly rest: AgentRest | null;
+  /** 1 つ前の Worker は返さない。そのときは null */
+  readonly places: AgentPlaces | null;
 }
 
 export interface AgentApi {
@@ -96,9 +128,11 @@ export interface AgentApi {
   /** 同じ ID と同じ中身なら、何度送っても 1 つだけ作る */
   create(token: NewAgentToken, authKey: AuthKey): Promise<void>;
   stop(id: string): Promise<void>;
-  /** 一時停止するか、止まるまでの日数を短くする */
+  /** 使った記録。新しい日が先 */
+  uses(id: string): Promise<readonly AgentUse[]>;
+  /** 一時停止するか、止まるまでの日数を短くするか、使える国を減らす */
   tighten(id: string, change: AgentTightening): Promise<void>;
-  /** 再開するか、止まるまでの日数を長くする */
+  /** 再開するか、止まるまでの日数を長くするか、使える国を増やす */
   loosen(id: string, change: AgentLoosening, authKey: AuthKey): Promise<void>;
   /** 自分だけの保管庫の、エージェントの設定 */
   vault(): Promise<AgentVaultSettings>;

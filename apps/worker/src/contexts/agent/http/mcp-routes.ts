@@ -16,10 +16,13 @@ export function respond(c: Context, { status, body }: Answer): Response {
 export function mcpRoutes() {
   const routes = new Hono<{ Variables: McpVariables }>();
   routes.post('/', async (c) => {
-    const answer = await answerMcp(c.var.mcp, {
+    const answering = answerMcp(c.var.mcp, {
       header: (name) => c.req.header(name),
       body: () => c.req.text(),
     });
+    // 相手が答えを待たずに切っても、使った記録を書くところまで続ける
+    c.executionCtx.waitUntil(answering.catch(() => undefined));
+    const answer = await answering;
     if (answer !== 'unauthenticated') return respond(c, answer);
     return c.json({ error: 'unauthenticated' }, 401, { 'WWW-Authenticate': 'Bearer' });
   });

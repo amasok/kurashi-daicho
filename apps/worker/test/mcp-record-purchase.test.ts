@@ -309,8 +309,8 @@ describe('権限と回数', () => {
     expect(await rowsOf(() => record({ id, price: 2 }))).toBe(updating);
     const { text } = await agent.result('record_purchase', { id, price: 3 });
     expect(text).toContain('足したり直したりできる回数');
-    // 断るときは、道具を呼んだ 1 行だけ
-    expect(await rowsOf(() => record({ id, price: 2 }))).toBe(1);
+    // 断るときは、道具を呼んだ 2 行だけ
+    expect(await rowsOf(() => record({ id, price: 2 }))).toBe(2);
     expect(await rowsOf(() => agent.result('record_purchase', { id }))).toBe(0);
   });
 });
