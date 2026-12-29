@@ -4,6 +4,7 @@ import {
   dateInJapan,
   addDays,
   type AgentMark,
+  type Benefit,
   type Dividend,
   type DividendRecord,
   type Asset,
@@ -38,6 +39,7 @@ import {
   MAX_HISTORY,
   MAX_LINKS,
   MAX_DIVIDEND_RECORDS,
+  MAX_BENEFITS,
   MAX_DIVIDENDS,
   MAX_LOTS,
   MAX_PAYMENTS,
@@ -68,6 +70,7 @@ import {
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText } from '../application/asset-input.ts';
+import { benefitName, benefitTexts, benefitMonths } from '../application/benefit-input.ts';
 import { holdText } from '../application/dividend-input.ts';
 import { intervalTexts, distanceText } from '../application/care-input.ts';
 import { PICTURE_NAME } from '../application/documents.ts';
@@ -165,6 +168,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-old-quote': `値段の記録は ${String(MAX_QUOTES)} までです。いっぱいなので、この古い日付のものは足せません。`,
   'too-many-dividends': `1 年の配当の予定は ${String(MAX_DIVIDENDS)} 回分までです。`,
   'too-old-dividend': `入った配当は ${String(MAX_DIVIDEND_RECORDS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
+  'too-many-benefits': `株主優待は、1 つの銘柄に ${String(MAX_BENEFITS)} つまでです。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
@@ -405,6 +409,7 @@ export const CONFLICT_NAMES = {
   quote: '値段',
   dividend: '配当の予定',
   dividendLog: '入った配当',
+  benefit: '株主優待',
   picture: PICTURE_NAME,
 };
 
@@ -656,6 +661,7 @@ interface Sized {
   readonly lots?: readonly object[];
   readonly trades?: readonly object[];
   readonly dividendLog?: readonly object[];
+  readonly benefits?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
@@ -675,10 +681,14 @@ export function shorteningText(product: Sized): string {
   // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
   const fuel = fillsOf(product).slice(-MIN_FILLS);
   const filled = fuel.length > 0 ? bytes(fuel) : 0;
-  const { lots = [], trades = [], dividendLog = [] } = product;
+  const { lots = [], trades = [], dividendLog = [], benefits = [] } = product;
   const owned = lots.length > 0 ? bytes(lots) : 0;
   if (owned >= 1024 && owned > Math.max(long, spare, files, pasted)) {
     return '持ち分の口座や店の名前を短くするか、使わない持ち分を消してください。';
+  }
+  const given = benefits.length > 0 ? bytes(benefits) : 0;
+  if (given >= 1024 && given > Math.max(long, spare, files, pasted, owned)) {
+    return '株主優待のメモを短くするか、使わない優待を消してください。';
   }
   const paid = dividendLog.length > 0 ? bytes(dividendLog) : 0;
   if (paid >= 1024 && paid > Math.max(long, spare, files, pasted, owned)) {
@@ -973,6 +983,20 @@ const dividendRecordText = (
     received !== undefined && `手取りの合計 ${amountText(received)}`,
   );
 
+const benefitText = (
+  benefit: Benefit,
+  asset: Asset | undefined,
+  amountText: AmountText,
+  countText: (text: string) => string,
+): string =>
+  linesOf(
+    benefitName(benefit),
+    benefit.months.length > 0 && `${benefitMonths(benefit.months)}に権利が決まる`,
+    ...benefitTexts(benefit, asset, amountText, countText),
+    benefit.unused && '使わない（利回りに入れない）',
+    benefit.note,
+  );
+
 const lotText = (
   lot: Lot,
   asset: Asset | undefined,
@@ -1028,6 +1052,7 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'trade':
     case 'dividend':
     case 'dividendLog':
+    case 'benefit':
       // 持っている数からも、額が分かる
       return true;
     case 'payment':
@@ -1142,6 +1167,12 @@ export function sideText(
       const record = conflict[side];
       return record ? dividendRecordText(record, own.asset ?? other.asset, amountText) : 'なし';
     }
+    case 'benefit': {
+      const benefit = conflict[side];
+      return benefit
+        ? benefitText(benefit, own.asset ?? other.asset, amountText, countText)
+        : 'なし';
+    }
     case 'schedule':
       return scheduleSummary(conflict[side]);
     case 'picture':
@@ -1197,6 +1228,7 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'quote',
       'dividend',
       'dividendLog',
+      'benefit',
     ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));

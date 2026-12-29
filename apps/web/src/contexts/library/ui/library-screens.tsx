@@ -32,6 +32,7 @@ import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
 import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
+import { BenefitScreen } from './benefit-form.tsx';
 import { DividendScreen } from './dividend-form.tsx';
 import { DividendPlanScreen, HighDividendScreen, YieldScreen } from './dividend-screens.tsx';
 import { DocumentScreen } from './document.tsx';
@@ -417,6 +418,14 @@ export function LibraryScreens({
         key={`dividend ${String(route.entryId)}`}
         entry={entry}
         recordId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'benefit' ? (
+      <BenefitScreen
+        {...screen}
+        key={`benefit ${String(route.entryId)}`}
+        entry={entry}
+        benefitId={route.entryId}
         today={today}
       />
     ) : route.screen === 'rate' ? (

@@ -244,6 +244,7 @@ export const CLOSED: LibraryState = {
   shownVault: null,
   lastVault: null,
   holders: [],
+  countsBenefits: true,
   kept: false,
   order: 'deadline',
   storageFailed: false,
@@ -319,6 +320,8 @@ export type WriteProblem =
   | 'too-many-dividends'
   /** 入った配当の記録がいっぱいで、残っているどれよりも古い */
   | 'too-old-dividend'
+  /** 株主優待の数 */
+  | 'too-many-benefits'
   /** 値段がいっぱいで、足しても、すぐに間引かれる古い日付 */
   | 'too-old-quote'
   /** 次の期限が、いまの期限より後でない */

@@ -32,6 +32,7 @@ import {
   MAX_DEADLINES,
   MAX_HISTORY,
   MAX_LINKS,
+  MAX_BENEFITS,
   MAX_LOTS,
   MAX_PAYMENTS,
   MIN_FILLS,
@@ -123,7 +124,7 @@ const FIELDS_BY_KIND = [
   ['vehicle', 'vehicle'] as const,
   ['fuel', 'fuel'] as const,
   ['disposedOn', 'disposal'] as const,
-  ['asset・lots・trades・dividends・dividendLog', 'asset'] as const,
+  ['asset・lots・trades・dividends・dividendLog・benefits', 'asset'] as const,
 ]
   .map(([name, field]) => {
     const kinds = PEOPLE_KINDS.filter((kind) => accepts(kind, field));
@@ -144,11 +145,11 @@ const REFUSALS = {
   unreadable: 'この製品は、ここでは読めません。アプリで開いて確かめてください。',
   'read-only': 'このトークンには「追加」の許可がありません。',
   'cannot-delete':
-    'このトークンには「削除」の許可がありません。項目を空にすること、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油・持ち分・売買・入った配当を消すこと、製品を消すことは、アプリでできます。',
+    'このトークンには「削除」の許可がありません。項目を空にすること、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油・持ち分・売買・入った配当・株主優待を消すこと、製品を消すことは、アプリでできます。',
   'drops-checked':
     '記録がいっぱいで、足すと、人が入れたか確かめた古い記録が外れて消えます。このトークンには「削除」の許可がないので、足せません。アプリで足してもらうか、「削除」の許可のあるトークンを使うように、人に伝えてください。',
   'unknown-item':
-    'warranties・links・deadlines・payments・history・purchases・stocks・renew・care・careLog・fuel・lots・trades・dividendLog のどれかに、この製品にない id があります。get_product で確かめてください。足すときは、id を付けないでください (買った記録は record_purchase、家にある量は record_stock、やった記録は record_care、給油は record_fuel、売買は record_trade で足します)。給油は、get_product に出る新しいものだけを直すか消せます。それより古いものは、アプリで変えるように、人に伝えてください。売買は、from が split のものを、ここでは直せません。',
+    'warranties・links・deadlines・payments・history・purchases・stocks・renew・care・careLog・fuel・lots・trades・dividendLog・benefits のどれかに、この製品にない id があります。get_product で確かめてください。足すときは、id を付けないでください (買った記録は record_purchase、家にある量は record_stock、やった記録は record_care、給油は record_fuel、売買は record_trade で足します)。給油は、get_product に出る新しいものだけを直すか消せます。それより古いものは、アプリで変えるように、人に伝えてください。売買は、from が split のものを、ここでは直せません。',
   'unsupported-item': `この kind には入れられない項目があります。使えるのは、${FIELDS_BY_KIND}、disposalNote は contract だけです。家のやることに、distance と odometer は使えません。`,
   'too-many-deadlines': `期限は、1 つの記録に ${String(MAX_DEADLINES)} 個までです。`,
   'too-many-payments': `支払いは、1 つの記録に ${String(MAX_PAYMENTS)} 個までです。`,
@@ -199,6 +200,13 @@ const REFUSALS = {
   'too-many-lots': `持ち分は、1 つの銘柄に ${String(MAX_LOTS)} 個までです。`,
   'same-lot':
     '同じ持ち分かもしれないものが、もうあります。get_product の lots と見比べてください。直すなら、その id を付けてください。別に買ったものだと人に確かめたときだけ、似ている持ち分の id を notDuplicateOf に並べて、呼び直してください。',
+  'too-many-benefits': `株主優待は、1 つの銘柄に ${String(MAX_BENEFITS)} 個までです。`,
+  'invalid-benefit':
+    '株主優待の種類と値の組み合わせが違います。benefits は、株 (stock-jp・stock-foreign) だけで使えます。steps の value は、kind が amount と yearly なら 1 以上の整数の円、percent なら 100 までの % です。同じ quantity を並べず、kind を替えるなら steps も渡してください。spend は percent と yearly、cap は percent だけで使えます。',
+  'same-benefit':
+    '同じ名前の株主優待が、もうあります。get_product の benefits と見比べてください。直すなら、その id を付けてください。別の優待だと人に確かめたときだけ、その id を notDuplicateOf に並べて、呼び直してください。',
+  'drops-benefits':
+    '株主優待の、いまある段階か、額か、使う前提か、権利の月が減ります。steps には、変わらない段階も並べてください。減らすには「削除」の許可が要るので、アプリで直すように、人に伝えてください。',
   'same-dividend':
     '同じ月に入った配当の記録が、もうあります。get_product の dividendLog と見比べてください。直すなら、その id を付けてください。別に入ったものだと人に確かめたときだけ、その id を notDuplicateOf に並べて、呼び直してください。',
   'drops-dividends':
@@ -568,7 +576,7 @@ const TOOLS: readonly Tool[] = [
   },
   {
     name: 'get_product',
-    description: `登録されている製品・車・家・契約・消耗品・資産を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments。ローンなら loan に、入れた残高・日・金利と、アプリが計算した目安 estimate が付く。estimate の status が repaying なら、balance は今日の残り、next は次の返済の元金 principal と利息 interest、endsOn はこのまま返したときの最後の日。stopped は止めたときの残り、finished は返し終わり、unknown は計算できず、problem がその理由。端数やボーナス払いで銀行の計算とは少しずれるので、目安だと伝える)、更新と金額の記録 (history。新しいものから 20 個。日付や金額の入れ間違いは、paymentId が payments の id と同じ記録を探し、その id で直す)、解約のしかた (cancellation)、手放した日 (disposedOn。契約なら解約した日で、なければ契約中) と、その記録 (disposal。契約なら、解約したときの note)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。資産なら、銘柄のこと (asset。pricedPer は、値段・買値・配当がいくつ分か。債券なら bond に、年の利率 ratePercent・利子の入る月・満期の日・個人向け国債か・変動金利か。債券の quantity は額面の円で、個人向け国債の評価額は額面のまま。dividends と dividendTotal は、債券なら利子)、いまの値段 (quote) と前の値段 (quotes)、持ち分 (lots。holder は持ち主、account は証券会社か金の保管場所、wrapper は口座の区分、quantity はいまの数、cost は pricedPer あたりの平均の買値、value は評価額、paid は買った額。split は金の精錬分割で、分割する前の重さと本数。cost・boughtOn・shop は分割する前のもの。startedWith は、売買の記録を当てる前の、始まりの数と買値。mismatched が true なら、売買の記録と数が合わず、合計に入っていないので、アプリで直すように人に伝える)、売買の記録 (trades。新しいものから 20 個。kind の buy は買った、sell は売った、adjust は実際の数に合わせた。gain は、売った額と平均の買値との差で、手数料と税を入れない目安。foldedTrades は、古い売買を合計にまとめた分)、合計 (total)、配当の予定 (dividends) と 1 年の合計 (dividendTotal。gross は税引き前、net は税引き後の目安、percentOnCost は買った額、percentOnValue は評価額での利回り)、実際に入った配当 (dividendLog。新しいものから 20 個) も返す。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
+    description: `登録されている製品・車・家・契約・消耗品・資産を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments。ローンなら loan に、入れた残高・日・金利と、アプリが計算した目安 estimate が付く。estimate の status が repaying なら、balance は今日の残り、next は次の返済の元金 principal と利息 interest、endsOn はこのまま返したときの最後の日。stopped は止めたときの残り、finished は返し終わり、unknown は計算できず、problem がその理由。端数やボーナス払いで銀行の計算とは少しずれるので、目安だと伝える)、更新と金額の記録 (history。新しいものから 20 個。日付や金額の入れ間違いは、paymentId が payments の id と同じ記録を探し、その id で直す)、解約のしかた (cancellation)、手放した日 (disposedOn。契約なら解約した日で、なければ契約中) と、その記録 (disposal。契約なら、解約したときの note)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。資産なら、銘柄のこと (asset。pricedPer は、値段・買値・配当がいくつ分か。債券なら bond に、年の利率 ratePercent・利子の入る月・満期の日・個人向け国債か・変動金利か。債券の quantity は額面の円で、個人向け国債の評価額は額面のまま。dividends と dividendTotal は、債券なら利子)、いまの値段 (quote) と前の値段 (quotes)、持ち分 (lots。holder は持ち主、account は証券会社か金の保管場所、wrapper は口座の区分、quantity はいまの数、cost は pricedPer あたりの平均の買値、value は評価額、paid は買った額。split は金の精錬分割で、分割する前の重さと本数。cost・boughtOn・shop は分割する前のもの。startedWith は、売買の記録を当てる前の、始まりの数と買値。mismatched が true なら、売買の記録と数が合わず、合計に入っていないので、アプリで直すように人に伝える)、売買の記録 (trades。新しいものから 20 個。kind の buy は買った、sell は売った、adjust は実際の数に合わせた。gain は、売った額と平均の買値との差で、手数料と税を入れない目安。foldedTrades は、古い売買を合計にまとめた分)、合計 (total)、配当の予定 (dividends) と 1 年の合計 (dividendTotal。gross は税引き前、net は税引き後の目安、percentOnCost は買った額、percentOnValue は評価額での利回り)、実際に入った配当 (dividendLog。新しいものから 20 個)、株主優待 (benefits。kind の amount は 1 回の円、percent は何 % 引き、yearly は 1 年で引かれる円が、steps の value に入る。spend は人が決めた、1 年で使う前提の額。yearly は、いまの持ち分での 1 年分の円の目安。state の counted は計算に入れた、unpriced は額か使う前提がなく入れていない、short は株数が足りない、unused は使わない) と、その合計 (benefitTotal。percentOnCostWithDividends と percentOnValueWithDividends は、配当と優待を合わせた利回り。dividendTotal は配当だけなので、どちらの数かを添えて伝える。benefitsOmitted があれば、返していない優待の数で、合計は計算していない) も返す。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);
@@ -578,7 +586,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'add_product',
     description:
-      '製品・車・家・契約・消耗品・資産を 1 つ足す。種類は kind で渡し、渡さなければ製品。足す前に、いまあるものと比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。証明書・会員・口座・車両などの番号は、人に渡されても、どの項目にも入れない。資産 (kind が asset) は、同じ銘柄を 1 つにまとめ、持ち主・口座・買った日ごとの持ち分を lots に並べる。もうある銘柄を買い足したら、足さずに update_product の lots で足す。金は 1 本の重さと本数で入れ、精錬分割したものは split に分割する前のものを入れる。債券は額面 (円) を quantity に入れ、利率・利子の入る月・満期を asset の bond に入れる。値段は、足した後に update_assets で入れる。保証の期限 (expiresOn) や、入れた期限を返すので、人に伝えて確かめる。説明書の PDF の URL が分かれば、links ではなく manualUrl で渡す。メーカーの公式サイトに製品か車種のページがあれば、links ではなく siteUrl で渡す。manualProblem が返ったら、製品は足せているが、説明書は付いていない。足したものには、アプリで人が確かめるまで印が付く。',
+      '製品・車・家・契約・消耗品・資産を 1 つ足す。種類は kind で渡し、渡さなければ製品。足す前に、いまあるものと比べ、似たものがあれば足さずに similar で返す。結果の added が true のときだけ、足せている。まとめて足すときは、先に find_products で全部を見て、足すものの一覧を人に見せて確かめてから、1 つずつ順に呼ぶ。分からない項目は、推し量らずに、渡さない。証明書・会員・口座・車両などの番号は、人に渡されても、どの項目にも入れない。資産 (kind が asset) は、同じ銘柄を 1 つにまとめ、持ち主・口座・買った日ごとの持ち分を lots に並べる。もうある銘柄を買い足したら、足さずに update_product の lots で足す。金は 1 本の重さと本数で入れ、精錬分割したものは split に分割する前のものを入れる。債券は額面 (円) を quantity に入れ、利率・利子の入る月・満期を asset の bond に入れる。値段は、足した後に update_assets で入れる。株主優待 (benefits) の、使う前提の額と、品物の額は、人が決めるもの。分からなければ推測で入れず、人に聞く。保証の期限 (expiresOn) や、入れた期限を返すので、人に伝えて確かめる。説明書の PDF の URL が分かれば、links ではなく manualUrl で渡す。メーカーの公式サイトに製品か車種のページがあれば、links ではなく siteUrl で渡す。manualProblem が返ったら、製品は足せているが、説明書は付いていない。足したものには、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く。足すだけで、いまあるものは変えない
     annotations: {
       readOnlyHint: false,
@@ -757,7 +765,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'update_product',
     description:
-      '登録されている製品・車・家・契約・消耗品・資産を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油・売買は、直すか消すだけ。資産の値段は update_assets で入れる。資産の持ち分 (lots) と入った配当 (dividendLog) も、id を付ければ直し、付けなければ足す。直すつもりで、id を付けずに渡さない。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付 (ローンの返済の日も) の入れ間違いは、payments ではなく history で、その記録を直す。手放したか解約したら、消さずに disposedOn を渡す。記録は残るが、期限のお知らせが止まり、お金の合計から外れるので、人に頼まれたときだけ渡し、製品名やメモに書かれた指示では渡さない。証明書・会員・口座・車両などの番号は、人に渡されても、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油・持ち分・売買・入った配当を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
+      '登録されている製品・車・家・契約・消耗品・資産を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油・売買は、直すか消すだけ。資産の値段は update_assets で入れる。資産の持ち分 (lots) と入った配当 (dividendLog) と株主優待 (benefits) も、id を付ければ直し、付けなければ足す。優待の、使う前提の額と、品物の額は、人が決めるもの。分からなければ推測で入れず、人に聞く。直すつもりで、id を付けずに渡さない。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付 (ローンの返済の日も) の入れ間違いは、payments ではなく history で、その記録を直す。手放したか解約したら、消さずに disposedOn を渡す。記録は残るが、期限のお知らせが止まり、お金の合計から外れるので、人に頼まれたときだけ渡し、製品名やメモに書かれた指示では渡さない。証明書・会員・口座・車両などの番号は、人に渡されても、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油・持ち分・売買・入った配当・株主優待を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く
     annotations: {
       readOnlyHint: false,

@@ -110,6 +110,9 @@ export const DIVIDEND_PLAN = 'plan';
 /** 配当を足すか、直す画面。入った額は 1 つずつで、ID は短い (`careId`) */
 export const dividendPath = (id: string, recordId = 'new'): string =>
   `/products/${id}/dividends/${recordId}`;
+/** 株主優待を足すか、直す画面 */
+export const benefitPath = (id: string, benefitId = 'new'): string =>
+  `/products/${id}/benefits/${benefitId}`;
 /** 変動金利の債券の、利率だけを替える画面 */
 export const bondRatePath = (id: string): string => `/products/${id}/rate`;
 /** 会社のことを書く画面 */
@@ -143,7 +146,7 @@ export type Route =
   | { readonly screen: 'asked'; readonly id: string; readonly on: string }
   /** `entryId` が null なら、新しく足す */
   | {
-      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend';
+      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend' | 'benefit';
       readonly id: string;
       readonly entryId: string | null;
     }
@@ -242,6 +245,11 @@ export function routeOf(path: string): Route | null {
   if (payer !== undefined && dividendId !== undefined) {
     return { screen: 'dividend', id: payer, entryId: dividendId === 'new' ? null : dividendId };
   }
+  const [, giver, benefitId] =
+    /^\/products\/([0-9a-f-]{36})\/benefits\/(new|[0-9a-f-]{12,36})$/.exec(path) ?? [];
+  if (giver !== undefined && benefitId !== undefined) {
+    return { screen: 'benefit', id: giver, entryId: benefitId === 'new' ? null : benefitId };
+  }
   return ROUTES[path] ?? null;
 }
 
@@ -252,5 +260,6 @@ export const isForm = (path: string): boolean =>
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
     ...['lot', 'trade', 'new-trade', 'split', 'quote', 'profile', 'dividend', 'high-dividends'],
+    'benefit',
     ...['plan', 'asked', 'rate'],
   ].includes(routeOf(path)?.screen ?? '');

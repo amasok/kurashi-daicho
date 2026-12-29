@@ -1,4 +1,6 @@
 import {
+  benefitYear,
+  type BenefitYear,
   type CalendarDate,
   type Dividend,
   type DividendPayment,
@@ -9,12 +11,15 @@ import {
   isBond,
   type LotDividend,
   lotDividend,
+  type LotYield,
   nextHoldOn,
   nextPaidIn,
   daysBetween,
   oneLine,
   paysDividends,
   plansDividends,
+  takesBenefits,
+  yieldsWithBenefits,
 } from '@torisetsu/domain/library';
 import { type AssetList, listAssets } from './assets.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
@@ -31,7 +36,12 @@ export interface DividendRow {
   readonly entry: ProductEntry;
   /** 選んだ人の持ち分のうち、配当の分かるもの */
   readonly lots: readonly { readonly lot: HeldLot; readonly dividend: LotDividend }[];
+  /** 現金の配当だけの合計 */
   readonly total: DividendTotal;
+  /** 選んだ人の持ち分でもらえる、株主優待 */
+  readonly benefits: BenefitYear;
+  /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
+  readonly yields: readonly LotYield[];
   /** 高配当の印 */
   readonly isHigh: boolean;
 }
@@ -41,15 +51,18 @@ export const dividendRows = ({ rows, today }: AssetList): DividendRow[] =>
   rows
     .filter(({ entry, lots }) => paysDividends(entry.product) && lots.length > 0)
     .map(({ entry, lots, figures }) => {
-      const found = lots.flatMap((lot, index) => {
-        const figure = figures[index];
-        const dividend = figure && lotDividend(entry.product, lot, figure, today);
-        return dividend ? [{ lot, dividend }] : [];
+      const held = lots.map((lot, index) => {
+        const figure = figures[index] ?? { value: undefined, cost: undefined };
+        return { lot, figures: figure, dividend: lotDividend(entry.product, lot, figure, today) };
       });
+      const found = held.flatMap(({ lot, dividend }) => (dividend ? [{ lot, dividend }] : []));
+      const benefits = benefitYear(entry.product, lots);
       return {
         entry,
         lots: found,
         total: dividendTotal(found.map(({ dividend }) => dividend)),
+        benefits,
+        yields: yieldsWithBenefits(benefits, held),
         isHigh: entry.product.asset?.highDividend === true,
       };
     });
@@ -77,29 +90,85 @@ export function shareRows(
     .sort((a, b) => (isHidden ? 0 : b.total.gross - a.total.gross) || byName(a, b));
 }
 
-export interface YieldList {
-  /** 利回りの高い順。配当の予定がないものは、最後 */
-  readonly rows: readonly (DividendRow & { readonly share: number })[];
-  readonly total: DividendTotal;
-  /** 配当の予定がなく、計算に入れていない銘柄の数 */
-  readonly unplanned: number;
+/** 株主優待を記録してあるか。なければ、優待を入れるかどうかを選ばせない */
+export const hasBenefits = (
+  product: Pick<ProductEntry['product'], 'kind' | 'asset' | 'benefits'>,
+) => takesBenefits(product) && (product.benefits ?? []).length > 0;
+
+/** 利回りに優待を入れるか。記録が 1 つもなければ、選んだものによらず、配当だけ */
+export const benefitChoice = ({
+  entries,
+  countsBenefits,
+}: Pick<LibraryState, 'entries' | 'countsBenefits'>) => {
+  const canChoose = entries.some((entry) => isInUse(entry) && hasBenefits(entry.product));
+  return { canChoose, counts: canChoose && countsBenefits };
+};
+
+/** 選んだほうの利回りに使う持ち分 */
+export const countedLots = (
+  { lots, yields }: Pick<DividendRow, 'lots' | 'yields'>,
+  counts: boolean,
+): readonly Pick<LotYield, 'yearly' | 'gross' | 'net' | 'value' | 'cost'>[] =>
+  counts ? yields : lots.map(({ dividend }) => dividend);
+
+export interface YieldRow extends DividendRow {
+  /** 選んだほうの合計 */
+  readonly shown: DividendTotal;
+  /** 計算に入れたか */
+  readonly isCounted: boolean;
+  readonly share: number;
 }
 
-/** @param only 高配当の印のあるものだけにするか、配当の予定のあるものすべてにするか */
-export function listYields(all: readonly DividendRow[], only: 'high' | 'all'): YieldList {
-  const rows = all.filter(({ isHigh, lots }) => (only === 'high' ? isHigh : lots.length > 0));
-  const total = totalOfRows(rows);
-  const rank = ({ lots, total: { onCost } }: DividendRow) =>
-    lots.length === 0 ? -2 : (onCost ?? -1);
+export interface YieldList {
+  /** 利回りの高い順。計算に入れていないものは、最後 */
+  readonly rows: readonly YieldRow[];
+  readonly total: DividendTotal;
+  /** 配当の予定 (優待を入れるなら、数えた優待も) がなく、計算に入れていない銘柄の数 */
+  readonly unplanned: number;
+  /** この一覧の、現金の配当の 1 年分 */
+  readonly paid: number;
+  readonly benefits: Pick<BenefitYear, 'yen' | 'unpriced'>;
+}
+
+/** 銘柄をまたいだ優待の合計と、円に直せずに入れていない優待の数 */
+export const benefitsOfRows = (
+  rows: readonly Pick<DividendRow, 'benefits'>[],
+): Pick<BenefitYear, 'yen' | 'unpriced'> => ({
+  yen: rows.reduce((all, { benefits }) => all + benefits.yen, 0),
+  unpriced: rows.reduce((all, { benefits }) => all + benefits.unpriced, 0),
+});
+
+/**
+ * @param only 高配当の印のあるものだけにするか、計算に入るものすべてにするか
+ * @param counts 優待を入れるか。並びも全体も、選んだほうで決める
+ */
+export function listYields(
+  all: readonly DividendRow[],
+  only: 'high' | 'all',
+  counts = false,
+): YieldList {
+  const wanted = all.filter(({ isHigh }) => only === 'all' || isHigh);
+  const rows = wanted
+    .map((row) => {
+      const counted = countedLots(row, counts);
+      return { ...row, shown: dividendTotal(counted), isCounted: counted.length > 0 };
+    })
+    .filter(({ isCounted }) => only === 'high' || isCounted);
+  const total = dividendTotal(rows.flatMap((row) => countedLots(row, counts)));
+  const rank = ({ isCounted, shown: { onCost } }: Omit<YieldRow, 'share'>) =>
+    isCounted ? (onCost ?? -1) : -2;
   return {
     rows: rows
-      .map((row) => ({ ...row, share: total.yearly > 0 ? row.total.yearly / total.yearly : 0 }))
+      .map((row) => ({ ...row, share: total.yearly > 0 ? row.shown.yearly / total.yearly : 0 }))
       .sort(
         (a, b) =>
-          rank(b) - rank(a) || (b.total.onValue ?? -1) - (a.total.onValue ?? -1) || byName(a, b),
+          rank(b) - rank(a) || (b.shown.onValue ?? -1) - (a.shown.onValue ?? -1) || byName(a, b),
       ),
     total,
-    unplanned: rows.filter(({ lots }) => lots.length === 0).length,
+    unplanned: rows.filter(({ isCounted }) => !isCounted).length,
+    paid: totalOfRows(rows).yearly,
+    // 円に直せない優待しかない銘柄は、一覧には出ないので、外す前に数える
+    benefits: benefitsOfRows(wanted),
   };
 }
 
@@ -207,7 +276,10 @@ export interface HighChoice {
   readonly isHigh: boolean;
   /** 買った額での利回り。求められなければ undefined */
   readonly onCost: number | undefined;
+  /** 配当の予定 (優待を入れるなら、数えた優待も) がある */
   readonly isPlanned: boolean;
+  /** `onCost` に優待を入れたか */
+  readonly hasBenefits: boolean;
 }
 
 /**
@@ -215,7 +287,7 @@ export interface HighChoice {
  * 「見るだけ」のものと直せないものは入れない
  */
 export function highChoices(
-  state: Pick<LibraryState, 'entries' | 'vaults'>,
+  state: Pick<LibraryState, 'entries' | 'vaults' | 'countsBenefits'>,
   today: CalendarDate,
 ): HighChoice[] {
   const can = state.entries.filter(
@@ -226,15 +298,20 @@ export function highChoices(
       plansDividends(entry.product) &&
       vaultOf(state, entry)?.canChange !== false,
   );
+  const { counts } = benefitChoice(state);
   const planned = new Map(
-    dividendRows(listAssets(can, [], today, true)).map((row) => [row.entry.id, row.total]),
+    dividendRows(listAssets(can, [], today, true)).map((row) => {
+      const counted = countedLots(row, counts);
+      return [row.entry.id, { onCost: dividendTotal(counted).onCost, count: counted.length }];
+    }),
   );
   return can
     .map((entry) => ({
       entry,
       isHigh: entry.product.asset?.highDividend === true,
       onCost: planned.get(entry.id)?.onCost,
-      isPlanned: dividendsOf(entry.product).length > 0,
+      isPlanned: dividendsOf(entry.product).length > 0 || (planned.get(entry.id)?.count ?? 0) > 0,
+      hasBenefits: counts && hasBenefits(entry.product),
     }))
     .sort(byName);
 }
