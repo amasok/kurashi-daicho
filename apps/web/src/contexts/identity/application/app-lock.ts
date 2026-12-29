@@ -212,7 +212,9 @@ export function createAppLock(ports: AppLockPorts) {
 
   /** 置いた設定を変える。ほかのタブが先に切っていたら、それに合わせる */
   async function change(accountId: string, next: (lock: AppLock) => AppLock | null) {
-    adopt(await store.update(accountId, next));
+    const kept = await store.update(accountId, next);
+    // 書く間に閉じたら、切ったことは開いた後に読み直す。いま捨てると、開くのに使うものがなくなる
+    if (kept || !isIn('locked')) adopt(kept);
     tabs.announce();
   }
 
@@ -268,6 +270,7 @@ export function createAppLock(ports: AppLockPorts) {
       const next = await store.update(accountId, (held) => ({ ...held, rpId, passkeys, recovery }));
       // 待つ間に、切ったか、別の人の設定に替わったかもしれない
       if (next && isLockOf(accountId)) adopt(next);
+      else if (!next) await reread();
     } catch {
       // つながったら、また聞く
     }
@@ -309,7 +312,8 @@ export function createAppLock(ports: AppLockPorts) {
       if (view.screen !== 'open') {
         refreshed = '';
         account = '';
-        void release();
+        // ログアウトしたら、消えた設定を覚えたままにしない
+        void reread();
         return;
       }
       const opened = `${view.account.accountId} ${String(view.account.deviceId)}`;
@@ -354,6 +358,8 @@ export function createAppLock(ports: AppLockPorts) {
       const isOpen = await attempt(method, (current) => verify(method, keys, current));
       if (!isOpen) return;
       open();
+      // 閉じている間に、ほかのタブが切ったり、長さを変えたりしたかもしれない
+      await reread();
       await dropUnusable();
     },
 

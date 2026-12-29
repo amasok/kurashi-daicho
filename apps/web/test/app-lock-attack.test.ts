@@ -298,7 +298,7 @@ describe('締め出さない', () => {
     expect(tab.state().phase).toBe('open');
   });
 
-  it('切る書き込みの途中で閉じても、戻れば開く', async () => {
+  it('切る書き込みの途中で閉じても、1 度確かめれば開く', async () => {
     const { lock, authenticator, store } = await setUpOn(0);
     const answer = authenticator.hold();
     const disabling = lock.disable('passkey');
@@ -312,7 +312,9 @@ describe('締め出さない', () => {
     write();
     await disabling;
     lock.returned();
-    await expect.poll(() => lock.state().phase).toBe('open');
+    expect(lock.state()).toMatchObject({ phase: 'locked', canUsePasskey: true });
+    await lock.unlock('passkey');
+    expect(lock.state()).toMatchObject({ phase: 'open', delay: null });
     expect(store.lock).toBeNull();
   });
 });

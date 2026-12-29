@@ -18,7 +18,7 @@ const DELAYS: Record<LockDelay, string> = {
 type Change = 'on' | 'off' | LockDelay;
 
 /** このアカウントで、確かめに使えるパスキーがあるか。つながっていなければ分からない */
-export type UsablePasskeys = 'unknown' | 'none' | 'login-only' | 'usable';
+export type UsablePasskeys = 'unknown' | 'unsupported' | 'none' | 'login-only' | 'usable';
 
 /** 端末だけの設定。入れるときだけ、つながっている必要がある */
 export function AppLockChoice({
@@ -164,6 +164,7 @@ export function AppLockChoice({
 
 const REASONS: Record<UsablePasskeys, string> = {
   unknown: 'つながっているときに入れられます。',
+  unsupported: 'このブラウザでは、パスキーを使えません。',
   none: 'パスキーを足すと使えます。',
   'login-only': '鍵を開けるパスキーを足すと使えます。',
   usable: '',

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { AppLockControl } from '../contexts/identity/index.ts';
 import { AppLockScreen } from '../contexts/identity/ui/app-lock-screen.tsx';
 import { finish } from './motion/stage.ts';
+import { holdPath } from './use-path.ts';
 
 /** 画面が見えなくなった・戻ったことと、撮影などで離れることを、ロックに伝える */
 export function watchAway(lock: AppLockControl): void {
@@ -94,9 +95,11 @@ function takeOut(root: HTMLElement, place: HTMLElement): () => void {
       ? [{ element, left: element.scrollLeft, top: element.scrollTop }]
       : [],
   );
+  const release = holdPath();
   root.replaceWith(place);
   window.scrollTo(0, 0);
   return () => {
+    release();
     place.replaceWith(root);
     // このアプリのダイアログは、どれも最前面に出す
     for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog[open]')) {

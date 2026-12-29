@@ -52,6 +52,17 @@ const turn = (page: Page, visibility: 'hidden' | 'visible') =>
     document.dispatchEvent(new Event('visibilitychange'));
   }, visibility);
 
+/** ブラウザの「戻る」(-1)「進む」(1)。画面に届くまで待つ */
+const travel = (page: Page, delta: number) =>
+  page.evaluate(
+    (by) =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => setTimeout(resolve), { once: true });
+        window.history.go(by);
+      }),
+    delta,
+  );
+
 async function openWithRecoveryKey(page: Page, recoveryKey: string) {
   await press(page, '復旧キーで開く');
   await page.getByLabel('復旧キー', { exact: true }).fill(recoveryKey);
@@ -118,12 +129,20 @@ test('離れて 1 分で閉じ、開くと、入力の途中から続けられ�
   await page.clock.fastForward(60_000);
   await turn(page, 'visible');
   await hidesContents(page, '炊飯器');
+  // 閉じている間に「戻る」を続けて押しても、裏の画面は移らない
+  const url = page.url();
+  await travel(page, -1);
+  await travel(page, -1);
+  expect(page.url()).toBe(url);
   await press(page, 'パスキーで開く');
   await expect(name).toHaveValue('架空の炊飯器');
   await expect(name).toBeFocused();
   await name.press('End');
   await name.pressSequentially('2');
   await expect(name).toHaveValue('架空の炊飯器2');
+  // 開いた後は、いつもどおり戻れる
+  await travel(page, -1);
+  await expect(name).toHaveCount(0);
 });
 
 test('下から出るシートを開いたまま閉じても、同じところから続けられる', async ({ page }) => {
@@ -147,14 +166,16 @@ test('下から出るシートを開いたまま閉じても、同じところ�
   await sheet.getByRole('button', { name: 'やめる' }).click();
   await expect(sheet).toHaveCount(0);
 
-  // 閉じている間に「進む」でシートに着いても、壊れない
+  // 閉じている間の「進む」では、裏の画面は移らない
   await turn(page, 'hidden');
   await page.clock.fastForward(60_000);
   await turn(page, 'visible');
-  await page.goForward();
+  const path = new URL(page.url()).pathname;
+  await travel(page, 1);
   await press(page, 'パスキーで開く');
-  await expect(sheet).toBeVisible();
-  expect(await sheet.evaluate((dialog) => dialog.matches(':modal'))).toBe(true);
+  await expect(tab(page, '期限')).toBeVisible();
+  await expect(page).toHaveURL((url) => url.pathname === path);
+  await expect(sheet).toHaveCount(0);
 });
 
 test('認証器が返らなくても、押し直すか、復旧キーで開ける', async ({ page }) => {

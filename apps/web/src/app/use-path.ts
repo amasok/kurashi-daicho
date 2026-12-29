@@ -25,9 +25,28 @@ const listeners = new Set<() => void>();
 let isBacking = false;
 export const isLeaving = (): boolean => isBacking;
 
+/** 画面を閉じている間の、いまの場所 */
+let held: { readonly state: unknown; readonly url: string } | null = null;
+const here = () => ({ state: window.history.state as unknown, url: window.location.href });
+
+/**
+ * 画面を閉じている間、ブラウザの「戻る」「進む」では移らない。見えていない画面の、入力の途中のものを失わないため
+ * @returns また移れるようにする
+ */
+export function holdPath(): () => void {
+  held = here();
+  return () => {
+    held = null;
+  };
+}
+
 function moved(event: PopStateEvent): void {
   const isBack = isBacking;
   isBacking = false;
+  if (held && !isBack) {
+    window.history.pushState(held.state, '', held.url);
+    return;
+  }
   settle();
   // 前の画面が残っているうちに写す
   leave(currentPath(), 'pop', {
@@ -35,6 +54,7 @@ function moved(event: PopStateEvent): void {
     // iPhone では、アプリのボタンでない「戻る」は、ほぼ端からの払い。動きは OS がもう付けている
     byOs: event.hasUAVisualTransition || (isApple && !isBack),
   });
+  if (held) held = here();
   for (const listener of listeners) listener();
 }
 
@@ -81,6 +101,7 @@ export function goTo(
     window.history.pushState(FROM_APP, '', path);
     if (!keepsPlace) window.scrollTo(0, 0);
   }
+  if (held) held = here();
   for (const listener of listeners) listener();
 }
 

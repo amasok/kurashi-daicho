@@ -386,7 +386,8 @@ function usableOf(
   isSupported: boolean,
 ): UsablePasskeys {
   if (!online || typeof summary !== 'object') return 'unknown';
-  if (summary.passkeys.length === 0 || !isSupported) return 'none';
+  if (!isSupported) return 'unsupported';
+  if (summary.passkeys.length === 0) return 'none';
   return summary.passkeys.some(({ opensKeys }) => opensKeys) ? 'usable' : 'login-only';
 }
 

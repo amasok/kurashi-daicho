@@ -284,6 +284,40 @@ describe('閉じる・開く', () => {
     expect(tab.state().delay).toBeNull();
   });
 
+  it('閉じている間に、ほかのタブで切ったり延ばしたりしたら、開いた後に合わせる', async () => {
+    const { lock, open } = await setUpLocked();
+    await lock.setDelay(0, null);
+    const tab = await open();
+    await lock.setDelay(300_000, 'passkey');
+    await tab.unlock('passkey');
+    expect(tab.state()).toMatchObject({ phase: 'open', delay: 300_000 });
+    await lock.setDelay(0, null);
+    await settle();
+    tab.left();
+    expect(tab.state().phase).toBe('locked');
+    await lock.disable('passkey');
+    await tab.unlock('passkey');
+    tab.left();
+    tab.returned();
+    expect(tab.state()).toMatchObject({ phase: 'open', delay: null });
+  });
+
+  it('切るのを書いている間に閉じても、パスキーで開ける', async () => {
+    const { lock, store } = await setUpLocked();
+    await lock.setDelay(0, null);
+    const write = store.update.bind(store);
+    store.update = (accountId, change) => {
+      lock.left();
+      return write(accountId, change);
+    };
+    await lock.disable('passkey');
+    lock.returned();
+    expect(store.lock).toBeNull();
+    expect(lock.state()).toMatchObject({ phase: 'locked', canUsePasskey: true });
+    await lock.unlock('passkey');
+    expect(lock.state()).toMatchObject({ phase: 'open', delay: null });
+  });
+
   it('ほかのタブで入れたら、開いているタブにも効く', async () => {
     const { open, pass } = await setUp();
     const [one, other] = [await open(), await open()];
@@ -336,6 +370,20 @@ describe('アカウントの変化', () => {
     tab.follow(entry);
     await settle();
     expect(tab.state().phase).toBe('open');
+  });
+});
+
+describe('ログアウト', () => {
+  it('した後は、離れて戻っても閉じない', async () => {
+    const { lock, pass, store } = await setUpLocked();
+    store.guarded = false;
+    lock.follow(entry);
+    await settle();
+    expect(lock.state().delay).toBeNull();
+    lock.left();
+    pass(MINUTE);
+    lock.returned();
+    expect(lock.state().phase).toBe('open');
   });
 });
 
