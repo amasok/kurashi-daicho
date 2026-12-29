@@ -6,6 +6,7 @@ export {
   editorOf,
   losesChecked,
   markChecked,
+  markItemChecked,
   uncheckedItems,
 } from './agent-mark.ts';
 export { agentText, hasHiddenText, sameToAgent } from './agent-text.ts';

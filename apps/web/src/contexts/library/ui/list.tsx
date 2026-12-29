@@ -86,14 +86,17 @@ export function ListPane({
   const ofKind = (items: readonly ListItem[]) =>
     chosen === null ? items : items.filter(({ entry }) => kindOf(entry.product) === chosen);
   const found = ofKind(shown);
-  const waiting = found.filter(({ entry }) => needsCheck(state, entry));
-  const listed = unchecked ? waiting : found;
+  const toCheck = (items: readonly ListItem[]) =>
+    items.filter(({ entry }) => needsCheck(state, entry));
+  // 手放したものと解約済みの契約も数える。エージェントが付けた日に、人が気づけるように
+  const waiting = toCheck([...found, ...ofKind(shownDisposed)]);
+  const listed = unchecked ? toCheck(found) : found;
   const { state: signals } = useReminders();
   const now = useNow();
   /** 済んだ、1 回だけのリマインダー。確かめるものは、畳まずに出す */
   const over = unchecked ? [] : listed.filter(({ entry }) => isOver(entry, signals.done, now));
   const items = over.length > 0 ? listed.filter((item) => !over.includes(item)) : listed;
-  const disposed = unchecked ? [] : ofKind(shownDisposed);
+  const disposed = unchecked ? toCheck(ofKind(shownDisposed)) : ofKind(shownDisposed);
   const canPick =
     writableVaults(state.vaults).length > 1 &&
     [...items, ...disposed].some(({ entry }) => isMovable(state, entry));

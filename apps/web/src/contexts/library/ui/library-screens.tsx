@@ -159,7 +159,9 @@ export function LibraryScreens({
   }
   if (route.screen !== topName && !isSheet && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
-  if (unchecked && !items.some(({ entry }) => needsCheck(state, entry))) setUnchecked(false);
+  if (unchecked && ![...items, ...disposed].some(({ entry }) => needsCheck(state, entry))) {
+    setUnchecked(false);
+  }
   if (kind !== null && !filterKinds(items, disposed).includes(kind)) setKind(null);
 
   if (state.status === 'unavailable') {

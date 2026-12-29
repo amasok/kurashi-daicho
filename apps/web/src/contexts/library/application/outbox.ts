@@ -5,6 +5,7 @@ import {
   expiredDocuments,
   filesInUse,
   fittedFuel,
+  markItemChecked,
   MAX_FILES,
   MAX_LIVE_RECORD_BYTES,
   type MergeResult,
@@ -120,14 +121,15 @@ export function withDeletion(product: Product, deletedAt: number | null): Produc
   return deletedAt === null ? marked : { ...marked, deletedAt };
 }
 
-/** 手放した記録だけを変える。前の画面で取り消して、日のないまま残ったものも片付ける */
+/** 手放した記録だけを変える。前の画面で取り消して、日のないまま残ったものも片付ける。人がするので、確かめたことにする */
 export function withDisposal(
   product: Product,
   disposedOn: CalendarDate | null,
   editedAt: number,
   disposal: Disposal = {},
 ): Product {
-  const marked = { ...product, editedAt };
+  const checked = markItemChecked(markItemChecked(product, 'disposedOn'), 'disposal');
+  const marked = { ...checked, editedAt };
   delete marked.disposedOn;
   delete marked.disposal;
   if (disposedOn === null) return marked;

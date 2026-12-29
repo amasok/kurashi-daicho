@@ -1,11 +1,12 @@
 // 呼び名・購入価格・メモ・手放した日が、どの道を通っても消えないこと。製品は架空のもの
-import type { CalendarDate, Product } from '@torisetsu/domain/library';
+import { type CalendarDate, editedByAgent, type Product } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type DisposalInput,
   disposalMistake,
   toDisposal,
 } from '../src/contexts/library/application/entry-input.ts';
+import { withDisposal } from '../src/contexts/library/application/outbox.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount } from '../src/contexts/library/index.ts';
 import {
@@ -158,6 +159,17 @@ describe('手放した記録', () => {
     expect(await second.dispose(only(second), null)).toBeNull();
     expect(only(second).product).not.toHaveProperty('disposal');
     expect(only(second).product).not.toHaveProperty('disposedOn');
+  });
+
+  it('エージェントが付けた解約を人が戻すと、確かめる印も外れる', () => {
+    const base = {
+      ...{ format: 1, kind: 'contract', name: '架空の回線' },
+      ...{ warranties: [], documents: [], editedAt: 1 },
+    } as Product;
+    const ended = { ...base, disposedOn: DISPOSED_ON, disposal: { note: '乗り換え' }, name: '別' };
+    const marked = editedByAgent(base, ended, '手伝い', 2);
+    expect(marked.agent?.unchecked).toEqual(['name', 'disposedOn', 'disposal']);
+    expect(withDisposal(marked, null, 3).agent?.unchecked).toEqual(['name']);
   });
 
   it('日だけが必ず要る。先の日と、読めない金額は断る', () => {
