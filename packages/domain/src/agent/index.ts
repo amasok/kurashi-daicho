@@ -81,12 +81,50 @@ export function agentPauseOf(
 export const loosensIdle = (from: AgentIdleDays, to: AgentIdleDays): boolean =>
   from !== null && (to === null || to > from);
 
+/** いつもの国として覚える数の上限 */
+export const MAX_AGENT_COUNTRIES = 3;
+
+/** 国が分からない。いつもの国にはできない */
+export const UNKNOWN_COUNTRY = 'XX';
+/** 発信元を隠す仕組みの Tor。国ではないので、いつもの国にはできない */
+export const TOR_COUNTRY = 'T1';
+
+/** いつもの国にできる、2 文字の符号か */
+export const isCountry = (code: string): boolean =>
+  /^[A-Z]{2}$/.test(code) && code !== UNKNOWN_COUNTRY;
+
+/** 国の名前。知らない符号は、そのまま返す */
+export function countryName(code: string): string {
+  if (code === TOR_COUNTRY) return 'Tor（発信元を隠す仕組み）';
+  if (!isCountry(code)) return '分からない国';
+  return new Intl.DisplayNames('ja', { type: 'region', style: 'short' }).of(code) ?? code;
+}
+
+const JAPAN = 9 * 60 * 60_000;
+
+/** 使った記録を残す日数。今日も入れて数える */
+export const AGENT_USE_DAYS = 30;
+/** 使った記録の「日」。日本の日付 (YYYY-MM-DD) */
+export const agentUseDay = (time: number): string =>
+  new Date(time + JAPAN).toISOString().slice(0, 10);
+/** この日から後の記録を見せる。前のものは消す */
+export const oldestAgentUseDay = (now: number): string =>
+  agentUseDay(now - (AGENT_USE_DAYS - 1) * DAY);
+
 /** 許すほうの変更。鍵を開いてから行う */
 export type AgentLoosening =
-  { readonly change: 'resume' } | { readonly change: 'idle'; readonly idleDays: AgentIdleDays };
+  | { readonly change: 'resume' }
+  | { readonly change: 'idle'; readonly idleDays: AgentIdleDays }
+  | { readonly change: 'allow-country'; readonly country: string }
+  /** どの国からでも使えるようにする */
+  | { readonly change: 'anywhere' };
 
 /** 止めるほうの変更。急いでできるように、鍵の証しを求めない */
 export type AgentTightening =
-  { readonly change: 'pause' } | { readonly change: 'idle'; readonly idleDays: AgentIdleDays };
+  | { readonly change: 'pause' }
+  | { readonly change: 'idle'; readonly idleDays: AgentIdleDays }
+  | { readonly change: 'forbid-country'; readonly country: string }
+  /** いつもの国からだけ使えるように戻す */
+  | { readonly change: 'usual-countries' };
 
 export type AgentRestChange = AgentLoosening | AgentTightening;

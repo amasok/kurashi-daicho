@@ -2,6 +2,8 @@ import {
   AGENT_IDLE_DAYS,
   AGENT_PAUSES,
   AGENT_VAULT_SETTINGS,
+  isCountry,
+  MAX_AGENT_COUNTRIES,
   MAX_AGENT_NAME_LENGTH,
   MAX_AGENT_SHARED_VAULTS,
 } from '@torisetsu/domain/agent';
@@ -21,6 +23,11 @@ const encryptedNameSchema = base64UrlBetween(30, 29 + MAX_AGENT_NAME_LENGTH * 3)
 
 /** 何日使わなかったら止めるか。null は、自動では止めない */
 const idleDaysSchema = z.literal(AGENT_IDLE_DAYS).nullable();
+
+/** いつもの国にできる、2 文字の符号 */
+const countrySchema = z.string().refine(isCountry);
+/** 使われた国。分からないもの (`XX`) と Tor (`T1`) も入る */
+const placeSchema = z.string().regex(/^[A-Z][A-Z0-9]$/);
 
 const tokenShape = {
   /** 端末が作る。トークンそのものとは無関係の乱数 */
@@ -94,12 +101,50 @@ export const listAgentTokensResponseSchema = z.object({
           isOutdated: z.boolean(),
         })
         .optional(),
+      /** 使える国のこと。1 つ前の Worker は返さない */
+      places: z
+        .object({
+          /** どの国からでも使える */
+          anywhere: z.boolean(),
+          /** いつもの国。まだ覚えていなければ null */
+          countries: z.array(countrySchema).max(MAX_AGENT_COUNTRIES).nullable(),
+          /** 断った国と、その日のはじめの日時。新しい順。いまは使える国は入れない */
+          blocked: z.array(z.object({ country: placeSchema, at: timestampSchema })),
+        })
+        .optional(),
     }),
   ),
 });
 export type ListAgentTokensResponse = z.infer<typeof listAgentTokensResponseSchema>;
 
-/** `PUT /api/agent/tokens/:id`。再開と、止まるまでを長くするのは、証しが要る */
+/** `GET /api/agent/tokens/:id/uses`。日ごとの、使った場所と回数。新しい日が先 */
+export const agentUsesResponseSchema = z.object({
+  uses: z.array(
+    z.object({
+      /** 日本の日付 */
+      day: z.iso.date(),
+      /** null は、1 日に残せる数を超えた分をまとめた「そのほか」 */
+      place: z
+        .object({
+          country: placeSchema,
+          /** ネットワークの番号。分からなければ 0 */
+          asn: z.int().nonnegative(),
+          /** ネットワークの名前。分からなければ空 */
+          network: z.string(),
+          /** 残っている前の記録に、同じ国とネットワークがなかった */
+          isNew: z.boolean(),
+        })
+        .nullable(),
+      reads: z.int().nonnegative(),
+      writes: z.int().nonnegative(),
+      deletes: z.int().nonnegative(),
+      lastAt: timestampSchema,
+    }),
+  ),
+});
+export type AgentUsesResponse = z.infer<typeof agentUsesResponseSchema>;
+
+/** `PUT /api/agent/tokens/:id`。再開・止まるまでを長くする・使える国を増やすのは、証しが要る */
 export const changeAgentTokenRequestSchema = z.discriminatedUnion('change', [
   z.strictObject({ change: z.literal('pause') }),
   z.strictObject({ change: z.literal('resume'), authKey: base64Url(32) }),
@@ -108,6 +153,14 @@ export const changeAgentTokenRequestSchema = z.discriminatedUnion('change', [
     idleDays: idleDaysSchema,
     authKey: base64Url(32).optional(),
   }),
+  z.strictObject({
+    change: z.literal('allow-country'),
+    country: countrySchema,
+    authKey: base64Url(32),
+  }),
+  z.strictObject({ change: z.literal('anywhere'), authKey: base64Url(32) }),
+  z.strictObject({ change: z.literal('forbid-country'), country: countrySchema }),
+  z.strictObject({ change: z.literal('usual-countries') }),
 ]);
 export type ChangeAgentTokenRequest = z.infer<typeof changeAgentTokenRequestSchema>;
 

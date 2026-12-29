@@ -276,6 +276,10 @@ function agentsText({ list }: AgentsState): string {
   if (list.agents.some(({ rest: pausing }) => pausing?.triedOn)) {
     return '一時停止している間に、使おうとされました';
   }
+  const recent = Date.now() - 7 * 24 * 60 * 60_000;
+  if (list.agents.some(({ places }) => places?.blocked.some(({ at }) => at > recent))) {
+    return 'いつもと違う国から使われたので、止めました';
+  }
   return rest.length === 0
     ? `${nameOf(first)} をつないでいます`
     : `${nameOf(first)} など ${String(list.agents.length)} つをつないでいます`;

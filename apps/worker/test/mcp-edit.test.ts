@@ -744,7 +744,7 @@ describe('上限', () => {
 });
 
 describe('料金', () => {
-  it('直す・消す 1 回で書く行は 8 行まで。書かないときは、呼んだ回数の 1 行だけ', async () => {
+  it('直す・消す 1 回で書く行は 9 行まで。書かないときは、呼んだ回数と使った記録の 2 行だけ', async () => {
     const { DB, written } = meteredD1(env.DB);
     const { remover, register } = await setUp({ DB });
     const id = await register();
@@ -755,12 +755,12 @@ describe('料金', () => {
     };
     const input = { id, version: 1, price: 1 };
     // 呼んだ回数 1、直すか消した回数 1、製品を書く 6
-    expect(await rowsOf(() => update(remover, input))).toBe(8);
-    expect(await rowsOf(() => update(remover, input))).toBe(1);
-    expect(await rowsOf(() => update(remover, { ...input, price: 2 }))).toBe(1);
+    expect(await rowsOf(() => update(remover, input))).toBe(9);
+    expect(await rowsOf(() => update(remover, input))).toBe(2);
+    expect(await rowsOf(() => update(remover, { ...input, price: 2 }))).toBe(2);
     const target = { id, version: 2, name: FULL.name };
-    expect(await rowsOf(() => remove(remover, target))).toBe(8);
-    expect(await rowsOf(() => remove(remover, target))).toBe(1);
+    expect(await rowsOf(() => remove(remover, target))).toBe(9);
+    expect(await rowsOf(() => remove(remover, target))).toBe(2);
     expect(await rowsOf(() => remover.result('update_product', {}))).toBe(0);
   });
 

@@ -487,6 +487,7 @@ export const NOTICE_KINDS = [
   'withdrawn',
   'withdrawal-cancelled',
   'waitlist-approved',
+  'agent-blocked',
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
@@ -498,6 +499,9 @@ export const IMPORTANT_NOTICES: readonly NoticeKind[] = [
   'email-changed',
   'withdrawn',
 ];
+
+/** 鍵は変わっていない知らせ。ほかの知らせの枠を使い切らないように、数を別にし、いつも後に送る */
+export const LATER_NOTICES: readonly NoticeKind[] = ['agent-blocked'];
 
 /** 鍵の変更などを、本人に知らせるメール */
 export interface Notice {

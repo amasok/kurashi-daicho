@@ -825,7 +825,7 @@ describe('共有の保管庫', () => {
 });
 
 describe('費用', () => {
-  it('自分だけの保管庫なら、1 件 7 行と、呼んだ 1 行', async () => {
+  it('自分だけの保管庫なら、1 件 7 行と、呼んだ 2 行', async () => {
     const { DB, written } = meteredD1(env.DB);
     const { id, update, updateAll, add } = await start(STOCK, { DB });
     // はじめの 1 回で、日ごとの行を作っておく
@@ -833,7 +833,7 @@ describe('費用', () => {
     const others = [id, await add(STOCK), await add(STOCK)];
     const before = written();
     await updateAll(others.map((key) => ({ id: key, ...price(2800) })));
-    expect(written() - before).toBe(3 * (1 + 7));
+    expect(written() - before).toBe(3 * (2 + 7));
   });
 
   it('共有の保管庫なら、1 件に 2 行増える', async () => {
@@ -853,10 +853,10 @@ describe('費用', () => {
     await agent.read('update_assets', { vault, updates: await add(1) });
     const updates = await add(MAX_ASSET_UPDATES);
     const rows = await measure(() => agent.read('update_assets', { vault, updates }));
-    expect(rows).toBeLessThanOrEqual(1 + MAX_ASSET_UPDATES * (7 + 2));
+    expect(rows).toBeLessThanOrEqual(2 + MAX_ASSET_UPDATES * (7 + 2));
     expect(rows).toBeGreaterThan(MAX_ASSET_UPDATES * 7);
-    expect(await measure(() => agent.read('update_assets', { vault, updates }))).toBe(1);
-    expect(await measure(() => agent.read('list_stale_assets', { vault }))).toBe(1);
+    expect(await measure(() => agent.read('update_assets', { vault, updates }))).toBe(2);
+    expect(await measure(() => agent.read('list_stale_assets', { vault }))).toBe(2);
     expect(mostValues()).toBeLessThanOrEqual(100);
   });
 });

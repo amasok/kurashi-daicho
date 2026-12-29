@@ -453,6 +453,11 @@ export const PAUSED = failed(
   '持ち主が一時停止しています。アプリの設定で再開してもらってください。',
 );
 
+/** いつもと違う国からの、どの道具の結果。登録したものは、何も返さない */
+export const AWAY = failed(
+  'いつもと違う国から使われたので止めました。心当たりがあれば、持ち主がアプリの設定で許可してください。',
+);
+
 const data = (value: object): ToolResult => ({
   content: [{ type: 'text', text: `${NOTICE}\n${visibleJson(value)}` }],
 });

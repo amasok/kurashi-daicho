@@ -119,6 +119,11 @@ describe('デプロイの設定', () => {
     });
 
     describe('1 日に D1 に書く行', () => {
+      /**
+       * 1 つのエージェントが 1 日に使われて増えるもの。使った記録を後で消す 6 行 (足すのは、呼んだ回数に入れる)、
+       * 断った国を書いて消す 3 つずつ、断ったことの知らせを置く・消す・印の 3 行。agent-places.test.ts で測る
+       */
+      const ROWS_PER_USED_AGENT = 6 + 3 * 2 + 3;
       // 1 回で書く行の数は apps/worker/test/ の files-cost・library-cost・anonymous-limit・own-writes・waitlist・agent-tokens・mcp・mcp-add・mcp-edit・manuals・email-change・withdrawal・household-cost・shared-cost・allowed-people・signals-cost で測る
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
@@ -128,9 +133,11 @@ describe('デプロイの設定', () => {
         ANONYMOUS_CODE_DAILY_LIMIT: 20,
         ANONYMOUS_CHALLENGE_DAILY_LIMIT: 3,
         // 共有の保管庫 10 個分の包みも足す。残りの 6 行は、止まるまでの日数を証しなしで 4 回短くし、
-        // 止めて、止まっている間に使おうとされた分。agent-pause.test.ts で測る
-        AGENT_TOKEN_DAILY_LIMIT: 32 + 6,
-        AGENT_CALL_DAILY_LIMIT: 1,
+        // 止めて、止まっている間に使おうとされた分。agent-pause.test.ts で測る。
+        // 国を外す 1 行と、1 日に使われる分 (下) も足す。同じ日に作り直しても収まるように
+        AGENT_TOKEN_DAILY_LIMIT: 32 + 6 + 1 + ROWS_PER_USED_AGENT,
+        // 回数と、使った記録。agent-places.test.ts で測る
+        AGENT_CALL_DAILY_LIMIT: 2,
         // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
@@ -166,7 +173,7 @@ describe('デプロイの設定', () => {
        */
       const ROWS_PER_ENVIRONMENT = 100 + 40;
       /**
-       * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行、止まっているエージェントが使おうとされた 1 つ 1 行。
+       * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行、止まっているエージェントが使おうとされた 1 つ 1 行と、使われた分。
        * ほかの人の回数で断らないように、アプリ全体の上限を置かない。人が増えたら、ここも増やす (docs/cost.md)
        */
       const ROWS_PER_PERSON =
@@ -176,7 +183,7 @@ describe('デプロイの設定', () => {
         1 +
         OWN_WRITES_PER_DAY['end-others'] * 3 +
         1 +
-        MAX_AGENT_TOKENS;
+        MAX_AGENT_TOKENS * (1 + ROWS_PER_USED_AGENT);
       const PEOPLE = total('ALLOWED_PEOPLE_LIMIT');
       const rowsOf = (vars: Partial<Record<string, string | number>>) =>
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
@@ -195,7 +202,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(89_090);
+        expect(current).toBe(91_811);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });

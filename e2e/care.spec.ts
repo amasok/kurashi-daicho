@@ -146,7 +146,7 @@ test('候補から選んで足し、「やった」を押すと、目安と最�
   await page.getByRole('radio', { name: 'オイル交換', exact: true }).check();
   await expect(page.getByLabel('やること', { exact: true })).toHaveValue('オイル交換');
   await expect(page.getByLabel('間隔', { exact: true })).toHaveValue('6');
-  await expect(page.getByLabel('走行距離の間隔（km）')).toHaveValue('5000');
+  await expect(page.getByLabel('走行距離の間隔（km）')).toHaveValue('5,000');
   await expect(page.getByText('はじめに入る間隔は目安です。')).toBeVisible();
   await expect(page.getByRole('radio', { name: '知らせる', exact: true })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '7 日前' })).toBeChecked();
@@ -177,7 +177,7 @@ test('候補から選んで足し、「やった」を押すと、目安と最�
     '走行距離（km）': '45210',
   });
   await pressReady(page, 'オイル交換をやった');
-  await expect(page.getByLabel('払った額')).toHaveValue('5480');
+  await expect(page.getByLabel('払った額')).toHaveValue('5,480');
   await fill(page, { やった日: await dayBefore(page, -1) });
   await button(page, '記録する').click();
   await expect(page.getByText('やった日を、今日までの日付で入れてください。')).toBeVisible();
@@ -304,7 +304,7 @@ test('洗車のように回数の多いものが並びすぎても、3 件まで
   await fill(page, { 払った額: '1200' });
   await button(page, '近いものだけにする').click();
   await expect(rows).toHaveCount(4);
-  await expect(page.getByLabel('払った額')).toHaveValue('1200');
+  await expect(page.getByLabel('払った額')).toHaveValue('1,200');
   await button(page, 'やめる').click();
   await expect(rows).toHaveCount(3);
   await button(page, 'ほかの 3 件も見る').click();

@@ -516,7 +516,7 @@ describe('上限', () => {
 });
 
 describe('料金', () => {
-  it('足す 1 回で書く行は 9 行まで (片付けを除く)。断るときは、呼んだ回数の 1 行だけ', async () => {
+  it('足す 1 回で書く行は 10 行まで (片付けを除く)。断るときは、呼んだ回数と使った記録の 2 行だけ', async () => {
     const { DB, written } = meteredD1(env.DB);
     const { agent } = await setUp({ DB });
     const rowsOf = async (action: () => Promise<unknown>) => {
@@ -526,8 +526,8 @@ describe('料金', () => {
     };
     await add(agent, { name: '架空の加湿器' });
     // 呼んだ回数 1、足した回数 1、製品を書く 7
-    expect(await rowsOf(() => add(agent, KETTLE))).toBe(9);
-    expect(await rowsOf(() => add(agent, KETTLE))).toBe(1);
+    expect(await rowsOf(() => add(agent, KETTLE))).toBe(10);
+    expect(await rowsOf(() => add(agent, KETTLE))).toBe(2);
     expect(await rowsOf(() => agent.result('add_product', {}))).toBe(0);
   });
 

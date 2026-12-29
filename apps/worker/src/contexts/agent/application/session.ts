@@ -14,14 +14,14 @@ import type {
   AgentLogin,
   AgentSession,
   AgentVaultKey,
+  HeldLogin,
   McpDependencies,
-  PausedLogin,
 } from './ports.ts';
 
 export async function findSession(
   { sessions, now }: McpDependencies,
   token: AgentToken,
-): Promise<AgentLogin | PausedLogin | undefined> {
+): Promise<AgentLogin | HeldLogin | undefined> {
   return sessions.find(toBase64Url(await deriveAgentTokenLookup(token)), now());
 }
 

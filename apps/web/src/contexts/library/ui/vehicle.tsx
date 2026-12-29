@@ -28,7 +28,14 @@ import {
   vehicleRows,
 } from '../application/vehicle-input.ts';
 import { SectionHead, type SectionProps } from './entry-sections.tsx';
-import { EntryScreen, SelectField, TextField, useEntryForm, useStart } from './fields.tsx';
+import {
+  EntryScreen,
+  NumberField,
+  SelectField,
+  TextField,
+  useEntryForm,
+  useStart,
+} from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, ITEM_NAMES, problemTextFor } from './messages.ts';
 import { productPath, vehiclePath } from './navigation.ts';
@@ -194,18 +201,21 @@ function VehicleForm({
     }: Pick<React.ComponentProps<typeof TextField>, 'placeholder' | 'hint' | 'inputMode'> & {
       unit?: string;
     } = {},
-  ) => (
-    <TextField
-      {...form.field(name)}
-      {...props}
-      label={unit ? `${names[name]}（${unit}）` : names[name]}
-      maxLength={MAX_VEHICLE_TEXT_LENGTH}
-      value={input[name]}
-      onChange={(value) => {
-        setInput((before) => ({ ...before, [name]: value }));
-      }}
-    />
-  );
+  ) => {
+    const Entry = name === 'odometer' ? NumberField : TextField;
+    return (
+      <Entry
+        {...form.field(name)}
+        {...props}
+        label={unit ? `${names[name]}（${unit}）` : names[name]}
+        maxLength={MAX_VEHICLE_TEXT_LENGTH}
+        value={input[name]}
+        onChange={(value) => {
+          setInput((before) => ({ ...before, [name]: value }));
+        }}
+      />
+    );
+  };
   return (
     <EntryScreen
       title={ITEM_NAMES.vehicle}
@@ -257,7 +267,7 @@ function VehicleForm({
       </div>
       {text('odometer', {
         unit: 'km',
-        placeholder: '例：12000',
+        placeholder: '例：12,000',
         inputMode: 'numeric',
         hint: '入れておくと、買ってからの距離が出ます。',
       })}

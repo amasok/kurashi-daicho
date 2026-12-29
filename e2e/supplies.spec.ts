@@ -115,7 +115,7 @@ test('名前だけで登録し、買うたびに記録すると、目安と値�
   // 先の日付は断る。店とメモは畳んである
   await pressReady(page, 'ほしぞら洗剤を買った');
   await expect(page.getByText(/前に買ったのは/)).toBeFocused();
-  await expect(page.getByLabel('払った額')).toHaveValue('1200');
+  await expect(page.getByLabel('払った額')).toHaveValue('1,200');
   await expect(page.getByLabel('量', { exact: true })).toHaveValue('1.5');
   await expect(page.getByLabel('店')).toBeHidden();
   await look(page, '03-bought');

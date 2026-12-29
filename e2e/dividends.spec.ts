@@ -194,7 +194,7 @@ test('配当を入れると、詳細・お金・配当の予定・利回りの�
   await page.getByRole('link', { name: /はるとの分.*を直す/ }).click();
   await expect(page.getByLabel('数（株）')).toHaveValue('•••');
   await page.getByLabel('数（株）').focus();
-  await expect(page.getByLabel('数（株）')).toHaveValue('1000');
+  await expect(page.getByLabel('数（株）')).toHaveValue('1,000');
   await look(page, '13-lot-hidden');
   expect(errors).toEqual([]);
 });

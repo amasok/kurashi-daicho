@@ -5,6 +5,7 @@ import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import type { KeyChange, OpenSession } from '../../identity/index.ts';
 import type { AgentTokenStore, CreateRefusal, NewAgentToken } from '../application/ports.ts';
 import { agentTokens } from './schema.ts';
+import { oldestBlock } from './use-store.ts';
 
 const DAY = 24 * 60 * 60_000;
 const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
@@ -88,13 +89,17 @@ export function agentTokenStore(
             sql`NOT ${access.personalVaultOpenable(accountId, sql`${agentTokens.vaultId}`, sql`${agentTokens.keyVersion}`)}`.mapWith(
               Boolean,
             ),
+          countries: agentTokens.countries,
+          anywhere: agentTokens.anyCountry,
+          blocked: sql<string>`(SELECT json_group_array(json_object('country', held.country, 'at', held.blocked_at)) FROM (SELECT block.country, block.blocked_at FROM agent_blocks AS block WHERE block.token_id = ${agentTokens.id} AND block.blocked_at > ${oldestBlock(now)} ORDER BY block.blocked_at DESC) AS held)`,
           sharedVaultIds: sql<string>`(SELECT json_group_array(chosen.vault_id) FROM (${access.sharedVaultsHeldBy(sql`${agentTokens.id}`)}) AS chosen)`,
         })
         .from(agentTokens)
         .where(usable(accountId, now))
         .orderBy(desc(agentTokens.createdAt), agentTokens.id);
       return tokens.map(
-        ({ sharedVaultIds, pausedAt, idleDays, resumedAt, triedDay, isOutdated, ...token }) => {
+        ({ sharedVaultIds, countries, anywhere, blocked, pausedAt, idleDays, ...found }) => {
+          const { resumedAt, triedDay, isOutdated, ...token } = found;
           const pause = agentPauseOf({ ...token, pausedAt, idleDays, resumedAt }, now);
           // 前に止まっていた間のことは、いま止まっている間のこととして出さない
           const isTried = pause !== null && triedDay !== null && triedDay >= dayOf(pause.since);
@@ -105,6 +110,7 @@ export function agentTokenStore(
               ...{ paused: pause?.by ?? null, idleDays, isOutdated },
               triedOn: isTried ? triedDay : null,
             },
+            places: { anywhere, ...placesOf(anywhere, countries, blocked) },
           };
         },
       );
@@ -158,7 +164,7 @@ export function agentTokenStore(
         db
           .insert(agentTokens)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0, NULL, ${idleDays}, NULL, NULL WHERE ${recorded}`,
+            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0, NULL, ${idleDays}, NULL, NULL, NULL, 0, NULL WHERE ${recorded}`,
           ),
         access.addAgentWrap(d1, wrap, recorded),
         access.addSharedAgentWraps(d1, { tokenId: id, wraps: shared, createdAt: now }, recorded),
@@ -236,6 +242,16 @@ export function deleteEndedTokens(
 /** ほかのコンテキストの文に入れる、アカウントのトークンの ID を選ぶ問い合わせ。止めたものも入る */
 export const tokensOf = (accountIds: SQL): SQL =>
   sql`SELECT held.id FROM agent_tokens AS held WHERE held.account_id IN (${accountIds})`;
+
+/** @param blocked 断った国の JSON。後から使えるようにした国は、もう出さない */
+function placesOf(anywhere: boolean, countries: string | null, blocked: string) {
+  const known = countries === null ? null : countries.split(',').filter(Boolean);
+  const all = JSON.parse(blocked) as { country: string; at: number }[];
+  return {
+    countries: known,
+    blocked: anywhere ? [] : all.filter(({ country }) => !known?.includes(country)),
+  };
+}
 
 const usable = (accountId: string, now: number) =>
   and(

@@ -26,7 +26,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
   };
   const key = { vaultId: '', productId: '' };
   const { products, files } = libraryDependencies(env, () => 0);
-  const agents = mcpDependencies(env, () => 0);
+  const agents = mcpDependencies(env, () => 0, { country: 'JP', asn: 0, network: '' });
   app.router.match('GET', '/api/health');
   // 起動中は応答を作れないので、最後に必ず失敗する。知らせずに捨てる
   const rehearsal = createApp(
@@ -70,6 +70,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     rehearseMcp('add_reminder', 1),
     agents.sessions.find('', 0),
     agents.sessions.countCall(REHEARSED_SESSION, 0),
+    agents.uses.note('', { reads: 1, writes: 0, deletes: 0 }, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),
     agents.products.find(REHEARSED_SESSION, '', 0),
     agents.sessions.choose(REHEARSED_SESSION, '', 0),

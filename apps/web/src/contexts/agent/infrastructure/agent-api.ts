@@ -1,4 +1,5 @@
 import {
+  agentUsesResponseSchema,
   agentVaultResponseSchema,
   type ChangeAgentTokenRequest,
   type CreateAgentTokenRequest,
@@ -16,6 +17,7 @@ const CODES: Partial<
   too_many_requests: 'too-many-requests',
   daily_limit_reached: 'daily-limit',
   agent_token_limit_reached: 'too-many-agents',
+  agent_country_limit_reached: 'too-many-countries',
   not_found: 'closed',
   unauthenticated: 'unauthenticated',
   forbidden: 'read-only',
@@ -54,8 +56,8 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
       const { creatable, tokens } = data;
       return {
         creatable,
-        agents: tokens.map(({ sharedVaultIds = [], rest = null, ...token }) => ({
-          ...{ ...token, sharedVaultIds, rest },
+        agents: tokens.map(({ sharedVaultIds = [], rest = null, places = null, ...token }) => ({
+          ...{ ...token, sharedVaultIds, rest, places },
           name: decode(token.name),
         })),
       };
@@ -76,6 +78,11 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
     },
     async stop(id) {
       await http.delete(`${TOKENS}/${id}`);
+    },
+    async uses(id) {
+      const { data } = agentUsesResponseSchema.safeParse(await http.get(`${TOKENS}/${id}/uses`));
+      if (!data) throw agentError('unexpected_response');
+      return data.uses;
     },
     async tighten(id, change) {
       await http.put(`${TOKENS}/${id}`, change satisfies ChangeAgentTokenRequest);

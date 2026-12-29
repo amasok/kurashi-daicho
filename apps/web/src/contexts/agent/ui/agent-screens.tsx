@@ -2,14 +2,18 @@ import type { AgentLoosening } from '@torisetsu/domain/agent';
 import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState } from '../application/agents.ts';
 import type { AgentInput } from '../application/sealed-token.ts';
-import { AgentsScreen } from './agents.tsx';
+import { AgentsScreen, nameOf } from './agents.tsx';
 import { ConnectingScreen, NewAgentScreen } from './connect.tsx';
+import { PlacesScreen } from './places.tsx';
 
 export const AGENTS_PATH = '/settings/agents';
 const NEW_AGENT_PATH = '/settings/agents/new';
 
+/** 1 つのエージェントの、使った記録と国。ID のほかは開かない */
+const PLACES_PATH = /^\/settings\/agents\/([0-9a-f-]{36})$/;
+
 export const isAgentPath = (path: string): boolean =>
-  path === AGENTS_PATH || path === NEW_AGENT_PATH;
+  path === AGENTS_PATH || path === NEW_AGENT_PATH || PLACES_PATH.test(path);
 
 /** つなぐときに選べる、共有の保管庫 */
 export interface AgentVault {
@@ -45,7 +49,7 @@ export function AgentScreens({
   busy: boolean;
   goTo: (path: string, options?: { replace?: boolean; back?: boolean }) => void;
   onSubmit: (input: AgentInput) => void;
-  /** 鍵を開いてもらって、再開するか、止まるまでの日数を長くする */
+  /** 鍵を開いてもらって、許すほうの変更をする */
   onLoosen: (id: string, name: string, change: AgentLoosening) => void;
 }) {
   const { connecting, list } = state;
@@ -85,6 +89,24 @@ export function AgentScreens({
       />
     );
   }
+  const [, shown] = PLACES_PATH.exec(path) ?? [];
+  const agent = typeof list === 'object' ? list.agents.find(({ id }) => id === shown) : undefined;
+  if (agent?.places) {
+    const { places } = agent;
+    return (
+      <PlacesScreen
+        {...{ agents, state, connection, writable, busy }}
+        agent={{ ...agent, places }}
+        name={nameOf(agent)}
+        onBack={() => {
+          goTo(AGENTS_PATH, { back: true });
+        }}
+        onLoosen={(change) => {
+          onLoosen(agent.id, nameOf(agent), change);
+        }}
+      />
+    );
+  }
   return (
     <AgentsScreen
       agents={agents}
@@ -96,6 +118,9 @@ export function AgentScreens({
       onLoosen={onLoosen}
       onBack={() => {
         goTo('/settings', { back: true });
+      }}
+      onOpenPlaces={(id) => {
+        goTo(`${AGENTS_PATH}/${id}`);
       }}
       onConnect={() => {
         goTo(NEW_AGENT_PATH);

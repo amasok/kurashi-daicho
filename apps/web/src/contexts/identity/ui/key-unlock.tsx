@@ -1,3 +1,4 @@
+import { type AgentLoosening, countryName } from '@torisetsu/domain/agent';
 import { type ReactNode, useState } from 'react';
 import type { HouseholdChange } from '../application/ports.ts';
 import type { KeyChange } from '../application/state.ts';
@@ -257,9 +258,9 @@ function describe(
         body: <p className="text">{ALLOW_AGENTS.text}</p>,
       };
     case 'loosen-agent': {
-      const isResuming = change.change.change === 'resume';
+      const { title, text } = loosenAgent(change.change);
       return {
-        title: isResuming ? 'エージェントを再開する' : '止まるまでの日数を変える',
+        title,
         heading: (
           <>
             先に、鍵を
@@ -269,9 +270,7 @@ function describe(
         ),
         body: (
           <p className="text">
-            {isResuming
-              ? `「${change.name}」が、また製品の記録を読めるようになります。設定し直しは要りません。開くと、すぐに再開します。`
-              : `「${change.name}」が止まるまでの日数を長くするときは、鍵を開いて確かめます。開くと、すぐに変えます。`}
+            「{change.name}」{text}
           </p>
         ),
       };
@@ -317,6 +316,32 @@ const ALLOW_AGENTS = {
   title: 'エージェントに使わせる',
   text: 'エージェントに使わせてよいかを決めるときは、鍵を開いて確かめます。開くと、すぐに許します。',
 };
+
+/** `text` は、エージェントの名前の後に続ける */
+function loosenAgent(change: AgentLoosening): { readonly title: string; readonly text: string } {
+  switch (change.change) {
+    case 'resume':
+      return {
+        title: 'エージェントを再開する',
+        text: 'が、また製品の記録を読めるようになります。設定し直しは要りません。開くと、すぐに再開します。',
+      };
+    case 'idle':
+      return {
+        title: '止まるまでの日数を変える',
+        text: 'が止まるまでの日数を長くするときは、鍵を開いて確かめます。開くと、すぐに変えます。',
+      };
+    case 'allow-country':
+      return {
+        title: '使える国を増やす',
+        text: `を、${countryName(change.country)}からも使えるようにします。心当たりがなければ、戻ってください。開くと、すぐに変えます。`,
+      };
+    case 'anywhere':
+      return {
+        title: 'どの国からでも使えるようにする',
+        text: 'を、どの国からでも使えるようにします。文字列が漏れたときに、ほかの国の人にも使われます。開くと、すぐに変えます。',
+      };
+  }
+}
 
 const HOUSEHOLD: Record<HouseholdChange['kind'], { title: string; text: string }> = {
   create: {

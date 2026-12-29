@@ -299,7 +299,7 @@ describe('update_assets の dates', () => {
     await update({ dates: [at('2026-10-13')] });
     const before = written();
     await update({ dates: PLANS.slice(1) });
-    expect(written() - before).toBe(1 + 7);
+    expect(written() - before).toBe(2 + 7);
   });
 });
 

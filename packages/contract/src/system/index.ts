@@ -66,6 +66,8 @@ export const errorResponseSchema = z.strictObject({
     'upload_failed',
     // 1 人が使えるエージェントのトークンの数に達した
     'agent_token_limit_reached',
+    // エージェントのいつもの国の数が、上限に達した
+    'agent_country_limit_reached',
     // 共有の保管庫では「見るだけ」の人。`forbidden` (書けないアカウント) とは分ける
     'view_only',
     // ほかの人が入れたもの。すぐに完全に消すことと、外へ移すことは、入れた本人とオーナーだけができる

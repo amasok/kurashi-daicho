@@ -420,7 +420,7 @@ describe('許可・保管庫・回数', () => {
     expect((await openShared(owner, id)).stocks).toBeUndefined();
   });
 
-  it('「足す・直す」の回数で数え、書く行は update_product と同じ。同じ量なら、呼んだ 1 行だけ', async () => {
+  it('「足す・直す」の回数で数え、書く行は update_product と同じ。同じ量なら、呼んだ 2 行だけ', async () => {
     const { server, agent, add, count } = await start({ AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '3' });
     const id = await add();
     const metered = meteredD1(server.env.DB);
@@ -435,7 +435,7 @@ describe('許可・保管庫・回数', () => {
       agent.read('update_product', { id, version: 2, note: 'a' }),
     );
     expect(await rowsOf(() => count({ id, quantity: 8 }))).toBe(updating);
-    expect(await rowsOf(() => count({ id, quantity: 8 }))).toBe(1);
+    expect(await rowsOf(() => count({ id, quantity: 8 }))).toBe(2);
     const { text } = await agent.result('record_stock', { id, quantity: 7 });
     expect(text).toContain('足したり直したりできる回数');
   });
