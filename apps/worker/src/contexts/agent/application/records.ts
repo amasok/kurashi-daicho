@@ -42,7 +42,8 @@ const NUMBERS_RESERVE = 300;
 const UNKNOWN_AGENT = 'AI のエージェント';
 
 /**
- * 道具に見せない記録。ないものとして扱う。種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
+ * 道具に見せない記録。ないものとして扱う。資産は、許可に関係なく、どの道具でも (docs/assets.md)、
+ * 種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
  * リマインダーは、製品の道具のすべてで (docs/stage-8.md)
  */
 export const HIDDEN = 'hidden';
@@ -76,12 +77,13 @@ export async function openProduct(
   const parsed = parseProduct(json);
   const product = parsed.status === 'invalid' ? undefined : parsed.product;
   const isHidden = (kind: unknown) =>
-    (kind === PERSON && !showsPeople) || (kind === TODO && shows !== TODO);
+    kind === ASSET || (kind === PERSON && !showsPeople) || (kind === TODO && shows !== TODO);
   if (product) return isHidden(product.kind) ? HIDDEN : withoutNumbers(product);
   // 読めないものの数にも入れない
   return isHidden(kindIn(json)) ? HIDDEN : undefined;
 }
 
+const ASSET = 'asset' satisfies Kind;
 const PERSON = 'person' satisfies Kind;
 const TODO = 'todo' satisfies Kind;
 
@@ -110,6 +112,8 @@ export async function sealProduct(
 ): Promise<{ readonly record: string; readonly fits: boolean }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
   if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
+  // 道具の引数は資産を断る。間違えて通っても、書かない
+  if (product.kind === ASSET) throw new Error('assets are hidden from agents');
   const vehicleNumbers = opened && heldNumbers.get(opened);
   const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
   const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);

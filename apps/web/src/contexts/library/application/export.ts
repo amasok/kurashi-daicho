@@ -1,5 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  ASSET_TYPE_NAMES,
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
@@ -7,10 +8,13 @@ import {
   type DocumentType,
   fillsOf,
   fuelYearsOf,
+  isKnownAssetType,
   isKnownHow,
+  isKnownWrapper,
   kindOf,
   KINDS,
   linksOf,
+  type Lot,
   nearestDeadline,
   type NewerProduct,
   oneLine,
@@ -23,7 +27,9 @@ import {
   stocksOf,
   warrantyExpiry,
   type WarrantyType,
+  WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
+import { holdingText, pricedUnitText } from './asset-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
 import { contentMark } from './held.ts';
 import type { Unsent } from './ports.ts';
@@ -427,6 +433,9 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '給油の年ごとの合計',
     '設置場所',
     '解約したときのメモ',
+    '銘柄のこと',
+    '持ち分',
+    '値段',
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
@@ -538,8 +547,44 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     product.place,
     disposalOf(product)?.note,
+    assetText(product),
+    (product.lots ?? []).map((lot) => lotText(product, lot)).join('\n'),
+    [...(product.quotes ?? [])]
+      .sort((a, b) => (a.on < b.on ? -1 : 1))
+      .map(({ on, price }) => `${on} ${pricedUnitText(product.asset)} ${String(price)} 円`)
+      .join('\n'),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
+}
+
+const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
+  if (!asset) return '';
+  const { type, code, sector, region, purity, profile } = asset;
+  return [
+    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
+    ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
+    profile && `${oneLine(profile.text)} (${profile.on})`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
+
+function lotText({ asset }: Pick<Product, 'asset'>, lot: Lot): string {
+  const { holder, account, wrapper, cost, boughtOn, shop, split } = lot;
+  return [
+    holder !== undefined && oneLine(holder),
+    account !== undefined && oneLine(account),
+    wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
+    holdingText(asset, lot),
+    cost !== undefined && `買値 ${pricedUnitText(asset)} ${String(cost)} 円`,
+    boughtOn !== undefined && `${boughtOn} に買った`,
+    shop !== undefined && oneLine(shop),
+    split && `${split.on} に ${holdingText(asset, split)}から精錬分割`,
+    split?.shop !== undefined && oneLine(split.shop),
+    split?.fee !== undefined && `手数料 ${String(split.fee)} 円`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 const linesOf = (rows: readonly (readonly [string, string])[]): string =>

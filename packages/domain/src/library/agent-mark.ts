@@ -1,7 +1,16 @@
-import { changedItems, enteredItems, itemKey, LISTS, MANUAL_ITEM, manualSource } from './items.ts';
+import {
+  changedItems,
+  enteredItems,
+  itemKey,
+  LISTS,
+  MANUAL_ITEM,
+  manualSource,
+  quoteKey,
+} from './items.ts';
 import { droppedCareRecords } from './care-limit.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 import { droppedPurchases, droppedStocks } from './purchase-limit.ts';
+import { droppedQuotes } from './quote-limit.ts';
 
 type Marked = Product | NewerProduct;
 
@@ -25,7 +34,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
- * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録と、合計にまとめた給油は、消したことにしない。印が増え続けるため
+ * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段と、合計にまとめた給油は、消したことにしない。印が増え続けるため
  */
 export function editedByAgent(
   before: Product,
@@ -39,6 +48,7 @@ export function editedByAgent(
     ...droppedPurchases(before, after).map(({ id }) => itemKey('purchase', id)),
     ...droppedStocks(before, after).map(({ id }) => itemKey('stock', id)),
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),
+    ...droppedQuotes(before, after).map(quoteKey),
   ];
   const unchecked = [
     ...new Set([...uncheckedItems(before), ...changedItems(before, after)]),

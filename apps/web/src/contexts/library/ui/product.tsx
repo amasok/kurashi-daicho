@@ -22,6 +22,7 @@ import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
 import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
 import { Amount } from './amount.tsx';
+import { AssetSections, AssetTotals, assetLine } from './asset.tsx';
 import { AgentNote } from './agent-note.tsx';
 import { Care } from './care.tsx';
 import type { ScreenProps } from './library-screens.tsx';
@@ -42,7 +43,7 @@ import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
 import { DELETED_PATH, productPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
-import { Icon } from './pictures.tsx';
+import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
 import { VehicleFacts } from './vehicle.tsx';
 import { VaultFacts } from './vault.tsx';
@@ -100,6 +101,9 @@ export function ProductScreen({
   const nearest = nearestWarranty(product, today);
   const sections = { library, navigation, entry, today, disabled: !canEdit, viewOnly };
   const rule: KindRule = KINDS[kind];
+  const isAsset = accepts(kind, 'asset');
+  /** 資産は、写真がなければ、題の横に小さな絵を出す。黄色の帯は、評価額に使う */
+  const isSmall = isAsset && product.picture === undefined;
   const isAbove = rule.documents === 'above-deadlines';
   const documents = (
     <Documents
@@ -129,7 +133,7 @@ export function ProductScreen({
           </button>
         )}
       </BackBar>
-      <LargePicture library={library} entry={entry} delivery={delivery} />
+      {!isSmall && <LargePicture library={library} entry={entry} delivery={delivery} />}
       <main className="column screen product">
         <div className="product-title">
           <div>
@@ -137,6 +141,7 @@ export function ProductScreen({
             <p>
               {[nickname && product.name, product.maker, product.model].filter(Boolean).join(' ')}
             </p>
+            {isAsset && <p>{assetLine(product.asset)}</p>}
             {/* 直したことは、人が確かめ終われば出さない */}
             {product.agent?.action === 'added' && (viewOnly || !isUnchecked(entry)) && (
               <p>{agentDeed(product.agent)}</p>
@@ -144,6 +149,7 @@ export function ProductScreen({
             {vault && <VaultFacts entry={entry} vault={vault} />}
           </div>
           {nearest && !disposed && <Stamp state={nearest} size="large" />}
+          {isSmall && <ProductPicture name="" kind={kind} asset={product.asset} width={84} />}
         </div>
         <MovedNotice text={moved ?? arrived} />
         <DisposedNote product={product} />
@@ -174,9 +180,11 @@ export function ProductScreen({
             }}
           />
         )}
+        {isAsset && <AssetTotals entry={entry} today={today} />}
+        {isAsset && <AssetSections {...sections} />}
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
-        <Deadlines {...sections} />
+        {(!isAsset || product.deadlines !== undefined) && <Deadlines {...sections} />}
         {accepts(kind, 'fuel') && <Fuel {...sections} />}
         <CarLogLink {...sections} />
         {accepts(kind, 'care') && <Care {...sections} />}

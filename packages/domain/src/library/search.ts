@@ -1,3 +1,4 @@
+import { ASSET_TYPE_NAMES, isKnownAssetType } from './asset.ts';
 import { disposalOf } from './disposal.ts';
 import { KINDS, kindOf } from './kinds.ts';
 import { documentsInUse } from './picture.ts';
@@ -25,6 +26,10 @@ export function searchKeys(product: Product | NewerProduct): string[] {
   // ナンバーと車台番号は入れない。エージェントの検索も、この関数を使う
   const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const filled = new Set((product.fuel ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
+  const { type = '', code, sector, region, purity, profile } = product.asset ?? {};
+  const held = new Set(
+    (product.lots ?? []).flatMap((lot) => [lot.holder, lot.account, lot.shop, lot.split?.shop]),
+  );
   return [
     ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
@@ -34,6 +39,9 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...bought,
     ...cared,
     ...filled,
+    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : undefined,
+    ...[code, sector, region, purity, profile?.text],
+    ...held,
   ].flatMap((text) => (text === undefined ? [] : [fold(text)]));
 }
 

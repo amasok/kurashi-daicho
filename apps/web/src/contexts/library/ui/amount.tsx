@@ -1,5 +1,5 @@
 import { createContext, use } from 'react';
-import { everyText, HIDDEN_AMOUNT, priceText } from './messages.ts';
+import { everyText, HIDDEN_AMOUNT, priceText, signedPriceText } from './messages.ts';
 
 const Hidden = createContext(false);
 
@@ -11,16 +11,19 @@ export const useAmountsHidden = (): boolean => use(Hidden);
 export function Amount({
   value,
   every,
+  isSigned = false,
 }: {
   value: number;
   /** 何か月ごとに払うか。続く支払いのときだけ */
   every?: number | undefined;
+  /** 差なので、増えたら「+」を付ける */
+  isSigned?: boolean;
 }) {
   const hidden = useAmountsHidden();
   return (
     <>
       {every !== undefined && `${everyText(every)} `}
-      {hidden ? HIDDEN_AMOUNT : priceText(value)}
+      {hidden ? HIDDEN_AMOUNT : (isSigned ? signedPriceText : priceText)(value)}
     </>
   );
 }

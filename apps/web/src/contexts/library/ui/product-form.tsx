@@ -1,6 +1,7 @@
 import {
   accepts,
   type CalendarDate,
+  canChangeType,
   type Kind,
   KINDS,
   MAX_NOTE_LENGTH,
@@ -12,6 +13,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { assetNamesIn, type LotFields } from '../application/asset-input.ts';
 import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
@@ -42,6 +44,7 @@ import {
   writableVaults,
   type WriteProblem,
 } from '../application/state.ts';
+import { ASSET_MISTAKES, AssetFieldset, LotFieldset, lotMistakes } from './asset-fields.tsx';
 import {
   AmountField,
   DateField,
@@ -102,6 +105,7 @@ const MISTAKES = {
   past: '過ぎた日時です。これからの日時を選んでください。',
   weekdays: '曜日を 1 つは選んでください。',
   time: '時刻を選んでください。',
+  ...ASSET_MISTAKES,
   to: '知らせる人を 1 人は選んでください。',
   note: `メモは ${MAX_NOTE_LENGTH.toLocaleString('ja-JP')} 文字までです。短くしてください。`,
 } as const;
@@ -120,6 +124,7 @@ const NAME_EXAMPLES: Record<Kind, string> = {
   contract: '音楽配信',
   person: '運転免許',
   supply: '食器用洗剤',
+  asset: 'ほしぞら自動車',
   todo: '植木に水をやる',
 };
 
@@ -272,6 +277,8 @@ function Form({
   /** 入れる保管庫か、入っている保管庫 */
   const home = isNew ? vault : (state.vaults.find((each) => each.id === vaultId) ?? null);
 
+  const names = assetNamesIn(state.entries, isNew ? vault?.id : vaultId, input.asset);
+
   const submit = () => {
     if (!writable || busy) return;
     const found =
@@ -289,7 +296,9 @@ function Form({
       setMistake(found);
       if (
         found !== null &&
-        !['name', 'vault', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found)
+        !['name', 'vault', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found) &&
+        // 資産の、銘柄のことと持ち分は、畳まない
+        !(found in ASSET_MISTAKES || found.startsWith('lot '))
       ) {
         setDetailed(true);
       }
@@ -352,7 +361,7 @@ function Form({
             )}
           </div>
           <div className="name-field">
-            <ProductPicture name={input.name} kind={kind} width={76} />
+            <ProductPicture name={input.name} kind={kind} asset={input.asset} width={76} />
             <TextField
               {...field('name')}
               label={itemName('name', kind)}
@@ -379,6 +388,10 @@ function Form({
                 const { schedule } = input;
                 if (isTodo && schedule.to !== 'all' && chosen.id !== vault?.id) {
                   set({ schedule: { ...schedule, to: [accountId] } });
+                }
+                if (input.first && chosen.id !== vault?.id) {
+                  const { first } = input;
+                  set({ first: { ...first, lot: { ...first.lot, holder: '' } } });
                 }
               }}
             />
@@ -424,6 +437,38 @@ function Form({
                 }}
               />
             </>
+          )}
+          {takes('asset') && (
+            <AssetFieldset
+              value={input.asset}
+              field={field}
+              names={names}
+              allows={(type) => editor.start === null || canChangeType(editor.start, type)}
+              onChange={(part) => {
+                setInput((before) => ({ ...before, asset: { ...before.asset, ...part } }));
+              }}
+            />
+          )}
+          {takes('asset') && input.first && (
+            <fieldset className="warranty">
+              <legend>はじめの持ち分</legend>
+              <LotFieldset
+                asset={input.asset}
+                value={input.first.lot}
+                field={(name) => field(`lot ${name}`)}
+                names={names}
+                today={today}
+                onChange={(part) => {
+                  setInput(({ first, ...before }) => ({
+                    ...before,
+                    first: first && { ...first, lot: { ...first.lot, ...part } },
+                  }));
+                }}
+              />
+              <p className="aside">
+                何も入れなければ、持ち分は作りません。ほかの人や口座の分は、保存した後に足せます。
+              </p>
+            </fieldset>
           )}
           {isNew && !isTodo && (
             <button
@@ -676,7 +721,9 @@ function Form({
                         readLinkUrl(mistake === 'siteUrl' ? input.siteUrl : input.cancellation.url)
                           .problem ?? 'broken'
                       ]
-                    : MISTAKES[mistake.split(' ')[0] as Mistake]}
+                    : mistake.startsWith('lot ')
+                      ? lotMistakes(input.asset)[mistake.slice('lot '.length) as keyof LotFields]
+                      : MISTAKES[mistake.split(' ')[0] as Mistake]}
                 </p>
               )}
             </div>

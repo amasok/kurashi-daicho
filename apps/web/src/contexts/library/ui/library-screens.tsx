@@ -18,6 +18,7 @@ import {
   search,
 } from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
+import { LotScreen, ProfileScreen, QuoteScreen, SplitScreen } from './asset-form.tsx';
 import { CarLogLoader } from './car-log-loader.tsx';
 import type { CarLogView } from './car-log.tsx';
 import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
@@ -337,6 +338,26 @@ export function LibraryScreens({
       />
     ) : route.screen === 'vehicle' ? (
       <VehicleScreen {...screen} key={`vehicle ${route.id}`} entry={entry} />
+    ) : route.screen === 'lot' ? (
+      <LotScreen
+        {...screen}
+        key={`lot ${String(route.entryId)}`}
+        entry={entry}
+        lotId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'split' ? (
+      <SplitScreen {...screen} key={`split ${route.id}`} entry={entry} today={today} />
+    ) : route.screen === 'quote' ? (
+      <QuoteScreen
+        {...screen}
+        key={`quote ${String(route.entryId)}`}
+        entry={entry}
+        on={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'profile' ? (
+      <ProfileScreen {...screen} key={`profile ${route.id}`} entry={entry} today={today} />
     ) : null;
   const detail = form ? (
     <EditGate key={path} state={state} entry={entry} navigation={navigation}>

@@ -1,0 +1,368 @@
+import {
+  type Asset,
+  type AssetInput,
+  type CalendarDate,
+  isBarCount,
+  isBarWeight,
+  isGold,
+  isHolding,
+  kindOf,
+  type Lot,
+  type LotInput,
+  MAX_ASSET_TEXT_LENGTH,
+  namesOf,
+  parseCalendarDate,
+  perOf,
+  type Product,
+  type Quote,
+  type Split,
+  type SplitInput,
+  type SplitPlan,
+  totalWeight,
+} from '@torisetsu/domain/library';
+import { parseDecimal, parsePrice, parseUnitPrice } from './price.ts';
+import { isDeleted, type ProductEntry } from './state.ts';
+
+// 資産の、銘柄のこと・持ち分・精錬分割・値段の入力 (docs/assets.md)。どれも文字列のまま持つ
+
+export type AssetFields = Readonly<
+  Record<'type' | 'code' | 'sector' | 'region' | 'purity', string>
+>;
+export type LotFields = Readonly<
+  Record<
+    'holder' | 'account' | 'wrapper' | 'quantity' | 'weight' | 'cost' | 'boughtOn' | 'shop',
+    string
+  >
+>;
+/** 精錬分割したものを直すとき。`weight` と `quantity` は、分割する前 */
+export type SplitFields = Readonly<
+  Record<'on' | 'shop' | 'fee' | 'weight' | 'quantity' | 'into', string>
+>;
+/** 精錬分割を足すとき。`weight` と `into` は、受け取ったもの */
+export type SplitPlanFields = Readonly<
+  Record<'id' | 'count' | 'on' | 'shop' | 'fee' | 'weight' | 'into', string>
+>;
+export type QuoteFields = Readonly<Record<'on' | 'price', string>>;
+
+export const isAsset = ({ product }: Pick<ProductEntry, 'product'>): boolean =>
+  kindOf(product) === 'asset';
+
+const textOf = (value: number | undefined): string => (value === undefined ? '' : String(value));
+
+/** 触っていない欄は、範囲を外れた値でも、前のまま残す */
+const read = (
+  text: string,
+  before: number | undefined,
+  parse: (text: string) => number | undefined,
+): number | undefined => (text === textOf(before) ? before : parse(text));
+
+/** @returns 空なら undefined、読めなければ null */
+const readOptional = (...args: Parameters<typeof read>): number | null | undefined =>
+  args[0].trim() === '' ? undefined : (read(...args) ?? null);
+
+const dateOrBlank = (text: string): CalendarDate | null | undefined =>
+  text === '' ? undefined : (parseCalendarDate(text) ?? null);
+
+const isTooLong = (text: string, before: string | undefined): boolean =>
+  text.trim().length > MAX_ASSET_TEXT_LENGTH && text !== before;
+
+export const assetFields = (asset: Asset | undefined): AssetFields => ({
+  type: asset?.type ?? 'stock-jp',
+  code: asset?.code ?? '',
+  sector: asset?.sector ?? '',
+  region: asset?.region ?? '',
+  purity: asset?.purity ?? '',
+});
+
+/** 種類に合わない欄は、画面に出さない。前から入っていれば残す */
+export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => ({
+  type: fields.type,
+  ...(isGold(fields)
+    ? {
+        ...{ code: before?.code, sector: before?.sector, region: before?.region },
+        purity: fields.purity,
+      }
+    : {
+        ...{ code: fields.code, sector: fields.sector, region: fields.region },
+        purity: before?.purity,
+      }),
+});
+
+export const assetMistake = (
+  fields: AssetFields,
+  before: Asset | undefined,
+): keyof AssetFields | null =>
+  (['code', 'sector', 'region', 'purity'] as const).find((name) =>
+    isTooLong(fields[name], before?.[name]),
+  ) ?? null;
+
+export const lotFields = (lot?: Lot): LotFields => ({
+  holder: lot?.holder ?? '',
+  account: lot?.account ?? '',
+  wrapper: lot?.wrapper ?? '',
+  quantity: textOf(lot?.quantity),
+  weight: textOf(lot?.weight),
+  cost: textOf(lot?.cost),
+  boughtOn: lot?.boughtOn ?? '',
+  shop: lot?.shop ?? '',
+});
+
+/** 登録のときに、持ち分の欄に何も入れていない */
+export const isBlankLot = (
+  { wrapper, weight, shop, ...fields }: LotFields,
+  asset: AssetType,
+): boolean =>
+  // 種類を替えると見えなくなる欄は、入っていても数えない
+  [...Object.values(fields), ...(isGold(asset) ? [weight, shop] : [wrapper])].every(
+    (text) => text.trim() === '',
+  );
+
+type AssetType = Pick<Asset, 'type'> | undefined;
+
+function readLot(fields: LotFields, asset: AssetType, before: Lot | undefined) {
+  const hasBars = isGold(asset);
+  return {
+    quantity: read(fields.quantity, before?.quantity, (text) => {
+      const quantity = parseDecimal(text);
+      return (hasBars ? isBarCount(quantity) : isHolding(quantity)) ? quantity : undefined;
+    }),
+    weight: hasBars ? readWeight(fields.weight, before?.weight) : before?.weight,
+    cost: readOptional(fields.cost, before?.cost, parseUnitPrice),
+    boughtOn: dateOrBlank(fields.boughtOn),
+  };
+}
+
+const readWeight = (text: string, before: number | undefined): number | undefined =>
+  read(text, before, (entered) => {
+    const weight = parseDecimal(entered);
+    return isBarWeight(weight) ? weight : undefined;
+  });
+
+/** 直してもらう欄。先の日付は、買った日にならない */
+export function lotMistake(
+  fields: LotFields,
+  asset: AssetType,
+  today: CalendarDate,
+  before?: Lot,
+): keyof LotFields | null {
+  const { quantity, weight, cost, boughtOn } = readLot(fields, asset, before);
+  const long = (['holder', 'account', 'shop'] as const).find((name) =>
+    isTooLong(fields[name], before?.[name]),
+  );
+  if (long) return long;
+  if (isGold(asset) && weight === undefined) return 'weight';
+  if (quantity === undefined) return 'quantity';
+  if (cost === null) return 'cost';
+  const isLater = boughtOn && boughtOn > today && boughtOn !== before?.boughtOn;
+  return boughtOn === null || isLater ? 'boughtOn' : null;
+}
+
+/** @returns 決まりに合わなければ undefined */
+export function toLot(
+  id: string,
+  fields: LotFields,
+  asset: AssetType,
+  before?: Lot,
+): LotInput | undefined {
+  const { quantity, weight, cost, boughtOn } = readLot(fields, asset, before);
+  if (quantity === undefined || cost === null || boughtOn === null) return undefined;
+  const { holder, account, wrapper, shop } = fields;
+  return {
+    ...{ id, quantity, weight, cost, boughtOn, holder, account },
+    // 金に口座の区分はなく、店は金だけで聞く
+    wrapper: (isGold(asset) ? before?.wrapper : wrapper) || undefined,
+    shop: isGold(asset) ? shop : before?.shop,
+  };
+}
+
+export const splitFields = (split: Split, quantity: number): SplitFields => ({
+  on: split.on,
+  shop: split.shop ?? '',
+  fee: textOf(split.fee),
+  weight: textOf(split.weight),
+  quantity: textOf(split.quantity),
+  into: textOf(split.into ?? quantity),
+});
+
+type SplitMistake = keyof SplitFields | 'heavier' | 'more';
+
+const readCount = (text: string, before: number | undefined): number | undefined =>
+  read(text, before, (entered) => {
+    const count = parseDecimal(entered);
+    return isBarCount(count) ? count : undefined;
+  });
+
+/** @param now いまの重さと本数 */
+export function toSplit(
+  fields: SplitFields,
+  before: Split,
+  now: Pick<LotInput, 'weight' | 'quantity'>,
+  today: CalendarDate,
+): SplitInput | SplitMistake {
+  const on = parseCalendarDate(fields.on);
+  const fee = readOptional(fields.fee, before.fee, parsePrice);
+  const weight = readWeight(fields.weight, before.weight);
+  const quantity = readCount(fields.quantity, before.quantity);
+  const into = readCount(fields.into, before.into);
+  if (!on || (on > today && on !== before.on)) return 'on';
+  if (isTooLong(fields.shop, before.shop)) return 'shop';
+  if (weight === undefined) return 'weight';
+  if (quantity === undefined) return 'quantity';
+  if (into === undefined) return 'into';
+  if (fee === null) return 'fee';
+  if (now.quantity > into) return 'more';
+  if (totalWeight(now.weight ?? 0, into) > totalWeight(weight, quantity)) return 'heavier';
+  return { on, shop: fields.shop, fee, weight, quantity, into };
+}
+
+/** 精錬分割できるバー */
+export const splittableLots = ({ asset, lots = [] }: Pick<Product, 'asset' | 'lots'>): Lot[] =>
+  isGold(asset)
+    ? lots.filter(
+        ({ split, weight, quantity }) => !split && isBarWeight(weight) && isBarCount(quantity),
+      )
+    : [];
+
+export type SplitPlanMistake = Exclude<keyof SplitPlanFields, 'id'> | 'heavier';
+
+/** @param lot 分割するバー */
+export function toSplitPlan(
+  fields: SplitPlanFields,
+  lot: Lot,
+  today: CalendarDate,
+): SplitPlan | SplitPlanMistake {
+  const on = parseCalendarDate(fields.on);
+  const count = readCount(fields.count, undefined);
+  const weight = readWeight(fields.weight, undefined);
+  const into = readCount(fields.into, undefined);
+  const fee = readOptional(fields.fee, undefined, parsePrice);
+  if (!on || on > today) return 'on';
+  if (isTooLong(fields.shop, undefined)) return 'shop';
+  if (count === undefined || count > lot.quantity) return 'count';
+  if (weight === undefined) return 'weight';
+  if (into === undefined) return 'into';
+  if (totalWeight(weight, into) > totalWeight(lot.weight ?? 0, count)) return 'heavier';
+  if (fee === null) return 'fee';
+  return { id: lot.id, on, shop: fields.shop, fee, count, weight, into };
+}
+
+export const quoteFields = (quote: Quote | undefined, today: CalendarDate): QuoteFields => ({
+  on: quote?.on ?? today,
+  price: textOf(quote?.price),
+});
+
+/** @returns 決まりに合わなければ、直してもらう欄 */
+export function toQuote(
+  fields: QuoteFields,
+  today: CalendarDate,
+  before?: Quote,
+): Pick<Quote, 'on' | 'price'> | keyof QuoteFields {
+  const on = parseCalendarDate(fields.on);
+  const price = read(fields.price, before?.price, parseUnitPrice);
+  if (!on || (on > today && on !== before?.on)) return 'on';
+  return price === undefined ? 'price' : { on, price };
+}
+
+/** 同じ保管庫の資産に、もう入れてある名前。書き間違いで、同じ人や口座が 2 つに分かれないように、候補に出す */
+export interface AssetNames {
+  readonly holders: readonly string[];
+  readonly accounts: readonly string[];
+  readonly shops: readonly string[];
+  readonly sectors: readonly string[];
+  readonly regions: readonly string[];
+}
+
+/** 金の保管場所と、証券会社は混ぜない */
+export function assetNamesIn(
+  entries: readonly ProductEntry[],
+  vaultId: string | undefined,
+  asset: AssetType,
+): AssetNames {
+  const products = entries
+    .filter((entry) => entry.vaultId === vaultId && !isDeleted(entry) && isAsset(entry))
+    .map(({ product }) => product);
+  const lots = products.flatMap((product) => product.lots ?? []);
+  const like = products
+    .filter((product) => isGold(product.asset) === isGold(asset))
+    .flatMap((product) => product.lots ?? []);
+  const sorted = (names: readonly (string | undefined)[]) =>
+    namesOf(names).sort((a, b) => a.localeCompare(b, 'ja'));
+  return {
+    holders: sorted(lots.map(({ holder }) => holder)),
+    accounts: sorted(like.map(({ account }) => account)),
+    shops: sorted(lots.flatMap(({ shop, split }) => [shop, split?.shop])),
+    sectors: sorted(products.map((product) => product.asset?.sector)),
+    regions: sorted(products.map((product) => product.asset?.region)),
+  };
+}
+
+/** 金の、同じ買い物。一部だけを精錬分割して、持ち分が分かれていても、1 つにまとめる */
+export interface GoldPurchase {
+  /** 直す画面を開く持ち分 */
+  readonly lotId: string;
+  /** 買ったときの姿 */
+  readonly lot: Lot;
+}
+
+/** 古い順。いつ・どこで・いくらで買ったかが 1 つも分からないものは、出さない */
+export function goldPurchases(lots: readonly Lot[]): GoldPurchase[] {
+  const found = new Map<string, GoldPurchase>();
+  for (const { id, holder, cost, boughtOn, shop, ...lot } of lots) {
+    if (cost === undefined && boughtOn === undefined && shop === undefined) continue;
+    const { weight, quantity } = lot.split ?? lot;
+    const key = JSON.stringify([holder, cost, boughtOn, shop, weight]);
+    const before = found.get(key);
+    found.set(key, {
+      lotId: before?.lotId ?? id,
+      lot: {
+        ...{ id, quantity: quantity + (before?.lot.quantity ?? 0) },
+        ...(weight !== undefined && { weight }),
+        ...(cost !== undefined && { cost }),
+        ...(boughtOn !== undefined && { boughtOn }),
+        ...(shop !== undefined && { shop }),
+      },
+    });
+  }
+  return [...found.values()].sort((a, b) =>
+    (a.lot.boughtOn ?? '').localeCompare(b.lot.boughtOn ?? ''),
+  );
+}
+
+const count = (value: number): string =>
+  value.toLocaleString('ja-JP', { maximumFractionDigits: 4 });
+
+/** 「1 kg」「100 g」 */
+export const weightText = (weight: number): string =>
+  weight >= 1000 && weight % 1000 === 0 ? `${count(weight / 1000)} kg` : `${count(weight)} g`;
+export const gramsText = (weight: number): string => `${count(weight)} g`;
+
+const UNITS: Partial<Record<string, string>> = {
+  'stock-jp': '株',
+  'stock-foreign': '株',
+  fund: '口',
+  gold: '本',
+};
+/** 数の単位。分からなければ空 */
+export const unitOf = (asset: AssetType): string => UNITS[asset?.type ?? ''] ?? '';
+
+/** 値段がいくつ分か。「1 株」「1 万口」「1 g」 */
+export function pricedUnitText(asset: Pick<Asset, 'type' | 'per'> | undefined): string {
+  if (isGold(asset)) return '1 g';
+  const per = perOf(asset);
+  return `${per === 10_000 ? '1 万' : count(per)} ${unitOf(asset) || 'つ'}`.replace('万 ', '万');
+}
+
+/** 「1 株の値段」「1 g の値段」 */
+export const priceTitle = (asset: Pick<Asset, 'type' | 'per'> | undefined): string =>
+  `${pricedUnitText(asset)}${isGold(asset) ? ' ' : ''}の値段`;
+
+/** 「1,000 株」。金は「100 g × 10 本」 */
+export function holdingText(
+  asset: AssetType,
+  { quantity, weight }: Pick<Lot, 'quantity' | 'weight'>,
+): string {
+  if (isGold(asset)) {
+    return `${weight === undefined ? '' : `${weightText(weight)} × `}${count(quantity)} 本`;
+  }
+  return `${count(quantity)} ${unitOf(asset)}`.trimEnd();
+}

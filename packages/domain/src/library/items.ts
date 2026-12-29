@@ -1,5 +1,5 @@
 import { isEqual } from './equal.ts';
-import type { Product } from './product.ts';
+import type { Product, Quote } from './product.ts';
 
 /** 値が 1 つだけの項目。重なったときに、選んでもらう順に並べる */
 export const SINGLE_FIELDS = [
@@ -19,6 +19,7 @@ export const SINGLE_FIELDS = [
   'standard',
   'vehicle',
   'vehicleNumbers',
+  'asset',
   'schedule',
 ] as const;
 export type SingleField = (typeof SINGLE_FIELDS)[number];
@@ -35,11 +36,15 @@ export const LISTS = {
   care: 'care',
   careLog: 'careLog',
   fuel: 'fuel',
+  lot: 'lots',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
 
-type Items = Pick<Product, SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual'>;
+type Items = Pick<
+  Product,
+  SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual' | 'quotes'
+>;
 
 /** エージェントが渡した、説明書の URL の項目の名前 */
 export const MANUAL_ITEM = 'manual';
@@ -57,10 +62,15 @@ export const manualSource = ({
 
 export const itemKey = (item: ListItem, id: string): string => `${item}:${id}`;
 
+/** 値段の項目の名前。ID がなく、日付で 1 つに決まる */
+const QUOTE_ITEM = 'quote:';
+export const quoteKey = ({ on }: Pick<Quote, 'on'>): string => `${QUOTE_ITEM}${on}`;
+
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
 export const enteredItems = (product: Items): string[] => [
   ...SINGLE_FIELDS.filter((name) => product[name] !== undefined),
   ...LIST_ITEMS.flatMap((item) => (product[LISTS[item]] ?? []).map(({ id }) => itemKey(item, id))),
+  ...(product.quotes ?? []).map(quoteKey),
   ...(manualSource(product) === undefined ? [] : [MANUAL_ITEM]),
 ];
 
@@ -72,6 +82,9 @@ export function itemValue(
   const field = SINGLE_FIELDS.find((name) => name === key);
   if (field) return { known: true, value: product[field] };
   if (key === MANUAL_ITEM) return { known: true, value: manualSource(product) };
+  if (key.startsWith(QUOTE_ITEM)) {
+    return { known: true, value: product.quotes?.find((quote) => quoteKey(quote) === key) };
+  }
   const item = LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
   if (item === undefined) return { known: false };
   const id = key.slice(itemKey(item, '').length);

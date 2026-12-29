@@ -25,6 +25,8 @@ type OptionalField =
   | 'vehicle'
   /** 給油 */
   | 'fuel'
+  /** 株・投資信託・金の、銘柄のことと、持ち分と、値段 */
+  | 'asset'
   /** リマインダーの、いつ・だれに */
   | 'schedule';
 
@@ -37,7 +39,7 @@ export interface KindRule {
 
 const COMMON = ['nickname', 'note', 'documents', 'links', 'payments'] as const;
 
-/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md・docs/stage-8.md)。登録・詳細・エージェントの道具が、同じものを使う */
+/** 種類ごとの項目 (docs/stage-6.md・docs/supplies.md・docs/care.md・docs/assets.md・docs/stage-8.md)。登録・詳細・エージェントの道具が、同じものを使う */
 export const KINDS = {
   product: {
     name: '製品',
@@ -87,6 +89,12 @@ export const KINDS = {
   supply: {
     name: '消耗品',
     fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
+    documents: 'below-deadlines',
+  },
+  // 購入日と購入金額は入れない。持ち分にある (docs/assets.md)。どの道具からも見えない (agent の records.ts)
+  asset: {
+    name: '資産',
+    fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'asset'],
     documents: 'below-deadlines',
   },
   // `reminder` は期限の通知が使っている名前なので、コードでは分ける

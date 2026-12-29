@@ -11,6 +11,7 @@ import {
   itemValue,
   type ListItem,
   LISTS,
+  quoteKey,
   SINGLE_FIELDS,
   type SingleField,
 } from './items.ts';
@@ -18,10 +19,14 @@ import { markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { stocksWithin, withinLimit } from './purchase-limit.ts';
+import { quotesWithin } from './quote-limit.ts';
+import { canChangeType, isUndone } from './asset-record.ts';
+import { isKnownAssetType, isKnownWrapper } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
+  type Asset,
   type Cancellation,
   type CareRecord,
   type CareTask,
@@ -30,12 +35,14 @@ import {
   type Fill,
   type HistoryEntry,
   KNOWN_FIELDS,
+  type Lot,
   type Payment,
   type Picture,
   type Product,
   type ProductDocument,
   type ProductLink,
   type Purchase,
+  type Quote,
   type Schedule,
   type Standard,
   type Stock,
@@ -70,6 +77,7 @@ export type Conflict = {
         | 'standard'
         | 'vehicle'
         | 'vehicleNumbers'
+        | 'asset'
         | 'schedule'
       >;
       readonly mine: string | undefined;
@@ -109,6 +117,11 @@ export type Conflict = {
       readonly item: 'vehicleNumbers';
       readonly mine: VehicleNumbers | undefined;
       readonly theirs: VehicleNumbers | undefined;
+    }
+  | {
+      readonly item: 'asset';
+      readonly mine: Asset | undefined;
+      readonly theirs: Asset | undefined;
     }
   | {
       readonly item: 'schedule';
@@ -171,6 +184,11 @@ export type Conflict = {
       readonly mine: Fill | undefined;
       readonly theirs: Fill | undefined;
     }
+  | {
+      readonly item: 'lot';
+      readonly mine: Lot | undefined;
+      readonly theirs: Lot | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -189,7 +207,7 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
@@ -221,7 +239,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const singles = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
     const { mine, theirs } = values;
-    const changed = changedSide(values);
+    const changed = item === 'asset' && hasOtherUnit(versions) ? undefined : changedSide(values);
     if (!changed && hasUnseenDifference(item, mine, theirs)) overlaps.push(item);
     // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
     const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
@@ -248,7 +266,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     return mergeItems(lists, (values, id) => {
       const side =
         changedSide(values) ??
-        keptSide(values, (found) => (found === undefined ? Infinity : undefined));
+        (item === 'lot' && isUndoneByOne(versions, id)
+          ? undefined
+          : keptSide(values, (found) => (found === undefined ? Infinity : undefined)));
       if (side) return side;
       const { mine, theirs } = values;
       if (hasUnseenDifference(item, mine, theirs)) overlaps.push(id);
@@ -275,6 +295,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     edited.has(fill.id) && !fill.edited ? { ...fill, edited: true } : fill,
   );
   if (hasUnseenYears(versions)) overlaps.push('fuelYears');
+  const quotes = mergeQuotes(versions);
+  const keptQuotes = quotesWithin(quotes, mine, theirs);
   const optionalLists = (
     [
       ['link', mergeList('link')],
@@ -286,6 +308,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['care', care],
       ['careLog', keptCareLog],
       ['fuel', fuel],
+      ['lot', mergeList('lot')],
     ] as const
   ).map(([item, list]) => {
     // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
@@ -319,6 +342,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['warranties', warranties],
       ['documents', documents],
       ...optionalLists,
+      ['quotes', keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined],
       ...Object.entries(mergeFolded({ base, mine, theirs })),
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
@@ -338,6 +362,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),
     ...[...folded].map((id) => itemKey('fuel', id)),
+    ...quotes.filter((quote) => !keptQuotes.includes(quote)).map(quoteKey),
   ];
   const agent = mergeAgent(
     versions,
@@ -446,6 +471,31 @@ function keptSide<T>(
   return theirs === mine ? undefined : theirs > mine ? 'theirs' : 'mine';
 }
 
+/**
+ * 片方が精錬分割を取り消し、もう片方が分割した分を直した。直したほうを黙って残すと、残りに戻した分と
+ * 両方になり、金が増える
+ */
+function isUndoneByOne({ base, mine, theirs }: Versions<Product>, id: string): boolean {
+  if (base === UNKNOWN) return false;
+  const { lots: before = [] } = base;
+  const lot = before.find((each) => each.id === id);
+  return [mine, theirs].some(
+    ({ lots = [] }) =>
+      lot !== undefined && !lots.some((each) => each.id === id) && isUndone(lot, before, lots),
+  );
+}
+
+/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段を入れた */
+function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
+  if (base === UNKNOWN) return false;
+  const isMixed = (changed: Product, other: Product) =>
+    changed.asset !== undefined &&
+    changed.asset.type !== base.asset?.type &&
+    !(isEqual(other.lots, base.lots) && isEqual(other.quotes, base.quotes)) &&
+    !canChangeType(other, changed.asset.type);
+  return isMixed(mine, theirs) || isMixed(theirs, mine);
+}
+
 /** 両方が印を付けて消した書類は、日時を後のほうにそろえる。残りの違いを、消していない書類と同じに比べるため */
 function alignDeletions(lists: Versions<readonly ProductDocument[]>) {
   const times = mapVersions(
@@ -499,6 +549,30 @@ function mergeItems<T extends { readonly id: string }>(
     .filter((item) => item !== undefined);
 }
 
+/**
+ * 値段は、日付ごとに 1 つ。両方が違うものを入れていれば、後で確かめたほうを取り、人に聞かない。片方が消し、
+ * もう片方が入れ直していれば、入れ直したほうを残す。並びは日付の順
+ */
+function mergeQuotes(versions: Versions<Product>): readonly Quote[] {
+  const lists = mapVersions(
+    versions,
+    ({ quotes = [] }) => new Map(quotes.map((quote) => [quote.on, quote])),
+  );
+  return [...new Set([...lists.theirs.keys(), ...lists.mine.keys()])].sort().flatMap((on) => {
+    const values = mapVersions(lists, (list) => list.get(on));
+    const side = changedSide(values);
+    const found = side ? values[side] : newerQuote(values.mine, values.theirs);
+    return found ? [found] : [];
+  });
+}
+
+/** 確かめた時刻まで同じなら、値段の大きいほう。どの端末でも同じものにするため */
+function newerQuote(mine: Quote | undefined, theirs: Quote | undefined): Quote | undefined {
+  if (!mine || !theirs) return mine ?? theirs;
+  const later = mine.checkedAt - theirs.checkedAt || mine.price - theirs.price;
+  return later > 0 ? mine : theirs;
+}
+
 /** 同じ中身か。`editedAt` は必ず変わるので比べない */
 export const sameContent = (a: Product, b: Product): boolean => isEqual(content(a), content(b));
 
@@ -535,11 +609,31 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     const { fuel } = value as Vehicle;
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
   },
+  asset: (value) => {
+    const { type, profile } = value as Asset;
+    return {
+      ...(!isKnownAssetType(type) && { type }),
+      ...unseenPart('profile', profile),
+    };
+  },
+  lot: (value) => {
+    const { wrapper, split } = value as Lot;
+    return {
+      ...(wrapper !== undefined && !isKnownWrapper(wrapper) && { wrapper }),
+      ...unseenPart('split', split),
+    };
+  },
   schedule: (value) => {
     const { repeat } = value as Schedule;
     return ['once', 'daily', 'weekly', 'monthly'].includes(repeat) ? {} : { repeat };
   },
 };
+
+/** 中に入った値の、知らない項目。なければ、その値がないときと同じにする */
+function unseenPart(name: 'profile' | 'split', value: object | undefined): object {
+  const unseen = unknownFields(value ?? {}, KNOWN_FIELDS[name]);
+  return Object.keys(unseen).length > 0 ? { [name]: unseen } : {};
+}
 
 /** 給油の合計に、知らない項目があって、両方が変えているか。合計は作り直すので、知らない項目は合わせられない */
 function hasUnseenYears(versions: Versions<Product>): boolean {

@@ -291,7 +291,7 @@ test('機能が切なら、種類にも最初の画面にも出さず、設定�
   await tab(page, '期限').click();
   await pressReady(page, '登録');
   await expect(page.locator('.kinds button strong')).toHaveText([
-    ...['製品', '車', '家', '契約', '人', '消耗品'],
+    ...['製品', '車', '家', '契約', '人', '消耗品', '資産'],
   ]);
   await page.goto('/settings');
   await expect(page.getByText('朝に、期限の近いものがあることだけを知らせます。')).toBeVisible();

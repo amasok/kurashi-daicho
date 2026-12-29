@@ -4,8 +4,11 @@ import {
   addCareTask,
   addEntry,
   addFill,
+  addLot,
   addPurchase,
   addStock,
+  type AssetProblem,
+  type AssetProfile,
   type CalendarDate,
   type CareProblem,
   type CareRecord,
@@ -20,19 +23,25 @@ import {
   itemValue,
   keepStockGap,
   kindOf,
+  type Lot,
+  type LotInput,
   parseProduct,
   type Payment,
   type Product,
   type Purchase,
   type PurchaseInput,
+  type Quote,
+  quoteKey,
   removeCareRecord,
   removeCareTask,
   removeDeadline,
   removeFill,
   removeHistory,
+  removeLot,
   removeNote,
   removePayment,
   removePurchase,
+  removeQuote,
   removeStock,
   type Renewal,
   renewDeadline,
@@ -41,14 +50,20 @@ import {
   replaceEntry,
   replaceHistory,
   replaceFill,
+  replaceLot,
   replacePurchase,
   replaceStock,
+  setQuote,
+  splitLot,
+  type SplitPlan,
   type Stock,
   type StockGap,
   type StockInput,
   type StockProblem,
+  undoSplit,
   unitKey,
   withNotice,
+  withProfile,
   withVehicle,
   withVehicleNumbers,
 } from '@torisetsu/domain/library';
@@ -66,7 +81,15 @@ import {
 import { type SeenVehicle, seenVehicle, type VehicleInputs } from './vehicle-input.ts';
 
 type Item =
-  'deadline' | 'payment' | 'history' | 'warranty' | 'purchase' | 'stock' | 'careLog' | 'fuel';
+  | 'deadline'
+  | 'payment'
+  | 'history'
+  | 'warranty'
+  | 'purchase'
+  | 'stock'
+  | 'careLog'
+  | 'fuel'
+  | 'lot';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -84,7 +107,11 @@ const careResult = (changed: Product | CareProblem): Product | WriteProblem =>
 const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
   changed === 'too-old' ? 'too-old-stock' : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 資産の断り方を、画面の文に合わせる */
+const assetResult = (changed: Product | AssetProblem): Product | WriteProblem =>
+  changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
+
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と値段を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -121,6 +148,15 @@ export function createEntries({
   ): Result =>
     amend(productId, (product) =>
       isEqual(seenCare(product, seen.task.id), seen) ? careResult(decide(product)) : 'changed',
+    );
+
+  const changeQuote = (
+    productId: string,
+    seen: Quote,
+    decide: (product: Product) => Product | WriteProblem,
+  ): Result =>
+    amend(productId, (product) =>
+      isEqual(itemValue(product, quoteKey(seen)).value, seen) ? decide(product) : 'changed',
     );
 
   return {
@@ -318,6 +354,46 @@ export function createEntries({
 
     removeFill: (productId: string, seen: Fill): Result =>
       change(productId, 'fuel', seen, (product) => removeFill(product, seen.id, now())),
+
+    addLot: (productId: string, lot: LotInput): Result =>
+      amend(productId, (product) => assetResult(addLot(product, lot, now()))),
+
+    editLot: (productId: string, seen: Lot, lot: LotInput): Result =>
+      change(productId, 'lot', seen, (product) => assetResult(replaceLot(product, lot, now()))),
+
+    removeLot: (productId: string, seen: Lot): Result =>
+      change(productId, 'lot', seen, (product) => removeLot(product, seen.id, now())),
+
+    /** 精錬分割。元の本数を減らすことと、分割した分を足すことを、1 回で保存する */
+    splitLot: (productId: string, seen: Lot, plan: SplitPlan): Result =>
+      change(productId, 'lot', seen, (product) => assetResult(splitLot(product, plan, now()))),
+
+    undoSplit: (productId: string, seen: Lot): Result =>
+      change(productId, 'lot', seen, (product) => assetResult(undoSplit(product, seen.id, now()))),
+
+    /** 値段を入れる。同じ日のものがあれば、置き換える */
+    addQuote: (productId: string, quote: Pick<Quote, 'on' | 'price'>): Result =>
+      amend(productId, (product) =>
+        assetResult(setQuote(product, { ...quote, checkedAt: now() }, now())),
+      ),
+
+    editQuote: (productId: string, seen: Quote, quote: Pick<Quote, 'on' | 'price'>): Result =>
+      changeQuote(productId, seen, (product) =>
+        assetResult(setQuote(product, { ...quote, checkedAt: now() }, now(), seen.on)),
+      ),
+
+    removeQuote: (productId: string, seen: Quote): Result =>
+      changeQuote(productId, seen, (product) => removeQuote(product, seen.on, now())),
+
+    /** @param profile 空の文なら、なくす */
+    editProfile: (
+      productId: string,
+      seen: AssetProfile | undefined,
+      profile: AssetProfile,
+    ): Result =>
+      amend(productId, (product) =>
+        isEqual(product.asset?.profile, seen) ? withProfile(product, profile, now()) : 'changed',
+      ),
 
     editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
       amend(productId, (product) => {

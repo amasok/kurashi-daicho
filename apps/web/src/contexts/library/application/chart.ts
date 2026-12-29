@@ -1,4 +1,4 @@
-// 車の記録のグラフの、目盛りと縦の範囲 (docs/care.md の「車の記録」)
+// 車の記録と、資産の値段のグラフの、目盛りと縦の範囲 (docs/care.md の「車の記録」)
 
 const RULES = {
   /** 目盛りの間の数の目安 */
@@ -56,9 +56,10 @@ export interface LineScale extends Scale {
  * 折れ線の縦の範囲。飛び抜けた値に合わせると、ほかの動きがつぶれて読めないので、範囲から外す。
  * 0 からは始めない
  * @param guide 平均など、線を引く値。必ず範囲に入れる
+ * @param keepsAll 飛び抜けた値も、範囲に入れる
  */
-export function lineScale(values: readonly number[], guide?: number): LineScale {
-  const outside = outliersOf(values);
+export function lineScale(values: readonly number[], guide?: number, keepsAll = false): LineScale {
+  const outside = keepsAll ? new Set<number>() : outliersOf(values);
   const inside = values.filter((_, index) => !outside.has(index));
   if (guide !== undefined) inside.push(guide);
   const [least, most] = [Math.min(...inside), Math.max(...inside)];

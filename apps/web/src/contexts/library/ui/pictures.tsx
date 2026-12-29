@@ -1,4 +1,4 @@
-import type { Kind } from '@torisetsu/domain/library';
+import { type Asset, isGold, type Kind } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 
 // 絵と印。どれも飾りなので、読み上げない。
@@ -205,6 +205,13 @@ const KIND_PICTURES: Partial<Record<Kind, ReactNode>> = {
       <path d="M36 66h8v10h-8zM76 66h8v10h-8z" />
     </>
   ),
+  asset: (
+    <>
+      <path className="picture-body" d="M16 98V44l26 14V44l26 14V20h36v78z" />
+      <path className="picture-accent" d="M68 20h36v18H68z" />
+      <path d="M28 74h10v10H28zM52 74h10v10H52zM80 52h12M80 66h12M80 80h12M8 98h104" />
+    </>
+  ),
   contract: (
     <>
       <path className="picture-body" d="M28 8h46l20 20v74H28z" />
@@ -233,6 +240,15 @@ const KIND_PICTURES: Partial<Record<Kind, ReactNode>> = {
   ),
 };
 
+/** 金の延べ棒 */
+const GOLD = (
+  <>
+    <path className="picture-accent" d="M10 88l10-34h80l10 34z" />
+    <path className="picture-body" d="M20 54l12-20h56l12 20z" />
+    <path d="M42 66h36M46 76h28" />
+  </>
+);
+
 /** どれにも当てはまらないときの、箱 */
 const BOX = (
   <>
@@ -246,10 +262,13 @@ const BOX = (
 export function ProductPicture({
   name,
   kind = 'product',
+  asset,
   width,
 }: {
   name: string;
   kind?: Kind;
+  /** 資産は、名前ではなく種類で選ぶ */
+  asset?: Pick<Asset, 'type'> | undefined;
   width: number;
 }) {
   // 「洗濯」のような製品の言葉は、契約や人の名前には当てはめない
@@ -258,7 +277,7 @@ export function ProductPicture({
       ? PICTURES
       : kind === 'home'
         ? [...PICTURES, ...OTHER_PICTURES]
-        : kind === 'car' || kind === 'supply' || kind === 'todo'
+        : kind === 'car' || kind === 'supply' || kind === 'asset' || kind === 'todo'
           ? []
           : OTHER_PICTURES;
   return (
@@ -269,7 +288,9 @@ export function ProductPicture({
       height={Math.round((width * 110) / 120)}
       viewBox="0 0 120 110"
     >
-      {pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX}
+      {kind === 'asset' && isGold(asset)
+        ? GOLD
+        : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
     </svg>
   );
 }
