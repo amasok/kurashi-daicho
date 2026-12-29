@@ -60,9 +60,10 @@ export function DateField({
 export function AmountField({
   value,
   hint,
+  inputMode = 'numeric',
   onChange,
   ...props
-}: FieldProps & { required?: boolean }) {
+}: FieldProps & { required?: boolean; inputMode?: 'decimal' | 'numeric' }) {
   const hidden = useAmountsHidden();
   const [focused, setFocused] = useState(false);
   /** 隠している間に触れた。離れても、直したものを確かめられるように見せておく */
@@ -81,7 +82,7 @@ export function AmountField({
     <Field
       {...props}
       type="text"
-      inputMode="numeric"
+      inputMode={inputMode}
       value={masked ? HIDDEN_AMOUNT : value}
       hint={masked ? `${hint ?? ''}隠しています。欄に触れると見えます。` : hint}
       ref={input}

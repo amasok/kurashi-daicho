@@ -32,14 +32,15 @@ export function ProductImage({
   product,
   width,
 }: {
-  product: Pick<Product, 'kind' | 'name' | 'documents' | 'picture'>;
+  product: Pick<Product, 'kind' | 'name' | 'documents' | 'picture' | 'asset'>;
   width: number;
 }) {
   const text = pictureOf(product)?.thumbnail;
   const bytes = useMemo(() => (text === undefined ? null : readThumbnail(text)), [text]);
   const [broken, setBroken] = useState<Bytes | null>(null);
   if (!bytes || bytes === broken) {
-    return <ProductPicture name={product.name} kind={kindOf(product)} width={width} />;
+    const { name, asset } = product;
+    return <ProductPicture {...{ name, asset, width }} kind={kindOf(product)} />;
   }
   return (
     <span className="photo" style={{ width, height: Math.round((width * 110) / 120) }}>

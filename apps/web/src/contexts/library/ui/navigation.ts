@@ -80,22 +80,32 @@ export const fillPath = (id: string, fillId: string): string => `/products/${id}
 export const carLogPath = (id: string): string => `/products/${id}/car-log`;
 /** 車両情報と、ナンバーと車台番号 */
 export const vehiclePath = (id: string): string => `/products/${id}/vehicle`;
+/** 資産の持ち分を、1 つずつ足すか直す画面。ID は短い (`careId`) */
+export const lotPath = (id: string, lotId = 'new'): string => `/products/${id}/lots/${lotId}`;
+/** 金の精錬分割を足す画面 */
+export const splitPath = (id: string): string => `/products/${id}/split`;
+/** 資産の値段を、1 つずつ入れるか直す画面。値段は、日付で 1 つに決まる */
+export const quotePath = (id: string, on = 'new'): string => `/products/${id}/quotes/${on}`;
+/** 会社のことを書く画面 */
+export const profilePath = (id: string): string => `/products/${id}/profile`;
 export const productPath = (id: string): string => `/products/${id}`;
+
+type PartScreen =
+  'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log' | 'split' | 'profile';
 
 export type Route =
   | {
       readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'new';
     }
   | {
-      readonly screen:
-        'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log' | 'new-document';
+      readonly screen: PartScreen | 'new-document';
       readonly id: string;
     }
   | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
   | { readonly screen: 'link'; readonly id: string; readonly linkId: string }
   /** `entryId` が null なら、新しく足す */
   | {
-      readonly screen: 'deadline' | 'payment' | 'care';
+      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote';
       readonly id: string;
       readonly entryId: string | null;
     }
@@ -116,12 +126,11 @@ const ROUTES: Partial<Record<string, Route>> = {
 export function routeOf(path: string): Route | null {
   if (isTopPath(path)) return { screen: topScreen(path) };
   const [, id, part = 'product'] =
-    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle|car-log))?$/.exec(path) ?? [];
+    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle|car-log|split|profile))?$/.exec(
+      path,
+    ) ?? [];
   if (id !== undefined) {
-    return {
-      screen: part as 'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log',
-      id,
-    };
+    return { screen: part as PartScreen, id };
   }
   const [, owner, documentId] =
     /^\/products\/([0-9a-f-]{36})\/documents\/(new|[0-9a-f-]{36})$/.exec(path) ?? [];
@@ -163,6 +172,12 @@ export function routeOf(path: string): Route | null {
   if (fueled !== undefined && fillId !== undefined) {
     return { screen: 'fill', id: fueled, entryId: fillId };
   }
+  const [, owned, ownedList, ownedEntry] =
+    /^\/products\/([0-9a-f-]{36})\/(lots|quotes)\/(new|[0-9a-f-]{10,36})$/.exec(path) ?? [];
+  if (owned !== undefined && ownedEntry !== undefined) {
+    const screen = ownedList === 'lots' ? 'lot' : 'quote';
+    return { screen, id: owned, entryId: ownedEntry === 'new' ? null : ownedEntry };
+  }
   return ROUTES[path] ?? null;
 }
 
@@ -172,4 +187,5 @@ export const isForm = (path: string): boolean =>
     ...['new', 'edit', 'new-document', 'picture', 'link'],
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
+    ...['lot', 'split', 'quote', 'profile'],
   ].includes(routeOf(path)?.screen ?? '');

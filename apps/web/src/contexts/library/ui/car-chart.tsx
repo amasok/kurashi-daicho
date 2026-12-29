@@ -3,7 +3,7 @@ import { type ReactNode, useId } from 'react';
 import { barScale, lineScale, type Scale } from '../application/chart.ts';
 import { dateText, monthText, priceText } from './messages.ts';
 
-// 車の記録のグラフ。横は % で置き、字の大きさを画面の幅で変えない。値は、下の表でも読める
+// 車の記録と、資産の値段のグラフ。横は % で置き、字の大きさを画面の幅で変えない。値は、下の表でも読める
 
 const HEIGHT = 150;
 /** 上の端に置く印と、下の端の線が切れないように空ける */
@@ -32,7 +32,7 @@ function Chart({
   note,
   heads,
   rows,
-  isOpen,
+  isOpen = false,
   onToggle,
   children,
 }: {
@@ -45,8 +45,9 @@ function Chart({
   heads: readonly string[];
   /** 新しいものから */
   rows: readonly Column[];
-  isOpen: boolean;
-  onToggle: (isOpen: boolean) => void;
+  isOpen?: boolean | undefined;
+  /** 渡さなければ、表を出さない。同じ中身を、ほかの所で見せるとき */
+  onToggle?: ((isOpen: boolean) => void) | undefined;
   children: ReactNode;
 }) {
   const id = useId();
@@ -76,36 +77,38 @@ function Chart({
         </svg>
       </div>
       {note}
-      <details
-        className="more-fields"
-        open={isOpen}
-        onToggle={({ currentTarget }) => {
-          onToggle(currentTarget.open);
-        }}
-      >
-        <summary>数字で見る</summary>
-        <table className="chart-table">
-          <thead>
-            <tr>
-              {heads.map((head) => (
-                <th key={head} scope="col">
-                  {head}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr key={index}>
-                <th scope="row">{row.title}</th>
-                {row.values.map((value, place) => (
-                  <td key={place}>{value}</td>
+      {onToggle && (
+        <details
+          className="more-fields"
+          open={isOpen}
+          onToggle={({ currentTarget }) => {
+            onToggle(currentTarget.open);
+          }}
+        >
+          <summary>数字で見る</summary>
+          <table className="chart-table">
+            <thead>
+              <tr>
+                {heads.map((head) => (
+                  <th key={head} scope="col">
+                    {head}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+            </thead>
+            <tbody>
+              {rows.map((row, index) => (
+                <tr key={index}>
+                  <th scope="row">{row.title}</th>
+                  {row.values.map((value, place) => (
+                    <td key={place}>{value}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
     </section>
   );
 }
@@ -217,6 +220,7 @@ export function LineChart({
   average,
   textOf,
   head,
+  keepsAll = false,
   ...rest
 }: {
   title: string;
@@ -227,11 +231,13 @@ export function LineChart({
   textOf: (value: number) => string;
   /** 表の、値の見出し */
   head: string;
-  isOpen: boolean;
-  onToggle: (isOpen: boolean) => void;
+  /** 大きく離れた点も、端に寄せずに線でつなぐ */
+  keepsAll?: boolean;
+  isOpen?: boolean;
+  onToggle?: (isOpen: boolean) => void;
 }) {
   const values = points.map(({ value }) => value);
-  const scale = lineScale(values, average);
+  const scale = lineScale(values, average, keepsAll);
   const [first, last] = [points[0], points.at(-1)];
   if (!first || !last) return null;
   const [from, until] = [Date.parse(first.on), Date.parse(last.on)];

@@ -279,6 +279,61 @@
   white-space: nowrap;
 }
 
+/* 資産の詳細では、題の下で、画面の端まで帯にする */
+.asset-totals {
+  margin: 0 -20px;
+}
+
+.asset-totals dd > span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* 「直す」は、最後の行の右に置く */
+.payment.asset-lot {
+  flex-flow: row wrap;
+  align-items: baseline;
+}
+
+.asset-lot > * {
+  flex: 1 1 100%;
+}
+
+.asset-lot > .aside {
+  flex: 1 1 0;
+}
+
+.asset-lot > .section-action {
+  flex: none;
+  margin-left: auto;
+}
+
+.asset-lot .asset-value {
+  font-size: 18px;
+}
+
+.asset-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.asset-price {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.asset-price strong {
+  font-size: 22px;
+  font-weight: 800;
+}
+
 .totals + .list {
   padding-top: 20px;
 }

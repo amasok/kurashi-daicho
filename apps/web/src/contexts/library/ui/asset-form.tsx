@@ -1,0 +1,631 @@
+import {
+  type AssetProfile,
+  type CalendarDate,
+  careId,
+  isBarWeight,
+  isGold,
+  kindOf,
+  accepts,
+  type Lot,
+  lotFigures,
+  MAX_ASSET_TEXT_LENGTH,
+  MAX_PROFILE_LENGTH,
+  oneBarOf,
+  type Quote,
+  totalWeight,
+} from '@torisetsu/domain/library';
+import { type ReactNode, useState } from 'react';
+import {
+  assetNamesIn,
+  gramsText,
+  holdingText,
+  type LotFields,
+  lotFields,
+  lotMistake,
+  priceTitle,
+  type QuoteFields,
+  quoteFields,
+  type SplitFields,
+  splitFields,
+  type SplitPlanFields,
+  splittableLots,
+  toLot,
+  toQuote,
+  toSplit,
+  toSplitPlan,
+  weightText,
+} from '../application/asset-input.ts';
+import { parseDecimal } from '../application/price.ts';
+import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { Amount } from './amount.tsx';
+import { LotFieldset, lotMistakes, QUOTE_MISTAKES } from './asset-fields.tsx';
+import { profileName } from './asset.tsx';
+import { Confirm } from './confirm.tsx';
+import {
+  AmountField,
+  DateField,
+  EntryScreen,
+  NoteField,
+  SelectField,
+  TextField,
+  useEntryForm,
+  useStart,
+} from './fields.tsx';
+import type { ScreenProps } from './library-screens.tsx';
+import { dateText, problemTextFor } from './messages.ts';
+import { productPath } from './navigation.ts';
+import { NotFound, useShown } from './parts.tsx';
+import { Missing } from './product.tsx';
+
+// 資産の、持ち分・精錬分割・値段・会社のことを、1 つずつ入れて直す画面 (docs/assets.md)
+
+type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
+  entry: ProductEntry | null;
+  today: CalendarDate;
+};
+type FormOf<T> = Omit<ScreenOf, 'entry'> & {
+  entry: ProductEntry;
+  /** 見せているもの。新しく足すときは undefined */
+  seen: T;
+  isMoved: boolean;
+  saveBy: ReturnType<typeof useStart>['saveBy'];
+  onBack: () => void;
+  onDone: () => void;
+};
+
+const Moved = () => (
+  <p role="alert" className="note">
+    ほかの画面か端末で変わっていました。新しい内容に替えました。
+  </p>
+);
+
+/**
+ * 開けるかを確かめて、入力の画面を出す。見せているものがほかで変わったら、新しいもので作り直す
+ * @param found 直すもの
+ * @param missing 直すものがないときの文。開けるなら null
+ */
+function AssetScreen<T extends object | undefined>({
+  found,
+  missing,
+  children,
+  ...props
+}: ScreenOf & {
+  found: T;
+  missing: string | null;
+  children: (props: FormOf<T> & { key: string }) => ReactNode;
+}) {
+  const { entry, state, navigation } = props;
+  const shown = useShown();
+  const { isMoved, saveBy } = useStart(found);
+  const back = () => {
+    navigation.goBack(entry ? productPath(entry.id) : '/');
+  };
+  if (!entry || isDeleted(entry) || entry.locked !== null) {
+    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
+  }
+  if (!accepts(kindOf(entry.product), 'asset') || missing !== null) {
+    return <NotFound text={missing ?? 'この画面は、資産だけで使えます'} onBack={back} />;
+  }
+  return children({
+    ...{ ...props, entry, isMoved, saveBy, seen: found, onBack: back },
+    key: found ? JSON.stringify(found) : 'new',
+    onDone: () => {
+      if (shown()) back();
+    },
+  });
+}
+
+/** 持ち分を足すか、直す */
+export function LotScreen({ lotId, ...props }: ScreenOf & { lotId: string | null }) {
+  const found =
+    lotId === null ? undefined : props.entry?.product.lots?.find(({ id }) => id === lotId);
+  return (
+    <AssetScreen
+      {...props}
+      found={found}
+      missing={lotId !== null && !found ? 'この持ち分は見つかりません' : null}
+    >
+      {({ key, ...form }) => <LotForm key={key} {...form} />}
+    </AssetScreen>
+  );
+}
+
+const SPLIT_MISTAKES = {
+  on: '分割した日を、今日までの日付で入れてください。',
+  shop: `頼んだ所は、${String(MAX_ASSET_TEXT_LENGTH)} 文字までで入れてください。`,
+  weight: '1 本の重さを、「1000」のように g の数字で入れてください。',
+  into: '受け取った本数を、「10」のように数字で入れてください。',
+  fee: '手数料は、「165000」のように数字だけで入れてください。',
+};
+/** 1 つの欄だけでは決まらない間違い。受け取った本数の欄で伝える */
+const TOGETHER = {
+  heavier: '分割した後の合計が、前より重くなっています。重さと本数を確かめてください。',
+  more: 'いま持っている本数が、受け取った本数より多くなっています。',
+};
+type Together = keyof typeof TOGETHER;
+const isTogether = (mistake: string): mistake is Together => mistake in TOGETHER;
+
+function LotForm({
+  library,
+  state,
+  writable,
+  entry: { id, product, vaultId },
+  today,
+  seen,
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<Lot | undefined>) {
+  const { asset = { type: 'other' } } = product;
+  const before = seen?.split;
+  const [lotId] = useState(() => seen?.id ?? careId(crypto.randomUUID()));
+  const [input, setInput] = useState(() => lotFields(seen));
+  const [split, setSplit] = useState(() => before && splitFields(before, seen.quantity));
+  const [together, setTogether] = useState<Together | null>(null);
+  const finish = (problem: WriteProblem | null) => {
+    if (!problem) onDone();
+    return problem;
+  };
+  /** 直してもらう欄か、保存する形 */
+  const read = () => {
+    const mistake = lotMistake(input, asset, today, seen);
+    if (mistake) return mistake;
+    const lot = toLot(lotId, input, asset, seen);
+    if (!lot || !before || !split) return lot ?? 'quantity';
+    const entered = toSplit(split, before, lot, today);
+    if (typeof entered !== 'string') return { ...lot, split: entered };
+    return `split ${entered}`;
+  };
+  const form = useEntryForm({
+    mistakes: {
+      ...lotMistakes(asset),
+      ...Object.fromEntries(
+        Object.entries(SPLIT_MISTAKES).map(([name, text]) => [`split ${name}`, text]),
+      ),
+      'split quantity': '前の本数を、「1」のように数字で入れてください。',
+      ...(together && { 'split into': TOGETHER[together] }),
+    },
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => {
+      const found = read();
+      if (typeof found !== 'string') return null;
+      const mistake = found.replace('split ', '');
+      const both = isTogether(mistake) ? mistake : null;
+      setTogether(both);
+      return both ? 'split into' : found;
+    },
+    save: () =>
+      saveBy(async () => {
+        const lot = read();
+        if (typeof lot === 'string') return 'invalid';
+        return finish(
+          seen
+            ? await library.entries.editLot(id, seen, lot)
+            : await library.entries.addLot(id, lot),
+        );
+      }),
+  });
+  const setPart = (part: Partial<LotFields>) => {
+    setInput((all) => ({ ...all, ...part }));
+  };
+  return (
+    <EntryScreen
+      title={seen ? '持ち分' : '持ち分を足す'}
+      form={form}
+      disabled={!writable}
+      onBack={onBack}
+      after={
+        seen && (
+          <div className="stack">
+            {before && (
+              <Confirm
+                label="精錬分割を取り消す"
+                question={`入れ間違えた精錬分割を取り消して、${holdingText(asset, before)}に戻しますか。`}
+                answer="取り消す"
+                disabled={!writable}
+                action={() => saveBy(async () => finish(await library.entries.undoSplit(id, seen)))}
+              />
+            )}
+            <Confirm
+              label="この持ち分を消す"
+              question="この持ち分を消しますか。元に戻せません。一部を売ったときは、消さずに数を直します。"
+              answer="消す"
+              disabled={!writable}
+              action={() => saveBy(async () => finish(await library.entries.removeLot(id, seen)))}
+            />
+          </div>
+        )
+      }
+    >
+      {isMoved && <Moved />}
+      <LotFieldset
+        asset={asset}
+        value={input}
+        field={form.field}
+        names={assetNamesIn(state.entries, vaultId, asset)}
+        today={today}
+        isSplit={before !== undefined}
+        onChange={setPart}
+      />
+      {split && before && (
+        <SplitFieldset
+          value={split}
+          field={(name) => form.field(`split ${name}`)}
+          max={before.on > today ? before.on : today}
+          onChange={(part) => {
+            setSplit((all) => all && { ...all, ...part });
+          }}
+        />
+      )}
+    </EntryScreen>
+  );
+}
+
+/** 精錬分割したときのことを直す */
+function SplitFieldset({
+  value,
+  field,
+  max,
+  onChange,
+}: {
+  value: SplitFields;
+  field: ReturnType<typeof useEntryForm>['field'];
+  max: string;
+  onChange: (part: Partial<SplitFields>) => void;
+}) {
+  const set = (name: keyof SplitFields) => ({
+    ...field(name),
+    value: value[name],
+    onChange: (entered: string) => {
+      onChange({ [name]: entered });
+    },
+  });
+  return (
+    <fieldset className="warranty">
+      <legend>精錬分割</legend>
+      <DateField {...set('on')} label="分割した日" required max={max} />
+      <TextField {...set('shop')} label="頼んだ所" maxLength={MAX_ASSET_TEXT_LENGTH} />
+      <div className="field-pair">
+        <TextField {...set('weight')} label="前の 1 本の重さ（g）" inputMode="decimal" />
+        <TextField {...set('quantity')} label="前の本数" inputMode="numeric" />
+      </div>
+      <TextField
+        {...set('into')}
+        label="受け取った本数"
+        inputMode="numeric"
+        hint="後で一部を売ったときは、ここは変えずに、上の「本数」を直します。"
+      />
+      <AmountField {...set('fee')} label="手数料（円）" />
+    </fieldset>
+  );
+}
+
+/** 精錬分割を足す。元の本数を減らすことと、分割した分を足すことを、1 回で行う */
+export function SplitScreen(props: ScreenOf) {
+  const lots = splittableLots(props.entry?.product ?? {});
+  return (
+    <AssetScreen
+      {...props}
+      found={lots}
+      missing={lots.length === 0 ? '精錬分割できる金がありません' : null}
+    >
+      {({ key, ...form }) => <SplitForm key={key} {...form} />}
+    </AssetScreen>
+  );
+}
+
+function SplitForm({
+  library,
+  state,
+  writable,
+  entry: { id, product, vaultId },
+  today,
+  seen: lots,
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<Lot[]>) {
+  const { asset } = product;
+  const [newId] = useState(() => careId(crypto.randomUUID()));
+  const [input, setInput] = useState<SplitPlanFields>(() => ({
+    ...{ id: lots[0]?.id ?? '', count: String(lots[0]?.quantity ?? 1) },
+    ...{ on: '', shop: '', fee: '', weight: '', into: '' },
+  }));
+  const [isHeavier, setHeavier] = useState(false);
+  const lot = lots.find((each) => each.id === input.id) ?? lots[0];
+  const plan = lot ? toSplitPlan(input, lot, newId, today) : 'count';
+  const form = useEntryForm({
+    mistakes: {
+      ...SPLIT_MISTAKES,
+      ...(isHeavier && { into: TOGETHER.heavier }),
+      count: `分割する本数を、1 から ${String(lot?.quantity ?? 1)} までの数字で入れてください。`,
+    },
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => {
+      if (typeof plan !== 'string') return null;
+      setHeavier(plan === 'heavier');
+      return plan === 'heavier' ? 'into' : plan;
+    },
+    save: () =>
+      saveBy(async () => {
+        if (!lot || typeof plan === 'string') return 'invalid';
+        const problem = await library.entries.splitLot(id, lot, plan);
+        if (!problem) onDone();
+        return problem;
+      }),
+  });
+  if (!lot) return null;
+  const names = assetNamesIn(state.entries, vaultId, asset);
+  const set = (name: keyof SplitPlanFields) => ({
+    ...form.field(name),
+    value: input[name],
+    onChange: (entered: string) => {
+      setInput((all) => ({ ...all, [name]: entered }));
+    },
+  });
+  const { cost } = lotFigures(product, lot, undefined);
+  const received = typeof plan !== 'string' && {
+    ...{ ...lot, weight: plan.weight, quantity: plan.into },
+    split: { on: plan.on, weight: lot.weight ?? 0, quantity: plan.count, into: plan.into },
+  };
+  const costOfOne = received ? lotFigures(product, oneBarOf(received), undefined).cost : undefined;
+  return (
+    <EntryScreen title="精錬分割を足す" form={form} disabled={!writable} onBack={onBack}>
+      {isMoved && <Moved />}
+      <DateField {...set('on')} label="分割した日" required max={today} />
+      <TextField
+        {...set('shop')}
+        label="頼んだ所"
+        maxLength={MAX_ASSET_TEXT_LENGTH}
+        suggestions={names.shops}
+      />
+      <fieldset className="warranty">
+        <legend>分割する前</legend>
+        <SelectField
+          {...form.field('id')}
+          label="どのバーを"
+          value={lot.id}
+          options={lots.map((each) => [
+            each.id,
+            [
+              holdingText(asset, each),
+              each.holder,
+              each.boughtOn && `${dateText(each.boughtOn)}に買った`,
+              each.account,
+            ]
+              .filter(Boolean)
+              .join('、'),
+          ])}
+          onChange={(chosen) => {
+            const next = lots.find((each) => each.id === chosen);
+            setInput((all) => ({ ...all, id: chosen, count: String(next?.quantity ?? 1) }));
+          }}
+        />
+        {lot.quantity > 1 && (
+          <TextField
+            {...set('count')}
+            label="分割する本数"
+            inputMode="numeric"
+            hint="残りは、いまのまま別の持ち分に残します。"
+          />
+        )}
+        <p className="aside">
+          {lot.cost === undefined || cost === undefined ? (
+            '買値は、まだ入れていません。'
+          ) : (
+            <>
+              買値 1 g <Amount value={lot.cost} />、{holdingText(asset, lot)}で{' '}
+              <Amount value={cost} />
+            </>
+          )}
+        </p>
+      </fieldset>
+      <fieldset className="warranty">
+        <legend>分割した後</legend>
+        <div className="field-pair">
+          <TextField {...set('weight')} label="1 本の重さ（g）" inputMode="decimal" />
+          <TextField {...set('into')} label="本数" inputMode="numeric" />
+        </div>
+        <SplitWeight input={input} lot={lot} />
+      </fieldset>
+      <AmountField {...set('fee')} label="手数料（円）" />
+      <p className="note">
+        買った日と買値は、分割した後のバーに引き継ぎます。
+        {received && costOfOne !== undefined && (
+          <>
+            {weightText(received.weight)} の 1 本あたり <Amount value={costOfOne} />
+            です。
+          </>
+        )}
+        手数料は、買った額に入れず、別に残します。
+      </p>
+    </EntryScreen>
+  );
+}
+
+/** 分割の前と後の、重さの違い */
+function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Lot }) {
+  const [weight, into, count] = [input.weight, input.into, input.count].map(parseDecimal);
+  if (!isBarWeight(weight) || !isBarWeight(into) || !isBarWeight(count)) return null;
+  const [after, before] = [totalWeight(weight, into), totalWeight(lot.weight ?? 0, count)];
+  const less = Number((before - after).toFixed(4));
+  return (
+    <p>
+      <strong>
+        合わせて {gramsText(after)}
+        {'\u3000'}
+        {less === 0
+          ? '分割の前と同じです'
+          : less > 0
+            ? `分割の前より ${gramsText(less)} 少なくなります`
+            : `分割の前より ${gramsText(-less)} 重くなっています`}
+      </strong>
+    </p>
+  );
+}
+
+/** 値段を入れるか、直す */
+export function QuoteScreen({ on, ...props }: ScreenOf & { on: string | null }) {
+  const found = props.entry?.product.quotes?.find((quote) => quote.on === on);
+  return (
+    <AssetScreen
+      {...props}
+      found={found}
+      missing={on !== null && !found ? 'この値段は見つかりません' : null}
+    >
+      {({ key, ...form }) => <QuoteForm key={key} {...form} />}
+    </AssetScreen>
+  );
+}
+
+function QuoteForm({
+  library,
+  writable,
+  entry: { id, product },
+  today,
+  seen,
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<Quote | undefined>) {
+  const { asset, quotes = [] } = product;
+  const [input, setInput] = useState(() => quoteFields(seen, today));
+  const finish = (problem: WriteProblem | null) => {
+    if (!problem) onDone();
+    return problem;
+  };
+  const form = useEntryForm({
+    mistakes: QUOTE_MISTAKES,
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => {
+      const quote = toQuote(input, today, seen);
+      return typeof quote === 'string' ? quote : null;
+    },
+    save: () =>
+      saveBy(async () => {
+        const quote = toQuote(input, today, seen);
+        if (typeof quote === 'string') return 'invalid';
+        return finish(
+          seen
+            ? await library.entries.editQuote(id, seen, quote)
+            : await library.entries.addQuote(id, quote),
+        );
+      }),
+  });
+  const set = (name: keyof QuoteFields) => ({
+    ...form.field(name),
+    value: input[name],
+    onChange: (entered: string) => {
+      setInput((all) => ({ ...all, [name]: entered }));
+    },
+  });
+  const same = quotes.find((quote) => quote.on === input.on && quote.on !== seen?.on);
+  return (
+    <EntryScreen
+      title={seen ? '値段の記録' : '値段を入れる'}
+      form={form}
+      disabled={!writable}
+      onBack={onBack}
+      after={
+        seen && (
+          <Confirm
+            label="この値段を消す"
+            question="この値段を消しますか。元に戻せません。"
+            answer="消す"
+            disabled={!writable}
+            action={() => saveBy(async () => finish(await library.entries.removeQuote(id, seen)))}
+          />
+        )
+      }
+    >
+      {isMoved && <Moved />}
+      <AmountField
+        {...set('price')}
+        label={`${priceTitle(asset)}（円）`}
+        inputMode="decimal"
+        required
+        hint={
+          isGold(asset)
+            ? '店の買取価格 (売るときの値段) を入れます。'
+            : asset?.type === 'stock-jp'
+              ? undefined
+              : '海外のものは、円にした値段を入れます。'
+        }
+      />
+      <DateField
+        {...set('on')}
+        label="いつの値段か"
+        required
+        max={seen && seen.on > today ? seen.on : today}
+      />
+      {same && (
+        <p className="aside">
+          この日の値段は、もう <Amount value={same.price} />{' '}
+          が入っています。保存すると、置き換えます。
+        </p>
+      )}
+    </EntryScreen>
+  );
+}
+
+/** 会社のことを書くか、直す */
+export function ProfileScreen(props: ScreenOf) {
+  const found = props.entry?.product.asset?.profile;
+  return (
+    <AssetScreen
+      {...props}
+      found={found}
+      missing={
+        props.entry && !props.entry.product.asset ? '先に「編集」で種類を選んでください' : null
+      }
+    >
+      {({ key, ...form }) => <ProfileForm key={key} {...form} />}
+    </AssetScreen>
+  );
+}
+
+function ProfileForm({
+  library,
+  writable,
+  entry: { id, product },
+  today,
+  seen,
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<AssetProfile | undefined>) {
+  const [text, setText] = useState(seen?.text ?? '');
+  const title = profileName(product.asset);
+  const form = useEntryForm({
+    mistakes: { text: `${String(MAX_PROFILE_LENGTH)} 文字までです。短くしてください。` },
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => (text.trim().length > MAX_PROFILE_LENGTH && text !== seen?.text ? 'text' : null),
+    save: () =>
+      saveBy(async () => {
+        const problem = await library.entries.editProfile(id, seen, { text, on: today });
+        if (!problem) onDone();
+        return problem;
+      }),
+  });
+  return (
+    <EntryScreen title={title} form={form} disabled={!writable} onBack={onBack}>
+      {isMoved && <Moved />}
+      <NoteField
+        {...form.field('text')}
+        label="どんなものか"
+        maxLength={MAX_PROFILE_LENGTH}
+        value={text}
+        onChange={setText}
+      />
+      <p className="aside">空にして保存すると、なくなります。</p>
+    </EntryScreen>
+  );
+}

@@ -4,6 +4,8 @@ import {
   dateInJapan,
   addDays,
   type AgentMark,
+  type Asset,
+  ASSET_TYPE_NAMES,
   type CalendarDate,
   type Cancellation,
   type CareRecord,
@@ -19,18 +21,23 @@ import {
   type HistoryEntry,
   type ImageProblem,
   isKnownAction,
+  isKnownAssetType,
+  isKnownWrapper,
   isKnownHow,
   type Kind,
   kindOf,
   type ListedDeadline,
+  type Lot,
   MAX_CARE_RECORDS,
   MAX_CARE_TASKS,
   MAX_DEADLINES,
   MAX_FILES,
   MAX_HISTORY,
   MAX_LINKS,
+  MAX_LOTS,
   MAX_PAYMENTS,
   MAX_PURCHASES,
+  MAX_QUOTES,
   MAX_STOCKS,
   MAX_URL_LENGTH,
   MIN_FILLS,
@@ -51,7 +58,9 @@ import {
   type UrlProblem,
   type Warranty,
   WARRANTY_NAMES,
+  WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
+import { holdingText, pricedUnitText } from '../application/asset-input.ts';
 import { intervalTexts, distanceText } from '../application/care-input.ts';
 import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
@@ -119,6 +128,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-old-stock': `家にある量は ${String(MAX_STOCKS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'too-many-care': `1 つの記録に入れられる「やること」は ${String(MAX_CARE_TASKS)} までです。使わないものを消してください。`,
   'too-old-care': `メンテの記録は、合わせて ${String(MAX_CARE_RECORDS)} 回分までです。いっぱいなので、古い日付のものは足せません。`,
+  'too-many-lots': `1 つの資産に入れられる持ち分は ${String(MAX_LOTS)} までです。使わないものを消してください。`,
+  'too-old-quote': `値段の記録は ${String(MAX_QUOTES)} までです。いっぱいなので、この古い日付のものは足せません。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
@@ -225,7 +236,11 @@ export const everyText = (months: number): string =>
   months === 1 ? '毎月' : months === 12 ? '毎年' : `${monthsText(months)}ごと`;
 
 /** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
-export const priceText = (price: number): string => `${price.toLocaleString('ja-JP')}円`;
+export const priceText = (price: number): string =>
+  `${price.toLocaleString('ja-JP', { maximumFractionDigits: 4 })}円`;
+/** 差。増えたら「+」を付ける */
+export const signedPriceText = (price: number): string =>
+  `${price.toLocaleString('ja-JP', { signDisplay: 'exceptZero' })}円`;
 /** 単価。小さな額は、丸めると値上がりが見えなくなるので、100 円より下は 3 桁まで出す */
 export const roundedUnitPrice = (amount: number): number =>
   amount < 100 ? Number(amount.toPrecision(3)) : Math.round(amount);
@@ -253,6 +268,7 @@ export const ITEM_NAMES = {
   standard: '標準の量',
   vehicle: '車両情報',
   vehicleNumbers: 'ナンバーと車台番号',
+  asset: '銘柄のこと',
   schedule: 'いつ知らせるか',
 };
 export { PICTURE_NAME };
@@ -347,6 +363,8 @@ export const CONFLICT_NAMES = {
   care: 'メンテ',
   careLog: 'メンテの記録',
   fuel: '給油',
+  lot: '持ち分',
+  quote: '値段',
   picture: PICTURE_NAME,
 };
 
@@ -595,6 +613,7 @@ interface Sized {
   readonly care?: readonly object[];
   readonly careLog?: readonly object[];
   readonly fuel?: readonly Fill[];
+  readonly lots?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
@@ -614,6 +633,11 @@ export function shorteningText(product: Sized): string {
   // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
   const fuel = fillsOf(product).slice(-MIN_FILLS);
   const filled = fuel.length > 0 ? bytes(fuel) : 0;
+  const { lots = [] } = product;
+  const owned = lots.length > 0 ? bytes(lots) : 0;
+  if (owned >= 1024 && owned > Math.max(long, spare, files, pasted)) {
+    return '持ち分の口座や店の名前を短くするか、使わない持ち分を消してください。';
+  }
   if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
     return '給油の店とメモを短くしてください。';
   }
@@ -680,7 +704,7 @@ const deadlineText = (deadline: Deadline): string =>
       (deadline.months === undefined ? '' : `、${String(deadline.months)} か月ごと`),
   ) + noticeText(deadline.notice);
 
-type Named = Pick<Product, 'deadlines' | 'payments' | 'care' | 'kind'>;
+type Named = Pick<Product, 'deadlines' | 'payments' | 'care' | 'kind' | 'asset'>;
 
 /** 重なりの片方の記録と、もう片方の記録 */
 interface Sides {
@@ -852,6 +876,30 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 type AmountText = (amount: number) => string;
 
+const assetText = ({ type, code, sector, region, purity, profile }: Asset): string =>
+  linesOf(
+    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
+    ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
+    profile?.text,
+  );
+
+const lotText = (lot: Lot, asset: Asset | undefined, amountText: AmountText): string => {
+  const { holder, account, wrapper, cost, boughtOn, shop, split } = lot;
+  return linesOf(
+    holder !== undefined && `${oneLine(holder)}の分`,
+    account !== undefined && oneLine(account),
+    wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
+    holdingText(asset, lot),
+    cost !== undefined && `買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
+    boughtOn !== undefined && `${dateText(boughtOn)}に買った`,
+    shop !== undefined && oneLine(shop),
+    split && `${dateText(split.on)}に ${holdingText(asset, split)}から精錬分割`,
+    split?.into !== undefined && `受け取ったのは ${String(split.into)} 本`,
+    split?.shop !== undefined && oneLine(split.shop),
+    split?.fee !== undefined && `手数料 ${amountText(split.fee)}`,
+  );
+};
+
 /** 重なった所に、金額が出る */
 export function showsAmount(conflict: Conflict): boolean {
   switch (conflict.item) {
@@ -864,6 +912,10 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'history':
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
+    case 'lot':
+      return [conflict.mine, conflict.theirs].some(
+        (value) => value?.cost !== undefined || value?.split?.fee !== undefined,
+      );
     case 'payment':
       return [conflict.mine, conflict.theirs].some((value) => value?.loan !== undefined);
     default:
@@ -954,6 +1006,14 @@ export function sideText(
       const numbers = conflict[side];
       return rowsText(numberRows(numbers)) || 'なし';
     }
+    case 'asset': {
+      const asset = conflict[side];
+      return asset ? assetText(asset) : 'なし';
+    }
+    case 'lot': {
+      const lot = conflict[side];
+      return lot ? lotText(lot, own.asset ?? other.asset, amountText) : 'なし';
+    }
     case 'schedule':
       return scheduleSummary(conflict[side]);
     case 'picture':
@@ -1004,6 +1064,8 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'care',
       'careLog',
       'fuel',
+      'lot',
+      'quote',
     ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));

@@ -84,7 +84,7 @@ test('5 種類を、名前だけでも、くわしくも登録して直せる', 
   await pressReady(page, '登録');
   await expect(title(page, '何を登録しますか')).toBeFocused();
   await expect(page.locator('.kinds strong')).toHaveText([
-    ...['製品', '車', '家', '契約', '人', '消耗品', 'リマインダー'],
+    ...['製品', '車', '家', '契約', '人', '消耗品', '資産', 'リマインダー'],
   ]);
   await look(page, '01-kinds');
   await page.getByRole('button', { name: /^製品/ }).click();

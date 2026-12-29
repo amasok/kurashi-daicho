@@ -1,4 +1,4 @@
-import { MAX_LOAN_RATE, MAX_PRICE, percentOfRate } from '@torisetsu/domain/library';
+import { isUnitPrice, MAX_LOAN_RATE, MAX_PRICE, percentOfRate } from '@torisetsu/domain/library';
 
 /**
  * 購入価格を読む。全角の数字、3 桁ごとのカンマ、「¥」「円」があってもよい。
@@ -11,6 +11,23 @@ export function parsePrice(text: string): number | undefined {
     /^[¥\\]?\s*(\d+|\d{1,3}(?:,\d{3})+)\s*円?$/.exec(text.normalize('NFKC').trim()) ?? [];
   const price = Number(digits?.replaceAll(',', ''));
   return price <= MAX_PRICE ? price : undefined;
+}
+
+/**
+ * 数を読む。小数 4 桁まで。全角の数字と、3 桁ごとのカンマがあってもよい。小数の計算をしないので、誤差は出ない
+ * @returns 読めなければ undefined。上限は、使う所で確かめる
+ */
+export function parseDecimal(text: string): number | undefined {
+  const [, whole, decimals = ''] =
+    /^(\d+|\d{1,3}(?:,\d{3})+)(\.\d{1,4})?$/.exec(text.normalize('NFKC').trim()) ?? [];
+  return whole === undefined ? undefined : Number(whole.replaceAll(',', '') + decimals);
+}
+
+/** 1 株や 1 g の値段を読む。「¥」「円」があってもよい */
+export function parseUnitPrice(text: string): number | undefined {
+  const plain = text.normalize('NFKC').trim();
+  const price = parseDecimal(plain.replace(/^[¥\\]\s*/, '').replace(/\s*円$/, ''));
+  return isUnitPrice(price) ? price : undefined;
 }
 
 /**

@@ -1,5 +1,6 @@
 import {
   accepts,
+  addLot,
   addPurchase,
   addStock,
   type CalendarDate,
@@ -23,8 +24,20 @@ import {
   settled,
   type Warranty,
   type WarrantyType,
+  withAsset,
   withStandard,
 } from '@torisetsu/domain/library';
+import {
+  type AssetFields,
+  assetFields,
+  assetMistake,
+  isBlankLot,
+  type LotFields,
+  lotFields,
+  lotMistake,
+  toAsset,
+  toLot,
+} from './asset-input.ts';
 import { parsePrice } from './price.ts';
 import {
   isUnknown,
@@ -72,7 +85,10 @@ export interface FirstEntries {
     readonly history: string;
     readonly purchase: string;
     readonly stock: string;
+    readonly lot: string;
   };
+  /** 資産の、はじめの持ち分。何も入れなければ、作らない */
+  readonly lot: LotFields;
   readonly dueOn: string;
   /** 続く支払いの金額か、消耗品に払った額 */
   readonly amount: string;
@@ -117,6 +133,8 @@ export interface ProductInput {
   readonly standard: QuantityInput;
   /** リマインダーの、いつ・だれに・何回 */
   readonly schedule: ScheduleInput;
+  /** 資産の、銘柄のこと */
+  readonly asset: AssetFields;
   /** 直すときは null */
   readonly first: FirstEntries | null;
 }
@@ -154,7 +172,9 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
       history: crypto.randomUUID(),
       purchase: crypto.randomUUID(),
       stock: careId(crypto.randomUUID()),
+      lot: careId(crypto.randomUUID()),
     },
+    lot: lotFields(),
     stock: { quantity: '', unit: '' },
     ...{ dueOn: '', amount: '', boughtOn: today, every: 1, notifies: false, today },
   },
@@ -197,6 +217,7 @@ export function toInput(product: Product | null): ProductInput {
     },
     standard: quantityInput(product?.standard),
     schedule: scheduleInput(product?.schedule),
+    asset: assetFields(product?.asset),
     first: null,
   };
 }
@@ -275,9 +296,11 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     : product;
   const supplied =
     scheduled && accepts(kind, 'purchases') ? withSupply(scheduled, input, !base, now) : scheduled;
+  const entire =
+    supplied && accepts(kind, 'asset') ? withHolding(supplied, input, !base, now) : supplied;
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
-  return supplied && parseProduct(JSON.stringify(supplied)).status === 'editable'
-    ? settled(markChecked(supplied))
+  return entire && parseProduct(JSON.stringify(entire)).status === 'editable'
+    ? settled(markChecked(entire))
     : null;
 }
 
@@ -312,6 +335,22 @@ function withSupply(
     now,
   );
   return typeof counted === 'string' ? null : counted;
+}
+
+/** 資産の銘柄のことと、登録のときの、はじめの持ち分を入れる */
+function withHolding(
+  product: Product,
+  { asset, first }: ProductInput,
+  isNew: boolean,
+  now: number,
+): Product | null {
+  const named = withAsset(product, toAsset(asset, product.asset), now);
+  if (typeof named === 'string') return null;
+  if (!isNew || !first || isBlankLot(first.lot)) return named;
+  if (lotMistake(first.lot, asset, first.today)) return null;
+  const lot = toLot(first.ids.lot, first.lot, asset);
+  const held = lot && addLot(named, lot, now);
+  return held === undefined || typeof held === 'string' ? null : held;
 }
 
 /** 金額も日付も、入れていない */
@@ -396,12 +435,12 @@ function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit
 }
 
 /**
- * 決まりに合わない、はじめの項目。`id` は、保証のとき
+ * 決まりに合わない、はじめの項目。`id` は、保証の ID か、持ち分の欄の名前
  * @param before 直す前の記録。前から入っている標準の量と、この版が知らない時刻の決まりは、断らずに残す
  */
 export function firstMistake(
   input: ProductInput,
-  before?: Pick<Product, 'standard' | 'schedule'> | null,
+  before?: Pick<Product, 'standard' | 'schedule' | 'asset'> | null,
 ): {
   readonly item:
     | 'name'
@@ -419,6 +458,8 @@ export function firstMistake(
     | 'note'
     | 'siteUrl'
     | 'leaveUrl'
+    | 'lot'
+    | keyof AssetFields
     | ScheduleMistake;
   readonly id?: string;
 } | null {
@@ -433,6 +474,13 @@ export function firstMistake(
       boughtMistake(input.first) ??
       (input.first && firstStockMistake(input.first));
     if (mistake) return { item: mistake };
+  }
+  if (accepts(input.kind, 'asset')) {
+    const mistake = assetMistake(input.asset, before?.asset);
+    if (mistake) return { item: mistake };
+    const { lot, today } = input.first ?? {};
+    const wrong = lot && today && !isBlankLot(lot) && lotMistake(lot, input.asset, today);
+    if (wrong) return { item: 'lot', id: wrong };
   }
   const { amount, dueOn } = input.first ?? { amount: '', dueOn: '' };
   if (amount.trim() !== '' && parsePrice(amount) === undefined) return { item: 'amount' };
