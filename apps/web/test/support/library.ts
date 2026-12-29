@@ -17,6 +17,7 @@ import type { PdfPort } from '../../src/contexts/library/application/pdf.ts';
 import type { PhotoPort } from '../../src/contexts/library/application/photo.ts';
 import {
   type HeldProduct,
+  type KeptPreferences,
   ImageRefused,
   type LibraryApi,
   LibraryError,
@@ -25,7 +26,6 @@ import {
   ManualRefused,
   type Pending,
   type Position,
-  type Preferences,
   type ProductState,
   type SealedProfile,
   type SignalPort,
@@ -351,7 +351,7 @@ export class MemoryLibraryStore implements LibraryStore {
     {
       position: Position | null;
       products: Map<string, StoredCopy>;
-      chosen?: Partial<Preferences>;
+      chosen?: Partial<KeptPreferences>;
       renewals?: { day: number; count: number };
       profile?: SealedProfile;
     }
@@ -433,7 +433,7 @@ export class MemoryLibraryStore implements LibraryStore {
     return this.#run(() => this.#vaultsOf(accountId)[0]?.chosen ?? {});
   }
 
-  keepPreferences(accountId: string, chosen: Partial<Preferences>) {
+  keepPreferences(accountId: string, chosen: Partial<KeptPreferences>) {
     return this.#run(() => {
       for (const vault of this.#vaultsOf(accountId)) vault.chosen = { ...vault.chosen, ...chosen };
     });

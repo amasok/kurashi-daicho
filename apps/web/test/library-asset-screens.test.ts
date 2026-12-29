@@ -27,7 +27,12 @@ import {
 } from '../src/contexts/library/application/asset-input.ts';
 import { createEntries } from '../src/contexts/library/application/entries.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
-import { hasMoney, listProducts, search } from '../src/contexts/library/application/lists.ts';
+import {
+  hasMoney,
+  hasPayments,
+  listProducts,
+  search,
+} from '../src/contexts/library/application/lists.ts';
 import { parseDecimal, parseUnitPrice } from '../src/contexts/library/application/price.ts';
 import {
   applyInput,
@@ -47,10 +52,12 @@ import {
 import {
   isForm,
   lotPath,
+  NEW_ASSET_PATH,
   profilePath,
   quotePath,
   routeOf,
   splitPath,
+  STALE_ASSETS_PATH,
 } from '../src/contexts/library/ui/navigation.ts';
 import { exportedBy, personalOnly } from './support/library.ts';
 
@@ -318,13 +325,16 @@ describe('値段と会社のこと', () => {
 });
 
 describe('ほかの画面', () => {
-  it('一覧に出て、持ち主や口座でも探せる。「お金」には、まだ入れない', () => {
+  it('一覧に出て、持ち主や口座でも探せる。資産だけでも「お金」を出す', () => {
     const product = asset({ lots: [lot(1, { holder: 'はると', account: 'ひかり証券' })] });
     const items = listProducts([entry(product)], TODAY);
     for (const query of ['ハルト', 'ひかり', '0000', '資産']) {
       expect(search(items, query)).toHaveLength(1);
     }
-    expect(hasMoney([entry(product)])).toBe(false);
+    expect(hasMoney([entry(product)])).toBe(true);
+    expect(hasPayments([entry(product)])).toBe(false);
+    expect(hasMoney([entry({ ...product, disposedOn: TODAY })])).toBe(false);
+    expect(hasMoney([entry({ ...product, deletedAt: 1 })])).toBe(false);
   });
 
   it('場所を読み、入力の画面とみなす', () => {
@@ -341,6 +351,13 @@ describe('ほかの画面', () => {
       expect(routeOf(path)).toEqual(route);
       expect(isForm(path)).toBe(true);
     }
+  });
+
+  it('値段の更新は「お金」の下に開き、資産の登録は種類を選ばせない', () => {
+    expect(routeOf(STALE_ASSETS_PATH)).toEqual({ screen: 'stale-assets' });
+    expect(isForm(STALE_ASSETS_PATH)).toBe(false);
+    expect(routeOf(NEW_ASSET_PATH)).toEqual({ screen: 'new', kind: 'asset' });
+    expect(isForm(NEW_ASSET_PATH)).toBe(true);
   });
 
   it('重なった持ち分は、金額を隠せる形で見せる', () => {

@@ -1,9 +1,9 @@
 import { contentMark, copyMark } from '../application/held.ts';
 import type {
+  KeptPreferences,
   LibraryStore,
   Pending,
   Position,
-  Preferences,
   SealedProfile,
   StoredChange,
   StoredVault,
@@ -40,7 +40,7 @@ const STORES = [VAULTS, PRODUCTS, OUTBOX, FILES, CHUNKS, PLACED] as const;
 /** 空きがないときに、1 度に空ける量 (バイト) */
 const ROOM = 32 * 1024 * 1024;
 /** 画面で選んだものは、その人のどの行にも同じものを置く。まだ選んでいなければない */
-interface VaultRow extends Partial<Preferences> {
+interface VaultRow extends Partial<KeptPreferences> {
   readonly format: typeof FORMAT;
   readonly position: Position | null;
   /** 前の鍵の記録を、その日に書き直した数 */
@@ -131,15 +131,17 @@ export function libraryStore(): LibraryStore {
       transact('readonly', async ({ vaults }) => {
         const rows = (await done(vaults.getAll(ofAccount(accountId)))) as VaultRow[];
         // 後から足した保管庫の行には、まだない
-        const chosen = <Name extends keyof Preferences>(name: Name) =>
+        const chosen = <Name extends keyof KeptPreferences>(name: Name) =>
           rows.map((row) => checked(row)?.[name]).find((value) => value !== undefined);
         const order = chosen('order');
         const shownVault = chosen('shownVault');
         const lastVault = chosen('lastVault');
+        const holders = chosen('holders');
         return {
           ...((order === 'purchase' || order === 'deadline') && { order }),
           ...(shownVault !== undefined && { shownVault }),
           ...(lastVault !== undefined && { lastVault }),
+          ...(holders !== undefined && { holders }),
         };
       }),
 

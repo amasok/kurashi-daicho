@@ -38,7 +38,7 @@ async function look(page: Page, name: string): Promise<void> {
     const cut = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll(
-          '.list-pane, .detail-pane, .field, .field-pair, .totals, .payment, .figures, .rows li, .button, .chips label',
+          '.list-pane, .detail-pane, .field, .field-pair, .totals, .totals dd, .items a, .asset-groups li, .orders, .payment, .figures, .rows li, .button, .chips label',
         ),
       )
         .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -254,4 +254,179 @@ test('保管庫を替えたら、前の保管庫で選んだ持ち主を残さ�
   await expect(title(page, 'かぜ食品')).toBeVisible();
   await expect(section(page, '持ち分')).toContainText('1 株');
   await expect(page.getByRole('main')).not.toContainText('はると');
+});
+
+/** 登録して、値段があれば入れる */
+async function register(
+  page: Page,
+  type: string,
+  fields: Record<string, string>,
+  price?: readonly [unit: string, price: string, on?: string],
+): Promise<void> {
+  await tab(page, '一覧').click();
+  await startNew(page, '資産');
+  await choose(page, type);
+  const known = page.getByRole('radio', { name: 'ほかの人', exact: true });
+  const { だれのもの: holder, ...others } = fields;
+  if (holder !== undefined) {
+    if ((await known.count()) > 0) {
+      const same = page.getByRole('radio', { name: holder, exact: true });
+      if ((await same.count()) > 0) await same.check();
+      else {
+        await known.check();
+        await fill(page, { ほかの人の名前: holder });
+      }
+    } else await fill(page, { だれのもの: holder });
+  }
+  await fill(page, others);
+  await pressReady(page, '保存する');
+  await expect(title(page, fields['名前'] ?? '')).toBeVisible();
+  if (price) await addPrice(page, ...price);
+}
+
+test('お金の資産を、だれの分と内訳で見る。覚えて、隠せて、古い値段を続けて入れられる', async ({
+  page,
+}) => {
+  await signUp(page, 'e2e-214@example.com');
+  const errors = watchErrors(page);
+  await expect(tab(page, 'お金')).toHaveCount(0);
+  await register(page, '金', {
+    ...{ 名前: '金地金', だれのもの: 'はると', 保管場所: '貸金庫', '1 本の重さ（g）': '100' },
+    ...{ 本数: '10', '買値（1 g、円）': '4300' },
+  });
+  // 資産だけでも「お金」が出て、資産から始まる
+  await tab(page, 'お金').click();
+  await expect(button(page, '資産')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.totals')).toContainText('値段がまだです');
+  await expect(page.getByRole('group', { name: 'だれの分' })).toHaveCount(0);
+
+  const threeDaysAgo = await dayBefore(page, 3);
+  await register(
+    page,
+    '日本株',
+    {
+      ...{ 名前: 'ほしぞら自動車', セクター: '輸送用機器', 地域: '日本', だれのもの: 'みお' },
+      ...{ 証券口座: 'みなみ証券', '数（株）': '1500', '買値（1 株、円）': '2000' },
+    },
+    ['1 株', '2650', threeDaysAgo],
+  );
+  await register(page, '投資信託', { 名前: '世界の投資信託', '数（口）': '2000000' }, [
+    ...(['1 万口', '24500'] as const),
+  ]);
+  await sent(page);
+
+  await tab(page, 'お金').click();
+  const band = page.locator('.totals');
+  const items = section(page, '持っているもの').getByRole('listitem');
+  const groups = section(page, '内訳').getByRole('listitem');
+  await expect(band).toContainText('みんなの評価額');
+  await expect(band).toContainText('8,875,000円');
+  await expect(band).toContainText('+975,000円');
+  await expect(band).toContainText('+32.5%');
+  await expect(page.getByText(/^値段か数の分からない持ち分が 1 つあり/)).toBeVisible();
+  await expect(page.getByText(/^買値の分からない持ち分が 1 つあり/)).toBeVisible();
+  await expect(items).toHaveCount(3);
+  await expect(items.first()).toContainText('世界の投資信託');
+  await expect(groups).toHaveCount(3);
+  await expect(groups.last()).toContainText('値段がまだです');
+
+  // 値段のないものだけが並び、入れると消える
+  await page.getByRole('link', { name: /値段の更新が要るもの 1 件/ }).click();
+  await expect(title(page, '資産の更新')).toBeVisible();
+  await look(page, '22-refresh');
+  await page.getByRole('link', { name: /金地金/ }).click();
+  await expect(page.getByText('金地金', { exact: true }).last()).toBeVisible();
+  await look(page, '23-refresh-price');
+  await fill(page, { '1 g の値段（円）': '20000' });
+  await pressReady(page, '保存する');
+  await expect(page.getByText('値段の更新が要るものは、ありません。')).toBeVisible();
+  await button(page, '戻る').click();
+  await expect(band).toContainText('28,875,000円');
+  await expect(page.getByRole('link', { name: /値段の更新が要るもの/ })).toHaveCount(0);
+  await look(page, '20-money');
+  for (const way of ['人', '口座', 'NISA', '地域', 'セクター']) {
+    await button(page, way).click();
+    await expect(groups).toHaveCount(way === 'NISA' ? 2 : 3);
+    await look(page, `21-by-${way}`);
+  }
+
+  // 選んだ人の持ち分だけになり、記録を開いて戻っても、読み直しても残る
+  const holder = (name: string) => page.getByRole('checkbox', { name, exact: true });
+  await holder('みお').check();
+  await expect(holder('みんな')).not.toBeChecked();
+  await expect(band).toContainText('みおの評価額');
+  await expect(band).toContainText('3,975,000円');
+  await expect(items).toHaveCount(1);
+  await holder('はると').check();
+  await expect(band).toContainText('はるととみおの評価額');
+  await expect(band).toContainText('23,975,000円');
+  await expect(items).toHaveCount(2);
+  await look(page, '24-two-people');
+  await holder('はると').uncheck();
+  await holder('持ち主なし').check();
+  await expect(band).toContainText('8,875,000円');
+  await holder('持ち主なし').uncheck();
+  await items.first().getByRole('link').click();
+  await expect(title(page, 'ほしぞら自動車')).toBeVisible();
+  await button(page, '戻る').click();
+  await expect(holder('みお')).toBeChecked();
+  await page.reload();
+  await expect(holder('みお')).toBeChecked();
+  await expect(band).toContainText('3,975,000円');
+
+  // 選んだ人がいなくなれば「みんな」になる
+  await items.first().getByRole('link').click();
+  await pressReady(page, '手放した');
+  await pressReady(page, '手放したものに移す');
+  await expect(page.getByText('手放したものに移しました。')).toBeVisible();
+  await tab(page, 'お金').click();
+  await expect(holder('みんな')).toBeChecked();
+  await expect(band).toContainText('24,900,000円');
+
+  // 金額を隠すと、割合も棒も出ない
+  await tab(page, '設定').click();
+  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await tab(page, 'お金').click();
+  await expect(band).toContainText('•••円');
+  await expect(page.locator('.meter')).toHaveCount(0);
+  await expect(page.getByRole('main')).not.toContainText(/\d円|%/);
+  await expect(items.first()).toContainText('金地金');
+  await look(page, '25-hidden');
+
+  // 種類を選ばずに足せて、戻ると「お金」に帰る
+  await pressReady(page, '資産を足す');
+  await expect(title(page, '資産を登録')).toBeVisible();
+  await button(page, '戻る').click();
+  await expect(title(page, 'お金')).toBeVisible();
+  await button(page, '支払い').click();
+  await expect(page.getByText('まだありません。契約を登録すると、合計が出ます。')).toBeVisible();
+  await look(page, '26-payments');
+  expect(errors).toEqual([]);
+});
+
+test('確かめてから 1 日たった値段を、時計を進めて続けて入れる', async ({ page }) => {
+  await page.clock.install();
+  await signUp(page, 'e2e-215@example.com');
+  await register(page, '日本株', { 名前: 'ほしぞら自動車', '数（株）': '1' }, ['1 株', '2650']);
+  await register(page, '日本株', { 名前: 'みどり銀行', '数（株）': '1' }, ['1 株', '1900']);
+  await sent(page);
+  await tab(page, 'お金').click();
+  await expect(page.locator('.totals')).toContainText('4,550円');
+  await expect(page.getByRole('link', { name: /値段の更新が要るもの/ })).toHaveCount(0);
+  await page.clock.fastForward('48:01:00');
+  await page.getByRole('link', { name: /値段の更新が要るもの 2 件/ }).click();
+  const rows = section(page, '値段の更新が要るもの').getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('2 日前');
+  await look(page, '27-stale');
+  for (const [name, left] of [
+    ['ほしぞら自動車', 1],
+    ['みどり銀行', 0],
+  ] as const) {
+    await page.getByRole('link', { name: new RegExp(name) }).click();
+    await fill(page, { '1 株の値段（円）': '3000' });
+    await pressReady(page, '保存する');
+    await expect(title(page, '資産の更新')).toBeVisible();
+    await expect(rows).toHaveCount(left);
+  }
 });

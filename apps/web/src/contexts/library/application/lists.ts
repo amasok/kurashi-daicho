@@ -26,6 +26,7 @@ import {
   totalsOf,
   withoutExpired,
 } from '@torisetsu/domain/library';
+import { isAsset } from './asset-input.ts';
 import { hasCare } from './care-input.ts';
 import { hasFuel } from './fuel-input.ts';
 import { isDeleted, isDisposed, isInUse, type ProductEntry, type VaultChoice } from './state.ts';
@@ -277,11 +278,19 @@ export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyL
   };
 }
 
+/** メニューに「お金」を出すか。払ったものか、使っている資産があれば出す */
+export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
+  hasPayments(entries) || hasAssets(entries);
+
+/** 使っている資産が 1 つでもあるか。値段や持ち分が、まだなくても数える */
+export const hasAssets = (entries: readonly ProductEntry[]): boolean =>
+  entries.some((entry) => isInUse(entry) && isAsset(entry));
+
 /**
- * メニューに「お金」を出すか。使っているものに続く支払いの金額があるか、消耗品とメンテと給油に払った
+ * 「お金」の「支払い」に出すものがあるか。使っているものに続く支払いの金額があるか、消耗品とメンテと給油に払った
  * 金額が 1 つでもあれば出す。払ったことは変わらないので、もう買わない消耗品と、手放したものも数える
  */
-export const hasMoney = (entries: readonly ProductEntry[]): boolean =>
+export const hasPayments = (entries: readonly ProductEntry[]): boolean =>
   entries.some(
     (entry) =>
       (isInUse(entry) && !isTodo(entry) && hasPrice(entry.product)) ||

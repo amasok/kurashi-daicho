@@ -284,10 +284,65 @@
   margin: 0 -20px;
 }
 
-.asset-totals dd > span {
+.totals dd > span {
   display: block;
   font-size: 13px;
   font-weight: 400;
+}
+
+/* 「お金」の「資産」 */
+
+/* `.chips` より優先する */
+.chips.holder-filter {
+  padding: 4px 20px 14px;
+}
+
+.asset-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.stack-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.asset-groups .breakdown-row > :first-child {
+  flex-basis: 4em;
+  overflow-wrap: anywhere;
+}
+
+.asset-groups .meter {
+  display: block;
+}
+
+.asset-groups .share {
+  display: inline-block;
+  min-width: 3em;
+  margin-left: 10px;
+  font-size: 14px;
+  color: var(--quiet);
+  text-align: right;
+}
+
+.asset-amount {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 60%;
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.asset-amount strong {
+  font-size: 16px;
 }
 
 /* 「直す」は、最後の行の右に置く */

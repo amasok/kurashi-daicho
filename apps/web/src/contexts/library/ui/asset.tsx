@@ -1,9 +1,8 @@
 import {
   type Asset,
-  ASSET_TYPE_NAMES,
+  type AssetTotal,
   assetTotal,
   isGold,
-  isKnownAssetType,
   isKnownWrapper,
   latestQuote,
   type Lot,
@@ -22,6 +21,7 @@ import {
   holdingText,
   priceTitle,
   splittableLots,
+  typeName,
   weightText,
 } from '../application/asset-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
@@ -36,9 +36,9 @@ const SPACE = '\u3000';
 /** 種類と、株ならコード・セクター・地域、金なら純度 */
 export function assetLine(asset: Asset | undefined): string {
   if (!asset) return '';
-  const { type, code, sector, region, purity } = asset;
+  const { code, sector, region, purity } = asset;
   return [
-    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : type,
+    typeName(asset),
     ...(isGold(asset) ? [purity && `純度 ${purity}`] : [code, sector, region]),
   ]
     .flatMap((text) => (text ? [oneLine(text)] : []))
@@ -51,46 +51,60 @@ export const profileName = (asset: Asset | undefined): string =>
 const wrapperText = (wrapper: string): string =>
   isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
 
-const rateText = (rate: number): string =>
+export const rateText = (rate: number): string =>
   `${(rate * 100).toLocaleString('ja-JP', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })}%`;
 
-/** 評価額と、買った額との差。値段か買値のないものは、0 円とみなさずに、数を添える */
+/** 評価額と、買った額との差の帯。どちらも、分からなければ 0 円とみなさない */
+export function AssetFigures({
+  total: { value, cost, gain },
+  label,
+  className = '',
+}: {
+  total: AssetTotal;
+  label: string;
+  className?: string;
+}) {
+  const hidden = useAmountsHidden();
+  return (
+    <dl className={`totals ${className}`}>
+      <div>
+        <dt>{label}</dt>
+        <dd>{value === undefined ? '値段がまだです' : <Amount value={value} />}</dd>
+      </div>
+      {gain ? (
+        <div>
+          <dt>買った額との差</dt>
+          <dd>
+            <Amount value={gain.amount} isSigned />
+            {/* 割合からも、額が分かる */}
+            {gain.rate !== undefined && !hidden && <span>{rateText(gain.rate)}</span>}
+          </dd>
+        </div>
+      ) : (
+        cost !== undefined && (
+          <div>
+            <dt>買った額</dt>
+            <dd>
+              <Amount value={cost} />
+            </dd>
+          </div>
+        )
+      )}
+    </dl>
+  );
+}
+
+/** 1 つの資産の評価額と差。計算に入れていない持ち分があれば、数を添える */
 export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'today'>) {
   const { product } = entry;
   const { lots = [] } = product;
-  const hidden = useAmountsHidden();
   if (lots.length === 0 || isDisposed(entry)) return null;
   const price = latestQuote(product, today)?.price;
-  const { value, cost, gain, unvalued, uncosted } = assetTotal(
-    lots.map((lot) => lotFigures(product, lot, price)),
-  );
+  const total = assetTotal(lots.map((lot) => lotFigures(product, lot, price)));
+  const { value, cost, gain, unvalued, uncosted } = total;
   return (
     <>
-      <dl className="totals asset-totals">
-        <div>
-          <dt>いまの評価額</dt>
-          <dd>{value === undefined ? '値段がまだです' : <Amount value={value} />}</dd>
-        </div>
-        {gain ? (
-          <div>
-            <dt>買った額との差</dt>
-            <dd>
-              <Amount value={gain.amount} isSigned />
-              {/* 割合からも、額が分かる */}
-              {gain.rate !== undefined && !hidden && <span>{rateText(gain.rate)}</span>}
-            </dd>
-          </div>
-        ) : (
-          cost !== undefined && (
-            <div>
-              <dt>買った額</dt>
-              <dd>
-                <Amount value={cost} />
-              </dd>
-            </div>
-          )
-        )}
-      </dl>
+      <AssetFigures total={total} label="いまの評価額" className="asset-totals" />
       {value === undefined ? (
         <p className="aside">{priceTitle(product.asset)}を入れると、評価額が出ます。</p>
       ) : (

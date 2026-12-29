@@ -1,16 +1,19 @@
 import {
   type Asset,
+  ASSET_TYPE_NAMES,
   type AssetInput,
   type CalendarDate,
   isBarCount,
   isBarWeight,
   isGold,
   isHolding,
+  isKnownAssetType,
   kindOf,
   type Lot,
   type LotInput,
   MAX_ASSET_TEXT_LENGTH,
   namesOf,
+  oneLine,
   parseCalendarDate,
   perOf,
   type Product,
@@ -335,6 +338,11 @@ const count = (value: number): string =>
 export const weightText = (weight: number): string =>
   weight >= 1000 && weight % 1000 === 0 ? `${count(weight / 1000)} kg` : `${count(weight)} g`;
 export const gramsText = (weight: number): string => `${count(weight)} g`;
+
+export const typeName = (asset: AssetType): string => {
+  const { type } = asset ?? { type: 'other' };
+  return isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type);
+};
 
 const UNITS: Partial<Record<string, string>> = {
   'stock-jp': '株',

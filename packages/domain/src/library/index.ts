@@ -155,6 +155,7 @@ export {
   isKnownAssetType,
   isKnownWrapper,
   isSameHolder,
+  isStaleQuote,
   isUnitPrice,
   latestQuote,
   lotFigures,

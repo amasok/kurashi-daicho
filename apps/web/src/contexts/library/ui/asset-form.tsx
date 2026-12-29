@@ -5,6 +5,7 @@ import {
   isBarWeight,
   isGold,
   kindOf,
+  latestQuote,
   accepts,
   type Lot,
   lotFigures,
@@ -52,7 +53,7 @@ import {
   useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { dateText, problemTextFor } from './messages.ts';
+import { calledName, dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
@@ -524,6 +525,7 @@ function QuoteForm({
       setInput((all) => ({ ...all, [name]: entered }));
     },
   });
+  const last = latestQuote(product, today);
   const same = quotes.find((quote) => quote.on === input.on && quote.on !== seen?.on);
   return (
     <EntryScreen
@@ -544,6 +546,16 @@ function QuoteForm({
       }
     >
       {isMoved && <Moved />}
+      {!seen && (
+        <p className="current-price">
+          <strong>{calledName(product)}</strong>
+          {last && (
+            <span className="aside">
+              前は <Amount value={last.price} />（{dateText(last.on)}）
+            </span>
+          )}
+        </p>
+      )}
       <AmountField
         {...set('price')}
         label={`${priceTitle(asset)}（円）`}
