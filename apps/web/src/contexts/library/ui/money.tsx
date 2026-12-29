@@ -10,31 +10,112 @@ import {
 import { type ReactNode, useMemo } from 'react';
 import {
   type ChangeRow,
-  hasMoney,
+  hasAssets,
+  hasPayments,
   type ListItem,
   listMoney,
   type PayingRow,
 } from '../application/lists.ts';
+import type { AssetWay } from '../application/assets.ts';
 import { shownVaultOf, vaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
-import { VaultFilter } from './filters.tsx';
+import { AssetMoney } from './asset-money.tsx';
+import { Filter, VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
 import { historyPath, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { Receiving, type TopPaneProps } from './top-pane.tsx';
 
-/** お金。続く支払いの合計と、払っているものと、金額が変わった記録 */
+/** 「お金」の中で選んでいるもの。記録を開いて戻っても残す */
+export interface MoneyChoice {
+  /** まだ選んでいなければ null。支払いがあれば支払い、なければ資産を出す */
+  readonly view: 'payments' | 'assets' | null;
+  /** 資産の内訳の分け方 */
+  readonly way: AssetWay;
+}
+
+interface MoneyProps {
+  /** 選んだ保管庫の、使っているもの */
+  readonly shown: readonly ListItem[];
+  readonly today: CalendarDate;
+}
+
+/** お金。支払いと資産を切り替える。資産がなければ、支払いだけを出す */
 export function MoneyPane({
   shown,
   today,
+  choice,
+  onChoice,
   ...pane
-}: TopPaneProps & {
-  /** 選んだ保管庫の、使っているもの */
-  shown: readonly ListItem[];
-  today: CalendarDate;
-}) {
+}: TopPaneProps &
+  MoneyProps & {
+    choice: MoneyChoice;
+    onChoice: (choice: MoneyChoice) => void;
+  }) {
   const { library, state, items, online, bars, notice } = pane;
+  // 絞り込みでは消さない
+  const canSwitch = useMemo(() => hasAssets(state.entries), [state.entries]);
+  const first = useMemo(
+    () => (hasPayments(state.entries) ? 'payments' : 'assets'),
+    [state.entries],
+  );
+  const view = canSwitch ? (choice.view ?? first) : 'payments';
+  return (
+    <>
+      <header className="list-header">
+        <Heading className="top-title">お金</Heading>
+      </header>
+      {bars}
+      <div className="notices">
+        <div role="status">{notice && <p className="note">{notice}</p>}</div>
+        <Receiving
+          state={state}
+          online={online}
+          onRetry={() => {
+            void library.sync({ resend: true });
+          }}
+        />
+      </div>
+      {canSwitch && (
+        <Filter
+          label="お金の種類"
+          options={[
+            ['payments', '支払い'],
+            ['assets', '資産'],
+          ]}
+          chosen={view}
+          onChoose={(view) => {
+            onChoice({ ...choice, view });
+          }}
+        />
+      )}
+      <VaultFilter
+        state={state}
+        items={items}
+        onChoose={(shownVault) => {
+          library.prefer({ shownVault });
+        }}
+      />
+      {view === 'assets' ? (
+        <AssetMoney
+          pane={pane}
+          today={today}
+          way={choice.way}
+          onWay={(way) => {
+            onChoice({ ...choice, way });
+          }}
+        />
+      ) : (
+        <Payments pane={pane} shown={shown} today={today} />
+      )}
+    </>
+  );
+}
+
+/** 続く支払いの合計と、払っているものと、金額が変わった記録 */
+function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
+  const { state } = pane;
   const vaultId = shownVaultOf(state)?.id;
   const paid = useMemo(() => {
     const products = state.entries
@@ -52,27 +133,6 @@ export function MoneyPane({
   );
   return (
     <>
-      <header className="list-header">
-        <Heading className="top-title">お金</Heading>
-      </header>
-      {bars}
-      <div className="notices">
-        <div role="status">{notice && <p className="note">{notice}</p>}</div>
-        <Receiving
-          state={state}
-          online={online}
-          onRetry={() => {
-            void library.sync({ resend: true });
-          }}
-        />
-      </div>
-      <VaultFilter
-        state={state}
-        items={items}
-        onChoose={(shownVault) => {
-          library.prefer({ shownVault });
-        }}
-      />
       {/* 受け取り終わるまでは、途中の額を合計として見せない */}
       {state.complete && (
         <dl className="totals">
@@ -107,7 +167,7 @@ export function MoneyPane({
               <p className="aside">
                 {shownVaultOf(state)
                   ? 'この保管庫には、いま払っているものがありません。'
-                  : hasMoney(state.entries)
+                  : hasPayments(state.entries)
                     ? 'いま払っているものはありません。'
                     : 'まだありません。契約を登録すると、合計が出ます。'}
               </p>

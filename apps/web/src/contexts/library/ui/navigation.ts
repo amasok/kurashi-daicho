@@ -1,3 +1,4 @@
+import type { Kind } from '@torisetsu/domain/library';
 import type { ComponentType, ReactNode } from 'react';
 
 /** 画面の移り方。app/ が決めて渡す */
@@ -33,6 +34,8 @@ export interface Navigation {
 export const DEADLINES_PATH = '/';
 export const LIST_PATH = '/list';
 export const MONEY_PATH = '/money';
+/** 資産の値段の、古いものだけを並べて更新する画面 */
+export const STALE_ASSETS_PATH = '/money/update';
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
 const TOP_SCREENS = {
   [DEADLINES_PATH]: 'deadlines',
@@ -45,6 +48,8 @@ export const isTopPath = (path: string): path is TopPath => Object.hasOwn(TOP_SC
 export const topScreen = (path: TopPath): TopScreen => TOP_SCREENS[path];
 /** 登録。スマホの幅では、種類を選ぶ間は、前の画面の上にシートで出す */
 export const NEW_RECORD_PATH = '/products/new';
+/** 資産の登録。種類は選ばせない */
+export const NEW_ASSET_PATH = '/products/new/asset';
 /** 古いブラウザには `showModal` がない。そのときは、シートにせず、画面で選んでもらう */
 export const HAS_MODAL = 'HTMLDialogElement' in globalThis;
 export const DELETED_PATH = '/settings/deleted';
@@ -95,8 +100,10 @@ type PartScreen =
 
 export type Route =
   | {
-      readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'new';
+      readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'stale-assets';
     }
+  /** `kind` は、もう決まっている種類 */
+  | { readonly screen: 'new'; readonly kind?: Kind }
   | {
       readonly screen: PartScreen | 'new-document';
       readonly id: string;
@@ -117,6 +124,8 @@ export type Route =
 
 const ROUTES: Partial<Record<string, Route>> = {
   [NEW_RECORD_PATH]: { screen: 'new' },
+  [NEW_ASSET_PATH]: { screen: 'new', kind: 'asset' },
+  [STALE_ASSETS_PATH]: { screen: 'stale-assets' },
   [DELETED_PATH]: { screen: 'deleted' },
   [EXPORT_PATH]: { screen: 'export' },
   [UNSENT_PATH]: { screen: 'unsent' },

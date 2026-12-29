@@ -31,7 +31,7 @@ import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
-import { MoneyPane } from './money.tsx';
+import { type MoneyChoice, MoneyPane } from './money.tsx';
 import { KindChoice } from './kind-choice.tsx';
 import {
   HAS_MODAL,
@@ -48,6 +48,7 @@ import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
+import { StaleAssetsScreen } from './stale-assets.tsx';
 import { StockScreen } from './stock-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
@@ -118,9 +119,12 @@ export function LibraryScreens({
   /** 登録する種類。選ぶ前と、登録の画面を離れたら null */
   const [newKind, setNewKind] = useState<Kind | null>(null);
   if (route.screen !== 'new' && newKind !== null) setNewKind(null);
-  const isSheet = route.screen === 'new' && newKind === null && narrow && HAS_MODAL;
+  /** 道で決まっている、登録する種類 */
+  const fixedKind = route.screen === 'new' ? (route.kind ?? null) : null;
+  const isSheet = route.screen === 'new' && (fixedKind ?? newKind) === null && narrow && HAS_MODAL;
   /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
   const [unchecked, setUnchecked] = useState(false);
+  const [money, setMoney] = useState<MoneyChoice>({ view: null, way: 'type' });
   /** 期限・一覧・お金に戻ったときに伝えること。そこから離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   /** 別の保管庫へ移した記録と、移した先で伝えること */
@@ -244,7 +248,14 @@ export function LibraryScreens({
         onPicked={setPicked}
       />
     ) : topName === 'money' ? (
-      <MoneyPane {...pane} key="money" shown={inVault(items)} today={today} />
+      <MoneyPane
+        {...pane}
+        key="money"
+        shown={inVault(items)}
+        today={today}
+        choice={money}
+        onChoice={setMoney}
+      />
     ) : (
       <DeadlinesPane
         {...pane}
@@ -402,6 +413,8 @@ export function LibraryScreens({
       viewOnly={viewOnly}
       documentId={route.documentId}
     />
+  ) : route.screen === 'stale-assets' ? (
+    <StaleAssetsScreen {...screen} key="stale-assets" today={today} />
   ) : route.screen === 'new' && !isSheet ? (
     <ProductForm
       {...screen}
@@ -409,8 +422,11 @@ export function LibraryScreens({
       entry={null}
       today={today}
       isNew
-      kind={newKind}
-      onKind={setNewKind}
+      kind={fixedKind ?? newKind}
+      onKind={(chosen) => {
+        if (fixedKind === null) setNewKind(chosen);
+        else navigation.goBack(top);
+      }}
       onAdded={(added) => {
         // 絞ったままだと、いま登録したものが見えない
         if (added !== kind) setKind(null);

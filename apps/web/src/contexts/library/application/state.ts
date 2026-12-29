@@ -243,6 +243,7 @@ export const CLOSED: LibraryState = {
   vaults: [],
   shownVault: null,
   lastVault: null,
+  holders: [],
   kept: false,
   order: 'deadline',
   storageFailed: false,

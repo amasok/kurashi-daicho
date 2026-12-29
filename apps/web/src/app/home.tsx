@@ -51,6 +51,7 @@ import {
   isTopPath,
   LIST_PATH,
   MONEY_PATH,
+  STALE_ASSETS_PATH,
   type TopPath,
   UNSENT_PATH,
 } from '../contexts/library/ui/navigation.ts';
@@ -135,7 +136,9 @@ export function Home({
   useEffect(() => watchEdge(isLeaving), []);
   useLayoutEffect(arrive, [path]);
   /** 最後に見ていた、期限・一覧・お金。製品を開いている間も、下のメニューと横の一覧に残す */
-  const [top, setTop] = useState<TopPath>(isTopPath(path) ? path : DEADLINES_PATH);
+  const [top, setTop] = useState<TopPath>(
+    isTopPath(path) ? path : path === STALE_ASSETS_PATH ? MONEY_PATH : DEADLINES_PATH,
+  );
   if (isTopPath(path) && path !== top) setTop(path);
   const products = useSyncExternalStore(library.subscribe, library.state);
   const isHidden = useSyncExternalStore(amounts.subscribe, () => amounts.state().hidden);

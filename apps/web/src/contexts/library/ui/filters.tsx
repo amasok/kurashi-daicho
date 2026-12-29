@@ -1,4 +1,7 @@
+import { oneLine } from '@torisetsu/domain/library';
 import { type ListItem, sortVaults } from '../application/lists.ts';
+import type { HolderChoice } from '../application/assets.ts';
+import type { Holder } from '../application/ports.ts';
 import { type LibraryState, shownVaultOf } from '../application/state.ts';
 import { vaultName } from './messages.ts';
 
@@ -56,5 +59,46 @@ export function VaultFilter({
       chosen={shownVaultOf(state)?.id ?? null}
       onChoose={onChoose}
     />
+  );
+}
+
+export const holderName = (holder: Holder): string =>
+  holder === null ? '持ち主なし' : oneLine(holder);
+
+/** 資産の「だれの分」。いくつでも選べる。`holderChoice` の結果を渡し、選んだものは `prefer` で残す */
+export function HolderFilter({
+  options,
+  chosen,
+  onChoose,
+}: HolderChoice & { onChoose: (holders: readonly Holder[]) => void }) {
+  if (options.length === 0) return null;
+  return (
+    <fieldset className="chips holder-filter">
+      <legend>だれの分（いくつでも選べます）</legend>
+      <label>
+        <input
+          type="checkbox"
+          checked={chosen.length === 0}
+          onChange={() => {
+            onChoose([]);
+          }}
+        />
+        <span>みんな</span>
+      </label>
+      {options.map((option) => (
+        <label key={option ?? ''}>
+          <input
+            type="checkbox"
+            checked={chosen.includes(option)}
+            onChange={({ target }) => {
+              onChoose(
+                target.checked ? [...chosen, option] : chosen.filter((each) => each !== option),
+              );
+            }}
+          />
+          <span>{holderName(option)}</span>
+        </label>
+      ))}
+    </fieldset>
   );
 }

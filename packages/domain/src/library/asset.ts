@@ -121,6 +121,16 @@ export const latestQuote = (
   today: CalendarDate,
 ): Quote | undefined => quotesOf(product, today).at(-1);
 
+/** 値段を、確かめてから古いとみなすまで (ミリ秒) */
+const QUOTE_LIFETIME = 24 * 60 * 60 * 1000;
+
+/**
+ * もう一度、値段を確かめるか。日付ではなく、確かめた時刻で決める。
+ * 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、1 日以上先のものも古いとみなす
+ */
+export const isStaleQuote = ({ checkedAt }: Pick<Quote, 'checkedAt'>, now: number): boolean =>
+  Math.abs(now - checkedAt) >= QUOTE_LIFETIME;
+
 /** 1 つの持ち分の額 (円)。求められなければ undefined で、0 円とはみなさない */
 export interface LotFigures {
   /** いまの評価額 */

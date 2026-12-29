@@ -342,6 +342,22 @@ export interface Preferences {
   readonly shownVault: string | null;
   /** 最後に登録した保管庫の ID。まだなければ null */
   readonly lastVault: string | null;
+  /** 資産の「だれの分」で選んだ人。空なら「みんな」 */
+  readonly holders: readonly Holder[];
+}
+
+/** 持ち分の持ち主の名前。持ち主を入れていないものは null */
+export type Holder = string | null;
+
+/** 端末に残す形。人の名前は、保管庫の鍵で暗号化する */
+export interface KeptPreferences extends Omit<Preferences, 'holders'> {
+  readonly holders: SealedHolders;
+}
+export interface SealedHolders {
+  /** どの保管庫の鍵で暗号化したか */
+  readonly vaultId: string;
+  readonly keyVersion: number;
+  readonly content: Bytes;
 }
 
 /** 端末に残っている送信待ち */
@@ -379,9 +395,9 @@ export interface LibraryStore {
     change: (stored: StoredVault) => StoredChange | null,
   ): Promise<boolean>;
   /** 画面で選んだもの。サーバーには送らない。控えと一緒に消える。まだ選んでいないものは、ない */
-  preferences(accountId: string): Promise<Partial<Preferences>>;
+  preferences(accountId: string): Promise<Partial<KeptPreferences>>;
   /** 渡したものだけを替える。控えを置いていない人の分は、書かない */
-  keepPreferences(accountId: string, chosen: Partial<Preferences>): Promise<void>;
+  keepPreferences(accountId: string, chosen: Partial<KeptPreferences>): Promise<void>;
   /** 共有の保管庫の名前や人を置く。控えと一緒に消える。控えを置いていなければ、書かない */
   keepProfile(place: VaultPlace, profile: SealedProfile): Promise<void>;
   /** @returns 置いていなければ null */
