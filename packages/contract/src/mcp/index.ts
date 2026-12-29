@@ -433,7 +433,7 @@ const assetTextOf = (name: string) => lineOf(name, MAX_ASSET_TEXT_LENGTH);
 const unnumberedOf = (name: string) =>
   assetTextOf(name).refine(
     (text) => !LONG_NUMBER.test(text),
-    `${name} に、口座番号や会員番号は入れられません。番号を除いて、名前だけを渡してください`,
+    `${name} に、口座番号や会員番号は入れられません。番号を除いて渡してください`,
   );
 const YEN4 = (name: string) =>
   `${name} は、0 より大きく ${String(MAX_PRICE)} までの、小数 4 桁までの円にしてください`;
@@ -494,8 +494,9 @@ const ASSET_ADD = `asset は type・${ASSET_FACTS} だけで書き、type は必
 const ASSET_CHANGE = `asset は ${ASSET_FACTS} だけで書いてください。type は変えられません`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe('証券コード・ティッカーなど。口座番号ではない'),
-  sector: assetTextOf('asset の sector').describe('「食料品」「半導体」など'),
-  region: assetTextOf('asset の region').describe('「日本」「米国」など'),
+  // 番号に見える数字を断るのは、正しい値に入らない欄だけ。コードと純度と会社のことには入る (docs/assets.md の「信用できない入力」)
+  sector: unnumberedOf('asset の sector').describe('「食料品」「半導体」など'),
+  region: unnumberedOf('asset の region').describe('「日本」「米国」など'),
   purity: assetTextOf('asset の purity').describe('金の純度。「K24」「99.99%」など'),
   highDividend: z
     .boolean('asset の highDividend は true か false にしてください')

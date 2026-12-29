@@ -501,6 +501,37 @@ describe('信用できない入力', () => {
     expect(await saved()).toEqual(before);
   });
 
+  it('番号は、セクターと地域にも入れない。続く数字が正しい値に入る欄は、断らない', async () => {
+    const { agent, edit } = await start();
+    for (const name of ['sector', 'region']) {
+      const asset = { type: 'stock-jp', [name]: '口座 123-4567' };
+      for (const { text, isError } of [
+        await agent.result('add_product', { ...ADD, asset }),
+        await edit({ asset: { [name]: '口座 123-4567' } }),
+      ]) {
+        expect([name, isError, text]).toEqual([
+          ...[name, true],
+          expect.stringContaining('口座番号') as string,
+        ]);
+      }
+    }
+    const right = [
+      { type: 'stock-jp', code: 'JP0000000000', profile: '売上は 1,234,567 百万円。' },
+      { type: 'fund', code: '00000000', sector: '17 業種の 5 番', region: '先進国 22 か国' },
+      { type: 'gold', purity: 'K24 (99.99%)' },
+    ];
+    for (const asset of right) {
+      const lots = [asset.type === 'gold' ? { quantity: 1, weight: 100 } : { quantity: 1 }];
+      const added = await agent.result('add_product', {
+        ...{ kind: 'asset', name: `架空の ${asset.type}`, asset, lots },
+      });
+      expect([asset, added.isError, added.text]).toEqual([
+        ...[asset, false],
+        expect.stringContaining('"added":true') as string,
+      ]);
+    }
+  });
+
   it('長すぎる文と、資産でないものへの資産の項目は、書かない', async () => {
     const { agent, add } = await start();
     const long = 'あ'.repeat(41);
