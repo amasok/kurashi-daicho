@@ -55,6 +55,13 @@ import {
   withProfile,
   yearlyDividend,
 } from '@torisetsu/domain/library';
+import {
+  applyBenefits,
+  type BenefitChanges,
+  type BenefitRefusal,
+  benefitsOf,
+  isEmptyingBenefits,
+} from './benefits.ts';
 import { changed, newCareId } from './care.ts';
 import { compact } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
@@ -138,9 +145,13 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
   const figures = figuresOf(product, today);
   // 予定がとても多い記録では、持ち分ごとの計算をしない
   const canCount = (product.dividends ?? []).length <= SHOWN.dividends;
-  const paid = canCount
-    ? figures.flatMap(({ lot, figures: each }) => lotDividend(product, lot, each, today) ?? [])
-    : [];
+  const held = canCount
+    ? figures.map((each) => ({
+        ...each,
+        dividend: lotDividend(product, each.lot, each.figures, today),
+      }))
+    : null;
+  const paid = held?.flatMap(({ dividend }) => dividend ?? []) ?? [];
   const coming = comingDividends(product, today);
   const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
   return {
@@ -177,6 +188,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
     },
     dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
+    ...benefitsOf(product, held, percent),
   };
 }
 
@@ -288,7 +300,7 @@ interface RecordChange {
   readonly received?: Given<number>;
 }
 
-export interface AssetChanges {
+export interface AssetChanges extends BenefitChanges {
   readonly asset?: AssetFacts | undefined;
   readonly lots?: readonly LotChange[] | undefined;
   /** 直すものだけ。足すのは `record_trade` */
@@ -298,7 +310,7 @@ export interface AssetChanges {
   readonly removeLotIds?: readonly string[] | undefined;
   readonly removeTradeIds?: readonly string[] | undefined;
   readonly removeDividendLogIds?: readonly string[] | undefined;
-  /** 似ていても別のものだと、人に確かめた、持ち分か入った配当の ID */
+  /** 似ていても別のものだと、人に確かめた、持ち分か入った配当か優待の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
 
@@ -307,6 +319,7 @@ export interface AssetToAdd extends AssetChanges {
 }
 
 export type AssetRefusal =
+  | BenefitRefusal
   | 'unknown-item'
   | 'future-date'
   | 'too-old'
@@ -365,7 +378,10 @@ export const assetProblemOr = (result: Product | Problem): Product | AssetRefusa
   typeof result === 'string' ? PROBLEMS[result] : result;
 
 /** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
-export const isEmptyingAsset = ({
+export const isEmptyingAsset = (change: AssetChanges): boolean =>
+  isEmptyingFacts(change) || isEmptyingBenefits(change);
+
+const isEmptyingFacts = ({
   asset = {},
   lots = [],
   trades = [],
@@ -397,7 +413,7 @@ export function withNewAsset(
 }
 
 /**
- * 消す・銘柄のこと・持ち分・売買・配当の予定・入った配当の順に重ねる。人が確かめたことにはしないので、印は変えない
+ * 消す・銘柄のこと・持ち分・売買・配当の予定・入った配当・株主優待の順に重ねる。人が確かめたことにはしないので、印は変えない
  * @param at 配当の予定を確かめた時刻にする
  */
 export function applyAsset(
@@ -443,6 +459,7 @@ export function applyAsset(
     ...dividendLog
       .filter((record) => !isEdit(record))
       .map((record) => (now: Product) => addedRecord(now, record, known, today, at)),
+    (now) => applyBenefits(now, change, known.allowed, at),
   ];
   for (const step of steps) {
     const next = step(after);
