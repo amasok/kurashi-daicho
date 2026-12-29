@@ -1,5 +1,10 @@
 // 積立と再投資で足りない日を、エージェントから壊しにいく。値は架空のもの
-import { type CalendarDate, fillRounds } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  fillRounds,
+  reopenRound,
+  uncheckedItems,
+} from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
 import {
   addProduct,
@@ -121,5 +126,128 @@ describe('update_assets の dates を壊しにいく', () => {
     expect(product.rounds?.[0]?.plan?.moved).toEqual([
       expect.objectContaining({ month: '2026-10', tries: 11 }),
     ]);
+  });
+});
+
+const OTHER = '000000000002';
+const TWO_LOTS = {
+  ...FUND,
+  asset: { ...FUND.asset, distribution: { day: 20, months: [12] } },
+  lots: [
+    { id: LOT, quantity: 100_000, plans: [{ amount: 54_321, day: 10, from: '2026-11' }] },
+    {
+      ...{ id: OTHER, quantity: 200_000, plans: [{ amount: 30_000, day: 10, from: '2026-11' }] },
+      reinvests: [{ from: '2026-12' }],
+    },
+  ],
+};
+/** 1 回に渡せるのは 3 日まで。積立の 2 日と、決算日 */
+const PLAN_DATES = [at('2026-11-10'), at('2026-12-10')];
+const PAYDAY = '2026-12-21';
+const paid = (distribution?: number, price = 24_000) => ({
+  ...at(PAYDAY, price),
+  ...(distribution !== undefined && { distribution }),
+});
+const roundMarks = (product: Parameters<typeof uncheckedItems>[0]) =>
+  uncheckedItems(product).filter((key) => key.startsWith('round:'));
+
+describe('2 つの持ち分と複数の日で、断ったら何も書かない', () => {
+  const latest = { price: 25_100, priceOn: '2026-12-25' };
+
+  it.each([
+    ['最後の日の分配金が大きすぎる', [...PLAN_DATES, paid(2400.0001)], latest],
+    ['最後の日の値段が跳んでいる', [...PLAN_DATES, paid(0, 60_000)], latest],
+    ['最後の日の分配金がない', [...PLAN_DATES, paid()], latest],
+    ['途中の日で 1 口も買えない', [at('2026-11-10'), big('2026-12-10'), paid(0)], latest],
+    ['最後の日の分配金が基準価額以上', [...PLAN_DATES, big(PAYDAY, 24_000, 24_000)], latest],
+    ['いまの値段だけが跳んでいる', [...PLAN_DATES, paid(0)], { ...latest, price: 90_000 }],
+    ['いまの値段の日が先', [...PLAN_DATES, paid(0)], { ...latest, priceOn: '2027-01-01' }],
+  ])('%s', async (_, dates, price) => {
+    const { update, saved } = await start(TWO_LOTS);
+    const before = await saved();
+    expect(await update({ ...price, dates })).toMatchObject({ updated: false });
+    expect(await saved()).toEqual(before);
+  });
+
+  it('値段のない資産では、確かめた日が混ざっていても、ほかの日を比べられなければ書かない', async () => {
+    const { update, saved } = await start({ ...TWO_LOTS, quotes: [] });
+    const before = await saved();
+    const dates = [{ ...at('2026-11-10'), priceChecked: true }, at('2026-12-10')];
+    expect(await update({ dates })).toMatchObject({ updated: false, date: '2026-12-10' });
+    expect(await saved()).toEqual(before);
+  });
+
+  it('値段のない資産で、一緒に渡した値段の日が先なら、日付の分も書かない', async () => {
+    const { update, saved } = await start({ ...TWO_LOTS, quotes: [] });
+    const before = await saved();
+    const result = await update({ price: 24_000, priceOn: '2027-01-01', dates: PLAN_DATES });
+    expect(result).toMatchObject({ updated: false });
+    expect(await saved()).toEqual(before);
+  });
+});
+
+/** 値段の桁を確かめたと言って送るもの */
+function big(on: string, price = 999_999_999, distribution?: number) {
+  return { on, price, priceChecked: true, ...(distribution !== undefined && { distribution }) };
+}
+
+describe('同じ日を、同時に入れる', () => {
+  it('同じ呼び出しを 2 つ並べても、持ち分と月ごとに 1 つ', async () => {
+    const { update, saved } = await start(TWO_LOTS);
+    const input = { dates: [...PLAN_DATES, paid(100)] };
+    await Promise.all([update(input), update(input)]);
+    const { trades = [] } = await saved();
+    const slots = trades.map(({ lotId, on }) => `${lotId} ${on}`);
+    expect(slots).toHaveLength(5);
+    expect(new Set(slots).size).toBe(5);
+  });
+
+  it.each([
+    ['分配金 0 が後', 100, 0],
+    ['分配金 0 が先', 0, 100],
+  ])('違う分配金が重なっても、買い増しと印の両方は残らない (%s)', async (_, first, second) => {
+    const { update, saved } = await start(TWO_LOTS);
+    await update({ dates: PLAN_DATES });
+    await Promise.all([update({ dates: [paid(first)] }), update({ dates: [paid(second)] })]);
+    const product = await saved();
+    const bought = product.trades?.filter(({ from }) => from === 'reinvest') ?? [];
+    expect(bought.length + roundMarks(product).length).toBe(1);
+  });
+
+  it('断る呼び出しと重なっても、断った側の値は残らない', async () => {
+    const { update, saved } = await start(TWO_LOTS);
+    await Promise.all([
+      update({ dates: PLAN_DATES }),
+      update({ dates: [at('2026-11-10', 90_000)] }),
+    ]);
+    const { trades = [] } = await saved();
+    expect(trades.map(({ price }) => price)).not.toContain(90_000);
+  });
+});
+
+describe('もう一度入れる回', () => {
+  it('人がもう一度頼んだ回を入れ直すと買い増しは 1 つで、また 0 なら、また印が付く', async () => {
+    const { account, library, update, saved, id } = await start(TWO_LOTS);
+    await update({ dates: PLAN_DATES });
+    await update({ dates: [paid(0)] });
+    const key = `round:${OTHER}:2026-12`;
+    expect(roundMarks(await saved())).toEqual([key]);
+    const reopen = async (version: number) => {
+      const reopened = reopenRound(await saved(), { lotId: OTHER, month: '2026-12' }, NOW);
+      if (typeof reopened === 'string') throw new Error(reopened);
+      await library.write(id, version, {
+        record: await sealProduct(account, id, newProduct(reopened), version + 1),
+      });
+    };
+    // 足した後と、積立、0 の回で、版は 3
+    await reopen(3);
+    expect(roundMarks(await saved())).toEqual([]);
+    expect(await update({ dates: [paid(0)] })).toMatchObject({ updated: true });
+    expect(roundMarks(await saved())).toEqual([key]);
+    await reopen(5);
+    expect(await update({ dates: [paid(100)] })).toMatchObject({ updated: true });
+    const product = await saved();
+    expect(roundMarks(product)).toEqual([]);
+    expect(product.trades?.filter(({ from }) => from === 'reinvest')).toHaveLength(1);
   });
 });
