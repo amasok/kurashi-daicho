@@ -200,6 +200,7 @@ export function LotFieldset({
   names,
   today,
   isSplit = false,
+  isTraded = false,
   onChange,
 }: {
   asset: Pick<AssetFields, 'type'> & { readonly per?: number };
@@ -209,6 +210,8 @@ export function LotFieldset({
   today: string;
   /** 精錬分割で受け取ったもの。買ったときのことは、分割する前のもの */
   isSplit?: boolean;
+  /** 売買の記録がある。数と買値は、それを当てる前の、始まりのもの */
+  isTraded?: boolean;
   onChange: (part: Partial<LotFields>) => void;
 }) {
   const hasBars = isGold(asset);
@@ -223,14 +226,14 @@ export function LotFieldset({
   const quantity = (
     <CountField
       {...set('quantity')}
-      label={hasBars ? '本数' : unit ? `数（${unit}）` : '数'}
+      label={`${isTraded ? '始まりの' : ''}${hasBars ? '本数' : unit ? `数（${unit}）` : '数'}`}
       inputMode="decimal"
     />
   );
   const cost = (
     <AmountField
       {...set('cost')}
-      label={`${isSplit ? '分割する前の買値' : '買値'}（${pricedUnitText(asset)}、円）`}
+      label={`${isSplit ? '分割する前の買値' : isTraded ? '始まりの買値' : '買値'}（${pricedUnitText(asset)}、円）`}
       inputMode="decimal"
     />
   );

@@ -289,6 +289,22 @@ export type WriteProblem =
   | 'too-old-care'
   /** 資産の持ち分の数 */
   | 'too-many-lots'
+  /** 持っている数より多く売ったことになる */
+  | 'not-enough'
+  /** 持ち分を買った日か、精錬分割した日より前の売買 */
+  | 'before-start'
+  /** まとめた古い売買の途中に入る日 */
+  | 'in-folded'
+  /** 後で精錬分割した分の、買った額が変わる */
+  | 'split-later'
+  /** 精錬分割した持ち分に買い足す */
+  | 'split-lot'
+  /** 重さの違うバーを買い足す */
+  | 'other-weight'
+  /** 売買のある持ち分の、重さを変える */
+  | 'traded-weight'
+  /** 買った日が、売買より後になる */
+  | 'traded-before'
   /** 配当の予定の数 */
   | 'too-many-dividends'
   /** 入った配当の記録がいっぱいで、残っているどれよりも古い */

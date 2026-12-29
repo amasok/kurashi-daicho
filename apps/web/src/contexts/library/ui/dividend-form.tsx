@@ -1,6 +1,7 @@
 import {
   careId,
   type DividendRecord,
+  heldLots,
   isMonth,
   oneLine,
   paysDividends,
@@ -95,7 +96,8 @@ export function DividendScreen({
 const AMOUNT = '「45」か「45.5」のように、小数 4 桁までの、0 より大きい数字で入れてください。';
 
 function Held({ entry: { product } }: { entry: ProductEntry }) {
-  const { asset, lots = [] } = product;
+  const { asset } = product;
+  const lots = heldLots(product);
   const countText = useCountText();
   return (
     <p className="aside">

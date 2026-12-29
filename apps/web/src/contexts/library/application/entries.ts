@@ -8,6 +8,7 @@ import {
   addLot,
   addPurchase,
   addStock,
+  addTrade,
   type AssetProblem,
   type AssetProfile,
   type CalendarDate,
@@ -49,6 +50,7 @@ import {
   removePurchase,
   removeQuote,
   removeStock,
+  removeTrade,
   type Renewal,
   renewDeadline,
   replaceCareRecord,
@@ -60,6 +62,7 @@ import {
   replaceLot,
   replacePurchase,
   replaceStock,
+  replaceTrade,
   setDividends,
   setQuote,
   splitLot,
@@ -68,6 +71,9 @@ import {
   type StockGap,
   type StockInput,
   type StockProblem,
+  type Trade,
+  type TradeInput,
+  type TradeProblem,
   undoSplit,
   unitKey,
   withHighDividend,
@@ -78,6 +84,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type SeenDividends, seenDividends } from './dividend-input.ts';
+import { type SeenTrades, seenTrades } from './trade-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import { type SeenFuel, seenFuel } from './fuel-input.ts';
 import type { WriteProblem } from './state.ts';
@@ -100,6 +107,7 @@ type Item =
   | 'careLog'
   | 'fuel'
   | 'lot'
+  | 'trade'
   | 'dividendLog';
 type Result = Promise<WriteProblem | null>;
 
@@ -119,7 +127,7 @@ const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
   changed === 'too-old' ? 'too-old-stock' : changed;
 
 /** 資産の断り方を、画面の文に合わせる */
-const assetResult = (changed: Product | AssetProblem): Product | WriteProblem =>
+const assetResult = (changed: Product | AssetProblem | TradeProblem): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
 
 /** 配当の断り方を、画面の文に合わせる */
@@ -130,7 +138,7 @@ const dividendResult = (changed: Product | DividendProblem): Product | WriteProb
       ? 'too-old-dividend'
       : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と値段と配当を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と売買と値段と配当を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -389,6 +397,24 @@ export function createEntries({
 
     undoSplit: (productId: string, seen: Lot): Result =>
       change(productId, 'lot', seen, (product) => assetResult(undoSplit(product, seen.id, now()))),
+
+    /** 売買を足す。見せていた持ち分と売買から変わっていたら断る。2 つのタブで押しても、1 回分にするため */
+    addTrade: (productId: string, seen: SeenTrades, trade: TradeInput): Result =>
+      amend(productId, (product) =>
+        isEqual(seenTrades(product, seen.lot.id), seen)
+          ? assetResult(addTrade(product, trade, now()))
+          : 'changed',
+      ),
+
+    editTrade: (productId: string, seen: Trade, trade: TradeInput): Result =>
+      change(productId, 'trade', seen, (product) =>
+        assetResult(replaceTrade(product, trade, now())),
+      ),
+
+    removeTrade: (productId: string, seen: Trade): Result =>
+      change(productId, 'trade', seen, (product) =>
+        assetResult(removeTrade(product, seen.id, now())),
+      ),
 
     /** 値段を入れる。同じ日のものがあれば、置き換える */
     addQuote: (productId: string, quote: Pick<Quote, 'on' | 'price'>): Result =>

@@ -9,13 +9,15 @@ import {
   type DocumentType,
   fillsOf,
   fuelYearsOf,
+  type HeldLot,
+  heldLots,
   isKnownAssetType,
   isKnownHow,
   isKnownWrapper,
+  isTradeKind,
   kindOf,
   KINDS,
   linksOf,
-  type Lot,
   nearestDeadline,
   type NewerProduct,
   oneLine,
@@ -25,12 +27,15 @@ import {
   type ProductDocument,
   type ProductFile,
   purchasesOf,
+  SPLIT_ORIGIN,
   stocksOf,
+  tradeRows,
   warrantyExpiry,
   type WarrantyType,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { holdingText, pricedUnitText } from './asset-input.ts';
+import { TRADE_NAMES } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
 import { contentMark } from './held.ts';
 import type { Unsent } from './ports.ts';
@@ -436,6 +441,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '解約したときのメモ',
     '銘柄のこと',
     '持ち分',
+    '売買の記録',
     '値段',
     '配当の予定',
     '入った配当',
@@ -551,7 +557,12 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     product.place,
     disposalOf(product)?.note,
     assetText(product),
-    (product.lots ?? []).map((lot) => lotText(product, lot)).join('\n'),
+    heldLots(product)
+      .map((lot) => lotText(product, lot))
+      .join('\n'),
+    heldLots(product)
+      .flatMap((lot) => tradeTexts(product, lot))
+      .join('\n'),
     [...(product.quotes ?? [])]
       .sort((a, b) => (a.on < b.on ? -1 : 1))
       .map(({ on, price }) => `${on} ${pricedUnitText(product.asset)} ${String(price)} 円`)
@@ -598,14 +609,54 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
     .join('\n');
 };
 
-function lotText({ asset }: Pick<Product, 'asset'>, lot: Lot): string {
-  const { holder, account, wrapper, cost, boughtOn, shop, split } = lot;
+/** 1 つの持ち分の売買。古い順。いまの数は、これを始まりの数に順に当てたもの */
+function tradeTexts(
+  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
+  { start }: HeldLot,
+): string[] {
+  const { asset } = product;
+  const priceOf = (name: string, price: number | undefined) =>
+    price !== undefined && `${name} ${pricedUnitText(asset)} ${String(price)} 円`;
+  const { holder, account } = start;
+  const owner = [holder, account].flatMap((text) => (text === undefined ? [] : [oneLine(text)]));
+  return tradeRows(product, start)
+    .reverse()
+    .map(({ item, gain }) => {
+      const parts =
+        'trade' in item
+          ? [
+              item.trade.on,
+              isTradeKind(item.trade.kind)
+                ? TRADE_NAMES[item.trade.kind]
+                : oneLine(item.trade.kind),
+              holdingText(asset, item.trade),
+              priceOf('値段', item.trade.price),
+              priceOf('平均の買値', item.trade.cost),
+              item.trade.from === SPLIT_ORIGIN && '精錬分割に出した分',
+              gain !== undefined && `差 ${String(gain)} 円`,
+            ]
+          : [
+              `${item.sum.from}〜${item.sum.to}`,
+              `${item.sum.kind === 'sell' ? '売った' : '買った'} ${String(item.sum.count)} 回をまとめた合計`,
+              holdingText(asset, {
+                ...(item.sum.weight !== undefined && { weight: item.sum.weight }),
+                quantity: Number(item.sum.quantity) / 10_000,
+              }),
+            ];
+      return [...owner, ...parts].filter(Boolean).join(' ');
+    });
+}
+
+function lotText({ asset }: Pick<Product, 'asset'>, lot: HeldLot): string {
+  const { holder, account, wrapper, average: cost, boughtOn, shop, split, start } = lot;
   return [
     holder !== undefined && oneLine(holder),
     account !== undefined && oneLine(account),
     wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
     holdingText(asset, lot),
     cost !== undefined && `買値 ${pricedUnitText(asset)} ${String(cost)} 円`,
+    lot.isTraded &&
+      `(始まりは ${[holdingText(asset, start), start.cost !== undefined && `買値 ${String(start.cost)} 円`].filter(Boolean).join(' ')})`,
     boughtOn !== undefined && `${boughtOn} に買った`,
     shop !== undefined && oneLine(shop),
     split && `${split.on} に ${holdingText(asset, split)}から精錬分割`,

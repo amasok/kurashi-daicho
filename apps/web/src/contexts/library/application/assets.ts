@@ -3,9 +3,12 @@ import {
   type AssetTotal,
   assetTotal,
   type CalendarDate,
+  type HeldLot,
+  heldLots,
   holdersOf,
   isBarCount,
   isBarWeight,
+  isEmptied,
   isGold,
   isHolding,
   isKnownWrapper,
@@ -21,13 +24,19 @@ import {
   type Quote,
   totalWeight,
 } from '@torisetsu/domain/library';
-import { gramsText, holdingText, isAsset, typeName } from './asset-input.ts';
+import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
 
 // 「お金」の資産のまとめ (docs/assets.md の A-2)。額の計算は domain の `lotFigures` と `assetTotal`
 
 const JAPANESE = new Intl.Collator('ja');
+
+type Held = Pick<ProductEntry['product'], 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+
+/** 売り切ったものを除いた持ち分。数が合わないものは残し、評価額に入れていないことを伝える */
+const lotsIn = (product: Held): readonly HeldLot[] =>
+  heldLots(product).filter((lot) => !isEmptied(lot));
 
 /** 空白だけの名前は、入れていないものとして扱う */
 const holderOf = ({ holder }: Pick<Lot, 'holder'>): Holder => (holder?.trim() ? holder : null);
@@ -51,7 +60,7 @@ export function holderChoice({
   entries,
   holders,
 }: Pick<LibraryState, 'entries' | 'holders'>): HolderChoice {
-  const lots = assetsIn(entries).flatMap(({ product }) => product.lots ?? []);
+  const lots = assetsIn(entries).flatMap(({ product }) => lotsIn(product));
   const names = holdersOf(lots).sort(JAPANESE.compare);
   const options = lots.some((lot) => holderOf(lot) === null) ? [...names, null] : names;
   if (options.length < 2) return { options: [], chosen: [] };
@@ -62,24 +71,21 @@ export function holderChoice({
 }
 
 /** @param chosen 空なら、だれのものでもよい */
-const lotsOf = (
-  { lots = [] }: Pick<ProductEntry['product'], 'lots'>,
-  chosen: readonly Holder[],
-): readonly Lot[] =>
-  chosen.length === 0
+const lotsOf = (product: Held, chosen: readonly Holder[]): readonly HeldLot[] => {
+  const lots = lotsIn(product);
+  return chosen.length === 0
     ? lots
     : lots.filter((lot) => chosen.some((holder) => isSame(holder, holderOf(lot))));
+};
 
-/** 選んだ人に絞っても、一覧に出るか */
-export const hasLotOf = (
-  product: Pick<ProductEntry['product'], 'lots'>,
-  chosen: readonly Holder[],
-): boolean => chosen.length === 0 || lotsOf(product, chosen).length > 0;
+/** 選んだ人に絞っても、一覧に出るか。持ち分をまだ入れていないものは「みんな」に出し、売り切ったものは出さない */
+export const hasLotOf = (product: Held, chosen: readonly Holder[]): boolean =>
+  lotsOf(product, chosen).length > 0 || (chosen.length === 0 && (product.lots ?? []).length === 0);
 
 export interface AssetRow {
   readonly entry: ProductEntry;
   /** 選んだ人の持ち分 */
-  readonly lots: readonly Lot[];
+  readonly lots: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
   readonly total: AssetTotal;
@@ -195,7 +201,7 @@ const PHYSICAL_GOLD = '金（現物）';
 function groupName(
   way: AssetWay,
   asset: Asset | undefined,
-  lot: Lot,
+  lot: Pick<Lot, 'holder' | 'account' | 'wrapper'>,
   options: readonly Holder[],
 ): string {
   const written = (text: string | undefined, none: string) => (text?.trim() ? oneLine(text) : none);
@@ -226,13 +232,17 @@ function nisaName(wrapper: string | undefined): string {
 }
 
 /** 持ち分を合わせた数。「1,500 株」。金は「1,000 g」。範囲を外れた数は、評価額と同じく入れない */
-export function heldText(asset: Asset | undefined, lots: readonly Lot[]): string {
+export function heldText(
+  asset: Asset | undefined,
+  lots: readonly Pick<HeldLot, 'quantity' | 'weight'>[],
+): string {
   // 足したときの、小数の誤差を落とす
   const sum = (values: readonly number[]) =>
     Number(values.reduce((all, each) => all + each, 0).toFixed(4));
   const weights = lots.flatMap(({ weight, quantity }) =>
     isBarWeight(weight) && isBarCount(quantity) ? [totalWeight(weight, quantity)] : [],
   );
+  if (lots.length > 0 && lots.every(({ quantity }) => quantity === undefined)) return MISMATCHED;
   return isGold(asset) && weights.length === lots.length
     ? gramsText(sum(weights))
     : holdingText(asset, { quantity: sum(lots.map(({ quantity }) => quantity).filter(isHolding)) });

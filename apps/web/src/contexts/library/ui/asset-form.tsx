@@ -7,11 +7,13 @@ import {
   kindOf,
   latestQuote,
   accepts,
+  isTraded,
   type Lot,
   lotFigures,
   MAX_ASSET_TEXT_LENGTH,
   MAX_PROFILE_LENGTH,
   oneBarOf,
+  type Product,
   type Quote,
   totalWeight,
 } from '@torisetsu/domain/library';
@@ -166,6 +168,7 @@ function LotForm({
   const [input, setInput] = useState(() => lotFields(seen));
   const [split, setSplit] = useState(() => before && splitFields(before, seen.quantity));
   const [together, setTogether] = useState<Together | null>(null);
+  const hasTrades = seen !== undefined && isTraded(product, seen.id);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
     return problem;
@@ -225,7 +228,7 @@ function LotForm({
             {before && (
               <Confirm
                 label="精錬分割を取り消す"
-                question={`入れ間違えた精錬分割を取り消して、${hidden ? '分割する前' : holdingText(asset, before)}に戻しますか。${seen.quantity < (before.into ?? seen.quantity) ? '分割した後に売った分も、戻ります。' : ''}`}
+                question={`入れ間違えた精錬分割を取り消して、${hidden ? '分割する前' : holdingText(asset, before)}に戻しますか。${hasTrades || seen.quantity < (before.into ?? seen.quantity) ? '分割した後に売った分も、戻ります。' : ''}`}
                 answer="取り消す"
                 disabled={!writable}
                 action={() => saveBy(async () => finish(await library.entries.undoSplit(id, seen)))}
@@ -233,7 +236,7 @@ function LotForm({
             )}
             <Confirm
               label="この持ち分を消す"
-              question="この持ち分を消しますか。元に戻せません。一部を売ったときは、消さずに数を直します。"
+              question={`この持ち分${hasTrades ? 'と、その売買の記録' : ''}を消しますか。元に戻せません。売ったときは、消さずに「買った・売った」で記録します。`}
               answer="消す"
               disabled={!writable}
               action={() => saveBy(async () => finish(await library.entries.removeLot(id, seen)))}
@@ -243,6 +246,11 @@ function LotForm({
       }
     >
       {isMoved && <Moved />}
+      {hasTrades && (
+        <p className="note">
+          売買の記録があります。ここの数と買値は、記録を当てる前の、始まりのものです。いまの数を直すときは、「買った・売った」の「実際の数に合わせる」を使います。
+        </p>
+      )}
       <LotFieldset
         asset={asset}
         value={input}
@@ -250,6 +258,7 @@ function LotForm({
         names={assetNamesIn(state.entries, vaultId, asset)}
         today={today}
         isSplit={before !== undefined}
+        isTraded={hasTrades}
         onChange={setPart}
       />
       {split && before && (
@@ -298,7 +307,7 @@ function SplitFieldset({
         {...set('into')}
         label="受け取った本数"
         inputMode="numeric"
-        hint="後で一部を売ったときは、ここは変えずに、上の「本数」を直します。"
+        hint="後で一部を売ったときは、ここは変えずに、「買った・売った」で記録します。"
       />
       <AmountField {...set('fee')} label="手数料（円）" />
     </fieldset>
@@ -307,11 +316,12 @@ function SplitFieldset({
 
 /** 精錬分割を足す。元の本数を減らすことと、分割した分を足すことを、1 回で行う */
 export function SplitScreen(props: ScreenOf) {
-  const lots = splittableLots(props.entry?.product ?? {});
+  const { asset, lots: all = [], trades = [], tradeSums = [] } = props.entry?.product ?? {};
+  const lots = splittableLots({ ...(asset && { asset }), lots: all, trades, tradeSums });
   return (
     <AssetScreen
       {...props}
-      found={lots}
+      found={{ lots: all, trades, tradeSums }}
       missing={lots.length === 0 ? '精錬分割できる金がありません' : null}
     >
       {({ key, ...form }) => <SplitForm key={key} {...form} />}
@@ -325,13 +335,14 @@ function SplitForm({
   writable,
   entry: { id, product, vaultId },
   today,
-  seen: lots,
+  seen,
   isMoved,
   saveBy,
   onBack,
   onDone,
-}: FormOf<Lot[]>) {
+}: FormOf<Pick<Product, 'lots' | 'trades' | 'tradeSums'>>) {
   const { asset } = product;
+  const lots = splittableLots({ ...(asset && { asset }), ...seen });
   const hidden = useAmountsHidden();
   const [input, setInput] = useState<SplitPlanFields>(() => ({
     ...{ id: lots[0]?.id ?? '', count: String(lots[0]?.quantity ?? 1) },
@@ -358,7 +369,7 @@ function SplitForm({
     save: () =>
       saveBy(async () => {
         if (!lot || typeof plan === 'string') return 'invalid';
-        const problem = await library.entries.splitLot(id, lot, plan);
+        const problem = await library.entries.splitLot(id, lot.start, plan);
         if (!problem) onDone();
         return problem;
       }),
@@ -373,9 +384,17 @@ function SplitForm({
     },
   });
   const { cost } = lotFigures(product, lot, undefined);
+  const paid =
+    typeof plan === 'string'
+      ? undefined
+      : lotFigures(product, { ...lot, quantity: plan.count }, undefined).cost;
   const received = typeof plan !== 'string' && {
     ...{ ...lot, weight: plan.weight, quantity: plan.into },
-    split: { on: plan.on, weight: lot.weight ?? 0, quantity: plan.count, into: plan.into },
+    split: {
+      ...{ on: plan.on, weight: lot.weight ?? 0, quantity: plan.count, into: plan.into },
+      // 買い増した持ち分は、始まりの買値からは求められない
+      ...(lot.isTraded && paid !== undefined && { paid }),
+    },
   };
   const costOfOne = received ? lotFigures(product, oneBarOf(received), undefined).cost : undefined;
   return (
@@ -419,11 +438,11 @@ function SplitForm({
           />
         )}
         <p className="aside">
-          {lot.cost === undefined || cost === undefined ? (
+          {lot.average === undefined || cost === undefined ? (
             '買値は、まだ入れていません。'
           ) : (
             <>
-              買値 1 g <Amount value={lot.cost} />、
+              買値 1 g <Amount value={lot.average} />、
               {hidden ? '合わせて' : `${holdingText(asset, lot)}で`} <Amount value={cost} />
             </>
           )}
@@ -453,7 +472,7 @@ function SplitForm({
 }
 
 /** 分割の前と後の、重さの違い */
-function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Lot }) {
+function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Pick<Lot, 'weight'> }) {
   const hidden = useAmountsHidden();
   const [weight, into, count] = [input.weight, input.into, input.count].map(parseDecimal);
   if (!isBarWeight(weight) || !isBarWeight(into) || !isBarWeight(count)) return null;

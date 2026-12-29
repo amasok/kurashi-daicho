@@ -52,6 +52,7 @@ import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
 import { StockScreen } from './stock-form.tsx';
+import { NewTradeScreen, TradeScreen } from './trade-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
 import { VehicleScreen } from './vehicle.tsx';
@@ -357,6 +358,22 @@ export function LibraryScreens({
         key={`lot ${String(route.entryId)}`}
         entry={entry}
         lotId={route.entryId}
+        today={today}
+      />
+    ) : route.screen === 'new-trade' ? (
+      <NewTradeScreen
+        {...screen}
+        key={`new-trade ${route.lotId}`}
+        entry={entry}
+        lotId={route.lotId}
+        today={today}
+      />
+    ) : route.screen === 'trade' ? (
+      <TradeScreen
+        {...screen}
+        key={`trade ${route.entryId}`}
+        entry={entry}
+        tradeId={route.entryId}
         today={today}
       />
     ) : route.screen === 'split' ? (

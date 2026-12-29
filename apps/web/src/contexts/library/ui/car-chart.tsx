@@ -213,6 +213,16 @@ export interface Point {
   readonly value: number;
 }
 
+/** 折れ線の上に置く、買った日と売った日 */
+export interface Mark {
+  readonly on: CalendarDate;
+  readonly kind: 'buy' | 'sell';
+}
+const MARKS = {
+  buy: { name: '買った日', path: 'M-7 5L0 -7L7 5z' },
+  sell: { name: '売った日', path: 'M-7 -5L0 7L7 -5z' },
+};
+
 /** 日付の順の折れ線。飛び抜けた点は、端に別の印で置き、値を文で書く */
 export function LineChart({
   title,
@@ -221,6 +231,7 @@ export function LineChart({
   textOf,
   head,
   keepsAll = false,
+  marks = [],
   ...rest
 }: {
   title: string;
@@ -233,6 +244,8 @@ export function LineChart({
   head: string;
   /** 大きく離れた点も、端に寄せずに線でつなぐ */
   keepsAll?: boolean;
+  /** 線のある間のものだけを出す */
+  marks?: readonly Mark[] | undefined;
   isOpen?: boolean;
   onToggle?: (isOpen: boolean) => void;
 }) {
@@ -257,6 +270,20 @@ export function LineChart({
   });
   const inside = placed.filter(({ isOutside }) => !isOutside);
   const outside = placed.filter(({ isOutside }) => isOutside);
+  const shown = marks.flatMap((mark) => {
+    const at = Date.parse(mark.on);
+    const next = inside.findIndex(({ on }) => Date.parse(on) >= at);
+    const [before, after] = [inside[Math.max(0, next - 1)], inside[next]];
+    if (at < from || !before || !after) return [];
+    const [start, end] = [Date.parse(before.on), Date.parse(after.on)];
+    // 線の上の、その日の所に置く
+    const share = end > start ? Math.max(0, (at - start) / (end - start)) : 1;
+    const between = (a: number, b: number) => a + (b - a) * share;
+    return [{ ...mark, x: between(before.x, after.x), y: between(before.y, after.y) }];
+  });
+  const kinds = (['buy', 'sell'] as const).filter((kind) =>
+    shown.some((mark) => mark.kind === kind),
+  );
   const insideValues = inside.map(({ value }) => value);
   const apart = outside.map(({ on, value }) => `${dateText(on)}の ${textOf(value)}`).join('、');
   return (
@@ -264,18 +291,32 @@ export function LineChart({
       {...rest}
       title={title}
       legend={
-        average !== undefined && (
-          <span>
-            <svg width="22" height="14" aria-hidden="true">
-              <line className="chart-average" x1="0" x2="22" y1="7" y2="7" />
-            </svg>
-            平均 {textOf(average)}
-          </span>
-        )
+        <>
+          {average !== undefined && (
+            <span>
+              <svg width="22" height="14" aria-hidden="true">
+                <line className="chart-average" x1="0" x2="22" y1="7" y2="7" />
+              </svg>
+              平均 {textOf(average)}
+            </span>
+          )}
+          {kinds.map((kind) => (
+            <span key={kind}>
+              <svg width="18" height="18" viewBox="-9 -9 18 18" aria-hidden="true">
+                <path className={`chart-${kind}`} d={MARKS[kind].path} />
+              </svg>
+              {MARKS[kind].name}
+            </span>
+          ))}
+        </>
       }
       label={[
         `${dateText(first.on)}から${dateText(last.on)}までの、${head}の折れ線グラフ。`,
         `${textOf(Math.min(...insideValues))}から ${textOf(Math.max(...insideValues))}の間で、最後は ${textOf(last.value)}。`,
+        ...kinds.map((kind) => {
+          const days = shown.filter((mark) => mark.kind === kind).map(({ on }) => dateText(on));
+          return `${MARKS[kind].name}は、${days.join('、')}。`;
+        }),
       ].join('')}
       scale={scale}
       note={
@@ -316,6 +357,12 @@ export function LineChart({
         <svg key={id} className="chart-outside" x={percent(x)} y={y}>
           <title>{`${dateText(on)} ${textOf(value)}`}</title>
           <path d={isAbove ? 'M-7 4L0 -8L7 4z' : 'M-7 -4L0 8L7 -4z'} />
+        </svg>
+      ))}
+      {shown.map(({ on, kind, x, y }) => (
+        <svg key={`${on} ${kind}`} className="chart-mark" x={percent(x)} y={y}>
+          <title>{`${dateText(on)} ${MARKS[kind].name}`}</title>
+          <path className={`chart-${kind}`} d={MARKS[kind].path} />
         </svg>
       ))}
       <text x="0%" y={HEIGHT + 20}>
