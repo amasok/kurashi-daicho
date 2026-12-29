@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { editedByAgent, markChecked, uncheckedItems } from './agent-mark.ts';
 import { removeLot } from './asset-record.ts';
-import { roundKey } from './items.ts';
+import { roundKey, roundOfKey } from './items.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
 import {
@@ -114,17 +114,44 @@ function step(
   const lotId = LOTS[pick(2)] ?? '';
   const from = MONTHS[pick(MONTHS.length)] ?? '';
   const reinvest = pick(2) === 0 ? { from } : { stopsAt: from };
+  // やめると決めた月から後は、人が決めたもの
+  if ('stopsAt' in reinvest) {
+    for (const month of MONTHS) if (month >= from) decided.skipped.add(monthKey(lotId, month));
+  }
   const after = setPlan(product, lotId, { reinvest, settlesNextDay: false }, NOW);
   return typeof after === 'string' ? product : after;
 }
 
 /** 1 か月に買い増しは 1 つまでで、印の付いた回は、わけがなければなくならない */
-function check(product: Product, decided: Decided, label: string): void {
+/** @param mode 1 台で使っている / 合わせた直後 / 合わせた後に続けて使う */
+function check(
+  product: Product,
+  decided: Decided,
+  label: string,
+  mode: 'one' | 'merged' | 'after' = 'one',
+): void {
   editable(product);
   const trades = product.trades ?? [];
   const slots = trades.map(({ lotId, on }) => `${lotId} ${on.slice(0, 7)}`);
   expect(new Set(slots).size, `${label} 1 か月に 2 つ`).toBe(slots.length);
   const unchecked = uncheckedItems(product);
+  // 買い増しのある回は、もう頼まず、足さなかったという印もない。持ち分のない印もない
+  for (const lot of product.lots ?? []) {
+    for (const month of MONTHS) {
+      const id = roundTradeId({ kind: 'reinvest', lotId: lot.id, month });
+      if (!trades.some((trade) => trade.id === id)) continue;
+      const open = openRoundOf(product, lot, 'reinvest', month);
+      // 2 台がそれぞれ入れ直すと、買い増しがあっても、もう 1 度頼むことがある。入れても増えない
+      if (mode === 'one') expect(open, `${label} ${lot.id} ${month} を、また頼む`).toBeUndefined();
+      if (mode !== 'after') expect(unchecked, label).not.toContain(monthKey(lot.id, month));
+    }
+  }
+  for (const { lotId } of unchecked.flatMap((key) => roundOfKey(key) ?? [])) {
+    expect(
+      product.lots?.map(({ id }) => id),
+      `${label} 持ち分のない印`,
+    ).toContain(lotId);
+  }
   for (const lot of product.lots ?? []) {
     for (const month of MONTHS) {
       const key = monthKey(lot.id, month);
@@ -151,11 +178,11 @@ const newDecided = (): Decided => ({
 function play(seed: number, withTerms: boolean): void {
   const pick = random(seed * 7919 + 13);
   const decided = newDecided();
-  const run = (from: Product, count: number) => {
+  const run = (from: Product, count: number, mode: 'one' | 'after' = 'one') => {
     let after = from;
     for (let index = 0; index < count; index += 1) {
       after = step(after, pick, decided, withTerms);
-      check(after, decided, `seed ${String(seed)}`);
+      check(after, decided, `seed ${String(seed)}`, mode);
     }
     return after;
   };
@@ -168,9 +195,9 @@ function play(seed: number, withTerms: boolean): void {
   ] as const) {
     const result = mergeProducts({ base, mine: left, theirs: right });
     if (result.status !== 'merged') continue;
-    check(result.product, decided, `seed ${String(seed)} 合わせた後`);
+    check(result.product, decided, `seed ${String(seed)} 合わせた後`, 'merged');
     // 合わせた後も、続けて使える
-    run(result.product, 3);
+    run(result.product, 3, 'after');
   }
 }
 
@@ -186,20 +213,7 @@ describe('2 台で、乱数の操作を混ぜる', () => {
       const decided = newDecided();
       let product = START;
       for (let index = 0; index < 30; index += 1) {
-        const before = product;
         product = step(product, pick, decided, true);
-        // 設定をやめると決めた月より後は、人が決めたもの
-        for (const lot of product.lots ?? []) {
-          for (const month of MONTHS) {
-            const [was, is] = [before, product].map((each) => {
-              const found = each.lots?.find(({ id }) => id === lot.id);
-              return found && openRoundOf(each, found, 'reinvest', month) !== undefined;
-            });
-            if (before.lots !== product.lots && was && !is) {
-              decided.skipped.add(monthKey(lot.id, month));
-            }
-          }
-        }
         check(product, decided, `seed ${String(seed)}`);
       }
     }
@@ -242,6 +256,37 @@ describe('前の版の端末と混ざる', () => {
     expect(emptyRounds(gone).map(({ lotId }) => lotId)).toEqual([MIO]);
     const written = editedByAgent(gone, gone, '架空', NOW);
     expect(uncheckedItems(written)).toEqual([monthKey(MIO, '2026-03')]);
+  });
+});
+
+describe('順を飛ばして済ませた月', () => {
+  it('前の月を残して済んだ月も、もう一度頼める', () => {
+    const reinvest = { done: ['2026-06'], again: ['2026-06'] };
+    const product = editable({ ...START, rounds: [{ id: HARUTO, reinvest }] });
+    const [lot] = product.lots ?? [];
+    if (!lot) throw new Error('持ち分がない');
+    expect(openRoundOf(product, lot, 'reinvest', '2026-06')?.on).toBe('2026-06-22');
+  });
+});
+
+describe('もう一度頼んだ月を飛ばす', () => {
+  it('片方が飛ばしたら、合わせても、また頼まない', () => {
+    const reinvest = { until: '2026-12', again: ['2026-03'] };
+    const base = editable({ ...START, rounds: [{ id: HARUTO, reinvest }] });
+    const [round] = dueRounds(base, TODAY).filter(({ lotId }) => lotId === HARUTO);
+    if (!round) throw new Error('回がない');
+    const skipped = skipRound(base, round, NOW);
+    if (typeof skipped === 'string') throw new Error(skipped);
+    const other = { ...base, place: '棚' };
+    for (const [mine, theirs] of [
+      [skipped, other],
+      [other, skipped],
+    ] as const) {
+      const result = mergeProducts({ base, mine, theirs });
+      if (result.status !== 'merged') throw new Error(result.status);
+      const open = dueRounds(editable(result.product), TODAY);
+      expect(open.filter(({ lotId }) => lotId === HARUTO)).toEqual([]);
+    }
   });
 });
 
