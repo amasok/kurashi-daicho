@@ -26,8 +26,8 @@ import { isKnownAssetType, isKnownWrapper } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
-import { foldedTradeIds, mergeTradeSums, withinTrades } from './trade-fold.ts';
-import { splitSourceOf } from './trade-record.ts';
+import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
+import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
@@ -292,14 +292,19 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       (product[LISTS[item]] ?? []).filter(({ id }) => !excepted.has(id)),
     );
     return mergeItems(lists, (values, id) => {
-      const side =
-        (item === 'dividend'
-          ? changedDividend(values as Versions<Dividend | undefined>)
-          : undefined) ??
-        (item === 'lot' && isUndoneBesideTrades(versions, id) ? undefined : changedSide(values)) ??
-        (item === 'lot' && isUndoneByOne(versions, id)
-          ? undefined
-          : keptSide(values, (found) => (found === undefined ? Infinity : undefined)));
+      const isAsked =
+        (item === 'lot' && isUndoneBesideTrades(versions, id)) ||
+        (item === 'trade' &&
+          isAdjustedBesideSplit(versions, values as Versions<Trade | undefined>));
+      const side = isAsked
+        ? undefined
+        : ((item === 'dividend'
+            ? changedDividend(values as Versions<Dividend | undefined>)
+            : undefined) ??
+          changedSide(values) ??
+          (item === 'lot' && isUndoneByOne(versions, id)
+            ? undefined
+            : keptSide(values, (found) => (found === undefined ? Infinity : undefined))));
       if (side) return side;
       const { mine, theirs } = values;
       if (hasUnseenDifference(item, mine, theirs)) overlaps.push(id);
@@ -329,9 +334,10 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const dividendLog = mergeList('dividendLog') as readonly DividendRecord[];
   const keptDividendLog = dividendRecordsWithin(dividendLog, mine, theirs);
   if (hasUnseenSums(versions)) overlaps.push('tradeSums');
+  const foldedTrades = foldedByEither({ base, mine, theirs });
   const { lots, trades } = mergeLots(
     mergeList('lot') as readonly Lot[],
-    mergeList('trade', foldedTradeIds(mine, theirs)) as readonly Trade[],
+    mergeList('trade', foldedTrades) as readonly Trade[],
     { base, mine, theirs },
     // 人が、なくすほうを選んだ持ち分は、売買があっても戻さない
     (id) => discarded || choiceOf(choices, itemKey('lot', id)) !== undefined,
@@ -409,7 +415,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       .filter((record) => !keptCareLog.includes(record))
       .map(({ id }) => itemKey('careLog', id)),
     ...[...folded].map((id) => itemKey('fuel', id)),
-    ...[...foldedTradeIds(mine, theirs)].map((id) => itemKey('trade', id)),
+    ...[...foldedTrades].map((id) => itemKey('trade', id)),
     ...dividendLog
       .filter((record) => !keptDividendLog.includes(record))
       .map(({ id }) => itemKey('dividendLog', id)),
@@ -573,6 +579,36 @@ function isUndoneBesideTrades(versions: Versions<Product>, id: string): boolean 
   if (isGone(versions.mine) && isGone(versions.theirs)) return false;
   const left = isGone(versions.mine) ? theirs : mine;
   return base !== UNKNOWN && left.some((trade) => !base.some((each) => isEqual(each, trade)));
+}
+
+/**
+ * 片方が精錬分割をしたか取り消し、もう片方が、分割の日より後の日付で、元の持ち分を実際の数に合わせた。分割で増減した
+ * 本数がその数に入っているかは分からず、黙ってまとめると金が増減する
+ */
+function isAdjustedBesideSplit(
+  { base, mine, theirs }: Versions<Product>,
+  values: Versions<Trade | undefined>,
+): boolean {
+  if (base === UNKNOWN || isEqual(values.mine, values.theirs)) return false;
+  return (['mine', 'theirs'] as const).some((side) => {
+    const adjusted = values[side];
+    if (adjusted?.kind !== 'adjust' || isEqual(adjusted, values.base)) return false;
+    const { lotId, on } = adjusted;
+    const other = side === 'mine' ? theirs : mine;
+    const takenIn = ({ trades = [] }: Product) =>
+      trades
+        .filter((each) => each.lotId === lotId && each.from === SPLIT_ORIGIN && each.on <= on)
+        .map(({ id }) => id)
+        .sort();
+    const startIn = ({ lots = [] }: Product) => lots.find(({ id }) => id === lotId)?.quantity;
+    const splitIn = ({ lots = [] }: Product) =>
+      lots.flatMap(({ id, split }) => (split ? [id] : [])).sort();
+    return (
+      !isEqual(takenIn(other), takenIn(base)) ||
+      // 売買のない持ち分の分割は、始まりの本数を変える
+      (startIn(other) !== startIn(base) && !isEqual(splitIn(other), splitIn(base)))
+    );
+  });
 }
 
 /**

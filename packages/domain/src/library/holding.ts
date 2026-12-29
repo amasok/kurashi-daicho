@@ -12,7 +12,8 @@ import {
   yenOf,
 } from './asset.ts';
 import type { CalendarDate } from './calendar-date.ts';
-import type { Asset, Lot, NewerProduct, Product, Trade, TradeSum } from './product.ts';
+import type { Asset, Lot, NewerProduct, Product, Split, Trade, TradeSum } from './product.ts';
+import { splitSourceOf } from './split-source.ts';
 
 // 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
 // 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
@@ -122,6 +123,7 @@ const sumStepOf = (asset: Asset | undefined, lot: Lot, sum: TradeSum): Step => (
   quantity: BigInt(sum.quantity),
   amount: sum.unpriced ? undefined : BigInt(sum.amount),
   isBad:
+    BigInt(sum.quantity) <= 0n ||
     !isSameWeight(asset, lot, sum) ||
     !(sum.kind === 'sell' || (sum.kind === 'buy' && lot.split === undefined)),
 });
@@ -205,7 +207,11 @@ const roundedCost = ({ top, bottom }: Fraction): number =>
 
 /** 売買を当てた、いまの持ち分 */
 export function heldLot(product: Trading, lot: Lot): HeldLot {
-  const { quantity, cost, ...rest } = lot;
+  const { quantity, cost, ...others } = lot;
+  const rest = {
+    ...others,
+    ...(others.split && { split: withPaid(product, lot.id, others.split) }),
+  };
   const last = applied(product, lot, stepsOf(product, lot)).at(-1);
   if (!last) {
     const unitCost = isUnitPrice(cost) ? WHOLE_PRICE(cost) : undefined;
@@ -216,6 +222,20 @@ export function heldLot(product: Trading, lot: Lot): HeldLot {
     average: last.after && roundedCost(last.after),
     unitCost: last.after,
   };
+}
+
+/**
+ * 売買のある持ち分から分割したものの買った額は、元の持ち分から出した分と、いつも同じにする。ほかの端末が、分割より
+ * 前の買い増しを足すと、平均の買値が変わるため。元の持ち分がなくなっていれば、分割したときの額を使う
+ */
+function withPaid(product: Trading, id: string, split: Split): Split {
+  // 買値を人が直していれば、額は残っていない
+  if (split.paid === undefined) return split;
+  const source = splitSourceOf(product, id);
+  const lot = source && product.lots?.find((each) => each.id === source.lotId);
+  if (!lot || lot.id === id) return split;
+  const row = tradeRows(product, lot).find(({ item }) => 'trade' in item && item.trade === source);
+  return row?.cost === undefined ? split : { ...split, paid: row.cost };
 }
 
 /** いまの持ち分。売り切ったものも、数が合わないものも入る */

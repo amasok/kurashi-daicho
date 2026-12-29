@@ -63,7 +63,7 @@ export function TradeScreen({ tradeId, ...props }: ScreenOf & { tradeId: string 
       missing={
         props.entry && !lot
           ? 'この売買の記録は見つかりません'
-          : found && !canEditTrade(found)
+          : found && product && !canEditTrade(product, found)
             ? 'この記録は、ここでは直せません。精錬分割なら、分割した持ち分の画面で取り消せます'
             : null
       }

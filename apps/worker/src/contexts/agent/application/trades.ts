@@ -8,6 +8,8 @@ import {
 } from '@torisetsu/domain/library';
 import type { AnyProduct } from './records.ts';
 
+const TRADE_ORIGINS = ['plan', 'reinvest', 'split'];
+
 // エージェントに見せる、売買の記録 (docs/assets.md の「売買の記録」)。返す項目は 1 つずつ選ぶ
 
 /** 1 度に返す数。銘柄の全部の持ち分を合わせて数える */
@@ -29,7 +31,9 @@ export function tradesOf(product: AnyProduct, lots: readonly Lot[]) {
 const shownRow = ({ item, gain }: TradeRow) => {
   if (!('trade' in item) || !isTradeKind(item.trade.kind)) return [];
   const { id, lotId, on, kind, quantity, price, cost, weight, from } = item.trade;
-  return [{ id, lotId, on, kind, quantity, price, cost, weight, from, gain }];
+  // 記録の文字は、決まったもののほかは渡さない
+  const origin = TRADE_ORIGINS.find((each) => each === from);
+  return [{ id, lotId, on, kind, quantity, price, cost, weight, from: origin, gain }];
 };
 
 const shownSum = ({ lotId, kind, from, to, count }: TradeSum) => ({ lotId, kind, from, to, count });

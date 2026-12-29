@@ -267,7 +267,7 @@ function Trades({
             <HistoryRow
               key={shown.id}
               to={
-                canEdit && 'trade' in item && canEditTrade(item.trade)
+                canEdit && 'trade' in item && canEditTrade(product, item.trade)
                   ? tradePath(id, item.trade.id)
                   : null
               }

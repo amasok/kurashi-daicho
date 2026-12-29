@@ -189,7 +189,10 @@ describe('保存', () => {
     expect(goldPurchases(held.product).map((each) => each.lot.quantity)).toEqual([3, 1]);
     expect(goldPurchases(held.product)[1]).toMatchObject({ tradeId: bought.id });
     // 分割に出した分は、ここでは直せない
-    expect(held.product.trades?.map(canEditTrade)).toEqual([true, false]);
+    expect(held.product.trades?.map((each) => canEditTrade(held.product, each))).toEqual([
+      true,
+      false,
+    ]);
 
     const received = held.product.lots?.[1];
     if (!received) throw new Error('分割した分がない');

@@ -276,6 +276,7 @@ export type AssetRefusal =
   | 'before-start'
   | 'in-folded'
   | 'split-later'
+  | 'adjusted-later'
   | 'split-lot'
   | 'other-weight';
 
@@ -291,6 +292,7 @@ const PROBLEMS = {
   'before-start': 'before-start',
   'in-folded': 'in-folded',
   'split-later': 'split-later',
+  'adjusted-later': 'adjusted-later',
   'split-lot': 'split-lot',
   'other-weight': 'other-weight',
 } as const satisfies Record<AssetProblem | DividendProblem | TradeProblem, AssetRefusal>;

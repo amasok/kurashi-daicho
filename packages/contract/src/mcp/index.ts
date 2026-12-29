@@ -1038,6 +1038,8 @@ const TRADE_KIND = 'kind は buy か sell にしてください';
 const TRADE_PRICE =
   'price を渡してください。分からなければ人に聞き、人にも分からないときだけ priceUnknown を true にしてください';
 const TRADE_PRICE_BOTH = 'price と priceUnknown は、どちらか片方だけを渡してください';
+/** 1 つ消すたびに数を計算し直すので、多いと CPU の枠を超える */
+const MAX_REMOVED_TRADES = 10;
 const TRADE_DUPLICATES = `notDuplicateOf は、record_trade が duplicates で返した id を ${String(MAX_TRADES)} 個まで並べてください`;
 const TRADE_UNIT =
   '株は 1 株、投資信託は get_product の pricedPer (1 万口など)、金は 1 g あたり。手数料と税は入れない。海外のものは、その日の円';
@@ -1690,7 +1692,7 @@ export const updateProductArgumentsSchema = z
       removeLotIds: removedShortSchema('removeLotIds', MAX_LOTS).describe(
         '消す持ち分の id (「削除」の許可が要る)。その売買の記録も消える。全部売っただけなら、消さずに record_trade で売った記録を足す',
       ),
-      removeTradeIds: removedShortSchema('removeTradeIds', MAX_TRADES).describe(
+      removeTradeIds: removedShortSchema('removeTradeIds', MAX_REMOVED_TRADES).describe(
         '消す売買の id (「削除」の許可が要る)。いまの数と平均の買値を、計算し直す',
       ),
       removeDividendLogIds: removedShortSchema(

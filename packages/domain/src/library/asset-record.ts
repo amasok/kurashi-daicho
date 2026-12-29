@@ -34,11 +34,9 @@ import {
 import { quotesWithin } from './quote-limit.ts';
 import { fits, sized } from './record-input.ts';
 import { shortHash } from './short-hash.ts';
-import { SPLIT_ORIGIN } from './trade-fold.ts';
+import { SPLIT_ORIGIN, splitSourceOf, splitTradeId } from './split-source.ts';
 import {
   isTraded,
-  splitSourceOf,
-  splitTradeId,
   tradableFrom,
   type TradeLimit,
   tradeLimitOf,
@@ -214,10 +212,15 @@ export interface SplitPlan extends Pick<SplitInput, 'on' | 'shop' | 'fee'> {
  * 一部を分割してできる持ち分の ID。乱数にせず、元の持ち分と、分割する前の本数で決める。2 台で同じ分割を
  * 入れたときに、別々の持ち分として両方が残り、金が増えるのを防ぐ。中身が違えば、重なりとして選んでもらう
  */
-function splitIdOf(lots: readonly Lot[], id: string, quantity: number): string {
+function splitIdOf(
+  { lots = [], trades = [] }: Pick<Product, 'lots' | 'trades'>,
+  id: string,
+  quantity: number,
+): string {
   for (let turn = 0; ; turn += 1) {
     const found = shortHash(`${id} ${String(quantity)} ${String(turn)}`);
-    if (!lots.some((lot) => lot.id === found)) return found;
+    // 受け取った持ち分だけを消していると、出した分の売買が残っている
+    if (!lots.some((lot) => lot.id === found) && !splitSourceOf({ trades }, found)) return found;
   }
 }
 
@@ -252,7 +255,7 @@ export function splitLot(
   if (!split) return 'invalid';
   const received = {
     ...found,
-    id: isWhole ? id : splitIdOf(lots, id, held),
+    id: isWhole ? id : splitIdOf(product, id, held),
     weight,
     quantity: into,
     split,
@@ -263,6 +266,15 @@ export function splitLot(
   });
   return sized(product, withLots(markLot(product, id), next, now));
 }
+
+/** その日か、後の日付で、実際の数に合わせてあるか。`@param since` なければ、いつでも */
+const isAdjusted = ({ trades = [] }: Product, lotId: string, since?: CalendarDate): boolean =>
+  trades.some(
+    (trade) =>
+      trade.lotId === lotId &&
+      trade.kind === 'adjust' &&
+      (since === undefined || trade.on >= since),
+  );
 
 /** 売買のある持ち分の精錬分割。平均の買値は割り切れないことがあるので、買った額を `paid` に残す */
 function splitTraded(
@@ -277,13 +289,14 @@ function splitTraded(
   if (boughtOn !== undefined && on < boughtOn) return 'before-start';
   const isBetween = tradeSums.some((sum) => sum.lotId === id && isInside(sum, on, 'sell'));
   if (isBetween) return 'in-folded';
+  if (isAdjusted(product, id, on)) return 'adjusted-later';
   const split = toSplit(
     { ...rest, on, weight: before, quantity: count, into },
     { weight, quantity: into },
     undefined,
   );
   if (!split) return 'invalid';
-  const receivedId = splitIdOf(lots, id, heldLot(product, found).quantity ?? 0);
+  const receivedId = splitIdOf(product, id, heldLot(product, found).quantity ?? 0);
   const trade: Trade = {
     ...{ id: splitTradeId(receivedId), lotId: id, on, kind: 'sell', quantity: count },
     ...{ weight: before, from: SPLIT_ORIGIN },
@@ -314,6 +327,7 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
   if (!found?.split) return 'changed';
   const source = splitSourceOf(product, id);
   if (source && lots.some((lot) => lot.id === source.lotId)) {
+    if (isAdjusted(product, source.lotId, source.on)) return 'adjusted-later';
     const trades = (product.trades ?? []).filter((trade) => trade !== source);
     const after = removeLot(withTrades(product, trades, now), id, now);
     return tradeLimitOf(product, after, source.lotId) ?? sized(product, after);
@@ -321,6 +335,8 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
   const restored = beforeSplit(found, found.split);
   const { quantity } = restored;
   const rest = lots.find((lot) => lot !== found && isSameBar(lot, restored));
+  // 残りの数を後から合わせていると、始まりの本数に足しても、いまの数には戻らない
+  if (rest && isAdjusted(product, rest.id)) return 'adjusted-later';
   const next = rest
     ? lots.flatMap((lot) =>
         lot === found ? [] : [lot === rest ? { ...lot, quantity: lot.quantity + quantity } : lot],

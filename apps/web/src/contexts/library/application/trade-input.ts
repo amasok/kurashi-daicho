@@ -7,6 +7,7 @@ import {
   isBarCount,
   isGold,
   isHolding,
+  isSplitTaken,
   isTradeKind,
   type Lot,
   parseCalendarDate,
@@ -60,8 +61,8 @@ export function seenTrades(
 }
 
 /** この版で直せる売買か。精錬分割に出した分は、分割を取り消して戻す */
-export const canEditTrade = ({ kind, from }: Pick<Trade, 'kind' | 'from'>): boolean =>
-  isTradeKind(kind) && from !== SPLIT_ORIGIN;
+export const canEditTrade = (product: Pick<Product, 'lots'>, trade: Trade): boolean =>
+  isTradeKind(trade.kind) && !isSplitTaken(product, trade);
 
 const textOf = (value: number | undefined): string => (value === undefined ? '' : String(value));
 

@@ -7,8 +7,8 @@ import { itemKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { type Lot, MAX_HOLDING, type Product, type Trade } from './product.ts';
 import { sized } from './record-input.ts';
-import { shortHash } from './short-hash.ts';
-import { foldedTradeIds, SPLIT_ORIGIN, withinTrades } from './trade-fold.ts';
+import { isSplitTaken, SPLIT_ORIGIN } from './split-source.ts';
+import { foldedTradeIds, withinTrades } from './trade-fold.ts';
 
 // 売買の記録を、足す・直す・消す (docs/assets.md の「売買の記録」)。知らない項目は残し、前から入っている範囲を
 // 外れた値は、断らない
@@ -37,7 +37,9 @@ export type TradeLimit =
   /** まとめた古い売買の途中に入る日で、順番が決まらない */
   | 'in-folded'
   /** 後で精錬分割に出した分の、買った額が変わる */
-  | 'split-later';
+  | 'split-later'
+  /** 精錬分割か取り消しの日より後に、実際の数に合わせてある。本数の増減が、いまの数に出ない */
+  | 'adjusted-later';
 
 export type TradeProblem =
   | TradeLimit
@@ -51,14 +53,6 @@ export type TradeProblem =
   | 'other-weight'
   /** 記録の大きさの上限を超える */
   | 'too-large';
-
-/** 一部を精錬分割に出した分の、売買の ID。分割してできた持ち分から決まる */
-export const splitTradeId = (receivedId: string): string => shortHash(`split ${receivedId}`);
-/** 売買のある持ち分から、精錬分割でできた持ち分か。元の持ち分に出した分が残っていれば返す */
-export const splitSourceOf = (
-  { trades = [] }: Pick<Product, 'trades'>,
-  lotId: string,
-): Trade | undefined => trades.find(({ id }) => id === splitTradeId(lotId));
 
 export const isTraded = (
   { trades = [], tradeSums = [] }: Pick<Product, 'trades' | 'tradeSums'>,
@@ -126,7 +120,7 @@ export function replaceTrade(
   const { trades = [], lots = [] } = product;
   const found = trades.find(({ id }) => id === input.id);
   const lot = lots.find(({ id }) => id === found?.lotId);
-  if (!found || !lot || found.from === SPLIT_ORIGIN) return 'changed';
+  if (!found || !lot || isSplitTaken(product, found)) return 'changed';
   if (input.lotId !== found.lotId || input.kind !== found.kind) return 'invalid';
   const trade = toTrade(product, lot, input, found);
   if (typeof trade === 'string') return trade;
@@ -139,11 +133,11 @@ export function replaceTrade(
   );
 }
 
-/** 精錬分割に出した分は、分割を取り消して戻す */
+/** 精錬分割に出した分は、受け取った持ち分があるうちは、分割を取り消して戻す */
 export function removeTrade(product: Product, id: string, now: number): Product | TradeProblem {
   const { trades = [] } = product;
   const found = trades.find((trade) => trade.id === id);
-  if (!found || found.from === SPLIT_ORIGIN) return 'changed';
+  if (!found || isSplitTaken(product, found)) return 'changed';
   return changed(
     markItemChecked(product, itemKey('trade', id)),
     trades.filter((trade) => trade !== found),

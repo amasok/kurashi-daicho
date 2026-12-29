@@ -203,13 +203,12 @@ export {
   isTraded,
   removeTrade,
   replaceTrade,
-  splitSourceOf,
   tradableFrom,
   type TradeInput,
   type TradeLimit,
   type TradeProblem,
 } from './trade-record.ts';
-export { SPLIT_ORIGIN } from './trade-fold.ts';
+export { isSplitTaken, SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,

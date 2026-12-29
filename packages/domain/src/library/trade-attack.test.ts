@@ -8,7 +8,8 @@ import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product, type Trade } from './product.ts';
 import { careIdOf, date, everything, gold, stock } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
-import { addTrade, replaceTrade } from './trade-record.ts';
+import { addTrade, removeTrade, replaceTrade } from './trade-record.ts';
+import { staleItemsOf } from './stale-asset.ts';
 
 const LOT = careIdOf(1);
 const START = date('2020-01-10');
@@ -261,4 +262,160 @@ it('資産でない記録を合わせても、売買の項目は増えない', (
   if (result.status !== 'merged') throw new Error('重なった');
   const names = Object.keys(result.product).filter((name) => name.startsWith('trade'));
   expect(names).toEqual([]);
+});
+
+describe('元の記録より後に、30 個を超えてまとめたとき', () => {
+  const full = { ...base, trades: Array.from({ length: 60 }, (_, index) => trade(index)) };
+
+  it('長く離れていた端末が足すか直しても、二重に数えない', () => {
+    let server: Product = full;
+    for (let index = 0; index < 31; index += 1) server = adding(server, trade(100 + index));
+    expect(countOf(merged(full, adding(full, trade(90)), server))).toBe(92);
+    const edited = done(replaceTrade(full, { ...trade(0), kind: 'buy', price: 7 }, 3));
+    expect(countOf(merged(full, edited, server))).toBe(91);
+  });
+
+  it('2 台が違う数をまとめても、数と平均は、まとめないときと同じ', () => {
+    for (const [mine, theirs] of [
+      [12, 12],
+      [12, 20],
+      [27, 28],
+      [0, 45],
+    ] as const) {
+      const added = trade(80);
+      const product = merged(full, foldTrades(adding(full, added), mine), foldTrades(full, theirs));
+      expect(countOf(product)).toBe(61);
+      expect(exact(product)).toEqual(exact({ ...full, trades: [...full.trades, added] }));
+    }
+  });
+
+  it('3 台で 150 個まで足して何度も合わせても、二重に数えず、抜けない', () => {
+    const random = randomOf(77);
+    for (let turn = 0; turn < 12; turn += 1) {
+      let server: Product = base;
+      const devices = [0, 1, 2].map(() => ({ from: server, mine: server }));
+      const all: Trade[] = [];
+      const sync = (index: number) => {
+        const device = devices[index];
+        if (!device) throw new Error('ない');
+        server = merged(device.from, device.mine, server);
+        devices[index] = { from: server, mine: server };
+      };
+      while (all.length < 150) {
+        const index = random(3);
+        const device = devices[index];
+        if (!device) throw new Error('ない');
+        if (random(30) === 0) sync(index);
+        else if (random(40) === 0) {
+          devices[index] = { ...device, mine: foldTrades(device.mine, 12) };
+        } else {
+          const added = trade(all.length, { quantity: (random(100_000) + 1) / 10_000 });
+          all.push(added);
+          devices[index] = { ...device, mine: adding(device.mine, added) };
+        }
+      }
+      for (const index of [0, 1, 2, 0, 1, 2]) sync(index);
+      for (const { mine } of devices) {
+        expect(countOf(mine), String(turn)).toBe(150);
+        expect(exact(mine), String(turn)).toEqual(exact({ ...base, trades: all }));
+      }
+    }
+  });
+});
+
+describe('精錬分割と、重なりと、実際の数に合わせること', () => {
+  const bars: Product = {
+    ...gold,
+    lots: [{ id: LOT, quantity: 9, weight: 1000, cost: 1000 }],
+  };
+  const traded = adding(bars, trade(0, { quantity: 1, price: 1000, weight: 1000 }));
+  const split = { id: LOT, on: addDays(START, 50), count: 3, weight: 100, into: 30 };
+  const adjusted = (from: Product, index: number, quantity: number): Product => {
+    const { id, lotId, on } = trade(index);
+    return done(addTrade(from, { id, lotId, on, quantity, kind: 'adjust' }, 5));
+  };
+  const paid = (product: Product) =>
+    assetTotal(heldLots(product).map((lot) => lotFigures(product, lot, undefined))).cost;
+  const grams = (product: Product) =>
+    heldLots(product).reduce((all, lot) => all + (lot.quantity ?? NaN) * (lot.weight ?? NaN), 0);
+
+  it('片方が分割し、もう片方が分割より前の買い増しを入れても、買った額は減らない', () => {
+    const mine = done(splitLot(traded, split, 2));
+    const theirs = adding(traded, trade(1, { quantity: 3, price: 3000, weight: 1000 }));
+    const product = merged(traded, mine, theirs);
+    expect(paid(product)).toBe(paid(theirs));
+    expect(grams(product)).toBe(13_000);
+  });
+
+  it('分割の日より後に数を合わせていれば、分割も取り消しも断る', () => {
+    for (const index of [50, 60]) {
+      expect(splitLot(adjusted(traded, index, 10), split, 6)).toBe('adjusted-later');
+    }
+    const earlier = done(splitLot(adjusted(traded, 49, 10), split, 6));
+    expect(grams(earlier)).toBe(10_000);
+    for (const from of [traded, bars]) {
+      const after = done(splitLot(from, split, 6));
+      const received = after.lots?.find((lot) => lot.split);
+      if (!received) throw new Error('ない');
+      const count = heldLot(after, after.lots?.[0] ?? received).quantity ?? 0;
+      expect(undoSplit(adjusted(after, 60, count), received.id, 7)).toBe('adjusted-later');
+      expect(grams(done(undoSplit(after, received.id, 7)))).toBe(grams(from));
+    }
+  });
+
+  it('片方が分割し、もう片方が後の日付で数を合わせたら、どちらかを選んでもらう', () => {
+    for (const from of [traded, bars]) {
+      const mine = done(splitLot(from, split, 6));
+      const theirs = adjusted(from, 60, 9);
+      for (const sides of [
+        { mine, theirs },
+        { mine: theirs, theirs: mine },
+      ]) {
+        expect(mergeProducts({ base: from, ...sides })).toMatchObject({
+          status: 'conflicted',
+          conflicts: [{ item: 'trade' }],
+        });
+      }
+      const chosen = mergeProducts(
+        { base: from, mine, theirs },
+        { [`trade:${careIdOf(160)}`]: 'mine' },
+      );
+      if (chosen.status !== 'merged') throw new Error(chosen.status);
+      expect(grams(chosen.product)).toBe(grams(from));
+    }
+  });
+
+  it('受け取った分だけを消した後でも、同じ本数からまた分割でき、出した分を消せる', () => {
+    const first = done(splitLot(traded, split, 6));
+    const received = first.lots?.find((lot) => lot.split);
+    if (!received) throw new Error('ない');
+    const source = first.trades?.find(({ from }) => from === 'split');
+    if (!source) throw new Error('ない');
+    expect(removeTrade(first, source.id, 7)).toBe('changed');
+    const left = done(removeLot(first, received.id, 7));
+    const again = adding(left, trade(55, { quantity: 3, price: 1000, weight: 1000 }));
+    const second = done(splitLot(again, { ...split, on: addDays(START, 56) }, 8));
+    expect(new Set(second.trades?.map(({ id }) => id)).size).toBe(second.trades?.length);
+    expect(grams(second)).toBe(10_000);
+    expect(grams(done(removeTrade(left, source.id, 8)))).toBe(10_000);
+  });
+});
+
+describe('細工した合計', () => {
+  const sumOf = (quantity: string) => ({
+    ...{ id: careIdOf(900), lotId: LOT, kind: 'buy', from: START, to: START },
+    ...{ count: 1, quantity, amount: quantity },
+  });
+
+  it('数が 0 の合計があっても、例外にならず、数が合わないものにする', () => {
+    const sold = trade(-1, { kind: 'sell', quantity: 1000 });
+    const product = done({ ...base, trades: [sold], tradeSums: [sumOf('0')] });
+    expect(heldLots(product)[0]?.quantity).toBeUndefined();
+    expect(() => staleItemsOf(product, 5, addDays(START, 9))).not.toThrow();
+  });
+
+  it('桁がいっぱいの合計に足しても、読める形のままにする', () => {
+    const product = { ...base, trades: [trade(1)], tradeSums: [sumOf('9'.repeat(40))] };
+    done(foldTrades(product, 0));
+  });
 });

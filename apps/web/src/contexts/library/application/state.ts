@@ -297,6 +297,8 @@ export type WriteProblem =
   | 'in-folded'
   /** 後で精錬分割した分の、買った額が変わる */
   | 'split-later'
+  /** 精錬分割の日より後に、実際の数に合わせてある */
+  | 'adjusted-later'
   /** 精錬分割した持ち分に買い足す */
   | 'split-lot'
   /** 重さの違うバーを買い足す */
