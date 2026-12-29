@@ -2,7 +2,10 @@ import type { AgentToken } from '@torisetsu/crypto';
 import {
   type CalendarDate,
   dateInJapan,
+  type DatedPrice,
+  fillRounds,
   latestQuote,
+  pastDates,
   type Product,
   setQuote,
   staleItemsOf,
@@ -30,7 +33,7 @@ import { openVaultKeys, type VaultKeys } from './session.ts';
 // 値段・配当・会社のことを、まとめて更新する (docs/assets.md の「エージェント」)
 
 /**
- * 更新が要る資産だけを、1 回で読める分から返す。数・買値・持ち主・口座・保管場所・評価額は返さない。
+ * 更新が要る資産だけを、1 回で読める分から返す。積立と再投資で足りない日も、日付だけを返し、額は返さない。数・買値・持ち主・口座・保管場所・評価額は返さない。
  * 値段を調べるのに要らず、調べる間に外へ出さないため
  */
 export async function listStaleAssets(
@@ -67,6 +70,9 @@ export async function listStaleAssets(
   };
 }
 
+/** 1 つの資産で、1 度に頼む日の数。残りは、入れた後の次の回に頼む */
+const SHOWN_DATES = 12;
+
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
   product: AnyProduct,
@@ -75,7 +81,8 @@ function staleOf(
 ) {
   const stale = staleItemsOf(product, at, today);
   const { name, asset } = product;
-  if (stale.length === 0 || !asset) return [];
+  const dates = pastDates(product, today).slice(0, SHOWN_DATES);
+  if (stale.length + dates.length === 0 || !asset) return [];
   const { type, code, purity } = asset;
   return [
     {
@@ -83,8 +90,23 @@ function staleOf(
       pricedPer: pricedPer(product),
       last: shownQuote(product, today),
       stale,
+      ...(dates.length > 0 && {
+        pastDates: dates.map(({ on, needsDistribution }) => ({
+          on,
+          ...(needsDistribution && { needsDistribution }),
+        })),
+      }),
     },
   ];
+}
+
+export interface PastPrice {
+  readonly on: string;
+  readonly price?: number | undefined;
+  readonly priceChecked?: boolean | undefined;
+  readonly distribution?: number | undefined;
+  /** その日の値段は、なかった */
+  readonly none?: true | undefined;
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない */
@@ -95,6 +117,8 @@ export interface AssetUpdate {
   readonly priceOn?: string | undefined;
   /** 前の値段と大きく違っていても、確かめてある */
   readonly priceChecked?: boolean | undefined;
+  /** `pastDates` で頼んだ日の値段 */
+  readonly dates?: readonly PastPrice[] | undefined;
   readonly dividends?: readonly DividendRound[] | undefined;
   readonly payoutRatio?: number | undefined;
   readonly profile?: string | undefined;
@@ -117,12 +141,18 @@ export type AssetUpdateRefusal =
   | 'write-failed';
 
 type Result = { readonly id: string } & (
-  | { readonly status: 'written' | 'unchanged' }
+  | {
+      readonly status: 'written' | 'unchanged';
+      /** 頼んでいないか、もう済んでいて、使わなかった日 */
+      readonly ignored?: readonly string[];
+    }
   | {
       readonly status: 'refused';
       readonly refusal: AssetUpdateRefusal;
       /** 値段を比べた、前の値段 */
       readonly last?: ReturnType<typeof shownQuote>;
+      /** 断るもとになった、頼んだ日 */
+      readonly date?: string | undefined;
     }
 );
 
@@ -196,21 +226,65 @@ async function updateOne(
 
     const isDropping = losesDividends(product, update.dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');
-    const after = applyUpdate(product, update, today, at);
+    const filled = withPastPrices(product, update.dates ?? [], today, at);
+    if ('refusal' in filled) {
+      const { refusal, date } = filled;
+      const last = refusal === 'price-jump' ? shownQuote(product, today) : undefined;
+      return { ...refuse(refusal, last), date };
+    }
+    const after = applyUpdate(filled.product, update, today, at);
     if (typeof after === 'string') {
       const isCompared = after === 'older-price' || after === 'price-jump';
       return refuse(after, isCompared ? shownQuote(product, today) : undefined);
     }
-    if (after === product) return { status: 'unchanged' } as const;
+    const ignored = filled.ignored.length > 0 && { ignored: filled.ignored };
+    if (after === product) return { status: 'unchanged', ...ignored } as const;
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id: update.id, version: sealed.version, at },
       ...{ action: isDropping ? 'empty' : 'edit', before: product, after },
     });
     if (written === 'conflict') continue;
-    return 'refusal' in written ? refuse(written.refusal) : ({ status: 'written' } as const);
+    return 'refusal' in written
+      ? refuse(written.refusal)
+      : ({ status: 'written', ...ignored } as const);
   }
   return refuse('busy');
 }
+
+/**
+ * 頼んだ日の値段で、積立と再投資を記録する。いまの値段 (`quotes`) は変えない。頼んでいない日は使わずに、
+ * そのことだけを返す。調べている間に人が入れた日があっても、ほかの日と今日の値段は書けるように
+ */
+function withPastPrices(
+  product: Product,
+  dates: readonly PastPrice[],
+  today: CalendarDate,
+  at: number,
+):
+  | { readonly product: Product; readonly ignored: readonly string[] }
+  | { readonly refusal: AssetUpdateRefusal; readonly date?: string | undefined } {
+  if (dates.length === 0) return { product, ignored: [] };
+  const last = latestQuote(product, today);
+  const asked = new Set<string>(pastDates(product, today).map(({ on }) => on));
+  const jumped = dates.find(
+    ({ on, price, priceChecked = false }) =>
+      asked.has(on) && price !== undefined && !priceChecked && last && isJump(price, last.price),
+  );
+  if (jumped) return { refusal: 'price-jump', date: jumped.on };
+  const answers = dates.map(({ on, price, distribution }): DatedPrice => ({
+    on: on as CalendarDate,
+    price,
+    distribution,
+  }));
+  const filled = fillRounds(product, answers, today, at);
+  if ('product' in filled) return filled;
+  const refusal = assetProblemOr(filled.problem);
+  // 理由を渡したので、記録は返らない
+  return { refusal: typeof refusal === 'string' ? refusal : 'busy', date: filled.on };
+}
+
+/** 2 倍を超えるか、半分に満たない */
+const isJump = (price: number, last: number): boolean => price > last * 2 || price * 2 < last;
 
 /** @returns 何も変わらなければ、渡された記録をそのまま返す */
 function applyUpdate(
@@ -263,7 +337,7 @@ function withPrice(
     if (price !== last.price) return 'older-price';
     return withPrice(product, { price, on: last.on }, today, at);
   }
-  if (last && !priceChecked && (price > last.price * 2 || price * 2 < last.price)) {
+  if (last && !priceChecked && isJump(price, last.price)) {
     return 'price-jump';
   }
   if (last?.on === on && last.price === price && isJustChecked(last.checkedAt, at)) return product;

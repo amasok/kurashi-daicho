@@ -1789,7 +1789,58 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
 export const MAX_ASSET_UPDATES = 2;
 const UPDATES = `updates は 1 個以上 ${String(MAX_ASSET_UPDATES)} 個までの並びにして、同じ id を 2 つ入れず、多ければ分けて呼んでください`;
 const UPDATE =
-  'updates の 1 つずつは id・price・priceOn・priceChecked・dividends・payoutRatio・profile だけで書き、id と、price・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
+  'updates の 1 つずつは id・price・priceOn・priceChecked・dates・dividends・payoutRatio・profile だけで書き、id と、price・dates・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
+
+/** 1 つの資産で、1 度に渡せる、前の日の数。計算の CPU から決めた (docs/assets.md の「1 回の件数」) */
+export const MAX_PAST_DATES = 3;
+const PAST_DATES = `dates は 1 個以上 ${String(MAX_PAST_DATES)} 個までの並びにして、同じ on を 2 つ入れず、多ければ分けて呼んでください`;
+const PAST_DATE =
+  'dates の 1 つずつは { on, price } か { on, price, distribution } か { on, none: true } で書き、確かめた値には priceChecked を付けてください';
+const DISTRIBUTION =
+  'dates の distribution は、0 以上の、小数 4 桁までの数にしてください。分配金が出なかったときは 0 です';
+
+const pastDatesSchema = z
+  .array(
+    z
+      .strictObject(
+        {
+          on: dateOf('dates の on').describe('pastDates の on を、そのまま渡す'),
+          price: unitPriceOf('dates の price')
+            .optional()
+            .describe('その日の基準価額。pricedPer あたりの円。前後の日の値で代えない'),
+          distribution: z
+            .number(DISTRIBUTION)
+            .refine(isUnitPrice, DISTRIBUTION)
+            .optional()
+            .describe(
+              'needsDistribution が true の日だけ渡す。その決算日の、pricedPer あたりの、税を引く前の分配金 (円)。出なかったと確かめたら 0',
+            ),
+          priceChecked: z
+            .boolean('dates の priceChecked は true か false にしてください')
+            .optional()
+            .describe('priceJump で断られ、調べ直して正しかったときだけ true'),
+          none: z
+            .literal(true, PAST_DATE)
+            .optional()
+            .describe(
+              'その日が海外の休みなどで、基準価額が出ていないと確かめたときだけ true。見つからなかっただけなら、その日を渡さない',
+            ),
+        },
+        PAST_DATE,
+      )
+      .refine(
+        ({ price, distribution, priceChecked, none }) =>
+          none
+            ? [price, distribution, priceChecked].every((value) => value === undefined)
+            : price !== undefined,
+        PAST_DATE,
+      ),
+    PAST_DATES,
+  )
+  .min(1, PAST_DATES)
+  .max(MAX_PAST_DATES, PAST_DATES)
+  .refine((dates) => new Set(dates.map(({ on }) => on)).size === dates.length, PAST_DATES)
+  .describe('list_stale_assets の pastDates で頼まれた日の基準価額。古い日から順に渡す');
 
 export const updateAssetsArgumentsSchema = z.strictObject(
   {
@@ -1811,6 +1862,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
                 .boolean('updates の priceChecked は true か false にしてください')
                 .optional()
                 .describe('priceJump で断られ、単位と桁と銘柄を調べ直して正しかったときだけ true'),
+              dates: pastDatesSchema.optional(),
               dividends: dividendsSchema.optional(),
               payoutRatio: payoutRatioSchema.optional(),
               profile: profileSchema.optional(),
@@ -1818,10 +1870,10 @@ export const updateAssetsArgumentsSchema = z.strictObject(
             UPDATE,
           )
           .refine(
-            ({ price, priceOn, priceChecked, dividends, payoutRatio, profile }) =>
+            ({ price, priceOn, priceChecked, dates, dividends, payoutRatio, profile }) =>
               (price === undefined) === (priceOn === undefined) &&
               (priceChecked === undefined || price !== undefined) &&
-              [price, dividends, payoutRatio, profile].some((value) => value !== undefined),
+              [price, dates, dividends, payoutRatio, profile].some((value) => value !== undefined),
             UPDATE,
           ),
         UPDATES,

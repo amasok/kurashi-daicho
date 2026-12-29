@@ -1,0 +1,222 @@
+// 積立と再投資で足りない日の値段を、頼む・入れる (docs/assets.md の「積立と再投資」)。値は架空のもの
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { addProduct, openRecord, setUp } from './support/mcp.ts';
+import { meteredD1 } from './support/metered.ts';
+
+// テストの「今日」は 2026-12-26 (日本の 12 時)
+const [HARUTO, MIO] = ['000000000001', '000000000002'];
+const NOW = Date.UTC(2026, 11, 26, 3);
+const FUND = {
+  ...{ kind: 'asset', name: 'ほしぞら全世界株式' },
+  asset: {
+    ...{ type: 'fund', per: 10_000, dividendsCheckedAt: NOW },
+    distribution: { day: 20, months: [12] },
+    profile: { text: '世界の株に分けて持つ。', on: '2026-12-20' },
+  },
+  lots: [
+    {
+      ...{ id: HARUTO, holder: 'はると', account: 'ひかり証券', wrapper: 'nisa-tsumitate' },
+      ...{ quantity: 100_000, cost: 20_000 },
+      plans: [{ amount: 54_321, day: 10, from: '2026-10' }],
+    },
+    {
+      ...{ id: MIO, holder: 'みお', account: 'みどり証券', wrapper: 'specific' },
+      ...{ quantity: 200_000, cost: 20_000 },
+      plans: [{ amount: 30_000, day: 10, from: '2026-11' }],
+      reinvests: [{ from: '2026-12' }],
+    },
+  ],
+  quotes: [{ on: '2026-12-25', price: 25_000, checkedAt: NOW }],
+};
+
+interface Asked {
+  readonly on: string;
+  readonly needsDistribution?: true;
+}
+interface Stale {
+  readonly assets: { readonly stale: string[]; readonly pastDates?: Asked[] }[];
+}
+interface Result {
+  readonly updated: boolean;
+  readonly unchanged?: true;
+  readonly ignoredDates?: string[];
+  readonly date?: string;
+  readonly message?: string;
+}
+
+async function start(fields: object = FUND, overrides: Parameters<typeof setUp>[0] = {}) {
+  const made = await setUp(overrides);
+  const { account, library, agent } = made;
+  const id = await addProduct(library, account, fields);
+  const list = () => agent.read<Stale>('list_stale_assets');
+  const asked = async () => (await list()).assets[0]?.pastDates?.map(({ on }) => on);
+  const update = async (input: object) => {
+    const { results } = await agent.read<{ results: Result[] }>('update_assets', {
+      updates: [{ id, ...input }],
+    });
+    const [first] = results;
+    if (!first) throw new Error('結果がない');
+    return first;
+  };
+  const saved = () => openRecord(account, id);
+  return { ...made, id, list, asked, update, saved };
+}
+const at = (on: string, price = 24_000) => ({ on, price });
+const PLANS = [at('2026-10-13'), at('2026-11-10'), at('2026-12-10')];
+
+describe('list_stale_assets', () => {
+  it('値段が新しくても、足りない日を頼む。だれが、いくら積み立てているかは返さない', async () => {
+    const { list } = await start();
+    const found = await list();
+    expect(found.assets).toEqual([
+      expect.objectContaining({
+        stale: [],
+        pastDates: [
+          { on: '2026-10-13' },
+          { on: '2026-11-10' },
+          { on: '2026-12-10' },
+          { on: '2026-12-21', needsDistribution: true },
+        ],
+      }),
+    ]);
+    const text = JSON.stringify(found);
+    for (const hidden of ['54321', '30000', '100000', '200000', 'はると', 'みお', '証券', 'nisa']) {
+      expect(text).not.toContain(hidden);
+    }
+  });
+
+  it('何年もためていても、1 度に頼む日は 12 個まで', async () => {
+    const plans = [{ amount: 1000, day: 10, from: '2020-01' }];
+    const { asked } = await start({ ...FUND, lots: [{ id: HARUTO, quantity: 1, plans }] });
+    expect(await asked()).toHaveLength(12);
+  });
+});
+
+describe('update_assets の dates', () => {
+  it('頼んだ日の値段を入れると、全員の分を買い増し、いまの値段は変えない', async () => {
+    const { update, saved, asked } = await start();
+    expect(await update({ dates: PLANS })).toMatchObject({ updated: true });
+    const { trades, quotes, agent } = await saved();
+    expect(trades?.map(({ lotId, on, quantity, from }) => [lotId, on, quantity, from])).toEqual([
+      [HARUTO, '2026-10-13', 22_633, 'plan'],
+      [HARUTO, '2026-11-10', 22_633, 'plan'],
+      [MIO, '2026-11-10', 12_500, 'plan'],
+      [HARUTO, '2026-12-10', 22_633, 'plan'],
+      [MIO, '2026-12-10', 12_500, 'plan'],
+    ]);
+    expect(quotes).toEqual(FUND.quotes);
+    // 人が確かめるまで、印が付く
+    expect(JSON.stringify(agent)).toContain(`trade:${trades?.[0]?.id ?? '-'}`);
+    expect(await asked()).toEqual(['2026-12-21']);
+  });
+
+  it('今日の値段と一緒に入れられ、送り直しても増えない', async () => {
+    const { update, saved } = await start();
+    const input = { ...{ price: 25_500, priceOn: '2026-12-26' }, dates: PLANS };
+    expect(await update(input)).toMatchObject({ updated: true });
+    const before = await saved();
+    expect(before.quotes?.at(-1)).toMatchObject({ on: '2026-12-26', price: 25_500 });
+    expect(await update(input)).toMatchObject({
+      ...{ updated: false, unchanged: true },
+      ignoredDates: ['2026-10-13', '2026-11-10', '2026-12-10'],
+    });
+    expect(await saved()).toEqual(before);
+  });
+
+  it('頼んでいない日は使わず、ほかは書く', async () => {
+    const { update, saved } = await start();
+    const result = await update({ dates: [at('2026-10-12'), at('2026-10-13')] });
+    expect(result).toMatchObject({ updated: true, ignoredDates: ['2026-10-12'] });
+    expect((await saved()).trades).toHaveLength(1);
+  });
+
+  it('その日はないと返すと、次の営業日を頼み直す', async () => {
+    const { update, asked, saved } = await start();
+    await update({ dates: [{ on: '2026-10-13', none: true }] });
+    expect(await asked()).toEqual(['2026-10-14', '2026-11-10', '2026-12-10', '2026-12-21']);
+    expect((await saved()).trades).toBeUndefined();
+  });
+
+  it('決算日は、分配金を付けて、前の日から順に入れる', async () => {
+    const { update, saved, asked } = await start();
+    const paid = { ...at('2026-12-21'), distribution: 100 };
+    const early = await update({ dates: [paid] });
+    expect(early).toMatchObject({ updated: false, date: '2026-12-21' });
+    expect(early.message).toContain('古い日から');
+    // 断った 1 件は、何も書かない
+    expect(await update({ dates: [at('2026-12-10'), paid] })).toMatchObject({ updated: false });
+    expect((await saved()).trades).toBeUndefined();
+    await update({ dates: PLANS });
+    const missing = await update({ dates: [at('2026-12-21')] });
+    expect(missing.message).toContain('distribution');
+    expect(await update({ dates: [paid] })).toMatchObject({ updated: true });
+    const { trades } = await saved();
+    // 225,000 口の 2,250 円から税を引いた 1,792 円
+    expect(trades?.find(({ from }) => from === 'reinvest')).toMatchObject({
+      ...{ lotId: MIO, quantity: 746, price: 24_000 },
+    });
+    expect(await asked()).toBeUndefined();
+  });
+
+  it('桁の違う値段は断り、確かめた印があれば書く', async () => {
+    const { update, saved } = await start();
+    const wrong = at('2026-10-13', 2400);
+    const refused = await update({ dates: [wrong] });
+    expect(refused).toMatchObject({ updated: false, date: '2026-10-13' });
+    expect(refused.message).toContain('priceJump');
+    await update({ dates: [{ ...wrong, priceChecked: true }] });
+    expect((await saved()).trades).toHaveLength(1);
+  });
+
+  it('分配金に、基準価額を入れたら断る', async () => {
+    const { update } = await start();
+    await update({ dates: PLANS });
+    const swapped = { ...at('2026-12-21'), distribution: 24_000 };
+    expect(await update({ dates: [swapped] })).toMatchObject({ updated: false });
+  });
+
+  it('形の違うものは、書かずに断る', async () => {
+    const { agent, id, saved } = await start();
+    const wrong: unknown[] = [
+      [],
+      [{ on: '2026-10-13' }],
+      [{ on: '2026-10-13', price: 0 }],
+      [{ on: '2026-10-13', price: 1, none: true }],
+      [{ on: '2026-10-13', none: false }],
+      [{ on: '2026-10-32', price: 1 }],
+      [{ ...at('2026-10-13'), distribution: -1 }],
+      [{ ...at('2026-10-13'), quantity: 1 }],
+      [at('2026-10-13'), at('2026-10-13')],
+      Array.from({ length: 4 }, (_, index) => at(`2026-10-1${String(index + 3)}`)),
+    ];
+    for (const dates of wrong) {
+      const result = await agent.result('update_assets', { updates: [{ id, dates }] });
+      expect([dates, result.isError]).toEqual([dates, true]);
+    }
+    expect((await saved()).trades).toBeUndefined();
+  });
+
+  it('同じ日を同時に何度送っても、1 か月に 1 つだけになる', async () => {
+    const { update, saved } = await start();
+    await Promise.all([1, 2, 3].map(() => update({ dates: PLANS })));
+    expect((await saved()).trades).toHaveLength(5);
+  });
+
+  it('日付をいくつ入れても、書く行は 1 件分のまま', async () => {
+    const { DB, written } = meteredD1(env.DB);
+    const { update } = await start(FUND, { DB });
+    // はじめの 1 回で、日ごとの行を作っておく
+    await update({ dates: [at('2026-10-13')] });
+    const before = written();
+    await update({ dates: PLANS.slice(1) });
+    expect(written() - before).toBe(1 + 7);
+  });
+});
+
+it('get_product は、積立と再投資の設定を見せる', async () => {
+  const { agent, id } = await start();
+  const { lots } = await agent.read<{ lots: object[] }>('get_product', { id });
+  expect(lots[0]).toMatchObject({ monthlyPlan: { amount: 54_321, day: 10, from: '2026-10' } });
+  expect(lots[1]).toMatchObject({ reinvestsDistributions: true });
+});
