@@ -131,6 +131,12 @@ describe('精錬分割', () => {
     expect(costOf(sold)).toBe(Math.round((4300.5 * 3000 * 7) / 30));
     expect(replaceLot(sold, { ...received, quantity: 31 }, 4000)).toBe('invalid');
   });
+
+  it('受け取った本数より多く持っている記録は、買った額を出さない', () => {
+    const split = { on: plan.on, weight: 1000, quantity: 1, into: 10 };
+    const lot: Lot = { id: careIdOf(1), quantity: 11, weight: 100, cost: 4000, split };
+    expect(lotFigures(gold, lot, 20_000)).toEqual({ value: 22_000_000, cost: undefined });
+  });
 });
 
 describe('値段を別々の端末で足す', () => {
