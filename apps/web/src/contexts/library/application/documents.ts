@@ -521,6 +521,10 @@ export function createDocuments(host: {
      * 同じものを続けて頼んでも、取りに行くのは 1 度だけ。失敗したら、しばらく取りに行かない
      */
     open(productId: string, file: ProductFile): Promise<OpenedFile> {
+      // 開き直している間は、まだ棚がない。何も試していないので、休ませない
+      if (!host.shelfOf(productId)) {
+        return Promise.resolve({ status: 'failed', problem: 'trouble' });
+      }
       const rest = resting.get(file.id);
       if (rest && now() < rest.until) {
         return Promise.resolve({ status: 'failed', problem: rest.problem });
@@ -533,6 +537,8 @@ export function createDocuments(host: {
           problem: error instanceof NotSentYet ? 'unsent' : host.failed(error),
         }))
         .then((opened) => {
+          // 待つ間に開き直した。前の棚での失敗を、開き直した後に持ち込まない
+          if (opening.get(file.id) !== next) return opened;
           opening.delete(file.id);
           if (opened.status === 'opened') resting.delete(file.id);
           // 電波がないだけなら、サーバーには届いていない。送るのを待つだけなら、送れば開ける
