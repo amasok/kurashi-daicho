@@ -98,7 +98,7 @@ export function groupByPurchase(items: readonly ListItem[]): PurchaseYear[] {
   return [...years].map(([year, found]) => ({ year, items: found }));
 }
 
-/** 手放したもの。最近手放したものから。期限は出さない */
+/** 手放したものと、解約した契約。最近のものから。期限は出さない */
 export function listDisposed(entries: readonly ProductEntry[]): ListItem[] {
   const date = ({ product }: ProductEntry) => product.disposedOn ?? '';
   return entries
@@ -320,6 +320,12 @@ export function usedKinds(items: readonly ListItem[]): Kind[] {
   const used = new Set(items.map(({ entry }) => kindOf(entry.product)));
   return (Object.keys(KINDS) as Kind[]).filter((kind) => used.has(kind));
 }
+
+/** 一覧で絞れる種類。使っている契約がなくても、解約した契約があれば「契約」を入れる */
+export const filterKinds = (items: readonly ListItem[], disposed: readonly ListItem[]): Kind[] =>
+  usedKinds([...items, ...disposed.filter(isContract)]);
+
+export const isContract = ({ entry }: ListItem): boolean => kindOf(entry.product) === 'contract';
 
 /** 使っているものが多い順。同じなら名前の順 */
 export function sortVaults(

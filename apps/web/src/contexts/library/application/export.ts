@@ -408,7 +408,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '保証',
     'いちばん近い期限',
     'いまの金額と周期',
-    '手放した日',
+    '手放した日・解約した日',
     'どう手放したか',
     '手放した金額',
     '手放した相手',
@@ -426,6 +426,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '給油',
     '給油の年ごとの合計',
     '設置場所',
+    '解約したときのメモ',
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
@@ -536,6 +537,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       )
       .join('\n'),
     product.place,
+    disposalOf(product)?.note,
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }

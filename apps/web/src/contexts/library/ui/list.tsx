@@ -8,7 +8,13 @@ import {
   KINDS,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { groupByPurchase, isTodo, type ListItem, usedKinds } from '../application/lists.ts';
+import {
+  filterKinds,
+  groupByPurchase,
+  isContract,
+  isTodo,
+  type ListItem,
+} from '../application/lists.ts';
 import { isOver } from '../application/reminders.ts';
 import type { ListOrder } from '../application/ports.ts';
 import {
@@ -26,6 +32,7 @@ import {
   type Delivery,
   modelTitle,
   ORDER_NAMES,
+  partingOf,
   productTitle,
   scheduleText,
 } from './messages.ts';
@@ -36,7 +43,7 @@ import { useNow, useReminders } from './reminders.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
 import { WaitingMark } from './waiting.tsx';
 
-/** 一覧。種類と保管庫で絞れる。手放したものは、いちばん下にまとめる */
+/** 一覧。種類と保管庫で絞れる。手放したものと解約済みの契約は、下に分けてまとめる */
 export function ListPane({
   shown,
   shownDisposed,
@@ -51,7 +58,7 @@ export function ListPane({
 }: TopPaneProps & {
   /** 選んだ保管庫の、使っているもの。期限が近い順 */
   shown: readonly ListItem[];
-  /** 選んだ保管庫の、手放したもの */
+  /** 選んだ保管庫の、手放したものと、解約済みの契約 */
   shownDisposed: readonly ListItem[];
   /** 絞っている種類。絞っていなければ null */
   kind: Kind | null;
@@ -73,7 +80,7 @@ export function ListPane({
     start.current?.focus();
   }, [picked]);
   const { library, state, selected, vaultNameOf, delivery, navigation } = pane;
-  const kinds = usedKinds(pane.items);
+  const kinds = filterKinds(pane.items, pane.disposed);
   // 使っていない種類は出さない。1 種類だけなら、絞るものがない
   const chosen = kinds.length > 1 && kind !== null && kinds.includes(kind) ? kind : null;
   const ofKind = (items: readonly ListItem[]) =>
@@ -196,11 +203,17 @@ export function ListPane({
             <Items items={over} {...rows} />
           </details>
         )}
-        {disposed.length > 0 && (
-          <section aria-label="手放したもの">
-            <h2>手放したもの</h2>
-            <Items items={disposed} {...rows} />
-          </section>
+        {[disposed.filter((item) => !isContract(item)), disposed.filter(isContract)].map(
+          ([first, ...others]) => {
+            if (!first) return null;
+            const { group } = partingOf(first.entry.product);
+            return (
+              <section key={group} aria-label={group}>
+                <h2>{group}</h2>
+                <Items items={[first, ...others]} {...rows} />
+              </section>
+            );
+          },
         )}
       </div>
     </TopPane>
@@ -337,7 +350,8 @@ function Row({
 
 /** 「2026年11月3日に売った」 */
 function disposedText(product: ProductEntry['product'], on: CalendarDate): string {
-  if (kindOf(product) === 'supply') return `${dateText(on)}に買うのをやめた`;
   const how = disposalOf(product)?.how;
-  return `${dateText(on)}に${how !== undefined && isKnownHow(how) ? DISPOSAL_NAMES[how] : '手放した'}`;
+  return how !== undefined && isKnownHow(how)
+    ? `${dateText(on)}に${DISPOSAL_NAMES[how]}`
+    : `${dateText(on)}${partingOf(product).short}`;
 }

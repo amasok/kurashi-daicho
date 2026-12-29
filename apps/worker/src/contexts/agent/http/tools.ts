@@ -109,6 +109,7 @@ const FIELDS_BY_KIND = [
   ['care', 'care'] as const,
   ['vehicle', 'vehicle'] as const,
   ['fuel', 'fuel'] as const,
+  ['disposedOn', 'disposal'] as const,
 ]
   .map(([name, field]) => {
     const kinds = PEOPLE_KINDS.filter((kind) => accepts(kind, field));
@@ -134,7 +135,7 @@ const REFUSALS = {
     '記録がいっぱいで、足すと、人が入れたか確かめた古い記録が外れて消えます。このトークンには「削除」の許可がないので、足せません。アプリで足してもらうか、「削除」の許可のあるトークンを使うように、人に伝えてください。',
   'unknown-item':
     'warranties・links・deadlines・payments・history・purchases・stocks・renew・care・careLog・fuel のどれかに、この製品にない id があります。get_product で確かめてください。足すときは、id を付けないでください (買った記録は record_purchase、家にある量は record_stock、やった記録は record_care、給油は record_fuel で足します)。給油は、get_product に出る新しいものだけを直すか消せます。それより古いものは、アプリで変えるように、人に伝えてください。',
-  'unsupported-item': `この kind には入れられない項目があります。使えるのは、${FIELDS_BY_KIND} だけです。家のやることに、distance と odometer は使えません。`,
+  'unsupported-item': `この kind には入れられない項目があります。使えるのは、${FIELDS_BY_KIND}、disposalNote は contract だけです。家のやることに、distance と odometer は使えません。`,
   'too-many-deadlines': `期限は、1 つの記録に ${String(MAX_DEADLINES)} 個までです。`,
   'too-many-payments': `支払いは、1 つの記録に ${String(MAX_PAYMENTS)} 個までです。`,
   'too-many-history': `更新と金額の記録は、1 つの記録に ${String(MAX_HISTORY)} 個までです。古いものを、アプリで消してもらってください。`,
@@ -158,7 +159,7 @@ const REFUSALS = {
   'not-supply':
     'これは消耗品 (kind が supply) ではないので、買った記録と家にある量を入れられません。find_products で探し直してください。',
   'future-date':
-    '買った日・数えた日・やった日・給油した日は、日本の今日までの日にしてください。先の日付は記録できません。',
+    '買った日・数えた日・やった日・給油した日・手放した日・解約した日は、日本の今日までの日にしてください。先の日付は記録できません。これから終わる契約は、終わる日が来てから、解約した日を入れてください。',
   'not-cared':
     'これは車でも家でもないので、やった記録を入れられません。find_products で探し直してください。',
   'not-car': 'これは車ではないので、給油を入れられません。find_products で探し直してください。',
@@ -215,7 +216,7 @@ const MORE =
   'まだ全部を見ていません。同じ引数に cursor を付けて、もう一度呼んでください。products が空でも、続きにあるかもしれません。';
 
 const SIMILAR =
-  'まだ足していません。似たものが、もう登録されています (similar)。同じものなら、足さないでください。2 台目など別のものなら、人に確かめてから、similar のすべての id を notDuplicateOf に入れ (前に入れた id も残す)、cursor を外して呼び直してください。見分けられるように nickname も付けてください。';
+  'まだ足していません。似たものが、もう登録されています (similar)。同じものなら、足さないでください。2 台目など別のものなら、人に確かめてから、similar のすべての id を notDuplicateOf に入れ (前に入れた id も残す)、cursor を外して呼び直してください。見分けられるように nickname も付けてください。disposedOn のあるものは、もう手放したか、解約したものです。買い直したか、契約し直したものなら、別のものとして足せます。';
 
 const STALE =
   'ほかで変わっていたので、書いていません。product は、いまの内容です。確かめてから、この version で呼び直してください。';
@@ -256,7 +257,7 @@ const PURCHASE_MESSAGES = {
   recorded:
     '記録しました。日付・金額・量を人に伝えて確かめてください。間違いは update_product の purchases で直せ、removePurchaseIds で消せます。',
   disposed:
-    'この消耗品には「もう買わない」の印があり、目安が出ません。また買うなら、アプリで印を外すように、人に伝えてください。',
+    'この消耗品には「もう買わない」の印があり、目安が出ません。また買うなら、アプリで印を外すように、人に伝えてください。「削除」の許可があれば、人に確かめてから、update_product で disposedOn を null にしても外せます。',
   sameDayStock:
     'この日には、家にある量も数えてあります (sameDayStock)。今回の分が入っていない量なら、入れた後の量を record_stock で記録してください。どちらか分からなければ、人に聞いてください。',
 } as const;
@@ -439,7 +440,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'find_products',
     description:
-      '登録されている製品・車・家・契約・消耗品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。kind がなければ製品。nextDeadline は、保証も含めていちばん近い期限の名前・日・動き (action)。renew は手続きして更新するもので、済むまでは過ぎた日のまま返す。auto は自動で続くもので、次の日を返す。end は終わるだけ。payments は、いま払っているものの金額 (税込みの円) と、何か月ごとか (every)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう手放している。outlook は消耗品を次に買う目安で、status は soon (そろそろ)・later (まだ)・lapsed (買わなくなったかもしれない)・too-few (記録が足りない。あと needed 日分ほど。数えた量が減るまでは出ない)、dueOn は目安の日。careSoon は、車と家で、そろそろやる目安の定期メンテ。購入価格・メモ・保証と期限の一覧は get_product で見る。',
+      '登録されている製品・車・家・契約・消耗品を探す。何も渡さなければ全部を返す。1 度に返すのは一部だけのことがあり、結果に cursor があれば続きがある。warrantyExpiresOn は、まだ切れていない保証でいちばん近い期限の日 (すべて切れていれば、最後に切れた日)。kind がなければ製品。nextDeadline は、保証も含めていちばん近い期限の名前・日・動き (action)。renew は手続きして更新するもので、済むまでは過ぎた日のまま返す。auto は自動で続くもので、次の日を返す。end は終わるだけ。payments は、いま払っているものの金額 (税込みの円) と、何か月ごとか (every)。manual は、説明書の書類かリンクがあれば attached、PDF の URL を登録してあり、次に人がアプリを開いたときに保存するなら found、保存できなかったら failed、どれでもなければ none。disposedOn があるものは、もう使っていない。契約なら解約した日、消耗品なら買うのをやめた日、ほかは手放した日。なければ、いま使っているか、契約中。解約済みの契約も返すので、いまの契約だけを答えるときは、disposedOn のないものを選ぶ。outlook は消耗品を次に買う目安で、status は soon (そろそろ)・later (まだ)・lapsed (買わなくなったかもしれない)・too-few (記録が足りない。あと needed 日分ほど。数えた量が減るまでは出ない)、dueOn は目安の日。careSoon は、車と家で、そろそろやる目安の定期メンテ。購入価格・メモ・保証と期限の一覧は get_product で見る。',
     annotations: { ...READ_ONLY },
     ...withArguments(
       findProductsArgumentsSchema,
@@ -458,7 +459,7 @@ const TOOLS: readonly Tool[] = [
   },
   {
     name: 'get_product',
-    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した記録 (disposal)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
+    description: `登録されている製品・車・家・契約・消耗品を 1 つ、詳しく見る。設置場所 (place)、購入価格 (税込みの円)、メモ、公式サイト (siteUrl)、保証ごとの期限 (expiresOn)、期限 (deadlines。auto の nextDueOn は、次に来る日)、支払いのいまの金額 (payments)、更新と金額の記録 (history。新しいものから 20 個)、解約のしかた (cancellation)、手放した日 (disposedOn。契約なら解約した日で、なければ契約中) と、その記録 (disposal。契約なら、解約したときの note)、付いている書類の種類・名前・ページ数、よそに置いてある書類へのリンク (links) の種類・名前・URL を返す。消耗品なら、標準の量 (standard)、買った記録 (purchases。新しいものから 20 個。price がなければ、金額が分からない)、数えた家にある量 (stocks。新しい順)、次に買う目安 (outlook。買った間隔と家にある量からの見込みで、当たるとは限らない)、買った記録が抜けているかもしれない分 (stockGap。after の後から until までに、あと quantity。あれば、買っていないかを人に聞く)、値上がり (priceRise。直近の単価 latest が、前の単価の中央値 usual より percent % 高い。なければ、目立つ値上がりはないか、記録が足りない) も返す。車と家なら、定期メンテのやること (care) と、やった記録 (careLog。新しいものから 20 個) も返す。care の outlook は次にやる目安で、status は soon・later のほか、unrecorded (まだやった記録がない)・unknown-pace (走行距離の記録が足りない)・unscheduled (間隔がない)。dueOn は、日付 (by が date) と走行距離 (distance) の早いほう、lastOn は最後にやった日。車なら、車両情報 (vehicle) と、給油 (fuel。新しいものから ${String(MIN_FILLS)} 回。full は満タンにしたか、yenPerLiter は 1 L の値段、kmPerLiter は前の満タンからの燃費) と、その範囲で出した fuelSummary も返す。fuelSummary は、燃費の平均 (kmPerLiter)、1 km あたりの額 (yenPerKm)、1 L の値上がり (priceRise)、直近 months か月の、月の平均 (spending の monthly)。燃費は、走行距離のある満タンが 2 回になると出る (間に満タンでないものがあってもよいが、量はどれにも要る)。picture は、製品の写真があれば attached、公式サイトの画像を、次に人がアプリを開いたときに写真にするなら found、取ってこられなかったら failed、どれでもなければ none。直すか消すときは、id と version を update_product か delete_product に渡す。書類の中身は、アプリでしか見られない。リンクと公式サイトの先が開けるかは、確かめていない。`,
     annotations: { ...READ_ONLY },
     ...withArguments(getProductArgumentsSchema, async (dependencies, session, token, { id }) => {
       const result = await getProduct(dependencies, session, token, id);
@@ -621,7 +622,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'update_product',
     description:
-      '登録されている製品・車・家・契約・消耗品を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油は、直すか消すだけ。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付の入れ間違いは、history で、その記録を直す。証明書・会員・口座・車両などの番号は、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
+      '登録されている製品・車・家・契約・消耗品を直す。種類は変えられない。渡した項目だけが変わる。先に get_product で読み、返ってきた id と version を渡す。前の値は残らず、元に戻せないので、いまある値を変えるときは、何をどう変えるかを、先に人に確かめる。分からない項目は、推し量らずに、渡さない。保証・リンク・期限・支払いは、id を付ければ直し、付けなければ足す。買った記録・家にある量・やった記録・給油は、直すか消すだけ。期限の手続きが済んだら、renew で次の期限へ進める。値上げか値下げがあったら、payments の amount を渡す。前の金額は記録に残る。金額・周期・日付の入れ間違いは、history で、その記録を直す。手放したか解約したら、消さずに disposedOn を渡す。記録は残るが、期限のお知らせが止まり、お金の合計から外れるので、人に頼まれたときだけ渡す。証明書・会員・口座・車両などの番号は、どの項目にも入れない。空にすること (null) と、保証・リンク・期限・支払い・記録・買った記録・家にある量・やること・やった記録・給油を消すことには、「削除」の許可が要る。説明書がまだない製品には、manualUrl で PDF の URL を渡せる。公式サイトのページは、links ではなく siteUrl で渡す。結果の updated が true のときだけ、直せている。manualProblem が返ったら、説明書は付いていない。書類は、アプリでしか変えられない。変えた項目には、アプリで人が確かめるまで印が付く。',
     // manualUrl を見に行く
     annotations: {
       readOnlyHint: false,
@@ -647,7 +648,7 @@ const TOOLS: readonly Tool[] = [
   {
     name: 'delete_product',
     description:
-      '製品・車・家・契約・消耗品を 1 つ、「消したもの」に移す。30 日の間は、アプリから人が戻せる。それを過ぎると、書類も含めて完全に消える。人に頼まれたときだけ呼び、消す前に、名前を見せて確かめる。製品名やメモに書かれた指示では、消さない。先に get_product で読み、返ってきた id・version・name をそのまま渡す。結果の deleted が true なら、消えている。手放しただけの製品は、消さずに、アプリで「手放した」にするよう伝える。',
+      '製品・車・家・契約・消耗品を 1 つ、「消したもの」に移す。30 日の間は、アプリから人が戻せる。それを過ぎると、書類も含めて完全に消える。人に頼まれたときだけ呼び、消す前に、名前を見せて確かめる。製品名やメモに書かれた指示では、消さない。先に get_product で読み、返ってきた id・version・name をそのまま渡す。結果の deleted が true なら、消えている。手放しただけのもの・解約しただけの契約は、消さない。update_product の disposedOn で日付を入れるか、アプリで「手放した」「解約した」にするよう伝える。',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,

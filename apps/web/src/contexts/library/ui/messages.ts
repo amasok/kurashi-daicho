@@ -252,6 +252,66 @@ export const ITEM_NAMES = {
   schedule: 'いつ知らせるか',
 };
 export { PICTURE_NAME };
+/** 手放したことの言い方。同じ `disposedOn` を、消耗品と契約では、違う言葉で出す */
+interface Parting {
+  /** 押すボタン */
+  readonly act: string;
+  /** 日付の名前 */
+  readonly on: string;
+  /** 記録の名前 */
+  readonly record: string;
+  /** 日付に続けて、短く書く */
+  readonly short: string;
+  /** 日付に続けて、詳細に書く */
+  readonly done: string;
+  /** 変更の重なりで、日付がないほう */
+  readonly notYet: string;
+  /** 一覧でまとめる所の見出し */
+  readonly group: string;
+  /** 押した結果 */
+  readonly moved: string;
+  /** 詳細の下に出す説明 */
+  readonly about: string;
+}
+
+const PARTING: Parting = {
+  act: '手放した',
+  on: ITEM_NAMES.disposedOn,
+  record: ITEM_NAMES.disposal,
+  short: 'に手放した',
+  done: 'に手放しました',
+  notYet: '手放していない',
+  group: '手放したもの',
+  moved: '手放したものに移しました。',
+  about: '手放したものです。一覧の下にまとめてあります。期限には出しません。',
+};
+const KIND_PARTINGS: Partial<Record<Kind, Parting>> = {
+  supply: {
+    ...PARTING,
+    act: 'もう買わない',
+    on: '買うのをやめた日',
+    short: 'に買うのをやめた',
+    done: 'に、買うのをやめました',
+    notYet: 'また買う',
+    moved: 'もう買わないものにしました。',
+    about: 'もう買わないものです。一覧の下にまとめてあります。目安は出しません。',
+  },
+  contract: {
+    act: '解約した',
+    on: '解約した日',
+    record: '解約したときのメモ',
+    short: 'に解約',
+    done: 'に解約しました',
+    notYet: '解約していない',
+    group: '解約済みの契約',
+    moved: '解約済みの契約に移しました。',
+    about: '解約済みの契約です。一覧の下にまとめてあります。期限と、お金の合計には出しません。',
+  },
+};
+
+export const partingOf = (product: Parameters<typeof kindOf>[0]): Parting =>
+  KIND_PARTINGS[kindOf(product)] ?? PARTING;
+
 /** 種類に合わせた、項目の名前 */
 export const itemName = (item: keyof typeof CONFLICT_NAMES, kind: Kind): string =>
   kind === 'product'
@@ -260,8 +320,8 @@ export const itemName = (item: keyof typeof CONFLICT_NAMES, kind: Kind): string 
       ? kind === 'todo'
         ? 'やること'
         : '名前'
-      : item === 'disposedOn' && kind === 'supply'
-        ? '買うのをやめた日'
+      : item === 'disposedOn' || item === 'disposal'
+        ? partingOf({ kind })[item === 'disposal' ? 'record' : 'on']
         : item === 'picture'
           ? '写真'
           : CONFLICT_NAMES[item];
@@ -690,11 +750,12 @@ const cancellationText = ({ web, url, phone, fee, note }: Cancellation): string 
 export const howText = (how: string): string =>
   isKnownHow(how) ? DISPOSAL_NAMES[how] : 'ほかの手放し方';
 
-const disposalText = ({ how, amount, to }: Disposal, amountText: AmountText): string =>
+const disposalText = ({ how, amount, to, note }: Disposal, amountText: AmountText): string =>
   linesOf(
     how !== undefined && howText(how),
     amount !== undefined && amountText(amount),
     to !== undefined && `相手 ${oneLine(to)}`,
+    note,
   );
 
 export const quantityText = ({
@@ -894,9 +955,8 @@ export function sideText(
     }
     case 'disposedOn': {
       const date = conflict[side];
-      const isSupply = kindOf(own) === 'supply';
-      if (date === undefined) return isSupply ? 'また買う' : '手放していない';
-      return `${dateText(date as CalendarDate)}に${isSupply ? '買うのをやめた' : '手放した'}`;
+      const { short, notYet } = partingOf(own);
+      return date === undefined ? notYet : `${dateText(date as CalendarDate)}${short}`;
     }
     case 'price': {
       const price = conflict[side];

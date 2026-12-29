@@ -106,12 +106,28 @@ describe('ZIP の形', () => {
     ];
     const { csv } = await exportedBy(exportProducts(personalOnly(items), AT, read));
     expect(csv).toContain(
-      '"いちばん近い期限","いまの金額と周期","手放した日","どう手放したか","手放した金額","手放した相手"',
+      '"いちばん近い期限","いまの金額と周期","手放した日・解約した日","どう手放したか","手放した金額","手放した相手"',
     );
     expect(csv).toContain('"自分","車","架空の軽自動車","青い車"');
     expect(csv).toContain('"2027-02-01 保険","保険料 42000 円 (12 か月ごと)"');
     // 相手の名前も、式として動かさない。手放したものの期限は出さない
     expect(csv).toContain(`"2026-11-03","売った",5000,"'=架空の店"`);
+  });
+
+  it('解約した契約は、解約した日とメモが表に入り、いまの金額は入らない', async () => {
+    const product = {
+      ...{ ...DISPOSED, kind: 'contract', name: '架空の回線', disposal: { note: '=乗り換え' } },
+      payments: [{ id: 'p1', name: '月額' }],
+      history: [{ id: 'h1', on: day('2026-01-01'), paymentId: 'p1', amount: 980, every: 1 }],
+    } as unknown as Product;
+    const { csv } = await exportedBy(
+      exportProducts(personalOnly([{ id: 'r1', product }]), AT, read),
+    );
+    const [header = '', row = ''] = csv.split('\r\n');
+    expect(header).toMatch(/,"解約したときのメモ"$/);
+    expect(row).toMatch(/,"'=乗り換え"$/);
+    expect(row).toContain('"2026-11-03"');
+    expect(row).not.toContain('980');
   });
 });
 

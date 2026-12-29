@@ -3,6 +3,8 @@ import {
   DISPOSAL_NAMES,
   DISPOSAL_WAYS,
   disposalOf,
+  kindOf,
+  MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   oneLine,
   parseCalendarDate,
@@ -16,13 +18,19 @@ import { Amount } from './amount.tsx';
 import { Question } from './confirm.tsx';
 import { usePanel } from './entry-sections.tsx';
 import { AmountField, DateField, EntryPanel, Radios, TextField, useEntryForm } from './fields.tsx';
-import { dateText, howText, ITEM_NAMES, problemTextFor } from './messages.ts';
+import { dateText, howText, partingOf, problemTextFor } from './messages.ts';
 import { ProblemText, useAction } from './parts.tsx';
 
 const MISTAKES = {
   disposedOn: '手放した日を、今日までの日付で入れてください。',
   amount: '金額は、「12800」のように数字だけで入れてください。',
   to: `相手・店は ${String(MAX_TEXT_LENGTH)} 文字までです。`,
+  note: `メモは ${String(MAX_SHORT_NOTE_LENGTH)} 文字までです。`,
+};
+const CONTRACT_MISTAKES = {
+  ...MISTAKES,
+  disposedOn:
+    '解約した日を、今日までの日付で入れてください。これから終わる契約は、終わる日が来てから、「解約した」にしてください。',
 };
 
 interface Props {
@@ -33,7 +41,7 @@ interface Props {
   readonly onDone: () => void;
 }
 
-/** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする */
+/** 手放したことにする。押すと、その場で日付などを聞く。消耗品は「もう買わない」とし、確かめるだけにする。契約は「解約した」とし、日付とメモだけを聞く */
 export function Dispose(props: Props) {
   const [card, panel, setPanel] = usePanel<'dispose'>();
   const { disabled, entry } = props;
@@ -53,7 +61,7 @@ export function Dispose(props: Props) {
             if (!disabled) setPanel('dispose');
           }}
         >
-          {isSupplied ? 'もう買わない' : '手放した'}
+          {partingOf(entry.product).act}
         </button>
       ) : isSupplied ? (
         <Question
@@ -84,13 +92,15 @@ function DisposePanel({
   onClose,
 }: Props & { onClose: () => void }) {
   const [input, setInput] = useState<DisposalInput>({
-    ...{ disposedOn: today, how: '', amount: '', to: '' },
+    ...{ disposedOn: today, how: '', amount: '', to: '', note: '' },
   });
   const set = (part: Partial<DisposalInput>) => {
     setInput((before) => ({ ...before, ...part }));
   };
+  const isContract = kindOf(entry.product) === 'contract';
+  const words = partingOf(entry.product);
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: isContract ? CONTRACT_MISTAKES : MISTAKES,
     disabled,
     problemText: problemTextFor(entry.product),
     check: () => disposalMistake(input, today),
@@ -103,14 +113,47 @@ function DisposePanel({
     },
   });
   const { field } = form;
+  const date = (
+    <DateField
+      {...field('disposedOn')}
+      label={words.on}
+      required
+      max={today}
+      value={input.disposedOn}
+      onChange={(disposedOn) => {
+        set({ disposedOn });
+      }}
+    />
+  );
+  const panel = { label: words.act, form, disabled, onClose };
+  if (isContract) {
+    return (
+      <EntryPanel
+        {...panel}
+        answer="解約済みにする"
+        intro="契約先への解約の手続きが済んだら、入れてください。ふだんの一覧と期限、お金の合計から外します。いつでも戻せます。"
+      >
+        {date}
+        <TextField
+          {...field('note')}
+          label="メモ"
+          maxLength={MAX_SHORT_NOTE_LENGTH}
+          value={input.note}
+          onChange={(note) => {
+            set({ note });
+          }}
+        />
+        <p className="aside">
+          メモは、空でもかまいません。期限のお知らせは止まります。金額の記録と書類は残ります。
+        </p>
+      </EntryPanel>
+    );
+  }
   return (
     <EntryPanel
-      label="手放した"
-      form={form}
-      disabled={disabled}
+      {...panel}
       answer="手放したものに移す"
       intro="ふだんの一覧と期限から外します。いつでも戻せます。"
-      onClose={onClose}
     >
       <Radios
         {...field('how')}
@@ -121,16 +164,7 @@ function DisposePanel({
           set({ how });
         }}
       />
-      <DateField
-        {...field('disposedOn')}
-        label={ITEM_NAMES.disposedOn}
-        required
-        max={today}
-        value={input.disposedOn}
-        onChange={(disposedOn) => {
-          set({ disposedOn });
-        }}
-      />
+      {date}
       <div className="field-pair">
         <AmountField
           {...field('amount')}
@@ -160,10 +194,7 @@ function DisposePanel({
 /** 「2026年11月3日に手放しました（売った、5,000円、架空の店）」 */
 export function DisposedNote({ product }: Pick<ProductEntry, 'product'>) {
   if (product.disposedOn === undefined) return null;
-  if (isSupply(product)) {
-    return <p className="note">{dateText(product.disposedOn)}に、買うのをやめました</p>;
-  }
-  const { how, amount, to } = disposalOf(product) ?? {};
+  const { how, amount, to, note } = disposalOf(product) ?? {};
   const facts: ReactNode[] = [
     how !== undefined && howText(how),
     amount !== undefined && <Amount value={amount} />,
@@ -171,7 +202,8 @@ export function DisposedNote({ product }: Pick<ProductEntry, 'product'>) {
   ].filter((fact) => fact !== false);
   return (
     <p className="note">
-      {dateText(product.disposedOn)}に手放しました
+      {dateText(product.disposedOn)}
+      {partingOf(product).done}
       {facts.length > 0 && (
         <>
           （
@@ -182,6 +214,12 @@ export function DisposedNote({ product }: Pick<ProductEntry, 'product'>) {
             </span>
           ))}
           ）
+        </>
+      )}
+      {note !== undefined && (
+        <>
+          <br />
+          <span className="written">{note}</span>
         </>
       )}
     </p>

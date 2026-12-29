@@ -92,7 +92,10 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       ...{ web: cancellation.web, url: cancellation.url, phone: cancellation.phone },
       ...{ fee: cancellation.fee, note: cancellation.note },
     },
-    disposal: disposal && { how: disposal.how, amount: disposal.amount, to: disposal.to },
+    disposal: disposal && {
+      ...{ how: disposal.how, amount: disposal.amount, to: disposal.to },
+      note: showsNotes ? disposal.note : undefined,
+    },
   };
 }
 
@@ -126,6 +129,8 @@ export const hasUnsupported = (
         | 'stocks'
         | 'vehicle'
         | 'fuel'
+        | 'disposedOn'
+        | 'disposalNote'
     ]?: unknown;
   } & {
     readonly renew?: EntryChanges['renew'];
@@ -147,6 +152,8 @@ export const hasUnsupported = (
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||
     isRefused('fuel', input.fuel) ||
+    isRefused('disposal', input.disposedOn) ||
+    (hasValue(input.disposalNote) && kind !== 'contract') ||
     // 家には、走行距離がない
     (input.care ?? []).some(({ distance }) => isRefused('vehicle', distance)) ||
     (input.careLog ?? []).some(({ odometer }) => isRefused('vehicle', odometer)) ||

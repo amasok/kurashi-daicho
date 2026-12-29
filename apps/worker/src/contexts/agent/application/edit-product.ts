@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   dateInJapan,
   deletedByAgent,
+  disposalOf,
   editedByAgent,
   filesInUse,
   hasManual,
@@ -75,6 +76,10 @@ export interface ProductChange
   readonly links?: readonly LinkChange[] | undefined;
   readonly removeWarrantyIds?: readonly string[] | undefined;
   readonly removeLinkIds?: readonly string[] | undefined;
+  /** 手放した日。契約なら解約した日。null は、使っているものに戻す */
+  readonly disposedOn?: string | null | undefined;
+  /** 解約したときのメモ。契約だけ。`disposedOn` と一緒に渡す */
+  readonly disposalNote?: string | undefined;
   /** 説明書の PDF の URL。説明書がもうあれば、使わない */
   readonly manualUrl?: string | undefined;
 }
@@ -345,6 +350,7 @@ export const isEditable = (product: AnyProduct): product is Product =>
 /** 空にするか、保証・リンク・期限・支払い・記録を消す。もう空かどうかは見ない */
 const isEmptying = (change: ProductChange): boolean =>
   FIELDS.some((name) => change[name] === null) ||
+  change.disposedOn === null ||
   (change.warranties ?? []).some(({ startsOn }) => startsOn === null) ||
   [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
   isEmptyingEntries(change) ||
@@ -373,6 +379,8 @@ function applyChange(
   if (typeof cared === 'string') return cared;
   const fueled = applyFuel(cared, change, today);
   if (typeof fueled === 'string') return fueled;
+  const parted = applyDisposal(fueled, change, today);
+  if (typeof parted === 'string') return parted;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
@@ -390,7 +398,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...fueled,
+    ...parted,
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),
@@ -399,6 +407,28 @@ function applyChange(
   return changed.siteUrl === product.siteUrl
     ? changed
     : withSitePictureWanted(changed, crypto.randomUUID());
+}
+
+/** 画面の「手放した」「解約した」と「一覧に戻す」と同じにする。渡さなかったものは残す */
+function applyDisposal(
+  product: Product,
+  { disposedOn, disposalNote }: ProductChange,
+  today: CalendarDate,
+): Product | 'future-date' {
+  if (disposedOn === undefined) return product;
+  if (disposedOn === null) {
+    return compact({ ...product, disposedOn: undefined, disposal: undefined }) as Product;
+  }
+  if (disposedOn > today && disposedOn !== product.disposedOn) return 'future-date';
+  // 日のない記録は、前の画面で取り消した残り
+  const before = disposalOf(product);
+  const note = sameToAgent(disposalNote, before?.note) ?? before?.note;
+  const disposal = compact({ ...before, note });
+  return compact({
+    ...product,
+    disposedOn,
+    disposal: before || Object.keys(disposal).length > 0 ? disposal : undefined,
+  }) as Product;
 }
 
 function warrantyOf(

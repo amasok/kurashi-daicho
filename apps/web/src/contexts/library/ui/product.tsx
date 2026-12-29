@@ -32,6 +32,7 @@ import {
   ITEM_NAMES,
   LOCKED,
   nounOf,
+  partingOf,
   viewOnlyText,
   isSending,
   waitingText,
@@ -180,7 +181,7 @@ export function ProductScreen({
         {accepts(kind, 'care') && <Care {...sections} />}
         {!isAbove && documents}
         <Payments {...sections} />
-        {(accepts(kind, 'cancellation') || product.cancellation !== undefined) && (
+        {((accepts(kind, 'cancellation') && !disposed) || product.cancellation !== undefined) && (
           <CancellationNote cancellation={product.cancellation} viewOnly={viewOnly} />
         )}
         <Facts product={product} />
@@ -204,11 +205,7 @@ export function ProductScreen({
         <div className="stack push-down">
           {disposed ? (
             <>
-              <p className="aside">
-                {kind === 'supply'
-                  ? 'もう買わないものです。一覧のいちばん下にまとめてあります。目安は出しません。'
-                  : '手放したものです。一覧のいちばん下にまとめてあります。期限には出しません。'}
-              </p>
+              <p className="aside">{partingOf(product).about}</p>
               {!viewOnly && (
                 <TakeBack
                   library={library}
@@ -229,11 +226,7 @@ export function ProductScreen({
                 today={today}
                 disabled={!canEdit}
                 onDone={() => {
-                  setMoved(
-                    kind === 'supply'
-                      ? 'もう買わないものにしました。'
-                      : '手放したものに移しました。',
-                  );
+                  setMoved(partingOf(product).moved);
                 }}
               />
             )
@@ -251,11 +244,16 @@ export function ProductScreen({
           {!viewOnly && (
             <Confirm
               label={`この${nounOf(product)}を消す`}
-              question={
-                waiting
-                  ? `この${nounOf(product)}を消しますか。まだ送っていない編集は捨てます。30 日の間は、設定の「消したもの」から戻せます。`
-                  : `この${nounOf(product)}を消しますか。30 日の間は、設定の「消したもの」から戻せます。`
-              }
+              question={[
+                `この${nounOf(product)}を消しますか。`,
+                waiting && 'まだ送っていない編集は捨てます。',
+                '30 日の間は、設定の「消したもの」から戻せます。',
+                kind === 'contract' &&
+                  !disposed &&
+                  '解約しただけなら、「解約した」にすると、記録が残ります。',
+              ]
+                .filter(Boolean)
+                .join('')}
               answer="消す"
               disabled={!canEdit}
               action={async () => {

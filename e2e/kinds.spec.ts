@@ -144,7 +144,9 @@ test('5 種類を、名前だけでも、くわしくも登録して直せる', 
   await expect(button(page, '更新日を更新した')).toHaveCount(0);
   await expect(page.locator('.payment')).toContainText('毎月 980円');
   await expect(page.getByRole('link', { name: /^example\.com/ })).toBeVisible();
+  // 契約は、手放すのではなく、解約する
   await expect(button(page, '手放した')).toHaveCount(0);
+  await expect(button(page, '解約した')).toBeVisible();
   await look(page, '11-contract');
 
   await toList(page);

@@ -140,15 +140,30 @@ describe('手放した記録', () => {
     expect(only(library).product).not.toHaveProperty('disposal');
   });
 
-  it('契約と人は、手放せない', async () => {
+  it('人は、手放せない', async () => {
     const library = await device.open(hanako);
-    await add(library, { kind: 'contract' });
+    await add(library, { kind: 'person' });
     expect(await library.dispose(only(library), DISPOSED_ON)).toBe('invalid');
     expect(only(library).product).not.toHaveProperty('disposedOn');
   });
 
+  it('契約は、解約した日とメモが入り、もう 1 台に届き、取り消すとどちらも消える', async () => {
+    const library = await device.open(hanako);
+    await add(library, { kind: 'contract' });
+    const note = '架空の回線へ乗り換え';
+    expect(await library.dispose(only(library), DISPOSED_ON, { note })).toBeNull();
+    await flush(library);
+    const second = await other.open(hanako);
+    expect(only(second).product).toMatchObject({ disposedOn: DISPOSED_ON, disposal: { note } });
+    expect(await second.dispose(only(second), null)).toBeNull();
+    expect(only(second).product).not.toHaveProperty('disposal');
+    expect(only(second).product).not.toHaveProperty('disposedOn');
+  });
+
   it('日だけが必ず要る。先の日と、読めない金額は断る', () => {
-    const blank: DisposalInput = { disposedOn: DISPOSED_ON, how: '', amount: '', to: '' };
+    const blank: DisposalInput = {
+      ...{ disposedOn: DISPOSED_ON, how: '', amount: '', to: '', note: '' },
+    };
     const mistake = (part: Partial<DisposalInput>) =>
       disposalMistake({ ...blank, ...part }, DISPOSED_ON);
     expect(mistake({})).toBeNull();
@@ -157,6 +172,9 @@ describe('手放した記録', () => {
     expect(mistake({ disposedOn: '2026-12-28' })).toBe('disposedOn');
     expect(mistake({ amount: '5千円' })).toBe('amount');
     expect(mistake({ to: 'あ'.repeat(101) })).toBe('to');
+    expect(mistake({ note: 'あ'.repeat(200) })).toBeNull();
+    expect(mistake({ note: 'あ'.repeat(201) })).toBe('note');
+    expect(toDisposal({ ...blank, note: ' 高いので ' })).toEqual({ note: '高いので' });
     expect(toDisposal({ ...blank, how: 'given', amount: '０', to: ' 友だち ' })).toEqual({
       ...{ how: 'given', amount: 0, to: '友だち' },
     });

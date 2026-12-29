@@ -23,7 +23,8 @@ it('書類を置く所は、書類を入れられる種類にだけある', () =
     expect('documents' in KINDS[kind]).toBe(accepts(kind, 'documents'));
   }
   expect(accepts('contract', 'cancellation')).toBe(true);
-  expect(accepts('contract', 'disposal')).toBe(false);
+  expect(accepts('contract', 'disposal')).toBe(true);
+  expect(accepts('person', 'disposal')).toBe(false);
   expect(accepts('car', 'siteUrl')).toBe(true);
   expect(accepts('home', 'siteUrl')).toBe(false);
 });

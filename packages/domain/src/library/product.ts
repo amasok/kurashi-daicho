@@ -304,12 +304,14 @@ export interface Cancellation {
   readonly note?: string;
 }
 
-/** 手放した記録。日は `disposedOn` に置き、それがなければ、ないものとして扱う */
+/** 手放した記録。契約なら解約した記録。日は `disposedOn` に置き、それがなければ、ないものとして扱う */
 export interface Disposal {
   /** `sold`・`given`・`discarded`。知らない値も読む */
   readonly how?: string;
   readonly amount?: number;
   readonly to?: string;
+  /** 契約を解約したときのメモ */
+  readonly note?: string;
 }
 
 /** 製品の写真。元の大きさのものは書類に置き、一覧はこの小さな絵だけで描く */
@@ -418,7 +420,7 @@ export interface Product {
   readonly note?: string;
   /** 製品の公式サイト。リンクと同じく `isLinkUrl` に合うもの */
   readonly siteUrl?: string;
-  /** 手放した日。`deletedAt` とは違い、30 日たっても消えない */
+  /** 手放した日。契約なら解約した日。`deletedAt` とは違い、30 日たっても消えない */
   readonly disposedOn?: CalendarDate;
   readonly warranties: readonly Warranty[];
   readonly documents: readonly ProductDocument[];
@@ -684,6 +686,7 @@ const DISPOSAL = {
   how: optional(isAnyText),
   amount: optional(isNumber),
   to: optional(isAnyText),
+  note: optional(isAnyText),
 } satisfies Record<keyof Disposal, Check>;
 
 const SCHEDULE = {

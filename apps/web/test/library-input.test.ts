@@ -4,6 +4,7 @@ import {
   listDeadlines,
   groupByPurchase,
   listDeleted,
+  filterKinds,
   listDisposed,
   listProducts,
   sortVaults,
@@ -312,6 +313,12 @@ describe('一覧', () => {
       TODAY,
     );
     expect(usedKinds(items)).toEqual(['product', 'car']);
+    // 手放したものの種類は出さないが、解約済みの契約だけは、なくても絞れる
+    const disposed = listDisposed([
+      at('one', '手放した家', { kind: 'home', disposedOn: '2026-11-01' }),
+      at('one', '解約した契約', { kind: 'contract', disposedOn: '2026-11-01' }),
+    ]);
+    expect(filterKinds(items, disposed)).toEqual(['product', 'car', 'contract']);
     const vaults = ['one', 'two', 'three'].map((id) => ({
       ...{ id, isPersonal: id === 'one' },
       ...{ canChange: true, isOwned: false, name: null, people: [] },
