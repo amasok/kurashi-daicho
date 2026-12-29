@@ -27,6 +27,13 @@ export function twinsOf({ history = [] }: WithHistory, id: string): string[] {
   );
 }
 
+/** 直すと、見えていたほかの記録が隠れるか。隠れたものは、次に直すか消すと、一緒に消える */
+export function hidesShown(before: WithHistory, after: WithHistory): boolean {
+  // 数では比べない。隠れていたものが 1 つ見えると、同じになった記録と差し引きされる
+  const shown = new Set(historyOf(after).map(({ id }) => id));
+  return historyOf(before).some(({ id }) => !shown.has(id));
+}
+
 /** `keyOf` が同じものの中で、ID がいちばん小さいものだけを、並びの順のまま残す */
 export function smallestOf<T extends HistoryEntry>(
   entries: readonly T[],

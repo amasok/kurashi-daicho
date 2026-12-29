@@ -5,6 +5,7 @@ import {
   removeHistory,
   removePayment,
   replaceEntry,
+  replaceHistory,
   withNotice,
 } from './entries.ts';
 import { historyOf } from './history.ts';
@@ -93,7 +94,23 @@ describe('期限・支払い・記録を足す、直す、消す', () => {
     expect(historyOf(base).map((entry) => entry.id)).toEqual([id(65), id(63)]);
     expect(removeHistory(base, id(63), NOW).history).toEqual([other]);
     const fixed = { ...twin(63, '2027-01-20'), amount: 89_000 };
-    expect(replaceEntry(base, 'history', fixed, NOW).history).toEqual([fixed, other]);
+    expect(replaceHistory(base, fixed, NOW)).toMatchObject({ history: [fixed, other] });
+  });
+
+  it('見えているほかの記録と同じになる直しは断り、どちらも残す', () => {
+    const price = (n: number, on: string, amount: number) => ({
+      ...{ id: id(n), on: date(on), paymentId: id(51), amount, every: 1 },
+    });
+    const [one, two] = [price(66, '2026-01-01', 900), price(67, '2026-02-01', 900)];
+    const base = { ...product, history: [one, two] };
+    for (const [from, to] of [
+      [one, two],
+      [two, one],
+    ] as const) {
+      expect(replaceHistory(base, { ...from, on: to.on }, NOW)).toBe('same-history');
+    }
+    const moved = { ...two, on: date('2026-01-02') };
+    expect(replaceHistory(base, moved, NOW)).toMatchObject({ history: [one, moved] });
   });
 
   it('知らせる時期は、期限でも保証でも変えられ、初めの値に戻せる', () => {

@@ -42,7 +42,7 @@ export {
   type DisposalWay,
   isKnownHow,
 } from './disposal.ts';
-export { historyOf, type Renewal, renewDeadline, twinsOf } from './history.ts';
+export { hidesShown, historyOf, type Renewal, renewDeadline, twinsOf } from './history.ts';
 export { accepts, type Kind, kindOf, type KindRule, KINDS } from './kinds.ts';
 export {
   type AmountChange,
@@ -77,6 +77,7 @@ export {
   removeNote,
   removePayment,
   replaceEntry,
+  replaceHistory,
   withNotice,
 } from './entries.ts';
 export {

@@ -113,6 +113,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-deadlines': `1 つの記録に入れられる期限は ${String(MAX_DEADLINES)} までです。使わないものを消してください。`,
   'too-many-payments': `1 つの記録に入れられる支払いは ${String(MAX_PAYMENTS)} までです。使わないものを消してください。`,
   'too-many-history': `更新と金額の記録は、合わせて ${String(MAX_HISTORY)} までです。古いものを消してから、もう一度押してください。`,
+  'same-history':
+    '直すと、ほかの更新と金額の記録と同じになります。この記録が要らなければ、下の「この記録を消す」で消してください。',
   'too-old': `買った記録は ${String(MAX_PURCHASES)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'too-old-stock': `家にある量は ${String(MAX_STOCKS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'too-many-care': `1 つの記録に入れられる「やること」は ${String(MAX_CARE_TASKS)} までです。使わないものを消してください。`,
