@@ -411,7 +411,9 @@ describe('直す', () => {
       });
       expect([payment, isError, text]).toEqual([
         ...[payment, true],
-        expect.stringMatching(/history で.*id と、正しい日 \(on\)/),
+        expect.stringMatching(
+          /history で.*id と、正しい日 \(on\).*amount・every・startsOn のどれも渡さないで/,
+        ),
       ]);
     }
     expect(await stored()).toBe(before);

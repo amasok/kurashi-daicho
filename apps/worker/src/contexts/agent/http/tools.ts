@@ -144,7 +144,7 @@ const REFUSALS = {
   'payment-price':
     'この支払いには、その日の金額がまだありません。amount と every を両方渡してください。',
   'price-date':
-    'その支払いには、同じ金額が、違う日から入っています。日付の入れ間違いを直すなら、payments ではなく history で、get_product の history にある、その金額の記録の id と、正しい日 (on) を渡してください。日付を直さないなら、startsOn を渡さないでください。',
+    'その支払いには、同じ金額が、違う日から入っています。日付の入れ間違いを直すなら、payments ではなく history で、get_product の history にある、その金額の記録の id と、正しい日 (on) を渡してください。記録が見当たらなければ、アプリで直すように、人に伝えてください。日付も金額も変えないなら、amount・every・startsOn のどれも渡さないでください。',
   'same-payment':
     '同じ名前の支払いが、もうあります。直すなら、get_product で確かめて、payments にその id を付けてください (日付の入れ間違いは history の on で直します)。別の支払いなら、違う名前にしてください。',
   'history-price':

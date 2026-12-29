@@ -522,13 +522,14 @@ function changePayment(
     if (id !== undefined) return payment.id === id;
     if (!isComparable(payment.id)) return false;
     // 同じ中身のものがもうあれば、送り直しとみなして足さない。止めたものは、同じとみなさない
-    const price = priceEntryOf(product, payment.id, on);
-    const isSamePrice = price?.amount === amount && price?.every === every;
     const isSame =
+      sameToAgent(name, payment.name) === payment.name &&
       payment.deadlineId === deadlineId &&
       payment.stoppedOn === stoppedOn &&
       isEqual(payment.loan, loan ? loanOf(loan, payment.loan) : undefined);
-    return sameToAgent(name, payment.name) === payment.name && isSamePrice && isSame;
+    if (!isSame) return false;
+    const price = priceEntryOf(product, payment.id, on);
+    return price?.amount === amount && price?.every === every;
   });
   // 同じ中身のものが 2 つあれば、日も同じほうを、送り直されたものとみなす
   const found =
