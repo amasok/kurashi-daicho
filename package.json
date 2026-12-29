@@ -25,6 +25,7 @@
     "test:e2e": "playwright test --project=chromium",
     "test:speed": "playwright test --project=speed",
     "test:room": "playwright test -c playwright.room.config.ts",
+    "shots:about": "DEPLOY_ENVIRONMENT=production playwright test --project=shots",
     "account:disable": "node tools/disable-account/main.ts",
     "icons": "node tools/icons/generate.ts"
   },

@@ -186,6 +186,23 @@ export default defineConfig({
     'import.meta.env.THEME_COLOR': JSON.stringify(look.theme_color),
     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? 'dev'),
   },
+  build: {
+    rolldownOptions: {
+      input: {
+        index: resolve(import.meta.dirname, 'index.html'),
+        // 紹介のページ。JavaScript のない、ただの HTML (docs/design.md の「紹介のページ」)
+        about: resolve(import.meta.dirname, 'about/index.html'),
+      },
+      output: {
+        // 紹介のページだけで使うものは 1 つの場所に集め、下の globIgnores で端末に置かない
+        assetFileNames: ({ originalFileNames }) =>
+          originalFileNames.length > 0 &&
+          originalFileNames.every((name) => name.startsWith('about/'))
+            ? 'about/[name]-[hash][extname]'
+            : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   server: {
     proxy: { '/api': 'http://localhost:8787' },
   },
@@ -206,11 +223,13 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}', 'assets/pdf-files-*.bin'],
+        // アプリでは使わないので、端末に置かない
+        globIgnores: ['about/**'],
         // PDF を描く部屋のコードと、まとめたファイル。どちらも 3 MB ほど
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: '/index.html',
         // API の応答は端末に置かない。runtimeCaching を足さないこと
-        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/, /^\/licenses\//],
+        navigateFallbackDenylist: [/^\/api(?:[/?]|$)/, /^\/licenses\//, /^\/about(?:[/?]|$)/],
         cleanupOutdatedCaches: true,
         manifestTransforms: [
           (entries) => ({

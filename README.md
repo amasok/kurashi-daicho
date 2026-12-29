@@ -39,6 +39,8 @@ npm run test:room      # PDF を描く部屋と、共有の保管庫の鍵 (3 �
 
 名前・色・アイコンは、本番と開発で分けてある (`apps/web/public/production/` と `development/`)。`DEPLOY_ENVIRONMENT=production` を渡して build したときだけ本番の見た目になる。アイコンは、それぞれの `icon.svg` を直し、`npm run icons` で PNG を作り直す。
 
+紹介のページ (`/about/`) は `apps/web/about/` にある。その写真は `npm run shots:about` で撮り直す。
+
 出し方は [docs/release.md](docs/release.md)。
 
 ## ライセンス

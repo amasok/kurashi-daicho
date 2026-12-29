@@ -16,7 +16,7 @@ test('画面が開き、CSP に断られるものがない', async ({ page }) =>
   expect(problems).toEqual([]);
 });
 
-for (const path of ['/', '/icon.svg', '/sw.js', '/products/unknown']) {
+for (const path of ['/', '/icon.svg', '/sw.js', '/products/unknown', '/about/']) {
   test(`${path} に安全のヘッダが付く`, async ({ request }) => {
     const response = await request.get(path, { headers: { 'Sec-Fetch-Mode': 'navigate' } });
     const headers = response.headers();
