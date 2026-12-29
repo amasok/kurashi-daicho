@@ -92,6 +92,20 @@ describe('持ち分の削除と、相手の直し', () => {
   const from = adding(adding(base, trade(1)), trade(2));
   const removed = removeLot(from, LOT, 3000);
 
+  it('消した側には、売買も合計も残らない', () => {
+    expect(countOf(removed)).toBe(0);
+    expect(countOf(removeLot(foldTrades(from, 1), LOT, 3000))).toBe(0);
+  });
+
+  it('片方がまとめた売買を、もう片方が直しても、2 度は数えない', () => {
+    const folded = foldTrades(from, 0);
+    const edited = done(replaceTrade(from, { ...trade(1), kind: 'buy', price: 7 }, 3500));
+    for (const both of [merged(from, folded, edited), merged(from, edited, folded)]) {
+      expect(countOf(both)).toBe(2);
+      expect(exact(both)).toEqual(exact(from));
+    }
+  });
+
   it('相手が売買を直していたら、持ち分も、ほかの売買も戻る', () => {
     const edited = done(replaceTrade(from, { ...trade(1), kind: 'buy', price: 7 }, 3500));
     for (const both of [merged(from, removed, edited), merged(from, edited, removed)]) {
@@ -127,6 +141,17 @@ describe('大きい値と、小さい値', () => {
     const both = merged(from, mine, theirs);
     expect(exact(both)).toEqual(exact({ ...huge, trades: [...trades, each(30), each(31)] }));
     expect(exact(both)).toMatchObject([{ average: 999_999_998.9999 }]);
+    // 合計は、1 の位まで合う (0.00000001 を 1 とする整数)
+    const whole = (value: number) => BigInt(value.toFixed(4).replace('.', ''));
+    const amount = [...trades, each(30), each(31)].reduce(
+      (all, { quantity, price = 0 }) => all + whole(quantity) * whole(price),
+      0n,
+    );
+    const left = (both.trades ?? []).reduce(
+      (all, { quantity, price = 0 }) => all - whole(quantity) * whole(price),
+      amount,
+    );
+    expect((both.tradeSums ?? []).reduce((all, sum) => all + BigInt(sum.amount), 0n)).toBe(left);
   });
 });
 
@@ -204,6 +229,14 @@ describe('壊れた記録', () => {
       removeLot(product, LOT, 3000);
     }).not.toThrow();
   });
+
+  it.each(['大きすぎる数', '負の数と値段', '細かすぎる数', '大きすぎる値段', '知らない種類'])(
+    '%s の売買があれば、数は「分からない」にする',
+    (name) => {
+      const product = { ...base, ...broken[name] };
+      expect(heldLots(product).map(({ quantity }) => quantity)).toEqual([undefined]);
+    },
+  );
 
   it('桁の多すぎる合計や、同じ ID の売買は、読まない', () => {
     for (const part of [
