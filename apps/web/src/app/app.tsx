@@ -8,7 +8,7 @@ import type { Library } from '../contexts/library/index.ts';
 import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
 import { DEADLINES_PATH, isForm } from '../contexts/library/ui/navigation.ts';
 import type { Reminder, Signals } from '../contexts/reminder/index.ts';
-import { Cover } from './cover.tsx';
+import { Cover, LateCheck } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
@@ -55,6 +55,7 @@ export function App({
   const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
   const { hidden } = useSyncExternalStore(amounts.subscribe, amounts.state);
   const path = usePath();
+  const invited = householdState.joining !== null;
   // 読み直すと、入力した内容や、端末に残していない変更が消える
   const making =
     agentsState.connecting !== null ||
@@ -91,7 +92,7 @@ export function App({
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (
-        <Cover identity={identity} view={view} busy={state.busy} />
+        <Cover identity={identity} view={view} busy={state.busy} invited={invited} />
       ) : left ? (
         <LeftBehindScreen
           key={left.reason}
@@ -102,21 +103,21 @@ export function App({
           left={left}
           onDone={recheck}
         />
+      ) : checking ? (
+        <LateCheck invited={invited} />
       ) : (
-        !checking && (
-          <IdentityScreens
-            identity={identity}
-            state={state}
-            unsent={count}
-            invite={
-              <>
-                <InstallBar install={install} unsent={count} />
-                <JoinNote state={householdState} />
-              </>
-            }
-            afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
-          />
-        )
+        <IdentityScreens
+          identity={identity}
+          state={state}
+          unsent={count}
+          invite={
+            <>
+              <InstallBar install={install} unsent={count} />
+              <JoinNote state={householdState} />
+            </>
+          }
+          afterKeyChange={<StillConnectedNote identity={identity} agents={agents} online />}
+        />
       )}
       <div role="status">
         {updateReady && !state.drafting && !entering && (

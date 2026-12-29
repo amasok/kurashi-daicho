@@ -198,6 +198,58 @@ describe('パスキーを作る', () => {
     expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
     expect(allZero(authenticator.outputs)).toBe(true);
   });
+
+  it('認証器が返らなくても「あとで」で進め、後から作り終えたら、足さずに端末からも消す', async () => {
+    const { browser, identity, authenticator, server } = await signUp();
+    const release = authenticator.hold();
+    const creating = identity.createPasskey();
+    await vi.waitFor(() => {
+      expect(authenticator.asked).toEqual(['create']);
+    });
+    await identity.leavePasskeySetup();
+    expect(viewOf(identity, 'open').connection).toBe('online');
+    expect(identity.state().busy).toBe(false);
+
+    release();
+    await creating;
+    await browser.idle();
+    viewOf(identity, 'open');
+    expect(authenticator.forgotten).toHaveLength(1);
+    expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
+    expect(allZero(authenticator.outputs)).toBe(true);
+  });
+
+  it('ほかのタブの順番が来なくても「あとで」で進め、来たら確かめ直す', async () => {
+    const { browser, identity, authenticator } = await signUp();
+    const { promise: stuck, resolve: release } = Promise.withResolvers<undefined>();
+    const holding = browser.exclusive(() => stuck);
+    const creating = identity.createPasskey();
+    expect(identity.state().busy).toBe(true);
+    const leaving = identity.leavePasskeySetup();
+    expect(viewOf(identity, 'open').connection).toBe('checking');
+    expect(identity.state().busy).toBe(false);
+
+    release(undefined);
+    await Promise.all([holding, creating, leaving]);
+    expect(viewOf(identity, 'open').connection).toBe('online');
+    expect(authenticator.passkeys.size).toBe(0);
+  });
+
+  it('送っている間に「あとで」で進んで、はっきり断られたら、端末からも消す', async () => {
+    const { identity, authenticator, server } = await signUp();
+    server.fail('addPasskey', 'too-many-requests');
+    const release = server.hold('addPasskey');
+    const creating = identity.createPasskey();
+    await vi.waitFor(() => {
+      expect(server.calls).toContain('addPasskey');
+    });
+    const leaving = identity.leavePasskeySetup();
+    viewOf(identity, 'open');
+    release();
+    await Promise.all([creating, leaving]);
+    viewOf(identity, 'open');
+    expect([server.passkeys.size, authenticator.passkeys.size]).toEqual([0, 0]);
+  });
 });
 
 describe('パスキーで入る', () => {

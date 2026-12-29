@@ -64,6 +64,11 @@ p {
   padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem 1.5rem;
 }
 
+.cover > [role='status'] {
+  display: grid;
+  gap: 1rem;
+}
+
 .cover-title {
   margin: 0;
   font-size: clamp(3rem, 16vw, 6rem);

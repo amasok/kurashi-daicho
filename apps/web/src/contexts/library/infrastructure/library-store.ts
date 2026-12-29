@@ -605,8 +605,19 @@ function abort(transaction: IDBTransaction): void {
   }
 }
 
+/**
+ * DB が開くのを待つ長さ。identity のロックの中で開くことがあり (`withRemembered`)、答えがないまま
+ * 待ち続けると、ほかのタブの起動まで止める。開く前にやめるので、後から何かを書くことはない
+ */
+const OPEN_TIMEOUT = 15_000;
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new Error('cannot open'));
+    }, OPEN_TIMEOUT);
     const request = indexedDB.open(DATABASE, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       const { objectStoreNames: names } = request.result;
@@ -615,9 +626,12 @@ function open(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => {
-      resolve(request.result);
+      clearTimeout(timer);
+      if (expired) request.result.close();
+      else resolve(request.result);
     };
     request.onerror = () => {
+      clearTimeout(timer);
       reject(new Error('cannot open'));
     };
   });
