@@ -80,7 +80,7 @@ test('入れると、開くたびに閉じていて、つながらなくても�
   page,
   context,
 }) => {
-  const recoveryKey = await signUpWithPasskey(page, 'e2e-231@example.com');
+  const recoveryKey = await signUpWithPasskey(page, 'e2e-220@example.com');
   await turnOn(page);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
