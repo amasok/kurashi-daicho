@@ -401,6 +401,19 @@ describe('人が候補を見る', () => {
     expect(device.lostSessions).toHaveLength(1);
   });
 
+  it('自動で取るのに失敗した後でも、人が頼めば取れて、写真にできる', async () => {
+    server.sites.set(SITE, refuse(new ImageRefused('no_image', false)));
+    const library = await device.open(hanako);
+    expect(only(library).product.sitePicture?.status).toBe('failed');
+    server.sites.set(SITE, () => [FIRST ?? '']);
+    expect(await library.siteImages(SITE).take(0, same, signal)).toMatchObject({ status: 'found' });
+    const added = { type: 'other' as const, name: '製品の写真', pages: [MADE], thumbnail: SMALL };
+    expect(await library.addDocument(ID, added)).toBeNull();
+    const { product } = only(library);
+    expect(pictureOf(product)).toBeDefined();
+    expect(product).not.toHaveProperty('sitePicture');
+  });
+
   it('理由ごとに、次にできることを伝える', () => {
     const reasons = [
       { source: 'no_image' },

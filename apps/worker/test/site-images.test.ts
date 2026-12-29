@@ -1,7 +1,7 @@
 // 公式サイトの画像を取ってくる (docs/stage-4.md の「公式サイトの画像」)。サイトも製品も架空のもの
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PAGE_BYTES } from '../src/contexts/library/infrastructure/site-source.ts';
+import { BODY_END_BYTES, PAGE_BYTES } from '../src/contexts/library/infrastructure/site-source.ts';
 import { Browser, count, dump, expectError } from './support/client.ts';
 import { setUp } from './support/mcp.ts';
 import { meteredD1 } from './support/metered.ts';
@@ -40,6 +40,26 @@ const imageOf = (mark: readonly number[], length = 100) => {
 const JPEG = [0xff, 0xd8, 0xff, 0xe0];
 const PNG = [0x89, ...ascii('PNG\r\n\x1a\n')];
 const WEBP = [...ascii('RIFF'), 1, 2, 3, 4, ...ascii('WEBP')];
+
+/** 終わらないページ。読んだ量を数える */
+function endless(first: string, filler: string | (() => string)) {
+  const seen = { bytes: 0, cancelled: false };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        const next = typeof filler === 'string' ? filler : filler();
+        const chunk = new TextEncoder().encode(seen.bytes === 0 ? first : next);
+        seen.bytes += chunk.length;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { seen, page: () => new Response(body) };
+}
 
 async function find(page: () => Response, url = SITE) {
   const { browser } = await setUp();
@@ -159,26 +179,6 @@ describe('画像の候補を探す', () => {
     expect(body).toEqual({ images: ['https://www.example.com/a.png'] });
   });
 
-  /** 終わらないページ。読んだ量を数える */
-  function endless(first: string, filler: string) {
-    const seen = { bytes: 0, cancelled: false };
-    const [head, rest] = [first, filler].map((text) => new TextEncoder().encode(text));
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull(controller) {
-          const chunk = (seen.bytes === 0 ? head : rest) ?? new Uint8Array(1);
-          seen.bytes += chunk.length;
-          controller.enqueue(chunk);
-        },
-        cancel() {
-          seen.cancelled = true;
-        },
-      },
-      { highWaterMark: 0 },
-    );
-    return { seen, page: () => new Response(body) };
-  }
-
   it('決めた大きさより後ろは読まず、残りを切る', async () => {
     const filler = `<!-- ${'x'.repeat(16_000)} -->`;
     const { seen, page } = endless(`<head>${meta('og:image', '/a.png')}`, filler);
@@ -194,6 +194,122 @@ describe('画像の候補を探す', () => {
     const { seen, page } = endless(`<head>${meta('og:image', '/a.png')}</head><body>`, filler);
     expect((await find(page)).body).toEqual({ images: ['https://www.example.com/a.png'] });
     expect(seen.bytes).toBeLessThan(PAGE_BYTES / 4);
+  });
+});
+
+describe('head に代表の画像がないとき、本文から探す', () => {
+  const images = async (body: string, head = '') =>
+    ((await find(() => html(head, `<body>${body}`))).body as { images?: string[] }).images;
+  const here = (...paths: string[]) => paths.map((path) => `https://www.example.com${path}`);
+
+  it('大きな写真が並ぶ製品のページから、出てきた順に返す', async () => {
+    const features = Array.from(
+      { length: 8 },
+      (_, index) =>
+        `<div class="feature"><img src="//cdn.example.net/hz/feature_0${String(index + 1)}.jpg" loading="lazy"></div>`,
+    );
+    const body = [
+      '<header><a href="/"><img src="/common/maker.png" alt="架空の会社"></a></header>',
+      '<nav><img src="/menu/all.jpg"></nav>',
+      '<main><picture>',
+      '<source srcset="/hz/main_pc.jpg" media="(min-width: 1024px)" width="1440" height="550">',
+      '<source srcset="/hz/main_sp.jpg" media="(max-width: 1023px)" width="390" height="414">',
+      '<img src="/hz/main_pc.jpg" alt=""></picture>',
+      ...features,
+      '<img src=""><img alt="srcなし"><img src="/common/spacer.gif"></main>',
+    ];
+    expect(await images(body.join('\n'))).toEqual([
+      ...here('/hz/main_pc.jpg'),
+      ...[1, 2, 3, 4].map((index) => `https://cdn.example.net/hz/feature_0${String(index)}.jpg`),
+    ]);
+  });
+
+  it.each([
+    ['空の src', '<img src=""><img src="  "><img>'],
+    ['data:', '<img src="data:image/png;base64,AAAA">'],
+    ['SVG と GIF', '<img src="/a.svg?v=1"><img src="/a.GIF#x">'],
+    ['小さい', '<img src="/a.jpg" width="1" height="1"><img src="/b.jpg" height="40px">'],
+    ['名前', '<img src="/site-logo.png"><img src="/icons/a.png"><img src="/btn_buy.png">'],
+    ['class', '<img src="/a.png" class="head Logo"><img src="/b.png" class="sprite">'],
+    ['alt', '<img src="/a.png" alt="架空の会社のロゴ"><img src="/b.png" alt="Banner">'],
+    ['行ってはいけない所', '<img src="https://127.0.0.1/a.png"><img src="//nas.local/a.png">'],
+    ['スクリプトとコメント', `<script>'<img src="/a.png">'</script><!-- <img src="/b.png"> -->`],
+  ])('写真らしくないものは返さない: %s', async (_, body) => {
+    const { browser } = await setUp();
+    let page = `<body>${body}`;
+    serveSites({ [SITE]: () => html('', page) });
+    const response = await browser.post(FIND, { url: SITE });
+    expect([response.status, await response.json()]).toEqual([422, refusal('no_image')]);
+    page += '<img src="/hz.jpg">';
+    const next = await browser.post(FIND, { url: SITE });
+    expect(await next.json()).toEqual({ images: here('/hz.jpg') });
+  });
+
+  it('紛らわしい名前と大きさは外さない', async () => {
+    const body = [
+      '<img src="/silicone/lid.jpg">',
+      '<img src="https://logo.example.net/a.jpg" width="100%" height="auto">',
+      '<img src="/b.jpg?from=banner" class="lazy loading" width="390" height="414">',
+    ];
+    expect(await images(body.join(''))).toEqual([
+      ...here('/silicone/lid.jpg'),
+      'https://logo.example.net/a.jpg',
+      ...here('/b.jpg?from=banner'),
+    ]);
+  });
+
+  it('src がつなぎの画像なら、後から読む画像の URL を使う', async () => {
+    const body = [
+      '<img src="data:image/gif;base64,AAAA" data-src="/a.jpg?w=1&amp;h=2">',
+      '<img src="/common/blank.png" srcset="/b-1.jpg 1x, /b-2.jpg 2x">',
+      '<img data-srcset="/c.jpg, /c-2.jpg 2x">',
+    ];
+    expect(await images(body.join(''))).toEqual(here('/a.jpg?w=1&h=2', '/b-1.jpg', '/c.jpg'));
+  });
+
+  it('メニューの画像は後ろに回し、それしかなければ返す', async () => {
+    const menu = Array.from({ length: 30 }, (_, index) => `<img src="/menu/${String(index)}.jpg">`);
+    const header = `<header><nav>${menu.join('')}</nav></header>`;
+    expect(await images(`${header}<img src="/a.jpg"><img src="/a.jpg">`)).toEqual(
+      here('/a.jpg', '/menu/0.jpg', '/menu/1.jpg', '/menu/2.jpg', '/menu/3.jpg'),
+    );
+  });
+
+  it('head に代表の画像があれば、本文の画像は返さない', async () => {
+    expect(await images('<img src="/b.jpg">', meta('og:image', '/a.png'))).toEqual(here('/a.png'));
+  });
+
+  it.each([
+    ['十分集まったら', 'a', 5],
+    ['画像を見すぎたら', 'icon', undefined],
+  ])('%s、残りを読まない', async (_, name, expected) => {
+    let index = 0;
+    const { seen, page } = endless('<head></head><body>', () => {
+      index += 1;
+      return `<img src="/${name}-${String(index)}.jpg"><!-- ${'x'.repeat(1000)} -->`;
+    });
+    const { body } = await find(page);
+    expect((body as { images?: string[] }).images?.length).toBe(expected);
+    expect(seen.bytes).toBeLessThan(BODY_END_BYTES / 2);
+    await vi.waitFor(() => {
+      expect(seen.cancelled).toBe(true);
+    });
+  });
+
+  it('画像がなければ、決めた長さでやめる', async () => {
+    const filler = `<p>${'x'.repeat(1000)}</p>`;
+    const { seen, page } = endless('<head></head><body>', filler);
+    const { status, body } = await find(page);
+    expect([status, body]).toEqual([422, refusal('no_image')]);
+    expect(seen.bytes).toBeLessThan(BODY_END_BYTES + 32 * 1024);
+  });
+
+  it.each<[string, string, number, unknown]>([
+    ['拾えた画像は返す', '<img src="/a.jpg">', 200, { images: here('/a.jpg') }],
+    ['何もなければ、また試せる', '', 422, refusal('unreachable', true)],
+  ])('入れ子が深すぎて、途中で読めなくなっても、%s', async (_, first, status, expected) => {
+    const found = await find(() => html('', `<body>${first}${'<i>'.repeat(80_000)}`));
+    expect([found.status, found.body]).toEqual([status, expected]);
   });
 });
 
