@@ -75,6 +75,25 @@ export function payingOf(product: AnyProduct, today: CalendarDate): Paying[] {
   });
 }
 
+/** 1 つの記録で、いま払っているものの合計 */
+export interface PayingSum {
+  /** 月あたりの額。円に丸めていない。同じ額どうしが、割り算の小さなずれで違う額にならないようにしてある */
+  readonly monthly: number;
+  /** 払う間隔が全部同じときの、その間隔の合計。違うものが混じっていれば undefined */
+  readonly price: Price | undefined;
+}
+
+export function sumOf(paying: readonly Paying[]): PayingSum {
+  const every = paying[0]?.every;
+  return {
+    monthly: withoutDrift(paying.reduce((sum, { monthly }) => sum + monthly, 0)),
+    price:
+      every !== undefined && paying.every((one) => one.every === every)
+        ? { amount: paying.reduce((sum, { amount }) => sum + amount, 0), every }
+        : undefined,
+  };
+}
+
 /** 続く支払いの金額が 1 つでも入っている。止めたものや、これから始まるものも数える */
 export const hasPrice = (product: AnyProduct): boolean =>
   (product.payments ?? []).some(({ id }) => amountsOf(product, id).length > 0);
@@ -91,7 +110,9 @@ export function totalsOf(
 }
 
 /** 円に丸める。割り算の小さなずれで、ちょうど半分の額が切り捨てにならないようにする */
-export const toYen = (value: number): number => Math.round(Number(value.toFixed(6)));
+export const toYen = (value: number): number => Math.round(withoutDrift(value));
+
+const withoutDrift = (value: number): number => Number(value.toFixed(6));
 
 /** 金額か周期が変わった所。古い順 */
 export function amountChanges(product: AnyProduct, paymentId: string): AmountChange[] {

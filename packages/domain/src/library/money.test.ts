@@ -6,7 +6,9 @@ import {
   hasPrice,
   paidEstimate,
   payingOf,
+  sumOf,
   totalsOf,
+  toYen,
 } from './money.ts';
 import type { HistoryEntry, Payment, Product } from './product.ts';
 import { date, id, product } from './test-support.ts';
@@ -24,6 +26,30 @@ const paying = (history: readonly HistoryEntry[], fields: Partial<Product> = {})
   payments: [payment],
   history,
   ...fields,
+});
+
+describe('1 つの記録の合計', () => {
+  const sum = (...prices: (readonly [amount: number, every: number])[]) =>
+    sumOf(prices.map(([amount, every]) => ({ payment, amount, every, monthly: amount / every })));
+
+  it('払う間隔が全部同じなら、その間隔の合計も出す', () => {
+    expect(sum([4560, 1], [3270, 1])).toEqual({
+      monthly: 7830,
+      price: { amount: 7830, every: 1 },
+    });
+    expect(sum([7000, 12], [5000, 12])).toEqual({
+      monthly: 1000,
+      price: { amount: 12_000, every: 12 },
+    });
+  });
+
+  it('違う間隔が混じっていれば、月あたりだけ。途中では丸めない', () => {
+    expect(sum([1000, 1], [6000, 12])).toEqual({ monthly: 1500, price: undefined });
+    // 1 つずつ丸めると 0 + 0 + 1 円になる
+    expect(toYen(sum([1, 3], [1, 3], [5, 6]).monthly)).toBe(2);
+    // 足すときの小さなずれで、同じ額が違う額にならない
+    expect(sum([1, 10], [2, 10], [0, 1]).monthly).toBe(0.3);
+  });
 });
 
 describe('いまの金額', () => {

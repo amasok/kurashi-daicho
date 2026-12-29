@@ -54,7 +54,9 @@ export {
   paidEstimate,
   type Paying,
   payingOf,
+  type PayingSum,
   type Price,
+  sumOf,
   totalsOf,
   toYen,
 } from './money.ts';

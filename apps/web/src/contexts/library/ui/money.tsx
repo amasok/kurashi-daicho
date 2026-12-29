@@ -99,7 +99,7 @@ export function MoneyPane({
           {paying.length > 0 ? (
             <ul className="items">
               {paying.map((row) => (
-                <PayingItem key={`${row.entry.id} ${row.payment.id}`} row={row} pane={pane} />
+                <PayingItem key={row.entry.id} row={row} pane={pane} />
               ))}
             </ul>
           ) : (
@@ -156,14 +156,33 @@ function Spent({
   );
 }
 
+/** 1 つの記録。支払いが 2 つ以上なら、合計の下に内訳を並べる */
 function PayingItem({
-  row: { entry, payment, amount, every, monthly, share },
+  row: { entry, payments, monthly, price, share },
   pane: { navigation, selected },
 }: {
   row: PayingRow;
   pane: TopPaneProps;
 }) {
   const hidden = useAmountsHidden();
+  const [only, ...others] = payments;
+  const isGroup = others.length > 0;
+  const total = price ? (
+    <>
+      <Whole>
+        <Amount value={price.amount} every={price.every} />
+      </Whole>
+      {price.every !== 1 && (
+        <Whole>
+          （月あたり <Amount value={toYen(monthly)} />）
+        </Whole>
+      )}
+    </>
+  ) : (
+    <Whole>
+      月あたり <Amount value={toYen(monthly)} />
+    </Whole>
+  );
   return (
     <li>
       <navigation.Link
@@ -172,21 +191,27 @@ function PayingItem({
       >
         <span className="item-text">
           <strong>{calledName(entry.product)}</strong>
-          <span>
-            {`${oneLine(payment.name)}\u3000`}
-            <Whole>
-              <Amount value={amount} every={every} />
-            </Whole>
-            {every !== 1 && (
-              <Whole>
-                （月あたり <Amount value={toYen(monthly)} />）
-              </Whole>
-            )}
+          <span className={isGroup ? 'paying-total' : undefined}>
+            {`${isGroup ? '合計' : oneLine(only?.payment.name ?? '')}\u3000`}
+            {total}
           </span>
           {/* 長さから金額の割合が分かるので、隠している間は出さない */}
           {!hidden && (
             <span className="meter" aria-hidden="true">
               <span style={{ width: `${String(share * 100)}%` }} />
+            </span>
+          )}
+          {isGroup && (
+            <span className="breakdown">
+              <span className="visually-hidden">内訳</span>
+              {payments.map(({ payment, amount, every }) => (
+                <span key={payment.id} className="breakdown-row">
+                  <span>{oneLine(payment.name)}</span>{' '}
+                  <Whole>
+                    <Amount value={amount} every={every} />
+                  </Whole>
+                </span>
+              ))}
             </span>
           )}
         </span>

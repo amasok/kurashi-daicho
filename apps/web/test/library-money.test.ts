@@ -35,7 +35,7 @@ const entry = (name: string, prices: Prices, part: object = {}): ProductEntry =>
 });
 const moneyOf = (...entries: ProductEntry[]) => listMoney(listProducts(entries, TODAY), TODAY);
 
-it('支払いごとに、月あたりの多い順に並べ、いちばん多いものとの割合を付ける', () => {
+it('記録ごとにまとめ、月あたりの多い順に並べ、いちばん多いものとの割合を付ける', () => {
   const { monthly, yearly, paying } = moneyOf(
     entry('動画', { 月額: [['2026-01-01', 1000, 1]] }),
     entry('車', { 任意保険: [['2026-01-01', 60_000, 12]], 自動車税: [['2026-05-01', 12_000, 12]] }),
@@ -43,13 +43,56 @@ it('支払いごとに、月あたりの多い順に並べ、いちばん多い�
     entry('手放した', { 月額: [['2026-01-01', 9000, 1]] }, { disposedOn: '2026-02-01' }),
   );
   expect([monthly, yearly]).toEqual([8000, 96_000]);
-  expect(paying.map(({ entry: { id }, payment, share }) => [id, payment.name, share])).toEqual([
-    ['車', '任意保険', 1],
-    ['音楽', '月額', 0.2],
-    ['車', '自動車税', 0.2],
-    ['動画', '月額', 0.2],
+  expect(paying.map(({ entry: { id }, share }) => [id, share])).toEqual([
+    ['車', 1],
+    ['音楽', 1000 / 6000],
+    ['動画', 1000 / 6000],
   ]);
+  expect(paying[0]?.payments.map(({ payment }) => payment.name)).toEqual(['任意保険', '自動車税']);
   expect(moneyOf(entry('無料', { 月額: [['2026-01-01', 0, 1]] })).paying[0]?.share).toBe(0);
+});
+
+it('1 つずつは少なくても、合計が多い記録を先に並べる。止めた支払いは入れない', () => {
+  const { paying } = moneyOf(
+    entry('動画', { 月額: [['2026-01-01', 1500, 1]] }),
+    entry(
+      '農園',
+      {
+        東: [['2026-01-01', 900, 1]],
+        西: [['2026-01-01', 12_000, 12]],
+        やめた分: [['2026-01-01', 9000, 1]],
+      },
+      {
+        payments: [
+          { id: '東', name: '東' },
+          { id: '西', name: '西' },
+          { id: 'やめた分', name: 'やめた分', stoppedOn: '2026-02-01' },
+        ],
+      },
+    ),
+  );
+  expect(paying.map(({ entry: { id }, share }) => [id, share])).toEqual([
+    ['農園', 1],
+    ['動画', 1500 / 1900],
+  ]);
+  // 内訳は、払う額ではなく、月あたりの多い順
+  expect(paying[0]?.payments.map(({ payment }) => payment.name)).toEqual(['西', '東']);
+});
+
+it('合計が同じなら、割り切れない額を足していても、名前の順に並べる', () => {
+  const third = [['2026-01-01', 100, 3]] as const;
+  const seventh = [['2026-01-01', 100, 7]] as const;
+  const sevenths = Object.fromEntries(Array.from('abcdefg').map((name) => [name, seventh]));
+  const { paying } = moneyOf(
+    entry('う', { 月額: [['2026-01-01', 100, 1]] }),
+    entry('い', { a: third, b: third, c: third }),
+    entry('あ', sevenths),
+  );
+  expect(paying.map(({ entry: { id }, share }) => [id, share])).toEqual([
+    ['あ', 1],
+    ['い', 1],
+    ['う', 1],
+  ]);
 });
 
 it('金額が変わった記録を、新しい順に並べる。払っていないものの分は出さない', () => {

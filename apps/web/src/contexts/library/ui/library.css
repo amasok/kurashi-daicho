@@ -297,6 +297,39 @@
   border-radius: 4px;
 }
 
+/* 1 つの記録に支払いが複数あるときの、合計と内訳 */
+.items .item-text .paying-total,
+.items .item-text .paying-total .whole {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.breakdown {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  margin-top: 8px;
+  border-left: 2px solid var(--line);
+}
+
+/* 並べて入らなければ、金額を次の行の右に送る */
+.breakdown-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.breakdown-row > :first-child {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+
+.breakdown-row > .whole {
+  margin-left: auto;
+}
+
 .rows .row-amount .whole {
   font-size: inherit;
   color: inherit;

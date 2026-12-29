@@ -15,11 +15,13 @@ import {
   noticeDaysOf,
   type Paying,
   payingOf,
+  type PayingSum,
   type Product,
   type ProductDocument,
   searchKeys,
   shownCare,
   shownDeadlines,
+  sumOf,
   supplyOutlook,
   totalsOf,
   withoutExpired,
@@ -211,9 +213,11 @@ export function listSoon(entries: readonly ProductEntry[], today: CalendarDate):
     .sort((a, b) => a.daysLeft - b.daysLeft || JAPANESE.compare(nameOf(a), nameOf(b)));
 }
 
-/** お金の画面の、払っているものの 1 行 */
-export interface PayingRow extends Paying {
+/** お金の画面の、払っているものの 1 つ。1 つの記録の支払いをまとめる */
+export interface PayingRow extends PayingSum {
   readonly entry: ProductEntry;
+  /** いま払っている支払い。1 つ以上ある。月あたりの多い順。同じなら名前の順 */
+  readonly payments: readonly Paying[];
   /** いちばん多いものを 1 としたときの、月あたりの割合 */
   readonly share: number;
 }
@@ -233,14 +237,29 @@ export interface MoneyList {
   readonly changes: readonly ChangeRow[];
 }
 
-/** 支払いを、1 つずつの行にする。1 つの記録に複数あれば、分けて出す */
+/** 払っているものは、記録ごとに 1 つにまとめる。金額が変わった記録は、支払いごとに分けて出す */
 export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyList {
   const items = all.filter(({ entry }) => !isTodo(entry));
-  const nameOf = ({ entry: { product }, payment }: Omit<PayingRow, 'share'>) =>
-    `${product.nickname ?? product.name} ${payment.name}`;
-  const rows = items
-    .flatMap(({ entry }) => payingOf(entry.product, today).map((paying) => ({ entry, ...paying })))
-    .sort((a, b) => b.monthly - a.monthly || JAPANESE.compare(nameOf(a), nameOf(b)));
+  const nameOf = ({ product }: ProductEntry) => product.nickname ?? product.name;
+  const each = items
+    .flatMap(({ entry }) => payingOf(entry.product, today).map((paying) => ({ entry, paying })))
+    .sort(
+      (a, b) =>
+        b.paying.monthly - a.paying.monthly ||
+        JAPANESE.compare(
+          `${nameOf(a.entry)} ${a.paying.payment.name}`,
+          `${nameOf(b.entry)} ${b.paying.payment.name}`,
+        ),
+    );
+  const grouped = new Map<ProductEntry, Paying[]>();
+  for (const { entry, paying } of each) {
+    const found = grouped.get(entry);
+    if (found) found.push(paying);
+    else grouped.set(entry, [paying]);
+  }
+  const rows = [...grouped]
+    .map(([entry, payments]) => ({ entry, payments, ...sumOf(payments) }))
+    .sort((a, b) => b.monthly - a.monthly || JAPANESE.compare(nameOf(a.entry), nameOf(b.entry)));
   const most = rows[0]?.monthly ?? 0;
   return {
     ...totalsOf(
@@ -248,8 +267,8 @@ export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyL
       today,
     ),
     paying: rows.map((row) => ({ ...row, share: most > 0 ? row.monthly / most : 0 })),
-    changes: rows
-      .flatMap(({ entry, payment }) =>
+    changes: each
+      .flatMap(({ entry, paying: { payment } }) =>
         amountChanges(entry.product, payment.id)
           .reverse()
           .map((change) => ({ entry, payment, ...change })),
