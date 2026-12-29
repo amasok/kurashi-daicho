@@ -256,7 +256,7 @@ test('覚えない端末では、選んだ名前を端末に置かない', async
 });
 
 test('空白のない長い名前を選んでも、どの幅でもはみ出さない', async ({ page }) => {
-  await signUp(page, 'e2e-339@example.com');
+  await signUp(page, 'e2e-200@example.com');
   await addAsset(page, {
     ...{ 名前: 'ほしぞら自動車', だれのもの: LONG, 証券口座: LONG, セクター: LONG },
     '数（株）': '100',

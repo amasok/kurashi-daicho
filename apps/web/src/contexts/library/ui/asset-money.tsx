@@ -91,7 +91,7 @@ export function AssetMoney({
             {total.uncosted > 0 && (
               <p className="aside">
                 買値の分からない持ち分が {total.uncosted} つあり、
-                {total.gain ? '差' : '買った額'}に入れていません。
+                {total.value === undefined ? '買った額' : '差'}に入れていません。
               </p>
             )}
           </div>

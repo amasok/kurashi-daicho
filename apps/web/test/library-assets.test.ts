@@ -239,6 +239,7 @@ describe('合計と一覧', () => {
     expect(heldText({ type: 'stock-jp' }, [lot('a', 0.1), lot('b', 0.2)])).toBe('0.3 株');
     expect(heldText({ type: 'gold' }, GOLD.product.lots ?? [])).toBe('1,000 g');
     expect(heldText({ type: 'gold' }, [lot(null, 2)])).toBe('2 本');
+    expect(heldText({ type: 'stock-jp' }, [lot('a', 100), lot('b', -100)])).toBe('100 株');
   });
 });
 

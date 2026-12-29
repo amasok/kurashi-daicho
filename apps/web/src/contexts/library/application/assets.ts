@@ -7,6 +7,7 @@ import {
   isBarCount,
   isBarWeight,
   isGold,
+  isHolding,
   isKnownWrapper,
   isSameHolder,
   isStaleQuote,
@@ -223,7 +224,7 @@ function nisaName(wrapper: string | undefined): string {
   return wrapper.startsWith('nisa') ? 'NISA' : 'NISA でない口座';
 }
 
-/** 持ち分を合わせた数。「1,500 株」。金は「1,000 g」 */
+/** 持ち分を合わせた数。「1,500 株」。金は「1,000 g」。範囲を外れた数は、評価額と同じく入れない */
 export function heldText(asset: Asset | undefined, lots: readonly Lot[]): string {
   // 足したときの、小数の誤差を落とす
   const sum = (values: readonly number[]) =>
@@ -233,7 +234,7 @@ export function heldText(asset: Asset | undefined, lots: readonly Lot[]): string
   );
   return isGold(asset) && weights.length === lots.length
     ? gramsText(sum(weights))
-    : holdingText(asset, { quantity: sum(lots.map(({ quantity }) => quantity)) });
+    : holdingText(asset, { quantity: sum(lots.map(({ quantity }) => quantity).filter(isHolding)) });
 }
 
 export interface StaleAsset {

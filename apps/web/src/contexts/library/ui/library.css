@@ -265,9 +265,12 @@
 /* 桁が多くて並ばなければ、下に送る */
 .totals > div {
   flex: 1 1 calc(50% - 6px);
+  max-width: 100%;
 }
 
+/* 持ち主の名前が入ることがある */
 .totals dt {
+  overflow-wrap: anywhere;
   font-size: 13px;
 }
 

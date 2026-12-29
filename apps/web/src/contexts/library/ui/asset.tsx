@@ -81,6 +81,8 @@ export function AssetFigures({
           </dd>
         </div>
       ) : (
+        // 評価額と別の持ち分の額を並べると、大きな損に見える
+        value === undefined &&
         cost !== undefined && (
           <div>
             <dt>買った額</dt>
