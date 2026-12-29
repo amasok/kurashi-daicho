@@ -295,6 +295,12 @@ export type WriteProblem =
   | 'before-start'
   /** まとめた古い売買の途中に入る日 */
   | 'in-folded'
+  /** 積立と再投資の、まだ記録していない前の設定が多すぎる */
+  | 'too-many-terms'
+  /** それより前の日の、積立か再投資の値段が、まだ入っていない */
+  | 'earlier-first'
+  /** 決算日なのに、分配金の額がない */
+  | 'needs-distribution'
   /** 後で精錬分割した分の、買った額が変わる */
   | 'split-later'
   /** 精錬分割の日より後に、実際の数に合わせてある */

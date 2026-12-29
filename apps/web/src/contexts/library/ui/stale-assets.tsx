@@ -1,10 +1,11 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
 import { priceTitle } from '../application/asset-input.ts';
 import { staleAssets } from '../application/assets.ts';
+import { askedAssets } from '../application/plan-input.ts';
 import { Amount } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName } from './messages.ts';
-import { MONEY_PATH, quotePath } from './navigation.ts';
+import { calledName, dateText } from './messages.ts';
+import { askedPath, MONEY_PATH, quotePath } from './navigation.ts';
 import { BackBar, Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { useNow } from './reminders.tsx';
@@ -16,6 +17,8 @@ export function StaleAssetsScreen({
   today,
 }: Pick<ScreenProps, 'state' | 'navigation'> & { today: CalendarDate }) {
   const stale = staleAssets(state, today, useNow());
+  const asked = askedAssets(state, today);
+  const count = stale.length + asked.length;
   return (
     <>
       <BackBar
@@ -25,7 +28,7 @@ export function StaleAssetsScreen({
         }}
       />
       <main className="column screen">
-        {stale.length > 0 ? (
+        {stale.length > 0 && (
           <section className="section" aria-label="値段の更新が要るもの">
             <h2>値段の更新が要るもの</h2>
             <ul className="rows">
@@ -52,18 +55,47 @@ export function StaleAssetsScreen({
               ))}
             </ul>
           </section>
-        ) : (
-          state.complete && <p className="text">値段の更新が要るものは、ありません。</p>
+        )}
+        {asked.length > 0 && (
+          <section className="section" aria-label="積立・再投資の日の値段">
+            <h2>積立・再投資の日の値段</h2>
+            <ul className="rows">
+              {asked.map(({ entry: { id, product }, asked: { on, ...each } }) => (
+                <li key={`${id} ${on}`}>
+                  <navigation.Link to={askedPath(id, on)}>
+                    <div>
+                      <strong>{calledName(product)}</strong>
+                      <span>
+                        {dateText(on)}の値段{each.needsDistribution && 'と分配金'}
+                      </span>
+                    </div>
+                    {(each.isStopped || each.blocked.length > 0) && (
+                      <strong className="days-left" data-soon="true">
+                        要確認
+                      </strong>
+                    )}
+                    <Icon name="forward" size={20} />
+                  </navigation.Link>
+                </li>
+              ))}
+            </ul>
+            <p className="aside">
+              その日の値段が入ると、買えた口数を計算して、買い増しとして記録します。古い日から入れてください。
+            </p>
+          </section>
+        )}
+        {count === 0 && state.complete && (
+          <p className="text">値段の更新が要るものは、ありません。</p>
         )}
         <p className="aside">
           押すと、値段を入れられます。確かめてから 1
           日たつと、またここに出ます。値段が同じでも、入れ直せば確かめたことになります。
         </p>
-        {stale.length > 0 && (
+        {count > 0 && (
           <section className="section">
             <h2>エージェントに頼む</h2>
             <p className="note">
-              エージェントをつないでいれば、「資産を更新して」と頼むと、まとめて更新できます。
+              エージェントをつないでいれば、「資産を更新して」と頼むと、1 つずつ順に更新します。
             </p>
           </section>
         )}

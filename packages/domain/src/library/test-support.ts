@@ -117,9 +117,19 @@ export const everything: Product = {
   asset: {
     ...{ type: 'gold', purity: '99.99%', highDividend: true, payoutRatio: 35.5 },
     profile: { text: 'メモ', on: date('2026-12-01') },
+    settlesNextDay: true,
+    distribution: { day: 15, months: [3, 9] },
   },
   lots: [
     { id: careIdOf(41), holder: 'はると', account: '貸金庫', quantity: 2, weight: 1000 },
+    {
+      ...{ id: careIdOf(43), quantity: 3, weight: 500 },
+      plans: [
+        { amount: 10_000, day: 10, from: '2026-01', until: '2026-05' },
+        { amount: 20_000, day: 25, from: '2026-06' },
+      ],
+      reinvests: [{ from: '2026-03' }],
+    },
     {
       ...{
         id: careIdOf(42),
@@ -162,6 +172,16 @@ export const everything: Product = {
     { id: careIdOf(64), sum: careIdOf(63), quantity: 1 },
   ],
   tradeFoldedIds: [careIdOf(65)],
+  rounds: [
+    {
+      id: careIdOf(43),
+      plan: {
+        ...{ until: '2026-03', done: ['2026-05'] },
+        moved: [{ month: '2026-04', on: date('2026-04-13'), tries: 1 }],
+      },
+      reinvest: { until: '2026-03' },
+    },
+  ],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },
@@ -226,6 +246,34 @@ export const gold: Product = {
     },
   ],
   quotes: [{ on: date('2026-12-27'), price: 20_000, checkedAt: 1 }],
+  warranties: [],
+  documents: [],
+  editedAt: 1000,
+};
+
+/** 2 人が、同じ日に積み立てている投資信託。2 人目は、分配金も再投資する */
+export const fund: Product = {
+  format: 1,
+  kind: 'asset',
+  name: 'ほしぞら全世界株式',
+  asset: {
+    ...{ type: 'fund', per: 10_000, region: '世界' },
+    distribution: { day: 20, months: [6, 12] },
+  },
+  lots: [
+    {
+      ...{ id: careIdOf(1), holder: 'はると', wrapper: 'nisa-tsumitate' },
+      ...{ quantity: 100_000, cost: 20_000 },
+      plans: [{ amount: 50_000, day: 10, from: '2026-10' }],
+    },
+    {
+      ...{ id: careIdOf(2), holder: 'みお', wrapper: 'specific' },
+      ...{ quantity: 200_000, cost: 20_000 },
+      plans: [{ amount: 30_000, day: 10, from: '2026-10' }],
+      reinvests: [{ from: '2026-12' }],
+    },
+  ],
+  quotes: [{ on: date('2026-12-28'), price: 25_000, checkedAt: 1 }],
   warranties: [],
   documents: [],
   editedAt: 1000,

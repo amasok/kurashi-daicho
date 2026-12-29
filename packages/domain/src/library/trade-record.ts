@@ -94,21 +94,52 @@ const splitCosts = (product: Product, lot: Lot) =>
     'trade' in item && item.trade.from === SPLIT_ORIGIN ? [{ id: item.trade.id, cost }] : [],
   );
 
+/** その ID の売買が、もうあるか、まとめたばかりか */
+export const isTradeTaken = (product: Product, id: string): boolean =>
+  (product.trades ?? []).some((trade) => trade.id === id) ||
+  foldedTradeIds(product).has(id) ||
+  (product.tradeSums ?? []).some((sum) => sum.id === id);
+
 /** 買い増した、一部を売った、実際の数に合わせた。上限を超えたら、古いものを合計にまとめる */
 export function addTrade(product: Product, input: TradeInput, now: number): Product | TradeProblem {
-  const { trades = [], tradeSums = [] } = product;
-  const lot = product.lots?.find(({ id }) => id === input.lotId);
-  if (!accepts(kindOf(product), 'asset')) return 'invalid';
-  if (!lot || trades.some(({ id }) => id === input.id)) return 'changed';
-  if (foldedTradeIds(product).has(input.id) || tradeSums.some(({ id }) => id === input.id)) {
-    return 'changed';
+  const added = withAdded(product, [input], now);
+  return typeof added === 'string' ? added : withinLimits(product, added, [input.lotId]);
+}
+
+/** いくつかを、並べて足す。大きさと、持っている数は、足し終えてから `withinLimits` で 1 度だけ確かめる */
+export function withAdded(
+  product: Product,
+  inputs: readonly TradeInput[],
+  now: number,
+): Product | TradeProblem {
+  const added: Trade[] = [];
+  for (const input of inputs) {
+    const lot = product.lots?.find(({ id }) => id === input.lotId);
+    if (!accepts(kindOf(product), 'asset')) return 'invalid';
+    if (!lot || isTradeTaken(product, input.id)) return 'changed';
+    if (isGold(product.asset) && input.weight !== undefined && input.weight !== lot.weight) {
+      return 'other-weight';
+    }
+    const trade = toTrade(product, lot, input, undefined);
+    if (typeof trade === 'string') return trade;
+    added.push(trade);
   }
-  if (isGold(product.asset) && input.weight !== undefined && input.weight !== lot.weight) {
-    return 'other-weight';
+  return added.length > 0
+    ? withTrades(product, [...(product.trades ?? []), ...added], now)
+    : product;
+}
+
+/** @param lotIds 売買を足した持ち分 */
+export function withinLimits(
+  before: Product,
+  after: Product,
+  lotIds: readonly string[],
+): Product | TradeProblem {
+  for (const lotId of lotIds) {
+    const limit = tradeLimitOf(before, after, lotId);
+    if (limit) return limit;
   }
-  const trade = toTrade(product, lot, input, undefined);
-  if (typeof trade === 'string') return trade;
-  return changed(product, [...trades, trade], lot.id, now);
+  return sized(before, withinTrades(after, before));
 }
 
 /** 持ち分と、したことは替えられない。替えるなら、消して足す */
@@ -152,8 +183,7 @@ function changed(
   lotId: string,
   now: number,
 ): Product | TradeProblem {
-  const after = withTrades(product, trades, now);
-  return tradeLimitOf(product, after, lotId) ?? sized(product, withinTrades(after, product));
+  return withinLimits(product, withTrades(product, trades, now), [lotId]);
 }
 
 /** @returns 決まりに合わなければ、断る理由 */

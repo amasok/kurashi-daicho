@@ -27,6 +27,7 @@ import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
 import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
+import { mergeRounds } from './round-record.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
@@ -397,6 +398,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ...Object.entries(
         mergeTradeSums({ base, mine, theirs }, (id) => lots.some((lot) => lot.id === id)),
       ),
+      ['rounds', mergeRounds(base, mine, theirs, lots)],
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
       ['manual', manual[changedSide(manual) ?? 'theirs']],
       ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
@@ -770,17 +772,23 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
     return fuel === undefined || isKnownFuel(fuel) ? {} : { fuel };
   },
   asset: (value) => {
-    const { type, profile } = value as Asset;
+    const { type, profile, distribution } = value as Asset;
     return {
       ...(!isKnownAssetType(type) && { type }),
+      ...unseenPart('distribution', distribution),
       ...unseenPart('profile', profile),
     };
   },
   lot: (value) => {
-    const { wrapper, split } = value as Lot;
+    const { wrapper, split, plans = [], reinvests = [] } = value as Lot;
+    const terms = [
+      ...plans.map((term) => unknownFields(term, KNOWN_FIELDS.plan)),
+      ...reinvests.map((term) => unknownFields(term, KNOWN_FIELDS.term)),
+    ].filter((unseen) => Object.keys(unseen).length > 0);
     return {
       ...(wrapper !== undefined && !isKnownWrapper(wrapper) && { wrapper }),
       ...unseenPart('split', split),
+      ...(terms.length > 0 && { terms }),
     };
   },
   trade: (value) => {
@@ -794,7 +802,7 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
 };
 
 /** 中に入った値の、知らない項目。なければ、その値がないときと同じにする */
-function unseenPart(name: 'profile' | 'split', value: object | undefined): object {
+function unseenPart(name: 'profile' | 'split' | 'distribution', value: object | undefined): object {
   const unseen = unknownFields(value ?? {}, KNOWN_FIELDS[name]);
   return Object.keys(unseen).length > 0 ? { [name]: unseen } : {};
 }

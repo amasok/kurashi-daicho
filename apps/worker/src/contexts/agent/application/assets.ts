@@ -11,6 +11,7 @@ import {
   type DividendProblem,
   dividendsOf,
   dividendTotal,
+  hasRounds,
   type HeldLot,
   heldLot,
   heldLots,
@@ -29,12 +30,15 @@ import {
   perOf,
   type Product,
   quotesOf,
+  reinvestOf,
+  runningPlanOf,
   removeDividendRecord,
   removeLot,
   removeTrade,
   replaceDividendRecord,
   replaceLot,
   replaceTrade,
+  type RoundProblem,
   sameToAgent,
   setDividends,
   splitLot,
@@ -132,6 +136,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       .map(({ on, price }) => ({ on, price })),
     lots: figures.map(({ lot, figures: { value, cost } }) => ({
       ...shownLot(lot),
+      ...shownPlan(product, lot.start, today),
       value,
       paid: cost,
     })),
@@ -149,6 +154,20 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
     },
     dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
+  };
+}
+
+/** 積立と再投資。アプリが記録するので、エージェントが売買として足さないように見せる */
+function shownPlan(product: AnyProduct, lot: Lot, today: CalendarDate) {
+  if (!hasRounds(product)) return {};
+  const plan = runningPlanOf(product, lot, today);
+  return {
+    ...(plan && {
+      monthlyPlan: {
+        ...{ amount: plan.amount, day: plan.day, from: plan.from, until: plan.until },
+      },
+    }),
+    ...(reinvestOf(lot) && { reinvestsDistributions: true }),
   };
 }
 
@@ -273,12 +292,18 @@ export type AssetRefusal =
   | 'traded-before'
   /** 持っている数より多く売ることになる */
   | 'not-enough'
+  /** 決算日なのに、分配金の額がない */
+  | 'needs-distribution'
+  /** それより前の日の値段が、まだ入っていない */
+  | 'earlier-date-first'
   | 'before-start'
   | 'in-folded'
   | 'split-later'
   | 'adjusted-later'
   | 'split-lot'
   | 'other-weight';
+
+type Problem = AssetProblem | DividendProblem | TradeProblem | RoundProblem;
 
 const PROBLEMS = {
   invalid: 'invalid-asset',
@@ -295,11 +320,12 @@ const PROBLEMS = {
   'adjusted-later': 'adjusted-later',
   'split-lot': 'split-lot',
   'other-weight': 'other-weight',
-} as const satisfies Record<AssetProblem | DividendProblem | TradeProblem, AssetRefusal>;
+  'needs-distribution': 'needs-distribution',
+  'earlier-first': 'earlier-date-first',
+} as const satisfies Record<Problem, AssetRefusal>;
 
-export const assetProblemOr = (
-  result: Product | AssetProblem | DividendProblem | TradeProblem,
-): Product | AssetRefusal => (typeof result === 'string' ? PROBLEMS[result] : result);
+export const assetProblemOr = (result: Product | Problem): Product | AssetRefusal =>
+  typeof result === 'string' ? PROBLEMS[result] : result;
 
 /** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
 export const isEmptyingAsset = ({

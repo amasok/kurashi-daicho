@@ -415,12 +415,11 @@ describe('update_assets', () => {
       { profile: 'ひみつ'.repeat(134) },
       { price: 1, priceOn: TODAY, holder: 'ひみつ' },
     ].map((input) => [{ id, ...input }]);
-    const twice = [1, 2].map(() => ({ id, ...price(1) }));
     const many = Array.from({ length: MAX_ASSET_UPDATES + 1 }, () => ({
       id: crypto.randomUUID(),
       ...price(1),
     }));
-    for (const updates of [...bad, twice, many, []]) {
+    for (const updates of [...bad, many, []]) {
       const { text, isError } = await agent.result('update_assets', { updates });
       expect([updates, isError, text]).toEqual([
         updates,
@@ -437,7 +436,7 @@ describe('update_assets', () => {
     expect((await saved()).asset?.profile?.text).toBe('車 を作る');
   });
 
-  it('1 日に直せる回数は、1 件ずつ数える。達したら、残りは書かない', async () => {
+  it('1 日に直せる回数は、1 件ずつ数える。達したら、書かない', async () => {
     const { add, id, updateAll } = await start(STOCK, { AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '1' });
     const ids = [id, await add(STOCK), await add(STOCK)];
     const { results } = await updateAll(ids.map((key) => ({ id: key, ...price(2700) })));
@@ -703,22 +702,29 @@ describe('共有の保管庫', () => {
     const { server, owner, guest, vault, agent } = await setUpShared();
     const ids = [await addShared(owner, STOCK), await addShared(owner, STOCK)];
     const updates = ids.map((id) => ({ id, ...price(2700) }));
-    const { results } = await agent.read<Updated>('update_assets', { vault, updates });
-    expect(results.map(({ updated }) => updated)).toEqual([true, true]);
+    const updateEach = async (where: object) => {
+      const found: boolean[] = [];
+      for (const update of updates) {
+        const input = { ...where, updates: [update] };
+        const { results } = await agent.read<Updated>('update_assets', input);
+        found.push(...results.map(({ updated }) => updated));
+      }
+      return found;
+    };
+    expect(await updateEach({ vault })).toEqual([true, true]);
     expect(await noticesOf(owner, 'agent-edited')).toHaveLength(2);
     expect(await openShared(owner, ids[0] ?? '')).toMatchObject({ agent: { by: guest.id } });
     // 送り直しでは、知らせない
-    await agent.read('update_assets', { vault, updates });
+    expect(await updateEach({ vault })).toEqual([false, false]);
     expect(await noticesOf(owner, 'agent-edited')).toHaveLength(2);
     // 指定しなければ、自分だけの保管庫を見る
-    const { results: outside } = await agent.read<Updated>('update_assets', { updates });
-    expect(outside.map(({ updated }) => updated)).toEqual([false, false]);
+    expect(await updateEach({})).toEqual([false, false]);
 
     await owner.setRole(guest, 'view');
     server.time += DAY;
     for (const [name, input] of [
       ['list_stale_assets', { vault }],
-      ['update_assets', { vault, updates }],
+      ['update_assets', { vault, updates: updates.slice(0, 1) }],
     ] as const) {
       expect((await agent.result(name, input)).text).toContain('view_only');
     }
@@ -735,10 +741,10 @@ describe('費用', () => {
     const others = [id, await add(STOCK), await add(STOCK)];
     const before = written();
     await updateAll(others.map((key) => ({ id: key, ...price(2800) })));
-    expect(written() - before).toBe(2 + 3 * 7);
+    expect(written() - before).toBe(3 * (1 + 7));
   });
 
-  it('まとめて書いても、1 件 7 行と、呼んだ 1 行。共有なら 1 件に 2 行増える', async () => {
+  it('共有の保管庫なら、1 件に 2 行増える', async () => {
     const { DB, written, mostValues } = meteredD1(env.DB);
     const { owner, vault, agent } = await setUpShared({}, { DB });
     const measure = async (work: () => Promise<unknown>) => {

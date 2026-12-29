@@ -94,6 +94,8 @@ export const MIN_TRADES = 12;
 export const MAX_FOLDED_TRADES = 30;
 /** それより前にまとめた売買のうち、ID だけを残しておく数。並びの上限と同じにし、1 度に全部まとめても残す */
 export const MAX_FOLDED_TRADE_IDS = 60;
+/** 1 つの持ち分に残す、積立と再投資の設定の数。替える前のものも、まだ記録していない月があれば残す */
+export const MAX_TERMS = 6;
 /** 配当性向の上限 (%) */
 export const MAX_PAYOUT_RATIO = 9_999;
 /** 違約金と、更新のメモの長さの上限 */
@@ -350,6 +352,16 @@ export interface Asset {
   /** 配当の予定が 1 つもないことを、いつ確かめたか (ミリ秒)。予定があれば、`Dividend` のほうを見る */
   readonly dividendsCheckedAt?: number;
   readonly profile?: AssetProfile;
+  /** 積立は、注文の翌営業日の基準価額で買う。海外の投資信託に多い */
+  readonly settlesNextDay?: boolean;
+  readonly distribution?: Distribution;
+}
+
+/** 投資信託の決算日。分配金を再投資する日 */
+export interface Distribution {
+  /** 1 から 31。その日がない月は月末 */
+  readonly day: number;
+  readonly months: readonly number[];
 }
 
 /** 会社のこと */
@@ -380,6 +392,51 @@ export interface Lot {
   readonly shop?: string;
   /** 精錬分割したものだけ */
   readonly split?: Split;
+  /** 毎月の積立。額か日を替えたら、前のものを終わらせて足す。どの月まで記録したかは `rounds` */
+  readonly plans?: readonly PlanTerm[];
+  /** 分配金を再投資する間。なければ受け取る */
+  readonly reinvests?: readonly RoundTerm[];
+}
+
+/** いつの月の分から、いつの月の分まで。月は「2027-01」 */
+export interface RoundTerm {
+  readonly from: string;
+  /** 終わりの月。なければ、続いている */
+  readonly until?: string;
+}
+
+export interface PlanTerm extends RoundTerm {
+  /** 毎月の額 (円) */
+  readonly amount: number;
+  /** 1 から 31。その日がない月は月末 */
+  readonly day: number;
+}
+
+/**
+ * 1 つの持ち分の、積立と再投資の進み具合。持ち分とは別に持つ。エージェントが記録している間に、人が持ち分を
+ * 直しても、重なりにしないため
+ */
+export interface LotRounds {
+  /** 持ち分の ID */
+  readonly id: string;
+  readonly plan?: RoundTrack;
+  readonly reinvest?: RoundTrack;
+}
+
+export interface RoundTrack {
+  /** この月の分までは、すべて済んだ */
+  readonly until?: string;
+  /** それより後で、先に済んだ月。古い順 */
+  readonly done?: readonly string[];
+  /** 日を替えた、まだ済んでいない月。古い順 */
+  readonly moved?: readonly MovedRound[];
+}
+
+export interface MovedRound {
+  readonly month: string;
+  readonly on: CalendarDate;
+  /** 「その日の値段はない」と言われて、次の営業日にした回数。人が決めた日なら、ない */
+  readonly tries?: number;
 }
 
 /** 精錬分割。持ち分の `cost`・`boughtOn`・`shop` は、分割する前のもの */
@@ -640,6 +697,7 @@ export interface Product {
   readonly tradeFolded?: readonly FoldedTrade[];
   /** `tradeFolded` から外れた、その前の ID。古い順 */
   readonly tradeFoldedIds?: readonly string[];
+  readonly rounds?: readonly LotRounds[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly schedule?: Schedule;
@@ -890,6 +948,11 @@ const PROFILE = {
   on: isDate,
 } satisfies Record<keyof AssetProfile, Check>;
 
+const DISTRIBUTION = {
+  day: isNumber,
+  months: (value) => Array.isArray(value) && value.every(isNumber),
+} satisfies Record<keyof Distribution, Check>;
+
 const ASSET = {
   type: isAnyText,
   code: optional(isAnyText),
@@ -901,6 +964,8 @@ const ASSET = {
   payoutRatio: optional(isNumber),
   dividendsCheckedAt: optional(isTime),
   profile: optional(fieldsOf(PROFILE)),
+  settlesNextDay: optional(isBoolean),
+  distribution: optional(fieldsOf(DISTRIBUTION)),
 } satisfies Record<keyof Asset, Check>;
 
 const SPLIT = {
@@ -913,6 +978,35 @@ const SPLIT = {
   paid: optional(isNumber),
 } satisfies Record<keyof Split, Check>;
 
+const TERM = {
+  from: isMonth,
+  until: optional(isMonth),
+} satisfies Record<keyof RoundTerm, Check>;
+
+const PLAN = {
+  ...TERM,
+  amount: isNumber,
+  day: isNumber,
+} satisfies Record<keyof PlanTerm, Check>;
+
+const MOVED = {
+  month: isMonth,
+  on: isDate,
+  tries: optional(isNumber),
+} satisfies Record<keyof MovedRound, Check>;
+
+const TRACK = {
+  until: optional(isMonth),
+  done: optional((value) => Array.isArray(value) && value.every(isMonth)),
+  moved: optional(listOf(MOVED, undefined, 'month')),
+} satisfies Record<keyof RoundTrack, Check>;
+
+const ROUNDS = {
+  id: matches(CARE_ID),
+  plan: optional(fieldsOf(TRACK)),
+  reinvest: optional(fieldsOf(TRACK)),
+} satisfies Record<keyof LotRounds, Check>;
+
 const LOT = {
   id: matches(CARE_ID),
   holder: optional(isAnyText),
@@ -924,6 +1018,8 @@ const LOT = {
   boughtOn: optional(isDate),
   shop: optional(isAnyText),
   split: optional(fieldsOf(SPLIT)),
+  plans: optional(listOf(PLAN, undefined, 'from')),
+  reinvests: optional(listOf(TERM, undefined, 'from')),
 } satisfies Record<keyof Lot, Check>;
 
 const QUOTE = {
@@ -1079,6 +1175,7 @@ const PRODUCT = {
   tradeSums: optional(listOf(TRADE_SUM)),
   tradeFolded: optional(listOf(TRADE_FOLDED)),
   tradeFoldedIds: optional((value) => Array.isArray(value) && value.every(matches(CARE_ID))),
+  rounds: optional(listOf(ROUNDS)),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   schedule: optional(fieldsOf(SCHEDULE)),
@@ -1116,6 +1213,9 @@ export const KNOWN_FIELDS = {
   profile: Object.keys(PROFILE),
   lot: Object.keys(LOT),
   split: Object.keys(SPLIT),
+  plan: Object.keys(PLAN),
+  term: Object.keys(TERM),
+  distribution: Object.keys(DISTRIBUTION),
   dividend: Object.keys(DIVIDEND),
   dividendLog: Object.keys(DIVIDEND_LOG),
   trade: Object.keys(TRADE),

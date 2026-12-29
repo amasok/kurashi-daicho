@@ -50,14 +50,18 @@ import {
 type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
-/** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts` で変える */
+/** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
 export type AssetInput = InputOf<
-  Omit<Asset, 'per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt'>,
+  Omit<
+    Asset,
+    | ('per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt')
+    | ('settlesNextDay' | 'distribution')
+  >,
   'type'
 >;
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;
-/** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit` */
-export type LotInput = InputOf<Omit<Lot, 'split'>, 'id' | 'quantity'> & {
+/** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit`。積立と再投資は `setPlan` で変える */
+export type LotInput = InputOf<Omit<Lot, 'split' | 'plans' | 'reinvests'>, 'id' | 'quantity'> & {
   readonly split?: SplitInput | undefined;
 };
 
@@ -78,6 +82,8 @@ export type AssetProblem =
   | 'traded-before'
   | TradeLimit;
 
+/** 種類を替えると、当てはまらなくなるもの */
+const FUND_FIELDS = ['per', 'settlesNextDay', 'distribution'] as const;
 const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
 /**
@@ -119,7 +125,7 @@ export function withAsset(
   }
   const per = initialPer(type);
   const asset = {
-    ...without(before ?? {}, [...ASSET_TEXTS, ...(isKept ? [] : ['per'])]),
+    ...without(before ?? {}, [...ASSET_TEXTS, ...(isKept ? [] : FUND_FIELDS)]),
     type,
     ...(!isKept && per !== 1 && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
@@ -189,13 +195,18 @@ const hasTradeBefore = (
   trades.some((trade) => trade.lotId === lotId && trade.on < start) ||
   tradeSums.some((sum) => sum.lotId === lotId && sum.from < start);
 
-/** 売買の記録も、一緒に消す */
-export const removeLot = (product: Product, id: string, now: number): Product =>
-  withLots(
-    withoutTradesOf(markLot(product, id), id),
+/** 売買の記録と、積立の進み具合も、一緒に消す */
+export function removeLot(product: Product, id: string, now: number): Product {
+  const rounds = (product.rounds ?? []).filter((each) => each.id !== id);
+  return withLots(
+    {
+      ...without(withoutTradesOf(markLot(product, id), id), ['rounds']),
+      ...(rounds.length > 0 && { rounds }),
+    },
     (product.lots ?? []).filter((lot) => lot.id !== id),
     now,
   );
+}
 
 /** 精錬分割の入力 */
 export interface SplitPlan extends Pick<SplitInput, 'on' | 'shop' | 'fee'> {

@@ -19,6 +19,7 @@ import {
 } from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
 import { LotScreen, ProfileScreen, QuoteScreen, SplitScreen } from './asset-form.tsx';
+import { AskedScreen } from './asked-form.tsx';
 import { CarLogLoader } from './car-log-loader.tsx';
 import type { CarLogView } from './car-log.tsx';
 import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
@@ -48,6 +49,7 @@ import { Heading } from './parts.tsx';
 import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
+import { PlanScreen } from './plan-form.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
@@ -366,6 +368,22 @@ export function LibraryScreens({
         key={`new-trade ${route.lotId}`}
         entry={entry}
         lotId={route.lotId}
+        today={today}
+      />
+    ) : route.screen === 'plan' ? (
+      <PlanScreen
+        {...screen}
+        key={`plan ${route.lotId}`}
+        entry={entry}
+        lotId={route.lotId}
+        today={today}
+      />
+    ) : route.screen === 'asked' ? (
+      <AskedScreen
+        {...screen}
+        key={`asked ${route.on}`}
+        entry={entry}
+        on={route.on}
         today={today}
       />
     ) : route.screen === 'trade' ? (

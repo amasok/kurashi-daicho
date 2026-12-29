@@ -14,7 +14,6 @@ import {
   isKnownAssetType,
   isKnownHow,
   isKnownWrapper,
-  isTradeKind,
   kindOf,
   KINDS,
   linksOf,
@@ -35,7 +34,8 @@ import {
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { holdingText, pricedUnitText } from './asset-input.ts';
-import { TRADE_NAMES } from './trade-input.ts';
+import { planTexts, settlementTexts } from './plan-input.ts';
+import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
 import { contentMark } from './held.ts';
 import type { Unsent } from './ports.ts';
@@ -603,6 +603,7 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,
+    ...settlementTexts(asset),
     profile && `${oneLine(profile.text)} (${profile.on})`,
   ]
     .filter(Boolean)
@@ -626,9 +627,7 @@ function tradeTexts(
         'trade' in item
           ? [
               item.trade.on,
-              isTradeKind(item.trade.kind)
-                ? TRADE_NAMES[item.trade.kind]
-                : oneLine(item.trade.kind),
+              tradeName(item.trade),
               holdingText(asset, item.trade),
               priceOf('値段', item.trade.price),
               priceOf('平均の買値', item.trade.cost),
@@ -662,6 +661,7 @@ function lotText({ asset }: Pick<Product, 'asset'>, lot: HeldLot): string {
     split && `${split.on} に ${holdingText(asset, split)}から精錬分割`,
     split?.shop !== undefined && oneLine(split.shop),
     split?.fee !== undefined && `手数料 ${String(split.fee)} 円`,
+    ...planTexts(start, (amount) => `${String(amount)} 円`),
   ]
     .filter(Boolean)
     .join(' ');

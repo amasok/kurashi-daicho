@@ -21,6 +21,7 @@ import {
   totalOfRows,
 } from '../application/dividends.ts';
 import type { Holder } from '../application/ports.ts';
+import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
@@ -76,7 +77,9 @@ export function AssetMoney({
     [entries, vaultId, chosen, today, hidden],
   );
   const stale = useMemo(
-    () => staleAssets({ entries, vaults }, today, now).length,
+    () =>
+      staleAssets({ entries, vaults }, today, now).length +
+      askedAssets({ entries, vaults }, today).length,
     [entries, vaults, today, now],
   );
   const { rows, total, oldest } = list;
@@ -157,7 +160,9 @@ export function AssetMoney({
               <navigation.Link to={STALE_ASSETS_PATH}>
                 <div>
                   <strong>値段の更新が要るもの {stale} 件</strong>
-                  <span>確かめてから 1 日以上たったものと、まだ値段のないもの</span>
+                  <span>
+                    確かめてから 1 日以上たったものと、まだ値段のないものと、積立・再投資の日のもの
+                  </span>
                 </div>
                 <Icon name="forward" size={20} />
               </navigation.Link>

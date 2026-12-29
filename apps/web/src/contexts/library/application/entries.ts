@@ -16,6 +16,7 @@ import {
   type CareRecord,
   type CareRecordInput,
   type CareTaskInput,
+  type DatedPrice,
   type Deadline,
   type DividendPlan,
   type DividendProblem,
@@ -23,6 +24,7 @@ import {
   type DividendRecordInput,
   type Fill,
   type FillInput,
+  fillRounds,
   type HistoryEntry,
   isEqual,
   itemKey,
@@ -31,6 +33,12 @@ import {
   kindOf,
   type Lot,
   type LotInput,
+  moveRounds,
+  type PlanInput,
+  type Round,
+  type RoundProblem,
+  setPlan,
+  skipRound,
   parseProduct,
   type Payment,
   type Product,
@@ -84,6 +92,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type SeenDividends, seenDividends } from './dividend-input.ts';
+import { type AskedDate, askedDates, type SeenPlan, seenPlan } from './plan-input.ts';
 import { type SeenTrades, seenTrades } from './trade-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import { type SeenFuel, seenFuel } from './fuel-input.ts';
@@ -127,7 +136,9 @@ const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
   changed === 'too-old' ? 'too-old-stock' : changed;
 
 /** 資産の断り方を、画面の文に合わせる */
-const assetResult = (changed: Product | AssetProblem | TradeProblem): Product | WriteProblem =>
+const assetResult = (
+  changed: Product | AssetProblem | TradeProblem | RoundProblem,
+): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
 
 /** 配当の断り方を、画面の文に合わせる */
@@ -184,6 +195,22 @@ export function createEntries({
   ): Result =>
     amend(productId, (product) =>
       isEqual(itemValue(product, quoteKey(seen)).value, seen) ? decide(product) : 'changed',
+    );
+
+  /** 見せていた、値段を待っている日から変わっていなければ変える */
+  const changeAsked = (
+    productId: string,
+    seen: AskedDate,
+    today: CalendarDate,
+    decide: (product: Product) => Product | WriteProblem,
+  ): Result =>
+    amend(productId, (product) =>
+      isEqual(
+        askedDates(product, today).find(({ on }) => on === seen.on),
+        seen,
+      )
+        ? decide(product)
+        : 'changed',
     );
 
   return {
@@ -415,6 +442,41 @@ export function createEntries({
       change(productId, 'trade', seen, (product) =>
         assetResult(removeTrade(product, seen.id, now())),
       ),
+
+    /** 積立と再投資を決める。値段を待っている間に変わっていたら断る */
+    setPlan: (productId: string, seen: SeenPlan, plan: PlanInput): Result =>
+      amend(productId, (product) =>
+        isEqual(seenPlan(product, seen.lot.id), seen)
+          ? setPlan(product, seen.lot.id, plan, now())
+          : 'changed',
+      ),
+
+    /** 積立と再投資の、1 日分の値段。待っている全員の分を、買い増しとして記録する */
+    fillRounds: (
+      productId: string,
+      seen: AskedDate,
+      answer: DatedPrice,
+      today: CalendarDate,
+    ): Result =>
+      changeAsked(productId, seen, today, (product) => {
+        const filled = fillRounds(product, [answer], today, now());
+        if ('problem' in filled) return assetResult(filled.problem);
+        // 計算できない分だけなら、何も変わらない
+        return filled.product === product ? 'invalid' : filled.product;
+      }),
+
+    /** 約定の日を、人が決める */
+    moveRounds: (
+      productId: string,
+      seen: AskedDate,
+      on: CalendarDate,
+      today: CalendarDate,
+    ): Result =>
+      changeAsked(productId, seen, today, (product) => moveRounds(product, seen.rounds, on, now())),
+
+    /** 買われなかった 1 か月分を、飛ばす */
+    skipRound: (productId: string, seen: AskedDate, round: Round, today: CalendarDate): Result =>
+      changeAsked(productId, seen, today, (product) => skipRound(product, round, now())),
 
     /** 値段を入れる。同じ日のものがあれば、置き換える */
     addQuote: (productId: string, quote: Pick<Quote, 'on' | 'price'>): Result =>

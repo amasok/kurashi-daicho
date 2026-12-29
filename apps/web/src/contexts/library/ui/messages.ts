@@ -27,7 +27,6 @@ import {
   isKnownWrapper,
   isKnownHow,
   isTraded,
-  isTradeKind,
   type Kind,
   kindOf,
   type ListedDeadline,
@@ -89,7 +88,8 @@ import {
   type Waiting,
   type WriteProblem,
 } from '../application/state.ts';
-import { TRADE_NAMES } from '../application/trade-input.ts';
+import { planTexts, settlementTexts } from '../application/plan-input.ts';
+import { tradeName } from '../application/trade-input.ts';
 import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
 /** 失敗の文。入力した値は入れない */
@@ -144,6 +144,11 @@ const PROBLEMS: Record<WriteProblem, string> = {
     '持ち分を買った日か、精錬分割した日より前の日付です。日付か、持ち分の「買った日」を直してください。',
   'in-folded':
     'この日付のあたりの売買は、古いので、もう合計にまとめてあります。間には入れられません。',
+  'too-many-terms':
+    'まだ値段を待っている、前の積立の設定が多すぎます。「資産の更新」で、待っている日の値段を入れてから、もう一度押してください。',
+  'earlier-first':
+    '再投資の口数は、その前の買い増しで決まります。「資産の更新」で、前の日の値段を先に入れてください。',
+  'needs-distribution': '分配金を入れてください。出なかったときは 0 です。',
   'split-later':
     '後で精錬分割した分の、買った額が変わります。先に、分割した持ち分の画面で、精錬分割を取り消してください。',
   'adjusted-later':
@@ -931,12 +936,14 @@ const assetText = ({
   profile,
   highDividend,
   payoutRatio,
+  ...others
 }: Asset): string =>
   linesOf(
     isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
+    ...settlementTexts({ type, ...others }),
     profile?.text,
   );
 
@@ -984,17 +991,18 @@ const lotText = (
     split?.into !== undefined && `受け取ったのは ${countText(`${String(split.into)} 本`)}`,
     split?.shop !== undefined && oneLine(split.shop),
     split?.fee !== undefined && `手数料 ${amountText(split.fee)}`,
+    ...planTexts(lot, amountText),
   );
 };
 
 const tradeText = (
-  { on, kind, quantity, weight, price, cost }: Trade,
+  { on, kind, quantity, weight, price, cost, from }: Trade,
   asset: Asset | undefined,
   amountText: AmountText,
   countText: (text: string) => string,
 ): string =>
   linesOf(
-    `${dateText(on)}に${isTradeKind(kind) ? TRADE_NAMES[kind] : oneLine(kind)}`,
+    `${dateText(on)}に${tradeName({ kind, from })}`,
     countText(holdingText(asset, { quantity, ...(weight !== undefined && { weight }) })),
     price !== undefined && `${pricedUnitText(asset)} ${amountText(price)}`,
     cost !== undefined && `平均の買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
