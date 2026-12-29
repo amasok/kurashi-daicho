@@ -6,7 +6,11 @@ export default defineConfig({
     projects: [
       'apps/worker',
       {
-        test: { name: 'node', include: ['{tools,packages,apps/web/{src,test}}/**/*.test.ts'] },
+        test: {
+          name: 'node',
+          include: ['{tools,packages,apps/web/{src,test}}/**/*.test.ts'],
+          testTimeout: 20_000,
+        },
       },
       // 暗号は端末とサーバーの両方で動かすので、Workers の実行環境でも同じテストを流す
       {

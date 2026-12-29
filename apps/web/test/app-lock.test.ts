@@ -155,7 +155,11 @@ describe('入れる・切る', () => {
     expect(store.lock?.delay).toBe(0);
     expect(await lock.setDelay(300_000, 'passkey')).toBe(true);
     expect(store.lock?.delay).toBe(300_000);
-    expect(await lock.disable({ recoveryKey: recoveryKey.replace(/^./, 'Z') })).toBe(false);
+    expect(
+      await lock.disable({
+        recoveryKey: recoveryKey.replace(/^./, (one) => (one === 'A' ? 'B' : 'A')),
+      }),
+    ).toBe(false);
     expect(store.lock).not.toBeNull();
     expect(await lock.disable({ recoveryKey })).toBe(true);
     expect([store.lock, lock.state().delay]).toEqual([null, null]);

@@ -19,5 +19,11 @@ export default defineConfig({
       },
     })),
   ],
-  test: { name: 'worker', include: ['test/**/*.test.ts'], setupFiles: ['test/support/setup.ts'] },
+  test: {
+    name: 'worker',
+    include: ['test/**/*.test.ts'],
+    setupFiles: ['test/support/setup.ts'],
+    // 混んだ CI では、要求を何度も送るテストが 5 秒を超える
+    testTimeout: 20_000,
+  },
 });
