@@ -16,6 +16,7 @@ import { HiddenAmountsProvider } from '../src/contexts/library/ui/amount.tsx';
 import { AssetSections, AssetTotals } from '../src/contexts/library/ui/asset.tsx';
 import { LotScreen, QuoteScreen, SplitScreen } from '../src/contexts/library/ui/asset-form.tsx';
 import { OverlapPicker } from '../src/contexts/library/ui/overlap.tsx';
+import { ScreenBoundary } from '../src/contexts/library/ui/screen-boundary.tsx';
 import { exportedBy, personalOnly } from './support/library.ts';
 
 const day = (text: string) => text as CalendarDate;
@@ -205,5 +206,41 @@ describe('資産を編集しても消えない', () => {
     } as unknown as Product;
     const saved = applyInput(before, { ...toInput(before), name: '新しい名前' }, 5);
     expect(saved).toEqual({ ...before, name: '新しい名前', editedAt: 5 });
+  });
+});
+
+describe('細工した記録を開く', () => {
+  it('利率を確かめた時刻が、日付にできない先でも、記録の画面が出る', () => {
+    const text = JSON.stringify({
+      ...{ ...GOLD, lots: [{ id: id(1), quantity: 10_000 }], quotes: [] },
+      asset: {
+        ...{ type: 'bond', rateCheckedAt: 8.64e15 },
+        bond: { rate: 500, floating: true, months: [1, 7], maturesOn: '2035-01-15' },
+      },
+    });
+    const parsed = parseProduct(text);
+    if (parsed.status !== 'editable') throw new Error('読めない');
+    const props = { entry: entry(parsed.product), today: TODAY, navigation, disabled: false };
+    expect(html(AssetSections, props, false)).toContain('に確かめたもの');
+  });
+
+  it('描けなくても、戻る道だけは残し、別の画面に移れば描き直す', () => {
+    const props = {
+      path: '/products/a',
+      isRecord: true,
+      onBack: () => undefined,
+      children: '中身',
+    };
+    const boundary = new ScreenBoundary(props);
+    expect(boundary.render()).toBe('中身');
+    boundary.state = { ...boundary.state, ...ScreenBoundary.getDerivedStateFromError() };
+    const shown = renderToStaticMarkup(createElement('div', null, boundary.render()));
+    expect(shown).toContain('この記録を開けませんでした');
+    expect(shown).toContain('aria-label="戻る"');
+    const next = { ...props, path: '/products/b' };
+    expect(ScreenBoundary.getDerivedStateFromProps(props, boundary.state)).toBeNull();
+    expect(ScreenBoundary.getDerivedStateFromProps(next, boundary.state)).toMatchObject({
+      failed: false,
+    });
   });
 });

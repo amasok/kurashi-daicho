@@ -48,8 +48,15 @@ export function daysBetween(from: CalendarDate, to: CalendarDate): number {
   return (Date.parse(to) - Date.parse(from)) / DAY;
 }
 
-/** 日本の日付。使う人の時差が分からない、サーバーで使う */
-export const dateInJapan = (now: number): CalendarDate => format(now + JAPAN_OFFSET);
+/** `CalendarDate` で書ける、はじめと終わりの時刻 */
+const [FIRST_TIME, LAST_TIME] = [Date.UTC(1900, 0, 1), Date.UTC(3000, 0, 1) - 1];
+
+/**
+ * 日本の日付。使う人の時差が分からない、サーバーで使う。記録の時刻も渡すので、書けない日になるものは、
+ * 端の日にする。`Date` の限りを超えると例外になり、細工した記録で画面が消える
+ */
+export const dateInJapan = (now: number): CalendarDate =>
+  format(Math.min(Math.max(now + JAPAN_OFFSET, FIRST_TIME), LAST_TIME));
 
 /** months か月後の月と、その末日。`day` は、元の日のまま */
 function monthLater(date: CalendarDate, months: number) {
