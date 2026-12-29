@@ -1,11 +1,13 @@
 import {
   isBarCount,
+  isAtPar,
   isBarWeight,
   isGold,
   isHolding,
   isUnitPrice,
   type LotFigures,
   ONE,
+  PAR,
   perOf,
   roundedYen,
   scaled,
@@ -311,7 +313,8 @@ function costOf(
       ? yenOf([cost, split.weight, split.quantity, quantity], [into])
       : undefined;
   }
-  if (!unitCost) return undefined;
+  // 個人向け国債は、いつも額面と同じ額で買う
+  if (!unitCost) return isAtPar(asset) ? valueOf(asset, lot, PAR) : undefined;
   const { top, bottom } = unitCost;
   if (isGold(asset)) {
     return isBarCount(quantity) && isBarWeight(weight)

@@ -4,6 +4,7 @@ import {
   calendarMonthsBetween,
   daysBetween,
 } from './calendar-date.ts';
+import { maturityOf } from './bond.ts';
 import { holdDays } from './dividend.ts';
 import { type Kind, kindOf } from './kinds.ts';
 import { type Deadline, MAX_PERIOD_MONTHS, type NewerProduct, type Product } from './product.ts';
@@ -24,9 +25,9 @@ export const NOTICE_CHOICES = [365, 180, 90, 30, 7, 1] as const;
 export const NOTICE_WHEN_CHOSEN: readonly number[] = [30, 7];
 const MAX_NOTICE_DAYS = 3650;
 
-/** `deadlines` と保証と、配当のために「いつまで持つか」を、同じに扱うための形。動きと長さは、使える値だけにしてある */
+/** `deadlines` と保証と、配当のために「いつまで持つか」と、債券の満期を、同じに扱うための形。動きと長さは、使える値だけにしてある */
 export interface ListedDeadline {
-  readonly item: 'deadline' | 'warranty' | 'dividend';
+  readonly item: 'deadline' | 'warranty' | 'dividend' | 'maturity';
   readonly id: string;
   readonly name: string;
   readonly action: DeadlineAction;
@@ -46,10 +47,11 @@ export function actionOf({ action, months }: Pick<Deadline, 'action' | 'months'>
   return action === 'auto' && !isPeriod(months) ? 'renew' : action;
 }
 
-/** 期限と保証と、配当のために「いつまで持つか」の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない。リマインダーには期限がない */
+/** 期限と保証と、配当のために「いつまで持つか」と、債券の満期の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない。リマインダーには期限がない */
 export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
   if (kindOf(product) === 'todo') return [];
   const { deadlines = [], warranties, purchasedOn } = product;
+  const maturity = maturityOf(product);
   return [
     ...deadlines.map((deadline): ListedDeadline => {
       const { id, name, dueOn, months, notice } = deadline;
@@ -71,6 +73,10 @@ export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
       const name = `${String(month)}月ごろの配当のために持っておく日（目安）`;
       return { item: 'dividend', id, name, action: 'auto', dueOn: day, months: 12, notice };
     }),
+    // 返ってきたことを人が記録するまで、過ぎた日のまま残す
+    ...(maturity
+      ? [{ item: 'maturity', id: 'maturity', name: '満期', action: 'renew', ...maturity } as const]
+      : []),
   ];
 }
 

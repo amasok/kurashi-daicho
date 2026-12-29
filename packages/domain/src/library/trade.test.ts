@@ -139,7 +139,9 @@ describe('いまの数と、平均の買値', () => {
       dividends: [{ id: careIdOf(5), amount: 10, month: 6, holdUntil: '03-29', checkedAt: 1 }],
     };
     expect(holdDays(paying)).toEqual([]);
-    expect(lotDividend(paying, held(paying), { value: 0, cost: 0 })).toBeUndefined();
+    expect(
+      lotDividend(paying, held(paying), { value: 0, cost: 0 }, date('2026-12-28')),
+    ).toBeUndefined();
   });
 
   it('多く売ったことになった持ち分は、0 とみなさず、合計から外す。実際の数に合わせると直る', () => {

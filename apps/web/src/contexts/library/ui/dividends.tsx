@@ -1,19 +1,21 @@
 import {
+  comingDividends,
   type DividendRecord,
   dividendLogOf,
-  dividendsOf,
   isUntaxed,
+  isBond,
   nextHoldOn,
   nextPaidIn,
   oneLine,
   paysDividends,
+  plansDividends,
   yearlyDividend,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { pricedUnitText } from '../application/asset-input.ts';
 import { listAssets } from '../application/assets.ts';
 import { holdText } from '../application/dividend-input.ts';
-import { dividendRows } from '../application/dividends.ts';
+import { dividendRows, incomeOf } from '../application/dividends.ts';
 import { isDisposed } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
@@ -30,7 +32,7 @@ export const yieldText = (rate: number | undefined): string =>
 /** すぐに見せる、入った配当の数 */
 const SHOWN_RECORDS = 3;
 
-/** 詳細の「配当」。株・ETF・投資信託だけに出す */
+/** 詳細の「配当」。債券なら「利子」。金には出さない */
 export function Dividends(props: SectionProps) {
   const { entry, today, disabled, navigation } = props;
   const { product } = entry;
@@ -39,11 +41,14 @@ export function Dividends(props: SectionProps) {
   const canEdit = !disabled && !isGone && asset !== undefined;
   const log = dividendLogOf(product);
   // 手放したものは、これからの予定を出さない
-  const plans = isGone ? [] : dividendsOf(product);
-  const hasPlan = !isGone && (product.dividends ?? []).length > 0;
+  const plans = isGone ? [] : comingDividends(product, today);
+  const name = incomeOf(product);
+  const canPlan = canEdit && plansDividends(product);
+  const hasPlan = !isGone && (plans.length > 0 || (product.dividends ?? []).length > 0);
   if (!paysDividends(product) || (!canEdit && log.length === 0 && !hasPlan)) return null;
   const [row] = dividendRows(listAssets([entry], [], today, false));
-  const yearly = isGone ? undefined : yearlyDividend(product);
+  const yearly =
+    isGone || (isBond(asset) && plans.length === 0) ? undefined : yearlyDividend(product);
   const unit = pricedUnitText(asset);
   const total = row && row.lots.length > 0 ? row.total : undefined;
   const planned = plans
@@ -84,11 +89,11 @@ export function Dividends(props: SectionProps) {
     />
   );
   return (
-    <section className="section" aria-label="配当">
-      <SectionHead title="配当">
+    <section className="section" aria-label={name}>
+      <SectionHead title={name}>
         {canEdit && (
           <navigation.Link to={dividendPath(entry.id)} className="section-action">
-            配当を足す
+            {isBond(asset) ? '入った利子を足す' : '配当を足す'}
           </navigation.Link>
         )}
       </SectionHead>
@@ -112,7 +117,9 @@ export function Dividends(props: SectionProps) {
           )}
           {yearly !== undefined && (
             <div>
-              <dt>1 年の配当（{unit}）</dt>
+              <dt>
+                1 年の{name}（{unit}）
+              </dt>
               <dd>
                 <strong>
                   <Amount value={yearly} />
@@ -131,7 +138,7 @@ export function Dividends(props: SectionProps) {
         </dl>
       )}
       {total && <Excluded total={total} />}
-      {!isGone && <HighDividend {...props} canEdit={canEdit} />}
+      {!isGone && plansDividends(product) && <HighDividend {...props} canEdit={canEdit} />}
       {(planned.length > 0 || log.length > 0) && (
         <ul className="rows">
           {planned.map(({ dividend, month, isHeld, isFree, net }) => {
@@ -139,7 +146,7 @@ export function Dividends(props: SectionProps) {
             return (
               <HistoryRow
                 key={id}
-                to={canEdit ? dividendPath(entry.id, DIVIDEND_PLAN) : null}
+                to={canPlan ? dividendPath(entry.id, DIVIDEND_PLAN) : null}
                 Link={navigation.Link}
                 title={`${monthText(month)}ごろ 入る予定`}
                 details={[
@@ -166,12 +173,18 @@ export function Dividends(props: SectionProps) {
       )}
       {log.length > SHOWN_RECORDS && (
         <details className="more-fields">
-          <summary>前に入った配当 {log.length - SHOWN_RECORDS} 件を見る</summary>
+          <summary>
+            前に入った{name} {log.length - SHOWN_RECORDS} 件を見る
+          </summary>
           <ul className="rows">{log.slice(SHOWN_RECORDS).map(recordRow)}</ul>
         </details>
       )}
       {planned.length === 0 && log.length === 0 && (
-        <p className="aside">{unit}あたりの額と入る月を入れると、1 年の配当と利回りが出ます。</p>
+        <p className="aside">
+          {isBond(asset)
+            ? 'これから入る利子は、ありません。'
+            : `${unit}あたりの額と入る月を入れると、1 年の配当と利回りが出ます。`}
+        </p>
       )}
     </section>
   );

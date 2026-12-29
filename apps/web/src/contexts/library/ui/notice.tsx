@@ -61,7 +61,7 @@ export function NoticeChoice({
   /** 「知らせる」を選んだときの日 */
   chosen?: readonly number[];
   days: readonly number[];
-  vaultId: string;
+  vaultId: string | undefined;
   /** 設定へ移っても、失う入力がない */
   linked?: boolean;
   onChange: (days: readonly number[]) => void;

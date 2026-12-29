@@ -2,16 +2,21 @@ import {
   type Asset,
   type AssetTotal,
   assetTotal,
+  bondOf,
   type CalendarDate,
+  dateInJapan,
   dueRounds,
   hasRounds,
   type HeldLot,
   heldLot,
   heldLots,
+  INITIAL_MATURITY_NOTICE,
+  daysBetween,
+  isAtPar,
+  isBond,
   isEmptied,
   isGold,
   isTradeKind,
-  isKnownWrapper,
   latestQuote,
   type Lot,
   lotFigures,
@@ -25,7 +30,7 @@ import {
   totalWeight,
   type TradeRow,
   tradeRows,
-  WRAPPER_NAMES,
+  assetPriceOf,
 } from '@torisetsu/domain/library';
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react';
 import {
@@ -33,20 +38,25 @@ import {
   goldPurchases,
   gramsText,
   holdingText,
+  monthsOf,
   priceTitle,
   splittableLots,
   typeName,
   weightText,
 } from '../application/asset-input.ts';
+import { faceOf } from '../application/assets.ts';
 import { monthName } from '../application/plan-input.ts';
+import { rateText as yearlyRateText } from '../application/price.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
+import { wrapperText } from './asset-fields.tsx';
 import { Dividends } from './dividends.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
-import { dateText } from './messages.ts';
+import { dateText, daysLeftText, noticeDayText } from './messages.ts';
 import {
+  bondRatePath,
   lotPath,
   newTradePath,
   planPath,
@@ -64,7 +74,11 @@ export function assetLine(asset: Asset | undefined): string {
   const { code, sector, region, purity } = asset;
   return [
     typeName(asset),
-    ...(isGold(asset) ? [purity && `純度 ${purity}`] : [code, sector, region]),
+    ...(isGold(asset)
+      ? [purity && `純度 ${purity}`]
+      : isAtPar(asset)
+        ? ['個人向け国債']
+        : [code, !isBond(asset) && sector, region]),
   ]
     .flatMap((text) => (text ? [oneLine(text)] : []))
     .join(SPACE);
@@ -72,9 +86,6 @@ export function assetLine(asset: Asset | undefined): string {
 
 export const profileName = (asset: Asset | undefined): string =>
   asset?.type.startsWith('stock') ? '会社のこと' : 'この資産のこと';
-
-export const wrapperText = (wrapper: string): string =>
-  isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
 
 export const rateText = (rate: number): string =>
   `${(rate * 100).toLocaleString('ja-JP', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })}%`;
@@ -133,7 +144,8 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   const lots = heldLots(product);
   if (lots.length === 0 || isDisposed(entry)) return null;
   if (lots.every(isEmptied)) return <p className="note">いまは、1 つも持っていません。</p>;
-  const price = latestQuote(product, today)?.price;
+  const price = assetPriceOf(product, today);
+  const face = isAtPar(product.asset) ? undefined : faceOf(product);
   const total = assetTotal(lots.map((lot) => lotFigures(product, lot, price)));
   const { value, cost, gain, unvalued, uncosted } = total;
   return (
@@ -143,7 +155,16 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
         label="いまの評価額"
         className="asset-totals"
         {...(price !== undefined && { blank: MISMATCHED })}
-      />
+      >
+        {face !== undefined && (
+          <div>
+            <dt>額面（満期に返ってくる額）</dt>
+            <dd>
+              <Amount value={face} />
+            </dd>
+          </div>
+        )}
+      </AssetFigures>
       {value === undefined && price === undefined ? (
         <p className="aside">{priceTitle(product.asset)}を入れると、評価額が出ます。</p>
       ) : (
@@ -162,15 +183,17 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   );
 }
 
-/** 持ち分と、配当と、金を手に入れた流れと、値段と、会社のこと */
+/** 持ち分と、債券の利率と満期と、配当と、金を手に入れた流れと、値段と、会社のこと */
 export function AssetSections(props: SectionProps) {
   const hasBars = isGold(props.entry.product.asset);
   return (
     <>
       <Lots {...props} />
+      <BondFacts {...props} />
       <Dividends {...props} />
       {hasBars && <GoldHistory {...props} />}
-      <Quotes {...props} />
+      {/* 個人向け国債は額面のままなので、値段を入れない */}
+      {!isAtPar(props.entry.product.asset) && <Quotes {...props} />}
       <Profile {...props} />
     </>
   );
@@ -193,7 +216,7 @@ function Lots(props: SectionProps) {
   const title = isGold(asset) ? '持っている分' : '持ち分';
   const hidden = useAmountsHidden();
   // 手放したものは、いまの値段で計算しない
-  const price = isDisposed(entry) ? undefined : latestQuote(product, today)?.price;
+  const price = isDisposed(entry) ? undefined : assetPriceOf(product, today);
   if (lots.length === 0 && !canEdit) return null;
   return (
     <section className="section" aria-label={title}>
@@ -253,6 +276,63 @@ function Lots(props: SectionProps) {
       })}
       {lots.length === 0 && (
         <p className="aside">だれが・どこで・いくつ持っているかを、いくつでも入れられます。</p>
+      )}
+    </section>
+  );
+}
+
+const maturityText = (days: number): string =>
+  days === 0 ? '今日が満期です' : `満期${days < 0 ? 'から' : 'まで'} ${daysLeftText(days)}`;
+
+/** 債券の利率と、利子の入る月と、満期 */
+function BondFacts(props: SectionProps) {
+  const { entry, today, navigation } = props;
+  const { asset } = entry.product;
+  const bond = bondOf(asset);
+  if (!bond) return null;
+  const { rate, months, maturesOn, floating, notice = INITIAL_MATURITY_NOTICE } = bond;
+  const canEdit = canChange(props) && floating === true && months.length > 0;
+  return (
+    <section className="section" aria-label="利率と満期">
+      <SectionHead title="利率と満期">
+        {canEdit && (
+          <navigation.Link to={bondRatePath(entry.id)} className="section-action">
+            利率を確かめる
+          </navigation.Link>
+        )}
+      </SectionHead>
+      <dl className="figures">
+        <div>
+          <dt>年の利率（{floating ? '変動金利' : '固定金利'}）</dt>
+          <dd>
+            <strong>{yearlyRateText(rate)}%</strong>
+          </dd>
+        </div>
+        <div>
+          <dt>利子の入る月</dt>
+          <dd>
+            <strong>{months.length > 0 ? monthsOf(months) : 'なし'}</strong>
+          </dd>
+        </div>
+        <div>
+          <dt>満期</dt>
+          <dd>
+            <strong>{dateText(maturesOn)}</strong>
+          </dd>
+        </div>
+      </dl>
+      {!isDisposed(entry) && (
+        <p className="aside">
+          {maturityText(daysBetween(today, maturesOn))}。
+          {notice.length > 0
+            ? `お知らせ：${notice.map(noticeDayText).join('、')}`
+            : '満期は、お知らせしません'}
+        </p>
+      )}
+      {floating && asset?.rateCheckedAt !== undefined && (
+        <p className="aside">
+          利率は、{dateText(dateInJapan(asset.rateCheckedAt))}に確かめたもの。
+        </p>
       )}
     </section>
   );

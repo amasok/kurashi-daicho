@@ -255,6 +255,13 @@ const assetQueryOf = ({ asset, lots = [], dividends }: ProductToAdd) => [
     split && [split.on, split.weight, split.quantity, split.into, split.shop, split.fee],
   ]),
   dividends?.map(({ amount, month, holdUntil }) => [amount, month, holdUntil]),
+  // 債券でなければ、前の版が渡した cursor と同じ並びにする
+  ...(asset?.bond
+    ? [
+        [asset.bond.ratePercent, asset.bond.interestMonths, asset.bond.maturesOn],
+        [asset.bond.retail, asset.bond.floating],
+      ]
+    : []),
 ];
 
 /**

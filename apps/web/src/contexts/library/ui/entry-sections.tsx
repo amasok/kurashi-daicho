@@ -48,10 +48,10 @@ export function SectionHead({ title, children }: { title: string; children?: Rea
   );
 }
 
-/** `deadlines` か保証のもの。「いつまで持つか」は、配当の所に出す */
+/** `deadlines` か保証のもの。「いつまで持つか」は、配当の所に、満期は、債券の所に出す */
 type DatedDeadline = ListedDeadline & { readonly item: 'deadline' | 'warranty' };
 const isDated = (deadline: ListedDeadline): deadline is DatedDeadline =>
-  deadline.item !== 'dividend';
+  deadline.item === 'deadline' || deadline.item === 'warranty';
 
 /** 期限と保証。手放したものは、日付だけを見せる */
 export function Deadlines(props: SectionProps) {

@@ -18,7 +18,13 @@ import {
   search,
 } from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
-import { LotScreen, ProfileScreen, QuoteScreen, SplitScreen } from './asset-form.tsx';
+import {
+  BondRateScreen,
+  LotScreen,
+  ProfileScreen,
+  QuoteScreen,
+  SplitScreen,
+} from './asset-form.tsx';
 import { AskedScreen } from './asked-form.tsx';
 import { CarLogLoader } from './car-log-loader.tsx';
 import type { CarLogView } from './car-log.tsx';
@@ -412,6 +418,8 @@ export function LibraryScreens({
         recordId={route.entryId}
         today={today}
       />
+    ) : route.screen === 'rate' ? (
+      <BondRateScreen {...screen} key={`rate ${route.id}`} entry={entry} today={today} />
     ) : route.screen === 'profile' ? (
       <ProfileScreen {...screen} key={`profile ${route.id}`} entry={entry} today={today} />
     ) : null;

@@ -5,17 +5,21 @@ import {
   type AssetProblem,
   assetTotal,
   type AssetType,
+  assetPriceOf,
+  type BondInput,
+  bondOf,
   type CalendarDate,
+  comingDividends,
   type Dividend,
   dividendLogOf,
   type DividendProblem,
-  dividendsOf,
   dividendTotal,
   hasRounds,
   type HeldLot,
   heldLot,
   heldLots,
   isEqual,
+  isBond,
   isGold,
   isPayoutRatio,
   isSameHolder,
@@ -27,9 +31,12 @@ import {
   lotDividend,
   lotFigures,
   type LotInput,
+  percentOfRate,
   perOf,
+  plansDividends,
   type Product,
   quotesOf,
+  rateOfPercent,
   reinvestOf,
   runningPlanOf,
   removeDividendRecord,
@@ -66,11 +73,23 @@ const COUNTERS: Partial<Record<string, string>> = {
   'stock-foreign': '株',
   fund: '口',
 };
-/** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」 */
+/** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」「額面 100 円」 */
 export function pricedPer(product: Pick<AnyProduct, 'asset'>): string {
   const { asset } = product;
   if (isGold(asset)) return '1 g';
+  if (isBond(asset)) return `額面 ${String(perOf(asset))} 円`;
   return `${String(perOf(asset))} ${COUNTERS[asset?.type ?? ''] ?? 'つ'}`;
+}
+
+/** 債券の決まり。持っている額は入れない */
+export function shownBond({ asset }: Pick<AnyProduct, 'asset'>) {
+  const bond = bondOf(asset);
+  return (
+    bond && {
+      ...{ ratePercent: percentOfRate(bond.rate), interestMonths: bond.months },
+      ...{ maturesOn: bond.maturesOn, retail: bond.retail, floating: bond.floating },
+    }
+  );
 }
 
 export const shownQuote = (product: AnyProduct, today: CalendarDate) => {
@@ -83,7 +102,7 @@ const percent = (rate: number | undefined): number | undefined =>
   rate === undefined ? undefined : Number((rate * 100).toFixed(2));
 
 const figuresOf = (product: AnyProduct, today: CalendarDate) => {
-  const price = latestQuote(product, today)?.price;
+  const price = assetPriceOf(product, today);
   return heldLots(product)
     .slice(0, SHOWN.lots)
     .map((lot) => ({ lot, figures: lotFigures(product, lot, price) }));
@@ -120,14 +139,16 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
   // 予定がとても多い記録では、持ち分ごとの計算をしない
   const canCount = (product.dividends ?? []).length <= SHOWN.dividends;
   const paid = canCount
-    ? figures.flatMap(({ lot, figures: each }) => lotDividend(product, lot, each) ?? [])
+    ? figures.flatMap(({ lot, figures: each }) => lotDividend(product, lot, each, today) ?? [])
     : [];
+  const coming = comingDividends(product, today);
   const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
   return {
     asset: {
       ...{ type, code, sector, region, purity, highDividend, payoutRatio },
       pricedPer: pricedPer(product),
       profile: profile && { text: profile.text, on: profile.on },
+      bond: shownBond(product),
     },
     quote: shownQuote(product, today),
     quotes: quotesOf(product, today)
@@ -145,10 +166,12 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       figures.map(({ lot }) => lot.start),
     ),
     total: totalOf(figures),
-    dividends: dividendsOf(product)
+    dividends: coming
       .slice(0, SHOWN.dividends)
       .map(({ month, amount, holdUntil }) => ({ month, amount, holdUntil })),
-    yearlyDividend: canCount ? yearlyDividend(product) : undefined,
+    // 満期までに利子の入らない債券では、返さない
+    yearlyDividend:
+      canCount && (!isBond(asset) || coming.length > 0) ? yearlyDividend(product) : undefined,
     dividendTotal: yearly && {
       ...{ gross: yearly.gross, net: yearly.net },
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
@@ -195,6 +218,16 @@ const shownRecord = ({
 /** 渡さなかった項目は変えない。null は「空にする」 */
 type Given<T> = T | null | undefined;
 
+/** 新しく足すときは、`retail` と `floating` のほかが、どれもある */
+interface BondFacts {
+  /** % */
+  readonly ratePercent?: number | undefined;
+  readonly interestMonths?: readonly number[] | undefined;
+  readonly maturesOn?: string | undefined;
+  readonly retail?: boolean | undefined;
+  readonly floating?: boolean | undefined;
+}
+
 interface AssetFacts {
   readonly code?: Given<string>;
   readonly sector?: Given<string>;
@@ -205,6 +238,7 @@ interface AssetFacts {
   readonly payoutRatio?: Given<number>;
   /** 会社のこと。書いた日は、今日になる */
   readonly profile?: Given<string>;
+  readonly bond?: BondFacts | undefined;
 }
 
 /** 分割する前の、1 本の重さと本数 */
@@ -350,8 +384,10 @@ export function withNewAsset(
   at: number,
 ): Product | AssetRefusal {
   if (!asset) return 'invalid-asset';
-  const { type, ...facts } = asset;
-  const typed = assetProblemOr(withAsset(product, { type }, at));
+  const { type, bond: given, ...facts } = asset;
+  const bond = bondInput(given, undefined);
+  if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
+  const typed = assetProblemOr(withAsset(product, { type, bond }, at));
   return typeof typed === 'string'
     ? typed
     : applyAsset(typed, { asset: facts, ...changes }, today, at);
@@ -418,6 +454,23 @@ const isEdit = <T extends { readonly id?: string | undefined }>(
   change: T,
 ): change is T & { readonly id: string } => change.id !== undefined;
 
+/** 渡さなかった項目は、前のまま。足りなければ undefined */
+function bondInput(
+  given: BondFacts | undefined,
+  before: BondInput | undefined,
+): BondInput | undefined {
+  if (!given) return before;
+  const rate = given.ratePercent === undefined ? before?.rate : rateOfPercent(given.ratePercent);
+  const months = given.interestMonths ?? before?.months;
+  const maturesOn = (given.maturesOn as CalendarDate | undefined) ?? before?.maturesOn;
+  if (rate === undefined || !months || !maturesOn) return undefined;
+  return {
+    ...{ rate, months, maturesOn, notice: before?.notice },
+    retail: given.retail ?? before?.retail,
+    floating: given.floating ?? before?.floating,
+  };
+}
+
 function changedFacts(
   product: Product,
   facts: AssetFacts | undefined,
@@ -426,13 +479,14 @@ function changedFacts(
 ): Product | AssetRefusal {
   if (!facts || Object.values(facts).every((value) => value === undefined)) return product;
   const { asset } = product;
-  if (!asset) return 'invalid-asset';
+  if (!asset || (facts.bond && !isBond(asset))) return 'invalid-asset';
   const { type, code, sector, region, purity } = asset;
   const texts = {
     code: changed(facts.code, code),
     sector: changed(facts.sector, sector),
     region: changed(facts.region, region),
     purity: changed(facts.purity, purity),
+    ...(facts.bond && { bond: bondInput(facts.bond, bondOf(asset)) }),
   };
   let after = assetProblemOr(withAsset(product, { type, ...texts }, at));
   if (typeof after === 'string') return after;
@@ -448,7 +502,7 @@ function changedFacts(
 export function withPayoutRatio(product: Product, given: Given<number>): Product | 'invalid-asset' {
   const { asset } = product;
   if (given === undefined) return product;
-  if (!asset || (given !== null && (isGold(asset) || !isPayoutRatio(given)))) {
+  if (!asset || (given !== null && (!plansDividends(product) || !isPayoutRatio(given)))) {
     return 'invalid-asset';
   }
   return {

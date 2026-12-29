@@ -110,12 +110,14 @@ export const DIVIDEND_PLAN = 'plan';
 /** 配当を足すか、直す画面。入った額は 1 つずつで、ID は短い (`careId`) */
 export const dividendPath = (id: string, recordId = 'new'): string =>
   `/products/${id}/dividends/${recordId}`;
+/** 変動金利の債券の、利率だけを替える画面 */
+export const bondRatePath = (id: string): string => `/products/${id}/rate`;
 /** 会社のことを書く画面 */
 export const profilePath = (id: string): string => `/products/${id}/profile`;
 export const productPath = (id: string): string => `/products/${id}`;
 
 type PartScreen =
-  'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log' | 'split' | 'profile';
+  'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log' | 'split' | 'profile' | 'rate';
 
 export type Route =
   | {
@@ -167,7 +169,7 @@ const ROUTES: Partial<Record<string, Route>> = {
 export function routeOf(path: string): Route | null {
   if (isTopPath(path)) return { screen: topScreen(path) };
   const [, id, part = 'product'] =
-    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle|car-log|split|profile))?$/.exec(
+    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle|car-log|split|profile|rate))?$/.exec(
       path,
     ) ?? [];
   if (id !== undefined) {
@@ -250,5 +252,5 @@ export const isForm = (path: string): boolean =>
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
     ...['lot', 'trade', 'new-trade', 'split', 'quote', 'profile', 'dividend', 'high-dividends'],
-    ...['plan', 'asked'],
+    ...['plan', 'asked', 'rate'],
   ].includes(routeOf(path)?.screen ?? '');

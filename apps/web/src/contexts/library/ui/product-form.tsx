@@ -2,6 +2,7 @@ import {
   accepts,
   type CalendarDate,
   canChangeType,
+  isBond,
   type Kind,
   KINDS,
   MAX_NOTE_LENGTH,
@@ -13,7 +14,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { assetNamesIn, type LotFields } from '../application/asset-input.ts';
+import { assetNamesIn, isRetailBond, type LotFields } from '../application/asset-input.ts';
 import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
@@ -375,7 +376,11 @@ function Form({
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
           {isNew && !isTodo && (
-            <p className="aside">名前だけで保存できます。残りは、いつでも足せます。</p>
+            <p className="aside">
+              {takes('asset') && isBond(input.asset)
+                ? '債券は、名前と、利率と、満期の日だけで保存できます。残りは、いつでも足せます。'
+                : '名前だけで保存できます。残りは、いつでも足せます。'}
+            </p>
           )}
           {isNew && (
             <VaultField
@@ -443,6 +448,7 @@ function Form({
               value={input.asset}
               field={field}
               names={names}
+              vaultId={isNew ? vault?.id : vaultId}
               allows={(type) => editor.start === null || canChangeType(editor.start, type)}
               onChange={(part) => {
                 setInput((before) => ({ ...before, asset: { ...before.asset, ...part } }));
@@ -458,6 +464,7 @@ function Form({
                 field={(name) => field(`lot ${name}`)}
                 names={names}
                 today={today}
+                isAtPar={isRetailBond(input.asset)}
                 onChange={(part) => {
                   setInput(({ first, ...before }) => ({
                     ...before,

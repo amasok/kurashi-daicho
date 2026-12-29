@@ -6,6 +6,7 @@ import {
   dividendTotal,
   type DividendTotal,
   type HeldLot,
+  isBond,
   type LotDividend,
   lotDividend,
   nextHoldOn,
@@ -13,6 +14,7 @@ import {
   daysBetween,
   oneLine,
   paysDividends,
+  plansDividends,
 } from '@torisetsu/domain/library';
 import { type AssetList, listAssets } from './assets.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
@@ -35,13 +37,13 @@ export interface DividendRow {
 }
 
 /** 選んだ人が持っている、金でないもの。配当の予定のないものも入る */
-export const dividendRows = ({ rows }: AssetList): DividendRow[] =>
+export const dividendRows = ({ rows, today }: AssetList): DividendRow[] =>
   rows
     .filter(({ entry, lots }) => paysDividends(entry.product) && lots.length > 0)
     .map(({ entry, lots, figures }) => {
       const found = lots.flatMap((lot, index) => {
         const figure = figures[index];
-        const dividend = figure && lotDividend(entry.product, lot, figure);
+        const dividend = figure && lotDividend(entry.product, lot, figure, today);
         return dividend ? [{ lot, dividend }] : [];
       });
       return {
@@ -51,6 +53,13 @@ export const dividendRows = ({ rows }: AssetList): DividendRow[] =>
         isHigh: entry.product.asset?.highDividend === true,
       };
     });
+
+/** 入るお金の呼び方。まとめの画面では、債券が 1 つでもあれば、利子も入っていると分かるようにする */
+export const incomeName = (products: readonly Pick<ProductEntry['product'], 'asset'>[]): string =>
+  products.some(({ asset }) => isBond(asset)) ? '配当・利子' : '配当';
+/** 1 つの銘柄の画面での呼び方 */
+export const incomeOf = ({ asset }: Pick<ProductEntry['product'], 'asset'>): string =>
+  isBond(asset) ? '利子' : '配当';
 
 /** 銘柄をまたいだ合計。利回りは、合計どうしで割る */
 export const totalOfRows = (rows: readonly DividendRow[]): DividendTotal =>
@@ -84,7 +93,7 @@ export function listYields(all: readonly DividendRow[], only: 'high' | 'all'): Y
     lots.length === 0 ? -2 : (onCost ?? -1);
   return {
     rows: rows
-      .map((row) => ({ ...row, share: total.gross > 0 ? row.total.gross / total.gross : 0 }))
+      .map((row) => ({ ...row, share: total.yearly > 0 ? row.total.yearly / total.yearly : 0 }))
       .sort(
         (a, b) =>
           rank(b) - rank(a) || (b.total.onValue ?? -1) - (a.total.onValue ?? -1) || byName(a, b),
@@ -107,7 +116,7 @@ export interface ComingMonth {
   readonly payments: readonly ComingDividend[];
 }
 
-/** これから 1 年に入る予定。近い月から。どの予定も 1 回ずつ入るので、足すと 1 年の合計になる */
+/** これから 1 年に入る予定。近い月から。どの予定も多くて 1 回ずつ入るので、足すと合計になる */
 export function comingMonths(
   rows: readonly DividendRow[],
   today: CalendarDate,
@@ -214,7 +223,7 @@ export function highChoices(
       isInUse(entry) &&
       entry.locked === null &&
       entry.product.asset !== undefined &&
-      paysDividends(entry.product) &&
+      plansDividends(entry.product) &&
       vaultOf(state, entry)?.canChange !== false,
   );
   const planned = new Map(

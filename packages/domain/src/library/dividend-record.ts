@@ -1,6 +1,6 @@
 import { markItemChecked } from './agent-mark.ts';
 import { isHolding } from './asset.ts';
-import { holdDayOf, isDividendAmount, isMonth, paysDividends } from './dividend.ts';
+import { holdDayOf, isDividendAmount, isMonth, paysDividends, plansDividends } from './dividend.ts';
 import { without } from './entries.ts';
 import { isPrice } from './estimate.ts';
 import { itemKey } from './items.ts';
@@ -55,7 +55,7 @@ export function setDividends(
   now: number,
 ): Product | DividendProblem {
   const { asset, dividends: before = [] } = product;
-  if (!paysDividends(product)) return 'invalid';
+  if (!plansDividends(product)) return 'invalid';
   if (inputs.length > Math.max(MAX_DIVIDENDS, before.length)) return 'too-many';
   const given = inputs.flatMap(({ id }) => (id === undefined ? [] : [id]));
   if (given.some((id) => !before.some((each) => each.id === id))) return 'changed';
@@ -201,7 +201,7 @@ export function withHighDividend(
   now: number,
 ): Product | 'invalid' | 'too-large' {
   const { asset } = product;
-  if (!asset || !paysDividends(product)) return 'invalid';
+  if (!asset || !plansDividends(product)) return 'invalid';
   if ((asset.highDividend ?? false) === isHigh) return product;
   return sized(product, {
     ...product,

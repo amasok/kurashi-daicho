@@ -4,6 +4,8 @@ import {
   careId,
   hasRounds,
   isBarWeight,
+  isAtPar,
+  isBond,
   isGold,
   kindOf,
   latestQuote,
@@ -33,13 +35,14 @@ import {
   splitFields,
   type SplitPlanFields,
   splittableLots,
+  toBondRate,
   toLot,
   toQuote,
   toSplit,
   toSplitPlan,
   weightText,
 } from '../application/asset-input.ts';
-import { parseDecimal } from '../application/price.ts';
+import { parseDecimal, rateText } from '../application/price.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { LotFieldset, lotMistakes, QUOTE_MISTAKES } from './asset-fields.tsx';
@@ -263,6 +266,7 @@ function LotForm({
         today={today}
         isSplit={before !== undefined}
         isTraded={hasTrades}
+        isAtPar={isAtPar(asset)}
         onChange={setPart}
       />
       {split && before && (
@@ -503,7 +507,13 @@ export function QuoteScreen({ on, ...props }: ScreenOf & { on: string | null }) 
     <AssetScreen
       {...props}
       found={found}
-      missing={on !== null && !found ? 'この値段は見つかりません' : null}
+      missing={
+        isAtPar(props.entry?.product.asset)
+          ? '個人向け国債は、評価額が額面のままなので、値段は要りません'
+          : on !== null && !found
+            ? 'この値段は見つかりません'
+            : null
+      }
     >
       {({ key, ...form }) => <QuoteForm key={key} {...form} />}
     </AssetScreen>
@@ -594,7 +604,9 @@ function QuoteForm({
             ? '店の買取価格 (売るときの値段) を入れます。'
             : asset?.type === 'stock-jp'
               ? undefined
-              : '海外のものは、円にした値段を入れます。'
+              : isBond(asset)
+                ? '額面 100 円あたりの値段です。外国の債券は、円にした値段を入れます。'
+                : '海外のものは、円にした値段を入れます。'
         }
       />
       <DateField
@@ -609,6 +621,70 @@ function QuoteForm({
           が入っています。保存すると、置き換えます。
         </p>
       )}
+    </EntryScreen>
+  );
+}
+
+/** 変動金利の債券の、利率だけを替える */
+export function BondRateScreen(props: ScreenOf) {
+  const { bond, rateCheckedAt } = props.entry?.product.asset ?? {};
+  return (
+    <AssetScreen
+      {...props}
+      found={bond && { rate: bond.rate, rateCheckedAt }}
+      missing={
+        props.entry && !(isBond(props.entry.product.asset) && bond?.floating)
+          ? '利率を確かめるのは、変動金利の債券だけです'
+          : null
+      }
+    >
+      {({ key, seen, ...form }) => seen && <BondRateForm key={key} {...form} seen={seen} />}
+    </AssetScreen>
+  );
+}
+
+function BondRateForm({
+  library,
+  writable,
+  entry: { id, product },
+  seen,
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<{ readonly rate: number }>) {
+  const [text, setText] = useState(() => rateText(seen.rate));
+  const form = useEntryForm({
+    mistakes: { rate: '年の利率は、「1.25」のように、小数 3 桁までの % の数字で入れてください。' },
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => (toBondRate(text) === undefined ? 'rate' : null),
+    save: () =>
+      saveBy(async () => {
+        const rate = toBondRate(text);
+        if (rate === undefined) return 'invalid';
+        const problem = await library.entries.setBondRate(id, seen.rate, rate);
+        if (!problem) onDone();
+        return problem;
+      }),
+  });
+  return (
+    <EntryScreen title="利率を確かめる" form={form} disabled={!writable} onBack={onBack}>
+      {isMoved && <Moved />}
+      <p className="current-price">
+        <strong>{calledName(product)}</strong>
+        <span className="aside">前は 年 {rateText(seen.rate)}%</span>
+      </p>
+      <TextField
+        {...form.field('rate')}
+        label="年の利率（%、税を引く前）"
+        inputMode="decimal"
+        required
+        hint="次に入る利子の利率です。同じなら、このまま保存します。"
+        value={text}
+        onChange={setText}
+      />
+      <p className="aside">これから入る利子を計算し直します。入った利子の記録は、変わりません。</p>
     </EntryScreen>
   );
 }

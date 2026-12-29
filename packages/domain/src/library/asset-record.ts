@@ -1,16 +1,19 @@
 import { markItemChecked } from './agent-mark.ts';
 import {
   initialPer,
+  isAtPar,
   isBarCount,
   isBarWeight,
+  isBond,
   isGold,
   isHolding,
   isKnownAssetType,
-  isKnownWrapper,
   isUnitPrice,
   perOf,
   totalWeight,
+  wrappersFor,
 } from './asset.ts';
+import { interestMonths, isBondRate } from './bond.ts';
 import type { CalendarDate } from './calendar-date.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
@@ -22,6 +25,7 @@ import { oneLine } from './links.ts';
 import {
   type Asset,
   type AssetProfile,
+  type Bond,
   type Lot,
   MAX_ASSET_TEXT_LENGTH,
   MAX_LOTS,
@@ -50,15 +54,16 @@ import {
 type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
-/** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
+export type BondInput = InputOf<Bond, 'rate' | 'months' | 'maturesOn'>;
+/** 省いた項目と、空の文字列は、なくす。`bond` だけは、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
 export type AssetInput = InputOf<
   Omit<
     Asset,
     | ('per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt')
-    | ('settlesNextDay' | 'distribution')
+    | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt')
   >,
   'type'
->;
+> & { readonly bond?: BondInput | undefined };
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;
 /** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit`。積立と再投資は `setPlan` で変える */
 export type LotInput = InputOf<Omit<Lot, 'split' | 'plans' | 'reinvests'>, 'id' | 'quantity'> & {
@@ -83,7 +88,15 @@ export type AssetProblem =
   | TradeLimit;
 
 /** 種類を替えると、当てはまらなくなるもの */
-const FUND_FIELDS = ['per', 'settlesNextDay', 'distribution'] as const;
+const TYPE_FIELDS = [
+  'per',
+  'settlesNextDay',
+  'distribution',
+  'bond',
+  'rateCheckedAt',
+] as const satisfies readonly (keyof Asset)[];
+/** 債券では使わないもの */
+const DIVIDEND_FIELDS = ['highDividend', 'payoutRatio', 'dividendsCheckedAt'] as const;
 const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
 /**
@@ -124,13 +137,68 @@ export function withAsset(
     return 'invalid';
   }
   const per = initialPer(type);
+  const bond = isBond({ type }) ? toBond(input.bond ?? before?.bond, before?.bond) : undefined;
+  if (isBond({ type }) && !bond) return 'invalid';
   const asset = {
-    ...without(before ?? {}, [...ASSET_TEXTS, ...(isKept ? [] : FUND_FIELDS)]),
+    ...without(before ?? {}, [
+      ...ASSET_TEXTS,
+      ...(isKept ? [] : TYPE_FIELDS),
+      ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
+    ]),
     type,
+    ...(bond && { bond, ...rateChecked(bond, before, now) }),
     ...(!isKept && per !== 1 && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
   };
   return sized(product, { ...markItemChecked(product, 'asset'), asset, editedAt: now });
+}
+
+/** @returns 決まりに合わなければ undefined。直していなければ、範囲を外れた値も残す */
+function toBond(input: BondInput | undefined, found: Bond | undefined): Bond | undefined {
+  if (!input || input === found) return found;
+  const { rate, maturesOn, retail, floating, notice } = input;
+  const months = isEqual(input.months, found?.months) ? input.months : interestMonths(input);
+  if (!isBondRate(rate) && rate !== found?.rate) return undefined;
+  // 利子のない債券は、利率を 0 にする
+  if (months.length === 0 && rate > 0 && !(found?.months.length === 0 && rate === found.rate)) {
+    return undefined;
+  }
+  return {
+    ...without(found ?? {}, ['retail', 'floating', 'notice']),
+    ...{ rate, months, maturesOn },
+    ...(retail && { retail }),
+    ...(floating && { floating }),
+    ...(notice && { notice }),
+  };
+}
+
+/** 変動金利だけに付ける。利率を替えていなければ、前に確かめた時刻のまま */
+const rateChecked = (
+  { rate, floating }: Bond,
+  before: Asset | undefined,
+  now: number,
+): Pick<Asset, 'rateCheckedAt'> =>
+  floating ? { rateCheckedAt: (rate === before?.bond?.rate && before.rateCheckedAt) || now } : {};
+
+/** 変動金利の利率を確かめた。同じ利率でも、確かめた時刻は進む */
+export function withRate(
+  product: Product,
+  rate: number,
+  now: number,
+): Product | 'invalid' | 'too-large' {
+  const { asset } = product;
+  if (!accepts(kindOf(product), 'asset') || !isBond(asset) || !asset?.bond?.floating) {
+    return 'invalid';
+  }
+  const { bond } = asset;
+  if (!isBondRate(rate)) return 'invalid';
+  // 利子の入る月がなければ、利率だけを付けない
+  if (rate > 0 && rate !== bond.rate && bond.months.length === 0) return 'invalid';
+  return sized(product, {
+    ...markItemChecked(product, 'asset'),
+    asset: { ...asset, bond: { ...bond, rate }, rateCheckedAt: now },
+    editedAt: now,
+  });
 }
 
 /** 会社のことを替える。空にすると、なくす */
@@ -401,7 +469,7 @@ export function setQuote(
   before?: CalendarDate,
 ): Product | AssetProblem {
   const { quotes = [] } = product;
-  if (!accepts(kindOf(product), 'asset')) return 'invalid';
+  if (!accepts(kindOf(product), 'asset') || isAtPar(product.asset)) return 'invalid';
   const source = quotes.find(({ on }) => on === (before ?? quote.on));
   if (before !== undefined && !source) return 'changed';
   if (!isUnitPrice(quote.price) && quote.price !== source?.price) return 'invalid';
@@ -438,7 +506,11 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
     !((hasBars ? isBarCount(quantity) : isHolding(quantity)) || isKept('quantity')) ||
     !((hasBars ? isBarWeight(weight) : weight === undefined) || isKept('weight')) ||
     !(cost === undefined || isUnitPrice(cost) || isKept('cost')) ||
-    !(wrapper === undefined || (isKnownWrapper(wrapper) && !hasBars) || isKept('wrapper')) ||
+    !(
+      wrapper === undefined ||
+      wrappersFor(product.asset).some((known) => known === wrapper) ||
+      isKept('wrapper')
+    ) ||
     texts.some(([name, text]) => !fits(text, MAX_ASSET_TEXT_LENGTH, found?.[name]))
   ) {
     return undefined;

@@ -64,7 +64,7 @@ describe('調べ直すもの', () => {
     ] as Partial<Product>[]) {
       expect([fields, staleOf({ ...bare, ...fields })]).toEqual([fields, []]);
     }
-    expect([needsQuotes({}), needsQuotes(product())]).toEqual([false, true]);
+    expect([needsQuotes({}, TODAY), needsQuotes(product(), TODAY)]).toEqual([false, true]);
   });
 });
 

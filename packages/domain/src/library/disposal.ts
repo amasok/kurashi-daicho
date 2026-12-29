@@ -1,13 +1,14 @@
 import type { Disposal, NewerProduct, Product } from './product.ts';
 
 /** どうやって手放したか */
-export const DISPOSAL_WAYS = ['sold', 'given', 'discarded'] as const;
+export const DISPOSAL_WAYS = ['sold', 'given', 'discarded', 'matured'] as const;
 export type DisposalWay = (typeof DISPOSAL_WAYS)[number];
 
 export const DISPOSAL_NAMES: Record<DisposalWay, string> = {
   sold: '売った',
   given: '譲った',
   discarded: '捨てた',
+  matured: '満期で返ってきた',
 };
 
 export const isKnownHow = (how: string): how is DisposalWay =>

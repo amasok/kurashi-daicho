@@ -340,7 +340,7 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   await look(page, '23-refresh-price');
   await fill(page, { '1 g の値段（円）': '20000' });
   await pressReady(page, '保存する');
-  await expect(page.getByText('値段の更新が要るものは、ありません。')).toBeVisible();
+  await expect(page.getByText('更新が要るものは、ありません。')).toBeVisible();
   await button(page, '戻る').click();
   await expect(band).toContainText('28,875,000円');
   await expect(page.getByRole('link', { name: /値段の更新が要るもの/ })).toHaveCount(0);

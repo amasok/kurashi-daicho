@@ -1,4 +1,10 @@
-import { type CalendarDate, isUntaxed, oneLine } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  interestOf,
+  isUntaxed,
+  oneLine,
+  plansDividends,
+} from '@torisetsu/domain/library';
 import { type ReactNode, useMemo, useState } from 'react';
 import { holdingText, typeName } from '../application/asset-input.ts';
 import { holderChoice, listAssets } from '../application/assets.ts';
@@ -7,17 +13,19 @@ import {
   type DividendRow,
   dividendRows,
   highChoices,
+  incomeName,
   listHolds,
   listYields,
   monthlyNets,
   shareRows,
   totalOfRows,
 } from '../application/dividends.ts';
+import { rateText } from '../application/price.ts';
 import { type LibraryState, shownVaultOf, type WriteProblem } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { shareText } from './asset-money.tsx';
-import { wrapperText } from './asset.tsx';
-import { TAX_NOTE } from './dividend-form.tsx';
+import { wrapperText } from './asset-fields.tsx';
+import { taxNote } from './dividend-form.tsx';
 import { Excluded, Unplanned, yieldText } from './dividends.tsx';
 import { SectionHead } from './entry-sections.tsx';
 import { EntryScreen, useEntryForm } from './fields.tsx';
@@ -58,7 +66,10 @@ function useDividendRows(state: LibraryState, today: CalendarDate) {
       ),
     [entries, vaultId, chosen, today, hidden],
   );
-  return { options, chosen, rows, vault, hidden };
+  const income = incomeName(
+    rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])),
+  );
+  return { options, chosen, rows, vault, hidden, income };
 }
 
 function Frame({
@@ -109,16 +120,16 @@ function Frame({
 export function DividendPlanScreen({ today, ...props }: Props) {
   const { state, navigation } = props;
   const choice = useDividendRows(state, today);
-  const { rows, hidden } = choice;
+  const { rows, hidden, income } = choice;
   const months = useMemo(() => comingMonths(rows, today, hidden), [rows, today, hidden]);
   const shares = shareRows(rows, hidden);
   const holds = listHolds(rows, today);
   const { gross, net } = totalOfRows(rows);
   return (
-    <Frame {...props} title="配当の予定" choice={choice}>
+    <Frame {...props} title={`${income}の予定`} choice={choice}>
       {months.length === 0 ? (
         <p className="text">
-          配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。
+          配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。
         </p>
       ) : (
         <>
@@ -165,7 +176,7 @@ export function DividendPlanScreen({ today, ...props }: Props) {
                 </li>
               ))}
             </ul>
-            <p className="aside">税を引く前の、1 年の額です。</p>
+            <p className="aside">税を引く前の、これから 1 年に入る額です。</p>
           </section>
           {holds.length > 0 && (
             <section className="section" aria-label="近いうちに決まる日">
@@ -216,7 +227,12 @@ export function DividendPlanScreen({ today, ...props }: Props) {
           </section>
           <div className="note">
             <p>登録した額で計算した目安です。配当は、変わったり、なくなったりします。</p>
-            <p>{TAX_NOTE}</p>
+            {income !== '配当' && (
+              <p>
+                利子は、いまの利率で計算しています。満期の後の分は入れていません。途中で買ったときの経過利子と、為替は計算していません。
+              </p>
+            )}
+            <p>{taxNote(income !== '配当')}</p>
           </div>
         </>
       )}
@@ -233,6 +249,7 @@ function PaymentRow({
 }) {
   const countText = useCountText();
   const { product } = entry;
+  const interest = interestOf(product.asset);
   const place = [lot.holder && oneLine(lot.holder), lot.wrapper && wrapperText(lot.wrapper)]
     .filter(Boolean)
     .join(SPACE);
@@ -243,7 +260,16 @@ function PaymentRow({
           <strong>{calledName(product)}</strong>
           {place !== '' && <span>{place}</span>}
           <span>
-            {countText(holdingText(product.asset, lot))} × <Amount value={dividend.amount} />
+            {countText(holdingText(product.asset, lot))}{' '}
+            {interest ? (
+              <span className="whole">
+                × 年 {rateText(interest.rate)}% ÷ {interest.months.length} 回
+              </span>
+            ) : (
+              <>
+                × <Amount value={dividend.amount} />
+              </>
+            )}
           </span>
         </div>
         <strong className="row-amount">
@@ -281,24 +307,28 @@ function MonthBars({ nets }: { nets: readonly number[] }) {
 export function YieldScreen({ today, ...props }: Props) {
   const { state, navigation } = props;
   const choice = useDividendRows(state, today);
-  const { rows, hidden } = choice;
+  const { rows, hidden, income } = choice;
   const hasHigh = rows.some(({ isHigh }) => isHigh);
   const [picked, setOnly] = useState<'high' | 'all' | null>(null);
   // 1 つも印がなければ、空の一覧から始めない
   const only = picked ?? (hasHigh ? 'high' : 'all');
+  // 債券しか持っていなければ、印を付けるものがない
+  const canPick = rows.length === 0 || rows.some(({ entry }) => plansDividends(entry.product));
   const list = listYields(rows, only);
   const { total } = list;
   return (
-    <Frame {...props} title="配当利回り" choice={choice}>
-      <Filter
-        label="どの銘柄"
-        options={[
-          ['high', '高配当だけ'],
-          ['all', '配当のあるものすべて'],
-        ]}
-        chosen={only}
-        onChoose={setOnly}
-      />
+    <Frame {...props} title={income === '配当' ? '配当利回り' : '利回り'} choice={choice}>
+      {canPick && (
+        <Filter
+          label="どの銘柄"
+          options={[
+            ['high', '高配当だけ'],
+            ['all', `${income}のあるものすべて`],
+          ]}
+          chosen={only}
+          onChoose={setOnly}
+        />
+      )}
       {list.rows.length === 0 ? (
         <p className="text">
           {only === 'high'
@@ -311,7 +341,7 @@ export function YieldScreen({ today, ...props }: Props) {
             <p>
               {list.rows.length} 銘柄{SPACE}
               <span className="whole">
-                1 年の配当 <Amount value={total.gross} />
+                1 年の{income} <Amount value={total.yearly} />
                 （税を引く前）
               </span>
             </p>
@@ -324,7 +354,7 @@ export function YieldScreen({ today, ...props }: Props) {
                 <th scope="col">銘柄</th>
                 <th scope="col">買った額で</th>
                 <th scope="col">いまの値段で</th>
-                {!hidden && <th scope="col">配当の割合</th>}
+                {!hidden && <th scope="col">{income === '配当' ? '配当の割合' : '割合'}</th>}
               </tr>
             </thead>
             <tbody>
@@ -337,24 +367,27 @@ export function YieldScreen({ today, ...props }: Props) {
                 <th scope="row">全体</th>
                 <td>{yieldText(total.onCost)}</td>
                 <td>{yieldText(total.onValue)}</td>
-                {!hidden && <td>{total.gross > 0 ? '100%' : 'まだ'}</td>}
+                {!hidden && <td>{total.yearly > 0 ? '100%' : 'まだ'}</td>}
               </tr>
             </tfoot>
           </table>
         </>
       )}
-      <button
-        type="button"
-        className="button"
-        onClick={() => {
-          navigation.goTo(HIGH_DIVIDENDS_PATH);
-        }}
-      >
-        高配当の銘柄を選ぶ
-      </button>
+      {canPick && (
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            navigation.goTo(HIGH_DIVIDENDS_PATH);
+          }}
+        >
+          高配当の銘柄を選ぶ
+        </button>
+      )}
       <div className="note">
-        <p>買った額での利回りは、1 年の配当 ÷ 買った額。</p>
-        <p>いまの値段での利回りは、1 年の配当 ÷ いまの評価額。</p>
+        <p>買った額での利回りは、1 年の{income} ÷ 買った額。</p>
+        <p>いまの値段での利回りは、1 年の{income} ÷ いまの評価額。</p>
+        {income !== '配当' && <p>債券は、満期が近くても、利率どおりの 1 年分で計算します。</p>}
         <p>どちらも税を引く前で、全体は、合計どうしで割っています。</p>
       </div>
     </Frame>
@@ -402,7 +435,7 @@ function YieldRow({
         <span>
           {isPlanned ? (
             <>
-              1 年 <Amount value={total.gross} />
+              1 年 <Amount value={total.yearly} />
             </>
           ) : (
             '配当の予定なし'

@@ -7,8 +7,10 @@ import {
   latestQuote,
   pastDates,
   type Product,
+  rateOfPercent,
   setQuote,
   staleItemsOf,
+  withRate,
 } from '@torisetsu/domain/library';
 import {
   assetProblemOr,
@@ -18,6 +20,7 @@ import {
   isJustChecked,
   losesDividends,
   pricedPer,
+  shownBond,
   shownQuote,
   withDividends,
   withPayoutRatio,
@@ -30,7 +33,7 @@ import { openPage, type ReadRefusal } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
-// 更新が要る資産を返し、値段・配当・会社のことを更新する (docs/assets.md の「エージェント」)
+// 更新が要る資産を返し、値段・債券の利率・配当・会社のことを更新する (docs/assets.md の「エージェント」)
 
 /**
  * 更新が要る資産だけを、1 回で読める分から返す。積立と再投資で足りない日も、日付だけを返し、額は返さない。数・買値・持ち主・口座・保管場所・評価額は返さない。
@@ -92,7 +95,7 @@ function staleOf(
   const { type, code, purity } = asset;
   return [
     {
-      ...{ id, name, code, type, purity },
+      ...{ id, name, code, type, purity, bond: shownBond(product) },
       pricedPer: pricedPer(product),
       last: shownQuote(product, today),
       stale,
@@ -120,6 +123,8 @@ export interface AssetUpdate {
   readonly priceChecked?: boolean | undefined;
   /** `pastDates` で頼んだ日の値段 */
   readonly dates?: readonly PastPrice[] | undefined;
+  /** 変動金利の債券の、年の利率 (%) */
+  readonly ratePercent?: number | undefined;
   readonly dividends?: readonly DividendRound[] | undefined;
   readonly payoutRatio?: number | undefined;
   readonly profile?: string | undefined;
@@ -292,7 +297,7 @@ const isJump = (price: number, last: number): boolean => price > last * 2 || pri
 /** @returns 何も変わらなければ、渡された記録をそのまま返す */
 function applyUpdate(
   product: Product,
-  { price, priceOn, priceChecked, dividends, payoutRatio, profile }: AssetUpdate,
+  { price, priceOn, priceChecked, ratePercent, dividends, payoutRatio, profile }: AssetUpdate,
   today: CalendarDate,
   at: number,
 ): Product | AssetUpdateRefusal {
@@ -301,6 +306,7 @@ function applyUpdate(
       price === undefined || priceOn === undefined
         ? now
         : withPrice(now, { price, on: priceOn as CalendarDate, priceChecked }, today, at),
+    (now) => (ratePercent === undefined ? now : checkedRate(now, ratePercent, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
     (now) => (payoutRatio === now.asset?.payoutRatio ? now : withPayoutRatio(now, payoutRatio)),
     (now) => (profile === undefined ? now : changedProfile(now, profile, today, at)),
@@ -313,6 +319,14 @@ function applyUpdate(
   }
   const { agent } = product;
   return after !== product && agent ? { ...after, agent } : after;
+}
+
+function checkedRate(product: Product, percent: number, at: number): Product | AssetRefusal {
+  const { asset } = product;
+  const rate = rateOfPercent(percent);
+  return asset?.bond?.floating && asset.bond.rate === rate && isJustChecked(asset.rateCheckedAt, at)
+    ? product
+    : assetProblemOr(withRate(product, rate, at));
 }
 
 function changedProfile(product: Product, text: string, today: CalendarDate, at: number) {

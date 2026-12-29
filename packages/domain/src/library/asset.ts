@@ -16,12 +16,13 @@ import { nameKey } from './similar.ts';
 
 type AnyProduct = Product | NewerProduct;
 
-export const ASSET_TYPES = ['stock-jp', 'stock-foreign', 'fund', 'gold', 'other'] as const;
+export const ASSET_TYPES = ['stock-jp', 'stock-foreign', 'fund', 'bond', 'gold', 'other'] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
 export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
   'stock-jp': '日本株',
   'stock-foreign': '海外株・ETF',
   fund: '投資信託',
+  bond: '債券',
   gold: '金',
   other: 'ほか',
 };
@@ -48,12 +49,24 @@ export const WRAPPER_NAMES: Readonly<Record<Wrapper, string>> = {
 };
 export const isKnownWrapper = (wrapper: string): wrapper is Wrapper =>
   WRAPPERS.some((known) => known === wrapper);
+/** 債券は、NISA と iDeCo では買えない */
+const BOND_WRAPPERS: readonly Wrapper[] = ['specific', 'general'];
+/** 選べる口座の区分。金にはない */
+export const wrappersFor = (asset: Pick<Asset, 'type'> | undefined): readonly Wrapper[] =>
+  isGold(asset) ? [] : isBond(asset) ? BOND_WRAPPERS : WRAPPERS;
 
 export const isGold = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'gold';
+export const isBond = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'bond';
+/** 個人向け国債。値段は動かず、評価額はいつも額面のまま */
+export const isAtPar = (asset: Pick<Asset, 'type' | 'bond'> | undefined): boolean =>
+  isBond(asset) && asset?.bond?.retail === true;
 
 /** 投資信託の値段は、10,000 口あたり */
 const FUND_UNITS = 10_000;
-export const initialPer = (type: string): number => (type === 'fund' ? FUND_UNITS : 1);
+/** 債券の数は額面 (円) で、値段は額面 100 円あたり */
+export const PAR = 100;
+export const initialPer = (type: string): number =>
+  type === 'fund' ? FUND_UNITS : type === 'bond' ? PAR : 1;
 /** 値段がいくつ分か */
 export const perOf = (asset: Pick<Asset, 'type' | 'per'> | undefined): number =>
   asset?.per ?? initialPer(asset?.type ?? '');
@@ -127,6 +140,12 @@ export const latestQuote = (
   product: Pick<AnyProduct, 'quotes'>,
   today: CalendarDate,
 ): Quote | undefined => quotesOf(product, today).at(-1);
+
+/** 評価額に使う、いまの値段。個人向け国債は、額面のまま */
+export const assetPriceOf = (
+  product: Pick<AnyProduct, 'asset' | 'quotes'>,
+  today: CalendarDate,
+): number | undefined => (isAtPar(product.asset) ? PAR : latestQuote(product, today)?.price);
 
 /** 値段を、確かめてから古いとみなすまで (ミリ秒) */
 const QUOTE_LIFETIME = 24 * 60 * 60 * 1000;

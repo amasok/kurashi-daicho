@@ -1,5 +1,6 @@
 import {
   accepts,
+  awaitsReturn,
   type CalendarDate,
   type KindRule,
   kindOf,
@@ -105,6 +106,19 @@ export function ProductScreen({
   /** 資産は、写真がなければ、題の横に小さな絵を出す。黄色の帯は、評価額に使う */
   const isSmall = isAsset && product.picture === undefined;
   const isAbove = rule.documents === 'above-deadlines';
+  const dispose = !viewOnly && !disposed && accepts(kind, 'disposal') && (
+    <Dispose
+      library={library}
+      entry={entry}
+      today={today}
+      disabled={!canEdit}
+      onDone={() => {
+        setMoved(partingOf(product).moved);
+      }}
+    />
+  );
+  /** 満期の来た債券。することがあるので、上に出す */
+  const isBack = dispose !== false && awaitsReturn(product, today);
   const documents = (
     <Documents
       library={library}
@@ -181,6 +195,14 @@ export function ProductScreen({
           />
         )}
         {isAsset && <AssetTotals entry={entry} today={today} />}
+        {isBack && (
+          <div className="stack">
+            <p className="note">
+              満期が来ました。お金が返ってきたら、「返ってきた」を押してください。
+            </p>
+            {dispose}
+          </div>
+        )}
         {isAsset && <AssetSections {...sections} />}
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
@@ -227,18 +249,7 @@ export function ProductScreen({
               )}
             </>
           ) : (
-            !viewOnly &&
-            accepts(kind, 'disposal') && (
-              <Dispose
-                library={library}
-                entry={entry}
-                today={today}
-                disabled={!canEdit}
-                onDone={() => {
-                  setMoved(partingOf(product).moved);
-                }}
-              />
-            )
+            !isBack && dispose
           )}
           {!viewOnly && vault && !waitsForChoice(entry) && (
             <Move

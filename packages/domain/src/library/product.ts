@@ -355,6 +355,26 @@ export interface Asset {
   /** 積立は、注文の翌営業日の基準価額で買う。海外の投資信託に多い */
   readonly settlesNextDay?: boolean;
   readonly distribution?: Distribution;
+  /** 債券だけ */
+  readonly bond?: Bond;
+  /** 変動金利の利率を、いつ確かめたか (ミリ秒) */
+  readonly rateCheckedAt?: number;
+}
+
+/** 債券の決まり。範囲を外れた値の扱いは `bond.ts` */
+export interface Bond {
+  /** 年の利率。0.001 % を 1 とする整数。`Loan` と同じ */
+  readonly rate: number;
+  /** 利子の入る月。利子のない債券は、空 */
+  readonly months: readonly number[];
+  /** 満期の日 */
+  readonly maturesOn: CalendarDate;
+  /** 個人向け国債。値段は動かず、額面のまま */
+  readonly retail?: boolean;
+  /** 変動金利 */
+  readonly floating?: boolean;
+  /** 満期の何日前に知らせるか。[] なら知らせない。なければ `bond.ts` の初めの値 */
+  readonly notice?: readonly number[];
 }
 
 /** 投資信託の決算日。分配金を再投資する日 */
@@ -953,6 +973,15 @@ const DISTRIBUTION = {
   months: (value) => Array.isArray(value) && value.every(isNumber),
 } satisfies Record<keyof Distribution, Check>;
 
+const BOND = {
+  rate: isNumber,
+  months: (value) => Array.isArray(value) && value.every(isNumber),
+  maturesOn: isDate,
+  retail: optional(isBoolean),
+  floating: optional(isBoolean),
+  notice: optional(isNotice),
+} satisfies Record<keyof Bond, Check>;
+
 const ASSET = {
   type: isAnyText,
   code: optional(isAnyText),
@@ -966,6 +995,8 @@ const ASSET = {
   profile: optional(fieldsOf(PROFILE)),
   settlesNextDay: optional(isBoolean),
   distribution: optional(fieldsOf(DISTRIBUTION)),
+  bond: optional(fieldsOf(BOND)),
+  rateCheckedAt: optional(isTime),
 } satisfies Record<keyof Asset, Check>;
 
 const SPLIT = {
@@ -1216,6 +1247,7 @@ export const KNOWN_FIELDS = {
   plan: Object.keys(PLAN),
   term: Object.keys(TERM),
   distribution: Object.keys(DISTRIBUTION),
+  bond: Object.keys(BOND),
   dividend: Object.keys(DIVIDEND),
   dividendLog: Object.keys(DIVIDEND_LOG),
   trade: Object.keys(TRADE),

@@ -233,6 +233,30 @@ export const stock: Product = {
   editedAt: 1000,
 };
 
+/** 2 人で持っている、個人向け国債の変動 10 年 */
+export const bond: Product = {
+  format: 1,
+  kind: 'asset',
+  name: '個人向け国債 変動10年 第 0 回',
+  asset: {
+    ...{ type: 'bond', per: 100 },
+    bond: {
+      ...{ rate: 1250, months: [6, 12], maturesOn: date('2036-12-15') },
+      ...{ retail: true, floating: true },
+    },
+  },
+  lots: [
+    {
+      ...{ id: careIdOf(1), holder: 'はると', account: 'ひかり証券', wrapper: 'specific' },
+      quantity: 1_000_000,
+    },
+    { id: careIdOf(2), holder: 'みお', quantity: 500_000 },
+  ],
+  warranties: [],
+  documents: [],
+  editedAt: 1000,
+};
+
 /** 1 kg のバー 3 本 */
 export const gold: Product = {
   format: 1,
