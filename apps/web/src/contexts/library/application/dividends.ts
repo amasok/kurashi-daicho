@@ -5,7 +5,7 @@ import {
   dividendsOf,
   dividendTotal,
   type DividendTotal,
-  type Lot,
+  type HeldLot,
   type LotDividend,
   lotDividend,
   nextHoldOn,
@@ -28,7 +28,7 @@ const byName = (a: { readonly entry: ProductEntry }, b: { readonly entry: Produc
 export interface DividendRow {
   readonly entry: ProductEntry;
   /** 選んだ人の持ち分のうち、配当の分かるもの */
-  readonly lots: readonly { readonly lot: Lot; readonly dividend: LotDividend }[];
+  readonly lots: readonly { readonly lot: HeldLot; readonly dividend: LotDividend }[];
   readonly total: DividendTotal;
   /** 高配当の印 */
   readonly isHigh: boolean;
@@ -97,7 +97,7 @@ export function listYields(all: readonly DividendRow[], only: 'high' | 'all'): Y
 /** これから入る、1 つの持ち分の 1 回分 */
 export interface ComingDividend extends DividendPayment {
   readonly entry: ProductEntry;
-  readonly lot: Lot;
+  readonly lot: HeldLot;
 }
 
 export interface ComingMonth {

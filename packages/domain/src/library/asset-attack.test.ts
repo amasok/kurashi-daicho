@@ -1,6 +1,7 @@
 // 資産の計算・分割・まとめ方を、壊しにいく (docs/assets.md)。値は架空のもの
 import { describe, expect, it } from 'vitest';
-import { assetTotal, lotFigures, latestQuote } from './asset.ts';
+import { assetTotal, latestQuote } from './asset.ts';
+import { heldLot, lotFigures } from './holding.ts';
 import { addLot, removeQuote, replaceLot, setQuote, splitLot, undoSplit } from './asset-record.ts';
 import type { CalendarDate } from './calendar-date.ts';
 import { mergeProducts } from './merge.ts';
@@ -30,7 +31,7 @@ function random(seed: number) {
 describe('円の掛け算', () => {
   const stockOf = (per: number) => ({ asset: { type: 'other', per } });
   const value = (quantity: number, price: number, per = 1) =>
-    lotFigures(stockOf(per), { id: careIdOf(1), quantity }, price).value;
+    lotFigures(stockOf(per), heldLot(stockOf(per), { id: careIdOf(1), quantity }), price).value;
 
   it('小数 4 桁どうしを掛けても、整数の計算と同じになる', () => {
     const next = random(7);
@@ -76,7 +77,9 @@ describe('円の掛け算', () => {
     expect(parseProduct(JSON.stringify(record)).status).toBe('editable');
     const price = latestQuote(record, date('2026-12-29'))?.price;
     expect(price).toBe(2650);
-    const total = assetTotal((record.lots ?? []).map((lot) => lotFigures(record, lot, price)));
+    const total = assetTotal(
+      (record.lots ?? []).map((lot) => lotFigures(record, heldLot(record, lot), price)),
+    );
     expect(total).toMatchObject({ value: 1500 * 2650, unvalued: 1, uncosted: 1 });
     const edited = done(replaceLot(record, { ...odd, holder: 'みお' }, 2000));
     expect(edited.lots?.at(-1)).toEqual({ ...odd, holder: 'みお' });
@@ -89,7 +92,9 @@ describe('円の掛け算', () => {
 
 describe('精錬分割', () => {
   const costOf = (product: Product) =>
-    assetTotal((product.lots ?? []).map((lot) => lotFigures(product, lot, undefined))).cost ?? 0;
+    assetTotal(
+      (product.lots ?? []).map((lot) => lotFigures(product, heldLot(product, lot), undefined)),
+    ).cost ?? 0;
   const plan = { id: careIdOf(1), on: date('2024-09-03') };
 
   it('重さと本数と一部の数を変えても、買った額はずれず、取り消すと元に戻る', () => {
@@ -135,7 +140,10 @@ describe('精錬分割', () => {
   it('受け取った本数より多く持っている記録は、買った額を出さない', () => {
     const split = { on: plan.on, weight: 1000, quantity: 1, into: 10 };
     const lot: Lot = { id: careIdOf(1), quantity: 11, weight: 100, cost: 4000, split };
-    expect(lotFigures(gold, lot, 20_000)).toEqual({ value: 22_000_000, cost: undefined });
+    expect(lotFigures(gold, heldLot(gold, lot), 20_000)).toEqual({
+      value: 22_000_000,
+      cost: undefined,
+    });
   });
 });
 

@@ -1,4 +1,5 @@
 import { type CareRecord, type CareTask, MAX_CARE_RECORDS, type Product } from './product.ts';
+import { withRemoved } from './removed.ts';
 
 // メンテをやった記録は、数の上限を超えたら外す。古い順だけで外すと、毎週の洗車が、数年に 1 度の
 // バッテリー交換を押し出し、次の目安が出なくなる。いちばん多いやることの中から、古いものを外す
@@ -55,11 +56,7 @@ export function droppedCareRecords(before: WithLog, after: WithLog): CareRecord[
   );
 }
 
-interface CareVersions {
-  readonly base: Pick<Product, 'care' | 'careLog'> | null;
-  readonly mine: Pick<Product, 'care' | 'careLog'>;
-  readonly theirs: Pick<Product, 'care' | 'careLog'>;
-}
+type WithCare = Pick<Product, 'care' | 'careLog'>;
 
 /**
  * 片方がやることを消し、もう片方がそれを直すか「やった」なら、やることも、一緒に消えた記録も戻す。
@@ -71,30 +68,16 @@ interface CareVersions {
 export function withRemovedCare(
   tasks: readonly CareTask[],
   records: readonly CareRecord[],
-  { base, mine, theirs }: CareVersions,
+  versions: { readonly base: WithCare | null; readonly mine: WithCare; readonly theirs: WithCare },
 ): { readonly care: readonly CareTask[]; readonly careLog: readonly CareRecord[] } {
-  const listed = idsOf(tasks);
-  const needed = new Set(records.map(({ taskId }) => taskId));
-  const others = new Map(
-    [base, mine, theirs].flatMap((version) => (version?.care ?? []).map((task) => [task.id, task])),
+  const partsOf = ({ care = [], careLog = [] }: WithCare) => ({ owners: care, parts: careLog });
+  const { owners, parts } = withRemoved(
+    { owners: tasks, parts: records },
+    {
+      base: versions.base && partsOf(versions.base),
+      ...{ mine: partsOf(versions.mine), theirs: partsOf(versions.theirs) },
+    },
+    ({ taskId }) => taskId,
   );
-  const care = [
-    ...tasks,
-    ...[...others.values()].filter(({ id }) => needed.has(id) && !listed.has(id)),
-  ];
-  const [before, kept, known] = [idsOf(base?.care), idsOf(care), idsOf(records)];
-  const removedWith = (removing: CareVersions['mine'], other: CareVersions['mine']) => {
-    const left = idsOf(removing.care);
-    return (other.careLog ?? []).filter(
-      ({ id, taskId }) =>
-        before.has(taskId) && !left.has(taskId) && kept.has(taskId) && !known.has(id),
-    );
-  };
-  return {
-    care,
-    careLog: [...records, ...removedWith(mine, theirs), ...removedWith(theirs, mine)],
-  };
+  return { care: owners, careLog: parts };
 }
-
-const idsOf = (list: readonly { readonly id: string }[] = []): ReadonlySet<string> =>
-  new Set(list.map(({ id }) => id));

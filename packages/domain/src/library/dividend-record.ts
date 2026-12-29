@@ -1,5 +1,4 @@
 import { markItemChecked } from './agent-mark.ts';
-import { shortHash } from './asset-record.ts';
 import { isHolding } from './asset.ts';
 import { holdDayOf, isDividendAmount, isMonth, paysDividends } from './dividend.ts';
 import { without } from './entries.ts';
@@ -14,6 +13,7 @@ import {
 } from './product.ts';
 import { dividendRecordsWithin } from './purchase-limit.ts';
 import { sized } from './record-input.ts';
+import { shortHash } from './short-hash.ts';
 
 // 配当の予定・実際に入った額・高配当の印を、足す・直す・消す (docs/assets.md の A-3)。知らない項目は残し、
 // 前から入っている範囲を外れた値は、断らない

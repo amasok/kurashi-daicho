@@ -3,6 +3,8 @@ import {
   ASSET_TYPE_NAMES,
   type AssetInput,
   type CalendarDate,
+  type HeldLot,
+  heldLots,
   isBarCount,
   isBarWeight,
   isGold,
@@ -21,6 +23,7 @@ import {
   type Split,
   type SplitInput,
   type SplitPlan,
+  splitSourceOf,
   totalWeight,
 } from '@torisetsu/domain/library';
 import { parseDecimal, parsePrice, parseUnitPrice } from './price.ts';
@@ -218,12 +221,15 @@ export function toSplit(
   return { on, shop: fields.shop, fee, weight, quantity, into };
 }
 
+type Held = Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+
 /** 精錬分割できるバー */
-export const splittableLots = ({ asset, lots = [] }: Pick<Product, 'asset' | 'lots'>): Lot[] =>
-  isGold(asset)
-    ? lots.filter(
-        ({ split, weight, quantity }) => !split && isBarWeight(weight) && isBarCount(quantity),
-      )
+export const splittableLots = (product: Held): (HeldLot & { readonly quantity: number })[] =>
+  isGold(product.asset)
+    ? heldLots(product).flatMap((lot) => {
+        const { split, weight, quantity } = lot;
+        return !split && isBarWeight(weight) && isBarCount(quantity) ? [{ ...lot, quantity }] : [];
+      })
     : [];
 
 export type SplitPlanMistake = Exclude<keyof SplitPlanFields, 'id'> | 'heavier';
@@ -231,7 +237,7 @@ export type SplitPlanMistake = Exclude<keyof SplitPlanFields, 'id'> | 'heavier';
 /** @param lot 分割するバー */
 export function toSplitPlan(
   fields: SplitPlanFields,
-  lot: Lot,
+  lot: Pick<Lot, 'id' | 'weight' | 'quantity'>,
   today: CalendarDate,
 ): SplitPlan | SplitPlanMistake {
   const on = parseCalendarDate(fields.on);
@@ -303,12 +309,17 @@ export function assetNamesIn(
 export interface GoldPurchase {
   /** 直す画面を開く持ち分 */
   readonly lotId: string;
+  /** 買い増したものなら、直す画面を開く売買 */
+  readonly tradeId?: string;
   /** 買ったときの姿 */
   readonly lot: Lot;
 }
 
 /** 古い順。いつ・どこで・いくらで買ったかが 1 つも分からないものは、出さない */
-export function goldPurchases(lots: readonly Lot[]): GoldPurchase[] {
+export function goldPurchases(product: Held): GoldPurchase[] {
+  const { trades = [] } = product;
+  // 売買のある持ち分から分割したものは、元の持ち分に、買ったときのことが残っている
+  const lots = (product.lots ?? []).filter(({ id }) => !splitSourceOf(product, id));
   const found = new Map<string, GoldPurchase>();
   for (const { id, holder, cost, boughtOn, shop, ...lot } of lots) {
     if (cost === undefined && boughtOn === undefined && shop === undefined) continue;
@@ -326,7 +337,16 @@ export function goldPurchases(lots: readonly Lot[]): GoldPurchase[] {
       },
     });
   }
-  return [...found.values()].sort((a, b) =>
+  const added = trades.flatMap((trade): GoldPurchase[] => {
+    const { id, lotId, kind, on, quantity, price, weight } = trade;
+    const lot = {
+      ...{ id: lotId, quantity, boughtOn: on },
+      ...(weight !== undefined && { weight }),
+      ...(price !== undefined && { cost: price }),
+    };
+    return kind === 'buy' ? [{ lotId, tradeId: id, lot }] : [];
+  });
+  return [...found.values(), ...added].sort((a, b) =>
     (a.lot.boughtOn ?? '').localeCompare(b.lot.boughtOn ?? ''),
   );
 }
@@ -364,11 +384,15 @@ export function pricedUnitText(asset: Pick<Asset, 'type' | 'per'> | undefined): 
 export const priceTitle = (asset: Pick<Asset, 'type' | 'per'> | undefined): string =>
   `${pricedUnitText(asset)}${isGold(asset) ? ' ' : ''}の値段`;
 
+/** 売買の記録と、持っている数が合わない */
+export const MISMATCHED = '数が合いません';
+
 /** 「1,000 株」。金は「100 g × 10 本」 */
 export function holdingText(
   asset: AssetType,
-  { quantity, weight }: Pick<Lot, 'quantity' | 'weight'>,
+  { quantity, weight }: Pick<HeldLot, 'quantity' | 'weight'>,
 ): string {
+  if (quantity === undefined) return MISMATCHED;
   if (isGold(asset)) {
     return `${weight === undefined ? '' : `${weightText(weight)} × `}${count(quantity)} 本`;
   }

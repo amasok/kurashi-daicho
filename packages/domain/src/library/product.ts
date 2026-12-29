@@ -86,6 +86,14 @@ export const MAX_BAR_WEIGHT = 99_999;
 export const MAX_DIVIDENDS = 12;
 /** 1 つの資産に入れられる、実際に入った配当の数。超えたら、古いものから外す */
 export const MAX_DIVIDEND_RECORDS = 40;
+/** 1 つの資産に入れられる、売買の記録の数。超えたら、古いものを合計にまとめる (`trade-fold.ts`) */
+export const MAX_TRADES = 60;
+/** 大きさの上限を超えるときに、まとめずに残す売買の数 */
+export const MIN_TRADES = 12;
+/** まとめた売買のうち、ID と値を残しておく数 */
+export const MAX_FOLDED_TRADES = 30;
+/** それより前にまとめた売買のうち、ID だけを残しておく数。並びの上限と同じにし、1 度に全部まとめても残す */
+export const MAX_FOLDED_TRADE_IDS = 60;
 /** 配当性向の上限 (%) */
 export const MAX_PAYOUT_RATIO = 9_999;
 /** 違約金と、更新のメモの長さの上限 */
@@ -361,11 +369,11 @@ export interface Lot {
   readonly account?: string;
   /** `WRAPPERS` の値。知らない値も読む */
   readonly wrapper?: string;
-  /** 株・口。金は本数 */
+  /** **始まりの数**。株・口。金は本数。いまの数は、売買を当てた `heldLot` (`holding.ts`) で求める */
   readonly quantity: number;
   /** 金の 1 本の重さ (g) */
   readonly weight?: number;
-  /** 買値。株は 1 株、投資信託は `per` 口、金は 1 g あたりの円。小数 4 桁まで */
+  /** **始まりの買値**。株は 1 株、投資信託は `per` 口、金は 1 g あたりの円。小数 4 桁まで。いまの平均は `heldLot` で求める */
   readonly cost?: number;
   readonly boughtOn?: CalendarDate;
   /** 金を買った店 */
@@ -387,6 +395,57 @@ export interface Split {
   readonly quantity: number;
   /** 受け取った本数。後で一部を売っても変えない。なければ、いまの本数 */
   readonly into?: number;
+  /** 前のバーの、買った額の合計 (円)。売買のある持ち分から分けたもので、平均の買値の端数を落とさないために残す */
+  readonly paid?: number;
+}
+
+/** 持ち分の、買い増し・一部を売ったこと・実際の数に合わせたこと。順に当てた結果は `holding.ts` */
+export interface Trade {
+  /** 短い ID。積立と再投資でできたものは、持ち分と注文の日から決める */
+  readonly id: string;
+  readonly lotId: string;
+  readonly on: CalendarDate;
+  /** `TRADE_KINDS` の値。知らない値も読む */
+  readonly kind: string;
+  /** 株・口・本。`adjust` は、その日の終わりの実際の数 */
+  readonly quantity: number;
+  /** 値段。単位は `Quote` と同じ。売ったときは売値 */
+  readonly price?: number;
+  /** `adjust` のときの、平均の買値 */
+  readonly cost?: number;
+  /** 金の 1 本の重さ (g)。ほかの端末が分割した後の、重さの違うバーと取り違えない */
+  readonly weight?: number;
+  /** `split` (精錬分割に出した分)・`plan` (積立)・`reinvest` (再投資)。なければ、人かエージェントが入れた */
+  readonly from?: string;
+}
+
+/** 古い売買をまとめた合計。続けて買った分か、続けて売った分で 1 つ */
+export interface TradeSum {
+  /** はじめにまとめた売買の ID */
+  readonly id: string;
+  readonly lotId: string;
+  /** `buy` か `sell` */
+  readonly kind: string;
+  /** いちばん古い日と、いちばん新しい日 */
+  readonly from: CalendarDate;
+  readonly to: CalendarDate;
+  readonly count: number;
+  /** 数の合計。0.0001 を 1 とする整数。足し引きで誤差を出さないように、文字で持つ */
+  readonly quantity: string;
+  /** 数 × 値段の合計。0.00000001 を 1 とする整数 */
+  readonly amount: string;
+  /** 値段の分からないものの数 */
+  readonly unpriced?: number;
+  readonly weight?: number;
+}
+
+/** まとめた売買の、まとめたときの値。2 台がまとめたときに、2 度数えたものを引くのに使う */
+export interface FoldedTrade {
+  readonly id: string;
+  /** 入れた `TradeSum` の ID */
+  readonly sum: string;
+  readonly quantity: number;
+  readonly price?: number;
 }
 
 /** 値段。日付ごとに 1 つ */
@@ -576,6 +635,11 @@ export interface Product {
   readonly quotes?: readonly Quote[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];
+  readonly trades?: readonly Trade[];
+  readonly tradeSums?: readonly TradeSum[];
+  readonly tradeFolded?: readonly FoldedTrade[];
+  /** `tradeFolded` から外れた、その前の ID。古い順 */
+  readonly tradeFoldedIds?: readonly string[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly schedule?: Schedule;
@@ -608,6 +672,8 @@ const MAX_DEPTH = 32;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** メンテの短い ID。前の画面が読めるように、ほかと同じ長い ID も読む */
 const CARE_ID = /^[0-9a-f-]{12,36}$/;
+/** 大きな整数。長すぎる数は、計算に時間がかかるので読まない */
+const WHOLE = /^[0-9]{1,40}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
@@ -844,6 +910,7 @@ const SPLIT = {
   weight: isNumber,
   quantity: isNumber,
   into: optional(isNumber),
+  paid: optional(isNumber),
 } satisfies Record<keyof Split, Check>;
 
 const LOT = {
@@ -880,6 +947,38 @@ const DIVIDEND_LOG = {
   amount: isNumber,
   received: optional(isNumber),
 } satisfies Record<keyof DividendRecord, Check>;
+
+const TRADE = {
+  id: matches(CARE_ID),
+  lotId: matches(CARE_ID),
+  on: isDate,
+  kind: isAnyText,
+  quantity: isNumber,
+  price: optional(isNumber),
+  cost: optional(isNumber),
+  weight: optional(isNumber),
+  from: optional(isAnyText),
+} satisfies Record<keyof Trade, Check>;
+
+const TRADE_SUM = {
+  id: matches(CARE_ID),
+  lotId: matches(CARE_ID),
+  kind: isAnyText,
+  from: isDate,
+  to: isDate,
+  count: isNumber,
+  quantity: matches(WHOLE),
+  amount: matches(WHOLE),
+  unpriced: optional(isNumber),
+  weight: optional(isNumber),
+} satisfies Record<keyof TradeSum, Check>;
+
+const TRADE_FOLDED = {
+  id: matches(CARE_ID),
+  sum: matches(CARE_ID),
+  quantity: isNumber,
+  price: optional(isNumber),
+} satisfies Record<keyof FoldedTrade, Check>;
 
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
@@ -976,6 +1075,10 @@ const PRODUCT = {
   quotes: optional(listOf(QUOTE, undefined, 'on')),
   dividends: optional(listOf(DIVIDEND)),
   dividendLog: optional(listOf(DIVIDEND_LOG)),
+  trades: optional(listOf(TRADE)),
+  tradeSums: optional(listOf(TRADE_SUM)),
+  tradeFolded: optional(listOf(TRADE_FOLDED)),
+  tradeFoldedIds: optional((value) => Array.isArray(value) && value.every(matches(CARE_ID))),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   schedule: optional(fieldsOf(SCHEDULE)),
@@ -1015,6 +1118,8 @@ export const KNOWN_FIELDS = {
   split: Object.keys(SPLIT),
   dividend: Object.keys(DIVIDEND),
   dividendLog: Object.keys(DIVIDEND_LOG),
+  trade: Object.keys(TRADE),
+  tradeSum: Object.keys(TRADE_SUM),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
   schedule: Object.keys(SCHEDULE),

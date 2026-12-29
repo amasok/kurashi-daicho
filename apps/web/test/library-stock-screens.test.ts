@@ -309,7 +309,7 @@ describe('見せるもの', () => {
     );
     const [header, row] = csv.split('\r\n');
     expect(header?.includes(',"家にある量","給油"')).toBe(true);
-    expect(row?.endsWith(',"2026-12-20 2 本","","",,,"","","","",""')).toBe(true);
+    expect(row?.endsWith(',"2026-12-20 2 本","","",,,"","","","","",""')).toBe(true);
   });
 
   it('大きすぎるときは、家にある量も、買った記録と合わせて数える', () => {

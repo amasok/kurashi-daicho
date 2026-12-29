@@ -1,0 +1,284 @@
+import {
+  careId,
+  type HeldLot,
+  heldLot,
+  isGold,
+  oneLine,
+  type Product,
+  tradableFrom,
+  type Trade,
+  type TradeKind,
+} from '@torisetsu/domain/library';
+import { useState } from 'react';
+import { holdingText, pricedUnitText, unitOf } from '../application/asset-input.ts';
+import type { WriteProblem } from '../application/state.ts';
+import {
+  canEditTrade,
+  previewTrade,
+  type SeenTrades,
+  seenTrades,
+  toTrade,
+  TRADE_NAMES,
+  tradeFields,
+  type TradeFields,
+} from '../application/trade-input.ts';
+import { Amount, useCountText } from './amount.tsx';
+import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { Confirm } from './confirm.tsx';
+import {
+  AmountField,
+  CountField,
+  DateField,
+  EntryScreen,
+  Radios,
+  useEntryForm,
+} from './fields.tsx';
+import { calledName, dateText, problemTextFor } from './messages.ts';
+
+// 売買の記録を、1 つずつ足して直す画面 (docs/assets.md の「売買の記録」)
+
+/** 持ち分に、買い増したこと・一部を売ったこと・実際の数を入れる */
+export function NewTradeScreen({ lotId, ...props }: ScreenOf & { lotId: string }) {
+  const found = props.entry ? seenTrades(props.entry.product, lotId) : undefined;
+  return (
+    <AssetScreen
+      {...props}
+      found={found}
+      missing={props.entry && !found ? 'この持ち分は見つかりません' : null}
+    >
+      {({ key, seen, ...form }) => seen && <TradeForm key={key} {...form} seen={{ lot: seen }} />}
+    </AssetScreen>
+  );
+}
+
+/** 入れた売買を直すか、消す */
+export function TradeScreen({ tradeId, ...props }: ScreenOf & { tradeId: string }) {
+  const { product } = props.entry ?? {};
+  const found = product?.trades?.find(({ id }) => id === tradeId);
+  const lot = product && found && seenTrades(product, found.lotId);
+  return (
+    <AssetScreen
+      {...props}
+      found={found}
+      missing={
+        props.entry && !lot
+          ? 'この売買の記録は見つかりません'
+          : found && product && !canEditTrade(product, found)
+            ? 'この記録は、ここでは直せません。精錬分割なら、分割した持ち分の画面で取り消せます'
+            : null
+      }
+    >
+      {({ key, seen, ...form }) =>
+        seen && lot && <TradeForm key={key} {...form} seen={{ lot, trade: seen }} />
+      }
+    </AssetScreen>
+  );
+}
+
+interface Seen {
+  readonly lot: SeenTrades;
+  /** 直すもの。足すときは、ない */
+  readonly trade?: Trade;
+}
+
+function TradeForm({
+  library,
+  writable,
+  entry: { id, product },
+  today,
+  seen: { lot: from, trade: before },
+  isMoved,
+  saveBy,
+  onBack,
+  onDone,
+}: FormOf<Seen>) {
+  const { asset } = product;
+  const { lot } = from;
+  const [tradeId] = useState(() => before?.id ?? careId(crypto.randomUUID()));
+  const [input, setInput] = useState<TradeFields>(() => ({
+    ...tradeFields(before, today),
+    // 精錬分割した持ち分には、買い足せない
+    ...(!before && lot.split && { kind: 'sell' as const }),
+  }));
+  const { kind } = input;
+  const trade = toTrade({ id: tradeId, lotId: lot.id }, input, product, today, before);
+  const preview = typeof trade === 'string' ? undefined : previewTrade(product, trade, !before);
+  const finish = (problem: WriteProblem | null) => {
+    if (!problem) onDone();
+    return problem;
+  };
+  const hasBars = isGold(asset);
+  const form = useEntryForm({
+    mistakes: {
+      on: `${DAY_NAMES[kind]}を、今日までの日付で入れてください。`,
+      quantity: hasBars
+        ? '本数を、「3」のように数字で入れてください。'
+        : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
+      price: `${kind === 'adjust' ? '平均の買値' : '値段'}は、「2650」か「2650.5」のように、小数 4 桁までの数字で入れるか、空にしてください。`,
+    },
+    disabled: !writable,
+    problemText: problemTextFor(product),
+    check: () => (typeof trade === 'string' ? trade : null),
+    save: () =>
+      saveBy(async () => {
+        if (typeof trade === 'string') return 'invalid';
+        return finish(
+          before
+            ? await library.entries.editTrade(id, before, trade)
+            : await library.entries.addTrade(id, from, trade),
+        );
+      }),
+  });
+  const set = (name: Exclude<keyof TradeFields, 'kind'>) => ({
+    ...form.field(name),
+    value: input[name],
+    onChange: (entered: string) => {
+      setInput((all) => ({ ...all, [name]: entered }));
+    },
+  });
+  const unit = hasBars ? '本' : unitOf(asset);
+  const kinds = (Object.keys(TRADE_NAMES) as TradeKind[]).filter(
+    (each) => each !== 'buy' || !lot.split,
+  );
+  const now = heldLot(product, lot);
+  const start = tradableFrom(lot);
+  return (
+    <EntryScreen
+      title={before ? '売買の記録' : '売買を足す'}
+      form={form}
+      disabled={!writable}
+      onBack={onBack}
+      after={
+        before && (
+          <Confirm
+            label="この記録を消す"
+            question="この売買の記録を消しますか。いまの数と平均の買値を、計算し直します。元に戻せません。"
+            answer="消す"
+            disabled={!writable}
+            action={() => saveBy(async () => finish(await library.entries.removeTrade(id, before)))}
+          />
+        )
+      }
+    >
+      {isMoved && <Moved />}
+      <p className="current-price">
+        <strong>{calledName(product)}</strong>
+        <span className="aside">
+          {[lot.holder && `${oneLine(lot.holder)}の分`, lot.account && oneLine(lot.account)]
+            .filter(Boolean)
+            .join('、')}
+        </span>
+        <span className="aside">
+          いまは <Holding lot={now} product={product} />
+        </span>
+      </p>
+      {before ? (
+        <p>
+          <strong>{TRADE_NAMES[kind]}</strong>
+        </p>
+      ) : (
+        <Radios
+          legend="したこと"
+          value={kind}
+          options={kinds.map((each) => [each, TRADE_NAMES[each]])}
+          onChange={(chosen) => {
+            setInput((all) => ({ ...all, kind: chosen }));
+          }}
+        />
+      )}
+      <DateField
+        {...set('on')}
+        label={DAY_NAMES[kind]}
+        required
+        max={before && before.on > today ? before.on : today}
+        hint={
+          start === undefined
+            ? undefined
+            : `${dateText(start)}${lot.split ? 'の精錬分割' : 'に買ったとき'}より後の分を入れます。`
+        }
+      />
+      <CountField
+        {...set('quantity')}
+        label={`${COUNT_NAMES[kind]}${unit ? `（${unit}）` : ''}`}
+        inputMode={hasBars ? 'numeric' : 'decimal'}
+        required
+        hint={kind === 'sell' ? '全部売ったときは、持っている数を入れます。' : undefined}
+      />
+      {(kind !== 'adjust' || !lot.split) && (
+        <AmountField
+          {...set('price')}
+          label={`${PRICE_NAMES[kind]}（${pricedUnitText(asset)}、円）`}
+          inputMode="decimal"
+          hint={
+            kind === 'adjust'
+              ? '分かれば入れます。空なら、いままでの平均を引き継ぎます。'
+              : kind === 'buy'
+                ? '分からなければ空にします。平均の買値が出なくなります。'
+                : undefined
+          }
+        />
+      )}
+      {preview && (
+        <p className="note trade-preview">
+          {typeof preview === 'string' ? (
+            problemTextFor(product)(preview)
+          ) : (
+            <>
+              保存すると <Holding lot={preview.lot} product={product} />
+              {preview.gain !== undefined && (
+                <>
+                  。売ったときの差は <Amount value={preview.gain} isSigned />
+                </>
+              )}
+            </>
+          )}
+        </p>
+      )}
+      <p className="aside">
+        {kind === 'adjust'
+          ? `証券会社の画面と数がずれたときに使います。これより前の売買は、記録には残りますが、計算には使いません。`
+          : '目安の計算なので、手数料と税は入れません。'}
+      </p>
+      {!before && hasBars && !lot.split && kind === 'buy' && (
+        <p className="aside">
+          1 本の重さが同じバーだけを足せます。違うものは、別の持ち分にします。
+        </p>
+      )}
+    </EntryScreen>
+  );
+}
+
+const DAY_NAMES: Record<TradeKind, string> = {
+  buy: '買った日',
+  sell: '売った日',
+  adjust: 'いつの数か',
+};
+const COUNT_NAMES: Record<TradeKind, string> = {
+  buy: '買った数',
+  sell: '売った数',
+  adjust: '実際の数',
+};
+const PRICE_NAMES: Record<TradeKind, string> = {
+  buy: '買った値段',
+  sell: '売った値段',
+  adjust: '平均の買値',
+};
+
+/** 「150 株、平均の買値 1,500円」 */
+function Holding({ lot, product: { asset } }: { lot: HeldLot; product: Pick<Product, 'asset'> }) {
+  const countText = useCountText();
+  const average = lot.quantity === 0 ? undefined : lot.average;
+  return (
+    <>
+      <span className="whole">
+        {countText(holdingText(asset, lot))}
+        {average !== undefined && '、'}
+      </span>
+      {average !== undefined && (
+        <span className="whole">
+          平均の買値 <Amount value={average} />
+        </span>
+      )}
+    </>
+  );
+}

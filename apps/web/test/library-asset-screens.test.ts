@@ -262,7 +262,7 @@ describe('精錬分割の入力', () => {
       { quantity: 10, weight: 100, split: { quantity: 1, into: 10, fee: 165_000 } },
     ]);
     // 2 つに分かれても、買ったのは 1 回。もう一度は分割できない
-    expect(goldPurchases(held.product.lots ?? [])).toMatchObject([
+    expect(goldPurchases(held.product)).toMatchObject([
       { lotId: id(1), lot: { quantity: 3, weight: 1000 } },
     ]);
     expect(splittableLots(held.product).map((each) => each.id)).toEqual([id(1)]);

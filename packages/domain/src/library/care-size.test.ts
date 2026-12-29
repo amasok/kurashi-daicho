@@ -13,7 +13,7 @@ import {
   parseProduct,
   type Product,
 } from './product.ts';
-import { fittedFuel, sealedBytes } from './record-input.ts';
+import { fittedRecord, sealedBytes } from './record-input.ts';
 import { careIdOf, date, file, id, without } from './test-support.ts';
 
 const listOf = <T>(length: number, make: (index: number) => T): T[] =>
@@ -108,7 +108,7 @@ describe('車の記録の大きさ', () => {
   it('数の上限まで埋まり、確かめていない印が付いていれば、給油をまとめて収める', () => {
     expect(parseProduct(JSON.stringify(full)).status).toBe('editable');
     expect(sealedBytes(full)).toBeGreaterThan(MAX_LIVE_RECORD_BYTES);
-    const fitted = fittedFuel(full);
+    const fitted = fittedRecord(full);
     expect(sealedBytes(fitted)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
     // 要る分だけをまとめる
     expect(fitted.fuel?.length).toBeGreaterThan(20);
@@ -121,7 +121,7 @@ describe('車の記録の大きさ', () => {
 
   it('給油をすべて直していても、まとめれば収まる', () => {
     const fuel = (full.fuel ?? []).map((fill) => ({ ...fill, edited: true }));
-    const fitted = fittedFuel({ ...full, fuel });
+    const fitted = fittedRecord({ ...full, fuel });
     expect(sealedBytes(fitted)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
     expect(fitted.fuel?.length).toBeGreaterThanOrEqual(MIN_FILLS);
   });
@@ -137,12 +137,12 @@ describe('車の記録の大きさ', () => {
       ...{ amount: price, every: 12 },
     }));
     const marked = { ...full, history, documents: full.documents.slice(0, 4) };
-    const long = fittedFuel(without(marked, 'agent'));
+    const long = fittedRecord(without(marked, 'agent'));
     expect(sealedBytes(long)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
   });
 
   it('メンテを足して超えるなら、断る前に、古い給油をまとめる', () => {
-    const before = fittedFuel({ ...full, careLog: full.careLog?.slice(1) ?? [] });
+    const before = fittedRecord({ ...full, careLog: full.careLog?.slice(1) ?? [] });
     const added = addCareRecord(
       before,
       {

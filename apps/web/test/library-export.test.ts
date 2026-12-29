@@ -125,9 +125,9 @@ describe('ZIP の形', () => {
     );
     const [header = '', row = ''] = csv.split('\r\n');
     expect(header).toMatch(
-      /,"解約したときのメモ","銘柄のこと","持ち分","値段","配当の予定","入った配当"$/,
+      /,"解約したときのメモ","銘柄のこと","持ち分","売買の記録","値段","配当の予定","入った配当"$/,
     );
-    expect(row).toMatch(/,"'=乗り換え","","","","",""$/);
+    expect(row).toMatch(/,"'=乗り換え","","","","","",""$/);
     expect(row).toContain('"2026-11-03"');
     expect(row).not.toContain('980');
   });

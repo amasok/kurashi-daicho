@@ -1,6 +1,6 @@
 // 資産の記録が、数の上限まで埋まっても 31 KiB に収まること (docs/assets.md の「大きさ」)。値は架空のもの
 import { expect, it } from 'vitest';
-import { addedByAgent } from './agent-mark.ts';
+import { addedByAgent, editedByAgent } from './agent-mark.ts';
 import { addMonths } from './calendar-date.ts';
 import {
   MAX_DIVIDEND_RECORDS,
@@ -12,8 +12,10 @@ import {
   parseProduct,
   type Product,
 } from './product.ts';
-import { sealedBytes } from './record-input.ts';
+import { fittedRecord, sealedBytes } from './record-input.ts';
 import { careIdOf, date, file, id } from './test-support.ts';
+import { heldLots } from './holding.ts';
+import { addTrade } from './trade-record.ts';
 
 const listOf = <T>(length: number, make: (index: number) => T): T[] =>
   Array.from({ length }, (_, index) => make(index));
@@ -88,4 +90,39 @@ it('名前・口座・店が、どれも上限の 40 文字でも、写真と書
   expect(picture).toBeDefined();
   const size = sealedBytes({ ...plain, lots, documents: [] });
   expect(size).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+});
+
+it('毎月の積立が 4 つある投資信託は、値段と分配金がいっぱいで、どれも確かめていなくても、20 年分が収まる', () => {
+  const lots = listOf(4, (index) => ({
+    ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
+    ...{ wrapper: 'nisa-tsumitate', quantity: 12_345.6789, cost: 12_345.6789 },
+    boughtOn: date('2006-01-01'),
+  }));
+  let product: Product = addedByAgent(
+    { ...full, ...paid, asset: { ...full.asset, type: 'fund', per: 10_000 }, lots },
+    'お手伝い',
+    1_790_000_000_000,
+  );
+  for (let month = 0; month < 240; month += 1) {
+    for (const { id: lotId } of lots) {
+      const added = addTrade(
+        product,
+        {
+          ...{ id: careIdOf(1000 + month * 4 + Number(lotId)), lotId, kind: 'buy' },
+          ...{ on: addMonths(date('2006-01-10'), month), from: 'plan' },
+          ...{ quantity: 12_345.6789, price: 12_345.6789 },
+        },
+        1_790_000_000_000,
+      );
+      if (typeof added === 'string') throw new Error(`${String(month)} か月目: ${added}`);
+      product = fittedRecord(editedByAgent(product, added, 'お手伝い', 1_790_000_000_000));
+      expect(sealedBytes(product)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    }
+  }
+  expect(parseProduct(JSON.stringify(product)).status).toBe('editable');
+  expect(product.trades?.length).toBeGreaterThanOrEqual(36);
+  expect(product.tradeSums).toHaveLength(4);
+  expect(heldLots(product).map(({ quantity }) => quantity)).toEqual(
+    lots.map(() => Number((12_345.6789 * 241).toFixed(4))),
+  );
 });

@@ -11,7 +11,8 @@ import {
 } from './product.ts';
 import { nameKey } from './similar.ts';
 
-// 資産の種類と、評価額・買った額・差の計算 (docs/assets.md)。記録に足す・直すのは `asset-record.ts`
+// 資産の種類・値段・数の決まりと、額の合計 (docs/assets.md)。1 つの持ち分のいまの数と額は `holding.ts`、記録に
+// 足す・直すのは `asset-record.ts`
 
 type AnyProduct = Product | NewerProduct;
 
@@ -76,8 +77,9 @@ export const holdersOf = (lots: readonly Pick<Lot, 'holder'>[]): string[] =>
 
 /** 値段と数に使える小数の桁。計算は、この桁までの整数にして行い、小数の誤差を出さない */
 const DECIMALS = 4;
-const ONE = 10n ** BigInt(DECIMALS);
-const scaled = (value: number): bigint => BigInt(value.toFixed(DECIMALS).replace('.', ''));
+export const ONE = 10n ** BigInt(DECIMALS);
+/** `ONE` を 1 とする整数にする */
+export const scaled = (value: number): bigint => BigInt(value.toFixed(DECIMALS).replace('.', ''));
 
 const isDecimal = (value: number | undefined, max: number): value is number =>
   value !== undefined && value >= 0 && value <= max && Number(value.toFixed(DECIMALS)) === value;
@@ -99,6 +101,11 @@ export function yenOf(factors: readonly number[], divisors: readonly number[]): 
   let [top, bottom] = [1n, 1n];
   for (const factor of factors) [top, bottom] = [top * scaled(factor), bottom * ONE];
   for (const divisor of divisors) [top, bottom] = [top * ONE, bottom * scaled(divisor)];
+  return roundedYen(top, bottom);
+}
+
+/** 割って、円に四捨五入する。どちらも 0 以上 */
+export function roundedYen(top: bigint, bottom: bigint): number | undefined {
   const yen = Number((top * 2n + bottom) / (bottom * 2n));
   return yen <= Number.MAX_SAFE_INTEGER ? yen : undefined;
 }
@@ -137,54 +144,9 @@ export interface LotFigures {
   readonly value: number | undefined;
   /** 買った額 */
   readonly cost: number | undefined;
+  /** 全部売ったか分割したので、額のないもの。合計では、ないものとして扱う */
+  readonly isEmpty?: boolean;
 }
-
-/** @param price いまの値段。なければ undefined */
-export const lotFigures = (
-  { asset }: Pick<AnyProduct, 'asset'>,
-  lot: Lot,
-  price: number | undefined,
-): LotFigures => ({ value: valueOf(asset, lot, price), cost: costOf(asset, lot) });
-
-function valueOf(
-  asset: Asset | undefined,
-  { quantity, weight }: Lot,
-  price: number | undefined,
-): number | undefined {
-  if (!isUnitPrice(price)) return undefined;
-  if (isGold(asset)) {
-    return isBarCount(quantity) && isBarWeight(weight)
-      ? yenOf([price, weight, quantity], [])
-      : undefined;
-  }
-  const per = perOf(asset);
-  return isHolding(quantity) && isHolding(per) ? yenOf([price, quantity], [per]) : undefined;
-}
-
-/**
- * 精錬分割したものは、分割する前の重さから求める。後の重さが少し減っても、買った額は変わらない。
- * 受け取ったうちの一部を売っていれば、残っている本数の分だけにする
- */
-function costOf(asset: Asset | undefined, lot: Lot): number | undefined {
-  const { quantity, cost, split } = lot;
-  if (!split || !isGold(asset)) return valueOf(asset, lot, cost);
-  const { into = quantity } = split;
-  return isUnitPrice(cost) &&
-    isBarCount(quantity) &&
-    isBarCount(into) &&
-    quantity <= into &&
-    isBarWeight(split.weight) &&
-    isBarCount(split.quantity)
-    ? yenOf([cost, split.weight, split.quantity, quantity], [into])
-    : undefined;
-}
-
-/** 金の、1 本だけの持ち分にする。1 本の評価額と買った額を出すのに使う */
-export const oneBarOf = (lot: Lot): Lot => ({
-  ...lot,
-  quantity: 1,
-  ...(lot.split && { split: { ...lot.split, into: lot.split.into ?? lot.quantity } }),
-});
 
 export interface AssetTotal {
   /** 評価額の合計。1 つも求められなければ undefined */
@@ -203,7 +165,8 @@ export interface AssetTotal {
  * 渡した持ち分だけの合計。同じ銘柄を何人かで持っていても、選んだ人の分だけを数えられる。違う銘柄の分も、
  * `lotFigures` の結果を並べて渡せばよい。円にした額を足すので、どう分けて足しても、合計が合う
  */
-export function assetTotal(figures: readonly LotFigures[]): AssetTotal {
+export function assetTotal(all: readonly LotFigures[]): AssetTotal {
+  const figures = all.filter(({ isEmpty }) => !isEmpty);
   const valued = figures.flatMap(({ value }) => (value === undefined ? [] : [value]));
   const costed = figures.flatMap(({ cost }) => (cost === undefined ? [] : [cost]));
   const both = figures.flatMap(({ value, cost }) =>

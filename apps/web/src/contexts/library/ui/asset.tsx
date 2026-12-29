@@ -2,20 +2,28 @@ import {
   type Asset,
   type AssetTotal,
   assetTotal,
+  type HeldLot,
+  heldLot,
+  heldLots,
+  isEmptied,
   isGold,
+  isTradeKind,
   isKnownWrapper,
   latestQuote,
-  type Lot,
   lotFigures,
   oneBarOf,
   oneLine,
   type Quote,
   quotesOf,
+  SPLIT_ORIGIN,
   totalWeight,
+  type TradeRow,
+  tradeRows,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { type ComponentType, type ReactNode, useEffect, useState } from 'react';
 import {
+  MISMATCHED,
   goldPurchases,
   gramsText,
   holdingText,
@@ -25,12 +33,20 @@ import {
   weightText,
 } from '../application/asset-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
+import { canEditTrade, type TradeMark, tradeMarks } from '../application/trade-input.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
 import { Dividends } from './dividends.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
 import { dateText } from './messages.ts';
-import { lotPath, profilePath, quotePath, splitPath } from './navigation.ts';
+import {
+  lotPath,
+  newTradePath,
+  profilePath,
+  quotePath,
+  splitPath,
+  tradePath,
+} from './navigation.ts';
 
 const SPACE = '\u3000';
 
@@ -60,9 +76,12 @@ export function AssetFigures({
   total: { value, cost, gain },
   label,
   className = '',
+  blank = '値段がまだです',
   children,
 }: {
   total: AssetTotal;
+  /** 評価額を出せないとき */
+  blank?: string;
   label: string;
   className?: string;
   children?: ReactNode;
@@ -72,7 +91,7 @@ export function AssetFigures({
     <dl className={`totals ${className}`}>
       <div>
         <dt>{label}</dt>
-        <dd>{value === undefined ? '値段がまだです' : <Amount value={value} />}</dd>
+        <dd>{value === undefined ? blank : <Amount value={value} />}</dd>
       </div>
       {gain ? (
         <div>
@@ -103,15 +122,21 @@ export function AssetFigures({
 /** 1 つの資産の評価額と差。計算に入れていない持ち分があれば、数を添える */
 export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'today'>) {
   const { product } = entry;
-  const { lots = [] } = product;
+  const lots = heldLots(product);
   if (lots.length === 0 || isDisposed(entry)) return null;
+  if (lots.every(isEmptied)) return <p className="note">いまは、1 つも持っていません。</p>;
   const price = latestQuote(product, today)?.price;
   const total = assetTotal(lots.map((lot) => lotFigures(product, lot, price)));
   const { value, cost, gain, unvalued, uncosted } = total;
   return (
     <>
-      <AssetFigures total={total} label="いまの評価額" className="asset-totals" />
-      {value === undefined ? (
+      <AssetFigures
+        total={total}
+        label="いまの評価額"
+        className="asset-totals"
+        {...(price !== undefined && { blank: MISMATCHED })}
+      />
+      {value === undefined && price === undefined ? (
         <p className="aside">{priceTitle(product.asset)}を入れると、評価額が出ます。</p>
       ) : (
         unvalued > 0 && (
@@ -147,13 +172,15 @@ export const canChange = ({ entry, disabled }: Pick<SectionProps, 'entry' | 'dis
   !disabled && !isDisposed(entry);
 
 /** 見出しと、読み上げで使う名前 */
-const lotName = ({ holder }: Lot): string =>
+const lotName = ({ holder }: Pick<HeldLot, 'holder'>): string =>
   holder === undefined ? '持ち分' : `${oneLine(holder)}の分`;
 
 function Lots(props: SectionProps) {
   const { entry, today, navigation } = props;
   const { product } = entry;
-  const { asset, lots = [] } = product;
+  const { asset } = product;
+  // 売り切ったものは、最後に置く
+  const lots = heldLots(product).sort((a, b) => Number(isEmptied(a)) - Number(isEmptied(b)));
   const canEdit = canChange(props);
   const title = isGold(asset) ? '持っている分' : '持ち分';
   const hidden = useAmountsHidden();
@@ -172,6 +199,7 @@ function Lots(props: SectionProps) {
       {lots.map((lot, index) => {
         const card = { entry, lot, price };
         const { account } = lot;
+        const name = `${lotName(lot)}（${[account && oneLine(account), hidden ? `${String(index + 1)} つ目` : holdingText(asset, lot)].filter(Boolean).join('、')}）`;
         return (
           <div key={lot.id} className="payment asset-lot">
             {isGold(asset) ? <GoldCard {...card} /> : <LotCard {...card} />}
@@ -179,11 +207,29 @@ function Lots(props: SectionProps) {
               <navigation.Link
                 to={lotPath(entry.id, lot.id)}
                 className="section-action"
-                aria-label={`${lotName(lot)}（${[account && oneLine(account), hidden ? `${String(index + 1)} つ目` : holdingText(asset, lot)].filter(Boolean).join('、')}）を直す`}
+                aria-label={`${name}を直す`}
               >
                 直す
               </navigation.Link>
             )}
+            {lot.quantity === undefined && lot.isTraded && (
+              <p className="note">
+                売買の記録と、持っている数が合わないので、合計に入れていません。
+                {canEdit && '「買った・売った」の「実際の数に合わせる」で直せます。'}
+              </p>
+            )}
+            {canEdit && (
+              <div className="lot-actions">
+                <navigation.Link
+                  to={newTradePath(entry.id, lot.id)}
+                  className="button button-small"
+                  aria-label={`${name}を、買った・売った`}
+                >
+                  買った・売った
+                </navigation.Link>
+              </div>
+            )}
+            <Trades {...props} lot={lot} name={name} canEdit={canEdit} />
           </div>
         );
       })}
@@ -194,9 +240,110 @@ function Lots(props: SectionProps) {
   );
 }
 
+/** 1 つの持ち分の売買。新しい順に、その後の数と平均の買値を添える */
+function Trades({
+  entry: { id, product },
+  navigation,
+  lot,
+  name,
+  canEdit,
+}: Pick<SectionProps, 'entry' | 'navigation'> & {
+  lot: HeldLot;
+  name: string;
+  canEdit: boolean;
+}) {
+  if (!lot.isTraded) return null;
+  const rows = tradeRows(product, lot.start);
+  return (
+    <details className="more-fields lot-trades">
+      <summary>
+        売買の記録 {rows.length} 件<span className="visually-hidden">（{name}）</span>を見る
+      </summary>
+      <ul className="rows">
+        {rows.map((row) => {
+          const { item } = row;
+          const shown = 'trade' in item ? item.trade : item.sum;
+          return (
+            <HistoryRow
+              key={shown.id}
+              to={
+                canEdit && 'trade' in item && canEditTrade(product, item.trade)
+                  ? tradePath(id, item.trade.id)
+                  : null
+              }
+              Link={navigation.Link}
+              title={tradeTitle(row)}
+              details={[<TradeDetails key="details" row={row} asset={product.asset} />]}
+              amount={
+                row.gain !== undefined && (
+                  <>
+                    差 <Amount value={row.gain} isSigned />
+                  </>
+                )
+              }
+            />
+          );
+        })}
+      </ul>
+      <p className="aside">
+        差は、売った額と、平均の買値との差です。手数料と税は入れない目安です。
+      </p>
+    </details>
+  );
+}
+
+function tradeTitle({ item }: TradeRow): string {
+  if (!('trade' in item)) {
+    const { from, to, kind, count } = item.sum;
+    const days = from === to ? dateText(from) : `${dateText(from)}から${dateText(to)}`;
+    return `${days}に ${String(count)} 回${kind === 'sell' ? '売った' : '買った'}`;
+  }
+  const { on, kind, from } = item.trade;
+  if (from === SPLIT_ORIGIN) return `${dateText(on)}に精錬分割`;
+  const done = { buy: 'に買った', sell: 'に売った', adjust: 'の数に合わせた' };
+  return `${dateText(on)}${isTradeKind(kind) ? done[kind] : `：${oneLine(kind)}`}`;
+}
+
+/** 「50 株 × 2,000円」と、その後 */
+function TradeDetails({ row, asset }: { row: TradeRow; asset: Asset | undefined }) {
+  const countText = useCountText();
+  const { item, quantity, average, isPast } = row;
+  const { weight } = 'trade' in item ? item.trade : item.sum;
+  const text = (count: number | undefined) =>
+    countText(holdingText(asset, { quantity: count, ...(weight !== undefined && { weight }) }));
+  const price = 'trade' in item ? (item.trade.price ?? item.trade.cost) : undefined;
+  return (
+    <>
+      <span className="whole">
+        {text('trade' in item ? item.trade.quantity : Number(item.sum.quantity) / 10_000)}
+      </span>
+      {price !== undefined && (
+        <span className="whole">
+          {SPACE}
+          {'trade' in item && item.trade.kind === 'adjust' && '平均 '}
+          <Amount value={price} />
+        </span>
+      )}
+      <br />
+      {isPast ? (
+        '後で数を合わせたので、計算に使いません'
+      ) : (
+        <>
+          <span className="whole">→ {text(quantity)}</span>
+          {average !== undefined && quantity !== 0 && (
+            <span className="whole">
+              {SPACE}平均 <Amount value={average} />
+            </span>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 interface CardProps {
   readonly entry: ProductEntry;
-  readonly lot: Lot;
+  readonly lot: HeldLot;
   readonly price: number | undefined;
 }
 
@@ -208,12 +355,13 @@ function LotCard({ entry: { product }, lot, price }: CardProps) {
   const place = [account && oneLine(account), wrapper && wrapperText(wrapper)]
     .filter(Boolean)
     .join(SPACE);
-  const gain = value !== undefined && cost !== undefined ? value - cost : undefined;
+  const isEmpty = isEmptied(lot);
+  const gain = value !== undefined && cost !== undefined && !isEmpty ? value - cost : undefined;
   return (
     <>
       <div className="deadline-head">
         <h3>{lotName(lot)}</h3>
-        {value !== undefined && (
+        {value !== undefined && !isEmpty && (
           <strong className="asset-value">
             <Amount value={value} />
           </strong>
@@ -232,11 +380,11 @@ function LotCard({ entry: { product }, lot, price }: CardProps) {
       )}
       <p className="aside">
         <span className="whole">{countText(holdingText(asset, lot))}</span>
-        {lot.cost !== undefined && (
+        {lot.average !== undefined && !isEmpty && (
           <>
             {SPACE}
             <span className="whole">
-              買値 <Amount value={lot.cost} />
+              {lot.isTraded && '平均の'}買値 <Amount value={lot.average} />
             </span>
           </>
         )}
@@ -256,13 +404,14 @@ function GoldCard({ entry: { product }, lot, price }: CardProps) {
   const { holder, account, quantity, weight, split } = lot;
   const one = lotFigures(product, oneBarOf(lot), price);
   const countText = useCountText();
-  const each = quantity > 1 ? '1 本の' : '';
+  const count = quantity ?? 0;
+  const each = count > 1 ? '1 本の' : '';
   return (
     <>
       <div className="deadline-head">
         <h3>{countText(holdingText(asset, lot))}</h3>
-        {weight !== undefined && quantity > 1 && Number.isInteger(quantity) && (
-          <strong>合わせて {countText(gramsText(totalWeight(weight, quantity)))}</strong>
+        {weight !== undefined && count > 1 && Number.isInteger(count) && (
+          <strong>合わせて {countText(gramsText(totalWeight(weight, count)))}</strong>
         )}
       </div>
       {(holder ?? account) !== undefined && (
@@ -278,7 +427,7 @@ function GoldCard({ entry: { product }, lot, price }: CardProps) {
         </p>
       )}
       {split && <p className="aside">精錬分割で受け取ったもの</p>}
-      {(one.value ?? one.cost) !== undefined && (
+      {count > 0 && (one.value ?? one.cost) !== undefined && (
         <dl className="figures">
           {one.value !== undefined && (
             <div>
@@ -293,7 +442,8 @@ function GoldCard({ entry: { product }, lot, price }: CardProps) {
           {one.cost !== undefined && (
             <div>
               <dt>
-                {each}買った額{split && '（分割前の買値から）'}
+                {each}買った額{lot.isTraded && !split && '（平均）'}
+                {split && '（分割前の買値から）'}
               </dt>
               <dd>
                 <strong>
@@ -316,13 +466,14 @@ function GoldHistory(props: SectionProps) {
   const canEdit = canChange(props);
   const hidden = useAmountsHidden();
   const countText = useCountText();
-  const purchases = goldPurchases(lots);
+  const purchases = goldPurchases(product);
   const splits = lots
     .flatMap((lot) => (lot.split ? [{ lot, split: lot.split }] : []))
     .sort((a, b) => a.split.on.localeCompare(b.split.on));
   const canSplit = canEdit && splittableLots(product).length > 0;
   if (purchases.length === 0 && splits.length === 0 && !canSplit) return null;
-  const to = (id: string) => (canEdit ? lotPath(entry.id, id) : null);
+  const to = (id: string, tradeId?: string) =>
+    canEdit ? (tradeId === undefined ? lotPath(entry.id, id) : tradePath(entry.id, tradeId)) : null;
   return (
     <section className="section" aria-label="手に入れた流れ">
       <SectionHead title="手に入れた流れ">
@@ -333,12 +484,16 @@ function GoldHistory(props: SectionProps) {
         )}
       </SectionHead>
       <ul className="rows">
-        {purchases.map(({ lotId, lot }) => {
-          const { cost } = lotFigures(product, lot, undefined);
+        {purchases.map(({ lotId, tradeId, lot }) => {
+          const { cost } = lotFigures(
+            product,
+            heldLot({ ...(asset && { asset }) }, lot),
+            undefined,
+          );
           return (
             <HistoryRow
-              key={`bought ${lotId}`}
-              to={to(lotId)}
+              key={`bought ${tradeId ?? lotId}`}
+              to={to(lotId, tradeId)}
               Link={navigation.Link}
               title={
                 hidden
@@ -433,7 +588,7 @@ function Quotes(props: SectionProps) {
       ) : (
         <p className="aside">値段は、まだありません。</p>
       )}
-      <Chart title={title} quotes={quotesOf(product, today)} />
+      <Chart title={title} quotes={quotesOf(product, today)} marks={tradeMarks(product)} />
       {isGold(asset) && (
         <p className="aside">売るときの値段で計算します。店で買うときの値段とは違います。</p>
       )}
@@ -461,7 +616,15 @@ function Quotes(props: SectionProps) {
 let loaded: ComponentType<AssetChartProps> | null = null;
 
 /** 値段の折れ線。使うときに読み込む。読めなくても、同じ値段が下の記録で見られる。隠している間は、形からも額が分かるので出さない */
-function Chart({ title, quotes }: { title: string; quotes: readonly Quote[] }) {
+function Chart({
+  title,
+  quotes,
+  marks,
+}: {
+  title: string;
+  quotes: readonly Quote[];
+  marks: readonly TradeMark[];
+}) {
   const hidden = useAmountsHidden();
   const [Loaded, setLoaded] = useState(() => loaded);
   const isShown = quotes.length > 1 && !hidden;
@@ -479,7 +642,7 @@ function Chart({ title, quotes }: { title: string; quotes: readonly Quote[] }) {
       isWaiting = false;
     };
   }, [Loaded, isShown]);
-  return Loaded && isShown ? <Loaded title={title} quotes={quotes} /> : null;
+  return Loaded && isShown ? <Loaded title={title} quotes={quotes} marks={marks} /> : null;
 }
 
 function Profile(props: SectionProps) {

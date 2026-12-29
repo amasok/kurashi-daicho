@@ -342,7 +342,15 @@ function Row({
         </span>
         {only && (
           <span className="asset-amount">
-            <strong>{value === undefined ? '値段がまだです' : <Amount value={value} />}</strong>
+            <strong>
+              {value !== undefined ? (
+                <Amount value={value} />
+              ) : lots.every(({ quantity }) => quantity === undefined) ? (
+                '出せません'
+              ) : (
+                '値段がまだです'
+              )}
+            </strong>
             {gain?.rate !== undefined && !hidden && (
               <span>
                 <span className="visually-hidden">買った額との差 </span>

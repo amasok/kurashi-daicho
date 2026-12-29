@@ -15,6 +15,7 @@ import type { CalendarDate } from './calendar-date.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { isPrice } from './estimate.ts';
+import { heldLot, isInside, tradeRows } from './holding.ts';
 import { itemKey, quoteKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { oneLine } from './links.ts';
@@ -28,9 +29,20 @@ import {
   type Product,
   type Quote,
   type Split,
+  type Trade,
 } from './product.ts';
 import { quotesWithin } from './quote-limit.ts';
 import { fits, sized } from './record-input.ts';
+import { shortHash } from './short-hash.ts';
+import { SPLIT_ORIGIN, splitSourceOf, splitTradeId } from './split-source.ts';
+import {
+  isTraded,
+  tradableFrom,
+  type TradeLimit,
+  tradeLimitOf,
+  withoutTradesOf,
+  withTrades,
+} from './trade-record.ts';
 
 // 資産の、銘柄のこと・持ち分・値段を、足す・直す・消す (docs/assets.md)。知らない項目は残し、
 // 前から入っている範囲を外れた値は、断らない
@@ -59,7 +71,12 @@ export type AssetProblem =
   /** 値段がいっぱいで、足しても、すぐに間引かれる古い日付 */
   | 'too-old'
   /** 記録の大きさの上限を超える */
-  | 'too-large';
+  | 'too-large'
+  /** 売買の記録があるので、金の 1 本の重さは替えられない */
+  | 'traded-weight'
+  /** 始まりの日が、売買の記録より後になる */
+  | 'traded-before'
+  | TradeLimit;
 
 const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
@@ -74,12 +91,13 @@ export const canChangeType = (
     quotes = [],
     dividends = [],
     dividendLog = [],
-  }: Pick<Product, 'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog'>,
+    trades = [],
+  }: Pick<Product, 'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades'>,
   type: string,
 ): boolean =>
   !asset ||
   asset.type === type ||
-  [lots, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
+  [lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
     (list) => list.length === 0,
   ) ||
   (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type));
@@ -144,19 +162,37 @@ export function replaceLot(product: Product, input: LotInput, now: number): Prod
   const lot = toLot(product, input, found);
   if (!lot) return 'invalid';
   const replaced = { ...without(found, LOT_FIELDS), ...lot };
-  return sized(
-    product,
-    withLots(
-      markLot(product, found.id),
-      lots.map((each) => (each === found ? replaced : each)),
-      now,
-    ),
+  if (isTraded(product, found.id)) {
+    if (lot.weight !== found.weight) return 'traded-weight';
+    const start = tradableFrom(replaced);
+    if (
+      start !== undefined &&
+      start !== tradableFrom(found) &&
+      hasTradeBefore(product, found.id, start)
+    ) {
+      return 'traded-before';
+    }
+  }
+  const after = withLots(
+    markLot(product, found.id),
+    lots.map((each) => (each === found ? replaced : each)),
+    now,
   );
+  return tradeLimitOf(product, after, found.id) ?? sized(product, after);
 }
 
+const hasTradeBefore = (
+  { trades = [], tradeSums = [] }: Product,
+  lotId: string,
+  start: CalendarDate,
+): boolean =>
+  trades.some((trade) => trade.lotId === lotId && trade.on < start) ||
+  tradeSums.some((sum) => sum.lotId === lotId && sum.from < start);
+
+/** 売買の記録も、一緒に消す */
 export const removeLot = (product: Product, id: string, now: number): Product =>
   withLots(
-    markLot(product, id),
+    withoutTradesOf(markLot(product, id), id),
     (product.lots ?? []).filter((lot) => lot.id !== id),
     now,
   );
@@ -176,28 +212,25 @@ export interface SplitPlan extends Pick<SplitInput, 'on' | 'shop' | 'fee'> {
  * 一部を分割してできる持ち分の ID。乱数にせず、元の持ち分と、分割する前の本数で決める。2 台で同じ分割を
  * 入れたときに、別々の持ち分として両方が残り、金が増えるのを防ぐ。中身が違えば、重なりとして選んでもらう
  */
-function splitIdOf(lots: readonly Lot[], { id, quantity }: Lot): string {
+function splitIdOf(
+  { lots = [], trades = [] }: Pick<Product, 'lots' | 'trades'>,
+  id: string,
+  quantity: number,
+): string {
   for (let turn = 0; ; turn += 1) {
     const found = shortHash(`${id} ${String(quantity)} ${String(turn)}`);
-    if (!lots.some((lot) => lot.id === found)) return found;
+    // 受け取った持ち分だけを消していると、出した分の売買が残っている
+    if (!lots.some((lot) => lot.id === found) && !splitSourceOf({ trades }, found)) return found;
   }
-}
-
-/** `careId` と同じ長さの、16 進の 12 文字 (FNV-1a)。1 つの記録の中で重ならなければよく、秘密には使わない */
-export function shortHash(text: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (const letter of text) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(letter.codePointAt(0) ?? 0)) * 0x100000001b3n);
-  }
-  return BigInt.asUintN(48, hash ^ (hash >> 48n))
-    .toString(16)
-    .padStart(12, '0');
 }
 
 /**
  * 精錬分割。買った日・買値・店は、分割する前のものを引き継ぐ。一部の本数だけなら、元の本数を減らして、
  * 分割した分を新しい持ち分にする。全部なら、同じ持ち分のまま替える。元を消して足すと、ほかの端末で元を
- * 直していたときに、分割の前と後の両方が残るため
+ * 直していたときに、分割の前と後の両方が残るため。
+ *
+ * 売買のある持ち分は、売買の履歴を残し、ほかの端末で足した売買の数え方も変えないように、全部でも元を残す。
+ * 分割した分を、元から出したことを売買に足して、いつも新しい持ち分にする
  */
 export function splitLot(
   product: Product,
@@ -208,8 +241,11 @@ export function splitLot(
   const found = lots.find((lot) => lot.id === id);
   if (!found || found.split) return 'changed';
   if (!isGold(product.asset) || !isBarWeight(found.weight)) return 'invalid';
-  if (!isBarCount(count) || count > found.quantity) return 'invalid';
-  const isWhole = count === found.quantity;
+  const held = heldLot(product, found).quantity;
+  if (held === undefined || !isBarCount(count) || count > held) return 'invalid';
+  if (isTraded(product, id))
+    return splitTraded(product, found, { count, weight, into, ...rest }, now);
+  const isWhole = count === held;
   if (!isWhole && lots.length >= MAX_LOTS) return 'too-many';
   const split = toSplit(
     { ...rest, weight: found.weight, quantity: count, into },
@@ -219,7 +255,7 @@ export function splitLot(
   if (!split) return 'invalid';
   const received = {
     ...found,
-    id: isWhole ? id : splitIdOf(lots, found),
+    id: isWhole ? id : splitIdOf(product, id, held),
     weight,
     quantity: into,
     split,
@@ -231,6 +267,56 @@ export function splitLot(
   return sized(product, withLots(markLot(product, id), next, now));
 }
 
+/** その日か、後の日付で、実際の数に合わせてあるか。`@param since` なければ、いつでも */
+const isAdjusted = ({ trades = [] }: Product, lotId: string, since?: CalendarDate): boolean =>
+  trades.some(
+    (trade) =>
+      trade.lotId === lotId &&
+      trade.kind === 'adjust' &&
+      (since === undefined || trade.on >= since),
+  );
+
+/** 売買のある持ち分の精錬分割。平均の買値は割り切れないことがあるので、買った額を `paid` に残す */
+function splitTraded(
+  product: Product,
+  found: Lot,
+  { on, count, weight, into, ...rest }: Omit<SplitPlan, 'id'>,
+  now: number,
+): Product | AssetProblem {
+  const { lots = [], trades = [], tradeSums = [] } = product;
+  const { id, boughtOn, weight: before = 0 } = found;
+  if (lots.length >= MAX_LOTS) return 'too-many';
+  if (boughtOn !== undefined && on < boughtOn) return 'before-start';
+  const isBetween = tradeSums.some((sum) => sum.lotId === id && isInside(sum, on, 'sell'));
+  if (isBetween) return 'in-folded';
+  if (isAdjusted(product, id, on)) return 'adjusted-later';
+  const split = toSplit(
+    { ...rest, on, weight: before, quantity: count, into },
+    { weight, quantity: into },
+    undefined,
+  );
+  if (!split) return 'invalid';
+  const receivedId = splitIdOf(product, id, heldLot(product, found).quantity ?? 0);
+  const trade: Trade = {
+    ...{ id: splitTradeId(receivedId), lotId: id, on, kind: 'sell', quantity: count },
+    ...{ weight: before, from: SPLIT_ORIGIN },
+  };
+  const taken = withTrades(product, [...trades, trade], now);
+  const limit = tradeLimitOf(product, taken, id);
+  if (limit) return limit;
+  const row = tradeRows(taken, found).find(
+    ({ item }) => 'trade' in item && item.trade.id === trade.id,
+  );
+  const received: Lot = {
+    ...without(found, ['cost']),
+    ...{ id: receivedId, weight, quantity: into },
+    ...(row?.average !== undefined && { cost: row.average }),
+    split: { ...split, ...(row?.cost !== undefined && { paid: row.cost }) },
+  };
+  const next = lots.flatMap((lot) => (lot === found ? [lot, received] : [lot]));
+  return sized(product, withLots(markLot(taken, id), next, now));
+}
+
 /**
  * 入れ間違えた精錬分割を取り消し、分割する前のバーに戻す。分割しなかった残りがそのままあれば、
  * 本数をそちらに足す
@@ -239,18 +325,26 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
   const { lots = [] } = product;
   const found = lots.find((lot) => lot.id === id);
   if (!found?.split) return 'changed';
+  const source = splitSourceOf(product, id);
+  if (source && lots.some((lot) => lot.id === source.lotId)) {
+    if (isAdjusted(product, source.lotId, source.on)) return 'adjusted-later';
+    const trades = (product.trades ?? []).filter((trade) => trade !== source);
+    const after = removeLot(withTrades(product, trades, now), id, now);
+    return tradeLimitOf(product, after, source.lotId) ?? sized(product, after);
+  }
   const restored = beforeSplit(found, found.split);
   const { quantity } = restored;
   const rest = lots.find((lot) => lot !== found && isSameBar(lot, restored));
+  // 残りの数を後から合わせていると、始まりの本数に足しても、いまの数には戻らない
+  if (rest && isAdjusted(product, rest.id)) return 'adjusted-later';
   const next = rest
     ? lots.flatMap((lot) =>
         lot === found ? [] : [lot === rest ? { ...lot, quantity: lot.quantity + quantity } : lot],
       )
     : lots.map((lot) => (lot === found ? restored : lot));
-  return sized(
-    product,
-    withLots(rest ? markLot(markLot(product, rest.id), id) : markLot(product, id), next, now),
-  );
+  // 分割した後に売った記録は、分けたバーの本数なので、戻したバーには当てはまらない
+  const cleared = withoutTradesOf(markLot(product, id), id);
+  return sized(product, withLots(rest ? markLot(cleared, rest.id) : cleared, next, now));
 }
 
 const beforeSplit = (lot: Lot, { weight, quantity }: Split): Lot => ({
@@ -259,12 +353,24 @@ const beforeSplit = (lot: Lot, { weight, quantity }: Split): Lot => ({
   quantity,
 });
 
-/** なくなった持ち分が、分割の取り消しで、残りの本数に戻されたものか */
-export function isUndone(lot: Lot, before: readonly Lot[], after: readonly Lot[]): boolean {
+/**
+ * なくなった持ち分が、分割の取り消しで、元の持ち分か、残りの本数に戻されたものか
+ * @param lot `before` にあった持ち分
+ */
+export function isUndone(
+  lot: Lot,
+  before: Pick<Product, 'lots' | 'trades'>,
+  after: Pick<Product, 'lots' | 'trades'>,
+): boolean {
   if (!lot.split) return false;
+  const source = splitSourceOf(before, lot.id);
+  if (source) {
+    const isLeft = (after.lots ?? []).some(({ id }) => id === source.lotId);
+    return isLeft && !splitSourceOf(after, lot.id);
+  }
   const restored = beforeSplit(lot, lot.split);
-  return after.some((rest) => {
-    const found = before.find(({ id }) => id === rest.id);
+  return (after.lots ?? []).some((rest) => {
+    const found = before.lots?.find(({ id }) => id === rest.id);
     return found && isSameBar(rest, restored) && rest.quantity > found.quantity;
   });
 }
@@ -326,16 +432,22 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
   ) {
     return undefined;
   }
-  const { split: before } = found ?? {};
+  const { split } = found ?? {};
+  // 買った額を決める値を直したら、残しておいた額は使わない
+  const isPaid =
+    isKept('cost') &&
+    (!input.split ||
+      (input.split.weight === split?.weight && input.split.quantity === split.quantity));
+  const before = split && !isPaid ? without(split, ['paid']) : split;
   const isMoved = input.split !== undefined || !isKept('quantity') || !isKept('weight');
   const entered = input.split ?? before;
-  const split =
+  const next =
     before && entered && isMoved
       ? // 受け取った本数を残していなければ、直す前の本数がそれに当たる
         toSplit({ ...entered, into: entered.into ?? found?.quantity }, { weight, quantity }, before)
       : before;
   // 分割していないものを、分割したことにするのは `splitLot`
-  if ((before && !split) || (input.split && !before)) return undefined;
+  if ((before && !next) || (input.split && !before)) return undefined;
   return {
     ...{ id, quantity },
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
@@ -343,7 +455,7 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
     ...(weight !== undefined && { weight }),
     ...(cost !== undefined && { cost }),
     ...(boughtOn !== undefined && { boughtOn }),
-    ...(split && { split }),
+    ...(next && { split: next }),
   };
 }
 

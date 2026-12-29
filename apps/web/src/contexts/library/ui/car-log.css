@@ -116,6 +116,19 @@
   stroke-linejoin: round;
 }
 
+/* 色だけでなく、向きでも見分ける */
+.chart-buy,
+.chart-sell {
+  fill: var(--marker);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.chart-sell {
+  fill: var(--paper);
+}
+
 .chart-table {
   width: 100%;
   font-size: 13px;

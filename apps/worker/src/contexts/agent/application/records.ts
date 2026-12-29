@@ -2,7 +2,7 @@ import { type AgentToken, decryptRecord, encryptRecord, type RecordKey } from '@
 import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
-  fittedFuel,
+  fittedRecord,
   type Kind,
   kindOf,
   MAX_LIVE_RECORD_BYTES,
@@ -118,7 +118,7 @@ export async function sealProduct(
   const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
   const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);
   // 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)
-  const shown = { ...fittedFuel(product, room), vehicleNumbers: undefined };
+  const shown = { ...fittedRecord(product, room), vehicleNumbers: undefined };
   const plaintext = new TextEncoder().encode(JSON.stringify({ ...shown, vehicleNumbers }));
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };

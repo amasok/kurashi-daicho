@@ -44,6 +44,7 @@ import {
   MAX_SHORT_NOTE_LENGTH,
   MAX_STOCKS,
   MAX_TEXT_LENGTH,
+  MAX_TRADES,
   MAX_UNIT_LENGTH,
   MAX_URL_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
@@ -1030,6 +1031,74 @@ export const recordFuelArgumentsSchema = z
   )
   .refine(({ id, cursor }) => id === undefined || cursor === undefined, FUEL_NAME_ONLY);
 
+const TRADE_TARGET = 'id か name の、どちらか片方だけを渡してください';
+const TRADE_LOT = 'lotId は、holder・account・wrapper と一緒に渡さないでください';
+const TRADE_NAME_ONLY = 'cursor は name と一緒に使ってください';
+const TRADE_KIND = 'kind は buy か sell にしてください';
+const TRADE_PRICE =
+  'price を渡してください。分からなければ人に聞き、人にも分からないときだけ priceUnknown を true にしてください';
+const TRADE_PRICE_BOTH = 'price と priceUnknown は、どちらか片方だけを渡してください';
+/** 1 つ消すたびに数を計算し直すので、多いと CPU の枠を超える */
+const MAX_REMOVED_TRADES = 10;
+const TRADE_DUPLICATES = `notDuplicateOf は、record_trade が duplicates で返した id を ${String(MAX_TRADES)} 個まで並べてください`;
+const TRADE_UNIT =
+  '株は 1 株、投資信託は get_product の pricedPer (1 万口など)、金は 1 g あたり。手数料と税は入れない。海外のものは、その日の円';
+
+/** 値の決まりは `packages/domain` の `trade-record.ts` と同じ */
+export const recordTradeArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('資産の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('銘柄の名前か呼び名'),
+      kind: z.enum(['buy', 'sell'], TRADE_KIND).describe('buy は買い増した、sell は一部を売った'),
+      on: dateOf('on').optional().describe('約定した日。2026-03-14 の形。渡さなければ今日'),
+      quantity: heldOf('quantity').describe(
+        '今回、買ったか売った数だけ。株数か口数。金なら本数。合わせた後の数ではない',
+      ),
+      price: unitPriceOf('price').optional().describe(`買ったか売った値段 (円)。${TRADE_UNIT}`),
+      priceUnknown: z
+        .literal(true, 'priceUnknown は、人にも値段が分からないときだけ true にしてください')
+        .optional()
+        .describe('値段が、人にも分からないときだけ true。買い増しなら、平均の買値が出なくなる'),
+      lotId: careIdOf(CARE_ID('lotId'))
+        .optional()
+        .describe('持ち分の id。分かっていれば、holder・account・wrapper の代わりに渡す'),
+      holder: lotSchemas.holder.optional().describe('持ち主。持ち分を選ぶのに使う'),
+      account: lotSchemas.account
+        .optional()
+        .describe('証券会社の名前。金なら、保管場所。持ち分を選ぶのに使う。口座番号は入れない'),
+      wrapper: lotSchemas.wrapper.optional(),
+      weight: gramsOf('weight')
+        .optional()
+        .describe('金の 1 本の重さ (g)。金なら必ず渡す。ほかには使えない'),
+      notDuplicateOf: z
+        .array(careIdOf(TRADE_DUPLICATES), TRADE_DUPLICATES)
+        .max(MAX_TRADES, TRADE_DUPLICATES)
+        .optional()
+        .describe(
+          '別の売買だと、人に確かめた記録の id。duplicates を返されたときだけ、そのすべてを並べる',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・kind・on・quantity・price・priceUnknown・lotId・holder・account・wrapper・weight・notDuplicateOf・cursor だけです',
+  )
+  .refine(({ id, name }) => (id === undefined) !== (name === undefined), TRADE_TARGET)
+  .refine(
+    ({ price, priceUnknown }) => price === undefined || priceUnknown === undefined,
+    TRADE_PRICE_BOTH,
+  )
+  .refine(({ price, priceUnknown }) => price !== undefined || priceUnknown, TRADE_PRICE)
+  .refine(
+    ({ lotId, holder, account, wrapper }) =>
+      lotId === undefined || [holder, account, wrapper].every((value) => value === undefined),
+    TRADE_LOT,
+  )
+  .refine(({ id, cursor }) => id === undefined || cursor === undefined, TRADE_NAME_ONLY);
+
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
   'warranties の 1 つずつは id・type・startsOn・months・endsOn だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
@@ -1089,6 +1158,12 @@ const FUEL_CHANGE =
 const FUEL_ALONE = 'fuel は、care・careLog と分けて呼んでください';
 const LOT_CHANGES = `lots は ${String(MAX_ASSET_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const LOT_CHANGE = `lots の 1 つずつは id・${LOT_FIELDS} だけで書いてください。直すなら id を、足すなら id を付けずに quantity を渡してください。split を渡すときは、分割した後の weight と quantity も渡してください`;
+const TRADES = `trades は ${String(MAX_ASSET_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
+const TRADE_CHANGE =
+  'trades の 1 つずつは id・on・quantity・price・cost だけで書き、id は必ず渡してください。売買を足すときは、record_trade を使ってください';
+/** 1 つ直すたびに、売買を順に当て直し、記録の全部の大きさを測るので、一緒に受け取らない */
+const TRADES_ALONE =
+  'trades と removeTradeIds は、lots・removeLotIds・dividendLog と分けて呼んでください';
 const RECORD_CHANGE =
   'dividendLog の 1 つずつは id・on・amount・received だけで書いてください。直すなら id を、足すなら id を付けずに on と amount を渡してください';
 const SAME_ITEMS = `notDuplicateOf は、get_product が返した lots か dividendLog の id を ${String(MAX_LOTS + MAX_DIVIDEND_RECORDS)} 個まで並べてください`;
@@ -1525,7 +1600,34 @@ export const updateProductArgumentsSchema = z
         .max(MAX_ASSET_CHANGES, LOT_CHANGES)
         .optional()
         .describe(
-          `直すか足す持ち分だけを ${String(MAX_ASSET_CHANGES)} 個まで並べる。並べなかった持ち分は、そのまま残る。買い足したら足し、数・買値・日付の間違いは id を付けて直す。一部を売ったら quantity を減らし、全部売った持ち分は removeLotIds で消す。${EMPTIES}`,
+          `直すか足す持ち分だけを ${String(MAX_ASSET_CHANGES)} 個まで並べる。並べなかった持ち分は、そのまま残る。買い増し・一部を売ったことは、ここではなく record_trade で足す。始まりの数・買値・日付の間違いは id を付けて直す。売買の記録がある持ち分の quantity と cost は、計算した値なので、ここでは直せない。${EMPTIES}`,
+        ),
+      trades: z
+        .array(
+          z.strictObject(
+            {
+              id: careIdOf(TRADE_CHANGE).describe('直す売買の id'),
+              on: dateOf('trades の on').optional().describe('約定した日'),
+              quantity: heldOf('trades の quantity')
+                .optional()
+                .describe('買ったか売った数。kind が adjust なら、その日の終わりの実際の数'),
+              price: unitPriceOf('trades の price')
+                .nullable()
+                .optional()
+                .describe(`買ったか売った値段 (円)。${TRADE_UNIT}。kind が adjust なら使えない`),
+              cost: unitPriceOf('trades の cost')
+                .nullable()
+                .optional()
+                .describe('平均の買値 (円)。kind が adjust のものだけで使える'),
+            },
+            TRADE_CHANGE,
+          ),
+          TRADES,
+        )
+        .max(MAX_ASSET_CHANGES, TRADES)
+        .optional()
+        .describe(
+          `直す売買の記録だけを ${String(MAX_ASSET_CHANGES)} 個まで並べる。買ったか売ったか (kind) と、持ち分は変えられない。lots・dividendLog とは、分けて呼ぶ。${EMPTIES}`,
         ),
       dividends: dividendsSchema.optional(),
       dividendLog: z
@@ -1588,14 +1690,17 @@ export const updateProductArgumentsSchema = z
         '消す給油の id (「削除」の許可が要る)',
       ),
       removeLotIds: removedShortSchema('removeLotIds', MAX_LOTS).describe(
-        '消す持ち分の id (「削除」の許可が要る)',
+        '消す持ち分の id (「削除」の許可が要る)。その売買の記録も消える。全部売っただけなら、消さずに record_trade で売った記録を足す',
+      ),
+      removeTradeIds: removedShortSchema('removeTradeIds', MAX_REMOVED_TRADES).describe(
+        '消す売買の id (「削除」の許可が要る)。いまの数と平均の買値を、計算し直す',
       ),
       removeDividendLogIds: removedShortSchema(
         'removeDividendLogIds',
         MAX_DIVIDEND_RECORDS,
       ).describe('消す、入った配当の id (「削除」の許可が要る)'),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・lots・dividends・dividendLog・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeDividendLogIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・lots・trades・dividends・dividendLog・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds だけです',
   )
   .refine((input) => {
     const {
@@ -1610,6 +1715,7 @@ export const updateProductArgumentsSchema = z
       careLog = [],
       fuel = [],
       lots = [],
+      trades = [],
       dividendLog = [],
       renew,
     } = input;
@@ -1633,6 +1739,7 @@ export const updateProductArgumentsSchema = z
       isDistinct(careLog, input.removeCareLogIds) &&
       isDistinct(fuel, input.removeFuelIds) &&
       isDistinct(lots, input.removeLotIds) &&
+      isDistinct(trades, input.removeTradeIds) &&
       isDistinct(dividendLog, input.removeDividendLogIds)
     );
   }, REPEATED)
@@ -1640,6 +1747,12 @@ export const updateProductArgumentsSchema = z
     ({ fuel = [], care = [], careLog = [] }) =>
       fuel.length === 0 || care.length + careLog.length === 0,
     FUEL_ALONE,
+  )
+  .refine(
+    ({ trades = [], removeTradeIds = [], lots = [], removeLotIds = [], dividendLog = [] }) =>
+      trades.length + removeTradeIds.length === 0 ||
+      lots.length + removeLotIds.length + dividendLog.length === 0,
+    TRADES_ALONE,
   )
   .refine(
     ({ disposedOn, disposalNote }) => disposalNote === undefined || typeof disposedOn === 'string',

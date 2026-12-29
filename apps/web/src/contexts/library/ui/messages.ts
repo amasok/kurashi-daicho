@@ -26,6 +26,8 @@ import {
   isKnownAssetType,
   isKnownWrapper,
   isKnownHow,
+  isTraded,
+  isTradeKind,
   type Kind,
   kindOf,
   type ListedDeadline,
@@ -57,6 +59,7 @@ import {
   type Purchase,
   type Stock,
   type StockInput,
+  type Trade,
   type Side,
   uncheckedItems,
   type UrlProblem,
@@ -86,6 +89,7 @@ import {
   type Waiting,
   type WriteProblem,
 } from '../application/state.ts';
+import { TRADE_NAMES } from '../application/trade-input.ts';
 import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
 /** 失敗の文。入力した値は入れない */
@@ -134,6 +138,22 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-care': `1 つの記録に入れられる「やること」は ${String(MAX_CARE_TASKS)} までです。使わないものを消してください。`,
   'too-old-care': `メンテの記録は、合わせて ${String(MAX_CARE_RECORDS)} 回分までです。いっぱいなので、古い日付のものは足せません。`,
   'too-many-lots': `1 つの資産に入れられる持ち分は ${String(MAX_LOTS)} までです。使わないものを消してください。`,
+  'not-enough':
+    '持っている数より多く売ることになります。数と日付を確かめてください。数がずれているなら、「実際の数に合わせる」で直せます。',
+  'before-start':
+    '持ち分を買った日か、精錬分割した日より前の日付です。日付か、持ち分の「買った日」を直してください。',
+  'in-folded':
+    'この日付のあたりの売買は、古いので、もう合計にまとめてあります。間には入れられません。',
+  'split-later':
+    '後で精錬分割した分の、買った額が変わります。先に、分割した持ち分の画面で、精錬分割を取り消してください。',
+  'adjusted-later':
+    '分割の日より後に「実際の数に合わせる」の記録があるので、本数が合わなくなります。先に、その記録を消してください。',
+  'split-lot': '精錬分割した持ち分には、買い足せません。別の持ち分として足してください。',
+  'other-weight': '1 本の重さが、この持ち分と違います。別の持ち分として足してください。',
+  'traded-weight':
+    '売買の記録があるので、1 本の重さは変えられません。違う重さのバーは、別の持ち分にしてください。',
+  'traded-before':
+    'その日より前の売買の記録があります。「買った日」には、いちばん初めに買った日を入れてください。',
   'too-old-quote': `値段の記録は ${String(MAX_QUOTES)} までです。いっぱいなので、この古い日付のものは足せません。`,
   'too-many-dividends': `1 年の配当の予定は ${String(MAX_DIVIDENDS)} 回分までです。`,
   'too-old-dividend': `入った配当は ${String(MAX_DIVIDEND_RECORDS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
@@ -373,6 +393,7 @@ export const CONFLICT_NAMES = {
   careLog: 'メンテの記録',
   fuel: '給油',
   lot: '持ち分',
+  trade: '売買の記録',
   quote: '値段',
   dividend: '配当の予定',
   dividendLog: '入った配当',
@@ -625,6 +646,7 @@ interface Sized {
   readonly careLog?: readonly object[];
   readonly fuel?: readonly Fill[];
   readonly lots?: readonly object[];
+  readonly trades?: readonly object[];
   readonly dividendLog?: readonly object[];
 }
 
@@ -645,7 +667,7 @@ export function shorteningText(product: Sized): string {
   // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
   const fuel = fillsOf(product).slice(-MIN_FILLS);
   const filled = fuel.length > 0 ? bytes(fuel) : 0;
-  const { lots = [], dividendLog = [] } = product;
+  const { lots = [], trades = [], dividendLog = [] } = product;
   const owned = lots.length > 0 ? bytes(lots) : 0;
   if (owned >= 1024 && owned > Math.max(long, spare, files, pasted)) {
     return '持ち分の口座や店の名前を短くするか、使わない持ち分を消してください。';
@@ -653,6 +675,11 @@ export function shorteningText(product: Sized): string {
   const paid = dividendLog.length > 0 ? bytes(dividendLog) : 0;
   if (paid >= 1024 && paid > Math.max(long, spare, files, pasted, owned)) {
     return '入った配当の、古い記録を消してください。';
+  }
+  // 古い売買は、断る前にまとめてある。まとめられないものだけが残っている
+  const traded = trades.length > 0 ? bytes(trades) : 0;
+  if (traded >= 2048 && traded > Math.max(long, spare, files, pasted, owned, paid)) {
+    return '売買の記録の、「実際の数に合わせる」より前の、古いものを消してください。';
   }
   if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
     return '給油の店とメモを短くしてください。';
@@ -720,7 +747,10 @@ const deadlineText = (deadline: Deadline): string =>
       (deadline.months === undefined ? '' : `、${String(deadline.months)} か月ごと`),
   ) + noticeText(deadline.notice);
 
-type Named = Pick<Product, 'deadlines' | 'payments' | 'care' | 'kind' | 'asset'>;
+type Named = Pick<
+  Product,
+  'deadlines' | 'payments' | 'care' | 'kind' | 'asset' | 'trades' | 'tradeSums'
+>;
 
 /** 重なりの片方の記録と、もう片方の記録 */
 interface Sides {
@@ -937,13 +967,16 @@ const lotText = (
   asset: Asset | undefined,
   amountText: AmountText,
   countText: (text: string) => string,
+  isStart: boolean,
 ): string => {
+  // 売買の記録があれば、いまの数ではない
+  const start = isStart ? '始まりは ' : '';
   const { holder, account, wrapper, cost, boughtOn, shop, split } = lot;
   return linesOf(
     holder !== undefined && `${oneLine(holder)}の分`,
     account !== undefined && oneLine(account),
     wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
-    countText(holdingText(asset, lot)),
+    `${start}${countText(holdingText(asset, lot))}`,
     cost !== undefined && `買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
     boughtOn !== undefined && `${dateText(boughtOn)}に買った`,
     shop !== undefined && oneLine(shop),
@@ -953,6 +986,19 @@ const lotText = (
     split?.fee !== undefined && `手数料 ${amountText(split.fee)}`,
   );
 };
+
+const tradeText = (
+  { on, kind, quantity, weight, price, cost }: Trade,
+  asset: Asset | undefined,
+  amountText: AmountText,
+  countText: (text: string) => string,
+): string =>
+  linesOf(
+    `${dateText(on)}に${isTradeKind(kind) ? TRADE_NAMES[kind] : oneLine(kind)}`,
+    countText(holdingText(asset, { quantity, ...(weight !== undefined && { weight }) })),
+    price !== undefined && `${pricedUnitText(asset)} ${amountText(price)}`,
+    cost !== undefined && `平均の買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
+  );
 
 /** 重なった所に、金額が出る */
 export function showsAmount(conflict: Conflict): boolean {
@@ -967,6 +1013,7 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
     case 'lot':
+    case 'trade':
     case 'dividend':
     case 'dividendLog':
       // 持っている数からも、額が分かる
@@ -1068,7 +1115,12 @@ export function sideText(
     }
     case 'lot': {
       const lot = conflict[side];
-      return lot ? lotText(lot, own.asset ?? other.asset, amountText, countText) : 'なし';
+      const isStart = lot !== undefined && [own, other].some((each) => isTraded(each, lot.id));
+      return lot ? lotText(lot, own.asset ?? other.asset, amountText, countText, isStart) : 'なし';
+    }
+    case 'trade': {
+      const trade = conflict[side];
+      return trade ? tradeText(trade, own.asset ?? other.asset, amountText, countText) : 'なし';
     }
     case 'dividend': {
       const dividend = conflict[side];
@@ -1129,6 +1181,7 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'careLog',
       'fuel',
       'lot',
+      'trade',
       'quote',
       'dividend',
       'dividendLog',

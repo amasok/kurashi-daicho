@@ -78,7 +78,7 @@ it('書き出しの JSON と CSV に入る', async () => {
   expect(JSON.parse(json)).toMatchObject({ products: [{ place: '=2 階の寝室' }] });
   const [header = '', row = ''] = csv.split('\r\n');
   expect(header).toContain(',"設置場所","解約したときのメモ",');
-  expect(row.endsWith(`,"'=2 階の寝室",,"","","","",""`)).toBe(true);
+  expect(row.endsWith(`,"'=2 階の寝室",,"","","","","",""`)).toBe(true);
 });
 
 it('同時に別の場所にしたら、見比べて選んでもらう', async () => {

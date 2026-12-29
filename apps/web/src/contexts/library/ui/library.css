@@ -367,6 +367,10 @@
   margin-left: auto;
 }
 
+.asset-lot > .lot-actions {
+  margin-top: 6px;
+}
+
 .asset-lot .asset-value {
   font-size: 18px;
 }

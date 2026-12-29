@@ -78,6 +78,8 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['delete_product', { ...extra, id, version: 2, name: '架空の車' }],
   ['record_care', { ...extra, id, taskId: TASK }],
   ['record_fuel', { ...extra, id, price: 100 }],
+  ['record_trade', { ...extra, id, kind: 'buy', quantity: 1, price: 1 }],
+  ['record_trade', { ...extra, name: '架空の車', kind: 'sell', quantity: 1, price: 1 }],
   ['delete_product', { ...extra, id, version: 3, name: '架空の車' }],
   ['update_product', { ...extra, id, version: 3, maker: '消した後' }],
   ['get_product', { ...extra, id }],

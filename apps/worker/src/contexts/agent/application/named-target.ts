@@ -10,10 +10,10 @@ import { openCursorWithState, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { openPage, type ReadRefusal, summaryOf } from './products.ts';
-import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
+import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
-// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`) が、同じに行うこと。
+// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`・`record_trade`) が、同じに行うこと。
 // 決まりは docs/stage-4.md の「買った記録を足す」
 
 /** 探した後か読んだ後に、ほかの書き込みが挟まったら、確かめ直して、もう 1 度だけ書く */
@@ -81,6 +81,7 @@ export async function searchByName(
     holds,
     asked,
     at,
+    shows,
   }: {
     readonly name: string;
     /** 探す種類か */
@@ -88,12 +89,14 @@ export async function searchByName(
     /** `cursor` を結び付ける引数 */
     readonly asked: readonly unknown[];
     readonly at: number;
+    /** いつもは見せない種類のうち、探すもの */
+    readonly shows?: readonly LimitedKind[] | undefined;
   },
   place: SearchPlace,
 ): Promise<SearchResult | { readonly refusal: ReadRefusal }> {
   const page = await products.page(session, place.after, at);
   if (!page) return { refusal: await sessions.whyClosed(session, at) };
-  const all = await openPage(session, keys, page.products);
+  const all = await openPage(session, keys, page.products, shows);
   const unreadable = all.filter(({ product }) => !product).length;
   const found = all.flatMap(({ sealed, product }) =>
     product && holds(product) ? [{ sealed, product }] : [],
@@ -170,6 +173,7 @@ export async function recordInto<
   plan: (product: Product, sealed: SealedProduct) => RecordPlan<Refusal, Answer, Done>,
   /** 記録を入れられない種類なら、断る理由 */
   refusalOf: (product: AnyProduct) => Refusal | undefined,
+  shows?: readonly LimitedKind[],
 ): Promise<{ readonly refusal: Refusal | ReadRefusal | EditProductRefusal } | Answer | Done> {
   const { sessions, products } = dependencies;
   let opened = found;
@@ -178,7 +182,7 @@ export async function recordInto<
       const sealed = await products.find(session, id, at);
       if (sealed === undefined) return { refusal: await sessions.whyClosed(session, at) };
       if (!sealed || sealed.deleted) return { refusal: 'not-found' };
-      const product = await openProduct(session, keys, sealed);
+      const product = await openProduct(session, keys, sealed, shows);
       if (product === HIDDEN) return { refusal: 'not-found' };
       if (!product) return { refusal: 'unreadable' };
       opened = { sealed, product };
@@ -230,6 +234,7 @@ export async function recordToNamed<
     holds,
     otherwise,
     plan,
+    shows,
   }: {
     /** `cursor` を結び付ける引数 */
     readonly asked: readonly unknown[];
@@ -243,6 +248,8 @@ export async function recordToNamed<
       at: number,
       today: CalendarDate,
     ) => RecordPlan<Refusal, Answer, Done>;
+    /** いつもは見せない種類のうち、記録を入れるもの */
+    readonly shows?: readonly LimitedKind[];
   },
 ) {
   const { sessions, now } = dependencies;
@@ -260,13 +267,20 @@ export async function recordToNamed<
       ...([dependencies, session, token, keys, target, at] as const),
       (product, sealed) => plan(product, sealed, at, today),
       (product) => (holds(product) ? undefined : otherwise),
+      shows,
     );
   if (id !== undefined) return record({ id });
   if (name === undefined) throw new Error('no target');
 
   const place = await startSearch(session, keys, cursor, asked);
   if (!place) return { refusal: 'cursor-mismatch' } as const;
-  const found = await searchByName(dependencies, session, keys, { name, holds, asked, at }, place);
+  const found = await searchByName(
+    dependencies,
+    session,
+    keys,
+    { name, holds, asked, at, shows },
+    place,
+  );
   if ('refusal' in found) return found;
   const { unreadable } = found;
   if (found.status === 'missing') return { status: 'missing', unreadable } as const;
