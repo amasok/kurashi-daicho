@@ -585,6 +585,74 @@ describe('買い増しを足さずに済ませた再投資', () => {
     expect(uncheckedItems(both)).toEqual([]);
   });
 
+  const STOPPED = { reinvest: { stopsAt: '2027-01' }, settlesNextDay: false };
+  const LOST = [{ lotId: HARUTO, month: '2026-06', on: undefined }];
+
+  it('もう片方で再投資をやめて、頼めなくなったら、印に戻す', () => {
+    const [mine, theirs] = [reopen(EMPTY), done(setPlan(EMPTY, HARUTO, STOPPED, NOW))];
+    for (const both of [merged(EMPTY, mine, theirs), merged(EMPTY, theirs, mine)]) {
+      expect(emptyRounds(both)).toEqual(LOST);
+      expect(both.rounds).toEqual(EMPTY.rounds);
+    }
+  });
+
+  it('決算の月を替えて、頼めなくなったときも、印に戻す', () => {
+    const distribution = { day: 20, months: [12] };
+    const after = done(
+      setPlan(reopen(EMPTY), HARUTO, { distribution, settlesNextDay: false }, NOW),
+    );
+    expect(emptyRounds(after)).toEqual(LOST);
+  });
+
+  it('両方がもう一度頼み、片方だけが入れていても、また頼まない', () => {
+    const waiting = reopen(EMPTY);
+    const bought = filled(waiting, LATER, ['2026-06-22', 20_000, 100]);
+    for (const both of [merged(EMPTY, waiting, bought), merged(EMPTY, bought, waiting)]) {
+      expect(asked(both, LATER)).toEqual([]);
+      expect(uncheckedItems(both)).not.toContain(KEY);
+    }
+  });
+
+  it('手放したものは頼まないので、入れ直させず、印を残す', () => {
+    const gone = { ...EMPTY, disposedOn: date('2027-01-05') };
+    expect(emptyRounds(gone)).toEqual(LOST);
+    expect(reopenRound(gone, { lotId: HARUTO, month: '2026-06' }, NOW)).toBe('changed');
+  });
+
+  it.each(['A', '3', '', '2026-13', '2026-06:x', '9999-01'])(
+    '細工した印の月 %j でも、終わる',
+    (month) => {
+      const agent = { ...EMPTY.agent, unchecked: [`round:${HARUTO}:${month}`] };
+      const product = done({ ...EMPTY, agent } as Product);
+      expect(emptyRounds(product)).toEqual([]);
+    },
+  );
+
+  it('印も、設定も、もう一度入れる月も多い、細工した記録でも遅くならない', () => {
+    const monthOf = (index: number) =>
+      `${String(2000 + Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, '0')}`;
+    const months = (count: number) => Array.from({ length: count }, (_, index) => monthOf(index));
+    const product = {
+      ...EMPTY,
+      lots: [
+        {
+          ...{ id: HARUTO, quantity: 1 },
+          reinvests: months(300).map((month) => ({ from: month, until: month })),
+        },
+      ],
+      rounds: [{ id: HARUTO, reinvest: { until: '2999-12', again: months(500) } }],
+      agent: {
+        ...{ name: '架空', at: 1, action: 'edited' as const },
+        unchecked: months(250).map((month) => `round:${HARUTO}:${month}`),
+      },
+    };
+    const start = Date.now();
+    expect(emptyRounds(product)).toHaveLength(250);
+    expect(dueRounds(product, TODAY).length).toBeGreaterThan(0);
+    // 掛け合わせて調べると、1 秒を超える
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
   it('持ち分を消すと、印も消える', () => {
     expect(uncheckedItems(removeLot(EMPTY, HARUTO, NOW)).join()).not.toContain('round:');
     const cleaned = editedByAgent(EMPTY, removeLot(EMPTY, HARUTO, NOW), '架空', NOW);

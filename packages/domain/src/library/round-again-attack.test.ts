@@ -123,13 +123,7 @@ function step(
 }
 
 /** 1 か月に買い増しは 1 つまでで、印の付いた回は、わけがなければなくならない */
-/** @param mode 1 台で使っている / 合わせた直後 / 合わせた後に続けて使う */
-function check(
-  product: Product,
-  decided: Decided,
-  label: string,
-  mode: 'one' | 'merged' | 'after' = 'one',
-): void {
+function check(product: Product, decided: Decided, label: string): void {
   editable(product);
   const trades = product.trades ?? [];
   const slots = trades.map(({ lotId, on }) => `${lotId} ${on.slice(0, 7)}`);
@@ -141,9 +135,8 @@ function check(
       const id = roundTradeId({ kind: 'reinvest', lotId: lot.id, month });
       if (!trades.some((trade) => trade.id === id)) continue;
       const open = openRoundOf(product, lot, 'reinvest', month);
-      // 2 台がそれぞれ入れ直すと、買い増しがあっても、もう 1 度頼むことがある。入れても増えない
-      if (mode === 'one') expect(open, `${label} ${lot.id} ${month} を、また頼む`).toBeUndefined();
-      if (mode !== 'after') expect(unchecked, label).not.toContain(monthKey(lot.id, month));
+      expect(open, `${label} ${lot.id} ${month} を、また頼む`).toBeUndefined();
+      expect(unchecked, label).not.toContain(monthKey(lot.id, month));
     }
   }
   for (const { lotId } of unchecked.flatMap((key) => roundOfKey(key) ?? [])) {
@@ -178,11 +171,11 @@ const newDecided = (): Decided => ({
 function play(seed: number, withTerms: boolean): void {
   const pick = random(seed * 7919 + 13);
   const decided = newDecided();
-  const run = (from: Product, count: number, mode: 'one' | 'after' = 'one') => {
+  const run = (from: Product, count: number) => {
     let after = from;
     for (let index = 0; index < count; index += 1) {
       after = step(after, pick, decided, withTerms);
-      check(after, decided, `seed ${String(seed)}`, mode);
+      check(after, decided, `seed ${String(seed)}`);
     }
     return after;
   };
@@ -195,16 +188,15 @@ function play(seed: number, withTerms: boolean): void {
   ] as const) {
     const result = mergeProducts({ base, mine: left, theirs: right });
     if (result.status !== 'merged') continue;
-    check(result.product, decided, `seed ${String(seed)} 合わせた後`, 'merged');
+    check(result.product, decided, `seed ${String(seed)} 合わせた後`);
     // 合わせた後も、続けて使える
-    run(result.product, 3, 'after');
+    run(result.product, 3);
   }
 }
 
 describe('2 台で、乱数の操作を混ぜる', () => {
-  // 設定を替える操作は、下の「片方で設定をやめる」の形を除くため、入れない
   it('どちらの順で合わせても、1 か月に 1 つで、印の付いた回は黙って消えない', () => {
-    for (let seed = 1; seed <= 600; seed += 1) play(seed, false);
+    for (let seed = 1; seed <= 600; seed += 1) play(seed, seed % 2 === 0);
   });
 
   it('1 台で設定も替えながら使っても、同じ', () => {

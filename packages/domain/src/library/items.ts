@@ -76,10 +76,11 @@ export const quoteKey = ({ on }: Pick<Quote, 'on'>): string => `${QUOTE_ITEM}${o
 const ROUND_ITEM = 'round:';
 export const roundKey = ({ lotId, month }: { readonly lotId: string; readonly month: string }) =>
   `${ROUND_ITEM}${lotId}:${month}`;
+const ROUND_KEY = /^round:([^:]+):((?:19|2\d)\d{2}-(?:0[1-9]|1[0-2]))$/;
+/** 月の形でなければ、知らない名前とみなす。印はどんな文でも読むので、細工した月で計算が終わらなくなるのを防ぐ */
 export function roundOfKey(key: string): { lotId: string; month: string } | undefined {
-  if (!key.startsWith(ROUND_ITEM)) return undefined;
-  const [lotId = '', month = ''] = key.slice(ROUND_ITEM.length).split(':');
-  return { lotId, month };
+  const [, lotId, month] = ROUND_KEY.exec(key) ?? [];
+  return lotId === undefined || month === undefined ? undefined : { lotId, month };
 }
 
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
