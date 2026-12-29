@@ -1,0 +1,246 @@
+/* 車の記録。この画面を開いたときだけ読み込む */
+
+.car-log > .orders {
+  margin-top: -4px;
+}
+
+/* 桁の多い額は、重ねずに次の行へ送る */
+.car-figures {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.car-figures > div {
+  flex: 1 1 calc(50% - 6px);
+}
+
+.car-figures dd {
+  font-size: clamp(19px, 6vw, 24px);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.car-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  font-size: 14px;
+}
+
+/* グラフ */
+
+.car-charts {
+  gap: 18px;
+}
+
+.chart h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 13px;
+}
+
+.chart-legend:empty {
+  display: none;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 右は、端の字がはみ出す分 */
+.chart-area {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-right: 14px;
+}
+
+.chart-area svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart text {
+  font-size: 11px;
+  fill: var(--quiet);
+}
+
+.chart-grid {
+  stroke: var(--line);
+}
+
+.chart-base {
+  stroke: var(--ink);
+}
+
+.chart-fuel {
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+
+/* 黄色だけでは、白の上で形が見えない */
+.chart-care {
+  fill: var(--marker);
+  stroke: var(--ink);
+}
+
+.chart-line {
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.chart-average {
+  stroke: var(--quiet);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.chart-dot {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 1.5;
+}
+
+.chart-outside {
+  fill: var(--marker);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.chart-table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+
+.chart-table :is(th, td) {
+  padding: 6px 0 6px 8px;
+  font-weight: 400;
+  text-align: right;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-table thead th {
+  color: var(--quiet);
+}
+
+.chart-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+/* 年表。左に、道に見立てた線を 1 本通す */
+
+/* 絵の重なりを、この中だけで決める。外に出すと、下のタブの上に出る */
+.road {
+  position: relative;
+  isolation: isolate;
+}
+
+.road::before {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  left: 15px;
+  z-index: -1;
+  content: '';
+  border-left: 2px dashed var(--line);
+}
+
+.road-month {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
+  padding: 18px 0 6px 44px;
+  border-bottom: 1px solid var(--line);
+}
+
+.road > :first-child .road-month {
+  padding-top: 2px;
+}
+
+.road-month h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.road-month span {
+  flex: 1 0 100%;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+/* 線の上に置くので、下を白でかくす */
+.road .road-mark {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+.road .rows :is(li, a) {
+  gap: 12px;
+}
+
+.road-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.road-group > summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+}
+
+.road-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.road-group > summary > div {
+  flex: 1;
+}
+
+.road-group > summary > .icon {
+  transform: rotate(90deg);
+}
+
+.road-group[open] > summary > .icon {
+  transform: rotate(-90deg);
+}
+
+.road-group .whole {
+  font-size: inherit;
+  color: inherit;
+}
+
+.road-group > .rows {
+  padding: 8px 0 0 44px;
+}
+
+.road-group > .rows > li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}

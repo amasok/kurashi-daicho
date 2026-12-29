@@ -76,6 +76,8 @@ export const careRecordPath = (id: string, recordId: string): string =>
   `/products/${id}/care-log/${recordId}`;
 /** 給油を 1 つずつ直す画面。足すのは、詳細の中で行う。ID は短い (`careId`) */
 export const fillPath = (id: string, fillId: string): string => `/products/${id}/fuel/${fillId}`;
+/** 車の給油とメンテを、合わせて眺める画面 */
+export const carLogPath = (id: string): string => `/products/${id}/car-log`;
 /** 車両情報と、ナンバーと車台番号 */
 export const vehiclePath = (id: string): string => `/products/${id}/vehicle`;
 export const productPath = (id: string): string => `/products/${id}`;
@@ -85,7 +87,8 @@ export type Route =
       readonly screen: TopScreen | 'deleted' | 'export' | 'unsent' | 'new';
     }
   | {
-      readonly screen: 'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'new-document';
+      readonly screen:
+        'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log' | 'new-document';
       readonly id: string;
     }
   | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
@@ -113,9 +116,12 @@ const ROUTES: Partial<Record<string, Route>> = {
 export function routeOf(path: string): Route | null {
   if (isTopPath(path)) return { screen: topScreen(path) };
   const [, id, part = 'product'] =
-    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle))?$/.exec(path) ?? [];
+    /^\/products\/([0-9a-f-]{36})(?:\/(edit|overlap|picture|vehicle|car-log))?$/.exec(path) ?? [];
   if (id !== undefined) {
-    return { screen: part as 'product' | 'edit' | 'overlap' | 'picture' | 'vehicle', id };
+    return {
+      screen: part as 'product' | 'edit' | 'overlap' | 'picture' | 'vehicle' | 'car-log',
+      id,
+    };
   }
   const [, owner, documentId] =
     /^\/products\/([0-9a-f-]{36})\/documents\/(new|[0-9a-f-]{36})$/.exec(path) ?? [];

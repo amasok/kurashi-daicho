@@ -379,6 +379,7 @@ export function HistoryRow({
   details = [],
   amount,
   isNamed = false,
+  mark,
 }: {
   to: string | null;
   Link: SectionProps['navigation']['Link'];
@@ -387,9 +388,12 @@ export function HistoryRow({
   amount?: ReactNode;
   /** 押すと直せることを、文で出す */
   isNamed?: boolean;
+  /** 左の端に置く絵 */
+  mark?: ReactNode;
 }) {
   const row = (
     <>
+      {mark}
       <div>
         <strong>{title}</strong>
         {details.map((detail, index) => (

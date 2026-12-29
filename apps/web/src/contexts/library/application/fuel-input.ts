@@ -12,9 +12,11 @@ import {
   MAX_PURCHASE_NOTE_LENGTH,
   MAX_SHOP_LENGTH,
   MIN_QUANTITY,
+  nameKey,
   type NewerProduct,
   odometerMismatch,
   type OdometerReading,
+  oneLine,
   parseCalendarDate,
   type Product,
   steadyReadings,
@@ -148,6 +150,16 @@ const filledBy = (product: AnyProduct, today: CalendarDate): Fill[] =>
 /** 今日までの、最後の給油 */
 export const lastFill = (product: AnyProduct, today: CalendarDate): Fill | undefined =>
   filledBy(product, today).at(-1);
+
+/** この車で前に入れた給油の店。新しい順。書き方だけが違うものは、新しいほうだけ */
+export function shopsOf(product: AnyProduct): readonly string[] {
+  const shops = new Map<string, string>();
+  for (const { shop = '' } of fillsOf(product).reverse()) {
+    const name = oneLine(shop).trim();
+    if (name !== '' && !shops.has(nameKey(name))) shops.set(nameKey(name), name);
+  }
+  return [...shops.values()];
+}
 
 /** 直近の 1 L の値段と、その日 */
 export function latestLiterPrice(

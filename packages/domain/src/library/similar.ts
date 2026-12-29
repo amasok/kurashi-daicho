@@ -32,8 +32,11 @@ export function similarTo(candidate: Named): (product: Named) => boolean {
   };
 }
 
-/** 名前が同じか。比べ方は `similarTo` と同じで、片方がもう片方を含むだけなら、同じとしない */
-export function isSameName(a: string, b: string): boolean {
-  const name = comparable(a);
-  return name === '' ? a.normalize('NFKC') === b.normalize('NFKC') : name === comparable(b);
-}
+/**
+ * 同じ名前なら、同じ文字になるもの。比べ方は `similarTo` と同じ。たくさんの名前を分けるときに使う。
+ * 記号だけの名前は、そのまま比べる
+ */
+export const nameKey = (name: string): string => comparable(name) || name.normalize('NFKC');
+
+/** 名前が同じか。片方がもう片方を含むだけなら、同じとしない */
+export const isSameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b);

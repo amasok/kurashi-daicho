@@ -18,6 +18,8 @@ import {
   search,
 } from '../application/lists.ts';
 import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
+import { CarLogLoader } from './car-log-loader.tsx';
+import type { CarLogView } from './car-log.tsx';
 import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
 import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
@@ -125,10 +127,18 @@ export function LibraryScreens({
     null,
   );
   const openId = 'id' in route ? route.id : null;
+  /** 車の記録で選んだ期間と、開いた所。1 件を直して戻っても、同じ場所に帰れるようにする */
+  const [carLogView, setCarLogView] = useState<CarLogView | null>(null);
+  if (
+    carLogView &&
+    !(['car-log', 'fill', 'care-record'].includes(route.screen) && openId === carLogView.id)
+  ) {
+    setCarLogView(null);
+  }
   // 開いている記録が別の保管庫へ移されたら、移した先を開く
   const movedId =
     openId !== null &&
-    (route.screen === 'product' || route.screen === 'document') &&
+    ['product', 'document', 'car-log'].includes(route.screen) &&
     !state.entries.some(({ id }) => id === openId)
       ? (state.movedIds.get(openId) ?? null)
       : null;
@@ -352,6 +362,16 @@ export function LibraryScreens({
           `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
         );
       }}
+    />
+  ) : route.screen === 'car-log' ? (
+    <CarLogLoader
+      {...screen}
+      key={`car-log ${route.id}`}
+      entry={entry}
+      today={today}
+      canEdit={screen.writable && !viewOnly}
+      view={carLogView}
+      onView={setCarLogView}
     />
   ) : route.screen === 'document' ? (
     <DocumentScreen

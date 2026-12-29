@@ -17,6 +17,7 @@ import {
   lastFill,
   newFillFields,
   seenFuel,
+  shopsOf,
   toFillInput,
 } from '../application/fuel-input.ts';
 import type { Library } from '../application/library.ts';
@@ -209,7 +210,7 @@ export function FillPanel({
       <details className="more-fields">
         <summary>店とメモを残す</summary>
         <div className="stack">
-          <ShopAndNote field={field} value={input} onChange={set} />
+          <ShopAndNote field={field} value={input} shops={shopsOf(product)} onChange={set} />
         </div>
       </details>
     </EntryPanel>
@@ -332,7 +333,7 @@ function FillForm({
         needsQuantity={seen.quantity !== undefined}
         onChange={set}
       />
-      <ShopAndNote field={field} value={input} onChange={set} />
+      <ShopAndNote field={field} value={input} shops={shopsOf(product)} onChange={set} />
     </EntryScreen>
   );
 }
