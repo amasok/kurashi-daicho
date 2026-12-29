@@ -44,7 +44,8 @@ import { openAgentName, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
-export interface ProductToAdd extends CareToAdd, Pick<AssetToAdd, 'asset' | 'lots' | 'dividends'> {
+export interface ProductToAdd
+  extends CareToAdd, Pick<AssetToAdd, 'asset' | 'lots' | 'dividends' | 'benefits'> {
   /** なければ製品 */
   readonly kind?: Kind | undefined;
   readonly name: string;
@@ -247,7 +248,7 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
   ];
 };
 
-const assetQueryOf = ({ asset, lots = [], dividends }: ProductToAdd) => [
+const assetQueryOf = ({ asset, lots = [], dividends, benefits = [] }: ProductToAdd) => [
   ...[asset?.type, asset?.code, asset?.sector, asset?.region, asset?.purity],
   ...[asset?.highDividend, asset?.payoutRatio, asset?.profile],
   lots.map(({ holder, account, wrapper, quantity, weight, cost, boughtOn, shop, split }) => [
@@ -260,6 +261,15 @@ const assetQueryOf = ({ asset, lots = [], dividends }: ProductToAdd) => [
     ? [
         [asset.bond.ratePercent, asset.bond.interestMonths, asset.bond.maturesOn],
         [asset.bond.retail, asset.bond.floating],
+      ]
+    : []),
+  // 優待も、なければ前の版と同じ並びにする
+  ...(benefits.length > 0
+    ? [
+        benefits.map(({ name, kind, months, steps, spend, cap, unused, note }) => [
+          ...[name, kind, months, steps?.map(({ quantity, value }) => [quantity, value])],
+          ...[spend, cap, unused, note],
+        ]),
       ]
     : []),
 ];
@@ -358,8 +368,8 @@ function newProduct(input: ProductToAdd, at: number): Product | AssetRefusal {
   } as unknown as Product;
   const made = withSitePictureWanted(product, crypto.randomUUID());
   if (kind !== 'asset') return made;
-  const { asset, lots, dividends } = input;
-  return withNewAsset(made, { asset, lots, dividends }, today, at);
+  const { asset, lots, dividends, benefits } = input;
+  return withNewAsset(made, { asset, lots, dividends, benefits }, today, at);
 }
 
 /** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */

@@ -86,6 +86,10 @@ export const MAX_BAR_WEIGHT = 99_999;
 export const MAX_DIVIDENDS = 12;
 /** 1 つの資産に入れられる、実際に入った配当の数。超えたら、古いものから外す */
 export const MAX_DIVIDEND_RECORDS = 40;
+/** 1 つの株に入れられる、株主優待の数と、株数ごとの段階の数と、メモの長さ */
+export const MAX_BENEFITS = 8;
+export const MAX_BENEFIT_STEPS = 6;
+export const MAX_BENEFIT_NOTE_LENGTH = 100;
 /** 1 つの資産に入れられる、売買の記録の数。超えたら、古いものを合計にまとめる (`trade-fold.ts`) */
 export const MAX_TRADES = 60;
 /** 大きさの上限を超えるときに、まとめずに残す売買の数 */
@@ -564,6 +568,35 @@ export interface DividendRecord {
   readonly received?: number;
 }
 
+/** 株主優待。範囲を外れた値の扱いは `benefit.ts` */
+export interface Benefit {
+  /** `careId` で作る、短い ID */
+  readonly id: string;
+  /** 「買い物券」「割引券」など */
+  readonly name: string;
+  /** `BENEFIT_KINDS` の値。`steps` の `value` の意味が変わる。知らない値も読む */
+  readonly kind: string;
+  /** 権利が決まる月 */
+  readonly months: readonly number[];
+  /** 必要な株数の少ない順 */
+  readonly steps: readonly BenefitStep[];
+  /** 割引の優待を、1 年でいくら使う前提か (円)。家で 1 つ */
+  readonly spend?: number;
+  /** 1 年に引かれる額の上限 (円) */
+  readonly cap?: number;
+  /** 使わないので、利回りに入れない */
+  readonly unused?: boolean;
+  readonly note?: string;
+}
+
+/** 株数ごとの段階 */
+export interface BenefitStep {
+  /** これだけ持っていれば、もらえる */
+  readonly quantity: number;
+  /** `amount` は 1 回の円、`percent` は引かれる %、`yearly` は 1 年に引かれる円。なければ、まだ決めていない */
+  readonly value?: number;
+}
+
 /** 解約のしかた */
 export interface Cancellation {
   readonly web?: boolean;
@@ -714,6 +747,7 @@ export interface Product {
   readonly quotes?: readonly Quote[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];
+  readonly benefits?: readonly Benefit[];
   readonly trades?: readonly Trade[];
   readonly tradeSums?: readonly TradeSum[];
   readonly tradeFolded?: readonly FoldedTrade[];
@@ -1078,6 +1112,23 @@ const DIVIDEND_LOG = {
   received: optional(isNumber),
 } satisfies Record<keyof DividendRecord, Check>;
 
+const BENEFIT_STEP = {
+  quantity: isNumber,
+  value: optional(isNumber),
+} satisfies Record<keyof BenefitStep, Check>;
+
+const BENEFIT = {
+  id: matches(CARE_ID),
+  name: isAnyText,
+  kind: isAnyText,
+  months: (value) => Array.isArray(value) && value.every(isNumber),
+  steps: (value) => Array.isArray(value) && value.every(fieldsOf(BENEFIT_STEP)),
+  spend: optional(isNumber),
+  cap: optional(isNumber),
+  unused: optional(isBoolean),
+  note: optional(isAnyText),
+} satisfies Record<keyof Benefit, Check>;
+
 const TRADE = {
   id: matches(CARE_ID),
   lotId: matches(CARE_ID),
@@ -1205,6 +1256,7 @@ const PRODUCT = {
   quotes: optional(listOf(QUOTE, undefined, 'on')),
   dividends: optional(listOf(DIVIDEND)),
   dividendLog: optional(listOf(DIVIDEND_LOG)),
+  benefits: optional(listOf(BENEFIT)),
   trades: optional(listOf(TRADE)),
   tradeSums: optional(listOf(TRADE_SUM)),
   tradeFolded: optional(listOf(TRADE_FOLDED)),
@@ -1253,6 +1305,8 @@ export const KNOWN_FIELDS = {
   bond: Object.keys(BOND),
   dividend: Object.keys(DIVIDEND),
   dividendLog: Object.keys(DIVIDEND_LOG),
+  benefit: Object.keys(BENEFIT),
+  benefitStep: Object.keys(BENEFIT_STEP),
   trade: Object.keys(TRADE),
   tradeSum: Object.keys(TRADE_SUM),
   cancellation: Object.keys(CANCELLATION),

@@ -1,6 +1,7 @@
 import {
   comingDividends,
   type DividendRecord,
+  dividendTotal,
   dividendLogOf,
   isUntaxed,
   isBond,
@@ -15,26 +16,22 @@ import { useState } from 'react';
 import { pricedUnitText } from '../application/asset-input.ts';
 import { listAssets } from '../application/assets.ts';
 import { holdText } from '../application/dividend-input.ts';
-import { dividendRows, incomeOf } from '../application/dividends.ts';
+import { countedLots, dividendRows, hasBenefits, incomeOf } from '../application/dividends.ts';
 import { isDisposed } from '../application/state.ts';
+import { yieldText } from './yield-text.ts';
 import { Amount } from './amount.tsx';
+import { BenefitBreakdown } from './benefits.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
 import { dateText, monthText, problemTextFor } from './messages.ts';
 import { DIVIDEND_PLAN, dividendPath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';
 
-/** 利回り。求められなければ「まだ」にする。0 % とは違う */
-export const yieldText = (rate: number | undefined): string =>
-  rate === undefined
-    ? 'まだ'
-    : `${(rate * 100).toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-
 /** すぐに見せる、入った配当の数 */
 const SHOWN_RECORDS = 3;
 
 /** 詳細の「配当」。債券なら「利子」。金には出さない */
-export function Dividends(props: SectionProps) {
-  const { entry, today, disabled, navigation } = props;
+export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
+  const { entry, today, disabled, navigation, countsBenefits } = props;
   const { product } = entry;
   const { asset } = product;
   const isGone = isDisposed(entry);
@@ -45,12 +42,19 @@ export function Dividends(props: SectionProps) {
   const name = incomeOf(product);
   const canPlan = canEdit && plansDividends(product);
   const hasPlan = !isGone && (plans.length > 0 || (product.dividends ?? []).length > 0);
-  if (!paysDividends(product) || (!canEdit && log.length === 0 && !hasPlan)) return null;
+  const isGiven = !isGone && hasBenefits(product);
+  if (!paysDividends(product) || (!canEdit && log.length === 0 && !hasPlan && !isGiven))
+    return null;
   const [row] = dividendRows(listAssets([entry], [], today, false));
   const yearly =
     isGone || (isBond(asset) && plans.length === 0) ? undefined : yearlyDividend(product);
   const unit = pricedUnitText(asset);
-  const total = row && row.lots.length > 0 ? row.total : undefined;
+  // 優待がなければ、どちらを選んでいても同じ数になる
+  const counts = isGiven && countsBenefits;
+  const counted = row ? countedLots(row, counts) : [];
+  const isCounted = counted.length > 0 || (isGiven && (row?.yields.length ?? 0) > 0);
+  const total = isCounted ? dividendTotal(counted) : undefined;
+  const basis = isGiven ? `（${counts ? '優待も入れて' : '配当だけ'}）` : '';
   const planned = plans
     .map((dividend) => {
       const lots = row?.lots ?? [];
@@ -97,47 +101,49 @@ export function Dividends(props: SectionProps) {
           </navigation.Link>
         )}
       </SectionHead>
-      {(yearly !== undefined || asset?.payoutRatio !== undefined) && !isGone && (
-        <dl className="figures">
-          {total && (
-            <>
+      {(total !== undefined || yearly !== undefined || asset?.payoutRatio !== undefined) &&
+        !isGone && (
+          <dl className="figures">
+            {total && (
+              <>
+                <div>
+                  <dt>買った額での利回り{basis}</dt>
+                  <dd>
+                    <strong>{yieldText(total.onCost)}</strong>
+                  </dd>
+                </div>
+                <div>
+                  <dt>いまの値段での利回り{basis}</dt>
+                  <dd>
+                    <strong>{yieldText(total.onValue)}</strong>
+                  </dd>
+                </div>
+              </>
+            )}
+            {yearly !== undefined && (
               <div>
-                <dt>買った額での利回り</dt>
+                <dt>
+                  1 年の{name}（{unit}）
+                </dt>
                 <dd>
-                  <strong>{yieldText(total.onCost)}</strong>
+                  <strong>
+                    <Amount value={yearly} />
+                  </strong>
                 </dd>
               </div>
+            )}
+            {asset?.payoutRatio !== undefined && (
               <div>
-                <dt>いまの値段での利回り</dt>
+                <dt>配当性向（利益のうち、配当に回す割合）</dt>
                 <dd>
-                  <strong>{yieldText(total.onValue)}</strong>
+                  <strong>{asset.payoutRatio}%</strong>
                 </dd>
               </div>
-            </>
-          )}
-          {yearly !== undefined && (
-            <div>
-              <dt>
-                1 年の{name}（{unit}）
-              </dt>
-              <dd>
-                <strong>
-                  <Amount value={yearly} />
-                </strong>
-              </dd>
-            </div>
-          )}
-          {asset?.payoutRatio !== undefined && (
-            <div>
-              <dt>配当性向（利益のうち、配当に回す割合）</dt>
-              <dd>
-                <strong>{asset.payoutRatio}%</strong>
-              </dd>
-            </div>
-          )}
-        </dl>
-      )}
+            )}
+          </dl>
+        )}
       {total && <Excluded total={total} />}
+      {row && total && isGiven && <BenefitBreakdown row={row} counts={counts} />}
       {!isGone && plansDividends(product) && <HighDividend {...props} canEdit={canEdit} />}
       {(planned.length > 0 || log.length > 0) && (
         <ul className="rows">
@@ -214,9 +220,12 @@ export function Excluded({
 }
 
 /** 計算に入れていない銘柄の数 */
-export const Unplanned = ({ count }: { count: number }) =>
+export const Unplanned = ({ count, counts }: { count: number; counts: boolean }) =>
   count > 0 && (
-    <p className="aside">配当の予定のない銘柄が {count} つあり、計算に入れていません。</p>
+    <p className="aside">
+      {counts ? '配当の予定も、円に直せる優待もない' : '配当の予定のない'}銘柄が {count}{' '}
+      つあり、計算に入れていません。
+    </p>
   );
 
 function HighDividend({ library, entry, canEdit }: SectionProps & { canEdit: boolean }) {

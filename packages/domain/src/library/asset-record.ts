@@ -8,6 +8,7 @@ import {
   isGold,
   isHolding,
   isKnownAssetType,
+  isStock,
   isUnitPrice,
   perOf,
   totalWeight,
@@ -101,7 +102,7 @@ const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
 /**
  * 種類を替えると、入っている数と値段の意味が変わるか。株の数は、金の本数にも、投資信託の口数にもならない。
- * 持ち分も値段も配当もなければ、自由に替えられる
+ * 持ち分も値段も配当もなければ、自由に替えられる。株主優待があれば、株でない種類には替えられない
  */
 export const canChangeType = (
   {
@@ -111,15 +112,20 @@ export const canChangeType = (
     dividends = [],
     dividendLog = [],
     trades = [],
-  }: Pick<Product, 'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades'>,
+    benefits = [],
+  }: Pick<
+    Product,
+    'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'benefits'
+  >,
   type: string,
 ): boolean =>
   !asset ||
   asset.type === type ||
-  [lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
-    (list) => list.length === 0,
-  ) ||
-  (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type));
+  ((benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
+    ([lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
+      (list) => list.length === 0,
+    ) ||
+      (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type))));
 
 /** 銘柄のことを入れるか替える */
 export function withAsset(

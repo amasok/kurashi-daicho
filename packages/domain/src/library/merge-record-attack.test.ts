@@ -86,6 +86,7 @@ function change(next: Random, product: Product, value: () => string): Product {
       if (item === 'lot') return put({ holder: value() });
       if (item === 'trade') return put({ price: n() });
       if (item === 'dividend' || item === 'dividendLog') return put({ amount: n() });
+      if (item === 'benefit') return put({ spend: n() });
       return put({ notice: [n()] });
     case 5:
       if (item === 'deadline') return put({ action: next(2) ? value() : 'auto' });
@@ -96,6 +97,7 @@ function change(next: Random, product: Product, value: () => string): Product {
     case 7: {
       const hasShortId = [
         ...['care', 'careLog', 'fuel', 'lot', 'stock', 'dividend', 'dividendLog', 'trade'],
+        'benefit',
       ].includes(item);
       const added = hasShortId ? careIdOf(500 + next(3)) : id(500 + next(3));
       if (list.some((found) => found.id === added) || item === 'link' || item === 'warranty')
@@ -111,17 +113,21 @@ function change(next: Random, product: Product, value: () => string): Product {
                 ? { id: added, amount: n(), month: 3, checkedAt: 1 }
                 : item === 'dividendLog'
                   ? { id: added, on: date('2026-07-01'), amount: n() }
-                  : item === 'trade'
-                    ? {
-                        ...{ id: added, lotId: careIdOf(98), on: date('2026-07-01') },
-                        ...{ kind: 'buy', quantity: 1, price: n() },
-                      }
-                    : {
-                        id: added,
-                        on: date('2026-07-01'),
-                        ...(item === 'stock' ? { quantity: 1, unit: value() } : { note: value() }),
-                        ...(item === 'careLog' && { taskId: careIdOf(99) }),
-                      };
+                  : item === 'benefit'
+                    ? { id: added, name: value(), kind: 'amount', months: [3], steps: [] }
+                    : item === 'trade'
+                      ? {
+                          ...{ id: added, lotId: careIdOf(98), on: date('2026-07-01') },
+                          ...{ kind: 'buy', quantity: 1, price: n() },
+                        }
+                      : {
+                          id: added,
+                          on: date('2026-07-01'),
+                          ...(item === 'stock'
+                            ? { quantity: 1, unit: value() }
+                            : { note: value() }),
+                          ...(item === 'careLog' && { taskId: careIdOf(99) }),
+                        };
       return withList([...list, made]);
     }
     case 8:

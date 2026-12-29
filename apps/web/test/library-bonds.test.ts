@@ -198,7 +198,7 @@ describe('利子', () => {
     expect(incomeName([stock.product])).toBe('配当');
     expect(incomeName([stock.product, retail.product])).toBe('配当・利子');
     expect([stock, retail].map(({ product }) => incomeOf(product))).toEqual(['配当', '利子']);
-    const found = highChoices({ entries: [retail, stock], vaults }, TODAY);
+    const found = highChoices({ entries: [retail, stock], vaults, countsBenefits: true }, TODAY);
     expect(found.map((each) => each.entry.id)).toEqual(['あおぞら自動車']);
   });
 });
