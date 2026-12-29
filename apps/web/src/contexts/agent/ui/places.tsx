@@ -163,6 +163,12 @@ function Countries({
       {anywhere ? (
         <>
           <p>どの国からでも使えます。文字列が漏れると、ほかの国の人にも使われます。</p>
+          {countries !== null && (
+            <p>
+              覚えているいつもの国：
+              {countries.length === 0 ? 'ありません' : countries.map(countryName).join('、')}
+            </p>
+          )}
           <Action {...actionProps} onClick={act({ change: 'usual-countries' })}>
             いつもの国だけに戻す
           </Action>

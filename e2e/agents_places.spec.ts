@@ -79,6 +79,7 @@ test('はじめて使った国だけで使える。外すと止まり、鍵を�
 
   await press(page, 'どの国からでも使えるようにする');
   await unlock(page, recoveryKey);
+  await expect(section(page, '使える国')).toContainText(`覚えているいつもの国：${country}`);
   await press(page, 'いつもの国だけに戻す');
   await expect(remove).toBeVisible();
 

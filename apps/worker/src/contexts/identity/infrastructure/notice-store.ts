@@ -24,7 +24,7 @@ type Tier = 'important' | 'ordinary' | 'later';
 const SHARES: Record<Tier, { readonly now: number; readonly resent: number; month: number }> = {
   important: { now: 3 / 4, resent: 1, month: 1 },
   ordinary: { now: 1 / 2, resent: 1, month: 3 / 4 },
-  later: { now: 1 / 4, resent: 1 / 2, month: 1 / 2 },
+  later: { now: 1 / 4, resent: 1 / 4, month: 1 / 2 },
 };
 const tierOf = (kind: NoticeKind): Tier => {
   if (IMPORTANT_NOTICES.includes(kind)) return 'important';

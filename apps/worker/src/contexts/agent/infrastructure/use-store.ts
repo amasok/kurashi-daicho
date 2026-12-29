@@ -81,12 +81,14 @@ export function agentUseLog(
         sql`accounts`,
         sql`accounts.id = (SELECT account_id FROM ${agentTokens} WHERE ${and(away, isDue)}) AND accounts.id = ${notice.accountId}`,
       );
+      // もう残した国なら、ほかの記録を数えずに済ませる。断られた呼び出しは回数の上限に数えないため
+      const held = sql`FROM agent_blocks AS held WHERE held.token_id = ${tokenId} AND held.blocked_at >= ${today}`;
+      const isHeld = sql`EXISTS (SELECT 1 ${held} AND held.country = ${country})`;
+      const fits = sql`CASE WHEN ${isHeld} THEN 0 ELSE (SELECT count(*) ${held}) < ${MAX_BLOCKS_PER_DAY} END`;
       const [, , marked] = await db.batch([
         db
           .insert(agentBlocks)
-          .select(
-            sql`SELECT id, ${country}, ${now} FROM ${agentTokens} WHERE ${away} AND (SELECT count(*) FROM agent_blocks AS held WHERE held.token_id = ${tokenId} AND held.blocked_at >= ${today}) < ${MAX_BLOCKS_PER_DAY}`,
-          )
+          .select(sql`SELECT id, ${country}, ${now} FROM ${agentTokens} WHERE ${away} AND ${fits}`)
           .onConflictDoUpdate({
             target: [agentBlocks.tokenId, agentBlocks.country],
             set: { blockedAt: sql`excluded.blocked_at` },

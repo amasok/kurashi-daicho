@@ -611,6 +611,15 @@ describe('D1 に書く行', () => {
     expect(await cost(() => usual())).toBe(1);
     expect(await cost(() => usual())).toBe(0);
 
+    // 断られ続けても、読む行は、残っている断った記録の数で増えない
+    await run(
+      `INSERT INTO agent_blocks WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 80)
+       SELECT id, char(65 + i / 26, 65 + i % 26), 1 FROM agent_tokens, n`,
+    );
+    const seen = read();
+    await find(RU);
+    expect(read() - seen).toBeLessThan(40);
+
     // 残っている 30 日分を読むのは、その日にはじめての場所のときだけ
     await run(
       `INSERT INTO agent_uses WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 139)
