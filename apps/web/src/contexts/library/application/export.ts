@@ -4,6 +4,7 @@ import {
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
+  dividendLogOf,
   documentsInUse,
   type DocumentType,
   fillsOf,
@@ -436,6 +437,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '銘柄のこと',
     '持ち分',
     '値段',
+    '配当の予定',
+    '入った配当',
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
@@ -553,16 +556,42 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .sort((a, b) => (a.on < b.on ? -1 : 1))
       .map(({ on, price }) => `${on} ${pricedUnitText(product.asset)} ${String(price)} 円`)
       .join('\n'),
+    [...(product.dividends ?? [])]
+      .sort((a, b) => a.month - b.month)
+      .map(({ amount, month, holdUntil }) =>
+        [
+          `${String(month)}月ごろ`,
+          `${pricedUnitText(product.asset)} ${String(amount)} 円`,
+          holdUntil !== undefined && `${oneLine(holdUntil)} まで持つ`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
+    dividendLogOf(product)
+      .reverse()
+      .map(({ on, amount, received }) =>
+        [
+          on,
+          `${pricedUnitText(product.asset)} ${String(amount)} 円`,
+          received !== undefined && `手取り ${String(received)} 円`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
 
 const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   if (!asset) return '';
-  const { type, code, sector, region, purity, profile } = asset;
+  const { type, code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
   return [
     isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
+    highDividend && '高配当の銘柄',
+    payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,
     profile && `${oneLine(profile.text)} (${profile.on})`,
   ]
     .filter(Boolean)

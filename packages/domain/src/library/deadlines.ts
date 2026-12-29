@@ -4,6 +4,7 @@ import {
   calendarMonthsBetween,
   daysBetween,
 } from './calendar-date.ts';
+import { holdDays } from './dividend.ts';
 import { type Kind, kindOf } from './kinds.ts';
 import { type Deadline, MAX_PERIOD_MONTHS, type NewerProduct, type Product } from './product.ts';
 import { WARRANTY_NAMES, warrantyExpiry } from './warranty.ts';
@@ -23,13 +24,13 @@ export const NOTICE_CHOICES = [365, 180, 90, 30, 7, 1] as const;
 export const NOTICE_WHEN_CHOSEN: readonly number[] = [30, 7];
 const MAX_NOTICE_DAYS = 3650;
 
-/** `deadlines` と保証を、同じに扱うための形。動きと長さは、使える値だけにしてある */
+/** `deadlines` と保証と、配当のために「いつまで持つか」を、同じに扱うための形。動きと長さは、使える値だけにしてある */
 export interface ListedDeadline {
-  readonly item: 'deadline' | 'warranty';
+  readonly item: 'deadline' | 'warranty' | 'dividend';
   readonly id: string;
   readonly name: string;
   readonly action: DeadlineAction;
-  /** 記録にある日か、保証の終わり。自動で続くものの、次の日は `nextDueOn` */
+  /** 記録にある日か、保証の終わり。`dividend` の年には意味がない。自動で続くものの、次の日は `nextDueOn` */
   readonly dueOn: CalendarDate;
   readonly months?: number;
   readonly notice?: readonly number[];
@@ -45,7 +46,7 @@ export function actionOf({ action, months }: Pick<Deadline, 'action' | 'months'>
   return action === 'auto' && !isPeriod(months) ? 'renew' : action;
 }
 
-/** 期限と保証の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない。リマインダーには期限がない */
+/** 期限と保証と、配当のために「いつまで持つか」の並び。手放したか、消したかは見ない。終わりの決まらない保証は入れない。リマインダーには期限がない */
 export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
   if (kindOf(product) === 'todo') return [];
   const { deadlines = [], warranties, purchasedOn } = product;
@@ -65,6 +66,10 @@ export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
       if (dueOn === undefined) return [];
       const name = WARRANTY_NAMES[type];
       return [{ item: 'warranty', id, name, action: 'end', dueOn, ...(notice && { notice }) }];
+    }),
+    ...holdDays(product).map(({ dividend: { id, month }, day, notice }): ListedDeadline => {
+      const name = `${String(month)}月ごろの配当のために持っておく日（目安）`;
+      return { item: 'dividend', id, name, action: 'auto', dueOn: day, months: 12, notice };
     }),
   ];
 }

@@ -2,6 +2,7 @@ import {
   accepts,
   addCareRecord,
   addCareTask,
+  addDividendRecord,
   addEntry,
   addFill,
   addLot,
@@ -15,6 +16,10 @@ import {
   type CareRecordInput,
   type CareTaskInput,
   type Deadline,
+  type DividendPlan,
+  type DividendProblem,
+  type DividendRecord,
+  type DividendRecordInput,
   type Fill,
   type FillInput,
   type HistoryEntry,
@@ -35,6 +40,7 @@ import {
   removeCareRecord,
   removeCareTask,
   removeDeadline,
+  removeDividendRecord,
   removeFill,
   removeHistory,
   removeLot,
@@ -47,12 +53,14 @@ import {
   renewDeadline,
   replaceCareRecord,
   replaceCareTask,
+  replaceDividendRecord,
   replaceEntry,
   replaceHistory,
   replaceFill,
   replaceLot,
   replacePurchase,
   replaceStock,
+  setDividends,
   setQuote,
   splitLot,
   type SplitPlan,
@@ -62,12 +70,14 @@ import {
   type StockProblem,
   undoSplit,
   unitKey,
+  withHighDividend,
   withNotice,
   withProfile,
   withVehicle,
   withVehicleNumbers,
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
+import { type SeenDividends, seenDividends } from './dividend-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import { type SeenFuel, seenFuel } from './fuel-input.ts';
 import type { WriteProblem } from './state.ts';
@@ -89,7 +99,8 @@ type Item =
   | 'stock'
   | 'careLog'
   | 'fuel'
-  | 'lot';
+  | 'lot'
+  | 'dividendLog';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -111,7 +122,15 @@ const stockResult = (changed: Product | StockProblem): Product | WriteProblem =>
 const assetResult = (changed: Product | AssetProblem): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と値段を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 配当の断り方を、画面の文に合わせる */
+const dividendResult = (changed: Product | DividendProblem): Product | WriteProblem =>
+  changed === 'too-many'
+    ? 'too-many-dividends'
+    : changed === 'too-old'
+      ? 'too-old-dividend'
+      : changed;
+
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と値段と配当を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -394,6 +413,35 @@ export function createEntries({
       amend(productId, (product) =>
         isEqual(product.asset?.profile, seen) ? withProfile(product, profile, now()) : 'changed',
       ),
+
+    /** 1 年分の配当の予定と、配当性向を、まとめて入れ替える */
+    setDividends: (productId: string, seen: SeenDividends, plan: DividendPlan): Result =>
+      amend(productId, (product) =>
+        isEqual(seenDividends(product), seen)
+          ? dividendResult(setDividends(product, plan, now()))
+          : 'changed',
+      ),
+
+    addDividendRecord: (productId: string, record: DividendRecordInput): Result =>
+      amend(productId, (product) => dividendResult(addDividendRecord(product, record, now()))),
+
+    editDividendRecord: (
+      productId: string,
+      seen: DividendRecord,
+      record: DividendRecordInput,
+    ): Result =>
+      change(productId, 'dividendLog', seen, (product) =>
+        dividendResult(replaceDividendRecord(product, record, now())),
+      ),
+
+    removeDividendRecord: (productId: string, seen: DividendRecord): Result =>
+      change(productId, 'dividendLog', seen, (product) =>
+        removeDividendRecord(product, seen.id, now()),
+      ),
+
+    /** 高配当の印。もうそうなっていれば、書かない */
+    setHighDividend: (productId: string, isHigh: boolean): Result =>
+      amend(productId, (product) => withHighDividend(product, isHigh, now())),
 
     editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
       amend(productId, (product) => {

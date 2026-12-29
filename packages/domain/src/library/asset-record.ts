@@ -38,8 +38,11 @@ import { fits, sized } from './record-input.ts';
 type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
-/** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile` で変える */
-export type AssetInput = InputOf<Omit<Asset, 'per' | 'profile'>, 'type'>;
+/** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts` で変える */
+export type AssetInput = InputOf<
+  Omit<Asset, 'per' | 'profile' | 'highDividend' | 'payoutRatio'>,
+  'type'
+>;
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;
 /** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit` */
 export type LotInput = InputOf<Omit<Lot, 'split'>, 'id' | 'quantity'> & {
@@ -62,15 +65,23 @@ const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
 /**
  * 種類を替えると、入っている数と値段の意味が変わるか。株の数は、金の本数にも、投資信託の口数にもならない。
- * 持ち分も値段もなければ、自由に替えられる
+ * 持ち分も値段も配当もなければ、自由に替えられる
  */
 export const canChangeType = (
-  { asset, lots = [], quotes = [] }: Pick<Product, 'asset' | 'lots' | 'quotes'>,
+  {
+    asset,
+    lots = [],
+    quotes = [],
+    dividends = [],
+    dividendLog = [],
+  }: Pick<Product, 'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog'>,
   type: string,
 ): boolean =>
   !asset ||
   asset.type === type ||
-  (lots.length === 0 && quotes.length === 0) ||
+  [lots, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
+    (list) => list.length === 0,
+  ) ||
   (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type));
 
 /** 銘柄のことを入れるか替える */
@@ -173,7 +184,7 @@ function splitIdOf(lots: readonly Lot[], { id, quantity }: Lot): string {
 }
 
 /** `careId` と同じ長さの、16 進の 12 文字 (FNV-1a)。1 つの記録の中で重ならなければよく、秘密には使わない */
-function shortHash(text: string): string {
+export function shortHash(text: string): string {
   let hash = 0xcbf29ce484222325n;
   for (const letter of text) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(letter.codePointAt(0) ?? 0)) * 0x100000001b3n);

@@ -390,8 +390,14 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   await expect(band).toContainText('•••円');
   await expect(page.locator('.meter')).toHaveCount(0);
   await expect(page.getByRole('main')).not.toContainText(/\d円|%/);
+  // 値段が公開されているものは、数からも額が分かる
+  await expect(page.getByRole('main')).not.toContainText(/\d (株|口|g)/);
   await expect(items.first()).toContainText('金地金');
   await look(page, '25-hidden');
+  await items.first().getByRole('link').click();
+  await expect(section(page, '持っている分')).toContainText('•••');
+  await expect(page.getByRole('main')).not.toContainText(/100 g|1,000 g|10 本/);
+  await tab(page, 'お金').click();
 
   // 種類を選ばずに足せて、戻ると「お金」に帰る
   await pressReady(page, '資産を足す');

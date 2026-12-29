@@ -114,7 +114,10 @@ export const everything: Product = {
   ],
   fuelYears: [{ year: 2026, count: 2, price: 12_000, quantity: 70.5, from: 100, to: 900 }],
   fuelFolded: [{ id: careIdOf(23) }, { id: careIdOf(24), year: 2026, price: 6000, quantity: 35.5 }],
-  asset: { type: 'gold', purity: '99.99%', profile: { text: 'メモ', on: date('2026-12-01') } },
+  asset: {
+    ...{ type: 'gold', purity: '99.99%', highDividend: true, payoutRatio: 35.5 },
+    profile: { text: 'メモ', on: date('2026-12-01') },
+  },
   lots: [
     { id: careIdOf(41), holder: 'はると', account: '貸金庫', quantity: 2, weight: 1000 },
     {
@@ -129,6 +132,14 @@ export const everything: Product = {
     },
   ],
   quotes: [{ on: date('2026-12-01'), price: 20_000.5, checkedAt: 1 }],
+  dividends: [
+    { id: careIdOf(51), amount: 45, month: 6, holdUntil: '03-29', notice: [7], checkedAt: 1 },
+    { id: careIdOf(52), amount: 45.5, month: 12, checkedAt: 1 },
+  ],
+  dividendLog: [
+    { id: careIdOf(53), on: date('2026-06-10'), amount: 42 },
+    { id: careIdOf(54), on: date('2026-12-04'), amount: 42.5, received: 58_733 },
+  ],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },

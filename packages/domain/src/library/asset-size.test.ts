@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import { addedByAgent } from './agent-mark.ts';
 import { addMonths } from './calendar-date.ts';
 import {
+  MAX_DIVIDEND_RECORDS,
+  MAX_DIVIDENDS,
   MAX_LIVE_RECORD_BYTES,
   MAX_LOTS,
   MAX_PROFILE_LENGTH,
@@ -31,7 +33,8 @@ const full: Product = {
   })),
   asset: {
     ...{ type: 'gold', code: '0000', sector: '長'.repeat(10), region: '長'.repeat(10) },
-    ...{ purity: '99.99%', profile: { text: '長'.repeat(MAX_PROFILE_LENGTH), on } },
+    ...{ purity: '99.99%', highDividend: true, payoutRatio: 123.4567 },
+    ...{ profile: { text: '長'.repeat(MAX_PROFILE_LENGTH), on } },
   },
   lots: listOf(MAX_LOTS, (index) => ({
     ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
@@ -45,6 +48,29 @@ const full: Product = {
     ...{ on: addMonths(on, -index), price: 123_456.7891, checkedAt: 1_790_000_000_000 },
   })),
 };
+
+/** 毎月の予定と、入った額がいっぱいの分 */
+const paid: Partial<Product> = {
+  dividends: listOf(MAX_DIVIDENDS, (index) => ({
+    ...{ id: careIdOf(index), amount: 12_345.6789, month: 12, holdUntil: '12-29', notice: [] },
+    checkedAt: 1_790_000_000_000,
+  })),
+  dividendLog: listOf(MAX_DIVIDEND_RECORDS, (index) => ({
+    ...{ id: careIdOf(100 + index), on: addMonths(on, -index), amount: 12_345.6789 },
+    received: 123_456_789,
+  })),
+};
+
+it('株の持ち分・値段・配当が、どれもいっぱいで、どれも確かめていなくても収まる', () => {
+  const lots = listOf(MAX_LOTS, (index) => ({
+    ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
+    ...{ wrapper: 'nisa-tsumitate', quantity: 12_345.6789, cost: 12_345.6789, boughtOn: on },
+  }));
+  const asset = { ...full.asset, type: 'stock-jp' };
+  const marked = addedByAgent({ ...full, ...paid, asset, lots }, 'お手伝い', 1_790_000_000_000);
+  expect(parseProduct(JSON.stringify(marked)).status).toBe('editable');
+  expect(sealedBytes(marked)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+});
 
 it('持ち分がすべて精錬分割したもので、値段がいっぱいで、どれも確かめていなくても収まる', () => {
   const marked = addedByAgent(full, 'お手伝い', 1_790_000_000_000);

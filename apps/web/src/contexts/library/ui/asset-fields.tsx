@@ -17,7 +17,14 @@ import {
   pricedUnitText,
   unitOf,
 } from '../application/asset-input.ts';
-import { AmountField, DateField, type FieldState, Radios, TextField } from './fields.tsx';
+import {
+  AmountField,
+  CountField,
+  DateField,
+  type FieldState,
+  Radios,
+  TextField,
+} from './fields.tsx';
 
 // 資産の、銘柄のことと、持ち分の欄。登録と、持ち分を足す・直す画面で使う
 
@@ -106,7 +113,7 @@ export function AssetFieldset({
       />
       {types.length < ASSET_TYPES.length && (
         <p className="aside">
-          持ち分か値段が入っているので、数の意味が変わる種類には替えられません。
+          持ち分か値段か配当が入っているので、数の意味が変わる種類には替えられません。
         </p>
       )}
       {isGold(value) ? (
@@ -214,7 +221,7 @@ export function LotFieldset({
   });
   const unit = unitOf(asset);
   const quantity = (
-    <TextField
+    <CountField
       {...set('quantity')}
       label={hasBars ? '本数' : unit ? `数（${unit}）` : '数'}
       inputMode="decimal"
@@ -249,7 +256,7 @@ export function LotFieldset({
       {hasBars ? (
         <>
           <div className="field-pair">
-            <TextField {...set('weight')} label="1 本の重さ（g）" inputMode="decimal" />
+            <CountField {...set('weight')} label="1 本の重さ（g）" inputMode="decimal" />
             {quantity}
           </div>
           {cost}

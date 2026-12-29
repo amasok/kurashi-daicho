@@ -245,7 +245,7 @@ function HideAmounts({ amounts }: { amounts: HiddenAmounts }) {
         <span className="switch-text">
           <strong id={`${id}-name`}>金額を隠す</strong>
           <span id={`${id}-text`}>
-            この端末の画面だけで「•••円」にします。メモなどの文と書類の中の金額は、そのまま出ます。
+            この端末の画面だけで「•••円」にします。資産の株数や重さも隠します。メモなどの文と書類の中の金額は、そのまま出ます。
             {!kept && 'この端末に覚えられなかったので、開き直すと元に戻ります。'}
           </span>
         </span>

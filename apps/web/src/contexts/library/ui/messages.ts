@@ -4,6 +4,8 @@ import {
   dateInJapan,
   addDays,
   type AgentMark,
+  type Dividend,
+  type DividendRecord,
   type Asset,
   ASSET_TYPE_NAMES,
   type CalendarDate,
@@ -34,6 +36,8 @@ import {
   MAX_FILES,
   MAX_HISTORY,
   MAX_LINKS,
+  MAX_DIVIDEND_RECORDS,
+  MAX_DIVIDENDS,
   MAX_LOTS,
   MAX_PAYMENTS,
   MAX_PURCHASES,
@@ -61,6 +65,7 @@ import {
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { holdingText, pricedUnitText } from '../application/asset-input.ts';
+import { holdText } from '../application/dividend-input.ts';
 import { intervalTexts, distanceText } from '../application/care-input.ts';
 import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
@@ -130,6 +135,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-old-care': `メンテの記録は、合わせて ${String(MAX_CARE_RECORDS)} 回分までです。いっぱいなので、古い日付のものは足せません。`,
   'too-many-lots': `1 つの資産に入れられる持ち分は ${String(MAX_LOTS)} までです。使わないものを消してください。`,
   'too-old-quote': `値段の記録は ${String(MAX_QUOTES)} までです。いっぱいなので、この古い日付のものは足せません。`,
+  'too-many-dividends': `1 年の配当の予定は ${String(MAX_DIVIDENDS)} 回分までです。`,
+  'too-old-dividend': `入った配当は ${String(MAX_DIVIDEND_RECORDS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
@@ -246,6 +253,8 @@ export const roundedUnitPrice = (amount: number): number =>
   amount < 100 ? Number(amount.toPrecision(3)) : Math.round(amount);
 /** 隠した金額。桁の数も分からないように、いつも同じにする */
 export const HIDDEN_AMOUNT = '•••円';
+/** 隠した株数・口数・重さ。値段が公開されているので、数からも額が分かる */
+export const HIDDEN_COUNT = '•••';
 
 export const ORDER_NAMES: Record<ListOrder, string> = {
   deadline: '期限が近い順',
@@ -365,6 +374,8 @@ export const CONFLICT_NAMES = {
   fuel: '給油',
   lot: '持ち分',
   quote: '値段',
+  dividend: '配当の予定',
+  dividendLog: '入った配当',
   picture: PICTURE_NAME,
 };
 
@@ -614,6 +625,7 @@ interface Sized {
   readonly careLog?: readonly object[];
   readonly fuel?: readonly Fill[];
   readonly lots?: readonly object[];
+  readonly dividendLog?: readonly object[];
 }
 
 /** 大きすぎて保存できないときに、どの欄を短くすればよいか。いちばん場所を取っている欄を示す */
@@ -633,10 +645,14 @@ export function shorteningText(product: Sized): string {
   // 古い給油は、断る前にまとめてある。残る分だけを数え、消すことは勧めない
   const fuel = fillsOf(product).slice(-MIN_FILLS);
   const filled = fuel.length > 0 ? bytes(fuel) : 0;
-  const { lots = [] } = product;
+  const { lots = [], dividendLog = [] } = product;
   const owned = lots.length > 0 ? bytes(lots) : 0;
   if (owned >= 1024 && owned > Math.max(long, spare, files, pasted)) {
     return '持ち分の口座や店の名前を短くするか、使わない持ち分を消してください。';
+  }
+  const paid = dividendLog.length > 0 ? bytes(dividendLog) : 0;
+  if (paid >= 1024 && paid > Math.max(long, spare, files, pasted, owned)) {
+    return '入った配当の、古い記録を消してください。';
   }
   if (filled >= 1024 && filled > Math.max(long, spare, files, pasted, past, bought, cared)) {
     return '給油の店とメモを短くしてください。';
@@ -876,25 +892,63 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 type AmountText = (amount: number) => string;
 
-const assetText = ({ type, code, sector, region, purity, profile }: Asset): string =>
+const assetText = ({
+  type,
+  code,
+  sector,
+  region,
+  purity,
+  profile,
+  highDividend,
+  payoutRatio,
+}: Asset): string =>
   linesOf(
     isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
+    highDividend && '高配当の銘柄',
+    payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
     profile?.text,
   );
 
-const lotText = (lot: Lot, asset: Asset | undefined, amountText: AmountText): string => {
+const dividendText = (
+  { amount, month, holdUntil, notice }: Dividend,
+  asset: Asset | undefined,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${String(month)}月ごろ`,
+    `${pricedUnitText(asset)} ${amountText(amount)}`,
+    holdUntil !== undefined && `${oneLine(holdText(holdUntil))}まで持つ（目安）`,
+  ) + (holdUntil === undefined ? '' : noticeText(notice));
+
+const dividendRecordText = (
+  { on, amount, received }: DividendRecord,
+  asset: Asset | undefined,
+  amountText: AmountText,
+): string =>
+  linesOf(
+    `${dateText(on)}に入った`,
+    `${pricedUnitText(asset)} ${amountText(amount)}`,
+    received !== undefined && `手取りの合計 ${amountText(received)}`,
+  );
+
+const lotText = (
+  lot: Lot,
+  asset: Asset | undefined,
+  amountText: AmountText,
+  countText: (text: string) => string,
+): string => {
   const { holder, account, wrapper, cost, boughtOn, shop, split } = lot;
   return linesOf(
     holder !== undefined && `${oneLine(holder)}の分`,
     account !== undefined && oneLine(account),
     wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
-    holdingText(asset, lot),
+    countText(holdingText(asset, lot)),
     cost !== undefined && `買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
     boughtOn !== undefined && `${dateText(boughtOn)}に買った`,
     shop !== undefined && oneLine(shop),
-    split && `${dateText(split.on)}に ${holdingText(asset, split)}から精錬分割`,
-    split?.into !== undefined && `受け取ったのは ${String(split.into)} 本`,
+    split && `${dateText(split.on)}に ${countText(holdingText(asset, split))}から精錬分割`,
+    split?.into !== undefined && `受け取ったのは ${countText(`${String(split.into)} 本`)}`,
     split?.shop !== undefined && oneLine(split.shop),
     split?.fee !== undefined && `手数料 ${amountText(split.fee)}`,
   );
@@ -913,9 +967,10 @@ export function showsAmount(conflict: Conflict): boolean {
     case 'disposal':
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
     case 'lot':
-      return [conflict.mine, conflict.theirs].some(
-        (value) => value?.cost !== undefined || value?.split?.fee !== undefined,
-      );
+    case 'dividend':
+    case 'dividendLog':
+      // 持っている数からも、額が分かる
+      return true;
     case 'payment':
       return [conflict.mine, conflict.theirs].some((value) => value?.loan !== undefined);
     default:
@@ -937,6 +992,7 @@ export function sideText(
   hidesAmounts = false,
 ): string {
   const amountText = hidesAmounts ? () => HIDDEN_AMOUNT : priceText;
+  const countText = (text: string) => (hidesAmounts ? HIDDEN_COUNT : text);
   const sides = { own, other, side };
   const opposite = side === 'mine' ? 'theirs' : 'mine';
   switch (conflict.item) {
@@ -1012,7 +1068,15 @@ export function sideText(
     }
     case 'lot': {
       const lot = conflict[side];
-      return lot ? lotText(lot, own.asset ?? other.asset, amountText) : 'なし';
+      return lot ? lotText(lot, own.asset ?? other.asset, amountText, countText) : 'なし';
+    }
+    case 'dividend': {
+      const dividend = conflict[side];
+      return dividend ? dividendText(dividend, own.asset ?? other.asset, amountText) : 'なし';
+    }
+    case 'dividendLog': {
+      const record = conflict[side];
+      return record ? dividendRecordText(record, own.asset ?? other.asset, amountText) : 'なし';
     }
     case 'schedule':
       return scheduleSummary(conflict[side]);
@@ -1066,6 +1130,8 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'fuel',
       'lot',
       'quote',
+      'dividend',
+      'dividendLog',
     ] as const
   ).flatMap((item) => {
     const marked = keys.filter((key) => key.startsWith(`${item}:`));

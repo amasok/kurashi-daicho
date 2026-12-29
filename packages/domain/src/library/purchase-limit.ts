@@ -1,9 +1,18 @@
-import { MAX_PURCHASES, MAX_STOCKS, type Product, type Purchase, type Stock } from './product.ts';
+import {
+  type DividendRecord,
+  MAX_DIVIDEND_RECORDS,
+  MAX_PURCHASES,
+  MAX_STOCKS,
+  type Product,
+  type Purchase,
+  type Stock,
+} from './product.ts';
 
-// 買った記録と家にある量は、数の上限を超えたら、古いものから外す。外したことは、記録に残さない
+// 買った記録と家にある量と、実際に入った配当は、数の上限を超えたら、古いものから外す。外したことは、記録に残さない
 
 type WithPurchases = Pick<Product, 'purchases'>;
 type WithStocks = Pick<Product, 'stocks'>;
+type WithDividends = Pick<Product, 'dividendLog'>;
 type Dated = Pick<Purchase, 'id' | 'on'>;
 
 /** いちばん古いもの。同じ日なら、ID が小さいもの。並びの順では決めない。端末ごとに違うことがあるため */
@@ -33,6 +42,14 @@ export const stocksWithin = (
   theirs: WithStocks,
 ): readonly Stock[] => newest(stocks, MAX_STOCKS, mine.stocks, theirs.stocks);
 
+/** 実際に入った配当も、同じ決まりで外す */
+export const dividendRecordsWithin = (
+  records: readonly DividendRecord[],
+  mine: WithDividends,
+  theirs: WithDividends,
+): readonly DividendRecord[] =>
+  newest(records, MAX_DIVIDEND_RECORDS, mine.dividendLog, theirs.dividendLog);
+
 function newest<T extends Dated>(
   items: readonly T[],
   max: number,
@@ -54,6 +71,11 @@ export const droppedPurchases = (before: WithPurchases, after: WithPurchases): P
 
 export const droppedStocks = (before: WithStocks, after: WithStocks): Stock[] =>
   dropped(MAX_STOCKS, before.stocks, after.stocks);
+
+export const droppedDividendRecords = (
+  before: WithDividends,
+  after: WithDividends,
+): DividendRecord[] => dropped(MAX_DIVIDEND_RECORDS, before.dividendLog, after.dividendLog);
 
 function dropped<T extends Dated>(
   max: number,

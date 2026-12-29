@@ -1,11 +1,17 @@
 import { createContext, use } from 'react';
-import { everyText, HIDDEN_AMOUNT, priceText, signedPriceText } from './messages.ts';
+import { everyText, HIDDEN_AMOUNT, HIDDEN_COUNT, priceText, signedPriceText } from './messages.ts';
 
 const Hidden = createContext(false);
 
 /** この下の画面で、金額を隠すかどうか。app/ が、端末の設定から渡す */
 export const HiddenAmountsProvider = Hidden.Provider;
 export const useAmountsHidden = (): boolean => use(Hidden);
+
+/** 株数・口数・重さの文。値段が公開されているものは、数からも額が分かるので、同じスイッチで隠す */
+export function useCountText(): (text: string) => string {
+  const hidden = useAmountsHidden();
+  return (text) => (hidden ? HIDDEN_COUNT : text);
+}
 
 /** 金額。画面に出すときは、必ずこれを使う。隠すスイッチは、ここで効く */
 export function Amount({

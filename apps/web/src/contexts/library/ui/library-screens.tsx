@@ -25,6 +25,8 @@ import { CareRecordScreen, CareTaskScreen } from './care-form.tsx';
 import { DeadlineScreen } from './deadline-form.tsx';
 import { DeadlinesPane } from './deadlines.tsx';
 import { DeletedScreen } from './deleted.tsx';
+import { DividendScreen } from './dividend-form.tsx';
+import { DividendPlanScreen, HighDividendScreen, YieldScreen } from './dividend-screens.tsx';
 import { DocumentScreen } from './document.tsx';
 import { FillScreen } from './fuel-form.tsx';
 import { HistoryScreen } from './history-form.tsx';
@@ -367,6 +369,14 @@ export function LibraryScreens({
         on={route.entryId}
         today={today}
       />
+    ) : route.screen === 'dividend' ? (
+      <DividendScreen
+        {...screen}
+        key={`dividend ${String(route.entryId)}`}
+        entry={entry}
+        recordId={route.entryId}
+        today={today}
+      />
     ) : route.screen === 'profile' ? (
       <ProfileScreen {...screen} key={`profile ${route.id}`} entry={entry} today={today} />
     ) : null;
@@ -415,6 +425,12 @@ export function LibraryScreens({
     />
   ) : route.screen === 'stale-assets' ? (
     <StaleAssetsScreen {...screen} key="stale-assets" today={today} />
+  ) : route.screen === 'dividends' ? (
+    <DividendPlanScreen {...screen} key="dividends" today={today} />
+  ) : route.screen === 'yields' ? (
+    <YieldScreen {...screen} key="yields" today={today} />
+  ) : route.screen === 'high-dividends' ? (
+    <HighDividendScreen {...screen} key="high-dividends" today={today} />
   ) : route.screen === 'new' && !isSheet ? (
     <ProductForm
       {...screen}

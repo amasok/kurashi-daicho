@@ -119,7 +119,7 @@ export function NoticePanel({
 }: {
   library: Library;
   entry: ProductEntry;
-  deadline: ListedDeadline;
+  deadline: ListedDeadline & { readonly item: 'deadline' | 'warranty' };
   seen: Deadline | Warranty;
   disabled: boolean;
   onClose: () => void;
