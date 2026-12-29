@@ -502,7 +502,7 @@ describe('一時停止', () => {
     await agents.tighten(id, { change: 'pause' });
     server.fail('loosen', 'daily-limit');
     await loosen({ change: 'resume' });
-    expect(agents.state().loosenProblem).toEqual({ id, problem: 'daily-limit' });
+    expect(agents.state().loosenProblem).toMatchObject({ id, problem: 'daily-limit' });
     expect(rest()?.paused).toBe('person');
     await loosen({ change: 'resume' });
     expect(agents.state().loosenProblem).toBeNull();
@@ -511,11 +511,17 @@ describe('一時停止', () => {
     expect(rest()?.paused).toBeNull();
   });
 
-  it('止めた応答だけが届かなければ、聞き直して合わせる', async () => {
-    const { agents, server, id, rest } = await connected();
+  it('応答だけが届かなくても、聞き直して合わせ、できていれば失敗の文を残さない', async () => {
+    const { agents, server, id, rest, loosen } = await connected();
     server.lose('tighten');
-    expect(await agents.tighten(id, { change: 'pause' })).toBe('unreachable');
+    expect(await agents.tighten(id, { change: 'pause' })).toBeNull();
     expect(rest()?.paused).toBe('person');
+    server.lose('loosen');
+    await loosen({ change: 'resume' });
+    expect(agents.state().loosenProblem?.problem).toBe('unreachable');
+    await agents.refresh();
+    expect(agents.state().loosenProblem).toBeNull();
+    expect(rest()?.paused).toBeNull();
   });
 
   it('一時停止を知らないサーバーの一覧も、そのまま読める', async () => {

@@ -509,7 +509,8 @@ function withArguments<Schema extends z.ZodType>(
         wanted === undefined || wanted === login.vaultId
           ? login
           : await dependencies.sessions.choose(login, wanted, dependencies.now());
-      if (!session) return refused('vault-unavailable');
+      if (!session)
+        return refused(await dependencies.sessions.whyClosed(login, dependencies.now()));
       const rest = hasShared ? given.filter(([name]) => name !== 'vault') : given;
       const parsed = (session.showsPeople && peopleSchema ? peopleSchema : schema).safeParse(
         Object.fromEntries(rest),

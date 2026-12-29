@@ -3,6 +3,7 @@ import { AGENT_IDLE_DAYS, agentPauseOf } from '@torisetsu/domain/agent';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { changeToken, listTokens, newToken, stopToken, TOKENS } from './support/agent.ts';
+import { setUpShared } from './support/agent-shared.ts';
 import {
   base64Url,
   type Browser,
@@ -157,6 +158,45 @@ describe('人が止める・再開する', () => {
     expect(await agent.result('find_products')).toEqual(PAUSED);
     expect(await count('agent_tokens', 'calls > 0')).toBe(nth - 1);
     expect((await pause()).status).toBe(204);
+  });
+
+  it('保管庫の一覧を読む直前か、共有の保管庫を選ぶ直前に止められても、止まっていると伝える', async () => {
+    const { agent, vault } = await setUpShared();
+    const { server } = agent;
+    const { DB } = server.env;
+    const pauseNow = () => run('UPDATE agent_tokens SET paused_at = 1');
+    let batches = 0;
+    server.env.DB = {
+      prepare: DB.prepare.bind(DB),
+      batch: async (statements: D1PreparedStatement[]) => {
+        batches += 1;
+        if (batches === 2) await pauseNow();
+        return DB.batch(statements);
+      },
+    } as unknown as D1Database;
+    expect(await agent.result('list_vaults')).toEqual(PAUSED);
+
+    await run('UPDATE agent_tokens SET paused_at = NULL, tried_day = NULL');
+    let reads = 0;
+    server.env.DB = {
+      prepare: (query: string) => ({
+        bind: (...values: unknown[]) => {
+          const bound = DB.prepare(query).bind(...values);
+          return {
+            raw: async () => {
+              reads += 1;
+              // 1 回目はトークンを探す文、2 回目は保管庫を選ぶ文
+              if (reads === 2) await pauseNow();
+              return bound.raw();
+            },
+            run: () => bound.run(),
+          };
+        },
+      }),
+    } as unknown as D1Database;
+    expect(await agent.result('find_products', { vault })).toEqual(PAUSED);
+    server.env.DB = DB;
+    expect(await count('agent_tokens', 'tried_day IS NOT NULL')).toBe(1);
   });
 
   it.each(['add_product', 'update_product', 'delete_product'])(

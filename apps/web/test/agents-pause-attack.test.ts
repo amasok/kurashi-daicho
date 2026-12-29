@@ -117,7 +117,7 @@ describe('応答が前後する', () => {
     await agents.tighten(id, { change: 'pause' });
     server.lose('loosen');
     await resume();
-    expect(agents.state().loosenProblem).toEqual({ id, problem: 'unreachable' });
+    expect(agents.state().loosenProblem).toMatchObject({ id, problem: 'unreachable' });
     await agents.refresh();
     expect(rest()).toEqual(server.tokens.get(id)?.rest);
     expect(server.authKeys.at(-1)?.every((byte) => byte === 0)).toBe(true);

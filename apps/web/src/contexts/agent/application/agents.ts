@@ -56,7 +56,11 @@ export interface AgentsState {
   /** 設定を変えられなかった理由 */
   readonly vaultProblem: AgentErrorCode | null;
   /** 鍵を開いた後に、再開か日数の変更ができなかったもの */
-  readonly loosenProblem: { readonly id: string; readonly problem: AgentErrorCode } | null;
+  readonly loosenProblem: {
+    readonly id: string;
+    readonly change: AgentLoosening;
+    readonly problem: AgentErrorCode;
+  } | null;
 }
 
 const CLOSED: AgentsState = {
@@ -134,8 +138,12 @@ export function createAgents({
     }
     // 待つ間に、閉じたか、ほかの人が開いたか、後から聞いたものが先に届いた
     if (account !== opened || mine !== refreshes) return;
-    if (list) update({ list });
-    else if (typeof state.list === 'string') update({ list: 'failed' });
+    if (list) {
+      const { loosenProblem: failed } = state;
+      // 応答だけが届かず、できていた。失敗の文を残すと、押し直して元に戻してしまう
+      const isDone = failed !== null && isMet(list, failed.id, failed.change);
+      update({ list, ...(isDone && { loosenProblem: null }) });
+    } else if (typeof state.list === 'string') update({ list: 'failed' });
   }
 
   /** できた変更を、一覧に映す。前に聞いた一覧が後から届いて、戻って見えることがないようにする */
@@ -371,7 +379,7 @@ export function createAgents({
       }
       // 日数を短くすると、その場で止まることがある。失敗しても、応答だけが届かなかったのかもしれない
       await refresh();
-      return problem;
+      return isMet(state.list, id, change) ? null : problem;
     },
 
     /**
@@ -392,7 +400,7 @@ export function createAgents({
         await api.loosen(id, change, authKey);
         if (account === opened) patchRest(id, change);
       } catch (error) {
-        if (account === opened) update({ loosenProblem: { id, problem: codeOf(error) } });
+        if (account === opened) update({ loosenProblem: { id, change, problem: codeOf(error) } });
       } finally {
         authKey.fill(0);
       }
@@ -429,6 +437,25 @@ function restAfter(change: AgentLoosening | AgentTightening): Partial<AgentRest>
       return { paused: null, triedOn: null };
     case 'idle':
       return { idleDays: change.idleDays };
+  }
+}
+
+/** 一覧で、もう望みどおりになっているか */
+function isMet(
+  list: AgentsState['list'],
+  id: string,
+  change: AgentLoosening | AgentTightening,
+): boolean {
+  const rest =
+    typeof list === 'object' ? list.agents.find((agent) => agent.id === id)?.rest : undefined;
+  if (!rest) return false;
+  switch (change.change) {
+    case 'pause':
+      return rest.paused !== null;
+    case 'resume':
+      return rest.paused === null;
+    case 'idle':
+      return rest.idleDays === change.idleDays;
   }
 }
 
