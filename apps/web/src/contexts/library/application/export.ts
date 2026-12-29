@@ -34,6 +34,7 @@ import {
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText } from './asset-input.ts';
+import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
 import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
@@ -445,6 +446,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     '値段',
     '配当の予定',
     '入った配当',
+    '株主優待',
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
@@ -586,6 +588,19 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
           on,
           `${pricedUnitText(product.asset)} ${String(amount)} 円`,
           received !== undefined && `手取り ${String(received)} 円`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      .join('\n'),
+    (product.benefits ?? [])
+      .map((benefit) =>
+        [
+          benefitName(benefit),
+          benefit.months.length > 0 && benefitMonths(benefit.months),
+          ...benefitTexts(benefit, product.asset, (amount) => `${String(amount)} 円`),
+          benefit.unused && '使わない',
+          benefit.note !== undefined && oneLine(benefit.note),
         ]
           .filter(Boolean)
           .join(' '),

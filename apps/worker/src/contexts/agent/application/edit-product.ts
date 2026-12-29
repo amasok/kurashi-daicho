@@ -31,6 +31,7 @@ import {
   isEmptyingAsset,
   losesDividends,
 } from './assets.ts';
+import { losesBenefits } from './benefits.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
@@ -130,6 +131,8 @@ export type EditProductRefusal =
   | AssetRefusal
   /** いまある配当の予定が減るか、「いつまで持つか」がなくなる */
   | 'drops-dividends'
+  /** 優待の、いまある段階・額・使う前提・権利の月が減る */
+  | 'drops-benefits'
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
@@ -177,12 +180,15 @@ export async function updateProduct(
     change,
     (product, today, at) => {
       const isDropping = losesDividends(product, change.dividends);
+      const isLosing = losesBenefits(product, change);
       return {
-        action: empties || isDropping ? 'empty' : 'edit',
+        action: empties || isDropping || isLosing ? 'empty' : 'edit',
         after:
           isDropping && !session.canDelete
             ? 'drops-dividends'
-            : applyChange(product, change, today, at),
+            : isLosing && !session.canDelete
+              ? 'drops-benefits'
+              : applyChange(product, change, today, at),
       };
     },
     ['asset'],

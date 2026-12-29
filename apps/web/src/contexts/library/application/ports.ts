@@ -344,6 +344,8 @@ export interface Preferences {
   readonly lastVault: string | null;
   /** 資産の「だれの分」で選んだ人。空なら「みんな」 */
   readonly holders: readonly Holder[];
+  /** 利回りに、株主優待を入れる */
+  readonly countsBenefits: boolean;
 }
 
 /** 持ち分の持ち主の名前。持ち主を入れていないものは null */

@@ -1,5 +1,6 @@
 import {
   accepts,
+  addBenefit,
   addCareRecord,
   addCareTask,
   addDividendRecord,
@@ -11,6 +12,9 @@ import {
   addTrade,
   type AssetProblem,
   type AssetProfile,
+  type Benefit,
+  type BenefitInput,
+  type BenefitProblem,
   type CalendarDate,
   type CareProblem,
   type CareRecord,
@@ -46,6 +50,7 @@ import {
   type PurchaseInput,
   type Quote,
   quoteKey,
+  removeBenefit,
   removeCareRecord,
   removeCareTask,
   removeDeadline,
@@ -63,6 +68,7 @@ import {
   type EmptyRound,
   type Renewal,
   renewDeadline,
+  replaceBenefit,
   replaceCareRecord,
   replaceCareTask,
   replaceDividendRecord,
@@ -120,7 +126,8 @@ type Item =
   | 'fuel'
   | 'lot'
   | 'trade'
-  | 'dividendLog';
+  | 'dividendLog'
+  | 'benefit';
 type Result = Promise<WriteProblem | null>;
 
 /** 見せていたものが、そのまま残っているか。ほかで変わっていたら、上書きしない */
@@ -152,7 +159,11 @@ const dividendResult = (changed: Product | DividendProblem): Product | WriteProb
       ? 'too-old-dividend'
       : changed;
 
-/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と売買と値段と配当を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
+/** 優待の断り方を、画面の文に合わせる */
+const benefitResult = (changed: Product | BenefitProblem): Product | WriteProblem =>
+  changed === 'too-many' ? 'too-many-benefits' : changed;
+
+/** 期限・支払い・更新と金額の記録・買った記録・家にある量・メンテ・給油・車両情報・資産の持ち分と売買と値段と配当と株主優待を、1 つずつ変える。種類に合わないものは、画面が渡しても断る */
 export function createEntries({
   amend: put,
   now,
@@ -545,6 +556,17 @@ export function createEntries({
     /** 高配当の印。もうそうなっていれば、書かない */
     setHighDividend: (productId: string, isHigh: boolean): Result =>
       amend(productId, (product) => withHighDividend(product, isHigh, now())),
+
+    addBenefit: (productId: string, benefit: BenefitInput): Result =>
+      amend(productId, (product) => benefitResult(addBenefit(product, benefit, now()))),
+
+    editBenefit: (productId: string, seen: Benefit, benefit: BenefitInput): Result =>
+      change(productId, 'benefit', seen, (product) =>
+        benefitResult(replaceBenefit(product, benefit, now())),
+      ),
+
+    removeBenefit: (productId: string, seen: Benefit): Result =>
+      change(productId, 'benefit', seen, (product) => removeBenefit(product, seen.id, now())),
 
     editVehicle: (productId: string, seen: SeenVehicle, input: VehicleInputs): Result =>
       amend(productId, (product) => {

@@ -1,6 +1,7 @@
 import {
   agentText,
   ASSET_TYPES,
+  BENEFIT_KINDS,
   CARE_UNITS,
   checkLink,
   DEADLINE_ACTIONS,
@@ -11,11 +12,16 @@ import {
   isHolding,
   isPayoutRatio,
   isBarWeight,
+  isBenefitValue,
+  isBenefitYen,
   isSameName,
   isUnitPrice,
   isVisible,
   type Kind,
   MAX_ASSET_TEXT_LENGTH,
+  MAX_BENEFIT_NOTE_LENGTH,
+  MAX_BENEFIT_STEPS,
+  MAX_BENEFITS,
   MAX_CARE_DISTANCE,
   MAX_CARE_EVERY,
   MAX_CARE_NAME_LENGTH,
@@ -430,8 +436,8 @@ const vehicleSchemas = {
 /** 番号が続くもの。口座や会員の番号とみなす。区切りには、ハイフンの代わりに入りやすい記号と長音も数える */
 const LONG_NUMBER = /\p{Nd}(?:[\s\p{Pd}\u2212ーｰ_./・･,，()（）]*\p{Nd}){5,}/u;
 const assetTextOf = (name: string) => lineOf(name, MAX_ASSET_TEXT_LENGTH);
-const unnumberedOf = (name: string) =>
-  assetTextOf(name).refine(
+const unnumberedOf = (name: string, length = MAX_ASSET_TEXT_LENGTH) =>
+  lineOf(name, length).refine(
     (text) => !LONG_NUMBER.test(text),
     `${name} に、口座番号や会員番号は入れられません。番号を除いて渡してください`,
   );
@@ -590,6 +596,64 @@ const recordSchemas = {
     '1 株 (投資信託は 1 万口、債券は額面 100 円) あたりの、税を引く前の円',
   ),
   received: amountOf('dividendLog の received').describe('手元に入った額の合計 (円)。税を引いた後'),
+};
+
+const BENEFITS = (count: number) => `benefits は ${String(count)} 個までの並びにしてください`;
+const BENEFIT_FIELDS = 'name・kind・months・steps・spend・cap・unused・note';
+const BENEFIT = `benefits の 1 つずつは ${BENEFIT_FIELDS} だけで書き、name・kind・months・steps は必ず渡してください`;
+const BENEFIT_KIND = `benefits の kind は ${BENEFIT_KINDS.join('・')} のどれかにしてください`;
+const BENEFIT_MONTHS =
+  'benefits の months は、1 から 12 までの整数を、重ねずに並べてください。分からなければ [] です';
+const BENEFIT_STEPS = `benefits の steps は、quantity と value だけの段階を、1 個から ${String(MAX_BENEFIT_STEPS)} 個まで並べてください`;
+const BENEFIT_VALUE =
+  'benefits の steps の value は、円なら 1 以上の整数、% なら 0 より大きく 100 までの数にしてください';
+const BENEFIT_YEN = (name: string) => `${name} は、1 以上の整数の円にしてください`;
+const benefitYenOf = (name: string) =>
+  z.number(BENEFIT_YEN(name)).refine(isBenefitYen, BENEFIT_YEN(name));
+/** 種類と値の組み合わせは、いまの記録と合わせて `packages/domain` の `benefit-record.ts` で確かめる */
+const benefitSchemas = {
+  name: unnumberedOf('benefits の name').describe('「買い物券」「割引券」など'),
+  kind: z
+    .enum(BENEFIT_KINDS, BENEFIT_KIND)
+    .describe('amount は金券・ポイント・品物、percent は何 % 引き、yearly は 1 年で合計いくら引き'),
+  months: z
+    .array(z.int(BENEFIT_MONTHS).min(1, BENEFIT_MONTHS).max(12, BENEFIT_MONTHS), BENEFIT_MONTHS)
+    .max(12, BENEFIT_MONTHS)
+    .refine((months) => new Set(months).size === months.length, BENEFIT_MONTHS)
+    .describe('権利が決まる月。amount の 1 年分は、1 回の円 × 月の数'),
+  steps: z
+    .array(
+      z.strictObject(
+        {
+          quantity: heldOf('benefits の steps の quantity').describe('1 人が何株以上で'),
+          value: z
+            .number(BENEFIT_VALUE)
+            .refine(
+              (value) => isBenefitValue('amount', value) || isBenefitValue('percent', value),
+              BENEFIT_VALUE,
+            )
+            .optional()
+            .describe(
+              'amount は 1 回の円、percent は %、yearly は 1 年の円。品物の額は、人が決める。決まっていなければ渡さない (0 にしない)',
+            ),
+        },
+        BENEFIT_STEPS,
+      ),
+      BENEFIT_STEPS,
+    )
+    .min(1, BENEFIT_STEPS)
+    .max(MAX_BENEFIT_STEPS, BENEFIT_STEPS)
+    .describe('株数の段階。直すときは、変わらない段階も並べる。長く持つと増える分は note に書く'),
+  spend: benefitYenOf('benefits の spend').describe(
+    '割引を、家で 1 年にいくら使う前提か (円)。人が決めるので、聞かずに入れない',
+  ),
+  cap: benefitYenOf('benefits の cap').describe('percent の、1 年の割引の上限 (円)'),
+  unused: z
+    .boolean('benefits の unused は true か false にしてください')
+    .describe('使わないので利回りに入れないなら true。人が決める'),
+  note: unnumberedOf('benefits の note', MAX_BENEFIT_NOTE_LENGTH).describe(
+    'メモ。会員や口座の番号は入れない',
+  ),
 };
 
 export const addProductArgumentsSchema = z.strictObject(
@@ -835,6 +899,24 @@ export const addProductArgumentsSchema = z.strictObject(
         '持ち分。だれが、どこで、いつ買った、いくつを持っているか。同じ銘柄は 1 つの記録にまとめ、持ち主か口座か買った日が違えば分けて並べる。資産だけで使える',
       ),
     dividends: dividendsSchema.optional(),
+    benefits: z
+      .array(
+        z.strictObject(
+          {
+            ...{ name: benefitSchemas.name, kind: benefitSchemas.kind },
+            ...{ months: benefitSchemas.months, steps: benefitSchemas.steps },
+            spend: benefitSchemas.spend.optional(),
+            cap: benefitSchemas.cap.optional(),
+            unused: benefitSchemas.unused.optional(),
+            note: benefitSchemas.note.optional(),
+          },
+          BENEFIT,
+        ),
+        BENEFITS(MAX_BENEFITS),
+      )
+      .max(MAX_BENEFITS, BENEFITS(MAX_BENEFITS))
+      .optional()
+      .describe('株主優待。株だけで使える'),
     notDuplicateOf: z
       .array(idWithError(NOT_DUPLICATES), NOT_DUPLICATES)
       .max(MAX_NOT_DUPLICATES, NOT_DUPLICATES)
@@ -848,7 +930,7 @@ export const addProductArgumentsSchema = z.strictObject(
       .optional()
       .describe('比べる続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
   },
-  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・asset・lots・dividends・notDuplicateOf・cursor だけです',
+  '使える引数は kind・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・cancellation・standard・stock・care・vehicle・links・manualUrl・asset・lots・dividends・benefits・notDuplicateOf・cursor だけです',
 );
 
 /** 「人」を許した保管庫で使う */
@@ -1152,7 +1234,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)
@@ -1207,10 +1289,12 @@ const TRADE_CHANGE =
   'trades の 1 つずつは id・on・quantity・price・cost だけで書き、id は必ず渡してください。売買を足すときは、record_trade を使ってください';
 /** 1 つ直すたびに、売買を順に当て直し、記録の全部の大きさを測るので、一緒に受け取らない */
 const TRADES_ALONE =
-  'trades と removeTradeIds は、lots・removeLotIds・dividendLog と分けて呼んでください';
+  'trades と removeTradeIds は、lots・removeLotIds・dividendLog・benefits と分けて呼んでください';
 const RECORD_CHANGE =
   'dividendLog の 1 つずつは id・on・amount・received だけで書いてください。直すなら id を、足すなら id を付けずに on と amount を渡してください';
-const SAME_ITEMS = `notDuplicateOf は、get_product が返した lots か dividendLog の id を ${String(MAX_LOTS + MAX_DIVIDEND_RECORDS)} 個まで並べてください`;
+const MAX_SAME_ITEMS = MAX_LOTS + MAX_DIVIDEND_RECORDS + MAX_BENEFITS;
+const BENEFIT_CHANGE = `benefits の 1 つずつは id・${BENEFIT_FIELDS} だけで書いてください。直すなら id を、足すなら id を付けずに name・kind・months・steps を渡してください`;
+const SAME_ITEMS = `notDuplicateOf は、get_product が返した lots か dividendLog か benefits の id を ${String(MAX_SAME_ITEMS)} 個まで並べてください`;
 const DISPOSAL_NOTE = 'disposalNote は、disposedOn の日付と一緒に渡してください';
 const EMPTIES = 'null は空にする (「削除」の許可が要る)';
 
@@ -1678,7 +1762,7 @@ export const updateProductArgumentsSchema = z
         .max(MAX_ASSET_CHANGES, TRADES)
         .optional()
         .describe(
-          `直す売買の記録だけを ${String(MAX_ASSET_CHANGES)} 個まで並べる。買ったか売ったか (kind) と、持ち分は変えられない。lots・dividendLog とは、分けて呼ぶ。${EMPTIES}`,
+          `直す売買の記録だけを ${String(MAX_ASSET_CHANGES)} 個まで並べる。買ったか売ったか (kind) と、持ち分は変えられない。lots・dividendLog・benefits とは、分けて呼ぶ。${EMPTIES}`,
         ),
       dividends: dividendsSchema.optional(),
       dividendLog: z
@@ -1705,12 +1789,43 @@ export const updateProductArgumentsSchema = z
         .describe(
           `実際に入った配当を、足すか直す。${String(MAX_ASSET_CHANGES)} 個まで。これからの予定は dividends に入れる。${EMPTIES}`,
         ),
-      notDuplicateOf: z
-        .array(careIdOf(SAME_ITEMS), SAME_ITEMS)
-        .max(MAX_LOTS + MAX_DIVIDEND_RECORDS, SAME_ITEMS)
+      benefits: z
+        .array(
+          z
+            .strictObject(
+              {
+                id: careIdOf(BENEFIT_CHANGE).optional(),
+                name: benefitSchemas.name.optional(),
+                kind: benefitSchemas.kind.optional(),
+                months: benefitSchemas.months.optional(),
+                steps: benefitSchemas.steps.optional(),
+                spend: benefitSchemas.spend.nullable().optional(),
+                cap: benefitSchemas.cap.nullable().optional(),
+                unused: benefitSchemas.unused.optional(),
+                note: benefitSchemas.note.nullable().optional(),
+              },
+              BENEFIT_CHANGE,
+            )
+            .refine(
+              ({ id, name, kind, months, steps, spend, cap, note }) =>
+                id !== undefined ||
+                (![name, kind, months, steps].includes(undefined) &&
+                  ![spend, cap, note].includes(null)),
+              BENEFIT_CHANGE,
+            ),
+          BENEFITS(MAX_ASSET_CHANGES),
+        )
+        .max(MAX_ASSET_CHANGES, BENEFITS(MAX_ASSET_CHANGES))
         .optional()
         .describe(
-          '足す持ち分か入った配当が、いまあるものと別のものだと人に確かめたときだけ、似ていると断られた、いまあるものの id を並べる',
+          `株主優待を、足すか直す。${String(MAX_ASSET_CHANGES)} 個まで。株だけで使える。steps は、渡すと全部が入れ替わる。${EMPTIES}`,
+        ),
+      notDuplicateOf: z
+        .array(careIdOf(SAME_ITEMS), SAME_ITEMS)
+        .max(MAX_SAME_ITEMS, SAME_ITEMS)
+        .optional()
+        .describe(
+          '足す持ち分か入った配当か優待が、いまあるものと別のものだと人に確かめたときだけ、似ていると断られた、いまあるものの id を並べる',
         ),
       removeWarrantyIds:
         removedSchema('removeWarrantyIds').describe('消す保証の id (「削除」の許可が要る)'),
@@ -1750,8 +1865,11 @@ export const updateProductArgumentsSchema = z
         'removeDividendLogIds',
         MAX_DIVIDEND_RECORDS,
       ).describe('消す、入った配当の id (「削除」の許可が要る)'),
+      removeBenefitIds: removedShortSchema('removeBenefitIds', MAX_BENEFITS).describe(
+        '消す株主優待の id (「削除」の許可が要る)。使わないだけなら、消さずに unused を true にする',
+      ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・lots・trades・dividends・dividendLog・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds・removeBenefitIds だけです',
   )
   .refine((input) => {
     const {
@@ -1768,6 +1886,7 @@ export const updateProductArgumentsSchema = z
       lots = [],
       trades = [],
       dividendLog = [],
+      benefits = [],
       renew,
     } = input;
     const isDistinct = (
@@ -1791,7 +1910,8 @@ export const updateProductArgumentsSchema = z
       isDistinct(fuel, input.removeFuelIds) &&
       isDistinct(lots, input.removeLotIds) &&
       isDistinct(trades, input.removeTradeIds) &&
-      isDistinct(dividendLog, input.removeDividendLogIds)
+      isDistinct(dividendLog, input.removeDividendLogIds) &&
+      isDistinct(benefits, input.removeBenefitIds)
     );
   }, REPEATED)
   .refine(
@@ -1799,12 +1919,13 @@ export const updateProductArgumentsSchema = z
       fuel.length === 0 || care.length + careLog.length === 0,
     FUEL_ALONE,
   )
-  .refine(
-    ({ trades = [], removeTradeIds = [], lots = [], removeLotIds = [], dividendLog = [] }) =>
+  .refine(({ trades = [], removeTradeIds = [], ...others }) => {
+    const { lots = [], removeLotIds = [], dividendLog = [], benefits = [] } = others;
+    return (
       trades.length + removeTradeIds.length === 0 ||
-      lots.length + removeLotIds.length + dividendLog.length === 0,
-    TRADES_ALONE,
-  )
+      lots.length + removeLotIds.length + dividendLog.length + benefits.length === 0
+    );
+  }, TRADES_ALONE)
   .refine(
     ({ disposedOn, disposalNote }) => disposalNote === undefined || typeof disposedOn === 'string',
     DISPOSAL_NOTE,

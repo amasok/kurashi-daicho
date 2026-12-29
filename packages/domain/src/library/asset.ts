@@ -57,6 +57,9 @@ export const wrappersFor = (asset: Pick<Asset, 'type'> | undefined): readonly Wr
 
 export const isGold = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'gold';
 export const isBond = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'bond';
+/** 株主優待があるのは、株だけ */
+export const isStock = (asset: Pick<Asset, 'type'> | undefined): boolean =>
+  asset?.type === 'stock-jp' || asset?.type === 'stock-foreign';
 /** 個人向け国債。値段は動かず、評価額はいつも額面のまま */
 export const isAtPar = (asset: Pick<Asset, 'type' | 'bond'> | undefined): boolean =>
   isBond(asset) && asset?.bond?.retail === true;

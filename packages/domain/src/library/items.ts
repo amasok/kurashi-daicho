@@ -39,6 +39,7 @@ export const LISTS = {
   lot: 'lots',
   dividend: 'dividends',
   dividendLog: 'dividendLog',
+  benefit: 'benefits',
   trade: 'trades',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;

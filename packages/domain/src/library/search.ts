@@ -26,6 +26,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
   // ナンバーと車台番号は入れない。エージェントの検索も、この関数を使う
   const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const filled = new Set((product.fuel ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
+  const given = (product.benefits ?? []).flatMap(({ name: label, note: memo }) => [label, memo]);
   const { type = '', code, sector, region, purity, profile } = product.asset ?? {};
   const held = new Set(
     (product.lots ?? []).flatMap((lot) => [lot.holder, lot.account, lot.shop, lot.split?.shop]),
@@ -43,6 +44,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     isAtPar(product.asset) ? '個人向け国債' : undefined,
     ...[code, sector, region, purity, profile?.text],
     ...held,
+    ...given,
   ].flatMap((text) => (text === undefined ? [] : [fold(text)]));
 }
 
