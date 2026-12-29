@@ -4,6 +4,7 @@ import {
   benefitWorth,
   careId,
   isBenefitKind,
+  isMonth,
   MAX_ASSET_TEXT_LENGTH,
   MAX_BENEFIT_NOTE_LENGTH,
   MAX_BENEFIT_STEPS,
@@ -21,7 +22,7 @@ import {
 } from '../application/benefit-input.ts';
 import { holdingText } from '../application/asset-input.ts';
 import type { WriteProblem } from '../application/state.ts';
-import { useCountText } from './amount.tsx';
+import { useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
 import { BenefitYen } from './benefits.tsx';
 import { Confirm } from './confirm.tsx';
@@ -199,8 +200,8 @@ function BenefitForm({
               onChange={({ target }) => {
                 set({
                   months: target.checked
-                    ? [...months, month].sort((a, b) => a - b)
-                    : months.filter((each) => each !== month),
+                    ? [...months.filter(isMonth), month].sort((a, b) => a - b)
+                    : months.filter((each) => isMonth(each) && each !== month),
                 });
               }}
             />
@@ -337,6 +338,7 @@ function Preview({
   input: ReturnType<typeof readBenefit>;
 }) {
   const countText = useCountText();
+  const hidden = useAmountsHidden();
   if (typeof input === 'string') return null;
   const now = previewBenefit(product, input);
   if (!now) return null;
@@ -354,7 +356,8 @@ function Preview({
           {input.kind === 'amount' && '（1 人）'}
         </p>
       ))}
-      {now.state === 'counted' && (
+      {/* 株数を打ち替えて、出るかどうかを見ると、持っている数が分かる */}
+      {now.state === 'counted' && !hidden && (
         <p>
           いまの持ち分では、1 年に <BenefitYen yen={now.yen ?? 0} />
         </p>

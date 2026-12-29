@@ -89,6 +89,7 @@ describe('見る', () => {
     const { detail } = await start({ ...STOCK, benefits });
     const found = await detail();
     expect(found.benefits).toHaveLength(12);
+    expect(found).toMatchObject({ benefitsOmitted: 48 });
     expect(found.benefitTotal).toBeUndefined();
   });
 });
@@ -161,6 +162,8 @@ describe('直す・消す', () => {
       only({ note: null }),
       only({ steps: [{ quantity: 100, value: 1000 }] }),
       only({ steps: [{ quantity: 100 }] }),
+      only({ steps: [{ quantity: 100 }, { quantity: 500, value: 3000 }] }),
+      only({ months: [3] }),
       only({ months: [] }),
       only({ cap: null }, DISCOUNT.id),
       only({ kind: 'yearly', steps: [{ quantity: 100, value: 3000 }] }, DISCOUNT.id),
@@ -173,7 +176,7 @@ describe('直す・消す', () => {
       ]);
     }
     expect((await saved()).benefits).toEqual(STOCK.benefits);
-    for (const change of changes.filter((_, index) => index !== 5)) {
+    for (const change of changes.filter((change) => !JSON.stringify(change).includes('yearly'))) {
       expect([change, await edit(change)]).toEqual([change, expect.stringContaining(DONE)]);
     }
     const { cap, ...left } = DISCOUNT;
@@ -181,6 +184,14 @@ describe('直す・消す', () => {
     expect((await saved()).benefits).toEqual([left]);
     // もうないものは、送り直しなので断らない
     expect(await edit({ removeBenefitIds: [VOUCHER.id] })).toContain('"updated":false');
+  });
+
+  it('数の減らない入れ替えは、直すこととして「削除」なしでできる', async () => {
+    const { agent, edit, saved } = await start();
+    const steps = [NEW.steps[0], { quantity: 600, value: 3000 }];
+    const change = { benefits: [{ id: VOUCHER.id, months: [3, 10], steps }] };
+    expect(await edit(change, agent)).toContain(DONE);
+    expect((await saved()).benefits?.[0]).toMatchObject({ months: [3, 10], steps });
   });
 
   it('種類だけを替えると、値の意味が変わるので断る', async () => {

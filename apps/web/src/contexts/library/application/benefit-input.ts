@@ -151,13 +151,15 @@ export function benefitTexts(
   countText: (text: string) => string = (text) => text,
 ): string[] {
   const valueText = (value: number | undefined) =>
-    value === undefined || !isBenefitKind(kind)
-      ? '額はまだ'
-      : kind === 'percent'
-        ? `${String(value)}% 引き`
-        : kind === 'yearly'
-          ? `1 年で ${amountText(value)}引き`
-          : `1 回 ${amountText(value)}分`;
+    !isBenefitKind(kind)
+      ? 'この版では読めない決まり'
+      : value === undefined
+        ? '額はまだ'
+        : kind === 'percent'
+          ? `${String(value)}% 引き`
+          : kind === 'yearly'
+            ? `1 年で ${amountText(value)}引き`
+            : `1 回 ${amountText(value)}分`;
   return [
     ...steps.map(
       ({ quantity, value }) =>

@@ -1234,7 +1234,7 @@ const ITEM_ID = (name: string) => `${name} は、get_product が返した id を
 const REMOVED = (name: string, count: number) =>
   `${name} は、get_product が返した id を ${String(count)} 個まで並べてください`;
 const REPEATED =
-  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
+  '同じ id の保証・リンク・期限・支払い・更新と金額の記録・買った記録・家にある量・やること・やった記録・給油・持ち分・入った配当・株主優待は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
 const versionSchema = z
   .int(VERSION)

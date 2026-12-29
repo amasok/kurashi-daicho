@@ -163,6 +163,9 @@ test('優待を入れると、優待も入れた利回りと配当だけの利�
   const table = page.getByRole('table', { name: '配当だけの数' });
   await expect(table.getByRole('link')).toHaveText(['ほしぞら食品']);
   await look(page, '07-yields-dividends');
+  await button(page, '高配当の銘柄を選ぶ').click();
+  await expect(page.getByText('ここの利回りは、配当だけの数です。')).toBeVisible();
+  await page.goBack();
   await page.reload();
   await expect(only).toHaveAttribute('aria-pressed', 'true');
   await both.click();

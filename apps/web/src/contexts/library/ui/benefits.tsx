@@ -60,6 +60,7 @@ export const BenefitYen = ({ yen }: { yen: number }) => (
 /** 詳細で、選んでいないほうの利回りと、優待の分を並べる */
 export function BenefitBreakdown({ row, counts }: { row: DividendRow; counts: boolean }) {
   const { yen } = row.benefits;
+  const hidden = useAmountsHidden();
   const other: DividendTotal = dividendTotal(countedLots(row, !counts));
   const hasOther = other.onCost !== undefined || other.onValue !== undefined;
   return (
@@ -69,13 +70,13 @@ export function BenefitBreakdown({ row, counts }: { row: DividendRow; counts: bo
         {hasOther &&
           `${counts ? '配当だけだと' : '優待も入れると'}、買った額で ${yieldText(other.onCost)}、いまの値段で ${yieldText(other.onValue)}。`}
       </p>
-      {yen > 0 && (
+      {yen > 0 && !hidden && (
         <p className="aside">
           優待は、1 年で <BenefitYen yen={yen} />
           。入力した額と、使う前提の額で計算した目安です。
         </p>
       )}
-      <Unpriced count={row.benefits.unpriced} />
+      {!hidden && <Unpriced count={row.benefits.unpriced} />}
     </>
   );
 }
@@ -142,8 +143,8 @@ export function Benefits(props: SectionProps) {
 function State({ row: { state, yen = 0, holders, benefit } }: { row: BenefitRow }) {
   const hidden = useAmountsHidden();
   if (state === 'unused') return <span>使わない</span>;
-  if (state === 'unpriced') return <span>円に直せません</span>;
-  // 足りるかどうかから、持っている数の見当が付く
+  // 株数が足りるかどうかから、持っている数の見当が付くので、隠すときは、どれも同じに見せる
+  if (state === 'unpriced' && !hidden) return <span>円に直せません</span>;
   if (state === 'short' && !hidden) return <span>株数が足りません</span>;
   return (
     <>

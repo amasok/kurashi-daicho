@@ -293,7 +293,6 @@ function DividendEntrances({
             </p>
             <Excluded total={total} />
             <Unplanned count={unplanned} counts={counts} />
-            {counts && <Unpriced count={benefits.unpriced} />}
           </>
         ) : (
           <p className="aside">
@@ -302,6 +301,7 @@ function DividendEntrances({
               : '買った額と、いまの値段での利回りを見られます。'}
           </p>
         )}
+        {counts && <Unpriced count={benefits.unpriced} />}
       </section>
       {next && (
         <section aria-label={`次の${income}`}>

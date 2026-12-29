@@ -345,11 +345,14 @@ export function YieldScreen({ today, ...props }: Props) {
         />
       )}
       {list.rows.length === 0 ? (
-        <p className="text">
-          {only === 'high'
-            ? '高配当の印を付けた銘柄が、ここにはありません。'
-            : `配当の予定${counts ? 'か、円に直せる優待' : ''}を入れた銘柄が、ここにはありません。`}
-        </p>
+        <>
+          <p className="text">
+            {only === 'high'
+              ? '高配当の印を付けた銘柄が、ここにはありません。'
+              : `配当の予定${counts ? 'か、円に直せる優待' : ''}を入れた銘柄が、ここにはありません。`}
+          </p>
+          {counts && <Unpriced count={benefits.unpriced} />}
+        </>
       ) : (
         <>
           <YieldTotals total={total} basis={basis}>
@@ -509,6 +512,7 @@ export function HighDividendScreen({
 }: Props & Pick<ScreenProps, 'writable'>) {
   const shown = useShown();
   const choices = useMemo(() => highChoices(state, today), [state, today]);
+  const { canChoose, counts } = benefitChoice(state);
   /** 替えたものだけ。ほかの端末で変わったものを、前の印で上書きしない */
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
   const back = () => {
@@ -534,6 +538,7 @@ export function HighDividendScreen({
   return (
     <EntryScreen title="高配当の銘柄を選ぶ" form={form} disabled={!writable} onBack={back}>
       <p className="aside">印を付けた銘柄だけで、全体の利回りを出します。</p>
+      {canChoose && <p className="aside">ここの利回りは、{basisText(counts)}です。</p>}
       {choices.length > 0 ? (
         <div className="high-choices">
           {choices.map(({ entry, isHigh, onCost, isPlanned, hasBenefits }) => (

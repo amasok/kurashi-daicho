@@ -105,7 +105,8 @@ describe('優待を入れるか、配当だけか', () => {
     // 合計どうしで割る
     expect(both.total.onCost).toBeCloseTo((3000 + 4000 + 8000 + 2000) / 500_000, 12);
     expect(both.rows.map(({ share }) => share).reduce((a, b) => a + b)).toBeCloseTo(1, 12);
-    expect(both).toMatchObject({ paid: 7000, benefits: { yen: 10_000, unpriced: 0 } });
+    // 円に直せない優待しかない銘柄は、一覧に出なくても数える
+    expect(both).toMatchObject({ paid: 7000, benefits: { yen: 10_000, unpriced: 1 } });
   });
 
   it('高配当の印で絞っても、額のない優待は数えず、その数を返す', () => {

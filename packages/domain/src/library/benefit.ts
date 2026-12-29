@@ -27,17 +27,21 @@ export const isBenefitYen = (yen: number | undefined): yen is number =>
 export const isBenefitValue = (kind: BenefitKind, value: number | undefined): value is number =>
   kind === 'percent' ? isHolding(value) && value <= 100 : isBenefitYen(value);
 
+interface ScaledStep {
+  readonly step: Benefit['steps'][number];
+  readonly from: bigint;
+}
+
+/** 株数の多い順の段階。持ち主ごとに直さないように、優待ごとに 1 回だけ作る。同じ株数なら、後のもの */
+const scaledSteps = ({ steps }: Pick<Benefit, 'steps'>): ScaledStep[] =>
+  steps
+    .flatMap((step) => (isHolding(step.quantity) ? [{ step, from: scaled(step.quantity) }] : []))
+    .reverse()
+    .sort((a, b) => b.step.quantity - a.step.quantity);
+
 /** 満たす中で、いちばん上の段階。`@param quantity` 1 人分の株数。0.0001 株を 1 とする */
-const reachedStep = ({ steps }: Pick<Benefit, 'steps'>, quantity: bigint) =>
-  steps.reduce<Benefit['steps'][number] | undefined>(
-    (best, step) =>
-      isHolding(step.quantity) &&
-      scaled(step.quantity) <= quantity &&
-      (best === undefined || step.quantity >= best.quantity)
-        ? step
-        : best,
-    undefined,
-  );
+const reachedStep = (steps: readonly ScaledStep[], quantity: bigint) =>
+  steps.find(({ from }) => from <= quantity)?.step;
 
 /** @returns 1 年分の円。まだ円に直せなければ undefined で、0 円とはみなさない */
 function yenOfStep(
@@ -62,7 +66,9 @@ function yenOfStep(
  * @returns 株数が足りなければ 'short'、まだ円に直せなければ 'unpriced'
  */
 export function benefitWorth(benefit: Benefit, quantity: number): number | 'short' | 'unpriced' {
-  const step = isHolding(quantity) ? reachedStep(benefit, scaled(quantity)) : undefined;
+  const step = isHolding(quantity)
+    ? reachedStep(scaledSteps(benefit), scaled(quantity))
+    : undefined;
   return step ? (yenOfStep(benefit, step.value) ?? 'unpriced') : 'short';
 }
 
@@ -124,8 +130,9 @@ export function benefitYear(
   const benefits = takesBenefits(product) ? (product.benefits ?? []) : [];
   const owners = benefits.length > 0 ? ownersOf(lots) : [];
   const rows = benefits.map((benefit): BenefitRow => {
+    const steps = scaledSteps(benefit);
     const reached = owners.flatMap((owner) => {
-      const step = reachedStep(benefit, owner.quantity);
+      const step = reachedStep(steps, owner.quantity);
       return step ? [{ owner, step }] : [];
     });
     const holders = reached.length;

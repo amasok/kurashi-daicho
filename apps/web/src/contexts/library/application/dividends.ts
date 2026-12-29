@@ -147,12 +147,13 @@ export function listYields(
   only: 'high' | 'all',
   counts = false,
 ): YieldList {
-  const rows = all
+  const wanted = all.filter(({ isHigh }) => only === 'all' || isHigh);
+  const rows = wanted
     .map((row) => {
       const counted = countedLots(row, counts);
       return { ...row, shown: dividendTotal(counted), isCounted: counted.length > 0 };
     })
-    .filter(({ isHigh, isCounted }) => (only === 'high' ? isHigh : isCounted));
+    .filter(({ isCounted }) => only === 'high' || isCounted);
   const total = dividendTotal(rows.flatMap((row) => countedLots(row, counts)));
   const rank = ({ isCounted, shown: { onCost } }: Omit<YieldRow, 'share'>) =>
     isCounted ? (onCost ?? -1) : -2;
@@ -166,7 +167,8 @@ export function listYields(
     total,
     unplanned: rows.filter(({ isCounted }) => !isCounted).length,
     paid: totalOfRows(rows).yearly,
-    benefits: benefitsOfRows(rows),
+    // 円に直せない優待しかない銘柄は、一覧には出ないので、外す前に数える
+    benefits: benefitsOfRows(wanted),
   };
 }
 

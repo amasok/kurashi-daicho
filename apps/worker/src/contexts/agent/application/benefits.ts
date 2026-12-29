@@ -102,6 +102,7 @@ export function benefitsOf(
         ...{ state: row?.state, yearly: row?.yen },
       };
     }),
+    ...(all.length > benefits.length && { benefitsOmitted: all.length - benefits.length }),
     benefitTotal: year &&
       total && {
         ...{ yearly: year.yen, unpriced: year.unpriced },
@@ -143,7 +144,10 @@ export const isEmptyingBenefits = ({
 }: BenefitChanges): boolean =>
   removeBenefitIds.length > 0 || benefits.some((change) => Object.values(change).includes(null));
 
-/** 前からある段階・額・使う前提・権利の月が、入れ替えで減るか。減らすことには「削除」が要る */
+/**
+ * 前からある段階・額・使う前提・権利の月が、入れ替えでなくなるか。なくすことには「削除」が要る。
+ * 数が減らない入れ替え (3 月を 4 月に、100 株を 200 株に) は、直すこととみなす
+ */
 export const losesBenefits = (
   { benefits: before = [] }: Pick<Product, 'benefits'>,
   { benefits = [] }: BenefitChanges,
@@ -152,12 +156,18 @@ export const losesBenefits = (
     const found = change.id !== undefined && before.find(({ id }) => id === change.id);
     if (!found) return false;
     const { kind = found.kind, months = found.months, steps = found.steps } = change;
-    const valued = (list: Benefit['steps'] | NonNullable<BenefitChange['steps']>) =>
+    const valued = (list: readonly { readonly value?: number | undefined }[]) =>
       list.filter(({ value }) => value !== undefined).length;
     return (
+      months.length < new Set(found.months).size ||
       steps.length < found.steps.length ||
       valued(steps) < valued(found.steps) ||
-      (months.length === 0 && found.months.length > 0) ||
+      // ほかの段階に額を足しても、残した段階の額をなくすなら、なくすこと
+      found.steps.some(
+        ({ quantity, value }) =>
+          value !== undefined &&
+          steps.some((step) => step.quantity === quantity && step.value === undefined),
+      ) ||
       (kind === 'amount' && found.spend !== undefined) ||
       (kind !== 'percent' && found.cap !== undefined)
     );
