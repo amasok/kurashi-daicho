@@ -7,6 +7,7 @@ import {
   checkLink,
   dateInJapan,
   hasManual,
+  isSameName,
   type Kind,
   kindOf,
   type LinkInput,
@@ -26,6 +27,7 @@ import {
   newEntries,
   type PaymentToAdd,
 } from './entries.ts';
+import { type AssetRefusal, type AssetToAdd, holdsAsset, withNewAsset } from './assets.ts';
 import { type CareToAdd, newCare, newCareId, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type {
@@ -42,7 +44,7 @@ import { openAgentName, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
-export interface ProductToAdd extends CareToAdd {
+export interface ProductToAdd extends CareToAdd, Pick<AssetToAdd, 'asset' | 'lots' | 'dividends'> {
   /** なければ製品 */
   readonly kind?: Kind | undefined;
   readonly name: string;
@@ -83,7 +85,9 @@ type Refusal =
   | Exclude<ReadRefusal, 'not-found' | 'unreadable'>
   /** この種類には入れられない項目 */
   | 'unsupported-item'
-  | 'future-date'
+  | AssetRefusal
+  /** 資産なのに、銘柄の種類がない */
+  | 'asset-required'
   | 'too-large'
   | 'busy'
   | 'write-daily-limit'
@@ -116,6 +120,11 @@ export async function addProduct(
   const today = dateInJapan(at);
   if (input.stock?.on !== undefined && input.stock.on > today) return refuse('future-date');
   if (hasLoanAhead(input.payments, today)) return refuse('future-date');
+  if (input.kind === 'asset') {
+    if (!input.asset) return refuse('asset-required');
+    const entered = newProduct(input, at);
+    if (typeof entered === 'string') return refuse(entered);
+  }
   if (!session.canWrite) return refuse('view-only');
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return refuse(counted);
@@ -129,6 +138,10 @@ export async function addProduct(
     name: input.name,
     ...(input.model !== undefined && { model: input.model }),
   });
+  const { code } = input.asset ?? {};
+  /** 名前が違っても、証券コードが同じなら、同じ銘柄 */
+  const isSameCode = ({ asset }: Pick<Product, 'asset'>) =>
+    code != null && asset?.code !== undefined && isSameName(asset.code, code);
   const known = new Set(input.notDuplicateOf);
   let after = start;
   let unreadable = 0;
@@ -136,10 +149,10 @@ export async function addProduct(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const page = await products.page(session, after, at);
     if (!page) return refuse(await sessions.whyClosed(session, at));
-    const opened = await openPage(session, keys, page.products);
+    const opened = await openPage(session, keys, page.products, ['asset']);
     unreadable += opened.filter(({ product }) => !product).length;
     const similar = opened.flatMap(({ sealed: found, product }) =>
-      product && !known.has(found.id) && isSimilar(product)
+      product && !known.has(found.id) && (isSimilar(product) || isSameCode(product))
         ? [summaryOf(found, product, today)]
         : [],
     );
@@ -229,8 +242,20 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     shownVehicle(input.vehicle ?? {}),
     [input.stock?.quantity, input.stock?.unit, input.stock?.on],
     input.place,
+    // 資産でなければ、前の版が渡した cursor と同じ並びにする
+    ...(input.kind === 'asset' ? [assetQueryOf(input)] : []),
   ];
 };
+
+const assetQueryOf = ({ asset, lots = [], dividends }: ProductToAdd) => [
+  ...[asset?.type, asset?.code, asset?.sector, asset?.region, asset?.purity],
+  ...[asset?.highDividend, asset?.payoutRatio, asset?.profile],
+  lots.map(({ holder, account, wrapper, quantity, weight, cost, boughtOn, shop, split }) => [
+    ...[holder, account, wrapper, quantity, weight, cost, boughtOn, shop],
+    split && [split.on, split.weight, split.quantity, split.into, split.shop, split.fee],
+  ]),
+  dividends?.map(({ amount, month, holdUntil }) => [amount, month, holdUntil]),
+];
 
 /**
  * 新しい記録を作って暗号化する。ID は、どれもここで作る
@@ -245,9 +270,12 @@ export async function sealNew(
   at: number,
   purchase?: NewPurchase,
 ) {
+  const made = newProduct(input, at);
+  // 書く前に、もう確かめてある
+  if (typeof made === 'string') throw new Error('invalid asset');
   const { product: entered, problem: manualProblem } = await withManual(
     manuals,
-    withFirstPurchase(newProduct(input, at), purchase),
+    withFirstPurchase(made, purchase),
     input.manualUrl,
   );
   return { ...(await sealAdded(session, token, keys, entered, at)), manualProblem };
@@ -287,14 +315,15 @@ async function withManual(
   if (hasManual(product)) {
     return { product, ...(manualUrl !== undefined && { problem: 'already_attached' }) };
   }
-  // 消耗品の説明書は、探してもらわない
-  const waiting = holdsPurchases(product)
-    ? product
-    : { ...product, manual: { status: 'not-found' } };
+  // 消耗品と資産の説明書は、探してもらわない
+  const waiting =
+    holdsPurchases(product) || holdsAsset(product)
+      ? product
+      : { ...product, manual: { status: 'not-found' } };
   return manualUrl === undefined ? { product: waiting } : attachManual(manuals, waiting, manualUrl);
 }
 
-function newProduct(input: ProductToAdd, at: number): Product {
+function newProduct(input: ProductToAdd, at: number): Product | AssetRefusal {
   const { name, nickname, maker, model, place, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
   const { kind = 'product', deadlines, payments, standard, stock } = input;
@@ -320,7 +349,10 @@ function newProduct(input: ProductToAdd, at: number): Product {
       links.length > 0 ? links.map((link) => ({ id: crypto.randomUUID(), ...link })) : undefined,
     editedAt: at,
   } as unknown as Product;
-  return withSitePictureWanted(product, crypto.randomUUID());
+  const made = withSitePictureWanted(product, crypto.randomUUID());
+  if (kind !== 'asset') return made;
+  const { asset, lots, dividends } = input;
+  return withNewAsset(made, { asset, lots, dividends }, today, at);
 }
 
 /** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */

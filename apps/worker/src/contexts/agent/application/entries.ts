@@ -153,6 +153,10 @@ export const hasUnsupported = (
         | 'stocks'
         | 'vehicle'
         | 'fuel'
+        | 'asset'
+        | 'lots'
+        | 'dividends'
+        | 'dividendLog'
         | 'disposedOn'
         | 'disposalNote'
     ]?: unknown;
@@ -176,6 +180,9 @@ export const hasUnsupported = (
     isRefused('care', input.careLog) ||
     isRefused('vehicle', input.vehicle) ||
     isRefused('fuel', input.fuel) ||
+    [input.asset, input.lots, input.dividends, input.dividendLog].some((value) =>
+      isRefused('asset', value),
+    ) ||
     isRefused('disposal', input.disposedOn) ||
     (hasValue(input.disposalNote) && kind !== 'contract') ||
     // 家には、走行距離がない

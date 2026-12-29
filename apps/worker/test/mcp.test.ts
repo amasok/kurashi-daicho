@@ -401,7 +401,7 @@ describe('引数の間違い', () => {
               maximum: 36_500,
             }) as unknown,
             kind: expect.objectContaining({
-              enum: ['product', 'car', 'home', 'contract', 'supply'],
+              enum: ['product', 'car', 'home', 'contract', 'supply', 'asset'],
             }) as unknown,
             buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
             careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
@@ -417,6 +417,11 @@ describe('引数の間違い', () => {
       ['record_care', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['record_fuel', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
+      [
+        'list_stale_assets',
+        expect.objectContaining({ type: 'object', additionalProperties: false }),
+      ],
+      ['update_assets', expect.objectContaining({ type: 'object', required: ['updates'] })],
     ]);
   });
 });

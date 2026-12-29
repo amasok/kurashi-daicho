@@ -1,0 +1,271 @@
+import type { AgentToken } from '@torisetsu/crypto';
+import {
+  type CalendarDate,
+  dateInJapan,
+  latestQuote,
+  type Product,
+  setQuote,
+  staleItemsOf,
+} from '@torisetsu/domain/library';
+import {
+  assetProblemOr,
+  type AssetRefusal,
+  type DividendRound,
+  holdsAsset,
+  isJustChecked,
+  losesDividends,
+  pricedPer,
+  shownQuote,
+  withDividends,
+  withPayoutRatio,
+  withProfileText,
+} from './assets.ts';
+import { openCursor, sealCursor } from './cursor.ts';
+import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
+import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import { openPage, type ReadRefusal } from './products.ts';
+import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
+import { openVaultKeys, type VaultKeys } from './session.ts';
+
+// 値段・配当・会社のことを、まとめて更新する (docs/assets.md の「エージェント」)
+
+/**
+ * 更新が要る資産だけを、1 回で読める分から返す。数・買値・持ち主・口座・保管場所・評価額は返さない。
+ * 値段を調べるのに要らず、調べる間に外へ出さないため
+ */
+export async function listStaleAssets(
+  { sessions, products, now }: McpDependencies,
+  session: AgentSession,
+  token: AgentToken,
+  cursor: string | undefined,
+) {
+  const at = now();
+  // 書けないものを返しても、更新できない
+  if (!session.canWrite) return { refusal: 'view-only' } as const;
+  const counted = await sessions.countCall(session, at);
+  if (counted !== 'counted') return { refusal: counted } as const;
+
+  const keys = await openVaultKeys(session, token);
+  const asked = ['list_stale_assets'];
+  const after = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
+  if (after === undefined) return { refusal: 'cursor-mismatch' } as const;
+  const page = await products.page(session, after, at);
+  if (!page) return { refusal: await sessions.whyClosed(session, at) } as const;
+
+  const today = dateInJapan(at);
+  const opened = await openPage(session, keys, page.products, ['asset']);
+  const last = page.products.at(-1);
+  return {
+    today,
+    assets: opened.flatMap(({ sealed, product }) =>
+      product && isEditable(product) ? staleOf(sealed, product, at, today) : [],
+    ),
+    // 新しい形の記録も、ここでは書けない
+    unreadable: opened.filter(({ product }) => !product || !isEditable(product)).length,
+    cursor:
+      page.more && last ? await sealCursor(session, keys.current, last.change, asked) : undefined,
+  };
+}
+
+function staleOf(
+  { id }: Pick<SealedProduct, 'id'>,
+  product: AnyProduct,
+  at: number,
+  today: CalendarDate,
+) {
+  const stale = staleItemsOf(product, at, today);
+  const { name, asset } = product;
+  if (stale.length === 0 || !asset) return [];
+  const { type, code, purity } = asset;
+  return [
+    {
+      ...{ id, name, code, type, purity },
+      pricedPer: pricedPer(product),
+      last: shownQuote(product, today),
+      stale,
+    },
+  ];
+}
+
+/** 形と長さは、もう確かめてある。渡さなかった項目は変えない */
+export interface AssetUpdate {
+  readonly id: string;
+  readonly price?: number | undefined;
+  /** いつの値段か。`price` と一緒に渡す */
+  readonly priceOn?: string | undefined;
+  /** 前の値段と大きく違っていても、確かめてある */
+  readonly priceChecked?: boolean | undefined;
+  readonly dividends?: readonly DividendRound[] | undefined;
+  readonly payoutRatio?: number | undefined;
+  readonly profile?: string | undefined;
+}
+
+export type AssetUpdateRefusal =
+  | ReadRefusal
+  | EditProductRefusal
+  | AssetRefusal
+  /** 資産ではない */
+  | 'not-asset'
+  | 'disposed-asset'
+  /** 渡した日が、いまの値段の日より前 */
+  | 'older-price'
+  /** 前の値段の 2 倍を超えるか、半分に満たない */
+  | 'price-jump'
+  /** いまある予定が減るか、「いつまで持つか」がなくなる */
+  | 'drops-dividends'
+  /** 例外が出た。書けたかどうかは分からない */
+  | 'write-failed';
+
+type Result = { readonly id: string } & (
+  | { readonly status: 'written' | 'unchanged' }
+  | {
+      readonly status: 'refused';
+      readonly refusal: AssetUpdateRefusal;
+      /** 値段を比べた、前の値段 */
+      readonly last?: ReturnType<typeof shownQuote>;
+    }
+);
+
+/** どの資産でも同じ答えになるもの。続きを試さない */
+const FINAL: readonly AssetUpdateRefusal[] = [
+  ...(['unauthenticated', 'vault-unavailable', 'daily-limit', 'view-only'] as const),
+  ...(['read-only', 'write-daily-limit', 'account-write-daily-limit'] as const),
+];
+
+/** ほかの変更と重なったら、読み直して、もう 1 度だけ書く */
+const MAX_ATTEMPTS = 2;
+
+/** 1 件ずつ書く。1 つを断っても、ほかは続ける。書いた後に送り直しても、同じ中身なら増えない */
+export async function updateAssets(
+  dependencies: McpDependencies,
+  session: AgentSession,
+  token: AgentToken,
+  updates: readonly AssetUpdate[],
+) {
+  const { sessions, now } = dependencies;
+  const at = now();
+  if (!session.canWrite) return { refusal: 'view-only' } as const;
+  const counted = await sessions.countCall(session, at);
+  if (counted !== 'counted') return { refusal: counted } as const;
+  const keys = await openVaultKeys(session, token);
+
+  const results: Result[] = [];
+  let final: AssetUpdateRefusal | undefined;
+  for (const update of updates) {
+    const result: Result = final
+      ? { id: update.id, status: 'refused', refusal: final }
+      : { id: update.id, ...(await tryUpdate(dependencies, session, token, keys, update, at)) };
+    results.push(result);
+    if (result.status === 'refused' && FINAL.includes(result.refusal)) final = result.refusal;
+  }
+  return { results };
+}
+
+/** 例外が出ても、残りと、もう書けた分の結果を返せるようにする */
+async function tryUpdate(...args: Parameters<typeof updateOne>) {
+  try {
+    return await updateOne(...args);
+  } catch {
+    // 例外には、鍵や中身が入りうる
+    args[0].reportError?.();
+    return { status: 'refused', refusal: 'write-failed' } as const;
+  }
+}
+
+async function updateOne(
+  dependencies: McpDependencies,
+  session: AgentSession,
+  token: AgentToken,
+  keys: VaultKeys,
+  update: AssetUpdate,
+  at: number,
+) {
+  const { sessions, products } = dependencies;
+  const today = dateInJapan(at);
+  const refuse = (refusal: AssetUpdateRefusal, last?: ReturnType<typeof shownQuote>) =>
+    ({ status: 'refused', refusal, ...(last && { last }) }) as const;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const sealed = await products.find(session, update.id, at);
+    if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
+    if (!sealed || sealed.deleted) return refuse('not-found');
+    const product = await openProduct(session, keys, sealed, ['asset']);
+    if (product === HIDDEN) return refuse('not-found');
+    if (!product || !isEditable(product)) return refuse('unreadable');
+    if (!holdsAsset(product)) return refuse('not-asset');
+    if (product.disposedOn !== undefined) return refuse('disposed-asset');
+
+    const isDropping = losesDividends(product, update.dividends);
+    if (isDropping && !session.canDelete) return refuse('drops-dividends');
+    const after = applyUpdate(product, update, today, at);
+    if (typeof after === 'string') {
+      const isCompared = after === 'older-price' || after === 'price-jump';
+      return refuse(after, isCompared ? shownQuote(product, today) : undefined);
+    }
+    if (after === product) return { status: 'unchanged' } as const;
+    const written = await writeEdit(dependencies, session, token, keys, {
+      ...{ id: update.id, version: sealed.version, at },
+      ...{ action: isDropping ? 'empty' : 'edit', before: product, after },
+    });
+    if (written === 'conflict') continue;
+    return 'refusal' in written ? refuse(written.refusal) : ({ status: 'written' } as const);
+  }
+  return refuse('busy');
+}
+
+/** @returns 何も変わらなければ、渡された記録をそのまま返す */
+function applyUpdate(
+  product: Product,
+  { price, priceOn, priceChecked, dividends, payoutRatio, profile }: AssetUpdate,
+  today: CalendarDate,
+  at: number,
+): Product | AssetUpdateRefusal {
+  const steps: ((now: Product) => Product | AssetUpdateRefusal)[] = [
+    (now) =>
+      price === undefined || priceOn === undefined
+        ? now
+        : withPrice(now, { price, on: priceOn as CalendarDate, priceChecked }, today, at),
+    (now) => (dividends ? withDividends(now, dividends, at) : now),
+    (now) => (payoutRatio === now.asset?.payoutRatio ? now : withPayoutRatio(now, payoutRatio)),
+    (now) => (profile === undefined ? now : changedProfile(now, profile, today, at)),
+  ];
+  let after = product;
+  for (const step of steps) {
+    const next = step(after);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  const { agent } = product;
+  return after !== product && agent ? { ...after, agent } : after;
+}
+
+function changedProfile(product: Product, text: string, today: CalendarDate, at: number) {
+  const after = withProfileText(product, text, today, at);
+  if (typeof after === 'string') return after;
+  const [before, written] = [product.asset?.profile, after.asset?.profile];
+  return before?.text === written?.text && before?.on === written?.on ? product : after;
+}
+
+function withPrice(
+  product: Product,
+  {
+    price,
+    on,
+    priceChecked = false,
+  }: { price: number; on: CalendarDate; priceChecked?: boolean | undefined },
+  today: CalendarDate,
+  at: number,
+): Product | AssetUpdateRefusal {
+  if (on > today) return 'future-date';
+  const last = latestQuote(product, today);
+  // 古い値段を足しても、いまの値段は変わらない。確かめたことにもしない
+  if (last && on < last.on) {
+    // 休みの日に人が入れた値段と同じなら、それを確かめたことにする
+    if (price !== last.price) return 'older-price';
+    return withPrice(product, { price, on: last.on }, today, at);
+  }
+  if (last && !priceChecked && (price > last.price * 2 || price * 2 < last.price)) {
+    return 'price-jump';
+  }
+  if (last?.on === on && last.price === price && isJustChecked(last.checkedAt, at)) return product;
+  return assetProblemOr(setQuote(product, { on, price, checkedAt: at }, at));
+}

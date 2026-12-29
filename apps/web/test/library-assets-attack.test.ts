@@ -349,7 +349,10 @@ describe('値段の更新が要るもの', () => {
     ],
   });
   const quoted = (name: string, on: string, checkedAt: number, value = 100) =>
-    entry(name, { quotes: [{ on: on as CalendarDate, price: value, checkedAt }] });
+    entry(name, {
+      lots: [{ id: '000000000001', quantity: 1 }],
+      quotes: [{ on: on as CalendarDate, price: value, checkedAt }],
+    });
   const found = (entries: ProductEntry[]) =>
     staleAssets(state(entries), TODAY, NOW).map((each) => [each.entry.id, each.last?.days]);
 

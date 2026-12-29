@@ -250,7 +250,7 @@ describe('値段の更新が要るもの', () => {
     { ...vault, id: 'theirs', isPersonal: false, canChange: false },
   ];
   const checked = (name: string, ago: number, more: Partial<ProductEntry> = {}) =>
-    entry(name, { quotes: [quote(100, '2026-12-20', NOW - ago)] }, more);
+    entry(name, { quotes: [quote(100, '2026-12-20', NOW - ago)], lots: [lot(null, 1)] }, more);
 
   it('ちょうど 24 時間から古い。時計の進んだ端末で入れたものも、残し続けない', () => {
     expect(
@@ -260,7 +260,11 @@ describe('値段の更新が要るもの', () => {
 
   it('値段の日ではなく、確かめた時刻で決める。値段のないもの、古いものの順', () => {
     const entries = [checked('2 日', 2 * DAY), checked('さっき', 1), checked('5 日', 5.9 * DAY)];
-    const found = staleAssets({ entries: [...entries, entry('まだ', {})], vaults }, TODAY, NOW);
+    const found = staleAssets(
+      { entries: [...entries, entry('まだ', { lots: [lot(null, 1)] })], vaults },
+      TODAY,
+      NOW,
+    );
     expect(found.map((each) => [each.entry.id, each.last?.days])).toEqual([
       ...[
         ['まだ', undefined],
@@ -274,7 +278,10 @@ describe('値段の更新が要るもの', () => {
     const entries = [
       checked('見るだけ', DAY, { vaultId: 'theirs' }),
       checked('新しい画面のもの', DAY, { locked: 'newer' }),
-      entry('手放した', { disposedOn: TODAY }),
+      entry('手放した', { disposedOn: TODAY, lots: [lot(null, 1)] }),
+      // 値段を入れても、評価額は出ない
+      entry('持ち分がない', {}),
+      entry('数がない', { lots: [lot(null, 0)] }),
     ];
     expect(staleAssets({ entries, vaults }, TODAY, NOW)).toEqual([]);
   });

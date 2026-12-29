@@ -91,7 +91,7 @@ export const KINDS = {
     fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'purchases'],
     documents: 'below-deadlines',
   },
-  // 購入日と購入金額は入れない。持ち分にある (docs/assets.md)。どの道具からも見えない (agent の records.ts)
+  // 購入日と購入金額は入れない。持ち分にある (docs/assets.md)。エージェントには、決めた道具だけで見せる (agent の records.ts)
   asset: {
     name: '資産',
     fields: ['nickname', 'note', 'documents', 'links', 'disposal', 'asset'],

@@ -123,8 +123,11 @@ export function beforeWrite(
     batch: async (statements: D1PreparedStatement[]) => {
       if (!acting && statements.some((statement) => isWriting.has(statement))) {
         acting = true;
-        await action(++attempts);
-        acting = false;
+        try {
+          await action(++attempts);
+        } finally {
+          acting = false;
+        }
       }
       return DB.batch(statements);
     },

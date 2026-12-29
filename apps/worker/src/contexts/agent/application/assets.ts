@@ -1,0 +1,645 @@
+import {
+  accepts,
+  addDividendRecord,
+  addLot,
+  type AssetProblem,
+  assetTotal,
+  type AssetType,
+  type CalendarDate,
+  type Dividend,
+  dividendLogOf,
+  type DividendProblem,
+  dividendsOf,
+  dividendTotal,
+  isEqual,
+  isGold,
+  isPayoutRatio,
+  isSameHolder,
+  kindOf,
+  latestQuote,
+  type Lot,
+  lotDividend,
+  lotFigures,
+  type LotInput,
+  perOf,
+  type Product,
+  quotesOf,
+  removeDividendRecord,
+  removeLot,
+  replaceDividendRecord,
+  replaceLot,
+  sameToAgent,
+  setDividends,
+  splitLot,
+  withAsset,
+  withHighDividend,
+  withProfile,
+  yearlyDividend,
+} from '@torisetsu/domain/library';
+import { changed, newCareId } from './care.ts';
+import { compact } from './change-items.ts';
+import type { AnyProduct } from './records.ts';
+
+// 資産の、銘柄のこと・持ち分・配当 (docs/assets.md の「エージェント」)。値段は `asset-updates.ts` で書く。
+// 返す項目は 1 つずつ選ぶ。形と長さは、もう確かめてある
+
+/** 1 度に返す数。上限を超えた記録も読めるので、共有の相手が何百個も入れると、計算が CPU の枠を超える */
+const SHOWN = { lots: 40, quotes: 10, dividends: 24, log: 20 } as const;
+
+export const holdsAsset = (product: AnyProduct): boolean => accepts(kindOf(product), 'asset');
+
+const COUNTERS: Partial<Record<string, string>> = {
+  'stock-jp': '株',
+  'stock-foreign': '株',
+  fund: '口',
+};
+/** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」 */
+export function pricedPer(product: Pick<AnyProduct, 'asset'>): string {
+  const { asset } = product;
+  if (isGold(asset)) return '1 g';
+  return `${String(perOf(asset))} ${COUNTERS[asset?.type ?? ''] ?? 'つ'}`;
+}
+
+export const shownQuote = (product: AnyProduct, today: CalendarDate) => {
+  const quote = latestQuote(product, today);
+  return quote && { price: quote.price, on: quote.on };
+};
+
+/** 端数を落とした、% の数 */
+const percent = (rate: number | undefined): number | undefined =>
+  rate === undefined ? undefined : Number((rate * 100).toFixed(2));
+
+const figuresOf = (product: AnyProduct, today: CalendarDate) => {
+  const price = latestQuote(product, today)?.price;
+  return (product.lots ?? [])
+    .slice(0, SHOWN.lots)
+    .map((lot) => ({ lot, figures: lotFigures(product, lot, price) }));
+};
+
+const totalOf = (figures: ReturnType<typeof figuresOf>) => {
+  const total = assetTotal(figures.map((each) => each.figures));
+  const { value, cost, gain, unvalued, uncosted } = total;
+  return {
+    ...{ value, cost, gain: gain?.amount, gainPercent: percent(gain?.rate) },
+    // 合計に入っていない持ち分があることを、黙っていない
+    ...(value !== undefined && unvalued > 0 && { unvalued }),
+    ...(cost !== undefined && uncosted > 0 && { uncosted }),
+  };
+};
+
+/** 一覧に出す分 */
+export function assetSummary(product: AnyProduct, today: CalendarDate) {
+  const { asset } = product;
+  if (!asset || !holdsAsset(product)) return {};
+  const { type, code, highDividend } = asset;
+  return {
+    asset: { type, code, highDividend, pricedPer: pricedPer(product) },
+    quote: shownQuote(product, today),
+    total: totalOf(figuresOf(product, today)),
+  };
+}
+
+export function assetOf(product: AnyProduct, today: CalendarDate) {
+  const { asset } = product;
+  if (!asset || !holdsAsset(product)) return {};
+  const { type, code, sector, region, purity, highDividend, payoutRatio, profile } = asset;
+  const figures = figuresOf(product, today);
+  // 予定がとても多い記録では、持ち分ごとの計算をしない
+  const canCount = (product.dividends ?? []).length <= SHOWN.dividends;
+  const paid = canCount
+    ? figures.flatMap(({ lot, figures: each }) => lotDividend(product, lot, each) ?? [])
+    : [];
+  const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
+  return {
+    asset: {
+      ...{ type, code, sector, region, purity, highDividend, payoutRatio },
+      pricedPer: pricedPer(product),
+      profile: profile && { text: profile.text, on: profile.on },
+    },
+    quote: shownQuote(product, today),
+    quotes: quotesOf(product, today)
+      .reverse()
+      .slice(0, SHOWN.quotes)
+      .map(({ on, price }) => ({ on, price })),
+    lots: figures.map(({ lot, figures: { value, cost } }) => ({
+      ...shownLot(lot),
+      value,
+      paid: cost,
+    })),
+    total: totalOf(figures),
+    dividends: dividendsOf(product)
+      .slice(0, SHOWN.dividends)
+      .map(({ month, amount, holdUntil }) => ({ month, amount, holdUntil })),
+    yearlyDividend: canCount ? yearlyDividend(product) : undefined,
+    dividendTotal: yearly && {
+      ...{ gross: yearly.gross, net: yearly.net },
+      ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
+    },
+    dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
+  };
+}
+
+const shownLot = (lot: Lot) => {
+  const { id, holder, account, wrapper, quantity, weight, cost, boughtOn, shop, split } = lot;
+  return {
+    ...{ id, holder, account, wrapper, quantity, weight, cost, boughtOn, shop },
+    split: split && {
+      ...{ on: split.on, weight: split.weight, quantity: split.quantity },
+      ...{ into: split.into, shop: split.shop, fee: split.fee },
+    },
+  };
+};
+const shownRecord = ({
+  id,
+  on,
+  amount,
+  received,
+}: NonNullable<AnyProduct['dividendLog']>[number]) => ({ id, on, amount, received });
+
+/** 渡さなかった項目は変えない。null は「空にする」 */
+type Given<T> = T | null | undefined;
+
+interface AssetFacts {
+  readonly code?: Given<string>;
+  readonly sector?: Given<string>;
+  readonly region?: Given<string>;
+  readonly purity?: Given<string>;
+  readonly highDividend?: boolean | undefined;
+  /** % */
+  readonly payoutRatio?: Given<number>;
+  /** 会社のこと。書いた日は、今日になる */
+  readonly profile?: Given<string>;
+}
+
+/** 分割する前の、1 本の重さと本数 */
+interface SplitToSet {
+  readonly on: string;
+  readonly weight: number;
+  readonly quantity: number;
+  /** 受け取った本数。一部を売っていなければ、いまの本数と同じ */
+  readonly into?: number | undefined;
+  readonly shop?: string | undefined;
+  readonly fee?: number | undefined;
+}
+
+interface LotChange {
+  /** なければ、新しく足す */
+  readonly id?: string | undefined;
+  readonly holder?: Given<string>;
+  readonly account?: Given<string>;
+  readonly wrapper?: Given<string>;
+  readonly quantity?: number | undefined;
+  readonly weight?: number | undefined;
+  readonly cost?: Given<number>;
+  readonly boughtOn?: Given<string>;
+  readonly shop?: Given<string>;
+  readonly split?: SplitToSet | undefined;
+}
+
+/** 配当の予定の 1 回。1 年分をまとめて渡す */
+export interface DividendRound {
+  readonly amount: number;
+  readonly month: number;
+  readonly holdUntil?: string | undefined;
+}
+
+interface RecordChange {
+  readonly id?: string | undefined;
+  readonly on?: string | undefined;
+  readonly amount?: number | undefined;
+  readonly received?: Given<number>;
+}
+
+export interface AssetChanges {
+  readonly asset?: AssetFacts | undefined;
+  readonly lots?: readonly LotChange[] | undefined;
+  readonly dividends?: readonly DividendRound[] | undefined;
+  readonly dividendLog?: readonly RecordChange[] | undefined;
+  readonly removeLotIds?: readonly string[] | undefined;
+  readonly removeDividendLogIds?: readonly string[] | undefined;
+  /** 似ていても別のものだと、人に確かめた、持ち分か入った配当の ID */
+  readonly notDuplicateOf?: readonly string[] | undefined;
+}
+
+export interface AssetToAdd extends AssetChanges {
+  readonly asset?: (AssetFacts & { readonly type: AssetType }) | undefined;
+}
+
+export type AssetRefusal =
+  | 'unknown-item'
+  | 'future-date'
+  | 'too-old'
+  | 'too-large'
+  | 'too-many-lots'
+  /** 種類と値の組み合わせが違う */
+  | 'invalid-asset'
+  /** 同じ持ち分かもしれないものが、もうある */
+  | 'same-lot'
+  /** 同じ月の、入った配当の記録がもうある */
+  | 'same-dividend';
+
+const PROBLEMS = {
+  invalid: 'invalid-asset',
+  changed: 'unknown-item',
+  'too-many': 'too-many-lots',
+  'too-old': 'too-old',
+  'too-large': 'too-large',
+} as const satisfies Record<AssetProblem | DividendProblem, AssetRefusal>;
+
+export const assetProblemOr = (
+  result: Product | AssetProblem | DividendProblem,
+): Product | AssetRefusal => (typeof result === 'string' ? PROBLEMS[result] : result);
+
+/** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
+export const isEmptyingAsset = ({
+  asset = {},
+  lots = [],
+  dividendLog = [],
+  removeLotIds = [],
+  removeDividendLogIds = [],
+}: AssetChanges): boolean =>
+  removeLotIds.length + removeDividendLogIds.length > 0 ||
+  [asset, ...lots, ...dividendLog].some((change) => Object.values(change).includes(null));
+
+/** 新しい記録に、銘柄のことと持ち分を入れる */
+export function withNewAsset(
+  product: Product,
+  { asset, ...changes }: AssetToAdd,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  if (!asset) return 'invalid-asset';
+  const { type, ...facts } = asset;
+  const typed = assetProblemOr(withAsset(product, { type }, at));
+  return typeof typed === 'string'
+    ? typed
+    : applyAsset(typed, { asset: facts, ...changes }, today, at);
+}
+
+/**
+ * 消す・銘柄のこと・持ち分・配当の予定・入った配当の順に重ねる。人が確かめたことにはしないので、印は変えない
+ * @param at 配当の予定を確かめた時刻にする
+ */
+export function applyAsset(
+  product: Product,
+  change: AssetChanges,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const { agent } = product;
+  const { asset, lots = [], dividends, dividendLog = [], notDuplicateOf = [] } = change;
+  const { removeLotIds = [], removeDividendLogIds = [] } = change;
+  let after = product;
+  for (const id of removeLotIds) after = removeLot(after, id, at);
+  for (const id of removeDividendLogIds) after = removeDividendRecord(after, id, at);
+
+  const known = { product: after, allowed: new Set(notDuplicateOf), matched: new Set<string>() };
+  const steps: ((now: Product) => Product | AssetRefusal)[] = [
+    (now) => changedFacts(now, asset, today, at),
+    // 足すものは、直した後の中身と比べる
+    ...lots.filter(isEdit).map((lot) => (now: Product) => editedLot(now, lot, today, at)),
+    ...lots
+      .filter((lot) => !isEdit(lot))
+      .map((lot) => (now: Product) => addedLot(now, lot, known, today, at)),
+    (now) => (dividends ? withDividends(now, dividends, at) : now),
+    ...dividendLog.filter(isEdit).map((record) => (now: Product) => {
+      return editedRecord(now, record, today, at);
+    }),
+    ...dividendLog
+      .filter((record) => !isEdit(record))
+      .map((record) => (now: Product) => addedRecord(now, record, known, today, at)),
+  ];
+  for (const step of steps) {
+    const next = step(after);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  if (after === product) return product;
+  return agent ? { ...after, agent } : after;
+}
+
+const isEdit = <T extends { readonly id?: string | undefined }>(
+  change: T,
+): change is T & { readonly id: string } => change.id !== undefined;
+
+function changedFacts(
+  product: Product,
+  facts: AssetFacts | undefined,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  if (!facts || Object.values(facts).every((value) => value === undefined)) return product;
+  const { asset } = product;
+  if (!asset) return 'invalid-asset';
+  const { type, code, sector, region, purity } = asset;
+  const texts = {
+    code: changed(facts.code, code),
+    sector: changed(facts.sector, sector),
+    region: changed(facts.region, region),
+    purity: changed(facts.purity, purity),
+  };
+  let after = assetProblemOr(withAsset(product, { type, ...texts }, at));
+  if (typeof after === 'string') return after;
+  if (facts.highDividend !== undefined) {
+    after = assetProblemOr(withHighDividend(after, facts.highDividend, at));
+    if (typeof after === 'string') return after;
+  }
+  after = withPayoutRatio(after, facts.payoutRatio);
+  if (typeof after === 'string') return after;
+  return facts.profile === undefined ? after : withProfileText(after, facts.profile, today, at);
+}
+
+export function withPayoutRatio(product: Product, given: Given<number>): Product | 'invalid-asset' {
+  const { asset } = product;
+  if (given === undefined) return product;
+  if (!asset || (given !== null && (isGold(asset) || !isPayoutRatio(given)))) {
+    return 'invalid-asset';
+  }
+  return {
+    ...product,
+    asset: compact({ ...asset, payoutRatio: given ?? undefined }) as typeof asset,
+  };
+}
+
+/** 同じ文でも、書いた日は今日になる */
+export function withProfileText(
+  product: Product,
+  given: string | null,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const text = sameToAgent(given, product.asset?.profile?.text) ?? '';
+  return assetProblemOr(withProfile(product, { text, on: today }, at));
+}
+
+const isAhead = (
+  given: string | null | undefined,
+  today: CalendarDate,
+  current?: string,
+): boolean => typeof given === 'string' && given > today && given !== current;
+
+/** 直した後の、持ち分の項目 */
+const lotInput = (change: LotChange, found?: Lot): Omit<LotInput, 'split'> => ({
+  id: found?.id ?? newCareId(),
+  quantity: change.quantity ?? found?.quantity ?? 0,
+  holder: changed(change.holder, found?.holder),
+  account: changed(change.account, found?.account),
+  wrapper: changed<string | undefined>(change.wrapper, found?.wrapper),
+  weight: change.weight ?? found?.weight,
+  cost: changed(change.cost, found?.cost),
+  boughtOn: changed(change.boughtOn, found?.boughtOn) as CalendarDate | undefined,
+  shop: changed(change.shop, found?.shop),
+});
+
+const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
+  ...{ on: on as CalendarDate, weight, quantity, into, shop, fee },
+});
+
+function editedLot(
+  product: Product,
+  change: LotChange & { readonly id: string },
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const found = product.lots?.find(({ id }) => id === change.id);
+  if (!found) return 'unknown-item';
+  const { split } = change;
+  if (isAhead(change.boughtOn, today, found.boughtOn) || isAhead(split?.on, today)) {
+    return 'future-date';
+  }
+  const input = lotInput(change, found);
+  if (!split || found.split) {
+    const given = split && {
+      ...found.split,
+      ...compact(splitInput({ ...split, shop: sameToAgent(split.shop, found.split?.shop) })),
+    };
+    return assetProblemOr(replaceLot(product, { ...input, split: given as LotInput['split'] }, at));
+  }
+  // まだ分割していないバーの、精錬分割。渡された重さと本数は、受け取ったほう
+  const { weight, quantity } = change;
+  if (weight === undefined || quantity === undefined || split.weight !== found.weight) {
+    return 'invalid-asset';
+  }
+  const before = { ...input, weight: found.weight, quantity: found.quantity };
+  const entered = assetProblemOr(replaceLot(product, before, at));
+  return typeof entered === 'string'
+    ? entered
+    : withSplit(entered, found.id, { weight, quantity, split }, at);
+}
+
+/** 分割して、受け取ったうちの一部を売っていれば、残りの本数にする */
+function withSplit(
+  product: Product,
+  id: string,
+  {
+    weight,
+    quantity,
+    split,
+  }: { readonly weight: number; readonly quantity: number; readonly split: SplitToSet },
+  at: number,
+): Product | AssetRefusal {
+  const { on, quantity: count, into = quantity, shop, fee } = splitInput(split);
+  const before = product.lots ?? [];
+  const divided = splitLot(product, { id, count, weight, into, on, shop, fee }, at);
+  if (typeof divided === 'string' || into === quantity) return assetProblemOr(divided);
+  // 一部の本数だけを分けたときは、受け取った分が新しい持ち分になる
+  const received =
+    divided.lots?.find((lot) => !before.some((other) => other.id === lot.id)) ??
+    divided.lots?.find((lot) => lot.id === id);
+  if (!received) return 'unknown-item';
+  return assetProblemOr(replaceLot(divided, { ...received, quantity, split: undefined }, at));
+}
+
+/** 1 度の呼び出しで足すものどうしは比べない。比べるのは、前からあるものだけ */
+interface Known {
+  readonly product: Product;
+  readonly allowed: ReadonlySet<string>;
+  /** 送り直しとみなしたもの。1 度に同じものを 2 つ渡されたら、2 つにする */
+  readonly matched: Set<string>;
+}
+
+function addedLot(
+  product: Product,
+  change: LotChange,
+  { product: before, allowed, matched }: Known,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const { split, weight, quantity } = change;
+  if (isAhead(change.boughtOn, today) || isAhead(split?.on, today)) return 'future-date';
+  const input = lotInput(change);
+  const isKnown = ({ id }: Lot) => before.lots?.some((lot) => lot.id === id) ?? false;
+  const known = (product.lots ?? []).filter(isKnown);
+  const same = known.find((lot) => !matched.has(lot.id) && isResent(input, split, lot));
+  if (same) {
+    matched.add(same.id);
+    return product;
+  }
+  if (known.some((lot) => !allowed.has(lot.id) && maybeSameLot(input, lot))) return 'same-lot';
+  if (!split) return assetProblemOr(addLot(product, input, at));
+  if (weight === undefined || quantity === undefined) return 'invalid-asset';
+  // 分割する前のバーとして足してから、全部を分割する。買った日・買値・店が、前のものとして残る
+  const bars = { ...input, weight: split.weight, quantity: split.quantity };
+  const entered = assetProblemOr(addLot(product, bars, at));
+  return typeof entered === 'string'
+    ? entered
+    : withSplit(entered, input.id, { weight, quantity, split }, at);
+}
+
+const LOT_TEXTS = ['holder', 'account', 'shop'] as const;
+const LOT_VALUES = ['wrapper', 'quantity', 'weight', 'cost', 'boughtOn'] as const;
+const SPLIT_VALUES = ['on', 'weight', 'quantity', 'fee'] as const;
+
+/** 応答が届かずに送り直されたもの。どの項目も同じ */
+const isResent = (
+  input: Omit<LotInput, 'split'>,
+  split: SplitToSet | undefined,
+  lot: Lot,
+): boolean =>
+  LOT_VALUES.every((name) => input[name] === lot[name]) &&
+  LOT_TEXTS.every((name) => sameToAgent(input[name], lot[name]) === lot[name]) &&
+  (split === undefined) === (lot.split === undefined) &&
+  SPLIT_VALUES.every((name) => split?.[name] === lot.split?.[name]) &&
+  sameToAgent(split?.shop, lot.split?.shop) === lot.split?.shop;
+
+/**
+ * 同じ持ち分を、直すつもりで足そうとしているかもしれないか。次のどちらか
+ * - 持ち主・口座・区分が同じか、どちらかが入っていなくて、買った日か、数と重さと買値が同じ
+ * - 持ち主か口座が違っても、買った日・数・重さ・買値が、どれも入っていて同じ
+ */
+function maybeSameLot(input: Omit<LotInput, 'split'>, lot: Lot): boolean {
+  const isAlike = <T>(a: T | undefined, b: T | undefined) =>
+    a === undefined || b === undefined || a === b;
+  const isPlace = (name: 'holder' | 'account') =>
+    input[name] === undefined || lot[name] === undefined || isSameHolder(input[name], lot[name]);
+  const isAmount = (['quantity', 'weight', 'cost'] as const).every(
+    (name) => input[name] === lot[name],
+  );
+  return isPlace('holder') && isPlace('account') && isAlike(input.wrapper, lot.wrapper)
+    ? isAlike(input.boughtOn, lot.boughtOn) || isAmount
+    : isAmount &&
+        input.cost !== undefined &&
+        input.boughtOn !== undefined &&
+        input.boughtOn === lot.boughtOn;
+}
+
+/** 渡された 1 年分に、いまある予定を割り当てる。月と額、月、残りの順に合うものを使う */
+function matchedRounds(before: readonly Dividend[], rounds: readonly DividendRound[]) {
+  const left = [...before];
+  const found: (Dividend | undefined)[] = rounds.map(() => undefined);
+  const passes: ((round: DividendRound, dividend: Dividend) => boolean)[] = [
+    (round, { month, amount }) => month === round.month && amount === round.amount,
+    (round, { month }) => month === round.month,
+    () => true,
+  ];
+  for (const isMatch of passes) {
+    rounds.forEach((round, index) => {
+      if (found[index]) return;
+      const at = left.findIndex((dividend) => isMatch(round, dividend));
+      if (at >= 0) [found[index]] = left.splice(at, 1);
+    });
+  }
+  return { left, found };
+}
+
+/**
+ * 予定を入れ替えると、なくなるものがあるか。回が減るか、月を替えた回の「いつまで持つか」がなくなる。
+ * 月が違えば、前の「いつまで持つか」は当てはまらないので、引き継がない
+ */
+export function losesDividends(
+  { dividends: before = [] }: Pick<Product, 'dividends'>,
+  rounds: readonly DividendRound[] | undefined,
+): boolean {
+  if (!rounds) return false;
+  const { left, found } = matchedRounds(before, rounds);
+  return (
+    left.length > 0 ||
+    rounds.some(({ month, holdUntil }, index) => {
+      const dividend = found[index];
+      return (
+        dividend?.holdUntil !== undefined && dividend.month !== month && holdUntil === undefined
+      );
+    })
+  );
+}
+
+/** 確かめ直したばかりのものは、書かない。送り直しで、書く回数と、共有の相手への知らせを増やさないため */
+const JUST_CHECKED = 60 * 60 * 1000;
+export const isJustChecked = (checkedAt: number | undefined, at: number): boolean =>
+  checkedAt !== undefined && Math.abs(at - checkedAt) < JUST_CHECKED;
+
+/** 1 年分の予定を入れ替える。1 つもなければ、配当がないと確かめたことにする */
+export function withDividends(
+  product: Product,
+  rounds: readonly DividendRound[],
+  at: number,
+): Product | AssetRefusal {
+  const { asset, dividends: before = [] } = product;
+  const { found } = matchedRounds(before, rounds);
+  const dividends = rounds.map(({ amount, month, holdUntil }, index) => {
+    const dividend = found[index];
+    const kept = dividend?.month === month ? dividend.holdUntil : undefined;
+    return {
+      ...{ id: dividend?.id, amount, month },
+      holdUntil: holdUntil ?? kept,
+      notice: dividend?.notice,
+    };
+  });
+  const after = setDividends(product, { dividends, payoutRatio: asset?.payoutRatio }, at);
+  if (typeof after === 'string') return PROBLEMS[after];
+  const facts = (list: readonly Dividend[] = []) => list.map((each) => ({ ...each, checkedAt: 0 }));
+  const checked =
+    before.length > 0 ? before.map(({ checkedAt }) => checkedAt) : [asset?.dividendsCheckedAt];
+  return isEqual(facts(before), facts(after.dividends)) &&
+    checked.every((each) => isJustChecked(each, at))
+    ? product
+    : after;
+}
+
+function editedRecord(
+  product: Product,
+  change: RecordChange & { readonly id: string },
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const found = product.dividendLog?.find(({ id }) => id === change.id);
+  if (!found) return 'unknown-item';
+  if (isAhead(change.on, today, found.on)) return 'future-date';
+  const input = {
+    id: found.id,
+    on: (change.on ?? found.on) as CalendarDate,
+    amount: change.amount ?? found.amount,
+    received: changed(change.received, found.received),
+  };
+  return assetProblemOr(replaceDividendRecord(product, input, at));
+}
+
+function addedRecord(
+  product: Product,
+  { on, amount = 0, received }: RecordChange,
+  { product: before, allowed, matched }: Known,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const day = (on ?? today) as CalendarDate;
+  if (day > today) return 'future-date';
+  const isKnown = (id: string) => before.dividendLog?.some((record) => record.id === id) ?? false;
+  const known = (product.dividendLog ?? []).filter(({ id }) => isKnown(id));
+  const same = known.find(
+    (record) =>
+      !matched.has(record.id) &&
+      record.on === day &&
+      record.amount === amount &&
+      record.received === (received ?? undefined),
+  );
+  if (same) {
+    matched.add(same.id);
+    return product;
+  }
+  const isSameMonth = known.some(
+    (record) => !allowed.has(record.id) && record.on.slice(0, 7) === day.slice(0, 7),
+  );
+  if (isSameMonth) return 'same-dividend';
+  const input = { id: newCareId(), on: day, amount, received: received ?? undefined };
+  return assetProblemOr(addDividendRecord(product, input, at));
+}

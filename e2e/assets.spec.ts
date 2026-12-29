@@ -333,6 +333,7 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   // 値段のないものだけが並び、入れると消える
   await page.getByRole('link', { name: /値段の更新が要るもの 1 件/ }).click();
   await expect(title(page, '資産の更新')).toBeVisible();
+  await expect(page.getByText('「資産を更新して」と頼むと')).toBeVisible();
   await look(page, '22-refresh');
   await page.getByRole('link', { name: /金地金/ }).click();
   await expect(page.getByText('金地金', { exact: true }).last()).toBeVisible();

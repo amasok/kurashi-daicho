@@ -252,7 +252,12 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const singles = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
     const { mine, theirs } = values;
-    const changed = item === 'asset' && hasOtherUnit(versions) ? undefined : changedSide(values);
+    const changed =
+      item === 'asset'
+        ? hasOtherUnit(versions)
+          ? undefined
+          : changedAsset(values as Versions<Asset | undefined>)
+        : changedSide(values);
     if (!changed && hasUnseenDifference(item, mine, theirs)) overlaps.push(item);
     // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
     const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
@@ -487,6 +492,19 @@ function changedDividend(values: Versions<Dividend | undefined>): Side | undefin
   const contents = mapVersions(values, (found) => found && without(found, ['checkedAt']));
   if (mine && theirs && isEqual(contents.mine, contents.theirs)) {
     return mine.checkedAt > theirs.checkedAt ? 'mine' : 'theirs';
+  }
+  return changedSide(contents);
+}
+
+/**
+ * 配当がないと確かめた時刻だけの違いでは、人に聞かない。もう片方が変えた中身を残し、中身が同じなら、
+ * 後で確かめたほうを残す
+ */
+function changedAsset(values: Versions<Asset | undefined>): Side | undefined {
+  const { mine, theirs } = values;
+  const contents = mapVersions(values, (found) => found && without(found, ['dividendsCheckedAt']));
+  if (mine && theirs && isEqual(contents.mine, contents.theirs)) {
+    return (mine.dividendsCheckedAt ?? 0) > (theirs.dividendsCheckedAt ?? 0) ? 'mine' : 'theirs';
   }
   return changedSide(contents);
 }

@@ -120,13 +120,13 @@ describe('デプロイの設定', () => {
       const ROWS = {
         R2_WRITE_DAILY_LIMIT: 12,
         R2_READ_DAILY_LIMIT: 1,
-        LIBRARY_WRITE_DAILY_LIMIT: 8,
+        // エージェントが書くと、その日の回数の 1 行も書く。1 度の呼び出しで何件も書けるので、呼ぶ回数ではなく、ここに入れる
+        LIBRARY_WRITE_DAILY_LIMIT: 8 + 1,
         ANONYMOUS_CODE_DAILY_LIMIT: 20,
         ANONYMOUS_CHALLENGE_DAILY_LIMIT: 3,
         // 共有の保管庫 10 個分の包みも足す
         AGENT_TOKEN_DAILY_LIMIT: 32,
-        // 道具を 1 回呼ぶと 1 行、それで製品を足すか、直すか、消すと、もう 1 行
-        AGENT_CALL_DAILY_LIMIT: 2,
+        AGENT_CALL_DAILY_LIMIT: 1,
         // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
         // 説明書を取りに行く前に、日ごとの回数を増やす
@@ -187,7 +187,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(88_419);
+        expect(current).toBe(88_819);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });

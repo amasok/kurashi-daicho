@@ -429,6 +429,8 @@ describe('許可', () => {
         'record_care',
         'record_fuel',
         'update_product',
+        'list_stale_assets',
+        'update_assets',
       ],
     ]);
     const before = await dump();

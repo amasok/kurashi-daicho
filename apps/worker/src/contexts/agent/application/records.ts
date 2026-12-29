@@ -42,11 +42,13 @@ const NUMBERS_RESERVE = 300;
 const UNKNOWN_AGENT = 'AI のエージェント';
 
 /**
- * 道具に見せない記録。ないものとして扱う。資産は、許可に関係なく、どの道具でも (docs/assets.md)、
- * 種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
- * リマインダーは、製品の道具のすべてで (docs/stage-8.md)
+ * 道具に見せない記録。ないものとして扱う。種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
+ * 資産とリマインダーは、それを扱う道具のほかのすべてで (docs/assets.md・docs/stage-8.md)
  */
 export const HIDDEN = 'hidden';
+
+/** 決めた道具だけに見せる種類。道具が、見せると言ったときだけ開く */
+export type LimitedKind = 'asset' | 'todo';
 
 /**
  * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す
@@ -57,7 +59,7 @@ export async function openProduct(
   { vaultId, showsPeople }: AgentSession,
   keys: VaultKeys,
   sealed: SealedProduct,
-  shows?: 'todo',
+  shows: readonly LimitedKind[] = [],
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
   const { id, version, keyVersion } = sealed;
   const key = await keys.at(keyVersion);
@@ -77,15 +79,15 @@ export async function openProduct(
   const parsed = parseProduct(json);
   const product = parsed.status === 'invalid' ? undefined : parsed.product;
   const isHidden = (kind: unknown) =>
-    kind === ASSET || (kind === PERSON && !showsPeople) || (kind === TODO && shows !== TODO);
+    (kind === PERSON && !showsPeople) ||
+    LIMITED_KINDS.some((limited) => kind === limited && !shows.includes(limited));
   if (product) return isHidden(product.kind) ? HIDDEN : withoutNumbers(product);
   // 読めないものの数にも入れない
   return isHidden(kindIn(json)) ? HIDDEN : undefined;
 }
 
-const ASSET = 'asset' satisfies Kind;
 const PERSON = 'person' satisfies Kind;
-const TODO = 'todo' satisfies Kind;
+const LIMITED_KINDS = ['asset', 'todo'] as const satisfies readonly Kind[];
 
 /** 形が合わない記録でも、種類だけは見る */
 function kindIn(json: string): unknown {
@@ -112,8 +114,6 @@ export async function sealProduct(
 ): Promise<{ readonly record: string; readonly fits: boolean }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
   if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
-  // 道具の引数は資産を断る。間違えて通っても、書かない
-  if (product.kind === ASSET) throw new Error('assets are hidden from agents');
   const vehicleNumbers = opened && heldNumbers.get(opened);
   const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
   const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);
@@ -136,8 +136,21 @@ export async function sealProduct(
 const byteLength = (value: object): number =>
   new TextEncoder().encode(JSON.stringify(value)).length;
 
+/** 開いた名前。まとめて書くときに、1 件ごとに開かない。鍵が使い終わられると、一緒に消える */
+const openedNames = new WeakMap<VaultKeys, Promise<string>>();
+
 /** トークンに付けた名前 */
-export async function openAgentName(
+export function openAgentName(
+  session: AgentSession,
+  token: AgentToken,
+  keys: VaultKeys,
+): Promise<string> {
+  const opened = openedNames.get(keys) ?? readAgentName(session, token, keys);
+  openedNames.set(keys, opened);
+  return opened;
+}
+
+async function readAgentName(
   { id, accountId, home, isShared, name }: AgentSession,
   token: AgentToken,
   keys: VaultKeys,
