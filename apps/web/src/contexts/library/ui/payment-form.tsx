@@ -2,15 +2,22 @@ import {
   accepts,
   actionOf,
   type CalendarDate,
+  careId,
   currentPrice,
   kindOf,
+  MAX_PAYMENT_ITEM_NAME_LENGTH,
+  MAX_PAYMENT_ITEMS,
   oneLine,
   type Payment,
 } from '@torisetsu/domain/library';
-import { useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
+  enteredTotal,
+  itemField,
   paymentInput,
   type PaymentInput,
+  type PaymentItemInput,
   paymentMistake,
   type PriceInput,
   priceMistake,
@@ -18,13 +25,16 @@ import {
   toPriceEntry,
 } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
+import { parsePrice } from '../application/price.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { Amount } from './amount.tsx';
 import { Confirm } from './confirm.tsx';
 import {
   AmountField,
   DateField,
   EntryPanel,
   EntryScreen,
+  focusField,
   SelectField,
   TextField,
   useEntryForm,
@@ -34,6 +44,7 @@ import type { ScreenProps } from './library-screens.tsx';
 import { everyText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
+import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
 
 const MISTAKES = {
@@ -42,6 +53,21 @@ const MISTAKES = {
   on: 'いつからかを入れてください。',
   stoppedOn: '止めた日を確かめてください。',
 };
+const mistakesWith = (items: readonly PaymentItemInput[]): Readonly<Record<string, string>> => ({
+  ...MISTAKES,
+  ...Object.fromEntries(
+    items.flatMap(({ id }) => [
+      [
+        itemField('name', id),
+        `内訳の名前を、${String(MAX_PAYMENT_ITEM_NAME_LENGTH)} 文字までで入れてください。`,
+      ],
+      [
+        itemField('amount', id),
+        '内訳の金額は、「980」のように数字だけで入れるか、空にしてください。',
+      ],
+    ]),
+  ),
+});
 /** 選べる間隔 (月) */
 const CYCLES = [1, 2, 3, 6, 12, 24, 36, 60];
 const cycleOptions = (current: number) =>
@@ -122,13 +148,17 @@ function PaymentForm({
     return problem;
   };
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: mistakesWith(input.items),
     disabled: !writable,
     problemText: problemTextFor(product),
-    check: () => paymentMistake(input, seen?.name) ?? (seen ? null : priceMistake(price)),
+    check: () => {
+      const mistake = paymentMistake(input, seen ?? undefined);
+      // 足すときは、名前の次に金額の欄がある
+      return seen || mistake === 'name' ? mistake : (priceMistake(price) ?? mistake);
+    },
     save: () =>
       saveBy(async () => {
-        const payment = toPayment(ids.payment, input, seen?.name);
+        const payment = toPayment(ids.payment, input, seen ?? undefined);
         if (!payment) return 'invalid';
         if (seen) return finish(await library.entries.editPayment(id, seen, payment));
         const first = toPriceEntry(ids.history, payment.id, price);
@@ -173,6 +203,23 @@ function PaymentForm({
         }}
       />
       {!seen && <PriceFields field={field} price={price} onChange={setPrice} />}
+      <PaymentItems
+        field={field}
+        items={input.items}
+        onChange={(change) => {
+          setInput((before) => ({ ...before, items: change(before.items) }));
+        }}
+      >
+        {!seen && (
+          <FillTotal
+            total={enteredTotal(input.items)}
+            amount={price.amount}
+            onFill={(amount) => {
+              setPrice((before) => ({ ...before, amount }));
+            }}
+          />
+        )}
+      </PaymentItems>
       {renewed.length > 0 && (
         <SelectField
           label="一緒に払う更新"
@@ -198,6 +245,140 @@ function PaymentForm({
         />
       )}
     </EntryScreen>
+  );
+}
+
+/** 内訳を足す・直す・外す。1 回に払う額の中身で、合計には足さない */
+function PaymentItems({
+  field,
+  items,
+  onChange,
+  children,
+}: {
+  field: ReturnType<typeof useEntryForm>['field'];
+  items: readonly PaymentItemInput[];
+  onChange: (change: (items: readonly PaymentItemInput[]) => readonly PaymentItemInput[]) => void;
+  children: ReactNode;
+}) {
+  const hint = useId();
+  const box = useRef<HTMLFieldSetElement>(null);
+  const adder = useRef<HTMLButtonElement>(null);
+  const set = (id: string, part: Partial<PaymentItemInput>) => {
+    onChange((all) => all.map((item) => (item.id === id ? { ...item, ...part } : item)));
+  };
+  return (
+    <fieldset ref={box} className="payment-items" aria-describedby={hint}>
+      <legend>内訳</legend>
+      <p id={hint} className="aside">
+        1 回の支払いに複数のものが入っていれば、分けて残せます。「お金」の合計には、足しません。
+      </p>
+      {items.map(({ id, name, amount }, index) => (
+        <div key={id} className="payment-item">
+          <div className="field-pair">
+            <TextField
+              {...field(itemField('name', id))}
+              label={`内訳 ${String(index + 1)} の名前`}
+              maxLength={MAX_PAYMENT_ITEM_NAME_LENGTH}
+              value={name}
+              onChange={(text) => {
+                set(id, { name: text });
+              }}
+            />
+            <AmountField
+              {...field(itemField('amount', id))}
+              label="金額（なくてもよい）"
+              value={amount}
+              onChange={(text) => {
+                set(id, { amount: text });
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="section-action"
+            aria-label={`内訳 ${String(index + 1)} を外す`}
+            onClick={() => {
+              // 押したボタンは消えるので、フォーカスを足すボタンへ移す
+              flushSync(() => {
+                onChange((all) => all.filter((item) => item.id !== id));
+              });
+              adder.current?.focus();
+            }}
+          >
+            外す
+          </button>
+        </div>
+      ))}
+      {items.length < MAX_PAYMENT_ITEMS ? (
+        <button
+          ref={adder}
+          type="button"
+          className="button button-small"
+          onClick={() => {
+            const id = careId(crypto.randomUUID());
+            flushSync(() => {
+              onChange((all) => [...all, { id, name: '', amount: '' }]);
+            });
+            focusField(box.current?.form ?? null, itemField('name', id));
+          }}
+        >
+          <Icon name="add" size={20} />
+          内訳を足す
+        </button>
+      ) : (
+        <p className="aside">内訳は {MAX_PAYMENT_ITEMS} 個までです。</p>
+      )}
+      {children}
+    </fieldset>
+  );
+}
+
+/** 内訳の合計を、金額の欄に入れるボタン。もう同じなら出さない */
+function FillTotal({
+  total,
+  amount,
+  onFill,
+}: {
+  total: number | undefined;
+  /** 金額の欄に、いま入っているもの */
+  amount: string;
+  onFill: (amount: string) => void;
+}) {
+  const [filled, setFilled] = useState<number | null>(null);
+  const done = useRef<HTMLParagraphElement>(null);
+  const isSame = total !== undefined && parsePrice(amount) === total;
+  return (
+    <>
+      {total !== undefined && !isSame && (
+        <button
+          type="button"
+          className="button button-small fill-total"
+          onClick={() => {
+            // 押したボタンは消えるので、フォーカスを結果へ移す
+            flushSync(() => {
+              onFill(String(total));
+              setFilled(total);
+            });
+            done.current?.focus();
+          }}
+        >
+          <span>
+            内訳の合計{' '}
+            <span className="whole">
+              <Amount value={total} />
+            </span>{' '}
+            を金額に入れる
+          </span>
+        </button>
+      )}
+      <div role="status">
+        {isSame && filled === total && (
+          <p ref={done} tabIndex={-1} className="aside">
+            内訳の合計を、金額に入れました。
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -261,9 +442,11 @@ export function PricePanel({
   onClose: () => void;
 }) {
   const [historyId] = useState(() => crypto.randomUUID());
+  const current = currentPrice(product, payment.id, today);
+  const total = enteredTotal(paymentInput(payment).items);
   const [price, setPrice] = useState<PriceInput>(() => ({
     amount: '',
-    every: currentPrice(product, payment.id, today)?.every ?? 1,
+    every: current?.every ?? 1,
     on: today,
   }));
   const form = useEntryForm({
@@ -289,6 +472,14 @@ export function PricePanel({
       onClose={onClose}
     >
       <PriceFields field={form.field} price={price} onChange={setPrice} />
+      <FillTotal
+        // いまの金額と同じなら、変わったことにならない
+        total={total === current?.amount ? undefined : total}
+        amount={price.amount}
+        onFill={(amount) => {
+          setPrice((before) => ({ ...before, amount }));
+        }}
+      />
     </EntryPanel>
   );
 }

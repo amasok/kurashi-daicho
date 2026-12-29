@@ -12,6 +12,9 @@ import {
   isPeriod,
   type Kind,
   kindOf,
+  MAX_PAYMENT_ITEM_NAME_LENGTH,
+  MAX_PAYMENT_ITEMS,
+  MAX_PRICE,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
   type NewerProduct,
@@ -19,9 +22,11 @@ import {
   noticeDaysOf,
   parseCalendarDate,
   type Payment,
+  type PaymentItem,
   type Price,
   type Product,
   type Renewal,
+  without,
 } from '@torisetsu/domain/library';
 import { parsePrice } from './price.ts';
 import { isDateOrBlank } from './product-input.ts';
@@ -126,12 +131,21 @@ export function noticeToKeep(
     : days;
 }
 
+/** 内訳の 1 行の入力 */
+export interface PaymentItemInput {
+  readonly id: string;
+  readonly name: string;
+  readonly amount: string;
+}
+
 /** 支払いの入力 */
 export interface PaymentInput {
   readonly name: string;
   /** 一緒に払う期限の ID。なければ空 */
   readonly deadlineId: string;
   readonly stoppedOn: string;
+  /** 名前も金額も空の行は、ないものとする */
+  readonly items: readonly PaymentItemInput[];
 }
 
 /** 金額の入力 */
@@ -146,25 +160,75 @@ export const paymentInput = (payment?: Payment): PaymentInput => ({
   name: payment?.name ?? '',
   deadlineId: payment?.deadlineId ?? '',
   stoppedOn: payment?.stoppedOn ?? '',
+  items: (payment?.items ?? []).map(({ id, name, amount }) => ({
+    ...{ id, name },
+    amount: amount === undefined ? '' : String(amount),
+  })),
 });
 
-export function paymentMistake(
-  { name, stoppedOn }: PaymentInput,
-  before?: string,
-): 'name' | 'stoppedOn' | null {
-  if (!isName(name, before)) return 'name';
-  return isDateOrBlank(stoppedOn) ? null : 'stoppedOn';
+const enteredRows = (rows: readonly PaymentItemInput[]) =>
+  rows.filter(({ name, amount }) => name.trim() !== '' || amount.trim() !== '');
+
+/** 内訳の 1 行の欄の名前。間違いのある欄を指すのに使う */
+export const itemField = (part: 'name' | 'amount', id: string) => `item-${part}:${id}` as const;
+
+/** 範囲を外れて入っていた金額も、触っていなければ残す */
+const isKeptAmount = (text: string, seen: PaymentItem | undefined): boolean =>
+  seen?.amount !== undefined && text === String(seen.amount);
+
+/** @param before 直す前の内訳。前から入っている長い名前と、範囲の外の金額は、断らずに残す */
+function itemMistake(
+  rows: readonly PaymentItemInput[],
+  before: readonly PaymentItem[] = [],
+): ReturnType<typeof itemField> | null {
+  for (const { id, name, amount } of enteredRows(rows)) {
+    const seen = before.find((item) => item.id === id);
+    if (!isName(name, seen?.name, MAX_PAYMENT_ITEM_NAME_LENGTH)) return itemField('name', id);
+    const isAmount = amount.trim() === '' || parsePrice(amount) !== undefined;
+    if (!isAmount && !isKeptAmount(amount, seen)) return itemField('amount', id);
+  }
+  return null;
 }
 
-/** @param before 直す前の名前 */
-export function toPayment(id: string, input: PaymentInput, before?: string): Payment | null {
+/** 入力の途中の、内訳の合計。金額の欄に入れられないか、1 つでも金額が分からなければ undefined */
+export function enteredTotal(rows: readonly PaymentItemInput[]): number | undefined {
+  const amounts = enteredRows(rows).map(({ amount }) => parsePrice(amount));
+  if (amounts.length === 0) return undefined;
+  const total = amounts.reduce<number>((sum, amount) => sum + (amount ?? NaN), 0);
+  return total <= MAX_PRICE ? total : undefined;
+}
+
+/** @param before 直す前の支払い。足すときは渡さない */
+export function paymentMistake(
+  { name, stoppedOn, items }: PaymentInput,
+  before?: Payment,
+): 'name' | 'stoppedOn' | ReturnType<typeof itemField> | null {
+  if (!isName(name, before?.name)) return 'name';
+  return itemMistake(items, before?.items) ?? (isDateOrBlank(stoppedOn) ? null : 'stoppedOn');
+}
+
+/** @param before 直す前の支払い。内訳の、知らない項目を残すのに使う */
+export function toPayment(id: string, input: PaymentInput, before?: Payment): Payment | null {
   if (paymentMistake(input, before) !== null) return null;
   const stoppedOn = parseCalendarDate(input.stoppedOn);
+  const { items: seen = [] } = before ?? {};
+  const items = enteredRows(input.items).map((row): PaymentItem => {
+    const found = seen.find((item) => item.id === row.id);
+    const amount = isKeptAmount(row.amount, found) ? found?.amount : parsePrice(row.amount);
+    return {
+      ...(found && without(found, ['amount'])),
+      ...{ id: row.id, name: row.name.trim() },
+      ...(amount !== undefined && { amount }),
+    };
+  });
+  // 前から上限を超えていても、直すことはできる
+  if (items.length > Math.max(MAX_PAYMENT_ITEMS, seen.length)) return null;
   return {
     id,
     name: input.name.trim(),
     ...(input.deadlineId !== '' && { deadlineId: input.deadlineId }),
     ...(stoppedOn && { stoppedOn }),
+    ...(items.length > 0 && { items }),
   };
 }
 
@@ -277,8 +341,8 @@ export function toHistory(seen: HistoryEntry, input: HistoryInput): HistoryEntry
   };
 }
 
-const isName = (text: string, before?: string): boolean =>
-  text.trim() !== '' && (text.trim().length <= MAX_TEXT_LENGTH || text.trim() === before?.trim());
+const isName = (text: string, before?: string, length = MAX_TEXT_LENGTH): boolean =>
+  text.trim() !== '' && (text.trim().length <= length || text.trim() === before?.trim());
 
 /** 手放した記録の入力。日のほかは、空でよい */
 export interface DisposalInput {

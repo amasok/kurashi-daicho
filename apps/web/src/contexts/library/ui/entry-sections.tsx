@@ -7,6 +7,8 @@ import {
   type Deadline,
   deadlinesOf,
   historyOf,
+  itemAmount,
+  itemsRest,
   kindOf,
   linkHost,
   type ListedDeadline,
@@ -315,6 +317,7 @@ function PaymentCard({
           </div>
         )}
       </dl>
+      <Breakdown items={payment.items} amount={price?.amount} />
       {stoppedOn !== undefined && (
         <p className="aside">
           {dateText(stoppedOn)}に{stoppedOn > today ? '止めます' : '止めました'}。
@@ -365,6 +368,45 @@ function PaymentCard({
         />
       )}
     </div>
+  );
+}
+
+/** 支払いの内訳。金額と合わなければ、差も出す */
+function Breakdown({
+  items = [],
+  amount,
+}: {
+  items: Payment['items'];
+  /** いまの金額 */
+  amount: number | undefined;
+}) {
+  if (items.length === 0) return null;
+  const rest = amount === undefined ? undefined : itemsRest(items, amount);
+  return (
+    <ul className="breakdown" aria-label="内訳">
+      {items.map((item) => {
+        const value = itemAmount(item);
+        return (
+          <li key={item.id}>
+            <span>{oneLine(item.name)}</span>
+            {value !== undefined && (
+              <span className="whole">
+                <Amount value={value} />
+              </span>
+            )}
+          </li>
+        );
+      })}
+      {rest !== undefined && (
+        <li className="breakdown-rest">
+          <span>{rest > 0 ? 'そのほか' : '割引など'}</span>
+          <span className="whole">
+            {rest < 0 && '−'}
+            <Amount value={Math.abs(rest)} />
+          </span>
+        </li>
+      )}
+    </ul>
   );
 }
 

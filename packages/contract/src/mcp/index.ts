@@ -21,6 +21,8 @@ import {
   MAX_LITERS,
   MAX_NOTE_LENGTH,
   MAX_ODOMETER,
+  MAX_PAYMENT_ITEM_NAME_LENGTH,
+  MAX_PAYMENT_ITEMS,
   MAX_PAYMENTS,
   MAX_PERIOD_MONTHS,
   MAX_PRICE,
@@ -124,7 +126,7 @@ export const findProductsArgumentsSchema = z.strictObject(
       .max(200, QUERY)
       .optional()
       .describe(
-        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・設置場所・メモ・公式サイト、種類・期限・支払い・書類・メンテの名前、買った記録とやった記録の店とメモから、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
+        '探す言葉。空白で区切ると、すべてを含むものだけを返す。名前・呼び名・メーカー・型番・設置場所・メモ・公式サイト、種類・期限・支払い・支払いの内訳・書類・メンテの名前、買った記録とやった記録の店とメモから、全角と半角、大文字と小文字、ひらがなとカタカナ、ハイフンの有無を区別せずに探す',
       ),
     expiresWithinDays: z
       .int(DAYS)
@@ -261,7 +263,10 @@ const DEADLINE_ACTION = `deadlines の action は ${DEADLINE_ACTIONS.join('・')
 const DEADLINE_MONTHS = `deadlines の months は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const PAYMENTS = `payments は ${String(MAX_PAYMENTS)} 個までの並びにしてください`;
 const PAYMENT =
-  'payments の 1 つずつは name・amount・every・startsOn だけで書き、name・amount・every はどれも渡してください';
+  'payments の 1 つずつは name・amount・every・startsOn・items だけで書き、name・amount・every はどれも渡してください';
+const PAYMENT_ITEMS = `payments の items は ${String(MAX_PAYMENT_ITEMS)} 個までの並びにしてください`;
+const PAYMENT_ITEM =
+  'payments の items の 1 つずつは name・amount だけで書き、name は必ず渡してください。前からあるものを残すときだけ、get_product が返した id も付けてください';
 const AMOUNT = (name: string) => `${name} は 0 から ${String(MAX_PRICE)} までの整数にしてください`;
 const EVERY = `payments の every は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const CANCELLATION = 'cancellation は web・url・phone・fee・note だけで書いてください';
@@ -295,6 +300,16 @@ const paymentNameSchema =
   lineOf('payments の name').describe('支払いの名前。「月額」「任意保険」など');
 const amountOf = (name: string) =>
   z.int(AMOUNT(name)).min(0, AMOUNT(name)).max(MAX_PRICE, AMOUNT(name));
+const PAYMENT_ITEMS_NOTE =
+  '内訳。1 回に払う額 (amount) の中身を分けて書くもので、合計や値上げの記録には使わない。入れた順に並ぶ';
+const paymentItemFields = {
+  name: lineOf('payments の items の name', MAX_PAYMENT_ITEM_NAME_LENGTH).describe(
+    '内訳の名前。「水泳教室」「追加プラン」など',
+  ),
+  amount: amountOf('payments の items の amount')
+    .optional()
+    .describe('その分の額。税込みの円。分からなければ渡さない'),
+};
 const paymentAmountSchema = amountOf('payments の amount').describe('1 回に払う額。税込みの円');
 const everySchema = z
   .int(EVERY)
@@ -461,6 +476,11 @@ export const addProductArgumentsSchema = z.strictObject(
             startsOn: priceStartsOnSchema
               .optional()
               .describe('この金額になった日。渡さなければ今日'),
+            items: z
+              .array(z.strictObject(paymentItemFields, PAYMENT_ITEM), PAYMENT_ITEMS)
+              .max(MAX_PAYMENT_ITEMS, PAYMENT_ITEMS)
+              .optional()
+              .describe(PAYMENT_ITEMS_NOTE),
           },
           PAYMENT,
         ),
@@ -816,6 +836,16 @@ const REMOVED = (name: string, count: number) =>
 const REPEATED =
   '同じ id の保証・リンク・期限・支払い・買った記録・家にある量・やること・やった記録・給油は、1 度の呼び出しで 1 回だけ使ってください。期限を直すのと renew も、分けて呼んでください';
 
+/** 同じ id を 2 回使っていないか */
+function isDistinct(
+  items: readonly { id?: string | undefined }[],
+  removed: readonly string[] = [],
+): boolean {
+  const ids = [...items.flatMap(({ id }) => id ?? []), ...removed];
+  return new Set(ids).size === ids.length;
+}
+const PAYMENT_ITEM_REPEATED = 'payments の items の中で、同じ id は 1 回だけ使ってください';
+
 const versionSchema = z
   .int(VERSION)
   .min(1, VERSION)
@@ -828,7 +858,7 @@ const removedSchema = (name: string, count = MAX_LINKS) =>
 const DEADLINE_CHANGE =
   'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
-  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
+  'payments の 1 つずつは id・name・amount・every・startsOn・items・deadlineId・stoppedOn だけで書いてください。直すなら id を、足すなら id を付けずに (items の中にも付けずに) name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください';
 const RENEW =
   'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
 /** 1 度に直せる、買った記録と、家にある量の、それぞれの数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
@@ -987,6 +1017,25 @@ export const updateProductArgumentsSchema = z
                   .describe(
                     'この金額になった日。渡さなければ今日。前の金額は、記録 (history) に残る',
                   ),
+                items: z
+                  .array(
+                    z.strictObject(
+                      {
+                        id: careIdOf(PAYMENT_ITEM)
+                          .optional()
+                          .describe('前からある内訳の id。新しい内訳には付けない'),
+                        ...paymentItemFields,
+                      },
+                      PAYMENT_ITEM,
+                    ),
+                    PAYMENT_ITEMS,
+                  )
+                  .max(MAX_PAYMENT_ITEMS, PAYMENT_ITEMS)
+                  .refine(isDistinct, PAYMENT_ITEM_REPEATED)
+                  .optional()
+                  .describe(
+                    `${PAYMENT_ITEMS_NOTE}。渡した並びに、丸ごと置き換わるので、残すものもすべて並べる。前からある内訳か、その金額がなくなるなら、「削除」の許可が要る。空の並びなら、すべて消える`,
+                  ),
                 deadlineId: idWithError(ITEM_ID('payments の deadlineId'))
                   .nullable()
                   .optional()
@@ -998,10 +1047,11 @@ export const updateProductArgumentsSchema = z
               },
               PAYMENT_CHANGE,
             )
-            .refine(({ id, name, amount, every, startsOn, deadlineId, stoppedOn }) => {
+            .refine(({ id, name, amount, every, startsOn, items = [], deadlineId, stoppedOn }) => {
               if (id === undefined) {
                 return (
                   ![name, amount, every].includes(undefined) &&
+                  items.every((item) => item.id === undefined) &&
                   deadlineId !== null &&
                   stoppedOn !== null
                 );
@@ -1237,13 +1287,6 @@ export const updateProductArgumentsSchema = z
       fuel = [],
       renew,
     } = input;
-    const isDistinct = (
-      items: readonly { id?: string | undefined }[],
-      removed: readonly string[] = [],
-    ) => {
-      const ids = [...items.flatMap(({ id }) => id ?? []), ...removed];
-      return new Set(ids).size === ids.length;
-    };
     const renewed = renew ? [{ id: renew.deadlineId }] : [];
     return (
       isDistinct(warranties, input.removeWarrantyIds) &&

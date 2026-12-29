@@ -6,6 +6,7 @@ import {
   MAX_PRICE,
   type NewerProduct,
   type Payment,
+  type PaymentItem,
   type Product,
 } from './product.ts';
 
@@ -76,6 +77,27 @@ export function totalsOf(
   const total = (months: number) =>
     toYen(all.reduce((sum, { amount, every }) => sum + (amount * months) / every, 0));
   return { monthly: total(1), yearly: total(12) };
+}
+
+/** 内訳の 1 つの金額。範囲を外れた値は、分からないものとする */
+export const itemAmount = ({ amount }: PaymentItem): number | undefined =>
+  Number.isInteger(amount) && Number(amount) >= 0 && Number(amount) <= MAX_PRICE
+    ? amount
+    : undefined;
+
+/** 内訳の合計。1 つでも金額が分からないか、1 つもなければ undefined */
+export function itemsTotal(items: readonly PaymentItem[] = []): number | undefined {
+  if (items.length === 0) return undefined;
+  return items.reduce<number | undefined>((total, item) => {
+    const amount = itemAmount(item);
+    return total === undefined || amount === undefined ? undefined : total + amount;
+  }, 0);
+}
+
+/** 払う額から、内訳の合計を引いた額。足りなければ正、多ければ負の数。同じか、比べられなければ undefined */
+export function itemsRest(items: Payment['items'], amount: number): number | undefined {
+  const total = itemsTotal(items);
+  return total === undefined || total === amount ? undefined : amount - total;
 }
 
 /** 円に丸める。割り算の小さなずれで、ちょうど半分の額が切り捨てにならないようにする */

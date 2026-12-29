@@ -29,6 +29,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
     ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
+    ...payments.flatMap(({ items = [] }) => items.map((item) => item.name)),
     disposalOf(product)?.to,
     ...bought,
     ...cared,

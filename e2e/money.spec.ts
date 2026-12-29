@@ -193,6 +193,73 @@ test('お金の合計・払っているもの・値上げを見て、保管庫�
   expect(errors).toEqual([]);
 });
 
+test('支払いの内訳を入れて、直して、外せる', async ({ page }) => {
+  await signUp(page, 'e2e-338@example.com');
+  const errors = watchErrors(page);
+  await startNew(page, '契約');
+  await fill(page, { 名前: '架空のスポーツクラブ' });
+  await pressReady(page, '保存する');
+  await expect(title(page, '架空のスポーツクラブ')).toBeVisible();
+
+  const item = async (index: number, name: string, amount: string) => {
+    await button(page, '内訳を足す').click();
+    await expect(page.getByLabel(`内訳 ${String(index)} の名前`)).toBeFocused();
+    await page.getByLabel(`内訳 ${String(index)} の名前`).fill(name);
+    await page.locator('.payment-item').last().getByLabel('金額').fill(amount);
+  };
+  await page.getByRole('link', { name: '支払いを足す' }).click();
+  await fill(page, { 何の支払い: '月額', いつから: await monthAgo(page, 3) });
+  await item(1, '水泳教室', '6000');
+  await item(2, '追加プラン', '2,000');
+  const total = page.getByRole('button', { name: /内訳の合計 8,000円/ });
+  await look(page, '30-add-payment');
+  await total.click();
+  await expect(page.getByLabel('金額', { exact: true })).toHaveValue('8000');
+  await expect(page.getByText('内訳の合計を、金額に入れました。')).toBeFocused();
+  await expect(total).toHaveCount(0);
+  // 間違いのある行へ戻す
+  await item(3, '', '500');
+  await pressReady(page, '保存する');
+  await expect(page.getByLabel('内訳 3 の名前')).toBeFocused();
+  await expect(page.getByText('内訳の名前を、40 文字までで')).toBeVisible();
+  await button(page, '内訳 3 を外す').click();
+  await expect(button(page, '内訳を足す')).toBeFocused();
+  await pressReady(page, '保存する');
+
+  const breakdown = page.getByRole('list', { name: '内訳' }).getByRole('listitem');
+  await expect(breakdown).toHaveText(['水泳教室6,000円', '追加プラン2,000円']);
+  await sent(page);
+  await pressReady(page, '月額の金額が変わった');
+  await expect(page.getByRole('button', { name: /内訳の合計/ })).toHaveCount(0);
+  await fill(page, { 金額: '8800' });
+  await pressReady(page, '保存する');
+  await expect(breakdown).toHaveText(['水泳教室6,000円', '追加プラン2,000円', 'そのほか800円']);
+  await look(page, '31-detail');
+  await button(page, '月額の金額が変わった').click();
+  await expect(page.getByRole('button', { name: /内訳の合計 8,000円/ })).toBeVisible();
+  await button(page, 'やめる').click();
+
+  await page.getByRole('link', { name: '月額の支払いを直す' }).click();
+  await expect(page.getByLabel('内訳 2 の名前')).toHaveValue('追加プラン');
+  await look(page, '32-edit-payment');
+  await page.locator('.payment-item').last().getByLabel('金額').fill('3000');
+  await pressReady(page, '保存する');
+  await expect(breakdown).toHaveText(['水泳教室6,000円', '追加プラン3,000円', '割引など−200円']);
+  // 合計は、金額の記録だけから求める
+  await tab(page, 'お金').click();
+  await expect(totals(page).first()).toHaveText('8,800円');
+  await tab(page, '一覧').click();
+  await page.getByRole('searchbox').fill('水泳');
+  await expect(page.getByRole('heading', { name: '1 件見つかりました' })).toBeVisible();
+  await row(page, '架空のスポーツクラブ').click();
+  await page.getByRole('link', { name: '月額の支払いを直す' }).click();
+  await page.locator('.payment-item').last().getByLabel('金額').fill('');
+  await button(page, '内訳 1 を外す').click();
+  await pressReady(page, '保存する');
+  await expect(breakdown).toHaveText(['追加プラン']);
+  expect(errors).toEqual([]);
+});
+
 test('隠すと、どの画面にも金額が出ず、開き直しても一瞬も見えない', async ({ page }) => {
   const { recoveryKey } = await signUp(page, 'e2e-197@example.com');
   const errors = watchErrors(page);
