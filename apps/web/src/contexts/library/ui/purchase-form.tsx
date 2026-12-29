@@ -35,6 +35,7 @@ import {
   EntryPanel,
   EntryScreen,
   type FieldState,
+  NumberField,
   TextField,
   useEntryForm,
   useStart,
@@ -79,7 +80,7 @@ export function QuantityFields({
   return (
     <div className="stack-tight">
       <div className="field-pair">
-        <TextField
+        <NumberField
           {...field('quantity')}
           noteId={hint && hintId}
           label={label}

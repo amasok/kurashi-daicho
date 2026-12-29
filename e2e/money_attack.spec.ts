@@ -98,9 +98,9 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   // 指やマウスで押してから打つ。印や前の金額に打ち足されない
   await edit();
   await price.click();
-  await expect(price).toHaveValue('734519');
+  await expect(price).toHaveValue('734,519');
   await page.keyboard.type('862947');
-  await expect(price).toHaveValue('862947');
+  await expect(price).toHaveValue('862,947');
 
   // 触れずに、ほかの欄だけ直して Enter で保存する
   await edit();
@@ -144,7 +144,7 @@ test('隠した金額の欄は、押して打てば置き換わり、空・間�
   const changed = page.getByLabel('金額', { exact: true });
   await expect(changed).toHaveValue('');
   await changed.fill('246813');
-  await expect(changed).toHaveValue('246813');
+  await expect(changed).toHaveValue('246,813');
   await pressReady(page, '保存する');
   // 打っていた欄が閉じてから確かめる
   await expect(changed).toHaveCount(0);
@@ -195,7 +195,7 @@ test('別のタブ・手放したもの・消したもの・オフライン・�
   const form = await context.newPage();
   await form.setViewportSize({ width: 390, height: 844 });
   await form.goto(`${kept}/edit`);
-  await expect(form.getByLabel('購入価格', { exact: true })).toHaveValue('945183');
+  await expect(form.getByLabel('購入価格', { exact: true })).toHaveValue('945,183');
   const settings = await context.newPage();
   await settings.setViewportSize({ width: 390, height: 844 });
   await settings.goto('/settings');
@@ -206,7 +206,7 @@ test('別のタブ・手放したもの・消したもの・オフライン・�
   await hidesAll(form, ...amounts);
   await hide(settings).click();
   await expect(totals(page).first()).toHaveText('862,947円');
-  await expect(form.getByLabel('購入価格', { exact: true })).toHaveValue('945183');
+  await expect(form.getByLabel('購入価格', { exact: true })).toHaveValue('945,183');
   await hide(settings).click();
   await expect(hide(settings)).toBeChecked();
   await form.close();

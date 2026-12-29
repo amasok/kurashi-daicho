@@ -44,6 +44,7 @@ import {
   type FieldState,
   Radios,
   SelectField,
+  NumberField,
   TextField,
   useEntryForm,
   useStart,
@@ -84,11 +85,11 @@ export function OdometerField({
   onChange: (value: string) => void;
 }) {
   return (
-    <TextField
+    <NumberField
       {...field('odometer')}
       label="走行距離（km）"
       inputMode="numeric"
-      placeholder="例：45210"
+      placeholder="例：45,210"
       value={value}
       onChange={onChange}
     />
@@ -441,11 +442,11 @@ function CareTaskForm({
         />
       </div>
       {isCar && (
-        <TextField
+        <NumberField
           {...field('distance')}
           label="走行距離の間隔（km）"
           inputMode="numeric"
-          placeholder="例：5000"
+          placeholder="例：5,000"
           value={input.distance}
           onChange={(distance) => {
             set({ distance });
