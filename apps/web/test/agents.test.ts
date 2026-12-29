@@ -6,6 +6,7 @@ import {
   unwrapSecret,
   wrappingKeyFromAgentToken,
 } from '@torisetsu/crypto';
+import type { AgentLoosening } from '@torisetsu/domain/agent';
 import { describe, expect, it, vi } from 'vitest';
 import { followIdentity } from '../src/app/follow-identity.ts';
 import type { AgentErrorCode } from '../src/contexts/agent/application/ports.ts';
@@ -20,7 +21,13 @@ import { noHouseholds } from './support/household.ts';
 
 const HANAKO = 'hanako@example.com';
 const TARO = 'taro@example.com';
-const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false, shared: [] };
+const INPUT = {
+  name: 'お手伝いさん',
+  canAdd: true,
+  canDelete: false,
+  shared: [],
+  idleDays: 14 as const,
+};
 
 /** 製品のほうは、ここでは見ない */
 const noLibrary = {
@@ -48,6 +55,7 @@ async function setUp(remember = true) {
       (...given) => agents.connect(...given),
       undefined,
       (...given) => agents.allowVault(...given),
+      (...given) => agents.loosen(...given),
     );
     const agents: Agents = server.agents(identity);
     followIdentity(identity, noLibrary, agents, noHouseholds);
@@ -218,6 +226,7 @@ describe('ログアウトと重なる', () => {
       list: 'loading',
       vault: null,
       vaultProblem: null,
+      loosenProblem: null,
       connecting: null,
       problem: null,
       abandoned: null,
@@ -447,5 +456,80 @@ describe('自分だけの保管庫の設定', () => {
     expect(agents.state()).toMatchObject({
       ...{ vault: { access: false }, vaultProblem: 'unreachable' },
     });
+  });
+});
+
+describe('一時停止', () => {
+  async function connected() {
+    const made = await setUp();
+    await connect(made.identity, made.agents, made.recoveryKey);
+    made.agents.finish();
+    await made.agents.refresh();
+    const [id = ''] = made.server.tokens.keys();
+    const rest = () => {
+      const { list } = made.agents.state();
+      return typeof list === 'object' ? list.agents[0]?.rest : undefined;
+    };
+    const loosen = async (change: AgentLoosening) => {
+      await made.identity.keys.start({ kind: 'loosen-agent', id, name: INPUT.name, change });
+      await made.identity.keys.open({ recoveryKey: made.recoveryKey });
+    };
+    made.server.authKeys.length = 0;
+    return { ...made, id, rest, loosen };
+  }
+
+  it('止めるのは鍵を開かずに、再開と長くするのは鍵を開いてから。証しは使い終わったら消す', async () => {
+    const { identity, agents, server, id, rest, loosen } = await connected();
+    expect(rest()).toMatchObject({ paused: null, idleDays: 14 });
+    expect(await agents.tighten(id, { change: 'pause' })).toBeNull();
+    expect(rest()?.paused).toBe('person');
+    expect(await agents.tighten(id, { change: 'idle', idleDays: 3 })).toBeNull();
+    expect(rest()).toMatchObject({ paused: 'person', idleDays: 3 });
+    expect(server.authKeys).toHaveLength(0);
+
+    await loosen({ change: 'idle', idleDays: null });
+    expect(screenOf(identity)).toBe('open');
+    expect(rest()).toMatchObject({ paused: 'person', idleDays: null });
+    await loosen({ change: 'resume' });
+    expect(rest()?.paused).toBeNull();
+    expect(server.tokens.get(id)?.rest).toEqual(rest());
+    expect(server.authKeys).toHaveLength(2);
+    expect(zeros(server.authKeys)).toBe(true);
+  });
+
+  it('断られたら、理由を出し、一覧は元のまま。次に変えると、理由は消える', async () => {
+    const { agents, server, id, rest, loosen } = await connected();
+    await agents.tighten(id, { change: 'pause' });
+    server.fail('loosen', 'daily-limit');
+    await loosen({ change: 'resume' });
+    expect(agents.state().loosenProblem).toMatchObject({ id, problem: 'daily-limit' });
+    expect(rest()?.paused).toBe('person');
+    await loosen({ change: 'resume' });
+    expect(agents.state().loosenProblem).toBeNull();
+    server.fail('tighten');
+    expect(await agents.tighten(id, { change: 'pause' })).toBe('unreachable');
+    expect(rest()?.paused).toBeNull();
+  });
+
+  it('応答だけが届かなくても、聞き直して合わせ、できていれば失敗の文を残さない', async () => {
+    const { agents, server, id, rest, loosen } = await connected();
+    server.lose('tighten');
+    expect(await agents.tighten(id, { change: 'pause' })).toBeNull();
+    expect(rest()?.paused).toBe('person');
+    server.lose('loosen');
+    await loosen({ change: 'resume' });
+    expect(agents.state().loosenProblem?.problem).toBe('unreachable');
+    await agents.refresh();
+    expect(agents.state().loosenProblem).toBeNull();
+    expect(rest()?.paused).toBeNull();
+  });
+
+  it('一時停止を知らないサーバーの一覧も、そのまま読める', async () => {
+    const { agents, server, id, rest } = await connected();
+    const token = server.tokens.get(id);
+    if (!token) throw new Error('unexpected');
+    server.tokens.set(id, { ...token, rest: null });
+    await agents.refresh();
+    expect(rest()).toBeNull();
   });
 });

@@ -41,6 +41,7 @@ export interface KeyChangesHost {
   readonly connectAgent: IdentityPorts['connectAgent'];
   /** @param accountKey 呼び出し側が消す */
   readonly allowAgents: IdentityPorts['allowAgents'];
+  readonly loosenAgent: IdentityPorts['loosenAgent'];
   /** @param accountKey 呼び出し側が消す */
   readonly household: IdentityPorts['household'];
   /** 開いた共有の保管庫の鍵を端末に置き、画面に渡す */
@@ -108,6 +109,10 @@ export function createKeyChanges(host: KeyChangesHost) {
     }
     if (change.kind === 'allow-agents') {
       await host.allowAgents(accountId, accountKey, change.setting);
+      return lookWithHouseholds(accountId, accountKey);
+    }
+    if (change.kind === 'loosen-agent') {
+      await host.loosenAgent(accountId, accountKey, change.id, change.change);
       return lookWithHouseholds(accountId, accountKey);
     }
     const authKey = await deriveAuthKey(accountKey);

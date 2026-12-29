@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
 import { OWN_WRITES_PER_DAY, PENDING_WRITES, WAITLIST } from '@torisetsu/domain/identity';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -126,8 +127,9 @@ describe('デプロイの設定', () => {
         LIBRARY_WRITE_DAILY_LIMIT: 8 + 1,
         ANONYMOUS_CODE_DAILY_LIMIT: 20,
         ANONYMOUS_CHALLENGE_DAILY_LIMIT: 3,
-        // 共有の保管庫 10 個分の包みも足す
-        AGENT_TOKEN_DAILY_LIMIT: 32,
+        // 共有の保管庫 10 個分の包みも足す。残りの 6 行は、止まるまでの日数を証しなしで 4 回短くし、
+        // 止めて、止まっている間に使おうとされた分。agent-pause.test.ts で測る
+        AGENT_TOKEN_DAILY_LIMIT: 32 + 6,
         AGENT_CALL_DAILY_LIMIT: 1,
         // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
         AGENT_SHARED_WRITE_DAILY_LIMIT: 3,
@@ -164,7 +166,7 @@ describe('デプロイの設定', () => {
        */
       const ROWS_PER_ENVIRONMENT = 100 + 40;
       /**
-       * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行。
+       * 1 人の数だけで止めるもの。パスキーで入って端末を覚え、その端末を外す 1 回 16 行と、数の片付けの 1 行、パスキーで入った後に鍵を開く前の 16 行と、ほかをすべてログアウトする 16 行、止まっているエージェントが使おうとされた 1 つ 1 行。
        * ほかの人の回数で断らないように、アプリ全体の上限を置かない。人が増えたら、ここも増やす (docs/cost.md)
        */
       const ROWS_PER_PERSON =
@@ -173,7 +175,8 @@ describe('デプロイの設定', () => {
         PENDING_WRITES.limit +
         1 +
         OWN_WRITES_PER_DAY['end-others'] * 3 +
-        1;
+        1 +
+        MAX_AGENT_TOKENS;
       const PEOPLE = total('ALLOWED_PEOPLE_LIMIT');
       const rowsOf = (vars: Partial<Record<string, string | number>>) =>
         Object.entries(ROWS).reduce((sum, [name, rows]) => sum + Number(vars[name]) * rows, 0);
@@ -192,7 +195,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(88_999);
+        expect(current).toBe(89_090);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });

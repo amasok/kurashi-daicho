@@ -1,5 +1,6 @@
 import type { SQL } from 'drizzle-orm';
 import type { AgentDependencies } from '../../contexts/agent/application/ports.ts';
+import { agentRestStore } from '../../contexts/agent/infrastructure/rest-store.ts';
 import { agentTokenStore } from '../../contexts/agent/infrastructure/token-store.ts';
 import {
   authKeyMatches,
@@ -60,6 +61,7 @@ export function agentDependencies(env: Env, now: () => number): AgentDependencie
   };
   return {
     tokens: agentTokenStore(env.DB, access, createsPerDay),
+    rest: agentRestStore(env.DB, { ...settings, personalVaultOpenable }),
     vault: agentVaultStore(env.DB, settings),
     creatable,
     now,

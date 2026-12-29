@@ -1,5 +1,10 @@
 import type { AccountKey, AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
-import type { AgentPermissions, AgentVaultSetting } from '@torisetsu/domain/agent';
+import type {
+  AgentIdleDays,
+  AgentLoosening,
+  AgentPermissions,
+  AgentVaultSetting,
+} from '@torisetsu/domain/agent';
 import type { MemberRole } from '@torisetsu/domain/household';
 import type { DetachReason, EmailAddress, ResetPhase } from '@torisetsu/domain/identity';
 import type { HouseholdKeys, OpenedVault, VaultKeyWrap } from '../../vault/index.ts';
@@ -456,6 +461,8 @@ export type TabMessage = 'signed-in' | 'signed-out';
 /** つなぐエージェントの、名前と許可 */
 export interface NewAgent extends AgentPermissions {
   readonly name: string;
+  /** 何日使わなかったら止めるか */
+  readonly idleDays: AgentIdleDays;
   /** 一緒に使う、共有の保管庫の ID */
   readonly shared: readonly string[];
 }
@@ -540,6 +547,13 @@ export interface IdentityPorts {
     accountId: string,
     accountKey: AccountKey,
     setting: AgentVaultSetting,
+  ) => Promise<void>;
+  /** 開いてもらった AK で、エージェントを再開するか、止まるまでを長くする。失敗は、エージェントの画面が伝える */
+  readonly loosenAgent: (
+    accountId: string,
+    accountKey: AccountKey,
+    id: string,
+    change: AgentLoosening,
   ) => Promise<void>;
   /**
    * 開いてもらった AK を使う、共有の保管庫のこと。どちらも、サーバーのセッションが開いているときに呼ぶ。

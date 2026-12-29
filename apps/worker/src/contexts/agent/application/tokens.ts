@@ -1,6 +1,12 @@
 import { changeKeys, hashOf, type Notice, type OpenSession } from '../../identity/index.ts';
-import type { AgentVaultSetting } from '@torisetsu/domain/agent';
-import type { AgentDependencies, CreateRefusal, NewAgentToken, SettingRefusal } from './ports.ts';
+import type { AgentRestChange, AgentVaultSetting } from '@torisetsu/domain/agent';
+import type {
+  AgentDependencies,
+  CreateRefusal,
+  NewAgentToken,
+  RestRefusal,
+  SettingRefusal,
+} from './ports.ts';
 
 /** 作れたら、本人に送る知らせを返す。送り直しで、もう作れていたときの知らせは null */
 export async function createAgentToken(
@@ -42,4 +48,16 @@ export async function setAgentVault(
       : { allowed: false },
     now(),
   );
+}
+
+/** 一時停止・再開・止まるまでの日数の変更。鍵の変更ではないので、知らせのメールは送らない */
+export async function changeRest(
+  { rest, now }: AgentDependencies,
+  session: OpenSession,
+  id: string,
+  change: AgentRestChange,
+  authKey: string | undefined,
+): Promise<'done' | RestRefusal> {
+  const authKeyHash = authKey === undefined ? null : await hashOf(authKey);
+  return rest.change(session, id, change, authKeyHash, now());
 }

@@ -1,3 +1,4 @@
+import type { AgentLoosening } from '@torisetsu/domain/agent';
 import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState } from '../application/agents.ts';
 import type { AgentInput } from '../application/sealed-token.ts';
@@ -31,6 +32,7 @@ export function AgentScreens({
   busy,
   goTo,
   onSubmit,
+  onLoosen,
 }: {
   agents: Agents;
   state: AgentsState;
@@ -43,6 +45,8 @@ export function AgentScreens({
   busy: boolean;
   goTo: (path: string, options?: { replace?: boolean; back?: boolean }) => void;
   onSubmit: (input: AgentInput) => void;
+  /** 鍵を開いてもらって、再開するか、止まるまでの日数を長くする */
+  onLoosen: (id: string, name: string, change: AgentLoosening) => void;
 }) {
   const { connecting, list } = state;
   if (connecting) {
@@ -88,6 +92,8 @@ export function AgentScreens({
       vaults={vaults}
       connection={connection}
       writable={writable}
+      busy={busy}
+      onLoosen={onLoosen}
       onBack={() => {
         goTo('/settings', { back: true });
       }}

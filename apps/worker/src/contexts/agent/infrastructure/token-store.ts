@@ -1,4 +1,4 @@
-import { AGENT_TOKEN_LIFETIME, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import { AGENT_TOKEN_LIFETIME, agentPauseOf, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
 import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
@@ -7,6 +7,7 @@ import type { AgentTokenStore, CreateRefusal, NewAgentToken } from '../applicati
 import { agentTokens } from './schema.ts';
 
 const DAY = 24 * 60 * 60_000;
+const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 interface HeldWrap {
   readonly tokenId: string;
@@ -31,7 +32,11 @@ export interface AgentAccess {
     when: SQL,
   ) => { readonly record: BatchItem<'sqlite'>; readonly recorded: SQL };
   /** トークンの元になる保管庫は、自分だけのものに限る */
-  readonly personalVaultOpenable: (accountId: string, vaultId: string, keyVersion?: number) => SQL;
+  readonly personalVaultOpenable: (
+    accountId: string | SQL,
+    vaultId: string | SQL,
+    keyVersion?: number | SQL,
+  ) => SQL;
   readonly addAgentWrap: (d1: D1Database, wrap: HeldWrap, when: SQL) => BatchItem<'sqlite'>;
   readonly agentWrapHeld: (wrap: HeldWrap) => SQL;
   /** 選んだどれもが、その人がいま開ける共有の保管庫か。`current` は、鍵の版が同じことも確かめる */
@@ -75,18 +80,37 @@ export function agentTokenStore(
           createdAt: agentTokens.createdAt,
           expiresAt: agentTokens.expiresAt,
           lastUsedOn: agentTokens.lastUsedDay,
+          pausedAt: agentTokens.pausedAt,
+          idleDays: agentTokens.idleDays,
+          resumedAt: agentTokens.resumedAt,
+          triedDay: agentTokens.triedDay,
+          isOutdated:
+            sql`NOT ${access.personalVaultOpenable(accountId, sql`${agentTokens.vaultId}`, sql`${agentTokens.keyVersion}`)}`.mapWith(
+              Boolean,
+            ),
           sharedVaultIds: sql<string>`(SELECT json_group_array(chosen.vault_id) FROM (${access.sharedVaultsHeldBy(sql`${agentTokens.id}`)}) AS chosen)`,
         })
         .from(agentTokens)
         .where(usable(accountId, now))
         .orderBy(desc(agentTokens.createdAt), agentTokens.id);
-      return tokens.map(({ sharedVaultIds, ...token }) => ({
-        ...token,
-        sharedVaultIds: JSON.parse(sharedVaultIds) as string[],
-      }));
+      return tokens.map(
+        ({ sharedVaultIds, pausedAt, idleDays, resumedAt, triedDay, isOutdated, ...token }) => {
+          const pause = agentPauseOf({ ...token, pausedAt, idleDays, resumedAt }, now);
+          // 前に止まっていた間のことは、いま止まっている間のこととして出さない
+          const isTried = pause !== null && triedDay !== null && triedDay >= dayOf(pause.since);
+          return {
+            ...token,
+            sharedVaultIds: JSON.parse(sharedVaultIds) as string[],
+            rest: {
+              ...{ paused: pause?.by ?? null, idleDays, isOutdated },
+              triedOn: isTried ? triedDay : null,
+            },
+          };
+        },
+      );
     },
 
-    async create({ keyWrap, shared, ...token }, change) {
+    async create({ keyWrap, shared, idleDays, ...token }, change) {
       const { session, now } = change;
       const { accountId } = session;
       const { id, lookup, name, vaultId, keyVersion, canAdd, canDelete } = token;
@@ -112,6 +136,7 @@ export function agentTokenStore(
         eq(agentTokens.keyVersion, keyVersion),
         eq(agentTokens.canAdd, canAdd),
         eq(agentTokens.canDelete, canDelete),
+        sql`${agentTokens.idleDays} IS ${idleDays}`,
         isNull(agentTokens.stoppedAt),
       )}) AND ${access.agentWrapHeld(wrap)} AND ${access.sharedAgentWrapsHeld(id, shared)}`;
       const refusals: readonly (readonly [CreateRefusal | 'same', SQL])[] = [
@@ -133,7 +158,7 @@ export function agentTokenStore(
         db
           .insert(agentTokens)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0 WHERE ${recorded}`,
+            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0, NULL, ${idleDays}, NULL, NULL WHERE ${recorded}`,
           ),
         access.addAgentWrap(d1, wrap, recorded),
         access.addSharedAgentWraps(d1, { tokenId: id, wraps: shared, createdAt: now }, recorded),
@@ -197,7 +222,7 @@ export function deleteEndedTokens(
   now: number,
 ): { ended: SQL; remove: BatchItem<'sqlite'> } {
   const isEnded = sql`(${agentTokens.stoppedAt} IS NOT NULL OR ${agentTokens.expiresAt} <= ${now})`;
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = dayOf(now);
   return {
     ended: sql`SELECT id FROM ${agentTokens} WHERE ${isEnded}`,
     remove: drizzle(d1)

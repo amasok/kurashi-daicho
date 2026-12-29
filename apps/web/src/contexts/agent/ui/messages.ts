@@ -1,4 +1,4 @@
-import { MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import { type AgentIdleDays, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
 import type { Connection } from '../../identity/index.ts';
 import type { AgentErrorCode } from '../application/ports.ts';
 
@@ -28,14 +28,26 @@ export const SETTING_PROBLEMS: Record<AgentErrorCode, string> = {
   rejected: '変えられませんでした。画面を開き直して、もう一度試してください。',
 };
 
+/** 一時停止・再開・止まるまでの日数を、変えられなかったとき */
+export const REST_PROBLEMS: Record<AgentErrorCode, string> = {
+  ...SETTING_PROBLEMS,
+  'daily-limit':
+    '今日は、これ以上、再開したり、日数を長くしたりできません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+  closed: 'もうつながっていないので、変えられません。',
+};
+
+/** 何日使わなかったら止めるか */
+export const idleText = (days: AgentIdleDays): string =>
+  days === null ? '自動では止めない' : `${String(days)} 日で一時停止`;
+
 /** つなぐことも、やめることもできない理由。できるなら null */
 export const BLOCKED: Record<Connection, string | null> = {
   online: null,
   checking: 'つながりを確かめています。',
-  offline: 'オフラインなので、つなぐことも、やめることもできません。電波のある所で開いてください。',
-  trouble: 'いまはサーバーにつながらないので、つなぐことも、やめることもできません。',
+  offline: 'オフラインなので、つなぐことも、止めることもできません。電波のある所で開いてください。',
+  trouble: 'いまはサーバーにつながらないので、つなぐことも、止めることもできません。',
   'signed-out':
-    'ログインが切れているので、つなぐことも、やめることもできません。もう一度ログインしてください。',
+    'ログインが切れているので、つなぐことも、止めることもできません。もう一度ログインしてください。',
 };
 
 /** 設定を変えられない理由。変えられるなら null */

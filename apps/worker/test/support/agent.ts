@@ -62,6 +62,13 @@ export const stopToken = (browser: Browser, id: string) =>
     body: '{}',
   });
 
+export const changeToken = (browser: Browser, id: string, change: object) =>
+  browser.send(`${TOKENS}/${id}`, {
+    method: 'PUT',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+
 export const listTokens = async (browser: Browser) =>
   listAgentTokensResponseSchema.parse(await (await browser.get(TOKENS)).json());
 

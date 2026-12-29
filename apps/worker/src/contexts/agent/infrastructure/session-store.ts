@@ -9,6 +9,7 @@ import type {
   EditAction,
   PreviousKey,
 } from '../application/ports.ts';
+import { isPaused } from './pause.ts';
 import { agentTokens } from './schema.ts';
 
 /** identity・vault・household の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
@@ -70,8 +71,8 @@ const COLUMNS = {
 const wrapOf = ({ agentWrapOf }: AgentStanding) =>
   agentWrapOf(COLUMNS.token, COLUMNS.vault, COLUMNS.keyVersion);
 
-/** トークンの行が、いま使えるものか。保管庫を使えるかは、`vaultOpen` で確かめる */
-const usable = (standing: AgentStanding, now: number) =>
+/** トークンの行が、生きているものか。一時停止は見ない */
+const alive = (standing: AgentStanding, now: number) =>
   and(
     isNull(agentTokens.stoppedAt),
     gt(agentTokens.expiresAt, now),
@@ -79,6 +80,13 @@ const usable = (standing: AgentStanding, now: number) =>
     standing.homeOpenable(COLUMNS.account, COLUMNS.vault, COLUMNS.keyVersion),
     sql`${wrapOf(standing)} IS NOT NULL`,
   );
+
+/**
+ * トークンの行が、いま使えるものか。読む文と書く文のすべてに入れる。一時停止したものも使えない。
+ * 保管庫を使えるかは、`vaultOpen` で確かめる
+ */
+const usable = (standing: AgentStanding, now: number) =>
+  and(alive(standing, now), sql`NOT ${isPaused(now)}`);
 
 /** トークンの行から見て、保管庫をいま使えるか。渡さなければ、トークンの自分だけの保管庫 */
 const vaultOpen = (
@@ -233,6 +241,7 @@ export function agentSessionStore(
           keyWrap: wrapOf(standing),
           canAdd: agentTokens.canAdd,
           canDelete: agentTokens.canDelete,
+          isPaused: isPaused(now).mapWith(Boolean),
           showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
           hasShared: sql`EXISTS (SELECT 1 FROM ${held})`.mapWith(Boolean),
           reachesPeople:
@@ -241,12 +250,33 @@ export function agentSessionStore(
             ),
         })
         .from(agentTokens)
-        .where(and(eq(agentTokens.lookup, lookup), usable(standing, now)));
+        .where(and(eq(agentTokens.lookup, lookup), alive(standing, now)));
       if (!token) return undefined;
-      const { keyWrap, ...rest } = token;
+      const { keyWrap, isPaused: paused, ...rest } = token;
       if (keyWrap === null) return undefined;
+      if (paused) {
+        const { id: tokenId, canAdd, canDelete, hasShared, reachesPeople } = rest;
+        return { isPaused: true, id: tokenId, canAdd, canDelete, hasShared, reachesPeople };
+      }
       const home = { vaultId: rest.vaultId, keyVersion: rest.keyVersion, keyWrap };
-      return { ...rest, ...home, home, isShared: false, canWrite: true, previousKeys: [] };
+      return {
+        ...{ ...rest, ...home, home, isPaused: false },
+        ...{ isShared: false, canWrite: true, previousKeys: [] },
+      };
+    },
+
+    async noteTried(tokenId, now) {
+      const today = dayOf(now);
+      await db
+        .update(agentTokens)
+        .set({ triedDay: today })
+        .where(
+          and(
+            eq(id, tokenId),
+            isPaused(now),
+            sql`coalesce(${agentTokens.triedDay}, '') < ${today}`,
+          ),
+        );
     },
 
     async choose(session, wanted, now) {
@@ -293,8 +323,8 @@ export function agentSessionStore(
       const today = dayOf(now);
       const count = (column: SQL, added: 0 | 1) =>
         sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${today} THEN ${column} + ${added} ELSE ${added} END`;
-      const alive = tokenOpen(standing, session, now);
-      const open = needsVault ? agentOpen(standing)(session, now) : alive;
+      const usableToken = tokenOpen(standing, session, now);
+      const open = needsVault ? agentOpen(standing)(session, now) : usableToken;
       const [counted, [token]] = await db.batch([
         db
           .update(agentTokens)
@@ -314,7 +344,7 @@ export function agentSessionStore(
           )
           .returning({ id }),
         db
-          .select({ alive: sql<number>`${alive}`, open: sql<number>`${open}` })
+          .select({ alive: sql<number>`${usableToken}`, open: sql<number>`${open}` })
           .from(sql`(SELECT 1)`),
       ]);
       if (counted.length === 1) return 'counted';

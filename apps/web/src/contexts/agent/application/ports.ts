@@ -1,6 +1,10 @@
 import type { AccountKey, AuthKey, Bytes, VaultKey } from '@torisetsu/crypto';
 import type {
+  AgentIdleDays,
+  AgentLoosening,
+  AgentPause,
   AgentPermissions,
+  AgentTightening,
   AgentVaultSetting,
   AgentVaultSettings,
 } from '@torisetsu/domain/agent';
@@ -48,6 +52,7 @@ export interface NewAgentToken extends SealedAgent {
   readonly keyWrap: Bytes;
   /** 一緒に使う、共有の保管庫 */
   readonly shared: readonly SharedWrap[];
+  readonly idleDays: AgentIdleDays;
 }
 
 /** トークンから導いた鍵で包んだ、共有の VK */
@@ -64,6 +69,17 @@ export interface SharedVaultKey {
   readonly key: VaultKey;
 }
 
+/** 一時停止のこと */
+export interface AgentRest {
+  /** だれが止めたか。使えるなら null */
+  readonly paused: AgentPause | null;
+  readonly idleDays: AgentIdleDays;
+  /** 止まっている間に、最後に使おうとされた UTC の日付 (YYYY-MM-DD) */
+  readonly triedOn: string | null;
+  /** 保管庫の鍵が替わって、もう使えない */
+  readonly isOutdated: boolean;
+}
+
 export interface StoredAgent extends SealedAgent {
   readonly createdAt: number;
   readonly expiresAt: number;
@@ -71,6 +87,8 @@ export interface StoredAgent extends SealedAgent {
   readonly lastUsedOn: string | null;
   /** いまの鍵の包みがある、共有の保管庫 */
   readonly sharedVaultIds: readonly string[];
+  /** 1 つ前の Worker は返さない。そのときは null */
+  readonly rest: AgentRest | null;
 }
 
 export interface AgentApi {
@@ -78,6 +96,10 @@ export interface AgentApi {
   /** 同じ ID と同じ中身なら、何度送っても 1 つだけ作る */
   create(token: NewAgentToken, authKey: AuthKey): Promise<void>;
   stop(id: string): Promise<void>;
+  /** 一時停止するか、止まるまでの日数を短くする */
+  tighten(id: string, change: AgentTightening): Promise<void>;
+  /** 再開するか、止まるまでの日数を長くする */
+  loosen(id: string, change: AgentLoosening, authKey: AuthKey): Promise<void>;
   /** 自分だけの保管庫の、エージェントの設定 */
   vault(): Promise<AgentVaultSettings>;
   /** @param authKey 許すときだけ渡す。null なら止める */

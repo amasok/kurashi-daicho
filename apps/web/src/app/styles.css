@@ -636,6 +636,29 @@ ul.text {
   margin-top: 10px;
 }
 
+/* 押し間違えないように、元に戻せないものは離す */
+.agents .agent-state ~ :last-child {
+  margin-top: 24px;
+}
+
+.agents .agent-state {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 700;
+}
+
+.agents .agent-state ~ .stack:has(+ [role='alert']) {
+  margin-bottom: 10px;
+}
+
+.agents li > .button-text {
+  align-self: flex-start;
+  width: auto;
+  padding-inline: 0;
+  margin-top: 0;
+}
+
 .agents p:focus {
   outline: none;
 }

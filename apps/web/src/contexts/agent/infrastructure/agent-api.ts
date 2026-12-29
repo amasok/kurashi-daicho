@@ -1,5 +1,6 @@
 import {
   agentVaultResponseSchema,
+  type ChangeAgentTokenRequest,
   type CreateAgentTokenRequest,
   listAgentTokensResponseSchema,
   type SetAgentVaultRequest,
@@ -53,13 +54,13 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
       const { creatable, tokens } = data;
       return {
         creatable,
-        agents: tokens.map(({ sharedVaultIds = [], ...token }) => ({
-          ...{ ...token, sharedVaultIds },
+        agents: tokens.map(({ sharedVaultIds = [], rest = null, ...token }) => ({
+          ...{ ...token, sharedVaultIds, rest },
           name: decode(token.name),
         })),
       };
     },
-    async create({ name, lookup, keyWrap, shared, ...token }, authKey) {
+    async create({ name, lookup, keyWrap, shared, idleDays, ...token }, authKey) {
       await http.post(TOKENS, {
         ...token,
         name: encode(name),
@@ -69,11 +70,21 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
         ...(shared.length > 0 && {
           shared: shared.map((vault) => ({ ...vault, keyWrap: encode(vault.keyWrap) })),
         }),
+        ...(idleDays !== null && { idleDays }),
         authKey: encode(authKey),
       } satisfies CreateAgentTokenRequest);
     },
     async stop(id) {
       await http.delete(`${TOKENS}/${id}`);
+    },
+    async tighten(id, change) {
+      await http.put(`${TOKENS}/${id}`, change satisfies ChangeAgentTokenRequest);
+    },
+    async loosen(id, change, authKey) {
+      await http.put(`${TOKENS}/${id}`, {
+        ...change,
+        authKey: encode(authKey),
+      } satisfies ChangeAgentTokenRequest);
     },
     async vault() {
       const { data } = agentVaultResponseSchema.safeParse(await http.get(VAULT));

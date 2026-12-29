@@ -5,7 +5,7 @@ import {
   listToolsParamsSchema,
   META,
 } from '@torisetsu/contract/mcp';
-import type { AgentLogin, McpDependencies } from '../application/ports.ts';
+import type { AgentLogin, McpDependencies, PausedLogin } from '../application/ports.ts';
 import { findSession } from '../application/session.ts';
 import {
   type Answer,
@@ -18,7 +18,7 @@ import {
   isEarlier,
   readCall,
 } from './json-rpc.ts';
-import { toolNamed, toolsFor } from './tools.ts';
+import { PAUSED, toolNamed, toolsFor } from './tools.ts';
 
 export interface McpRequest {
   readonly header: Header;
@@ -62,11 +62,17 @@ export async function answerMcp(
 
 async function dispatch(
   server: McpServer,
-  session: AgentLogin,
+  session: AgentLogin | PausedLogin,
   token: AgentToken,
   call: Call,
 ): Promise<Answer | Unauthenticated> {
   const { method, params, current } = call;
+  /** 正しいトークンだが、止まっている。使おうとされたことを残して、それだけを伝える */
+  const paused = async () => {
+    // 残せなくても、答えは変えない
+    await server.sessions.noteTried(session.id, server.now()).catch(server.reportError);
+    return success(server, call, PAUSED);
+  };
   const wrong = () => failure(200, ERROR.invalidParams, 'Invalid params', call.id);
 
   if (method === 'tools/list') {
@@ -77,9 +83,12 @@ async function dispatch(
     const { data } = callToolParamsSchema.safeParse(params);
     const tool = data && toolNamed(data.name, session, server);
     if (!tool) return wrong();
+    if (session.isPaused) return paused();
     try {
       const result = await tool.run(server, session, token, data.arguments);
-      return result === 'unauthenticated' ? result : success(server, call, result);
+      if (result !== 'unauthenticated') return success(server, call, result);
+      // 確かめた後に止められたのなら、次からと同じ答えにする
+      return (await findSession(server, token))?.isPaused ? await paused() : result;
     } catch {
       // 例外には、鍵や中身が入りうる
       server.reportError();

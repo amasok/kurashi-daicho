@@ -1,4 +1,6 @@
 import {
+  AGENT_IDLE_DAYS,
+  AGENT_PAUSES,
   AGENT_VAULT_SETTINGS,
   MAX_AGENT_NAME_LENGTH,
   MAX_AGENT_SHARED_VAULTS,
@@ -16,6 +18,9 @@ import {
 const encryptedNameSchema = base64UrlBetween(30, 29 + MAX_AGENT_NAME_LENGTH * 3).regex(
   /^A[Q-Za-f]/,
 );
+
+/** 何日使わなかったら止めるか。null は、自動では止めない */
+const idleDaysSchema = z.literal(AGENT_IDLE_DAYS).nullable();
 
 const tokenShape = {
   /** 端末が作る。トークンそのものとは無関係の乱数 */
@@ -49,6 +54,8 @@ export const createAgentTokenRequestSchema = z
       )
       .max(MAX_AGENT_SHARED_VAULTS)
       .default([]),
+    /** 1 つ前の画面は送らない。選ばせていないので、自動では止めない */
+    idleDays: idleDaysSchema.default(null),
   })
   .refine(({ vaultId, shared }) => {
     const ids = [vaultId, ...shared.map((one) => one.vaultId)];
@@ -75,10 +82,34 @@ export const listAgentTokensResponseSchema = z.object({
       lastUsedOn: z.iso.date().nullable(),
       /** いまの版の鍵を持っている、共有の保管庫。オーナーが許しているかは、ここでは見ない */
       sharedVaultIds: z.array(idSchema).optional(),
+      /** 一時停止のこと。1 つ前の Worker は返さない */
+      rest: z
+        .object({
+          /** だれが止めたか。`idle` は、使わなかったので止まった。使えるなら null */
+          paused: z.enum(AGENT_PAUSES).nullable(),
+          idleDays: idleDaysSchema,
+          /** 止まっている間に、最後に使おうとされた日 (UTC) */
+          triedOn: z.iso.date().nullable(),
+          /** 保管庫の鍵が替わって、もう使えない。再開もできない */
+          isOutdated: z.boolean(),
+        })
+        .optional(),
     }),
   ),
 });
 export type ListAgentTokensResponse = z.infer<typeof listAgentTokensResponseSchema>;
+
+/** `PUT /api/agent/tokens/:id`。再開と、止まるまでを長くするのは、証しが要る */
+export const changeAgentTokenRequestSchema = z.discriminatedUnion('change', [
+  z.strictObject({ change: z.literal('pause') }),
+  z.strictObject({ change: z.literal('resume'), authKey: base64Url(32) }),
+  z.strictObject({
+    change: z.literal('idle'),
+    idleDays: idleDaysSchema,
+    authKey: base64Url(32).optional(),
+  }),
+]);
+export type ChangeAgentTokenRequest = z.infer<typeof changeAgentTokenRequestSchema>;
 
 /** `GET /api/agent/vault`。自分だけの保管庫の、エージェントの設定 */
 export const agentVaultResponseSchema = z.object({ access: z.boolean(), people: z.boolean() });

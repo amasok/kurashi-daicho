@@ -256,6 +256,26 @@ function describe(
         ),
         body: <p className="text">{ALLOW_AGENTS.text}</p>,
       };
+    case 'loosen-agent': {
+      const isResuming = change.change.change === 'resume';
+      return {
+        title: isResuming ? 'エージェントを再開する' : '止まるまでの日数を変える',
+        heading: (
+          <>
+            先に、鍵を
+            <br />
+            開いてください
+          </>
+        ),
+        body: (
+          <p className="text">
+            {isResuming
+              ? `「${change.name}」が、また製品の記録を読めるようになります。設定し直しは要りません。開くと、すぐに再開します。`
+              : `「${change.name}」が止まるまでの日数を長くするときは、鍵を開いて確かめます。開くと、すぐに変えます。`}
+          </p>
+        ),
+      };
+    }
     case 'household':
       return {
         title: HOUSEHOLD[change.change.kind].title,

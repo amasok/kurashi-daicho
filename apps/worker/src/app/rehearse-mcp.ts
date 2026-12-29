@@ -34,6 +34,7 @@ export const REHEARSED_SESSION = {
   previousKeys: [],
   canAdd: true,
   canDelete: false,
+  isPaused: false,
   hasShared: false,
   reachesPeople: false,
   notice: undefined,
@@ -112,6 +113,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
     {
       sessions: {
         find: () => Promise.resolve(REHEARSED_SESSION),
+        noteTried: () => Promise.resolve(),
         countCall: () => Promise.resolve('counted'),
         choose: () => Promise.resolve(undefined),
         vaults: () => Promise.resolve({ home: true, shared: [] }),

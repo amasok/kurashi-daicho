@@ -18,6 +18,11 @@ export async function listVaults(
   const counted = await sessions.countCall(session, at, false);
   if (counted !== 'counted') return { refusal: counted } as const;
   const { home, shared } = await sessions.vaults(session, at);
+  // 数えた後に止められたのなら、空の一覧を、使えるものがないという答えにしない
+  if (!home && shared.length === 0) {
+    const refusal = await sessions.whyClosed(session, at);
+    if (refusal === 'unauthenticated') return { refusal } as const;
+  }
   const { canAdd, canDelete } = session;
   const permitted = (canWrite: boolean) => ({
     canAdd: canAdd && canWrite,

@@ -1,11 +1,13 @@
 import { type AccountKey, deriveAuthKey } from '@torisetsu/crypto';
 import type {
+  AgentLoosening,
   AgentPermissions,
+  AgentTightening,
   AgentVaultSetting,
   AgentVaultSettings,
 } from '@torisetsu/domain/agent';
 import type { OpenedVault } from '../../vault/index.ts';
-import { AgentError, type AgentErrorCode, type AgentPorts } from './ports.ts';
+import { AgentError, type AgentErrorCode, type AgentPorts, type AgentRest } from './ports.ts';
 import { type AgentInput, type MadeToken, makeToken, openName } from './sealed-token.ts';
 
 export interface Agent extends AgentPermissions {
@@ -17,6 +19,8 @@ export interface Agent extends AgentPermissions {
   readonly lastUsedOn: string | null;
   /** 使える鍵を持っている、共有の保管庫。鍵を入れ替えると、なくなる */
   readonly sharedVaultIds: readonly string[];
+  /** 一時停止のこと。サーバーがまだ知らなければ null */
+  readonly rest: AgentRest | null;
 }
 
 export interface AgentList {
@@ -51,12 +55,18 @@ export interface AgentsState {
   readonly vault: AgentVaultSettings | null;
   /** 設定を変えられなかった理由 */
   readonly vaultProblem: AgentErrorCode | null;
+  /** 鍵を開いた後に、再開か日数の変更ができなかったもの */
+  readonly loosenProblem: {
+    readonly id: string;
+    readonly change: AgentLoosening;
+    readonly problem: AgentErrorCode;
+  } | null;
 }
 
 const CLOSED: AgentsState = {
   list: 'loading',
   ...{ connecting: null, problem: null, abandoned: null },
-  ...{ vault: null, vaultProblem: null },
+  ...{ vault: null, vaultProblem: null, loosenProblem: null },
 };
 
 /** 前に送った分がどうなったかまでは分からない答え。ほかの答えなら、作られていない */
@@ -117,9 +127,9 @@ export function createAgents({
         creatable,
         agents: await Promise.all(
           agents.map(async (agent) => {
-            const { id, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds } = agent;
+            const { id, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds, rest } = agent;
             const name = await openName(agent, account.vaults);
-            return { id, name, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds };
+            return { id, name, canAdd, canDelete, expiresAt, lastUsedOn, sharedVaultIds, rest };
           }),
         ),
       };
@@ -128,8 +138,24 @@ export function createAgents({
     }
     // 待つ間に、閉じたか、ほかの人が開いたか、後から聞いたものが先に届いた
     if (account !== opened || mine !== refreshes) return;
-    if (list) update({ list });
-    else if (typeof state.list === 'string') update({ list: 'failed' });
+    if (list) {
+      const { loosenProblem: failed } = state;
+      // 応答だけが届かず、できていた。失敗の文を残すと、押し直して元に戻してしまう
+      const isDone = failed !== null && isMet(list, failed.id, failed.change);
+      update({ list, ...(isDone && { loosenProblem: null }) });
+    } else if (typeof state.list === 'string') update({ list: 'failed' });
+  }
+
+  /** できた変更を、一覧に映す。前に聞いた一覧が後から届いて、戻って見えることがないようにする */
+  function patchRest(id: string, change: AgentLoosening | AgentTightening): void {
+    if (typeof state.list !== 'object') return;
+    refreshes += 1;
+    const agents = state.list.agents.map((agent) =>
+      agent.id === id && agent.rest
+        ? { ...agent, rest: { ...agent.rest, ...restAfter(change) } }
+        : agent,
+    );
+    update({ list: { ...state.list, agents } });
   }
 
   function noteSession(error: unknown): void {
@@ -339,6 +365,47 @@ export function createAgents({
       });
     },
 
+    /** 一時停止するか、止まるまでの日数を短くする。鍵は開かない。できたら null */
+    async tighten(id: string, change: AgentTightening): Promise<AgentErrorCode | null> {
+      const account = opened;
+      update({ loosenProblem: null });
+      let problem: AgentErrorCode | null = null;
+      try {
+        await asOpened(() => api.tighten(id, change));
+        if (account === opened) patchRest(id, change);
+      } catch (error) {
+        noteSession(error);
+        problem = codeOf(error);
+      }
+      // 日数を短くすると、その場で止まることがある。失敗しても、応答だけが届かなかったのかもしれない
+      await refresh();
+      return isMet(state.list, id, change) ? null : problem;
+    },
+
+    /**
+     * 開いてもらった AK で、再開するか、止まるまでの日数を長くする。結果は `state` に出し、例外にしない
+     * @param accountKey 呼び出し側が消す
+     */
+    async loosen(
+      accountId: string,
+      accountKey: AccountKey,
+      id: string,
+      change: AgentLoosening,
+    ): Promise<void> {
+      const account = opened;
+      if (account?.accountId !== accountId) return;
+      update({ loosenProblem: null });
+      const authKey = await deriveAuthKey(accountKey);
+      try {
+        await api.loosen(id, change, authKey);
+        if (account === opened) patchRest(id, change);
+      } catch (error) {
+        if (account === opened) update({ loosenProblem: { id, change, problem: codeOf(error) } });
+      } finally {
+        authKey.fill(0);
+      }
+    },
+
     /** つなぐのをやめる。すぐに使えなくなる。できたら null */
     async stop(id: string): Promise<AgentErrorCode | null> {
       const account = opened;
@@ -359,6 +426,37 @@ export function createAgents({
       return null;
     },
   };
+}
+
+/** 日数を変えても、止まっているものは止まったまま */
+function restAfter(change: AgentLoosening | AgentTightening): Partial<AgentRest> {
+  switch (change.change) {
+    case 'pause':
+      return { paused: 'person' };
+    case 'resume':
+      return { paused: null, triedOn: null };
+    case 'idle':
+      return { idleDays: change.idleDays };
+  }
+}
+
+/** 一覧で、もう望みどおりになっているか */
+function isMet(
+  list: AgentsState['list'],
+  id: string,
+  change: AgentLoosening | AgentTightening,
+): boolean {
+  const rest =
+    typeof list === 'object' ? list.agents.find((agent) => agent.id === id)?.rest : undefined;
+  if (!rest) return false;
+  switch (change.change) {
+    case 'pause':
+      return rest.paused !== null;
+    case 'resume':
+      return rest.paused === null;
+    case 'idle':
+      return rest.idleDays === change.idleDays;
+  }
 }
 
 /** `asOpened` が投げる例外は identity のもの。同じ名前の理由だけを受け取る */
