@@ -65,7 +65,7 @@ export const isSameHolder = (a: string | undefined, b: string | undefined): bool
 export function namesOf(names: readonly (string | undefined)[]): string[] {
   const found = new Map<string, string>();
   for (const name of names) {
-    if (name !== undefined && !found.has(nameKey(name))) found.set(nameKey(name), name.trim());
+    if (name?.trim() && !found.has(nameKey(name))) found.set(nameKey(name), name.trim());
   }
   return [...found.values()];
 }

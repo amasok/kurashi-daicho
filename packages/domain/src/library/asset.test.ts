@@ -195,7 +195,7 @@ describe('持ち分', () => {
 
 describe('精錬分割', () => {
   const plan: SplitPlan = {
-    ...{ id: careIdOf(1), newId: careIdOf(2), on: date('2024-09-03'), count: 1 },
+    ...{ id: careIdOf(1), on: date('2024-09-03'), count: 1 },
     ...{ weight: 99.9, into: 10, fee: 165_000, shop: 'かがやき貴金属' },
   };
   const costOf = (product: Product) => totalFor(product).cost;
@@ -206,7 +206,7 @@ describe('精錬分割', () => {
     expect(after.lots?.[0]).toEqual({ ...gold.lots?.[0], quantity: 2 });
     expect(after.lots?.[1]).toEqual({
       ...gold.lots?.[0],
-      ...{ id: careIdOf(2), quantity: 10, weight: 99.9 },
+      ...{ id: expect.stringMatching(/^[0-9a-f]{12}$/) as string, quantity: 10, weight: 99.9 },
       split: {
         ...{ on: plan.on, shop: plan.shop, fee: plan.fee },
         ...{ weight: 1000, quantity: 1, into: 10 },
@@ -215,6 +215,25 @@ describe('精錬分割', () => {
     expect(costOf(gold)).toBe(12_901_500);
     expect(costOf(after)).toBe(12_901_500);
     expect(totalFor(after).value).toBe(59_980_000);
+  });
+
+  it('同じ分割なら、いつも同じ ID になる。もう使っていれば、別の ID にする', () => {
+    const [rest, bar] = done(splitLot(gold, plan, 5)).lots ?? [];
+    if (!rest || !bar) throw new Error('持ち分がない');
+    expect(done(splitLot(gold, { ...plan, into: 9 }, 9)).lots?.[1]?.id).toBe(bar.id);
+    // 残りを 3 本に直してから、また分割する
+    const again = done(splitLot({ ...gold, lots: [{ ...rest, quantity: 3 }, bar] }, plan, 5));
+    expect(new Set(again.lots?.map(({ id }) => id)).size).toBe(3);
+  });
+
+  it('受け取った本数のない記録でも、本数を減らすと、買った額は残りの分だけになる', () => {
+    const [bar] = done(splitLot(gold, { ...plan, count: 3, into: 30 }, 5)).lots ?? [];
+    if (!bar?.split) throw new Error('分割がない');
+    const old = { ...bar, split: without(bar.split, 'into') };
+    const left = done(
+      replaceLot({ ...gold, lots: [old] }, { ...without(old, 'split'), quantity: 10 }, 5),
+    );
+    expect(costOf(left)).toBe(4_300_500);
   });
 
   it('全部なら、同じ持ち分のまま替える', () => {
@@ -236,7 +255,7 @@ describe('精錬分割', () => {
 
   it('取り消すと、残りの本数に戻る。残りがなければ、分割する前のバーに戻る', () => {
     const part = done(splitLot(gold, plan, 5));
-    expect(done(undoSplit(part, careIdOf(2), 5)).lots).toEqual(gold.lots);
+    expect(done(undoSplit(part, part.lots?.[1]?.id ?? '', 5)).lots).toEqual(gold.lots);
     const whole = done(splitLot(gold, { ...plan, count: 3, into: 30 }, 5));
     expect(done(undoSplit(whole, careIdOf(1), 5)).lots).toEqual(gold.lots);
     // 残りの保管場所を替えていたら、混ぜない
@@ -255,7 +274,6 @@ describe('精錬分割', () => {
     [{ into: 0 }, 'invalid'],
     [{ weight: 100.1 }, 'invalid'],
     [{ fee: -1 }, 'invalid'],
-    [{ newId: careIdOf(1) }, 'changed'],
     [{ id: careIdOf(7) }, 'changed'],
   ] as const)('決まりに合わなければ断る: %o', (part, problem) => {
     expect(splitLot(gold, { ...plan, ...part }, 5)).toBe(problem);
@@ -269,7 +287,7 @@ describe('精錬分割', () => {
     const changed = done(replaceLot(after, { ...bar, split }, 5));
     expect(changed.lots?.[1]?.split).toEqual(without({ ...bar.split, shop: '別の店' }, 'fee'));
     expect(replaceLot(after, { ...bar, weight: 200 }, 5)).toBe('invalid');
-    expect(splitLot(after, { ...plan, id: bar.id, newId: careIdOf(8) }, 5)).toBe('changed');
+    expect(splitLot(after, { ...plan, id: bar.id }, 5)).toBe('changed');
     expect(totalWeight(99.9, 10)).toBe(999);
   });
 });

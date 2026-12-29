@@ -154,13 +154,33 @@ export const removeLot = (product: Product, id: string, now: number): Product =>
 export interface SplitPlan extends Pick<SplitInput, 'on' | 'shop' | 'fee'> {
   /** 分割するバーの持ち分 */
   readonly id: string;
-  /** 一部だけを分割したときの、新しい持ち分の ID */
-  readonly newId: string;
   /** 分割する本数 */
   readonly count: number;
   /** 受け取った 1 本の重さ (g) と、本数 */
   readonly weight: number;
   readonly into: number;
+}
+
+/**
+ * 一部を分割してできる持ち分の ID。乱数にせず、元の持ち分と、分割する前の本数で決める。2 台で同じ分割を
+ * 入れたときに、別々の持ち分として両方が残り、金が増えるのを防ぐ。中身が違えば、重なりとして選んでもらう
+ */
+function splitIdOf(lots: readonly Lot[], { id, quantity }: Lot): string {
+  for (let turn = 0; ; turn += 1) {
+    const found = shortHash(`${id} ${String(quantity)} ${String(turn)}`);
+    if (!lots.some((lot) => lot.id === found)) return found;
+  }
+}
+
+/** `careId` と同じ長さの、16 進の 12 文字 (FNV-1a)。1 つの記録の中で重ならなければよく、秘密には使わない */
+function shortHash(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const letter of text) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(letter.codePointAt(0) ?? 0)) * 0x100000001b3n);
+  }
+  return BigInt.asUintN(48, hash ^ (hash >> 48n))
+    .toString(16)
+    .padStart(12, '0');
 }
 
 /**
@@ -170,12 +190,12 @@ export interface SplitPlan extends Pick<SplitInput, 'on' | 'shop' | 'fee'> {
  */
 export function splitLot(
   product: Product,
-  { id, newId, count, weight, into, ...rest }: SplitPlan,
+  { id, count, weight, into, ...rest }: SplitPlan,
   now: number,
 ): Product | AssetProblem {
   const { lots = [] } = product;
   const found = lots.find((lot) => lot.id === id);
-  if (!found || found.split || lots.some((lot) => lot.id === newId)) return 'changed';
+  if (!found || found.split) return 'changed';
   if (!isGold(product.asset) || !isBarWeight(found.weight)) return 'invalid';
   if (!isBarCount(count) || count > found.quantity) return 'invalid';
   const isWhole = count === found.quantity;
@@ -186,7 +206,13 @@ export function splitLot(
     undefined,
   );
   if (!split) return 'invalid';
-  const received = { ...found, id: isWhole ? id : newId, weight, quantity: into, split };
+  const received = {
+    ...found,
+    id: isWhole ? id : splitIdOf(lots, found),
+    weight,
+    quantity: into,
+    split,
+  };
   const next = lots.flatMap((lot) => {
     if (lot !== found) return [lot];
     return isWhole ? [received] : [{ ...lot, quantity: lot.quantity - count }, received];
@@ -202,8 +228,8 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
   const { lots = [] } = product;
   const found = lots.find((lot) => lot.id === id);
   if (!found?.split) return 'changed';
-  const { weight, quantity } = found.split;
-  const restored: Lot = { ...without(found, ['split']), weight, quantity };
+  const restored = beforeSplit(found, found.split);
+  const { quantity } = restored;
   const rest = lots.find((lot) => lot !== found && isSameBar(lot, restored));
   const next = rest
     ? lots.flatMap((lot) =>
@@ -214,6 +240,22 @@ export function undoSplit(product: Product, id: string, now: number): Product | 
     product,
     withLots(rest ? markLot(markLot(product, rest.id), id) : markLot(product, id), next, now),
   );
+}
+
+const beforeSplit = (lot: Lot, { weight, quantity }: Split): Lot => ({
+  ...without(lot, ['split']),
+  weight,
+  quantity,
+});
+
+/** なくなった持ち分が、分割の取り消しで、残りの本数に戻されたものか */
+export function isUndone(lot: Lot, before: readonly Lot[], after: readonly Lot[]): boolean {
+  if (!lot.split) return false;
+  const restored = beforeSplit(lot, lot.split);
+  return after.some((rest) => {
+    const found = before.find(({ id }) => id === rest.id);
+    return found && isSameBar(rest, restored) && rest.quantity > found.quantity;
+  });
 }
 
 /** 本数のほかは、すべて同じか */
@@ -275,8 +317,12 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
   }
   const { split: before } = found ?? {};
   const isMoved = input.split !== undefined || !isKept('quantity') || !isKept('weight');
+  const entered = input.split ?? before;
   const split =
-    before && isMoved ? toSplit(input.split ?? before, { weight, quantity }, before) : before;
+    before && entered && isMoved
+      ? // 受け取った本数を残していなければ、直す前の本数がそれに当たる
+        toSplit({ ...entered, into: entered.into ?? found?.quantity }, { weight, quantity }, before)
+      : before;
   // 分割していないものを、分割したことにするのは `splitLot`
   if ((before && !split) || (input.split && !before)) return undefined;
   return {

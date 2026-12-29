@@ -108,8 +108,14 @@ export const lotFields = (lot?: Lot): LotFields => ({
 });
 
 /** 登録のときに、持ち分の欄に何も入れていない */
-export const isBlankLot = (fields: LotFields): boolean =>
-  Object.values(fields).every((text) => text.trim() === '');
+export const isBlankLot = (
+  { wrapper, weight, shop, ...fields }: LotFields,
+  asset: AssetType,
+): boolean =>
+  // 種類を替えると見えなくなる欄は、入っていても数えない
+  [...Object.values(fields), ...(isGold(asset) ? [weight, shop] : [wrapper])].every(
+    (text) => text.trim() === '',
+  );
 
 type AssetType = Pick<Asset, 'type'> | undefined;
 
@@ -223,7 +229,6 @@ export type SplitPlanMistake = Exclude<keyof SplitPlanFields, 'id'> | 'heavier';
 export function toSplitPlan(
   fields: SplitPlanFields,
   lot: Lot,
-  newId: string,
   today: CalendarDate,
 ): SplitPlan | SplitPlanMistake {
   const on = parseCalendarDate(fields.on);
@@ -238,7 +243,7 @@ export function toSplitPlan(
   if (into === undefined) return 'into';
   if (totalWeight(weight, into) > totalWeight(lot.weight ?? 0, count)) return 'heavier';
   if (fee === null) return 'fee';
-  return { id: lot.id, newId, on, shop: fields.shop, fee, count, weight, into };
+  return { id: lot.id, on, shop: fields.shop, fee, count, weight, into };
 }
 
 export const quoteFields = (quote: Quote | undefined, today: CalendarDate): QuoteFields => ({

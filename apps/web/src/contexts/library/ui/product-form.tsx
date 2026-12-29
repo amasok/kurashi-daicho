@@ -389,6 +389,10 @@ function Form({
                 if (isTodo && schedule.to !== 'all' && chosen.id !== vault?.id) {
                   set({ schedule: { ...schedule, to: [accountId] } });
                 }
+                if (input.first && chosen.id !== vault?.id) {
+                  const { first } = input;
+                  set({ first: { ...first, lot: { ...first.lot, holder: '' } } });
+                }
               }}
             />
           )}

@@ -346,7 +346,7 @@ function withHolding(
 ): Product | null {
   const named = withAsset(product, toAsset(asset, product.asset), now);
   if (typeof named === 'string') return null;
-  if (!isNew || !first || isBlankLot(first.lot)) return named;
+  if (!isNew || !first || isBlankLot(first.lot, asset)) return named;
   if (lotMistake(first.lot, asset, first.today)) return null;
   const lot = toLot(first.ids.lot, first.lot, asset);
   const held = lot && addLot(named, lot, now);
@@ -479,7 +479,8 @@ export function firstMistake(
     const mistake = assetMistake(input.asset, before?.asset);
     if (mistake) return { item: mistake };
     const { lot, today } = input.first ?? {};
-    const wrong = lot && today && !isBlankLot(lot) && lotMistake(lot, input.asset, today);
+    const wrong =
+      lot && today && !isBlankLot(lot, input.asset) && lotMistake(lot, input.asset, today);
     if (wrong) return { item: 'lot', id: wrong };
   }
   const { amount, dueOn } = input.first ?? { amount: '', dueOn: '' };

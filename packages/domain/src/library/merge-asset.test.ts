@@ -1,7 +1,15 @@
 // 資産のまとめ方と、公開済みの版との行き来 (docs/assets.md)。値は架空のもの
 import { describe, expect, it } from 'vitest';
 import { addedByAgent, uncheckedItems } from './agent-mark.ts';
-import { addLot, setQuote, splitLot } from './asset-record.ts';
+import {
+  addLot,
+  removeLot,
+  replaceLot,
+  setQuote,
+  splitLot,
+  undoSplit,
+  withAsset,
+} from './asset-record.ts';
 import { parseProduct as parsePrevious } from './before-place.fixture.ts';
 import { mergeProducts, type Side } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
@@ -75,7 +83,7 @@ describe('2 台の重なり', () => {
       splitLot(
         gold,
         {
-          ...{ id: careIdOf(1), newId: careIdOf(2), on: date('2024-09-03') },
+          ...{ id: careIdOf(1), on: date('2024-09-03') },
           ...{ count: 3, weight: 100, into: 30 },
         },
         2000,
@@ -89,6 +97,51 @@ describe('2 台の重なり', () => {
       { [key]: 'mine' satisfies Side },
     );
     expect(chosen).toMatchObject({ status: 'merged', product: { lots: mine.lots } });
+  });
+
+  it('2 台で同じ一部の分割を入れても、金は増えない。中身か本数が違えば、選んでもらう', () => {
+    const plan = { id: careIdOf(1), on: date('2024-09-03'), count: 1, weight: 100, into: 10 };
+    const mine = done(splitLot(gold, plan, 2000));
+    const received = `lot:${mine.lots?.[1]?.id ?? ''}`;
+    const having = (part: object) => done(splitLot(gold, { ...plan, ...part }, 3000));
+    expect(merge(mine, having({}), gold)).toMatchObject({ product: { lots: mine.lots } });
+    expect(merge(mine, having({ fee: 100 }), gold)).toMatchObject({
+      conflicts: [{ key: received }],
+    });
+    expect(merge(mine, having({ count: 2, into: 20 }), gold)).toMatchObject({
+      conflicts: [{ key: `lot:${careIdOf(1)}` }, { key: received }],
+    });
+  });
+
+  it('分割の取り消しと、分割した分の直しが重なったら、選んでもらう。ただ消したのなら、直したほうを残す', () => {
+    const plan = { id: careIdOf(1), on: date('2024-09-03'), count: 1, weight: 100, into: 10 };
+    const base = done(splitLot(gold, plan, 2000));
+    const [rest, bar] = base.lots ?? [];
+    if (!rest || !bar) throw new Error('持ち分がない');
+    const undone = done(undoSplit(base, bar.id, 3000));
+    const changed = done(replaceLot(base, { ...bar, account: '自宅' }, 3000));
+    const key = `lot:${bar.id}`;
+    expect(merge(undone, changed, base)).toMatchObject({ conflicts: [{ key }] });
+    expect(merge(changed, undone, base)).toMatchObject({ conflicts: [{ key }] });
+    expect(
+      mergeProducts({ base, mine: undone, theirs: changed }, { [key]: 'mine' satisfies Side }),
+    ).toMatchObject({ product: { lots: gold.lots } });
+    expect(merge(removeLot(base, bar.id, 3000), changed, base)).toMatchObject({
+      product: { lots: changed.lots },
+    });
+  });
+
+  it('種類を替えたのと、別の単位の持ち分を足したのが重なったら、種類を選んでもらう', () => {
+    const base: Product = { ...stock, lots: [], quotes: [] };
+    const added = done(addLot(base, { id: careIdOf(8), quantity: 100 }, 2000));
+    for (const type of ['gold', 'fund']) {
+      const changed = done(withAsset(base, { type }, 2000));
+      expect(merge(changed, added, base)).toMatchObject({ conflicts: [{ key: 'asset' }] });
+      expect(merge(added, changed, base)).toMatchObject({ conflicts: [{ key: 'asset' }] });
+    }
+    // 株どうしなら、数の意味は同じ
+    const foreign = done(withAsset(base, { type: 'stock-foreign' }, 2000));
+    expect(merge(foreign, added, base)).toMatchObject({ status: 'merged' });
   });
 
   it('値段は、日付ごとにまとめ、同じ日なら後で確かめたほうを取る。どちら側から見ても同じ', () => {

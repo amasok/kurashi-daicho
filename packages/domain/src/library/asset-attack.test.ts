@@ -90,7 +90,7 @@ describe('円の掛け算', () => {
 describe('精錬分割', () => {
   const costOf = (product: Product) =>
     assetTotal((product.lots ?? []).map((lot) => lotFigures(product, lot, undefined))).cost ?? 0;
-  const plan = { id: careIdOf(1), newId: careIdOf(9), on: date('2024-09-03') };
+  const plan = { id: careIdOf(1), on: date('2024-09-03') };
 
   it('重さと本数と一部の数を変えても、買った額はずれず、取り消すと元に戻る', () => {
     const next = random(11);
@@ -107,7 +107,7 @@ describe('精錬分割', () => {
       if (typeof after === 'string') throw new Error(`${after} ${String(turn)}`);
       // 持ち分ごとに四捨五入するので、2 つに分かれたときは 1 円まで
       expect(Math.abs(costOf(after) - costOf(before))).toBeLessThanOrEqual(1);
-      const id = count === quantity ? careIdOf(1) : careIdOf(9);
+      const id = count === quantity ? careIdOf(1) : (after.lots?.[1]?.id ?? '');
       expect(done(undoSplit(after, id, 3000)).lots).toEqual(before.lots);
     }
   });

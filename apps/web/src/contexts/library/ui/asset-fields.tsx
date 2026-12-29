@@ -149,34 +149,39 @@ function HolderField({
   onChange: (holder: string) => void;
 }) {
   const same = known.find((name) => isSameHolder(name, value));
-  const [isOther, setOther] = useState(value !== '' && same === undefined);
-  const input = (label: string) => (
-    <TextField
-      {...field}
-      label={label}
-      placeholder="例：はると"
-      maxLength={MAX_ASSET_TEXT_LENGTH}
-      value={value}
-      onChange={onChange}
-    />
-  );
-  if (known.length === 0) return input('だれのもの');
+  const [isTyping, setTyping] = useState(false);
+  // 候補は、保管庫を替えたときや、同期したときにも変わる。候補にない名前は、いつも欄に出す
+  const isOther = isTyping || (value !== '' && same === undefined);
   return (
     <>
-      <Radios
-        legend="だれのもの"
-        value={isOther ? 'other' : same === undefined ? 'none' : `name ${same}`}
-        options={[
-          ...known.map((name) => [`name ${name}`, name] as const),
-          ['other', 'ほかの人'],
-          ['none', '決めない'],
-        ]}
-        onChange={(chosen) => {
-          setOther(chosen === 'other');
-          onChange(chosen.startsWith('name ') ? chosen.slice('name '.length) : '');
-        }}
-      />
-      {isOther && input('ほかの人の名前')}
+      {known.length > 0 && (
+        <Radios
+          legend="だれのもの"
+          value={isOther ? 'other' : same === undefined ? 'none' : `name ${same}`}
+          options={[
+            ...known.map((name) => [`name ${name}`, name] as const),
+            ['other', 'ほかの人'],
+            ['none', '決めない'],
+          ]}
+          onChange={(chosen) => {
+            setTyping(chosen === 'other');
+            onChange(chosen.startsWith('name ') ? chosen.slice('name '.length) : '');
+          }}
+        />
+      )}
+      {(known.length === 0 || isOther) && (
+        <TextField
+          {...field}
+          label={known.length === 0 ? 'だれのもの' : 'ほかの人の名前'}
+          placeholder="例：はると"
+          maxLength={MAX_ASSET_TEXT_LENGTH}
+          value={value}
+          onChange={(name) => {
+            setTyping(true);
+            onChange(name);
+          }}
+        />
+      )}
     </>
   );
 }

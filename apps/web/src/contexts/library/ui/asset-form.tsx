@@ -222,7 +222,7 @@ function LotForm({
             {before && (
               <Confirm
                 label="精錬分割を取り消す"
-                question={`入れ間違えた精錬分割を取り消して、${holdingText(asset, before)}に戻しますか。`}
+                question={`入れ間違えた精錬分割を取り消して、${holdingText(asset, before)}に戻しますか。${seen.quantity < (before.into ?? seen.quantity) ? '分割した後に売った分も、戻ります。' : ''}`}
                 answer="取り消す"
                 disabled={!writable}
                 action={() => saveBy(async () => finish(await library.entries.undoSplit(id, seen)))}
@@ -329,14 +329,13 @@ function SplitForm({
   onDone,
 }: FormOf<Lot[]>) {
   const { asset } = product;
-  const [newId] = useState(() => careId(crypto.randomUUID()));
   const [input, setInput] = useState<SplitPlanFields>(() => ({
     ...{ id: lots[0]?.id ?? '', count: String(lots[0]?.quantity ?? 1) },
     ...{ on: '', shop: '', fee: '', weight: '', into: '' },
   }));
   const [isHeavier, setHeavier] = useState(false);
   const lot = lots.find((each) => each.id === input.id) ?? lots[0];
-  const plan = lot ? toSplitPlan(input, lot, newId, today) : 'count';
+  const plan = lot ? toSplitPlan(input, lot, today) : 'count';
   const form = useEntryForm({
     mistakes: {
       ...SPLIT_MISTAKES,

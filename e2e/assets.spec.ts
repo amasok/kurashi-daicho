@@ -218,3 +218,40 @@ test('金を一部だけ精錬分割し、入れ間違いを取り消せる。�
   await expect(totals(page)).toContainText('60,000,000円');
   expect(errors).toEqual([]);
 });
+
+test('保管庫を替えたら、前の保管庫で選んだ持ち主を残さない', async ({ page }) => {
+  const { recoveryKey } = await signUp(page, 'e2e-213@example.com');
+  await tab(page, '設定').click();
+  await page.getByRole('link', { name: '作る', exact: true }).click();
+  await fill(page, { 保管庫の名前: 'みどり家', あなたの名前: 'あおい' });
+  await button(page, '作る').click();
+  await button(page, '復旧キーで開く').click();
+  await fill(page, { 復旧キー: recoveryKey });
+  await button(page, '開く').click();
+  await expect(page.getByText('みどり家').first()).toBeVisible();
+
+  const register = async (name: string, vault: string, holder: string) => {
+    await tab(page, '一覧').click();
+    await startNew(page, '資産');
+    await page.getByLabel(vault).check();
+    await fill(page, { 名前: name, だれのもの: holder, '数（株）': '1' });
+    await pressReady(page, '保存する');
+    await expect(title(page, name)).toBeVisible();
+    await sent(page);
+  };
+  await register('ほしぞら自動車', '自分（あなただけ）', 'はると');
+  await register('みなと電機', 'みどり家（共有）', 'みお');
+
+  await tab(page, '一覧').click();
+  await startNew(page, '資産');
+  await page.getByLabel('自分（あなただけ）').check();
+  await choose(page, 'はると');
+  await fill(page, { 名前: 'かぜ食品', '数（株）': '1' });
+  await page.getByLabel('みどり家（共有）').check();
+  await expect(page.getByRole('radio', { name: '決めない', exact: true }).first()).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'はると', exact: true })).toHaveCount(0);
+  await pressReady(page, '保存する');
+  await expect(title(page, 'かぜ食品')).toBeVisible();
+  await expect(section(page, '持ち分')).toContainText('1 株');
+  await expect(page.getByRole('main')).not.toContainText('はると');
+});

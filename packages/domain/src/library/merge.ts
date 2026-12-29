@@ -20,6 +20,7 @@ import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { stocksWithin, withinLimit } from './purchase-limit.ts';
 import { quotesWithin } from './quote-limit.ts';
+import { canChangeType, isUndone } from './asset-record.ts';
 import { isKnownAssetType, isKnownWrapper } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
@@ -238,7 +239,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const singles = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
     const { mine, theirs } = values;
-    const changed = changedSide(values);
+    const changed = item === 'asset' && hasOtherUnit(versions) ? undefined : changedSide(values);
     if (!changed && hasUnseenDifference(item, mine, theirs)) overlaps.push(item);
     // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
     const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
@@ -265,7 +266,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     return mergeItems(lists, (values, id) => {
       const side =
         changedSide(values) ??
-        keptSide(values, (found) => (found === undefined ? Infinity : undefined));
+        (item === 'lot' && isUndoneByOne(versions, id)
+          ? undefined
+          : keptSide(values, (found) => (found === undefined ? Infinity : undefined)));
       if (side) return side;
       const { mine, theirs } = values;
       if (hasUnseenDifference(item, mine, theirs)) overlaps.push(id);
@@ -466,6 +469,31 @@ function keptSide<T>(
   if (mine === undefined) return theirs === undefined ? undefined : 'mine';
   if (theirs === undefined) return 'theirs';
   return theirs === mine ? undefined : theirs > mine ? 'theirs' : 'mine';
+}
+
+/**
+ * 片方が精錬分割を取り消し、もう片方が分割した分を直した。直したほうを黙って残すと、残りに戻した分と
+ * 両方になり、金が増える
+ */
+function isUndoneByOne({ base, mine, theirs }: Versions<Product>, id: string): boolean {
+  if (base === UNKNOWN) return false;
+  const { lots: before = [] } = base;
+  const lot = before.find((each) => each.id === id);
+  return [mine, theirs].some(
+    ({ lots = [] }) =>
+      lot !== undefined && !lots.some((each) => each.id === id) && isUndone(lot, before, lots),
+  );
+}
+
+/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段を入れた */
+function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
+  if (base === UNKNOWN) return false;
+  const isMixed = (changed: Product, other: Product) =>
+    changed.asset !== undefined &&
+    changed.asset.type !== base.asset?.type &&
+    !(isEqual(other.lots, base.lots) && isEqual(other.quotes, base.quotes)) &&
+    !canChangeType(other, changed.asset.type);
+  return isMixed(mine, theirs) || isMixed(theirs, mine);
 }
 
 /** 両方が印を付けて消した書類は、日時を後のほうにそろえる。残りの違いを、消していない書類と同じに比べるため */

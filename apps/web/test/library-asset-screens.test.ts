@@ -149,6 +149,9 @@ describe('登録と編集', () => {
     expect(applyInput(null, input({ holder: 'はると' }), 5)).toBeNull();
     expect(firstMistake(input({ quantity: '1' }, 'gold'))).toEqual({ item: 'lot', id: 'weight' });
     expect(firstMistake(input())).toBeNull();
+    // 種類を替えて見えなくなった欄は、数えない
+    expect(firstMistake(input({ wrapper: 'specific' }, 'gold'))).toBeNull();
+    expect(firstMistake(input({ weight: '100' }))).toBeNull();
   });
 
   it('編集しても、画面に出していない項目・持ち分・値段・会社のことは残る', () => {
@@ -239,17 +242,17 @@ describe('精錬分割の入力', () => {
     ['heavier', { weight: '101' }],
     ['fee', { fee: '高い' }],
   ])('%s: %o', (mistake, part) => {
-    expect(toSplitPlan({ ...PLAN, ...part }, BAR, id(2), TODAY)).toBe(mistake);
+    expect(toSplitPlan({ ...PLAN, ...part }, BAR, TODAY)).toBe(mistake);
   });
 
   it('一部を分割し、分割した記録を直し、取り消すと元に戻る', async () => {
     const { held, entries } = device(bars);
-    const plan = toSplitPlan(PLAN, BAR, id(2), TODAY);
+    const plan = toSplitPlan(PLAN, BAR, TODAY);
     if (typeof plan === 'string') throw new Error(plan);
     expect(await entries.splitLot('p', BAR, plan)).toBeNull();
     expect(held.product.lots).toMatchObject([
       { id: id(1), quantity: 2 },
-      { id: id(2), quantity: 10, weight: 100, split: { quantity: 1, into: 10, fee: 165_000 } },
+      { quantity: 10, weight: 100, split: { quantity: 1, into: 10, fee: 165_000 } },
     ]);
     // 2 つに分かれても、買ったのは 1 回。もう一度は分割できない
     expect(goldPurchases(held.product.lots ?? [])).toMatchObject([
