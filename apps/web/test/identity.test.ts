@@ -731,6 +731,27 @@ describe('ログアウト', () => {
     expect(browser.server.session).toBeNull();
   });
 
+  it('確かめ直しが重なっている間に電波が切れてログアウトしても、入口のまま、後で送ると伝える', async () => {
+    const browser = new FakeBrowser();
+    const identity = await browser.open();
+    await signUp(identity);
+    browser.server.calls.length = 0;
+    const release = browser.server.hold('session');
+    const waking = identity.wake();
+    await vi.waitFor(() => {
+      expect(browser.server.calls.at(-1)).toBe('session');
+    });
+    // 電波が切れた知らせ。前の確かめが終わってから、もう一度確かめる
+    browser.server.offline = true;
+    const again = identity.wake();
+    const leaving = identity.signOut();
+    release();
+    await Promise.all([waking, again, leaving]);
+    await browser.idle();
+    expect(viewOf(identity, 'entry').notice).toBe('signed-out-here');
+    expect(browser.store).toMatchObject({ current: null, logoutPending: true });
+  });
+
   it('鍵を消せなければ、ログアウトしたと言わない', async () => {
     const browser = new FakeBrowser();
     const identity = await browser.open();
