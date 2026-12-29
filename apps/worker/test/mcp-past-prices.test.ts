@@ -207,6 +207,64 @@ describe('update_assets の dates', () => {
     expect(await update({ dates: [swapped] })).toMatchObject({ updated: false });
   });
 
+  it('分配金が 0 なら、済んだことにして、人が確かめる印を付ける', async () => {
+    const { update, saved, asked } = await start();
+    await update({ dates: PLANS });
+    await update({ dates: [{ ...at('2026-12-21'), distribution: 0 }] });
+    expect(await asked()).toBeUndefined();
+    const { agent, trades } = await saved();
+    expect(trades?.some(({ from }) => from === 'reinvest')).toBe(false);
+    expect(agent?.unchecked).toContain(`round:${MIO}:2026-12`);
+  });
+
+  it('積立の額で 1 口も買えない値段は、確かめたと言われても断り、また頼む', async () => {
+    const { update, saved, asked } = await start();
+    const refused = await update({
+      dates: [{ ...at('2026-10-13', 999_999_999), priceChecked: true }],
+    });
+    expect(refused).toMatchObject({ updated: false, date: '2026-10-13' });
+    expect(refused.message).toContain('1 口も買えません');
+    expect((await saved()).trades).toBeUndefined();
+    expect((await asked())?.[0]).toBe('2026-10-13');
+  });
+
+  it('分配金が基準価額の 1 割を超えたら断り、確かめた印があれば書く', async () => {
+    const { update, saved } = await start();
+    await update({ dates: PLANS });
+    const large = { ...at('2026-12-21'), distribution: 2400.0001 };
+    const refused = await update({ dates: [large] });
+    expect(refused).toMatchObject({ updated: false, date: '2026-12-21' });
+    expect(refused.message).toContain('10 %');
+    expect((await saved()).trades).toHaveLength(5);
+    expect(await update({ dates: [{ ...large, priceChecked: true }] })).toMatchObject({
+      updated: true,
+    });
+  });
+
+  it('ちょうど 1 割の分配金は、そのまま書く', async () => {
+    const { update } = await start();
+    await update({ dates: PLANS });
+    const paid = { ...at('2026-12-21'), distribution: 2400 };
+    expect(await update({ dates: [paid] })).toMatchObject({ updated: true });
+  });
+
+  it('まだ値段のない資産では、一緒に渡した最新の値段と比べ、なければ求める', async () => {
+    const { update, saved } = await start({ ...FUND, quotes: [] });
+    const dates = [at('2026-10-13', 2400)];
+    const alone = await update({ dates });
+    expect(alone).toMatchObject({ updated: false, date: '2026-10-13' });
+    expect(alone.message).toContain('一緒に渡してください');
+    const latest = { price: 25_000, priceOn: '2026-12-25' };
+    const jumped = await update({ ...latest, dates });
+    expect(jumped).toMatchObject({
+      ...{ updated: false, date: '2026-10-13' },
+      last: { price: 25_000, on: '2026-12-25' },
+    });
+    expect((await saved()).trades).toBeUndefined();
+    expect(await update({ ...latest, dates: PLANS })).toMatchObject({ updated: true });
+    expect((await saved()).trades).toHaveLength(5);
+  });
+
   it('形の違うものは、書かずに断る', async () => {
     const { agent, id, saved } = await start();
     const wrong: unknown[] = [

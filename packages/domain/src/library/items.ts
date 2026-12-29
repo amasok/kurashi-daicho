@@ -69,6 +69,19 @@ export const itemKey = (item: ListItem, id: string): string => `${item}:${id}`;
 const QUOTE_ITEM = 'quote:';
 export const quoteKey = ({ on }: Pick<Quote, 'on'>): string => `${QUOTE_ITEM}${on}`;
 
+/**
+ * 買い増しを足さずに済んだことにした、再投資の 1 回の名前。値を持たないので `itemValue` は知らないものとして返し、
+ * まとめるときは、どちらかが確かめれば外れる
+ */
+const ROUND_ITEM = 'round:';
+export const roundKey = ({ lotId, month }: { readonly lotId: string; readonly month: string }) =>
+  `${ROUND_ITEM}${lotId}:${month}`;
+export function roundOfKey(key: string): { lotId: string; month: string } | undefined {
+  if (!key.startsWith(ROUND_ITEM)) return undefined;
+  const [lotId = '', month = ''] = key.slice(ROUND_ITEM.length).split(':');
+  return { lotId, month };
+}
+
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
 export const enteredItems = (product: Items): string[] => [
   ...SINGLE_FIELDS.filter((name) => product[name] !== undefined),

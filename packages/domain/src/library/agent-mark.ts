@@ -6,6 +6,7 @@ import {
   MANUAL_ITEM,
   manualSource,
   quoteKey,
+  roundOfKey,
 } from './items.ts';
 import { droppedCareRecords } from './care-limit.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
@@ -35,6 +36,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
  * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・入った配当と、合計にまとめた給油・売買は、消したことにしない。印が増え続けるため
+ * @param others 値の違いからは分からない、確かめてもらう項目
  */
 export function editedByAgent(
   before: Product,
@@ -42,6 +44,7 @@ export function editedByAgent(
   name: string,
   at: number,
   by?: string,
+  others: readonly string[] = [],
 ): Product {
   const dropped = [
     ...(after.fuelFolded ?? []).map(({ id }) => itemKey('fuel', id)),
@@ -52,9 +55,10 @@ export function editedByAgent(
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),
     ...droppedDividendRecords(before, after).map(({ id }) => itemKey('dividendLog', id)),
     ...droppedQuotes(before, after).map(quoteKey),
+    ...goneRounds(before, after),
   ];
   const unchecked = [
-    ...new Set([...uncheckedItems(before), ...changedItems(before, after)]),
+    ...new Set([...uncheckedItems(before), ...changedItems(before, after), ...others]),
   ].filter((key) => !dropped.includes(key));
   const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
   return withoutGoneManual({ ...after, editedAt: at, agent: signed(mark, name, at, by) });
@@ -83,6 +87,16 @@ export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
 /** エージェントが入れて、まだ人が確かめていない項目の名前 */
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>
   agent?.unchecked ?? [];
+
+/** 持ち分がなくなって、もう確かめられない、再投資の回の印 */
+export const goneRounds = (
+  marked: Pick<Marked, 'agent'>,
+  { lots = [] }: Pick<Marked, 'lots'>,
+): string[] =>
+  uncheckedItems(marked).filter((key) => {
+    const round = roundOfKey(key);
+    return round !== undefined && !lots.some(({ id }) => id === round.lotId);
+  });
 
 /** 数の上限を超えると、古いものが外れる並び。給油は、合計にまとまるので入れない */
 const LIMITED_LISTS = ['purchase', 'stock', 'careLog', 'dividendLog'] as const;

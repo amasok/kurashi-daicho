@@ -240,6 +240,8 @@ export {
 } from './round.ts';
 export {
   type DatedPrice,
+  type EmptyRound,
+  emptyRounds,
   type Filled,
   type RoundProblem,
   fillRounds,
@@ -247,6 +249,7 @@ export {
   type PlanInput,
   type PlanProblem,
   reinvested,
+  reopenRound,
   roundTradeId,
   setPlan,
   skipRound,
@@ -356,7 +359,15 @@ export {
   removeLink,
   replaceLink,
 } from './links.ts';
-export { enteredItems, itemKey, itemValue, MANUAL_ITEM, manualSource, quoteKey } from './items.ts';
+export {
+  enteredItems,
+  itemKey,
+  itemValue,
+  MANUAL_ITEM,
+  manualSource,
+  quoteKey,
+  roundOfKey,
+} from './items.ts';
 export {
   type FoundManual,
   MANUAL_PROBLEMS,

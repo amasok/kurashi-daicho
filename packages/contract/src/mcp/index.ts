@@ -1869,7 +1869,9 @@ const pastDatesSchema = z
           priceChecked: z
             .boolean('dates の priceChecked は true か false にしてください')
             .optional()
-            .describe('priceJump で断られ、調べ直して正しかったときだけ true'),
+            .describe(
+              'priceJump か、分配金が大きすぎると断られ、調べ直して、値段も分配金も正しかったときだけ true',
+            ),
           none: z
             .literal(true, PAST_DATE)
             .optional()

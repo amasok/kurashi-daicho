@@ -141,6 +141,10 @@ export type AssetUpdateRefusal =
   | 'older-price'
   /** 前の値段の 2 倍を超えるか、半分に満たない */
   | 'price-jump'
+  /** 前の日の値段と比べる値段が、まだ 1 つもない */
+  | 'no-price'
+  /** 分配金が、基準価額に比べて大きすぎる */
+  | 'large-distribution'
   /** いまある予定が減るか、「いつまで持つか」がなくなる */
   | 'drops-dividends'
   /** 例外が出た。書けたかどうかは分からない */
@@ -224,10 +228,10 @@ async function updateOne(
 
     const isDropping = losesDividends(product, update.dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');
-    const filled = withPastPrices(product, update.dates ?? [], today, at);
+    const filled = withPastPrices(product, update, today, at);
     if ('refusal' in filled) {
       const { refusal, date } = filled;
-      const last = refusal === 'price-jump' ? shownQuote(product, today) : undefined;
+      const last = refusal === 'price-jump' ? comparedPrice(product, update, today) : undefined;
       return { ...refuse(refusal, last), date };
     }
     const after = applyUpdate(filled.product, update, today, at);
@@ -244,6 +248,7 @@ async function updateOne(
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id: update.id, version: sealed.version, at },
       ...{ action: isDropping ? 'empty' : 'edit', before: product, after },
+      unchecked: filled.empty,
     });
     if (written === 'conflict') continue;
     return 'refusal' in written
@@ -253,38 +258,69 @@ async function updateOne(
   return refuse('busy');
 }
 
+/** 分配金が、基準価額のこの数分の 1 を超えたら、桁か単位の間違いを疑う。1 回の決算では、ふつう数 % まで */
+const LARGE_DISTRIBUTION = 10;
+
+/** 頼んだ日の値段と比べるもの。まだ値段のない資産では、一緒に渡された最新の値段 */
+const comparedPrice = (
+  product: Product,
+  { price, priceOn }: Pick<AssetUpdate, 'price' | 'priceOn'>,
+  today: CalendarDate,
+): ReturnType<typeof shownQuote> =>
+  shownQuote(product, today) ??
+  (price === undefined || priceOn === undefined
+    ? undefined
+    : { price, on: priceOn as CalendarDate });
+
+/** 桁や単位の間違いらしい、頼んだ日。`priceChecked` があれば、確かめてある */
+function doubtfulDate(
+  dates: readonly PastPrice[],
+  last: ReturnType<typeof shownQuote>,
+): { readonly refusal: AssetUpdateRefusal; readonly date: string } | undefined {
+  for (const { on, price, distribution = 0, priceChecked = false } of dates) {
+    if (price === undefined || priceChecked) continue;
+    if (!last) return { refusal: 'no-price', date: on };
+    if (isJump(price, last.price)) return { refusal: 'price-jump', date: on };
+    if (distribution * LARGE_DISTRIBUTION > price) {
+      return { refusal: 'large-distribution', date: on };
+    }
+  }
+  return undefined;
+}
+
 /**
  * 頼んだ日の値段で、積立と再投資を記録する。いまの値段 (`quotes`) は変えない。頼んでいない日は使わずに、
  * そのことだけを返す。調べている間に人が入れた日があっても、ほかの日と今日の値段は書けるように
  */
 function withPastPrices(
   product: Product,
-  dates: readonly PastPrice[],
+  update: AssetUpdate,
   today: CalendarDate,
   at: number,
 ):
-  | { readonly product: Product; readonly ignored: readonly string[] }
+  | {
+      readonly product: Product;
+      readonly ignored: readonly string[];
+      readonly empty: readonly string[];
+    }
   | { readonly refusal: AssetUpdateRefusal; readonly date?: string | undefined } {
-  if (dates.length === 0) return { product, ignored: [] };
-  const last = latestQuote(product, today);
+  const { dates = [] } = update;
+  if (dates.length === 0) return { product, ignored: [], empty: [] };
   const asked = new Set<string>(pastDates(product, today).map(({ on }) => on));
-  const jumped = dates.find(
-    ({ on, price, priceChecked = false }) =>
-      asked.has(on) && price !== undefined && !priceChecked && last && isJump(price, last.price),
-  );
-  if (jumped) return { refusal: 'price-jump', date: jumped.on };
+  const wanted = dates.filter(({ on }) => asked.has(on));
+  const doubtful = doubtfulDate(wanted, comparedPrice(product, update, today));
+  if (doubtful) return doubtful;
   // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
   const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
-  const answers = dates
-    .filter(({ on }) => asked.has(on))
-    .map(({ on, price, distribution }): DatedPrice => ({
-      on: on as CalendarDate,
-      price,
-      distribution,
-    }));
+  const answers = wanted.map(({ on, price, distribution }): DatedPrice => ({
+    on: on as CalendarDate,
+    price,
+    distribution,
+  }));
   const filled = fillRounds(product, answers, today, at);
   if ('product' in filled) {
-    return { product: filled.product, ignored: [...unasked, ...filled.ignored] };
+    const { empty } = filled;
+    return { product: filled.product, ignored: [...unasked, ...filled.ignored], empty };
   }
   const refusal = assetProblemOr(filled.problem);
   // 理由を渡したので、記録は返らない

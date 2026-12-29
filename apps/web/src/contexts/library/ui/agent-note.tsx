@@ -1,6 +1,14 @@
-import { MANUAL_ITEM, uncheckedItems } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  type EmptyRound,
+  emptyRounds,
+  MANUAL_ITEM,
+  oneLine,
+  uncheckedItems,
+} from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
+import { monthName } from '../application/plan-input.ts';
 import { agentDeed, dateTimeText, problemTextFor, uncheckedText } from './messages.ts';
 import { ManualSource } from './manual.tsx';
 import { ProblemText, useAction } from './parts.tsx';
@@ -11,11 +19,14 @@ export function AgentNote({
   entry,
   disabled,
   onDone,
+  onAsk,
 }: {
   library: Library;
   entry: ProductEntry;
   disabled: boolean;
   onDone: () => void;
+  /** もう一度入れることにした日の、値段の画面を開く */
+  onAsk?: (on: CalendarDate) => void;
 }) {
   const [busy, problem, run] = useAction();
   const { product } = entry;
@@ -35,6 +46,37 @@ export function AgentNote({
         違う所があれば、「編集」か、それぞれの欄で直してください。
       </p>
       {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
+      {emptyRounds(product).map((round) => {
+        const { lotId, month, on } = round;
+        const name = emptyRoundName(product, round);
+        return (
+          <div key={`${lotId} ${month}`} className="stack">
+            <p>
+              {name}は、分配金が 0 か、1 口に足りないとして、買い増しを足さずに済ませました。
+              {on === undefined &&
+                '違うときは、「買った・売った」で足してから、「合っています」を押してください。'}
+            </p>
+            {on !== undefined && (
+              <button
+                type="button"
+                className="button"
+                aria-label={`${name}を、もう一度入れる`}
+                aria-disabled={disabled || busy}
+                onClick={() => {
+                  if (disabled) return;
+                  run(async () => {
+                    const found = await library.entries.reopenRound(entry.id, { lotId, month });
+                    if (!found) onAsk?.(on);
+                    return found;
+                  });
+                }}
+              >
+                もう一度入れる
+              </button>
+            )}
+          </div>
+        );
+      })}
       <ProblemText problem={problem} text={problemTextFor(product)} />
       <button
         type="button"
@@ -53,4 +95,10 @@ export function AgentNote({
       </button>
     </section>
   );
+}
+
+/** 「はるとの分の、2026年12月の再投資」 */
+function emptyRoundName({ lots }: ProductEntry['product'], { lotId, month }: EmptyRound): string {
+  const holder = lots?.find(({ id }) => id === lotId)?.holder;
+  return `${holder === undefined ? '' : `${oneLine(holder)}の分の、`}${monthName(month)}の再投資`;
 }

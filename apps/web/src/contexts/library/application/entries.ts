@@ -59,6 +59,8 @@ import {
   removeQuote,
   removeStock,
   removeTrade,
+  reopenRound,
+  type EmptyRound,
   type Renewal,
   renewDeadline,
   replaceCareRecord,
@@ -478,6 +480,10 @@ export function createEntries({
     /** 買われなかった 1 か月分を、飛ばす */
     skipRound: (productId: string, seen: AskedDate, round: Round, today: CalendarDate): Result =>
       changeAsked(productId, seen, today, (product) => skipRound(product, round, now())),
+
+    /** エージェントが買い増しを足さずに済ませた再投資を、もう一度頼む */
+    reopenRound: (productId: string, round: Pick<EmptyRound, 'lotId' | 'month'>): Result =>
+      amend(productId, (product) => reopenRound(product, round, now())),
 
     /** 値段を入れる。同じ日のものがあれば、置き換える */
     addQuote: (productId: string, quote: Pick<Quote, 'on' | 'price'>): Result =>

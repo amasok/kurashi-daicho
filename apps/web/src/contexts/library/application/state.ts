@@ -301,6 +301,8 @@ export type WriteProblem =
   | 'earlier-first'
   /** 決算日なのに、分配金の額がない */
   | 'needs-distribution'
+  /** 積立の額で 1 口も買えない値段 */
+  | 'no-units'
   /** 後で精錬分割した分の、買った額が変わる */
   | 'split-later'
   /** 精錬分割の日より後に、実際の数に合わせてある */
