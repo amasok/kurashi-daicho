@@ -132,7 +132,7 @@ test('オフラインでは、つなぐことも、やめることもできず�
   await expect(page.getByRole('heading', { name: NAME })).toBeVisible();
   await context.setOffline(true);
   await expect(
-    page.getByText('オフラインなので、つなぐことも、やめることもできません'),
+    page.getByText('オフラインなので、つなぐことも、止めることもできません'),
   ).toBeVisible();
   for (const name of ['エージェントをつなぐ', `${NAME}をつなぐのをやめる`]) {
     await expect(page.getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');

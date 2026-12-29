@@ -7,6 +7,9 @@ import { PROBLEMS } from './messages.ts';
 const ICONS = {
   back: <path d="M15 5l-7 7 7 7" />,
   add: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12.5l5 5 9-11" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  play: <path d="M7 5l12 7-12 7z" />,
   agent: (
     <>
       <path d="M5 6h14v10h-7l-4 4v-4H5z" />

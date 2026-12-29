@@ -1,5 +1,8 @@
 import type {
+  AgentIdleDays,
+  AgentPause,
   AgentPermissions,
+  AgentRestChange,
   AgentVaultSetting,
   AgentVaultSettings,
 } from '@torisetsu/domain/agent';
@@ -23,6 +26,7 @@ export interface NewAgentToken extends SealedToken {
   readonly keyWrap: string;
   /** 一緒に使う、共有の保管庫 */
   readonly shared: readonly SharedVaultKey[];
+  readonly idleDays: AgentIdleDays;
 }
 
 /** トークンから導いた鍵で包んだ、共有の VK */
@@ -39,6 +43,15 @@ export interface AgentToken extends SealedToken {
   readonly lastUsedOn: string | null;
   /** いまの版の鍵を持っている、共有の保管庫 */
   readonly sharedVaultIds: readonly string[];
+  readonly rest: {
+    /** だれが止めたか。使えるなら null */
+    readonly paused: AgentPause | null;
+    readonly idleDays: AgentIdleDays;
+    /** いま止まっている間に、最後に使おうとされた UTC の日付 */
+    readonly triedOn: string | null;
+    /** 保管庫の鍵が替わって、もう使えない */
+    readonly isOutdated: boolean;
+  };
 }
 
 /** 書けなかった理由 */
@@ -73,6 +86,24 @@ export interface AgentTokenStore {
     id: string,
     now: number,
   ): Promise<'stopped' | 'not-found' | 'unauthenticated'>;
+}
+
+/** 一時停止のことを変えられなかった理由 */
+export type RestRefusal = SettingRefusal | Extract<CreateRefusal, 'vault-key-changed'>;
+
+export interface AgentRestStore {
+  /**
+   * 一時停止・再開・止まるまでの日数を変える。もうそうなっていれば、何も書かずに 'done' を返す。
+   * ほかの人のものは、ないのと同じにする
+   * @param authKeyHash null なら、止めるほうの変更だけができる。渡せば、許すほうの変更として数える
+   */
+  change(
+    session: OpenSession,
+    id: string,
+    change: AgentRestChange,
+    authKeyHash: string | null,
+    now: number,
+  ): Promise<'done' | RestRefusal>;
 }
 
 /** 保管庫の設定を変えられなかった理由 */
@@ -136,7 +167,14 @@ export interface AgentReach {
 }
 
 /** `find` が返すもの。使う保管庫は、自分だけの保管庫 */
-export type AgentLogin = AgentSession & AgentReach;
+export type AgentLogin = AgentSession & AgentReach & { readonly isPaused: false };
+
+/** 正しいトークンだが、一時停止している。鍵の包みも、保管庫も渡さない */
+export interface PausedLogin extends AgentPermissions, AgentReach {
+  readonly isPaused: true;
+  /** トークンの ID */
+  readonly id: string;
+}
 
 /** いま使える、共有の保管庫 */
 export interface SharedVault extends AgentVaultKey {
@@ -159,7 +197,9 @@ export type CallOutcome =
 
 export interface AgentSessionStore {
   /** 止めた・切れた・切り離した・知らないトークンは、どれも undefined */
-  find(lookup: string, now: number): Promise<AgentLogin | undefined>;
+  find(lookup: string, now: number): Promise<AgentLogin | PausedLogin | undefined>;
+  /** 止まっている間に使おうとされたことを残す。書くのは、1 つのトークンにつき 1 日 (UTC) 1 行まで */
+  noteTried(tokenId: string, now: number): Promise<void>;
   /** 使う保管庫を、共有のものに替える。いま使えなければ undefined */
   choose(session: AgentSession, vaultId: string, now: number): Promise<AgentSession | undefined>;
   /** いま使える、共有の保管庫。自分だけの保管庫が使えるかも一緒に返す */
@@ -353,6 +393,7 @@ export interface McpDependencies {
 
 export interface AgentDependencies {
   readonly tokens: AgentTokenStore;
+  readonly rest: AgentRestStore;
   readonly vault: AgentVaultStore;
   /** 新しく作れるか。切っている間も、一覧と止めることはできる */
   readonly creatable: boolean;

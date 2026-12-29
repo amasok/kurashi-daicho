@@ -1,5 +1,6 @@
 import {
   type AgentVaultResponse,
+  changeAgentTokenRequestSchema,
   createAgentTokenRequestSchema,
   listAgentTokensQuerySchema,
   type ListAgentTokensResponse,
@@ -10,7 +11,7 @@ import type { ErrorResponse } from '@torisetsu/contract/system';
 import { type Context, Hono } from 'hono';
 import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
 import type { AgentDependencies, CreateRefusal } from '../application/ports.ts';
-import { createAgentToken, setAgentVault } from '../application/tokens.ts';
+import { changeRest, createAgentToken, setAgentVault } from '../application/tokens.ts';
 
 /** app/ のミドルウェアが、要求ごとに入れておくもの */
 export interface AgentVariables {
@@ -82,6 +83,18 @@ export function agentRoutes() {
     if (id === undefined) return refuse(c, 'not-found');
     const result = await agent.tokens.stop(opened, id, agent.now());
     return result === 'stopped' ? c.body(null, 204) : refuse(c, result);
+  });
+
+  // 止めるほうの変更は、急いでできるように、鍵の証しを求めない
+  routes.put('/tokens/:id', async (c) => {
+    const { agent, opened } = c.var;
+    const { data: id } = idSchema.safeParse(c.req.param('id'));
+    if (id === undefined) return refuse(c, 'not-found');
+    const body = changeAgentTokenRequestSchema.safeParse(parseJson(await c.req.text())).data;
+    if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
+    const authKey = body.change === 'pause' ? undefined : body.authKey;
+    const result = await changeRest(agent, opened, id, body, authKey);
+    return result === 'done' ? c.body(null, 204) : refuse(c, result);
   });
 
   routes.get('/vault', async (c) => {

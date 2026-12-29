@@ -13,7 +13,11 @@ import {
   wrappingKeyFromAgentToken,
   wrapSecret,
 } from '@torisetsu/crypto';
-import { MAX_AGENT_NAME_LENGTH, type AgentPermissions } from '@torisetsu/domain/agent';
+import {
+  type AgentIdleDays,
+  type AgentPermissions,
+  MAX_AGENT_NAME_LENGTH,
+} from '@torisetsu/domain/agent';
 import { type OpenedVault, type VaultKeyWrap, withPersonalVaultKey } from '../../vault/index.ts';
 import type { NewAgentToken, SharedVaultKey, StoredAgent } from './ports.ts';
 
@@ -22,6 +26,8 @@ export interface AgentInput extends AgentPermissions {
   readonly name: string;
   /** 一緒に使う、共有の保管庫の ID */
   readonly shared: readonly string[];
+  /** 何日使わなかったら止めるか */
+  readonly idleDays: AgentIdleDays;
 }
 
 /** 前後の空白を除いた名前。空か、長すぎれば null */
@@ -70,12 +76,12 @@ export async function makeToken(
         return { vaultId, keyVersion, keyWrap: await wrapSecret(wrappingKey, context, key) };
       }),
     );
-    const { canAdd, canDelete } = input;
+    const { canAdd, canDelete, idleDays } = input;
     const lookup = await deriveAgentTokenLookup(token);
     return {
       input,
       text: formatAgentToken(token),
-      request: { id, ...sealed, lookup, canAdd, canDelete, shared },
+      request: { id, ...sealed, lookup, canAdd, canDelete, shared, idleDays },
       authKey: await deriveAuthKey(accountKey),
     };
   } finally {

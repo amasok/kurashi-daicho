@@ -72,12 +72,12 @@ import {
 import { listVaults } from '../application/vaults.ts';
 
 /** 道具の結果。`unauthenticated` は、確かめた後にトークンが使えなくなった */
-export type ToolResult =
-  | {
-      readonly content: readonly [{ readonly type: 'text'; readonly text: string }];
-      readonly isError?: true;
-    }
-  | 'unauthenticated';
+export type ToolResult = ToolAnswer | 'unauthenticated';
+
+interface ToolAnswer {
+  readonly content: readonly [{ readonly type: 'text'; readonly text: string }];
+  readonly isError?: true;
+}
 
 interface Tool {
   readonly name: string;
@@ -434,7 +434,12 @@ const READ_ONLY = {
   openWorldHint: false,
 } as const;
 
-const failed = (text: string): ToolResult => ({ content: [{ type: 'text', text }], isError: true });
+const failed = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true });
+
+/** 一時停止している間の、どの道具の結果。登録したものは、何も返さない */
+export const PAUSED = failed(
+  '持ち主が一時停止しています。アプリの設定で再開してもらってください。',
+);
 
 const data = (value: object): ToolResult => ({
   content: [{ type: 'text', text: `${NOTICE}\n${visibleJson(value)}` }],

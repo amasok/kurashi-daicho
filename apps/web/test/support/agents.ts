@@ -10,7 +10,7 @@ import {
 } from '../../src/contexts/agent/application/ports.ts';
 import { createAgents } from '../../src/contexts/agent/index.ts';
 import type { Identity } from '../../src/contexts/identity/index.ts';
-import type { AgentVaultSettings } from '@torisetsu/domain/agent';
+import type { AgentRestChange, AgentVaultSettings } from '@torisetsu/domain/agent';
 import type { FakeServer } from './fakes.ts';
 
 type Method = keyof AgentApi;
@@ -87,6 +87,7 @@ export class FakeAgentServer {
           expiresAt: 1,
           lastUsedOn: null,
           sharedVaultIds: request.shared.map(({ vaultId }) => vaultId),
+          rest: { paused: null, idleDays: request.idleDays, triedOn: null, isOutdated: false },
         });
       });
     },
@@ -94,6 +95,16 @@ export class FakeAgentServer {
       this.#answer('stop', () => {
         if (!this.tokens.delete(id)) throw new AgentError('closed');
       }),
+    tighten: (id, change) =>
+      this.#answer('tighten', () => {
+        this.#change(id, change);
+      }),
+    loosen: (id, change, authKey) => {
+      this.authKeys.push(authKey);
+      return this.#answer('loosen', () => {
+        this.#change(id, change);
+      });
+    },
     vault: () => this.#answer('vault', () => this.vault),
     setVault: (setting, authKey) => {
       if (authKey) this.authKeys.push(authKey);
@@ -102,6 +113,21 @@ export class FakeAgentServer {
       });
     },
   };
+
+  #change(id: string, change: AgentRestChange): void {
+    const token = this.tokens.get(id);
+    if (!token?.rest) throw new AgentError('closed');
+    const { rest } = token;
+    this.tokens.set(id, {
+      ...token,
+      rest: {
+        ...rest,
+        ...(change.change === 'idle'
+          ? { idleDays: change.idleDays }
+          : { paused: change.change === 'pause' ? 'person' : null, triedOn: null }),
+      },
+    });
+  }
 
   async #answer<T>(method: Method, work: () => T): Promise<T> {
     const at = this.#faults.findIndex((fault) => fault.method === method);

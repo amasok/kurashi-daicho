@@ -10,12 +10,18 @@ import {
   wrappingKeyFromAgentToken,
 } from '@torisetsu/crypto';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
-import type { AgentLogin, AgentSession, AgentVaultKey, McpDependencies } from './ports.ts';
+import type {
+  AgentLogin,
+  AgentSession,
+  AgentVaultKey,
+  McpDependencies,
+  PausedLogin,
+} from './ports.ts';
 
 export async function findSession(
   { sessions, now }: McpDependencies,
   token: AgentToken,
-): Promise<AgentLogin | undefined> {
+): Promise<AgentLogin | PausedLogin | undefined> {
   return sessions.find(toBase64Url(await deriveAgentTokenLookup(token)), now());
 }
 

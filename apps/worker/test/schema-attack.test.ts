@@ -117,9 +117,10 @@ describe('制約', () => {
     "INSERT INTO household_members VALUES ('v', 'a', 'n', 1, 1, 'c', 1, 1, 0, NULL, 'manager', NULL, 0)",
     "INSERT INTO household_invites VALUES ('missing', 'i', 1, 'l', 'c', 's', 1, NULL, NULL, NULL, NULL, NULL, 'edit')",
     "INSERT INTO household_events VALUES ('missing', 0, 'e', 'joined', 'a', 1, 'c')",
-    "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
-    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 0, 0, 0, 0, 1, NULL, NULL, 0, 0, 0)",
-    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 1, 2, 0, 0, 1, NULL, NULL, 0, 0, 0)",
+    "INSERT INTO agent_tokens VALUES ('t', 'missing', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL)",
+    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 0, 0, 0, 0, 1, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL)",
+    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 1, 2, 0, 0, 1, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL)",
+    "INSERT INTO agent_tokens VALUES ('t', 'a', 'l', 'n', 'v', 1, 0, 0, 0, 1, NULL, NULL, 0, 0, 0, NULL, 5, NULL, NULL)",
   ])('%s は置けない', async (statement) => {
     await account();
     await expect(run(statement)).rejects.toThrow(/constraint/i);

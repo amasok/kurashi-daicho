@@ -1,4 +1,8 @@
-import { MAX_AGENT_NAME_LENGTH, MAX_AGENT_SHARED_VAULTS } from '@torisetsu/domain/agent';
+import {
+  DEFAULT_AGENT_IDLE_DAYS,
+  MAX_AGENT_NAME_LENGTH,
+  MAX_AGENT_SHARED_VAULTS,
+} from '@torisetsu/domain/agent';
 import { type ReactNode, useId, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState, Connecting } from '../application/agents.ts';
@@ -6,6 +10,7 @@ import { type AgentInput, parseAgentName } from '../application/sealed-token.ts'
 import type { AgentVault } from './agent-screens.tsx';
 import { BLOCKED } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
+import { IdleDaysField } from './rest.tsx';
 
 const TITLE = 'エージェントをつなぐ';
 
@@ -29,8 +34,15 @@ export function NewAgentScreen({
   onSubmit: (input: AgentInput) => void;
 }) {
   const id = useId();
-  const [{ name, canAdd, canDelete, shared }, setInput] = useState<AgentInput>(
-    () => agents.draft() ?? { name: '', canAdd: true, canDelete: false, shared: [] },
+  const [{ name, canAdd, canDelete, shared, idleDays }, setInput] = useState<AgentInput>(
+    () =>
+      agents.draft() ?? {
+        name: '',
+        canAdd: true,
+        canDelete: false,
+        shared: [],
+        idleDays: DEFAULT_AGENT_IDLE_DAYS,
+      },
   );
   const [invalid, setInvalid] = useState(false);
   const blocked = BLOCKED[connection];
@@ -52,7 +64,7 @@ export function NewAgentScreen({
             const parsed = parseAgentName(name);
             setInvalid(parsed === null);
             if (parsed !== null && !busy && !blocked) {
-              onSubmit({ name: parsed, canAdd, canDelete, shared: chosen });
+              onSubmit({ name: parsed, canAdd, canDelete, shared: chosen, idleDays });
             }
           }}
         >
@@ -137,6 +149,15 @@ export function NewAgentScreen({
               )}
             </fieldset>
           )}
+          <IdleDaysField
+            value={idleDays}
+            onChange={(days) => {
+              change({ idleDays: days });
+            }}
+          />
+          <p className="aside">
+            止まっている間は、中身を読めません。あなたが再開すると、設定し直さずに、また使えます。
+          </p>
           <div className="stack push-down">
             <p className="text">90 日で切れます。</p>
             {blocked && <p className="note">{blocked}</p>}

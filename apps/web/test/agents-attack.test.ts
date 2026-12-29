@@ -13,7 +13,13 @@ import { FakeAgentServer } from './support/agents.ts';
 import { CODE, FakeBrowser } from './support/fakes.ts';
 import { noHouseholds } from './support/household.ts';
 
-const INPUT = { name: 'お手伝いさん', canAdd: true, canDelete: false, shared: [] };
+const INPUT = {
+  name: 'お手伝いさん',
+  canAdd: true,
+  canDelete: false,
+  shared: [],
+  idleDays: 14 as const,
+};
 
 const noLibrary = {
   open: () => undefined,

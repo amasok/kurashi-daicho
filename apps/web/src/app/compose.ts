@@ -103,6 +103,8 @@ export function startApp(): {
     connectAgent: (accountId, accountKey, agent) => agents.connect(accountId, accountKey, agent),
     allowAgents: (accountId, accountKey, setting) =>
       agents.allowVault(accountId, accountKey, setting),
+    loosenAgent: (accountId, accountKey, id, change) =>
+      agents.loosen(accountId, accountKey, id, change),
     household: {
       open: (accountId, accountKey, personal) =>
         households.openAlong(accountId, accountKey, personal),

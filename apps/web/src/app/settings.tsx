@@ -273,6 +273,9 @@ function agentsText({ list }: AgentsState): string {
   if (typeof list !== 'object') return 'つながっているときに出ます';
   const [first, ...rest] = list.agents;
   if (!first) return 'まだつないでいません';
+  if (list.agents.some(({ rest: pausing }) => pausing?.triedOn)) {
+    return '一時停止している間に、使おうとされました';
+  }
   return rest.length === 0
     ? `${nameOf(first)} をつないでいます`
     : `${nameOf(first)} など ${String(list.agents.length)} つをつないでいます`;

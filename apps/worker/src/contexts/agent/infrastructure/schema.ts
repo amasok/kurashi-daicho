@@ -1,3 +1,4 @@
+import type { AgentIdleDays } from '@torisetsu/domain/agent';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
@@ -18,4 +19,8 @@ export const agentTokens = sqliteTable('agent_tokens', {
   calls: integer().notNull().default(0),
   writes: integer().notNull().default(0),
   deletes: integer().notNull().default(0),
+  pausedAt: integer('paused_at'),
+  idleDays: integer('idle_days').$type<AgentIdleDays>(),
+  resumedAt: integer('resumed_at'),
+  triedDay: text('tried_day'),
 });

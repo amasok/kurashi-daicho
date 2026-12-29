@@ -444,6 +444,9 @@ export function Home({
               onSubmit={(agent) => {
                 void identity.keys.start({ kind: 'connect-agent', agent });
               }}
+              onLoosen={(id, name, change) => {
+                void identity.keys.start({ kind: 'loosen-agent', id, name, change });
+              }}
             />
           </>
         ) : (

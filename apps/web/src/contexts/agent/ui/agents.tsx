@@ -1,11 +1,12 @@
-import { MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import { type AgentLoosening, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agent, Agents, AgentsState } from '../application/agents.ts';
-import type { AgentErrorCode } from '../application/ports.ts';
+import type { AgentErrorCode, AgentRest } from '../application/ports.ts';
 import type { AgentVault } from './agent-screens.tsx';
-import { BLOCKED, expiryText, lastUsedText } from './messages.ts';
+import { BLOCKED, expiryText, lastUsedText, REST_PROBLEMS } from './messages.ts';
 import { BackBar, Heading, Icon, ProblemText } from './parts.tsx';
+import { IdleSetting, PauseButton, RestState } from './rest.tsx';
 
 /** つないでいるエージェントの一覧 */
 export function AgentsScreen({
@@ -14,8 +15,10 @@ export function AgentsScreen({
   vaults,
   connection,
   writable,
+  busy,
   onBack,
   onConnect,
+  onLoosen,
 }: {
   agents: Agents;
   state: AgentsState;
@@ -23,8 +26,11 @@ export function AgentsScreen({
   connection: Connection;
   /** 付け戻しで切り離されたアカウントでは、止めることだけができる */
   writable: boolean;
+  /** 鍵を開く画面へ移っている */
+  busy: boolean;
   onBack: () => void;
   onConnect: () => void;
+  onLoosen: (id: string, name: string, change: AgentLoosening) => void;
 }) {
   const { list } = state;
   const blocked = BLOCKED[connection];
@@ -49,7 +55,10 @@ export function AgentsScreen({
             agents={agents}
             list={known.agents}
             vaults={vaults}
-            disabled={blocked !== null}
+            disabled={blocked !== null || busy}
+            writable={writable}
+            loosenProblem={state.loosenProblem}
+            onLoosen={onLoosen}
           />
         ) : (
           !blocked && (
@@ -91,13 +100,25 @@ function AgentCards({
   list,
   vaults,
   disabled,
+  writable,
+  loosenProblem,
+  onLoosen,
 }: {
   agents: Agents;
   list: readonly Agent[];
   vaults: readonly AgentVault[];
   disabled: boolean;
+  writable: boolean;
+  loosenProblem: AgentsState['loosenProblem'];
+  onLoosen: (id: string, name: string, change: AgentLoosening) => void;
 }) {
   if (list.length === 0) return <p className="text">つないでいるエージェントは、ありません。</p>;
+  const restOf = (agent: Agent, rest: AgentRest) => ({
+    ...{ id: agent.id, name: nameOf(agent), rest, agents, disabled, writable },
+    onLoosen: (change: AgentLoosening) => {
+      onLoosen(agent.id, nameOf(agent), change);
+    },
+  });
   return (
     <ul className="agents">
       {list.map((agent) => (
@@ -106,6 +127,16 @@ function AgentCards({
             <Icon name="agent" size={28} />
             <span>{nameOf(agent)}</span>
           </h2>
+          {agent.rest && (
+            <>
+              <RestState rest={agent.rest} />
+              <PauseButton {...restOf(agent, agent.rest)} />
+              <ProblemText
+                problem={loosenProblem?.id === agent.id ? loosenProblem.problem : null}
+                texts={REST_PROBLEMS}
+              />
+            </>
+          )}
           <p>
             できること：<strong>{permissionsOf(agent)}</strong>
           </p>
@@ -114,6 +145,7 @@ function AgentCards({
           )}
           <p>最後に使った日：{lastUsedText(agent.lastUsedOn)}</p>
           <p>期限：{expiryText(agent.expiresAt)}</p>
+          {agent.rest && <IdleSetting {...restOf(agent, agent.rest)} />}
           <StopButton
             name={nameOf(agent)}
             disabled={disabled}
