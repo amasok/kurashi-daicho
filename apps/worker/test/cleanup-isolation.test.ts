@@ -5,6 +5,7 @@ import { captureMail, count, OTHER_ALLOWED, register, Server } from './support/c
 import { withdraw } from './support/email-change.ts';
 import { Files, stored } from './support/files.ts';
 import { Library, setUsage } from './support/library.ts';
+import { withoutRates } from './support/logs.ts';
 import { DAY, runDaily } from './support/reset.ts';
 
 async function setUp() {
@@ -21,7 +22,7 @@ async function setUp() {
   }));
   if (!broken || !fine) throw new Error('unexpected');
   const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  return { server, broken, fine, logs: () => logged.mock.calls.splice(0) };
+  return { server, broken, fine, logs: () => withoutRates(logged.mock.calls.splice(0)) };
 }
 
 describe('使用量のずれたアカウントがあるとき', () => {

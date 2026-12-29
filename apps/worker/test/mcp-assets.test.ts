@@ -445,6 +445,98 @@ describe('update_assets', () => {
   });
 });
 
+it('新しい版が書いた資産は、数の単位が分からないので、円とみなして渡さない', async () => {
+  const { id, agent, stale, update } = await start({ ...STOCK, format: 2 });
+  expect((await agent.read<{ products: object[] }>('find_products', {})).products).toEqual([]);
+  expect((await agent.result('get_product', { id })).isError).toBe(true);
+  expect((await stale()).assets).toEqual([]);
+  expect((await update(price(2700))).updated).toBe(false);
+});
+
+describe('前からの「海外株・ETF」を振り分ける', () => {
+  const OLD = { ...STOCK, name: 'ほしぞら海外', asset: { type: 'stock-foreign', code: 'ZZZZ' } };
+
+  it('「追加」の許可だけで、まだ分けていないものを探し、1 度だけ分けられる。ほかの値は変わらない', async () => {
+    const { id, agent, edit, saved, detail, stale } = await start(OLD);
+    const find = async () =>
+      (
+        await agent.read<{ products: { id: string; asset: object }[] }>('find_products', {
+          query: '海外株・ETF',
+        })
+      ).products;
+    expect(await find()).toMatchObject([{ id, asset: { typeUnsorted: true } }]);
+    expect((await stale()).assets).toMatchObject([{ id, typeUnsorted: true }]);
+    expect((await detail()).asset).toMatchObject({ type: 'stock-foreign', typeUnsorted: true });
+    const before = await saved();
+
+    expect((await edit({ asset: { type: 'etf' } }, agent)).isError).toBe(false);
+    const after = await saved();
+    expect(after).toMatchObject({ asset: { ...OLD.asset, type: 'etf' }, lots: before.lots });
+    expect(after.quotes).toEqual(before.quotes);
+    expect(after.agent?.unchecked).toContain('asset');
+    expect((await detail()).asset).not.toHaveProperty('typeUnsorted');
+    expect(await find()).toEqual([]);
+
+    // 送り直しは断らない。別の種類には、もう変えられない
+    expect((await edit({ asset: { type: 'etf' } }, agent)).isError).toBe(false);
+    const again = await edit({ asset: { type: 'stock-foreign' } });
+    expect([again.isError, again.text]).toEqual([
+      true,
+      expect.stringContaining('種類は変えられません'),
+    ]);
+    expect((await saved()).asset?.type).toBe('etf');
+  });
+
+  it('海外株に決めれば、印だけが消える。コードも一緒に直せる', async () => {
+    const { edit, saved, detail } = await start(OLD);
+    await edit({ asset: { type: 'stock-foreign', code: 'YYYY' } });
+    expect((await saved()).asset).toEqual({
+      ...{ type: 'stock-foreign', typeChosen: true, code: 'YYYY' },
+    });
+    expect((await detail()).asset).not.toHaveProperty('typeUnsorted');
+  });
+
+  it('ほかの種類にするのも、日本株を変えるのも断り、書かない', async () => {
+    const { add, deleter, edit, saved } = await start(OLD);
+    const before = await saved();
+    for (const type of ['stock-jp', 'fund', 'gold', '海外']) {
+      expect(await edit({ asset: { type } })).toMatchObject({ isError: true });
+    }
+    expect(await saved()).toEqual(before);
+    const { text } = await deleter.result('update_product', {
+      ...{ id: await add(STOCK), version: 1, asset: { type: 'etf' } },
+    });
+    expect(text).toContain('種類は変えられません');
+  });
+
+  it('株主優待があれば、ETF にしない', async () => {
+    const benefit = { id: '000000000009', name: '架空の券', kind: 'amount', months: [3] };
+    const { edit, saved } = await start({
+      ...OLD,
+      benefits: [{ ...benefit, steps: [{ quantity: 100, value: 1000 }], checkedAt: NOW }],
+    });
+    const refused = await edit({ asset: { type: 'etf' } });
+    expect([refused.isError, refused.text]).toEqual([
+      true,
+      expect.stringContaining('株主優待が入っているので'),
+    ]);
+    expect((await saved()).asset).toEqual(OLD.asset);
+  });
+
+  it('はじめから ETF と海外株を分けて足せる', async () => {
+    const { agent, account } = await start(OLD);
+    for (const type of ['etf', 'stock-foreign']) {
+      const { product } = await agent.read<{ product: { id: string } }>('add_product', {
+        ...{ kind: 'asset', name: `架空の ${type}`, asset: { type } },
+      });
+      const detail = await agent.read<Detail>('get_product', { id: product.id });
+      expect(detail.asset).toMatchObject({ type, pricedPer: '1 株' });
+      expect(detail.asset).not.toHaveProperty('typeUnsorted');
+      expect((await openRecord(account, product.id)).asset?.type).toBe(type);
+    }
+  });
+});
+
 describe('持ち分を足す', () => {
   const NEW = { kind: 'asset', name: '架空の銀行', asset: { type: 'stock-jp', code: '9999' } };
 

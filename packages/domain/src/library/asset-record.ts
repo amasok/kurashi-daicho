@@ -1,5 +1,6 @@
 import { goneRounds, markItemChecked } from './agent-mark.ts';
 import {
+  type ForeignType,
   initialPer,
   isAtPar,
   isBarCount,
@@ -10,6 +11,7 @@ import {
   isKnownAssetType,
   isStock,
   isUnitPrice,
+  isUnsorted,
   perOf,
   totalWeight,
   wrappersFor,
@@ -56,7 +58,7 @@ type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
 export type BondInput = InputOf<Bond, 'rate' | 'months' | 'maturesOn'>;
-/** 省いた項目と、空の文字列は、なくす。`bond` だけは、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
+/** 省いた項目と、空の文字列は、なくす。`bond` と `typeChosen` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
 export type AssetInput = InputOf<
   Omit<
     Asset,
@@ -90,6 +92,7 @@ export type AssetProblem =
 
 /** 種類を替えると、当てはまらなくなるもの */
 const TYPE_FIELDS = [
+  'typeChosen',
   'per',
   'settlesNextDay',
   'distribution',
@@ -152,12 +155,34 @@ export function withAsset(
       ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
     ]),
     type,
+    // 新しく海外株にしたときは、ETF と分けた後の種類から選んでいる
+    ...(type === 'stock-foreign' && (!isKept || input.typeChosen) && { typeChosen: true }),
     ...(bond && { bond, ...rateChecked(bond, before, now) }),
     ...(!isKept && per !== 1 && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
   };
   return sized(product, { ...markItemChecked(product, 'asset'), asset, editedAt: now });
 }
+
+/**
+ * 分ける前の「海外株・ETF」を、海外株か ETF にする。選び直せるのは 1 度だけで、その後は `withAsset` で替える。
+ * 種類のほかは見ていないので、エージェントが書いた銘柄のことを、確かめたことにはしない
+ */
+export function sortForeign(
+  product: Product,
+  type: ForeignType,
+  now: number,
+): Product | 'invalid' | 'too-large' {
+  const { asset } = product;
+  if (!asset || !isUnsorted(asset) || !canChangeType(product, type)) return 'invalid';
+  return sized(product, { ...product, asset: withForeignType(asset, type), editedAt: now });
+}
+
+export const withForeignType = (asset: Asset, type: ForeignType): Asset => ({
+  ...without(asset, ['typeChosen']),
+  type,
+  ...(type === 'stock-foreign' && { typeChosen: true }),
+});
 
 /** @returns 決まりに合わなければ undefined。直していなければ、範囲を外れた値も残す */
 function toBond(input: BondInput | undefined, found: Bond | undefined): Bond | undefined {

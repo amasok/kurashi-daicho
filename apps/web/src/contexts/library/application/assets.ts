@@ -47,7 +47,10 @@ const holderOf = ({ holder }: Pick<Lot, 'holder'>): Holder => (holder?.trim() ? 
 const isSame = (a: Holder, b: Holder): boolean => isSameHolder(a ?? undefined, b ?? undefined);
 
 export const assetsIn = (entries: readonly ProductEntry[]): readonly ProductEntry[] =>
-  entries.filter((entry) => isInUse(entry) && isAsset(entry));
+  entries.filter((entry) => isInUse(entry) && isAsset(entry) && showsMoney(entry));
+
+/** 新しい版が書いた資産は、数の単位 (通貨など) が分からない。円とみなして足さない */
+export const showsMoney = ({ locked }: Pick<ProductEntry, 'locked'>): boolean => locked !== 'newer';
 
 export interface HolderChoice {
   /** 選べる人。名前の順で、持ち主なしは最後。選ぶ意味がなければ空 */

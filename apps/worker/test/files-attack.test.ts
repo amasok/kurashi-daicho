@@ -25,6 +25,7 @@ import {
   stored,
 } from './support/files.ts';
 import { Library } from './support/library.ts';
+import { withoutRates } from './support/logs.ts';
 import { DAY, runDaily } from './support/reset.ts';
 
 async function setUp(overrides: ConstructorParameters<typeof Server>[0] = {}) {
@@ -224,7 +225,7 @@ describe('D1 を前の時点に戻す (docs/release.md の手順)', () => {
     await env.DB.batch(restoreSteps(server.time));
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await runDaily(server);
-    expect(logged.mock.calls).toEqual([['uncounted_file']]);
+    expect(withoutRates(logged.mock.calls)).toEqual([['uncounted_file']]);
   });
 });
 

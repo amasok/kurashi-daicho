@@ -22,6 +22,7 @@ import {
   sessionOf,
   signUnlock,
 } from './support/client.ts';
+import { withoutRates } from './support/logs.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -504,7 +505,7 @@ describe('片付けの境界', () => {
 
     await run(1000);
 
-    expect(logged()).toEqual([['unhandled_error']]);
+    expect(withoutRates(logged())).toEqual([['unhandled_error']]);
   });
 });
 

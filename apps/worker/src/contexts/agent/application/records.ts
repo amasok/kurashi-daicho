@@ -77,7 +77,9 @@ export async function openProduct(
     return undefined;
   }
   const parsed = parseProduct(json);
-  const product = parsed.status === 'invalid' ? undefined : parsed.product;
+  const readable = parsed.status === 'invalid' ? undefined : parsed.product;
+  // 新しい版が書いた資産は、数の単位 (通貨など) が分からない。円とみなして渡さない
+  const product = parsed.status === 'newer' && readable?.kind === 'asset' ? undefined : readable;
   const isHidden = (kind: unknown) =>
     (kind === PERSON && !showsPeople) ||
     LIMITED_KINDS.some((limited) => kind === limited && !shows.includes(limited));

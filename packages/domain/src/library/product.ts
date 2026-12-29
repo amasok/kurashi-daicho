@@ -341,6 +341,8 @@ export interface FoldedFill {
 export interface Asset {
   /** `ASSET_TYPES` の値。知らない値も読む */
   readonly type: string;
+  /** `stock-foreign` が、ETF でない海外株だと選んだもの。なければ、ETF と 1 つの種類だったころのもの */
+  readonly typeChosen?: boolean;
   /** 証券コードなど */
   readonly code?: string;
   readonly sector?: string;
@@ -1020,6 +1022,7 @@ const BOND = {
 
 const ASSET = {
   type: isAnyText,
+  typeChosen: optional(isBoolean),
   code: optional(isAnyText),
   sector: optional(isAnyText),
   region: optional(isAnyText),

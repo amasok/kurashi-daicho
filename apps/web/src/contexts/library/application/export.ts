@@ -1,6 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
-  ASSET_TYPE_NAMES,
+  assetTypeName,
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
@@ -11,7 +11,6 @@ import {
   fuelYearsOf,
   type HeldLot,
   heldLots,
-  isKnownAssetType,
   isKnownHow,
   isKnownWrapper,
   kindOf,
@@ -612,9 +611,9 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
 
 const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   if (!asset) return '';
-  const { type, code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
+  const { code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
   return [
-    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
+    assetTypeName(asset),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,

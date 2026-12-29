@@ -1,6 +1,6 @@
 import {
   type Asset,
-  ASSET_TYPE_NAMES,
+  assetTypeName,
   type AssetInput,
   type Bond,
   type BondInput,
@@ -15,13 +15,12 @@ import {
   isBondRate,
   isGold,
   isHolding,
-  isKnownAssetType,
+  isUnsorted,
   kindOf,
   type Lot,
   type LotInput,
   MAX_ASSET_TEXT_LENGTH,
   namesOf,
-  oneLine,
   parseCalendarDate,
   perOf,
   type Product,
@@ -41,7 +40,10 @@ import { isDeleted, type ProductEntry } from './state.ts';
 export type AssetFields = Readonly<
   Record<'type' | 'code' | 'sector' | 'region' | 'purity', string>
 > &
-  BondFields;
+  BondFields & {
+    /** `type` が海外株で、ETF と分ける前のまま、選び直していない */
+    readonly isUnsorted: boolean;
+  };
 /** 債券のこと */
 export interface BondFields {
   readonly issue: 'retail' | 'other';
@@ -94,6 +96,7 @@ const isTooLong = (text: string, before: string | undefined): boolean =>
 
 export const assetFields = (asset: Asset | undefined): AssetFields => ({
   type: asset?.type ?? 'stock-jp',
+  isUnsorted: isUnsorted(asset),
   code: asset?.code ?? '',
   sector: asset?.sector ?? '',
   region: asset?.region ?? '',
@@ -170,6 +173,7 @@ export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetIn
   const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
   return {
     type: fields.type,
+    ...(fields.type === 'stock-foreign' && { typeChosen: !fields.isUnsorted }),
     ...(typeof bond === 'object' && { bond }),
     ...toTexts(fields, before),
   };
@@ -464,14 +468,13 @@ export const weightText = (weight: number): string =>
   weight >= 1000 && weight % 1000 === 0 ? `${count(weight / 1000)} kg` : `${count(weight)} g`;
 export const gramsText = (weight: number): string => `${count(weight)} g`;
 
-export const typeName = (asset: AssetType): string => {
-  const { type } = asset ?? { type: 'other' };
-  return isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type);
-};
+export const typeName = (asset: Pick<Asset, 'type' | 'typeChosen'> | undefined): string =>
+  assetTypeName(asset ?? { type: 'other' });
 
 const UNITS: Partial<Record<string, string>> = {
   'stock-jp': '株',
   'stock-foreign': '株',
+  etf: '株',
   fund: '口',
   bond: '円',
   gold: '本',

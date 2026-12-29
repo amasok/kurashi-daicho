@@ -8,7 +8,7 @@ import {
   type Dividend,
   type DividendRecord,
   type Asset,
-  ASSET_TYPE_NAMES,
+  assetTypeName,
   type CalendarDate,
   type Cancellation,
   type CareRecord,
@@ -24,7 +24,6 @@ import {
   type HistoryEntry,
   type ImageProblem,
   isKnownAction,
-  isKnownAssetType,
   isKnownWrapper,
   isKnownHow,
   isTraded,
@@ -942,6 +941,7 @@ type AmountText = (amount: number) => string;
 
 const assetText = ({
   type,
+  typeChosen,
   code,
   sector,
   region,
@@ -952,7 +952,7 @@ const assetText = ({
   ...others
 }: Asset): string =>
   linesOf(
-    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
+    assetTypeName({ type, ...(typeChosen && { typeChosen }) }),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,

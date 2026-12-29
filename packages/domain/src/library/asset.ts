@@ -9,6 +9,7 @@ import {
   type Product,
   type Quote,
 } from './product.ts';
+import { oneLine } from './links.ts';
 import { nameKey } from './similar.ts';
 
 // 資産の種類・値段・数の決まりと、額の合計 (docs/assets.md)。1 つの持ち分のいまの数と額は `holding.ts`、記録に
@@ -16,11 +17,20 @@ import { nameKey } from './similar.ts';
 
 type AnyProduct = Product | NewerProduct;
 
-export const ASSET_TYPES = ['stock-jp', 'stock-foreign', 'fund', 'bond', 'gold', 'other'] as const;
+export const ASSET_TYPES = [
+  'stock-jp',
+  'stock-foreign',
+  'etf',
+  'fund',
+  'bond',
+  'gold',
+  'other',
+] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
 export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
   'stock-jp': '日本株',
-  'stock-foreign': '海外株・ETF',
+  'stock-foreign': '海外株',
+  etf: 'ETF',
   fund: '投資信託',
   bond: '債券',
   gold: '金',
@@ -28,6 +38,21 @@ export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
 };
 export const isKnownAssetType = (type: string): type is AssetType =>
   ASSET_TYPES.some((known) => known === type);
+
+/** 1 つだった「海外株・ETF」を分けた、2 つの種類 */
+export const FOREIGN_TYPES = ['stock-foreign', 'etf'] as const satisfies readonly AssetType[];
+export type ForeignType = (typeof FOREIGN_TYPES)[number];
+/** 分ける前の画面で入れたので、海外株か ETF かが、まだ分からない */
+export const isUnsorted = (asset: Pick<Asset, 'type' | 'typeChosen'> | undefined): boolean =>
+  asset?.type === 'stock-foreign' && asset.typeChosen !== true;
+/** 種類の名前。分け直していないものは、前のまま「海外株・ETF」と出す */
+export const UNSORTED_NAME = '海外株・ETF';
+export const assetTypeName = (asset: Pick<Asset, 'type' | 'typeChosen'>): string =>
+  isUnsorted(asset)
+    ? UNSORTED_NAME
+    : isKnownAssetType(asset.type)
+      ? ASSET_TYPE_NAMES[asset.type]
+      : oneLine(asset.type);
 
 /** 口座の区分 */
 export const WRAPPERS = [
@@ -57,7 +82,7 @@ export const wrappersFor = (asset: Pick<Asset, 'type'> | undefined): readonly Wr
 
 export const isGold = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'gold';
 export const isBond = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'bond';
-/** 株主優待があるのは、株だけ */
+/** 株主優待があるのは、株だけ。ETF にはない */
 export const isStock = (asset: Pick<Asset, 'type'> | undefined): boolean =>
   asset?.type === 'stock-jp' || asset?.type === 'stock-foreign';
 /** 個人向け国債。値段は動かず、評価額はいつも額面のまま */

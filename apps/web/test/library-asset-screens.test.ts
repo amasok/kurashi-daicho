@@ -24,6 +24,7 @@ import {
   toQuote,
   toSplit,
   toSplitPlan,
+  typeName,
 } from '../src/contexts/library/application/asset-input.ts';
 import { createEntries } from '../src/contexts/library/application/entries.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
@@ -387,6 +388,40 @@ describe('ほかの画面', () => {
     const long = 'あ'.repeat(40);
     const lots = Array.from({ length: 20 }, (_, each) => lot(each, { holder: long }));
     expect(shorteningText(asset({ lots, note: 'メモ' }))).toContain('持ち分');
+  });
+
+  it('分ける前の「海外株・ETF」は、編集で選び直すまで、そのまま残る', () => {
+    const old = asset({ asset: { type: 'stock-foreign', code: 'ZZZZ' } });
+    const opened = toInput(old);
+    expect(opened.asset).toMatchObject({ type: 'stock-foreign', isUnsorted: true });
+    const kept = applyInput(old, { ...opened, name: '新しい名前' }, 5);
+    expect(kept?.asset).toEqual(old.asset);
+    const pick = (type: string) =>
+      applyInput(old, { ...opened, asset: { ...opened.asset, type, isUnsorted: false } }, 5)?.asset;
+    expect(pick('stock-foreign')).toEqual({ ...old.asset, typeChosen: true });
+    expect(pick('etf')).toEqual({ ...old.asset, type: 'etf' });
+  });
+
+  it('種類の名前は、分けた後の「海外株」と、前からの「海外株・ETF」で違う', async () => {
+    const types: Asset[] = [
+      { type: 'stock-foreign' },
+      { type: 'stock-foreign', typeChosen: true },
+      { type: 'etf' },
+    ];
+    expect(types.map(typeName)).toEqual(['海外株・ETF', '海外株', 'ETF']);
+    expect(types.map(pricedUnitText)).toEqual(['1 株', '1 株', '1 株']);
+    const { csv } = await exportedBy(
+      exportProducts(
+        personalOnly(
+          types.map((type, n) => ({ id: `r${String(n)}`, product: asset({ asset: type }) })),
+        ),
+        1,
+        () => {
+          throw new Error('ファイルはない');
+        },
+      ),
+    );
+    for (const type of types) expect(csv).toContain(`"${typeName(type)}"`);
   });
 
   it('単位を、種類に合わせて書く', () => {

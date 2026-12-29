@@ -22,6 +22,11 @@ export function logUncountedFile() {
   console.error('uncounted_file');
 }
 
+/** その日のドル円を取れなかったか、使えない返事だった。続くなら、取得元の形か場所が変わっている */
+export function logRateRefused() {
+  console.error('rate_refused');
+}
+
 /** 通知の機能が入なのに、送るための鍵がないか、公開鍵と組になっていない */
 export function logPushKeysUnusable() {
   console.error('push_keys_unusable');

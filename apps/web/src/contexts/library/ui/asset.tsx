@@ -17,6 +17,11 @@ import {
   isEmptied,
   isGold,
   isTradeKind,
+  isUnsorted,
+  FOREIGN_TYPES,
+  ASSET_TYPE_NAMES,
+  canChangeType,
+  type ForeignType,
   latestQuote,
   type Lot,
   lotFigures,
@@ -56,7 +61,7 @@ import { wrapperText } from './asset-fields.tsx';
 import { Benefits } from './benefits.tsx';
 import { Dividends } from './dividends.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
-import { dateText, daysLeftText, noticeDayText } from './messages.ts';
+import { dateText, daysLeftText, noticeDayText, problemTextFor } from './messages.ts';
 import {
   bondRatePath,
   lotPath,
@@ -67,6 +72,7 @@ import {
   splitPath,
   tradePath,
 } from './navigation.ts';
+import { ProblemText, useAction } from './parts.tsx';
 
 const SPACE = '\u3000';
 
@@ -182,6 +188,48 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
         </p>
       )}
     </>
+  );
+}
+
+/** 前に「海外株・ETF」で入れたものが、どちらかを選んでもらう。1 度選べば、もう出さない */
+export function SortForeign(props: SectionProps & { onDone: (text: string) => void }) {
+  const { library, entry, onDone } = props;
+  const { product } = entry;
+  const [busy, problem, run] = useAction();
+  if (!isUnsorted(product.asset) || !canChange(props)) return null;
+  const types = FOREIGN_TYPES.filter((type) => canChangeType(product, type));
+  const choose = (type: ForeignType) => {
+    run(async () => {
+      const found = await library.entries.sortForeign(entry.id, type);
+      if (!found) onDone(`種類を「${ASSET_TYPE_NAMES[type]}」にしました。`);
+      return found;
+    });
+  };
+  return (
+    <section className="note stack" aria-label="海外株か ETF か">
+      <p>
+        <strong>海外株ですか、ETF ですか</strong>
+        <br />
+        「海外株・ETF」を、2 つの種類に分けました。選ばなくても、今までどおり使えます。
+        {!types.includes('etf') && '株主優待が入っているので、ETF にはできません。'}
+      </p>
+      <div className="deadline-actions">
+        {types.map((type) => (
+          <button
+            key={type}
+            type="button"
+            className="button"
+            aria-disabled={busy}
+            onClick={() => {
+              choose(type);
+            }}
+          >
+            {ASSET_TYPE_NAMES[type]}
+          </button>
+        ))}
+      </div>
+      <ProblemText problem={problem} text={problemTextFor(product)} />
+    </section>
   );
 }
 

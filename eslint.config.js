@@ -122,6 +122,9 @@ const READ_ONLY = [
   },
 ];
 
+/** 決まった 1 つの URL (欧州中央銀行の参照レート) だけを読む (docs/assets.md) */
+const RATES_MODULE = 'apps/worker/src/contexts/rates/infrastructure/ecb.ts';
+
 export default defineConfig(
   globalIgnores([
     'apps/*/dist/',
@@ -159,7 +162,7 @@ export default defineConfig(
   },
   {
     files: [`apps/worker/src/**/${SOURCE}`],
-    ignores: [OUTSIDE_MODULE, MAIL_MODULE, PUSH_MODULE],
+    ignores: [OUTSIDE_MODULE, MAIL_MODULE, PUSH_MODULE, RATES_MODULE],
     rules: {
       'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'globalThis', 'self'],
       'no-restricted-imports': ['error', 'cloudflare:sockets'],

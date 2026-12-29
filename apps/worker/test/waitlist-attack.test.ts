@@ -20,6 +20,7 @@ import {
 } from './support/client.ts';
 import { noticeStore } from '../src/contexts/identity/infrastructure/notice-store.ts';
 import { beforeBatch } from './support/interrupt.ts';
+import { withoutRates } from './support/logs.ts';
 import {
   add,
   ADDED,
@@ -670,7 +671,7 @@ describe('直した所: 見えない行の片付け', () => {
     const spies = logs();
     const server = new Server({ IDENTITY_ENABLED: 'false' });
     await runDaily(server);
-    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    expect(withoutRates(spies.flatMap((spy) => spy.mock.calls))).toEqual([]);
   });
 
   it('いっぱいの印は上限ちょうどで出る。人数だけの道は、一覧と同じ数で、運営者だけのもの', async () => {

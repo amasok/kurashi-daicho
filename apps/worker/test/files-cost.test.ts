@@ -21,6 +21,7 @@ import {
   stored,
 } from './support/files.ts';
 import { Library } from './support/library.ts';
+import { withoutRates } from './support/logs.ts';
 import { meteredD1 } from './support/metered.ts';
 import { DAY, runDaily } from './support/reset.ts';
 
@@ -294,7 +295,7 @@ describe('見回り', () => {
       expect(await expectCovered()).toBe(total);
       expect(await count('r2_audit', `finished_at = ${String(server.time)}`)).toBe(1);
     }
-    expect(logged.mock.calls).toEqual([['uncounted_file']]);
+    expect(withoutRates(logged.mock.calls)).toEqual([['uncounted_file']]);
     // 持ち主がないので、だれも読めず、付けられない
     expect((await files.status(small)).status).toBe(404);
     expect((await library.put(crypto.randomUUID(), 0, { fileIds: [small] })).status).toBe(409);
@@ -354,7 +355,7 @@ describe('見回り', () => {
       await env.FILES.put(key, 'x');
     }
     await runDaily(server);
-    expect(logged.mock.calls).toEqual([['uncounted_file']]);
+    expect(withoutRates(logged.mock.calls)).toEqual([['uncounted_file']]);
     expect([await count('files'), await count('r2_audit', 'finished_at > 0')]).toEqual([0, 1]);
   });
 });

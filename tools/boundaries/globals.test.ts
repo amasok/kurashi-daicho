@@ -130,6 +130,17 @@ describe('外の URL を取りに行く場所', () => {
     }
   });
 
+  it('レートを取りに行けるのは、決まった URL を読む部品だけ', async () => {
+    const code = 'export const a = (url: string) => fetch(url);';
+    const folder = 'apps/worker/src/contexts/rates';
+    await expect(brokenRules(`${folder}/infrastructure/ecb.ts`, code)).resolves.toEqual([]);
+    for (const file of ['infrastructure/rate-store.ts', 'application/ecb.ts', 'http/routes.ts']) {
+      await expect(brokenRules(`${folder}/${file}`, code)).resolves.toEqual([
+        'no-restricted-globals',
+      ]);
+    }
+  });
+
   it('ソケットも、ほかのファイルからは開けない', async () => {
     const code = "import { connect } from 'cloudflare:sockets';\nexport const a = connect;";
     const path = 'apps/worker/src/contexts/library/infrastructure/site-source.ts';

@@ -9,6 +9,8 @@ export default defineConfig({
       // 本物の D1 と R2 にはつながない
       remoteBindings: false,
       miniflare: {
+        // テストから外には出ない。片付けのたびに、レートを取りに行くため
+        outboundService: () => new Response(null, { status: 503 }),
         bindings: {
           MIGRATIONS: await readD1Migrations(new URL('./migrations', import.meta.url).pathname),
           // D1 を戻す手順の SQL を、文書のとおりに確かめる

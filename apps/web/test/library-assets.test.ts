@@ -76,6 +76,12 @@ const list = (chosen: readonly Holder[] = [], entries = ALL, isHidden = false) =
 const choice = (holders: readonly Holder[], entries: readonly ProductEntry[] = ALL) =>
   holderChoice({ entries, holders });
 
+it('新しい版が書いた資産は、数の単位が分からないので、円とみなして足さない', () => {
+  const newer = { ...CAR, locked: 'newer' as const };
+  expect(list([], [newer, FUND])).toEqual(list([], [FUND]));
+  expect(choice([], [newer, UNPRICED]).options).toEqual([]);
+});
+
 describe('だれの分', () => {
   it('書き方の違う名前を 1 人にまとめ、持ち主なしは最後に出す', () => {
     expect(choice([])).toEqual({ options: ['そら', 'ハルト', 'みお', null], chosen: [] });
@@ -172,6 +178,25 @@ describe('合計と一覧', () => {
         groupAssets(list([], entries, true), way, [], true).map(({ name }) => name);
       expect(groups(changed)).toEqual(groups(ALL));
     }
+  });
+
+  it('分ける前の「海外株・ETF」は、海外株とも ETF とも別に出す', () => {
+    const of = (name: string, type: string, more: object = {}) =>
+      entry(name, {
+        ...{ asset: { type, ...more }, lots: [lot('みお', 1)] },
+        quotes: [quote(100)],
+      });
+    const entries = [
+      of('あ', 'stock-foreign'),
+      of('い', 'stock-foreign', { typeChosen: true }),
+      of('う', 'etf'),
+    ];
+    const groups = groupAssets(list([], entries), 'type', [], false);
+    expect(groups.map(({ name, value }) => [name, value]).sort()).toEqual([
+      ['ETF', 100],
+      ['海外株', 100],
+      ['海外株・ETF', 100],
+    ]);
   });
 
   it('6 通りに分ける。入れていないものと、値段のないものも出す', () => {
