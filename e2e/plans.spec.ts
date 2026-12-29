@@ -47,7 +47,7 @@ const pick = async (page: Page, label: string, month: string) => {
 test('積立と再投資を決めて、抜けた日の値段を入れる。飛ばせて、日付も直せて、隠せる', async ({
   page,
 }) => {
-  await signUp(page, 'e2e-238@example.com');
+  await signUp(page, 'e2e-209@example.com');
   const errors: string[] = [];
   page.on('pageerror', ({ message }) => errors.push(message));
   await tab(page, '一覧').click();
