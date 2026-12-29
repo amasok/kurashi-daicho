@@ -70,6 +70,13 @@ export function captureMail(respond: () => Response = () => Response.json({ id: 
   return sent;
 }
 
+/** 運営者の上限を渡さなければ、ほかの人と同じにする。`ALLOWED` などは、秘密の値にあるので運営者になる */
+const SAME_FOR_OPERATOR = [
+  ['AGENT_OPERATOR_CALL_DAILY_LIMIT', 'AGENT_ACCOUNT_CALL_DAILY_LIMIT'],
+  ['AGENT_OPERATOR_WRITE_DAILY_LIMIT', 'AGENT_ACCOUNT_WRITE_DAILY_LIMIT'],
+  ['AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT', 'AGENT_SHARED_WRITE_DAILY_LIMIT'],
+] as const;
+
 /** サーバーの 1 つの組。時計を進められる */
 export class Server {
   time = Date.UTC(2026, 11, 26, 3, 0, 0);
@@ -82,6 +89,9 @@ export class Server {
       EMAIL_RECIPIENT_ALLOWLIST: `${ALLOWED},${OTHER_ALLOWED}`,
       PASSKEY_RP_ID: 'torisetsu.example',
       PASSKEY_ORIGINS: ORIGIN,
+      ...Object.fromEntries(
+        SAME_FOR_OPERATOR.map(([own, others]) => [own, overrides[others] ?? env[others]]),
+      ),
       ...overrides,
     } as Env;
   }

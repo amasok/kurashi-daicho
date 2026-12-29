@@ -26,6 +26,7 @@ export const REHEARSED_SESSION = {
   id: ID,
   name: '',
   accountId: ID,
+  isOperator: false,
   ...HOME,
   home: HOME,
   isShared: false,

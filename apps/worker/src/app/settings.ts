@@ -113,24 +113,38 @@ export function readVapidSettings(env: Env): VapidSettings & { publicKey: string
 }
 
 export function readAgentCallLimits(env: Env): CallLimits {
-  const { AGENT_ACCOUNT_CALL_DAILY_LIMIT, AGENT_CALL_DAILY_LIMIT } = env;
+  const { AGENT_ACCOUNT_CALL_DAILY_LIMIT, AGENT_OPERATOR_CALL_DAILY_LIMIT } = env;
   return {
     perAccount: readLimit('AGENT_ACCOUNT_CALL_DAILY_LIMIT', AGENT_ACCOUNT_CALL_DAILY_LIMIT),
-    all: readLimit('AGENT_CALL_DAILY_LIMIT', AGENT_CALL_DAILY_LIMIT),
+    perOperator: readLimit('AGENT_OPERATOR_CALL_DAILY_LIMIT', AGENT_OPERATOR_CALL_DAILY_LIMIT),
+    all: readLimit('AGENT_CALL_DAILY_LIMIT', env.AGENT_CALL_DAILY_LIMIT),
   };
 }
 
 export function readAgentWriteLimits(env: Env): WriteLimits {
   const { AGENT_ACCOUNT_WRITE_DAILY_LIMIT, AGENT_ACCOUNT_DELETE_DAILY_LIMIT } = env;
+  const { AGENT_OPERATOR_WRITE_DAILY_LIMIT } = env;
   return {
     writes: readLimit('AGENT_ACCOUNT_WRITE_DAILY_LIMIT', AGENT_ACCOUNT_WRITE_DAILY_LIMIT),
+    operatorWrites: readLimit('AGENT_OPERATOR_WRITE_DAILY_LIMIT', AGENT_OPERATOR_WRITE_DAILY_LIMIT),
     deletes: readLimit('AGENT_ACCOUNT_DELETE_DAILY_LIMIT', AGENT_ACCOUNT_DELETE_DAILY_LIMIT),
   };
 }
 
-/** アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数 */
-export const readAgentSharedWriteLimit = (env: Env): number =>
-  readLimit('AGENT_SHARED_WRITE_DAILY_LIMIT', env.AGENT_SHARED_WRITE_DAILY_LIMIT);
+/**
+ * アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数。運営者のものは、アプリ全体の数が
+ * `forOperator` に達したら止め、残りをほかの人に取っておく
+ */
+export function readAgentSharedWriteLimits(env: Env): { all: number; forOperator: number } {
+  const { AGENT_SHARED_WRITE_DAILY_LIMIT, AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT } = env;
+  return {
+    all: readLimit('AGENT_SHARED_WRITE_DAILY_LIMIT', AGENT_SHARED_WRITE_DAILY_LIMIT),
+    forOperator: readLimit(
+      'AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT',
+      AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT,
+    ),
+  };
+}
 
 /** アプリ全体で、1 日に外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
 export const readManualLimit = (env: Env): number =>

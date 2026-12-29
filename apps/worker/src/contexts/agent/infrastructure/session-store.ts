@@ -19,6 +19,8 @@ export interface AgentStanding {
   readonly country: string;
   /** 無効にも、切り離しにもなっていない */
   readonly accountAttached: (accountId: SQL) => SQL;
+  /** アプリの運営者か。`find` が要求ごとに 1 度だけ確かめ、上限を選ぶことだけに使う */
+  readonly operatorAccount: () => Promise<(accountId: SQL) => SQL>;
   /** トークンの、自分だけの保管庫。エージェントに使わせるかは見ない */
   readonly homeOpenable: (accountId: SQL, vaultId: SQL, keyVersion: SQL) => SQL;
   /** エージェントが、いまその保管庫を使えるか */
@@ -51,6 +53,8 @@ export interface SharedVaultColumns {
 export interface CallLimits {
   /** 1 人。その人のトークンを、止めたものも足して数える */
   readonly perAccount: number;
+  /** 持ち主が運営者のときの、1 人の数 */
+  readonly perOperator: number;
   /** アプリ全体 */
   readonly all: number;
 }
@@ -59,9 +63,12 @@ export interface CallLimits {
 export interface WriteLimits {
   /** 足すか直す */
   readonly writes: number;
+  /** 運営者が、足すか直す */
+  readonly operatorWrites: number;
+  /** 運営者も同じ */
   readonly deletes: number;
 }
-type WriteCount = keyof WriteLimits;
+type WriteCount = 'writes' | 'deletes';
 
 const { id, accountId, vaultId, keyVersion } = agentTokens;
 const COLUMNS = {
@@ -150,8 +157,8 @@ const WRITES: Record<WriteAction, { readonly needs: SQL; readonly counts: WriteC
 
 /** 共有の保管庫に書くときに、household の表に書く文と条件。app/ が渡す */
 export interface SharedWriting {
-  /** アプリ全体で、1 日に共有の保管庫へ書ける回数の、残りがあるか */
-  readonly writesLeft: (now: number) => SQL;
+  /** アプリ全体で、1 日に共有の保管庫へ書ける回数の、残りがあるか。運営者は、ほかの人の分を残して止まる */
+  readonly writesLeft: (now: number, isOperator: boolean) => SQL;
   /** 知らせを残し、回数を数える文 */
   readonly note: (
     d1: D1Database,
@@ -178,12 +185,14 @@ export function agentWriting(
   const db = drizzle(d1);
   return (action: WriteAction) => {
     const { needs, counts } = WRITES[action];
+    const limitOf = (isOperator: boolean) =>
+      isOperator && counts === 'writes' ? limits.operatorWrites : limits[counts];
     return {
       open: agentOpen(standing),
       writable: (session: AgentWriter): SQL =>
         sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${eq(id, session.id)} AND ${needs})`,
-      withinLimit: ({ accountId: owner, isShared }: AgentWriter, now: number): SQL =>
-        sql`(${usedToday(counts, now, owner)} < ${limits[counts]}${isShared ? sql` AND ${shared.writesLeft(now)}` : sql``})`,
+      withinLimit: ({ accountId: owner, isShared, isOperator }: AgentWriter, now: number): SQL =>
+        sql`(${usedToday(counts, now, owner)} < ${limitOf(isOperator)}${isShared ? sql` AND ${shared.writesLeft(now, isOperator)}` : sql``})`,
       /** 同じ要求で、先に `countCall` が日付をそろえている */
       count: (writer: AgentWriter, now: number, when: SQL) => {
         const { notice, isShared } = writer;
@@ -235,10 +244,12 @@ export function agentSessionStore(
 
   return {
     async find(lookup, now) {
+      const operatorAccount = await standing.operatorAccount();
       const [token] = await db
         .select({
           id,
           accountId,
+          isOperator: operatorAccount(COLUMNS.account).mapWith(Boolean),
           vaultId,
           keyVersion,
           name: agentTokens.name,
@@ -346,7 +357,7 @@ export function agentSessionStore(
             and(
               eq(id, session.id),
               open,
-              sql`${usedToday('calls', now, session.accountId)} < ${limits.perAccount}`,
+              sql`${usedToday('calls', now, session.accountId)} < ${session.isOperator ? limits.perOperator : limits.perAccount}`,
               sql`${usedToday('calls', now)} < ${limits.all}`,
             ),
           )

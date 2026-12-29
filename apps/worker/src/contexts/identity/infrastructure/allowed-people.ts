@@ -24,6 +24,34 @@ import { accounts, allowedPeople as people, notices, waitlist } from './schema.t
 const CHANGES = 'allowed-people';
 const APPROVED = 'waitlist-approved';
 
+type LookupHmac = (email: EmailAddress) => Promise<string>;
+
+/** 秘密の値の許可リスト。HMAC は、はじめて使うときに 1 度だけ計算する */
+function commandedPeople(emails: readonly EmailAddress[], lookupHmac: LookupHmac) {
+  let computed: Promise<{ email: EmailAddress; emailHmac: string }[]> | undefined;
+  const commanded = () =>
+    (computed ??= Promise.all(
+      [...new Set(emails)].map(async (email) => ({ email, emailHmac: await lookupHmac(email) })),
+    ));
+  /** 秘密の値の HMAC を、行の `value` にした表 */
+  const commandedRows = async () =>
+    sql`json_each(${JSON.stringify((await commanded()).map(({ emailHmac }) => emailHmac))})`;
+  return { commanded, commandedRows };
+}
+
+/**
+ * ほかのコンテキストの文に入れる、アカウントが運営者のものかの条件。無効にしたかは見ない。
+ * 画面の「使える人」と同じく、いまのアドレスで決める
+ */
+export function operatorAccount(commandedEmails: readonly EmailAddress[], lookupHmac: LookupHmac) {
+  const { commandedRows } = commandedPeople(commandedEmails, lookupHmac);
+  return async (): Promise<(accountId: SQL) => SQL> => {
+    const rows = await commandedRows();
+    return (accountId) =>
+      sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, operating(rows))})`;
+  };
+}
+
 /**
  * 秘密の値の許可リストと、運営者が画面から足した人の表を、合わせて 1 つに見せる。
  * 要求ごとに作り、秘密の値の HMAC は 1 度だけ計算する。
@@ -31,7 +59,7 @@ const APPROVED = 'waitlist-approved';
 export function allowedPeople(
   d1: D1Database,
   commandedEmails: readonly EmailAddress[],
-  lookupHmac: (email: EmailAddress) => Promise<string>,
+  lookupHmac: LookupHmac,
   {
     limit,
     changesPerDay,
@@ -39,17 +67,7 @@ export function allowedPeople(
   }: { limit: number; changesPerDay: number; waitingRows: number },
 ): AllowedPeople {
   const db = drizzle(d1);
-  let computed: Promise<{ email: EmailAddress; emailHmac: string }[]> | undefined;
-  const commanded = () =>
-    (computed ??= Promise.all(
-      [...new Set(commandedEmails)].map(async (email) => ({
-        email,
-        emailHmac: await lookupHmac(email),
-      })),
-    ));
-  /** 秘密の値の HMAC を、行の `value` にした表 */
-  const commandedRows = async () =>
-    sql`json_each(${JSON.stringify((await commanded()).map(({ emailHmac }) => emailHmac))})`;
+  const { commanded, commandedRows } = commandedPeople(commandedEmails, lookupHmac);
   const counterAt = (now: number) => ({
     scope: CHANGES,
     period: countingPeriods(now).day,
@@ -265,7 +283,7 @@ export function stillAllowed(emailHmac: string, by: AllowedBy): SQL {
 }
 
 /**
- * `OPEN_SESSION_TABLES` の行が、運営者のものか。作り直しで切り離したアカウントは、同じアドレスでも除く
+ * `accounts` の行が、運営者のものか。作り直しで切り離したアカウントは、同じアドレスでも除く
  * @param commanded 秘密の値の HMAC を、行の `value` にした表
  */
 const operating = (commanded: SQL) =>

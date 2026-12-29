@@ -196,6 +196,8 @@ export interface AgentSession extends AgentPermissions, AgentVaultKey {
   /** 名前の暗号文。`home` の鍵で開く */
   readonly name: string;
   readonly accountId: string;
+  /** 持ち主が、アプリの運営者。1 日の回数の上限だけを変える。要求のたびに確かめ直す */
+  readonly isOperator: boolean;
   /** トークンの、自分だけの保管庫 */
   readonly home: AgentVaultKey;
   readonly isShared: boolean;
