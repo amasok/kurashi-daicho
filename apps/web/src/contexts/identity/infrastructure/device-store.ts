@@ -1,5 +1,6 @@
 import type { PushViewStore } from '../../reminder/index.ts';
 import { mergeKeys, openableVaults, withoutEnded } from '../../vault/index.ts';
+import type { AppLock, AppLockStore } from '../application/app-lock.ts';
 import {
   type DeviceStore,
   type LeftKeys,
@@ -7,6 +8,7 @@ import {
   StorageError,
 } from '../application/ports.ts';
 import {
+  APP_LOCK,
   DATABASE,
   type DeviceRow,
   DEVICES,
@@ -71,6 +73,7 @@ export function deviceStore(): DeviceStore {
           await unlock(flags);
         } else if (current?.deviceId !== deviceId) return;
         devices.delete('candidate' satisfies Slot);
+        await dropUnusedAppLock(devices, flags);
       }),
 
     saveHouseholds: (deviceId, keys) =>
@@ -104,6 +107,7 @@ export function deviceStore(): DeviceStore {
           devices.delete(slot);
           if (slot === 'current') flags.delete(PUSH_VIEW);
         }
+        await dropUnusedAppLock(devices, flags);
       }),
 
     leave: (deviceId) =>
@@ -121,14 +125,16 @@ export function deviceStore(): DeviceStore {
       }),
 
     forgetLeft: (accountId) =>
-      transact('readwrite', ({ devices }) => {
+      transact('readwrite', async ({ devices, flags }) => {
         devices.delete([LEFT, accountId] satisfies LeftKey);
+        await dropUnusedAppLock(devices, flags);
       }),
 
     clear: () =>
       transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
         flags.delete(PUSH_VIEW);
+        flags.delete(APP_LOCK);
         await unlock(flags);
       }),
 
@@ -136,6 +142,7 @@ export function deviceStore(): DeviceStore {
       transact('readwrite', async ({ devices, flags }) => {
         devices.clear();
         flags.delete(PUSH_VIEW);
+        flags.delete(APP_LOCK);
         flags.put(true, LOGOUT_PENDING);
         await unlock(flags);
       }),
@@ -185,6 +192,61 @@ export function pushViewStore(): PushViewStore {
         return view;
       }),
   };
+}
+
+interface AppLockRow {
+  readonly format: typeof FORMAT;
+  readonly lock: AppLock;
+}
+
+/** 画面のロックの設定。守る鍵と同じ DB に置き、鍵がなければ効かせない */
+export function appLockStore(): AppLockStore {
+  return {
+    load: () =>
+      transact('readonly', async ({ devices, flags }) => {
+        const lock = await readAppLock(flags);
+        return lock && (await guards(devices, lock.accountId)) ? lock : null;
+      }),
+    save: (lock) =>
+      transact('readwrite', async ({ devices, flags }) => {
+        if (!(await guards(devices, lock.accountId))) return false;
+        flags.put({ format: FORMAT, lock } satisfies AppLockRow, APP_LOCK);
+        return true;
+      }),
+    update: (accountId, change) =>
+      transact('readwrite', async ({ flags }) => {
+        const found = await readAppLock(flags);
+        if (found?.accountId !== accountId) return null;
+        const lock = change(found);
+        if (lock) flags.put({ format: FORMAT, lock } satisfies AppLockRow, APP_LOCK);
+        else flags.delete(APP_LOCK);
+        return lock;
+      }),
+  };
+}
+
+/** 知らない版なら、ロックがないことにせず、更新を促す */
+async function readAppLock(flags: IDBObjectStore): Promise<AppLock | null> {
+  const row = (await done(flags.get(APP_LOCK))) as AppLockRow | { format: unknown } | undefined;
+  if (row === undefined) return null;
+  if (row.format !== FORMAT) throw new StorageError('outdated');
+  return (row as AppLockRow).lock;
+}
+
+/** その人の鍵がこの端末にあるか。別の人が使い始めた端末では、前の人のロックで締め出さない */
+async function guards(devices: IDBObjectStore, accountId: string): Promise<boolean> {
+  const current = await readDevice(devices, 'current');
+  if (current) return current.accountId === accountId;
+  if ((await readDevice(devices, 'candidate'))?.accountId === accountId) return true;
+  return (await readLeft(devices)).some((keys) => keys.accountId === accountId);
+}
+
+/** 鍵を消したか、別の人の鍵に替えた。使い終わった設定と包みを残さない */
+async function dropUnusedAppLock(devices: IDBObjectStore, flags: IDBObjectStore): Promise<void> {
+  const row = (await done(flags.get(APP_LOCK))) as Partial<AppLockRow> | undefined;
+  // 読めない版は、新しい画面に任せる
+  if (row?.format !== FORMAT || !row.lock) return;
+  if (!(await guards(devices, row.lock.accountId))) flags.delete(APP_LOCK);
 }
 
 interface Stores {

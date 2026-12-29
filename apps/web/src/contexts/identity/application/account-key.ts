@@ -38,29 +38,33 @@ export function accountKeyOpener({
       }
     },
 
-    /**
-     * このアカウントのパスキーで開く。応答はサーバーに送らない。鍵を開ける証しは、
-     * AK から導く authKey で示すため。
-     */
-    async withPasskey(
-      accountId: string,
-      { rpId, passkeys }: PasskeyKeyWraps,
-      current: () => boolean,
-    ): Promise<AccountKey> {
-      const { assertion, prf } = await authenticator.get({
-        challenge: crypto.getRandomValues(new Uint8Array(32)),
-        rpId,
-        ids: passkeys.map(({ id }) => id),
-      });
-      try {
-        if (!current()) throw new PasskeyError('passkey-cancelled');
-        const wrap = passkeys.find(({ id }) => id === assertion.id);
-        const accountKey = prf && wrap && (await openAccountKeyWithPrf(prf, accountId, wrap));
-        if (!accountKey) throw new KeyMismatch('passkey-no-keys');
-        return accountKey;
-      } finally {
-        prf?.fill(0);
-      }
-    },
+    withPasskey: (accountId: string, offered: PasskeyKeyWraps, current: () => boolean) =>
+      openWithPasskey(authenticator, accountId, offered, current),
   };
+}
+
+/**
+ * このアカウントのパスキーで開く。応答はサーバーに送らない。鍵を開ける証しは、
+ * AK から導く authKey で示すため。
+ */
+export async function openWithPasskey(
+  authenticator: Authenticator,
+  accountId: string,
+  { rpId, passkeys }: PasskeyKeyWraps,
+  current: () => boolean,
+): Promise<AccountKey> {
+  const { assertion, prf } = await authenticator.get({
+    challenge: crypto.getRandomValues(new Uint8Array(32)),
+    rpId,
+    ids: passkeys.map(({ id }) => id),
+  });
+  try {
+    if (!current()) throw new PasskeyError('passkey-cancelled');
+    const wrap = passkeys.find(({ id }) => id === assertion.id);
+    const accountKey = prf && wrap && (await openAccountKeyWithPrf(prf, accountId, wrap));
+    if (!accountKey) throw new KeyMismatch('passkey-no-keys');
+    return accountKey;
+  } finally {
+    prf?.fill(0);
+  }
 }

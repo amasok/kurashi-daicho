@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Identity, View } from '../src/contexts/identity/index.ts';
 import { browserAuthenticator } from '../src/contexts/identity/infrastructure/authenticator.ts';
 import { toBase64Url } from '../src/contexts/identity/infrastructure/base64-url.ts';
@@ -439,9 +439,14 @@ describe('ブラウザの認証器', () => {
   });
 
   const SECRET = Uint8Array.from({ length: 32 }, (_, index) => 200 - index);
+  let rpIdHash: Uint8Array;
+  beforeAll(async () => {
+    const rpId = new TextEncoder().encode('torisetsu.example');
+    rpIdHash = new Uint8Array(await crypto.subtle.digest('SHA-256', rpId));
+  });
 
   /** PRF の結果を付けて答えるブラウザと、送った本文の記録 */
-  function stubBrowser(prf: object) {
+  function stubBrowser(prf: object, challenge = request.challenge) {
     const buffer = (text: string) => new TextEncoder().encode(text).buffer;
     const options: unknown[] = [];
     const credential = {
@@ -451,9 +456,16 @@ describe('ブラウザの認証器', () => {
       authenticatorAttachment: 'platform',
       getClientExtensionResults: () => ({ prf }),
       response: {
-        clientDataJSON: buffer('client'),
+        clientDataJSON: buffer(
+          JSON.stringify({
+            type: 'webauthn.get',
+            challenge: toBase64Url(challenge),
+            origin: 'https://torisetsu.example',
+          }),
+        ),
         attestationObject: buffer('attestation'),
-        authenticatorData: buffer('data'),
+        // 本人がいて、本人確認を済ませた印と、署名の回数
+        authenticatorData: Uint8Array.of(...rpIdHash, 0b101, 0, 0, 0, 0).buffer,
         signature: buffer('signature'),
         userHandle: buffer('user'),
       },
@@ -463,7 +475,10 @@ describe('ブラウザの認証器', () => {
       return Promise.resolve(credential);
     };
     vi.stubGlobal('window', { PublicKeyCredential: () => undefined, location: {} });
-    vi.stubGlobal('location', { hostname: 'torisetsu.example' });
+    vi.stubGlobal('location', {
+      hostname: 'torisetsu.example',
+      origin: 'https://torisetsu.example',
+    });
     vi.stubGlobal('PublicKeyCredential', () => undefined);
     vi.stubGlobal('navigator', { credentials: { create: answer, get: answer } });
     const bodies: string[] = [];
@@ -557,6 +572,15 @@ describe('ブラウザの認証器', () => {
       },
     ]);
     expect(again.options).toMatchObject([{ publicKey: { userVerification: 'required' } }]);
+  });
+
+  it('前の問いへの応答は受け取らず、PRF の結果を消す', async () => {
+    const first = SECRET.slice().buffer;
+    stubBrowser({ results: { first } }, new Uint8Array(32).fill(1));
+    await expect(browserAuthenticator().get({ ...request, ids: [] })).rejects.toMatchObject({
+      code: 'passkey-failed',
+    });
+    expect(allZero([new Uint8Array(first)])).toBe(true);
   });
 
   it.each([

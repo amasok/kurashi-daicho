@@ -3,16 +3,25 @@ import { agentApi, agentError } from '../contexts/agent/infrastructure/agent-api
 import { browserAuthenticator } from '../contexts/identity/infrastructure/authenticator.ts';
 import { fromBase64Url, toBase64Url } from '../contexts/identity/infrastructure/base64-url.ts';
 import { deviceLabel, keepStorage } from '../contexts/identity/infrastructure/browser.ts';
-import { deviceStore, pushViewStore } from '../contexts/identity/infrastructure/device-store.ts';
+import {
+  appLockStore,
+  deviceStore,
+  pushViewStore,
+} from '../contexts/identity/infrastructure/device-store.ts';
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
-import { browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
+import { appLockTabs, browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
 import { createHouseholds, type Households, movedOutEvent } from '../contexts/household/index.ts';
 import {
   householdApi,
   householdError,
 } from '../contexts/household/infrastructure/household-api.ts';
-import { createIdentity, type Identity } from '../contexts/identity/index.ts';
+import {
+  type AppLockControl,
+  createAppLock,
+  createIdentity,
+  type Identity,
+} from '../contexts/identity/index.ts';
 import {
   createLibrary,
   type Library,
@@ -40,6 +49,7 @@ import {
 } from '../contexts/reminder/infrastructure/reminder-api.ts';
 import { reminderMemory } from '../contexts/reminder/infrastructure/reminder-memory.ts';
 import { reminderTabs, signalsTabs } from '../contexts/reminder/infrastructure/tabs.ts';
+import { watchAway } from './app-lock-gate.tsx';
 import { followIdentity } from './follow-identity.ts';
 import { followReminder } from './follow-reminder.ts';
 import { keepReconnecting } from './reconnect.ts';
@@ -59,6 +69,7 @@ const pdf: PdfPort = {
 /** ポートに実装をつなぐ */
 export function startApp(): {
   identity: Identity;
+  appLock: AppLockControl;
   library: Library;
   agents: Agents;
   households: Households;
@@ -68,13 +79,23 @@ export function startApp(): {
   const http = httpClient();
   const store = libraryStore();
   const vaultKeyWraps = () => listVaultKeyWraps(http.get, fromBase64Url);
+  const appLock = createAppLock({
+    store: appLockStore(),
+    authenticator: browserAuthenticator(),
+    keys: () => identity.keys.wraps(),
+    tabs: appLockTabs(),
+    now: Date.now,
+    uptime: () => performance.now(),
+  });
+  // 画面に戻ったときは、ほかの何よりも先に閉じる
+  watchAway(appLock);
   const identity = createIdentity({
     api: identityApi(http, {
       vaultKeyWraps,
       deviceLabel: deviceLabel(),
     }),
     store: deviceStore(),
-    authenticator: browserAuthenticator(),
+    authenticator: appLock.authenticator,
     ...browserTabs(),
     keepStorage,
     unsentAccounts: async () => (await store.unsent()).map(({ accountId }) => accountId),
@@ -147,6 +168,11 @@ export function startApp(): {
   });
   followIdentity(identity, library, agents, households);
   followReminder(identity, library, reminder, signals);
+  const follow = () => {
+    appLock.follow(identity.state());
+  };
+  identity.subscribe(follow);
+  void appLock.start();
 
   const reconnect = keepReconnecting(identity, () => document.visibilityState === 'visible');
 
@@ -155,8 +181,9 @@ export function startApp(): {
     wokenAt = Date.now();
     void identity.wake();
   };
+  // 閉じた画面に触っただけの人を、本人が使ったとは数えない
   const use = () => {
-    void identity.used();
+    void (appLock.state().phase === 'open' ? identity.used() : identity.lockIfIdle());
   };
   window.addEventListener('online', wake);
   window.addEventListener('offline', wake);
@@ -173,8 +200,14 @@ export function startApp(): {
   }
   setInterval(() => void identity.lockIfIdle(), IDLE_CHECK_INTERVAL);
   // 使わなかった長さは、使ったことを残す前に確かめる
-  void identity.start().then(use);
-  return { identity, library, agents, households, reminder, signals };
+  const started = identity.start().then(use);
+  let { phase } = appLock.state();
+  appLock.subscribe(() => {
+    const before = phase;
+    ({ phase } = appLock.state());
+    if (phase === 'open' && before !== 'open') void started.then(use);
+  });
+  return { identity, appLock, library, agents, households, reminder, signals };
 }
 
 /** 合図を使えるかを聞けなかった。合図なしで送ると、黙って鳴らないリマインダーになるので、後で送り直す */

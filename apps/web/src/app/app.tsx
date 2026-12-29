@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import type { Households } from '../contexts/household/index.ts';
 import { JoinNote } from '../contexts/household/ui/join.tsx';
-import type { Identity } from '../contexts/identity/index.ts';
+import type { AppLockControl, Identity, View } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
 import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
@@ -24,6 +24,7 @@ const noUpdate = () => false;
 
 export function App({
   identity,
+  appLock,
   library,
   agents,
   households,
@@ -34,6 +35,7 @@ export function App({
   amounts,
 }: {
   identity: Identity;
+  appLock: AppLockControl;
   library: Library;
   agents: Agents;
   households: Households;
@@ -48,7 +50,14 @@ export function App({
     updates?.subscribe ?? noSubscription,
     updates?.isReady ?? noUpdate,
   );
-  const { view } = state;
+  const lock = useSyncExternalStore(appLock.subscribe, appLock.state);
+  // ロックしているかが分かるまでは、起動の画面のままにする
+  const view: View =
+    lock.phase !== 'checking'
+      ? state.view
+      : lock.unreadable
+        ? { screen: 'unreachable', reason: lock.unreadable }
+        : { screen: 'starting' };
   const products = useSyncExternalStore(library.subscribe, library.state);
   const agentsState = useSyncExternalStore(agents.subscribe, agents.state);
   const householdState = useSyncExternalStore(households.subscribe, households.state);
@@ -79,6 +88,7 @@ export function App({
         <Home
           key={view.account.accountId}
           identity={identity}
+          appLock={appLock}
           library={library}
           agents={agents}
           households={households}
@@ -93,7 +103,10 @@ export function App({
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (
         <Cover
-          identity={identity}
+          onRetry={() => {
+            void appLock.start();
+            void identity.start();
+          }}
           view={view}
           busy={state.busy}
           invited={invited}
@@ -126,7 +139,22 @@ export function App({
         />
       )}
       <div role="status">
-        {updateReady && !state.drafting && !entering && (
+        {lock.turnedOff && (
+          <div className="update">
+            <p>
+              使えるパスキーがなくなったので、「開くときにパスキーで確かめる」を切りました。パスキーを足すと、また入れられます。
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                appLock.dismiss();
+              }}
+            >
+              閉じる
+            </button>
+          </div>
+        )}
+        {!lock.turnedOff && updateReady && !state.drafting && !entering && (
           <div className="update">
             <p>新しい版があります</p>
             <button type="button" onClick={updates?.apply}>

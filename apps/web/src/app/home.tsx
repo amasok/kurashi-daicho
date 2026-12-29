@@ -23,6 +23,7 @@ import {
 } from '../contexts/household/ui/navigation.ts';
 import type {
   AccountStanding,
+  AppLockControl,
   Connection,
   Identity,
   IdentityState,
@@ -110,6 +111,7 @@ const TABS = [
 /** ログインした後の画面 */
 export function Home({
   identity,
+  appLock,
   library,
   agents,
   households,
@@ -121,6 +123,7 @@ export function Home({
   amounts,
 }: {
   identity: Identity;
+  appLock: AppLockControl;
   library: Library;
   agents: Agents;
   households: Households;
@@ -337,6 +340,7 @@ export function Home({
             <SecurityScreen
               key={view.account.accountId}
               identity={identity}
+              appLock={appLock}
               state={state}
               deviceId={view.account.deviceId}
               online={online}

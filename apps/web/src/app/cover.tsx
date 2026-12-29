@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Identity, View } from '../contexts/identity/index.ts';
+import type { View } from '../contexts/identity/index.ts';
 
 type CoverView = Extract<View, { screen: 'starting' | 'closed' | 'unreachable' }>;
 
@@ -74,13 +74,13 @@ export function LateCheck({ invited, drafting }: { invited: boolean; drafting: b
 
 /** 中身を出せないときの表紙 */
 export function Cover({
-  identity,
+  onRetry,
   view,
   busy,
   invited,
   drafting,
 }: {
-  identity: Identity;
+  onRetry: () => void;
   view: CoverView;
   busy: boolean;
   /** 招待のリンクから開いた。読み直すと、リンクの中身は残らない */
@@ -111,7 +111,7 @@ export function Cover({
             aria-disabled={busy && !late}
             onClick={() => {
               if (late) reload();
-              else void identity.start();
+              else onRetry();
             }}
           >
             もう一度試す

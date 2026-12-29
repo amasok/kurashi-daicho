@@ -11,6 +11,8 @@ export const LOGOUT_PENDING = 'logout-pending';
 export const IDLE_LOCK = 'idle-lock';
 /** リマインダーの様子 (docs/stage-8.md)。1 つ前の画面は、この行を読まずに残す */
 export const PUSH_VIEW = 'push-view';
+/** 画面のロック。1 つ前の画面は、この行を読まずに残す */
+export const APP_LOCK = 'app-lock';
 /** 端末に置く形の版。知らない版は、消さずに更新を促す (docs/release.md) */
 export const FORMAT = 1;
 
