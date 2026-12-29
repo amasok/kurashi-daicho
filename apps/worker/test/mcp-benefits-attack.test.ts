@@ -70,6 +70,29 @@ describe('「削除」の許可がないトークン', () => {
     expect((await saved()).benefits).toEqual(STOCK.benefits);
   });
 
+  it('使う前提だけを持つ優待を、金額の種類に替えて、前提を捨てられない', async () => {
+    const yearly = {
+      ...{ id: '000000000073', name: '年の割引', kind: 'yearly', months: [3], spend: 9000 },
+      steps: [{ quantity: 100, value: 3000 }],
+    };
+    const { edit, saved } = await start({ ...STOCK, benefits: [yearly] });
+    const steps = [{ quantity: 100, value: 3000 }];
+    expect(await edit({ benefits: [{ id: yearly.id, kind: 'amount', steps }] })).toContain(
+      '「削除」',
+    );
+    expect((await saved()).benefits).toEqual([yearly]);
+  });
+
+  it('同じ id を直して消すのは、「削除」があっても、1 度の呼び出しでは断る', async () => {
+    const { edit, deleter, saved } = await start();
+    const change = {
+      benefits: [{ id: VOUCHER.id, unused: true }],
+      removeBenefitIds: [VOUCHER.id],
+    };
+    expect(await edit(change, deleter)).toContain('1 度の呼び出し');
+    expect((await saved()).benefits).toEqual(STOCK.benefits);
+  });
+
   it('株でなくなった記録に残る優待は、返さず、消すには「削除」が要る', async () => {
     const { detail, edit, deleter, saved } = await start({ ...STOCK, asset: { type: 'fund' } });
     expect(await detail()).not.toHaveProperty('benefits');
