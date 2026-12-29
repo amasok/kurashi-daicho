@@ -185,6 +185,7 @@ export {
   withAsset,
   withProfile,
 } from './asset-record.ts';
+export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,
   dividendLogOf,

@@ -1,8 +1,8 @@
-// 資産の記録が、許可の設定に関係なく、エージェントのどの道具にも出ないこと (docs/assets.md)。値は架空のもの
+// 資産の記録が、資産を扱わない道具には出ないこと (docs/assets.md の「エージェント」)。値は架空のもの
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addShared, allowVault, noticesOf, setUpShared } from './support/agent-shared.ts';
-import { rpc, setUp as setUpAlone, addProduct, type Agent } from './support/mcp.ts';
+import { type Agent, rpc } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
 
 beforeEach(() => {
@@ -35,9 +35,6 @@ const SHAPES = [
   { ...ASSET, lots: 'later' },
   { ...ASSET, disposedOn: '2026-12-01' },
 ];
-/** 渡した名前のほかに、資産から出てはいけないもの */
-const LEAKS = /ZZ-900|0000|輸送|はると|ひかり|unreadable|similar/;
-
 const records = async () =>
   (await env.DB.prepare('SELECT * FROM products ORDER BY id').all()).results;
 const toolNames = async (agent: Agent) => {
@@ -46,24 +43,20 @@ const toolNames = async (agent: Agent) => {
   return result.tools.map(({ name }) => name).sort();
 };
 
+/** 資産を開く道具。`mcp-assets.test.ts` で確かめる */
+const OPENING = [
+  ...['list_vaults', 'find_products', 'get_product', 'add_product', 'update_product'],
+  ...['delete_product', 'list_stale_assets', 'update_assets'],
+];
 const FINDS = [
-  ['find_products', {}],
-  ['find_products', { query: 'ほしぞら' }],
-  ['find_products', { query: 'ZZ-900' }],
-  ['find_products', { query: '資産' }],
-  ['find_products', { expiresWithinDays: 3650 }],
+  ['find_products', { kind: 'product' }],
+  ['find_products', { kind: 'supply' }],
   ['find_products', { buySoon: true }],
-  ['find_products', { careSoon: true }],
   ['find_products', { waitingForManual: true }],
   ['find_reminders', {}],
 ] as const;
 /** ID で指す道具 */
 const POINTED = [
-  ['get_product', {}],
-  ['update_product', { version: 1, note: 'メモ' }],
-  ['update_product', { version: 9, note: 'メモ' }],
-  ['delete_product', { version: 1, name: ASSET.name }],
-  ['delete_product', { version: 1, name: '別の名前' }],
   ['record_purchase', { price: 100 }],
   ['record_stock', { quantity: 1 }],
   ['record_care', { taskId: '000000000002' }],
@@ -87,7 +80,7 @@ async function setUp() {
 }
 
 describe('「人」を許した保管庫でも', () => {
-  it('どう探しても、資産がないときと同じ答えになる', async () => {
+  it('ほかの種類を探すと、資産がないときと同じ答えになる', async () => {
     const { owner, vault, agent } = await setUp();
     await addShared(owner, { name: '架空の加湿器' });
     const all = () =>
@@ -95,15 +88,22 @@ describe('「人」を許した保管庫でも', () => {
     const without = await all();
     expect(without.filter(({ isError }) => isError)).toEqual([]);
     for (const shape of SHAPES) await addShared(owner, shape);
-    expect(await all()).toEqual(without);
+    const after = await all();
+    // 読めない形は、これまでどおり数だけを伝える
+    expect(after.map(({ text }) => text.replace(/,"unreadable":\d+/, ''))).toEqual(
+      without.map(({ text }) => text),
+    );
   });
 
-  it('ID で指すどの道具も、ないものと同じに断り、何も書かない。知らせも残さない', async () => {
+  it('ID で指す、資産を扱わない道具は、ないものと同じに断り、何も書かない。知らせも残さない', async () => {
     const { owner, vault, agent } = await setUp();
-    const names = new Set<string>([...FINDS, ...POINTED].map(([tool]) => tool));
-    // 道具が増えたら、ここでも確かめる
-    const others = ['add_product', 'add_reminder', 'list_vaults'];
-    expect(await toolNames(agent)).toEqual([...names, ...others].sort());
+    // 道具が増えたら、どちらかで確かめる
+    const closed = new Set<string>([
+      'find_reminders',
+      'add_reminder',
+      ...POINTED.map(([tool]) => tool),
+    ]);
+    expect(await toolNames(agent)).toEqual([...closed, ...OPENING].sort());
     const missing = crypto.randomUUID();
     for (const shape of SHAPES) {
       const id = await addShared(owner, shape);
@@ -131,27 +131,12 @@ describe('「人」を許した保管庫でも', () => {
     }
   });
 
-  it('同じ名前で足しても、似たものにも、読めない数にも出ない', async () => {
+  it('リマインダーを足しても、似たものにも、読めない数にも出ない', async () => {
     const { owner, vault, agent } = await setUp();
     for (const shape of SHAPES) await addShared(owner, shape);
-    for (const [tool, input] of [
-      ['add_product', { name: '別の名前', model: ASSET.model }],
-      ['add_product', { name: `${ASSET.nickname}の車` }],
-      ['add_reminder', { name: '水やり', repeat: 'daily', time: '07:15' }],
-    ] as const) {
-      const { text, isError } = await agent.result(tool, { vault, ...input });
-      expect([text, isError]).toEqual([expect.not.stringMatching(/unreadable|similar/), false]);
-    }
-  });
-
-  it('資産の ID を notDuplicateOf に渡しても、ない ID を渡したときと同じ', async () => {
-    const { owner, vault, agent } = await setUp();
-    const id = await addShared(owner, ASSET);
-    const add = (notDuplicateOf: string) =>
-      agent.result('add_product', { vault, name: ASSET.name, notDuplicateOf: [notDuplicateOf] });
-    const [given, missing] = [await add(id), await add(crypto.randomUUID())];
-    expect(given.isError).toBe(missing.isError);
-    expect(given.text).not.toMatch(LEAKS);
+    const input = { vault, name: ASSET.name, repeat: 'daily', time: '07:15' };
+    const { text, isError } = await agent.result('add_reminder', input);
+    expect([text, isError]).toEqual([expect.not.stringMatching(/unreadable|similar/), false]);
   });
 
   it('名前で指すどの道具も、資産がないときと同じ答えになる', async () => {
@@ -166,29 +151,4 @@ describe('「人」を許した保管庫でも', () => {
     expect(await all()).toEqual(without);
     expect(await records()).toEqual(before);
   });
-
-  it('資産を足すことも、資産で絞ることもできない', async () => {
-    const { vault, agent } = await setUp();
-    const before = await records();
-    for (const [tool, input] of [
-      ['add_product', { name: '架空の株', kind: 'asset' }],
-      ['add_product', { name: '架空の株', lots: ASSET.lots }],
-      ['find_products', { kind: 'asset' }],
-    ] as const) {
-      const { text, isError } = await agent.result(tool, { vault, ...input });
-      expect(isError).toBe(true);
-      expect(text).not.toContain('asset');
-    }
-    expect(await records()).toEqual(before);
-  });
-});
-
-it('自分だけの保管庫でも、出ない', async () => {
-  const { account, library, agent } = await setUpAlone();
-  const without = await agent.result('find_products');
-  const id = await addProduct(library, account, ASSET);
-  expect(await agent.result('find_products')).toEqual(without);
-  expect(await agent.result('get_product', { id })).toEqual(
-    await agent.result('get_product', { id: crypto.randomUUID() }),
-  );
 });

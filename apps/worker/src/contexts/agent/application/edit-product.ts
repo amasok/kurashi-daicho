@@ -24,6 +24,13 @@ import {
   type WarrantyType,
   withSitePictureWanted,
 } from '@torisetsu/domain/library';
+import {
+  applyAsset,
+  type AssetChanges,
+  type AssetRefusal,
+  isEmptyingAsset,
+  losesDividends,
+} from './assets.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
@@ -43,7 +50,14 @@ import type {
   ProductEdit,
 } from './ports.ts';
 import { detailOf } from './products.ts';
-import { type AnyProduct, HIDDEN, openAgentName, openProduct, sealProduct } from './records.ts';
+import {
+  type AnyProduct,
+  HIDDEN,
+  type LimitedKind,
+  openAgentName,
+  openProduct,
+  sealProduct,
+} from './records.ts';
 import {
   applySupplies,
   isEmptyingSupplies,
@@ -61,7 +75,7 @@ interface Target {
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない。null は「空にする」 */
 export interface ProductChange
-  extends Target, EntryChanges, SupplyChanges, CareChanges, FuelChanges {
+  extends Target, EntryChanges, SupplyChanges, CareChanges, FuelChanges, AssetChanges {
   readonly name?: string | undefined;
   readonly nickname?: string | null | undefined;
   readonly maker?: string | null | undefined;
@@ -113,6 +127,9 @@ export type EditProductRefusal =
   | SupplyProblem
   | CareProblem
   | FuelProblem
+  | AssetRefusal
+  /** いまある配当の予定が減るか、「いつまで持つか」がなくなる */
+  | 'drops-dividends'
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
@@ -153,10 +170,23 @@ export async function updateProduct(
 ) {
   const empties = isEmptying(change);
   if (empties && !session.canDelete) return refuse('cannot-delete');
-  return rewrite(dependencies, session, token, change, (product, today) => ({
-    action: empties ? 'empty' : 'edit',
-    after: applyChange(product, change, today),
-  }));
+  return rewrite(
+    dependencies,
+    session,
+    token,
+    change,
+    (product, today, at) => {
+      const isDropping = losesDividends(product, change.dividends);
+      return {
+        action: empties || isDropping ? 'empty' : 'edit',
+        after:
+          isDropping && !session.canDelete
+            ? 'drops-dividends'
+            : applyChange(product, change, today, at),
+      };
+    },
+    ['asset'],
+  );
 }
 
 /** 「消したもの」に移す */
@@ -177,7 +207,7 @@ export function deleteProduct(
       after: agentText(product.name) === agentText(target.name) ? product : 'name-mismatch',
     }),
     // リマインダーを消す道具は、分けない (docs/stage-8.md)
-    'todo',
+    ['asset', 'todo'],
   );
 }
 
@@ -190,12 +220,13 @@ async function rewrite(
   plan: (
     product: Product,
     today: CalendarDate,
+    at: number,
   ) => {
     readonly action: EditAction;
     /** 書く中身か、版が同じでも書けない理由 */
     readonly after: Product | EditProductRefusal;
   },
-  shows?: 'todo',
+  shows: readonly LimitedKind[],
 ) {
   if (!session.canWrite) return refuse('view-only');
   const at = now();
@@ -217,7 +248,7 @@ async function rewrite(
 
     // 目安と燃費の計算は重いので、書けたときは求めない
     const current = () => ({ product: detailOf(sealed, product, today) });
-    const { action, after: planned } = plan(product, today);
+    const { action, after: planned } = plan(product, today, at);
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
     const checks = isPlanned && needsCheck(planned, manualUrl);
@@ -356,18 +387,21 @@ const isEmptying = (change: ProductChange): boolean =>
   isEmptyingEntries(change) ||
   isEmptyingSupplies(change) ||
   isEmptyingCare(change) ||
-  isEmptyingFuel(change);
+  isEmptyingFuel(change) ||
+  isEmptyingAsset(change);
 
 function applyChange(
   product: Product,
   change: ProductChange,
   today: CalendarDate,
+  at: number,
 ):
   | Product
   | EntryProblem
   | SupplyProblem
   | CareProblem
   | FuelProblem
+  | AssetRefusal
   | 'unsupported-item'
   | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
@@ -379,7 +413,9 @@ function applyChange(
   if (typeof cared === 'string') return cared;
   const fueled = applyFuel(cared, change, today);
   if (typeof fueled === 'string') return fueled;
-  const parted = applyDisposal(fueled, change, today);
+  const held = applyAsset(fueled, change, today, at);
+  if (typeof held === 'string') return held;
+  const parted = applyDisposal(held, change, today);
   if (typeof parted === 'string') return parted;
   const { links: before = [] } = product;
   const warranties = changeItems(

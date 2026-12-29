@@ -17,13 +17,14 @@ import {
   sitePictureToFetch,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
+import { assetOf, assetSummary, holdsAsset } from './assets.ts';
 import { careOf, careSoonOf } from './care.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { fuelOf } from './fuel.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
-import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
+import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
@@ -91,7 +92,7 @@ export async function findProducts(
     ...{ query, kind, buySoon, waitingForManual },
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
-  const opened = await openPage(session, keys, page.products);
+  const opened = await openPage(session, keys, page.products, ['asset']);
   const found = opened
     .flatMap(({ sealed, product }) =>
       product && matches(product, filter, today) ? [summaryOf(sealed, product, today)] : [],
@@ -123,7 +124,9 @@ export async function getProduct(
     return { refusal: await sessions.whyClosed(session, at) } satisfies Refused;
   }
   if (!sealed || sealed.deleted) return { refusal: 'not-found' } satisfies Refused;
-  const product = await openProduct(session, await openVaultKeys(session, token), sealed);
+  const product = await openProduct(session, await openVaultKeys(session, token), sealed, [
+    'asset',
+  ]);
   if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
   return product
     ? detailOf(sealed, product, dateInJapan(at))
@@ -135,11 +138,12 @@ export const openPage = async (
   session: AgentSession,
   keys: VaultKeys,
   products: readonly SealedProduct[],
+  shows: readonly LimitedKind[] = [],
 ) => {
   const opened = await Promise.all(
     products.map(async (sealed) => ({
       sealed,
-      product: await openProduct(session, keys, sealed),
+      product: await openProduct(session, keys, sealed, shows),
     })),
   );
   return opened.flatMap(({ sealed, product }) => (product === HIDDEN ? [] : [{ sealed, product }]));
@@ -169,7 +173,9 @@ function matches(
   if (!waitingForManual) return true;
   const isWaiting = product.disposedOn === undefined && !hasManual(product);
   const kindOfProduct = kindOf(product);
-  return isWaiting && kindOfProduct !== 'supply' && accepts(kindOfProduct, 'documents');
+  // 消耗品と資産の説明書は、探してもらわない
+  const isSought = kindOfProduct !== 'supply' && !holdsAsset(product);
+  return isWaiting && isSought && accepts(kindOfProduct, 'documents');
 }
 
 type Head = Pick<SealedProduct, 'id' | 'version'>;
@@ -220,6 +226,7 @@ export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate
   payments: payingNow(product, today),
   outlook: outlookSummary(product, today),
   careSoon: careSoonOf(product, today),
+  ...assetSummary(product, today),
 });
 
 export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate) {
@@ -241,6 +248,7 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate)
     ...suppliesOf(product, today),
     ...careOf(product, today),
     ...fuelOf(product, today),
+    ...assetOf(product, today),
     documents: documentsInUse(product).map(({ type, name, files }) => ({
       type,
       name,

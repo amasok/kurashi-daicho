@@ -94,8 +94,16 @@ export function itemValue(
   return { known: true, value: list.find((found) => found.id === id) };
 }
 
-/** 値が違う項目の名前。足したものも、空にしたか消したものも入る */
+/** 値が違う項目の名前。足したものも、空にしたか消したものも入る。確かめた時刻だけの違いは入れない */
 export const changedItems = (before: Items, after: Items): string[] =>
   [...new Set([...enteredItems(before), ...enteredItems(after)])].filter(
-    (key) => !isEqual(itemValue(before, key).value, itemValue(after, key).value),
+    (key) => !isEqual(factsOf(itemValue(before, key).value), factsOf(itemValue(after, key).value)),
   );
+
+/** 値段と配当を確かめた時刻を除いた、人に見てもらう中身 */
+function factsOf(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).filter(([name]) => name !== 'checkedAt' && name !== 'dividendsCheckedAt'),
+  );
+}

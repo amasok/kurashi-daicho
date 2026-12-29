@@ -339,6 +339,8 @@ export interface Asset {
   readonly highDividend?: boolean;
   /** 配当性向 (%) */
   readonly payoutRatio?: number;
+  /** 配当の予定が 1 つもないことを、いつ確かめたか (ミリ秒)。予定があれば、`Dividend` のほうを見る */
+  readonly dividendsCheckedAt?: number;
   readonly profile?: AssetProfile;
 }
 
@@ -831,6 +833,7 @@ const ASSET = {
   purity: optional(isAnyText),
   highDividend: optional(isBoolean),
   payoutRatio: optional(isNumber),
+  dividendsCheckedAt: optional(isTime),
   profile: optional(fieldsOf(PROFILE)),
 } satisfies Record<keyof Asset, Check>;
 

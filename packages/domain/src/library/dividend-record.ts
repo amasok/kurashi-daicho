@@ -90,8 +90,10 @@ export function setDividends(
     ...(next.length > 0 && { dividends: next }),
     ...(asset && {
       asset: {
-        ...without(asset, ['payoutRatio']),
+        ...without(asset, ['payoutRatio', 'dividendsCheckedAt']),
         ...(payoutRatio !== undefined && { payoutRatio }),
+        // 配当のない銘柄も、確かめたことが分かるようにする
+        ...(next.length === 0 && { dividendsCheckedAt: now }),
       },
     }),
     editedAt: now,

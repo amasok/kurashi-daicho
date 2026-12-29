@@ -16,6 +16,7 @@ import {
   type LotFigures,
   lotFigures,
   nameKey,
+  needsQuotes,
   oneLine,
   type Quote,
   totalWeight,
@@ -256,6 +257,8 @@ export const staleAssets = (
 ): StaleAsset[] =>
   assetsIn(state.entries)
     .filter((entry) => entry.locked === null && vaultOf(state, entry)?.canChange !== false)
+    // 数の分かる持ち分がなければ、値段を入れても評価額は出ない。エージェントの一覧とそろえる
+    .filter(({ product }) => needsQuotes(product))
     .flatMap((entry): StaleAsset[] => {
       const quote = latestQuote(entry.product, today);
       if (!quote) return [{ entry, last: undefined }];

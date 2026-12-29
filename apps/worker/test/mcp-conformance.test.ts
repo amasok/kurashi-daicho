@@ -316,6 +316,8 @@ describe('公式のクライアント', () => {
         ['record_care', false],
         ['record_fuel', false],
         ['update_product', false],
+        ['list_stale_assets', true],
+        ['update_assets', false],
       ]);
       const found = await client.callTool({
         name: 'find_products',

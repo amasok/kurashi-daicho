@@ -59,6 +59,14 @@ export function StaleAssetsScreen({
           押すと、値段を入れられます。確かめてから 1
           日たつと、またここに出ます。値段が同じでも、入れ直せば確かめたことになります。
         </p>
+        {stale.length > 0 && (
+          <section className="section">
+            <h2>エージェントに頼む</h2>
+            <p className="note">
+              エージェントをつないでいれば、「資産を更新して」と頼むと、まとめて更新できます。
+            </p>
+          </section>
+        )}
       </main>
     </>
   );

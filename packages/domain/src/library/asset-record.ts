@@ -40,7 +40,7 @@ type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
 };
 /** 省いた項目と、空の文字列は、なくす。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts` で変える */
 export type AssetInput = InputOf<
-  Omit<Asset, 'per' | 'profile' | 'highDividend' | 'payoutRatio'>,
+  Omit<Asset, 'per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt'>,
   'type'
 >;
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;

@@ -391,6 +391,8 @@ describe('許可', () => {
         'record_care',
         'record_fuel',
         'update_product',
+        'list_stale_assets',
+        'update_assets',
       ],
     ],
     [{ canAdd: false, canDelete: true }, ['delete_product']],
@@ -404,6 +406,8 @@ describe('許可', () => {
         'record_fuel',
         'update_product',
         'delete_product',
+        'list_stale_assets',
+        'update_assets',
       ],
     ],
   ])('%j では、書く道具は %j だけ。ほかは、ない道具と同じに断る', async (permissions, allowed) => {

@@ -61,6 +61,9 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     rehearseMcp('record_stock', 1),
     rehearseMcp('record_care', 1),
     rehearseMcp('record_fuel', 1),
+    // 資産の記録は、ほかの道具の予行では開かない
+    rehearseMcp('list_stale_assets'),
+    rehearseMcp('update_assets', 1),
     // 回の計算は、ほかの道具では通らない
     rehearseMcp('find_reminders'),
     rehearseMcp('add_reminder', 1),
