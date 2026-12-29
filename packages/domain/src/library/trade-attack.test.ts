@@ -289,6 +289,26 @@ describe('元の記録より後に、30 個を超えてまとめたとき', () =
     }
   });
 
+  it('古い売買を消した端末が多くまとめても、消したものをまとめたものと取り違えない', () => {
+    const sized = Array.from({ length: 60 }, (_, index) =>
+      trade(index, { quantity: index + 1, price: 1000 }),
+    );
+    const from = { ...base, trades: sized };
+    for (const [removed, mine, theirs] of [
+      [1, 26, 27],
+      [1, 26, 50],
+      [1, 19, 20],
+      [30, 0, 0],
+    ] as const) {
+      const own = foldTrades(done(removeTrade(from, careIdOf(100 + removed), 3)), mine);
+      const product = merged(from, own, foldTrades(from, theirs));
+      // 相手がまとめていれば残り、まとめていなければ消える
+      const isKept = removed < 60 - theirs;
+      expect(countOf(product)).toBe(isKept ? 60 : 59);
+      expect(heldLots(product)[0]?.quantity).toBe(1000 + 1830 - (isKept ? 0 : removed + 1));
+    }
+  });
+
   it('3 台で 150 個まで足して何度も合わせても、二重に数えず、抜けない', () => {
     const random = randomOf(77);
     for (let turn = 0; turn < 12; turn += 1) {

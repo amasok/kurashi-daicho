@@ -46,6 +46,7 @@ export function editedByAgent(
   const dropped = [
     ...(after.fuelFolded ?? []).map(({ id }) => itemKey('fuel', id)),
     ...(after.tradeFolded ?? []).map(({ id }) => itemKey('trade', id)),
+    ...(after.tradeFoldedIds ?? []).map((id) => itemKey('trade', id)),
     ...droppedPurchases(before, after).map(({ id }) => itemKey('purchase', id)),
     ...droppedStocks(before, after).map(({ id }) => itemKey('stock', id)),
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),

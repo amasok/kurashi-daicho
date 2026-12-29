@@ -161,6 +161,7 @@ export const everything: Product = {
     { id: careIdOf(63), sum: careIdOf(63), quantity: 1, price: 18_000 },
     { id: careIdOf(64), sum: careIdOf(63), quantity: 1 },
   ],
+  tradeFoldedIds: [careIdOf(65)],
   cancellation: { web: true, url: 'https://example.com/leave', phone: '000-0000', fee: 'なし' },
   disposedOn: date('2026-12-01'),
   disposal: { how: 'sold', amount: 300_000, to: 'ほしぞら商店' },

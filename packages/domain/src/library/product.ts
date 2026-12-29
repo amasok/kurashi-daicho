@@ -92,6 +92,8 @@ export const MAX_TRADES = 60;
 export const MIN_TRADES = 12;
 /** まとめた売買のうち、ID と値を残しておく数 */
 export const MAX_FOLDED_TRADES = 30;
+/** それより前にまとめた売買のうち、ID だけを残しておく数。並びの上限と同じにし、1 度に全部まとめても残す */
+export const MAX_FOLDED_TRADE_IDS = 60;
 /** 配当性向の上限 (%) */
 export const MAX_PAYOUT_RATIO = 9_999;
 /** 違約金と、更新のメモの長さの上限 */
@@ -636,6 +638,8 @@ export interface Product {
   readonly trades?: readonly Trade[];
   readonly tradeSums?: readonly TradeSum[];
   readonly tradeFolded?: readonly FoldedTrade[];
+  /** `tradeFolded` から外れた、その前の ID。古い順 */
+  readonly tradeFoldedIds?: readonly string[];
   readonly cancellation?: Cancellation;
   readonly disposal?: Disposal;
   readonly schedule?: Schedule;
@@ -1074,6 +1078,7 @@ const PRODUCT = {
   trades: optional(listOf(TRADE)),
   tradeSums: optional(listOf(TRADE_SUM)),
   tradeFolded: optional(listOf(TRADE_FOLDED)),
+  tradeFoldedIds: optional((value) => Array.isArray(value) && value.every(matches(CARE_ID))),
   cancellation: optional(fieldsOf(CANCELLATION)),
   disposal: optional(fieldsOf(DISPOSAL)),
   schedule: optional(fieldsOf(SCHEDULE)),

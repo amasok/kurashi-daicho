@@ -217,7 +217,12 @@ export function withoutTradesOf(product: Product, lotId: string): Product {
   );
   const folded = tradeFolded.filter(({ sum }) => sums.some(({ id }) => id === sum));
   return {
-    ...without(marked, ['trades', 'tradeSums', 'tradeFolded']),
+    ...without(marked, [
+      'trades',
+      'tradeSums',
+      'tradeFolded',
+      ...(sums.length > 0 ? [] : ['tradeFoldedIds' as const]),
+    ]),
     ...(kept.length > 0 && { trades: kept }),
     ...(sums.length > 0 && { tradeSums: sums }),
     ...(folded.length > 0 && { tradeFolded: folded }),

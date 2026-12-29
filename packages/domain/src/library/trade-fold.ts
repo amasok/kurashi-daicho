@@ -6,6 +6,7 @@ import { inTradeOrder, stepsOf } from './holding.ts';
 import { itemKey } from './items.ts';
 import {
   type FoldedTrade,
+  MAX_FOLDED_TRADE_IDS,
   MAX_FOLDED_TRADES,
   MAX_TRADES,
   type Product,
@@ -18,7 +19,7 @@ import { SPLIT_ORIGIN } from './split-source.ts';
 // まとめて当てても結果が変わらないので、数も平均の買値も、まとめる前と同じになる。2 台が別々にまとめても、
 // 売買 1 つにつき 1 度だけ数える (docs/assets.md の「まとめ方」)
 
-type Folded = Pick<Product, 'tradeSums' | 'tradeFolded'>;
+type Folded = Pick<Product, 'tradeSums' | 'tradeFolded' | 'tradeFoldedIds'>;
 type WithTrades = Folded & Pick<Product, 'trades' | 'lots'>;
 
 /** 合計に足し引きする値 */
@@ -113,11 +114,24 @@ function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
   return { sums: placed.flatMap(({ sum }) => (sum ? [sum] : [])), into };
 }
 
-/** 新しい画面が上限を上げていて、もう超えていれば、その数までは残す */
-const newest = (entries: readonly FoldedTrade[], ...versions: readonly Folded[]): FoldedTrade[] =>
-  entries.slice(
-    -Math.max(MAX_FOLDED_TRADES, ...versions.map(({ tradeFolded = [] }) => tradeFolded.length)),
+/**
+ * 新しいものは値ごと、その前のものは ID だけを残す。新しい画面が上限を上げていて、もう超えていれば、その数までは残す
+ * @param before 前から ID だけのもの
+ */
+function newest(
+  before: readonly string[],
+  entries: readonly FoldedTrade[],
+  ...versions: readonly Folded[]
+): Pick<Product, 'tradeFolded' | 'tradeFoldedIds'> {
+  const limitOf = (limit: number, countOf: (version: Folded) => number | undefined) =>
+    Math.max(limit, ...versions.map((version) => countOf(version) ?? 0));
+  const kept = entries.slice(-limitOf(MAX_FOLDED_TRADES, (each) => each.tradeFolded?.length));
+  const older = entries.slice(0, entries.length - kept.length).map(({ id }) => id);
+  const ids = [...before, ...older].slice(
+    -limitOf(MAX_FOLDED_TRADE_IDS, (each) => each.tradeFoldedIds?.length),
   );
+  return { tradeFolded: kept, ...(ids.length > 0 && { tradeFoldedIds: ids }) };
+}
 
 /**
  * 直近の `keep` 個を残し、それより古い売買を、合計にまとめる。「確かめていない」印も外す。
@@ -139,7 +153,7 @@ export function foldTrades(product: Product, keep: number): Product {
     const sum = folds.find(({ into }) => into.has(trade))?.into.get(trade) ?? id;
     return { id, sum, quantity, ...(price !== undefined && { price }) };
   });
-  const { tradeSums = [], tradeFolded = [] } = product;
+  const { tradeSums = [], tradeFolded = [], tradeFoldedIds = [] } = product;
   const kept = trades.filter((trade) => !chosen.has(trade));
   const marked = gone.reduce(
     (each, { id }) => markItemChecked(each, itemKey('trade', id)),
@@ -152,7 +166,7 @@ export function foldTrades(product: Product, keep: number): Product {
       ...tradeSums.filter(({ lotId }) => !lotIds.has(lotId)),
       ...folds.flatMap(({ sums }) => sums),
     ]),
-    tradeFolded: newest([...tradeFolded, ...entries], product),
+    ...newest(tradeFoldedIds, [...tradeFolded, ...entries], product),
   };
 }
 
@@ -162,7 +176,12 @@ export const withinTrades = (product: Product, ...versions: readonly WithTrades[
 
 /** まとめたばかりの売買の ID */
 export const foldedTradeIds = (...versions: readonly Folded[]): ReadonlySet<string> =>
-  new Set(versions.flatMap(({ tradeFolded = [] }) => tradeFolded.map(({ id }) => id)));
+  new Set(
+    versions.flatMap(({ tradeFolded = [], tradeFoldedIds = [] }) => [
+      ...tradeFoldedIds,
+      ...tradeFolded.map(({ id }) => id),
+    ]),
+  );
 
 interface TradeVersions {
   readonly base: WithTrades | null;
@@ -178,11 +197,13 @@ const ofLot = ({ tradeSums = [], tradeFolded = [] }: Folded, lotId: string): Lot
   const sums = tradeSums.filter((sum) => sum.lotId === lotId);
   return { sums, entries: tradeFolded.filter((entry) => sums.some(({ id }) => id === entry.sum)) };
 };
+const foldedIdsOf = ({ tradeFoldedIds = [] }: Folded) => tradeFoldedIds;
 const countIn = ({ sums }: LotFold): number => sums.reduce((all, { count }) => all + count, 0);
 
 /**
- * 元の記録より後に、1 つの持ち分でまとめたもの。30 個を超えてまとめると、古い ID は `tradeFolded` に残っていない。
- * 合計の数の増え方で分かるので、足りない分は、元の並びにあって、いまの並びにないものを、まとめた順に補う
+ * 元の記録より後に、1 つの持ち分でまとめたもの。30 個を超えてまとめると、古いものは ID しか残って
+ * いないので、値は元の並びから取る。ID も残っていないほど多くまとめていれば、合計の数の増え方から、足りない分を、
+ * 元の並びにあって、いまの並びにないものから、まとめた順に補う
  */
 function foldedSince(base: WithTrades, version: WithTrades, lotId: string): FoldedTrade[] {
   const [before, after] = [ofLot(base, lotId), ofLot(version, lotId)];
@@ -192,13 +213,17 @@ function foldedSince(base: WithTrades, version: WithTrades, lotId: string): Fold
   if (lost <= 0) return fresh;
   const listed = new Set([...(version.trades ?? []), ...fresh].map(({ id }) => id));
   const found = (base.trades ?? [])
-    .filter((trade) => trade.lotId === lotId && !listed.has(trade.id))
+    .filter((trade) => trade.lotId === lotId && !listed.has(trade.id) && !known.has(trade.id))
     .sort(inTradeOrder)
     .flatMap(({ id, kind, on, quantity, price }): FoldedTrade[] => {
       const sum = after.sums.find((each) => each.kind === kind && each.from <= on && on <= each.to);
       return sum ? [{ id, sum: sum.id, quantity, ...(price !== undefined && { price }) }] : [];
     });
-  return [...found.slice(0, lost), ...fresh];
+  const ids = new Set(version.tradeFoldedIds);
+  const sure = found.filter(({ id }) => ids.has(id));
+  if (ids.size < MAX_FOLDED_TRADE_IDS) return [...sure, ...fresh];
+  const others = found.filter(({ id }) => !ids.has(id));
+  return [...others.slice(0, lost - sure.length), ...sure, ...fresh];
 }
 
 const lotIdsIn = (...versions: readonly Folded[]): ReadonlySet<string> =>
@@ -240,7 +265,19 @@ export function mergeTradeSums(
     ...entries.filter(({ id }) => known.has(id)),
     ...entries.filter(({ id }) => !known.has(id)),
   ];
-  return { tradeSums: sums, tradeFolded: newest(sorted, mine, theirs) };
+  // 片方では値も残っているものは、値のほうで残す
+  const named = new Set(entries.map(({ id }) => id));
+  const ids = [...foldedIdsOf(theirs), ...foldedIdsOf(mine)].filter((id) => !named.has(id));
+  const older = [...new Set(ids)];
+  return {
+    tradeSums: sums,
+    ...newest(
+      [...older.filter((id) => known.has(id)), ...older.filter((id) => !known.has(id))],
+      sorted,
+      mine,
+      theirs,
+    ),
+  };
 }
 
 function fromBase(sides: Omit<TradeVersions, 'base'>, from: WithTrades, lotId: string): LotFold {

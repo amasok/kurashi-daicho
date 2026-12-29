@@ -205,12 +205,22 @@ function averageOf(
 const roundedCost = ({ top, bottom }: Fraction): number =>
   Number((top * 2n + bottom) / (bottom * 2n)) / Number(ONE);
 
+/** 持ち分ごとに 1 度だけ計算する。1 つの持ち分から何度も分割していると、同じ計算を繰り返すため */
+function rowsIn(product: Trading): (lot: Lot) => readonly TradeRow[] {
+  const found = new Map<Lot, readonly TradeRow[]>();
+  return (lot) => {
+    const rows = found.get(lot) ?? tradeRows(product, lot);
+    found.set(lot, rows);
+    return rows;
+  };
+}
+
 /** 売買を当てた、いまの持ち分 */
-export function heldLot(product: Trading, lot: Lot): HeldLot {
+export function heldLot(product: Trading, lot: Lot, rowsOf = rowsIn(product)): HeldLot {
   const { quantity, cost, ...others } = lot;
   const rest = {
     ...others,
-    ...(others.split && { split: withPaid(product, lot.id, others.split) }),
+    ...(others.split && { split: withPaid(product, lot.id, others.split, rowsOf) }),
   };
   const last = applied(product, lot, stepsOf(product, lot)).at(-1);
   if (!last) {
@@ -228,19 +238,26 @@ export function heldLot(product: Trading, lot: Lot): HeldLot {
  * 売買のある持ち分から分割したものの買った額は、元の持ち分から出した分と、いつも同じにする。ほかの端末が、分割より
  * 前の買い増しを足すと、平均の買値が変わるため。元の持ち分がなくなっていれば、分割したときの額を使う
  */
-function withPaid(product: Trading, id: string, split: Split): Split {
+function withPaid(
+  product: Trading,
+  id: string,
+  split: Split,
+  rowsOf: ReturnType<typeof rowsIn>,
+): Split {
   // 買値を人が直していれば、額は残っていない
   if (split.paid === undefined) return split;
   const source = splitSourceOf(product, id);
   const lot = source && product.lots?.find((each) => each.id === source.lotId);
   if (!lot || lot.id === id) return split;
-  const row = tradeRows(product, lot).find(({ item }) => 'trade' in item && item.trade === source);
+  const row = rowsOf(lot).find(({ item }) => 'trade' in item && item.trade === source);
   return row?.cost === undefined ? split : { ...split, paid: row.cost };
 }
 
 /** いまの持ち分。売り切ったものも、数が合わないものも入る */
-export const heldLots = (product: Trading): HeldLot[] =>
-  (product.lots ?? []).map((lot) => heldLot(product, lot));
+export function heldLots(product: Trading): HeldLot[] {
+  const rowsOf = rowsIn(product);
+  return (product.lots ?? []).map((lot) => heldLot(product, lot, rowsOf));
+}
 
 /** 数の分かる分を、いま持っているか */
 export const isHeld = ({ quantity }: Pick<HeldLot, 'quantity'>): boolean => isHolding(quantity);
