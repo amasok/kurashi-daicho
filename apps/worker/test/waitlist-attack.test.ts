@@ -18,6 +18,7 @@ import {
   Server,
   SESSION_COOKIE,
 } from './support/client.ts';
+import { noticeStore } from '../src/contexts/identity/infrastructure/notice-store.ts';
 import { beforeBatch } from './support/interrupt.ts';
 import {
   add,
@@ -517,5 +518,182 @@ describe('運営者でない人', () => {
       expect(await shapeOf(await browser.post(DISMISS, { id }))).toEqual(missing);
     }
     expect(await dump()).toBe(before);
+  });
+});
+
+/** 全員の分を approve して、どれも送れないようにする */
+async function approveAllUnsent(server: Server, operator: Browser, account: Account, n: number) {
+  const emails = Array.from({ length: n }, (_, index) => `p${String(index + 1)}@example.com`);
+  for (const email of emails) {
+    await joined(server, email);
+    server.time += 1;
+  }
+  captureMail(mailDown);
+  for (const email of emails) {
+    expect((await approve(operator, account, await idOf(operator, email))).status).toBe(204);
+    server.time += 1;
+  }
+  return emails;
+}
+
+describe('直した所: 送り直し', () => {
+  it('5 人分まとめて送れなくても、次の片付けで全部送る', async () => {
+    const { server, operator, account } = await setUpOperator();
+    const emails = await approveAllUnsent(server, operator, account, 5);
+    const sent = captureMail(mailOk);
+    server.time += DAY;
+    await runDaily(server);
+    expect(sent.map(({ to }) => to).sort()).toEqual(emails);
+  });
+
+  it('送れない宛先が先に並んでいても、後ろの人に送る', async () => {
+    const { server, operator, account } = await setUpOperator();
+    await approveAllUnsent(server, operator, account, 4);
+    const reached: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { to } = await new Request(input, init).json<{ to: string[] }>();
+      if (to[0] !== 'p4@example.com') return new Response(null, { status: 422 });
+      reached.push(to[0]);
+      return mailOk();
+    });
+    server.time += DAY;
+    await runDaily(server);
+    expect(reached).toEqual(['p4@example.com']);
+  });
+
+  it('外してから申し込み直して許した人に、知らせは 1 通', async () => {
+    const { server, operator, account } = await setUpOperator();
+    await joined(server);
+    captureMail(mailDown);
+    await approve(operator, account, await idOf(operator));
+    await removeListed(operator);
+    expect(await count('notices')).toBe(0);
+    await joined(server);
+    const sent = captureMail(mailOk);
+    await approve(operator, account, await idOf(operator));
+    server.time += DAY;
+    await runDaily(server);
+    expect(approvals(sent)).toHaveLength(1);
+  });
+
+  it('使っていて外せなかった人の、送れていない知らせは残す', async () => {
+    const { server, operator, account } = await setUpOperator();
+    await joined(server);
+    captureMail(mailDown);
+    await approve(operator, account, await idOf(operator));
+    const id = (await personOf(operator))?.removableId;
+    const mails = captureMail(mailOk);
+    await register(server, mails, ADDED);
+    await expectError(await operator.post(`${PEOPLE}/remove`, { id }), 409, 'person_in_use');
+    expect(await count('notices', "kind = 'waitlist-approved'")).toBe(1);
+  });
+
+  it('外す途中で登録されて外せなかったら、送れていない知らせは残す', async () => {
+    const { server, operator, account } = await setUpOperator();
+    await joined(server);
+    captureMail(mailDown);
+    await approve(operator, account, await idOf(operator));
+    const id = (await personOf(operator))?.removableId;
+    const calm = new Server({ EMAIL_RECIPIENT_ALLOWLIST: ALLOWED });
+    calm.time = server.time;
+    const mails = captureMail(mailOk);
+    const restore = beforeBatch(server, /delete from "allowed_people"/, () =>
+      register(calm, mails, ADDED),
+    );
+    await expectError(await operator.post(`${PEOPLE}/remove`, { id }), 409, 'person_in_use');
+    restore();
+    expect(await count('notices', "kind = 'waitlist-approved'")).toBe(1);
+  });
+
+  it('1 通ずつ数えるのは待機の知らせだけで、ほかの知らせは 3 通まで。大事なものは先に出す', async () => {
+    const { account } = await setUpOperator();
+    const insert = (id: string, kind: string, at: number) =>
+      env.DB.prepare(
+        'INSERT INTO notices (id, account_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, 1000)',
+      )
+        .bind(id, account.request.accountId, kind, at)
+        .run();
+    await env.DB.prepare('DELETE FROM notices').run();
+    for (let n = 10; n < 35; n++) await insert(`w${String(n)}`, 'waitlist-approved', n);
+    for (let n = 1; n <= 5; n++) await insert(`o${String(n)}`, 'device-added', 100 + n);
+    await insert('important', 'account-reset', 200);
+    const store = noticeStore(env.DB, {
+      perDay: 100,
+      perMonth: 100,
+      noticesPerDay: 100,
+      noticesPerMonth: 100,
+    });
+    const first = (await store.listUnsent(500, 500, 20)).map(({ id }) => id);
+    expect(first).toHaveLength(20);
+    expect(first[0]).toBe('important');
+    const all = (await store.listUnsent(500, 500, 100)).map(({ id }) => id);
+    expect(all.filter((id) => id.startsWith('w'))).toHaveLength(25);
+    // 大事な知らせは別の順番を持たないので、ほかの 3 通はそのまま
+    expect(all.filter((id) => id.startsWith('o'))).toEqual(['o1', 'o2', 'o3']);
+    expect(await store.listUnsent(500, 1000, 100)).toEqual([]);
+  });
+});
+
+describe('直した所: 見えない行の片付け', () => {
+  const rows = () => count('waitlist');
+
+  it('使える人の申し込みは、7 日ちょうどで消え、合計の枠が空く', async () => {
+    const { server } = await setUpOperator({ WAITLIST_LIMIT: '2' });
+    const start = server.time;
+    await joined(server, ALLOWED);
+    await joined(server, ALLOWED);
+    server.time = start + 7 * DAY - 1;
+    await runDaily(server);
+    expect(await rows()).toBe(2);
+    server.time += 1;
+    await runDaily(server);
+    expect(await rows()).toBe(0);
+    await joined(server, 'new@example.com');
+  });
+
+  it('同じアドレスは、古い 1 行だけ残す。同じ時刻でも全部は消さず、ほかの人は消さない', async () => {
+    const { server, operator } = await setUpOperator();
+    const start = server.time;
+    for (const email of [ADDED, ADDED, ADDED, DENIED]) await joined(server, email);
+    const id = await idOf(operator);
+    server.time = start + 7 * DAY;
+    await runDaily(server);
+    await runDaily(server);
+    expect(await rows()).toBe(2);
+    const left = await env.DB.prepare('SELECT count(*) AS n FROM waitlist WHERE id = ?')
+      .bind(id)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(1);
+  });
+
+  it('ログインの機能が切でも、待機リストの片付けは失敗しない', async () => {
+    const spies = logs();
+    const server = new Server({ IDENTITY_ENABLED: 'false' });
+    await runDaily(server);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('いっぱいの印は上限ちょうどで出る。人数だけの道は、一覧と同じ数で、運営者だけのもの', async () => {
+    const { server, operator } = await setUpOperator({ WAITLIST_LIMIT: '3' });
+    await joined(server);
+    await joined(server);
+    expect((await waitingOf(operator)).full).toBe(false);
+    await joined(server, ALLOWED);
+    expect(await waitingOf(operator)).toMatchObject({ count: 1, full: true });
+    const counted = await operator.get(`${WAITING}/count`);
+    expect(await counted.json()).toEqual({ count: 1 });
+    const missing = await shapeOf(await new Browser(server).get('/api/identity/nowhere'));
+    expect(await shapeOf(await new Browser(server).get(`${WAITING}/count`))).toEqual(missing);
+  });
+});
+
+describe('直した所: 鍵の入れ替えの手順', () => {
+  it('版の付いた暗号文がある表は、前の鍵を消す前に確かめる表に、すべて載っている', async () => {
+    const found = await env.DB.prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE '%email_key_version%'",
+    ).all<{ name: string }>();
+    const line = env.RELEASE_DOC.split('\n').find((text) => text.includes('行があるのは')) ?? '';
+    expect(found.results.length).toBeGreaterThan(0);
+    for (const { name } of found.results) expect(line).toContain(`\`${name}\``);
   });
 });
