@@ -41,7 +41,8 @@ import { HistoryScreen } from './history-form.tsx';
 import { LinkScreen } from './link.tsx';
 import { ListPane, type Picked } from './list.tsx';
 import { calledName, type Delivery, vaultName } from './messages.ts';
-import { type MoneyChoice, MoneyPane } from './money.tsx';
+import { keepMoneyChoice, loadMoneyChoice } from './money-choice.ts';
+import { MoneyPane } from './money.tsx';
 import { KindChoice } from './kind-choice.tsx';
 import {
   HAS_MODAL,
@@ -137,7 +138,7 @@ export function LibraryScreens({
   const isSheet = route.screen === 'new' && (fixedKind ?? newKind) === null && narrow && HAS_MODAL;
   /** 製品を開いて戻っても、「確かめるもの」に絞ったままにする */
   const [unchecked, setUnchecked] = useState(false);
-  const [money, setMoney] = useState<MoneyChoice>({ view: null, way: 'type' });
+  const [money, setMoney] = useState(() => loadMoneyChoice());
   /** 期限・一覧・お金に戻ったときに伝えること。そこから離れたら消す */
   const [notice, setNotice] = useState<string | null>(null);
   /** 別の保管庫へ移した記録と、移した先で伝えること */
@@ -267,7 +268,10 @@ export function LibraryScreens({
         shown={inVault(items)}
         today={today}
         choice={money}
-        onChoice={setMoney}
+        onChoice={(choice) => {
+          setMoney(choice);
+          keepMoneyChoice(choice);
+        }}
       />
     ) : (
       <DeadlinesPane

@@ -84,6 +84,35 @@
   background: var(--ink);
 }
 
+/* 画面の中身ごと替える切り替え。下に並ぶ絞り込みの丸いボタンと見分けられるように、幅いっぱいの見出しの形にする */
+.view-switch {
+  display: flex;
+  flex: none;
+  padding: 0 20px;
+  margin-top: 6px;
+  border-bottom: 2px solid var(--line);
+}
+
+.view-switch button {
+  flex: 1;
+  min-height: 52px;
+  padding: 0 8px;
+  margin-bottom: -2px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--quiet);
+  background: none;
+  border: 0;
+  border-bottom: 5px solid transparent;
+  cursor: pointer;
+}
+
+.view-switch [aria-pressed='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
 /* マウスでは横に送りにくいので、折り返す */
 @media (min-width: 800px) {
   .filter {
@@ -298,6 +327,10 @@
 /* `.chips` より優先する */
 .chips.holder-filter {
   padding: 4px 20px 14px;
+}
+
+.view-switch + .chips.holder-filter {
+  padding-top: 16px;
 }
 
 .asset-groups {
