@@ -232,12 +232,23 @@ describe('人が直す', () => {
     expect(setShownQuote(plain, shown, quoteOf(1, day), NOW, date('2026-12-01'))).toBe('changed');
   });
 
-  it('値段の記録がなければ、いままでと同じに直り、印も残さない', () => {
-    const own = { ...plain, quotes: [quoteOf(1)] };
-    const removed = done(removeShownQuote(own, own, TODAY, NOW));
-    expect(removed).not.toHaveProperty('quotes');
-    expect(removed).not.toHaveProperty('quotesGone');
-    expect(done(setShownQuote(own, own, quoteOf(2), NOW, TODAY)).quotes).toEqual([quoteOf(2)]);
+  it('値段の記録と同じか、後のものが銘柄の記録にあっても、消したものと日付を直したものは戻らない', () => {
+    const day = date('2026-12-27');
+    for (const own of [quoteOf(2800), quoteOf(2850, TODAY, NOW + HOUR)]) {
+      const product = { ...plain, quotes: [own] };
+      const sheet = sheetOf(quoteOf(2800));
+      expect(show(product, sheet)).toBe(product);
+      const removed = done(removeShownQuote(product, product, TODAY, NOW - HOUR));
+      expect(show(removed, sheet).quotes).toBeUndefined();
+      const moved = done(setShownQuote(product, product, quoteOf(2800, day), NOW, TODAY));
+      expect(show(moved, sheet).quotes?.map(({ on }) => on)).toEqual([day]);
+    }
+  });
+
+  it('消した日に、遅れた時計で入れ直しても、消した印より後になる', () => {
+    const removed = done(removeShownQuote(plain, shown, TODAY, NOW));
+    const again = done(setShownQuote(removed, removed, quoteOf(3100, TODAY, 1), 1));
+    expect(show(again, sheet).quotes?.at(-1)).toEqual(quoteOf(3100, TODAY, NOW + 1));
   });
 
   it('写すと、値段も印もそのまま残る', () => {

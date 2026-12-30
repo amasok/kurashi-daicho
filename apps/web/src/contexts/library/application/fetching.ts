@@ -163,7 +163,14 @@ function waitingIn<Found>(shown: Shown, kind: { waiting: (product: Product) => F
   if (!product || product.deletedAt !== undefined || hasUnread(shown)) return undefined;
   const waiting =
     shown.pending &&
-    toEntry(shown, true, null, true, () => ({ how: 'wait', vault: null }))?.waiting;
+    toEntry(
+      shown,
+      true,
+      null,
+      true,
+      (product) => product,
+      () => ({ how: 'wait', vault: null }),
+    )?.waiting;
   return waiting && waiting.step !== 'send' ? undefined : kind.waiting(product);
 }
 

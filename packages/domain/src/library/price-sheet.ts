@@ -353,28 +353,28 @@ export function setShownQuote(
   now: number,
   before?: CalendarDate,
 ): ReturnType<typeof setQuote> {
-  const same = shown.quotes?.find(({ on }) => on === quote.on);
-  const later = { ...quote, checkedAt: Math.max(quote.checkedAt, (same?.checkedAt ?? 0) + 1) };
-  if (shown === product || before === undefined) {
-    return setQuote(product, shown === product ? quote : later, now, before);
-  }
-  if (!shown.quotes?.some(({ on }) => on === before)) return 'changed';
+  const { quotes = [] } = shown;
+  if (before !== undefined && !quotes.some(({ on }) => on === before)) return 'changed';
+  const same = quotes.find(({ on }) => on === quote.on);
+  const gone = product.quotesGone?.find(({ on }) => on === quote.on);
+  const floor = Math.max(same?.checkedAt ?? -1, gone?.at ?? -1);
+  const later = { ...quote, checkedAt: Math.max(quote.checkedAt, floor + 1) };
   const isOwn = product.quotes?.some(({ on }) => on === before);
   const written = setQuote(product, later, now, isOwn ? before : undefined);
-  if (typeof written === 'string' || before === quote.on) return written;
+  if (typeof written === 'string' || before === undefined || before === quote.on) return written;
   return sized(product, withGone(written, shown, before, now));
 }
 
-/** 人が、見えている値段を消す */
-export function removeShownQuote(
+/**
+ * 人が、見えている値段を消す。消した印は、いつも残す。値段の記録に同じものがあって見えていないだけのことも、
+ * 移す前の保管庫の記録にあって、この人には開けないこともあるため
+ */
+export const removeShownQuote = (
   product: Product,
   shown: AnyProduct,
   on: CalendarDate,
   now: number,
-): Product | 'too-large' {
-  const removed = removeQuote(product, on, now);
-  return shown === product ? removed : sized(product, withGone(removed, shown, on, now));
-}
+): Product | 'too-large' => sized(product, withGone(removeQuote(product, on, now), shown, on, now));
 
 /**
  * 見えている値段を、銘柄の記録に写す。確かめていない印も写す。人が確かめたときと、ID が変わるときに使う。

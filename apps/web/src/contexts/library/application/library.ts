@@ -12,6 +12,7 @@ import {
   type Product,
   type ProductFile,
   sameContent,
+  withShownQuotes,
 } from '@torisetsu/domain/library';
 import { nextRound, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { OpenedVault } from '../../vault/index.ts';
@@ -105,6 +106,7 @@ import {
   type Shelved,
   type Shown,
 } from './shelf.ts';
+import { createShownPrices, isHiddenRecord, type Origin } from './shown-prices.ts';
 import { type SiteImages, siteImagesFor } from './site-images.ts';
 import { sitePictureKind } from './site-pictures.ts';
 import {
@@ -356,6 +358,14 @@ export function createLibrary(ports: LibraryPorts) {
   const activeOf = ({ shelves }: Opened): readonly Shelf[] =>
     shelves.filter((shelf) => !isPaused(shelf));
   const fileShelves = new WeakMap<Shelf, FileShelf>();
+  const pricesOf = createShownPrices();
+  /** いま見せているものの、記録のままの中身。直すときの元にする */
+  let stored: ReadonlyMap<string, Product | NewerProduct> = new Map();
+  /** 移した先の記録の ID → 移す前の記録。前の版の画面は、見えている値段を写さずに移す */
+  let movedFromIds: ReadonlyMap<string, readonly Origin[]> = new Map();
+  /** 値段の記録を合わせて、画面に見せる形にする。返したものは、記録としては書かない */
+  const withPrices = <T extends Product | NewerProduct>(shelf: Shelf, id: string, product: T): T =>
+    pricesOf(product, [{ shelf, id }, ...(movedFromIds.get(id) ?? [])]);
   const filesOf = (shelf: Shelf): FileShelf => {
     const files = fileShelves.get(shelf);
     if (!files) throw new LibraryError('trouble');
@@ -422,21 +432,37 @@ export function createLibrary(ports: LibraryPorts) {
 
   function show(mine: Opened, change: Partial<LibraryState> = {}): void {
     const { shelves } = mine;
+    const movedIds = movedIdsOf(mine);
+    const origins = new Map<string, Origin[]>();
+    for (const [id, to] of movedIds) {
+      const shelf = shelves.find((found) => found.products().has(id));
+      if (shelf) origins.set(to, [...(origins.get(to) ?? []), { shelf, id }]);
+    }
+    movedFromIds = origins;
+    const kept = new Map<string, Product | NewerProduct>();
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
     const entries = shelves.flatMap((shelf) =>
       [...shelf.products().values()].flatMap((shown) => {
-        const entry = toEntry(shown, isComplete(shelf), shelf.checkedAt(), canChange(shelf), (to) =>
-          movedFrom(mine, shelf, to),
+        if (isHiddenRecord(shown)) return [];
+        const { id } = shown;
+        const entry = toEntry(
+          ...([shown, isComplete(shelf), shelf.checkedAt(), canChange(shelf)] as const),
+          (product) => {
+            kept.set(id, product);
+            return withPrices(shelf, id, product);
+          },
+          (to) => movedFrom(mine, shelf, to),
         );
         return entry ? { ...entry, vaultId: shelf.vault.id } : [];
       }),
     );
+    stored = kept;
     const products = shelves.flatMap((shelf) => [...shelf.products().values()]);
     const leftovers = mine.ended.flatMap(leftoversOf);
     update({
       ...change,
       entries,
-      movedIds: movedIdsOf(mine),
+      movedIds,
       complete: shelves.length > 0 && shelves.every(isComplete),
       unread: products.filter(
         (shown) => hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
@@ -1439,7 +1465,9 @@ export function createLibrary(ports: LibraryPorts) {
     if (mine !== opened || !from || !to || from === to) return 'trouble';
     if (!canChange(from)) return 'view-only';
     if (!canChange(to)) return 'destination-unavailable';
-    const sealed = await sealMove(from, to, { id, version, generation });
+    const sealed = await sealMove(from, to, { id, version, generation }, (found) =>
+      withShownQuotes(found, withPrices(from, id, found)),
+    );
     if (typeof sealed === 'string') return sealed;
     const { product } = sealed;
     const source = choiceOf(mine, from);
@@ -1811,9 +1839,12 @@ export function createLibrary(ports: LibraryPorts) {
             if (!position?.complete || shown.some(hasUnread)) return [];
             const { generation, after } = position;
             const products = () =>
-              shown.flatMap(({ id, contents: { copy } }) =>
-                copy ? [{ id, product: copy.product }] : [],
-              );
+              shown.flatMap((each) => {
+                const { copy } = each.contents;
+                return copy && !isHiddenRecord(each)
+                  ? [{ id: each.id, product: copy.product }]
+                  : [];
+              });
             return [{ id: shelf.vault.id, generation, change: after, products }];
           }),
 
@@ -1874,15 +1905,21 @@ export function createLibrary(ports: LibraryPorts) {
     edit(id?: string): ProductEditor {
       const accountId = opened?.account.accountId ?? '';
       const entry = state.entries.find((found) => found.id === id);
-      const start = entry && !entry.locked ? (entry.product as Product) : null;
+      const start = entry && !entry.locked ? (stored.get(entry.id) as Product) : null;
       return createEditor(
         { keep: (...args) => keepInput(accountId, ...args), now },
-        id !== undefined && start ? { id, start } : null,
+        entry && start ? { id: entry.id, start, shown: entry.product as Product } : null,
       );
     },
 
     /** 期限・支払い・更新と金額の記録を、1 つずつ変える */
-    entries: createEntries({ amend: documents.amend, now }),
+    entries: createEntries({
+      ...{ amend: documents.amend, now },
+      shown: (id, product) => {
+        const shelf = opened?.shelves.find((found) => found.products().has(id));
+        return shelf ? withPrices(shelf, id, product) : product;
+      },
+    }),
 
     photos: ports.photos,
     /** 人が頼んだときに、公式サイトの画像を取ってくる */
@@ -1979,9 +2016,13 @@ export function createLibrary(ports: LibraryPorts) {
         mine && [...mine.shelves, ...mine.ended].find((shelf) => shelf.products().has(id));
       const to = mine?.shelves.find(({ vault }) => vault.id === mine.account.vaults[0]?.id);
       if (!mine || !from || !to) return 'trouble';
-      const moved = await moveOut(id, seen, placeFor(from), placeFor(to), (newId) => {
-        readopt(mine, id, to, newId);
-      });
+      const moved = await moveOut(
+        ...([id, seen, placeFor(from), placeFor(to)] as const),
+        (product) => withShownQuotes(product, withPrices(from, id, product)),
+        (newId) => {
+          readopt(mine, id, to, newId);
+        },
+      );
       if (typeof moved === 'string') return moved;
       if (mine !== opened) return moved.problem;
       if (moved.lost.length > 0) update({ lost: [...state.lost, ...moved.lost] });
@@ -2110,11 +2151,16 @@ export function createLibrary(ports: LibraryPorts) {
 
     /** エージェントが入れた内容は合っている。画面に出していた内容から変わっていたら、見直してもらう */
     confirm: ({ id, product: seen }: ProductEntry): Promise<WriteProblem | null> =>
-      change(id, async (shown, _shelved, { vault, checkedAt }) => {
+      change(id, async (shown, _shelved, shelf) => {
         const latest = editable(latestOf(shown));
         if (!latest || hasUnread(shown)) return 'locked';
-        if (!sameContent(latest, seen as Product)) return 'changed';
-        const checked = { ...markChecked(latest), editedAt: now() };
+        const priced = withPrices(shelf, id, latest);
+        if (!sameContent(priced, seen as Product)) return 'changed';
+        // エージェントがまとめて入れた値段は、確かめたものとして、この記録に写す
+        const copied = withShownQuotes(latest, priced);
+        if (copied === latest && priced !== latest) return 'too-large';
+        const { vault, checkedAt } = shelf;
+        const checked = { ...markChecked(copied), editedAt: now() };
         const product = tidied(shown, checked, checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };
@@ -2173,7 +2219,7 @@ export function createLibrary(ports: LibraryPorts) {
         const { vault } = shelf;
         const mine = editable(latestOf(shown));
         if (!mine) return 'locked';
-        const product = withDeletion(mine, null);
+        const product = withDeletion(withShownQuotes(mine, withPrices(shelf, id, mine)), null);
         if (!shown.copy) return { put: [await rewrite(vault, shown, product)] };
         // 完全に消した製品と同じ ID では、登録し直せない
         const fresh: Shown = { ...BLANK, id: crypto.randomUUID(), contents: EMPTY };
@@ -2296,10 +2342,12 @@ export function createLibrary(ports: LibraryPorts) {
         const { id, pending } = shown;
         if (!pending) return [];
         const waiting = new Set(pending.files.map((file) => file.id));
+        const product = latestOf(shown)?.product;
+        const shelf = mine?.shelves.find(({ vault }) => vault.id === vaultId);
         return [
           {
             ...{ id, vaultId },
-            product: latestOf(shown)?.product ?? null,
+            product: (product && shelf ? withPrices(shelf, id, product) : product) ?? null,
             // 前から端末にあった分も、同じ中身を引き継いでいる
             revisions: [contentMark(pending), mine?.adopted.get(id)?.revisions ?? []].flat(),
             includes: (file: ProductFile) => waiting.has(file.id),

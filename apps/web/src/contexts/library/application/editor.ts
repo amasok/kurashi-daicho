@@ -1,4 +1,4 @@
-import type { Product } from '@torisetsu/domain/library';
+import { type Product, withShownQuotes } from '@torisetsu/domain/library';
 import type { Choices } from './outbox.ts';
 import { applyInput, type ProductInput } from './product-input.ts';
 import type { Overlap, WriteProblem } from './state.ts';
@@ -21,6 +21,8 @@ export type SaveResult =
 export interface ProductEditor {
   /** 直し始めたときの内容。新しい製品なら null */
   readonly start: Product | null;
+  /** `start` に、見えている値段を合わせたもの。通貨や種類を替えてよいかを決めるのに使う */
+  readonly shown: Product | null;
   /** @param vaultId 新しく登録する保管庫。なければ、自分だけの保管庫 */
   save(input: ProductInput, chosen?: Chosen, vaultId?: string): Promise<SaveResult>;
 }
@@ -28,7 +30,8 @@ export interface ProductEditor {
 /**
  * 1 回の登録か編集。入力した画面が閉じるまで使う。
  * 続けて呼ばない。前の保存が終わるのを、画面が待つ。
- * @param start 直し始めたときの内容
+ * @param existing.start 直し始めたときの内容
+ * @param existing.shown それに、見えている値段を合わせたもの
  */
 export function createEditor(
   ports: {
@@ -41,15 +44,17 @@ export function createEditor(
     ) => Promise<SaveResult>;
     readonly now: () => number;
   },
-  existing: { readonly id: string; readonly start: Product } | null,
+  existing: { readonly id: string; readonly start: Product; readonly shown: Product } | null,
 ): ProductEditor {
   const start = existing?.start ?? null;
   let id = existing?.id ?? crypto.randomUUID();
   let base = start;
+  let origin = start;
   return {
     start,
+    shown: existing?.shown ?? null,
     async save(input, chosen, vaultId) {
-      const product = applyInput(base ?? start, input, ports.now());
+      const product = applyInput(base ?? origin, input, ports.now());
       if (!product) return { status: 'failed', problem: 'invalid' };
       const result = await ports.keep(id, base, product, chosen, vaultId);
       if (result.status === 'saved') base = product;
@@ -57,6 +62,8 @@ export function createEditor(
         // 完全に消した製品と同じ ID では、登録し直せない
         id = crypto.randomUUID();
         base = null;
+        // 値段の記録から引けなくなるので、見えていた値段を写す
+        origin = existing && withShownQuotes(existing.start, existing.shown);
       }
       return result;
     },
