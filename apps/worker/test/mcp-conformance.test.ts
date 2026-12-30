@@ -316,6 +316,7 @@ describe('公式のクライアント', () => {
         ['record_care', false],
         ['record_fuel', false],
         ['record_trade', false],
+        ['set_fund_plan', false],
         ['update_product', false],
         ['list_stale_assets', true],
         ['update_assets', false],

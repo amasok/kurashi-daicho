@@ -117,7 +117,7 @@ function AskedForm({
               <Confirm
                 key={`${round.kind} ${round.lotId} ${round.month}`}
                 label={`${ownerOf(product, round)}の、${monthName(round.month)}の${ROUND_NAMES[round.kind]}を飛ばす`}
-                question="買われなかったことにします。この月の値段は、もう頼みません。後で足すときは、「買った・売った」で記録します。"
+                question="買われなかったことにします。この月の値段は、もう頼みません。後で足すときは、「売買を足す」で記録します。"
                 answer="飛ばす"
                 disabled={!writable}
                 action={() =>
@@ -183,9 +183,9 @@ const BLOCK_TEXTS: Record<PersonBlock, string> = {
   'earlier-stopped':
     '再投資の口数は、その前の分で決まります。「資産の更新」で、「要確認」の付いた前の日を先に決めてください。',
   'unknown-held':
-    'この日に持っていた口数が分からないので、再投資の分は計算できません。「買った・売った」で足してから、下の「飛ばす」を押してください。',
+    'この日に持っていた口数が分からないので、再投資の分は計算できません。「売買を足す」で足してから、下の「飛ばす」を押してください。',
   'in-folded':
-    'この日のあたりの売買は、もう合計にまとめてあるので、間に足せない分があります。「買った・売った」の「実際の数に合わせる」で数を直してから、下の「飛ばす」を押してください。',
+    'この日のあたりの売買は、もう合計にまとめてあるので、間に足せない分があります。「売買を足す」の「実際の数に合わせる」で数を直してから、下の「飛ばす」を押してください。',
 };
 const ROUND_NAMES: Record<Round['kind'], string> = { plan: '積立', reinvest: '再投資' };
 

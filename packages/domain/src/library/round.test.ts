@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { editedByAgent, markChecked, uncheckedItems } from './agent-mark.ts';
 import { addLot, removeLot, replaceLot, withAsset } from './asset-record.ts';
 import { heldLot } from './holding.ts';
+import { planKey } from './items.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
 import {
@@ -15,6 +16,7 @@ import {
   roundTradeId,
   setPlan,
   skipRound,
+  withPlan,
 } from './round-record.ts';
 import { dueRounds, nextRound, runningPlanOf, pastDates, settlesOn, trackOf } from './round.ts';
 import { careIdOf, date, fund, stock } from './test-support.ts';
@@ -358,6 +360,44 @@ describe('設定を替える', () => {
     expect(distribution).toBeDefined();
     expect(refused({ ...fund, asset }, { reinvest })).toBe('invalid');
     expect(refused(stock, {})).toBe('invalid');
+  });
+
+  it('エージェントが変えた設定の印は、人が持ち分を直しても残り、設定を決め直すか、持ち分を消すと外れる', () => {
+    const plan = { amount: 10_000, day: 25, from: '2027-01' };
+    const after = done(withPlan(fund, HARUTO, input({ plan }), NOW));
+    const marked = editedByAgent(fund, after, '架空', NOW, undefined, [planKey(HARUTO)]);
+    expect(uncheckedItems(marked)).toEqual([`lot:${HARUTO}`, planKey(HARUTO)]);
+    // withPlan は、人が確かめたことにしない
+    const again = done(withPlan(marked, HARUTO, input({ plan: { ...plan, amount: 5 } }), NOW));
+    expect(uncheckedItems(again)).toEqual(uncheckedItems(marked));
+
+    const edited = done(replaceLot(marked, { id: HARUTO, quantity: 5 }, NOW));
+    expect(uncheckedItems(edited)).toEqual([planKey(HARUTO)]);
+    expect(uncheckedItems(set(marked, { plan: { ...plan, amount: 5 } }))).toEqual([]);
+    expect(uncheckedItems(removeLot(marked, HARUTO, NOW))).toEqual([]);
+
+    const merge = (mine: Product) => {
+      const result = mergeProducts({ base: fund, mine, theirs: marked });
+      if (result.status !== 'merged') throw new Error(result.status);
+      return uncheckedItems(result.product);
+    };
+    expect(merge({ ...fund, note: '架空のメモ', editedAt: NOW })).toContain(planKey(HARUTO));
+    expect(merge(done(removeLot(fund, MIO, NOW)))).toContain(planKey(HARUTO));
+  });
+
+  it('決算の月だけを変えた印も、銘柄のほかの項目を直しても残り、まとめても残る', () => {
+    const distribution = { day: 20, months: [3, 6, 9, 12] };
+    const after = done(withPlan(fund, HARUTO, input({ distribution }), NOW));
+    const marked = editedByAgent(fund, after, '架空', NOW, undefined, [planKey(HARUTO)]);
+    const { type = 'fund' } = fund.asset ?? {};
+    const edited = done(withAsset(marked, { type, region: '架空の地域' }, NOW));
+    expect(uncheckedItems(edited)).toEqual([planKey(HARUTO)]);
+    const months = { distribution: { day: 20, months: [6, 12] } };
+    expect(uncheckedItems(set(marked, months))).toEqual([]);
+    const mine = { ...fund, note: '架空のメモ', editedAt: NOW };
+    const result = mergeProducts({ base: fund, mine, theirs: marked });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(uncheckedItems(result.product)).toContain(planKey(HARUTO));
   });
 
   it('持ち分を直しても設定は残り、消すと進み具合も消える', () => {

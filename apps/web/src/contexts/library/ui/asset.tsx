@@ -1,5 +1,7 @@
 import {
   type Asset,
+  type Assumed,
+  type AssumedBy,
   type AssetTotal,
   assetTotal,
   bondOf,
@@ -32,12 +34,14 @@ import {
   oneLine,
   type Quote,
   quotesOf,
+  rateGaps,
   type Round,
   runningPlanOf,
   SPLIT_ORIGIN,
   totalWeight,
   type TradeRow,
   tradeRows,
+  withAssumedRates,
   assetPriceOf,
 } from '@torisetsu/domain/library';
 import { type Currency, latestRate } from '@torisetsu/domain/rates';
@@ -54,17 +58,12 @@ import {
   typeName,
   weightText,
 } from '../application/asset-input.ts';
-import { faceOf } from '../application/assets.ts';
+import { estimatedIn, estimatesIn, faceOf } from '../application/assets.ts';
 import { monthName } from '../application/plan-input.ts';
 import { rateText as yearlyRateText, usdRateText } from '../application/price.ts';
+import { rateGuide } from '../application/rate-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
-import {
-  canEditTrade,
-  type TradeMark,
-  tradeMarks,
-  tradeName,
-  unratedAt,
-} from '../application/trade-input.ts';
+import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
 import { AboutYen, Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
 import { wrapperText } from './asset-fields.tsx';
@@ -161,8 +160,11 @@ export function AssetFigures({
 function DollarFigures({
   total: { value, cost, gain },
   yen,
+  isEstimate,
   blank,
 }: {
+  /** 円の買った額に、いまのレートで補った分が入っている */
+  isEstimate: boolean;
   /** セント */
   total: AssetTotal;
   yen: AssetTotal;
@@ -205,7 +207,7 @@ function DollarFigures({
               <Dollars cents={cost} />
               {yen.cost !== undefined && (
                 <span>
-                  買った日のレートで <Amount value={yen.cost} />
+                  {isEstimate ? '円では 約' : '買った日のレートで'} <Amount value={yen.cost} />
                 </span>
               )}
             </dd>
@@ -220,7 +222,8 @@ function DollarFigures({
 export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'today'>) {
   const { product } = entry;
   const { rates, isReady } = useRatesFor([entry]);
-  const lots = heldLots(product);
+  const counted = withAssumedRates(product, rateGuide(rates, today));
+  const lots = heldLots(counted.product);
   if (lots.length === 0 || isDisposed(entry)) return null;
   if (lots.every(isEmptied)) return <p className="note">いまは、1 つも持っていません。</p>;
   const price = assetPriceOf(product, today);
@@ -233,11 +236,13 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   const yen = assetTotal(figures);
   const total = isUsd ? dollarTotal(figures) : yen;
   const { value, cost, gain, unvalued, uncosted } = total;
+  const estimated = estimatesIn(estimatedIn(counted, lots, figures), yen);
   return (
     <>
       {isUsd ? (
         <DollarFigures
           {...{ total, yen }}
+          isEstimate={estimated > 0}
           blank={price === undefined ? '値段がまだです' : MISMATCHED}
         />
       ) : (
@@ -269,6 +274,12 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
       {uncosted > 0 && cost !== undefined && (
         <p className="aside">
           買値のない持ち分が {uncosted} つあり、{gain ? '差' : '買った額'}に入れていません。
+        </p>
+      )}
+      {estimated > 0 && (
+        <p className="aside">
+          買った日のレートが分からない持ち分が {estimated} つあり、
+          {yen.gain ? '円での差' : '円での買った額'}は、いまのレートで計算した目安です。
         </p>
       )}
       {yen.unrated > 0 && (
@@ -337,10 +348,10 @@ export function AssetSections({
       {isDollar(product.asset) && isReady && (
         <RateNote rate={latestRate(rates, props.today)} today={props.today}>
           {/* 円での差と、入った配当の円 */}
-          差と、入った配当の円は、その日のレートで計算しています。
+          差と、入った配当の円は、分かるものは、その日のレートで計算しています。
         </RateNote>
       )}
-      <Lots {...props} usdSen={latestRate(rates, props.today)?.sen} />
+      <Lots {...props} usdSen={latestRate(rates, props.today)?.sen} {...{ rates, isReady }} />
       <BondFacts {...props} />
       <Dividends {...props} countsBenefits={countsBenefits} />
       <Benefits {...props} />
@@ -355,16 +366,26 @@ export function AssetSections({
 export const canChange = ({ entry, disabled }: Pick<SectionProps, 'entry' | 'disabled'>): boolean =>
   !disabled && !isDisposed(entry);
 
+/** 記録にないレートを補った、計算に使う銘柄 */
+type CountedAsset = Assumed<ProductEntry['product']>;
+
 /** 見出しと、読み上げで使う名前 */
 const lotName = ({ holder }: Pick<HeldLot, 'holder'>): string =>
   holder === undefined ? '持ち分' : `${oneLine(holder)}の分`;
 
-function Lots(props: SectionProps & { usdSen: number | undefined }) {
+function Lots(
+  props: SectionProps & {
+    usdSen: number | undefined;
+  } & ReturnType<typeof useRatesFor>,
+) {
   const { entry, today, navigation } = props;
   const { product } = entry;
   const { asset } = product;
+  const counted = withAssumedRates(product, rateGuide(props.rates, today));
   // 売り切ったものは、最後に置く
-  const lots = heldLots(product).sort((a, b) => Number(isEmptied(a)) - Number(isEmptied(b)));
+  const lots = heldLots(counted.product).sort(
+    (a, b) => Number(isEmptied(a)) - Number(isEmptied(b)),
+  );
   const canEdit = canChange(props);
   const title = isGold(asset) ? '持っている分' : '持ち分';
   const hidden = useAmountsHidden();
@@ -383,7 +404,7 @@ function Lots(props: SectionProps & { usdSen: number | undefined }) {
         )}
       </SectionHead>
       {lots.map((lot, index) => {
-        const card = { entry, lot, price, usdSen: props.usdSen };
+        const card = { entry, lot, price, usdSen: props.usdSen, assumed: counted.by };
         const { account } = lot;
         const name = `${lotName(lot)}（${[account && oneLine(account), hidden ? `${String(index + 1)} つ目` : holdingText(asset, lot)].filter(Boolean).join('、')}）`;
         return (
@@ -398,37 +419,30 @@ function Lots(props: SectionProps & { usdSen: number | undefined }) {
                 直す
               </navigation.Link>
             )}
-            {canEdit && isDollar(asset) && <Unrated {...{ entry, lot, name, navigation }} />}
+            {isDollar(asset) && props.isReady && !isDisposed(entry) && (
+              <RateNotice {...{ entry, counted, lot, name, navigation, canEdit }} />
+            )}
             {lot.quantity === undefined && lot.isTraded && (
               <p className="note">
                 売買の記録と、持っている数が合わないので、合計に入れていません。
-                {canEdit && '「買った・売った」の「実際の数に合わせる」で直せます。'}
+                {canEdit && '「売買を足す」の「実際の数に合わせる」で直せます。'}
               </p>
             )}
             {!isDisposed(entry) && (
               <LotPlan product={product} lot={lot.start} today={today} due={due} />
             )}
-            {canEdit && (
+            {canEdit && hasRounds(product) && (
               <div className="lot-actions">
                 <navigation.Link
-                  to={newTradePath(entry.id, lot.id)}
+                  to={planPath(entry.id, lot.id)}
                   className="button button-small"
-                  aria-label={`${name}を、買った・売った`}
+                  aria-label={`${name}の、積立・再投資`}
                 >
-                  買った・売った
+                  積立・再投資
                 </navigation.Link>
-                {hasRounds(product) && (
-                  <navigation.Link
-                    to={planPath(entry.id, lot.id)}
-                    className="button button-small"
-                    aria-label={`${name}の、積立・再投資`}
-                  >
-                    積立・再投資
-                  </navigation.Link>
-                )}
               </div>
             )}
-            <Trades {...props} lot={lot} name={name} canEdit={canEdit} />
+            <Trades {...props} {...{ counted, lot, name, canEdit }} />
           </div>
         );
       })}
@@ -439,16 +453,26 @@ function Lots(props: SectionProps & { usdSen: number | undefined }) {
   );
 }
 
-/** 円での差が出ない持ち分から、レートを入れる所へつなぐ */
-function Unrated({
-  entry: { id, product },
+/** 円の差に使ったレートが、人の入れたものでないことを伝え、入れる所へつなぐ */
+function RateNotice({
+  entry: { id },
+  counted,
   lot,
   name,
   navigation,
-}: Pick<SectionProps, 'entry' | 'navigation'> & { lot: HeldLot; name: string }) {
-  if (isEmptied(lot) || lot.unitCost === undefined || lot.yenCost !== undefined) return null;
-  const at = unratedAt(product, lot.start);
-  if (!at) return null;
+  canEdit,
+}: Pick<SectionProps, 'entry' | 'navigation'> & {
+  counted: CountedAsset;
+  lot: HeldLot;
+  name: string;
+  canEdit: boolean;
+}) {
+  if (isEmptied(lot) || lot.unitCost === undefined) return null;
+  const gaps = rateGaps(counted, lot.start);
+  // 人に入れてほしいのは、その日のレートでは補えなかった所
+  const gap = gaps.find(({ by }) => by !== 'day') ?? gaps[0];
+  if (!gap || (gap.by === undefined && !canEdit)) return null;
+  const { at, by } = gap;
   const to =
     at === 'lot'
       ? lotPath(id, lot.id)
@@ -457,12 +481,17 @@ function Unrated({
         : tradePath(id, at.tradeId);
   return (
     <p className="aside lot-notice">
-      {at === 'adjust'
-        ? 'まとめた古い売買に、レートの分からないものがあります。'
-        : '買った日のレートを入れると、円の差が出ます。'}
-      <navigation.Link to={to} className="section-action" aria-label={`${name}のレートを入れる`}>
-        {at === 'adjust' ? '「実際の数に合わせる」で入れる' : 'レートを入れる'}
-      </navigation.Link>
+      {at === 'adjust' && by !== 'day' && 'まとめた古い売買に、レートの分からないものがあります。'}
+      {by === undefined
+        ? at !== 'adjust' && '買った日のレートを入れると、円の差が出ます。'
+        : by === 'day'
+          ? '円の差は、買った日のレートを自動で使っています。'
+          : '買った日のレートが分からないので、円の差は、いまのレートで計算した目安です。'}
+      {canEdit && (
+        <navigation.Link to={to} className="section-action" aria-label={`${name}のレートを入れる`}>
+          {at === 'adjust' ? '「実際の数に合わせる」で入れる' : 'レートを入れる'}
+        </navigation.Link>
+      )}
     </p>
   );
 }
@@ -568,66 +597,143 @@ function LotPlan({
   );
 }
 
-/** 1 つの持ち分の売買。新しい順に、その後の数と平均の買値を添える */
+/**
+ * 1 つの持ち分の売買。新しい順に、その後の数と平均の買値を添え、最後に、はじめに入れた分を置く。売買がまだなくても、
+ * 残せることが分かるように出す
+ */
 function Trades({
   entry: { id, product },
+  counted,
   navigation,
   lot,
   name,
   canEdit,
 }: Pick<SectionProps, 'entry' | 'navigation'> & {
+  counted: CountedAsset;
   lot: HeldLot;
   name: string;
   canEdit: boolean;
 }) {
-  if (!lot.isTraded) return null;
-  const rows = tradeRows(product, lot.start);
+  const { start } = lot;
+  const rows = tradeRows(counted.product, start);
   return (
-    <details className="more-fields lot-trades">
-      <summary>
-        売買の記録 {rows.length} 件<span className="visually-hidden">（{name}）</span>を見る
-      </summary>
-      <ul className="rows">
-        {rows.map((row) => {
-          const { item } = row;
-          const shown = 'trade' in item ? item.trade : item.sum;
-          return (
-            <HistoryRow
-              key={shown.id}
-              to={
-                canEdit && 'trade' in item && canEditTrade(product, item.trade)
-                  ? tradePath(id, item.trade.id)
-                  : null
-              }
-              Link={navigation.Link}
-              title={tradeTitle(row)}
-              details={[<TradeDetails key="details" row={row} asset={product.asset} />]}
-              amount={
-                row.dollarGain !== undefined ? (
-                  <>
-                    差 <Dollars cents={row.dollarGain} isSigned />
-                    {row.gain !== undefined && (
-                      <span>
-                        円では <Amount value={row.gain} isSigned />
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  row.gain !== undefined && (
+    <div className="lot-trades">
+      <div className="lot-trades-head">
+        <h4>売買の記録</h4>
+        {canEdit && (
+          <navigation.Link
+            to={newTradePath(id, lot.id)}
+            className="button button-small"
+            aria-label={`${name}の売買を足す`}
+          >
+            売買を足す
+          </navigation.Link>
+        )}
+      </div>
+      <details className="more-fields">
+        <summary>
+          {rows.length + 1} 件<span className="visually-hidden">（{name}の売買の記録）</span>を見る
+        </summary>
+        <ul className="rows">
+          {rows.map((row) => {
+            const { item } = row;
+            const shown = 'trade' in item ? item.trade : item.sum;
+            return (
+              <HistoryRow
+                key={shown.id}
+                to={
+                  canEdit && 'trade' in item && canEditTrade(product, item.trade)
+                    ? tradePath(id, item.trade.id)
+                    : null
+                }
+                Link={navigation.Link}
+                title={tradeTitle(row)}
+                details={[
+                  <TradeDetails
+                    key="details"
+                    row={row}
+                    asset={product.asset}
+                    assumed={counted.by}
+                  />,
+                ]}
+                amount={
+                  row.dollarGain !== undefined ? (
                     <>
-                      差 <Amount value={row.gain} isSigned />
+                      差 <Dollars cents={row.dollarGain} isSigned />
+                      {row.gain !== undefined && (
+                        <span>
+                          円では <Amount value={row.gain} isSigned />
+                        </span>
+                      )}
                     </>
+                  ) : (
+                    row.gain !== undefined && (
+                      <>
+                        差 <Amount value={row.gain} isSigned />
+                      </>
+                    )
                   )
-                )
-              }
-            />
-          );
-        })}
-      </ul>
-      <p className="aside">
-        差は、売った額と、平均の買値との差です。手数料と税は入れない目安です。
-      </p>
-    </details>
+                }
+              />
+            );
+          })}
+          <HistoryRow
+            to={canEdit ? lotPath(id, lot.id) : null}
+            Link={navigation.Link}
+            title={startTitle(start)}
+            details={[
+              <StartDetails
+                key="details"
+                {...{ start, asset: product.asset }}
+                by={counted.by.get(start)}
+              />,
+            ]}
+          />
+        </ul>
+        {rows.length > 0 && (
+          <p className="aside">
+            差は、売った額と、平均の買値との差です。手数料と税は入れない目安です。
+          </p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+const startTitle = ({ boughtOn, split }: Lot): string =>
+  split
+    ? `${dateText(split.on)}に精錬分割で受け取った`
+    : boughtOn === undefined
+      ? 'はじめの分（日付なし）'
+      : `${dateText(boughtOn)}に買った`;
+
+/** はじめに入れた数と買値。直すと、その後の数と平均も変わる */
+function StartDetails({
+  start: { quantity, weight, cost, usdSen, split },
+  asset,
+  by,
+}: {
+  start: Lot;
+  asset: Asset | undefined;
+  by: AssumedBy | undefined;
+}) {
+  const countText = useCountText();
+  return (
+    <>
+      <span className="whole">
+        {countText(holdingText(asset, { quantity, ...(weight !== undefined && { weight }) }))}
+      </span>
+      {/* 分割したものの買値は、分割する前の重さのもの */}
+      {cost !== undefined && !split && (
+        <span className="whole">
+          {SPACE}
+          <Amount value={cost} currency={currencyIn(asset)} />
+          {isDollar(asset) && usdSen !== undefined && rateAside(usdSen, by)}
+        </span>
+      )}
+      <br />
+      はじめに入れた分
+    </>
   );
 }
 
@@ -646,8 +752,20 @@ function tradeTitle({ item }: TradeRow): string {
   return `${dateText(on)}${isTradeKind(kind) ? done[kind] : `：${oneLine(kind)}`}`;
 }
 
+/** 記録にあるレートと、補ったレートを見分けられるようにする */
+const rateAside = (sen: number, by: AssumedBy | undefined): string =>
+  `（1 ドル ${usdRateText(sen)}円${by === undefined ? '' : by === 'day' ? '、自動' : '、いまのレート'}）`;
+
 /** 「50 株 × 2,000円」と、その後 */
-function TradeDetails({ row, asset }: { row: TradeRow; asset: Asset | undefined }) {
+function TradeDetails({
+  row,
+  asset,
+  assumed,
+}: {
+  row: TradeRow;
+  asset: Asset | undefined;
+  assumed: CountedAsset['by'];
+}) {
   const countText = useCountText();
   const { item, quantity, average, isPast } = row;
   const { weight } = 'trade' in item ? item.trade : item.sum;
@@ -666,7 +784,7 @@ function TradeDetails({ row, asset }: { row: TradeRow; asset: Asset | undefined 
           {SPACE}
           {'trade' in item && item.trade.kind === 'adjust' && '平均 '}
           <Amount value={price} currency={currency} />
-          {usdSen !== undefined && `（1 ドル ${usdRateText(usdSen)}円）`}
+          {usdSen !== undefined && 'trade' in item && rateAside(usdSen, assumed.get(item.trade))}
         </span>
       )}
       <br />
@@ -692,9 +810,10 @@ interface CardProps {
   readonly price: number | undefined;
   /** いまの 1 ドルの銭。ドル建てだけに使う */
   readonly usdSen: number | undefined;
+  readonly assumed: CountedAsset['by'];
 }
 
-function LotCard({ entry: { product }, lot, price, usdSen }: CardProps) {
+function LotCard({ entry: { product }, lot, price, usdSen, assumed }: CardProps) {
   const { asset } = product;
   const countText = useCountText();
   const { value: yen, cost: yenCost, dollars } = lotFigures(product, lot, price, usdSen);
@@ -704,6 +823,7 @@ function LotCard({ entry: { product }, lot, price, usdSen }: CardProps) {
     .filter(Boolean)
     .join(SPACE);
   const isEmpty = isEmptied(lot);
+  const rateBy = assumed.get(lot.start);
   const differenceOf = (now: number | undefined, paid: number | undefined) =>
     now !== undefined && paid !== undefined && !isEmpty ? now - paid : undefined;
   const gain = differenceOf(value, cost);
@@ -762,10 +882,12 @@ function LotCard({ entry: { product }, lot, price, usdSen }: CardProps) {
             <span className="whole">{dateText(boughtOn)}に買った</span>
           </>
         )}
-        {dollars && !lot.isTraded && lot.start.usdSen !== undefined && (
+        {dollars && !lot.isTraded && lot.start.usdSen !== undefined && rateBy !== 'now' && (
           <>
             {SPACE}
-            <span className="whole">買った日は 1 ドル {usdRateText(lot.start.usdSen)}円</span>
+            <span className="whole">
+              買った日は 1 ドル {usdRateText(lot.start.usdSen)}円{rateBy && '（自動）'}
+            </span>
           </>
         )}
       </p>

@@ -185,7 +185,10 @@ test('金額を隠すと、配当の画面・直す画面・精錬分割・変�
   await expect(title(page, 'ほしぞら自動車')).toBeVisible();
   await sent(page);
   const edit = async (device: Page, amount: string, quantity: string) => {
-    await device.locator(`a[href="${lot ?? ''}"]`).click();
+    await device
+      .locator(`a[href="${lot ?? ''}"]`)
+      .first()
+      .click();
     await device.getByLabel('数（株）').focus();
     await device.getByLabel('数（株）').fill(quantity);
     await pressReady(device, '保存する');

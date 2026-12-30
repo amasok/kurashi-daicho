@@ -93,6 +93,11 @@ const CALLS = {
     price: 2700.5,
     lotId: '000000000001',
   },
+  set_fund_plan: {
+    ...{ id: ID, lotId: '000000000001', pastChecked: true },
+    monthly: { amount: 12_345, day: 5 },
+    reinvest: { day: 20, months: [6, 12] },
+  },
   find_reminders: { query: 'warm' },
   add_reminder: { name: 'rehearsal', repeat: 'daily', time: '08:00' },
 } as const;
@@ -105,6 +110,7 @@ const FOR_ASSETS: readonly string[] = [
   'update_assets',
   'update_prices',
   'record_trade',
+  'set_fund_plan',
 ];
 
 /**

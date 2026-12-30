@@ -1,5 +1,6 @@
 import {
   type Asset,
+  type Assumed,
   type AssetTotal,
   assetTotal,
   type CalendarDate,
@@ -26,13 +27,16 @@ import {
   needsQuotes,
   needsRate,
   oneLine,
+  rateGaps,
   type Quote,
   totalWeight,
+  withAssumedRates,
   assetPriceOf,
 } from '@torisetsu/domain/library';
 import { latestRate, type UsdRate } from '@torisetsu/domain/rates';
 import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
+import { rateGuide } from './rate-input.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
 
 // 「お金」の資産のまとめ (docs/assets.md の A-2)。額の計算は domain の `lotFigures` と `assetTotal`
@@ -94,7 +98,7 @@ export const hasLotOf = (product: Held, chosen: readonly Holder[]): boolean =>
 
 export interface AssetRow {
   readonly entry: ProductEntry;
-  /** 選んだ人の持ち分 */
+  /** 選んだ人の持ち分。記録にないレートを補ってあるので、保存には使わない */
   readonly lots: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
@@ -102,6 +106,8 @@ export interface AssetRow {
   readonly total: AssetTotal;
   /** ドル建てだけ。ドルの合計 (セント) */
   readonly dollars: AssetTotal | undefined;
+  /** 買った日のレートが分からず、買った額を、いまのレートで計算した持ち分。`estimatesIn` で数える */
+  readonly estimated: readonly LotFigures[];
 }
 
 export interface AssetList {
@@ -122,6 +128,29 @@ export const ratelessIn = (rows: readonly Pick<AssetRow, 'figures'>[]): number =
   rows
     .flatMap(({ figures }) => figures)
     .filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined).length;
+
+/**
+ * 買った額を、いまのレートで計算した持ち分
+ * @param figures `lots` と同じ並び
+ */
+export const estimatedIn = (
+  counted: Assumed<Held>,
+  lots: readonly HeldLot[],
+  figures: readonly LotFigures[],
+): readonly LotFigures[] =>
+  counted.by.size === 0
+    ? []
+    : figures.filter(({ cost = 0 }, index) => {
+        const start = lots[index]?.start;
+        return cost > 0 && start && rateGaps(counted, start).some(({ by }) => by === 'now');
+      });
+
+/** `total` の差に入っている目安の数。差がなく、買った額を見せるときは、そこに入っている数 */
+export const estimatesIn = (
+  estimated: readonly LotFigures[],
+  total: Pick<AssetTotal, 'value'>,
+): number =>
+  estimated.filter(({ value }) => total.value === undefined || value !== undefined).length;
 
 /** 額の多い順。額のないものは最後で、同じなら名前の順。金額を隠している間は、名前だけで並べる */
 const inOrder =
@@ -144,16 +173,20 @@ export function listAssets(
   rates: readonly UsdRate[],
 ): AssetList {
   const rate = latestRate(rates, today);
+  const guide = rateGuide(rates, today);
   const found = assetsIn(entries)
     .filter(({ product }) => hasLotOf(product, chosen))
     .map((entry) => {
       const { product } = entry;
-      const lots = lotsOf(product, chosen);
+      const counted = withAssumedRates(product, guide);
+      const lots = lotsOf(counted.product, chosen);
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
       const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
-      return { row: { entry, lots, figures, total: assetTotal(figures), dollars }, quote };
+      const estimated = estimatedIn(counted, lots, figures);
+      const total = assetTotal(figures);
+      return { row: { entry, lots, figures, total, dollars, estimated }, quote };
     });
   const used = found.flatMap(({ row, quote }) =>
     quote && row.total.value !== undefined ? [quote.on] : [],
@@ -185,6 +218,16 @@ export const ASSET_WAYS = {
 } as const;
 export type AssetWay = keyof typeof ASSET_WAYS;
 
+/** 1 つのまとまりに入る、1 つの銘柄の持ち分。人や口座で分けると、同じ銘柄が何度も出る */
+export interface AssetHolding {
+  /** まとまりの名前 */
+  readonly group: string;
+  readonly entry: ProductEntry;
+  readonly figures: readonly LotFigures[];
+  /** 円。`figures` だけの合計 */
+  readonly total: AssetTotal;
+}
+
 export interface AssetGroup {
   readonly name: string;
   /** 1 つも求められなければ undefined */
@@ -193,6 +236,8 @@ export interface AssetGroup {
   readonly share: number;
   /** 評価額に入っていない持ち分の数 */
   readonly unvalued: number;
+  /** 銘柄ごとの持ち分。並びは、まとまりと同じ決まり */
+  readonly holdings: readonly AssetHolding[];
 }
 
 /**
@@ -205,19 +250,32 @@ export function groupAssets(
   options: readonly Holder[],
   isHidden: boolean,
 ): AssetGroup[] {
-  const groups = new Map<string, { name: string; figures: LotFigures[] }>();
+  const groups = new Map<string, { name: string; held: Map<ProductEntry, LotFigures[]> }>();
   for (const { entry, lots, figures } of rows) {
     lots.forEach((lot, index) => {
       const name = groupName(way, entry.product.asset, lot, options);
-      const group = groups.get(nameKey(name)) ?? { name, figures: [] };
-      group.figures.push(...figures.slice(index, index + 1));
+      const group = groups.get(nameKey(name)) ?? {
+        name,
+        held: new Map<ProductEntry, LotFigures[]>(),
+      };
+      group.held.set(entry, [...(group.held.get(entry) ?? []), ...figures.slice(index, index + 1)]);
       groups.set(nameKey(name), group);
     });
   }
   return [...groups.values()]
-    .map(({ name, figures }) => {
-      const { value, unvalued } = assetTotal(figures);
-      return { name, value, unvalued, share: total.value ? (value ?? 0) / total.value : 0 };
+    .map(({ name, held }) => {
+      const { value, unvalued } = assetTotal([...held.values()].flat());
+      const share = total.value ? (value ?? 0) / total.value : 0;
+      const holdings = [...held]
+        .map(([entry, figures]) => ({ group: name, entry, figures, total: assetTotal(figures) }))
+        .sort(
+          inOrder(
+            isHidden,
+            ({ total: { value } }) => value,
+            ({ entry: { product } }) => product.nickname ?? product.name,
+          ),
+        );
+      return { name, value, unvalued, share, holdings };
     })
     .sort(
       inOrder(

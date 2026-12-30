@@ -131,6 +131,9 @@ const asks = (id: string, vault: object = {}): Ask[] =>
       ['record_fuel', { name: STOCK.name, odometer: 100, amount: 10 }],
       ['record_trade', { id, kind: 'buy', quantity: 1, price: 100 }],
       ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+      ['set_fund_plan', { id, monthly: { amount: 1000, day: 1 } }],
+      ['set_fund_plan', { name: FUND.name, monthly: { amount: 1000, day: 1 } }],
+      ['set_fund_plan', { name: FUND.name, monthly: { stop: true } }],
       ['find_reminders', {}],
       ['find_reminders', { query: 'ほしぞら' }],
       ['add_reminder', { name: '植木に水をやる', repeat: 'daily', time: '07:15' }],
@@ -337,6 +340,7 @@ describe('回数を数えた後に範囲が変わったら', () => {
 
   it.each([
     ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+    ['set_fund_plan', { name: STOCK.name, monthly: { amount: 1000, day: 1 } }],
     ['add_product', { kind: 'asset', name: STOCK.name, asset: STOCK.asset }],
     ['update_product', { version: 9, name: '別の名前' }],
     ['delete_product', { version: 1, name: '違う名前' }],

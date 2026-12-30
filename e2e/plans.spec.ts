@@ -122,7 +122,7 @@ test('積立と再投資を決めて、抜けた日の値段を入れる。飛�
 
   await tab(page, '一覧').click();
   await row(page, 'ほしぞら全世界株式').click();
-  await page.getByText(/売買の記録 2 件/).click();
+  await page.getByText(/^3 件.*を見る/).click();
   await expect(section(page, '持ち分')).toContainText('に積立で買った');
   await expect(section(page, '持ち分')).toContainText('に分配金を再投資した');
   await look(page, '09-history');

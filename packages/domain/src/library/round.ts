@@ -248,6 +248,31 @@ export function dueRounds(product: AnyProduct, today: CalendarDate): Round[] {
   return found.sort(inDays);
 }
 
+/** 過ぎた回を調べる月の数。始める月として選べるのは 12 か月前までで、休みで次の月にずれるものがある */
+const PASSED_MONTHS = 13;
+
+/**
+ * 設定から決まる日が過ぎて、まだ済んでいない回。約定の日を先に替えたものも入れる。`dueRounds` は古いものから決まった数で
+ * 止まるので、設定を替える月の前後は、これで見る
+ * @param until この日までに決まっていた回を返す
+ */
+export function passedRounds(
+  product: AnyProduct,
+  lot: Lot,
+  kind: RoundKind,
+  today: CalendarDate,
+  until: CalendarDate,
+): Round[] {
+  if (!hasRounds(product)) return [];
+  const since = monthAfter(today.slice(0, 7), -PASSED_MONTHS);
+  const found: Round[] = [];
+  for (const { round, planned } of openRounds(product, lot, kind, since)) {
+    if (planned > until) break;
+    found.push(round);
+  }
+  return found;
+}
+
 /** 今日以後の、はじめの回。設定がなければ undefined */
 export function nextRound(
   product: AnyProduct,

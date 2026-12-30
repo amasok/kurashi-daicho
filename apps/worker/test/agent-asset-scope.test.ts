@@ -148,6 +148,8 @@ describe.each(['none', 'prices'] as const)('%s のとき、値段の更新のほ
         ['delete_product', { id, version: 1, name: STOCK.name }],
         ['record_trade', { id, kind: 'buy', quantity: 1, price: 100 }],
         ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+        ['set_fund_plan', { id, monthly: { amount: 1000, day: 1 } }],
+        ['set_fund_plan', { name: STOCK.name, monthly: { stop: true } }],
         ['record_purchase', { id, price: 100 }],
         ['record_purchase', { name: STOCK.name, price: 100 }],
       ] as const;
@@ -178,6 +180,7 @@ describe.each(['none', 'prices'] as const)('%s のとき、値段の更新のほ
     const { agent } = await ready(scope);
     for (const [tool, input] of [
       ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+      ['set_fund_plan', { name: STOCK.name, monthly: { amount: 1000, day: 1 } }],
       ['add_product', NEW_ASSET],
       ['find_products', { kind: 'asset' }],
       ['update_product', { id: crypto.randomUUID(), version: 1, removeLotIds: ['000000000001'] }],

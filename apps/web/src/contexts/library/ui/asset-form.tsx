@@ -246,7 +246,7 @@ function LotForm({
             )}
             <Confirm
               label="この持ち分を消す"
-              question={`この持ち分${hasTrades ? 'と、その売買の記録' : ''}${seen.plans || seen.reinvests ? 'と、積立・再投資の設定' : ''}を消しますか。元に戻せません。売ったときは、消さずに「買った・売った」で記録します。`}
+              question={`この持ち分${hasTrades ? 'と、その売買の記録' : ''}${seen.plans || seen.reinvests ? 'と、積立・再投資の設定' : ''}を消しますか。元に戻せません。売ったときは、消さずに「売買を足す」で記録します。`}
               answer="消す"
               disabled={!writable}
               action={() => saveBy(async () => finish(await library.entries.removeLot(id, seen)))}
@@ -258,7 +258,7 @@ function LotForm({
       {isMoved && <Moved />}
       {hasTrades && (
         <p className="note">
-          売買の記録があります。ここの数と買値は、記録を当てる前の、始まりのものです。いまの数を直すときは、「買った・売った」の「実際の数に合わせる」を使います。
+          売買の記録があります。ここの数と買値は、記録を当てる前の、始まりのものです。いまの数を直すときは、「売買を足す」の「実際の数に合わせる」を使います。
         </p>
       )}
       {seen && hasRounds(product) && (
@@ -322,7 +322,7 @@ function SplitFieldset({
         {...set('into')}
         label="受け取った本数"
         inputMode="numeric"
-        hint="後で一部を売ったときは、ここは変えずに、「買った・売った」で記録します。"
+        hint="後で一部を売ったときは、ここは変えずに、「売買を足す」で記録します。"
       />
       <AmountField {...set('fee')} label="手数料（円）" />
     </fieldset>

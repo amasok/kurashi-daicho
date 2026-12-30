@@ -1,4 +1,12 @@
 export {
+  type Assumed,
+  type AssumedBy,
+  type RateGap,
+  rateGaps,
+  type RateGuide,
+  withAssumedRates,
+} from './assumed-rates.ts';
+export {
   addedByAgent,
   deletedByAgent,
   deleterOf,
@@ -257,6 +265,7 @@ export {
   isPlanAmount,
   monthAfter,
   nextRound,
+  passedRounds,
   type PastDate,
   pastDates,
   planOf,
@@ -268,6 +277,7 @@ export {
   settlesOn,
   trackOf,
 } from './round.ts';
+export { chosenMonth, type MonthChoice, planMonths, reinvestMonths } from './plan-month.ts';
 export {
   type DatedPrice,
   type EmptyRound,
@@ -283,6 +293,7 @@ export {
   roundTradeId,
   setPlan,
   skipRound,
+  withPlan,
 } from './round-record.ts';
 export {
   bondOf,
@@ -434,8 +445,10 @@ export {
   enteredItems,
   itemKey,
   itemValue,
+  lotOfPlanKey,
   MANUAL_ITEM,
   manualSource,
+  planKey,
   quoteKey,
   roundOfKey,
 } from './items.ts';

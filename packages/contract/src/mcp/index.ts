@@ -1288,6 +1288,130 @@ export const recordTradeArgumentsSchema = z
   )
   .refine(({ id, cursor }) => id === undefined || cursor === undefined, TRADE_NAME_ONLY);
 
+const PLAN_TARGET = 'id か name の、どちらか片方だけを渡してください';
+const PLAN_LOT = 'lotId は、holder・account・wrapper と一緒に渡さないでください';
+const PLAN_NAME_ONLY = 'cursor は name と一緒に使ってください';
+const PLAN_EITHER = 'monthly か reinvest の、少なくとも片方を渡してください';
+const MONTHLY =
+  'monthly は、足すか変えるなら { amount, day } に、要れば from・settlesNextDay を付け、やめるなら { stop: true } に、要れば from を付けてください';
+const REINVEST =
+  'reinvest は、始めるか変えるなら day・months (両方か、どちらもなし)・from だけで、やめるなら { stop: true } に、要れば from を付けて書いてください';
+const PLAN_AMOUNT = `monthly の amount は 1 から ${String(MAX_PRICE)} までの整数 (円) にしてください`;
+const PLAN_DAY = (name: string) => `${name} の day は 1 から 31 までの整数にしてください`;
+const PLAN_MONTHS =
+  'reinvest の months は、1 から 12 までの整数を、重ねずに 1 つ以上並べてください';
+const PLAN_FROM = (name: string) => `${name} の from は、月を 2027-01 の形で渡してください`;
+const planFromOf = (name: string) =>
+  z
+    .string(PLAN_FROM(name))
+    .regex(/^2\d{3}-(?:0[1-9]|1[0-2])$/, PLAN_FROM(name))
+    .optional();
+const planDayOf = (name: string) =>
+  z.int(PLAN_DAY(name)).min(1, PLAN_DAY(name)).max(31, PLAN_DAY(name)).optional();
+const stopOf = (error: string) => z.literal(true, error).optional();
+
+/** 値の決まりは `packages/domain` の `round-record.ts` と同じ */
+export const setFundPlanArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('資産の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('投資信託の名前か呼び名'),
+      lotId: careIdOf(CARE_ID('lotId'))
+        .optional()
+        .describe('持ち分の id。分かっていれば、holder・account・wrapper の代わりに渡す'),
+      holder: lotSchemas.holder.optional().describe('持ち主。持ち分を選ぶのに使う'),
+      account: lotSchemas.account
+        .optional()
+        .describe('証券会社の名前。持ち分を選ぶのに使う。口座番号は入れない'),
+      wrapper: lotSchemas.wrapper.optional().describe('口座の区分。持ち分を選ぶのに使う'),
+      monthly: z
+        .strictObject(
+          {
+            amount: z
+              .int(PLAN_AMOUNT)
+              .min(1, PLAN_AMOUNT)
+              .max(MAX_PRICE, PLAN_AMOUNT)
+              .optional()
+              .describe('毎月の額 (円)'),
+            day: planDayOf('monthly').describe(
+              '積立の設定日。その日がない月は月末。休みの日なら、アプリが次の営業日にずらす',
+            ),
+            from: planFromOf('monthly').describe(
+              'どの月の分からか (2027-01 の形)。渡さなければ、次に来る月。人が月を言ったときだけ渡す',
+            ),
+            settlesNextDay: z
+              .boolean(MONTHLY)
+              .optional()
+              .describe(
+                '注文の次の営業日の基準価額で買うなら true (海外の投資信託に多い)。目論見書の約定日で確かめる。この銘柄の全部の持ち分に効く。渡さなければ変わらない',
+              ),
+            stop: stopOf(MONTHLY).describe(
+              'from の月の分から、積立をやめる (「削除」の許可が要る)',
+            ),
+          },
+          MONTHLY,
+        )
+        .refine(
+          ({ amount, day, settlesNextDay, stop }) =>
+            stop
+              ? [amount, day, settlesNextDay].every((value) => value === undefined)
+              : amount !== undefined && day !== undefined,
+          MONTHLY,
+        )
+        .optional()
+        .describe('毎月の積立。渡さなければ変わらない'),
+      reinvest: z
+        .strictObject(
+          {
+            day: planDayOf('reinvest').describe('決算日。休みの日なら、アプリがずらす'),
+            months: z
+              .array(z.int(PLAN_MONTHS).min(1, PLAN_MONTHS).max(12, PLAN_MONTHS), PLAN_MONTHS)
+              .min(1, PLAN_MONTHS)
+              .max(12, PLAN_MONTHS)
+              .refine((months) => new Set(months).size === months.length, PLAN_MONTHS)
+              .optional()
+              .describe(
+                '決算の月。day と一緒に渡す。この銘柄の全部の持ち分に効く。get_product の distributionDays にもうあれば、渡さなくてよい',
+              ),
+            from: planFromOf('reinvest').describe(
+              'どの決算の月の分からか (2027-01 の形)。渡さなければ、次に来る決算の月',
+            ),
+            stop: stopOf(REINVEST).describe(
+              'from の月の分から、再投資をやめる (「削除」の許可が要る)',
+            ),
+          },
+          REINVEST,
+        )
+        .refine(
+          ({ day, months, stop }) =>
+            (day === undefined) === (months === undefined) && !(stop && day !== undefined),
+          REINVEST,
+        )
+        .optional()
+        .describe('分配金の再投資。渡さなければ変わらない'),
+      pastChecked: z
+        .boolean('pastChecked は true か false にしてください')
+        .optional()
+        .describe(
+          'pastRounds を返され、その分がいまの口数に入っていないと、人に確かめたときだけ true。推し量って付けない',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・lotId・holder・account・wrapper・monthly・reinvest・pastChecked・cursor だけです',
+  )
+  .refine(({ id, name }) => (id === undefined) !== (name === undefined), PLAN_TARGET)
+  .refine(({ monthly, reinvest }) => monthly !== undefined || reinvest !== undefined, PLAN_EITHER)
+  .refine(
+    ({ lotId, holder, account, wrapper }) =>
+      lotId === undefined || [holder, account, wrapper].every((value) => value === undefined),
+    PLAN_LOT,
+  )
+  .refine(({ id, cursor }) => id === undefined || cursor === undefined, PLAN_NAME_ONLY);
+
 const VERSION = 'version は、get_product か find_products が返した version を渡してください';
 const WARRANTY_CHANGE =
   'warranties の 1 つずつは id・type・startsOn・months・endsOn だけで書いてください。直すなら id を、足すなら id を付けずに type を渡し、months と endsOn は片方だけにしてください';
