@@ -5,10 +5,12 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
+import { LotScreen } from '../src/contexts/library/ui/asset-form.tsx';
 import { CareRecordScreen, CareTaskScreen } from '../src/contexts/library/ui/care-form.tsx';
 import { DeadlineScreen } from '../src/contexts/library/ui/deadline-form.tsx';
 import { FillScreen } from '../src/contexts/library/ui/fuel-form.tsx';
 import { HistoryScreen } from '../src/contexts/library/ui/history-form.tsx';
+import { LinkScreen } from '../src/contexts/library/ui/link.tsx';
 import { PaymentScreen } from '../src/contexts/library/ui/payment-form.tsx';
 import { PurchaseScreen } from '../src/contexts/library/ui/purchase-form.tsx';
 import { StockScreen } from '../src/contexts/library/ui/stock-form.tsx';
@@ -34,6 +36,15 @@ const SUPPLY: Product = {
   ...{ ...BLANK, kind: 'supply', name: 'ほしぞら洗剤' },
   purchases: [{ id: id(8), on, quantity: 1 }],
   stocks: [{ id: id(9), on, quantity: 2 }],
+};
+const ASSET: Product = {
+  ...{ ...BLANK, kind: 'asset', name: '架空の金', asset: { type: 'gold' } },
+  lots: [{ id: id(10), quantity: 1 }],
+};
+const LINK = '00000011-1111-4111-8111-111111111111';
+const LINKED: Product = {
+  ...{ ...BLANK, name: '架空の掃除機' },
+  links: [{ id: LINK, type: 'manual', name: '架空の説明書', url: 'https://example.com/a' }],
 };
 const HOME: Product = { ...BLANK, kind: 'home', name: 'みなも荘' };
 const PERSON: Product = { ...BLANK, kind: 'person', name: '架空の人' };
@@ -77,6 +88,8 @@ const SCREENS = [
   ['給油', FillScreen, CAR, 'fillId', id(6), '給油の記録', NONE],
   ['買った記録', PurchaseScreen, SUPPLY, 'purchaseId', id(8), '買った記録', NONE],
   ['家にある量', StockScreen, SUPPLY, 'stockId', id(9), '家にある量', NONE],
+  ['持ち分', LotScreen, ASSET, 'lotId', id(10), '持ち分', 'この持ち分は見つかりません'],
+  ['リンク', LinkScreen, LINKED, 'linkId', LINK, 'リンクを直す', 'このリンクは見つかりません'],
 ] as const;
 
 describe.each(SCREENS)('%s', (_name, screen, product, key, found, title, none) => {
@@ -147,6 +160,11 @@ describe('画面ごとの決まり', () => {
       const page = shown(CareTaskScreen, { taskId }, odd);
       expect(page).toMatchObject({ heading: 'このメンテは見つかりません', opens: false });
     }
+  });
+
+  it('持ち分は、資産だけ', () => {
+    const page = shown(LotScreen, { lotId: null }, entryOf(HOME));
+    expect(page).toMatchObject({ heading: 'この画面は、資産だけで使えます', opens: false });
   });
 
   it('年ごとの合計に入った給油は、直せないことを伝える', () => {
