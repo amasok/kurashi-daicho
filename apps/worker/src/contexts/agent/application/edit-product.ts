@@ -8,13 +8,14 @@ import {
   editedByAgent,
   filesInUse,
   hasManual,
+  isDollar,
+  isKnownFormat,
   kindOf,
   type LinkInput,
   losesChecked,
   MAX_LINKS,
   parseProduct,
   type Product,
-  PRODUCT_FORMAT,
   type ProductLink,
   readLinkUrl,
   sameContent,
@@ -28,9 +29,12 @@ import {
   applyAsset,
   type AssetChanges,
   type AssetRefusal,
+  currencyProblem,
+  hasAmounts,
   isEmptyingAsset,
   losesDividends,
   touchesAsset,
+  type UsdSenOn,
 } from './assets.ts';
 import { losesBenefits } from './benefits.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
@@ -44,6 +48,7 @@ import {
 } from './entries.ts';
 import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import { sealNotice } from './notice.ts';
+import { rateNow, ratesOnDates } from './rates.ts';
 import type {
   AgentSession,
   CallOutcome,
@@ -185,7 +190,8 @@ export async function updateProduct(
     session,
     token,
     change,
-    (product, today, at) => {
+    async (product, today, at) => {
+      const usdSenOn = await purchaseRates(dependencies, product, change);
       const isDropping = losesDividends(product, change.dividends);
       const isLosing = losesBenefits(product, change);
       return {
@@ -195,12 +201,30 @@ export async function updateProduct(
             ? 'drops-dividends'
             : isLosing && !session.canDelete
               ? 'drops-benefits'
-              : applyChange(product, change, today, at),
+              : applyChange(product, change, today, at, usdSenOn),
       };
     },
     ['asset'],
   );
 }
+
+/** 持ち分と売買の日の、ドル円。円の資産なら、読まない */
+const purchaseRates = (
+  { rates }: McpDependencies,
+  product: Product,
+  { lots = [], trades = [] }: ProductChange,
+) =>
+  ratesOnDates(
+    rates,
+    isDollar(product.asset)
+      ? [
+          ...lots.map(
+            ({ id, boughtOn }) => boughtOn ?? product.lots?.find((lot) => lot.id === id)?.boughtOn,
+          ),
+          ...trades.map(({ id, on }) => on ?? product.trades?.find((each) => each.id === id)?.on),
+        ]
+      : [],
+  );
 
 /** 「消したもの」に移す */
 export function deleteProduct(
@@ -224,21 +248,19 @@ export function deleteProduct(
   );
 }
 
+interface Plan {
+  readonly action: EditAction;
+  /** 書く中身か、版が同じでも書けない理由 */
+  readonly after: Product | EditProductRefusal;
+}
+
 /** いまの製品を開いて、`plan` のとおりに書く。版が違えば書かず、いまの中身を返す */
 async function rewrite(
-  { sessions, products, editor, manuals, now }: McpDependencies,
+  { sessions, products, editor, manuals, rates, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   { id, version, manualUrl }: Target & { readonly manualUrl?: string | undefined },
-  plan: (
-    product: Product,
-    today: CalendarDate,
-    at: number,
-  ) => {
-    readonly action: EditAction;
-    /** 書く中身か、版が同じでも書けない理由 */
-    readonly after: Product | EditProductRefusal;
-  },
+  plan: (product: Product, today: CalendarDate, at: number) => Plan | Promise<Plan>,
   shows: readonly LimitedKind[],
 ) {
   if (!session.canWrite) return refuse('view-only');
@@ -260,8 +282,9 @@ async function rewrite(
     if (!product || !isEditable(product)) return refuse('unreadable');
 
     // 目安と燃費の計算は重いので、書けたときは求めない
-    const current = () => ({ product: detailOf(sealed, product, today) });
-    const { action, after: planned } = plan(product, today, at);
+    const rate = await rateNow(rates, [product], today);
+    const current = () => ({ product: detailOf(sealed, product, today, rate) });
+    const { action, after: planned } = await plan(product, today, at);
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
     const checks = isPlanned && needsCheck(planned, manualUrl);
@@ -296,7 +319,7 @@ async function rewrite(
     if ('refusal' in written) return written;
     return {
       status: 'written',
-      product: detailOf(written, written.product, today),
+      product: detailOf(written, written.product, today, rate),
       manualProblem: problem,
     } as const;
   }
@@ -391,8 +414,7 @@ export async function writeEdit(
 const ignored = (product: Product, manualUrl: string | undefined): ManualUrlProblem | undefined =>
   manualUrl !== undefined && hasManual(product) ? 'already_attached' : undefined;
 
-export const isEditable = (product: AnyProduct): product is Product =>
-  product.format === PRODUCT_FORMAT;
+export const isEditable = (product: AnyProduct): product is Product => isKnownFormat(product);
 
 /** 空にするか、保証・リンク・期限・支払い・記録を消す。もう空かどうかは見ない */
 const isEmptying = (change: ProductChange): boolean =>
@@ -411,6 +433,7 @@ function applyChange(
   change: ProductChange,
   today: CalendarDate,
   at: number,
+  usdSenOn: UsdSenOn,
 ):
   | Product
   | EntryProblem
@@ -421,6 +444,8 @@ function applyChange(
   | 'unsupported-item'
   | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
+  const wrong = currencyProblem(product, change.currency, hasAmounts(change));
+  if (wrong) return wrong;
   const entered = applyEntries(product, change, today);
   if (typeof entered === 'string') return entered;
   const supplied = applySupplies(entered, change, today);
@@ -429,7 +454,7 @@ function applyChange(
   if (typeof cared === 'string') return cared;
   const fueled = applyFuel(cared, change, today);
   if (typeof fueled === 'string') return fueled;
-  const held = applyAsset(fueled, change, today, at);
+  const held = applyAsset(fueled, change, today, at, usdSenOn);
   if (typeof held === 'string') return held;
   const parted = applyDisposal(held, change, today);
   if (typeof parted === 'string') return parted;

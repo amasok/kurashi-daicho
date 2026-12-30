@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { addLot, setQuote, sortForeign, withAsset, withProfile } from './asset-record.ts';
-import type { ForeignType } from './asset.ts';
+import type { ForeignType } from './currency.ts';
 import { mergeProducts, type Side } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
 import { date, stock } from './test-support.ts';

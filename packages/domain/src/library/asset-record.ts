@@ -1,6 +1,6 @@
 import { goneRounds, markItemChecked } from './agent-mark.ts';
+import type { Currency } from '../currency/index.ts';
 import {
-  type ForeignType,
   initialPer,
   isAtPar,
   isBarCount,
@@ -18,6 +18,7 @@ import {
 } from './asset.ts';
 import { interestMonths, isBondRate } from './bond.ts';
 import type { CalendarDate } from './calendar-date.ts';
+import { currencyOf, type ForeignType, formatOf, takesCurrency } from './currency.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { isPrice } from './estimate.ts';
@@ -39,7 +40,7 @@ import {
   type Trade,
 } from './product.ts';
 import { quotesWithin } from './quote-limit.ts';
-import { fits, sized } from './record-input.ts';
+import { fits, isRateInput, sized } from './record-input.ts';
 import { shortHash } from './short-hash.ts';
 import { SPLIT_ORIGIN, splitSourceOf, splitTradeId } from './split-source.ts';
 import {
@@ -58,15 +59,15 @@ type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
 export type BondInput = InputOf<Bond, 'rate' | 'months' | 'maturesOn'>;
-/** 省いた項目と、空の文字列は、なくす。`bond` と `typeChosen` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
+/** 省いた項目と、空の文字列は、なくす。`bond`・`typeChosen`・`currency` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
 export type AssetInput = InputOf<
   Omit<
     Asset,
     | ('per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt')
-    | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt')
+    | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt' | 'currency')
   >,
   'type'
-> & { readonly bond?: BondInput | undefined };
+> & { readonly bond?: BondInput | undefined; readonly currency?: Currency | undefined };
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;
 /** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit`。積立と再投資は `setPlan` で変える */
 export type LotInput = InputOf<Omit<Lot, 'split' | 'plans' | 'reinvests'>, 'id' | 'quantity'> & {
@@ -115,20 +116,48 @@ export const canChangeType = (
     dividends = [],
     dividendLog = [],
     trades = [],
+    tradeSums = [],
     benefits = [],
-  }: Pick<
-    Product,
-    'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'benefits'
-  >,
+  }: Pick<Product, 'asset' | 'benefits'> & Amounts,
   type: string,
 ): boolean =>
   !asset ||
   asset.type === type ||
-  ((benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
+  // ドルの数は、円だけの種類には残せない
+  ((asset.currency === undefined ||
+    takesCurrency({ type }) ||
+    !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
+    (benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
     ([lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
       (list) => list.length === 0,
     ) ||
       (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type))));
+
+type Amounts = Pick<
+  Product,
+  'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'tradeSums'
+>;
+
+/** 通貨で意味の変わる数が、1 つでも入っているか */
+const hasAmounts = ({
+  lots = [],
+  quotes = [],
+  dividends = [],
+  dividendLog = [],
+  trades = [],
+  tradeSums = [],
+}: Amounts): boolean =>
+  lots.some(({ cost }) => cost !== undefined) ||
+  [quotes, dividends, dividendLog, trades, tradeSums].some((list) => list.length > 0);
+
+/**
+ * 通貨を替えられるか。買値・値段・配当・売買が 1 つでもあれば、円の数をドルと読むことになるので、替えられない。
+ * 数だけの持ち分は、替えても意味が変わらない
+ */
+export const canChangeCurrency = (
+  product: Pick<Product, 'asset'> & Amounts,
+  currency: Currency,
+): boolean => currencyOf(product.asset) === currency || !hasAmounts(product);
 
 /** 銘柄のことを入れるか替える */
 export function withAsset(
@@ -145,23 +174,35 @@ export function withAsset(
   if (texts.some(([name, text]) => !fits(text, MAX_ASSET_TEXT_LENGTH, before?.[name]))) {
     return 'invalid';
   }
+  const currency = takesCurrency(input)
+    ? (input.currency ?? currencyOf(before))
+    : (input.currency ?? 'jpy');
+  if (!currency || (currency !== 'jpy' && !takesCurrency(input))) return 'invalid';
+  if (!canChangeCurrency(product, currency)) return 'invalid';
   const per = initialPer(type);
   const bond = isBond({ type }) ? toBond(input.bond ?? before?.bond, before?.bond) : undefined;
   if (isBond({ type }) && !bond) return 'invalid';
   const asset = {
     ...without(before ?? {}, [
       ...ASSET_TEXTS,
+      'currency',
       ...(isKept ? [] : TYPE_FIELDS),
       ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
     ]),
     type,
     // 新しく海外株にしたときは、ETF と分けた後の種類から選んでいる
     ...(type === 'stock-foreign' && (!isKept || input.typeChosen) && { typeChosen: true }),
+    ...(currency !== 'jpy' && { currency }),
     ...(bond && { bond, ...rateChecked(bond, before, now) }),
     ...(!isKept && per !== 1 && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
   };
-  return sized(product, { ...markItemChecked(product, 'asset'), asset, editedAt: now });
+  return sized(product, {
+    ...markItemChecked(product, 'asset'),
+    format: formatOf({ asset }),
+    asset,
+    editedAt: now,
+  });
 }
 
 /**
@@ -523,11 +564,14 @@ export const removeQuote = (product: Product, on: CalendarDate, now: number): Pr
 const lineOf = (text: string | undefined): string => oneLine(text ?? '').trim();
 
 const LOT_TEXTS = ['holder', 'account', 'shop'] as const;
-const LOT_FIELDS = [...LOT_TEXTS, ...(['wrapper', 'weight', 'cost', 'boughtOn', 'split'] as const)];
+const LOT_FIELDS = [
+  ...LOT_TEXTS,
+  ...(['wrapper', 'weight', 'cost', 'usdSen', 'boughtOn', 'split'] as const),
+];
 
 /** @returns 決まりに合わなければ undefined */
 function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot | undefined {
-  const { id, quantity, wrapper, weight, cost, boughtOn } = input;
+  const { id, quantity, wrapper, weight, cost, usdSen, boughtOn } = input;
   const hasBars = isGold(product.asset);
   const isKept = (name: 'quantity' | 'wrapper' | 'weight' | 'cost') =>
     found !== undefined && input[name] === found[name];
@@ -536,6 +580,7 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
     !((hasBars ? isBarCount(quantity) : isHolding(quantity)) || isKept('quantity')) ||
     !((hasBars ? isBarWeight(weight) : weight === undefined) || isKept('weight')) ||
     !(cost === undefined || isUnitPrice(cost) || isKept('cost')) ||
+    !isRateInput(product, usdSen, found?.usdSen) ||
     !(
       wrapper === undefined ||
       wrappersFor(product.asset).some((known) => known === wrapper) ||
@@ -567,6 +612,8 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
     ...(wrapper !== undefined && { wrapper }),
     ...(weight !== undefined && { weight }),
     ...(cost !== undefined && { cost }),
+    // 買値が分からなければ、レートだけを残さない
+    ...(cost !== undefined && usdSen !== undefined && { usdSen }),
     ...(boughtOn !== undefined && { boughtOn }),
     ...(next && { split: next }),
   };

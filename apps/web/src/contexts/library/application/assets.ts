@@ -3,6 +3,7 @@ import {
   type AssetTotal,
   assetTotal,
   type CalendarDate,
+  dollarTotal,
   type HeldLot,
   heldLots,
   holdersOf,
@@ -10,6 +11,7 @@ import {
   isAtPar,
   isBarWeight,
   isBond,
+  isDollar,
   isEmptied,
   isGold,
   isHolding,
@@ -28,6 +30,7 @@ import {
   totalWeight,
   assetPriceOf,
 } from '@torisetsu/domain/library';
+import { latestRate, type UsdRate } from '@torisetsu/domain/rates';
 import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
@@ -95,7 +98,10 @@ export interface AssetRow {
   readonly lots: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
+  /** 円。ドル建ても、円にしてある */
   readonly total: AssetTotal;
+  /** ドル建てだけ。ドルの合計 (セント) */
+  readonly dollars: AssetTotal | undefined;
 }
 
 export interface AssetList {
@@ -104,7 +110,18 @@ export interface AssetList {
   readonly today: CalendarDate;
   /** 評価額に使った値段のうち、いちばん古い日。個人向け国債は、額面のままなので入れない */
   readonly oldest: CalendarDate | undefined;
+  /** ドル建てのものがあれば、円にするのに使ったレート。読めなければ `rate` がない */
+  readonly dollar: { readonly rate: UsdRate | undefined } | undefined;
 }
+
+export const isInDollars = ({ product }: Pick<ProductEntry, 'product'>): boolean =>
+  isDollar(product.asset);
+
+/** レートが分からないだけで、円の評価額に入っていない持ち分の数 */
+export const ratelessIn = (rows: readonly Pick<AssetRow, 'figures'>[]): number =>
+  rows
+    .flatMap(({ figures }) => figures)
+    .filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined).length;
 
 /** 額の多い順。額のないものは最後で、同じなら名前の順。金額を隠している間は、名前だけで並べる */
 const inOrder =
@@ -117,13 +134,16 @@ const inOrder =
  * @param entries 絞っている保管庫のもの
  * @param chosen `holderChoice` の `chosen`
  * @param isHidden 金額を隠している。並びからも、どれが多いかが分からないようにする
+ * @param rates 端末にある、すべてのレート。ドル建てがなければ使わない
  */
 export function listAssets(
   entries: readonly ProductEntry[],
   chosen: readonly Holder[],
   today: CalendarDate,
   isHidden: boolean,
+  rates: readonly UsdRate[],
 ): AssetList {
+  const rate = latestRate(rates, today);
   const found = assetsIn(entries)
     .filter(({ product }) => hasLotOf(product, chosen))
     .map((entry) => {
@@ -131,8 +151,9 @@ export function listAssets(
       const lots = lotsOf(product, chosen);
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
-      const figures = lots.map((lot) => lotFigures(product, lot, price));
-      return { row: { entry, lots, figures, total: assetTotal(figures) }, quote };
+      const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
+      const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
+      return { row: { entry, lots, figures, total: assetTotal(figures), dollars }, quote };
     });
   const used = found.flatMap(({ row, quote }) =>
     quote && row.total.value !== undefined ? [quote.on] : [],
@@ -150,6 +171,7 @@ export function listAssets(
     total: assetTotal(found.flatMap(({ row }) => row.figures)),
     today,
     oldest: used.sort().at(0),
+    dollar: found.some(({ row }) => row.dollars) ? { rate } : undefined,
   };
 }
 

@@ -7,6 +7,7 @@ import {
   isUnsorted,
   sortForeign,
   type AssetProblem,
+  type AssetTotal,
   assetTotal,
   type AssetType,
   assetPriceOf,
@@ -14,7 +15,9 @@ import {
   bondOf,
   type CalendarDate,
   comingDividends,
+  currencyOf,
   type Dividend,
+  dollarTotal,
   dividendLogOf,
   type DividendProblem,
   dividendTotal,
@@ -24,6 +27,7 @@ import {
   heldLots,
   isEqual,
   isBond,
+  isDollar,
   isGold,
   isPayoutRatio,
   isSameHolder,
@@ -59,6 +63,7 @@ import {
   withProfile,
   yearlyDividend,
 } from '@torisetsu/domain/library';
+import type { Currency, UsdRate } from '@torisetsu/domain/rates';
 import {
   applyBenefits,
   type BenefitChanges,
@@ -68,6 +73,7 @@ import {
 } from './benefits.ts';
 import { changed, newCareId } from './care.ts';
 import { compact } from './change-items.ts';
+import { senOf, shownRate, usdSenFor, yenOfSen } from './rates.ts';
 import type { AnyProduct } from './records.ts';
 import { tradesOf } from './trades.ts';
 
@@ -117,57 +123,89 @@ export const shownQuote = (product: AnyProduct, today: CalendarDate) => {
 const percent = (rate: number | undefined): number | undefined =>
   rate === undefined ? undefined : Number((rate * 100).toFixed(2));
 
-const figuresOf = (product: AnyProduct, today: CalendarDate) => {
+const figuresOf = (product: AnyProduct, today: CalendarDate, rate: UsdRate | undefined) => {
   const price = assetPriceOf(product, today);
   return heldLots(product)
     .slice(0, SHOWN.lots)
-    .map((lot) => ({ lot, figures: lotFigures(product, lot, price) }));
+    .map((lot) => ({ lot, figures: lotFigures(product, lot, price, rate?.sen) }));
 };
 
-const totalOf = (figures: ReturnType<typeof figuresOf>) => {
-  const total = assetTotal(figures.map((each) => each.figures));
-  const { value, cost, gain, unvalued, uncosted } = total;
+/** @param unit いくつを 1 とするか。セントなら 100 */
+const shownTotal = (
+  { value, cost, gain, unvalued, uncosted, unrated }: AssetTotal,
+  unit: number,
+) => ({
+  ...{ value: per(value, unit), cost: per(cost, unit) },
+  ...{ gain: per(gain?.amount, unit), gainPercent: percent(gain?.rate) },
+  // 合計に入っていない持ち分があることを、黙っていない
+  ...(value !== undefined && unvalued > 0 && { unvalued }),
+  ...(cost !== undefined && uncosted > 0 && { uncosted }),
+  ...(unrated > 0 && { unrated }),
+});
+const per = (amount: number | undefined, unit: number): number | undefined =>
+  amount === undefined ? undefined : amount / unit;
+const inDollars = (cents: number | undefined): number | undefined => per(cents, 100);
+
+/** ドル建ては、ドルの合計のほかに、円にした合計と、使ったレートも返す */
+const totalOf = (
+  { asset }: AnyProduct,
+  lots: ReturnType<typeof figuresOf>,
+  rate: UsdRate | undefined,
+) => {
+  const figures = lots.map((each) => each.figures);
+  if (!isDollar(asset)) return { total: shownTotal(assetTotal(figures), 1) };
   return {
-    ...{ value, cost, gain: gain?.amount, gainPercent: percent(gain?.rate) },
-    // 合計に入っていない持ち分があることを、黙っていない
-    ...(value !== undefined && unvalued > 0 && { unvalued }),
-    ...(cost !== undefined && uncosted > 0 && { uncosted }),
+    total: shownTotal(dollarTotal(figures), 100),
+    ...(rate && {
+      totalInYen: {
+        ...shownTotal(assetTotal(figures), 1),
+        ...{ usdRate: yenOfSen(rate.sen), rateOn: rate.on },
+      },
+    }),
   };
 };
 
-/** 一覧に出す分 */
-export function assetSummary(product: AnyProduct, today: CalendarDate) {
+/**
+ * 一覧に出す分
+ * @param rate ドル建てを円にする、いまのレート。なければ、円の額を返さない
+ */
+export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
   const { type, code, highDividend } = asset;
   return {
-    asset: { type, ...shownUnsorted(product), code, highDividend, pricedPer: pricedPer(product) },
+    asset: {
+      ...{ type, ...shownUnsorted(product), code, highDividend },
+      ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
+    },
     quote: shownQuote(product, today),
-    total: totalOf(figuresOf(product, today)),
+    ...totalOf(product, figuresOf(product, today, rate), rate),
   };
 }
 
-export function assetOf(product: AnyProduct, today: CalendarDate) {
+export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
   const { type, code, sector, region, purity, highDividend, payoutRatio, profile } = asset;
-  const figures = figuresOf(product, today);
+  const isUsd = isDollar(asset);
+  const figures = figuresOf(product, today, rate);
   // 予定がとても多い記録では、持ち分ごとの計算をしない
   const canCount = (product.dividends ?? []).length <= SHOWN.dividends;
   const held = canCount
     ? figures.map((each) => ({
         ...each,
-        dividend: lotDividend(product, each.lot, each.figures, today),
+        dividend: lotDividend(product, each.lot, each.figures, today, rate?.sen),
       }))
     : null;
   const paid = held?.flatMap(({ dividend }) => dividend ?? []) ?? [];
   const coming = comingDividends(product, today);
   const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
+  const yearlyYen = yearly && { gross: yearly.gross, net: yearly.net };
   return {
     asset: {
       ...{ type, ...shownUnsorted(product) },
       ...{ code, sector, region, purity, highDividend, payoutRatio },
-      pricedPer: pricedPer(product),
+      ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
       profile: profile && { text: profile.text, on: profile.on },
       bond: shownBond(product),
     },
@@ -176,17 +214,21 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
       .reverse()
       .slice(0, SHOWN.quotes)
       .map(({ on, price }) => ({ on, price })),
-    lots: figures.map(({ lot, figures: { value, cost } }) => ({
-      ...shownLot(lot),
+    lots: figures.map(({ lot, figures: { value, cost, dollars } }) => ({
+      ...shownLot(product, lot),
       ...shownPlan(product, lot.start, today),
-      value,
-      paid: cost,
+      ...(dollars
+        ? {
+            ...{ value: inDollars(dollars.value), paid: inDollars(dollars.cost) },
+            ...{ valueInYen: value, paidInYen: cost },
+          }
+        : { value, paid: cost }),
     })),
     ...tradesOf(
       product,
       figures.map(({ lot }) => lot.start),
     ),
-    total: totalOf(figures),
+    ...totalOf(product, figures, rate),
     dividends: coming
       .slice(0, SHOWN.dividends)
       .map(({ month, amount, holdUntil }) => ({ month, amount, holdUntil })),
@@ -194,9 +236,12 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
     yearlyDividend:
       canCount && (!isBond(asset) || coming.length > 0) ? yearlyDividend(product) : undefined,
     dividendTotal: yearly && {
-      ...{ gross: yearly.gross, net: yearly.net },
+      ...(isUsd
+        ? { gross: inDollars(paid.reduce((all, { dollars = 0 }) => all + dollars, 0)) }
+        : yearlyYen),
       ...{ percentOnCost: percent(yearly.onCost), percentOnValue: percent(yearly.onValue) },
     },
+    ...(isUsd && { dividendTotalInYen: yearlyYen }),
     dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
     ...benefitsOf(product, held, percent),
   };
@@ -217,11 +262,18 @@ function shownPlan(product: AnyProduct, lot: Lot, today: CalendarDate) {
 }
 
 /** `quantity` と `cost` は、売買を当てた、いまの数と平均の買値 */
-export const shownLot = (lot: HeldLot) => {
+export const shownLot = ({ asset }: Pick<AnyProduct, 'asset'>, lot: HeldLot) => {
   const { id, holder, account, wrapper, quantity, weight, average, boughtOn, shop, split } = lot;
   return {
     ...{ id, holder, account, wrapper, quantity, weight, cost: average, boughtOn, shop },
-    ...(lot.isTraded && { startedWith: { quantity: lot.start.quantity, cost: lot.start.cost } }),
+    ...(lot.isTraded
+      ? {
+          startedWith: {
+            ...{ quantity: lot.start.quantity, cost: lot.start.cost },
+            ...shownRate(asset, lot.start),
+          },
+        }
+      : shownRate(asset, lot.start)),
     // 数が合わないことを、黙っていない
     ...(quantity === undefined && { mismatched: true }),
     split: split && {
@@ -285,6 +337,8 @@ interface LotChange {
   readonly quantity?: number | undefined;
   readonly weight?: number | undefined;
   readonly cost?: Given<number>;
+  /** ドル建てだけ。買った日の、1 ドルの円 */
+  readonly usdRate?: Given<number>;
   readonly boughtOn?: Given<string>;
   readonly shop?: Given<string>;
   readonly split?: SplitToSet | undefined;
@@ -296,6 +350,7 @@ interface TradeChange {
   readonly quantity?: number | undefined;
   readonly price?: Given<number>;
   readonly cost?: Given<number>;
+  readonly usdRate?: Given<number>;
 }
 
 /** 配当の予定の 1 回。1 年分をまとめて渡す */
@@ -313,6 +368,8 @@ interface RecordChange {
 }
 
 export interface AssetChanges extends BenefitChanges {
+  /** 渡した額の通貨。ドル建ての資産に額を渡すときは、必ず付けてもらう */
+  readonly currency?: Currency | undefined;
   readonly asset?: AssetFacts | undefined;
   readonly lots?: readonly LotChange[] | undefined;
   /** 直すものだけ。足すのは `record_trade` */
@@ -326,8 +383,14 @@ export interface AssetChanges extends BenefitChanges {
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
 
-export interface AssetToAdd extends Omit<AssetChanges, 'asset'> {
-  readonly asset?: (Omit<AssetFacts, 'type'> & { readonly type: AssetType }) | undefined;
+export interface AssetToAdd extends Omit<AssetChanges, 'asset' | 'currency'> {
+  readonly asset?:
+    | (Omit<AssetFacts, 'type'> & {
+        readonly type: AssetType;
+        /** 値段・買値・配当の通貨。なければ円 */
+        readonly currency?: Currency | undefined;
+      })
+    | undefined;
 }
 
 export type AssetRefusal =
@@ -337,6 +400,7 @@ export type AssetRefusal =
   | 'too-old'
   | 'too-large'
   | 'too-many-lots'
+  | CurrencyRefusal
   /** 種類と値の組み合わせが違う */
   | 'invalid-asset'
   /** 振り分けのほかで、種類を変えようとした */
@@ -368,6 +432,38 @@ export type AssetRefusal =
   | 'split-lot'
   | 'other-weight';
 
+/** 渡した額の通貨が、資産の通貨と違うか、ドル建てなのに通貨を付けていない */
+export type CurrencyRefusal = 'wrong-currency-usd' | 'wrong-currency-jpy';
+
+/**
+ * 円に直した値段をドル建てに入れる間違いは、桁を比べても防げないので、額の通貨を言ってもらう
+ * @param hasAmounts 通貨で読む額を渡しているか
+ */
+export function currencyProblem(
+  { asset }: Pick<Product, 'asset'>,
+  currency: Currency | undefined,
+  hasAmounts: boolean,
+): CurrencyRefusal | undefined {
+  if (!isDollar(asset)) return currency === 'usd' ? 'wrong-currency-jpy' : undefined;
+  return currency === 'jpy' || (hasAmounts && currency === undefined)
+    ? 'wrong-currency-usd'
+    : undefined;
+}
+
+/** 資産の通貨で読む額を、1 つでも渡しているか。空にするだけなら、通貨は要らない。株主優待は、いつも円 */
+export const hasAmounts = ({
+  lots = [],
+  trades = [],
+  dividends = [],
+  dividendLog = [],
+}: Pick<AssetChanges, 'lots' | 'trades' | 'dividends' | 'dividendLog'>): boolean =>
+  [
+    ...[...lots, ...trades].map(({ cost, usdRate }) => cost ?? usdRate),
+    ...trades.map(({ price }) => price),
+    ...dividends.map(({ amount }) => amount),
+    ...dividendLog.map(({ amount, received }) => amount ?? received),
+  ].some((amount) => typeof amount === 'number');
+
 type Problem = AssetProblem | DividendProblem | TradeProblem | RoundProblem;
 
 const PROBLEMS = {
@@ -397,7 +493,7 @@ export const assetProblemOr = (result: Product | Problem): Product | AssetRefusa
 export const touchesAsset = (change: AssetChanges): boolean =>
   [
     ...[change.asset, change.lots, change.trades, change.dividends, change.dividendLog],
-    ...[change.benefits, change.removeLotIds, change.removeTradeIds],
+    ...[change.currency, change.benefits, change.removeLotIds, change.removeTradeIds],
     ...[change.removeDividendLogIds, change.removeBenefitIds],
   ].some((value) => value !== undefined);
 
@@ -425,26 +521,29 @@ export function withNewAsset(
   { asset, ...changes }: AssetToAdd,
   today: CalendarDate,
   at: number,
+  usdSenOn: UsdSenOn = NO_RATES,
 ): Product | AssetRefusal {
   if (!asset) return 'invalid-asset';
-  const { type, bond: given, ...facts } = asset;
+  const { type, currency, bond: given, ...facts } = asset;
   const bond = bondInput(given, undefined);
   if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
-  const typed = assetProblemOr(withAsset(product, { type, bond }, at));
+  const typed = assetProblemOr(withAsset(product, { type, currency, bond }, at));
   return typeof typed === 'string'
     ? typed
-    : applyAsset(typed, { asset: facts, ...changes }, today, at);
+    : applyAsset(typed, { asset: facts, ...changes }, today, at, usdSenOn);
 }
 
 /**
  * 消す・銘柄のこと・持ち分・売買・配当の予定・入った配当・株主優待の順に重ねる。人が確かめたことにはしないので、印は変えない
  * @param at 配当の予定を確かめた時刻にする
+ * @param usdSenOn ドル建ての、買ったか売った日のレートを引く
  */
 export function applyAsset(
   product: Product,
   change: AssetChanges,
   today: CalendarDate,
   at: number,
+  usdSenOn: UsdSenOn = NO_RATES,
 ): Product | AssetRefusal {
   const { agent } = product;
   const {
@@ -471,11 +570,11 @@ export function applyAsset(
     ),
     (now) => changedFacts(now, asset, today, at),
     // 足すものは、直した後の中身と比べる
-    ...lots.filter(isEdit).map((lot) => (now: Product) => editedLot(now, lot, today, at)),
+    ...lots.filter(isEdit).map((lot) => (now: Product) => editedLot(now, lot, usdSenOn, today, at)),
     ...lots
       .filter((lot) => !isEdit(lot))
-      .map((lot) => (now: Product) => addedLot(now, lot, known, today, at)),
-    ...trades.map((trade) => (now: Product) => editedTrade(now, trade, today, at)),
+      .map((lot) => (now: Product) => addedLot(now, lot, { ...known, usdSenOn }, today, at)),
+    ...trades.map((trade) => (now: Product) => editedTrade(now, trade, usdSenOn, today, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
     ...dividendLog.filter(isEdit).map((record) => (now: Product) => {
       return editedRecord(now, record, today, at);
@@ -588,18 +687,26 @@ const isAhead = (
   current?: string,
 ): boolean => typeof given === 'string' && given > today && given !== current;
 
+/** 日付から、その日の 1 ドルの銭を引く。分からなければ undefined */
+export type UsdSenOn = (on: string | undefined) => number | undefined;
+const NO_RATES: UsdSenOn = () => undefined;
+
 /** 直した後の、持ち分の項目 */
-const lotInput = (change: LotChange, found?: Lot): Omit<LotInput, 'split'> => ({
-  id: found?.id ?? newCareId(),
-  quantity: change.quantity ?? found?.quantity ?? 0,
-  holder: changed(change.holder, found?.holder),
-  account: changed(change.account, found?.account),
-  wrapper: changed<string | undefined>(change.wrapper, found?.wrapper),
-  weight: change.weight ?? found?.weight,
-  cost: changed(change.cost, found?.cost),
-  boughtOn: changed(change.boughtOn, found?.boughtOn) as CalendarDate | undefined,
-  shop: changed(change.shop, found?.shop),
-});
+function lotInput(change: LotChange, usdSenOn: UsdSenOn, found?: Lot): Omit<LotInput, 'split'> {
+  const cost = changed(change.cost, found?.cost);
+  const boughtOn = changed(change.boughtOn, found?.boughtOn) as CalendarDate | undefined;
+  const before = found && { cost: found.cost, usdSen: found.usdSen, on: found.boughtOn };
+  return {
+    id: found?.id ?? newCareId(),
+    quantity: change.quantity ?? found?.quantity ?? 0,
+    holder: changed(change.holder, found?.holder),
+    account: changed(change.account, found?.account),
+    wrapper: changed<string | undefined>(change.wrapper, found?.wrapper),
+    weight: change.weight ?? found?.weight,
+    ...{ cost, usdSen: usdSenFor(change, { cost, on: boughtOn }, before, usdSenOn), boughtOn },
+    shop: changed(change.shop, found?.shop),
+  };
+}
 
 const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
   ...{ on: on as CalendarDate, weight, quantity, into, shop, fee },
@@ -609,6 +716,7 @@ const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
 function editedTrade(
   product: Product,
   change: TradeChange,
+  usdSenOn: UsdSenOn,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
@@ -617,12 +725,20 @@ function editedTrade(
   const { id, lotId, kind } = found;
   if (!isTradeKind(kind)) return 'invalid-asset';
   if (isAhead(change.on, today, found.on)) return 'future-date';
+  const on = (change.on ?? found.on) as CalendarDate;
+  const price = changed(change.price, found.price);
+  const cost = changed(change.cost, found.cost);
+  const before = { cost: found.price ?? found.cost, usdSen: found.usdSen, on: found.on };
   const input = {
-    ...{ id, lotId, kind, on: (change.on ?? found.on) as CalendarDate },
+    ...{ id, lotId, kind, on, price, cost, from: found.from },
     quantity: change.quantity ?? found.quantity,
-    price: changed(change.price, found.price),
-    cost: changed(change.cost, found.cost),
-    from: found.from,
+    usdSen:
+      // 合わせた日のレートでなく、平均の買値と組の平均なので、日付からは入れない
+      kind === 'adjust' && change.usdRate === undefined
+        ? cost === undefined
+          ? undefined
+          : found.usdSen
+        : usdSenFor(change, { cost: price ?? cost, on }, before, usdSenOn),
   };
   return assetProblemOr(replaceTrade(product, input, at));
 }
@@ -649,6 +765,7 @@ function withStart(
 function editedLot(
   product: Product,
   given: LotChange & { readonly id: string },
+  usdSenOn: UsdSenOn,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
@@ -660,7 +777,7 @@ function editedLot(
   if (isAhead(change.boughtOn, today, found.boughtOn) || isAhead(split?.on, today)) {
     return 'future-date';
   }
-  const input = lotInput(change, found);
+  const input = lotInput(change, usdSenOn, found);
   if (!split || found.split) {
     const divided = split && {
       ...found.split,
@@ -711,21 +828,27 @@ interface Known {
   readonly allowed: ReadonlySet<string>;
   /** 送り直しとみなしたもの。1 度に同じものを 2 つ渡されたら、2 つにする */
   readonly matched: Set<string>;
+  readonly usdSenOn: UsdSenOn;
 }
 
 function addedLot(
   product: Product,
   change: LotChange,
-  { product: before, allowed, matched }: Known,
+  { product: before, allowed, matched, usdSenOn }: Known,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
   const { split, weight, quantity } = change;
   if (isAhead(change.boughtOn, today) || isAhead(split?.on, today)) return 'future-date';
-  const input = lotInput(change);
+  const input = lotInput(change, usdSenOn);
+  // 渡されなかったレートは、後から新しい日のものが取れると、送り直しで変わる
+  const hasSameRate = (lot: Lot) =>
+    typeof change.usdRate !== 'number' || senOf(change.usdRate) === lot.usdSen;
   const isKnown = ({ id }: Lot) => before.lots?.some((lot) => lot.id === id) ?? false;
   const known = (product.lots ?? []).filter(isKnown);
-  const same = known.find((lot) => !matched.has(lot.id) && isResent(input, split, lot));
+  const same = known.find(
+    (lot) => !matched.has(lot.id) && hasSameRate(lot) && isResent(input, split, lot),
+  );
   if (same) {
     matched.add(same.id);
     return product;
@@ -883,7 +1006,7 @@ function editedRecord(
 function addedRecord(
   product: Product,
   { on, amount = 0, received }: RecordChange,
-  { product: before, allowed, matched }: Known,
+  { product: before, allowed, matched }: Omit<Known, 'usdSenOn'>,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {

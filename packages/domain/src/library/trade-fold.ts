@@ -1,5 +1,7 @@
 import { markItemChecked } from './agent-mark.ts';
 import { isBarCount, isGold, isHolding, isUnitPrice, scaled } from './asset.ts';
+import { isUsdSen } from '../currency/index.ts';
+import { isDollar } from './currency.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { inTradeOrder, stepsOf } from './holding.ts';
@@ -28,17 +30,31 @@ interface Amount {
   readonly quantity: bigint;
   readonly amount: bigint;
   readonly unpriced: number;
+  /** 数 × 値段 × 1 ドルの銭。記録に書くのは、ドル建てだけ */
+  readonly yen: bigint;
+  /** 値段はあるが、レートの分からないものの数 */
+  readonly unrated: number;
 }
+const NONE: Amount = { count: 0, quantity: 0n, amount: 0n, unpriced: 0, yen: 0n, unrated: 0 };
 
-const amountOf = ({ quantity, price }: Pick<Trade, 'quantity' | 'price'>): Amount => {
+const amountOf = ({
+  quantity,
+  price,
+  usdSen,
+}: Pick<Trade, 'quantity' | 'price' | 'usdSen'>): Amount => {
   // ほかの画面が書いた範囲を外れた値でも、計算を止めない
   const count = isHolding(quantity) ? scaled(quantity) : 0n;
-  return isUnitPrice(price)
-    ? { count: 1, quantity: count, amount: count * scaled(price), unpriced: 0 }
-    : { count: 1, quantity: count, amount: 0n, unpriced: 1 };
+  const one = { ...NONE, count: 1, quantity: count };
+  if (!isUnitPrice(price)) return { ...one, unpriced: 1 };
+  const amount = count * scaled(price);
+  return usdSen !== undefined && isUsdSen(usdSen)
+    ? { ...one, amount, yen: amount * BigInt(usdSen) }
+    : { ...one, amount, unrated: 1 };
 };
-const amountIn = ({ count, quantity, amount, unpriced = 0 }: TradeSum): Amount => ({
-  ...{ count, unpriced },
+const amountIn = ({ count, quantity, amount, unpriced = 0, yen, unrated }: TradeSum): Amount => ({
+  ...{ count, unpriced, yen: BigInt(yen ?? 0) },
+  // 円の合計がなければ、値段のあるもののどれも、レートが分からない
+  unrated: unrated ?? (yen === undefined ? count - unpriced : 0),
   ...{ quantity: BigInt(quantity), amount: BigInt(amount) },
 });
 
@@ -47,16 +63,21 @@ const plus = (a: Amount, b: Amount, sign: 1 | -1): Amount => ({
   quantity: a.quantity + BigInt(sign) * b.quantity,
   amount: a.amount + BigInt(sign) * b.amount,
   unpriced: a.unpriced + sign * b.unpriced,
+  yen: a.yen + BigInt(sign) * b.yen,
+  unrated: a.unrated + sign * b.unrated,
 });
 
 /** 記録に置ける、いちばん大きい数 (`WHOLE`)。細工した記録を足しても、読めない形にしない */
 const MAX_WHOLE = 10n ** 40n - 1n;
 const positive = (value: bigint): string =>
   (value < 0n ? 0n : value > MAX_WHOLE ? MAX_WHOLE : value).toString();
-const withAmount = (sum: TradeSum, value: Amount): TradeSum => ({
-  ...without(sum, ['unpriced']),
+/** @param hasRates ドル建てか。円の資産の合計には、レートのことを書かない */
+const withAmount = (sum: TradeSum, value: Amount, hasRates: boolean): TradeSum => ({
+  ...without(sum, ['unpriced', 'yen', 'unrated']),
   ...{ count: value.count, quantity: positive(value.quantity), amount: positive(value.amount) },
   ...(value.unpriced > 0 && { unpriced: value.unpriced }),
+  ...(hasRates && { yen: positive(value.yen) }),
+  ...(hasRates && value.unrated > 0 && { unrated: value.unrated }),
 });
 
 const earlier = <T extends string>(a: T, b: T): T => (a < b ? a : b);
@@ -73,9 +94,15 @@ const isFoldable = ({ asset }: Product, { kind, quantity, price, from }: Trade):
   (isGold(asset) ? isBarCount(quantity) : isHolding(quantity)) &&
   (price === undefined || isUnitPrice(price));
 
+const foldedTrade = ({ id, quantity, price, usdSen }: Trade, sum: string): FoldedTrade => ({
+  ...{ id, sum, quantity },
+  ...(price !== undefined && { price }),
+  ...(usdSen !== undefined && { usdSen }),
+});
+
 /** 1 つを合計に入れる */
-const joined = (sum: TradeSum, trade: Trade): TradeSum => ({
-  ...withAmount(sum, plus(amountIn(sum), amountOf(trade), 1)),
+const joined = (sum: TradeSum, trade: Trade, hasRates: boolean): TradeSum => ({
+  ...withAmount(sum, plus(amountIn(sum), amountOf(trade), 1), hasRates),
   ...{ from: earlier(sum.from, trade.on), to: later(sum.to, trade.on) },
 });
 
@@ -103,7 +130,7 @@ function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
         (each) => each?.sum?.kind === trade.kind && each.sum.weight === trade.weight,
       );
       const place = near ?? step;
-      place.sum = joined(near?.sum ?? emptySum(trade), trade);
+      place.sum = joined(near?.sum ?? emptySum(trade), trade, isDollar(product.asset));
       into.set(trade, place.sum.id);
       if (near && near !== last) return;
       last = place;
@@ -149,9 +176,8 @@ export function foldTrades(product: Product, keep: number): Product {
   const lotIds = new Set(gone.map(({ lotId }) => lotId));
   const folds = [...lotIds].map((lotId) => foldedLot(product, lotId, chosen));
   const entries = gone.map((trade): FoldedTrade => {
-    const { id, quantity, price } = trade;
-    const sum = folds.find(({ into }) => into.has(trade))?.into.get(trade) ?? id;
-    return { id, sum, quantity, ...(price !== undefined && { price }) };
+    const sum = folds.find(({ into }) => into.has(trade))?.into.get(trade) ?? trade.id;
+    return foldedTrade(trade, sum);
   });
   const { tradeSums = [], tradeFolded = [], tradeFoldedIds = [] } = product;
   const kept = trades.filter((trade) => !chosen.has(trade));
@@ -215,11 +241,12 @@ function foldedSince(base: WithTrades, version: WithTrades, lotId: string): Fold
   const found = (base.trades ?? [])
     .filter((trade) => trade.lotId === lotId && !listed.has(trade.id) && !known.has(trade.id))
     .sort(inTradeOrder)
-    .flatMap(({ id, kind, on, quantity, price }): FoldedTrade[] => {
+    .flatMap((trade): FoldedTrade[] => {
+      const { kind, on } = trade;
       const sums = after.sums.filter((each) => each.kind === kind);
       // 日付を直してからまとめていれば、元の日付はどの合計にも入らない
       const sum = sums.find(({ from, to }) => from <= on && on <= to) ?? sums[0];
-      return sum ? [{ id, sum: sum.id, quantity, ...(price !== undefined && { price }) }] : [];
+      return sum ? [foldedTrade(trade, sum.id)] : [];
     });
   const ids = new Set(version.tradeFoldedIds);
   const sure = found.filter(({ id }) => ids.has(id));
@@ -245,10 +272,12 @@ export function foldedByEither({ base, mine, theirs }: TradeVersions): ReadonlyS
  * 2 台の合計を、持ち分ごとに合わせる。両方の合計を足し、元の合計を引くと、両方がまとめた売買だけが 2 度入って
  * いるので、自分が入れた分を引く
  * @param isKept まとめた後に残る持ち分か
+ * @param hasRates まとめた後の資産が、ドル建てか
  */
 export function mergeTradeSums(
   { base, mine, theirs }: TradeVersions,
   isKept: (lotId: string) => boolean,
+  hasRates: boolean,
 ): Folded {
   const folds = [...lotIdsIn(theirs, mine)].filter(isKept).map((lotId): LotFold => {
     const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
@@ -256,7 +285,9 @@ export function mergeTradeSums(
     // 片方が持ち分ごと消していたら、残したほうの合計だけを使う
     if (has(mine) !== has(theirs)) return has(mine) ? own : other;
     if (isEqual(own, other)) return other;
-    return base ? fromBase({ mine, theirs }, base, lotId) : withoutBase(own, other, mine, theirs);
+    return base
+      ? fromBase({ mine, theirs }, base, lotId, hasRates)
+      : withoutBase(own, other, { mine, theirs }, hasRates);
   });
   const sums = ordered(folds.flatMap((fold) => fold.sums));
   if (sums.length === 0) return {};
@@ -282,7 +313,12 @@ export function mergeTradeSums(
   };
 }
 
-function fromBase(sides: Omit<TradeVersions, 'base'>, from: WithTrades, lotId: string): LotFold {
+function fromBase(
+  sides: Omit<TradeVersions, 'base'>,
+  from: WithTrades,
+  lotId: string,
+  hasRates: boolean,
+): LotFold {
   const base = ofLot(from, lotId);
   const [mine, theirs] = [ofLot(sides.mine, lotId), ofLot(sides.theirs, lotId)];
   const others = new Set(theirs.entries.map(({ id }) => id));
@@ -295,13 +331,19 @@ function fromBase(sides: Omit<TradeVersions, 'base'>, from: WithTrades, lotId: s
         ...base.sums.map((sum) => [sum.id, amountIn(sum)] as const),
         ...twice.map((entry) => [entry.sum, amountOf(entry)] as const),
       ],
+      hasRates,
     ),
     entries: [...theirs.entries, ...mine.entries.filter(({ id }) => !others.has(id))],
   };
 }
 
 /** 元が分からない。数の多いほうに、もう片方だけがまとめていて、自分の並びにまだあった売買を足す */
-function withoutBase(own: LotFold, other: LotFold, mine: WithTrades, theirs: WithTrades): LotFold {
+function withoutBase(
+  own: LotFold,
+  other: LotFold,
+  { mine, theirs }: Omit<TradeVersions, 'base'>,
+  hasRates: boolean,
+): LotFold {
   const isMine = countIn(own) > countIn(other);
   const [larger, smaller] = isMine ? [own, other] : [other, own];
   const listed = new Set(((isMine ? mine : theirs).trades ?? []).map(({ id }) => id));
@@ -309,17 +351,20 @@ function withoutBase(own: LotFold, other: LotFold, mine: WithTrades, theirs: Wit
   const left = smaller.entries.filter(({ id }) => listed.has(id) && !counted.has(id));
   const added = smaller.sums.flatMap((sum) => {
     const entries = left.filter((entry) => entry.sum === sum.id);
-    const none: Amount = { count: 0, quantity: 0n, amount: 0n, unpriced: 0 };
-    const value = entries.reduce((all, entry) => plus(all, amountOf(entry), 1), none);
-    return entries.length > 0 ? [withAmount(sum, value)] : [];
+    const value = entries.reduce((all, entry) => plus(all, amountOf(entry), 1), NONE);
+    return entries.length > 0 ? [withAmount(sum, value, hasRates)] : [];
   });
-  return { sums: summed([...larger.sums, ...added], []), entries: [...larger.entries, ...left] };
+  return {
+    sums: summed([...larger.sums, ...added], [], hasRates),
+    entries: [...larger.entries, ...left],
+  };
 }
 
 /** ID ごとに足し引きする。何も残らないものは外す */
 function summed(
   added: readonly TradeSum[],
   subtracted: readonly (readonly [string, Amount])[],
+  hasRates: boolean,
 ): TradeSum[] {
   const sums = new Map<string, { readonly sum: TradeSum; readonly value: Amount }>();
   for (const sum of added) {
@@ -339,6 +384,6 @@ function summed(
     if (found) sums.set(id, { ...found, value: plus(found.value, value, -1) });
   }
   return [...sums.values()].flatMap(({ sum, value }) =>
-    value.count > 0 ? [withAmount(sum, value)] : [],
+    value.count > 0 ? [withAmount(sum, value, hasRates)] : [],
   );
 }

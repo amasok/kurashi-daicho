@@ -13,8 +13,8 @@ import {
   setDividends,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
-import { pricedUnitText } from '../application/asset-input.ts';
-import { heldText, listAssets } from '../application/assets.ts';
+import { currencyIn, pricedUnitText } from '../application/asset-input.ts';
+import { heldText, isInDollars, listAssets } from '../application/assets.ts';
 import {
   planFields,
   type RecordFields,
@@ -30,7 +30,9 @@ import {
 } from '../application/dividend-input.ts';
 import { dividendRows, incomeOf } from '../application/dividends.ts';
 import type { ProductEntry, WriteProblem } from '../application/state.ts';
-import { Amount, useCountText } from './amount.tsx';
+import { Amount, Dollars, useCountText } from './amount.tsx';
+import { currencyName } from './asset-fields.tsx';
+import { useRatesFor } from './rates.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
 import { Confirm } from './confirm.tsx';
 import {
@@ -103,7 +105,8 @@ export function DividendScreen({
   );
 }
 
-const AMOUNT = '「45」か「45.5」のように、小数 4 桁までの、0 より大きい数字で入れてください。';
+const amountHelp = (asset: Product['asset']): string =>
+  `「45」か「45.5」のように、小数 4 桁までの、0 より大きい${currencyIn(asset) === 'usd' ? 'ドルの' : ''}数字で入れてください。`;
 
 function Held({ entry: { product } }: { entry: ProductEntry }) {
   const { asset } = product;
@@ -132,7 +135,8 @@ function PlanForm({
   const { id, product, vaultId } = entry;
   const [input, setInput] = useState(() => planFields(seen));
   const { rounds } = input;
-  const plan = toPlan(input, seen);
+  const plan = toPlan(input, seen, product.asset);
+  const { rates } = useRatesFor([entry]);
   const unit = pricedUnitText(product.asset);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
@@ -142,7 +146,7 @@ function PlanForm({
     mistakes: {
       ...Object.fromEntries(
         rounds.flatMap((_, index) => [
-          [`${String(index)} amount`, `${unit}あたりの額は、${AMOUNT}`],
+          [`${String(index)} amount`, `${unit}あたりの額は、${amountHelp(product.asset)}`],
           [
             `${String(index)} holdUntil`,
             'いつまで持つかは、「3月29日」のように入れるか、空にしてください。',
@@ -169,7 +173,7 @@ function PlanForm({
   const planned = typeof plan === 'string' ? null : setDividends(product as Product, plan, 0);
   const [row] =
     planned && typeof planned !== 'string'
-      ? dividendRows(listAssets([{ ...entry, product: planned }], [], today, false))
+      ? dividendRows(listAssets([{ ...entry, product: planned }], [], today, false, rates))
       : [];
   return (
     <EntryScreen
@@ -216,6 +220,7 @@ function PlanForm({
           // 途中の回を消しても、ほかの欄は番号で同じになる
           key={round.id ?? index}
           {...{ round, index, unit }}
+          currency={currencyName(product.asset)}
           field={(name) => form.field(`${String(index)} ${name}`)}
           onChange={(part) => {
             setRounds(withRound(rounds, index, part));
@@ -258,7 +263,14 @@ function PlanForm({
       <div className="note">
         {row && row.lots.length > 0 && (
           <p>
-            1 年で <Amount value={row.total.net} />
+            1 年で{' '}
+            {row.dollars !== undefined && (
+              <>
+                税引き前 <Dollars cents={row.dollars} />
+                、約{' '}
+              </>
+            )}
+            <Amount value={row.total.net} />
             （税引き後の目安）
           </p>
         )}
@@ -272,6 +284,7 @@ function Round({
   round,
   index,
   unit,
+  currency,
   field,
   onChange,
   onRemove,
@@ -279,6 +292,7 @@ function Round({
   round: RoundFields;
   index: number;
   unit: string;
+  currency: string;
   field: (name: string) => ReturnType<ReturnType<typeof useEntryForm>['field']>;
   onChange: (part: Partial<Omit<RoundFields, 'id'>>) => void;
   onRemove: (() => void) | null;
@@ -290,7 +304,7 @@ function Round({
       <legend>{index + 1} 回目</legend>
       <AmountField
         {...field('amount')}
-        label={`${unit}あたり（円、税を引く前）`}
+        label={`${unit}あたり（${currency}、税を引く前）`}
         inputMode="decimal"
         required
         value={amount}
@@ -363,12 +377,14 @@ function RecordForm({
     if (!problem) onDone();
     return problem;
   };
-  const read = () => toDividendRecord(recordId, input, today, seen);
+  const read = () => toDividendRecord(recordId, input, product.asset, today, seen);
   const form = useEntryForm({
     mistakes: {
       on: '入った日を、今日までの日付で入れてください。',
-      amount: `${unit}あたりの額は、${AMOUNT}`,
-      received: '手取りの合計は、「58733」のように数字だけで入れるか、空にしてください。',
+      amount: `${unit}あたりの額は、${amountHelp(product.asset)}`,
+      received: isInDollars(entry)
+        ? '手取りの合計は、「58.73」のようにドルの数字で入れるか、空にしてください。'
+        : '手取りの合計は、「58733」のように数字だけで入れるか、空にしてください。',
     },
     disabled: !writable,
     problemText: problemTextFor(product),
@@ -425,7 +441,7 @@ function RecordForm({
       />
       <AmountField
         {...set('amount')}
-        label={`${unit}あたり（円、税を引く前）`}
+        label={`${unit}あたり（${currencyName(product.asset)}、税を引く前）`}
         inputMode="decimal"
         required
         hint={
@@ -434,7 +450,8 @@ function RecordForm({
       />
       <AmountField
         {...set('received')}
-        label="手取りの合計（円、なくてもよい）"
+        label={`手取りの合計（${currencyName(product.asset)}、なくてもよい）`}
+        inputMode={isInDollars(entry) ? 'decimal' : 'numeric'}
         hint="みんなの分を合わせた、実際に受け取った額です。"
       />
     </EntryScreen>

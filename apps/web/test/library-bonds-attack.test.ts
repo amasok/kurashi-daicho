@@ -63,7 +63,7 @@ describe('壊れた値のある債券', () => {
   ];
 
   it('まとめ・内訳・利子・利回り・更新の一覧が落ちない', () => {
-    const list = listAssets(broken, [], TODAY, false);
+    const list = listAssets(broken, [], TODAY, false, []);
     for (const way of WAYS) expect(() => groupAssets(list, way, [], false)).not.toThrow();
     const rows = dividendRows(list);
     expect(() => [comingMonths(rows, TODAY, false), listYields(rows, 'all')]).not.toThrow();
@@ -132,7 +132,7 @@ describe('値段の記録が残った個人向け国債', () => {
   });
 
   it('額面で評価し、値段の古さに入れず、値段を頼まない', () => {
-    const list = listAssets([quoted], [], TODAY, false);
+    const list = listAssets([quoted], [], TODAY, false, []);
     expect(list.total.value).toBe(1_000_000);
     expect(list.oldest).toBeUndefined();
     expect(staleAssets({ entries: [quoted], vaults }, TODAY, NOW)).toEqual([]);

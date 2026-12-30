@@ -6,6 +6,8 @@ import {
   type BondInput,
   bondOf,
   type CalendarDate,
+  canChangeCurrency,
+  currencyOf,
   type HeldLot,
   heldLots,
   isBarCount,
@@ -13,6 +15,7 @@ import {
   isBarWeight,
   isBond,
   isBondRate,
+  isDollar,
   isGold,
   isHolding,
   isUnsorted,
@@ -29,10 +32,21 @@ import {
   type SplitInput,
   type SplitPlan,
   splitSourceOf,
+  takesCurrency,
   totalWeight,
   wrappersFor,
 } from '@torisetsu/domain/library';
-import { parseDecimal, parsePrice, parseRate, parseUnitPrice, rateText } from './price.ts';
+import type { Currency, UsdRate } from '@torisetsu/domain/rates';
+import {
+  parseDecimal,
+  parsePrice,
+  parseRate,
+  parseUnitPrice,
+  parseUsdRate,
+  rateText,
+  usdRateText,
+} from './price.ts';
+import { type RateEntry, rateTextOf, shownRate } from './rate-input.ts';
 import { isDeleted, type ProductEntry } from './state.ts';
 
 // 資産の、銘柄のこと・持ち分・精錬分割・値段の入力 (docs/assets.md)。どれも文字列のまま持つ
@@ -43,6 +57,8 @@ export type AssetFields = Readonly<
   BondFields & {
     /** `type` が海外株で、ETF と分ける前のまま、選び直していない */
     readonly isUnsorted: boolean;
+    /** 選べない種類でも、選び直したときのために持っておく。使うかどうかは `type` で決める */
+    readonly currency: Currency;
   };
 /** 債券のこと */
 export interface BondFields {
@@ -61,7 +77,10 @@ export type LotFields = Readonly<
     'holder' | 'account' | 'wrapper' | 'quantity' | 'weight' | 'cost' | 'boughtOn' | 'shop',
     string
   >
->;
+> & {
+  /** 買った日の、1 ドルの円。ドル建てだけ */
+  readonly usdRate: RateEntry;
+};
 /** 精錬分割したものを直すとき。`weight` と `quantity` は、分割する前 */
 export type SplitFields = Readonly<
   Record<'on' | 'shop' | 'fee' | 'weight' | 'quantity' | 'into', string>
@@ -97,12 +116,31 @@ const isTooLong = (text: string, before: string | undefined): boolean =>
 export const assetFields = (asset: Asset | undefined): AssetFields => ({
   type: asset?.type ?? 'stock-jp',
   isUnsorted: isUnsorted(asset),
+  currency: currencyOf(asset) ?? 'jpy',
   code: asset?.code ?? '',
   sector: asset?.sector ?? '',
   region: asset?.region ?? '',
   purity: asset?.purity ?? '',
   ...bondFields(bondOf(asset)),
 });
+
+/** はじめに選んでおく通貨。海外株はドル、ETF は国内のものもあるので円 */
+const INITIAL_CURRENCIES: Partial<Record<string, Currency>> = { 'stock-foreign': 'usd' };
+
+/**
+ * 種類を選んだときの通貨。人が選んだものと、前から入っているものは、選べる種類の間なら替えない
+ * @param before 直す前の記録。新しく登録するときは null
+ */
+export function currencyFor(
+  type: string,
+  fields: Pick<AssetFields, 'type' | 'currency'>,
+  isChosen: boolean,
+  before: Parameters<typeof canChangeCurrency>[0] | null,
+): Currency {
+  const isKept = isChosen || (before !== null && takesCurrency(before.asset ?? { type: '' }));
+  const currency = isKept ? fields.currency : (INITIAL_CURRENCIES[type] ?? 'jpy');
+  return before === null || canChangeCurrency(before, currency) ? currency : 'jpy';
+}
 
 const bondFields = (bond: Bond | undefined): BondFields => ({
   // はじめは、いちばん多い、個人向け国債の変動 10 年
@@ -174,6 +212,7 @@ export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetIn
   return {
     type: fields.type,
     ...(fields.type === 'stock-foreign' && { typeChosen: !fields.isUnsorted }),
+    ...(takesCurrency(fields) && { currency: fields.currency }),
     ...(typeof bond === 'object' && { bond }),
     ...toTexts(fields, before),
   };
@@ -215,19 +254,38 @@ export const lotFields = (lot?: Lot): LotFields => ({
   cost: textOf(lot?.cost),
   boughtOn: lot?.boughtOn ?? '',
   shop: lot?.shop ?? '',
+  usdRate: 'kept',
 });
+
+/** 欄に出ているレートを、入れたものとして保存する形にする */
+export const withShownRate = (
+  fields: LotFields,
+  before: Lot | undefined,
+  rates: readonly UsdRate[],
+): LotFields => ({
+  ...fields,
+  usdRate: { text: shownRate(fields.usdRate, fields.boughtOn, ratedLot(before), rates).text },
+});
+export const ratedLot = (lot: Lot | undefined) => lot && { on: lot.boughtOn, usdSen: lot.usdSen };
 
 /** 登録のときに、持ち分の欄に何も入れていない */
 export const isBlankLot = (
-  { wrapper, weight, shop, ...fields }: LotFields,
+  { holder, account, quantity, cost, boughtOn, wrapper, weight, shop }: LotFields,
   asset: AssetType,
 ): boolean =>
-  // 種類を替えると見えなくなる欄は、入っていても数えない
-  [...Object.values(fields), ...(isGold(asset) ? [weight, shop] : [wrapper])].every(
-    (text) => text.trim() === '',
-  );
+  // 種類を替えると見えなくなる欄は、入っていても数えない。レートは、買値がなければ使わない
+  [
+    holder,
+    account,
+    quantity,
+    cost,
+    boughtOn,
+    ...(isGold(asset) ? [weight, shop] : [wrapper]),
+  ].every((text) => text.trim() === '');
 
-type AssetType = Pick<Asset, 'type'> | undefined;
+type AssetType = Pick<Asset, 'type' | 'currency'> | undefined;
+
+export const currencyIn = (asset: AssetType): Currency => (isDollar(asset) ? 'usd' : 'jpy');
 
 function readLot(fields: LotFields, asset: AssetType, before: Lot | undefined) {
   const hasBars = isGold(asset);
@@ -237,9 +295,24 @@ function readLot(fields: LotFields, asset: AssetType, before: Lot | undefined) {
       return (hasBars ? isBarCount(quantity) : isHolding(quantity)) ? quantity : undefined;
     }),
     weight: hasBars ? readWeight(fields.weight, before?.weight) : before?.weight,
-    cost: readOptional(fields.cost, before?.cost, parseUnitPrice),
+    cost: readOptional(fields.cost, before?.cost, (text) =>
+      parseUnitPrice(text, currencyIn(asset)),
+    ),
+    usdSen: isDollar(asset) ? readUsdRate(fields.usdRate, before?.usdSen) : undefined,
     boughtOn: dateOrBlank(fields.boughtOn),
   };
+}
+
+/** @returns 空なら undefined、読めなければ null */
+export function readUsdRate(
+  entry: RateEntry,
+  before: number | undefined,
+): number | null | undefined {
+  const text = rateTextOf(entry);
+  if (text.trim() === '') return undefined;
+  return before !== undefined && text === usdRateText(before)
+    ? before
+    : (parseUsdRate(text) ?? null);
 }
 
 const readWeight = (text: string, before: number | undefined): number | undefined =>
@@ -255,7 +328,7 @@ export function lotMistake(
   today: CalendarDate,
   before?: Lot,
 ): keyof LotFields | null {
-  const { quantity, weight, cost, boughtOn } = readLot(fields, asset, before);
+  const { quantity, weight, cost, usdSen, boughtOn } = readLot(fields, asset, before);
   const long = (['holder', 'account', 'shop'] as const).find((name) =>
     isTooLong(fields[name], before?.[name]),
   );
@@ -269,7 +342,8 @@ export function lotMistake(
   if (quantity === undefined) return 'quantity';
   if (cost === null) return 'cost';
   const isLater = boughtOn && boughtOn > today && boughtOn !== before?.boughtOn;
-  return boughtOn === null || isLater ? 'boughtOn' : null;
+  if (boughtOn === null || isLater) return 'boughtOn';
+  return usdSen === null ? 'usdRate' : null;
 }
 
 /** @returns 決まりに合わなければ undefined */
@@ -279,11 +353,13 @@ export function toLot(
   asset: AssetType,
   before?: Lot,
 ): LotInput | undefined {
-  const { quantity, weight, cost, boughtOn } = readLot(fields, asset, before);
-  if (quantity === undefined || cost === null || boughtOn === null) return undefined;
+  const { quantity, weight, cost, usdSen, boughtOn } = readLot(fields, asset, before);
+  if (quantity === undefined || cost === null || boughtOn === null || usdSen === null) {
+    return undefined;
+  }
   const { holder, account, wrapper, shop } = fields;
   return {
-    ...{ id, quantity, weight, cost, boughtOn, holder, account },
+    ...{ id, quantity, weight, cost, usdSen, boughtOn, holder, account },
     // 金に口座の区分はなく、店は金だけで聞く
     wrapper: (isGold(asset) ? before?.wrapper : wrapper) || undefined,
     shop: isGold(asset) ? shop : before?.shop,
@@ -372,11 +448,14 @@ export const quoteFields = (quote: Quote | undefined, today: CalendarDate): Quot
 /** @returns 決まりに合わなければ、直してもらう欄 */
 export function toQuote(
   fields: QuoteFields,
+  asset: AssetType,
   today: CalendarDate,
   before?: Quote,
 ): Pick<Quote, 'on' | 'price'> | keyof QuoteFields {
   const on = parseCalendarDate(fields.on);
-  const price = read(fields.price, before?.price, parseUnitPrice);
+  const price = read(fields.price, before?.price, (text) =>
+    parseUnitPrice(text, currencyIn(asset)),
+  );
   if (!on || (on > today && on !== before?.on)) return 'on';
   return price === undefined ? 'price' : { on, price };
 }

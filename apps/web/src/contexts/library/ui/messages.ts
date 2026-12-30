@@ -26,6 +26,7 @@ import {
   isKnownAction,
   isKnownWrapper,
   isKnownHow,
+  isDollar,
   isTraded,
   type Kind,
   kindOf,
@@ -76,7 +77,7 @@ import { PICTURE_NAME } from '../application/documents.ts';
 import type { PdfProblem } from '../application/pdf.ts';
 import type { PhotoProblem } from '../application/photo.ts';
 import type { ListOrder, RefusedCode } from '../application/ports.ts';
-import { rateText } from '../application/price.ts';
+import { rateText, usdRateText } from '../application/price.ts';
 import type { Repeat } from '../application/schedule-input.ts';
 import type { Progress } from '../application/sender.ts';
 import type { SiteImageProblem } from '../application/site-images.ts';
@@ -279,11 +280,18 @@ export const priceText = (price: number): string =>
 /** 差。増えたら「+」を付ける */
 export const signedPriceText = (price: number): string =>
   `${price.toLocaleString('ja-JP', { signDisplay: 'exceptZero' })}円`;
+/** ドル。セントがあれば 2 桁、単価なら 4 桁まで */
+const inDollars = (amount: number, options: Intl.NumberFormatOptions = {}): string =>
+  `${amount.toLocaleString('ja-JP', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 4, ...options })}ドル`;
+export const dollarText = (amount: number): string => inDollars(amount);
+export const signedDollarText = (amount: number): string =>
+  inDollars(amount, { signDisplay: 'exceptZero' });
 /** 単価。小さな額は、丸めると値上がりが見えなくなるので、100 円より下は 3 桁まで出す */
 export const roundedUnitPrice = (amount: number): number =>
   amount < 100 ? Number(amount.toPrecision(3)) : Math.round(amount);
 /** 隠した金額。桁の数も分からないように、いつも同じにする */
 export const HIDDEN_AMOUNT = '•••円';
+export const HIDDEN_DOLLARS = '•••ドル';
 /** 隠した株数・口数・重さ。値段が公開されているので、数からも額が分かる */
 export const HIDDEN_COUNT = '•••';
 
@@ -939,20 +947,24 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 type AmountText = (amount: number) => string;
 
-const assetText = ({
-  type,
-  typeChosen,
-  code,
-  sector,
-  region,
-  purity,
-  profile,
-  highDividend,
-  payoutRatio,
-  ...others
-}: Asset): string =>
+const assetText = (
+  {
+    type,
+    typeChosen,
+    code,
+    sector,
+    region,
+    purity,
+    profile,
+    highDividend,
+    payoutRatio,
+    ...others
+  }: Asset,
+  showsCurrency: boolean,
+): string =>
   linesOf(
     assetTypeName({ type, ...(typeChosen && { typeChosen }) }),
+    showsCurrency && (isDollar({ type, ...others }) ? 'ドル建て' : '円建て'),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
@@ -1014,6 +1026,7 @@ const lotText = (
     `${start}${countText(holdingText(asset, lot))}`,
     cost !== undefined && `買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
     boughtOn !== undefined && `${dateText(boughtOn)}に買った`,
+    rateTextIn(asset, lot),
     shop !== undefined && oneLine(shop),
     split && `${dateText(split.on)}に ${countText(holdingText(asset, split))}から精錬分割`,
     split?.into !== undefined && `受け取ったのは ${countText(`${String(split.into)} 本`)}`,
@@ -1023,8 +1036,17 @@ const lotText = (
   );
 };
 
+/** レートだけが違うこともあるので、選ぶ所に出す */
+const rateTextIn = (
+  asset: Asset | undefined,
+  { usdSen }: Pick<Lot, 'usdSen'>,
+): string | undefined =>
+  isDollar(asset) && usdSen !== undefined
+    ? `その日のレート 1 ドル ${usdRateText(usdSen)}円`
+    : undefined;
+
 const tradeText = (
-  { on, kind, quantity, weight, price, cost, from }: Trade,
+  { on, kind, quantity, weight, price, cost, usdSen, from }: Trade,
   asset: Asset | undefined,
   amountText: AmountText,
   countText: (text: string) => string,
@@ -1034,6 +1056,7 @@ const tradeText = (
     countText(holdingText(asset, { quantity, ...(weight !== undefined && { weight }) })),
     price !== undefined && `${pricedUnitText(asset)} ${amountText(price)}`,
     cost !== undefined && `平均の買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
+    rateTextIn(asset, { ...(usdSen !== undefined && { usdSen }) }),
   );
 
 /** 重なった所に、金額が出る */
@@ -1077,6 +1100,9 @@ export function sideText(
 ): string {
   const amountText = hidesAmounts ? () => HIDDEN_AMOUNT : priceText;
   const countText = (text: string) => (hidesAmounts ? HIDDEN_COUNT : text);
+  // 持ち分・売買・配当の額は、その側の銘柄の通貨で読む
+  const inDollars = isDollar(own.asset ?? other.asset);
+  const quotedText = !inDollars ? amountText : hidesAmounts ? () => HIDDEN_DOLLARS : dollarText;
   const sides = { own, other, side };
   const opposite = side === 'mine' ? 'theirs' : 'mine';
   switch (conflict.item) {
@@ -1148,24 +1174,25 @@ export function sideText(
     }
     case 'asset': {
       const asset = conflict[side];
-      return asset ? assetText(asset) : 'なし';
+      const showsCurrency = isDollar(asset) || isDollar(conflict[opposite]);
+      return asset ? assetText(asset, showsCurrency) : 'なし';
     }
     case 'lot': {
       const lot = conflict[side];
       const isStart = lot !== undefined && [own, other].some((each) => isTraded(each, lot.id));
-      return lot ? lotText(lot, own.asset ?? other.asset, amountText, countText, isStart) : 'なし';
+      return lot ? lotText(lot, own.asset ?? other.asset, quotedText, countText, isStart) : 'なし';
     }
     case 'trade': {
       const trade = conflict[side];
-      return trade ? tradeText(trade, own.asset ?? other.asset, amountText, countText) : 'なし';
+      return trade ? tradeText(trade, own.asset ?? other.asset, quotedText, countText) : 'なし';
     }
     case 'dividend': {
       const dividend = conflict[side];
-      return dividend ? dividendText(dividend, own.asset ?? other.asset, amountText) : 'なし';
+      return dividend ? dividendText(dividend, own.asset ?? other.asset, quotedText) : 'なし';
     }
     case 'dividendLog': {
       const record = conflict[side];
-      return record ? dividendRecordText(record, own.asset ?? other.asset, amountText) : 'なし';
+      return record ? dividendRecordText(record, own.asset ?? other.asset, quotedText) : 'なし';
     }
     case 'benefit': {
       const benefit = conflict[side];

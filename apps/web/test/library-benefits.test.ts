@@ -90,7 +90,7 @@ const VAGUE = entry(
 );
 const ALL = [PLAIN, FOOD, GIFT, VAGUE];
 const rowsOf = (chosen: readonly Holder[] = [], entries = ALL) =>
-  dividendRows(listAssets(entries, chosen, TODAY, false));
+  dividendRows(listAssets(entries, chosen, TODAY, false, []));
 const names = (rows: readonly { readonly entry: ProductEntry }[]) =>
   rows.map((row) => row.entry.id);
 
@@ -151,7 +151,7 @@ describe('優待を入れるか、配当だけか', () => {
   it('高配当を選ぶ画面の利回りも、同じ選び方に合わせる', () => {
     const vaults = [{ id: 'mine', canChange: true }] as unknown as VaultChoice[];
     const of = (countsBenefits: boolean) =>
-      highChoices({ entries: ALL, vaults, countsBenefits }, TODAY).find(
+      highChoices({ entries: ALL, vaults, countsBenefits }, TODAY, []).find(
         ({ entry: { id } }) => id === GIFT.id,
       );
     expect(of(true)).toMatchObject({ isPlanned: true, hasBenefits: true, onCost: 0.01 });

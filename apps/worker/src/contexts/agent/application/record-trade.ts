@@ -2,14 +2,24 @@ import type { AgentToken } from '@torisetsu/crypto';
 import {
   addTrade,
   type CalendarDate,
+  dateInJapan,
   heldLot,
+  isDollar,
   isGold,
   isSameHolder,
   type Lot,
   type Product,
 } from '@torisetsu/domain/library';
-import { type AssetRefusal, assetProblemOr, holdsAsset, shownLot } from './assets.ts';
+import { type Currency, rateOn, type UsdRate } from '@torisetsu/domain/rates';
+import {
+  type AssetRefusal,
+  assetProblemOr,
+  currencyProblem,
+  holdsAsset,
+  shownLot,
+} from './assets.ts';
 import { newCareId } from './care.ts';
+import { senOf } from './rates.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
@@ -25,6 +35,10 @@ export interface TradeToRecord {
   readonly on?: string | undefined;
   readonly quantity: number;
   readonly price?: number | undefined;
+  /** `price` の通貨 */
+  readonly currency?: Currency | undefined;
+  /** ドル建てだけ。その日の、1 ドルの円 */
+  readonly usdRate?: number | undefined;
   readonly priceUnknown?: true | undefined;
   readonly lotId?: string | undefined;
   readonly holder?: string | undefined;
@@ -65,17 +79,40 @@ export async function recordTrade(
 ) {
   const closed = refusesAssets(session);
   if (closed) return { refusal: closed };
+  const used = await ratesFor(dependencies, input);
   return recordToNamed(dependencies, session, token, input, {
     asked: [
       ...['record_trade', input.name, input.kind, input.on, input.quantity, input.price],
       ...[input.priceUnknown, input.lotId, input.holder, input.account, input.wrapper],
       ...[input.weight, [...(input.notDuplicateOf ?? [])].sort()],
+      // 円なら、前の版が渡した cursor と同じ並びにする
+      ...(input.currency === undefined ? [] : [input.currency, input.usdRate]),
     ],
     holds: holdsAsset,
     otherwise: 'no-asset',
-    plan: (product, sealed, at, today): TradePlan => planOf(product, sealed, input, at, today),
+    plan: (product, sealed, at, today): TradePlan =>
+      planOf(product, sealed, input, at, today, used),
     shows: ['asset'],
   });
+}
+
+interface UsedRates {
+  /** 買ったか売った日の、1 ドルの銭 */
+  readonly usdSen?: number | undefined;
+  readonly now?: UsdRate | undefined;
+}
+
+/** ドル建ての値段なら、その日と、いまのレートを読む。1 行ずつ */
+async function ratesFor(
+  { rates, now }: McpDependencies,
+  { currency, on, price, usdRate }: TradeToRecord,
+): Promise<UsedRates> {
+  if (currency !== 'usd') return {};
+  const today = dateInJapan(now());
+  const day = (on ?? today) as CalendarDate;
+  const [latest, then] = await rates.on([today, day]);
+  const usdSen = usdRate === undefined ? then && rateOn([then], day)?.sen : senOf(usdRate);
+  return { now: latest, usdSen: price === undefined ? undefined : usdSen };
 }
 
 function planOf(
@@ -84,15 +121,20 @@ function planOf(
   input: TradeToRecord,
   at: number,
   today: CalendarDate,
+  { usdSen, now }: UsedRates,
 ): TradePlan {
-  const { kind, quantity, price, weight } = input;
+  const { kind, quantity, price, weight, currency, usdRate } = input;
+  const wrong = currencyProblem(product, currency, (price ?? usdRate) !== undefined);
+  if (wrong) return { refusal: wrong };
+  // ドルのつもりの値段を、円として足さない
+  if (usdRate !== undefined && !isDollar(product.asset)) return { refusal: 'wrong-currency-jpy' };
   const hasBars = isGold(product.asset);
   // 重さの違うバーを、同じ持ち分に足さないように、必ず確かめる
   if (hasBars && weight === undefined) return { refusal: 'weight-required' };
   if (!hasBars && weight !== undefined) return { refusal: 'invalid-asset' };
-  const shown = { product: summaryOf(sealed, product, today) };
+  const shown = { product: summaryOf(sealed, product, today, now) };
   const show = (lots: readonly Lot[]) =>
-    lots.slice(0, SHOWN_LOTS).map((each) => shownLot(heldLot(product, each)));
+    lots.slice(0, SHOWN_LOTS).map((each) => shownLot(product, heldLot(product, each)));
   const lots = (product.lots ?? []).filter(isChosenBy(input));
   const [lot] = lots;
   if (!lot) return { answer: { status: 'missing-lot', lots: show(product.lots ?? []), ...shown } };
@@ -107,14 +149,16 @@ function planOf(
     // 同じ値段のものが 1 つでもあれば、送り直しとみるほうが確か
     const isSame = price === undefined || unsure.some((each) => each.price === price);
     const status = isSame ? 'duplicate' : 'unpriced-duplicate';
-    return { answer: { status, duplicates, lot: shownLot(heldLot(product, lot)), ...shown } };
+    return {
+      answer: { status, duplicates, lot: shownLot(product, heldLot(product, lot)), ...shown },
+    };
   }
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
   const id = newCareId();
-  const trade = { id, lotId: lot.id, on, kind, quantity, price, weight };
+  const trade = { id, lotId: lot.id, on, kind, quantity, price, usdSen, weight };
   const after = assetProblemOr(addTrade(product, trade, product.editedAt));
   if (typeof after === 'string') return { refusal: after };
-  return { after, done: (written) => recordedOf(written, lot.id, id, today) };
+  return { after, done: (written) => recordedOf(written, lot.id, id, today, now) };
 }
 
 /** 渡された持ち主・口座・区分・重さの、どれにも合う持ち分。渡されなかったものは、比べない */
@@ -178,13 +222,14 @@ function recordedOf(
   lotId: string,
   tradeId: string,
   today: CalendarDate,
+  now: UsdRate | undefined,
 ) {
   const { product } = written;
   const { trade, lot } = tradeOf(product, lotId, tradeId);
   return {
     status: 'recorded',
     trade,
-    lot: lot && shownLot(lot),
-    product: summaryOf(written, product, today),
+    lot: lot && shownLot(product, lot),
+    product: summaryOf(written, product, today, now),
   } as const;
 }

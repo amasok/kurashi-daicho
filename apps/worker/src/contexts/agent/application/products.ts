@@ -17,11 +17,13 @@ import {
   sitePictureToFetch,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
+import type { UsdRate } from '@torisetsu/domain/rates';
 import { assetOf, assetSummary, holdsAsset } from './assets.ts';
 import { careOf, careSoonOf } from './care.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { fuelOf } from './fuel.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
+import { rateNow } from './rates.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
 import {
@@ -61,7 +63,7 @@ type Refused = { readonly refusal: ReadRefusal };
 
 /** 1 回で読める分だけを探す。残りがあれば、続きの `cursor` を付ける */
 export async function findProducts(
-  { sessions, products, now }: McpDependencies,
+  { sessions, products, rates, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   {
@@ -103,9 +105,14 @@ export async function findProducts(
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
   const opened = await openPage(session, keys, page.products, ['asset']);
+  const rate = await rateNow(
+    rates,
+    opened.map(({ product }) => product),
+    today,
+  );
   const found = opened
     .flatMap(({ sealed, product }) =>
-      product && matches(product, filter, today) ? [summaryOf(sealed, product, today)] : [],
+      product && matches(product, filter, today) ? [summaryOf(sealed, product, today, rate)] : [],
     )
     // 目安の計算は重いので、2 度しない
     .filter((summary) => !careSoon || summary.careSoon);
@@ -121,7 +128,7 @@ export async function findProducts(
 }
 
 export async function getProduct(
-  { sessions, products, now }: McpDependencies,
+  { sessions, products, rates, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   id: string,
@@ -138,9 +145,9 @@ export async function getProduct(
     'asset',
   ]);
   if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
-  return product
-    ? detailOf(sealed, product, dateInJapan(at))
-    : ({ refusal: 'unreadable' } satisfies Refused);
+  if (!product) return { refusal: 'unreadable' } satisfies Refused;
+  const today = dateInJapan(at);
+  return detailOf(sealed, product, today, await rateNow(rates, [product], today));
 }
 
 /** 開けないものは、`product` が undefined になる。見せないものは、並びに入れない */
@@ -229,17 +236,24 @@ function headOf({ id, version }: Head, product: AnyProduct) {
   } as const;
 }
 
-export const summaryOf = (sealed: Head, product: AnyProduct, today: CalendarDate) => ({
+/** @param rate ドル建てを円にする、いまのレート。なければ、円の額を返さない */
+export const summaryOf = (
+  sealed: Head,
+  product: AnyProduct,
+  today: CalendarDate,
+  rate?: UsdRate,
+) => ({
   ...headOf(sealed, product),
   warrantyExpiresOn: nearestWarranty(product, today)?.expiresOn,
   nextDeadline: nearestDeadline(product, today),
   payments: payingNow(product, today),
   outlook: outlookSummary(product, today),
   careSoon: careSoonOf(product, today),
-  ...assetSummary(product, today),
+  ...assetSummary(product, today, rate),
 });
 
-export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate) {
+/** @param rate `summaryOf` と同じ */
+export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { price, siteUrl, purchasedOn } = product;
   // 前の画面で「人」に入ったメモには、番号が書いてあるかもしれない
   const note = accepts(kindOf(product), 'note') ? product.note : undefined;
@@ -258,7 +272,7 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate)
     ...suppliesOf(product, today),
     ...careOf(product, today),
     ...fuelOf(product, today),
-    ...assetOf(product, today),
+    ...assetOf(product, today, rate),
     documents: documentsInUse(product).map(({ type, name, files }) => ({
       type,
       name,

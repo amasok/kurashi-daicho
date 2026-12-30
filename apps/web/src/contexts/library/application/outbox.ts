@@ -12,7 +12,7 @@ import {
   mergeProducts,
   type NewerProduct,
   type Product,
-  PRODUCT_FORMAT,
+  isKnownFormat,
   sameContent,
   type Side,
   type ProductDocument,
@@ -282,7 +282,7 @@ async function waiting(
 
 /** 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)。知らない形の記録は変えない */
 const fitted = (product: Product | NewerProduct): Product | NewerProduct =>
-  product.format === PRODUCT_FORMAT ? fittedRecord(product as Product) : product;
+  isKnownFormat(product) ? fittedRecord(product) : product;
 
 // 消す印の分は空けてあるので、消すときは確かめない
 const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>

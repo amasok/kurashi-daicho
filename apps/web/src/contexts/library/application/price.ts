@@ -1,4 +1,5 @@
 import { isUnitPrice, MAX_LOAN_RATE, MAX_PRICE, percentOfRate } from '@torisetsu/domain/library';
+import { type Currency, isUsdSen } from '@torisetsu/domain/rates';
 
 /**
  * 購入価格を読む。全角の数字、3 桁ごとのカンマ、「¥」「円」があってもよい。
@@ -23,12 +24,33 @@ export function parseDecimal(text: string): number | undefined {
   return whole === undefined ? undefined : Number(whole.replaceAll(',', '') + decimals);
 }
 
-/** 1 株や 1 g の値段を読む。「¥」「円」があってもよい */
-export function parseUnitPrice(text: string): number | undefined {
-  const plain = text.normalize('NFKC').trim();
-  const price = parseDecimal(plain.replace(/^[¥\\]\s*/, '').replace(/\s*円$/, ''));
+/** 額に付けてもよい印。ほかの通貨の印が付いていれば、数だけを読み取らない */
+const MARKS: Readonly<Record<Currency, readonly [before: RegExp, after: RegExp]>> = {
+  jpy: [/^[¥\\]\s*/, /\s*円$/],
+  usd: [/^\$\s*/, /\s*ドル$/],
+};
+
+/** 1 株や 1 g の値段を読む。「¥」「円」、ドルなら「$」「ドル」があってもよい */
+export function parseUnitPrice(text: string, currency: Currency = 'jpy'): number | undefined {
+  const [before, after] = MARKS[currency];
+  const price = parseDecimal(text.normalize('NFKC').trim().replace(before, '').replace(after, ''));
   return isUnitPrice(price) ? price : undefined;
 }
+
+/**
+ * 1 ドルの円を読む。小数 2 桁まで
+ * @returns 銭の整数。読めないか、範囲の外なら undefined
+ */
+export function parseUsdRate(text: string): number | undefined {
+  const [, whole = '', decimals = ''] =
+    /^[¥\\]?\s*(\d{1,3}|1,000|1000)(?:\.(\d{1,2}))?\s*円?$/.exec(text.normalize('NFKC').trim()) ??
+    [];
+  // 小数の掛け算をせずに、桁をつなぐ
+  const sen = Number(`${whole.replace(',', '')}${decimals.padEnd(2, '0')}`);
+  return whole !== '' && isUsdSen(sen) ? sen : undefined;
+}
+/** `parseUsdRate` で読める形。「162.79」 */
+export const usdRateText = (sen: number): string => (sen / 100).toFixed(2);
 
 /**
  * 年利 (%) を読む。小数 3 桁まで。全角の数字と「%」があってもよい

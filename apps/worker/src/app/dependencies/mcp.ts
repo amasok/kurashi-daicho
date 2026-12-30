@@ -27,6 +27,7 @@ import { productAdder } from '../../contexts/library/infrastructure/product-adde
 import { productEditor } from '../../contexts/library/infrastructure/product-editor.ts';
 import { productReader } from '../../contexts/library/infrastructure/product-reader.ts';
 import { reminderReader } from '../../contexts/library/infrastructure/reminder-reader.ts';
+import { rateReader } from '../../contexts/rates/infrastructure/rate-reader.ts';
 import { signalsIn } from '../../contexts/reminder/infrastructure/conditions.ts';
 import {
   agentCompleter,
@@ -105,6 +106,7 @@ export function mcpDependencies(env: Env, now: () => number, place: AgentPlace):
       signals,
     ),
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
+    rates: rateReader(env.DB),
     reminders: todoEnabled(env)
       ? {
           ...reminderReader(env.DB, agentOpen(standing), signalsIn),

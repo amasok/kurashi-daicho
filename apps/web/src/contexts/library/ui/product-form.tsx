@@ -3,6 +3,7 @@ import {
   type CalendarDate,
   canChangeType,
   isBond,
+  isDollar,
   type Kind,
   KINDS,
   MAX_NOTE_LENGTH,
@@ -14,7 +15,12 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { assetNamesIn, isRetailBond, type LotFields } from '../application/asset-input.ts';
+import {
+  assetNamesIn,
+  isRetailBond,
+  type LotFields,
+  withShownRate,
+} from '../application/asset-input.ts';
 import type { Chosen } from '../application/editor.ts';
 import {
   blankWarranty,
@@ -76,6 +82,7 @@ import {
 } from './messages.ts';
 import { NoticeNote } from './notice.tsx';
 import { productPath } from './navigation.ts';
+import { useUsdRates } from './rates.tsx';
 import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
@@ -224,6 +231,7 @@ function Form({
       : toInput(editor.start),
   );
   const { kind } = input;
+  const { rates } = useUsdRates(isDollar(input.asset) && accepts(kind, 'asset'));
   const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
   /** 登録は、名前だけで済む。直すときは、すべて見せる */
   const isTodo = kind === 'todo';
@@ -280,10 +288,18 @@ function Form({
 
   const names = assetNamesIn(state.entries, isNew ? vault?.id : vaultId, input.asset);
 
+  /** 持ち分のレートは、欄に出ているものを保存する */
+  const shownInput = (): ProductInput => {
+    const { first } = input;
+    return first
+      ? { ...input, first: { ...first, lot: withShownRate(first.lot, undefined, rates) } }
+      : input;
+  };
+
   const submit = () => {
     if (!writable || busy) return;
     const found =
-      findMistake(form.current, input, editor.start) ??
+      findMistake(form.current, shownInput(), editor.start) ??
       // 済んだものの、ほかの所だけを直すことはできる
       (choosesSchedule &&
       !keepsTiming(input.schedule, editor.start?.schedule) &&
@@ -311,7 +327,7 @@ function Form({
     run(() => save());
   };
   const save = async (chosen?: Chosen): Promise<WriteProblem | null> => {
-    const result = await editor.save(input, chosen, isNew ? vault?.id : undefined);
+    const result = await editor.save(shownInput(), chosen, isNew ? vault?.id : undefined);
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
@@ -450,6 +466,7 @@ function Form({
               names={names}
               vaultId={isNew ? vault?.id : vaultId}
               allows={(type) => editor.start === null || canChangeType(editor.start, type)}
+              before={editor.start}
               onChange={(part) => {
                 setInput((before) => ({ ...before, asset: { ...before.asset, ...part } }));
               }}

@@ -4,6 +4,7 @@ import {
   heldLot,
   isAtPar,
   isBond,
+  isDollar,
   isGold,
   oneLine,
   type Product,
@@ -12,7 +13,7 @@ import {
   type TradeKind,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
-import { holdingText, pricedUnitText, unitOf } from '../application/asset-input.ts';
+import { currencyIn, holdingText, pricedUnitText, unitOf } from '../application/asset-input.ts';
 import type { WriteProblem } from '../application/state.ts';
 import {
   canEditTrade,
@@ -24,8 +25,11 @@ import {
   tradeFields,
   tradeName,
   type TradeFields,
+  shownTradeRate,
+  withShownTradeRate,
 } from '../application/trade-input.ts';
-import { Amount, useCountText } from './amount.tsx';
+import { Amount, Dollars, useCountText } from './amount.tsx';
+import { currencyName, unitPriceHelp } from './asset-fields.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
 import { Confirm } from './confirm.tsx';
 import {
@@ -37,6 +41,8 @@ import {
   useEntryForm,
 } from './fields.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
+import { RATE_MISTAKE, RateField } from './rate-field.tsx';
+import { useUsdRates } from './rates.tsx';
 
 // 売買の記録を、1 つずつ足して直す画面 (docs/assets.md の「売買の記録」)
 
@@ -104,7 +110,14 @@ function TradeForm({
     ...(!before && lot.split && { kind: 'sell' as const }),
   }));
   const { kind } = input;
-  const trade = toTrade({ id: tradeId, lotId: lot.id }, input, product, today, before);
+  const { rates } = useUsdRates(isDollar(asset));
+  const trade = toTrade(
+    { id: tradeId, lotId: lot.id },
+    withShownTradeRate(input, before, rates, { product, lot }),
+    product,
+    today,
+    before,
+  );
   const preview = typeof trade === 'string' ? undefined : previewTrade(product, trade, !before);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
@@ -122,7 +135,8 @@ function TradeForm({
         : isBond(asset)
           ? '額面を、「1000000」のように数字で入れてください。'
           : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
-      price: `${kind === 'adjust' ? '平均の買値' : '値段'}は、「2650」か「2650.5」のように、小数 4 桁までの数字で入れるか、空にしてください。`,
+      price: `${kind === 'adjust' ? '平均の買値' : '値段'}は、${unitPriceHelp(asset).replace('入れてください', '入れるか、空にしてください')}`,
+      usdRate: RATE_MISTAKE,
     },
     disabled: !writable,
     problemText: problemTextFor(product),
@@ -137,7 +151,7 @@ function TradeForm({
         );
       }),
   });
-  const set = (name: Exclude<keyof TradeFields, 'kind'>) => ({
+  const set = (name: Exclude<keyof TradeFields, 'kind' | 'usdRate'>) => ({
     ...form.field(name),
     value: input[name],
     onChange: (entered: string) => {
@@ -190,7 +204,8 @@ function TradeForm({
           value={kind}
           options={kinds.map((each) => [each, TRADE_NAMES[each]])}
           onChange={(chosen) => {
-            setInput((all) => ({ ...all, kind: chosen }));
+            // レートの意味が変わるので、入れ直す
+            setInput((all) => ({ ...all, kind: chosen, usdRate: 'kept' }));
           }}
         />
       )}
@@ -219,7 +234,7 @@ function TradeForm({
       {asksPrice && (kind !== 'adjust' || !lot.split) && (
         <AmountField
           {...set('price')}
-          label={`${PRICE_NAMES[kind]}（${pricedUnitText(asset)}、円）`}
+          label={`${PRICE_NAMES[kind]}（${pricedUnitText(asset)}、${currencyName(asset)}）`}
           inputMode="decimal"
           hint={
             kind === 'adjust'
@@ -230,6 +245,19 @@ function TradeForm({
           }
         />
       )}
+      {isDollar(asset) && (kind !== 'adjust' || input.price.trim() !== '') && (
+        <RateField
+          field={form.field('usdRate')}
+          label={RATE_NAMES[kind]}
+          day={DAY_NAMES[kind]}
+          shown={shownTradeRate(input, before, rates, { product, lot })}
+          isAverage={kind === 'adjust'}
+          on={input.on}
+          onChange={(usdRate) => {
+            setInput((all) => ({ ...all, usdRate }));
+          }}
+        />
+      )}
       {preview && (
         <p className="note trade-preview">
           {typeof preview === 'string' ? (
@@ -237,9 +265,15 @@ function TradeForm({
           ) : (
             <>
               保存すると <Holding lot={preview.lot} product={product} />
+              {preview.dollarGain !== undefined && (
+                <>
+                  。売ったときの差は <Dollars cents={preview.dollarGain} isSigned />
+                </>
+              )}
               {preview.gain !== undefined && (
                 <>
-                  。売ったときの差は <Amount value={preview.gain} isSigned />
+                  {preview.dollarGain === undefined ? '。売ったときの差は ' : '、円では '}
+                  <Amount value={preview.gain} isSigned />
                 </>
               )}
             </>
@@ -270,6 +304,11 @@ const COUNT_NAMES: Record<TradeKind, string> = {
   sell: '売った',
   adjust: '実際の',
 };
+const RATE_NAMES: Record<TradeKind, string> = {
+  buy: '買った日のレート',
+  sell: '売った日のレート',
+  adjust: '平均の買値のレート',
+};
 const PRICE_NAMES: Record<TradeKind, string> = {
   buy: '買った値段',
   sell: '売った値段',
@@ -288,7 +327,7 @@ function Holding({ lot, product: { asset } }: { lot: HeldLot; product: Pick<Prod
       </span>
       {average !== undefined && (
         <span className="whole">
-          平均の買値 <Amount value={average} />
+          平均の買値 <Amount value={average} currency={currencyIn(asset)} />
         </span>
       )}
     </>

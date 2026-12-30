@@ -1,4 +1,8 @@
+import { isUsdSen } from '../currency/index.ts';
 import {
+  dollarsInYen,
+  type Fraction,
+  inCents,
   isBarCount,
   isAtPar,
   isBarWeight,
@@ -14,6 +18,7 @@ import {
   yenOf,
 } from './asset.ts';
 import type { CalendarDate } from './calendar-date.ts';
+import { isDollar } from './currency.ts';
 import type { Asset, Lot, NewerProduct, Product, Split, Trade, TradeSum } from './product.ts';
 import { splitSourceOf } from './split-source.ts';
 
@@ -29,12 +34,6 @@ export type TradeKind = (typeof TRADE_KINDS)[number];
 export const isTradeKind = (kind: string): kind is TradeKind =>
   TRADE_KINDS.some((known) => known === kind);
 
-/** 平均の買値。割り切れないことがあるので、分数のまま持つ。0.0001 円を 1 とする */
-interface Fraction {
-  readonly top: bigint;
-  readonly bottom: bigint;
-}
-
 /** 売買を順に当てた、いまの持ち分 */
 export interface HeldLot extends Omit<Lot, 'quantity' | 'cost'> {
   /** 入れたままの、始まりの持ち分 */
@@ -43,10 +42,23 @@ export interface HeldLot extends Omit<Lot, 'quantity' | 'cost'> {
   readonly quantity: number | undefined;
   /** 平均の買値。見せるために、小数 4 桁に丸めてある。額の計算には使わない */
   readonly average: number | undefined;
-  /** 丸めていない、平均の買値 */
+  /** 丸めていない、平均の買値。0.0001 円 (ドル建てなら 0.0001 ドル) を 1 とする */
   readonly unitCost: Fraction | undefined;
+  /**
+   * ドル建てだけ。買った日ごとのレートで円にした、平均の買値。0.0001 銭を 1 とする。レートの分からない買い増しが
+   * 混ざれば undefined で、ほかの分のレートで埋めない
+   */
+  readonly yenCost: Fraction | undefined;
   /** 売買の記録か、まとめた合計がある */
   readonly isTraded: boolean;
+}
+
+/** ドル建ての、買ったときのレートの平均 (1 ドルの銭)。円かドルの平均の買値が分からないか、0 なら undefined */
+export function averageSen({ unitCost, yenCost }: UnitCosts): number | undefined {
+  if (!unitCost || !yenCost || unitCost.top <= 0n) return undefined;
+  const [top, bottom] = [yenCost.top * unitCost.bottom, yenCost.bottom * unitCost.top];
+  const sen = Number((2n * top + bottom) / (2n * bottom));
+  return isUsdSen(sen) ? sen : undefined;
 }
 
 /** 並べて順に当てる、1 つの売買か、まとめた合計 */
@@ -59,13 +71,19 @@ interface Step {
   readonly quantity: bigint;
   /** 数 × 値段。0.00000001 を 1 とする。値段が分からなければ undefined */
   readonly amount: bigint | undefined;
+  /** ドル建てだけ。`amount` に、その日の 1 ドルの銭を掛けたもの。レートが分からなければ undefined */
+  readonly yen: bigint | undefined;
   /** `adjust` の平均の買値 */
   readonly cost: number | undefined;
+  /** `adjust` の平均の買値と組の、1 ドルの銭 */
+  readonly usdSen: number | undefined;
   /** 計算に使えない値か、この版の知らない種類 */
   readonly isBad: boolean;
 }
 
 export type TradeItem = Step['item'];
+
+type UnitCosts = Pick<HeldLot, 'unitCost' | 'yenCost'>;
 
 /** 1 つ当てた後 */
 interface Applied {
@@ -73,8 +91,8 @@ interface Applied {
   /** 当てた後の数。合わなければ undefined */
   readonly quantity: number | undefined;
   /** 当てる前の、平均の買値。売っても変わらないので、売った分の買った額に使う */
-  readonly before: Fraction | undefined;
-  readonly after: Fraction | undefined;
+  readonly before: UnitCosts;
+  readonly after: UnitCosts;
 }
 
 /**
@@ -111,19 +129,25 @@ function stepOf(asset: Asset | undefined, lot: Lot, trade: Trade): Step {
   const { id, on, kind, price, cost } = trade;
   const isUsable = isUsableTrade(asset, lot, trade);
   const quantity = isUsable ? scaled(trade.quantity) : 0n;
+  const amount = isUsable && price !== undefined ? quantity * scaled(price) : undefined;
+  const usdSen = rateIn(asset, trade);
   return {
-    ...{ item: { trade }, id, on, kind, quantity, cost },
-    amount: isUsable && price !== undefined ? quantity * scaled(price) : undefined,
+    ...{ item: { trade }, id, on, kind, quantity, cost, amount, usdSen },
+    yen: amount !== undefined && usdSen !== undefined ? amount * BigInt(usdSen) : undefined,
     // 精錬分割した持ち分には、買い足せない
     isBad: !isUsable || !isTradeKind(kind) || (kind === 'buy' && lot.split !== undefined),
   };
 }
 
 const sumStepOf = (asset: Asset | undefined, lot: Lot, sum: TradeSum): Step => ({
-  ...{ item: { sum }, id: sum.id, kind: sum.kind, cost: undefined },
+  ...{ item: { sum }, id: sum.id, kind: sum.kind, cost: undefined, usdSen: undefined },
   on: sum.kind === 'buy' ? sum.from : sum.to,
   quantity: BigInt(sum.quantity),
   amount: sum.unpriced ? undefined : BigInt(sum.amount),
+  yen:
+    !isDollar(asset) || sum.unpriced || sum.unrated || sum.yen === undefined
+      ? undefined
+      : BigInt(sum.yen),
   isBad:
     BigInt(sum.quantity) <= 0n ||
     !isSameWeight(asset, lot, sum) ||
@@ -158,31 +182,56 @@ export function isInside(
 
 const WHOLE_PRICE = (price: number): Fraction => ({ top: scaled(price), bottom: 1n });
 
+/** ドル建ての、計算に使えるレート。円の資産に入っていても、使わない */
+const rateIn = (
+  asset: Asset | undefined,
+  { usdSen }: { readonly usdSen?: number | undefined },
+): number | undefined =>
+  isDollar(asset) && usdSen !== undefined && isUsdSen(usdSen) ? usdSen : undefined;
+
+/** 買値と、それを買った日のレートで円にしたもの */
+function unitCostsOf(cost: number | undefined, usdSen: number | undefined): UnitCosts {
+  const unitCost = isUnitPrice(cost) ? WHOLE_PRICE(cost) : undefined;
+  return {
+    unitCost,
+    yenCost: unitCost && usdSen !== undefined ? inSen(unitCost, usdSen) : undefined,
+  };
+}
+const inSen = ({ top, bottom }: Fraction, usdSen: number): Fraction => ({
+  top: top * BigInt(usdSen),
+  bottom,
+});
+
 /** 売買を、古い順に当てる。途中では丸めない */
 function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] {
   const { asset } = product;
   const isKnown = isGold(asset) ? isBarCount(lot.quantity) : isHolding(lot.quantity);
   let quantity = isKnown ? scaled(lot.quantity) : 0n;
-  let unitCost = isUnitPrice(lot.cost) ? WHOLE_PRICE(lot.cost) : undefined;
+  let costs = unitCostsOf(lot.cost, rateIn(asset, lot));
   /** 持っている数より多く売ったか、使えない値があった。実際の数に合わせれば、直る */
   let isBroken = !isKnown;
   return steps.map((step) => {
-    const before = unitCost;
+    const before = costs;
     if (step.isBad) {
       isBroken = true;
     } else if (step.kind === 'adjust') {
       quantity = step.quantity;
-      if (step.cost !== undefined) unitCost = WHOLE_PRICE(step.cost);
+      if (step.cost !== undefined) costs = unitCostsOf(step.cost, step.usdSen);
       isBroken = false;
     } else if (step.kind === 'sell') {
       quantity -= step.quantity;
       if (quantity < 0n) isBroken = true;
     } else {
-      if (!isBroken) unitCost = averageOf(quantity, unitCost, step);
+      if (!isBroken) {
+        costs = {
+          unitCost: averageOf(quantity, costs.unitCost, step.quantity, step.amount),
+          yenCost: averageOf(quantity, costs.yenCost, step.quantity, step.yen),
+        };
+      }
       quantity += step.quantity;
     }
     return {
-      ...{ step, before, after: unitCost },
+      ...{ step, before, after: costs },
       quantity: isBroken ? undefined : Number(quantity) / Number(ONE),
     };
   });
@@ -195,7 +244,8 @@ function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] 
 function averageOf(
   held: bigint,
   unitCost: Fraction | undefined,
-  { quantity, amount }: Step,
+  quantity: bigint,
+  amount: bigint | undefined,
 ): Fraction | undefined {
   if (amount === undefined) return undefined;
   if (held === 0n) return { top: amount, bottom: quantity };
@@ -226,13 +276,13 @@ export function heldLot(product: Trading, lot: Lot, rowsOf = rowsIn(product)): H
   };
   const last = applied(product, lot, stepsOf(product, lot)).at(-1);
   if (!last) {
-    const unitCost = isUnitPrice(cost) ? WHOLE_PRICE(cost) : undefined;
-    return { ...rest, start: lot, quantity, average: cost, unitCost, isTraded: false };
+    const costs = unitCostsOf(cost, rateIn(product.asset, lot));
+    return { ...rest, start: lot, quantity, average: cost, ...costs, isTraded: false };
   }
   return {
     ...{ ...rest, start: lot, isTraded: true, quantity: last.quantity },
-    average: last.after && roundedCost(last.after),
-    unitCost: last.after,
+    average: last.after.unitCost && roundedCost(last.after.unitCost),
+    ...last.after,
   };
 }
 
@@ -266,15 +316,57 @@ export const isHeld = ({ quantity }: Pick<HeldLot, 'quantity'>): boolean => isHo
 /** 全部売ったか、全部を精錬分割した */
 export const isEmptied = ({ quantity, isTraded }: HeldLot): boolean => isTraded && quantity === 0;
 
-/** 1 つの持ち分の額。`@param price` いまの値段。なければ undefined */
-export const lotFigures = (
+/**
+ * 1 つの持ち分の額
+ * @param price いまの値段。なければ undefined
+ * @param usdSen ドル建てを円にする、いまの 1 ドルの銭。なければ、ドル建ての円の評価額は undefined
+ */
+export function lotFigures(
   { asset }: Pick<AnyProduct, 'asset'>,
   lot: HeldLot,
   price: number | undefined,
-): LotFigures =>
-  isEmptied(lot)
-    ? { value: 0, cost: 0, isEmpty: true }
-    : { value: valueOf(asset, lot, price), cost: costOf(asset, lot) };
+  usdSen?: number,
+): LotFigures {
+  const isEmpty = isEmptied(lot);
+  if (!isDollar(asset)) {
+    return isEmpty
+      ? { value: 0, cost: 0, isEmpty }
+      : { value: valueOf(asset, lot, price), cost: costOf(asset, lot) };
+  }
+  if (isEmpty) {
+    return { value: 0, cost: 0, isEmpty, dollars: { value: 0, cost: 0, costNow: 0 } };
+  }
+  const { value, cost, yen } = dollarAmounts(asset, lot, price);
+  return {
+    value: value && dollarsInYen(value, usdSen),
+    cost: yen,
+    dollars: {
+      value: value && inCents(value),
+      cost: cost && inCents(cost),
+      costNow: cost && dollarsInYen(cost, usdSen),
+    },
+  };
+}
+
+/** ドル建ての、丸める前の評価額と買った額 (ドル) と、買った日ごとのレートで円にした買った額 */
+function dollarAmounts(
+  asset: Asset | undefined,
+  { quantity, unitCost, yenCost }: Pick<HeldLot, 'quantity' | 'unitCost' | 'yenCost'>,
+  price: number | undefined,
+) {
+  const per = perOf(asset);
+  if (!isHolding(quantity) || !isHolding(per)) return {};
+  const times = ({ top, bottom }: Fraction): Fraction => ({
+    top: top * scaled(quantity),
+    bottom: bottom * ONE * scaled(per),
+  });
+  const yen = yenCost && times(yenCost);
+  return {
+    value: isUnitPrice(price) ? times(WHOLE_PRICE(price)) : undefined,
+    cost: unitCost && times(unitCost),
+    yen: yen && roundedYen(yen.top, yen.bottom * 100n),
+  };
+}
 
 function valueOf(
   asset: Asset | undefined,
@@ -343,11 +435,19 @@ export interface TradeRow {
   readonly average: number | undefined;
   /** 売ったか、精錬分割に出した分の、買った額 (円) */
   readonly cost: number | undefined;
-  /** 売った額と、その分の買った額との差 (円)。どちらかが分からなければ undefined */
+  /**
+   * 売った額と、その分の買った額との差 (円)。どちらかが分からなければ undefined。ドル建ては、売った日と買った日の
+   * レートで円にした差で、為替の分も入る
+   */
   readonly gain: number | undefined;
+  /** ドル建てだけ。ドルの差 (セント) */
+  readonly dollarGain?: number | undefined;
   /** 後の「実際の数に合わせる」より前のもので、いまの数の計算には使わない */
   readonly isPast: boolean;
 }
+
+const differenceOf = (value: number | undefined, cost: number | undefined): number | undefined =>
+  value === undefined || cost === undefined ? undefined : value - cost;
 
 /** 1 つの持ち分の売買。新しい順 */
 export function tradeRows(product: Trading, lot: Lot): TradeRow[] {
@@ -357,13 +457,21 @@ export function tradeRows(product: Trading, lot: Lot): TradeRow[] {
   return steps
     .map(({ step: { item, kind, isBad }, quantity, before, after }, index): TradeRow => {
       const trade = 'trade' in item && kind === 'sell' && !isBad ? item.trade : undefined;
-      const sold = trade && { ...lot, start: lot, quantity: trade.quantity, unitCost: before };
+      const sold = trade && { ...lot, start: lot, quantity: trade.quantity, ...before };
+      const average = after.unitCost && roundedCost(after.unitCost);
+      const row = { item, quantity, average, isPast: index < last };
+      if (isDollar(asset)) {
+        const { value, cost, yen } = sold ? dollarAmounts(asset, sold, trade.price) : {};
+        return {
+          ...{ ...row, cost: yen },
+          gain: differenceOf(value && dollarsInYen(value, trade?.usdSen), yen),
+          dollarGain: differenceOf(value && inCents(value), cost && inCents(cost)),
+        };
+      }
       const cost = sold && costOf(asset, sold);
-      const value = sold && valueOf(asset, sold, trade.price);
       return {
-        ...{ item, quantity, average: after && roundedCost(after), cost },
-        gain: value === undefined || cost === undefined ? undefined : value - cost,
-        isPast: index < last,
+        ...{ ...row, cost },
+        gain: differenceOf(sold && valueOf(asset, sold, trade.price), cost),
       };
     })
     .reverse();

@@ -6,8 +6,8 @@ import {
   plansDividends,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo, useState } from 'react';
-import { holdingText, typeName } from '../application/asset-input.ts';
-import { holderChoice, listAssets } from '../application/assets.ts';
+import { currencyIn, holdingText, typeName } from '../application/asset-input.ts';
+import { holderChoice, isInDollars, listAssets } from '../application/assets.ts';
 import {
   benefitChoice,
   benefitsOfRows,
@@ -24,6 +24,7 @@ import {
   type YieldRow,
 } from '../application/dividends.ts';
 import { rateText } from '../application/price.ts';
+import { latestRate } from '@torisetsu/domain/rates';
 import { type LibraryState, shownVaultOf, type WriteProblem } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
 import { shareText } from './asset-money.tsx';
@@ -46,6 +47,7 @@ import {
 import { HIGH_DIVIDENDS_PATH, MONEY_PATH, productPath, YIELDS_PATH } from './navigation.ts';
 import { BackBar, Heading, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
+import { RateNote, useRatesFor } from './rates.tsx';
 import { yieldText } from './yield-text.ts';
 
 type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation'> & { today: CalendarDate };
@@ -59,6 +61,7 @@ function useDividendRows(state: LibraryState, today: CalendarDate) {
   const vaultId = vault?.id;
   const hidden = useAmountsHidden();
   const { options, chosen } = useMemo(() => holderChoice({ entries, holders }), [entries, holders]);
+  const { rates, isReady } = useRatesFor(entries);
   const rows = useMemo(
     () =>
       dividendRows(
@@ -67,14 +70,20 @@ function useDividendRows(state: LibraryState, today: CalendarDate) {
           chosen,
           today,
           hidden,
+          rates,
         ),
       ),
-    [entries, vaultId, chosen, today, hidden],
+    [entries, vaultId, chosen, today, hidden, rates],
   );
   const income = incomeName(
     rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])),
   );
-  return { options, chosen, rows, vault, hidden, income };
+  const rateNote = rows.some(({ entry }) => isInDollars(entry)) && (
+    <RateNote rate={latestRate(rates, today)} today={today}>
+      ドル建ての配当は、いまのレートで計算しています。利回りも同じです。
+    </RateNote>
+  );
+  return { options, chosen, rows, vault, hidden, income, isReady, rateNote };
 }
 
 function Frame({
@@ -82,11 +91,14 @@ function Frame({
   library,
   state,
   navigation,
-  choice: { options, chosen, vault },
+  choice: { options, chosen, vault, isReady, rateNote },
   children,
 }: Omit<Props, 'today'> & {
   title: string;
-  choice: Pick<ReturnType<typeof useDividendRows>, 'options' | 'chosen' | 'vault'>;
+  choice: Pick<
+    ReturnType<typeof useDividendRows>,
+    'options' | 'chosen' | 'vault' | 'isReady' | 'rateNote'
+  >;
   children: ReactNode;
 }) {
   return (
@@ -99,7 +111,7 @@ function Frame({
       />
       <main className="column screen dividends">
         {/* 受け取り終わるまでは、いる人も合計も分からない */}
-        {state.complete ? (
+        {state.complete && isReady ? (
           <>
             {vault && state.vaults.length > 1 && (
               <p className="aside">「{vaultName(vault)}」の保管庫の分だけです。</p>
@@ -112,6 +124,7 @@ function Frame({
               }}
             />
             {children}
+            {rateNote}
           </>
         ) : (
           <p className="aside">受け取っています。</p>
@@ -279,7 +292,7 @@ function PaymentRow({
               </span>
             ) : (
               <>
-                × <Amount value={dividend.amount} />
+                × <Amount value={dividend.amount} currency={currencyIn(product.asset)} />
               </>
             )}
           </span>
@@ -511,7 +524,8 @@ export function HighDividendScreen({
   today,
 }: Props & Pick<ScreenProps, 'writable'>) {
   const shown = useShown();
-  const choices = useMemo(() => highChoices(state, today), [state, today]);
+  const { rates } = useRatesFor(state.entries);
+  const choices = useMemo(() => highChoices(state, today, rates), [state, today, rates]);
   const { canChoose, counts } = benefitChoice(state);
   /** 替えたものだけ。ほかの端末で変わったものを、前の印で上書きしない */
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());

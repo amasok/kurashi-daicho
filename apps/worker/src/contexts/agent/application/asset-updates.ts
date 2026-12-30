@@ -1,6 +1,7 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
   type CalendarDate,
+  currencyOf,
   dateInJapan,
   type DatedPrice,
   fillRounds,
@@ -13,10 +14,13 @@ import {
   staleItemsOf,
   withRate,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import {
   assetProblemOr,
   type AssetRefusal,
+  currencyProblem,
   type DividendRound,
+  hasAmounts,
   holdsAsset,
   isJustChecked,
   losesDividends,
@@ -103,7 +107,7 @@ function staleOf(
   return [
     {
       ...{ id, name, code, type, ...shownUnsorted(product), purity, bond: shownBond(product) },
-      pricedPer: pricedPer(product),
+      ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
       last: shownQuote(product, today),
       stale,
       ...(dates.length > 0 && { pastDates: dates }),
@@ -123,6 +127,8 @@ export interface PastPrice {
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない */
 export interface AssetUpdate {
   readonly id: string;
+  /** 渡した額の通貨 */
+  readonly currency?: Currency | undefined;
   readonly price?: number | undefined;
   /** いつの値段か。`price` と一緒に渡す */
   readonly priceOn?: string | undefined;
@@ -235,6 +241,10 @@ async function updateOne(
     // 値段の更新だけのトークンには、list_stale_assets が返さないものを、あるとも伝えない
     if (refusesAssets(session) && !isListed(product, today)) return refuse('not-found');
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
+
+    const hasPrice = update.price !== undefined || update.dates !== undefined;
+    const wrong = currencyProblem(product, update.currency, hasPrice || hasAmounts(update));
+    if (wrong) return refuse(wrong);
 
     const isDropping = losesDividends(product, update.dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');

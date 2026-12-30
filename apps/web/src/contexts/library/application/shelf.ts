@@ -1,4 +1,4 @@
-import type { NewerProduct, Product } from '@torisetsu/domain/library';
+import { isKnownFormat, type NewerProduct, type Product } from '@torisetsu/domain/library';
 import { copyMark, heldMark } from './held.ts';
 import type {
   FileChange,
@@ -302,6 +302,4 @@ export const editable = (opened: OpenedProduct | null): Product | null =>
   opened?.status === 'editable' ? opened.product : null;
 
 export const opened = (product: Product | NewerProduct): OpenedProduct =>
-  product.format === 1
-    ? { status: 'editable', product: product as Product }
-    : { status: 'newer', product: product };
+  isKnownFormat(product) ? { status: 'editable', product } : { status: 'newer', product };

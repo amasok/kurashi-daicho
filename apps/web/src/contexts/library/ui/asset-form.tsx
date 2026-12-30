@@ -6,6 +6,7 @@ import {
   isBarWeight,
   isAtPar,
   isBond,
+  isDollar,
   isGold,
   kindOf,
   latestQuote,
@@ -23,6 +24,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import {
   assetNamesIn,
+  currencyIn,
   gramsText,
   holdingText,
   type LotFields,
@@ -41,11 +43,12 @@ import {
   toSplit,
   toSplitPlan,
   weightText,
+  withShownRate,
 } from '../application/asset-input.ts';
 import { parseDecimal, rateText } from '../application/price.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
-import { LotFieldset, lotMistakes, QUOTE_MISTAKES } from './asset-fields.tsx';
+import { currencyName, LotFieldset, lotMistakes, quoteMistakes } from './asset-fields.tsx';
 import { profileName } from './asset.tsx';
 import { Confirm } from './confirm.tsx';
 import {
@@ -64,6 +67,7 @@ import { calledName, dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
+import { useUsdRates } from './rates.tsx';
 
 // 資産の、持ち分・精錬分割・値段・会社のことを、1 つずつ入れて直す画面 (docs/assets.md)
 
@@ -170,6 +174,7 @@ function LotForm({
   const before = seen?.split;
   const [lotId] = useState(() => seen?.id ?? careId(crypto.randomUUID()));
   const [input, setInput] = useState(() => lotFields(seen));
+  const { rates } = useUsdRates(isDollar(asset));
   const [split, setSplit] = useState(() => before && splitFields(before, seen.quantity));
   const [together, setTogether] = useState<Together | null>(null);
   const hasTrades = seen !== undefined && isTraded(product, seen.id);
@@ -179,13 +184,14 @@ function LotForm({
   };
   /** 直してもらう欄か、保存する形 */
   const read = () => {
-    const mistake = lotMistake(input, asset, today, seen);
+    const entered = withShownRate(input, seen, rates);
+    const mistake = lotMistake(entered, asset, today, seen);
     if (mistake) return mistake;
-    const lot = toLot(lotId, input, asset, seen);
+    const lot = toLot(lotId, entered, asset, seen);
     if (!lot || !before || !split) return lot ?? 'quantity';
-    const entered = toSplit(split, before, lot, today);
-    if (typeof entered !== 'string') return { ...lot, split: entered };
-    return `split ${entered}`;
+    const splitting = toSplit(split, before, lot, today);
+    if (typeof splitting !== 'string') return { ...lot, split: splitting };
+    return `split ${splitting}`;
   };
   const form = useEntryForm({
     mistakes: {
@@ -267,6 +273,7 @@ function LotForm({
         isSplit={before !== undefined}
         isTraded={hasTrades}
         isAtPar={isAtPar(asset)}
+        before={seen}
         onChange={setPart}
       />
       {split && before && (
@@ -532,22 +539,23 @@ function QuoteForm({
   onDone,
 }: FormOf<Quote | undefined>) {
   const { asset, quotes = [] } = product;
+  const currency = currencyIn(asset);
   const [input, setInput] = useState(() => quoteFields(seen, today));
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
     return problem;
   };
   const form = useEntryForm({
-    mistakes: QUOTE_MISTAKES,
+    mistakes: quoteMistakes(asset),
     disabled: !writable,
     problemText: problemTextFor(product),
     check: () => {
-      const quote = toQuote(input, today, seen);
+      const quote = toQuote(input, asset, today, seen);
       return typeof quote === 'string' ? quote : null;
     },
     save: () =>
       saveBy(async () => {
-        const quote = toQuote(input, today, seen);
+        const quote = toQuote(input, asset, today, seen);
         if (typeof quote === 'string') return 'invalid';
         return finish(
           seen
@@ -589,20 +597,20 @@ function QuoteForm({
           <strong>{calledName(product)}</strong>
           {last && (
             <span className="aside">
-              前は <Amount value={last.price} />（{dateText(last.on)}）
+              前は <Amount value={last.price} currency={currency} />（{dateText(last.on)}）
             </span>
           )}
         </p>
       )}
       <AmountField
         {...set('price')}
-        label={`${priceTitle(asset)}（円）`}
+        label={`${priceTitle(asset)}（${currencyName(asset)}）`}
         inputMode="decimal"
         required
         hint={
           isGold(asset)
             ? '店の買取価格 (売るときの値段) を入れます。'
-            : asset?.type === 'stock-jp'
+            : asset?.type === 'stock-jp' || currency === 'usd'
               ? undefined
               : isBond(asset)
                 ? '額面 100 円あたりの値段です。外国の債券は、円にした値段を入れます。'
@@ -617,7 +625,7 @@ function QuoteForm({
       />
       {same && (
         <p className="aside">
-          この日の値段は、もう <Amount value={same.price} />{' '}
+          この日の値段は、もう <Amount value={same.price} currency={currency} />{' '}
           が入っています。保存すると、置き換えます。
         </p>
       )}

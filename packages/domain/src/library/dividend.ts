@@ -4,12 +4,19 @@ import {
   isHolding,
   isKnownWrapper,
   isUnitPrice,
+  dollarsInYen,
+  inCents,
   type LotFigures,
   perOf,
+  ONE,
+  ratioOf,
+  scaled,
   yenOf,
+  yieldCostOf,
 } from './asset.ts';
 import { bondOf, interestOf, interestPerPar, interestYen } from './bond.ts';
 import { addMonths, type CalendarDate, parseCalendarDate } from './calendar-date.ts';
+import { isDollar } from './currency.ts';
 import { type HeldLot, heldLots, isHeld } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { Asset, Dividend, DividendRecord, Lot, NewerProduct, Product } from './product.ts';
@@ -150,7 +157,7 @@ export function afterTax(gross: number, asset: Asset | undefined, lot: Pick<Lot,
   return Number(top / BigInt(WHOLE) ** BigInt(kept.length));
 }
 
-/** 1 つの持ち分に、1 回で入る額 (円) */
+/** 1 つの持ち分に、1 回で入る額 (円)。ドル建ては、いまのレートで円にしたもの */
 export interface DividendPayment {
   readonly dividend: Dividend;
   /** 税を引く前 */
@@ -160,7 +167,9 @@ export interface DividendPayment {
 }
 
 /** 1 つの持ち分の、1 年の配当と、利回りに使う額 */
-export interface LotDividend extends LotFigures {
+export interface LotDividend extends Pick<LotFigures, 'value' | 'cost'> {
+  /** ドル建てだけ。1 年分のドル (セント)。税を引く前 */
+  readonly dollars?: number | undefined;
   readonly payments: readonly DividendPayment[];
   /** 利回りに使う、1 年分。満期が近い債券では、これから入る額 (`gross`) より多い */
   readonly yearly: number;
@@ -172,13 +181,15 @@ export interface LotDividend extends LotFigures {
  * 1 回ごとに円へ四捨五入してから足す。どう分けて足しても、合計が合う
  * @param figures `lotFigures` の結果
  * @param today 債券の、満期の後の利子を入れないために使う
- * @returns 予定がないか、いま持っている数が分からないか、もう持っていなければ undefined で、0 円とはみなさない
+ * @param usdSen ドル建てを円にする、いまの 1 ドルの銭
+ * @returns 予定がないか、ドル建てでレートが分からないか、いま持っている数が分からないか、もう持っていなければ undefined で、0 円とはみなさない
  */
 export function lotDividend(
   product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends' | 'dividendLog'>,
   lot: HeldLot,
-  { value, cost }: LotFigures,
+  figures: LotFigures,
   today: CalendarDate,
+  usdSen?: number,
 ): LotDividend | undefined {
   const { asset } = product;
   const per = perOf(asset);
@@ -189,14 +200,24 @@ export function lotDividend(
   const payments = dividends.flatMap((dividend): DividendPayment[] => {
     const gross = interest
       ? interestYen(quantity, interest)
-      : yenOf([dividend.amount, quantity], [per]);
+      : isDollar(asset)
+        ? dollarsInYen(ratioOf([dividend.amount, quantity], [per]), usdSen)
+        : yenOf([dividend.amount, quantity], [per]);
     return gross === undefined ? [] : [{ dividend, gross, net: afterTax(gross, asset, lot) }];
   });
   if (payments.length < dividends.length) return undefined;
   const sum = (name: 'gross' | 'net') => payments.reduce((all, each) => all + each[name], 0);
   const gross = sum('gross');
   const yearly = interest ? (payments[0]?.gross ?? 0) * interest.months.length : gross;
-  return { value, cost, payments, yearly, gross, net: sum('net') };
+  // 1 年分をまとめてから、セントに丸める
+  const amount = dividends.reduce((all, each) => all + scaled(each.amount), 0n);
+  return {
+    ...{ value: figures.value, cost: yieldCostOf(figures), payments, yearly, gross },
+    net: sum('net'),
+    ...(isDollar(asset) && {
+      dollars: inCents({ top: amount * scaled(quantity), bottom: ONE * scaled(per) }),
+    }),
+  };
 }
 
 export interface DividendTotal {

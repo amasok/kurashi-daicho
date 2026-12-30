@@ -146,6 +146,11 @@ export {
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
   assetTotal,
+  type DollarFigures,
+  dollarAmountInYen,
+  dollarsInYen,
+  dollarTotal,
+  yieldCostOf,
   type AssetTotal,
   type AssetType,
   holdersOf,
@@ -161,8 +166,6 @@ export {
   isStaleQuote,
   isStock,
   isUnsorted,
-  FOREIGN_TYPES,
-  type ForeignType,
   UNSORTED_NAME,
   isUnitPrice,
   latestQuote,
@@ -178,10 +181,20 @@ export {
   wrappersFor,
 } from './asset.ts';
 export {
+  currencyOf,
+  FOREIGN_TYPES,
+  type ForeignType,
+  formatOf,
+  isDollar,
+  isKnownFormat,
+  takesCurrency,
+} from './currency.ts';
+export {
   addLot,
   type AssetInput,
   type BondInput,
   type AssetProblem,
+  canChangeCurrency,
   canChangeType,
   sortForeign,
   type LotInput,
@@ -198,6 +211,7 @@ export {
   withProfile,
 } from './asset-record.ts';
 export {
+  averageSen,
   type HeldLot,
   heldLot,
   heldLots,
@@ -316,6 +330,7 @@ export {
 } from './benefit-record.ts';
 export {
   addDividendRecord,
+  isReceived,
   type DividendInput,
   type DividendPlan,
   type DividendProblem,

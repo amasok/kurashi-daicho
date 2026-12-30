@@ -145,7 +145,7 @@ export async function recordPurchase(
       { kind: 'supply', name, standard },
       manuals,
       at,
-      purchase,
+      { purchase },
     );
     if (!sealed.fits) return refuse('too-large');
     const outcome = await insert({ sessions, adder }, session, sealed, found.next.after, at);

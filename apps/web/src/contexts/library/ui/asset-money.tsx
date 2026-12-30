@@ -14,8 +14,10 @@ import {
   type AssetWay,
   groupAssets,
   heldText,
+  isInDollars,
   holderChoice,
   listAssets,
+  ratelessIn,
   staleAssets,
   staleRates,
 } from '../application/assets.ts';
@@ -34,7 +36,7 @@ import {
 import type { Holder } from '../application/ports.ts';
 import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
-import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
+import { Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
@@ -49,6 +51,7 @@ import {
   STALE_ASSETS_PATH,
 } from './navigation.ts';
 import { Icon } from './pictures.tsx';
+import { RateNote, useRatesFor } from './rates.tsx';
 import { useNow } from './reminders.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { yieldText } from './yield-text.ts';
@@ -74,7 +77,10 @@ export function AssetMoney({
   onWay: (way: AssetWay) => void;
 }) {
   const { library, state, navigation, writable } = pane;
-  const { entries, vaults, holders, complete } = state;
+  const { entries, vaults, holders } = state;
+  const { rates: usdRates, isReady } = useRatesFor(entries);
+  /** 受け取り終わっていないか、レートを読み終わっていなければ、途中の額を見せない */
+  const complete = state.complete && isReady;
   const hidden = useAmountsHidden();
   const now = useNow();
   const vaultId = shownVaultOf(state)?.id;
@@ -86,8 +92,9 @@ export function AssetMoney({
         chosen,
         today,
         hidden,
+        usdRates,
       ),
-    [entries, vaultId, chosen, today, hidden],
+    [entries, vaultId, chosen, today, hidden, usdRates],
   );
   const rates = useMemo(
     () => staleRates({ entries, vaults }, today, now).length,
@@ -100,11 +107,14 @@ export function AssetMoney({
       rates,
     [entries, vaults, today, now, rates],
   );
-  const { rows, total, oldest } = list;
+  const { rows, total, oldest, dollar } = list;
+  const rateless = ratelessIn(rows);
+  const unvalued = total.unvalued - rateless;
   const dividends = useMemo(() => dividendRows(list), [list]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const income = nameOfIncome(dividends);
   const { yen } = benefitsOfRows(dividends);
+  const hasYields = dividends.some(({ entry, yields }) => isInDollars(entry) && yields.length > 0);
   const hasLots = rows.some(({ lots }) => lots.length > 0);
   return (
     <>
@@ -145,9 +155,9 @@ export function AssetMoney({
         {complete && hasLots && (
           <div className="stack-tight">
             {oldest !== undefined && <p className="aside">いちばん古い値段は {dateText(oldest)}</p>}
-            {total.unvalued > 0 && (
+            {unvalued > 0 && (
               <p className="aside">
-                値段か数の分からない持ち分が {total.unvalued} つあり、評価額に入れていません。
+                値段か数の分からない持ち分が {unvalued} つあり、評価額に入れていません。
               </p>
             )}
             {total.uncosted > 0 && (
@@ -155,6 +165,17 @@ export function AssetMoney({
                 買値の分からない持ち分が {total.uncosted} つあり、
                 {total.value === undefined ? '買った額' : '差'}に入れていません。
               </p>
+            )}
+            {total.unrated > 0 && (
+              <p className="aside">
+                買った日のレートが分からない持ち分が {total.unrated} つあり、
+                {total.value === undefined ? '買った額' : '差'}に入れていません。
+              </p>
+            )}
+            {dollar && (
+              <RateNote rate={dollar.rate} today={today}>
+                {hasYields && '利回りは、いまのレートで計算しています。'}
+              </RateNote>
             )}
           </div>
         )}
@@ -378,7 +399,7 @@ export const shareText = (share: number): string =>
   share > 0 && share < 0.01 ? '1% 未満' : `${String(Math.round(share * 100))}%`;
 
 function Row({
-  row: { entry, lots, total },
+  row: { entry, lots, total, dollars },
   pane: { navigation, selected },
 }: {
   row: AssetRow;
@@ -415,12 +436,19 @@ function Row({
             <strong>
               {value !== undefined ? (
                 <Amount value={value} />
+              ) : dollars?.value !== undefined ? (
+                '円はまだです'
               ) : lots.every(({ quantity }) => quantity === undefined) ? (
                 '出せません'
               ) : (
                 '値段がまだです'
               )}
             </strong>
+            {dollars?.value !== undefined && (
+              <span>
+                <Dollars cents={dollars.value} />
+              </span>
+            )}
             {gain?.rate !== undefined && !hidden && (
               <span>
                 <span className="visually-hidden">買った額との差 </span>

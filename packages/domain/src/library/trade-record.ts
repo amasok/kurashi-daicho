@@ -6,7 +6,7 @@ import { heldLot, isInside, isTradeKind, type TradeKind, tradeRows } from './hol
 import { itemKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
 import { type Lot, MAX_HOLDING, type Product, type Trade } from './product.ts';
-import { sized } from './record-input.ts';
+import { isRateInput, sized } from './record-input.ts';
 import { isSplitTaken, SPLIT_ORIGIN } from './split-source.ts';
 import { foldedTradeIds, withinTrades } from './trade-fold.ts';
 
@@ -22,6 +22,8 @@ export interface TradeInput {
   readonly quantity: number;
   readonly price?: number | undefined;
   readonly cost?: number | undefined;
+  /** ドル建てだけ。`price` か `cost` と組の、その日の 1 ドルの銭。省いたら、分からないものとする */
+  readonly usdSen?: number | undefined;
   /** 金の 1 本の重さ (g)。省いたら、持ち分と同じ。違えば断る */
   readonly weight?: number | undefined;
   /** `plan` (積立) か `reinvest` (再投資) */
@@ -155,7 +157,7 @@ export function replaceTrade(
   if (input.lotId !== found.lotId || input.kind !== found.kind) return 'invalid';
   const trade = toTrade(product, lot, input, found);
   if (typeof trade === 'string') return trade;
-  const replaced = { ...without(found, ['price', 'cost']), ...trade };
+  const replaced = { ...without(found, ['price', 'cost', 'usdSen']), ...trade };
   return changed(
     markItemChecked(product, itemKey('trade', found.id)),
     trades.map((each) => (each === found ? replaced : each)),
@@ -190,7 +192,7 @@ function changed(
 function toTrade(
   product: Product,
   lot: Lot,
-  { id, on, kind, quantity, price, cost, from }: TradeInput,
+  { id, on, kind, quantity, price, cost, usdSen, from }: TradeInput,
   found: Trade | undefined,
 ): Trade | TradeProblem {
   const hasBars = isGold(product.asset);
@@ -203,6 +205,7 @@ function toTrade(
     !((hasBars ? isBarCount(quantity) : isHolding(quantity)) || quantity === found?.quantity) ||
     !(isAdjust ? price === undefined : isPrice(price, found?.price)) ||
     !(isAdjust && !lot.split ? isPrice(cost, found?.cost) : cost === undefined) ||
+    !isRateInput(product, usdSen, found?.usdSen) ||
     // 分割で受け取った本数より多くは、持てない
     (isAdjust && lot.split && quantity > (lot.split.into ?? lot.quantity))
   ) {
@@ -218,6 +221,8 @@ function toTrade(
     ...{ id, lotId: lot.id, on, kind, quantity },
     ...(price !== undefined && { price }),
     ...(cost !== undefined && { cost }),
+    // 値段が分からなければ、レートだけを残さない
+    ...(usdSen !== undefined && (price ?? cost) !== undefined && { usdSen }),
     ...(hasBars && lot.weight !== undefined && { weight: lot.weight }),
     ...(from !== undefined && { from }),
   };

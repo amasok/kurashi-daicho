@@ -3,26 +3,37 @@ import {
   ASSET_TYPES,
   isBond,
   INITIAL_MATURITY_NOTICE,
+  isDollar,
   isGold,
   isKnownAssetType,
   isSameHolder,
   isKnownWrapper,
   MAX_ASSET_TEXT_LENGTH,
   oneLine,
+  type Lot,
+  type Product,
+  takesCurrency,
+  canChangeCurrency,
   UNSORTED_NAME,
   WRAPPER_NAMES,
   wrappersFor,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import { type ReactNode, useState } from 'react';
 import {
   type AssetFields,
   type AssetNames,
+  currencyFor,
   isRetailBond,
   type LotFields,
   pricedUnitText,
   unitOf,
 } from '../application/asset-input.ts';
 import { NoticeChoice } from './notice.tsx';
+import { RATE_MISTAKE, RateField } from './rate-field.tsx';
+import { useUsdRates } from './rates.tsx';
+import { shownRate } from '../application/rate-input.ts';
+import { ratedLot } from '../application/asset-input.ts';
 import {
   AmountField,
   CountField,
@@ -37,11 +48,18 @@ import {
 type FieldOf = (name: string) => FieldState;
 
 const TOO_LONG = `${String(MAX_ASSET_TEXT_LENGTH)} 文字までで入れてください。`;
-const UNIT_PRICE = '「2650」か「2650.5」のように、小数 4 桁までの数字で入れてください。';
+export const unitPriceHelp = (asset: AssetLike): string =>
+  isDollar(asset)
+    ? '「150」か「150.25」のように、小数 4 桁までのドルの数字で入れてください。'
+    : '「2650」か「2650.5」のように、小数 4 桁までの数字で入れてください。';
+type AssetLike = (Pick<AssetFields, 'type'> & { readonly currency?: Currency }) | undefined;
+/** 欄の名前に付ける通貨 */
+export const currencyName = (asset: AssetLike): string => (isDollar(asset) ? 'ドル' : '円');
 export const ASSET_MISTAKES = {
   type: '種類を選んでください。',
   code: `証券コードは、${TOO_LONG}`,
   isUnsorted: '種類を選んでください。',
+  currency: '通貨を選んでください。',
   sector: `セクターは、${TOO_LONG}`,
   region: `地域は、${TOO_LONG}`,
   purity: `純度は、${TOO_LONG}`,
@@ -52,7 +70,7 @@ export const ASSET_MISTAKES = {
   maturesOn: '満期の日を入れてください。',
   notice: '知らせる日を選んでください。',
 } satisfies Record<keyof AssetFields, string>;
-export const lotMistakes = (asset: Pick<AssetFields, 'type'> | undefined) =>
+export const lotMistakes = (asset: AssetLike) =>
   ({
     holder: `だれのものかは、${TOO_LONG}`,
     account: `${accountName(asset)}は、${TOO_LONG}`,
@@ -63,17 +81,17 @@ export const lotMistakes = (asset: Pick<AssetFields, 'type'> | undefined) =>
         ? '額面を、「1000000」のように数字で入れてください。'
         : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
     weight: '1 本の重さを、「100」のように g の数字で入れてください。',
-    cost: `買値は、${UNIT_PRICE}`,
+    cost: `買値は、${unitPriceHelp(asset)}`,
+    usdRate: RATE_MISTAKE,
     boughtOn: '買った日を、今日までの日付で入れるか、空にしてください。',
     shop: `店は、${TOO_LONG}`,
   }) satisfies Record<keyof LotFields, string>;
-export const QUOTE_MISTAKES = {
+export const quoteMistakes = (asset: AssetLike) => ({
   on: 'いつの値段かを、今日までの日付で入れてください。',
-  price: `値段は、${UNIT_PRICE}`,
-};
+  price: `値段は、${unitPriceHelp(asset)}`,
+});
 
-const accountName = (asset: Pick<AssetFields, 'type'> | undefined): string =>
-  isGold(asset) ? '保管場所' : '証券口座';
+const accountName = (asset: AssetLike): string => (isGold(asset) ? '保管場所' : '証券口座');
 
 export const wrapperText = (wrapper: string): string =>
   isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
@@ -101,6 +119,7 @@ export function AssetFieldset({
   names,
   vaultId,
   allows = () => true,
+  before,
   onChange,
 }: {
   value: AssetFields;
@@ -109,10 +128,14 @@ export function AssetFieldset({
   names: AssetNames;
   /** 替えてよい種類か。替えられないものは、選ばせない */
   allows?: (type: string) => boolean;
+  /** 直す前の記録。新しく登録するときは null */
+  before: Product | null;
   onChange: (part: Partial<AssetFields>) => void;
 }) {
   // ほかの種類を選んだ後も、前のままに戻せるように、開いたときの種類を覚えておく
   const [wasUnsorted] = useState(value.isUnsorted);
+  const [wasCurrency] = useState(value.currency);
+  const [isChosen, setChosen] = useState(false);
   const types = ASSET_TYPES.filter((type) => allows(type) || type === value.type);
   const text = (name: 'code' | 'sector' | 'region' | 'purity') => ({
     ...field(name),
@@ -136,8 +159,11 @@ export function AssetFieldset({
         onChange={(type) => {
           onChange(
             type === UNSORTED
-              ? { type: 'stock-foreign', isUnsorted: true }
-              : { type, isUnsorted: false },
+              ? { type: 'stock-foreign', isUnsorted: true, currency: wasCurrency }
+              : {
+                  ...{ type, isUnsorted: false },
+                  currency: currencyFor(type, value, isChosen, before),
+                },
           );
         }}
       />
@@ -145,6 +171,16 @@ export function AssetFieldset({
         <p className="aside">
           持ち分か値段か配当が入っているので、数の意味が変わる種類には替えられません。
         </p>
+      )}
+      {takesCurrency(value) && (
+        <CurrencyChoice
+          {...{ value, before }}
+          field={field('currency')}
+          onChange={(currency) => {
+            setChosen(true);
+            onChange({ currency });
+          }}
+        />
       )}
       {isGold(value) ? (
         <TextField {...text('purity')} label="純度" placeholder="例：99.99%" />
@@ -183,6 +219,41 @@ export function AssetFieldset({
           />
         </>
       )}
+    </>
+  );
+}
+
+const CURRENCY_NAMES: Readonly<Record<Currency, string>> = { usd: 'ドル', jpy: '円' };
+
+/** 値段と買値を、どの通貨で入れるか。額が入っていれば、数の意味が変わるので替えられない */
+function CurrencyChoice({
+  value,
+  before,
+  field,
+  onChange,
+}: {
+  value: AssetFields;
+  before: Product | null;
+  field: FieldState;
+  onChange: (currency: Currency) => void;
+}) {
+  const options = (['usd', 'jpy'] as const).filter(
+    (each) => each === value.currency || before === null || canChangeCurrency(before, each),
+  );
+  return (
+    <>
+      <Radios
+        {...field}
+        legend="値段と買値の通貨"
+        value={value.currency}
+        options={options.map((each) => [each, CURRENCY_NAMES[each]])}
+        onChange={onChange}
+      />
+      <p className="aside">
+        {options.length === 1
+          ? '買値か値段か配当が入っているので、通貨は替えられません。ほかの通貨の分は、別の銘柄として足します。'
+          : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : '海外のものは、円に直した値段を入れます。'}買値や値段を入れた後は、替えられません。`}
+      </p>
     </>
   );
 }
@@ -351,9 +422,10 @@ export function LotFieldset({
   isSplit = false,
   isTraded = false,
   isAtPar = false,
+  before,
   onChange,
 }: {
-  asset: Pick<AssetFields, 'type'> & { readonly per?: number };
+  asset: Pick<AssetFields, 'type'> & { readonly per?: number; readonly currency?: Currency };
   value: LotFields;
   field: FieldOf;
   names: AssetNames;
@@ -364,14 +436,17 @@ export function LotFieldset({
   isTraded?: boolean;
   /** 個人向け国債。いつも額面と同じ額で買うので、買値を聞かない */
   isAtPar?: boolean;
+  /** 直す前の持ち分 */
+  before?: Lot | undefined;
   onChange: (part: Partial<LotFields>) => void;
 }) {
   const hasBars = isGold(asset);
+  const { rates } = useUsdRates(isDollar(asset));
   // 入っている買値は、見えないまま保存しない
   const [hadCost, setHadCost] = useState(value.cost !== '');
   if (!hadCost && value.cost !== '') setHadCost(true);
   const wrappers = wrappersFor(asset);
-  const set = (name: keyof LotFields) => ({
+  const set = (name: Exclude<keyof LotFields, 'usdRate'>) => ({
     ...field(name),
     value: value[name],
     onChange: (entered: string) => {
@@ -389,7 +464,7 @@ export function LotFieldset({
   const cost = (
     <AmountField
       {...set('cost')}
-      label={`${isSplit ? '分割する前の買値' : isTraded ? '始まりの買値' : '買値'}（${pricedUnitText(asset)}、円）`}
+      label={`${isSplit ? '分割する前の買値' : isTraded ? '始まりの買値' : '買値'}（${pricedUnitText(asset)}、${currencyName(asset)}）`}
       inputMode="decimal"
     />
   );
@@ -454,6 +529,18 @@ export function LotFieldset({
         </>
       )}
       {boughtOn}
+      {isDollar(asset) && (
+        <RateField
+          field={field('usdRate')}
+          label={`${isTraded ? '始まりの買値の' : '買った日の'}レート`}
+          day="買った日"
+          shown={shownRate(value.usdRate, value.boughtOn, ratedLot(before), rates)}
+          on={value.boughtOn}
+          onChange={(usdRate) => {
+            onChange({ usdRate });
+          }}
+        />
+      )}
     </>
   );
 }

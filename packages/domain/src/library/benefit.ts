@@ -1,4 +1,4 @@
-import { isHolding, isStock, type LotFigures, scaled, yenOf } from './asset.ts';
+import { isHolding, isStock, type LotFigures, scaled, yenOf, yieldCostOf } from './asset.ts';
 import { isMonth, type LotDividend } from './dividend.ts';
 import type { HeldLot } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
@@ -174,7 +174,8 @@ function spread(yen: number, lots: Owner['lots'], byLot: number[]): void {
 const sum = (values: readonly number[]): number => values.reduce((all, each) => all + each, 0);
 
 /** 1 つの持ち分の、配当と優待を合わせた 1 年分。`yearly` は両方の合計で、`gross` と `net` は現金の配当だけ */
-export type LotYield = LotFigures & Pick<LotDividend, 'yearly' | 'gross' | 'net'>;
+export type LotYield = Pick<LotFigures, 'value' | 'cost'> &
+  Pick<LotDividend, 'yearly' | 'gross' | 'net'>;
 
 /**
  * 優待も入れた利回りに使う持ち分。`dividendTotal` に渡す。買値か値段のない持ち分は、株数で分けた優待も一緒に
@@ -189,9 +190,10 @@ export function yieldsWithBenefits(
     readonly dividend: LotDividend | undefined;
   }[],
 ): LotYield[] {
-  return held.flatMap(({ lot, figures: { value, cost }, dividend }, index): LotYield[] => {
+  return held.flatMap(({ lot, figures, dividend }, index): LotYield[] => {
     if (!dividend && (yen === 0 || !isHolding(lot.quantity))) return [];
     const { yearly = 0, gross = 0, net = 0 } = dividend ?? {};
+    const [value, cost] = [figures.value, yieldCostOf(figures)];
     return [{ value, cost, yearly: yearly + (byLot[index] ?? 0), gross, net }];
   });
 }

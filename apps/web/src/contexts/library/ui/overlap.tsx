@@ -1,6 +1,7 @@
 import {
   type AgentMark,
   type Conflict,
+  currencyOf,
   deleterOf,
   editorOf,
   kindOf,
@@ -216,6 +217,12 @@ export function OverlapPicker({
               );
             })}
           </fieldset>
+          {conflict.item === 'asset' &&
+            currencyOf(conflict.mine) !== currencyOf(conflict.theirs) && (
+              <p className="note">
+                円とドルが違います。選ばなかったほうの通貨で入れた額は消えます。数は残ります。
+              </p>
+            )}
           {isUnseen && (
             <>
               <p className="aside">金額を隠しています。見てから、残すほうを選んでください。</p>

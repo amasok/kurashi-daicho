@@ -1,5 +1,6 @@
+import { isUsdSen } from '../currency/index.ts';
 import { addDays, daysBetween, parseCalendarDate } from '../library/index.ts';
-import { isUsdSen, type UsdRate } from './usd.ts';
+import type { UsdRate } from './usd.ts';
 
 // 1999 年からのレートを、画面に小さく付けるための形。はじめの 1 つの後は、前との差だけを並べる
 

@@ -11,15 +11,18 @@ import {
   paysDividends,
   plansDividends,
   yearlyDividend,
+  dollarAmountInYen,
 } from '@torisetsu/domain/library';
+import { rateOn } from '@torisetsu/domain/rates';
 import { useState } from 'react';
-import { pricedUnitText } from '../application/asset-input.ts';
+import { currencyIn, pricedUnitText } from '../application/asset-input.ts';
 import { listAssets } from '../application/assets.ts';
 import { holdText } from '../application/dividend-input.ts';
 import { countedLots, dividendRows, hasBenefits, incomeOf } from '../application/dividends.ts';
 import { isDisposed } from '../application/state.ts';
 import { yieldText } from './yield-text.ts';
-import { Amount } from './amount.tsx';
+import { AboutYen, Amount } from './amount.tsx';
+import { useRatesFor } from './rates.tsx';
 import { BenefitBreakdown } from './benefits.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
 import { dateText, monthText, problemTextFor } from './messages.ts';
@@ -34,6 +37,8 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
   const { entry, today, disabled, navigation, countsBenefits } = props;
   const { product } = entry;
   const { asset } = product;
+  const { rates, isReady } = useRatesFor([entry]);
+  const currency = currencyIn(asset);
   const isGone = isDisposed(entry);
   const canEdit = !disabled && !isGone && asset !== undefined;
   const log = dividendLogOf(product);
@@ -45,7 +50,9 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
   const isGiven = !isGone && hasBenefits(product);
   if (!paysDividends(product) || (!canEdit && log.length === 0 && !hasPlan && !isGiven))
     return null;
-  const [row] = dividendRows(listAssets([entry], [], today, false));
+  // 円の額がないように見せない
+  if (!isReady) return null;
+  const [row] = dividendRows(listAssets([entry], [], today, false, rates));
   const yearly =
     isGone || (isBond(asset) && plans.length === 0) ? undefined : yearlyDividend(product);
   const unit = pricedUnitText(asset);
@@ -70,6 +77,11 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
       };
     })
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+  /** その日のレートで円にする。その日のレートがなければ、ほかの日のもので埋めない */
+  const receivedYen = ({ received, on }: DividendRecord) =>
+    currency === 'usd' && received !== undefined
+      ? dollarAmountInYen(received, rateOn(rates, on)?.sen)
+      : undefined;
   const recordRow = (record: DividendRecord) => (
     <HistoryRow
       key={record.id}
@@ -78,15 +90,16 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
       title={`${dateText(record.on)} 入った`}
       details={[
         <>
-          {unit} <Amount value={record.amount} />
+          {unit} <Amount value={record.amount} currency={currency} />
           {'\u3000'}実際の額
         </>,
       ]}
       amount={
         record.received !== undefined && (
           <>
-            <Amount value={record.received} />
+            <Amount value={record.received} currency={currency} />
             <span>手取り</span>
+            <ReceivedYen value={receivedYen(record)} />
           </>
         )
       }
@@ -127,7 +140,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
                 </dt>
                 <dd>
                   <strong>
-                    <Amount value={yearly} />
+                    <Amount value={yearly} currency={currency} />
                   </strong>
                 </dd>
               </div>
@@ -157,7 +170,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
                 title={`${monthText(month)}ごろ 入る予定`}
                 details={[
                   <>
-                    {unit} <Amount value={amount} />
+                    {unit} <Amount value={amount} currency={currency} />
                   </>,
                   ...(nextHoldOn(dividend, today) && holdUntil !== undefined
                     ? [`${oneLine(holdText(holdUntil))}まで持っていると、もらえます（目安）`]
@@ -166,7 +179,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
                 amount={
                   isHeld && (
                     <>
-                      <Amount value={net} />
+                      {currency === 'usd' ? <AboutYen value={net} /> : <Amount value={net} />}
                       <span>{isFree ? '税なし' : '税引き後の目安'}</span>
                     </>
                   )
@@ -195,6 +208,13 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
     </section>
   );
 }
+
+const ReceivedYen = ({ value }: { value: number | undefined }) =>
+  value !== undefined && (
+    <span>
+      <AboutYen value={value} />
+    </span>
+  );
 
 /** 利回りに入れていない持ち分の数 */
 export function Excluded({

@@ -116,8 +116,8 @@ describe('許可と版', () => {
   });
 });
 
-describe('新しい版が書いた資産 (format 2)', () => {
-  const NEWER = { ...OLD, format: 2, asset: { ...OLD.asset, currency: 'usd' } };
+describe('新しい版が書いた、この版の知らない通貨の資産', () => {
+  const NEWER = { ...OLD, format: 2, asset: { ...OLD.asset, currency: 'eur' } };
 
   it.each([
     ['振り分け', 'update_product', { version: 1, asset: { type: 'etf' } }],

@@ -144,6 +144,7 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
         complete: () => Promise.resolve('done'),
       },
       manuals: { check: () => Promise.resolve('unreachable') },
+      rates: { on: () => Promise.resolve([]) },
       now: () => Date.UTC(2026, 0, 1),
       version: 'rehearsal',
       reportError: () => undefined,
