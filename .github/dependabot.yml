@@ -8,7 +8,7 @@ updates:
       day: monday
       time: '09:00'
       timezone: Asia/Tokyo
-    # 乗っ取られた版が出回っても、すぐには取り込まない。脆弱性の直しは、待たずに来る
+    # 乗っ取られた版が出回っても、すぐには取り込まない。急ぐ直しは、警告を見て手で上げる
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
