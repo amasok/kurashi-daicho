@@ -410,6 +410,15 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   await button(page, '支払い').click();
   await expect(page.getByText('まだありません。契約を登録すると、合計が出ます。')).toBeVisible();
   await look(page, '26-payments');
+
+  // 読み直しても、見ていたほうと、内訳の分け方が残る
+  await page.reload();
+  await expect(button(page, '支払い')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, '資産').click();
+  await button(page, '口座').click();
+  await page.reload();
+  await expect(button(page, '資産')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, '口座')).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
 

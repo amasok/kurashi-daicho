@@ -16,30 +16,27 @@ import {
   listMoney,
   type PayingRow,
 } from '../application/lists.ts';
-import type { AssetWay } from '../application/assets.ts';
 import { shownVaultOf, vaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { AssetMoney } from './asset-money.tsx';
-import { Filter, VaultFilter } from './filters.tsx';
+import { VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
+import type { MoneyChoice } from './money-choice.ts';
 import { historyPath, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { Receiving, type TopPaneProps } from './top-pane.tsx';
-
-/** 「お金」の中で選んでいるもの。記録を開いて戻っても残す */
-export interface MoneyChoice {
-  /** まだ選んでいなければ null。支払いがあれば支払い、なければ資産を出す */
-  readonly view: 'payments' | 'assets' | null;
-  /** 資産の内訳の分け方 */
-  readonly way: AssetWay;
-}
 
 interface MoneyProps {
   /** 選んだ保管庫の、使っているもの */
   readonly shown: readonly ListItem[];
   readonly today: CalendarDate;
 }
+
+const VIEWS = [
+  ['payments', '支払い'],
+  ['assets', '資産'],
+] as const;
 
 /** お金。支払いと資産を切り替える。資産がなければ、支払いだけを出す */
 export function MoneyPane({
@@ -78,17 +75,20 @@ export function MoneyPane({
         />
       </div>
       {canSwitch && (
-        <Filter
-          label="お金の種類"
-          options={[
-            ['payments', '支払い'],
-            ['assets', '資産'],
-          ]}
-          chosen={view}
-          onChoose={(view) => {
-            onChoice({ ...choice, view });
-          }}
-        />
+        <div className="view-switch" role="group" aria-label="お金の種類">
+          {VIEWS.map(([each, text]) => (
+            <button
+              key={each}
+              type="button"
+              aria-pressed={each === view}
+              onClick={() => {
+                onChoice({ ...choice, view: each });
+              }}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
       )}
       <VaultFilter
         state={state}
