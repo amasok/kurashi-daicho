@@ -1142,6 +1142,36 @@ export function withDividends(
     : after;
 }
 
+/** 入った日と、1 株あたりの額 */
+export interface PaidDividend {
+  readonly on: string;
+  readonly amount: number;
+}
+
+/**
+ * 入った配当を足す。決まりは `update_product` の `dividendLog` と同じ。同じ日と額の記録があれば、送り直しとみなす。
+ * 人が手取りを足していても、増やさない
+ */
+export function withPaidDividends(
+  product: Product,
+  paid: readonly PaidDividend[],
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const known = { product, allowed: new Set<string>(), matched: new Set<string>() };
+  let after = product;
+  for (const { on, amount, ...rest } of paid) {
+    allRead(rest);
+    if (product.dividendLog?.some((record) => record.on === on && record.amount === amount)) {
+      continue;
+    }
+    const next = addedRecord(after, { on, amount }, known, today, at);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  return after;
+}
+
 function editedRecord(
   product: Product,
   change: RecordChange & { readonly id: string },

@@ -14,6 +14,9 @@ import {
   withRate,
   enteredQuote,
   mayBeSplit,
+  type MissingDividend,
+  missingDividends,
+  monthsWithoutHold,
   quoteToCompare,
   ratiosToDay,
   shownPrice,
@@ -31,11 +34,13 @@ import {
   inUnits,
   isJustChecked,
   losesDividends,
+  type PaidDividend,
   pricedPer,
   shownBond,
   shownQuote,
   shownUnsorted,
   withDividends,
+  withPaidDividends,
   withPayoutRatio,
   withProfileText,
 } from './assets.ts';
@@ -44,14 +49,14 @@ import { type EditProductRefusal, writeEdit } from './edit-product.ts';
 import type { AgentSession, SealedProduct, ToolDependencies, WritingSession } from './ports.ts';
 import { priceShower } from './price-sheets.ts';
 import type { ReadRefusal } from './products.ts';
-import { openPriced, type PricedProduct } from './records.ts';
+import { openPriced, type PricedProduct, refusesAssets, wholeOf } from './records.ts';
 import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
 // 更新が要る資産を返し、値段・債券の利率・配当・会社のことを更新する (docs/assets.md の「エージェント」)
 
 /**
  * 更新が要る資産だけを、1 回で読める分から返す。積立と再投資で足りない日も、日付だけを返し、額は返さない。数・買値・持ち主・口座・保管場所・評価額は返さない。
- * 値段を調べるのに要らず、調べる間に外へ出さないため
+ * 値段を調べるのに要らず、調べる間に外へ出さないため。入った配当の記録がない月は、「すべて」のトークンにだけ返す
  */
 export async function listStaleAssets(
   { sessions, products, now }: ToolDependencies,
@@ -92,9 +97,11 @@ export async function listStaleAssets(
   const last = page.products.at(-1);
   return {
     today,
-    assets: found.flatMap(({ sealed, product }) =>
-      staleOf(sealed, show(sealed.id, product), at, today),
-    ),
+    assets: found.flatMap(({ sealed, product }) => {
+      const shown = show(sealed.id, product);
+      const whole = wholeOf(session, shown);
+      return staleOf(sealed, shown, whole ? missingDividends(whole, today) : [], at, today);
+    }),
     unreadable: opened.filter(({ product }) => product === 'unreadable').length,
     cursor:
       page.more && last ? await sealCursor(session, keys.current, last.change, asked) : undefined,
@@ -113,10 +120,14 @@ const shownPastDates = (product: PricedProduct, today: CalendarDate) =>
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
   product: PricedProduct,
+  missing: readonly MissingDividend[],
   at: number,
   today: CalendarDate,
 ) {
-  const stale = staleItemsOf(product, at, today);
+  const items = staleItemsOf(product, at, today);
+  const stale = [...items, ...(missing.length > 0 ? (['dividendPaid'] as const) : [])];
+  // これだけを理由には頼まない。配当を確かめるときに、一緒に調べてもらう
+  const unset = items.includes('dividends') ? monthsWithoutHold(product) : [];
   const { name, asset } = product;
   const dates = shownPastDates(product, today);
   if (stale.length + dates.length === 0 || !asset) return [];
@@ -127,6 +138,8 @@ function staleOf(
       ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
       last: shownQuote(product, today),
       stale,
+      ...(missing.length > 0 && { missingDividends: missing }),
+      ...(unset.length > 0 && { holdUntilMissing: unset }),
       ...(dates.length > 0 && { pastDates: dates }),
     },
   ];
@@ -156,6 +169,8 @@ export interface AssetUpdate {
   /** 変動金利の債券の、年の利率 (%) */
   readonly ratePercent?: number | undefined;
   readonly dividends?: readonly DividendRound[] | undefined;
+  /** 実際に入った配当。値段の更新だけのトークンは渡せない */
+  readonly paidDividends?: readonly PaidDividend[] | undefined;
   readonly payoutRatio?: number | undefined;
   readonly profile?: string | undefined;
 }
@@ -179,6 +194,8 @@ export type AssetUpdateRefusal =
   | 'large-distribution'
   /** いまある予定が減るか、「いつまで持つか」がなくなる */
   | 'drops-dividends'
+  /** 値段の更新だけのトークンが、入った配当を渡した */
+  | 'paid-dividends-hidden'
   /** 例外が出た。書けたかどうかは分からない */
   | 'write-failed';
 
@@ -211,6 +228,10 @@ export async function updateAssets(
   updates: readonly AssetUpdate[],
 ) {
   if (uncounted.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
+  // 記録を見る前に、範囲だけで断る。同じ月の記録があるかどうかを、断り方で伝えないため
+  if (refusesAssets(uncounted) && updates.some(({ paidDividends }) => paidDividends)) {
+    return { refusal: 'paid-dividends-hidden' } as const;
+  }
   const { sessions, now } = dependencies;
   const at = now();
   const session = await enterToWrite(sessions, uncounted, at);
@@ -259,12 +280,14 @@ async function updateOne(
     const update = inUnits(product, given);
     if (typeof update === 'string') return refuse(update);
     const hasPrice = update.price !== undefined || update.dates !== undefined;
-    const wrong = currencyProblem(product, update.currency, hasPrice || hasAmounts(update));
+    const { dividends, paidDividends } = update;
+    const hasDividends = hasAmounts({ dividends, dividendLog: paidDividends });
+    const wrong = currencyProblem(product, update.currency, hasPrice || hasDividends);
     if (wrong) return refuse(wrong);
 
     const show = await priceShower(products, session, keys, [product], at);
     const shown = show(update.id, product);
-    const isDropping = losesDividends(product, update.dividends);
+    const isDropping = losesDividends(product, dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');
     const filled = withPastPrices(product, shown, update, today, at);
     if ('refusal' in filled) {
@@ -409,7 +432,7 @@ function applyUpdate(
   at: number,
 ): Product | AssetUpdateRefusal {
   const { price, priceOn, priceChecked, ratePercent, dividends, ...others } = update;
-  const { payoutRatio, profile, ...rest } = others;
+  const { paidDividends, payoutRatio, profile, ...rest } = others;
   allRead(rest);
   const steps: ((now: Product) => Product | AssetUpdateRefusal)[] = [
     (now) =>
@@ -418,6 +441,7 @@ function applyUpdate(
         : withPrice(now, shown, { price, on: priceOn as CalendarDate, priceChecked }, today, at),
     (now) => (ratePercent === undefined ? now : checkedRate(now, ratePercent, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
+    (now) => (paidDividends ? withPaidDividends(now, paidDividends, today, at) : now),
     (now) => (payoutRatio === now.asset?.payoutRatio ? now : withPayoutRatio(now, payoutRatio)),
     (now) => (profile === undefined ? now : changedProfile(now, profile, today, at)),
   ];

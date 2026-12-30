@@ -1,10 +1,10 @@
 import { isAtPar, isBond, isCrypto, isGold, isStaleQuote, latestQuote } from './asset.ts';
 import { isMatured, needsRate } from './bond.ts';
-import { type CalendarDate, daysBetween } from './calendar-date.ts';
-import { plansDividends } from './dividend.ts';
+import { addMonths, type CalendarDate, dateInJapan, daysBetween } from './calendar-date.ts';
+import { holdDayOf, plansDividends } from './dividend.ts';
 import { holdsAny } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
-import type { NewerProduct, Product } from './product.ts';
+import type { Dividend, NewerProduct, Product } from './product.ts';
 
 // 資産の、調べ直すもの (docs/assets.md の「エージェント」)
 
@@ -54,7 +54,7 @@ export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDa
     isQuoted(asset, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
   if (needsRate(product, now, today)) stale.push('rate');
   if (isGold(asset) || isBond(asset) || isCrypto(asset)) return stale;
-  if (plansDividends(product) && hasOldDividends(product, now)) stale.push('dividends');
+  if (plansDividends(product) && hasOldDividends(product, now, today)) stale.push('dividends');
   const { profile } = asset;
   if (!profile || Math.abs(daysBetween(profile.on, today)) >= FACTS_LIFETIME_DAYS) {
     stale.push('profile');
@@ -63,8 +63,49 @@ export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDa
 }
 
 /** 予定がないものは、「ない」と確かめた時刻で決める */
-function hasOldDividends({ asset, dividends = [] }: AnyProduct, now: number): boolean {
-  if (dividends.length > 0) return dividends.some(({ checkedAt }) => isOld(checkedAt, now));
+function hasOldDividends(
+  { asset, dividends = [] }: AnyProduct,
+  now: number,
+  today: CalendarDate,
+): boolean {
+  if (dividends.length > 0) {
+    return dividends.some(
+      (dividend) => isOld(dividend.checkedAt, now) || isPastHold(dividend, today),
+    );
+  }
   const checkedAt = asset?.dividendsCheckedAt;
   return checkedAt === undefined || isOld(checkedAt, now);
 }
+
+/** 確かめた後に、「いつまで持つか」の日が過ぎたか。その日のうちに確かめたものも、過ぎてからもう一度確かめる */
+function isPastHold(dividend: Dividend, today: CalendarDate): boolean {
+  const day = lastHoldBefore(dividend, today);
+  return day !== undefined && dateInJapan(dividend.checkedAt) <= day;
+}
+
+/** `before` より前で、いちばん近い「いつまで持つか」。2 月 29 日は、うるう年でなければ 28 日にする */
+export function lastHoldBefore(
+  { holdUntil }: Pick<Dividend, 'holdUntil'>,
+  before: CalendarDate,
+): CalendarDate | undefined {
+  const day = holdDayOf(holdUntil);
+  if (!day) return undefined;
+  const years = Number(before.slice(0, 4)) - Number(day.slice(0, 4));
+  const on = addMonths(day, years * 12);
+  return on < before ? on : addMonths(day, (years - 1) * 12);
+}
+
+/** 権利の決まる日のある種類。投資信託は、決算日に持っていれば分配金が入る */
+const HOLD_DAY_TYPES: readonly string[] = ['stock-jp', 'stock-foreign', 'etf'];
+/** 「いつまで持つか」の入っていない予定の月 */
+export const monthsWithoutHold = ({
+  asset,
+  dividends = [],
+}: Pick<AnyProduct, 'asset' | 'dividends'>): number[] =>
+  asset && HOLD_DAY_TYPES.includes(asset.type)
+    ? [
+        ...new Set(
+          dividends.flatMap(({ month, holdUntil }) => (holdDayOf(holdUntil) ? [] : [month])),
+        ),
+      ].sort((a, b) => a - b)
+    : [];

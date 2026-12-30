@@ -404,6 +404,12 @@ export const holdsAny = (product: Trading): boolean =>
     const last = applied(product, lot, stepsOf(product, lot)).at(-1);
     return isHeld(last ?? lot);
   });
+/** その日の終わりに、数の分かる分を持っていたか。買った日が分からなければ、前から持っていたとみなす */
+export function heldOn(product: Trading, lot: Lot, on: CalendarDate): boolean {
+  if (lot.boughtOn !== undefined && lot.boughtOn > on) return false;
+  const steps = stepsOf(product, lot).filter((step) => step.on <= on);
+  return isHeld(applied(product, lot, steps).at(-1) ?? lot);
+}
 /** 全部売ったか、全部を精錬分割した */
 export const isEmptied = ({ quantity, isTraded }: HeldLot): boolean => isTraded && quantity === 0;
 

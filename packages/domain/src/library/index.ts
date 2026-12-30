@@ -374,7 +374,14 @@ export {
   withSheets,
   withShownQuotes,
 } from './price-sheet.ts';
-export { isKeptPriced, needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
+export {
+  isKeptPriced,
+  monthsWithoutHold,
+  needsQuotes,
+  type StaleItem,
+  staleItemsOf,
+} from './stale-asset.ts';
+export { type MissingDividend, missingDividends } from './missing-dividend.ts';
 export {
   afterTax,
   comingDividends,

@@ -136,7 +136,7 @@ describe('list_stale_assets', () => {
         {
           dividends: [
             dividend(3, { month: 6 }),
-            dividend(4, { month: 12, checkedAt: NOW - 30 * DAY }),
+            dividend(4, { month: 3, checkedAt: NOW - 30 * DAY }),
           ],
         },
         ['dividends'],

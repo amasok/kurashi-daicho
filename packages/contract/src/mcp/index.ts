@@ -2318,7 +2318,7 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
 export const MAX_ASSET_UPDATES = 1;
 const UPDATES = `updates に入れられる資産は、1 回に ${String(MAX_ASSET_UPDATES)} つだけです。いくつもあれば、1 つずつ分けて呼んでください`;
 const UPDATE =
-  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・payoutRatio・profile だけで書き、id と、price・dates・ratePercent・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
+  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・paidDividends・payoutRatio・profile だけで書き、id と、price・dates・ratePercent・dividends・paidDividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
 
 /** 1 つの資産で、1 度に渡せる、前の日の数。計算の CPU から決めた (docs/assets.md の「1 回の件数」) */
 export const MAX_PAST_DATES = 3;
@@ -2373,6 +2373,35 @@ const pastDatesSchema = z
   .refine((dates) => new Set(dates.map(({ on }) => on)).size === dates.length, PAST_DATES)
   .describe('list_stale_assets の pastDates で頼まれた日の基準価額。古い日から順に渡す');
 
+/** `list_stale_assets` が 1 度に頼む月の数と同じ */
+const MAX_PAID_DIVIDENDS = 3;
+const PAID_DIVIDENDS = `paidDividends は 1 個以上 ${String(MAX_PAID_DIVIDENDS)} 個までの並びにして、同じ月の on を 2 つ入れないでください`;
+const PAID_DIVIDEND = 'paidDividends の 1 つずつは on と amount だけで書き、どちらも渡してください';
+const paidDividendsSchema = z
+  .array(
+    z.strictObject(
+      {
+        on: dateOf('paidDividends の on').describe(
+          '会社が実際に支払った日 (支払開始日)。今日までの日。予定の日は渡さない',
+        ),
+        amount: dividendAmountOf('paidDividends の amount').describe(
+          '1 株 (投資信託は 1 万口) あたりの、税を引く前の実際の額。資産の currency の額。受け取った合計ではない。もらえる日の後に株式分割があれば、分割の前の 1 株の額',
+        ),
+      },
+      PAID_DIVIDEND,
+    ),
+    PAID_DIVIDENDS,
+  )
+  .min(1, PAID_DIVIDENDS)
+  .max(MAX_PAID_DIVIDENDS, PAID_DIVIDENDS)
+  .refine(
+    (paid) => new Set(paid.map(({ on }) => on.slice(0, 7))).size === paid.length,
+    PAID_DIVIDENDS,
+  )
+  .describe(
+    'list_stale_assets の missingDividends で頼まれた、実際に入った配当。まだ支払われていないか、確かめられなければ渡さない',
+  );
+
 export const updateAssetsArgumentsSchema = z.strictObject(
   {
     updates: z
@@ -2401,6 +2430,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
                   '変動金利の債券の、次に入る利子の年の利率 (%)。税を引く前。stale に rate があるときだけ渡し、前と同じでも渡す',
                 ),
               dividends: dividendsSchema.optional(),
+              paidDividends: paidDividendsSchema.optional(),
               payoutRatio: payoutRatioSchema.optional(),
               profile: profileSchema.optional(),
             },
@@ -2414,12 +2444,13 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               dates,
               ratePercent,
               dividends,
+              paidDividends,
               payoutRatio,
               profile,
             }) =>
               (price === undefined) === (priceOn === undefined) &&
               (priceChecked === undefined || price !== undefined) &&
-              [price, dates, ratePercent, dividends, payoutRatio, profile].some(
+              [price, dates, ratePercent, dividends, paidDividends, payoutRatio, profile].some(
                 (value) => value !== undefined,
               ),
             UPDATE,
