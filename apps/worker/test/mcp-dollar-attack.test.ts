@@ -99,6 +99,20 @@ describe('おかしな通貨とレート', () => {
   });
 });
 
+describe('通貨を付け忘れる', () => {
+  it('ドル建てに、円に直した額を通貨なしで渡しても、書かない', async () => {
+    const { trade, update, price, saved } = await start();
+    const before = await saved();
+    const replies = [
+      await trade({ price: 24_000 }),
+      await update({ lots: [{ id: A, cost: 16_000 }] }),
+      await price({ price: 24_000, priceOn: TODAY }),
+    ];
+    for (const reply of replies) expect(reply.text).toContain('wrong-currency');
+    expect(await saved()).toEqual(before);
+  });
+});
+
 describe('送り直し', () => {
   it('レートを替えて送り直しても、売買は増えない', async () => {
     const { trade, saved } = await start();
