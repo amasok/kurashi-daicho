@@ -224,6 +224,23 @@ describe('確かめずに、過ぎた回を増やしたり消したりできな�
     expect(await saved()).toEqual(before);
   });
 
+  it('削除の許可がなければ、変わるものがなくても断り、過ぎた回の確かめより先に断る', async () => {
+    const fund = fundOf({ reinvests: [{ from: '2026-06' }] });
+    const { refusal, saved } = await start({
+      ...fund,
+      asset: { ...fund.asset, distribution: { day: 20, months: [6, 9] } },
+    });
+    const before = await saved();
+    for (const input of [
+      { lotId: MIO, monthly: { stop: true } },
+      { lotId: MIO, reinvest: { stop: true } },
+      { reinvest: { day: 20, months: [12] } },
+    ]) {
+      expect(await refusal(input)).toContain('「削除」の許可');
+    }
+    expect(await saved()).toEqual(before);
+  });
+
   it('まだ済んでいない月の設定が 6 つ残っていれば、書かずに断る', async () => {
     const plans = [7, 8, 9, 10, 11, 12].map((month) => {
       const name = `2026-${String(month).padStart(2, '0')}`;
