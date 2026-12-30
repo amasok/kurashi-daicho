@@ -1159,6 +1159,16 @@
   margin-top: 8px;
 }
 
+/* 保証のまとまり。書類の行の下線と、ボタンの間を詰める */
+.warranty-card .rows {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.warranty-card .rows li:last-child {
+  border-bottom: 0;
+}
+
 /* 買った記録が抜けているかもしれないとき */
 .stock-gap {
   padding-top: 12px;

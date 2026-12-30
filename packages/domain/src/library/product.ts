@@ -36,6 +36,10 @@ export const MAX_PRICE = 999_999_999;
 /** 保証の長さの上限 (月) */
 export const MAX_WARRANTY_MONTHS = 1200;
 // 次の 4 つと、足した項目の文の長さ、買った記録の上限は、リンクの数と同じく、足すときだけ見る
+/** 1 つの記録に入れられる保証の数。名前・メーカー・型番を 20 個とも長く入れても、記録の大きさの半分に収まる */
+export const MAX_WARRANTIES = 20;
+/** 保証の名前・メーカー・型番の長さの上限 */
+export const MAX_WARRANTY_TEXT_LENGTH = 40;
 /** 1 つの記録に入れられる期限の数 */
 export const MAX_DEADLINES = 20;
 /** 1 つの記録に入れられる支払いの数 */
@@ -118,6 +122,11 @@ export type FileType = 'pdf' | 'jpeg';
 export type Warranty = {
   readonly id: string;
   readonly type: WarrantyType;
+  /** 「パネル」「パワーコンディショナ」など、どの機材の保証か。画面に出すときは `warrantyName` */
+  readonly name?: string;
+  /** 製品のものと違うときの、機材のメーカーと型番 */
+  readonly maker?: string;
+  readonly model?: string;
   /** なければ、製品の購入日から数える */
   readonly startsOn?: CalendarDate;
   /** 何日前に知らせるか。[] は知らせない。なければ初めの値 */
@@ -146,6 +155,8 @@ export interface ProductDocument {
   readonly deletedAt?: number;
   /** エージェントが渡した URL から、端末が取ってきたものなら、その URL */
   readonly sourceUrl?: string;
+  /** どの保証のものか。その保証がなければ、どれのものでもない。読むときは `warrantyOf` を使う */
+  readonly warrantyId?: string;
 }
 
 /** よそに置いてある書類への、リンク。先のものは、アプリに写さず、取りにも行かない */
@@ -155,6 +166,8 @@ export interface ProductLink {
   readonly name: string;
   /** `https:` だけ。`isLinkUrl` に合うもの */
   readonly url: string;
+  /** 書類の `warrantyId` と同じ */
+  readonly warrantyId?: string;
 }
 
 /** 期限。範囲を外れた値の扱いは `deadlines.ts` */
@@ -680,6 +693,8 @@ export interface ManualState {
   readonly documentId?: string;
   /** `failed` の理由。知らない値も読む */
   readonly reason?: string;
+  /** 取ってきた書類を、どの保証のものにするか */
+  readonly warrantyId?: string;
 }
 
 /**
@@ -880,6 +895,9 @@ const FILE = {
 const WARRANTY = {
   id: isId,
   type: oneOf(['maker', 'extended'] satisfies WarrantyType[]),
+  name: optional(isAnyText),
+  maker: optional(isAnyText),
+  model: optional(isAnyText),
   startsOn: optional(isDate),
   months: optional(integer(1, MAX_WARRANTY_MONTHS)),
   endsOn: optional(isDate),
@@ -893,6 +911,7 @@ const DOCUMENT = {
   files: listOf(FILE),
   deletedAt: optional(isTime),
   sourceUrl: optional(isLinkUrl),
+  warrantyId: optional(isId),
 } satisfies Record<keyof ProductDocument, Check>;
 
 const LINK = {
@@ -900,6 +919,7 @@ const LINK = {
   type: oneOf(DOCUMENT_TYPES),
   name: isText,
   url: isLinkUrl,
+  warrantyId: optional(isId),
 } satisfies Record<keyof ProductLink, Check>;
 
 const DEADLINE = {
@@ -1245,6 +1265,7 @@ const MANUAL = {
   url: optional(isLinkUrl),
   documentId: optional(isId),
   reason: optional(isText),
+  warrantyId: optional(isId),
 } satisfies Record<keyof ManualState, Check>;
 
 const SITE_PICTURE = {

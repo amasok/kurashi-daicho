@@ -97,11 +97,17 @@ import {
   undoSplit,
   unitKey,
   withHighDividend,
+  nameWarranty,
+  warrantyOf,
+  type WarrantyNames,
   withNotice,
+  withWarrantyIds,
   withProfile,
   withRate,
   withVehicle,
   withVehicleNumbers,
+  documentsInUse,
+  linksOf,
 } from '@torisetsu/domain/library';
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type SeenDividends, seenDividends } from './dividend-input.ts';
@@ -265,6 +271,46 @@ export function createEntries({
       change(productId, item, seen, (product) =>
         withNotice(product, { item, id: seen.id }, notice, now()),
       ),
+
+    /** 保証に、名前・メーカー・型番だけを付ける。期限は変えない */
+    nameWarranties: (
+      productId: string,
+      named: readonly { readonly seen: { readonly id: string }; readonly names: WarrantyNames }[],
+    ): Result =>
+      amend(productId, (product) =>
+        named.every(({ seen }) => isSeen(product, 'warranty', seen))
+          ? named.reduce(
+              (before, { seen, names }) => nameWarranty(before, seen.id, names, now()),
+              product,
+            )
+          : 'changed',
+      ),
+
+    /**
+     * 書類とリンクを、保証に結び付けるか、外す
+     * @param moves 変えるものだけ。`from` は、見せていた保証。ほかで変わっていたら断る
+     */
+    linkWarranties: (
+      productId: string,
+      moves: readonly {
+        readonly id: string;
+        readonly from: string | undefined;
+        readonly to: string | undefined;
+      }[],
+    ): Result =>
+      amend(productId, (product) => {
+        const items = [...documentsInUse(product), ...linksOf(product)];
+        const isSame = moves.every(({ id, from, to }) => {
+          const item = items.find((each) => each.id === id);
+          return (
+            item !== undefined &&
+            warrantyOf(product, item)?.id === from &&
+            warrantyOf(product, { warrantyId: to })?.id === to
+          );
+        });
+        if (!isSame) return 'changed';
+        return withWarrantyIds(product, new Map(moves.map(({ id, to }) => [id, to])), now());
+      }),
 
     /**
      * 「更新した」。次の日付に替えて、記録を 1 つ足す

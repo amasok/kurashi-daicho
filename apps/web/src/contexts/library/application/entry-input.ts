@@ -18,6 +18,7 @@ import {
   MAX_TEXT_LENGTH,
   type NewerProduct,
   nextDueOn,
+  type ListedDeadline,
   noticeDaysOf,
   parseCalendarDate,
   type Payment,
@@ -125,11 +126,20 @@ export function toDeadline(
 /** 初めの値と同じなら、記録に入れない。後で名前や動きを直したときに、初めの値も付いてくるように */
 export function noticeToKeep(
   product: AnyProduct,
-  { name, action, months }: Pick<Deadline, 'name' | 'action' | 'months'>,
+  {
+    name,
+    action,
+    months,
+    item,
+  }: Pick<Deadline, 'name' | 'action' | 'months'> & Partial<Pick<ListedDeadline, 'item'>>,
   chosen: readonly number[] | undefined,
 ): readonly number[] | undefined {
   if (!chosen) return undefined;
-  const initial = noticeDaysOf(product, { name, action, ...(months !== undefined && { months }) });
+  const initial = noticeDaysOf(product, {
+    ...{ name, action },
+    ...(item && { item }),
+    ...(months !== undefined && { months }),
+  });
   const days = [...new Set(chosen)].sort((a, b) => b - a);
   return days.length === initial.length && days.every((day, index) => day === initial[index])
     ? undefined

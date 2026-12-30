@@ -43,6 +43,8 @@ const THEIRS: Record<Overlap['origin'], string> = {
 /** 長くなるので、小さな字で、改行も出すもの */
 const WRITTEN: readonly Conflict['item'][] = [
   'note',
+  'warranty',
+  'document',
   'link',
   'siteUrl',
   'deadline',

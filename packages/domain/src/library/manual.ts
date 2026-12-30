@@ -20,20 +20,22 @@ export interface FoundManual {
   readonly url: string;
   /** これから作る書類の ID */
   readonly documentId: string;
+  /** その書類を、どの保証のものにするか */
+  readonly warrantyId?: string;
 }
 
 /** 次に開いた端末が、取りに行くもの */
 export function manualToFetch({ manual }: Pick<Product, 'manual'>): FoundManual | undefined {
-  const { status, url, documentId } = manual ?? {};
+  const { status, url, documentId, warrantyId } = manual ?? {};
   return status === 'found' && url !== undefined && documentId !== undefined
-    ? { url, documentId }
+    ? { url, documentId, ...(warrantyId !== undefined && { warrantyId }) }
     : undefined;
 }
 
 /** エージェントが渡した URL を残す。確かめ終わったものだけを渡す */
-export const withFoundManual = (product: Product, { url, documentId }: FoundManual): Product => ({
+export const withFoundManual = (product: Product, found: FoundManual): Product => ({
   ...product,
-  manual: { status: 'found', url, documentId },
+  manual: { status: 'found', ...found },
 });
 
 /** 取ってこられなかった。人が直したのではないので、`editedAt` は変えない */
@@ -44,9 +46,16 @@ export const withFailedManual = (product: Product, reason: ManualFailure): Produ
 
 /** もう一度取りに行く。URL が残っていなければ、何も変えない */
 export function withManualRetried(product: Product, now: number): Product {
-  const { url, documentId } = product.manual ?? {};
+  const { url, documentId, warrantyId } = product.manual ?? {};
   return product.manual?.status === 'failed' && url !== undefined && documentId !== undefined
-    ? { ...withFoundManual(product, { url, documentId }), editedAt: now }
+    ? {
+        ...withFoundManual(product, {
+          url,
+          documentId,
+          ...(warrantyId !== undefined && { warrantyId }),
+        }),
+        editedAt: now,
+      }
     : product;
 }
 

@@ -11,6 +11,7 @@ import {
   nextDueOn,
   noticeDaysOf,
   type Product,
+  WARRANTY_NAMES,
 } from '../library/index.ts';
 
 /** 知らせる日を、何か月先まで入れるか */
@@ -46,7 +47,13 @@ export function namesDueToday(product: Product | NewerProduct, now: number): str
   const care = careNotices(product, today).filter(({ dueOn, notice }) =>
     notice.includes(daysBetween(today, dueOn)),
   );
-  return [...deadlines, ...care].map(({ name }) => name);
+  const typeOf = new Map(product.warranties.map(({ id, type }) => [id, type]));
+  // 保証に付けた名前は、通知に出さない
+  const names = deadlines.map(({ item, id, name }) => {
+    const type = item === 'warranty' ? typeOf.get(id) : undefined;
+    return type ? WARRANTY_NAMES[type] : name;
+  });
+  return [...names, ...care.map(({ name }) => name)];
 }
 
 /**

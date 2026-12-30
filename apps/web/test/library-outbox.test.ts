@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Product } from '@torisetsu/domain/library';
 import { LibraryError, type LibraryErrorCode } from '../src/contexts/library/application/ports.ts';
 import type { Waiting } from '../src/contexts/library/application/state.ts';
-import { toInput } from '../src/contexts/library/application/product-input.ts';
+import { blankWarranty, toInput } from '../src/contexts/library/application/product-input.ts';
 import type { Library, LibraryAccount, ProductEntry } from '../src/contexts/library/index.ts';
 import {
   exportedBy,
@@ -670,7 +670,7 @@ describe('変更の重なり', () => {
     expect(choice(only(first)).conflicts).toMatchObject([{ theirs: 'HZ-3' }]);
   });
 
-  const maker = { id: crypto.randomUUID(), type: 'maker', startsOn: '', endsOn: '' } as const;
+  const maker = blankWarranty('maker');
   it.each([
     ['自分', true],
     ['相手', false],

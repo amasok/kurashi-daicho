@@ -17,6 +17,7 @@ import {
   paidEstimate,
   type Payment,
   type Warranty,
+  warrantyGroups,
 } from '@torisetsu/domain/library';
 import { CURRENCIES } from '@torisetsu/domain/rates';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -52,18 +53,20 @@ export function SectionHead({ title, children }: { title: string; children?: Rea
 }
 
 /** `deadlines` か保証のもの。「いつまで持つか」は、配当の所に、満期は、債券の所に出す */
-type DatedDeadline = ListedDeadline & { readonly item: 'deadline' | 'warranty' };
+export type DatedDeadline = ListedDeadline & { readonly item: 'deadline' | 'warranty' };
 const isDated = (deadline: ListedDeadline): deadline is DatedDeadline =>
   deadline.item === 'deadline' || deadline.item === 'warranty';
 
-/** 期限と保証。手放したものは、日付だけを見せる */
+/** 期限と保証。手放したものは、日付だけを見せる。「保証」のまとまりが出ていれば、保証の期限はそこで見せる */
 export function Deadlines(props: SectionProps) {
   const { entry, today, disabled, navigation } = props;
   const { product } = entry;
   /** 更新した期限と、次の日付 */
   const [renewed, setRenewed] = useState<string | null>(null);
+  const isGrouped = warrantyGroups(product).length > 0;
   const deadlines = deadlinesOf(product)
     .filter(isDated)
+    .filter(({ item }) => item === 'deadline' || !isGrouped)
     .map((deadline) => ({ ...deadline, dueOn: nextDueOn(deadline, today) }))
     .sort((a, b) => {
       const isOver = ({ action, dueOn }: ListedDeadline) => action === 'end' && dueOn < today;
@@ -73,7 +76,8 @@ export function Deadlines(props: SectionProps) {
         a.name.localeCompare(b.name, 'ja')
       );
     });
-  const isWaiting = product.warranties.length > 0 && product.purchasedOn === undefined;
+  const isWaiting =
+    !isGrouped && product.warranties.length > 0 && product.purchasedOn === undefined;
   return (
     <section className="section" aria-label="期限">
       <SectionHead title="期限">
@@ -104,7 +108,9 @@ export function Deadlines(props: SectionProps) {
       })}
       {deadlines.length === 0 && (
         <p className="aside">
-          {isWaiting ? '購入日を入れると、保証の期限が出ます。' : '期限は、まだありません。'}
+          {isWaiting
+            ? '購入日を入れると、保証の期限が出ます。'
+            : `${isGrouped ? '保証のほかの' : ''}期限は、まだありません。`}
         </p>
       )}
     </section>

@@ -29,6 +29,15 @@ const product = (...deadlines: Partial<Deadline>[]): Product => ({
   })),
 });
 
+it('保証に名前を付けても、知らせる日は変わらず、通知の文に名前を出さない', () => {
+  const plain = { id: 'w1', type: 'maker', endsOn: date('2027-01-26') } as const;
+  const named = { ...plain, name: '車検の機械', maker: '架空電機', model: 'KT-1' };
+  const [before, after] = [plain, named].map((warranty) => ({ ...sample, warranties: [warranty] }));
+  if (!before || !after) throw new Error('製品がない');
+  expect(namesDueToday(after, NOW)).toEqual(['メーカー保証']);
+  expect(reminderDays([after], NOW)).toEqual(reminderDays([before], NOW));
+});
+
 describe('知らせる日', () => {
   it('期限から、知らせる日数を引いた日。年をまたぎ、月の長さも合わせる', () => {
     const products = [product({ dueOn: date('2027-03-31'), notice: [90, 31, 30, 1, 0] })];
