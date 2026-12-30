@@ -197,8 +197,11 @@ export function agentWriting(
   const db = drizzle(d1);
   return (action: WriteAction) => {
     const { needs, counts } = WRITES[action];
+    // 空にしたものは戻せないので、運営者もゆるめない
     const limitOf = (isOperator: boolean) =>
-      isOperator && counts === 'writes' ? limits.operatorWrites : limits[counts];
+      isOperator && counts === 'writes' && action !== 'empty'
+        ? limits.operatorWrites
+        : limits[counts];
     return {
       open: agentOpen(standing),
       writable: (session: AgentWriter): SQL =>
