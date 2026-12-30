@@ -6,10 +6,11 @@ import { BackBar, Heading } from './parts.tsx';
  * - `record`: 1 つの記録の画面
  * - `screen`: 戻る道のある、ほかの画面
  * - `top`: 期限・一覧・お金の並び
+ * - `settings`: 設定から先の画面
  * - `library`: 記録の画面のすべて。横に並べる前の計算で失敗したとき
  * - `app`: アプリのすべて
  */
-type Place = 'record' | 'screen' | 'top' | 'library' | 'app';
+type Place = 'record' | 'screen' | 'top' | 'settings' | 'library' | 'app';
 
 const RELOAD = '「読み直す」を押すと、アプリが新しくなって、開けることがあります。';
 const OTHERS = 'メニューのほかの画面は使えます。';
@@ -24,6 +25,10 @@ const TEXTS: Record<Place, { readonly title: string; readonly text: string }> = 
   },
   top: {
     title: 'この画面を開けませんでした',
+    text: `記録は消えていません。${OTHERS}${RELOAD}`,
+  },
+  settings: {
+    title: '設定の画面を開けませんでした',
     text: `記録は消えていません。${OTHERS}${RELOAD}`,
   },
   library: {
