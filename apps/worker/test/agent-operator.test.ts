@@ -87,6 +87,22 @@ it('足す・直すは運営者だけ多く、消すのは同じ', async () => {
   expect(await count('products', 'deleted_at IS NOT NULL')).toBe(1);
 });
 
+it('戻せない「空にする」は、運営者もふつうの上限で止まる', async () => {
+  const { own } = await start({
+    ...ROOMY,
+    AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '2',
+    AGENT_OPERATOR_WRITE_DAILY_LIMIT: '9',
+  });
+  expect(await accepted(2, add(own, { maker: '架空' }))).toBe(2);
+  const { products } = await own.read('find_products');
+  const id = products[0]?.id;
+  const empty = await own.result('update_product', { id, version: 1, maker: null });
+  expect(empty).toMatchObject({ isError: true });
+  expect(empty.text).toContain('朝 9 時');
+  const edit = await own.result('update_product', { id, version: 1, maker: '別の架空' });
+  expect(edit.isError).toBe(false);
+});
+
 it('共有の保管庫では、アプリ全体の数が手前に達したら運営者だけが止まる', async () => {
   const { owner, vault, agent } = await setUpShared(
     {},
