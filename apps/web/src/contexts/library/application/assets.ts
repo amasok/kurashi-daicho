@@ -1,5 +1,6 @@
 import {
   type Asset,
+  type Assumed,
   type AssetTotal,
   assetTotal,
   type CalendarDate,
@@ -26,13 +27,16 @@ import {
   needsQuotes,
   needsRate,
   oneLine,
+  rateGaps,
   type Quote,
   totalWeight,
+  withAssumedRates,
   assetPriceOf,
 } from '@torisetsu/domain/library';
 import { latestRate, type UsdRate } from '@torisetsu/domain/rates';
 import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
+import { rateGuide } from './rate-input.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
 
 // 「お金」の資産のまとめ (docs/assets.md の A-2)。額の計算は domain の `lotFigures` と `assetTotal`
@@ -94,7 +98,7 @@ export const hasLotOf = (product: Held, chosen: readonly Holder[]): boolean =>
 
 export interface AssetRow {
   readonly entry: ProductEntry;
-  /** 選んだ人の持ち分 */
+  /** 選んだ人の持ち分。記録にないレートを補ってあるので、保存には使わない */
   readonly lots: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
@@ -102,6 +106,8 @@ export interface AssetRow {
   readonly total: AssetTotal;
   /** ドル建てだけ。ドルの合計 (セント) */
   readonly dollars: AssetTotal | undefined;
+  /** 買った日のレートが分からず、買った額を、いまのレートで計算した持ち分の数 */
+  readonly estimated: number;
 }
 
 export interface AssetList {
@@ -122,6 +128,23 @@ export const ratelessIn = (rows: readonly Pick<AssetRow, 'figures'>[]): number =
   rows
     .flatMap(({ figures }) => figures)
     .filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined).length;
+
+/**
+ * 買った額を、いまのレートで計算した持ち分の数。円の合計に入っているものだけを数える
+ * @param figures `lots` と同じ並び
+ */
+export const estimatedIn = (
+  counted: Assumed<Held>,
+  lots: readonly HeldLot[],
+  figures: readonly LotFigures[],
+): number =>
+  counted.by.size === 0
+    ? 0
+    : lots.filter(
+        ({ start }, index) =>
+          (figures[index]?.cost ?? 0) > 0 &&
+          rateGaps(counted, start).some(({ by }) => by === 'now'),
+      ).length;
 
 /** 額の多い順。額のないものは最後で、同じなら名前の順。金額を隠している間は、名前だけで並べる */
 const inOrder =
@@ -144,16 +167,20 @@ export function listAssets(
   rates: readonly UsdRate[],
 ): AssetList {
   const rate = latestRate(rates, today);
+  const guide = rateGuide(rates, today);
   const found = assetsIn(entries)
     .filter(({ product }) => hasLotOf(product, chosen))
     .map((entry) => {
       const { product } = entry;
-      const lots = lotsOf(product, chosen);
+      const counted = withAssumedRates(product, guide);
+      const lots = lotsOf(counted.product, chosen);
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
       const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
-      return { row: { entry, lots, figures, total: assetTotal(figures), dollars }, quote };
+      const estimated = estimatedIn(counted, lots, figures);
+      const total = assetTotal(figures);
+      return { row: { entry, lots, figures, total, dollars, estimated }, quote };
     });
   const used = found.flatMap(({ row, quote }) =>
     quote && row.total.value !== undefined ? [quote.on] : [],

@@ -1,8 +1,14 @@
-import { type CalendarDate, parseCalendarDate } from '@torisetsu/domain/library';
-import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
+import { type CalendarDate, parseCalendarDate, type RateGuide } from '@torisetsu/domain/library';
+import { latestRate, rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { usdRateText } from './price.ts';
 
 // ドル建ての持ち分と売買の、その日のレートの欄 (docs/assets.md の「買った日のレート」)
+
+/** 記録にないレートを、計算のときだけ補うもの。休みの日の扱いは、欄に入れるものと同じ */
+export const rateGuide = (rates: readonly UsdRate[], today: CalendarDate): RateGuide => ({
+  on: (day) => rateOn(rates, day)?.sen,
+  now: latestRate(rates, today)?.sen,
+});
 
 /** `kept` は触っていない。`auto` は、直した後で、その日のレートに戻した。どちらも、日付を替えると付いてくる */
 export type RateEntry = 'kept' | 'auto' | { readonly text: string };

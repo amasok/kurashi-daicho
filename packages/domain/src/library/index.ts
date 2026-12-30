@@ -1,4 +1,12 @@
 export {
+  type Assumed,
+  type AssumedBy,
+  type RateGap,
+  rateGaps,
+  type RateGuide,
+  withAssumedRates,
+} from './assumed-rates.ts';
+export {
   addedByAgent,
   deletedByAgent,
   deleterOf,

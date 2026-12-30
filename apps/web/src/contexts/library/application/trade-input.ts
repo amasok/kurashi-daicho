@@ -26,11 +26,12 @@ import {
   type TradeProblem,
   tradeRows,
   type TradeSum,
+  withAssumedRates,
 } from '@torisetsu/domain/library';
-import { isUsdSen, type UsdRate } from '@torisetsu/domain/rates';
+import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { currencyIn, readUsdRate } from './asset-input.ts';
 import { parseDecimal, parseUnitPrice, usdRateText } from './price.ts';
-import { type RateEntry, shownRate, type ShownRate } from './rate-input.ts';
+import { type RateEntry, rateGuide, shownRate, type ShownRate } from './rate-input.ts';
 
 // 売買の記録の入力と、履歴 (docs/assets.md の「売買の記録」)。計算は domain の `holding.ts`
 
@@ -114,7 +115,7 @@ export interface SeenProduct {
 
 /**
  * レートの欄に出すもの。実際の数に合わせるときは、その日のレートでなく、平均の買値と組の平均なので、日付からは入れない。
- * いままでの平均が分かれば、それを入れておく。後の売買があれば、合わせる日の平均とは違うので、空にする
+ * いままでの平均が分かれば、それを入れておく。いまのレートで補った目安は、人が入れたもののように残さない。後の売買があれば、合わせる日の平均とは違うので、空にする
  */
 export function shownTradeRate(
   { kind, on, usdRate }: TradeFields,
@@ -130,7 +131,12 @@ export function shownTradeRate(
   const isLast =
     !trades.some((trade) => trade.lotId === lot.id && trade.on > on) &&
     !tradeSums.some((sum) => sum.lotId === lot.id && sum.to > on);
-  const sen = before ? before.usdSen : isLast ? averageSen(heldLot(product, lot)) : undefined;
+  const averageNow = () => {
+    const byDay = { on: (day: CalendarDate) => rateOn(rates, day)?.sen, now: undefined };
+    const counted = withAssumedRates({ ...product, lots: [lot] }, byDay).product;
+    return averageSen(heldLot(counted, counted.lots[0] ?? lot));
+  };
+  const sen = before ? before.usdSen : isLast ? averageNow() : undefined;
   return { text: sen === undefined ? '' : usdRateText(sen), found: undefined };
 }
 
@@ -179,50 +185,27 @@ export interface TradePreview {
   readonly dollarGain: number | undefined;
 }
 
-/** 保存した後の、数と平均の買値。断られるものなら、その理由 */
+/**
+ * 保存した後の、数と平均の買値。断られるものなら、その理由
+ * @param rates 記録にないレートを補うもの。保存した後の一覧と、差をそろえる
+ */
 export function previewTrade(
   shown: Product | NewerProduct,
   trade: TradeInput,
   isNew: boolean,
+  rates: readonly UsdRate[],
+  today: CalendarDate,
 ): TradePreview | TradeProblem | undefined {
   if (!isKnownFormat(shown)) return undefined;
-  const after = (isNew ? addTrade : replaceTrade)(shown, trade, shown.editedAt);
-  if (typeof after === 'string') return after;
+  const changed = (isNew ? addTrade : replaceTrade)(shown, trade, shown.editedAt);
+  if (typeof changed === 'string') return changed;
+  const after = withAssumedRates(changed, rateGuide(rates, today)).product;
   const lot = after.lots?.find(({ id }) => id === trade.lotId);
   if (!lot) return 'changed';
   const row = tradeRows(after, lot).find(
     ({ item }) => 'trade' in item && item.trade.id === trade.id,
   );
   return { lot: heldLot(after, lot), gain: row?.gain, dollarGain: row?.dollarGain };
-}
-
-/**
- * 円の買った額が分からない持ち分で、レートを入れると直る所。古い順の、はじめの 1 つ
- * @returns 直す売買の ID か、始まりの持ち分なら `lot`。まとめた合計の中なら `adjust` で、実際の数に合わせて直す。なければ undefined
- */
-export function unratedAt(
-  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
-  lot: Lot,
-): 'lot' | 'adjust' | { readonly tradeId: string } | undefined {
-  const isRated = (sen: number | undefined) => sen !== undefined && isUsdSen(sen);
-  let first: ReturnType<typeof unratedAt> =
-    lot.cost !== undefined && !isRated(lot.usdSen) ? 'lot' : undefined;
-  for (const { item, quantity } of tradeRows(product, lot).reverse()) {
-    if ('sum' in item) {
-      if (item.sum.kind === 'buy' && (item.sum.unrated ?? 0) > 0) first ??= 'adjust';
-    } else {
-      const { id, kind, price, cost, usdSen } = item.trade;
-      const isUnrated = !isRated(usdSen);
-      if (kind === 'adjust' && cost !== undefined) {
-        first = isUnrated ? { tradeId: id } : undefined;
-      } else if (kind === 'buy' && price !== undefined && isUnrated) {
-        first ??= { tradeId: id };
-      }
-    }
-    // 全部売れば、前の買値は残らない
-    if (quantity === 0) first = undefined;
-  }
-  return first;
 }
 
 export interface TradeMark {

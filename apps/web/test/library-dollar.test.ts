@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   type Lot,
   parseProduct,
+  rateGaps,
   type Product,
   type Trade,
   type TradeSum,
@@ -45,7 +46,6 @@ import {
   previewTrade,
   toTrade,
   tradeFields,
-  unratedAt,
   withShownTradeRate,
 } from '../src/contexts/library/application/trade-input.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
@@ -309,15 +309,30 @@ describe('お金の合計', () => {
     expect(groups.reduce((all, { value }) => all + (value ?? 0), 0)).toBe(655_000);
   });
 
-  it('買った日のレートが分からない持ち分は、円の差から外して数える。買値がないとは数えない', () => {
-    expect(list.total).toMatchObject({ unrated: 1, uncosted: 0, unvalued: 0 });
-    // 320,000 - 225,000 と、15,000 - 10,000
-    expect(list.total.gain?.amount).toBe(100_000);
+  it('買った日の分からない持ち分は、いまのレートで補い、目安として数える', () => {
+    expect(list.total).toMatchObject({ unrated: 0, uncosted: 0, unvalued: 0 });
+    expect(list.rows.map(({ estimated }) => estimated)).toEqual([1, 0]);
+    // 320,000 - 225,000 と、320,000 - 160,000 と、15,000 - 10,000
+    expect(list.total.gain?.amount).toBe(260_000);
+  });
+
+  it('買った日があれば、その日のレートで補い、目安とは数えない。記録は変わらない', () => {
+    // 休みの日。前の営業日は 155.12 円
+    const boughtOn = day('2026-01-10');
+    const lots = [lot(1, { cost: 150, boughtOn }), lot(2, { cost: 100, boughtOn })];
+    const dated = entry(asset({ ...FOREIGN.product, lots }));
+    const before = structuredClone(dated);
+    const found = listAssets([dated], [], TODAY, false, RATES);
+    expect(found.rows[0]?.estimated).toBe(0);
+    // 2,500 ドル分
+    expect(found.total.cost).toBe(387_800);
+    expect(groupAssets(found, 'type', [], false)[0]?.holdings[0]?.total).toEqual(found.total);
+    expect(dated).toEqual(before);
   });
 
   it('レートがなければ、ドル建てを 0 円にせず、円の合計から外す', () => {
     const none = listAssets(ALL, [], TODAY, false, []);
-    expect(none.total).toMatchObject({ value: 15_000, unvalued: 2 });
+    expect(none.total).toMatchObject({ value: 15_000, unvalued: 2, unrated: 1 });
     expect(none.dollar).toEqual({ rate: undefined });
     expect(ratelessIn(none.rows)).toBe(2);
     expect(dividendRows(none).flatMap(({ lots }) => lots)).toEqual([]);
@@ -380,15 +395,26 @@ describe('売買', () => {
     if (typeof entered === 'string') throw new Error(entered);
     expect(entered).toMatchObject({ price: 120, usdSen: 16_000 });
     // 4 × 120 × 160 - 4 × 100 × 150
-    expect(previewTrade(product, entered, true)).toMatchObject({ dollarGain: 8000, gain: 16_800 });
+    expect(previewTrade(product, entered, true, RATES, TODAY)).toMatchObject({
+      dollarGain: 8000,
+      gain: 16_800,
+    });
     expect(read({ ...sell, usdRate: { text: '1' } })).toBe('usdRate');
+    // 記録にないレートは、保存した後の一覧と同じに補う
+    const unrated = { ...product, lots: [lot(1, { cost: 100, boughtOn: day('2026-01-05') })] };
+    const sale = { ...trade(1, { quantity: 4, price: 120, on: TODAY }), kind: 'sell' as const };
+    expect(previewTrade(unrated, sale, true, RATES, TODAY)).toMatchObject({ gain: 16_800 });
+    expect(previewTrade(unrated, sale, true, [], TODAY)).toMatchObject({ gain: undefined });
     // 値段がなければ、レートも残さない
     expect(read({ ...sell, price: '' })).not.toHaveProperty('usdSen');
   });
 
   it('レートの分からない所のうち、はじめに直す所を返す', () => {
     const at = (start: Partial<Lot>, trades: readonly Trade[] = []) =>
-      unratedAt({ ...product, trades }, lot(1, { cost: 100, ...start }));
+      rateGaps(
+        { product: { ...product, trades }, by: new Map() },
+        lot(1, { cost: 100, ...start }),
+      )[0]?.at;
     const rated = { usdSen: 15_000 };
     expect(at(rated)).toBeUndefined();
     expect(at({})).toBe('lot');
@@ -435,8 +461,12 @@ describe('実際の数に合わせる', () => {
   });
 
   it('平均が分からないか、後の売買があれば、空にする', () => {
-    const unrated = trade(2, { price: 100 });
+    // 表にない日の分は、いまのレートの目安を、人が入れたもののように残さない
+    const unrated = trade(2, { price: 100, on: day('2025-06-02') });
     expect(at({ trades: [unrated] }).entered).not.toHaveProperty('usdSen');
+    // その日のレートで補えれば、それも入れた平均になる
+    const dated = trade(2, { quantity: 100, price: 100 });
+    expect(at({ trades: [dated] }).entered).toMatchObject({ usdSen: 13_008 });
     const later = trade(2, { price: 100, usdSen: 15_512 });
     expect(at({ trades: [later] }, '2026-01-08').entered).not.toHaveProperty('usdSen');
     // まとめた合計の中にあっても同じ。10 株 × 100 ドルと、その 155.12 円分

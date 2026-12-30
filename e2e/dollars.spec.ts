@@ -131,7 +131,7 @@ test('海外株はドルで登録し、買った日のレートが入る。ド�
   await look(page, '07-detail-hidden');
 });
 
-/** 買った日のレートがない持ち分と、円の ETF と、配当 */
+/** レートのない持ち分 (買った日の分かるものと、分からないもの) と、円の ETF と、配当 */
 const RECORDS: readonly Product[] = [
   {
     ...{ format: 2, kind: 'asset', name: 'あおぞら海外', warranties: [], documents: [] },
@@ -146,6 +146,7 @@ const RECORDS: readonly Product[] = [
         ...{ id: '000000000002', holder: 'みお', quantity: 5, cost: 100 },
         boughtOn: '2025-06-02' as never,
       },
+      { id: '000000000007', holder: 'そら', quantity: 1, cost: 100 },
     ],
     quotes: [
       { on: '2026-11-25' as never, price: 180, checkedAt: 1 },
@@ -165,38 +166,52 @@ const RECORDS: readonly Product[] = [
   },
 ];
 
-test('買った日のレートが分からない持ち分は、数を伝え、入れる所へつなぐ。円の銘柄は変わらない', async ({
+test('買った日のレートは自動で補い、買った日も分からない持ち分は、目安だと伝えて、入れる所へつなぐ。円の銘柄は変わらない', async ({
   page,
 }) => {
   const { recoveryKey } = await signUp(page, 'e2e-441@example.com');
   await putProducts(page, recoveryKey, RECORDS);
   await page.reload();
   await tab(page, 'お金').click();
-  // 15 × 200 × 162.79 と、10 × 10,000
-  await expect(page.locator('.totals').first()).toContainText('588,370円');
-  await expect(main(page)).toContainText('買った日のレートが分からない持ち分が 1 つあり、差に');
+  // 16 × 200 × 162.79 と、10 × 10,000
+  await expect(page.locator('.totals').first()).toContainText('620,928円');
+  // 下の 196,824 と、10 × 1,000
+  await expect(page.locator('.totals').first()).toContainText('+206,824円');
+  await expect(main(page)).toContainText(
+    '買った日のレートが分からない持ち分が 1 つあり、差は、いまのレートで計算した目安です',
+  );
   await expect(main(page)).toContainText('利回りは、いまのレートで計算しています');
-  await look(page, '08-money-unrated');
+  await look(page, '08-money-estimated');
 
   await row(page, 'みずうみ指数').click();
   await expect(totals(page)).toContainText('100,000円');
   await expect(main(page)).not.toContainText('ドル');
   await tab(page, 'お金').click();
   await page.locator('.items').getByRole('link', { name: 'あおぞら海外' }).click();
-  await expect(totals(page)).toContainText('+1,000ドル');
-  // はるとの分だけ。325,580 - 236,460
-  await expect(totals(page)).toContainText('+89,120円');
+  await expect(totals(page)).toContainText('+1,100ドル');
+  // 520,928 - 10 × 150 × 157.64 - 5 × 100 × 142.73 - 1 × 100 × 162.79
+  await expect(totals(page)).toContainText('+196,824円');
+  await expect(main(page)).toContainText('買った日は 1 ドル 142.73円（自動）');
+  await expect(main(page)).toContainText('円の差は、買った日のレートを自動で使っています');
   // 6.75 × 160.19
   await expect(main(page)).toContainText('約 1,081円');
-  await look(page, '09-detail-unrated');
+  await look(page, '09-detail-estimated');
+
+  await page.getByRole('link', { name: /そらの分.*のレートを入れる/ }).click();
+  await expect(rate(page)).toHaveValue('');
+  await rate(page).fill('150');
+  await pressReady(page, '保存する');
+  await expect(main(page)).not.toContainText('目安です');
+  // 520,928 - 236,460 - 71,365 - 15,000
+  await expect(totals(page)).toContainText('+198,103円');
 
   await page.getByRole('link', { name: /みおの分.*のレートを入れる/ }).click();
   await expect(rate(page)).toHaveValue('142.73');
   await look(page, '10-lot');
   await pressReady(page, '保存する');
   await expect(page.getByRole('link', { name: /のレートを入れる/ })).toHaveCount(0);
-  // 488,370 - 236,460 - 71,365
-  await expect(totals(page)).toContainText('+180,545円');
+  // 自動で補っていたものと同じ
+  await expect(totals(page)).toContainText('+198,103円');
   await sent(page);
 
   await button(page, '編集').click();
@@ -206,7 +221,7 @@ test('買った日のレートが分からない持ち分は、数を伝え、�
   await fill(page, { 名前: 'あおぞら世界' });
   await pressReady(page, '保存する');
   await expect(title(page, 'あおぞら世界')).toBeVisible();
-  await expect(totals(page)).toContainText('3,000ドル');
+  await expect(totals(page)).toContainText('3,200ドル');
 
   await tab(page, 'お金').click();
   await tab(page, '配当の予定').click();
