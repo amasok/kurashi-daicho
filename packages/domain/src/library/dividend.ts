@@ -18,7 +18,7 @@ import {
 import { bondOf, interestOf, interestPerPar, interestYen } from './bond.ts';
 import { addMonths, type CalendarDate, parseCalendarDate } from './calendar-date.ts';
 import { isDollar } from './currency.ts';
-import { type HeldLot, heldLots, isHeld } from './holding.ts';
+import { type HeldLot, holdsAny } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { Asset, Dividend, DividendRecord, Lot, NewerProduct, Product } from './product.ts';
 import { nameKey } from './similar.ts';
@@ -276,7 +276,7 @@ export const holdNoticeOf = ({ notice }: Pick<Dividend, 'notice'>): readonly num
 
 /** 期限の画面と通知に出す「いつまで持つか」。持ち分のないものには、出さない */
 export const holdDays = (product: AnyProduct) =>
-  heldLots(product).some(isHeld)
+  holdsAny(product)
     ? dividendsOf(product).flatMap((dividend) => {
         const day = holdDayOf(dividend.holdUntil);
         return day ? [{ dividend, day, notice: holdNoticeOf(dividend) }] : [];

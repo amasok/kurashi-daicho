@@ -398,6 +398,12 @@ export function heldLots(product: Trading): HeldLot[] {
 
 /** 数の分かる分を、いま持っているか */
 export const isHeld = ({ quantity }: Pick<HeldLot, 'quantity'>): boolean => isHolding(quantity);
+/** 数の分かる分を、1 つでも持っているか。どの記録でも何度も調べるので、数だけを、1 つ見つかるまで計算する */
+export const holdsAny = (product: Trading): boolean =>
+  (product.lots ?? []).some((lot) => {
+    const last = applied(product, lot, stepsOf(product, lot)).at(-1);
+    return isHeld(last ?? lot);
+  });
 /** 全部売ったか、全部を精錬分割した */
 export const isEmptied = ({ quantity, isTraded }: HeldLot): boolean => isTraded && quantity === 0;
 
