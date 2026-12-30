@@ -362,7 +362,10 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
       const departed = departures(over);
       const changed = [...settled.flatMap(({ changed: keys }) => keys ?? []), ...over];
       if (changed.length > 0) await hold(mine, changed);
-      if (!isCurrent()) return mine === opened ? latest : null;
+      if (mine !== opened) return null;
+      // 端末に書いた後の読み直しでは、もう見つからない。次の読み直しに追い越されても、ここで伝える
+      if (departed.length > 0) update({ departed: [...state.departed, ...departed] });
+      if (!isCurrent()) return latest;
       const households = settled.map(({ household }) => household);
       update({
         list: {
@@ -372,7 +375,7 @@ export function createHouseholds({ api, asOpened, keep, sessionLost, now }: Hous
             ...{ household: householdId, expiresAt },
           })),
         },
-        departed: [...state.departed.filter(({ id }) => !latest.has(id)), ...departed],
+        departed: state.departed.filter(({ id }) => !latest.has(id)),
       });
       void askEvents();
       return latest;
