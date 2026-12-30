@@ -22,6 +22,14 @@ it('カンマを付けても外しても、読んだ額は変わらない', asyn
   );
 });
 
+it('カンマは、後ろから 3 桁ごとに入る', async () => {
+  await fc.assert(
+    fc.property(fc.maxSafeNat(), fc.constantFrom('', '.', '.05', '円', 'km'), (value, after) => {
+      expect(group(`${String(value)}${after}`)).toBe(`${value.toLocaleString('en-US')}${after}`);
+    }),
+  );
+});
+
 it('打った後のカーソルは、いつも文字の中にある', async () => {
   await fc.assert(
     fc.property(typed, typed, fc.nat({ max: 14 }), (text, shown, at) => {

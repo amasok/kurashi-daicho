@@ -122,6 +122,25 @@ const READ_ONLY = [
   },
 ];
 
+/** 性質で確かめるテスト。種を固定する設定 (vitest.config.ts) は、この名前のファイルだけに効く */
+const PROPERTY_TESTS = '**/*-property.test.ts';
+// `fc.assert` は Promise を返す。待たないと、落ちるはずのテストが通る。`void` を付けた形は、型の規則では止まらない
+const UNAWAITED_PROPERTIES = [
+  {
+    selector:
+      ':not(AwaitExpression) > CallExpression[callee.object.name="fc"][callee.property.name="assert"]',
+    message: 'fc.assert は、その場で await する (待たないと、落ちるはずのテストが通る)',
+  },
+  {
+    selector: 'MemberExpression[object.name="fc"][property.name="check"]',
+    message: 'fc.check は落ちても投げないので、fc.assert を使う',
+  },
+  {
+    selector: 'ImportDeclaration[source.value="fast-check"] > ImportSpecifier',
+    message: "import * as fc from 'fast-check' と書く (await の付け忘れを見つけるため)",
+  },
+];
+
 /** 決まった 1 つの URL (欧州中央銀行の参照レート) だけを読む (docs/assets.md) */
 const RATES_MODULE = 'apps/worker/src/contexts/rates/infrastructure/ecb.ts';
 
@@ -191,5 +210,22 @@ export default defineConfig(
   {
     files: [`packages/crypto/src/**/${SOURCE}`, `apps/*/src/contexts/*/application/**/${SOURCE}`],
     rules: restrictGlobals(OUTSIDE_WORLD),
+  },
+  {
+    files: [PROPERTY_TESTS],
+    rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...UNAWAITED_PROPERTIES] },
+  },
+  {
+    files: ['**/*.test.{ts,tsx}'],
+    ignores: [PROPERTY_TESTS],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          name: 'fast-check',
+          message: `fast-check は ${PROPERTY_TESTS} だけで使う (ほかでは種が固定されず、CI がたまに落ちる)`,
+        },
+      ],
+    },
   },
 );
