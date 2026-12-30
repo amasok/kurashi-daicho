@@ -3,6 +3,7 @@ import type { IdentityState, View } from '../src/contexts/identity/index.ts';
 import {
   type AppLock,
   type AppLockStore,
+  type LeftOpen,
   createAppLock,
 } from '../src/contexts/identity/application/app-lock.ts';
 import { StorageError } from '../src/contexts/identity/application/ports.ts';
@@ -63,7 +64,8 @@ async function setUp() {
     clock.uptime += ms;
   };
   const listeners = new Set<() => void>();
-  const tab = () => {
+  /** `note` は、タブを閉じるまで残る控え。渡し直すと、同じタブの読み直しになる */
+  const tab = (note: { left: LeftOpen | null } = { left: null }) => {
     let own: (() => void) | undefined;
     const lock = createAppLock({
       store,
@@ -78,14 +80,24 @@ async function setUp() {
           listeners.add(listener);
         },
       },
+      leftOpen: {
+        take: () => {
+          const { left } = note;
+          note.left = null;
+          return left;
+        },
+        keep: (left) => {
+          note.left = left;
+        },
+      },
       now: () => clock.now,
       uptime: () => clock.uptime,
     });
     lock.follow(identity.state());
     return lock;
   };
-  const open = async () => {
-    const lock = tab();
+  const open = async (note?: { left: LeftOpen | null }) => {
+    const lock = tab(note);
     await lock.start();
     await settle();
     return lock;
@@ -432,5 +444,87 @@ describe('パスキーの応答', () => {
     for (const broken of [{ authenticatorData: 'AAAA' }, { clientDataJSON: 'bnVsbA' }]) {
       expect(await isAnswerTo(question, { ...(await answer()), ...broken })).toBe(false);
     }
+  });
+});
+
+describe('読み直し', () => {
+  /** 開いたタブで、離れて (読み直しでは、画面が消える直前に離れる)、同じ控えで開き直す */
+  async function setUpReload(delay: 0 | 60_000 | 300_000) {
+    const all = await setUp();
+    const note: { left: LeftOpen | null } = { left: null };
+    const lock = await all.open(note);
+    expect(await lock.enable()).toBe(true);
+    expect(await lock.setDelay(delay, 'passkey')).toBe(true);
+    return { ...all, lock, note, reload: () => all.open(note) };
+  }
+
+  it('選んだ長さの間は求めず、過ぎたら求める', async () => {
+    const { lock, pass, reload } = await setUpReload(300_000);
+    lock.left();
+    const second = await reload();
+    expect(second.state()).toMatchObject({ phase: 'open', delay: 300_000, covered: false });
+    second.left();
+    pass(300_000 - 1);
+    const third = await reload();
+    expect(third.state().phase).toBe('open');
+    third.left();
+    pass(300_000);
+    expect((await reload()).state().phase).toBe('locked');
+  });
+
+  it('設定を読み終える前に、画面が見えたと伝わっても、求めない', async () => {
+    const { lock, note, tab } = await setUpReload(300_000);
+    lock.left();
+    const second = tab(note);
+    const started = second.start();
+    second.returned();
+    await started;
+    expect(second.state().phase).toBe('open');
+  });
+
+  it('「すぐ」なら、いつも求める', async () => {
+    const { lock, reload } = await setUpReload(0);
+    lock.left();
+    expect((await reload()).state().phase).toBe('locked');
+  });
+
+  it('閉じた画面は、読み直しても抜けられない', async () => {
+    const { lock, note, pass, reload } = await setUpReload(300_000);
+    lock.left();
+    pass(300_000);
+    lock.returned();
+    expect(lock.state().phase).toBe('locked');
+    lock.left();
+    expect(note.left).toBeNull();
+    const second = await reload();
+    expect(second.state().phase).toBe('locked');
+    second.left();
+    expect((await reload()).state().phase).toBe('locked');
+  });
+
+  it('離れた印は 1 度だけ使い、戻ったら消す。印がなければ求める', async () => {
+    const { lock, note, reload } = await setUpReload(300_000);
+    lock.left();
+    lock.returned();
+    expect(note.left).toBeNull();
+    // 離れたことが伝わらないまま、落ちた
+    expect((await reload()).state().phase).toBe('locked');
+  });
+
+  it('時計を戻したとき、別の人の控え、見えない間の起動では求める', async () => {
+    const { lock, note, clock, pass, tab, reload } = await setUpReload(300_000);
+    lock.left();
+    const left = note.left;
+    expect(left).not.toBeNull();
+    clock.now -= 1;
+    expect((await reload()).state().phase).toBe('locked');
+    pass(1);
+    note.left = left && { ...left, accountId: 'dare-ka' };
+    expect((await reload()).state().phase).toBe('locked');
+    note.left = left;
+    const hidden = tab(note);
+    hidden.left();
+    await hidden.start();
+    expect(hidden.state().phase).toBe('locked');
   });
 });

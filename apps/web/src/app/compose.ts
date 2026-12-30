@@ -10,7 +10,11 @@ import {
 } from '../contexts/identity/infrastructure/device-store.ts';
 import { httpClient } from '../contexts/identity/infrastructure/http.ts';
 import { identityApi } from '../contexts/identity/infrastructure/identity-api.ts';
-import { appLockTabs, browserTabs } from '../contexts/identity/infrastructure/tabs.ts';
+import {
+  appLockTabs,
+  browserTabs,
+  leftOpenNote,
+} from '../contexts/identity/infrastructure/tabs.ts';
 import { createHouseholds, type Households, movedOutEvent } from '../contexts/household/index.ts';
 import {
   householdApi,
@@ -90,6 +94,7 @@ export function startApp(): {
     authenticator: browserAuthenticator(),
     keys: () => identity.keys.wraps(),
     tabs: appLockTabs(),
+    leftOpen: leftOpenNote(),
     now: Date.now,
     uptime: () => performance.now(),
   });

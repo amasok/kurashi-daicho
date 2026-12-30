@@ -4,6 +4,7 @@ import {
   type AppLock,
   type AppLockKeys,
   type AppLockStore,
+  type LeftOpen,
   createAppLock,
   type LockDelay,
 } from '../src/contexts/identity/application/app-lock.ts';
@@ -76,7 +77,8 @@ async function setUp(email = 'hanako@example.com') {
   const listeners = new Set<() => void>();
   /** サーバーの答えを差し替える */
   const server: { keys: () => Promise<AppLockKeys> } = { keys: () => identity.keys.wraps() };
-  const tab = () => {
+  /** `note` は、タブを閉じるまで残る控え。渡し直すと、同じタブの読み直しになる */
+  const tab = (note: { left: LeftOpen | null } = { left: null }) => {
     let own: (() => void) | undefined;
     const lock = createAppLock({
       store,
@@ -91,14 +93,24 @@ async function setUp(email = 'hanako@example.com') {
           listeners.add(listener);
         },
       },
+      leftOpen: {
+        take: () => {
+          const { left } = note;
+          note.left = null;
+          return left;
+        },
+        keep: (left) => {
+          note.left = left;
+        },
+      },
       now: () => clock.now,
       uptime: () => clock.uptime,
     });
     lock.follow(identity.state());
     return lock;
   };
-  const open = async () => {
-    const lock = tab();
+  const open = async (note?: { left: LeftOpen | null }) => {
+    const lock = tab(note);
     await lock.start();
     await settle();
     return lock;

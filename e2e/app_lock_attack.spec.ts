@@ -31,6 +31,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function signUpWithPasskey(page: Page, email: string) {
+  // 読み直しも、新しく開いたのと同じにする (続けて開ける控えを消す)
+  await page.addInitScript(() => {
+    sessionStorage.removeItem('torisetsu-app-lock-left');
+  });
   await addAuthenticator(page);
   await page.goto('/');
   const code = await enterByEmail(page, email);
