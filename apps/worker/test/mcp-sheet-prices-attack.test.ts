@@ -140,9 +140,24 @@ describe('確かめてから書くまでの間に変わる', () => {
   });
 });
 
+describe('時計のずれ', () => {
+  it('消した印が 1 時間先までなら書けて見え、それより先なら断る', async () => {
+    const { add, write, priceIn } = await start();
+    const goneAt = (at: number) => ({
+      ...{ ...STOCK, quotes: undefined },
+      quotesGone: [{ on: '2026-12-25', at }],
+    });
+    const near = await add(goneAt(NOW + 60 * 60_000));
+    const far = await add(goneAt(NOW + 60 * 60_000 + 1));
+    const result = await write([priceOf(near), priceOf(far)]);
+    expect([result.written, result.refused?.map(({ id }) => id)]).toEqual([1, [far]]);
+    expect(await priceIn(near)).toEqual(['2026-12-25', 2700]);
+  });
+});
+
 describe('見せる範囲', () => {
   it('「値段の更新だけ」には、どの断り方でも、値段のほかは返らない', async () => {
-    const { add, other } = await start();
+    const { add, write, other } = await start();
     const ids = [
       await add(),
       await add({ ...STOCK, disposedOn: '2026-12-01' }),
@@ -156,6 +171,10 @@ describe('見せる範囲', () => {
     for (const secret of ['はると', 'ひかり証券', 'ほしぞら', '2000', 'quantity', 'lots']) {
       expect(text).not.toContain(secret);
     }
+    // 持ち分のないものと手放したものは、この範囲には、ないのと同じ
+    const { refused = [] } = await write([priceOf(ids[1] ?? ''), priceOf(ids[2] ?? '')], prices);
+    for (const { message } of refused) expect(message).toContain('ありません');
+    expect(refused).toHaveLength(2);
   });
 
   it('値段の記録の ID は、どの道具でも、ない ID と同じ答えになる', async () => {
@@ -197,6 +216,7 @@ describe('見せる範囲', () => {
     const before = await answers();
     await write([priceOf(id)]);
     expect(await answers()).toEqual(before);
+    expect(before[2]).toContain('許していません');
   });
 });
 
