@@ -369,13 +369,13 @@ describe('値段の更新が要るもの', () => {
     expect(
       found([
         quoted('1 年先', '2026-12-01', NOW + 365 * DAY),
-        quoted('ちょうど', '2026-12-01', NOW - DAY),
-        quoted('直前', '2026-12-01', NOW - DAY + 1),
+        quoted('ちょうど', '2026-12-01', NOW - 0.75 * DAY),
+        quoted('直前', '2026-12-01', NOW - 0.75 * DAY + 1),
         quoted('大昔', '2026-12-01', 0),
       ]).map(([id, days]) => [id, days === undefined ? days : Math.min(Number(days), 1000)]),
     ).toEqual([
       ['大昔', 1000],
-      ['ちょうど', 1],
+      ['ちょうど', 0],
       ['1 年先', 0],
     ]);
   });

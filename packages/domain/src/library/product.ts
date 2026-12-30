@@ -380,6 +380,12 @@ export interface Asset {
   readonly payoutRatio?: number;
   /** 配当の予定が 1 つもないことを、いつ確かめたか (ミリ秒)。予定があれば、`Dividend` のほうを見る */
   readonly dividendsCheckedAt?: number;
+  /** 株主優待があるかと、その中身を、いつ確かめたか (ミリ秒)。優待のない株にも入れる。なくても、もう一度確かめるだけ */
+  readonly benefitsCheckedAt?: number;
+  /** 次の決算発表日。株だけ (`earnings.ts`) */
+  readonly earningsOn?: CalendarDate;
+  /** 次の決算発表日を、いつ確かめたか (ミリ秒)。まとめるときは、後で確かめたほうの日を残す */
+  readonly earningsCheckedAt?: number;
   readonly profile?: AssetProfile;
   /** 積立は、注文の翌営業日の基準価額で買う。海外の投資信託に多い */
   readonly settlesNextDay?: boolean;
@@ -1132,6 +1138,9 @@ const ASSET = {
   highDividend: optional(isBoolean),
   payoutRatio: optional(isNumber),
   dividendsCheckedAt: optional(isTime),
+  benefitsCheckedAt: optional(isTime),
+  earningsOn: optional(isDate),
+  earningsCheckedAt: optional(isTime),
   profile: optional(fieldsOf(PROFILE)),
   settlesNextDay: optional(isBoolean),
   distribution: optional(fieldsOf(DISTRIBUTION)),

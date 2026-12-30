@@ -375,7 +375,23 @@ export {
   withSheets,
   withShownQuotes,
 } from './price-sheet.ts';
-export { isKeptPriced, needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
+export {
+  comingEarningsDay,
+  type EarningsProblem,
+  earningsDayOf,
+  needsEarnings,
+  setEarningsDay,
+} from './earnings.ts';
+export {
+  isKeptPriced,
+  isPastHold,
+  monthsWithoutHold,
+  needsBenefits,
+  needsQuotes,
+  type StaleItem,
+  staleItemsOf,
+} from './stale-asset.ts';
+export { type MissingDividend, missingDividends } from './missing-dividend.ts';
 export {
   afterTax,
   comingDividends,
@@ -418,6 +434,7 @@ export {
   addBenefit,
   type BenefitInput,
   type BenefitProblem,
+  markBenefitsChecked,
   removeBenefit,
   replaceBenefit,
 } from './benefit-record.ts';

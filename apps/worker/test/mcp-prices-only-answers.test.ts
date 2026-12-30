@@ -110,6 +110,8 @@ const CALLS: Readonly<Record<Exclude<ToolName, 'list_vaults'>, (ids: Ids) => rea
       [{ id: stock, price: 9000, priceOn: '2026-12-25' }, 'priceJump: '],
       [{ id: stock, price: 2100, priceOn: '2026-11-25' }, '"updated":false'],
       [{ id: stock, price: 2700, priceOn: '2026-12-25' }, '"updated":true'],
+      [{ id: stock, paidDividends: [{ on: '2026-12-10', amount: 5 }] }, 'paidDividends を外せば'],
+      [{ id: stock, benefitsChecked: true }, 'benefitsChecked) は更新できません'],
       [{ id: stock, payoutRatio: 30, profile: '架空の車を作る。' }, '"updated":true'],
       [{ id: fund, dates: [{ on: '2026-10-13', price: 100 }] }, '"updated":false'],
       [{ id: fund, dates: [{ on: '2026-10-13', price: 24_000 }] }, '"pastDates"'],

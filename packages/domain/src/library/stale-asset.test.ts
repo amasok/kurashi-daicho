@@ -5,7 +5,7 @@ import { setDividends } from './dividend-record.ts';
 import { changedItems } from './items.ts';
 import { mergeProducts } from './merge.ts';
 import type { Asset, Dividend, Product } from './product.ts';
-import { needsQuotes, staleItemsOf } from './stale-asset.ts';
+import { lastHoldBefore, monthsWithoutHold, needsQuotes, staleItemsOf } from './stale-asset.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 26, 3);
@@ -38,6 +38,48 @@ describe('調べ直すもの', () => {
     expect(staleOf({ dividends: [dividend({ checkedAt: NOW + 30 * DAY })] })).toEqual([
       'dividends',
     ]);
+  });
+
+  it('「いつまで持つか」の日が過ぎたら、30 日を待たずに 1 度だけ古くなる', () => {
+    const DAY_END = Date.UTC(2026, 11, 20, 15);
+    const on = (today: string, checkedAt: number, now = NOW) =>
+      staleItemsOf(
+        product({ dividends: [dividend({ month: 3, holdUntil: '12-20', checkedAt })] }),
+        now,
+        day(today),
+      ).includes('dividends');
+    // その日のうちは、まだもらえるかが決まらない
+    expect(on('2026-12-20', DAY_END - DAY)).toBe(false);
+    expect(on('2026-12-21', DAY_END - DAY)).toBe(true);
+    // 日本の日付で決める。その日に確かめても、過ぎたらもう一度確かめる
+    expect([on('2026-12-26', DAY_END - 1), on('2026-12-26', DAY_END)]).toEqual([true, false]);
+    const later = Date.UTC(2027, 11, 20, 3);
+    expect(on('2027-12-20', later - DAY, later)).toBe(false);
+    expect(on('2027-12-21', later - DAY, later + DAY)).toBe(true);
+  });
+
+  it('前の「いつまで持つか」を、年をまたいで求める。2 月 29 日は、うるう年でなければ 28 日', () => {
+    const before = (holdUntil: string | undefined, on: string) =>
+      lastHoldBefore({ ...(holdUntil !== undefined && { holdUntil }) }, day(on));
+    expect(before('12-28', '2026-03-01')).toBe('2025-12-28');
+    expect([before('03-29', '2026-03-29'), before('03-29', '2026-03-30')]).toEqual([
+      ...['2025-03-29', '2026-03-29'],
+    ]);
+    expect([before('02-29', '2026-03-01'), before('02-29', '2028-03-01')]).toEqual([
+      ...['2026-02-28', '2028-02-29'],
+    ]);
+    expect([before(undefined, '2026-03-01'), before('13-40', '2026-03-01')]).toEqual([
+      ...[undefined, undefined],
+    ]);
+  });
+
+  it('「いつまで持つか」が空いている月は、株と ETF だけで数え、それだけでは古くしない', () => {
+    const dividends = [dividend({ month: 12 }), dividend({ month: 6, holdUntil: '03-29' })];
+    const of = (type: string) => monthsWithoutHold({ asset: { ...STOCK, type }, dividends });
+    expect([of('stock-jp'), of('stock-foreign'), of('etf'), of('fund')]).toEqual([
+      ...[[12], [12], [12], []],
+    ]);
+    expect(staleOf({ dividends })).toEqual([]);
   });
 
   it('配当がないものは、ないと確かめた時刻で決める', () => {

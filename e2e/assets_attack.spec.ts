@@ -202,7 +202,7 @@ test('受け取り終わる前は、途中の合計も内訳も、だれの分�
   await context.close();
 });
 
-test('値段は 24 時間の手前では出さず、時計が戻っても入れ直せる。直接開いても戻れる', async ({
+test('値段は 18 時間の手前では出さず、時計が戻っても入れ直せる。直接開いても戻れる', async ({
   page,
 }) => {
   const start = Date.now();
@@ -213,7 +213,7 @@ test('値段は 24 時間の手前では出さず、時計が戻っても入れ�
   await sent(page);
   await tab(page, 'お金').click();
   const link = page.getByRole('link', { name: /値段の更新が要るもの 1 件/ });
-  await page.clock.fastForward('23:55:00');
+  await page.clock.fastForward('17:55:00');
   await expect(band(page)).toContainText('2,650円');
   await expect(link).toHaveCount(0);
   await page.clock.fastForward('10:00');

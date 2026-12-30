@@ -145,3 +145,14 @@ const withList = (product: Product, benefits: readonly Benefit[], editedAt: numb
   ...(benefits.length > 0 && { benefits }),
   editedAt,
 });
+
+/** 株主優待を、いま確かめたことにする。優待のない株にも付ける */
+export function markBenefitsChecked(product: Product, now: number): Product | BenefitProblem {
+  const { asset } = product;
+  if (!asset || !takesBenefits(product)) return 'invalid';
+  return sized(product, {
+    ...product,
+    asset: { ...asset, benefitsCheckedAt: now },
+    editedAt: now,
+  });
+}

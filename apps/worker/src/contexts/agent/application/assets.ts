@@ -15,11 +15,13 @@ import {
   type BondInput,
   bondOf,
   type CalendarDate,
+  dateInJapan,
   comingDividends,
   currencyOf,
   distributionOf,
   type Dividend,
   dollarTotal,
+  earningsDayOf,
   dividendLogOf,
   type DividendProblem,
   dividendTotal,
@@ -33,6 +35,7 @@ import {
   isCrypto,
   isDollar,
   isGold,
+  isPastHold,
   isPayoutRatio,
   isSameHolder,
   isTraded,
@@ -254,6 +257,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
       ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
       ...(isCheapCoin(asset) && { cheapCoin: true }),
       ...shownSettlement(product),
+      earningsOn: earningsDayOf(product),
       profile: profile && { text: profile.text, on: profile.on },
       bond: shownBond(product),
     },
@@ -1137,9 +1141,41 @@ export function withDividends(
   const checked =
     before.length > 0 ? before.map(({ checkedAt }) => checkedAt) : [asset?.dividendsCheckedAt];
   return isEqual(facts(before), facts(after.dividends)) &&
-    checked.every((each) => isJustChecked(each, at))
+    checked.every((each) => isJustChecked(each, at)) &&
+    // もらえる日の夜に確かめて、日付が変わってすぐ確かめ直したときも、時刻を進める
+    !before.some((each) => isPastHold(each, dateInJapan(at)))
     ? product
     : after;
+}
+
+/** 入った日と、1 株あたりの額 */
+export interface PaidDividend {
+  readonly on: string;
+  readonly amount: number;
+}
+
+/**
+ * 入った配当を足す。決まりは `update_product` の `dividendLog` と同じ。同じ日と額の記録があれば、送り直しとみなす。
+ * 人が手取りを足していても、増やさない
+ */
+export function withPaidDividends(
+  product: Product,
+  paid: readonly PaidDividend[],
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  const known = { product, allowed: new Set<string>(), matched: new Set<string>() };
+  let after = product;
+  for (const { on, amount, ...rest } of paid) {
+    allRead(rest);
+    if (product.dividendLog?.some((record) => record.on === on && record.amount === amount)) {
+      continue;
+    }
+    const next = addedRecord(after, { on, amount }, known, today, at);
+    if (typeof next === 'string') return next;
+    after = next;
+  }
+  return after;
 }
 
 function editedRecord(
