@@ -43,9 +43,9 @@ export interface LeftOpen {
   readonly at: number;
 }
 
-/** そのタブだけの控え。読み直しても残り、タブを閉じると消える。読み書きできなくても投げない */
+/** そのタブだけの控え。読み書きできなくても投げない */
 export interface LeftOpenNote {
-  /** 読んだら消す */
+  /** 読んだら消す。読み直しで起動したのでなければ、消すだけで null */
   take(): LeftOpen | null;
   keep(left: LeftOpen | null): void;
 }
@@ -192,8 +192,7 @@ export function createAppLock(ports: AppLockPorts) {
   }
 
   /**
-   * 開いたまま読み直して、選んだ長さがたっていないか。見えない間に起動したときは、離れた時刻を
-   * 数え直して延ばさないように、求める
+   * 開いたまま読み直して、選んだ長さがたっていないか。見えないままなら求める
    */
   function isJustReloaded(found: AppLock): boolean {
     const left = beforeReload;

@@ -38,13 +38,22 @@ export function appLockTabs(): AppLockPorts['tabs'] {
   };
 }
 
+/** 複製したタブと、閉じてから開き直したタブにも控えは写るので、読み直しだけを見分ける */
+const isReload = ({ performance }: NoteBrowser): boolean => {
+  const [entry] = performance.getEntriesByType('navigation');
+  return (entry as PerformanceNavigationTiming | undefined)?.type === 'reload';
+};
+
+type NoteBrowser = Pick<Window & typeof globalThis, 'sessionStorage' | 'performance'>;
+
 /** 読み直しの前に開いていたことの控え。時刻とアカウントの ID だけで、読めなければ、閉じるほうに倒す */
-export function leftOpenNote(browser: Pick<Window, 'sessionStorage'> = window): LeftOpenNote {
+export function leftOpenNote(browser: NoteBrowser = window): LeftOpenNote {
   return {
     take: () => {
       try {
         const text = browser.sessionStorage.getItem(LEFT_OPEN);
         browser.sessionStorage.removeItem(LEFT_OPEN);
+        if (!isReload(browser)) return null;
         const { accountId, at } = (JSON.parse(text ?? 'null') ?? {}) as Record<string, unknown>;
         return typeof accountId === 'string' && typeof at === 'number' ? { accountId, at } : null;
       } catch {
