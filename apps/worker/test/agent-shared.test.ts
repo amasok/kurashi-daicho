@@ -29,6 +29,7 @@ import {
   setUp as setUpAlone,
 } from './support/mcp.ts';
 import { meteredD1 } from './support/metered.ts';
+import { toolsShownTo } from './support/tools.ts';
 
 const run = (statement: string, ...values: unknown[]) =>
   env.DB.prepare(statement)
@@ -209,7 +210,8 @@ describe('使えるための条件', () => {
     const { owner, vault, agent } = await setUpShared({ canAdd: false, canDelete: false });
     const id = await addShared(owner);
     expect((await toolsOf(agent)).map(({ name }) => name)).toEqual([
-      ...['list_vaults', 'find_products', 'get_product'],
+      'list_vaults',
+      ...toolsShownTo({ canAdd: false }),
     ]);
     const response = await agent.call('update_product', { vault, id, version: 1, price: 1 });
     expect(await response.json()).toHaveProperty('error');
@@ -236,24 +238,7 @@ describe('今までのトークン', () => {
     const { text } = await connect(owner.browser, owner.account);
     const agent = new Agent(owner.browser.server, text);
     const tools = await toolsOf(agent);
-    expect(tools.map(({ name }) => name)).toEqual([
-      ...[
-        'find_products',
-        'get_product',
-        'add_product',
-        'record_purchase',
-        'record_stock',
-        'record_care',
-        'record_fuel',
-        'record_trade',
-        'record_stock_split',
-        'set_fund_plan',
-        'update_product',
-        'list_stale_assets',
-        'update_assets',
-        'update_prices',
-      ],
-    ]);
+    expect(tools.map(({ name }) => name)).toEqual(toolsShownTo({}));
     expect(JSON.stringify(tools)).not.toMatch(/"vault"|list_vaults|person|ほかの保管庫/);
     const denied = await agent.result('find_products', { vault: owner.vault });
     expect([denied.isError, denied.text]).toEqual([

@@ -11,6 +11,7 @@ import {
 import { META } from '@torisetsu/contract/mcp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EARLIER_VERSIONS } from '../src/contexts/agent/http/json-rpc.ts';
+import { factsOf } from '../src/contexts/agent/http/tool-table.ts';
 import { toolsFor } from '../src/contexts/agent/http/tools.ts';
 import {
   addProduct,
@@ -24,6 +25,7 @@ import {
   rpc,
   setUp,
 } from './support/mcp.ts';
+import { toolsShownTo } from './support/tools.ts';
 
 const INFO = { name: 'torisetsu', title: 'くらし台帳', version: 'dev' };
 const RESULT = { content: [{ type: 'text' as const, text: 'same' }] };
@@ -307,22 +309,9 @@ describe('公式のクライアント', () => {
       expect(client.getNegotiatedProtocolVersion()).toBe(version);
 
       const { tools } = await client.listTools();
-      expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
-        ['find_products', true],
-        ['get_product', true],
-        ['add_product', false],
-        ['record_purchase', false],
-        ['record_stock', false],
-        ['record_care', false],
-        ['record_fuel', false],
-        ['record_trade', false],
-        ['record_stock_split', false],
-        ['set_fund_plan', false],
-        ['update_product', false],
-        ['list_stale_assets', true],
-        ['update_assets', false],
-        ['update_prices', false],
-      ]);
+      expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual(
+        toolsShownTo({}).map((name) => [name, factsOf(name).effect === 'read']),
+      );
       const found = await client.callTool({
         name: 'find_products',
         arguments: { query: '加湿器' },

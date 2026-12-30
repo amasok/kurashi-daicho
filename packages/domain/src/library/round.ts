@@ -158,6 +158,10 @@ function* openRounds(
   kind: RoundKind,
   since = '',
 ): Generator<{ readonly round: Round; readonly planned: CalendarDate }> {
+  const terms: readonly (RoundTerm & Partial<PlanTerm>)[] =
+    kind === 'plan' ? planTerms(lot) : inOrder(lot.reinvests);
+  // 積立も再投資もしていない持ち分のほうが多い
+  if (terms.length === 0) return;
   const { asset } = product;
   const distribution = distributionOf(asset);
   if (kind === 'reinvest' && !distribution) return;
@@ -165,8 +169,6 @@ function* openRounds(
   const done = new Set(track.done);
   const again = new Set([...(track.again ?? [])].sort());
   const moved = new Map(track.moved?.map((each) => [each.month, each]));
-  const terms: readonly (RoundTerm & Partial<PlanTerm>)[] =
-    kind === 'plan' ? planTerms(lot) : inOrder(lot.reinvests);
   for (const [index, term] of terms.entries()) {
     const next = terms[index + 1];
     const start = [

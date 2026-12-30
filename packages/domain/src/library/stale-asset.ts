@@ -2,7 +2,7 @@ import { isAtPar, isBond, isCrypto, isGold, isStaleQuote, latestQuote } from './
 import { isMatured, needsRate } from './bond.ts';
 import { type CalendarDate, daysBetween } from './calendar-date.ts';
 import { plansDividends } from './dividend.ts';
-import { heldLots, isHeld } from './holding.ts';
+import { holdsAny } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { NewerProduct, Product } from './product.ts';
 
@@ -24,8 +24,10 @@ const DAY = 24 * 60 * 60 * 1000;
 export const needsQuotes = (
   product: Pick<AnyProduct, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
   today: CalendarDate,
-): boolean =>
-  !isAtPar(product.asset) && !isMatured(product.asset, today) && heldLots(product).some(isHeld);
+): boolean => isQuoted(product.asset, today) && holdsAny(product);
+
+const isQuoted = (asset: AnyProduct['asset'], today: CalendarDate): boolean =>
+  !isAtPar(asset) && !isMatured(asset, today);
 
 /** 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、先のものも古いとみなす */
 const isOld = (checkedAt: number, now: number): boolean =>
@@ -35,9 +37,9 @@ const isOld = (checkedAt: number, now: number): boolean =>
 export const isKeptPriced = (product: AnyProduct): boolean =>
   product.asset !== undefined &&
   accepts(kindOf(product), 'asset') &&
-  heldLots(product).some(isHeld) &&
   product.disposedOn === undefined &&
-  product.deletedAt === undefined;
+  product.deletedAt === undefined &&
+  holdsAny(product);
 
 /**
  * 古いか、まだ入っていないもの。手放したものと、持ち分のないものには、何もない。
@@ -48,7 +50,8 @@ export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDa
   if (!asset || !isKeptPriced(product)) return [];
   const quote = latestQuote(product, today);
   const stale: StaleItem[] =
-    needsQuotes(product, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
+    // 持っていることは、もう確かめてある
+    isQuoted(asset, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
   if (needsRate(product, now, today)) stale.push('rate');
   if (isGold(asset) || isBond(asset) || isCrypto(asset)) return stale;
   if (plansDividends(product) && hasOldDividends(product, now)) stale.push('dividends');

@@ -1,6 +1,7 @@
 // 「値段の更新だけ」のトークンへの答えに、だれが・どこに・いくつ・いくらで持っているかが、どの道具でも出ないこと
 // (docs/stage-4.md の「資産を見せる範囲」)。道具を足すと、ここに呼び方を足すまで失敗する。値は架空のもの
 import { describe, expect, it } from 'vitest';
+import type { ToolName } from '../src/contexts/agent/http/tool-table.ts';
 import { addProduct, Agent, connect, rpc, setUp } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
 
@@ -59,7 +60,7 @@ interface Ids {
   readonly fund: string;
 }
 /** 道具ごとの呼び方。`expected` は、狙った答えになったことを確かめる文 */
-const CALLS: Readonly<Record<string, (ids: Ids) => readonly Call[]>> = {
+const CALLS: Readonly<Record<Exclude<ToolName, 'list_vaults'>, (ids: Ids) => readonly Call[]>> = {
   find_products: () => [
     [{}],
     [{ query: 'はると' }],

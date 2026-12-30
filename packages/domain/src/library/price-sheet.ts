@@ -145,7 +145,7 @@ export const isPriceLost = (
 ): boolean => isCrypto(after.asset) && priceUnit(before.asset) !== priceUnit(after.asset);
 
 /** 日付の日本の 0 時 (秒) */
-const startOf = (on: CalendarDate): number => Date.parse(`${on}T00:00:00+09:00`) / 1000;
+const startOf = (on: CalendarDate): number => Date.parse(on) / 1000 - 9 * 60 * 60;
 
 const dayOf = (on: CalendarDate): number => Number(on.slice(2).replaceAll('-', ''));
 
@@ -187,7 +187,8 @@ export function withSheets<T extends AnyProduct>(
   sheets: readonly PriceSheet[],
 ): T {
   const unit = priceUnit(product.asset);
-  if (unit === undefined || sheets.length === 0) return product;
+  const isIn = (sheet: PriceSheet): boolean => ids.some((id) => holdsPrices(sheet, id));
+  if (unit === undefined || !sheets.some(isIn)) return product;
   const own = new Map((product.quotes ?? []).map((quote) => [quote.on, quote]));
   const gone = new Map((product.quotesGone ?? []).map(({ on, at }) => [on, at]));
   const all = new Map(own);

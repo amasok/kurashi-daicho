@@ -34,8 +34,13 @@ export function addMonths(date: CalendarDate, months: number): CalendarDate {
 const twoDigits = (value: number): string => (value < 10 ? `0${String(value)}` : String(value));
 
 /** days 日後。負の数なら、前の日 */
-export const addDays = (date: CalendarDate, days: number): CalendarDate =>
-  format(Date.parse(date) + days * DAY);
+export function addDays(date: CalendarDate, days: number): CalendarDate {
+  const later = Number(date.slice(8)) + days;
+  // 同じ月の中なら、遅い `Date` を通さない。28 日までは、どの月にもある
+  return Number.isInteger(later) && later >= 1 && later <= 28
+    ? (`${date.slice(0, 8)}${twoDigits(later)}` as CalendarDate)
+    : format(Date.parse(date) + days * DAY);
+}
 
 /** 日を見ずに数えた、from の月から to の月までの月数 */
 export function calendarMonthsBetween(from: CalendarDate, to: CalendarDate): number {
