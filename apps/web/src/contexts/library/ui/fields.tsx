@@ -1,4 +1,4 @@
-import { isEqual, MAX_NOTE_LENGTH, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
+import { MAX_NOTE_LENGTH, MAX_TEXT_LENGTH } from '@torisetsu/domain/library';
 import {
   type ReactNode,
   type SubmitEvent,
@@ -421,25 +421,6 @@ export function EntryScreen({
       </main>
     </>
   );
-}
-
-/**
- * 直し始めたときのもの。ほかで変わったら `isMoved` にする。自分の保存で変わったときは、知らせない
- * @param found いまのもの。なくなれば undefined
- */
-export function useStart(found: object | undefined) {
-  const [start, setStart] = useState(found);
-  const [saving, setSaving] = useState(false);
-  if (!start && found) setStart(found);
-  return {
-    isMoved: !saving && found !== undefined && start !== undefined && !isEqual(found, start),
-    saveBy: async (save: () => Promise<WriteProblem | null>): Promise<WriteProblem | null> => {
-      setSaving(true);
-      const problem = await save();
-      if (problem) setSaving(false);
-      return problem;
-    },
-  };
 }
 
 /** 詳細の中で開く、小さな入力の枠 */

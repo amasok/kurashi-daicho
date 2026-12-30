@@ -11,8 +11,9 @@ import {
   type UrlProblem,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
-import { isDeleted, type ProductEntry, vaultOf, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, vaultOf, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
+import { editable } from './editing.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { DOCUMENT_NAMES, problemText, problemTextFor, URL_PROBLEMS } from './messages.ts';
 import { productPath } from './navigation.ts';
@@ -40,7 +41,8 @@ export function LinkScreen({
   const back = () => {
     navigation.goBack(entry ? productPath(entry.id) : '/');
   };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
+  const opened = editable(entry);
+  if (!opened) {
     return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
   }
   if (!link || !start) {
@@ -53,7 +55,7 @@ export function LinkScreen({
       </>
     );
   }
-  const { id, product } = entry;
+  const { id, product } = opened;
   const finish = (problem: WriteProblem | null) => {
     if (!problem && shown()) back();
     return problem;
@@ -86,7 +88,7 @@ export function LinkScreen({
       title="リンクを直す"
       product={product}
       start={start}
-      shared={vaultOf(state, entry)?.isPersonal === false}
+      shared={vaultOf(state, opened)?.isPersonal === false}
       writable={writable}
       onBack={back}
       onSave={async (input) => finish(await library.editLink(id, link, input))}

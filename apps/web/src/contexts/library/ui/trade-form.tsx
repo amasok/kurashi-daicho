@@ -33,7 +33,8 @@ import {
 } from '../application/trade-input.ts';
 import { Amount, Dollars, UnitPrice, useCountText } from './amount.tsx';
 import { currencyName, quantityHelp, unitPriceHelp } from './asset-fields.tsx';
-import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { AssetScreen, type FormOf, type ScreenOf } from './asset-form.tsx';
+import { Moved } from './editing.tsx';
 import { Confirm } from './confirm.tsx';
 import {
   AmountField,

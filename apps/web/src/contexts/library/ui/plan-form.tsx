@@ -20,7 +20,8 @@ import {
   seenPlan,
   toPlan,
 } from '../application/plan-input.ts';
-import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { AssetScreen, type FormOf, type ScreenOf } from './asset-form.tsx';
+import { Moved } from './editing.tsx';
 import {
   AmountField,
   EntryScreen,

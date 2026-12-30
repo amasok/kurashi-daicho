@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
+import { IconFrame } from '../../../shared/parts.tsx';
 
 // 絵と印。どれも飾りなので、読み上げない
 
 const ICONS = {
-  back: <path d="M15 5l-7 7 7 7" />,
   mail: (
     <>
       <rect x="3" y="6" width="18" height="13" rx="2" />
@@ -68,24 +68,9 @@ const ICONS = {
   link: <path d="M5 12a10 10 0 0 1 14 0M8 15.5a5.5 5.5 0 0 1 8 0M12 19h.01" />,
 } satisfies Record<string, ReactNode>;
 
-export function Icon({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className="icon"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {ICONS[name]}
-    </svg>
-  );
-}
+export const Icon = ({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) => (
+  <IconFrame size={size}>{ICONS[name]}</IconFrame>
+);
 
 const PICTURES = {
   riceCooker: (

@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useId, useRef } from 'react';
 import type { Problem } from '../application/state.ts';
 import { PROBLEMS } from './messages.ts';
-import { Icon } from './pictures.tsx';
+
+export { BackBar } from '../../../shared/parts.tsx';
 
 /** 画面の見出し。画面が替わったことが読み上げで分かるように、出たときにここへ移る */
 export function Heading({ children }: { children: ReactNode }) {
@@ -13,17 +14,6 @@ export function Heading({ children }: { children: ReactNode }) {
     <h1 className="heading" tabIndex={-1} ref={heading}>
       {children}
     </h1>
-  );
-}
-
-export function BackBar({ title, onBack }: { title: ReactNode; onBack: () => void }) {
-  return (
-    <header className="back-bar">
-      <button type="button" aria-label="戻る" onClick={onBack}>
-        <Icon name="back" size={26} />
-      </button>
-      <div>{title}</div>
-    </header>
   );
 }
 
