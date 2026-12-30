@@ -2,6 +2,7 @@
 // 確かめる引数は、道具の一覧が返す形から取り出すので、項目や道具を足せば、ここでも確かめる。値は架空のもの
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
+import { setUpShared } from './support/agent-shared.ts';
 import { addProduct, Agent, connect, rpc, setUp } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
 
@@ -171,4 +172,14 @@ it('空にする・消す引数は、どれも「削除」の許可がないと�
   expect(await written()).toEqual(before);
   expect(found).toEqual(expect.arrayContaining(KNOWN));
   expect(Object.keys(ALLOWED).filter((key) => !found.includes(key))).toEqual([]);
+});
+
+it('共有の保管庫を使えるトークンにだけ見せる道具は、空にする引数も、資産も持たないものだけ', async () => {
+  const { server, browser, account } = await setUp(ON);
+  const { text } = await connect(browser, account, { canDelete: true });
+  const alone = (await toolsOf(new Agent(server, text))).map(({ name }) => name);
+  const { agent } = await setUpShared({}, ON);
+  const added = (await toolsOf(agent)).filter(({ name }) => !alone.includes(name));
+  // 上のテストと mcp-prices-only-answers.test.ts は、共有のないトークンの一覧を使う。ここに増えたら、そちらでも確かめる
+  expect(added.map(({ name }) => name)).toEqual(['list_vaults']);
 });

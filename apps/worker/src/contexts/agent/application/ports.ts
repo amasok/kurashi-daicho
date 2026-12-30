@@ -221,7 +221,10 @@ declare const COUNTED: unique symbol;
 declare const REACHES_VAULT: unique symbol;
 declare const WRITABLE: unique symbol;
 
-/** 1 日の回数に数えた呼び出し。印は型だけにあり、`session.ts` の関数を通ると付く */
+/**
+ * 1 日の回数に数えた呼び出し。印は型だけにあり、`session.ts` の関数を通ると付く。
+ * 広げて写しても印は残るので、使う保管庫を替えるのは、数える前だけにする
+ */
 export type CountedCall = AgentSession & { readonly [COUNTED]: true };
 /** 使う保管庫がいまも使えることも、数えるときに確かめた。鍵を開くのと、製品を読むのに要る */
 export type CountedSession = CountedCall & { readonly [REACHES_VAULT]: true };
