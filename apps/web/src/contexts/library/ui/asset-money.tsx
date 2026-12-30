@@ -38,6 +38,7 @@ import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
+import { AssetHeatmap } from './asset-heatmap.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
 import { SectionHead } from './entry-sections.tsx';
@@ -108,6 +109,10 @@ export function AssetMoney({
     [entries, vaults, today, now, rates],
   );
   const { rows, total, oldest, dollar } = list;
+  const groups = useMemo(
+    () => groupAssets(list, way, options, hidden),
+    [list, way, options, hidden],
+  );
   const rateless = ratelessIn(rows);
   const unvalued = total.unvalued - rateless;
   const dividends = useMemo(() => dividendRows(list), [list]);
@@ -196,8 +201,12 @@ export function AssetMoney({
                 </button>
               ))}
             </div>
+            {/* 四角の大きさからも色からも、額が分かる */}
+            {!hidden && total.value !== undefined && total.value > 0 && (
+              <AssetHeatmap key={way} groups={groups} whole={total.value} Link={navigation.Link} />
+            )}
             <ul className="asset-groups">
-              {groupAssets(list, way, options, hidden).map((group) => (
+              {groups.map((group) => (
                 <Group key={group.name} group={group} />
               ))}
             </ul>
@@ -378,15 +387,10 @@ function Group({ group: { name, value, share, unvalued } }: { group: AssetGroup 
         <strong>{name}</strong>{' '}
         <span className="whole">
           <strong>{value === undefined ? '値段がまだです' : <Amount value={value} />}</strong>
-          {/* 割合と棒からも、額が分かる */}
+          {/* 割合からも、額が分かる */}
           {value !== undefined && !hidden && <span className="share">{shareText(share)}</span>}
         </span>
       </div>
-      {value !== undefined && !hidden && (
-        <span className="meter" aria-hidden="true">
-          <span style={{ width: `${String(share * 100)}%` }} />
-        </span>
-      )}
       {value !== undefined && unvalued > 0 && (
         <p className="aside">ほかに、評価額の分からない持ち分が {unvalued} つ</p>
       )}

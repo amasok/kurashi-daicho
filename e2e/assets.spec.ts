@@ -1,5 +1,6 @@
 // 資産の登録・持ち分・値段・精錬分割 (docs/assets.md の A-1)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
+import type { Product } from '../packages/domain/src/library/index.ts';
 import { fits, signUp } from './support/identity.ts';
 import {
   button,
@@ -12,6 +13,7 @@ import {
   tab,
   title,
 } from './support/library.ts';
+import { putProducts } from './support/put-products.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -35,16 +37,18 @@ async function look(page: Page, name: string): Promise<void> {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator('.list-pane, .detail-pane')).toHaveCount(width > 1000 ? 2 : 1);
     await fits(page);
-    const cut = await page.evaluate(() =>
-      Array.from(
-        document.querySelectorAll(
-          '.list-pane, .detail-pane, .field, .field-pair, .totals, .totals dd, .items a, .asset-groups li, .orders, .payment, .figures, .rows li, .button, .chips label',
-        ),
-      )
-        .filter((element) => element.scrollWidth > element.clientWidth + 1)
-        .map(({ className }) => className),
-    );
-    expect(cut, `${name} ${String(width)}`).toEqual([]);
+    // ヒートマップは、幅が変わったあとに並べ直す
+    const cut = () =>
+      page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            '.list-pane, .detail-pane, .field, .field-pair, .totals, .totals dd, .items a, .asset-groups li, .heat, .heat-map, .heat-key, .heat-key span, .heat-pick, .orders, .payment, .figures, .rows li, .button, .chips label',
+          ),
+        )
+          .filter((element) => element.scrollWidth > element.clientWidth + 1)
+          .map(({ className }) => className),
+      );
+    await expect.poll(cut, `${name} ${String(width)}`).toEqual([]);
     if (directory) {
       await page.screenshot({ path: `${directory}/${name}-${String(width)}.png`, fullPage: true });
     }
@@ -386,12 +390,13 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   await expect(holder('みんな')).toBeChecked();
   await expect(band).toContainText('24,900,000円');
 
-  // 金額を隠すと、割合も棒も出ない
+  // 金額を隠すと、割合もヒートマップも出ない
+  await expect(page.locator('.heat')).toBeVisible();
   await tab(page, '設定').click();
   await page.getByRole('switch', { name: /金額を隠す/ }).click();
   await tab(page, 'お金').click();
   await expect(band).toContainText('•••円');
-  await expect(page.locator('.meter')).toHaveCount(0);
+  await expect(page.locator('[class*="heat"]')).toHaveCount(0);
   await expect(page.getByRole('main')).not.toContainText(/\d円|%/);
   // 値段が公開されているものは、数からも額が分かる
   await expect(page.getByRole('main')).not.toContainText(/\d (株|口|g)/);
@@ -447,4 +452,172 @@ test('確かめてから 1 日たった値段を、時計を進めて続けて�
     await expect(title(page, '資産の更新')).toBeVisible();
     await expect(rows).toHaveCount(left);
   }
+});
+
+type HeldPart = readonly [holder: string, account: string, value: number, cost?: number];
+
+/** 額 (万円) から作る、1 口 1 万円の持ち分 */
+const held = (
+  name: string,
+  asset: NonNullable<Product['asset']>,
+  ...parts: readonly HeldPart[]
+): Product => ({
+  ...{ format: 1, kind: 'asset', name, warranties: [], documents: [], editedAt: 1 },
+  asset: { ...asset, ...(asset.type === 'stock-foreign' && { typeChosen: true }) },
+  lots: parts.map(([holder, account, quantity, cost], index) => ({
+    ...{ id: String(index + 1).padStart(12, '0'), holder, account, quantity },
+    ...(cost !== undefined && { cost: Math.round((cost / quantity) * 1e8) / 1e4 }),
+  })),
+  quotes: [{ on: '2026-12-25' as never, price: 10_000, checkedAt: Date.now() }],
+});
+const japanese = (sector: string) => ({ type: 'stock-jp', region: '日本', sector });
+const HOLDINGS: readonly Product[] = [
+  held(
+    'ほしぞら自動車',
+    japanese('輸送用機器'),
+    ['みお', 'みなみ証券', 300, 200],
+    ['はると', 'きた証券', 97, 100],
+  ),
+  held('あおば電機', japanese('電気機器'), ['はると', 'みなみ証券', 286, 240]),
+  held('こもれび食品', japanese('食料品'), ['みお', 'きた証券', 118, 131]),
+  held('なぎさ海運', japanese('海運業'), ['はると', 'きた証券', 92, 64]),
+  held('やまびこ銀行', japanese('銀行業'), ['みお', 'みなみ証券', 74, 71]),
+  held('ひなた薬品', japanese('医薬品'), ['はると', 'みなみ証券', 41, 60]),
+  held('みずうみ紙業', japanese('パルプ・紙'), ['みお', 'みなみ証券', 3, 2]),
+  held('こぐま印刷', japanese('その他製品'), ['みお', 'みなみ証券', 2, 4]),
+  held('世界の株式', { type: 'etf', region: '全世界' }, ['みお', 'みなみ証券', 520, 405]),
+  held('Northwind Labs', { type: 'stock-foreign', region: 'アメリカ' }, [
+    ...(['はると', 'きた証券', 248] as const),
+  ]),
+  held('Bluebird Foods', { type: 'stock-foreign', region: 'アメリカ' }, [
+    ...(['みお', 'きた証券', 87, 95] as const),
+  ]),
+];
+
+test('内訳をヒートマップで見る。四角を押すと額が出て、銘柄を開ける。隠すと、どこにも出ない', async ({
+  page,
+}) => {
+  const { recoveryKey } = await signUp(page, 'e2e-460@example.com');
+  const errors = watchErrors(page);
+  await putProducts(page, recoveryKey, HOLDINGS);
+  await page.reload();
+  await tab(page, 'お金').click();
+  const map = page.getByRole('group', { name: '内訳のヒートマップ' });
+  const tiles = map.getByRole('button');
+  const tile = (name: string) => map.getByRole('button', { name: new RegExp(`^${name}、`) });
+  const pick = section(page, '内訳').locator('.heat-pick');
+  const GUIDE = '四角を押すと、ここに詳しい額が出ます。';
+
+  // 読み上げる名前に、まとまり・額・増減が入る。1 つの銘柄が 2 人の分でも、種類では 1 つの四角
+  await expect(tile('ほしぞら自動車')).toHaveAccessibleName(
+    /^ほしぞら自動車、日本株、3,970,000円、買った額との差 \+32\.3%$/,
+  );
+  await expect(tile('こもれび食品')).toHaveAccessibleName(/−9\.9%$/);
+  await expect(tile('Northwind Labs')).toHaveAccessibleName(/増減は不明$/);
+  await expect(tiles).toHaveCount(9);
+  await expect(pick).toContainText(GUIDE);
+
+  // CSP に当たらず、計算どおりの場所に出ている。大きさは、同じまとまりの中で額に比例する
+  const boxes = () =>
+    tiles.evaluateAll((all) =>
+      all.map((each) => {
+        const { x, y, width, height } = each.getBoundingClientRect();
+        return { name: each.textContent, x, y, width, height };
+      }),
+    );
+  const areaOf = async (name: string) => {
+    const found = (await boxes()).find((box) => box.name.startsWith(name));
+    return found ? (found.width + 2) * (found.height + 2) : 0;
+  };
+  expect((await areaOf('あおば電機')) / (await areaOf('こもれび食品'))).toBeCloseTo(286 / 118, 1);
+
+  // 文字と地の色の差は、どの段でも 4.5 以上
+  const contrasts = await page.locator('.heat-key > span').evaluateAll((all) =>
+    all.map((each) => {
+      const light = (color: string) => {
+        const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map((part) => {
+          const value = Number(part) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const { color, backgroundColor } = getComputedStyle(each);
+      const [low = 0, high = 0] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
+      return (high + 0.05) / (low + 0.05);
+    }),
+  );
+  expect(contrasts).toHaveLength(7);
+  expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(4.5);
+
+  // キーボードで押せて、もう 1 度押すと消える
+  await tile('あおば電機').focus();
+  await page.keyboard.press('Enter');
+  await expect(tile('あおば電機')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile('あおば電機')).toBeFocused();
+  await expect(pick).toContainText('2,860,000円（全体の 15.3%）');
+  await expect(pick).toContainText('買った額との差 +19.2%');
+  await page.keyboard.press('Space');
+  await expect(pick).toContainText(GUIDE);
+
+  // 小さい分は 1 つにまとまり、中の銘柄を開ける
+  await tile('ほか 3 件').click();
+  await expect(pick.getByRole('listitem')).toHaveCount(3);
+  await expect(pick.getByRole('listitem').nth(1)).toContainText('みずうみ紙業');
+  await look(page, '31-heatmap-rest');
+  await tile('ほしぞら自動車').click();
+
+  // 幅を変えると、並べ直して収まる。1200 では 2 つの枠になり、画面を作り直すので、選び直す
+  const widthOf = async () => (await map.boundingBox())?.width ?? 0;
+  for (const width of [320, 1200, 390]) {
+    await page.setViewportSize({ width, height: 2400 });
+    await expect(page.locator('.list-pane, .detail-pane')).toHaveCount(width > 1000 ? 2 : 1);
+    await expect
+      .poll(async () => {
+        const all = await boxes();
+        const [left, right] = [
+          Math.min(...all.map(({ x }) => x)),
+          Math.max(...all.map((box) => box.x + box.width)),
+        ];
+        return Math.abs(right - left + 2 - (await widthOf()));
+      })
+      .toBeLessThan(1.5);
+    await fits(page);
+    if (width === 320) await expect(tile('ほしぞら自動車')).toHaveAttribute('aria-pressed', 'true');
+    else await tile('ほしぞら自動車').click();
+    await expect(pick).toContainText('3,970,000円（全体の 21.3%）');
+    const directory = process.env.ASSET_SHOTS;
+    if (directory) await page.screenshot({ path: `${directory}/heatmap-${String(width)}.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // 人で分けると、同じ銘柄が人ごとの四角になり、増減もその人の分になる。前の選択は残らない
+  await button(page, '人').click();
+  await expect(pick).toContainText(GUIDE);
+  await expect(tile('ほしぞら自動車、みお')).toHaveAccessibleName(/3,000,000円、.*\+50%$/);
+  await expect(tile('ほしぞら自動車、はると')).toHaveAccessibleName(/970,000円、.*−3%$/);
+  await look(page, '32-heatmap-people');
+
+  // 絞って四角がなくなったら、選択を消し、戻しても選ばない。残るものは、選んだまま
+  const everyone = page.getByRole('checkbox', { name: 'みんな', exact: true });
+  await tile('あおば電機').click();
+  await page.getByRole('checkbox', { name: 'みお', exact: true }).check();
+  await expect(tile('あおば電機')).toHaveCount(0);
+  await expect(pick).toContainText(GUIDE);
+  await everyone.check();
+  await expect(tile('あおば電機')).toHaveAttribute('aria-pressed', 'false');
+  await expect(pick).toContainText(GUIDE);
+  await tile('ほしぞら自動車、みお').click();
+  await page.getByRole('checkbox', { name: 'みお', exact: true }).check();
+  await expect(tile('ほしぞら自動車、みお')).toHaveAttribute('aria-pressed', 'true');
+
+  await pick.getByRole('link', { name: 'ほしぞら自動車の画面を開く' }).click();
+  await expect(title(page, 'ほしぞら自動車')).toBeVisible();
+
+  await tab(page, '設定').click();
+  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await tab(page, 'お金').click();
+  await expect(section(page, '内訳').getByRole('listitem').first()).toContainText('•••円');
+  await expect(page.locator('[class*="heat"]')).toHaveCount(0);
+  await expect(page.getByRole('main')).not.toContainText(/\d円|%|増減/);
+  expect(errors).toEqual([]);
 });
