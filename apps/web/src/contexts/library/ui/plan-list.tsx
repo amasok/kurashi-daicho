@@ -27,7 +27,8 @@ export function PlanEntrance({
   Link: Navigation['Link'];
 }) {
   if (rows.length === 0) return null;
-  const { now } = planTotal(rows);
+  const { now, coming, replaced } = planTotal(rows);
+  const excluded = coming.count + replaced.count;
   const saving = rows.filter((row) => row.saving).length;
   const others = rows.length - saving;
   return (
@@ -42,6 +43,7 @@ export function PlanEntrance({
                 ...(others > 0 ? [`再投資だけ ${String(others)} つ`] : []),
               ].join('、')}
             </span>
+            {excluded > 0 && <span>積立のうち {excluded} つは、今月の合計に入れていません</span>}
           </div>
           {now.count > 0 && (
             <strong className="row-amount">
@@ -81,14 +83,15 @@ export function PlanListScreen({
   }, [entries, vaultId, chosen, today, hidden, keeps]);
   const saving = rows.filter((row) => row.saving);
   const others = rows.filter((row) => !row.saving);
+  const canEdit = ({ entry }: PlanRow) =>
+    writable && entry.locked === null && vaultOf(state, entry)?.canChange !== false;
   const row = (each: PlanRow) => {
     const { entry, lot } = each;
-    const canEdit = writable && entry.locked === null && vaultOf(state, entry)?.canChange !== false;
     return (
       <Row
         key={`${entry.id} ${lot.id}`}
         row={each}
-        to={canEdit ? planPath(entry.id, lot.id) : productPath(entry.id)}
+        to={canEdit(each) ? planPath(entry.id, lot.id) : productPath(entry.id)}
         Link={navigation.Link}
       />
     );
@@ -140,7 +143,7 @@ export function PlanListScreen({
                 <ul className="rows">{others.map(row)}</ul>
               </section>
             )}
-            {rows.some(({ waiting }) => waiting > 0) && (
+            {rows.some((each) => each.waiting > 0 && canEdit(each)) && (
               <p className="aside">値段を待っている分は、「資産の更新」で入れられます。</p>
             )}
             {rows.length > 0 && (
@@ -207,7 +210,7 @@ function Total({ rows }: { rows: readonly PlanRow[] }) {
       )}
       {ending > 0 && (
         <p className="aside">
-          やめる月が決まっている積立が {ending} つあります。その月までは、合計に入れます。
+          やめる月が決まっている積立が {ending} つあります。その月の分が済むまでは、合計に入れます。
         </p>
       )}
     </>
@@ -230,7 +233,8 @@ function Row({ row, to, Link }: { row: PlanRow; to: string; Link: Navigation['Li
           {saving && <SavingLines saving={saving} />}
           {reinvesting && (
             <span>
-              分配金は再投資。
+              分配金は{reinvesting.from !== undefined && `${monthName(reinvesting.from)}の分から`}
+              再投資。
               {reinvesting.nextOn === undefined ? (
                 '決算日がまだです'
               ) : (

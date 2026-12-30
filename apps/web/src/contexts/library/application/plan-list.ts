@@ -40,6 +40,8 @@ export interface Saving {
 }
 
 export interface Reinvesting {
+  /** これから始まるなら、はじめの月 */
+  readonly from: string | undefined;
   /** 次の決算日。決算日を入れていなければ undefined */
   readonly nextOn: CalendarDate | undefined;
   readonly until: string | undefined;
@@ -106,7 +108,12 @@ function reinvestingOf(
   const nextOn = nextRound(product, lot, 'reinvest', today)?.on;
   if (nextOn === undefined && !reinvestOf(lot)) return undefined;
   const last = [...(lot.reinvests ?? [])].sort((a, b) => (a.from < b.from ? -1 : 1)).at(-1);
-  return { nextOn, until: last?.until };
+  const starts = (lot.reinvests ?? []).map(({ from }) => from).sort()[0];
+  return {
+    nextOn,
+    from: starts !== undefined && starts > today.slice(0, 7) ? starts : undefined,
+    until: last?.until,
+  };
 }
 
 const nameOf = ({ entry: { product } }: PlanRow): string =>

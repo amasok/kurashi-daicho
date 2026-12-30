@@ -94,7 +94,9 @@ describe('一覧に出すもの', () => {
     const [row] = only(lot('はると', { reinvests: [{ from: '2026-06' }] }), { asset });
     // 6 月の分は、まだ値段を待っている。12 月 20 日は日曜
     expect(row).toMatchObject({ saving: undefined, waiting: 1 });
-    expect(row?.reinvesting).toEqual({ nextOn: '2026-12-21', until: undefined });
+    expect(row?.reinvesting).toEqual({
+      ...{ nextOn: '2026-12-21', from: undefined, until: undefined },
+    });
     expect(only(lot('はると', { reinvests: [{ from: '2026-01', until: '2026-06' }] }), { asset }))
       .toEqual([]); // prettier-ignore
   });
@@ -244,9 +246,43 @@ describe('画面', () => {
   });
 
   it('入口は、設定が 1 つもなければ出さない', () => {
-    const entrance = (rows: ReturnType<typeof rowsOf>) =>
-      renderToStaticMarkup(createElement(PlanEntrance, { rows, Link } as never));
+    const entrance = (rows: ReturnType<typeof rowsOf>, hidden = false) =>
+      renderToStaticMarkup(
+        createElement(
+          HiddenAmountsProvider,
+          { value: hidden },
+          createElement(PlanEntrance, { rows, Link } as never),
+        ),
+      );
     expect(entrance(only(lot('はると')))).toBe('');
-    expect(textOf(entrance(only(lot('はると', { plans }))))).toContain('12,345');
+    const one = lot('はると', { plans });
+    expect(textOf(entrance(only(one)))).toContain('12,345');
+    expect(textOf(entrance(only(one)))).not.toContain('合計に入れていません');
+    // 数と合計が合わないときは、そのことを添える
+    const both = [one, lot('みお', { plans: [term(67_890, 12, '2027-02')] })];
+    const rows = rowsOf([fund('ほしぞら', both)]);
+    expect(textOf(entrance(rows))).toContain(
+      '積立 2 つ積立のうち 1 つは、今月の合計に入れていません',
+    );
+    expect(textOf(entrance(rows, true))).not.toMatch(/12,345|67,890/);
+  });
+
+  it('値段の入れ方は、入れられる人にだけ案内する', () => {
+    const saving = lot('はると', { plans });
+    expect(textOf(shown([fund('ほしぞら', [saving])]))).toContain('「資産の更新」で');
+    const view = textOf(shown([fund('ほしぞら', [saving], {}, { vaultId: 'shared' })]));
+    expect(view).toContain('値段を待っている分が');
+    expect(view).not.toContain('「資産の更新」で');
+  });
+
+  it('これから始まる再投資は、いつの分からかを添える', () => {
+    const asset = {
+      ...{ type: 'fund', per: 10_000 },
+      distribution: { day: 20, months: [3, 6] },
+    } as const;
+    const paying = lot('はると', { reinvests: [{ from: '2027-06' }] });
+    expect(textOf(shown([fund('ほしぞら', [paying], { asset })]))).toContain(
+      '分配金は2027年6月の分から再投資。次の決算日は 2027年6月21日',
+    );
   });
 });
