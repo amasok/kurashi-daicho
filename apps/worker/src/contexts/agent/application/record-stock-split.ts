@@ -17,6 +17,7 @@ import {
   takesStockSplits,
   withDueSplits,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import {
   type AssetRefusal,
   holdsAsset,
@@ -27,7 +28,7 @@ import {
   splitProblemOr,
 } from './assets.ts';
 import { type RecordPlan, recordToNamed } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import type { ShowPrices } from './price-sheets.ts';
 import { summaryOf } from './products.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
@@ -71,7 +72,7 @@ type SplitAnswer = { readonly product: ReturnType<typeof summaryOf> } & (
 type SplitPlan = RecordPlan<SplitRefusal, SplitAnswer, ReturnType<typeof recordedOf>>;
 
 export async function recordStockSplit(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   input: SplitToRecord,
@@ -102,23 +103,30 @@ export async function recordStockSplit(
 function planOf(
   product: Product,
   sealed: SealedProduct,
-  given: SplitToRecord,
+  given: Omit<SplitToRecord, 'id' | 'name' | 'cursor'>,
   today: CalendarDate,
   show: ShowPrices,
 ): SplitPlan {
+  const { on: givenOn, from, to, counts = [], excludeLotIds = [], ...others } = given;
+  const { keepsDividends, checked, ...rest } = others;
+  allRead(rest);
   if (!takesStockSplits(product.asset)) return { refusal: 'not-splittable' };
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
-  const ratio = splitRatio(given.from, given.to);
+  const ratio = splitRatio(from, to);
   if (!ratio) return { refusal: 'invalid-split' };
-  const { counts = [], excludeLotIds = [], keepsDividends } = given;
-  const on = given.on as CalendarDate;
+  const on = givenOn as CalendarDate;
   const isPlain = counts.length + excludeLotIds.length === 0;
   const isPlanned = splitPriceDay(product, { on }) > today;
   if (isPlanned && !isPlain) return { refusal: 'split-lots-later' };
   const shown = show(sealed.id, product);
   const summary = { product: summaryOf(sealed, shown, today) };
 
-  const input = splitInput(product, { ...ratio, on, keepsDividends }, given, today);
+  const input = splitInput(
+    product,
+    { ...ratio, on, keepsDividends },
+    { counts, excludeLotIds },
+    today,
+  );
   if (typeof input === 'string') return { refusal: input };
   const written = { today, now: product.editedAt, shown };
   const found = product.stockSplits?.find((split) => split.on === on);
@@ -135,7 +143,7 @@ function planOf(
   }
   const after = splitProblemOr(addStockSplit(product, input, written));
   if (typeof after === 'string') return { refusal: after };
-  if (!given.checked) {
+  if (!checked) {
     // 先の日付なら、いまの持ち分に当てたとしたときのもの
     const start = isPlanned ? withDueSplits(product, on) : product;
     const tried = isPlanned
@@ -152,7 +160,7 @@ function planOf(
 function splitInput(
   product: Product,
   split: Omit<StockSplitInput, 'lots'>,
-  { counts = [], excludeLotIds = [] }: SplitToRecord,
+  { counts = [], excludeLotIds = [] }: Pick<SplitToRecord, 'counts' | 'excludeLotIds'>,
   today: CalendarDate,
 ): StockSplitInput | SplitRefusal {
   if (splitPriceDay(product, split) > today) return split;
@@ -160,7 +168,8 @@ function splitInput(
   const named = [...counts.map(({ lotId }) => lotId), ...excludeLotIds];
   if (named.some((id) => !lots.some((lot) => lot.id === id))) return 'unknown-split-lot';
   const quantities = new Map<string, number>();
-  for (const { lotId, quantity } of counts) {
+  for (const { lotId, quantity, ...rest } of counts) {
+    allRead(rest);
     // 0 株になることもある。0 は、記録の単位にできない
     const entered = quantity === 0 ? { quantity } : inUnits(product, { quantity });
     if (typeof entered === 'string') return entered;

@@ -218,7 +218,7 @@ interface DividendRecord {
 
 **どの道具も、持ち主がトークンに選んだ「資産を見せる範囲」の中だけで使える** ([stage-4.md](stage-4.md) の「資産を見せる範囲」)。はじめは「見せない」で、どれも使えない。「値段の更新だけ」では `list_stale_assets`・`update_prices`・`update_assets` だけ、「全部」では表のすべてが使える。表の許可も、別に要る。
 
-ほかの道具 (買った記録、手入れ、リマインダーなど) には、資産を出さない。開くのは `records.ts` の `openProduct` に `asset` を渡した所だけ。`list_stale_assets`・`update_prices`・`update_assets` は `asset-price` を渡し、「値段の更新だけ」でも開ける。
+ほかの道具 (買った記録、手入れ、リマインダーなど) には、資産を出さない。開くのは `records.ts` の `openProduct` に `asset` を渡した所だけ。`list_stale_assets`・`update_prices`・`update_assets` は `openPriced` で開き、「値段の更新だけ」でも開ける。`openPriced` は、「値段の更新だけ」のトークンには `list_stale_assets` が返さない資産を「ない」と答え、返す型には、持ち主・口座・数・買値・売買・入った配当・優待を入れない。
 
 ### 更新が要るもの (`list_stale_assets`)
 

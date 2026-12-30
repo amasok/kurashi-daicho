@@ -21,6 +21,7 @@ import {
   replaceFill,
   type Spending,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { CARE_PROBLEMS, type CareProblem, changed, MOST_COUNTED } from './care.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -160,9 +161,10 @@ export const isEmptyingFuel = ({ fuel = [], removeFuelIds = [] }: FuelChanges): 
 /** 消す・直すの順に重ねる。人が確かめたことにはしないので、印は変えない */
 export function applyFuel(
   product: Product,
-  { fuel: changes = [], removeFuelIds = [] }: FuelChanges,
+  { fuel: changes = [], removeFuelIds = [], ...rest }: FuelChanges,
   today: CalendarDate,
 ): Product | FuelProblem {
+  allRead(rest);
   if (changes.length + removeFuelIds.length === 0) return product;
   const { agent, editedAt, fuelFolded = [] } = product;
   const seen = new Set(withRecentFuel(product).fuel.map(({ id }) => id));
@@ -174,10 +176,12 @@ export function applyFuel(
       return 'unknown-item';
     }
   }
-  for (const change of changes) {
-    const found = seen.has(change.id) && after.fuel?.find(({ id }) => id === change.id);
+  for (const { id: fillId, on: changedOn, price, quantity, odometer, full, ...others } of changes) {
+    const { shop, note, ...unread } = others;
+    allRead(unread);
+    const found = seen.has(fillId) && after.fuel?.find(({ id }) => id === fillId);
     if (!found) return 'unknown-item';
-    const on = (change.on ?? found.on) as CalendarDate;
+    const on = (changedOn ?? found.on) as CalendarDate;
     if (on !== found.on) {
       if (on > today) return 'future-date';
       if (isTooOld(product, on)) return 'old-fill';
@@ -186,12 +190,12 @@ export function applyFuel(
       after,
       {
         ...{ id: found.id, on },
-        price: changed(change.price, found.price),
-        quantity: changed(change.quantity, found.quantity),
-        odometer: changed(change.odometer, found.odometer),
-        partial: change.full === undefined ? found.partial : !change.full,
-        shop: changed(change.shop, found.shop),
-        note: changed(change.note, found.note),
+        price: changed(price, found.price),
+        quantity: changed(quantity, found.quantity),
+        odometer: changed(odometer, found.odometer),
+        partial: full === undefined ? found.partial : !full,
+        shop: changed(shop, found.shop),
+        note: changed(note, found.note),
       },
       editedAt,
     );

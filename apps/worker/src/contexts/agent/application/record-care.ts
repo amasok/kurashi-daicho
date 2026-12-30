@@ -13,6 +13,7 @@ import {
   type Product,
   similarTo,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import {
   CARE_PROBLEMS,
   type CareIntervalToAdd,
@@ -25,7 +26,7 @@ import {
 } from './care.ts';
 import { withRecentFuel } from './fuel.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import { summaryOf } from './products.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` と、`taskId` か `task` の、それぞれ片方だけがある */
@@ -54,12 +55,13 @@ export interface CareToRecord {
  * どれに足すかが 1 つに決まらないか、もう記録してあるか、走行距離がおかしければ、書かずに返す
  */
 export function recordCare(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   input: CareToRecord,
 ) {
-  const { every, unit, distance } = input.createTask ?? {};
+  const { every, unit, distance, ...rest } = input.createTask ?? {};
+  allRead(rest);
   return recordToNamed(dependencies, session, token, input, {
     asked: [
       ...['record_care', input.name, input.taskId, input.task, input.on, input.price, input.shop],
@@ -96,11 +98,22 @@ type CarePlan = RecordPlan<
 function planOf(
   product: Product,
   sealed: SealedProduct,
-  input: CareToRecord,
+  input: Omit<CareToRecord, 'id' | 'name' | 'cursor'>,
   at: number,
   today: CalendarDate,
 ): CarePlan {
-  const { createTask, price, shop, odometer, note } = input;
+  const {
+    taskId,
+    task: taskName,
+    on: givenOn,
+    createTask,
+    price,
+    shop,
+    odometer,
+    ...others
+  } = input;
+  const { note, odometerChecked, notDuplicateOf, ...rest } = others;
+  allRead(rest);
   // 家には、走行距離がない
   if (
     (odometer !== undefined || createTask?.distance !== undefined) &&
@@ -110,7 +123,7 @@ function planOf(
   }
   const shown = { product: summaryOf(sealed, product, today) };
   const { editedAt } = product;
-  const chosen = chooseTask(product.care ?? [], input);
+  const chosen = chooseTask(product.care ?? [], { taskId, task: taskName });
   let task: CareTask;
   let base = product;
   if ('task' in chosen) {
@@ -118,18 +131,18 @@ function planOf(
   } else if (chosen.tasks.length > 0) {
     const tasks = chosen.tasks.map(shownTask);
     return { answer: { status: 'ambiguous-task', tasks, ...shown } };
-  } else if (!createTask || input.task === undefined) {
+  } else if (!createTask || taskName === undefined) {
     const tasks = (product.care ?? []).map(shownTask);
     return { answer: { status: 'missing-task', tasks, ...shown } };
   } else {
-    task = { id: newCareId(), name: input.task, ...createTask } as CareTask;
+    task = { id: newCareId(), name: taskName, ...createTask } as CareTask;
     const added = addCareTask(product, task, editedAt);
     if (typeof added === 'string') return { refusal: CARE_PROBLEMS[added] };
     base = added;
   }
 
-  const on = (input.on ?? today) as CalendarDate;
-  const [since, known] = [duplicatesSince(input.on, at), new Set(input.notDuplicateOf)];
+  const on = (givenOn ?? today) as CalendarDate;
+  const [since, known] = [duplicatesSince(givenOn, at), new Set(notDuplicateOf)];
   const duplicates = careLogOf(product, task.id).filter(
     (each) => each.on >= since && each.on <= on,
   );
@@ -140,7 +153,7 @@ function planOf(
   }
   // 直近の範囲より古い給油は、エージェントに見せない (docs/care.md の「エージェント」)
   const mismatch =
-    odometer === undefined || input.odometerChecked
+    odometer === undefined || odometerChecked
       ? undefined
       : odometerMismatch(withRecentFuel(product), { on, odometer });
   if (mismatch) {
@@ -175,7 +188,7 @@ function recordedOf(
 /** @returns 1 つに決まれば `task`。決まらなければ、同じ名前か似た名前の `tasks`。なければ空 */
 function chooseTask(
   care: readonly CareTask[],
-  { taskId, task: name = '' }: CareToRecord,
+  { taskId, task: name = '' }: Pick<CareToRecord, 'taskId' | 'task'>,
 ): { readonly task: CareTask } | { readonly tasks: readonly CareTask[] } {
   const same = care.filter((each) =>
     taskId === undefined ? isSameName(name, each.name) : each.id === taskId,

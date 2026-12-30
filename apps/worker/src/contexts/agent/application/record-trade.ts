@@ -11,6 +11,7 @@ import {
   shownQuantity,
 } from '@torisetsu/domain/library';
 import { type Currency, rateOn, type UsdRate } from '@torisetsu/domain/rates';
+import { allRead } from './all-read.ts';
 import {
   type AssetRefusal,
   assetProblemOr,
@@ -25,7 +26,7 @@ import { chooseLot } from './lot-choice.ts';
 import { senOf } from './rates.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import type { ShowPrices } from './price-sheets.ts';
 import { summaryOf } from './products.ts';
 import { tradeOf } from './trades.ts';
@@ -73,7 +74,7 @@ type TradePlan = RecordPlan<TradeRefusal, TradeAnswer, ReturnType<typeof recorde
 
 /** 株・投資信託・金の、買い増しか、一部を売ったことを 1 つ足す (docs/assets.md の「売買の記録」) */
 export async function recordTrade(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   input: TradeToRecord,
@@ -97,6 +98,8 @@ export async function recordTrade(
   });
 }
 
+type Chosen = 'id' | 'name' | 'cursor' | 'lotId' | 'holder' | 'account' | 'wrapper';
+
 interface UsedRates {
   /** 買ったか売った日の、1 ドルの銭 */
   readonly usdSen?: number | undefined;
@@ -105,7 +108,7 @@ interface UsedRates {
 
 /** ドル建ての値段なら、その日と、いまのレートを読む。1 行ずつ */
 async function ratesFor(
-  { rates, now }: McpDependencies,
+  { rates, now }: ToolDependencies,
   { currency, on, price, usdRate }: TradeToRecord,
 ): Promise<UsedRates> {
   if (currency !== 'usd') return {};
@@ -127,7 +130,11 @@ function planOf(
 ): TradePlan {
   const input = inUnits(product, given);
   if (typeof input === 'string') return { refusal: input };
-  const { kind, quantity, price, weight, currency, usdRate } = input;
+  // どれに足すかは、`recordToNamed` と `chooseLot` が使う。値段が分からないことは、`price` がないことで分かる
+  const own: Omit<TradeToRecord, Chosen | 'priceUnknown'> = input;
+  const { kind, on: givenOn, quantity, price, currency, usdRate, weight, ...others } = own;
+  const { notDuplicateOf, ...rest } = others;
+  allRead(rest);
   const wrong = currencyProblem(product, currency, (price ?? usdRate) !== undefined);
   if (wrong) return { refusal: wrong };
   // ドルのつもりの値段を、円として足さない
@@ -141,9 +148,9 @@ function planOf(
   if (!('lot' in chosen)) return { answer: { ...chosen, ...shown } };
   const { lot } = chosen;
 
-  const on = (input.on ?? today) as CalendarDate;
-  const since = duplicatesSince(input.on, at);
-  const known = new Set(input.notDuplicateOf);
+  const on = (givenOn ?? today) as CalendarDate;
+  const since = duplicatesSince(givenOn, at);
+  const known = new Set(notDuplicateOf);
   const duplicates = duplicatesOf(product, lot, input, since, on);
   const unsure = duplicates.filter(({ id }) => !known.has(id));
   if (unsure.length > 0) {

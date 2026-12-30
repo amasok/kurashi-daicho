@@ -22,6 +22,7 @@ import {
   supplyOutlook,
   withStandard,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { newCareId } from './care.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -140,9 +141,12 @@ export const isEmptyingSupplies = ({
 /** 消す・標準の量・買った記録・家にある量の順に重ねる。人が確かめたことにはしないので、印は変えない */
 export function applySupplies(
   product: Product,
-  { standard, purchases = [], removePurchaseIds = [], ...change }: SupplyChanges,
+  change: SupplyChanges,
   today: CalendarDate,
 ): Product | SupplyProblem {
+  const { standard, purchases = [], removePurchaseIds = [], ...others } = change;
+  const { stocks = [], removeStockIds = [], ...rest } = others;
+  allRead(rest);
   const { agent, editedAt } = product;
   let after = product;
   for (const id of removePurchaseIds) {
@@ -150,7 +154,7 @@ export function applySupplies(
       after = removePurchase(after, id, editedAt);
     }
   }
-  for (const id of change.removeStockIds ?? []) {
+  for (const id of removeStockIds) {
     if (after.stocks?.some((stock) => stock.id === id)) after = removeStock(after, id, editedAt);
   }
   if (standard !== undefined) {
@@ -168,15 +172,16 @@ export function applySupplies(
     if (typeof next === 'string') return PROBLEMS[next];
     after = next;
   }
-  for (const each of change.stocks ?? []) {
-    const found = after.stocks?.find(({ id }) => id === each.id);
+  for (const { id: stockId, on, quantity, unit, ...unread } of stocks) {
+    allRead(unread);
+    const found = after.stocks?.find(({ id }) => id === stockId);
     if (!found) return 'unknown-item';
-    if (isFuture(each.on, found)) return 'future-date';
+    if (isFuture(on, found)) return 'future-date';
     const input = {
       id: found.id,
-      on: (each.on ?? found.on) as CalendarDate,
-      quantity: each.quantity ?? found.quantity,
-      unit: changedText(each.unit, found.unit),
+      on: (on ?? found.on) as CalendarDate,
+      quantity: quantity ?? found.quantity,
+      unit: changedText(unit, found.unit),
     };
     const next = replaceStock(after, input, editedAt);
     if (typeof next === 'string') return PROBLEMS[next];
@@ -186,24 +191,30 @@ export function applySupplies(
 }
 
 /** 単位を渡さなければ、いまの単位のままにする */
-const standardOf = (
+function standardOf(
   change: NonNullable<SupplyChanges['standard']> | null,
   before: Standard | undefined,
-) =>
-  change ? { quantity: change.quantity, unit: changedText(change.unit, before?.unit) } : undefined;
+) {
+  if (!change) return undefined;
+  const { quantity, unit, ...rest } = change;
+  allRead(rest);
+  return { quantity, unit: changedText(unit, before?.unit) };
+}
 
-function changedPurchase(found: Purchase, change: PurchaseChange) {
-  const { price = found.price, quantity = found.quantity } = change;
+function changedPurchase(found: Purchase, change: Omit<PurchaseChange, 'id'>) {
+  const { on, price = found.price, quantity = found.quantity, unit: given, ...others } = change;
+  const { shop, note, ...rest } = others;
+  allRead(rest);
   // 量のない単位は残せないので、量と一緒になくす
-  const unit = change.quantity === null && change.unit === undefined ? null : change.unit;
+  const unit = quantity === null && given === undefined ? null : given;
   return {
     id: found.id,
-    on: (change.on ?? found.on) as CalendarDate,
+    on: (on ?? found.on) as CalendarDate,
     price: price ?? undefined,
     quantity: quantity ?? undefined,
     unit: changedText(unit, found.unit),
-    shop: changedText(change.shop, found.shop),
-    note: changedText(change.note, found.note),
+    shop: changedText(shop, found.shop),
+    note: changedText(note, found.note),
   };
 }
 
@@ -227,8 +238,9 @@ export interface NewPurchase {
 export function withNewPurchase(
   product: Product,
   id: string,
-  { on, price, quantity, unit, shop, note }: NewPurchase,
+  { on, price, quantity, unit, shop, note, ...rest }: NewPurchase,
 ): Product | SupplyProblem {
+  allRead(rest);
   const added = addPurchase(
     product,
     { id, on, price, quantity, unit, shop, note },
@@ -246,8 +258,9 @@ export interface NewStock {
 
 export function withNewStock(
   product: Product,
-  { on, quantity, unit }: NewStock,
+  { on, quantity, unit, ...rest }: NewStock,
 ): { readonly after: Product; readonly stockId: string } | SupplyProblem {
+  allRead(rest);
   const stockId = newCareId();
   const after = addStock(product, { id: stockId, on, quantity, unit }, product.editedAt);
   return typeof after === 'string' ? PROBLEMS[after] : { after, stockId };

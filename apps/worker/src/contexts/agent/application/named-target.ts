@@ -9,11 +9,18 @@ import {
 } from '@torisetsu/domain/library';
 import { openCursorWithState, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
-import type { AgentSession, EditAction, McpDependencies, SealedProduct } from './ports.ts';
+import type {
+  AgentSession,
+  CountedSession,
+  EditAction,
+  SealedProduct,
+  ToolDependencies,
+  WritingSession,
+} from './ports.ts';
 import { priceShower, type ShowPrices } from './price-sheets.ts';
 import { openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
 // 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`・`record_trade`) と、積立を決める `set_fund_plan` が、同じに行うこと。
 // 決まりは docs/stage-4.md の「買った記録を足す」
@@ -75,8 +82,8 @@ type Summary = ReturnType<typeof summaryOf>;
 
 /** 1 回で読める分だけを、名前で探す。最後まで見て、1 つに決まれば 'found' */
 export async function searchByName(
-  { sessions, products }: McpDependencies,
-  session: AgentSession,
+  { sessions, products }: ToolDependencies,
+  session: CountedSession,
   keys: VaultKeys,
   {
     name,
@@ -175,8 +182,8 @@ export async function recordInto<
   Answer extends object,
   Done extends object,
 >(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  session: WritingSession,
   token: AgentToken,
   keys: VaultKeys,
   { id, opened: found, isTarget = () => true }: Target,
@@ -233,8 +240,8 @@ export async function recordToNamed<
   Answer extends object,
   Done extends object,
 >(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   {
     id,
@@ -276,9 +283,8 @@ export async function recordToNamed<
   const today = dateInJapan(at);
   // 引数の間違いなので、回数に数えない
   if (on !== undefined && on > today) return { refusal: 'future-date' } as const;
-  if (!session.canWrite) return { refusal: 'view-only' } as const;
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted };
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
   const record = (target: Target) =>
