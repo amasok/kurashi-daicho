@@ -18,7 +18,7 @@ import {
   unknownPayments,
 } from './money.ts';
 import { type HistoryEntry, parseProduct, type Payment, type Product } from './product.ts';
-import { date, id } from './test-support.ts';
+import { date, id, without } from './test-support.ts';
 
 const TODAY = date('2026-12-27');
 /** 1 ドル 150.25 円 */
@@ -111,8 +111,8 @@ describe('公開済みの v0.6.0 が読んだとき', () => {
 
   it('全部円に戻せば、また読める', () => {
     const back = whole.history?.reduce(
-      (product, { currency: _, ...entry }) =>
-        replaceEntry(product, 'history', { ...entry, amount: 3000 }, 2),
+      (product, entry) =>
+        replaceEntry(product, 'history', { ...without(entry, 'currency'), amount: 3000 }, 2),
       whole,
     );
     expect(back && published.currentPrice(back, PAY.id, TODAY)?.amount).toBe(3000);

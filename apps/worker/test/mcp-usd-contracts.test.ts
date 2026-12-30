@@ -131,8 +131,8 @@ describe('直す', () => {
     expect(product).toMatchObject({ payments: [{ amount: 22.5, currency: 'usd' }, {}] });
     // 額を渡さなければ、通貨は前のまま
     await edit(id, product.version, { payments: [{ id: P1, every: 12, name: '年額' }] });
-    const { history } = (await record(id)) as { history: object[] };
-    expect(history.slice(2)).toMatchObject([
+    const { history } = await record(id);
+    expect(history?.slice(2)).toMatchObject([
       { amount: 22.5, currency: 'usd', every: 1 },
       { amount: 22.5, currency: 'usd', every: 12 },
     ]);
@@ -158,7 +158,7 @@ describe('直す', () => {
     const same = { name: '月額', amount: 20, every: 1, deadlineId: D1 };
     expect(await refuse(id, 1, { payments: [same] })).toContain('同じ名前の支払い');
     await edit(id, 1, { payments: [{ ...same, ...usd }] });
-    expect(((await record(id)) as { history: object[] }).history).toHaveLength(2);
+    expect((await record(id)).history).toHaveLength(2);
   });
 
   it('更新は、支払いの通貨で記録する。違う通貨と、ローンのある支払いのドルは断る', async () => {

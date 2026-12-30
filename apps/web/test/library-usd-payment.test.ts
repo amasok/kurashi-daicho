@@ -171,7 +171,7 @@ it('書き出しの表は、ドルと書く', async () => {
 
 it('重なりの画面は、その記録の通貨で出し、隠すと額を出さない', () => {
   const conflict = {
-    ...{ key: 'h', item: 'history' },
+    ...({ key: 'h', item: 'history' } as const),
     ...{ mine: price(2, '2026-01-01', 12.5, usd), theirs: price(2, '2026-01-01', 1900) },
   } as const;
   const own = contract('文書', []);
