@@ -144,20 +144,20 @@
         "IDENTITY_ENABLED": "true",
         "LIBRARY_ENABLED": "true",
         "LIBRARY_GENERATION": "1",
-        "LIBRARY_WRITE_DAILY_LIMIT": "200",
+        "LIBRARY_WRITE_DAILY_LIMIT": "300",
         // エージェントをつなぐ機能。切ると、/mcp もなくなる。つないだものを見ることと、止めることはできる
         "AGENT_ENABLED": "true",
         // 1 日に作れるトークンの数。アプリ全体で数え、知らせのメールの枠の半分までにする (docs/stage-4.md)
         "AGENT_TOKEN_DAILY_LIMIT": "2",
         // エージェントが道具を 1 日に呼べる回数。1 人と、アプリ全体 (docs/cost.md)
-        "AGENT_ACCOUNT_CALL_DAILY_LIMIT": "200",
+        "AGENT_ACCOUNT_CALL_DAILY_LIMIT": "900",
         // 運営者 1 人の分。アプリ全体より少なくして、ほかの人の分を残す
-        "AGENT_OPERATOR_CALL_DAILY_LIMIT": "200",
-        "AGENT_CALL_DAILY_LIMIT": "300",
+        "AGENT_OPERATOR_CALL_DAILY_LIMIT": "900",
+        "AGENT_CALL_DAILY_LIMIT": "1000",
         // エージェントが製品を 1 日に足すか直せる回数と、消せる回数。1 人の分 (docs/stage-4.md)
-        "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "100",
+        "AGENT_ACCOUNT_WRITE_DAILY_LIMIT": "200",
         // 運営者が足すか直せる回数。消せる回数は、安全のため、ほかの人と同じ
-        "AGENT_OPERATOR_WRITE_DAILY_LIMIT": "100",
+        "AGENT_OPERATOR_WRITE_DAILY_LIMIT": "200",
         "AGENT_ACCOUNT_DELETE_DAILY_LIMIT": "20",
         // アプリ全体で、1 日にエージェントが共有の保管庫に書ける回数
         "AGENT_SHARED_WRITE_DAILY_LIMIT": "50",
@@ -185,8 +185,8 @@
         "VAPID_PUBLIC_KEY": "BELRJUUSCD5p1hy_qALo6v178zjXFjCbjvegyn6MWLJAfgcDgWDgv2mnhgygUCAFKFxtbAEBtFn5dxDYl-AovW0",
         // R2 は枠を超えると請求されるので、2 つの環境の合計を無料の枠より十分低く置く (docs/cost.md)
         "R2_STORAGE_LIMIT_BYTES": "200000000",
-        "R2_WRITE_DAILY_LIMIT": "400",
-        "R2_READ_DAILY_LIMIT": "1700",
+        "R2_WRITE_DAILY_LIMIT": "250",
+        "R2_READ_DAILY_LIMIT": "1200",
         // D1 を前の時点に戻したら、見回りが 1 周するまで "false" にして、新しいファイルを止める (docs/release.md)
         "FILE_UPLOADS_ENABLED": "true",
         "EMAIL_DAILY_LIMIT": "10",
