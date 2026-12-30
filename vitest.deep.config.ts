@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     name: 'deep',
-    include: ['{packages,apps/web/test}/**/*-property.test.ts'],
+    include: ['{tools,packages,apps/web/{src,test}}/**/*-property.test.ts'],
     setupFiles: ['tools/property/deep.ts'],
     testTimeout: 1_200_000,
   },

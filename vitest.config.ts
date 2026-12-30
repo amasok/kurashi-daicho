@@ -16,7 +16,7 @@ export default defineConfig({
       {
         test: {
           name: 'property',
-          include: ['{packages,apps/web/test}/**/*-property.test.ts'],
+          include: ['{tools,packages,apps/web/{src,test}}/**/*-property.test.ts'],
           setupFiles: ['tools/property/fixed.ts'],
           testTimeout: 60_000,
         },

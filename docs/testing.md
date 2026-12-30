@@ -29,7 +29,7 @@
 4. そこを手で壊し (条件を外す、`<` を `<=` にする)、テストが落ちることを見る。広く変えたら `test:mutation` で確かめる
 5. 固定時間の sleep を使わず、出来事を待つ
 
-fast-check は `*-property.test.ts` だけで使い、`await fc.assert(…)` と書く。`fc.assert` は Promise を返すので、待たないと、落ちるはずのテストが通る。ほかの書き方は lint が断る。
+fast-check は `*-property.test.ts` (`apps/worker` を除く) と、その道具の `*-property-support.ts` だけで使い、`await fc.assert(…)` と書く。`fc.assert` は Promise を返すので、待たないと、落ちるはずのテストが通る。ほかの書き方は lint が断る。
 
 ## 取り入れなかったもの
 

@@ -124,6 +124,7 @@ const READ_ONLY = [
 
 /** 性質で確かめるテスト。種を固定する設定 (vitest.config.ts) は、この名前のファイルだけに効く */
 const PROPERTY_TESTS = '**/*-property.test.ts';
+const PROPERTY_SUPPORT = '**/*-property-support.ts';
 // `fc.assert` は Promise を返す。待たないと、落ちるはずのテストが通る。`void` を付けた形は、型の規則では止まらない
 const UNAWAITED_PROPERTIES = [
   {
@@ -132,11 +133,14 @@ const UNAWAITED_PROPERTIES = [
     message: 'fc.assert は、その場で await する (待たないと、落ちるはずのテストが通る)',
   },
   {
-    selector: 'MemberExpression[object.name="fc"][property.name="check"]',
-    message: 'fc.check は落ちても投げないので、fc.assert を使う',
+    selector:
+      ':matches(MemberExpression[object.name="fc"][property.name="check"], MemberExpression[object.name="fc"][computed=true], VariableDeclarator[init.name="fc"])',
+    message:
+      'await fc.assert(…) の形で使う (fc.check は落ちても投げず、別の書き方では付け忘れを見つけられない)',
   },
   {
-    selector: 'ImportDeclaration[source.value="fast-check"] > ImportSpecifier',
+    selector:
+      'ImportDeclaration[source.value="fast-check"] > :matches(ImportSpecifier, ImportDefaultSpecifier, ImportNamespaceSpecifier[local.name!="fc"])',
     message: "import * as fc from 'fast-check' と書く (await の付け忘れを見つけるため)",
   },
 ];
@@ -212,12 +216,12 @@ export default defineConfig(
     rules: restrictGlobals(OUTSIDE_WORLD),
   },
   {
-    files: [PROPERTY_TESTS],
+    files: [PROPERTY_TESTS, PROPERTY_SUPPORT],
     rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...UNAWAITED_PROPERTIES] },
   },
   {
     files: ['**/*.test.{ts,tsx}'],
-    ignores: [PROPERTY_TESTS],
+    ignores: ['{tools,packages,apps/web}/' + PROPERTY_TESTS],
     rules: {
       'no-restricted-imports': [
         'error',

@@ -217,6 +217,14 @@ export default {
       to: { path: TEST },
     },
     {
+      name: 'not-to-property-support',
+      comment:
+        '性質で確かめるテストの道具を、本番のコードから使わない (開発用の fast-check が入るため)',
+      severity: 'error',
+      from: { pathNot: [TEST, PROPERTY_SUPPORT] },
+      to: { path: PROPERTY_SUPPORT },
+    },
+    {
       name: 'not-to-unresolvable',
       comment: '行き先の分からない import は、規則をすり抜けるので断る',
       severity: 'error',
