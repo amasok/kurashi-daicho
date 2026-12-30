@@ -329,8 +329,9 @@
   padding: 4px 20px 14px;
 }
 
+/* legend は、枠の内側の余白では下がらない */
 .view-switch + .chips.holder-filter {
-  padding-top: 16px;
+  margin-top: 14px;
 }
 
 /* 検索と「しぼる」 */
