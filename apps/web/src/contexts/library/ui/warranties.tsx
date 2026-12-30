@@ -21,13 +21,8 @@ import type { Library } from '../application/library.ts';
 import { toWarrantyNames } from '../application/product-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { DocumentRows } from './documents.tsx';
-import {
-  type DatedDeadline,
-  Done,
-  SectionHead,
-  type SectionProps,
-  usePanel,
-} from './entry-sections.tsx';
+import type { DatedDeadline } from './entry-sections.tsx';
+import { Done, SectionHead, type SectionProps, usePanel } from './sections.tsx';
 import { EntryPanel, TextField, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {

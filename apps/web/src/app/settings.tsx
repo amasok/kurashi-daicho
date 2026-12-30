@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useSyncExternalStore } from 'react';
 import type { AgentsState } from '../contexts/agent/index.ts';
-import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
+import { AGENTS_PATH } from '../contexts/agent/ui/navigation.ts';
 import { nameOf } from '../contexts/agent/ui/agents.tsx';
 import type { HouseholdState } from '../contexts/household/index.ts';
 import { showsVaults } from '../contexts/household/ui/household-screens.tsx';
@@ -13,7 +13,7 @@ import type {
 } from '../contexts/identity/index.ts';
 import { Heading } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { useRemote } from '../contexts/identity/ui/security.tsx';
+import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 import type { Signals } from '../contexts/reminder/index.ts';
 import { isDeleted, type Library, type LibraryState } from '../contexts/library/index.ts';
 import { bytesText } from '../contexts/library/ui/messages.ts';

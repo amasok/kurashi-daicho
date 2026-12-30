@@ -45,7 +45,7 @@ import { ActiveConditions, AssetFind, type AssetSearch, useNarrowing } from './a
 import { AssetHeatmap } from './asset-heatmap.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
-import { SectionHead } from './entry-sections.tsx';
+import { SectionHead } from './sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
 import { calledName, dateText, monthText } from './messages.ts';
 import {

@@ -10,7 +10,7 @@ import { benefitName, benefitTexts, benefitMonths } from '../application/benefit
 import { countedLots, type DividendRow, dividendRows } from '../application/dividends.ts';
 import { isDisposed } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
-import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { Filter } from './filters.tsx';
 import { HIDDEN_AMOUNT, priceText } from './messages.ts';
 import { benefitPath } from './navigation.ts';

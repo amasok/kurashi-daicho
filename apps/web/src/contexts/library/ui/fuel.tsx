@@ -18,7 +18,7 @@ import { economyNeed, latestLiterPrice } from '../application/fuel-input.ts';
 import { isDisposed } from '../application/state.ts';
 import { literText } from '../application/vehicle-input.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
-import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
+import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './sections.tsx';
 import { FillPanel } from './fuel-form.tsx';
 import { dateText, roundedUnitPrice } from './messages.ts';
 import { carLogPath, fillPath } from './navigation.ts';

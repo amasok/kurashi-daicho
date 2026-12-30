@@ -24,7 +24,8 @@ import {
 } from './messages.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
-import { WaitingMark, WaitingNote } from './waiting.tsx';
+import { WaitingNote } from './waiting.tsx';
+import { WaitingMark } from './waiting-mark.tsx';
 
 /** 消したもの。30 日の間は戻せる */
 export function DeletedScreen({ library, state, navigation, writable, delivery }: ScreenProps) {

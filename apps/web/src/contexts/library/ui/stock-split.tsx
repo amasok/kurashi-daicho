@@ -30,7 +30,7 @@ import {
 import { UnitPrice, useCountText } from './amount.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
 import { Confirm } from './confirm.tsx';
-import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { CountField, DateField, EntryScreen, Radios, useEntryForm } from './fields.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
 import { stockSplitPath } from './navigation.ts';

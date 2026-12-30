@@ -8,10 +8,11 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
-import { AgentScreens, AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/agent-screens.tsx';
+import { AgentScreens } from '../contexts/agent/ui/agent-screens.tsx';
+import { AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/navigation.ts';
 import { PersonalAgents } from '../contexts/agent/ui/personal-vault.tsx';
 import type { Households } from '../contexts/household/index.ts';
-import { DepartedBar, HouseholdBar } from '../contexts/household/ui/household.tsx';
+import { DepartedBar, HouseholdBar } from '../contexts/household/ui/bars.tsx';
 import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
 import {
   isVaultPath,
@@ -31,7 +32,8 @@ import type {
 } from '../contexts/identity/index.ts';
 import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { SecurityScreen, useRemote } from '../contexts/identity/ui/security.tsx';
+import { SecurityScreen } from '../contexts/identity/ui/security.tsx';
+import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import {
   hasMoney,
@@ -68,7 +70,8 @@ import { ExportPage } from './export.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
-import { delivers, Reminders } from './reminders.tsx';
+import { Reminders } from './reminders.tsx';
+import { delivers } from './delivers.ts';
 import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
 import { Cheer, cheer, SwipeDone, Tick } from './motion/done.tsx';

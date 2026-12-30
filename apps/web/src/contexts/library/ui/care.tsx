@@ -17,10 +17,11 @@ import {
 import { isDisposed } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { DonePanel } from './care-form.tsx';
-import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
+import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './sections.tsx';
 import { dateText, daysLeftText } from './messages.ts';
 import { carePath, careRecordPath } from './navigation.ts';
 import { Icon } from './pictures.tsx';
+import { DoneButton } from './quick-buttons.tsx';
 
 /** 車と家のメンテ。やることと目安と、やった記録。1 つもなければ、足す道だけを小さく出す */
 export function Care(props: SectionProps) {
@@ -170,35 +171,6 @@ function OutlookText({ outlook }: { outlook: CareOutlook }) {
       )}
       {lastOn !== undefined && <span>最後にやった日 {dateText(lastOn)}</span>}
     </>
-  );
-}
-
-export function DoneButton({
-  name,
-  disabled,
-  isMain,
-  onOpen,
-}: {
-  /** 「うちの車のオイル交換」 */
-  name: string;
-  disabled: boolean;
-  /** 目安の近いものだけを、目立たせる */
-  isMain: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-panel="done"
-      className={`button button-small${isMain ? ' button-main' : ''}`}
-      aria-label={`${name}をやった`}
-      aria-disabled={disabled}
-      onClick={() => {
-        if (!disabled) onOpen();
-      }}
-    >
-      やった
-    </button>
   );
 }
 

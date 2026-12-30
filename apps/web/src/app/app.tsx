@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
 import type { Households } from '../contexts/household/index.ts';
-import { JoinNote } from '../contexts/household/ui/join.tsx';
+import { JoinNote } from '../contexts/household/ui/bars.tsx';
 import type { AppLockControl, Identity, View } from '../contexts/identity/index.ts';
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';

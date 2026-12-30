@@ -9,7 +9,7 @@ import { calledName, openProblemText, problemText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, useShown } from './parts.tsx';
 import { Icon } from './pictures.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import { useFile } from './use-file.ts';
 
 type Props = Pick<

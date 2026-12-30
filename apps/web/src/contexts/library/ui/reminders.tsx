@@ -12,7 +12,7 @@ import { ProductImage } from './jpeg.tsx';
 import { calledName, type Delivers, roundText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import type { TopPaneProps } from './top-pane.tsx';
-import { WaitingMark } from './waiting.tsx';
+import { WaitingMark } from './waiting-mark.tsx';
 
 export interface RemindersValue {
   readonly state: SignalsState;

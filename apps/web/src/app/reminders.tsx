@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import type { HouseholdState } from '../contexts/household/index.ts';
 import { PERSONAL_NAME, vaultTitle } from '../contexts/household/ui/messages.ts';
 import { deviceLabel } from '../contexts/identity/infrastructure/browser.ts';
-import type { Delivers } from '../contexts/library/ui/messages.ts';
 import type { Reminder, ReminderState } from '../contexts/reminder/index.ts';
 import { ReminderSection } from '../contexts/reminder/ui/reminder-section.tsx';
 
@@ -31,13 +30,6 @@ export function Reminders({
   });
   const isApple = ['iphone', 'ipad'].includes(deviceLabel());
   return <ReminderSection {...section} {...{ vaults, isApple }} isPhone={isPhone()} />;
-}
-
-/** 知らせる日を選ぶところに、何と書くか */
-export function delivers({ status, on, broken }: ReminderState): Delivers {
-  if (status === 'unavailable') return 'unavailable';
-  if (on) return broken ? 'off' : 'on';
-  return status === 'ready' ? 'off' : 'unknown';
 }
 
 function isPhone(): boolean {

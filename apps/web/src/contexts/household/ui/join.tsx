@@ -1,6 +1,6 @@
 import { parseHouseholdName } from '@torisetsu/domain/household';
 import { useEffect, useId, useState } from 'react';
-import type { HouseholdState, Joining } from '../application/state.ts';
+import type { Joining } from '../application/state.ts';
 import type { HouseholdErrorCode } from '../application/ports.ts';
 import { AgentNotice } from './agent-settings.tsx';
 import type { ScreenProps } from './household-screens.tsx';
@@ -22,24 +22,6 @@ const UNUSABLE: readonly HouseholdErrorCode[] = [
   'already-in-household',
   'unverified',
 ];
-
-/** ログインする前の画面に出す案内 */
-export function JoinNote({ state: { joining } }: { state: HouseholdState }) {
-  return (
-    <div role="status">
-      {joining && (
-        <div className="connection">
-          <p>
-            <strong>招待のリンクを開きました</strong>
-            {joining.step === 'failed'
-              ? '読み取れませんでした。ログインした後に、設定の「保管庫」から貼ってください'
-              : 'ログインするか登録すると、続きが出ます。この画面を閉じたら、リンクを開き直してください'}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** 招待を開いて、参加を申し込む */
 export function JoinScreen(props: ScreenProps) {

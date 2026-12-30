@@ -74,7 +74,7 @@ import type { AssetChartProps } from './asset-chart.tsx';
 import { wrapperText } from './asset-fields.tsx';
 import { Benefits } from './benefits.tsx';
 import { Dividends } from './dividends.tsx';
-import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { dateText, daysLeftText, noticeDayText, problemTextFor } from './messages.ts';
 import {
   bondRatePath,

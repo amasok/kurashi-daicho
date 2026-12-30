@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { WAITLIST } from '@torisetsu/domain/identity';
 import type { Identity, Problem } from '../contexts/identity/index.ts';
 import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/ui/parts.tsx';
-import { useRemote } from '../contexts/identity/ui/security.tsx';
+import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 import { Link } from './link.tsx';
 import { goBack } from './use-path.ts';
 
