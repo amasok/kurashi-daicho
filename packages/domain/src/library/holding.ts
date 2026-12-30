@@ -30,7 +30,13 @@ import type {
   TradeSum,
 } from './product.ts';
 import { splitSourceOf } from './split-source.ts';
-import { isSplitCopy, splitPriceDay, splitsOfLot } from './stock-split.ts';
+import {
+  countedSplits,
+  isSplitCopy,
+  splitPriceDay,
+  splitsOfLot,
+  takesStockSplits,
+} from './stock-split.ts';
 
 // 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
 // 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
@@ -394,6 +400,66 @@ export function splitResults(product: Trading, lot: Lot): SplitResult[] {
 export function heldLots(product: Trading): HeldLot[] {
   const rowsOf = rowsIn(product);
   return (product.lots ?? []).map((lot) => heldLot(product, lot, rowsOf));
+}
+
+/** 1 つの持ち分の、数の移り変わり */
+interface History {
+  readonly steps: readonly Applied[];
+  readonly sums: readonly TradeSum[];
+  /** 当てていない分割の、いちばん新しい日。それより前の数は、分からない */
+  readonly knownFrom: CalendarDate | undefined;
+}
+/** 日を替えて何度も聞くときに、売買を当て直さない */
+export function historiesIn(product: Trading): (lot: Lot) => History {
+  const { asset, tradeSums = [] } = product;
+  const splits = takesStockSplits(asset) ? countedSplits(product).filter(({ done }) => done) : [];
+  const found = new Map<Lot, History>();
+  return (lot) => {
+    const known = found.get(lot);
+    if (known) return known;
+    const counted = new Set(splitsOfLot(product, lot));
+    const history = {
+      steps: applied(product, lot, stepsOf(product, lot)),
+      sums: tradeSums.filter(({ lotId }) => lotId === lot.id),
+      knownFrom: splits
+        .filter((split) => !counted.has(split))
+        .map((split) => splitPriceDay(product, split))
+        .sort()
+        .at(-1),
+    };
+    found.set(lot, history);
+    return history;
+  };
+}
+
+/**
+ * その日の終わりに持っていた数。売買と株式分割の記録から戻す
+ * @returns まだ買っていなければ 0。戻せなければ undefined で、いまの数では代えない。買った日のない持ち分は、
+ * はじめから持っていたとみなす
+ */
+export function quantityOn(
+  product: Trading,
+  lot: Lot,
+  on: CalendarDate,
+  historyOf = historiesIn(product),
+): number | undefined {
+  if (lot.boughtOn !== undefined && lot.boughtOn > on) return 0;
+  const { steps, sums, knownFrom } = historyOf(lot);
+  // 分割の後の数で入れた持ち分は、前の数が分からない
+  if (knownFrom !== undefined && knownFrom > on) return undefined;
+  // まとめた合計の途中の日は、前の分と後の分を分けられない
+  if (sums.some(({ from, to }) => from <= on && on < to)) return undefined;
+  const start = isHolding(lot.quantity) ? lot.quantity : undefined;
+  let [last, held] = [start, start];
+  for (const { step, quantity } of steps) {
+    if (step.on <= on) held = quantity;
+    // 後で実際の数に合わせて変わったか、数が合わなくなったなら、その前の記録に抜けがある
+    else if (quantity === undefined || (step.kind === 'adjust' && quantity !== last)) {
+      return undefined;
+    }
+    last = quantity;
+  }
+  return held;
 }
 
 /** 数の分かる分を、いま持っているか */

@@ -23,9 +23,10 @@ import {
 } from '../application/entry-input.ts';
 import { currencyPart } from '../application/price.ts';
 import type { Library } from '../application/library.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { Confirm } from './confirm.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
 import {
   DateField,
   EntryPanel,
@@ -33,12 +34,11 @@ import {
   SelectField,
   TextField,
   useEntryForm,
-  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { LoanFields, nextRepayment } from './loan.tsx';
 import { dateText, everyText, problemTextFor } from './messages.ts';
-import { historyPath, productPath } from './navigation.ts';
+import { historyPath } from './navigation.ts';
 import {
   amountMistake,
   choosesDollars,
@@ -47,7 +47,7 @@ import {
   PaymentAmountField,
   priceShown,
 } from './payment-currency.tsx';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 const MISTAKES = {
@@ -74,34 +74,24 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
 
 /** 支払いを足すか、直す。金額は記録から求めるので、直すときは「金額が変わった」で足す */
 export function PaymentScreen(props: Props) {
-  const { entry, state, navigation, paymentId } = props;
-  const shown = useShown();
+  const { entry, paymentId } = props;
   const found = entry?.product.payments?.find(({ id }) => id === paymentId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
   if (paymentId !== null && !found) {
-    return <NotFound text="この支払いは見つかりません" onBack={back} />;
+    return <NotFound text="この支払いは見つかりません" onBack={editing.onBack} />;
   }
-  if (paymentId === null && !accepts(kindOf(entry.product), 'payments')) {
-    return <NotFound text="ここには、支払いを入れられません" onBack={back} />;
+  if (paymentId === null && !accepts(kindOf(opened.product), 'payments')) {
+    return <NotFound text="ここには、支払いを入れられません" onBack={editing.onBack} />;
   }
   return (
     <PaymentForm
       {...props}
+      {...editing}
       key={JSON.stringify(found)}
-      entry={entry}
+      entry={opened}
       seen={found ?? null}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
     />
   );
 }
@@ -117,14 +107,11 @@ function PaymentForm({
   today,
   onBack,
   onDone,
-}: Props & {
-  entry: ProductEntry;
-  seen: Payment | null;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: Props &
+  Editing & {
+    entry: ProductEntry;
+    seen: Payment | null;
+  }) {
   const [ids] = useState(() => ({
     payment: seen?.id ?? crypto.randomUUID(),
     history: crypto.randomUUID(),
@@ -176,11 +163,7 @@ function PaymentForm({
         )
       }
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       {seen && accepts(kindOf(product), 'payments') && (
         <CurrentPrice {...{ product, payment: seen, today }}>
           {(entryId) =>

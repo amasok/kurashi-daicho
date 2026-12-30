@@ -1,4 +1,6 @@
 import {
+  benefitMonths,
+  type BenefitMonths,
   benefitYear,
   type BenefitYear,
   type CalendarDate,
@@ -43,6 +45,8 @@ export interface DividendRow {
   readonly dollars: number | undefined;
   /** 選んだ人がもらえる株主優待。`yen` と `byLot` は、条件に当てはまる持ち分の分だけ */
   readonly benefits: BenefitYear;
+  /** `benefits.yen` を、権利が決まる月に分けたもの */
+  readonly benefitMonths: BenefitMonths;
   /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
   readonly yields: readonly LotYield[];
   /** 高配当の印 */
@@ -62,10 +66,11 @@ export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] 
       const found = held.flatMap(({ lot, dividend }) => (dividend ? [{ lot, dividend }] : []));
       const whole = benefitYear(entry.product, unfiltered);
       const kept = new Set(lots);
-      const byLot = whole.byLot.filter((_, index) => {
+      const keeps = (index: number) => {
         const lot = unfiltered[index];
         return lot !== undefined && kept.has(lot);
-      });
+      };
+      const byLot = whole.byLot.filter((_, index) => keeps(index));
       const benefits = { ...whole, byLot, yen: byLot.reduce((all, yen) => all + yen, 0) };
       return {
         entry,
@@ -75,6 +80,7 @@ export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] 
           ? found.reduce((all, { dividend }) => all + (dividend.dollars ?? 0), 0)
           : undefined,
         benefits,
+        benefitMonths: benefitMonths(whole, keeps),
         yields: yieldsWithBenefits({ byLot, yen: whole.yen }, held),
         isHigh: entry.product.asset?.highDividend === true,
       };
@@ -236,14 +242,6 @@ export function comingMonths(
       };
     });
 }
-
-/** 1 月から 12 月までの、税引き後の額 */
-export const monthlyNets = (months: readonly ComingMonth[]): number[] =>
-  Array.from({ length: 12 }, (_, index) =>
-    months
-      .filter(({ month }) => Number(month.slice(5, 7)) === index + 1)
-      .reduce((all, { net }) => all + net, 0),
-  );
 
 /** 次の配当の 1 件。同じ月のほかの銘柄は、数だけを返す */
 export function nextDividend(months: readonly ComingMonth[]) {

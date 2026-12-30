@@ -18,11 +18,11 @@ import {
   incomeName,
   listHolds,
   listYields,
-  monthlyNets,
   shareRows,
   totalOfRows,
   type YieldRow,
 } from '../application/dividends.ts';
+import { listPaid, showsPaid } from '../application/dividend-year.ts';
 import { rateText } from '../application/price.ts';
 import { latestRate } from '@torisetsu/domain/rates';
 import { shownVaultOf, type WriteProblem } from '../application/state.ts';
@@ -31,6 +31,7 @@ import { ActiveConditions, type AssetSearch, useNarrowing } from './asset-filter
 import { shareText } from './asset-money.tsx';
 import { wrapperText } from './asset-fields.tsx';
 import { taxNote } from './dividend-form.tsx';
+import { DividendMonths } from './dividend-months.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
 import { SectionHead } from './sections.tsx';
@@ -73,19 +74,13 @@ function useDividendRows({
   const { rates, isReady } = useRatesFor(entries);
   const narrowed = useNarrowing(library, state, search);
   const { keeps } = narrowed;
+  const listed = useMemo(
+    () => entries.filter((entry) => vaultId === undefined || entry.vaultId === vaultId),
+    [entries, vaultId],
+  );
   const rows = useMemo(
-    () =>
-      dividendRows(
-        listAssets(
-          entries.filter((entry) => vaultId === undefined || entry.vaultId === vaultId),
-          chosen,
-          today,
-          hidden,
-          rates,
-          keeps,
-        ),
-      ),
-    [entries, vaultId, chosen, today, hidden, rates, keeps],
+    () => dividendRows(listAssets(listed, chosen, today, hidden, rates, keeps)),
+    [listed, chosen, today, hidden, rates, keeps],
   );
   const income = incomeName(
     rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])),
@@ -95,7 +90,10 @@ function useDividendRows({
       ドル建ての配当は、いまのレートで計算しています。利回りも同じです。
     </RateNote>
   );
-  return { options, chosen, narrowed, rows, vault, hidden, income, isReady, rateNote };
+  return {
+    ...{ options, chosen, narrowed, listed, rates, rows },
+    ...{ vault, hidden, income, isReady, rateNote },
+  };
 }
 
 function Frame({
@@ -151,20 +149,30 @@ function Frame({
 export function DividendPlanScreen({ today, search, ...props }: Props) {
   const { navigation } = props;
   const choice = useDividendRows({ ...props, today, search });
-  const { rows, hidden, income, narrowed } = choice;
+  const { rows, hidden, income, narrowed, listed, rates, chosen } = choice;
+  const { keeps } = narrowed;
+  const paid = useMemo(
+    () => listPaid(listed, chosen, today, rates, keeps),
+    [listed, chosen, today, rates, keeps],
+  );
   const months = useMemo(() => comingMonths(rows, today, hidden), [rows, today, hidden]);
   const shares = shareRows(rows, hidden);
   const holds = listHolds(rows, today);
   const { gross, net } = totalOfRows(rows);
   const { yen } = benefitsOfRows(rows);
+  const monthly = <DividendMonths {...props} {...{ rows, paid, today }} />;
   return (
     <Frame {...props} title={`${income}の予定`} choice={choice}>
       {months.length === 0 ? (
-        <p className="text">
-          {narrowed.isNarrowed
-            ? 'しぼった条件に当てはまる配当の予定は、ありません。'
-            : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。'}
-        </p>
+        <>
+          <p className="text">
+            {narrowed.isNarrowed
+              ? 'しぼった条件に当てはまる配当の予定は、ありません。'
+              : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。'}
+          </p>
+          {/* 全部売った後も、前に入った額は見られる */}
+          {(showsPaid(paid) || yen > 0) && monthly}
+        </>
       ) : (
         <>
           <dl className="totals asset-totals">
@@ -185,11 +193,10 @@ export function DividendPlanScreen({ today, search, ...props }: Props) {
           {yen > 0 && (
             <p className="aside">
               ほかに、優待が 1 年で <BenefitYen yen={yen} />
-              あります。この画面の額と棒には、入れていません。
+              あります。上の額と、下の「入る予定」には、入れていません。
             </p>
           )}
-          {/* 棒の高さからも、額の比が分かる */}
-          {!hidden && <MonthBars nets={monthlyNets(months)} />}
+          {monthly}
           <section className="section" aria-label="銘柄ごとの割合">
             <SectionHead title="銘柄ごとの割合">
               <navigation.Link to={YIELDS_PATH} className="section-action">
@@ -319,27 +326,6 @@ function PaymentRow({
         <Icon name="forward" size={20} />
       </navigation.Link>
     </li>
-  );
-}
-
-/** 1 月から 12 月までの棒。同じ額が下の「入る予定」にあるので、読み上げない */
-function MonthBars({ nets }: { nets: readonly number[] }) {
-  const most = Math.max(...nets, 1);
-  return (
-    <section className="section" aria-hidden="true">
-      <h2>月ごと</h2>
-      <div className="month-bars">
-        {nets.map((net, index) => (
-          <div key={index}>
-            <span
-              data-empty={net === 0}
-              style={{ height: net === 0 ? '2px' : `${String(Math.max(3, (net / most) * 100))}%` }}
-            />
-            <small>{index + 1}</small>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 

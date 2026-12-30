@@ -21,9 +21,10 @@ import {
   toFillInput,
 } from '../application/fuel-input.ts';
 import type { Library } from '../application/library.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { type FieldOf, OdometerField, ShopAndNote } from './care-form.tsx';
 import { Confirm } from './confirm.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
 import {
   AmountField,
   DateField,
@@ -32,13 +33,11 @@ import {
   Radios,
   TextField,
   useEntryForm,
-  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
 import { ODOMETER_MISTAKE, useOdometerCheck } from './odometer-check.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 const MISTAKES = {
@@ -224,18 +223,13 @@ type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable
 
 /** 給油の記録を、直すか消す */
 export function FillScreen(props: ScreenOf & { fillId: string }) {
-  const { entry, state, navigation, fillId } = props;
-  const shown = useShown();
+  const { entry, fillId } = props;
   const found = entry?.product.fuel?.find(({ id }) => id === fillId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
   if (!found) {
-    const isFolded = entry.product.fuelFolded?.some(({ id }) => id === fillId);
+    const isFolded = opened.product.fuelFolded?.some(({ id }) => id === fillId);
     return (
       <NotFound
         text={
@@ -243,23 +237,12 @@ export function FillScreen(props: ScreenOf & { fillId: string }) {
             ? 'この給油は、年ごとの合計に入ったので、もう直せません'
             : 'この記録は見つかりません'
         }
-        onBack={back}
+        onBack={editing.onBack}
       />
     );
   }
   return (
-    <FillForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <FillForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -273,14 +256,11 @@ function FillForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: Fill;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: Fill;
+  }) {
   const [input, setInput] = useState(() => fillFields(seen));
   const set = (part: Partial<FillFields>) => {
     setInput((before) => ({ ...before, ...part }));
@@ -320,11 +300,7 @@ function FillForm({
         />
       }
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       <MainFields
         field={field}
         value={input}

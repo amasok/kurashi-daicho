@@ -96,12 +96,10 @@ export function holderChoice({
 }
 
 /** @param chosen 空なら、だれのものでもよい */
-const lotsOf = (product: Held, chosen: readonly Holder[]): readonly HeldLot[] => {
-  const lots = lotsIn(product);
-  return chosen.length === 0
-    ? lots
-    : lots.filter((lot) => chosen.some((holder) => isSame(holder, holderOf(lot))));
-};
+export const isOneOf = (chosen: readonly Holder[], lot: Pick<Lot, 'holder'>): boolean =>
+  chosen.length === 0 || chosen.some((holder) => isSame(holder, holderOf(lot)));
+const lotsOf = (product: Held, chosen: readonly Holder[]): readonly HeldLot[] =>
+  lotsIn(product).filter((lot) => isOneOf(chosen, lot));
 
 /** 選んだ人と条件に絞っても、一覧に出るか。持ち分をまだ入れていないものは「みんな」に出し、売り切ったものは出さない */
 export const hasLotOf = (

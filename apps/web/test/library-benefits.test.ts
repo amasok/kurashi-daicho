@@ -169,6 +169,20 @@ describe('優待を入れるか、配当だけか', () => {
     library.open(await newAccount('taro'));
     expect(library.state().countsBenefits).toBe(true);
   });
+
+  it('棒に優待を積むかは、利回りとは別に覚える', async () => {
+    const device = new FakeDevice(new FakeLibraryServer(), ['hanako', 'taro']);
+    const hanako = await newAccount('hanako');
+    const library = await device.open(hanako);
+    expect(library.state().stacksBenefits).toBe(true);
+    library.prefer({ stacksBenefits: false });
+    await device.idle();
+    expect((await device.open(hanako)).state()).toMatchObject({
+      ...{ stacksBenefits: false, countsBenefits: true },
+    });
+    library.open(await newAccount('taro'));
+    expect(library.state().stacksBenefits).toBe(true);
+  });
 });
 
 describe('入力', () => {

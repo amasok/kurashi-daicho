@@ -23,7 +23,8 @@ import {
 import { holdingText } from '../application/asset-input.ts';
 import type { WriteProblem } from '../application/state.ts';
 import { useAmountsHidden, useCountText } from './amount.tsx';
-import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { AssetScreen, type FormOf, type ScreenOf } from './asset-form.tsx';
+import { Moved } from './editing.tsx';
 import { BenefitYen } from './benefits.tsx';
 import { Confirm } from './confirm.tsx';
 import {

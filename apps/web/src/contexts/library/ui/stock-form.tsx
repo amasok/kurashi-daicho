@@ -7,7 +7,7 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import type { Library } from '../application/library.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import {
   countedFields,
   lastStock,
@@ -19,20 +19,13 @@ import {
   toStockInput,
 } from '../application/supply-input.ts';
 import { Confirm } from './confirm.tsx';
-import {
-  DateField,
-  EntryPanel,
-  EntryScreen,
-  type FieldState,
-  useEntryForm,
-  useStart,
-} from './fields.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
+import { DateField, EntryPanel, EntryScreen, type FieldState, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor, quantityWith } from './messages.ts';
-import { productPath } from './navigation.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
-import { Moved, QuantityFields, useSeen } from './purchase-form.tsx';
+import { QuantityFields, useSeen } from './purchase-form.tsx';
 
 // 消耗品の、家にある量を入れる枠と、直す画面 (docs/supplies.md の「家にある量」)
 
@@ -42,7 +35,7 @@ export const STOCK_MISTAKES = {
   unit: `単位は ${String(MAX_UNIT_LENGTH)} 文字までです。`,
 } satisfies Record<keyof StockFields, string>;
 
-type SaveBy = ReturnType<typeof useStart>['saveBy'];
+type SaveBy = Editing['saveBy'];
 
 function StockFieldsInput({
   field,
@@ -155,30 +148,14 @@ type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable
 
 /** 家にある量の記録を、直すか消す */
 export function StockScreen(props: ScreenOf) {
-  const { entry, state, navigation, stockId } = props;
-  const shown = useShown();
+  const { entry, stockId } = props;
   const found = entry?.product.stocks?.find(({ id }) => id === stockId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!found) return <NotFound text="この記録は見つかりません" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!found) return <NotFound text="この記録は見つかりません" onBack={editing.onBack} />;
   return (
-    <StockForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <StockForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -192,14 +169,11 @@ function StockForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: Stock;
-  isMoved: boolean;
-  saveBy: SaveBy;
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: Stock;
+  }) {
   const [input, setInput] = useState(() => stockFields(seen));
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();

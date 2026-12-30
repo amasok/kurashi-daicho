@@ -7,12 +7,7 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import { distanceText, hasOdometer } from '../application/care-input.ts';
-import {
-  isDeleted,
-  isDisposed,
-  type ProductEntry,
-  type WriteProblem,
-} from '../application/state.ts';
+import { isDisposed, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import {
   drivenSince,
   NUMBER_NAMES,
@@ -28,19 +23,13 @@ import {
   vehicleRows,
 } from '../application/vehicle-input.ts';
 import { SectionHead, type SectionProps } from './sections.tsx';
-import {
-  EntryScreen,
-  NumberField,
-  SelectField,
-  TextField,
-  useEntryForm,
-  useStart,
-} from './fields.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
+import { EntryScreen, NumberField, SelectField, TextField, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, ITEM_NAMES, problemTextFor } from './messages.ts';
-import { productPath, vehiclePath } from './navigation.ts';
+import { vehiclePath } from './navigation.ts';
 import { ODOMETER_MISTAKE, useOdometerCheck } from './odometer-check.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 const HIDDEN_NUMBERS = 'エージェントには見せません。メモや書類の名前に書いた番号は見えます。';
@@ -129,32 +118,16 @@ type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable
 
 /** 車両情報と番号を、まとめて入れて直す */
 export function VehicleScreen(props: ScreenOf) {
-  const { entry, state, navigation } = props;
-  const shown = useShown();
+  const { entry } = props;
   const found = entry ? seenVehicle(entry.product) : undefined;
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || !found || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!hasOdometer(entry.product)) {
-    return <NotFound text="車両情報を入れられるのは、車だけです" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened || !found) return <Missing {...props} onBack={editing.onBack} />;
+  if (!hasOdometer(opened.product)) {
+    return <NotFound text="車両情報を入れられるのは、車だけです" onBack={editing.onBack} />;
   }
   return (
-    <VehicleForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <VehicleForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -167,14 +140,11 @@ function VehicleForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: SeenVehicle;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: SeenVehicle;
+  }) {
   const [input, setInput] = useState(() => vehicleFields(product));
   const odometer = useOdometerCheck([input.odometer], '保存する');
   const form = useEntryForm({
@@ -224,11 +194,7 @@ function VehicleForm({
       answer={odometer.answer}
       onBack={onBack}
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       <p className="aside">分かるものだけで、かまいません。車検証と説明書に載っています。</p>
       <div className="field-pair">
         {text('tire', { placeholder: '例：155/65R14' })}
