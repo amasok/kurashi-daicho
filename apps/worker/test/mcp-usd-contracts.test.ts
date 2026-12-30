@@ -191,4 +191,66 @@ describe('直す', () => {
       '契約 (kind が contract) だけ',
     );
   });
+
+  /** はじめは円だけの、更新と一緒に払う年額 */
+  const YEN = {
+    ...{ ...MIXED, format: 1, payments: [MIXED.payments[0]] },
+    history: [{ id: H1, on: '2026-01-31', paymentId: P1, amount: 3000, every: 12 }],
+  };
+  const renew = { deadlineId: D1, dueOn: '2028-01-31' };
+
+  it('円だけの記録をドルに替えるのと同じ 1 回で更新しても、払った額が落ちない', async () => {
+    const paid = { paymentId: P1, amount: 20, currency: 'usd', every: 12, deadlineId: D1 };
+    const { register, record, edit } = await setUp();
+    for (const change of [
+      { payments: [{ id: P1, amount: 20, ...usd }] },
+      { history: [{ id: H1, amount: 20, ...usd }] },
+    ]) {
+      for (const given of [renew, { ...renew, amount: 20, ...usd }]) {
+        const id = await register(YEN);
+        await edit(id, 1, { ...change, renew: given });
+        const { format, history } = await record(id);
+        expect([format, history?.at(-1)]).toEqual([4, expect.objectContaining(paid)]);
+      }
+    }
+  });
+
+  it('同じ 1 回で記録をドルに直しても、支払いの額は通貨なしでは断り、間隔だけなら通る', async () => {
+    const { register, record, edit, refuse } = await setUp();
+    const id = await register({ ...YEN, payments: MIXED.payments });
+    const history = [{ id: H1, amount: 20, ...usd }];
+    expect(await refuse(id, 1, { history, payments: [{ id: P1, amount: 25 }] })).toContain(
+      'wrong-currency',
+    );
+    await edit(id, 1, { history, payments: [{ id: P1, every: 1 }] });
+    expect((await record(id)).history).toMatchObject([
+      { amount: 20, currency: 'usd', every: 12 },
+      { amount: 20, currency: 'usd', every: 1 },
+    ]);
+  });
+
+  it('いまドルなら、円だったころの日からの額も、通貨なしでは断る。円と言えば入る', async () => {
+    const { register, record, edit, refuse } = await setUp();
+    const dollar = { id: H2, on: '2026-10-01', paymentId: P1, amount: 20, ...usd, every: 12 };
+    const id = await register({ ...YEN, format: 4, history: [...YEN.history, dollar] });
+    const change = { id: P1, amount: 2500, startsOn: '2026-06-01' };
+    expect(await refuse(id, 1, { payments: [change] })).toContain('wrong-currency');
+    await edit(id, 1, { payments: [{ ...change, currency: 'jpy' }] });
+    expect((await record(id)).history?.at(-1)).toMatchObject({ on: '2026-06-01', amount: 2500 });
+  });
+
+  it('前の重なりでドルとローンの両方があっても、ほかの支払いには重ねられない', async () => {
+    const { register, edit, refuse } = await setUp();
+    const loan = { balance: 1000, on: '2026-12-01', rate: 1000 };
+    const id = await register({
+      ...MIXED,
+      payments: [{ ...MIXED.payments[0], loan }, MIXED.payments[1]],
+      history: [MIXED.history[0], { ...MIXED.history[1], ...usd }],
+    });
+    const added = { balance: 1000, on: '2026-12-01', ratePercent: 1 };
+    expect(await refuse(id, 1, { payments: [{ id: P2, loan: added }] })).toContain(
+      'ローンの計算は円だけ',
+    );
+    await edit(id, 1, { payments: [{ id: P1, name: '基本' }] });
+  });
 });

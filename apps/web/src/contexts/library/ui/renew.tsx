@@ -11,14 +11,13 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import {
-  currencyPart,
   historyMistake,
   type RenewalInput,
   renewalPayment,
   toRenewal,
 } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
-import { paymentText } from '../application/price.ts';
+import { currencyPart, paymentText } from '../application/price.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { DateField, EntryPanel, TextField, useEntryForm } from './fields.tsx';

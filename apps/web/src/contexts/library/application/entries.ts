@@ -1,5 +1,5 @@
 import {
-  hasDollarLoan,
+  dollarProblem,
   accepts,
   addBenefit,
   addCareRecord,
@@ -187,8 +187,8 @@ export function createEntries({
     put(productId, (product) => {
       const decided = decide(product);
       if (typeof decided === 'string') return decided;
-      // 前からの重なりで両方あるものは、直せるように断らない
-      if (hasDollarLoan(decided) && !hasDollarLoan(product)) return 'dollar-loan';
+      const problem = dollarProblem(decided, product);
+      if (problem) return problem === 'dollar-kind' ? 'invalid' : problem;
       return parseProduct(JSON.stringify(decided)).status === 'editable' ? decided : 'invalid';
     });
 

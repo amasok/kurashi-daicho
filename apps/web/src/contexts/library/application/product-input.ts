@@ -40,8 +40,7 @@ import {
   toAsset,
   toLot,
 } from './asset-input.ts';
-import { currencyPart } from './entry-input.ts';
-import { parsePayment, parsePrice } from './price.ts';
+import { currencyPart, parsePayment, parsePrice } from './price.ts';
 import {
   isUnknown,
   scheduleInput,

@@ -69,8 +69,23 @@ export const hasDollars = (
 export const isInUsd = ({ currency }: Pick<HistoryEntry, 'currency'>): boolean =>
   currency === 'usd';
 
-/** ローンの計算は円だけなので、ドルの金額と一緒には入れない */
-export const hasDollarLoan = (product: Pick<Product, 'payments' | 'history'>): boolean =>
-  (product.payments ?? []).some(
-    ({ id, loan }: Payment) => loan !== undefined && hasDollars(product, id),
-  );
+/** ドルの金額を、契約でないものか、ローンの返済に入れた */
+export type DollarProblem = 'dollar-kind' | 'dollar-loan';
+
+/**
+ * 変えた後に、入れられないドルの金額が増えたか。前からの重なりで入っているものは、直せるように断らない。
+ * ローンの計算は円だけなので、ドルの金額と同じ支払いには入れない
+ */
+export function dollarProblem(
+  product: Pick<Product, 'kind' | 'payments' | 'history'>,
+  before: Pick<Product, 'payments' | 'history'> = {},
+): DollarProblem | undefined {
+  const hasAny = ({ history = [] }: Pick<Product, 'history'>) => history.some(isInUsd);
+  if (!takesDollarPayments(product) && hasAny(product) && !hasAny(before)) return 'dollar-kind';
+  const mixed = (each: Pick<Product, 'payments' | 'history'>) =>
+    (each.payments ?? [])
+      .filter(({ id, loan }: Payment) => loan !== undefined && hasDollars(each, id))
+      .map(({ id }) => id);
+  const known = mixed(before);
+  return mixed(product).some((id) => !known.includes(id)) ? 'dollar-loan' : undefined;
+}

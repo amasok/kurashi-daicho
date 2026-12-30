@@ -2,7 +2,6 @@
 import type { CalendarDate, HistoryEntry, Payment, Product } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  currencyPart,
   historyInput,
   historyMistake,
   paymentInput,
@@ -17,7 +16,11 @@ import {
   listMoney,
   listProducts,
 } from '../src/contexts/library/application/lists.ts';
-import { parsePayment, paymentText } from '../src/contexts/library/application/price.ts';
+import {
+  currencyPart,
+  parsePayment,
+  paymentText,
+} from '../src/contexts/library/application/price.ts';
 import {
   applyInput,
   firstMistake,
@@ -206,5 +209,12 @@ describe('保存', () => {
     expect(only(library).product.format).toBe(4);
     expect(await entries.editPayment(id, PAY, { ...PAY, loan })).toBe('dollar-loan');
     expect(paymentInput(only(library).product.payments?.[0]).loan.balance).toBe('');
+    // 契約でないものには、画面の欄がなくても、保存で断る
+    await library.edit().save({ ...newInput('car', TODAY), name: '架空の車' });
+    await flush(library);
+    const car = library.state().entries.find(({ product }) => product.name === '架空の車');
+    expect(await entries.addPayment(car?.id ?? '', PAY, price(3, '2026-01-01', 20, usd))).toBe(
+      'invalid',
+    );
   });
 });

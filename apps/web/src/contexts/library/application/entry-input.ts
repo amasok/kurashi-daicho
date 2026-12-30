@@ -26,7 +26,14 @@ import {
   type Renewal,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
-import { parsePayment, parsePrice, parseRate, paymentText, rateText } from './price.ts';
+import {
+  currencyPart,
+  parsePayment,
+  parsePrice,
+  parseRate,
+  paymentText,
+  rateText,
+} from './price.ts';
 import { isDateOrBlank } from './product-input.ts';
 
 // 期限・支払い・更新と金額の記録の入力。空の欄は、項目ごと外す。空のまま入れると、記録ごと読めなくなる
@@ -239,10 +246,6 @@ export function toPriceEntry(
     ? { id, on, paymentId, amount, ...currencyPart(currency), every }
     : null;
 }
-
-/** 記録に入れる通貨。円なら、項目ごと入れない */
-export const currencyPart = (currency: Currency | undefined): { readonly currency?: Currency } =>
-  currency === 'usd' ? { currency } : {};
 
 export interface LinkedPayment {
   readonly payment: Payment;

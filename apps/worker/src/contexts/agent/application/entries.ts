@@ -9,7 +9,8 @@ import {
   type Deadline,
   type DeadlineAction,
   disposalOf,
-  hasDollarLoan,
+  dollarProblem,
+  type DollarProblem,
   type HistoryEntry,
   hidesShown,
   historyOf,
@@ -34,7 +35,6 @@ import {
   rateOfPercent,
   renewDeadline,
   sameToAgent,
-  takesDollarPayments,
   twinsOf,
   unknownPayments,
   withFormat,
@@ -328,20 +328,6 @@ type PaymentChange = { readonly id?: string | undefined } & {
   readonly stoppedOn?: string | null | undefined;
 };
 
-/** ドルの金額を、契約でないものか、ローンの返済に入れた */
-export type DollarProblem = 'dollar-kind' | 'dollar-loan';
-
-/** 新しい記録に、入れられないドルの金額があるか */
-export function dollarProblem(
-  product: Pick<Product, 'kind' | 'payments' | 'history'>,
-  before: Pick<Product, 'payments' | 'history'> = {},
-): DollarProblem | undefined {
-  const hasAny = ({ history = [] }: Pick<Product, 'history'>) => history.some(isInUsd);
-  if (!takesDollarPayments(product) && hasAny(product) && !hasAny(before)) return 'dollar-kind';
-  // 前からの重なりで両方あるものは、直せるように断らない
-  return hasDollarLoan(product) && !hasDollarLoan(before) ? 'dollar-loan' : undefined;
-}
-
 /** 記録に入れる通貨。円なら入れない */
 const currencyIn = (currency: Currency | undefined): 'usd' | undefined =>
   currency === 'usd' ? currency : undefined;
@@ -402,7 +388,8 @@ export function applyEntries(
   for (const step of steps) {
     const next = step(after);
     if (typeof next === 'string') return next;
-    after = next;
+    // 後の段が、入れたばかりのドルの額を読めるように、段ごとに付け直す
+    after = withFormat(next);
   }
   return dollarProblem(after, product) ?? withFormat(after);
 }
@@ -566,7 +553,7 @@ function changePayments(
     const next = changePayment(after, change, today, isKnown, isComparable);
     if (typeof next === 'string') return next;
     if (change.id === undefined && next.matchedId !== undefined) matched.add(next.matchedId);
-    after = next.product;
+    after = withFormat(next.product);
   }
   return after;
 }
@@ -612,9 +599,11 @@ function changePayment(
       : candidates[0];
   if (id !== undefined && !found) return 'unknown-item';
   // 円に直した額か、ドルのままの額かは、数からは分からない
-  if (found && amount !== undefined && currency === undefined) {
-    const now = currentPriceEntry(withHistoryOf(product, found.id), found.id, on);
-    if (now && isInUsd(now)) return 'payment-currency';
+  if (found && id !== undefined && amount !== undefined && currency === undefined) {
+    // 前の日からの額でも、いまの額としてドルを見せている。送り直しなら、同じ円の額と分かっている
+    const paid = withHistoryOf(product, id);
+    const shown = [on, today].map((day) => currentPriceEntry(paid, id, day));
+    if (shown.some((entry) => entry && isInUsd(entry))) return 'payment-currency';
   }
   if (!found && hasSameName(name ?? '')) return 'same-payment';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';

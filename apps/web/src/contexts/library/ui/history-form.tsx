@@ -109,7 +109,9 @@ function HistoryForm({
   const isPrice = isPriceOnly(seen);
   const kind = kindOf(product);
   const paid = product.payments?.find((payment) => payment.id === seen.paymentId);
-  const choosesCurrency = hasCycle(seen) && choosesDollars(product, paid);
+  // 支払いを消して残ったドルの額も、円に直せるようにする
+  const choosesCurrency =
+    seen.currency === 'usd' || (hasCycle(seen) && choosesDollars(product, paid));
   const form = useEntryForm({
     mistakes: { ...MISTAKES, amount: amountMistake(input.currency, '12800') },
     disabled: !writable,

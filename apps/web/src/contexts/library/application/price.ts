@@ -54,6 +54,10 @@ export function parsePayment(text: string, currency: Currency = 'jpy'): number |
 export const paymentText = (amount: number): string =>
   Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
 
+/** 記録に入れる通貨。円なら、項目ごと入れない */
+export const currencyPart = (currency: Currency | undefined): { readonly currency?: Currency } =>
+  currency === 'usd' ? { currency } : {};
+
 /**
  * 1 ドルの円を読む。小数 2 桁まで
  * @returns 銭の整数。読めないか、範囲の外なら undefined

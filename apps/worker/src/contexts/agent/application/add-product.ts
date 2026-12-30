@@ -19,13 +19,13 @@ import {
   similarTo,
   type WarrantyType,
   withSitePictureWanted,
+  type DollarProblem,
+  dollarProblem,
 } from '@torisetsu/domain/library';
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import {
   type DeadlineToAdd,
-  type DollarProblem,
-  dollarProblem,
   hasLoanAhead,
   hasUnsupported,
   newEntries,

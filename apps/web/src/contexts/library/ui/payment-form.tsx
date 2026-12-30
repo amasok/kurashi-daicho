@@ -12,7 +12,6 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useState } from 'react';
 import {
-  currencyPart,
   isBlankLoan,
   paymentInput,
   type PaymentInput,
@@ -22,6 +21,7 @@ import {
   toPayment,
   toPriceEntry,
 } from '../application/entry-input.ts';
+import { currencyPart } from '../application/price.ts';
 import type { Library } from '../application/library.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount } from './amount.tsx';
