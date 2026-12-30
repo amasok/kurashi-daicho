@@ -120,3 +120,12 @@ it('書く行は運営者でも 2 行で、読む行もほぼ同じ。応答に�
   expect([operator[0], rows]).toEqual([2, 2]);
   expect(operator[1] - reads).toBeLessThanOrEqual(2);
 });
+
+it('運営者の数を大きく書き間違えても、共有の保管庫ではアプリ全体の数を超えない', async () => {
+  const { owner, vault } = await setUpShared(
+    {},
+    { AGENT_SHARED_WRITE_DAILY_LIMIT: '1', AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT: '9' },
+  );
+  const agent = await connectShared(owner, { canAdd: true });
+  expect(await accepted(3, add(agent, { vault }))).toBe(1);
+});

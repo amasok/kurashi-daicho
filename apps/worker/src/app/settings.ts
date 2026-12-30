@@ -137,13 +137,13 @@ export function readAgentWriteLimits(env: Env): WriteLimits {
  */
 export function readAgentSharedWriteLimits(env: Env): { all: number; forOperator: number } {
   const { AGENT_SHARED_WRITE_DAILY_LIMIT, AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT } = env;
-  return {
-    all: readLimit('AGENT_SHARED_WRITE_DAILY_LIMIT', AGENT_SHARED_WRITE_DAILY_LIMIT),
-    forOperator: readLimit(
-      'AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT',
-      AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT,
-    ),
-  };
+  const all = readLimit('AGENT_SHARED_WRITE_DAILY_LIMIT', AGENT_SHARED_WRITE_DAILY_LIMIT);
+  const forOperator = readLimit(
+    'AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT',
+    AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT,
+  );
+  // 書き間違えても、アプリ全体の数を超えない
+  return { all, forOperator: Math.min(all, forOperator) };
 }
 
 /** アプリ全体で、1 日に外へ取りに行く回数。説明書と、公式サイトのページと画像で分け合う */
