@@ -40,9 +40,9 @@ export const hasOdometer = (product: Pick<AnyProduct, 'kind'>): boolean =>
 
 /** 後ろに付けてよい単位。欄と違う単位を捨てると、「2 週」が 2 か月になる */
 const COUNT_UNITS = {
-  km: /\s*(?:km|キロ)$/,
-  week: /\s*週間?$/,
-  month: /\s*[かヵヶカケ]月$/,
+  km: /(?:km|キロ)$/,
+  week: /週間?$/,
+  month: /[かヵヶカケ]月$/,
 } as const;
 
 /** 全角の数字と、3 桁ごとのカンマと、後ろの単位も読む。数でないものと、範囲を外れたものは undefined */
@@ -53,7 +53,7 @@ export function parseCount(
 ): number | undefined {
   const [, digits] =
     /^(\d+|\d{1,3}(?:,\d{3})+)$/.exec(
-      text.normalize('NFKC').trim().toLowerCase().replace(COUNT_UNITS[unit], ''),
+      text.normalize('NFKC').trim().toLowerCase().replace(COUNT_UNITS[unit], '').trimEnd(),
     ) ?? [];
   const count = Number(digits?.replaceAll(',', ''));
   return count <= max ? count : undefined;
