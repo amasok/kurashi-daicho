@@ -44,9 +44,19 @@ import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.
 const JAPANESE = new Intl.Collator('ja');
 
 type Held = Pick<ProductEntry['product'], 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+export type HeldAsset = Held & Pick<ProductEntry['product'], 'name' | 'nickname' | 'note'>;
+/**
+ * しぼった後に残すか。持ち分の単位で見る (`asset-filter.ts`)
+ * @param lot 持ち分をまだ入れていないものは undefined
+ */
+export type AssetKeeper = (
+  product: HeldAsset,
+  lot: Pick<Lot, 'holder' | 'account' | 'wrapper'> | undefined,
+) => boolean;
+const keepsAll: AssetKeeper = () => true;
 
 /** 売り切ったものを除いた持ち分。数が合わないものは残し、評価額に入れていないことを伝える */
-const lotsIn = (product: Held): readonly HeldLot[] =>
+export const lotsIn = (product: Held): readonly HeldLot[] =>
   heldLots(product).filter((lot) => !isEmptied(lot));
 
 /** 空白だけの名前は、入れていないものとして扱う */
@@ -92,13 +102,24 @@ const lotsOf = (product: Held, chosen: readonly Holder[]): readonly HeldLot[] =>
     : lots.filter((lot) => chosen.some((holder) => isSame(holder, holderOf(lot))));
 };
 
-/** 選んだ人に絞っても、一覧に出るか。持ち分をまだ入れていないものは「みんな」に出し、売り切ったものは出さない */
-export const hasLotOf = (product: Held, chosen: readonly Holder[]): boolean =>
-  lotsOf(product, chosen).length > 0 || (chosen.length === 0 && (product.lots ?? []).length === 0);
+/** 選んだ人と条件に絞っても、一覧に出るか。持ち分をまだ入れていないものは「みんな」に出し、売り切ったものは出さない */
+export const hasLotOf = (
+  product: HeldAsset,
+  chosen: readonly Holder[],
+  keeps: AssetKeeper = keepsAll,
+): boolean =>
+  lotsOf(product, chosen).some((lot) => keeps(product, lot)) ||
+  (chosen.length === 0 && (product.lots ?? []).length === 0 && keeps(product, undefined));
+
+/** 条件に当てはまる持ち分があるか。売り切ったものと、持ち分をまだ入れていないものは、銘柄のことだけで決める */
+export function isKept(product: HeldAsset, keeps: AssetKeeper): boolean {
+  const lots = lotsIn(product);
+  return lots.length > 0 ? lots.some((lot) => keeps(product, lot)) : keeps(product, undefined);
+}
 
 export interface AssetRow {
   readonly entry: ProductEntry;
-  /** 選んだ人の持ち分。記録にないレートを補ってあるので、保存には使わない */
+  /** 選んだ人の、条件に当てはまる持ち分。記録にないレートを補ってあるので、保存には使わない */
   readonly lots: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
@@ -164,6 +185,7 @@ const inOrder =
  * @param chosen `holderChoice` の `chosen`
  * @param isHidden 金額を隠している。並びからも、どれが多いかが分からないようにする
  * @param rates 端末にある、すべてのレート。ドル建てがなければ使わない
+ * @param keeps しぼる条件。なければ、すべてを残す
  */
 export function listAssets(
   entries: readonly ProductEntry[],
@@ -171,15 +193,16 @@ export function listAssets(
   today: CalendarDate,
   isHidden: boolean,
   rates: readonly UsdRate[],
+  keeps: AssetKeeper = keepsAll,
 ): AssetList {
   const rate = latestRate(rates, today);
   const guide = rateGuide(rates, today);
   const found = assetsIn(entries)
-    .filter(({ product }) => hasLotOf(product, chosen))
+    .filter(({ product }) => hasLotOf(product, chosen, keeps))
     .map((entry) => {
       const { product } = entry;
       const counted = withAssumedRates(product, guide);
-      const lots = lotsOf(counted.product, chosen);
+      const lots = lotsOf(counted.product, chosen).filter((lot) => keeps(product, lot));
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
       const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
@@ -287,13 +310,15 @@ export function groupAssets(
 }
 
 const PHYSICAL_GOLD = '金（現物）';
+export const NISA = 'NISA';
 const NOT_NISA = 'NISA でない口座';
 
-function groupName(
+/** 内訳の、まとまりの名前。しぼる条件の名前にも使う */
+export function groupName(
   way: AssetWay,
   asset: Asset | undefined,
   lot: Pick<Lot, 'holder' | 'account' | 'wrapper'>,
-  options: readonly Holder[],
+  options: readonly Holder[] = [],
 ): string {
   const written = (text: string | undefined, none: string) => (text?.trim() ? oneLine(text) : none);
   switch (way) {
@@ -329,7 +354,7 @@ function groupName(
 function nisaName(wrapper: string | undefined): string {
   if (wrapper === undefined) return '区分なし';
   if (!isKnownWrapper(wrapper)) return oneLine(wrapper);
-  return wrapper.startsWith('nisa') ? 'NISA' : NOT_NISA;
+  return wrapper.startsWith('nisa') ? NISA : NOT_NISA;
 }
 
 /** 持ち分を合わせた数。「1,500 株」。金は「1,000 g」。範囲を外れた数は、評価額と同じく入れない */

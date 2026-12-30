@@ -137,12 +137,14 @@ export function libraryStore(): LibraryStore {
         const shownVault = chosen('shownVault');
         const lastVault = chosen('lastVault');
         const holders = chosen('holders');
+        const assetFilter = chosen('assetFilter');
         const countsBenefits = chosen('countsBenefits');
         return {
           ...((order === 'purchase' || order === 'deadline') && { order }),
           ...(shownVault !== undefined && { shownVault }),
           ...(lastVault !== undefined && { lastVault }),
           ...(holders !== undefined && { holders }),
+          ...(assetFilter !== undefined && { assetFilter }),
           ...(typeof countsBenefits === 'boolean' && { countsBenefits }),
         };
       }),

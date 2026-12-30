@@ -18,7 +18,7 @@ import { nextRound, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
 import { isAsset } from './asset-input.ts';
-import { hasLotOf } from './assets.ts';
+import { showing } from './asset-filter.ts';
 import { createEntries } from './entries.ts';
 import { toEntry } from './entry.ts';
 import { createDocuments, type NewDocument, type OpenedFile } from './documents.ts';
@@ -75,7 +75,6 @@ import {
   LibraryError,
   type LibraryErrorCode,
   type LibraryPorts,
-  type Holder,
   type MovedTo,
   type OnDevice,
   type SentReminder,
@@ -83,13 +82,7 @@ import {
   type Usage,
   type VaultPlace,
 } from './ports.ts';
-import {
-  openHolders,
-  openProfile,
-  sealHolders,
-  sealProfile,
-  type VaultProfile,
-} from './profile.ts';
+import { openChoice, openProfile, sealChoice, sealProfile, type VaultProfile } from './profile.ts';
 import { receiveChanges, repair } from './receiver.ts';
 import { openRecord, recordVault } from './records.ts';
 import { DAILY_RENEWALS, hasOldRecords, renewRecords } from './renewal.ts';
@@ -478,7 +471,7 @@ export function createLibrary(ports: LibraryPorts) {
     if (opened && sameAccount(opened.account, account)) return;
     const before = opened?.account.accountId === account.accountId ? opened : null;
     const carried = before ? carriedFrom(before) : [];
-    const { order, shownVault, lastVault, holders, countsBenefits } = state;
+    const { order, shownVault, lastVault, holders, assetFilter, countsBenefits } = state;
     close();
     // 前の人に見えていた名前やできることを、次の人に使わない
     if (accessOf !== null && accessOf !== account.accountId) access = new Map();
@@ -520,7 +513,7 @@ export function createLibrary(ports: LibraryPorts) {
     update({
       ...CLOSED,
       status: 'opening',
-      ...(before && { order, shownVault, lastVault, holders, countsBenefits }),
+      ...(before && { order, shownVault, lastVault, holders, assetFilter, countsBenefits }),
     });
     mine.ready = openShelves(mine);
   }
@@ -557,22 +550,27 @@ export function createLibrary(ports: LibraryPorts) {
     const { accountId, remembered } = opened.account;
     update(chosen);
     if (!remembered) return;
-    const { holders, ...plain } = chosen;
+    const { holders, assetFilter, ...plain } = chosen;
     // 残せなくても、画面を閉じるまでは使える
     if (Object.keys(plain).length > 0) {
       void store.keepPreferences(accountId, plain).catch(() => undefined);
     }
-    if (holders) void keepHolders(opened, holders).catch(() => undefined);
+    if (holders) void keepChoice(opened, 'holders', holders).catch(() => undefined);
+    if (assetFilter) void keepChoice(opened, 'assetFilter', assetFilter).catch(() => undefined);
   }
 
-  /** 「だれの分」で選んだ人を、暗号化して端末に残す */
-  async function keepHolders(mine: Opened, holders: readonly Holder[]): Promise<void> {
+  /** 「だれの分」としぼる条件を、暗号化して端末に残す */
+  async function keepChoice<Name extends 'holders' | 'assetFilter'>(
+    mine: Opened,
+    name: Name,
+    chosen: Preferences[Name],
+  ): Promise<void> {
     const [shelf] = mine.shelves;
     if (!shelf) return;
-    const sealed = await sealHolders(shelf.vault, holders);
+    const sealed = await sealChoice(shelf.vault, name, chosen);
     // 待つ間に選び直していれば、そちらを残す
-    if (state.holders !== holders) return;
-    await store.keepPreferences(mine.account.accountId, { holders: sealed });
+    if (state[name] !== chosen) return;
+    await store.keepPreferences(mine.account.accountId, { [name]: sealed });
   }
 
   /** 鍵がこの端末にある人のほかの控えを消す。鍵は、先に消えている。送信待ちは残す */
@@ -666,14 +664,11 @@ export function createLibrary(ports: LibraryPorts) {
     const [failure] = found.filter((each) => each.status === 'rejected');
     if (failure && shelves.length === 0) throw failure.reason;
     const isEnded = ({ vault }: Shelf) => endedIds.has(vault.id);
-    const { holders: sealed, ...plain } = (await remembered) ?? {};
-    const holders =
-      sealed &&
-      (await openHolders(
-        shelves.map(({ vault }) => vault),
-        sealed,
-      ));
-    const chosen = { ...plain, ...(holders && { holders }) };
+    const { holders: people, assetFilter: conditions, ...plain } = (await remembered) ?? {};
+    const keys = shelves.map(({ vault }) => vault);
+    const holders = people && (await openChoice(keys, 'holders', people));
+    const assetFilter = conditions && (await openChoice(keys, 'assetFilter', conditions));
+    const chosen = { ...plain, ...(holders && { holders }), ...(assetFilter && { assetFilter }) };
     if (mine !== opened) return;
     mine.shelves = shelves.filter((shelf) => !isEnded(shelf));
     mine.ended = shelves.filter(isEnded);
@@ -1734,13 +1729,16 @@ export function createLibrary(ports: LibraryPorts) {
     );
     // 待つ間に人が替わっていたら、次の人の選択は変えない
     if (result === null && vaultId !== undefined && opened?.account.accountId === accountId) {
-      // ほかの保管庫か、ほかの人に絞ったままだと、いま登録したものが見えない
+      // ほかの保管庫か、ほかの人か、当てはまらない条件に絞ったままだと、いま登録したものが見えない
       const isHidden = state.shownVault !== null && state.shownVault !== vaultId;
-      const isOthers = isAsset({ product }) && !hasLotOf(product, state.holders);
+      const { holders, filter } = isAsset({ product })
+        ? showing(product, state.holders, state.assetFilter)
+        : { holders: state.holders, filter: state.assetFilter };
       prefer({
         lastVault: vaultId,
         ...(isHidden && { shownVault: null }),
-        ...(isOthers && { holders: [] }),
+        ...(holders !== state.holders && { holders }),
+        ...(filter !== state.assetFilter && { assetFilter: filter }),
       });
     }
     if (result === null) return { status: 'saved', id };

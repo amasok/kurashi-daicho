@@ -19,6 +19,7 @@ import {
 import { shownVaultOf, vaultOf } from '../application/state.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { AssetMoney } from './asset-money.tsx';
+import type { AssetSearch } from './asset-filter.tsx';
 import { VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
 import type { MoneyChoice } from './money-choice.ts';
@@ -42,11 +43,16 @@ const VIEWS = [
 export function MoneyPane({
   shown,
   today,
+  search,
+  Sheet,
   choice,
   onChoice,
   ...pane
 }: TopPaneProps &
   MoneyProps & {
+    search: AssetSearch;
+    /** 狭い画面で、しぼる条件を開くシート */
+    Sheet: TopPaneProps['navigation']['Sheet'] | undefined;
     choice: MoneyChoice;
     onChoice: (choice: MoneyChoice) => void;
   }) {
@@ -101,6 +107,8 @@ export function MoneyPane({
         <AssetMoney
           pane={pane}
           today={today}
+          search={search}
+          Sheet={Sheet}
           way={choice.way}
           onWay={(way) => {
             onChoice({ ...choice, way });

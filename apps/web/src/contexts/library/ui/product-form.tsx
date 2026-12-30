@@ -149,7 +149,7 @@ export function ProductForm({
   /** 登録する種類。まだ選んでいなければ null */
   kind?: Kind | null;
   onKind?: (kind: Kind | null) => void;
-  onAdded?: (kind: Kind) => void;
+  onAdded?: (kind: Kind, id: string) => void;
 }) {
   // 直している間に、ほかの端末で消されても、入力は残す
   const [ready, setReady] = useState(isNew);
@@ -217,7 +217,7 @@ function Form({
   today: CalendarDate;
   onBack: () => void;
   /** 新しく登録した */
-  onAdded?: ((kind: Kind) => void) | undefined;
+  onAdded?: ((kind: Kind, id: string) => void) | undefined;
 }) {
   const [editor] = useState(() => library.edit(id));
   const isNew = editor.start === null;
@@ -331,7 +331,7 @@ function Form({
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
-    if (result.status === 'saved' && isNew) onAdded?.(kind);
+    if (result.status === 'saved' && isNew) onAdded?.(kind, result.id);
     if (result.status !== 'saved' || !shown()) return null;
     // 直したときは、開く前に見ていた製品の画面に戻る
     if (result.id === id) navigation.goBack(productPath(id));

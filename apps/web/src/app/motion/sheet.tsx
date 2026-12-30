@@ -13,10 +13,14 @@ const DOUBLE_PRESS = 350;
  */
 export function Sheet({
   title,
+  label = '登録',
+  closeText = 'やめる',
   onClose,
   children,
 }: {
   title: ReactNode;
+  label?: string;
+  closeText?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -44,7 +48,7 @@ export function Sheet({
     <dialog
       ref={dialog}
       className="sheet-dialog"
-      aria-label="登録"
+      aria-label={label}
       onCancel={(event) => {
         // 消すのは、履歴を戻してから
         event.preventDefault();
@@ -85,7 +89,7 @@ export function Sheet({
         </div>
         {children}
         <button type="button" className="button button-text" onClick={close}>
-          やめる
+          {closeText}
         </button>
       </div>
     </dialog>

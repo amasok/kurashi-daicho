@@ -344,6 +344,8 @@ export interface Preferences {
   readonly lastVault: string | null;
   /** 資産の「だれの分」で選んだ人。空なら「みんな」 */
   readonly holders: readonly Holder[];
+  /** 資産をしぼる条件。空なら、しぼらない */
+  readonly assetFilter: AssetFilter;
   /** 利回りに、株主優待を入れる */
   readonly countsBenefits: boolean;
 }
@@ -351,11 +353,17 @@ export interface Preferences {
 /** 持ち分の持ち主の名前。持ち主を入れていないものは null */
 export type Holder = string | null;
 
-/** 端末に残す形。人の名前は、保管庫の鍵で暗号化する */
-export interface KeptPreferences extends Omit<Preferences, 'holders'> {
-  readonly holders: SealedHolders;
+/** 資産をしぼれる欄 */
+export type AssetFilterField = 'wrapper' | 'currency' | 'type' | 'account' | 'region' | 'sector';
+/** 欄ごとに選んだ名前。口座などの名前が入る。選んでいない欄は入れない */
+export type AssetFilter = Readonly<Partial<Record<AssetFilterField, readonly string[]>>>;
+
+/** 端末に残す形。人と口座などの名前は、保管庫の鍵で暗号化する */
+export interface KeptPreferences extends Omit<Preferences, 'holders' | 'assetFilter'> {
+  readonly holders: SealedChoice;
+  readonly assetFilter: SealedChoice;
 }
-export interface SealedHolders {
+export interface SealedChoice {
   /** どの保管庫の鍵で暗号化したか */
   readonly vaultId: string;
   readonly keyVersion: number;

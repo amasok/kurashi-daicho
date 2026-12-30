@@ -333,6 +333,85 @@
   padding-top: 16px;
 }
 
+/* 検索と「しぼる」 */
+.asset-find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+
+.view-switch + .asset-find {
+  padding-top: 16px;
+}
+
+.asset-find > .find {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+
+.asset-find > .find .icon {
+  top: 14px;
+  left: 14px;
+}
+
+.asset-find > .button {
+  min-height: 50px;
+}
+
+.filter-panel {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.active-conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+
+.active-conditions[data-empty='true'] {
+  padding-bottom: 0;
+}
+
+.active-conditions:focus {
+  outline: none;
+}
+
+.active-conditions p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.active-conditions button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 14px;
+  text-align: start;
+}
+
+/* 口座の名前が入ることがある */
+.active-conditions button > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.active-conditions .clear {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  border-color: transparent;
+}
+
 .asset-groups {
   display: flex;
   flex-direction: column;
@@ -603,6 +682,8 @@
 /* 配当 */
 
 .dividends .holder-filter,
+.dividends .active-conditions,
+.product-form .active-conditions,
 .dividends > .filter,
 .stack-tight > .filter {
   padding: 0;
