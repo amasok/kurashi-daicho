@@ -253,6 +253,8 @@ function Form({
   /** 現金・預金。登録では、名前・持ち主・残高だけを聞く */
   const holdsCash = takes('asset') && isCash(input.asset);
   const [detailed, setDetailed] = useState(!isNew || isTodo);
+  /** 種類を替える前に打ったものは、隠れたまま保存しないように、見せておく */
+  const hidesDetails = isNew && holdsCash && !input.nickname.trim() && !input.note.trim();
   /**
    * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
    * 見せたものと違う保管庫に入れないため
@@ -599,7 +601,7 @@ function Form({
               くわしく入れる
             </button>
           )}
-          <div id={detailsId} className="stack" hidden={!detailed || (isNew && holdsCash)}>
+          <div id={detailsId} className="stack" hidden={!detailed || hidesDetails}>
             {input.first && !isContract && (
               <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
             )}

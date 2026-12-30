@@ -33,7 +33,9 @@ test('はじめは見せず、鍵を開いて広げ、押すだけで狭める',
   await expect(card(page)).not.toContainText(OLD);
 
   await choose(page, '値段の更新だけ');
-  await expect(page.getByText('数・買値・持ち主・口座と、現金・預金は見せません。心当たりが')).toBeVisible();
+  await expect(
+    page.getByText('数・買値・持ち主・口座と、現金・預金は見せません。心当たりが'),
+  ).toBeVisible();
   await fits(page);
   await unlock(page, recoveryKey);
   await expect(card(page)).toContainText('資産：値段の更新だけ');

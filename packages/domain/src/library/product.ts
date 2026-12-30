@@ -893,7 +893,7 @@ type Fields = Readonly<Record<string, unknown>>;
 type Check = (value: unknown) => boolean;
 
 const MAX_PAGES = 100_000;
-const MAX_TIME = 8.64e15;
+export const MAX_TIME = 8.64e15;
 /** 知らない項目も、たどる処理があふれない深さまでにする */
 const MAX_DEPTH = 32;
 

@@ -4,7 +4,7 @@ import type { CalendarDate } from './calendar-date.ts';
 import { without } from './entries.ts';
 import { balanceKey } from './items.ts';
 import { accepts, kindOf } from './kinds.ts';
-import { type Balance, MAX_BALANCE, type NewerProduct, type Product } from './product.ts';
+import { type Balance, MAX_BALANCE, MAX_TIME, type NewerProduct, type Product } from './product.ts';
 import { datedWithin } from './quote-limit.ts';
 import { sized } from './record-input.ts';
 
@@ -85,8 +85,9 @@ export function setBalance(
   if (!isBalance(balance.amount)) return 'invalid';
   if (before !== undefined && !balances.some(({ on }) => on === before)) return 'changed';
   const replaced = balances.filter(({ on }) => on === balance.on || on === before);
-  // 時計のずれた端末で入れたものを直しても、直したほうを後とみなす
-  const checkedAt = Math.max(now, ...replaced.map((each) => each.checkedAt + 1));
+  // 時計のずれた端末で入れたものを直しても、直したほうを後とみなす。記録として読める時刻は超えない
+  const later = Math.max(now, ...replaced.map((each) => each.checkedAt + 1));
+  const checkedAt = Math.min(MAX_TIME, later);
   const source = balances.find(({ on }) => on === (before ?? balance.on));
   const entered: Balance = { ...source, ...balance, checkedAt };
   const kept = datedWithin(

@@ -667,8 +667,9 @@ export function withNewAsset(
   const bond = bondInput(given, undefined);
   if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
   if (cheapCoin && !isCrypto({ type })) return 'invalid-asset';
-  const { name, nickname, note } = product;
-  if (hasAccountNumber({ type }, { name, nickname, note })) return 'account-number';
+  const { name, nickname, note, links = [] } = product;
+  const texts = [name, nickname, note, ...links.map((link) => link.name)];
+  if (hasAccountNumber({ type }, texts)) return 'account-number';
   const typed = assetProblemOr(withAsset(product, { type, currency, cheapCoin, bond }, at));
   if (typeof typed === 'string') return typed;
   const entered = withFirstBalance(typed, { balance, balanceOn }, today, at);

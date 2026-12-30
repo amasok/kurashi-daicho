@@ -81,6 +81,16 @@ describe('残高の更新', () => {
     );
   });
 
+  it('送り直しても、書く前の残高との差を返す', async () => {
+    const { update } = await start();
+    const given = { balance: 2_419_130, balanceOn: '2026-12-26' };
+    const compared = '"previous":{"amount":241913,"on":"2026-12-18"},"change":2177217}';
+    expect(await update(given)).toContain(compared);
+    const again = await update(given);
+    expect(again).toContain('"unchanged":true');
+    expect(again).toContain(compared);
+  });
+
   it('まだ残高のないものも頼み、差は返さない', async () => {
     const { agent, update } = await start({ ...CASH, balances: undefined });
     expect((await list(agent)).assets).toMatchObject([{ stale: ['balance'] }]);
@@ -174,6 +184,10 @@ describe('足す・直す', () => {
     [adding({}, { name: '貯金 123-4567' }), '口座番号'],
     [adding({}, { nickname: '１２３４５６７' }), '口座番号'],
     [adding({}, { note: '普通 1234567' }), '口座番号'],
+    [
+      adding({}, { links: [{ type: 'other', name: '普通 1234567', url: 'https://example.com/' }] }),
+      '口座番号',
+    ],
     [adding({ currency: 'usd' }), '組み合わせが違います'],
     [adding({ sector: '銀行' }), '組み合わせが違います'],
     [adding({}, { lots: [{ quantity: 1 }] }), '組み合わせが違います'],
@@ -210,6 +224,22 @@ describe('足す・直す', () => {
   });
 });
 
+it('人が打った続く数字は、送り返しても断らず、ほかの項目を直せる', async () => {
+  const link = { id: crypto.randomUUID(), type: 'other', url: 'https://example.com/' };
+  const { agent, id, saved } = await start({
+    ...{ ...CASH, name: '貯金 2026-12-31', links: [{ ...link, name: '控え 2026-12-31' }] },
+  });
+  const edit = async (change: object) =>
+    (await agent.result('update_product', { id, version: await version(id), ...change })).text;
+  await edit({
+    ...{ name: '貯金 2026-12-31', nickname: 'ふだん' },
+    links: [{ id: link.id, name: '控え 2026-12-31' }],
+  });
+  expect(await saved()).toMatchObject({ name: '貯金 2026-12-31', nickname: 'ふだん' });
+  expect(await edit({ name: '貯金 1234567' })).toContain('口座番号');
+  expect(await edit({ links: [{ id: link.id, name: '普通 1234567' }] })).toContain('口座番号');
+});
+
 describe('資産をすべては見せないトークン', () => {
   const given = { balance: 1, balanceOn: '2026-12-26' };
   /** 道具ごとの呼び方。`id` には、現金・預金か、どこにもないものを入れる */
@@ -219,6 +249,10 @@ describe('資産をすべては見せないトークン', () => {
       ['find_products', { query: 'ほしぞら' }],
       ['get_product', { id }],
       ['update_product', { id, version: 1, name: '別の名前' }],
+      ['update_product', { id, version: 1, asset: { holder: 'みお' } }],
+      ['add_product', { kind: 'asset', name: CASH.name, asset: { type: 'cash' } }],
+      ['record_stock_split', { id, on: '2026-12-01', from: 1, to: 2 }],
+      ['set_fund_plan', { id, monthly: { stop: true } }],
       ['delete_product', { id, version: 1, name: CASH.name }],
       ['record_trade', { id, kind: 'buy', quantity: 1, price: 1 }],
       ['record_purchase', { id, price: 1 }],

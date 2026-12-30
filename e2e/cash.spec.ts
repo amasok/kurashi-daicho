@@ -48,7 +48,13 @@ test('口座の名前・持ち主・残高だけで登録し、入れ直すと�
   await signUp(page, 'e2e-483@example.com');
   await tab(page, '一覧').click();
   await startNew(page, '資産');
+  // 種類を替える前に打ったメモは、隠れたまま保存しない
+  await button(page, 'くわしく入れる').click();
+  await page.getByLabel('メモ', { exact: true }).fill('架空のメモ');
   await page.getByRole('radio', { name: '現金・預金', exact: true }).check();
+  await expect(page.getByLabel('メモ', { exact: true })).toBeVisible();
+  await page.getByLabel('メモ', { exact: true }).fill('');
+  await expect(page.getByLabel('メモ', { exact: true })).toBeHidden();
   // 持ち分・値段・配当は聞かず、口座番号を入れないように書いてある
   await expect(main(page).getByLabel(/買値|株数|証券コード|セクター/)).toHaveCount(0);
   await expect(main(page)).toContainText('口座番号');

@@ -69,6 +69,13 @@ describe('残高', () => {
     expect(latestBalance(fixed, TODAY)?.checkedAt).toBeGreaterThan(NOW + 48 * HOUR);
   });
 
+  it('確かめた時刻が上限の残高も直せて、記録として読める', () => {
+    const last = { on: date('2026-12-28'), amount: 1, checkedAt: 8.64e15 };
+    const fixed = made(set({ ...cash, balances: [last] }, '2026-12-28', 2));
+    expect(parseProduct(JSON.stringify(fixed)).status).toBe('editable');
+    expect(latestBalance(fixed, TODAY)?.amount).toBe(2);
+  });
+
   it('上限を超えたら古いものから間引き、いまの残高は残る', () => {
     const start = date('2020-01-01');
     let product = without(cash, 'balances') as Product;
@@ -203,8 +210,8 @@ describe('記録の形の版', () => {
     const parsed = parseProduct(
       JSON.stringify({ ...cash, balances: [{ on: '2026-12-28', amount: -5, checkedAt: 1 }] }),
     );
-    if (parsed.status === 'editable') expect(latestBalance(parsed.product, TODAY)).toBeUndefined();
-    else expect(parsed.status).toBe('invalid');
+    if (parsed.status !== 'editable') throw new Error(parsed.status);
+    expect(latestBalance(parsed.product, TODAY)).toBeUndefined();
   });
 });
 

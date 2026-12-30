@@ -51,7 +51,5 @@ export function cashOf(product: AnyProduct, today: CalendarDate) {
 /** 口座番号を書きやすい所。ほかの資産では、名前にもコードなどの数字が入るので、現金・預金だけで断る */
 export const hasAccountNumber = (
   asset: Product['asset'],
-  given: Readonly<Record<'name' | 'nickname' | 'note', string | null | undefined>>,
-): boolean =>
-  isCash(asset) &&
-  [given.name, given.nickname, given.note].some((text) => text != null && hasLongNumber(text));
+  texts: readonly (string | null | undefined)[],
+): boolean => isCash(asset) && texts.some((text) => text != null && hasLongNumber(text));

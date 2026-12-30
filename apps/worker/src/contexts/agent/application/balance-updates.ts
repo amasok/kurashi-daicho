@@ -1,4 +1,6 @@
 import {
+  type Balance,
+  balanceChange,
   type CalendarDate,
   latestBalance,
   needsBalance,
@@ -75,17 +77,22 @@ export function withGivenBalance(
   const on = balanceOn as CalendarDate;
   if (on > today) return { refusal: 'future-date' };
   const last = latestBalance(product, today);
-  const previous = shownBalance(product, today);
-  if (last && on < last.on) return { refusal: 'older-balance', lastBalance: previous };
-  const balance = {
+  const comparedTo = (previous: Balance | undefined): EnteredBalance => ({
     ...{ amount, on },
-    ...(previous && { previous, change: amount - previous.amount }),
-  };
+    ...(previous && {
+      previous: { amount: previous.amount, on: previous.on },
+      change: amount - previous.amount,
+    }),
+  });
+  if (last && on < last.on) {
+    return { refusal: 'older-balance', lastBalance: shownBalance(product, today) };
+  }
   if (last?.on === on && last.amount === amount && isJustChecked(last.checkedAt, at)) {
-    return { after: product, balance };
+    // 応答だけが失われて送り直されたときも、差で間違いに気づけるように、その前の残高と比べる
+    return { after: product, balance: comparedTo(balanceChange(product, today)?.from) };
   }
   const after = assetProblemOr(setBalance(product, { on, amount }, at));
   if (typeof after === 'string') return { refusal: after };
   const { agent } = product;
-  return { after: agent ? { ...after, agent } : after, balance };
+  return { after: agent ? { ...after, agent } : after, balance: comparedTo(last) };
 }

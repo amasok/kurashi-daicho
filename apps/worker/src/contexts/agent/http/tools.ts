@@ -232,7 +232,7 @@ const REFUSALS = {
   'not-cash':
     'これは現金・預金ではないので、balance と balanceOn を使えません。list_stale_assets の stale に balance があるものか、asset の type が cash のものに渡してください。',
   'account-number':
-    '現金・預金の name・nickname・note に、口座番号のような続く数字は入れられません。番号を除いて、「生活費」のような呼び方で渡してください。',
+    '現金・預金の name・nickname・note に、口座番号のような続く数字は入れられません (リンクの名前も。日付や金額も、続けて書くと当たることがあります)。番号を除いて、「生活費」のような呼び方で渡してください。',
   'older-balance':
     'balanceOn が、いまの残高の日 (lastBalance の on) より前です。新しい残高を調べ直してください。人が後の日の残高を入れてあるなら、更新は要りません。',
   'dividends-on-crypto':
