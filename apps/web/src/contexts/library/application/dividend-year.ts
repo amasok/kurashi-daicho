@@ -4,6 +4,7 @@ import {
   type Asset,
   bondOf,
   type CalendarDate,
+  type Dividend,
   type DividendRecord,
   dividendsOf,
   dollarAmountInYen,
@@ -13,7 +14,7 @@ import {
   nextPaidIn,
   paidByLot,
   paysDividends,
-  wasEntitled,
+  plannedByLot,
 } from '@torisetsu/domain/library';
 import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { type AssetKeeper, isOneOf, showsMoney } from './assets.ts';
@@ -21,8 +22,8 @@ import type { DividendRow } from './dividends.ts';
 import type { Holder } from './ports.ts';
 import type { ProductEntry } from './state.ts';
 
-// 配当の、暦の 1 年の月ごとの額 (docs/assets.md の「月ごとの棒」)。入った額は記録から、これからの額は
-// `dividendRows` から求める
+// 配当の、暦の 1 年の月ごとの額 (docs/assets.md の「月ごとの棒」)。入った額は、記録と、記録のない過ぎた予定から、
+// これからの額は `dividendRows` から求める
 
 /**
  * 手取りを、その日のレートで円にする。その日のレートがなければ、ほかの日のもので埋めない
@@ -42,22 +43,25 @@ export const receivedYen = (
  * - `count`: 手取りがなく、もらえる日の株数も分からないので、計算できない
  * - `rate`: その日のレートが分からない
  * - `share`: しぼった分がいくらか、分けられない
+ * - `past`: 去年の予定で、記録がない。予定は毎年変わるので、いまの予定からは計算しない
  */
-export type UnpaidReason = 'count' | 'rate' | 'share';
+export type UnpaidReason = 'count' | 'rate' | 'share' | 'past';
 
 type Found =
-  | { readonly yen: number; readonly way: 'received' | 'shared' | 'computed' }
+  | { readonly yen: number; readonly way: 'received' | 'shared' | 'computed' | 'assumed' }
   | { readonly reason: UnpaidReason };
 
-/** しぼった後に残る、入った額の記録 1 件 */
+/** しぼった後に残る、入った額の記録 1 件か、記録のない過ぎた予定の 1 か月分 */
 export interface PaidDividend {
   readonly entry: ProductEntry;
+  /** 記録がなければ、予定の月の終わりの日 */
   readonly on: CalendarDate;
   /**
    * 円の手取りか、額に入れられないわけ
    * - `received`: 記録した手取り
    * - `shared`: 記録した手取りを、もらえる日の持ち分の割合で分けた目安
    * - `computed`: 手取りの記録がないので、1 株あたりの額と、もらえる日の株数から計算した目安
+   * - `assumed`: 記録がないので、予定の額と、もらえる日の株数から計算した目安
    */
   readonly found: Found;
 }
@@ -112,18 +116,67 @@ function foundIn(
     : { reason: 'share' };
 }
 
-/** 見せる記録。ゴミ箱のものと、先の日付のものは入れない */
-const paidLogOf = (entry: ProductEntry, today: CalendarDate): readonly DividendRecord[] => {
-  const { product } = entry;
-  const isShown = product.deletedAt === undefined && paysDividends(product) && showsMoney(entry);
-  return isShown ? (product.dividendLog ?? []).filter(({ on }) => on <= today) : [];
-};
+/**
+ * 記録のない予定の、1 か月分の額
+ * @param on 予定の月の終わりの日。ドル建ては、この日のレートで円にする
+ * @returns もらえる日に、残した持ち分を持っていなければ undefined
+ */
+function assumedIn(
+  product: ProductEntry['product'],
+  plans: readonly Dividend[],
+  on: CalendarDate,
+  isKept: readonly boolean[],
+  rates: readonly UsdRate[],
+  historyOf: ReturnType<typeof historiesIn>,
+): Found | undefined {
+  const usdSen = rateOn(rates, on)?.sen;
+  const nets = plans.flatMap((plan) =>
+    plannedByLot(product, plan, on, usdSen, historyOf).filter((_, index) => isKept[index]),
+  );
+  if (nets.every((net) => net === 0)) return undefined;
+  if (isDollar(product.asset) && usdSen === undefined) return { reason: 'rate' };
+  return nets.every(isKnown) ? { yen: sum(nets), way: 'assumed' } : { reason: 'count' };
+}
+
+/** 去年と今年の過ぎた月のうち、予定があって、その月に入った記録のないもの */
+function unrecordedIn(
+  entry: ProductEntry,
+  log: readonly DividendRecord[],
+  today: CalendarDate,
+): { readonly on: CalendarDate; readonly plans: readonly Dividend[] }[] {
+  if (!isShown(entry)) return [];
+  const dividends = dividendsOf(entry.product);
+  const months = new Set(dividends.map(({ month }) => month));
+  const logged = new Set(log.map(({ on }) => on.slice(0, 7)));
+  const start = `${String(yearOf(today) - 1)}-01-01` as CalendarDate;
+  return Array.from({ length: 12 + monthOf(today) - 1 }, (_, index) => addMonths(start, index))
+    .filter((first) => {
+      // 予定の月とは 1 か月ずれて入ることがある。その月にも予定があれば、そちらの分とみなす
+      const isRecorded = [-1, 0, 1].some((shift) => {
+        const near = addMonths(first, shift);
+        return logged.has(near.slice(0, 7)) && (shift === 0 || !months.has(monthOf(near)));
+      });
+      return months.has(monthOf(first)) && first.slice(0, 7) <= lastMonthOf(entry) && !isRecorded;
+    })
+    .map((first) => ({
+      on: addDays(addMonths(first, 1), -1),
+      plans: dividends.filter(({ month }) => month === monthOf(first)),
+    }));
+}
+
+/** ゴミ箱のものと、額を読めないものは見せない */
+const isShown = (entry: ProductEntry): boolean =>
+  entry.product.deletedAt === undefined && paysDividends(entry.product) && showsMoney(entry);
+/** 見せる記録。先の日付のものは入れない */
+const paidLogOf = (entry: ProductEntry, today: CalendarDate): readonly DividendRecord[] =>
+  isShown(entry) ? (entry.product.dividendLog ?? []).filter(({ on }) => on <= today) : [];
 /** 見せる記録が 1 つでもあるか */
 export const hasPaid = (entries: readonly ProductEntry[], today: CalendarDate): boolean =>
   entries.some((entry) => paidLogOf(entry, today).length > 0);
 
 /**
- * 実際に入った額。手放したものと、売り切ったものの分も入る
+ * 実際に入った額。手放したものと、売り切ったものの分も入る。今年の過ぎた予定は、記録がなくても、もらえる日まで
+ * 持っていれば入れる
  * @param entries 絞っている保管庫のもの
  * @param chosen `holderChoice` の `chosen`
  * @param rates 端末にある、すべてのレート
@@ -139,7 +192,8 @@ export function listPaid(
   return entries.flatMap((entry): PaidDividend[] => {
     const { product } = entry;
     const log = paidLogOf(entry, today);
-    if (log.length === 0) return [];
+    const unrecorded = unrecordedIn(entry, log, today);
+    if (log.length === 0 && unrecorded.length === 0) return [];
     const { lots = [] } = product;
     // 持ち分を消した銘柄は、だれのものだったか分からない。残っていないことにはせず、数だけを伝える
     const isKept =
@@ -148,10 +202,17 @@ export function listPaid(
         : [keeps(product, undefined), ...(chosen.length > 0 ? [false] : [])];
     if (!isKept.includes(true)) return [];
     const historyOf = historiesIn(product);
-    return log.flatMap((record) => {
-      const found = foundIn(product, record, isKept, rates, historyOf);
-      return found ? [{ entry, on: record.on, found }] : [];
-    });
+    return [
+      ...log.map((record) => ({
+        on: record.on,
+        found: foundIn(product, record, isKept, rates, historyOf),
+      })),
+      ...unrecorded.map(({ on, plans }) => {
+        const found = assumedIn(product, plans, on, isKept, rates, historyOf);
+        const isPast = found && yearOf(on) < yearOf(today);
+        return { on, found: isPast ? ({ reason: 'past' } as const) : found };
+      }),
+    ].flatMap(({ on, found }) => (found ? [{ entry, on, found }] : []));
   });
 }
 
@@ -163,12 +224,14 @@ const inMonth = (year: number, month: number): string =>
 /** 選べる年。記録のあるいちばん古い年から、来年まで */
 export function dividendYears(paid: readonly PaidDividend[], today: CalendarDate): number[] {
   const now = yearOf(today);
-  const first = paid.reduce((least, { on }) => Math.min(least, yearOf(on)), now);
+  const first = paid
+    .filter((each) => !isFor(each, 'past'))
+    .reduce((least, { on }) => Math.min(least, yearOf(on)), now);
   return Array.from({ length: now + 2 - first }, (_, index) => first + index);
 }
 
 interface Sums {
-  /** 実際に入った、手取り */
+  /** 実際に入った手取りと、記録のない過ぎた予定 */
   readonly paid: number;
   /** これから入る予定の、税引き後の目安 */
   readonly planned: number;
@@ -179,8 +242,6 @@ export interface DividendYearMonth extends Sums {
   readonly month: number;
   /** `paid` に、計算したか分けた目安が入っている */
   readonly isAbout: boolean;
-  /** 予定の月を過ぎたのに、その月の記録がない銘柄 */
-  readonly unrecorded: readonly ProductEntry[];
 }
 export interface DividendYear {
   /** 1 月から 12 月まで */
@@ -195,10 +256,14 @@ export interface DividendYear {
   readonly undated: number;
   /** 円に直せない優待の数 */
   readonly unpriced: number;
-  /** 額に入れられなかった記録の数 */
+  /** 額に入れられなかった記録と予定の数 */
   readonly missing: Readonly<Record<UnpaidReason, number>>;
   /** `total.paid` のうち、手取りの記録がなく、計算した円 */
   readonly computed: number;
+  /** 記録がなく、予定から計算して `total.paid` に入れたもの。古い月から */
+  readonly assumed: readonly PaidDividend[];
+  /** `assumed` の円の合計 */
+  readonly assumedYen: number;
   /** しぼった分だけに分けた目安が、入った額に入っているか */
   readonly isShared: boolean;
   /** ドルで入って、円に直したものがあるか */
@@ -207,7 +272,7 @@ export interface DividendYear {
 
 /**
  * @param rows 選んだ人の、条件に当てはまる持ち分 (`dividendRows`)
- * @param paid 同じ人と条件でしぼった記録 (`listPaid`)
+ * @param paid 同じ人と条件でしぼった、入った額 (`listPaid`)
  * @param stacks 優待も積むか
  */
 export function dividendYear(
@@ -231,15 +296,16 @@ export function dividendYear(
     };
     return {
       ...{ month, ...sums, total: sums.paid + sums.planned + sums.benefit },
-      isAbout: paidThen.some((each) => isWay(each, 'computed') || isWay(each, 'shared')),
-      unrecorded: rows
-        .filter((row) => isUnrecorded(row, year, month, today))
-        .map(({ entry }) => entry),
+      isAbout: paidThen.some(
+        ({ found }) => 'way' in found && ['computed', 'shared', 'assumed'].includes(found.way),
+      ),
     };
   });
   const sumOf = (name: keyof Sums) => sum(months.map((each) => each[name]));
-  const count = (reason: UnpaidReason) =>
-    mine.filter(({ found }) => 'reason' in found && found.reason === reason).length;
+  const count = (reason: UnpaidReason) => mine.filter((each) => isFor(each, reason)).length;
+  const assumed = mine
+    .filter((each) => isWay(each, 'assumed'))
+    .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
   return {
     ...{ months, isPlanned, isStacked },
     total: {
@@ -248,16 +314,24 @@ export function dividendYear(
     },
     undated: isStacked ? sum(rows.map((row) => row.benefitMonths.undated)) : 0,
     unpriced: isStacked ? sum(rows.map(({ benefits }) => benefits.unpriced)) : 0,
-    missing: { count: count('count'), rate: count('rate'), share: count('share') },
+    missing: {
+      ...{ count: count('count'), rate: count('rate') },
+      ...{ share: count('share'), past: count('past') },
+    },
+    assumed,
+    assumedYen: sum(assumed.map(yenOf)),
     computed: sum(mine.filter((each) => isWay(each, 'computed')).map(yenOf)),
     isShared: mine.some((each) => isWay(each, 'shared')),
     hasDollars: mine.some(({ entry, found }) => isDollar(entry.product.asset) && 'yen' in found),
   };
 }
 
-const yenOf = ({ found }: PaidDividend): number => ('yen' in found ? found.yen : 0);
+export const yenOf = ({ found }: PaidDividend): number => ('yen' in found ? found.yen : 0);
 const isWay = ({ found }: PaidDividend, way: Extract<Found, { way: string }>['way']): boolean =>
   'way' in found && found.way === way;
+
+const isFor = ({ found }: PaidDividend, reason: UnpaidReason): boolean =>
+  'reason' in found && found.reason === reason;
 
 const lastMonthOf = ({ product }: ProductEntry): string =>
   bondOf(product.asset)?.maturesOn.slice(0, 7) ?? '9999-12';
@@ -274,28 +348,4 @@ function plannedIn({ entry, lots }: DividendRow, year: number, today: CalendarDa
         : inMonth(year, dividend.month) <= lastMonthOf(entry),
     )
     .map(({ dividend: { month }, net }) => ({ month, net }));
-}
-
-/** 今年の過ぎた月に予定があって、もらえたはずなのに、記録がないか */
-function isUnrecorded(
-  { entry: { product }, entry, held }: DividendRow,
-  year: number,
-  month: number,
-  today: CalendarDate,
-): boolean {
-  const at = inMonth(year, month);
-  if (year !== yearOf(today) || month >= monthOf(today) || at > lastMonthOf(entry)) return false;
-  const plans = new Set(dividendsOf(product).map((dividend) => dividend.month));
-  if (!plans.has(month)) return false;
-  // 予定の月とは 1 か月ずれて入ることがある。その月にも予定があれば、そちらの分とみなす
-  const first = `${at}-01` as CalendarDate;
-  const isRecorded = ({ on }: DividendRecord) =>
-    on.slice(0, 7) === at ||
-    ([-1, 1].some((months) => addMonths(first, months).slice(0, 7) === on.slice(0, 7)) &&
-      !plans.has(monthOf(on)));
-  const last = addDays(addMonths(first, 1), -1);
-  return (
-    !paidLogOf(entry, today).some(isRecorded) &&
-    held.some(({ start }) => wasEntitled(product, start, last))
-  );
 }

@@ -113,6 +113,15 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
     const on = `${String(year)}-${String(past).padStart(2, '0')}-05`;
     if (process.env.MONTH_SHOTS) await record(page, on, '10', String(past * past * 3210));
   }
+  // 記録のない、過ぎた月の予定。1 月には、過ぎた月がない
+  if (month > 1) {
+    await register(page, 'こもれび製菓', '100');
+    await plan(page, '70', month - 1);
+    if (process.env.MONTH_SHOTS && month > 4) {
+      await register(page, 'あさひ製紙', '100');
+      await plan(page, '65', month - 4);
+    }
+  }
   await sent(page);
 
   await tab(page, 'お金').click();
@@ -124,6 +133,16 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
   await expect(row(month)).toHaveText(['12,345', '20,000', '3,000', '35,345']);
   await expect(page.locator('.month-bars [data-part]')).not.toHaveCount(0);
   await expect(monthly).toContainText('権利が決まる月');
+  const assumed = monthly.getByText(/^予定の額で計算した \d 件を見る$/);
+  await expect(assumed).toHaveCount(month > 1 ? 1 : 0);
+  if (month > 1) {
+    await expect(row(month - 1).first()).toHaveText(/^約 /);
+    await expect(monthly).toContainText('実際の額を入れると、置き換わります');
+    await assumed.click();
+    await expect(
+      monthly.getByRole('link', { name: `こもれび製菓 ${String(month - 1)}月` }),
+    ).toContainText('約\u00a07,000円');
+  }
   await look(page, 'this-year');
 
   // 優待を外すと、棒・合計・一覧のどれからも消える
@@ -149,6 +168,7 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
   await years.selectOption(String(year - 1));
   await expect(row(6)).toHaveText(['約 5,500']);
   await expect(monthly).toContainText('計算した額が約\u00a05,500円入っています');
+  await expect(monthly).toContainText('前の年の実績は、記録した分だけです');
   await expect(benefits).toHaveCount(0);
   await look(page, 'last-year');
 

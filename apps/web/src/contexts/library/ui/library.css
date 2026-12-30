@@ -836,6 +836,7 @@
 .month-bars {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
+  container-type: inline-size;
 }
 
 .month-bars > div {
@@ -851,7 +852,7 @@
   padding-top: 32px;
 }
 
-/* 狭い画面では、単位を次の行に送って、隣の額と重ならないようにする */
+/* 棒の幅が狭いときは、単位を次の行に送って、隣の額と重ならないようにする。広い画面でも、2 列に並ぶと狭くなる */
 .month-yen {
   font-size: 11px;
   font-weight: 700;
@@ -941,16 +942,18 @@
     flex-wrap: wrap;
   }
 
+  .month-table {
+    font-size: 13px;
+  }
+}
+
+@container (width >= 480px) {
   .month-yen {
     font-size: 12px;
   }
 
   .month-yen > span {
     display: inline;
-  }
-
-  .month-table {
-    font-size: 13px;
   }
 }
 

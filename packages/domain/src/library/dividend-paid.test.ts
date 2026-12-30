@@ -1,6 +1,6 @@
-// 手取りの分からない入った額を、もらえる日の株数から計算する (docs/assets.md の「月ごとの棒」)。中身は架空のもの
+// 手取りの分からない入った額と、記録のない予定を、もらえる日の株数から計算する (docs/assets.md の「月ごとの棒」)。中身は架空のもの
 import { describe, expect, it } from 'vitest';
-import { paidByLot } from './dividend-paid.ts';
+import { paidByLot, plannedByLot } from './dividend-paid.ts';
 import { quantityOn } from './holding.ts';
 import type { Dividend, Lot, Product, StockSplit, Trade } from './product.ts';
 import { careIdOf, date } from './test-support.ts';
@@ -144,5 +144,49 @@ describe('手取りのない記録の、税引き後の目安', () => {
     // 50 ドル × 150 円から、10 % を引く
     expect(paidByLot(made, paid, 15_000)).toEqual([6750]);
     expect(paidByLot(made, paid)).toEqual([undefined]);
+  });
+});
+
+describe('記録のない予定の、税引き後の目安', () => {
+  const lots = [lot(1, 100, { wrapper: 'nisa-growth' })];
+  const june = plan(6, '03-28');
+  const on = date('2025-06-30');
+
+  it('もらえる日の株数で、持ち分ごとに、記録と同じ税で計算する', () => {
+    const made = product({
+      lots: [...lots, lot(2, 100, { wrapper: 'specific' }), lot(3, 9, { boughtOn: on })],
+      trades: [trade('sell', '2025-04-10', 100)],
+    });
+    expect(plannedByLot(made, june, on)).toEqual([5000, 3984, 0]);
+    // 日が分からなければ、月の終わりの日で数える
+    expect(plannedByLot(made, plan(6), on)).toEqual([0, 3984, 358]);
+  });
+
+  it('もらえる日の後に分割があれば、予定の額を、分割の前に戻してから掛ける', () => {
+    // 100 株 × 50 円が、300 株 × 16.6667 円になった
+    const after = { ...june, amount: 16.6667 };
+    const change = { id: june.id, before: 50, after: 16.6667 };
+    const three = split('2025-05-01', 3, [1]);
+    const of = (stockSplit: StockSplit, each = after) =>
+      plannedByLot(product({ lots, stockSplits: [stockSplit] }), each, on);
+    expect(of({ ...three, dividends: [change] })).toEqual([5000]);
+    // 直した後に、エージェントが新しい額を入れた
+    expect(of({ ...three, dividends: [change] }, { ...june, amount: 20 })).toEqual([6000]);
+    expect(of(three, { ...june, amount: 20 })).toEqual([6000]);
+    // 分割がもらえる日より前なら、どちらも後の数
+    expect(of(split('2025-03-03', 3, [1]), { ...june, amount: 20 })).toEqual([6000]);
+    // まだ当てていない分割は、額も直していない
+    expect(of({ ...three, done: false }, june)).toEqual([5000]);
+  });
+
+  it('手放した日より後が、もらえる日なら 0 円にする', () => {
+    const of = (disposedOn: string) =>
+      plannedByLot(product({ lots, disposedOn: date(disposedOn) }), june, on);
+    expect([of('2025-03-27'), of('2025-03-29')]).toEqual([[0], [5000]]);
+  });
+
+  it('株数を戻せなければ、分からないとする', () => {
+    const made = product({ lots, trades: [trade('adjust', '2025-05-01', 300)] });
+    expect(plannedByLot(made, june, on)).toEqual([undefined]);
   });
 });

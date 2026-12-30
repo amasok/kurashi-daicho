@@ -16,6 +16,7 @@ import {
   dividendYear,
   dividendYears,
   listPaid,
+  yenOf,
 } from '../src/contexts/library/application/dividend-year.ts';
 import {
   benefitsOfRows,
@@ -31,6 +32,7 @@ const day = (text: string) => text as CalendarDate;
 const TODAY = day('2026-06-15');
 const RATES: readonly UsdRate[] = [
   { on: day('2026-03-02'), sen: 15_000 },
+  { on: day('2026-04-30'), sen: 15_000 },
   { on: day('2026-06-12'), sen: 16_000 },
 ];
 let count = 0;
@@ -87,13 +89,14 @@ type Shown = ReturnType<typeof yearOf>;
 /** 0 でない月だけ */
 const monthsOf = ({ months }: Shown, name: 'paid' | 'planned' | 'benefit') =>
   Object.fromEntries(months.flatMap((each) => (each[name] ? [[each.month, each[name]]] : [])));
-const unrecordedIn = ({ months }: Shown) =>
-  months.flatMap(({ month, unrecorded }) => unrecorded.map(({ id }) => `${String(month)} ${id}`));
+/** 記録がなく、予定から計算したもの */
+const assumedIn = ({ assumed }: Shown) =>
+  assumed.map((each) => `${each.on} ${each.entry.id} ${String(yenOf(each))}`);
 
 describe('実績と予想', () => {
   const PLANS = [pay(3), pay(6), pay(9)];
 
-  it('入った額は記録の月に、これからの額は予定の月に置く。過ぎた月の予定は、棒に入れず「記録なし」にする', () => {
+  it('入った額は記録の月に、これからの額は予定の月に置く。過ぎた月の予定は、記録がなければ、予定の額で実績に入れる', () => {
     const shown = yearOf([
       entry('ほしぞら食品', { lots: [lot('はると', 100)], dividends: PLANS }),
       entry('みどり銀行', {
@@ -101,10 +104,12 @@ describe('実績と予想', () => {
         dividendLog: [paid('2026-03-10', 900), paid('2025-09-10', 800)],
       }),
     ]);
-    expect(monthsOf(shown, 'paid')).toEqual({ 3: 900 });
+    expect(monthsOf(shown, 'paid')).toEqual({ 3: 1900 });
     expect(monthsOf(shown, 'planned')).toEqual({ 6: 2000, 9: 2000 });
-    expect(unrecordedIn(shown)).toEqual(['3 ほしぞら食品']);
-    expect(shown.total).toMatchObject({ paid: 900, planned: 4000, total: 4900 });
+    expect(assumedIn(shown)).toEqual(['2026-03-31 ほしぞら食品 1000']);
+    expect(shown).toMatchObject({ assumedYen: 1000, computed: 0 });
+    expect(shown.months.flatMap(({ month, isAbout }) => (isAbout ? [month] : []))).toEqual([3]);
+    expect(shown.total).toMatchObject({ paid: 1900, planned: 4000, total: 5900 });
   });
 
   it('今月もう入っていれば、その銘柄の今月の予定は数えない', () => {
@@ -114,7 +119,7 @@ describe('実績と予想', () => {
         dividendLog: [paid('2026-06-10', 990)],
       }),
     ]);
-    expect(monthsOf(shown, 'paid')).toEqual({ 6: 990 });
+    expect(monthsOf(shown, 'paid')).toEqual({ 3: 1000, 6: 990 });
     expect(monthsOf(shown, 'planned')).toEqual({ 9: 1000 });
   });
 
@@ -131,7 +136,7 @@ describe('実績と予想', () => {
     const before = yearOf(entries, { year: 2024 });
     expect(before).toMatchObject({ isPlanned: false, isStacked: false, undated: 0 });
     expect(before.total).toEqual({ paid: 700, planned: 0, benefit: 0, total: 700 });
-    expect(unrecordedIn(before)).toEqual([]);
+    expect(assumedIn(before)).toEqual([]);
     expect(dividendYears(before.records, TODAY)).toEqual([2024, 2025, 2026, 2027]);
     expect(dividendYears([], TODAY)).toEqual([2026, 2027]);
   });
@@ -150,26 +155,77 @@ describe('実績と予想', () => {
     expect(Object.keys(monthsOf(yearOf([bond], { year: 2027 }), 'planned'))).toEqual(['3']);
   });
 
-  it('過ぎた月より後に買ったものだけなら、「記録なし」にしない', () => {
-    const lots = [lot('はると', 100, { boughtOn: day('2026-04-01') })];
-    expect(unrecordedIn(yearOf([entry('ほしぞら食品', { lots, dividends: PLANS })]))).toEqual([]);
+  it('もらえる日より後に買った分は、実績に入れない', () => {
+    const lots = [
+      lot('はると', 100, { boughtOn: day('2026-04-10') }),
+      lot('みお', 200, { boughtOn: day('2026-03-20') }),
+    ];
+    const entries = [entry('ほしぞら食品', { lots, dividends: [pay(5, 10, '03-27')] })];
+    expect(assumedIn(yearOf(entries))).toEqual(['2026-05-31 ほしぞら食品 2000']);
+    const mine = yearOf(entries, { chosen: ['はると'] });
+    expect(mine.total.paid).toBe(0);
+    expect(mine.missing).toEqual({ count: 0, rate: 0, share: 0, past: 0 });
   });
 
-  it('もらえる日より後に買ったか、前後の月に入っていれば、「記録なし」にしない', () => {
-    const lots = [lot('はると', 100, { boughtOn: day('2026-04-10') })];
-    const dividends = [pay(5, 10, '03-27')];
-    expect(unrecordedIn(yearOf([entry('ほしぞら食品', { lots, dividends })]))).toEqual([]);
-    const held = [lot('はると', 100)];
-    const of = (plans: Dividend[]) =>
-      unrecordedIn(
+  it('前後の月に入っていれば、二重に数えない。その月に別の予定があれば、そちらの分とみなす', () => {
+    const of = (dividends: Dividend[]) =>
+      monthsOf(
         yearOf([
           entry('みどり銀行', {
-            ...{ lots: held, dividends: plans, dividendLog: [paid('2026-05-01', 900)] },
+            ...{ lots: [lot('はると', 100)], dividends },
+            dividendLog: [paid('2026-05-01', 900)],
           }),
         ]),
+        'paid',
       );
-    expect(of([pay(4)])).toEqual([]);
-    expect(of([pay(4), pay(5)])).toEqual(['4 みどり銀行']);
+    expect(of([pay(4)])).toEqual({ 5: 900 });
+    expect(of([pay(4), pay(5)])).toEqual({ 4: 1000, 5: 900 });
+  });
+
+  it('今月の分は予想のままで、月が替わると実績になり、年が替わると消える', () => {
+    const entries = [entry('ほしぞら食品', { lots: [lot('はると', 100)], dividends: [pay(6)] })];
+    const at = (today: string, year = 2026) => {
+      const { total, missing, records } = yearOf(entries, { today: day(today), year });
+      return [total.paid, total.planned, missing.past, dividendYears(records, day(today))[0]];
+    };
+    expect(at('2026-06-30')).toEqual([0, 1000, 0, 2026]);
+    expect(at('2026-07-01')).toEqual([1000, 0, 0, 2026]);
+    expect(at('2027-01-01')).toEqual([0, 0, 1, 2027]);
+  });
+
+  it('もらえる日の後に手放したものと売り切ったものは入れ、前に手放したものは入れない', () => {
+    const lots = [lot('はると', 100)];
+    const sold = {
+      ...{ id: nextId(), lotId: lots[0]?.id ?? '', on: day('2026-04-01'), kind: 'sell' },
+      quantity: 100,
+    };
+    const dividends = [pay(5, 10, '03-27')];
+    const shown = yearOf([
+      entry('後で手放した株', { lots, dividends, disposedOn: day('2026-04-01') }),
+      entry('売り切った株', { lots, dividends, trades: [sold] }),
+      entry('前に手放した株', { lots, dividends, disposedOn: day('2026-03-01') }),
+      entry('捨てた株', { lots, dividends, deletedAt: 1 }),
+    ]);
+    expect(assumedIn(shown)).toEqual([
+      '2026-05-31 後で手放した株 1000',
+      '2026-05-31 売り切った株 1000',
+    ]);
+  });
+
+  it('記録のない予定も、株数を戻せないか、レートが分からなければ、数だけを返す', () => {
+    const lots = [lot('はると', 100)];
+    const adjust = {
+      ...{ id: nextId(), lotId: lots[0]?.id ?? '', on: day('2026-05-01'), kind: 'adjust' },
+      quantity: 300,
+    };
+    const usd = { type: 'stock-foreign', currency: 'usd', region: '米国' } as const;
+    const shown = yearOf([
+      entry('ほしぞら食品', { lots, trades: [adjust], dividends: [pay(3)] }),
+      entry('Hoshi Foods', { lots, dividends: [pay(1, 0.5), pay(4, 0.5)] }, usd),
+    ]);
+    expect(shown.missing).toEqual({ count: 1, rate: 1, share: 0, past: 0 });
+    // 50 ドル × 150 円から、10 % を引く
+    expect(monthsOf(shown, 'paid')).toEqual({ 4: 6750 });
   });
 
   it('先の日付の記録は、まだ入った額にしない', () => {

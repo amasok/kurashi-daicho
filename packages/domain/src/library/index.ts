@@ -397,7 +397,7 @@ export {
   plansDividends,
   yearlyDividend,
 } from './dividend.ts';
-export { paidByLot, wasEntitled } from './dividend-paid.ts';
+export { paidByLot, plannedByLot } from './dividend-paid.ts';
 export {
   BENEFIT_KINDS,
   type BenefitKind,
