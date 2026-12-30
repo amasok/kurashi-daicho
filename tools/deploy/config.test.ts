@@ -272,7 +272,7 @@ describe('デプロイの設定', () => {
     expect(env.production?.vars.AGENT_ENABLED).toBe('true');
     // 1 人が 1 日に書ける回数は、道具を呼べる回数より少なくする
     expect(Object.values(env).map(({ vars }) => vars.AGENT_ACCOUNT_WRITE_DAILY_LIMIT)).toEqual([
-      '100',
+      '200',
       '200',
     ]);
     // 運営者の上限。消す回数は分けない
@@ -283,7 +283,7 @@ describe('デプロイの設定', () => {
         vars.AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT,
       ]),
     ).toEqual([
-      ['200', '100', '50'],
+      ['900', '200', '50'],
       ['2200', '1000', '700'],
     ]);
     // 運営者が使い切っても、道具を呼ぶ回数は、ほかの 1 人が上限まで使える分を残す
