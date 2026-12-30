@@ -68,7 +68,8 @@ describe('list_stale_assets', () => {
     const found = await stale();
     expect(found).toEqual([
       {
-        ...{ id, name: RETAIL.name, type: 'bond', pricedPer: '額面 100 円', stale: ['rate'] },
+        ...{ id, name: RETAIL.name, type: 'bond', currency: 'jpy' },
+        ...{ pricedPer: '額面 100 円', stale: ['rate'] },
         bond: {
           ...{ ratePercent: 1.25, interestMonths: [5, 11], maturesOn: '2036-05-15' },
           ...{ retail: true, floating: true },

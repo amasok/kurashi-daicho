@@ -117,8 +117,8 @@ describe('list_stale_assets', () => {
       today: TODAY,
       assets: [
         {
-          ...{ id, name: 'ほしぞら自動車', code: '0000', type: 'stock-jp', pricedPer: '1 株' },
-          ...{ last: { price: 2650, on: '2026-12-24' }, stale: ['price'] },
+          ...{ id, name: 'ほしぞら自動車', code: '0000', type: 'stock-jp', currency: 'jpy' },
+          ...{ pricedPer: '1 株', last: { price: 2650, on: '2026-12-24' }, stale: ['price'] },
         },
       ],
       message: expect.stringContaining('update_assets') as string,

@@ -154,6 +154,7 @@ export const hasUnsupported = (
         | 'vehicle'
         | 'fuel'
         | 'asset'
+        | 'currency'
         | 'lots'
         | 'trades'
         | 'dividends'
@@ -184,7 +185,7 @@ export const hasUnsupported = (
     isRefused('fuel', input.fuel) ||
     [
       ...[input.asset, input.lots, input.trades, input.dividends, input.dividendLog],
-      input.benefits,
+      ...[input.benefits, input.currency],
     ].some((value) => isRefused('asset', value)) ||
     isRefused('disposal', input.disposedOn) ||
     (hasValue(input.disposalNote) && kind !== 'contract') ||

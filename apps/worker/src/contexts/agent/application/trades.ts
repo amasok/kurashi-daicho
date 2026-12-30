@@ -1,11 +1,13 @@
 import {
   heldLot,
+  isDollar,
   isTradeKind,
   type Lot,
   type TradeRow,
   tradeRows,
   type TradeSum,
 } from '@torisetsu/domain/library';
+import { shownRate } from './rates.ts';
 import type { AnyProduct } from './records.ts';
 
 const TRADE_ORIGINS = ['plan', 'reinvest', 'split'];
@@ -19,7 +21,7 @@ const SHOWN_TRADES = 20;
 export function tradesOf(product: AnyProduct, lots: readonly Lot[]) {
   const { trades = [], tradeSums = [] } = product;
   if (trades.length + tradeSums.length === 0) return {};
-  const rows = lots.flatMap((lot) => tradeRows(product, lot)).flatMap(shownRow);
+  const rows = lots.flatMap((lot) => tradeRows(product, lot)).flatMap(rowOf(product));
   // 日が同じものは、持ち分ごとの順のままにする
   const sorted = rows.sort((a, b) => (a.on === b.on ? 0 : a.on < b.on ? 1 : -1));
   return {
@@ -28,13 +30,22 @@ export function tradesOf(product: AnyProduct, lots: readonly Lot[]) {
   };
 }
 
-const shownRow = ({ item, gain }: TradeRow) => {
-  if (!('trade' in item) || !isTradeKind(item.trade.kind)) return [];
-  const { id, lotId, on, kind, quantity, price, cost, weight, from } = item.trade;
-  // 記録の文字は、決まったもののほかは渡さない
-  const origin = TRADE_ORIGINS.find((each) => each === from);
-  return [{ id, lotId, on, kind, quantity, price, cost, weight, from: origin, gain }];
-};
+const rowOf =
+  ({ asset }: Pick<AnyProduct, 'asset'>) =>
+  ({ item, gain, dollarGain }: TradeRow) => {
+    if (!('trade' in item) || !isTradeKind(item.trade.kind)) return [];
+    const { id, lotId, on, kind, quantity, price, cost, weight, from } = item.trade;
+    // 記録の文字は、決まったもののほかは渡さない
+    const origin = TRADE_ORIGINS.find((each) => each === from);
+    const shown = { id, lotId, on, kind, quantity, price, cost, weight, from: origin };
+    if (!isDollar(asset)) return [{ ...shown, gain }];
+    return [
+      {
+        ...{ ...shown, ...shownRate(asset, item.trade) },
+        ...{ gain: dollarGain === undefined ? undefined : dollarGain / 100, gainInYen: gain },
+      },
+    ];
+  };
 
 const shownSum = ({ lotId, kind, from, to, count }: TradeSum) => ({ lotId, kind, from, to, count });
 
@@ -43,7 +54,7 @@ export function tradeOf(product: AnyProduct, lotId: string, tradeId: string) {
   const lot = product.lots?.find(({ id }) => id === lotId);
   if (!lot) return {};
   const trade = tradeRows(product, lot)
-    .flatMap(shownRow)
+    .flatMap(rowOf(product))
     .find(({ id }) => id === tradeId);
   return { trade, lot: heldLot(product, lot) };
 }

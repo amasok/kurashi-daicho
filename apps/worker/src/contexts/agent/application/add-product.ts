@@ -27,7 +27,13 @@ import {
   newEntries,
   type PaymentToAdd,
 } from './entries.ts';
-import { type AssetRefusal, type AssetToAdd, holdsAsset, withNewAsset } from './assets.ts';
+import {
+  type AssetRefusal,
+  type AssetToAdd,
+  holdsAsset,
+  type UsdSenOn,
+  withNewAsset,
+} from './assets.ts';
 import { type CareToAdd, newCare, newCareId, shownVehicle } from './care.ts';
 import { attachManual, type ManualUrlProblem } from './manual.ts';
 import type {
@@ -39,6 +45,7 @@ import type {
 } from './ports.ts';
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { sealNotice } from './notice.ts';
+import { rateNow, ratesOnDates } from './rates.ts';
 import { holdsPurchases, type NewPurchase, type NewStock, withNewPurchase } from './purchases.ts';
 import { openAgentName, refusesAssets, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
@@ -110,7 +117,7 @@ const MAX_ATTEMPTS = 2;
  * 比べ終わらなければ、書かずに続きの `cursor` を返す
  */
 export async function addProduct(
-  { sessions, products, adder, manuals, now }: McpDependencies,
+  { sessions, products, adder, manuals, rates, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   { cursor, ...input }: ProductToAdd & { readonly cursor?: string | undefined },
@@ -141,7 +148,9 @@ export async function addProduct(
     name: input.name,
     ...(input.model !== undefined && { model: input.model }),
   });
-  const { code } = input.asset ?? {};
+  const { lots = [] } = input;
+  const { code, currency } = input.asset ?? {};
+  const isUsd = currency === 'usd';
   /** 名前が違っても、証券コードが同じなら、同じ銘柄 */
   const isSameCode = ({ asset }: Pick<Product, 'asset'>) =>
     code != null && asset?.code !== undefined && isSameName(asset.code, code);
@@ -167,7 +176,9 @@ export async function addProduct(
     }
 
     // 外を見に行くのは、書くと決まってから、1 度だけ
-    sealed ??= await sealNew(session, token, keys, input, manuals, at);
+    sealed ??= await sealNew(session, token, keys, input, manuals, at, {
+      usdSenOn: await ratesOnDates(rates, isUsd ? lots.map(({ boughtOn }) => boughtOn) : []),
+    });
     if (!sealed.fits) return refuse('too-large');
     const outcome = await insert({ sessions, adder }, session, sealed, page.latest, at);
     if (typeof outcome === 'object') return outcome;
@@ -175,7 +186,12 @@ export async function addProduct(
       const { productId, product, manualProblem } = sealed;
       return {
         status: 'added',
-        product: detailOf({ id: productId, version: 1 }, product, today),
+        product: detailOf(
+          { id: productId, version: 1 },
+          product,
+          today,
+          await rateNow(rates, [product], today),
+        ),
         manualProblem,
         unreadable,
       } as const;
@@ -265,6 +281,8 @@ const assetQueryOf = ({ asset, lots = [], dividends, benefits = [] }: ProductToA
         [asset.bond.retail, asset.bond.floating],
       ]
     : []),
+  // 円なら、前の版と同じ並びにする
+  ...(asset?.currency === 'usd' ? [[asset.currency, lots.map(({ usdRate }) => usdRate)]] : []),
   // 優待も、なければ前の版と同じ並びにする
   ...(benefits.length > 0
     ? [
@@ -279,6 +297,7 @@ const assetQueryOf = ({ asset, lots = [], dividends, benefits = [] }: ProductToA
 /**
  * 新しい記録を作って暗号化する。ID は、どれもここで作る
  * @param purchase 消耗品の、1 回目の買った記録
+ * @param usdSenOn ドル建ての、買った日のレートを引く
  */
 export async function sealNew(
   session: AgentSession,
@@ -287,9 +306,15 @@ export async function sealNew(
   input: ProductToAdd,
   manuals: ManualChecker,
   at: number,
-  purchase?: NewPurchase,
+  {
+    purchase,
+    usdSenOn,
+  }: {
+    readonly purchase?: NewPurchase | undefined;
+    readonly usdSenOn?: UsdSenOn;
+  } = {},
 ) {
-  const made = newProduct(input, at);
+  const made = newProduct(input, at, usdSenOn);
   // 書く前に、もう確かめてある
   if (typeof made === 'string') throw new Error('invalid asset');
   const { product: entered, problem: manualProblem } = await withManual(
@@ -342,7 +367,7 @@ async function withManual(
   return manualUrl === undefined ? { product: waiting } : attachManual(manuals, waiting, manualUrl);
 }
 
-function newProduct(input: ProductToAdd, at: number): Product | AssetRefusal {
+function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Product | AssetRefusal {
   const { name, nickname, maker, model, place, purchasedOn, price, note, siteUrl } = input;
   const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
   const { kind = 'product', deadlines, payments, standard, stock } = input;
@@ -371,7 +396,7 @@ function newProduct(input: ProductToAdd, at: number): Product | AssetRefusal {
   const made = withSitePictureWanted(product, crypto.randomUUID());
   if (kind !== 'asset') return made;
   const { asset, lots, dividends, benefits } = input;
-  return withNewAsset(made, { asset, lots, dividends, benefits }, today, at);
+  return withNewAsset(made, { asset, lots, dividends, benefits }, today, at, usdSenOn);
 }
 
 /** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */

@@ -8,7 +8,8 @@ import type {
   AgentVaultSettings,
 } from '@torisetsu/domain/agent';
 import type { AgentEventKind } from '@torisetsu/domain/household';
-import type { ManualProblem } from '@torisetsu/domain/library';
+import type { CalendarDate, ManualProblem } from '@torisetsu/domain/library';
+import type { UsdRate } from '@torisetsu/domain/rates';
 import type { SignalSchedule } from '@torisetsu/domain/reminder';
 import type { KeyChange, Notice, OpenSession } from '../../identity/index.ts';
 
@@ -447,6 +448,12 @@ export interface ManualChecker {
 }
 
 /** エージェントからの要求に答えるときに使うもの */
+/** 1 日 1 回取っている、ドル円 (docs/assets.md の「ドル建て」) */
+export interface UsdRateReader {
+  /** それぞれの日か、それより前で、いちばん新しいもの。1 つの日につき 1 行だけ読む */
+  readonly on: (dates: readonly CalendarDate[]) => Promise<readonly (UsdRate | undefined)[]>;
+}
+
 export interface McpDependencies {
   readonly sessions: AgentSessionStore;
   readonly uses: AgentUseLog;
@@ -454,6 +461,7 @@ export interface McpDependencies {
   readonly adder: ProductAdder;
   readonly editor: ProductEditor;
   readonly manuals: ManualChecker;
+  readonly rates: UsdRateReader;
   /** リマインダーを止めていれば null。道具も見せない */
   readonly reminders: AgentReminders | null;
   readonly now: () => number;

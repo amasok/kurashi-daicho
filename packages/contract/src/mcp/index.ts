@@ -66,6 +66,7 @@ import {
   readFetchUrl,
   WRAPPERS,
 } from '@torisetsu/domain/library';
+import { CURRENCIES, isUsdSen } from '@torisetsu/domain/rates';
 import { isSignalTime, MAX_AGAIN, readRound } from '@torisetsu/domain/reminder';
 import * as z from 'zod';
 import { idWithError } from '../encoding/index.ts';
@@ -443,9 +444,28 @@ const unnumberedOf = (name: string, length = MAX_ASSET_TEXT_LENGTH) =>
     `${name} に、口座番号や会員番号は入れられません。番号を除いて渡してください`,
   );
 const YEN4 = (name: string) =>
-  `${name} は、0 より大きく ${String(MAX_PRICE)} までの、小数 4 桁までの円にしてください`;
+  `${name} は、0 より大きく ${String(MAX_PRICE)} までの、小数 4 桁までの額にしてください`;
 const unitPriceOf = (name: string) =>
   z.number(YEN4(name)).refine((price) => isUnitPrice(price) && price > 0, YEN4(name));
+const CURRENCY = `currency は ${CURRENCIES.join('・')} のどちらかにしてください`;
+/** 渡した額の通貨。円に直した値段を、ドル建ての資産に入れさせないために、言ってもらう */
+const currencySchema = z
+  .enum(CURRENCIES, CURRENCY)
+  .describe(
+    '渡す額の通貨。資産の currency が usd なら必ず usd を付け、円に直さずにドルのまま渡す。円の資産では要らない',
+  );
+const USD_RATE = (name: string) =>
+  `${name} は、1 ドルの円を、20 から 1000 までの、小数 2 桁までの数にしてください`;
+const usdRateOf = (name: string) =>
+  z
+    .number(USD_RATE(name))
+    .refine(
+      (rate) => Number(rate.toFixed(2)) === rate && isUsdSen(Math.round(rate * 100)),
+      USD_RATE(name),
+    )
+    .describe(
+      'ドル建てだけ。その日の、1 ドルの円。人が知っているときだけ渡す。渡さなければ、分かる日のものはアプリが入れる',
+    );
 const HELD = (name: string) => `${name} は、0 より大きい、小数 4 桁までの数にしてください`;
 const heldOf = (name: string) => z.number(HELD(name)).refine(isHolding, HELD(name));
 const gramsOf = (name: string) =>
@@ -497,7 +517,7 @@ const BOND_FIELDS = 'ratePercent・interestMonths・maturesOn・retail・floatin
 const BOND_ADD = `bond は ${BOND_FIELDS} だけで書き、ratePercent・interestMonths・maturesOn は必ず渡してください`;
 const BOND_CHANGE = `bond は ${BOND_FIELDS} だけで書いてください`;
 const ASSET_FACTS = 'code・sector・region・purity・highDividend・payoutRatio・profile・bond';
-const ASSET_ADD = `asset は type・${ASSET_FACTS} だけで書き、type は必ず渡してください`;
+const ASSET_ADD = `asset は type・currency・${ASSET_FACTS} だけで書き、type は必ず渡してください`;
 const ASSET_CHANGE = `asset は ${ASSET_FACTS} と、振り分けるときの type だけで書いてください。type は stock-foreign か etf です`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe('証券コード・ティッカーなど。口座番号ではない'),
@@ -529,8 +549,9 @@ const lotSchemas = {
     '金の 1 本の重さ (g)。金なら必ず渡す。ほかには使えない',
   ),
   cost: unitPriceOf('lots の cost').describe(
-    '買値 (円)。株は 1 株、投資信託は 1 万口、金は 1 g、債券は額面 100 円あたり。個人向け国債には要らない。合計で分かっていれば、数か重さで割る。海外のものは、買ったときの円',
+    '買値。資産の currency の額で、usd ならドル、ほかは円。株は 1 株、投資信託は 1 万口、金は 1 g、債券は額面 100 円あたり。個人向け国債には要らない。合計で分かっていれば、数か重さで割る。円の海外のものは、買ったときの円',
   ),
+  usdRate: usdRateOf('lots の usdRate'),
   boughtOn: dateOf('lots の boughtOn').describe(
     '買った日。何度かに分けて買ったなら、買うたびに分ける',
   ),
@@ -553,7 +574,8 @@ const lotSchemas = {
       '金の精錬分割。cost・boughtOn・shop は分割する前のもの、weight と quantity は受け取った後のものにする',
     ),
 };
-const LOT_FIELDS = 'holder・account・wrapper・quantity・weight・cost・boughtOn・shop・split';
+const LOT_FIELDS =
+  'holder・account・wrapper・quantity・weight・cost・usdRate・boughtOn・shop・split';
 const LOTS = `lots は ${String(MAX_LOTS)} 個までの並びにしてください`;
 const LOT = `lots の 1 つずつは ${LOT_FIELDS} だけで書き、quantity は必ず渡してください`;
 const DIVIDENDS = `dividends は ${String(MAX_DIVIDENDS)} 個までの並びにしてください`;
@@ -569,7 +591,7 @@ const dividendsSchema = z
     z.strictObject(
       {
         amount: dividendAmountOf('dividends の amount').describe(
-          '1 株 (投資信託は 1 万口) あたりの、税を引く前の円。海外のものは、円にする',
+          '1 株 (投資信託は 1 万口) あたりの、税を引く前の額。資産の currency が usd ならドルのまま、ほかは円',
         ),
         month: z.int(MONTH).min(1, MONTH).max(12, MONTH).describe('入るころの月'),
         holdUntil: z
@@ -594,9 +616,14 @@ const DIVIDEND_LOG = `dividendLog は ${String(MAX_ASSET_CHANGES)} 個までの�
 const recordSchemas = {
   on: dateOf('dividendLog の on').describe('入った日'),
   amount: dividendAmountOf('dividendLog の amount').describe(
-    '1 株 (投資信託は 1 万口、債券は額面 100 円) あたりの、税を引く前の円',
+    '1 株 (投資信託は 1 万口、債券は額面 100 円) あたりの、税を引く前の額。資産の currency の額',
   ),
-  received: amountOf('dividendLog の received').describe('手元に入った額の合計 (円)。税を引いた後'),
+  received: z
+    .number(AMOUNT('dividendLog の received'))
+    .refine(isUnitPrice, AMOUNT('dividendLog の received'))
+    .describe(
+      '手元に入った額の合計。税を引いた後。資産の currency の額で、円なら整数、ドルなら小数も渡せる',
+    ),
 };
 
 const BENEFITS = (count: number) => `benefits は ${String(count)} 個までの並びにしてください`;
@@ -851,6 +878,12 @@ export const addProductArgumentsSchema = z.strictObject(
             .describe(
               'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、other はほか。後から変えられない',
             ),
+          currency: z
+            .enum(CURRENCIES, CURRENCY)
+            .optional()
+            .describe(
+              '値段・買値・配当を記録する通貨。米国の市場でドルで買った stock-foreign と etf だけ usd にし、額はどれもドルのまま渡す。渡さなければ円 (jpy)。値段か買値を入れた後は変えられない',
+            ),
           code: assetSchemas.code.optional(),
           sector: assetSchemas.sector.optional(),
           region: assetSchemas.region.optional(),
@@ -886,6 +919,7 @@ export const addProductArgumentsSchema = z.strictObject(
             quantity: lotSchemas.quantity,
             weight: lotSchemas.weight.optional(),
             cost: lotSchemas.cost.optional(),
+            usdRate: lotSchemas.usdRate.optional(),
             boughtOn: lotSchemas.boughtOn.optional(),
             shop: lotSchemas.shop.optional(),
             split: lotSchemas.split.optional(),
@@ -1163,11 +1197,12 @@ const TRADE_KIND = 'kind は buy か sell にしてください';
 const TRADE_PRICE =
   'price を渡してください。分からなければ人に聞き、人にも分からないときだけ priceUnknown を true にしてください';
 const TRADE_PRICE_BOTH = 'price と priceUnknown は、どちらか片方だけを渡してください';
+const TRADE_RATE = 'usdRate は、price と一緒に渡してください';
 /** 1 つ消すたびに数を計算し直すので、多いと CPU の枠を超える */
 const MAX_REMOVED_TRADES = 10;
 const TRADE_DUPLICATES = `notDuplicateOf は、record_trade が duplicates で返した id を ${String(MAX_TRADES)} 個まで並べてください`;
 const TRADE_UNIT =
-  '株は 1 株、投資信託は get_product の pricedPer (1 万口など)、金は 1 g、債券は額面 100 円あたり。手数料と税は入れない。海外のものは、その日の円';
+  '株は 1 株、投資信託は get_product の pricedPer (1 万口など)、金は 1 g、債券は額面 100 円あたり。手数料と税は入れない。資産の currency が usd ならドルのまま、ほかは円';
 
 /** 値の決まりは `packages/domain` の `trade-record.ts` と同じ */
 export const recordTradeArgumentsSchema = z
@@ -1180,7 +1215,9 @@ export const recordTradeArgumentsSchema = z
       quantity: heldOf('quantity').describe(
         '今回、買ったか売った数だけ。株数か口数。金なら本数。債券なら額面 (円)。合わせた後の数ではない',
       ),
-      price: unitPriceOf('price').optional().describe(`買ったか売った値段 (円)。${TRADE_UNIT}`),
+      price: unitPriceOf('price').optional().describe(`買ったか売った値段。${TRADE_UNIT}`),
+      currency: currencySchema.optional(),
+      usdRate: usdRateOf('usdRate').optional(),
       priceUnknown: z
         .literal(true, 'priceUnknown は、人にも値段が分からないときだけ true にしてください')
         .optional()
@@ -1211,7 +1248,7 @@ export const recordTradeArgumentsSchema = z
         .optional()
         .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
     },
-    '使える引数は id・name・kind・on・quantity・price・priceUnknown・lotId・holder・account・wrapper・weight・notDuplicateOf・cursor だけです',
+    '使える引数は id・name・kind・on・quantity・price・currency・usdRate・priceUnknown・lotId・holder・account・wrapper・weight・notDuplicateOf・cursor だけです',
   )
   .refine(({ id, name }) => (id === undefined) !== (name === undefined), TRADE_TARGET)
   .refine(
@@ -1219,6 +1256,7 @@ export const recordTradeArgumentsSchema = z
     TRADE_PRICE_BOTH,
   )
   .refine(({ price, priceUnknown }) => price !== undefined || priceUnknown, TRADE_PRICE)
+  .refine(({ price, usdRate }) => usdRate === undefined || price !== undefined, TRADE_RATE)
   .refine(
     ({ lotId, holder, account, wrapper }) =>
       lotId === undefined || [holder, account, wrapper].every((value) => value === undefined),
@@ -1287,7 +1325,7 @@ const LOT_CHANGES = `lots は ${String(MAX_ASSET_CHANGES)} 個までの並びに
 const LOT_CHANGE = `lots の 1 つずつは id・${LOT_FIELDS} だけで書いてください。直すなら id を、足すなら id を付けずに quantity を渡してください。split を渡すときは、分割した後の weight と quantity も渡してください`;
 const TRADES = `trades は ${String(MAX_ASSET_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const TRADE_CHANGE =
-  'trades の 1 つずつは id・on・quantity・price・cost だけで書き、id は必ず渡してください。売買を足すときは、record_trade を使ってください';
+  'trades の 1 つずつは id・on・quantity・price・cost・usdRate だけで書き、id は必ず渡してください。売買を足すときは、record_trade を使ってください';
 /** 1 つ直すたびに、売買を順に当て直し、記録の全部の大きさを測るので、一緒に受け取らない */
 const TRADES_ALONE =
   'trades と removeTradeIds は、lots・removeLotIds・dividendLog・benefits と分けて呼んでください';
@@ -1703,6 +1741,7 @@ export const updateProductArgumentsSchema = z
         )
         .optional()
         .describe(`銘柄のこと。資産だけで使える。渡した所だけが変わる。${EMPTIES}`),
+      currency: currencySchema.optional(),
       lots: z
         .array(
           z
@@ -1719,6 +1758,7 @@ export const updateProductArgumentsSchema = z
                 quantity: lotSchemas.quantity.optional(),
                 weight: lotSchemas.weight.optional(),
                 cost: lotSchemas.cost.nullable().optional(),
+                usdRate: lotSchemas.usdRate.nullable().optional(),
                 boughtOn: lotSchemas.boughtOn.nullable().optional(),
                 shop: lotSchemas.shop.nullable().optional(),
                 split: lotSchemas.split
@@ -1730,10 +1770,9 @@ export const updateProductArgumentsSchema = z
               LOT_CHANGE,
             )
             .refine(
-              ({ id, holder, account, wrapper, quantity, weight, cost, boughtOn, shop, split }) =>
+              ({ id, quantity, weight, split, ...others }) =>
                 (id !== undefined ||
-                  (quantity !== undefined &&
-                    ![holder, account, wrapper, cost, boughtOn, shop].includes(null))) &&
+                  (quantity !== undefined && !Object.values(others).includes(null))) &&
                 (split === undefined || (quantity !== undefined && weight !== undefined)),
               LOT_CHANGE,
             ),
@@ -1756,11 +1795,12 @@ export const updateProductArgumentsSchema = z
               price: unitPriceOf('trades の price')
                 .nullable()
                 .optional()
-                .describe(`買ったか売った値段 (円)。${TRADE_UNIT}。kind が adjust なら使えない`),
+                .describe(`買ったか売った値段。${TRADE_UNIT}。kind が adjust なら使えない`),
               cost: unitPriceOf('trades の cost')
                 .nullable()
                 .optional()
-                .describe('平均の買値 (円)。kind が adjust のものだけで使える'),
+                .describe('平均の買値。資産の currency の額。kind が adjust のものだけで使える'),
+              usdRate: usdRateOf('trades の usdRate').nullable().optional(),
             },
             TRADE_CHANGE,
           ),
@@ -1876,7 +1916,7 @@ export const updateProductArgumentsSchema = z
         '消す株主優待の id (「削除」の許可が要る)。使わないだけなら、消さずに unused を true にする',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds・removeBenefitIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds・removeBenefitIds だけです',
   )
   .refine((input) => {
     const {
@@ -1934,6 +1974,11 @@ export const updateProductArgumentsSchema = z
     );
   }, TRADES_ALONE)
   .refine(
+    ({ currency, dividendLog = [] }) =>
+      currency === 'usd' || dividendLog.every(({ received }) => Number.isInteger(received ?? 0)),
+    AMOUNT('dividendLog の received'),
+  )
+  .refine(
     ({ disposedOn, disposalNote }) => disposalNote === undefined || typeof disposedOn === 'string',
     DISPOSAL_NOTE,
   );
@@ -1968,7 +2013,7 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
 export const MAX_ASSET_UPDATES = 1;
 const UPDATES = `updates に入れられる資産は、1 回に ${String(MAX_ASSET_UPDATES)} つだけです。いくつもあれば、1 つずつ分けて呼んでください`;
 const UPDATE =
-  'updates の 1 つずつは id・price・priceOn・priceChecked・dates・ratePercent・dividends・payoutRatio・profile だけで書き、id と、price・dates・ratePercent・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
+  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・payoutRatio・profile だけで書き、id と、price・dates・ratePercent・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
 
 /** 1 つの資産で、1 度に渡せる、前の日の数。計算の CPU から決めた (docs/assets.md の「1 回の件数」) */
 export const MAX_PAST_DATES = 3;
@@ -2031,10 +2076,11 @@ export const updateAssetsArgumentsSchema = z.strictObject(
           .strictObject(
             {
               id: idWithError('updates の id は、list_stale_assets が返した id を渡してください'),
+              currency: currencySchema.optional(),
               price: unitPriceOf('updates の price')
                 .optional()
                 .describe(
-                  'pricedPer (1 株・10000 口・1 g・額面 100 円) あたりの円。金は買取価格。海外のものは円にする。分からなければ渡さない',
+                  'pricedPer (1 株・10000 口・1 g・額面 100 円) あたりの、list_stale_assets が返した currency の額。usd ならドルのまま渡し、jpy で海外のものなら円にする。金は買取価格。分からなければ渡さない',
                 ),
               priceOn: dateOf('updates の priceOn')
                 .optional()
