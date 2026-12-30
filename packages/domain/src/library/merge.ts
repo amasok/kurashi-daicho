@@ -690,7 +690,8 @@ const hasSameUnits = (a: Product, b: Product): boolean =>
   isCrypto(a.asset) &&
   isCrypto(b.asset) &&
   perOf(a.asset) === perOf(b.asset) &&
-  COIN_UNIT_FIELDS.every((name) => isEqual(a[name] ?? [], b[name] ?? []));
+  // 銘柄の記号や名前だけを直したものは、持ち方を変えていない
+  COIN_UNIT_FIELDS.every((name) => name === 'asset' || isEqual(a[name] ?? [], b[name] ?? []));
 
 /**
  * `product` を、相手 (`changed`) の持ち方にする。桁が足りなければ、数を外す。`product` の数は元のままで、残すのは

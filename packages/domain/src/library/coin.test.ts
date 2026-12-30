@@ -327,6 +327,24 @@ describe('2 台の重なり', () => {
       }
     });
 
+    it('もう片方が銘柄の記号だけを直していても、選んだ持ち方のまま残る', () => {
+      const from = held(coin(), 3, 100, 200);
+      const mine = emptied(from, true);
+      const theirs = { ...from, asset: { ...from.asset, type: 'crypto', code: 'NNN' } as Asset };
+      expect(perOf(mine.asset)).not.toBe(perOf(from.asset));
+      for (const versions of [
+        { base: from, mine, theirs },
+        { base: from, mine: theirs, theirs: mine },
+      ]) {
+        const key = Object.entries(versions).find(([, each]) => each === mine)?.[0] as 'mine';
+        const result = mergeProducts(versions, { asset: key });
+        expect(result).toMatchObject({
+          status: 'merged',
+          product: { asset: { per: perOf(mine.asset) } },
+        });
+      }
+    });
+
     it('その持ち方で入れ直した数だけが残り、枚数と額が変わらない', () => {
       for (const [base, cheapCoin] of [
         [small, false],

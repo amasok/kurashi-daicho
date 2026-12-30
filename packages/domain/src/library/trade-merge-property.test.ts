@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { addDays } from './calendar-date.ts';
 import { heldLots } from './holding.ts';
 import { mergeProducts } from './merge.ts';
-import { MAX_FOLDED_TRADES, parseProduct, type Product, type Trade } from './product.ts';
+import { MAX_FOLDED_TRADE_IDS, parseProduct, type Product, type Trade } from './product.ts';
 import { careIdOf, date, stock } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
 
@@ -26,12 +26,12 @@ const tradeOf = (number: number, { day, lot, isSale, price }: Part): Trade => ({
   ...(price !== undefined && { price }),
 });
 
-const versions = (max: number) =>
+const versions = (max: number, maxAdded = 6) =>
   fc
     .record({
       parts: fc.array(part, { maxLength: max }),
-      left: fc.array(part, { maxLength: 6 }),
-      right: fc.array(part, { maxLength: 6 }),
+      left: fc.array(part, { maxLength: maxAdded }),
+      right: fc.array(part, { maxLength: maxAdded }),
       folds: fc.tuple(fc.nat({ max: 60 }), fc.nat({ max: 60 }), fc.nat({ max: 60 })),
     })
     .map(({ parts, left, right, folds: [first, mine, theirs] }) => {
@@ -88,6 +88,11 @@ function merged(from: Product | null, mine: Product, theirs: Product): Product {
   return result.product;
 }
 
+it('上のデータに、値が残らず ID だけになるほど多くまとめたものが入っている', async () => {
+  const found = await fc.sample(versions(50), { numRuns: 200 });
+  expect(found.some(({ mine }) => (mine.tradeFoldedIds ?? []).length > 0)).toBe(true);
+});
+
 it('2 台が別々に足してまとめても、どの売買も、ちょうど 1 度だけ数える', async () => {
   await fc.assert(
     fc.property(versions(50), ({ from, mine, theirs, all }) => {
@@ -120,10 +125,11 @@ it('同じ売買を、2 台が違うところまでまとめても、数と平�
 
 it('元の記録が分からなくても、まとめた売買を、2 度数えず、抜かさない', async () => {
   await fc.assert(
-    fc.property(versions(30), ({ mine, theirs, all }) => {
-      // 値まで残っているのは、新しくまとめた分だけ
-      const isLeft = ({ tradeFolded = [] }: Product) => tradeFolded.length < MAX_FOLDED_TRADES;
-      fc.pre(isLeft(mine) && isLeft(theirs));
+    fc.property(versions(30, 45), ({ mine, theirs, all }) => {
+      // 忘れた ID と、どちらにも値が残っていないものは、確かめられない (docs/assets.md)
+      const [own, other] = [mine, theirs].map(({ tradeFoldedIds = [] }) => tradeFoldedIds);
+      fc.pre(Math.max(own?.length ?? 0, other?.length ?? 0) < MAX_FOLDED_TRADE_IDS);
+      fc.pre(!own?.some((id) => other?.includes(id)));
       // 片方にしかない売買は、足したのか消したのか分からないので、人に聞く。足したほうを選んだことにする
       const result = mergeProducts({ base: null, mine, theirs });
       const choices =

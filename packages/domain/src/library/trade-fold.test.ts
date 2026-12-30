@@ -279,6 +279,74 @@ describe('まとめた ID も値も、残る数には上限がある', () => {
     expect(numbers(merged(from, theirs, mine))).toEqual(numbers(all));
   });
 
+  it('元が分からず、別々の売買を多くまとめていても、両方の合計を足す', () => {
+    const [own, others] = [dated(1, 40, '2024-01-01'), dated(200, 35, '2024-03-01')];
+    // 5 個は、両方がまとめたもの。片方には ID しか残っていない
+    const shared = own.slice(0, 5);
+    const mine = foldTrades({ ...base, trades: own }, 0);
+    const theirs = foldTrades({ ...base, trades: [...shared, ...others] }, 10);
+    expect(mine.tradeFoldedIds).toEqual(expect.arrayContaining(shared.map(({ id }) => id)));
+    const all = numbers({ ...base, trades: [...own, ...others] });
+    const pick = (side: Side) =>
+      Object.fromEntries((theirs.trades ?? []).map(({ id }) => [`trade:${id}`, side]));
+    for (const [left, right, side] of [
+      [mine, theirs, 'theirs'],
+      [theirs, mine, 'mine'],
+    ] as const) {
+      const result = mergeProducts({ base: null, mine: left, theirs: right }, pick(side));
+      expect(result.status === 'merged' && numbers(result.product)).toEqual(all);
+    }
+  });
+
+  it('元が分からず、まだ並びにあるほうが ID を忘れていても、片方に ID だけがある売買を抜かさない', () => {
+    const [old, shared] = [dated(1, 100, '2024-01-01'), dated(200, 35, '2024-12-01')];
+    const all = { ...base, trades: [...old, ...shared] };
+    const theirs = foldTrades(all, 35);
+    const mine = foldTrades({ ...base, trades: shared }, 0);
+    expect(theirs.tradeFoldedIds).toHaveLength(MAX_FOLDED_TRADE_IDS);
+    expect(mine.tradeFoldedIds).toHaveLength(5);
+    expect(numbers(merged(null, mine, theirs))).toEqual(numbers(all));
+    expect(numbers(merged(null, theirs, mine))).toEqual(numbers(all));
+  });
+
+  it('片方が持ち分ごと消していても、もう 1 つの持ち分の、忘れた売買を 2 度数えない', () => {
+    const [first, more] = [dated(1, 60, '2024-01-01'), dated(200, 40, '2024-06-01')];
+    const own = dated(300, 12, '2023-01-01').map((each) => ({ ...each, lotId: OTHER }));
+    // もう 1 つの持ち分の分は、元の記録でもうまとめてある
+    const from = { ...foldTrades({ ...base, trades: own }, 0), trades: first };
+    const theirs = foldTrades({ ...removeLot(from, OTHER, 3000), trades: [...first, ...more] }, 0);
+    const mine = foldTrades(from, 0);
+    const all = numbers({ ...base, trades: [...first, ...more] });
+    for (const [left, right, side] of [
+      [mine, theirs, 'theirs'],
+      [theirs, mine, 'mine'],
+    ] as const) {
+      const result = mergeProducts(
+        { base: from, mine: left, theirs: right },
+        { [`lot:${OTHER}`]: side },
+      );
+      if (result.status !== 'merged') throw new Error(JSON.stringify(result));
+      expect(
+        numbers({
+          ...result.product,
+          tradeSums: result.product.tradeSums?.filter(({ lotId }) => lotId === LOT) ?? [],
+        }),
+      ).toEqual(all);
+    }
+  });
+
+  it('いちばん古い売買を消してから、ID を忘れるほど多くまとめても、消したものと取り違えない', () => {
+    const [first, more] = [dated(1, 60, '2024-01-01'), dated(200, 40, '2024-06-01')];
+    const from = { ...base, trades: first };
+    const removed = done(removeTrade(from, must(first[0]).id, 3000));
+    const theirs = foldTrades({ ...removed, trades: [...(removed.trades ?? []), ...more] }, 3);
+    const mine = foldTrades(from, 0);
+    // 消した売買は、まとめたほうを正とするので残る
+    const all = { ...base, trades: [...first, ...more] };
+    expect(numbers(merged(from, mine, theirs))).toEqual(numbers(all));
+    expect(numbers(merged(from, theirs, mine))).toEqual(numbers(all));
+  });
+
   it('元が分からず、片方に ID しか残っていない売買は、まだ並びにあるほうの値で数える', () => {
     const [shared, own] = [dated(1, 35, '2024-06-01'), dated(200, 40, '2024-01-01')];
     const mine = foldTrades({ ...base, trades: [...shared, ...own] }, 35);
