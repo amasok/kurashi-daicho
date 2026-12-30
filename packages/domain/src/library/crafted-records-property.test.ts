@@ -55,6 +55,9 @@ const READERS: Readonly<Record<string, (product: Product) => unknown>> = {
     library.assetPriceOf(p, today),
     library.quoteToCompare(p, today, today),
   ],
+  received: (p) => p.dividendLog?.map((record) => library.paidByLot(p, record, 15_000)),
+  benefitMonths: (p) =>
+    library.benefitMonths(library.benefitYear(p, library.heldLots(p)), () => true),
   held: (p) => {
     const lots = library.heldLots(p);
     return lots.map((lot) => {

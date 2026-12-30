@@ -83,6 +83,8 @@ export interface BenefitRow {
   readonly state: 'counted' | 'unpriced' | 'short' | 'unused';
   /** 数えた 1 年分の円。`counted` だけ */
   readonly yen?: number;
+  /** `yen` を、渡した持ち分に株数で分けたもの。`counted` だけ。並びは `BenefitYear.byLot` と同じ */
+  readonly byLot?: readonly number[];
   /** もらえる人の数。持ち主を入れていない持ち分は、まとめて 1 人 */
   readonly holders: number;
 }
@@ -126,7 +128,6 @@ export function benefitYear(
   product: Pick<AnyProduct, 'kind' | 'asset' | 'benefits'>,
   lots: readonly Pick<HeldLot, 'holder' | 'quantity'>[],
 ): BenefitYear {
-  const byLot = lots.map(() => 0);
   const benefits = takesBenefits(product) ? (product.benefits ?? []) : [];
   const owners = benefits.length > 0 ? ownersOf(lots) : [];
   const rows = benefits.map((benefit): BenefitRow => {
@@ -148,15 +149,51 @@ export function benefitYear(
     const shares = isEach
       ? reached.map(({ owner }) => owner.lots)
       : [reached.flatMap(({ owner }) => owner.lots)];
+    const byLot = lots.map(() => 0);
     yens.forEach((yen, index) => {
       spread(yen, shares[index] ?? [], byLot);
     });
-    return { benefit, state: 'counted', yen: sum(yens), holders };
+    return { benefit, state: 'counted', yen: sum(yens), byLot, holders };
   });
+  const byLot = lots.map((_, index) => sum(rows.map((row) => row.byLot?.[index] ?? 0)));
   return {
     ...{ rows, byLot, yen: sum(rows.map(({ yen = 0 }) => yen)) },
     unpriced: rows.filter(({ state }) => state === 'unpriced').length,
   };
+}
+
+export interface BenefitMonths {
+  /** 1 月から 12 月まで。権利が決まる月に置いた円 */
+  readonly byMonth: readonly number[];
+  /** 月に分けられない円。割引は、いつ使うかが分からない */
+  readonly undated: number;
+}
+
+/**
+ * 数えた優待を、権利が決まる月に分ける。`byMonth` と `undated` を全部足すと、残した持ち分の `byLot` の合計に
+ * なる。持ち分をしぼって割り切れないときの端数は、早い月に寄せる
+ * @param keeps 残す持ち分か。`byLot` の番号で聞く
+ */
+export function benefitMonths(
+  { rows }: Pick<BenefitYear, 'rows'>,
+  keeps: (index: number) => boolean,
+): BenefitMonths {
+  const byMonth = Array.from({ length: 12 }, () => 0);
+  let undated = 0;
+  for (const { benefit, byLot = [] } of rows) {
+    const yen = sum(byLot.filter((_, index) => keeps(index)));
+    // 数えなかった優待の月は、範囲を確かめていない
+    if (yen === 0) continue;
+    const months = benefit.kind === 'amount' ? [...new Set(benefit.months)] : [];
+    if (months.length === 0) undated += yen;
+    months
+      .sort((a, b) => a - b)
+      .forEach((month, index) => {
+        const extra = index < yen % months.length ? 1 : 0;
+        byMonth[month - 1] = (byMonth[month - 1] ?? 0) + Math.floor(yen / months.length) + extra;
+      });
+  }
+  return { byMonth, undated };
 }
 
 /** 株数の割合で分ける。端数は、足すと元の額になるように、前から順に寄せる */

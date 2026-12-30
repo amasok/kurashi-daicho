@@ -27,7 +27,6 @@ import {
   highChoices,
   listHolds,
   listYields,
-  monthlyNets,
   nextDividend,
   shareRows,
   totalOfRows,
@@ -150,7 +149,6 @@ describe('合計と、だれの分', () => {
       const cost = sum(expected.map((each) => each.cost));
       expect(total.onCost).toBe(cost > 0 ? gross / cost : undefined);
       expect(sum(comingMonths(rows, TODAY, false).map((month) => month.net))).toBe(net);
-      expect(sum(monthlyNets(comingMonths(rows, TODAY, false)))).toBe(net);
       expect(sum(shareRows(rows, false).map(({ total }) => total.gross))).toBe(gross);
       expect(sum(listYields(rows, 'all').rows.map(({ total }) => total.gross))).toBe(gross);
     }

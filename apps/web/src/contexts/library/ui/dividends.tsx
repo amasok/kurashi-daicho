@@ -11,13 +11,12 @@ import {
   paysDividends,
   plansDividends,
   yearlyDividend,
-  dollarAmountInYen,
 } from '@torisetsu/domain/library';
-import { rateOn } from '@torisetsu/domain/rates';
 import { useState } from 'react';
 import { currencyIn, pricedUnitText } from '../application/asset-input.ts';
 import { listAssets } from '../application/assets.ts';
 import { holdText } from '../application/dividend-input.ts';
+import { receivedYen } from '../application/dividend-year.ts';
 import { countedLots, dividendRows, hasBenefits, incomeOf } from '../application/dividends.ts';
 import { isDisposed } from '../application/state.ts';
 import { yieldText } from './yield-text.ts';
@@ -77,11 +76,6 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
       };
     })
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
-  /** その日のレートで円にする。その日のレートがなければ、ほかの日のもので埋めない */
-  const receivedYen = ({ received, on }: DividendRecord) =>
-    currency === 'usd' && received !== undefined
-      ? dollarAmountInYen(received, rateOn(rates, on)?.sen)
-      : undefined;
   const recordRow = (record: DividendRecord) => (
     <HistoryRow
       key={record.id}
@@ -99,7 +93,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
           <>
             <Amount value={record.received} currency={currency} />
             <span>手取り</span>
-            <ReceivedYen value={receivedYen(record)} />
+            {currency === 'usd' && <ReceivedYen value={receivedYen(asset, record, rates)} />}
           </>
         )
       }

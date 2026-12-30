@@ -318,6 +318,17 @@ export const everyText = (months: number): string =>
 /** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
 export const priceText = (price: number, digits = 4): string =>
   `${price.toLocaleString('ja-JP', { maximumFractionDigits: digits })}円`;
+/**
+ * 狭い所に出す、およその円。「980」「0.3万」「1.2万」「35万」「1.2億」。数字は 3 つまで。正確な額は、必ず別に出す
+ * @returns 数と、その単位
+ */
+export function shortYen(yen: number): readonly [value: string, unit: '' | '万' | '億'] {
+  if (yen < 1000) return [String(yen), ''];
+  // 四捨五入して 1000 万になるものも、億にする
+  const [size, unit] = yen < 9_995_000 ? ([1e4, '万'] as const) : ([1e8, '億'] as const);
+  const value = yen / size;
+  return [String(Number(value.toFixed(value < 9.95 ? 1 : 0))), unit];
+}
 /** 差。増えたら「+」を付ける */
 export const signedPriceText = (price: number): string =>
   `${price.toLocaleString('ja-JP', { signDisplay: 'exceptZero' })}円`;
