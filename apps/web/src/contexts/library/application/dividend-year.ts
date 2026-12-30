@@ -1,16 +1,19 @@
 import {
+  addDays,
+  addMonths,
   type Asset,
   bondOf,
   type CalendarDate,
   type DividendRecord,
   dividendsOf,
   dollarAmountInYen,
-  type HeldLot,
+  historiesIn,
   isDollar,
   isReceived,
   nextPaidIn,
   paidByLot,
   paysDividends,
+  wasEntitled,
 } from '@torisetsu/domain/library';
 import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { type AssetKeeper, isOneOf, showsMoney } from './assets.ts';
@@ -85,28 +88,39 @@ function foundIn(
   record: DividendRecord,
   isKept: readonly boolean[],
   rates: readonly UsdRate[],
+  historyOf: ReturnType<typeof historiesIn>,
 ): Found | undefined {
   const { asset } = product;
-  const usdSen = rateOn(rates, record.on)?.sen;
-  if (isDollar(asset) && usdSen === undefined) return { reason: 'rate' };
-  const nets = paidByLot(product, record, usdSen);
-  const kept = nets.filter((_, index) => isKept[index]);
+  const received = receivedYen(asset, record, rates);
   const isShared = isKept.includes(false);
+  if (received !== undefined && !isShared) return { yen: received, way: 'received' };
+  const usdSen = rateOn(rates, record.on)?.sen;
+  const nets = paidByLot(product, record, usdSen, historyOf);
+  const kept = nets.filter((_, index) => isKept[index]);
   // だれも持っていなかった日の記録なら、買った日か売買の記録が合っていない
   const isOwned = nets.some((net) => net !== 0);
   // ほかの持ち分のことが分からなくても、残した持ち分がもらっていないことは分かる
   if (isShared && isOwned && kept.every((net) => net === 0)) return undefined;
-  const received = receivedYen(asset, record, rates);
+  if (isDollar(asset) && usdSen === undefined) return { reason: 'rate' };
   if (received === undefined) {
     return isOwned && kept.every(isKnown)
       ? { yen: sum(kept), way: 'computed' }
       : { reason: 'count' };
   }
-  if (!isShared) return { yen: received, way: 'received' };
   return nets.every(isKnown) && sum(nets) > 0
     ? { yen: partOf(received, nets, isKept), way: 'shared' }
     : { reason: 'share' };
 }
+
+/** 見せる記録。ゴミ箱のものと、先の日付のものは入れない */
+const paidLogOf = (entry: ProductEntry, today: CalendarDate): readonly DividendRecord[] => {
+  const { product } = entry;
+  const isShown = product.deletedAt === undefined && paysDividends(product) && showsMoney(entry);
+  return isShown ? (product.dividendLog ?? []).filter(({ on }) => on <= today) : [];
+};
+/** 見せる記録が 1 つでもあるか */
+export const hasPaid = (entries: readonly ProductEntry[], today: CalendarDate): boolean =>
+  entries.some((entry) => paidLogOf(entry, today).length > 0);
 
 /**
  * 実際に入った額。手放したものと、売り切ったものの分も入る
@@ -124,9 +138,8 @@ export function listPaid(
 ): PaidDividend[] {
   return entries.flatMap((entry): PaidDividend[] => {
     const { product } = entry;
-    const log = (product.dividendLog ?? []).filter(({ on }) => on <= today);
-    if (log.length === 0 || product.deletedAt !== undefined) return [];
-    if (!paysDividends(product) || !showsMoney(entry)) return [];
+    const log = paidLogOf(entry, today);
+    if (log.length === 0) return [];
     const { lots = [] } = product;
     // 持ち分を消した銘柄は、だれのものだったか分からない。残っていないことにはせず、数だけを伝える
     const isKept =
@@ -134,8 +147,9 @@ export function listPaid(
         ? lots.map((lot) => isOneOf(chosen, lot) && keeps(product, lot))
         : [keeps(product, undefined), ...(chosen.length > 0 ? [false] : [])];
     if (!isKept.includes(true)) return [];
+    const historyOf = historiesIn(product);
     return log.flatMap((record) => {
-      const found = foundIn(product, record, isKept, rates);
+      const found = foundIn(product, record, isKept, rates, historyOf);
       return found ? [{ entry, on: record.on, found }] : [];
     });
   });
@@ -262,20 +276,26 @@ function plannedIn({ entry, lots }: DividendRow, year: number, today: CalendarDa
     .map(({ dividend: { month }, net }) => ({ month, net }));
 }
 
-/** 今年の過ぎた月に予定があったのに、その月の記録がないか。その月より後に買ったものだけなら、もらっていない */
+/** 今年の過ぎた月に予定があって、もらえたはずなのに、記録がないか */
 function isUnrecorded(
-  { entry, held }: DividendRow,
+  { entry: { product }, entry, held }: DividendRow,
   year: number,
   month: number,
   today: CalendarDate,
 ): boolean {
   const at = inMonth(year, month);
   if (year !== yearOf(today) || month >= monthOf(today) || at > lastMonthOf(entry)) return false;
-  const wasHeld = ({ start: { boughtOn } }: HeldLot) =>
-    boughtOn === undefined || boughtOn.slice(0, 7) <= at;
+  const plans = new Set(dividendsOf(product).map((dividend) => dividend.month));
+  if (!plans.has(month)) return false;
+  // 予定の月とは 1 か月ずれて入ることがある。その月にも予定があれば、そちらの分とみなす
+  const first = `${at}-01` as CalendarDate;
+  const isRecorded = ({ on }: DividendRecord) =>
+    on.slice(0, 7) === at ||
+    ([-1, 1].some((months) => addMonths(first, months).slice(0, 7) === on.slice(0, 7)) &&
+      !plans.has(monthOf(on)));
+  const last = addDays(addMonths(first, 1), -1);
   return (
-    dividendsOf(entry.product).some((dividend) => dividend.month === month) &&
-    held.some(wasHeld) &&
-    !(entry.product.dividendLog ?? []).some(({ on }) => on.slice(0, 7) === at)
+    !paidLogOf(entry, today).some(isRecorded) &&
+    held.some(({ start }) => wasEntitled(product, start, last))
   );
 }

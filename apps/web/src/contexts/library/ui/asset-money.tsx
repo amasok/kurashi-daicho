@@ -36,6 +36,7 @@ import {
   nextDividend,
   totalOfRows,
 } from '../application/dividends.ts';
+import { hasPaid } from '../application/dividend-year.ts';
 import type { Holder } from '../application/ports.ts';
 import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
@@ -356,9 +357,11 @@ function DividendEntrances({
   const { rows, total, unplanned, benefits } = isHigh ? high : listYields(dividends, 'all', counts);
   const next = nextDividend(comingMonths(dividends, today, hidden));
   const isGiven = dividends.some(({ entry }) => hasBenefits(entry.product));
-  // 全部売ったか手放した後も、前に入った額を見られるようにする
-  const isPaid = state.entries.some(
-    ({ product }) => product.deletedAt === undefined && (product.dividendLog ?? []).length > 0,
+  // 全部売った後も、前に入った額を見られるようにする
+  const vaultId = shownVaultOf(state)?.id;
+  const isPaid = hasPaid(
+    state.entries.filter((entry) => vaultId === undefined || entry.vaultId === vaultId),
+    today,
   );
   const history = !next && (isPaid || isGiven) && (
     <navigation.Link to={DIVIDENDS_PATH} className="section-action">

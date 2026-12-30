@@ -155,6 +155,23 @@ describe('実績と予想', () => {
     expect(unrecordedIn(yearOf([entry('ほしぞら食品', { lots, dividends: PLANS })]))).toEqual([]);
   });
 
+  it('もらえる日より後に買ったか、前後の月に入っていれば、「記録なし」にしない', () => {
+    const lots = [lot('はると', 100, { boughtOn: day('2026-04-10') })];
+    const dividends = [pay(5, 10, '03-27')];
+    expect(unrecordedIn(yearOf([entry('ほしぞら食品', { lots, dividends })]))).toEqual([]);
+    const held = [lot('はると', 100)];
+    const of = (plans: Dividend[]) =>
+      unrecordedIn(
+        yearOf([
+          entry('みどり銀行', {
+            ...{ lots: held, dividends: plans, dividendLog: [paid('2026-05-01', 900)] },
+          }),
+        ]),
+      );
+    expect(of([pay(4)])).toEqual([]);
+    expect(of([pay(4), pay(5)])).toEqual(['4 みどり銀行']);
+  });
+
   it('先の日付の記録は、まだ入った額にしない', () => {
     const dividendLog = [paid('2026-06-16', 500)];
     const shown = yearOf([entry('ほしぞら食品', { lots: [lot('はると', 100)], dividendLog })]);
@@ -214,6 +231,12 @@ describe('実績に入れる額', () => {
     const shown = yearOf([entry('あおぞら海外', { lots, dividendLog }, asset)]);
     expect(monthsOf(shown, 'paid')).toEqual({ 3: 1875, 6: 160_000 });
     expect(shown).toMatchObject({ missing: { rate: 1 }, hasDollars: true });
+    // その日に持っていなかった人の分なら、レートの分からない件数にも入れない
+    const late = lot('みお', 100, { boughtOn: day('2026-05-01') });
+    const mio = yearOf([entry('あおぞら海外', { lots: [...lots, late], dividendLog }, asset)], {
+      chosen: ['みお'],
+    });
+    expect(mio).toMatchObject({ missing: { rate: 0 }, total: { paid: 160_000 } });
   });
 });
 
@@ -260,6 +283,29 @@ describe('しぼったとき', () => {
     const mio = yearOf([broken], { chosen: ['みお'] });
     expect(mio).toMatchObject({ total: { paid: 0 }, missing: { share: 1, count: 1 } });
   });
+});
+
+it('記録がいくつあっても、売買を当て直すのは、持ち分ごとに 1 回だけ', () => {
+  let reads = 0;
+  const lots = [lot('はると', 100), lot('みお', 100)];
+  const trade = {
+    ...{ id: nextId(), lotId: lots[0]?.id ?? '', on: day('2020-01-05'), kind: 'buy' },
+    get quantity() {
+      reads += 1;
+      return 1;
+    },
+  };
+  const readsFor = (records: number) => {
+    reads = 0;
+    const dividendLog = Array.from({ length: records }, () => paid('2026-03-10'));
+    const found = listPaid(
+      [entry('ほしぞら食品', { lots, trades: [trade], dividendLog })],
+      ...([[], TODAY, RATES, () => true] as const),
+    );
+    expect(found).toHaveLength(records);
+    return reads;
+  };
+  expect(readsFor(40)).toBe(readsFor(1));
 });
 
 describe('優待', () => {

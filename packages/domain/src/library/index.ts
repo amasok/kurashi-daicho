@@ -248,6 +248,7 @@ export {
   type HeldLot,
   heldLot,
   heldLots,
+  historiesIn,
   isEmptied,
   isHeld,
   isTradeKind,
@@ -396,7 +397,7 @@ export {
   plansDividends,
   yearlyDividend,
 } from './dividend.ts';
-export { paidByLot } from './dividend-paid.ts';
+export { paidByLot, wasEntitled } from './dividend-paid.ts';
 export {
   BENEFIT_KINDS,
   type BenefitKind,

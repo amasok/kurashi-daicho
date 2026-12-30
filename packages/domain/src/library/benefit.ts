@@ -182,6 +182,8 @@ export function benefitMonths(
   let undated = 0;
   for (const { benefit, byLot = [] } of rows) {
     const yen = sum(byLot.filter((_, index) => keeps(index)));
+    // 数えなかった優待の月は、範囲を確かめていない
+    if (yen === 0) continue;
     const months = benefit.kind === 'amount' ? [...new Set(benefit.months)] : [];
     if (months.length === 0) undated += yen;
     months

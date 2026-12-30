@@ -121,6 +121,22 @@ describe('手取りのない記録の、税引き後の目安', () => {
     expect(of('2025-04-01', [plan(6, '03-27')])).toEqual([5000]);
   });
 
+  it('いつまで持つかの日が、入った日を数日過ぎても、1 年前の株数では数えない', () => {
+    const made = product({
+      lots: [lot(1, 10, { wrapper: 'nisa-growth' })],
+      trades: [trade('buy', '2024-08-01', 90)],
+      dividends: [plan(3, '03-24')],
+    });
+    const on = (text: string) => paidByLot(made, { on: date(text), amount: 50 });
+    expect([on('2025-03-27'), on('2025-03-23')]).toEqual([[5000], [5000]]);
+  });
+
+  it('同じ月の予定に日付がなければ、隣の月の別の回の日は使わない', () => {
+    const lots = [lot(1, 100, { boughtOn: date('2025-05-20'), wrapper: 'nisa-growth' })];
+    const dividends = [plan(5, '04-28'), plan(6)];
+    expect(paidByLot(product({ lots, dividends }), record)).toEqual([5000]);
+  });
+
   it('ドル建ては、渡したレートで円にし、レートがなければ分からないとする', () => {
     const asset = { type: 'stock-foreign', currency: 'usd', region: '米国' } as const;
     const made = product({ asset, lots: [lot(1, 100, { wrapper: 'nisa-growth' })] });
