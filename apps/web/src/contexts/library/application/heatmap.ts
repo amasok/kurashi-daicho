@@ -117,7 +117,7 @@ export function splitSmall<T>(
 }
 
 export interface HeatTile extends Box {
-  /** 分け方が同じなら、並べ直しても変わらない */
+  /** 中の持ち分で決まる。並べ直しても、中身が同じなら変わらない */
   readonly id: string;
   /** まとまりの名前 */
   readonly group: string;
@@ -188,9 +188,7 @@ function tilesIn({ name, holdings }: Block, box: Box): HeatTile[] {
     const [first, ...others] = item;
     return {
       ...place,
-      id: JSON.stringify(
-        first && others.length === 0 ? [first.group, first.entry.id] : [name ?? null],
-      ),
+      id: JSON.stringify(item.map(({ group, entry }) => [group, entry.id])),
       group: (others.length === 0 ? first?.group : name) ?? OTHER_GROUPS,
       holdings: item,
       hasSiblings: items.length > 1,

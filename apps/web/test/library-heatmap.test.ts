@@ -180,6 +180,13 @@ describe('ヒートマップ', () => {
     }
   });
 
+  it('「ほか n 件」は、中の銘柄が替われば、別の四角になる', () => {
+    const idOf = (values: readonly number[]) =>
+      mapOf([group('株', values)]).tiles.find(({ holdings }) => holdings.length > 1)?.id;
+    expect(idOf([10_000, 9000, 8, 9, 7])).toBe(idOf([10_000, 9000, 8, 9, 7]));
+    expect(idOf([10_000, 9000, 8, 9, 7])).not.toBe(idOf([10_000, 9000, 8, 9]));
+  });
+
   it('渡した並びを変えない', () => {
     const groups = [group('株', [1, 3, 2])];
     mapOf(groups);

@@ -194,7 +194,7 @@ function Facts({ group, total, whole }: { group: string; total: AssetTotal; whol
         {gain?.rate === undefined ? UNKNOWN : `買った額との差 ${gainText(gain.rate)}`}
         {gain?.rate !== undefined &&
           uncosted > 0 &&
-          `（買った額の分からない持ち分 ${String(uncosted)} つを除く）`}
+          `（買った額かレートの分からない持ち分 ${String(uncosted)} つを除く）`}
       </span>
     </>
   );
