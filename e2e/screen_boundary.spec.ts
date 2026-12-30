@@ -82,8 +82,13 @@ test('描けない画面があっても、ほかへ移るか読み直せて、�
     await breakLookup(page, 'includes', 'product');
     await row(page, '動画の契約').click();
     await expect(title(page, '記録の画面を開けませんでした')).toBeVisible();
-    // 設定の画面も同じ名前を調べるので、先に直す
+    // 設定の画面も同じ名前を調べるので、描けない。メニューは残る
+    await tab(page, '設定').click();
+    await expect(title(page, '設定の画面を開けませんでした')).toBeVisible();
+    await expect(page.locator('main')).toHaveCount(1);
     await mend(page);
+    await tab(page, '一覧').click();
+    await expect(row(page, '動画の契約')).toBeVisible();
     await tab(page, '設定').click();
     await expect(title(page, '設定')).toBeVisible();
   });

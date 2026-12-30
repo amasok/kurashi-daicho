@@ -303,40 +303,42 @@ export function Home({
         {isSettings ? (
           <>
             {bars}
-            <LateScreen
-              late={LATE_SETTINGS}
-              props={{
-                ...{ identity, appLock, library, agents, households, reminder, signals },
-                ...{ view, state, products, agentsState, householdState, reminderState },
-                ...{
-                  path,
-                  online,
-                  delivery,
-                  standing,
-                  personalId,
-                  openedIds,
-                  available,
-                  hasSignals,
-                },
-                ...{ amounts, installGuide, mustInstall },
-                undone: Object.keys(signalsState.unsent).length,
-                asked: askedSelf,
-              }}
-              head={
-                path !== '/settings' && (
-                  <BackBar
-                    onBack={() => {
-                      goBack('/settings');
-                    }}
-                  />
-                )
-              }
-              note={
-                householdState.joining && (
-                  <p className="text">招待のリンクは、読み直した後に、もう一度開いてください。</p>
-                )
-              }
-            />
+            <ScreenBoundary place="settings" path={path}>
+              <LateScreen
+                late={LATE_SETTINGS}
+                props={{
+                  ...{ identity, appLock, library, agents, households, reminder, signals },
+                  ...{ view, state, products, agentsState, householdState, reminderState },
+                  ...{
+                    path,
+                    online,
+                    delivery,
+                    standing,
+                    personalId,
+                    openedIds,
+                    available,
+                    hasSignals,
+                  },
+                  ...{ amounts, installGuide, mustInstall },
+                  undone: Object.keys(signalsState.unsent).length,
+                  asked: askedSelf,
+                }}
+                head={
+                  path !== '/settings' && (
+                    <BackBar
+                      onBack={() => {
+                        goBack('/settings');
+                      }}
+                    />
+                  )
+                }
+                note={
+                  householdState.joining && (
+                    <p className="text">招待のリンクは、読み直した後に、もう一度開いてください。</p>
+                  )
+                }
+              />
+            </ScreenBoundary>
           </>
         ) : (
           <RemindersProvider value={reminders}>
