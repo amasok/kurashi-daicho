@@ -78,7 +78,10 @@ describe('守っている構成', () => {
         'apps/worker/src/app/index.ts':
           imports('../contexts/vault/infrastructure/d1.ts') +
           imports('../contexts/vault/http/routes.ts'),
-        [`${WEB}/vault/ui/list.tsx`]: imports('react') + imports('./list.css'),
+        [`${WEB}/vault/ui/list.tsx`]:
+          imports('react') + imports('./list.css') + imports('../../../shared/parts.tsx'),
+        'apps/web/src/shared/parts.tsx': imports('react'),
+        'apps/web/src/app/main.tsx': imports('../shared/parts.tsx'),
         [`${WEB}/vault/ui/list.css`]: '',
         'apps/web/src/app/pdf/room/worker.ts': imports('pdfjs-dist'),
         'apps/worker/test/vault.test.ts':
@@ -281,6 +284,38 @@ describe('違反', () => {
       {
         [`${WORKER}/vault/application/open.ts`]: imports('../../../shared/statements.ts'),
         'apps/worker/src/shared/statements.ts': EMPTY,
+      },
+    ],
+    [
+      '画面の shared/ が、コンテキストの中を使う',
+      'shared-parts-know-no-context',
+      {
+        'apps/web/src/shared/parts.tsx': imports('../contexts/vault/ui/list.tsx'),
+        [`${WEB}/vault/ui/list.tsx`]: EMPTY,
+      },
+    ],
+    [
+      '画面の shared/ が、業務のルールを使う',
+      'shared-parts-know-no-context',
+      {
+        'apps/web/src/shared/parts.tsx': imports('../../../../packages/domain/src/index.ts'),
+        'packages/domain/src/index.ts': EMPTY,
+      },
+    ],
+    [
+      'application が、画面の部品を使う',
+      'shared-parts-for-ui-only',
+      {
+        [`${WEB}/vault/application/open.ts`]: imports('../../../shared/parts.tsx'),
+        'apps/web/src/shared/parts.tsx': EMPTY,
+      },
+    ],
+    [
+      'infrastructure が、画面の部品を使う',
+      'shared-parts-for-ui-only',
+      {
+        [`${WEB}/vault/infrastructure/idb.ts`]: imports('../../../shared/parts.tsx'),
+        'apps/web/src/shared/parts.tsx': EMPTY,
       },
     ],
     [

@@ -30,6 +30,7 @@ apps/
         application/        端末のユースケース (登録する、鍵を開く)
         infrastructure/     WebAuthn・IndexedDB・送信待ち・API の呼び出し
         ui/                 画面の部品
+      shared/               どのコンテキストも同じ形で使う、画面の部品。業務の言葉を知らない
       app/                  起動、組み立て、画面の切り替え、Service Worker
   worker/                   サーバー (Cloudflare Workers)
     src/
@@ -69,7 +70,8 @@ ui / http ──▶ application ──▶ packages/domain
 この向きは CI の lint が確かめ、破ると落ちる。import は dependency-cruiser (`.dependency-cruiser.mjs`)、グローバル (`indexedDB` や `fetch` など) は ESLint が見る。細かい決まりは次のとおり。
 
 - コンテキストの `index.ts` から出せるのは `application` と `packages/domain` だけ。`infrastructure` は、`app/` が直接 import してつなぐ
-- `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` と、サーバーの `shared/` だけ。`shared/` は npm のパッケージだけを使い、`infrastructure` と `app/` からだけ使う。`src` の外も含め、ほかの場所に置いたファイルは使えない
+- `apps/*/src` の下に置けるのは `app/` と `contexts/<名前>/<層>/` と `shared/` だけ。サーバーの `shared/` は npm のパッケージだけを使い、`infrastructure` と `app/` からだけ使う。画面の `shared/` は React だけを使い、`ui` と `app/` からだけ使う。`src` の外も含め、ほかの場所に置いたファイルは使えない
+- 画面の `shared/` に置くのは、変えるときに、使う所を必ず一緒に変えるものだけ。見た目が似ていても、決まりが違うもの (`identity` の見出しは、出たときにそこまで動く) は、コンテキストごとに書く。1 か所だけ変えたくなったら、`shared/` に条件を足さず、そこだけ使うのをやめる
 - テストの補助ファイルは `apps/*/test/support/` に置き、同じアプリの `test/` からだけ使う
 - R2 の binding と型を使えるのは `apps/worker/src/contexts/library/infrastructure/r2.ts` だけ。どの操作も、D1 で回数を増やしたときに返る許可を渡す ([cost.md](cost.md))
 - 通知を受けた Service Worker が文を作る所 (`apps/web/src/app/push/`) は、端末の DB を読むだけにする。使えるのは、計算と、暗号を開く部品と、行を読む部品 (`device-rows.ts`・`library-rows.ts`) だけで、書く実装に届く import と、DB に書く呼び出しを lint が断る ([stage-8.md](stage-8.md) の「Service Worker が鍵を触る危険」)
