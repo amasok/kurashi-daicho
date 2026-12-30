@@ -318,7 +318,8 @@ export const shownLot = ({ asset }: Pick<AnyProduct, 'asset'>, lot: HeldLot) => 
     cost: priceShown(asset, average),
   };
   return {
-    ...{ id, holder, account, wrapper, ...shown, weight, boughtOn, shop },
+    ...{ id, holder, account, ...(!isCrypto(asset) && { wrapper }) },
+    ...{ ...shown, weight, boughtOn, shop },
     ...(lot.isTraded
       ? {
           startedWith: {

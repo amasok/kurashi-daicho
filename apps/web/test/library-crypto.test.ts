@@ -28,7 +28,9 @@ import {
   listAssets,
 } from '../src/contexts/library/application/assets.ts';
 import { parseDecimal } from '../src/contexts/library/application/price.ts';
+import { toInput } from '../src/contexts/library/application/product-input.ts';
 import { toTrade, tradeFields } from '../src/contexts/library/application/trade-input.ts';
+import { createEditor } from '../src/contexts/library/application/editor.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 import { priceText } from '../src/contexts/library/ui/messages.ts';
@@ -145,6 +147,25 @@ describe('銘柄のこと', () => {
       lots: [LOT],
     });
   });
+});
+
+it('まとめて入れた値段しかない「ほか」を替えると、見えている値段を写し、単位も替えない', async () => {
+  const start = product({ type: 'other' }, { lots: [] });
+  const quotes = [{ on: day('2026-12-28'), price: 500, checkedAt: 1 }];
+  const kept: Product[] = [];
+  const editor = createEditor(
+    {
+      keep: (_, __, made) => {
+        kept.push(made);
+        return Promise.resolve({ status: 'failed', problem: 'invalid' });
+      },
+      now: () => 5,
+    },
+    { id: 'a', start, shown: { ...start, quotes } },
+  );
+  const input = toInput(start);
+  await editor.save({ ...input, asset: { ...input.asset, type: 'crypto' } });
+  expect(kept).toMatchObject([{ asset: { type: 'crypto', per: 1 }, quotes }]);
 });
 
 describe('見せ方', () => {

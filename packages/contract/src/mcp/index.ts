@@ -210,7 +210,7 @@ const MAX_NOT_DUPLICATES = 100;
 
 /** 暗号資産の復元用の単語 (シードフレーズ) には出てこない、英語の文によく出る語 */
 const SENTENCE_WORDS =
-  'the|and|for|are|with|from|that|this|you|your|not|was|has|have|but|its|our|per|via|which|their|into|than|when|also';
+  'the|and|for|are|with|from|your|not|was|has|but|its|our|per|via|which|their|than';
 /** 小文字の 3 〜 8 文字の英単語が、番号・空白・カンマだけを挟んで 12 語以上続くもの。ふつうの文では、短い語か長い語で切れる */
 const SEED_PHRASE = new RegExp(
   `(?<![A-Za-z])(?:(?!(?:${SENTENCE_WORDS})(?![a-z]))[a-z]{3,8}(?:[\\s\\d.,、:)-]+|$)){12}`,
@@ -1885,7 +1885,7 @@ export const updateProductArgumentsSchema = z
               .enum(SORTED_TYPES, ASSET_CHANGE)
               .optional()
               .describe(
-                '前は海外株と ETF が 1 つの種類だった。typeUnsorted が true のものだけ、海外株なら stock-foreign、ETF なら etf に、1 度だけ振り分けられる。まとめて頼まれたら、find_products の query を「海外株・ETF」にして探し、コードなどで調べて 1 つずつ振り分ける。type が other の暗号資産は、1 度だけ crypto にできる (持ち分・値段・売買はそのまま残り、other には戻せない)。分からなければ、人に聞く',
+                '前は海外株と ETF が 1 つの種類だった。typeUnsorted が true のものだけ、海外株なら stock-foreign、ETF なら etf に、1 度だけ振り分けられる。まとめて頼まれたら、find_products の query を「海外株・ETF」にして探し、コードなどで調べて 1 つずつ振り分ける。type が other の暗号資産は、1 度だけ crypto にできる (持ち分・値段・売買はそのまま残り、other には戻せない。数も値段もまだないものは、枚数を小数 8 桁まで入れる形になり、1 枚 1 円未満の形はアプリで選ぶ)。分からなければ、人に聞く',
               ),
             code: assetSchemas.code.nullable().optional(),
             sector: assetSchemas.sector.nullable().optional(),

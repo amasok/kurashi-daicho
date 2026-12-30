@@ -211,7 +211,7 @@ const REFUSALS = {
   'invalid-asset':
     '資産の種類と値の組み合わせが違います。金 (gold) の持ち分には weight (1 本の重さ) と、整数の本数 (quantity) が要り、wrapper・dividends・payoutRatio は使えません。金のほかには、weight と split を使えません。split は、分割する前の weight と quantity を、いまの持ち分に合わせ、受け取った重さの合計が、前より重くならないようにしてください。債券 (bond) だけが asset の bond を持ち、wrapper は specific か general だけで、dividends・payoutRatio・highDividend は使えません。暗号資産 (crypto) では wrapper・dividends・payoutRatio・highDividend を使えず、asset の cheapCoin は crypto だけに使えます。利子があるなら interestMonths が要ります。個人向け国債 (retail) に price は使えず、ratePercent は、変動金利 (floating) の債券だけに使えます。get_product で、いまの値を確かめてください。',
   'too-fine':
-    '数か値段が、この資産に入れるには細かすぎるか、大きすぎます。小数 4 桁までにしてください。暗号資産 (crypto) は、枚数を小数 8 桁・999999.9999 枚まで、値段を小数 4 桁まで入れられます。cheapCoin が true のものは、枚数が小数 4 桁まで、値段が小数 10 桁・999.9999 円までです。はじめ「ほか」で登録したものは、どちらも小数 4 桁までです。丸めてよいかを、人に確かめてください。',
+    '数か値段が、この資産に入れるには細かすぎるか、大きすぎます。小数 4 桁までにしてください。暗号資産 (crypto) は、枚数を小数 8 桁・999999.9999 枚まで、値段を小数 4 桁まで入れられます。cheapCoin が true のものは、枚数が小数 4 桁まで、値段が小数 10 桁・999.9999 円までです。はじめ「ほか」で登録したものは、どちらも小数 4 桁までです。値段は、その桁に四捨五入して渡してかまいません。枚数と買値は、丸めてよいかを人に確かめてください。',
   'dividends-on-crypto':
     '配当の記録があるので、暗号資産 (crypto) にはできません。配当を消してよいかを人に確かめ、アプリで消してもらってから、呼び直してください。',
   'fixed-type':

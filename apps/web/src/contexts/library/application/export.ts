@@ -12,6 +12,7 @@ import {
   fuelYearsOf,
   type HeldLot,
   heldLots,
+  isCrypto,
   isKnownHow,
   isKnownWrapper,
   kindOf,
@@ -705,7 +706,9 @@ function lotText({ asset }: Pick<Product, 'asset'>, lot: HeldLot): string {
   return [
     holder !== undefined && oneLine(holder),
     account !== undefined && oneLine(account),
-    wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
+    wrapper !== undefined &&
+      !isCrypto(asset) &&
+      (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
     holdingText(asset, lot),
     cost !== undefined && `買値 ${unitPriceText(asset, cost)}`,
     !lot.isTraded && usdSenText(asset, start.usdSen),

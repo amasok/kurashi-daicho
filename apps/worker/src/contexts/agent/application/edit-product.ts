@@ -12,6 +12,7 @@ import {
   isKnownFormat,
   kindOf,
   type LinkInput,
+  isPriceLost,
   losesChecked,
   MAX_LINKS,
   parseProduct,
@@ -23,6 +24,7 @@ import {
   settled,
   type Warranty,
   type WarrantyType,
+  withShownQuotes,
   withSitePictureWanted,
 } from '@torisetsu/domain/library';
 import {
@@ -289,7 +291,12 @@ async function rewrite(
     const rate = await rateNow(rates, [product], today);
     const show = await priceShower(products, session, keys, [product], at);
     const current = () => ({ product: detailOf(sealed, show(id, product), today, rate) });
-    const { action, after: planned } = await plan(product, today, at);
+    const first = await plan(product, today, at);
+    // まとめて入れた値段しかないと、暗号資産の持ち方が替わって、値段が消えて見える。写してから替える
+    const { action, after: planned } =
+      typeof first.after === 'object' && isPriceLost(product, first.after)
+        ? await plan(withShownQuotes(product, show(id, product)), today, at)
+        : first;
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
     const checks = isPlanned && needsCheck(planned, manualUrl);

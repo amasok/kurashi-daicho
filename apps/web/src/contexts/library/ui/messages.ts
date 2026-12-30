@@ -64,7 +64,10 @@ import {
   type StockInput,
   type Trade,
   type Side,
+  isCheapCoin,
+  isCrypto,
   priceDecimals,
+  quantityDecimals,
   shownPrice,
   uncheckedItems,
   type UrlProblem,
@@ -971,6 +974,8 @@ const assetText = (
   linesOf(
     assetTypeName({ type, ...(typeChosen && { typeChosen }) }),
     showsCurrency && (isDollar({ type, ...others }) ? 'ドル建て' : '円建て'),
+    isCrypto({ type }) && `枚数は小数 ${String(quantityDecimals({ type, ...others }))} 桁まで`,
+    isCheapCoin({ type, ...others }) && '1 枚の値段は 1 円未満',
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
@@ -1028,7 +1033,9 @@ const lotText = (
   return linesOf(
     holder !== undefined && `${oneLine(holder)}の分`,
     account !== undefined && oneLine(account),
-    wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
+    wrapper !== undefined &&
+      !isCrypto(asset) &&
+      (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
     `${start}${countText(holdingText(asset, lot))}`,
     cost !== undefined && `買値 ${unitPriceText(asset, cost, amountText)}`,
     boughtOn !== undefined && `${dateText(boughtOn)}に買った`,

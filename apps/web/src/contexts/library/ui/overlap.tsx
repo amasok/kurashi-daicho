@@ -4,6 +4,7 @@ import {
   currencyOf,
   deleterOf,
   editorOf,
+  isOtherCoinUnit,
   kindOf,
   type Side,
   uncheckedItems,
@@ -223,6 +224,11 @@ export function OverlapPicker({
                 円とドルが違います。選ばなかったほうの通貨で入れた額は消えます。数は残ります。
               </p>
             )}
+          {conflict.item === 'asset' && isOtherCoinUnit(conflict.mine, conflict.theirs) && (
+            <p className="note">
+              数の持ち方が違います。選ばなかったほうの持ち分・売買・値段は消えます。
+            </p>
+          )}
           {isUnseen && (
             <>
               <p className="aside">金額を隠しています。見てから、残すほうを選んでください。</p>

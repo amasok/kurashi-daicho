@@ -319,6 +319,7 @@ export {
   PRICE_SHEET_ASSETS,
   PRICE_SHEET_PARTS,
   type PriceSheet,
+  isPriceLost,
   priceUnit,
   readPriceSheet,
   removeShownQuote,
@@ -482,6 +483,7 @@ export {
 } from './site-picture.ts';
 export {
   type Conflict,
+  isOtherCoinUnit,
   mergeProducts,
   type MergeResult,
   type ProductVersions,

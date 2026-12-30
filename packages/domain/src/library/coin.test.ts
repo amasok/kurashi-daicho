@@ -8,7 +8,7 @@ import {
   withAsset,
   type AssetInput,
 } from './asset-record.ts';
-import { ASSET_TYPES, assetTypeName, wrappersFor } from './asset.ts';
+import { ASSET_TYPES, assetTypeName, perOf, wrappersFor } from './asset.ts';
 import {
   CHEAP_COIN_PER,
   FINE_COIN_PER,
@@ -301,6 +301,54 @@ describe('2 台の重なり', () => {
       expect(valueNow(product)).toEqual(valueNow(owned));
     });
   });
+
+  describe('そろえられない持ち方', () => {
+    const paid: Product = {
+      ...held(blank, 3, 200, 300),
+      dividends: [{ id: careIdOf(9), month: 6, amount: 5, checkedAt: 1 }],
+    };
+    const small = held(coin(), 0.123_456_78, 9_000_000, 15_000_000);
+    it.each([
+      ['暗号資産どうし', coin(), small, held(coin({ cheapCoin: true }), 3_000_000, 0.001, 0.002)],
+      ['「ほか」の片方だけを替えた', blank, small, held(blank, 2_000_000, 1, 2)],
+      ['もう片方に配当がある', blank, small, paid],
+      ['元が分からない', null, small, held(coin({ cheapCoin: true }), 3_000_000, 0.001, 0.002)],
+    ])('必ず聞き、選んだほうの数と額だけを残す (%s)', (_, base, a, b) => {
+      for (const [mine, theirs] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const asked = merge(base, mine, theirs);
+        if (asked.status !== 'conflicted') throw new Error(asked.status);
+        expect(asked.conflicts.map(({ key }) => key)).toContain('asset');
+        for (const [side, kept] of [
+          ['mine', mine],
+          ['theirs', theirs],
+        ] as const) {
+          const choices = Object.fromEntries(asked.conflicts.map(({ key }) => [key, side]));
+          const result = mergeProducts({ base, mine, theirs }, choices);
+          if (result.status !== 'merged') throw new Error(result.status);
+          // 「ほか」を選んでも、もう片方が替えた暗号資産にはなる。単位は、選んだほうのまま
+          expect(perOf(result.product.asset)).toBe(perOf(kept.asset));
+          expect(result.product.lots).toEqual(kept.lots);
+          expect(result.product.quotes).toEqual(kept.quotes);
+          expect(valueNow(result.product)).toEqual(valueNow(kept));
+        }
+      }
+    });
+  });
+
+  it.each(['fund', 'stock-jp', 'other'])(
+    '数のない %s を暗号資産にして持ち分を足しても、もう片方が替えていなければ聞かない',
+    (type) => {
+      const base: Product = { ...blank, asset: { type } };
+      const sorted = held(done(withAsset(base, { type: 'crypto' }, 5)), 0.123_456_78, 100, 200);
+      both(base, sorted, { ...base, note: '別' }, (product) => {
+        expect(product.asset).toEqual(FINE);
+        expect(product.lots).toEqual(sorted.lots);
+      });
+    },
+  );
 
   it('片方が配当を足していたら、黙って替えない', () => {
     const paid: Product = {
