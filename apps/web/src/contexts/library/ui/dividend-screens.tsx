@@ -22,7 +22,7 @@ import {
   totalOfRows,
   type YieldRow,
 } from '../application/dividends.ts';
-import { listPaid } from '../application/dividend-year.ts';
+import { listPaid, showsPaid } from '../application/dividend-year.ts';
 import { rateText } from '../application/price.ts';
 import { latestRate } from '@torisetsu/domain/rates';
 import { shownVaultOf, type WriteProblem } from '../application/state.ts';
@@ -171,7 +171,7 @@ export function DividendPlanScreen({ today, search, ...props }: Props) {
               : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。'}
           </p>
           {/* 全部売った後も、前に入った額は見られる */}
-          {(paid.length > 0 || yen > 0) && monthly}
+          {(showsPaid(paid) || yen > 0) && monthly}
         </>
       ) : (
         <>

@@ -47,8 +47,6 @@ export interface DividendRow {
   readonly benefits: BenefitYear;
   /** `benefits.yen` を、権利が決まる月に分けたもの */
   readonly benefitMonths: BenefitMonths;
-  /** 選んだ人の持ち分。配当の分からないものも入る */
-  readonly held: readonly HeldLot[];
   /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
   readonly yields: readonly LotYield[];
   /** 高配当の印 */
@@ -83,7 +81,6 @@ export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] 
           : undefined,
         benefits,
         benefitMonths: benefitMonths(whole, keeps),
-        held: lots,
         yields: yieldsWithBenefits({ byLot, yen: whole.yen }, held),
         isHigh: entry.product.asset?.highDividend === true,
       };

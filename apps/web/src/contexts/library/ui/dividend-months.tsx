@@ -5,6 +5,7 @@ import {
   type DividendYear,
   dividendYears,
   type PaidDividend,
+  yenOf,
 } from '../application/dividend-year.ts';
 import { benefitChoice, type DividendRow } from '../application/dividends.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
@@ -120,14 +121,13 @@ export function DividendMonths({
             </tr>
           </thead>
           <tbody>
-            {months.map(({ month, unrecorded, isAbout, ...sums }) => (
+            {months.map(({ month, isAbout, ...sums }) => (
               <tr key={month}>
                 <th scope="row">{month}月</th>
                 {parts.map((part) => (
                   <td key={part} data-empty={sums[part] === 0}>
-                    {part === 'planned' && unrecorded.length > 0
-                      ? '記録なし'
-                      : `${part === 'paid' && isAbout ? '約 ' : ''}${yenText(sums[part])}`}
+                    {part === 'paid' && isAbout && '約 '}
+                    {yenText(sums[part])}
                   </td>
                 ))}
                 {parts.length > 1 && <td data-empty={sums.total === 0}>{yenText(sums.total)}</td>}
@@ -146,7 +146,7 @@ export function DividendMonths({
         </table>
       </div>
       <Notes shown={shown} />
-      <Unrecorded months={months} navigation={navigation} />
+      <Assumed shown={shown} navigation={navigation} />
     </section>
   );
 }
@@ -230,13 +230,12 @@ function Notes({ shown }: { shown: DividendYear }) {
       )}
       {missing.count > 0 && (
         <p className="aside">
-          手取りがなく、もらえる日の株数も分からない記録が {missing.count}{' '}
-          件あり、実績に入れていません。
+          もらえる日の株数が分からない配当が {missing.count} 件あり、実績に入れていません。
         </p>
       )}
       {missing.rate > 0 && (
         <p className="aside">
-          入った日のレートが分からないドルの記録が {missing.rate} 件あり、実績に入れていません。
+          入った日のレートが分からないドルの配当が {missing.rate} 件あり、実績に入れていません。
         </p>
       )}
       {missing.share > 0 && (
@@ -244,9 +243,15 @@ function Notes({ shown }: { shown: DividendYear }) {
           しぼった分がいくらか分からない記録が {missing.share} 件あり、実績に入れていません。
         </p>
       )}
+      {missing.past > 0 && (
+        <p className="aside">
+          前の年の実績は、記録した分だけです。記録のない配当は入れていません。
+        </p>
+      )}
       {hasDollars && (
         <p className="aside">
-          ドルで入った額は、入った日の欧州中央銀行の参照レートから計算した値で円にしています。
+          ドルの実績は、入った日 (記録がなければ、その月の終わり)
+          の欧州中央銀行の参照レートから計算した値で、円にしています。
         </p>
       )}
       <p className="aside">
@@ -258,33 +263,38 @@ function Notes({ shown }: { shown: DividendYear }) {
   );
 }
 
-/** 予定の月を過ぎて、記録のないもの。どの銘柄に足せばよいか分かるようにする */
-function Unrecorded({
-  months,
+/** 記録がなく、予定から計算したもの。どの銘柄に足せばよいか分かるようにする */
+function Assumed({
+  shown: { assumed, assumedYen },
   navigation,
-}: Pick<DividendYear, 'months'> & Pick<ScreenProps, 'navigation'>) {
-  const found = months.flatMap(({ month, unrecorded }) =>
-    unrecorded.map((entry) => ({ month, entry })),
-  );
-  if (found.length === 0) return null;
+}: { shown: DividendYear } & Pick<ScreenProps, 'navigation'>) {
+  if (assumed.length === 0) return null;
   return (
-    <details className="more-fields">
-      <summary>記録のない予定 {found.length} 件を見る</summary>
+    <>
       <p className="aside">
-        予定の月を過ぎて、その月に入った記録がありません。棒と合計には入れていません。
+        実績には、予定の額で計算した分が約{'\u00a0'}
+        <Amount value={assumedYen} />
+        入っています。実際の額を入れると、置き換わります。入れなかった分は、年が替わると出なくなります。
       </p>
-      <ul className="rows">
-        {found.map(({ month, entry }) => (
-          <li key={`${String(month)} ${entry.id}`}>
-            <navigation.Link to={productPath(entry.id)}>
-              <div>
-                <strong>{calledName(entry.product)}</strong>
-                <span>{month}月ごろの予定</span>
-              </div>
-            </navigation.Link>
-          </li>
-        ))}
-      </ul>
-    </details>
+      <details className="more-fields">
+        <summary>予定の額で計算した {assumed.length} 件を見る</summary>
+        <ul className="rows">
+          {assumed.map((each) => (
+            <li key={`${each.on} ${each.entry.id}`}>
+              <navigation.Link to={productPath(each.entry.id)}>
+                <div>
+                  <strong>{calledName(each.entry.product)}</strong>
+                  <span>{Number(each.on.slice(5, 7))}月</span>
+                </div>
+                <strong className="row-amount">
+                  約{'\u00a0'}
+                  <Amount value={yenOf(each)} />
+                </strong>
+              </navigation.Link>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </>
   );
 }

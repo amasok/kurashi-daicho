@@ -17,6 +17,7 @@ import {
   dividendYear,
   dividendYears,
   listPaid,
+  yenOf,
 } from '../src/contexts/library/application/dividend-year.ts';
 import { benefitsOfRows, dividendRows } from '../src/contexts/library/application/dividends.ts';
 import type { AssetFilter, Holder } from '../src/contexts/library/application/ports.ts';
@@ -145,6 +146,14 @@ function expectSound(shown: Shown) {
       expect(Number.isSafeInteger(month[name]) && month[name] >= 0).toBe(true);
     }
     expect(sum(shown.months.map((each) => each[name]))).toBe(shown.total[name]);
+  }
+  const { assumed, assumedYen, computed } = shown;
+  expect(assumedYen).toBe(sum(assumed.map(yenOf)));
+  expect(assumedYen + computed).toBeLessThanOrEqual(shown.total.paid);
+  // 記録のある月に、予定の分を重ねない
+  for (const { on, entry } of assumed) {
+    const log = entry.product.dividendLog ?? [];
+    expect(log.some((each) => each.on.slice(0, 7) === on.slice(0, 7))).toBe(false);
   }
   expect(shown.total.paid + shown.total.planned + shown.total.benefit).toBe(shown.total.total);
 }
