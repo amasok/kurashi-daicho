@@ -1,8 +1,10 @@
+import { type AgentAssetScope, isCountry } from '@torisetsu/domain/agent';
+import { FIRST_VAULT_KEY_VERSION } from '@torisetsu/domain/vault';
 import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { drizzle } from 'drizzle-orm/d1';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
+import { inPlace, reusable, send, type Shape, type Slots } from '../../../shared/statements.ts';
 import type {
-  AgentNotice,
   AgentSession,
   AgentSessionStore,
   AgentWriter,
@@ -14,14 +16,19 @@ import { isPaused } from './pause.ts';
 import { isAway, learned } from './places.ts';
 import { agentTokens } from './schema.ts';
 
+/** 運営者を見分けるための値。identity が作り、app/ が渡す */
+interface OperatorValues {
+  /** アドレスの HMAC の JSON */
+  readonly commandedHmacs: string;
+  readonly restored: string;
+}
+
 /** identity・vault・household の表を読む条件。それぞれのコンテキストが組み立て、app/ が渡す */
 export interface AgentStanding {
-  /** 要求が来た国 */
-  readonly country: string;
   /** 無効にも、切り離しにもなっていない */
   readonly accountAttached: (accountId: SQL) => SQL;
   /** アプリの運営者か。`find` が要求ごとに 1 度だけ確かめ、上限を選ぶことだけに使う */
-  readonly operatorAccount: () => Promise<(accountId: SQL) => SQL>;
+  readonly operatorAccount: (accountId: SQL, operators: Slots<OperatorValues>) => SQL;
   /** トークンの、自分だけの保管庫。エージェントに使わせるかは見ない */
   readonly homeOpenable: (accountId: SQL, vaultId: SQL, keyVersion: SQL) => SQL;
   /** エージェントが、いまその保管庫を使えるか */
@@ -42,7 +49,7 @@ export interface AgentStanding {
 
 /** 共有の保管庫を選ぶときに、ほかのコンテキストの表から読むもの */
 export interface SharedVaultColumns {
-  readonly previousKeysOf: (vaultId: SQL) => SQL<string>;
+  readonly previousKeysOf: (vaultId: SQL, firstVersion: SQL) => SQL<string>;
   /** 0 か 1 */
   readonly showsPeople: (vaultId: SQL) => SQL<number>;
   readonly vaultWritable: (accountId: SQL, vaultId: SQL) => SQL;
@@ -83,7 +90,7 @@ const wrapOf = ({ agentWrapOf }: AgentStanding) =>
   agentWrapOf(COLUMNS.token, COLUMNS.vault, COLUMNS.keyVersion);
 
 /** トークンの行が、生きているものか。一時停止と国は見ない */
-const alive = (standing: AgentStanding, now: number) =>
+const alive = (standing: AgentStanding, now: SQL) =>
   and(
     isNull(agentTokens.stoppedAt),
     gt(agentTokens.expiresAt, now),
@@ -97,8 +104,12 @@ const alive = (standing: AgentStanding, now: number) =>
  * 要求では使えない。確かめた後に、持ち主が止めるか国を外しても、読めも書けもしない。
  * 保管庫を使えるかは、`vaultOpen` で確かめる
  */
-const usable = (standing: AgentStanding, now: number) =>
-  and(alive(standing, now), sql`NOT ${isPaused(now)}`, sql`NOT ${isAway(standing.country)}`);
+const usable = (
+  standing: AgentStanding,
+  { now, country }: OpenSlots,
+  { knowsCountry }: OpenShape,
+) =>
+  and(alive(standing, now), sql`NOT ${isPaused(now)}`, sql`NOT ${isAway(country, knowsCountry)}`);
 
 /** トークンの行から見て、保管庫をいま使えるか。渡さなければ、トークンの自分だけの保管庫 */
 const vaultOpen = (
@@ -108,13 +119,52 @@ const vaultOpen = (
     keyVersion: COLUMNS.keyVersion,
   },
   withPeople = false,
-) => vaultOpenable({ tokenId: COLUMNS.token, accountId: COLUMNS.account, ...vault }, withPeople);
+) =>
+  vaultOpenable(
+    {
+      ...{ tokenId: COLUMNS.token, accountId: COLUMNS.account },
+      ...{ vaultId: vault.vaultId, keyVersion: vault.keyVersion },
+    },
+    withPeople,
+  );
 
-const tokenOpen = (standing: AgentStanding, session: AgentSession, now: number) =>
+/** 条件に渡す値。`agent_tokens` の行と、使う保管庫と、要求が来たとき */
+export type OpenValues = ReturnType<ReturnType<typeof askedOpen>>['values'];
+type OpenSlots = Slots<OpenValues>;
+
+/** 条件の形を決めるもの */
+export interface OpenShape extends Shape {
+  readonly assetScope: AgentAssetScope;
+  readonly showsPeople: boolean;
+  readonly isShared: boolean;
+  /** 国として分かる所からの要求か */
+  readonly knowsCountry: boolean;
+}
+
+/** @param country 要求が来た国 */
+export const askedOpen =
+  (country: string) =>
+  (
+    session: Pick<
+      AgentSession,
+      'id' | 'home' | 'vaultId' | 'keyVersion' | 'assetScope' | 'showsPeople' | 'isShared'
+    >,
+    now: number,
+  ) => {
+    const { id: tokenId, home, vaultId: used, keyVersion: version } = session;
+    const { assetScope, showsPeople, isShared } = session;
+    const shape: OpenShape = {
+      ...{ assetScope, showsPeople, isShared, knowsCountry: isCountry(country) },
+    };
+    const vaults = { homeVaultId: home.vaultId, vaultId: used, keyVersion: version };
+    return { shape, values: { tokenId, ...vaults, country, now } };
+  };
+
+const tokenOpen = (standing: AgentStanding, at: OpenSlots, shape: OpenShape) =>
   sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
-    eq(id, session.id),
-    eq(vaultId, session.home.vaultId),
-    usable(standing, now),
+    eq(id, at.tokenId),
+    eq(vaultId, at.homeVaultId),
+    usable(standing, at, shape),
   )})`;
 
 /**
@@ -123,31 +173,27 @@ const tokenOpen = (standing: AgentStanding, session: AgentSession, now: number) 
  */
 export const agentOpen =
   (standing: AgentStanding) =>
-  (session: AgentSession, now: number): SQL => {
-    const vault = session.isShared
-      ? { vaultId: sql`${session.vaultId}`, keyVersion: sql`${session.keyVersion}` }
-      : undefined;
-    return sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
-      eq(id, session.id),
-      eq(vaultId, session.home.vaultId),
-      usable(standing, now),
-      reachesAssets(session.assetScope),
-      vaultOpen(standing, vault, session.showsPeople),
+  (at: OpenSlots, shape: OpenShape): SQL =>
+    sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(
+      eq(id, at.tokenId),
+      eq(vaultId, at.homeVaultId),
+      usable(standing, at, shape),
+      reachesAssets(shape.assetScope),
+      vaultOpen(standing, shape.isShared ? at : undefined, shape.showsPeople),
     )})`;
-  };
 
 /**
  * その日 (UTC) の回数。止めたトークンの分も足す。日付の変わり目に、前の日の要求が後から届いても、
  * 回数を 1 に戻さない。新しいほうの日に数える
  * @param accountId 渡せば、その人の分だけ
  */
-const usedToday = (kind: 'calls' | WriteCount, now: number, accountId?: string): SQL =>
-  sql`(SELECT coalesce(sum(${sql.raw(`used.${kind}`)}), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${dayOf(now)}${accountId === undefined ? sql`` : sql` AND used.account_id = ${accountId}`})`;
+const usedToday = (kind: 'calls' | WriteCount, today: SQL, accountId?: SQL): SQL =>
+  sql`(SELECT coalesce(sum(${sql.raw(`used.${kind}`)}), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${today}${accountId === undefined ? sql`` : sql` AND used.account_id = ${accountId}`})`;
 
 const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 /** 要求のはじめに読んだ範囲で、いまも資産を見せてよいか */
-const stillReaches = ({ id: tokenId, assetScope }: AgentSession) =>
+const stillReaches = ({ tokenId }: OpenSlots, { assetScope }: OpenShape) =>
   sql<number>`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(eq(id, tokenId), reachesAssets(assetScope))})`;
 
 /** 使えなかった理由。`alive` は、トークンがまだ使えるか */
@@ -167,77 +213,107 @@ const WRITES: Record<WriteAction, { readonly needs: SQL; readonly counts: WriteC
   delete: { needs: sql`${canDelete}`, counts: 'deletes' },
 };
 
+type WritingValues = ReturnType<ReturnType<ReturnType<typeof askedWriting>>>['values'];
+type WritingShape = OpenShape & { readonly action: WriteAction };
+
 /** 共有の保管庫に書くときに、household の表に書く文と条件。app/ が渡す */
 export interface SharedWriting {
-  /** アプリ全体で、1 日に共有の保管庫へ書ける回数の、残りがあるか。運営者は、ほかの人の分を残して止まる */
-  readonly writesLeft: (now: number, isOperator: boolean) => SQL;
+  /** アプリ全体で、1 日に共有の保管庫へ書ける回数の、残りがあるか */
+  readonly writesLeft: (perDay: SQL, today: SQL) => SQL;
   /** 知らせを残し、回数を数える文 */
   readonly note: (
-    d1: D1Database,
-    event: AgentNotice & {
-      readonly vaultId: string;
-      readonly accountId: string;
-      readonly keyVersion: number;
-    },
-    now: number,
+    db: DrizzleD1Database,
+    event: Slots<WritingValues>,
     when: SQL,
   ) => BatchItem<'sqlite'>[];
 }
 
+/** 書く許可があるか */
+const permits = (tokenId: SQL, action: WriteAction): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${eq(id, tokenId)} AND ${WRITES[action].needs})`;
+
 /**
  * 製品を書く文に入れる条件と、一緒に書く文。すること (`action`) ごとに違う。app/ が library に渡す
- * @param limits その人のトークンを、止めたものも足して数える
+ * @param vault 保管庫を開けるか、書けるかの条件
  */
-export function agentWriting(
-  d1: D1Database,
-  standing: AgentStanding,
-  limits: WriteLimits,
-  shared: SharedWriting,
-) {
-  const db = drizzle(d1);
-  return (action: WriteAction) => {
-    const { needs, counts } = WRITES[action];
-    // 空にしたものは戻せないので、運営者もゆるめない
-    const limitOf = (isOperator: boolean) =>
-      isOperator && counts === 'writes' && action !== 'empty'
-        ? limits.operatorWrites
-        : limits[counts];
+export const agentWriting =
+  <Vault extends object>(standing: AgentStanding, vault: Vault, shared: SharedWriting) =>
+  (db: DrizzleD1Database, at: Slots<WritingValues>, shape: WritingShape) => {
+    const { counts } = WRITES[shape.action];
+    const sharedLeft = shape.isShared
+      ? sql` AND ${shared.writesLeft(at.sharedPerDay, at.today)}`
+      : sql``;
     return {
-      open: agentOpen(standing),
-      writable: (session: AgentWriter): SQL =>
-        sql`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${eq(id, session.id)} AND ${needs})`,
-      withinLimit: ({ accountId: owner, isShared, isOperator }: AgentWriter, now: number): SQL =>
-        sql`(${usedToday(counts, now, owner)} < ${limitOf(isOperator)}${isShared ? sql` AND ${shared.writesLeft(now, isOperator)}` : sql``})`,
+      ...vault,
+      open: agentOpen(standing)(at, shape),
+      writable: permits(at.tokenId, shape.action),
+      withinLimit: sql`(${usedToday(counts, at.today, at.accountId)} < ${at.perDay}${sharedLeft})`,
       /** 同じ要求で、先に `countCall` が日付をそろえている */
-      count: (writer: AgentWriter, now: number, when: SQL) => {
-        const { notice, isShared } = writer;
-        // 知らせずに共有のものを書くことはない
-        if (isShared !== (notice !== undefined)) throw new Error('unexpected notice');
-        const { accountId: owner, vaultId: vault, keyVersion: version } = writer;
-        const target = { vaultId: vault, accountId: owner, keyVersion: version };
-        return [
-          db
-            .update(agentTokens)
-            .set({ [counts]: sql`${agentTokens[counts]} + 1` })
-            .where(and(eq(id, writer.id), when)),
-          ...(notice ? shared.note(d1, { ...notice, ...target }, now, when) : []),
-        ];
+      count: (when: SQL) => [
+        db
+          .update(agentTokens)
+          .set({ [counts]: sql`${agentTokens[counts]} + 1` })
+          .where(and(eq(id, at.tokenId), when)),
+        ...(shape.isShared ? shared.note(db, at, when) : []),
+      ],
+    };
+  };
+
+/**
+ * 書く要求の、文の形と値
+ * @param limits その人のトークンを、止めたものも足して数える
+ * @param sharedPerDay アプリ全体で、1 日に共有の保管庫へ書ける回数。運営者は、ほかの人の分を残して止まる
+ */
+export const askedWriting =
+  (
+    country: string,
+    limits: WriteLimits,
+    sharedPerDay: { readonly all: number; readonly forOperator: number },
+  ) =>
+  (action: WriteAction) =>
+  (writer: AgentWriter, now: number) => {
+    const { notice, isShared, isOperator } = writer;
+    // 知らせずに共有のものを書くことはない
+    if (isShared !== (notice !== undefined)) throw new Error('unexpected notice');
+    const { shape, values } = askedOpen(country)(writer, now);
+    const { counts } = WRITES[action];
+    return {
+      shape: { ...shape, action },
+      values: {
+        ...values,
+        ...{ accountId: writer.accountId, today: dayOf(now) },
+        // 空にしたものは戻せないので、運営者もゆるめない
+        perDay:
+          isOperator && counts === 'writes' && action !== 'empty'
+            ? limits.operatorWrites
+            : limits[counts],
+        sharedPerDay: isOperator ? sharedPerDay.forOperator : sharedPerDay.all,
+        noticeId: notice?.id ?? null,
+        noticeKind: notice?.kind ?? null,
+        noticeContent: notice?.content ?? null,
       },
     };
   };
+
+/** 「追加」の許可があるか */
+export const mayAdd = ({ id: tokenId }: Pick<AgentSession, 'id'>): SQL =>
+  permits(sql`${tokenId}`, 'add');
+
+/** 要求ごとに変わるもの */
+interface SessionRequest {
+  readonly d1: D1Database;
+  /** 要求が来た国 */
+  readonly country: string;
+  readonly operators: () => Promise<OperatorValues>;
+  readonly limits: CallLimits;
 }
 
-export function agentSessionStore(
-  d1: D1Database,
-  standing: AgentStanding,
-  columns: SharedVaultColumns,
-  limits: CallLimits,
-): AgentSessionStore {
-  const db = drizzle(d1);
+/** 文を使い回すので、読み込んだときに 1 度だけ呼び、要求ごとのものは後から渡す */
+export function agentSessionStore(standing: AgentStanding, columns: SharedVaultColumns) {
   const held = sql`(${standing.sharedVaultsHeldBy(COLUMNS.token)}) AS chosen`;
   /** FROM の中からは、外の行を見られないので、ID を渡す */
-  const heldBy = (session: AgentSession) =>
-    sql`(${standing.sharedVaultsHeldBy(sql`${session.id}`)}) AS chosen`;
+  const heldBy = ({ tokenId }: OpenSlots) =>
+    sql`(${standing.sharedVaultsHeldBy(tokenId)}) AS chosen`;
   const chosen = {
     vaultId: sql<string>`chosen.vault_id`,
     keyVersion: sql<number>`chosen.key_version`,
@@ -249,155 +325,223 @@ export function agentSessionStore(
     canWrite: sql`${columns.vaultWritable(COLUMNS.account, chosen.vaultId)}`.mapWith(Boolean),
   };
   /** トークンに包みがあり、いま使える、共有の保管庫の行 */
-  const sharedOf = (session: AgentSession, now: number) =>
+  const sharedOf = (at: OpenSlots, shape: OpenShape) =>
     and(
-      eq(id, session.id),
-      eq(vaultId, session.home.vaultId),
-      usable(standing, now),
+      eq(id, at.tokenId),
+      eq(vaultId, at.homeVaultId),
+      usable(standing, at, shape),
       vaultOpen(standing, chosen),
     );
 
-  return {
-    async find(lookup, now) {
-      const operatorAccount = await standing.operatorAccount();
-      const [token] = await db
-        .select({
-          id,
-          accountId,
-          isOperator: operatorAccount(COLUMNS.account).mapWith(Boolean),
-          vaultId,
-          keyVersion,
-          name: agentTokens.name,
-          keyWrap: wrapOf(standing),
-          canAdd: agentTokens.canAdd,
-          canDelete: agentTokens.canDelete,
-          assetScope: currentAssetScope,
-          isPaused: isPaused(now).mapWith(Boolean),
-          isAway: isAway(standing.country).mapWith(Boolean),
-          showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
-          hasShared: sql`EXISTS (SELECT 1 FROM ${held})`.mapWith(Boolean),
-          reachesPeople:
-            sql`(${vaultOpen(standing, undefined, true)} OR EXISTS (SELECT 1 FROM ${held} WHERE ${vaultOpen(standing, chosen, true)}))`.mapWith(
-              Boolean,
-            ),
-        })
-        .from(agentTokens)
-        .where(and(eq(agentTokens.lookup, lookup), alive(standing, now)));
-      if (!token) return undefined;
-      const { keyWrap, isPaused: paused, isAway: away, ...rest } = token;
-      if (keyWrap === null) return undefined;
-      if (paused || away) {
-        const { id: tokenId, accountId: owner, canAdd, canDelete, hasShared, reachesPeople } = rest;
-        const reach = { canAdd, canDelete, hasShared, reachesPeople };
-        return { held: paused ? 'paused' : 'away', id: tokenId, accountId: owner, ...reach };
-      }
-      const home = { vaultId: rest.vaultId, keyVersion: rest.keyVersion, keyWrap };
-      return {
-        ...{ ...rest, ...home, home, held: null },
-        ...{ isShared: false, canWrite: true, previousKeys: [] },
+  const findToken = reusable<
+    { login: { lookup: string; now: number; country: string }; operators: OperatorValues },
+    { knowsCountry: boolean }
+  >()((db, { login, operators }, { knowsCountry }) => [
+    db
+      .select({
+        id,
+        accountId,
+        isOperator: standing.operatorAccount(COLUMNS.account, operators).mapWith(Boolean),
+        vaultId,
+        keyVersion,
+        name: agentTokens.name,
+        keyWrap: wrapOf(standing),
+        canAdd: agentTokens.canAdd,
+        canDelete: agentTokens.canDelete,
+        assetScope: currentAssetScope,
+        isPaused: isPaused(login.now).mapWith(Boolean),
+        isAway: isAway(login.country, knowsCountry).mapWith(Boolean),
+        showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
+        hasShared: sql`EXISTS (SELECT 1 FROM ${held})`.mapWith(Boolean),
+        reachesPeople:
+          sql`(${vaultOpen(standing, undefined, true)} OR EXISTS (SELECT 1 FROM ${held} WHERE ${vaultOpen(standing, chosen, true)}))`.mapWith(
+            Boolean,
+          ),
+      })
+      .from(agentTokens)
+      .where(and(eq(agentTokens.lookup, login.lookup), alive(standing, login.now))),
+  ]);
+
+  const chooseVault = reusable<
+    { open: OpenValues; asked: { wanted: string; firstVersion: number } },
+    OpenShape
+  >()((db, { open, asked }, shape) => [
+    db
+      .select({
+        ...shared,
+        previousKeys: columns.previousKeysOf(chosen.vaultId, asked.firstVersion),
+      })
+      .from(agentTokens)
+      .innerJoin(heldBy(open), sql`${chosen.vaultId} = ${asked.wanted}`)
+      .where(sharedOf(open, shape)),
+  ]);
+
+  const count = reusable<
+    {
+      open: OpenValues;
+      call: {
+        accountId: string;
+        today: string;
+        one: number;
+        zero: number;
+        perDay: number;
+        perDayInAll: number;
+        /** 覚える国 */
+        learned: string | null;
       };
     },
-
-    async noteTried(tokenId, now) {
-      const today = dayOf(now);
-      await db
+    { open: OpenShape; needsVault: boolean }
+  >()((db, { open: at, call }, { open: shape, needsVault }) => {
+    const counted = (column: SQL, added: SQL) =>
+      sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${call.today} THEN ${column} + ${added} ELSE ${added} END`;
+    const usableToken = tokenOpen(standing, at, shape);
+    const open = needsVault ? agentOpen(standing)(at, shape) : usableToken;
+    return [
+      db
         .update(agentTokens)
-        .set({ triedDay: today })
+        .set({
+          lastUsedDay: sql`max(coalesce(${agentTokens.lastUsedDay}, ''), ${call.today})`,
+          calls: counted(sql`${agentTokens.calls}`, call.one),
+          writes: counted(sql`${agentTokens.writes}`, call.zero),
+          deletes: counted(sql`${agentTokens.deletes}`, call.zero),
+          // 2 つの国から同時に来ても、先に書いた 1 つに決まり、後のものは下の条件で断る
+          countries: learned(call.learned),
+        })
         .where(
           and(
-            eq(id, tokenId),
-            isPaused(now),
-            sql`coalesce(${agentTokens.triedDay}, '') < ${today}`,
+            eq(id, at.tokenId),
+            open,
+            sql`${usedToday('calls', call.today, call.accountId)} < ${call.perDay}`,
+            sql`${usedToday('calls', call.today)} < ${call.perDayInAll}`,
           ),
+        )
+        .returning({ id }),
+      db
+        .select({
+          ...{ alive: sql<number>`${usableToken}`, open: sql<number>`${open}` },
+          reaches: stillReaches(at, shape),
+        })
+        .from(sql`(SELECT 1)`),
+    ];
+  });
+
+  return ({ d1, country, operators, limits }: SessionRequest): AgentSessionStore => {
+    const db = drizzle(d1);
+    const asked = askedOpen(country);
+
+    return {
+      async find(lookup, now) {
+        const login = { lookup, now, country };
+        const [[token]] = await send(
+          d1,
+          findToken({ knowsCountry: isCountry(country) }, { login, operators: await operators() }),
         );
-    },
+        if (!token) return undefined;
+        const { keyWrap, isPaused: paused, isAway: away, ...rest } = token;
+        if (keyWrap === null) return undefined;
+        if (paused || away) {
+          const {
+            id: tokenId,
+            accountId: owner,
+            canAdd,
+            canDelete,
+            hasShared,
+            reachesPeople,
+          } = rest;
+          const reach = { canAdd, canDelete, hasShared, reachesPeople };
+          return { held: paused ? 'paused' : 'away', id: tokenId, accountId: owner, ...reach };
+        }
+        const home = { vaultId: rest.vaultId, keyVersion: rest.keyVersion, keyWrap };
+        return {
+          ...{ ...rest, ...home, home, held: null },
+          ...{ isShared: false, canWrite: true, previousKeys: [] },
+        };
+      },
 
-    async choose(session, wanted, now) {
-      const [vault] = await db
-        .select({ ...shared, previousKeys: columns.previousKeysOf(chosen.vaultId) })
-        .from(agentTokens)
-        .innerJoin(heldBy(session), sql`${chosen.vaultId} = ${wanted}`)
-        .where(sharedOf(session, now));
-      if (!vault || vault.keyWrap === null) return undefined;
-      const { keyWrap, previousKeys, ...rest } = vault;
-      return {
-        ...session,
-        ...rest,
-        keyWrap,
-        isShared: true,
-        previousKeys: JSON.parse(previousKeys) as PreviousKey[],
-      };
-    },
-
-    async vaults(session, now) {
-      const [[home], found] = await db.batch([
-        db
-          .select({ open: vaultOpen(standing).mapWith(Boolean) })
-          .from(agentTokens)
-          .where(and(eq(id, session.id), usable(standing, now))),
-        db
-          .select({ ...shared, name: columns.nameOf(chosen.vaultId) })
-          .from(agentTokens)
-          .innerJoin(heldBy(session), sql`1`)
-          .where(sharedOf(session, now))
-          .orderBy(chosen.vaultId),
-      ]);
-      return {
-        home: home?.open === true,
-        shared: found.flatMap(({ keyWrap, name, ...vault }) =>
-          keyWrap === null
-            ? []
-            : [{ ...vault, keyWrap, name: JSON.parse(name) as { content: string } & Versions }],
-        ),
-      };
-    },
-
-    async countCall(session, now, needsVault = true) {
-      const today = dayOf(now);
-      const count = (column: SQL, added: 0 | 1) =>
-        sql`CASE WHEN ${agentTokens.lastUsedDay} >= ${today} THEN ${column} + ${added} ELSE ${added} END`;
-      const usableToken = tokenOpen(standing, session, now);
-      const open = needsVault ? agentOpen(standing)(session, now) : usableToken;
-      const [counted, [token]] = await db.batch([
-        db
+      async noteTried(tokenId, now) {
+        const today = dayOf(now);
+        await db
           .update(agentTokens)
-          .set({
-            lastUsedDay: sql`max(coalesce(${agentTokens.lastUsedDay}, ''), ${today})`,
-            calls: count(sql`${agentTokens.calls}`, 1),
-            writes: count(sql`${agentTokens.writes}`, 0),
-            deletes: count(sql`${agentTokens.deletes}`, 0),
-            // 2 つの国から同時に来ても、先に書いた 1 つに決まり、後のものは下の条件で断る
-            countries: learned(standing.country),
-          })
+          .set({ triedDay: today })
           .where(
             and(
-              eq(id, session.id),
-              open,
-              sql`${usedToday('calls', now, session.accountId)} < ${session.isOperator ? limits.perOperator : limits.perAccount}`,
-              sql`${usedToday('calls', now)} < ${limits.all}`,
+              eq(id, tokenId),
+              isPaused(now),
+              sql`coalesce(${agentTokens.triedDay}, '') < ${today}`,
             ),
-          )
-          .returning({ id }),
-        db
-          .select({
-            ...{ alive: sql<number>`${usableToken}`, open: sql<number>`${open}` },
-            reaches: stillReaches(session),
-          })
-          .from(sql`(SELECT 1)`),
-      ]);
-      if (counted.length === 1) return 'counted';
-      return token?.open === 1 ? 'daily-limit' : closedBy(token);
-    },
+          );
+      },
 
-    async whyClosed(session, now) {
-      const [token] = await db
-        .select({
-          alive: sql<number>`${tokenOpen(standing, session, now)}`,
-          reaches: stillReaches(session),
-        })
-        .from(sql`(SELECT 1)`);
-      return closedBy(token);
-    },
+      async choose(session, wanted, now) {
+        const { shape, values: open } = asked(session, now);
+        const [[vault]] = await send(
+          d1,
+          chooseVault(shape, { open, asked: { wanted, firstVersion: FIRST_VAULT_KEY_VERSION } }),
+        );
+        if (!vault || vault.keyWrap === null) return undefined;
+        const { keyWrap, previousKeys, ...rest } = vault;
+        return {
+          ...session,
+          ...rest,
+          keyWrap,
+          isShared: true,
+          previousKeys: JSON.parse(previousKeys) as PreviousKey[],
+        };
+      },
+
+      async vaults(session, now) {
+        const { shape, values } = asked(session, now);
+        const at = inPlace(values);
+        const [[home], found] = await db.batch([
+          db
+            .select({ open: vaultOpen(standing).mapWith(Boolean) })
+            .from(agentTokens)
+            .where(and(eq(id, at.tokenId), usable(standing, at, shape))),
+          db
+            .select({ ...shared, name: columns.nameOf(chosen.vaultId) })
+            .from(agentTokens)
+            .innerJoin(heldBy(at), sql`1`)
+            .where(sharedOf(at, shape))
+            .orderBy(chosen.vaultId),
+        ]);
+        return {
+          home: home?.open === true,
+          shared: found.flatMap(({ keyWrap, name, ...vault }) =>
+            keyWrap === null
+              ? []
+              : [{ ...vault, keyWrap, name: JSON.parse(name) as { content: string } & Versions }],
+          ),
+        };
+      },
+
+      async countCall(session, now, needsVault = true) {
+        const { shape, values: open } = asked(session, now);
+        const call = {
+          ...{ accountId: session.accountId, today: dayOf(now), one: 1, zero: 0 },
+          perDay: session.isOperator ? limits.perOperator : limits.perAccount,
+          perDayInAll: limits.all,
+          learned: isCountry(country) ? country : null,
+        };
+        const [counted, [token]] = await send(
+          d1,
+          count({ open: shape, needsVault }, { open, call }),
+        );
+        if (counted.length === 1) return 'counted';
+        return token?.open === 1 ? 'daily-limit' : closedBy(token);
+      },
+
+      async whyClosed(session, now) {
+        const { shape, values } = asked(session, now);
+        const at = inPlace(values);
+        const [token] = await db
+          .select({
+            alive: sql<number>`${tokenOpen(standing, at, shape)}`,
+            reaches: stillReaches(at, shape),
+          })
+          .from(sql`(SELECT 1)`);
+        return closedBy(token);
+      },
+    };
   };
 }
 

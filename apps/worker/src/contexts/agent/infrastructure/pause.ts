@@ -10,7 +10,7 @@ const { createdAt, resumedAt, lastUsedDay, idleDays, pausedAt } = agentTokens;
 const idlesAt = sql`(max(${createdAt}, coalesce(${resumedAt}, 0), coalesce(unixepoch(${lastUsedDay}, '+1 day') * 1000, 0)) + ${idleDays} * 86400000)`;
 
 /** 人が止めたか、使わなかったので止まっている */
-export const isPaused = (now: number): SQL =>
+export const isPaused = (now: number | SQL): SQL =>
   sql`(${pausedAt} IS NOT NULL OR (${idlesAt} <= ${now}) IS TRUE)`;
 
 /** 止まった日時。使わなかったので止まったなら、その時刻。使えるなら NULL */

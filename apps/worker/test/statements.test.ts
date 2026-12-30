@@ -29,74 +29,92 @@ afterEach(() => {
 
 const both = [false, true] as const;
 
-/** 文の形を決めるものの、すべての組み合わせ */
-const SESSIONS = (['none', 'prices', 'all'] as const).flatMap((assetScope) =>
-  both.flatMap((showsPeople) =>
-    both.flatMap((isShared) =>
-      both.map((isOperator): AgentSession => {
-        const home = { vaultId: 'home-vault', keyVersion: 3, keyWrap: 'home-wrap' };
-        const used = isShared ? { vaultId: 'shared-vault', keyVersion: 5, keyWrap: 'wrap' } : home;
-        return {
-          ...{ id: 'token', name: 'name', accountId: 'account', isOperator, isShared },
-          ...{ ...used, home, canWrite: true, showsPeople, assetScope, previousKeys: [] },
-          ...{ canAdd: true, canDelete: true },
-        };
-      }),
+/**
+ * 文の形を決めるものの、すべての組み合わせ
+ * @param mark その人の値に付ける印
+ */
+const sessionsOf = (mark = ''): AgentSession[] =>
+  (['none', 'prices', 'all'] as const).flatMap((assetScope) =>
+    both.flatMap((showsPeople) =>
+      both.flatMap((isShared) =>
+        both.map((isOperator) => {
+          const home = { vaultId: `home-vault${mark}`, keyVersion: 3, keyWrap: 'home-wrap' };
+          const shared = { vaultId: `shared-vault${mark}`, keyVersion: 5, keyWrap: 'wrap' };
+          return {
+            ...{ id: `token${mark}`, name: 'name', accountId: `account${mark}` },
+            ...{ ...(isShared ? shared : home), home, isShared, isOperator, showsPeople },
+            ...{ assetScope, previousKeys: [], canWrite: true, canAdd: true, canDelete: true },
+          };
+        }),
+      ),
     ),
-  ),
-);
+  );
 
-const noticeOf = ({ isShared }: AgentSession) =>
-  isShared ? ({ kind: 'agent-edited', id: 'notice', content: 'sealed' } as const) : undefined;
+const noticeOf = ({ isShared }: AgentSession, mark: string) =>
+  isShared
+    ? ({ kind: 'agent-edited', id: `notice${mark}`, content: `sealed${mark}` } as const)
+    : undefined;
 
 type Agent = ReturnType<typeof mcpDependencies>;
 
+type Call = (agent: Agent, session: AgentSession, mark: string) => unknown;
+
 /** セッションごとに違う文 */
-const CALLS: Record<string, (agent: Agent, session: AgentSession) => Promise<unknown>> = {
+const CALLS: Record<string, Call> = {
   countCall: ({ sessions }, session) => sessions.countCall(session, NOW),
   'countCall (保管庫は確かめない)': ({ sessions }, session) =>
     sessions.countCall(session, NOW, false),
   whyClosed: ({ sessions }, session) => sessions.whyClosed(session, NOW),
-  chooseVault: ({ sessions }, session) => sessions.choose(session, 'wanted', NOW),
+  chooseVault: ({ sessions }, session, mark) => sessions.choose(session, `wanted${mark}`, NOW),
   vaults: ({ sessions }, session) => sessions.vaults(session, NOW),
   page: ({ products }, session) => products.page(session, 17, NOW),
-  find: ({ products }, session) => products.find(session, 'product', NOW),
-  choose: ({ products }, session) =>
-    products.choose(session, [{ ids: ['a', 'b'], recordBytes: 4096 }, { ids: ['c'] }], NOW),
+  find: ({ products }, session, mark) => products.find(session, `product${mark}`, NOW),
+  choose: ({ products }, session, mark) =>
+    products.choose(
+      session,
+      [{ ids: [`a${mark}`, `b${mark}`], recordBytes: 4096 }, { ids: [`c${mark}`] }],
+      NOW,
+    ),
   'choose (並びなし)': ({ products }, session) => products.choose(session, [], NOW),
-  'reminders.page': ({ reminders }, session) => reminders!.page(session, 17, NOW),
-  'reminders.find': ({ reminders }, session) => reminders!.find(session, 'reminder', NOW),
-  'reminders.complete': ({ reminders }, session) =>
-    reminders!.complete(session, { recordId: 'reminder', through: ROUND }, NOW),
+  'reminders.page': ({ reminders }, session) => reminders?.page(session, 17, NOW),
+  'reminders.find': ({ reminders }, session, mark) =>
+    reminders?.find(session, `reminder${mark}`, NOW),
+  'reminders.complete': ({ reminders }, session, mark) =>
+    reminders?.complete(session, { recordId: `reminder${mark}`, through: ROUND }, NOW),
   ...Object.fromEntries(
     [undefined, SCHEDULE].flatMap((signal) => {
       const suffix = signal ? ' (合図)' : '';
-      const written = { productId: 'product', writeId: 'write', record: 'r'.repeat(101), signal };
-      return [
-        [
-          `add${suffix}`,
-          ({ adder }: Agent, session: AgentSession) =>
-            adder.add({ ...session, notice: noticeOf(session) }, { ...written, compared: 23 }, NOW),
+      const written = (mark: string) => ({
+        ...{ productId: `product${mark}`, writeId: `write${mark}` },
+        ...{ record: `${'r'.repeat(101)}${mark}`, signal },
+      });
+      const add: Call = ({ adder }, session, mark) =>
+        adder.add(
+          { ...session, notice: noticeOf(session, mark) },
+          { ...written(mark), compared: 23 },
+          NOW,
+        );
+      const edits = (['edit', 'empty', 'delete'] satisfies EditAction[]).map(
+        (action): [string, Call] => [
+          `${action}${suffix}`,
+          ({ editor }, session, mark) =>
+            editor.write(
+              { ...session, notice: noticeOf(session, mark) },
+              {
+                ...{ ...written(mark), action, baseVersion: 7 },
+                fileIds: [`file-1${mark}`, `file-2${mark}`],
+              },
+              NOW,
+            ),
         ],
-        ...(['edit', 'empty', 'delete'] satisfies EditAction[]).map(
-          (action) =>
-            [
-              `${action}${suffix}`,
-              ({ editor }: Agent, session: AgentSession) =>
-                editor.write(
-                  { ...session, notice: noticeOf(session) },
-                  { ...written, action, baseVersion: 7, fileIds: ['file-1', 'file-2'] },
-                  NOW,
-                ),
-            ] as const,
-        ),
-      ];
+      );
+      return [[`add${suffix}`, add] as const, ...edits];
     }),
   ),
 };
 
 const digest = (sent: readonly Sent[]) =>
-  `${sent.length} ${createHash('sha256').update(JSON.stringify(sent)).digest('hex').slice(0, 24)}`;
+  `${String(sent.length)} ${createHash('sha256').update(JSON.stringify(sent)).digest('hex').slice(0, 24)}`;
 
 /** 「やった」は、許されていて、合図があるときだけ、書く文まで進む */
 const answer = ([sql]: Sent) => {
@@ -112,7 +130,7 @@ it.each(['JP', 'T1'])('エージェントが送る文と値は変わらない (%
   const agent = () => mcpDependencies(recordingEnv(DB), () => NOW, place);
   const sent: Record<string, string> = {};
   for (const [name, call] of Object.entries(CALLS)) {
-    for (const session of SESSIONS) await call(agent(), session);
+    for (const session of sessionsOf()) await call(agent(), session, '');
     sent[name] = digest(take());
   }
   await agent().sessions.find('lookup', NOW);
@@ -126,6 +144,38 @@ it.each(['JP', 'T1'])('エージェントが送る文と値は変わらない (%
   await agent().uses.noteBlocked('token', { ...notice, kind: 'agent-blocked' }, NOW);
   sent.noteBlocked = digest(take());
   expect(sent).toMatchSnapshot();
+});
+
+it('2 人が同時に使っても、文も値も混ざらない', async () => {
+  vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000000');
+  /** その人の要求をすべて流して、送ったものを返す */
+  const sentBy = async (mark: string) => {
+    const place = { country: 'JP', asn: 64_500, network: `Network${mark}` };
+    const sent: Record<string, string> = {};
+    for (const [name, call] of Object.entries(CALLS)) {
+      const { DB, take } = recordingD1(answer);
+      const agent = mcpDependencies(recordingEnv(DB), () => NOW, place);
+      for (const session of sessionsOf(mark)) await call(agent, session, mark);
+      sent[name] = JSON.stringify(take());
+    }
+    const { DB, take } = recordingD1();
+    const agent = mcpDependencies(recordingEnv(DB), () => NOW, place);
+    await agent.sessions.find(`lookup${mark}`, NOW);
+    await agent.uses.note(`token${mark}`, { reads: 1, writes: 2, deletes: 3 }, NOW);
+    sent['find と note'] = JSON.stringify(take());
+    return sent;
+  };
+  const alone = await sentBy('<one>');
+  const together = await Promise.all([sentBy('<one>'), sentBy('<two>'), sentBy('<six>')]);
+  for (const [index, mark] of ['<one>', '<two>', '<six>'].entries()) {
+    // 違うのは、その人の値だけ
+    const expected = Object.fromEntries(
+      Object.entries(alone).map(([name, sent]) => [name, sent.replaceAll('<one>', mark)]),
+    );
+    expect(together[index]).toEqual(expected);
+  }
+  // 印が、どの文の値にも届いている
+  for (const sent of Object.values(alone)) expect(sent).toContain('<one>');
 });
 
 it('画面が製品を読み書きする文と値は変わらない', async () => {

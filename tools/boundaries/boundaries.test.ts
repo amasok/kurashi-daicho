@@ -67,7 +67,9 @@ describe('守っている構成', () => {
           imports('../../identity/index.ts') +
           imports('./port.ts'),
         [`${WORKER}/vault/application/port.ts`]: EMPTY,
-        [`${WORKER}/vault/infrastructure/d1.ts`]: imports('../application/port.ts'),
+        [`${WORKER}/vault/infrastructure/d1.ts`]:
+          imports('../application/port.ts') + imports('../../../shared/statements.ts'),
+        'apps/worker/src/shared/statements.ts': imports('hono'),
         [`${WORKER}/vault/http/routes.ts`]:
           imports('../application/open.ts') +
           imports('../../../../../../packages/contract/src/vault/index.ts'),
@@ -263,6 +265,22 @@ describe('違反', () => {
       {
         'packages/contract/src/vault/index.ts': imports('../../../../apps/worker/src/app/index.ts'),
         'apps/worker/src/app/index.ts': EMPTY,
+      },
+    ],
+    [
+      'shared/ が、コンテキストの中を使う',
+      'shared-knows-no-context',
+      {
+        'apps/worker/src/shared/statements.ts': imports('../contexts/vault/infrastructure/d1.ts'),
+        [`${WORKER}/vault/infrastructure/d1.ts`]: EMPTY,
+      },
+    ],
+    [
+      'application が、D1 の文の部品を使う',
+      'shared-for-infrastructure-only',
+      {
+        [`${WORKER}/vault/application/open.ts`]: imports('../../../shared/statements.ts'),
+        'apps/worker/src/shared/statements.ts': EMPTY,
       },
     ],
     [

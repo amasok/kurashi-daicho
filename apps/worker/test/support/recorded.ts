@@ -18,7 +18,7 @@ export function recordingD1(answer: (sent: Sent) => object[] = () => []) {
     return {
       ...{ run, all: run },
       bind: (...next: unknown[]) => statement(sql, next),
-      raw: async () => (await run()).results.map((row) => Object.values(row)),
+      raw: async () => (await run()).results.map((row) => Object.values(row) as unknown[]),
     } as unknown as D1PreparedStatement;
   };
   const DB = {
@@ -39,7 +39,9 @@ export function recordingD1(answer: (sent: Sent) => object[] = () => []) {
 export function recordingEnv(DB: D1Database, allowlist = 'one@example.com,two@example.com'): Env {
   const key = (letter: string) => btoa(letter.repeat(32));
   const limitOf = (name: string) =>
-    String([...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 499, 7) + 1);
+    String(
+      Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 499, 7) + 1,
+    );
   const limits = Object.keys(env)
     .filter((name) => /_LIMIT(?:_BYTES)?$/.test(name))
     .map((name) => [name, limitOf(name)] as const);
@@ -49,5 +51,5 @@ export function recordingEnv(DB: D1Database, allowlist = 'one@example.com,two@ex
     ...{ LIBRARY_GENERATION: '1', TODO_ENABLED: 'true', EMAIL_RECIPIENT_ALLOWLIST: allowlist },
     ...{ EMAIL_LOOKUP_KEY: key('a'), EMAIL_CODE_KEY: key('b') },
     ...{ EMAIL_ENCRYPTION_KEYS: `1:${key('c')}`, DB },
-  } as unknown as Env;
+  };
 }

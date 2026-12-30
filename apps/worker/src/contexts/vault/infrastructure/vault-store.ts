@@ -325,9 +325,15 @@ export function rotateKey(d1: D1Database, rotation: KeyRotation, when: SQL) {
   };
 }
 
-/** ほかのコンテキストの文に入れる、前の版の鍵の並びの JSON。古い順 */
-export function previousKeysOf(vaultId: SQL): SQL<string> {
-  return sql`(SELECT json_group_array(json_object('keyVersion', chained.key_version, 'previousVersion', chained.previous_version, 'key', chained.wrap)) FROM (SELECT linked.key_version, linked.wrap, lag(linked.key_version, 1, ${FIRST_VAULT_KEY_VERSION}) OVER (ORDER BY linked.key_version) AS previous_version FROM vault_key_wraps AS linked WHERE linked.holder_kind = 'household-key' AND linked.holder_id = ${vaultId} AND linked.vault_id = ${vaultId} ORDER BY linked.key_version) AS chained)`;
+/**
+ * ほかのコンテキストの文に入れる、前の版の鍵の並びの JSON。古い順
+ * @param firstVersion はじめの鍵の版。使い回す文では、値として渡す
+ */
+export function previousKeysOf(
+  vaultId: SQL,
+  firstVersion: number | SQL = FIRST_VAULT_KEY_VERSION,
+): SQL<string> {
+  return sql`(SELECT json_group_array(json_object('keyVersion', chained.key_version, 'previousVersion', chained.previous_version, 'key', chained.wrap)) FROM (SELECT linked.key_version, linked.wrap, lag(linked.key_version, 1, ${firstVersion}) OVER (ORDER BY linked.key_version) AS previous_version FROM vault_key_wraps AS linked WHERE linked.holder_kind = 'household-key' AND linked.holder_id = ${vaultId} AND linked.vault_id = ${vaultId} ORDER BY linked.key_version) AS chained)`;
 }
 
 /**

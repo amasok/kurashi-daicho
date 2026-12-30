@@ -1,7 +1,8 @@
-import { agentUseDay, oldestAgentUseDay } from '@torisetsu/domain/agent';
+import { agentUseDay, isCountry, oldestAgentUseDay } from '@torisetsu/domain/agent';
 import { and, desc, eq, gt, gte, isNull, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import type { BatchItem } from 'drizzle-orm/batch';
+import { reusable, send } from '../../../shared/statements.ts';
 import type { Notice } from '../../identity/index.ts';
 import type {
   AgentPlace,
@@ -30,6 +31,39 @@ export type RecordNotice = (
   allowed: SQL | undefined,
 ) => { readonly record: BatchItem<'sqlite'>; readonly recorded: SQL };
 
+const noteUse = reusable<
+  {
+    use: AgentPlace &
+      AgentUseCounts & { tokenId: string; day: string; now: number; maxPlaces: number };
+  },
+  Record<string, never>
+>()((db, { use }) => {
+  const { tokenId, day, country, asn, network } = use;
+  const today = sql`SELECT 1 FROM agent_uses AS used WHERE used.token_id = ${tokenId} AND used.day = ${day}`;
+  const here = sql`used.country = ${country} AND used.asn = ${asn}`;
+  const known = sql`EXISTS (${today} AND ${here})`;
+  const fits = sql`(SELECT count(*) FROM (${today} AND used.country <> '')) < ${use.maxPlaces}`;
+  // 残っている 30 日分を読むのは、その日にはじめての場所のときだけ
+  const isNew = sql`NOT EXISTS (SELECT 1 FROM agent_uses AS used WHERE used.token_id = ${tokenId} AND ${here})`;
+  const placed = sql`SELECT id, CASE WHEN ${known} THEN 2 WHEN ${fits} THEN 1 ELSE 0 END AS place FROM ${agentTokens} WHERE ${eq(agentTokens.id, tokenId)}`;
+  return [
+    db
+      .insert(agentUses)
+      .select(
+        sql`SELECT id, ${day}, CASE WHEN place > 0 THEN ${country} ELSE '' END, CASE WHEN place > 0 THEN ${asn} ELSE 0 END, CASE WHEN place > 0 THEN ${network} ELSE '' END, CASE WHEN place = 1 THEN ${isNew} ELSE 0 END, ${use.reads}, ${use.writes}, ${use.deletes}, ${use.now} FROM (${placed}) WHERE 1`,
+      )
+      .onConflictDoUpdate({
+        target: [agentUses.tokenId, agentUses.day, agentUses.country, agentUses.asn],
+        set: {
+          ...added('reads'),
+          ...added('writes'),
+          ...added('deletes'),
+          lastAt: sql`max(${agentUses.lastAt}, excluded.last_at)`,
+        },
+      }),
+  ];
+});
+
 /** 使った場所と回数を残す。どの文も、1 回に書くのは 1 行だけ */
 export function agentUseLog(
   d1: D1Database,
@@ -39,28 +73,12 @@ export function agentUseLog(
   const db = drizzle(d1);
   return {
     async note(tokenId, counts, now) {
-      const day = agentUseDay(now);
-      const today = sql`SELECT 1 FROM agent_uses AS used WHERE used.token_id = ${tokenId} AND used.day = ${day}`;
-      const here = sql`used.country = ${country} AND used.asn = ${asn}`;
-      const known = sql`EXISTS (${today} AND ${here})`;
-      const fits = sql`(SELECT count(*) FROM (${today} AND used.country <> '')) < ${MAX_PLACES_PER_DAY}`;
-      // 残っている 30 日分を読むのは、その日にはじめての場所のときだけ
-      const isNew = sql`NOT EXISTS (SELECT 1 FROM agent_uses AS used WHERE used.token_id = ${tokenId} AND ${here})`;
-      const placed = sql`SELECT id, CASE WHEN ${known} THEN 2 WHEN ${fits} THEN 1 ELSE 0 END AS place FROM ${agentTokens} WHERE ${eq(agentTokens.id, tokenId)}`;
-      await db
-        .insert(agentUses)
-        .select(
-          sql`SELECT id, ${day}, CASE WHEN place > 0 THEN ${country} ELSE '' END, CASE WHEN place > 0 THEN ${asn} ELSE 0 END, CASE WHEN place > 0 THEN ${network} ELSE '' END, CASE WHEN place = 1 THEN ${isNew} ELSE 0 END, ${counts.reads}, ${counts.writes}, ${counts.deletes}, ${now} FROM (${placed}) WHERE 1`,
-        )
-        .onConflictDoUpdate({
-          target: [agentUses.tokenId, agentUses.day, agentUses.country, agentUses.asn],
-          set: {
-            ...added('reads'),
-            ...added('writes'),
-            ...added('deletes'),
-            lastAt: sql`max(${agentUses.lastAt}, excluded.last_at)`,
-          },
-        });
+      const { reads, writes, deletes } = counts;
+      const use = {
+        ...{ tokenId, day: agentUseDay(now), country, asn, network },
+        ...{ reads, writes, deletes, now, maxPlaces: MAX_PLACES_PER_DAY },
+      };
+      await send(d1, noteUse({}, { use }));
     },
 
     async noteBlocked(tokenId, notice, now) {
@@ -69,7 +87,7 @@ export function agentUseLog(
         eq(agentTokens.id, tokenId),
         isNull(agentTokens.stoppedAt),
         sql`NOT ${isPaused(now)}`,
-        isAway(country),
+        isAway(country, isCountry(country)),
       );
       const isDue = or(
         isNull(agentTokens.blockNotifiedAt),

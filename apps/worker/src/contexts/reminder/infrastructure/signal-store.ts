@@ -9,7 +9,8 @@ import {
 import { dateInJapan } from '@torisetsu/domain/library';
 import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { drizzle } from 'drizzle-orm/d1';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
+import type { Slots } from '../../../shared/statements.ts';
 import type { Refusal, SignalStore, StoredSignal, VaultSignals } from '../application/ports.ts';
 import {
   addressedTo,
@@ -33,8 +34,8 @@ export interface SignalLimits {
 /** 読んだ後に、合図が進むか決まりが変わったら、読み直して試す回数 */
 const MAX_ATTEMPTS = 3;
 
-const usedToday = (column: 'writes' | 'dones', now: number) =>
-  sql`coalesce((SELECT counted.${sql.raw(column)} FROM signal_counts AS counted WHERE counted.day = ${dayOf(now)}), 0)`;
+const usedToday = (column: 'writes' | 'dones', today: string | SQL) =>
+  sql`coalesce((SELECT counted.${sql.raw(column)} FROM signal_counts AS counted WHERE counted.day = ${today}), 0)`;
 
 const parseSchedule = (text: string): SignalSchedule | undefined =>
   readSignalSchedule(JSON.parse(text) as Record<string, never>);
@@ -169,7 +170,7 @@ function completer(d1: D1Database, donesPerDay: number) {
           'changed',
           sql`EXISTS (SELECT 1 FROM ${signalOf(vaultId, recordId)} AND signal.schedule = ${signal.schedule} AND signal.next_at IS ${signal.nextAt})`,
         ],
-        ['daily-limit', sql`${usedToday('dones', now)} < ${donesPerDay}`],
+        ['daily-limit', sql`${usedToday('dones', day)} < ${donesPerDay}`],
       ]);
       const [[decided]] = await db.batch([
         db.select({ outcome }).from(ONE_ROW),
@@ -252,78 +253,88 @@ function byVault<Signal>(
 }
 
 interface RecordKey {
-  readonly vaultId: string;
-  readonly productId: string;
+  readonly vaultId: string | SQL;
+  readonly productId: string | SQL;
 }
+
+type SignalValues = ReturnType<ReturnType<typeof signalValues>>;
+
+/** 記録と一緒に書く合図の、文に渡す値。合図がなければ、`today` と `writesPerDay` のほかは空 */
+export const signalValues =
+  (writesPerDay: number) => (schedule: SignalSchedule | undefined, now: number) => ({
+    schedule: schedule === undefined ? null : JSON.stringify(schedule),
+    firstAt: schedule === undefined ? null : firstSignalAt(schedule, now),
+    today: dayOf(now),
+    writesPerDay,
+  });
 
 /**
  * 記録と同じ batch で、合図を書くか消す文。library の文に、app/ が渡す
  * (docs/stage-8.md の「サーバーに渡すもの」)
  */
-export function recordSignals(d1: D1Database, writesPerDay: number) {
-  const db = drizzle(d1);
-  const at = ({ vaultId, productId }: RecordKey) =>
-    sql`SELECT held.schedule FROM reminder_signals AS held WHERE held.vault_id = ${vaultId} AND held.record_id = ${productId}`;
-  return {
-    /** 決まりが同じなら、何も書かないので、上限も見ない */
-    checks: (
-      key: RecordKey,
-      schedule: SignalSchedule,
-      now: number,
-    ): readonly (readonly ['too-many-reminders' | 'daily-limit', SQL])[] => [
-      [
-        'too-many-reminders',
-        sql`(SELECT count(*) FROM reminder_signals AS held WHERE held.vault_id = ${key.vaultId} AND held.record_id <> ${key.productId}) < ${sql.raw(String(MAX_SIGNALS))}`,
-      ],
-      [
-        'daily-limit',
-        sql`(${at(key)}) IS ${JSON.stringify(schedule)} OR ${usedToday('writes', now)} < ${writesPerDay}`,
-      ],
+export const recordSignals = {
+  /** 決まりが同じなら、何も書かないので、上限も見ない */
+  checks: (
+    key: RecordKey,
+    { schedule, today, writesPerDay }: Slots<SignalValues>,
+  ): readonly (readonly ['too-many-reminders' | 'daily-limit', SQL])[] => [
+    [
+      'too-many-reminders',
+      sql`(SELECT count(*) FROM reminder_signals AS held WHERE held.vault_id = ${key.vaultId} AND held.record_id <> ${key.productId}) < ${sql.raw(String(MAX_SIGNALS))}`,
     ],
+    [
+      'daily-limit',
+      sql`(${scheduleOf(key)}) IS ${schedule} OR ${usedToday('writes', today)} < ${writesPerDay}`,
+    ],
+  ],
 
-    put: (
-      key: RecordKey,
-      schedule: SignalSchedule,
-      now: number,
-      when: SQL,
-    ): readonly BatchItem<'sqlite'>[] => {
-      const { vaultId, productId } = key;
-      const text = JSON.stringify(schedule);
-      // 相手や回数だけを変えたら、いま知らせている回の進み具合を残す
-      const isSameStart = sql`json_extract(${reminderSignals.schedule}, '$.from') = json_extract(excluded.schedule, '$.from')`;
-      return [
-        db
-          .insert(signalCounts)
-          .select(
-            sql`SELECT ${dayOf(now)}, 1, 0, 0, '' WHERE ${when} AND (${at(key)}) IS NOT ${text}`,
-          )
-          .onConflictDoUpdate({
-            target: signalCounts.day,
-            set: { writes: sql`${signalCounts.writes} + 1` },
-          }),
-        db
-          .insert(reminderSignals)
-          .select(
-            sql`SELECT ${vaultId}, ${productId}, ${text}, NULL, NULL, 0, ${firstSignalAt(schedule, now)} WHERE ${when}`,
-          )
-          .onConflictDoUpdate({
-            target: [reminderSignals.vaultId, reminderSignals.recordId],
-            set: {
-              schedule: sql`excluded.schedule`,
-              nextAt: sql`excluded.next_at`,
-              roundAt: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.roundAt} END`,
-              sent: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.sent} ELSE 0 END`,
-            },
-            setWhere: sql`${reminderSignals.schedule} <> excluded.schedule`,
-          }),
-      ];
-    },
-
-    remove: ({ vaultId, productId }: RecordKey, when: SQL): BatchItem<'sqlite'> =>
+  put: (
+    db: DrizzleD1Database,
+    key: RecordKey,
+    { schedule, firstAt, today }: Slots<SignalValues>,
+    when: SQL,
+  ): readonly BatchItem<'sqlite'>[] => {
+    // 相手や回数だけを変えたら、いま知らせている回の進み具合を残す
+    const isSameStart = sql`json_extract(${reminderSignals.schedule}, '$.from') = json_extract(excluded.schedule, '$.from')`;
+    return [
       db
-        .delete(reminderSignals)
-        .where(
-          sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${productId} AND ${when}`,
-        ),
-  };
-}
+        .insert(signalCounts)
+        .select(
+          sql`SELECT ${today}, 1, 0, 0, '' WHERE ${when} AND (${scheduleOf(key)}) IS NOT ${schedule}`,
+        )
+        .onConflictDoUpdate({
+          target: signalCounts.day,
+          set: { writes: sql`${signalCounts.writes} + 1` },
+        }),
+      db
+        .insert(reminderSignals)
+        .select(
+          sql`SELECT ${key.vaultId}, ${key.productId}, ${schedule}, NULL, NULL, 0, ${firstAt} WHERE ${when}`,
+        )
+        .onConflictDoUpdate({
+          target: [reminderSignals.vaultId, reminderSignals.recordId],
+          set: {
+            schedule: sql`excluded.schedule`,
+            nextAt: sql`excluded.next_at`,
+            roundAt: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.roundAt} END`,
+            sent: sql`CASE WHEN ${isSameStart} THEN ${reminderSignals.sent} ELSE 0 END`,
+          },
+          setWhere: sql`${reminderSignals.schedule} <> excluded.schedule`,
+        }),
+    ];
+  },
+
+  remove: (
+    db: DrizzleD1Database,
+    { vaultId, productId }: RecordKey,
+    when: SQL,
+  ): BatchItem<'sqlite'> =>
+    db
+      .delete(reminderSignals)
+      .where(
+        sql`${reminderSignals.vaultId} = ${vaultId} AND ${reminderSignals.recordId} = ${productId} AND ${when}`,
+      ),
+};
+
+const scheduleOf = ({ vaultId, productId }: RecordKey) =>
+  sql`SELECT held.schedule FROM reminder_signals AS held WHERE held.vault_id = ${vaultId} AND held.record_id = ${productId}`;
