@@ -144,6 +144,27 @@ it('元の記録でまとめてあり、相手の並びに戻っている売買�
   expect(totals(merged(folded, back, away))).toEqual(totals(all));
 });
 
+it('並びに残した売買には、まとめた印を残さず、次にまとめても読めて、2 度数えない', () => {
+  const start = withTrades(base, ...tradesOf(LOT, 200, 3), ...tradesOf(KEPT, 400, 2));
+  const folded = foldTrades(start, 0);
+  const back = merged(start, edited(start, 9000), removed(folded));
+  // まとめた 1 台が、同じ持ち分に売買を足してまとめていたので、印の指す合計は残っている
+  const more = foldTrades(withTrades(folded, ...tradesOf(LOT, 300, 1)), 0);
+  const all = withTrades(start, ...tradesOf(LOT, 300, 1));
+  for (const product of [merged(folded, more, back), merged(folded, back, more)]) {
+    expect(totals(product)).toEqual(totals(all));
+    const again = foldTrades(product, 0);
+    expect(parseProduct(JSON.stringify(again)).status).toBe('editable');
+    expect(totals(again)).toEqual(totals(all));
+    const [mine, theirs] = [700, 800].map((first) =>
+      foldTrades(withTrades(product, ...tradesOf(LOT, first, 1)), 0),
+    ) as [Product, Product];
+    expect(totals(merged(product, mine, theirs))).toEqual(
+      totals(withTrades(all, ...tradesOf(LOT, 700, 1), ...tradesOf(LOT, 800, 1))),
+    );
+  }
+});
+
 it('同じ数と値段の別々の売買をまとめて、合計がぴったり同じでも、同じものとみなさない', () => {
   // ほかの持ち分を多くまとめたので、値が残っていない。覚えている ID だけが違う
   const [shared, others] = [tradesOf(KEPT, 1000, 1), tradesOf(LOT, 1500, 31)];

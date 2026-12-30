@@ -516,7 +516,11 @@ export function mergeTradeSums(
   const sums = ordered(folds.flatMap((fold) => fold.sums));
   if (sums.length === 0) return {};
   const known = foldedTradeIds(base ?? {});
-  const entries = folds.flatMap((fold) => fold.entries);
+  // `foldedByEither` が並びに残す売買の印も外す。残すと、次にまとめるときに、同じ ID の印が 2 つになる
+  const listed = new Set([mine, theirs].flatMap(({ trades = [] }) => trades.map(({ id }) => id)));
+  const entries = folds
+    .flatMap((fold) => fold.entries)
+    .filter(({ id }) => !known.has(id) || !listed.has(id));
   const faded = since
     ? fadedIn(since.base, [
         [mine, since.mine],
