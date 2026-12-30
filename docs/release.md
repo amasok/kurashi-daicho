@@ -118,7 +118,7 @@ Cloudflare:
 | `EMAIL_LOOKUP_KEY` | メールアドレスを探すための HMAC の鍵 | `openssl rand -base64 32` |
 | `EMAIL_CODE_KEY` | コードの HMAC の鍵 | `openssl rand -base64 32` |
 | `EMAIL_ENCRYPTION_KEYS` | メールアドレスを暗号化する鍵。`<版>:<鍵>` をカンマ区切りで並べる。はじめは `1:<鍵>` | 鍵は `openssl rand -base64 32` |
-| `EMAIL_RECIPIENT_ALLOWLIST` | **運営者**のアドレス。ここにある人は、画面で使える人を足す・外すことができる。カンマ区切りで並べられるが、本番では 1 人だけにする | 下の「使える人」 |
+| `EMAIL_RECIPIENT_ALLOWLIST` | **運営者**のアドレス。ここにある人は、画面で使える人を足す・外すことができ、エージェントの 1 日の回数の上限もゆるくなる ([stage-4.md](stage-4.md))。カンマ区切りで並べられるが、本番では 1 人だけにする | 下の「使える人」 |
 | `EMAIL_SENDER` | 差出人のアドレス | Resend でドメインを確かめてから決める |
 | `RESEND_API_KEY` | Resend の API キー | Resend の画面で、送信だけの権限で作る |
 | `VAPID_PRIVATE_KEY` | 通知の送り主を示す秘密鍵。`REMINDER_ENABLED` が切の間は、なくてもよい | 下の「通知の鍵」 |

@@ -18,6 +18,8 @@ import {
 } from '../../contexts/household/infrastructure/agent-access.ts';
 import { editorOf, memberOf } from '../../contexts/household/infrastructure/conditions.ts';
 import { accountAttached } from '../../contexts/identity/infrastructure/account-conditions.ts';
+import { operatorAccount } from '../../contexts/identity/infrastructure/allowed-people.ts';
+import { emailLookupHmac } from '../../contexts/identity/infrastructure/email-protector.ts';
 import { recordNotice } from '../../contexts/identity/infrastructure/key-change.ts';
 import { manualSource } from '../../contexts/library/infrastructure/manual-source.ts';
 import { outside } from '../../contexts/library/infrastructure/outside.ts';
@@ -44,8 +46,10 @@ import {
 } from '../../contexts/vault/infrastructure/vault-store.ts';
 import {
   readAgentCallLimits,
-  readAgentSharedWriteLimit,
+  readAgentSharedWriteLimits,
   readAgentWriteLimits,
+  readAllowlist,
+  readEmailKeys,
   readLibrarySettings,
   readOwnDomains,
   readSignalLimits,
@@ -62,9 +66,11 @@ export function mcpDependencies(env: Env, now: () => number, place: AgentPlace):
     vaultOpenable: vaultOpenable(memberOf),
     vaultWritable: vaultWritable(editorOf),
   };
+  const { lookup } = readEmailKeys(env);
   const standing = {
     country: place.country,
     accountAttached,
+    operatorAccount: operatorAccount(readAllowlist(env), (email) => emailLookupHmac(lookup, email)),
     homeOpenable: personalVaultOpenable,
     // エージェントに使わせるかの設定も、読む文と書く文のすべてで確かめる
     vaultOpenable: agentVaultOpenable(agentMemberOf(accountAttached)),
@@ -78,12 +84,13 @@ export function mcpDependencies(env: Env, now: () => number, place: AgentPlace):
     nameOf: householdNameOf,
   };
   const { writesPerDay } = readLibrarySettings(env);
-  const sharedWritesPerDay = readAgentSharedWriteLimit(env);
+  const sharedWrites = readAgentSharedWriteLimits(env);
   const signalLimits = readSignalLimits(env);
   const signals = recordSignals(env.DB, signalLimits.writesPerDay);
   const source = manualSource(outside(readOwnDomains(env)));
   const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env), {
-    writesLeft: (at) => agentWritesLeft(sharedWritesPerDay, at),
+    writesLeft: (at, isOperator) =>
+      agentWritesLeft(isOperator ? sharedWrites.forOperator : sharedWrites.all, at),
     note: noteAgentWrite,
   });
   return {

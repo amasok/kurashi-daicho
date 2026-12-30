@@ -202,7 +202,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(91_813);
+        expect(current).toBe(95_713);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });
@@ -274,6 +274,26 @@ describe('デプロイの設定', () => {
       '100',
       '200',
     ]);
+    // 運営者の上限。消す回数は分けない
+    expect(
+      Object.values(env).map(({ vars }) => [
+        vars.AGENT_OPERATOR_CALL_DAILY_LIMIT,
+        vars.AGENT_OPERATOR_WRITE_DAILY_LIMIT,
+        vars.AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT,
+      ]),
+    ).toEqual([
+      ['200', '100', '50'],
+      ['2200', '1000', '700'],
+    ]);
+    // 運営者が使い切っても、道具を呼ぶ回数は、ほかの 1 人が上限まで使える分を残す
+    const production = env.production?.vars ?? {};
+    expect(
+      Number(production.AGENT_CALL_DAILY_LIMIT) -
+        Number(production.AGENT_OPERATOR_CALL_DAILY_LIMIT),
+    ).toBeGreaterThanOrEqual(Number(production.AGENT_ACCOUNT_CALL_DAILY_LIMIT));
+    expect(Number(production.AGENT_OPERATOR_SHARED_WRITE_DAILY_LIMIT)).toBeLessThan(
+      Number(production.AGENT_SHARED_WRITE_DAILY_LIMIT),
+    );
     expect(Object.values(env).map(({ vars }) => vars.AGENT_ACCOUNT_DELETE_DAILY_LIMIT)).toEqual([
       '20',
       '20',

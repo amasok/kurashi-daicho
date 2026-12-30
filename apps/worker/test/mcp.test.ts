@@ -814,7 +814,9 @@ describe('漏らさない', () => {
       crypto.subtle.decrypt.bind(crypto.subtle),
     ];
     vi.spyOn(crypto.subtle, 'importKey').mockImplementation((...input: unknown[]) => {
-      if (input[1] instanceof Uint8Array) seen.push(input[1]);
+      // 運営者かを見るための、サーバーの鍵は数えない
+      const isServerKey = (bytes: Uint8Array) => bytes.toBase64() === env.EMAIL_LOOKUP_KEY;
+      if (input[1] instanceof Uint8Array && !isServerKey(input[1])) seen.push(input[1]);
       return (importKey as (...all: unknown[]) => Promise<CryptoKey>)(...input);
     });
     vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...input) => {
