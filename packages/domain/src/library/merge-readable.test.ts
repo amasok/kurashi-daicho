@@ -10,6 +10,7 @@ import {
   type Trade,
   type TradeSum,
 } from './product.ts';
+import { shortHash } from './short-hash.ts';
 import { stockSplitIdOf } from './stock-split-record.ts';
 import { careIdOf, date, stock, without } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
@@ -83,6 +84,28 @@ describe('捨てる側の「まとめ済み ID」で、選んだ側の売買を�
   });
 });
 
+it('元が分からず、片方がまとめた後に持ち分ごと消していても、残した側の売買を消さない', () => {
+  const other = careIdOf(2);
+  const both = { ...plain, lots: [...lots, { id: other, quantity: 1 }] };
+  const extra = Array.from({ length: 2 }, (_, index) => ({
+    ...{ ...trade(index), id: careIdOf(300 + index), lotId: other },
+  }));
+  const mine = { ...both, trades: [...trades(60), ...extra] };
+  const { tradeSums = [], ...folded } = foldTrades(mine, 20);
+  // 持ち分 1 を、売買と合計と一緒に消した
+  const theirs = {
+    ...folded,
+    lots: both.lots.filter(({ id }) => id === other),
+    trades: (folded.trades ?? []).filter((each) => each.lotId === other),
+    tradeSums: tradeSums.filter((each) => each.lotId === other),
+  };
+  expect(theirs.tradeFoldedIds).toHaveLength(12);
+  const ids = merged(null, mine, theirs)
+    .trades?.filter((each) => each.lotId === lotId)
+    .map(({ id }) => id);
+  expect(ids).toEqual(trades(60).map(({ id }) => id));
+});
+
 it('分割の日付に範囲外の値段があっても、同じ日付の値段を 2 つにしない', () => {
   const on = date('2026-12-10');
   const split: StockSplit = { id: stockSplitIdOf(on), on, from: 1, to: 5, done: true, lots: [] };
@@ -151,6 +174,17 @@ describe('まとめた売買の合計が、壊れていても読める', () => {
       { id: careIdOf(200), lotId, quantity: '10000' },
       { lotId: other, quantity: '10000' },
     ]);
+  });
+
+  it('替えた ID がまた同じになる、細工した ID でも止まる', () => {
+    // shortHash('000000000200 f7b318b113a2c') が '000000000200' になる組
+    const crafted = 'f7b318b113a2c';
+    const base = { ...plain, lots: [...lots, { id: crafted, quantity: 1 }] };
+    const mine = { ...base, tradeSums: [sum(200, lotId)] };
+    const theirs = { ...base, tradeSums: [sum(200, crafted)] };
+    expect(shortHash(`${careIdOf(200)} ${crafted}`)).toBe(careIdOf(200));
+    const ids = merged(base, mine, theirs).tradeSums?.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('両方が持ち分だけをなくした売買を、2 つにして戻さない', () => {

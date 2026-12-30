@@ -38,7 +38,7 @@ import { isCrypto, isKnownAssetType, isKnownWrapper, isUnsorted, perOf } from '.
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
-import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
+import { foldedByEither, foldedTradeIds, mergeTradeSums, withinTrades } from './trade-fold.ts';
 import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
 import { shortHash } from './short-hash.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
@@ -374,7 +374,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const dividendLog = mergeList('dividendLog');
   const keptDividendLog = dividendRecordsWithin(dividendLog, mine, theirs);
   if (hasUnseenSums(versions)) overlaps.push('tradeSums');
-  const foldedTrades = foldedByEither({ base, mine, theirs });
+  const foldedTrades = countedTrades({ base, mine, theirs });
   const { lots, trades } = mergeLots(
     mergeList('lot'),
     mergeList('trade', foldedTrades),
@@ -977,6 +977,27 @@ function mergeLots(
   return { lots: owners, trades: withUniqueIds([...parts, ...taken]) };
 }
 
+/**
+ * もう合計に入っていて、並びからは外す売買の ID。元が分からず、片方が持ち分ごと消していれば、合計は残したほうの
+ * ものだけを使うので、消したほうだけがまとめた売買は外さない。元があれば、`mergeLots` が戻す
+ */
+function countedTrades({ base, mine, theirs }: ProductVersions): ReadonlySet<string> {
+  const folded = foldedByEither({ base, mine, theirs });
+  if (base || folded.size === 0) return folded;
+  const left = [
+    [mine, theirs],
+    [theirs, mine],
+  ].flatMap(([side, other]) => {
+    if (!side || !other) return [];
+    const [own, lots] = [foldedTradeIds(side), new Set(other.lots?.map(({ id }) => id))];
+    const kept = new Set(side.lots?.map(({ id }) => id));
+    return (side.trades ?? []).flatMap(({ id, lotId }) =>
+      kept.has(lotId) && !lots.has(lotId) && !own.has(id) ? [id] : [],
+    );
+  });
+  return left.length > 0 ? new Set([...folded].filter((id) => !left.includes(id))) : folded;
+}
+
 /** 同じ ID のものは、はじめの 1 つだけにする。2 つあると、記録ごと読めなくなる */
 function withUniqueIds<T extends { readonly id: string }>(items: readonly T[]): readonly T[] {
   const seen = new Set<string>();
@@ -1014,8 +1035,10 @@ function withReadableSums(product: Product): Product {
   const sums = tradeSums.map((sum): TradeSum => {
     let { id } = sum;
     if (seen.has(id) || kept.get(id) !== sum.lotId) {
-      do id = shortHash(`${id} ${sum.lotId}`);
-      while (ids.has(id));
+      // 前の候補から作ると、細工した ID で同じ値を繰り返して止まらないので、回数を混ぜる
+      for (let count = 0; ids.has(id); count += 1) {
+        id = shortHash(`${sum.id} ${sum.lotId} ${String(count)}`);
+      }
       ids.add(id);
     }
     seen.add(id);
