@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { accepts, bytes, ID, ids, KEY, OTHER, PUBLIC_KEY, without, WRAP } from '../test-support.ts';
 import {
   cancelDirectInviteRequestSchema,
+  cancelInviteRequestSchema,
   changeRoleRequestSchema,
   completeHandoverRequestSchema,
   createHouseholdRequestSchema,
@@ -39,6 +40,8 @@ describe('保管庫を作る', () => {
     expect(accepted({ name: bytes(longest) })).toBe(true);
     expect(accepted({ name: bytes(longest + 1) })).toBe(false);
     expect(accepted({ name: '架空の家' })).toBe(false);
+    // 知らない形式の版は、置いても、だれも開けない
+    expect(accepted({ name: bytes(40, 2) })).toBe(false);
   });
 
   it('名簿の印は、オーナーのほかの全員まで。同じ人には 1 つ', () => {
@@ -50,6 +53,9 @@ describe('保管庫を作る', () => {
   it('秘密鍵を包まずに送ったら断る', () => {
     const keyPair = { ...create.keyPair, privateKey: KEY };
     expect(accepted({ keyPair })).toBe(false);
+    // 圧縮した点や、点でないもの
+    const publicKey = bytes(65);
+    expect(accepted({ keyPair: { ...create.keyPair, publicKey } })).toBe(false);
     expect(accepts(keyPairResponseSchema, { keyPair: null })).toBe(true);
     expect(accepts(keyPairResponseSchema, {})).toBe(false);
   });
@@ -140,6 +146,9 @@ it('招待を取り消すとき、鍵の入れ替えの印は、付けたとき�
   expect(cancelDirectInviteRequestSchema.parse({})).toEqual({ replaceKey: false });
   expect(cancelDirectInviteRequestSchema.parse({ replaceKey: true })).toEqual({ replaceKey: true });
   expect(accepts(cancelDirectInviteRequestSchema, { replaceKey: 'false' })).toBe(false);
+  // リンクの招待には、印がない。付けたものを、聞かなかったことにしない
+  expect(accepts(cancelInviteRequestSchema, {})).toBe(true);
+  expect(accepts(cancelInviteRequestSchema, { replaceKey: true })).toBe(false);
 });
 
 it('知らせは、日時がなければはじめから。読めない日時は断る', () => {

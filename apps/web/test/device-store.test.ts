@@ -196,7 +196,10 @@ describe('ほかのタブが先に変えていた', () => {
 
   it('待つ間に別の端末の鍵に替わっていたら、触らずに、ないと答える', async () => {
     seed(
-      [['current', row(taro)]],
+      [
+        ['current', row(taro)],
+        ['candidate', row({ ...taro, deviceId: 'device-3' })],
+      ],
       [['app-lock', { format: 1, lock: { ...lock, accountId: 'taro' } }]],
     );
     const before = kept();

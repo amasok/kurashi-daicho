@@ -79,6 +79,7 @@ it('宛先を作ったときの公開鍵が分からなければ、null と答�
 
 it('前の宛先を捨ててから、画面に出る通知だけの宛先を作る', async () => {
   expect(await push.subscribe('BAUG')).toEqual({ endpoint: `${ENDPOINT}-new`, publicKey: 'BAUG' });
+  expect(vi.getTimerCount()).toBe(0);
   expect(unsubscribe).toHaveBeenCalledBefore(subscribe);
   expect(subscribe).toHaveBeenCalledWith({
     userVisibleOnly: true,

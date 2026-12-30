@@ -36,6 +36,13 @@ it('画面が DB の版を上げた後でも読む', async () => {
   expect(await read()).toEqual(state);
 });
 
+it('画面が DB の版を上げようとしたら、読み終えて閉じ、止めない', async () => {
+  library([[KEY, copied]]);
+  db.isUpgradeWaiting = true;
+  expect(await read()).toEqual(state);
+  expect(db.gaveWay).toBe(1);
+});
+
 it.each([
   ['行がない', [], []],
   ['知らない版', [[KEY, { ...copied, format: 2 }]], []],

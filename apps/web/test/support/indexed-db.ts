@@ -168,6 +168,11 @@ export class FakeIndexedDb {
   /** ブラウザが、使っている途中の接続を閉じた */
   isCut = false;
 
+  /** 頼みに答える前に 1 回だけ、新しい版の画面が DB の形を変えようとする */
+  isUpgradeWaiting = false;
+  /** 上の頼みに応じて、読み終える前に閉じた接続の数 */
+  gaveWay = 0;
+
   /** `indexedDB` と `IDBKeyRange` の代わりに置く */
   readonly globals = {
     indexedDB: { open: (name: string, version?: number) => this.#open(name, version) },
@@ -247,15 +252,27 @@ export class FakeIndexedDb {
 
   #connection(name: string) {
     let isOpen = true;
-    return {
+    const connection: {
+      onversionchange?: () => void;
+      transaction: (stores: string[], mode: IDBTransactionMode) => FakeTransaction;
+      close: () => void;
+    } = {
       transaction: (_stores: string[], mode: IDBTransactionMode) => {
         if (!isOpen) throw new DOMException('', 'InvalidStateError');
-        return new FakeTransaction(this, name, mode === 'readonly');
+        const transaction = new FakeTransaction(this, name, mode === 'readonly');
+        if (this.isUpgradeWaiting) {
+          this.isUpgradeWaiting = false;
+          const before = this.opened;
+          connection.onversionchange?.();
+          this.gaveWay += before - this.opened;
+        }
+        return transaction;
       },
       close: () => {
         if (isOpen) this.opened -= 1;
         isOpen = false;
       },
     };
+    return connection;
   }
 }
