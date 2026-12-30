@@ -48,37 +48,56 @@ class FakeTransaction {
   readonly #db: FakeIndexedDb;
   readonly #name: string;
   readonly #isReadOnly: boolean;
-  readonly #work: Stores;
+  readonly #scope: readonly string[];
+  /** 始まるまでは空。先に始まった書き込みが終わってから写す */
+  #work: Stores = new Map();
+  #release: () => void = () => undefined;
   readonly #waiting: { request: FakeRequest; run: () => unknown }[] = [];
   #state: 'active' | 'finished' = 'active';
 
-  constructor(db: FakeIndexedDb, name: string, isReadOnly: boolean) {
+  constructor(db: FakeIndexedDb, name: string, scope: readonly string[], isReadOnly: boolean) {
     this.#db = db;
     this.#name = name;
     this.#isReadOnly = isReadOnly;
-    this.#work = copyOf(db.storesOf(name));
-    soon(() => {
-      this.#next();
-    });
+    this.#scope = scope;
+    // 本物と同じく、ないまとまりは指せない
+    if (scope.some((store) => !db.storesOf(name).has(store))) {
+      throw new DOMException('', 'NotFoundError');
+    }
+    // 同じ DB の書き込みは、重ねずに順に進める
+    void db.turn(
+      name,
+      () =>
+        new Promise<void>((release) => {
+          this.#release = release;
+          this.#work = copyOf(db.storesOf(name));
+          if (this.#state === 'finished') release();
+          else
+            soon(() => {
+              this.#next();
+            });
+        }),
+    );
   }
 
   objectStore(name: string) {
-    const rows = this.#work.get(name);
-    if (!rows) throw new DOMException(name, 'NotFoundError');
-    const at = (key: Key) => rows.findIndex((row) => compare(row.key, key) === 0);
+    if (!this.#scope.includes(name)) throw new DOMException(name, 'NotFoundError');
+    // 中身は、始まった後に読む
+    const rowsOf = () => this.#work.get(name) ?? [];
+    const at = (key: Key) => rowsOf().findIndex((row) => compare(row.key, key) === 0);
     const remove = (key: Key) => {
       const index = at(key);
-      if (index >= 0) rows.splice(index, 1);
+      if (index >= 0) rowsOf().splice(index, 1);
     };
     const write = (run: () => void) => {
       if (this.#isReadOnly) throw new DOMException('', 'ReadOnlyError');
       return this.#ask(run);
     };
     return {
-      get: (key: Key) => this.#ask(() => structuredClone(rows[at(key)]?.value)),
+      get: (key: Key) => this.#ask(() => structuredClone(rowsOf()[at(key)]?.value)),
       getAll: (range: FakeRange) =>
         this.#ask(() =>
-          rows
+          rowsOf()
             .filter(({ key }) => range.has(key))
             .sort((a, b) => compare(a.key, b.key))
             .map(({ value }) => structuredClone(value)),
@@ -90,7 +109,7 @@ class FakeTransaction {
           const refused = this.#db.refusePut?.(key);
           if (refused) throw new DOMException('', refused);
           remove(key);
-          rows.push({ key, value: copy });
+          rowsOf().push({ key, value: copy });
         });
       },
       delete: (key: Key) =>
@@ -99,7 +118,7 @@ class FakeTransaction {
         }),
       clear: () =>
         write(() => {
-          rows.length = 0;
+          rowsOf().length = 0;
         }),
     };
   }
@@ -107,6 +126,7 @@ class FakeTransaction {
   abort(): void {
     if (this.#state === 'finished') throw new DOMException('', 'InvalidStateError');
     this.#state = 'finished';
+    this.#release();
     for (const { request } of this.#waiting.splice(0)) {
       request.error = new DOMException('', 'AbortError');
       request.onerror?.(event);
@@ -136,6 +156,7 @@ class FakeTransaction {
       }
       this.#state = 'finished';
       if (!this.#isReadOnly) this.#db.replace(this.#name, this.#work);
+      this.#release();
       this.oncomplete?.();
       return;
     }
@@ -158,6 +179,7 @@ class FakeTransaction {
 
 export class FakeIndexedDb {
   readonly #databases = new Map<string, { version: number; stores: Stores }>();
+  readonly #turns = new Map<string, Promise<void>>();
   /** 閉じていない接続の数 */
   opened = 0;
   refuseOpen: FailureName | null = null;
@@ -181,6 +203,13 @@ export class FakeIndexedDb {
 
   get names(): string[] {
     return [...this.#databases.keys()];
+  }
+
+  /** その DB で、前の順番が終わってから `work` を始める */
+  turn(name: string, work: () => Promise<void>): Promise<void> {
+    const next = (this.#turns.get(name) ?? Promise.resolve()).then(work);
+    this.#turns.set(name, next);
+    return next;
   }
 
   storesOf(name: string): Stores {
@@ -257,9 +286,9 @@ export class FakeIndexedDb {
       transaction: (stores: string[], mode: IDBTransactionMode) => FakeTransaction;
       close: () => void;
     } = {
-      transaction: (_stores: string[], mode: IDBTransactionMode) => {
+      transaction: (stores: string[], mode: IDBTransactionMode) => {
         if (!isOpen) throw new DOMException('', 'InvalidStateError');
-        const transaction = new FakeTransaction(this, name, mode === 'readonly');
+        const transaction = new FakeTransaction(this, name, stores, mode === 'readonly');
         if (this.isUpgradeWaiting) {
           this.isUpgradeWaiting = false;
           const before = this.opened;
