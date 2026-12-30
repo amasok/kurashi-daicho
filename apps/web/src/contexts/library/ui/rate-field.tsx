@@ -35,7 +35,7 @@ export function RateField({
   const { status } = useUsdRates(true);
   const isFound = found !== undefined && text === usdRateText(found.sen);
   const hint = isAverage
-    ? '合わせた日のものでなく、買ったときのレートの平均です。分からなければ空にします。円の差が出なくなります。'
+    ? '合わせた日のものでなく、買ったときのレートの平均です。分からなければ空にします。円の差は、いまのレートで計算した目安になります。'
     : status === 'waiting'
       ? 'レートを読んでいます。'
       : isFound
@@ -46,7 +46,7 @@ export function RateField({
             ? 'レートを読めませんでした。分かれば入れます。空でも保存できます。'
             : on === ''
               ? `${day}を入れると、その日のレートが入ります。`
-              : 'この日のレートは分かりません。分かれば入れます。空でも保存できます。';
+              : 'この日のレートは分かりません。分かれば入れます。空なら、いまのレートで計算した目安になります。';
   return (
     <div className="stack-tight">
       <TextField

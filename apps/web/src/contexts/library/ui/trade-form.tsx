@@ -118,7 +118,8 @@ function TradeForm({
     today,
     before,
   );
-  const preview = typeof trade === 'string' ? undefined : previewTrade(product, trade, !before);
+  const preview =
+    typeof trade === 'string' ? undefined : previewTrade(product, trade, !before, rates, today);
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
     return problem;
