@@ -1,3 +1,4 @@
+import { type Url } from '@torisetsu/contract/routes';
 import { type ErrorResponse, errorResponseSchema } from '@torisetsu/contract/system';
 import { ApiError, type ApiErrorCode } from '../application/ports.ts';
 
@@ -35,27 +36,27 @@ export interface TimedBody {
 }
 
 export interface Http {
-  readonly get: (path: string) => Promise<unknown>;
+  readonly get: (path: Url<'GET'>) => Promise<unknown>;
   /** `answeredAt` は、応答を返したときの、サーバーの時計での日時 (ミリ秒)。分からなければ null */
-  readonly getWithTime: (path: string) => Promise<TimedBody>;
-  readonly post: (path: string, body?: object) => Promise<unknown>;
-  readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly patch: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string, body?: object) => Promise<unknown>;
+  readonly getWithTime: (path: Url<'GET'>) => Promise<TimedBody>;
+  readonly post: (path: Url<'POST'>, body?: object) => Promise<unknown>;
+  readonly put: (path: Url<'PUT'>, body: object) => Promise<unknown>;
+  readonly patch: (path: Url<'PATCH'>, body: object) => Promise<unknown>;
+  readonly delete: (path: Url<'DELETE'>, body?: object) => Promise<unknown>;
   /** 中身の分からないバイト列を受け取る。`bytes` と大きさが違えば失敗にする */
-  readonly getBytes: (path: string, bytes: number) => Promise<Uint8Array<ArrayBuffer>>;
+  readonly getBytes: (path: Url<'GET'>, bytes: number) => Promise<Uint8Array<ArrayBuffer>>;
   /**
    * 送った後に、大きさが先に分からないバイト列を受け取る
    * @param limit これより大きければ失敗にする
    * @returns 始まった応答が、途中で切れたら null
    */
   readonly postForBytes: (
-    path: string,
+    path: Url<'POST'>,
     body: object,
     limit: number,
     signal: AbortSignal,
   ) => Promise<Uint8Array<ArrayBuffer> | null>;
-  readonly putBytes: (path: string, body: Uint8Array<ArrayBuffer>) => Promise<unknown>;
+  readonly putBytes: (path: Url<'PUT'>, body: Uint8Array<ArrayBuffer>) => Promise<unknown>;
 }
 
 /**

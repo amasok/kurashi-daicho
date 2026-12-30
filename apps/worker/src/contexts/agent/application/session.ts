@@ -16,8 +16,12 @@ import type {
   AgentLogin,
   AgentSession,
   AgentVaultKey,
+  CallOutcome,
+  CountedCall,
+  CountedSession,
   HeldLogin,
   McpDependencies,
+  WritingSession,
 } from './ports.ts';
 
 export async function findSession(
@@ -25,6 +29,41 @@ export async function findSession(
   token: AgentToken,
 ): Promise<AgentLogin | HeldLogin | undefined> {
   return sessions.find(toBase64Url(await deriveAgentTokenLookup(token)), now());
+}
+
+type Entered<Session> = Session | { readonly refusal: Exclude<CallOutcome, 'counted'> };
+type Sessions = Pick<McpDependencies['sessions'], 'countCall'>;
+
+/** 1 日の回数に数えてから、製品を読めるようにする。どの道具も、引数の間違いを断った後に、ここか `enterToWrite` を通る */
+export async function enterCall(
+  sessions: Sessions,
+  session: AgentSession,
+  at: number,
+): Promise<Entered<CountedSession>> {
+  const outcome = await sessions.countCall(session, at);
+  // 印を付けるのは、このファイルの中だけ
+  return outcome === 'counted' ? (session as CountedSession) : { refusal: outcome };
+}
+
+/** `enterCall` に、持ち主がその保管庫に書けることも加える。「見るだけ」の人の呼び出しは、数えずに断る */
+export async function enterToWrite(
+  sessions: Sessions,
+  session: AgentSession,
+  at: number,
+): Promise<Entered<WritingSession> | { readonly refusal: 'view-only' }> {
+  if (!session.canWrite) return { refusal: 'view-only' };
+  const entered = await enterCall(sessions, session, at);
+  return 'refusal' in entered ? entered : (entered as WritingSession);
+}
+
+/** 回数だけを数える。使う保管庫がいまも使えるかは確かめないので、製品は読めない */
+export async function enterWithoutVault(
+  sessions: Sessions,
+  session: AgentSession,
+  at: number,
+): Promise<Entered<CountedCall>> {
+  const outcome = await sessions.countCall(session, at, false);
+  return outcome === 'counted' ? (session as CountedCall) : { refusal: outcome };
 }
 
 /** 1 つの保管庫の記録を開く鍵。取り出せない形で、要求の間だけ持つ。モジュールの変数に置かない */
@@ -46,7 +85,10 @@ interface HeldKey {
 /** 前の版の鍵を、いくつ前までたどるか。CPU の枠から決める (docs/stage-5.md の「エージェント」) */
 const MAX_PREVIOUS_KEYS = 5;
 
-export async function openVaultKeys(session: AgentSession, token: AgentToken): Promise<VaultKeys> {
+export async function openVaultKeys(
+  session: CountedSession,
+  token: AgentToken,
+): Promise<VaultKeys> {
   const current = await openHeldKey(session, session.accountId, token);
   const opened = new Map([[session.keyVersion, Promise.resolve<HeldKey | undefined>(current)]]);
   // 前の版の記録があるときだけ、新しいほうから順に開く。同じ鍵を 2 度は開かない
@@ -96,9 +138,10 @@ async function opening(
   }
 }
 
+/** 使う保管庫のほかの、名前を開くための鍵 */
 export const openRecordKey = async (
+  { accountId }: CountedCall,
   vault: AgentVaultKey,
-  accountId: string,
   token: AgentToken,
 ): Promise<RecordKey> => (await openHeldKey(vault, accountId, token)).record;
 

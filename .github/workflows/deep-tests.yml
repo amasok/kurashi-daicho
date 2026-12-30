@@ -1,0 +1,65 @@
+name: Deep tests
+
+# 時間のかかる確かめを、週に 1 回と、手で動かしたときだけ流す。PR の必須 (check) には入れない (docs/testing.md)
+on:
+  schedule:
+    - cron: '17 18 * * 0' # 月曜 3:17 (日本)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deep-tests
+  cancel-in-progress: true
+
+jobs:
+  # 毎回違う種で試す。落ちたら、ログの seed と path と、縮めた入力 (Counterexample) で再現できる
+  property:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run test:deep
+
+  # コードを 1 か所ずつ壊し、テストが落ちるかを見る。気づかなかった所は、ログの「Survived」に出る。点数では落とさない
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: trades
+            mutate: packages/domain/src/library/trade-fold.ts,packages/domain/src/library/holding.ts
+          - name: splits
+            mutate: packages/domain/src/library/stock-split*.ts,!packages/domain/src/library/*.test.ts
+          # 壊す所が 1500 を超え、1 つでは 2 時間かかるので、行で分ける
+          - name: merge 1
+            mutate: packages/domain/src/library/merge.ts:1-700
+          - name: merge 2
+            mutate: packages/domain/src/library/merge.ts:701-1000
+          - name: merge 3
+            mutate: packages/domain/src/library/merge.ts:1001-9999
+          - name: deadlines
+            mutate: packages/domain/src/library/deadlines.ts
+    name: mutation (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run test:mutation -- --mutate "$MUTATE"
+        env:
+          MUTATE: ${{ matrix.mutate }}

@@ -1,4 +1,11 @@
 import {
+  IDENTITY_ROUTES,
+  REGISTRATION_ROUTES,
+  ROOTS,
+  SHARED_ROUTES,
+  SYSTEM_ROUTES,
+} from '@torisetsu/contract/routes';
+import {
   type ErrorResponse,
   type HealthResponse,
   healthResponseSchema,
@@ -55,7 +62,7 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   app.use(apiHeaders);
   app.use('/api/*', sameOriginJson, limitBody);
 
-  app.get('/api/health', (c) =>
+  app.get(SYSTEM_ROUTES.health.pattern, (c) =>
     c.json<HealthResponse>(
       healthResponseSchema.parse({
         status: 'ok',
@@ -136,46 +143,46 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
 
   // だれでも行を書ける API は、少なめにする。アプリ全体の 1 日の数は、AnonymousWrites が数える
   for (const path of [
-    '/api/identity/email-codes',
-    '/api/identity/email-change/codes',
-    '/api/identity/device-status/challenges',
-    '/api/identity/passkeys/login/challenges',
+    IDENTITY_ROUTES.requestEmailCode.pattern,
+    IDENTITY_ROUTES.requestEmailChangeCode.pattern,
+    IDENTITY_ROUTES.deviceStatusChallenge.pattern,
+    IDENTITY_ROUTES.passkeyLoginChallenge.pattern,
     // 招待のリンクを持つ人なら、だれでも書ける。1 日の数は、共有の保管庫の操作の重さで数える
-    '/api/shared/invites/:invite/request',
+    SHARED_ROUTES.requestToJoin.pattern,
   ]) {
     app.use(path, limitRate('ANONYMOUS_WRITE_LIMITER'));
   }
   // 開いているかを聞くだけなら、数えない
-  app.post('/api/identity/waitlist', limitRate('ANONYMOUS_WRITE_LIMITER'));
+  app.post(IDENTITY_ROUTES.joinWaitlist.pattern, limitRate('ANONYMOUS_WRITE_LIMITER'));
   for (const path of [
-    '/api/identity/*',
-    '/api/vault/*',
-    '/api/registration',
-    '/api/registration/reset',
+    `${ROOTS.identity}/*`,
+    `${ROOTS.vault}/*`,
+    REGISTRATION_ROUTES.register.pattern,
+    REGISTRATION_ROUTES.confirmReset.pattern,
   ]) {
     app.use(path, limitRate('API_LIMITER'), wire);
   }
-  app.use('/api/agent/*', limitRate('API_LIMITER'), wire, wireAgent);
-  app.use('/api/library/*', limitRate('LIBRARY_LIMITER'), wireLibrary, wire);
+  app.use(`${ROOTS.agent}/*`, limitRate('API_LIMITER'), wire, wireAgent);
+  app.use(`${ROOTS.library}/*`, limitRate('LIBRARY_LIMITER'), wireLibrary, wire);
   // 受け取るたびに呼ばれるので、同じ回線で分け合う 1 分 60 回のほうは使わない
-  for (const path of ['/api/shared/*', '/api/household/*']) {
+  for (const path of [`${ROOTS.shared}/*`, `${ROOTS.household}/*`]) {
     app.use(path, limitRate('LIBRARY_LIMITER'), wire, wireHousehold);
   }
-  app.use('/api/reminder/*', limitRate('LIBRARY_LIMITER'), wire, wireReminder);
+  app.use(`${ROOTS.reminder}/*`, limitRate('LIBRARY_LIMITER'), wire, wireReminder);
   // だれのものでもない値だが、ログインした人だけに返す。レートを取ることと同じ `LIBRARY_ENABLED` に従う
-  app.use('/api/rates', limitRate('LIBRARY_LIMITER'), wireLibrary, wire, wireRates);
+  app.use(ROOTS.rates, limitRate('LIBRARY_LIMITER'), wireLibrary, wire, wireRates);
   app.use('/mcp', limitRate('AGENT_LIMITER'), wireMcp, noForeignOrigin, limitMcpBody);
   app.route('/mcp', mcpRoutes());
-  app.route('/api/identity', identityRoutes());
-  app.route('/api/vault', vaultRoutes());
-  app.route('/api/library', libraryRoutes());
-  app.route('/api/agent', agentRoutes());
-  app.route('/api/shared', sharedRoutes());
-  app.route('/api/household', singleHouseholdRoutes());
-  app.route('/api/reminder', reminderRoutes());
-  app.route('/api/rates', ratesRoutes());
-  app.post('/api/registration', register);
-  app.post('/api/registration/reset', confirmReset);
+  app.route(ROOTS.identity, identityRoutes());
+  app.route(ROOTS.vault, vaultRoutes());
+  app.route(ROOTS.library, libraryRoutes());
+  app.route(ROOTS.agent, agentRoutes());
+  app.route(ROOTS.shared, sharedRoutes());
+  app.route(ROOTS.household, singleHouseholdRoutes());
+  app.route(ROOTS.reminder, reminderRoutes());
+  app.route(ROOTS.rates, ratesRoutes());
+  app.post(REGISTRATION_ROUTES.register.pattern, register);
+  app.post(REGISTRATION_ROUTES.confirmReset.pattern, confirmReset);
 
   app.notFound((c) => c.json<ErrorResponse>({ error: 'not_found' }, 404));
 

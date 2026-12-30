@@ -1,6 +1,6 @@
 import { isBond, ONE, PAR, roundedYen, scaled } from './asset.ts';
 import { addMonths, type CalendarDate, dateInJapan } from './calendar-date.ts';
-import { heldLots, isEmptied, isHeld } from './holding.ts';
+import { heldLots, holdsAny, isEmptied } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
 import type { Asset, Bond, NewerProduct, Product } from './product.ts';
 
@@ -89,7 +89,7 @@ const monthStart = (on: CalendarDate) => `${monthOf(on)}-01` as CalendarDate;
 export function needsRate(product: AnyProduct, now: number, today: CalendarDate): boolean {
   const { asset } = product;
   const bond = bondOf(asset);
-  if (bond?.floating !== true || !heldLots(product).some(isHeld)) return false;
+  if (bond?.floating !== true || !holdsAny(product)) return false;
   const months = interestMonths(bond);
   if (monthOf(bond.maturesOn) <= monthOf(today)) return false;
   // 今月から満期の月までに、利子の入る月が 1 つでもあるか

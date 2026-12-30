@@ -30,7 +30,9 @@ export const hasHiddenText = (text: string): boolean => SUSPICIOUS.test(text);
 export function agentText(text: string): string {
   if (!hasHiddenText(text)) return text;
   let selectors = 0;
+  // 対のないサロゲートの間を落とすと、つながって、見えない文字ができることがある。先に U+FFFD にする
   return text
+    .toWellFormed()
     .replace(HIDDEN, (_, kept: string | undefined, selector: string | undefined) => {
       if (selector === undefined) return kept ?? '';
       selectors += 1;

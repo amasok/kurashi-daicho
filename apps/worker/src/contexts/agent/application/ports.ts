@@ -217,6 +217,20 @@ export interface AgentSession extends AgentPermissions, AgentVaultKey {
   readonly previousKeys: readonly PreviousKey[];
 }
 
+declare const COUNTED: unique symbol;
+declare const REACHES_VAULT: unique symbol;
+declare const WRITABLE: unique symbol;
+
+/**
+ * 1 日の回数に数えた呼び出し。印は型だけにあり、`session.ts` の関数を通ると付く。
+ * 広げて写しても印は残るので、使う保管庫を替えるのは、数える前だけにする
+ */
+export type CountedCall = AgentSession & { readonly [COUNTED]: true };
+/** 使う保管庫がいまも使えることも、数えるときに確かめた。鍵を開くのと、製品を読むのに要る */
+export type CountedSession = CountedCall & { readonly [REACHES_VAULT]: true };
+/** 持ち主がその保管庫に書けることも確かめた。書くのに要る */
+export type WritingSession = CountedSession & { readonly [WRITABLE]: true };
+
 export interface PreviousKey {
   readonly keyVersion: number;
   readonly previousVersion: number;
@@ -317,21 +331,27 @@ export interface SealedPage {
 }
 
 /** どちらも、トークンがもう使えなければ undefined */
+// 引数の型を厳しく比べるように、どれもメソッドの形では書かない。書くと、`ToolDependencies` を受け取る所に、
+// 数えていない session で読む道具を渡せてしまう
 export interface ProductReader {
   /** `after` より後に変わったもの。1 回の要求で復号できる分だけ */
-  page(session: AgentSession, after: number, now: number): Promise<SealedPage | undefined>;
+  readonly page: (
+    session: AgentSession,
+    after: number,
+    now: number,
+  ) => Promise<SealedPage | undefined>;
   /** 「消したもの」は `deleted` が true。完全に消したもの、ないもの、ほかの人のものは null */
-  find(
+  readonly find: (
     session: AgentSession,
     id: string,
     now: number,
-  ): Promise<(SealedProduct & { readonly deleted: boolean }) | null | undefined>;
+  ) => Promise<(SealedProduct & { readonly deleted: boolean }) | null | undefined>;
   /** 渡した ID のものを、並びごとに読む。ないものは入らない。`latest` は `SealedPage` と同じ */
-  choose(
+  readonly choose: (
     session: AgentSession,
     lists: readonly { readonly ids: readonly string[]; readonly recordBytes?: number }[],
     now: number,
-  ): Promise<
+  ) => Promise<
     { readonly lists: readonly (readonly ChosenProduct[])[]; readonly latest: number } | undefined
   >;
 }
@@ -379,7 +399,11 @@ export type AddRefusal =
 
 export interface ProductAdder {
   /** トークンの許可・回数・`compared` のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
-  add(writer: AgentWriter, product: NewProduct, now: number): Promise<'done' | AddRefusal>;
+  readonly add: (
+    writer: AgentWriter,
+    product: NewProduct,
+    now: number,
+  ) => Promise<'done' | AddRefusal>;
 }
 
 /**
@@ -412,7 +436,11 @@ export type EditRefusal =
 
 export interface ProductEditor {
   /** トークンの許可・回数・版のどれも、書く文の条件で確かめる。断るときは、1 行も書かない */
-  write(writer: AgentWriter, edit: ProductEdit, now: number): Promise<'done' | EditRefusal>;
+  readonly write: (
+    writer: AgentWriter,
+    edit: ProductEdit,
+    now: number,
+  ) => Promise<'done' | EditRefusal>;
 }
 
 /** 暗号文のままのリマインダー */
@@ -425,26 +453,28 @@ export interface SealedReminder extends SealedProduct {
 
 /** リマインダーの合図のある記録だけを読む。読む量と、読めないときの答えは `ProductReader` と同じ */
 export interface AgentReminders {
-  page(
+  readonly page: (
     session: AgentSession,
     after: number,
     now: number,
-  ): Promise<(Omit<SealedPage, 'products'> & { readonly products: SealedReminder[] }) | undefined>;
+  ) => Promise<
+    (Omit<SealedPage, 'products'> & { readonly products: SealedReminder[] }) | undefined
+  >;
   /** 合図がなくても、記録があれば返す */
-  find(
+  readonly find: (
     session: AgentSession,
     id: string,
     now: number,
-  ): Promise<(SealedReminder & { readonly deleted: boolean }) | null | undefined>;
+  ) => Promise<(SealedReminder & { readonly deleted: boolean }) | null | undefined>;
   /**
    * その日時の回までを、済んだことにする。古い回では、いちばん新しい回が残るので断る。もう済んでいれば、1 行も書かずに 'done' を返す。
    * 許可と保管庫は、書く文の条件で確かめる
    */
-  complete(
+  readonly complete: (
     session: AgentSession,
     signal: { readonly recordId: string; readonly through: number },
     now: number,
-  ): Promise<
+  ) => Promise<
     | 'done'
     | 'unauthenticated'
     | 'read-only'
@@ -481,6 +511,33 @@ export interface McpDependencies {
   readonly now: () => number;
   /** 例外があったことだけを知らせる。まとめて書くときに、1 件の失敗でほかを止めないために使う */
   readonly reportError?: () => void;
+}
+
+type ForSession<Method, Session> = Method extends (
+  session: never,
+  ...rest: infer Rest
+) => infer Result
+  ? (session: Session, ...rest: Rest) => Result
+  : never;
+type Guarded<Port, Session> = {
+  readonly [Name in keyof Port]: ForSession<Port[Name], Session>;
+};
+
+/**
+ * 道具に渡すもの。`McpDependencies` と同じだが、製品とリマインダーは、回数を数えた session でしか読めず、
+ * 書けることも確かめた session でしか書けない。道具は、`McpDependencies` ではなくこれを受け取る
+ */
+export interface ToolDependencies extends Omit<
+  McpDependencies,
+  'products' | 'adder' | 'editor' | 'reminders'
+> {
+  readonly products: Guarded<ProductReader, CountedSession>;
+  readonly adder: Guarded<ProductAdder, WritingSession & Pick<AgentWriter, 'notice'>>;
+  readonly editor: Guarded<ProductEditor, WritingSession & Pick<AgentWriter, 'notice'>>;
+  readonly reminders:
+    | (Guarded<Omit<AgentReminders, 'complete'>, CountedSession> &
+        Guarded<Pick<AgentReminders, 'complete'>, WritingSession>)
+    | null;
 }
 
 export interface AgentDependencies {

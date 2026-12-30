@@ -126,10 +126,17 @@ export const holdersOf = (lots: readonly Pick<Lot, 'holder'>[]): string[] =>
 const DECIMALS = 4;
 export const ONE = 10n ** BigInt(DECIMALS);
 /** `ONE` を 1 とする整数にする */
-export const scaled = (value: number): bigint => BigInt(value.toFixed(DECIMALS).replace('.', ''));
+export const scaled = (value: number): bigint =>
+  // 文字列を通すのは遅い。ほとんどの値は整数なので、先に済ませる
+  Number.isSafeInteger(value)
+    ? BigInt(value) * ONE
+    : BigInt(value.toFixed(DECIMALS).replace('.', ''));
 
 const isDecimal = (value: number | undefined, max: number): value is number =>
-  value !== undefined && value >= 0 && value <= max && Number(value.toFixed(DECIMALS)) === value;
+  value !== undefined &&
+  value >= 0 &&
+  value <= max &&
+  (Number.isInteger(value) || Number(value.toFixed(DECIMALS)) === value);
 /** 1 株や 1 g の値段として、計算に使えるか */
 export const isUnitPrice = (price: number | undefined): price is number =>
   isDecimal(price, MAX_PRICE);
@@ -222,9 +229,15 @@ function inHeldUnits(product: Priced, quote: Quote): Quote {
 export const quotesOf = (product: Priced, today: CalendarDate): Quote[] =>
   usableQuotes(product, today).map((quote) => inHeldUnits(product, quote));
 
-/** いちばん新しい値段の、入れたときの値。株式分割で直さない */
-export const enteredQuote = (product: Priced, today: CalendarDate): Quote | undefined =>
-  usableQuotes(product, today).at(-1);
+/** いちばん新しい値段の、入れたときの値。株式分割で直さない。どの記録でも何度も呼ぶので、並べ替えずに探す */
+export function enteredQuote(product: Priced, today: CalendarDate): Quote | undefined {
+  let last: Quote | undefined;
+  for (const quote of enteredQuotes(product)) {
+    const isLater = quote.on <= today && (!last || quote.on >= last.on);
+    if (isLater && isUnitPrice(quote.price)) last = quote;
+  }
+  return last;
+}
 
 /** いまの値段。一覧でも銘柄ごとに呼ぶので、使う 1 つだけを直す */
 export function latestQuote(product: Priced, today: CalendarDate): Quote | undefined {

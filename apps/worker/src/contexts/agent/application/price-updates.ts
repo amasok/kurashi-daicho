@@ -14,20 +14,20 @@ import {
   withSheets,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
+import { allRead } from './all-read.ts';
 import {
   type AssetUpdateRefusal,
   checkedPrice,
   comparedQuote,
   isCompared,
-  isListed,
 } from './asset-updates.ts';
-import { assetProblemOr, currencyProblem, holdsAsset, inUnits, shownQuote } from './assets.ts';
-import { isEditable, settledWrite } from './edit-product.ts';
+import { assetProblemOr, currencyProblem, inUnits, shownQuote } from './assets.ts';
+import { settledWrite } from './edit-product.ts';
 import { sealNotice } from './notice.ts';
-import type { AgentSession, ChosenProduct, McpDependencies } from './ports.ts';
+import type { AgentSession, ChosenProduct, ToolDependencies, WritingSession } from './ports.ts';
 import { openPriceSheets, roomIn, type SheetSlot, yearOf } from './price-sheets.ts';
-import { HIDDEN, openAgentName, openProduct, refusesAssets, sealPriceSheet } from './records.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import { openAgentName, openPriced, sealPriceSheet } from './records.ts';
+import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
 // 値段だけを、まとめて 1 つの記録に書く (docs/assets.md の「値段の記録」)
 
@@ -66,17 +66,16 @@ const PRICES_ATTEMPTS = 3;
 
 /** 値段だけを、まとめて 1 つの記録に書く。1 件がだめでも、ほかは書く。送り直しても増えない */
 export async function updatePrices(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   updates: readonly PriceUpdate[],
 ): Promise<PricesResult | { readonly refusal: PriceRefusal }> {
-  if (session.assetScope === 'none') return { refusal: 'assets-hidden' };
+  if (uncounted.assetScope === 'none') return { refusal: 'assets-hidden' };
   const { sessions, now } = dependencies;
   const at = now();
-  if (!session.canWrite) return { refusal: 'view-only' };
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted };
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const keys = await openVaultKeys(session, token);
   for (let attempt = 1; attempt <= PRICES_ATTEMPTS; attempt += 1) {
     const result = await writePrices(dependencies, session, token, keys, updates, at);
@@ -86,8 +85,8 @@ export async function updatePrices(
 }
 
 async function writePrices(
-  { sessions, products, adder, editor }: McpDependencies,
-  session: AgentSession,
+  { sessions, products, adder, editor }: ToolDependencies,
+  session: WritingSession,
   token: AgentToken,
   keys: VaultKeys,
   updates: readonly PriceUpdate[],
@@ -166,19 +165,15 @@ async function checkOne(
   keys: VaultKeys,
   row: ChosenProduct | undefined,
   sheets: readonly PriceSheet[],
-  { id, price, priceOn, priceChecked, currency }: PriceUpdate,
+  { id, price, priceOn, priceChecked, currency, ...rest }: PriceUpdate,
   at: number,
 ): Promise<CheckedPrice> {
+  allRead(rest);
   const today = dateInJapan(at);
   if (!row || row.deleted || row.record === null) return { refusal: 'not-found' };
   if (row.record === 'too-much') return { isLeft: true };
-  const product = await openProduct(session, keys, { ...row, record: row.record }, today, [
-    'asset-price',
-  ]);
-  if (product === HIDDEN) return { refusal: 'not-found' };
-  if (!product || !isEditable(product)) return { refusal: 'unreadable' };
-  if (!holdsAsset(product)) return { refusal: 'not-asset' };
-  if (refusesAssets(session) && !isListed(product, today)) return { refusal: 'not-found' };
+  const product = await openPriced(session, keys, { ...row, record: row.record }, today);
+  if (typeof product === 'string') return { refusal: product };
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
   const wrong = currencyProblem(product, currency, true);
   if (wrong) return { refusal: wrong };

@@ -8,6 +8,7 @@ import {
   purchasesOf,
 } from '@torisetsu/domain/library';
 import { type AddProductRefusal, insert, sealNew } from './add-product.ts';
+import { allRead } from './all-read.ts';
 import type { EditProductRefusal } from './edit-product.ts';
 import {
   duplicatesSince,
@@ -19,7 +20,7 @@ import {
   startSearch,
   type Target,
 } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import { summaryOf } from './products.ts';
 import {
   holdsPurchases,
@@ -28,7 +29,7 @@ import {
   shownStock,
   withNewPurchase,
 } from './purchases.ts';
-import { openVaultKeys } from './session.ts';
+import { enterToWrite, openVaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` の片方だけがある */
 export interface PurchaseToRecord {
@@ -64,8 +65,8 @@ const refuse = (refusal: RecordPurchaseRefusal) => ({ refusal });
  * どれに足すかが 1 つに決まらないか、もう記録してあるかもしれなければ、書かずに返す
  */
 export async function recordPurchase(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   input: PurchaseToRecord,
 ) {
@@ -74,16 +75,17 @@ export async function recordPurchase(
   const today = dateInJapan(at);
   // 引数の間違いなので、回数に数えない
   if (input.on !== undefined && input.on > today) return refuse('future-date');
-  if (!session.canWrite) return refuse('view-only');
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
-  const { id, name, price, quantity, unit, shop, note, createIfMissing, cursor } = input;
-  const on = (input.on ?? today) as CalendarDate;
+  const { id, name, price, quantity, unit, shop, note, on: givenOn, cursor, ...others } = input;
+  const { createIfMissing, priceUnknown, notDuplicateOf, ...rest } = others;
+  allRead(rest);
+  const on = (givenOn ?? today) as CalendarDate;
   const purchase = { on, price, quantity, unit, shop, note };
-  const since = duplicatesSince(input.on, at);
-  const known: ReadonlySet<string> = new Set(input.notDuplicateOf);
+  const since = duplicatesSince(givenOn, at);
+  const known: ReadonlySet<string> = new Set(notDuplicateOf);
   const plan = (product: Product, sealed: SealedProduct): PurchasePlan => {
     const duplicates = purchasesOf(product).filter(
       (each) => maybeSamePurchase(each, { price }) && each.on >= since && each.on <= on,
@@ -116,8 +118,8 @@ export async function recordPurchase(
   if (name === undefined) throw new Error('no target');
 
   const asked = [
-    ...['record_purchase', name, price, input.on, quantity, unit, shop, note],
-    ...[createIfMissing, input.priceUnknown],
+    ...['record_purchase', name, price, givenOn, quantity, unit, shop, note],
+    ...[createIfMissing, priceUnknown],
     [...known].sort(),
   ];
   let place = await startSearch(session, keys, cursor, asked);

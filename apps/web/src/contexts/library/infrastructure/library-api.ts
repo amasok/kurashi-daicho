@@ -17,6 +17,7 @@ import {
   siteImagesResponseSchema,
   usageResponseSchema,
 } from '@torisetsu/contract/library';
+import { LIBRARY_ROUTES, type Url, urlOf } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
 import { MAX_FILE_BYTES, MAX_SITE_IMAGE_BYTES } from '@torisetsu/domain/library';
@@ -92,19 +93,19 @@ async function aboutFile<T>(request: Promise<T>): Promise<T> {
 }
 
 interface Http {
-  readonly get: (path: string) => Promise<unknown>;
-  readonly getWithTime: (path: string) => Promise<{ body: unknown; answeredAt: number | null }>;
-  readonly post: (path: string, body: object) => Promise<unknown>;
-  readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string) => Promise<unknown>;
-  readonly getBytes: (path: string, bytes: number) => Promise<Bytes>;
+  readonly get: (path: Url<'GET'>) => Promise<unknown>;
+  readonly getWithTime: (path: Url<'GET'>) => Promise<{ body: unknown; answeredAt: number | null }>;
+  readonly post: (path: Url<'POST'>, body: object) => Promise<unknown>;
+  readonly put: (path: Url<'PUT'>, body: object) => Promise<unknown>;
+  readonly delete: (path: Url<'DELETE'>) => Promise<unknown>;
+  readonly getBytes: (path: Url<'GET'>, bytes: number) => Promise<Bytes>;
   readonly postForBytes: (
-    path: string,
+    path: Url<'POST'>,
     body: object,
     limit: number,
     signal: AbortSignal,
   ) => Promise<Bytes | null>;
-  readonly putBytes: (path: string, body: Bytes) => Promise<unknown>;
+  readonly putBytes: (path: Url<'PUT'>, body: Bytes) => Promise<unknown>;
 }
 
 interface Encoding {
@@ -116,13 +117,14 @@ interface Encoding {
 export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi {
   return {
     async list(vaultId, after) {
-      const path = `${productsOf(vaultId)}?after=${String(after)}`;
+      const url = (query: Readonly<Record<string, number>>) =>
+        urlOf(LIBRARY_ROUTES.products, { vault: vaultId }, query);
       const { body, answeredAt } = await http
-        .getWithTime(`${path}&moves=1`)
+        .getWithTime(url({ after, moves: 1 }))
         .catch((error: unknown) => {
           // 1 つ前の Worker は、知らない引数を断る。移した先が分からないだけで、受け取りは止めない
           if (error instanceof LibraryError && error.code === 'rejected') {
-            return http.getWithTime(path);
+            return http.getWithTime(url({ after }));
           }
           throw error;
         });
@@ -143,14 +145,17 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
         // 1 つ前の Worker は、知らない項目を断る
         ...(signal && { signal: signalOf(signal) }),
       };
-      const body = await http.put(`${productsOf(vaultId)}/${productId}`, request);
+      const body = await http.put(
+        urlOf(LIBRARY_ROUTES.putProduct, { vault: vaultId, product: productId }),
+        request,
+      );
       const written = putProductResponseSchema.safeParse(body).data;
       if (written?.version !== write.baseVersion + 1) throw libraryError('unexpected_response');
     },
 
     async purge(vaultId, { id, generation, version }) {
       const request: PurgeProductRequest = { generation, version };
-      await http.post(`${productsOf(vaultId)}/${id}/purge`, request);
+      await http.post(urlOf(LIBRARY_ROUTES.purgeProduct, { vault: vaultId, product: id }), request);
     },
 
     async move(vaultId, { productId, generation, version, to, event }) {
@@ -159,7 +164,10 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
         to: { ...to, record: encode(to.record) },
         event: event && { ...event, content: encode(event.content) },
       };
-      const body = await http.post(`${productsOf(vaultId)}/${productId}/move`, request);
+      const body = await http.post(
+        urlOf(LIBRARY_ROUTES.moveProduct, { vault: vaultId, product: productId }),
+        request,
+      );
       if (body === undefined) return 'moved';
       if (!moveProductResponseSchema.safeParse(body).success) {
         throw libraryError('unexpected_response');
@@ -169,40 +177,43 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
 
     async registerFile(vaultId, { id, bytes }) {
       const request: RegisterFileRequest = { id, bytes };
-      await http.post(`/api/library/vaults/${vaultId}/files`, request);
+      await http.post(urlOf(LIBRARY_ROUTES.registerFile, { vault: vaultId }), request);
     },
 
     async arrivedChunks(fileId) {
-      const body = await aboutFile(http.get(fileOf(fileId)));
+      const body = await aboutFile(http.get(urlOf(LIBRARY_ROUTES.fileStatus, { file: fileId })));
       const status = fileStatusResponseSchema.safeParse(body).data;
       if (!status) throw libraryError('unexpected_response');
       return status.arrived;
     },
 
     async putChunk(fileId, index, chunk) {
-      await aboutFile(http.putBytes(chunkOf(fileId, index), chunk));
+      await aboutFile(
+        http.putBytes(urlOf(LIBRARY_ROUTES.putChunk, { file: fileId, number: index }), chunk),
+      );
     },
 
-    chunk: (fileId, index, bytes) => aboutFile(http.getBytes(chunkOf(fileId, index), bytes)),
+    chunk: (fileId, index, bytes) =>
+      aboutFile(http.getBytes(urlOf(LIBRARY_ROUTES.chunk, { file: fileId, number: index }), bytes)),
 
     async removeFile(fileId) {
-      await aboutFile(http.delete(fileOf(fileId)));
+      await aboutFile(http.delete(urlOf(LIBRARY_ROUTES.removeFile, { file: fileId })));
     },
 
     async usage() {
-      const usage = usageResponseSchema.safeParse(await http.get('/api/library/usage')).data;
+      const usage = usageResponseSchema.safeParse(await http.get(urlOf(LIBRARY_ROUTES.usage))).data;
       if (!usage) throw libraryError('unexpected_response');
       return { files: usage.files };
     },
 
     manual(url, signal) {
       const request: FetchManualRequest = { url };
-      return http.postForBytes('/api/library/manuals', request, MAX_FILE_BYTES, signal);
+      return http.postForBytes(urlOf(LIBRARY_ROUTES.fetchManual), request, MAX_FILE_BYTES, signal);
     },
 
     async siteImages(url) {
       const request: FindSiteImagesRequest = { url };
-      const body = await http.post('/api/library/site-images', request);
+      const body = await http.post(urlOf(LIBRARY_ROUTES.findSiteImages), request);
       const found = siteImagesResponseSchema.safeParse(body).data;
       if (!found) throw libraryError('unexpected_response');
       return found.images;
@@ -211,7 +222,7 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
     siteImage(url, signal) {
       const request: FetchSiteImageRequest = { url };
       return http.postForBytes(
-        '/api/library/site-images/fetch',
+        urlOf(LIBRARY_ROUTES.fetchSiteImage),
         request,
         MAX_SITE_IMAGE_BYTES,
         signal,
@@ -219,10 +230,6 @@ export function libraryApi(http: Http, { encode, decode }: Encoding): LibraryApi
     },
   };
 }
-
-const fileOf = (fileId: string) => `/api/library/files/${fileId}`;
-const chunkOf = (fileId: string, index: number) => `${fileOf(fileId)}/chunks/${String(index)}`;
-const productsOf = (vaultId: string) => `/api/library/vaults/${vaultId}/products`;
 
 function toState(product: SentProductState, decode: Encoding['decode']): ProductState {
   return product.record === null ? product : { ...product, record: decode(product.record) };

@@ -1,4 +1,5 @@
 import type { OpenSession } from '../contexts/library/application/ports.ts';
+import { REHEARSALS } from '../contexts/agent/http/tool-table.ts';
 import { libraryDependencies } from './dependencies/library.ts';
 import { mcpDependencies } from './dependencies/mcp.ts';
 import { createApp } from './create-app.ts';
@@ -53,24 +54,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     products.purge(session, key, 1, 0),
     files.readChunk(session, { fileId: '', number: 0 }, 0),
     files.remove(session, '', 0),
-    rehearseMcp('find_products'),
-    rehearseMcp('add_product'),
-    rehearseMcp('update_product'),
-    // 開いて比べる所は `add_product` で通してあるので、1 個でよい
-    rehearseMcp('record_purchase', 1),
-    rehearseMcp('record_stock', 1),
-    rehearseMcp('record_care', 1),
-    rehearseMcp('record_fuel', 1),
-    // 資産の記録は、ほかの道具の予行では開かない
-    rehearseMcp('list_stale_assets'),
-    rehearseMcp('update_assets', 1),
-    rehearseMcp('update_prices', 1),
-    rehearseMcp('record_trade', 1),
-    rehearseMcp('record_stock_split', 1),
-    rehearseMcp('set_fund_plan', 1),
-    // 回の計算は、ほかの道具では通らない
-    rehearseMcp('find_reminders'),
-    rehearseMcp('add_reminder', 1),
+    ...REHEARSALS.map(rehearseMcp),
     agents.sessions.find('', 0),
     agents.uses.note('', { reads: 1, writes: 0, deletes: 0 }, 0),
     ...REHEARSED_SHAPES.flatMap((agent) => [

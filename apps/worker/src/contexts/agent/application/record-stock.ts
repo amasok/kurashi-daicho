@@ -7,6 +7,7 @@ import {
   type Product,
   type Stock,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import {
   duplicatesSince,
   isGone,
@@ -16,7 +17,7 @@ import {
   startSearch,
   type Target,
 } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import { summaryOf } from './products.ts';
 import {
   holdsPurchases,
@@ -26,7 +27,7 @@ import {
   type SupplyProblem,
   withNewStock,
 } from './purchases.ts';
-import { openVaultKeys } from './session.ts';
+import { enterToWrite, openVaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` の片方だけがある */
 export interface StockToRecord extends Omit<NewStock, 'on'> {
@@ -42,8 +43,8 @@ export interface StockToRecord extends Omit<NewStock, 'on'> {
  * どれに足すかが 1 つに決まらないか、もう同じ量で記録してあれば、書かずに返す
  */
 export async function recordStock(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   input: StockToRecord,
 ) {
@@ -52,14 +53,14 @@ export async function recordStock(
   const today = dateInJapan(at);
   // 引数の間違いなので、回数に数えない
   if (input.on !== undefined && input.on > today) return { refusal: 'future-date' } as const;
-  if (!session.canWrite) return { refusal: 'view-only' } as const;
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted };
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
-  const { id, name, quantity, unit, cursor } = input;
-  const on = (input.on ?? today) as CalendarDate;
-  const since = duplicatesSince(input.on, at);
+  const { id, name, quantity, unit, on: givenOn, cursor, ...rest } = input;
+  allRead(rest);
+  const on = (givenOn ?? today) as CalendarDate;
+  const since = duplicatesSince(givenOn, at);
   const plan = (product: Product, sealed: SealedProduct): StockPlan => {
     // 数え直して戻ったのなら足すので、その日までの、いちばん後のものとだけ比べる
     const last = latestStock(product, on);
@@ -84,7 +85,7 @@ export async function recordStock(
   if (id !== undefined) return record({ id });
   if (name === undefined) throw new Error('no target');
 
-  const asked = ['record_stock', name, quantity, unit, input.on];
+  const asked = ['record_stock', name, quantity, unit, givenOn];
   const place = await startSearch(session, keys, cursor, asked);
   if (!place) return { refusal: 'cursor-mismatch' } as const;
   const search = { name, holds: holdsPurchases, asked, at };

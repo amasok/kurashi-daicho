@@ -17,7 +17,7 @@ import {
   type Product,
 } from '@torisetsu/domain/library';
 import { holdingText } from './asset-input.ts';
-import { parseDecimal, parsePrice } from './price.ts';
+import { parseDecimal, parsePercent, parsePrice } from './price.ts';
 
 // 株主優待の入力と、読ませる文 (docs/assets.md の「株主優待」)。入力は、どれも文字列のまま持つ
 
@@ -67,8 +67,6 @@ function read(
   const value = parse(text);
   return value !== undefined && isUsable(value) ? value : null;
 }
-
-const parsePercent = (text: string) => parseDecimal(text.replace(/\s*[%％]\s*$/, ''));
 
 /** @returns 決まりに合わなければ、直してもらう欄。段階の欄は「0 quantity」のように、番号を付ける */
 export function toBenefitInput(

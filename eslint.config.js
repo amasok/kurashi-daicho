@@ -122,6 +122,29 @@ const READ_ONLY = [
   },
 ];
 
+/** 性質で確かめるテスト。種を固定する設定 (vitest.config.ts) は、この名前のファイルだけに効く */
+const PROPERTY_TESTS = '**/*-property.test.ts';
+const PROPERTY_SUPPORT = '**/*-property-support.ts';
+// `fc.assert` は Promise を返す。待たないと、落ちるはずのテストが通る。`void` を付けた形は、型の規則では止まらない
+const UNAWAITED_PROPERTIES = [
+  {
+    selector:
+      ':not(AwaitExpression) > CallExpression[callee.object.name="fc"][callee.property.name="assert"]',
+    message: 'fc.assert は、その場で await する (待たないと、落ちるはずのテストが通る)',
+  },
+  {
+    selector:
+      ':matches(MemberExpression[object.name="fc"][property.name="check"], MemberExpression[object.name="fc"][computed=true], VariableDeclarator[init.name="fc"])',
+    message:
+      'await fc.assert(…) の形で使う (fc.check は落ちても投げず、別の書き方では付け忘れを見つけられない)',
+  },
+  {
+    selector:
+      'ImportDeclaration[source.value="fast-check"] > :matches(ImportSpecifier, ImportDefaultSpecifier, ImportNamespaceSpecifier[local.name!="fc"])',
+    message: "import * as fc from 'fast-check' と書く (await の付け忘れを見つけるため)",
+  },
+];
+
 /** 決まった 1 つの URL (欧州中央銀行の参照レート) だけを読む (docs/assets.md) */
 const RATES_MODULE = 'apps/worker/src/contexts/rates/infrastructure/ecb.ts';
 
@@ -130,6 +153,8 @@ export default defineConfig(
     'apps/*/dist/',
     'apps/*/.wrangler/',
     '.worktrees/',
+    '.stryker-tmp/',
+    'reports/',
     'playwright-report/',
     'test-results/',
     '**/worker-configuration.d.ts',
@@ -189,5 +214,22 @@ export default defineConfig(
   {
     files: [`packages/crypto/src/**/${SOURCE}`, `apps/*/src/contexts/*/application/**/${SOURCE}`],
     rules: restrictGlobals(OUTSIDE_WORLD),
+  },
+  {
+    files: [PROPERTY_TESTS, PROPERTY_SUPPORT],
+    rules: { 'no-restricted-syntax': ['error', ...HIDDEN_IMPORTS, ...UNAWAITED_PROPERTIES] },
+  },
+  {
+    files: ['**/*.test.{ts,tsx}'],
+    ignores: ['{tools,packages,apps/web}/' + PROPERTY_TESTS],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          name: 'fast-check',
+          message: `fast-check は ${PROPERTY_TESTS} だけで使う (ほかでは種が固定されず、CI がたまに落ちる)`,
+        },
+      ],
+    },
   },
 );

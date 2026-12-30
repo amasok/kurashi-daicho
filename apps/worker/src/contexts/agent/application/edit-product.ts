@@ -41,6 +41,7 @@ import {
   type UsdSenOn,
 } from './assets.ts';
 import { losesBenefits } from './benefits.ts';
+import { allRead } from './all-read.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
@@ -59,8 +60,9 @@ import type {
   CallOutcome,
   EditAction,
   EditRefusal,
-  McpDependencies,
   ProductEdit,
+  ToolDependencies,
+  WritingSession,
 } from './ports.ts';
 import { priceShower } from './price-sheets.ts';
 import { detailOf } from './products.ts';
@@ -81,7 +83,7 @@ import {
   type SupplyProblem,
 } from './purchases.ts';
 import { applyFuel, type FuelChanges, type FuelProblem, isEmptyingFuel } from './fuel.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 import { hasWarranties, warrantyIdOf } from './warranty-ref.ts';
 
 interface Target {
@@ -128,7 +130,9 @@ interface WarrantyChange {
   readonly months?: number | undefined;
   readonly endsOn?: string | undefined;
 }
-type LinkChange = { readonly [Name in keyof LinkInput]?: LinkInput[Name] | undefined } & {
+type LinkChange = {
+  readonly [Name in Exclude<keyof LinkInput, 'warrantyId'>]?: LinkInput[Name] | undefined;
+} & {
   readonly id?: string | undefined;
   /** 結び付ける保証の、ID か名前。null は外す */
   readonly warranty?: string | null | undefined;
@@ -180,6 +184,7 @@ const refuse = (refusal: EditProductRefusal) => ({ refusal });
 /** 読んだ後に版が進んでいたら、読み直して、いまの中身を返す。書き直しはしない */
 const MAX_ATTEMPTS = 2;
 
+/** `applyChange` が、そのまま入れ替える項目 */
 const FIELDS = [
   'name',
   'nickname',
@@ -192,9 +197,21 @@ const FIELDS = [
   'siteUrl',
 ] as const;
 
+/** ここで直すもの。ほかは、それぞれの `apply…` が、残らず取り出す */
+type OwnChange = Omit<
+  ProductChange,
+  | keyof Target
+  | (typeof FIELDS)[number]
+  | keyof EntryChanges
+  | keyof SupplyChanges
+  | keyof CareChanges
+  | keyof FuelChanges
+  | keyof AssetChanges
+>;
+
 /** 渡した項目だけを直す。「追加」の許可だけでは、空にすることも、保証やリンクを消すこともできない */
 export async function updateProduct(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   change: ProductChange,
@@ -229,7 +246,7 @@ export async function updateProduct(
 
 /** 持ち分と売買の日の、ドル円。円の資産なら、読まない */
 const purchaseRates = (
-  { rates }: McpDependencies,
+  { rates }: ToolDependencies,
   product: Product,
   { lots = [], trades = [] }: ProductChange,
 ) =>
@@ -247,7 +264,7 @@ const purchaseRates = (
 
 /** 「消したもの」に移す */
 export function deleteProduct(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   target: Target & { readonly name: string },
@@ -275,8 +292,8 @@ interface Plan {
 
 /** いまの製品を開いて、`plan` のとおりに書く。版が違えば書かず、いまの中身を返す */
 async function rewrite(
-  { sessions, products, editor, manuals, rates, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, products, editor, manuals, rates, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   {
     id,
@@ -287,11 +304,10 @@ async function rewrite(
   plan: (product: Product, today: CalendarDate, at: number) => Plan | Promise<Plan>,
   shows: readonly LimitedKind[],
 ) {
-  if (!session.canWrite) return refuse('view-only');
   const at = now();
   const today = dateInJapan(at);
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const keys = await openVaultKeys(session, token);
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -369,8 +385,8 @@ async function rewrite(
  * @returns 書いた後の版と中身。読んだ後に変わっていたら 'conflict'
  */
 export async function writeEdit(
-  { sessions, editor }: Pick<McpDependencies, 'sessions' | 'editor'>,
-  session: AgentSession,
+  { sessions, editor }: Pick<ToolDependencies, 'sessions' | 'editor'>,
+  session: WritingSession,
   token: AgentToken,
   keys: VaultKeys,
   {
@@ -427,7 +443,7 @@ export async function writeEdit(
 
 /** 書く文の答えを、道具の答えにする。読んだ後に変わっていたら 'conflict' */
 export async function settledWrite(
-  sessions: McpDependencies['sessions'],
+  sessions: ToolDependencies['sessions'],
   session: AgentSession,
   outcome: 'done' | EditRefusal | AddRefusal,
   action: EditAction,
@@ -500,6 +516,11 @@ function applyChange(
   | 'unknown-warranty'
   | 'too-many-warranties'
   | 'too-many-links' {
+  const own: OwnChange = change;
+  const { warranties: changedWarranties, removeWarrantyIds, ...others } = own;
+  const { links: changedLinks, removeLinkIds, ...remaining } = others;
+  const { disposedOn, disposalNote, manualUrl, manualWarranty, ...rest } = remaining;
+  allRead(rest);
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const wrong = currencyProblem(product, change.currency, hasAmounts(change));
   if (wrong) return wrong;
@@ -513,22 +534,22 @@ function applyChange(
   if (typeof fueled === 'string') return fueled;
   const held = applyAsset(fueled, change, today, at, usdSenOn);
   if (typeof held === 'string') return held;
-  const parted = applyDisposal(held, change, today);
+  const parted = applyDisposal(held, { disposedOn, disposalNote }, today);
   if (typeof parted === 'string') return parted;
   const { links: before = [] } = product;
   const warranties = changeItems(
     product.warranties,
-    change.warranties,
-    change.removeWarrantyIds,
+    changedWarranties,
+    removeWarrantyIds,
     warrantyOf,
   );
   if (!warranties) return 'unknown-item';
   if (warranties.length > MAX_WARRANTIES && warranties.length > product.warranties.length) {
     return 'too-many-warranties';
   }
-  const given = [...(change.links ?? []).map(({ warranty }) => warranty), change.manualWarranty];
+  const given = [...(changedLinks ?? []).map(({ warranty }) => warranty), manualWarranty];
   if (!hasWarranties({ warranties }, given)) return 'unknown-warranty';
-  const links = changeItems(before, change.links, change.removeLinkIds, (id, link, found) =>
+  const links = changeItems(before, changedLinks, removeLinkIds, (id, link, found) =>
     linkOf(id, link, found, { warranties }),
   );
   if (!links) return 'unknown-item';
@@ -540,7 +561,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...withManualWarranty(parted, change, { warranties }),
+    ...withManualWarranty(parted, { manualUrl, manualWarranty }, { warranties }),
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),
@@ -554,7 +575,7 @@ function applyChange(
 /** 同じ URL の説明書を、もう待っているときの、結び付ける保証。新しい URL なら、確かめた後に `attachManual` が入れる */
 function withManualWarranty(
   product: Product,
-  { manualUrl, manualWarranty }: ProductChange,
+  { manualUrl, manualWarranty }: Pick<ProductChange, 'manualUrl' | 'manualWarranty'>,
   after: Pick<Product, 'warranties'>,
 ): Product {
   const { manual } = product;
@@ -568,7 +589,7 @@ function withManualWarranty(
 /** 画面の「手放した」「解約した」と「一覧に戻す」と同じにする。渡さなかったものは残す */
 function applyDisposal(
   product: Product,
-  { disposedOn, disposalNote }: ProductChange,
+  { disposedOn, disposalNote }: Pick<ProductChange, 'disposedOn' | 'disposalNote'>,
   today: CalendarDate,
 ): Product | 'future-date' {
   if (disposedOn === undefined) return product;
@@ -589,9 +610,10 @@ function applyDisposal(
 
 function warrantyOf(
   id: string,
-  { type, name, maker, model, startsOn, months, endsOn }: WarrantyChange,
+  { type, name, maker, model, startsOn, months, endsOn, ...rest }: Omit<WarrantyChange, 'id'>,
   found?: Warranty,
 ): Warranty {
+  allRead(rest);
   const ends = months === undefined && endsOn === undefined ? found : { months, endsOn };
   const textOf = (given: string | null | undefined, before: string | undefined) =>
     given === null ? undefined : (sameToAgent(given, before) ?? before);
@@ -610,10 +632,11 @@ function warrantyOf(
 
 function linkOf(
   id: string,
-  { type, name, url, warranty }: LinkChange,
+  { type, name, url, warranty, ...rest }: Omit<LinkChange, 'id'>,
   found: ProductLink | undefined,
   product: Pick<Product, 'warranties'>,
 ): ProductLink {
+  allRead(rest);
   return {
     ...found,
     id,

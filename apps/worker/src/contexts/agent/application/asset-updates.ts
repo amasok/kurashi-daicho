@@ -5,7 +5,6 @@ import {
   dateInJapan,
   type DatedPrice,
   fillRounds,
-  isKeptPriced,
   pastDates,
   type Product,
   type Quote,
@@ -22,13 +21,13 @@ import {
   withShownPrice,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
+import { allRead } from './all-read.ts';
 import {
   assetProblemOr,
   type AssetRefusal,
   currencyProblem,
   type DividendRound,
   hasAmounts,
-  holdsAsset,
   inUnits,
   isJustChecked,
   losesDividends,
@@ -41,12 +40,12 @@ import {
   withProfileText,
 } from './assets.ts';
 import { openCursor, sealCursor } from './cursor.ts';
-import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import { type EditProductRefusal, writeEdit } from './edit-product.ts';
+import type { AgentSession, SealedProduct, ToolDependencies, WritingSession } from './ports.ts';
 import { priceShower } from './price-sheets.ts';
-import { openPage, type ReadRefusal } from './products.ts';
-import { type AnyProduct, HIDDEN, openProduct, refusesAssets } from './records.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import type { ReadRefusal } from './products.ts';
+import { openPriced, type PricedProduct } from './records.ts';
+import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
 // 更新が要る資産を返し、値段・債券の利率・配当・会社のことを更新する (docs/assets.md の「エージェント」)
 
@@ -55,17 +54,16 @@ import { openVaultKeys, type VaultKeys } from './session.ts';
  * 値段を調べるのに要らず、調べる間に外へ出さないため
  */
 export async function listStaleAssets(
-  { sessions, products, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, products, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   cursor: string | undefined,
 ) {
-  if (session.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
+  if (uncounted.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
   const at = now();
   // 書けないものを返しても、更新できない
-  if (!session.canWrite) return { refusal: 'view-only' } as const;
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted } as const;
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
   const asked = ['list_stale_assets'];
@@ -75,22 +73,29 @@ export async function listStaleAssets(
   if (!page) return { refusal: await sessions.whyClosed(session, at) } as const;
 
   const today = dateInJapan(at);
-  const opened = await openPage(session, keys, page.products, today, ['asset-price']);
+  const opened = await Promise.all(
+    page.products.map(async (sealed) => ({
+      sealed,
+      product: await openPriced(session, keys, sealed, today),
+    })),
+  );
+  const found = opened.flatMap(({ sealed, product }) =>
+    typeof product === 'string' ? [] : [{ sealed, product }],
+  );
   const show = await priceShower(
     products,
     session,
     keys,
-    opened.map(({ product }) => product),
+    found.map(({ product }) => product),
     at,
   );
   const last = page.products.at(-1);
   return {
     today,
-    assets: opened.flatMap(({ sealed, product }) =>
-      product && isEditable(product) ? staleOf(sealed, show(sealed.id, product), at, today) : [],
+    assets: found.flatMap(({ sealed, product }) =>
+      staleOf(sealed, show(sealed.id, product), at, today),
     ),
-    // 新しい形の記録も、ここでは書けない
-    unreadable: opened.filter(({ product }) => !product || !isEditable(product)).length,
+    unreadable: opened.filter(({ product }) => product === 'unreadable').length,
     cursor:
       page.more && last ? await sealCursor(session, keys.current, last.change, asked) : undefined,
   };
@@ -100,18 +105,14 @@ export async function listStaleAssets(
 const SHOWN_DATES = 12;
 
 /** 値段の要る日。日付だけで、額は返さない */
-const shownPastDates = (product: AnyProduct, today: CalendarDate) =>
+const shownPastDates = (product: PricedProduct, today: CalendarDate) =>
   pastDates(product, today)
     .slice(0, SHOWN_DATES)
     .map(({ on, needsDistribution }) => ({ on, ...(needsDistribution && { needsDistribution }) }));
 
-/** 値段などが古くなったら、`listStaleAssets` が返すものか */
-export const isListed = (product: AnyProduct, today: CalendarDate): boolean =>
-  isKeptPriced(product) || pastDates(product, today).length > 0;
-
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
-  product: AnyProduct,
+  product: PricedProduct,
   at: number,
   today: CalendarDate,
 ) {
@@ -204,17 +205,16 @@ const MAX_ATTEMPTS = 2;
 
 /** 1 度に渡せる数は、道具の引数で決めている。書いた後に送り直しても、同じ中身なら増えない */
 export async function updateAssets(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   updates: readonly AssetUpdate[],
 ) {
-  if (session.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
+  if (uncounted.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
   const { sessions, now } = dependencies;
   const at = now();
-  if (!session.canWrite) return { refusal: 'view-only' } as const;
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted } as const;
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const keys = await openVaultKeys(session, token);
 
   const results: Result[] = [];
@@ -237,8 +237,8 @@ async function tryUpdate(...args: Parameters<typeof updateOne>) {
 }
 
 async function updateOne(
-  dependencies: McpDependencies,
-  session: AgentSession,
+  dependencies: ToolDependencies,
+  session: WritingSession,
   token: AgentToken,
   keys: VaultKeys,
   given: AssetUpdate,
@@ -252,12 +252,8 @@ async function updateOne(
     const sealed = await products.find(session, given.id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (!sealed || sealed.deleted) return refuse('not-found');
-    const product = await openProduct(session, keys, sealed, today, ['asset-price']);
-    if (product === HIDDEN) return refuse('not-found');
-    if (!product || !isEditable(product)) return refuse('unreadable');
-    if (!holdsAsset(product)) return refuse('not-asset');
-    // 値段の更新だけのトークンには、list_stale_assets が返さないものを、あるとも伝えない
-    if (refusesAssets(session) && !isListed(product, today)) return refuse('not-found');
+    const product = await openPriced(session, keys, sealed, today);
+    if (typeof product === 'string') return refuse(product);
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
 
     const update = inUnits(product, given);
@@ -380,11 +376,13 @@ function withPastPrices(
   if (doubtful) return doubtful;
   // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
   const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
-  const answers = wanted.map(({ on, price, distribution }): DatedPrice => ({
-    on: on as CalendarDate,
-    price,
-    distribution,
-  }));
+  const answers = wanted.map((date): DatedPrice => {
+    // 確かめた印は `doubtfulDate` が使う。値段がなかった日は、`price` がないことで分かる
+    const own: Omit<PastPrice, 'priceChecked' | 'none'> = date;
+    const { on, price, distribution, ...rest } = own;
+    allRead(rest);
+    return { on: on as CalendarDate, price, distribution };
+  });
   const filled = fillRounds(product, answers, today, at);
   if ('product' in filled) {
     const { empty } = filled;
@@ -405,10 +403,14 @@ const isJump = (price: number, last: number): boolean => price > last * 2 || pri
 function applyUpdate(
   product: Product,
   shown: Product,
-  { price, priceOn, priceChecked, ratePercent, dividends, payoutRatio, profile }: AssetUpdate,
+  // 通貨は `updateOne` が、日ごとの値段は `withPastPrices` が使う
+  update: Omit<AssetUpdate, 'id' | 'currency' | 'dates'>,
   today: CalendarDate,
   at: number,
 ): Product | AssetUpdateRefusal {
+  const { price, priceOn, priceChecked, ratePercent, dividends, ...others } = update;
+  const { payoutRatio, profile, ...rest } = others;
+  allRead(rest);
   const steps: ((now: Product) => Product | AssetUpdateRefusal)[] = [
     (now) =>
       price === undefined || priceOn === undefined

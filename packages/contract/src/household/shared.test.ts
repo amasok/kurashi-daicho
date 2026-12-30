@@ -92,4 +92,32 @@ describe('後の段で、応答に足しても、前の画面が読める', () =
     };
     expect(listProductsResponseSchema.parse(withUnknown(page))).toEqual(page);
   });
+
+  it('知らない理由は、理由が分からないものとして読み、一覧ごとは断らない', () => {
+    const newer = {
+      ...response,
+      households: [{ ...household, managerDetachedBy: 'made-up' }],
+      ended: [{ id: ID, endedAt: 1, reason: 'made-up' }],
+    };
+    expect(sharedResponseSchema.parse(newer)).toMatchObject({
+      households: [{ managerDetachedBy: null }],
+      ended: [{ reason: null }],
+    });
+  });
+
+  // 分からないまま「できる」と読むと、サーバーが断る操作を画面に出す
+  it('知らない権限や、印のない人の数は、読んだことにしない', () => {
+    const broken = [
+      { ...household, members: [{ ...member, role: 'made-up' }] },
+      { ...household, needsNewKey: undefined },
+      { ...household, needsCheck: undefined },
+    ];
+    for (const one of broken) {
+      expect(sharedResponseSchema.safeParse({ ...response, households: [one] }).success).toBe(
+        false,
+      );
+    }
+    // なければ、端末が控えを消してよいものが分からない
+    expect(sharedResponseSchema.safeParse({ ...response, ended: undefined }).success).toBe(false);
+  });
 });

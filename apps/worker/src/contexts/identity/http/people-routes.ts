@@ -7,6 +7,7 @@ import {
   type WaitingCountResponse,
   type WaitlistResponse,
 } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES } from '@torisetsu/contract/routes';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
 import {
@@ -28,12 +29,12 @@ import { readJson } from './json.ts';
 export function peopleRoutes() {
   const routes = new Hono<IdentityEnv>();
 
-  routes.get('/', async (c) => {
+  routes.get(IDENTITY_ROUTES.people.path, async (c) => {
     if (!(await operatorOf(c))) return notFound(c);
     return c.json<PeopleResponse>(await listPeople(c.var.identity));
   });
 
-  routes.post('/', async (c) => {
+  routes.post(IDENTITY_ROUTES.addPerson.path, async (c) => {
     const session = await operatorOf(c);
     if (!session) return notFound(c);
     const body = await readJson(c, addPersonRequestSchema);
@@ -43,19 +44,19 @@ export function peopleRoutes() {
     return added === 'added' ? c.body(null, 204) : refuseToAdd(c, added);
   });
 
-  routes.get('/waitlist', async (c) => {
+  routes.get(IDENTITY_ROUTES.waitingPeople.path, async (c) => {
     if (!(await operatorOf(c))) return notFound(c);
     return c.json<WaitlistResponse>(await listWaiting(c.var.identity));
   });
 
   // 設定の入口に出す分。アドレスは開かない
-  routes.get('/waitlist/count', async (c) => {
+  routes.get(IDENTITY_ROUTES.waitingCount.path, async (c) => {
     if (!(await operatorOf(c))) return notFound(c);
     const { allowedPeople, now } = c.var.identity;
     return c.json<WaitingCountResponse>({ count: await allowedPeople.countWaiting(now()) });
   });
 
-  routes.post('/waitlist/approve', async (c) => {
+  routes.post(IDENTITY_ROUTES.approveWaiting.path, async (c) => {
     const session = await operatorOf(c);
     if (!session) return notFound(c);
     const body = await readJson(c, approveWaitingRequestSchema);
@@ -68,7 +69,7 @@ export function peopleRoutes() {
     return c.body(null, 204);
   });
 
-  routes.post('/waitlist/dismiss', async (c) => {
+  routes.post(IDENTITY_ROUTES.dismissWaiting.path, async (c) => {
     const session = await operatorOf(c);
     if (!session) return notFound(c);
     const body = await readJson(c, dismissWaitingRequestSchema);
@@ -78,7 +79,7 @@ export function peopleRoutes() {
     return c.body(null, 204);
   });
 
-  routes.post('/remove', async (c) => {
+  routes.post(IDENTITY_ROUTES.removePerson.path, async (c) => {
     const session = await operatorOf(c);
     if (!session) return notFound(c);
     const body = await readJson(c, removePersonRequestSchema);

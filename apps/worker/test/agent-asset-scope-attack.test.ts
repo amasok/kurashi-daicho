@@ -23,6 +23,7 @@ import {
   setUp,
 } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
+import { toolsWhere } from './support/tools.ts';
 
 // テストの「今日」は 2026-12-26 (日本の 12 時)
 const NOW = Date.UTC(2026, 11, 26, 3);
@@ -148,7 +149,7 @@ const asks = (id: string, vault: object = {}): Ask[] =>
   ).map(([tool, input]) => [tool, { ...input, ...vault }] as const);
 
 /** 「値段の更新だけ」で使える道具 */
-const PRICE_TOOLS = ['list_stale_assets', 'update_assets', 'update_prices'];
+const PRICE_TOOLS: readonly string[] = toolsWhere(({ assets }) => assets === 'prices');
 const ASKED_ELSEWHERE = new Set(['list_vaults']);
 
 async function answersOf(agent: Agent, id: string, list: readonly Ask[]) {

@@ -6,6 +6,7 @@ import {
   listAgentTokensResponseSchema,
   type SetAgentVaultRequest,
 } from '@torisetsu/contract/agent';
+import { AGENT_ROUTES, type Url, urlOf } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { Bytes } from '@torisetsu/crypto';
 import { type AgentApi, AgentError, type AgentErrorCode } from '../application/ports.ts';
@@ -31,10 +32,10 @@ export const agentError = (failure: keyof typeof CODES): AgentError =>
   new AgentError(CODES[failure] ?? 'trouble');
 
 interface Http {
-  readonly get: (path: string) => Promise<unknown>;
-  readonly post: (path: string, body: object) => Promise<unknown>;
-  readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string) => Promise<unknown>;
+  readonly get: (path: Url<'GET'>) => Promise<unknown>;
+  readonly post: (path: Url<'POST'>, body: object) => Promise<unknown>;
+  readonly put: (path: Url<'PUT'>, body: object) => Promise<unknown>;
+  readonly delete: (path: Url<'DELETE'>) => Promise<unknown>;
 }
 
 interface Encoding {
@@ -42,15 +43,12 @@ interface Encoding {
   readonly decode: (text: string) => Bytes;
 }
 
-const TOKENS = '/api/agent/tokens';
-const VAULT = '/api/agent/vault';
-
 /** @param http 自分の API を呼ぶ。失敗は `agentError` で作った例外になる */
 export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
   return {
     async list() {
       const { data } = listAgentTokensResponseSchema.safeParse(
-        await http.get(`${TOKENS}?shared=1`),
+        await http.get(urlOf(AGENT_ROUTES.tokens, {}, { shared: 1 })),
       );
       if (!data) throw agentError('unexpected_response');
       const { creatable, tokens } = data;
@@ -65,7 +63,7 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
       };
     },
     async create({ name, lookup, keyWrap, shared, idleDays, ...token }, authKey) {
-      await http.post(TOKENS, {
+      await http.post(urlOf(AGENT_ROUTES.createToken), {
         // 資産を見せる範囲 (`assetScope`) はいつも送り、知らない前の版の Worker に断らせる。資産を隠せないため
         ...token,
         name: encode(name),
@@ -80,30 +78,37 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
       } satisfies CreateAgentTokenRequest);
     },
     async stop(id) {
-      await http.delete(`${TOKENS}/${id}`);
+      await http.delete(urlOf(AGENT_ROUTES.stopToken, { id }));
     },
     async uses(id) {
-      const { data } = agentUsesResponseSchema.safeParse(await http.get(`${TOKENS}/${id}/uses`));
+      const { data } = agentUsesResponseSchema.safeParse(
+        await http.get(urlOf(AGENT_ROUTES.tokenUses, { id })),
+      );
       if (!data) throw agentError('unexpected_response');
       return data.uses;
     },
     async tighten(id, change) {
-      await http.put(`${TOKENS}/${id}`, change satisfies ChangeAgentTokenRequest);
+      await http.put(
+        urlOf(AGENT_ROUTES.changeToken, { id }),
+        change satisfies ChangeAgentTokenRequest,
+      );
     },
     async loosen(id, change, authKey) {
-      await http.put(`${TOKENS}/${id}`, {
+      await http.put(urlOf(AGENT_ROUTES.changeToken, { id }), {
         ...change,
         authKey: encode(authKey),
       } satisfies ChangeAgentTokenRequest);
     },
     async vault() {
-      const { data } = agentVaultResponseSchema.safeParse(await http.get(VAULT));
+      const { data } = agentVaultResponseSchema.safeParse(
+        await http.get(urlOf(AGENT_ROUTES.vault)),
+      );
       if (!data) throw agentError('unexpected_response');
       return data;
     },
     async setVault(setting, authKey) {
       await http.put(
-        VAULT,
+        urlOf(AGENT_ROUTES.setVault),
         (authKey
           ? { setting, allowed: true, authKey: encode(authKey) }
           : { setting, allowed: false }) satisfies SetAgentVaultRequest,
