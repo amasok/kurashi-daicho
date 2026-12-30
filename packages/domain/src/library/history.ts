@@ -1,5 +1,6 @@
 import { markItemChecked } from './agent-mark.ts';
 import type { CalendarDate } from './calendar-date.ts';
+import { withFormat } from './currency.ts';
 import { actionOf, isPeriod, monthsBetween } from './deadlines.ts';
 import { itemKey } from './items.ts';
 import { type HistoryEntry, MAX_HISTORY, type NewerProduct, type Product } from './product.ts';
@@ -59,19 +60,24 @@ function samenessIn(history: readonly HistoryEntry[]): ReadonlyMap<HistoryEntry,
   return new Map(
     history.map((entry) => {
       const { on, deadlineId, previousDueOn, paymentId, amount, every, note } = entry;
-      const [day, price] = [JSON.stringify([paymentId, on]), JSON.stringify([amount, every])];
+      const { currency } = entry;
+      const day = JSON.stringify([paymentId, on]);
+      const price = JSON.stringify([amount, every, currency]);
       const last = days.get(day);
       const changes = !last ? 0 : last.changes + (last.price === price ? 0 : 1);
       days.set(day, { price, changes });
       const isRenewal = deadlineId !== undefined && previousDueOn !== undefined;
-      const key = [deadlineId, previousDueOn, paymentId, amount, every, note];
+      const key = [deadlineId, previousDueOn, paymentId, amount, every, note, currency];
       return [entry, JSON.stringify([...key, ...(isRenewal ? [] : [on, changes])])];
     }),
   );
 }
 
 /** 「更新した」で入れるもの */
-export interface Renewal extends Pick<HistoryEntry, 'paymentId' | 'amount' | 'every' | 'note'> {
+export interface Renewal extends Pick<
+  HistoryEntry,
+  'paymentId' | 'amount' | 'currency' | 'every' | 'note'
+> {
   /** 新しく作る、記録の ID */
   readonly id: string;
   readonly deadlineId: string;
@@ -99,10 +105,10 @@ export function renewDeadline(
   const previousDueOn = deadline.dueOn;
   const months = isPeriod(deadline.months) ? undefined : monthsBetween(previousDueOn, dueOn);
   const next = { ...deadline, action: 'renew', dueOn, ...(months !== undefined && { months }) };
-  return {
+  return withFormat({
     ...markItemChecked(product, itemKey('deadline', deadline.id)),
     deadlines: deadlines.map((found) => (found === deadline ? next : found)),
     history: [...history, { ...renewal, previousDueOn }],
     editedAt: now,
-  };
+  });
 }

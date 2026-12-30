@@ -7,7 +7,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo, useState } from 'react';
 import { currencyIn, holdingText, typeName } from '../application/asset-input.ts';
-import { holderChoice, isInDollars, listAssets } from '../application/assets.ts';
+import { holderChoice, isInDollars, isKept, listAssets } from '../application/assets.ts';
 import {
   benefitChoice,
   benefitsOfRows,
@@ -25,8 +25,9 @@ import {
 } from '../application/dividends.ts';
 import { rateText } from '../application/price.ts';
 import { latestRate } from '@torisetsu/domain/rates';
-import { type LibraryState, shownVaultOf, type WriteProblem } from '../application/state.ts';
+import { shownVaultOf, type WriteProblem } from '../application/state.ts';
 import { Amount, useAmountsHidden, useCountText } from './amount.tsx';
+import { ActiveConditions, type AssetSearch, useNarrowing } from './asset-filter.tsx';
 import { shareText } from './asset-money.tsx';
 import { wrapperText } from './asset-fields.tsx';
 import { taxNote } from './dividend-form.tsx';
@@ -50,18 +51,28 @@ import { Icon } from './pictures.tsx';
 import { RateNote, useRatesFor } from './rates.tsx';
 import { yieldText } from './yield-text.ts';
 
-type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation'> & { today: CalendarDate };
+type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation'> & {
+  today: CalendarDate;
+  search: AssetSearch;
+};
 
 const SPACE = '\u3000';
 
-/** 「お金」の資産と同じ、選んだ保管庫と、選んだ人の持ち分だけ */
-function useDividendRows(state: LibraryState, today: CalendarDate) {
+/** 「お金」の資産と同じ、選んだ保管庫と、選んだ人の、条件に当てはまる持ち分だけ */
+function useDividendRows({
+  library,
+  state,
+  today,
+  search,
+}: Pick<Props, 'library' | 'state' | 'today' | 'search'>) {
   const { entries, holders } = state;
   const vault = shownVaultOf(state);
   const vaultId = vault?.id;
   const hidden = useAmountsHidden();
   const { options, chosen } = useMemo(() => holderChoice({ entries, holders }), [entries, holders]);
   const { rates, isReady } = useRatesFor(entries);
+  const narrowed = useNarrowing(library, state, search);
+  const { keeps } = narrowed;
   const rows = useMemo(
     () =>
       dividendRows(
@@ -71,9 +82,10 @@ function useDividendRows(state: LibraryState, today: CalendarDate) {
           today,
           hidden,
           rates,
+          keeps,
         ),
       ),
-    [entries, vaultId, chosen, today, hidden, rates],
+    [entries, vaultId, chosen, today, hidden, rates, keeps],
   );
   const income = incomeName(
     rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])),
@@ -83,7 +95,7 @@ function useDividendRows(state: LibraryState, today: CalendarDate) {
       ドル建ての配当は、いまのレートで計算しています。利回りも同じです。
     </RateNote>
   );
-  return { options, chosen, rows, vault, hidden, income, isReady, rateNote };
+  return { options, chosen, narrowed, rows, vault, hidden, income, isReady, rateNote };
 }
 
 function Frame({
@@ -91,13 +103,13 @@ function Frame({
   library,
   state,
   navigation,
-  choice: { options, chosen, vault, isReady, rateNote },
+  choice: { options, chosen, narrowed, vault, isReady, rateNote },
   children,
-}: Omit<Props, 'today'> & {
+}: Omit<Props, 'today' | 'search'> & {
   title: string;
   choice: Pick<
     ReturnType<typeof useDividendRows>,
-    'options' | 'chosen' | 'vault' | 'isReady' | 'rateNote'
+    'options' | 'chosen' | 'narrowed' | 'vault' | 'isReady' | 'rateNote'
   >;
   children: ReactNode;
 }) {
@@ -123,6 +135,7 @@ function Frame({
                 library.prefer({ holders });
               }}
             />
+            <ActiveConditions narrowed={narrowed} text="しぼった分だけで計算しています。" />
             {children}
             {rateNote}
           </>
@@ -135,10 +148,10 @@ function Frame({
 }
 
 /** 配当の予定。いつ、いくら入るか */
-export function DividendPlanScreen({ today, ...props }: Props) {
-  const { state, navigation } = props;
-  const choice = useDividendRows(state, today);
-  const { rows, hidden, income } = choice;
+export function DividendPlanScreen({ today, search, ...props }: Props) {
+  const { navigation } = props;
+  const choice = useDividendRows({ ...props, today, search });
+  const { rows, hidden, income, narrowed } = choice;
   const months = useMemo(() => comingMonths(rows, today, hidden), [rows, today, hidden]);
   const shares = shareRows(rows, hidden);
   const holds = listHolds(rows, today);
@@ -148,7 +161,9 @@ export function DividendPlanScreen({ today, ...props }: Props) {
     <Frame {...props} title={`${income}の予定`} choice={choice}>
       {months.length === 0 ? (
         <p className="text">
-          配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。
+          {narrowed.isNarrowed
+            ? 'しぼった条件に当てはまる配当の予定は、ありません。'
+            : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。'}
         </p>
       ) : (
         <>
@@ -329,9 +344,9 @@ function MonthBars({ nets }: { nets: readonly number[] }) {
 }
 
 /** 利回りの一覧 */
-export function YieldScreen({ today, ...props }: Props) {
+export function YieldScreen({ today, search, ...props }: Props) {
   const { library, state, navigation } = props;
-  const choice = useDividendRows(state, today);
+  const choice = useDividendRows({ ...props, today, search });
   const { rows, hidden, income } = choice;
   const hasHigh = rows.some(({ isHigh }) => isHigh);
   const [picked, setOnly] = useState<'high' | 'all' | null>(null);
@@ -522,10 +537,18 @@ export function HighDividendScreen({
   navigation,
   writable,
   today,
+  search,
 }: Props & Pick<ScreenProps, 'writable'>) {
   const shown = useShown();
   const { rates } = useRatesFor(state.entries);
   const choices = useMemo(() => highChoices(state, today, rates), [state, today, rates]);
+  const narrowed = useNarrowing(library, state, search);
+  const { keeps, isNarrowed } = narrowed;
+  // 印を替えた後でしぼっても保存できるように、`choices` からは外さない
+  const shownChoices = useMemo(
+    () => choices.filter(({ entry }) => isKept(entry.product, keeps)),
+    [choices, keeps],
+  );
   const { canChoose, counts } = benefitChoice(state);
   /** 替えたものだけ。ほかの端末で変わったものを、前の印で上書きしない */
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -553,9 +576,10 @@ export function HighDividendScreen({
     <EntryScreen title="高配当の銘柄を選ぶ" form={form} disabled={!writable} onBack={back}>
       <p className="aside">印を付けた銘柄だけで、全体の利回りを出します。</p>
       {canChoose && <p className="aside">ここの利回りは、{basisText(counts)}です。</p>}
-      {choices.length > 0 ? (
+      <ActiveConditions narrowed={narrowed} text="しぼった銘柄だけを出しています。" />
+      {shownChoices.length > 0 ? (
         <div className="high-choices">
-          {choices.map(({ entry, isHigh, onCost, isPlanned, hasBenefits }) => (
+          {shownChoices.map(({ entry, isHigh, onCost, isPlanned, hasBenefits }) => (
             <label key={entry.id} className="check-row">
               <input
                 type="checkbox"
@@ -582,7 +606,13 @@ export function HighDividendScreen({
           ))}
         </div>
       ) : (
-        state.complete && <p className="text">選べる株・ETF・投資信託は、まだありません。</p>
+        state.complete && (
+          <p className="text">
+            {isNarrowed && choices.length > 0
+              ? 'しぼった条件に当てはまる銘柄は、ありません。'
+              : '選べる株・ETF・投資信託は、まだありません。'}
+          </p>
+        )
       )}
     </EntryScreen>
   );

@@ -65,6 +65,12 @@ import {
   TextField,
 } from './fields.tsx';
 import { KindChoice } from './kind-choice.tsx';
+import {
+  amountMistake,
+  CurrencyField,
+  EnteredYen,
+  PaymentAmountField,
+} from './payment-currency.tsx';
 import { ScheduleFields } from './reminder-form.tsx';
 import { useReminders } from './reminders.tsx';
 import type { ScreenProps } from './library-screens.tsx';
@@ -150,7 +156,7 @@ export function ProductForm({
   /** 登録する種類。まだ選んでいなければ null */
   kind?: Kind | null;
   onKind?: (kind: Kind | null) => void;
-  onAdded?: (kind: Kind) => void;
+  onAdded?: (kind: Kind, id: string) => void;
 }) {
   // 直している間に、ほかの端末で消されても、入力は残す
   const [ready, setReady] = useState(isNew);
@@ -218,7 +224,7 @@ function Form({
   today: CalendarDate;
   onBack: () => void;
   /** 新しく登録した */
-  onAdded?: ((kind: Kind) => void) | undefined;
+  onAdded?: ((kind: Kind, id: string) => void) | undefined;
 }) {
   const [editor] = useState(() => library.edit(id));
   const isNew = editor.start === null;
@@ -332,7 +338,7 @@ function Form({
     if (result.status === 'failed') return result.problem;
     setOverlap(result.status === 'overlapped' ? result.overlap : null);
     setGone(result.status === 'gone');
-    if (result.status === 'saved' && isNew) onAdded?.(kind);
+    if (result.status === 'saved' && isNew) onAdded?.(kind, result.id);
     if (result.status !== 'saved' || !shown()) return null;
     // 直したときは、開く前に見ていた製品の画面に戻る
     if (result.id === id) navigation.goBack(productPath(id));
@@ -436,10 +442,16 @@ function Form({
           )}
           {isContract && input.first && (
             <>
+              <CurrencyField
+                value={input.first.currency}
+                onChange={(currency) => {
+                  setFirst({ currency });
+                }}
+              />
               <div className="field-pair">
-                <AmountField
+                <PaymentAmountField
                   {...field('amount')}
-                  label="金額"
+                  currency={input.first.currency}
                   value={input.first.amount}
                   onChange={(amount) => {
                     setFirst({ amount });
@@ -447,6 +459,11 @@ function Form({
                 />
                 <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
               </div>
+              <EnteredYen
+                amount={input.first.amount}
+                currency={input.first.currency}
+                today={today}
+              />
               <Radios
                 legend="払う間隔"
                 value={input.first.every === 1 ? 'month' : 'year'}
@@ -750,7 +767,9 @@ function Form({
                       ? lotMistakes(enteredAsset(input.asset))[
                           mistake.slice('lot '.length) as keyof LotFields
                         ]
-                      : MISTAKES[mistake.split(' ')[0] as Mistake]}
+                      : mistake === 'amount' && input.first?.currency === 'usd'
+                        ? amountMistake('usd', '')
+                        : MISTAKES[mistake.split(' ')[0] as Mistake]}
                 </p>
               )}
             </div>

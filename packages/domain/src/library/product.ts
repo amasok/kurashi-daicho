@@ -4,7 +4,7 @@ import type { Currency } from '../currency/index.ts';
 import { isKnownFormat } from './currency.ts';
 import { isLinkUrl } from './link-url.ts';
 
-/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる。ドル建ての資産だけは 2 (`formatOf`) */
+/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる。ドル建ての資産だけは 2、ドルの支払いがあれば 4 (`formatOf`) */
 export const PRODUCT_FORMAT = 1;
 
 /** 1 つの製品に付けられるファイルの数。断るのはサーバー */
@@ -202,8 +202,10 @@ export interface HistoryEntry {
   readonly deadlineId?: string;
   readonly previousDueOn?: CalendarDate;
   readonly paymentId?: string;
-  /** 税込みの円 */
+  /** 税込み。`currency` の通貨で、ドルなら小数 2 桁まで */
   readonly amount?: number;
+  /** `amount` の通貨。円なら入れない。契約だけ */
+  readonly currency?: Currency;
   /** 何か月ごとに払うか */
   readonly every?: number;
   readonly note?: string;
@@ -728,8 +730,8 @@ export interface Schedule {
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
-  /** ドル建ての資産だけ 2。`formatOf` で決める */
-  readonly format: 1 | 2;
+  /** ドル建ての資産だけ 2、ドルの支払いがあるものだけ 4。`formatOf` で決める */
+  readonly format: 1 | 2 | 4;
   /** `car`・`home`・`contract`・`person`・`supply`・`asset`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
@@ -930,6 +932,7 @@ const HISTORY = {
   previousDueOn: optional(isDate),
   paymentId: optional(isId),
   amount: optional(isNumber),
+  currency: optional(isAnyText),
   every: optional(isNumber),
   note: optional(isAnyText),
 } satisfies Record<keyof HistoryEntry, Check>;

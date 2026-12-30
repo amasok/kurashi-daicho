@@ -18,6 +18,7 @@ import {
   type Payment,
   type Warranty,
 } from '@torisetsu/domain/library';
+import { CURRENCIES } from '@torisetsu/domain/rates';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { renewalPayment } from '../application/entry-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
@@ -27,6 +28,7 @@ import { LoanFigures } from './loan.tsx';
 import { dateText, daysLeftText, deadlineDetail } from './messages.ts';
 import { deadlinePath, historyPath, type Navigation, paymentPath } from './navigation.ts';
 import { NoticePanel } from './notice.tsx';
+import { PaymentRateNote, PriceInYen } from './payment-currency.tsx';
 import { PricePanel } from './payment-form.tsx';
 import { Icon } from './pictures.tsx';
 import { RenewPanel } from './renew.tsx';
@@ -259,7 +261,9 @@ export function Payments(props: SectionProps) {
   const { payments = [] } = product;
   const canAdd = !disabled && !isDisposed(entry) && accepts(kindOf(product), 'payments');
   if (payments.length === 0 && !canAdd) return null;
-  const paid = payments.some((payment) => paidEstimate(product, payment, today) > 0);
+  const paid = payments.some((payment) =>
+    CURRENCIES.some((currency) => paidEstimate(product, payment, today, currency) > 0),
+  );
   return (
     <section className="section" aria-label="お金">
       <SectionHead title="お金">
@@ -273,6 +277,7 @@ export function Payments(props: SectionProps) {
         <PaymentCard key={payment.id} {...props} payment={payment} />
       ))}
       {payments.length === 0 && <p className="aside">続く支払いは、まだありません。</p>}
+      <PaymentRateNote product={product} today={today} />
       {paid && <p className="aside">「これまで」は、入れた金額からの目安です。</p>}
     </section>
   );
@@ -291,7 +296,10 @@ function PaymentCard({
   const [card, panel, setPanel] = usePanel<'price'>();
   const name = oneLine(payment.name);
   const price = currentPrice(product, payment.id, today);
-  const paid = paidEstimate(product, payment, today);
+  const paid = CURRENCIES.flatMap((currency) => {
+    const value = paidEstimate(product, payment, today, currency);
+    return value > 0 ? [{ currency, value }] : [];
+  });
   const isKnown = isKnownFormat(product);
   const amounts = historyOf(product)
     .filter(({ paymentId, amount }) => isKnown && paymentId === payment.id && amount !== undefined)
@@ -305,9 +313,14 @@ function PaymentCard({
           <dt>{name}</dt>
           <dd>
             {price ? (
-              <strong>
-                <Amount value={price.amount} every={price.every} />
-              </strong>
+              <>
+                <strong>
+                  <Amount value={price.amount} every={price.every} currency={price.currency} />
+                </strong>
+                <span>
+                  <PriceInYen price={price} today={today} />
+                </span>
+              </>
             ) : isKnown ? (
               'まだありません'
             ) : (
@@ -315,13 +328,15 @@ function PaymentCard({
             )}
           </dd>
         </div>
-        {paid > 0 && (
+        {paid.length > 0 && (
           <div>
             <dt>これまで</dt>
             <dd>
-              <strong>
-                約 <Amount value={paid} />
-              </strong>
+              {paid.map((each) => (
+                <strong key={each.currency}>
+                  約 <Amount {...each} />
+                </strong>
+              ))}
             </dd>
           </div>
         )}
@@ -333,13 +348,13 @@ function PaymentCard({
       )}
       <LoanFigures {...{ product, payment, today, canEdit }} />
       <ul className="rows">
-        {amounts.map(({ id, on, amount = 0, every }) => (
+        {amounts.map(({ id, on, amount = 0, currency, every }) => (
           <HistoryRow
             key={id}
             to={canEdit ? historyPath(entry.id, id) : null}
             Link={navigation.Link}
             title={`${dateText(on)}から`}
-            amount={<Amount value={amount} every={every} />}
+            amount={<Amount value={amount} every={every} currency={currency} />}
             isNamed
           />
         ))}
@@ -452,20 +467,24 @@ export function Renewals({ entry, navigation, disabled }: SectionProps) {
     <section className="section" aria-label="更新の記録">
       <SectionHead title="更新の記録" />
       <ul className="rows">
-        {renewals.map(({ id, on, deadlineId, paymentId, previousDueOn, amount, note }) => (
-          <HistoryRow
-            key={id}
-            to={canEdit ? historyPath(entry.id, id) : null}
-            Link={navigation.Link}
-            title={nameOf(deadlineId, paymentId)}
-            details={[
-              dateText(on),
-              ...(note === undefined ? [] : [note]),
-              ...(previousDueOn === undefined ? [] : [`前の期限 ${dateText(previousDueOn)}`]),
-            ]}
-            amount={isKnown && amount !== undefined && <Amount value={amount} />}
-          />
-        ))}
+        {renewals.map(
+          ({ id, on, deadlineId, paymentId, previousDueOn, amount, currency, note }) => (
+            <HistoryRow
+              key={id}
+              to={canEdit ? historyPath(entry.id, id) : null}
+              Link={navigation.Link}
+              title={nameOf(deadlineId, paymentId)}
+              details={[
+                dateText(on),
+                ...(note === undefined ? [] : [note]),
+                ...(previousDueOn === undefined ? [] : [`前の期限 ${dateText(previousDueOn)}`]),
+              ]}
+              amount={
+                isKnown && amount !== undefined && <Amount value={amount} currency={currency} />
+              }
+            />
+          ),
+        )}
       </ul>
     </section>
   );

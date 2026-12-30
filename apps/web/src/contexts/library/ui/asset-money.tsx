@@ -5,10 +5,12 @@ import {
   plansDividends,
   UNSORTED_NAME,
 } from '@torisetsu/domain/library';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import { type Narrowing, narrowedTitle } from '../application/asset-filter.ts';
 import { typeName } from '../application/asset-input.ts';
 import {
   ASSET_WAYS,
+  assetsIn,
   type AssetGroup,
   type AssetRow,
   type AssetWay,
@@ -39,6 +41,7 @@ import { askedAssets } from '../application/plan-input.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
+import { ActiveConditions, AssetFind, type AssetSearch, useNarrowing } from './asset-filter.tsx';
 import { AssetHeatmap } from './asset-heatmap.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
@@ -65,15 +68,19 @@ const NOTES: Partial<Record<AssetWay, string>> = {
   sector: '投資信託と ETF の中身までは分けません。',
 };
 
-/** 「お金」の「資産」。選んだ保管庫と、選んだ人の持ち分だけで計算する */
+/** 「お金」の「資産」。選んだ保管庫と、選んだ人の、条件に当てはまる持ち分だけで計算する */
 export function AssetMoney({
   pane,
   today,
+  search,
+  Sheet,
   way,
   onWay,
 }: {
   pane: TopPaneProps;
   today: CalendarDate;
+  search: AssetSearch;
+  Sheet: TopPaneProps['navigation']['Sheet'] | undefined;
   /** 内訳の分け方 */
   way: AssetWay;
   onWay: (way: AssetWay) => void;
@@ -87,6 +94,10 @@ export function AssetMoney({
   const now = useNow();
   const vaultId = shownVaultOf(state)?.id;
   const { options, chosen } = useMemo(() => holderChoice({ entries, holders }), [entries, holders]);
+  const narrowed = useNarrowing(library, state, search);
+  const { narrowing, keeps, isNarrowed } = narrowed;
+  const conditions = useRef<HTMLDivElement>(null);
+  const hasAny = useMemo(() => assetsIn(entries).length > 0, [entries]);
   const list = useMemo(
     () =>
       listAssets(
@@ -95,8 +106,9 @@ export function AssetMoney({
         today,
         hidden,
         usdRates,
+        keeps,
       ),
-    [entries, vaultId, chosen, today, hidden, usdRates],
+    [entries, vaultId, chosen, today, hidden, usdRates, keeps],
   );
   const rates = useMemo(
     () => staleRates({ entries, vaults }, today, now).length,
@@ -138,9 +150,26 @@ export function AssetMoney({
           }}
         />
       )}
+      {complete && hasAny && (
+        <>
+          <AssetFind search={search} narrowed={narrowed} count={rows.length} Sheet={Sheet} />
+          <ActiveConditions
+            narrowed={narrowed}
+            text={
+              rows.length > 0
+                ? `${String(rows.length)} 銘柄にしぼっています。`
+                : '当てはまる資産はありません。'
+            }
+            place={conditions}
+          />
+        </>
+      )}
       {/* 途中の額を、合計として見せない */}
       {complete && hasLots && (
-        <AssetFigures total={total} label={totalLabel(options, chosen)}>
+        <AssetFigures
+          total={total}
+          label={totalLabel(options, chosen, isNarrowed ? { narrowing, count: rows.length } : null)}
+        >
           {hasDividends && (
             <div>
               <dt>1 年の{income}の予定</dt>
@@ -214,7 +243,12 @@ export function AssetMoney({
             </div>
             {/* 四角の大きさからも色からも、額が分かる */}
             {!hidden && total.value !== undefined && total.value > 0 && (
-              <AssetHeatmap key={way} groups={groups} whole={total.value} Link={navigation.Link} />
+              <AssetHeatmap
+                key={way}
+                groups={groups}
+                whole={{ value: total.value, name: isNarrowed ? 'しぼった分' : '全体' }}
+                Link={navigation.Link}
+              />
             )}
             <ul className="asset-groups">
               {groups.map((group) => (
@@ -258,13 +292,28 @@ export function AssetMoney({
               ))}
             </ul>
           ) : (
-            complete && (
+            complete &&
+            (isNarrowed ? (
+              <>
+                <p className="aside">しぼった条件に当てはまる資産は、ここにはありません。</p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    conditions.current?.focus({ preventScroll: true });
+                    narrowed.clear();
+                  }}
+                >
+                  条件を外す
+                </button>
+              </>
+            ) : (
               <p className="aside">
                 {chosen.length > 0
                   ? '選んだ人の分は、ここにはありません。'
                   : 'この保管庫には、資産がありません。'}
               </p>
-            )
+            ))
           )}
         </section>
         <button
@@ -385,7 +434,20 @@ function DividendEntrances({
   );
 }
 
-function totalLabel(options: readonly Holder[], chosen: readonly Holder[]): string {
+function totalLabel(
+  options: readonly Holder[],
+  chosen: readonly Holder[],
+  /** しぼっていなければ null */
+  narrowed: { readonly narrowing: Narrowing; readonly count: number } | null,
+): string {
+  if (narrowed) {
+    const people = chosen.length > 0 ? chosen.map(holderName).join('と') : undefined;
+    const title = narrowedTitle(narrowed.narrowing, people);
+    // 全体の合計と、見間違えないようにする
+    return title === undefined
+      ? `しぼった ${String(narrowed.count)} 銘柄の評価額`
+      : `${title}${/[!-~]$/.test(title) ? ' ' : ''}の評価額`;
+  }
   if (options.length === 0) return 'いまの評価額';
   return `${chosen.length === 0 ? 'みんな' : chosen.map(holderName).join('と')}の評価額`;
 }

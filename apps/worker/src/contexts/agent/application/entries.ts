@@ -9,11 +9,14 @@ import {
   type Deadline,
   type DeadlineAction,
   disposalOf,
+  dollarProblem,
+  type DollarProblem,
   type HistoryEntry,
   hidesShown,
   historyOf,
   initialMonths,
   isEqual,
+  isInUsd,
   isKnownFormat,
   isPeriod,
   isSameName,
@@ -34,7 +37,9 @@ import {
   sameToAgent,
   twinsOf,
   unknownPayments,
+  withFormat,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -70,11 +75,17 @@ function nextPriceEntryOf(product: AnyProduct, paymentId: string, on: CalendarDa
   return currentPriceEntry({ ...own, history: later }, paymentId, on);
 }
 
+/** 額には、必ず通貨を付けて返す。ドルを、円として読ませない */
+const shownPrice = ({ amount, currency = 'jpy', every }: Partial<HistoryEntry> = {}) => ({
+  ...(amount !== undefined && { amount, currency }),
+  every,
+});
+
 /** いま払っているもの。1 つもなければ undefined */
 export function payingNow(product: AnyProduct, today: CalendarDate) {
   const paying = (product.payments ?? []).flatMap((payment) =>
     payingOf({ ...withHistoryOf(product, payment.id), payments: [payment] }, today).map(
-      ({ amount, every }) => ({ name: payment.name, amount, every }),
+      (price) => ({ name: payment.name, ...shownPrice(price) }),
     ),
   );
   return paying.length > 0 ? paying : undefined;
@@ -109,9 +120,8 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
     payments: product.payments?.map((payment) => {
       const { id, name, deadlineId, stoppedOn, loan } = payment;
       const own = withHistoryOf(product, id);
-      const { amount, every } = currentPrice(own, id, today) ?? {};
       return {
-        ...{ id, name, amount, every, deadlineId, stoppedOn },
+        ...{ id, name, ...shownPrice(currentPrice(own, id, today)), deadlineId, stoppedOn },
         loan:
           loan && isKnown
             ? {
@@ -126,9 +136,9 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       historyOf(product)
         .reverse()
         .slice(0, SHOWN_HISTORY)
-        .map(({ id, on, deadlineId, previousDueOn, paymentId, amount, every, note }) => ({
+        .map(({ id, on, deadlineId, previousDueOn, paymentId, note, ...price }) => ({
           ...{ id, on, deadlineId, previousDueOn, paymentId },
-          ...(isKnown && { amount, every }),
+          ...(isKnown && shownPrice(price)),
           note: showsNotes ? note : undefined,
         })),
     cancellation: cancellation && {
@@ -237,6 +247,8 @@ export interface DeadlineToAdd {
 export interface PaymentToAdd {
   readonly name: string;
   readonly amount: number;
+  /** `amount` の通貨。なければ円 */
+  readonly currency?: Currency | undefined;
   readonly every: number;
   /** この金額になった日。なければ今日 */
   readonly startsOn?: string | undefined;
@@ -287,6 +299,7 @@ export interface EntryChanges {
         readonly id: string;
         readonly on?: string | undefined;
         readonly amount?: number | undefined;
+        readonly currency?: Currency | undefined;
         readonly every?: number | undefined;
       }[]
     | undefined;
@@ -298,6 +311,7 @@ export interface EntryChanges {
         readonly dueOn: string;
         readonly on?: string | undefined;
         readonly amount?: number | undefined;
+        readonly currency?: Currency | undefined;
         readonly note?: string | undefined;
       }
     | undefined;
@@ -314,6 +328,10 @@ type PaymentChange = { readonly id?: string | undefined } & {
   readonly stoppedOn?: string | null | undefined;
 };
 
+/** 記録に入れる通貨。円なら入れない */
+const currencyIn = (currency: Currency | undefined): 'usd' | undefined =>
+  currency === 'usd' ? currency : undefined;
+
 export type EntryProblem =
   | 'unknown-item'
   | 'too-many-deadlines'
@@ -329,6 +347,11 @@ export type EntryProblem =
   | 'same-payment'
   /** 金額のない記録の金額か、続く支払いでない記録の周期 */
   | 'history-price'
+  /** ドルの支払いの額を、通貨を付けずに渡した */
+  | 'payment-currency'
+  /** 更新の金額の通貨が、一緒に払う支払いと違う */
+  | 'renew-currency'
+  | DollarProblem
   /** 直すと、ほかの記録と同じになる */
   | 'same-history'
   | 'future-date'
@@ -365,9 +388,10 @@ export function applyEntries(
   for (const step of steps) {
     const next = step(after);
     if (typeof next === 'string') return next;
-    after = next;
+    // 後の段が、入れたばかりのドルの額を読めるように、段ごとに付け直す
+    after = withFormat(next);
   }
-  return after;
+  return dollarProblem(after, product) ?? withFormat(after);
 }
 
 /** 画面で消すのと同じにする。期限を消しても更新の記録は残し、支払いを消すと金額の記録も消す */
@@ -479,7 +503,7 @@ function changeHistory(
   changes: EntryChanges['history'] = [],
 ): Product | EntryProblem {
   let after = product;
-  for (const { id, on, amount, every } of changes) {
+  for (const { id, on, amount, currency, every } of changes) {
     const { history = [] } = after;
     const found = history.find((entry) => entry.id === id);
     if (!found) return 'unknown-item';
@@ -488,10 +512,14 @@ function changeHistory(
     if ((amount !== undefined && !isPaid) || (every !== undefined && !hasCycle)) {
       return 'history-price';
     }
-    const entry = {
+    if (amount !== undefined && isInUsd(found) && currency === undefined) return 'payment-currency';
+    // 続く支払いでない金額は、円だけ
+    if (currency === 'usd' && !hasCycle && !isInUsd(found)) return 'history-price';
+    const entry = compact({
       ...found,
       ...compact({ on: on as CalendarDate | undefined, amount, every }),
-    };
+      ...(amount !== undefined && { currency: currencyIn(currency) }),
+    }) as HistoryEntry;
     if (isEqual(entry, found)) continue;
     // 途中で同じになった記録を消さないように、直す前のもので決める
     const hidden = twinsOf(product, id);
@@ -525,7 +553,7 @@ function changePayments(
     const next = changePayment(after, change, today, isKnown, isComparable);
     if (typeof next === 'string') return next;
     if (change.id === undefined && next.matchedId !== undefined) matched.add(next.matchedId);
-    after = next.product;
+    after = withFormat(next.product);
   }
   return after;
 }
@@ -533,7 +561,7 @@ function changePayments(
 /** 金額は支払いに持たず、記録に足す。前の金額は消さない */
 function changePayment(
   product: Product,
-  { id, name, amount, every, startsOn, deadlineId, stoppedOn, loan }: PaymentChange,
+  { id, name, amount, currency, every, startsOn, deadlineId, stoppedOn, loan }: PaymentChange,
   today: CalendarDate,
   isKnown: (id: string) => boolean,
   isComparable: (id: string) => boolean,
@@ -559,7 +587,9 @@ function changePayment(
       isEqual(payment.loan, loan ? loanOf(loan, payment.loan) : undefined);
     if (!isSame) return false;
     const price = priceEntryOf(product, payment.id, on);
-    return price?.amount === amount && price?.every === every;
+    return (
+      price?.amount === amount && price?.every === every && price?.currency === currencyIn(currency)
+    );
   });
   // 同じ中身のものが 2 つあれば、日も同じほうを、送り直されたものとみなす
   const found =
@@ -568,6 +598,13 @@ function changePayment(
         candidates[0])
       : candidates[0];
   if (id !== undefined && !found) return 'unknown-item';
+  // 円に直した額か、ドルのままの額かは、数からは分からない
+  if (found && id !== undefined && amount !== undefined && currency === undefined) {
+    // 前の日からの額でも、いまの額としてドルを見せている。送り直しなら、同じ円の額と分かっている
+    const paid = withHistoryOf(product, id);
+    const shown = [on, today].map((day) => currentPriceEntry(paid, id, day));
+    if (shown.some((entry) => entry && isInUsd(entry))) return 'payment-currency';
+  }
   if (!found && hasSameName(name ?? '')) return 'same-payment';
   if (!found && payments.length >= MAX_PAYMENTS) return 'too-many-payments';
   if (isLoanAhead(loan, today, found?.loan)) return 'future-date';
@@ -594,7 +631,8 @@ function changePayment(
   };
   const matchedId = found?.id;
   if (amount === undefined && every === undefined) return { product: changed, matchedId };
-  const priced = withPrice(changed, payment.id, on, { amount, every }, startsOn !== undefined);
+  const given = { amount, currency, every };
+  const priced = withPrice(changed, payment.id, on, given, startsOn !== undefined);
   return typeof priced === 'string' ? priced : { product: priced, matchedId };
 }
 
@@ -607,12 +645,19 @@ function withPrice(
   product: Product,
   paymentId: string,
   on: CalendarDate,
-  given: { readonly amount: number | undefined; readonly every: number | undefined },
+  given: Pick<PaymentChange, 'amount' | 'currency' | 'every'>,
   isDateGiven: boolean,
 ): Product | EntryProblem {
   const before = priceEntryOf(product, paymentId, on);
   const [amount, every] = [given.amount ?? before?.amount, given.every ?? before?.every];
-  if (before && before.amount === amount && before.every === every) {
+  // 額を渡さなければ、通貨も前のまま
+  const currency = given.amount === undefined ? before?.currency : currencyIn(given.currency);
+  if (
+    before &&
+    before.amount === amount &&
+    before.every === every &&
+    before.currency === currency
+  ) {
     return isDateGiven && before.on !== on ? 'price-date' : product;
   }
   const next = isDateGiven ? nextPriceEntryOf(product, paymentId, on) : undefined;
@@ -621,6 +666,7 @@ function withPrice(
     next &&
     next.previousDueOn === undefined &&
     (amount ?? next.amount) === next.amount &&
+    (amount === undefined || currency === next.currency) &&
     (every ?? next.every) === next.every
   ) {
     return 'price-date';
@@ -628,7 +674,9 @@ function withPrice(
   if (amount === undefined || every === undefined) return 'payment-price';
   const { history = [] } = product;
   if (history.length >= MAX_HISTORY) return 'too-many-history';
-  const entry = { id: crypto.randomUUID(), on, paymentId, amount, every };
+  const entry = compact({
+    ...{ id: crypto.randomUUID(), on, paymentId, amount, currency, every },
+  }) as HistoryEntry;
   return { ...product, history: [...history, entry] };
 }
 
@@ -645,10 +693,15 @@ function renewed(
   const dueOn = renewal.dueOn as CalendarDate;
   if (deadline.dueOn === dueOn && isRecorded(product, renewal)) return product;
   const linked = payingOf(product, today).find(({ payment }) => payment.deadlineId === deadlineId);
+  if (amount !== undefined) {
+    if (renewal.currency === undefined && linked?.currency === 'usd') return 'payment-currency';
+    if (currencyIn(renewal.currency) !== linked?.currency) return 'renew-currency';
+  }
   const paid = amount ?? linked?.amount;
   const entry = compact({
     ...{ id: crypto.randomUUID(), deadlineId, dueOn, on: renewal.on ?? today },
     ...{ paymentId: linked?.payment.id, amount: paid, every: linked?.every, note },
+    currency: linked?.currency,
   }) as Parameters<typeof renewDeadline>[1];
   return renewDeadline(product, entry, product.editedAt);
 }
@@ -664,6 +717,7 @@ function isRecorded(product: Product, renewal: NonNullable<EntryChanges['renew']
     }, undefined);
   return (
     last !== undefined &&
+    (renewal.amount === undefined || last.currency === currencyIn(renewal.currency)) &&
     (['on', 'amount', 'note'] as const).every(
       (name) =>
         renewal[name] === undefined || sameToAgent(renewal[name], last[name]) === last[name],
@@ -678,12 +732,16 @@ export function newEntries(
   payments: readonly PaymentToAdd[] = [],
   today: CalendarDate,
 ): Pick<Product, 'deadlines' | 'payments' | 'history'> {
-  const priced = payments.map(({ name, amount, every, startsOn = today, loan }) => {
+  const priced = payments.map(({ name, amount, currency, every, startsOn = today, loan }) => {
     const paymentId = crypto.randomUUID();
     const on = startsOn as CalendarDate;
     return {
       payment: { id: paymentId, name, ...(loan && { loan: loanOf(loan) }) },
-      entry: { id: crypto.randomUUID(), on, paymentId, amount, every },
+      entry: {
+        ...{ id: crypto.randomUUID(), on, paymentId, amount },
+        ...(currency === 'usd' && { currency }),
+        every,
+      },
     };
   });
   return {

@@ -2,14 +2,17 @@ import {
   type CalendarDate,
   careSpending,
   fuelSpending,
+  isInUsd,
   oneLine,
   type Spending,
   supplySpending,
   toYen,
 } from '@torisetsu/domain/library';
+import { latestRate } from '@torisetsu/domain/rates';
 import { type ReactNode, useMemo } from 'react';
 import {
   type ChangeRow,
+  dollarPayments,
   hasAssets,
   hasPayments,
   type ListItem,
@@ -17,14 +20,17 @@ import {
   type PayingRow,
 } from '../application/lists.ts';
 import { shownVaultOf, vaultOf } from '../application/state.ts';
-import { Amount, useAmountsHidden } from './amount.tsx';
+import { AboutYen, Amount, useAmountsHidden } from './amount.tsx';
 import { AssetMoney } from './asset-money.tsx';
+import type { AssetSearch } from './asset-filter.tsx';
 import { VaultFilter } from './filters.tsx';
 import { calledName, dateText } from './messages.ts';
 import type { MoneyChoice } from './money-choice.ts';
 import { historyPath, productPath } from './navigation.ts';
 import { Heading } from './parts.tsx';
+import { CARD_NOTE, priceShown } from './payment-currency.tsx';
 import { Icon } from './pictures.tsx';
+import { RateNote, useUsdRates } from './rates.tsx';
 import { Receiving, type TopPaneProps } from './top-pane.tsx';
 
 interface MoneyProps {
@@ -42,11 +48,16 @@ const VIEWS = [
 export function MoneyPane({
   shown,
   today,
+  search,
+  Sheet,
   choice,
   onChoice,
   ...pane
 }: TopPaneProps &
   MoneyProps & {
+    search: AssetSearch;
+    /** 狭い画面で、しぼる条件を開くシート */
+    Sheet: TopPaneProps['navigation']['Sheet'] | undefined;
     choice: MoneyChoice;
     onChoice: (choice: MoneyChoice) => void;
   }) {
@@ -101,6 +112,8 @@ export function MoneyPane({
         <AssetMoney
           pane={pane}
           today={today}
+          search={search}
+          Sheet={Sheet}
           way={choice.way}
           onWay={(way) => {
             onChoice({ ...choice, way });
@@ -127,30 +140,47 @@ function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
       fuel: fuelSpending(products, today),
     };
   }, [state.entries, today, vaultId]);
-  const { monthly, yearly, paying, changes, unknown } = useMemo(
-    () => listMoney(shown, today),
-    [shown, today],
+  const isInDollars = useMemo(() => dollarPayments(shown, today) > 0, [shown, today]);
+  const { status, rates } = useUsdRates(isInDollars);
+  const rate = isInDollars ? latestRate(rates, today) : undefined;
+  const { monthly, yearly, paying, changes, unknown, dollars } = useMemo(
+    () => listMoney(shown, today, rate?.sen),
+    [shown, today, rate?.sen],
   );
+  const isReady = state.complete && (!isInDollars || status !== 'waiting');
   return (
     <>
-      {/* 受け取り終わるまでは、途中の額を合計として見せない。額の分からないものだけのときも、0 円と見せない */}
-      {state.complete && (paying.length > 0 || unknown === 0) && (
-        <dl className="totals">
-          <div>
-            <dt>毎月あたり</dt>
-            <dd>
-              <Amount value={monthly} />
-            </dd>
-          </div>
-          <div>
-            <dt>1 年あたり</dt>
-            <dd>
-              <Amount value={yearly} />
-            </dd>
-          </div>
-        </dl>
-      )}
+      {/* 受け取り終わるまでは、途中の額を合計として見せない。レートを読めないときも同じ。額の分からないものだけのときも、0 円と見せない */}
+      {isReady &&
+        monthly !== undefined &&
+        yearly !== undefined &&
+        (paying.length > 0 || unknown === 0) && (
+          <dl className="totals">
+            <div>
+              <dt>毎月あたり</dt>
+              <dd>{dollars > 0 ? <AboutYen value={monthly} /> : <Amount value={monthly} />}</dd>
+            </div>
+            <div>
+              <dt>1 年あたり</dt>
+              <dd>{dollars > 0 ? <AboutYen value={yearly} /> : <Amount value={yearly} />}</dd>
+            </div>
+          </dl>
+        )}
       <div className="list">
+        {isReady && isInDollars && (
+          <div className="stack-tight">
+            {rate ? (
+              <RateNote rate={rate} today={today}>
+                {CARD_NOTE}
+              </RateNote>
+            ) : (
+              <p className="aside">
+                ドル円のレートを読めなかったので、ドルの支払い {dollars}{' '}
+                つを円にできず、合計を出していません。
+              </p>
+            )}
+          </div>
+        )}
         {state.complete && paid.supply && <Spent title="消耗品（実績）" spending={paid.supply} />}
         {state.complete && paid.care && <Spent title="メンテ（実績）" spending={paid.care} />}
         {state.complete && paid.fuel && <Spent title="給油（実績）" spending={paid.fuel} />}
@@ -235,21 +265,29 @@ function PayingItem({
   const hidden = useAmountsHidden();
   const [only, ...others] = payments;
   const isGroup = others.length > 0;
+  const hasDollars = payments.some(isInUsd);
+  const inMonth =
+    monthly === undefined ? undefined : hasDollars ? (
+      <AboutYen value={toYen(monthly)} />
+    ) : (
+      <Amount value={toYen(monthly)} />
+    );
   const total = price ? (
     <>
       <Whole>
-        <Amount value={price.amount} every={price.every} />
+        <Amount {...priceShown(price)} />
       </Whole>
-      {price.every !== 1 && (
+      {inMonth && (hasDollars || price.every !== 1) && (
         <Whole>
-          （月あたり <Amount value={toYen(monthly)} />）
+          （{price.every !== 1 && '月あたり '}
+          {inMonth}）
         </Whole>
       )}
     </>
+  ) : inMonth ? (
+    <Whole>月あたり {inMonth}</Whole>
   ) : (
-    <Whole>
-      月あたり <Amount value={toYen(monthly)} />
-    </Whole>
+    <Whole>合計は、レートを読めたら出ます</Whole>
   );
   return (
     <li>
@@ -264,7 +302,7 @@ function PayingItem({
             {total}
           </span>
           {/* 長さから金額の割合が分かるので、隠している間は出さない */}
-          {!hidden && (
+          {!hidden && share !== undefined && (
             <span className="meter" aria-hidden="true">
               <span style={{ width: `${String(share * 100)}%` }} />
             </span>
@@ -272,11 +310,11 @@ function PayingItem({
           {isGroup && (
             <span className="breakdown">
               <span className="visually-hidden">内訳</span>
-              {payments.map(({ payment, amount, every }) => (
-                <span key={payment.id} className="breakdown-row">
-                  <span>{oneLine(payment.name)}</span>{' '}
+              {payments.map((each) => (
+                <span key={each.payment.id} className="breakdown-row">
+                  <span>{oneLine(each.payment.name)}</span>{' '}
                   <Whole>
-                    <Amount value={amount} every={every} />
+                    <Amount {...priceShown(each)} />
                   </Whole>
                 </span>
               ))}
@@ -289,9 +327,9 @@ function PayingItem({
   );
 }
 
-/** 前の金額と、いまの金額と、その差。周期も変わっていれば、差は比べられないので、周期を添える */
+/** 前の金額と、いまの金額と、その差。周期か通貨も変わっていれば、差は比べられないので、周期を添える */
 function ChangeItem({
-  change: { entry, id, payment, on, amount, every, previous, difference },
+  change: { entry, id, payment, on, amount, currency, every, previous, difference },
   pane: { state, navigation, writable },
 }: {
   change: ChangeRow;
@@ -299,7 +337,8 @@ function ChangeItem({
 }) {
   // 見るだけの保管庫のものなど、直せないときは、詳細を見せる
   const canEdit = writable && entry.locked === null && vaultOf(state, entry)?.canChange !== false;
-  const cycle = (months: number) => (difference === undefined ? months : undefined);
+  const isSwitched = currency !== previous.currency;
+  const cycle = (months: number) => (every !== previous.every ? months : undefined);
   return (
     <li>
       <navigation.Link to={canEdit ? historyPath(entry.id, id) : productPath(entry.id)}>
@@ -311,17 +350,20 @@ function ChangeItem({
           </span>
           {difference !== undefined && (
             <span>
-              <Amount value={Math.abs(difference)} />
+              <Amount value={Math.abs(difference)} currency={currency} />
               {difference > 0 ? 'の値上げ' : 'の値下げ'}
             </span>
+          )}
+          {isSwitched && (
+            <span>{currency === 'usd' ? '円からドルに替えた' : 'ドルから円に替えた'}</span>
           )}
         </div>
         <strong className="row-amount">
           <Whole>
-            <Amount value={previous.amount} every={cycle(previous.every)} /> →
+            <Amount {...priceShown(previous)} every={cycle(previous.every)} /> →
           </Whole>{' '}
           <Whole>
-            <Amount value={amount} every={cycle(every)} />
+            <Amount value={amount} every={cycle(every)} currency={currency} />
           </Whole>
         </strong>
         <Icon name="forward" size={20} />

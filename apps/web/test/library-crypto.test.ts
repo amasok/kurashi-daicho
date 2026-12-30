@@ -29,6 +29,7 @@ import {
 } from '../src/contexts/library/application/assets.ts';
 import { parseDecimal } from '../src/contexts/library/application/price.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
+import { filterChoice, keeperOf } from '../src/contexts/library/application/asset-filter.ts';
 import { toTrade, tradeFields } from '../src/contexts/library/application/trade-input.ts';
 import { createEditor } from '../src/contexts/library/application/editor.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
@@ -208,4 +209,19 @@ it('CSV には、枚数と 1 枚の値段が入る', async () => {
   expect(csv).toContain('5,000,000 YYY');
   expect(csv).toContain('1 枚 0.0000001 円');
   expect(csv).toContain('1 枚 0.0012345678 円');
+});
+
+it('しぼり込みに、種類と NISA でない口座として出る。使わない区分では探せない', () => {
+  const lot = { ...LOT, wrapper: 'nisa-growth' };
+  const coin = product(FINE, { lots: [lot] });
+  const stock = product({ type: 'stock-jp' }, { lots: [{ ...lot, account: '架空証券' }] });
+  const { fields } = filterChoice({ entries: [entry(coin), entry(stock)], assetFilter: {} });
+  const texts = (field: string) =>
+    fields.find((each) => each.field === field)?.options.map(({ value }) => value);
+  expect(texts('type')).toEqual(['日本株', '暗号資産']);
+  expect(texts('account')).toEqual(['架空証券', '取引所・ウォレットなし']);
+  const finds = (query: string) =>
+    [coin, stock].map((each) => keeperOf({ filter: {}, query })(each, each.lots?.[0]));
+  expect(finds('NISA')).toEqual([false, true]);
+  expect(finds('KKK')).toEqual([true, false]);
 });
