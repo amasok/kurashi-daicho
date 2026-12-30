@@ -74,6 +74,27 @@ describe('同時に呼ぶ', () => {
     expect(await count('products')).toBe(3);
   });
 
+  it('消す回数は、運営者でもふつうの上限で止まる', async () => {
+    const { server, operator, account } = await start({
+      ...ROOMY,
+      AGENT_ACCOUNT_DELETE_DAILY_LIMIT: '1',
+      AGENT_OPERATOR_WRITE_DAILY_LIMIT: '100',
+      AGENT_ACCOUNT_WRITE_DAILY_LIMIT: '100',
+    });
+    const made = await connect(operator, account, { canDelete: true });
+    const agent = new Agent(server, made.text);
+    expect(await inTurn(3, add(agent))).toBe(3);
+    const { products } = await agent.read('find_products');
+    const targets = [...products];
+    await Promise.all(
+      targets.map(({ id, name }) => agent.result('delete_product', { id, version: 1, name })),
+    );
+    for (const { id, name } of targets) {
+      await agent.result('delete_product', { id, version: 1, name });
+    }
+    expect(await count('products', 'deleted_at IS NOT NULL')).toBe(1);
+  });
+
   it('共有の保管庫では、運営者は手前の数まで、合わせてアプリ全体の数まで', async () => {
     const { owner, vault, agent } = await setUpShared(
       {},
