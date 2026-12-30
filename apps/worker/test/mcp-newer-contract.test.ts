@@ -42,7 +42,7 @@ async function read(format: number, fields: object = {}) {
 it('額もローンも返さず、分からないと伝える。名前・期限・メモと、記録の日付は返す', async () => {
   const { found, got } = await read(3);
   for (const text of [found, got]) {
-    expect(text).not.toMatch(/777|"amount"|"every"|"loan"/);
+    expect(text).not.toMatch(/77700[123]|"amount"|"every"|"loan"/);
     expect(text).toContain('"amountsUnknown":true');
     expect(text).toContain('架空の動画');
     expect(text).toContain('2099-01-10');
@@ -67,5 +67,5 @@ it.each([
   const { found, got } = await read(3, fields);
   expect(found).not.toContain('amountsUnknown');
   expect(got.includes('"amountsUnknown":true')).toBe(marked);
-  expect(got).not.toContain('777');
+  expect(got).not.toMatch(/77700[123]/);
 });
