@@ -72,25 +72,36 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     rehearseMcp('find_reminders'),
     rehearseMcp('add_reminder', 1),
     agents.sessions.find('', 0),
-    agents.sessions.countCall(REHEARSED_SESSION, 0),
     agents.uses.note('', { reads: 1, writes: 0, deletes: 0 }, 0),
-    agents.products.page(REHEARSED_SESSION, 0, 0),
-    agents.products.find(REHEARSED_SESSION, '', 0),
-    agents.products.choose(REHEARSED_SESSION, [{ ids: [] }, { ids: [], recordBytes: 0 }], 0),
+    ...REHEARSED_SHAPES.flatMap((agent) => [
+      agents.sessions.countCall(agent, 0),
+      agents.products.page(agent, 0, 0),
+      agents.products.find(agent, '', 0),
+      agents.products.choose(agent, [{ ids: [] }, { ids: [], recordBytes: 0 }], 0),
+      agents.adder.add(agent, { productId: '', writeId: '', record: '', compared: 0 }, 0),
+      agents.editor.write(
+        agent,
+        {
+          ...{ action: 'edit', productId: '', writeId: '' },
+          baseVersion: 1,
+          record: '',
+          fileIds: [],
+        },
+        0,
+      ),
+    ]),
     agents.sessions.choose(REHEARSED_SESSION, '', 0),
-    agents.adder.add(REHEARSED_SESSION, { productId: '', writeId: '', record: '', compared: 0 }, 0),
-    agents.editor.write(
-      REHEARSED_SESSION,
-      {
-        ...{ action: 'edit', productId: '', writeId: '' },
-        baseVersion: 1,
-        record: '',
-        fileIds: [],
-      },
-      0,
-    ),
   ]);
 }
+
+/**
+ * 組み立てておく文の形。文は形ごとに使い回すので (`shared/statements.ts`)、よく使う、自分だけの保管庫の形だけを
+ * 先に作る。ほかの形は、はじめて使うときに組み立てる。1 つの形につき、起動が 5 ミリ秒ほど延びる
+ */
+const REHEARSED_SHAPES = (['none', 'prices', 'all'] as const).map((assetScope) => ({
+  ...REHEARSED_SESSION,
+  assetScope,
+}));
 
 function idleEnv(): Env {
   const statement = {

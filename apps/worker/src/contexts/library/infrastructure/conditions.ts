@@ -12,9 +12,13 @@ export interface AccessConditions {
   /** それに加えて、書いてよいアカウント */
   readonly sessionWritable: (session: OpenSession, now: number) => SQL;
   /** @param keyVersion 渡せば、保管庫のいまの鍵の版と同じことも確かめる */
-  readonly vaultOpenable: (accountId: string, vaultId: string | SQL, keyVersion?: number) => SQL;
+  readonly vaultOpenable: (
+    accountId: string | SQL,
+    vaultId: string | SQL,
+    keyVersion?: number | SQL,
+  ) => SQL;
   /** 保管庫に書ける。開けても「見るだけ」の人は書けない。書く文のすべてに入れる */
-  readonly vaultWritable: (accountId: string, vaultId: string | SQL) => SQL;
+  readonly vaultWritable: (accountId: string | SQL, vaultId: string | SQL) => SQL;
   /**
    * 記録か書類を、すぐに完全に消せる。共有の保管庫では、入れた人によって変わる
    * @param isOwn 本人が入れたものか
@@ -37,7 +41,7 @@ export const latestChange = (vaultId: string | SQL) =>
   sql<number>`(SELECT coalesce(max(latest.change), 0) FROM products AS latest WHERE latest.vault_id = ${vaultId})`;
 
 /** 次に付ける変更の番号 */
-export const nextChange = (vaultId: string): SQL => sql`${latestChange(vaultId)} + 1`;
+export const nextChange = (vaultId: string | SQL): SQL => sql`${latestChange(vaultId)} + 1`;
 
 /** 保管庫の記録の数。「消したもの」も入る */
 export const productsIn = (vaultId: string | SQL) =>
@@ -58,9 +62,9 @@ export const byteLength = (text: SQL) => sql`(length(${text}) * 3 / 4)`;
  * @param only 数える前に除くものがあれば、その条件
  */
 export function pageAfter(
-  vaultId: string,
-  after: number,
-  size: { readonly products: number; readonly recordBytes: number },
+  vaultId: string | SQL,
+  after: number | SQL,
+  size: { readonly products: number | SQL; readonly recordBytes: number | SQL },
   only = sql`1`,
 ) {
   return {

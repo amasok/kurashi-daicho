@@ -7,6 +7,8 @@ const SAME_CONTEXT = '$1/$2';
 const CONTEXT_INDEX = '^apps/[^/]+/src/contexts/[^/]+/index\\.tsx?$';
 const TEST = '\\.test\\.tsx?$';
 const TEST_SUPPORT = '^apps/[^/]+/test/support/';
+/** どのコンテキストの言葉も知らない、D1 の文の部品 */
+const SHARED = '^apps/worker/src/shared/';
 const DOMAIN = '^packages/domain/src/';
 const CRYPTO = '^packages/crypto/src/';
 const CONTRACT = '^packages/contract/src/';
@@ -166,9 +168,23 @@ export default {
       },
     },
     {
+      name: 'shared-knows-no-context',
+      comment: 'shared/ は、npm のパッケージだけを使う。業務の言葉を知らない',
+      severity: 'error',
+      from: { path: SHARED },
+      to: { pathNot: [SHARED, '(?:^|/)node_modules/'] },
+    },
+    {
+      name: 'shared-for-infrastructure-only',
+      comment: 'shared/ は D1 の文の部品なので、infrastructure と、つなぐ app/ からだけ使う',
+      severity: 'error',
+      from: { path: `${CONTEXT}/(?:application|http|ui|index)` },
+      to: { path: SHARED },
+    },
+    {
       name: 'known-places-only',
       comment:
-        'src の下は app/ と contexts/<名前>/<層>/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',
+        'src の下は app/ と contexts/<名前>/<層>/ と、サーバーの shared/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',
       severity: 'error',
       from: {},
       to: {
@@ -177,6 +193,7 @@ export default {
           '^apps/[^/]+/src/app/',
           `^apps/[^/]+/src/contexts/[^/]+/(?:${LAYERS})/`,
           CONTEXT_INDEX,
+          SHARED,
           TEST_SUPPORT,
           '^packages/',
           '(?:^|/)node_modules/',

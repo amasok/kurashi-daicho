@@ -1,4 +1,3 @@
-import { isCountry } from '@torisetsu/domain/agent';
 import { type SQL, sql } from 'drizzle-orm';
 import { agentTokens } from './schema.ts';
 
@@ -8,15 +7,20 @@ import { agentTokens } from './schema.ts';
 const { countries, anyCountry } = agentTokens;
 
 /** その国を、いつもの国として覚えているか */
-export const hasCountry = (country: string): SQL =>
+export const hasCountry = (country: string | SQL): SQL =>
   sql`instr(coalesce(${countries}, ''), ${country}) > 0`;
 
-/** その国からは使えないか。まだ覚えていないなら、国が分からないときと Tor だけを断る */
-export const isAway = (country: string): SQL =>
-  isCountry(country)
+/**
+ * その国からは使えないか。まだ覚えていないなら、国が分からないときと Tor だけを断る
+ * @param isKnown 国として分かるか (`isCountry`)
+ */
+export const isAway = (country: string | SQL, isKnown: boolean): SQL =>
+  isKnown
     ? sql`(${anyCountry} = 0 AND ${countries} IS NOT NULL AND NOT ${hasCountry(country)})`
     : sql`(${anyCountry} = 0)`;
 
-/** 使えた国を覚えた後の `countries`。もう覚えていれば変えない */
-export const learned = (country: string): SQL =>
-  sql`coalesce(${countries}, ${isCountry(country) ? country : null})`;
+/**
+ * 使えた国を覚えた後の `countries`。もう覚えていれば変えない
+ * @param country 国として分からなければ NULL
+ */
+export const learned = (country: SQL): SQL => sql`coalesce(${countries}, ${country})`;
