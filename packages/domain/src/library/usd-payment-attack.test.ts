@@ -123,6 +123,12 @@ describe('額を、整数の計算と突き合わせる', () => {
       const paying = payingOf(same, TODAY);
       const sum = sumOf(paying, 15_000).price?.amount ?? -1;
       expect(sum).toBe(Number(paying.reduce((all, one) => all + cents(one.amount), 0n)) / 100);
+      // 通貨が混じれば、同じ間隔でも、1 つの通貨の合計にしない
+      const [head, ...rest] = paying;
+      if (head) {
+        const other = { ...head, currency: currency ? undefined : ('usd' as const) };
+        expect(sumOf([other as typeof head, ...rest], 15_000).price).toBeUndefined();
+      }
 
       const history = Array.from({ length: 6 }, (_, i) =>
         price(60 + i, `20${String(10 + i)}-01-15`, PAYMENTS[0] as string),
