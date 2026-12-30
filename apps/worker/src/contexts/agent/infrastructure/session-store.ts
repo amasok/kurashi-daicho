@@ -9,6 +9,7 @@ import type {
   EditAction,
   PreviousKey,
 } from '../application/ports.ts';
+import { currentAssetScope, reachesAssets } from './asset-scope.ts';
 import { isPaused } from './pause.ts';
 import { isAway, learned } from './places.ts';
 import { agentTokens } from './schema.ts';
@@ -117,7 +118,7 @@ const tokenOpen = (standing: AgentStanding, session: AgentSession, now: number) 
   )})`;
 
 /**
- * 製品を読む文に入れる、トークンと、使う保管庫がまだ使えるかの条件。「人」を見せる要求では、いまも
+ * 製品を読む文に入れる、トークンと、使う保管庫がまだ使えるかの条件。「人」か資産を見せる要求では、いまも
  * 許しているかも確かめる。app/ が library に渡す
  */
 export const agentOpen =
@@ -130,6 +131,7 @@ export const agentOpen =
       eq(id, session.id),
       eq(vaultId, session.home.vaultId),
       usable(standing, now),
+      reachesAssets(session.assetScope),
       vaultOpen(standing, vault, session.showsPeople),
     )})`;
   };
@@ -143,6 +145,16 @@ const usedToday = (kind: 'calls' | WriteCount, now: number, accountId?: string):
   sql`(SELECT coalesce(sum(${sql.raw(`used.${kind}`)}), 0) FROM agent_tokens AS used WHERE used.last_used_day >= ${dayOf(now)}${accountId === undefined ? sql`` : sql` AND used.account_id = ${accountId}`})`;
 
 const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
+
+/** 要求のはじめに読んだ範囲で、いまも資産を見せてよいか */
+const stillReaches = ({ id: tokenId, assetScope }: AgentSession) =>
+  sql<number>`EXISTS (SELECT 1 FROM ${agentTokens} WHERE ${and(eq(id, tokenId), reachesAssets(assetScope))})`;
+
+/** 使えなかった理由。`alive` は、トークンがまだ使えるか */
+const closedBy = (found: { readonly alive: number; readonly reaches: number } | undefined) => {
+  if (found?.alive !== 1) return 'unauthenticated';
+  return found.reaches === 1 ? 'vault-unavailable' : 'assets-narrowed';
+};
 
 type WriteAction = 'add' | EditAction;
 
@@ -259,6 +271,7 @@ export function agentSessionStore(
           keyWrap: wrapOf(standing),
           canAdd: agentTokens.canAdd,
           canDelete: agentTokens.canDelete,
+          assetScope: currentAssetScope,
           isPaused: isPaused(now).mapWith(Boolean),
           isAway: isAway(standing.country).mapWith(Boolean),
           showsPeople: columns.showsPeople(COLUMNS.vault).mapWith(Boolean),
@@ -366,19 +379,24 @@ export function agentSessionStore(
           )
           .returning({ id }),
         db
-          .select({ alive: sql<number>`${usableToken}`, open: sql<number>`${open}` })
+          .select({
+            ...{ alive: sql<number>`${usableToken}`, open: sql<number>`${open}` },
+            reaches: stillReaches(session),
+          })
           .from(sql`(SELECT 1)`),
       ]);
       if (counted.length === 1) return 'counted';
-      if (token?.alive !== 1) return 'unauthenticated';
-      return token.open === 1 ? 'daily-limit' : 'vault-unavailable';
+      return token?.open === 1 ? 'daily-limit' : closedBy(token);
     },
 
     async whyClosed(session, now) {
       const [token] = await db
-        .select({ alive: sql<number>`${tokenOpen(standing, session, now)}` })
+        .select({
+          alive: sql<number>`${tokenOpen(standing, session, now)}`,
+          reaches: stillReaches(session),
+        })
         .from(sql`(SELECT 1)`);
-      return token?.alive === 1 ? 'vault-unavailable' : 'unauthenticated';
+      return closedBy(token);
     },
   };
 }

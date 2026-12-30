@@ -1,4 +1,9 @@
-import { type AgentIdleDays, MAX_AGENT_COUNTRIES, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
+import {
+  type AgentAssetScope,
+  type AgentIdleDays,
+  MAX_AGENT_COUNTRIES,
+  MAX_AGENT_TOKENS,
+} from '@torisetsu/domain/agent';
 import type { Connection } from '../../identity/index.ts';
 import type { AgentErrorCode } from '../application/ports.ts';
 
@@ -29,11 +34,11 @@ export const SETTING_PROBLEMS: Record<AgentErrorCode, string> = {
   rejected: '変えられませんでした。画面を開き直して、もう一度試してください。',
 };
 
-/** 一時停止・再開・止まるまでの日数を、変えられなかったとき */
+/** 一時停止・再開・止まるまでの日数・資産を見せる範囲を、変えられなかったとき */
 export const REST_PROBLEMS: Record<AgentErrorCode, string> = {
   ...SETTING_PROBLEMS,
   'daily-limit':
-    '今日は、これ以上、再開したり、日数を長くしたりできません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
+    '今日は、これ以上、再開したり、日数を長くしたり、資産を見せる範囲を広げたりできません。日本時間の朝 9 時を過ぎてから、もう一度試してください。',
   closed: 'もうつながっていないので、変えられません。',
 };
 
@@ -41,6 +46,22 @@ export const REST_PROBLEMS: Record<AgentErrorCode, string> = {
 export const PLACE_PROBLEMS: Record<AgentErrorCode, string> = {
   ...SETTING_PROBLEMS,
   closed: REST_PROBLEMS.closed,
+};
+
+/** 資産を見せる範囲の、名前と説明 */
+export const ASSET_SCOPES: Record<
+  AgentAssetScope,
+  { readonly name: string; readonly note: string }
+> = {
+  none: { name: '見せない', note: '資産があることも、伝えません。' },
+  prices: {
+    name: '値段の更新だけ',
+    note: '銘柄の名前と前の値段を見て、新しい値段・配当・会社のことを入れます。数・買値・持ち主・口座は見せません。「追加」の許可が要ります。',
+  },
+  all: {
+    name: '全部',
+    note: '数・買値・持ち主・口座も、すべて見せます。足すか直すには「追加」、消すには「削除」の許可も要ります。',
+  },
 };
 
 /** 何日使わなかったら止めるか */

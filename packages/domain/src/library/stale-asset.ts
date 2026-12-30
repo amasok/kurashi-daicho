@@ -31,14 +31,21 @@ export const needsQuotes = (
 const isOld = (checkedAt: number, now: number): boolean =>
   Math.abs(now - checkedAt) >= FACTS_LIFETIME_DAYS * DAY;
 
+/** 値段などを調べ直していく資産か。手放したものと、持ち分のないものは違う */
+export const isKeptPriced = (product: AnyProduct): boolean =>
+  product.asset !== undefined &&
+  accepts(kindOf(product), 'asset') &&
+  heldLots(product).some(isHeld) &&
+  product.disposedOn === undefined &&
+  product.deletedAt === undefined;
+
 /**
  * 古いか、まだ入っていないもの。手放したものと、持ち分のないものには、何もない。
  * 金と債券には、配当の予定も会社のこともない
  */
 export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDate): StaleItem[] {
   const { asset } = product;
-  if (!asset || !accepts(kindOf(product), 'asset') || !heldLots(product).some(isHeld)) return [];
-  if (product.disposedOn !== undefined || product.deletedAt !== undefined) return [];
+  if (!asset || !isKeptPriced(product)) return [];
   const quote = latestQuote(product, today);
   const stale: StaleItem[] =
     needsQuotes(product, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];

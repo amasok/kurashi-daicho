@@ -271,7 +271,7 @@ export {
   awaitsReturn,
   needsRate,
 } from './bond.ts';
-export { needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
+export { isKeptPriced, needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,
   comingDividends,

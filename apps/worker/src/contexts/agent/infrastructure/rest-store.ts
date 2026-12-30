@@ -2,6 +2,7 @@ import { type AgentRestChange, MAX_AGENT_COUNTRIES } from '@torisetsu/domain/age
 import { and, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { AgentRestStore, RestRefusal } from '../application/ports.ts';
+import { reachesAssets } from './asset-scope.ts';
 import { isPaused, pausedSince } from './pause.ts';
 import { hasCountry } from './places.ts';
 import { agentTokens } from './schema.ts';
@@ -23,6 +24,7 @@ const {
   vaultId,
   keyVersion,
   idleDays,
+  assetScope,
   countries,
   anyCountry,
 } = agentTokens;
@@ -42,6 +44,8 @@ function isTightening(change: AgentRestChange): SQL {
       return change.idleDays === null
         ? sql`${idleDays} IS NULL`
         : sql`coalesce(${change.idleDays} <= ${idleDays}, 1)`;
+    case 'assets':
+      return reachesAssets(change.scope);
   }
 }
 
@@ -54,6 +58,9 @@ function isAlready(change: AgentRestChange, now: number): SQL {
       return sql`NOT ${isPaused(now)}`;
     case 'idle':
       return sql`${idleDays} IS ${change.idleDays}`;
+    case 'assets':
+      // まだ選んでいないものに「見せない」を選んだことも残す。画面で、もう選び直しを勧めないため
+      return sql`${assetScope} IS ${change.scope}`;
     case 'allow-country':
       return hasCountry(change.country);
     case 'forbid-country':
@@ -74,6 +81,8 @@ function valuesOf(change: AgentRestChange, now: number) {
     case 'idle':
       // もう止まっているものは、止めたままにする。日数を長くしただけで、再開させないため
       return { idleDays: change.idleDays, pausedAt: pausedSince(now) };
+    case 'assets':
+      return { assetScope: change.scope };
     case 'allow-country':
       return { countries: sql`ltrim(coalesce(${countries}, '') || ',' || ${change.country}, ',')` };
     case 'forbid-country':
@@ -91,7 +100,7 @@ function valuesOf(change: AgentRestChange, now: number) {
 /** いつもの国を、もう 1 つ覚えられるか */
 const hasRoom = sql`length(coalesce(${countries}, '')) < ${MAX_AGENT_COUNTRIES * 3 - 1}`;
 
-/** 一時停止と、使わなかったら止めるまでの日数と、使える国 (docs/stage-4.md) */
+/** 一時停止と、使わなかったら止めるまでの日数と、資産を見せる範囲と、使える国 (docs/stage-4.md) */
 export function agentRestStore(d1: D1Database, access: RestAccess): AgentRestStore {
   const db = drizzle(d1);
   return {

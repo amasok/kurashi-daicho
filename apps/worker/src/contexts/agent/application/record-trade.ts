@@ -10,6 +10,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type AssetRefusal, assetProblemOr, holdsAsset, shownLot } from './assets.ts';
 import { newCareId } from './care.ts';
+import { type AssetsRefusal, refusesAssets } from './records.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { summaryOf } from './products.ts';
@@ -35,7 +36,8 @@ export interface TradeToRecord {
   readonly cursor?: string | undefined;
 }
 
-export type TradeRefusal = AssetRefusal | 'no-asset' | 'disposed-asset' | 'weight-required';
+export type TradeRefusal =
+  AssetRefusal | AssetsRefusal | 'no-asset' | 'disposed-asset' | 'weight-required';
 
 type TradeAnswer = { readonly product: ReturnType<typeof summaryOf> } & (
   | {
@@ -55,12 +57,14 @@ type TradePlan = RecordPlan<TradeRefusal, TradeAnswer, ReturnType<typeof recorde
 const SHOWN_LOTS = 40;
 
 /** 株・投資信託・金の、買い増しか、一部を売ったことを 1 つ足す (docs/assets.md の「売買の記録」) */
-export function recordTrade(
+export async function recordTrade(
   dependencies: McpDependencies,
   session: AgentSession,
   token: AgentToken,
   input: TradeToRecord,
 ) {
+  const closed = refusesAssets(session);
+  if (closed) return { refusal: closed };
   return recordToNamed(dependencies, session, token, input, {
     asked: [
       ...['record_trade', input.name, input.kind, input.on, input.quantity, input.price],

@@ -4,6 +4,7 @@ import type { Connection } from '../../identity/index.ts';
 import type { Agent, Agents, AgentsState } from '../application/agents.ts';
 import type { AgentErrorCode, AgentRest } from '../application/ports.ts';
 import type { AgentVault } from './agent-screens.tsx';
+import { AssetSetting } from './assets.tsx';
 import { BLOCKED, expiryText, lastUsedText, REST_PROBLEMS } from './messages.ts';
 import { BackBar, Heading, Icon, ProblemText } from './parts.tsx';
 import { isPlaceChange, PlaceSummary } from './places.tsx';
@@ -150,6 +151,15 @@ function AgentCards({
           <p>
             できること：<strong>{permissionsOf(agent)}</strong>
           </p>
+          {agent.assetScope !== undefined && agent.rest?.isOutdated !== true && (
+            <AssetSetting
+              {...{ id: agent.id, name: nameOf(agent), agents, disabled, writable }}
+              scope={agent.assetScope}
+              onLoosen={(change) => {
+                onLoosen(agent.id, nameOf(agent), change);
+              }}
+            />
+          )}
           {agent.sharedVaultIds.length > 0 && (
             <p>使う保管庫：{vaultsOf(agent, vaults).join('、')}</p>
           )}

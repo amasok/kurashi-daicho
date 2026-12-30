@@ -32,6 +32,7 @@ export const REHEARSED_SESSION = {
   isShared: false,
   canWrite: true,
   showsPeople: false,
+  assetScope: 'all',
   previousKeys: [],
   canAdd: true,
   canDelete: false,

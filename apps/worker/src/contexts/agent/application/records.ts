@@ -5,6 +5,7 @@ import {
   fittedRecord,
   type Kind,
   kindOf,
+  KINDS,
   MAX_LIVE_RECORD_BYTES,
   type NewerProduct,
   oneLine,
@@ -43,27 +44,46 @@ const UNKNOWN_AGENT = 'AI のエージェント';
 
 /**
  * 道具に見せない記録。ないものとして扱う。種類が「人」のものは、保管庫で許すまで (docs/stage-5.md)、
- * 資産とリマインダーは、それを扱う道具のほかのすべてで (docs/assets.md・docs/stage-8.md)
+ * 資産とリマインダーは、それを扱う道具のほかのすべてで (docs/assets.md・docs/stage-8.md)。
+ * 資産は、それを扱う道具でも、持ち主がトークンに許した範囲だけ (docs/stage-4.md の「資産を見せる範囲」)
  */
 export const HIDDEN = 'hidden';
 
-/** 決めた道具だけに見せる種類。道具が、見せると言ったときだけ開く */
-export type LimitedKind = 'asset' | 'todo';
+/**
+ * 決めた道具だけに見せる種類。道具が、見せると言ったときだけ開く。
+ * `asset-price` は、資産の値段の更新に要るものだけを返す道具が使う
+ */
+export type LimitedKind = 'asset' | 'asset-price' | 'todo';
+
+/** 資産の道具を、持ち主が許していない。登録したものは見ずに、トークンの範囲だけで決める */
+export type AssetsRefusal = 'assets-hidden' | 'assets-prices-only';
+
+/** すべてを見せる範囲でだけ使える、資産の道具と引数を断る理由。使えれば undefined */
+export const refusesAssets = ({
+  assetScope,
+}: Pick<AgentSession, 'assetScope'>): AssetsRefusal | undefined =>
+  assetScope === 'all'
+    ? undefined
+    : assetScope === 'prices'
+      ? 'assets-prices-only'
+      : 'assets-hidden';
 
 /**
  * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す
  * @param shows いつもは見せない種類のうち、見せてよいもの
- * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined
+ * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined。資産をすべては見せないトークンでは、
+ * 資産でないと分かるものだけ。種類が分からないものは、資産かもしれないので `HIDDEN`
  */
 export async function openProduct(
-  { vaultId, showsPeople }: AgentSession,
+  { vaultId, showsPeople, assetScope }: AgentSession,
   keys: VaultKeys,
   sealed: SealedProduct,
   shows: readonly LimitedKind[] = [],
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
   const { id, version, keyVersion } = sealed;
   const key = await keys.at(keyVersion);
-  if (!key) return undefined;
+  const unknown = assetScope === 'all' ? undefined : HIDDEN;
+  if (!key) return unknown;
   let json: string;
   try {
     const context = { vault: vaultId, keyVersion, type: 'product', id, version };
@@ -74,28 +94,47 @@ export async function openProduct(
       plaintext.fill(0);
     }
   } catch {
-    return undefined;
+    return unknown;
   }
   const parsed = parseProduct(json);
   const readable = parsed.status === 'invalid' ? undefined : parsed.product;
   // 新しい版が書いた資産は、数の単位 (通貨など) が分からない。円とみなして渡さない
   const product = parsed.status === 'newer' && readable?.kind === 'asset' ? undefined : readable;
-  const isHidden = (kind: unknown) =>
-    (kind === PERSON && !showsPeople) ||
-    LIMITED_KINDS.some((limited) => kind === limited && !shows.includes(limited));
-  if (product) return isHidden(product.kind) ? HIDDEN : withoutNumbers(product);
+  const isHidden = (kind: Kind | undefined) => {
+    switch (kind) {
+      case 'person':
+        return !showsPeople;
+      case 'todo':
+        return !shows.includes('todo');
+      case 'asset':
+        if (assetScope === 'all')
+          return !(shows.includes('asset') || shows.includes('asset-price'));
+        // 中身を読めない資産は、値段の更新の相手かどうかも分からない
+        return !(assetScope === 'prices' && shows.includes('asset-price') && product);
+      case undefined:
+        return assetScope !== 'all';
+      default:
+        return false;
+    }
+  };
   // 読めないものの数にも入れない
-  return isHidden(kindIn(json)) ? HIDDEN : undefined;
+  if (isHidden(readable ? knownKind(readable) : kindIn(json))) return HIDDEN;
+  return product && withoutNumbers(product);
 }
 
-const PERSON = 'person' satisfies Kind;
-const LIMITED_KINDS = ['asset', 'todo'] as const satisfies readonly Kind[];
+/** 種類。書いていなければ製品。この版が知らなければ undefined */
+function knownKind(record: object): Kind | undefined {
+  if (!('kind' in record)) return 'product';
+  const { kind } = record;
+  return typeof kind === 'string' && Object.hasOwn(KINDS, kind) ? (kind as Kind) : undefined;
+}
 
 /** 形が合わない記録でも、種類だけは見る */
-function kindIn(json: string): unknown {
+function kindIn(json: string): Kind | undefined {
   try {
     const value: unknown = JSON.parse(json);
-    return typeof value === 'object' && value !== null && 'kind' in value ? value.kind : undefined;
+    const isRecord = typeof value === 'object' && value !== null && !Array.isArray(value);
+    return isRecord ? knownKind(value) : undefined;
   } catch {
     return undefined;
   }

@@ -24,7 +24,14 @@ import { fuelOf } from './fuel.ts';
 import { entriesOf, payingNow, shownKind } from './entries.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
-import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
+import {
+  type AnyProduct,
+  type AssetsRefusal,
+  HIDDEN,
+  type LimitedKind,
+  openProduct,
+  refusesAssets,
+} from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
@@ -42,6 +49,7 @@ export interface ProductFilter {
 
 export type ReadRefusal =
   | Exclude<CallOutcome, 'counted'>
+  | AssetsRefusal
   | 'cursor-mismatch'
   /** ないか、消してある。ほかの人のものも同じ */
   | 'not-found'
@@ -68,6 +76,8 @@ export async function findProducts(
     readonly cursor?: string | undefined;
   },
 ) {
+  const closed = kind === 'asset' ? refusesAssets(session) : undefined;
+  if (closed) return { refusal: closed } satisfies Refused;
   const at = now();
   const counted = await sessions.countCall(session, at);
   if (counted !== 'counted') return { refusal: counted } satisfies Refused;

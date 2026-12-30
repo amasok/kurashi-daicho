@@ -56,14 +56,17 @@ export function agentApi(http: Http, { encode, decode }: Encoding): AgentApi {
       const { creatable, tokens } = data;
       return {
         creatable,
-        agents: tokens.map(({ sharedVaultIds = [], rest = null, places = null, ...token }) => ({
-          ...{ ...token, sharedVaultIds, rest, places },
-          name: decode(token.name),
-        })),
+        agents: tokens.map(
+          ({ sharedVaultIds = [], assetScope, rest = null, places = null, ...token }) => ({
+            ...{ ...token, sharedVaultIds, assetScope, rest, places },
+            name: decode(token.name),
+          }),
+        ),
       };
     },
     async create({ name, lookup, keyWrap, shared, idleDays, ...token }, authKey) {
       await http.post(TOKENS, {
+        // 資産を見せる範囲 (`assetScope`) はいつも送り、知らない前の版の Worker に断らせる。資産を隠せないため
         ...token,
         name: encode(name),
         lookup: encode(lookup),

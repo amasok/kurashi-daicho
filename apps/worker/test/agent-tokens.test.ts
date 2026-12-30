@@ -68,6 +68,7 @@ describe('作る', () => {
           createdAt: server.time,
           expiresAt: server.time + 90 * DAY,
           lastUsedOn: null,
+          assetScope: 'all',
           rest: { paused: null, idleDays: null, triedOn: null, isOutdated: false },
           places: { anywhere: false, countries: null, blocked: [] },
         },
@@ -225,9 +226,9 @@ describe('作る', () => {
     await env.DB.prepare(change).run();
     const notice = newNotice('agent-connected', session.accountId, now);
     const write = { session, authKeyHash, notice, now };
-    expect(await tokens.create({ ...next, shared: [], idleDays: null }, write)).toBe(
-      'unauthenticated',
-    );
+    expect(
+      await tokens.create({ ...next, shared: [], idleDays: null, assetScope: null }, write),
+    ).toBe('unauthenticated');
     expect(await tokens.stop(session, body.id, now)).toBe('unauthenticated');
     expect([await count('agent_tokens', 'stopped_at IS NULL'), await wraps()]).toEqual([1, 1]);
     expect(await count('notices')).toBe(0);

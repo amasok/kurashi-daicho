@@ -1,4 +1,5 @@
 import {
+  AGENT_ASSET_SCOPES,
   AGENT_IDLE_DAYS,
   AGENT_PAUSES,
   AGENT_VAULT_SETTINGS,
@@ -23,6 +24,9 @@ const encryptedNameSchema = base64UrlBetween(30, 29 + MAX_AGENT_NAME_LENGTH * 3)
 
 /** 何日使わなかったら止めるか。null は、自動では止めない */
 const idleDaysSchema = z.literal(AGENT_IDLE_DAYS).nullable();
+
+/** 資産を見せる範囲 */
+const assetScopeSchema = z.enum(AGENT_ASSET_SCOPES);
 
 /** いつもの国にできる、2 文字の符号 */
 const countrySchema = z.string().refine(isCountry);
@@ -63,6 +67,8 @@ export const createAgentTokenRequestSchema = z
       .default([]),
     /** 1 つ前の画面は送らない。選ばせていないので、自動では止めない */
     idleDays: idleDaysSchema.default(null),
+    /** 1 つ前の画面は送らない。null は、選んでいないので見せない */
+    assetScope: assetScopeSchema.nullable().default(null),
   })
   .refine(({ vaultId, shared }) => {
     const ids = [vaultId, ...shared.map((one) => one.vaultId)];
@@ -89,6 +95,8 @@ export const listAgentTokensResponseSchema = z.object({
       lastUsedOn: z.iso.date().nullable(),
       /** いまの版の鍵を持っている、共有の保管庫。オーナーが許しているかは、ここでは見ない */
       sharedVaultIds: z.array(idSchema).optional(),
+      /** 資産を見せる範囲。持ち主がまだ選んでいなければ null。1 つ前の Worker は返さない */
+      assetScope: assetScopeSchema.nullable().optional(),
       /** 一時停止のこと。1 つ前の Worker は返さない */
       rest: z
         .object({
@@ -144,13 +152,18 @@ export const agentUsesResponseSchema = z.object({
 });
 export type AgentUsesResponse = z.infer<typeof agentUsesResponseSchema>;
 
-/** `PUT /api/agent/tokens/:id`。再開・止まるまでを長くする・使える国を増やすのは、証しが要る */
+/** `PUT /api/agent/tokens/:id`。再開・止まるまでを長くする・資産を見せる範囲を広げる・使える国を増やすのは、証しが要る */
 export const changeAgentTokenRequestSchema = z.discriminatedUnion('change', [
   z.strictObject({ change: z.literal('pause') }),
   z.strictObject({ change: z.literal('resume'), authKey: base64Url(32) }),
   z.strictObject({
     change: z.literal('idle'),
     idleDays: idleDaysSchema,
+    authKey: base64Url(32).optional(),
+  }),
+  z.strictObject({
+    change: z.literal('assets'),
+    scope: assetScopeSchema,
     authKey: base64Url(32).optional(),
   }),
   z.strictObject({

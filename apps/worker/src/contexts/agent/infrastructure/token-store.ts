@@ -83,6 +83,7 @@ export function agentTokenStore(
           lastUsedOn: agentTokens.lastUsedDay,
           pausedAt: agentTokens.pausedAt,
           idleDays: agentTokens.idleDays,
+          assetScope: agentTokens.assetScope,
           resumedAt: agentTokens.resumedAt,
           triedDay: agentTokens.triedDay,
           isOutdated:
@@ -116,7 +117,7 @@ export function agentTokenStore(
       );
     },
 
-    async create({ keyWrap, shared, idleDays, ...token }, change) {
+    async create({ keyWrap, shared, idleDays, assetScope, ...token }, change) {
       const { session, now } = change;
       const { accountId } = session;
       const { id, lookup, name, vaultId, keyVersion, canAdd, canDelete } = token;
@@ -143,6 +144,7 @@ export function agentTokenStore(
         eq(agentTokens.canAdd, canAdd),
         eq(agentTokens.canDelete, canDelete),
         sql`${agentTokens.idleDays} IS ${idleDays}`,
+        sql`${agentTokens.assetScope} IS ${assetScope}`,
         isNull(agentTokens.stoppedAt),
       )}) AND ${access.agentWrapHeld(wrap)} AND ${access.sharedAgentWrapsHeld(id, shared)}`;
       const refusals: readonly (readonly [CreateRefusal | 'same', SQL])[] = [
@@ -164,7 +166,7 @@ export function agentTokenStore(
         db
           .insert(agentTokens)
           .select(
-            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0, NULL, ${idleDays}, NULL, NULL, NULL, 0, NULL WHERE ${recorded}`,
+            sql`SELECT ${id}, ${accountId}, ${lookup}, ${name}, ${vaultId}, ${keyVersion}, ${Number(canAdd)}, ${Number(canDelete)}, ${now}, ${now + AGENT_TOKEN_LIFETIME}, NULL, NULL, 0, 0, 0, NULL, ${idleDays}, NULL, NULL, NULL, 0, NULL, ${assetScope} WHERE ${recorded}`,
           ),
         access.addAgentWrap(d1, wrap, recorded),
         access.addSharedAgentWraps(d1, { tokenId: id, wraps: shared, createdAt: now }, recorded),

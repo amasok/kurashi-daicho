@@ -14,7 +14,13 @@ import { FakeHouseholdServer, type Home } from './support/household.ts';
 import { Tab } from './support/household-tab.ts';
 
 const HOME = 'みどり家';
-const AGENT = { name: 'お手伝いさん', canAdd: true, canDelete: false, idleDays: 14 as const };
+const AGENT = {
+  name: 'お手伝いさん',
+  canAdd: true,
+  canDelete: false,
+  idleDays: 14 as const,
+  assetScope: 'none' as const,
+};
 
 const zeros = (values: readonly Uint8Array[]) =>
   values.every((value) => value.every((byte) => byte === 0));

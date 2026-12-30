@@ -63,7 +63,7 @@ describe('アカウントが消えたとき', () => {
     }
     const [records, files] = [await expectExactUsage(), await expectCovered()];
     await env.DB.prepare(
-      "INSERT INTO agent_tokens SELECT 'token', ?, 'l', 'n', vault_id, 1, 0, 0, 0, 9e15, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL FROM vault_key_wraps WHERE holder_kind = 'account' LIMIT 1",
+      "INSERT INTO agent_tokens SELECT 'token', ?, 'l', 'n', vault_id, 1, 0, 0, 0, 9e15, NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL FROM vault_key_wraps WHERE holder_kind = 'account' LIMIT 1",
     )
       .bind(guest.id)
       .run();
