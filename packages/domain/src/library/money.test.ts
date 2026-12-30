@@ -47,7 +47,7 @@ describe('1 つの記録の合計', () => {
   it('違う間隔が混じっていれば、月あたりだけ。途中では丸めない', () => {
     expect(sum([1000, 1], [6000, 12])).toEqual({ monthly: 1500, price: undefined });
     // 1 つずつ丸めると 0 + 0 + 1 円になる
-    expect(toYen(sum([1, 3], [1, 3], [5, 6]).monthly)).toBe(2);
+    expect(toYen(sum([1, 3], [1, 3], [5, 6]).monthly ?? NaN)).toBe(2);
     // 足すときの小さなずれで、同じ額が違う額にならない
     expect(sum([1, 10], [2, 10], [0, 1]).monthly).toBe(0.3);
   });
@@ -119,7 +119,7 @@ describe('合計', () => {
 
   it('ちょうど半分の額を、計算のずれで切り捨てない', () => {
     const products = Array.from({ length: 6 }, () => paying([price('2026-01-01', 1, 12)]));
-    expect(totalsOf(products, today).monthly).toBe(1);
+    expect(totalsOf(products, today)?.monthly).toBe(1);
   });
 
   it('大きな金額でも、1 年あたりがずれない', () => {
@@ -128,12 +128,12 @@ describe('合計', () => {
       paying([price('2026-01-01', 589_255_148, 2)]),
       paying([price('2026-01-01', 1, 24)]),
     ];
-    expect(totalsOf(products, today).yearly).toBe(6_801_593_633);
+    expect(totalsOf(products, today)?.yearly).toBe(6_801_593_633);
   });
 
   it('止めたもの・手放したもの・消したものは除く。止める日が先なら、まだ入る', () => {
     const history = [price('2026-01-01', 1000)];
-    const total = (fields: Partial<Product>) => totalsOf([paying(history, fields)], today).monthly;
+    const total = (fields: Partial<Product>) => totalsOf([paying(history, fields)], today)?.monthly;
     expect(total({ payments: [{ ...payment, stoppedOn: today }] })).toBe(0);
     expect(total({ payments: [{ ...payment, stoppedOn: date('2026-12-28') }] })).toBe(1000);
     expect(total({ disposedOn: today })).toBe(0);

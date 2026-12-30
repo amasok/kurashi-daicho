@@ -24,7 +24,7 @@ import { goneWithin } from './price-sheet.ts';
 import { newerQuote, quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
 import { canChangeCurrency, canChangeType, isUndone, withForeignType } from './asset-record.ts';
-import { currencyOf, FOREIGN_TYPES, formatOf, isDollar } from './currency.ts';
+import { currencyOf, FOREIGN_TYPES, isDollar, withFormat } from './currency.ts';
 import { isKnownAssetType, isKnownWrapper, isUnsorted } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
@@ -400,9 +400,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const sitePicture = mapVersions(versions, (product) => product.sitePicture);
   const { asset } = Object.fromEntries(singles) as Pick<Product, 'asset'>;
   // 知らない項目の名前が何であっても、ただの項目として写す
-  const product = Object.fromEntries(
+  const joined = Object.fromEntries(
     [
-      ['format', formatOf({ ...(asset && { asset }) })],
+      ['format', mine.format],
       ['kind', mergeKind(versions)],
       ...singles,
       ['warranties', warranties],
@@ -427,6 +427,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ...unknowns,
     ].filter(([, value]) => value !== undefined),
   ) as unknown as Product;
+  const product = withFormat(joined);
   // 上限で外したものに、「消した」という印を残さない
   const dropped = [
     ...purchases

@@ -1,5 +1,6 @@
 import {
   accepts,
+  type CalendarDate,
   type HistoryEntry,
   historyOf,
   kindOf,
@@ -17,7 +18,6 @@ import {
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
 import {
-  AmountField,
   DateField,
   EntryScreen,
   SelectField,
@@ -29,18 +29,25 @@ import type { ScreenProps } from './library-screens.tsx';
 import { dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
+import {
+  amountMistake,
+  choosesDollars,
+  CurrencyField,
+  EnteredYen,
+  PaymentAmountField,
+} from './payment-currency.tsx';
 import { cycleOptions } from './payment-form.tsx';
 import { Missing } from './product.tsx';
 
 const MISTAKES = {
   on: '日付を入れてください。',
-  amount: '金額は、「12800」のように数字だけで入れてください。',
   note: `メモは ${String(MAX_SHORT_NOTE_LENGTH)} 文字までです。`,
 };
 
 type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   entry: ProductEntry | null;
   entryId: string;
+  today: CalendarDate;
 };
 
 /** 更新か、金額の記録を、直すか消す */
@@ -80,6 +87,7 @@ function HistoryForm({
   seen,
   isMoved,
   saveBy,
+  today,
   onBack,
   onDone,
 }: Props & {
@@ -100,8 +108,10 @@ function HistoryForm({
   };
   const isPrice = isPriceOnly(seen);
   const kind = kindOf(product);
+  const paid = product.payments?.find((payment) => payment.id === seen.paymentId);
+  const choosesCurrency = hasCycle(seen) && choosesDollars(product, paid);
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: { ...MISTAKES, amount: amountMistake(input.currency, '12800') },
     disabled: !writable,
     problemText: problemTextFor(product),
     check: () => historyMistake(input, seen),
@@ -113,10 +123,10 @@ function HistoryForm({
   });
   const { field } = form;
   const amount = (
-    <AmountField
+    <PaymentAmountField
       {...field('amount')}
-      label="金額"
-      hint="税込みの円で入れます。"
+      currency={input.currency}
+      hint={input.currency === 'usd' ? '税込みのドルで入れます。' : '税込みの円で入れます。'}
       required={isPrice}
       value={input.amount}
       onChange={(amount) => {
@@ -162,6 +172,14 @@ function HistoryForm({
       {seen.previousDueOn !== undefined && (
         <p className="aside">前の期限は {dateText(seen.previousDueOn)} でした。</p>
       )}
+      {choosesCurrency && (
+        <CurrencyField
+          value={input.currency}
+          onChange={(currency) => {
+            set({ currency });
+          }}
+        />
+      )}
       {accepts(kind, 'payments') &&
         (hasCycle(seen) && input.every !== undefined ? (
           <div className="field-pair">
@@ -178,6 +196,7 @@ function HistoryForm({
         ) : (
           amount
         ))}
+      <EnteredYen amount={input.amount} currency={input.currency} today={today} />
       {accepts(kind, 'note') && (
         <TextField
           {...field('note')}

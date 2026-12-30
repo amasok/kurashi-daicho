@@ -8,6 +8,8 @@ import {
   deadlinesOf,
   deletedDocuments,
   hasPrice,
+  inYen,
+  isInUsd,
   type Kind,
   kindOf,
   KINDS,
@@ -220,8 +222,8 @@ export interface PayingRow extends PayingSum {
   readonly entry: ProductEntry;
   /** いま払っている支払い。1 つ以上ある。月あたりの多い順。同じなら名前の順 */
   readonly payments: readonly Paying[];
-  /** いちばん多いものを 1 としたときの、月あたりの割合 */
-  readonly share: number;
+  /** いちばん多いものを 1 としたときの、月あたりの割合。円にできなければ undefined */
+  readonly share: number | undefined;
 }
 
 /** 金額が変わった記録の 1 行 */
@@ -231,25 +233,47 @@ export interface ChangeRow extends AmountChange {
 }
 
 export interface MoneyList {
-  readonly monthly: number;
-  readonly yearly: number;
+  /** 円。1 つでも円にできないドルがあれば undefined */
+  readonly monthly: number | undefined;
+  readonly yearly: number | undefined;
   /** 月あたりの多い順。同じなら名前の順 */
   readonly paying: readonly PayingRow[];
   /** いま払っているものの金額が変わった記録。新しい順。これから変わるものも入る */
   readonly changes: readonly ChangeRow[];
   /** 新しい版が書いたので額が分からず、どれにも入れていない支払いの数 */
   readonly unknown: number;
+  /** ドルで払っている支払いの数 */
+  readonly dollars: number;
 }
 
+/** ドルで払っている支払いの数。レートが要るかを、先に見るのにも使う */
+export const dollarPayments = (items: readonly ListItem[], today: CalendarDate): number =>
+  items
+    .filter(({ entry }) => (entry.product.history ?? []).some(isInUsd))
+    .flatMap(({ entry }) => payingOf(entry.product, today))
+    .filter(isInUsd).length;
+
+/** 多い順。円にできないものは最後 */
+const byAmount = (a: number | undefined, b: number | undefined): number => (b ?? -1) - (a ?? -1);
+
 /** 払っているものは、記録ごとに 1 つにまとめる。金額が変わった記録は、支払いごとに分けて出す */
-export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyList {
+export function listMoney(
+  all: readonly ListItem[],
+  today: CalendarDate,
+  /** いまの、1 ドルの銭。読めていなければ渡さない */
+  usdSen?: number,
+): MoneyList {
   const items = all.filter(({ entry }) => !isTodo(entry));
   const nameOf = ({ product }: ProductEntry) => product.nickname ?? product.name;
   const each = items
-    .flatMap(({ entry }) => payingOf(entry.product, today).map((paying) => ({ entry, paying })))
+    .flatMap(({ entry }) =>
+      payingOf(entry.product, today).map((paying) => ({
+        ...{ entry, paying, yen: inYen(paying.monthly, paying, usdSen) },
+      })),
+    )
     .sort(
       (a, b) =>
-        b.paying.monthly - a.paying.monthly ||
+        byAmount(a.yen, b.yen) ||
         JAPANESE.compare(
           `${nameOf(a.entry)} ${a.paying.payment.name}`,
           `${nameOf(b.entry)} ${b.paying.payment.name}`,
@@ -262,15 +286,24 @@ export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyL
     else grouped.set(entry, [paying]);
   }
   const rows = [...grouped]
-    .map(([entry, payments]) => ({ entry, payments, ...sumOf(payments) }))
-    .sort((a, b) => b.monthly - a.monthly || JAPANESE.compare(nameOf(a.entry), nameOf(b.entry)));
+    .map(([entry, payments]) => ({ entry, payments, ...sumOf(payments, usdSen) }))
+    .sort(
+      (a, b) =>
+        byAmount(a.monthly, b.monthly) || JAPANESE.compare(nameOf(a.entry), nameOf(b.entry)),
+    );
   const most = rows[0]?.monthly ?? 0;
+  const totals = totalsOf(
+    items.map(({ entry }) => entry.product),
+    today,
+    usdSen,
+  );
   return {
-    ...totalsOf(
-      items.map(({ entry }) => entry.product),
-      today,
-    ),
-    paying: rows.map((row) => ({ ...row, share: most > 0 ? row.monthly / most : 0 })),
+    monthly: totals?.monthly,
+    yearly: totals?.yearly,
+    paying: rows.map((row) => ({
+      ...row,
+      share: row.monthly === undefined ? undefined : most > 0 ? row.monthly / most : 0,
+    })),
     changes: each
       .flatMap(({ entry, paying: { payment } }) =>
         amountChanges(entry.product, payment.id)
@@ -279,6 +312,7 @@ export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyL
       )
       .sort((a, b) => compare(b.on, a.on)),
     unknown: items.reduce((sum, { entry }) => sum + unknownPayments(entry.product, today), 0),
+    dollars: each.filter(({ paying }) => isInUsd(paying)).length,
   };
 }
 

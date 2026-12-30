@@ -37,7 +37,7 @@ export function Amount({
 }: {
   value: number;
   /** `value` の通貨。ドルにしたり、円にしたりはしない */
-  currency?: Currency;
+  currency?: Currency | undefined;
   /** 何か月ごとに払うか。続く支払いのときだけ */
   every?: number | undefined;
   /** 差なので、増えたら「+」を付ける */

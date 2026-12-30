@@ -11,21 +11,23 @@ import {
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
 import {
+  currencyPart,
   historyMistake,
   type RenewalInput,
   renewalPayment,
   toRenewal,
 } from '../application/entry-input.ts';
 import type { Library } from '../application/library.ts';
+import { paymentText } from '../application/price.ts';
 import type { ProductEntry } from '../application/state.ts';
 import { Amount } from './amount.tsx';
-import { AmountField, DateField, EntryPanel, TextField, useEntryForm } from './fields.tsx';
+import { DateField, EntryPanel, TextField, useEntryForm } from './fields.tsx';
+import { amountMistake, PaymentAmountField, priceShown } from './payment-currency.tsx';
 import { dateText, everyText, monthsText, problemTextFor } from './messages.ts';
 
 const MISTAKES = {
   dueOn: '次の期限を入れてください。',
   on: '更新した日を確かめてください。',
-  amount: '金額は、「12800」のように数字だけで入れてください。',
   note: `メモは ${String(MAX_SHORT_NOTE_LENGTH)} 文字までです。`,
 };
 
@@ -55,14 +57,16 @@ export function RenewPanel({
   const [input, setInput] = useState<RenewalInput>(() => ({
     dueOn: months === undefined ? '' : addMonths(deadline.dueOn, months),
     on: today,
-    amount: linked ? String(linked.price.amount) : '',
+    amount: linked ? paymentText(linked.price.amount) : '',
+    // 通貨を替えるのは「金額が変わった」。ここでは、いまの通貨のまま記録する
+    ...currencyPart(linked?.price.currency),
     note: '',
   }));
   const set = (part: Partial<RenewalInput>) => {
     setInput((before) => ({ ...before, ...part }));
   };
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: { ...MISTAKES, amount: amountMistake(input.currency, '12800') },
     disabled,
     problemText: problemTextFor(product),
     check: () => (parseCalendarDate(input.dueOn) ? historyMistake(input) : 'dueOn'),
@@ -111,7 +115,7 @@ export function RenewPanel({
       {linked && (
         <p className="aside">
           {oneLine(linked.payment.name)}は、いまの金額（
-          <Amount value={linked.price.amount} every={linked.price.every} />
+          <Amount {...priceShown(linked.price)} />
           ）で記録します。変わっていれば、下を開いて直してください。
         </p>
       )}
@@ -133,14 +137,17 @@ export function RenewPanel({
             }}
           />
           {takesAmount && (
-            <AmountField
+            <PaymentAmountField
               {...field('amount')}
+              currency={input.currency}
               label={
                 linked
                   ? `${oneLine(linked.payment.name)}の金額（${everyText(linked.price.every)}）`
                   : '金額'
               }
-              hint="税込みの円で入れます。"
+              hint={
+                input.currency === 'usd' ? '税込みのドルで入れます。' : '税込みの円で入れます。'
+              }
               value={input.amount}
               onChange={(amount) => {
                 set({ amount });

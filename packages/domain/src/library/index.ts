@@ -59,6 +59,8 @@ export {
   currentPrice,
   currentPriceEntry,
   hasPrice,
+  inYen,
+  isPaymentAmount,
   paidEstimate,
   type Paying,
   payingOf,
@@ -186,9 +188,14 @@ export {
   FOREIGN_TYPES,
   type ForeignType,
   formatOf,
+  hasDollarLoan,
+  hasDollars,
   isDollar,
+  isInUsd,
   isKnownFormat,
   takesCurrency,
+  takesDollarPayments,
+  withFormat,
 } from './currency.ts';
 export {
   addLot,

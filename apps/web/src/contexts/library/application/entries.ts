@@ -1,4 +1,5 @@
 import {
+  hasDollarLoan,
   accepts,
   addBenefit,
   addCareRecord,
@@ -186,6 +187,8 @@ export function createEntries({
     put(productId, (product) => {
       const decided = decide(product);
       if (typeof decided === 'string') return decided;
+      // 前からの重なりで両方あるものは、直せるように断らない
+      if (hasDollarLoan(decided) && !hasDollarLoan(product)) return 'dollar-loan';
       return parseProduct(JSON.stringify(decided)).status === 'editable' ? decided : 'invalid';
     });
 
@@ -606,7 +609,7 @@ function withinKind<T extends Partial<HistoryEntry>>(
   const kind = kindOf(product);
   const refused = [
     ...(accepts(kind, 'note') ? [] : ['note']),
-    ...(accepts(kind, 'payments') ? [] : ['amount', 'paymentId', 'every']),
+    ...(accepts(kind, 'payments') ? [] : ['amount', 'currency', 'paymentId', 'every']),
   ];
   return Object.fromEntries([
     ...Object.entries(entry).filter(([name]) => !refused.includes(name)),

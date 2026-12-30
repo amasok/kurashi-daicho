@@ -15,6 +15,7 @@ import {
   parseProduct,
   type Product,
   PRODUCT_FORMAT,
+  withFormat,
   similarTo,
   type WarrantyType,
   withSitePictureWanted,
@@ -23,6 +24,8 @@ import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import {
   type DeadlineToAdd,
+  type DollarProblem,
+  dollarProblem,
   hasLoanAhead,
   hasUnsupported,
   newEntries,
@@ -97,6 +100,7 @@ type Refusal =
   | AssetRefusal
   /** 資産なのに、銘柄の種類がない */
   | 'asset-required'
+  | DollarProblem
   | 'too-large'
   | 'busy'
   | 'write-daily-limit'
@@ -131,6 +135,9 @@ export async function addProduct(
   const today = dateInJapan(at);
   if (input.stock?.on !== undefined && input.stock.on > today) return refuse('future-date');
   if (hasLoanAhead(input.payments, today)) return refuse('future-date');
+  const { kind = 'product', payments } = input;
+  const wrong = dollarProblem({ kind, ...newEntries(kind, [], payments, today) });
+  if (wrong) return refuse(wrong);
   if (input.kind === 'asset') {
     if (!input.asset) return refuse('asset-required');
     const entered = newProduct(input, at);
@@ -261,9 +268,10 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     [...notDuplicateOf].sort(),
     input.kind,
     (input.deadlines ?? []).map((item) => [item.name, item.action, item.dueOn, item.months]),
-    (input.payments ?? []).map(({ name: label, amount, every, startsOn, loan }) => [
+    (input.payments ?? []).map(({ name: label, amount, currency, every, startsOn, loan }) => [
       ...[label, amount, every, startsOn],
-      // ローンでなければ、前の版が渡した cursor と同じ並びにする
+      ...(currency === 'usd' ? [currency] : []),
+      // ドルでもローンでもなければ、前の版が渡した cursor と同じ並びにする
       ...(loan ? [loan.balance, loan.on, loan.ratePercent] : []),
     ]),
     [web, url, phone, fee, cancellationNote],
@@ -404,7 +412,7 @@ function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Produ
       links.length > 0 ? links.map((link) => ({ id: crypto.randomUUID(), ...link })) : undefined,
     editedAt: at,
   } as unknown as Product;
-  const made = withSitePictureWanted(product, crypto.randomUUID());
+  const made = withSitePictureWanted(withFormat(product), crypto.randomUUID());
   if (kind !== 'asset') return made;
   const { asset, lots, dividends, benefits } = input;
   return withNewAsset(made, { asset, lots, dividends, benefits }, today, at, usdSenOn);

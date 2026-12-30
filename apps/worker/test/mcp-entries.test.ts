@@ -81,8 +81,8 @@ describe('探す', () => {
         ...{ kind: 'car', name: CAR.name, warrantyExpiresOn: '2027-06-30' },
         nextDeadline: { name: '駐車場', dueOn: '2026-12-31', action: 'auto' },
         payments: [
-          { name: '任意保険', amount: 48_000, every: 12 },
-          { name: '駐車場代', amount: 9000, every: 1 },
+          { name: '任意保険', amount: 48_000, currency: 'jpy', every: 12 },
+          { name: '駐車場代', amount: 9000, currency: 'jpy', every: 1 },
         ],
       }),
     ]);
@@ -590,10 +590,10 @@ describe('直す', () => {
       [[{ id: paid.id, every: 12 }], 'every は、続く支払い'],
       [[{ id: H1, every: 0 }], 'history の every は 1 から'],
       [[{ id: H1, every: 1201 }], 'history の every は 1 から'],
-      [[{ id: H1, amount: -1 }], 'history の amount は 0 から'],
-      [[{ id: H1, amount: null }], 'history の amount は 0 から'],
+      [[{ id: H1, amount: -1 }], 'history の amount は、0 から'],
+      [[{ id: H1, amount: null }], 'history の amount は、0 から'],
       [[{ id: H1, on: '2026-02-30' }], 'history の on'],
-      [[{ id: H1, note: 'a' }], 'id・on・amount・every だけ'],
+      [[{ id: H1, note: 'a' }], 'id・on・amount・currency・every だけ'],
       [Array.from({ length: 6 }, (_, index) => ({ id: uuid(index + 40) })), '5 個まで'],
       [
         [

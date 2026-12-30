@@ -1,5 +1,5 @@
 import type { CalendarDate } from './calendar-date.ts';
-import { isKnownFormat } from './currency.ts';
+import { hasDollars, isKnownFormat } from './currency.ts';
 import { currentPriceEntry, paymentDays } from './money.ts';
 import { type Loan, MAX_PRICE, type NewerProduct, type Payment, type Product } from './product.ts';
 
@@ -22,6 +22,8 @@ export type LoanProblem =
   /** 残高の日が、まだ来ていない */
   | 'future'
   | 'no-price'
+  /** ドルの金額がある。円の残高からは引けない */
+  | 'dollars'
   /** 返済額が利息以下で、残りが減らない */
   | 'not-decreasing'
   /** 残高の日が古すぎて、回数の上限までに今日へ届かない */
@@ -61,6 +63,7 @@ export function loanEstimate(
 ): LoanEstimate | undefined {
   const { loan } = payment;
   if (!loan || !isKnownFormat(product)) return undefined;
+  if (hasDollars(product, payment.id)) return unknown('dollars');
   if (!isUsable(loan)) return unknown('broken');
   if (loan.on > today) return unknown('future');
   let { balance } = loan;

@@ -1,9 +1,9 @@
 import type { Currency } from '../currency/index.ts';
 import type { AssetType } from './asset.ts';
-import type { Asset, NewerProduct, Product } from './product.ts';
+import type { Asset, HistoryEntry, NewerProduct, Payment, Product } from './product.ts';
 
-// 資産の額の通貨と、記録の `format` (docs/assets.md の「ドル建ての記録」)。通貨は銘柄に 1 つで、値段・買値・売買・
-// 配当は、どれもその通貨で読む
+// 額の通貨と、記録の `format` (docs/assets.md の「ドル建ての記録」、docs/usd-contracts.md)。資産の通貨は銘柄に 1 つで、
+// 値段・買値・売買・配当は、どれもその通貨で読む。続く支払いの通貨は、金額の記録に 1 つずつ付ける
 
 /** 1 つだった「海外株・ETF」を分けた、2 つの種類。ドル建てにできるのも、この 2 つだけ */
 export const FOREIGN_TYPES = ['stock-foreign', 'etf'] as const satisfies readonly AssetType[];
@@ -25,12 +25,52 @@ export const currencyOf = (
 export const isDollar = (asset: Pick<Asset, 'type' | 'currency'> | undefined): boolean =>
   currencyOf(asset) === 'usd';
 
-/** ドル建てを知らない画面に、ドルの数を円と読ませて直させないため、ドル建ては 2 にする */
-export const formatOf = ({ asset }: Pick<Product, 'asset'>): Product['format'] =>
-  asset?.currency === undefined ? 1 : 2;
+/**
+ * 額を円と読ませて直させないために、ドルがあるときだけ上げる。4 はドルの支払い。ドル建ての資産しか知らない
+ * v0.6.0 も、「新しい記録」として読むだけにする。3 は値段の記録 (`price-sheet.ts`) が使っている
+ */
+export const formatOf = ({
+  asset,
+  history = [],
+}: Pick<Product, 'asset' | 'history'>): Product['format'] =>
+  history.some(({ currency }) => currency !== undefined)
+    ? 4
+    : asset?.currency === undefined
+      ? 1
+      : 2;
+/** 中身に合わせて `format` を付け直す。ドルをやめれば、前の版でも読める形に戻る */
+export const withFormat = (product: Product): Product => {
+  const format = formatOf(product);
+  return format === product.format ? product : { ...product, format };
+};
 
 /**
- * この版で直せる記録か。`format` が 2 でも、ドル建ての資産でなければ、この版の知らない使い方なので、直さない
+ * この版で直せる記録か。`format` が 2 でも、ドル建ての資産でなければ、この版の知らない使い方なので、直さない。
+ * 4 は、記録の一部だけを渡されることがあるので、ドルが 1 つもなくても読む
  */
-export const isKnownFormat = (product: Product | NewerProduct): product is Product =>
-  product.format === (isDollar(product.asset) ? 2 : 1) && currencyOf(product.asset) !== undefined;
+export function isKnownFormat(product: Product | NewerProduct): product is Product {
+  const { asset, history = [], format } = product;
+  if (currencyOf(asset) === undefined) return false;
+  return format === 4
+    ? history.every(({ currency }) => currency === undefined || currency === 'usd')
+    : history.every(({ currency }) => currency === undefined) &&
+        format === (isDollar(asset) ? 2 : 1);
+}
+
+/** ドルの支払いを入れられる種類か。契約だけ */
+export const takesDollarPayments = ({ kind }: Pick<Product, 'kind'>): boolean =>
+  kind === 'contract';
+
+/** その支払いに、ドルの金額が 1 つでもある */
+export const hasDollars = (
+  { history = [] }: Pick<Product, 'history'>,
+  paymentId: string,
+): boolean => history.some((entry) => entry.paymentId === paymentId && isInUsd(entry));
+export const isInUsd = ({ currency }: Pick<HistoryEntry, 'currency'>): boolean =>
+  currency === 'usd';
+
+/** ローンの計算は円だけなので、ドルの金額と一緒には入れない */
+export const hasDollarLoan = (product: Pick<Product, 'payments' | 'history'>): boolean =>
+  (product.payments ?? []).some(
+    ({ id, loan }: Payment) => loan !== undefined && hasDollars(product, id),
+  );
