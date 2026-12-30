@@ -32,9 +32,15 @@ export function kept(now: number): SQL {
   return or(isNull(accounts.detachedAt), gt(accounts.detachedAt, now - DETACHED_LIFETIME)) as SQL;
 }
 
-/** 変えてよいアカウント。付け戻しで切り離したものは、見ることと書き出すことだけができる */
-export function writable(): SQL {
-  return or(isNull(accounts.detachedBy), ne(accounts.detachedBy, 'restore')) as SQL;
+/** 付け戻しで切り離した印 */
+export const RESTORED: DetachedBy = 'restore';
+
+/**
+ * 変えてよいアカウント。付け戻しで切り離したものは、見ることと書き出すことだけができる
+ * @param restored いつも `RESTORED`。使い回す文では、値として渡す
+ */
+export function writable(restored: SQL | typeof RESTORED = RESTORED): SQL {
+  return or(isNull(accounts.detachedBy), ne(accounts.detachedBy, restored)) as SQL;
 }
 
 /** `openSession` の条件で読む表 */

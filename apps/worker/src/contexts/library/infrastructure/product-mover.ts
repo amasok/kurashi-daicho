@@ -11,6 +11,7 @@ import {
   type AccessConditions,
   ALL,
   byteLength,
+  dayOf,
   firstUnmet,
   nextChange,
   ONE_ROW,
@@ -111,7 +112,7 @@ export function productMover(
           'file-storage-full',
           sql`(SELECT count(*) = 0 OR (${used('file_bytes', accountId)} + sum(own.bytes) <= ${MAX_FILES_PER_ACCOUNT.bytes} AND ${used('files', accountId)} + count(*) <= ${MAX_FILES_PER_ACCOUNT.files}) ${others})`,
         ],
-        ['daily-limit', sql`${writtenToday(now)} + ${writes} <= ${writesPerDay}`],
+        ['daily-limit', sql`${writtenToday(dayOf(now))} + ${writes} <= ${writesPerDay}`],
       ]);
 
       // 移した印が書けて、元の記録がまだ残っているときだけ、続きを書く。送り直しでは残っていない。
@@ -142,7 +143,7 @@ export function productMover(
           .where(
             sql`${storageUsage.scope} = shifted.scope AND (shifted.record_bytes <> 0 OR shifted.files <> 0) AND ${recorded}`,
           ),
-        countWrite(db, now, recorded, writes),
+        countWrite(db, dayOf(now), recorded, writes),
         db
           .insert(productCounts)
           .select(sql`SELECT ${to.vaultId}, 1 WHERE ${recorded}`)
@@ -181,7 +182,7 @@ export function productMover(
             ]
           : []),
         // 移した先には、合図を持っていかない。相手が変わるため
-        signals.remove(from, recorded),
+        signals.remove(db, from, recorded),
         db
           .update(products)
           .set({

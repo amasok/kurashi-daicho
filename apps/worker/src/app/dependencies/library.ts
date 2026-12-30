@@ -15,7 +15,10 @@ import { productMover } from '../../contexts/library/infrastructure/product-move
 import { productStore } from '../../contexts/library/infrastructure/product-store.ts';
 import { fileBucket } from '../../contexts/library/infrastructure/r2.ts';
 import { siteSource } from '../../contexts/library/infrastructure/site-source.ts';
-import { recordSignals } from '../../contexts/reminder/infrastructure/signal-store.ts';
+import {
+  recordSignals,
+  signalValues,
+} from '../../contexts/reminder/infrastructure/signal-store.ts';
 import {
   vaultErasable,
   vaultMovable,
@@ -45,7 +48,7 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     vaultShared,
   };
   const { creatable } = readAgentSettings(env);
-  const signals = recordSignals(env.DB, readSignalLimits(env).writesPerDay);
+  const signals = signalValues(readSignalLimits(env).writesPerDay);
   const visits = outside(readOwnDomains(env));
   return {
     // エージェントが渡した URL しか取りに行かないので、つなぐ機能と一緒に止める
@@ -53,8 +56,8 @@ export function libraryDependencies(env: Env, now: () => number): LibraryDepende
     // 人が入れた公式サイトにも行くので、エージェントとは関わりなく使える
     site: siteSource(visits),
     fetches: manualFetchCounter(env.DB, access, readManualLimit(env)),
-    products: productStore(env.DB, access, writesPerDay, signals),
-    mover: productMover(env.DB, { ...access, addMovedOutEvent }, writesPerDay, signals),
+    products: productStore(env.DB, access, writesPerDay, recordSignals, signals),
+    mover: productMover(env.DB, { ...access, addMovedOutEvent }, writesPerDay, recordSignals),
     files: fileStore(env.DB, access, fileBucket(env), readFileSettings(env)),
     acceptsSignals: todoEnabled(env),
     generation,

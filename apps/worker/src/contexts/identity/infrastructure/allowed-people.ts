@@ -1,6 +1,7 @@
 import { countingPeriods, type EmailAddress, WAITLIST } from '@torisetsu/domain/identity';
 import { and, eq, gt, isNull, lte, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import type { Slots } from '../../../shared/statements.ts';
 import type {
   AddressHolder,
   AllowedBy,
@@ -14,6 +15,7 @@ import {
   OPEN_SESSION_TABLES,
   openSession,
   reachable,
+  RESTORED,
   writable,
 } from './account-conditions.ts';
 import { anyFull, countSend, increase } from './email-sends.ts';
@@ -33,24 +35,32 @@ function commandedPeople(emails: readonly EmailAddress[], lookupHmac: LookupHmac
     (computed ??= Promise.all(
       [...new Set(emails)].map(async (email) => ({ email, emailHmac: await lookupHmac(email) })),
     ));
-  /** 秘密の値の HMAC を、行の `value` にした表 */
-  const commandedRows = async () =>
-    sql`json_each(${JSON.stringify((await commanded()).map(({ emailHmac }) => emailHmac))})`;
-  return { commanded, commandedRows };
+  const commandedHmacs = async () =>
+    JSON.stringify((await commanded()).map(({ emailHmac }) => emailHmac));
+  return { commanded, commandedHmacs, commandedRows: async () => rowsOf(await commandedHmacs()) };
 }
+
+/** 秘密の値の HMAC を、行の `value` にした表 */
+const rowsOf = (hmacs: string | SQL): SQL => sql`json_each(${hmacs})`;
 
 /**
  * ほかのコンテキストの文に入れる、アカウントが運営者のものかの条件。無効にしたかは見ない。
  * 画面の「使える人」と同じく、いまのアドレスで決める
+ * @param operators `operatorValuesOf` の値
  */
-export function operatorAccount(commandedEmails: readonly EmailAddress[], lookupHmac: LookupHmac) {
-  const { commandedRows } = commandedPeople(commandedEmails, lookupHmac);
-  return async (): Promise<(accountId: SQL) => SQL> => {
-    const rows = await commandedRows();
-    return (accountId) =>
-      sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, operating(rows))})`;
-  };
-}
+export const operatorAccount = (accountId: SQL, operators: Slots<OperatorValues>): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${accounts} WHERE ${and(sql`${accounts.id} = ${accountId}`, operating(rowsOf(operators.commandedHmacs), operators.restored))})`;
+
+type OperatorValues = Awaited<ReturnType<typeof operatorValuesOf>>;
+
+/** `operatorAccount` に渡す値。秘密の値の許可リストの HMAC と、変えられないアカウントの印 */
+export const operatorValuesOf = async (
+  commandedEmails: readonly EmailAddress[],
+  lookupHmac: LookupHmac,
+) => ({
+  commandedHmacs: await commandedPeople(commandedEmails, lookupHmac).commandedHmacs(),
+  restored: RESTORED,
+});
 
 /**
  * 秘密の値の許可リストと、運営者が画面から足した人の表を、合わせて 1 つに見せる。
@@ -286,9 +296,9 @@ export function stillAllowed(emailHmac: string, by: AllowedBy): SQL {
  * `accounts` の行が、運営者のものか。作り直しで切り離したアカウントは、同じアドレスでも除く
  * @param commanded 秘密の値の HMAC を、行の `value` にした表
  */
-const operating = (commanded: SQL) =>
+const operating = (commanded: SQL, restored?: SQL) =>
   and(
-    writable(),
+    writable(restored),
     isNull(accounts.detachedAt),
     sql`${accounts.emailHmac} IN (SELECT value FROM ${commanded})`,
   );

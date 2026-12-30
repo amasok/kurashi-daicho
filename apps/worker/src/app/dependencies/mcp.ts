@@ -8,6 +8,9 @@ import {
   agentOpen,
   agentSessionStore,
   agentWriting,
+  askedOpen,
+  askedWriting,
+  mayAdd,
 } from '../../contexts/agent/infrastructure/session-store.ts';
 import { agentUseLog } from '../../contexts/agent/infrastructure/use-store.ts';
 import {
@@ -18,7 +21,10 @@ import {
 } from '../../contexts/household/infrastructure/agent-access.ts';
 import { editorOf, memberOf } from '../../contexts/household/infrastructure/conditions.ts';
 import { accountAttached } from '../../contexts/identity/infrastructure/account-conditions.ts';
-import { operatorAccount } from '../../contexts/identity/infrastructure/allowed-people.ts';
+import {
+  operatorAccount,
+  operatorValuesOf,
+} from '../../contexts/identity/infrastructure/allowed-people.ts';
 import { emailLookupHmac } from '../../contexts/identity/infrastructure/email-protector.ts';
 import { recordNotice } from '../../contexts/identity/infrastructure/key-change.ts';
 import { manualSource } from '../../contexts/library/infrastructure/manual-source.ts';
@@ -32,6 +38,7 @@ import { signalsIn } from '../../contexts/reminder/infrastructure/conditions.ts'
 import {
   agentCompleter,
   recordSignals,
+  signalValues,
 } from '../../contexts/reminder/infrastructure/signal-store.ts';
 import {
   agentSettingOf,
@@ -56,6 +63,32 @@ import {
   readSignalLimits,
   todoEnabled,
 } from '../settings.ts';
+import { inPlace } from '../../shared/statements.ts';
+
+const vault = { vaultOpenable: vaultOpenable(memberOf), vaultWritable: vaultWritable(editorOf) };
+const standing = {
+  ...{ accountAttached, operatorAccount, homeOpenable: personalVaultOpenable },
+  // エージェントに使わせるかの設定も、読む文と書く文のすべてで確かめる
+  vaultOpenable: agentVaultOpenable(agentMemberOf(accountAttached)),
+  ...{ agentWrapOf, sharedVaultsHeldBy },
+};
+const open = agentOpen(standing);
+const writing = agentWriting(standing, vault, {
+  writesLeft: agentWritesLeft,
+  note: noteAgentWrite,
+});
+
+// 使い回す文。要求の値も、要求ごとに変わる設定も、ここには渡さない
+const sessions = agentSessionStore(standing, {
+  previousKeysOf,
+  showsPeople: (vaultId: SQL) => agentSettingOf('people', vaultId),
+  vaultWritable: vault.vaultWritable,
+  nameOf: householdNameOf,
+});
+const products = productReader(open);
+const reminders = reminderReader(open, signalsIn);
+const adder = productAdder(writing, recordSignals);
+const editor = productEditor(writing, recordSignals);
 
 /**
  * エージェントからの要求で使うもの。製品は library の道で読み書きし、だれができるかの条件だけを、
@@ -63,61 +96,39 @@ import {
  * @param place 要求が来た場所
  */
 export function mcpDependencies(env: Env, now: () => number, place: AgentPlace): McpDependencies {
-  const vault = {
-    vaultOpenable: vaultOpenable(memberOf),
-    vaultWritable: vaultWritable(editorOf),
-  };
+  const { DB: d1 } = env;
+  const { country } = place;
   const { lookup } = readEmailKeys(env);
-  const standing = {
-    country: place.country,
-    accountAttached,
-    operatorAccount: operatorAccount(readAllowlist(env), (email) => emailLookupHmac(lookup, email)),
-    homeOpenable: personalVaultOpenable,
-    // エージェントに使わせるかの設定も、読む文と書く文のすべてで確かめる
-    vaultOpenable: agentVaultOpenable(agentMemberOf(accountAttached)),
-    agentWrapOf,
-    sharedVaultsHeldBy,
-  };
-  const columns = {
-    previousKeysOf,
-    showsPeople: (vaultId: SQL) => agentSettingOf('people', vaultId),
-    vaultWritable: vault.vaultWritable,
-    nameOf: householdNameOf,
-  };
   const { writesPerDay } = readLibrarySettings(env);
-  const sharedWrites = readAgentSharedWriteLimits(env);
   const signalLimits = readSignalLimits(env);
-  const signals = recordSignals(env.DB, signalLimits.writesPerDay);
   const source = manualSource(outside(readOwnDomains(env)));
-  const writing = agentWriting(env.DB, standing, readAgentWriteLimits(env), {
-    writesLeft: (at, isOperator) =>
-      agentWritesLeft(isOperator ? sharedWrites.forOperator : sharedWrites.all, at),
-    note: noteAgentWrite,
-  });
+  const asked = askedOpen(country);
+  const askedFor = askedWriting(
+    ...([country, readAgentWriteLimits(env), readAgentSharedWriteLimits(env)] as const),
+  );
+  const request = { d1, writesPerDay, signalValues: signalValues(signalLimits.writesPerDay) };
+  const openNow = (session: AgentSession, at: number) => {
+    const { shape, values } = asked(session, at);
+    return open(inPlace(values), shape);
+  };
   return {
-    sessions: agentSessionStore(env.DB, standing, columns, readAgentCallLimits(env)),
-    uses: agentUseLog(env.DB, place, recordNotice),
-    products: productReader(env.DB, agentOpen(standing)),
-    adder: productAdder(env.DB, { ...writing('add'), ...vault }, writesPerDay, signals),
-    editor: productEditor(
-      env.DB,
-      (action) => ({ ...writing(action), ...vault }),
-      writesPerDay,
-      signals,
-    ),
+    sessions: sessions({
+      ...{ d1, country, limits: readAgentCallLimits(env) },
+      operators: () =>
+        operatorValuesOf(readAllowlist(env), (email) => emailLookupHmac(lookup, email)),
+    }),
+    uses: agentUseLog(d1, place, recordNotice),
+    products: products(d1, asked),
+    adder: adder(request, askedFor('add')),
+    editor: editor(request, askedFor),
     manuals: { check: async (url) => (await source.check(url))?.reason ?? null },
-    rates: rateReader(env.DB),
+    rates: rateReader(d1),
     reminders: todoEnabled(env)
       ? {
-          ...reminderReader(env.DB, agentOpen(standing), signalsIn),
+          ...reminders(d1, asked),
           complete: agentCompleter<AgentSession>(
-            env.DB,
-            {
-              open: agentOpen(standing),
-              // 知らせは残さないので、書く人の知らせも要らない
-              writable: (session) => writing('add').writable({ ...session, notice: undefined }),
-              vaultWritable: vault.vaultWritable,
-            },
+            d1,
+            { open: openNow, writable: mayAdd, vaultWritable: vault.vaultWritable },
             signalLimits,
           ),
         }

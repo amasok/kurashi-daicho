@@ -880,6 +880,10 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 const CARE_ID = /^[0-9a-f-]{12,36}$/;
 /** 大きな整数。長すぎる数は、計算に時間がかかるので読まない */
 const WHOLE = /^[0-9]{1,40}$/;
+/** 記録に置ける、文字で持つ大きな整数か */
+export const isWhole = (value: string): boolean => WHOLE.test(value);
+/** そのうち、いちばん大きいもの */
+export const MAX_WHOLE = '9'.repeat(40);
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 

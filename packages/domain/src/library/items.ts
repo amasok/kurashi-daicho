@@ -47,6 +47,72 @@ export const LISTS = {
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
 
+/**
+ * 数か額の意味が、暗号資産の持ち方 (`coin.ts`) で変わるか。持ち方の違う 2 つをまとめるときは、選んだ側のものだけを
+ * 残す。`Product` に項目を足したら、どちらかを必ず書く
+ */
+const HAS_COIN_UNIT = {
+  asset: true,
+  lots: true,
+  trades: true,
+  tradeSums: true,
+  tradeFolded: true,
+  // 数は持たないが、`tradeSums` に入れた売買の ID なので、合計と一緒に動かす
+  tradeFoldedIds: true,
+  stockSplits: true,
+  quotes: true,
+  dividends: true,
+  dividendLog: true,
+  // 消した印は、日付と時刻だけ
+  quotesGone: false,
+  // 済んだ月だけ
+  rounds: false,
+  benefits: false,
+  format: false,
+  kind: false,
+  name: false,
+  nickname: false,
+  maker: false,
+  model: false,
+  place: false,
+  purchasedOn: false,
+  price: false,
+  note: false,
+  siteUrl: false,
+  disposedOn: false,
+  warranties: false,
+  documents: false,
+  links: false,
+  deadlines: false,
+  payments: false,
+  history: false,
+  standard: false,
+  purchases: false,
+  stocks: false,
+  care: false,
+  careLog: false,
+  vehicle: false,
+  vehicleNumbers: false,
+  fuel: false,
+  fuelYears: false,
+  fuelFolded: false,
+  cancellation: false,
+  disposal: false,
+  schedule: false,
+  picture: false,
+  agent: false,
+  manual: false,
+  sitePicture: false,
+  editedAt: false,
+  deletedAt: false,
+} as const satisfies Record<keyof Product, boolean>;
+type CoinUnitField = {
+  [Name in keyof Product]-?: (typeof HAS_COIN_UNIT)[Name] extends true ? Name : never;
+}[keyof Product];
+export const COIN_UNIT_FIELDS = (Object.keys(HAS_COIN_UNIT) as (keyof Product)[]).filter(
+  (name): name is CoinUnitField => HAS_COIN_UNIT[name],
+);
+
 type Items = Pick<
   Product,
   SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual' | 'quotes'

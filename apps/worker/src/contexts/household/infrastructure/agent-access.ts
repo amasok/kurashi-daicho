@@ -1,8 +1,9 @@
 import type { AgentEventKind } from '@torisetsu/domain/household';
 import { type SQL, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
-import { drizzle } from 'drizzle-orm/d1';
-import { dayOf, memberOf } from './conditions.ts';
+import type { DrizzleD1Database } from 'drizzle-orm/d1';
+import type { Slots } from '../../../shared/statements.ts';
+import { memberOf } from './conditions.ts';
 import { householdCounts, householdEvents } from './schema.ts';
 
 // エージェントが共有の保管庫を使うときの、household の表の条件と文。app/ が agent と vault に渡す
@@ -21,35 +22,35 @@ export const householdNameOf = (vaultId: SQL): SQL<string> =>
   sql`(SELECT json_object('content', titled.name, 'keyVersion', titled.name_key_version, 'version', titled.name_version) FROM households AS titled WHERE titled.vault_id = ${vaultId})`;
 
 /** 1 日 (UTC) に、エージェントが共有の保管庫に書ける回数の、残りがあるか。アプリ全体で数える */
-export const agentWritesLeft = (perDay: number, now: number): SQL =>
-  sql`coalesce((SELECT counted.agent_writes FROM household_counts AS counted WHERE counted.day = ${dayOf(now)}), 0) < ${perDay}`;
+export const agentWritesLeft = (perDay: SQL, today: SQL): SQL =>
+  sql`coalesce((SELECT counted.agent_writes FROM household_counts AS counted WHERE counted.day = ${today}), 0) < ${perDay}`;
 
 /** エージェントが書いた知らせを残し、回数を数える文。記録を書く文と、同じ batch で流す */
 export function noteAgentWrite(
-  d1: D1Database,
-  event: {
+  db: DrizzleD1Database,
+  event: Slots<{
     readonly vaultId: string;
     readonly accountId: string;
     readonly keyVersion: number;
-    readonly kind: AgentEventKind;
-    readonly id: string;
-    readonly content: string;
-  },
-  now: number,
+    readonly noticeKind: AgentEventKind | null;
+    readonly noticeId: string | null;
+    readonly noticeContent: string | null;
+    readonly now: number;
+    readonly today: string;
+  }>,
   when: SQL,
 ): BatchItem<'sqlite'>[] {
-  const db = drizzle(d1);
-  const { vaultId, accountId, keyVersion, kind, id, content } = event;
+  const { vaultId, accountId, keyVersion, now } = event;
   return [
     db
       .insert(householdEvents)
       .select(
-        sql`SELECT ${vaultId}, ${now}, ${id}, ${kind}, ${accountId}, ${keyVersion}, ${content} WHERE ${when}`,
+        sql`SELECT ${vaultId}, ${now}, ${event.noticeId}, ${event.noticeKind}, ${accountId}, ${keyVersion}, ${event.noticeContent} WHERE ${when}`,
       ),
     // `operation_id` は、いま重さを数えたかを見分ける印なので、書き替えない
     db
       .insert(householdCounts)
-      .select(sql`SELECT ${dayOf(now)}, 0, '', 1 WHERE ${when}`)
+      .select(sql`SELECT ${event.today}, 0, '', 1 WHERE ${when}`)
       .onConflictDoUpdate({
         target: householdCounts.day,
         set: { agentWrites: sql`${householdCounts.agentWrites} + 1` },
