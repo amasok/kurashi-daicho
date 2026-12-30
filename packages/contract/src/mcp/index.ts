@@ -2136,7 +2136,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
 );
 
 /** 1 度に値段を入れられる資産の数。1 つの記録にまとめて書く (docs/assets.md の「値段の記録」) */
-export const MAX_PRICE_UPDATES = 50;
+export const MAX_PRICE_UPDATES = 25;
 const PRICES = `prices には、1 つから ${String(MAX_PRICE_UPDATES)} 個までを、同じ id を重ねずに並べ、多ければ分けて呼んでください`;
 const PRICE_UPDATE =
   'prices の 1 つずつは id・price・priceOn・currency・priceChecked だけで書き、id・price・priceOn は必ず渡してください';

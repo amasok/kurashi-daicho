@@ -74,6 +74,25 @@ describe('外す', () => {
     expect(JSON.stringify(server.sent('remove'))).not.toContain('そら');
   });
 
+  it('外れたと端末に書く間に、次の読み直しが始まっても、知らせは 1 つ残る', async () => {
+    const { aoi, sora, umi, id } = await three();
+    await rotate(aoi, [umi], [sora]);
+    const { store } = sora.browser;
+    const save = store.saveHouseholds.bind(store);
+    let next: Promise<unknown> | undefined;
+    store.saveHouseholds = (...given) => {
+      next ??= sora.households.refresh();
+      return save(...given);
+    };
+    await sora.refresh();
+    expect(next).toBeDefined();
+    await next;
+    expect(sora.households.state()).toMatchObject({
+      list: { households: [] },
+      departed: [{ id, name: HOME, reason: 'removed' }],
+    });
+  });
+
   it('外された端末は、もう 1 つの保管庫をそのまま使える', async () => {
     const { server, aoi, sora, umi, id } = await three();
     await umi.change({ kind: 'create', name: CAMP, memberName: 'うみ' });

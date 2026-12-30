@@ -767,7 +767,7 @@ export interface Product {
   readonly asset?: Asset;
   readonly lots?: readonly Lot[];
   readonly quotes?: readonly Quote[];
-  /** 40 まで。超えたら、古い日付から外す */
+  /** 40 まで。超えたら、先に消したものから外す */
   readonly quotesGone?: readonly GoneQuote[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];
