@@ -75,6 +75,19 @@ describe('入る月が来たのに記録がない配当', () => {
     expect(await saved()).toMatchObject({ dividendLog: [record], asset: STOCK.asset });
   });
 
+  it('記録がいっぱいなら、外せばほかの項目を書けることを伝える', async () => {
+    const dividendLog = Array.from({ length: 40 }, (_, index) => ({
+      id: String(index + 100).padStart(12, '0'),
+      on: `${String(1980 + index)}-06-05`,
+      amount: 1,
+    }));
+    const { update, saved } = await start({ ...STOCK, dividendLog });
+    const input = { profile: '別の文。' };
+    expect(await update({ ...input, ...paid() })).toContain('paidDividends を外せば');
+    expect((await saved()).dividendLog).toEqual(dividendLog);
+    expect(await update(input)).toContain('"updated":true');
+  });
+
   it('値段・予定と一緒に、1 回で書ける。書く行は増えない', async () => {
     const { DB, written } = meteredD1(env.DB);
     const { update, saved } = await start(STOCK, { DB });
@@ -172,6 +185,21 @@ describe('もらえる日', () => {
     }));
     expect(await update({ dividends })).toContain('"updated":true');
     expect((await list()).assets).toEqual([]);
+  });
+
+  it('その日の夜に確かめても、日付が変わってすぐ確かめ直せる', async () => {
+    const checkedAt = Date.UTC(2026, 11, 20, 14, 30);
+    const { server, list, update } = await start({ ...STOCK, dividends: dividendsOf(checkedAt) });
+    server.time = checkedAt + 40 * 60_000;
+    const stale = async () => (await list()).assets.flatMap((asset) => asset.stale);
+    expect(await stale()).toContain('dividends');
+    const dividends = STOCK.dividends.map(({ amount }, index) => ({
+      amount,
+      month: [6, 3][index],
+    }));
+    expect(await update({ dividends })).toContain('"updated":true');
+    expect(await stale()).not.toContain('dividends');
+    expect(await update({ dividends })).toContain('"unchanged":true');
   });
 
   it('空いている月は、配当を確かめるときだけ返す', async () => {

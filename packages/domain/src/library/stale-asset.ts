@@ -78,7 +78,10 @@ function hasOldDividends(
 }
 
 /** 確かめた後に、「いつまで持つか」の日が過ぎたか。その日のうちに確かめたものも、過ぎてからもう一度確かめる */
-function isPastHold(dividend: Dividend, today: CalendarDate): boolean {
+export function isPastHold(
+  dividend: Pick<Dividend, 'holdUntil' | 'checkedAt'>,
+  today: CalendarDate,
+): boolean {
   const day = lastHoldBefore(dividend, today);
   return day !== undefined && dateInJapan(dividend.checkedAt) <= day;
 }

@@ -1,6 +1,6 @@
 import { timesRatios } from './asset.ts';
 import { addMonths, type CalendarDate, dateInJapan } from './calendar-date.ts';
-import { dividendsOf, isDividendAmount, plansDividends } from './dividend.ts';
+import { dividendsOf, holdDayOf, isDividendAmount, plansDividends } from './dividend.ts';
 import { heldOn } from './holding.ts';
 import type { Dividend, Lot, NewerProduct, Product } from './product.ts';
 import { isKeptPriced, lastHoldBefore } from './stale-asset.ts';
@@ -14,7 +14,7 @@ type AnyProduct = Product | NewerProduct;
 export interface MissingDividend {
   /** 入る予定だった月。「2026-06」 */
   readonly month: string;
-  /** 予定の、1 株 (投資信託は `per` 口) あたりの額。後で株式分割があれば、もらえる日の株数での額に直してある */
+  /** 予定の、1 株 (投資信託は `per` 口) あたりの額。後で株式分割があれば、もらえる日の株数での額に直してある。もらえる日が分からず、前後どちらの額か決められなければ、ない */
   readonly amount?: number;
   readonly holdUntil?: string;
 }
@@ -26,6 +26,10 @@ const ASKED_MONTHS = 3;
  * 頼むと、入っていない配当が記録されるため。日本の株は、もらえる日の 2、3 か月後に入る
  */
 const UNKNOWN_HOLD_MONTHS = 3;
+/** 月末の支払いが、休みで次の月に延びる、いちばん遅い日。12 月末の分は、1 月 4 日になる */
+const LAST_POSTPONED_DAY = '04';
+/** この日からを、月末の支払いとみなす */
+const FIRST_CLOSING_DAY = '25';
 
 /** 古い月から順に返す。渡す `quotes` には、まとめて入れた値段も合わせておく。登録した時期を知るのに使う */
 export function missingDividends(product: AnyProduct, today: CalendarDate): MissingDividend[] {
@@ -46,12 +50,13 @@ export function missingDividends(product: AnyProduct, today: CalendarDate): Miss
       return day < today && receivedOn(product, day, month) ? [{ round, day }] : [];
     });
     if (due.length === 0) return [];
-    const total = due.reduce(
-      (sum, { round, day }) => sum + timesRatios(round.amount, ratiosToDay(product, today, day)),
-      0,
-    );
+    const total = due.reduce((sum, { round, day }) => {
+      const ratios = ratiosToDay(product, today, day);
+      const isKnown = ratios.length === 0 || holdDayOf(round.holdUntil) !== undefined;
+      return sum + (isKnown ? timesRatios(round.amount, ratios) : Number.NaN);
+    }, 0);
     const amount = Number(total.toFixed(4));
-    const holdUntil = due.find(({ round }) => round.holdUntil !== undefined)?.round.holdUntil;
+    const holdUntil = due.find(({ round }) => holdDayOf(round.holdUntil))?.round.holdUntil;
     return [
       {
         month,
@@ -70,7 +75,8 @@ const monthAt = (index: number): string =>
 
 /**
  * 記録のない月。同じ月の記録を先に当て、余った記録は、前後 1 か月にずれて入ったものとみなす。毎月か 3 か月ごとに
- * 入るものの記録を、隣の月の分と取り違えないように、頼む月の前後も一緒に当てる
+ * 入るものの記録を、隣の月の分と取り違えないように、頼む月の前後も一緒に当てる。月末に入るものが、
+ * 次の月のはじめに延びたら、前の月の分とみなす
  */
 function unpaidMonths(
   rounds: readonly Pick<Dividend, 'month'>[],
@@ -92,7 +98,12 @@ function unpaidMonths(
   for (let index = first - 1; index <= now + 1; index += 1) {
     const count = counts.get(monthNumber(index));
     if (count === undefined) continue;
-    const paid = left.get(index) ?? 0;
+    let paid = left.get(index) ?? 0;
+    if (paid === 1 && unpaid.at(-1) === index - 1 && isPostponed(log, index)) {
+      unpaid.pop();
+      left.delete(index);
+      paid = 0;
+    }
     if (paid === 0) unpaid.push(index);
     // 同じ月の 2 回分を、分けて記録していることがある
     else left.set(index, Math.max(0, paid - count));
@@ -102,6 +113,15 @@ function unpaidMonths(
     if (beside !== undefined) left.set(beside, (left.get(beside) ?? 0) - 1);
     return beside === undefined && index >= first && index <= now;
   });
+}
+
+/** その月の記録が、前の月末から延びたものか。その前の 3 か月に、月末に入ったことがあるものだけ */
+function isPostponed(log: readonly { readonly on: CalendarDate }[], index: number): boolean {
+  const [month, oldest] = [monthAt(index), monthAt(index - 3)];
+  return (
+    log.some(({ on }) => on.startsWith(month) && on.slice(8) <= LAST_POSTPONED_DAY) &&
+    log.some(({ on }) => on >= oldest && on < month && on.slice(8) >= FIRST_CLOSING_DAY)
+  );
 }
 
 /** その月に入る配当が、もらえる日 */

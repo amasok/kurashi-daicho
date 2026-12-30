@@ -376,6 +376,7 @@ export {
 } from './price-sheet.ts';
 export {
   isKeptPriced,
+  isPastHold,
   monthsWithoutHold,
   needsQuotes,
   type StaleItem,

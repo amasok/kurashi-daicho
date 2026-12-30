@@ -93,6 +93,20 @@ describe('記録があるか', () => {
     expect(monthsOf({ dividends: MONTHLY, ...shifted }, '2026-07-20')).toEqual([]);
   });
 
+  it('月末の分が次の月のはじめに延びたら、前の月の分とみなし、その月の分は別に頼む', () => {
+    const at = (today: string, ...days: string[]) =>
+      monthsOf({ dividends: MONTHLY, ...paid(...days) }, today);
+    const before = ['2026-04-30', '2026-05-29'];
+    expect(at('2026-07-05', ...before)).toEqual(['2026-06', '2026-07']);
+    expect(at('2026-07-05', ...before, '2026-07-01')).toEqual(['2026-07']);
+    expect(at('2026-07-31', ...before, '2026-07-01', '2026-07-31')).toEqual([]);
+    expect(at('2026-08-20', ...before, '2026-07-01', '2026-07-31', '2026-08-17')).toEqual([]);
+    expect(at('2026-07-05', ...before, '2026-07-04')).toEqual(['2026-07']);
+    expect(at('2026-07-05', ...before, '2026-07-05')).toEqual(['2026-06']);
+    // いつも月のはじめに入るなら、抜けているのは前の月
+    expect(at('2026-07-05', '2026-04-01', '2026-05-01', '2026-07-01')).toEqual(['2026-06']);
+  });
+
   it('同じ月の 2 回分を分けて記録しても、次の月の分にはしない', () => {
     const dividends = [round(6, '03-29'), round(6, '03-29', 5), round(7, '03-29')];
     expect(monthsOf({ dividends, ...paid('2026-06-05', '2026-06-06') }, '2026-07-20')).toEqual([
@@ -180,4 +194,7 @@ it('もらえる日の後に株式分割があれば、分割の前の額にす�
       day('2026-06-10'),
     ).map(({ amount }) => amount);
   expect([amountOf('2026-04-10'), amountOf('2026-02-10')]).toEqual([[45], [9]]);
+  // もらえる日が分からなければ、どちらの額か決められない
+  const unknown = product({ dividends: [round(6)], stockSplits: [split('2026-05-15')] });
+  expect(missingDividends(unknown, day('2026-06-10'))).toEqual([{ month: '2026-06' }]);
 });

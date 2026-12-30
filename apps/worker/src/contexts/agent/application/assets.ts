@@ -15,6 +15,7 @@ import {
   type BondInput,
   bondOf,
   type CalendarDate,
+  dateInJapan,
   comingDividends,
   currencyOf,
   distributionOf,
@@ -33,6 +34,7 @@ import {
   isCrypto,
   isDollar,
   isGold,
+  isPastHold,
   isPayoutRatio,
   isSameHolder,
   isTraded,
@@ -1137,7 +1139,9 @@ export function withDividends(
   const checked =
     before.length > 0 ? before.map(({ checkedAt }) => checkedAt) : [asset?.dividendsCheckedAt];
   return isEqual(facts(before), facts(after.dividends)) &&
-    checked.every((each) => isJustChecked(each, at))
+    checked.every((each) => isJustChecked(each, at)) &&
+    // もらえる日の夜に確かめて、日付が変わってすぐ確かめ直したときも、時刻を進める
+    !before.some((each) => isPastHold(each, dateInJapan(at)))
     ? product
     : after;
 }
