@@ -22,14 +22,16 @@ import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
 import { quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
-import { canChangeType, isUndone, withForeignType } from './asset-record.ts';
-import { FOREIGN_TYPES, isKnownAssetType, isKnownWrapper, isUnsorted } from './asset.ts';
+import { canChangeCurrency, canChangeType, isUndone, withForeignType } from './asset-record.ts';
+import { currencyOf, FOREIGN_TYPES, formatOf, isDollar } from './currency.ts';
+import { isKnownAssetType, isKnownWrapper, isUnsorted } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
 import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
 import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
+import { withoutAmounts } from './without-amounts.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
@@ -243,10 +245,9 @@ const UNKNOWN = Symbol('unknown');
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
   const { sorted, sortedBy } = withSortedType(all);
-  const { base, mine, theirs } = withoutStalePicture({
-    ...sorted,
-    mine: withoutStaleFetch(sorted),
-  });
+  const { base, mine, theirs } = withoutStalePicture(
+    withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices),
+  );
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
@@ -396,10 +397,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   if (conflicts.length > 0) return { status: 'conflicted', conflicts };
   const manual = mapVersions(versions, (product) => product.manual);
   const sitePicture = mapVersions(versions, (product) => product.sitePicture);
+  const { asset } = Object.fromEntries(singles) as Pick<Product, 'asset'>;
   // 知らない項目の名前が何であっても、ただの項目として写す
   const product = Object.fromEntries(
     [
-      ['format', mine.format],
+      ['format', formatOf({ ...(asset && { asset }) })],
       ['kind', mergeKind(versions)],
       ...singles,
       ['warranties', warranties],
@@ -408,7 +410,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['quotes', keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined],
       ...Object.entries(mergeFolded({ base, mine, theirs })),
       ...Object.entries(
-        mergeTradeSums({ base, mine, theirs }, (id) => lots.some((lot) => lot.id === id)),
+        mergeTradeSums(
+          { base, mine, theirs },
+          (id) => lots.some((lot) => lot.id === id),
+          isDollar(asset),
+        ),
       ),
       ['rounds', mergeRounds(base, mine, theirs, lots)],
       // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
@@ -483,6 +489,36 @@ function withSortedType(all: ProductVersions): {
   return {
     sorted: { base: base && sort(base), mine: sort(mine), theirs: sort(theirs) },
     sortedBy,
+  };
+}
+
+/**
+ * 2 つの記録の通貨が違うときは、使うほうを先に決め、もう片方の額を外してから比べる。円の数とドルの数が、1 つの
+ * 銘柄に混ざらないようにするため。決められなければ、そのまま返して、銘柄のことを選んでもらう
+ */
+function withOneCurrency(all: ProductVersions, choices: Choices): ProductVersions {
+  const { base, mine, theirs } = all;
+  if (currencyOf(mine.asset) === currencyOf(theirs.asset)) return all;
+  const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
+  const changed = hasOtherUnit(versions)
+    ? undefined
+    : changedAsset(mapVersions(versions, ({ asset }) => asset));
+  const { deletedBy } = mergeDeletion(versions);
+  const isDiscarded = deletedBy !== undefined && choiceOf(choices, 'deletion') === deletedBy;
+  const side = changed ?? (isDiscarded ? deletedBy : choiceOf(choices, 'asset'));
+  if (!side) return all;
+  const { asset } = all[side];
+  const other = side === 'mine' ? theirs : mine;
+  const isBase = base && currencyOf(base.asset) === currencyOf(asset);
+  const left = {
+    ...withoutAmounts(other, isBase ? base : undefined),
+    // 人が選んだなら、もう聞かない
+    ...(!changed && asset && { asset }),
+  };
+  return {
+    base: base && (isBase ? base : withoutAmounts(base)),
+    mine: side === 'mine' ? mine : left,
+    theirs: side === 'mine' ? left : theirs,
   };
 }
 
@@ -706,16 +742,19 @@ function mergeLots(
   return { lots: owners, trades: [...parts, ...taken] };
 }
 
-/** 片方が銘柄の種類を替え、もう片方が、その種類とは数の意味が違う持ち分か値段か配当か、当てはまらない優待を入れた */
+/** 片方が銘柄の種類か通貨を替え、もう片方が、それとは数の意味が違う持ち分か値段か配当か、当てはまらない優待を入れた */
 function hasOtherUnit({ base, mine, theirs }: Versions<Product>): boolean {
   if (base === UNKNOWN) return false;
   const isMixed = (changed: Product, other: Product) =>
     changed.asset !== undefined &&
-    changed.asset.type !== base.asset?.type &&
+    (changed.asset.type !== base.asset?.type || changed.asset.currency !== base.asset.currency) &&
     (['lots', 'trades', 'quotes', 'dividends', 'dividendLog', 'benefits'] as const).some(
       (name) => !isEqual(other[name], base[name]),
     ) &&
-    !canChangeType(other, changed.asset.type);
+    !(
+      canChangeType(other, changed.asset.type) &&
+      canChangeCurrency(other, currencyOf(changed.asset) ?? 'jpy')
+    );
   return isMixed(mine, theirs) || isMixed(theirs, mine);
 }
 

@@ -36,13 +36,20 @@ function done(changed: Product | string): Product {
 describe('評価額・買った額・差', () => {
   it('渡した持ち分だけで計算する', () => {
     expect(totalFor(stock)).toEqual({
-      ...{ value: 3_975_000, cost: 3_200_000, unvalued: 0, uncosted: 0 },
+      ...{ value: 3_975_000, cost: 3_200_000, unvalued: 0, uncosted: 0, unrated: 0 },
       gain: { amount: 775_000, rate: 775_000 / 3_200_000 },
     });
     const mio = stock.lots?.filter(({ holder }) => isSameHolder(holder, 'ミオ'));
     expect(totalFor(stock, mio)).toMatchObject({ value: 1_325_000, cost: 1_200_000 });
     expect(totalFor(stock, [])).toEqual({
-      ...{ value: undefined, cost: undefined, gain: undefined, unvalued: 0, uncosted: 0 },
+      ...{
+        value: undefined,
+        cost: undefined,
+        gain: undefined,
+        unvalued: 0,
+        uncosted: 0,
+        unrated: 0,
+      },
     });
   });
 
@@ -51,11 +58,18 @@ describe('評価額・買った額・差', () => {
     if (!first || !second) throw new Error('持ち分がない');
     const lots = [first, without(second, 'cost')];
     expect(totalFor({ ...stock, lots })).toMatchObject({
-      ...{ value: 3_975_000, cost: 2_000_000, uncosted: 1 },
+      ...{ value: 3_975_000, cost: 2_000_000, uncosted: 1, unrated: 0 },
       gain: { amount: 650_000 },
     });
     expect(totalFor(without(stock, 'quotes'))).toEqual({
-      ...{ value: undefined, cost: 3_200_000, gain: undefined, unvalued: 2, uncosted: 0 },
+      ...{
+        value: undefined,
+        cost: 3_200_000,
+        gain: undefined,
+        unvalued: 2,
+        uncosted: 0,
+        unrated: 0,
+      },
     });
   });
 

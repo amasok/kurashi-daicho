@@ -2,14 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { editedByAgent, markItemChecked, uncheckedItems } from './agent-mark.ts';
 import { canChangeType, sortForeign, withAsset, withProfile } from './asset-record.ts';
-import {
-  ASSET_TYPES,
-  assetTypeName,
-  type ForeignType,
-  initialPer,
-  isStock,
-  isUnsorted,
-} from './asset.ts';
+import { ASSET_TYPES, assetTypeName, initialPer, isStock, isUnsorted } from './asset.ts';
+import type { ForeignType } from './currency.ts';
 import { parseProduct as parsePrevious } from './before-place.fixture.ts';
 import { mergeProducts, type Side } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';

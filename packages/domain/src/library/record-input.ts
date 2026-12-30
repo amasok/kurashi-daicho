@@ -1,3 +1,5 @@
+import { isUsdSen } from '../currency/index.ts';
+import { isDollar } from './currency.ts';
 import { oneLine } from './links.ts';
 import { foldFills } from './fuel-fold.ts';
 import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, MIN_TRADES, type Product } from './product.ts';
@@ -12,6 +14,13 @@ const SEALED_OVERHEAD = 29;
 export const fits = (text: string, length: number, before: string | undefined): boolean =>
   text.isWellFormed() &&
   (text.length <= length || text === before?.trim() || text === oneLine(before ?? '').trim());
+
+/** 買った日のレートとして入れてよいか。ドル建てだけ。前から入っている値は、範囲の外でも断らない */
+export const isRateInput = (
+  { asset }: Pick<Product, 'asset'>,
+  usdSen: number | undefined,
+  before: number | undefined,
+): boolean => usdSen === undefined || (isDollar(asset) && (isUsdSen(usdSen) || usdSen === before));
 
 /**
  * 端末に置く前に断る。断る前に、古い給油と売買をまとめる。前より小さくなるなら、超えていても断らない。

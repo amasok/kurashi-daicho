@@ -1,3 +1,4 @@
+import { isUsdSen } from '../currency/index.ts';
 import { type CalendarDate, daysBetween } from '../library/index.ts';
 
 // ドル円のレート (docs/assets.md の「種類の分け直しとドル建て」)。欧州中央銀行 (ECB) の参照レートから計算したもの
@@ -10,12 +11,6 @@ export interface UsdRate {
 
 /** レートがある、いちばん古い日。ECB がユーロの参照レートを出し始めた日 */
 export const FIRST_RATE_ON = '1999-01-04' as CalendarDate;
-
-/** 20 円から 1,000 円まで。桁の違う値を採らないための幅で、いままでの値は 75 円から 164 円 */
-const MIN_SEN = 2_000;
-const MAX_SEN = 100_000;
-export const isUsdSen = (sen: number): boolean =>
-  Number.isInteger(sen) && sen >= MIN_SEN && sen <= MAX_SEN;
 
 /**
  * 1 ユーロあたりのドルと円から、1 ドルの円を出す。銭に四捨五入する。元の値が 5 桁なので、それより細かくしない

@@ -15,7 +15,7 @@ import {
   type Product,
 } from './product.ts';
 import { fittedRecord, sealedBytes } from './record-input.ts';
-import { careIdOf, date, file, id } from './test-support.ts';
+import { careIdOf, date, file, id, without } from './test-support.ts';
 import { heldLots } from './holding.ts';
 import { addTrade } from './trade-record.ts';
 
@@ -175,4 +175,42 @@ it('毎月の積立が 4 つある投資信託は、値段と分配金がいっ�
   expect(heldLots(product).map(({ quantity }) => quantity)).toEqual(
     lots.map(() => Number((12_345.6789 * 241).toFixed(4))),
   );
+});
+
+it('ドル建ての持ち分・値段・配当・優待が、どれもいっぱいで収まる。写真・書類・優待がなければ、20 年買い増しても収まる', () => {
+  const lots = listOf(MAX_LOTS, (index) => ({
+    ...{ id: careIdOf(index), holder: '長'.repeat(6), account: '長'.repeat(10) },
+    ...{ wrapper: 'nisa-tsumitate', quantity: 12_345.6789, cost: 12_345.6789, usdSen: 15_678 },
+    boughtOn: date('2006-01-01'),
+  }));
+  const asset = {
+    ...{ ...full.asset, type: 'stock-foreign', typeChosen: true, currency: 'usd' as const },
+  };
+  let product: Product = addedByAgent(
+    { ...full, ...paid, format: 2, asset, lots, benefits },
+    'お手伝い',
+    1_790_000_000_000,
+  );
+  expect(sealedBytes(product)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+  product = without(product, 'benefits', 'picture', 'links', 'note');
+  product = { ...product, documents: [] };
+  for (let index = 0; index < 240; index += 1) {
+    const added = addTrade(
+      product,
+      {
+        ...{ id: careIdOf(1000 + index), lotId: careIdOf(index % 4) },
+        ...{ on: addMonths(date('2006-01-10'), index), quantity: 1234.5678, price: 12_345.6789 },
+        ...{ kind: 'buy', usdSen: 12_345 },
+      },
+      1_790_000_000_000,
+    );
+    if (typeof added === 'string') throw new Error(`${String(index)} 回目: ${added}`);
+    product = fittedRecord(editedByAgent(product, added, 'お手伝い', 1_790_000_000_000));
+    expect(sealedBytes(product)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+  }
+  expect(parseProduct(JSON.stringify(product)).status).toBe('editable');
+  expect(product.trades?.length).toBeGreaterThanOrEqual(12);
+  expect(product.tradeSums?.every(({ yen }) => yen !== undefined)).toBe(true);
+  // どの売買にもレートがあるので、まとめても、円の平均の買値が分かる
+  expect(heldLots(product).every(({ yenCost }) => yenCost !== undefined)).toBe(true);
 });

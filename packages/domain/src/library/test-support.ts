@@ -243,6 +243,21 @@ export const stock: Product = {
   editedAt: 1000,
 };
 
+/** ドル建ての海外株。1 つ目は買った日のレートが分かり、2 つ目は分からない */
+export const dollar: Product = {
+  ...{ format: 2, kind: 'asset', name: 'ほしぞらロケット' },
+  asset: { type: 'stock-foreign', typeChosen: true, currency: 'usd', code: 'ZZZZ', region: '米国' },
+  lots: [
+    {
+      ...{ id: careIdOf(1), holder: 'はると', account: 'ひかり証券', wrapper: 'nisa-growth' },
+      ...{ quantity: 10, cost: 100.5, usdSen: 15_000, boughtOn: date('2025-02-13') },
+    },
+    { id: careIdOf(2), holder: 'みお', quantity: 4, cost: 120 },
+  ],
+  quotes: [{ on: date('2026-12-28'), price: 150.25, checkedAt: 2 }],
+  ...{ warranties: [], documents: [], editedAt: 1000 },
+};
+
 /** 2 人で持っている、個人向け国債の変動 10 年 */
 export const bond: Product = {
   format: 1,

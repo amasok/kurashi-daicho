@@ -130,7 +130,14 @@ describe('いまの数と、平均の買値', () => {
     expect(isEmptied(held(sold))).toBe(true);
     for (const price of [undefined, 1500]) {
       expect(figures(sold, price)).toEqual({
-        ...{ value: undefined, cost: undefined, gain: undefined, unvalued: 0, uncosted: 0 },
+        ...{
+          value: undefined,
+          cost: undefined,
+          gain: undefined,
+          unvalued: 0,
+          uncosted: 0,
+          unrated: 0,
+        },
       });
     }
     expect(staleItemsOf(sold, NOW, date('2026-12-28'))).toEqual([]);

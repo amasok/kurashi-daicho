@@ -1,10 +1,12 @@
 import { markItemChecked } from './agent-mark.ts';
-import { isHolding } from './asset.ts';
+import { isHolding, isUnitPrice } from './asset.ts';
+import { isDollar } from './currency.ts';
 import { holdDayOf, isDividendAmount, isMonth, paysDividends, plansDividends } from './dividend.ts';
 import { without } from './entries.ts';
 import { isPrice } from './estimate.ts';
 import { itemKey } from './items.ts';
 import {
+  type Asset,
   type Dividend,
   type DividendRecord,
   MAX_DIVIDENDS,
@@ -128,7 +130,7 @@ export function addDividendRecord(
   const { dividendLog = [] } = product;
   if (!paysDividends(product)) return 'invalid';
   if (dividendLog.some(({ id }) => id === input.id)) return 'changed';
-  const record = toRecord(input, undefined);
+  const record = toRecord(product, input, undefined);
   if (!record) return 'invalid';
   const kept = dividendRecordsWithin([...dividendLog, record], product, product);
   if (!kept.includes(record)) return 'too-old';
@@ -146,7 +148,7 @@ export function replaceDividendRecord(
   const { dividendLog = [] } = product;
   const found = dividendLog.find(({ id }) => id === input.id);
   if (!found) return 'changed';
-  const record = toRecord(input, found);
+  const record = toRecord(product, input, found);
   if (!record) return 'invalid';
   const replaced = { ...without(found, ['received']), ...record };
   return sized(
@@ -166,14 +168,19 @@ export const removeDividendRecord = (product: Product, id: string, now: number):
     now,
   );
 
+/** 手取りの合計として使えるか。円は整数だけ。ドルは小数も入る */
+export const isReceived = (asset: Asset | undefined, received: number | undefined): boolean =>
+  isDollar(asset) ? isUnitPrice(received) : isPrice(received);
+
 /** @returns 決まりに合わなければ undefined */
 function toRecord(
+  { asset }: Pick<Product, 'asset'>,
   { id, on, amount, received }: DividendRecordInput,
   found: DividendRecord | undefined,
 ): DividendRecord | undefined {
   if (
     !(isDividendAmount(amount) || amount === found?.amount) ||
-    !(received === undefined || isPrice(received) || received === found?.received)
+    !(received === undefined || isReceived(asset, received) || received === found?.received)
   ) {
     return undefined;
   }

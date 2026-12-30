@@ -1,8 +1,10 @@
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
 import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
+import type { Currency } from '../currency/index.ts';
+import { isKnownFormat } from './currency.ts';
 import { isLinkUrl } from './link-url.ts';
 
-/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる */
+/** 記録の形の版。ファイルを指す場所や、種類の値を足すときは、必ず上げる。ドル建ての資産だけは 2 (`formatOf`) */
 export const PRODUCT_FORMAT = 1;
 
 /** 1 つの製品に付けられるファイルの数。断るのはサーバー */
@@ -343,6 +345,8 @@ export interface Asset {
   readonly type: string;
   /** `stock-foreign` が、ETF でない海外株だと選んだもの。なければ、ETF と 1 つの種類だったころのもの */
   readonly typeChosen?: boolean;
+  /** 値段・買値・売買・配当の通貨。円なら入れない。海外株と ETF だけ。読むときは `currencyOf` を使う */
+  readonly currency?: Currency;
   /** 証券コードなど */
   readonly code?: string;
   readonly sector?: string;
@@ -411,8 +415,10 @@ export interface Lot {
   readonly quantity: number;
   /** 金の 1 本の重さ (g) */
   readonly weight?: number;
-  /** **始まりの買値**。株は 1 株、投資信託は `per` 口、金は 1 g あたりの円。小数 4 桁まで。いまの平均は `heldLot` で求める */
+  /** **始まりの買値**。株は 1 株、投資信託は `per` 口、金は 1 g あたりの額で、通貨は `currencyOf`。小数 4 桁まで。いまの平均は `heldLot` で求める */
   readonly cost?: number;
+  /** ドル建てだけ。買った日の、1 ドルの銭。`cost` と一緒に使い、なければ分からない */
+  readonly usdSen?: number;
   readonly boughtOn?: CalendarDate;
   /** 金を買った店 */
   readonly shop?: string;
@@ -498,6 +504,8 @@ export interface Trade {
   readonly price?: number;
   /** `adjust` のときの、平均の買値 */
   readonly cost?: number;
+  /** ドル建てだけ。その日の、1 ドルの銭。`adjust` は、`cost` と組の平均 */
+  readonly usdSen?: number;
   /** 金の 1 本の重さ (g)。ほかの端末が分割した後の、重さの違うバーと取り違えない */
   readonly weight?: number;
   /** `split` (精錬分割に出した分)・`plan` (積立)・`reinvest` (再投資)。なければ、人かエージェントが入れた */
@@ -521,6 +529,10 @@ export interface TradeSum {
   readonly amount: string;
   /** 値段の分からないものの数 */
   readonly unpriced?: number;
+  /** ドル建てだけ。レートの分かるものの、数 × 値段 × 銭 の合計。0.00000001 銭を 1 とする整数 */
+  readonly yen?: string;
+  /** ドル建てだけ。値段はあるが、レートの分からないものの数 */
+  readonly unrated?: number;
   readonly weight?: number;
 }
 
@@ -531,13 +543,14 @@ export interface FoldedTrade {
   readonly sum: string;
   readonly quantity: number;
   readonly price?: number;
+  readonly usdSen?: number;
 }
 
 /** 値段。日付ごとに 1 つ */
 export interface Quote {
   /** いつの値段か */
   readonly on: CalendarDate;
-  /** 円。小数 4 桁まで */
+  /** 通貨は `currencyOf`。小数 4 桁まで */
   readonly price: number;
   /** いつ確かめたか (ミリ秒) */
   readonly checkedAt: number;
@@ -547,7 +560,7 @@ export interface Quote {
 export interface Dividend {
   /** 短い ID。`setDividends` が決める */
   readonly id: string;
-  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の円。小数 4 桁まで */
+  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の額。通貨は `currencyOf`。小数 4 桁まで */
   readonly amount: number;
   /** 入るころの月 */
   readonly month: number;
@@ -564,9 +577,9 @@ export interface DividendRecord {
   /** `careId` で作る、短い ID */
   readonly id: string;
   readonly on: CalendarDate;
-  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の円。小数 4 桁まで */
+  /** 1 株 (投資信託は `per` 口) あたりの、税を引く前の額。通貨は `currencyOf`。小数 4 桁まで */
   readonly amount: number;
-  /** 手取りの合計 (円) */
+  /** 手取りの合計。通貨は `amount` と同じ */
   readonly received?: number;
 }
 
@@ -709,7 +722,8 @@ export interface Schedule {
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
-  readonly format: typeof PRODUCT_FORMAT;
+  /** ドル建ての資産だけ 2。`formatOf` で決める */
+  readonly format: 1 | 2;
   /** `car`・`home`・`contract`・`person`・`supply`・`asset`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
@@ -773,7 +787,7 @@ export type NewerProduct = Omit<Product, 'format'> & { readonly format: number }
 
 export type ParsedProduct =
   | { readonly status: 'editable'; readonly product: Product }
-  /** 知らない `format`。読むだけにして、更新を促す。いまの形として読めなければ product はない */
+  /** 知らない `format` か通貨。読むだけにして、更新を促す。いまの形として読めなければ product はない */
   | { readonly status: 'newer'; readonly product: NewerProduct | undefined }
   | { readonly status: 'invalid' };
 
@@ -1023,6 +1037,7 @@ const BOND = {
 const ASSET = {
   type: isAnyText,
   typeChosen: optional(isBoolean),
+  currency: optional(isAnyText),
   code: optional(isAnyText),
   sector: optional(isAnyText),
   region: optional(isAnyText),
@@ -1086,6 +1101,7 @@ const LOT = {
   quantity: isNumber,
   weight: optional(isNumber),
   cost: optional(isNumber),
+  usdSen: optional(isNumber),
   boughtOn: optional(isDate),
   shop: optional(isAnyText),
   split: optional(fieldsOf(SPLIT)),
@@ -1140,6 +1156,7 @@ const TRADE = {
   quantity: isNumber,
   price: optional(isNumber),
   cost: optional(isNumber),
+  usdSen: optional(isNumber),
   weight: optional(isNumber),
   from: optional(isAnyText),
 } satisfies Record<keyof Trade, Check>;
@@ -1154,6 +1171,8 @@ const TRADE_SUM = {
   quantity: matches(WHOLE),
   amount: matches(WHOLE),
   unpriced: optional(isNumber),
+  yen: optional(matches(WHOLE)),
+  unrated: optional(isNumber),
   weight: optional(isNumber),
 } satisfies Record<keyof TradeSum, Check>;
 
@@ -1162,6 +1181,7 @@ const TRADE_FOLDED = {
   sum: matches(CARE_ID),
   quantity: isNumber,
   price: optional(isNumber),
+  usdSen: optional(isNumber),
 } satisfies Record<keyof FoldedTrade, Check>;
 
 const CANCELLATION = {
@@ -1322,12 +1342,13 @@ export function parseProduct(json: string): ParsedProduct {
   const value = parseJson(json);
   if (!isFields(value) || !PRODUCT.format(value.format)) return { status: 'invalid' };
   const readable = isWithin(value, MAX_DEPTH) && conforms(value, PRODUCT_CHECKS);
-  if (value.format !== PRODUCT_FORMAT) {
-    return { status: 'newer', product: readable ? (value as unknown as NewerProduct) : undefined };
+  if (!readable) {
+    return value.format === PRODUCT_FORMAT
+      ? { status: 'invalid' }
+      : { status: 'newer', product: undefined };
   }
-  return readable
-    ? { status: 'editable', product: value as unknown as Product }
-    : { status: 'invalid' };
+  const product = value as unknown as NewerProduct;
+  return isKnownFormat(product) ? { status: 'editable', product } : { status: 'newer', product };
 }
 
 /**

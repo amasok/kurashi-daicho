@@ -1,3 +1,4 @@
+import { isUsdSen } from '../currency/index.ts';
 import type { CalendarDate } from './calendar-date.ts';
 import {
   type Asset,
@@ -39,9 +40,6 @@ export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
 export const isKnownAssetType = (type: string): type is AssetType =>
   ASSET_TYPES.some((known) => known === type);
 
-/** 1 つだった「海外株・ETF」を分けた、2 つの種類 */
-export const FOREIGN_TYPES = ['stock-foreign', 'etf'] as const satisfies readonly AssetType[];
-export type ForeignType = (typeof FOREIGN_TYPES)[number];
 /** 分ける前の画面で入れたので、海外株か ETF かが、まだ分からない */
 export const isUnsorted = (asset: Pick<Asset, 'type' | 'typeChosen'> | undefined): boolean =>
   asset?.type === 'stock-foreign' && asset.typeChosen !== true;
@@ -137,13 +135,37 @@ export const isBarCount = (count: number | undefined): count is number =>
 export const isBarWeight = (weight: number | undefined): weight is number =>
   isDecimal(weight, MAX_BAR_WEIGHT) && weight > 0;
 
-/** 掛けて割り、円に四捨五入する。どれも 0 以上。正しく表せないほど大きければ undefined */
-export function yenOf(factors: readonly number[], divisors: readonly number[]): number | undefined {
+/** 丸める前の額。割り切れないことがあるので、分数のまま持つ */
+export interface Fraction {
+  readonly top: bigint;
+  readonly bottom: bigint;
+}
+
+/** 掛けて割る。どれも 0 以上 */
+export function ratioOf(factors: readonly number[], divisors: readonly number[]): Fraction {
   let [top, bottom] = [1n, 1n];
   for (const factor of factors) [top, bottom] = [top * scaled(factor), bottom * ONE];
   for (const divisor of divisors) [top, bottom] = [top * ONE, bottom * scaled(divisor)];
+  return { top, bottom };
+}
+
+/** 掛けて割り、円に四捨五入する。どれも 0 以上。正しく表せないほど大きければ undefined */
+export function yenOf(factors: readonly number[], divisors: readonly number[]): number | undefined {
+  const { top, bottom } = ratioOf(factors, divisors);
   return roundedYen(top, bottom);
 }
+
+/** ドルの額を、1 ドルの銭 `usdSen` で円にして、四捨五入する。レートが分からないか、範囲の外なら undefined */
+export const dollarsInYen = (
+  { top, bottom }: Fraction,
+  usdSen: number | undefined,
+): number | undefined =>
+  usdSen !== undefined && isUsdSen(usdSen)
+    ? roundedYen(top * BigInt(usdSen), bottom * 100n)
+    : undefined;
+/** ドルの額を、セントに四捨五入する */
+export const inCents = ({ top, bottom }: Fraction): number | undefined =>
+  roundedYen(top * 100n, bottom);
 
 /** 割って、円に四捨五入する。どちらも 0 以上 */
 export function roundedYen(top: bigint, bottom: bigint): number | undefined {
@@ -191,9 +213,24 @@ export interface LotFigures {
   readonly value: number | undefined;
   /** 買った額 */
   readonly cost: number | undefined;
+  /** ドル建てだけ。`value` と `cost` は、いまのレートと、買った日のレートで円にしたもの */
+  readonly dollars?: DollarFigures;
   /** 全部売ったか分割したので、額のないもの。合計では、ないものとして扱う */
   readonly isEmpty?: boolean;
 }
+
+export interface DollarFigures {
+  /** いまの評価額 (セント) */
+  readonly value: number | undefined;
+  /** 買った額 (セント) */
+  readonly cost: number | undefined;
+  /** 買った額を、いまのレートで円にしたもの。利回りの割り算だけに使う */
+  readonly costNow: number | undefined;
+}
+
+/** 利回りを割る、買った額 (円)。ドル建ては、為替の動きで利回りが変わらないように、分子と同じいまのレートで円にする */
+export const yieldCostOf = ({ cost, dollars }: LotFigures): number | undefined =>
+  dollars ? dollars.costNow : cost;
 
 export interface AssetTotal {
   /** 評価額の合計。1 つも求められなければ undefined */
@@ -204,8 +241,10 @@ export interface AssetTotal {
   readonly gain: { readonly amount: number; readonly rate: number | undefined } | undefined;
   /** 評価額に入っていない持ち分の数 */
   readonly unvalued: number;
-  /** 買った額が分からず、差に入っていない持ち分の数 */
+  /** 買った額が分からず、差に入っていない持ち分の数。`unrated` は数えない */
   readonly uncosted: number;
+  /** ドルの買った額は分かるが、買った日のレートが分からず、円の差に入っていない持ち分の数 */
+  readonly unrated: number;
 }
 
 /**
@@ -219,6 +258,9 @@ export function assetTotal(all: readonly LotFigures[]): AssetTotal {
   const both = figures.flatMap(({ value, cost }) =>
     value === undefined || cost === undefined ? [] : [{ value, cost }],
   );
+  const unrated = figures.filter(
+    ({ cost, dollars }) => cost === undefined && dollars?.cost !== undefined,
+  ).length;
   const amount = sum(both.map(({ value, cost }) => value - cost));
   const spent = sum(both.map(({ cost }) => cost));
   return {
@@ -226,8 +268,15 @@ export function assetTotal(all: readonly LotFigures[]): AssetTotal {
     cost: costed.length > 0 ? sum(costed) : undefined,
     gain: both.length > 0 ? { amount, rate: spent > 0 ? amount / spent : undefined } : undefined,
     unvalued: figures.length - valued.length,
-    uncosted: figures.length - costed.length,
+    uncosted: figures.length - costed.length - unrated,
+    unrated,
   };
 }
+
+/** 1 つのドル建ての銘柄の、ドルの合計 (セント)。円の銘柄の分は入れない */
+export const dollarTotal = (all: readonly LotFigures[]): AssetTotal =>
+  assetTotal(
+    all.flatMap(({ dollars, isEmpty = false }) => (dollars ? [{ ...dollars, isEmpty }] : [])),
+  );
 
 const sum = (values: readonly number[]): number => values.reduce((total, each) => total + each, 0);
