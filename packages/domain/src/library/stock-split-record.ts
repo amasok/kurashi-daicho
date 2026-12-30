@@ -150,11 +150,16 @@ export function withSplitDividends(product: Product): Product {
   const dividends = product.dividends?.map((dividend) => {
     const checkedOn = dateInJapan(dividend.checkedAt);
     const own = changes.filter(({ id, on }) => id === dividend.id && checkedOn < on);
-    const amount = own.reduce(
-      (now, { before, after }) => (now === before ? after : now),
-      dividend.amount,
-    );
-    return amount === dividend.amount ? dividend : { ...dividend, amount };
+    const last = own.at(-1)?.after;
+    // 最後の額なら、もう直してある。前の分割の、当てる前の額とたまたま同じでも、直さない
+    const fixed = (amount: number): number =>
+      amount === last
+        ? amount
+        : own.reduce((now, { before, after }) => (now === before ? after : now), amount);
+    const amount = fixed(dividend.amount);
+    // 細工した分割で、直すたびに額が動くものは、直さない
+    const isSettled = fixed(amount) === amount;
+    return amount === dividend.amount || !isSettled ? dividend : { ...dividend, amount };
   });
   return { ...product, ...(dividends && { dividends }) };
 }

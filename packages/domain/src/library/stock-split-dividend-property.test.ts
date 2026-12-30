@@ -53,3 +53,22 @@ it('途中のどの額に戻っても、何度直し直しても、続けて当�
     ),
   );
 });
+
+it('前後の額がつながらない分割があっても、もう 1 度直して動く額にはしない', async () => {
+  const amount = fc.integer({ min: 1, max: 5 });
+  const changes = fc.array(fc.record({ before: amount, after: amount }), { maxLength: 5 });
+  await fc.assert(
+    fc.property(amount, changes, (start, parts) => {
+      const product: Product = {
+        ...paying(start),
+        stockSplits: parts.map((change, index) => ({
+          ...{ id: careIdOf(60 + index), on: addDays(date('2026-01-15'), index * 40) },
+          ...{ from: 1, to: 2, checkedAt: at.now, done: true as const },
+          dividends: [{ id: careIdOf(51), ...change }],
+        })),
+      };
+      const fixed = withSplitDividends(product);
+      expect(withSplitDividends(fixed)).toEqual(fixed);
+    }),
+  );
+});
