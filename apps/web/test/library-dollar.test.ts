@@ -6,6 +6,7 @@ import {
   parseProduct,
   type Product,
   type Trade,
+  type TradeSum,
 } from '@torisetsu/domain/library';
 import type { UsdRate } from '@torisetsu/domain/rates';
 import { describe, expect, it, vi } from 'vitest';
@@ -438,6 +439,14 @@ describe('実際の数に合わせる', () => {
     expect(at({ trades: [unrated] }).entered).not.toHaveProperty('usdSen');
     const later = trade(2, { price: 100, usdSen: 15_512 });
     expect(at({ trades: [later] }, '2026-01-08').entered).not.toHaveProperty('usdSen');
+    // まとめた合計の中にあっても同じ。10 株 × 100 ドルと、その 155.12 円分
+    const sum = {
+      ...{ id: id(201), lotId: id(1), kind: 'buy', count: 1, quantity: '100000' },
+      ...{ from: day('2026-01-09'), to: day('2026-01-09') },
+      ...{ amount: '100000000000', yen: '1551200000000000' },
+    } as unknown as TradeSum;
+    expect(at({ tradeSums: [sum] }).entered).toHaveProperty('usdSen');
+    expect(at({ tradeSums: [sum] }, '2026-01-08').entered).not.toHaveProperty('usdSen');
   });
 
   it('直すときは、日付を替えても、入っているものを残す', () => {

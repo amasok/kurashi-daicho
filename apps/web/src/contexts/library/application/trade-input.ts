@@ -126,7 +126,10 @@ export function shownTradeRate(
     return shownRate(usdRate, on, before && { on: before.on, usdSen: before.usdSen }, rates);
   }
   if (typeof usdRate === 'object') return { text: usdRate.text, found: undefined };
-  const isLast = !product.trades?.some((trade) => trade.lotId === lot.id && trade.on > on);
+  const { trades = [], tradeSums = [] } = product;
+  const isLast =
+    !trades.some((trade) => trade.lotId === lot.id && trade.on > on) &&
+    !tradeSums.some((sum) => sum.lotId === lot.id && sum.to > on);
   const sen = before ? before.usdSen : isLast ? averageSen(heldLot(product, lot)) : undefined;
   return { text: sen === undefined ? '' : usdRateText(sen), found: undefined };
 }
