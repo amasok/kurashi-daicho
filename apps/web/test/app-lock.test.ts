@@ -472,6 +472,16 @@ describe('読み直し', () => {
     expect((await reload()).state().phase).toBe('locked');
   });
 
+  it('設定を読み終える前に、画面が見えたと伝わっても、求めない', async () => {
+    const { lock, note, tab } = await setUpReload(300_000);
+    lock.left();
+    const second = tab(note);
+    const started = second.start();
+    second.returned();
+    await started;
+    expect(second.state().phase).toBe('open');
+  });
+
   it('「すぐ」なら、いつも求める', async () => {
     const { lock, reload } = await setUpReload(0);
     lock.left();

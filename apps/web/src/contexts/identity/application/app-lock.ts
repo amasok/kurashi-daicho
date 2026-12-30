@@ -118,6 +118,8 @@ export function createAppLock(ports: AppLockPorts) {
     turnedOff: false,
   };
   let lock: AppLock | null = null;
+  /** 設定を読む間に `returned` が控えを消すので、先に受け取っておく */
+  const beforeReload = leftOpen.take();
   /** 確かめを始めるか、やめるたびに進める */
   let turn = 0;
   let loaded: Promise<void> = Promise.resolve();
@@ -194,7 +196,7 @@ export function createAppLock(ports: AppLockPorts) {
    * 数え直して延ばさないように、求める
    */
   function isJustReloaded(found: AppLock): boolean {
-    const left = leftOpen.take();
+    const left = beforeReload;
     if (!left || away || left.accountId !== found.accountId) return false;
     // 時計を戻されたら、負の数になる
     const elapsed = now() - left.at;
