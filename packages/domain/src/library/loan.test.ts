@@ -251,3 +251,10 @@ describe('記録', () => {
     expect(merged({ balance: 1, bonus: 1 }, { balance: 2 }).status).toBe('update-required');
   });
 });
+
+it('知らない format の記録は、残高も返済額も円として計算しない', () => {
+  const payment = paymentOf();
+  const record = { ...product, payments: [payment], history: monthly };
+  expect(loanEstimate(record, payment, today)?.status).toBe('repaying');
+  expect(loanEstimate({ ...record, format: 3 }, payment, today)).toBeUndefined();
+});

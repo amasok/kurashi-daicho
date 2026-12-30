@@ -1,10 +1,12 @@
 // お金の画面の並びと、重なりの画面で隠す金額。中身は架空のもの
 import type { CalendarDate, Conflict, Disposal, HistoryEntry } from '@torisetsu/domain/library';
 import { expect, it } from 'vitest';
+import { exportProducts } from '../src/contexts/library/application/export.ts';
 import { listMoney, listProducts } from '../src/contexts/library/application/lists.ts';
 import { hasMoney, type ProductEntry } from '../src/contexts/library/index.ts';
 import { showsAmount, sideText } from '../src/contexts/library/ui/messages.ts';
 import { routeOf } from '../src/contexts/library/ui/navigation.ts';
+import { exportedBy, personalOnly } from './support/library.ts';
 
 const day = (text: string) => text as CalendarDate;
 const TODAY = day('2026-12-27');
@@ -165,4 +167,46 @@ it('リマインダーは、支払いが入っていても、お金に数えな�
   const todo = entry('水やり', { 月額: [['2026-01-01', 1000, 1]] }, { kind: 'todo' });
   expect(hasMoney([todo])).toBe(false);
   expect(moneyOf(todo)).toMatchObject({ monthly: 0, paying: [], changes: [] });
+});
+
+it('新しい版が書いた契約の額は、合計にも内訳にも値上げにも入れず、数だけを添える', () => {
+  const prices: Prices = {
+    月額: [
+      ['2026-01-01', 10, 1],
+      ['2026-06-01', 12, 1],
+    ],
+  };
+  const known = entry('動画', { 月額: [['2026-01-01', 1000, 1]] });
+  const newer = entry('海外の動画', prices, { kind: 'contract', format: 3 });
+  expect(moneyOf(known).unknown).toBe(0);
+  expect(moneyOf(known, newer)).toEqual({ ...moneyOf(known), unknown: 1 });
+  expect(moneyOf(entry('国内の動画', prices, { kind: 'contract' })).changes).toHaveLength(1);
+  // 額が分からないだけで、払っている。メニューから消さない
+  expect(hasMoney([newer])).toBe(true);
+});
+
+it('新しい版が書いた契約の額は、書き出しの表で円にしない。JSON には残る', async () => {
+  const exportOf = async (format: number, part: object = {}) => {
+    const { product } = entry(
+      '海外の動画',
+      { 月額: [['2026-01-01', 777, 1]] },
+      { kind: 'contract', format, ...part },
+    );
+    return exportedBy(
+      exportProducts(personalOnly([{ id: 'r1', product }]), Date.parse(TODAY), () => {
+        throw new Error('ファイルはない');
+      }),
+    );
+  };
+  const { json, csv } = await exportOf(3);
+  expect(csv).toContain('海外の動画');
+  expect(csv).toContain('額は、アプリを新しくしてから書き出してください');
+  expect(csv).not.toContain('777');
+  expect(JSON.parse(json)).toMatchObject({ products: [{ format: 3, history: [{ amount: 777 }] }] });
+  const known = await exportOf(1);
+  expect(known.csv).toContain('月額 777 円 (1 か月ごと)');
+  expect(known.csv).not.toContain('アプリを新しくしてから');
+  // もう払っていないものは、いまの金額がない
+  const ended = await exportOf(3, { disposedOn: '2026-02-01' });
+  expect(ended.csv).not.toMatch(/777|アプリを新しくしてから/);
 });

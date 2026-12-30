@@ -14,6 +14,7 @@ import {
   historyOf,
   initialMonths,
   isEqual,
+  isKnownFormat,
   isPeriod,
   isSameName,
   type Kind,
@@ -32,6 +33,7 @@ import {
   renewDeadline,
   sameToAgent,
   twinsOf,
+  unknownPayments,
 } from '@torisetsu/domain/library';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
@@ -78,11 +80,24 @@ export function payingNow(product: AnyProduct, today: CalendarDate) {
   return paying.length > 0 ? paying : undefined;
 }
 
+/** 新しい版が書いた支払いは、額の単位 (通貨など) が分からない。円とみなして渡さず、払っていないとも思わせない */
+const UNKNOWN_AMOUNTS = { amountsUnknown: true } as const;
+/** 一覧に付ける印。いま払っているものだけを返すので、止めたものと手放したものには付けない */
+export const unknownNow = (product: AnyProduct, today: CalendarDate) =>
+  unknownPayments(product, today) > 0 ? UNKNOWN_AMOUNTS : {};
+
 export function entriesOf(product: AnyProduct, today: CalendarDate) {
   const { cancellation, history } = product;
   const showsNotes = accepts(kindOf(product), 'note');
   const disposal = disposalOf(product);
+  /** 額を円として渡してよいか。支払いの `amount` は、`currentPrice` が同じ決まりで外す */
+  const isKnown = isKnownFormat(product);
+  const isLeftOut =
+    !isKnown &&
+    ((product.payments ?? []).length > 0 ||
+      (history ?? []).some(({ amount }) => amount !== undefined));
   return {
+    ...(isLeftOut && UNKNOWN_AMOUNTS),
     deadlines: product.deadlines?.map((deadline) => {
       const { id, name, dueOn, months } = deadline;
       const action = actionOf(deadline);
@@ -97,10 +112,13 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       const { amount, every } = currentPrice(own, id, today) ?? {};
       return {
         ...{ id, name, amount, every, deadlineId, stoppedOn },
-        loan: loan && {
-          ...{ balance: loan.balance, on: loan.on, ratePercent: percentOfRate(loan.rate) },
-          estimate: loanEstimate(own, payment, today),
-        },
+        loan:
+          loan && isKnown
+            ? {
+                ...{ balance: loan.balance, on: loan.on, ratePercent: percentOfRate(loan.rate) },
+                estimate: loanEstimate(own, payment, today),
+              }
+            : undefined,
       };
     }),
     history:
@@ -109,7 +127,8 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
         .reverse()
         .slice(0, SHOWN_HISTORY)
         .map(({ id, on, deadlineId, previousDueOn, paymentId, amount, every, note }) => ({
-          ...{ id, on, deadlineId, previousDueOn, paymentId, amount, every },
+          ...{ id, on, deadlineId, previousDueOn, paymentId },
+          ...(isKnown && { amount, every }),
           note: showsNotes ? note : undefined,
         })),
     cancellation: cancellation && {
