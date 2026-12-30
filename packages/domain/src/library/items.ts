@@ -84,6 +84,15 @@ export function roundOfKey(key: string): { lotId: string; month: string } | unde
   return lotId === undefined || month === undefined ? undefined : { lotId, month };
 }
 
+/**
+ * エージェントが変えた、持ち分の積立と再投資の設定の名前。持ち分の印は、数や口座を直しても外れるので、分ける。
+ * 分からない前の版の画面では、一緒に付く持ち分の印が出る
+ */
+const PLAN_ITEM = 'plan:';
+export const planKey = (lotId: string): string => `${PLAN_ITEM}${lotId}`;
+export const lotOfPlanKey = (key: string): string | undefined =>
+  key.startsWith(PLAN_ITEM) ? key.slice(PLAN_ITEM.length) : undefined;
+
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
 export const enteredItems = (product: Items): string[] => [
   ...SINGLE_FIELDS.filter((name) => product[name] !== undefined),
@@ -102,6 +111,13 @@ export function itemValue(
   if (key === MANUAL_ITEM) return { known: true, value: manualSource(product) };
   if (key.startsWith(QUOTE_ITEM)) {
     return { known: true, value: product.quotes?.find((quote) => quoteKey(quote) === key) };
+  }
+  const planned = lotOfPlanKey(key);
+  if (planned !== undefined) {
+    const lot = product.lots?.find(({ id }) => id === planned);
+    const { settlesNextDay, distribution } = product.asset ?? {};
+    const { plans, reinvests } = lot ?? {};
+    return { known: true, value: lot && { plans, reinvests, settlesNextDay, distribution } };
   }
   const item = LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
   if (item === undefined) return { known: false };

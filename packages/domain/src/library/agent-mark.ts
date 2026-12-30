@@ -3,6 +3,7 @@ import {
   enteredItems,
   itemKey,
   LISTS,
+  lotOfPlanKey,
   MANUAL_ITEM,
   manualSource,
   quoteKey,
@@ -88,14 +89,14 @@ export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>
   agent?.unchecked ?? [];
 
-/** 持ち分がなくなって、もう確かめられない、再投資の回の印 */
+/** 持ち分がなくなって、もう確かめられない、再投資の回と、積立・再投資の設定の印 */
 export const goneRounds = (
   marked: Pick<Marked, 'agent'>,
   { lots = [] }: Pick<Marked, 'lots'>,
 ): string[] =>
   uncheckedItems(marked).filter((key) => {
-    const round = roundOfKey(key);
-    return round !== undefined && !lots.some(({ id }) => id === round.lotId);
+    const lotId = roundOfKey(key)?.lotId ?? lotOfPlanKey(key);
+    return lotId !== undefined && !lots.some(({ id }) => id === lotId);
   });
 
 /** 数の上限を超えると、古いものが外れる並び。給油は、合計にまとまるので入れない */

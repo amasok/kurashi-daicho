@@ -1,27 +1,26 @@
 import {
   blocksOf,
   type CalendarDate,
+  chosenMonth,
   type DatedPrice,
-  distributedOn,
   distributionOf,
   dueRounds,
-  isDone,
   isMonthDay,
   isPlanAmount,
   type Lot,
   monthAfter,
+  type MonthChoice,
   type NewerProduct,
   parseCalendarDate,
   type PlanInput,
+  planMonths as planMonthsOf,
   planOf,
   type PlanTerm,
   type Product,
+  reinvestMonths as reinvestMonthsOf,
   reinvestOf,
   type Round,
   type RoundBlock,
-  type RoundKind,
-  settlesOn,
-  trackOf,
 } from '@torisetsu/domain/library';
 import { assetsIn } from './assets.ts';
 import { parsePrice, parseUnitPrice } from './price.ts';
@@ -63,43 +62,16 @@ export function planFields(product: Pick<AnyProduct, 'asset'>, lot: Lot): PlanFi
   };
 }
 
-/** 選べる、はじめの月 */
-export interface MonthChoice {
-  readonly month: string;
-  readonly on: CalendarDate;
-}
+export { chosenMonth, type MonthChoice } from '@torisetsu/domain/library';
 
-/** さかのぼって選べる月の数と、先の月の数 */
-const [PAST_MONTHS, COMING_MONTHS] = [12, 12];
-
-/** もう済んだ月と、買った日より前の月は出さない。始まりの数と 2 重にならないように、日付も見せて選んでもらう */
-function monthChoices(
-  product: Pick<AnyProduct, 'rounds'>,
-  lot: Lot,
-  kind: RoundKind,
-  today: CalendarDate,
-  dayOf: (month: string) => CalendarDate | undefined,
-): MonthChoice[] {
-  const track = trackOf(product, lot.id, kind);
-  const now = today.slice(0, 7);
-  return Array.from({ length: PAST_MONTHS + COMING_MONTHS + 1 }, (_, index) =>
-    monthAfter(now, index - PAST_MONTHS),
-  ).flatMap((month) => {
-    const on = dayOf(month);
-    if (!on || isDone(track, month) || (lot.boughtOn !== undefined && on < lot.boughtOn)) return [];
-    return [{ month, on }];
-  });
-}
-
+/** 選べる、はじめの月。決まりは domain の `plan-month.ts` */
 export const planMonths = (
   product: AnyProduct,
   lot: Lot,
   { day, settles }: Pick<PlanFields, 'day' | 'settles'>,
   today: CalendarDate,
 ): MonthChoice[] =>
-  monthChoices(product, lot, 'plan', today, (month) =>
-    settlesOn(month, Number(day), { settlesNextDay: settles === 'next' }),
-  );
+  planMonthsOf(product, lot, { day: Number(day), settlesNextDay: settles === 'next' }, today);
 
 export const reinvestMonths = (
   product: AnyProduct,
@@ -107,19 +79,7 @@ export const reinvestMonths = (
   { paidDay, paidMonths }: Pick<PlanFields, 'paidDay' | 'paidMonths'>,
   today: CalendarDate,
 ): MonthChoice[] =>
-  monthChoices(product, lot, 'reinvest', today, (month) =>
-    paidMonths.includes(Number(month.slice(5)))
-      ? distributedOn(month, { day: Number(paidDay) })
-      : undefined,
-  );
-
-/** 選んでいなければ、次に来る月。始まりの数には、いままでの分がもう入っていることが多いため */
-export const chosenMonth = (
-  chosen: string,
-  choices: readonly MonthChoice[],
-  today: CalendarDate,
-): string | undefined =>
-  (choices.find(({ month }) => month === chosen) ?? choices.find(({ on }) => on >= today))?.month;
+  reinvestMonthsOf(product, lot, { day: Number(paidDay), months: paidMonths }, today);
 
 /** 積立を足すか、額か日を替えるか、やめるか、はじめの月を選び直した。どれでもなければ、前のままにする */
 export function changesPlan(

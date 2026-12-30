@@ -6,7 +6,6 @@ import {
   heldLot,
   isDollar,
   isGold,
-  isSameHolder,
   type Lot,
   type Product,
 } from '@torisetsu/domain/library';
@@ -19,6 +18,7 @@ import {
   shownLot,
 } from './assets.ts';
 import { newCareId } from './care.ts';
+import { chooseLot } from './lot-choice.ts';
 import { senOf } from './rates.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
@@ -67,9 +67,6 @@ type TradeAnswer = { readonly product: ReturnType<typeof summaryOf> } & (
     }
 );
 type TradePlan = RecordPlan<TradeRefusal, TradeAnswer, ReturnType<typeof recordedOf>>;
-
-/** 1 度に返す持ち分の数 */
-const SHOWN_LOTS = 40;
 
 /** 株・投資信託・金の、買い増しか、一部を売ったことを 1 つ足す (docs/assets.md の「売買の記録」) */
 export async function recordTrade(
@@ -135,14 +132,9 @@ function planOf(
   if (hasBars && weight === undefined) return { refusal: 'weight-required' };
   if (!hasBars && weight !== undefined) return { refusal: 'invalid-asset' };
   const shown = { product: summaryOf(sealed, show(sealed.id, product), today, now) };
-  const showLots = (lots: readonly Lot[]) =>
-    lots.slice(0, SHOWN_LOTS).map((each) => shownLot(product, heldLot(product, each)));
-  const lots = (product.lots ?? []).filter(isChosenBy(input));
-  const [lot] = lots;
-  if (!lot)
-    return { answer: { status: 'missing-lot', lots: showLots(product.lots ?? []), ...shown } };
-  if (lots.length > 1)
-    return { answer: { status: 'ambiguous-lot', lots: showLots(lots), ...shown } };
+  const chosen = chooseLot(product, input);
+  if (!('lot' in chosen)) return { answer: { ...chosen, ...shown } };
+  const { lot } = chosen;
 
   const on = (input.on ?? today) as CalendarDate;
   const since = duplicatesSince(input.on, at);
@@ -164,19 +156,6 @@ function planOf(
   if (typeof after === 'string') return { refusal: after };
   return { after, done: (written) => recordedOf(written, lot.id, id, today, now, show) };
 }
-
-/** 渡された持ち主・口座・区分・重さの、どれにも合う持ち分。渡されなかったものは、比べない */
-const isChosenBy =
-  ({ lotId, holder, account, wrapper, weight }: TradeToRecord) =>
-  (lot: Lot): boolean =>
-    lotId === undefined
-      ? isSamePlace(holder, lot.holder) &&
-        isSamePlace(account, lot.account) &&
-        (wrapper === undefined || wrapper === lot.wrapper) &&
-        (weight === undefined || weight === lot.weight)
-      : lot.id === lotId;
-const isSamePlace = (given: string | undefined, own: string | undefined): boolean =>
-  given === undefined || (own !== undefined && isSameHolder(given, own));
 
 interface Duplicate {
   readonly id: string;

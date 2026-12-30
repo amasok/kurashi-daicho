@@ -136,7 +136,7 @@
 - **前からあるトークンと、前の画面が作ったトークンは「見せない」になる。** 列 (`agent_tokens.asset_scope`) は NULL で、「まだ選んでいない」ことを表す。一覧に、選び直すように出す。「見せない」を選んでも、その一言は消える
 - 狭めるのは、証しなしですぐできる。広げるのは、鍵の証し (`authKey`) が要り、保管庫の操作の重さ 1 と数える。一時停止・使える国と同じ API と作り (`rest-store.ts`)
 - **資産かどうかは暗号文の中にあるので、サーバーは開いてから見分ける。** 見分けるのは `records.ts` の `openProduct` の 1 か所で、どの道具もここを通る。「全部」でなければ、鍵をたどれない・開けない・この版が知らない種類の記録も、資産かもしれないので、ないものとして扱う。そのため、これらは `unreadable` の数にも入らない。種類の分かる、形の合わない記録 (資産を除く) は、これまでどおり数える
-- 資産の道具 (`list_stale_assets`・`update_prices`・`update_assets`・`record_trade`) と、資産だけの引数 (`find_products` と `add_product` の `kind: asset`、`update_product` の `lots` など) は、保管庫を見る前に、トークンの範囲だけで断る。答えは「持ち主がアプリの設定で許していない」ことと、選ぶ所で、資産があってもなくても同じ。回数に数えず、1 行も書かない
+- 資産の道具 (`list_stale_assets`・`update_prices`・`update_assets`・`record_trade`・`set_fund_plan`) と、資産だけの引数 (`find_products` と `add_product` の `kind: asset`、`update_product` の `lots` など) は、保管庫を見る前に、トークンの範囲だけで断る。答えは「持ち主がアプリの設定で許していない」ことと、選ぶ所で、資産があってもなくても同じ。回数に数えず、1 行も書かない
 - ID を直接渡したときは、ないものと同じに断る。消してあることも伝えない。名前での検索と、足すときの似たものの確かめにも出さない。種類で絞らない `find_products` には、資産を入れていないことを、いつも同じ文で付ける
 - 「値段の更新だけ」では、`list_stale_assets` が返さない資産 (手放したもの、持ち分のないもの、中身を読めないもの) の ID を `update_assets` と `update_prices` に渡しても、ないものと同じに断る。読めない資産は `unreadable` の数にも入れない
 - 要求のはじめに読んだ範囲が、いまも狭まっていないことを、読む文と書く文の条件に入れる (`agentOpen`)。確かめてから書くまでの間に狭められたら、読めも書けもせず、呼び直すように伝える。広げられたときは、はじめの範囲のまま答える
@@ -223,7 +223,7 @@
 
 種類・期限・支払い・記録と「更新した」は、6-6 で足した。引数と返すものは [stage-6.md](stage-6.md) の「エージェントの道具」。
 
-11 個だけ (共有の保管庫を使うトークンには、ほかに `list_vaults`。リマインダーが入なら、ほかに [stage-8.md](stage-8.md) の「権限」の 4 つ)。`tools/list` は、トークンの許可で使えるものだけを返す。
+14 個だけ (共有の保管庫を使うトークンには、ほかに `list_vaults`。リマインダーが入なら、ほかに [stage-8.md](stage-8.md) の「権限」の 4 つ)。`tools/list` は、トークンの許可で使えるものだけを返す。
 
 | 名前 | すること | 許可 | 注釈 |
 |---|---|---|---|
@@ -239,6 +239,7 @@
 | `update_prices` | 資産の値段だけを、1 回に 25 件まで書く。1 件がだめでも、ほかは書く | 追加 | `destructiveHint: true`、`idempotentHint` |
 | `update_assets` | 資産の値段・配当の予定・会社のことを、1 回に 1 件書く | 追加 (配当の回を減らすことは「削除」も) | `destructiveHint: true`、`idempotentHint` |
 | `record_trade` | 資産を買い増したか、一部を売ったことを足す | 追加 | `destructiveHint: false` |
+| `set_fund_plan` | 投資信託の、毎月の積立と分配金の再投資を決める | 追加 (やめることと、決算の月を減らすことは「削除」も) | `destructiveHint: true`、`idempotentHint` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
 
 - `openWorldHint` は、外の URL を見に行くため。ほかは `false` と書く (既定が `true`)。`add_product` と `update_product` は、`manualUrl` を渡されたときだけ見に行く
@@ -262,6 +263,7 @@
 | `update_prices` | `prices` (25 件まで。中身は `id`・`price`・`priceOn`・`currency`・`priceChecked`) |
 | `update_assets` | `updates` (1 件だけ。中身は `id`・`price` と `priceOn`・`priceChecked`・`dates`・`dividends`・`payoutRatio`・`profile`) |
 | `record_trade` | `id` か `name`、`kind` (`buy`・`sell`)・`on`・`quantity`・`price` か `priceUnknown`、`lotId` か `holder`・`account`・`wrapper`、`weight` (金だけ)・`notDuplicateOf`・`cursor` |
+| `set_fund_plan` | `id` か `name`、`lotId` か `holder`・`account`・`wrapper`、`monthly` (`amount`・`day`・`from`・`settlesNextDay` か、`stop`・`from`) と `reinvest` (`day`・`months`・`from` か、`stop`・`from`) の少なくとも片方、`pastChecked`・`cursor` |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない

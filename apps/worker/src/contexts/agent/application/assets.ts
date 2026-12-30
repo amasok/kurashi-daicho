@@ -16,6 +16,7 @@ import {
   type CalendarDate,
   comingDividends,
   currencyOf,
+  distributionOf,
   type Dividend,
   dollarTotal,
   dividendLogOf,
@@ -206,6 +207,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
       ...{ type, ...shownUnsorted(product) },
       ...{ code, sector, region, purity, highDividend, payoutRatio },
       ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
+      ...shownSettlement(product),
       profile: profile && { text: profile.text, on: profile.on },
       bond: shownBond(product),
     },
@@ -244,6 +246,16 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
     ...(isUsd && { dividendTotalInYen: yearlyYen }),
     dividendLog: product.dividendLog && dividendLogOf(product).slice(0, SHOWN.log).map(shownRecord),
     ...benefitsOf(product, held, percent),
+  };
+}
+
+/** 約定の日と決算日。銘柄の全部の持ち分に効く */
+function shownSettlement(product: AnyProduct) {
+  if (!hasRounds(product)) return {};
+  const paid = distributionOf(product.asset);
+  return {
+    ...(product.asset?.settlesNextDay && { settlesNextDay: true }),
+    ...(paid && { distributionDays: { day: paid.day, months: paid.months } }),
   };
 }
 
