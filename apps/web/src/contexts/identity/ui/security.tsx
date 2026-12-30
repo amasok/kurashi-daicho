@@ -10,8 +10,7 @@ import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { StandingSection } from './standing.tsx';
 import { RecoveryKeyForm } from './unlock.tsx';
-
-type Remote<T> = T | 'loading' | 'failed';
+import { type Remote, useRemote } from './use-remote.ts';
 
 /** 設定の「ログインと鍵」 */
 export function SecurityScreen({
@@ -395,29 +394,3 @@ function usableOf(
 
 const isFull = (summary: Remote<{ passkeys: readonly PasskeySummary[] }>) =>
   typeof summary === 'object' && summary.passkeys.length >= MAX_PASSKEYS;
-
-/** 端末には置かないので、出すたびにサーバーに聞く */
-export function useRemote<T>(
-  load: () => Promise<T>,
-  online: boolean,
-  /** 変わったら聞き直す。聞き直せなかったら、前のものを出し続ける */
-  trigger?: unknown,
-): Remote<T> {
-  const [value, setValue] = useState<Remote<T>>('loading');
-  useEffect(() => {
-    if (!online) return;
-    let stale = false;
-    load().then(
-      (found) => {
-        if (!stale) setValue(() => found);
-      },
-      () => {
-        if (!stale) setValue((known) => (known === 'loading' ? 'failed' : known));
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [load, online, trigger]);
-  return value;
-}

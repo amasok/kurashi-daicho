@@ -1,5 +1,5 @@
 import { type AgentLoosening, MAX_AGENT_TOKENS } from '@torisetsu/domain/agent';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Connection } from '../../identity/index.ts';
 import type { Agent, Agents, AgentsState } from '../application/agents.ts';
 import type { AgentErrorCode, AgentRest } from '../application/ports.ts';
@@ -255,21 +255,6 @@ function StopButton({
       <span role="status" className="visually-hidden">
         {busy && '処理しています'}
       </span>
-    </div>
-  );
-}
-
-/** 鍵を変えた後の画面に出す、つないでいるエージェントの案内。1 つもなければ出さない */
-export function StillConnected({ state, action }: { state: AgentsState; action: ReactNode }) {
-  const { list } = state;
-  if (typeof list !== 'object' || list.agents.length === 0) return null;
-  return (
-    <div className="note stack">
-      <p>
-        AI のエージェントを <strong>{list.agents.length} つ</strong>
-        つないでいます。いまの変更では止まらず、つながったままです。心当たりのないものがあれば、止めてください。
-      </p>
-      {action}
     </div>
   );
 }

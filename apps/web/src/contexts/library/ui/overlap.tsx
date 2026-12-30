@@ -27,7 +27,7 @@ import {
 } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const REASONS: Record<Overlap['origin'], string> = {
   device: 'つながっていない間に、ほかの端末でも同じ所を直していました。',

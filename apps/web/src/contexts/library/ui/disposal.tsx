@@ -21,7 +21,7 @@ import { isSupply } from '../application/supply-input.ts';
 import { faceOf } from '../application/assets.ts';
 import { Amount } from './amount.tsx';
 import { Question } from './confirm.tsx';
-import { usePanel } from './entry-sections.tsx';
+import { usePanel } from './sections.tsx';
 import { AmountField, DateField, EntryPanel, Radios, TextField, useEntryForm } from './fields.tsx';
 import { dateText, howText, partingOf, problemTextFor } from './messages.ts';
 import { ProblemText, useAction } from './parts.tsx';

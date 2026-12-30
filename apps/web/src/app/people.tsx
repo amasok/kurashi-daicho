@@ -9,9 +9,7 @@ import type {
 import { dateOf, KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/ui/parts.tsx';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { useRemote } from '../contexts/identity/ui/security.tsx';
-
-export const PEOPLE_PATH = '/settings/people';
+import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 
 const STATES: Record<AllowedPerson['state'], string> = {
   waiting: 'まだ登録していません',

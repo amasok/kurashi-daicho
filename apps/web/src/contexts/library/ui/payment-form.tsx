@@ -48,7 +48,7 @@ import {
   priceShown,
 } from './payment-currency.tsx';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const MISTAKES = {
   name: '何の支払いかを入れてください。',

@@ -5,15 +5,7 @@ import type { AgentInput } from '../application/sealed-token.ts';
 import { AgentsScreen, nameOf } from './agents.tsx';
 import { ConnectingScreen, NewAgentScreen } from './connect.tsx';
 import { PlacesScreen } from './places.tsx';
-
-export const AGENTS_PATH = '/settings/agents';
-const NEW_AGENT_PATH = '/settings/agents/new';
-
-/** 1 つのエージェントの、使った記録と国。ID のほかは開かない */
-const PLACES_PATH = /^\/settings\/agents\/([0-9a-f-]{36})$/;
-
-export const isAgentPath = (path: string): boolean =>
-  path === AGENTS_PATH || path === NEW_AGENT_PATH || PLACES_PATH.test(path);
+import { AGENTS_PATH, NEW_AGENT_PATH, PLACES_PATH } from './navigation.ts';
 
 /** つなぐときに選べる、共有の保管庫 */
 export interface AgentVault {

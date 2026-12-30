@@ -37,7 +37,7 @@ import {
   PaymentAmountField,
 } from './payment-currency.tsx';
 import { cycleOptions } from './payment-form.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const MISTAKES = {
   on: '日付を入れてください。',

@@ -39,7 +39,7 @@ import { calledName, dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { ODOMETER_MISTAKE, useOdometerCheck } from './odometer-check.ts';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const MISTAKES = {
   on: '給油した日を、今日までの日付で入れてください。',

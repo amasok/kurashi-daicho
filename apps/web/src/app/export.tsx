@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { HouseholdState } from '../contexts/household/index.ts';
 import type { Identity, IdentityState, OpenedAccount } from '../contexts/identity/index.ts';
 import { ProblemText } from '../contexts/identity/ui/parts.tsx';
-import { useRemote } from '../contexts/identity/ui/security.tsx';
+import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 import { RecoveryKeyForm } from '../contexts/identity/ui/unlock.tsx';
 import { distinctNames, type Library, type LibraryState } from '../contexts/library/index.ts';
 import { ExportScreen } from '../contexts/library/ui/export.tsx';

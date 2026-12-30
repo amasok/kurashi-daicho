@@ -16,14 +16,14 @@ import { isDeleted, isDisposed, type ProductEntry } from '../application/state.t
 import { literText } from '../application/vehicle-input.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { CostChart, LineChart } from './car-chart.tsx';
-import { HistoryRow, SectionHead } from './entry-sections.tsx';
+import { HistoryRow, SectionHead } from './sections.tsx';
 import { economyText, FuelYears } from './fuel.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, monthText, priceText, roundedUnitPrice } from './messages.ts';
 import { careRecordPath, fillPath, productPath } from './navigation.ts';
 import { BackBar, Heading, NotFound } from './parts.tsx';
 import { Icon } from './pictures.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import './car-log.css';
 
 /** 選んだ期間と、開いた所。1 件を直しに行っている間も、残しておく */

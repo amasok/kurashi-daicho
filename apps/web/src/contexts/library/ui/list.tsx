@@ -41,7 +41,7 @@ import { type Navigation, productPath } from './navigation.ts';
 import { Icon } from './pictures.tsx';
 import { useNow, useReminders } from './reminders.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
-import { WaitingMark } from './waiting.tsx';
+import { WaitingMark } from './waiting-mark.tsx';
 
 /** 一覧。種類と保管庫で絞れる。手放したものと解約済みの契約は、下に分けてまとめる */
 export function ListPane({

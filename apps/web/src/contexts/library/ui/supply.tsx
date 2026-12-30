@@ -13,7 +13,7 @@ import { type ReactNode, useState } from 'react';
 import { isDisposed, type WriteProblem } from '../application/state.ts';
 import { type ListedRise, listedRise, shownUnitPrice } from '../application/supply-input.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
-import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
+import { Done, HistoryRow, SectionHead, type SectionProps, usePanel } from './sections.tsx';
 import {
   calledName,
   dateText,
@@ -29,6 +29,7 @@ import { purchasePath, stockPath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';
 import { BoughtPanel } from './purchase-form.tsx';
 import { StockPanel } from './stock-form.tsx';
+import { BoughtButton } from './quick-buttons.tsx';
 
 /** はじめから見せる記録の数。残りは畳む */
 const SHOWN_PURCHASES = 10;
@@ -200,31 +201,6 @@ function Gap({
       )}
       <ProblemText problem={problem} text={problemText} />
     </div>
-  );
-}
-
-export function BoughtButton({
-  name,
-  disabled,
-  onOpen,
-}: {
-  name: string;
-  disabled: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-panel="bought"
-      className="button button-main button-small"
-      aria-label={`${oneLine(name)}を買った`}
-      aria-disabled={disabled}
-      onClick={() => {
-        if (!disabled) onOpen();
-      }}
-    >
-      買った
-    </button>
   );
 }
 

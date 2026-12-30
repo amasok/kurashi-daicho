@@ -31,7 +31,7 @@ import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor, quantityWith } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import { Moved, QuantityFields, useSeen } from './purchase-form.tsx';
 
 // 消耗品の、家にある量を入れる枠と、直す画面 (docs/supplies.md の「家にある量」)

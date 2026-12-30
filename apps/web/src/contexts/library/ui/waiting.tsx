@@ -20,30 +20,11 @@ import {
   progressText,
   refusalText,
   vaultName,
-  isSending,
-  waitingText,
 } from './messages.ts';
 import { DELETED_PATH, type Navigation, overlapPath, productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction } from './parts.tsx';
 import { Icon } from './pictures.tsx';
-
-/** 行に出す、まだ送っていない印 */
-export function WaitingMark({
-  waiting,
-  delivery,
-}: {
-  waiting: ProductEntry['waiting'];
-  delivery: Delivery;
-}) {
-  return (
-    waiting && (
-      <span className="waiting">
-        {isSending(waiting, delivery) && <span className="spinner" aria-hidden="true" />}
-        {waitingText(waiting, delivery)}
-      </span>
-    )
-  );
-}
+import { WaitingMark } from './waiting-mark.tsx';
 
 /** 送るのを待っていて、人に決めてもらうこと */
 export function WaitingNote({
