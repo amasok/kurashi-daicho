@@ -96,6 +96,19 @@ describe('受け取る', () => {
 });
 
 describe('使う', () => {
+  it('端末に控えられなくても、受け取った分は開いている間使え、何度も受け取り直さない', async () => {
+    let calls = 0;
+    const rates = createRates({
+      load: () => ((calls += 1), Promise.resolve([rate('2026-12-30', 16_000)])),
+      history: () => Promise.resolve([]),
+      memory: { load: () => null, save: () => undefined },
+      now: () => 1,
+    });
+    await rates.refresh();
+    await rates.refresh();
+    expect([calls, await rates.all()]).toEqual([1, [rate('2026-12-30', 16_000)]]);
+  });
+
   it('過去の分に、受け取った分を足す。過去の分は 1 度だけ読む', async () => {
     const { made, open } = device();
     const rates = open();
@@ -127,7 +140,7 @@ describe('使う', () => {
 it('開いていてつながっている間だけ受け取り、確かめ直すたびに呼ぶ', () => {
   let state: object = { view: { screen: 'entry' }, checks: 0 };
   let follow: () => void = () => undefined;
-  let calls = 0;
+  let [calls, reads, cached] = [0, 0, true];
   followRates(
     {
       state: () => state,
@@ -136,7 +149,11 @@ it('開いていてつながっている間だけ受け取り、確かめ直す�
         return () => undefined;
       },
     } as unknown as Identity,
-    { refresh: () => ((calls += 1), Promise.resolve()) },
+    {
+      refresh: () => ((calls += 1), Promise.resolve()),
+      all: () => ((reads += 1), Promise.reject(new Error('offline'))),
+    },
+    () => cached,
   );
   const move = (screen: string, connection: string, checks: number) => {
     state = { view: { screen, connection }, checks };
@@ -149,4 +166,9 @@ it('開いていてつながっている間だけ受け取り、確かめ直す�
   expect(move('open', 'online', 2)).toBe(2);
   expect(move('unlock', 'online', 2)).toBe(2);
   expect(move('open', 'online', 2)).toBe(3);
+  // 控えから返せない間は、ドル建てがあるかに関係なく、過去の分も読む
+  expect(reads).toBe(0);
+  cached = false;
+  move('open', 'online', 3);
+  expect(reads).toBe(1);
 });

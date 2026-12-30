@@ -40,12 +40,17 @@ const REFRESH_INTERVAL = 12 * 60 * 60 * 1000;
 export function createRates({ load, history, memory, now }: RatesPorts): Rates {
   const listeners = new Set<() => void>();
   let loading: Promise<void> | undefined;
+  /** 端末に控えられなくても、開いている間は使う */
+  let received: KeptRates | undefined;
   let past: Promise<readonly UsdRate[]> | undefined;
+
+  const keptRates = () => memory.load() ?? received;
 
   const receive = async () => {
     try {
       const rates = await load();
-      memory.save({ checkedAt: now(), rates });
+      received = { checkedAt: now(), rates };
+      memory.save(received);
     } catch {
       return;
     }
@@ -54,7 +59,7 @@ export function createRates({ load, history, memory, now }: RatesPorts): Rates {
 
   return {
     refresh() {
-      const kept = memory.load();
+      const kept = keptRates();
       // 時計が戻っていたときも、受け取り直す
       if (kept && Math.abs(now() - kept.checkedAt) < REFRESH_INTERVAL) return Promise.resolve();
       loading ??= receive().finally(() => {
@@ -68,7 +73,7 @@ export function createRates({ load, history, memory, now }: RatesPorts): Rates {
         past = undefined;
         throw error;
       });
-      return mergeRates(await past, memory.load()?.rates ?? []);
+      return mergeRates(await past, keptRates()?.rates ?? []);
     },
     subscribe(listener) {
       listeners.add(listener);

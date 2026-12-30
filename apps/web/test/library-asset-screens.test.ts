@@ -424,6 +424,26 @@ describe('ほかの画面', () => {
     for (const type of types) expect(csv).toContain(`"${typeName(type)}"`);
   });
 
+  it('新しい版が書いた資産の額は、書き出しの表で円にしない。JSON には残る', async () => {
+    const lots = [lot(1, { cost: 111 })];
+    const product = {
+      ...asset({ lots, quotes: [{ on: TODAY, price: 222, checkedAt: 1 }] }),
+      dividends: [{ id: id(2), month: 6, amount: 333, checkedAt: 1 }],
+      dividendLog: [{ id: id(3), on: TODAY, amount: 444, received: 555 }],
+      trades: [{ id: id(4), lotId: id(1), on: TODAY, kind: 'buy', quantity: 1, price: 666 }],
+      format: 2,
+    };
+    const { json, csv } = await exportedBy(
+      exportProducts(personalOnly([{ id: 'r1', product }]), 1, () => {
+        throw new Error('ファイルはない');
+      }),
+    );
+    expect(csv).toContain('ほしぞら自動車');
+    expect(csv).toContain('額は、アプリを新しくしてから書き出してください');
+    expect(csv).not.toMatch(/(111|222|333|444|555|666)/);
+    expect(JSON.parse(json)).toMatchObject({ products: [{ format: 2, lots }] });
+  });
+
   it('単位を、種類に合わせて書く', () => {
     expect([STOCK, { type: 'fund' }, GOLD, { type: 'other' }].map(pricedUnitText)).toEqual([
       ...['1 株', '1 万口', '1 g', '1 つ'],

@@ -1,6 +1,6 @@
 // 「海外株・ETF」を、海外株と ETF に分け直す (docs/assets.md)。値は架空のもの
 import { describe, expect, it } from 'vitest';
-import { editedByAgent, uncheckedItems } from './agent-mark.ts';
+import { editedByAgent, markItemChecked, uncheckedItems } from './agent-mark.ts';
 import { canChangeType, sortForeign, withAsset, withProfile } from './asset-record.ts';
 import {
   ASSET_TYPES,
@@ -130,6 +130,14 @@ describe('2 台の重なり', () => {
     },
   );
 
+  it('両方が同じほうを選び、片方がほかも直していれば、聞かずにまとめる', () => {
+    for (const type of ['stock-foreign', 'etf'] as const) {
+      const both = sorted(type, profile);
+      expect(merged(sorted(type), both).asset).toEqual(both.asset);
+      expect(merged(both, sorted(type)).asset).toEqual(both.asset);
+    }
+  });
+
   it('別のほうを選んだら、人に聞く', () => {
     const [mine, theirs] = [sorted('etf'), sorted('stock-foreign')];
     expect(mergeProducts({ base: old, mine, theirs })).toMatchObject({
@@ -169,6 +177,23 @@ describe('2 台の重なり', () => {
       expect(uncheckedItems(merged(other, byAgent))).toEqual(['asset']);
       expect(uncheckedItems(merged(byAgent, other))).toEqual(['asset']);
     }
+  });
+
+  it('元から印があり、人が確かめた間にエージェントが振り分けても、印が残る', () => {
+    const marked = editedByAgent(
+      old,
+      done(withAsset(old, { type: 'stock-foreign', code: 'YYYY' }, 5)),
+      '架空',
+      5,
+    );
+    const confirmed = markItemChecked(marked, 'asset');
+    const byAgent = editedByAgent(marked, sorted('etf', marked), '架空', 9);
+    expect(uncheckedItems(merged(confirmed, byAgent, marked))).toEqual(['asset']);
+    expect(uncheckedItems(merged(byAgent, confirmed, marked))).toEqual(['asset']);
+    // 振り分けたのが人なら、確かめたほうに従う
+    const byHuman = sorted('etf', marked);
+    expect(uncheckedItems(merged(confirmed, byHuman, marked))).toEqual([]);
+    expect(uncheckedItems(merged(byHuman, confirmed, marked))).toEqual([]);
   });
 
   it('人が振り分けている間にエージェントが会社のことを書いたら、その印も残る', () => {

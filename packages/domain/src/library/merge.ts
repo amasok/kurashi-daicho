@@ -468,14 +468,18 @@ function withSortedType(all: ProductVersions): {
   const other = sortedBy === 'mine' ? all.theirs : all.mine;
   const { asset } = all[sortedBy];
   const type = FOREIGN_TYPES.find((each) => each === asset?.type);
-  if (!type || isUnsorted(asset) || !isUnsorted(other.asset) || !canChangeType(other, type)) {
-    return { sorted: all };
-  }
+  if (!type || isUnsorted(asset)) return { sorted: all };
   const sort = (product: Product): Product =>
     product.asset && isUnsorted(product.asset)
       ? { ...product, asset: withForeignType(product.asset, type) }
       : product;
   const { base, mine, theirs } = all;
+  if (!isUnsorted(other.asset)) {
+    // 両方が同じほうを選んでいれば、元もそろえる。ほかの直しだけを比べる
+    const isSame = other.asset?.type === type;
+    return { sorted: isSame ? { base: base && sort(base), mine, theirs } : all };
+  }
+  if (!canChangeType(other, type)) return { sorted: all };
   return {
     sorted: { base: base && sort(base), mine: sort(mine), theirs: sort(theirs) },
     sortedBy,
@@ -548,7 +552,9 @@ function mergeAgent(
     const [marked, other] = left.includes(key) ? [theirs, mine] : [mine, theirs];
     const wasUnchecked = base !== UNKNOWN && uncheckedItems(base).includes(key);
     const isSorter = sortedBy !== undefined && marked === (sortedBy === 'mine' ? mine : theirs);
-    if (key === 'asset' && isSorter && !wasUnchecked) return true;
+    // 元も選び直した形にそろえてあるので、中身の違いには出ない。前から印があれば、エージェントが書いたかを時刻で見る
+    const wroteSince = (marked.agent?.at ?? -1) > ((base !== UNKNOWN && base.agent?.at) || -1);
+    if (key === 'asset' && isSorter && (!wasUnchecked || wroteSince)) return true;
     const { known, value } = itemValue(marked, key);
     if (!known) return !wasUnchecked;
     const isNew = !wasUnchecked || !isEqual(value, itemValue(base, key).value);

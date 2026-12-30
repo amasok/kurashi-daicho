@@ -182,7 +182,11 @@ export function startApp(): {
   });
   followIdentity(identity, library, agents, households);
   followReminder(identity, library, reminder, signals);
-  followRates(identity, rates);
+  followRates(
+    identity,
+    rates,
+    () => 'serviceWorker' in navigator && navigator.serviceWorker.controller !== null,
+  );
   const follow = () => {
     appLock.follow(identity.state());
   };
