@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AssetTotal } from '@torisetsu/domain/library';
+import { type AssetTotal, isCash } from '@torisetsu/domain/library';
 import type { AssetGroup } from '../application/assets.ts';
 import { heatmapOf, heatStep, type HeatTile } from '../application/heatmap.ts';
 import { Amount } from './amount.tsx';
@@ -11,6 +11,8 @@ import { Icon } from './pictures.tsx';
 /** `.heat-map` の高さと同じ */
 const HEIGHT = 430;
 const UNKNOWN = '増減は不明';
+/** 現金・預金だけの四角。買った額というものがない */
+const STILL = '現金・預金';
 
 const KEYS = [
   ['−25%', -0.25],
@@ -25,6 +27,8 @@ const KEYS = [
 const minus = (text: string): string => text.replace('-', '−');
 const gainText = (rate: number | undefined): string =>
   rate === undefined ? UNKNOWN : minus(rateText(rate));
+const isAllCash = (holdings: HeatTile['holdings']): boolean =>
+  holdings.every(({ entry }) => isCash(entry.product.asset));
 /** 一覧より細かい割合。小さい四角も比べられるように、小数 1 桁まで出す */
 const partText = (share: number): string =>
   share < 0.001 ? '0.1% 未満' : `${(share * 100).toFixed(1)}%`;
@@ -104,7 +108,7 @@ export function AssetHeatmap({
       <div
         className="heat-key"
         role="img"
-        aria-label="色の見方。増えたものは赤、減ったものは青で、1%、10%、25% を境に濃くなります。差が 1% より小さいものと、増減の分からないものは灰色です。"
+        aria-label="色の見方。増えたものは赤、減ったものは青で、1%、10%、25% を境に濃くなります。差が 1% より小さいものと、増減の分からないものと、現金・預金は灰色です。"
       >
         {KEYS.map(([text, rate]) => (
           <span key={text} className={`heat-${heatStep(rate)}`}>
@@ -117,7 +121,12 @@ export function AssetHeatmap({
           {tile ? (
             <>
               <strong>{nameOf(tile)}</strong>
-              <Facts group={tile.group} total={tile.total} whole={whole} />
+              <Facts
+                group={tile.group}
+                total={tile.total}
+                whole={whole}
+                isStill={isAllCash(tile.holdings)}
+              />
             </>
           ) : (
             '四角を押すと、ここに詳しい額が出ます。'
@@ -141,11 +150,16 @@ function Tile({
   const { x, y, group, total } = tile;
   const rate = total.gain?.rate;
   const name = nameOf(tile);
+  const isStill = isAllCash(tile.holdings);
   // となりとの間を空ける。極端に細いものは、なくならない分だけにする
   const [gapX, gapY] = [Math.min(1, tile.width / 4), Math.min(1, tile.height / 4)];
   const [width, height] = [tile.width - gapX * 2, tile.height - gapY * 2];
   const text = (
-    rate === undefined ? [UNKNOWN, '不明'] : [gainText(rate), gainText(rate).slice(0, 1)]
+    isStill
+      ? []
+      : rate === undefined
+        ? [UNKNOWN, '不明']
+        : [gainText(rate), gainText(rate).slice(0, 1)]
   ).find((each) => height >= 18 && widthOf(each) * 13 <= width - 4);
   const size = Math.max(
     13,
@@ -162,7 +176,7 @@ function Tile({
     >
       <span className="visually-hidden">
         {name}、{group}、<Amount value={total.value ?? 0} />、
-        {rate === undefined ? UNKNOWN : `買った額との差 ${gainText(rate)}`}
+        {isStill ? STILL : rate === undefined ? UNKNOWN : `買った額との差 ${gainText(rate)}`}
       </span>
       {width >= 50 && lines > 0 && (
         <span
@@ -186,7 +200,17 @@ function Tile({
 const widthOf = (text: string): number =>
   Array.from(text).reduce((sum, letter) => sum + (letter > '\u2fff' ? 1 : 0.66), 0);
 
-function Facts({ group, total, whole }: { group: string; total: AssetTotal; whole: Whole }) {
+function Facts({
+  group,
+  total,
+  whole,
+  isStill,
+}: {
+  group: string;
+  total: AssetTotal;
+  whole: Whole;
+  isStill: boolean;
+}) {
   const { value = 0, gain } = total;
   const uncosted = total.uncosted + total.unrated;
   return (
@@ -196,7 +220,11 @@ function Facts({ group, total, whole }: { group: string; total: AssetTotal; whol
       </span>
       <br />
       <span>
-        {gain?.rate === undefined ? UNKNOWN : `買った額との差 ${gainText(gain.rate)}`}
+        {isStill
+          ? STILL
+          : gain?.rate === undefined
+            ? UNKNOWN
+            : `買った額との差 ${gainText(gain.rate)}`}
         {gain?.rate !== undefined &&
           uncosted > 0 &&
           `（買った額かレートの分からない持ち分 ${String(uncosted)} つを除く）`}
@@ -232,7 +260,7 @@ function Links({
             <div>
               <strong>{calledName(entry.product)}</strong>
               <span>
-                <Facts group={group} total={total} whole={whole} />
+                <Facts {...{ group, total, whole }} isStill={isCash(entry.product.asset)} />
               </span>
             </div>
             <Icon name="forward" size={20} />

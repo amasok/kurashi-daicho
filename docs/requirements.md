@@ -10,7 +10,7 @@
 | リマインダー (最初の本番の後) | [stage-8.md](stage-8.md) |
 | 消耗品 (最初の本番の次の版) | [supplies.md](supplies.md) |
 | 定期メンテ、給油、車両情報 (消耗品と同じ版) | [care.md](care.md) |
-| 資産 (株・投資信託・債券・金・暗号資産) | [assets.md](assets.md) |
+| 資産 (株・投資信託・債券・金・暗号資産・現金と預金) | [assets.md](assets.md) |
 
 ## 登録するもの
 

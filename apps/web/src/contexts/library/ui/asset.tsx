@@ -17,6 +17,7 @@ import {
   daysBetween,
   isAtPar,
   isBond,
+  isCash,
   isDollar,
   isEmptied,
   isGold,
@@ -97,14 +98,16 @@ const SPACE = '\u3000';
 /** 種類と、株ならコード・セクター・地域、金なら純度 */
 export function assetLine(asset: Asset | undefined): string {
   if (!asset) return '';
-  const { code, sector, region, purity } = asset;
+  const { code, sector, region, purity, holder } = asset;
   return [
     typeName(asset),
-    ...(isGold(asset)
-      ? [purity && `純度 ${purity}`]
-      : isAtPar(asset)
-        ? ['個人向け国債']
-        : [code, !isBond(asset) && sector, region]),
+    ...(isCash(asset)
+      ? [holder]
+      : isGold(asset)
+        ? [purity && `純度 ${purity}`]
+        : isAtPar(asset)
+          ? ['個人向け国債']
+          : [code, !isBond(asset) && sector, region]),
   ]
     .flatMap((text) => (text ? [oneLine(text)] : []))
     .join(SPACE);

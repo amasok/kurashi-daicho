@@ -60,7 +60,7 @@ export const SAMPLES: readonly Product[] = [
   samples.everything,
   { ...samples.everything, kind: 'asset' },
   ...[samples.stock, samples.dollar, samples.bond, samples.gold, samples.fund, samples.supply],
-  ...[splitting, other, loan, todo],
+  ...[splitting, other, loan, todo, samples.cash],
 ];
 
 /** 読む所が迷いやすい値。記録として読めないものは、入れても使われない */
@@ -69,7 +69,18 @@ const VALUES: readonly Json[] = [
   ...[999_999_999, 1e10, 2 ** 53, 1e21, 1e300, -1e300, 8.64e15],
   ...['1900-01-01', '1999-12-31', '2024-02-29', '2026-12-30', '2026-12-31', '2999-12-31'],
   ...['1900-01', '2024-02', '2026-12', '2999-12', '02-29', '12-31', '00-00', '23:59', '99:99'],
-  ...['stock-jp', 'stock-foreign', 'etf', 'fund', 'gold', 'bond', 'crypto', 'other', 'foreign'],
+  ...[
+    'stock-jp',
+    'stock-foreign',
+    'etf',
+    'fund',
+    'gold',
+    'bond',
+    'crypto',
+    'other',
+    'foreign',
+    'cash',
+  ],
   ...['asset', 'car', 'home', 'contract', 'person', 'supply', 'todo', 'usd', 'jpy', 'eur'],
   ...['buy', 'sell', 'adjust', 'auto', 'renew', 'end', 'week', 'month', 'day', 'year'],
   ...['once', 'daily', 'weekly', 'monthly', 'amount', 'percent', 'thing', 'stock-split', 'split'],

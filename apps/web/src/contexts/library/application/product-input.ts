@@ -1,4 +1,6 @@
 import {
+  isCash,
+  setBalance,
   accepts,
   addLot,
   addPurchase,
@@ -43,6 +45,7 @@ import {
   toAsset,
   toLot,
 } from './asset-input.ts';
+import { type BalanceFields, balanceFields, isBlankBalance, toBalance } from './balance-input.ts';
 import { currencyPart, parsePayment, parsePrice } from './price.ts';
 import {
   isUnknown,
@@ -97,6 +100,8 @@ export interface FirstEntries {
   };
   /** 資産の、はじめの持ち分。何も入れなければ、作らない */
   readonly lot: LotFields;
+  /** 現金・預金の、はじめの残高。額が空なら、作らない */
+  readonly balance: BalanceFields;
   readonly dueOn: string;
   /** 続く支払いの金額か、消耗品に払った額 */
   readonly amount: string;
@@ -186,6 +191,7 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
       lot: careId(crypto.randomUUID()),
     },
     lot: lotFields(),
+    balance: balanceFields(undefined, today),
     stock: { quantity: '', unit: '' },
     ...{ dueOn: '', amount: '', boughtOn: today, every: 1, notifies: false, today },
   },
@@ -379,7 +385,7 @@ function withSupply(
   return typeof counted === 'string' ? null : counted;
 }
 
-/** 資産の銘柄のことと、登録のときの、はじめの持ち分を入れる */
+/** 資産の銘柄のことと、登録のときの、はじめの持ち分か残高を入れる */
 function withHolding(
   product: Product,
   { asset, first }: ProductInput,
@@ -388,7 +394,14 @@ function withHolding(
 ): Product | null {
   const named = withAsset(product, toAsset(asset, product.asset), now);
   if (typeof named === 'string') return null;
-  if (!isNew || !first || isBlankLot(first.lot, asset)) return named;
+  if (!isNew || !first) return named;
+  if (isCash(named.asset)) {
+    if (isBlankBalance(first.balance)) return named;
+    const balance = toBalance(first.balance, first.today);
+    const counted = typeof balance === 'string' ? balance : setBalance(named, balance, now);
+    return typeof counted === 'string' ? null : counted;
+  }
+  if (isBlankLot(first.lot, asset)) return named;
   if (lotMistake(first.lot, named.asset, first.today)) return null;
   const lot = toLot(first.ids.lot, first.lot, named.asset);
   const held = lot && addLot(named, lot, now);
@@ -486,7 +499,7 @@ function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit
 }
 
 /**
- * 決まりに合わない、はじめの項目。`id` は、保証の ID か、持ち分の欄の名前
+ * 決まりに合わない、はじめの項目。`id` は、保証の ID か、持ち分か残高の欄の名前
  * @param before 直す前の記録。前から入っている標準の量と、この版が知らない時刻の決まりは、断らずに残す
  */
 export function firstMistake(
@@ -511,6 +524,7 @@ export function firstMistake(
     | 'siteUrl'
     | 'leaveUrl'
     | 'lot'
+    | 'balance'
     | keyof AssetFields
     | ScheduleMistake;
   readonly id?: string;
@@ -530,8 +544,14 @@ export function firstMistake(
   if (accepts(input.kind, 'asset')) {
     const mistake = assetMistake(input.asset, before?.asset);
     if (mistake) return { item: mistake };
-    const { lot, today } = input.first ?? {};
+    const { lot, balance, today } = input.first ?? {};
+    if (isCash(input.asset)) {
+      const entered =
+        balance && today && !isBlankBalance(balance) ? toBalance(balance, today) : undefined;
+      if (typeof entered === 'string') return { item: 'balance', id: entered };
+    }
     const wrong =
+      !isCash(input.asset) &&
       lot &&
       today &&
       !isBlankLot(lot, input.asset) &&

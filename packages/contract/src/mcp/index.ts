@@ -8,7 +8,9 @@ import {
   DEADLINE_ACTIONS,
   DOCUMENT_TYPES,
   FUEL_TYPES,
+  hasLongNumber,
   holdDayOf,
+  isBalance,
   isDividendAmount,
   isHolding,
   isPayoutRatio,
@@ -21,6 +23,7 @@ import {
   isVisible,
   type Kind,
   MAX_ASSET_TEXT_LENGTH,
+  MAX_BALANCE,
   MAX_BENEFIT_NOTE_LENGTH,
   MAX_BENEFIT_STEPS,
   MAX_BENEFITS,
@@ -168,7 +171,7 @@ export const findProductsArgumentsSchema = z.strictObject(
     kind: kindSchema
       .optional()
       .describe(
-        'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金)',
+        'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・現金と預金)',
       ),
     buySoon: z
       .boolean('buySoon は true か false にしてください')
@@ -198,7 +201,7 @@ export const findPeopleArgumentsSchema = findProductsArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金)、person は人',
+      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・現金と預金)、person は人',
     ),
 });
 
@@ -492,12 +495,10 @@ const vehicleSchemas = {
 
 // 資産 (docs/assets.md の「エージェント」)。値の決まりは `packages/domain` の `asset.ts` と `dividend.ts` と同じ
 
-/** 番号が続くもの。口座や会員の番号とみなす。区切りには、ハイフンの代わりに入りやすい記号と長音も数える */
-const LONG_NUMBER = /\p{Nd}(?:[\s\p{Pd}\u2212ーｰ_./・･,，()（）]*\p{Nd}){5,}/u;
 const assetTextOf = (name: string) => lineOf(name, MAX_ASSET_TEXT_LENGTH);
 const unnumberedOf = (name: string, length = MAX_ASSET_TEXT_LENGTH) =>
   lineOf(name, length).refine(
-    (text) => !LONG_NUMBER.test(text),
+    (text) => !hasLongNumber(text),
     `${name} に、口座番号や会員番号は入れられません。番号を除いて渡してください`,
   );
 const YEN4 = (name: string) =>
@@ -589,10 +590,10 @@ const BOND_FIELDS = 'ratePercent・interestMonths・maturesOn・retail・floatin
 const BOND_ADD = `bond は ${BOND_FIELDS} だけで書き、ratePercent・interestMonths・maturesOn は必ず渡してください`;
 const BOND_CHANGE = `bond は ${BOND_FIELDS} だけで書いてください`;
 const ASSET_FACTS = 'code・sector・region・purity・highDividend・payoutRatio・profile・bond';
-const ASSET_ADD = `asset は type・currency・cheapCoin・${ASSET_FACTS} だけで書き、type は必ず渡してください`;
+const ASSET_ADD = `asset は type・currency・cheapCoin・${ASSET_FACTS}・holder・balance・balanceOn だけで書き、type は必ず渡し、balance と balanceOn は一緒に渡してください`;
 /** 後から選べる種類。海外株と ETF は分ける前のものだけ、暗号資産は「ほか」で入れたものだけ */
 const SORTED_TYPES = [...FOREIGN_TYPES, 'crypto'] as const;
-const ASSET_CHANGE = `asset は ${ASSET_FACTS} と、振り分けるときの type だけで書いてください。type は stock-foreign か etf か crypto です`;
+const ASSET_CHANGE = `asset は ${ASSET_FACTS}・holder と、振り分けるときの type だけで書いてください。type は stock-foreign か etf か crypto です`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe(
     '証券コード・ティッカーなど。暗号資産なら BTC などの記号。口座番号やアドレスではない',
@@ -604,7 +605,14 @@ const assetSchemas = {
   highDividend: z
     .boolean('asset の highDividend は true か false にしてください')
     .describe('高配当の銘柄として数えるか。人が決めるので、頼まれたときだけ渡す'),
+  holder: unnumberedOf('asset の holder').describe(
+    '現金・預金 (cash) だけ。だれのものか。家の中での呼び方。ほかの資産では、lots の holder に入れる',
+  ),
 };
+const BALANCE = (name: string) =>
+  `${name} は、0 から ${String(MAX_BALANCE)} までの整数 (円) にしてください`;
+/** 残高がないこともあるので、0 円も受ける */
+const balanceOf = (name: string) => z.number(BALANCE(name)).refine(isBalance, BALANCE(name));
 const WRAPPER = `lots の wrapper は ${WRAPPERS.join('・')} のどれかにしてください`;
 const SPLIT =
   'lots の split は on・weight・quantity・into・shop・fee だけで書き、on・weight・quantity は必ず渡してください';
@@ -767,7 +775,7 @@ export const addProductArgumentsSchema = z.strictObject(
     kind: kindSchema
       .optional()
       .describe(
-        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・暗号資産)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
+        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・暗号資産・現金と預金)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
       ),
     name: lineOf('name').describe('名前。製品なら「炊飯器」のような呼び方だけでもよい'),
     nickname: lineOf('nickname')
@@ -962,7 +970,7 @@ export const addProductArgumentsSchema = z.strictObject(
           type: z
             .enum(ASSET_TYPES, `asset の type は ${ASSET_TYPES.join('・')} のどれかにしてください`)
             .describe(
-              'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、crypto は暗号資産、other はほか。後から変えられない',
+              'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、crypto は暗号資産、cash は現金・預金 (口座 1 つを 1 つの資産にし、name に「生活費」「貯金」のような口座の呼び方を入れる。口座番号・支店名は入れない)、other はほか。後から変えられない',
             ),
           currency: z
             .enum(CURRENCIES, CURRENCY)
@@ -983,6 +991,13 @@ export const addProductArgumentsSchema = z.strictObject(
           highDividend: assetSchemas.highDividend.optional(),
           payoutRatio: payoutRatioSchema.optional(),
           profile: profileSchema.optional(),
+          holder: assetSchemas.holder.optional(),
+          balance: balanceOf('asset の balance')
+            .optional()
+            .describe('現金・預金 (cash) だけ。残高 (円)。株などの評価額を含む合計を入れない'),
+          balanceOn: dateOf('asset の balanceOn')
+            .optional()
+            .describe('いつの残高か。今日までの日。balance と一緒に渡す'),
           bond: z
             .strictObject(
               {
@@ -995,6 +1010,10 @@ export const addProductArgumentsSchema = z.strictObject(
             .optional()
             .describe('債券のこと。type が bond なら必ず渡し、ほかでは渡さない'),
         },
+        ASSET_ADD,
+      )
+      .refine(
+        ({ balance, balanceOn }) => (balance === undefined) === (balanceOn === undefined),
         ASSET_ADD,
       )
       .optional()
@@ -1065,7 +1084,7 @@ export const addPersonArgumentsSchema = addProductArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
+      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・現金と預金)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
     ),
 });
 
@@ -2025,6 +2044,7 @@ export const updateProductArgumentsSchema = z
             highDividend: assetSchemas.highDividend.optional(),
             payoutRatio: payoutRatioSchema.nullable().optional(),
             profile: profileSchema.nullable().optional(),
+            holder: assetSchemas.holder.nullable().optional(),
             bond: z
               .strictObject(bondSchemas, BOND_CHANGE)
               .partial()
@@ -2358,7 +2378,7 @@ const foundBenefitsSchema = z
 export const MAX_ASSET_UPDATES = 1;
 const UPDATES = `updates に入れられる資産は、1 回に ${String(MAX_ASSET_UPDATES)} つだけです。いくつもあれば、1 つずつ分けて呼んでください`;
 const UPDATE =
-  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked だけで書き、id と、price・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked のどれかを渡してください。price と priceOn は、いつも一緒に、earningsOn と earningsUndecided は片方だけを渡してください。benefits と removeBenefitIds に、同じ id を 2 つ入れないでください';
+  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked・balance・balanceOn だけで書き、id と、price・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked・balance のどれかを渡してください。price と priceOn、balance と balanceOn は、いつも一緒に、earningsOn と earningsUndecided は片方だけを渡してください。benefits と removeBenefitIds に、同じ id を 2 つ入れないでください';
 
 /** 1 つの資産で、1 度に渡せる、前の日の数。計算の CPU から決めた (docs/assets.md の「1 回の件数」) */
 export const MAX_PAST_DATES = 3;
@@ -2494,6 +2514,14 @@ export const updateAssetsArgumentsSchema = z.strictObject(
                 .describe(
                   '優待を調べて、変わっていないか、1 つもないと分かったら true。調べられなかったときは渡さない',
                 ),
+              balance: balanceOf('updates の balance')
+                .optional()
+                .describe(
+                  '現金・預金 (cash) だけ。いまの残高 (円)。0 円も正しい。その口座の預金か預り金の残高だけで、株や投資信託の評価額を含む合計を入れない。id と balanceOn のほかの項目とは、一緒に渡さない',
+                ),
+              balanceOn: dateOf('updates の balanceOn')
+                .optional()
+                .describe('いつの残高か。見た所に書かれた日。今日までの日'),
             },
             UPDATE,
           )
@@ -2513,8 +2541,11 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               benefits,
               removeBenefitIds,
               benefitsChecked,
+              balance,
+              balanceOn,
             }) =>
               (price === undefined) === (priceOn === undefined) &&
+              (balance === undefined) === (balanceOn === undefined) &&
               (priceChecked === undefined || price !== undefined) &&
               (earningsOn === undefined || earningsUndecided === undefined) &&
               [
@@ -2525,6 +2556,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
                   benefits,
                   removeBenefitIds?.[0],
                   benefitsChecked,
+                  balance,
                 ],
               ].some((value) => value !== undefined),
             UPDATE,

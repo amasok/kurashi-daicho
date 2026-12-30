@@ -27,6 +27,7 @@ export const ASSET_TYPES = [
   'bond',
   'gold',
   'crypto',
+  'cash',
   'other',
 ] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
@@ -38,6 +39,7 @@ export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
   bond: '債券',
   gold: '金',
   crypto: '暗号資産',
+  cash: '現金・預金',
   other: 'ほか',
 };
 export const isKnownAssetType = (type: string): type is AssetType =>
@@ -77,15 +79,17 @@ export const isKnownWrapper = (wrapper: string): wrapper is Wrapper =>
   WRAPPERS.some((known) => known === wrapper);
 /** 債券は、NISA と iDeCo では買えない */
 const BOND_WRAPPERS: readonly Wrapper[] = ['specific', 'general'];
-/** 選べる口座の区分。金と暗号資産にはない */
+/** 選べる口座の区分。金と暗号資産と現金にはない */
 export const wrappersFor = (asset: Pick<Asset, 'type'> | undefined): readonly Wrapper[] =>
-  isGold(asset) || isCrypto(asset) ? [] : isBond(asset) ? BOND_WRAPPERS : WRAPPERS;
+  isGold(asset) || isCrypto(asset) || isCash(asset) ? [] : isBond(asset) ? BOND_WRAPPERS : WRAPPERS;
 
 export const isGold = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'gold';
 export const isBond = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'bond';
 /** 暗号資産。数と値段は、`coin.ts` を通して、1 枚を単位にして見せる */
 export const isCrypto = (asset: Pick<Asset, 'type'> | undefined): boolean =>
   asset?.type === 'crypto';
+/** 現金・預金。持ち分も値段も持たず、残高だけを持つ (`balance.ts`) */
+export const isCash = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'cash';
 /** 株主優待があるのは、株だけ。ETF にはない */
 export const isStock = (asset: Pick<Asset, 'type'> | undefined): boolean =>
   asset?.type === 'stock-jp' || asset?.type === 'stock-foreign';
@@ -282,6 +286,8 @@ export interface LotFigures {
   readonly dollars?: DollarFigures;
   /** 全部売ったか分割したので、額のないもの。合計では、ないものとして扱う */
   readonly isEmpty?: boolean;
+  /** 現金・預金。買った額というものがないので、差には入れず、「買値が分からない」とも数えない */
+  readonly isCash?: boolean;
 }
 
 export interface DollarFigures {
@@ -333,7 +339,7 @@ export function assetTotal(all: readonly LotFigures[]): AssetTotal {
     cost: costed.length > 0 ? sum(costed) : undefined,
     gain: both.length > 0 ? { amount, rate: spent > 0 ? amount / spent : undefined } : undefined,
     unvalued: figures.length - valued.length,
-    uncosted: figures.length - costed.length - unrated,
+    uncosted: figures.filter((each) => !each.isCash).length - costed.length - unrated,
     unrated,
   };
 }

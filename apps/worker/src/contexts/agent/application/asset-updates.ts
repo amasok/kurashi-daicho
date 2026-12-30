@@ -17,6 +17,7 @@ import {
   type StaleItem,
   staleItemsOf,
   withRate,
+  isCash,
   enteredQuote,
   mayBeSplit,
   type MissingDividend,
@@ -59,6 +60,13 @@ import {
   touchesBenefits,
   withFoundBenefits,
 } from './benefits.ts';
+import {
+  type EnteredBalance,
+  shownStaleBalance,
+  type StaleName,
+  withGivenBalance,
+} from './balance-updates.ts';
+import type { GivenBalance, shownBalance } from './balances.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, writeEdit } from './edit-product.ts';
 import type { AgentSession, SealedProduct, ToolDependencies, WritingSession } from './ports.ts';
@@ -114,7 +122,7 @@ export async function listStaleAssets(
     today,
     assets: found.flatMap(({ sealed, product }) => {
       const shown = show(sealed.id, product);
-      return staleOf(sealed, shown, wholeOf(session, shown), at, today);
+      return [...staleOf(sealed, shown, wholeOf(session, shown), at, today)];
     }),
     unreadable: opened.filter(({ product }) => product === 'unreadable').length,
     cursor:
@@ -149,13 +157,14 @@ function staleOf(
   at: number,
   today: CalendarDate,
 ) {
+  if (whole && isCash(whole.asset)) return shownStaleBalance(id, whole, at, today);
   const items = staleItemsOf(product, at, today);
   const missing: readonly MissingDividend[] = whole ? missingDividends(whole, today) : [];
   const isUnchecked = whole ? needsBenefits(whole, at, today) : false;
   // 決算と一緒に優待も確かめてもらうので、比べられるように、古くなくても返す
   const benefits =
     whole && (isUnchecked || items.includes('earnings')) ? foundBenefitsOf(whole) : undefined;
-  const stale = [
+  const stale: readonly StaleName[] = [
     ...items,
     ...(missing.length > 0 ? (['dividendPaid'] as const) : []),
     ...(isUnchecked ? (['benefits'] as const) : []),
@@ -191,7 +200,7 @@ export interface PastPrice {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない */
-export interface AssetUpdate extends FoundBenefits {
+export interface AssetUpdate extends FoundBenefits, GivenBalance {
   readonly id: string;
   /** 渡した額の通貨 */
   readonly currency?: Currency | undefined;
@@ -244,6 +253,12 @@ export type AssetUpdateRefusal =
   | 'paid-dividends-hidden'
   /** 値段の更新だけのトークンが、株主優待のことを渡した */
   | 'benefits-hidden'
+  /** 値段の更新だけのトークンが、現金・預金の残高を渡した */
+  | 'balance-hidden'
+  /** 現金・預金ではないものに、残高を渡した */
+  | 'not-cash'
+  /** 渡した日が、いまの残高の日より前 */
+  | 'older-balance'
   | (typeof EARNINGS_PROBLEMS)[EarningsProblem]
   /** 例外が出た。書けたかどうかは分からない */
   | 'write-failed';
@@ -255,12 +270,16 @@ type Result = { readonly id: string } & (
       readonly ignored?: readonly string[];
       /** まだ値段の要る日。続けて呼べば済むように返す */
       readonly pastDates?: ReturnType<typeof shownPastDates>;
+      /** 入れた残高と、前の残高との差。桁の間違いに気づけるように返す */
+      readonly balance?: EnteredBalance;
     }
   | {
       readonly status: 'refused';
       readonly refusal: AssetUpdateRefusal;
       /** 値段を比べた、前の値段 */
       readonly last?: ReturnType<typeof shownQuote>;
+      /** 日付を比べた、いまの残高 */
+      readonly lastBalance?: ReturnType<typeof shownBalance>;
       /** 断るもとになった、頼んだ日 */
       readonly date?: string | undefined;
     }
@@ -283,6 +302,9 @@ export async function updateAssets(
   }
   if (refusesAssets(uncounted) && updates.some(touchesBenefits)) {
     return { refusal: 'benefits-hidden' } as const;
+  }
+  if (refusesAssets(uncounted) && updates.some(({ balance }) => balance !== undefined)) {
+    return { refusal: 'balance-hidden' } as const;
   }
   const { sessions, now } = dependencies;
   const at = now();
@@ -329,6 +351,25 @@ async function updateOne(
     if (typeof product === 'string') return refuse(product);
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
 
+    const cash = isCash(product.asset) ? wholeOf(session, product) : undefined;
+    if (cash) {
+      const { id, currency, balance: amount, balanceOn, ...others } = given;
+      if (Object.values(others).some((value) => value !== undefined)) return refuse('only-balance');
+      const amounts = { currency, balance: amount, balanceOn };
+      const entered = withGivenBalance(cash, amounts, today, at);
+      if ('refusal' in entered) return { status: 'refused', ...entered } as const;
+      const { after, balance } = entered;
+      if (after === cash) return { status: 'unchanged', balance } as const;
+      const target = { id, version: sealed.version, at };
+      const written = await writeEdit(dependencies, session, token, keys, {
+        ...{ ...target, action: 'edit', before: cash, after },
+      });
+      if (written === 'conflict') continue;
+      return 'refusal' in written
+        ? refuse(written.refusal)
+        : ({ status: 'written', balance } as const);
+    }
+    if (given.balance !== undefined) return refuse('not-cash');
     const update = inUnits(product, given);
     if (typeof update === 'string') return refuse(update);
     const hasPrice = update.price !== undefined || update.dates !== undefined;
@@ -485,8 +526,8 @@ const isJump = (price: number, last: number): boolean => price > last * 2 || pri
 function applyUpdate(
   product: Product,
   shown: Product,
-  // 通貨と優待は `updateOne` が、日ごとの値段は `withPastPrices` が使う
-  update: Omit<AssetUpdate, 'id' | 'currency' | 'dates' | keyof FoundBenefits>,
+  // 通貨と優待と残高は `updateOne` が、日ごとの値段は `withPastPrices` が使う
+  update: Omit<AssetUpdate, 'id' | 'currency' | 'dates' | keyof FoundBenefits | keyof GivenBalance>,
   benefits: BenefitChanges | undefined,
   today: CalendarDate,
   at: number,

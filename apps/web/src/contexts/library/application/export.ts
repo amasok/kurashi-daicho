@@ -9,6 +9,7 @@ import {
   comingSplits,
   dividendLogOf,
   enteredQuotes,
+  isCash,
   documentsInUse,
   type DocumentType,
   fillsOf,
@@ -674,6 +675,14 @@ const COLUMNS: readonly {
         )
         .join('\n'),
   },
+  {
+    header: '残高',
+    value: ({ product }) =>
+      [...(product.balances ?? [])]
+        .sort((a, b) => (a.on < b.on ? -1 : 1))
+        .map(({ on, amount }) => `${on} ${String(amount)} 円`)
+        .join('\n'),
+  },
 ];
 
 function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): string {
@@ -701,6 +710,7 @@ const withoutUnknownMoney = <T extends Product | NewerProduct>(product: T): T =>
         trades: [],
         tradeSums: [],
         quotes: [],
+        balances: [],
         stockSplits: [],
         dividends: [],
         dividendLog: [],
@@ -721,10 +731,11 @@ const usdSenText = (asset: Asset | undefined, sen: number | undefined): string |
 
 const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   if (!asset) return '';
-  const { code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
+  const { code, sector, region, purity, holder, profile, highDividend, payoutRatio } = asset;
   return [
     assetTypeName(asset),
     isDollar(asset) && 'ドル建て',
+    isCash(asset) && holder !== undefined && `${oneLine(holder)}の分`,
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,

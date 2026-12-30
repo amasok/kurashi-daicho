@@ -332,6 +332,8 @@ const assetQueryOf = ({ asset, lots = [], dividends, benefits = [] }: ProductToA
         [asset.bond.retail, asset.bond.floating],
       ]
     : []),
+  // 現金・預金でなければ、前の版と同じ並びにする
+  ...(asset?.type === 'cash' ? [[asset.holder, asset.balance, asset.balanceOn]] : []),
   // 円なら、前の版と同じ並びにする
   ...(asset?.cheapCoin ? [asset.cheapCoin] : []),
   ...(asset?.currency === 'usd' ? [[asset.currency, lots.map(({ usdRate }) => usdRate)]] : []),

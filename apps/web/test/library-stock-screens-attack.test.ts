@@ -95,7 +95,7 @@ describe('範囲の境', () => {
     );
     expect(csv.split('\r\n')).toHaveLength(3);
     expect(
-      csv.split('\r\n')[1]?.endsWith(',"2026-12-27 2 "",=1+1 @","","",,,"","","","","","",""'),
+      csv.split('\r\n')[1]?.endsWith(',"2026-12-27 2 "",=1+1 @","","",,,"","","","","","","",""'),
     ).toBe(true);
   });
 });

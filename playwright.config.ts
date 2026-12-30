@@ -7,7 +7,7 @@ process.env.TZ = TIME_ZONE;
 const PORT = 8790;
 const WORKER = `http://localhost:${String(PORT)}`;
 // テストごとに違うアドレスを使えるように、多めに許す
-const EMAILS = Array.from({ length: 482 }, (_, index) => `e2e-${String(index + 1)}@example.com`);
+const EMAILS = Array.from({ length: 484 }, (_, index) => `e2e-${String(index + 1)}@example.com`);
 
 export default defineConfig({
   testDir: 'e2e',

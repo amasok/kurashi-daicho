@@ -6,6 +6,7 @@ import {
   isBarCount,
   isBarWeight,
   isBond,
+  isCash,
   isCrypto,
   isGold,
   isHolding,
@@ -119,6 +120,7 @@ const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 /**
  * 種類を替えると、入っている数と値段の意味が変わるか。株の数は、金の本数にも、投資信託の口数にもならない。
  * 持ち分も値段も配当もなければ、自由に替えられる。株主優待があれば、株でない種類には替えられない。
+ * 現金・預金は、ほかの種類とまったく違う形なので、入れた後は、どちらの向きにも替えられない。
  * 暗号資産には、「ほか」で入れたものだけを、入っている数と値段のまま替えられる。配当は使わないので、あれば替えられない
  */
 export const canChangeType = (
@@ -138,9 +140,11 @@ export const canChangeType = (
   !asset ||
   asset.type === type ||
   // ドルの数は、円だけの種類には残せない
-  ((asset.currency === undefined ||
-    takesCurrency({ type }) ||
-    !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
+  (!isCash(asset) &&
+    !isCash({ type }) &&
+    (asset.currency === undefined ||
+      takesCurrency({ type }) ||
+      !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
     (benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
     // 替えると、分割を直すことも消すこともできなくなる
     (stockSplits.length === 0 || takesStockSplits({ type })) &&
@@ -198,6 +202,10 @@ export function withAsset(
   if (texts.some(([name, text]) => !fits(text, MAX_ASSET_TEXT_LENGTH, before?.[name]))) {
     return 'invalid';
   }
+  const holder = lineOf(input.holder);
+  if (!fits(holder, MAX_ASSET_TEXT_LENGTH, before?.holder)) return 'invalid';
+  // 現金・預金は、だれのものかだけを持つ
+  if (isCash({ type }) ? texts.some(([, text]) => text !== '') : holder !== '') return 'invalid';
   const currency = takesCurrency(input)
     ? (input.currency ?? currencyOf(before))
     : (input.currency ?? 'jpy');
@@ -210,7 +218,7 @@ export function withAsset(
   const asset = {
     ...without(before ?? {}, [
       ...ASSET_TEXTS,
-      'currency',
+      ...(['currency', 'holder'] as const),
       ...(isKept ? [] : TYPE_FIELDS),
       ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
       ...(isCrypto({ type }) ? DIVIDEND_FIELDS : []),
@@ -223,6 +231,7 @@ export function withAsset(
     // 前の版は、暗号資産の `per` の初めの値を知らないので、1 でも残す
     ...((isCrypto({ type }) || (!isKept && per !== 1)) && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
+    ...(holder && { holder }),
   };
   return sized(product, {
     ...markItemChecked(product, 'asset'),
@@ -336,7 +345,8 @@ export function withProfile(
 ): Product | 'invalid' | 'too-large' {
   const { asset } = product;
   const text = given.trim();
-  if (!asset || !fits(text, MAX_PROFILE_LENGTH, asset.profile?.text)) return 'invalid';
+  if (!asset || isCash(asset) || !fits(text, MAX_PROFILE_LENGTH, asset.profile?.text))
+    return 'invalid';
   return sized(product, {
     ...markItemChecked(product, 'asset'),
     asset: {
@@ -348,8 +358,8 @@ export function withProfile(
 }
 
 export function addLot(product: Product, input: LotInput, now: number): Product | AssetProblem {
-  const { lots = [] } = product;
-  if (!accepts(kindOf(product), 'asset')) return 'invalid';
+  const { asset, lots = [] } = product;
+  if (!accepts(kindOf(product), 'asset') || isCash(asset)) return 'invalid';
   if (lots.some(({ id }) => id === input.id)) return 'changed';
   if (lots.length >= MAX_LOTS) return 'too-many';
   const lot = toLot(product, input, undefined);
@@ -596,6 +606,7 @@ export function setQuote(
 ): Product | AssetProblem {
   const { quotes = [] } = product;
   if (!accepts(kindOf(product), 'asset') || isAtPar(product.asset)) return 'invalid';
+  if (isCash(product.asset)) return 'invalid';
   const source = quotes.find(({ on }) => on === (before ?? quote.on));
   if (before !== undefined && !source) return 'changed';
   if (!isUnitPrice(quote.price) && quote.price !== source?.price) return 'invalid';

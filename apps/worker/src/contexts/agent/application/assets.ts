@@ -31,6 +31,7 @@ import {
   heldLots,
   isEqual,
   isBond,
+  isCash,
   isCheapCoin,
   isCrypto,
   isDollar,
@@ -62,6 +63,7 @@ import {
   replaceTrade,
   type RoundProblem,
   sameToAgent,
+  setBalance,
   setDividends,
   shownPrice,
   shownQuantity,
@@ -92,6 +94,7 @@ import {
   benefitsOf,
   isEmptyingBenefits,
 } from './benefits.ts';
+import { cashOf, cashSummary, type GivenBalance, hasAccountNumber } from './balances.ts';
 import { changed, newCareId } from './care.ts';
 import { compact } from './change-items.ts';
 import { senOf, shownRate, usdSenFor, yenOfSen } from './rates.ts';
@@ -221,6 +224,7 @@ const totalOf = (
 export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
+  if (isCash(asset)) return cashSummary(product, today);
   const { type, code, highDividend } = asset;
   return {
     asset: {
@@ -235,6 +239,7 @@ export function assetSummary(product: AnyProduct, today: CalendarDate, rate?: Us
 export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
   const { asset } = product;
   if (!asset || !holdsAsset(product)) return {};
+  if (isCash(asset)) return cashOf(product, today);
   const { type, code, sector, region, purity, highDividend, payoutRatio, profile } = asset;
   const isUsd = isDollar(asset);
   const figures = figuresOf(product, today, rate);
@@ -403,6 +408,8 @@ interface AssetFacts {
   readonly sector?: Given<string>;
   readonly region?: Given<string>;
   readonly purity?: Given<string>;
+  /** 現金・預金だけ。だれのものか */
+  readonly holder?: Given<string>;
   readonly highDividend?: boolean | undefined;
   /** % */
   readonly payoutRatio?: Given<number>;
@@ -480,13 +487,14 @@ export interface AssetChanges extends BenefitChanges {
 
 export interface AssetToAdd extends Omit<AssetChanges, 'asset' | 'currency'> {
   readonly asset?:
-    | (Omit<AssetFacts, 'type'> & {
-        readonly type: AssetType;
-        /** 値段・買値・配当の通貨。なければ円 */
-        readonly currency?: Currency | undefined;
-        /** 暗号資産だけ。1 枚の値段が安いので、値段を細かく持つ */
-        readonly cheapCoin?: boolean | undefined;
-      })
+    | (Omit<AssetFacts, 'type'> &
+        GivenBalance & {
+          readonly type: AssetType;
+          /** 値段・買値・配当の通貨。なければ円 */
+          readonly currency?: Currency | undefined;
+          /** 暗号資産だけ。1 枚の値段が安いので、値段を細かく持つ */
+          readonly cheapCoin?: boolean | undefined;
+        })
     | undefined;
 }
 
@@ -504,6 +512,10 @@ export type AssetRefusal =
   | 'too-fine'
   /** 配当の記録があるので、暗号資産にできない */
   | 'dividends-on-crypto'
+  /** 現金・預金に、残高のほかのことをしようとした */
+  | 'only-balance'
+  /** 現金・預金の名前・呼び名・メモに、口座番号らしい数字がある */
+  | 'account-number'
   /** 振り分けのほかで、種類を変えようとした */
   | 'fixed-type'
   /** 株主優待があるので、ETF にできない */
@@ -651,14 +663,30 @@ export function withNewAsset(
 ): Product | AssetRefusal {
   if (!asset) return 'invalid-asset';
   // 残りの `facts` と `changes` は、`applyAsset` が取り出す
-  const { type, currency, cheapCoin, bond: given, ...facts } = asset;
+  const { type, currency, cheapCoin, bond: given, balance, balanceOn, ...facts } = asset;
   const bond = bondInput(given, undefined);
   if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
   if (cheapCoin && !isCrypto({ type })) return 'invalid-asset';
+  const { name, nickname, note, links = [] } = product;
+  const texts = [name, nickname, note, ...links.map((link) => link.name)];
+  if (hasAccountNumber({ type }, texts)) return 'account-number';
   const typed = assetProblemOr(withAsset(product, { type, currency, cheapCoin, bond }, at));
-  return typeof typed === 'string'
-    ? typed
-    : applyAsset(typed, { asset: facts, ...changes }, today, at, usdSenOn);
+  if (typeof typed === 'string') return typed;
+  const entered = withFirstBalance(typed, { balance, balanceOn }, today, at);
+  return typeof entered === 'string'
+    ? entered
+    : applyAsset(entered, { asset: facts, ...changes }, today, at, usdSenOn);
+}
+
+function withFirstBalance(
+  product: Product,
+  { balance: amount, balanceOn }: GivenBalance,
+  today: CalendarDate,
+  at: number,
+): Product | AssetRefusal {
+  if (amount === undefined || balanceOn === undefined) return product;
+  if (balanceOn > today) return 'future-date';
+  return assetProblemOr(setBalance(product, { on: balanceOn as CalendarDate, amount }, at));
 }
 
 /**
@@ -781,13 +809,14 @@ function changedFacts(
   const { bond, highDividend, payoutRatio, profile, ...names } = facts;
   if (!asset || (bond && !isBond(asset))) return 'invalid-asset';
   const { type } = asset;
-  const { code, sector, region, purity, ...rest } = names;
+  const { code, sector, region, purity, holder, ...rest } = names;
   allRead(rest);
   const texts = {
     code: changed(code, asset.code),
     sector: changed(sector, asset.sector),
     region: changed(region, asset.region),
     purity: changed(purity, asset.purity),
+    holder: changed(holder, asset.holder),
     ...(bond && { bond: bondInput(bond, bondOf(asset)) }),
   };
   let after = assetProblemOr(withAsset(product, { type, ...texts }, at));

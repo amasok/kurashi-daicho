@@ -9,6 +9,7 @@ import {
   QuoteScreen,
   SplitScreen,
 } from './asset-form.tsx';
+import { BalanceScreen } from './balance-form.tsx';
 import type { AssetSearch } from './asset-filter.tsx';
 import { AskedScreen } from './asked-form.tsx';
 import { type CarLogProps, CarLogScreen } from './car-log.tsx';
@@ -232,6 +233,15 @@ const EDITS: Drawings<EditName, Editing> = {
     <QuoteScreen
       {...screen}
       key={`quote ${String(route.entryId)}`}
+      entry={entry}
+      on={route.entryId}
+      today={today}
+    />
+  ),
+  balance: (route, { screen, entry, today }) => (
+    <BalanceScreen
+      {...screen}
+      key={`balance ${String(route.entryId)}`}
       entry={entry}
       on={route.entryId}
       today={today}

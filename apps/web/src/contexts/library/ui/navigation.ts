@@ -164,6 +164,8 @@ const SCREENS = {
   'stock-split': form(`${RECORD}/stock-splits/:entryId`, { ...ID, entryId: orNew(SHORT_ID) }),
   /** 資産の値段を、1 つずつ入れるか直す画面 */
   quote: form(`${RECORD}/quotes/:entryId`, { ...ID, entryId: orNew(LOT_OR_DAY) }),
+  /** 現金・預金の残高を、1 つずつ入れるか直す画面 */
+  balance: form(`${RECORD}/balances/:entryId`, { ...ID, entryId: orNew(DAY) }),
   /** 配当を足すか、直す画面。入った額は 1 つずつ */
   dividend: form(`${RECORD}/dividends/:entryId`, {
     ...ID,
@@ -288,6 +290,8 @@ export const paymentPath = (id: string, entryId = 'new'): string =>
   pathTo('payment', { id, entryId });
 export const carePath = (id: string, entryId = 'new'): string => pathTo('care', { id, entryId });
 export const lotPath = (id: string, entryId = 'new'): string => pathTo('lot', { id, entryId });
+export const balancePath = (id: string, entryId = 'new'): string =>
+  pathTo('balance', { id, entryId });
 export const quotePath = (id: string, entryId = 'new'): string => pathTo('quote', { id, entryId });
 export const dividendPath = (id: string, entryId = 'new'): string =>
   pathTo('dividend', { id, entryId });

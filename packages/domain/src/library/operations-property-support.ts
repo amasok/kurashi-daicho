@@ -103,6 +103,12 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
     const quote = pick(product.quotes, at);
     return quote && library.removeQuote(product, quote.on, now);
   },
+  'set a balance': (product, each, now) =>
+    library.setBalance(product, { on: dayOf(each), amount: each.count }, now),
+  'remove a balance': (product, { at }, now) => {
+    const balance = pick(product.balances, at);
+    return balance && library.removeBalance(product, balance.on, now);
+  },
   'record a dividend': (product, each, now) =>
     library.addDividendRecord(
       product,
@@ -167,7 +173,10 @@ const operated = (
 /** 同じ記録から、2 台で別々に操作したもの */
 export const operatedVersions = fc
   .tuple(
-    fc.constantFrom(samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond, other),
+    fc.constantFrom(
+      ...[samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond, samples.cash],
+      other,
+    ),
     fc.array(operation, { maxLength: 6 }),
     fc.array(operation, { maxLength: 3 }),
     fc.array(operation, { maxLength: 3 }),
