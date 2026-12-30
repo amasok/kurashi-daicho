@@ -477,7 +477,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
           ({ payment, amount, every }) =>
             `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)`,
         )
-        .join('\n'),
+        .join('\n') +
+        (!isKnownFormat(product) && (product.payments ?? []).length > 0 ? UPDATE_FIRST : ''),
     product.disposedOn,
     howText(disposalOf(product)?.how),
     disposalOf(product)?.amount,
@@ -562,8 +563,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     product.place,
     disposalOf(product)?.note,
-    assetText(product) +
-      (hasUnknownMoney(product) ? '\n額は、アプリを新しくしてから書き出してください' : ''),
+    assetText(product) + (hasUnknownMoney(product) ? `\n${UPDATE_FIRST}` : ''),
     heldLots(product)
       .map((lot) => lotText(product, lot))
       .join('\n'),
@@ -614,6 +614,9 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
   ]);
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
+
+/** 新しい版が書いた記録の、額の代わりに書く */
+const UPDATE_FIRST = '額は、アプリを新しくしてから書き出してください';
 
 /** 新しい版が書いた資産は、数の単位 (通貨など) が分からない。表に、円として書かない。JSON にはそのまま入る */
 const withoutUnknownMoney = <T extends Product | NewerProduct>(product: T): T =>

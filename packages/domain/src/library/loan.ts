@@ -1,4 +1,5 @@
 import type { CalendarDate } from './calendar-date.ts';
+import { isKnownFormat } from './currency.ts';
 import { currentPriceEntry, paymentDays } from './money.ts';
 import { type Loan, MAX_PRICE, type NewerProduct, type Payment, type Product } from './product.ts';
 
@@ -51,7 +52,7 @@ export type LoanEstimate =
 
 /**
  * ローンの残りと、次の返済の元金と利息の目安
- * @returns ローンでなければ undefined
+ * @returns ローンでないか、知らない `format` で額の単位が分からなければ undefined
  */
 export function loanEstimate(
   product: Product | NewerProduct,
@@ -59,7 +60,7 @@ export function loanEstimate(
   today: CalendarDate,
 ): LoanEstimate | undefined {
   const { loan } = payment;
-  if (!loan) return undefined;
+  if (!loan || !isKnownFormat(product)) return undefined;
   if (!isUsable(loan)) return unknown('broken');
   if (loan.on > today) return unknown('future');
   let { balance } = loan;

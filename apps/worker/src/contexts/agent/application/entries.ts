@@ -14,6 +14,7 @@ import {
   historyOf,
   initialMonths,
   isEqual,
+  isKnownFormat,
   isPeriod,
   isSameName,
   type Kind,
@@ -78,10 +79,16 @@ export function payingNow(product: AnyProduct, today: CalendarDate) {
   return paying.length > 0 ? paying : undefined;
 }
 
+/** 新しい版が書いた支払いは、額の単位 (通貨など) が分からない。円とみなして渡さず、払っていないとも思わせない */
+export const shownUnknownAmounts = (product: AnyProduct) =>
+  !isKnownFormat(product) && (product.payments ?? []).length > 0 ? { amountsUnknown: true } : {};
+
 export function entriesOf(product: AnyProduct, today: CalendarDate) {
   const { cancellation, history } = product;
   const showsNotes = accepts(kindOf(product), 'note');
   const disposal = disposalOf(product);
+  /** 額を円として渡してよいか。支払いの `amount` は、`currentPrice` が同じ決まりで外す */
+  const isKnown = isKnownFormat(product);
   return {
     deadlines: product.deadlines?.map((deadline) => {
       const { id, name, dueOn, months } = deadline;
@@ -97,10 +104,13 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
       const { amount, every } = currentPrice(own, id, today) ?? {};
       return {
         ...{ id, name, amount, every, deadlineId, stoppedOn },
-        loan: loan && {
-          ...{ balance: loan.balance, on: loan.on, ratePercent: percentOfRate(loan.rate) },
-          estimate: loanEstimate(own, payment, today),
-        },
+        loan:
+          loan && isKnown
+            ? {
+                ...{ balance: loan.balance, on: loan.on, ratePercent: percentOfRate(loan.rate) },
+                estimate: loanEstimate(own, payment, today),
+              }
+            : undefined,
       };
     }),
     history:
@@ -109,7 +119,8 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
         .reverse()
         .slice(0, SHOWN_HISTORY)
         .map(({ id, on, deadlineId, previousDueOn, paymentId, amount, every, note }) => ({
-          ...{ id, on, deadlineId, previousDueOn, paymentId, amount, every },
+          ...{ id, on, deadlineId, previousDueOn, paymentId },
+          ...(isKnown && { amount, every }),
           note: showsNotes ? note : undefined,
         })),
     cancellation: cancellation && {

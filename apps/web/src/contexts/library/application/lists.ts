@@ -24,6 +24,7 @@ import {
   sumOf,
   supplyOutlook,
   totalsOf,
+  unknownPayments,
   withoutExpired,
 } from '@torisetsu/domain/library';
 import { isAsset } from './asset-input.ts';
@@ -236,6 +237,8 @@ export interface MoneyList {
   readonly paying: readonly PayingRow[];
   /** いま払っているものの金額が変わった記録。新しい順。これから変わるものも入る */
   readonly changes: readonly ChangeRow[];
+  /** 新しい版が書いたので額が分からず、どれにも入れていない支払いの数 */
+  readonly unknown: number;
 }
 
 /** 払っているものは、記録ごとに 1 つにまとめる。金額が変わった記録は、支払いごとに分けて出す */
@@ -275,6 +278,7 @@ export function listMoney(all: readonly ListItem[], today: CalendarDate): MoneyL
           .map((change) => ({ entry, payment, ...change })),
       )
       .sort((a, b) => compare(b.on, a.on)),
+    unknown: items.reduce((sum, { entry }) => sum + unknownPayments(entry.product, today), 0),
   };
 }
 

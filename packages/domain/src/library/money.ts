@@ -1,4 +1,5 @@
 import { addMonths, type CalendarDate, calendarMonthsBetween } from './calendar-date.ts';
+import { isKnownFormat } from './currency.ts';
 import { isPeriod } from './deadlines.ts';
 import { historyOf, smallestOf } from './history.ts';
 import {
@@ -34,16 +35,27 @@ export interface AmountChange extends Price {
   readonly difference: number | undefined;
 }
 
-/** 続く支払いの、金額の記録。古い順。`paymentId`・`amount`・`every` がそろわないものは入れない */
+/**
+ * 続く支払いの、金額の記録。古い順。`paymentId`・`amount`・`every` がそろわないものは入れない。
+ * 知らない `format` の記録は、額の単位 (通貨など) が分からないので、1 つもないものとする
+ */
 const amountsOf = (product: AnyProduct, paymentId: string): AmountEntry[] =>
-  historyOf(product).filter(
-    (entry): entry is AmountEntry =>
-      entry.paymentId === paymentId &&
-      Number.isInteger(entry.amount) &&
-      Number(entry.amount) >= 0 &&
-      Number(entry.amount) <= MAX_PRICE &&
-      isPeriod(entry.every),
-  );
+  isKnownFormat(product)
+    ? historyOf(product).filter(
+        (entry): entry is AmountEntry =>
+          entry.paymentId === paymentId &&
+          Number.isInteger(entry.amount) &&
+          Number(entry.amount) >= 0 &&
+          Number(entry.amount) <= MAX_PRICE &&
+          isPeriod(entry.every),
+      )
+    : [];
+
+/** 手放したか、消した */
+const isGone = ({ disposedOn, deletedAt }: AnyProduct): boolean =>
+  disposedOn !== undefined || deletedAt !== undefined;
+const isStopped = ({ stoppedOn }: Payment, today: CalendarDate): boolean =>
+  stoppedOn !== undefined && stoppedOn <= today;
 
 /** いまの金額。記録には持たず、今日までの新しいものから求める */
 export function currentPrice(
@@ -67,13 +79,19 @@ export function currentPriceEntry(
 
 /** いま払っているもの。止めたもの・金額のないもの・手放したか消したものの分は入れない */
 export function payingOf(product: AnyProduct, today: CalendarDate): Paying[] {
-  if (product.disposedOn !== undefined || product.deletedAt !== undefined) return [];
+  if (isGone(product)) return [];
   return (product.payments ?? []).flatMap((payment) => {
-    if (payment.stoppedOn !== undefined && payment.stoppedOn <= today) return [];
+    if (isStopped(payment, today)) return [];
     const price = currentPrice(product, payment.id, today);
     return price ? [{ payment, ...price, monthly: price.amount / price.every }] : [];
   });
 }
+
+/** 知らない `format` なので額が分からず、`payingOf` に入らない支払いの数。止めたものは数えない */
+export const unknownPayments = (product: AnyProduct, today: CalendarDate): number =>
+  isKnownFormat(product) || isGone(product)
+    ? 0
+    : (product.payments ?? []).filter((payment) => !isStopped(payment, today)).length;
 
 /** 1 つの記録で、いま払っているものの合計 */
 export interface PayingSum {
@@ -94,9 +112,11 @@ export function sumOf(paying: readonly Paying[]): PayingSum {
   };
 }
 
-/** 続く支払いの金額が 1 つでも入っている。止めたものや、これから始まるものも数える */
+/** 続く支払いの金額が 1 つでも入っている。止めたものや、これから始まるもの、額が分からないものも数える */
 export const hasPrice = (product: AnyProduct): boolean =>
-  (product.payments ?? []).some(({ id }) => amountsOf(product, id).length > 0);
+  (product.payments ?? []).some(
+    ({ id }) => !isKnownFormat(product) || amountsOf(product, id).length > 0,
+  );
 
 /** 毎月あたりと 1 年あたりの合計 (円)。最後にだけ丸める */
 export function totalsOf(

@@ -9,8 +9,9 @@ import {
   sumOf,
   totalsOf,
   toYen,
+  unknownPayments,
 } from './money.ts';
-import type { HistoryEntry, Payment, Product } from './product.ts';
+import type { HistoryEntry, NewerProduct, Payment, Product } from './product.ts';
 import { date, id, product } from './test-support.ts';
 
 const today = date('2026-12-27');
@@ -211,5 +212,37 @@ describe('払った額の目安', () => {
   it('更新を記録し忘れた年も数える', () => {
     const history = [price('2022-04-01', 100, 12), renewed('2025-04-10', '2025-04-01', 200)];
     expect(estimate(history, '2025-12-31')).toBe(3 * 100 + 200);
+  });
+});
+
+describe('知らない format の記録', () => {
+  const stopped: Payment = { id: id(52), name: 'やめた分', stoppedOn: date('2026-12-01') };
+  const known = paying([price('2026-01-01', 10), price('2026-06-01', 12)], {
+    kind: 'contract',
+    payments: [payment, stopped],
+  });
+  const newer: NewerProduct = { ...known, format: 3 };
+
+  it('額を円として読まない。合計にも、値上げにも、払った額の目安にも入れない', () => {
+    expect(currentPrice(known, PAY, today)?.amount).toBe(12);
+    // 2 は、ドル建ての資産だけの形
+    for (const product of [newer, { ...known, format: 2 }]) {
+      expect(currentPrice(product, PAY, today)).toBeUndefined();
+      expect(currentPriceEntry(product, PAY, today)).toBeUndefined();
+      expect(payingOf(product, today)).toEqual([]);
+      expect(amountChanges(product, PAY)).toEqual([]);
+      expect(paidEstimate(product, payment, today)).toBe(0);
+    }
+    expect(totalsOf([known, newer], today)).toEqual(totalsOf([known], today));
+  });
+
+  it('入れなかった支払いを数える。止めたものと、手放したか消したものは数えない', () => {
+    expect(unknownPayments(newer, today)).toBe(1);
+    expect(unknownPayments(newer, date('2026-11-30'))).toBe(2);
+    expect(unknownPayments(known, today)).toBe(0);
+    expect(unknownPayments({ ...newer, disposedOn: today }, today)).toBe(0);
+    expect(unknownPayments({ ...newer, deletedAt: 1 }, today)).toBe(0);
+    expect(hasPrice(newer)).toBe(true);
+    expect(hasPrice({ ...newer, payments: [] })).toBe(false);
   });
 });
