@@ -104,6 +104,26 @@ describe('記録にないレートを補う', () => {
   });
 });
 
+describe('いまの買値に効いている所', () => {
+  const sell = (quantity: number) => trade(1, '2025-01-06', { kind: 'sell', quantity });
+  const adjust = { ...without(trade(3, '2025-03-03', { kind: 'adjust', quantity: 5 }), 'price') };
+
+  it('全部売った後に、買わずに数を合わせたら、引き継いだ買値の目安も残る', () => {
+    expect(read(holding({ trades: [sell(10), adjust] }))).toMatchObject({
+      ...{ cost: 80_000, gaps: [{ at: 'lot', by: 'now' }] },
+    });
+    expect(read(holding({ trades: [sell(10)] })).gaps).toEqual([]);
+  });
+
+  it('数が合わない間の買い増しは、買値に入らないので数えない', () => {
+    const product = holding({
+      lots: [lot({ usdSen: 15_000 })],
+      trades: [sell(11), trade(2, '2025-02-03'), adjust],
+    });
+    expect(read(product)).toMatchObject({ cost: 75_000, gaps: [] });
+  });
+});
+
 describe('まとめた合計のレートを補う', () => {
   const start = { lots: [lot({ quantity: 10, cost: 100, usdSen: 15_000 })] };
   /** 始まりの 10 × 100 × 150 円を除く */

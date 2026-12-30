@@ -106,8 +106,8 @@ export interface AssetRow {
   readonly total: AssetTotal;
   /** ドル建てだけ。ドルの合計 (セント) */
   readonly dollars: AssetTotal | undefined;
-  /** 買った日のレートが分からず、買った額を、いまのレートで計算した持ち分の数 */
-  readonly estimated: number;
+  /** 買った日のレートが分からず、買った額を、いまのレートで計算した持ち分。`estimatesIn` で数える */
+  readonly estimated: readonly LotFigures[];
 }
 
 export interface AssetList {
@@ -130,21 +130,27 @@ export const ratelessIn = (rows: readonly Pick<AssetRow, 'figures'>[]): number =
     .filter(({ value, dollars }) => value === undefined && dollars?.value !== undefined).length;
 
 /**
- * 買った額を、いまのレートで計算した持ち分の数。円の合計に入っているものだけを数える
+ * 買った額を、いまのレートで計算した持ち分
  * @param figures `lots` と同じ並び
  */
 export const estimatedIn = (
   counted: Assumed<Held>,
   lots: readonly HeldLot[],
   figures: readonly LotFigures[],
-): number =>
+): readonly LotFigures[] =>
   counted.by.size === 0
-    ? 0
-    : lots.filter(
-        ({ start }, index) =>
-          (figures[index]?.cost ?? 0) > 0 &&
-          rateGaps(counted, start).some(({ by }) => by === 'now'),
-      ).length;
+    ? []
+    : figures.filter(({ cost = 0 }, index) => {
+        const start = lots[index]?.start;
+        return cost > 0 && start && rateGaps(counted, start).some(({ by }) => by === 'now');
+      });
+
+/** `total` の差に入っている目安の数。差がなく、買った額を見せるときは、そこに入っている数 */
+export const estimatesIn = (
+  estimated: readonly LotFigures[],
+  total: Pick<AssetTotal, 'value'>,
+): number =>
+  estimated.filter(({ value }) => total.value === undefined || value !== undefined).length;
 
 /** 額の多い順。額のないものは最後で、同じなら名前の順。金額を隠している間は、名前だけで並べる */
 const inOrder =

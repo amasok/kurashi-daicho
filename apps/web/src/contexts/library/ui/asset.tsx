@@ -58,7 +58,7 @@ import {
   typeName,
   weightText,
 } from '../application/asset-input.ts';
-import { estimatedIn, faceOf } from '../application/assets.ts';
+import { estimatedIn, estimatesIn, faceOf } from '../application/assets.ts';
 import { monthName } from '../application/plan-input.ts';
 import { rateText as yearlyRateText, usdRateText } from '../application/price.ts';
 import { rateGuide } from '../application/rate-input.ts';
@@ -236,7 +236,7 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
   const yen = assetTotal(figures);
   const total = isUsd ? dollarTotal(figures) : yen;
   const { value, cost, gain, unvalued, uncosted } = total;
-  const estimated = estimatedIn(counted, lots, figures);
+  const estimated = estimatesIn(estimatedIn(counted, lots, figures), yen);
   return (
     <>
       {isUsd ? (
@@ -348,10 +348,10 @@ export function AssetSections({
       {isDollar(product.asset) && isReady && (
         <RateNote rate={latestRate(rates, props.today)} today={props.today}>
           {/* 円での差と、入った配当の円 */}
-          差と、入った配当の円は、その日のレートで計算しています。
+          差と、入った配当の円は、分かるものは、その日のレートで計算しています。
         </RateNote>
       )}
-      <Lots {...props} usdSen={latestRate(rates, props.today)?.sen} rates={rates} />
+      <Lots {...props} usdSen={latestRate(rates, props.today)?.sen} {...{ rates, isReady }} />
       <BondFacts {...props} />
       <Dividends {...props} countsBenefits={countsBenefits} />
       <Benefits {...props} />
@@ -376,8 +376,7 @@ const lotName = ({ holder }: Pick<HeldLot, 'holder'>): string =>
 function Lots(
   props: SectionProps & {
     usdSen: number | undefined;
-    rates: ReturnType<typeof useRatesFor>['rates'];
-  },
+  } & ReturnType<typeof useRatesFor>,
 ) {
   const { entry, today, navigation } = props;
   const { product } = entry;
@@ -420,7 +419,7 @@ function Lots(
                 直す
               </navigation.Link>
             )}
-            {isDollar(asset) && !isDisposed(entry) && (
+            {isDollar(asset) && props.isReady && !isDisposed(entry) && (
               <RateNotice {...{ entry, counted, lot, name, navigation, canEdit }} />
             )}
             {lot.quantity === undefined && lot.isTraded && (

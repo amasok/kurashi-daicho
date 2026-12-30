@@ -20,7 +20,12 @@ import {
   toQuote,
   withShownRate,
 } from '../src/contexts/library/application/asset-input.ts';
-import { groupAssets, listAssets, ratelessIn } from '../src/contexts/library/application/assets.ts';
+import {
+  estimatesIn,
+  groupAssets,
+  listAssets,
+  ratelessIn,
+} from '../src/contexts/library/application/assets.ts';
 import { toDividendRecord } from '../src/contexts/library/application/dividend-input.ts';
 import {
   comingMonths,
@@ -311,9 +316,22 @@ describe('お金の合計', () => {
 
   it('買った日の分からない持ち分は、いまのレートで補い、目安として数える', () => {
     expect(list.total).toMatchObject({ unrated: 0, uncosted: 0, unvalued: 0 });
-    expect(list.rows.map(({ estimated }) => estimated)).toEqual([1, 0]);
+    expect(list.rows.map(({ estimated }) => estimated.length)).toEqual([1, 0]);
     // 320,000 - 225,000 と、320,000 - 160,000 と、15,000 - 10,000
     expect(list.total.gain?.amount).toBe(260_000);
+  });
+
+  it('値段がなく、差に入っていない持ち分は、差の目安に数えない', () => {
+    const priceless = { ...FOREIGN.product, quotes: [] };
+    const count = (entries: ProductEntry[]) => {
+      const { rows, total } = listAssets(entries, [], TODAY, false, RATES);
+      const estimated = rows.flatMap((row) => row.estimated);
+      return [estimatesIn(estimated, total), total.gain?.amount];
+    };
+    expect(count(ALL)).toEqual([1, 260_000]);
+    expect(count([entry(priceless), DOMESTIC])).toEqual([0, 5000]);
+    // 差がなければ、買った額の目安
+    expect(count([entry(priceless)])).toEqual([1, undefined]);
   });
 
   it('買った日があれば、その日のレートで補い、目安とは数えない。記録は変わらない', () => {
@@ -323,7 +341,7 @@ describe('お金の合計', () => {
     const dated = entry(asset({ ...FOREIGN.product, lots }));
     const before = structuredClone(dated);
     const found = listAssets([dated], [], TODAY, false, RATES);
-    expect(found.rows[0]?.estimated).toBe(0);
+    expect(found.rows[0]?.estimated).toEqual([]);
     // 2,500 ドル分
     expect(found.total.cost).toBe(387_800);
     expect(groupAssets(found, 'type', [], false)[0]?.holdings[0]?.total).toEqual(found.total);

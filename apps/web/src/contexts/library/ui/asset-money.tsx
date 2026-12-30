@@ -12,6 +12,7 @@ import {
   type AssetGroup,
   type AssetRow,
   type AssetWay,
+  estimatesIn,
   groupAssets,
   heldText,
   isInDollars,
@@ -115,7 +116,10 @@ export function AssetMoney({
   );
   const rateless = ratelessIn(rows);
   const unvalued = total.unvalued - rateless;
-  const estimated = rows.reduce((sum, row) => sum + row.estimated, 0);
+  const estimated = estimatesIn(
+    rows.flatMap((row) => row.estimated),
+    total,
+  );
   const dividends = useMemo(() => dividendRows(list), [list]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const income = nameOfIncome(dividends);
