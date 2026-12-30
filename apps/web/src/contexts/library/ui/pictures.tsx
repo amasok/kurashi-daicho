@@ -1,8 +1,9 @@
 import { type Asset, isCrypto, isGold, type Kind } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
+import { IconFrame } from '../../../shared/parts.tsx';
 
 // 絵と印。どれも飾りなので、読み上げない。
-// 入口と設定の分は identity にある。コンテキストの間では、画面の部品を分け合わない
+// 入口と設定の分は identity にある。コンテキストの間で分け合う部品は、shared/ にあるものだけ
 
 const ICONS = {
   back: <path d="M15 5l-7 7 7 7" />,
@@ -55,24 +56,9 @@ const ICONS = {
   ),
 } satisfies Record<string, ReactNode>;
 
-export function Icon({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className="icon"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {ICONS[name]}
-    </svg>
-  );
-}
+export const Icon = ({ name, size = 22 }: { name: keyof typeof ICONS; size?: number }) => (
+  <IconFrame size={size}>{ICONS[name]}</IconFrame>
+);
 
 /** 名前の中の言葉から選ぶ。先にあるものから比べる */
 const PICTURES: readonly (readonly [words: RegExp, picture: ReactNode])[] = [

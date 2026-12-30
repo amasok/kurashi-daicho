@@ -48,11 +48,12 @@ import {
   withShownRate,
 } from '../application/asset-input.ts';
 import { parseDecimal, rateText } from '../application/price.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount, UnitPrice, useAmountsHidden } from './amount.tsx';
 import { currencyName, LotFieldset, lotMistakes, quoteMistakes } from './asset-fields.tsx';
 import { profileName } from './asset.tsx';
 import { Confirm } from './confirm.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
 import {
   AmountField,
   CountField,
@@ -62,12 +63,10 @@ import {
   SelectField,
   TextField,
   useEntryForm,
-  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 import { useUsdRates } from './rates.tsx';
 
@@ -77,21 +76,12 @@ export type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'w
   entry: ProductEntry | null;
   today: CalendarDate;
 };
-export type FormOf<T> = Omit<ScreenOf, 'entry'> & {
-  entry: ProductEntry;
-  /** 見せているもの。新しく足すときは undefined */
-  seen: T;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-};
-
-export const Moved = () => (
-  <p role="alert" className="note">
-    ほかの画面か端末で変わっていました。新しい内容に替えました。
-  </p>
-);
+export type FormOf<T> = Omit<ScreenOf, 'entry'> &
+  Editing & {
+    entry: ProductEntry;
+    /** 見せているもの。新しく足すときは undefined */
+    seen: T;
+  };
 
 /**
  * 開けるかを確かめて、入力の画面を出す。見せているものがほかで変わったら、新しいもので作り直す
@@ -108,24 +98,15 @@ export function AssetScreen<T extends object | undefined>({
   missing: string | null;
   children: (props: FormOf<T> & { key: string }) => ReactNode;
 }) {
-  const { entry, state, navigation } = props;
-  const shown = useShown();
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!accepts(kindOf(entry.product), 'asset') || missing !== null) {
-    return <NotFound text={missing ?? 'この画面は、資産だけで使えます'} onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(props.entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!accepts(kindOf(opened.product), 'asset') || missing !== null) {
+    return <NotFound text={missing ?? 'この画面は、資産だけで使えます'} onBack={editing.onBack} />;
   }
   return children({
-    ...{ ...props, entry, isMoved, saveBy, seen: found, onBack: back },
+    ...{ ...props, ...editing, entry: opened, seen: found },
     key: found ? JSON.stringify(found) : 'new',
-    onDone: () => {
-      if (shown()) back();
-    },
   });
 }
 

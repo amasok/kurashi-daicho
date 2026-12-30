@@ -11,6 +11,8 @@ const PROPERTY_SUPPORT = '-property-support\\.ts$';
 const TEST_SUPPORT = '^apps/[^/]+/test/support/';
 /** どのコンテキストの言葉も知らない、D1 の文の部品 */
 const SHARED = '^apps/worker/src/shared/';
+/** どのコンテキストの言葉も知らない、画面の部品 */
+const SHARED_PARTS = '^apps/web/src/shared/';
 const DOMAIN = '^packages/domain/src/';
 const CRYPTO = '^packages/crypto/src/';
 const CONTRACT = '^packages/contract/src/';
@@ -184,9 +186,23 @@ export default {
       to: { path: SHARED },
     },
     {
+      name: 'shared-parts-know-no-context',
+      comment: '画面の shared/ は、React だけを使う。業務の言葉を知らない',
+      severity: 'error',
+      from: { path: SHARED_PARTS },
+      to: { pathNot: [SHARED_PARTS, '(?:^|/)node_modules/(?:@types/)?react/'] },
+    },
+    {
+      name: 'shared-parts-for-ui-only',
+      comment: '画面の shared/ は、ui と app/ からだけ使う',
+      severity: 'error',
+      from: { pathNot: [SHARED_PARTS, '^apps/web/src/contexts/[^/]+/ui/', '^apps/web/src/app/'] },
+      to: { path: SHARED_PARTS },
+    },
+    {
       name: 'known-places-only',
       comment:
-        'src の下は app/ と contexts/<名前>/<層>/ と、サーバーの shared/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',
+        'src の下は app/ と contexts/<名前>/<層>/ と shared/ だけ。src の外も含め、ほかの場所は規則が効かないので使わない',
       severity: 'error',
       from: {},
       to: {
@@ -196,6 +212,7 @@ export default {
           `^apps/[^/]+/src/contexts/[^/]+/(?:${LAYERS})/`,
           CONTEXT_INDEX,
           SHARED,
+          SHARED_PARTS,
           TEST_SUPPORT,
           '^packages/',
           '(?:^|/)node_modules/',

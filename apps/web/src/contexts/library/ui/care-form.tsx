@@ -34,8 +34,9 @@ import {
   toCareTask,
 } from '../application/care-input.ts';
 import type { Library } from '../application/library.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
 import {
   AmountField,
   DateField,
@@ -47,14 +48,12 @@ import {
   NumberField,
   TextField,
   useEntryForm,
-  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
 import { NoticeChoice } from './notice.tsx';
 import { ODOMETER_MISTAKE, useOdometerCheck } from './odometer-check.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 const count = (value: number): string => value.toLocaleString('ja-JP');
@@ -133,13 +132,7 @@ export function ShopAndNote({
   );
 }
 
-const Moved = () => (
-  <p role="alert" className="note">
-    ほかの画面か端末で変わっていました。新しい内容に替えました。
-  </p>
-);
-
-type SaveBy = ReturnType<typeof useStart>['saveBy'];
+type SaveBy = Editing['saveBy'];
 
 interface DoneProps {
   readonly library: Library;
@@ -281,32 +274,16 @@ type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable
 
 /** やることを足すか、直す */
 export function CareTaskScreen(props: ScreenOf & { taskId: string | null }) {
-  const { entry, state, navigation, taskId } = props;
-  const shown = useShown();
+  const { entry, taskId } = props;
   const found = entry && taskId !== null ? seenCare(entry.product, taskId) : undefined;
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!hasCare(entry.product) || (taskId !== null && !found)) {
-    return <NotFound text="このメンテは見つかりません" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!hasCare(opened.product) || (taskId !== null && !found)) {
+    return <NotFound text="このメンテは見つかりません" onBack={editing.onBack} />;
   }
   return (
-    <CareTaskForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <CareTaskForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -320,14 +297,11 @@ function CareTaskForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: SeenCare | undefined;
-  isMoved: boolean;
-  saveBy: SaveBy;
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: SeenCare | undefined;
+  }) {
   const before = seen?.task;
   // 保存に失敗して押し直しても、同じ ID のままにする
   const [ids] = useState(() => ({
@@ -496,29 +470,19 @@ const fieldsOf = (example: CareTask | undefined): Partial<CareTaskFields> => ({
 
 /** やった記録を、直すか消す */
 export function CareRecordScreen(props: ScreenOf & { recordId: string }) {
-  const { entry, state, navigation, recordId } = props;
-  const shown = useShown();
+  const { entry, recordId } = props;
   const found = entry?.product.careLog?.find(({ id }) => id === recordId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!found) return <NotFound text="この記録は見つかりません" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!found) return <NotFound text="この記録は見つかりません" onBack={editing.onBack} />;
   return (
     <CareRecordForm
       {...props}
+      {...editing}
       key={JSON.stringify(found)}
-      entry={entry}
+      entry={opened}
       seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
     />
   );
 }
@@ -533,14 +497,11 @@ function CareRecordForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: CareRecord;
-  isMoved: boolean;
-  saveBy: SaveBy;
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: CareRecord;
+  }) {
   const [input, setInput] = useState(() => careRecordFields(seen));
   const set = (part: Partial<CareRecordFields>) => {
     setInput((before) => ({ ...before, ...part }));

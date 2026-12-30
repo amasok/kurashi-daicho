@@ -12,7 +12,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useState } from 'react';
 import type { Library } from '../application/library.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import {
   boughtFields,
   lastPurchase,
@@ -29,6 +29,7 @@ import {
   withoutLeftUnit,
 } from '../application/supply-input.ts';
 import { Confirm } from './confirm.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
 import {
   AmountField,
   DateField,
@@ -38,12 +39,10 @@ import {
   NumberField,
   TextField,
   useEntryForm,
-  useStart,
 } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor, quantityText, quantityWith } from './messages.ts';
-import { productPath } from './navigation.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 export const BOUGHT_MISTAKES = {
@@ -168,7 +167,7 @@ export function useSeen<T>(found: T) {
     setSeen(found);
     setMoved(true);
   }
-  const saveBy: ReturnType<typeof useStart>['saveBy'] = async (save) => {
+  const saveBy: Editing['saveBy'] = async (save) => {
     setSaving(true);
     const problem = await save();
     if (problem) setSaving(false);
@@ -176,13 +175,6 @@ export function useSeen<T>(found: T) {
   };
   return { seen, isMoved, saveBy };
 }
-
-/** ほかの画面か端末で変わったので、入力を作り直した */
-export const Moved = () => (
-  <p role="alert" className="note">
-    ほかの画面か端末で変わっていました。新しい内容に替えました。
-  </p>
-);
 
 /** 「買った」。前と同じ金額と標準の量が入れてあるので、同じならそのまま押せば済む */
 export function BoughtPanel(props: BoughtProps) {
@@ -224,7 +216,7 @@ function BoughtForm({
   gap: StockGap | undefined;
   seen: SeenPurchases;
   isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
+  saveBy: Editing['saveBy'];
 }) {
   const [purchaseId] = useState(() => crypto.randomUUID());
   const [start] = useState(() => boughtFields(product, today, fillsGap ? gap : undefined));
@@ -358,30 +350,14 @@ type ScreenOf = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable
 
 /** 買った記録を、直すか消す */
 export function PurchaseScreen(props: ScreenOf) {
-  const { entry, state, navigation, purchaseId } = props;
-  const shown = useShown();
+  const { entry, purchaseId } = props;
   const found = entry?.product.purchases?.find(({ id }) => id === purchaseId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!found) return <NotFound text="この記録は見つかりません" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!found) return <NotFound text="この記録は見つかりません" onBack={editing.onBack} />;
   return (
-    <PurchaseForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <PurchaseForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -395,14 +371,11 @@ function PurchaseForm({
   saveBy,
   onBack,
   onDone,
-}: ScreenOf & {
-  entry: ProductEntry;
-  seen: Purchase;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: ScreenOf &
+  Editing & {
+    entry: ProductEntry;
+    seen: Purchase;
+  }) {
   const [input, setInput] = useState(() => purchaseFields(seen));
   const given = withoutLeftUnit(input, purchaseFields(seen));
   const set = (part: Partial<PurchaseFields>) => {
