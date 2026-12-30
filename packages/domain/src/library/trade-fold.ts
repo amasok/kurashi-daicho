@@ -37,7 +37,14 @@ interface Amount {
   /** 値段はあるが、レートの分からないものの数 */
   readonly unrated: number;
 }
-const NONE: Amount = { count: 0, quantity: 0n, amount: 0n, unpriced: 0, yen: 0n, unrated: 0 };
+const NONE: Amount = {
+  count: 0,
+  quantity: 0n,
+  amount: 0n,
+  unpriced: 0,
+  yen: 0n,
+  unrated: 0,
+};
 
 const amountOf = ({
   quantity,
@@ -90,7 +97,11 @@ const positive = (value: bigint): string =>
 /** @param hasRates ドル建てか。円の資産の合計には、レートのことを書かない */
 const withAmount = (sum: TradeSum, value: Amount, hasRates: boolean): TradeSum => ({
   ...without(sum, ['unpriced', 'yen', 'unrated']),
-  ...{ count: value.count, quantity: positive(value.quantity), amount: positive(value.amount) },
+  ...{
+    count: value.count,
+    quantity: positive(value.quantity),
+    amount: positive(value.amount),
+  },
   ...(value.unpriced > 0 && { unpriced: value.unpriced }),
   ...(hasRates && { yen: positive(value.yen) }),
   ...(hasRates && value.unrated > 0 && { unrated: value.unrated }),
@@ -125,7 +136,16 @@ const joined = (sum: TradeSum, trade: Trade, hasRates: boolean): TradeSum => ({
 });
 
 const emptySum = ({ id, lotId, kind, on, weight }: Trade): TradeSum => ({
-  ...{ id, lotId, kind, from: on, to: on, count: 0, quantity: '0', amount: '0' },
+  ...{
+    id,
+    lotId,
+    kind,
+    from: on,
+    to: on,
+    count: 0,
+    quantity: '0',
+    amount: '0',
+  },
   ...(weight !== undefined && { weight }),
 });
 
@@ -135,7 +155,10 @@ const emptySum = ({ id, lotId, kind, on, weight }: Trade): TradeSum => ({
  * @returns 合計と、どの売買をどの合計に入れたか
  */
 function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
-  const lot = product.lots?.find(({ id }) => id === lotId) ?? { id: lotId, quantity: 0 };
+  const lot = product.lots?.find(({ id }) => id === lotId) ?? {
+    id: lotId,
+    quantity: 0,
+  };
   const placed: { sum?: TradeSum }[] = stepsOf(product, lot).map(({ item }) =>
     'sum' in item ? { sum: item.sum } : { ...item },
   );
@@ -162,17 +185,20 @@ function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
 /**
  * 新しいものは値ごと、その前のものは ID だけを残す。新しい画面が上限を上げていて、もう超えていれば、その数までは残す
  * @param before 前から ID だけのもの
+ * @param faded 先に外す ID
  */
 function newest(
   before: readonly string[],
   entries: readonly FoldedTrade[],
+  faded: ReadonlySet<string>,
   ...versions: readonly Folded[]
 ): Pick<Product, 'tradeFolded' | 'tradeFoldedIds'> {
   const limitOf = (limit: number, countOf: (version: Folded) => number | undefined) =>
     Math.max(limit, ...versions.map((version) => countOf(version) ?? 0));
   const kept = entries.slice(-limitOf(MAX_FOLDED_TRADES, (each) => each.tradeFolded?.length));
   const older = entries.slice(0, entries.length - kept.length).map(({ id }) => id);
-  const ids = [...before, ...older].slice(
+  const all = [...before, ...older];
+  const ids = [...all.filter((id) => faded.has(id)), ...all.filter((id) => !faded.has(id))].slice(
     -limitOf(MAX_FOLDED_TRADE_IDS, (each) => each.tradeFoldedIds?.length),
   );
   return { tradeFolded: kept, ...(ids.length > 0 && { tradeFoldedIds: ids }) };
@@ -215,7 +241,7 @@ export function foldTrades(product: Product, keep: number): Product {
       ...tradeSums.filter(({ lotId }) => !lotIds.has(lotId)),
       ...folds.flatMap(({ sums }) => sums),
     ]),
-    ...newest(tradeFoldedIds, [...tradeFolded, ...entries], product),
+    ...newest(tradeFoldedIds, [...tradeFolded, ...entries], new Set(), product),
   };
 }
 
@@ -244,7 +270,10 @@ interface LotFold {
 }
 const ofLot = ({ tradeSums = [], tradeFolded = [] }: Folded, lotId: string): LotFold => {
   const sums = tradeSums.filter((sum) => sum.lotId === lotId);
-  return { sums, entries: tradeFolded.filter((entry) => sums.some(({ id }) => id === entry.sum)) };
+  return {
+    sums,
+    entries: tradeFolded.filter((entry) => sums.some(({ id }) => id === entry.sum)),
+  };
 };
 /** 値はあるが、入れた合計が記録にないもの。前の版が残すことがある。値は使わず、まとめたことだけを覚えておく */
 const strayIdsOf = ({ tradeSums = [], tradeFolded = [] }: Folded): string[] => {
@@ -398,6 +427,21 @@ function forgottenSince(base: WithTrades, version: WithTrades): ReadonlySet<stri
 const lotIdsIn = (...versions: readonly Folded[]): ReadonlySet<string> =>
   new Set(versions.flatMap(({ tradeSums = [] }) => tradeSums.map(({ lotId }) => lotId)));
 
+/**
+ * まとめたことを、どちらかがもう忘れた ID。もう片方が覚えていても、いちばん古いものとして先に外す。新しいものとして
+ * 残すと、次に重ねるときに、元の記録より後にまとめたものと取り違え、忘れた売買の数を少なく見積もる
+ */
+function fadedIn(base: WithTrades, ...sides: readonly WithTrades[]): ReadonlySet<string> {
+  const known = [...foldedTradeIds(base)];
+  return new Set(
+    sides.filter(isForgetful).flatMap((side) => {
+      const ids = foldedTradeIds(side);
+      const since = [...lotIdsIn(side)].flatMap((lotId) => foldedSince(base, side, lotId));
+      return [...known, ...since.map(({ id }) => id)].filter((id) => !ids.has(id));
+    }),
+  );
+}
+
 /** どちらかがまとめた売買の ID。もう片方が直すか消していても、合計に入っているほうを正とする */
 export function foldedByEither({ base, mine, theirs }: TradeVersions): ReadonlySet<string> {
   const lost = base
@@ -433,26 +477,23 @@ export function mergeTradeSums(
   if (sums.length === 0) return {};
   const known = foldedTradeIds(base ?? {});
   const entries = folds.flatMap((fold) => fold.entries);
-  // 数を切るときに、新しくまとめたものを残すように、元からあるものを前に置く
-  const sorted = [
-    ...entries.filter(({ id }) => known.has(id)),
-    ...entries.filter(({ id }) => !known.has(id)),
-  ];
+  const faded = base ? fadedIn(base, mine, theirs) : new Set<string>();
+  // 数を切るときに、新しくまとめたものを残すように、片方が忘れたもの、元からあるもの、新しいものの順に置く
+  const rankOf = (id: string) => (faded.has(id) ? 0 : known.has(id) ? 1 : 2);
+  const sorted = [...entries].sort((a, b) => rankOf(a.id) - rankOf(b.id));
   // 片方では値も残っているものは、値のほうで残す
   const named = new Set(entries.map(({ id }) => id));
   const ids = [theirs, mine]
     .flatMap((each) => [...foldedIdsOf(each), ...strayIdsOf(each)])
     .filter((id) => !named.has(id));
-  const older = [...new Set(ids)];
-  return {
-    tradeSums: sums,
-    ...newest(
-      [...older.filter((id) => known.has(id)), ...older.filter((id) => !known.has(id))],
-      sorted,
-      mine,
-      theirs,
-    ),
-  };
+  const kept = newest(
+    [...new Set(ids)].sort((a, b) => rankOf(a) - rankOf(b)),
+    sorted,
+    faded,
+    mine,
+    theirs,
+  );
+  return { tradeSums: sums, ...kept };
 }
 
 function fromBase(

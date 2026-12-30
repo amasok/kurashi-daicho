@@ -218,3 +218,21 @@ it('まとめた値はあるのに、入れた合計が記録になくても、�
     expect(kept.map(({ id }) => id)).toContain(second.id);
   }
 });
+
+it('片方が忘れるほど前にまとめた ID は、もう片方がまとめたばかりでも、新しいものとして残さない', () => {
+  // 残すと、次に重ねるときに、元の記録より後にまとめたものと取り違えて、忘れた売買を 2 度数える
+  const first = trade(101, 'buy', '2025-01-01', 1, 10);
+  const from = withTrades(base, first);
+  const theirs = fold(withTrades(from, ...later(400, 95)), 96);
+  const mine = fold(from, 1);
+  const idsOf = ({ tradeFolded = [], tradeFoldedIds = [] }: Product) => [
+    ...tradeFoldedIds,
+    ...tradeFolded.map(({ id }) => id),
+  ];
+  expect(idsOf(theirs)).not.toContain(first.id);
+  expect(idsOf(mine)).toEqual([first.id]);
+  for (const product of bothWays(from, mine, theirs)) {
+    expect(idsOf(product)).toHaveLength(90);
+    expect(idsOf(product)).not.toContain(first.id);
+  }
+});
