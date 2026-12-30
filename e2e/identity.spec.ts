@@ -127,7 +127,7 @@ test('復旧キーのコピーと保存、最後の 4 文字の確かめ', async
   const downloading = page.waitForEvent('download');
   await press(page, 'ファイルに保存');
   const download = await downloading;
-  expect(download.suggestedFilename()).toBe('torisetsu-recovery-key.txt');
+  expect(download.suggestedFilename()).toBe('くらし台帳-復旧キー.txt');
   const chunks: Buffer[] = [];
   for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
   expect(Buffer.concat(chunks).toString()).toContain(formatted);
