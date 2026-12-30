@@ -338,7 +338,10 @@ async function rewrite(
             manuals,
             planned,
             manualUrl,
-            manualWarranty === undefined ? undefined : warrantyIdOf(planned, manualWarranty),
+            // 渡されなければ、前の結び付きを残す。外すのは「削除」なので
+            manualWarranty === undefined
+              ? planned.manual?.warrantyId
+              : warrantyIdOf(planned, manualWarranty),
           )
         : { product: planned, problem: ignored(planned, manualUrl) };
     if (isSame && problem) {

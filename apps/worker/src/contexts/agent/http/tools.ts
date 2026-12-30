@@ -194,6 +194,7 @@ const REFUSALS = {
     'renew の dueOn が、いまの期限より後の日ではありません。もう更新してあるかもしれません。get_product で確かめてください。',
   'too-many-links': `リンクは、1 つの製品に ${String(MAX_LINKS)} 個までです。`,
   'too-many-warranties': `保証は、1 つの製品に ${String(MAX_WARRANTIES)} 個までです。`,
+  'manual-url-required': 'manualWarranty は、manualUrl と一緒に渡してください。',
   'unknown-warranty':
     'links の warranty か manualWarranty の指す保証が、ないか、同じ名前で 2 つあります。保証の id (get_product が返す) か、同じ呼び出しの warranties に付けた name を渡してください。',
   'name-mismatch':

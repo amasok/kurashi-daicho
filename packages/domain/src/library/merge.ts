@@ -255,16 +255,18 @@ const UNKNOWN = Symbol('unknown');
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
   const { sorted: typed, sortedBy } = withSortedCrypto(all) ?? withSortedType(all);
   const sorted = withOneCoinUnit(withOneCoinPer(typed), choices);
-  const { named, joinedBy } = withJoinedNames(
-    withoutStalePicture(withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices)),
+  const joining = withoutStalePicture(
+    withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices),
   );
+  const { named, joinedBy } = withJoinedNames(joining);
   const { base, mine, theirs } = named;
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
   const overlaps: string[] = [];
 
-  const deletion = mergeDeletion(versions);
+  // 名前をそろえた後の記録で比べると、名前だけを付けた側が、何も直していないように見える
+  const deletion = mergeDeletion({ ...joining, base: joining.base ?? UNKNOWN });
   const deletionChoice = deletion.deletedBy && choiceOf(choices, 'deletion');
   const discarded = deletion.deletedBy !== undefined && deletionChoice === deletion.deletedBy;
   if (deletion.deletedBy && !deletionChoice) {

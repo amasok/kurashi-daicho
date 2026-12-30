@@ -89,6 +89,7 @@ test('4 つの保証に、それぞれリンクを結び付けて足す。もう
 });
 
 test('入れてある保証に後から名前を付け、入れてあるリンクを続けて結び付け、外せる', async ({
+  context,
   page,
 }) => {
   await signUp(page, 'e2e-477@example.com');
@@ -110,6 +111,17 @@ test('入れてある保証に後から名前を付け、入れてあるリン�
     await page.getByLabel(`メーカー保証（${terms[index] ?? ''} まで）`).fill(name);
   }
   await fits(page);
+  // 入れている間に、ほかで 1 つに名前が付いても、打ったものを残し、もう一度押せば保存できる
+  const other = await context.newPage();
+  await other.goto(product);
+  await button(other, 'メーカー保証の名前を付ける').last().click();
+  await other.getByRole('textbox', { name: '保証の名前' }).fill('土台');
+  await pressReady(other, '保存する');
+  await expect(card(other, '土台')).toBeVisible();
+  await sent(other);
+  await expect(page.getByLabel('土台（2028年4月1日 まで）')).toHaveValue('架台');
+  await pressReady(page, '保存する');
+  await expect(warranties(page).getByRole('alert').filter({ hasText: /./ })).toBeVisible();
   await pressReady(page, '保存する');
   await expect(page.getByText('保証に名前を付けました。')).toBeFocused();
   await expect(warranties(page).getByText('名前を付けると')).toHaveCount(0);
@@ -119,6 +131,14 @@ test('入れてある保証に後から名前を付け、入れてあるリン�
     await page.getByLabel(paperOf(index)).selectOption(name);
   }
   await fits(page);
+  await button(other, '入れてある書類を保証に分ける').click();
+  await other.getByLabel(paperOf(3)).selectOption('パネル');
+  await pressReady(other, '保存する');
+  await expect(other.getByText('書類を分けました。')).toBeFocused();
+  await sent(other);
+  await expect(card(page, 'パネル').locator(linkTo(3))).toBeVisible();
+  await pressReady(page, '保存する');
+  await expect(warranties(page).getByRole('alert').filter({ hasText: /./ })).toBeVisible();
   await pressReady(page, '保存する');
   await expect(page.getByText('書類を分けました。')).toBeFocused();
   for (const [index, name] of DEVICES.entries()) {

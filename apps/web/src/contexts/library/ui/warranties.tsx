@@ -275,7 +275,9 @@ function NamesPanel({
   onDone: () => void;
 }) {
   // 入れている間に、ほかで名前が付いても、欄を消さない
-  const [shown] = useState(warranties);
+  const [ids] = useState(() => new Set(warranties.map((warranty) => warranty.id)));
+  const shown = product.warranties.filter((warranty) => ids.has(warranty.id));
+  const [seen, setSeen] = useState(shown);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const form = useEntryForm({
     mistakes: {},
@@ -283,11 +285,21 @@ function NamesPanel({
     disabled,
     problemText: problemTextFor(product),
     save: async () => {
-      const named = shown.flatMap((seen) => {
-        const name = names.get(seen.id)?.trim();
-        return name ? [{ seen, names: { name } }] : [];
+      const named = shown.flatMap((warranty) => {
+        const name = names.get(warranty.id)?.trim();
+        const { maker, model } = warranty;
+        return name
+          ? [
+              {
+                seen: seen.find(({ id }) => id === warranty.id) ?? warranty,
+                names: { name, ...(maker && { maker }), ...(model && { model }) },
+              },
+            ]
+          : [];
       });
       const problem = named.length > 0 ? await library.entries.nameWarranties(id, named) : null;
+      // いまの内容は、欄の見出しに出ている。打ったものを残して、もう一度押せるようにする
+      if (problem === 'changed') setSeen(shown);
       if (problem) return problem;
       if (named.length > 0) onDone();
       else onClose();
@@ -313,7 +325,7 @@ function NamesPanel({
           <TextField
             key={warranty.id}
             {...form.field(`name ${String(index)}`)}
-            label={`${WARRANTY_NAMES[warranty.type]}（${term}）`}
+            label={`${warrantyTitle(warranty)}（${term}）`}
             placeholder="例：パネル"
             maxLength={MAX_WARRANTY_TEXT_LENGTH}
             value={names.get(warranty.id) ?? ''}
@@ -335,25 +347,23 @@ function PapersPanel({
   onClose,
   onDone,
 }: PanelProps & { onDone: () => void }) {
-  const [papers] = useState(() =>
-    [
-      ...documentsInUse(product).filter((document) => document.id !== product.picture?.documentId),
-      ...linksOf(product),
-    ].map((item) => {
-      const { type, name } = item;
-      return {
-        id: item.id,
-        from: warrantyOf(product, item)?.id,
-        // 同じ種類が並ぶので、リンクは行き先も書く
-        label: [
-          name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`,
-          'url' in item && `リンク ${linkHost(item.url) ?? ''}`,
-        ]
-          .filter(Boolean)
-          .join(' / '),
-      };
-    }),
-  );
+  const papers = [
+    ...documentsInUse(product).filter((document) => document.id !== product.picture?.documentId),
+    ...linksOf(product),
+  ].map((item) => {
+    const { type, name } = item;
+    return {
+      id: item.id,
+      from: warrantyOf(product, item)?.id,
+      // 同じ種類が並ぶので、リンクは行き先も書く
+      label: [
+        name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`,
+        'url' in item && `リンク ${linkHost(item.url) ?? ''}`,
+      ]
+        .filter(Boolean)
+        .join(' / '),
+    };
+  });
   /** 同じ見出しが並ぶときは、上から何番目かで見分ける */
   const labelOf = (paper: (typeof papers)[number]): string => {
     const same = papers.filter(({ label }) => label === paper.label);
@@ -361,9 +371,17 @@ function PapersPanel({
       ? `${paper.label}（${String(same.indexOf(paper) + 1)} つ目）`
       : paper.label;
   };
-  const [chosen, setChosen] = useState<ReadonlyMap<string, string | undefined>>(
-    () => new Map(papers.map((paper) => [paper.id, paper.from])),
-  );
+  const isThere = (warrantyId: string | undefined) =>
+    warrantyId === undefined || product.warranties.some((warranty) => warranty.id === warrantyId);
+  /** 触ったものだけの、選んだ保証 */
+  const [touched, setTouched] = useState<ReadonlyMap<string, string | undefined>>(new Map());
+  const chosenOf = ({ id: paperId, from }: (typeof papers)[number]): string | undefined => {
+    const to = touched.get(paperId);
+    // 選んだ後に、ほかで消えた保証には結び付けない
+    return touched.has(paperId) && isThere(to) ? to : from;
+  };
+  const shown = new Map(papers.map((paper) => [paper.id, paper.from]));
+  const [seen, setSeen] = useState(shown);
   const form = useEntryForm({
     mistakes: {},
     check: () => null,
@@ -371,9 +389,14 @@ function PapersPanel({
     problemText: problemTextFor(product),
     save: async () => {
       const moves = papers
-        .map((paper) => ({ id: paper.id, from: paper.from, to: chosen.get(paper.id) }))
-        .filter(({ from, to }) => from !== to);
+        .filter((paper) => chosenOf(paper) !== paper.from)
+        .map((paper) => ({
+          id: paper.id,
+          from: seen.has(paper.id) ? seen.get(paper.id) : paper.from,
+          to: chosenOf(paper),
+        }));
       const problem = moves.length > 0 ? await library.entries.linkWarranties(id, moves) : null;
+      if (problem === 'changed') setSeen(shown);
       if (problem) return problem;
       if (moves.length > 0) onDone();
       else onClose();
@@ -394,9 +417,9 @@ function PapersPanel({
           key={paper.id}
           product={product}
           label={labelOf(paper)}
-          chosen={chosen.get(paper.id)}
+          chosen={chosenOf(paper)}
           onChoose={(warrantyId) => {
-            setChosen((before) => new Map(before).set(paper.id, warrantyId));
+            setTouched((before) => new Map(before).set(paper.id, warrantyId));
           }}
         />
       ))}

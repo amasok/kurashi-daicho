@@ -181,6 +181,33 @@ describe('2 台で直したとき', () => {
     });
   });
 
+  const linked = withWarrantyIds(SOLAR, new Map([[LOOSE_LINK.id, BATTERY.id]]), 2000);
+  const relinked = withWarrantyIds(SOLAR, new Map([[PAPER.id, BATTERY.id]]), 2000);
+  const longer = [PANEL, { ...BATTERY, months: 180 }];
+  it.each([
+    ['名前', named, { warranties: longer }],
+    ['リンクの結び付き', linked, { links: [PANEL_LINK, { ...LOOSE_LINK, name: '控え' }] }],
+    ['書類の結び付き', relinked, { documents: [{ ...PAPER, name: '控え', warrantyId: PANEL.id }] }],
+  ])('%sを変えた製品を、もう片方が直してから消したら、聞かずに消さない', (_name, mine, part) => {
+    const removed = { ...SOLAR, ...part, deletedAt: 3000, editedAt: 3000 };
+    const conflicts = (deletedBy: string) => ({
+      status: 'conflicted',
+      conflicts: [{ item: 'deletion', deletedBy }],
+    });
+    expect(merge(mine, removed)).toMatchObject(conflicts('theirs'));
+    expect(merge(removed, mine)).toMatchObject(conflicts('mine'));
+    // 直していなければ、いままでどおり聞かずに消す
+    expect(merge(SOLAR, removed)).toMatchObject({ status: 'merged', product: { deletedAt: 3000 } });
+  });
+
+  it('片方が書類を結び付け、もう片方がその名前を直したら、どちらも残る', () => {
+    const renamed = { ...SOLAR, documents: [{ ...PAPER, name: '控え', warrantyId: PANEL.id }] };
+    expect(merge(relinked, renamed)).toMatchObject({
+      status: 'merged',
+      product: { documents: [{ name: '控え', warrantyId: BATTERY.id }] },
+    });
+  });
+
   it('別の名前を付けたら、黙って片方を捨てずに、選んでもらう', () => {
     const other = nameWarranty(SOLAR, BATTERY.id, { name: 'バッテリー' }, 3000);
     expect(merge(named, other)).toMatchObject({

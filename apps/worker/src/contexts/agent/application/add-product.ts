@@ -111,6 +111,8 @@ type Refusal =
   | 'unsupported-item'
   /** 結び付ける保証が、ないか、1 つに決まらない */
   | 'unknown-warranty'
+  /** `manualUrl` のない `manualWarranty` */
+  | 'manual-url-required'
   | AssetRefusal
   /** 資産なのに、銘柄の種類がない */
   | 'asset-required'
@@ -145,6 +147,9 @@ export async function addProduct(
   if (closed) return refuse(closed);
   // 引数の間違いなので、回数に数えない
   if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
+  if (input.manualWarranty !== undefined && input.manualUrl === undefined) {
+    return refuse('manual-url-required');
+  }
   const linked = [...(input.links ?? []).map(({ warranty }) => warranty), input.manualWarranty];
   if (!hasWarranties({ warranties: withIds(input.warranties) }, linked)) {
     return refuse('unknown-warranty');

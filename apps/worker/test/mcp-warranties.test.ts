@@ -135,9 +135,38 @@ describe('足す', () => {
     expect(changed.updated).toBe(true);
     expect((await openRecord(account, id)).manual).toMatchObject({ warrantyId: battery?.id });
   });
+
+  it('manualUrl のない manualWarranty は、黙って捨てずに断る', async () => {
+    const { agent } = await setUp();
+    const input = {
+      ...{ name: '架空の太陽光発電', manualWarranty: 'パネル' },
+      warranties: [{ type: 'maker', name: 'パネル', months: 12 }],
+    };
+    expect(await refused(agent, 'add_product', input)).toContain('manualUrl と一緒に');
+  });
 });
 
 describe('直す', () => {
+  it.each(['found', 'failed'])(
+    '待っている説明書の URL だけを渡しても、結び付きは外れない: %s',
+    async (status) => {
+      const { account, editor, register } = await setUp();
+      const id = await register({
+        ...SOLAR,
+        links: [],
+        manual: {
+          ...{ status, url: 'https://manuals.example.com/old.pdf', documentId: L1 },
+          ...{ warrantyId: W1, ...(status === 'failed' && { reason: 'broken' }) },
+        },
+      });
+      serveSites({ [PDF_URL]: serve(pdfOf(2000)) });
+      expect((await update(editor, { id, version: 1, manualUrl: PDF_URL })).updated).toBe(true);
+      expect((await openRecord(account, id)).manual).toMatchObject({
+        ...{ status: 'found', url: PDF_URL, warrantyId: W1 },
+      });
+    },
+  );
+
   it('いまある保証の id に name だけを渡し、いまあるリンクの id に保証だけを渡して、結び付ける', async () => {
     const { account, editor, register } = await setUp();
     const id = await register();
