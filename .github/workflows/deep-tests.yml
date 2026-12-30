@@ -41,8 +41,13 @@ jobs:
             mutate: packages/domain/src/library/trade-fold.ts,packages/domain/src/library/holding.ts
           - name: splits
             mutate: packages/domain/src/library/stock-split*.ts,!packages/domain/src/library/*.test.ts
-          - name: merge
-            mutate: packages/domain/src/library/merge.ts
+          # 壊す所が 1500 を超え、1 つでは 2 時間かかるので、行で分ける
+          - name: merge 1
+            mutate: packages/domain/src/library/merge.ts:1-700
+          - name: merge 2
+            mutate: packages/domain/src/library/merge.ts:701-1000
+          - name: merge 3
+            mutate: packages/domain/src/library/merge.ts:1001-9999
           - name: deadlines
             mutate: packages/domain/src/library/deadlines.ts
     name: mutation (${{ matrix.name }})
