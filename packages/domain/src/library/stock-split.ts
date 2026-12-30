@@ -93,6 +93,7 @@ export function ratiosToHeld(
   product: Pick<AnyProduct, 'asset' | 'stockSplits'>,
   on: CalendarDate,
 ): Ratio[] {
+  if (!takesStockSplits(product.asset)) return [];
   return countedSplits(product).flatMap((split): Ratio[] => {
     const isAfter = on >= splitPriceDay(product, split);
     if (isAfter === (split.done ?? false)) return [];
@@ -107,27 +108,42 @@ export const ratiosToDay = (
   product: Pick<AnyProduct, 'asset' | 'stockSplits'>,
   from: CalendarDate,
   to: CalendarDate,
-): Ratio[] =>
-  countedSplits(product).flatMap((split): Ratio[] => {
+): Ratio[] => {
+  if (!takesStockSplits(product.asset)) return [];
+  return countedSplits(product).flatMap((split): Ratio[] => {
     const day = splitPriceDay(product, split);
     if (from < day && day <= to) return [{ top: split.from, bottom: split.to }];
     if (to < day && day <= from) return [{ top: split.to, bottom: split.from }];
     return [];
   });
+};
+
+interface DoneSplit {
+  readonly split: StockSplit;
+  readonly lotIds: ReadonlySet<string>;
+}
+/** 持ち分ごとに並べ替えて探し直すと、持ち分の数の 2 乗で増える。記録は書き換えないので、覚えておける */
+const doneSplits = new WeakMap<readonly StockSplit[], readonly DoneSplit[]>();
+function doneSplitsOf(stockSplits: readonly StockSplit[]): readonly DoneSplit[] {
+  const known = doneSplits.get(stockSplits);
+  if (known) return known;
+  const made = stockSplitsOf({ stockSplits: countedSplits({ stockSplits }) })
+    .filter(({ done }) => done)
+    .map((split) => ({ split, lotIds: new Set(split.lots?.map(({ id }) => id)) }));
+  doneSplits.set(stockSplits, made);
+  return made;
+}
 
 /** その持ち分に当てた分割。古い順 */
 export const splitsOfLot = (
   product: Pick<AnyProduct, 'asset' | 'stockSplits'>,
   lot: Pick<Lot, 'id' | 'boughtOn'>,
 ): StockSplit[] =>
-  product.stockSplits
-    ? stockSplitsOf({ stockSplits: countedSplits(product) }).filter(
-        (split) =>
-          split.done &&
-          split.lots?.some(({ id }) => id === lot.id) &&
-          // 買った日を、分割の後に直した
-          isBeforeSplit(product, lot, split),
-      )
+  product.stockSplits && takesStockSplits(product.asset)
+    ? doneSplitsOf(product.stockSplits)
+        // 買った日を、分割の後に直していれば、当てない
+        .filter(({ split, lotIds }) => lotIds.has(lot.id) && isBeforeSplit(product, lot, split))
+        .map(({ split }) => split)
     : [];
 
 /** 買った日が分割より前か、分からない持ち分。いまの数が、分割の前のものとみなす */

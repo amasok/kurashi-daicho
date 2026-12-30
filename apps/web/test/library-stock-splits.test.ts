@@ -187,6 +187,33 @@ describe('保管庫', () => {
     expect(holding(productOf(library))[0]).toEqual([1000, 200]);
   });
 
+  it('計算できない額の記録が届いても、ほかの記録は見え、開き直せる', async () => {
+    const other = 'a0000000-0000-4000-8000-000000000002';
+    const bad = {
+      ...{ ...STOCK, name: '細工した記録' },
+      dividends: [{ id: '000000000003', month: 6, amount: 1e21, checkedAt: 1 }],
+      stockSplits: [{ id: '00000000000a', on: '2027-01-12', from: 1, to: 5 }],
+    };
+    // 覚えた端末。つながらなくても、控えから開く
+    const kept = new FakeDevice(server, [account.accountId]);
+    const library = await kept.open(account);
+    await place(bad, other);
+    await library.sync();
+    expect(library.state().entries).toHaveLength(2);
+    for (const offline of [false, true]) {
+      server.offline = offline;
+      const again = await kept.open(account);
+      const names = () =>
+        again
+          .state()
+          .entries.map(({ product }) => product.name)
+          .sort();
+      await expect.poll(names, { message: `offline: ${String(offline)}` }).toHaveLength(2);
+      expect(names()).toEqual(['ほしぞら自動車', '細工した記録'].sort());
+      expect(again.state().status).toBe('open');
+    }
+  });
+
   it('先の日付は予定のまま。その日に開くと、反映して見せ、前の版のために 1 度だけ書く', async () => {
     const library = await device.open(account);
     expect(await split(library, { on: '2027-01-20' })).toBeNull();

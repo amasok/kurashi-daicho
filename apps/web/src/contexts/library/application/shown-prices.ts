@@ -22,6 +22,20 @@ export interface Origin {
   readonly id: string;
 }
 
+/** 共有の相手が書いた記録 1 つで、ほかの記録まで見えなくしない。計算できなければ、記録のまま見せる */
+function withShown<T extends Product | NewerProduct>(
+  product: T,
+  from: readonly { readonly id: string; readonly sheets: readonly PriceSheet[] }[],
+  today: CalendarDate,
+): T {
+  try {
+    const priced = from.reduce((each, { id, sheets }) => withSheets(each, [id], sheets), product);
+    return withDueSplits(priced, today);
+  } catch {
+    return product;
+  }
+}
+
 export type ShownPrices = ReturnType<typeof createShownPrices>;
 
 export function createShownPrices() {
@@ -71,8 +85,7 @@ export function createShownPrices() {
     if (known?.key.length === key.length && known.key.every((each, index) => each === key[index])) {
       return known.shown as T;
     }
-    const priced = from.reduce((each, { id, sheets }) => withSheets(each, [id], sheets), product);
-    const shown = withDueSplits(priced, today);
+    const shown = withShown(product, from, today);
     made.set(product, { key, shown });
     return shown;
   };

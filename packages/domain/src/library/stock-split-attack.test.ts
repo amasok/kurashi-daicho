@@ -7,7 +7,13 @@ import { heldLots, lotFigures } from './holding.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
 import { settleSplits } from './stock-split-copy.ts';
-import { isSplitCopy, mayBeSplit, splitPriceDay } from './stock-split.ts';
+import {
+  isSplitCopy,
+  mayBeSplit,
+  ratiosToHeld,
+  splitPriceDay,
+  splitsOfLot,
+} from './stock-split.ts';
 import {
   addStockSplit,
   removeStockSplit,
@@ -308,7 +314,7 @@ describe('分割かもしれない値段の境目', () => {
 describe('壊れた記録', () => {
   const broken = (stockSplits: unknown) =>
     parseProduct(JSON.stringify({ ...stock, stockSplits })).status;
-  const split = { id: careIdOf(9), on: '2026-12-15', from: 1, to: 5 };
+  const split = { id: careIdOf(9), on: ON, from: 1, to: 5 };
 
   it.each([
     [{ ...split, from: 0 }],
@@ -319,6 +325,41 @@ describe('壊れた記録', () => {
     [{ ...split, lots: [{ id: careIdOf(1), quantity: '5' }] }],
   ])('%j は直せる記録にしない', (value) => {
     expect(broken([value])).not.toBe('editable');
+  });
+
+  it.each([1e21, 1e300, -1e21, 0.00001])(
+    '配当の予定の額が %d でも、落ちずに分割を当てる',
+    (amount) => {
+      const dividends = [{ id: careIdOf(8), month: 6, amount, checkedAt: 1 }];
+      const product: Product = { ...stock, dividends, stockSplits: [split] };
+      const after = withDueSplits(product, TODAY);
+      expect(quantities(after)[0]).toBe(5000);
+      expect(after.dividends).toEqual(dividends);
+    },
+  );
+
+  it.each(['bond', 'gold', 'crypto', 'other'])('%s に書かれた分割は、当てない', (type) => {
+    const lots = [{ id: careIdOf(1) }];
+    for (const each of [split, { ...split, done: true, lots }]) {
+      const product: Product = { ...stock, asset: { type }, stockSplits: [each] };
+      expect(withDueSplits(product, TODAY)).toBe(product);
+      expect(splitsOfLot(product, { id: careIdOf(1) })).toEqual([]);
+      expect(ratiosToHeld(product, date('2026-01-05'))).toEqual([]);
+    }
+  });
+
+  it('いちばん古い日付の分割でも、読める記録になる', () => {
+    const made = addStockSplit(stock, { on: date('1900-01-01'), from: 1, to: 5 }, at);
+    if (typeof made !== 'string') {
+      expect(parseProduct(JSON.stringify(settleSplits(made))).status).toBe('editable');
+    }
+    const lots = [{ id: careIdOf(1) }];
+    const forged = {
+      ...stock,
+      stockSplits: [{ ...split, on: date('1900-01-01'), done: true, lots }],
+    };
+    const undated = { ...forged, lots: [{ id: careIdOf(1), quantity: 100 }] };
+    expect(parseProduct(JSON.stringify(settleSplits(undated))).status).toBe('editable');
   });
 
   it('入れた数が範囲の外でも、比率で計算して落ちない', () => {

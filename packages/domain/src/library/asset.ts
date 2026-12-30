@@ -192,9 +192,10 @@ export const totalWeight = (weight: number, count: number): number =>
     ? Number(scaled(weight) * scaled(count)) / Number(ONE * ONE)
     : weight * count;
 
-/** 比率を掛けて、小数 4 桁に四捨五入する */
+/** 比率を掛けて、小数 4 桁に四捨五入する。共有の相手が書いた、値段の範囲を外れた値は NaN にして、使わせない */
 export function timesRatios(price: number, ratios: readonly Ratio[]): number {
   if (ratios.length === 0) return price;
+  if (!isUnitPrice(price)) return Number.NaN;
   const { top, bottom } = ratios.reduce<Fraction>(
     (all, each) => ({
       top: all.top * BigInt(each.top),

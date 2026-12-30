@@ -1,5 +1,5 @@
 import { isHolding, isUnitPrice, timesRatios } from './asset.ts';
-import { addDays } from './calendar-date.ts';
+import { addDays, parseCalendarDate } from './calendar-date.ts';
 import { isDollar } from './currency.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
@@ -13,6 +13,7 @@ import {
   SPLIT_COPY_ORIGIN,
   splitPriceDay,
   stockSplitsOf,
+  takesStockSplits,
 } from './stock-split.ts';
 
 // `stockSplits` を知らない前の版 (v0.6.0) が、数と値段を大きく間違えないための写し (docs/assets.md の
@@ -48,11 +49,14 @@ const copiesOf = (product: Product): Trade[] =>
   (product.lots ?? []).flatMap((lot) =>
     splitResults(product, lot).flatMap(({ split, held, quantity, average, usdSen }): Trade[] => {
       if (!isHolding(held) || quantity === undefined) return [];
+      const on = parseCalendarDate(addDays(splitPriceDay(product, split), -1));
+      // 日付の範囲を外れたものを書くと、記録ごと読めなくなる
+      if (!on) return [];
       const copy = {
         ...{
           id: copyId(split.id, lot.id),
           lotId: lot.id,
-          on: addDays(splitPriceDay(product, split), -1),
+          on,
         },
         from: SPLIT_COPY_ORIGIN,
       };
@@ -77,7 +81,7 @@ function quotesWithCarried(product: Product): readonly Quote[] {
     .filter((quote) => !isCarriedQuote(quote))
     .map((quote) => (quote.carried ? without(quote, ['carried']) : quote));
   const split = stockSplitsOf(product).findLast(({ done }) => done);
-  if (!split) return entered;
+  if (!split || !takesStockSplits(product.asset)) return entered;
   const last = entered
     .filter(({ price }) => isUnitPrice(price))
     .reduce<Quote | undefined>((a, b) => (a && a.on > b.on ? a : b), undefined);
