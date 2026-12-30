@@ -130,11 +130,22 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
     const plan = { amount: price, day: 10, from: '2026-12' };
     return lot && library.setPlan(product, lot.id, { plan, settlesNextDay: false }, now);
   },
+  // 「ほか」のほかは断られる
+  'make it a coin': (product, { count }, now) =>
+    product.asset?.type === 'other' &&
+    library.withAsset(product, { type: 'crypto', code: 'HZC', cheapCoin: count % 4 === 0 }, now),
   rename: (product, { count }, now) => ({
     ...product,
     ...{ name: `名前 ${String(count)}`, editedAt: now },
   }),
   remove: (product, _, now) => ({ ...product, deletedAt: now, editedAt: now }),
+};
+
+/** 「ほか」で入れた、暗号資産 */
+const other: Product = {
+  ...samples.gold,
+  ...{ name: 'ほしぞらコイン', asset: { type: 'other' } },
+  lots: [{ id: samples.careIdOf(1), quantity: 3, cost: 100 }],
 };
 
 const operation = fc.tuple(fc.constantFrom(...Object.keys(OPERATIONS)), material);
@@ -156,7 +167,7 @@ const operated = (
 /** 同じ記録から、2 台で別々に操作したもの */
 export const operatedVersions = fc
   .tuple(
-    fc.constantFrom(samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond),
+    fc.constantFrom(samples.stock, samples.dollar, samples.fund, samples.gold, samples.bond, other),
     fc.array(operation, { maxLength: 6 }),
     fc.array(operation, { maxLength: 3 }),
     fc.array(operation, { maxLength: 3 }),

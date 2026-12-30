@@ -36,9 +36,21 @@ function merged(versions: ProductVersions, choices: Record<string, Side> = {}): 
 
 const sides = fc.array(fc.constantFrom<Side>('mine', 'theirs'), { minLength: 1, maxLength: 4 });
 
+/**
+ * 両方が、同じ分割かもしれないものを違う日付で入れたか。相手の日付にそろえる決まりなので、まとめる端末で日付が違う
+ * (docs/assets.md の「株式分割・併合」の「重なり」)
+ */
+const hasTwoSplitDays = ({ base, mine, theirs }: ProductVersions): boolean => {
+  const idsOf = (product: Product | null) => product?.stockSplits?.map(({ id }) => id) ?? [];
+  const isNew = (side: Product, other: Product) =>
+    idsOf(side).some((id) => !idsOf(other).includes(id) && !idsOf(base).includes(id));
+  return isNew(mine, theirs) && isNew(theirs, mine);
+};
+
 it('どちらの端末でまとめても、同じ中身になる', async () => {
   await fc.assert(
     fc.property(operatedVersions, sides, ({ base, mine, theirs }, chosen) => {
+      fc.pre(!hasTwoSplitDays({ base, mine, theirs }));
       const choices = choicesOf({ base, mine, theirs }, chosen);
       const reversed = Object.fromEntries(
         Object.entries(choices).map(([key, side]) => [key, OTHER[side]]),

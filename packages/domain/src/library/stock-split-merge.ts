@@ -163,6 +163,8 @@ function withJoinedSplits(all: Versions): Versions {
     const other = theirs.stockSplits?.find(({ id }) => id === split.id);
     if (!other || isEqual(split, other)) continue;
     const was = base?.stockSplits?.find(({ id }) => id === split.id);
+    // 片方だけが直したなら、合わせるものはない。両方を直した形にすると、もう片方も何か直したように見える
+    if (isEqual(was, split) || isEqual(was, other)) continue;
     if (!was && (isLeftOut(mine, split, other) || isLeftOut(theirs, other, split))) continue;
     const found = joinedSplit(was, split, other);
     if (found) joined.set(split.id, found);

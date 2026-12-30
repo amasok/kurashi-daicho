@@ -139,24 +139,22 @@ function applied(product: Product, split: StockSplit, lots: readonly SplitLot[])
   };
 }
 
-/** 2 台のまとめで、分割は残り、配当の予定だけが前の額に戻ったものを、直し直す */
+/** 2 台のまとめで、分割は残り、配当の予定だけが前の額に戻ったものを、直し直す。続けて当てた分割は、順に当てる */
 export function withSplitDividends(product: Product): Product {
-  const changes = (product.stockSplits ?? []).flatMap((split) =>
+  const changes = stockSplitsOf(product).flatMap((split) =>
     split.done
       ? (split.dividends ?? []).map((change) => ({ ...change, on: splitPriceDay(product, split) }))
       : [],
   );
   if (changes.length === 0) return product;
   const dividends = product.dividends?.map((dividend) => {
-    const found = changes.find(
-      ({ id, before, on }) =>
-        id === dividend.id &&
-        before === dividend.amount &&
-        dateInJapan(dividend.checkedAt) < on &&
-        // 続けて当てた分割の、途中の額ではない
-        !changes.some((other) => other.id === id && other.after === dividend.amount),
+    const checkedOn = dateInJapan(dividend.checkedAt);
+    const own = changes.filter(({ id, on }) => id === dividend.id && checkedOn < on);
+    const amount = own.reduce(
+      (now, { before, after }) => (now === before ? after : now),
+      dividend.amount,
     );
-    return found ? { ...dividend, amount: found.after } : dividend;
+    return amount === dividend.amount ? dividend : { ...dividend, amount };
   });
   return { ...product, ...(dividends && { dividends }) };
 }

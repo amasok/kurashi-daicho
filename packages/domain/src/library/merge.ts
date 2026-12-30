@@ -657,7 +657,8 @@ function withSortedCrypto(all: ProductVersions): ReturnType<typeof withSortedTyp
 
 /**
  * 暗号資産の、数と値段の持ち方 (`per`) が 2 つで違えば、比べる前にそろえる。数も値段もないほうを、もう片方に
- * 合わせる。両方にあれば、額の変わらない換算をする。もう片方が暗号資産でなければ、暗号資産を 1 つ分に合わせる。
+ * 合わせる。両方にあれば、額の変わらない換算をする。片方だけが数か持ち方を変えていれば、変えたほうの持ち方に
+ * する。もう片方が暗号資産でなければ、暗号資産を 1 つ分に合わせる。
  * どちらにも直せなければ、そのままにする
  */
 function withOneCoinPer(all: ProductVersions): ProductVersions {
@@ -665,6 +666,12 @@ function withOneCoinPer(all: ProductVersions): ProductVersions {
   const plain = [mine, theirs].filter(({ asset }) => !isCrypto(asset));
   if (plain.length === 2) return all;
   if (plain.some((side) => coinUnit(side.asset) !== 1 || !hasUnits(side))) return all;
+  if (base && hasSameUnits(theirs, base)) {
+    return { base: inUnitsOf(mine, base), mine, theirs: inUnitsOf(mine, theirs) };
+  }
+  if (base && hasSameUnits(mine, base)) {
+    return { base: inUnitsOf(theirs, base), mine: inUnitsOf(theirs, mine), theirs };
+  }
   const pers = plain.length > 0 ? [1] : [mine, theirs].map(({ asset }) => perOf(asset));
   // どの端末でも、同じほうにそろえる
   const isIn = (per: number) =>
@@ -677,6 +684,23 @@ function withOneCoinPer(all: ProductVersions): ProductVersions {
   }
   return all;
 }
+
+/** 暗号資産の、持ち方も、持ち方で意味の変わる数も、同じか */
+const hasSameUnits = (a: Product, b: Product): boolean =>
+  isCrypto(a.asset) &&
+  isCrypto(b.asset) &&
+  perOf(a.asset) === perOf(b.asset) &&
+  COIN_UNIT_FIELDS.every((name) => isEqual(a[name] ?? [], b[name] ?? []));
+
+/**
+ * `product` を、相手 (`changed`) の持ち方にする。桁が足りなければ、数を外す。`product` の数は元のままで、残すのは
+ * 相手の数だけなので、外しても、消えるものも、違う単位の数が混ざることもない
+ */
+const inUnitsOf = ({ asset }: Product, product: Product): Product =>
+  withCoinPer(product, perOf(asset)) ?? {
+    ...without(product, COIN_UNIT_FIELDS),
+    ...(product.asset && { asset: { ...product.asset, per: perOf(asset) } }),
+  };
 
 /** 数と値段の持ち方。同じなら、暗号資産でない種類の数も、そのまま枚数と読める */
 const coinUnit = (asset: Asset | undefined): number | string =>

@@ -5,6 +5,7 @@ import {
   deadlinesOf,
   initialMonths,
   monthsBetween,
+  nearestDeadline,
   nextDueOn,
   noticeDaysOf,
   shownDeadlines,
@@ -137,4 +138,30 @@ it.each([
   ['2026-01-10', '2026-01-10', undefined],
 ])('%s から %s までの長さは %s か月', (from, to, months) => {
   expect(monthsBetween(date(from), date(to))).toBe(months);
+});
+
+it('いちばん近い期限は、手続きの要るものなら過ぎていても、ほかは今日から後のものだけから選ぶ', () => {
+  const nearest = (...deadlines: Deadline[]) =>
+    nearestDeadline({ ...product, warranties: [], deadlines }, today);
+  const [past, soon, later] = [date('2026-12-26'), date('2026-12-28'), date('2027-03-01')];
+  const ended = deadline({ id: id(1), name: '終わった', dueOn: past, action: 'end' });
+  const ending = deadline({ id: id(2), name: '今日で終わる', dueOn: today, action: 'end' });
+  const overdue = deadline({ id: id(3), name: '過ぎた更新', dueOn: past });
+  const coming = deadline({ id: id(4), name: '次の更新', dueOn: soon });
+  const far = deadline({ id: id(5), name: '先の更新', dueOn: later });
+  const auto = deadline({ id: id(6), name: '自動', dueOn: past, action: 'auto', months: 1 });
+
+  expect(nearest()).toBeUndefined();
+  expect(nearest(ended)).toBeUndefined();
+  expect(nearest(ended, far, coming)).toEqual({ name: '次の更新', dueOn: soon, action: 'renew' });
+  expect(nearest(coming, ending)).toEqual({ name: '今日で終わる', dueOn: today, action: 'end' });
+  expect(nearest(ending, overdue, coming)).toMatchObject({ name: '過ぎた更新', dueOn: past });
+  // 自動で続くものは、次に来る日で比べる
+  expect(nearest(far, auto)).toMatchObject({ name: '自動', dueOn: '2027-01-26' });
+  // 同じ日なら、先に入れたほう
+  expect(nearest(coming, { ...coming, name: '同じ日' })).toMatchObject({ name: '次の更新' });
+  expect(nearestDeadline(product, today)).toMatchObject({ name: 'メーカー保証' });
+  expect(
+    nearestDeadline({ ...product, deadlines: [coming], disposedOn: today }, today),
+  ).toBeUndefined();
 });

@@ -13,6 +13,7 @@ import {
 import { readFetchUrl } from './fetch-url.ts';
 import { readLinkUrl } from './link-url.ts';
 import { readPriceSheet } from './price-sheet.ts';
+import { fold } from './search.ts';
 
 const DAY = 24 * 60 * 60_000;
 const dayBetween = (from: string, to: string) =>
@@ -64,13 +65,20 @@ const PIECES = [
   ...['\u200b', '\u200d', '\ufe0f', '\ufe0e', '\ufe00', '\u{E0100}', '\u{E0067}', '\u{E0062}'],
   ...['\u{E007F}', '\u{1F3F4}', '\u{1F600}', '\u{1F3FB}', '\u20e3', '\u2028', '\u202e', '\u2800'],
   ...['漢', '1', '#', 'a', ' ', '\n', '\u0000'],
+  // 対のないサロゲートと、離れた濁点。間の文字を落とすと、つながる
+  ...['\udb40', '\udc01', '\ude00', 'か', 'カ', '\u3099', '゛', 'e', '\u0301', '´', '-', 'İ'],
 ];
+const pieces = fc.array(fc.constantFrom(...PIECES), { maxLength: 14 }).map((each) => each.join(''));
+/** 文字の種類によらない、あらゆる符号位置 */
+const anyText = fc.oneof(pieces, fc.string({ unit: 'binary' }));
 
-it('見えない文字を落とした文は、もう 1 度通しても変わらない', async () => {
+it('見えない文字を落とした文と、検索で比べる形は、もう 1 度通しても変わらない', async () => {
   await fc.assert(
-    fc.property(fc.array(fc.constantFrom(...PIECES), { maxLength: 14 }), (pieces) => {
-      const text = agentText(pieces.join(''));
-      expect(agentText(text)).toBe(text);
+    fc.property(anyText, (text) => {
+      const shown = agentText(text);
+      expect(agentText(shown)).toBe(shown);
+      const key = fold(text);
+      expect(fold(key)).toBe(key);
     }),
   );
 });

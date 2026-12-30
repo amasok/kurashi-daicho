@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { matchesSearch, searchKeys } from './search.ts';
+import { fold, matchesSearch, searchKeys } from './search.ts';
 import { document, everything, product, without } from './test-support.ts';
 
 const keys = searchKeys({
@@ -110,4 +110,15 @@ it('設置場所でも探せる', () => {
   const keys = searchKeys({ ...product, place: '2 階のキッチン' });
   for (const word of ['きっちん', '２階']) expect(matchesSearch(keys, word)).toBe(true);
   expect(matchesSearch(searchKeys(product), 'キッチン')).toBe(false);
+});
+
+it('見えない文字を除くと離れていた文字がつながっても、比べる形は 2 度通して同じ', () => {
+  for (const [text, folded] of [
+    ['a\uDB40\u200B\uDC01b', 'a\uFFFD\uFFFDb'],
+    ['か\u200B\u3099', 'ガ'],
+    ['e-\u0301', '\u00E9'],
+  ] as const) {
+    expect(fold(text)).toBe(folded);
+    expect(fold(folded)).toBe(folded);
+  }
 });

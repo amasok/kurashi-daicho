@@ -1,10 +1,17 @@
 // 古い売買のまとめと、2 台の重なり (docs/assets.md の「古い売買をまとめる」)。値は架空のもの
 import { describe, expect, it } from 'vitest';
 import { removeLot, replaceLot, splitLot, undoSplit } from './asset-record.ts';
-import { addMonths, type CalendarDate } from './calendar-date.ts';
+import { addDays, addMonths, type CalendarDate } from './calendar-date.ts';
 import { heldLot } from './holding.ts';
 import { mergeProducts, type Side } from './merge.ts';
-import { type FoldedTrade, MAX_TRADES, parseProduct, type Product, type Trade } from './product.ts';
+import {
+  type FoldedTrade,
+  MAX_FOLDED_TRADE_IDS,
+  MAX_TRADES,
+  parseProduct,
+  type Product,
+  type Trade,
+} from './product.ts';
 import { careIdOf, date, gold, stock } from './test-support.ts';
 import { foldTrades, withinTrades } from './trade-fold.ts';
 import { addTrade, removeTrade, replaceTrade } from './trade-record.ts';
@@ -51,6 +58,14 @@ function merged(from: Product | null, mine: Product, theirs: Product): Product {
 }
 const countOf = ({ trades = [], tradeSums = [] }: Product) =>
   trades.length + tradeSums.reduce((all, { count }) => all + count, 0);
+
+/** ないと困るもの */
+function must<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('missing');
+  return value;
+}
+const range = (first: number, last: number): number[] =>
+  Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
 /** 種を固定した乱数 */
 function randomOf(seed: number) {
@@ -237,6 +252,127 @@ describe('2 台の重なり', () => {
     const more = merged(null, foldTrades(all, 5), foldTrades(all, 3));
     expect(holdings(more)).toEqual(holdings(all));
   });
+});
+
+describe('まとめた ID も値も、残る数には上限がある', () => {
+  /** 日付の古い順に、`count` 個 */
+  const dated = (first: number, count: number, from: string): Trade[] =>
+    Array.from({ length: count }, (_, index) =>
+      trade(first + index, { on: addDays(date(from), index), quantity: first + index }),
+    );
+  const quantityOf = (product: Product) => heldLot(product, must(product.lots?.[0])).quantity;
+  const numbers = (product: Product) => ({
+    count: countOf(product),
+    quantity: quantityOf(product),
+  });
+
+  it('多くまとめたほうが、まとめた ID を忘れていても、片方が消した売買と取り違えない', () => {
+    const [first, more] = [dated(1, 60, '2024-01-01'), dated(200, 40, '2024-06-01')];
+    const from = { ...base, trades: first };
+    // 100 個のうち 1 つを消し、96 個をまとめる。値が 30 個、ID が 60 個まで残り、6 個は何も残らない
+    const removed = done(removeTrade(from, careIdOf(150), 3000));
+    const theirs = foldTrades({ ...removed, trades: [...(removed.trades ?? []), ...more] }, 3);
+    expect(theirs).toMatchObject({ tradeFolded: { length: 30 }, tradeFoldedIds: { length: 60 } });
+    const mine = foldTrades(from, 0);
+    const all = { ...base, trades: [...first, ...more] };
+    expect(numbers(merged(from, mine, theirs))).toEqual(numbers(all));
+    expect(numbers(merged(from, theirs, mine))).toEqual(numbers(all));
+  });
+
+  it('元が分からず、片方に ID しか残っていない売買は、まだ並びにあるほうの値で数える', () => {
+    const [shared, own] = [dated(1, 35, '2024-06-01'), dated(200, 40, '2024-01-01')];
+    const mine = foldTrades({ ...base, trades: [...shared, ...own] }, 35);
+    const theirs = foldTrades({ ...base, trades: shared }, 0);
+    expect(theirs.tradeFoldedIds).toHaveLength(5);
+    const all = { ...base, trades: [...shared, ...own] };
+    expect(numbers(merged(null, mine, theirs))).toEqual(numbers(all));
+    expect(numbers(merged(null, theirs, mine))).toEqual(numbers(all));
+  });
+
+  it('元が分からず、多くまとめたほうが ID を忘れていれば、もう数えたかもしれないものは足さない', () => {
+    const trades = dated(1, 100, '2024-01-01');
+    const [mine, theirs] = [
+      foldTrades({ ...base, trades }, 1),
+      foldTrades({ ...base, trades: trades.slice(0, 2) }, 0),
+    ];
+    expect(mine.tradeFoldedIds).toHaveLength(MAX_FOLDED_TRADE_IDS);
+    const versions = { base: null, mine, theirs };
+    const last = `trade:${must(mine.trades?.[0]).id}`;
+    const result = mergeProducts(versions, { [last]: 'mine' });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(numbers(result.product)).toEqual(numbers({ ...base, trades }));
+  });
+
+  describe('買いと売りを繰り返した 2 つの持ち分を、2 台が別々に全部まとめる', () => {
+    /** 買い 8・売り 4 の繰り返し。間に、もう 1 つの持ち分の買いを挟む */
+    const shared = dated(1, 48, '2024-01-01').map((each, index): Trade => {
+      const price = 100 + index * index;
+      if (index % 6 === 5) return { ...each, lotId: OTHER, price };
+      return index % 12 < 8
+        ? { ...each, quantity: 50 + index, price }
+        : {
+            // 売り始めは、最後の買いと同じ日
+            ...{ ...each, kind: 'sell', quantity: 1 + index / 10, price },
+            on: addDays(each.on, index % 12 === 8 ? -1 : 0),
+          };
+    });
+    const late = (index: number, part: Partial<Trade> = {}) =>
+      trade(200 + index, { on: date('2024-08-01'), quantity: 7 + index, price: 900, ...part });
+    const from: Product = { ...base, trades: shared };
+    const folded = (...more: Trade[]) => foldTrades({ ...from, trades: [...shared, ...more] }, 0);
+    const whole = (...more: Trade[]) => ({ ...from, trades: [...shared, ...more] });
+
+    it.each<[string, Product | null]>([
+      ['元が分かる', from],
+      ['元が分からない', null],
+    ])('持ち分ごとの数と平均の買値が、まとめる前と同じ (%s)', (_, known) => {
+      const [mine, theirs] = [folded(), folded(late(1), late(2, { lotId: OTHER, kind: 'sell' }))];
+      const all = holdings(whole(late(1), late(2, { lotId: OTHER, kind: 'sell' })));
+      for (const [own, other] of [
+        [mine, theirs],
+        [theirs, mine],
+      ] as const) {
+        expect(holdings(merged(known, own, other))).toEqual(all);
+      }
+    });
+
+    it('両方が違う売買を足していても同じ', () => {
+      const [mine, theirs] = [folded(late(1)), folded(late(2, { lotId: OTHER }))];
+      const all = holdings(whole(late(1), late(2, { lotId: OTHER })));
+      expect(holdings(merged(from, mine, theirs))).toEqual(all);
+      expect(holdings(merged(from, theirs, mine))).toEqual(all);
+    });
+
+    it('片方が、値の残らない古い売買を消してからまとめても、消した分だけが、もう片方の合計に残る', () => {
+      const removed = done(removeTrade(from, must(shared[0]).id, 3000));
+      const [mine, theirs] = [foldTrades(removed, 0), folded(late(1))];
+      // まとめたほうを正とするので、消した売買も数える
+      const all = holdings(whole(late(1)));
+      expect(holdings(merged(from, mine, theirs))).toEqual(all);
+      expect(holdings(merged(from, theirs, mine))).toEqual(all);
+    });
+  });
+
+  it('いちばん多く残る数は、値が 30 個、ID が 60 個', () => {
+    const product = foldTrades({ ...base, trades: dated(1, 120, '2024-01-01') }, 0);
+    // 新しいほうを残す
+    expect(product.tradeFolded?.map(({ quantity }) => quantity)).toEqual(range(91, 120));
+    expect(product.tradeFoldedIds).toEqual(range(31, 90).map((each) => careIdOf(100 + each)));
+  });
+});
+
+it('まとめた合計は、はじめの日の順、同じ日なら ID の順に並べる', () => {
+  const trades = [
+    trade(4, { on: date('2024-03-01'), lotId: OTHER }),
+    trade(9, { on: date('2024-02-01') }),
+    trade(3, { on: date('2024-02-01'), lotId: OTHER, kind: 'sell' }),
+    trade(6, { on: date('2024-02-20'), kind: 'sell' }),
+  ];
+  const ids = [103, 109, 106, 104].map(careIdOf);
+  for (const each of [trades, [...trades].reverse()]) {
+    const folded = foldTrades({ ...base, trades: each }, 0);
+    expect(folded.tradeSums?.map(({ id }) => id)).toEqual(ids);
+  }
 });
 
 describe('精錬分割との重なり', () => {
