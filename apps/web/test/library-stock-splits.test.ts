@@ -85,6 +85,22 @@ describe('入力', () => {
     ]);
     expect(preview.dividends).toEqual([{ id: '000000000003', month: 6, before: 45, after: 450 }]);
   });
+
+  it('先の日付なら、それより前の予定を当てた数から始める', () => {
+    const planned: Product = {
+      ...STOCK,
+      stockSplits: [
+        { id: '00000000000a', on: day('2027-03-02'), from: 1, to: 2 },
+        { id: '00000000000b', on: day('2027-06-01'), from: 1, to: 4 },
+      ],
+    };
+    const input = { on: day('2027-06-01'), from: 1, to: 3 };
+    const preview = previewStockSplit(planned, input, '00000000000b', TODAY);
+    if (!preview || typeof preview === 'string') throw new Error(preview);
+    expect(preview.lots[0]).toMatchObject({
+      ...{ before: { quantity: 200 }, after: { quantity: 600 }, isExcluded: false },
+    });
+  });
 });
 
 it('画面の行き先は、足すのも直すのも、入力の途中として扱う', () => {
@@ -214,7 +230,7 @@ describe('保管庫', () => {
     const editor = library.edit(ID);
     expect(editor.start?.quotes).toMatchObject([
       { on: '2027-01-04', price: 3000 },
-      { on: '2027-01-12', price: 620 },
+      { on: '2027-01-07', price: 620 },
     ]);
   });
 

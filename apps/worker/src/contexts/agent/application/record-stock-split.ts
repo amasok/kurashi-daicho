@@ -9,11 +9,13 @@ import {
   needsBenefitCheck,
   type Product,
   replaceStockSplit,
+  splitPriceDay,
   splitRatio,
   splitResults,
   type StockSplit,
   type StockSplitInput,
   takesStockSplits,
+  withDueSplits,
 } from '@torisetsu/domain/library';
 import {
   type AssetRefusal,
@@ -111,7 +113,8 @@ function planOf(
   const { counts = [], excludeLotIds = [], keepsDividends } = given;
   const on = given.on as CalendarDate;
   const isPlain = counts.length + excludeLotIds.length === 0;
-  if (on > today && !isPlain) return { refusal: 'split-lots-later' };
+  const isPlanned = splitPriceDay(product, { on }) > today;
+  if (isPlanned && !isPlain) return { refusal: 'split-lots-later' };
   const shown = show(sealed.id, product);
   const summary = { product: summaryOf(sealed, shown, today) };
 
@@ -134,10 +137,14 @@ function planOf(
   if (typeof after === 'string') return { refusal: after };
   if (!given.checked) {
     // 先の日付なら、いまの持ち分に当てたとしたときのもの
-    const tried =
-      on > today ? splitProblemOr(addStockSplit(product, input, { ...written, today: on })) : after;
+    const start = isPlanned ? withDueSplits(product, on) : product;
+    const tried = isPlanned
+      ? splitProblemOr(addStockSplit(start, input, { ...written, today: on }))
+      : after;
     if (typeof tried === 'string') return { refusal: tried };
-    return { answer: { status: 'unchecked', ...previewOf(product, tried, on, today), ...summary } };
+    return {
+      answer: { status: 'unchecked', ...previewOf(start, tried, on, isPlanned), ...summary },
+    };
   }
   return { after, done: (each) => recordedOf(each, product, on, today, show) };
 }
@@ -148,8 +155,8 @@ function splitInput(
   { counts = [], excludeLotIds = [] }: SplitToRecord,
   today: CalendarDate,
 ): StockSplitInput | SplitRefusal {
-  if (split.on > today) return split;
-  const lots = (product.lots ?? []).filter((lot) => isBeforeSplit(lot, split));
+  if (splitPriceDay(product, split) > today) return split;
+  const lots = (product.lots ?? []).filter((lot) => isBeforeSplit(product, lot, split));
   const named = [...counts.map(({ lotId }) => lotId), ...excludeLotIds];
   if (named.some((id) => !lots.some((lot) => lot.id === id))) return 'unknown-split-lot';
   const quantities = new Map<string, number>();
@@ -184,7 +191,7 @@ function changesOf(before: Product, after: Product, on: CalendarDate) {
     return { quantity, cost };
   };
   const lots = (before.lots ?? [])
-    .filter((lot) => isBeforeSplit(lot, split) && !isEmptied(heldLot(before, lot)))
+    .filter((lot) => isBeforeSplit(before, lot, split) && !isEmptied(heldLot(before, lot)))
     .slice(0, SHOWN_LOTS)
     .map((lot) => {
       const { id, holder, account, wrapper } = lot;
@@ -207,10 +214,10 @@ function changesOf(before: Product, after: Product, on: CalendarDate) {
 }
 
 /** 書かずに、直す前と後を返す */
-function previewOf(before: Product, after: Product, on: CalendarDate, today: CalendarDate) {
+function previewOf(before: Product, after: Product, on: CalendarDate, isPlanned: boolean) {
   const { from, to } = findSplit(after, on) ?? {};
   return {
-    split: { on, from, to, ...(on > today && { planned: true }) },
+    split: { on, from, to, ...(isPlanned && { planned: true }) },
     ...changesOf(before, after, on),
   };
 }

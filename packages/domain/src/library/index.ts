@@ -278,6 +278,7 @@ export {
   enteredQuotes,
   isBeforeSplit,
   isCarriedQuote,
+  isInTokyo,
   isSplitCopy,
   mayBeSplit,
   ratiosToDay,

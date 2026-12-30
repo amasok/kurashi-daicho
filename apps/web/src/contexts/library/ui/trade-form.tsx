@@ -9,6 +9,7 @@ import {
   isGold,
   oneLine,
   type Product,
+  splitPriceDay,
   splitsOfLot,
   tradableFrom,
   type Trade,
@@ -223,9 +224,17 @@ function TradeForm({
             : `${dateText(start)}${lot.split ? 'の精錬分割' : 'に買ったとき'}より後の分を入れます。`
         }
       />
-      {splitsOfLot(product, lot).some((split) => input.on < split.on) && input.on !== '' && (
+      {splitsOfLot(product, lot).some((split) => input.on < splitPriceDay(product, split)) &&
+        input.on !== '' && (
+          <p className="aside">
+            この日より後に、株式分割か併合があります。数と値段は、この日のもの（分割の前）を入れます。
+          </p>
+        )}
+      {splitsOfLot(product, lot).some(
+        (split) => splitPriceDay(product, split) <= input.on && input.on < split.on,
+      ) && (
         <p className="aside">
-          この日より後に、株式分割か併合があります。数と値段は、この日のもの（分割の前）を入れます。
+          株式分割か併合の権利落ち日から後なので、数と値段は、分割の後のものを入れます。
         </p>
       )}
       <CountField

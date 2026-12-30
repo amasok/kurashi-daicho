@@ -30,7 +30,7 @@ import type {
   TradeSum,
 } from './product.ts';
 import { splitSourceOf } from './split-source.ts';
-import { isSplitCopy, splitsOfLot } from './stock-split.ts';
+import { isSplitCopy, splitPriceDay, splitsOfLot } from './stock-split.ts';
 
 // 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
 // 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
@@ -166,11 +166,11 @@ const sumStepOf = (asset: Asset | undefined, lot: Lot, sum: TradeSum): Step => (
     !(sum.kind === 'sell' || (sum.kind === 'buy' && lot.split === undefined)),
 });
 
-const splitStepOf = (split: StockSplit, sums: readonly TradeSum[]): Step => ({
-  ...{ item: { split }, id: split.id, on: split.on, kind: SPLIT_KIND, quantity: 0n },
+const splitStepOf = (split: StockSplit, on: CalendarDate, sums: readonly TradeSum[]): Step => ({
+  ...{ item: { split }, id: split.id, on, kind: SPLIT_KIND, quantity: 0n },
   ...{ amount: undefined, yen: undefined, cost: undefined, usdSen: undefined },
   // まとめた合計を、分割の前の分と後の分に分けられない
-  isBad: sums.some(({ from, to }) => from < split.on && split.on <= to),
+  isBad: sums.some(({ from, to }) => from < on && on <= to),
 });
 
 /** 1 つの持ち分の売買と株式分割を、当てる順に並べる。前の版のための写しは入れない */
@@ -186,7 +186,9 @@ export function stepsOf(product: Trading, lot: Lot): Step[] {
         ? { ...step, isBad: true }
         : step;
     });
-  const splits = splitsOfLot(product, lot).map((split) => splitStepOf(split, sums));
+  const splits = splitsOfLot(product, lot).map((split) =>
+    splitStepOf(split, splitPriceDay(product, split), sums),
+  );
   return [...sums.map((sum) => sumStepOf(asset, lot, sum)), ...steps, ...splits].sort(inTradeOrder);
 }
 

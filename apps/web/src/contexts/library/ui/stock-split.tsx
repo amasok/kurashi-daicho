@@ -5,6 +5,7 @@ import {
   parseCalendarDate,
   type Product,
   stockSplitsOf,
+  splitPriceDay,
   type StockSplit,
   takesStockSplits,
 } from '@torisetsu/domain/library';
@@ -86,6 +87,7 @@ export function StockSplits({
       ) : (
         <ul className="rows">
           {splits.map((split) => {
+            const day = splitPriceDay(product, split);
             const left = lotsLeftOut(product, split).length;
             return (
               <HistoryRow
@@ -94,7 +96,11 @@ export function StockSplits({
                 Link={navigation.Link}
                 title={`${dateText(split.on)}に ${splitUnitText(product.asset, split)}の${splitName(product.asset, split)}`}
                 details={[
-                  ...(split.done ? [] : ['予定。この日から、数と平均の買値が変わります']),
+                  ...(split.done
+                    ? []
+                    : [
+                        `予定。${day === split.on ? 'この日' : `権利落ち日の${dateText(day)}`}から、数と平均の買値が変わります`,
+                      ]),
                   ...(left > 0 ? [`当てていない持ち分が ${String(left)} つあります`] : []),
                 ]}
               />

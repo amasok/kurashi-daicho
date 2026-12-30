@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { editedByAgent, uncheckedItems } from './agent-mark.ts';
 import { latestQuote, quotesOf, quoteToCompare } from './asset.ts';
-import { addLot, replaceLot, setQuote } from './asset-record.ts';
+import { addLot, canChangeType, replaceLot, setQuote } from './asset-record.ts';
 import { addDays } from './calendar-date.ts';
 import { heldLot, heldLots, lotFigures, tradeRows } from './holding.ts';
 import { mergeProducts } from './merge.ts';
@@ -21,6 +21,7 @@ import {
   type StockSplitInput,
   stockSplitIdOf,
   withDueSplits,
+  writtenDueSplits,
 } from './stock-split-record.ts';
 import { careIdOf, date, dollar, fund, gold, stock, without } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
@@ -252,15 +253,15 @@ describe('値段', () => {
     expect(enteredQuotes(next).map(({ price }) => price)).toEqual([2500, 510]);
   });
 
-  it('権利落ち日から効力が出る日までは、前の数に合わせて見せる', () => {
-    const coming = done(addStockSplit(stock, { ...ONE_TO_FIVE, on: date('2027-01-04') }, at));
-    const priced = done(setQuote(coming, { on: TODAY, price: 530, checkedAt: 5 }, NOW));
+  it('数も値段も、権利落ち日に一緒に替わる', () => {
+    const before = { ...at, today: date('2026-12-28') };
+    const coming = done(addStockSplit(stock, { ...ONE_TO_FIVE, on: date('2027-01-04') }, before));
     expect(splitPriceDay(stock, { on: date('2027-01-04') })).toBe(date('2026-12-29'));
-    expect(latestQuote(priced, TODAY)?.price).toBe(2650);
-    expect(held(priced)[0]?.quantity).toBe(1000);
-    const [due, day] = [withDueSplits(priced, date('2027-01-04')), date('2027-01-04')];
-    expect(latestQuote(due, day)?.price).toBe(530);
-    expect(held(due)[0]?.quantity).toBe(5000);
+    expect(withDueSplits(coming, before.today)).toBe(coming);
+    const due = withDueSplits(coming, date('2026-12-29'));
+    const priced = done(setQuote(due, { on: date('2026-12-29'), price: 530, checkedAt: 5 }, NOW));
+    expect(latestQuote(priced, TODAY)?.price).toBe(530);
+    expect(held(priced)[0]?.quantity).toBe(5000);
   });
 
   it('新しい値段は、同じ日の単位の、前の値段と比べる', () => {
@@ -412,16 +413,160 @@ describe('2 台で直す', () => {
     expect(after.dividends).toEqual([{ id: careIdOf(51), amount: 8, month: 7, checkedAt: 1 }]);
     expect(held(after)[0]?.quantity).toBe(5000);
   });
-  it('当てた持ち分の違いは合わせ、入れた数が違えば聞く', () => {
-    const [one, two] = [{ lots: [{ id: A }] }, { lots: [{ id: B }] }];
-    const both = merged(stock, split(stock, one), split(stock, two));
-    expect(held(both).map(({ quantity }) => quantity)).toEqual([5000, 2500]);
+  it('片方が直さないと外した持ち分か、入れた数が違えば聞く', () => {
+    const one = { lots: [{ id: A }] };
+    for (const [mine, theirs] of [
+      [split(stock, one), split(stock)],
+      [split(stock), split(stock, one)],
+      [split(stock, one), split(stock, { lots: [{ id: B }] })],
+    ] as const) {
+      expect(mergeProducts({ base: stock, mine, theirs })).toMatchObject({ status: 'conflicted' });
+    }
     const counted = (quantity: number) =>
       split(stock, { from: 3, to: 1, lots: [{ id: A, quantity }] });
     expect(
       mergeProducts({ base: stock, mine: counted(334), theirs: counted(332.5) }),
     ).toMatchObject({ status: 'conflicted' });
   });
+});
+
+describe('2 台で日付を直しても、2 回当てない', () => {
+  const recorded = split(stock);
+  const ID = stockSplitIdOf(ON);
+  const NEXT = addDays(ON, 1);
+  const moved = done(replaceStockSplit(recorded, ID, { ...ONE_TO_FIVE, on: NEXT }, at));
+  /** どちらから見てもまとまり、分割は 1 つ */
+  const both = (base: Product, a: Product, b: Product): Product => {
+    const [one, other] = [merged(base, a, b), merged(base, b, a)];
+    expect(one.stockSplits).toHaveLength(1);
+    expect(other.stockSplits).toEqual(one.stockSplits);
+    expect(held(asBefore(one))).toEqual(held(one));
+    return one;
+  };
+
+  it('もう片方が優待を確かめた', () => {
+    const after = both(recorded, moved, done(markSplitBenefits(recorded, NOW)));
+    expect(after.stockSplits).toMatchObject([{ on: NEXT, benefitsSeen: true }]);
+    expect(held(after)[0]?.quantity).toBe(5000);
+  });
+  it('もう片方が当てる持ち分を直した', () => {
+    const one = done(replaceStockSplit(recorded, ID, { ...ONE_TO_FIVE, lots: [{ id: A }] }, at));
+    const after = both(recorded, moved, one);
+    expect(held(after).map(({ quantity }) => quantity)).toEqual([5000, 500]);
+  });
+  it('もう片方が比率を直した', () => {
+    const half = done(replaceStockSplit(recorded, ID, { ...ONE_TO_FIVE, to: 2 }, at));
+    expect(held(both(recorded, moved, half))[0]?.quantity).toBe(2000);
+  });
+  it('離れた日に直した', () => {
+    const far = done(
+      replaceStockSplit(recorded, ID, { ...ONE_TO_FIVE, on: date('2026-08-03') }, at),
+    );
+    const after = both(recorded, far, done(markSplitBenefits(recorded, NOW)));
+    expect(held(after)[0]?.quantity).toBe(5000);
+  });
+  it('違う比率で、近い日付に新しく入れたら聞き、どちらを選んでも 1 回分', () => {
+    const versions = { base: stock, mine: split(stock), theirs: split(stock, { on: NEXT, to: 3 }) };
+    const result = mergeProducts(versions);
+    if (result.status !== 'conflicted') throw new Error(result.status);
+    expect(result.conflicts).toMatchObject([{ item: 'stockSplit' }]);
+    for (const [side, quantity] of [
+      ['mine', 5000],
+      ['theirs', 3000],
+    ] as const) {
+      const chosen = mergeProducts(versions, { [must(result.conflicts[0]).key]: side });
+      if (chosen.status !== 'merged') throw new Error(chosen.status);
+      expect(chosen.product.stockSplits).toHaveLength(1);
+      expect(held(chosen.product)[0]?.quantity).toBe(quantity);
+    }
+  });
+  it('予定を後の日に直し、もう片方が前の日に当てていたら、予定に戻す', () => {
+    const [first, later] = [date('2027-01-05'), date('2027-01-12')];
+    const planned: Product = {
+      ...done(addStockSplit(stock, { ...ONE_TO_FIVE, on: first }, { ...at, today: ON })),
+      dividends: [{ id: careIdOf(51), amount: 40, month: 6, checkedAt: 1 }],
+    };
+    const changed = done(
+      replaceStockSplit(
+        planned,
+        stockSplitIdOf(first),
+        { ...ONE_TO_FIVE, on: later },
+        { ...at, today: ON },
+      ),
+    );
+    const applied = traded(withDueSplits(planned, first), { quantity: 100 });
+    expect(held(applied)[0]?.quantity).toBe(5500);
+    const after = both(planned, changed, applied);
+    expect(after.stockSplits).toEqual([{ id: stockSplitIdOf(later), on: later, from: 1, to: 5 }]);
+    expect(held(after)[0]?.quantity).toBe(1100);
+    expect(after.dividends?.[0]?.amount).toBe(40);
+    const due = withDueSplits(after, later);
+    expect(held(due)[0]?.quantity).toBe(5500);
+    expect(due.dividends?.[0]?.amount).toBe(8);
+  });
+});
+
+describe('権利落ち日から効力が出る日の前日までの売買', () => {
+  it('分割の後の数と値段として読む', () => {
+    const after = split(stock);
+    for (const on of ['2026-12-11', '2026-12-14']) {
+      const bought = traded(after, { on: date(on), quantity: 100, price: 500 });
+      expect(held(bought)[0]?.quantity).toBe(5100);
+      expect(held(asBefore(bought))).toEqual(held(bought));
+    }
+    expect(held(traded(after, { on: date('2026-12-10'), quantity: 100 }))[0]?.quantity).toBe(5500);
+  });
+  it('その間に買った持ち分には当てない', () => {
+    const bought = done(
+      replaceLot(stock, { ...must(stock.lots?.[0]), boughtOn: date('2026-12-14') }, NOW),
+    );
+    expect(held(split(bought))[0]?.quantity).toBe(1000);
+  });
+});
+
+describe('大きすぎる記録', () => {
+  it('入れられる数より多い分割は、計算に使わない', () => {
+    const many: Product = {
+      ...stock,
+      quotes: [{ on: date('2020-01-06'), price: 1000, checkedAt: 1 }],
+      stockSplits: Array.from({ length: 90 }, (_, index) => ({
+        ...{ id: careIdOf(500 + index), on: ON, from: 10_000, to: 1 },
+      })),
+    };
+    const due = withDueSplits(many, TODAY);
+    expect(due.stockSplits?.filter((each) => each.done)).toHaveLength(10);
+    expect(withDueSplits(due, TODAY)).toBe(due);
+    // 値段の範囲を外れた写しは作らない
+    const written = writtenDueSplits(many, many, TODAY);
+    expect(JSON.stringify(written)).not.toContain('null');
+    expect(parseProduct(JSON.stringify(written)).status).toBe('editable');
+  });
+  it('0 株になった持ち分の写しは、古い売買のまとめの枠を使わない', () => {
+    const few = done(replaceLot(stock, { ...must(stock.lots?.[1]), quantity: 5 }, NOW));
+    let product = split(few, { on: date('2026-01-06'), from: 10, to: 1 });
+    for (let index = 0; index < 70; index += 1) {
+      const on = addDays(date('2026-02-01'), index);
+      product = traded(product, { id: careIdOf(300 + index), on, quantity: 1, price: 100 });
+    }
+    expect(product.trades?.filter((trade) => !isSplitCopy(trade))).toHaveLength(60);
+    expect(held(product)[0]?.quantity).toBe(170);
+  });
+  it('予定を入れるときに、その日に書く写しの分も数える', () => {
+    const lots = Array.from({ length: 20 }, (_, index) => ({
+      ...{ ...must(stock.lots?.[0]), id: careIdOf(700 + index) },
+    }));
+    const base = { ...stock, lots };
+    const size = JSON.stringify(base).length;
+    const big: Product = { ...base, ...{ later: 'x'.repeat(31_500 - size) } };
+    const day = date('2027-01-15');
+    expect(addStockSplit(big, { ...ONE_TO_FIVE, on: day }, at)).toBe('too-large');
+  });
+});
+
+it('分割のある銘柄は、分割を入れられない種類に替えられない', () => {
+  expect(canChangeType(split(stock), 'other')).toBe(false);
+  expect(canChangeType(split(stock), 'etf')).toBe(canChangeType(stock, 'etf'));
+  expect(canChangeType(stock, 'other')).toBe(true);
 });
 
 describe('前の版 (v0.6.0) で読む', () => {
@@ -451,7 +596,7 @@ describe('前の版 (v0.6.0) で読む', () => {
     const written: Product = {
       ...after,
       quotes: must(after.quotes).map((quote) =>
-        quote.on === ON ? { ...quote, price: 480, checkedAt: 9 } : quote,
+        quote.carried ? { ...quote, price: 480, checkedAt: 9 } : quote,
       ),
     };
     expect(latestQuote(written, TODAY)?.price).toBe(480);

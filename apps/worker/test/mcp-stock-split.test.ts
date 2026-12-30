@@ -225,7 +225,7 @@ describe('record_stock_split', () => {
     await split({ ...SPLIT, checked: true });
     expect((await saved()).quotes).toMatchObject([
       { on: '2026-12-14', price: 3000 },
-      { on: '2026-12-21', price: 620, carried: { on: '2026-12-16' } },
+      { on: '2026-12-17', price: 620, carried: { on: '2026-12-16' } },
     ]);
     expect((await detail()).quotes).toEqual([
       { on: '2026-12-16', price: 620 },
@@ -339,8 +339,8 @@ describe('値段で分割に気づく', () => {
     expect(await price(3050, '2026-12-23')).toMatchObject({ written: 0 });
   });
 
-  it('権利落ち日から効力が出る日までも、値段がそのまま入り、評価額が減って見えない', async () => {
-    const { split, price, detail } = await start({
+  it('権利落ち日から、数と値段が一緒に替わり、評価額が減って見えない', async () => {
+    const { agent, id, split, price, detail } = await start({
       ...recent,
       quotes: [{ on: '2026-12-24', price: 3000, checkedAt: NOW - 2 * DAY }],
     });
@@ -348,9 +348,13 @@ describe('値段で分割に気づく', () => {
     await split({ on: '2026-12-29', from: 1, to: 5, checked: true });
     expect(await price(620, '2026-12-25')).toMatchObject({ written: 1 });
     expect(await detail()).toMatchObject({
-      quote: { price: 3100 },
-      lots: [{ quantity: 100, value: 310_000 }, {}],
+      quote: { price: 620 },
+      lots: [{ quantity: 500, value: 310_000 }, {}],
+      stockSplits: [{ on: '2026-12-29', changesOn: '2026-12-25' }],
     });
+    const trade = { kind: 'buy', lotId: HARUTO, on: '2026-12-25', quantity: 10, price: 620 };
+    await agent.read('record_trade', { id, ...trade });
+    expect(await detail()).toMatchObject({ lots: [{ quantity: 510 }, {}] });
   });
 });
 

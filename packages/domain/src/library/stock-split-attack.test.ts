@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { latestQuote } from './asset.ts';
 import { removeLot, replaceLot, setQuote } from './asset-record.ts';
-import { addDays } from './calendar-date.ts';
+import { addDays, daysBetween } from './calendar-date.ts';
 import { heldLots, lotFigures } from './holding.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product } from './product.ts';
@@ -12,6 +12,7 @@ import {
   addStockSplit,
   removeStockSplit,
   replaceStockSplit,
+  SAME_SPLIT_DAYS,
   stockSplitIdOf,
   withDueSplits,
 } from './stock-split-record.ts';
@@ -71,7 +72,10 @@ function operate(product: Product, random: Random, serial: { next: number }): Pr
       if (split) changed = removeStockSplit(product, split.id, at);
       break;
     case 3:
-      if (split) changed = replaceStockSplit(product, split.id, { on: split.on, from, to }, at);
+      if (split) {
+        const day = random(2) === 0 ? split.on : addDays(split.on, random(90) - 45);
+        changed = replaceStockSplit(product, split.id, { on: day, from, to }, at);
+      }
       break;
     case 4:
     case 5: {
@@ -110,7 +114,7 @@ describe('乱数で混ぜる', () => {
   it('読み直し・写し・まとめの順で、数が変わらない', () => {
     const failures: string[] = [];
     const serial = { next: 1000 };
-    for (let seed = 1; seed <= 600; seed += 1) {
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const random = randomFrom(seed * 7919);
       const changedBy = (product: Product, times: number) =>
         Array.from({ length: times }).reduce<Product>(
@@ -148,6 +152,21 @@ describe('乱数で混ぜる', () => {
         mergeProducts({ base, mine: theirs, theirs: mine }),
       ];
       check('順で聞き方が違う', one.status === other.status);
+      for (const result of one.status === 'conflicted'
+        ? (['mine', 'theirs'] as const).map((side) =>
+            mergeProducts(
+              { base, mine, theirs },
+              Object.fromEntries(one.conflicts.map(({ key }) => [key, side])),
+            ),
+          )
+        : [one]) {
+        if (result.status !== 'merged') continue;
+        const { stockSplits = [] } = result.product;
+        const isClose = stockSplits.some((a) =>
+          stockSplits.some((b) => a !== b && Math.abs(daysBetween(a.on, b.on)) <= SAME_SPLIT_DAYS),
+        );
+        check('近い分割が 2 つ', !isClose);
+      }
       if (one.status === 'merged' && other.status === 'merged') {
         const sorted = (product: Product) => JSON.stringify(numbers(product).sort());
         check('順で数が違う', sorted(one.product) === sorted(other.product));
@@ -198,7 +217,7 @@ describe('日付の境目', () => {
     expect(quantities(withDueSplits(planned, day))).toEqual([2000, 1000]);
   });
 
-  it('効力の日の買いは、もう分割の後の数', () => {
+  it('権利落ち日からの買いは、もう分割の後の数', () => {
     const split = done(addStockSplit(stock, { on: ON, from: 1, to: 2 }, at));
     const buy = (on: string) =>
       done(
@@ -215,8 +234,8 @@ describe('日付の境目', () => {
           at.now,
         ),
       );
-    expect(quantities(buy('2026-12-15'))[0]).toBe(2010);
-    expect(quantities(buy('2026-12-14'))[0]).toBe(2020);
+    expect(quantities(buy('2026-12-11'))[0]).toBe(2010);
+    expect(quantities(buy('2026-12-10'))[0]).toBe(2020);
   });
 
   it('効力の日に買った持ち分には当てない', () => {
@@ -271,8 +290,10 @@ describe('分割かもしれない値段の境目', () => {
     [1000, 449, 31, false],
     [1000, 551, 31, false],
     [1000, 500, 32, false],
-    [1000, 700, 7, true],
-    [1000, 701, 7, false],
+    [1000, 699, 7, true],
+    // 1,000 円の株のストップ安
+    [1000, 700, 1, false],
+    [1000, 1580, 7, true],
     [1000, 667, 8, false],
     // 300 円以上は、値幅が 30 % まで。未満は、30 % を超えて動ける
     [300, 200, 1, true],

@@ -77,6 +77,7 @@ import {
   removeStockSplit,
   type StockSplit,
   type StockSplitProblem,
+  splitPriceDay,
   stockSplitsOf,
 } from '@torisetsu/domain/library';
 import type { Currency, UsdRate } from '@torisetsu/domain/rates';
@@ -300,9 +301,12 @@ function shownSplits(product: AnyProduct) {
   if (splits.length === 0) return {};
   return {
     stockSplits: splits.slice(-MAX_STOCK_SPLITS).map((split) => {
+      const changesOn = splitPriceDay(product, split);
       const leftOut = lotsLeftOut(product, split).map(({ id }) => id);
       return {
         ...shownSplit(split),
+        // この日からの売買と値段は、分割の後のもの
+        ...(changesOn !== split.on && { changesOn }),
         // 分割の前に買ったのに、数がもう分割の後のものだとした持ち分
         ...(leftOut.length > 0 && { excludedLotIds: leftOut.slice(0, SHOWN.lots) }),
       };

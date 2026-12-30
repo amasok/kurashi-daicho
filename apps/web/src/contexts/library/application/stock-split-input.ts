@@ -7,8 +7,8 @@ import {
   type HeldLot,
   isBeforeSplit,
   isCutBySplit,
-  isDollar,
   isEmptied,
+  isInTokyo,
   isKnownFormat,
   isSplitCopy,
   type Lot,
@@ -17,6 +17,7 @@ import {
   type Product,
   replaceStockSplit,
   splitCount,
+  splitPriceDay,
   splitRatio,
   splitResults,
   type StockSplit,
@@ -24,6 +25,7 @@ import {
   type StockSplitProblem,
   type Trade,
   type TradeSum,
+  withDueSplits,
 } from '@torisetsu/domain/library';
 import { quantityText, readQuantity, unitOf } from './asset-input.ts';
 import { parseDecimal } from './price.ts';
@@ -76,9 +78,10 @@ export const seenStockSplits = ({
 
 export function stockSplitFields(
   split: StockSplit | undefined,
-  { asset, lots = [] }: Pick<Product, 'asset' | 'lots'>,
+  product: Pick<Product, 'asset' | 'lots'>,
   today: CalendarDate,
 ): StockSplitFields {
+  const { asset, lots = [] } = product;
   const counts = (split?.lots ?? []).flatMap(({ id, quantity }) =>
     quantity === undefined ? [] : [[id, countText(asset, quantity)] as const],
   );
@@ -89,7 +92,8 @@ export function stockSplitFields(
     excluded: split?.done
       ? lots
           .filter(
-            (lot) => isBeforeSplit(lot, split) && !split.lots?.some(({ id }) => id === lot.id),
+            (lot) =>
+              isBeforeSplit(product, lot, split) && !split.lots?.some(({ id }) => id === lot.id),
           )
           .map(({ id }) => id)
       : [],
@@ -117,18 +121,19 @@ export type StockSplitMistake = 'on' | 'to' | `count-${string}`;
 /** @returns 決まりに合わなければ、直してもらう欄 */
 export function toStockSplit(
   fields: StockSplitFields,
-  { asset, lots = [] }: Pick<Product, 'asset' | 'lots'>,
+  product: Pick<Product, 'asset' | 'lots'>,
   today: CalendarDate,
 ): StockSplitInput | StockSplitMistake {
+  const { asset, lots = [] } = product;
   const on = parseCalendarDate(fields.on);
   if (!on) return 'on';
   const ratio = readRatio(fields);
   if (!ratio) return 'to';
   const { keepsDividends } = fields;
-  if (on > today) return { on, ...ratio, keepsDividends };
+  if (splitPriceDay(product, { on }) > today) return { on, ...ratio, keepsDividends };
   const chosen: { id: string; quantity?: number }[] = [];
   for (const lot of lots) {
-    if (!isBeforeSplit(lot, { on }) || fields.excluded.includes(lot.id)) continue;
+    if (!isBeforeSplit(product, lot, { on }) || fields.excluded.includes(lot.id)) continue;
     const text = fields.counts[lot.id];
     if (text === undefined) {
       chosen.push({ id: lot.id });
@@ -170,27 +175,33 @@ export function previewStockSplit(
   today: CalendarDate,
 ): SplitPreview | StockSplitProblem | undefined {
   if (!isKnownFormat(product)) return undefined;
-  const written = {
-    today: input.on > today ? input.on : today,
-    now: product.editedAt,
-  };
-  const save = (each: StockSplitInput) =>
-    id === undefined
-      ? addStockSplit(product, each, written)
-      : replaceStockSplit(product, id, each, written);
-  const changed = save(input);
+  const isPlanned = splitPriceDay(product, input) > today;
+  const written = { today: isPlanned ? input.on : today, now: product.editedAt };
+  const old = product.stockSplits?.find((split) => split.id === id);
+  // 先の日付なら、それより前の予定を当てた後の数から始める
+  const start =
+    isPlanned && !old?.done
+      ? withDueSplits(
+          { ...product, stockSplits: (product.stockSplits ?? []).filter((each) => each !== old) },
+          input.on,
+        )
+      : product;
+  const changed =
+    id === undefined || start !== product
+      ? addStockSplit(start, input, written, product)
+      : replaceStockSplit(product, id, input, written);
   if (typeof changed === 'string') return changed;
   const split = changed.stockSplits?.find(({ on }) => on === input.on);
   if (!split) return undefined;
   const lots = (product.lots ?? []).flatMap((lot): LotPreview[] => {
-    const before = heldLot(product, lot);
-    if (!isBeforeSplit(lot, input) || isEmptied(before)) return [];
+    const before = heldLot(start, lot);
+    if (!isBeforeSplit(product, lot, input) || isEmptied(before)) return [];
     const result = splitResults(changed, lot).find((each) => each.split.id === split.id);
     const held = result?.held;
     return [
       {
         ...{ lot, before, after: heldLot(changed, lot) },
-        isExcluded: input.on <= today && !split.lots?.some((each) => each.id === lot.id),
+        isExcluded: !isPlanned && !split.lots?.some((each) => each.id === lot.id),
         rounded:
           held !== undefined && isCutBySplit(held, split)
             ? countText(product.asset, splitCount(held, split))
@@ -199,7 +210,7 @@ export function previewStockSplit(
     ];
   });
   const dividends = (split.dividends ?? []).flatMap((change) => {
-    const found = product.dividends?.find((dividend) => dividend.id === change.id);
+    const found = start.dividends?.find((dividend) => dividend.id === change.id);
     return found ? [{ ...change, month: found.month }] : [];
   });
   return { lots, dividends };
@@ -207,12 +218,16 @@ export function previewStockSplit(
 
 /** 分割の日より前に確かめた、配当の予定があるか */
 export const hasOldDividends = (
-  { dividends = [] }: Pick<Product, 'dividends'>,
+  product: Pick<Product, 'asset' | 'dividends'>,
   on: CalendarDate | undefined,
-): boolean => on !== undefined && dividends.some(({ checkedAt }) => dateInJapan(checkedAt) < on);
+): boolean =>
+  on !== undefined &&
+  (product.dividends ?? []).some(
+    ({ checkedAt }) => dateInJapan(checkedAt) < splitPriceDay(product, { on }),
+  );
 
 /** 分割を入れる日の、説明 */
 export const splitDayHint = (asset: Asset | undefined): string =>
-  asset?.type === 'stock-jp' || (asset?.type === 'etf' && !isDollar(asset))
-    ? '会社のお知らせの「効力発生日」です。権利落ち日ではありません。先の日付でも入れておけます。'
+  isInTokyo(asset)
+    ? '会社のお知らせの「効力発生日」です。数と値段は、その 2 営業日前の権利落ち日から変わります。先の日付でも入れておけます。'
     : '分割の後の値段で、取引が始まる日です。先の日付でも入れておけます。';

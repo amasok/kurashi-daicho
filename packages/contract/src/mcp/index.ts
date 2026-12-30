@@ -1346,7 +1346,7 @@ export const recordStockSplitArgumentsSchema = z
       id: idWithError(ID).optional().describe('資産の id。分かっていれば、name の代わりに渡す'),
       name: lineOf('name').optional().describe('銘柄の名前か呼び名'),
       on: dateOf('on').describe(
-        '効力が出る日 (日本株は、会社のお知らせの効力発生日。権利落ち日や基準日ではない)。2027-01-15 の形。先の日付でもよい',
+        '効力が出る日 (日本株は、会社のお知らせの効力発生日。権利落ち日や基準日ではない。数と値段は、その 2 営業日前の権利落ち日から変わる)。2027-01-15 の形。先の日付でもよい',
       ),
       from: splitCountOf().describe('1 株 → 5 株の分割なら 1。10 株 → 1 株の併合なら 10'),
       to: splitCountOf().describe('1 株 → 5 株の分割なら 5。10 株 → 1 株の併合なら 1'),

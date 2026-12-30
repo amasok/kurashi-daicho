@@ -212,20 +212,24 @@ const usableQuotes = (product: Priced, today: CalendarDate): Quote[] =>
     .filter(({ on, price }) => on <= today && isUnitPrice(price))
     .sort((a, b) => (a.on < b.on ? -1 : 1));
 
+function inHeldUnits(product: Priced, quote: Quote): Quote {
+  const ratios = ratiosToHeld(product, quote.on);
+  return ratios.length === 0 ? quote : { ...quote, price: timesRatios(quote.price, ratios) };
+}
+
 /** 今日までの値段。古い順。範囲を外れたものは入れない。株式分割の前後の値段は、いまの数に掛けられるように直す */
 export const quotesOf = (product: Priced, today: CalendarDate): Quote[] =>
-  usableQuotes(product, today).map((quote) => {
-    const ratios = ratiosToHeld(product, quote.on);
-    return ratios.length === 0 ? quote : { ...quote, price: timesRatios(quote.price, ratios) };
-  });
-
-/** いまの値段 */
-export const latestQuote = (product: Priced, today: CalendarDate): Quote | undefined =>
-  quotesOf(product, today).at(-1);
+  usableQuotes(product, today).map((quote) => inHeldUnits(product, quote));
 
 /** いちばん新しい値段の、入れたときの値。株式分割で直さない */
 export const enteredQuote = (product: Priced, today: CalendarDate): Quote | undefined =>
   usableQuotes(product, today).at(-1);
+
+/** いまの値段。一覧でも銘柄ごとに呼ぶので、使う 1 つだけを直す */
+export function latestQuote(product: Priced, today: CalendarDate): Quote | undefined {
+  const last = enteredQuote(product, today);
+  return last && inHeldUnits(product, last);
+}
 
 /** いちばん新しい値段を、`on` の日に入れる値段と比べられるように直したもの */
 export function quoteToCompare(

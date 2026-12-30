@@ -18,7 +18,14 @@ import {
 import { fittedRecord, sized } from './record-input.ts';
 import { shortHash } from './short-hash.ts';
 import { carriedFrom } from './stock-split-copy.ts';
-import { enteredQuotes, isBeforeSplit, stockSplitsOf, takesStockSplits } from './stock-split.ts';
+import {
+  countedSplits,
+  enteredQuotes,
+  isBeforeSplit,
+  splitPriceDay,
+  stockSplitsOf,
+  takesStockSplits,
+} from './stock-split.ts';
 import { tradeLimitOf } from './trade-record.ts';
 
 // 株式分割と併合を、足す・直す・消す・その日が来たら当てる (docs/assets.md の「株式分割・併合」)
@@ -75,34 +82,38 @@ const withStockSplits = (product: Product, splits: readonly StockSplit[]): Produ
   ...(splits.length > 0 && { stockSplits: stockSplitsOf({ stockSplits: splits }) }),
 });
 
-/** その日が来ている分割を、日付の順に当てる。なければ、渡された記録をそのまま返す */
+/** 数が変わる日が来ている分割を、日付の順に当てる。なければ、渡された記録をそのまま返す */
 export function withDueSplits<T extends Product | NewerProduct>(
   product: T,
   today: CalendarDate,
 ): T {
-  if (!product.stockSplits?.some(({ done, on }) => !done && on <= today)) return product;
-  return stockSplitsOf(product)
-    .filter(({ done, on }) => !done && on <= today)
-    .reduce<Product>(
-      (each, split) =>
-        applied(
-          each,
-          split,
-          (each.lots ?? []).filter((lot) => isBeforeSplit(lot, split)).map(({ id }) => ({ id })),
-        ),
-      product as Product,
-    ) as T;
+  const due = countedSplits(product).filter(
+    (split) => !split.done && splitPriceDay(product, split) <= today,
+  );
+  if (due.length === 0) return product;
+  return stockSplitsOf({ stockSplits: due }).reduce<Product>(
+    (each, split) =>
+      applied(
+        each,
+        split,
+        (each.lots ?? [])
+          .filter((lot) => isBeforeSplit(each, lot, split))
+          .map(({ id }) => ({ id })),
+      ),
+    product as Product,
+  ) as T;
 }
 
 /** 当て終わったことにして、配当の予定を直す */
 function applied(product: Product, split: StockSplit, lots: readonly SplitLot[]): Product {
   const { dividends = [] } = product;
+  const day = splitPriceDay(product, split);
   const changes = split.keepsDividends
     ? []
     : dividends.flatMap(({ id, amount, checkedAt }): SplitDividend[] => {
         const after = timesRatios(amount, [{ top: split.from, bottom: split.to }]);
-        // 分割の日以後に確かめたものは、もう分割の後の額
-        const isOld = dateInJapan(checkedAt) < split.on;
+        // 数が変わる日以後に確かめたものは、もう分割の後の額
+        const isOld = dateInJapan(checkedAt) < day;
         return isOld && isUnitPrice(amount) && isUnitPrice(after) && after > 0
           ? [{ id, before: amount, after }]
           : [];
@@ -129,8 +140,10 @@ function applied(product: Product, split: StockSplit, lots: readonly SplitLot[])
 
 /** 2 台のまとめで、分割は残り、配当の予定だけが前の額に戻ったものを、直し直す */
 export function withSplitDividends(product: Product): Product {
-  const changes = (product.stockSplits ?? []).flatMap(({ done, on, dividends = [] }) =>
-    done ? dividends.map((change) => ({ ...change, on })) : [],
+  const changes = (product.stockSplits ?? []).flatMap((split) =>
+    split.done
+      ? (split.dividends ?? []).map((change) => ({ ...change, on: splitPriceDay(product, split) }))
+      : [],
   );
   if (changes.length === 0) return product;
   const dividends = product.dividends?.map((dividend) => {
@@ -164,10 +177,12 @@ export function withShownPrice(
       undefined,
     );
   const { quotes = [] } = product;
-  if (!last || last.on >= split.on || quotes.some(({ on }) => on === last.on || on === split.on)) {
+  const day = splitPriceDay(product, split);
+  if (!last || last.on >= day || quotes.some(({ on }) => on === last.on || on === day)) {
     return product;
   }
-  return { ...product, quotes: [...quotes, carriedFrom(product, last, split.on)] };
+  const carried = carriedFrom(product, last, day);
+  return carried ? { ...product, quotes: [...quotes, carried] } : product;
 }
 
 /**
@@ -195,7 +210,7 @@ function countedLots(
   for (const { id, quantity } of lots) {
     const lot = product.lots?.find((each) => each.id === id);
     if (!lot) return 'changed';
-    if (!isBeforeSplit(lot, split)) return 'invalid';
+    if (!isBeforeSplit(product, lot, split)) return 'invalid';
     if (quantity === undefined) {
       counted.push({ id });
       continue;
@@ -220,7 +235,7 @@ interface Written {
 }
 
 /**
- * 分割を足す。効力が出る日が先なら、予定として残す
+ * 分割を足す。数が変わる日が先なら、予定として残す
  * @param previous 直すときの、直す前の記録。数が足りるかを、これと比べる
  */
 export function addStockSplit(
@@ -241,13 +256,19 @@ export function addStockSplit(
   if (stockSplits.length >= MAX_STOCK_SPLITS) return 'too-many';
   const split: StockSplit = { id, on, ...ratio, ...(keepsDividends && { keepsDividends }) };
   const planned = withStockSplits(product, [...stockSplits, split]);
-  if (on > today) return sized(previous, { ...planned, editedAt: now });
+  const day = splitPriceDay(product, split);
+  if (day > today) {
+    // その日が来て、前の版のための写しを書いたときに、大きくなりすぎない
+    const later = sized(previous, writtenDueSplits(planned, shown ?? planned, day));
+    return later === 'too-large' ? later : sized(previous, { ...planned, editedAt: now });
+  }
 
   const chosen =
-    input.lots ?? owned.filter((lot) => isBeforeSplit(lot, split)).map((lot) => ({ id: lot.id }));
+    input.lots ??
+    owned.filter((lot) => isBeforeSplit(product, lot, split)).map((lot) => ({ id: lot.id }));
   if (new Set(chosen.map((lot) => lot.id)).size < chosen.length) return 'invalid';
   const ids = chosen.map((lot) => lot.id);
-  if (isInSum(product, on, ids)) return 'in-folded';
+  if (isInSum(product, day, ids)) return 'in-folded';
   // 直前の数は、当ててみて求める
   const tried = applied(
     planned,
@@ -264,24 +285,25 @@ export function addStockSplit(
   return sized(previous, { ...withShownPrice(after, shown), editedAt: now });
 }
 
-/** 分割をなくし、直した配当の予定を戻す。後から直した予定は、いまの額のまま残す */
-function withoutSplit(product: Product, split: StockSplit): Product {
-  const { stockSplits = [], dividends = [] } = product;
+/** 分割で直した配当の予定を戻す。後から直した予定は、いまの額のまま残す */
+export function withDividendsBack(product: Product, split: StockSplit): Product {
+  const { dividends } = product;
+  if (!dividends || !split.dividends) return product;
   return {
-    ...withStockSplits(
-      markItemChecked(product, itemKey('stockSplit', split.id)),
-      stockSplits.filter(({ id }) => id !== split.id),
-    ),
-    ...(dividends.length > 0 && {
-      dividends: dividends.map((dividend) => {
-        const change = split.dividends?.find(({ id }) => id === dividend.id);
-        return change?.after === dividend.amount
-          ? { ...dividend, amount: change.before }
-          : dividend;
-      }),
+    ...product,
+    dividends: dividends.map((dividend) => {
+      const change = split.dividends?.find(({ id }) => id === dividend.id);
+      return change?.after === dividend.amount ? { ...dividend, amount: change.before } : dividend;
     }),
   };
 }
+
+/** 分割をなくし、直した配当の予定を戻す */
+const withoutSplit = (product: Product, split: StockSplit): Product =>
+  withStockSplits(
+    markItemChecked(withDividendsBack(product, split), itemKey('stockSplit', split.id)),
+    (product.stockSplits ?? []).filter(({ id }) => id !== split.id),
+  );
 
 export function removeStockSplit(
   product: Product,
@@ -343,11 +365,11 @@ export const needsBenefitCheck = ({
 
 /** 分割より前に買ったのに、当てていない持ち分 */
 export const lotsLeftOut = (
-  { lots = [] }: Pick<Product | NewerProduct, 'lots'>,
+  product: Pick<Product | NewerProduct, 'asset' | 'lots'>,
   split: StockSplit,
 ): Lot[] =>
   split.done
-    ? lots.filter(
-        (lot) => isBeforeSplit(lot, split) && !split.lots?.some(({ id }) => id === lot.id),
+    ? (product.lots ?? []).filter(
+        (lot) => isBeforeSplit(product, lot, split) && !split.lots?.some(({ id }) => id === lot.id),
       )
     : [];

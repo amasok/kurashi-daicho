@@ -43,13 +43,17 @@ export function settleSplits(product: Product): Product {
   };
 }
 
-/** 前の版は、同じ日の売買を先に当てる。分割の日の売買を後の数として当てるために、前の日に置く */
+/** 前の版は、同じ日の売買を先に当てる。数が変わる日の売買を後の数として当てるために、前の日に置く */
 const copiesOf = (product: Product): Trade[] =>
   (product.lots ?? []).flatMap((lot) =>
     splitResults(product, lot).flatMap(({ split, held, quantity, average, usdSen }): Trade[] => {
       if (!isHolding(held) || quantity === undefined) return [];
       const copy = {
-        ...{ id: copyId(split.id, lot.id), lotId: lot.id, on: addDays(split.on, -1) },
+        ...{
+          id: copyId(split.id, lot.id),
+          lotId: lot.id,
+          on: addDays(splitPriceDay(product, split), -1),
+        },
         from: SPLIT_COPY_ORIGIN,
       };
       // `adjust` は 0 にできない
@@ -66,7 +70,7 @@ const copiesOf = (product: Product): Trade[] =>
     }),
   );
 
-/** 分割の後の値段がまだなければ、前の値段を直したものを、分割の日に 1 つ置く */
+/** 分割の後の値段がまだなければ、前の値段を直したものを、数が変わる日に 1 つ置く */
 function quotesWithCarried(product: Product): readonly Quote[] {
   const { quotes = [], quotesGone = [] } = product;
   const entered = quotes
@@ -77,25 +81,27 @@ function quotesWithCarried(product: Product): readonly Quote[] {
   const last = entered
     .filter(({ price }) => isUnitPrice(price))
     .reduce<Quote | undefined>((a, b) => (a && a.on > b.on ? a : b), undefined);
-  if (last && last.on >= splitPriceDay(product, split)) return entered;
+  const day = splitPriceDay(product, split);
+  if (last && last.on >= day) return entered;
   const kept = quotes.find(
     ({ on, carried, checkedAt }) =>
-      on === split.on &&
+      on === day &&
       carried?.at === checkedAt &&
       !quotesGone.some((gone) => gone.on === carried.on && gone.at >= carried.at),
   );
   // まとめた値段の記録から作ったものは、この記録だけからは作り直せない
   const carried =
-    last && !(kept && kept.checkedAt > last.checkedAt)
-      ? carriedFrom(product, last, split.on)
-      : kept;
+    last && !(kept && kept.checkedAt > last.checkedAt) ? carriedFrom(product, last, day) : kept;
   return carried ? [...entered, carried] : entered;
 }
 
-/** @param on 置く日。分割の日 */
-export const carriedFrom = (product: Product, source: Quote, on: Quote['on']): Quote => ({
-  on,
-  price: timesRatios(source.price, ratiosToHeld(product, source.on)),
-  checkedAt: source.checkedAt,
-  carried: { on: source.on, at: source.checkedAt },
-});
+/**
+ * @param on 置く日。数が変わる日
+ * @returns 比率を掛けて、値段の範囲を外れたら undefined
+ */
+export function carriedFrom(product: Product, source: Quote, on: Quote['on']): Quote | undefined {
+  const price = timesRatios(source.price, ratiosToHeld(product, source.on));
+  if (!isUnitPrice(price)) return undefined;
+  const { checkedAt } = source;
+  return { on, price, checkedAt, carried: { on: source.on, at: checkedAt } };
+}

@@ -51,12 +51,12 @@ describe('その日が来た分割の書き込み', () => {
     const { server, account, device } = await start();
     const own = device();
     // 予定のまま受け取った後、オフラインで、その日になる
-    server.time -= 24 * 60 * 60_000;
+    server.time -= 9 * 24 * 60 * 60_000;
     const library = await own.open(account);
     await flush(library);
     expect(quantityOf(library)).toBe(100);
     server.offline = true;
-    server.time += 24 * 60 * 60_000;
+    server.time += 9 * 24 * 60 * 60_000;
     for (let turn = 0; turn < 3; turn += 1) await library.sync().catch(() => undefined);
     server.offline = false;
     for (let turn = 0; turn < 3; turn += 1) {

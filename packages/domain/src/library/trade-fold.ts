@@ -16,7 +16,7 @@ import {
   type TradeSum,
 } from './product.ts';
 import { SPLIT_ORIGIN } from './split-source.ts';
-import { isSplitCopy } from './stock-split.ts';
+import { isSplitCopy, SPLIT_COPY_ORIGIN } from './stock-split.ts';
 
 // 古い売買は、消さずに、続けて買った分か、続けて売った分ごとの合計にまとめる。買った分どうし、売った分どうしは、
 // まとめて当てても結果が変わらないので、数も平均の買値も、まとめる前と同じになる。2 台が別々にまとめても、
@@ -90,6 +90,8 @@ const ordered = (sums: readonly TradeSum[]): TradeSum[] =>
 
 /** まとめてよいか。実際の数に合わせたものと、精錬分割に出した分と、計算に使えないものは、そのまま残す */
 const isFoldable = ({ asset }: Product, { kind, quantity, price, from }: Trade): boolean =>
+  // 株式分割の写しは、書くたびに作り直す
+  from !== SPLIT_COPY_ORIGIN &&
   (kind === 'buy' || kind === 'sell') &&
   from !== SPLIT_ORIGIN &&
   (isGold(asset) ? isBarCount(quantity) : isHolding(quantity)) &&

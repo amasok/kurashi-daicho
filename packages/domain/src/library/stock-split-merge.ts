@@ -3,8 +3,14 @@ import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
 import { itemKey } from './items.ts';
 import type { Product, StockSplit } from './product.ts';
-import { isCarriedQuote, isSplitCopy, stockSplitsOf } from './stock-split.ts';
-import { SAME_SPLIT_DAYS, withDueSplits } from './stock-split-record.ts';
+import {
+  isBeforeSplit,
+  isCarriedQuote,
+  isSplitCopy,
+  splitPriceDay,
+  stockSplitsOf,
+} from './stock-split.ts';
+import { SAME_SPLIT_DAYS, withDividendsBack, withDueSplits } from './stock-split-record.ts';
 
 // 2 つの記録をまとめる前に、株式分割をそろえる (docs/assets.md の「株式分割・併合」の「重なり」)
 
@@ -19,13 +25,18 @@ export function withAlignedSplits(all: Versions): Versions {
   const each = { mine: withoutCopies(all.mine), theirs: withoutCopies(all.theirs) };
   const base = all.base && withoutCopies(all.base);
   if (!each.mine.stockSplits && !each.theirs.stockSplits) return { base, ...each };
-  const mine = withSameDates(each.mine, each.theirs, base);
-  const day = [mine, each.theirs]
-    .flatMap(({ stockSplits = [] }) => stockSplits.flatMap(({ done, on }) => (done ? [on] : [])))
+  const same = withSameSplits({ base, ...each });
+  const day = [same.mine, same.theirs]
+    .flatMap((side) =>
+      (side.stockSplits ?? []).flatMap((split) => (split.done ? [splitPriceDay(side, split)] : [])),
+    )
     .reduce<CalendarDate | undefined>((a, b) => (a && a > b ? a : b), undefined);
   const apply = (product: Product) => (day ? withDueSplits(product, day) : product);
-  const applied = { base: base && apply(base), mine: apply(mine), theirs: apply(each.theirs) };
-  return withJoinedSplits(applied);
+  return withJoinedSplits({
+    base: same.base && apply(same.base),
+    mine: apply(same.mine),
+    theirs: apply(same.theirs),
+  });
 }
 
 /** 写しは、まとめ終わってから作り直す */
@@ -49,15 +60,14 @@ function withoutCopies(product: Product): Product {
 export function withCarriedAgain(product: Product, ...sides: readonly Product[]): Product {
   const last = stockSplitsOf(product).findLast(({ done }) => done);
   if (!last) return product;
+  const day = splitPriceDay(product, last);
   const found = sides
     .filter((side) =>
       side.stockSplits?.some(
         ({ id, done, from, to }) => done && id === last.id && from === last.from && to === last.to,
       ),
     )
-    .flatMap(({ quotes = [] }) =>
-      quotes.filter((each) => isCarriedQuote(each) && each.on === last.on),
-    )
+    .flatMap(({ quotes = [] }) => quotes.filter((each) => isCarriedQuote(each) && each.on === day))
     .sort((a, b) => b.checkedAt - a.checkedAt)[0];
   const { quotes = [] } = product;
   return found && !quotes.some(({ on }) => on === found.on)
@@ -65,36 +75,74 @@ export function withCarriedAgain(product: Product, ...sides: readonly Product[])
     : product;
 }
 
-/** 両方が、近い日付で同じ比率の分割を新しく入れていれば、相手の日付にそろえる */
-function withSameDates(mine: Product, theirs: Product, base: Product | null): Product {
-  const isNew = ({ id }: StockSplit) => !base?.stockSplits?.some((each) => each.id === id);
-  const others = (theirs.stockSplits ?? []).filter(isNew);
-  const moved = new Map<string, StockSplit>();
-  for (const split of (mine.stockSplits ?? []).filter(isNew)) {
-    if (theirs.stockSplits?.some(({ id }) => id === split.id)) continue;
-    const same = others.find(
-      (other) =>
-        other.from === split.from &&
-        other.to === split.to &&
-        Math.abs(daysBetween(other.on, split.on)) <= SAME_SPLIT_DAYS &&
-        !mine.stockSplits?.some(({ id }) => id === other.id),
+const isNear = (a: StockSplit, b: StockSplit): boolean =>
+  Math.abs(daysBetween(a.on, b.on)) <= SAME_SPLIT_DAYS;
+const isSameRatio = (a: StockSplit, b: StockSplit): boolean => a.from === b.from && a.to === b.to;
+
+/**
+ * 日付が違うだけの同じ分割を、同じ ID と日付にそろえる。`addStockSplit` は、近い日付の 2 つを断るので、片方にしか
+ * ない近い 2 つは、同じ分割とみなせる。比率などの違いは、項目ごとのまとめに任せる
+ */
+function withSameSplits(all: Versions): Versions {
+  let { base, mine, theirs } = all;
+  const isKnown = ({ id }: StockSplit) => all.base?.stockSplits?.some((each) => each.id === id);
+  const onlyIn = (side: Product, other: Product, known: boolean) =>
+    (side.stockSplits ?? []).filter(
+      (split) =>
+        !other.stockSplits?.some(({ id }) => id === split.id) &&
+        (isKnown(split) ?? false) === known,
     );
-    if (same) moved.set(split.id, same);
+  // 両方が新しく入れたか、両方が日付を直した。相手の日付にする
+  for (const split of onlyIn(mine, theirs, false)) {
+    const same = nearest(onlyIn(theirs, mine, false), split, isNear);
+    if (same) mine = withSplitAt(mine, split, same);
   }
-  if (moved.size === 0) return mine;
-  const keys = new Map(
-    [...moved].map(([id, same]) => [itemKey('stockSplit', id), itemKey('stockSplit', same.id)]),
-  );
+  // 片方だけが日付を直した。離れた日に直しても、比率が同じなら、同じ分割
+  const isMoved = (a: StockSplit, b: StockSplit) => isNear(a, b) || isSameRatio(a, b);
+  for (const split of onlyIn(mine, theirs, false)) {
+    const old = nearest(onlyIn(theirs, mine, true), split, isMoved);
+    if (!old) continue;
+    theirs = withSplitAt(theirs, old, split);
+    base = base && withSplitAt(base, old, split);
+  }
+  for (const split of onlyIn(theirs, mine, false)) {
+    const old = nearest(onlyIn(mine, theirs, true), split, isMoved);
+    if (!old) continue;
+    mine = withSplitAt(mine, old, split);
+    base = base && withSplitAt(base, old, split);
+  }
+  return { base, mine, theirs };
+}
+
+const nearest = (
+  splits: readonly StockSplit[],
+  split: StockSplit,
+  isSame: (a: StockSplit, b: StockSplit) => boolean,
+): StockSplit | undefined =>
+  splits
+    .filter((each) => isSame(each, split))
+    .sort(
+      (a, b) => Math.abs(daysBetween(a.on, split.on)) - Math.abs(daysBetween(b.on, split.on)),
+    )[0];
+
+/** `old` の ID と日付を、`next` に替える。`next` がまだ先の予定なら、当てる前に戻す */
+function withSplitAt(product: Product, old: StockSplit, next: StockSplit): Product {
+  const found = product.stockSplits?.find(({ id }) => id === old.id);
+  if (!found) return product;
+  const isUndone = found.done && !next.done;
+  const { agent } = product;
+  const [oldKey, nextKey] = [itemKey('stockSplit', old.id), itemKey('stockSplit', next.id)];
   return {
-    ...mine,
-    stockSplits: (mine.stockSplits ?? []).map((split) => {
-      const same = moved.get(split.id);
-      return same ? { ...split, id: same.id, on: same.on } : split;
-    }),
-    ...(mine.agent && {
+    ...(isUndone ? withDividendsBack(product, found) : product),
+    stockSplits: (product.stockSplits ?? []).map((split) =>
+      split === found
+        ? { ...(isUndone ? without(split, JOINED) : split), id: next.id, on: next.on }
+        : split,
+    ),
+    ...(agent && {
       agent: {
-        ...mine.agent,
-        unchecked: mine.agent.unchecked.map((key) => keys.get(key) ?? key),
+        ...agent,
+        unchecked: agent.unchecked.map((key) => (key === oldKey ? nextKey : key)),
       },
     }),
   };
@@ -109,11 +157,9 @@ function withJoinedSplits(all: Versions): Versions {
   for (const split of mine.stockSplits ?? []) {
     const other = theirs.stockSplits?.find(({ id }) => id === split.id);
     if (!other || isEqual(split, other)) continue;
-    const found = joinedSplit(
-      base?.stockSplits?.find(({ id }) => id === split.id),
-      split,
-      other,
-    );
+    const was = base?.stockSplits?.find(({ id }) => id === split.id);
+    if (!was && (isLeftOut(mine, split, other) || isLeftOut(theirs, other, split))) continue;
+    const found = joinedSplit(was, split, other);
     if (found) joined.set(split.id, found);
   }
   if (joined.size === 0) return all;
@@ -123,6 +169,16 @@ function withJoinedSplits(all: Versions): Versions {
   });
   return { base, mine: join(mine), theirs: join(theirs) };
 }
+
+/** 相手が当てた持ち分を、知っていて当てなかったか。直さないと決めたものを、黙って直さない */
+const isLeftOut = (product: Product, split: StockSplit, other: StockSplit): boolean =>
+  (split.done ?? false) &&
+  (product.lots ?? []).some(
+    (lot) =>
+      isBeforeSplit(product, lot, split) &&
+      !split.lots?.some(({ id }) => id === lot.id) &&
+      (other.lots ?? []).some(({ id }) => id === lot.id),
+  );
 
 const JOINED = ['done', 'lots', 'dividends', 'benefitsSeen'] as const;
 

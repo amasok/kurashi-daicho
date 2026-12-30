@@ -13,6 +13,7 @@ import {
   kindOf,
   markChecked,
   type NewerProduct,
+  parseProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -1080,7 +1081,11 @@ export function createLibrary(ports: LibraryPorts) {
           await documents
             .amend(id, (latest) => {
               const written = writtenDueSplits(latest, withPrices(shelf, id, latest), today);
-              return written === latest ? 'changed' : written;
+              // 読めない形になるものは、書かない。送ると、どの端末でも記録ごと開けなくなる
+              return written !== latest &&
+                parseProduct(JSON.stringify(written)).status === 'editable'
+                ? written
+                : 'changed';
             })
             .catch(() => undefined);
           if (mine !== opened) return;

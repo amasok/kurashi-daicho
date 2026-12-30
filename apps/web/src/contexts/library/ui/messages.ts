@@ -46,6 +46,7 @@ import {
   MAX_PAYMENTS,
   MAX_PURCHASES,
   MAX_QUOTES,
+  lotsLeftOut,
   MAX_STOCK_SPLITS,
   MAX_STOCKS,
   MAX_URL_LENGTH,
@@ -1114,6 +1115,9 @@ const stockSplitText = (
         `${holder === undefined ? '持ち分' : `${oneLine(holder)}の分`}は、分割の直後に ${countText(holdingText(asset, { quantity }))}`
       );
     }),
+    ...lotsLeftOut({ ...(asset && { asset }), lots }, split).map(
+      ({ holder }) => `${holder === undefined ? '持ち分' : `${oneLine(holder)}の分`}は、直さない`,
+    ),
     split.keepsDividends && '配当の予定は直さない',
   );
 
