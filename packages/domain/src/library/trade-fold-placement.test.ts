@@ -59,7 +59,7 @@ function merged(from: Product | null, mine: Product, theirs: Product): Product {
   expect(parseProduct(JSON.stringify(result.product)).status).toBe('editable');
   return result.product;
 }
-const bothWays = (from: Product, a: Product, b: Product) => [
+const bothWays = (from: Product | null, a: Product, b: Product) => [
   merged(from, a, b),
   merged(from, b, a),
 ];
@@ -234,5 +234,70 @@ it('片方が忘れるほど前にまとめた ID は、もう片方がまとめ
   for (const product of bothWays(from, mine, theirs)) {
     expect(idsOf(product)).toHaveLength(90);
     expect(idsOf(product)).not.toContain(first.id);
+  }
+});
+
+describe('元の記録が分からず、まとめた値の指す合計が、記録にないとき', () => {
+  const [x, y] = [trade(101, 'buy', '2025-01-01', 3, 10), trade(102, 'buy', '2025-01-02', 5, 10)];
+  const [own, other] = [
+    trade(200, 'buy', '2025-01-03', 7, 10),
+    trade(300, 'buy', '2025-01-03', 11, 10),
+  ];
+  /** `x` の値だけ、なくなった合計を指す */
+  const stray = (product: Product): Product => ({
+    ...product,
+    tradeFolded:
+      product.tradeFolded?.map((entry) =>
+        entry.id === x.id ? { ...entry, sum: careIdOf(999) } : entry,
+      ) ?? [],
+  });
+  const both = fold(withTrades(base, x, y), 2);
+
+  it('両方が同じ値を持っていても、2 度数えない', () => {
+    const [mine, theirs] = [own, other].map((each) => fold(withTrades(stray(both), each), 1));
+    for (const product of bothWays(null, mine ?? base, theirs ?? base)) {
+      expect(totals(product)).toEqual(totals(withTrades(base, x, y, own, other)));
+    }
+  });
+
+  it('もう片方に ID しか残っていなくても、2 度数えない', () => {
+    const mine = fold(withTrades(stray(both), own), 1);
+    const known = fold(withTrades(both, other), 1);
+    const theirs = {
+      ...known,
+      tradeFolded: known.tradeFolded?.filter(({ id }) => id !== x.id) ?? [],
+      tradeFoldedIds: [x.id],
+    };
+    for (const product of bothWays(null, mine, theirs)) {
+      expect(totals(product)).toEqual(totals(withTrades(base, x, y, own, other)));
+    }
+  });
+
+  it('もう片方の並びにまだあれば、その値で数える', () => {
+    const mine = stray(both);
+    const many = later(400, 100);
+    const theirs = withTrades(fold(withTrades(base, ...many), 100), x, y);
+    for (const product of bothWays(null, mine, theirs)) {
+      expect(totals(product)).toEqual(totals(withTrades(base, x, y, ...many)));
+    }
+  });
+});
+
+it('元の記録がまとめて忘れたものを、前の版が新しいものとして戻していても、合計から引かない', () => {
+  const from = fold(withTrades(base, ...later(400, 95)), 95);
+  const [forgotten] = later(400, 1);
+  const sum = from.tradeSums?.[0]?.id ?? '';
+  expect(from.tradeFoldedIds).not.toContain(forgotten?.id);
+  // 合計は増えていないのに、忘れたはずの ID が、値と一緒に戻っている
+  const back: Product = {
+    ...from,
+    tradeFolded: [
+      ...(from.tradeFolded?.slice(1) ?? []),
+      { id: forgotten?.id ?? '', sum, quantity: 1, price: 7 },
+    ],
+  };
+  const mine = fold(withTrades(back, trade(200, 'sell', '2025-02-01', 1, 5)), 1);
+  for (const product of bothWays(from, mine, back)) {
+    expect(totals(product)).toEqual(totals(mine));
   }
 });
