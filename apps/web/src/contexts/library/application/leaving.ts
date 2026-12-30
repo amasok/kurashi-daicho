@@ -100,6 +100,7 @@ export async function moveOut(
   };
   const files = added().map(toUnsent);
   const put = await rewrite(to.shelf.vault, fresh, replaceFiles(product, replaced), { files });
+  if (put.pending?.refused === 'unreadable') return giveUp('unreadable');
   let isThere = false as boolean;
   const outcome = await to.shelf.change(
     [newId],

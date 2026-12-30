@@ -197,6 +197,8 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'too-many-benefits': `株主優待は、1 つの銘柄に ${String(MAX_BENEFITS)} つまでです。`,
   'not-later': '次の期限は、いまの期限より後の日付にしてください。',
   'broken-file': 'このファイルは、壊れているので開けません。',
+  unreadable:
+    '保存していません。このままでは、開けない記録になります。入れた内容を控えてから、この記録を開き直して、もう一度直してください。',
   trouble: 'うまくいきませんでした。少し待って、もう一度押してください。',
   rejected: 'この記録は、いまのアプリからは送れません。アプリを新しくしてください。',
   changed: 'ほかで変わっていました。新しい内容を確かめてから、もう一度押してください。',
@@ -215,6 +217,8 @@ const MOVE_PROBLEMS: Partial<Record<WriteProblem, string>> = {
   'not-creator': '移せるのは、入れた人とオーナーだけです。',
   'others-files': 'ほかの人の書類が付いているので、移せるのはオーナーだけです。',
   unreachable: 'つながらないので、移せませんでした。つながっているときに、もう一度押してください。',
+  unreadable:
+    'このままでは、開けない記録になるので、移せません。記録を直してから、もう一度移してください。',
   'too-many-products': '移す先は、登録できる数に達しています。',
   'storage-full': '保存できる量を超えるので、移せません。移したものは、あなたの分に数えます。',
   'file-storage-full':
@@ -223,6 +227,14 @@ const MOVE_PROBLEMS: Partial<Record<WriteProblem, string>> = {
 
 export const moveProblemText = (problem: WriteProblem): string =>
   MOVE_PROBLEMS[problem] ?? PROBLEMS[problem];
+
+/** 重なった所を選ぶ画面で出す。選び直せば、送れることがある */
+export const overlapProblemText =
+  (product: Sized) =>
+  (problem: WriteProblem): string =>
+    problem === 'unreadable'
+      ? 'この選び方では、開けない記録になるので、保存していません。前の画面に戻って、残すほうを選び直してください。'
+      : problemTextFor(product)(problem);
 
 export const problemText = (problem: WriteProblem): string => PROBLEMS[problem];
 
@@ -681,6 +693,8 @@ const REFUSALS: Record<Exclude<RefusedCode, 'too-large'>, string> = {
   'view-only':
     'この保管庫では「見るだけ」になったので、送れませんでした。自分だけの保管庫に入れるか、捨てるかを選んでください。オーナーが「編集できる」に戻したら、もう一度送れます。',
   'file-lost': '送る前の書類が、この端末から消えていました。消えた分を外すと、残りを送れます。',
+  unreadable:
+    'ほかの端末の変更とまとめると、開けない記録になるので、送っていません。この端末の変更は残っています。アプリを新しくしてから、もう一度送ってください。送れなければ、内容を控えてから、変更を捨てて入れ直してください。',
   rejected: 'この変更は受け付けられませんでした。アプリを新しくしてから、もう一度送ってください。',
 };
 

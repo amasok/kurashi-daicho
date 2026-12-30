@@ -129,8 +129,8 @@ export async function fetchWaiting<Found extends { readonly documentId: string }
         problem ??= reason;
         continue;
       }
-      if (reason === 'too-large') {
-        // 記録がもう大きすぎて、書類を足せない。取り直しても変わらない
+      if (reason === 'too-large' || reason === 'unreadable') {
+        // 記録がもう大きすぎるか、読めない形になるので、書類を足せない。取り直しても変わらない
         tries.set(found.documentId, { count, until: Infinity, problem: reason });
         problem ??= reason;
         continue;

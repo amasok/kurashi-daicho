@@ -3,7 +3,7 @@ import type { Bytes } from '@torisetsu/crypto';
 import { type FileShelf, toUnsent } from './files.ts';
 import { BEFORE_MOVE, heldMark, written } from './held.ts';
 import { idFrom } from './ids.ts';
-import { decide, fileIdsOf, isPending, withoutPending } from './outbox.ts';
+import { decide, fileIdsOf, isPending, isReadable, withoutPending } from './outbox.ts';
 import type { LibraryStore, MovedTo, Pending, ProductState } from './ports.ts';
 import { resealRecord, sealRecord } from './records.ts';
 import { documentsWith, type LostDocument } from './sender.ts';
@@ -49,6 +49,8 @@ export async function sealMove(
     [from.vault.id, id, version, generation, to.vault.id].map(String).join(' '),
   );
   const product = withPrices(held);
+  // 送信待ちを通らずに送る
+  if (!isReadable(product)) return 'unreadable';
   const sealed =
     product === held
       ? await resealRecord(from.vault, id, state, to.vault, productId)

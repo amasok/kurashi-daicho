@@ -21,7 +21,7 @@ import {
   calledName,
   dateTimeText,
   itemName,
-  problemTextFor,
+  overlapProblemText,
   showsAmount,
   sideText,
 } from './messages.ts';
@@ -251,7 +251,7 @@ export function OverlapPicker({
             </>
           )}
           <div className="stack push-down">
-            <ProblemText problem={problem} text={problemTextFor(mine)} />
+            <ProblemText problem={problem} text={overlapProblemText(mine)} />
             {conflicts.length > 1 && (
               <p className="aside centered">
                 {conflicts.length} つのうち {index + 1} つ目

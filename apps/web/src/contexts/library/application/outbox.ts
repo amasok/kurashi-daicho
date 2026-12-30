@@ -13,6 +13,7 @@ import {
   type NewerProduct,
   type Product,
   isKnownFormat,
+  parseProduct,
   sameContent,
   type Side,
   type ProductDocument,
@@ -251,11 +252,14 @@ async function waiting(
 ): Promise<Shown> {
   const product = fitted(edited);
   const sealed = await sealRecord(vault, shown.id, version, product);
-  const refused = isTooLarge(product, sealed.record.length)
-    ? 'too-large'
-    : hasTooManyFiles(product)
-      ? 'too-many-files'
-      : null;
+  // 読めない形のものは、大きさを直しても送れない
+  const refused = !isReadable(product)
+    ? 'unreadable'
+    : isTooLarge(product, sealed.record.length)
+      ? 'too-large'
+      : hasTooManyFiles(product)
+        ? 'too-many-files'
+        : null;
   const { contents } = shown;
   const sameBase = shown.pending?.base === base;
   return {
@@ -283,6 +287,13 @@ async function waiting(
 /** 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)。知らない形の記録は変えない */
 const fitted = (product: Product | NewerProduct): Product | NewerProduct =>
   isKnownFormat(product) ? fittedRecord(product) : product;
+
+/**
+ * 送った後に、どの端末でも読み直せるか。読めないものを送ると、記録ごと開けなくなる。
+ * 新しい画面が書いた形は、この画面では確かめられないので、開けたときのまま信じる
+ */
+export const isReadable = (product: Product | NewerProduct): boolean =>
+  !isKnownFormat(product) || parseProduct(JSON.stringify(product)).status === 'editable';
 
 // 消す印の分は空けてあるので、消すときは確かめない
 const isTooLarge = ({ deletedAt }: Product | NewerProduct, bytes: number) =>
@@ -319,6 +330,7 @@ export async function enqueue(
         ...pending,
         revision: crypto.randomUUID(),
         next,
+        ...(!isReadable(later) && { refused: 'unreadable' as const }),
         ...sameAsBefore(shown, later, next),
         files: unsentFiles(
           [...pending.files, ...files],

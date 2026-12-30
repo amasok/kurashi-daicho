@@ -12,7 +12,6 @@ import {
   kindOf,
   markChecked,
   type NewerProduct,
-  parseProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -171,6 +170,7 @@ const MOVE_SKIPS: readonly WriteProblem[] = [
   'undecided',
   'unsent',
   'locked',
+  'unreadable',
 ];
 /** ファイルを送るときと取りに行くときに、どの保管庫でも同じになる上限 */
 const FILE_LIMITS: readonly LibraryErrorCode[] = [
@@ -438,19 +438,28 @@ export function createLibrary(ports: LibraryPorts) {
     movedFromIds = origins;
     const kept = new Map<string, Product | NewerProduct>();
     const isComplete = (shelf: Shelf) => shelf.position()?.complete ?? false;
+    /** 開けたのに、画面に出す形にできなかったもの。読めない変更と同じに数えて、ほかは出す */
+    const broken = new Set<Shown>();
     const entries = shelves.flatMap((shelf) =>
       [...shelf.products().values()].flatMap((shown) => {
-        if (isHiddenRecord(shown)) return [];
         const { id } = shown;
-        const entry = toEntry(
-          ...([shown, isComplete(shelf), shelf.checkedAt(), canChange(shelf)] as const),
-          (product) => {
-            kept.set(id, product);
-            return withPrices(shelf, id, product);
-          },
-          (to) => movedFrom(mine, shelf, to),
-        );
-        return entry ? { ...entry, vaultId: shelf.vault.id } : [];
+        try {
+          if (isHiddenRecord(shown)) return [];
+          const entry = toEntry(
+            ...([shown, isComplete(shelf), shelf.checkedAt(), canChange(shelf)] as const),
+            (product) => {
+              kept.set(id, product);
+              return withPrices(shelf, id, product);
+            },
+            (to) => movedFrom(mine, shelf, to),
+          );
+          return entry ? { ...entry, vaultId: shelf.vault.id } : [];
+        } catch {
+          // 例外には記録の中身が入りうるので、受け取らず、どこにも出さない
+          broken.add(shown);
+          kept.delete(id);
+          return [];
+        }
       }),
     );
     stored = kept;
@@ -462,7 +471,8 @@ export function createLibrary(ports: LibraryPorts) {
       movedIds,
       complete: shelves.length > 0 && shelves.every(isComplete),
       unread: products.filter(
-        (shown) => hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
+        (shown) =>
+          broken.has(shown) || hasUnread(shown) || (shown.pending !== null && !latestOf(shown)),
       ).length,
       unsent: products.filter(isPending).length + unopenedOf(mine).length + leftovers.length,
       leftovers,
@@ -1076,15 +1086,16 @@ export function createLibrary(ports: LibraryPorts) {
         for (const [id, { contents }] of shelf.products()) {
           const product = contents.copy?.product;
           if (!product || !isKnownFormat(product) || product.deletedAt !== undefined) continue;
-          if (withPrices(shelf, id, product).stockSplits === product.stockSplits) continue;
+          try {
+            if (withPrices(shelf, id, product).stockSplits === product.stockSplits) continue;
+          } catch {
+            // 画面にも出せない記録。ほかの記録には書く
+            continue;
+          }
           await documents
             .amend(id, (latest) => {
               const written = writtenDueSplits(latest, withPrices(shelf, id, latest), today);
-              // 読めない形になるものは、書かない。送ると、どの端末でも記録ごと開けなくなる
-              return written !== latest &&
-                parseProduct(JSON.stringify(written)).status === 'editable'
-                ? written
-                : 'changed';
+              return written === latest ? 'changed' : written;
             })
             .catch(() => undefined);
           if (mine !== opened) return;
@@ -1659,14 +1670,15 @@ export function createLibrary(ports: LibraryPorts) {
       mine?.shelves.find(({ vault }) => vault.id === target);
     if (!mine || !shelf || mine !== opened) return 'trouble';
     if (!settles && !canChange(shelf)) return 'view-only';
-    const refused: { reason: Refusal | null } = { reason: null };
+    const refused: { reason: Refusal | WriteProblem | null } = { reason: null };
     const outcome = await shelf.change(
       [id],
       async (shelved) => {
         refused.reason = null;
         const result = await decideChange(shelved.products.get(id), shelved, shelf);
-        if (isChange(result)) return result;
-        refused.reason = result;
+        if (isChange(result) && !isUnreadable(result)) return result;
+        // 読めない形のものを置くと、次に開いたときに、入力も開けなくなる。何も変えずに、画面に残してもらう
+        refused.reason = isChange(result) ? 'unreadable' : result;
         return null;
       },
       { mustKeep: true },
@@ -1679,6 +1691,9 @@ export function createLibrary(ports: LibraryPorts) {
     void send();
     return null;
   }
+
+  const isUnreadable = ({ put = [] }: Change): boolean =>
+    put.some(({ pending }) => pending?.refused === 'unreadable');
 
   /** 画面に出している製品を変える */
   function change(

@@ -13,6 +13,7 @@ import {
   decide,
   enqueue,
   isPending,
+  isReadable,
   refuse,
   reseal,
   rewrite,
@@ -417,7 +418,10 @@ async function startSending(
       const decision = decide(shown, position.complete);
       if (decision.step === 'settled') shown = withoutPending(shown);
       if (decision.step === 'rewrite') {
-        shown = await rewrite(shelf.vault, shown, decision.product);
+        const merged = await rewrite(shelf.vault, shown, decision.product);
+        // 読めない形のものを置くと、次に開いたときに、自分の変更も開けなくなる。まとめる前のまま残す
+        if (merged.pending?.refused === 'unreadable') return { put: [refuse(shown, 'unreadable')] };
+        shown = merged;
       }
       // 送り始めた分は、書けたかどうかを確かめるため、前の鍵のまま同じものを送る
       if (decision.step === 'send') shown = await reseal(shelf.vault, shown);
@@ -426,6 +430,8 @@ async function startSending(
       const ready = decision.step === 'send' || decision.step === 'rewrite';
       if (!ready || !product || !pending || pending.refused)
         return shown === before ? null : { put: [shown] };
+      // どの道で置いたものも、はじめて送る前に、ここを通る
+      if (!pending.started && !isReadable(product)) return { put: [refuse(shown, 'unreadable')] };
       // 開けなかった控えなどが残っていて、前の世代のまま。受け取り直すまで送らない
       if (pending.started && pending.started.generation !== generation) return null;
       const { base, mine } = pending;
