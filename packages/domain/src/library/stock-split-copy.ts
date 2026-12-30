@@ -87,6 +87,8 @@ function quotesWithCarried(product: Product): readonly Quote[] {
     .reduce<Quote | undefined>((a, b) => (a && a.on > b.on ? a : b), undefined);
   const day = splitPriceDay(product, split);
   if (last && last.on >= day) return entered;
+  // 範囲を外れた値段でも、同じ日付の値段を 2 つ置くと、記録ごと読めなくなる
+  if (entered.some(({ on }) => on === day)) return entered;
   const kept = quotes.find(
     ({ on, carried, checkedAt }) =>
       on === day &&

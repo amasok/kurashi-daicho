@@ -8,6 +8,7 @@ import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
 import {
+  COIN_UNIT_FIELDS,
   itemKey,
   itemValue,
   type ListItem,
@@ -39,6 +40,7 @@ import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
 import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
 import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
+import { shortHash } from './short-hash.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
 import { withAlignedSplits, withCarriedAgain } from './stock-split-merge.ts';
 import { withSplitDividends } from './stock-split-record.ts';
@@ -57,8 +59,10 @@ import {
   type DividendRecord,
   type Fill,
   type HistoryEntry,
+  isWhole,
   KNOWN_FIELDS,
   type Lot,
+  MAX_WHOLE,
   type Payment,
   type Picture,
   type Product,
@@ -73,6 +77,7 @@ import {
   type Vehicle,
   type VehicleNumbers,
   type Trade,
+  type TradeSum,
   type Warranty,
 } from './product.ts';
 
@@ -294,7 +299,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     return side ?? 'theirs';
   };
 
-  const singles = SINGLE_FIELDS.map((item) => {
+  const singleEntries = SINGLE_FIELDS.map((item) => {
     const values = mapVersions(versions, (product) => product[item]);
     const { mine, theirs } = values;
     const changed =
@@ -308,6 +313,8 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
     return [item, values[side]] as const;
   });
+  // 名前と値は、同じ製品から組で取り出したので、いつも合っている
+  const singles = Object.fromEntries(singleEntries) as Pick<EveryField<Product>, SingleField>;
 
   const unknown = mapVersions(versions, (product) => unknownFields(product, KNOWN_FIELDS.product));
   const unknownFieldNames = new Set([...Object.keys(unknown.theirs), ...Object.keys(unknown.mine)]);
@@ -319,14 +326,14 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   });
 
   /** 消すと、印を残さずに並びからなくなるもの */
-  const mergeList = (
-    item: ListItem,
+  const mergeList = <Item extends ListItem>(
+    item: Item,
     excepted: ReadonlySet<string> = new Set(),
-  ): readonly { readonly id: string }[] => {
+  ): ListOf<Item> => {
     const lists = mapVersions(versions, (product): readonly { readonly id: string }[] =>
       (product[LISTS[item]] ?? []).filter(({ id }) => !excepted.has(id)),
     );
-    return mergeItems(lists, (values, id) => {
+    const merged = mergeItems(lists, (values, id) => {
       const isAsked =
         (item === 'lot' && isUndoneBesideTrades(versions, id)) ||
         (item === 'trade' &&
@@ -346,62 +353,60 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       // 項目の名前と値の型は、同じ並びから取り出したので、いつも合っている
       return choose({ key: itemKey(item, id), item, mine, theirs } as Conflict);
     });
+    // `item` の並びから取り出して選んだだけなので、中身の型はいつも合っている
+    return merged as unknown as ListOf<Item>;
   };
   const warranties = mergeList('warranty');
-  const purchases = mergeList('purchase') as readonly Purchase[];
+  const purchases = mergeList('purchase');
   const keptPurchases = withinLimit(purchases, mine, theirs);
-  const stocks = mergeList('stock') as readonly Stock[];
+  const stocks = mergeList('stock');
   const keptStocks = stocksWithin(stocks, mine, theirs);
-  const { care, careLog } = withRemovedCare(
-    mergeList('care') as readonly CareTask[],
-    mergeList('careLog') as readonly CareRecord[],
-    all,
-  );
+  const { care, careLog } = withRemovedCare(mergeList('care'), mergeList('careLog'), all);
   const keptCareLog = careWithin(careLog, mine, theirs);
   // どちらかがまとめた給油は、もう合計に入っている
   const folded = foldedIds(mine, theirs);
   const edited = new Set((theirs.fuel ?? []).flatMap(({ id, edited }) => (edited ? [id] : [])));
-  const fuel = (mergeList('fuel', folded) as readonly Fill[]).map((fill) =>
+  const fuel = mergeList('fuel', folded).map((fill) =>
     // 直したことは、直していないほうを選んでも残す。その値を、ほかの端末がもう受け取っているため
     edited.has(fill.id) && !fill.edited ? { ...fill, edited: true } : fill,
   );
   if (hasUnseenYears(versions)) overlaps.push('fuelYears');
-  const dividendLog = mergeList('dividendLog') as readonly DividendRecord[];
+  const dividendLog = mergeList('dividendLog');
   const keptDividendLog = dividendRecordsWithin(dividendLog, mine, theirs);
   if (hasUnseenSums(versions)) overlaps.push('tradeSums');
   const foldedTrades = foldedByEither({ base, mine, theirs });
   const { lots, trades } = mergeLots(
-    mergeList('lot') as readonly Lot[],
-    mergeList('trade', foldedTrades) as readonly Trade[],
+    mergeList('lot'),
+    mergeList('trade', foldedTrades),
     { base, mine, theirs },
     // 人が、なくすほうを選んだ持ち分は、売買があっても戻さない
     (id) => discarded || choiceOf(choices, itemKey('lot', id)) !== undefined,
   );
   const quotes = mergeQuotes(versions);
   const keptQuotes = quotesWithin(quotes, mine, theirs);
-  const optionalLists = (
-    [
-      ['link', mergeList('link')],
-      ['deadline', mergeList('deadline')],
-      ['payment', mergeList('payment')],
-      ['history', mergeList('history')],
-      ['purchase', keptPurchases],
-      ['stock', keptStocks],
-      ['care', care],
-      ['careLog', keptCareLog],
-      ['fuel', fuel],
-      ['lot', lots],
-      ['trade', trades],
-      ['stockSplit', mergeList('stockSplit')],
-      ['dividend', mergeList('dividend')],
-      ['dividendLog', keptDividendLog],
-      ['benefit', mergeList('benefit')],
-    ] as const
-  ).map(([item, list]) => {
-    // 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため
-    const isKept = list.length > 0 || theirs[LISTS[item]]?.length === 0;
-    return [LISTS[item], isKept ? list : undefined] as const;
-  });
+  // 書いた順に人に聞くので、順番を変えない
+  const optionalLists: { readonly [Item in OptionalListItem]: ListOf<Item> } = {
+    link: mergeList('link'),
+    deadline: mergeList('deadline'),
+    payment: mergeList('payment'),
+    history: mergeList('history'),
+    purchase: keptPurchases,
+    stock: keptStocks,
+    care,
+    careLog: keptCareLog,
+    fuel,
+    lot: lots,
+    trade: trades,
+    stockSplit: mergeList('stockSplit'),
+    dividend: mergeList('dividend'),
+    dividendLog: keptDividendLog,
+    benefit: mergeList('benefit'),
+  };
+  /** 1 つもなければ、相手の持ち方に合わせる。形だけの違いを送らないため */
+  const listed = <Item extends OptionalListItem>(item: Item): ListOf<Item> | undefined => {
+    const list = optionalLists[item];
+    return list.length > 0 || theirs[LISTS[item]]?.length === 0 ? list : undefined;
+  };
 
   const documents = mergeItems(
     alignDeletions(mapVersions(versions, (product) => product.documents)),
@@ -420,36 +425,51 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   if (conflicts.length > 0) return { status: 'conflicted', conflicts };
   const manual = mapVersions(versions, (product) => product.manual);
   const sitePicture = mapVersions(versions, (product) => product.sitePicture);
-  const { asset } = Object.fromEntries(singles) as Pick<Product, 'asset'>;
-  // 知らない項目の名前が何であっても、ただの項目として写す
-  const joined = Object.fromEntries(
-    [
-      ['format', mine.format],
-      ['kind', mergeKind(versions)],
-      ...singles,
-      ['warranties', warranties],
-      ['documents', documents],
-      ...optionalLists,
-      ['quotes', keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined],
-      ['quotesGone', mergeGone(mine, theirs)],
-      ...Object.entries(mergeFolded({ base, mine, theirs })),
-      ...Object.entries(
-        mergeTradeSums(
-          { base, mine, theirs },
-          (id) => lots.some((lot) => lot.id === id),
-          isDollar(asset),
-        ),
-      ),
-      ['rounds', mergeRounds(base, mine, theirs, lots)],
-      // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
-      ['manual', manual[changedSide(manual) ?? 'theirs']],
-      ['sitePicture', sitePicture[changedSide(sitePicture) ?? 'theirs']],
-      ['editedAt', Math.max(mine.editedAt, theirs.editedAt)],
-      ['deletedAt', deletedAt],
-      ...unknowns,
-    ].filter(([, value]) => value !== undefined),
-  ) as unknown as Product;
-  const product = withFormat(joined);
+  const fills = mergeFolded({ base, mine, theirs });
+  const sums = mergeTradeSums(
+    { base, mine, theirs },
+    (id) => lots.some((lot) => lot.id === id),
+    isDollar(singles.asset),
+  );
+  // `Product` に足した項目をここに書き忘れると、両方の値が消えるので、型の誤りにする
+  const joined = {
+    format: mine.format,
+    kind: mergeKind(versions),
+    ...singles,
+    warranties,
+    documents,
+    links: listed('link'),
+    deadlines: listed('deadline'),
+    payments: listed('payment'),
+    history: listed('history'),
+    purchases: listed('purchase'),
+    stocks: listed('stock'),
+    care: listed('care'),
+    careLog: listed('careLog'),
+    fuel: listed('fuel'),
+    lots: listed('lot'),
+    trades: listed('trade'),
+    stockSplits: listed('stockSplit'),
+    dividends: listed('dividend'),
+    dividendLog: listed('dividendLog'),
+    benefits: listed('benefit'),
+    quotes: keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined,
+    quotesGone: mergeGone(mine, theirs),
+    fuelYears: fills.fuelYears,
+    fuelFolded: fills.fuelFolded,
+    tradeSums: sums.tradeSums,
+    tradeFolded: sums.tradeFolded,
+    tradeFoldedIds: sums.tradeFoldedIds,
+    rounds: mergeRounds(base, mine, theirs, lots),
+    // 人に聞くほどのことではないので、両方が変えていれば、相手に合わせる
+    manual: manual[changedSide(manual) ?? 'theirs'],
+    sitePicture: sitePicture[changedSide(sitePicture) ?? 'theirs'],
+    editedAt: Math.max(mine.editedAt, theirs.editedAt),
+    deletedAt,
+    // ほかの項目をまとめ終わってから、下で付ける
+    agent: undefined,
+  } satisfies EveryField<Product>;
+  const product = withFormat(withEntered(joined, unknowns));
   // 上限で外したものに、「消した」という印を残さない
   const dropped = [
     ...purchases
@@ -493,9 +513,32 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   );
   return {
     status: 'merged',
-    product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
+    product: withReadableSums(
+      fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
+    ),
   };
 }
+
+/** `T` の項目を、省けるものも含めて、すべて書いたもの。省けるものだけは undefined にできる */
+type EveryField<T> = {
+  readonly [Name in keyof Required<T>]: Partial<Pick<T, Name>> extends Pick<T, Name>
+    ? T[Name] | undefined
+    : T[Name];
+};
+
+/** 並びの項目の、中身 */
+type ListOf<Item extends ListItem> = NonNullable<Product[(typeof LISTS)[Item]]>;
+/** 1 つもなければ省く並び。保証だけは、空でも置く */
+type OptionalListItem = Exclude<ListItem, 'warranty'>;
+
+/** 値のある項目だけの記録にする。知らない項目 `unknowns` は、名前が何であっても、ただの項目として写す */
+const withEntered = (
+  fields: EveryField<Product>,
+  unknowns: readonly (readonly [string, unknown])[],
+): Product =>
+  Object.fromEntries(
+    [...Object.entries(fields), ...unknowns].filter(([, value]) => value !== undefined),
+  ) as unknown as Product;
 
 /** 保証・書類・リンクの中で、ほかの所と別に比べる項目 */
 const JOINED_FIELDS = {
@@ -665,13 +708,11 @@ function withOneCoinUnit(all: ProductVersions, choices: Choices): ProductVersion
   const side = isDiscarded ? deletedBy : choiceOf(choices, 'asset');
   if (!side) return all;
   const kept = all[side];
-  const names = [
-    ...(['asset', 'lots', 'trades', 'tradeSums', 'tradeFolded', 'stockSplits'] as const),
-    ...(['quotes', 'dividends', 'dividendLog'] as const),
-  ];
   const left = {
-    ...without(side === 'mine' ? theirs : mine, names),
-    ...Object.fromEntries(names.flatMap((name) => (kept[name] ? [[name, kept[name]]] : []))),
+    ...without(side === 'mine' ? theirs : mine, COIN_UNIT_FIELDS),
+    ...Object.fromEntries(
+      COIN_UNIT_FIELDS.flatMap((name) => (kept[name] ? [[name, kept[name]]] : [])),
+    ),
   };
   return { base, mine: side === 'mine' ? mine : left, theirs: side === 'mine' ? left : theirs };
 }
@@ -694,8 +735,14 @@ function withOneCurrency(all: ProductVersions, choices: Choices): ProductVersion
   const { asset } = all[side];
   const other = side === 'mine' ? theirs : mine;
   const isBase = base && currencyOf(base.asset) === currencyOf(asset);
+  const plain = withoutAmounts(other, isBase ? base : undefined);
+  const { trades = [], tradeFoldedIds } = plain;
+  // 元のものに戻した売買の「まとめ済み ID」を残すと、合計にも入らずに消える
+  const back = new Set(tradeFoldedIds && trades.map(({ id }) => id));
+  const foldedIds = tradeFoldedIds?.filter((id) => !back.has(id)) ?? [];
   const left = {
-    ...withoutAmounts(other, isBase ? base : undefined),
+    ...without(plain, ['tradeFoldedIds']),
+    ...(foldedIds.length > 0 && { tradeFoldedIds: foldedIds }),
     // 人が選んだなら、もう聞かない
     ...(!changed && asset && { asset }),
   };
@@ -926,7 +973,60 @@ function mergeLots(
     const isLeft = source && owners.some((lot) => lot.id === source.lotId);
     return isLeft && !parts.some((trade) => trade.id === source.id) ? [source] : [];
   });
-  return { lots: owners, trades: [...parts, ...taken] };
+  // 2 台とも持ち分だけをなくした売買は、両方から戻ってきて、2 つになる
+  return { lots: owners, trades: withUniqueIds([...parts, ...taken]) };
+}
+
+/** 同じ ID のものは、はじめの 1 つだけにする。2 つあると、記録ごと読めなくなる */
+function withUniqueIds<T extends { readonly id: string }>(items: readonly T[]): readonly T[] {
+  const seen = new Set<string>();
+  return items.filter(({ id }) => !seen.has(id) && seen.add(id));
+}
+
+/** 壊れた数を足して、JSON に書けない数にしない */
+const writable = (value: number): number =>
+  Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER;
+/** 暗号資産の持ち方をそろえると、記録に置ける桁を超えることがある */
+const writableWhole = (value: string): string => (isWhole(value) ? value : MAX_WHOLE);
+
+/**
+ * まとめた売買の合計を、必ず読める形にする。同じ ID の合計が 2 つの持ち分にあれば、数を落とさないように、
+ * 片方の ID を替える。どの端末でも同じ ID になる。直すものがなければ、渡された記録をそのまま返す
+ */
+function withReadableSums(product: Product): Product {
+  const { tradeSums, tradeFolded } = product;
+  if (!tradeSums) return product;
+  const ids = new Set(tradeSums.map(({ id }) => id));
+  const isWritable = tradeSums.every(
+    ({ count, unpriced = 0, unrated = 0, quantity, amount }) =>
+      [count, unpriced, unrated].every(Number.isFinite) && isWhole(quantity) && isWhole(amount),
+  );
+  const entries = tradeFolded && withUniqueIds(tradeFolded);
+  if (isWritable && ids.size === tradeSums.length && entries?.length === tradeFolded?.length) {
+    return product;
+  }
+  const kept = new Map<string, string>();
+  for (const { id, lotId } of tradeSums) {
+    const found = kept.get(id);
+    if (found === undefined || lotId < found) kept.set(id, lotId);
+  }
+  const seen = new Set<string>();
+  const sums = tradeSums.map((sum): TradeSum => {
+    let { id } = sum;
+    if (seen.has(id) || kept.get(id) !== sum.lotId) {
+      do id = shortHash(`${id} ${sum.lotId}`);
+      while (ids.has(id));
+      ids.add(id);
+    }
+    seen.add(id);
+    return {
+      ...{ ...sum, id, count: writable(sum.count) },
+      ...{ quantity: writableWhole(sum.quantity), amount: writableWhole(sum.amount) },
+      ...(sum.unpriced !== undefined && { unpriced: writable(sum.unpriced) }),
+      ...(sum.unrated !== undefined && { unrated: writable(sum.unrated) }),
+    };
+  });
+  return { ...product, tradeSums: sums, ...(entries && { tradeFolded: entries }) };
 }
 
 /** 片方が銘柄の種類か通貨を替え、もう片方が、それとは数の意味が違う持ち分か値段か配当か、当てはまらない優待を入れた */
