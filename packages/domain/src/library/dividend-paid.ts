@@ -1,5 +1,6 @@
 import { dollarsInYen, isHolding, perOf, ratioOf, yenOf } from './asset.ts';
-import { addMonths, type CalendarDate } from './calendar-date.ts';
+import { bondOf } from './bond.ts';
+import { addDays, addMonths, type CalendarDate } from './calendar-date.ts';
 import { isDollar } from './currency.ts';
 import { afterTax, dividendsOf, holdDayOf, isDividendAmount } from './dividend.ts';
 import { historiesIn, quantityOn } from './holding.ts';
@@ -86,7 +87,8 @@ export function paidByLot(
 
 /**
  * 記録のない予定 1 回の、持ち分ごとの税引き後の目安 (円)。もらえる日に持っていた株数で計算する
- * @param on 入る月の終わりの日。「いつまで持つか」が分からなければ、この日の株数で数える
+ * @param on 入る月の終わりの日。「いつまで持つか」が分からなければ、この日の株数で数える。債券は、利子の
+ * 日の前の日で数える
  * @param usdSen ドル建てを円にする、1 ドルの銭
  * @returns `paidByLot` と同じ
  */
@@ -97,10 +99,18 @@ export function plannedByLot(
   usdSen?: number,
   historyOf = historiesIn(product),
 ): (number | undefined)[] {
-  const day = holdDayBefore(plan, on) ?? on;
+  const day = holdDayBefore(plan, on) ?? beforeInterest(product, on) ?? on;
   const { disposedOn, lots = [] } = product;
   if (disposedOn !== undefined && disposedOn <= day) return lots.map(() => 0);
   return netsOn(product, day, amountOn(product, plan, day), usdSen, historyOf);
+}
+
+/** 債券の、その月の利子の日の前の日。利子の日は満期と同じ日なので、満期の日に返ってきた分も入り、その日に買った分は入らない */
+function beforeInterest({ asset }: Paying, on: CalendarDate): CalendarDate | undefined {
+  const maturesOn = bondOf(asset)?.maturesOn;
+  if (maturesOn === undefined) return undefined;
+  const months = (yearOf(on) - yearOf(maturesOn)) * 12 + monthOf(on) - monthOf(maturesOn);
+  return addDays(addMonths(maturesOn, months), -1);
 }
 
 /** 1 株あたりの額。`ratios` を掛けて割ると、数える日の 1 株あたりになる */

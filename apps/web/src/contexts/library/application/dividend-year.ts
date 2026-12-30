@@ -151,12 +151,12 @@ function unrecordedIn(
   const start = `${String(yearOf(today) - 1)}-01-01` as CalendarDate;
   return Array.from({ length: 12 + monthOf(today) - 1 }, (_, index) => addMonths(start, index))
     .filter((first) => {
+      if (!months.has(monthOf(first)) || first.slice(0, 7) > lastMonthOf(entry)) return false;
       // 予定の月とは 1 か月ずれて入ることがある。その月にも予定があれば、そちらの分とみなす
-      const isRecorded = [-1, 0, 1].some((shift) => {
+      return ![-1, 0, 1].some((shift) => {
         const near = addMonths(first, shift);
         return logged.has(near.slice(0, 7)) && (shift === 0 || !months.has(monthOf(near)));
       });
-      return months.has(monthOf(first)) && first.slice(0, 7) <= lastMonthOf(entry) && !isRecorded;
     })
     .map((first) => ({
       on: addDays(addMonths(first, 1), -1),
@@ -220,6 +220,10 @@ const yearOf = (date: CalendarDate): number => Number(date.slice(0, 4));
 const monthOf = (date: CalendarDate): number => Number(date.slice(5, 7));
 const inMonth = (year: number, month: number): string =>
   `${String(year)}-${String(month).padStart(2, '0')}`;
+
+/** 前の年の、記録のない予定のほかに、見せるものがあるか */
+export const showsPaid = (paid: readonly PaidDividend[]): boolean =>
+  paid.some((each) => !isFor(each, 'past'));
 
 /** 選べる年。記録のあるいちばん古い年から、来年まで */
 export function dividendYears(paid: readonly PaidDividend[], today: CalendarDate): number[] {

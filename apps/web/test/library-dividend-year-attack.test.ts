@@ -3,7 +3,11 @@ import type { Asset, CalendarDate, Product } from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
 import { keeperOf } from '../src/contexts/library/application/asset-filter.ts';
 import { listAssets } from '../src/contexts/library/application/assets.ts';
-import { dividendYear, listPaid } from '../src/contexts/library/application/dividend-year.ts';
+import {
+  dividendYear,
+  listPaid,
+  showsPaid,
+} from '../src/contexts/library/application/dividend-year.ts';
 import { dividendRows } from '../src/contexts/library/application/dividends.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 
@@ -83,6 +87,32 @@ describe('満期の月', () => {
       ...{ planned: [], assumed: [3] },
     });
   });
+});
+
+it('満期の日に返ってきた債券は、満期の月の利子も入れ、利子の日に買った分は入れない', () => {
+  const bond = (maturesOn: string, boughtOn: string, disposedOn?: string) =>
+    monthsOf(
+      entry(
+        {
+          lots: [{ id: '000000000001', quantity: 1_000_000, boughtOn: day(boughtOn) }],
+          ...(disposedOn !== undefined && { disposedOn: day(disposedOn) }),
+        },
+        { type: 'bond', bond: { rate: 1200, months: [1, 7], maturesOn: day(maturesOn) } },
+      ),
+      '2026-12-15',
+      2026,
+    ).assumed;
+  expect(bond('2026-07-15', '2020-07-15', '2026-07-15')).toEqual([1, 7]);
+  expect(bond('2026-07-15', '2020-07-15', '2026-07-14')).toEqual([1]);
+  expect(bond('2036-01-15', '2026-01-15')).toEqual([7]);
+  expect(bond('2036-01-31', '2026-01-30')).toEqual([1, 7]);
+});
+
+it('年が替わって、去年の記録のない予定だけが残っても、月ごとの表は出さない', () => {
+  const keeps = keeperOf({ filter: {}, query: '' });
+  const paid = (today: string) =>
+    showsPaid(listPaid([entry({ dividends: [plan(6)] })], [], day(today), [], keeps));
+  expect([paid('2026-12-31'), paid('2027-01-01')]).toEqual([true, false]);
 });
 
 it('今月の先の日付の記録は、実績にせず、予定を消さない', () => {
