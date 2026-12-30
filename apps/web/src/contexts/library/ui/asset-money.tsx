@@ -39,6 +39,7 @@ import {
 import { hasPaid } from '../application/dividend-year.ts';
 import type { Holder } from '../application/ports.ts';
 import { askedAssets } from '../application/plan-input.ts';
+import { planRows } from '../application/plan-list.ts';
 import { shownVaultOf } from '../application/state.ts';
 import { Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
 import { AssetFigures, rateText } from './asset.tsx';
@@ -59,6 +60,7 @@ import {
 import { Icon } from './pictures.tsx';
 import { RateNote, useRatesFor } from './rates.tsx';
 import { useNow } from './reminders.tsx';
+import { PlanEntrance } from './plan-list.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { yieldText } from './yield-text.ts';
 
@@ -134,6 +136,7 @@ export function AssetMoney({
     total,
   );
   const dividends = useMemo(() => dividendRows(list), [list]);
+  const plans = useMemo(() => planRows(rows, today), [rows, today]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const income = nameOfIncome(dividends);
   const { yen } = benefitsOfRows(dividends);
@@ -284,6 +287,7 @@ export function AssetMoney({
           </ul>
         )}
         {complete && <DividendEntrances {...{ library, state, dividends, today, navigation }} />}
+        {complete && <PlanEntrance rows={plans} Link={navigation.Link} />}
         <section aria-label="持っているもの">
           <h2>持っているもの</h2>
           {rows.length > 0 ? (

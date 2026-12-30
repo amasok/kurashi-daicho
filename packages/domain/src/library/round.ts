@@ -111,7 +111,7 @@ const inOrder = <T extends RoundTerm>(terms: readonly T[] = []): T[] =>
   [...terms].sort((a, b) => (a.from < b.from ? -1 : 1));
 
 /** 計算に使える設定。古い順。範囲を外れたものは入れない */
-const planTerms = ({ plans }: Pick<Lot, 'plans'>): PlanTerm[] =>
+export const planTerms = ({ plans }: Pick<Lot, 'plans'>): PlanTerm[] =>
   inOrder(plans).filter(({ amount, day }) => isPlanAmount(amount) && isMonthDay(day));
 
 /** いまの積立。やめていれば undefined */

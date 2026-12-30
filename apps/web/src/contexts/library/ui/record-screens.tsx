@@ -28,6 +28,7 @@ import { PaymentScreen } from './payment-form.tsx';
 import { PhotoForm } from './photo-form.tsx';
 import { ProductForm } from './product-form.tsx';
 import { PlanScreen } from './plan-form.tsx';
+import { PlanListScreen } from './plan-list.tsx';
 import { ProductScreen } from './product.tsx';
 import { PurchaseScreen } from './purchase-form.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
@@ -71,6 +72,7 @@ type DetailName =
   | 'dividends'
   | 'yields'
   | 'high-dividends'
+  | 'plans'
   | 'new';
 /** そのほか。navigation.ts の表に画面を足すと、まずここに入り、`EDITS` にないと型エラーになる */
 type EditName = Exclude<ScreenName, TopScreen | PageName | DetailName>;
@@ -303,6 +305,9 @@ const DETAILS: Drawings<DetailName, Details> = {
   ),
   'high-dividends': (_route, { screen, today, search }) => (
     <HighDividendScreen {...screen} key="high-dividends" today={today} search={search} />
+  ),
+  plans: (_route, { screen, today, search }) => (
+    <PlanListScreen {...screen} key="plans" today={today} search={search} />
   ),
   new: (_route, { screen, today, adding }) => (
     <ProductForm {...screen} {...adding} key="new" entry={null} today={today} isNew />

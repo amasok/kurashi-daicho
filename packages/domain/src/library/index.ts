@@ -319,6 +319,7 @@ export {
   type PastDate,
   pastDates,
   planOf,
+  planTerms,
   reinvestOf,
   runningPlanOf,
   type Round,
