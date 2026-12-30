@@ -385,6 +385,21 @@ describe('設定を替える', () => {
     expect(merge(done(removeLot(fund, MIO, NOW)))).toContain(planKey(HARUTO));
   });
 
+  it('決算の月だけを変えた印も、銘柄のほかの項目を直しても残り、まとめても残る', () => {
+    const distribution = { day: 20, months: [3, 6, 9, 12] };
+    const after = done(withPlan(fund, HARUTO, input({ distribution }), NOW));
+    const marked = editedByAgent(fund, after, '架空', NOW, undefined, [planKey(HARUTO)]);
+    const { type = 'fund' } = fund.asset ?? {};
+    const edited = done(withAsset(marked, { type, region: '架空の地域' }, NOW));
+    expect(uncheckedItems(edited)).toEqual([planKey(HARUTO)]);
+    const months = { distribution: { day: 20, months: [6, 12] } };
+    expect(uncheckedItems(set(marked, months))).toEqual([]);
+    const mine = { ...fund, note: '架空のメモ', editedAt: NOW };
+    const result = mergeProducts({ base: fund, mine, theirs: marked });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(uncheckedItems(result.product)).toContain(planKey(HARUTO));
+  });
+
   it('持ち分を直しても設定は残り、消すと進み具合も消える', () => {
     const after = filled(fund, '2026-12-15', ['2026-10-13', 20_000]);
     const edited = done(replaceLot(after, { id: HARUTO, quantity: 1 }, NOW));

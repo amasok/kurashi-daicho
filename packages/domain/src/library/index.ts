@@ -249,7 +249,7 @@ export {
   isPlanAmount,
   monthAfter,
   nextRound,
-  openRoundOf,
+  passedRounds,
   type PastDate,
   pastDates,
   planOf,

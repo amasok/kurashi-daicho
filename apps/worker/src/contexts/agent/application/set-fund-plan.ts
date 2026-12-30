@@ -7,10 +7,12 @@ import {
   dueRounds,
   hasRounds,
   heldLot,
+  isEqual,
   type Lot,
+  MAX_LOTS,
   type MonthChoice,
   nextRound,
-  openRoundOf,
+  passedRounds,
   pastDates,
   planKey,
   planMonths,
@@ -105,7 +107,11 @@ type FundPlanAnswer = Found &
       }
     | ({ readonly status: 'unchanged' } & ReturnType<typeof settingOf>)
   );
-type Planned = RecordPlan<FundPlanRefusal, FundPlanAnswer, ReturnType<typeof setOf>>;
+type Planned = RecordPlan<FundPlanRefusal, FundPlanAnswer, SetPlan>;
+type SetPlan = ReturnType<typeof setOf> & {
+  /** 確かめたうえで、増えたか、変わった回 */
+  readonly pastRounds?: readonly ReturnType<typeof shownRound>[];
+};
 
 /** 投資信託の持ち分の、毎月の積立と分配金の再投資を決める (docs/assets.md の「積立と再投資」) */
 export async function setFundPlan(
@@ -175,9 +181,15 @@ function planned(
     unchecked: [
       // 頼めなくなった再投資の回の印も残す
       ...uncheckedItems(after),
-      ...(change.plan || change.reinvest ? [planKey(lot.id)] : []),
+      // 約定の日か決算日だけを変えたときも、この設定を確かめてもらう
+      ...(change.plan || change.reinvest || !isEqual(product.asset, after.asset)
+        ? [planKey(lot.id)]
+        : []),
     ],
-    done: (written) => setOf(written, lot.id, today, show),
+    done: (written) => ({
+      ...setOf(written, lot.id, today, show),
+      ...(past.length > 0 && { pastRounds: past.map(shownRound) }),
+    }),
   };
 }
 
@@ -201,8 +213,20 @@ function monthOf(
   const open = choices.filter(({ month }) => !waiting.some((round) => round.month === month));
   return chosenMonth('', open, today);
 }
+/** 前の設定の日が今日までに来て、まだ済んでいない回。今日の分は、もう注文が出ていることが多い */
 const waitingFor = (product: Product, lot: Lot, kind: Round['kind'], today: CalendarDate) =>
-  dueRounds({ ...product, lots: [lot] }, today).filter((round) => round.kind === kind);
+  passedRounds(product, lot, kind, today, today);
+
+/** もうやめる月が決まっている設定の、終わりの月。続いているか、設定がなければ undefined */
+const endOf = (terms: readonly { readonly until?: string }[] = []): string | undefined =>
+  terms
+    .flatMap(({ until }) => until ?? [])
+    .sort()
+    .at(-1);
+
+/** やめる月がもう決まっていても、それより前の月からやめ直せる */
+const isEarlier = (from: string | undefined, end: string | undefined): boolean =>
+  from !== undefined && end !== undefined && from <= end;
 
 /** もうその通りなら、`plan` を入れない。送り直しで、設定を増やしたり、済んだ月を断ったりしないため */
 function monthlyInput(
@@ -215,9 +239,11 @@ function monthlyInput(
   if (!given) return { settlesNextDay };
   const { from, stop } = given;
   const before = planOf(lot);
+  const last = lot.plans?.at(-1);
+  if (stop && !before && !isEarlier(from, endOf(lot.plans))) return { settlesNextDay };
   // やめる月は、いままでの日で数える
-  const amount = stop ? before?.amount : given.amount;
-  const day = stop ? before?.day : given.day;
+  const amount = stop ? last?.amount : given.amount;
+  const day = stop ? last?.day : given.day;
   if (amount === undefined || day === undefined) return { settlesNextDay };
   const isSame = before?.amount === amount && before.day === day;
   if (!stop && isSame && (from === undefined || from === before.from)) return { settlesNextDay };
@@ -239,7 +265,7 @@ function reinvestInput(
   if (!given) return {};
   const { from, stop, day, months } = given;
   const before = reinvestOf(lot);
-  if (stop && !before) return {};
+  if (stop && !before && !isEarlier(from, endOf(lot.reinvests))) return {};
   const changed = day === undefined || months === undefined ? undefined : { day, months };
   const distribution = changed ?? distributionOf(product.asset);
   if (!distribution) return { refusal: 'no-distribution-days' };
@@ -260,6 +286,9 @@ const losesDistributions = (
   lots.some(({ reinvests = [] }) => reinvests.length > 0) &&
   new Set(given.months).size < new Set(distributionOf(asset)?.months).size;
 
+const KINDS = ['plan', 'reinvest'] as const;
+/** 上限を超えた記録も読めるので、計算が増えすぎないようにする */
+const SEEN_LOTS = 2 * MAX_LOTS;
 const keyOf = ({ kind, lotId, month }: Round): string => `${kind} ${lotId} ${month}`;
 
 /**
@@ -273,8 +302,19 @@ function pastRoundsOf(
   { plan, reinvest }: PlanInput,
   today: CalendarDate,
 ): Round[] {
-  const [old, next] = [dueRounds(before, today), dueRounds(after, today)];
-  const [oldKeys, nextKeys] = [new Set(old.map(keyOf)), new Set(next.map(keyOf))];
+  const isShared = !isEqual(before.asset, after.asset);
+  /** 古いものから決まった数と、始める月として選べる間のもの */
+  const roundsOf = (product: Product) => {
+    const lots = (product.lots ?? [])
+      .slice(0, SEEN_LOTS)
+      .filter((lot) => isShared || lot.id === id);
+    const recent = lots.flatMap((lot) =>
+      KINDS.flatMap((kind) => passedRounds(product, lot, kind, today, today)),
+    );
+    const all = [...dueRounds({ ...product, lots }, today), ...recent];
+    return new Map(all.map((round) => [keyOf(round), round]));
+  };
+  const [old, next] = [roundsOf(before), roundsOf(after)];
   const changeOf = ({ kind, lotId }: Round) =>
     lotId === id ? (kind === 'plan' ? plan : reinvest) : undefined;
   const isRestarted = (round: Round) => {
@@ -285,18 +325,13 @@ function pastRoundsOf(
     const change = changeOf(round);
     return change !== undefined && 'stopsAt' in change && round.month >= change.stopsAt;
   };
-  // 待っている回が多いと `dueRounds` に入りきらないので、はじめの月は、別に見る
-  const lot = after.lots?.find((each) => each.id === id);
-  const openAt = (kind: Round['kind'], change: PlanInput['plan'] | PlanInput['reinvest']) => {
-    const round = lot && change && 'from' in change && openRoundOf(after, lot, kind, change.from);
-    return round ? [round] : [];
-  };
-  const starts = [...openAt('plan', plan), ...openAt('reinvest', reinvest)];
   return [
-    ...starts.filter((round) => round.on < today && !nextKeys.has(keyOf(round))),
-    ...next.filter((round) => !oldKeys.has(keyOf(round)) || isRestarted(round)),
-    ...old.filter((round) => !nextKeys.has(keyOf(round)) && !isStopped(round)),
-  ];
+    ...[...next.values()].filter(
+      // 今日の分は、まだ口数に入っていない
+      (round) => round.on < today && (!old.has(keyOf(round)) || isRestarted(round)),
+    ),
+    ...[...old.values()].filter((round) => !next.has(keyOf(round)) && !isStopped(round)),
+  ].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
 }
 
 const shownRound = ({ kind, lotId, month, on, amount }: Round) => ({

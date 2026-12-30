@@ -52,6 +52,11 @@ const STOCK = {
     },
   ],
 };
+const FUND = {
+  kind: 'asset',
+  asset: { type: 'fund', per: 10_000 },
+  lots: [{ id: '000000000001', holder: 'はると', quantity: 100_000, cost: 20_000 }],
+};
 const DAILY = { repeat: 'daily', time: '07:15' };
 
 type Call = readonly [name: string, input: object, kind: 'read' | 'write' | 'delete'];
@@ -69,6 +74,7 @@ async function everyCall(
   const battery = await named('電池', { kind: 'supply', standard: { quantity: 4, unit: '本' } });
   const care = await named('車', { kind: 'car', care: [{ id: OIL, name: 'オイル交換' }] });
   const stock = await named('自動車の株', STOCK);
+  const fund = await named('投資信託', FUND);
   const reminder = async (name: string) => {
     const fields = { ...vault, ...DAILY, name: `${SECRET}の${name}` };
     const answer = await agent.read<{ reminder: { id: string } }>('add_reminder', fields);
@@ -90,6 +96,7 @@ async function everyCall(
       { id: stock, kind: 'buy', holder: 'はると', on: '2026-12-01', quantity: 1, price: 2000 },
       'write',
     ],
+    ['set_fund_plan', { id: fund, monthly: { amount: 30_000, day: 10 } }, 'write'],
     ['update_assets', { updates: [{ id: stock, price: 2700, priceOn: '2026-12-25' }] }, 'write'],
     ['update_prices', { prices: [{ id: stock, price: 2710, priceOn: '2026-12-25' }] }, 'write'],
     ['update_product', { id: plain, version: 1, maker: '架空電機' }, 'write'],

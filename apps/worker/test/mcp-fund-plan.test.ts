@@ -161,6 +161,79 @@ describe('set_fund_plan', () => {
     }
   });
 
+  it('約定の日を先に替えて待っている月も、渡されなければ置き換えない', async () => {
+    const plans = [{ amount: 10_000, day: 10, from: '2026-12' }];
+    const moved = [{ month: '2026-12', on: '2026-12-28', tries: 12 }];
+    const rounds = [{ id: HARUTO, plan: { moved } }];
+    const { set, saved } = await start(withLot({ plans }, { rounds }));
+    const change = { amount: 20_000, day: 31 };
+    expect(await set({ monthly: { ...change, from: '2026-12' } })).toMatchObject({
+      ...{ set: false, pastRounds: [{ month: '2026-12', on: '2026-12-28', amount: 10_000 }] },
+    });
+    expect(await set({ monthly: change })).toMatchObject({
+      ...{ set: true, monthly: { from: '2027-01' }, nextPurchase: { on: '2026-12-28' } },
+    });
+    expect((await saved()).rounds).toMatchObject(rounds);
+  });
+
+  it('今日が約定の日の月も、渡されなければ置き換えない', async () => {
+    const plans = [{ amount: 10_000, day: 10, from: '2026-12' }];
+    const { server, set } = await start(withLot({ plans }));
+    server.time = Date.UTC(2026, 11, 10, 3);
+    const change = { amount: 20_000, day: 31 };
+    expect(await set({ monthly: { ...change, from: '2026-12' } })).toMatchObject({ set: false });
+    expect(await set({ monthly: change })).toMatchObject({ monthly: { from: '2027-01' } });
+  });
+
+  /** 1 年を超えて待っている積立 */
+  const longPlans = (day: number) => ({ plans: [{ amount: 30_000, day, from: '2025-12' }] });
+
+  it('待っている月が 12 を超えていても、渡されなければ置き換えない', async () => {
+    const { set } = await start(withLot(longPlans(10)));
+    expect(await set({ monthly: { amount: 30_000, day: 31 } })).toMatchObject({
+      monthly: { from: '2027-01' },
+    });
+  });
+
+  it.each([HARUTO, MIO])(
+    '待っている月が 12 を超えていても、過ぎた回がなくなるなら確かめる (%s から)',
+    async (lotId) => {
+      const { set } = await start(withLot(longPlans(25)));
+      // 12 月 25 日の分が、12 月 28 日に動いて、過ぎた回でなくなる
+      const next = { lotId, monthly: { amount: 30_000, day: 25, settlesNextDay: true } };
+      const pastRounds = expect.arrayContaining([
+        expect.objectContaining({ lotId: HARUTO, month: '2026-12', on: '2026-12-25' }),
+      ]) as object[];
+      expect(await set(next)).toMatchObject({ set: false, pastRounds });
+      expect(await set({ ...next, pastChecked: true })).toMatchObject({ set: true, pastRounds });
+    },
+  );
+
+  it('決算の月だけを変えても、設定の印が付く', async () => {
+    const asset = { ...FUND.asset, distribution: { day: 20, months: [6, 12] } };
+    const { set, saved } = await start(withLot({ reinvests: [{ from: '2027-06' }] }, { asset }));
+    await set({ reinvest: { day: 20, months: [3, 6, 9, 12] } });
+    expect((await saved()).agent?.unchecked).toEqual(
+      expect.arrayContaining(['asset', `plan:${HARUTO}`]),
+    );
+  });
+
+  it('決めてあるやめる月を、前の月に早められる', async () => {
+    const asset = { ...FUND.asset, distribution: { day: 20, months: [6, 12] } };
+    const reinvests = [{ from: '2026-12', until: '2027-12' }];
+    const { set, deleter, lot } = await start(withLot({ ...SAVING, reinvests }, { asset }));
+    const stop = (from: string) => ({ monthly: { stop: true, from } });
+    await set(stop('2027-06'), deleter);
+    expect(await set(stop('2027-02'), deleter)).toMatchObject({
+      ...{ set: true, monthly: { until: '2027-01' } },
+    });
+    for (const from of ['2027-02', '2027-08']) {
+      expect(await set(stop(from), deleter)).toMatchObject({ unchanged: true });
+    }
+    await set({ reinvest: { stop: true, from: '2027-06' } }, deleter);
+    expect((await lot())?.reinvests).toMatchObject([{ until: '2027-05' }]);
+  });
+
   it('決算の月を足して、ほかの持ち分の過ぎた回が増えるときも、確かめる', async () => {
     const fund = {
       ...FUND,

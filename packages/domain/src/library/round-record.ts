@@ -390,7 +390,7 @@ export function setPlan(
   const lotOf = ({ lots }: Product) => lots?.find(({ id }) => id === lotId);
   const keys = [
     ...(isEqual(lotOf(after), lotOf(product)) ? [] : [itemKey('lot', lotId), planKey(lotId)]),
-    ...(isEqual(after.asset, product.asset) ? [] : ['asset']),
+    ...(isEqual(after.asset, product.asset) ? [] : ['asset', planKey(lotId)]),
   ];
   return keys.reduce(markItemChecked, after);
 }

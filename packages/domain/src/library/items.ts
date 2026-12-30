@@ -115,7 +115,9 @@ export function itemValue(
   const planned = lotOfPlanKey(key);
   if (planned !== undefined) {
     const lot = product.lots?.find(({ id }) => id === planned);
-    return { known: true, value: lot && { plans: lot.plans, reinvests: lot.reinvests } };
+    const { settlesNextDay, distribution } = product.asset ?? {};
+    const { plans, reinvests } = lot ?? {};
+    return { known: true, value: lot && { plans, reinvests, settlesNextDay, distribution } };
   }
   const item = LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
   if (item === undefined) return { known: false };

@@ -473,8 +473,10 @@ const PLAN_MESSAGES = {
   'past-rounds':
     'まだ決めていません。この設定では、もう過ぎた日の分 (pastRounds) が、買い増しとして足されるか、変わります。いまの口数に、その分がもう入っていると、2 重になります。pastRounds の日を人に見せて、入っていないと確かめたときだけ、同じ引数に pastChecked: true を付けて呼び直してください。入っているなら、from を外すか、次に来る月にしてください。',
   unchanged:
-    'もうその通りになっているので、何も変えていません。lot・monthly・reinvest が、いまの設定です。頼まれたことと違うなら、人に確かめてください。',
+    'もうその通りになっているので、何も変えていません。lot・monthly・reinvest が、いまの設定です (monthly の until は、もうやめることにしてある、終わりの月)。頼まれたことと違うなら、人に確かめてください。',
   set: '決めました。毎月の額 (monthly の amount)・設定日・どの月の分からか・次に買う約定の日と額 (nextPurchase)・次の決算日 (nextDistributionOn) を、人に伝えて、証券会社の画面と合っているかを確かめてください。日付はアプリが計算したもの。間違いは、この道具でもう一度決めるか、アプリの「積立・再投資」で直せます。実際の注文はしていません。',
+  pastRounds:
+    'pastRounds は、この設定で増えたか変わった、過ぎた日の分です。これも人に伝えてください。',
   pastDates:
     'もう過ぎた日の分があるので、pastDates の日の基準価額を調べて、update_assets の dates で入れてください。',
 } as const;
@@ -857,7 +859,11 @@ const TOOLS: readonly Tool[] = [
         ...found,
         // 読めないものは、探せていない
         ...(unreadable > 0 && { unreadable }),
-        message: PLAN_MESSAGES[status] + ('pastDates' in found ? PLAN_MESSAGES.pastDates : ''),
+        message: [
+          PLAN_MESSAGES[status],
+          ...(status === 'set' && 'pastRounds' in found ? [PLAN_MESSAGES.pastRounds] : []),
+          ...('pastDates' in found ? [PLAN_MESSAGES.pastDates] : []),
+        ].join(''),
       });
     }),
   },
