@@ -784,7 +784,12 @@ export function createLibrary(ports: LibraryPorts) {
               const latest = latestOf(shown);
               const fresh: Shown = { ...BLANK, id: crypto.randomUUID(), contents: EMPTY };
               const files = pending?.files ?? [];
-              return latest ? rewrite(vault, fresh, latest.product, { files }) : found;
+              if (!latest) return found;
+              const own = editable(latest);
+              const product = own
+                ? withShownQuotes(own, withPrices(shelf, id, own))
+                : latest.product;
+              return rewrite(vault, fresh, product, { files });
             }),
           ),
         }),

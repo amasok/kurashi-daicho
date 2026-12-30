@@ -184,9 +184,9 @@ async function checkOne(
     const last = isCompared ? shownQuote(shown, today) : undefined;
     return { refusal: checked, ...(last && { last }) };
   }
-  // 値段の範囲と、値段の要らない債券は、銘柄の記録に入れるときと同じに断る
+  // 値段の範囲と、値段の要らない債券は、銘柄の記録に入れるときと同じに断る。銘柄の記録は大きくならない
   const entered = assetProblemOr(setQuote(shown, { ...checked, checkedAt: at }, at));
-  if (typeof entered === 'string') return { refusal: entered };
+  if (typeof entered === 'string' && entered !== 'too-large') return { refusal: entered };
   const unit = priceUnit(product.asset);
   const checkedAt = sheetCheckedAt(shown, checked.on, at);
   if (unit === undefined || checkedAt === undefined || !fitsSheet(checked.on)) {

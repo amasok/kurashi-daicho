@@ -345,3 +345,16 @@ describe('おかしな入力', () => {
     expect(await priceIn(id)).toEqual(['2026-12-25', 2700]);
   });
 });
+
+it('大きすぎる数の値段が 1 つ混じっても、書いた後に、ほかの銘柄の値段が消えない', async () => {
+  const { add, write, priceIn, account, place, server } = await start();
+  const [kept, broken, fresh] = [await add(), await add(), await add()];
+  const [first = ''] = await sheetIds(account);
+  const sheet = JSON.stringify(sheetOf([kept, broken], 2661));
+  const at = sheet.indexOf(`"${broken}"`);
+  await place(first, sheet.slice(0, at) + sheet.slice(at).replace('2661', '1e999'));
+  expect(await priceIn(kept)).toEqual(['2026-12-24', 2661]);
+  server.time += 60_000;
+  await write([priceOf(fresh)]);
+  expect(await priceIn(kept)).toEqual(['2026-12-24', 2661]);
+});

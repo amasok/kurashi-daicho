@@ -441,7 +441,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     ...dividendLog
       .filter((record) => !keptDividendLog.includes(record))
       .map(({ id }) => itemKey('dividendLog', id)),
-    ...quotes.filter((quote) => !keptQuotes.includes(quote)).map(quoteKey),
+    ...[...(mine.quotes ?? []), ...(theirs.quotes ?? [])]
+      .filter(({ on }) => !keptQuotes.some((quote) => quote.on === on))
+      .map(quoteKey),
     // もう片方が買い増しを記録していれば、足さずに済ませたことにはならない
     ...[mine, theirs].flatMap((side) => [
       ...goneRounds(side, product),
@@ -815,7 +817,8 @@ function mergeItems<T extends { readonly id: string }>(
 
 /**
  * 値段は、日付ごとに 1 つ。両方が違うものを入れていれば、後で確かめたほうを取り、人に聞かない。片方が消し、
- * もう片方が入れ直していれば、入れ直したほうを残す。並びは日付の順
+ * もう片方が入れ直していれば、入れ直したほうを残す。並びは日付の順。
+ * 消した印 (`quotesGone`) より前に確かめた値段は、消したことを知らない側が写しただけなので、戻さない
  */
 function mergeQuotes(versions: Versions<Product>): readonly Quote[] {
   const lists = mapVersions(
@@ -826,7 +829,19 @@ function mergeQuotes(versions: Versions<Product>): readonly Quote[] {
     const values = mapVersions(lists, (list) => list.get(on));
     const side = changedSide(values);
     const found = side ? values[side] : newerQuote(values.mine, values.theirs);
-    return found ? [found] : [];
+    return found && !isErased(versions, found) ? [found] : [];
+  });
+}
+
+/** 値段を持つほうが知らない間に、もう片方が消していた */
+function isErased({ mine, theirs }: Versions<Product>, { on, checkedAt }: Quote): boolean {
+  const goneAt = (side: Product) => side.quotesGone?.find((gone) => gone.on === on)?.at ?? -1;
+  return [
+    [mine, theirs],
+    [theirs, mine],
+  ].every(([side, other]) => {
+    if (!side || !other || !side.quotes?.some((quote) => quote.on === on)) return true;
+    return goneAt(other) >= checkedAt && goneAt(other) > goneAt(side);
   });
 }
 

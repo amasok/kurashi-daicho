@@ -229,3 +229,49 @@ describe('壊れた値段の記録と、通貨の違い', () => {
     expect(pricesIn(await open())).toEqual([]);
   });
 });
+
+describe('片方がオフラインで消す間に、もう片方が確かめるか移す', () => {
+  /** 2 台で開き、片方を切っておく */
+  async function apart() {
+    const [first, second] = [makeDevice(), makeDevice()];
+    const [a, b] = [await first.start(), await second.start()];
+    first.state.offline = true;
+    return { first, second, a, b };
+  }
+  const settledPrices = async () => {
+    const library = await fresh();
+    expect(uncheckedItems(productIn(library))).toEqual([]);
+    return pricesIn(library);
+  };
+
+  it('消した値段は、ほかの端末の「合っています」で戻らない', async () => {
+    const { first, a, b } = await apart();
+    expect(await b.confirm(entryIn(b))).toBeNull();
+    await flush(b);
+    mine.time += HOUR;
+    expect(await a.entries.removeQuote(ID, seenIn(a))).toBeNull();
+    await reconnect(first, a);
+    expect(await settledPrices()).toEqual(OWN_ONLY);
+  });
+
+  it('日付を直した値段は、ほかの端末の「合っています」で、前の日付が戻らない', async () => {
+    const { first, a, b } = await apart();
+    expect(await b.confirm(entryIn(b))).toBeNull();
+    await flush(b);
+    mine.time += HOUR;
+    const moved = { on: day('2027-01-14'), price: 2700 };
+    expect(await a.entries.editQuote(ID, seenIn(a), moved)).toBeNull();
+    await reconnect(first, a);
+    expect(await settledPrices()).toEqual([...OWN_ONLY, ['2027-01-14', 2700]]);
+  });
+
+  it('消した値段は、ほかの端末が移した先でも戻らない', async () => {
+    const { first, second, a, b } = await apart();
+    expect(await b.move(entryIn(b), personal.id)).toBeNull();
+    await second.target.idle();
+    mine.time += HOUR;
+    expect(await a.entries.removeQuote(ID, seenIn(a))).toBeNull();
+    await reconnect(first, a);
+    expect(await settledPrices()).toEqual(OWN_ONLY);
+  });
+});

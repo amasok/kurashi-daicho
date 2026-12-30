@@ -30,8 +30,18 @@ export function createShownPrices() {
     { readonly key: readonly unknown[]; readonly shown: Product | NewerProduct }
   >();
 
+  /** 棚の中身は、変わるたびに新しい Map になる */
+  const found = new WeakMap<object, readonly PriceSheet[]>();
+
   function sheetsIn(shelf: Shelf): readonly PriceSheet[] {
-    return [...shelf.products().values()].flatMap((shown) => {
+    const products = shelf.products();
+    const sheets = found.get(products) ?? collect(products);
+    found.set(products, sheets);
+    return sheets;
+  }
+
+  const collect = (products: ReturnType<Shelf['products']>): readonly PriceSheet[] =>
+    [...products.values()].flatMap((shown) => {
       const product = shown.contents.copy?.product;
       if (!product || !isHiddenRecord(shown)) return [];
       const known = read.get(product);
@@ -39,7 +49,6 @@ export function createShownPrices() {
       read.set(product, sheet);
       return sheet ?? [];
     });
-  }
 
   /**
    * 値段の記録を合わせて、見せる形にする。どの ID も、その記録のあった保管庫のものとだけ合わせる。

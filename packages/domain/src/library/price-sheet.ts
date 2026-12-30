@@ -1,3 +1,4 @@
+import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
 import { uncheckedItems } from './agent-mark.ts';
 import { isAtPar, isGold, isUnitPrice, perOf } from './asset.ts';
 import { removeQuote, setQuote } from './asset-record.ts';
@@ -11,6 +12,7 @@ import {
   MAX_LIVE_RECORD_BYTES,
   MAX_QUOTES,
   type NewerProduct,
+  parseProduct,
   type Product,
   type Quote,
 } from './product.ts';
@@ -78,18 +80,28 @@ const isCount = (value: unknown): value is number =>
 export const isPriceSheet = (record: unknown): boolean =>
   isFields(record) && record.kind === PRICE_SHEET_KIND;
 
-/** 復号して JSON を読んだものを確かめる。もっと新しい形か、形が合わなければ undefined */
+/**
+ * 復号して JSON を読んだものを確かめる。もっと新しい形か、形が合わなければ undefined。
+ * おかしな数の値段と、おかしなエージェントの名前は、それだけを外す。そのまま写すと、資産の記録まで読めなくなるため
+ */
 export function readPriceSheet(value: unknown): PriceSheet | undefined {
   if (!isFields(value) || !isPriceSheet(value) || value.format !== FORMAT) return undefined;
   const { agents, prices, year, editedAt } = value;
-  const isRead =
-    isCount(year) &&
-    isCount(editedAt) &&
-    Array.isArray(agents) &&
-    agents.every(isAgent) &&
-    isFields(prices) &&
-    Object.values(prices).every(isPrices);
-  return isRead ? (value as unknown as PriceSheet) : undefined;
+  if (!isCount(year) || !isCount(editedAt) || !Array.isArray(agents) || !isFields(prices)) {
+    return undefined;
+  }
+  if (!agents.every(isAgent) || !Object.values(prices).every(isPrices)) return undefined;
+  const found = value as unknown as PriceSheet;
+  return {
+    ...found,
+    agents: found.agents.map(readAgent),
+    prices: Object.fromEntries(
+      Object.entries(found.prices).map(([id, each]) => [
+        id,
+        { ...each, quotes: each.quotes.filter(isEntry) },
+      ]),
+    ),
+  };
 }
 
 const isAgent = (value: unknown): boolean =>
@@ -97,15 +109,27 @@ const isAgent = (value: unknown): boolean =>
   typeof value.name === 'string' &&
   (value.by === undefined || typeof value.by === 'string');
 
+const isWritable = (text: string): boolean => text.trim() !== '' && text.isWellFormed();
+
+const readAgent = (agent: SheetAgent): SheetAgent => ({
+  ...without(agent, ['by']),
+  name:
+    isWritable(agent.name) && agent.name.length <= MAX_AGENT_NAME_LENGTH ? agent.name : SOME_AGENT,
+  ...(agent.by !== undefined && isWritable(agent.by) && { by: agent.by }),
+});
+
 const isPrices = (value: unknown): boolean =>
   isFields(value) &&
   typeof value.unit === 'string' &&
   (value.agent === undefined || isCount(value.agent)) &&
   Array.isArray(value.quotes) &&
   value.quotes.every(
-    (entry) => Array.isArray(entry) && entry.length >= 3 && entry.every(isCountLike),
+    (entry) =>
+      Array.isArray(entry) && entry.length >= 3 && entry.every((each) => typeof each === 'number'),
   );
-const isCountLike = (value: unknown): boolean => typeof value === 'number' && value >= 0;
+
+const isEntry = ([day, price, checked]: Entry): boolean =>
+  isCount(day) && isUnitPrice(price) && isCount(checked);
 
 /** 値段の通貨と、いくつ分か。違うものどうしは合わせない。値段の要らないものと、通貨の分からないものは undefined */
 export function priceUnit(asset: AnyProduct['asset']): string | undefined {
@@ -323,13 +347,17 @@ export function sheetCheckedAt(
   return floor > now + CLOCK_MARGIN ? undefined : Math.max(now, floor + 1);
 }
 
-/** 日付ごとに、後で消したほうを残す。数の上限を超えたら、古い日付から外す */
+/** 日付ごとに、後で消したほうを残す。数の上限を超えたら、先に消したものから外す。いま消したものは残る */
 export function goneWithin(gone: readonly GoneQuote[]): readonly GoneQuote[] {
   const latest = new Map<CalendarDate, GoneQuote>();
   for (const each of gone) {
     if (each.at >= (latest.get(each.on)?.at ?? -1)) latest.set(each.on, each);
   }
-  return [...latest.values()].sort((a, b) => (a.on < b.on ? -1 : 1)).slice(-MAX_QUOTES);
+  const byDate = (a: GoneQuote, b: GoneQuote) => (a.on < b.on ? -1 : 1);
+  return [...latest.values()]
+    .sort((a, b) => a.at - b.at || byDate(a, b))
+    .slice(-MAX_QUOTES)
+    .sort(byDate);
 }
 
 const withGone = (product: Product, shown: AnyProduct, on: CalendarDate, now: number): Product => {
@@ -378,11 +406,12 @@ export const removeShownQuote = (
 
 /**
  * 見えている値段を、銘柄の記録に写す。確かめていない印も写す。人が確かめたときと、ID が変わるときに使う。
- * 大きさの上限に収まらなければ、写さない
+ * 大きさの上限に収まらないか、記録として読めない形になるなら、写さない
  */
 export function withShownQuotes(product: Product, shown: AnyProduct): Product {
   const { quotes, agent } = shown;
   if (shown === product || !quotes) return product;
   const copied = sized(product, { ...product, quotes, ...(agent && { agent }) });
-  return copied === 'too-large' ? product : copied;
+  if (copied === 'too-large') return product;
+  return parseProduct(JSON.stringify(copied)).status === 'editable' ? copied : product;
 }

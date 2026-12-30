@@ -269,7 +269,68 @@ describe('人が直す', () => {
   });
 });
 
+describe('細工した値段の記録', () => {
+  const sheet = sheetOf(quoteOf(2800));
+  const [day = 0, price = 0] = sheet.prices[ID]?.quotes[0] ?? [];
+  const checked = (seconds: number) => ({
+    ...sheet,
+    prices: { [ID]: { ...sheet.prices[ID], quotes: [[day, price, seconds]] } },
+  });
+
+  it.each([
+    ['長すぎる名前', { ...sheet, agents: [{ name: 'あ'.repeat(500) }] }, 2800],
+    ['空の名前', { ...sheet, agents: [{ name: '', by: '' }] }, 2800],
+    ['壊れた文字', { ...sheet, agents: [{ name: '\ud800', by: '\ud800' }] }, 2800],
+    ['小数の時刻', checked(5.00001), undefined],
+    ['大きすぎる時刻', checked(Infinity), undefined],
+  ] as const)('%s を写しても、資産の記録は読めるまま', (_name, broken, expected) => {
+    const read = readPriceSheet(broken) ?? expect.fail();
+    const shown = show(plain, read);
+    expect(shown.quotes?.[0]?.price).toBe(expected);
+    const copied = withShownQuotes(plain, shown);
+    expect(parseProduct(JSON.stringify(copied)).status).toBe('editable');
+    expect(copied.quotes?.[0]?.price).toBe(expected);
+  });
+
+  it('記録として読めない形は、写さない', () => {
+    const shown = { ...plain, quotes: [{ ...quoteOf(1), checkedAt: 0.5 }] };
+    expect(withShownQuotes(plain, shown)).toBe(plain);
+  });
+});
+
 describe('2 台の分を合わせる', () => {
+  it('消した印が 40 あっても、いま消した古い日付の印は残る', () => {
+    const quotesGone = Array.from({ length: 40 }, (_, index) => ({
+      ...{ on: addDays(TODAY, -index), at: index },
+    }));
+    const old = date('2026-01-05');
+    const product = { ...plain, quotesGone, quotes: [quoteOf(5, old)] };
+    const removed = done(removeShownQuote(product, product, old, NOW));
+    expect(removed.quotesGone).toHaveLength(40);
+    expect(removed.quotesGone?.[0]).toEqual({ on: old, at: NOW });
+  });
+
+  it('消したことを知らない側の値段は戻さず、消した後に入れ直したものと、消した側が入れ直したものは残す', () => {
+    const gone = { ...plain, quotesGone: [{ on: TODAY, at: NOW }] };
+    const merged = (mine: Product, theirs: Product) => {
+      const result = mergeProducts({ base: plain, mine, theirs });
+      return result.status === 'merged' ? result.product.quotes : result.status;
+    };
+    const having = (product: Product, at: number) => ({
+      ...product,
+      quotes: [quoteOf(1, TODAY, at)],
+    });
+    for (const [side, kept] of [
+      [having(plain, NOW), false],
+      [having(plain, NOW + 1), true],
+    ] as const) {
+      expect(merged(gone, side)?.length).toBe(kept ? 1 : undefined);
+      expect(merged(side, gone)?.length).toBe(kept ? 1 : undefined);
+    }
+    // 先の時刻の印があっても、知った上で入れ直したもの
+    expect(merged(having(gone, NOW - 1), plain)).toHaveLength(1);
+  });
+
   it('どちらの消した印も残し、同じ日は後のほうを取り、40 で古い日付から外す', () => {
     const gone = (on: string, at: number) => ({ on: date(on), at });
     const merged = mergeProducts({
