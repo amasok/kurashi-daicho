@@ -67,6 +67,7 @@ export {
   sumOf,
   totalsOf,
   toYen,
+  unknownPayments,
 } from './money.ts';
 export {
   addDocument,

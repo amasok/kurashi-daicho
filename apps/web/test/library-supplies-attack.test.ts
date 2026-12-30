@@ -157,7 +157,13 @@ describe('消耗品の記録があるときの、画面の関数', () => {
       ...{ urgent: undefined, moreUrgent: 0 },
       ...{ overdue: [], within30Days: [], withinHalfYear: [], later: [] },
     });
-    expect(listMoney(items, TODAY)).toEqual({ monthly: 0, yearly: 0, paying: [], changes: [] });
+    expect(listMoney(items, TODAY)).toEqual({
+      monthly: 0,
+      yearly: 0,
+      paying: [],
+      changes: [],
+      unknown: 0,
+    });
     expect([hasMoney(entries), hasNotice(entries)]).toEqual([true, false]);
     expect(usedKinds(items)).toEqual(['supply']);
     expect(usageOf(entries).products).toBe(products.length);

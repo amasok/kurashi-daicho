@@ -7,6 +7,7 @@ import {
   type Deadline,
   deadlinesOf,
   historyOf,
+  isKnownFormat,
   kindOf,
   linkHost,
   type ListedDeadline,
@@ -291,8 +292,9 @@ function PaymentCard({
   const name = oneLine(payment.name);
   const price = currentPrice(product, payment.id, today);
   const paid = paidEstimate(product, payment, today);
+  const isKnown = isKnownFormat(product);
   const amounts = historyOf(product)
-    .filter(({ paymentId, amount }) => paymentId === payment.id && amount !== undefined)
+    .filter(({ paymentId, amount }) => isKnown && paymentId === payment.id && amount !== undefined)
     .reverse();
   const canEdit = !disabled && !isDisposed(entry);
   const { stoppedOn } = payment;
@@ -306,8 +308,10 @@ function PaymentCard({
               <strong>
                 <Amount value={price.amount} every={price.every} />
               </strong>
-            ) : (
+            ) : isKnown ? (
               'まだありません'
+            ) : (
+              'アプリを新しくすると出ます'
             )}
           </dd>
         </div>
@@ -429,6 +433,7 @@ export function HistoryRow({
  */
 export function Renewals({ entry, navigation, disabled }: SectionProps) {
   const { product } = entry;
+  const isKnown = isKnownFormat(product);
   const renewals = historyOf(product)
     .filter(
       ({ deadlineId, paymentId }) =>
@@ -458,7 +463,7 @@ export function Renewals({ entry, navigation, disabled }: SectionProps) {
               ...(note === undefined ? [] : [note]),
               ...(previousDueOn === undefined ? [] : [`前の期限 ${dateText(previousDueOn)}`]),
             ]}
-            amount={amount !== undefined && <Amount value={amount} />}
+            amount={isKnown && amount !== undefined && <Amount value={amount} />}
           />
         ))}
       </ul>

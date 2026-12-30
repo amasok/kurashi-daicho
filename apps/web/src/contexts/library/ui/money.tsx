@@ -127,14 +127,14 @@ function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
       fuel: fuelSpending(products, today),
     };
   }, [state.entries, today, vaultId]);
-  const { monthly, yearly, paying, changes } = useMemo(
+  const { monthly, yearly, paying, changes, unknown } = useMemo(
     () => listMoney(shown, today),
     [shown, today],
   );
   return (
     <>
-      {/* 受け取り終わるまでは、途中の額を合計として見せない */}
-      {state.complete && (
+      {/* 受け取り終わるまでは、途中の額を合計として見せない。額の分からないものだけのときも、0 円と見せない */}
+      {state.complete && (paying.length > 0 || unknown === 0) && (
         <dl className="totals">
           <div>
             <dt>毎月あたり</dt>
@@ -156,6 +156,13 @@ function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
         {state.complete && paid.fuel && <Spent title="給油（実績）" spending={paid.fuel} />}
         <section aria-label="払っているもの">
           <h2>払っているもの</h2>
+          {state.complete && unknown > 0 && (
+            <p className="aside">
+              金額の分からない支払いが {unknown} つあり、
+              {paying.length > 0 && '合計に入れていません。'}
+              アプリを新しくすると出ます。
+            </p>
+          )}
           {paying.length > 0 ? (
             <ul className="items">
               {paying.map((row) => (
@@ -163,7 +170,8 @@ function Payments({ shown, today, pane }: MoneyProps & { pane: TopPaneProps }) {
               ))}
             </ul>
           ) : (
-            state.complete && (
+            state.complete &&
+            unknown === 0 && (
               <p className="aside">
                 {shownVaultOf(state)
                   ? 'この保管庫には、いま払っているものがありません。'

@@ -41,7 +41,7 @@ it('これから始まる支払いは、メニューには数え、合計・並�
     ['2027-02-01', 700, 1],
   ]);
   expect(hasMoney([future])).toBe(true);
-  expect(moneyOf(future)).toEqual({ monthly: 0, yearly: 0, paying: [], changes: [] });
+  expect(moneyOf(future)).toEqual({ monthly: 0, yearly: 0, paying: [], changes: [], unknown: 0 });
 });
 
 it('止める日が先なら今日は入れ、今日が止める日なら外す。どちらもメニューには数える', () => {
