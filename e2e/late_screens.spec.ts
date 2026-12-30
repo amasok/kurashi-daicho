@@ -129,7 +129,9 @@ test.describe('動きを入れる', () => {
       await route.continue();
     });
     await page.goto('/list');
+    // 時計を止めておく。機械が遅くても、待ちの長さが変わらない
     await page.clock.install();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
     await row(page, '架空の扇風機').click();
     await expect(button(page, '戻る')).toBeVisible();
     await expect(page.getByText('開いています')).toHaveCount(0);

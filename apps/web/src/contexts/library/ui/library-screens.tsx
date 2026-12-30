@@ -29,8 +29,10 @@ import { calledName, type Delivery, vaultName } from './messages.ts';
 import { keepMoneyChoice, loadMoneyChoice } from './money-choice.ts';
 import { KindChoice } from './kind-choice.tsx';
 import {
+  DEADLINES_PATH,
   HAS_MODAL,
   LIST_PATH,
+  MONEY_PATH,
   productPath,
   type Navigation,
   type Route,
@@ -203,7 +205,7 @@ export function LibraryScreens({
             head={
               <BackBar
                 onBack={() => {
-                  navigation.goBack(route.screen === 'unsent' ? top : '/settings');
+                  navigation.goBack(route.screen === 'unsent' ? DEADLINES_PATH : '/settings');
                 }}
               />
             }
@@ -333,7 +335,11 @@ export function LibraryScreens({
           <BackBar
             onBack={() => {
               navigation.goBack(
-                selected === null || path === productPath(selected) ? top : productPath(selected),
+                selected !== null && path !== productPath(selected)
+                  ? productPath(selected)
+                  : path.startsWith(`${MONEY_PATH}/`)
+                    ? MONEY_PATH
+                    : top,
               );
             }}
           />
