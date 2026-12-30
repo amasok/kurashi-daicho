@@ -1,4 +1,5 @@
 import type { RatesResponse } from '@torisetsu/contract/rates';
+import { RATES_ROUTES } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import { Hono } from 'hono';
 import { hasState, type Session } from '../../identity/index.ts';
@@ -15,7 +16,7 @@ export function ratesRoutes() {
   const routes = new Hono<{ Variables: RatesVariables }>();
 
   // どの日が要るかは受け取らず、いつも全部を返す
-  routes.get('/', async (c) => {
+  routes.get(RATES_ROUTES.list.path, async (c) => {
     const { session, rates } = c.var;
     if (!session) return c.json<ErrorResponse>({ error: 'unauthenticated' }, 401);
     if (!hasState(session, 'open')) return c.json<ErrorResponse>({ error: 'forbidden' }, 403);

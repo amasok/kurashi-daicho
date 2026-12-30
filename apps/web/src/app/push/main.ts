@@ -1,4 +1,5 @@
 import { currentSignalsResponseSchema } from '@torisetsu/contract/reminder';
+import { REMINDER_ROUTES, urlOf } from '@torisetsu/contract/routes';
 import { composeNotice } from './compose.ts';
 import { readCopy, readOpenDevice } from './rows.ts';
 
@@ -7,7 +8,7 @@ import { readCopy, readOpenDevice } from './rows.ts';
 const ASK_TIMEOUT = 3_000;
 
 async function ask() {
-  const response = await fetch('/api/reminder/signals?now=1', {
+  const response = await fetch(urlOf(REMINDER_ROUTES.signals, {}, { now: 1 }), {
     cache: 'no-store',
     credentials: 'same-origin',
     redirect: 'error',

@@ -248,7 +248,12 @@ test('つながらないまま何度も確かめ直してもログアウトは 1
     if (response.url().endsWith('/logout') && response.ok()) logouts += 1;
   });
   await context.route('**/api/**', (route) => route.abort());
+  // 失敗を待たずに通信を戻すと、このログアウトがそのまま届いて、応答を数えられないことがある
+  const failed = context.waitForEvent('requestfailed', (request) =>
+    request.url().endsWith('/logout'),
+  );
   await signOut(other);
+  await failed;
   await expect(heading(page, HOME)).toBeHidden();
   await context.unroute('**/api/**');
 

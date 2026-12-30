@@ -6,6 +6,7 @@ import {
   reminderResponseSchema,
   signalsResponseSchema,
 } from '@torisetsu/contract/reminder';
+import { REMINDER_ROUTES, type Url, urlOf } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import {
   type ReminderApi,
@@ -37,24 +38,24 @@ export const reminderError = (failure: keyof typeof CODES): ReminderError =>
   new ReminderError(CODES[failure] ?? 'trouble');
 
 interface Http {
-  readonly get: (path: string) => Promise<unknown>;
-  readonly put: (path: string, body: object) => Promise<unknown>;
-  readonly delete: (path: string) => Promise<unknown>;
+  readonly get: (path: Url<'GET'>) => Promise<unknown>;
+  readonly put: (path: Url<'PUT'>, body: object) => Promise<unknown>;
+  readonly delete: (path: Url<'DELETE'>) => Promise<unknown>;
 }
-
-const REMINDER = '/api/reminder';
 
 /** @param http 自分の API を呼ぶ。失敗は `reminderError` で作った例外になる */
 export function reminderApi(http: Http): ReminderApi {
   return {
     async load() {
-      const { data } = reminderResponseSchema.safeParse(await http.get(REMINDER));
+      const { data } = reminderResponseSchema.safeParse(
+        await http.get(urlOf(REMINDER_ROUTES.status)),
+      );
       if (!data) throw reminderError('unexpected_response');
       const { enabled, publicKey, subscription, vaults } = data;
       return { publicKey: enabled ? publicKey : null, subscription, vaults };
     },
     async putSubscription(endpoint, mutedVaultIds, signals) {
-      await http.put(`${REMINDER}/subscription`, {
+      await http.put(urlOf(REMINDER_ROUTES.putSubscription), {
         endpoint,
         // 後ろほど新しい。あふれるのは、抜けた保管庫が溜まったときだけ
         mutedVaultIds: mutedVaultIds.slice(-MAX_MUTED_VAULTS),
@@ -63,10 +64,10 @@ export function reminderApi(http: Http): ReminderApi {
       } satisfies PutSubscriptionRequest);
     },
     async removeSubscription() {
-      await http.delete(`${REMINDER}/subscription`);
+      await http.delete(urlOf(REMINDER_ROUTES.removeSubscription));
     },
     async putDays(vaultId, { generation, change }, days) {
-      await http.put(`${REMINDER}/vaults/${vaultId}/days`, {
+      await http.put(urlOf(REMINDER_ROUTES.putDays, { vault: vaultId }), {
         generation,
         change,
         days: [...days],
@@ -77,16 +78,20 @@ export function reminderApi(http: Http): ReminderApi {
 
 /** @param http 自分の API を呼ぶ。失敗は `reminderError` で作った例外になる */
 export function signalsApi(
-  http: Pick<Http, 'get'> & { readonly post: (path: string, body: object) => Promise<unknown> },
+  http: Pick<Http, 'get'> & {
+    readonly post: (path: Url<'POST'>, body: object) => Promise<unknown>;
+  },
 ): SignalsApi {
   return {
     async load() {
-      const { data } = signalsResponseSchema.safeParse(await http.get(`${REMINDER}/signals`));
+      const { data } = signalsResponseSchema.safeParse(
+        await http.get(urlOf(REMINDER_ROUTES.signals)),
+      );
       if (!data) throw reminderError('unexpected_response');
       return data;
     },
     async complete(vaultId, recordId, through) {
-      await http.post(`${REMINDER}/signals/${vaultId}/${recordId}/done`, {
+      await http.post(urlOf(REMINDER_ROUTES.completeSignal, { vault: vaultId, record: recordId }), {
         through,
       } satisfies CompleteSignalRequest);
     },

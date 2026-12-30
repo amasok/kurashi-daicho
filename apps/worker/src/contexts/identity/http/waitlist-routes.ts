@@ -1,4 +1,5 @@
 import { joinWaitlistRequestSchema } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES } from '@torisetsu/contract/routes';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { Hono } from 'hono';
 import { joinWaitlist } from '../application/waitlist.ts';
@@ -9,9 +10,11 @@ import { readJson } from './json.ts';
 export function waitlistRoutes() {
   const routes = new Hono<IdentityEnv>();
 
-  routes.get('/', (c) => (c.var.identity.waitlist ? c.body(null, 204) : fail(c, 404, 'not_found')));
+  routes.get(IDENTITY_ROUTES.waitlistOpen.path, (c) =>
+    c.var.identity.waitlist ? c.body(null, 204) : fail(c, 404, 'not_found'),
+  );
 
-  routes.post('/', async (c) => {
+  routes.post(IDENTITY_ROUTES.joinWaitlist.path, async (c) => {
     const { waitlist, ...identity } = c.var.identity;
     if (!waitlist) return fail(c, 404, 'not_found');
     const body = await readJson(c, joinWaitlistRequestSchema);

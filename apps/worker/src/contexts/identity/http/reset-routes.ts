@@ -8,6 +8,7 @@ import {
   selectAccountRequestSchema,
   type SessionResponse,
 } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES } from '@torisetsu/contract/routes';
 import { Hono } from 'hono';
 import { restoreAccount } from '../application/key-change.ts';
 import { requestReset, resetStatus } from '../application/reset.ts';
@@ -26,13 +27,13 @@ import { readJson } from './json.ts';
 export function resetRoutes() {
   const routes = new Hono<IdentityEnv>();
 
-  routes.get('/reset', async (c) => {
+  routes.get(IDENTITY_ROUTES.resetStatus.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
     return c.json<ResetResponse>(await resetStatus(identity, session));
   });
 
-  routes.post('/reset', async (c) => {
+  routes.post(IDENTITY_ROUTES.requestReset.path, async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
@@ -40,7 +41,7 @@ export function resetRoutes() {
   });
 
   // コードだけで入った人にも返す。鍵は開けず、分かるのは切り離したものがあることと日付だけ
-  routes.get('/accounts', async (c) => {
+  routes.get(IDENTITY_ROUTES.accounts.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
     return c.json<OpenableAccountsResponse>({
@@ -48,7 +49,7 @@ export function resetRoutes() {
     });
   });
 
-  routes.post('/accounts/select', async (c) => {
+  routes.post(IDENTITY_ROUTES.selectAccount.path, async (c) => {
     const body = await readJson(c, selectAccountRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -58,7 +59,7 @@ export function resetRoutes() {
   });
 
   // 鍵を開いた本人にだけ見せる
-  routes.get('/standing', async (c) => {
+  routes.get(IDENTITY_ROUTES.standing.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     const standing = await accountStanding(identity, session.accountId);
@@ -66,7 +67,7 @@ export function resetRoutes() {
   });
 
   // 鍵を開いてもらう前に、入り直しが要るかを画面が確かめる
-  routes.get('/restore', async (c) => {
+  routes.get(IDENTITY_ROUTES.restoreStatus.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     return c.json<RestoreStatusResponse>({
@@ -74,7 +75,7 @@ export function resetRoutes() {
     });
   });
 
-  routes.post('/restore', async (c) => {
+  routes.post(IDENTITY_ROUTES.restoreAccount.path, async (c) => {
     const body = await readJson(c, restoreAccountRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
