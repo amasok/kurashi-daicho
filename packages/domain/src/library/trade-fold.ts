@@ -399,9 +399,11 @@ function withoutBase(
   }
   const [inMine, inTheirs] = [foldedTradeIds(mine), foldedTradeIds(theirs)];
   const known = new Set(other.entries.map(({ id }) => id));
+  const valued = new Set(own.entries.map(({ id }) => id));
+  // 別々に直してからまとめていれば値が違うので、`entries` に残すほうの値を、合計にも残す
   const twice = [
-    ...other.entries.filter(({ id }) => inMine.has(id)),
-    ...own.entries.filter(({ id }) => inTheirs.has(id) && !known.has(id)),
+    ...own.entries.filter(({ id }) => inTheirs.has(id)),
+    ...other.entries.filter(({ id }) => inMine.has(id) && !valued.has(id)),
   ];
   return {
     sums: summed(

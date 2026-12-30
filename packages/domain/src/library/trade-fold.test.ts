@@ -298,6 +298,19 @@ describe('まとめた ID も値も、残る数には上限がある', () => {
     }
   });
 
+  it('元が分からず、同じ売買を別々に直してからまとめていれば、合計と、残した値がそろう', () => {
+    const folded = (quantity: number) =>
+      foldTrades({ ...base, trades: [trade(1, { quantity }), trade(2, { quantity: 1 })] }, 0);
+    for (const [mine, theirs] of [
+      [folded(5), folded(7)],
+      [folded(7), folded(5)],
+    ] as const) {
+      const { tradeSums, tradeFolded = [] } = merged(null, mine, theirs);
+      const all = tradeFolded.reduce((total, { quantity }) => total + quantity, 0);
+      expect(tradeSums).toMatchObject([{ count: 2, quantity: String(all * 10_000) }]);
+    }
+  });
+
   it('元が分からず、まだ並びにあるほうが ID を忘れていても、片方に ID だけがある売買を抜かさない', () => {
     const [old, shared] = [dated(1, 100, '2024-01-01'), dated(200, 35, '2024-12-01')];
     const all = { ...base, trades: [...old, ...shared] };
