@@ -6,6 +6,8 @@ const CONTEXT = '^(apps/[^/]+/src/contexts)/([^/]+)';
 const SAME_CONTEXT = '$1/$2';
 const CONTEXT_INDEX = '^apps/[^/]+/src/contexts/[^/]+/index\\.tsx?$';
 const TEST = '\\.test\\.tsx?$';
+// `*-property-support.ts` は、性質で確かめるテストだけが使う道具 (fast-check を使う)
+const PROPERTY_SUPPORT = '-property-support\\.ts$';
 const TEST_SUPPORT = '^apps/[^/]+/test/support/';
 const DOMAIN = '^packages/domain/src/';
 const CRYPTO = '^packages/crypto/src/';
@@ -32,7 +34,7 @@ export default {
       name: 'domain-imports-nothing',
       comment: '1. packages/domain は何も import しない',
       severity: 'error',
-      from: { path: DOMAIN, pathNot: TEST },
+      from: { path: DOMAIN, pathNot: [TEST, PROPERTY_SUPPORT] },
       to: { pathNot: DOMAIN },
     },
     {

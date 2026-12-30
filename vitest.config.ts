@@ -9,7 +9,16 @@ export default defineConfig({
         test: {
           name: 'node',
           include: ['{tools,packages,apps/web/{src,test}}/**/*.test.ts'],
+          exclude: ['**/node_modules/**', '**/*-property.test.ts'],
           testTimeout: 20_000,
+        },
+      },
+      {
+        test: {
+          name: 'property',
+          include: ['{packages,apps/web/test}/**/*-property.test.ts'],
+          setupFiles: ['tools/property/fixed.ts'],
+          testTimeout: 60_000,
         },
       },
       // 暗号は端末とサーバーの両方で動かすので、Workers の実行環境でも同じテストを流す

@@ -130,6 +130,8 @@ export default defineConfig(
     'apps/*/dist/',
     'apps/*/.wrangler/',
     '.worktrees/',
+    '.stryker-tmp/',
+    'reports/',
     'playwright-report/',
     'test-results/',
     '**/worker-configuration.d.ts',
