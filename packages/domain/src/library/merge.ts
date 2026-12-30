@@ -566,7 +566,8 @@ function isCoinSplit({ mine, theirs, base }: Versions<Product>): boolean {
   if (!isOtherCoinUnit(mine.asset, theirs.asset)) return false;
   const assets = mapVersions({ mine, theirs, base }, ({ asset }) => asset);
   const side = changedAsset(assets);
-  return !side || hasUnits(side === 'mine' ? theirs : mine);
+  // 配当だけを足していても、種類は聞く。選んだ後に、選ばなかったほうの数を残さない
+  return !side || hasOtherUnit({ mine, theirs, base }) || hasUnits(side === 'mine' ? theirs : mine);
 }
 
 /** 片方の持ち分・売買・値段を、もう片方の種類では読めないか */

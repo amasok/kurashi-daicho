@@ -312,6 +312,7 @@ describe('2 台の重なり', () => {
       ['暗号資産どうし', coin(), small, held(coin({ cheapCoin: true }), 3_000_000, 0.001, 0.002)],
       ['「ほか」の片方だけを替えた', blank, small, held(blank, 2_000_000, 1, 2)],
       ['もう片方に配当がある', blank, small, paid],
+      ['もう片方に配当だけがある', blank, small, { ...paid, lots: [], quotes: [] }],
       ['元が分からない', null, small, held(coin({ cheapCoin: true }), 3_000_000, 0.001, 0.002)],
     ])('必ず聞き、選んだほうの数と額だけを残す (%s)', (_, base, a, b) => {
       for (const [mine, theirs] of [
@@ -330,8 +331,9 @@ describe('2 台の重なり', () => {
           if (result.status !== 'merged') throw new Error(result.status);
           // 「ほか」を選んでも、もう片方が替えた暗号資産にはなる。単位は、選んだほうのまま
           expect(perOf(result.product.asset)).toBe(perOf(kept.asset));
-          expect(result.product.lots).toEqual(kept.lots);
-          expect(result.product.quotes).toEqual(kept.quotes);
+          expect(result.product.lots ?? []).toEqual(kept.lots ?? []);
+          expect(result.product.quotes ?? []).toEqual(kept.quotes ?? []);
+          expect(result.product.dividends ?? []).toEqual(kept.dividends ?? []);
           expect(valueNow(result.product)).toEqual(valueNow(kept));
         }
       }
