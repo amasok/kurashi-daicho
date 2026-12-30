@@ -144,6 +144,24 @@ it('元の記録でまとめてあり、相手の並びに戻っている売買�
   expect(totals(merged(folded, back, away))).toEqual(totals(all));
 });
 
+it('同じ数と値段の別々の売買をまとめて、合計がぴったり同じでも、同じものとみなさない', () => {
+  // ほかの持ち分を多くまとめたので、値が残っていない。覚えている ID だけが違う
+  const [shared, others] = [tradesOf(KEPT, 1000, 1), tradesOf(LOT, 1500, 31)];
+  const from = foldTrades(withTrades(base, ...shared), 0);
+  const sides = [2000, 3000].map((first) =>
+    foldTrades(withTrades(from, ...tradesOf(KEPT, first, 1), ...others), 0),
+  );
+  const [mine, theirs] = sides as [Product, Product];
+  const sumsOf = ({ tradeSums = [] }: Product) => tradeSums.filter(({ lotId }) => lotId === KEPT);
+  expect(sumsOf(mine)).toEqual(sumsOf(theirs));
+  expect(mine.tradeFolded?.every(({ id }) => id >= careIdOf(1500) && id < careIdOf(2000))).toBe(
+    true,
+  );
+  const kept = [...shared, ...tradesOf(KEPT, 2000, 1), ...tradesOf(KEPT, 3000, 1)];
+  const found = totals(merged(from, mine, removed(theirs)))[`${KEPT} buy`];
+  expect(found).toEqual(totals(withTrades(base, ...kept))[`${KEPT} buy`]);
+});
+
 it('片方が持ち分を消し、もう片方が直しても、直した側の売買がちょうど 1 度だけ残り、まとめ直しても減らない', async () => {
   const count = fc.nat({ max: 70 });
   const parts = fc.record({

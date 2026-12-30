@@ -411,6 +411,11 @@ function sinceOf(base: WithTrades, version: WithTrades): Since {
     valueless: new Set([...ids].filter((id) => !known.has(id) && !listedBefore.has(id))),
   };
 }
+/** 相手の知らない売買を、値を残さずにまとめているか */
+const hasOwnIds = ({ valueless }: Since, other: Folded): boolean => {
+  const known = foldedTradeIds(other);
+  return [...valueless].some((id) => !known.has(id));
+};
 const idsSince = ({ lots }: Since): string[] =>
   [...lots.values()].flatMap((each) => each.map(({ id }) => id));
 
@@ -495,12 +500,14 @@ export function mergeTradeSums(
   const isMineInTheirs = base !== null && isCovered(base, mine, theirs);
   const isTheirsInMine = base !== null && isCovered(base, theirs, mine);
   const since = base && { base, mine: sinceOf(base, mine), theirs: sinceOf(base, theirs) };
+  // 同じ数と値段の、別々の売買をまとめていれば、合計がぴったり同じでも、同じものではない
+  const isApart = since !== null && hasOwnIds(since.mine, theirs) && hasOwnIds(since.theirs, mine);
   const folds = [...lotIdsIn(theirs, mine)].filter(isKept).map((lotId): LotFold => {
     const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
     const has = ({ lots = [] }: WithTrades) => lots.some(({ id }) => id === lotId);
     // 片方が持ち分ごと消していたら、残したほうの合計だけを使う
     if (has(mine) !== has(theirs)) return has(mine) ? own : other;
-    if (isEqual(own, other) || isMineInTheirs) return other;
+    if ((isEqual(own, other) && !isApart) || isMineInTheirs) return other;
     if (isTheirsInMine) return own;
     return since
       ? fromBase({ mine, theirs }, since, lotId, hasRates)
