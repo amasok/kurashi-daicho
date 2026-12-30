@@ -66,7 +66,7 @@ test('描けない画面があっても、ほかへ移るか読み直せて、�
   await test.step('お金だけを描けない', async () => {
     await breakAmounts(page);
     await tab(page, 'お金').click();
-    await expect(title(page, 'この画面を開けませんでした')).toBeFocused();
+    await expect(title(page, 'この画面を開けませんでした')).toBeVisible();
     await expect(page.getByText('記録は消えていません')).toBeVisible();
     await expect(page.locator('main')).toHaveCount(1);
     await fits(page);
@@ -102,4 +102,33 @@ test('描けない画面があっても、ほかへ移るか読み直せて、�
   });
 
   expect(logs.filter((line) => line.includes(SECRET))).toEqual([]);
+});
+
+test('アプリを描けなくても、送っていない変更が読み直しで消える前に確かめる', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signUp(page, 'e2e-475@example.com', { remember: false });
+  await page.route('**/api/library/vaults/*/products/*', (route) =>
+    route.request().method() === 'PUT' ? route.abort() : route.continue(),
+  );
+  await tab(page, '一覧').click();
+  await startNew(page, '契約');
+  await fill(page, { 名前: '動画の契約', 金額: '1200' });
+  await page.getByRole('radio', { name: '毎月' }).check();
+  await pressReady(page, '保存する');
+  await button(page, '戻る').click();
+  await breakLookup(page, 'startsWith', '/settings');
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.tabs a')?.click();
+  });
+  await expect(title(page, 'アプリを開けませんでした')).toBeVisible();
+  await expect(
+    page.getByText('まだ送っていない変更が 1 件あります。読み直すと消えます'),
+  ).toBeVisible();
+  const asked = page.waitForEvent('dialog');
+  const pressed = button(page, '読み直す').click();
+  const dialog = await asked;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await pressed;
+  await expect(title(page, 'アプリを開けませんでした')).toBeVisible();
 });

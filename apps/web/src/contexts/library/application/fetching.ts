@@ -157,8 +157,17 @@ type Waiting<Found> = Pick<
 export const hasWaiting = <Found>(shelf: Shelf, kind: Waiting<Found>): boolean =>
   [...shelf.products().values()].some((shown) => waitingIn(shown, kind) !== undefined);
 
-/** 人が選ぶのを待っている変更があれば、決まるまで取りに行かない */
+/** 1 件の記録で例外が出ても、ほかの記録のものは取りに行く */
 function waitingIn<Found>(shown: Shown, kind: { waiting: (product: Product) => Found }) {
+  try {
+    return findWaiting(shown, kind);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 人が選ぶのを待っている変更があれば、決まるまで取りに行かない */
+function findWaiting<Found>(shown: Shown, kind: { waiting: (product: Product) => Found }) {
   const product = editable(latestOf(shown));
   if (!product || product.deletedAt !== undefined || hasUnread(shown)) return undefined;
   const waiting =

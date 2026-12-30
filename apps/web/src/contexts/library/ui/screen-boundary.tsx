@@ -28,7 +28,7 @@ const TEXTS: Record<Place, { readonly title: string; readonly text: string }> = 
   },
   library: {
     title: '記録の画面を開けませんでした',
-    text: `記録は消えていません。${OTHERS}${RELOAD}`,
+    text: `記録は消えていません。設定は使えます。${RELOAD}`,
   },
   app: {
     title: 'アプリを開けませんでした',
@@ -44,6 +44,8 @@ interface Props {
   readonly onBack?: () => void;
   /** 描けなかったときも出す、つながりなどの知らせ */
   readonly bars?: ReactNode;
+  /** 描けなかったときだけ、読み直す前に伝えること */
+  readonly note?: ReactNode;
   readonly children: ReactNode;
 }
 interface State {
@@ -67,7 +69,7 @@ export class ScreenBoundary extends Component<Props, State> {
   }
 
   override render(): ReactNode {
-    const { place, onBack, bars, children } = this.props;
+    const { place, onBack, bars, note, children } = this.props;
     if (!this.state.failed) return children;
     const { title, text } = TEXTS[place];
     // 並びは、もう main か section の中にある
@@ -77,8 +79,10 @@ export class ScreenBoundary extends Component<Props, State> {
         {bars}
         {onBack && <BackBar onBack={onBack} />}
         <Column className="column screen">
-          <Heading>{title}</Heading>
+          {/* 並びは、入力している画面の横にも出る。フォーカスを奪わない */}
+          {place === 'top' ? <h1 className="heading">{title}</h1> : <Heading>{title}</Heading>}
           <p className="text">{text}</p>
+          {note}
           {!onBack && (
             <button
               type="button"

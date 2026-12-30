@@ -284,9 +284,15 @@ async function waiting(
   };
 }
 
-/** 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)。知らない形の記録は変えない */
-const fitted = (product: Product | NewerProduct): Product | NewerProduct =>
-  isKnownFormat(product) ? fittedRecord(product) : product;
+/**
+ * 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)。知らない形の記録は変えない。
+ * まとめると読めなくなるなら、まとめない。端末に残した変更を、開けない形に置き換えないため
+ */
+function fitted(product: Product | NewerProduct): Product | NewerProduct {
+  if (!isKnownFormat(product)) return product;
+  const smaller = fittedRecord(product);
+  return smaller === product || isReadable(smaller) ? smaller : product;
+}
 
 /**
  * 送った後に、どの端末でも読み直せるか。読めないものを送ると、記録ごと開けなくなる。

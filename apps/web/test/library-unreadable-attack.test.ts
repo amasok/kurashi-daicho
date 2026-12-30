@@ -24,6 +24,8 @@ const { rules } = vi.hoisted(() => ({
     rejects: '',
     /** この文字を含む記録は、送る前の詰め直しで、読めない形に変わることにする */
     breaks: '',
+    /** ファイルを替えると、読めない形に変わることにする */
+    breaksFiles: false,
   },
 }));
 
@@ -39,7 +41,11 @@ vi.mock('@torisetsu/domain/library', async (load) => {
       ? { ...fitted, price: 1e300 }
       : fitted;
   };
-  return { ...domain, parseProduct, fittedRecord };
+  const replaceFiles: typeof domain.replaceFiles = (...given) => {
+    const replaced = domain.replaceFiles(...given);
+    return rules.breaksFiles ? { ...replaced, price: 1e300 } : replaced;
+  };
+  return { ...domain, parseProduct, fittedRecord, replaceFiles };
 });
 
 /** 直した内容の目印 */
@@ -53,6 +59,7 @@ let other: FakeDevice;
 beforeEach(async () => {
   rules.rejects = '';
   rules.breaks = '';
+  rules.breaksFiles = false;
   server = new FakeLibraryServer();
   hanako = await newAccount('hanako');
   device = new FakeDevice(server, ['hanako']);
@@ -86,6 +93,7 @@ async function waitingEdit(part: Parameters<typeof input>[0] = { model: MARK }) 
 async function reopened(): Promise<Library> {
   rules.rejects = '';
   rules.breaks = '';
+  rules.breaksFiles = false;
   server.offline = true;
   return device.open(hanako);
 }
@@ -98,17 +106,16 @@ describe('送り始めた後の「次」', () => {
     await device.idle();
     const before = structuredClone(device.store.pending());
     expect(before).toHaveLength(1);
-    rules.breaks = MARK;
-    expect(await edit(library, { model: MARK })).toEqual({
-      status: 'failed',
-      problem: 'unreadable',
-    });
+    rules.rejects = MARK;
+    // 入力の確かめを通らない書類で、「次」に置く所まで届かせる
+    const paper = { type: 'warranty' as const, name: MARK, pages: [jpeg()] };
+    expect(await library.addDocument(only(library).id, paper)).toBe('unreadable');
     expect(device.store.pending()).toEqual(before);
-    rules.breaks = '';
+    rules.rejects = '';
     await flush(library);
     expect(server.writes.size).toBe(2);
     expect(only(library)).toMatchObject({ product: { note: '1 回目' }, waiting: null });
-    expect(only(library).product).not.toHaveProperty('model');
+    expect(only(library).product.documents).toEqual([]);
   });
 });
 
@@ -169,7 +176,11 @@ describe('送る直前', () => {
   });
 });
 
-describe('詰め直しで読めなくなる記録は、送らない', () => {
+describe('詰め直すと読めなくなる記録は、詰め直す前の形で残して送る', () => {
+  const stillHeld = async () => {
+    expect(only(await reopened())).toMatchObject({ locked: null, product: { model: MARK } });
+  };
+
   it('世代が変わった後 (reconcile)', async () => {
     const library = await waitingEdit();
     server.rollBack(new Map(server.products));
@@ -186,6 +197,7 @@ describe('詰め直しで読めなくなる記録は、送らない', () => {
     rules.breaks = MARK;
     await flush(library);
     expect(server.writes.size).toBe(0);
+    await stillHeld();
   });
 
   it('ほかの端末が先に書いていて、送り直せなかった後 (version-conflict)', async () => {
@@ -198,8 +210,10 @@ describe('詰め直しで読めなくなる記録は、送らない', () => {
     await flush(second);
     rules.breaks = MARK;
     await flush(library);
-    expect(server.writes.size).toBe(2);
-    expect(only(await reopened())).toMatchObject({ locked: null, product: { model: MARK } });
+    expect(server.writes.size).toBe(3);
+    await stillHeld();
+    const received = await new FakeDevice(server, ['hanako']).open(hanako);
+    expect(received.state().unread).toBe(0);
   });
 
   it('90 日近くたった送り直し', async () => {
@@ -211,6 +225,24 @@ describe('詰め直しで読めなくなる記録は、送らない', () => {
     device.skew = 100 * 24 * 60 * 60_000;
     await flush(library);
     expect(server.writes.size).toBe(1);
+    await stillHeld();
+  });
+});
+
+describe('ファイルを作り直すと読めなくなる記録', () => {
+  it('元の書類のまま残して断り、作り直したファイルは残さない', async () => {
+    const library = await waitingPhoto();
+    const before = [...device.store.files.keys()];
+    server.fail('registerFile', 'file-id-taken');
+    rules.breaksFiles = true;
+    await flush(library);
+    expect(only(library).waiting).toMatchObject({ step: 'refused', reason: 'unreadable' });
+    expect([...device.store.files.keys()]).toEqual(before);
+    expect(server.writes.size).toBe(1);
+    expect(only(await reopened())).toMatchObject({
+      locked: null,
+      product: { documents: [{ name: MARK }] },
+    });
   });
 });
 
@@ -298,6 +330,35 @@ describe('別の保管庫へ', () => {
     await device.idle();
     return library;
   }
+
+  it('移された先へ付け替える形が読めなければ、元の変更を残す', async () => {
+    const library = await opened();
+    await library.edit().save(input());
+    await flush(library);
+    const second = other.tab({ api: api() });
+    second.follow(access());
+    second.open(account);
+    await second.sync();
+    server.offline = true;
+    await edit(library, { model: MARK });
+    await device.idle();
+    server.offline = false;
+    expect(await second.move(only(second), household.id)).toBeNull();
+    const before = structuredClone(device.store.pending());
+    expect(before).toHaveLength(1);
+    await library.sync();
+    await device.idle();
+    const entry = library.state().entries.find(({ waiting }) => waiting?.step === 'moved');
+    if (!entry) throw new Error('移された記録がない');
+    const mine = before.map((pending) => ({ mine: pending.mine }));
+    rules.breaksFiles = true;
+    expect(await library.followMove(entry.id, seenOf(entry))).toBe('unreadable');
+    expect(device.store.pending()).toMatchObject(mine);
+    rules.breaksFiles = false;
+    expect(await library.followMove(entry.id, seenOf(entry))).toBeNull();
+    await device.idle();
+    expect(only(library).product).toMatchObject({ model: MARK });
+  });
 
   it('移す形が読めない記録は移さず、まとめて移すときは残りを移す', async () => {
     const library = await opened();

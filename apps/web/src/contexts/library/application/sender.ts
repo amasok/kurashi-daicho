@@ -361,7 +361,10 @@ async function renewFiles(
     replaced.set(file.id, fresh);
   }
   const added = [...replaced.values()].flatMap((file) => file ?? []);
-  const before: { product: Product | null } = { product: null };
+  const before: { product: Product | null; isRefused: boolean } = {
+    product: null,
+    isRefused: false,
+  };
   const outcome = await shelf.change(
     [id],
     async ({ products }) => {
@@ -369,6 +372,8 @@ async function renewFiles(
       before.product = latest(shown);
       if (!shown?.pending || shown.pending.started || !before.product) return null;
       const product = replaceFiles(before.product, replaced);
+      before.isRefused = !isReadable(product);
+      if (before.isRefused) return { put: [refuse(shown, 'unreadable')] };
       return { put: [await enqueue(shelf.vault, shown, product, added.map(toUnsent))] };
     },
     { mustKeep: true },
@@ -376,6 +381,11 @@ async function renewFiles(
   if (outcome !== 'done') {
     await files.drop(added.map((file) => file.id));
     throw new LibraryError('trouble');
+  }
+  if (before.isRefused) {
+    // 元の書類のまま残したので、作り直したファイルは要らない
+    await files.drop(added.map((file) => file.id));
+    return;
   }
   const missing = [...replaced].flatMap(([fileId, file]) => (file ? [] : [fileId]));
   if (before.product && missing.length > 0) lost(documentsWith(before.product, missing));

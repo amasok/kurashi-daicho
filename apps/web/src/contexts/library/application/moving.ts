@@ -177,6 +177,8 @@ export async function carryOver(
     }
   }
   const product = replaceFiles(mine, replaced);
+  // 読めない形に付け替えると、元も消えて、変更を開けなくなる
+  if (!isReadable(product)) return giveUp('unreadable');
   const before = pending.review ? null : editable(shown.contents.base);
   const { vault } = to.shelf;
   const { generation } = target.copy;

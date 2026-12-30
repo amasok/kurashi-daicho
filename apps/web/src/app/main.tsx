@@ -4,6 +4,7 @@ import { guardScreen } from './app-lock-gate.tsx';
 import { App } from './app.tsx';
 import { startApp } from './compose.ts';
 import { watchHiddenAmounts } from './hidden-amounts.ts';
+import { LosingNote } from './losing-note.tsx';
 import { watchInstall } from './install.ts';
 import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
@@ -40,7 +41,7 @@ const errorHandlers = import.meta.env.PROD
 
 createRoot(root, errorHandlers).render(
   <StrictMode>
-    <ScreenBoundary place="app" path="">
+    <ScreenBoundary place="app" path="" note={<LosingNote library={library} />}>
       <App
         identity={identity}
         appLock={appLock}

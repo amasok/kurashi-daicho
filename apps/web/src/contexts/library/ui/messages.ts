@@ -586,6 +586,8 @@ export function manualWaitText(
     case 'too-many-files':
     case 'too-large':
       return '書類かメモが多すぎて、説明書を足せない製品があります。減らしてから、開き直してください。';
+    case 'unreadable':
+      return '説明書を足すと、記録を読めなくなる製品があります。取ってきた説明書は入れていません。';
     default:
       return 'まだ取ってこられていません。しばらくして、また試します。';
   }
