@@ -13,7 +13,7 @@ import { productPath } from './navigation.ts';
 import { TodayReminders } from './reminders.tsx';
 import { SoonFrame } from './soon.tsx';
 import { TopPane, type TopPaneProps } from './top-pane.tsx';
-import { WaitingMark } from './waiting.tsx';
+import { WaitingMark } from './waiting-mark.tsx';
 
 const SECTIONS = [
   ['過ぎたもの', 'overdue'],

@@ -97,7 +97,7 @@ import { useUsdRates } from './rates.tsx';
 import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
 

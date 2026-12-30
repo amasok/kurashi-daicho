@@ -35,7 +35,6 @@ import {
   oneBarOf,
   oneLine,
   priceDecimals,
-  type Quote,
   quotesOf,
   rateGaps,
   type Round,
@@ -49,8 +48,8 @@ import {
   wrappersFor,
   assetPriceOf,
 } from '@torisetsu/domain/library';
-import { type Currency, latestRate } from '@torisetsu/domain/rates';
-import { type ComponentType, type ReactNode, useEffect, useState } from 'react';
+import { latestRate } from '@torisetsu/domain/rates';
+import { type ReactNode } from 'react';
 import {
   MISMATCHED,
   currencyIn,
@@ -68,13 +67,13 @@ import { monthName } from '../application/plan-input.ts';
 import { rateText as yearlyRateText, usdRateText } from '../application/price.ts';
 import { rateGuide } from '../application/rate-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
-import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
+import { canEditTrade, tradeMarks, tradeName } from '../application/trade-input.ts';
 import { AboutYen, Amount, Dollars, UnitPrice, useAmountsHidden, useCountText } from './amount.tsx';
-import type { AssetChartProps } from './asset-chart.tsx';
+import { AssetChart, type AssetChartProps } from './asset-chart.tsx';
 import { wrapperText } from './asset-fields.tsx';
 import { Benefits } from './benefits.tsx';
 import { Dividends } from './dividends.tsx';
-import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { dateText, daysLeftText, noticeDayText, problemTextFor } from './messages.ts';
 import {
   bondRatePath,
@@ -1140,35 +1139,10 @@ function Quotes(props: SectionProps) {
   );
 }
 
-/** 1 度読めたら、覚えておく */
-let loaded: ComponentType<AssetChartProps> | null = null;
-
-/** 値段の折れ線。使うときに読み込む。読めなくても、同じ値段が下の記録で見られる。隠している間は、形からも額が分かるので出さない */
-function Chart(props: {
-  title: string;
-  quotes: readonly Quote[];
-  marks: readonly TradeMark[];
-  currency: Currency;
-  digits: number;
-}) {
+/** 値段の折れ線。隠している間は、形からも額が分かるので出さない */
+function Chart(props: AssetChartProps) {
   const hidden = useAmountsHidden();
-  const [Loaded, setLoaded] = useState(() => loaded);
-  const isShown = props.quotes.length > 1 && !hidden;
-  useEffect(() => {
-    if (Loaded || !isShown) return;
-    let isWaiting = true;
-    import('./asset-chart.tsx').then(
-      ({ AssetChart }) => {
-        loaded = AssetChart;
-        if (isWaiting) setLoaded(() => AssetChart);
-      },
-      () => undefined,
-    );
-    return () => {
-      isWaiting = false;
-    };
-  }, [Loaded, isShown]);
-  return Loaded && isShown ? <Loaded {...props} /> : null;
+  return props.quotes.length > 1 && !hidden ? <AssetChart {...props} /> : null;
 }
 
 function Profile(props: SectionProps) {

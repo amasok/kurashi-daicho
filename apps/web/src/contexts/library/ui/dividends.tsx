@@ -24,7 +24,7 @@ import { yieldText } from './yield-text.ts';
 import { AboutYen, Amount } from './amount.tsx';
 import { useRatesFor } from './rates.tsx';
 import { BenefitBreakdown } from './benefits.tsx';
-import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx';
+import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { dateText, monthText, problemTextFor } from './messages.ts';
 import { DIVIDEND_PLAN, dividendPath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';

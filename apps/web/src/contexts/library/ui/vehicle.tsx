@@ -27,7 +27,7 @@ import {
   vehicleMistake,
   vehicleRows,
 } from '../application/vehicle-input.ts';
-import { SectionHead, type SectionProps } from './entry-sections.tsx';
+import { SectionHead, type SectionProps } from './sections.tsx';
 import {
   EntryScreen,
   NumberField,
@@ -41,7 +41,7 @@ import { dateText, ITEM_NAMES, problemTextFor } from './messages.ts';
 import { productPath, vehiclePath } from './navigation.ts';
 import { ODOMETER_MISTAKE, useOdometerCheck } from './odometer-check.ts';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const HIDDEN_NUMBERS = 'エージェントには見せません。メモや書類の名前に書いた番号は見えます。';
 

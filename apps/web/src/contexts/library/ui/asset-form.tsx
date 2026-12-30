@@ -68,7 +68,7 @@ import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import { useUsdRates } from './rates.tsx';
 
 // 資産の、持ち分・精錬分割・値段・会社のことを、1 つずつ入れて直す画面 (docs/assets.md)

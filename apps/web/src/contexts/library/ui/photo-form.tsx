@@ -48,7 +48,7 @@ import {
 } from './parts.tsx';
 import { PhotoEditor } from './photo-editor.tsx';
 import { Icon } from './pictures.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 import { WarrantyChoice } from './warranty-choice.tsx';
 
 /** 並べて見せるだけの写真の、長い辺の画素。大きいまま何枚も広げると、メモリが足りなくなる */

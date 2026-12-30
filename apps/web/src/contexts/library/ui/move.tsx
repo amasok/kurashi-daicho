@@ -10,7 +10,7 @@ import {
   writableVaults,
 } from '../application/state.ts';
 import { isTodo } from '../application/lists.ts';
-import { usePanel } from './entry-sections.tsx';
+import { usePanel } from './sections.tsx';
 import { EntryPanel, Radios, useEntryForm } from './fields.tsx';
 import {
   arrivedText,

@@ -17,7 +17,7 @@ import type { ScreenProps } from './library-screens.tsx';
 import { DOCUMENT_NAMES, problemText, problemTextFor, URL_PROBLEMS } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, TypeChoice, useAction, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 /** 貼ったリンクを直すか、外す */
 export function LinkScreen({

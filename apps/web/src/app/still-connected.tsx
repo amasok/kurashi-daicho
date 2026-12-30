@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
-import { AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
-import { StillConnected } from '../contexts/agent/ui/agents.tsx';
+import { AGENTS_PATH } from '../contexts/agent/ui/navigation.ts';
+import { StillConnected } from '../contexts/agent/ui/still-connected.tsx';
 import type { Identity } from '../contexts/identity/index.ts';
 import { goTo } from './use-path.ts';
 

@@ -32,7 +32,7 @@ import { monthsText, problemTextFor } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NoticeChoice } from './notice.tsx';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 const MISTAKES = {
   name: '何の期限かを入れてください。',

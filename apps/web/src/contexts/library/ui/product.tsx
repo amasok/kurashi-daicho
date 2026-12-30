@@ -43,7 +43,7 @@ import {
 import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
-import { askedPath, DELETED_PATH, editPath } from './navigation.ts';
+import { askedPath, editPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
@@ -51,6 +51,7 @@ import { VehicleFacts } from './vehicle.tsx';
 import { VaultFacts } from './vault.tsx';
 import { Warranties } from './warranties.tsx';
 import { WaitingNote } from './waiting.tsx';
+import { Missing } from './missing.tsx';
 
 /** 1 つの製品 */
 export function ProductScreen({
@@ -341,43 +342,5 @@ function Facts({ product }: { product: ProductEntry['product'] }) {
         )}
       </dl>
     </section>
-  );
-}
-
-/** 消したか、直せないか、まだ受け取っていないか、ない */
-export function Missing({
-  state,
-  entry,
-  navigation: { Link },
-  onBack,
-}: Pick<ScreenProps, 'state' | 'navigation'> & {
-  entry: ProductEntry | null;
-  onBack: () => void;
-}) {
-  return (
-    <>
-      <BackBar onBack={onBack} />
-      <main className="column screen">
-        {entry?.locked && !isDeleted(entry) ? (
-          <>
-            <Heading key="locked">いまは直せません</Heading>
-            <p className="text">{LOCKED[entry.locked]}</p>
-          </>
-        ) : entry ? (
-          <>
-            <Heading key="deleted">この{nounOf(entry.product)}は消してあります</Heading>
-            <p className="text">
-              <Link to={DELETED_PATH}>「消したもの」</Link>から戻せます。
-            </p>
-          </>
-        ) : state.complete ? (
-          <Heading key="missing">この記録は見つかりません</Heading>
-        ) : (
-          <p role="status" className="aside">
-            まだ読み込めていません。
-          </p>
-        )}
-      </main>
-    </>
   );
 }

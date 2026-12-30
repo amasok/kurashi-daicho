@@ -44,7 +44,7 @@ import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText, problemTextFor, quantityText, quantityWith } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { NotFound, useShown } from './parts.tsx';
-import { Missing } from './product.tsx';
+import { Missing } from './missing.tsx';
 
 export const BOUGHT_MISTAKES = {
   on: '買った日を、今日までの日付で入れてください。',

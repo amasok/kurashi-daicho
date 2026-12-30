@@ -33,7 +33,7 @@ import { wrapperText } from './asset-fields.tsx';
 import { taxNote } from './dividend-form.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
-import { SectionHead } from './entry-sections.tsx';
+import { SectionHead } from './sections.tsx';
 import { EntryScreen, useEntryForm } from './fields.tsx';
 import { Filter, HolderFilter } from './filters.tsx';
 import type { ScreenProps } from './library-screens.tsx';

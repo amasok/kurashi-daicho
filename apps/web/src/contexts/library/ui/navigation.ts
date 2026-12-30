@@ -100,7 +100,7 @@ export const DIVIDEND_PLAN = 'plan';
 
 /**
  * すべての画面。道・道から読むもの・入力の画面かを、ここだけに書く。画面を足すときは、ここに 1 行と、
- * library-screens.tsx の表に描くものを足す。どちらかを忘れると、型エラーになる
+ * record-screens.tsx の表に描くものを足す。どちらかを忘れると、型エラーになる
  */
 const SCREENS = {
   deadlines: view('/', {}),

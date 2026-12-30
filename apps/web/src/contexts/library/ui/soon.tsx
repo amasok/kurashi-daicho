@@ -4,15 +4,14 @@ import { seenCare } from '../application/care-input.ts';
 import type { SoonRow } from '../application/lists.ts';
 import { vaultOf } from '../application/state.ts';
 import { DonePanel } from './care-form.tsx';
-import { DoneButton } from './care.tsx';
-import { Done, usePanel } from './entry-sections.tsx';
+import { BoughtButton, DoneButton } from './quick-buttons.tsx';
+import { Done, usePanel } from './sections.tsx';
 import { ProductImage } from './jpeg.tsx';
 import { calledName, dateText, daysLeftText, recountedText } from './messages.ts';
 import { productPath } from './navigation.ts';
 import { BoughtPanel } from './purchase-form.tsx';
-import { BoughtButton } from './supply.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
-import { WaitingMark } from './waiting.tsx';
+import { WaitingMark } from './waiting-mark.tsx';
 
 /** はじめから見せる数。目安のものが、まだ先の期限を押し下げすぎないように、残りは畳む */
 const SHOWN_ROWS = 3;

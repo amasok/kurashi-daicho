@@ -1,6 +1,7 @@
 import { canInHousehold } from '@torisetsu/domain/household';
 import type { AgentsState } from '../contexts/agent/index.ts';
-import { type AgentVault, AGENTS_PATH } from '../contexts/agent/ui/agent-screens.tsx';
+import type { AgentVault } from '../contexts/agent/ui/agent-screens.tsx';
+import { AGENTS_PATH } from '../contexts/agent/ui/navigation.ts';
 import type { HouseholdState } from '../contexts/household/index.ts';
 import { canUseAgents } from '../contexts/household/ui/agent-settings.tsx';
 import { sharedVaultName, vaultTitle } from '../contexts/household/ui/messages.ts';
