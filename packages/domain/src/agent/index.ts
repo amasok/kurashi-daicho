@@ -27,7 +27,7 @@ export const AGENT_VAULT_SETTINGS = [
 export type AgentVaultSetting = (typeof AGENT_VAULT_SETTINGS)[number];
 export type AgentVaultSettings = Readonly<Record<AgentVaultSetting, boolean>>;
 
-/** 資産 (株・投資信託・債券・金) を、エージェントにどこまで見せるか。狭い順 */
+/** 資産 (株・投資信託・債券・金・暗号資産) を、エージェントにどこまで見せるか。狭い順 */
 export const AGENT_ASSET_SCOPES = [
   /** 見せない。あることも伝えない */
   'none',

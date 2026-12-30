@@ -1,5 +1,6 @@
 import {
   isBond,
+  isCrypto,
   isGold,
   isHolding,
   isKnownWrapper,
@@ -27,9 +28,9 @@ import { nameKey } from './similar.ts';
 
 type AnyProduct = Product | NewerProduct;
 
-/** 配当か利子が入るか。金だけは、入らない */
+/** 配当か利子が入るか。金と暗号資産には、入らない */
 export const paysDividends = (product: Pick<AnyProduct, 'kind' | 'asset'>): boolean =>
-  accepts(kindOf(product), 'asset') && !isGold(product.asset);
+  accepts(kindOf(product), 'asset') && !isGold(product.asset) && !isCrypto(product.asset);
 /** 配当の予定と、高配当の印と、配当性向を入れられるか。債券の利子の予定は、利率から決まる */
 export const plansDividends = (product: Pick<AnyProduct, 'kind' | 'asset'>): boolean =>
   paysDividends(product) && !isBond(product.asset);

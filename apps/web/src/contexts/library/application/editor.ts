@@ -1,4 +1,4 @@
-import { type Product, withShownQuotes } from '@torisetsu/domain/library';
+import { isPriceLost, type Product, withShownQuotes } from '@torisetsu/domain/library';
 import type { Choices } from './outbox.ts';
 import { applyInput, type ProductInput } from './product-input.ts';
 import type { Overlap, WriteProblem } from './state.ts';
@@ -54,7 +54,12 @@ export function createEditor(
     start,
     shown: existing?.shown ?? null,
     async save(input, chosen, vaultId) {
-      const product = applyInput(base ?? origin, input, ports.now());
+      const from = base ?? origin;
+      let product = applyInput(from, input, ports.now());
+      // まとめて入れた値段しかないと、暗号資産の持ち方が替わって、値段が消えて見える。写してから替える
+      if (existing && from && product && isPriceLost(from, product)) {
+        product = applyInput(withShownQuotes(from, existing.shown), input, ports.now());
+      }
       if (!product) return { status: 'failed', problem: 'invalid' };
       const result = await ports.keep(id, base, product, chosen, vaultId);
       if (result.status === 'saved') base = product;

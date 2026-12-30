@@ -15,7 +15,7 @@ import {
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
 import { type AssetUpdateRefusal, checkedPrice, isListed } from './asset-updates.ts';
-import { assetProblemOr, currencyProblem, holdsAsset, shownQuote } from './assets.ts';
+import { assetProblemOr, currencyProblem, holdsAsset, inUnits, shownQuote } from './assets.ts';
 import { isEditable, settledWrite } from './edit-product.ts';
 import { sealNotice } from './notice.ts';
 import type { AgentSession, ChosenProduct, McpDependencies } from './ports.ts';
@@ -176,7 +176,9 @@ async function checkOne(
   if (wrong) return { refusal: wrong };
 
   const shown = withSheets(product, [id], sheets);
-  const given = { price, on: priceOn as CalendarDate, priceChecked };
+  const units = inUnits(product, { price });
+  if (typeof units === 'string') return { refusal: units };
+  const given = { price: units.price, on: priceOn as CalendarDate, priceChecked };
   const checked = checkedPrice(shown, given, today, at);
   if (checked === 'unchanged') return { isUnchanged: true };
   if (typeof checked === 'string') {

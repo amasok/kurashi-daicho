@@ -65,6 +65,11 @@ import {
   type StockInput,
   type Trade,
   type Side,
+  isCheapCoin,
+  isCrypto,
+  priceDecimals,
+  quantityDecimals,
+  shownPrice,
   uncheckedItems,
   type UrlProblem,
   type Warranty,
@@ -279,8 +284,8 @@ export const everyText = (months: number): string =>
   months === 1 ? '毎月' : months === 12 ? '毎年' : `${monthsText(months)}ごと`;
 
 /** 画面では、`Amount` を使う。隠すスイッチを 1 か所にするため */
-export const priceText = (price: number): string =>
-  `${price.toLocaleString('ja-JP', { maximumFractionDigits: 4 })}円`;
+export const priceText = (price: number, digits = 4): string =>
+  `${price.toLocaleString('ja-JP', { maximumFractionDigits: digits })}円`;
 /** 差。増えたら「+」を付ける */
 export const signedPriceText = (price: number): string =>
   `${price.toLocaleString('ja-JP', { signDisplay: 'exceptZero' })}円`;
@@ -949,7 +954,10 @@ const fillText = (
 const linkText = ({ type, name, url }: ProductLink): string =>
   `${name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`}\n${url}`;
 
-type AmountText = (amount: number) => string;
+type AmountText = (amount: number, digits?: number) => string;
+/** 値段か買値と、それがいくつ分か */
+const unitPriceText = (asset: Asset | undefined, price: number, amountText: AmountText): string =>
+  `${pricedUnitText(asset)} ${amountText(shownPrice(asset, price), priceDecimals(asset))}`;
 
 const assetText = (
   {
@@ -969,6 +977,8 @@ const assetText = (
   linesOf(
     assetTypeName({ type, ...(typeChosen && { typeChosen }) }),
     showsCurrency && (isDollar({ type, ...others }) ? 'ドル建て' : '円建て'),
+    isCrypto({ type }) && `枚数は小数 ${String(quantityDecimals({ type, ...others }))} 桁まで`,
+    isCheapCoin({ type, ...others }) && '1 枚の値段は 1 円未満',
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
@@ -1026,9 +1036,11 @@ const lotText = (
   return linesOf(
     holder !== undefined && `${oneLine(holder)}の分`,
     account !== undefined && oneLine(account),
-    wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
+    wrapper !== undefined &&
+      !isCrypto(asset) &&
+      (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
     `${start}${countText(holdingText(asset, lot))}`,
-    cost !== undefined && `買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
+    cost !== undefined && `買値 ${unitPriceText(asset, cost, amountText)}`,
     boughtOn !== undefined && `${dateText(boughtOn)}に買った`,
     rateTextIn(asset, lot),
     shop !== undefined && oneLine(shop),
@@ -1058,8 +1070,8 @@ const tradeText = (
   linesOf(
     `${dateText(on)}に${tradeName({ kind, from })}`,
     countText(holdingText(asset, { quantity, ...(weight !== undefined && { weight }) })),
-    price !== undefined && `${pricedUnitText(asset)} ${amountText(price)}`,
-    cost !== undefined && `平均の買値 ${pricedUnitText(asset)} ${amountText(cost)}`,
+    price !== undefined && unitPriceText(asset, price, amountText),
+    cost !== undefined && `平均の買値 ${unitPriceText(asset, cost, amountText)}`,
     rateTextIn(asset, { ...(usdSen !== undefined && { usdSen }) }),
   );
 

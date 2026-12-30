@@ -12,6 +12,7 @@ import {
   isAtPar,
   isBarWeight,
   isBond,
+  isCrypto,
   isDollar,
   isEmptied,
   isGold,
@@ -332,24 +333,37 @@ export function groupName(
       return written(same ?? lot.holder, '持ち主なし');
     }
     case 'account':
-      return written(lot.account, isGold(asset) ? '保管場所なし' : '口座なし');
+      return written(
+        lot.account,
+        isGold(asset) ? '保管場所なし' : isCrypto(asset) ? '取引所・ウォレットなし' : '口座なし',
+      );
     case 'nisa':
       return isGold(asset)
         ? PHYSICAL_GOLD
-        : // 債券は、NISA では買えない
-          isBond(asset) && lot.wrapper === undefined
+        : // 債券と暗号資産は、NISA では買えない
+          isCrypto(asset) || (isBond(asset) && lot.wrapper === undefined)
           ? NOT_NISA
           : nisaName(lot.wrapper);
     case 'region':
       return written(
         asset?.region,
         // 個人向け国債には、地域を聞かない
-        isGold(asset) ? PHYSICAL_GOLD : isAtPar(asset) ? '日本' : '地域なし',
+        isGold(asset)
+          ? PHYSICAL_GOLD
+          : isAtPar(asset)
+            ? '日本'
+            : isCrypto(asset)
+              ? typeName(asset)
+              : '地域なし',
       );
     case 'sector':
       return written(
         asset?.sector,
-        isGold(asset) ? PHYSICAL_GOLD : isBond(asset) ? typeName(asset) : 'セクターなし',
+        isGold(asset)
+          ? PHYSICAL_GOLD
+          : isBond(asset) || isCrypto(asset)
+            ? typeName(asset)
+            : 'セクターなし',
       );
   }
 }

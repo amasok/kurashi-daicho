@@ -1,4 +1,4 @@
-import { type Asset, isGold, type Kind } from '@torisetsu/domain/library';
+import { type Asset, isCrypto, isGold, type Kind } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 
 // 絵と印。どれも飾りなので、読み上げない。
@@ -249,6 +249,16 @@ const GOLD = (
   </>
 );
 
+/** 暗号資産の、重ねたコイン */
+const COIN = (
+  <>
+    <path className="picture-accent" d="M14 70v14a26 9 0 0 0 52 0V70z" />
+    <ellipse className="picture-accent" cx="40" cy="70" rx="26" ry="9" />
+    <circle className="picture-body" cx="74" cy="44" r="30" />
+    <path d="M74 28l14 16-14 16-14-16z" />
+  </>
+);
+
 /** どれにも当てはまらないときの、箱 */
 const BOX = (
   <>
@@ -290,7 +300,9 @@ export function ProductPicture({
     >
       {kind === 'asset' && isGold(asset)
         ? GOLD
-        : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
+        : kind === 'asset' && isCrypto(asset)
+          ? COIN
+          : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
     </svg>
   );
 }

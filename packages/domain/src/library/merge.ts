@@ -24,9 +24,16 @@ import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-lim
 import { goneWithin } from './price-sheet.ts';
 import { newerQuote, quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
-import { canChangeCurrency, canChangeType, isUndone, withForeignType } from './asset-record.ts';
+import {
+  asCrypto,
+  canChangeCurrency,
+  canChangeType,
+  isUndone,
+  withForeignType,
+} from './asset-record.ts';
+import { hasUnits, withCoinPer } from './coin.ts';
 import { currencyOf, FOREIGN_TYPES, isDollar, withFormat } from './currency.ts';
-import { isKnownAssetType, isKnownWrapper, isUnsorted } from './asset.ts';
+import { isCrypto, isKnownAssetType, isKnownWrapper, isUnsorted, perOf } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
@@ -246,7 +253,8 @@ const UNKNOWN = Symbol('unknown');
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
-  const { sorted, sortedBy } = withSortedType(all);
+  const { sorted: typed, sortedBy } = withSortedCrypto(all) ?? withSortedType(all);
+  const sorted = withOneCoinUnit(withOneCoinPer(typed), choices);
   const { base, mine, theirs } = withoutStalePicture(
     withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices),
   );
@@ -279,7 +287,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     const { mine, theirs } = values;
     const changed =
       item === 'asset'
-        ? hasOtherUnit(versions)
+        ? hasOtherUnit(versions) || isCoinSplit(versions)
           ? undefined
           : changedAsset(values as Versions<Asset | undefined>)
         : changedSide(values);
@@ -501,6 +509,93 @@ function withSortedType(all: ProductVersions): {
     sorted: { base: base && sort(base), mine: sort(mine), theirs: sort(theirs) },
     sortedBy,
   };
+}
+
+/**
+ * 片方か両方が、「ほか」を暗号資産にしていれば、はじめからそうだったとみなして比べる。もう片方が足した
+ * 売買や値段と、重なりにしないため。暗号資産で使わない配当を足していれば、そのままにして人に聞く
+ * @returns どちらも替えていなければ undefined
+ */
+function withSortedCrypto(all: ProductVersions): ReturnType<typeof withSortedType> | undefined {
+  const { base, mine, theirs } = all;
+  if (base?.asset?.type !== 'other') return undefined;
+  const sortedBy = isCrypto(mine.asset) ? 'mine' : isCrypto(theirs.asset) ? 'theirs' : undefined;
+  if (!sortedBy) return undefined;
+  const other = sortedBy === 'mine' ? theirs : mine;
+  const isLeft = other.asset?.type === 'other';
+  if (!isCrypto(other.asset) && !(isLeft && canChangeType(other, 'crypto'))) return undefined;
+  const sort = (product: Product): Product =>
+    product.asset?.type === 'other'
+      ? { ...product, asset: asCrypto(product.asset, product) }
+      : product;
+  return {
+    sorted: { base: sort(base), mine: sort(mine), theirs: sort(theirs) },
+    ...(isLeft && { sortedBy }),
+  };
+}
+
+/**
+ * 暗号資産の、数と値段の持ち方 (`per`) が 2 つで違えば、比べる前にそろえる。数も値段もないほうを、もう片方に
+ * 合わせる。両方にあれば、額の変わらない換算をする。もう片方が暗号資産でなければ、暗号資産を 1 つ分に合わせる。
+ * どちらにも直せなければ、そのままにする
+ */
+function withOneCoinPer(all: ProductVersions): ProductVersions {
+  const { base, mine, theirs } = all;
+  const plain = [mine, theirs].filter(({ asset }) => !isCrypto(asset));
+  if (plain.length === 2) return all;
+  if (plain.some((side) => coinUnit(side.asset) !== 1 || !hasUnits(side))) return all;
+  const pers = plain.length > 0 ? [1] : [mine, theirs].map(({ asset }) => perOf(asset));
+  // どの端末でも、同じほうにそろえる
+  const isIn = (per: number) =>
+    [mine, theirs].every((side) => !hasUnits(side) || perOf(side.asset) === per);
+  const ordered = [...pers].sort((a, b) => Number(isIn(b)) - Number(isIn(a)) || b - a);
+  for (const per of ordered) {
+    const [left, right] = [withCoinPer(mine, per), withCoinPer(theirs, per)];
+    const from = base && isCrypto(base.asset) ? withCoinPer(base, per) : base;
+    if (left && right && (from || !base)) return { base: from ?? null, mine: left, theirs: right };
+  }
+  return all;
+}
+
+/** 数と値段の持ち方。同じなら、暗号資産でない種類の数も、そのまま枚数と読める */
+const coinUnit = (asset: Asset | undefined): number | string =>
+  isCrypto(asset) || perOf(asset) === 1 ? perOf(asset) : (asset?.type ?? '');
+
+/** 暗号資産の持ち方が違ったままなので、残すほうを人に聞くか。替えていないほうに数がなければ、聞かない */
+function isCoinSplit({ mine, theirs, base }: Versions<Product>): boolean {
+  if (!isOtherCoinUnit(mine.asset, theirs.asset)) return false;
+  const assets = mapVersions({ mine, theirs, base }, ({ asset }) => asset);
+  const side = changedAsset(assets);
+  // 配当だけを足していても、種類は聞く。選んだ後に、選ばなかったほうの数を残さない
+  return !side || hasOtherUnit({ mine, theirs, base }) || hasUnits(side === 'mine' ? theirs : mine);
+}
+
+/** 片方の持ち分・売買・値段を、もう片方の種類では読めないか */
+export const isOtherCoinUnit = (mine: Asset | undefined, theirs: Asset | undefined): boolean =>
+  (isCrypto(mine) || isCrypto(theirs)) && coinUnit(mine) !== coinUnit(theirs);
+
+/**
+ * 暗号資産の持ち方をそろえられなかったときは、人が選んだほうの持ち分・売買・値段だけを残す。違う単位の数が、
+ * 1 つの銘柄に混ざらないようにするため。まだ選んでいなければ、そのまま返して、銘柄のことを選んでもらう
+ */
+function withOneCoinUnit(all: ProductVersions, choices: Choices): ProductVersions {
+  const { base, mine, theirs } = all;
+  const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
+  if (!isCoinSplit(versions)) return all;
+  const { deletedBy } = mergeDeletion(versions);
+  const isDiscarded = deletedBy !== undefined && choiceOf(choices, 'deletion') === deletedBy;
+  const side = isDiscarded ? deletedBy : choiceOf(choices, 'asset');
+  if (!side) return all;
+  const kept = all[side];
+  const names = [
+    ...(['asset', 'lots', 'trades', 'tradeSums', 'tradeFolded'] as const),
+    ...(['quotes', 'dividends', 'dividendLog'] as const),
+  ];
+  const left = {
+    ...without(side === 'mine' ? theirs : mine, names),
+    ...Object.fromEntries(names.flatMap((name) => (kept[name] ? [[name, kept[name]]] : []))),
+  };
+  return { base, mine: side === 'mine' ? mine : left, theirs: side === 'mine' ? left : theirs };
 }
 
 /**

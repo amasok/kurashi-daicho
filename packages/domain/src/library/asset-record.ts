@@ -6,6 +6,7 @@ import {
   isBarCount,
   isBarWeight,
   isBond,
+  isCrypto,
   isGold,
   isHolding,
   isKnownAssetType,
@@ -18,6 +19,7 @@ import {
 } from './asset.ts';
 import { interestMonths, isBondRate } from './bond.ts';
 import type { CalendarDate } from './calendar-date.ts';
+import { coinPerOf, FINE_COIN_PER, hasUnits, isCheapCoin } from './coin.ts';
 import { currencyOf, type ForeignType, formatOf, takesCurrency } from './currency.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
@@ -67,7 +69,12 @@ export type AssetInput = InputOf<
     | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt' | 'currency')
   >,
   'type'
-> & { readonly bond?: BondInput | undefined; readonly currency?: Currency | undefined };
+> & {
+  readonly bond?: BondInput | undefined;
+  readonly currency?: Currency | undefined;
+  /** 暗号資産だけ。1 枚の値段が安いコインの持ち方にするか (`coin.ts`)。省いたら前のまま。数か値段が入っていれば替えられない */
+  readonly cheapCoin?: boolean | undefined;
+};
 export type SplitInput = InputOf<Split, 'on' | 'weight' | 'quantity'>;
 /** `split` を省いたら、前のものを残す。分割をやめるのは `undoSplit`。積立と再投資は `setPlan` で変える */
 export type LotInput = InputOf<Omit<Lot, 'split' | 'plans' | 'reinvests'>, 'id' | 'quantity'> & {
@@ -100,13 +107,14 @@ const TYPE_FIELDS = [
   'bond',
   'rateCheckedAt',
 ] as const satisfies readonly (keyof Asset)[];
-/** 債券では使わないもの */
+/** 債券と暗号資産では使わないもの */
 const DIVIDEND_FIELDS = ['highDividend', 'payoutRatio', 'dividendsCheckedAt'] as const;
 const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 
 /**
  * 種類を替えると、入っている数と値段の意味が変わるか。株の数は、金の本数にも、投資信託の口数にもならない。
- * 持ち分も値段も配当もなければ、自由に替えられる。株主優待があれば、株でない種類には替えられない
+ * 持ち分も値段も配当もなければ、自由に替えられる。株主優待があれば、株でない種類には替えられない。
+ * 暗号資産には、「ほか」で入れたものだけを、入っている数と値段のまま替えられる。配当は使わないので、あれば替えられない
  */
 export const canChangeType = (
   {
@@ -131,7 +139,15 @@ export const canChangeType = (
     ([lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
       (list) => list.length === 0,
     ) ||
-      (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type))));
+      (isCrypto({ type }) &&
+        asset.type === 'other' &&
+        perOf(asset) === 1 &&
+        [dividends, dividendLog].every((list) => list.length === 0)) ||
+      (!isCrypto(asset) &&
+        !isCrypto({ type }) &&
+        !isGold(asset) &&
+        !isGold({ type }) &&
+        perOf(asset) === initialPer(type))));
 
 type Amounts = Pick<
   Product,
@@ -179,7 +195,8 @@ export function withAsset(
     : (input.currency ?? 'jpy');
   if (!currency || (currency !== 'jpy' && !takesCurrency(input))) return 'invalid';
   if (!canChangeCurrency(product, currency)) return 'invalid';
-  const per = initialPer(type);
+  const per = isCrypto({ type }) ? coinPer(product, input.cheapCoin) : initialPer(type);
+  if (per === undefined) return 'invalid';
   const bond = isBond({ type }) ? toBond(input.bond ?? before?.bond, before?.bond) : undefined;
   if (isBond({ type }) && !bond) return 'invalid';
   const asset = {
@@ -188,13 +205,15 @@ export function withAsset(
       'currency',
       ...(isKept ? [] : TYPE_FIELDS),
       ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
+      ...(isCrypto({ type }) ? DIVIDEND_FIELDS : []),
     ]),
     type,
     // 新しく海外株にしたときは、ETF と分けた後の種類から選んでいる
     ...(type === 'stock-foreign' && (!isKept || input.typeChosen) && { typeChosen: true }),
     ...(currency !== 'jpy' && { currency }),
     ...(bond && { bond, ...rateChecked(bond, before, now) }),
-    ...(!isKept && per !== 1 && { per }),
+    // 前の版は、暗号資産の `per` の初めの値を知らないので、1 でも残す
+    ...((isCrypto({ type }) || (!isKept && per !== 1)) && { per }),
     ...Object.fromEntries(texts.filter(([, text]) => text !== '')),
   };
   return sized(product, {
@@ -203,6 +222,34 @@ export function withAsset(
     asset,
     editedAt: now,
   });
+}
+
+/** 暗号資産の、値段がいくつ分か。替えられないのに替えようとしていれば undefined */
+function coinPer(product: Product, isCheap: boolean | undefined): number | undefined {
+  const { asset } = product;
+  const chosen = isCheap === undefined ? undefined : coinPerOf(isCheap);
+  const isCoin = isCrypto(asset);
+  // 「ほか」から替えて 4 桁までだったものも、数と値段をすべて消せば、細かい持ち方になる
+  if (!hasUnits(product)) return chosen ?? coinPerOf(isCheapCoin(asset));
+  const now = perOf(asset);
+  return isCoin && chosen !== undefined && chosen !== now ? undefined : now;
+}
+
+/**
+ * 「ほか」だったものを、暗号資産にする。数か値段があれば、いまの単位 (`per` が 1) のままにする。数を直すと、
+ * 同時に足された売買や、前の版の画面が入れた数と、単位が混ざるため
+ */
+export const asCrypto = (asset: Asset, amounts: Parameters<typeof hasUnits>[0]): Asset => ({
+  ...without(asset, [...TYPE_FIELDS, ...DIVIDEND_FIELDS]),
+  type: 'crypto',
+  per: hasUnits(amounts) ? perOf(asset) : FINE_COIN_PER,
+});
+
+/** 「ほか」で入れたものを、値段・持ち分・売買を残したまま、暗号資産にする。逆には戻せない */
+export function sortCrypto(product: Product, now: number): Product | 'invalid' | 'too-large' {
+  const { asset } = product;
+  if (asset?.type !== 'other' || !canChangeType(product, 'crypto')) return 'invalid';
+  return sized(product, { ...product, asset: asCrypto(asset, product), editedAt: now });
 }
 
 /**

@@ -353,7 +353,7 @@ export interface Asset {
   readonly code?: string;
   readonly sector?: string;
   readonly region?: string;
-  /** 値段がいくつ分か。投資信託は 10,000 口。なければ 1 */
+  /** 値段がいくつ分か。投資信託は 10,000 口。なければ 1。暗号資産は、数と値段の持ち方も決める (`coin.ts`) */
   readonly per?: number;
   /** 金の純度 */
   readonly purity?: string;

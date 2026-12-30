@@ -21,13 +21,15 @@ export function parsePrice(text: string): number | undefined {
 }
 
 /**
- * 数を読む。小数 4 桁まで。全角の数字と、3 桁ごとのカンマがあってもよい。小数の計算をしないので、誤差は出ない
+ * 数を読む。小数は、ふつう 4 桁まで。全角の数字と、3 桁ごとのカンマがあってもよい。小数の計算をしないので、誤差は出ない
  * @returns 読めなければ undefined。上限は、使う所で確かめる
  */
-export function parseDecimal(text: string): number | undefined {
+export function parseDecimal(text: string, digits = 4): number | undefined {
   const [, whole, decimals = ''] =
-    /^(\d+|\d{1,3}(?:,\d{3})+)(\.\d{1,4})?$/.exec(text.normalize('NFKC').trim()) ?? [];
-  return whole === undefined ? undefined : Number(whole.replaceAll(',', '') + decimals);
+    /^(\d+|\d{1,3}(?:,\d{3})+)(\.\d+)?$/.exec(text.normalize('NFKC').trim()) ?? [];
+  return whole === undefined || decimals.length > digits + 1
+    ? undefined
+    : Number(whole.replaceAll(',', '') + decimals);
 }
 
 /** 額に付けてもよい印。ほかの通貨の印が付いていれば、数だけを読み取らない */
@@ -36,10 +38,15 @@ const MARKS: Readonly<Record<Currency, readonly [before: RegExp, after: RegExp]>
   usd: [/^\$\s*/, /\s*ドル$/],
 };
 
-/** 1 株や 1 g の値段を読む。「¥」「円」、ドルなら「$」「ドル」があってもよい */
-export function parseUnitPrice(text: string, currency: Currency = 'jpy'): number | undefined {
+/** 額を読む。「¥」「円」、ドルなら「$」「ドル」があってもよい。上限は、使う所で確かめる */
+export function parseMoney(text: string, currency: Currency, digits = 4): number | undefined {
   const [before, after] = MARKS[currency];
-  const price = parseDecimal(text.normalize('NFKC').trim().replace(before, '').replace(after, ''));
+  return parseDecimal(text.normalize('NFKC').trim().replace(before, '').replace(after, ''), digits);
+}
+
+/** 1 株や 1 g の値段を読む */
+export function parseUnitPrice(text: string, currency: Currency = 'jpy'): number | undefined {
+  const price = parseMoney(text, currency);
   return isUnitPrice(price) ? price : undefined;
 }
 

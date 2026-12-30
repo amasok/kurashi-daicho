@@ -3,6 +3,7 @@ import {
   ASSET_TYPES,
   currencyOf,
   isAtPar,
+  isCrypto,
   isKnownWrapper,
   type Lot,
   matchesSearch,
@@ -92,7 +93,10 @@ export interface FilterChoice {
 }
 
 const JAPANESE = new Intl.Collator('ja');
-const NONE_NAMES = ['区分なし', '口座なし', '保管場所なし', '地域なし', 'セクターなし'];
+const NONE_NAMES = [
+  ...['区分なし', '口座なし', '保管場所なし', '取引所・ウォレットなし'],
+  ...['地域なし', 'セクターなし'],
+];
 const TYPE_ORDER = ASSET_TYPES.map((type) => typeName({ type, typeChosen: true }));
 const WRAPPER_ORDER = [NISA, ...WRAPPERS.map((wrapper) => WRAPPER_NAMES[wrapper])];
 
@@ -237,7 +241,7 @@ export function keeperOf({ filter, query }: Narrowing): AssetKeeper {
           ...keysOf([
             ...[lot?.holder, lot?.account],
             // 「NISA」や「特定口座」でも探せるようにする
-            ...(lot?.wrapper === undefined
+            ...(lot?.wrapper === undefined || isCrypto(product.asset)
               ? []
               : isKnownWrapper(lot.wrapper)
                 ? [WRAPPER_NAMES[lot.wrapper]]

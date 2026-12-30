@@ -401,7 +401,7 @@ describe('update_assets', () => {
       { price: 1 },
       { priceOn: TODAY },
       { price: 0, priceOn: TODAY },
-      { price: 1.00001, priceOn: TODAY },
+      { price: 1.00000000001, priceOn: TODAY },
       { price: -1, priceOn: TODAY },
       { price: 1, priceOn: '2026-02-30' },
       { priceChecked: true },

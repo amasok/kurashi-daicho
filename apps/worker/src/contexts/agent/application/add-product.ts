@@ -301,6 +301,7 @@ const assetQueryOf = ({ asset, lots = [], dividends, benefits = [] }: ProductToA
       ]
     : []),
   // 円なら、前の版と同じ並びにする
+  ...(asset?.cheapCoin ? [asset.cheapCoin] : []),
   ...(asset?.currency === 'usd' ? [[asset.currency, lots.map(({ usdRate }) => usdRate)]] : []),
   // 優待も、なければ前の版と同じ並びにする
   ...(benefits.length > 0

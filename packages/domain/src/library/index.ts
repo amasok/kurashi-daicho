@@ -169,6 +169,7 @@ export {
   isBarWeight,
   isAtPar,
   isBond,
+  isCrypto,
   isGold,
   isHolding,
   isKnownAssetType,
@@ -192,6 +193,17 @@ export {
   wrappersFor,
 } from './asset.ts';
 export {
+  coinPerOf,
+  hasUnits,
+  isCheapCoin,
+  priceDecimals,
+  quantityDecimals,
+  shownPrice,
+  shownQuantity,
+  storedPrice,
+  storedQuantity,
+} from './coin.ts';
+export {
   currencyOf,
   FOREIGN_TYPES,
   type ForeignType,
@@ -213,6 +225,7 @@ export {
   type AssetProblem,
   canChangeCurrency,
   canChangeType,
+  sortCrypto,
   sortForeign,
   type LotInput,
   removeLot,
@@ -314,6 +327,7 @@ export {
   PRICE_SHEET_ASSETS,
   PRICE_SHEET_PARTS,
   type PriceSheet,
+  isPriceLost,
   priceUnit,
   readPriceSheet,
   removeShownQuote,
@@ -477,6 +491,7 @@ export {
 } from './site-picture.ts';
 export {
   type Conflict,
+  isOtherCoinUnit,
   mergeProducts,
   type MergeResult,
   type ProductVersions,

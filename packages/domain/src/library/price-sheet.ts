@@ -1,6 +1,6 @@
 import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
 import { uncheckedItems } from './agent-mark.ts';
-import { isAtPar, isGold, isUnitPrice, perOf } from './asset.ts';
+import { isAtPar, isCrypto, isGold, isUnitPrice, perOf } from './asset.ts';
 import { removeQuote, setQuote } from './asset-record.ts';
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
 import { currencyOf } from './currency.ts';
@@ -137,6 +137,12 @@ export function priceUnit(asset: AnyProduct['asset']): string | undefined {
   if (!asset || !currency || isAtPar(asset)) return undefined;
   return `${currency} ${isGold(asset) ? 'gold' : String(perOf(asset))}`;
 }
+
+/** 暗号資産に替えるか持ち方を替えたので、値段の記録の単位と合わなくなったか */
+export const isPriceLost = (
+  before: Pick<AnyProduct, 'asset'>,
+  after: Pick<AnyProduct, 'asset'>,
+): boolean => isCrypto(after.asset) && priceUnit(before.asset) !== priceUnit(after.asset);
 
 /** 日付の日本の 0 時 (秒) */
 const startOf = (on: CalendarDate): number => Date.parse(`${on}T00:00:00+09:00`) / 1000;

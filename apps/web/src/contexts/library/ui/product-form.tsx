@@ -17,6 +17,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   assetNamesIn,
+  enteredAsset,
   isRetailBond,
   type LotFields,
   withShownRate,
@@ -493,7 +494,7 @@ function Form({
             <fieldset className="warranty">
               <legend>はじめの持ち分</legend>
               <LotFieldset
-                asset={input.asset}
+                asset={enteredAsset(input.asset)}
                 value={input.first.lot}
                 field={(name) => field(`lot ${name}`)}
                 names={names}
@@ -763,7 +764,9 @@ function Form({
                           .problem ?? 'broken'
                       ]
                     : mistake.startsWith('lot ')
-                      ? lotMistakes(input.asset)[mistake.slice('lot '.length) as keyof LotFields]
+                      ? lotMistakes(enteredAsset(input.asset))[
+                          mistake.slice('lot '.length) as keyof LotFields
+                        ]
                       : mistake === 'amount' && input.first?.currency === 'usd'
                         ? amountMistake('usd', '')
                         : MISTAKES[mistake.split(' ')[0] as Mistake]}
