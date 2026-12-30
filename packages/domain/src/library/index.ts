@@ -249,6 +249,7 @@ export {
   isPlanAmount,
   monthAfter,
   nextRound,
+  openRoundOf,
   type PastDate,
   pastDates,
   planOf,
@@ -260,6 +261,7 @@ export {
   settlesOn,
   trackOf,
 } from './round.ts';
+export { chosenMonth, type MonthChoice, planMonths, reinvestMonths } from './plan-month.ts';
 export {
   type DatedPrice,
   type EmptyRound,
@@ -275,6 +277,7 @@ export {
   roundTradeId,
   setPlan,
   skipRound,
+  withPlan,
 } from './round-record.ts';
 export {
   bondOf,
@@ -426,8 +429,10 @@ export {
   enteredItems,
   itemKey,
   itemValue,
+  lotOfPlanKey,
   MANUAL_ITEM,
   manualSource,
+  planKey,
   quoteKey,
   roundOfKey,
 } from './items.ts';

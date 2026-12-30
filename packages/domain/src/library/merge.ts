@@ -12,6 +12,7 @@ import {
   itemValue,
   type ListItem,
   LISTS,
+  lotOfPlanKey,
   quoteKey,
   SINGLE_FIELDS,
   type SingleField,
@@ -453,7 +454,12 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const agent = mergeAgent(
     versions,
     product,
-    (key) => choiceOf(choices, key) !== undefined || dropped.includes(key),
+    (key) => {
+      const lotId = lotOfPlanKey(key);
+      // 持ち分を選べば、その設定も見て選んだことになる
+      const chosen = lotId === undefined ? key : itemKey('lot', lotId);
+      return choiceOf(choices, chosen) !== undefined || dropped.includes(key);
+    },
     sortedBy,
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある

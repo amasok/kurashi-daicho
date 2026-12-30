@@ -8,13 +8,13 @@ import {
 } from '@torisetsu/domain/library';
 import { openCursorWithState, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, EditAction, McpDependencies, SealedProduct } from './ports.ts';
 import { priceShower, type ShowPrices } from './price-sheets.ts';
 import { openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
-// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`・`record_trade`) が、同じに行うこと。
+// 名前か ID で指された 1 つに、記録を 1 つ足す道具 (`record_purchase`・`record_stock`・`record_care`・`record_fuel`・`record_trade`) と、積立を決める `set_fund_plan` が、同じに行うこと。
 // 決まりは docs/stage-4.md の「買った記録を足す」
 
 /** 探した後か読んだ後に、ほかの書き込みが挟まったら、確かめ直して、もう 1 度だけ書く */
@@ -159,7 +159,14 @@ type Written = Exclude<
 export type RecordPlan<Refusal extends string, Answer extends object, Done extends object> =
   | { readonly refusal: Refusal }
   | { readonly answer: Answer }
-  | { readonly after: Product; readonly done: (written: Written) => Done };
+  | {
+      readonly after: Product;
+      readonly done: (written: Written) => Done;
+      /** なければ 'edit'。消すか、空にするなら 'empty' */
+      readonly action?: Exclude<EditAction, 'delete'>;
+      /** 値の違いからは分からない、人に確かめてもらう項目 */
+      readonly unchecked?: readonly string[];
+    };
 
 /** 1 つを開いて、`plan` のとおりに書く。読んだ後に変わっていたら、読み直して、`plan` からやり直す */
 export async function recordInto<
@@ -206,8 +213,8 @@ export async function recordInto<
     if ('refusal' in planned) return planned;
     if ('answer' in planned) return planned.answer;
     const written = await writeEdit(dependencies, session, token, keys, {
-      ...{ id, version: sealed.version, action: 'edit', at },
-      ...{ before: product, after: planned.after },
+      ...{ id, version: sealed.version, action: planned.action ?? 'edit', at },
+      ...{ before: product, after: planned.after, unchecked: planned.unchecked },
     });
     if (written === 'conflict') {
       opened = undefined;

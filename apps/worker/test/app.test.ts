@@ -102,6 +102,7 @@ it('起動のときの MCP の予行は、架空の製品を開くところま�
   expect(updated).not.toContain('ignoredDates');
   expect(JSON.stringify(await rehearseMcp('update_prices', 1))).toMatch(/written\W+1/);
   expect(JSON.stringify(await rehearseMcp('record_trade', 1))).toMatch(/recorded\W+true/);
+  expect(JSON.stringify(await rehearseMcp('set_fund_plan', 1))).toMatch(/set\W+true/);
   expect(JSON.stringify(await rehearseMcp('find_reminders', 2))).toContain('2026-01-05T07:15');
   expect(JSON.stringify(await rehearseMcp('add_reminder', 1))).toMatch(/added\W+true/);
 });
