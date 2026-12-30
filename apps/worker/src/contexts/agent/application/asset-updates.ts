@@ -9,6 +9,7 @@ import {
   latestQuote,
   pastDates,
   type Product,
+  type Quote,
   rateOfPercent,
   setQuote,
   staleItemsOf,
@@ -35,6 +36,7 @@ import {
 import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import { priceShower } from './price-sheets.ts';
 import { openPage, type ReadRefusal } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct, refusesAssets } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
@@ -67,11 +69,18 @@ export async function listStaleAssets(
 
   const today = dateInJapan(at);
   const opened = await openPage(session, keys, page.products, ['asset-price']);
+  const show = await priceShower(
+    products,
+    session,
+    keys,
+    opened.map(({ product }) => product),
+    at,
+  );
   const last = page.products.at(-1);
   return {
     today,
     assets: opened.flatMap(({ sealed, product }) =>
-      product && isEditable(product) ? staleOf(sealed, product, at, today) : [],
+      product && isEditable(product) ? staleOf(sealed, show(sealed.id, product), at, today) : [],
     ),
     // 新しい形の記録も、ここでは書けない
     unreadable: opened.filter(({ product }) => !product || !isEditable(product)).length,
@@ -90,7 +99,7 @@ const shownPastDates = (product: AnyProduct, today: CalendarDate) =>
     .map(({ on, needsDistribution }) => ({ on, ...(needsDistribution && { needsDistribution }) }));
 
 /** 値段などが古くなったら、`listStaleAssets` が返すものか */
-const isListed = (product: AnyProduct, today: CalendarDate): boolean =>
+export const isListed = (product: AnyProduct, today: CalendarDate): boolean =>
   isKeptPriced(product) || pastDates(product, today).length > 0;
 
 function staleOf(
@@ -246,18 +255,20 @@ async function updateOne(
     const wrong = currencyProblem(product, update.currency, hasPrice || hasAmounts(update));
     if (wrong) return refuse(wrong);
 
+    const show = await priceShower(products, session, keys, [product], at);
+    const shown = show(update.id, product);
     const isDropping = losesDividends(product, update.dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');
-    const filled = withPastPrices(product, update, today, at);
+    const filled = withPastPrices(product, shown, update, today, at);
     if ('refusal' in filled) {
       const { refusal, date } = filled;
-      const last = refusal === 'price-jump' ? comparedPrice(product, update, today) : undefined;
+      const last = refusal === 'price-jump' ? comparedPrice(shown, update, today) : undefined;
       return { ...refuse(refusal, last), date };
     }
-    const after = applyUpdate(filled.product, update, today, at);
+    const after = applyUpdate(filled.product, shown, update, today, at);
     if (typeof after === 'string') {
       const isCompared = after === 'older-price' || after === 'price-jump';
-      return refuse(after, isCompared ? shownQuote(product, today) : undefined);
+      return refuse(after, isCompared ? shownQuote(shown, today) : undefined);
     }
     const left = shownPastDates(after, today);
     const rest = {
@@ -283,11 +294,11 @@ const LARGE_DISTRIBUTION = 10;
 
 /** 頼んだ日の値段と比べるもの。まだ値段のない資産では、一緒に渡された最新の値段 */
 const comparedPrice = (
-  product: Product,
+  shown: Product,
   { price, priceOn }: Pick<AssetUpdate, 'price' | 'priceOn'>,
   today: CalendarDate,
 ): ReturnType<typeof shownQuote> =>
-  shownQuote(product, today) ??
+  shownQuote(shown, today) ??
   (price === undefined || priceOn === undefined
     ? undefined
     : { price, on: priceOn as CalendarDate });
@@ -314,6 +325,7 @@ function doubtfulDate(
  */
 function withPastPrices(
   product: Product,
+  shown: Product,
   update: AssetUpdate,
   today: CalendarDate,
   at: number,
@@ -328,7 +340,7 @@ function withPastPrices(
   if (dates.length === 0) return { product, ignored: [], empty: [] };
   const asked = new Set<string>(pastDates(product, today).map(({ on }) => on));
   const wanted = dates.filter(({ on }) => asked.has(on));
-  const doubtful = doubtfulDate(wanted, comparedPrice(product, update, today));
+  const doubtful = doubtfulDate(wanted, comparedPrice(shown, update, today));
   if (doubtful) return doubtful;
   // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
   const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
@@ -350,9 +362,13 @@ function withPastPrices(
 /** 2 倍を超えるか、半分に満たない */
 const isJump = (price: number, last: number): boolean => price > last * 2 || price * 2 < last;
 
-/** @returns 何も変わらなければ、渡された記録をそのまま返す */
+/**
+ * @param shown まとめて入れた値段も合わせたもの。前の値段と比べるのに使う
+ * @returns 何も変わらなければ、渡された記録をそのまま返す
+ */
 function applyUpdate(
   product: Product,
+  shown: Product,
   { price, priceOn, priceChecked, ratePercent, dividends, payoutRatio, profile }: AssetUpdate,
   today: CalendarDate,
   at: number,
@@ -361,7 +377,7 @@ function applyUpdate(
     (now) =>
       price === undefined || priceOn === undefined
         ? now
-        : withPrice(now, { price, on: priceOn as CalendarDate, priceChecked }, today, at),
+        : withPrice(now, shown, { price, on: priceOn as CalendarDate, priceChecked }, today, at),
     (now) => (ratePercent === undefined ? now : checkedRate(now, ratePercent, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
     (now) => (payoutRatio === now.asset?.payoutRatio ? now : withPayoutRatio(now, payoutRatio)),
@@ -392,27 +408,52 @@ function changedProfile(product: Product, text: string, today: CalendarDate, at:
   return before?.text === written?.text && before?.on === written?.on ? product : after;
 }
 
+interface GivenPrice {
+  readonly price: number;
+  readonly on: CalendarDate;
+  readonly priceChecked?: boolean | undefined;
+}
+
 function withPrice(
   product: Product,
-  {
-    price,
-    on,
-    priceChecked = false,
-  }: { price: number; on: CalendarDate; priceChecked?: boolean | undefined },
+  shown: Product,
+  given: GivenPrice,
   today: CalendarDate,
   at: number,
 ): Product | AssetUpdateRefusal {
+  const checked = checkedPrice(shown, given, today, at);
+  if (typeof checked === 'string') return checked === 'unchanged' ? product : checked;
+  // 値段の記録に同じ日のものがあれば、それより後に確かめたことにする
+  const beside = shown.quotes?.find(({ on }) => on === checked.on);
+  const isBeside = beside && !product.quotes?.some((own) => isEqualQuote(own, beside));
+  const checkedAt = isBeside ? Math.max(at, beside.checkedAt + 1) : at;
+  return assetProblemOr(setQuote(product, { ...checked, checkedAt }, at));
+}
+
+const isEqualQuote = (a: Quote, b: Quote): boolean =>
+  a.on === b.on && a.price === b.price && a.checkedAt === b.checkedAt;
+
+/**
+ * 渡された値段を、前の値段と比べる
+ * @returns 書く日付と値段。確かめたばかりの同じ値段なら 'unchanged'
+ */
+export function checkedPrice(
+  shown: Product,
+  { price, on, priceChecked = false }: GivenPrice,
+  today: CalendarDate,
+  at: number,
+): Pick<Quote, 'on' | 'price'> | 'unchanged' | AssetUpdateRefusal {
   if (on > today) return 'future-date';
-  const last = latestQuote(product, today);
+  const last = latestQuote(shown, today);
   // 古い値段を足しても、いまの値段は変わらない。確かめたことにもしない
   if (last && on < last.on) {
     // 休みの日に人が入れた値段と同じなら、それを確かめたことにする
     if (price !== last.price) return 'older-price';
-    return withPrice(product, { price, on: last.on }, today, at);
+    return checkedPrice(shown, { price, on: last.on }, today, at);
   }
-  if (last && !priceChecked && isJump(price, last.price)) {
-    return 'price-jump';
+  if (last && !priceChecked && isJump(price, last.price)) return 'price-jump';
+  if (last?.on === on && last.price === price && isJustChecked(last.checkedAt, at)) {
+    return 'unchanged';
   }
-  if (last?.on === on && last.price === price && isJustChecked(last.checkedAt, at)) return product;
-  return assetProblemOr(setQuote(product, { on, price, checkedAt: at }, at));
+  return { on, price };
 }

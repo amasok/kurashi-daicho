@@ -138,9 +138,12 @@ const asks = (id: string, vault: object = {}): Ask[] =>
       ['complete_reminder', { id, round: '2026-12-26T07:15' }],
       ['list_stale_assets', {}],
       ['update_assets', { updates: [{ id, price: 2700, priceOn: '2026-12-25' }] }],
+      ['update_prices', { prices: [{ id, price: 2700, priceOn: '2026-12-25' }] }],
     ] as const
   ).map(([tool, input]) => [tool, { ...input, ...vault }] as const);
 
+/** 「値段の更新だけ」で使える道具 */
+const PRICE_TOOLS = ['list_stale_assets', 'update_assets', 'update_prices'];
 const ASKED_ELSEWHERE = new Set(['list_vaults']);
 
 async function answersOf(agent: Agent, id: string, list: readonly Ask[]) {
@@ -212,13 +215,12 @@ describe('見せないトークンでは、すべての道具で', () => {
 });
 
 describe('値段の更新だけのトークンでは', () => {
-  it('list_stale_assets と update_assets のほかは、資産がないのと同じになる', async () => {
+  it('値段の道具のほかは、資産がないのと同じになる', async () => {
     const made = await ready('prices');
     const { agent, add } = made;
     await add({ name: '架空の加湿器' });
     await agent.result('add_reminder', { name: '植木に水をやる', repeat: 'daily', time: '07:15' });
-    const others = (id: string) =>
-      asks(id).filter(([tool]) => tool !== 'list_stale_assets' && tool !== 'update_assets');
+    const others = (id: string) => asks(id).filter(([tool]) => !PRICE_TOOLS.includes(tool));
     const missing = crypto.randomUUID();
     const without = await answersOf(agent, missing, others(missing));
     const ids: string[] = [];
@@ -339,6 +341,7 @@ describe('回数を数えた後に範囲が変わったら', () => {
     ['update_product', { version: 9, name: '別の名前' }],
     ['delete_product', { version: 1, name: '違う名前' }],
     ['update_assets', { price: 2700, priceOn: '2026-12-25' }],
+    ['update_prices', { price: 2700, priceOn: '2026-12-25' }],
   ] as const)('%s は、資産の中身を返さない', async (tool, input) => {
     const made = await ready('all');
     const { agent, add } = made;
@@ -348,16 +351,18 @@ describe('回数を数えた後に範囲が変わったら', () => {
     const args =
       tool === 'update_assets'
         ? { updates: [{ id, ...input }] }
-        : tool === 'update_product' || tool === 'delete_product'
-          ? { id, ...input }
-          : input;
+        : tool === 'update_prices'
+          ? { prices: [{ id, ...input }] }
+          : tool === 'update_product' || tool === 'delete_product'
+            ? { id, ...input }
+            : input;
     const { text } = await agent.result(tool, args);
     expect(text).toContain(NARROWED);
     for (const secret of [...SECRETS, STOCK.name]) expect(text).not.toContain(secret);
     expect(await records()).toEqual(before);
   });
 
-  it.each(['list_stale_assets', 'update_assets'])(
+  it.each(PRICE_TOOLS)(
     '値段の更新だけから「見せない」に狭められたら、%s は読まず、書かない',
     async (tool) => {
       const made = await ready('prices');
@@ -368,7 +373,9 @@ describe('回数を数えた後に範囲が変わったら', () => {
       const update = { id, price: 2700, priceOn: '2026-12-25' };
       const { text } = await agent.result(
         tool,
-        tool === 'update_assets' ? { updates: [update] } : {},
+        tool === 'list_stale_assets'
+          ? {}
+          : { [tool === 'update_assets' ? 'updates' : 'prices']: [update] },
       );
       expect(text).toContain(NARROWED);
       expect(text).not.toContain(STOCK.name);
@@ -400,10 +407,7 @@ describe('共有の保管庫の資産', () => {
         ...where,
       });
       const others = (id: string) =>
-        asks(id, where).filter(
-          ([tool]) =>
-            assetScope === 'none' || (tool !== 'list_stale_assets' && tool !== 'update_assets'),
-        );
+        asks(id, where).filter(([tool]) => assetScope === 'none' || !PRICE_TOOLS.includes(tool));
       const missing = crypto.randomUUID();
       const without = await answersOf(agent, missing, others(missing));
       const notices = await noticesOf(owner);

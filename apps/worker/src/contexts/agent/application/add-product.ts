@@ -1,3 +1,4 @@
+import { priceShower } from './price-sheets.ts';
 import type { AgentToken } from '@torisetsu/crypto';
 import {
   accepts,
@@ -165,10 +166,20 @@ export async function addProduct(
     unreadable += opened.filter(({ product }) => !product).length;
     const similar = opened.flatMap(({ sealed: found, product }) =>
       product && !known.has(found.id) && (isSimilar(product) || isSameCode(product))
-        ? [summaryOf(found, product, today)]
+        ? [{ sealed: found, product }]
         : [],
     );
-    if (similar.length > 0) return { status: 'similar', similar, unreadable } as const;
+    if (similar.length > 0) {
+      const alike = similar.map(({ product }) => product);
+      const show = await priceShower(products, session, keys, alike, at);
+      return {
+        status: 'similar',
+        similar: similar.map(({ sealed: { id, version }, product }) =>
+          summaryOf({ id, version }, show(id, product), today),
+        ),
+        unreadable,
+      } as const;
+    }
     const last = page.products.at(-1);
     if (page.more && last) {
       const next = await sealCursor(session, keys.current, last.change, asked);

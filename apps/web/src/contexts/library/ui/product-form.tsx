@@ -465,8 +465,8 @@ function Form({
               field={field}
               names={names}
               vaultId={isNew ? vault?.id : vaultId}
-              allows={(type) => editor.start === null || canChangeType(editor.start, type)}
-              before={editor.start}
+              allows={(type) => editor.shown === null || canChangeType(editor.shown, type)}
+              before={editor.shown}
               onChange={(part) => {
                 setInput((before) => ({ ...before, asset: { ...before.asset, ...part } }));
               }}

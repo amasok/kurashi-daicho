@@ -3,6 +3,8 @@ import {
   deriveAgentTokenLookup,
   importVaultKey,
   openPreviousKey,
+  type PriceSheetPlace,
+  priceSheetIds,
   type RecordKey,
   recordKeyFromVaultKey,
   unwrapSecret,
@@ -31,52 +33,81 @@ export interface VaultKeys {
   readonly current: RecordKey;
   /** その版の鍵。たどれなければ undefined */
   readonly at: (keyVersion: number) => Promise<RecordKey | undefined>;
+  /** 値段の記録の ID。渡した場所ごとに、いまの鍵の分が先で、前の版の鍵の分が続く */
+  readonly priceSheetIds: (places: readonly PriceSheetPlace[]) => Promise<string[][]>;
+}
+
+/** 記録の鍵と、それを導いた、取り出せない VK */
+interface HeldKey {
+  readonly record: RecordKey;
+  readonly vault: CryptoKey;
 }
 
 /** 前の版の鍵を、いくつ前までたどるか。CPU の枠から決める (docs/stage-5.md の「エージェント」) */
 const MAX_PREVIOUS_KEYS = 5;
 
 export async function openVaultKeys(session: AgentSession, token: AgentToken): Promise<VaultKeys> {
-  const current = await openRecordKey(session, session.accountId, token);
-  const opened = new Map([[session.keyVersion, Promise.resolve<RecordKey | undefined>(current)]]);
+  const current = await openHeldKey(session, session.accountId, token);
+  const opened = new Map([[session.keyVersion, Promise.resolve<HeldKey | undefined>(current)]]);
   // 前の版の記録があるときだけ、新しいほうから順に開く。同じ鍵を 2 度は開かない
-  const at = (keyVersion: number): Promise<RecordKey | undefined> => {
+  const at = (keyVersion: number): Promise<HeldKey | undefined> => {
     const known = opened.get(keyVersion);
     if (known) return known;
     const next = opening(session, keyVersion, at);
     opened.set(keyVersion, next);
     return next;
   };
-  return { current, at };
+  return {
+    current: current.record,
+    at: async (keyVersion) => (await at(keyVersion))?.record,
+    priceSheetIds: async (places) => {
+      const previous = chainOf(session).map(({ previousVersion }) => at(previousVersion));
+      const keys = [current, ...(await Promise.all(previous)).reverse()].filter(
+        (key) => key !== undefined,
+      );
+      const ids = await Promise.all(keys.map(({ vault }) => priceSheetIds(vault, places)));
+      return places.map((_, index) => ids.flatMap((each) => each[index] ?? []));
+    },
+  };
 }
 
+const chainOf = ({ keyVersion: currentVersion, previousKeys }: AgentSession) =>
+  previousKeys.filter(({ keyVersion }) => keyVersion <= currentVersion).slice(-MAX_PREVIOUS_KEYS);
+
 async function opening(
-  { vaultId: vault, keyVersion: currentVersion, previousKeys }: AgentSession,
+  session: AgentSession,
   wanted: number,
-  at: VaultKeys['at'],
-): Promise<RecordKey | undefined> {
-  const chain = previousKeys
-    .filter(({ keyVersion }) => keyVersion <= currentVersion)
-    .slice(-MAX_PREVIOUS_KEYS);
-  const link = chain.find(({ previousVersion }) => previousVersion === wanted);
+  at: (keyVersion: number) => Promise<HeldKey | undefined>,
+): Promise<HeldKey | undefined> {
+  const link = chainOf(session).find(({ previousVersion }) => previousVersion === wanted);
   if (!link || link.keyVersion <= wanted) return undefined;
   const newer = await at(link.keyVersion);
   if (!newer) return undefined;
-  const context = { vault, keyVersion: link.keyVersion, previousVersion: wanted };
+  const context = {
+    vault: session.vaultId,
+    keyVersion: link.keyVersion,
+    previousVersion: wanted,
+  };
   try {
-    return await toRecordKey(await openPreviousKey(newer, context, fromBase64Url(link.key)));
+    return await toHeldKey(await openPreviousKey(newer.record, context, fromBase64Url(link.key)));
   } catch {
     // 開けない鍵で書いた記録だけを、読めないものとする
     return undefined;
   }
 }
 
-export async function openRecordKey(
+export const openRecordKey = async (
+  vault: AgentVaultKey,
+  accountId: string,
+  token: AgentToken,
+): Promise<RecordKey> => (await openHeldKey(vault, accountId, token)).record;
+
+async function openHeldKey(
   { vaultId, keyVersion, keyWrap }: AgentVaultKey,
   accountId: string,
   token: AgentToken,
-): Promise<RecordKey> {
-  return toRecordKey(
+): Promise<HeldKey> {
+  return toHeldKey(
     await unwrapSecret(
       await wrappingKeyFromAgentToken(token),
       { account: accountId, target: vaultId, version: keyVersion },
@@ -85,9 +116,10 @@ export async function openRecordKey(
   );
 }
 
-async function toRecordKey(vaultKey: VaultKey): Promise<RecordKey> {
+async function toHeldKey(vaultKey: VaultKey): Promise<HeldKey> {
   try {
-    return await recordKeyFromVaultKey(await importVaultKey(vaultKey));
+    const vault = await importVaultKey(vaultKey);
+    return { record: await recordKeyFromVaultKey(vault), vault };
   } finally {
     vaultKey.fill(0);
   }

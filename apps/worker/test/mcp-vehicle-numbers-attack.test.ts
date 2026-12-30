@@ -73,6 +73,7 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['update_product', { ...extra, id, version: 1, maker: '架空社' }],
   ['list_stale_assets', { ...extra }],
   ['update_assets', { ...extra, updates: [{ id, price: 1, priceOn: '2026-01-31' }] }],
+  ['update_prices', { ...extra, prices: [{ id, price: 1, priceOn: '2026-01-31' }] }],
   ['delete_product', { ...extra, id, version: 1, name: '架空の車' }],
   ['delete_product', { ...extra, id, version: 2, name: '違う名前' }],
   ['delete_product', { ...extra, id, version: 2, name: '架空の車' }],

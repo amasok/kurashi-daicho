@@ -67,7 +67,7 @@ export async function sealRecord(
 }
 
 /**
- * 中身を変えずに、別の保管庫の版 1 として暗号化し直す。この画面が知らない項目も失わない
+ * 中身を変えずに、いまの鍵で暗号化し直す。別の保管庫へ移すなら、版 1 にする。この画面が知らない項目も失わない
  * @returns 開けなければ null
  */
 export async function resealRecord(
@@ -76,12 +76,13 @@ export async function resealRecord(
   sealed: SealedRecord,
   to: RecordVault,
   newId: string,
+  version = 1,
 ): Promise<SealedRecord | null> {
   const plaintext = await decrypt(from, id, sealed).catch(() => null);
   if (!plaintext) return null;
-  const context = contextOf(to, newId, 1, to.keyVersion);
+  const context = contextOf(to, newId, version, to.keyVersion);
   return {
-    version: 1,
+    version,
     keyVersion: to.keyVersion,
     record: await encryptRecord(to.key, context, plaintext),
   };

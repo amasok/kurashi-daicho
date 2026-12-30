@@ -27,11 +27,13 @@ export interface SealedMove {
  * 記録の中身を変えずに、移す先の鍵で暗号化し直す。移した先の ID は、同じ版と同じ移す先からは、いつも
  * 同じものを作る。応答が届かずに送り直しても、2 度押しても、記録は 1 つになる
  * @param seen 画面に出している版
+ * @param withPrices ID が変わると、値段の記録から引けなくなるので、見えている値段を記録に写す
  */
 export async function sealMove(
   from: Shelf,
   to: Shelf,
   { id, version, generation }: { id: string; version: number; generation: number },
+  withPrices: (product: Product) => Product,
 ): Promise<SealedMove | WriteProblem> {
   const shown = from.products().get(id);
   if (!shown?.copy || isPending(shown)) return 'changed';
@@ -40,13 +42,17 @@ export async function sealMove(
   if (state.record === null || state.version !== version || shown.copy.generation !== generation) {
     return 'changed';
   }
-  const product = editable(shown.contents.copy);
-  if (!product) return 'locked';
-  if (product.deletedAt !== undefined) return 'changed';
+  const held = editable(shown.contents.copy);
+  if (!held) return 'locked';
+  if (held.deletedAt !== undefined) return 'changed';
   const productId = await idFrom(
     [from.vault.id, id, version, generation, to.vault.id].map(String).join(' '),
   );
-  const sealed = await resealRecord(from.vault, id, state, to.vault, productId);
+  const product = withPrices(held);
+  const sealed =
+    product === held
+      ? await resealRecord(from.vault, id, state, to.vault, productId)
+      : await sealRecord(to.vault, productId, 1, product);
   if (!sealed) return 'locked';
   const { keyVersion, record } = sealed;
   return {
@@ -59,7 +65,7 @@ export async function sealMove(
 export async function settleMove(
   from: Shelf,
   to: Shelf,
-  { shown: { id }, version, to: moved }: SealedMove,
+  { shown: { id }, product, version, to: moved }: SealedMove,
   generation: number,
   now: number,
 ): Promise<void> {
@@ -68,14 +74,13 @@ export async function settleMove(
   const arrived: ProductState = {
     ...{ ...common, id: productId, version: 1, keyVersion, record, deletedAt: null },
   };
-  const contents = from.products().get(id)?.contents.copy ?? null;
   await to.change([productId], ({ position, products }) => {
     // もう受け取っているか、前の時点に戻されていれば、サーバーから受け取るものを使う
     if (position?.generation !== generation || products.has(productId)) {
       return Promise.resolve(null);
     }
     const held = written(undefined, generation, arrived);
-    return Promise.resolve({ put: [{ ...held, contents: { ...EMPTY, copy: contents } }] });
+    return Promise.resolve({ put: [{ ...held, contents: { ...EMPTY, copy: opened(product) } }] });
   });
   const left: ProductState = {
     ...{ ...common, id, version: version + 1, record: null, movedTo: { vaultId, productId } },

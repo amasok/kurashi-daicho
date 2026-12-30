@@ -111,6 +111,7 @@ const RECORDS: [string, object, (id: string) => object][] = [
     STOCK,
     (id) => ({ id, kind: 'buy', holder: 'はると', on: '2026-12-01', quantity: 1, price: 2000 }),
   ],
+  ['update_prices', STOCK, (id) => ({ prices: [{ id, price: 2700, priceOn: '2026-12-25' }] })],
   ['update_assets', STOCK, (id) => ({ updates: [{ id, price: 2700, priceOn: '2026-12-25' }] })],
 ];
 

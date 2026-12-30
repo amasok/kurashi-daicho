@@ -1,8 +1,8 @@
 import { and, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { AGENT_PAGE } from '../application/limits.ts';
-import type { LiveProduct } from '../application/ports.ts';
-import { latestChange, ONE_ROW, pageAfter } from './conditions.ts';
+import type { ChosenProduct, LiveProduct } from '../application/ports.ts';
+import { byteLength, latestChange, ONE_ROW, pageAfter } from './conditions.ts';
 import { products } from './schema.ts';
 
 const LIVE = sql`deleted_at IS NULL AND record IS NOT NULL`;
@@ -90,6 +90,59 @@ export function productReader<Reader extends { readonly vaultId: string }>(
       if (!product) return null;
       const { deletedAt, ...found } = product;
       return { ...found, deleted: deletedAt !== null };
+    },
+
+    /**
+     * 渡した ID のものを、並びごとに、渡した順に読む。ないものは返さず、完全に消したものは返す。`latest` は、同じ時点の
+     * 保管庫の、最後の変更の番号
+     * @param lists `recordBytes` を超えた分は、`record` を `too-much` にする。1 つ目は、大きさによらず入れる
+     */
+    async choose(
+      reader: Reader,
+      lists: readonly { readonly ids: readonly string[]; readonly recordBytes?: number }[],
+      now: number,
+    ): Promise<{ lists: ChosenProduct[][]; latest: number } | undefined> {
+      const { vaultId } = reader;
+      const [[vault], ...found] = await db.batch([
+        db
+          .select({
+            readable: sql<number>`${readable(reader, now)}`,
+            latest: latestChange(vaultId),
+          })
+          .from(ONE_ROW),
+        ...lists.map(({ ids, recordBytes = Number.MAX_SAFE_INTEGER }) =>
+          db
+            .select({
+              id: products.id,
+              version: products.version,
+              keyVersion: products.keyVersion,
+              change: products.change,
+              deletedAt: products.deletedAt,
+              isPurged: sql<number>`${products.record} IS NULL`,
+              record: sql<
+                string | null
+              >`CASE WHEN sized.position = 1 OR sized.total <= ${recordBytes} THEN ${products.record} END`,
+            })
+            .from(
+              // 渡せる値は 100 個までなので、ID は 1 つの JSON にする
+              sql`(SELECT asked.value AS id, row_number() OVER (ORDER BY asked.key) AS position, sum(coalesce(${byteLength(sql`stored.record`)}, 0)) OVER (ORDER BY asked.key) AS total FROM json_each(${JSON.stringify(ids)}) AS asked CROSS JOIN products AS stored WHERE stored.vault_id = ${vaultId} AND stored.id = asked.value) AS sized`,
+            )
+            .innerJoin(products, and(eq(products.vaultId, vaultId), eq(products.id, sql`sized.id`)))
+            .where(readable(reader, now))
+            .orderBy(sql`sized.position`),
+        ),
+      ]);
+      if (vault?.readable !== 1) return undefined;
+      return {
+        lists: found.map((rows) =>
+          rows.map(({ deletedAt, isPurged, record, ...row }) => ({
+            ...row,
+            deleted: deletedAt !== null,
+            record: isPurged === 1 ? null : (record ?? 'too-much'),
+          })),
+        ),
+        latest: vault.latest,
+      };
     },
   };
 }

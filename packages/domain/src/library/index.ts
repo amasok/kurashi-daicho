@@ -286,6 +286,25 @@ export {
   awaitsReturn,
   needsRate,
 } from './bond.ts';
+export {
+  countPrices,
+  fitsSheet,
+  holdsPrices,
+  isPriceSheet,
+  newPriceSheet,
+  PRICE_SHEET_ASSETS,
+  PRICE_SHEET_PARTS,
+  type PriceSheet,
+  priceUnit,
+  readPriceSheet,
+  removeShownQuote,
+  setShownQuote,
+  sheetCheckedAt,
+  type SheetPrice,
+  withSheetPrices,
+  withSheets,
+  withShownQuotes,
+} from './price-sheet.ts';
 export { isKeptPriced, needsQuotes, type StaleItem, staleItemsOf } from './stale-asset.ts';
 export {
   afterTax,

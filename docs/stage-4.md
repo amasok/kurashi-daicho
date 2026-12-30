@@ -129,16 +129,16 @@
 | 範囲 | 使える道具 |
 |---|---|
 | 見せない (はじめ) | なし。資産の記録は、あることも伝えず、足せず、直せず、消せない |
-| 値段の更新だけ | `list_stale_assets` と `update_assets` だけ。返すものは更新に要るものだけ ([assets.md](assets.md) の「エージェント」)。ほかの道具では「見せない」と同じ |
+| 値段の更新だけ | `list_stale_assets`・`update_prices`・`update_assets` だけ。返すものは更新に要るものだけ ([assets.md](assets.md) の「エージェント」)。ほかの道具では「見せない」と同じ |
 | 全部 | 資産の道具のすべて |
 
 - 「追加」「削除」の許可とは別のもの。両方を満たすときだけ書ける
 - **前からあるトークンと、前の画面が作ったトークンは「見せない」になる。** 列 (`agent_tokens.asset_scope`) は NULL で、「まだ選んでいない」ことを表す。一覧に、選び直すように出す。「見せない」を選んでも、その一言は消える
 - 狭めるのは、証しなしですぐできる。広げるのは、鍵の証し (`authKey`) が要り、保管庫の操作の重さ 1 と数える。一時停止・使える国と同じ API と作り (`rest-store.ts`)
 - **資産かどうかは暗号文の中にあるので、サーバーは開いてから見分ける。** 見分けるのは `records.ts` の `openProduct` の 1 か所で、どの道具もここを通る。「全部」でなければ、鍵をたどれない・開けない・この版が知らない種類の記録も、資産かもしれないので、ないものとして扱う。そのため、これらは `unreadable` の数にも入らない。種類の分かる、形の合わない記録 (資産を除く) は、これまでどおり数える
-- 資産の道具 (`list_stale_assets`・`update_assets`・`record_trade`) と、資産だけの引数 (`find_products` と `add_product` の `kind: asset`、`update_product` の `lots` など) は、保管庫を見る前に、トークンの範囲だけで断る。答えは「持ち主がアプリの設定で許していない」ことと、選ぶ所で、資産があってもなくても同じ。回数に数えず、1 行も書かない
+- 資産の道具 (`list_stale_assets`・`update_prices`・`update_assets`・`record_trade`) と、資産だけの引数 (`find_products` と `add_product` の `kind: asset`、`update_product` の `lots` など) は、保管庫を見る前に、トークンの範囲だけで断る。答えは「持ち主がアプリの設定で許していない」ことと、選ぶ所で、資産があってもなくても同じ。回数に数えず、1 行も書かない
 - ID を直接渡したときは、ないものと同じに断る。消してあることも伝えない。名前での検索と、足すときの似たものの確かめにも出さない。種類で絞らない `find_products` には、資産を入れていないことを、いつも同じ文で付ける
-- 「値段の更新だけ」では、`list_stale_assets` が返さない資産 (手放したもの、持ち分のないもの、中身を読めないもの) の ID を `update_assets` に渡しても、ないものと同じに断る。読めない資産は `unreadable` の数にも入れない
+- 「値段の更新だけ」では、`list_stale_assets` が返さない資産 (手放したもの、持ち分のないもの、中身を読めないもの) の ID を `update_assets` と `update_prices` に渡しても、ないものと同じに断る。読めない資産は `unreadable` の数にも入れない
 - 要求のはじめに読んだ範囲が、いまも狭まっていないことを、読む文と書く文の条件に入れる (`agentOpen`)。確かめてから書くまでの間に狭められたら、読めも書けもせず、呼び直すように伝える。広げられたときは、はじめの範囲のまま答える
 - `tools/list` は、範囲を変えても同じものを返す。つないだアプリが道具の一覧を覚えていても、範囲を変えた後に設定し直さなくてよいように
 
@@ -236,6 +236,7 @@
 | `record_fuel` | 車の給油を 1 つ足す | 追加 | `destructiveHint: false` |
 | `update_product` | 渡した項目だけを直す | 追加 (空にすることと、保証とリンクを消すことは「削除」も) | `destructiveHint: true`、`openWorldHint` |
 | `list_stale_assets` | 更新が要る資産だけを、まとめて返す。資産の道具は、どれも [assets.md](assets.md) の「エージェント」 | 追加 | `readOnlyHint` |
+| `update_prices` | 資産の値段だけを、1 回に 50 件まで書く。1 件がだめでも、ほかは書く | 追加 | `destructiveHint: true`、`idempotentHint` |
 | `update_assets` | 資産の値段・配当の予定・会社のことを、1 回に 1 件書く | 追加 (配当の回を減らすことは「削除」も) | `destructiveHint: true`、`idempotentHint` |
 | `record_trade` | 資産を買い増したか、一部を売ったことを足す | 追加 | `destructiveHint: false` |
 | `delete_product` | 「消したもの」に移す。30 日は戻せると返す | 削除 | `destructiveHint: true`、`idempotentHint` |
@@ -258,6 +259,7 @@
 | `record_fuel` | `id` か `name` の片方と、`price` か `quantity` の少なくとも片方 (必須)、`on`、`odometer`、`full` (満タンか)、`shop`、`note`、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
 | `update_product` | `id`、`version`、直す項目 (`add_product` と同じもの)。`null` は「空にする」(「削除」の許可が要る。`name` は空にできない)。`warranties` と `links` は、ID があれば渡した所だけを直し、なければ足す。渡さなかった保証とリンクは変えない。消すのは `removeWarrantyIds` と `removeLinkIds` (「削除」の許可が要る)。買った記録は `purchases` で 5 個まで直し (1 つ直すたびに記録の大きさを測るので、多いと CPU の枠を超える)、`removePurchaseIds` で消す。家にある量も、同じく `stocks` (5 個まで) と `removeStockIds`。どちらも、足すことはできない。やること (`care`) は 5 個まで直すか足し、やった記録 (`careLog`) は 5 個まで直す。消すのは `removeCareIds` (やった記録も消える) と `removeCareLogIds`。更新と金額の記録 (`history`) は、入れ間違いを 5 個まで直すだけで、消すのは `removeHistoryIds`。車両情報 (`vehicle`) は、渡した所だけを直す。給油 (`fuel`) は 5 個まで直し (`care`・`careLog` とは分けて呼ぶ)、`removeFuelIds` で消す。資産の `asset`・`lots`・`dividends`・`dividendLog`・`trades` は [assets.md](assets.md) の「エージェント」 |
 | `list_stale_assets` | `cursor` |
+| `update_prices` | `prices` (50 件まで。中身は `id`・`price`・`priceOn`・`currency`・`priceChecked`) |
 | `update_assets` | `updates` (1 件だけ。中身は `id`・`price` と `priceOn`・`priceChecked`・`dates`・`dividends`・`payoutRatio`・`profile`) |
 | `record_trade` | `id` か `name`、`kind` (`buy`・`sell`)・`on`・`quantity`・`price` か `priceUnknown`、`lotId` か `holder`・`account`・`wrapper`、`weight` (金だけ)・`notDuplicateOf`・`cursor` |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |

@@ -2,12 +2,14 @@ import { heldMark } from './held.ts';
 import { decide, expiredOf } from './outbox.ts';
 import { editable, hasUnread, latestOf, type Shown } from './shelf.ts';
 import type { MovedTo } from './ports.ts';
+import type { OpenedProduct } from './records.ts';
 import type { MovedHow, ProductEntry, VaultChoice, Waiting } from './state.ts';
 
 /**
  * 一覧と製品の画面に出すもの。送っていない変更があれば、自分の値を出す
  * @param checkedAt 控えが最新だと確かめた、サーバーの時計での日時
  * @param canChange この保管庫のものを直せる
+ * @param withPrices 見せる値段を合わせる
  * @param movedOf 移された先と、送っていない変更をどうするか
  */
 export function toEntry(
@@ -15,6 +17,7 @@ export function toEntry(
   complete: boolean,
   checkedAt: number | null,
   canChange: boolean,
+  withPrices: (product: OpenedProduct['product']) => OpenedProduct['product'],
   movedOf: (to: MovedTo) => { readonly how: MovedHow; readonly vault: VaultChoice | null },
 ): Omit<ProductEntry, 'vaultId'> | null {
   const { id, copy, pending, contents } = shown;
@@ -30,7 +33,7 @@ export function toEntry(
     id,
     version: state?.version ?? 0,
     generation: copy?.generation ?? 0,
-    product,
+    product: withPrices(product),
     locked,
     deletedAt,
     expired: expiredOf(shown, checkedAt),
@@ -50,7 +53,7 @@ function waitingOf(
   shown: Shown,
   complete: boolean,
   canChange: boolean,
-  movedOf: Parameters<typeof toEntry>[4],
+  movedOf: Parameters<typeof toEntry>[5],
 ): Waiting {
   const seen = heldMark(shown);
   const { pending, contents } = shown;

@@ -2135,6 +2135,43 @@ export const updateAssetsArgumentsSchema = z.strictObject(
   '使える引数は updates だけです',
 );
 
+/** 1 度に値段を入れられる資産の数。1 つの記録にまとめて書く (docs/assets.md の「値段の記録」) */
+export const MAX_PRICE_UPDATES = 50;
+const PRICES = `prices には、1 つから ${String(MAX_PRICE_UPDATES)} 個までを、同じ id を重ねずに並べ、多ければ分けて呼んでください`;
+const PRICE_UPDATE =
+  'prices の 1 つずつは id・price・priceOn・currency・priceChecked だけで書き、id・price・priceOn は必ず渡してください';
+
+export const updatePricesArgumentsSchema = z.strictObject(
+  {
+    prices: z
+      .array(
+        z.strictObject(
+          {
+            id: idWithError('prices の id は、list_stale_assets が返した id を渡してください'),
+            price: unitPriceOf('prices の price').describe(
+              'pricedPer (1 株・10000 口・1 g・額面 100 円) あたりの、list_stale_assets が返した currency の額。usd ならドルのまま渡し、jpy で海外のものなら円にする。金は買取価格',
+            ),
+            priceOn: dateOf('prices の priceOn').describe(
+              'いつの値段か。終値なら、その取引の日。今日までの日。調べた日ではない',
+            ),
+            currency: currencySchema.optional(),
+            priceChecked: z
+              .boolean('prices の priceChecked は true か false にしてください')
+              .optional()
+              .describe('priceJump で断られ、単位と桁と銘柄を調べ直して正しかったときだけ true'),
+          },
+          PRICE_UPDATE,
+        ),
+        PRICES,
+      )
+      .min(1, PRICES)
+      .max(MAX_PRICE_UPDATES, PRICES)
+      .refine((prices) => new Set(prices.map(({ id }) => id)).size === prices.length, PRICES)
+      .describe('分かった値段だけを並べる。分からないものは入れない'),
+  },
+  '使える引数は prices だけです',
+);
+
 // リマインダーの道具 (docs/stage-8.md の「権限」)
 
 const REMINDER_ID = 'id は、find_reminders が返した id を渡してください';

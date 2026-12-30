@@ -62,7 +62,7 @@ import {
   removeNote,
   removePayment,
   removePurchase,
-  removeQuote,
+  removeShownQuote,
   removeStock,
   removeTrade,
   reopenRound,
@@ -81,7 +81,7 @@ import {
   replaceStock,
   replaceTrade,
   setDividends,
-  setQuote,
+  setShownQuote,
   sortForeign,
   type ForeignType,
   splitLot,
@@ -170,6 +170,7 @@ const benefitResult = (changed: Product | BenefitProblem): Product | WriteProble
 export function createEntries({
   amend: put,
   now,
+  shown: shownOf = (_id, product) => product,
 }: {
   /** いま端末にある記録を変えて、送信待ちに置く */
   readonly amend: (
@@ -177,6 +178,8 @@ export function createEntries({
     decide: (product: Product) => Product | WriteProblem,
   ) => Result;
   readonly now: () => number;
+  /** 値段の記録を合わせた、画面に見せている形。渡さなければ、記録のまま */
+  readonly shown?: (productId: string, product: Product) => Product;
 }) {
   /** 読めない形になるものは、送る前に断る。送ると、どの端末でも記録ごと開けなくなる */
   const amend: typeof put = (productId, decide) =>
@@ -208,11 +211,14 @@ export function createEntries({
   const changeQuote = (
     productId: string,
     seen: Quote,
-    decide: (product: Product) => Product | WriteProblem,
+    decide: (product: Product, shown: Product) => Product | WriteProblem,
   ): Result =>
-    amend(productId, (product) =>
-      isEqual(itemValue(product, quoteKey(seen)).value, seen) ? decide(product) : 'changed',
-    );
+    amend(productId, (product) => {
+      const shown = shownOf(productId, product);
+      return isEqual(itemValue(shown, quoteKey(seen)).value, seen)
+        ? decide(product, shown)
+        : 'changed';
+    });
 
   /** 見せていた、値段を待っている日から変わっていなければ変える */
   const changeAsked = (
@@ -501,17 +507,20 @@ export function createEntries({
 
     /** 値段を入れる。同じ日のものがあれば、置き換える */
     addQuote: (productId: string, quote: Pick<Quote, 'on' | 'price'>): Result =>
-      amend(productId, (product) =>
-        assetResult(setQuote(product, { ...quote, checkedAt: now() }, now())),
-      ),
+      amend(productId, (product) => {
+        const shown = shownOf(productId, product);
+        return assetResult(setShownQuote(product, shown, { ...quote, checkedAt: now() }, now()));
+      }),
 
     editQuote: (productId: string, seen: Quote, quote: Pick<Quote, 'on' | 'price'>): Result =>
-      changeQuote(productId, seen, (product) =>
-        assetResult(setQuote(product, { ...quote, checkedAt: now() }, now(), seen.on)),
+      changeQuote(productId, seen, (product, shown) =>
+        assetResult(setShownQuote(product, shown, { ...quote, checkedAt: now() }, now(), seen.on)),
       ),
 
     removeQuote: (productId: string, seen: Quote): Result =>
-      changeQuote(productId, seen, (product) => removeQuote(product, seen.on, now())),
+      changeQuote(productId, seen, (product, shown) =>
+        removeShownQuote(product, shown, seen.on, now()),
+      ),
 
     /** 変動金利の債券の、新しい利率。同じ利率でも、確かめたことになる */
     setBondRate: (productId: string, seen: number, rate: number): Result =>

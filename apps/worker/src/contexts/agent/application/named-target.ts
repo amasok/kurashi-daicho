@@ -9,6 +9,7 @@ import {
 import { openCursorWithState, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import { priceShower, type ShowPrices } from './price-sheets.ts';
 import { openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { type AnyProduct, HIDDEN, type LimitedKind, openProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
@@ -105,8 +106,10 @@ export async function searchByName(
   const same = found.filter(({ product }) => isSame(product));
   const similar = found.filter(({ product }) => isSimilar(product));
   const today = dateInJapan(at);
+  const shown = [...same, ...similar].map(({ product }) => product);
+  const show = await priceShower(products, session, keys, shown, at);
   const summaries = (some: readonly Opened[]) =>
-    some.map((each) => summaryOf(each.sealed, each.product, today));
+    some.map(({ sealed, product }) => summaryOf(sealed, show(sealed.id, product), today));
 
   const sameIds = new Set([
     ...(place.sameId === undefined ? [] : [place.sameId]),
@@ -170,7 +173,12 @@ export async function recordInto<
   keys: VaultKeys,
   { id, opened: found, isTarget = () => true }: Target,
   at: number,
-  plan: (product: Product, sealed: SealedProduct) => RecordPlan<Refusal, Answer, Done>,
+  /** `show` は、見せるものに、まとめて入れた値段を合わせる */
+  plan: (
+    product: Product,
+    sealed: SealedProduct,
+    show: ShowPrices,
+  ) => RecordPlan<Refusal, Answer, Done>,
   /** 記録を入れられない種類なら、断る理由 */
   refusalOf: (product: AnyProduct) => Refusal | undefined,
   shows?: readonly LimitedKind[],
@@ -193,7 +201,8 @@ export async function recordInto<
     if (!isTarget(product)) return { refusal: 'busy' };
     if (!isEditable(product)) return { refusal: 'unreadable' };
 
-    const planned = plan(product, sealed);
+    const show = await priceShower(products, session, keys, [product], at);
+    const planned = plan(product, sealed, show);
     if ('refusal' in planned) return planned;
     if ('answer' in planned) return planned.answer;
     const written = await writeEdit(dependencies, session, token, keys, {
@@ -247,6 +256,7 @@ export async function recordToNamed<
       sealed: SealedProduct,
       at: number,
       today: CalendarDate,
+      show: ShowPrices,
     ) => RecordPlan<Refusal, Answer, Done>;
     /** いつもは見せない種類のうち、記録を入れるもの */
     readonly shows?: readonly LimitedKind[];
@@ -265,7 +275,7 @@ export async function recordToNamed<
   const record = (target: Target) =>
     recordInto(
       ...([dependencies, session, token, keys, target, at] as const),
-      (product, sealed) => plan(product, sealed, at, today),
+      (product, sealed, show) => plan(product, sealed, at, today, show),
       (product) => (holds(product) ? undefined : otherwise),
       shows,
     );

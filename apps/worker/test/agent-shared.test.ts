@@ -249,6 +249,7 @@ describe('今までのトークン', () => {
         'update_product',
         'list_stale_assets',
         'update_assets',
+        'update_prices',
       ],
     ]);
     expect(JSON.stringify(tools)).not.toMatch(/"vault"|list_vaults|person|ほかの保管庫/);

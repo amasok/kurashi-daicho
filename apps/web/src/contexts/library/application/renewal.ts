@@ -1,9 +1,10 @@
-import { filesInUse } from '@torisetsu/domain/library';
+import { filesInUse, type Product } from '@torisetsu/domain/library';
 import { written } from './held.ts';
 import { isPending } from './outbox.ts';
 import { type LibraryApi, LibraryError, type ProductState } from './ports.ts';
-import { sealRecord } from './records.ts';
+import { resealRecord, sealRecord } from './records.ts';
 import { editable, hasUnread, type Shelf, type Shown } from './shelf.ts';
+import { isHiddenRecord } from './shown-prices.ts';
 
 /** 1 日に書き直す数。1 日に書ける数を、使い切らないようにする */
 export const DAILY_RENEWALS = 100;
@@ -24,7 +25,8 @@ const isOld = (shelf: Shelf, shown: Shown): shown is Old => {
     copy.state.keyVersion < shelf.vault.keyVersion &&
     !isPending(shown) &&
     !hasUnread(shown) &&
-    editable(contents.copy) !== null
+    // 値段の記録は、画面では直さないが、中身のまま書き直すことはできる
+    (editable(contents.copy) !== null || isHiddenRecord(shown))
   );
 };
 
@@ -60,16 +62,19 @@ export async function renewRecords(
     if (!shown || !isOld(shelf, shown) || skipped.has(id)) continue;
     if (!(await take())) return { wrote, spent: true };
     const { generation, state } = shown.copy;
-    const product = editable(shown.contents.copy);
+    const product = shown.contents.copy?.product;
     if (!product) continue;
     const version = state.version + 1;
-    const sealed = await sealRecord(shelf.vault, id, version, product);
+    const sealed = isHiddenRecord(shown)
+      ? await resealRecord(shelf.vault, id, state, shelf.vault, id, version)
+      : await sealRecord(shelf.vault, id, version, product);
+    if (!sealed) continue;
     try {
       await api.put(shelf.vault.id, {
         ...{ productId: id, generation, writeId: crypto.randomUUID() },
         baseVersion: state.version,
         ...{ keyVersion: sealed.keyVersion, record: sealed.record },
-        fileIds: filesInUse(product).map((file) => file.id),
+        fileIds: filesInUse(product as Product).map((file) => file.id),
         deleted: product.deletedAt !== undefined,
       });
     } catch (error) {

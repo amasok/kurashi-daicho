@@ -25,6 +25,7 @@ import { fuelOf } from './fuel.ts';
 import { entriesOf, payingNow, shownKind, unknownNow } from './entries.ts';
 import { rateNow } from './rates.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
+import { priceShower } from './price-sheets.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
 import {
   type AnyProduct,
@@ -110,10 +111,18 @@ export async function findProducts(
     opened.map(({ product }) => product),
     today,
   );
-  const found = opened
-    .flatMap(({ sealed, product }) =>
-      product && matches(product, filter, today) ? [summaryOf(sealed, product, today, rate)] : [],
-    )
+  const matched = opened.flatMap(({ sealed, product }) =>
+    product && matches(product, filter, today) ? [{ sealed, product }] : [],
+  );
+  const show = await priceShower(
+    products,
+    session,
+    keys,
+    matched.map(({ product }) => product),
+    at,
+  );
+  const found = matched
+    .map(({ sealed, product }) => summaryOf(sealed, show(sealed.id, product), today, rate))
     // 目安の計算は重いので、2 度しない
     .filter((summary) => !careSoon || summary.careSoon);
   const unreadable = opened.filter(({ product }) => !product).length;
@@ -141,13 +150,13 @@ export async function getProduct(
     return { refusal: await sessions.whyClosed(session, at) } satisfies Refused;
   }
   if (!sealed || sealed.deleted) return { refusal: 'not-found' } satisfies Refused;
-  const product = await openProduct(session, await openVaultKeys(session, token), sealed, [
-    'asset',
-  ]);
+  const keys = await openVaultKeys(session, token);
+  const product = await openProduct(session, keys, sealed, ['asset']);
   if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
   if (!product) return { refusal: 'unreadable' } satisfies Refused;
   const today = dateInJapan(at);
-  return detailOf(sealed, product, today, await rateNow(rates, [product], today));
+  const show = await priceShower(products, session, keys, [product], at);
+  return detailOf(sealed, show(id, product), today, await rateNow(rates, [product], today));
 }
 
 /** 開けないものは、`product` が undefined になる。見せないものは、並びに入れない */

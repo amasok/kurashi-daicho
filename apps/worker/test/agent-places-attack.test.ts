@@ -91,6 +91,7 @@ async function everyCall(
       'write',
     ],
     ['update_assets', { updates: [{ id: stock, price: 2700, priceOn: '2026-12-25' }] }, 'write'],
+    ['update_prices', { prices: [{ id: stock, price: 2710, priceOn: '2026-12-25' }] }, 'write'],
     ['update_product', { id: plain, version: 1, maker: '架空電機' }, 'write'],
     ['add_reminder', { ...DAILY, name: '架空の掃除' }, 'write'],
     ['update_reminder', { id: edited, version: 1, name: '違う文' }, 'write'],

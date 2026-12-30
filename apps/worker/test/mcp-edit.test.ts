@@ -394,6 +394,7 @@ describe('許可', () => {
         'update_product',
         'list_stale_assets',
         'update_assets',
+        'update_prices',
       ],
     ],
     [{ canAdd: false, canDelete: true }, ['delete_product']],
@@ -410,6 +411,7 @@ describe('許可', () => {
         'delete_product',
         'list_stale_assets',
         'update_assets',
+        'update_prices',
       ],
     ],
   ])('%j では、書く道具は %j だけ。ほかは、ない道具と同じに断る', async (permissions, allowed) => {
