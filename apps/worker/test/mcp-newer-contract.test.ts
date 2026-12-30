@@ -29,10 +29,10 @@ const CONTRACT = {
   ],
 };
 
-async function read(format: number) {
+async function read(format: number, fields: object = {}) {
   const { server, browser, account, library } = await setUp();
   const agent = new Agent(server, (await connect(browser, account)).text);
-  const id = await addProduct(library, account, { ...CONTRACT, format });
+  const id = await addProduct(library, account, { ...CONTRACT, format, ...fields });
   const found = await agent.result('find_products', {});
   const got = await agent.result('get_product', { id });
   expect([found.isError, got.isError, got.isError && got.text]).toEqual([false, false, false]);
@@ -57,4 +57,15 @@ it('いまの形の契約は、今までどおり額を返し、印を付けな�
   expect(found).toContain('"amount":777002');
   for (const shown of ['777001', '777002', '777003', '"estimate"']) expect(got).toContain(shown);
   expect(found + got).not.toContain('amountsUnknown');
+});
+
+it.each([
+  ['解約した', { disposedOn: '2026-03-01' }, true],
+  ['支払いを消した', { payments: [] }, true],
+  ['額が 1 つもない', { payments: [], history: [] }, false],
+])('%s契約は、一覧に印を付けない。詳細は、額を外したときだけ付ける', async (_, fields, marked) => {
+  const { found, got } = await read(3, fields);
+  expect(found).not.toContain('amountsUnknown');
+  expect(got.includes('"amountsUnknown":true')).toBe(marked);
+  expect(got).not.toContain('777');
 });

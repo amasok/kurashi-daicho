@@ -22,7 +22,7 @@ import { assetOf, assetSummary, holdsAsset } from './assets.ts';
 import { careOf, careSoonOf } from './care.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { fuelOf } from './fuel.ts';
-import { entriesOf, payingNow, shownKind, shownUnknownAmounts } from './entries.ts';
+import { entriesOf, payingNow, shownKind, unknownNow } from './entries.ts';
 import { rateNow } from './rates.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
@@ -233,7 +233,6 @@ function headOf({ id, version }: Head, product: AnyProduct) {
     purchasedOn,
     disposedOn,
     manual,
-    ...shownUnknownAmounts(product),
   } as const;
 }
 
@@ -248,6 +247,7 @@ export const summaryOf = (
   warrantyExpiresOn: nearestWarranty(product, today)?.expiresOn,
   nextDeadline: nearestDeadline(product, today),
   payments: payingNow(product, today),
+  ...unknownNow(product, today),
   outlook: outlookSummary(product, today),
   careSoon: careSoonOf(product, today),
   ...assetSummary(product, today, rate),

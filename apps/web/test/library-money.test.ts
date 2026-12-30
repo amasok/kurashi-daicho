@@ -186,11 +186,11 @@ it('新しい版が書いた契約の額は、合計にも内訳にも値上げ�
 });
 
 it('新しい版が書いた契約の額は、書き出しの表で円にしない。JSON には残る', async () => {
-  const exportOf = async (format: number) => {
+  const exportOf = async (format: number, part: object = {}) => {
     const { product } = entry(
       '海外の動画',
       { 月額: [['2026-01-01', 777, 1]] },
-      { kind: 'contract', format },
+      { kind: 'contract', format, ...part },
     );
     return exportedBy(
       exportProducts(personalOnly([{ id: 'r1', product }]), Date.parse(TODAY), () => {
@@ -206,4 +206,7 @@ it('新しい版が書いた契約の額は、書き出しの表で円にしな�
   const known = await exportOf(1);
   expect(known.csv).toContain('月額 777 円 (1 か月ごと)');
   expect(known.csv).not.toContain('アプリを新しくしてから');
+  // もう払っていないものは、いまの金額がない
+  const ended = await exportOf(3, { disposedOn: '2026-02-01' });
+  expect(ended.csv).not.toMatch(/777|アプリを新しくしてから/);
 });

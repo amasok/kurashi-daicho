@@ -34,6 +34,7 @@ import {
   warrantyExpiry,
   type WarrantyType,
   WRAPPER_NAMES,
+  unknownPayments,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText } from './asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
@@ -477,8 +478,7 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
           ({ payment, amount, every }) =>
             `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)`,
         )
-        .join('\n') +
-        (!isKnownFormat(product) && (product.payments ?? []).length > 0 ? UPDATE_FIRST : ''),
+        .join('\n') + (unknownPayments(product, today) > 0 ? UPDATE_FIRST : ''),
     product.disposedOn,
     howText(disposalOf(product)?.how),
     disposalOf(product)?.amount,

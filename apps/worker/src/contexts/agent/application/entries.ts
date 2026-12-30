@@ -33,6 +33,7 @@ import {
   renewDeadline,
   sameToAgent,
   twinsOf,
+  unknownPayments,
 } from '@torisetsu/domain/library';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
@@ -80,8 +81,10 @@ export function payingNow(product: AnyProduct, today: CalendarDate) {
 }
 
 /** 新しい版が書いた支払いは、額の単位 (通貨など) が分からない。円とみなして渡さず、払っていないとも思わせない */
-export const shownUnknownAmounts = (product: AnyProduct) =>
-  !isKnownFormat(product) && (product.payments ?? []).length > 0 ? { amountsUnknown: true } : {};
+const UNKNOWN_AMOUNTS = { amountsUnknown: true } as const;
+/** 一覧に付ける印。いま払っているものだけを返すので、止めたものと手放したものには付けない */
+export const unknownNow = (product: AnyProduct, today: CalendarDate) =>
+  unknownPayments(product, today) > 0 ? UNKNOWN_AMOUNTS : {};
 
 export function entriesOf(product: AnyProduct, today: CalendarDate) {
   const { cancellation, history } = product;
@@ -89,7 +92,12 @@ export function entriesOf(product: AnyProduct, today: CalendarDate) {
   const disposal = disposalOf(product);
   /** 額を円として渡してよいか。支払いの `amount` は、`currentPrice` が同じ決まりで外す */
   const isKnown = isKnownFormat(product);
+  const isLeftOut =
+    !isKnown &&
+    ((product.payments ?? []).length > 0 ||
+      (history ?? []).some(({ amount }) => amount !== undefined));
   return {
+    ...(isLeftOut && UNKNOWN_AMOUNTS),
     deadlines: product.deadlines?.map((deadline) => {
       const { id, name, dueOn, months } = deadline;
       const action = actionOf(deadline);
