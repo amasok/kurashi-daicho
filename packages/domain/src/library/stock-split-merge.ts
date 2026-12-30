@@ -92,9 +92,14 @@ function withSameSplits(all: Versions): Versions {
         !other.stockSplits?.some(({ id }) => id === split.id) &&
         (isKnown(split) ?? false) === known,
     );
-  // 両方が新しく入れたか、両方が日付を直した。相手の日付にする
+  // 両方が新しく入れたか、両方が日付を直した。相手の日付にする。元の分割が両方から消えていれば、離れていても同じもの
+  const moved = (all.base?.stockSplits ?? []).filter(
+    ({ id }) => ![mine, theirs].some((side) => side.stockSplits?.some((each) => each.id === id)),
+  );
+  const isSame = (a: StockSplit, b: StockSplit) =>
+    isNear(a, b) || (isSameRatio(a, b) && moved.some((old) => isSameRatio(a, old)));
   for (const split of onlyIn(mine, theirs, false)) {
-    const same = nearest(onlyIn(theirs, mine, false), split, isNear);
+    const same = nearest(onlyIn(theirs, mine, false), split, isSame);
     if (same) mine = withSplitAt(mine, split, same);
   }
   // 片方だけが日付を直した。離れた日に直しても、比率が同じなら、同じ分割

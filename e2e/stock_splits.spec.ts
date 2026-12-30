@@ -106,6 +106,10 @@ test('分割と併合を入れ、前と後を確かめ、予定を消し、取�
   await fill(page, { '分割の直後の数（株）': '11' });
   await expect(lots(page)).toContainText('11 株');
   await look(page, '05-fraction');
+  // 権利落ち日を過ぎていれば、効力が出る日が明日でも、すぐ反映するので、同じように確かめる
+  await fill(page, { 効力が出る日: await dayFrom(page, 1) });
+  await expect(count).toHaveValue('10');
+  await expect(page.getByLabel(/もう分割の後の数/)).toBeVisible();
   await button(page, '戻る').click();
 
   await splits(page)

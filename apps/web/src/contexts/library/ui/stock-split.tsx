@@ -15,6 +15,7 @@ import { stockSplitProblem } from '../application/entries.ts';
 import type { WriteProblem } from '../application/state.ts';
 import {
   hasOldDividends,
+  isPlannedSplit,
   type LotPreview,
   previewStockSplit,
   type SeenStockSplits,
@@ -155,7 +156,7 @@ function StockSplitForm({
   );
   const split = toStockSplit(input, product, today);
   const on = parseCalendarDate(input.on);
-  const isComing = on !== undefined && on > today;
+  const isComing = on !== undefined && isPlannedSplit(product, { on }, today);
   const previewOf = (read: ReturnType<typeof toStockSplit>) =>
     typeof read === 'string' ? undefined : previewStockSplit(product, read, before?.id, today);
   const tried = previewOf(split);

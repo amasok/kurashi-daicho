@@ -11,6 +11,7 @@ import {
 } from '@torisetsu/domain/library';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  isPlannedSplit,
   previewStockSplit,
   seenStockSplits,
   type StockSplitFields,
@@ -84,6 +85,18 @@ describe('入力', () => {
       [{ quantity: 33, average: 2500 }, { quantity: 3, average: 25_000 }, '3'],
     ]);
     expect(preview.dividends).toEqual([{ id: '000000000003', month: 6, before: 45, after: 450 }]);
+  });
+
+  it('権利落ち日を過ぎていれば、効力が出る日が先でも、端数の数を入れて外せる', () => {
+    // 1 月 18 日の権利落ち日は 14 日、20 日の権利落ち日は 18 日
+    expect(isPlannedSplit(STOCK, { on: day('2027-01-18') }, TODAY)).toBe(false);
+    expect(isPlannedSplit(STOCK, { on: day('2027-01-20') }, TODAY)).toBe(true);
+    const part = { on: '2027-01-18', from: '10', to: '1', counts: { [MIO]: '4' } };
+    const input = read({ ...part, excluded: [HARUTO] });
+    if (typeof input === 'string') throw new Error(input);
+    const preview = previewStockSplit(STOCK, input, undefined, TODAY);
+    if (!preview || typeof preview === 'string') throw new Error(preview);
+    expect(preview.lots).toMatchObject([{ isExcluded: true }, { after: { quantity: 4 } }]);
   });
 
   it('先の日付なら、それより前の予定を当てた数から始める', () => {

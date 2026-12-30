@@ -106,6 +106,13 @@ export function stockSplitFields(
 const countText = (asset: Asset | undefined, quantity: number): string =>
   quantity === 0 ? '0' : quantityText(asset, quantity);
 
+/** 数が変わる日が、まだ来ていないか。日本株は、効力が出る日より前の権利落ち日に変わる */
+export const isPlannedSplit = (
+  product: Pick<Product, 'asset'>,
+  split: Pick<StockSplit, 'on'>,
+  today: CalendarDate,
+): boolean => splitPriceDay(product, split) > today;
+
 /** 小数の比率 (1 → 1.5) は、整数の比率にする */
 const SCALE = 10_000;
 function readRatio({ from, to }: StockSplitFields) {
@@ -130,7 +137,7 @@ export function toStockSplit(
   const ratio = readRatio(fields);
   if (!ratio) return 'to';
   const { keepsDividends } = fields;
-  if (splitPriceDay(product, { on }) > today) return { on, ...ratio, keepsDividends };
+  if (isPlannedSplit(product, { on }, today)) return { on, ...ratio, keepsDividends };
   const chosen: { id: string; quantity?: number }[] = [];
   for (const lot of lots) {
     if (!isBeforeSplit(product, lot, { on }) || fields.excluded.includes(lot.id)) continue;
@@ -175,7 +182,7 @@ export function previewStockSplit(
   today: CalendarDate,
 ): SplitPreview | StockSplitProblem | undefined {
   if (!isKnownFormat(product)) return undefined;
-  const isPlanned = splitPriceDay(product, input) > today;
+  const isPlanned = isPlannedSplit(product, input, today);
   const written = { today: isPlanned ? input.on : today, now: product.editedAt };
   const old = product.stockSplits?.find((split) => split.id === id);
   // 先の日付なら、それより前の予定を当てた後の数から始める

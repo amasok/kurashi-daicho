@@ -465,6 +465,14 @@ describe('2 台で日付を直しても、2 回当てない', () => {
     const after = both(recorded, far, done(markSplitBenefits(recorded, NOW)));
     expect(held(after)[0]?.quantity).toBe(5000);
   });
+  it('両方が、離れた別々の日に直した', () => {
+    const [early, late] = ['2026-11-20', '2026-12-29'].map((on) =>
+      done(replaceStockSplit(recorded, ID, { ...ONE_TO_FIVE, on: date(on) }, at)),
+    );
+    const after = merged(recorded, must(early), must(late));
+    expect(after.stockSplits).toMatchObject([{ on: '2026-12-29' }]);
+    expect(held(after)[0]?.quantity).toBe(5000);
+  });
   it('違う比率で、近い日付に新しく入れたら聞き、どちらを選んでも 1 回分', () => {
     const versions = { base: stock, mine: split(stock), theirs: split(stock, { on: NEXT, to: 3 }) };
     const result = mergeProducts(versions);
