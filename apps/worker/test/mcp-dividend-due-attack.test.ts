@@ -110,6 +110,29 @@ describe('「値段の更新だけ」のトークンの、答えの差', () => {
   });
 });
 
+describe('入った配当を、繰り返し送る・範囲の外から送る', () => {
+  const record = { id: '000000000008', on: '2026-12-05', amount: 46, received: 261_679 };
+
+  it('人が手取りを足した記録と同じ日と額は、何度送っても書かない', async () => {
+    const { update, saved } = await start({ ...STOCK, dividendLog: [record] });
+    for (let times = 0; times < 2; times += 1) {
+      expect(await update(paid())).toContain('"unchanged":true');
+    }
+    expect((await saved()).dividendLog).toEqual([record]);
+  });
+
+  it('「値段の更新だけ」は、同じ記録があってもなくても、同じ断り方', async () => {
+    const { add, priced, update, id } = await start();
+    const recorded = await add({ ...STOCK, dividendLog: [record] });
+    const texts: string[] = [];
+    for (const target of [id, recorded]) {
+      texts.push(await update(paid(), priced, target));
+    }
+    expect(texts[0]).toContain('何も書いていません');
+    expect(texts[1]).toBe(texts[0]);
+  });
+});
+
 describe('日本の日付の境目', () => {
   const monthly = [{ id: '000000000003', month: 10, amount: 40, checkedAt: Date.UTC(2026, 11, 1) }];
 

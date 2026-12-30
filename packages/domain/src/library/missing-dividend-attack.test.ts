@@ -110,6 +110,11 @@ describe('記録の当て方を、総当たりする', () => {
   });
 });
 
+it('間の月の 1 件の記録で、両隣の月を両方は満たさない', () => {
+  const dividends = [round(5), round(7)];
+  expect(monthsOf({ dividends, dividendLog: logOf(['2026-06-10']) }, '2026-07-20')).toHaveLength(1);
+});
+
 describe('細工した記録', () => {
   const split = (on: string, from: number, to: number, n: number): StockSplit => ({
     ...{ id: id(n), on: day(on), from, to, done: true },
