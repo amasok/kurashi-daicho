@@ -33,6 +33,7 @@ import {
   waitlistResponseSchema,
   type WithdrawRequest,
 } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES, REGISTRATION_ROUTES, urlOf } from '@torisetsu/contract/routes';
 import type { VaultKeyWrap } from '../../vault/index.ts';
 import {
   ApiError,
@@ -44,12 +45,6 @@ import {
 } from '../application/ports.ts';
 import { fromBase64Url, toBase64Url } from './base64-url.ts';
 import type { Http } from './http.ts';
-
-const ROOT = '/api/identity';
-const PASSKEYS = `${ROOT}/passkeys`;
-const PEOPLE = `${ROOT}/people`;
-const WAITLIST = `${ROOT}/waitlist`;
-const WAITING = `${PEOPLE}/waitlist`;
 
 export function identityApi(
   http: Http,
@@ -75,44 +70,48 @@ export function identityApi(
   return {
     async session() {
       try {
-        return toSession(await http.get(`${ROOT}/session`));
+        return toSession(await http.get(urlOf(IDENTITY_ROUTES.session)));
       } catch (error) {
         if (error instanceof ApiError && error.code === 'unauthenticated') return null;
         throw error;
       }
     },
     async requestEmailCode(email) {
-      const body = await http.post(`${ROOT}/email-codes`, { email });
-      return requestEmailCodeResponseSchema.parse(body).requestId;
+      const body = await http.post(urlOf(IDENTITY_ROUTES.requestEmailCode), { email });
+      return readBody(requestEmailCodeResponseSchema, body).requestId;
     },
     verifyEmailCode: async (requestId, code) =>
-      toSession(await http.post(`${ROOT}/email-codes/verify`, { requestId, code })),
+      toSession(await http.post(urlOf(IDENTITY_ROUTES.verifyEmailCode), { requestId, code })),
     async register({ email, ...account }) {
       const request: RegisterRequest = { ...newAccountBody(account), email };
-      return toSession(await http.post('/api/registration', request));
+      return toSession(await http.post(urlOf(REGISTRATION_ROUTES.register), request));
     },
     confirmReset: async (account) =>
-      toSession(await http.post('/api/registration/reset', newAccountBody(account))),
-    resetStatus: async () => resetResponseSchema.parse(await http.get(`${ROOT}/reset`)),
+      toSession(await http.post(urlOf(REGISTRATION_ROUTES.confirmReset), newAccountBody(account))),
+    resetStatus: async () =>
+      readBody(resetResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.resetStatus))),
     async requestReset() {
-      await http.post(`${ROOT}/reset`);
+      await http.post(urlOf(IDENTITY_ROUTES.requestReset));
     },
     openableAccounts: async () =>
-      openableAccountsResponseSchema.parse(await http.get(`${ROOT}/accounts`)).accounts,
+      readBody(openableAccountsResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.accounts)))
+        .accounts,
     async selectAccount(accountId) {
       const request: SelectAccountRequest = { accountId };
-      return toSession(await http.post(`${ROOT}/accounts/select`, request));
+      return toSession(await http.post(urlOf(IDENTITY_ROUTES.selectAccount), request));
     },
-    standing: async () => accountStandingSchema.parse(await http.get(`${ROOT}/standing`)),
+    standing: async () =>
+      readBody(accountStandingSchema, await http.get(urlOf(IDENTITY_ROUTES.standing))),
     async recoveryKeyWrap() {
-      const body = await http.get(`${ROOT}/recovery-key`);
-      const { version, wrap } = recoveryKeyWrapResponseSchema.parse(body);
+      const body = await http.get(urlOf(IDENTITY_ROUTES.recoveryKey));
+      const { version, wrap } = readBody(recoveryKeyWrapResponseSchema, body);
       return { version, wrap: fromBase64Url(wrap) };
     },
     vaultKeyWraps,
-    unlockChallenge: async () => toChallenge(await http.post(`${ROOT}/unlock/challenges`)),
+    unlockChallenge: async () =>
+      toChallenge(await http.post(urlOf(IDENTITY_ROUTES.unlockChallenge))),
     unlockWithDevice: async (proof) =>
-      toSession(await http.post(`${ROOT}/unlock/device`, proofBody(proof))),
+      toSession(await http.post(urlOf(IDENTITY_ROUTES.unlockWithDevice), proofBody(proof))),
     async unlockWithAuthKey(authKey, device, cancelWithdrawal) {
       const request: UnlockWithAuthKeyRequest = {
         authKey: toBase64Url(authKey),
@@ -120,11 +119,15 @@ export function identityApi(
         // 1 つ前のサーバーは、知らない項目を断る。要るときだけ付ける
         ...(cancelWithdrawal && { cancelWithdrawal }),
       };
-      return toSession(await http.post(`${ROOT}/unlock/auth-key`, request));
+      return toSession(await http.post(urlOf(IDENTITY_ROUTES.unlockWithAuthKey), request));
     },
-    passkeys: async () => passkeysResponseSchema.parse(await http.get(PASSKEYS)),
+    passkeys: async () =>
+      readBody(passkeysResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.passkeys))),
     async passkeyKeyWraps() {
-      const body = passkeyKeyWrapsResponseSchema.parse(await http.get(`${PASSKEYS}/key-wraps`));
+      const body = readBody(
+        passkeyKeyWrapsResponseSchema,
+        await http.get(urlOf(IDENTITY_ROUTES.passkeyKeyWraps)),
+      );
       const passkeys = body.passkeys.map(({ id, keyWrap }) => ({
         id,
         keyWrap: fromBase64Url(keyWrap),
@@ -132,8 +135,8 @@ export function identityApi(
       return { rpId: body.rpId, passkeys };
     },
     async passkeyRegistrationChallenge() {
-      const body = await http.post(`${PASSKEYS}/challenges`);
-      const { challenge, ...rest } = passkeyRegistrationChallengeResponseSchema.parse(body);
+      const body = await http.post(urlOf(IDENTITY_ROUTES.passkeyChallenge));
+      const { challenge, ...rest } = readBody(passkeyRegistrationChallengeResponseSchema, body);
       return { ...rest, challenge: fromBase64Url(challenge) };
     },
     async addPasskey(authKey, challenge, { attestation, place, keyWrap }) {
@@ -145,11 +148,11 @@ export function identityApi(
         label: place === 'external' ? place : deviceLabel,
         keyWrap: keyWrap && toBase64Url(keyWrap),
       };
-      await http.post(PASSKEYS, request);
+      await http.post(urlOf(IDENTITY_ROUTES.addPasskey), request);
     },
     async removePasskey(authKey, id) {
       const request: RemovePasskeyRequest = { authKey: toBase64Url(authKey), passkeyId: id };
-      await http.post(`${PASSKEYS}/remove`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.removePasskey), request);
     },
     async replaceRecoveryKey(authKey, version, wrap) {
       const request: ReplaceRecoveryKeyRequest = {
@@ -157,22 +160,22 @@ export function identityApi(
         version,
         wrap: toBase64Url(wrap),
       };
-      await http.post(`${ROOT}/recovery-key`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.replaceRecoveryKey), request);
     },
     async removeDevice(authKey, id) {
       const request: RemoveDeviceRequest = { authKey: toBase64Url(authKey), deviceId: id };
-      await http.post(`${ROOT}/devices/remove`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.removeDevice), request);
     },
     async endOtherSessions(authKey) {
       const request: EndOtherSessionsRequest = { authKey: toBase64Url(authKey) };
-      await http.post(`${ROOT}/sessions/end-others`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.endOtherSessions), request);
     },
     async requestEmailChangeCode(email) {
-      const body = await http.post(`${ROOT}/email-change/codes`, { email });
-      return requestEmailCodeResponseSchema.parse(body).requestId;
+      const body = await http.post(urlOf(IDENTITY_ROUTES.requestEmailChangeCode), { email });
+      return readBody(requestEmailCodeResponseSchema, body).requestId;
     },
     async checkEmailChangeCode(requestId, code) {
-      await http.post(`${ROOT}/email-change/codes/verify`, { requestId, code });
+      await http.post(urlOf(IDENTITY_ROUTES.verifyEmailChangeCode), { requestId, code });
     },
     async changeEmail(authKey, { requestId, code, email }) {
       const request: ChangeEmailRequest = {
@@ -181,22 +184,24 @@ export function identityApi(
         code,
         email,
       };
-      await http.post(`${ROOT}/email-change`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.changeEmail), request);
     },
     async withdraw(authKey) {
       const request: WithdrawRequest = { authKey: toBase64Url(authKey) };
-      await http.post(`${ROOT}/withdraw`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.withdraw), request);
     },
     restoreNeedsEmailCode: async () =>
-      restoreStatusResponseSchema.parse(await http.get(`${ROOT}/restore`)).emailCodeRequired,
+      readBody(restoreStatusResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.restoreStatus)))
+        .emailCodeRequired,
     async restoreAccount(authKey) {
       const request: RestoreAccountRequest = { authKey: toBase64Url(authKey) };
-      await http.post(`${ROOT}/restore`, request);
+      await http.post(urlOf(IDENTITY_ROUTES.restoreAccount), request);
     },
-    security: async () => securityResponseSchema.parse(await http.get(`${ROOT}/security`)),
+    security: async () =>
+      readBody(securityResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.security))),
     async passkeyLoginChallenge() {
-      const body = await http.post(`${PASSKEYS}/login/challenges`);
-      const { challenge, rpId } = passkeyLoginChallengeResponseSchema.parse(body);
+      const body = await http.post(urlOf(IDENTITY_ROUTES.passkeyLoginChallenge));
+      const { challenge, rpId } = readBody(passkeyLoginChallengeResponseSchema, body);
       return { rpId, challenge: fromBase64Url(challenge) };
     },
     async logInWithPasskey(challenge, assertion) {
@@ -205,29 +210,30 @@ export function identityApi(
         challenge: toBase64Url(challenge),
         passkey: { id, clientDataJSON, authenticatorData, signature, userHandle },
       };
-      return toSession(await http.post(`${PASSKEYS}/login`, request));
+      return toSession(await http.post(urlOf(IDENTITY_ROUTES.logInWithPasskey), request));
     },
     deviceStatusChallenge: async () =>
-      toChallenge(await http.post(`${ROOT}/device-status/challenges`)),
+      toChallenge(await http.post(urlOf(IDENTITY_ROUTES.deviceStatusChallenge))),
     async deviceStatus(accountId, proof) {
       const request: DeviceStatusRequest = { accountId, ...proofBody(proof), withStanding: true };
-      const body = await http.post(`${ROOT}/device-status`, request);
-      const { status, standing = null } = deviceStatusResponseSchema.parse(body);
+      const body = await http.post(urlOf(IDENTITY_ROUTES.deviceStatus), request);
+      const { status, standing = null } = readBody(deviceStatusResponseSchema, body);
       return { status, standing };
     },
     async logOut() {
-      await http.post(`${ROOT}/logout`);
+      await http.post(urlOf(IDENTITY_ROUTES.logOut));
     },
-    email: async () => accountResponseSchema.parse(await http.get(`${ROOT}/account`)).email,
+    email: async () =>
+      readBody(accountResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.account))).email,
     async account() {
-      const body = await http.get(`${ROOT}/account?with=operator`);
+      const body = await http.get(urlOf(IDENTITY_ROUTES.account, {}, { with: 'operator' }));
       // 1 つ前のサーバーは、運営者かどうかを答えない
-      const { email, operator = false } = accountResponseSchema.parse(body);
+      const { email, operator = false } = readBody(accountResponseSchema, body);
       return { email, isOperator: operator };
     },
     async waitlistOpen() {
       try {
-        await http.get(WAITLIST);
+        await http.get(urlOf(IDENTITY_ROUTES.waitlistOpen));
         return true;
       } catch (error) {
         if (error instanceof ApiError && error.code === 'closed') return false;
@@ -235,30 +241,40 @@ export function identityApi(
       }
     },
     async joinWaitlist(email) {
-      await http.post(WAITLIST, { email });
+      await http.post(urlOf(IDENTITY_ROUTES.joinWaitlist), { email });
     },
-    people: () => asOperator(async () => peopleResponseSchema.parse(await http.get(PEOPLE))),
+    people: () =>
+      asOperator(async () =>
+        readBody(peopleResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.people))),
+      ),
     addPerson: (authKey, email) =>
       asOperator(async () => {
-        await http.post(PEOPLE, { authKey: toBase64Url(authKey), email });
+        await http.post(urlOf(IDENTITY_ROUTES.addPerson), { authKey: toBase64Url(authKey), email });
       }),
     removePerson: (id) =>
       asOperator(async () => {
-        await http.post(`${PEOPLE}/remove`, { id });
+        await http.post(urlOf(IDENTITY_ROUTES.removePerson), { id });
       }),
     waitingPeople: () =>
-      asOperator(async () => waitlistResponseSchema.parse(await http.get(WAITING))),
+      asOperator(async () =>
+        readBody(waitlistResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.waitingPeople))),
+      ),
     waitingCount: () =>
       asOperator(
-        async () => waitingCountResponseSchema.parse(await http.get(`${WAITING}/count`)).count,
+        async () =>
+          readBody(waitingCountResponseSchema, await http.get(urlOf(IDENTITY_ROUTES.waitingCount)))
+            .count,
       ),
     approveWaiting: (authKey, id) =>
       asOperator(async () => {
-        await http.post(`${WAITING}/approve`, { authKey: toBase64Url(authKey), id });
+        await http.post(urlOf(IDENTITY_ROUTES.approveWaiting), {
+          authKey: toBase64Url(authKey),
+          id,
+        });
       }),
     dismissWaiting: (id) =>
       asOperator(async () => {
-        await http.post(`${WAITING}/dismiss`, { id });
+        await http.post(urlOf(IDENTITY_ROUTES.dismissWaiting), { id });
       }),
   };
 }
@@ -272,6 +288,16 @@ async function asOperator<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
+/** 形の違う応答も、決まった失敗にする。中身は例外に入れない */
+function readBody<T extends object>(
+  schema: { readonly safeParse: (body: unknown) => { readonly data?: T } },
+  body: unknown,
+): T {
+  const { data } = schema.safeParse(body);
+  if (!data) throw new ApiError('trouble');
+  return data;
+}
+
 function proofBody({ deviceId, challenge, signature }: DeviceProof) {
   return {
     deviceId,
@@ -281,9 +307,9 @@ function proofBody({ deviceId, challenge, signature }: DeviceProof) {
 }
 
 function toChallenge(body: unknown) {
-  return fromBase64Url(challengeResponseSchema.parse(body).challenge);
+  return fromBase64Url(readBody(challengeResponseSchema, body).challenge);
 }
 
 function toSession(body: unknown): Session {
-  return sessionResponseSchema.parse(body);
+  return readBody(sessionResponseSchema, body);
 }

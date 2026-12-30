@@ -19,6 +19,7 @@ import {
   type SiteImagesResponse,
   type UsageResponse,
 } from '@torisetsu/contract/library';
+import { LIBRARY_ROUTES } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import { type Context, Hono } from 'hono';
 import type { z } from 'zod';
@@ -107,7 +108,7 @@ export function libraryRoutes() {
     return next();
   });
 
-  routes.get('/vaults/:vault/products', async (c) => {
+  routes.get(LIBRARY_ROUTES.products.path, async (c) => {
     const { library, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -128,7 +129,7 @@ export function libraryRoutes() {
     });
   });
 
-  routes.put('/vaults/:vault/products/:product', async (c) => {
+  routes.put(LIBRARY_ROUTES.putProduct.path, async (c) => {
     const { library, opened } = c.var;
     const key = readKey(c.req.param());
     if (!key) return refuse(c, 'not-found');
@@ -154,7 +155,7 @@ export function libraryRoutes() {
     return c.json<PutProductResponse>({ version: baseVersion + 1 });
   });
 
-  routes.post('/vaults/:vault/products/:product/purge', async (c) => {
+  routes.post(LIBRARY_ROUTES.purgeProduct.path, async (c) => {
     const { library, opened } = c.var;
     const key = readKey(c.req.param());
     if (!key) return refuse(c, 'not-found');
@@ -164,7 +165,7 @@ export function libraryRoutes() {
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 
-  routes.post('/vaults/:vault/products/:product/move', async (c) => {
+  routes.post(LIBRARY_ROUTES.moveProduct.path, async (c) => {
     const { library, opened } = c.var;
     const from = readKey(c.req.param());
     if (!from) return refuse(c, 'not-found');
@@ -177,7 +178,7 @@ export function libraryRoutes() {
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 
-  routes.post('/vaults/:vault/files', async (c) => {
+  routes.post(LIBRARY_ROUTES.registerFile.path, async (c) => {
     const { library, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -188,7 +189,7 @@ export function libraryRoutes() {
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 
-  routes.get('/files/:file', async (c) => {
+  routes.get(LIBRARY_ROUTES.fileStatus.path, async (c) => {
     const { library, opened } = c.var;
     const fileId = idSchema.safeParse(c.req.param('file')).data;
     if (fileId === undefined) return refuse(c, 'not-found');
@@ -196,7 +197,7 @@ export function libraryRoutes() {
     return status ? c.json<FileStatusResponse>(status) : refuse(c, 'not-found');
   });
 
-  routes.delete('/files/:file', async (c) => {
+  routes.delete(LIBRARY_ROUTES.removeFile.path, async (c) => {
     const { library, opened } = c.var;
     const fileId = idSchema.safeParse(c.req.param('file')).data;
     if (fileId === undefined) return refuse(c, 'not-found');
@@ -205,7 +206,7 @@ export function libraryRoutes() {
   });
 
   // 本文は 1 バイトも JavaScript で触らず、R2 へ流す
-  routes.put('/files/:file/chunks/:number', async (c) => {
+  routes.put(LIBRARY_ROUTES.putChunk.path, async (c) => {
     const { library, opened } = c.var;
     const chunk = readChunkKey(c.req.param());
     if (!chunk) return refuse(c, 'not-found');
@@ -217,7 +218,7 @@ export function libraryRoutes() {
     return outcome === 'done' ? c.body(null, 204) : refuse(c, outcome);
   });
 
-  routes.get('/files/:file/chunks/:number', async (c) => {
+  routes.get(LIBRARY_ROUTES.chunk.path, async (c) => {
     const { library, opened } = c.var;
     const chunk = readChunkKey(c.req.param());
     if (!chunk) return refuse(c, 'not-found');
@@ -227,7 +228,7 @@ export function libraryRoutes() {
   });
 
   // 中身は保存せず、1 バイトも JavaScript で触らずに流す。先頭だけは、PDF かを確かめる
-  routes.post('/manuals', async (c) => {
+  routes.post(LIBRARY_ROUTES.fetchManual.path, async (c) => {
     const { library, opened } = c.var;
     const body = await readJson(c, fetchManualRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
@@ -241,7 +242,7 @@ export function libraryRoutes() {
   });
 
   // ページの中身は端末に渡さない。返すのは、取りに行ってよいと確かめた画像の URL だけ
-  routes.post('/site-images', async (c) => {
+  routes.post(LIBRARY_ROUTES.findSiteImages.path, async (c) => {
     const { library, opened } = c.var;
     const body = await readJson(c, findSiteImagesRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
@@ -252,7 +253,7 @@ export function libraryRoutes() {
   });
 
   // 画像は保存せず、先頭だけを確かめて流す。画素数は、端末が広げる前に確かめる
-  routes.post('/site-images/fetch', async (c) => {
+  routes.post(LIBRARY_ROUTES.fetchSiteImage.path, async (c) => {
     const { library, opened } = c.var;
     const body = await readJson(c, fetchSiteImageRequestSchema);
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);
@@ -261,7 +262,7 @@ export function libraryRoutes() {
     return 'reason' in found ? refuseImage(c, found) : sendBytes(c, found);
   });
 
-  routes.get('/usage', async (c) => {
+  routes.get(LIBRARY_ROUTES.usage.path, async (c) => {
     const { library, opened } = c.var;
     const { recordBytes, fileBytes, files } = await library.products.usage(opened.accountId);
     return c.json<UsageResponse>({

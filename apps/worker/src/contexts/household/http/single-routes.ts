@@ -1,4 +1,5 @@
 import type { HouseholdResponse } from '@torisetsu/contract/household';
+import { HOUSEHOLD_ROUTES } from '@torisetsu/contract/routes';
 import { Hono } from 'hono';
 import { type HouseholdEnv, requireOpen } from './respond.ts';
 
@@ -9,6 +10,8 @@ import { type HouseholdEnv, requireOpen } from './respond.ts';
 export function singleHouseholdRoutes() {
   const routes = new Hono<HouseholdEnv>();
   routes.use(requireOpen);
-  routes.get('/', (c) => c.json<HouseholdResponse>({ enabled: false, household: null }));
+  routes.get(HOUSEHOLD_ROUTES.single.path, (c) =>
+    c.json<HouseholdResponse>({ enabled: false, household: null }),
+  );
   return routes;
 }

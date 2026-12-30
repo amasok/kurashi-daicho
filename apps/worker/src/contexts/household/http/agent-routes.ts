@@ -3,6 +3,7 @@ import {
   setMemberAgentsRequestSchema,
   setVaultAgentsRequestSchema,
 } from '@torisetsu/contract/household';
+import { SHARED_ROUTES } from '@torisetsu/contract/routes';
 import { type Context, Hono } from 'hono';
 import type { AgentChange, NewEvent } from '../application/ports.ts';
 import { prove } from '../application/prove.ts';
@@ -29,7 +30,7 @@ async function changeOf(c: Context<HouseholdEnv>, asked: Asked): Promise<AgentCh
 export function agentSettingRoutes() {
   const routes = new Hono<HouseholdEnv>();
 
-  routes.put('/:vault/agents', async (c) => {
+  routes.put(SHARED_ROUTES.setVaultAgents.path, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -41,7 +42,7 @@ export function agentSettingRoutes() {
     return respond(c, await agents.setVault(opened, vaultId, body.setting, change, now()));
   });
 
-  routes.put('/:vault/members/:member/agents', async (c) => {
+  routes.put(SHARED_ROUTES.setMemberAgents.path, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     const memberId = idSchema.safeParse(c.req.param('member')).data;

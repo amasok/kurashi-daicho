@@ -5,6 +5,7 @@ import {
   completeHandoverRequestSchema,
   requestHandoverRequestSchema,
 } from '@torisetsu/contract/household';
+import { SHARED_ROUTES } from '@torisetsu/contract/routes';
 import { Hono } from 'hono';
 import { prove } from '../application/prove.ts';
 import { type HouseholdEnv, invalid, readJson, refuse, respond, whenEnabled } from './respond.ts';
@@ -16,7 +17,7 @@ import { type HouseholdEnv, invalid, readJson, refuse, respond, whenEnabled } fr
 export function handoverRoutes() {
   const routes = new Hono<HouseholdEnv>();
 
-  routes.post('/', whenEnabled, async (c) => {
+  routes.post(SHARED_ROUTES.askHandover.path, whenEnabled, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -27,7 +28,7 @@ export function handoverRoutes() {
   });
 
   // オーナーが取り消すのと、相手が断るのは同じ。急いで止められるように、証しを求めない
-  routes.delete('/', async (c) => {
+  routes.delete(SHARED_ROUTES.cancelHandover.path, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -37,7 +38,7 @@ export function handoverRoutes() {
     return respond(c, await handovers.cancel(opened, vaultId, body.id, now()));
   });
 
-  routes.post('/accept', async (c) => {
+  routes.post(SHARED_ROUTES.acceptHandover.path, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -47,7 +48,7 @@ export function handoverRoutes() {
     return respond(c, await household.handovers.accept(vaultId, body.id, proven));
   });
 
-  routes.post('/complete', async (c) => {
+  routes.post(SHARED_ROUTES.completeHandover.path, async (c) => {
     const { household, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');

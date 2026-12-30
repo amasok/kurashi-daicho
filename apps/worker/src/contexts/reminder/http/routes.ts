@@ -9,6 +9,7 @@ import {
   signalsQuerySchema,
   type SignalsResponse,
 } from '@torisetsu/contract/reminder';
+import { REMINDER_ROUTES } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { CalendarDate } from '@torisetsu/domain/library';
 import { isDoable, isReminderRange } from '@torisetsu/domain/reminder';
@@ -68,7 +69,7 @@ export function reminderRoutes() {
     return next();
   });
 
-  routes.get('/', async (c) => {
+  routes.get(REMINDER_ROUTES.status.path, async (c) => {
     const { reminder, opened } = c.var;
     const { store } = reminder;
     const now = reminder.now();
@@ -82,7 +83,7 @@ export function reminderRoutes() {
     });
   });
 
-  routes.put('/subscription', whenAvailable, async (c) => {
+  routes.put(REMINDER_ROUTES.putSubscription.path, whenAvailable, async (c) => {
     const { reminder, opened } = c.var;
     // 「覚えない」端末には、宛先を結び付ける端末の行がない
     if (!onDevice(opened)) return refuse(c, 'read-only');
@@ -98,14 +99,14 @@ export function reminderRoutes() {
   });
 
   // 止めた後でも、通知を切れるように、スイッチを見ない
-  routes.delete('/subscription', async (c) => {
+  routes.delete(REMINDER_ROUTES.removeSubscription.path, async (c) => {
     const { reminder, opened } = c.var;
     if (!(await readJson(c, removeSubscriptionRequestSchema))) return refuse(c, 'invalid');
     if (onDevice(opened)) await reminder.store.removeSubscription(opened, reminder.now());
     return c.body(null, 204);
   });
 
-  routes.put('/vaults/:vault/days', whenAvailable, async (c) => {
+  routes.put(REMINDER_ROUTES.putDays.path, whenAvailable, async (c) => {
     const { reminder, opened } = c.var;
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
     if (vaultId === undefined) return refuse(c, 'not-found');
@@ -121,7 +122,7 @@ export function reminderRoutes() {
   });
 
   // 止めている間も「使えない」と答える。画面は、これを見て種類を隠す
-  routes.get('/signals', async (c) => {
+  routes.get(REMINDER_ROUTES.signals.path, async (c) => {
     const { reminder, opened } = c.var;
     const query = signalsQuerySchema.safeParse(c.req.query()).data;
     if (!query) return refuse(c, 'invalid');
@@ -143,7 +144,7 @@ export function reminderRoutes() {
     } satisfies Shown<SignalsResponse>);
   });
 
-  routes.post('/signals/:vault/:record/done', async (c) => {
+  routes.post(REMINDER_ROUTES.completeSignal.path, async (c) => {
     const { reminder, opened } = c.var;
     if (!reminder.signals) return refuse(c, 'signal-unavailable');
     const vaultId = idSchema.safeParse(c.req.param('vault')).data;
