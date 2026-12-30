@@ -1,3 +1,4 @@
+export { CURRENCIES, type Currency } from './currency.ts';
 export { type PackedRates, packRates, unpackRates } from './packed.ts';
 export {
   FIRST_RATE_ON,

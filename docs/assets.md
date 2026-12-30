@@ -557,6 +557,7 @@ interface BenefitStep {
 - 1999 年から 2026-12-29 までは、画面に付けた静的なファイル (`apps/web/src/contexts/rates/infrastructure/usd-history.json`。28 KB、送る大きさは 11 KB) にある。画面のほかのファイルと一緒に Service Worker が端末に控えるので、つながっていなくても使え、使ったこともサーバーに伝わらない。読むのは、はじめて使うとき。ただし、はじめて開いた画面のように Service Worker がまだ受け持っていないときは、読むとサーバーに伝わるので、資産に関係なく、開いた全員が先に読む (`followRates`)
 - それより後の分の控えは `localStorage` の `torisetsu-rates`。だれにも同じ公開の値なので、暗号化せず、ログアウトでも消さない
 - 使う所は `packages/domain` の `rates`。`rateOn(rates, 日)` は、その日か、その前の 10 日までの営業日のもの。`latestRate(rates, 今日)` は、いくら古くても最後のもの。どちらも、いつのレートかを返す
+- 通貨の型 (`Currency`) とレートの部品は、資産専用にせず、`packages/domain/src/rates` に置く。後で契約 (サブスク) の金額をドルで入れられるようにするときも、同じものを使う。資産の言葉 (株数・持ち分など) を、ここに入れない
 
 #### 出典
 
@@ -574,7 +575,7 @@ interface Product {
   readonly format: 1 | 2;
 }
 interface Asset {
-  readonly currency?: 'usd'; // なければ円。stock-foreign と etf だけ
+  readonly currency?: Currency; // `rates` の型。円なら入れない (なければ円)。stock-foreign と etf だけ
 }
 interface Lot {
   readonly usdSen?: number; // 買った日の、1 ドルの銭。cost と一緒に使う
