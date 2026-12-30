@@ -49,6 +49,7 @@ import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
 import { Excluded, Unplanned } from './dividends.tsx';
 import { SectionHead } from './sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
+import { GainTax } from './gain-tax.tsx';
 import { calledName, dateText, monthText } from './messages.ts';
 import {
   DIVIDENDS_PATH,
@@ -228,6 +229,7 @@ export function AssetMoney({
             )}
           </div>
         )}
+        {complete && hasLots && <GainTax rows={rows} />}
         {complete && hasLots && (
           <section className="stack-groups" aria-label="内訳">
             <h2>内訳</h2>
