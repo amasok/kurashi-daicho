@@ -23,6 +23,7 @@ import { senOf } from './rates.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { ShowPrices } from './price-sheets.ts';
 import { summaryOf } from './products.ts';
 import { tradeOf } from './trades.ts';
 
@@ -90,8 +91,8 @@ export async function recordTrade(
     ],
     holds: holdsAsset,
     otherwise: 'no-asset',
-    plan: (product, sealed, at, today): TradePlan =>
-      planOf(product, sealed, input, at, today, used),
+    plan: (product, sealed, at, today, show): TradePlan =>
+      planOf(product, sealed, input, at, today, used, show),
     shows: ['asset'],
   });
 }
@@ -122,6 +123,7 @@ function planOf(
   at: number,
   today: CalendarDate,
   { usdSen, now }: UsedRates,
+  show: ShowPrices,
 ): TradePlan {
   const { kind, quantity, price, weight, currency, usdRate } = input;
   const wrong = currencyProblem(product, currency, (price ?? usdRate) !== undefined);
@@ -132,13 +134,15 @@ function planOf(
   // 重さの違うバーを、同じ持ち分に足さないように、必ず確かめる
   if (hasBars && weight === undefined) return { refusal: 'weight-required' };
   if (!hasBars && weight !== undefined) return { refusal: 'invalid-asset' };
-  const shown = { product: summaryOf(sealed, product, today, now) };
-  const show = (lots: readonly Lot[]) =>
+  const shown = { product: summaryOf(sealed, show(sealed.id, product), today, now) };
+  const showLots = (lots: readonly Lot[]) =>
     lots.slice(0, SHOWN_LOTS).map((each) => shownLot(product, heldLot(product, each)));
   const lots = (product.lots ?? []).filter(isChosenBy(input));
   const [lot] = lots;
-  if (!lot) return { answer: { status: 'missing-lot', lots: show(product.lots ?? []), ...shown } };
-  if (lots.length > 1) return { answer: { status: 'ambiguous-lot', lots: show(lots), ...shown } };
+  if (!lot)
+    return { answer: { status: 'missing-lot', lots: showLots(product.lots ?? []), ...shown } };
+  if (lots.length > 1)
+    return { answer: { status: 'ambiguous-lot', lots: showLots(lots), ...shown } };
 
   const on = (input.on ?? today) as CalendarDate;
   const since = duplicatesSince(input.on, at);
@@ -158,7 +162,7 @@ function planOf(
   const trade = { id, lotId: lot.id, on, kind, quantity, price, usdSen, weight };
   const after = assetProblemOr(addTrade(product, trade, product.editedAt));
   if (typeof after === 'string') return { refusal: after };
-  return { after, done: (written) => recordedOf(written, lot.id, id, today, now) };
+  return { after, done: (written) => recordedOf(written, lot.id, id, today, now, show) };
 }
 
 /** 渡された持ち主・口座・区分・重さの、どれにも合う持ち分。渡されなかったものは、比べない */
@@ -223,6 +227,7 @@ function recordedOf(
   tradeId: string,
   today: CalendarDate,
   now: UsdRate | undefined,
+  show: ShowPrices,
 ) {
   const { product } = written;
   const { trade, lot } = tradeOf(product, lotId, tradeId);
@@ -230,6 +235,6 @@ function recordedOf(
     status: 'recorded',
     trade,
     lot: lot && shownLot(product, lot),
-    product: summaryOf(written, product, today, now),
+    product: summaryOf(written, show(written.id, product), today, now),
   } as const;
 }

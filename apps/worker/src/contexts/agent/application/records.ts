@@ -3,6 +3,7 @@ import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
   fittedRecord,
+  isPriceSheet,
   type Kind,
   kindOf,
   KINDS,
@@ -10,7 +11,9 @@ import {
   type NewerProduct,
   oneLine,
   parseProduct,
+  type PriceSheet,
   type Product,
+  readPriceSheet,
 } from '@torisetsu/domain/library';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession, SealedProduct } from './ports.ts';
@@ -80,22 +83,8 @@ export async function openProduct(
   sealed: SealedProduct,
   shows: readonly LimitedKind[] = [],
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
-  const { id, version, keyVersion } = sealed;
-  const key = await keys.at(keyVersion);
-  const unknown = assetScope === 'all' ? undefined : HIDDEN;
-  if (!key) return unknown;
-  let json: string;
-  try {
-    const context = { vault: vaultId, keyVersion, type: 'product', id, version };
-    const plaintext = await decryptRecord(key, context, fromBase64Url(sealed.record));
-    try {
-      json = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
-    } finally {
-      plaintext.fill(0);
-    }
-  } catch {
-    return unknown;
-  }
+  const json = await openText(vaultId, keys, sealed);
+  if (json === undefined) return assetScope === 'all' ? undefined : HIDDEN;
   const parsed = parseProduct(json);
   const readable = parsed.status === 'invalid' ? undefined : parsed.product;
   // 新しい版が書いた資産は、数の単位 (通貨など) が分からない。円とみなして渡さない
@@ -117,6 +106,8 @@ export async function openProduct(
         return false;
     }
   };
+  // 値段の記録は、製品としては、どの範囲でも見せない
+  if (readable ? isPriceSheet(readable) : isPriceSheet(jsonOf(json))) return HIDDEN;
   // 読めないものの数にも入れない
   if (isHidden(readable ? knownKind(readable) : kindIn(json))) return HIDDEN;
   return product && withoutNumbers(product);
@@ -131,12 +122,71 @@ function knownKind(record: object): Kind | undefined {
 
 /** 形が合わない記録でも、種類だけは見る */
 function kindIn(json: string): Kind | undefined {
+  const value = jsonOf(json);
+  const isRecord = typeof value === 'object' && value !== null && !Array.isArray(value);
+  return isRecord ? knownKind(value) : undefined;
+}
+
+function jsonOf(json: string): unknown {
   try {
-    const value: unknown = JSON.parse(json);
-    const isRecord = typeof value === 'object' && value !== null && !Array.isArray(value);
-    return isRecord ? knownKind(value) : undefined;
+    return JSON.parse(json);
   } catch {
     return undefined;
+  }
+}
+
+/** @returns 開けなければ undefined */
+async function openText(
+  vaultId: string,
+  keys: VaultKeys,
+  { id, version, keyVersion, record }: SealedProduct,
+): Promise<string | undefined> {
+  try {
+    const key = await keys.at(keyVersion);
+    if (!key) return undefined;
+    const context = { vault: vaultId, keyVersion, type: 'product', id, version };
+    const plaintext = await decryptRecord(key, context, fromBase64Url(record));
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
+    } finally {
+      plaintext.fill(0);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/** 値段の記録を開く。資産を見せないトークンでは呼ばない */
+export async function openPriceSheet(
+  { vaultId, assetScope }: AgentSession,
+  keys: VaultKeys,
+  sealed: SealedProduct,
+): Promise<PriceSheet | undefined> {
+  if (assetScope === 'none') return undefined;
+  const json = await openText(vaultId, keys, sealed);
+  return json === undefined ? undefined : readPriceSheet(jsonOf(json));
+}
+
+/** 大きさは、`withSheetPrices` が上限に収めてある */
+export const sealPriceSheet = (
+  session: AgentSession,
+  key: RecordKey,
+  place: Pick<SealedProduct, 'id' | 'version'>,
+  sheet: PriceSheet,
+): Promise<string> => sealText(session, key, place, JSON.stringify(sheet));
+
+async function sealText(
+  { vaultId, keyVersion }: AgentSession,
+  key: RecordKey,
+  { id, version }: Pick<SealedProduct, 'id' | 'version'>,
+  json: string,
+): Promise<string> {
+  const plaintext = new TextEncoder().encode(json);
+  try {
+    const context = { vault: vaultId, keyVersion, type: 'product', id, version };
+    return toBase64Url(await encryptRecord(key, context, plaintext));
+  } finally {
+    plaintext.fill(0);
   }
 }
 
@@ -147,31 +197,27 @@ function kindIn(json: string): Kind | undefined {
  * @param opened 直すときは、`openProduct` が返したもの。新しく足すときは undefined
  */
 export async function sealProduct(
-  { vaultId, keyVersion }: AgentSession,
+  session: AgentSession,
   key: RecordKey,
-  { id, version }: Pick<SealedProduct, 'id' | 'version'>,
+  place: Pick<SealedProduct, 'id' | 'version'>,
   product: Product,
   opened: object | undefined,
 ): Promise<{ readonly record: string; readonly fits: boolean }> {
   // 外したことを忘れて書くと、人が入れた番号が消える
-  if (opened ? !heldNumbers.has(opened) : version !== 1) throw new Error('not an opened product');
+  if (opened ? !heldNumbers.has(opened) : place.version !== 1)
+    throw new Error('not an opened product');
   const vehicleNumbers = opened && heldNumbers.get(opened);
   const held = vehicleNumbers ? byteLength({ vehicleNumbers }) - 1 : 0;
   const room = Math.max(held, accepts(kindOf(product), 'vehicle') ? NUMBERS_RESERVE : 0);
   // 何を足したときも、大きすぎると断る前に、古い給油をまとめる (docs/care.md)
   const shown = { ...fittedRecord(product, room), vehicleNumbers: undefined };
-  const plaintext = new TextEncoder().encode(JSON.stringify({ ...shown, vehicleNumbers }));
-  try {
-    const context = { vault: vaultId, keyVersion, type: 'product', id, version };
-    const record = await encryptRecord(key, context, plaintext);
-    const bytes = record.length - held + room;
-    const fits =
-      bytes <= MAX_LIVE_RECORD_BYTES ||
-      (opened !== undefined && byteLength(shown) <= byteLength(opened));
-    return { record: toBase64Url(record), fits };
-  } finally {
-    plaintext.fill(0);
-  }
+  const record = await sealText(session, key, place, JSON.stringify({ ...shown, vehicleNumbers }));
+  // base64url (`=` なし) の、元のバイト数
+  const bytes = Math.floor((record.length * 3) / 4) - held + room;
+  const fits =
+    bytes <= MAX_LIVE_RECORD_BYTES ||
+    (opened !== undefined && byteLength(shown) <= byteLength(opened));
+  return { record, fits };
 }
 
 const byteLength = (value: object): number =>

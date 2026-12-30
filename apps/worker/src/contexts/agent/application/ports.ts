@@ -326,6 +326,20 @@ export interface ProductReader {
     id: string,
     now: number,
   ): Promise<(SealedProduct & { readonly deleted: boolean }) | null | undefined>;
+  /** 渡した ID のものを、並びごとに読む。ないものは入らない。`latest` は `SealedPage` と同じ */
+  choose(
+    session: AgentSession,
+    lists: readonly { readonly ids: readonly string[]; readonly recordBytes?: number }[],
+    now: number,
+  ): Promise<
+    { readonly lists: readonly (readonly ChosenProduct[])[]; readonly latest: number } | undefined
+  >;
+}
+
+/** `record` は、完全に消していれば null、`recordBytes` を超えて読まなかったら `too-much` */
+export interface ChosenProduct extends Omit<SealedProduct, 'record'> {
+  readonly deleted: boolean;
+  readonly record: string | null;
 }
 
 /** 新しい製品の暗号文。ID は、どちらもサーバーが作る */

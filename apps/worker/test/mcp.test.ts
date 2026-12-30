@@ -423,6 +423,7 @@ describe('引数の間違い', () => {
         expect.objectContaining({ type: 'object', additionalProperties: false }),
       ],
       ['update_assets', expect.objectContaining({ type: 'object', required: ['updates'] })],
+      ['update_prices', expect.objectContaining({ type: 'object', required: ['prices'] })],
     ]);
   });
 });

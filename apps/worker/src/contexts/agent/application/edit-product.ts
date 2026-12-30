@@ -50,12 +50,15 @@ import { attachManual, type ManualUrlProblem, needsCheck } from './manual.ts';
 import { sealNotice } from './notice.ts';
 import { rateNow, ratesOnDates } from './rates.ts';
 import type {
+  AddRefusal,
   AgentSession,
   CallOutcome,
   EditAction,
+  EditRefusal,
   McpDependencies,
   ProductEdit,
 } from './ports.ts';
+import { priceShower } from './price-sheets.ts';
 import { detailOf } from './products.ts';
 import {
   type AnyProduct,
@@ -151,6 +154,7 @@ export type EditProductRefusal =
   | 'too-large'
   | 'busy'
   | 'too-many-reminders'
+  | 'too-many-products'
   | 'storage-full'
   | 'write-daily-limit'
   | 'account-write-daily-limit'
@@ -283,7 +287,8 @@ async function rewrite(
 
     // 目安と燃費の計算は重いので、書けたときは求めない
     const rate = await rateNow(rates, [product], today);
-    const current = () => ({ product: detailOf(sealed, product, today, rate) });
+    const show = await priceShower(products, session, keys, [product], at);
+    const current = () => ({ product: detailOf(sealed, show(id, product), today, rate) });
     const { action, after: planned } = await plan(product, today, at);
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
@@ -319,7 +324,7 @@ async function rewrite(
     if ('refusal' in written) return written;
     return {
       status: 'written',
-      product: detailOf(written, written.product, today, rate),
+      product: detailOf(written, show(id, written.product), today, rate),
       manualProblem: problem,
     } as const;
   }
@@ -383,11 +388,24 @@ export async function writeEdit(
     },
     at,
   );
+  const result = await settledWrite(sessions, session, outcome, action, at);
+  return result === 'done' ? { ...next, product } : result;
+}
+
+/** 書く文の答えを、道具の答えにする。読んだ後に変わっていたら 'conflict' */
+export async function settledWrite(
+  sessions: McpDependencies['sessions'],
+  session: AgentSession,
+  outcome: 'done' | EditRefusal | AddRefusal,
+  action: EditAction,
+  at: number,
+): Promise<'done' | 'conflict' | { readonly refusal: EditProductRefusal }> {
   switch (outcome) {
     case 'done':
-      return { ...next, product };
+      return 'done';
     case 'not-found':
     case 'version-conflict':
+    case 'vault-changed':
       return 'conflict';
     case 'read-only':
       return refuse(action === 'edit' ? 'read-only' : 'cannot-delete');
@@ -402,6 +420,7 @@ export async function writeEdit(
     case 'unauthenticated':
       return refuse(await sessions.whyClosed(session, at));
     case 'view-only':
+    case 'too-many-products':
     case 'too-many-reminders':
     case 'storage-full':
       return refuse(outcome);

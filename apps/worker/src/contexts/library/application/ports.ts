@@ -38,6 +38,12 @@ export interface LiveProduct extends Pick<
   readonly record: string;
 }
 
+/** 選んで読んだもの。`record` は、完全に消していれば null、大きさの上限で読まなかったら `too-much` */
+export interface ChosenProduct extends Omit<LiveProduct, 'record'> {
+  readonly deleted: boolean;
+  readonly record: string | null;
+}
+
 export interface ProductWrite extends ProductKey {
   readonly writeId: string;
   readonly baseVersion: number;

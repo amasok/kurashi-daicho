@@ -64,6 +64,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     // 資産の記録は、ほかの道具の予行では開かない
     rehearseMcp('list_stale_assets'),
     rehearseMcp('update_assets', 1),
+    rehearseMcp('update_prices', 1),
     rehearseMcp('record_trade', 1),
     // 回の計算は、ほかの道具では通らない
     rehearseMcp('find_reminders'),
@@ -73,6 +74,7 @@ export async function warmUp(app: ReturnType<typeof createApp>): Promise<void> {
     agents.uses.note('', { reads: 1, writes: 0, deletes: 0 }, 0),
     agents.products.page(REHEARSED_SESSION, 0, 0),
     agents.products.find(REHEARSED_SESSION, '', 0),
+    agents.products.choose(REHEARSED_SESSION, [{ ids: [] }, { ids: [], recordBytes: 0 }], 0),
     agents.sessions.choose(REHEARSED_SESSION, '', 0),
     agents.adder.add(REHEARSED_SESSION, { productId: '', writeId: '', record: '', compared: 0 }, 0),
     agents.editor.write(

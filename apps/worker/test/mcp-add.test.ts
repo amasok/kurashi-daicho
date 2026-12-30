@@ -432,6 +432,7 @@ describe('許可', () => {
         'update_product',
         'list_stale_assets',
         'update_assets',
+        'update_prices',
       ],
     ]);
     const before = await dump();

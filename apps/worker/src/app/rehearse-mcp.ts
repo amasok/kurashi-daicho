@@ -12,6 +12,10 @@ const RECORD =
 /** 投資信託。持ち分 2 つ (1 つは積立と再投資をする)、売買 2 つと、まとめた合計 1 つ、値段 2 つ、配当の予定 2 つと、入った額 1 つ */
 const ASSET_RECORD =
   'AYc4lCAyj7GSU2c3UcpsooiyyY7VWTa_dB8D09QpIz5Lgki3pLLKuXbYM-6gH-1HNEGe5USuXbipegiy8qnaAgqUIpbfofpwW4DV48PPovlMRI_jWq-Ia6sxnNO_jfDvf-3snS6Dc67xcsvAgCDBXZzTfaexK-aqrTPqn7V7DuKNHv0Ws_01z-n3ya2smD-AS33bfKfWXPS1e79mNfj7RXbTRp3ARgDu0llariK_NPZaE0Xwhc8LQdzIqZP5Cyu-Zp5PCaNU-79iPVzPpX9BNA9YGWHOSRPzGNtHrBpJ_RPZcryi2LveyKT7oq5RP432azoerksORiMNgd2B2_PR-fDWSIvFzVtYow8v2lkd8tA8tYu1nccDrlSeJz4BVSeXQnCjb3ELJ0iHwIXNARdKB2gg3e-pSnZFHpEk7wscxyWObQShOimITfctmY8PXXLulvGlqp5tknV1-8CWA656uHs0myrrY5j1p7sRLSehdJwsZtYt4EzqTiRRAgILb2KYvIgR1FvgWsx5lUDs_maMjLFFMSDwdTu8d0kGPOPO0NRy1_MUt4CX2fNkMqcKjBhTC0cHq1s4thlE8kJECAs_hvbo8yQpIYAQKy02B8Moh9rXYQLust8ha1pM-79ZZB9TPJfZXkvtPDOhQ3u2Q2AoM1Tuu78PPJ58LqVSB0Ud361bUr51rfc37zpzAkfte2o8EXHGMbW6Mfb6CU8D6EGM6em_2KaoJGqI0MTfYIftK3plvJKKvwGiuOSza8JNasJtLb7c6bdtAbm_jKMSu3NNayRX1BeV517EaSCFBCdf5AuV_vHgkrnQUawK7npGsrOr7Rg5WuUwXh28t9qKP-Sov6VodSmA6-0z4sRSgRtYQsqDxC2u0Pbxz3vDcfB6Q7Z6QVdcxRjXYDTsXqipcsHJbApogAWJseOgcOPJs0-htsLGk_us_XuJKsStnynLn_P6e4tARWETVGTWp16rNmdp4HtwmJqEuNjDo4T1cTFSoc3bedESKuxkzznFrfwpe5OfCtD5k_KQ-EpIF6oYl-2Z76gPdnq6nWRzveSXi1s00QBjk-OGDmYFH96_bY21KuE5pszhm92GbzBABXpNzK-8enBgMo7DIL9Q4M5UQVu83NN7Pb8j9g7_wqG0RktS4P4zJ-uXwsz2ncgZCjYfGuXuiMEckMgt7_IX3cRKNgzOcPWPiIF8X2ojDY6h1-kEjtADWY5RVc6mXGlZd39OcXsfeMMTK3GYnismM0mDi5IJoVkU4OwjwMyJ5wzUcoqllyIL1LlU5I9MPbDZx0IYZM5Xxl7cbKigI0foaEMUlFcwo6rPQ_w8KGI4h3BF9CAMDV8Vgr7SIdH3eyoVTcGpRsSFvYbCLLgb8khzL-UlNEeBsuixPbn5mQp5ExC5qLzA2YMEaa7rwq05BmAGhgMhsmu4VvmwOjdPSM6YRlxTkBvUIq9F6xkOcRfMp8wZTyy7ZRAx5_4TQw8V7HJ70etBJyN_YLaxxOstBypvWi4OGzs-vydizWnto-1PYjN3Crs7pOaos_2X0UeFlmhWV-9bosQTbV8vmKHVthzkFvFexeaNtYdGBbDEuPP6o5So3RpnKSj6i4aayH5lyq-yTZ1RfAFKGlJTbXiPZcD3U9ETPw_JTS7nUtejFGckhMeTd8CswI8C341DaxC5igG3NheakdJlD1VSBioX9NNRKeYXe0jt4nj6TxF71XGW-NSbf9Vt4lrQ3gVDj4qdHZiFHJdlVFhLNZYpx5yuL6d-F0pF1tlJsXN-0KhvFwlmDTHSsPTDIXqfC9js-bWp5Op09lpMoDkreaVhXr6IFW3J4XEbRSml1bRZkWVifw5oBSU2JG6MVsWPdDDhQ6G65PXExo7cRhiRdZpP6nF4Pax5ha866x09Zeyz-r3sYuHvutSxy5Bq12l5OVUAUPsFft0ErrJQSt0-VZJCwg_4LYlUfJ5Cm-c';
+/** 上の鍵の、2026 年の 1 つ目の値段の記録。銘柄 2 つ (1 つは上の `ID`) に、値段 2 つずつ */
+const SHEET_ID = '375043b6-4b5a-4107-8e9a-43e540cb28bb';
+const SHEET =
+  'AUBKlMC8EWx4aTutLuiO0Z3SClhXn20vQx4ryjjL1mP24wU35G4Iw6lHMG9A0-AxGZVj70C1NsLff068C5PXrI5zOmDXLbfkt_bWZuZSQTykBFPehcLOQJU0LCjzI1guPgcsvbNsWB3xPn98IboNzy_cQFTy50qr32US_cPrm6i3sq1d6fQZnUpiD3lm1OPDIf3C6ffflzUBWlPlaIiJ_Ycu975200oxRyvouAVbL9fbx9_TaITAVPQ_ZIE7amh32uYlvpWFK3iYGeB8Y_X6vFoKvew44Lm3f-_Xk1WB2lYTE3rm5kcoeZyogWkV-yZP9SGhch5jINZRgNXcQz565Veq72CGs4Zy1wjvGUM1kq3FIRPNpqo1v-bNjCxILojFHwhI5_cFIX-3f8sjVwQBA9imYKCuEJ3pyStH5whsYMYYoLoyOQP8tBxCLHWpDMd2yQOsGw1wmZXd7XyrrEBrPbZJpWCWuf9uUUjsMTHESe7PGF3g_hK6O4_fEhKXJwxxAJ9KBYjM86GgDh3f2YPbMH1z0XHfPhQwwFOGNudj5lTNIuXDfzVDxj2j5ZG-H8jk-yXrB2P-MptKALLi3xkGOZbnFxyTaWE4eJs';
 /** リマインダー。毎週のもの */
 const REMINDER =
   'ARkoW-riTMqU7WthhYc0zpCN2rC_LJtYHXZt7xjreRvjotCSYtZ_bec0CyVCRLrKqlweke6liQ83ExwPcZnQ5xGsV81OaiNmWU7dWMqJam2TK-VtHUeRG946Q6MQfVuDMxv0WkVmiccjzbwuwugYUecyXknXnt86CbJXU4JxvD3zL9wacJP99E685QVunuqVd7hKykBVhsWOsy1wT2tdxxPp3Mpo-H_yrGkAWXT-K0obUBBTdLKj8xmUgBSpLwmB0LyWqgx9GF6iT32AZd0XTrHFDVbh5VfVig';
@@ -80,6 +84,7 @@ const CALLS = {
       },
     ],
   },
+  update_prices: { prices: [{ id: ID, price: 2701.5, priceOn: '2026-01-01' }] },
   record_trade: {
     id: ID,
     kind: 'buy',
@@ -95,7 +100,12 @@ const CALLS = {
 /** 1 回で読む数 (AGENT_PAGE) より多い。繰り返すほど、JavaScript のエンジンが速い形に直す */
 const REHEARSED_PRODUCTS = 100;
 /** 資産の記録で通す道具 */
-const FOR_ASSETS: readonly string[] = ['list_stale_assets', 'update_assets', 'record_trade'];
+const FOR_ASSETS: readonly string[] = [
+  'list_stale_assets',
+  'update_assets',
+  'update_prices',
+  'record_trade',
+];
 
 /**
  * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すのと直すのは、乱数を使う所で終わる
@@ -130,6 +140,15 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
             latest: 1,
           }),
         find: () => Promise.resolve({ ...product, deleted: false }),
+        choose: (_, lists) =>
+          Promise.resolve({
+            lists: lists.map(({ ids }) =>
+              [{ ...product, id: SHEET_ID, record: SHEET }, product]
+                .filter(({ id }) => ids.includes(id))
+                .map((row) => ({ ...row, deleted: false })),
+            ),
+            latest: 1,
+          }),
       },
       adder: { add: () => Promise.resolve('done') },
       editor: { write: () => Promise.resolve('done') },

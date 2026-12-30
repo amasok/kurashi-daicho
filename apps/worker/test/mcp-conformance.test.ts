@@ -319,6 +319,7 @@ describe('公式のクライアント', () => {
         ['update_product', false],
         ['list_stale_assets', true],
         ['update_assets', false],
+        ['update_prices', false],
       ]);
       const found = await client.callTool({
         name: 'find_products',
