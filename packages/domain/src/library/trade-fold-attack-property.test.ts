@@ -66,7 +66,11 @@ const compared = (product: Product, isGold: boolean) =>
   );
 
 function merged(from: Product, mine: Product, theirs: Product): Product {
-  const result = mergeProducts({ base: from, mine, theirs });
+  const versions = { base: from, mine, theirs };
+  const asked = mergeProducts(versions);
+  // 値がまだ並びに残る売買を、2 台が別々の値段に直していれば、人に聞く。どちらを選んでもよい
+  const keys = asked.status === 'conflicted' ? asked.conflicts.map(({ key }) => key) : [];
+  const result = mergeProducts(versions, Object.fromEntries(keys.map((key) => [key, 'mine'])));
   if (result.status !== 'merged') return expect.fail(JSON.stringify(result));
   expect(parseProduct(JSON.stringify(result.product)).status).toBe('editable');
   return result.product;
@@ -177,6 +181,48 @@ it('入れた合計のない tradeFolded が両方にあっても、2 度数え�
       ) as [Product, Product];
       for (const product of [merged(from, a, b), merged(from, b, a)]) {
         expect(totals(product)).toEqual(totals(from));
+        // どちらかがまとめた ID は、忘れない。忘れると、次に送る台の分を 2 度数える
+        const kept = new Set([
+          ...(product.tradeFoldedIds ?? []),
+          ...(product.tradeFolded ?? []).map(({ id }) => id),
+          ...(product.trades ?? []).map(({ id }) => id),
+        ]);
+        expect(from.trades.filter(({ id }) => !kept.has(id))).toEqual([]);
+      }
+    }),
+  );
+});
+
+it('値が残らないほど多くの金の売買を、値段を直してまとめても、重さごとの件数と数は変わらない', async () => {
+  const input = fc.record({
+    parts: fc.array(part, { minLength: 40, maxLength: 80 }),
+    keeps: fc.tuple(fc.nat({ max: 8 }), fc.nat({ max: 8 })),
+    repriced: fc.tuple(...[0, 1].map(() => fc.array(fc.nat({ max: 79 }), { maxLength: 10 }))),
+  });
+  await fc.assert(
+    fc.property(input, ({ parts, keeps, repriced }) => {
+      const base = baseOf(true);
+      const trades = parts.map((each, index) => tradeOf(index, each, true));
+      const from = { ...base, trades };
+      const [a, b] = keeps.map((keep, side) => {
+        const changed = new Set((repriced[side] ?? []).map((index) => trades[index]?.id));
+        const edited = trades.map((trade) =>
+          changed.has(trade.id) && trade.price !== undefined
+            ? { ...trade, price: 1000 + side }
+            : trade,
+        );
+        return foldTrades({ ...base, trades: edited }, keep);
+      }) as [Product, Product];
+      // 件数、数、値段のない数。値段のあるものだけを直したので、額のほかは、どちらを選んでも同じ
+      const counts = (product: Product) =>
+        Object.fromEntries(
+          Object.entries(totals(product)).map(([key, [count, quantity, , unpriced]]) => [
+            key,
+            [count, quantity, unpriced],
+          ]),
+        );
+      for (const product of [merged(from, a, b), merged(from, b, a)]) {
+        expect(counts(product)).toEqual(counts(from));
       }
     }),
   );

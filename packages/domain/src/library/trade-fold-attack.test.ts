@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays } from './calendar-date.ts';
 import { mergeProducts } from './merge.ts';
 import { parseProduct, type Product, type Trade, type TradeSum } from './product.ts';
-import { careIdOf, date, dollar } from './test-support.ts';
+import { careIdOf, date, dollar, gold } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
 
 const LOT = careIdOf(1);
@@ -114,4 +114,53 @@ describe('細工した合計でも、例外を投げず、読める形で返す'
       }
     }
   });
+});
+
+/** 合計の、重さごとの件数と数 */
+const byWeight = ({ tradeSums = [] }: Product) =>
+  Object.fromEntries(
+    [100, 500].map((weight) => {
+      const sums = tradeSums.filter((each) => each.weight === weight);
+      const count = sums.reduce((all, each) => all + each.count, 0);
+      return [weight, [count, sums.reduce((all, each) => all + Number(each.quantity) / 1e4, 0)]];
+    }),
+  );
+const bars: Product = { ...gold, lots: [{ id: LOT, quantity: 1000, cost: 10 }] };
+
+it('値の残っていない金の売買は、同じ重さの合計から引く', () => {
+  const trades: Trade[] = [
+    [100, 1],
+    [500, 5],
+    [500, 5],
+  ].map(([weight = 0, quantity = 0], index) => ({
+    ...{ id: careIdOf(100 + index), lotId: LOT, on: date('2024-01-01') },
+    ...{ kind: 'buy', quantity, weight },
+  }));
+  const from = { ...bars, trades };
+  // 重い方の合計が先に並ぶ。どれも値段がないので、重さで選ばないと、軽い売買も、そこから引ける
+  const folded = (first: number): Product => ({
+    ...bars,
+    tradeFoldedIds: trades.map(({ id }) => id),
+    tradeSums: [
+      sum(first, { weight: 500, count: 2, quantity: '100000', amount: '0', unpriced: 2 }),
+      sum(first + 1, { weight: 100, count: 1, quantity: '10000', amount: '0', unpriced: 1 }),
+    ],
+  });
+  const product = merged(from, folded(0), folded(10));
+  expect(byWeight(product)).toEqual({ 100: [1, 1], 500: [2, 10] });
+});
+
+it('ありえない値の合計は、期間が近くても、違う重さの合計とは 1 つにしない', () => {
+  // 1 つ目は、値段のあるものがないのに額がある。同じ重さの 2 つ目は、期間が遠い
+  const sums = [
+    sum(0, { weight: 100, count: 1, unpriced: 1 }),
+    sum(1, { weight: 100, from: date('2025-01-01'), to: date('2025-02-01') }),
+    sum(2, { weight: 500 }),
+  ];
+  const product = merged(
+    null,
+    { ...bars, tradeSums: sums },
+    { ...bars, tradeSums: [sum(2, { weight: 500 })] },
+  );
+  expect(byWeight(product)).toEqual({ 100: [2, 2], 500: [1, 1] });
 });
