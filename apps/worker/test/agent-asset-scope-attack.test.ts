@@ -357,6 +357,25 @@ describe('回数を数えた後に範囲が変わったら', () => {
     expect(await records()).toEqual(before);
   });
 
+  it.each(['list_stale_assets', 'update_assets'])(
+    '値段の更新だけから「見せない」に狭められたら、%s は読まず、書かない',
+    async (tool) => {
+      const made = await ready('prices');
+      const { agent, add } = made;
+      const id = await add(STOCK);
+      const before = await records();
+      afterCount(made, () => narrowTo('none'));
+      const update = { id, price: 2700, priceOn: '2026-12-25' };
+      const { text } = await agent.result(
+        tool,
+        tool === 'update_assets' ? { updates: [update] } : {},
+      );
+      expect(text).toContain(NARROWED);
+      expect(text).not.toContain(STOCK.name);
+      expect(await records()).toEqual(before);
+    },
+  );
+
   it('広げられても、その要求には、はじめの範囲のまま答える', async () => {
     const made = await ready('none');
     const { agent, add } = made;
@@ -425,6 +444,14 @@ describe('範囲の API を攻める', () => {
       { change: 'asset', scope: 'all', authKey },
     ]) {
       await expectError(await changeToken(browser, id, body), 400, 'invalid_request');
+    }
+    expect(await saved(id)).toBe('none');
+  });
+
+  it('証しがなければ、「見せない」から、どちらの広い範囲にもできない', async () => {
+    const { browser, id } = await ready('none');
+    for (const scope of ['prices', 'all']) {
+      await expectError(await changeToken(browser, id, change(scope)), 403, 'proof_rejected');
     }
     expect(await saved(id)).toBe('none');
   });
