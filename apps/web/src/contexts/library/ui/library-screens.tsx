@@ -19,7 +19,13 @@ import {
   listProducts,
   search,
 } from '../application/lists.ts';
-import { type LibraryState, needsCheck, shownVaultOf, vaultOf } from '../application/state.ts';
+import {
+  type LibraryState,
+  needsCheck,
+  type ProductEntry,
+  shownVaultOf,
+  vaultOf,
+} from '../application/state.ts';
 import {
   BondRateScreen,
   LotScreen,
@@ -51,8 +57,12 @@ import {
   HAS_MODAL,
   LIST_PATH,
   type Navigation,
+  type Route,
   routeOf,
+  type Routes,
+  type ScreenName,
   type TopPath,
+  type TopScreen,
   topScreen,
 } from './navigation.ts';
 import { OverlapScreen } from './overlap.tsx';
@@ -107,6 +117,265 @@ const useMatch = (query: MediaQueryList) =>
     () => query.matches,
   );
 
+/** 記録に足すか、直すか、重なりを選ぶ画面に渡すもの */
+interface Editing {
+  readonly screen: ScreenProps;
+  readonly entry: ProductEntry | null;
+  readonly today: ReturnType<typeof useToday>;
+}
+
+/** 1 つの画面だけを、画面いっぱいに出すもの */
+type PageName = 'deleted' | 'export' | 'unsent';
+/** 一覧の横か上に出すもののうち、LibraryScreens の状態を使うか、「見るだけ」でも開けるもの */
+type DetailName =
+  | 'product'
+  | 'car-log'
+  | 'document'
+  | 'stale-assets'
+  | 'dividends'
+  | 'yields'
+  | 'high-dividends'
+  | 'new';
+/** そのほか。navigation.ts の表に画面を足すと、まずここに入り、`EDITS` にないと型エラーになる */
+type EditName = Exclude<ScreenName, TopScreen | PageName | DetailName>;
+type Drawings<Name extends ScreenName, Given = undefined> = {
+  readonly [Each in Name]: (route: Routes[Each], given: Given) => ReactNode;
+};
+
+/** 足す・直す画面。「見るだけ」の保管庫のものには開かせない (EditGate) */
+const EDITS: Drawings<EditName, Editing> = {
+  edit: (route, { screen, entry, today }) => (
+    <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} today={today} />
+  ),
+  overlap: (route, { screen, entry }) => (
+    <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
+  ),
+  'new-document': (route, { screen, entry }) => (
+    <PhotoForm
+      {...screen}
+      key={`new-document ${route.id}`}
+      entry={entry}
+      warrantyId={route.warrantyId}
+    />
+  ),
+  picture: (route, { screen, entry }) => (
+    <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
+  ),
+  link: (route, { screen, entry }) => (
+    <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
+  ),
+  deadline: (route, { screen, entry, today }) => (
+    <DeadlineScreen
+      {...screen}
+      key={`deadline ${String(route.entryId)}`}
+      entry={entry}
+      deadlineId={route.entryId}
+      today={today}
+    />
+  ),
+  payment: (route, { screen, entry, today }) => (
+    <PaymentScreen
+      {...screen}
+      key={`payment ${String(route.entryId)}`}
+      entry={entry}
+      paymentId={route.entryId}
+      today={today}
+    />
+  ),
+  history: (route, { screen, entry, today }) => (
+    <HistoryScreen
+      {...screen}
+      key={`history ${route.entryId}`}
+      entry={entry}
+      entryId={route.entryId}
+      today={today}
+    />
+  ),
+  purchase: (route, { screen, entry, today }) => (
+    <PurchaseScreen
+      {...screen}
+      key={`purchase ${route.entryId}`}
+      entry={entry}
+      purchaseId={route.entryId}
+      today={today}
+    />
+  ),
+  stock: (route, { screen, entry, today }) => (
+    <StockScreen
+      {...screen}
+      key={`stock ${route.entryId}`}
+      entry={entry}
+      stockId={route.entryId}
+      today={today}
+    />
+  ),
+  care: (route, { screen, entry, today }) => (
+    <CareTaskScreen
+      {...screen}
+      key={`care ${String(route.entryId)}`}
+      entry={entry}
+      taskId={route.entryId}
+      today={today}
+    />
+  ),
+  'care-record': (route, { screen, entry, today }) => (
+    <CareRecordScreen
+      {...screen}
+      key={`care-record ${route.entryId}`}
+      entry={entry}
+      recordId={route.entryId}
+      today={today}
+    />
+  ),
+  fill: (route, { screen, entry, today }) => (
+    <FillScreen
+      {...screen}
+      key={`fill ${route.entryId}`}
+      entry={entry}
+      fillId={route.entryId}
+      today={today}
+    />
+  ),
+  vehicle: (route, { screen, entry }) => (
+    <VehicleScreen {...screen} key={`vehicle ${route.id}`} entry={entry} />
+  ),
+  lot: (route, { screen, entry, today }) => (
+    <LotScreen
+      {...screen}
+      key={`lot ${String(route.entryId)}`}
+      entry={entry}
+      lotId={route.entryId}
+      today={today}
+    />
+  ),
+  'new-trade': (route, { screen, entry, today }) => (
+    <NewTradeScreen
+      {...screen}
+      key={`new-trade ${route.lotId}`}
+      entry={entry}
+      lotId={route.lotId}
+      today={today}
+    />
+  ),
+  plan: (route, { screen, entry, today }) => (
+    <PlanScreen
+      {...screen}
+      key={`plan ${route.lotId}`}
+      entry={entry}
+      lotId={route.lotId}
+      today={today}
+    />
+  ),
+  asked: (route, { screen, entry, today }) => (
+    <AskedScreen {...screen} key={`asked ${route.on}`} entry={entry} on={route.on} today={today} />
+  ),
+  trade: (route, { screen, entry, today }) => (
+    <TradeScreen
+      {...screen}
+      key={`trade ${route.entryId}`}
+      entry={entry}
+      tradeId={route.entryId}
+      today={today}
+    />
+  ),
+  split: (route, { screen, entry, today }) => (
+    <SplitScreen {...screen} key={`split ${route.id}`} entry={entry} today={today} />
+  ),
+  'stock-split': (route, { screen, entry, today }) => (
+    <StockSplitScreen
+      {...screen}
+      key={`stock-split ${String(route.entryId)}`}
+      entry={entry}
+      splitId={route.entryId}
+      today={today}
+    />
+  ),
+  quote: (route, { screen, entry, today }) => (
+    <QuoteScreen
+      {...screen}
+      key={`quote ${String(route.entryId)}`}
+      entry={entry}
+      on={route.entryId}
+      today={today}
+    />
+  ),
+  dividend: (route, { screen, entry, today }) => (
+    <DividendScreen
+      {...screen}
+      key={`dividend ${String(route.entryId)}`}
+      entry={entry}
+      recordId={route.entryId}
+      today={today}
+    />
+  ),
+  benefit: (route, { screen, entry, today }) => (
+    <BenefitScreen
+      {...screen}
+      key={`benefit ${String(route.entryId)}`}
+      entry={entry}
+      benefitId={route.entryId}
+      today={today}
+    />
+  ),
+  rate: (route, { screen, entry, today }) => (
+    <BondRateScreen {...screen} key={`rate ${route.id}`} entry={entry} today={today} />
+  ),
+  profile: (route, { screen, entry, today }) => (
+    <ProfileScreen {...screen} key={`profile ${route.id}`} entry={entry} today={today} />
+  ),
+};
+
+/** 1 つだけで出す画面 */
+const PAGES: Drawings<
+  PageName,
+  { readonly screen: ScreenProps; readonly exportScreen: ReactNode }
+> = {
+  deleted: (_route, { screen }) => <DeletedScreen {...screen} />,
+  export: (_route, { exportScreen }) => exportScreen,
+  unsent: (_route, { screen }) => <UnsentScreen {...screen} />,
+};
+
+/** 画面の名前から選んで描く。描く途中の例外を ScreenBoundary が受けられるように、部品にする */
+function Drawn<Name extends ScreenName, Given = undefined>({
+  drawings,
+  route,
+  given,
+}: {
+  drawings: Drawings<Name, Given>;
+  route: Routes[Name];
+  given: Given;
+}): ReactNode {
+  // 名前と、道から読んだものの組は、`Routes` が決めている
+  const drawing = drawings[route.screen] as (route: Routes[Name], given: Given) => ReactNode;
+  return drawing(route, given);
+}
+
+const isIn = <Name extends ScreenName>(
+  drawings: { readonly [Each in Name]: unknown },
+  route: Route,
+): route is Routes[Name] => Object.hasOwn(drawings, route.screen);
+
+/** 一覧の横か上に出すもの */
+function Detail({
+  path,
+  route,
+  details,
+  editing,
+}: {
+  path: string;
+  route: Routes[DetailName | EditName];
+  details: Drawings<DetailName>;
+  editing: Editing;
+}) {
+  if (!isIn(EDITS, route)) return <Drawn drawings={details} route={route} given={undefined} />;
+  const { state, navigation } = editing.screen;
+  return (
+    <EditGate key={path} state={state} entry={editing.entry} navigation={navigation}>
+      <Drawn drawings={EDITS} route={route} given={editing} />
+    </EditGate>
+  );
+}
+
 /** 製品の画面。場所 (path) から選ぶ */
 export function LibraryScreens({
   path,
@@ -127,7 +396,7 @@ export function LibraryScreens({
   exportScreen: ReactNode;
 }) {
   const { state, navigation } = screen;
-  const route = routeOf(path) ?? { screen: topScreen(top) };
+  const route: Route = routeOf(path) ?? { screen: topScreen(top) };
   const topName = topScreen(top);
   const wide = useMatch(WIDE);
   const narrow = useMatch(NARROW);
@@ -214,29 +483,19 @@ export function LibraryScreens({
       </>
     );
   }
-  if (route.screen === 'deleted') {
+  if (route.screen === 'deleted' || route.screen === 'export' || route.screen === 'unsent') {
     return (
       <>
         {bars}
-        <DeletedScreen {...screen} />
-      </>
-    );
-  }
-
-  if (route.screen === 'export') {
-    return (
-      <>
-        {bars}
-        {exportScreen}
-      </>
-    );
-  }
-
-  if (route.screen === 'unsent') {
-    return (
-      <>
-        {bars}
-        <UnsentScreen {...screen} />
+        <ScreenBoundary
+          place="screen"
+          path={path}
+          onBack={() => {
+            navigation.goBack(top);
+          }}
+        >
+          <Drawn drawings={PAGES} route={route} given={{ screen, exportScreen }} />
+        </ScreenBoundary>
       </>
     );
   }
@@ -303,241 +562,88 @@ export function LibraryScreens({
   const holder = entry && vaultOf(state, entry);
   /** 「見るだけ」の保管庫のものには、足す・直す・消すを出さない */
   const viewOnly = holder?.canChange === false;
-  const form =
-    route.screen === 'edit' ? (
-      <ProductForm {...screen} key={`edit ${route.id}`} entry={entry} today={today} />
-    ) : route.screen === 'overlap' ? (
-      <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
-    ) : route.screen === 'new-document' ? (
-      <PhotoForm
+  const details: Drawings<DetailName> = {
+    product: (route) => (
+      <ProductScreen
         {...screen}
-        key={`new-document ${route.id}`}
+        key={route.id}
+        writable={screen.writable && !viewOnly}
         entry={entry}
-        warrantyId={route.warrantyId}
-      />
-    ) : route.screen === 'picture' ? (
-      <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
-    ) : route.screen === 'link' ? (
-      <LinkScreen {...screen} key={route.linkId} entry={entry} linkId={route.linkId} />
-    ) : route.screen === 'deadline' ? (
-      <DeadlineScreen
-        {...screen}
-        key={`deadline ${String(route.entryId)}`}
-        entry={entry}
-        deadlineId={route.entryId}
         today={today}
+        onGone={() => {
+          navigation.goTo(top, { replace: true });
+        }}
+        arrived={arrival && state.movedIds.get(arrival.from) === route.id ? arrival.text : null}
+        onMoved={(text) => {
+          setArrival({ from: route.id, text });
+        }}
+        onRemoved={({ product }) => {
+          navigation.goTo(top, { replace: true });
+          setNotice(
+            `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
+          );
+        }}
       />
-    ) : route.screen === 'payment' ? (
-      <PaymentScreen
+    ),
+    'car-log': (route) => (
+      <CarLogLoader
         {...screen}
-        key={`payment ${String(route.entryId)}`}
+        key={`car-log ${route.id}`}
         entry={entry}
-        paymentId={route.entryId}
         today={today}
+        canEdit={screen.writable && !viewOnly}
+        view={carLogView}
+        onView={setCarLogView}
       />
-    ) : route.screen === 'history' ? (
-      <HistoryScreen
+    ),
+    document: (route) => (
+      <DocumentScreen
         {...screen}
-        key={`history ${route.entryId}`}
+        key={route.documentId}
         entry={entry}
-        entryId={route.entryId}
-        today={today}
+        viewOnly={viewOnly}
+        documentId={route.documentId}
       />
-    ) : route.screen === 'purchase' ? (
-      <PurchaseScreen
+    ),
+    'stale-assets': () => <StaleAssetsScreen {...screen} key="stale-assets" today={today} />,
+    dividends: () => (
+      <DividendPlanScreen {...screen} key="dividends" today={today} search={assetSearch} />
+    ),
+    yields: () => <YieldScreen {...screen} key="yields" today={today} search={assetSearch} />,
+    'high-dividends': () => (
+      <HighDividendScreen {...screen} key="high-dividends" today={today} search={assetSearch} />
+    ),
+    new: () => (
+      <ProductForm
         {...screen}
-        key={`purchase ${route.entryId}`}
-        entry={entry}
-        purchaseId={route.entryId}
+        key="new"
+        entry={null}
         today={today}
+        isNew
+        kind={fixedKind ?? newKind}
+        onKind={(chosen) => {
+          if (fixedKind === null) setNewKind(chosen);
+          else navigation.goBack(top);
+        }}
+        onAdded={(added, id) => {
+          // 絞ったままだと、いま登録したものが見えない
+          if (added !== kind) setKind(null);
+          setUnchecked(false);
+          setQuery('');
+          const saved = screen.library.state().entries.find((found) => found.id === id);
+          const keeps = keeperOf({ filter: {}, query: assetQuery });
+          if (!saved || !hasLotOf(saved.product, [], keeps)) setAssetQuery('');
+        }}
       />
-    ) : route.screen === 'stock' ? (
-      <StockScreen
-        {...screen}
-        key={`stock ${route.entryId}`}
-        entry={entry}
-        stockId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'care' ? (
-      <CareTaskScreen
-        {...screen}
-        key={`care ${String(route.entryId)}`}
-        entry={entry}
-        taskId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'care-record' ? (
-      <CareRecordScreen
-        {...screen}
-        key={`care-record ${route.entryId}`}
-        entry={entry}
-        recordId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'fill' ? (
-      <FillScreen
-        {...screen}
-        key={`fill ${route.entryId}`}
-        entry={entry}
-        fillId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'vehicle' ? (
-      <VehicleScreen {...screen} key={`vehicle ${route.id}`} entry={entry} />
-    ) : route.screen === 'lot' ? (
-      <LotScreen
-        {...screen}
-        key={`lot ${String(route.entryId)}`}
-        entry={entry}
-        lotId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'new-trade' ? (
-      <NewTradeScreen
-        {...screen}
-        key={`new-trade ${route.lotId}`}
-        entry={entry}
-        lotId={route.lotId}
-        today={today}
-      />
-    ) : route.screen === 'plan' ? (
-      <PlanScreen
-        {...screen}
-        key={`plan ${route.lotId}`}
-        entry={entry}
-        lotId={route.lotId}
-        today={today}
-      />
-    ) : route.screen === 'asked' ? (
-      <AskedScreen
-        {...screen}
-        key={`asked ${route.on}`}
-        entry={entry}
-        on={route.on}
-        today={today}
-      />
-    ) : route.screen === 'trade' ? (
-      <TradeScreen
-        {...screen}
-        key={`trade ${route.entryId}`}
-        entry={entry}
-        tradeId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'split' ? (
-      <SplitScreen {...screen} key={`split ${route.id}`} entry={entry} today={today} />
-    ) : route.screen === 'stock-split' ? (
-      <StockSplitScreen
-        {...screen}
-        key={`stock-split ${String(route.entryId)}`}
-        entry={entry}
-        splitId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'quote' ? (
-      <QuoteScreen
-        {...screen}
-        key={`quote ${String(route.entryId)}`}
-        entry={entry}
-        on={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'dividend' ? (
-      <DividendScreen
-        {...screen}
-        key={`dividend ${String(route.entryId)}`}
-        entry={entry}
-        recordId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'benefit' ? (
-      <BenefitScreen
-        {...screen}
-        key={`benefit ${String(route.entryId)}`}
-        entry={entry}
-        benefitId={route.entryId}
-        today={today}
-      />
-    ) : route.screen === 'rate' ? (
-      <BondRateScreen {...screen} key={`rate ${route.id}`} entry={entry} today={today} />
-    ) : route.screen === 'profile' ? (
-      <ProfileScreen {...screen} key={`profile ${route.id}`} entry={entry} today={today} />
-    ) : null;
-  const detail = form ? (
-    <EditGate key={path} state={state} entry={entry} navigation={navigation}>
-      {form}
-    </EditGate>
-  ) : route.screen === 'product' ? (
-    <ProductScreen
-      {...screen}
-      key={route.id}
-      writable={screen.writable && !viewOnly}
-      entry={entry}
-      today={today}
-      onGone={() => {
-        navigation.goTo(top, { replace: true });
-      }}
-      arrived={arrival && state.movedIds.get(arrival.from) === route.id ? arrival.text : null}
-      onMoved={(text) => {
-        setArrival({ from: route.id, text });
-      }}
-      onRemoved={({ product }) => {
-        navigation.goTo(top, { replace: true });
-        setNotice(
-          `「${calledName(product)}」を消しました。30 日の間は、設定の「消したもの」から戻せます。`,
-        );
-      }}
-    />
-  ) : route.screen === 'car-log' ? (
-    <CarLogLoader
-      {...screen}
-      key={`car-log ${route.id}`}
-      entry={entry}
-      today={today}
-      canEdit={screen.writable && !viewOnly}
-      view={carLogView}
-      onView={setCarLogView}
-    />
-  ) : route.screen === 'document' ? (
-    <DocumentScreen
-      {...screen}
-      key={route.documentId}
-      entry={entry}
-      viewOnly={viewOnly}
-      documentId={route.documentId}
-    />
-  ) : route.screen === 'stale-assets' ? (
-    <StaleAssetsScreen {...screen} key="stale-assets" today={today} />
-  ) : route.screen === 'dividends' ? (
-    <DividendPlanScreen {...screen} key="dividends" today={today} search={assetSearch} />
-  ) : route.screen === 'yields' ? (
-    <YieldScreen {...screen} key="yields" today={today} search={assetSearch} />
-  ) : route.screen === 'high-dividends' ? (
-    <HighDividendScreen {...screen} key="high-dividends" today={today} search={assetSearch} />
-  ) : route.screen === 'new' && !isSheet ? (
-    <ProductForm
-      {...screen}
-      key="new"
-      entry={null}
-      today={today}
-      isNew
-      kind={fixedKind ?? newKind}
-      onKind={(chosen) => {
-        if (fixedKind === null) setNewKind(chosen);
-        else navigation.goBack(top);
-      }}
-      onAdded={(added, id) => {
-        // 絞ったままだと、いま登録したものが見えない
-        if (added !== kind) setKind(null);
-        setUnchecked(false);
-        setQuery('');
-        const saved = screen.library.state().entries.find((found) => found.id === id);
-        const keeps = keeperOf({ filter: {}, query: assetQuery });
-        if (!saved || !hasLotOf(saved.product, [], keeps)) setAssetQuery('');
-      }}
-    />
-  ) : null;
+    ),
+  };
+  const detail =
+    route.screen === 'deadlines' ||
+    route.screen === 'list' ||
+    route.screen === 'money' ||
+    isSheet ? null : (
+      <Detail path={path} route={route} details={details} editing={{ screen, entry, today }} />
+    );
 
   const Pane = wide ? 'section' : 'main';
   // 端末を回して幅が替わっても、入力の途中の画面を作り直さない
@@ -549,7 +655,10 @@ export function LibraryScreens({
           className="list-pane"
           aria-label={wide ? (topName === 'money' ? 'お金の一覧' : '記録の一覧') : undefined}
         >
-          {list}
+          {/* 一覧を描けなくても、横に開いた記録と、下のメニューは使える */}
+          <ScreenBoundary place="top" path={top} bars={pane.bars}>
+            {list}
+          </ScreenBoundary>
         </Pane>
       )}
       {isSheet && (
@@ -572,7 +681,7 @@ export function LibraryScreens({
           {detail ? (
             <ScreenBoundary
               path={path}
-              isRecord={selected !== null}
+              place={selected === null ? 'screen' : 'record'}
               onBack={() => {
                 navigation.goBack(top);
               }}

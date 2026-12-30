@@ -253,7 +253,7 @@ export function ExportScreen({
         )}
         {state.unread > 0 && (
           <p className="note">
-            {state.unread} 件に、読めない変更があります。その変更は入りません。
+            {state.unread} 件に、読めない変更か記録があります。その分は入りません。
           </p>
         )}
         <ExportSteps starts={starts} disabled={!online || chosen.length === 0}>

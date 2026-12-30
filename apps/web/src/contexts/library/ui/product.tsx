@@ -43,7 +43,7 @@ import {
 import { CarLogLink, Fuel } from './fuel.tsx';
 import { ReminderScreen } from './reminder-screen.tsx';
 import { Move } from './move.tsx';
-import { askedPath, DELETED_PATH, productPath } from './navigation.ts';
+import { askedPath, DELETED_PATH, editPath } from './navigation.ts';
 import { BackBar, Heading, Stamp, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
@@ -146,7 +146,7 @@ export function ProductScreen({
             className="bar-action"
             aria-disabled={!canEdit}
             onClick={() => {
-              if (canEdit) navigation.goTo(`${productPath(id)}/edit`);
+              if (canEdit) navigation.goTo(editPath(id));
             }}
           >
             編集

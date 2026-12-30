@@ -13,6 +13,7 @@ import {
   decide,
   enqueue,
   isPending,
+  isReadable,
   refuse,
   reseal,
   rewrite,
@@ -360,7 +361,10 @@ async function renewFiles(
     replaced.set(file.id, fresh);
   }
   const added = [...replaced.values()].flatMap((file) => file ?? []);
-  const before: { product: Product | null } = { product: null };
+  const before: { product: Product | null; isRefused: boolean } = {
+    product: null,
+    isRefused: false,
+  };
   const outcome = await shelf.change(
     [id],
     async ({ products }) => {
@@ -368,6 +372,8 @@ async function renewFiles(
       before.product = latest(shown);
       if (!shown?.pending || shown.pending.started || !before.product) return null;
       const product = replaceFiles(before.product, replaced);
+      before.isRefused = !isReadable(product);
+      if (before.isRefused) return { put: [refuse(shown, 'unreadable')] };
       return { put: [await enqueue(shelf.vault, shown, product, added.map(toUnsent))] };
     },
     { mustKeep: true },
@@ -375,6 +381,11 @@ async function renewFiles(
   if (outcome !== 'done') {
     await files.drop(added.map((file) => file.id));
     throw new LibraryError('trouble');
+  }
+  if (before.isRefused) {
+    // 元の書類のまま残したので、作り直したファイルは要らない
+    await files.drop(added.map((file) => file.id));
+    return;
   }
   const missing = [...replaced].flatMap(([fileId, file]) => (file ? [] : [fileId]));
   if (before.product && missing.length > 0) lost(documentsWith(before.product, missing));
@@ -417,7 +428,10 @@ async function startSending(
       const decision = decide(shown, position.complete);
       if (decision.step === 'settled') shown = withoutPending(shown);
       if (decision.step === 'rewrite') {
-        shown = await rewrite(shelf.vault, shown, decision.product);
+        const merged = await rewrite(shelf.vault, shown, decision.product);
+        // 読めない形のものを置くと、次に開いたときに、自分の変更も開けなくなる。まとめる前のまま残す
+        if (merged.pending?.refused === 'unreadable') return { put: [refuse(shown, 'unreadable')] };
+        shown = merged;
       }
       // 送り始めた分は、書けたかどうかを確かめるため、前の鍵のまま同じものを送る
       if (decision.step === 'send') shown = await reseal(shelf.vault, shown);
@@ -426,6 +440,8 @@ async function startSending(
       const ready = decision.step === 'send' || decision.step === 'rewrite';
       if (!ready || !product || !pending || pending.refused)
         return shown === before ? null : { put: [shown] };
+      // どの道で置いたものも、はじめて送る前に、ここを通る
+      if (!pending.started && !isReadable(product)) return { put: [refuse(shown, 'unreadable')] };
       // 開けなかった控えなどが残っていて、前の世代のまま。受け取り直すまで送らない
       if (pending.started && pending.started.generation !== generation) return null;
       const { base, mine } = pending;

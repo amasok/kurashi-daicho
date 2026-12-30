@@ -4,9 +4,11 @@ import { guardScreen } from './app-lock-gate.tsx';
 import { App } from './app.tsx';
 import { startApp } from './compose.ts';
 import { watchHiddenAmounts } from './hidden-amounts.ts';
+import { LosingNote } from './losing-note.tsx';
 import { watchInstall } from './install.ts';
 import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
+import { ScreenBoundary } from '../contexts/library/ui/screen-boundary.tsx';
 import { showRates } from '../contexts/rates/index.ts';
 import './styles.css';
 
@@ -31,20 +33,28 @@ if (invite !== null) households.receiveFromUrl(invite);
 
 const shownRates = showRates(rates);
 
-createRoot(root).render(
+/** 例外には記録の中身が入りうるので、公開した画面では、React にも console へ出させない */
+const silent = () => undefined;
+const errorHandlers = import.meta.env.PROD
+  ? { onCaughtError: silent, onUncaughtError: silent, onRecoverableError: silent }
+  : {};
+
+createRoot(root, errorHandlers).render(
   <StrictMode>
-    <App
-      identity={identity}
-      appLock={appLock}
-      library={library}
-      agents={agents}
-      households={households}
-      reminder={reminder}
-      signals={signals}
-      updates={updates}
-      install={install}
-      amounts={amounts}
-      rates={shownRates}
-    />
+    <ScreenBoundary place="app" path="" note={<LosingNote library={library} />}>
+      <App
+        identity={identity}
+        appLock={appLock}
+        library={library}
+        agents={agents}
+        households={households}
+        reminder={reminder}
+        signals={signals}
+        updates={updates}
+        install={install}
+        amounts={amounts}
+        rates={shownRates}
+      />
+    </ScreenBoundary>
   </StrictMode>,
 );

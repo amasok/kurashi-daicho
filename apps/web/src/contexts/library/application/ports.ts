@@ -285,7 +285,9 @@ export type RefusedCode =
   /** 「見るだけ」に下げられた */
   | 'view-only'
   /** 送るはずのファイルが、端末に残っていない */
-  | 'file-lost';
+  | 'file-lost'
+  /** まとめた結果が、読めない形になる。送ると、どの端末でも記録ごと開けなくなる */
+  | 'unreadable';
 
 /** 端末に置く、1 つの製品 */
 export interface HeldProduct {

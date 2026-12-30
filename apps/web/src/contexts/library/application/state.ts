@@ -343,6 +343,8 @@ export type WriteProblem =
   | 'not-later'
   /** 開いた中身が、記録と違うか、受け付けない形式 */
   | 'broken-file'
+  /** ほかで変わった内容とまとめると、読めない形の記録になる。何も変えていない */
+  | 'unreadable'
   /** 入力が、製品の決まりに合わない */
   | 'invalid';
 

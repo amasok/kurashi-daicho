@@ -2,6 +2,7 @@ import type { Bytes } from '@torisetsu/crypto';
 import {
   type Asset,
   assetTypeName,
+  type CalendarDate,
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
@@ -414,221 +415,278 @@ const DOCUMENT_NAMES: Record<DocumentType, string> = {
   other: 'その他',
 };
 
-function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): string {
-  const today = parseCalendarDate(dayOf(at));
-  const header = [
-    '保管庫',
-    '種類',
-    '名前',
-    '呼び名',
-    'メーカー',
-    '型番',
-    '購入日',
-    '購入価格',
-    '保証',
-    'いちばん近い期限',
-    'いまの金額と周期',
-    '手放した日・解約した日',
-    'どう手放したか',
-    '手放した金額',
-    '手放した相手',
-    'メモ',
-    '公式サイト',
-    '書類',
-    'リンク',
-    '標準の量',
-    '買った記録',
-    'メンテ',
-    'メンテの記録',
-    '車両情報',
-    'ナンバーと車台番号',
-    '家にある量',
-    '給油',
-    '給油の年ごとの合計',
-    '設置場所',
-    '解約したときのメモ',
-    '銘柄のこと',
-    '持ち分',
-    '売買の記録',
-    '値段',
-    '配当の予定',
-    '入った配当',
-    '株主優待',
-  ];
-  // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
-  const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
-  const shown = listed.map(({ id, product }) => ({ id, product: withoutUnknownMoney(product) }));
-  const rows = shown.map(({ id, product }) => [
-    vault,
-    KINDS[kindOf(product)].name,
-    product.name,
-    product.nickname,
-    product.maker,
-    product.model,
-    product.purchasedOn,
-    product.price,
-    product.warranties
-      .map((warranty) => {
-        const expiresOn = warrantyExpiry(warranty, product.purchasedOn);
-        const period = expiresOn ? `${expiresOn} まで` : `${String(warranty.months ?? 0)} か月`;
-        // 名前がなければ、メーカーと型番は、もう名前に出ている
-        const { name, maker, model } = warranty;
-        const device = name === undefined ? [] : [maker, model];
-        return [warrantyName(warranty), ...device, period]
-          .flatMap((text) => (text === undefined ? [] : [oneLine(text)]))
-          .join(' ');
-      })
-      .join('\n'),
-    today && deadlineText(nearestDeadline(product, today)),
-    today &&
+/** 表の 1 行を作るのに使うもの */
+interface Row {
+  readonly vault: string;
+  readonly id: string;
+  readonly product: Product | NewerProduct;
+  readonly paths: Paths;
+  readonly today: CalendarDate | undefined;
+}
+
+/** 表の列。左から順。見出しと値を、離して書かない */
+const COLUMNS: readonly {
+  readonly header: string;
+  readonly value: (row: Row) => string | number | undefined;
+}[] = [
+  { header: '保管庫', value: ({ vault }) => vault },
+  { header: '種類', value: ({ product }) => KINDS[kindOf(product)].name },
+  { header: '名前', value: ({ product }) => product.name },
+  { header: '呼び名', value: ({ product }) => product.nickname },
+  { header: 'メーカー', value: ({ product }) => product.maker },
+  { header: '型番', value: ({ product }) => product.model },
+  { header: '購入日', value: ({ product }) => product.purchasedOn },
+  { header: '購入価格', value: ({ product }) => product.price },
+  {
+    header: '保証',
+    value: ({ product }) =>
+      product.warranties
+        .map((warranty) => {
+          const expiresOn = warrantyExpiry(warranty, product.purchasedOn);
+          const period = expiresOn ? `${expiresOn} まで` : `${String(warranty.months ?? 0)} か月`;
+          // 名前がなければ、メーカーと型番は、もう名前に出ている
+          const { name, maker, model } = warranty;
+          const device = name === undefined ? [] : [maker, model];
+          return [warrantyName(warranty), ...device, period]
+            .flatMap((text) => (text === undefined ? [] : [oneLine(text)]))
+            .join(' ');
+        })
+        .join('\n'),
+  },
+  {
+    header: 'いちばん近い期限',
+    value: ({ product, today }) => today && deadlineText(nearestDeadline(product, today)),
+  },
+  {
+    header: 'いまの金額と周期',
+    value: ({ product, today }) =>
+      today &&
       payingOf(product, today)
         .map(
           ({ payment, amount, currency, every }) =>
             `${oneLine(payment.name)} ${String(amount)} ${currency === 'usd' ? 'ドル' : '円'} (${String(every)} か月ごと)`,
         )
         .join('\n') + (unknownPayments(product, today) > 0 ? UPDATE_FIRST : ''),
-    product.disposedOn,
-    howText(disposalOf(product)?.how),
-    disposalOf(product)?.amount,
-    disposalOf(product)?.to,
-    product.note,
-    product.siteUrl,
-    documentsInUse(product)
-      .flatMap(({ type, name, files, warrantyId }) =>
-        files.map((file) =>
-          `${DOCUMENT_NAMES[type]} ${name}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
-        ),
-      )
-      .join('\n'),
-    linksOf(product)
-      .map(
-        ({ type, name, url, warrantyId }) =>
-          `${DOCUMENT_NAMES[type]} ${oneLine(name)}${itsWarranty(product, warrantyId)} ${url}`,
-      )
-      .join('\n'),
-    product.standard && quantityText(product.standard),
-    purchasesOf(product)
-      .map(({ on, price, quantity, unit = '', shop, note }) =>
-        [
-          on,
-          price !== undefined && `${String(price)} 円`,
-          quantity !== undefined && quantityText({ quantity, unit }),
-          shop !== undefined && oneLine(shop),
-          note !== undefined && oneLine(note),
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    (product.care ?? [])
-      .map((task) => [oneLine(task.name), ...intervalTexts(task)].join(' '))
-      .join('\n'),
-    careLogOf(product)
-      .map(({ on, taskId, price, shop, odometer, note }) =>
-        [
-          on,
-          careNameOf(product, taskId),
-          price !== undefined && `${String(price)} 円`,
-          shop !== undefined && oneLine(shop),
-          odometer !== undefined && `${String(odometer)} km`,
-          note !== undefined && oneLine(note),
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    linesOf(vehicleRows(product.vehicle)),
-    linesOf(numberRows(product.vehicleNumbers)),
-    // いちばん新しいもの。同じ日に数え直していれば、後のもの
-    stocksOf(product)
-      .slice(-1)
-      .map((stock) => `${stock.on} ${quantityText(stock)}`)
-      .join(),
-    fillsOf(product)
-      .map(({ on, price, quantity, partial, odometer, shop, note }) =>
-        [
-          on,
-          price !== undefined && `${String(price)} 円`,
-          quantity !== undefined && `${String(quantity)} L`,
-          partial && '満タンではない',
-          odometer !== undefined && `${String(odometer)} km`,
-          shop !== undefined && oneLine(shop),
-          note !== undefined && oneLine(note),
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    fuelYearsOf(product)
-      .map(({ year, count, price, quantity, from, to }) =>
-        [
-          `${String(year)}年`,
-          `${String(count)} 回`,
-          `${String(price)} 円`,
-          `${String(quantity)} L`,
-          from !== undefined && to !== undefined && `${String(from)}〜${String(to)} km`,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    product.place,
-    disposalOf(product)?.note,
-    assetText(product) + (hasUnknownMoney(product) ? `\n${UPDATE_FIRST}` : ''),
-    heldLots(product)
-      .map((lot) => lotText(product, lot))
-      .join('\n'),
-    heldLots(product)
-      .flatMap((lot) => tradeTexts(product, lot))
-      .concat(
-        comingSplits(product).map(
-          (split) => `${split.on} ${splitName(product.asset, split)} ${ratioText(split)} の予定`,
-        ),
-      )
-      .join('\n'),
-    [...enteredQuotes(product)]
-      .sort((a, b) => (a.on < b.on ? -1 : 1))
-      .map(({ on, price }) => `${on} ${unitPriceText(product.asset, price)}`)
-      .join('\n'),
-    [...(product.dividends ?? [])]
-      .sort((a, b) => a.month - b.month)
-      .map(({ amount, month, holdUntil }) =>
-        [
-          `${String(month)}月ごろ`,
-          unitPriceText(product.asset, amount),
-          holdUntil !== undefined && `${oneLine(holdUntil)} まで持つ`,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    dividendLogOf(product)
-      .reverse()
-      .map(({ on, amount, received }) =>
-        [
-          on,
-          unitPriceText(product.asset, amount),
-          received !== undefined && `手取り ${moneyText(product.asset, received)}`,
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-    (product.benefits ?? [])
-      .map((benefit) =>
-        [
-          benefitName(benefit),
-          benefit.months.length > 0 && benefitMonths(benefit.months),
-          ...benefitTexts(benefit, product.asset, (amount) => `${String(amount)} 円`),
-          benefit.unused && '使わない',
-          benefit.note !== undefined && oneLine(benefit.note),
-        ]
-          .filter(Boolean)
-          .join(' '),
-      )
-      .join('\n'),
-  ]);
-  return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
+  },
+  { header: '手放した日・解約した日', value: ({ product }) => product.disposedOn },
+  { header: 'どう手放したか', value: ({ product }) => howText(disposalOf(product)?.how) },
+  { header: '手放した金額', value: ({ product }) => disposalOf(product)?.amount },
+  { header: '手放した相手', value: ({ product }) => disposalOf(product)?.to },
+  { header: 'メモ', value: ({ product }) => product.note },
+  { header: '公式サイト', value: ({ product }) => product.siteUrl },
+  {
+    header: '書類',
+    value: ({ id, product, paths }) =>
+      documentsInUse(product)
+        .flatMap(({ type, name, files, warrantyId }) =>
+          files.map((file) =>
+            `${DOCUMENT_NAMES[type]} ${name}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
+          ),
+        )
+        .join('\n'),
+  },
+  {
+    header: 'リンク',
+    value: ({ product }) =>
+      linksOf(product)
+        .map(
+          ({ type, name, url, warrantyId }) =>
+            `${DOCUMENT_NAMES[type]} ${oneLine(name)}${itsWarranty(product, warrantyId)} ${url}`,
+        )
+        .join('\n'),
+  },
+  {
+    header: '標準の量',
+    value: ({ product }) => product.standard && quantityText(product.standard),
+  },
+  {
+    header: '買った記録',
+    value: ({ product }) =>
+      purchasesOf(product)
+        .map(({ on, price, quantity, unit = '', shop, note }) =>
+          [
+            on,
+            price !== undefined && `${String(price)} 円`,
+            quantity !== undefined && quantityText({ quantity, unit }),
+            shop !== undefined && oneLine(shop),
+            note !== undefined && oneLine(note),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  {
+    header: 'メンテ',
+    value: ({ product }) =>
+      (product.care ?? [])
+        .map((task) => [oneLine(task.name), ...intervalTexts(task)].join(' '))
+        .join('\n'),
+  },
+  {
+    header: 'メンテの記録',
+    value: ({ product }) =>
+      careLogOf(product)
+        .map(({ on, taskId, price, shop, odometer, note }) =>
+          [
+            on,
+            careNameOf(product, taskId),
+            price !== undefined && `${String(price)} 円`,
+            shop !== undefined && oneLine(shop),
+            odometer !== undefined && `${String(odometer)} km`,
+            note !== undefined && oneLine(note),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  { header: '車両情報', value: ({ product }) => linesOf(vehicleRows(product.vehicle)) },
+  {
+    header: 'ナンバーと車台番号',
+    value: ({ product }) => linesOf(numberRows(product.vehicleNumbers)),
+  },
+  // いちばん新しいもの。同じ日に数え直していれば、後のもの
+  {
+    header: '家にある量',
+    value: ({ product }) =>
+      stocksOf(product)
+        .slice(-1)
+        .map((stock) => `${stock.on} ${quantityText(stock)}`)
+        .join(),
+  },
+  {
+    header: '給油',
+    value: ({ product }) =>
+      fillsOf(product)
+        .map(({ on, price, quantity, partial, odometer, shop, note }) =>
+          [
+            on,
+            price !== undefined && `${String(price)} 円`,
+            quantity !== undefined && `${String(quantity)} L`,
+            partial && '満タンではない',
+            odometer !== undefined && `${String(odometer)} km`,
+            shop !== undefined && oneLine(shop),
+            note !== undefined && oneLine(note),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  {
+    header: '給油の年ごとの合計',
+    value: ({ product }) =>
+      fuelYearsOf(product)
+        .map(({ year, count, price, quantity, from, to }) =>
+          [
+            `${String(year)}年`,
+            `${String(count)} 回`,
+            `${String(price)} 円`,
+            `${String(quantity)} L`,
+            from !== undefined && to !== undefined && `${String(from)}〜${String(to)} km`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  { header: '設置場所', value: ({ product }) => product.place },
+  { header: '解約したときのメモ', value: ({ product }) => disposalOf(product)?.note },
+  {
+    header: '銘柄のこと',
+    value: ({ product }) =>
+      assetText(product) + (hasUnknownMoney(product) ? `\n${UPDATE_FIRST}` : ''),
+  },
+  {
+    header: '持ち分',
+    value: ({ product }) =>
+      heldLots(product)
+        .map((lot) => lotText(product, lot))
+        .join('\n'),
+  },
+  {
+    header: '売買の記録',
+    value: ({ product }) =>
+      heldLots(product)
+        .flatMap((lot) => tradeTexts(product, lot))
+        .concat(
+          comingSplits(product).map(
+            (split) => `${split.on} ${splitName(product.asset, split)} ${ratioText(split)} の予定`,
+          ),
+        )
+        .join('\n'),
+  },
+  {
+    header: '値段',
+    value: ({ product }) =>
+      [...enteredQuotes(product)]
+        .sort((a, b) => (a.on < b.on ? -1 : 1))
+        .map(({ on, price }) => `${on} ${unitPriceText(product.asset, price)}`)
+        .join('\n'),
+  },
+  {
+    header: '配当の予定',
+    value: ({ product }) =>
+      [...(product.dividends ?? [])]
+        .sort((a, b) => a.month - b.month)
+        .map(({ amount, month, holdUntil }) =>
+          [
+            `${String(month)}月ごろ`,
+            unitPriceText(product.asset, amount),
+            holdUntil !== undefined && `${oneLine(holdUntil)} まで持つ`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  {
+    header: '入った配当',
+    value: ({ product }) =>
+      dividendLogOf(product)
+        .reverse()
+        .map(({ on, amount, received }) =>
+          [
+            on,
+            unitPriceText(product.asset, amount),
+            received !== undefined && `手取り ${moneyText(product.asset, received)}`,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+  {
+    header: '株主優待',
+    value: ({ product }) =>
+      (product.benefits ?? [])
+        .map((benefit) =>
+          [
+            benefitName(benefit),
+            benefit.months.length > 0 && benefitMonths(benefit.months),
+            ...benefitTexts(benefit, product.asset, (amount) => `${String(amount)} 円`),
+            benefit.unused && '使わない',
+            benefit.note !== undefined && oneLine(benefit.note),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
+        .join('\n'),
+  },
+];
+
+function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): string {
+  const today = parseCalendarDate(dayOf(at));
+  // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
+  const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
+  const rows = listed.map(({ id, product }) => {
+    const row = { vault, id, product: withoutUnknownMoney(product), paths, today };
+    return COLUMNS.map(({ value }) => value(row));
+  });
+  return [COLUMNS.map(({ header }) => header), ...rows]
+    .map((row) => `${row.map(cell).join(',')}\r\n`)
+    .join('');
 }
 
 /** 新しい版が書いた記録の、額の代わりに書く */
