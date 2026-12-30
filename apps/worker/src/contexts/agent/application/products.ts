@@ -18,6 +18,7 @@ import {
   warrantyExpiry,
   warrantyOf,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import type { UsdRate } from '@torisetsu/domain/rates';
 import { assetOf, assetSummary, holdsAsset } from './assets.ts';
 import { careOf, careSoonOf } from './care.ts';
@@ -27,7 +28,7 @@ import { entriesOf, payingNow, shownKind, unknownNow } from './entries.ts';
 import { rateNow } from './rates.ts';
 import { outlookSummary, suppliesOf } from './purchases.ts';
 import { priceShower } from './price-sheets.ts';
-import type { AgentSession, CallOutcome, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, CallOutcome, SealedProduct, ToolDependencies } from './ports.ts';
 import {
   type AnyProduct,
   type AssetsRefusal,
@@ -36,7 +37,7 @@ import {
   openProduct,
   refusesAssets,
 } from './records.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import { enterCall, openVaultKeys, type VaultKeys } from './session.ts';
 
 // 返す項目は 1 つずつ選ぶ。記録をそのまま返すと、ファイルの ID と鍵や、後から足した項目が出てしまう
 
@@ -65,8 +66,8 @@ type Refused = { readonly refusal: ReadRefusal };
 
 /** 1 回で読める分だけを探す。残りがあれば、続きの `cursor` を付ける */
 export async function findProducts(
-  { sessions, products, rates, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, products, rates, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   {
     cursor,
@@ -76,15 +77,17 @@ export async function findProducts(
     buySoon,
     careSoon,
     waitingForManual,
+    ...rest
   }: ProductFilter & {
     readonly cursor?: string | undefined;
   },
 ) {
-  const closed = kind === 'asset' ? refusesAssets(session) : undefined;
+  allRead(rest);
+  const closed = kind === 'asset' ? refusesAssets(uncounted) : undefined;
   if (closed) return { refusal: closed } satisfies Refused;
   const at = now();
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted } satisfies Refused;
+  const session = await enterCall(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
   const asked = [
@@ -138,14 +141,14 @@ export async function findProducts(
 }
 
 export async function getProduct(
-  { sessions, products, rates, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, products, rates, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   id: string,
 ) {
   const at = now();
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return { refusal: counted } satisfies Refused;
+  const session = await enterCall(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const sealed = await products.find(session, id, at);
   if (sealed === undefined) {
     return { refusal: await sessions.whyClosed(session, at) } satisfies Refused;

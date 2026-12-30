@@ -8,7 +8,7 @@ import {
   withSheets,
 } from '@torisetsu/domain/library';
 import { holdsAsset } from './assets.ts';
-import type { AgentSession, ChosenProduct, ProductReader } from './ports.ts';
+import type { AgentSession, ChosenProduct, CountedSession, ToolDependencies } from './ports.ts';
 import { type AnyProduct, openPriceSheet } from './records.ts';
 import type { VaultKeys } from './session.ts';
 
@@ -39,8 +39,8 @@ export const yearOf = (today: CalendarDate): number => Number(today.slice(0, 4))
  * @returns トークンがもう使えなければ undefined
  */
 export async function openPriceSheets(
-  reader: ProductReader,
-  session: AgentSession,
+  reader: ToolDependencies['products'],
+  session: CountedSession,
   keys: VaultKeys,
   at: number,
   chosen: { readonly ids: readonly string[]; readonly recordBytes?: number } = { ids: [] },
@@ -93,8 +93,8 @@ export type ShowPrices = <T extends AnyProduct>(id: string, product: T) => T;
 
 /** 資産があるときだけ、値段の記録を読む */
 export async function priceShower(
-  reader: ProductReader,
-  session: AgentSession,
+  reader: ToolDependencies['products'],
+  session: CountedSession,
   keys: VaultKeys,
   products: readonly (AnyProduct | undefined)[],
   at: number,

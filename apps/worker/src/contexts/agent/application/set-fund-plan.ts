@@ -28,10 +28,11 @@ import {
   uncheckedItems,
   withPlan,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { holdsAsset, shownLot } from './assets.ts';
 import { chooseLot } from './lot-choice.ts';
 import { type RecordPlan, recordToNamed } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import type { ShowPrices } from './price-sheets.ts';
 import { summaryOf } from './products.ts';
 import { type AssetsRefusal, refusesAssets } from './records.ts';
@@ -52,6 +53,8 @@ export interface FundPlanToSet {
   readonly pastChecked?: boolean | undefined;
   readonly cursor?: string | undefined;
 }
+
+type Chosen = 'id' | 'name' | 'cursor' | 'lotId' | 'holder' | 'account' | 'wrapper';
 
 interface Startable {
   /** はじめの月か、やめる月。なければ、次に来る月 */
@@ -115,7 +118,7 @@ type SetPlan = ReturnType<typeof setOf> & {
 
 /** 投資信託の持ち分の、毎月の積立と分配金の再投資を決める (docs/assets.md の「積立と再投資」) */
 export async function setFundPlan(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   input: FundPlanToSet,
@@ -149,6 +152,10 @@ function planned(
   today: CalendarDate,
   show: ShowPrices,
 ): Planned {
+  // どれに決めるかは、`recordToNamed` と `chooseLot` が使う
+  const own: Omit<FundPlanToSet, Chosen> = input;
+  const { monthly: givenMonthly, reinvest: givenReinvest, pastChecked, ...rest } = own;
+  allRead(rest);
   if (!hasRounds(product)) return { refusal: 'not-fund' };
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
   const shown = { product: summaryOf(sealed, show(sealed.id, product), today) };
@@ -156,9 +163,9 @@ function planned(
   if (!('lot' in chosen)) return { answer: { ...chosen, ...shown } };
   const { lot } = chosen;
 
-  const monthly = monthlyInput(product, lot, input.monthly, today);
+  const monthly = monthlyInput(product, lot, givenMonthly, today);
   if ('months' in monthly) return { answer: { ...monthly, ...shown } };
-  const reinvest = reinvestInput(product, lot, input.reinvest, today);
+  const reinvest = reinvestInput(product, lot, givenReinvest, today);
   if ('refusal' in reinvest) return reinvest;
   if ('months' in reinvest) return { answer: { ...reinvest, ...shown } };
   const change: PlanInput = { ...monthly, ...reinvest };
@@ -171,10 +178,10 @@ function planned(
     return { answer: { status: 'unchanged', ...settingOf(product, lot.id, today), ...shown } };
   }
   const past = pastRoundsOf(product, after, lot, change, today);
-  if (past.length > 0 && !input.pastChecked) {
+  if (past.length > 0 && !pastChecked) {
     return { answer: { status: 'past-rounds', pastRounds: past.map(shownRound), ...shown } };
   }
-  const isStopping = [input.monthly, input.reinvest].some((each) => each?.stop);
+  const isStopping = [givenMonthly, givenReinvest].some((each) => each?.stop);
   return {
     after,
     action: isStopping || isDropping ? 'empty' : 'edit',
@@ -235,15 +242,17 @@ function monthlyInput(
   given: MonthlyToSet | undefined,
   today: CalendarDate,
 ): Pick<PlanInput, 'plan' | 'settlesNextDay'> | Omit<WrongMonth, 'product'> {
-  const settlesNextDay = given?.settlesNextDay ?? product.asset?.settlesNextDay ?? false;
-  if (!given) return { settlesNextDay };
-  const { from, stop } = given;
+  const usual = product.asset?.settlesNextDay ?? false;
+  if (!given) return { settlesNextDay: usual };
+  const { from, stop, amount: givenAmount, day: givenDay, ...others } = given;
+  const { settlesNextDay = usual, ...rest } = others;
+  allRead(rest);
   const before = planOf(lot);
   const last = lot.plans?.at(-1);
   if (stop && !before && !isEarlier(from, endOf(lot.plans))) return { settlesNextDay };
   // やめる月は、いままでの日で数える
-  const amount = stop ? last?.amount : given.amount;
-  const day = stop ? last?.day : given.day;
+  const amount = stop ? last?.amount : givenAmount;
+  const day = stop ? last?.day : givenDay;
   if (amount === undefined || day === undefined) return { settlesNextDay };
   const isSame = before?.amount === amount && before.day === day;
   if (!stop && isSame && (from === undefined || from === before.from)) return { settlesNextDay };
@@ -263,7 +272,8 @@ function reinvestInput(
   | Omit<WrongMonth, 'product'>
   | { readonly refusal: 'no-distribution-days' } {
   if (!given) return {};
-  const { from, stop, day, months } = given;
+  const { from, stop, day, months, ...rest } = given;
+  allRead(rest);
   const before = reinvestOf(lot);
   if (stop && !before && !isEarlier(from, endOf(lot.reinvests))) return {};
   const changed = day === undefined || months === undefined ? undefined : { day, months };

@@ -81,6 +81,7 @@ import {
   stockSplitsOf,
 } from '@torisetsu/domain/library';
 import type { Currency, UsdRate } from '@torisetsu/domain/rates';
+import { allRead } from './all-read.ts';
 import {
   applyBenefits,
   type BenefitChanges,
@@ -645,6 +646,7 @@ export function withNewAsset(
   usdSenOn: UsdSenOn = NO_RATES,
 ): Product | AssetRefusal {
   if (!asset) return 'invalid-asset';
+  // 残りの `facts` と `changes` は、`applyAsset` が取り出す
   const { type, currency, cheapCoin, bond: given, ...facts } = asset;
   const bond = bondInput(given, undefined);
   if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
@@ -668,16 +670,13 @@ export function applyAsset(
   usdSenOn: UsdSenOn = NO_RATES,
 ): Product | AssetRefusal {
   const { agent } = product;
-  const {
-    asset,
-    lots = [],
-    trades = [],
-    dividends,
-    dividendLog = [],
-    notDuplicateOf = [],
-  } = change;
-  const { removeLotIds = [], removeTradeIds = [], removeDividendLogIds = [] } = change;
-  const { removeStockSplitIds = [] } = change;
+  // 通貨は、先に `currencyProblem` が確かめてある。優待は、`applyBenefits` が取り出す
+  const own: Omit<AssetChanges, 'currency' | keyof BenefitChanges> = change;
+  const { asset, lots = [], trades = [], dividends, dividendLog = [], ...others } = own;
+  const { notDuplicateOf = [], ...removals } = others;
+  const { removeLotIds = [], removeTradeIds = [], removeDividendLogIds = [], ...left } = removals;
+  const { removeStockSplitIds = [], ...rest } = left;
+  allRead(rest);
   let after = product;
   for (const id of removeLotIds) after = removeLot(after, id, at);
   for (const id of removeDividendLogIds) after = removeDividendRecord(after, id, at);
@@ -732,14 +731,16 @@ function bondInput(
   before: BondInput | undefined,
 ): BondInput | undefined {
   if (!given) return before;
-  const rate = given.ratePercent === undefined ? before?.rate : rateOfPercent(given.ratePercent);
-  const months = given.interestMonths ?? before?.months;
-  const maturesOn = (given.maturesOn as CalendarDate | undefined) ?? before?.maturesOn;
+  const { ratePercent, interestMonths, maturesOn: givenEnd, retail, floating, ...rest } = given;
+  allRead(rest);
+  const rate = ratePercent === undefined ? before?.rate : rateOfPercent(ratePercent);
+  const months = interestMonths ?? before?.months;
+  const maturesOn = (givenEnd as CalendarDate | undefined) ?? before?.maturesOn;
   if (rate === undefined || !months || !maturesOn) return undefined;
   return {
     ...{ rate, months, maturesOn, notice: before?.notice },
-    retail: given.retail ?? before?.retail,
-    floating: given.floating ?? before?.floating,
+    retail: retail ?? before?.retail,
+    floating: floating ?? before?.floating,
   };
 }
 
@@ -773,24 +774,27 @@ function changedFacts(
   if (typeof product === 'string') return product;
   if (Object.values(facts).every((value) => value === undefined)) return product;
   const { asset } = product;
-  if (!asset || (facts.bond && !isBond(asset))) return 'invalid-asset';
-  const { type, code, sector, region, purity } = asset;
+  const { bond, highDividend, payoutRatio, profile, ...names } = facts;
+  if (!asset || (bond && !isBond(asset))) return 'invalid-asset';
+  const { type } = asset;
+  const { code, sector, region, purity, ...rest } = names;
+  allRead(rest);
   const texts = {
-    code: changed(facts.code, code),
-    sector: changed(facts.sector, sector),
-    region: changed(facts.region, region),
-    purity: changed(facts.purity, purity),
-    ...(facts.bond && { bond: bondInput(facts.bond, bondOf(asset)) }),
+    code: changed(code, asset.code),
+    sector: changed(sector, asset.sector),
+    region: changed(region, asset.region),
+    purity: changed(purity, asset.purity),
+    ...(bond && { bond: bondInput(bond, bondOf(asset)) }),
   };
   let after = assetProblemOr(withAsset(product, { type, ...texts }, at));
   if (typeof after === 'string') return after;
-  if (facts.highDividend !== undefined) {
-    after = assetProblemOr(withHighDividend(after, facts.highDividend, at));
+  if (highDividend !== undefined) {
+    after = assetProblemOr(withHighDividend(after, highDividend, at));
     if (typeof after === 'string') return after;
   }
-  after = withPayoutRatio(after, facts.payoutRatio);
+  after = withPayoutRatio(after, payoutRatio);
   if (typeof after === 'string') return after;
-  return facts.profile === undefined ? after : withProfileText(after, facts.profile, today, at);
+  return profile === undefined ? after : withProfileText(after, profile, today, at);
 }
 
 export function withPayoutRatio(product: Product, given: Given<number>): Product | 'invalid-asset' {
@@ -827,25 +831,33 @@ export type UsdSenOn = (on: string | undefined) => number | undefined;
 const NO_RATES: UsdSenOn = () => undefined;
 
 /** 直した後の、持ち分の項目 */
-function lotInput(change: LotChange, usdSenOn: UsdSenOn, found?: Lot): Omit<LotInput, 'split'> {
-  const cost = changed(change.cost, found?.cost);
-  const boughtOn = changed(change.boughtOn, found?.boughtOn) as CalendarDate | undefined;
+function lotInput(
+  change: Omit<LotChange, 'id' | 'split'>,
+  usdSenOn: UsdSenOn,
+  found?: Lot,
+): Omit<LotInput, 'split'> {
+  const { holder, account, wrapper, quantity, weight, shop, ...amounts } = change;
+  const { cost: paid, usdRate, boughtOn: givenOn, ...rest } = amounts;
+  allRead(rest);
+  const cost = changed(paid, found?.cost);
+  const boughtOn = changed(givenOn, found?.boughtOn) as CalendarDate | undefined;
   const before = found && { cost: found.cost, usdSen: found.usdSen, on: found.boughtOn };
   return {
     id: found?.id ?? newCareId(),
-    quantity: change.quantity ?? found?.quantity ?? 0,
-    holder: changed(change.holder, found?.holder),
-    account: changed(change.account, found?.account),
-    wrapper: changed<string | undefined>(change.wrapper, found?.wrapper),
-    weight: change.weight ?? found?.weight,
-    ...{ cost, usdSen: usdSenFor(change, { cost, on: boughtOn }, before, usdSenOn), boughtOn },
-    shop: changed(change.shop, found?.shop),
+    quantity: quantity ?? found?.quantity ?? 0,
+    holder: changed(holder, found?.holder),
+    account: changed(account, found?.account),
+    wrapper: changed<string | undefined>(wrapper, found?.wrapper),
+    weight: weight ?? found?.weight,
+    ...{ cost, usdSen: usdSenFor({ usdRate }, { cost, on: boughtOn }, before, usdSenOn), boughtOn },
+    shop: changed(shop, found?.shop),
   };
 }
 
-const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
-  ...{ on: on as CalendarDate, weight, quantity, into, shop, fee },
-});
+function splitInput({ on, weight, quantity, into, shop, fee, ...rest }: SplitToSet) {
+  allRead(rest);
+  return { on: on as CalendarDate, weight, quantity, into, shop, fee };
+}
 
 /** 渡さなかった項目は変えない */
 function editedTrade(
@@ -859,23 +871,26 @@ function editedTrade(
   if (!found) return 'unknown-item';
   const change = inUnits(product, given);
   if (typeof change === 'string') return change;
+  const own: Omit<TradeChange, 'id'> = change;
+  const { on: changedOn, quantity, price: tradedAt, cost: average, usdRate, ...rest } = own;
+  allRead(rest);
   const { id, lotId, kind } = found;
   if (!isTradeKind(kind)) return 'invalid-asset';
-  if (isAhead(change.on, today, found.on)) return 'future-date';
-  const on = (change.on ?? found.on) as CalendarDate;
-  const price = changed(change.price, found.price);
-  const cost = changed(change.cost, found.cost);
+  if (isAhead(changedOn, today, found.on)) return 'future-date';
+  const on = (changedOn ?? found.on) as CalendarDate;
+  const price = changed(tradedAt, found.price);
+  const cost = changed(average, found.cost);
   const before = { cost: found.price ?? found.cost, usdSen: found.usdSen, on: found.on };
   const input = {
     ...{ id, lotId, kind, on, price, cost, from: found.from },
-    quantity: change.quantity ?? found.quantity,
+    quantity: quantity ?? found.quantity,
     usdSen:
       // 合わせた日のレートでなく、平均の買値と組の平均なので、日付からは入れない
-      kind === 'adjust' && change.usdRate === undefined
+      kind === 'adjust' && usdRate === undefined
         ? cost === undefined
           ? undefined
           : found.usdSen
-        : usdSenFor(change, { cost: price ?? cost, on }, before, usdSenOn),
+        : usdSenFor({ usdRate }, { cost: price ?? cost, on }, before, usdSenOn),
   };
   return assetProblemOr(replaceTrade(product, input, at));
 }
@@ -1106,7 +1121,8 @@ export function withDividends(
 ): Product | AssetRefusal {
   const { asset, dividends: before = [] } = product;
   const { found } = matchedRounds(before, rounds);
-  const dividends = rounds.map(({ amount, month, holdUntil }, index) => {
+  const dividends = rounds.map(({ amount, month, holdUntil, ...rest }, index) => {
+    allRead(rest);
     const dividend = found[index];
     const kept = dividend?.month === month ? dividend.holdUntil : undefined;
     return {
@@ -1132,25 +1148,28 @@ function editedRecord(
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
-  const found = product.dividendLog?.find(({ id }) => id === change.id);
+  const { id: recordId, on, amount, received, ...rest } = change;
+  allRead(rest);
+  const found = product.dividendLog?.find(({ id }) => id === recordId);
   if (!found) return 'unknown-item';
-  if (isAhead(change.on, today, found.on)) return 'future-date';
+  if (isAhead(on, today, found.on)) return 'future-date';
   const input = {
     id: found.id,
-    on: (change.on ?? found.on) as CalendarDate,
-    amount: change.amount ?? found.amount,
-    received: changed(change.received, found.received),
+    on: (on ?? found.on) as CalendarDate,
+    amount: amount ?? found.amount,
+    received: changed(received, found.received),
   };
   return assetProblemOr(replaceDividendRecord(product, input, at));
 }
 
 function addedRecord(
   product: Product,
-  { on, amount = 0, received }: RecordChange,
+  { on, amount = 0, received, ...rest }: Omit<RecordChange, 'id'>,
   { product: before, allowed, matched }: Omit<Known, 'usdSenOn'>,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
+  allRead(rest);
   const day = (on ?? today) as CalendarDate;
   if (day > today) return 'future-date';
   const isKnown = (id: string) => before.dividendLog?.some((record) => record.id === id) ?? false;

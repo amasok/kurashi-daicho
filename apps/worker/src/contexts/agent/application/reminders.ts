@@ -21,13 +21,14 @@ import {
   type SignalSchedule,
 } from '@torisetsu/domain/reminder';
 import { type AddProductRefusal, insert, sealAdded } from './add-product.ts';
+import { allRead } from './all-read.ts';
 import { compact } from './change-items.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
-import type { AgentReminders, AgentSession, McpDependencies, SealedReminder } from './ports.ts';
+import type { AgentSession, SealedReminder, ToolDependencies } from './ports.ts';
 import type { ReadRefusal } from './products.ts';
 import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
-import { openVaultKeys, type VaultKeys } from './session.ts';
+import { enterCall, enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
 // リマインダーの道具 (docs/stage-8.md の「権限」)。返す項目は 1 つずつ選ぶ。
 // 相手のアカウントの ID は、数も含めて、エージェントに見せない
@@ -68,6 +69,8 @@ interface ReminderChange extends ReminderFields {
   readonly time?: string | undefined;
 }
 
+type ReminderFieldsToChange = Omit<ReminderChange, 'id' | 'version' | 'name' | 'note'>;
+
 export type ReminderRefusal =
   | Exclude<ReadRefusal | AddProductRefusal | EditProductRefusal, 'not-found' | 'unreadable'>
   /** ないか、リマインダーではない。ほかの人のものも同じ */
@@ -91,14 +94,16 @@ const MAX_ATTEMPTS = 2;
 
 /** 1 回で読める分だけを探す。残りがあれば、続きの `cursor` を付ける */
 export async function findReminders(
-  { sessions, reminders, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, reminders, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
-  { cursor, query }: { readonly cursor?: string | undefined; readonly query?: string | undefined },
+  input: { readonly cursor?: string | undefined; readonly query?: string | undefined },
 ) {
+  const { cursor, query, ...rest } = input;
+  allRead(rest);
   const at = now();
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterCall(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const keys = await openVaultKeys(session, token);
   const asked = ['find_reminders', query];
   const after = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
@@ -120,35 +125,36 @@ export async function findReminders(
 
 /** いまあるものと比べ、同じ時刻の似た文のものがなければ 1 つ足す。続きの `cursor` は `addProduct` と同じ */
 export async function addReminder(
-  { sessions, reminders, adder, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, reminders, adder, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   { cursor, ...input }: ReminderToAdd & { readonly cursor?: string | undefined },
 ) {
   const at = now();
-  const { name, note, repeat, time, date, weekdays, day, again = USUAL_AGAIN, hidesText } = input;
+  const { name, note, repeat, time, date, weekdays, day, again = USUAL_AGAIN, ...others } = input;
+  const { hidesText, to = 'me', notDuplicateOf, ...rest } = others;
+  allRead(rest);
   const entered = compact({
     ...{ repeat, time, date, weekdays, day, from: at, again },
-    ...{ to: toOf(session, input.to ?? 'me'), hidesText: hidesText === true ? true : undefined },
+    ...{ to: toOf(uncounted, to), hidesText: hidesText === true ? true : undefined },
   }) as unknown as Schedule;
   const signal = readSignalSchedule(entered);
   if (!signal) throw new Error('invalid schedule');
   // 引数の間違いなので、回数に数えない
   if (nextRound(signal, at) === undefined) return refuse('past-time');
-  if (!session.canWrite) return refuse('view-only');
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
 
   const keys = await openVaultKeys(session, token);
   const asked = [
     ...['add_reminder', name, note, repeat, time, date, weekdays, day, again],
-    ...[input.to, hidesText, [...(input.notDuplicateOf ?? [])].sort()],
+    ...[input.to, hidesText, [...(notDuplicateOf ?? [])].sort()],
   ];
   const start = cursor === undefined ? 0 : await openCursor(session, keys.current, cursor, asked);
   if (start === undefined) return refuse('cursor-mismatch');
 
   const isSimilar = similarTo({ name });
-  const known = new Set(input.notDuplicateOf);
+  const known = new Set(notDuplicateOf);
   let after = start;
   let unreadable = 0;
   let sealed: Awaited<ReturnType<typeof sealAdded>> | undefined;
@@ -196,18 +202,17 @@ export async function addReminder(
 
 /** 渡した項目だけを直す。版が違えば書かず、いまの中身を返す */
 export async function updateReminder(
-  { sessions, reminders, editor, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, reminders, editor, now }: ToolDependencies,
+  uncounted: AgentSession,
   token: AgentToken,
   change: ReminderChange,
 ) {
-  const { id, version } = change;
-  const empties = change.note === null;
-  if (empties && !session.canDelete) return refuse('cannot-delete');
-  if (!session.canWrite) return refuse('view-only');
+  const { id, version, name, note, ...changes } = change;
+  const empties = note === null;
+  if (empties && !uncounted.canDelete) return refuse('cannot-delete');
   const at = now();
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const keys = await openVaultKeys(session, token);
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -224,14 +229,20 @@ export async function updateReminder(
     }
 
     const wasStopped = isStopped(sealed, before, at);
-    const { entered, isMoved } = changedSchedule(session, schedule, before, change, wasStopped, at);
+    const { entered, isMoved } = changedSchedule(
+      session,
+      schedule,
+      before,
+      changes,
+      wasStopped,
+      at,
+    );
     const signal = readSignalSchedule(entered);
     if (!signal) throw new Error('invalid schedule');
     const after = compact({
       ...product,
-      name: sameToAgent(change.name, product.name) ?? product.name,
-      note:
-        change.note === null ? undefined : (sameToAgent(change.note, product.note) ?? product.note),
+      name: sameToAgent(name, product.name) ?? product.name,
+      note: empties ? undefined : (sameToAgent(note, product.note) ?? product.note),
       schedule: entered,
     }) as unknown as Product;
     const current = () => shownReminder(session, { sealed, product, schedule: before }, at);
@@ -276,17 +287,16 @@ export async function updateReminder(
 
 /** 「やった」。記録は開かず、書かない */
 export async function completeReminder(
-  { sessions, reminders, now }: McpDependencies,
-  session: AgentSession,
+  { sessions, reminders, now }: ToolDependencies,
+  uncounted: AgentSession,
   { id, round }: { readonly id: string; readonly round: string },
 ) {
   const at = now();
   const through = readRound(round);
   if (through === undefined) return refuse('no-round');
   if (!isDoable(through, at)) return refuse('future-round');
-  if (!session.canWrite) return refuse('view-only');
-  const counted = await sessions.countCall(session, at);
-  if (counted !== 'counted') return refuse(counted);
+  const session = await enterToWrite(sessions, uncounted, at);
+  if ('refusal' in session) return session;
   const outcome = await inUse(reminders).complete(session, { recordId: id, through }, at);
   switch (outcome) {
     case 'done':
@@ -305,7 +315,7 @@ export async function completeReminder(
 }
 
 /** 止めている間は、道具を選ぶ所で断っている */
-function inUse(reminders: AgentReminders | null): AgentReminders {
+function inUse(reminders: ToolDependencies['reminders']) {
   if (!reminders) throw new Error('reminders are off');
   return reminders;
 }
@@ -409,10 +419,11 @@ function changedSchedule(
   session: AgentSession,
   schedule: Schedule,
   before: SignalSchedule,
-  { repeat, time, date, weekdays, day, again, to, hidesText }: ReminderChange,
+  { repeat, time, date, weekdays, day, again, to, hidesText, ...rest }: ReminderFieldsToChange,
   wasStopped: boolean,
   at: number,
 ): { readonly entered: Schedule; readonly isMoved: boolean } {
+  allRead(rest);
   const timed = compact({
     ...schedule,
     ...(repeat !== undefined && { repeat, date, weekdays, day }),

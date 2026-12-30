@@ -16,6 +16,7 @@ import {
   dividendTotal,
   yieldsWithBenefits,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { changed, newCareId } from './care.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -113,27 +114,32 @@ export function benefitsOf(
 }
 
 /** 直した後の優待。種類を替えるなら、値の意味が変わるので、段階も渡してもらう */
-function inputOf(change: BenefitChange, found: Benefit | undefined): BenefitInput | undefined {
-  const { name = found?.name, kind = found?.kind, months = found?.months } = change;
+function inputOf(
+  change: Omit<BenefitChange, 'id'>,
+  found: Benefit | undefined,
+): BenefitInput | undefined {
+  const { name = found?.name, kind = found?.kind, months = found?.months, ...others } = change;
+  const { steps: changedSteps, spend: usual, cap: most, unused, note, ...rest } = others;
+  allRead(rest);
   const isSameKind = kind === found?.kind;
   const steps =
-    change.steps?.map(({ quantity, value }) => ({
-      quantity,
-      ...(value !== undefined && { value }),
-    })) ?? (isSameKind ? found?.steps : undefined);
+    changedSteps?.map(({ quantity, value, ...unread }) => {
+      allRead(unread);
+      return { quantity, ...(value !== undefined && { value }) };
+    }) ?? (isSameKind ? found?.steps : undefined);
   if (name === undefined || kind === undefined || !months || !steps) return undefined;
-  const [spend, cap] = [changed(change.spend, found?.spend), changed(change.cap, found?.cap)];
+  const [spend, cap] = [changed(usual, found?.spend), changed(most, found?.cap)];
   const input = {
     ...{ id: found?.id ?? newCareId(), kind, months, steps },
     name: changed(name, found?.name) ?? name,
-    unused: (change.unused ?? found?.unused) || undefined,
-    note: changed(change.note, found?.note),
+    unused: (unused ?? found?.unused) || undefined,
+    note: changed(note, found?.note),
   };
   // 使えない項目を渡されたら、黙って落とさずに断る
-  if (kind === 'amount' && (typeof change.spend === 'number' || typeof change.cap === 'number')) {
+  if (kind === 'amount' && (typeof usual === 'number' || typeof most === 'number')) {
     return undefined;
   }
-  if (kind === 'yearly' && typeof change.cap === 'number') return undefined;
+  if (kind === 'yearly' && typeof most === 'number') return undefined;
   return { ...input, spend, cap };
 }
 
@@ -176,10 +182,13 @@ export const losesBenefits = (
 /** 消す・直す・足すの順に重ねる。足すものは、直した後の、前からあるものと比べる */
 export function applyBenefits(
   product: Product,
-  { benefits = [], removeBenefitIds = [] }: BenefitChanges,
+  change: BenefitChanges,
   allowed: ReadonlySet<string>,
   at: number,
 ): Product | BenefitRefusal {
+  // 呼ぶ側が渡す、ほかの項目は見ない
+  const { benefits = [], removeBenefitIds = [], ...rest } = change;
+  allRead(rest);
   let after = product;
   // もうないものは、送り直しなので、断らない
   for (const id of removeBenefitIds) {
