@@ -20,7 +20,8 @@ import { goneRounds, markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
-import { quotesWithin } from './quote-limit.ts';
+import { goneWithin } from './price-sheet.ts';
+import { newerQuote, quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
 import { canChangeCurrency, canChangeType, isUndone, withForeignType } from './asset-record.ts';
 import { currencyOf, FOREIGN_TYPES, formatOf, isDollar } from './currency.ts';
@@ -408,6 +409,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['documents', documents],
       ...optionalLists,
       ['quotes', keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined],
+      ['quotesGone', mergeGone(mine, theirs)],
       ...Object.entries(mergeFolded({ base, mine, theirs })),
       ...Object.entries(
         mergeTradeSums(
@@ -828,11 +830,10 @@ function mergeQuotes(versions: Versions<Product>): readonly Quote[] {
   });
 }
 
-/** 確かめた時刻まで同じなら、値段の大きいほう。どの端末でも同じものにするため */
-function newerQuote(mine: Quote | undefined, theirs: Quote | undefined): Quote | undefined {
-  if (!mine || !theirs) return mine ?? theirs;
-  const later = mine.checkedAt - theirs.checkedAt || mine.price - theirs.price;
-  return later > 0 ? mine : theirs;
+/** 消した印は、どちらにあるものも残す */
+function mergeGone(mine: Product, theirs: Product): Product['quotesGone'] {
+  const all = goneWithin([...(theirs.quotesGone ?? []), ...(mine.quotesGone ?? [])]);
+  return all.length > 0 ? all : undefined;
 }
 
 /** 同じ中身か。`editedAt` は必ず変わるので比べない */

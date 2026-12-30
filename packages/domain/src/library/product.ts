@@ -556,6 +556,12 @@ export interface Quote {
   readonly checkedAt: number;
 }
 
+/** 値段の記録 (`price-sheet.ts`) にある値段を、人が消したこと。`at` までに確かめたものは使わない */
+export interface GoneQuote {
+  readonly on: CalendarDate;
+  readonly at: number;
+}
+
 /** 配当の予定。毎年くり返す。範囲を外れた値の扱いは `dividend.ts` */
 export interface Dividend {
   /** 短い ID。`setDividends` が決める */
@@ -761,6 +767,8 @@ export interface Product {
   readonly asset?: Asset;
   readonly lots?: readonly Lot[];
   readonly quotes?: readonly Quote[];
+  /** 40 まで。超えたら、古い日付から外す */
+  readonly quotesGone?: readonly GoneQuote[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];
   readonly benefits?: readonly Benefit[];
@@ -1115,6 +1123,8 @@ const QUOTE = {
   checkedAt: isTime,
 } satisfies Record<keyof Quote, Check>;
 
+const GONE_QUOTE = { on: isDate, at: isTime } satisfies Record<keyof GoneQuote, Check>;
+
 const DIVIDEND = {
   id: matches(CARE_ID),
   amount: isNumber,
@@ -1277,6 +1287,7 @@ const PRODUCT = {
   asset: optional(fieldsOf(ASSET)),
   lots: optional(listOf(LOT)),
   quotes: optional(listOf(QUOTE, undefined, 'on')),
+  quotesGone: optional(listOf(GONE_QUOTE, undefined, 'on')),
   dividends: optional(listOf(DIVIDEND)),
   dividendLog: optional(listOf(DIVIDEND_LOG)),
   benefits: optional(listOf(BENEFIT)),

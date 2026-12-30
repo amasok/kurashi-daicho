@@ -88,6 +88,7 @@ export {
   sealNotes,
 } from './notes.ts';
 export { openPreviousKey, type PreviousKeyContext, sealPreviousKey } from './previous-key.ts';
+export { type PriceSheetPlace, priceSheetIds } from './price-sheet.ts';
 export {
   decryptRecord,
   encryptRecord,

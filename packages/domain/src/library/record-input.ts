@@ -79,8 +79,8 @@ function fitted(
  * 暗号にした後の大きさ (バイト)。1 回の書き込みで何度も測るので、文字を 1 回なめるだけにする。
  * 対にならないサロゲートは、`JSON.stringify` が `\ud800` の形に直してある
  */
-export function sealedBytes(product: Product): number {
-  const json = JSON.stringify(product);
+export function sealedBytes(record: object): number {
+  const json = JSON.stringify(record);
   let bytes = SEALED_OVERHEAD;
   for (let index = 0; index < json.length; index += 1) {
     const code = json.charCodeAt(index);

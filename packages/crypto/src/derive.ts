@@ -25,6 +25,7 @@ const INFO = {
   agent: 'torisetsu/v1/agent-token/wrap-vault-key',
   auth: 'torisetsu/v1/account-key/auth-key',
   record: 'torisetsu/v1/vault-key/record',
+  priceSheetId: 'torisetsu/v1/vault-key/price-sheet-id',
   lookup: 'torisetsu/v1/agent-token/lookup',
   exchange: 'torisetsu/v1/account-key/wrap-exchange-key',
   notes: 'torisetsu/v1/account-key/notes',
@@ -148,7 +149,7 @@ export async function rosterSealKeyFromShared(
   return { kind: 'roster-seal', key: await deriveSharedKey('rosterSeal', shared, direction) };
 }
 
-/** 端末に置いた VK は取り出せないので、CryptoKey のまま導く。VK から導くのはこの 1 つだけ */
+/** 端末に置いた VK は取り出せないので、CryptoKey のまま導く。VK から導くのは、これと `derivePriceSheetIdKey` だけ */
 export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
   return crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(INFO.record) },
@@ -156,6 +157,17 @@ export function deriveRecordAesKey(vaultKey: CryptoKey): Promise<CryptoKey> {
     { name: 'AES-GCM', length: KEY_LENGTH * 8 },
     false,
     ['encrypt', 'decrypt'],
+  );
+}
+
+/** 値段の記録の ID を作る鍵 (docs/assets.md の「値段の記録」) */
+export function derivePriceSheetIdKey(vaultKey: CryptoKey): Promise<CryptoKey> {
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(INFO.priceSheetId) },
+    vaultKey,
+    { name: 'HMAC', hash: 'SHA-256', length: KEY_LENGTH * 8 },
+    false,
+    ['sign'],
   );
 }
 

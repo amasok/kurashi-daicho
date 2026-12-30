@@ -38,3 +38,10 @@ export function droppedQuotes(before: WithQuotes, after: WithQuotes): Quote[] {
   const kept = quotesWithin([...left, ...gone], before);
   return gone.filter((quote) => !kept.includes(quote));
 }
+
+/** 確かめた時刻まで同じなら、値段の大きいほう。どの端末でも同じものにするため */
+export function newerQuote(mine: Quote | undefined, theirs: Quote | undefined): Quote | undefined {
+  if (!mine || !theirs) return mine ?? theirs;
+  const later = mine.checkedAt - theirs.checkedAt || mine.price - theirs.price;
+  return later > 0 ? mine : theirs;
+}
