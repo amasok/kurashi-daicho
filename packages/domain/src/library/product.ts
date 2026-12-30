@@ -98,6 +98,10 @@ export const MAX_BENEFIT_STEPS = 6;
 export const MAX_BENEFIT_NOTE_LENGTH = 100;
 /** 1 つの資産に入れられる、売買の記録の数。超えたら、古いものを合計にまとめる (`trade-fold.ts`) */
 export const MAX_TRADES = 60;
+/** 株式分割の比率の、それぞれの側の上限 */
+export const MAX_SPLIT_RATIO = 10_000;
+/** 1 つの銘柄に入れられる、株式分割と併合の数 */
+export const MAX_STOCK_SPLITS = 10;
 /** 大きさの上限を超えるときに、まとめずに残す売買の数 */
 export const MIN_TRADES = 12;
 /** まとめた売買のうち、ID と値を残しておく数 */
@@ -523,8 +527,46 @@ export interface Trade {
   readonly usdSen?: number;
   /** 金の 1 本の重さ (g)。ほかの端末が分割した後の、重さの違うバーと取り違えない */
   readonly weight?: number;
-  /** `split` (精錬分割に出した分)・`plan` (積立)・`reinvest` (再投資)。なければ、人かエージェントが入れた */
+  /** `split` (精錬分割に出した分)・`plan` (積立)・`reinvest` (再投資)・`stock-split` (株式分割の、前の版のための写し)。なければ、人かエージェントが入れた */
   readonly from?: string;
+}
+
+/** 株式分割か併合。いまの数・値段・配当は、`done` のものを当てて求める (`stock-split.ts`) */
+export interface StockSplit {
+  /** 効力が出る日から決める */
+  readonly id: string;
+  /** 効力が出る日。この日からの売買は、分割の後の数 */
+  readonly on: CalendarDate;
+  /** `from` 株が `to` 株になる。約分した整数 */
+  readonly from: number;
+  readonly to: number;
+  /** 当て終わった。なければ、まだ来ていない予定 */
+  readonly done?: boolean;
+  /** 当てた持ち分 */
+  readonly lots?: readonly SplitLot[];
+  /** 直した配当の予定 */
+  readonly dividends?: readonly SplitDividend[];
+  /** 配当の予定は、もう分割の後の額なので、直さない */
+  readonly keepsDividends?: boolean;
+  /** 株主優待の条件を、分割の後に確かめた */
+  readonly benefitsSeen?: boolean;
+}
+
+export interface SplitLot {
+  /** 持ち分の ID */
+  readonly id: string;
+  /** 人が証券会社の画面の数を入れたときの、直前の数。いまの直前の数と違えば、`quantity` は使わない */
+  readonly held?: number;
+  /** 人が入れた、分割の後の数。0 なら、全部が端数になった */
+  readonly quantity?: number;
+}
+
+export interface SplitDividend {
+  /** 配当の予定の ID */
+  readonly id: string;
+  /** 1 株あたりの、前と後の額 */
+  readonly before: number;
+  readonly after: number;
 }
 
 /** 古い売買をまとめた合計。続けて買った分か、続けて売った分で 1 つ */
@@ -569,6 +611,14 @@ export interface Quote {
   readonly price: number;
   /** いつ確かめたか (ミリ秒) */
   readonly checkedAt: number;
+  /** 前の版のために、分割の前の値段を比率で直して書いたもの。`at` が `checkedAt` と違えば、後から入れ直した本物 */
+  readonly carried?: CarriedFrom;
+}
+
+/** 元の値段の日付と、確かめた時刻 */
+export interface CarriedFrom {
+  readonly on: CalendarDate;
+  readonly at: number;
 }
 
 /** 値段の記録 (`price-sheet.ts`) にある値段を、人が消したこと。`at` までに確かめたものは使わない */
@@ -791,6 +841,7 @@ export interface Product {
   readonly benefits?: readonly Benefit[];
   readonly trades?: readonly Trade[];
   readonly tradeSums?: readonly TradeSum[];
+  readonly stockSplits?: readonly StockSplit[];
   readonly tradeFolded?: readonly FoldedTrade[];
   /** `tradeFolded` から外れた、その前の ID。古い順 */
   readonly tradeFoldedIds?: readonly string[];
@@ -1140,10 +1191,13 @@ const LOT = {
   reinvests: optional(listOf(TERM, undefined, 'from')),
 } satisfies Record<keyof Lot, Check>;
 
+const CARRIED = { on: isDate, at: isTime } satisfies Record<keyof CarriedFrom, Check>;
+
 const QUOTE = {
   on: isDate,
   price: isNumber,
   checkedAt: isTime,
+  carried: optional(fieldsOf(CARRIED)),
 } satisfies Record<keyof Quote, Check>;
 
 const GONE_QUOTE = { on: isDate, at: isTime } satisfies Record<keyof GoneQuote, Check>;
@@ -1216,6 +1270,30 @@ const TRADE_FOLDED = {
   price: optional(isNumber),
   usdSen: optional(isNumber),
 } satisfies Record<keyof FoldedTrade, Check>;
+
+const SPLIT_LOT = {
+  id: matches(CARE_ID),
+  held: optional(isNumber),
+  quantity: optional(isNumber),
+} satisfies Record<keyof SplitLot, Check>;
+
+const SPLIT_DIVIDEND = {
+  id: matches(CARE_ID),
+  before: isNumber,
+  after: isNumber,
+} satisfies Record<keyof SplitDividend, Check>;
+
+const STOCK_SPLIT = {
+  id: matches(CARE_ID),
+  on: isDate,
+  from: integer(1, MAX_SPLIT_RATIO),
+  to: integer(1, MAX_SPLIT_RATIO),
+  done: optional(isBoolean),
+  lots: optional(listOf(SPLIT_LOT)),
+  dividends: optional(listOf(SPLIT_DIVIDEND)),
+  keepsDividends: optional(isBoolean),
+  benefitsSeen: optional(isBoolean),
+} satisfies Record<keyof StockSplit, Check>;
 
 const CANCELLATION = {
   web: optional((value) => typeof value === 'boolean'),
@@ -1317,6 +1395,7 @@ const PRODUCT = {
   benefits: optional(listOf(BENEFIT)),
   trades: optional(listOf(TRADE)),
   tradeSums: optional(listOf(TRADE_SUM)),
+  stockSplits: optional(listOf(STOCK_SPLIT)),
   tradeFolded: optional(listOf(TRADE_FOLDED)),
   tradeFoldedIds: optional((value) => Array.isArray(value) && value.every(matches(CARE_ID))),
   rounds: optional(listOf(ROUNDS)),
@@ -1367,6 +1446,9 @@ export const KNOWN_FIELDS = {
   benefitStep: Object.keys(BENEFIT_STEP),
   trade: Object.keys(TRADE),
   tradeSum: Object.keys(TRADE_SUM),
+  stockSplit: Object.keys(STOCK_SPLIT),
+  splitLot: Object.keys(SPLIT_LOT),
+  splitDividend: Object.keys(SPLIT_DIVIDEND),
   cancellation: Object.keys(CANCELLATION),
   disposal: Object.keys(DISPOSAL),
   schedule: Object.keys(SCHEDULE),

@@ -288,9 +288,11 @@ describe('update_assets', () => {
       expect(result.message).toContain('priceChecked');
     }
     expect((await saved()).quotes).toEqual(quotes);
-    expect((await update(price(2000))).updated).toBe(true);
-    expect((await update(price(1000))).updated).toBe(true);
-    expect((await update(price(500))).updated).toBe(true);
+    // ちょうど 2 倍と半分は、株式分割か併合かもしれない
+    for (const value of [2000, 1000, 500]) {
+      expect((await update(price(value))).message).toContain('priceChecked');
+      expect((await update({ ...price(value), priceChecked: true })).updated).toBe(true);
+    }
     expect((await update({ ...price(5000), priceChecked: true })).updated).toBe(true);
   });
 

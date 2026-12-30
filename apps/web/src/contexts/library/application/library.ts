@@ -1,5 +1,9 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  dateInJapan,
+  isKnownFormat,
+  withDueSplits,
+  writtenDueSplits,
   accepts,
   type CalendarDate,
   DELETED_LIFETIME,
@@ -9,6 +13,7 @@ import {
   kindOf,
   markChecked,
   type NewerProduct,
+  parseProduct,
   type Product,
   type ProductFile,
   sameContent,
@@ -356,9 +361,9 @@ export function createLibrary(ports: LibraryPorts) {
   let stored: ReadonlyMap<string, Product | NewerProduct> = new Map();
   /** 移した先の記録の ID → 移す前の記録。前の版の画面は、見えている値段を写さずに移す */
   let movedFromIds: ReadonlyMap<string, readonly Origin[]> = new Map();
-  /** 値段の記録を合わせて、画面に見せる形にする。返したものは、記録としては書かない */
+  /** 値段の記録を合わせて、その日が来た株式分割を当てて、画面に見せる形にする。返したものは、記録としては書かない */
   const withPrices = <T extends Product | NewerProduct>(shelf: Shelf, id: string, product: T): T =>
-    pricesOf(product, [{ shelf, id }, ...(movedFromIds.get(id) ?? [])]);
+    pricesOf(product, [{ shelf, id }, ...(movedFromIds.get(id) ?? [])], dateInJapan(now()));
   const filesOf = (shelf: Shelf): FileShelf => {
     const files = fileShelves.get(shelf);
     if (!files) throw new LibraryError('trouble');
@@ -1057,6 +1062,40 @@ export function createLibrary(ports: LibraryPorts) {
     })();
   }
 
+  let applyingSplits = false;
+  /**
+   * 効力が出る日が来た株式分割を、記録に書く。前の版の画面にも、分割の後の数と値段で読ませるため。どの端末で
+   * 書いても同じ中身なので、重なっても人に聞かない。書けなければ、次に受け取ったときに書く
+   */
+  async function applySplits(): Promise<void> {
+    const mine = opened;
+    if (!mine || applyingSplits) return;
+    applyingSplits = true;
+    try {
+      const today = dateInJapan(now());
+      for (const shelf of activeOf(mine).filter(canChange)) {
+        for (const [id, { contents }] of shelf.products()) {
+          const product = contents.copy?.product;
+          if (!product || !isKnownFormat(product) || product.deletedAt !== undefined) continue;
+          if (withDueSplits(product, today) === product) continue;
+          await documents
+            .amend(id, (latest) => {
+              const written = writtenDueSplits(latest, withPrices(shelf, id, latest), today);
+              // 読めない形になるものは、書かない。送ると、どの端末でも記録ごと開けなくなる
+              return written !== latest &&
+                parseProduct(JSON.stringify(written)).status === 'editable'
+                ? written
+                : 'changed';
+            })
+            .catch(() => undefined);
+          if (mine !== opened) return;
+        }
+      }
+    } finally {
+      applyingSplits = false;
+    }
+  }
+
   const manual = manualKind({
     api,
     pdf: ports.pdf,
@@ -1192,6 +1231,7 @@ export function createLibrary(ports: LibraryPorts) {
       if (proceeds) {
         fill();
         fetchFound();
+        void applySplits();
         if (sends) void send();
       }
       return received;

@@ -192,7 +192,7 @@ export async function addProduct(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const page = await products.page(session, after, at);
     if (!page) return refuse(await sessions.whyClosed(session, at));
-    const opened = await openPage(session, keys, page.products, ['asset']);
+    const opened = await openPage(session, keys, page.products, today, ['asset']);
     unreadable += opened.filter(({ product }) => !product).length;
     const similar = opened.flatMap(({ sealed: found, product }) =>
       product && !known.has(found.id) && (isSimilar(product) || isSameCode(product))

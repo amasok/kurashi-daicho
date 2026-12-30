@@ -8,6 +8,7 @@ import { accepts, kindOf } from './kinds.ts';
 import { type Lot, MAX_HOLDING, type Product, type Trade } from './product.ts';
 import { isRateInput, sized } from './record-input.ts';
 import { isSplitTaken, SPLIT_ORIGIN } from './split-source.ts';
+import { isSplitCopy } from './stock-split.ts';
 import { foldedTradeIds, withinTrades } from './trade-fold.ts';
 
 // 売買の記録を、足す・直す・消す (docs/assets.md の「売買の記録」)。知らない項目は残し、前から入っている範囲を
@@ -57,9 +58,17 @@ export type TradeProblem =
   | 'too-large';
 
 export const isTraded = (
-  { trades = [], tradeSums = [] }: Pick<Product, 'trades' | 'tradeSums'>,
+  {
+    trades = [],
+    tradeSums = [],
+    stockSplits = [],
+  }: Pick<Product, 'trades' | 'tradeSums' | 'stockSplits'>,
   lotId: string,
-): boolean => [...trades, ...tradeSums].some((each) => each.lotId === lotId);
+): boolean =>
+  trades.some((trade) => trade.lotId === lotId && !isSplitCopy(trade)) ||
+  tradeSums.some((sum) => sum.lotId === lotId) ||
+  // 株式分割を当てた持ち分も、始まりの数と、いまの数が違う
+  stockSplits.some(({ done, lots = [] }) => done && lots.some(({ id }) => id === lotId));
 
 /** いつからの売買を入れられるか。始まりの日が分からなければ undefined で、いつでもよい */
 export const tradableFrom = ({ boughtOn, split }: Lot): CalendarDate | undefined =>
@@ -153,7 +162,7 @@ export function replaceTrade(
   const { trades = [], lots = [] } = product;
   const found = trades.find(({ id }) => id === input.id);
   const lot = lots.find(({ id }) => id === found?.lotId);
-  if (!found || !lot || isSplitTaken(product, found)) return 'changed';
+  if (!found || !lot || isSplitTaken(product, found) || isSplitCopy(found)) return 'changed';
   if (input.lotId !== found.lotId || input.kind !== found.kind) return 'invalid';
   const trade = toTrade(product, lot, input, found);
   if (typeof trade === 'string') return trade;
@@ -170,7 +179,7 @@ export function replaceTrade(
 export function removeTrade(product: Product, id: string, now: number): Product | TradeProblem {
   const { trades = [] } = product;
   const found = trades.find((trade) => trade.id === id);
-  if (!found || isSplitTaken(product, found)) return 'changed';
+  if (!found || isSplitTaken(product, found) || isSplitCopy(found)) return 'changed';
   return changed(
     markItemChecked(product, itemKey('trade', id)),
     trades.filter((trade) => trade !== found),

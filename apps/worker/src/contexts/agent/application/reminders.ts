@@ -214,7 +214,7 @@ export async function updateReminder(
     const sealed = await inUse(reminders).find(session, id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (sealed === null) return refuse('no-reminder');
-    const product = await openProduct(session, keys, sealed, ['todo']);
+    const product = await openProduct(session, keys, sealed, undefined, ['todo']);
     if (product === HIDDEN || (product && kindOf(product) !== 'todo')) return refuse('no-reminder');
     if (sealed.deleted) return product ? ({ status: 'gone' } as const) : refuse('no-reminder');
     const { schedule } = product ?? {};
@@ -324,7 +324,7 @@ async function openReminders(
 ): Promise<{ readonly opened: readonly OpenedReminder[]; readonly unreadable: number }> {
   const found = await Promise.all(
     products.map(async (sealed) => {
-      const product = await openProduct(session, keys, sealed, ['todo']);
+      const product = await openProduct(session, keys, sealed, undefined, ['todo']);
       if (product === HIDDEN || (product && kindOf(product) !== 'todo')) return [];
       const schedule = product?.schedule && readSignalSchedule(product.schedule);
       return [product && schedule ? { sealed, product, schedule } : undefined];

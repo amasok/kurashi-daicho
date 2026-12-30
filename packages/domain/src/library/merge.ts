@@ -40,6 +40,8 @@ import { withRemoved } from './removed.ts';
 import { foldedByEither, mergeTradeSums, withinTrades } from './trade-fold.ts';
 import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
+import { withAlignedSplits, withCarriedAgain } from './stock-split-merge.ts';
+import { withSplitDividends } from './stock-split-record.ts';
 import { withoutAmounts } from './without-amounts.ts';
 import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
@@ -67,6 +69,7 @@ import {
   type Schedule,
   type Standard,
   type Stock,
+  type StockSplit,
   type Vehicle,
   type VehicleNumbers,
   type Trade,
@@ -231,6 +234,11 @@ export type Conflict = {
       readonly mine: Trade | undefined;
       readonly theirs: Trade | undefined;
     }
+  | {
+      readonly item: 'stockSplit';
+      readonly mine: StockSplit | undefined;
+      readonly theirs: StockSplit | undefined;
+    }
   /** 片方が製品を消し、もう片方が直した。消した側を選ぶと捨て、直した側を選ぶと戻す */
   | { readonly item: 'deletion'; readonly deletedBy: Side }
 );
@@ -249,11 +257,12 @@ type Choices = Readonly<Partial<Record<string, Side>>>;
 const UNKNOWN = Symbol('unknown');
 
 /**
- * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買は、ID ごとに 1 つの項目とみなす。
+ * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
-  const { sorted: typed, sortedBy } = withSortedCrypto(all) ?? withSortedType(all);
+  const aligned = withAlignedSplits(all);
+  const { sorted: typed, sortedBy } = withSortedCrypto(aligned) ?? withSortedType(aligned);
   const sorted = withOneCoinUnit(withOneCoinPer(typed), choices);
   const joining = withoutStalePicture(
     withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices),
@@ -383,6 +392,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       ['fuel', fuel],
       ['lot', lots],
       ['trade', trades],
+      ['stockSplit', mergeList('stockSplit')],
       ['dividend', mergeList('dividend')],
       ['dividendLog', keptDividendLog],
       ['benefit', mergeList('benefit')],
@@ -476,7 +486,11 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     joinedBy,
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
-  const merged = settled(withFittedAgain({ ...product, ...(agent && { agent }) }));
+  const merged = withCarriedAgain(
+    withSplitDividends(settled(withFittedAgain({ ...product, ...(agent && { agent }) }))),
+    all.theirs,
+    all.mine,
+  );
   return {
     status: 'merged',
     product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
@@ -652,7 +666,7 @@ function withOneCoinUnit(all: ProductVersions, choices: Choices): ProductVersion
   if (!side) return all;
   const kept = all[side];
   const names = [
-    ...(['asset', 'lots', 'trades', 'tradeSums', 'tradeFolded'] as const),
+    ...(['asset', 'lots', 'trades', 'tradeSums', 'tradeFolded', 'stockSplits'] as const),
     ...(['quotes', 'dividends', 'dividendLog'] as const),
   ];
   const left = {
@@ -1083,6 +1097,14 @@ const UNSEEN_VALUES: Readonly<Record<string, (value: object) => object>> = {
       .map((step) => unknownFields(step, KNOWN_FIELDS.benefitStep))
       .filter((unseen) => Object.keys(unseen).length > 0);
     return { ...(!isBenefitKind(kind) && { kind }), ...(parts.length > 0 && { steps: parts }) };
+  },
+  stockSplit: (value) => {
+    const { lots = [], dividends = [] } = value as StockSplit;
+    const parts = [
+      ...lots.map((part) => unknownFields(part, KNOWN_FIELDS.splitLot)),
+      ...dividends.map((part) => unknownFields(part, KNOWN_FIELDS.splitDividend)),
+    ].filter((unseen) => Object.keys(unseen).length > 0);
+    return parts.length > 0 ? { parts } : {};
   },
   trade: (value) => {
     const { kind } = value as Trade;

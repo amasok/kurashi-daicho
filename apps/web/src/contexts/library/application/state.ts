@@ -319,6 +319,18 @@ export type WriteProblem =
   | 'traded-weight'
   /** 買った日が、売買より後になる */
   | 'traded-before'
+  /** 同じ日の株式分割が、もうある */
+  | 'split-exists'
+  /** 近い日付の株式分割が、もうある */
+  | 'split-close'
+  /** 株式分割の数 */
+  | 'too-many-splits'
+  /** 入れた数が、比率から求めた数と離れている */
+  | 'far-count'
+  /** 株式分割の後の売りが、持っている数より多くなる */
+  | 'split-not-enough'
+  /** まとめた古い売買の途中の日の、株式分割 */
+  | 'split-in-folded'
   /** 配当の予定の数 */
   | 'too-many-dividends'
   /** 入った配当の記録がいっぱいで、残っているどれよりも古い */

@@ -3,6 +3,7 @@ import { isDollar } from './currency.ts';
 import { oneLine } from './links.ts';
 import { foldFills } from './fuel-fold.ts';
 import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, MIN_TRADES, type Product } from './product.ts';
+import { settleSplits } from './stock-split-copy.ts';
 import { foldTrades } from './trade-fold.ts';
 
 // 記録に 1 つずつ足すものの、入れる前の確かめ
@@ -34,12 +35,13 @@ export function sized(before: Product, after: Product): Product | 'too-large' {
 
 /**
  * 大きさの上限を超えていれば、収まるまで、古い給油を年ごとの合計に、古い売買を持ち分ごとの合計にまとめる。
- * 直近の給油 10 回と、売買 12 個は残す。それでも収まらなければ、まとめても足しにならないので、そのまま返す
+ * 直近の給油 10 回と、売買 12 個は残す。それでも収まらなければ、まとめても足しにならないので、そのまま返す。
+ * その前に、前の版のための、株式分割の写しを作り直す
  * @param reserved 空けておく大きさ (バイト)
  */
 export const fittedRecord = (product: Product, reserved = 0): Product =>
   fitted(
-    fitted(product, reserved, 'fuel', MIN_FILLS, foldFills),
+    fitted(settleSplits(product), reserved, 'fuel', MIN_FILLS, foldFills),
     reserved,
     'trades',
     MIN_TRADES,

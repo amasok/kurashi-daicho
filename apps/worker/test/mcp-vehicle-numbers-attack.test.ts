@@ -81,6 +81,8 @@ const calls = (id: string, extra: object): readonly (readonly [string, object])[
   ['record_fuel', { ...extra, id, price: 100 }],
   ['record_trade', { ...extra, id, kind: 'buy', quantity: 1, price: 1 }],
   ['record_trade', { ...extra, name: '架空の車', kind: 'sell', quantity: 1, price: 1 }],
+  ['record_stock_split', { ...extra, id, on: '2026-01-31', from: 1, to: 2, checked: true }],
+  ['record_stock_split', { ...extra, name: '架空の車', on: '2026-01-31', from: 1, to: 2 }],
   ['set_fund_plan', { ...extra, id, monthly: { amount: 1, day: 1 } }],
   ['set_fund_plan', { ...extra, name: '架空の車', monthly: { amount: 1, day: 1 } }],
   ['delete_product', { ...extra, id, version: 3, name: '架空の車' }],
@@ -230,9 +232,11 @@ describe('番号を引き出す', () => {
     type Args = Parameters<typeof openProduct>;
     const session = { vaultId: account.request.vault.id, showsPeople: false } as Args[0];
     const keys = { current: key, at: () => Promise.resolve(key) } as unknown as Args[1];
-    const opened = await openProduct(session, keys, {
-      ...{ id, version: 1, keyVersion: 1, record },
-    } as Args[2]);
+    const opened = await openProduct(
+      ...([session, keys] as const),
+      { id, version: 1, keyVersion: 1, record } as Args[2],
+      undefined,
+    );
     expect(opened).toMatchObject({ vehicle: { color: '白' } });
     expect(JSON.stringify(opened)).not.toMatch(SECRET);
   });

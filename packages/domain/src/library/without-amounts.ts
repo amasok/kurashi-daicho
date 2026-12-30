@@ -36,6 +36,8 @@ export function withoutAmounts(product: Product, base?: Product): Product {
     quotes: base?.quotes ?? [],
     dividends: base?.dividends ?? [],
     dividendLog: base?.dividendLog ?? [],
+    // 直した配当の予定は、額なので残さない
+    stockSplits: (product.stockSplits ?? []).map((split) => without(split, ['dividends'])),
   };
   return {
     ...without(product, Object.keys(lists) as (keyof typeof lists)[]),

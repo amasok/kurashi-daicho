@@ -16,6 +16,7 @@ import {
   type RoundTerm,
   type RoundTrack,
 } from './product.ts';
+import { splitPriceDay } from './stock-split.ts';
 
 // 積立と、分配金の再投資の、月ごとの回 (docs/assets.md の「積立と再投資」)。いつの値段が要るかを、ここで決める。
 // 記録するのは `round-record.ts`
@@ -295,7 +296,7 @@ export function nextRound(
  */
 export function heldBefore(product: AnyProduct, lot: Lot, on: CalendarDate): number | undefined {
   if (lot.boughtOn !== undefined && lot.boughtOn >= on) return 0;
-  const { asset, trades = [], tradeSums = [] } = product;
+  const { asset, trades = [], tradeSums = [], stockSplits = [] } = product;
   const sums = tradeSums.filter(({ lotId }) => lotId === lot.id);
   if (sums.some(({ from, to }) => from < on && on <= to)) return undefined;
   const { quantity } = heldLot(
@@ -304,6 +305,7 @@ export function heldBefore(product: AnyProduct, lot: Lot, on: CalendarDate): num
       lots: [lot],
       trades: trades.filter((trade) => trade.lotId === lot.id && trade.on < on),
       tradeSums: sums.filter(({ to }) => to < on),
+      stockSplits: stockSplits.filter((split) => splitPriceDay(product, split) <= on),
     },
     lot,
   );

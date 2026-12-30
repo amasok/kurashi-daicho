@@ -391,7 +391,9 @@ describe('境界', () => {
     [1234.5678, 617.2839, true],
     [1234.5678, 617.2838, false],
   ])('前が %s なら、%s を受け取るかは %s', async (last, next, isTaken) => {
-    const { update } = await start({ ...STOCK, quotes: [quoteOf(last)] });
+    // 1 か月より前の値段とは、株式分割かもしれないかを比べない
+    const quotes = [{ ...quoteOf(last), on: '2026-11-01' }];
+    const { update } = await start({ ...STOCK, quotes });
     expect((await update(price(next))).updated).toBe(isTaken);
   });
 

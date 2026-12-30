@@ -93,6 +93,7 @@ const CALLS = {
     price: 2700.5,
     lotId: '000000000001',
   },
+  record_stock_split: { id: ID, on: '2025-12-30', from: 1, to: 2, checked: true },
   set_fund_plan: {
     ...{ id: ID, lotId: '000000000001', pastChecked: true },
     monthly: { amount: 12_345, day: 5 },
@@ -110,6 +111,7 @@ const FOR_ASSETS: readonly string[] = [
   'update_assets',
   'update_prices',
   'record_trade',
+  'record_stock_split',
   'set_fund_plan',
 ];
 

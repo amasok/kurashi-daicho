@@ -26,7 +26,9 @@ import {
   ASSET_TYPE_NAMES,
   canChangeType,
   type ForeignType,
+  enteredQuotes,
   latestQuote,
+  stockSplitsOf,
   type Lot,
   lotFigures,
   nextRound,
@@ -82,8 +84,11 @@ import {
   profilePath,
   quotePath,
   splitPath,
+  stockSplitPath,
   tradePath,
 } from './navigation.ts';
+import { ratioText, splitName } from '../application/stock-split-input.ts';
+import { StockSplits } from './stock-split.tsx';
 import { ProblemText, useAction } from './parts.tsx';
 import { RateNote, useRatesFor } from './rates.tsx';
 
@@ -355,6 +360,7 @@ export function AssetSections({
         </RateNote>
       )}
       <Lots {...props} usdSen={latestRate(rates, props.today)?.sen} {...{ rates, isReady }} />
+      <StockSplits {...props} canEdit={canChange(props)} />
       <BondFacts {...props} />
       <Dividends {...props} countsBenefits={countsBenefits} />
       <Benefits {...props} />
@@ -640,17 +646,19 @@ function Trades({
         <ul className="rows">
           {rows.map((row) => {
             const { item } = row;
-            const shown = 'trade' in item ? item.trade : item.sum;
+            const shown = 'trade' in item ? item.trade : 'split' in item ? item.split : item.sum;
             return (
               <HistoryRow
                 key={shown.id}
                 to={
                   canEdit && 'trade' in item && canEditTrade(product, item.trade)
                     ? tradePath(id, item.trade.id)
-                    : null
+                    : canEdit && 'split' in item
+                      ? stockSplitPath(id, item.split.id)
+                      : null
                 }
                 Link={navigation.Link}
-                title={tradeTitle(row)}
+                title={tradeTitle(row, product.asset)}
                 details={[
                   <TradeDetails
                     key="details"
@@ -740,7 +748,11 @@ function StartDetails({
   );
 }
 
-function tradeTitle({ item }: TradeRow): string {
+function tradeTitle({ item }: TradeRow, asset: Asset | undefined): string {
+  if ('split' in item) {
+    const { split } = item;
+    return `${dateText(split.on)}に${splitName(asset, split)} ${ratioText(split)}`;
+  }
   if (!('trade' in item)) {
     const { from, to, kind, count } = item.sum;
     const days = from === to ? dateText(from) : `${dateText(from)}から${dateText(to)}`;
@@ -771,16 +783,18 @@ function TradeDetails({
 }) {
   const countText = useCountText();
   const { item, quantity, average, isPast } = row;
-  const { weight } = 'trade' in item ? item.trade : item.sum;
+  const weight = 'split' in item ? undefined : ('trade' in item ? item.trade : item.sum).weight;
   const text = (count: number | undefined) =>
     countText(holdingText(asset, { quantity: count, ...(weight !== undefined && { weight }) }));
   const price = 'trade' in item ? (item.trade.price ?? item.trade.cost) : undefined;
   const usdSen = 'trade' in item && isDollar(asset) ? item.trade.usdSen : undefined;
   return (
     <>
-      <span className="whole">
-        {text('trade' in item ? item.trade.quantity : Number(item.sum.quantity) / 10_000)}
-      </span>
+      {!('split' in item) && (
+        <span className="whole">
+          {text('trade' in item ? item.trade.quantity : Number(item.sum.quantity) / 10_000)}
+        </span>
+      )}
       {price !== undefined && (
         <span className="whole">
           {SPACE}
@@ -789,7 +803,7 @@ function TradeDetails({
           {usdSen !== undefined && 'trade' in item && rateAside(usdSen, assumed.get(item.trade))}
         </span>
       )}
-      <br />
+      {!('split' in item) && <br />}
       {isPast ? (
         '後で数を合わせたので、計算に使いません'
       ) : (
@@ -1059,7 +1073,8 @@ function GoldHistory(props: SectionProps) {
 function Quotes(props: SectionProps) {
   const { entry, today, navigation } = props;
   const { product } = entry;
-  const { asset, quotes = [] } = product;
+  const { asset } = product;
+  const quotes = enteredQuotes(product);
   const canEdit = canChange(props);
   const latest = latestQuote(product, today);
   if (quotes.length === 0 && !canEdit) return null;
@@ -1099,6 +1114,11 @@ function Quotes(props: SectionProps) {
       />
       {isGold(asset) && (
         <p className="aside">売るときの値段で計算します。店で買うときの値段とは違います。</p>
+      )}
+      {stockSplitsOf(product).some(({ done }) => done) && quotes.length > 1 && (
+        <p className="aside">
+          グラフは、分割や併合の前の値段も、いまの数に合わせて直しています。下の記録は、入れたときのままです。
+        </p>
       )}
       {records.length > 0 && (
         <details className="more-fields">

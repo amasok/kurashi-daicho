@@ -14,6 +14,8 @@ import {
   type PriceSheet,
   type Product,
   readPriceSheet,
+  type CalendarDate,
+  withDueSplits,
 } from '@torisetsu/domain/library';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
 import type { AgentSession, SealedProduct } from './ports.ts';
@@ -72,7 +74,8 @@ export const refusesAssets = ({
       : 'assets-hidden';
 
 /**
- * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す
+ * 暗号文を開く。どの道具も、ここを通る。ナンバーと車台番号は、ここで外す。株式分割は、その日が来ていれば、ここで当てる
+ * @param today 株式分割を当てる日。資産を扱わない道具だけ、undefined でよい
  * @param shows いつもは見せない種類のうち、見せてよいもの
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined。資産をすべては見せないトークンでは、
  * 資産でないと分かるものだけ。種類が分からないものは、資産かもしれないので `HIDDEN`
@@ -81,6 +84,7 @@ export async function openProduct(
   { vaultId, showsPeople, assetScope }: AgentSession,
   keys: VaultKeys,
   sealed: SealedProduct,
+  today: CalendarDate | undefined,
   shows: readonly LimitedKind[] = [],
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
   const json = await openText(vaultId, keys, sealed);
@@ -110,7 +114,7 @@ export async function openProduct(
   if (readable ? isPriceSheet(readable) : isPriceSheet(jsonOf(json))) return HIDDEN;
   // 読めないものの数にも入れない
   if (isHidden(readable ? knownKind(readable) : kindIn(json))) return HIDDEN;
-  return product && withoutNumbers(product);
+  return product && withoutNumbers(today ? withDueSplits(product, today) : product);
 }
 
 /** 種類。書いていなければ製品。この版が知らなければ undefined */

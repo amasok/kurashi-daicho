@@ -5,6 +5,7 @@ import {
   isSameName,
   type Product,
   similarTo,
+  withShownPrice,
 } from '@torisetsu/domain/library';
 import { openCursorWithState, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
@@ -97,7 +98,8 @@ export async function searchByName(
 ): Promise<SearchResult | { readonly refusal: ReadRefusal }> {
   const page = await products.page(session, place.after, at);
   if (!page) return { refusal: await sessions.whyClosed(session, at) };
-  const all = await openPage(session, keys, page.products, shows);
+  const today = dateInJapan(at);
+  const all = await openPage(session, keys, page.products, today, shows);
   const unreadable = all.filter(({ product }) => !product).length;
   const found = all.flatMap(({ sealed, product }) =>
     product && holds(product) ? [{ sealed, product }] : [],
@@ -105,7 +107,6 @@ export async function searchByName(
   const { isSame, isSimilar } = matcherOf(name);
   const same = found.filter(({ product }) => isSame(product));
   const similar = found.filter(({ product }) => isSimilar(product));
-  const today = dateInJapan(at);
   const shown = [...same, ...similar].map(({ product }) => product);
   const show = await priceShower(products, session, keys, shown, at);
   const summaries = (some: readonly Opened[]) =>
@@ -197,7 +198,7 @@ export async function recordInto<
       const sealed = await products.find(session, id, at);
       if (sealed === undefined) return { refusal: await sessions.whyClosed(session, at) };
       if (!sealed || sealed.deleted) return { refusal: 'not-found' };
-      const product = await openProduct(session, keys, sealed, shows);
+      const product = await openProduct(session, keys, sealed, dateInJapan(at), shows);
       if (product === HIDDEN) return { refusal: 'not-found' };
       if (!product) return { refusal: 'unreadable' };
       opened = { sealed, product };
@@ -214,7 +215,8 @@ export async function recordInto<
     if ('answer' in planned) return planned.answer;
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id, version: sealed.version, action: planned.action ?? 'edit', at },
-      ...{ before: product, after: planned.after, unchecked: planned.unchecked },
+      ...{ before: product, after: withShownPrice(planned.after, show(id, planned.after)) },
+      unchecked: planned.unchecked,
     });
     if (written === 'conflict') {
       opened = undefined;

@@ -113,6 +113,9 @@ export const tradePath = (id: string, tradeId: string): string =>
   `/products/${id}/trades/${tradeId}`;
 /** 金の精錬分割を足す画面 */
 export const splitPath = (id: string): string => `/products/${id}/split`;
+/** 株式分割か併合を、入れるか直す画面 */
+export const stockSplitPath = (id: string, splitId = 'new'): string =>
+  `/products/${id}/stock-splits/${splitId}`;
 /** 資産の値段を、1 つずつ入れるか直す画面。値段は、日付で 1 つに決まる */
 export const quotePath = (id: string, on = 'new'): string => `/products/${id}/quotes/${on}`;
 /** 1 年分の配当の予定を直すときの `dividendPath` の 2 つ目。予定は、まとめて直す */
@@ -157,7 +160,8 @@ export type Route =
   | { readonly screen: 'asked'; readonly id: string; readonly on: string }
   /** `entryId` が null なら、新しく足す */
   | {
-      readonly screen: 'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend' | 'benefit';
+      readonly screen:
+        'deadline' | 'payment' | 'care' | 'lot' | 'quote' | 'dividend' | 'benefit' | 'stock-split';
       readonly id: string;
       readonly entryId: string | null;
     }
@@ -266,6 +270,11 @@ export function routeOf(path: string): Route | null {
   if (giver !== undefined && benefitId !== undefined) {
     return { screen: 'benefit', id: giver, entryId: benefitId === 'new' ? null : benefitId };
   }
+  const [, divided, splitId] =
+    /^\/products\/([0-9a-f-]{36})\/stock-splits\/(new|[0-9a-f-]{12,36})$/.exec(path) ?? [];
+  if (divided !== undefined && splitId !== undefined) {
+    return { screen: 'stock-split', id: divided, entryId: splitId === 'new' ? null : splitId };
+  }
   return ROUTES[path] ?? null;
 }
 
@@ -276,6 +285,6 @@ export const isForm = (path: string): boolean =>
     ...['deadline', 'payment', 'history', 'purchase', 'stock'],
     ...['care', 'care-record', 'vehicle', 'fill'],
     ...['lot', 'trade', 'new-trade', 'split', 'quote', 'profile', 'dividend', 'high-dividends'],
-    'benefit',
+    ...['benefit', 'stock-split'],
     ...['plan', 'asked', 'rate'],
   ].includes(routeOf(path)?.screen ?? '');

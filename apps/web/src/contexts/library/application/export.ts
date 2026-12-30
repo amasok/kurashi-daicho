@@ -5,7 +5,9 @@ import {
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
+  comingSplits,
   dividendLogOf,
+  enteredQuotes,
   documentsInUse,
   type DocumentType,
   fillsOf,
@@ -44,6 +46,7 @@ import { bondTexts, holdingText, pricedUnitText, textOf } from './asset-input.ts
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
 import { usdRateText } from './price.ts';
+import { ratioText, splitName } from './stock-split-input.ts';
 import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
 import { contentMark } from './held.ts';
@@ -577,8 +580,13 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     heldLots(product)
       .flatMap((lot) => tradeTexts(product, lot))
+      .concat(
+        comingSplits(product).map(
+          (split) => `${split.on} ${splitName(product.asset, split)} ${ratioText(split)} の予定`,
+        ),
+      )
       .join('\n'),
-    [...(product.quotes ?? [])]
+    [...enteredQuotes(product)]
       .sort((a, b) => (a.on < b.on ? -1 : 1))
       .map(({ on, price }) => `${on} ${unitPriceText(product.asset, price)}`)
       .join('\n'),
@@ -635,6 +643,7 @@ const withoutUnknownMoney = <T extends Product | NewerProduct>(product: T): T =>
         trades: [],
         tradeSums: [],
         quotes: [],
+        stockSplits: [],
         dividends: [],
         dividendLog: [],
         benefits: [],
@@ -671,7 +680,7 @@ const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
 
 /** 1 つの持ち分の売買。古い順。いまの数は、これを始まりの数に順に当てたもの */
 function tradeTexts(
-  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
+  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums' | 'stockSplits'>,
   { start }: HeldLot,
 ): string[] {
   const { asset } = product;
@@ -681,7 +690,7 @@ function tradeTexts(
   const owner = [holder, account].flatMap((text) => (text === undefined ? [] : [oneLine(text)]));
   return tradeRows(product, start)
     .reverse()
-    .map(({ item, gain, dollarGain }) => {
+    .map(({ item, quantity, gain, dollarGain }) => {
       const difference = isDollar(asset) ? dollarGain && dollarGain / 100 : gain;
       const parts =
         'trade' in item
@@ -695,14 +704,20 @@ function tradeTexts(
               usdSenText(asset, item.trade.usdSen),
               difference !== undefined && `差 ${moneyText(asset, difference)}`,
             ]
-          : [
-              `${item.sum.from}〜${item.sum.to}`,
-              `${item.sum.kind === 'sell' ? '売った' : '買った'} ${String(item.sum.count)} 回をまとめた合計`,
-              holdingText(asset, {
-                ...(item.sum.weight !== undefined && { weight: item.sum.weight }),
-                quantity: Number(item.sum.quantity) / 10_000,
-              }),
-            ];
+          : 'split' in item
+            ? [
+                item.split.on,
+                `${splitName(asset, item.split)} ${ratioText(item.split)}`,
+                quantity !== undefined && `後は ${holdingText(asset, { quantity })}`,
+              ]
+            : [
+                `${item.sum.from}〜${item.sum.to}`,
+                `${item.sum.kind === 'sell' ? '売った' : '買った'} ${String(item.sum.count)} 回をまとめた合計`,
+                holdingText(asset, {
+                  ...(item.sum.weight !== undefined && { weight: item.sum.weight }),
+                  quantity: Number(item.sum.quantity) / 10_000,
+                }),
+              ];
       return [...owner, ...parts].filter(Boolean).join(' ');
     });
 }

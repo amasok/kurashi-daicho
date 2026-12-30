@@ -19,15 +19,25 @@ import {
 } from './asset.ts';
 import type { CalendarDate } from './calendar-date.ts';
 import { isDollar } from './currency.ts';
-import type { Asset, Lot, NewerProduct, Product, Split, Trade, TradeSum } from './product.ts';
+import type {
+  Asset,
+  Lot,
+  NewerProduct,
+  Product,
+  Split,
+  StockSplit,
+  Trade,
+  TradeSum,
+} from './product.ts';
 import { splitSourceOf } from './split-source.ts';
+import { isSplitCopy, splitPriceDay, splitsOfLot } from './stock-split.ts';
 
 // 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
 // 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
 // 渡すと、型が合わない
 
 type AnyProduct = Product | NewerProduct;
-type Trading = Pick<AnyProduct, 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+type Trading = Pick<AnyProduct, 'asset' | 'lots' | 'trades' | 'tradeSums' | 'stockSplits'>;
 
 export const TRADE_KINDS = ['buy', 'sell', 'adjust'] as const;
 export type TradeKind = (typeof TRADE_KINDS)[number];
@@ -61,9 +71,10 @@ export function averageSen({ unitCost, yenCost }: UnitCosts): number | undefined
   return isUsdSen(sen) ? sen : undefined;
 }
 
-/** 並べて順に当てる、1 つの売買か、まとめた合計 */
+/** 並べて順に当てる、1 つの売買か、まとめた合計か、株式分割 */
 interface Step {
-  readonly item: { readonly trade: Trade } | { readonly sum: TradeSum };
+  readonly item:
+    { readonly trade: Trade } | { readonly sum: TradeSum } | { readonly split: StockSplit };
   readonly id: string;
   readonly on: CalendarDate;
   readonly kind: string;
@@ -97,9 +108,10 @@ interface Applied {
 
 /**
  * 同じ日なら、買った・売った・実際の数に合わせた、の順。まとめた合計は、買った分ははじめの日、売った分は終わりの
- * 日に置く。持っていないうちに売ったことにしないため
+ * 日に置く。持っていないうちに売ったことにしないため。株式分割は、その日のはじめに当てる
  */
-const RANKS: Partial<Record<string, number>> = { buy: 0, sell: 1, adjust: 2 };
+const SPLIT_KIND = 'stock-split';
+const RANKS: Partial<Record<string, number>> = { [SPLIT_KIND]: -1, buy: 0, sell: 1, adjust: 2 };
 const rankOf = (kind: string): number => RANKS[kind] ?? 3;
 /** 当てる順 */
 export const inTradeOrder = (
@@ -154,11 +166,19 @@ const sumStepOf = (asset: Asset | undefined, lot: Lot, sum: TradeSum): Step => (
     !(sum.kind === 'sell' || (sum.kind === 'buy' && lot.split === undefined)),
 });
 
-/** 1 つの持ち分の売買を、当てる順に並べる */
-export function stepsOf({ asset, trades = [], tradeSums = [] }: Trading, lot: Lot): Step[] {
+const splitStepOf = (split: StockSplit, on: CalendarDate, sums: readonly TradeSum[]): Step => ({
+  ...{ item: { split }, id: split.id, on, kind: SPLIT_KIND, quantity: 0n },
+  ...{ amount: undefined, yen: undefined, cost: undefined, usdSen: undefined },
+  // まとめた合計を、分割の前の分と後の分に分けられない
+  isBad: sums.some(({ from, to }) => from < on && on <= to),
+});
+
+/** 1 つの持ち分の売買と株式分割を、当てる順に並べる。前の版のための写しは入れない */
+export function stepsOf(product: Trading, lot: Lot): Step[] {
+  const { asset, trades = [], tradeSums = [] } = product;
   const sums = tradeSums.filter(({ lotId }) => lotId === lot.id);
   const steps = trades
-    .filter(({ lotId }) => lotId === lot.id)
+    .filter((trade) => trade.lotId === lot.id && !isSplitCopy(trade))
     .map((trade) => {
       const step = stepOf(asset, lot, trade);
       // まとめた合計のどこに入るのか分からないので、前の分と後の分を分けられない
@@ -166,7 +186,10 @@ export function stepsOf({ asset, trades = [], tradeSums = [] }: Trading, lot: Lo
         ? { ...step, isBad: true }
         : step;
     });
-  return [...sums.map((sum) => sumStepOf(asset, lot, sum)), ...steps].sort(inTradeOrder);
+  const splits = splitsOfLot(product, lot).map((split) =>
+    splitStepOf(split, splitPriceDay(product, split), sums),
+  );
+  return [...sums.map((sum) => sumStepOf(asset, lot, sum)), ...steps, ...splits].sort(inTradeOrder);
 }
 
 /** まとめた合計の途中に入る日か。同じことどうしなら、順を替えても結果は変わらない */
@@ -202,6 +225,30 @@ const inSen = ({ top, bottom }: Fraction, usdSen: number): Fraction => ({
   bottom,
 });
 
+/** 数が整数なら 1 つまで、小数があれば小数 4 桁まで残して、切り捨てる */
+export function splitCount(held: number, { from, to }: Pick<StockSplit, 'from' | 'to'>): number {
+  return Number(splitQuantity(scaled(held), { from, to })) / Number(ONE);
+}
+/** 比率を掛けると、切り捨てる端数が出るか */
+export const isCutBySplit = (held: number, { from, to }: Pick<StockSplit, 'from' | 'to'>) =>
+  splitQuantity(scaled(held), { from, to }) * BigInt(from) !== scaled(held) * BigInt(to);
+function splitQuantity(held: bigint, { from, to }: Pick<StockSplit, 'from' | 'to'>): bigint {
+  const unit = held % ONE === 0n ? ONE : 1n;
+  return ((held * BigInt(to)) / (BigInt(from) * unit)) * unit;
+}
+
+/** 人が実際の数を入れていて、その後に前の売買が変わっていなければ、その数 */
+function splitTo(split: StockSplit, lotId: string, held: bigint): bigint {
+  const { held: seen, quantity } = split.lots?.find(({ id }) => id === lotId) ?? {};
+  const isUsable = quantity === 0 || isHolding(quantity);
+  return isUsable && isHolding(seen) && scaled(seen) === held
+    ? scaled(quantity)
+    : splitQuantity(held, split);
+}
+/** 数を掛けた分だけ、買値を割る。分数のまま割るので、買った額は変わらない */
+const splitCost = (cost: Fraction | undefined, { from, to }: StockSplit): Fraction | undefined =>
+  cost && { top: cost.top * BigInt(from), bottom: cost.bottom * BigInt(to) };
+
 /** 売買を、古い順に当てる。途中では丸めない */
 function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] {
   const { asset } = product;
@@ -212,7 +259,15 @@ function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] 
   let isBroken = !isKnown;
   return steps.map((step) => {
     const before = costs;
-    if (step.isBad) {
+    if ('split' in step.item) {
+      const { split } = step.item;
+      costs = {
+        unitCost: splitCost(costs.unitCost, split),
+        yenCost: splitCost(costs.yenCost, split),
+      };
+      if (step.isBad) isBroken = true;
+      if (!isBroken) quantity = splitTo(split, lot.id, quantity);
+    } else if (step.isBad) {
       isBroken = true;
     } else if (step.kind === 'adjust') {
       quantity = step.quantity;
@@ -303,6 +358,36 @@ function withPaid(
   if (!lot || lot.id === id) return split;
   const row = rowsOf(lot).find(({ item }) => 'trade' in item && item.trade === source);
   return row?.cost === undefined ? split : { ...split, paid: row.cost };
+}
+
+/** 1 つの株式分割の、前と後 */
+export interface SplitResult {
+  readonly split: StockSplit;
+  /** 直前の数。合わなければ undefined */
+  readonly held: number | undefined;
+  readonly quantity: number | undefined;
+  /** 後の、平均の買値。小数 4 桁に丸めてある */
+  readonly average: number | undefined;
+  readonly usdSen: number | undefined;
+}
+
+/** 持ち分に当てた株式分割。古い順 */
+export function splitResults(product: Trading, lot: Lot): SplitResult[] {
+  if (splitsOfLot(product, lot).length === 0) return [];
+  const steps = applied(product, lot, stepsOf(product, lot));
+  return steps.flatMap(({ step: { item }, quantity, after }, index) =>
+    'split' in item
+      ? [
+          {
+            split: item.split,
+            held: index === 0 ? lot.quantity : steps[index - 1]?.quantity,
+            quantity,
+            average: after.unitCost && roundedCost(after.unitCost),
+            usdSen: averageSen(after),
+          },
+        ]
+      : [],
+  );
 }
 
 /** いまの持ち分。売り切ったものも、数が合わないものも入る */

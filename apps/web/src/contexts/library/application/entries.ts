@@ -10,6 +10,15 @@ import {
   addLot,
   addPurchase,
   addStock,
+  addStockSplit,
+  dateInJapan,
+  markSplitBenefits,
+  needsBenefitCheck,
+  removeStockSplit,
+  replaceStockSplit,
+  type StockSplitInput,
+  type StockSplitProblem,
+  writtenDueSplits,
   addTrade,
   type AssetProblem,
   type AssetProfile,
@@ -112,6 +121,7 @@ import {
 import { type SeenCare, seenCare } from './care-input.ts';
 import { type SeenDividends, seenDividends } from './dividend-input.ts';
 import { type AskedDate, askedDates, type SeenPlan, seenPlan } from './plan-input.ts';
+import { type SeenStockSplits, seenStockSplits } from './stock-split-input.ts';
 import { type SeenTrades, seenTrades } from './trade-input.ts';
 import { type LinkedPayment, renewalPayment } from './entry-input.ts';
 import { type SeenFuel, seenFuel } from './fuel-input.ts';
@@ -161,6 +171,19 @@ const assetResult = (
 ): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
 
+const SPLIT_PROBLEMS = {
+  exists: 'split-exists',
+  'too-close': 'split-close',
+  'too-many': 'too-many-splits',
+  'not-enough': 'split-not-enough',
+  'in-folded': 'split-in-folded',
+} as const satisfies Partial<Record<StockSplitProblem, WriteProblem>>;
+/** 株式分割の断り方を、画面の文に合わせる */
+export const stockSplitProblem = (problem: StockSplitProblem): WriteProblem =>
+  problem in SPLIT_PROBLEMS
+    ? SPLIT_PROBLEMS[problem as keyof typeof SPLIT_PROBLEMS]
+    : (problem as Exclude<StockSplitProblem, keyof typeof SPLIT_PROBLEMS>);
+
 /** 配当の断り方を、画面の文に合わせる */
 const dividendResult = (changed: Product | DividendProblem): Product | WriteProblem =>
   changed === 'too-many'
@@ -191,7 +214,9 @@ export function createEntries({
   /** 読めない形になるものは、送る前に断る。送ると、どの端末でも記録ごと開けなくなる */
   const amend: typeof put = (productId, decide) =>
     put(productId, (product) => {
-      const decided = decide(product);
+      // 効力が出る日が来た株式分割は、見せているものと同じに、先に当てる
+      const due = writtenDueSplits(product, shownOf(productId, product), dateInJapan(now()));
+      const decided = decide(due);
       if (typeof decided === 'string') return decided;
       const problem = dollarProblem(decided, product);
       if (problem) return problem === 'dollar-kind' ? 'invalid' : problem;
@@ -244,6 +269,22 @@ export function createEntries({
         ? decide(product)
         : 'changed',
     );
+
+  /** 見せていた、分割・持ち分・売買から変わっていなければ変える */
+  const changeSplits = (
+    productId: string,
+    seen: SeenStockSplits,
+    decide: (
+      product: Product,
+      written: Parameters<typeof addStockSplit>[2],
+    ) => Product | StockSplitProblem,
+  ): Result =>
+    amend(productId, (product) => {
+      if (!isEqual(seenStockSplits(product), seen)) return 'changed';
+      const shown = shownOf(productId, product);
+      const changed = decide(product, { today: dateInJapan(now()), now: now(), shown });
+      return typeof changed === 'string' ? stockSplitProblem(changed) : changed;
+    });
 
   return {
     addDeadline: (productId: string, deadline: Deadline): Result =>
@@ -513,6 +554,31 @@ export function createEntries({
     removeTrade: (productId: string, seen: Trade): Result =>
       change(productId, 'trade', seen, (product) =>
         assetResult(removeTrade(product, seen.id, now())),
+      ),
+
+    /** 株式分割か併合を入れる。見せていた数から変わっていたら断る */
+    addStockSplit: (productId: string, seen: SeenStockSplits, split: StockSplitInput): Result =>
+      changeSplits(productId, seen, (product, written) => addStockSplit(product, split, written)),
+
+    editStockSplit: (
+      productId: string,
+      seen: SeenStockSplits,
+      splitId: string,
+      split: StockSplitInput,
+    ): Result =>
+      changeSplits(productId, seen, (product, written) =>
+        replaceStockSplit(product, splitId, split, written),
+      ),
+
+    removeStockSplit: (productId: string, seen: SeenStockSplits, splitId: string): Result =>
+      changeSplits(productId, seen, (product, written) =>
+        removeStockSplit(product, splitId, written),
+      ),
+
+    /** 分割の後の、株主優待の条件を確かめた */
+    markSplitBenefits: (productId: string): Result =>
+      amend(productId, (product) =>
+        needsBenefitCheck(product) ? markSplitBenefits(product, now()) : 'changed',
       ),
 
     /** 積立と再投資を決める。値段を待っている間に変わっていたら断る */

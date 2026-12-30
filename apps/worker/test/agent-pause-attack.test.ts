@@ -118,6 +118,7 @@ const RECORDS: [string, object, (id: string) => object][] = [
     STOCK,
     (id) => ({ id, kind: 'buy', holder: 'はると', on: '2026-12-01', quantity: 1, price: 2000 }),
   ],
+  ['record_stock_split', STOCK, (id) => ({ id, on: '2026-12-01', from: 1, to: 2, checked: true })],
   ['set_fund_plan', FUND, (id) => ({ id, monthly: { amount: 30_000, day: 10 } })],
   ['update_prices', STOCK, (id) => ({ prices: [{ id, price: 2700, priceOn: '2026-12-25' }] })],
   ['update_assets', STOCK, (id) => ({ updates: [{ id, price: 2700, priceOn: '2026-12-25' }] })],

@@ -53,6 +53,7 @@ import {
   withoutTradesOf,
   withTrades,
 } from './trade-record.ts';
+import { takesStockSplits } from './stock-split.ts';
 
 // 資産の、銘柄のこと・持ち分・値段を、足す・直す・消す (docs/assets.md)。知らない項目は残し、
 // 前から入っている範囲を外れた値は、断らない
@@ -126,7 +127,8 @@ export const canChangeType = (
     trades = [],
     tradeSums = [],
     benefits = [],
-  }: Pick<Product, 'asset' | 'benefits'> & Amounts,
+    stockSplits = [],
+  }: Pick<Product, 'asset' | 'benefits' | 'stockSplits'> & Amounts,
   type: string,
 ): boolean =>
   !asset ||
@@ -136,6 +138,8 @@ export const canChangeType = (
     takesCurrency({ type }) ||
     !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
     (benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
+    // 替えると、分割を直すことも消すこともできなくなる
+    (stockSplits.length === 0 || takesStockSplits({ type })) &&
     ([lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
       (list) => list.length === 0,
     ) ||

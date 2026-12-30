@@ -90,3 +90,13 @@ export function businessDayFrom(date: CalendarDate): CalendarDate {
 
 export const nextBusinessDay = (date: CalendarDate): CalendarDate =>
   businessDayFrom(addDays(date, 1));
+
+/** 数えて `days` 日前の営業日 */
+export function businessDaysBefore(date: CalendarDate, days: number): CalendarDate {
+  let found = date;
+  for (let left = days; left > 0; left -= 1) {
+    do found = addDays(found, -1);
+    while (!isBusinessDay(found));
+  }
+  return found;
+}
