@@ -68,9 +68,15 @@ test('4 つの保証に、それぞれリンクを結び付けて足す。もう
   }
   await expect(card(page, 'パネル')).toContainText('2036年4月1日 まで');
   await expect(card(page, '架台')).toContainText('2028年4月1日 まで');
+  // 期限とお知らせは、保証のまとまりだけに出す
   await expect(page.getByRole('region', { name: '期限' })).toContainText(
-    'パワーコンディショナー（メーカー保証）',
+    '保証のほかの期限は、まだありません。',
   );
+  await card(page, 'パネル')
+    .getByRole('button', { name: /のお知らせ$/ })
+    .click();
+  await expect(card(page, 'パネル').getByRole('button', { name: '保存する' })).toBeVisible();
+  await button(page, 'やめる').click();
   await fits(page);
   await sent(page);
 

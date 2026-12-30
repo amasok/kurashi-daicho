@@ -1,9 +1,12 @@
 import {
   type CalendarDate,
+  daysBetween,
+  deadlinesOf,
   documentsInUse,
   linkHost,
   linksOf,
   MAX_WARRANTY_TEXT_LENGTH,
+  noticeDaysOf,
   oneLine,
   type Warranty,
   warrantyExpiry,
@@ -18,11 +21,19 @@ import type { Library } from '../application/library.ts';
 import { toWarrantyNames } from '../application/product-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { DocumentRows } from './documents.tsx';
-import { Done, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
+import {
+  type DatedDeadline,
+  Done,
+  SectionHead,
+  type SectionProps,
+  usePanel,
+} from './entry-sections.tsx';
 import { EntryPanel, TextField, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import {
   dateText,
+  daysLeftText,
+  deadlineDetail,
   DOCUMENT_NAMES,
   monthsText,
   problemTextFor,
@@ -30,6 +41,7 @@ import {
   warrantyTitle,
 } from './messages.ts';
 import { newDocumentPath } from './navigation.ts';
+import { NoticePanel } from './notice.tsx';
 import { Stamp } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { WarrantyChoice } from './warranty-choice.tsx';
@@ -123,14 +135,22 @@ function WarrantyCard({
   entry,
   today,
   disabled,
+  viewOnly,
   group: { warranty, documents, links },
 }: Props & { group: WarrantyGroup }) {
   const { Link } = navigation;
-  const [card, panel, setPanel] = usePanel<'name'>();
+  const [card, panel, setPanel] = usePanel<'name' | 'notice'>();
   const title = warrantyTitle(warranty);
   const isLabelled = warrantyLabel(warranty) !== undefined;
   const { name, maker, model } = warranty;
   const expiresOn = warrantyExpiry(warranty, entry.product.purchasedOn);
+  /** まだ終わっていない期限。手放したものは、知らせない */
+  const deadline = isDisposed(entry)
+    ? undefined
+    : deadlinesOf(entry.product).find(
+        (each): each is DatedDeadline =>
+          each.item === 'warranty' && each.id === warranty.id && each.dueOn >= today,
+      );
   // 名前がなければ、メーカーと型番は見出しに出ている
   const facts = [
     isLabelled && WARRANTY_NAMES[warranty.type],
@@ -150,6 +170,12 @@ function WarrantyCard({
               ? `${dateText(expiresOn)} まで`
               : `${monthsText(warranty.months ?? 0)}。購入日を入れると、期限が出ます。`}
           </p>
+          {deadline && (
+            <p className="aside">
+              {daysLeftText(daysBetween(today, deadline.dueOn))}。
+              {deadlineDetail(deadline, noticeDaysOf(entry.product, deadline))}
+            </p>
+          )}
         </div>
         {expiresOn && !isDisposed(entry) && (
           <Stamp state={warrantyState(expiresOn, today)} size="small" />
@@ -170,6 +196,20 @@ function WarrantyCard({
             <Icon name="add" size={20} />
             書類を足す
           </Link>
+          {deadline && !viewOnly && (
+            <button
+              type="button"
+              data-panel="notice"
+              className="button button-small"
+              aria-label={`${title}のお知らせ`}
+              onClick={() => {
+                setPanel('notice');
+              }}
+            >
+              <Icon name="bell" size={20} />
+              お知らせ
+            </button>
+          )}
           <button
             type="button"
             data-panel="name"
@@ -182,6 +222,14 @@ function WarrantyCard({
             名前を{isLabelled ? '直す' : '付ける'}
           </button>
         </div>
+      )}
+      {panel === 'notice' && deadline && (
+        <NoticePanel
+          key={JSON.stringify(warranty)}
+          {...{ library, entry, deadline, disabled }}
+          seen={warranty}
+          onClose={close}
+        />
       )}
       {panel === 'name' && (
         <NamePanel

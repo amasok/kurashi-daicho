@@ -388,8 +388,8 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
   await page.getByLabel('長さ', { exact: true }).last().selectOption('終わりの日を入れる');
   await page.getByLabel('保証の終わりの日').last().fill('2099-12-31');
   await pressReady(page, '保存する');
-  // 保証のまとまりと、期限の並び
-  await expect(page.locator('.deadline')).toHaveCount(4);
+  // 保証の期限は、保証のまとまりだけに出る
+  await expect(page.locator('.deadline')).toHaveCount(2);
 
   const paths = ['/', '/list', product, `${product}/edit`, '/settings'];
   for (const width of [320, 390, 800, 1040, 1280]) {
