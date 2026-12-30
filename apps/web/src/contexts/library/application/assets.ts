@@ -185,6 +185,16 @@ export const ASSET_WAYS = {
 } as const;
 export type AssetWay = keyof typeof ASSET_WAYS;
 
+/** 1 つのまとまりに入る、1 つの銘柄の持ち分。人や口座で分けると、同じ銘柄が何度も出る */
+export interface AssetHolding {
+  /** まとまりの名前 */
+  readonly group: string;
+  readonly entry: ProductEntry;
+  readonly figures: readonly LotFigures[];
+  /** 円。`figures` だけの合計 */
+  readonly total: AssetTotal;
+}
+
 export interface AssetGroup {
   readonly name: string;
   /** 1 つも求められなければ undefined */
@@ -193,6 +203,8 @@ export interface AssetGroup {
   readonly share: number;
   /** 評価額に入っていない持ち分の数 */
   readonly unvalued: number;
+  /** 銘柄ごとの持ち分。並びは、まとまりと同じ決まり */
+  readonly holdings: readonly AssetHolding[];
 }
 
 /**
@@ -205,19 +217,32 @@ export function groupAssets(
   options: readonly Holder[],
   isHidden: boolean,
 ): AssetGroup[] {
-  const groups = new Map<string, { name: string; figures: LotFigures[] }>();
+  const groups = new Map<string, { name: string; held: Map<ProductEntry, LotFigures[]> }>();
   for (const { entry, lots, figures } of rows) {
     lots.forEach((lot, index) => {
       const name = groupName(way, entry.product.asset, lot, options);
-      const group = groups.get(nameKey(name)) ?? { name, figures: [] };
-      group.figures.push(...figures.slice(index, index + 1));
+      const group = groups.get(nameKey(name)) ?? {
+        name,
+        held: new Map<ProductEntry, LotFigures[]>(),
+      };
+      group.held.set(entry, [...(group.held.get(entry) ?? []), ...figures.slice(index, index + 1)]);
       groups.set(nameKey(name), group);
     });
   }
   return [...groups.values()]
-    .map(({ name, figures }) => {
-      const { value, unvalued } = assetTotal(figures);
-      return { name, value, unvalued, share: total.value ? (value ?? 0) / total.value : 0 };
+    .map(({ name, held }) => {
+      const { value, unvalued } = assetTotal([...held.values()].flat());
+      const share = total.value ? (value ?? 0) / total.value : 0;
+      const holdings = [...held]
+        .map(([entry, figures]) => ({ group: name, entry, figures, total: assetTotal(figures) }))
+        .sort(
+          inOrder(
+            isHidden,
+            ({ total: { value } }) => value,
+            ({ entry: { product } }) => product.nickname ?? product.name,
+          ),
+        );
+      return { name, value, unvalued, share, holdings };
     })
     .sort(
       inOrder(
