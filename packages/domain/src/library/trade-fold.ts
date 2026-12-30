@@ -448,12 +448,15 @@ export function mergeTradeSums(
   isKept: (lotId: string) => boolean,
   hasRates: boolean,
 ): Folded {
+  const isMineInTheirs = base !== null && isCovered(base, mine, theirs);
+  const isTheirsInMine = base !== null && isCovered(base, theirs, mine);
   const folds = [...lotIdsIn(theirs, mine)].filter(isKept).map((lotId): LotFold => {
     const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
     const has = ({ lots = [] }: WithTrades) => lots.some(({ id }) => id === lotId);
     // 片方が持ち分ごと消していたら、残したほうの合計だけを使う
     if (has(mine) !== has(theirs)) return has(mine) ? own : other;
-    if (isEqual(own, other)) return other;
+    if (isEqual(own, other) || isMineInTheirs) return other;
+    if (isTheirsInMine) return own;
     return base
       ? fromBase({ mine, theirs }, base, lotId, hasRates)
       : withoutBase({ mine, theirs }, lotId, hasRates);
@@ -468,9 +471,7 @@ export function mergeTradeSums(
   const sorted = [...entries].sort((a, b) => rankOf(a.id) - rankOf(b.id));
   // 片方では値も残っているものは、値のほうで残す
   const named = new Set(entries.map(({ id }) => id));
-  const ids = [theirs, mine]
-    .flatMap((each) => valuelessIdsOf(each))
-    .filter((id) => !named.has(id));
+  const ids = [theirs, mine].flatMap((each) => valuelessIdsOf(each)).filter((id) => !named.has(id));
   const kept = newest(
     [...new Set(ids)].sort((a, b) => rankOf(a) - rankOf(b)),
     sorted,
@@ -479,6 +480,37 @@ export function mergeTradeSums(
     theirs,
   );
   return { tradeSums: sums, ...kept };
+}
+
+/**
+ * `version` が元の記録より後にまとめたものが、すべて `other` にも入っていて、`other` の合計をそのまま使うしかないか。
+ * 送った後に返事が届かず、同じ元からもう 1 度重ねるときに起きる。両方に ID しか残っていない売買は、値が分からず引けない
+ */
+function isCovered(base: WithTrades, version: WithTrades, other: WithTrades): boolean {
+  const known = foldedTradeIds(base);
+  const since = [...foldedTradeIds(version)].filter((id) => !known.has(id));
+  const others = foldedTradeIds(other);
+  const listed = new Set(base.trades?.map(({ id }) => id));
+  const [here, there] = [version, other].map((each) => new Set(valuelessIdsOf(each)));
+  return (
+    since.some((id) => here?.has(id) && there?.has(id) && !listed.has(id)) &&
+    since.every((id) => others.has(id)) &&
+    // 忘れたものがあれば、確かめられない
+    countOfSums(version) - countOfSums(base) <= since.length
+  );
+}
+
+/** 元の記録より後にまとめたと分かる ID。値が残っていないものも入れる */
+function newIdsIn(
+  base: WithTrades,
+  version: WithTrades,
+  since: readonly Counted[],
+): ReadonlySet<string> {
+  const known = foldedTradeIds(base);
+  return new Set([
+    ...since.map(({ id }) => id),
+    ...valuelessIdsOf(version).filter((id) => !known.has(id)),
+  ]);
 }
 
 function fromBase(
@@ -490,8 +522,15 @@ function fromBase(
   const base = ofLot(from, lotId);
   const [mine, theirs] = [ofLot(sides.mine, lotId), ofLot(sides.theirs, lotId)];
   const others = new Set(theirs.entries.map(({ id }) => id));
-  const folded = new Set(foldedSince(from, sides.theirs, lotId).map(({ id }) => id));
-  const twice = foldedSince(from, sides.mine, lotId).filter(({ id }) => folded.has(id));
+  const own = foldedSince(from, sides.mine, lotId);
+  const other = foldedSince(from, sides.theirs, lotId);
+  const [inMine, inTheirs] = [newIdsIn(from, sides.mine, own), newIdsIn(from, sides.theirs, other)];
+  const valued = new Set(own.map(({ id }) => id));
+  const twice = [
+    ...own.filter(({ id }) => inTheirs.has(id)),
+    // 値が片方にしか残っていないもの。返事が届かず、同じ元からもう 1 度重ねるときに起きる
+    ...other.filter(({ id }) => inMine.has(id) && !valued.has(id)),
+  ];
   return summed(
     {
       sums: [...theirs.sums, ...mine.sums],

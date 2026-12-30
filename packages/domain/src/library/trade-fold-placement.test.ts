@@ -301,3 +301,26 @@ it('元の記録がまとめて忘れたものを、前の版が新しいもの�
     expect(totals(product)).toEqual(totals(mine));
   }
 });
+
+it('送った後に返事が届かず、同じ元からもう 1 度重ねても、足してまとめた売買を 2 度数えない', () => {
+  const from = withTrades(base, trade(101, 'buy', '2025-01-01', 3, 10));
+  const mine = fold(withTrades(from, trade(200, 'buy', '2025-01-02', 5, 20)), 2);
+  // もう 1 台が先に多くまとめて送っていたので、重ねた記録には、自分の売買の値が残っていない
+  const others = later(400, 40);
+  const theirs = fold(withTrades(mine, ...others), 40);
+  expect(theirs.tradeFoldedIds).toContain(careIdOf(200));
+  const all = withTrades(from, trade(200, 'buy', '2025-01-02', 5, 20), ...others);
+  for (const product of bothWays(from, mine, theirs)) {
+    expect(totals(product)).toEqual(totals(all));
+  }
+});
+
+it('もう 1 度重ねるとき、どちらにも値が残っていなくても、多くまとめたほうの合計を使う', () => {
+  const from = withTrades(base, trade(101, 'buy', '2025-01-01', 3, 10));
+  const [own, others] = [later(400, 40), later(500, 20)];
+  const mine = fold(withTrades(from, ...own), 41);
+  const theirs = fold(withTrades(mine, ...others), 20);
+  for (const product of bothWays(from, mine, theirs)) {
+    expect(totals(product)).toEqual(totals(withTrades(from, ...own, ...others)));
+  }
+});
