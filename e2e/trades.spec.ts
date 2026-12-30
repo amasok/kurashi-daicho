@@ -41,7 +41,7 @@ async function look(page: Page, name: string): Promise<void> {
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const totals = (page: Page) => page.locator('.asset-totals');
 const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check();
-const trade = (page: Page) => page.getByRole('link', { name: /を、買った・売った$/ });
+const trade = (page: Page) => page.getByRole('link', { name: /の売買を足す$/ });
 const preview = (page: Page) => page.locator('.trade-preview');
 const dayBefore = (page: Page, days: number) =>
   page.evaluate((count) => new Date(Date.now() - count * 864e5).toLocaleDateString('sv-SE'), days);
@@ -75,6 +75,15 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   const errors: string[] = [];
   page.on('pageerror', ({ message }) => errors.push(message));
   await startStock(page);
+  // 売買がまだなくても、残せることが分かる。はじめの分から、持ち分を直せる
+  await expect(page.getByRole('heading', { name: '売買の記録' })).toBeVisible();
+  await expect(trade(page)).toHaveCount(1);
+  await page.getByText(/^1 件.*を見る/).click();
+  await sent(page);
+  await look(page, '00-no-trades');
+  await page.getByRole('link', { name: /はじめの分（日付なし）.*100 株.*1,000円/s }).click();
+  await expect(page.getByLabel('数（株）')).toHaveValue('100');
+  await button(page, '戻る').click();
   await addPrice(page, '1 株', '1800', await dayBefore(page, 90));
   await addPrice(page, '1 株', '2100', await dayBefore(page, 45));
   await addPrice(page, '1 株', '2500', await dayBefore(page, 0));
@@ -111,7 +120,7 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   await look(page, '03-adjust');
   await pressReady(page, '保存する');
   await expect(section(page, '持ち分')).toContainText('160 株');
-  await page.getByText(/売買の記録 3 件/).click();
+  await page.getByText(/^4 件.*を見る/).click();
   await sent(page);
   await look(page, '04-history');
 
@@ -121,7 +130,7 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   await pressReady(page, 'この記録を消す');
   await pressReady(page, '消す');
   await expect(section(page, '持ち分')).toContainText('150 株');
-  await page.getByText(/売買の記録 2 件/).click();
+  await page.getByText(/^3 件.*を見る/).click();
   await page.getByRole('link', { name: /に買った.*100 株/s }).click();
   await fill(page, { '買った値段（1 株、円）': '3000' });
   await pressReady(page, '保存する');
@@ -137,7 +146,7 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   await page.getByRole('switch', { name: /金額を隠す/ }).click();
   await tab(page, '一覧').click();
   await row(page, 'ほしぞら自動車').click();
-  await page.getByText(/売買の記録 2 件/).click();
+  await page.getByText(/^3 件.*を見る/).click();
   await expect(page.getByRole('main')).not.toContainText(/\d(円| 株(?!の|あたり))/);
   await expect(page.locator('.chart-mark')).toHaveCount(0);
   await look(page, '07-hidden');
@@ -184,7 +193,12 @@ test('全部売ると、合計から外れる。金を買い増して分割し�
   await expect(lots).toContainText('100 g × 20 本');
   await expect(lots).toContainText('1 kg × 2 本');
   await expect(totals(page)).toContainText('20,000,000円');
-  await page.getByText(/売買の記録 2 件/).click();
+  await page.getByText(/^3 件.*を見る/).click();
+  // 分割で受け取ったものは、分割した日から始まる。分割前の買値は出さない
+  await page.getByText(/^1 件.*を見る/).click();
+  const received = page.getByRole('link', { name: /に精錬分割で受け取った/ });
+  await expect(received).toContainText('100 g × 20 本');
+  await expect(received).not.toContainText('円');
   await look(page, '13-gold');
 });
 

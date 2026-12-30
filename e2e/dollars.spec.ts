@@ -91,7 +91,7 @@ test('海外株はドルで登録し、買った日のレートが入る。ド�
   await expect(main(page)).toContainText('欧州中央銀行の参照レートから計算した値');
   await sent(page);
 
-  await tab(page, '持ち分を、買った・売った').or(page.getByText('買った・売った').first()).click();
+  await page.getByText('売買を足す').first().click();
   await choose(page, '一部を売った');
   await fill(page, {
     ...{ 売った日: '2026-06-15', '売った数（株）': '4', '売った値段（1 株、ドル）': '180' },
@@ -102,13 +102,13 @@ test('海外株はドルで登録し、買った日のレートが入る。ド�
   await look(page, '03-sell');
   await pressReady(page, '保存する');
   await expect(totals(page)).toContainText('1,200ドル');
-  await page.getByText(/売買の記録 1 件/).click();
+  await page.getByText(/^2 件.*を見る/).click();
   await expect(main(page)).toContainText('（1 ドル 160.19円）');
   await look(page, '04-detail');
   await sent(page);
 
   // 実際の数に合わせるときは、その日のレートでなく、買ったときの平均が入る
-  await page.getByText('買った・売った').first().click();
+  await page.getByText('売買を足す').first().click();
   await choose(page, '実際の数に合わせる');
   await expect(page.getByLabel('平均の買値のレート（1 ドル、円）')).toHaveCount(0);
   await fill(page, { '平均の買値（1 株、ドル）': '150.25' });
