@@ -268,13 +268,18 @@ export const assetPriceOf = (product: Priced, today: CalendarDate): number | und
  * 1 日より短くする
  */
 const QUOTE_LIFETIME = 18 * 60 * 60 * 1000;
+/** 債券の値段は、毎日はほとんど動かず、満期まで持てば額面で返る。30 日ごとの確かめに漏れないように、少し短くする */
+const BOND_QUOTE_LIFETIME = (30 * 24 - 6) * 60 * 60 * 1000;
 
 /**
  * もう一度、値段を確かめるか。日付ではなく、確かめた時刻で決める。
- * 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、18 時間以上先のものも古いとみなす
+ * 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、同じだけ先のものも古いとみなす
  */
-export const isStaleQuote = ({ checkedAt }: Pick<Quote, 'checkedAt'>, now: number): boolean =>
-  Math.abs(now - checkedAt) >= QUOTE_LIFETIME;
+export const isStaleQuote = (
+  { checkedAt }: Pick<Quote, 'checkedAt'>,
+  now: number,
+  asset: Pick<Asset, 'type'> | undefined,
+): boolean => Math.abs(now - checkedAt) >= (isBond(asset) ? BOND_QUOTE_LIFETIME : QUOTE_LIFETIME);
 
 /** 1 つの持ち分の額 (円)。求められなければ undefined で、0 円とはみなさない */
 export interface LotFigures {

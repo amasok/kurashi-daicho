@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { isStaleQuote } from './asset.ts';
 import { sortForeign, withAsset } from './asset-record.ts';
 import { markBenefitsChecked } from './benefit-record.ts';
-import type { CalendarDate } from './calendar-date.ts';
+import { type CalendarDate, dateInJapan } from './calendar-date.ts';
 import { comingEarningsDay, earningsDayOf, setEarningsDay } from './earnings.ts';
 import { changedItems } from './items.ts';
 import { mergeProducts } from './merge.ts';
@@ -36,10 +36,22 @@ const done = (result: Product | string): Product => {
 
 it('毎日同じころに頼んでも、値段は漏れない。少し早くても、続けて頼んでも', () => {
   const checkedAt = Date.UTC(2026, 11, 25, 23, 5);
-  const at = (ms: number) => isStaleQuote({ checkedAt }, checkedAt + ms);
+  const at = (ms: number) => isStaleQuote({ checkedAt }, checkedAt + ms, { type: 'stock-jp' });
   expect([at(DAY - 5 * 60_000), at(18 * HOUR), at(18 * HOUR - 1), at(HOUR)]).toEqual([
     ...[true, true, false, false],
   ]);
+});
+
+it('債券の値段は、毎日ではなく 30 日ごとに頼む。まだなければ、すぐに頼む', () => {
+  const priceAfter = (ms: number, quotes = [{ on: TODAY, price: 9900, checkedAt: NOW }]) => {
+    const bond = { rate: 1200, months: [6, 12], maturesOn: day('2036-12-20') };
+    const later = dateInJapan(NOW + ms);
+    return staleItemsOf(product({ type: 'bond', bond }, { quotes }), NOW + ms, later);
+  };
+  expect([DAY, 29 * DAY, 30 * DAY - 5 * 60_000].map((ms) => priceAfter(ms))).toEqual([
+    ...[[], [], ['price']],
+  ]);
+  expect(priceAfter(DAY, [])).toEqual(['price']);
 });
 
 describe('株主優待', () => {

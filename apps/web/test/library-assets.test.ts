@@ -281,7 +281,7 @@ describe('値段の更新が要るもの', () => {
   it('ちょうど 18 時間から古く、毎日少し早く確かめても漏れない。時計の進んだ端末で入れたものも、残し続けない', () => {
     expect(
       [LIFETIME - 1, LIFETIME, -LIFETIME + 1, -LIFETIME].map((ago) =>
-        isStaleQuote(quote(1, '', NOW - ago), NOW),
+        isStaleQuote(quote(1, '', NOW - ago), NOW, { type: 'fund' }),
       ),
     ).toEqual([false, true, false, true]);
   });
