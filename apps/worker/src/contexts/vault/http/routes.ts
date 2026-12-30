@@ -1,3 +1,4 @@
+import { VAULT_ROUTES } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import type { VaultKeyWrapsResponse } from '@torisetsu/contract/vault';
 import { Hono } from 'hono';
@@ -14,7 +15,7 @@ export interface VaultVariables {
 export function vaultRoutes() {
   const routes = new Hono<{ Variables: VaultVariables }>();
 
-  routes.get('/key-wraps', async (c) => {
+  routes.get(VAULT_ROUTES.keyWraps.path, async (c) => {
     const { session, vaults } = c.var;
     if (!session) return c.json<ErrorResponse>({ error: 'unauthenticated' }, 401);
     if (!hasState(session, 'key-pending', 'open')) {

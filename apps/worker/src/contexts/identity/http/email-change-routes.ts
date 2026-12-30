@@ -4,6 +4,7 @@ import {
   type RequestEmailCodeResponse,
   verifyEmailChangeCodeRequestSchema,
 } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES } from '@torisetsu/contract/routes';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
 import {
@@ -22,7 +23,7 @@ export function emailChangeRoutes() {
   const routes = new Hono<IdentityEnv>();
 
   // 許可リストにあるか、もう使われているかで、応答を変えない
-  routes.post('/codes', async (c) => {
+  routes.post(IDENTITY_ROUTES.requestEmailChangeCode.path, async (c) => {
     const body = await readJson(c, requestEmailChangeCodeRequestSchema);
     const email = body && parseEmailAddress(body.email);
     if (email === undefined) return fail(c, 400, 'invalid_request');
@@ -35,7 +36,7 @@ export function emailChangeRoutes() {
     return c.json<RequestEmailCodeResponse>({ requestId: requested.requestId }, 202);
   });
 
-  routes.post('/codes/verify', async (c) => {
+  routes.post(IDENTITY_ROUTES.verifyEmailChangeCode.path, async (c) => {
     const body = await readJson(c, verifyEmailChangeCodeRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -44,7 +45,7 @@ export function emailChangeRoutes() {
     return refusal ? refuse(c, refusal) : c.body(null, 204);
   });
 
-  routes.post('/', async (c) => {
+  routes.post(IDENTITY_ROUTES.changeEmail.path, async (c) => {
     const body = await readJson(c, changeEmailRequestSchema);
     const email = body && parseEmailAddress(body.email);
     if (!body || email === undefined) return fail(c, 400, 'invalid_request');

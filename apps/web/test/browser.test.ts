@@ -1,3 +1,4 @@
+import { IDENTITY_ROUTES, urlOf } from '@torisetsu/contract/routes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deviceLabel } from '../src/contexts/identity/infrastructure/browser.ts';
 import { fromBase64Url, toBase64Url } from '../src/contexts/identity/infrastructure/base64-url.ts';
@@ -36,7 +37,7 @@ it.each([
 it('1 日の上限で断られたら、少し待てばよい失敗と区別する', async () => {
   const refuse = (error: string) => {
     vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ error }, { status: 429 })));
-    return httpClient().post('/api/identity/email-codes');
+    return httpClient().post(urlOf(IDENTITY_ROUTES.requestEmailCode));
   };
   await expect(refuse('daily_limit_reached')).rejects.toMatchObject({ code: 'daily-limit' });
   await expect(refuse('too_many_requests')).rejects.toMatchObject({ code: 'too-many-requests' });
@@ -44,9 +45,9 @@ it('1 日の上限で断られたら、少し待てばよい失敗と区別す�
 
 it('200 で返った HTML を、済んだことにしない', async () => {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>')));
-  await expect(httpClient().post('/api/identity/logout')).rejects.toMatchObject({
+  await expect(httpClient().post(urlOf(IDENTITY_ROUTES.logOut))).rejects.toMatchObject({
     code: 'trouble',
   });
   vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 204 })));
-  await expect(httpClient().post('/api/identity/logout')).resolves.toBeUndefined();
+  await expect(httpClient().post(urlOf(IDENTITY_ROUTES.logOut))).resolves.toBeUndefined();
 });

@@ -18,6 +18,7 @@ import {
   verifyEmailCodeRequestSchema,
   withdrawRequestSchema,
 } from '@torisetsu/contract/identity';
+import { IDENTITY_ROUTES } from '@torisetsu/contract/routes';
 import { parseEmailAddress } from '@torisetsu/domain/identity';
 import { type Context, Hono } from 'hono';
 import { operatorSession } from '../application/allowed-people.ts';
@@ -68,7 +69,7 @@ import { waitlistRoutes } from './waitlist-routes.ts';
 export function identityRoutes() {
   const routes = new Hono<IdentityEnv>();
 
-  routes.post('/email-codes', async (c) => {
+  routes.post(IDENTITY_ROUTES.requestEmailCode.path, async (c) => {
     const body = await readJson(c, requestEmailCodeRequestSchema);
     const email = body && parseEmailAddress(body.email);
     if (email === undefined) return fail(c, 400, 'invalid_request');
@@ -80,7 +81,7 @@ export function identityRoutes() {
     return c.json<RequestEmailCodeResponse>({ requestId: requested.requestId }, 202);
   });
 
-  routes.post('/email-codes/verify', async (c) => {
+  routes.post(IDENTITY_ROUTES.verifyEmailCode.path, async (c) => {
     const body = await readJson(c, verifyEmailCodeRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
 
@@ -94,13 +95,13 @@ export function identityRoutes() {
     return respondWithIssued(c, issued);
   });
 
-  routes.get('/session', (c) => {
+  routes.get(IDENTITY_ROUTES.session.path, (c) => {
     const { session } = c.var;
     return session ? c.json<SessionResponse>(toResponse(session)) : refuseSession(c);
   });
 
   // 鍵を開いた本人にだけ見せる。コードだけで入った人には返さない
-  routes.get('/account', async (c) => {
+  routes.get(IDENTITY_ROUTES.account.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     const found = await identity.accounts.findEmail(session.accountId);
@@ -113,14 +114,14 @@ export function identityRoutes() {
     return c.json<AccountResponse>({ email, ...(operator && { operator }) });
   });
 
-  routes.post('/logout', async (c) => {
+  routes.post(IDENTITY_ROUTES.logOut.path, async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     await logOut(c.var.identity, sessionToken(c));
     clearSessionCookie(c);
     return c.body(null, 204);
   });
 
-  routes.get('/recovery-key', async (c) => {
+  routes.get(IDENTITY_ROUTES.recoveryKey.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending', 'open')) return refuseSession(c);
     const found = await identity.accounts.findRecoveryKeyWrap(session.accountId);
@@ -130,14 +131,14 @@ export function identityRoutes() {
   });
 
   // 共有の保管庫の鍵を受け渡しする鍵の組。作るのは、保管庫を作るときか申し込むとき (/api/shared)
-  routes.get('/key-pair', async (c) => {
+  routes.get(IDENTITY_ROUTES.keyPair.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     const keyPair = (await identity.keyPairs.find(session.accountId)) ?? null;
     return c.json<KeyPairResponse>({ keyPair });
   });
 
-  routes.post('/recovery-key', async (c) => {
+  routes.post(IDENTITY_ROUTES.replaceRecoveryKey.path, async (c) => {
     const body = await readJson(c, replaceRecoveryKeyRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -146,7 +147,7 @@ export function identityRoutes() {
   });
 
   // 鍵を開いた本人にだけ見せる
-  routes.get('/security', async (c) => {
+  routes.get(IDENTITY_ROUTES.security.path, async (c) => {
     const { identity, session } = c.var;
     if (!hasState(session, 'open')) return refuseSession(c);
     const { accountId } = session;
@@ -159,7 +160,7 @@ export function identityRoutes() {
     return c.json<SecurityResponse>({ recoveryKey: { createdAt }, devices });
   });
 
-  routes.post('/devices/remove', async (c) => {
+  routes.post(IDENTITY_ROUTES.removeDevice.path, async (c) => {
     const body = await readJson(c, removeDeviceRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -167,7 +168,7 @@ export function identityRoutes() {
     return respondToChange(c, await removeDevice(identity, session, body));
   });
 
-  routes.post('/sessions/end-others', async (c) => {
+  routes.post(IDENTITY_ROUTES.endOtherSessions.path, async (c) => {
     const body = await readJson(c, endOtherSessionsRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -175,7 +176,7 @@ export function identityRoutes() {
     return respondToLimitedChange(c, await endOtherSessions(identity, session, body));
   });
 
-  routes.post('/unlock/challenges', async (c) => {
+  routes.post(IDENTITY_ROUTES.unlockChallenge.path, async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
     if (!hasState(session, 'key-pending')) return refuseSession(c);
@@ -183,7 +184,7 @@ export function identityRoutes() {
     return challenge === undefined ? refuseForToday(c) : c.json<ChallengeResponse>({ challenge });
   });
 
-  routes.post('/unlock/device', async (c) => {
+  routes.post(IDENTITY_ROUTES.unlockWithDevice.path, async (c) => {
     const body = await readJson(c, unlockWithDeviceRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -192,7 +193,7 @@ export function identityRoutes() {
     return respondToUnlock(c, unlocked);
   });
 
-  routes.post('/unlock/auth-key', async (c) => {
+  routes.post(IDENTITY_ROUTES.unlockWithAuthKey.path, async (c) => {
     const body = await readJson(c, unlockWithAuthKeyRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -201,13 +202,13 @@ export function identityRoutes() {
     return respondToUnlock(c, unlocked);
   });
 
-  routes.post('/device-status/challenges', async (c) => {
+  routes.post(IDENTITY_ROUTES.deviceStatusChallenge.path, async (c) => {
     if (!(await readJson(c, emptyRequestSchema))) return fail(c, 400, 'invalid_request');
     const challenge = await issueDeviceStatusChallenge(c.var.identity);
     return challenge === undefined ? refuseForToday(c) : c.json<ChallengeResponse>({ challenge });
   });
 
-  routes.post('/device-status', async (c) => {
+  routes.post(IDENTITY_ROUTES.deviceStatus.path, async (c) => {
     const body = await readJson(c, deviceStatusRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity } = c.var;
@@ -220,7 +221,7 @@ export function identityRoutes() {
     return c.json<DeviceStatusResponse>({ status, ...(standing && { standing }) });
   });
 
-  routes.post('/withdraw', async (c) => {
+  routes.post(IDENTITY_ROUTES.withdraw.path, async (c) => {
     const body = await readJson(c, withdrawRequestSchema);
     if (!body) return fail(c, 400, 'invalid_request');
     const { identity, session } = c.var;
@@ -231,10 +232,10 @@ export function identityRoutes() {
     return respondToChange(c, notice);
   });
 
-  routes.route('/email-change', emailChangeRoutes());
-  routes.route('/passkeys', passkeyRoutes());
-  routes.route('/people', peopleRoutes());
-  routes.route('/waitlist', waitlistRoutes());
+  routes.route('/', emailChangeRoutes());
+  routes.route('/', passkeyRoutes());
+  routes.route('/', peopleRoutes());
+  routes.route('/', waitlistRoutes());
   routes.route('/', resetRoutes());
 
   return routes;

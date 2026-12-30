@@ -8,6 +8,7 @@ import {
   setAgentVaultRequestSchema,
 } from '@torisetsu/contract/agent';
 import { idSchema } from '@torisetsu/contract/encoding';
+import { AGENT_ROUTES } from '@torisetsu/contract/routes';
 import type { ErrorResponse } from '@torisetsu/contract/system';
 import { type Context, Hono } from 'hono';
 import { hasState, type Notice, type OpenSession, type Session } from '../../identity/index.ts';
@@ -55,7 +56,7 @@ export function agentRoutes() {
     return next();
   });
 
-  routes.get('/tokens', async (c) => {
+  routes.get(AGENT_ROUTES.tokens.path, async (c) => {
     const { agent, opened } = c.var;
     const found = await agent.tokens.list(opened.accountId, agent.now());
     const { data: query } = listAgentTokensQuerySchema.safeParse(c.req.query());
@@ -66,7 +67,7 @@ export function agentRoutes() {
     return c.json<ListAgentTokensResponse>({ creatable: agent.creatable, tokens });
   });
 
-  routes.post('/tokens', async (c) => {
+  routes.post(AGENT_ROUTES.createToken.path, async (c) => {
     const { agent, opened, announce } = c.var;
     // できていない機能のスイッチ (docs/release.md)。切のときは、API がないのと同じにする
     if (!agent.creatable) return refuse(c, 'not-found');
@@ -78,7 +79,7 @@ export function agentRoutes() {
     return c.body(null, 204);
   });
 
-  routes.get('/tokens/:id/uses', async (c) => {
+  routes.get(AGENT_ROUTES.tokenUses.path, async (c) => {
     const { agent, opened } = c.var;
     const { data: id } = idSchema.safeParse(c.req.param('id'));
     const uses =
@@ -87,7 +88,7 @@ export function agentRoutes() {
   });
 
   // 急いで止められるように、鍵の証しは求めない
-  routes.delete('/tokens/:id', async (c) => {
+  routes.delete(AGENT_ROUTES.stopToken.path, async (c) => {
     const { agent, opened } = c.var;
     const { data: id } = idSchema.safeParse(c.req.param('id'));
     if (id === undefined) return refuse(c, 'not-found');
@@ -96,7 +97,7 @@ export function agentRoutes() {
   });
 
   // 止めるほうの変更は、急いでできるように、鍵の証しを求めない
-  routes.put('/tokens/:id', async (c) => {
+  routes.put(AGENT_ROUTES.changeToken.path, async (c) => {
     const { agent, opened } = c.var;
     const { data: id } = idSchema.safeParse(c.req.param('id'));
     if (id === undefined) return refuse(c, 'not-found');
@@ -107,14 +108,14 @@ export function agentRoutes() {
     return result === 'done' ? c.body(null, 204) : refuse(c, result);
   });
 
-  routes.get('/vault', async (c) => {
+  routes.get(AGENT_ROUTES.vault.path, async (c) => {
     const { agent, opened } = c.var;
     const found = await agent.vault.read(opened, agent.now());
     return found ? c.json<AgentVaultResponse>(found) : refuse(c, 'not-found');
   });
 
   // 止めるのは、急いでできるように、鍵の証しを求めない
-  routes.put('/vault', async (c) => {
+  routes.put(AGENT_ROUTES.setVault.path, async (c) => {
     const { agent, opened } = c.var;
     const body = setAgentVaultRequestSchema.safeParse(parseJson(await c.req.text())).data;
     if (!body) return c.json<ErrorResponse>({ error: 'invalid_request' }, 400);

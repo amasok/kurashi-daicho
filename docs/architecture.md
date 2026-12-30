@@ -44,6 +44,7 @@ packages/
   domain/src/<名前>/        業務のルール。端末とサーバーで共有する
   crypto/src/               暗号の部品。端末とサーバーで共有する
   contract/src/<名前>/      API の入出力の形 (zod)
+  contract/src/routes/      API の道とメソッドの表。画面とサーバーの両方が使う
 tools/                      手元と CI で使う道具 (メールの受け皿、デプロイの設定、lint のテスト)
 infra/                      D1 などの Terraform
 docs/
