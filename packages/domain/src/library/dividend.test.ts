@@ -360,7 +360,7 @@ describe('2 台の重なり', () => {
     }
   });
 
-  it.each(['dividendsCheckedAt', 'rateCheckedAt'] as const)(
+  it.each(['dividendsCheckedAt', 'benefitsCheckedAt', 'rateCheckedAt'] as const)(
     '資産の確かめた時刻 (%s) だけが違えば、後で確かめたほうを残す',
     (key) => {
       const checked = (at: number): Product => ({

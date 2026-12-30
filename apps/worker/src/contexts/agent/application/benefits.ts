@@ -4,9 +4,12 @@ import {
   type BenefitInput,
   type BenefitProblem,
   benefitYear,
+  dateInJapan,
   type HeldLot,
   isEqual,
   isSameHolder,
+  markBenefitsChecked,
+  needsBenefits,
   type LotDividend,
   type LotFigures,
   type Product,
@@ -53,7 +56,9 @@ export type BenefitRefusal =
   /** 株でないか、種類と値の組み合わせが違う */
   | 'invalid-benefit'
   /** 同じ名前の優待が、もうある */
-  | 'same-benefit';
+  | 'same-benefit'
+  /** 入っている額を、確かめたと言わずに変えようとした。`update_assets` だけ */
+  | 'benefit-value';
 
 const PROBLEMS = {
   invalid: 'invalid-benefit',
@@ -228,4 +233,113 @@ export function applyBenefits(
     after = next;
   }
   return after;
+}
+
+/**
+ * 調べ直して見つけた優待。使う前提の額・使わない・メモは人が決めるので、受け取らない。種類を替えると、人が決めた額の意味が
+ * 変わるので、`kind` は足すときだけ (`packages/contract` で確かめる)
+ */
+export interface FoundBenefit extends Pick<BenefitChange, 'id' | 'name' | 'kind' | 'months'> {
+  readonly steps?: BenefitChange['steps'];
+  readonly cap?: number | undefined;
+  /** 入っている額を変えてよいと、会社の発表で確かめてある */
+  readonly valueChecked?: boolean | undefined;
+}
+export interface FoundBenefits {
+  /** 足すか直すものだけ。変わらないものは渡さない */
+  readonly benefits?: readonly FoundBenefit[] | undefined;
+  readonly removeBenefitIds?: readonly string[] | undefined;
+  /** 調べて、変わっていないか、優待がないと分かった */
+  readonly benefitsChecked?: true | undefined;
+}
+
+export const touchesBenefits = ({
+  benefits,
+  removeBenefitIds = [],
+  benefitsChecked,
+}: FoundBenefits): boolean =>
+  // 空の並びだけでは、確かめたことにしない
+  benefits !== undefined || removeBenefitIds.length > 0 || benefitsChecked === true;
+
+/** 比べるのに要る項目だけ。人が決めた、使う前提の額・使わない・メモは返さない */
+export function foundBenefitsOf({ benefits = [] }: Pick<Product, 'benefits'>) {
+  const omitted = benefits.length - SHOWN.benefits;
+  return {
+    benefits: benefits.slice(0, SHOWN.benefits).map(({ id, name, kind, months, steps, cap }) => ({
+      ...{ id, name, kind, months: months.slice(0, SHOWN.steps) },
+      steps: steps.slice(0, SHOWN.steps).map(({ quantity, value }) => ({ quantity, value })),
+      cap,
+    })),
+    ...(omitted > 0 && { benefitsOmitted: omitted }),
+  };
+}
+
+/**
+ * `update_product` と同じ道で直せる形にする。渡されなかった段階の額は、同じ株数のものを残す
+ * @returns 入っている額を、確かめずに変えようとしていれば 'benefit-value'
+ */
+export function benefitChangesOf(
+  { benefits: before = [] }: Pick<Product, 'benefits'>,
+  { benefits = [], removeBenefitIds = [] }: FoundBenefits,
+): BenefitChanges | 'benefit-value' {
+  const changes: BenefitChange[] = [];
+  for (const { valueChecked = false, ...given } of benefits) {
+    const found = given.id === undefined ? undefined : before.find(({ id }) => id === given.id);
+    const steps = given.steps?.map(({ quantity, value, ...rest }) => {
+      allRead(rest);
+      const kept = found?.steps.find((step) => step.quantity === quantity)?.value;
+      return { quantity, value: value ?? kept };
+    });
+    if (found && steps && !valueChecked && changesValues(found, steps)) return 'benefit-value';
+    changes.push({ ...given, ...(steps && { steps }) });
+  }
+  return { benefits: changes, removeBenefitIds };
+}
+
+/**
+ * 金額の優待の額が変わるか。人が決めた品物の額と、券の額面は、記録からは見分けられないので、どちらも確かめてもらう。
+ * 株数だけが変わった段階は、額をそのまま移していれば、変わったとみなさない
+ */
+function changesValues(
+  { kind, steps: before }: Pick<Benefit, 'kind' | 'steps'>,
+  steps: NonNullable<BenefitChange['steps']>,
+): boolean {
+  if (kind !== 'amount') return false;
+  const at = (list: typeof steps, quantity: number) =>
+    list.find((step) => step.quantity === quantity);
+  if (steps.some(({ quantity, value }) => (at(before, quantity) ?? { value }).value !== value)) {
+    return true;
+  }
+  const valuesOnlyIn = (list: typeof steps, other: typeof steps) =>
+    list.flatMap(({ quantity, value }) =>
+      value === undefined || at(other, quantity) ? [] : [value],
+    );
+  const [gone, fresh] = [valuesOnlyIn(before, steps), valuesOnlyIn(steps, before)];
+  const isMoved =
+    fresh.every((value) => gone.includes(value)) && gone.every((value) => fresh.includes(value));
+  // 段階を減らすだけなら、「削除」の許可で決める
+  const isRemovedOnly = fresh.length === 0 && steps.every(({ quantity }) => at(before, quantity));
+  return !isMoved && !isRemovedOnly;
+}
+
+/**
+ * 優待を直し、確かめた時刻を付ける
+ * @param isFresh 確かめたばかりの時刻か。何も変わらなければ、書かない
+ */
+export function withFoundBenefits(
+  product: Product,
+  changes: BenefitChanges,
+  isFresh: (checkedAt: number | undefined) => boolean,
+  at: number,
+): Product | BenefitRefusal {
+  const applied = applyBenefits(product, changes, new Set(), at);
+  if (typeof applied === 'string') return applied;
+  // 同じ値の送り直しでも、直す関数は新しい記録を返す
+  const after = isEqual(applied.benefits ?? [], product.benefits ?? []) ? product : applied;
+  const isKnown =
+    after === product &&
+    isFresh(product.asset?.benefitsCheckedAt) &&
+    // 権利の月の終わりに確かめて、月が替わってすぐ確かめ直したときも、時刻を進める
+    !needsBenefits(product, at, dateInJapan(at));
+  return isKnown ? product : problemOr(markBenefitsChecked(after, at));
 }

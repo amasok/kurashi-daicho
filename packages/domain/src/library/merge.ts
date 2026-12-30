@@ -34,7 +34,7 @@ import {
 } from './asset-record.ts';
 import { hasUnits, withCoinPer } from './coin.ts';
 import { currencyOf, FOREIGN_TYPES, isDollar, withFormat } from './currency.ts';
-import { isCrypto, isKnownAssetType, isKnownWrapper, isUnsorted, perOf } from './asset.ts';
+import { isCrypto, isKnownAssetType, isKnownWrapper, isStock, isUnsorted, perOf } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
@@ -322,7 +322,16 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     if (!changed && hasUnseenDifference(item, mine, theirs)) overlaps.push(item);
     // 項目の名前と値の型は、同じ製品から取り出したので、いつも合っている
     const side = changed ?? choose({ key: item, item, mine, theirs } as Conflict);
-    return [item, values[side]] as const;
+    const value = values[side];
+    return [
+      item,
+      item === 'asset'
+        ? withLatestChecks(value as Asset | undefined, {
+            mine: versions.mine.asset,
+            theirs: versions.theirs.asset,
+          })
+        : value,
+    ] as const;
   });
   // 名前と値は、同じ製品から組で取り出したので、いつも合っている
   const singles = Object.fromEntries(singleEntries) as Pick<EveryField<Product>, SingleField>;
@@ -863,13 +872,13 @@ function mergeAgent(
     // 元も選び直した形にそろえてあるので、中身の違いには出ない。前から印があれば、エージェントが書いたかを時刻で見る
     const wroteSince = (marked.agent?.at ?? -1) > ((base !== UNKNOWN && base.agent?.at) || -1);
     if (key === 'asset' && isSorter && (!wasUnchecked || wroteSince)) return true;
-    const { known, value } = itemValue(marked, key);
-    if (!known) return !wasUnchecked;
-    const isNew = !wasUnchecked || !isEqual(value, itemValue(base, key).value);
+    if (!itemValue(marked, key).known) return !wasUnchecked;
+    const value = comparedValue(marked, key);
+    const isNew = !wasUnchecked || !isEqual(value, comparedValue(base, key));
     return (
       isNew &&
-      !isEqual(value, itemValue(other, key).value) &&
-      isEqual(value, itemValue(product, key).value)
+      !isEqual(value, comparedValue(other, key)) &&
+      isEqual(value, comparedValue(product, key))
     );
   };
   return { ...latest, unchecked: [...new Set([...left, ...right])].filter(isUnchecked) };
@@ -894,19 +903,54 @@ function changedDividend(values: Versions<Dividend | undefined>): Side | undefin
   return changedSide(contents);
 }
 
+const ASSET_CHECKED_AT = [
+  ...(['dividendsCheckedAt', 'benefitsCheckedAt'] as const),
+  ...(['rateCheckedAt', 'earningsCheckedAt'] as const),
+] as const;
+/** どちらを残しても、後で確かめたほうを取るもの */
+const JOINED_IN_ASSET = ['benefitsCheckedAt', 'earningsOn', 'earningsCheckedAt'] as const;
+
 /**
- * 配当がないことか、利率を確かめた時刻だけの違いでは、人に聞かない。もう片方が変えた中身を残し、中身が同じなら、
+ * 残す側の銘柄のことに、優待を確かめた時刻と次の決算発表日だけは、後で確かめたほうのものを入れる。片方が名前や会社のことを
+ * 直していても、発表日が消えないようにする
+ */
+function withLatestChecks(
+  chosen: Asset | undefined,
+  { mine, theirs }: Readonly<Record<Side, Asset | undefined>>,
+): Asset | undefined {
+  if (!chosen || !isStock(chosen)) return chosen;
+  const sides = [mine, theirs].filter((asset) => asset !== undefined && isStock(asset));
+  const benefitsCheckedAt = Math.max(...sides.map((asset) => asset?.benefitsCheckedAt ?? -1));
+  const checkedAt = (asset: Asset | undefined) => asset?.earningsCheckedAt ?? -1;
+  const latest = sides.reduce((a, b) => (checkedAt(a) > checkedAt(b) ? a : b), chosen);
+  const { earningsOn, earningsCheckedAt } = latest ?? chosen;
+  return {
+    ...without(chosen, JOINED_IN_ASSET),
+    ...(benefitsCheckedAt >= 0 && { benefitsCheckedAt }),
+    ...(earningsOn !== undefined && { earningsOn }),
+    ...(earningsCheckedAt !== undefined && { earningsCheckedAt }),
+  };
+}
+
+/** 項目の値。`withLatestChecks` が入れるものは、どちらの側が残ったかを見分けるときに比べない */
+function comparedValue(product: Product, key: string): unknown {
+  const { value } = itemValue(product, key);
+  return key === 'asset' && value ? without(value as Asset, JOINED_IN_ASSET) : value;
+}
+
+/**
+ * 配当がないことか、優待か、利率を確かめた時刻と、次の決算発表日だけの違いでは、人に聞かない。もう片方が変えた中身を残し、中身が同じなら、
  * 後で確かめたほうを残す
  */
 function changedAsset(values: Versions<Asset | undefined>): Side | undefined {
   const { mine, theirs } = values;
   const contents = mapVersions(
     values,
-    (found) => found && without(found, ['dividendsCheckedAt', 'rateCheckedAt']),
+    (found) => found && without(found, [...ASSET_CHECKED_AT, 'earningsOn']),
   );
   if (mine && theirs && isEqual(contents.mine, contents.theirs)) {
-    const checkedAt = ({ dividendsCheckedAt = 0, rateCheckedAt = 0 }: Asset) =>
-      Math.max(dividendsCheckedAt, rateCheckedAt);
+    const checkedAt = (asset: Asset) =>
+      Math.max(...ASSET_CHECKED_AT.map((name) => asset[name] ?? 0));
     return checkedAt(mine) > checkedAt(theirs) ? 'mine' : 'theirs';
   }
   return changedSide(contents);

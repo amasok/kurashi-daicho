@@ -65,7 +65,10 @@ const dividend = (number: number, fields: object) => ({
 const STOCK = {
   kind: 'asset',
   name: 'ほしぞら自動車',
-  asset: { type: 'stock-jp', code: '0000', profile: { text: '車を作る。', on: '2026-12-20' } },
+  asset: {
+    ...{ type: 'stock-jp', code: '0000', benefitsCheckedAt: NOW - DAY },
+    profile: { text: '車を作る。', on: '2026-12-20' },
+  },
   lots: [LOT],
   quotes: [quoteOf(2650)],
   dividends: [
@@ -125,11 +128,11 @@ describe('list_stale_assets', () => {
     });
   });
 
-  it('値段は 24 時間、配当は 30 日、会社のことは 30 日で古くなる。まだないものも返す', async () => {
+  it('値段は 18 時間、配当は 30 日、会社のことは 30 日で古くなる。まだないものも返す', async () => {
     const { asset } = STOCK;
     const cases: [object, string[]][] = [
-      [{ quotes: [quoteOf(1, DAY - 1)] }, []],
-      [{ quotes: [quoteOf(1, DAY)] }, ['price']],
+      [{ quotes: [quoteOf(1, 18 * HOUR - 1)] }, []],
+      [{ quotes: [quoteOf(1, 18 * HOUR)] }, ['price']],
       [{ quotes: undefined }, ['price']],
       [{ dividends: [dividend(3, { month: 6, checkedAt: NOW - 30 * DAY + 1 })] }, []],
       [
@@ -145,7 +148,7 @@ describe('list_stale_assets', () => {
       [{ dividends: undefined, asset: { ...asset, dividendsCheckedAt: NOW - DAY } }, []],
       [{ asset: { ...asset, profile: { text: '車', on: '2026-11-27' } } }, []],
       [{ asset: { ...asset, profile: { text: '車', on: '2026-11-26' } } }, ['profile']],
-      [{ asset: { type: 'stock-jp' } }, ['profile']],
+      [{ asset: { type: 'stock-jp' } }, ['profile', 'benefits']],
       // 金には、配当も会社のこともない
       [{ ...GOLD, dividends: undefined, quotes: undefined }, ['price']],
       // 評価額を出せないものと、手放したもの
@@ -170,11 +173,11 @@ describe('list_stale_assets', () => {
     expect([found.has(id), found.has(gone)]).toEqual([false, false]);
   });
 
-  it('更新すると、対象から外れ、1 日たつと、また入る', async () => {
+  it('更新すると、対象から外れ、次の日の少し早い時刻に、また入る', async () => {
     const { server, update, stale } = await start();
     expect(await update(price(2650))).toMatchObject({ updated: true });
     expect((await stale()).assets).toEqual([]);
-    server.time += DAY;
+    server.time += DAY - 5 * 60_000;
     expect((await stale()).assets).toMatchObject([
       { last: { price: 2650, on: '2026-12-25' }, stale: ['price'] },
     ]);
@@ -215,7 +218,7 @@ describe('update_assets', () => {
       dividend(4, { amount: 55, month: 12, holdUntil: '09-28', checkedAt: NOW }),
     ]);
     expect(after.asset).toEqual({
-      ...{ type: 'stock-jp', code: '0000', payoutRatio: 34.5 },
+      ...{ type: 'stock-jp', code: '0000', benefitsCheckedAt: NOW - DAY, payoutRatio: 34.5 },
       profile: { text: profile, on: TODAY },
     });
     expect(after.lots).toEqual(before.lots);
@@ -723,7 +726,7 @@ describe('持ち分を直す', () => {
     expect([after.lots, after.dividendLog, after.dividends?.length]).toEqual([
       ...[undefined, undefined, 1],
     ]);
-    expect(after.asset).toEqual({ type: 'stock-jp' });
+    expect(after.asset).toEqual({ type: 'stock-jp', benefitsCheckedAt: NOW - DAY });
   });
 
   it('入った配当を足す・直す。同じ月の 2 つ目は、確かめたときだけ', async () => {

@@ -10,7 +10,10 @@ const NOW = Date.UTC(2026, 11, 26, 3);
 const RECENT = NOW - 2 * 60 * 60_000;
 const STOCK = {
   ...{ kind: 'asset', name: 'ほしぞら自動車' },
-  asset: { type: 'stock-jp', profile: { text: '車を作る。', on: '2026-12-20' } },
+  asset: {
+    ...{ type: 'stock-jp', benefitsCheckedAt: Date.UTC(2026, 11, 20) },
+    profile: { text: '車を作る。', on: '2026-12-20' },
+  },
   lots: [{ id: '000000000001', quantity: 7139, cost: 2003, boughtOn: '2024-02-03' }],
   quotes: [
     { on: '2026-08-31', price: 2600, checkedAt: Date.UTC(2026, 7, 31, 9) },

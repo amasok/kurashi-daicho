@@ -89,7 +89,8 @@ const full = {
   asset: {
     ...{ type: 'etf', typeChosen: true, currency: 'usd', code: 'ZZZZ', sector: '業種' },
     ...{ region: '米国', per: 1, purity: '99.99%', highDividend: true, payoutRatio: 30 },
-    ...{ dividendsCheckedAt: 1, settlesNextDay: true, rateCheckedAt: 1 },
+    ...{ earningsOn: day, earningsCheckedAt: 1 },
+    ...{ dividendsCheckedAt: 1, benefitsCheckedAt: 1, settlesNextDay: true, rateCheckedAt: 1 },
     profile: { text: 'メモ', on: day },
     distribution: { day: 15, months: [3] },
     bond: {
@@ -228,7 +229,9 @@ it('すべての項目が入った記録を読めて、そのまま残る', () =
 /** 人が入れた値ではないので、聞かずに相手に合わせるもの。相手に入れたときだけを見る */
 const FROM_THEIRS = [
   // 確かめた時刻だけの違いは、後のほう。同じなら相手
-  ...['asset.dividendsCheckedAt', 'asset.rateCheckedAt'],
+  ...['asset.dividendsCheckedAt', 'asset.benefitsCheckedAt', 'asset.rateCheckedAt'],
+  // 次の決算発表日は、後で確かめたほう。同じなら相手
+  ...['asset.earningsOn', 'asset.earningsCheckedAt'],
   // 合計が同じなら、合計と一緒に相手のものを使う
   ...['tradeFolded', 'tradeFolded.price', 'tradeFolded.usdSen'],
   // エージェントの印は、後のほう。同じなら相手

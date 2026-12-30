@@ -375,9 +375,17 @@ export {
   withShownQuotes,
 } from './price-sheet.ts';
 export {
+  comingEarningsDay,
+  type EarningsProblem,
+  earningsDayOf,
+  needsEarnings,
+  setEarningsDay,
+} from './earnings.ts';
+export {
   isKeptPriced,
   isPastHold,
   monthsWithoutHold,
+  needsBenefits,
   needsQuotes,
   type StaleItem,
   staleItemsOf,
@@ -422,6 +430,7 @@ export {
   addBenefit,
   type BenefitInput,
   type BenefitProblem,
+  markBenefitsChecked,
   removeBenefit,
   replaceBenefit,
 } from './benefit-record.ts';

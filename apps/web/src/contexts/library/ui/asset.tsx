@@ -24,6 +24,7 @@ import {
   isUnsorted,
   FOREIGN_TYPES,
   ASSET_TYPE_NAMES,
+  comingEarningsDay,
   canChangeType,
   type ForeignType,
   enteredQuotes,
@@ -1146,11 +1147,12 @@ function Chart(props: AssetChartProps) {
 }
 
 function Profile(props: SectionProps) {
-  const { entry, navigation } = props;
+  const { entry, navigation, today } = props;
   const { asset } = entry.product;
   const canEdit = canChange(props) && asset !== undefined;
   const profile = asset?.profile;
-  if (!profile && (!canEdit || isGold(asset))) return null;
+  const next = comingEarningsDay(entry.product, today);
+  if (!profile && !next && (!canEdit || isGold(asset))) return null;
   const title = profileName(asset);
   return (
     <section className="section" aria-label={title}>
@@ -1173,6 +1175,7 @@ function Profile(props: SectionProps) {
       ) : (
         <p className="aside">何をしているか、次の決算はいつかなどを残せます。</p>
       )}
+      {next && <p className="note">次の決算発表 {dateText(next)}</p>}
     </section>
   );
 }

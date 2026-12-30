@@ -62,12 +62,13 @@ type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
 export type BondInput = InputOf<Bond, 'rate' | 'months' | 'maturesOn'>;
-/** 省いた項目と、空の文字列は、なくす。`bond`・`typeChosen`・`currency` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts` で変える */
+/** 省いた項目と、空の文字列は、なくす。`bond`・`typeChosen`・`currency` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts`、優待を確かめた時刻は `benefit-record.ts`、次の決算発表日は `earnings.ts` で変える */
 export type AssetInput = InputOf<
   Omit<
     Asset,
     | ('per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt')
     | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt' | 'currency')
+    | ('benefitsCheckedAt' | 'earningsOn' | 'earningsCheckedAt')
   >,
   'type'
 > & {
@@ -99,6 +100,8 @@ export type AssetProblem =
   | 'traded-before'
   | TradeLimit;
 
+/** 株だけのもの */
+const STOCK_FIELDS = ['benefitsCheckedAt', 'earningsOn', 'earningsCheckedAt'] as const;
 /** 種類を替えると、当てはまらなくなるもの */
 const TYPE_FIELDS = [
   'typeChosen',
@@ -107,6 +110,7 @@ const TYPE_FIELDS = [
   'distribution',
   'bond',
   'rateCheckedAt',
+  ...STOCK_FIELDS,
 ] as const satisfies readonly (keyof Asset)[];
 /** 債券と暗号資産では使わないもの */
 const DIVIDEND_FIELDS = ['highDividend', 'payoutRatio', 'dividendsCheckedAt'] as const;
@@ -271,7 +275,7 @@ export function sortForeign(
 }
 
 export const withForeignType = (asset: Asset, type: ForeignType): Asset => ({
-  ...without(asset, ['typeChosen']),
+  ...without(asset, ['typeChosen', ...(isStock({ type }) ? [] : STOCK_FIELDS)]),
   type,
   ...(type === 'stock-foreign' && { typeChosen: true }),
 });

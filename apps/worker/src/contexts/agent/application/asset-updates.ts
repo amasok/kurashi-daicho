@@ -3,13 +3,18 @@ import {
   type CalendarDate,
   currencyOf,
   dateInJapan,
+  earningsDayOf,
+  type EarningsProblem,
   type DatedPrice,
   fillRounds,
   pastDates,
   type Product,
   type Quote,
   rateOfPercent,
+  isStock,
+  setEarningsDay,
   setQuote,
+  type StaleItem,
   staleItemsOf,
   withRate,
   enteredQuote,
@@ -17,6 +22,7 @@ import {
   type MissingDividend,
   missingDividends,
   monthsWithoutHold,
+  needsBenefits,
   quoteToCompare,
   ratiosToDay,
   shownPrice,
@@ -44,6 +50,15 @@ import {
   withPayoutRatio,
   withProfileText,
 } from './assets.ts';
+import {
+  type BenefitChanges,
+  benefitChangesOf,
+  type FoundBenefits,
+  foundBenefitsOf,
+  losesBenefits,
+  touchesBenefits,
+  withFoundBenefits,
+} from './benefits.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, writeEdit } from './edit-product.ts';
 import type { AgentSession, SealedProduct, ToolDependencies, WritingSession } from './ports.ts';
@@ -52,11 +67,11 @@ import type { ReadRefusal } from './products.ts';
 import { openPriced, type PricedProduct, refusesAssets, wholeOf } from './records.ts';
 import { enterToWrite, openVaultKeys, type VaultKeys } from './session.ts';
 
-// 更新が要る資産を返し、値段・債券の利率・配当・会社のことを更新する (docs/assets.md の「エージェント」)
+// 更新が要る資産を返し、値段・債券の利率・配当・優待・会社のことを更新する (docs/assets.md の「エージェント」)
 
 /**
  * 更新が要る資産だけを、1 回で読める分から返す。積立と再投資で足りない日も、日付だけを返し、額は返さない。数・買値・持ち主・口座・保管場所・評価額は返さない。
- * 値段を調べるのに要らず、調べる間に外へ出さないため。入った配当の記録がない月は、「すべて」のトークンにだけ返す
+ * 値段を調べるのに要らず、調べる間に外へ出さないため。入った配当の記録がない月と株主優待は、「すべて」のトークンにだけ返す
  */
 export async function listStaleAssets(
   { sessions, products, now }: ToolDependencies,
@@ -99,8 +114,7 @@ export async function listStaleAssets(
     today,
     assets: found.flatMap(({ sealed, product }) => {
       const shown = show(sealed.id, product);
-      const whole = wholeOf(session, shown);
-      return staleOf(sealed, shown, whole ? missingDividends(whole, today) : [], at, today);
+      return staleOf(sealed, shown, wholeOf(session, shown), at, today);
     }),
     unreadable: opened.filter(({ product }) => product === 'unreadable').length,
     cursor:
@@ -117,15 +131,35 @@ const shownPastDates = (product: PricedProduct, today: CalendarDate) =>
     .slice(0, SHOWN_DATES)
     .map(({ on, needsDistribution }) => ({ on, ...(needsDistribution && { needsDistribution }) }));
 
+/** 次の決算発表日。会社のことを調べるときに、合っているかを見てもらい、なければ調べてもらう */
+function shownEarnings(product: PricedProduct, items: readonly StaleItem[]) {
+  const isAsked = (['earnings', 'dividends', 'profile'] as const).some((each) =>
+    items.includes(each),
+  );
+  if (!isAsked || !isStock(product.asset)) return {};
+  const earningsOn = earningsDayOf(product);
+  return earningsOn === undefined ? { earningsOnMissing: true } : { earningsOn };
+}
+
+/** @param whole 「値段の更新だけ」のトークンなら undefined */
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
   product: PricedProduct,
-  missing: readonly MissingDividend[],
+  whole: Product | undefined,
   at: number,
   today: CalendarDate,
 ) {
   const items = staleItemsOf(product, at, today);
-  const stale = [...items, ...(missing.length > 0 ? (['dividendPaid'] as const) : [])];
+  const missing: readonly MissingDividend[] = whole ? missingDividends(whole, today) : [];
+  const isUnchecked = whole ? needsBenefits(whole, at, today) : false;
+  // 決算と一緒に優待も確かめてもらうので、比べられるように、古くなくても返す
+  const benefits =
+    whole && (isUnchecked || items.includes('earnings')) ? foundBenefitsOf(whole) : undefined;
+  const stale = [
+    ...items,
+    ...(missing.length > 0 ? (['dividendPaid'] as const) : []),
+    ...(isUnchecked ? (['benefits'] as const) : []),
+  ];
   // これだけを理由には頼まない。配当を確かめるときに、一緒に調べてもらう
   const unset = items.includes('dividends') ? monthsWithoutHold(product) : [];
   const { name, asset } = product;
@@ -140,6 +174,8 @@ function staleOf(
       stale,
       ...(missing.length > 0 && { missingDividends: missing }),
       ...(unset.length > 0 && { holdUntilMissing: unset }),
+      ...benefits,
+      ...shownEarnings(product, items),
       ...(dates.length > 0 && { pastDates: dates }),
     },
   ];
@@ -155,7 +191,7 @@ export interface PastPrice {
 }
 
 /** 形と長さは、もう確かめてある。渡さなかった項目は変えない */
-export interface AssetUpdate {
+export interface AssetUpdate extends FoundBenefits {
   readonly id: string;
   /** 渡した額の通貨 */
   readonly currency?: Currency | undefined;
@@ -173,7 +209,17 @@ export interface AssetUpdate {
   readonly paidDividends?: readonly PaidDividend[] | undefined;
   readonly payoutRatio?: number | undefined;
   readonly profile?: string | undefined;
+  readonly earningsOn?: string | undefined;
+  /** 過ぎた発表日の、次の日がまだ決まっていない */
+  readonly earningsUndecided?: true | undefined;
 }
+
+const EARNINGS_PROBLEMS = {
+  'not-stock': 'earnings-not-stock',
+  'out-of-range': 'earnings-out-of-range',
+  ahead: 'earnings-ahead',
+  'too-large': 'too-large',
+} as const satisfies Record<EarningsProblem, string>;
 
 export type AssetUpdateRefusal =
   | ReadRefusal
@@ -196,6 +242,9 @@ export type AssetUpdateRefusal =
   | 'drops-dividends'
   /** 値段の更新だけのトークンが、入った配当を渡した */
   | 'paid-dividends-hidden'
+  /** 値段の更新だけのトークンが、株主優待のことを渡した */
+  | 'benefits-hidden'
+  | (typeof EARNINGS_PROBLEMS)[EarningsProblem]
   /** 例外が出た。書けたかどうかは分からない */
   | 'write-failed';
 
@@ -231,6 +280,9 @@ export async function updateAssets(
   // 記録を見る前に、範囲だけで断る。同じ月の記録があるかどうかを、断り方で伝えないため
   if (refusesAssets(uncounted) && updates.some(({ paidDividends }) => paidDividends)) {
     return { refusal: 'paid-dividends-hidden' } as const;
+  }
+  if (refusesAssets(uncounted) && updates.some(touchesBenefits)) {
+    return { refusal: 'benefits-hidden' } as const;
   }
   const { sessions, now } = dependencies;
   const at = now();
@@ -289,6 +341,13 @@ async function updateOne(
     const shown = show(update.id, product);
     const isDropping = losesDividends(product, dividends);
     if (isDropping && !session.canDelete) return refuse('drops-dividends');
+    const whole = touchesBenefits(update) ? wholeOf(session, product) : undefined;
+    const benefits = whole && benefitChangesOf(whole, update);
+    if (benefits === 'benefit-value') return refuse(benefits);
+    const isRemoving = (benefits?.removeBenefitIds ?? []).length > 0;
+    if (isRemoving && !session.canDelete) return refuse('cannot-delete');
+    const isLosing = whole && benefits ? losesBenefits(whole, benefits) : false;
+    if (isLosing && !session.canDelete) return refuse('drops-benefits');
     const filled = withPastPrices(product, shown, update, today, at);
     if ('refusal' in filled) {
       const { refusal, date } = filled;
@@ -296,7 +355,7 @@ async function updateOne(
         date && isCompared(refusal) ? comparedPrice(shown, update, date, today) : undefined;
       return { ...refuse(refusal, last), date };
     }
-    const after = applyUpdate(filled.product, shown, update, today, at);
+    const after = applyUpdate(filled.product, shown, update, benefits, today, at);
     if (typeof after === 'string') {
       const last = isCompared(after) && comparedQuote(shown, update.priceOn, today);
       return refuse(after, last || undefined);
@@ -309,7 +368,7 @@ async function updateOne(
     if (after === product) return { status: 'unchanged', ...rest } as const;
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id: update.id, version: sealed.version, at },
-      ...{ action: isDropping ? 'empty' : 'edit', before: product },
+      ...{ action: isDropping || isRemoving || isLosing ? 'empty' : 'edit', before: product },
       after: withShownPrice(after, show(update.id, after)),
       unchecked: filled.empty,
     });
@@ -426,13 +485,14 @@ const isJump = (price: number, last: number): boolean => price > last * 2 || pri
 function applyUpdate(
   product: Product,
   shown: Product,
-  // 通貨は `updateOne` が、日ごとの値段は `withPastPrices` が使う
-  update: Omit<AssetUpdate, 'id' | 'currency' | 'dates'>,
+  // 通貨と優待は `updateOne` が、日ごとの値段は `withPastPrices` が使う
+  update: Omit<AssetUpdate, 'id' | 'currency' | 'dates' | keyof FoundBenefits>,
+  benefits: BenefitChanges | undefined,
   today: CalendarDate,
   at: number,
 ): Product | AssetUpdateRefusal {
   const { price, priceOn, priceChecked, ratePercent, dividends, ...others } = update;
-  const { paidDividends, payoutRatio, profile, ...rest } = others;
+  const { paidDividends, payoutRatio, profile, earningsOn, earningsUndecided, ...rest } = others;
   allRead(rest);
   const steps: ((now: Product) => Product | AssetUpdateRefusal)[] = [
     (now) =>
@@ -442,8 +502,16 @@ function applyUpdate(
     (now) => (ratePercent === undefined ? now : checkedRate(now, ratePercent, at)),
     (now) => (dividends ? withDividends(now, dividends, at) : now),
     (now) => (paidDividends ? withPaidDividends(now, paidDividends, today, at) : now),
+    (now) =>
+      benefits
+        ? withFoundBenefits(now, benefits, (checkedAt) => isJustChecked(checkedAt, at), at)
+        : now,
     (now) => (payoutRatio === now.asset?.payoutRatio ? now : withPayoutRatio(now, payoutRatio)),
     (now) => (profile === undefined ? now : changedProfile(now, profile, today, at)),
+    (now) =>
+      earningsOn === undefined && !earningsUndecided
+        ? now
+        : changedEarnings(now, earningsOn, today, at),
   ];
   let after = product;
   for (const step of steps) {
@@ -468,6 +536,19 @@ function changedProfile(product: Product, text: string, today: CalendarDate, at:
   if (typeof after === 'string') return after;
   const [before, written] = [product.asset?.profile, after.asset?.profile];
   return before?.text === written?.text && before?.on === written?.on ? product : after;
+}
+
+function changedEarnings(
+  product: Product,
+  given: string | undefined,
+  today: CalendarDate,
+  at: number,
+): Product | AssetUpdateRefusal {
+  const on = given as CalendarDate | undefined;
+  const after = setEarningsDay(product, on, today, at);
+  if (typeof after === 'string') return EARNINGS_PROBLEMS[after];
+  const { earningsOn, earningsCheckedAt } = product.asset ?? {};
+  return earningsOn === on && isJustChecked(earningsCheckedAt, at) ? product : after;
 }
 
 interface GivenPrice {
