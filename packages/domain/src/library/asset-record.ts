@@ -116,11 +116,9 @@ export const canChangeType = (
     dividends = [],
     dividendLog = [],
     trades = [],
+    tradeSums = [],
     benefits = [],
-  }: Pick<
-    Product,
-    'asset' | 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'benefits'
-  >,
+  }: Pick<Product, 'asset' | 'benefits'> & Amounts,
   type: string,
 ): boolean =>
   !asset ||
@@ -128,14 +126,17 @@ export const canChangeType = (
   // ドルの数は、円だけの種類には残せない
   ((asset.currency === undefined ||
     takesCurrency({ type }) ||
-    !hasAmounts({ lots, quotes, dividends, dividendLog, trades })) &&
+    !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
     (benefits.length === 0 || !isStock(asset) || isStock({ type })) &&
     ([lots, trades, quotes, ...(isGold(asset) ? [] : [dividends, dividendLog])].every(
       (list) => list.length === 0,
     ) ||
       (!isGold(asset) && !isGold({ type }) && perOf(asset) === initialPer(type))));
 
-type Amounts = Pick<Product, 'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades'>;
+type Amounts = Pick<
+  Product,
+  'lots' | 'quotes' | 'dividends' | 'dividendLog' | 'trades' | 'tradeSums'
+>;
 
 /** 通貨で意味の変わる数が、1 つでも入っているか */
 const hasAmounts = ({
@@ -144,20 +145,19 @@ const hasAmounts = ({
   dividends = [],
   dividendLog = [],
   trades = [],
+  tradeSums = [],
 }: Amounts): boolean =>
   lots.some(({ cost }) => cost !== undefined) ||
-  [quotes, dividends, dividendLog, trades].some((list) => list.length > 0);
+  [quotes, dividends, dividendLog, trades, tradeSums].some((list) => list.length > 0);
 
 /**
  * 通貨を替えられるか。買値・値段・配当・売買が 1 つでもあれば、円の数をドルと読むことになるので、替えられない。
  * 数だけの持ち分は、替えても意味が変わらない
  */
 export const canChangeCurrency = (
-  product: Pick<Product, 'asset' | 'tradeSums'> & Amounts,
+  product: Pick<Product, 'asset'> & Amounts,
   currency: Currency,
-): boolean =>
-  currencyOf(product.asset) === currency ||
-  (!hasAmounts(product) && (product.tradeSums ?? []).length === 0);
+): boolean => currencyOf(product.asset) === currency || !hasAmounts(product);
 
 /** 銘柄のことを入れるか替える */
 export function withAsset(

@@ -1,5 +1,5 @@
 import { type CalendarDate, isDollar, type Lot, type LotInput } from '@torisetsu/domain/library';
-import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
+import { isUsdSen, rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import type { UsdRateReader } from './ports.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -55,6 +55,6 @@ export const shownRate = (
 ) =>
   !isDollar(asset) || (item.cost === undefined && item.price === undefined)
     ? {}
-    : usdSen === undefined
+    : usdSen === undefined || !isUsdSen(usdSen)
       ? { rateUnknown: true }
       : { usdRate: yenOfSen(usdSen) };

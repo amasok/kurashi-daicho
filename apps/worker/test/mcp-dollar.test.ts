@@ -176,6 +176,8 @@ describe('額の通貨を言ってもらう', () => {
     for (const result of [
       await price({ price: 151, priceOn: TODAY, currency }),
       await trade({ currency }),
+      // usdRate は、ドルのつもりだという印。円として足さない
+      await trade({ usdRate: 155 }),
       await update({ lots: [{ id: A, cost: 101 }], currency }),
       await update({ dividendLog: [RECORD], currency }),
     ]) {
@@ -258,6 +260,25 @@ describe('その日のレート', () => {
     expect(await tradeNow()).toMatchObject({ price: 161, usdSen: 16_000 });
     await update({ trades: [{ id, usdRate: 149.99 }], currency: 'usd' }, 4);
     expect(await tradeNow()).toMatchObject({ usdSen: 14_999 });
+  });
+
+  it('実際の数に合わせた記録には、日付からレートを入れない。入っている平均は残す', async () => {
+    const adjust = (id: string, part: object) => ({
+      ...{ id, lotId: A, on: '2026-12-02', kind: 'adjust', quantity: 11, cost: 50 },
+      ...part,
+    });
+    const [C, D] = ['000000000101', '000000000102'];
+    const { update, saved } = await start({
+      ...DOLLAR,
+      trades: [adjust(C, { usdSen: 8000 }), adjust(D, { lotId: B })],
+    });
+    const change = { on: '2026-12-24', cost: 51 };
+    const trades = [C, D].map((id) => ({ id, ...change }));
+    expect((await update({ trades, currency: 'usd' })).isError).toBe(false);
+    const after = (await saved()).trades ?? [];
+    expect(after.find(({ id }) => id === C)).toMatchObject({ ...change, usdSen: 8000 });
+    expect(after.find(({ id }) => id === D)).toMatchObject(change);
+    expect(after.find(({ id }) => id === D)).not.toHaveProperty('usdSen');
   });
 
   it.each([19.99, 1000.01, 150.123, -150, 0])('1 ドル %d 円は断る', async (usdRate) => {

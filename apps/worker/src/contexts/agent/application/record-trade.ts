@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   dateInJapan,
   heldLot,
+  isDollar,
   isGold,
   isSameHolder,
   type Lot,
@@ -125,6 +126,8 @@ function planOf(
   const { kind, quantity, price, weight, currency, usdRate } = input;
   const wrong = currencyProblem(product, currency, (price ?? usdRate) !== undefined);
   if (wrong) return { refusal: wrong };
+  // ドルのつもりの値段を、円として足さない
+  if (usdRate !== undefined && !isDollar(product.asset)) return { refusal: 'wrong-currency-jpy' };
   const hasBars = isGold(product.asset);
   // 重さの違うバーを、同じ持ち分に足さないように、必ず確かめる
   if (hasBars && weight === undefined) return { refusal: 'weight-required' };

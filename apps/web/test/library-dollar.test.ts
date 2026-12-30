@@ -368,7 +368,7 @@ describe('売買', () => {
   const read = (fields = sell, before?: Trade) =>
     toTrade(
       { id: id(101), lotId: id(1) },
-      withShownTradeRate(fields, before, RATES),
+      withShownTradeRate(fields, before, RATES, { product, lot: lot(1) }),
       product,
       TODAY,
       before,
@@ -400,6 +400,52 @@ describe('売買', () => {
     expect(at({}, [trade(1, { kind: 'adjust', cost: 1, usdSen: 15_000 })])).toBeUndefined();
     expect(at({}, [trade(1, { kind: 'adjust' })])).toBe('lot');
     expect(at(rated, [trade(1, { kind: 'adjust', cost: 1 })])).toEqual({ tradeId: id(101) });
+  });
+});
+
+describe('実際の数に合わせる', () => {
+  // 2012 年に 1 ドル 80 円で買ったもの
+  const old = lot(1, { quantity: 100, cost: 50, boughtOn: day('2012-05-18'), usdSen: 8000 });
+  const at = (part: Partial<Product> = {}, on = '2026-12-28') => {
+    const product = asset({ asset: DOLLAR, lots: [old], quotes: quotes(50), ...part });
+    const fields = {
+      ...tradeFields(undefined, TODAY),
+      ...{ kind: 'adjust' as const, on, quantity: '101', price: '50' },
+    };
+    const entered = toTrade(
+      { id: id(101), lotId: id(1) },
+      withShownTradeRate(fields, undefined, RATES, { product, lot: old }),
+      product,
+      TODAY,
+    );
+    if (typeof entered === 'string') throw new Error(entered);
+    return { entered, product };
+  };
+
+  it('合わせた日のレートでなく、いままでの平均を入れ、円の差を変えない', () => {
+    const { entered, product } = at();
+    expect(entered).toMatchObject({ cost: 50, usdSen: 8000 });
+    const after = asset({ ...product, trades: [entered as Trade] });
+    // 101 × 50 × (160 - 80)
+    expect(listAssets([entry(after)], [], TODAY, false, RATES).total.gain?.amount).toBe(404_000);
+    // 100 × 50 × 80 円と、100 × 100 × 155.12 円の平均
+    const mixed = at({ trades: [trade(2, { quantity: 100, price: 100, usdSen: 15_512 })] });
+    expect(mixed.entered).toMatchObject({ usdSen: 13_008 });
+  });
+
+  it('平均が分からないか、後の売買があれば、空にする', () => {
+    const unrated = trade(2, { price: 100 });
+    expect(at({ trades: [unrated] }).entered).not.toHaveProperty('usdSen');
+    const later = trade(2, { price: 100, usdSen: 15_512 });
+    expect(at({ trades: [later] }, '2026-01-08').entered).not.toHaveProperty('usdSen');
+  });
+
+  it('直すときは、日付を替えても、入っているものを残す', () => {
+    const { entered, product } = at();
+    const before = { ...entered, usdSen: 15_000, on: day('2026-01-05') } as Trade;
+    const fields = { ...tradeFields(before, TODAY), on: '2026-01-09' };
+    const shown = withShownTradeRate(fields, before, RATES, { product, lot: old });
+    expect(rateTextOf(shown.usdRate)).toBe('150.00');
   });
 });
 

@@ -31,6 +31,8 @@ import {
 } from '../application/asset-input.ts';
 import { NoticeChoice } from './notice.tsx';
 import { RATE_MISTAKE, RateField } from './rate-field.tsx';
+import { useUsdRates } from './rates.tsx';
+import { shownRate } from '../application/rate-input.ts';
 import { ratedLot } from '../application/asset-input.ts';
 import {
   AmountField,
@@ -439,6 +441,7 @@ export function LotFieldset({
   onChange: (part: Partial<LotFields>) => void;
 }) {
   const hasBars = isGold(asset);
+  const { rates } = useUsdRates(isDollar(asset));
   // 入っている買値は、見えないまま保存しない
   const [hadCost, setHadCost] = useState(value.cost !== '');
   if (!hadCost && value.cost !== '') setHadCost(true);
@@ -531,9 +534,8 @@ export function LotFieldset({
           field={field('usdRate')}
           label={`${isTraded ? '始まりの買値の' : '買った日の'}レート`}
           day="買った日"
-          entry={value.usdRate}
+          shown={shownRate(value.usdRate, value.boughtOn, ratedLot(before), rates)}
           on={value.boughtOn}
-          before={ratedLot(before)}
           onChange={(usdRate) => {
             onChange({ usdRate });
           }}

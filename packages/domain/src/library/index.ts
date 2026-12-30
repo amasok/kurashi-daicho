@@ -211,6 +211,7 @@ export {
   withProfile,
 } from './asset-record.ts';
 export {
+  averageSen,
   type HeldLot,
   heldLot,
   heldLots,

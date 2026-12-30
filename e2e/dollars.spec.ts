@@ -107,6 +107,15 @@ test('海外株はドルで登録し、買った日のレートが入る。ド�
   await look(page, '04-detail');
   await sent(page);
 
+  // 実際の数に合わせるときは、その日のレートでなく、買ったときの平均が入る
+  await page.getByText('買った・売った').first().click();
+  await choose(page, '実際の数に合わせる');
+  await expect(page.getByLabel('平均の買値のレート（1 ドル、円）')).toHaveCount(0);
+  await fill(page, { '平均の買値（1 株、ドル）': '150.25' });
+  await expect(page.getByLabel('平均の買値のレート（1 ドル、円）')).toHaveValue('157.64');
+  await look(page, '13-adjust');
+  await button(page, '戻る').click();
+
   await tab(page, 'お金').click();
   await expect(page.locator('.totals').first()).toContainText('195,348円');
   await look(page, '05-money');

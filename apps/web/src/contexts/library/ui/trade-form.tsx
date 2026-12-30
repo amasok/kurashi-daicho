@@ -18,7 +18,6 @@ import type { WriteProblem } from '../application/state.ts';
 import {
   canEditTrade,
   previewTrade,
-  ratedTrade,
   type SeenTrades,
   seenTrades,
   toTrade,
@@ -26,6 +25,7 @@ import {
   tradeFields,
   tradeName,
   type TradeFields,
+  shownTradeRate,
   withShownTradeRate,
 } from '../application/trade-input.ts';
 import { Amount, Dollars, useCountText } from './amount.tsx';
@@ -113,7 +113,7 @@ function TradeForm({
   const { rates } = useUsdRates(isDollar(asset));
   const trade = toTrade(
     { id: tradeId, lotId: lot.id },
-    withShownTradeRate(input, before, rates),
+    withShownTradeRate(input, before, rates, { product, lot }),
     product,
     today,
     before,
@@ -204,7 +204,8 @@ function TradeForm({
           value={kind}
           options={kinds.map((each) => [each, TRADE_NAMES[each]])}
           onChange={(chosen) => {
-            setInput((all) => ({ ...all, kind: chosen }));
+            // レートの意味が変わるので、入れ直す
+            setInput((all) => ({ ...all, kind: chosen, usdRate: 'kept' }));
           }}
         />
       )}
@@ -244,14 +245,14 @@ function TradeForm({
           }
         />
       )}
-      {isDollar(asset) && (
+      {isDollar(asset) && (kind !== 'adjust' || input.price.trim() !== '') && (
         <RateField
           field={form.field('usdRate')}
           label={RATE_NAMES[kind]}
           day={DAY_NAMES[kind]}
-          entry={input.usdRate}
+          shown={shownTradeRate(input, before, rates, { product, lot })}
+          isAverage={kind === 'adjust'}
           on={input.on}
-          before={ratedTrade(before)}
           onChange={(usdRate) => {
             setInput((all) => ({ ...all, usdRate }));
           }}

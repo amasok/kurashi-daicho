@@ -1800,7 +1800,12 @@ export const updateProductArgumentsSchema = z
                 .nullable()
                 .optional()
                 .describe('平均の買値。資産の currency の額。kind が adjust のものだけで使える'),
-              usdRate: usdRateOf('trades の usdRate').nullable().optional(),
+              usdRate: usdRateOf('trades の usdRate')
+                .describe(
+                  'ドル建てだけ。その日の、1 ドルの円。kind が adjust なら、平均の買値と組の、買ったときのレートの平均。人が知っているときだけ渡す。渡さなければ、adjust のほかは、分かる日のものをアプリが入れる',
+                )
+                .nullable()
+                .optional(),
             },
             TRADE_CHANGE,
           ),

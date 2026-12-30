@@ -732,7 +732,13 @@ function editedTrade(
   const input = {
     ...{ id, lotId, kind, on, price, cost, from: found.from },
     quantity: change.quantity ?? found.quantity,
-    usdSen: usdSenFor(change, { cost: price ?? cost, on }, before, usdSenOn),
+    usdSen:
+      // 合わせた日のレートでなく、平均の買値と組の平均なので、日付からは入れない
+      kind === 'adjust' && change.usdRate === undefined
+        ? cost === undefined
+          ? undefined
+          : found.usdSen
+        : usdSenFor(change, { cost: price ?? cost, on }, before, usdSenOn),
   };
   return assetProblemOr(replaceTrade(product, input, at));
 }

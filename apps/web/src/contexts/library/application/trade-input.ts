@@ -1,5 +1,6 @@
 import {
   addTrade,
+  averageSen,
   type CalendarDate,
   type HeldLot,
   heldLot,
@@ -28,8 +29,8 @@ import {
 } from '@torisetsu/domain/library';
 import { isUsdSen, type UsdRate } from '@torisetsu/domain/rates';
 import { currencyIn, readUsdRate } from './asset-input.ts';
-import { parseDecimal, parseUnitPrice } from './price.ts';
-import { type RateEntry, shownRate } from './rate-input.ts';
+import { parseDecimal, parseUnitPrice, usdRateText } from './price.ts';
+import { type RateEntry, shownRate, type ShownRate } from './rate-input.ts';
 
 // 売買の記録の入力と、履歴 (docs/assets.md の「売買の記録」)。計算は domain の `holding.ts`
 
@@ -99,12 +100,36 @@ export const withShownTradeRate = (
   fields: TradeFields,
   before: Trade | undefined,
   rates: readonly UsdRate[],
+  seen: SeenProduct,
 ): TradeFields => ({
   ...fields,
-  usdRate: { text: shownRate(fields.usdRate, fields.on, ratedTrade(before), rates).text },
+  usdRate: { text: shownTradeRate(fields, before, rates, seen).text },
 });
-export const ratedTrade = (trade: Trade | undefined) =>
-  trade && { on: trade.on, usdSen: trade.usdSen };
+
+/** 足す持ち分と、そのときの銘柄 */
+export interface SeenProduct {
+  readonly product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+  readonly lot: Lot;
+}
+
+/**
+ * レートの欄に出すもの。実際の数に合わせるときは、その日のレートでなく、平均の買値と組の平均なので、日付からは入れない。
+ * いままでの平均が分かれば、それを入れておく。後の売買があれば、合わせる日の平均とは違うので、空にする
+ */
+export function shownTradeRate(
+  { kind, on, usdRate }: TradeFields,
+  before: Trade | undefined,
+  rates: readonly UsdRate[],
+  { product, lot }: SeenProduct,
+): ShownRate {
+  if (kind !== 'adjust') {
+    return shownRate(usdRate, on, before && { on: before.on, usdSen: before.usdSen }, rates);
+  }
+  if (typeof usdRate === 'object') return { text: usdRate.text, found: undefined };
+  const isLast = !product.trades?.some((trade) => trade.lotId === lot.id && trade.on > on);
+  const sen = before ? before.usdSen : isLast ? averageSen(heldLot(product, lot)) : undefined;
+  return { text: sen === undefined ? '' : usdRateText(sen), found: undefined };
+}
 
 export type TradeMistake = 'on' | 'quantity' | 'price' | 'usdRate';
 

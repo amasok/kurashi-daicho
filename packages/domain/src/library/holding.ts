@@ -53,6 +53,14 @@ export interface HeldLot extends Omit<Lot, 'quantity' | 'cost'> {
   readonly isTraded: boolean;
 }
 
+/** ドル建ての、買ったときのレートの平均 (1 ドルの銭)。円かドルの平均の買値が分からないか、0 なら undefined */
+export function averageSen({ unitCost, yenCost }: UnitCosts): number | undefined {
+  if (!unitCost || !yenCost || unitCost.top <= 0n) return undefined;
+  const [top, bottom] = [yenCost.top * unitCost.bottom, yenCost.bottom * unitCost.top];
+  const sen = Number((2n * top + bottom) / (2n * bottom));
+  return isUsdSen(sen) ? sen : undefined;
+}
+
 /** 並べて順に当てる、1 つの売買か、まとめた合計 */
 interface Step {
   readonly item: { readonly trade: Trade } | { readonly sum: TradeSum };
