@@ -121,6 +121,8 @@ export interface AssetRow {
   readonly entry: ProductEntry;
   /** 選んだ人の、条件に当てはまる持ち分。記録にないレートを補ってあるので、保存には使わない */
   readonly lots: readonly HeldLot[];
+  /** 選んだ人の持ち分のうち、条件でしぼる前のもの。優待の段階は、口座をまたいだ株数で決まる */
+  readonly unfiltered: readonly HeldLot[];
   /** `lots` と同じ並び */
   readonly figures: readonly LotFigures[];
   /** 円。ドル建ても、円にしてある */
@@ -202,14 +204,15 @@ export function listAssets(
     .map((entry) => {
       const { product } = entry;
       const counted = withAssumedRates(product, guide);
-      const lots = lotsOf(counted.product, chosen).filter((lot) => keeps(product, lot));
+      const unfiltered = lotsOf(counted.product, chosen);
+      const lots = unfiltered.filter((lot) => keeps(product, lot));
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
       const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
       const estimated = estimatedIn(counted, lots, figures);
       const total = assetTotal(figures);
-      return { row: { entry, lots, figures, total, dollars, estimated }, quote };
+      return { row: { entry, lots, unfiltered, figures, total, dollars, estimated }, quote };
     });
   const used = found.flatMap(({ row, quote }) =>
     quote && row.total.value !== undefined ? [quote.on] : [],

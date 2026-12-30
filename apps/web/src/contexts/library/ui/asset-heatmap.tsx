@@ -35,10 +35,6 @@ const nameOf = ({ holdings, hasSiblings }: HeatTile): string => {
   return `${hasSiblings ? 'ほか ' : ''}${String(holdings.length)} 件`;
 };
 
-/**
- * 内訳のヒートマップ。大きさが評価額、色が買った額との差の割合。
- * どちらからも額が分かるので、金額を隠している間は、呼ぶ側で出さない
- */
 /** 割合の元にする、評価額の合計 */
 interface Whole {
   readonly value: number;
@@ -46,6 +42,10 @@ interface Whole {
   readonly name: string;
 }
 
+/**
+ * 内訳のヒートマップ。大きさが評価額、色が買った額との差の割合。
+ * どちらからも額が分かるので、金額を隠している間は、呼ぶ側で出さない
+ */
 export function AssetHeatmap({
   groups,
   whole,

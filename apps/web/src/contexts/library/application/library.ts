@@ -18,7 +18,7 @@ import { nextRound, readSignalSchedule } from '@torisetsu/domain/reminder';
 import type { OpenedVault } from '../../vault/index.ts';
 import { type Chosen, createEditor, type ProductEditor, type SaveResult } from './editor.ts';
 import { isAsset } from './asset-input.ts';
-import { showing } from './asset-filter.ts';
+import { conditionsOf, filterChoice, showing } from './asset-filter.ts';
 import { createEntries } from './entries.ts';
 import { toEntry } from './entry.ts';
 import { createDocuments, type NewDocument, type OpenedFile } from './documents.ts';
@@ -1731,14 +1731,20 @@ export function createLibrary(ports: LibraryPorts) {
     if (result === null && vaultId !== undefined && opened?.account.accountId === accountId) {
       // ほかの保管庫か、ほかの人か、当てはまらない条件に絞ったままだと、いま登録したものが見えない
       const isHidden = state.shownVault !== null && state.shownVault !== vaultId;
+      // もう効いていない条件が、いま登録したもので戻らないようにする。受け取りの途中なら、まだ分からない
+      const conditions = state.complete
+        ? filterChoice({ ...state, entries: state.entries.filter((each) => each.id !== id) }).chosen
+        : state.assetFilter;
       const { holders, filter } = isAsset({ product })
-        ? showing(product, state.holders, state.assetFilter)
-        : { holders: state.holders, filter: state.assetFilter };
+        ? showing(product, state.holders, conditions)
+        : { holders: state.holders, filter: conditions };
+      const isFilterChanged =
+        conditionsOf(filter).length !== conditionsOf(state.assetFilter).length;
       prefer({
         lastVault: vaultId,
         ...(isHidden && { shownVault: null }),
         ...(holders !== state.holders && { holders }),
-        ...(filter !== state.assetFilter && { assetFilter: filter }),
+        ...(isFilterChanged && { assetFilter: filter }),
       });
     }
     if (result === null) return { status: 'saved', id };

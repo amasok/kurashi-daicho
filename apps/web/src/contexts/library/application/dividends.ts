@@ -41,7 +41,7 @@ export interface DividendRow {
   readonly total: DividendTotal;
   /** ドル建てだけ。1 年分のドル (セント)。税を引く前 */
   readonly dollars: number | undefined;
-  /** 選んだ人の持ち分でもらえる、株主優待 */
+  /** 選んだ人がもらえる株主優待。`yen` と `byLot` は、条件に当てはまる持ち分の分だけ */
   readonly benefits: BenefitYear;
   /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
   readonly yields: readonly LotYield[];
@@ -53,14 +53,20 @@ export interface DividendRow {
 export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] =>
   rows
     .filter(({ entry, lots }) => paysDividends(entry.product) && lots.length > 0)
-    .map(({ entry, lots, figures }) => {
+    .map(({ entry, lots, unfiltered, figures }) => {
       const held = lots.map((lot, index) => {
         const figure = figures[index] ?? { value: undefined, cost: undefined };
         const dividend = lotDividend(entry.product, lot, figure, today, dollar?.rate?.sen);
         return { lot, figures: figure, dividend };
       });
       const found = held.flatMap(({ lot, dividend }) => (dividend ? [{ lot, dividend }] : []));
-      const benefits = benefitYear(entry.product, lots);
+      const whole = benefitYear(entry.product, unfiltered);
+      const kept = new Set(lots);
+      const byLot = whole.byLot.filter((_, index) => {
+        const lot = unfiltered[index];
+        return lot !== undefined && kept.has(lot);
+      });
+      const benefits = { ...whole, byLot, yen: byLot.reduce((all, yen) => all + yen, 0) };
       return {
         entry,
         lots: found,
@@ -69,7 +75,7 @@ export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] 
           ? found.reduce((all, { dividend }) => all + (dividend.dollars ?? 0), 0)
           : undefined,
         benefits,
-        yields: yieldsWithBenefits(benefits, held),
+        yields: yieldsWithBenefits({ byLot, yen: whole.yen }, held),
         isHigh: entry.product.asset?.highDividend === true,
       };
     });

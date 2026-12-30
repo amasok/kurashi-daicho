@@ -8,11 +8,7 @@ import {
   showing,
   toggled,
 } from '../src/contexts/library/application/asset-filter.ts';
-import {
-  groupAssets,
-  listAssets,
-  staleAssets,
-} from '../src/contexts/library/application/assets.ts';
+import { groupAssets, listAssets } from '../src/contexts/library/application/assets.ts';
 import {
   comingMonths,
   dividendRows,
@@ -173,14 +169,40 @@ describe('しぼる', () => {
     expect(comingMonths(rows, TODAY, false).flatMap(({ payments }) => payments)).toHaveLength(2);
   });
 
+  it.each([
+    [60, 40],
+    [100, 100],
+    [100, 1],
+  ])('優待の段階は口座をまたいで決め、分けて足すと全体になる (%i 株と %i 株)', (nisa, other) => {
+    const gift = entry('ひかり玩具', {
+      lots: [
+        lot(nisa, { holder: 'はると', wrapper: 'nisa-growth' }),
+        lot(other, { holder: 'はると', wrapper: 'specific' }),
+      ],
+      benefits: [
+        {
+          ...{ id: 'bbbbbbbbbbbb', name: '買い物券', kind: 'amount', months: [3] },
+          steps: [{ quantity: 100, value: 3000 }],
+        },
+      ],
+    });
+    const of = (filter: AssetFilter) => {
+      const [row] = dividendRows(list(filter, '', { entries: [gift] }));
+      return {
+        yen: row?.benefits.yen ?? 0,
+        yearly: row?.yields.reduce((sum, { yearly }) => sum + yearly, 0) ?? 0,
+      };
+    };
+    const [inside, outside] = [of({ wrapper: ['NISA'] }), of({ wrapper: ['NISA でない口座'] })];
+    expect(of({})).toEqual({ yen: 3000, yearly: 3000 });
+    expect(inside.yen).toBe(Math.floor((3000 * nisa) / (nisa + other)));
+    expect(inside.yen + outside.yen).toBe(3000);
+    expect(inside.yearly + outside.yearly).toBe(3000);
+  });
+
   it('持ち分のないものは、口座の条件には当てはまらず、銘柄の条件には当てはまる', () => {
     expect(names({ region: ['日本'] })).toContain('まだの株');
     expect(names({ account: ['口座なし'] })).toEqual([]);
-  });
-
-  it('更新が要るものは、しぼっても変わらない', () => {
-    const state = { entries: ALL, vaults: [] };
-    expect(staleAssets(state, TODAY, Date.UTC(2026, 11, 29))).toHaveLength(3);
   });
 });
 
@@ -294,20 +316,28 @@ describe('覚える', () => {
 
   it('登録したものが見えなくなる条件だけを外す', async () => {
     const library = await device.open(hanako);
-    const filter = { type: ['日本株'], account: ['ひかり証券'] };
-    library.prefer({ assetFilter: filter });
     const vaultId = hanako.vaults[0]?.id;
-    const save = async (account: string) => {
+    const save = async (account: string, type = 'stock-jp') => {
       const blank = newInput('asset', TODAY);
       if (!blank.first) throw new Error('持ち分の欄がない');
       const first = { ...blank.first, lot: { ...blank.first.lot, account, quantity: '1' } };
-      const saved = await library.edit().save({ ...blank, name: '株', first }, undefined, vaultId);
+      const saved = await library
+        .edit()
+        .save({ ...blank, name: '株', asset: { ...blank.asset, type }, first }, undefined, vaultId);
       expect(saved.status).toBe('saved');
     };
+    await save('ひかり証券');
+    await save('きた証券', 'etf');
+    const filter = { type: ['日本株'], account: ['ひかり証券'] };
+    library.prefer({ assetFilter: filter });
     await save('ﾋｶﾘ証券');
     expect(library.state().assetFilter).toBe(filter);
     await save('みなみ証券');
     expect(library.state().assetFilter).toEqual({ type: ['日本株'] });
+    // もう効いていない条件は、当てはまるものを登録しても戻らない
+    library.prefer({ assetFilter: { account: ['閉じた証券'] } });
+    await save('閉じた証券');
+    expect(library.state().assetFilter).toEqual({});
   });
 });
 

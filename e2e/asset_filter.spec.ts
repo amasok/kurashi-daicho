@@ -42,9 +42,13 @@ const HOLDINGS: readonly Product[] = [
   held('あおば電機', { type: 'stock-jp', region: '日本', sector: '電気機器' }, [
     ['はると', LONG, 'specific', 50],
   ]),
-  held('世界の株式', { type: 'etf', region: '全世界' }, [
-    ['みお', 'みなみ証券', 'nisa-tsumitate', 20],
-  ]),
+  held(
+    '世界の株式',
+    { type: 'etf', region: '全世界' },
+    [['みお', 'みなみ証券', 'nisa-tsumitate', 20]],
+    // 確かめてから長くたっている
+    { quotes: [{ on: '2026-12-25' as never, price: 1000, checkedAt: 1 }] },
+  ),
 ];
 
 /** どの幅でもはみ出さないことを確かめ、ASSET_SHOTS に置き場所を渡したときだけ、写真を撮る */
@@ -156,6 +160,8 @@ test('条件とキーワードでしぼる。配当の画面にも効き、端�
   // 1 つも当てはまらなければ、そう伝えて、外せる
   await search.fill('ほしぞら');
   await expect(items).toHaveCount(0);
+  // 更新が要るものは、しぼっても減らない
+  await expect(page.getByRole('link', { name: /値段の更新が要るもの 1 件/ })).toBeVisible();
   await expect(
     page.getByText('しぼった条件に当てはまる資産は、ここにはありません。'),
   ).toBeVisible();
