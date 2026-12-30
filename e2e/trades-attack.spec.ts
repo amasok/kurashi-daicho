@@ -4,7 +4,7 @@ import { signUp } from './support/identity.ts';
 import { fill, pressReady, row, startNew, tab, title } from './support/library.ts';
 
 const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check();
-const trade = (page: Page) => page.getByRole('link', { name: /を、買った・売った$/ }).first();
+const trade = (page: Page) => page.getByRole('link', { name: /の売買を足す$/ }).first();
 
 /** 画面の文と、読み上げの名前と、title */
 const shown = (page: Page) =>
@@ -49,7 +49,7 @@ test('金の売買を隠すと、一覧・履歴・足す画面のどこにも�
   await page.getByRole('switch', { name: /金額を隠す/ }).click();
   await tab(page, '一覧').click();
   await row(page, '金地金').click();
-  await page.getByText(/売買の記録 2 件/).click();
+  await page.getByText(/^3 件.*を見る/).click();
   await expect(page.getByRole('link', { name: /に売った/ })).toBeVisible();
   expect(await shown(page)).not.toMatch(SECRETS);
 

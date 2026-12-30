@@ -161,10 +161,10 @@ describe('保存', () => {
   it('保存する前に、その後の数と、売ったときの差が分かる', () => {
     const product = asset({ trades: [trade(1)] });
     const sold = trade(2, { kind: 'sell', quantity: 50, price: 3000 });
-    const preview = previewTrade(product, sold, true);
+    const preview = previewTrade(product, sold, true, [], TODAY);
     expect(preview).toMatchObject({ lot: { quantity: 150, average: 1500 }, gain: 75_000 });
-    expect(previewTrade(product, { ...sold, quantity: 201 }, true)).toBe('not-enough');
-    expect(previewTrade({ ...product, format: 2 }, sold, true)).toBeUndefined();
+    expect(previewTrade(product, { ...sold, quantity: 201 }, true, [], TODAY)).toBe('not-enough');
+    expect(previewTrade({ ...product, format: 2 }, sold, true, [], TODAY)).toBeUndefined();
   });
 
   it('買い増した金を分割しても、買った額と重さが変わらず、手に入れた流れに 1 回ずつ出る', async () => {

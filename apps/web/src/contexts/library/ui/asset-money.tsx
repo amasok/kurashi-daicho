@@ -12,6 +12,7 @@ import {
   type AssetGroup,
   type AssetRow,
   type AssetWay,
+  estimatesIn,
   groupAssets,
   heldText,
   isInDollars,
@@ -115,6 +116,10 @@ export function AssetMoney({
   );
   const rateless = ratelessIn(rows);
   const unvalued = total.unvalued - rateless;
+  const estimated = estimatesIn(
+    rows.flatMap((row) => row.estimated),
+    total,
+  );
   const dividends = useMemo(() => dividendRows(list), [list]);
   const hasDividends = dividends.some(({ lots }) => lots.length > 0);
   const income = nameOfIncome(dividends);
@@ -175,6 +180,12 @@ export function AssetMoney({
               <p className="aside">
                 買った日のレートが分からない持ち分が {total.unrated} つあり、
                 {total.value === undefined ? '買った額' : '差'}に入れていません。
+              </p>
+            )}
+            {estimated > 0 && (
+              <p className="aside">
+                買った日のレートが分からない持ち分が {estimated} つあり、
+                {total.value === undefined ? '買った額' : '差'}は、いまのレートで計算した目安です。
               </p>
             )}
             {dollar && (

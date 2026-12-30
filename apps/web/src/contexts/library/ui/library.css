@@ -543,6 +543,20 @@
   gap: 8px;
 }
 
+.lot-trades-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.lot-trades-head h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
 .asset-lot .asset-value {
   font-size: 18px;
 }
