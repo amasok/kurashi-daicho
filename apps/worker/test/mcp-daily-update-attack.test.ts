@@ -88,6 +88,8 @@ describe('同時と送り直し', () => {
     };
     const texts = await Promise.all(Array.from({ length: 4 }, () => update({ benefits: [added] })));
     expect(texts.some((text) => text.includes('"updated":true'))).toBe(true);
+    // 送り直しは、同じ名前の別の優待とみなさない
+    for (const text of texts) expect(text).not.toContain('同じ名前');
     expect((await saved()).benefits).toHaveLength(2);
   });
 
@@ -141,6 +143,8 @@ describe('範囲ごとの答え', () => {
         answers.push(text.replaceAll(each, 'ID'));
       }
       expect(answers[1]).toBe(answers[0]);
+      // 優待の引数があれば、ほかの項目も書かずに断る
+      if (input.removeBenefitIds?.length !== 0) expect(answers[0]).toContain('株主優待');
     }
   });
 

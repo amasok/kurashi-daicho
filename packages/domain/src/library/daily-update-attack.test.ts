@@ -95,6 +95,11 @@ describe('株でないのに優待が残る記録', () => {
 describe('うるう日の発表日', () => {
   const set = (today: string, on: string) => setEarningsDay(product(), day(on), day(today), NOW);
 
+  it('今日の日は入れない。うるう日も同じ', () => {
+    expect(set('2028-02-29', '2028-02-29')).toBe('out-of-range');
+    expect(set('2028-02-29', '2028-03-01')).toMatchObject({ asset: { earningsOn: '2028-03-01' } });
+  });
+
   it('うるう日からの 1 年先は、2 月の末日まで', () => {
     expect(set('2028-02-29', '2029-02-28')).toMatchObject({ asset: { earningsOn: '2029-02-28' } });
     expect(set('2028-02-29', '2029-03-01')).toBe('out-of-range');

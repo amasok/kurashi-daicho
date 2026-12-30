@@ -178,6 +178,14 @@ describe('まとめる', () => {
     }
   });
 
+  it('配当と優待を別の端末で確かめたら、どちらの時刻も新しいほうを残す', () => {
+    const base = product({ dividendsCheckedAt: 1, benefitsCheckedAt: 1 });
+    const [a, b] = [product({ benefitsCheckedAt: 1 }), product({ dividendsCheckedAt: 1 })];
+    for (const { asset } of merge(base, a, { ...b, asset: { ...STOCK, dividendsCheckedAt: 1, benefitsCheckedAt: NOW + 5 } })) {
+      expect(asset).toMatchObject({ dividendsCheckedAt: NOW, benefitsCheckedAt: NOW + 5 });
+    }
+  });
+
   it('エージェントが直して、まだ確かめていない印は、発表日を足しても残る', () => {
     const agent = { name: '架空', at: 5, action: 'edited', unchecked: ['asset'] } as const;
     const edited = product({ code: '0001' }, { agent, editedAt: 5 });

@@ -908,10 +908,13 @@ const ASSET_CHECKED_AT = [
   ...(['rateCheckedAt', 'earningsCheckedAt'] as const),
 ] as const;
 /** どちらを残しても、後で確かめたほうを取るもの */
-const JOINED_IN_ASSET = ['benefitsCheckedAt', 'earningsOn', 'earningsCheckedAt'] as const;
+const JOINED_IN_ASSET = [
+  ...(['dividendsCheckedAt', 'benefitsCheckedAt'] as const),
+  ...(['earningsOn', 'earningsCheckedAt'] as const),
+] as const;
 
 /**
- * 残す側の銘柄のことに、優待を確かめた時刻と次の決算発表日だけは、後で確かめたほうのものを入れる。片方が名前や会社のことを
+ * 残す側の銘柄のことに、配当と優待を確かめた時刻と次の決算発表日だけは、後で確かめたほうのものを入れる。片方が名前や会社のことを
  * 直していても、発表日が消えないようにする
  */
 function withLatestChecks(
@@ -923,9 +926,15 @@ function withLatestChecks(
   const benefitsCheckedAt = Math.max(...sides.map((asset) => asset?.benefitsCheckedAt ?? -1));
   const checkedAt = (asset: Asset | undefined) => asset?.earningsCheckedAt ?? -1;
   const latest = sides.reduce((a, b) => (checkedAt(a) > checkedAt(b) ? a : b), chosen);
+  // 予定を入れると、配当がないと確かめた時刻はなくなる。片方だけにあれば、残す側に合わせる
+  const dividendsCheckedAt =
+    mine?.dividendsCheckedAt !== undefined && theirs?.dividendsCheckedAt !== undefined
+      ? Math.max(mine.dividendsCheckedAt, theirs.dividendsCheckedAt)
+      : chosen.dividendsCheckedAt;
   const { earningsOn, earningsCheckedAt } = latest ?? chosen;
   return {
     ...without(chosen, JOINED_IN_ASSET),
+    ...(dividendsCheckedAt !== undefined && { dividendsCheckedAt }),
     ...(benefitsCheckedAt >= 0 && { benefitsCheckedAt }),
     ...(earningsOn !== undefined && { earningsOn }),
     ...(earningsCheckedAt !== undefined && { earningsCheckedAt }),

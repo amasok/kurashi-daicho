@@ -279,7 +279,12 @@ describe('決算発表日', () => {
     for (const on of ['2026-12-01', '2026-12-26', '2027-12-27']) {
       expect(await update({ earningsOn: on, profile: '別' })).toContain('1 年先まで');
     }
-    expect(await update({ earningsUndecided: true })).toContain('まだ来ていない');
+    const guide = await update({ earningsOn: '2026-12-26' });
+    expect(guide).toContain('代わりに earningsUndecided');
+    expect(guide).not.toContain('null');
+    expect(await update({ earningsUndecided: true })).toMatch(
+      /まだ来ていない.*earningsUndecided を外して/,
+    );
     expect(await update({ earningsUndecided: true, earningsOn: '2027-02-01' })).toContain(
       '引数が違います',
     );
@@ -292,4 +297,16 @@ describe('決算発表日', () => {
     const updates = [{ id: etf, earningsOn: '2027-02-01' }];
     expect((await agent.result('update_assets', { updates })).text).toContain('株だけです');
   });
+});
+
+it('続きがあるページにも、決算と優待の案内を付ける', async () => {
+  const { agent, add } = await start(withAsset({ earningsOn: '2026-12-26' }));
+  for (let index = 0; index < 40; index += 1) await add({ ...withAsset({}), name: '架空の銘柄' });
+  const { assets, message, cursor } = await agent.read<Listed & { cursor?: string }>(
+    'list_stale_assets',
+  );
+  expect(assets).toHaveLength(1);
+  expect(message).toMatch(/cursor を付けて.*earnings のある.*benefitsChecked/);
+  const last = await agent.read<Listed>('list_stale_assets', { cursor });
+  expect(last).toMatchObject({ assets: [], message: expect.stringContaining('前の結果') as string });
 });
