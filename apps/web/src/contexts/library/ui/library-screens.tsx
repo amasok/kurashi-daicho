@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type { Bytes } from '@torisetsu/crypto';
 import type { Kind } from '@torisetsu/domain/library';
+import { keeperOf } from '../application/asset-filter.ts';
+import { hasLotOf } from '../application/assets.ts';
 import type { Library } from '../application/library.ts';
 import {
   filterKinds,
@@ -25,6 +27,7 @@ import {
   QuoteScreen,
   SplitScreen,
 } from './asset-form.tsx';
+import type { AssetSearch } from './asset-filter.tsx';
 import { AskedScreen } from './asked-form.tsx';
 import { CarLogLoader } from './car-log-loader.tsx';
 import type { CarLogView } from './car-log.tsx';
@@ -180,11 +183,18 @@ export function LibraryScreens({
     () => (searched.trim() === '' ? [] : search([...items, ...disposed], searched)),
     [items, disposed, searched],
   );
+  const [assetQuery, setAssetQuery] = useState('');
+  const assetSearched = useDeferredValue(assetQuery);
+  const assetSearch: AssetSearch = {
+    ...{ query: assetQuery, searched: assetSearched },
+    onQuery: setAssetQuery,
+  };
   // 期限・一覧・お金を行き来したら、検索を終える。製品を開いて戻ったときは残す
   const [searchedIn, setSearchedIn] = useState(top);
   if (top !== searchedIn) {
     setSearchedIn(top);
     setQuery('');
+    setAssetQuery('');
   }
   if (route.screen !== topName && !isSheet && notice !== null) setNotice(null);
   // すべて確かめ終わったら、絞るのをやめる。後から 1 つ届いても、勝手に絞り直さない
@@ -267,6 +277,8 @@ export function LibraryScreens({
         key="money"
         shown={inVault(items)}
         today={today}
+        search={assetSearch}
+        Sheet={narrow && HAS_MODAL ? navigation.Sheet : undefined}
         choice={money}
         onChoice={(choice) => {
           setMoney(choice);
@@ -484,11 +496,11 @@ export function LibraryScreens({
   ) : route.screen === 'stale-assets' ? (
     <StaleAssetsScreen {...screen} key="stale-assets" today={today} />
   ) : route.screen === 'dividends' ? (
-    <DividendPlanScreen {...screen} key="dividends" today={today} />
+    <DividendPlanScreen {...screen} key="dividends" today={today} search={assetSearch} />
   ) : route.screen === 'yields' ? (
-    <YieldScreen {...screen} key="yields" today={today} />
+    <YieldScreen {...screen} key="yields" today={today} search={assetSearch} />
   ) : route.screen === 'high-dividends' ? (
-    <HighDividendScreen {...screen} key="high-dividends" today={today} />
+    <HighDividendScreen {...screen} key="high-dividends" today={today} search={assetSearch} />
   ) : route.screen === 'new' && !isSheet ? (
     <ProductForm
       {...screen}
@@ -501,11 +513,14 @@ export function LibraryScreens({
         if (fixedKind === null) setNewKind(chosen);
         else navigation.goBack(top);
       }}
-      onAdded={(added) => {
+      onAdded={(added, id) => {
         // 絞ったままだと、いま登録したものが見えない
         if (added !== kind) setKind(null);
         setUnchecked(false);
         setQuery('');
+        const saved = screen.library.state().entries.find((found) => found.id === id);
+        const keeps = keeperOf({ filter: {}, query: assetQuery });
+        if (!saved || !hasLotOf(saved.product, [], keeps)) setAssetQuery('');
       }}
     />
   ) : null;

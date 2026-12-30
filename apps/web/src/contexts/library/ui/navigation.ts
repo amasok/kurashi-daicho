@@ -16,7 +16,15 @@ export interface Navigation {
   /** 場所を変えずに、先の画面へ進む */
   readonly slideTo: (change: () => void) => void;
   /** 下から出るシート */
-  readonly Sheet: ComponentType<{ title: ReactNode; onClose: () => void; children: ReactNode }>;
+  readonly Sheet: ComponentType<{
+    title: ReactNode;
+    /** 読み上げる名前。なければ「登録」 */
+    label?: string;
+    /** 閉じるボタンの文。なければ「やめる」 */
+    closeText?: string;
+    onClose: () => void;
+    children: ReactNode;
+  }>;
   /** 右へ払うと「やった」になる行。`at` は指を離した時刻 */
   readonly SwipeDone: ComponentType<{
     disabled: boolean;

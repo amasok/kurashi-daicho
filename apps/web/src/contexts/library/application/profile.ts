@@ -1,5 +1,5 @@
 import { decryptRecord, encryptRecord, type RecordContext } from '@torisetsu/crypto';
-import type { Holder, Preferences, SealedHolders, SealedProfile } from './ports.ts';
+import type { Preferences, SealedChoice, SealedProfile } from './ports.ts';
 import type { RecordVault } from './records.ts';
 
 /** 共有の保管庫を見られる人 */
@@ -47,27 +47,35 @@ export async function openProfile(
   return { canChange, isOwned, name, people };
 }
 
-/** 資産の「だれの分」で選んだ人。人の名前なので、暗号化する */
-export async function sealHolders(
+/** 資産の「だれの分」と、しぼる条件。人や口座の名前が入るので、暗号化する */
+type Choices = Pick<Preferences, 'holders' | 'assetFilter'>;
+const CHOICE_TYPES = {
+  holders: 'asset-holders',
+  assetFilter: 'asset-filter',
+} as const satisfies Record<keyof Choices, string>;
+
+export async function sealChoice<Name extends keyof Choices>(
   vault: RecordVault,
-  holders: readonly Holder[],
-): Promise<SealedHolders> {
-  const text = JSON.stringify({ format: FORMAT, holders });
-  return { vaultId: vault.id, ...(await seal(vault, 'asset-holders', text)) };
+  name: Name,
+  chosen: Choices[Name],
+): Promise<SealedChoice> {
+  const text = JSON.stringify({ format: FORMAT, [name]: chosen });
+  return { vaultId: vault.id, ...(await seal(vault, CHOICE_TYPES[name], text)) };
 }
 
 /** @returns 開けないか、知らない形なら null */
-export async function openHolders(
+export async function openChoice<Name extends keyof Choices>(
   vaults: readonly RecordVault[],
-  { vaultId, ...sealed }: SealedHolders,
-): Promise<readonly Holder[] | null> {
+  name: Name,
+  { vaultId, ...sealed }: SealedChoice,
+): Promise<Choices[Name] | null> {
   const vault = vaults.find(({ id }) => id === vaultId);
-  const found = vault && (await open<Pick<Preferences, 'holders'>>(vault, 'asset-holders', sealed));
-  return found?.holders ?? null;
+  const found = vault && (await open<Pick<Choices, Name>>(vault, CHOICE_TYPES[name], sealed));
+  return found?.[name] ?? null;
 }
 
 type Sealed = SealedProfile;
-type Type = 'vault-profile' | 'asset-holders';
+type Type = 'vault-profile' | (typeof CHOICE_TYPES)[keyof Choices];
 
 async function seal(vault: RecordVault, type: Type, text: string): Promise<Sealed> {
   const { key, keyVersion } = vault;

@@ -35,6 +35,13 @@ const nameOf = ({ holdings, hasSiblings }: HeatTile): string => {
   return `${hasSiblings ? 'ほか ' : ''}${String(holdings.length)} 件`;
 };
 
+/** 割合の元にする、評価額の合計 */
+interface Whole {
+  readonly value: number;
+  /** 「全体」など */
+  readonly name: string;
+}
+
 /**
  * 内訳のヒートマップ。大きさが評価額、色が買った額との差の割合。
  * どちらからも額が分かるので、金額を隠している間は、呼ぶ側で出さない
@@ -45,8 +52,7 @@ export function AssetHeatmap({
   Link,
 }: {
   groups: readonly AssetGroup[];
-  /** 評価額の合計 */
-  whole: number;
+  whole: Whole;
   Link: Navigation['Link'];
 }) {
   const map = useRef<HTMLDivElement>(null);
@@ -180,14 +186,13 @@ function Tile({
 const widthOf = (text: string): number =>
   Array.from(text).reduce((sum, letter) => sum + (letter > '\u2fff' ? 1 : 0.66), 0);
 
-function Facts({ group, total, whole }: { group: string; total: AssetTotal; whole: number }) {
+function Facts({ group, total, whole }: { group: string; total: AssetTotal; whole: Whole }) {
   const { value = 0, gain } = total;
   const uncosted = total.uncosted + total.unrated;
   return (
     <>
       <span>
-        {group}・<Amount value={value} />
-        （全体の {partText(value / whole)}）
+        {group}・<Amount value={value} />（{whole.name}の {partText(value / whole.value)}）
       </span>
       <br />
       <span>
@@ -206,7 +211,7 @@ function Links({
   Link,
 }: {
   tile: HeatTile;
-  whole: number;
+  whole: Whole;
   Link: Navigation['Link'];
 }) {
   const [first, ...others] = holdings;

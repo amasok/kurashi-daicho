@@ -244,6 +244,7 @@ export const CLOSED: LibraryState = {
   shownVault: null,
   lastVault: null,
   holders: [],
+  assetFilter: {},
   countsBenefits: true,
   kept: false,
   order: 'deadline',
