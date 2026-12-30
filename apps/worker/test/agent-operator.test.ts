@@ -51,6 +51,7 @@ const add = (agent: Agent, more: object = {}) => {
 it('運営者は多く呼べて、使い切っても、ほかの人の分が残る', async () => {
   const { own, theirs } = await start(LIMITS);
   expect(await accepted(5, find(own))).toBe(3);
+  expect((await find(own)()).text).not.toMatch(/example\.com|operator|運営者/i);
   expect(await accepted(3, find(theirs))).toBe(1);
 });
 
