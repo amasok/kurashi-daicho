@@ -57,6 +57,7 @@ const WRITTEN: readonly Conflict['item'][] = [
   'asset',
   'lot',
   'trade',
+  'stockSplit',
   'dividend',
   'dividendLog',
   'benefit',

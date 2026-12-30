@@ -66,6 +66,7 @@ import { PurchaseScreen } from './purchase-form.tsx';
 import { ScreenBoundary } from './screen-boundary.tsx';
 import { StaleAssetsScreen } from './stale-assets.tsx';
 import { StockScreen } from './stock-form.tsx';
+import { StockSplitScreen } from './stock-split.tsx';
 import { NewTradeScreen, TradeScreen } from './trade-form.tsx';
 import type { TopPaneProps } from './top-pane.tsx';
 import { useToday } from './use-today.ts';
@@ -421,6 +422,14 @@ export function LibraryScreens({
       />
     ) : route.screen === 'split' ? (
       <SplitScreen {...screen} key={`split ${route.id}`} entry={entry} today={today} />
+    ) : route.screen === 'stock-split' ? (
+      <StockSplitScreen
+        {...screen}
+        key={`stock-split ${String(route.entryId)}`}
+        entry={entry}
+        splitId={route.entryId}
+        today={today}
+      />
     ) : route.screen === 'quote' ? (
       <QuoteScreen
         {...screen}

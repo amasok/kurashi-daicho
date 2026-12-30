@@ -2,6 +2,7 @@ import {
   type AssetProfile,
   type CalendarDate,
   careId,
+  enteredQuotes,
   hasRounds,
   isBarWeight,
   isAtPar,
@@ -512,7 +513,7 @@ function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Pick<Lot, 'w
 
 /** 値段を入れるか、直す */
 export function QuoteScreen({ on, ...props }: ScreenOf & { on: string | null }) {
-  const found = props.entry?.product.quotes?.find((quote) => quote.on === on);
+  const found = enteredQuotes(props.entry?.product ?? {}).find((quote) => quote.on === on);
   return (
     <AssetScreen
       {...props}
@@ -541,7 +542,8 @@ function QuoteForm({
   onBack,
   onDone,
 }: FormOf<Quote | undefined>) {
-  const { asset, quotes = [] } = product;
+  const { asset } = product;
+  const quotes = enteredQuotes(product);
   const currency = currencyIn(asset);
   const [input, setInput] = useState(() => quoteFields(seen, today, asset));
   const finish = (problem: WriteProblem | null) => {

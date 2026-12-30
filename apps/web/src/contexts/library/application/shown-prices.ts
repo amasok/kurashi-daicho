@@ -1,9 +1,11 @@
 import {
   isPriceSheet,
+  type CalendarDate,
   type NewerProduct,
   type PriceSheet,
   type Product,
   readPriceSheet,
+  withDueSplits,
   withSheets,
 } from '@torisetsu/domain/library';
 import type { Shelf, Shown } from './shelf.ts';
@@ -54,20 +56,23 @@ export function createShownPrices() {
    * 値段の記録を合わせて、見せる形にする。どの ID も、その記録のあった保管庫のものとだけ合わせる。
    * ほかの保管庫の人が、自分の保管庫にない銘柄の値段を変えられないようにするため
    * @param origins いまの記録と、移す前の記録
+   * @param today 効力が出る日が来た株式分割も、当てて見せる
    * @returns 合わせるものがなければ、渡された記録をそのまま返す
    */
   return function show<T extends Product | NewerProduct>(
     product: T,
     origins: readonly Origin[],
+    today: CalendarDate,
   ): T {
     if (!product.asset) return product;
     const from = origins.map(({ shelf, id }) => ({ id, sheets: sheetsIn(shelf) }));
-    const key = from.flatMap(({ id, sheets }) => [id, ...sheets]);
+    const key = [today, ...from.flatMap(({ id, sheets }) => [id, ...sheets])];
     const known = made.get(product);
     if (known?.key.length === key.length && known.key.every((each, index) => each === key[index])) {
       return known.shown as T;
     }
-    const shown = from.reduce((each, { id, sheets }) => withSheets(each, [id], sheets), product);
+    const priced = from.reduce((each, { id, sheets }) => withSheets(each, [id], sheets), product);
+    const shown = withDueSplits(priced, today);
     made.set(product, { key, shown });
     return shown;
   };

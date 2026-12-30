@@ -9,6 +9,7 @@ import {
   isGold,
   oneLine,
   type Product,
+  splitsOfLot,
   tradableFrom,
   type Trade,
   type TradeKind,
@@ -222,6 +223,11 @@ function TradeForm({
             : `${dateText(start)}${lot.split ? 'の精錬分割' : 'に買ったとき'}より後の分を入れます。`
         }
       />
+      {splitsOfLot(product, lot).some((split) => input.on < split.on) && input.on !== '' && (
+        <p className="aside">
+          この日より後に、株式分割か併合があります。数と値段は、この日のもの（分割の前）を入れます。
+        </p>
+      )}
       <CountField
         {...set('quantity')}
         label={`${countName}${unit ? `（${unit}）` : ''}`}

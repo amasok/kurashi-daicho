@@ -680,6 +680,64 @@
   border-radius: 4px;
 }
 
+/* 株式分割 */
+
+.split-ratio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.split-ratio > .field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.split-ratio > span {
+  padding-bottom: 12px;
+}
+
+.split-lots {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.split-lots > legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.split-lot {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.split-lot dl {
+  margin: 4px 0;
+}
+
+.split-lot dl > div {
+  display: flex;
+  gap: 12px;
+}
+
+.split-lot dt {
+  flex: none;
+  width: 6em;
+  font-size: 14px;
+}
+
+.split-lot dd {
+  margin: 0;
+}
+
+.split-dividends {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
 /* 配当 */
 
 .dividends .holder-filter,

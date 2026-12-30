@@ -46,6 +46,7 @@ import {
   MAX_PAYMENTS,
   MAX_PURCHASES,
   MAX_QUOTES,
+  MAX_STOCK_SPLITS,
   MAX_STOCKS,
   MAX_URL_LENGTH,
   MIN_FILLS,
@@ -63,6 +64,7 @@ import {
   type Purchase,
   type Stock,
   type StockInput,
+  type StockSplit,
   type Trade,
   type Side,
   isCheapCoin,
@@ -100,6 +102,7 @@ import {
   type WriteProblem,
 } from '../application/state.ts';
 import { planTexts, settlementTexts } from '../application/plan-input.ts';
+import { splitName, splitUnitText } from '../application/stock-split-input.ts';
 import { tradeName } from '../application/trade-input.ts';
 import { numberRows, vehicleRows } from '../application/vehicle-input.ts';
 
@@ -174,6 +177,16 @@ const PROBLEMS: Record<WriteProblem, string> = {
     '売買の記録があるので、1 本の重さは変えられません。違う重さのバーは、別の持ち分にしてください。',
   'traded-before':
     'その日より前の売買の記録があります。「買った日」には、いちばん初めに買った日を入れてください。',
+  'split-exists': 'この日の分割か併合は、もう入っています。前の画面で、その記録を選ぶと直せます。',
+  'split-close':
+    '1 か月以内の日付で、別の分割か併合が入っています。同じものなら、前の画面で、その記録を選んで直してください。',
+  'too-many-splits': `分割と併合は、1 つの銘柄に ${String(MAX_STOCK_SPLITS)} 回までです。`,
+  'far-count':
+    '入れた数が、比率から求めた数と 1 より離れています。比率と数を確かめてください。前から数がずれているなら、持ち分の「実際の数に合わせる」で直せます。',
+  'split-not-enough':
+    '分割の後に売った数が、持っている数より多くなります。比率と日付と、売買の記録を確かめてください。',
+  'split-in-folded':
+    'この日付のあたりの売買は、古いので、もう合計にまとめてあります。その持ち分は「もう分割の後の数なので、直さない」にして、「実際の数に合わせる」で直してください。',
   'too-old-quote': `値段の記録は ${String(MAX_QUOTES)} までです。いっぱいなので、この古い日付のものは足せません。`,
   'too-many-dividends': `1 年の配当の予定は ${String(MAX_DIVIDENDS)} 回分までです。`,
   'too-old-dividend': `入った配当は ${String(MAX_DIVIDEND_RECORDS)} 回分までで、残っているどれよりも古い日付のものは足せません。`,
@@ -422,6 +435,7 @@ export const CONFLICT_NAMES = {
   fuel: '給油',
   lot: '持ち分',
   trade: '売買の記録',
+  stockSplit: '株式分割・併合',
   quote: '値段',
   dividend: '配当の予定',
   dividendLog: '入った配当',
@@ -783,7 +797,15 @@ const deadlineText = (deadline: Deadline): string =>
 
 type Named = Pick<
   Product,
-  'deadlines' | 'payments' | 'care' | 'kind' | 'asset' | 'trades' | 'tradeSums'
+  | 'deadlines'
+  | 'payments'
+  | 'care'
+  | 'kind'
+  | 'asset'
+  | 'lots'
+  | 'trades'
+  | 'tradeSums'
+  | 'stockSplits'
 >;
 
 /** 重なりの片方の記録と、もう片方の記録 */
@@ -1075,6 +1097,26 @@ const tradeText = (
     rateTextIn(asset, { ...(usdSen !== undefined && { usdSen }) }),
   );
 
+const stockSplitText = (
+  split: StockSplit,
+  asset: Asset | undefined,
+  lots: readonly Lot[] = [],
+  countText: (text: string) => string,
+): string =>
+  linesOf(
+    `${dateText(split.on)}に ${splitUnitText(asset, split)}の${splitName(asset, split)}`,
+    !split.done && '予定',
+    split.done && `当てた持ち分は ${String(split.lots?.length ?? 0)} つ`,
+    ...(split.lots ?? []).map(({ id, quantity }) => {
+      const holder = lots.find((lot) => lot.id === id)?.holder;
+      return (
+        quantity !== undefined &&
+        `${holder === undefined ? '持ち分' : `${oneLine(holder)}の分`}は、分割の直後に ${countText(holdingText(asset, { quantity }))}`
+      );
+    }),
+    split.keepsDividends && '配当の予定は直さない',
+  );
+
 /** 重なった所に、金額が出る */
 export function showsAmount(conflict: Conflict): boolean {
   switch (conflict.item) {
@@ -1089,6 +1131,7 @@ export function showsAmount(conflict: Conflict): boolean {
       return [conflict.mine, conflict.theirs].some((value) => value?.amount !== undefined);
     case 'lot':
     case 'trade':
+    case 'stockSplit':
     case 'dividend':
     case 'dividendLog':
     case 'benefit':
@@ -1204,6 +1247,10 @@ export function sideText(
       const trade = conflict[side];
       return trade ? tradeText(trade, own.asset ?? other.asset, quotedText, countText) : 'なし';
     }
+    case 'stockSplit': {
+      const split = conflict[side];
+      return split ? stockSplitText(split, own.asset ?? other.asset, own.lots, countText) : 'なし';
+    }
     case 'dividend': {
       const dividend = conflict[side];
       return dividend ? dividendText(dividend, own.asset ?? other.asset, quotedText) : 'なし';
@@ -1270,6 +1317,7 @@ export function uncheckedText(product: Product | NewerProduct): string {
       'fuel',
       'lot',
       'trade',
+      'stockSplit',
       'quote',
       'dividend',
       'dividendLog',

@@ -7,7 +7,10 @@ import {
   heldLots,
   isDollar,
   isKnownFormat,
+  isSplitCopy,
   isSplitTaken,
+  splitsOfLot,
+  type StockSplit,
   isTradeKind,
   oneLine,
   type Lot,
@@ -70,25 +73,29 @@ export interface SeenTrades {
   readonly lot: Lot;
   readonly trades: readonly Trade[];
   readonly sums: readonly TradeSum[];
+  /** 当てた株式分割 */
+  readonly splits: readonly StockSplit[];
 }
 
 export function seenTrades(
-  { lots = [], trades = [], tradeSums = [] }: Pick<Product, 'lots' | 'trades' | 'tradeSums'>,
+  product: Pick<Product, 'lots' | 'trades' | 'tradeSums' | 'stockSplits'>,
   lotId: string,
 ): SeenTrades | undefined {
+  const { lots = [], trades = [], tradeSums = [] } = product;
   const lot = lots.find(({ id }) => id === lotId);
   return (
     lot && {
       lot,
-      trades: trades.filter((trade) => trade.lotId === lotId),
+      trades: trades.filter((trade) => trade.lotId === lotId && !isSplitCopy(trade)),
       sums: tradeSums.filter((sum) => sum.lotId === lotId),
+      splits: splitsOfLot(product, lot),
     }
   );
 }
 
 /** この版で直せる売買か。精錬分割に出した分は、分割を取り消して戻す */
 export const canEditTrade = (product: Pick<Product, 'lots'>, trade: Trade): boolean =>
-  isTradeKind(trade.kind) && !isSplitTaken(product, trade);
+  isTradeKind(trade.kind) && !isSplitTaken(product, trade) && !isSplitCopy(trade);
 
 export const tradeFields = (
   trade: Trade | undefined,
@@ -115,7 +122,7 @@ export const withShownTradeRate = (
 
 /** 足す持ち分と、そのときの銘柄 */
 export interface SeenProduct {
-  readonly product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>;
+  readonly product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums' | 'stockSplits'>;
   readonly lot: Lot;
 }
 
@@ -135,7 +142,7 @@ export function shownTradeRate(
   if (typeof usdRate === 'object') return { text: usdRate.text, found: undefined };
   const { trades = [], tradeSums = [] } = product;
   const isLast =
-    !trades.some((trade) => trade.lotId === lot.id && trade.on > on) &&
+    !trades.some((trade) => trade.lotId === lot.id && trade.on > on && !isSplitCopy(trade)) &&
     !tradeSums.some((sum) => sum.lotId === lot.id && sum.to > on);
   const averageNow = () => {
     const byDay = { on: (day: CalendarDate) => rateOn(rates, day)?.sen, now: undefined };
@@ -215,15 +222,17 @@ export interface TradeMark {
 
 /** 値段のグラフに付ける、買った日と売った日の印。精錬分割は、売り買いではない */
 export function tradeMarks(
-  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums'>,
+  product: Pick<Product, 'asset' | 'lots' | 'trades' | 'tradeSums' | 'stockSplits'>,
 ): TradeMark[] {
   const { trades = [] } = product;
   const marks: TradeMark[] = [
     ...heldLots(product).flatMap(({ id, boughtOn }): TradeMark[] =>
       boughtOn && !splitSourceOf(product, id) ? [{ on: boughtOn, kind: 'buy' }] : [],
     ),
-    ...trades.flatMap(({ on, kind, from }): TradeMark[] =>
-      (kind === 'buy' || kind === 'sell') && from !== SPLIT_ORIGIN ? [{ on, kind }] : [],
+    ...trades.flatMap(({ on, kind, from = '' }): TradeMark[] =>
+      (kind === 'buy' || kind === 'sell') && from !== SPLIT_ORIGIN && !isSplitCopy({ from })
+        ? [{ on, kind }]
+        : [],
     ),
   ];
   // 同じ日に何度買っても、印は 1 つ
