@@ -12,6 +12,9 @@ import {
   expireFiles,
 } from '../contexts/library/infrastructure/file-cleanup.ts';
 import { fileBucket } from '../contexts/library/infrastructure/r2.ts';
+import { takeDailyRate } from '../contexts/rates/application/daily-rate.ts';
+import { ecbRates } from '../contexts/rates/infrastructure/ecb.ts';
+import { rateStore } from '../contexts/rates/infrastructure/rate-store.ts';
 import {
   deleteUnwantedReminders,
   deleteUnwantedSignals,
@@ -19,10 +22,16 @@ import {
 import { deleteOldAccounts, deleteOldTokens } from './cleanup.ts';
 import { identityDependencies } from './dependencies/identity.ts';
 import { reminderAccess } from './dependencies/reminder.ts';
-import { logCleanUpFailure, logMailFailure, logUncountedFile, logUnhandledError } from './log.ts';
+import {
+  logCleanUpFailure,
+  logMailFailure,
+  logRateRefused,
+  logUncountedFile,
+  logUnhandledError,
+} from './log.ts';
 import { readFileSettings } from './settings.ts';
 
-/** 1 日 1 回の片付け。送れなかった知らせを送り直し、期限の切れたものを消す */
+/** 1 日 1 回の片付け。送れなかった知らせを送り直し、期限の切れたものを消し、ドル円を取る */
 export async function runDailyCleanUp(env: Env, now: number): Promise<void> {
   const { DB } = env;
   // 片付けが CPU の上限で止まっても届くように、先に送る
@@ -58,6 +67,10 @@ export async function runDailyCleanUp(env: Env, now: number): Promise<void> {
       async () => {
         const uncounted = await auditBucket(DB, fileBucket(env), readFileSettings(env), now);
         if (uncounted) logUncountedFile();
+      },
+      // 外の返事を待つので、片付けが済んだ最後にする
+      async () => {
+        if ((await takeDailyRate(ecbRates(), rateStore(DB), now)) === 'refused') logRateRefused();
       },
     );
   }

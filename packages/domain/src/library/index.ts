@@ -142,6 +142,7 @@ export {
   shownCare,
 } from './care.ts';
 export {
+  assetTypeName,
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
   assetTotal,
@@ -159,6 +160,10 @@ export {
   isSameHolder,
   isStaleQuote,
   isStock,
+  isUnsorted,
+  FOREIGN_TYPES,
+  type ForeignType,
+  UNSORTED_NAME,
   isUnitPrice,
   latestQuote,
   namesOf,
@@ -178,6 +183,7 @@ export {
   type BondInput,
   type AssetProblem,
   canChangeType,
+  sortForeign,
   type LotInput,
   removeLot,
   removeQuote,

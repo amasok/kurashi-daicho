@@ -135,7 +135,9 @@ test('株を 2 人の持ち分で入れ、値段を入れると、評価額と�
 
   // 数の意味が変わる種類は、選ばせない
   await button(page, '編集').click();
-  await expect(page.getByRole('radio', { name: '海外株・ETF', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '海外株', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'ETF', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /前のまま/ })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: '金', exact: true })).toHaveCount(0);
   await look(page, '07-edit');
   await button(page, '戻る').click();

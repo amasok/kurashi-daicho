@@ -9,6 +9,7 @@ import {
   isKnownWrapper,
   MAX_ASSET_TEXT_LENGTH,
   oneLine,
+  UNSORTED_NAME,
   WRAPPER_NAMES,
   wrappersFor,
 } from '@torisetsu/domain/library';
@@ -40,6 +41,7 @@ const UNIT_PRICE = '「2650」か「2650.5」のように、小数 4 桁まで�
 export const ASSET_MISTAKES = {
   type: '種類を選んでください。',
   code: `証券コードは、${TOO_LONG}`,
+  isUnsorted: '種類を選んでください。',
   sector: `セクターは、${TOO_LONG}`,
   region: `地域は、${TOO_LONG}`,
   purity: `純度は、${TOO_LONG}`,
@@ -89,6 +91,9 @@ const withUsed = (used: readonly string[], common: readonly string[]): readonly 
   ...new Set([...used, ...common]),
 ];
 
+/** 種類の選択肢で、分ける前の「海外株・ETF」のままにすること */
+const UNSORTED = 'unsorted';
+
 /** 銘柄のこと。金には、コードやセクターを聞かない */
 export function AssetFieldset({
   value,
@@ -106,6 +111,8 @@ export function AssetFieldset({
   allows?: (type: string) => boolean;
   onChange: (part: Partial<AssetFields>) => void;
 }) {
+  // ほかの種類を選んだ後も、前のままに戻せるように、開いたときの種類を覚えておく
+  const [wasUnsorted] = useState(value.isUnsorted);
   const types = ASSET_TYPES.filter((type) => allows(type) || type === value.type);
   const text = (name: 'code' | 'sector' | 'region' | 'purity') => ({
     ...field(name),
@@ -120,13 +127,18 @@ export function AssetFieldset({
       <Radios
         {...field('type')}
         legend="種類"
-        value={value.type}
+        value={value.isUnsorted ? UNSORTED : value.type}
         options={[
+          ...(wasUnsorted ? [[UNSORTED, `${UNSORTED_NAME}（前のまま）`] as const] : []),
           ...types.map((type) => [type, ASSET_TYPE_NAMES[type]] as const),
           ...(isKnownAssetType(value.type) ? [] : [[value.type, value.type] as const]),
         ]}
         onChange={(type) => {
-          onChange({ type });
+          onChange(
+            type === UNSORTED
+              ? { type: 'stock-foreign', isUnsorted: true }
+              : { type, isUnsorted: false },
+          );
         }}
       />
       {types.length < ASSET_TYPES.length && (

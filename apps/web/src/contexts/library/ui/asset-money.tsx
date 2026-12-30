@@ -1,4 +1,10 @@
-import { type CalendarDate, oneLine, plansDividends } from '@torisetsu/domain/library';
+import {
+  type CalendarDate,
+  isUnsorted,
+  oneLine,
+  plansDividends,
+  UNSORTED_NAME,
+} from '@torisetsu/domain/library';
 import { useMemo } from 'react';
 import { typeName } from '../application/asset-input.ts';
 import {
@@ -174,6 +180,12 @@ export function AssetMoney({
                 <Group key={group.name} group={group} />
               ))}
             </ul>
+            {way === 'type' && list.rows.some(({ entry }) => isUnsorted(entry.product.asset)) && (
+              <p className="aside">
+                「{UNSORTED_NAME}
+                」は、まだ分けていないものです。それぞれの画面を開くと、「海外株」か「ETF」かを選べます。
+              </p>
+            )}
             {NOTES[way] && <p className="aside">{NOTES[way]}</p>}
           </section>
         )}

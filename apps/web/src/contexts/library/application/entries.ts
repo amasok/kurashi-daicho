@@ -31,6 +31,7 @@ import {
   fillRounds,
   type HistoryEntry,
   isEqual,
+  isUnsorted,
   itemKey,
   itemValue,
   keepStockGap,
@@ -81,6 +82,8 @@ import {
   replaceTrade,
   setDividends,
   setQuote,
+  sortForeign,
+  type ForeignType,
   splitLot,
   type SplitPlan,
   type Stock,
@@ -516,6 +519,12 @@ export function createEntries({
         product.asset?.bond?.rate === seen
           ? assetResult(withRate(product, rate, now()))
           : 'changed',
+      ),
+
+    /** 前からの「海外株・ETF」を、どちらかにする。もう選んであれば断る */
+    sortForeign: (productId: string, type: ForeignType): Result =>
+      amend(productId, (product) =>
+        isUnsorted(product.asset) ? assetResult(sortForeign(product, type, now())) : 'changed',
       ),
 
     /** @param profile 空の文なら、なくす */

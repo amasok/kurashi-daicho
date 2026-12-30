@@ -1,4 +1,4 @@
-import { ASSET_TYPE_NAMES, isAtPar, isKnownAssetType } from './asset.ts';
+import { assetTypeName, isAtPar, isKnownAssetType } from './asset.ts';
 import { disposalOf } from './disposal.ts';
 import { KINDS, kindOf } from './kinds.ts';
 import { documentsInUse } from './picture.ts';
@@ -40,7 +40,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...bought,
     ...cared,
     ...filled,
-    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : undefined,
+    product.asset && isKnownAssetType(type) ? assetTypeName(product.asset) : undefined,
     isAtPar(product.asset) ? '個人向け国債' : undefined,
     ...[code, sector, region, purity, profile?.text],
     ...held,

@@ -1,6 +1,7 @@
 import {
   agentText,
   ASSET_TYPES,
+  FOREIGN_TYPES,
   BENEFIT_KINDS,
   CARE_UNITS,
   checkLink,
@@ -497,7 +498,7 @@ const BOND_ADD = `bond は ${BOND_FIELDS} だけで書き、ratePercent・intere
 const BOND_CHANGE = `bond は ${BOND_FIELDS} だけで書いてください`;
 const ASSET_FACTS = 'code・sector・region・purity・highDividend・payoutRatio・profile・bond';
 const ASSET_ADD = `asset は type・${ASSET_FACTS} だけで書き、type は必ず渡してください`;
-const ASSET_CHANGE = `asset は ${ASSET_FACTS} だけで書いてください。type は変えられません`;
+const ASSET_CHANGE = `asset は ${ASSET_FACTS} と、振り分けるときの type だけで書いてください。type は stock-foreign か etf です`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe('証券コード・ティッカーなど。口座番号ではない'),
   // 番号に見える数字を断るのは、正しい値に入らない欄だけ。コードと純度と会社のことには入る (docs/assets.md の「信用できない入力」)
@@ -848,7 +849,7 @@ export const addProductArgumentsSchema = z.strictObject(
           type: z
             .enum(ASSET_TYPES, `asset の type は ${ASSET_TYPES.join('・')} のどれかにしてください`)
             .describe(
-              'stock-jp は日本株、stock-foreign は海外の株と ETF、fund は投資信託、bond は債券、gold は金の現物、other はほか。後から変えられない',
+              'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、other はほか。後から変えられない',
             ),
           code: assetSchemas.code.optional(),
           sector: assetSchemas.sector.optional(),
@@ -1677,6 +1678,12 @@ export const updateProductArgumentsSchema = z
       asset: z
         .strictObject(
           {
+            type: z
+              .enum(FOREIGN_TYPES, ASSET_CHANGE)
+              .optional()
+              .describe(
+                '前は海外株と ETF が 1 つの種類だった。typeUnsorted が true のものだけ、海外株なら stock-foreign、ETF なら etf に、1 度だけ振り分けられる。まとめて頼まれたら、find_products の query を「海外株・ETF」にして探し、コードなどで調べて 1 つずつ振り分ける。分からなければ、人に聞く',
+              ),
             code: assetSchemas.code.nullable().optional(),
             sector: assetSchemas.sector.nullable().optional(),
             region: assetSchemas.region.nullable().optional(),

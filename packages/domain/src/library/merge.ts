@@ -22,8 +22,8 @@ import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
 import { quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
-import { canChangeType, isUndone } from './asset-record.ts';
-import { isKnownAssetType, isKnownWrapper } from './asset.ts';
+import { canChangeType, isUndone, withForeignType } from './asset-record.ts';
+import { FOREIGN_TYPES, isKnownAssetType, isKnownWrapper, isUnsorted } from './asset.ts';
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
@@ -242,7 +242,11 @@ const UNKNOWN = Symbol('unknown');
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
 export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
-  const { base, mine, theirs } = withoutStalePicture({ ...all, mine: withoutStaleFetch(all) });
+  const { sorted, sortedBy } = withSortedType(all);
+  const { base, mine, theirs } = withoutStalePicture({
+    ...sorted,
+    mine: withoutStaleFetch(sorted),
+  });
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
@@ -440,12 +444,45 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     versions,
     product,
     (key) => choiceOf(choices, key) !== undefined || dropped.includes(key),
+    sortedBy,
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
   const merged = settled(withFittedAgain({ ...product, ...(agent && { agent }) }));
   return {
     status: 'merged',
     product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
+  };
+}
+
+/**
+ * 片方だけが、分ける前の「海外株・ETF」を海外株か ETF に選び直していれば、はじめからそうだったとみなして比べる。
+ * 分け直しただけで、もう片方の銘柄のことの直しと重ならないようにするため。1 つ前の画面が「海外株・ETF」に
+ * したものも、選び直したほうに合わせる。ETF に当てはまらない優待があれば、そのままにして人に聞く
+ * @returns `sortedBy` は、選び直した側
+ */
+function withSortedType(all: ProductVersions): {
+  readonly sorted: ProductVersions;
+  readonly sortedBy?: Side;
+} {
+  const sortedBy = isUnsorted(all.mine.asset) ? 'theirs' : 'mine';
+  const other = sortedBy === 'mine' ? all.theirs : all.mine;
+  const { asset } = all[sortedBy];
+  const type = FOREIGN_TYPES.find((each) => each === asset?.type);
+  if (!type || isUnsorted(asset)) return { sorted: all };
+  const sort = (product: Product): Product =>
+    product.asset && isUnsorted(product.asset)
+      ? { ...product, asset: withForeignType(product.asset, type) }
+      : product;
+  const { base, mine, theirs } = all;
+  if (!isUnsorted(other.asset)) {
+    // 両方が同じほうを選んでいれば、元もそろえる。ほかの直しだけを比べる
+    const isSame = other.asset?.type === type;
+    return { sorted: isSame ? { base: base && sort(base), mine, theirs } : all };
+  }
+  if (!canChangeType(other, type)) return { sorted: all };
+  return {
+    sorted: { base: base && sort(base), mine: sort(mine), theirs: sort(theirs) },
+    sortedBy,
   };
 }
 
@@ -498,11 +535,13 @@ function withoutFetchedChange(product: Product, base: Product): Product {
  * 入れて、それが残ったときだけ「まだ」にする
  * @param product まとめ終わった、ほかの項目
  * @param isSettled 重なりの画面で人が値を見て選んだか、数の上限で外したので、もう確かめなくてよい項目か
+ * @param sortedBy 「海外株・ETF」を分け直した側。値は先にそろえてあるので、違いからは分からない
  */
 function mergeAgent(
   { base, mine, theirs }: Versions<Product>,
   product: Product,
   isSettled: (key: string) => boolean,
+  sortedBy: Side | undefined,
 ): AgentMark | undefined {
   const latest = (mine.agent?.at ?? -1) > (theirs.agent?.at ?? -1) ? mine.agent : theirs.agent;
   if (!latest) return undefined;
@@ -512,6 +551,10 @@ function mergeAgent(
     if (left.includes(key) && right.includes(key)) return true;
     const [marked, other] = left.includes(key) ? [theirs, mine] : [mine, theirs];
     const wasUnchecked = base !== UNKNOWN && uncheckedItems(base).includes(key);
+    const isSorter = sortedBy !== undefined && marked === (sortedBy === 'mine' ? mine : theirs);
+    // 元も選び直した形にそろえてあるので、中身の違いには出ない。前から印があれば、エージェントが書いたかを時刻で見る
+    const wroteSince = (marked.agent?.at ?? -1) > ((base !== UNKNOWN && base.agent?.at) || -1);
+    if (key === 'asset' && isSorter && (!wasUnchecked || wroteSince)) return true;
     const { known, value } = itemValue(marked, key);
     if (!known) return !wasUnchecked;
     const isNew = !wasUnchecked || !isEqual(value, itemValue(base, key).value);

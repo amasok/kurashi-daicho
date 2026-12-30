@@ -16,6 +16,8 @@ import { type HouseholdVariables, sharedRoutes } from '../contexts/household/htt
 import { singleHouseholdRoutes } from '../contexts/household/http/single-routes.ts';
 import { identityRoutes } from '../contexts/identity/http/routes.ts';
 import { libraryRoutes, type LibraryVariables } from '../contexts/library/http/routes.ts';
+import { ratesRoutes, type RatesVariables } from '../contexts/rates/http/routes.ts';
+import { rateStore } from '../contexts/rates/infrastructure/rate-store.ts';
 import { reminderRoutes, type ReminderVariables } from '../contexts/reminder/http/routes.ts';
 import { type VaultVariables, vaultRoutes } from '../contexts/vault/http/routes.ts';
 import { vaultStore } from '../contexts/vault/infrastructure/vault-store.ts';
@@ -39,7 +41,8 @@ interface AppEnv {
     AgentVariables &
     McpVariables &
     HouseholdVariables &
-    ReminderVariables;
+    ReminderVariables &
+    RatesVariables;
 }
 
 /**
@@ -105,6 +108,11 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     return next();
   });
 
+  const wireRates = defineMiddleware<AppEnv>(async (c, next) => {
+    c.set('rates', rateStore(c.env.DB));
+    return next();
+  });
+
   // 画面の API とは別の入口。Cookie を見る `wire` を通さないので、ログインしている人の要求にはならない
   const wireMcp = defineMiddleware<AppEnv>(async (c, next) => {
     const { IDENTITY_ENABLED, LIBRARY_ENABLED, AGENT_ENABLED, APP_VERSION } = c.env;
@@ -154,6 +162,8 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
     app.use(path, limitRate('LIBRARY_LIMITER'), wire, wireHousehold);
   }
   app.use('/api/reminder/*', limitRate('LIBRARY_LIMITER'), wire, wireReminder);
+  // だれのものでもない値だが、ログインした人だけに返す。レートを取ることと同じ `LIBRARY_ENABLED` に従う
+  app.use('/api/rates', limitRate('LIBRARY_LIMITER'), wireLibrary, wire, wireRates);
   app.use('/mcp', limitRate('AGENT_LIMITER'), wireMcp, noForeignOrigin, limitMcpBody);
   app.route('/mcp', mcpRoutes());
   app.route('/api/identity', identityRoutes());
@@ -163,6 +173,7 @@ export function createApp(now: () => number = Date.now, reportError = logUnhandl
   app.route('/api/shared', sharedRoutes());
   app.route('/api/household', singleHouseholdRoutes());
   app.route('/api/reminder', reminderRoutes());
+  app.route('/api/rates', ratesRoutes());
   app.post('/api/registration', register);
   app.post('/api/registration/reset', confirmReset);
 

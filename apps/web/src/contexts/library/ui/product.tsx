@@ -17,13 +17,14 @@ import {
   vaultOf,
   waitsForChoice,
 } from '../application/state.ts';
+import { showsMoney } from '../application/assets.ts';
 import { isTodo } from '../application/lists.ts';
 import { Confirm } from './confirm.tsx';
 import { Dispose, DisposedNote, MovedNotice, TakeBack } from './disposal.tsx';
 import { Documents, LargePicture } from './documents.tsx';
 import { CancellationNote, Deadlines, Payments, Renewals } from './entry-sections.tsx';
 import { Amount } from './amount.tsx';
-import { AssetSections, AssetTotals, assetLine } from './asset.tsx';
+import { AssetSections, AssetTotals, assetLine, SortForeign } from './asset.tsx';
 import { AgentNote } from './agent-note.tsx';
 import { Care } from './care.tsx';
 import type { ScreenProps } from './library-screens.tsx';
@@ -103,6 +104,7 @@ export function ProductScreen({
   const sections = { library, navigation, entry, today, disabled: !canEdit, viewOnly };
   const rule: KindRule = KINDS[kind];
   const isAsset = accepts(kind, 'asset');
+  const showsAsset = isAsset && showsMoney(entry);
   /** 資産は、写真がなければ、題の横に小さな絵を出す。黄色の帯は、評価額に使う */
   const isSmall = isAsset && product.picture === undefined;
   const isAbove = rule.documents === 'above-deadlines';
@@ -197,7 +199,8 @@ export function ProductScreen({
             }}
           />
         )}
-        {isAsset && <AssetTotals entry={entry} today={today} />}
+        {showsAsset && <SortForeign {...sections} onDone={setMoved} />}
+        {showsAsset && <AssetTotals entry={entry} today={today} />}
         {isBack && (
           <div className="stack">
             <p className="note">
@@ -206,7 +209,7 @@ export function ProductScreen({
             {dispose}
           </div>
         )}
-        {isAsset && <AssetSections {...sections} countsBenefits={state.countsBenefits} />}
+        {showsAsset && <AssetSections {...sections} countsBenefits={state.countsBenefits} />}
         {accepts(kind, 'purchases') && <Supply {...sections} />}
         {isAbove && documents}
         {(!isAsset || product.deadlines !== undefined) && <Deadlines {...sections} />}

@@ -1,6 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
-  ASSET_TYPE_NAMES,
+  assetTypeName,
   careLogOf,
   DISPOSAL_NAMES,
   disposalOf,
@@ -11,7 +11,6 @@ import {
   fuelYearsOf,
   type HeldLot,
   heldLots,
-  isKnownAssetType,
   isKnownHow,
   isKnownWrapper,
   kindOf,
@@ -23,6 +22,7 @@ import {
   parseCalendarDate,
   payingOf,
   type Product,
+  PRODUCT_FORMAT,
   type ProductDocument,
   type ProductFile,
   purchasesOf,
@@ -450,7 +450,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
   ];
   // リマインダーは、持っているものではないので、表には入れない。ZIP の JSON には入る
   const listed = readable.filter(({ product }) => kindOf(product) !== 'todo');
-  const rows = listed.map(({ id, product }) => [
+  const shown = listed.map(({ id, product }) => ({ id, product: withoutUnknownMoney(product) }));
+  const rows = shown.map(({ id, product }) => [
     vault,
     KINDS[kindOf(product)].name,
     product.name,
@@ -558,7 +559,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     product.place,
     disposalOf(product)?.note,
-    assetText(product),
+    assetText(product) +
+      (hasUnknownMoney(product) ? '\n額は、アプリを新しくしてから書き出してください' : ''),
     heldLots(product)
       .map((lot) => lotText(product, lot))
       .join('\n'),
@@ -610,11 +612,28 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
   return [header, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
 }
 
+/** 新しい版が書いた資産は、数の単位 (通貨など) が分からない。表に、円として書かない。JSON にはそのまま入る */
+const withoutUnknownMoney = <T extends Product | NewerProduct>(product: T): T =>
+  hasUnknownMoney(product)
+    ? {
+        ...product,
+        lots: [],
+        trades: [],
+        tradeSums: [],
+        quotes: [],
+        dividends: [],
+        dividendLog: [],
+        benefits: [],
+      }
+    : product;
+const hasUnknownMoney = ({ kind, format }: Product | NewerProduct) =>
+  kind === 'asset' && format !== PRODUCT_FORMAT;
+
 const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   if (!asset) return '';
-  const { type, code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
+  const { code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
   return [
-    isKnownAssetType(type) ? ASSET_TYPE_NAMES[type] : oneLine(type),
+    assetTypeName(asset),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,

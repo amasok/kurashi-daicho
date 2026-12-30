@@ -2,6 +2,10 @@ import {
   accepts,
   addDividendRecord,
   addLot,
+  canChangeType,
+  type ForeignType,
+  isUnsorted,
+  sortForeign,
   type AssetProblem,
   assetTotal,
   type AssetType,
@@ -78,6 +82,7 @@ export const holdsAsset = (product: AnyProduct): boolean => accepts(kindOf(produ
 const COUNTERS: Partial<Record<string, string>> = {
   'stock-jp': '株',
   'stock-foreign': '株',
+  etf: '株',
   fund: '口',
 };
 /** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」「額面 100 円」 */
@@ -87,6 +92,10 @@ export function pricedPer(product: Pick<AnyProduct, 'asset'>): string {
   if (isBond(asset)) return `額面 ${String(perOf(asset))} 円`;
   return `${String(perOf(asset))} ${COUNTERS[asset?.type ?? ''] ?? 'つ'}`;
 }
+
+/** 海外株か ETF かを、まだ選んでいないもの。`update_product` で振り分けられる */
+export const shownUnsorted = ({ asset }: Pick<AnyProduct, 'asset'>) =>
+  isUnsorted(asset) ? { typeUnsorted: true } : {};
 
 /** 債券の決まり。持っている額は入れない */
 export function shownBond({ asset }: Pick<AnyProduct, 'asset'>) {
@@ -132,7 +141,7 @@ export function assetSummary(product: AnyProduct, today: CalendarDate) {
   if (!asset || !holdsAsset(product)) return {};
   const { type, code, highDividend } = asset;
   return {
-    asset: { type, code, highDividend, pricedPer: pricedPer(product) },
+    asset: { type, ...shownUnsorted(product), code, highDividend, pricedPer: pricedPer(product) },
     quote: shownQuote(product, today),
     total: totalOf(figuresOf(product, today)),
   };
@@ -156,7 +165,8 @@ export function assetOf(product: AnyProduct, today: CalendarDate) {
   const yearly = paid.length > 0 ? dividendTotal(paid) : undefined;
   return {
     asset: {
-      ...{ type, code, sector, region, purity, highDividend, payoutRatio },
+      ...{ type, ...shownUnsorted(product) },
+      ...{ code, sector, region, purity, highDividend, payoutRatio },
       pricedPer: pricedPer(product),
       profile: profile && { text: profile.text, on: profile.on },
       bond: shownBond(product),
@@ -241,6 +251,8 @@ interface BondFacts {
 }
 
 interface AssetFacts {
+  /** 分ける前の「海外株・ETF」を、どちらかに振り分けるときだけ */
+  readonly type?: ForeignType | undefined;
   readonly code?: Given<string>;
   readonly sector?: Given<string>;
   readonly region?: Given<string>;
@@ -314,8 +326,8 @@ export interface AssetChanges extends BenefitChanges {
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
 
-export interface AssetToAdd extends AssetChanges {
-  readonly asset?: (AssetFacts & { readonly type: AssetType }) | undefined;
+export interface AssetToAdd extends Omit<AssetChanges, 'asset'> {
+  readonly asset?: (Omit<AssetFacts, 'type'> & { readonly type: AssetType }) | undefined;
 }
 
 export type AssetRefusal =
@@ -327,6 +339,10 @@ export type AssetRefusal =
   | 'too-many-lots'
   /** 種類と値の組み合わせが違う */
   | 'invalid-asset'
+  /** 振り分けのほかで、種類を変えようとした */
+  | 'fixed-type'
+  /** 株主優待があるので、ETF にできない */
+  | 'benefits-on-etf'
   /** 同じ持ち分かもしれないものが、もうある */
   | 'same-lot'
   /** 同じ月の、入った配当の記録がもうある */
@@ -491,13 +507,29 @@ function bondInput(
   };
 }
 
-function changedFacts(
+/** 振り分けは 1 度だけ。もうその種類なら、送り直しなので、断らない */
+function sortedType(
   product: Product,
-  facts: AssetFacts | undefined,
+  given: ForeignType | undefined,
+  at: number,
+): Product | AssetRefusal {
+  const { asset } = product;
+  if (given === undefined) return product;
+  if (!isUnsorted(asset)) return asset?.type === given ? product : 'fixed-type';
+  if (!canChangeType(product, given)) return 'benefits-on-etf';
+  return assetProblemOr(sortForeign(product, given, at));
+}
+
+function changedFacts(
+  before: Product,
+  given: AssetFacts | undefined,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
-  if (!facts || Object.values(facts).every((value) => value === undefined)) return product;
+  const { type: sortsTo, ...facts } = given ?? {};
+  const product = sortedType(before, sortsTo, at);
+  if (typeof product === 'string') return product;
+  if (Object.values(facts).every((value) => value === undefined)) return product;
   const { asset } = product;
   if (!asset || (facts.bond && !isBond(asset))) return 'invalid-asset';
   const { type, code, sector, region, purity } = asset;

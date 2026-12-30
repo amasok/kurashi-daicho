@@ -303,7 +303,8 @@ describe('朝に送る', () => {
     const { server } = await ready();
     const push = pushService();
     await runAt(server, Date.parse(`${TOMORROW}T03:23:00+09:00`));
-    expect(push.arrived()).toEqual([]);
+    // 片付けでは、レートだけを取りに行く
+    expect(push.arrived()).toEqual(['eurofxref-daily.xml']);
     const sessions = await count('sessions');
     await runAt(server, first('2027-12-27'));
     expect(await count('sessions')).toBe(sessions);

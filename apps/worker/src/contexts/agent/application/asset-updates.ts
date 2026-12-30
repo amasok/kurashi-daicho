@@ -22,6 +22,7 @@ import {
   pricedPer,
   shownBond,
   shownQuote,
+  shownUnsorted,
   withDividends,
   withPayoutRatio,
   withProfileText,
@@ -95,7 +96,7 @@ function staleOf(
   const { type, code, purity } = asset;
   return [
     {
-      ...{ id, name, code, type, purity, bond: shownBond(product) },
+      ...{ id, name, code, type, ...shownUnsorted(product), purity, bond: shownBond(product) },
       pricedPer: pricedPer(product),
       last: shownQuote(product, today),
       stale,

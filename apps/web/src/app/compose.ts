@@ -49,8 +49,13 @@ import {
 } from '../contexts/reminder/infrastructure/reminder-api.ts';
 import { reminderMemory } from '../contexts/reminder/infrastructure/reminder-memory.ts';
 import { reminderTabs, signalsTabs } from '../contexts/reminder/infrastructure/tabs.ts';
+import { createRates, type Rates } from '../contexts/rates/index.ts';
+import { usdHistory } from '../contexts/rates/infrastructure/history.ts';
+import { loadRates, ratesError } from '../contexts/rates/infrastructure/rates-api.ts';
+import { ratesMemory } from '../contexts/rates/infrastructure/rates-memory.ts';
 import { watchAway } from './app-lock-gate.tsx';
 import { followIdentity } from './follow-identity.ts';
+import { followRates } from './follow-rates.ts';
 import { followReminder } from './follow-reminder.ts';
 import { keepReconnecting } from './reconnect.ts';
 import { countPdfPages, PdfError } from './pdf/pdf-room.ts';
@@ -75,6 +80,7 @@ export function startApp(): {
   households: Households;
   reminder: Reminder;
   signals: Signals;
+  rates: Rates;
 } {
   const http = httpClient();
   const store = libraryStore();
@@ -168,8 +174,19 @@ export function startApp(): {
     sessionLost: () => void identity.sessionLost(),
     now: Date.now,
   });
+  const rates = createRates({
+    load: loadRates(httpClient(ratesError)),
+    history: usdHistory,
+    memory: ratesMemory(),
+    now: Date.now,
+  });
   followIdentity(identity, library, agents, households);
   followReminder(identity, library, reminder, signals);
+  followRates(
+    identity,
+    rates,
+    () => 'serviceWorker' in navigator && navigator.serviceWorker.controller !== null,
+  );
   const follow = () => {
     appLock.follow(identity.state());
   };
@@ -209,7 +226,7 @@ export function startApp(): {
     ({ phase } = appLock.state());
     if (phase === 'open' && before !== 'open') void started.then(use);
   });
-  return { identity, appLock, library, agents, households, reminder, signals };
+  return { identity, appLock, library, agents, households, reminder, signals, rates };
 }
 
 /** 合図を使えるかを聞けなかった。合図なしで送ると、黙って鳴らないリマインダーになるので、後で送り直す */
