@@ -105,6 +105,19 @@ describe.each(['stock-foreign', 'etf'] as const)('%s を選んだ端末と重な
     both(chosen, edit(base), null);
   });
 
+  it.each(Object.entries(edits))(
+    'エージェントが選んだ印は、人の端末が「%s」をしていても残る',
+    (_, edit) => {
+      const byAgent = editedByAgent(base, chosen, '架空', 100);
+      const other = edit(base);
+      // 優待があると ETF にできないので、人に聞く
+      if (type === 'etf' && other.benefits !== undefined) return;
+      const result = both(byAgent, other, base);
+      if (result.status !== 'merged') throw new Error(result.status);
+      expect(uncheckedItems(result.product)).toContain('asset');
+    },
+  );
+
   it('まとめた結果を、もう一度 古い控えとまとめても、前の種類に戻らない', () => {
     const first = both(chosen, edits.会社のこと?.(base) ?? base, base);
     if (first.status !== 'merged') throw new Error(first.status);

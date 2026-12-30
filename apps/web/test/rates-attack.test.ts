@@ -56,7 +56,10 @@ describe('localStorage が使えない', () => {
         throw new Error('QuotaExceededError');
       },
     });
+    let told = 0;
+    rates.subscribe(() => (told += 1));
     await rates.refresh();
+    expect(told).toBe(1);
     expect((await rates.all()).at(-1)).toEqual(rate('2026-12-30', 15_000));
   });
 });

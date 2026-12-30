@@ -80,6 +80,9 @@ describe('許可と版', () => {
     for (const type of ['stock-foreign', 'etf']) await update({ asset: { type } }, undefined, 1);
     expect(await saved()).toEqual(before);
     expect((await update({ asset: { type: 'etf' } })).isError).toBe(false);
+    // いまの版でも、選び直しはできない
+    expect((await update({ asset: { type: 'stock-foreign' } }, undefined, 2)).isError).toBe(true);
+    expect(await saved()).toEqual(before);
   });
 
   it('同時に別の種類を渡しても、片方だけが書かれる', async () => {
