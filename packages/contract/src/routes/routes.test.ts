@@ -151,6 +151,11 @@ describe('URL を作る', () => {
     );
   });
 
+  // `/members/../agents` は、ブラウザが `/agents` にまとめ、保管庫の設定に届く
+  it.each(['', '.', '..'])('道の値が %j なら、別の道に届かないように断る', (member) => {
+    expect(() => urlOf(SHARED_ROUTES.setMemberAgents, { vault: 'x', member })).toThrow('member');
+  });
+
   it('足りない値と、違うメソッドは、型で断る', () => {
     // @ts-expect-error 道の `:vault` に入れるものがない
     expect(() => urlOf(SHARED_ROUTES.events, {})).toThrow('vault がない');

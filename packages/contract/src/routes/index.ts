@@ -199,7 +199,9 @@ export function urlOf<M extends Method, Pattern extends string>(
   const given: Readonly<Record<string, string | number>> = values ?? {};
   const path = route.pattern.replace(/:([a-z]+)/g, (_, name: string) => {
     const value = given[name];
-    if (value === undefined) throw new Error(`${name} がない`);
+    if (value === undefined || value === '') throw new Error(`${name} がない`);
+    // ブラウザが道をまとめて、別の API に届いてしまう。符号にしても同じに読まれる
+    if (value === '.' || value === '..') throw new Error(`${name} を道に入れられない`);
     return encodeURIComponent(value);
   });
   const search = Object.entries(query ?? {})
