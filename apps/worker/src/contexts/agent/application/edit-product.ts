@@ -26,6 +26,7 @@ import {
   type WarrantyType,
   withShownQuotes,
   withSitePictureWanted,
+  withShownPrice,
 } from '@torisetsu/domain/library';
 import {
   applyAsset,
@@ -280,7 +281,7 @@ async function rewrite(
     const sealed = await products.find(session, id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (sealed === null) return refuse('not-found');
-    const product = await openProduct(session, keys, sealed, shows);
+    const product = await openProduct(session, keys, sealed, today, shows);
     // 消してあることも、「人」なら伝えない
     if (product === HIDDEN) return refuse('not-found');
     if (sealed.deleted) return product ? ({ status: 'gone' } as const) : refuse('not-found');
@@ -325,7 +326,7 @@ async function rewrite(
 
     const written = await writeEdit({ sessions, editor }, session, token, keys, {
       ...{ id, version, action, at },
-      ...{ before: product, after },
+      ...{ before: product, after: withShownPrice(after, show(id, after)) },
     });
     if (written === 'conflict') continue;
     if ('refusal' in written) return written;

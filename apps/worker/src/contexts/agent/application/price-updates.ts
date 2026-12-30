@@ -14,7 +14,13 @@ import {
   withSheets,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
-import { type AssetUpdateRefusal, checkedPrice, isListed } from './asset-updates.ts';
+import {
+  type AssetUpdateRefusal,
+  checkedPrice,
+  comparedQuote,
+  isCompared,
+  isListed,
+} from './asset-updates.ts';
 import { assetProblemOr, currencyProblem, holdsAsset, inUnits, shownQuote } from './assets.ts';
 import { isEditable, settledWrite } from './edit-product.ts';
 import { sealNotice } from './notice.ts';
@@ -166,7 +172,9 @@ async function checkOne(
   const today = dateInJapan(at);
   if (!row || row.deleted || row.record === null) return { refusal: 'not-found' };
   if (row.record === 'too-much') return { isLeft: true };
-  const product = await openProduct(session, keys, { ...row, record: row.record }, ['asset-price']);
+  const product = await openProduct(session, keys, { ...row, record: row.record }, today, [
+    'asset-price',
+  ]);
   if (product === HIDDEN) return { refusal: 'not-found' };
   if (!product || !isEditable(product)) return { refusal: 'unreadable' };
   if (!holdsAsset(product)) return { refusal: 'not-asset' };
@@ -182,8 +190,7 @@ async function checkOne(
   const checked = checkedPrice(shown, given, today, at);
   if (checked === 'unchanged') return { isUnchanged: true };
   if (typeof checked === 'string') {
-    const isCompared = checked === 'older-price' || checked === 'price-jump';
-    const last = isCompared ? shownQuote(shown, today) : undefined;
+    const last = isCompared(checked) ? comparedQuote(shown, priceOn, today) : undefined;
     return { refusal: checked, ...(last && { last }) };
   }
   // 値段の範囲と、値段の要らない債券は、銘柄の記録に入れるときと同じに断る。銘柄の記録は大きくならない

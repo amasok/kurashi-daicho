@@ -71,6 +71,13 @@ import {
   withHighDividend,
   withProfile,
   yearlyDividend,
+  lotsLeftOut,
+  MAX_STOCK_SPLITS,
+  needsBenefitCheck,
+  removeStockSplit,
+  type StockSplit,
+  type StockSplitProblem,
+  stockSplitsOf,
 } from '@torisetsu/domain/library';
 import type { Currency, UsdRate } from '@torisetsu/domain/rates';
 import {
@@ -263,6 +270,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
           }
         : { value, paid: cost }),
     })),
+    ...shownSplits(product),
     ...tradesOf(
       product,
       figures.map(({ lot }) => lot.start),
@@ -285,6 +293,26 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
     ...benefitsOf(product, held, percent),
   };
 }
+
+/** 株式分割と併合。古い順 */
+function shownSplits(product: AnyProduct) {
+  const splits = stockSplitsOf(product);
+  if (splits.length === 0) return {};
+  return {
+    stockSplits: splits.slice(-MAX_STOCK_SPLITS).map((split) => {
+      const leftOut = lotsLeftOut(product, split).map(({ id }) => id);
+      return {
+        ...shownSplit(split),
+        // 分割の前に買ったのに、数がもう分割の後のものだとした持ち分
+        ...(leftOut.length > 0 && { excludedLotIds: leftOut.slice(0, SHOWN.lots) }),
+      };
+    }),
+    ...(needsBenefitCheck(product) && { benefitsToCheck: true }),
+  };
+}
+export const shownSplit = ({ id, on, from, to, done = false }: StockSplit) => ({
+  ...{ id, on, from, to, applied: done },
+});
 
 /** 約定の日と決算日。銘柄の全部の持ち分に効く */
 function shownSettlement(product: AnyProduct) {
@@ -436,6 +464,7 @@ export interface AssetChanges extends BenefitChanges {
   readonly removeLotIds?: readonly string[] | undefined;
   readonly removeTradeIds?: readonly string[] | undefined;
   readonly removeDividendLogIds?: readonly string[] | undefined;
+  readonly removeStockSplitIds?: readonly string[] | undefined;
   /** 似ていても別のものだと、人に確かめた、持ち分か入った配当か優待の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
@@ -493,7 +522,29 @@ export type AssetRefusal =
   | 'split-later'
   | 'adjusted-later'
   | 'split-lot'
-  | 'other-weight';
+  | 'other-weight'
+  | StockSplitRefusal;
+
+export type StockSplitRefusal =
+  /** 種類か、比率か、当てる持ち分が、株式分割の決まりに合わない */
+  | 'invalid-split'
+  | 'unknown-split-lot'
+  | 'split-exists'
+  | 'split-too-close'
+  | 'too-many-splits'
+  | 'far-split-count'
+  | 'split-not-enough'
+  | 'split-in-folded';
+
+const SPLIT_PROBLEMS = {
+  ...{ invalid: 'invalid-split', changed: 'unknown-split-lot', exists: 'split-exists' },
+  ...{ 'too-close': 'split-too-close', 'too-many': 'too-many-splits' },
+  ...{ 'far-count': 'far-split-count', 'not-enough': 'split-not-enough' },
+  ...{ 'in-folded': 'split-in-folded', 'too-large': 'too-large' },
+} as const satisfies Record<StockSplitProblem, AssetRefusal>;
+
+export const splitProblemOr = (result: Product | StockSplitProblem): Product | AssetRefusal =>
+  typeof result === 'string' ? SPLIT_PROBLEMS[result] : result;
 
 /** 渡した額の通貨が、資産の通貨と違うか、ドル建てなのに通貨を付けていない */
 export type CurrencyRefusal = 'wrong-currency-usd' | 'wrong-currency-jpy';
@@ -557,7 +608,7 @@ export const touchesAsset = (change: AssetChanges): boolean =>
   [
     ...[change.asset, change.lots, change.trades, change.dividends, change.dividendLog],
     ...[change.currency, change.benefits, change.removeLotIds, change.removeTradeIds],
-    ...[change.removeDividendLogIds, change.removeBenefitIds],
+    ...[change.removeDividendLogIds, change.removeBenefitIds, change.removeStockSplitIds],
   ].some((value) => value !== undefined);
 
 /** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
@@ -572,8 +623,11 @@ const isEmptyingFacts = ({
   removeLotIds = [],
   removeTradeIds = [],
   removeDividendLogIds = [],
+  removeStockSplitIds = [],
 }: AssetChanges): boolean =>
-  removeLotIds.length + removeTradeIds.length + removeDividendLogIds.length > 0 ||
+  [removeLotIds, removeTradeIds, removeDividendLogIds, removeStockSplitIds].some(
+    (ids) => ids.length > 0,
+  ) ||
   [asset, ...lots, ...trades, ...dividendLog].some((change) =>
     Object.values(change).includes(null),
   );
@@ -619,6 +673,7 @@ export function applyAsset(
     notDuplicateOf = [],
   } = change;
   const { removeLotIds = [], removeTradeIds = [], removeDividendLogIds = [] } = change;
+  const { removeStockSplitIds = [] } = change;
   let after = product;
   for (const id of removeLotIds) after = removeLot(after, id, at);
   for (const id of removeDividendLogIds) after = removeDividendRecord(after, id, at);
@@ -626,6 +681,12 @@ export function applyAsset(
   const known = { product: after, allowed: new Set(notDuplicateOf), matched: new Set<string>() };
   const steps: ((now: Product) => Product | AssetRefusal)[] = [
     // もうないものは、送り直しなので、断らない
+    ...removeStockSplitIds.map(
+      (id) => (now: Product) =>
+        now.stockSplits?.some((split) => split.id === id)
+          ? splitProblemOr(removeStockSplit(now, id, { now: at }))
+          : now,
+    ),
     ...removeTradeIds.map(
       (id) => (now: Product) =>
         now.trades?.some((trade) => trade.id === id)

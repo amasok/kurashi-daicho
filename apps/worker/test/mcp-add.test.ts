@@ -429,6 +429,7 @@ describe('許可', () => {
         'record_care',
         'record_fuel',
         'record_trade',
+        'record_stock_split',
         'set_fund_plan',
         'update_product',
         'list_stale_assets',

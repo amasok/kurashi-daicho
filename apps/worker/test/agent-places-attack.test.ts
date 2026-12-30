@@ -99,6 +99,7 @@ async function everyCall(
     ['set_fund_plan', { id: fund, monthly: { amount: 30_000, day: 10 } }, 'write'],
     ['update_assets', { updates: [{ id: stock, price: 2700, priceOn: '2026-12-25' }] }, 'write'],
     ['update_prices', { prices: [{ id: stock, price: 2710, priceOn: '2026-12-25' }] }, 'write'],
+    ['record_stock_split', { id: stock, on: '2027-01-15', from: 1, to: 2, checked: true }, 'write'],
     ['update_product', { id: plain, version: 1, maker: '架空電機' }, 'write'],
     ['add_reminder', { ...DAILY, name: '架空の掃除' }, 'write'],
     ['update_reminder', { id: edited, version: 1, name: '違う文' }, 'write'],

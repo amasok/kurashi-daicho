@@ -51,6 +51,8 @@ import {
   MAX_QUANTITY,
   MAX_SHOP_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
+  MAX_SPLIT_RATIO,
+  MAX_STOCK_SPLITS,
   MAX_STOCKS,
   MAX_TEXT_LENGTH,
   MAX_TRADES,
@@ -1278,7 +1280,7 @@ export const recordTradeArgumentsSchema = z
       kind: z.enum(['buy', 'sell'], TRADE_KIND).describe('buy は買い増した、sell は一部を売った'),
       on: dateOf('on').optional().describe('約定した日。2026-03-14 の形。渡さなければ今日'),
       quantity: holdingOf('quantity').describe(
-        '今回、買ったか売った数だけ。株数か口数。金なら本数。債券なら額面 (円)。暗号資産なら枚数。合わせた後の数ではない',
+        '今回、買ったか売った数だけ。株数か口数。金なら本数。債券なら額面 (円)。暗号資産なら枚数。合わせた後の数ではない。株式分割より前の日なら、数も値段もそのときのもの',
       ),
       price: assetPriceOf('price').optional().describe(`買ったか売った値段。${TRADE_UNIT}`),
       currency: currencySchema.optional(),
@@ -1328,6 +1330,72 @@ export const recordTradeArgumentsSchema = z
     TRADE_LOT,
   )
   .refine(({ id, cursor }) => id === undefined || cursor === undefined, TRADE_NAME_ONLY);
+
+const SPLIT_TARGET = 'id か name の、どちらか片方だけを渡してください';
+const SPLIT_NAME_ONLY = 'cursor は name と一緒に使ってください';
+const SPLIT_RATIO = `from と to は、1 から ${String(MAX_SPLIT_RATIO)} までの、違う整数にしてください。1 株を 1.5 株にするなら、from を 2、to を 3 にします`;
+const SPLIT_COUNTS = `counts は { lotId, quantity } を ${String(MAX_LOTS)} 個まで並べ、quantity は 0 以上の数にしてください`;
+const SPLIT_EXCLUDED = `excludeLotIds は、get_product が返した lots の id を ${String(MAX_LOTS)} 個まで並べてください`;
+const SPLIT_LOTS = '同じ持ち分を、counts と excludeLotIds に重ねて渡さないでください';
+const splitCountOf = () => z.int(SPLIT_RATIO).min(1, SPLIT_RATIO).max(MAX_SPLIT_RATIO, SPLIT_RATIO);
+
+/** 値の決まりは `packages/domain` の `stock-split-record.ts` と同じ */
+export const recordStockSplitArgumentsSchema = z
+  .strictObject(
+    {
+      id: idWithError(ID).optional().describe('資産の id。分かっていれば、name の代わりに渡す'),
+      name: lineOf('name').optional().describe('銘柄の名前か呼び名'),
+      on: dateOf('on').describe(
+        '効力が出る日 (日本株は、会社のお知らせの効力発生日。権利落ち日や基準日ではない)。2027-01-15 の形。先の日付でもよい',
+      ),
+      from: splitCountOf().describe('1 株 → 5 株の分割なら 1。10 株 → 1 株の併合なら 10'),
+      to: splitCountOf().describe('1 株 → 5 株の分割なら 5。10 株 → 1 株の併合なら 1'),
+      counts: z
+        .array(
+          z.strictObject(
+            {
+              lotId: careIdOf(CARE_ID('lotId')),
+              quantity: z.union([z.literal(0), holdingOf('quantity')], SPLIT_COUNTS),
+            },
+            SPLIT_COUNTS,
+          ),
+          SPLIT_COUNTS,
+        )
+        .max(MAX_LOTS, SPLIT_COUNTS)
+        .optional()
+        .describe(
+          'hasFraction が true の持ち分の、分割した直後の、証券会社の画面の数。人に聞いて渡す。渡さなければ、端数を切り捨てる',
+        ),
+      excludeLotIds: z
+        .array(careIdOf(SPLIT_EXCLUDED), SPLIT_EXCLUDED)
+        .max(MAX_LOTS, SPLIT_EXCLUDED)
+        .optional()
+        .describe('登録してある数が、もう分割の後のものだと、人に確かめた持ち分の id'),
+      keepsDividends: z
+        .boolean('keepsDividends は true か false にしてください')
+        .optional()
+        .describe('配当の予定が、もう分割の後の額だと、人に確かめたときだけ true'),
+      checked: z
+        .boolean('checked は true か false にしてください')
+        .optional()
+        .describe(
+          '日付・比率と、返ってきた前と後の数を、人に見せて確かめたときだけ true。推し量って付けない',
+        ),
+      cursor: z
+        .string(CURSOR)
+        .max(400, CURSOR)
+        .optional()
+        .describe('探す続きをするとき、前の結果の cursor を渡す。ほかの引数は前と同じにする'),
+    },
+    '使える引数は id・name・on・from・to・counts・excludeLotIds・keepsDividends・checked・cursor だけです',
+  )
+  .refine(({ id, name }) => (id === undefined) !== (name === undefined), SPLIT_TARGET)
+  .refine(({ from, to }) => from !== to, SPLIT_RATIO)
+  .refine(({ counts = [], excludeLotIds = [] }) => {
+    const ids = [...counts.map(({ lotId }) => lotId), ...excludeLotIds];
+    return new Set(ids).size === ids.length;
+  }, SPLIT_LOTS)
+  .refine(({ id, cursor }) => id === undefined || cursor === undefined, SPLIT_NAME_ONLY);
 
 const PLAN_TARGET = 'id か name の、どちらか片方だけを渡してください';
 const PLAN_LOT = 'lotId は、holder・account・wrapper と一緒に渡さないでください';
@@ -1517,7 +1585,7 @@ const TRADE_CHANGE =
   'trades の 1 つずつは id・on・quantity・price・cost・usdRate だけで書き、id は必ず渡してください。売買を足すときは、record_trade を使ってください';
 /** 1 つ直すたびに、売買を順に当て直し、記録の全部の大きさを測るので、一緒に受け取らない */
 const TRADES_ALONE =
-  'trades と removeTradeIds は、lots・removeLotIds・dividendLog・benefits と分けて呼んでください';
+  'trades・removeTradeIds・removeStockSplitIds は、lots・removeLotIds・dividendLog・benefits と分けて呼んでください';
 const RECORD_CHANGE =
   'dividendLog の 1 つずつは id・on・amount・received だけで書いてください。直すなら id を、足すなら id を付けずに on と amount を渡してください';
 const MAX_SAME_ITEMS = MAX_LOTS + MAX_DIVIDEND_RECORDS + MAX_BENEFITS;
@@ -2109,6 +2177,9 @@ export const updateProductArgumentsSchema = z
       removeTradeIds: removedShortSchema('removeTradeIds', MAX_REMOVED_TRADES).describe(
         '消す売買の id (「削除」の許可が要る)。いまの数と平均の買値を、計算し直す',
       ),
+      removeStockSplitIds: removedShortSchema('removeStockSplitIds', MAX_STOCK_SPLITS).describe(
+        '取り消す株式分割・併合の id (「削除」の許可が要る)。数・平均の買値・配当の予定が、分割の前に戻る',
+      ),
       removeDividendLogIds: removedShortSchema(
         'removeDividendLogIds',
         MAX_DIVIDEND_RECORDS,
@@ -2117,7 +2188,7 @@ export const updateProductArgumentsSchema = z
         '消す株主優待の id (「削除」の許可が要る)。使わないだけなら、消さずに unused を true にする',
       ),
     },
-    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeDividendLogIds・removeBenefitIds だけです',
+    '使える引数は id・version・name・nickname・maker・model・place・purchasedOn・price・note・siteUrl・warranties・deadlines・payments・history・cancellation・standard・purchases・stocks・care・careLog・vehicle・fuel・renew・links・disposedOn・disposalNote・manualUrl・asset・currency・lots・trades・dividends・dividendLog・benefits・notDuplicateOf・removeWarrantyIds・removeLinkIds・removeDeadlineIds・removePaymentIds・removeHistoryIds・removePurchaseIds・removeStockIds・removeCareIds・removeCareLogIds・removeFuelIds・removeLotIds・removeTradeIds・removeStockSplitIds・removeDividendLogIds・removeBenefitIds だけです',
   )
   .refine((input) => {
     const {
@@ -2167,10 +2238,10 @@ export const updateProductArgumentsSchema = z
       fuel.length === 0 || care.length + careLog.length === 0,
     FUEL_ALONE,
   )
-  .refine(({ trades = [], removeTradeIds = [], ...others }) => {
+  .refine(({ trades = [], removeTradeIds = [], removeStockSplitIds = [], ...others }) => {
     const { lots = [], removeLotIds = [], dividendLog = [], benefits = [] } = others;
     return (
-      trades.length + removeTradeIds.length === 0 ||
+      trades.length + removeTradeIds.length + removeStockSplitIds.length === 0 ||
       lots.length + removeLotIds.length + dividendLog.length + benefits.length === 0
     );
   }, TRADES_ALONE)

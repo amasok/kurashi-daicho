@@ -184,16 +184,16 @@ describe('update_prices', () => {
   it('桁は、まとめて入れた値段とも比べる。update_assets も同じで、後に入れたほうが見える', async () => {
     const { add, write, agent } = await start();
     const id = await add();
-    await write([priceOf(id, 5000)]);
-    const jumped = await write([priceOf(id, 2400, { priceOn: TODAY })]);
-    expect(jumped.refused?.[0]?.last).toEqual({ price: 5000, on: '2026-12-25' });
+    await write([priceOf(id, 4500)]);
+    const jumped = await write([priceOf(id, 2200, { priceOn: TODAY })]);
+    expect(jumped.refused?.[0]?.last).toEqual({ price: 4500, on: '2026-12-25' });
     const update = async (price: number) =>
       agent.read<{ results: object[] }>('update_assets', { updates: [priceOf(id, price)] });
-    expect((await update(2400)).results).toMatchObject([{ updated: false, last: { price: 5000 } }]);
-    expect((await update(5100)).results).toMatchObject([{ updated: true }]);
-    expect(await agent.read('get_product', { id })).toMatchObject({ quote: { price: 5100 } });
-    expect((await write([priceOf(id, 5200)])).written).toBe(1);
-    expect(await agent.read('get_product', { id })).toMatchObject({ quote: { price: 5200 } });
+    expect((await update(2200)).results).toMatchObject([{ updated: false, last: { price: 4500 } }]);
+    expect((await update(4600)).results).toMatchObject([{ updated: true }]);
+    expect(await agent.read('get_product', { id })).toMatchObject({ quote: { price: 4600 } });
+    expect((await write([priceOf(id, 4700)])).written).toBe(1);
+    expect(await agent.read('get_product', { id })).toMatchObject({ quote: { price: 4700 } });
   });
 
   it('51 銘柄目からは、2 つ目の記録に入る。同じ呼び出しで入らない分は left で返す', async () => {
@@ -234,12 +234,12 @@ describe('update_prices', () => {
   it('年が替わると新しい記録になり、前の年の値段とも比べる', async () => {
     const { add, write, server, account } = await start();
     const id = await add();
-    await write([priceOf(id, 5000)]);
+    await write([priceOf(id, 4500)]);
     server.time += 7 * DAY;
     const later = { priceOn: '2027-01-02' };
-    const jumped = await write([priceOf(id, 2400, later)]);
-    expect(jumped.refused?.[0]?.last).toEqual({ price: 5000, on: '2026-12-25' });
-    expect((await write([priceOf(id, 5050, later)])).written).toBe(1);
+    const jumped = await write([priceOf(id, 2200, later)]);
+    expect(jumped.refused?.[0]?.last).toEqual({ price: 4500, on: '2026-12-25' });
+    expect((await write([priceOf(id, 4550, later)])).written).toBe(1);
     expect((await sheetsIn(account)).map(({ sheet }) => sheet.year)).toEqual([2026, 2027]);
   });
 

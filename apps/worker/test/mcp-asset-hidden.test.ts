@@ -47,7 +47,7 @@ const toolNames = async (agent: Agent) => {
 const OPENING = [
   ...['list_vaults', 'find_products', 'get_product', 'add_product', 'update_product'],
   ...['delete_product', 'list_stale_assets', 'update_assets', 'update_prices', 'record_trade'],
-  'set_fund_plan',
+  ...['record_stock_split', 'set_fund_plan'],
 ];
 const FINDS = [
   ['find_products', { kind: 'product' }],

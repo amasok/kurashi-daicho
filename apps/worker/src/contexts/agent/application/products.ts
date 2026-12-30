@@ -105,7 +105,7 @@ export async function findProducts(
     ...{ query, kind, buySoon, waitingForManual },
     until: expiresWithinDays === undefined ? undefined : dateInJapan(at + expiresWithinDays * DAY),
   };
-  const opened = await openPage(session, keys, page.products, ['asset']);
+  const opened = await openPage(session, keys, page.products, today, ['asset']);
   const rate = await rateNow(
     rates,
     opened.map(({ product }) => product),
@@ -151,10 +151,10 @@ export async function getProduct(
   }
   if (!sealed || sealed.deleted) return { refusal: 'not-found' } satisfies Refused;
   const keys = await openVaultKeys(session, token);
-  const product = await openProduct(session, keys, sealed, ['asset']);
+  const today = dateInJapan(at);
+  const product = await openProduct(session, keys, sealed, today, ['asset']);
   if (product === HIDDEN) return { refusal: 'not-found' } satisfies Refused;
   if (!product) return { refusal: 'unreadable' } satisfies Refused;
-  const today = dateInJapan(at);
   const show = await priceShower(products, session, keys, [product], at);
   return detailOf(sealed, show(id, product), today, await rateNow(rates, [product], today));
 }
@@ -164,12 +164,13 @@ export const openPage = async (
   session: AgentSession,
   keys: VaultKeys,
   products: readonly SealedProduct[],
+  today: CalendarDate,
   shows: readonly LimitedKind[] = [],
 ) => {
   const opened = await Promise.all(
     products.map(async (sealed) => ({
       sealed,
-      product: await openProduct(session, keys, sealed, shows),
+      product: await openProduct(session, keys, sealed, today, shows),
     })),
   );
   return opened.flatMap(({ sealed, product }) => (product === HIDDEN ? [] : [{ sealed, product }]));

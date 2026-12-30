@@ -148,6 +148,8 @@ describe.each(['none', 'prices'] as const)('%s のとき、値段の更新のほ
         ['delete_product', { id, version: 1, name: STOCK.name }],
         ['record_trade', { id, kind: 'buy', quantity: 1, price: 100 }],
         ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+        ['record_stock_split', { id, on: '2026-12-01', from: 1, to: 2, checked: true }],
+        ['record_stock_split', { name: STOCK.name, on: '2027-01-15', from: 1, to: 2 }],
         ['set_fund_plan', { id, monthly: { amount: 1000, day: 1 } }],
         ['set_fund_plan', { name: STOCK.name, monthly: { stop: true } }],
         ['record_purchase', { id, price: 100 }],
@@ -180,10 +182,15 @@ describe.each(['none', 'prices'] as const)('%s のとき、値段の更新のほ
     const { agent } = await ready(scope);
     for (const [tool, input] of [
       ['record_trade', { name: STOCK.name, kind: 'buy', quantity: 1, price: 100 }],
+      ['record_stock_split', { name: STOCK.name, on: '2026-12-01', from: 1, to: 2 }],
       ['set_fund_plan', { name: STOCK.name, monthly: { amount: 1000, day: 1 } }],
       ['add_product', NEW_ASSET],
       ['find_products', { kind: 'asset' }],
       ['update_product', { id: crypto.randomUUID(), version: 1, removeLotIds: ['000000000001'] }],
+      [
+        'update_product',
+        { id: crypto.randomUUID(), version: 1, removeStockSplitIds: ['000000000001'] },
+      ],
     ] as const) {
       const { text, isError } = await agent.result(tool, input);
       expect([tool, isError, text.includes(WHERE)]).toEqual([tool, true, true]);
