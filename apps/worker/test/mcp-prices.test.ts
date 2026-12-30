@@ -95,7 +95,7 @@ async function start(overrides: Parameters<typeof setUp>[0] = {}) {
 }
 
 describe('update_prices', () => {
-  it('1 回で 50 銘柄を、1 つの記録に書く。銘柄の記録は書き換えず、どの道具からも新しい値段が見える', async () => {
+  it('1 回で上限の数の銘柄を、1 つの記録に書く。銘柄の記録は書き換えず、どの道具からも新しい値段が見える', async () => {
     const { account, addMany, write, stale, agent } = await start();
     const ids = await addMany(MAX_PRICE_UPDATES);
     const before = await openRecord(account, ids[0] ?? '');
@@ -198,9 +198,11 @@ describe('update_prices', () => {
 
   it('51 銘柄目からは、2 つ目の記録に入る。同じ呼び出しで入らない分は left で返す', async () => {
     const { addMany, write, account, stale } = await start();
-    const ids = await addMany(MAX_PRICE_UPDATES + 3);
-    const [first, rest] = [ids.slice(0, 48), ids.slice(48)];
-    await write(first.map((id) => priceOf(id)));
+    const ids = await addMany(53);
+    const rest = ids.slice(48);
+    for (const part of [ids.slice(0, 24), ids.slice(24, 48)]) {
+      await write(part.map((id) => priceOf(id)));
+    }
     const result = await write(rest.map((id) => priceOf(id)));
     expect([result.written, result.left]).toEqual([2, rest.slice(2)]);
     expect(result.message).toContain('left');
@@ -260,7 +262,7 @@ describe('update_prices', () => {
     }
   });
 
-  it('引数は 1 つから 50 個までで、同じ id を重ねない', async () => {
+  it('引数は 1 つから 25 個までで、同じ id を重ねない', async () => {
     const { agent } = await start();
     const id = crypto.randomUUID();
     const many = Array.from({ length: MAX_PRICE_UPDATES + 1 }, () => priceOf(crypto.randomUUID()));
@@ -398,7 +400,7 @@ describe('共有の鍵を入れ替えた後', () => {
 });
 
 describe('費用と知らせ', () => {
-  it('50 銘柄でも、製品を 1 つ書くのと同じ行しか書かない', async () => {
+  it('上限の数の銘柄でも、製品を 1 つ書くのと同じ行しか書かない', async () => {
     const { DB, written, mostValues } = meteredD1(env.DB);
     const { addMany, write } = await start({ DB });
     const ids = await addMany(MAX_PRICE_UPDATES);

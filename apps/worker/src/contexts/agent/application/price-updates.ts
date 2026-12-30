@@ -53,7 +53,7 @@ interface PricesResult {
 }
 
 /** 1 回に開く、資産の記録の大きさ (バイト)。CPU の枠から決めた (docs/assets.md の「値段の記録」) */
-const PRICES_RECORD_BYTES = 256 * 1024;
+const PRICES_RECORD_BYTES = 128 * 1024;
 
 /** ほかのエージェントと同時に書いても、読み直してやり直す回数 */
 const PRICES_ATTEMPTS = 3;
