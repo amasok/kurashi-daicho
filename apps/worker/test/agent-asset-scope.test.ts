@@ -219,6 +219,10 @@ describe('値段の更新だけのとき', () => {
     const missing = await ask(crypto.randomUUID());
     expect(await ask(await add({ ...STOCK, disposedOn: '2026-12-01' }))).toBe(missing);
     expect(await ask(await add({ ...STOCK, lots: [] }))).toBe(missing);
+    // 中身を読めない資産は、更新の相手かどうかも分からない。数にも入れない
+    expect(await ask(await add({ ...STOCK, format: 2 }))).toBe(missing);
+    expect(await ask(await add({ ...STOCK, name: '' }))).toBe(missing);
+    expect(await agent.read('list_stale_assets')).not.toHaveProperty('unreadable', 2);
   });
 
   it('見せないなら、値段の更新も、資産を見ずに断る', async () => {

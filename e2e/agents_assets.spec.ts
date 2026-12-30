@@ -4,6 +4,8 @@ import { AGENT, connectAgent } from './support/agents.ts';
 import { fits, heading, press, signUp } from './support/identity.ts';
 
 const OLD = '資産は見えないようにしました。使うなら、見せる範囲を選んでください。';
+/** 一覧は、問い合わせの文字列が付くことがある */
+const LIST = /\/api\/agent\/tokens(\?[^/]*)?$/;
 const card = (page: Page) => page.getByRole('listitem').filter({ hasText: AGENT });
 
 async function unlock(page: Page, recoveryKey: string) {
@@ -81,4 +83,30 @@ test('つなぐときに選べる。前からのものには選び直しを勧�
   await expect(page.getByRole('listitem').filter({ hasText: '架空の株の係' })).toContainText(
     '資産：全部',
   );
+});
+
+test('ほかの端末で広げてあって一覧が古くても、「見せない」を選べば狭まる', async ({
+  page,
+  request,
+}) => {
+  const { recoveryKey } = await signUp(page, 'e2e-433@example.com');
+  const { call } = await connectAgent(page, request, recoveryKey);
+  await page.goto('/settings/agents');
+  await choose(page, '全部');
+  await unlock(page, recoveryKey);
+  await expect(card(page)).toContainText('資産：全部');
+  // 広げる前の一覧を見せる
+  await page.route(LIST, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { tokens: object[] };
+    const tokens = body.tokens.map((token) => ({ ...token, assetScope: 'none' }));
+    await route.fulfill({ response, json: { ...body, tokens } });
+  });
+  await page.reload();
+  await expect(card(page)).toContainText('資産：見せない');
+  await page.unroute(LIST);
+  await press(page, `${AGENT}に資産を見せる範囲を選ぶ`);
+  await press(page, '決める');
+  await expect(card(page)).toContainText('資産：見せない');
+  expect(await call('list_stale_assets', {})).toContain('許していません');
 });

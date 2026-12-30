@@ -393,7 +393,6 @@ const PROBLEMS = {
 export const assetProblemOr = (result: Product | Problem): Product | AssetRefusal =>
   typeof result === 'string' ? PROBLEMS[result] : result;
 
-/** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
 /** 資産だけの引数を、1 つでも渡しているか */
 export const touchesAsset = (change: AssetChanges): boolean =>
   [
@@ -402,6 +401,7 @@ export const touchesAsset = (change: AssetChanges): boolean =>
     ...[change.removeDividendLogIds, change.removeBenefitIds],
   ].some((value) => value !== undefined);
 
+/** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
 export const isEmptyingAsset = (change: AssetChanges): boolean =>
   isEmptyingFacts(change) || isEmptyingBenefits(change);
 

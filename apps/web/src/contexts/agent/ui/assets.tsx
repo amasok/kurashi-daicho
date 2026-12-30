@@ -105,7 +105,8 @@ export function AssetSetting({
           onClick={() => {
             if (busy || disabled) return;
             const change = { change: 'assets', scope: wanted } as const;
-            if (wanted === scope) close();
+            // いまと同じ範囲でも送る。ほかの端末で広げてあって、一覧が古いことがある
+            if (wanted === scope && wanted === 'all') close();
             else if (isWidening) onLoosen(change);
             else {
               setBusy(true);
