@@ -120,6 +120,17 @@ describe('記録があるか', () => {
     expect(at('2026-09-05', ...summer)).toEqual(['2026-07', '2026-09']);
   });
 
+  it('月末の分が 1 月おきに延びても、月のはじめの分が 2 か月続けて早まっても、取り違えない', () => {
+    const at = (today: string, ...days: string[]) =>
+      monthsOf({ dividends: MONTHLY, ...paid(...days) }, today);
+    const closing = ['2026-04-01', '2026-04-30', '2026-05-29', '2026-07-01', '2026-07-31'];
+    expect(at('2026-09-05', ...closing, '2026-09-02')).toEqual(['2026-09']);
+    const opening = ['2026-02-02', '2026-03-02', '2026-04-01', '2026-04-30', '2026-05-29'];
+    expect(at('2026-06-05', ...opening)).toEqual([]);
+    expect(at('2026-07-05', ...opening, '2026-07-01')).toEqual([]);
+    expect(at('2026-08-05', ...opening, '2026-07-01')).toEqual(['2026-08']);
+  });
+
   it('同じ月の 2 回分を分けて記録しても、次の月の分にはしない', () => {
     const dividends = [round(6, '03-29'), round(6, '03-29', 5), round(7, '03-29')];
     expect(monthsOf({ dividends, ...paid('2026-06-05', '2026-06-06') }, '2026-07-20')).toEqual([
