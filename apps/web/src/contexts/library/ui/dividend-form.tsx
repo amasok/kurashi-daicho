@@ -33,7 +33,8 @@ import type { ProductEntry, WriteProblem } from '../application/state.ts';
 import { Amount, Dollars, useCountText } from './amount.tsx';
 import { currencyName } from './asset-fields.tsx';
 import { useRatesFor } from './rates.tsx';
-import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { AssetScreen, type FormOf, type ScreenOf } from './asset-form.tsx';
+import { Moved } from './editing.tsx';
 import { Confirm } from './confirm.tsx';
 import {
   AmountField,

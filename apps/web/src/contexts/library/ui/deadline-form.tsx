@@ -16,22 +16,14 @@ import {
   monthsOf,
   toDeadline,
 } from '../application/entry-input.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import {
-  DateField,
-  EntryScreen,
-  Radios,
-  SelectField,
-  TextField,
-  useEntryForm,
-  useStart,
-} from './fields.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
+import { DateField, EntryScreen, Radios, SelectField, TextField, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { monthsText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
 import { NoticeChoice } from './notice.tsx';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import { Missing } from './missing.tsx';
 
 const MISTAKES = {
@@ -57,33 +49,22 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
 
 /** 期限を足すか、直す */
 export function DeadlineScreen(props: Props) {
-  const { entry, state, navigation, deadlineId } = props;
-  // 消した期限の画面は、先に消える。その外側で見ておく
-  const shown = useShown();
+  const { entry, deadlineId } = props;
   const found = entry?.product.deadlines?.find(({ id }) => id === deadlineId);
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
   if (deadlineId !== null && !found) {
-    return <NotFound text="この期限は見つかりません" onBack={back} />;
+    return <NotFound text="この期限は見つかりません" onBack={editing.onBack} />;
   }
   return (
     <DeadlineForm
       {...props}
+      {...editing}
       // ほかで変わっていたら、新しい内容から入れ直してもらう
       key={JSON.stringify(found)}
-      entry={entry}
+      entry={opened}
       seen={found ?? null}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
     />
   );
 }
@@ -98,14 +79,11 @@ function DeadlineForm({
   today,
   onBack,
   onDone,
-}: Props & {
-  entry: ProductEntry;
-  seen: Deadline | null;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: Props &
+  Editing & {
+    entry: ProductEntry;
+    seen: Deadline | null;
+  }) {
   const kind = kindOf(product);
   // 開いている間に日付が変わっても、見せた日と比べる。元の日がずれるため
   const [opened] = useState(today);
@@ -167,11 +145,7 @@ function DeadlineForm({
         )
       }
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       <TextField
         {...field('name')}
         label="何の期限"

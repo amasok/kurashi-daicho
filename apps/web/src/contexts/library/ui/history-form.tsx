@@ -15,20 +15,13 @@ import {
   isPriceOnly,
   toHistory,
 } from '../application/entry-input.ts';
-import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
+import { type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Confirm } from './confirm.tsx';
-import {
-  DateField,
-  EntryScreen,
-  SelectField,
-  TextField,
-  useEntryForm,
-  useStart,
-} from './fields.tsx';
+import { editable, type Editing, Moved, useEditing } from './editing.tsx';
+import { DateField, EntryScreen, SelectField, TextField, useEntryForm } from './fields.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { dateText, problemTextFor } from './messages.ts';
-import { productPath } from './navigation.ts';
-import { NotFound, useShown } from './parts.tsx';
+import { NotFound } from './parts.tsx';
 import {
   amountMistake,
   choosesDollars,
@@ -52,31 +45,15 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
 
 /** 更新か、金額の記録を、直すか消す */
 export function HistoryScreen(props: Props) {
-  const { entry, state, navigation, entryId } = props;
-  const shown = useShown();
+  const { entry, entryId } = props;
   // 2 台で重なって隠れているものは出さない
   const found = entry ? historyOf(entry.product).find(({ id }) => id === entryId) : undefined;
-  const { isMoved, saveBy } = useStart(found);
-  const back = () => {
-    navigation.goBack(entry ? productPath(entry.id) : '/');
-  };
-  if (!entry || isDeleted(entry) || entry.locked !== null) {
-    return <Missing state={state} entry={entry} navigation={navigation} onBack={back} />;
-  }
-  if (!found) return <NotFound text="この記録は見つかりません" onBack={back} />;
+  const editing = useEditing(props, found);
+  const opened = editable(entry);
+  if (!opened) return <Missing {...props} onBack={editing.onBack} />;
+  if (!found) return <NotFound text="この記録は見つかりません" onBack={editing.onBack} />;
   return (
-    <HistoryForm
-      {...props}
-      key={JSON.stringify(found)}
-      entry={entry}
-      seen={found}
-      isMoved={isMoved}
-      saveBy={saveBy}
-      onBack={back}
-      onDone={() => {
-        if (shown()) back();
-      }}
-    />
+    <HistoryForm {...props} {...editing} key={JSON.stringify(found)} entry={opened} seen={found} />
   );
 }
 
@@ -90,14 +67,11 @@ function HistoryForm({
   today,
   onBack,
   onDone,
-}: Props & {
-  entry: ProductEntry;
-  seen: HistoryEntry;
-  isMoved: boolean;
-  saveBy: ReturnType<typeof useStart>['saveBy'];
-  onBack: () => void;
-  onDone: () => void;
-}) {
+}: Props &
+  Editing & {
+    entry: ProductEntry;
+    seen: HistoryEntry;
+  }) {
   const [input, setInput] = useState<HistoryEdit>(() => historyInput(seen));
   const set = (part: Partial<HistoryEdit>) => {
     setInput((before) => ({ ...before, ...part }));
@@ -152,11 +126,7 @@ function HistoryForm({
         />
       }
     >
-      {isMoved && (
-        <p role="alert" className="note">
-          ほかの画面か端末で変わっていました。新しい内容に替えました。
-        </p>
-      )}
+      {isMoved && <Moved />}
       {isPrice && (
         <p className="aside">
           入れ間違いを直す画面です。値上げや値下げがあったときは、ここではなく、詳細の「金額が変わった」で足してください。

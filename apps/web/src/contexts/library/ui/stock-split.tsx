@@ -28,7 +28,8 @@ import {
   toStockSplit,
 } from '../application/stock-split-input.ts';
 import { UnitPrice, useCountText } from './amount.tsx';
-import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
+import { AssetScreen, type FormOf, type ScreenOf } from './asset-form.tsx';
+import { Moved } from './editing.tsx';
 import { Confirm } from './confirm.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { CountField, DateField, EntryScreen, Radios, useEntryForm } from './fields.tsx';
