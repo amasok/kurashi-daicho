@@ -1,4 +1,4 @@
-import { isAtPar, isBond, isGold, isStaleQuote, latestQuote } from './asset.ts';
+import { isAtPar, isBond, isCrypto, isGold, isStaleQuote, latestQuote } from './asset.ts';
 import { isMatured, needsRate } from './bond.ts';
 import { type CalendarDate, daysBetween } from './calendar-date.ts';
 import { plansDividends } from './dividend.ts';
@@ -41,7 +41,7 @@ export const isKeptPriced = (product: AnyProduct): boolean =>
 
 /**
  * 古いか、まだ入っていないもの。手放したものと、持ち分のないものには、何もない。
- * 金と債券には、配当の予定も会社のこともない
+ * 金と債券と暗号資産には、配当の予定も会社のこともない
  */
 export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDate): StaleItem[] {
   const { asset } = product;
@@ -50,7 +50,7 @@ export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDa
   const stale: StaleItem[] =
     needsQuotes(product, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
   if (needsRate(product, now, today)) stale.push('rate');
-  if (isGold(asset) || isBond(asset)) return stale;
+  if (isGold(asset) || isBond(asset) || isCrypto(asset)) return stale;
   if (plansDividends(product) && hasOldDividends(product, now)) stale.push('dividends');
   const { profile } = asset;
   if (!profile || Math.abs(daysBetween(profile.on, today)) >= FACTS_LIFETIME_DAYS) {

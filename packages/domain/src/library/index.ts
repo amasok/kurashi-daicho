@@ -167,6 +167,7 @@ export {
   isBarWeight,
   isAtPar,
   isBond,
+  isCrypto,
   isGold,
   isHolding,
   isKnownAssetType,
@@ -190,6 +191,17 @@ export {
   wrappersFor,
 } from './asset.ts';
 export {
+  coinPerOf,
+  hasUnits,
+  isCheapCoin,
+  priceDecimals,
+  quantityDecimals,
+  shownPrice,
+  shownQuantity,
+  storedPrice,
+  storedQuantity,
+} from './coin.ts';
+export {
   currencyOf,
   FOREIGN_TYPES,
   type ForeignType,
@@ -205,6 +217,7 @@ export {
   type AssetProblem,
   canChangeCurrency,
   canChangeType,
+  sortCrypto,
   sortForeign,
   type LotInput,
   removeLot,

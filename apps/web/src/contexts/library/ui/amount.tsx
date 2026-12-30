@@ -1,5 +1,7 @@
 import { createContext, use } from 'react';
+import { type Asset, priceDecimals, shownPrice } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
+import { currencyIn } from '../application/asset-input.ts';
 import {
   dollarText,
   everyText,
@@ -12,7 +14,11 @@ import {
 } from './messages.ts';
 
 const TEXTS = {
-  jpy: { plain: priceText, signed: signedPriceText, hidden: HIDDEN_AMOUNT },
+  jpy: {
+    plain: (value: number) => priceText(value),
+    signed: signedPriceText,
+    hidden: HIDDEN_AMOUNT,
+  },
   usd: { plain: dollarText, signed: signedDollarText, hidden: HIDDEN_DOLLARS },
 } satisfies Record<Currency, unknown>;
 
@@ -50,6 +56,19 @@ export function Amount({
       {every !== undefined && `${everyText(every)} `}
       {hidden ? masked : (isSigned ? signed : plain)(value)}
     </>
+  );
+}
+
+/** 資産の、いまの値段か買値。いくつ分かは、`pricedUnitText` で別に書く */
+export function UnitPrice({ asset, price }: { asset: Asset | undefined; price: number }) {
+  const hidden = useAmountsHidden();
+  const value = shownPrice(asset, price);
+  const digits = priceDecimals(asset);
+  // 1 枚の値段がとても安い暗号資産だけは、小数 4 桁より細かく出す
+  return digits > 4 && !hidden ? (
+    <>{priceText(value, digits)}</>
+  ) : (
+    <Amount value={value} currency={currencyIn(asset)} />
   );
 }
 

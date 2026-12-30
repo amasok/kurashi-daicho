@@ -1,4 +1,5 @@
 import {
+  type Asset,
   accepts,
   addDividendRecord,
   addLot,
@@ -28,6 +29,8 @@ import {
   heldLots,
   isEqual,
   isBond,
+  isCheapCoin,
+  isCrypto,
   isDollar,
   isGold,
   isPayoutRatio,
@@ -57,7 +60,12 @@ import {
   type RoundProblem,
   sameToAgent,
   setDividends,
+  shownPrice,
+  shownQuantity,
+  sortCrypto,
   splitLot,
+  storedPrice,
+  storedQuantity,
   type TradeProblem,
   withAsset,
   withHighDividend,
@@ -91,18 +99,46 @@ const COUNTERS: Partial<Record<string, string>> = {
   'stock-foreign': '株',
   etf: '株',
   fund: '口',
+  crypto: '枚',
 };
-/** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」「額面 100 円」 */
+/** 値段と買値と配当が、いくつ分か。「1 株」「10000 口」「1 g」「額面 100 円」「1 枚」 */
 export function pricedPer(product: Pick<AnyProduct, 'asset'>): string {
   const { asset } = product;
   if (isGold(asset)) return '1 g';
   if (isBond(asset)) return `額面 ${String(perOf(asset))} 円`;
-  return `${String(perOf(asset))} ${COUNTERS[asset?.type ?? ''] ?? 'つ'}`;
+  // 暗号資産は、記録の `per` に関係なく、1 枚を単位にして見せる
+  return `${isCrypto(asset) ? '1' : String(perOf(asset))} ${COUNTERS[asset?.type ?? ''] ?? 'つ'}`;
 }
 
 /** 海外株か ETF かを、まだ選んでいないもの。`update_product` で振り分けられる */
 export const shownUnsorted = ({ asset }: Pick<AnyProduct, 'asset'>) =>
   isUnsorted(asset) ? { typeUnsorted: true } : {};
+
+/** 記録の値段か買値を、見せる単位にする。どの道具も、値段をそのまま返さない */
+export const priceShown = (
+  asset: Asset | undefined,
+  price: number | undefined,
+): number | undefined => (price === undefined ? undefined : shownPrice(asset, price));
+
+/** 数と値段のある、渡されたもの。`null` は「空にする」 */
+interface Amounts {
+  readonly quantity?: number | undefined;
+  readonly price?: number | null | undefined;
+  readonly cost?: number | null | undefined;
+}
+/** 渡された数と値段を、記録の単位にする。その資産には細かすぎるか、大きすぎれば断る */
+export function inUnits<T extends Amounts>(
+  { asset }: Pick<AnyProduct, 'asset'>,
+  given: T,
+): T | 'too-fine' {
+  const { quantity, price, cost } = given;
+  const units = {
+    ...(quantity !== undefined && { quantity: storedQuantity(asset, quantity) }),
+    ...(typeof price === 'number' && { price: storedPrice(asset, price) }),
+    ...(typeof cost === 'number' && { cost: storedPrice(asset, cost) }),
+  };
+  return Object.values(units).includes(undefined) ? 'too-fine' : { ...given, ...units };
+}
 
 /** 債券の決まり。持っている額は入れない */
 export function shownBond({ asset }: Pick<AnyProduct, 'asset'>) {
@@ -117,7 +153,7 @@ export function shownBond({ asset }: Pick<AnyProduct, 'asset'>) {
 
 export const shownQuote = (product: AnyProduct, today: CalendarDate) => {
   const quote = latestQuote(product, today);
-  return quote && { price: quote.price, on: quote.on };
+  return quote && { price: shownPrice(product.asset, quote.price), on: quote.on };
 };
 
 /** 端数を落とした、% の数 */
@@ -207,6 +243,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
       ...{ type, ...shownUnsorted(product) },
       ...{ code, sector, region, purity, highDividend, payoutRatio },
       ...{ currency: currencyOf(asset), pricedPer: pricedPer(product) },
+      ...(isCheapCoin(asset) && { cheapCoin: true }),
       ...shownSettlement(product),
       profile: profile && { text: profile.text, on: profile.on },
       bond: shownBond(product),
@@ -215,7 +252,7 @@ export function assetOf(product: AnyProduct, today: CalendarDate, rate?: UsdRate
     quotes: quotesOf(product, today)
       .reverse()
       .slice(0, SHOWN.quotes)
-      .map(({ on, price }) => ({ on, price })),
+      .map(({ on, price }) => ({ on, price: shownPrice(asset, price) })),
     lots: figures.map(({ lot, figures: { value, cost, dollars } }) => ({
       ...shownLot(product, lot),
       ...shownPlan(product, lot.start, today),
@@ -276,12 +313,17 @@ function shownPlan(product: AnyProduct, lot: Lot, today: CalendarDate) {
 /** `quantity` と `cost` は、売買を当てた、いまの数と平均の買値 */
 export const shownLot = ({ asset }: Pick<AnyProduct, 'asset'>, lot: HeldLot) => {
   const { id, holder, account, wrapper, quantity, weight, average, boughtOn, shop, split } = lot;
+  const shown = {
+    quantity: quantity === undefined ? undefined : shownQuantity(asset, quantity),
+    cost: priceShown(asset, average),
+  };
   return {
-    ...{ id, holder, account, wrapper, quantity, weight, cost: average, boughtOn, shop },
+    ...{ id, holder, account, wrapper, ...shown, weight, boughtOn, shop },
     ...(lot.isTraded
       ? {
           startedWith: {
-            ...{ quantity: lot.start.quantity, cost: lot.start.cost },
+            quantity: shownQuantity(asset, lot.start.quantity),
+            cost: priceShown(asset, lot.start.cost),
             ...shownRate(asset, lot.start),
           },
         }
@@ -314,9 +356,11 @@ interface BondFacts {
   readonly floating?: boolean | undefined;
 }
 
+type SortedType = ForeignType | 'crypto';
+
 interface AssetFacts {
-  /** 分ける前の「海外株・ETF」を、どちらかに振り分けるときだけ */
-  readonly type?: ForeignType | undefined;
+  /** 分ける前の「海外株・ETF」を、どちらかに振り分けるか、「ほか」を暗号資産にするときだけ */
+  readonly type?: SortedType | undefined;
   readonly code?: Given<string>;
   readonly sector?: Given<string>;
   readonly region?: Given<string>;
@@ -401,6 +445,8 @@ export interface AssetToAdd extends Omit<AssetChanges, 'asset' | 'currency'> {
         readonly type: AssetType;
         /** 値段・買値・配当の通貨。なければ円 */
         readonly currency?: Currency | undefined;
+        /** 暗号資産だけ。1 枚の値段が安いので、値段を細かく持つ */
+        readonly cheapCoin?: boolean | undefined;
       })
     | undefined;
 }
@@ -415,6 +461,10 @@ export type AssetRefusal =
   | CurrencyRefusal
   /** 種類と値の組み合わせが違う */
   | 'invalid-asset'
+  /** 数か値段が、その資産では入れられないほど細かいか、大きい */
+  | 'too-fine'
+  /** 配当の記録があるので、暗号資産にできない */
+  | 'dividends-on-crypto'
   /** 振り分けのほかで、種類を変えようとした */
   | 'fixed-type'
   /** 株主優待があるので、ETF にできない */
@@ -536,10 +586,11 @@ export function withNewAsset(
   usdSenOn: UsdSenOn = NO_RATES,
 ): Product | AssetRefusal {
   if (!asset) return 'invalid-asset';
-  const { type, currency, bond: given, ...facts } = asset;
+  const { type, currency, cheapCoin, bond: given, ...facts } = asset;
   const bond = bondInput(given, undefined);
   if (isBond({ type }) !== (bond !== undefined)) return 'invalid-asset';
-  const typed = assetProblemOr(withAsset(product, { type, currency, bond }, at));
+  if (cheapCoin && !isCrypto({ type })) return 'invalid-asset';
+  const typed = assetProblemOr(withAsset(product, { type, currency, cheapCoin, bond }, at));
   return typeof typed === 'string'
     ? typed
     : applyAsset(typed, { asset: facts, ...changes }, today, at, usdSenOn);
@@ -629,11 +680,16 @@ function bondInput(
 /** 振り分けは 1 度だけ。もうその種類なら、送り直しなので、断らない */
 function sortedType(
   product: Product,
-  given: ForeignType | undefined,
+  given: SortedType | undefined,
   at: number,
 ): Product | AssetRefusal {
   const { asset } = product;
   if (given === undefined) return product;
+  if (given === 'crypto') {
+    if (asset?.type !== 'other') return isCrypto(asset) ? product : 'fixed-type';
+    if (!canChangeType(product, given)) return 'dividends-on-crypto';
+    return assetProblemOr(sortCrypto(product, at));
+  }
   if (!isUnsorted(asset)) return asset?.type === given ? product : 'fixed-type';
   if (!canChangeType(product, given)) return 'benefits-on-etf';
   return assetProblemOr(sortForeign(product, given, at));
@@ -727,13 +783,15 @@ const splitInput = ({ on, weight, quantity, into, shop, fee }: SplitToSet) => ({
 /** 渡さなかった項目は変えない */
 function editedTrade(
   product: Product,
-  change: TradeChange,
+  given: TradeChange,
   usdSenOn: UsdSenOn,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
-  const found = product.trades?.find(({ id }) => id === change.id);
+  const found = product.trades?.find(({ id }) => id === given.id);
   if (!found) return 'unknown-item';
+  const change = inUnits(product, given);
+  if (typeof change === 'string') return change;
   const { id, lotId, kind } = found;
   if (!isTradeKind(kind)) return 'invalid-asset';
   if (isAhead(change.on, today, found.on)) return 'future-date';
@@ -784,7 +842,9 @@ function editedLot(
   const found = product.lots?.find(({ id }) => id === given.id);
   if (!found) return 'unknown-item';
   const { split } = given;
-  const change = withStart(product, found, given, split !== undefined && !found.split);
+  const entered = inUnits(product, given);
+  if (typeof entered === 'string') return entered;
+  const change = withStart(product, found, entered, split !== undefined && !found.split);
   if (typeof change === 'string') return change;
   if (isAhead(change.boughtOn, today, found.boughtOn) || isAhead(split?.on, today)) {
     return 'future-date';
@@ -805,10 +865,10 @@ function editedLot(
     return 'invalid-asset';
   }
   const before = { ...input, weight: found.weight, quantity: found.quantity };
-  const entered = assetProblemOr(replaceLot(product, before, at));
-  return typeof entered === 'string'
-    ? entered
-    : withSplit(entered, found.id, { weight, quantity, split }, at);
+  const bars = assetProblemOr(replaceLot(product, before, at));
+  return typeof bars === 'string'
+    ? bars
+    : withSplit(bars, found.id, { weight, quantity, split }, at);
 }
 
 /** 分割して、受け取ったうちの一部を売っていれば、残りの本数にする */
@@ -845,11 +905,13 @@ interface Known {
 
 function addedLot(
   product: Product,
-  change: LotChange,
+  given: LotChange,
   { product: before, allowed, matched, usdSenOn }: Known,
   today: CalendarDate,
   at: number,
 ): Product | AssetRefusal {
+  const change = inUnits(product, given);
+  if (typeof change === 'string') return change;
   const { split, weight, quantity } = change;
   if (isAhead(change.boughtOn, today) || isAhead(split?.on, today)) return 'future-date';
   const input = lotInput(change, usdSenOn);

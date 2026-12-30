@@ -5,10 +5,7 @@ import {
   type HeldLot,
   heldLot,
   heldLots,
-  isBarCount,
   isDollar,
-  isGold,
-  isHolding,
   isKnownFormat,
   isSplitTaken,
   isTradeKind,
@@ -29,8 +26,15 @@ import {
   withAssumedRates,
 } from '@torisetsu/domain/library';
 import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
-import { currencyIn, readUsdRate } from './asset-input.ts';
-import { parseDecimal, parseUnitPrice, usdRateText } from './price.ts';
+import {
+  type AssetType,
+  quantityText,
+  readQuantity,
+  readUnitPrice,
+  readUsdRate,
+  unitPriceText,
+} from './asset-input.ts';
+import { usdRateText } from './price.ts';
 import { type RateEntry, rateGuide, shownRate, type ShownRate } from './rate-input.ts';
 
 // 売買の記録の入力と、履歴 (docs/assets.md の「売買の記録」)。計算は domain の `holding.ts`
@@ -86,13 +90,15 @@ export function seenTrades(
 export const canEditTrade = (product: Pick<Product, 'lots'>, trade: Trade): boolean =>
   isTradeKind(trade.kind) && !isSplitTaken(product, trade);
 
-const textOf = (value: number | undefined): string => (value === undefined ? '' : String(value));
-
-export const tradeFields = (trade: Trade | undefined, today: CalendarDate): TradeFields => ({
+export const tradeFields = (
+  trade: Trade | undefined,
+  today: CalendarDate,
+  asset?: AssetType,
+): TradeFields => ({
   kind: trade && isTradeKind(trade.kind) ? trade.kind : 'buy',
   on: trade?.on ?? today,
-  quantity: textOf(trade?.quantity),
-  price: textOf(trade?.kind === 'adjust' ? trade.cost : trade?.price),
+  quantity: quantityText(asset, trade?.quantity),
+  price: unitPriceText(asset, trade?.kind === 'adjust' ? trade.cost : trade?.price),
   usdRate: 'kept',
 });
 
@@ -150,20 +156,14 @@ export function toTrade(
   today: CalendarDate,
   before?: Trade,
 ): TradeInput | TradeMistake {
-  const shown = tradeFields(before, today);
   const on = parseCalendarDate(fields.on);
   if (!on || (on > today && on !== before?.on)) return 'on';
-  const entered = parseDecimal(fields.quantity);
-  const isCount = isGold(asset) ? isBarCount(entered) : isHolding(entered);
-  const quantity =
-    before && fields.quantity === shown.quantity ? before.quantity : isCount ? entered : undefined;
+  const quantity = readQuantity(fields.quantity, asset, before?.quantity);
   if (quantity === undefined) return 'quantity';
-  const isSame = before && fields.price === shown.price;
-  const price = isSame
-    ? (before.price ?? before.cost)
-    : fields.price.trim() === ''
+  const price =
+    fields.price.trim() === ''
       ? undefined
-      : (parseUnitPrice(fields.price, currencyIn(asset)) ?? null);
+      : (readUnitPrice(fields.price, asset, before?.price ?? before?.cost) ?? null);
   if (price === null) return 'price';
   // 値段が分からなければ、レートは使わない
   const usdSen =

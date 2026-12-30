@@ -28,6 +28,7 @@ import {
   type ProductDocument,
   type ProductFile,
   purchasesOf,
+  shownPrice,
   SPLIT_ORIGIN,
   stocksOf,
   tradeRows,
@@ -36,7 +37,7 @@ import {
   WRAPPER_NAMES,
   unknownPayments,
 } from '@torisetsu/domain/library';
-import { bondTexts, holdingText, pricedUnitText } from './asset-input.ts';
+import { bondTexts, holdingText, pricedUnitText, textOf } from './asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
 import { usdRateText } from './price.ts';
@@ -637,9 +638,9 @@ const hasUnknownMoney = (product: Product | NewerProduct) =>
 
 /** ドル建ての額は、円にしない。その日のレートで変わり、開くたびに合わなくなるため */
 const moneyText = (asset: Asset | undefined, amount: number): string =>
-  `${String(amount)} ${isDollar(asset) ? 'ドル' : '円'}`;
+  `${textOf(amount)} ${isDollar(asset) ? 'ドル' : '円'}`;
 const unitPriceText = (asset: Asset | undefined, price: number): string =>
-  `${pricedUnitText(asset)} ${moneyText(asset, price)}`;
+  `${pricedUnitText(asset)} ${moneyText(asset, shownPrice(asset, price))}`;
 /** 買った日か、売った日のレート */
 const usdSenText = (asset: Asset | undefined, sen: number | undefined): string | false =>
   isDollar(asset) && sen !== undefined && `1 ドル ${usdRateText(sen)} 円`;
@@ -709,7 +710,7 @@ function lotText({ asset }: Pick<Product, 'asset'>, lot: HeldLot): string {
     cost !== undefined && `買値 ${unitPriceText(asset, cost)}`,
     !lot.isTraded && usdSenText(asset, start.usdSen),
     lot.isTraded &&
-      `(始まりは ${[holdingText(asset, start), start.cost !== undefined && `買値 ${moneyText(asset, start.cost)}`, usdSenText(asset, start.usdSen)].filter(Boolean).join(' ')})`,
+      `(始まりは ${[holdingText(asset, start), start.cost !== undefined && `買値 ${moneyText(asset, shownPrice(asset, start.cost))}`, usdSenText(asset, start.usdSen)].filter(Boolean).join(' ')})`,
     boughtOn !== undefined && `${boughtOn} に買った`,
     shop !== undefined && oneLine(shop),
     split && `${split.on} に ${holdingText(asset, split)}から精錬分割`,

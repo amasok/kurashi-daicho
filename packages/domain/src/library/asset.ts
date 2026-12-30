@@ -25,6 +25,7 @@ export const ASSET_TYPES = [
   'fund',
   'bond',
   'gold',
+  'crypto',
   'other',
 ] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
@@ -35,6 +36,7 @@ export const ASSET_TYPE_NAMES: Readonly<Record<AssetType, string>> = {
   fund: '投資信託',
   bond: '債券',
   gold: '金',
+  crypto: '暗号資産',
   other: 'ほか',
 };
 export const isKnownAssetType = (type: string): type is AssetType =>
@@ -74,12 +76,15 @@ export const isKnownWrapper = (wrapper: string): wrapper is Wrapper =>
   WRAPPERS.some((known) => known === wrapper);
 /** 債券は、NISA と iDeCo では買えない */
 const BOND_WRAPPERS: readonly Wrapper[] = ['specific', 'general'];
-/** 選べる口座の区分。金にはない */
+/** 選べる口座の区分。金と暗号資産にはない */
 export const wrappersFor = (asset: Pick<Asset, 'type'> | undefined): readonly Wrapper[] =>
-  isGold(asset) ? [] : isBond(asset) ? BOND_WRAPPERS : WRAPPERS;
+  isGold(asset) || isCrypto(asset) ? [] : isBond(asset) ? BOND_WRAPPERS : WRAPPERS;
 
 export const isGold = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'gold';
 export const isBond = (asset: Pick<Asset, 'type'> | undefined): boolean => asset?.type === 'bond';
+/** 暗号資産。数と値段は、`coin.ts` を通して、1 枚を単位にして見せる */
+export const isCrypto = (asset: Pick<Asset, 'type'> | undefined): boolean =>
+  asset?.type === 'crypto';
 /** 株主優待があるのは、株だけ。ETF にはない */
 export const isStock = (asset: Pick<Asset, 'type'> | undefined): boolean =>
   asset?.type === 'stock-jp' || asset?.type === 'stock-foreign';
@@ -89,10 +94,12 @@ export const isAtPar = (asset: Pick<Asset, 'type' | 'bond'> | undefined): boolea
 
 /** 投資信託の値段は、10,000 口あたり */
 const FUND_UNITS = 10_000;
+/** 暗号資産の数は 0.0001 枚を 1 とし、値段は 1 枚あたり。ほかの持ち方は `coin.ts` */
+const COIN_UNITS = 10_000;
 /** 債券の数は額面 (円) で、値段は額面 100 円あたり */
 export const PAR = 100;
 export const initialPer = (type: string): number =>
-  type === 'fund' ? FUND_UNITS : type === 'bond' ? PAR : 1;
+  type === 'fund' ? FUND_UNITS : type === 'crypto' ? COIN_UNITS : type === 'bond' ? PAR : 1;
 /** 値段がいくつ分か */
 export const perOf = (asset: Pick<Asset, 'type' | 'per'> | undefined): number =>
   asset?.per ?? initialPer(asset?.type ?? '');

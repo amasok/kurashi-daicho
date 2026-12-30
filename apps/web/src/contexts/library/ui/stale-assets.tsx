@@ -1,9 +1,9 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
-import { currencyIn, priceTitle } from '../application/asset-input.ts';
+import { priceTitle } from '../application/asset-input.ts';
 import { staleAssets, staleRates } from '../application/assets.ts';
 import { askedAssets } from '../application/plan-input.ts';
 import { rateText } from '../application/price.ts';
-import { Amount } from './amount.tsx';
+import { UnitPrice } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText } from './messages.ts';
 import { askedPath, bondRatePath, MONEY_PATH, quotePath } from './navigation.ts';
@@ -45,7 +45,7 @@ export function StaleAssetsScreen({
                         {last && (
                           <>
                             {'\u3000'}前は{' '}
-                            <Amount value={last.quote.price} currency={currencyIn(product.asset)} />
+                            <UnitPrice asset={product.asset} price={last.quote.price} />
                           </>
                         )}
                       </span>

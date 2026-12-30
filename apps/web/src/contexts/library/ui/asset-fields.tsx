@@ -2,6 +2,8 @@ import {
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
   isBond,
+  isCheapCoin,
+  isCrypto,
   INITIAL_MATURITY_NOTICE,
   isDollar,
   isGold,
@@ -12,6 +14,9 @@ import {
   oneLine,
   type Lot,
   type Product,
+  hasUnits,
+  priceDecimals,
+  quantityDecimals,
   takesCurrency,
   canChangeCurrency,
   UNSORTED_NAME,
@@ -23,6 +28,7 @@ import { type ReactNode, useState } from 'react';
 import {
   type AssetFields,
   type AssetNames,
+  type AssetType,
   currencyFor,
   isRetailBond,
   type LotFields,
@@ -51,13 +57,19 @@ const TOO_LONG = `${String(MAX_ASSET_TEXT_LENGTH)} 文字までで入れてく�
 export const unitPriceHelp = (asset: AssetLike): string =>
   isDollar(asset)
     ? '「150」か「150.25」のように、小数 4 桁までのドルの数字で入れてください。'
-    : '「2650」か「2650.5」のように、小数 4 桁までの数字で入れてください。';
-type AssetLike = (Pick<AssetFields, 'type'> & { readonly currency?: Currency }) | undefined;
+    : `「2650」か「${isCheapCoin(asset) ? '0.00125' : '2650.5'}」のように、小数 ${String(priceDecimals(asset))} 桁までの数字で入れてください。`;
+/** 数の欄の書き方。金と債券は、別の文にする */
+export const quantityHelp = (asset: AssetLike): string =>
+  isCrypto(asset)
+    ? `枚数を、「2」か「0.005」のように、小数 ${String(quantityDecimals(asset))} 桁までの数字で入れてください。${quantityDecimals(asset) > 4 ? '100 万枚以上は入れられません。' : ''}`
+    : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。';
+type AssetLike = AssetType;
 /** 欄の名前に付ける通貨 */
 export const currencyName = (asset: AssetLike): string => (isDollar(asset) ? 'ドル' : '円');
 export const ASSET_MISTAKES = {
   type: '種類を選んでください。',
-  code: `証券コードは、${TOO_LONG}`,
+  cheapCoin: '1 枚の値段を選んでください。',
+  code: `コードか記号は、${TOO_LONG}`,
   isUnsorted: '種類を選んでください。',
   currency: '通貨を選んでください。',
   sector: `セクターは、${TOO_LONG}`,
@@ -79,7 +91,7 @@ export const lotMistakes = (asset: AssetLike) =>
       ? '本数を、「3」のように数字で入れてください。'
       : isBond(asset)
         ? '額面を、「1000000」のように数字で入れてください。'
-        : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
+        : quantityHelp(asset),
     weight: '1 本の重さを、「100」のように g の数字で入れてください。',
     cost: `買値は、${unitPriceHelp(asset)}`,
     usdRate: RATE_MISTAKE,
@@ -91,7 +103,8 @@ export const quoteMistakes = (asset: AssetLike) => ({
   price: `値段は、${unitPriceHelp(asset)}`,
 });
 
-const accountName = (asset: AssetLike): string => (isGold(asset) ? '保管場所' : '証券口座');
+const accountName = (asset: AssetLike): string =>
+  isGold(asset) ? '保管場所' : isCrypto(asset) ? '取引所・ウォレット' : '証券口座';
 
 export const wrapperText = (wrapper: string): string =>
   isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper);
@@ -184,6 +197,10 @@ export function AssetFieldset({
       )}
       {isGold(value) ? (
         <TextField {...text('purity')} label="純度" placeholder="例：99.99%" />
+      ) : isCrypto(value) ? (
+        <CoinFieldset {...{ value, field, before, onChange }}>
+          <TextField {...text('code')} label="記号" placeholder="例：BTC" />
+        </CoinFieldset>
       ) : isBond(value) ? (
         <BondFieldset {...{ value, field, vaultId, onChange }}>
           {!isRetailBond(value) && (
@@ -254,6 +271,63 @@ function CurrencyChoice({
           ? '買値か値段か配当が入っているので、通貨は替えられません。ほかの通貨の分は、別の銘柄として足します。'
           : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : '海外のものは、円に直した値段を入れます。'}買値や値段を入れた後は、替えられません。`}
       </p>
+    </>
+  );
+}
+
+/** 秘密鍵などを入れさせない。暗号資産の登録と、持ち分の画面に出す */
+const NO_SECRETS =
+  '秘密鍵と、復元用の単語（シードフレーズ）は、メモも含めて、どこにも入れないでください。';
+
+/** 暗号資産のこと。数と値段を何桁まで入れられるかは、はじめに決め、入れた後は替えられない */
+function CoinFieldset({
+  value,
+  field,
+  before,
+  onChange,
+  children,
+}: {
+  value: AssetFields;
+  field: FieldOf;
+  before: Product | null;
+  onChange: (part: Partial<AssetFields>) => void;
+  children: ReactNode;
+}) {
+  const isFixed = before !== null && hasUnits(before);
+  return (
+    <>
+      {children}
+      {isFixed ? (
+        !isCrypto(before.asset) && (
+          <p className="aside">
+            いままでの数・値段・売買は、そのまま残ります。これからも、数は小数 4
+            桁までです。「ほか」には戻せません。
+          </p>
+        )
+      ) : (
+        <>
+          <Radios
+            {...field('cheapCoin')}
+            legend="1 枚の値段"
+            value={value.cheapCoin ? 'cheap' : 'fine'}
+            options={[
+              ['fine', '1 円以上'],
+              ['cheap', '1 円未満'],
+            ]}
+            onChange={(chosen) => {
+              onChange({ cheapCoin: chosen === 'cheap' });
+            }}
+          />
+          <p className="aside">
+            {value.cheapCoin
+              ? '値段は小数 10 桁まで、枚数は小数 4 桁まで入れられます。'
+              : '枚数は、小数 8 桁まで入れられます。100 万枚以上持っているなら「1 円未満」にします。'}
+            持ち分や値段を入れた後は、替えられません。
+          </p>
+        </>
+      )}
+      {/* 登録のときは、すぐ下の持ち分の欄に出る */}
+      {before && <p className="aside">{NO_SECRETS}</p>}
     </>
   );
 }
@@ -425,7 +499,7 @@ export function LotFieldset({
   before,
   onChange,
 }: {
-  asset: Pick<AssetFields, 'type'> & { readonly per?: number; readonly currency?: Currency };
+  asset: NonNullable<AssetType>;
   value: LotFields;
   field: FieldOf;
   names: AssetNames;
@@ -482,10 +556,16 @@ export function LotFieldset({
       <TextField
         {...set('account')}
         label={accountName(asset)}
-        placeholder={hasBars ? '例：貸金庫' : undefined}
+        placeholder={hasBars ? '例：貸金庫' : isCrypto(asset) ? '例：自分のウォレット' : undefined}
         maxLength={MAX_ASSET_TEXT_LENGTH}
         suggestions={names.accounts}
-        hint={hasBars ? '番号は入れません。' : '証券会社の名前です。口座の番号は入れません。'}
+        hint={
+          hasBars
+            ? '番号は入れません。'
+            : isCrypto(asset)
+              ? `名前だけを入れます。${NO_SECRETS}`
+              : '証券会社の名前です。口座の番号は入れません。'
+        }
       />
       {hasBars ? (
         <>
@@ -503,21 +583,23 @@ export function LotFieldset({
         </>
       ) : (
         <>
-          <Radios
-            {...field('wrapper')}
-            legend="口座の区分"
-            value={value.wrapper}
-            options={[
-              ...wrappers.map((wrapper) => [wrapper, WRAPPER_NAMES[wrapper]] as const),
-              ...(value.wrapper === '' || wrappers.some((wrapper) => wrapper === value.wrapper)
-                ? []
-                : [[value.wrapper, wrapperText(value.wrapper)] as const]),
-              ['', '決めない'],
-            ]}
-            onChange={(wrapper) => {
-              onChange({ wrapper });
-            }}
-          />
+          {wrappers.length > 0 && (
+            <Radios
+              {...field('wrapper')}
+              legend="口座の区分"
+              value={value.wrapper}
+              options={[
+                ...wrappers.map((wrapper) => [wrapper, WRAPPER_NAMES[wrapper]] as const),
+                ...(value.wrapper === '' || wrappers.some((wrapper) => wrapper === value.wrapper)
+                  ? []
+                  : [[value.wrapper, wrapperText(value.wrapper)] as const]),
+                ['', '決めない'],
+              ]}
+              onChange={(wrapper) => {
+                onChange({ wrapper });
+              }}
+            />
+          )}
           {isAtPar && !hadCost ? (
             quantity
           ) : (

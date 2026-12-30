@@ -4,6 +4,7 @@ import {
   heldLot,
   isAtPar,
   isBond,
+  isCrypto,
   isDollar,
   isGold,
   oneLine,
@@ -13,7 +14,7 @@ import {
   type TradeKind,
 } from '@torisetsu/domain/library';
 import { useState } from 'react';
-import { currencyIn, holdingText, pricedUnitText, unitOf } from '../application/asset-input.ts';
+import { holdingText, pricedUnitText, unitOf } from '../application/asset-input.ts';
 import type { WriteProblem } from '../application/state.ts';
 import {
   canEditTrade,
@@ -28,8 +29,8 @@ import {
   shownTradeRate,
   withShownTradeRate,
 } from '../application/trade-input.ts';
-import { Amount, Dollars, useCountText } from './amount.tsx';
-import { currencyName, unitPriceHelp } from './asset-fields.tsx';
+import { Amount, Dollars, UnitPrice, useCountText } from './amount.tsx';
+import { currencyName, quantityHelp, unitPriceHelp } from './asset-fields.tsx';
 import { AssetScreen, type FormOf, Moved, type ScreenOf } from './asset-form.tsx';
 import { Confirm } from './confirm.tsx';
 import {
@@ -105,7 +106,7 @@ function TradeForm({
   const { lot } = from;
   const [tradeId] = useState(() => before?.id ?? careId(crypto.randomUUID()));
   const [input, setInput] = useState<TradeFields>(() => ({
-    ...tradeFields(before, today),
+    ...tradeFields(before, today, asset),
     // 精錬分割した持ち分には、買い足せない
     ...(!before && lot.split && { kind: 'sell' as const }),
   }));
@@ -135,7 +136,7 @@ function TradeForm({
         ? '本数を、「3」のように数字で入れてください。'
         : isBond(asset)
           ? '額面を、「1000000」のように数字で入れてください。'
-          : '数を、「100」か「0.5」のように、小数 4 桁までの数字で入れてください。',
+          : quantityHelp(asset),
       price: `${kind === 'adjust' ? '平均の買値' : '値段'}は、${unitPriceHelp(asset).replace('入れてください', '入れるか、空にしてください')}`,
       usdRate: RATE_MISTAKE,
     },
@@ -283,7 +284,7 @@ function TradeForm({
       )}
       <p className="aside">
         {kind === 'adjust'
-          ? `証券会社の画面と数がずれたときに使います。これより前の売買は、記録には残りますが、計算には使いません。`
+          ? `${isCrypto(asset) ? '取引所やウォレット' : '証券会社'}の画面と数がずれたときに使います。これより前の売買は、記録には残りますが、計算には使いません。`
           : '目安の計算なので、手数料と税は入れません。'}
       </p>
       {!before && hasBars && !lot.split && kind === 'buy' && (
@@ -328,7 +329,7 @@ function Holding({ lot, product: { asset } }: { lot: HeldLot; product: Pick<Prod
       </span>
       {average !== undefined && (
         <span className="whole">
-          平均の買値 <Amount value={average} currency={currencyIn(asset)} />
+          平均の買値 <UnitPrice asset={asset} price={average} />
         </span>
       )}
     </>

@@ -8,6 +8,7 @@ import {
   isGold,
   type Lot,
   type Product,
+  shownQuantity,
 } from '@torisetsu/domain/library';
 import { type Currency, rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import {
@@ -15,6 +16,8 @@ import {
   assetProblemOr,
   currencyProblem,
   holdsAsset,
+  inUnits,
+  priceShown,
   shownLot,
 } from './assets.ts';
 import { newCareId } from './care.ts';
@@ -116,12 +119,14 @@ async function ratesFor(
 function planOf(
   product: Product,
   sealed: SealedProduct,
-  input: TradeToRecord,
+  given: TradeToRecord,
   at: number,
   today: CalendarDate,
   { usdSen, now }: UsedRates,
   show: ShowPrices,
 ): TradePlan {
+  const input = inUnits(product, given);
+  if (typeof input === 'string') return { refusal: input };
   const { kind, quantity, price, weight, currency, usdRate } = input;
   const wrong = currencyProblem(product, currency, (price ?? usdRate) !== undefined);
   if (wrong) return { refusal: wrong };
@@ -146,7 +151,12 @@ function planOf(
     const isSame = price === undefined || unsure.some((each) => each.price === price);
     const status = isSame ? 'duplicate' : 'unpriced-duplicate';
     return {
-      answer: { status, duplicates, lot: shownLot(product, heldLot(product, lot)), ...shown },
+      answer: {
+        status,
+        duplicates: duplicates.map((each) => shownDuplicate(product, each)),
+        lot: shownLot(product, heldLot(product, lot)),
+        ...shown,
+      },
     };
   }
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
@@ -164,6 +174,14 @@ interface Duplicate {
   readonly quantity: number;
   readonly price?: number | undefined;
 }
+
+const shownDuplicate = (
+  { asset }: Pick<Product, 'asset'>,
+  { quantity, price, ...each }: Duplicate,
+): Duplicate => ({
+  ...each,
+  ...{ quantity: shownQuantity(asset, quantity), price: priceShown(asset, price) },
+});
 
 /** 同じ日に、同じ数だけ、同じことをした記録。値段は、同じか、どちらかが分からないもの */
 function duplicatesOf(

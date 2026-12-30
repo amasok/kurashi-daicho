@@ -141,7 +141,7 @@ export function AssetScopeField({
   const id = useId();
   return (
     <fieldset className="permissions">
-      <legend>資産（株・投資信託・債券・金など）を見せる範囲</legend>
+      <legend>資産（株・投資信託・債券・金・暗号資産など）を見せる範囲</legend>
       {options.map((scope) => (
         <div className="choice" key={scope}>
           <input

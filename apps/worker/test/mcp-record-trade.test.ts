@@ -220,7 +220,7 @@ describe('record_trade', () => {
       [{ ...BUY, price: undefined }, 'priceUnknown'],
       [{ ...BUY, priceUnknown: true }, 'どちらか片方'],
       [{ ...BUY, quantity: 0 }, 'quantity'],
-      [{ ...BUY, quantity: 0.00001 }, 'quantity'],
+      [{ ...BUY, quantity: 0.000000001 }, 'quantity'],
       [{ ...BUY, kind: 'adjust' }, 'kind'],
       [{ ...BUY, lotId: LOT }, 'lotId'],
       [{ ...BUY, holder: undefined, lotId: '<img>' }, 'lotId'],

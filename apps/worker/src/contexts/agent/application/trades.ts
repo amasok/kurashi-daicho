@@ -2,11 +2,13 @@ import {
   heldLot,
   isDollar,
   isTradeKind,
+  shownQuantity,
   type Lot,
   type TradeRow,
   tradeRows,
   type TradeSum,
 } from '@torisetsu/domain/library';
+import { priceShown } from './assets.ts';
 import { shownRate } from './rates.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -37,7 +39,11 @@ const rowOf =
     const { id, lotId, on, kind, quantity, price, cost, weight, from } = item.trade;
     // 記録の文字は、決まったもののほかは渡さない
     const origin = TRADE_ORIGINS.find((each) => each === from);
-    const shown = { id, lotId, on, kind, quantity, price, cost, weight, from: origin };
+    const shown = {
+      ...{ id, lotId, on, kind, quantity: shownQuantity(asset, quantity) },
+      ...{ price: priceShown(asset, price), cost: priceShown(asset, cost) },
+      ...{ weight, from: origin },
+    };
     if (!isDollar(asset)) return [{ ...shown, gain }];
     return [
       {

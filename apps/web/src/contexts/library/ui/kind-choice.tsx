@@ -12,7 +12,7 @@ const EXAMPLES: Record<Kind, string> = {
   contract: 'サブスク・保険・ローン',
   person: '免許・パスポート',
   supply: '洗剤・電池・紙類',
-  asset: '株・投資信託・債券・金',
+  asset: '株・投資信託・債券・金・暗号資産',
   todo: '植木に水をやる',
 };
 

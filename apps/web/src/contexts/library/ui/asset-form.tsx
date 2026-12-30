@@ -6,6 +6,7 @@ import {
   isBarWeight,
   isAtPar,
   isBond,
+  isCrypto,
   isDollar,
   isGold,
   kindOf,
@@ -47,7 +48,7 @@ import {
 } from '../application/asset-input.ts';
 import { parseDecimal, rateText } from '../application/price.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
-import { Amount, useAmountsHidden } from './amount.tsx';
+import { Amount, UnitPrice, useAmountsHidden } from './amount.tsx';
 import { currencyName, LotFieldset, lotMistakes, quoteMistakes } from './asset-fields.tsx';
 import { profileName } from './asset.tsx';
 import { Confirm } from './confirm.tsx';
@@ -173,7 +174,7 @@ function LotForm({
   const hidden = useAmountsHidden();
   const before = seen?.split;
   const [lotId] = useState(() => seen?.id ?? careId(crypto.randomUUID()));
-  const [input, setInput] = useState(() => lotFields(seen));
+  const [input, setInput] = useState(() => lotFields(seen, asset));
   const { rates } = useUsdRates(isDollar(asset));
   const [split, setSplit] = useState(() => before && splitFields(before, seen.quantity));
   const [together, setTogether] = useState<Together | null>(null);
@@ -489,7 +490,9 @@ function SplitForm({
 /** 分割の前と後の、重さの違い */
 function SplitWeight({ input, lot }: { input: SplitPlanFields; lot: Pick<Lot, 'weight'> }) {
   const hidden = useAmountsHidden();
-  const [weight, into, count] = [input.weight, input.into, input.count].map(parseDecimal);
+  const [weight, into, count] = [input.weight, input.into, input.count].map((text) =>
+    parseDecimal(text),
+  );
   if (!isBarWeight(weight) || !isBarWeight(into) || !isBarWeight(count)) return null;
   const [after, before] = [totalWeight(weight, into), totalWeight(lot.weight ?? 0, count)];
   const less = Number((before - after).toFixed(4));
@@ -540,7 +543,7 @@ function QuoteForm({
 }: FormOf<Quote | undefined>) {
   const { asset, quotes = [] } = product;
   const currency = currencyIn(asset);
-  const [input, setInput] = useState(() => quoteFields(seen, today));
+  const [input, setInput] = useState(() => quoteFields(seen, today, asset));
   const finish = (problem: WriteProblem | null) => {
     if (!problem) onDone();
     return problem;
@@ -597,7 +600,7 @@ function QuoteForm({
           <strong>{calledName(product)}</strong>
           {last && (
             <span className="aside">
-              前は <Amount value={last.price} currency={currency} />（{dateText(last.on)}）
+              前は <UnitPrice asset={asset} price={last.price} />（{dateText(last.on)}）
             </span>
           )}
         </p>
@@ -612,9 +615,11 @@ function QuoteForm({
             ? '店の買取価格 (売るときの値段) を入れます。'
             : asset?.type === 'stock-jp' || currency === 'usd'
               ? undefined
-              : isBond(asset)
-                ? '額面 100 円あたりの値段です。外国の債券は、円にした値段を入れます。'
-                : '海外のものは、円にした値段を入れます。'
+              : isCrypto(asset)
+                ? '取引所の、円での値段を入れます。'
+                : isBond(asset)
+                  ? '額面 100 円あたりの値段です。外国の債券は、円にした値段を入れます。'
+                  : '海外のものは、円にした値段を入れます。'
         }
       />
       <DateField
@@ -625,7 +630,7 @@ function QuoteForm({
       />
       {same && (
         <p className="aside">
-          この日の値段は、もう <Amount value={same.price} currency={currency} />{' '}
+          この日の値段は、もう <UnitPrice asset={asset} price={same.price} />{' '}
           が入っています。保存すると、置き換えます。
         </p>
       )}

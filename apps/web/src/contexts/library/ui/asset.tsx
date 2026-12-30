@@ -32,16 +32,19 @@ import {
   nextRound,
   oneBarOf,
   oneLine,
+  priceDecimals,
   type Quote,
   quotesOf,
   rateGaps,
   type Round,
   runningPlanOf,
+  shownPrice,
   SPLIT_ORIGIN,
   totalWeight,
   type TradeRow,
   tradeRows,
   withAssumedRates,
+  wrappersFor,
   assetPriceOf,
 } from '@torisetsu/domain/library';
 import { type Currency, latestRate } from '@torisetsu/domain/rates';
@@ -64,7 +67,7 @@ import { rateText as yearlyRateText, usdRateText } from '../application/price.ts
 import { rateGuide } from '../application/rate-input.ts';
 import { isDisposed, type ProductEntry } from '../application/state.ts';
 import { canEditTrade, type TradeMark, tradeMarks, tradeName } from '../application/trade-input.ts';
-import { AboutYen, Amount, Dollars, useAmountsHidden, useCountText } from './amount.tsx';
+import { AboutYen, Amount, Dollars, UnitPrice, useAmountsHidden, useCountText } from './amount.tsx';
 import type { AssetChartProps } from './asset-chart.tsx';
 import { wrapperText } from './asset-fields.tsx';
 import { Benefits } from './benefits.tsx';
@@ -727,7 +730,7 @@ function StartDetails({
       {cost !== undefined && !split && (
         <span className="whole">
           {SPACE}
-          <Amount value={cost} currency={currencyIn(asset)} />
+          <UnitPrice asset={asset} price={cost} />
           {isDollar(asset) && usdSen !== undefined && rateAside(usdSen, by)}
         </span>
       )}
@@ -773,7 +776,6 @@ function TradeDetails({
     countText(holdingText(asset, { quantity: count, ...(weight !== undefined && { weight }) }));
   const price = 'trade' in item ? (item.trade.price ?? item.trade.cost) : undefined;
   const usdSen = 'trade' in item && isDollar(asset) ? item.trade.usdSen : undefined;
-  const currency = currencyIn(asset);
   return (
     <>
       <span className="whole">
@@ -783,7 +785,7 @@ function TradeDetails({
         <span className="whole">
           {SPACE}
           {'trade' in item && item.trade.kind === 'adjust' && '平均 '}
-          <Amount value={price} currency={currency} />
+          <UnitPrice asset={asset} price={price} />
           {usdSen !== undefined && 'trade' in item && rateAside(usdSen, assumed.get(item.trade))}
         </span>
       )}
@@ -795,7 +797,7 @@ function TradeDetails({
           <span className="whole">→ {text(quantity)}</span>
           {average !== undefined && quantity !== 0 && (
             <span className="whole">
-              {SPACE}平均 <Amount value={average} currency={currency} />
+              {SPACE}平均 <UnitPrice asset={asset} price={average} />
             </span>
           )}
         </>
@@ -819,7 +821,9 @@ function LotCard({ entry: { product }, lot, price, usdSen, assumed }: CardProps)
   const { value: yen, cost: yenCost, dollars } = lotFigures(product, lot, price, usdSen);
   const { value, cost } = dollars ?? { value: yen, cost: yenCost };
   const { account, wrapper, boughtOn } = lot;
-  const place = [account && oneLine(account), wrapper && wrapperText(wrapper)]
+  // 「ほか」から替えたものには、暗号資産では使わない区分が残っていることがある
+  const kept = wrappersFor(asset).length > 0 ? wrapper : undefined;
+  const place = [account && oneLine(account), kept && wrapperText(kept)]
     .filter(Boolean)
     .join(SPACE);
   const isEmpty = isEmptied(lot);
@@ -871,8 +875,7 @@ function LotCard({ entry: { product }, lot, price, usdSen, assumed }: CardProps)
           <>
             {SPACE}
             <span className="whole">
-              {lot.isTraded && '平均の'}買値{' '}
-              <Amount value={lot.average} currency={currencyIn(asset)} />
+              {lot.isTraded && '平均の'}買値 <UnitPrice asset={asset} price={lot.average} />
             </span>
           </>
         )}
@@ -1074,7 +1077,7 @@ function Quotes(props: SectionProps) {
       {latest ? (
         <p className="asset-price">
           <strong>
-            <Amount value={latest.price} currency={currencyIn(asset)} />
+            <UnitPrice asset={asset} price={latest.price} />
           </strong>
           <span>
             {isGold(asset) && '買取価格、'}
@@ -1086,9 +1089,13 @@ function Quotes(props: SectionProps) {
       )}
       <Chart
         title={title}
-        quotes={quotesOf(product, today)}
+        quotes={quotesOf(product, today).map((quote) => ({
+          ...quote,
+          price: shownPrice(asset, quote.price),
+        }))}
         marks={tradeMarks(product)}
         currency={currencyIn(asset)}
+        digits={priceDecimals(asset)}
       />
       {isGold(asset) && (
         <p className="aside">売るときの値段で計算します。店で買うときの値段とは違います。</p>
@@ -1103,7 +1110,7 @@ function Quotes(props: SectionProps) {
                 to={canEdit ? quotePath(entry.id, quote.on) : null}
                 Link={navigation.Link}
                 title={dateText(quote.on)}
-                amount={<Amount value={quote.price} currency={currencyIn(asset)} />}
+                amount={<UnitPrice asset={asset} price={quote.price} />}
               />
             ))}
           </ul>
@@ -1122,6 +1129,7 @@ function Chart(props: {
   quotes: readonly Quote[];
   marks: readonly TradeMark[];
   currency: Currency;
+  digits: number;
 }) {
   const hidden = useAmountsHidden();
   const [Loaded, setLoaded] = useState(() => loaded);

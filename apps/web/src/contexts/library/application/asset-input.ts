@@ -7,6 +7,7 @@ import {
   bondOf,
   type CalendarDate,
   canChangeCurrency,
+  coinPerOf,
   currencyOf,
   type HeldLot,
   heldLots,
@@ -15,9 +16,10 @@ import {
   isBarWeight,
   isBond,
   isBondRate,
+  isCheapCoin,
+  isCrypto,
   isDollar,
   isGold,
-  isHolding,
   isUnsorted,
   kindOf,
   type Lot,
@@ -26,12 +28,18 @@ import {
   namesOf,
   parseCalendarDate,
   perOf,
+  priceDecimals,
   type Product,
+  quantityDecimals,
   type Quote,
+  shownPrice,
+  shownQuantity,
   type Split,
   type SplitInput,
   type SplitPlan,
   splitSourceOf,
+  storedPrice,
+  storedQuantity,
   takesCurrency,
   totalWeight,
   wrappersFor,
@@ -39,9 +47,9 @@ import {
 import type { Currency, UsdRate } from '@torisetsu/domain/rates';
 import {
   parseDecimal,
+  parseMoney,
   parsePrice,
   parseRate,
-  parseUnitPrice,
   parseUsdRate,
   rateText,
   usdRateText,
@@ -59,6 +67,8 @@ export type AssetFields = Readonly<
     readonly isUnsorted: boolean;
     /** 選べない種類でも、選び直したときのために持っておく。使うかどうかは `type` で決める */
     readonly currency: Currency;
+    /** 暗号資産だけ。1 枚の値段が安いので、値段を細かく、枚数を大きく入れられるようにする */
+    readonly cheapCoin: boolean;
   };
 /** 債券のこと */
 export interface BondFields {
@@ -94,7 +104,13 @@ export type QuoteFields = Readonly<Record<'on' | 'price', string>>;
 export const isAsset = ({ product }: Pick<ProductEntry, 'product'>): boolean =>
   kindOf(product) === 'asset';
 
-const textOf = (value: number | undefined): string => (value === undefined ? '' : String(value));
+/** 欄に入れておく文。とても小さい数も、「1e-8」のようにしない */
+export const textOf = (value: number | undefined): string => {
+  const text = value === undefined ? '' : String(value);
+  return value !== undefined && text.includes('e-')
+    ? value.toFixed(10).replace(/\.?0+$/, '')
+    : text;
+};
 
 /** 触っていない欄は、範囲を外れた値でも、前のまま残す */
 const read = (
@@ -117,6 +133,7 @@ export const assetFields = (asset: Asset | undefined): AssetFields => ({
   type: asset?.type ?? 'stock-jp',
   isUnsorted: isUnsorted(asset),
   currency: currencyOf(asset) ?? 'jpy',
+  cheapCoin: isCheapCoin(asset),
   code: asset?.code ?? '',
   sector: asset?.sector ?? '',
   region: asset?.region ?? '',
@@ -214,6 +231,11 @@ export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetIn
     ...(fields.type === 'stock-foreign' && { typeChosen: !fields.isUnsorted }),
     ...(takesCurrency(fields) && { currency: fields.currency }),
     ...(typeof bond === 'object' && { bond }),
+    // 直していなければ渡さない。4 桁までの持ち方のままのものを、替えようとしたことにしないため
+    ...(isCrypto(fields) &&
+      !(isCrypto(before) && fields.cheapCoin === isCheapCoin(before)) && {
+        cheapCoin: fields.cheapCoin,
+      }),
     ...toTexts(fields, before),
   };
 };
@@ -227,8 +249,10 @@ const toTexts = (fields: AssetFields, before: Asset | undefined) => ({
     : {
         ...(isRetailBond(fields)
           ? { code: before?.code, region: before?.region }
-          : { code: fields.code, region: fields.region }),
-        sector: isBond(fields) ? before?.sector : fields.sector,
+          : isCrypto(fields)
+            ? { code: fields.code, region: before?.region }
+            : { code: fields.code, region: fields.region }),
+        sector: isBond(fields) || isCrypto(fields) ? before?.sector : fields.sector,
         purity: before?.purity,
       }),
 });
@@ -245,13 +269,40 @@ export const assetMistake = (
   return typeof bond === 'string' ? bond : null;
 };
 
-export const lotFields = (lot?: Lot): LotFields => ({
+/** 選んでいる途中の銘柄の、数と値段の読み方 */
+export const enteredAsset = (fields: AssetFields): AssetUnits & Pick<Asset, 'type'> => ({
+  ...{ type: fields.type, currency: fields.currency, code: fields.code },
+  ...(isCrypto(fields) && { per: coinPerOf(fields.cheapCoin) }),
+});
+
+/** 記録の数を、欄に入れておく文にする */
+export const quantityText = (asset: AssetType, quantity: number | undefined): string =>
+  textOf(quantity && shownQuantity(asset, quantity));
+/** 記録の値段を、欄に入れておく文にする */
+export const unitPriceText = (asset: AssetType, price: number | undefined): string =>
+  textOf(price && shownPrice(asset, price));
+
+/** 数の欄を、記録の数にする。読めないか、範囲の外なら undefined */
+export function readQuantity(text: string, asset: AssetType, before?: number): number | undefined {
+  if (before !== undefined && text === quantityText(asset, before)) return before;
+  const entered = parseDecimal(text, quantityDecimals(asset));
+  if (isGold(asset)) return isBarCount(entered) ? entered : undefined;
+  return entered === undefined ? undefined : storedQuantity(asset, entered);
+}
+/** 値段の欄を、記録の値段にする。読めないか、範囲の外なら undefined */
+export function readUnitPrice(text: string, asset: AssetType, before?: number): number | undefined {
+  if (before !== undefined && text === unitPriceText(asset, before)) return before;
+  const entered = parseMoney(text, currencyIn(asset), priceDecimals(asset));
+  return entered === undefined ? undefined : storedPrice(asset, entered);
+}
+
+export const lotFields = (lot?: Lot, asset?: AssetType): LotFields => ({
   holder: lot?.holder ?? '',
   account: lot?.account ?? '',
   wrapper: lot?.wrapper ?? '',
-  quantity: textOf(lot?.quantity),
+  quantity: quantityText(asset, lot?.quantity),
   weight: textOf(lot?.weight),
-  cost: textOf(lot?.cost),
+  cost: unitPriceText(asset, lot?.cost),
   boughtOn: lot?.boughtOn ?? '',
   shop: lot?.shop ?? '',
   usdRate: 'kept',
@@ -280,24 +331,24 @@ export const isBlankLot = (
     quantity,
     cost,
     boughtOn,
-    ...(isGold(asset) ? [weight, shop] : [wrapper]),
+    ...(isGold(asset) ? [weight, shop] : wrappersFor(asset).length > 0 ? [wrapper] : []),
   ].every((text) => text.trim() === '');
 
-type AssetType = Pick<Asset, 'type' | 'currency'> | undefined;
+/** 数と値段の読み方と、数の単位を決めるもの */
+type AssetUnits = Partial<Pick<Asset, 'currency' | 'per' | 'code'>>;
+export type AssetType = (Pick<Asset, 'type'> & AssetUnits) | undefined;
 
 export const currencyIn = (asset: AssetType): Currency => (isDollar(asset) ? 'usd' : 'jpy');
 
 function readLot(fields: LotFields, asset: AssetType, before: Lot | undefined) {
   const hasBars = isGold(asset);
   return {
-    quantity: read(fields.quantity, before?.quantity, (text) => {
-      const quantity = parseDecimal(text);
-      return (hasBars ? isBarCount(quantity) : isHolding(quantity)) ? quantity : undefined;
-    }),
+    quantity: readQuantity(fields.quantity, asset, before?.quantity),
     weight: hasBars ? readWeight(fields.weight, before?.weight) : before?.weight,
-    cost: readOptional(fields.cost, before?.cost, (text) =>
-      parseUnitPrice(text, currencyIn(asset)),
-    ),
+    cost:
+      fields.cost.trim() === ''
+        ? undefined
+        : (readUnitPrice(fields.cost, asset, before?.cost) ?? null),
     usdSen: isDollar(asset) ? readUsdRate(fields.usdRate, before?.usdSen) : undefined,
     boughtOn: dateOrBlank(fields.boughtOn),
   };
@@ -336,7 +387,12 @@ export function lotMistake(
   if (isGold(asset) && weight === undefined) return 'weight';
   // 種類を替えると、選べない区分が残ることがある
   const isOffered = wrappersFor(asset).some((wrapper) => wrapper === fields.wrapper);
-  if (!isGold(asset) && fields.wrapper !== '' && !isOffered && fields.wrapper !== before?.wrapper) {
+  if (
+    wrappersFor(asset).length > 0 &&
+    fields.wrapper !== '' &&
+    !isOffered &&
+    fields.wrapper !== before?.wrapper
+  ) {
     return 'wrapper';
   }
   if (quantity === undefined) return 'quantity';
@@ -360,8 +416,8 @@ export function toLot(
   const { holder, account, wrapper, shop } = fields;
   return {
     ...{ id, quantity, weight, cost, usdSen, boughtOn, holder, account },
-    // 金に口座の区分はなく、店は金だけで聞く
-    wrapper: (isGold(asset) ? before?.wrapper : wrapper) || undefined,
+    // 金と暗号資産に口座の区分はなく、店は金だけで聞く
+    wrapper: (wrappersFor(asset).length === 0 ? before?.wrapper : wrapper) || undefined,
     shop: isGold(asset) ? shop : before?.shop,
   };
 }
@@ -440,9 +496,13 @@ export function toSplitPlan(
   return { id: lot.id, on, shop: fields.shop, fee, count, weight, into };
 }
 
-export const quoteFields = (quote: Quote | undefined, today: CalendarDate): QuoteFields => ({
+export const quoteFields = (
+  quote: Quote | undefined,
+  today: CalendarDate,
+  asset?: AssetType,
+): QuoteFields => ({
   on: quote?.on ?? today,
-  price: textOf(quote?.price),
+  price: unitPriceText(asset, quote?.price),
 });
 
 /** @returns 決まりに合わなければ、直してもらう欄 */
@@ -453,9 +513,7 @@ export function toQuote(
   before?: Quote,
 ): Pick<Quote, 'on' | 'price'> | keyof QuoteFields {
   const on = parseCalendarDate(fields.on);
-  const price = read(fields.price, before?.price, (text) =>
-    parseUnitPrice(text, currencyIn(asset)),
-  );
+  const price = readUnitPrice(fields.price, asset, before?.price);
   if (!on || (on > today && on !== before?.on)) return 'on';
   return price === undefined ? 'price' : { on, price };
 }
@@ -469,7 +527,7 @@ export interface AssetNames {
   readonly regions: readonly string[];
 }
 
-/** 金の保管場所と、証券会社は混ぜない */
+/** 金の保管場所と、証券会社と、暗号資産の取引所は混ぜない */
 export function assetNamesIn(
   entries: readonly ProductEntry[],
   vaultId: string | undefined,
@@ -480,7 +538,10 @@ export function assetNamesIn(
     .map(({ product }) => product);
   const lots = products.flatMap((product) => product.lots ?? []);
   const like = products
-    .filter((product) => isGold(product.asset) === isGold(asset))
+    .filter(
+      (product) =>
+        isGold(product.asset) === isGold(asset) && isCrypto(product.asset) === isCrypto(asset),
+    )
     .flatMap((product) => product.lots ?? []);
   const sorted = (names: readonly (string | undefined)[]) =>
     namesOf(names).sort((a, b) => a.localeCompare(b, 'ja'));
@@ -539,8 +600,8 @@ export function goldPurchases(product: Held): GoldPurchase[] {
   );
 }
 
-const count = (value: number): string =>
-  value.toLocaleString('ja-JP', { maximumFractionDigits: 4 });
+const count = (value: number, digits = 4): string =>
+  value.toLocaleString('ja-JP', { maximumFractionDigits: digits });
 
 /** 「1 kg」「100 g」 */
 export const weightText = (weight: number): string =>
@@ -558,13 +619,20 @@ const UNITS: Partial<Record<string, string>> = {
   bond: '円',
   gold: '本',
 };
-/** 数の単位。分からなければ空 */
-export const unitOf = (asset: AssetType): string => UNITS[asset?.type ?? ''] ?? '';
+/** 数の後に書ける、短い記号 */
+const COIN_SYMBOL = /^[A-Za-z0-9]{1,10}$/;
+/** 数の単位。暗号資産は「BTC」のような記号で、なければ「枚」。分からなければ空 */
+export const unitOf = (asset: AssetType): string => {
+  if (!isCrypto(asset)) return UNITS[asset?.type ?? ''] ?? '';
+  const code = asset?.code?.trim() ?? '';
+  return COIN_SYMBOL.test(code) ? code : '枚';
+};
 
 /** 値段がいくつ分か。「1 株」「1 万口」「1 g」 */
 export function pricedUnitText(asset: Pick<Asset, 'type' | 'per'> | undefined): string {
   if (isGold(asset)) return '1 g';
   if (isBond(asset)) return `額面 ${count(perOf(asset))} 円`;
+  if (isCrypto(asset)) return '1 枚';
   const per = perOf(asset);
   return `${per === 10_000 ? '1 万' : count(per)} ${unitOf(asset) || 'つ'}`.replace('万 ', '万');
 }
@@ -586,5 +654,6 @@ export function holdingText(
     return `${weight === undefined ? '' : `${weightText(weight)} × `}${count(quantity)} 本`;
   }
   if (isBond(asset)) return `額面 ${count(quantity)}円`;
-  return `${count(quantity)} ${unitOf(asset)}`.trimEnd();
+  const shown = count(shownQuantity(asset, quantity), quantityDecimals(asset));
+  return `${shown} ${unitOf(asset)}`.trimEnd();
 }

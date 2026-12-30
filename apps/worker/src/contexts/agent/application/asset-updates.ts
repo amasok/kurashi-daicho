@@ -23,6 +23,7 @@ import {
   type DividendRound,
   hasAmounts,
   holdsAsset,
+  inUnits,
   isJustChecked,
   losesDividends,
   pricedPer,
@@ -232,7 +233,7 @@ async function updateOne(
   session: AgentSession,
   token: AgentToken,
   keys: VaultKeys,
-  update: AssetUpdate,
+  given: AssetUpdate,
   at: number,
 ) {
   const { sessions, products } = dependencies;
@@ -240,7 +241,7 @@ async function updateOne(
   const refuse = (refusal: AssetUpdateRefusal, last?: ReturnType<typeof shownQuote>) =>
     ({ status: 'refused', refusal, ...(last && { last }) }) as const;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const sealed = await products.find(session, update.id, at);
+    const sealed = await products.find(session, given.id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (!sealed || sealed.deleted) return refuse('not-found');
     const product = await openProduct(session, keys, sealed, ['asset-price']);
@@ -251,6 +252,8 @@ async function updateOne(
     if (refusesAssets(session) && !isListed(product, today)) return refuse('not-found');
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
 
+    const update = inUnits(product, given);
+    if (typeof update === 'string') return refuse(update);
     const hasPrice = update.price !== undefined || update.dates !== undefined;
     const wrong = currencyProblem(product, update.currency, hasPrice || hasAmounts(update));
     if (wrong) return refuse(wrong);
