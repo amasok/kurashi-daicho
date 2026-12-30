@@ -6,6 +6,8 @@ const CONTEXT = '^(apps/[^/]+/src/contexts)/([^/]+)';
 const SAME_CONTEXT = '$1/$2';
 const CONTEXT_INDEX = '^apps/[^/]+/src/contexts/[^/]+/index\\.tsx?$';
 const TEST = '\\.test\\.tsx?$';
+// `*-property-support.ts` は、性質で確かめるテストだけが使う道具 (fast-check を使う)
+const PROPERTY_SUPPORT = '-property-support\\.ts$';
 const TEST_SUPPORT = '^apps/[^/]+/test/support/';
 /** どのコンテキストの言葉も知らない、D1 の文の部品 */
 const SHARED = '^apps/worker/src/shared/';
@@ -34,7 +36,7 @@ export default {
       name: 'domain-imports-nothing',
       comment: '1. packages/domain は何も import しない',
       severity: 'error',
-      from: { path: DOMAIN, pathNot: TEST },
+      from: { path: DOMAIN, pathNot: [TEST, PROPERTY_SUPPORT] },
       to: { pathNot: DOMAIN },
     },
     {
@@ -213,6 +215,14 @@ export default {
       severity: 'error',
       from: {},
       to: { path: TEST },
+    },
+    {
+      name: 'not-to-property-support',
+      comment:
+        '性質で確かめるテストの道具を、本番のコードから使わない (開発用の fast-check が入るため)',
+      severity: 'error',
+      from: { pathNot: [TEST, PROPERTY_SUPPORT] },
+      to: { path: PROPERTY_SUPPORT },
     },
     {
       name: 'not-to-unresolvable',

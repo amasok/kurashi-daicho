@@ -32,10 +32,15 @@ export function parseDecimal(text: string, digits = 4): number | undefined {
     : Number(whole.replaceAll(',', '') + decimals);
 }
 
+/** 率 (%) を読む。後ろに「%」があってもよい。決まりは `parseDecimal` と同じ */
+export const parsePercent = (text: string): number | undefined =>
+  // 後ろの空白は正規表現で外さない。`\s*%$` は、長い空白で、長さの 2 乗の時間がかかる
+  parseDecimal(text.trim().replace(/[%％]$/, ''));
+
 /** 額に付けてもよい印。ほかの通貨の印が付いていれば、数だけを読み取らない */
 const MARKS: Readonly<Record<Currency, readonly [before: RegExp, after: RegExp]>> = {
-  jpy: [/^[¥\\]\s*/, /\s*円$/],
-  usd: [/^\$\s*/, /\s*ドル$/],
+  jpy: [/^[¥\\]\s*/, /円$/],
+  usd: [/^\$\s*/, /ドル$/],
 };
 
 /** 額を読む。「¥」「円」、ドルなら「$」「ドル」があってもよい。上限は、使う所で確かめる */

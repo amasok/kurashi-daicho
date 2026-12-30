@@ -58,13 +58,18 @@ export function matchesSearch(keys: readonly string[], query: string): boolean {
     .every((word) => keys.some((key) => key.includes(word)));
 }
 
-/** 全角と半角、大文字と小文字、ひらがなとカタカナをそろえ、ハイフンと空白と見えない文字を除く */
+/**
+ * 全角と半角、大文字と小文字、ひらがなとカタカナをそろえ、ハイフンと空白と見えない文字を除く。2 度通しても同じ。
+ * 間の文字を除くと、離れていたサロゲートや濁点がつながるので、前と後でそろえる
+ */
 export function fold(text: string): string {
   return text
+    .toWellFormed()
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\p{Dash_Punctuation}\p{Default_Ignorable_Code_Point}\u2212\s]/gu, '')
     .replace(/[\u3041-\u3096\u309d\u309e]/g, (letter) =>
       String.fromCharCode(letter.charCodeAt(0) + TO_KATAKANA),
-    );
+    )
+    .normalize('NFKC');
 }

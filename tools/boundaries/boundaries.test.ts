@@ -309,6 +309,14 @@ describe('違反', () => {
       },
     ],
     [
+      '性質で確かめるテストの道具を、本番のコードから使う',
+      'not-to-property-support',
+      {
+        [`${WEB}/vault/application/open.ts`]: imports('./a-property-support.ts'),
+        [`${WEB}/vault/application/a-property-support.ts`]: EMPTY,
+      },
+    ],
+    [
       'テストのファイルを通して、規則をすり抜ける',
       'not-to-test',
       {

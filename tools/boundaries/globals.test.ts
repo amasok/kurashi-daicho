@@ -175,6 +175,42 @@ describe('通知を受けた Service Worker の、文を作るところ', () => 
   });
 });
 
+describe('性質で確かめるテスト', () => {
+  const TEST = 'packages/domain/src/library/a-property.test.ts';
+  const FC = "import * as fc from 'fast-check';";
+
+  it.each([
+    `${FC} it('a', () => { fc.assert(rule); });`,
+    `${FC} it('a', () => { void fc.assert(rule); });`,
+    `${FC} it('a', () => { fc.assert(rule).catch(() => undefined); });`,
+    `${FC} it('a', async () => { const done = fc.assert(rule); await other; });`,
+    `${FC} it('a', async () => { await fc.check(rule); });`,
+    "import { assert } from 'fast-check'; it('a', () => { void assert(rule); });",
+    "import * as check from 'fast-check'; it('a', () => { void check.assert(rule); });",
+    `${FC} const { assert } = fc; it('a', () => { void assert(rule); });`,
+    `${FC} it('a', () => { void fc['assert'](rule); });`,
+  ])('結果を待たないか、見ない書き方は使えない: %s', async (code) => {
+    for (const path of [
+      TEST,
+      'apps/web/test/a-property.test.ts',
+      'packages/domain/src/library/a-property-support.ts',
+    ]) {
+      await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-syntax']);
+    }
+  });
+
+  it('その場で待てば使える。種を固定しないテストでは使えない', async () => {
+    const code = `${FC} it('a', async () => { await fc.assert(rule); });`;
+    await expect(brokenRules(TEST, code)).resolves.toEqual([]);
+    for (const path of [
+      'packages/domain/src/library/a.test.ts',
+      'apps/worker/test/a-property.test.ts',
+    ]) {
+      await expect(brokenRules(path, code)).resolves.toEqual(['no-restricted-imports']);
+    }
+  });
+});
+
 describe('守っている書き方', () => {
   it('crypto は WebCrypto を使える', async () => {
     await expect(
