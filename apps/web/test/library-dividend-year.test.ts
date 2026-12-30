@@ -182,15 +182,17 @@ describe('実績と予想', () => {
     expect(of([pay(4), pay(5)])).toEqual({ 4: 1000, 5: 900 });
   });
 
-  it('今月の分は予想のままで、月が替わると実績になり、年が替わると消える', () => {
+  it('今月の分は予想のままで、月が替わると実績になり、次の年まで残って、その次の年に消える', () => {
     const entries = [entry('ほしぞら食品', { lots: [lot('はると', 100)], dividends: [pay(6)] })];
     const at = (today: string, year = 2026) => {
       const { total, missing, records } = yearOf(entries, { today: day(today), year });
       return [total.paid, total.planned, missing.past, dividendYears(records, day(today))[0]];
     };
-    expect(at('2026-06-30')).toEqual([0, 1000, 0, 2026]);
-    expect(at('2026-07-01')).toEqual([1000, 0, 0, 2026]);
-    expect(at('2027-01-01')).toEqual([0, 0, 1, 2027]);
+    expect(at('2026-06-30')).toEqual([0, 1000, 0, 2025]);
+    expect(at('2026-07-01')).toEqual([1000, 0, 0, 2025]);
+    expect(at('2027-01-01')).toEqual([1000, 0, 0, 2026]);
+    expect(at('2027-12-31')).toEqual([1000, 0, 0, 2026]);
+    expect(at('2028-01-01')).toEqual([0, 0, 1, 2027]);
   });
 
   it('もらえる日の後に手放したものと売り切ったものは入れ、前に手放したものは入れない', () => {
