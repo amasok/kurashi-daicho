@@ -2,6 +2,7 @@ import {
   ASSET_TYPE_NAMES,
   ASSET_TYPES,
   isBond,
+  isCash,
   isCheapCoin,
   isCrypto,
   INITIAL_MATURITY_NOTICE,
@@ -75,6 +76,7 @@ export const ASSET_MISTAKES = {
   sector: `セクターは、${TOO_LONG}`,
   region: `地域は、${TOO_LONG}`,
   purity: `純度は、${TOO_LONG}`,
+  holder: `だれのものかは、${TOO_LONG}`,
   issue: 'どの債券かを選んでください。',
   rateKind: '金利を選んでください。',
   rate: '年の利率は、「1.25」のように、小数 3 桁までの % の数字で入れてください。利子がなければ 0 です。',
@@ -125,7 +127,7 @@ const withUsed = (used: readonly string[], common: readonly string[]): readonly 
 /** 種類の選択肢で、分ける前の「海外株・ETF」のままにすること */
 const UNSORTED = 'unsorted';
 
-/** 銘柄のこと。金には、コードやセクターを聞かない */
+/** 銘柄のこと。現金・預金には、だれのものかだけを聞く。金には、コードやセクターを聞かない */
 export function AssetFieldset({
   value,
   field,
@@ -180,10 +182,14 @@ export function AssetFieldset({
           );
         }}
       />
-      {types.length < ASSET_TYPES.length && (
-        <p className="aside">
-          持ち分か値段か配当が入っているので、数の意味が変わる種類には替えられません。
-        </p>
+      {isCash(before?.asset) ? (
+        <p className="aside">現金・預金は、ほかの種類に替えられません。</p>
+      ) : (
+        ASSET_TYPES.some((type) => !isCash({ type }) && !types.includes(type)) && (
+          <p className="aside">
+            持ち分か値段か配当が入っているので、数の意味が変わる種類には替えられません。
+          </p>
+        )
       )}
       {takesCurrency(value) && (
         <CurrencyChoice
@@ -195,7 +201,16 @@ export function AssetFieldset({
           }}
         />
       )}
-      {isGold(value) ? (
+      {isCash(value) ? (
+        <HolderField
+          field={field('holder')}
+          value={value.holder}
+          known={names.holders}
+          onChange={(holder) => {
+            onChange({ holder });
+          }}
+        />
+      ) : isGold(value) ? (
         <TextField {...text('purity')} label="純度" placeholder="例：99.99%" />
       ) : isCrypto(value) ? (
         <CoinFieldset {...{ value, field, before, onChange }}>

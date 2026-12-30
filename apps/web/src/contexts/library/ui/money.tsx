@@ -118,6 +118,10 @@ export function MoneyPane({
           onWay={(way) => {
             onChoice({ ...choice, way });
           }}
+          mapsCash={choice.mapsCash}
+          onMapsCash={(mapsCash) => {
+            onChoice({ ...choice, mapsCash });
+          }}
         />
       ) : (
         <Payments pane={pane} shown={shown} today={today} />

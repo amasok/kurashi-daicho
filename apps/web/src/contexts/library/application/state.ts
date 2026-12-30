@@ -292,6 +292,8 @@ export type WriteProblem =
   | 'too-many-care'
   /** メンテの記録がいっぱいで、足しても、すぐに外れる古い日付 */
   | 'too-old-care'
+  /** 残高の記録がいっぱいで、残っているどれよりも古い */
+  | 'too-old-balance'
   /** 資産の持ち分の数 */
   | 'too-many-lots'
   /** 持っている数より多く売ったことになる */

@@ -102,6 +102,10 @@ const USES: Record<Exclude<keyof Product, 'format' | 'editedAt'>, Use> = {
     ...{ on: HELD, value: [{ on: day('2026-01-05'), price: 1000, checkedAt: 1 }] },
     ...{ csv: true, search: null },
   },
+  balances: {
+    ...{ on: { format: 5, kind: 'asset', asset: { type: 'cash' } } },
+    ...{ value: [{ on: day('2026-01-05'), amount: 1000, checkedAt: 1 }], csv: true, search: null },
+  },
   dividends: {
     ...{ on: HELD, value: [{ id: id(1), amount: 1000, month: 6, checkedAt: 1 }] },
     ...{ csv: true, search: null },

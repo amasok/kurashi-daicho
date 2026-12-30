@@ -1,5 +1,6 @@
 import {
   type CalendarDate,
+  isCash,
   isUnsorted,
   oneLine,
   plansDividends,
@@ -22,7 +23,9 @@ import {
   listAssets,
   ratelessIn,
   staleAssets,
+  staleBalances,
   staleRates,
+  withoutCash,
 } from '../application/assets.ts';
 import {
   benefitChoice,
@@ -66,6 +69,8 @@ import { yieldText } from './yield-text.ts';
 
 const SPACE = '\u3000';
 
+const NO_BALANCE = '残高がまだです';
+
 const NOTES: Partial<Record<AssetWay, string>> = {
   account: '金は、証券口座の代わりに保管場所で分けます。',
   sector: '投資信託と ETF の中身までは分けません。',
@@ -79,6 +84,8 @@ export function AssetMoney({
   Sheet,
   way,
   onWay,
+  mapsCash,
+  onMapsCash,
 }: {
   pane: TopPaneProps;
   today: CalendarDate;
@@ -87,6 +94,9 @@ export function AssetMoney({
   /** 内訳の分け方 */
   way: AssetWay;
   onWay: (way: AssetWay) => void;
+  /** ヒートマップに、現金・預金を入れるか */
+  mapsCash: boolean;
+  onMapsCash: (mapsCash: boolean) => void;
 }) {
   const { library, state, navigation, writable } = pane;
   const { entries, vaults, holders } = state;
@@ -117,20 +127,37 @@ export function AssetMoney({
     () => staleRates({ entries, vaults }, today, now).length,
     [entries, vaults, today, now],
   );
+  const balances = useMemo(
+    () => staleBalances({ entries, vaults }, today, now).length,
+    [entries, vaults, today, now],
+  );
   const stale = useMemo(
     () =>
       staleAssets({ entries, vaults }, today, now).length +
       askedAssets({ entries, vaults }, today).length +
-      rates,
-    [entries, vaults, today, now, rates],
+      rates +
+      balances,
+    [entries, vaults, today, now, rates, balances],
   );
-  const { rows, total, oldest, dollar } = list;
+  const { rows, total, oldest, oldestBalance, dollar } = list;
   const groups = useMemo(
     () => groupAssets(list, way, options, hidden),
     [list, way, options, hidden],
   );
+  const invested = useMemo(() => withoutCash(list), [list]);
+  /** 現金・預金とほかの資産の、両方に額があるときだけ、外すかどうかを選ばせる */
+  const canOmitCash = invested.total.value ? (total.value ?? 0) > invested.total.value : false;
+  const omitsCash = canOmitCash && !mapsCash;
+  const mapped = useMemo(
+    () => (omitsCash ? groupAssets(invested, way, options, hidden) : groups),
+    [omitsCash, invested, way, options, hidden, groups],
+  );
+  const mappedValue = omitsCash ? invested.total.value : total.value;
   const rateless = ratelessIn(rows);
-  const unvalued = total.unvalued - rateless;
+  const uncounted = rows.filter(
+    ({ entry, total: { value } }) => isCash(entry.product.asset) && value === undefined,
+  ).length;
+  const unvalued = total.unvalued - rateless - uncounted;
   const estimated = estimatesIn(
     rows.flatMap((row) => row.estimated),
     total,
@@ -198,6 +225,14 @@ export function AssetMoney({
         {complete && hasLots && (
           <div className="stack-tight">
             {oldest !== undefined && <p className="aside">いちばん古い値段は {dateText(oldest)}</p>}
+            {oldestBalance !== undefined && (
+              <p className="aside">いちばん古い残高は {dateText(oldestBalance)}</p>
+            )}
+            {uncounted > 0 && (
+              <p className="aside">
+                残高をまだ入れていない口座が {uncounted} つあり、評価額に入れていません。
+              </p>
+            )}
             {unvalued > 0 && (
               <p className="aside">
                 値段か数の分からない持ち分が {unvalued} つあり、評価額に入れていません。
@@ -246,13 +281,30 @@ export function AssetMoney({
               ))}
             </div>
             {/* 四角の大きさからも色からも、額が分かる */}
-            {!hidden && total.value !== undefined && total.value > 0 && (
-              <AssetHeatmap
-                key={way}
-                groups={groups}
-                whole={{ value: total.value, name: isNarrowed ? 'しぼった分' : '全体' }}
-                Link={navigation.Link}
-              />
+            {!hidden && mappedValue !== undefined && mappedValue > 0 && (
+              <>
+                {canOmitCash && (
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={mapsCash}
+                      onChange={({ target }) => {
+                        onMapsCash(target.checked);
+                      }}
+                    />
+                    図に現金・預金を入れる
+                  </label>
+                )}
+                <AssetHeatmap
+                  key={`${way} ${String(omitsCash)}`}
+                  groups={mapped}
+                  whole={{
+                    value: mappedValue,
+                    name: omitsCash ? '現金・預金を除いた分' : isNarrowed ? 'しぼった分' : '全体',
+                  }}
+                  Link={navigation.Link}
+                />
+              </>
             )}
             <ul className="asset-groups">
               {groups.map((group) => (
@@ -274,11 +326,15 @@ export function AssetMoney({
               <navigation.Link to={STALE_ASSETS_PATH}>
                 <div>
                   <strong>
-                    {rates > 0 ? '値段か利率' : '値段'}の更新が要るもの {stale} 件
+                    {['値段', rates > 0 && '利率', balances > 0 && '残高']
+                      .filter(Boolean)
+                      .join('か')}
+                    の更新が要るもの {stale} 件
                   </strong>
                   <span>
                     確かめてから 18 時間たったものと、まだ値段のないものと、積立・再投資の日のもの
                     {rates > 0 && 'と、利率の変わる債券'}
+                    {balances > 0 && 'と、1 週間たった残高'}
                   </span>
                 </div>
                 <Icon name="forward" size={20} />
@@ -469,14 +525,25 @@ function totalLabel(
   return `${chosen.length === 0 ? 'みんな' : chosen.map(holderName).join('と')}の評価額`;
 }
 
-function Group({ group: { name, value, share, unvalued } }: { group: AssetGroup }) {
+function Group({ group: { name, value, share, unvalued, holdings } }: { group: AssetGroup }) {
   const hidden = useAmountsHidden();
+  const holdsCash = holdings.every(({ entry }) => isCash(entry.product.asset));
   return (
     <li>
       <div className="breakdown-row">
         <strong>{name}</strong>{' '}
         <span className="whole">
-          <strong>{value === undefined ? '値段がまだです' : <Amount value={value} />}</strong>
+          <strong>
+            {value === undefined ? (
+              holdsCash ? (
+                NO_BALANCE
+              ) : (
+                '値段がまだです'
+              )
+            ) : (
+              <Amount value={value} />
+            )}
+          </strong>
           {/* 割合からも、額が分かる */}
           {value !== undefined && !hidden && <span className="share">{shareText(share)}</span>}
         </span>
@@ -504,8 +571,11 @@ function Row({
   const { asset } = entry.product;
   const [only, ...others] = lots;
   const { value, gain } = total;
+  const holdsCash = isCash(asset);
+  // 現金・預金の口座の名前は、題と同じ
   const place =
-    only && [only.holder, only.account].flatMap((text) => (text ? [oneLine(text)] : []));
+    only &&
+    [only.holder, !holdsCash && only.account].flatMap((text) => (text ? [oneLine(text)] : []));
   return (
     <li>
       <navigation.Link
@@ -515,7 +585,10 @@ function Row({
         <span className="item-text">
           <strong>{calledName(entry.product)}</strong>
           <span>
-            {[typeName(asset), ...(only ? [countText(heldText(asset, lots))] : [])].join(SPACE)}
+            {[
+              typeName(asset),
+              ...(only && !holdsCash ? [countText(heldText(asset, lots))] : []),
+            ].join(SPACE)}
           </span>
           {!place ? (
             <span>持ち分がまだです</span>
@@ -530,6 +603,8 @@ function Row({
             <strong>
               {value !== undefined ? (
                 <Amount value={value} />
+              ) : holdsCash ? (
+                NO_BALANCE
               ) : dollars?.value !== undefined ? (
                 '円はまだです'
               ) : lots.every(({ quantity }) => quantity === undefined) ? (

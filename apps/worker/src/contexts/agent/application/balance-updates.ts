@@ -1,0 +1,91 @@
+import {
+  type CalendarDate,
+  latestBalance,
+  needsBalance,
+  type Product,
+  setBalance,
+  type StaleItem,
+} from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
+import { type AssetRefusal, assetProblemOr, isJustChecked } from './assets.ts';
+import { type GivenBalance, shownBalance } from './balances.ts';
+
+// 現金・預金の残高を、古くなったら返し、入れる (docs/assets.md の「現金・預金」)
+
+/** `list_stale_assets` が、更新を頼む項目 */
+export type StaleName = StaleItem | 'dividendPaid' | 'benefits' | 'balance';
+
+interface StaleBalance {
+  readonly id: string;
+  readonly name: string;
+  readonly nickname?: string | undefined;
+  readonly type: 'cash';
+  readonly holder?: string | undefined;
+  readonly currency: 'jpy';
+  /** 前の残高の日。調べる間に外へ出さないように、額は返さない */
+  readonly lastOn?: string | undefined;
+  readonly stale: readonly StaleName[];
+  /** ほかの資産だけのもの */
+  readonly missingDividends?: undefined;
+  readonly benefits?: undefined;
+}
+
+export function shownStaleBalance(
+  id: string,
+  product: Product,
+  at: number,
+  today: CalendarDate,
+): readonly StaleBalance[] {
+  if (!needsBalance(product, at, today)) return [];
+  const { name, nickname, asset } = product;
+  const lastOn = latestBalance(product, today)?.on;
+  const place = { id, name, nickname, type: 'cash', holder: asset?.holder } as const;
+  return [{ ...place, currency: 'jpy', lastOn, stale: ['balance'] }];
+}
+
+/** 入れた残高と、前の残高との差。前の残高がなければ、差もない */
+export interface EnteredBalance {
+  readonly amount: number;
+  readonly on: string;
+  readonly previous?: { readonly amount: number; readonly on: string };
+  readonly change?: number;
+}
+
+/**
+ * 渡された残高を入れる。大きく動くのがふつうなので、額では断らず、前の残高との差を返す
+ * @returns 確かめたばかりの同じ残高なら、渡された記録をそのまま返す
+ */
+export function withGivenBalance(
+  product: Product,
+  {
+    balance: amount,
+    balanceOn,
+    currency = 'jpy',
+  }: GivenBalance & { readonly currency?: Currency | undefined },
+  today: CalendarDate,
+  at: number,
+):
+  | { readonly after: Product; readonly balance: EnteredBalance }
+  | {
+      readonly refusal: AssetRefusal | 'older-balance';
+      readonly lastBalance?: ReturnType<typeof shownBalance>;
+    } {
+  if (amount === undefined || balanceOn === undefined) return { refusal: 'only-balance' };
+  if (currency !== 'jpy') return { refusal: 'wrong-currency-jpy' };
+  const on = balanceOn as CalendarDate;
+  if (on > today) return { refusal: 'future-date' };
+  const last = latestBalance(product, today);
+  const previous = shownBalance(product, today);
+  if (last && on < last.on) return { refusal: 'older-balance', lastBalance: previous };
+  const balance = {
+    ...{ amount, on },
+    ...(previous && { previous, change: amount - previous.amount }),
+  };
+  if (last?.on === on && last.amount === amount && isJustChecked(last.checkedAt, at)) {
+    return { after: product, balance };
+  }
+  const after = assetProblemOr(setBalance(product, { on, amount }, at));
+  if (typeof after === 'string') return { refusal: after };
+  const { agent } = product;
+  return { after: agent ? { ...after, agent } : after, balance };
+}

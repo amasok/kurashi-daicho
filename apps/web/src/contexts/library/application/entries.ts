@@ -59,6 +59,11 @@ import {
   type Product,
   type Purchase,
   type PurchaseInput,
+  type Balance,
+  balanceKey,
+  type BalanceProblem,
+  removeBalance,
+  setBalance,
   type Quote,
   quoteKey,
   removeBenefit,
@@ -171,6 +176,9 @@ const assetResult = (
 ): Product | WriteProblem =>
   changed === 'too-many' ? 'too-many-lots' : changed === 'too-old' ? 'too-old-quote' : changed;
 
+const balanceResult = (changed: Product | BalanceProblem): Product | WriteProblem =>
+  changed === 'too-old' ? 'too-old-balance' : changed;
+
 const SPLIT_PROBLEMS = {
   exists: 'split-exists',
   'too-close': 'split-close',
@@ -253,6 +261,16 @@ export function createEntries({
         ? decide(product, shown)
         : 'changed';
     });
+
+  /** 見せていた残高から変わっていなければ変える */
+  const changeBalance = (
+    productId: string,
+    seen: Balance,
+    decide: (product: Product) => Product | WriteProblem,
+  ): Result =>
+    amend(productId, (product) =>
+      isEqual(itemValue(product, balanceKey(seen)).value, seen) ? decide(product) : 'changed',
+    );
 
   /** 見せていた、値段を待っている日から変わっていなければ変える */
   const changeAsked = (
@@ -636,6 +654,22 @@ export function createEntries({
       changeQuote(productId, seen, (product, shown) =>
         removeShownQuote(product, shown, seen.on, now()),
       ),
+
+    /** 現金・預金の残高を入れる。同じ日のものがあれば、置き換える */
+    addBalance: (productId: string, balance: Pick<Balance, 'on' | 'amount'>): Result =>
+      amend(productId, (product) => balanceResult(setBalance(product, balance, now()))),
+
+    editBalance: (
+      productId: string,
+      seen: Balance,
+      balance: Pick<Balance, 'on' | 'amount'>,
+    ): Result =>
+      changeBalance(productId, seen, (product) =>
+        balanceResult(setBalance(product, balance, now(), seen.on)),
+      ),
+
+    removeBalance: (productId: string, seen: Balance): Result =>
+      changeBalance(productId, seen, (product) => removeBalance(product, seen.on, now())),
 
     /** 変動金利の債券の、新しい利率。同じ利率でも、確かめたことになる */
     setBondRate: (productId: string, seen: number, rate: number): Result =>

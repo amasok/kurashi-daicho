@@ -1,4 +1,4 @@
-import { type Asset, isCrypto, isGold, type Kind } from '@torisetsu/domain/library';
+import { type Asset, isCash, isCrypto, isGold, type Kind } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 import { IconFrame } from '../../../shared/parts.tsx';
 
@@ -245,6 +245,17 @@ const COIN = (
   </>
 );
 
+/** 現金・預金の、通帳と硬貨 */
+const BANKBOOK = (
+  <>
+    <rect className="picture-body" x="14" y="18" width="72" height="76" rx="6" />
+    <path className="picture-accent" d="M14 34h72v14H14z" />
+    <path d="M26 60h34M26 72h26" />
+    <circle className="picture-accent" cx="86" cy="78" r="20" />
+    <path d="M78 68l8 10 8-10M86 78v12M79 80h14" />
+  </>
+);
+
 /** どれにも当てはまらないときの、箱 */
 const BOX = (
   <>
@@ -288,7 +299,9 @@ export function ProductPicture({
         ? GOLD
         : kind === 'asset' && isCrypto(asset)
           ? COIN
-          : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
+          : kind === 'asset' && isCash(asset)
+            ? BANKBOOK
+            : (pictures.find(([words]) => words.test(name))?.[1] ?? KIND_PICTURES[kind] ?? BOX)}
     </svg>
   );
 }

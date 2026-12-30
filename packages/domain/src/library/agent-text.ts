@@ -41,6 +41,10 @@ export function agentText(text: string): string {
     .replace(BLANKS, ' ');
 }
 
+/** 番号が続くもの。口座や会員の番号とみなす。区切りには、ハイフンの代わりに入りやすい記号と長音も数える */
+const LONG_NUMBER = /\p{Nd}(?:[\s\p{Pd}\u2212ーｰ_./・･,，()（）]*\p{Nd}){5,}/u;
+export const hasLongNumber = (text: string): boolean => LONG_NUMBER.test(text);
+
 /** 渡された文が、エージェントに見せた形と同じなら、いまの文のままにする。見えない文字だけの違いで書き換えない */
 export const sameToAgent = <Given>(given: Given, current: unknown): Given =>
   typeof given === 'string' && typeof current === 'string' && agentText(current).trim() === given

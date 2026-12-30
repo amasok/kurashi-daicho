@@ -1,6 +1,7 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
   type CalendarDate,
+  isCash,
   dateInJapan,
   fitsSheet,
   holdsPrices,
@@ -175,6 +176,7 @@ async function checkOne(
   const product = await openPriced(session, keys, { ...row, record: row.record }, today);
   if (typeof product === 'string') return { refusal: product };
   if (product.disposedOn !== undefined) return { refusal: 'disposed-asset' };
+  if (isCash(product.asset)) return { refusal: 'only-balance' };
   const wrong = currencyProblem(product, currency, true);
   if (wrong) return { refusal: wrong };
 

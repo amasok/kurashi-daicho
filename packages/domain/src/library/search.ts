@@ -28,7 +28,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
   const cared = new Set((product.careLog ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const filled = new Set((product.fuel ?? []).flatMap(({ shop, note: memo }) => [shop, memo]));
   const given = (product.benefits ?? []).flatMap(({ name: label, note: memo }) => [label, memo]);
-  const { type = '', code, sector, region, purity, profile } = product.asset ?? {};
+  const { type = '', code, sector, region, purity, profile, holder } = product.asset ?? {};
   const held = new Set(
     (product.lots ?? []).flatMap((lot) => [lot.holder, lot.account, lot.shop, lot.split?.shop]),
   );
@@ -44,7 +44,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...filled,
     product.asset && isKnownAssetType(type) ? assetTypeName(product.asset) : undefined,
     isAtPar(product.asset) ? '個人向け国債' : undefined,
-    ...[code, sector, region, purity, profile?.text],
+    ...[code, sector, region, purity, profile?.text, holder],
     ...held,
     ...given,
   ].flatMap((text) => (text === undefined ? [] : [fold(text)]));

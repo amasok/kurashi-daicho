@@ -3,6 +3,7 @@ import {
   type Assumed,
   type AssetTotal,
   assetTotal,
+  type Balance,
   type CalendarDate,
   dollarTotal,
   type HeldLot,
@@ -12,6 +13,7 @@ import {
   isAtPar,
   isBarWeight,
   isBond,
+  isCash,
   isCrypto,
   isDollar,
   isEmptied,
@@ -20,11 +22,13 @@ import {
   isKnownWrapper,
   isSameHolder,
   isStaleQuote,
+  latestBalance,
   latestQuote,
   type Lot,
   type LotFigures,
   lotFigures,
   nameKey,
+  needsBalance,
   needsQuotes,
   needsRate,
   oneLine,
@@ -44,8 +48,11 @@ import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.
 
 const JAPANESE = new Intl.Collator('ja');
 
-type Held = Pick<ProductEntry['product'], 'asset' | 'lots' | 'trades' | 'tradeSums'>;
-export type HeldAsset = Held & Pick<ProductEntry['product'], 'name' | 'nickname' | 'note'>;
+type Held = Pick<
+  ProductEntry['product'],
+  'name' | 'nickname' | 'asset' | 'lots' | 'trades' | 'tradeSums'
+>;
+export type HeldAsset = Held & Pick<ProductEntry['product'], 'note'>;
 /**
  * しぼった後に残すか。持ち分の単位で見る (`asset-filter.ts`)
  * @param lot 持ち分をまだ入れていないものは undefined
@@ -56,9 +63,27 @@ export type AssetKeeper = (
 ) => boolean;
 const keepsAll: AssetKeeper = () => true;
 
-/** 売り切ったものを除いた持ち分。数が合わないものは残し、評価額に入れていないことを伝える */
+/**
+ * 売り切ったものを除いた持ち分。数が合わないものは残し、評価額に入れていないことを伝える。
+ * 現金・預金は、口座 1 つを 1 つの持ち分とみなす。だれの分・口座・しぼり込みを、ほかの資産と同じ道に通すため
+ */
 export const lotsIn = (product: Held): readonly HeldLot[] =>
-  heldLots(product).filter((lot) => !isEmptied(lot));
+  isCash(product.asset) ? [cashLot(product)] : heldLots(product).filter((lot) => !isEmptied(lot));
+
+/** 数も買値もない持ち分。画面のまとめだけに使い、保存しない */
+function cashLot({ name, nickname, asset }: Held): HeldLot {
+  const lot = {
+    id: 'cash',
+    ...(asset?.holder !== undefined && { holder: asset.holder }),
+    account: nickname ?? name,
+    quantity: 1,
+  };
+  return {
+    ...lot,
+    start: lot,
+    ...{ average: undefined, unitCost: undefined, yenCost: undefined, isTraded: false },
+  };
+}
 
 /** 空白だけの名前は、入れていないものとして扱う */
 const holderOf = ({ holder }: Pick<Lot, 'holder'>): Holder => (holder?.trim() ? holder : null);
@@ -138,6 +163,8 @@ export interface AssetList {
   readonly today: CalendarDate;
   /** 評価額に使った値段のうち、いちばん古い日。個人向け国債は、額面のままなので入れない */
   readonly oldest: CalendarDate | undefined;
+  /** 評価額に使った残高のうち、いちばん古い日 */
+  readonly oldestBalance: CalendarDate | undefined;
   /** ドル建てのものがあれば、円にするのに使ったレート。読めなければ `rate` がない */
   readonly dollar: { readonly rate: UsdRate | undefined } | undefined;
 }
@@ -207,11 +234,17 @@ export function listAssets(
       const lots = unfiltered.filter((lot) => keeps(product, lot));
       const quote = isAtPar(product.asset) ? undefined : latestQuote(product, today);
       const price = assetPriceOf(product, today);
-      const figures = lots.map((lot) => lotFigures(product, lot, price, rate?.sen));
+      const balance = latestBalance(product, today);
+      const figures = lots.map((lot) =>
+        isCash(product.asset) ? cashFigures(balance) : lotFigures(product, lot, price, rate?.sen),
+      );
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
       const estimated = estimatedIn(counted, lots, figures);
       const total = assetTotal(figures);
-      return { row: { entry, lots, unfiltered, figures, total, dollars, estimated }, quote };
+      return {
+        row: { entry, lots, unfiltered, figures, total, dollars, estimated },
+        ...{ quote, balance },
+      };
     });
   const used = found.flatMap(({ row, quote }) =>
     quote && row.total.value !== undefined ? [quote.on] : [],
@@ -229,8 +262,24 @@ export function listAssets(
     total: assetTotal(found.flatMap(({ row }) => row.figures)),
     today,
     oldest: used.sort().at(0),
+    oldestBalance: found
+      .flatMap(({ balance }) => (balance ? [balance.on] : []))
+      .sort()
+      .at(0),
     dollar: found.some(({ row }) => row.dollars) ? { rate } : undefined,
   };
+}
+
+const cashFigures = (balance: Balance | undefined): LotFigures => ({
+  value: balance?.amount,
+  cost: undefined,
+  isCash: true,
+});
+
+/** 現金・預金を除いた一覧。割合の元も、除いた分だけにする */
+export function withoutCash(list: AssetList): AssetList {
+  const rows = list.rows.filter(({ entry }) => !isCash(entry.product.asset));
+  return { ...list, rows, total: assetTotal(rows.flatMap(({ figures }) => figures)) };
 }
 
 export const ASSET_WAYS = {
@@ -323,6 +372,10 @@ export function groupName(
   options: readonly Holder[] = [],
 ): string {
   const written = (text: string | undefined, none: string) => (text?.trim() ? oneLine(text) : none);
+  // 区分も地域もセクターもないので、1 つのまとまりにする
+  if (isCash(asset) && (way === 'nisa' || way === 'region' || way === 'sector')) {
+    return typeName(asset);
+  }
   switch (way) {
     case 'type':
       return typeName(asset);
@@ -404,6 +457,8 @@ export interface StaleAsset {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const daysSince = (checkedAt: number, now: number): number =>
+  Math.max(0, Math.floor((now - checkedAt) / DAY));
 
 const changeable = (state: Pick<LibraryState, 'entries' | 'vaults'>): ProductEntry[] =>
   assetsIn(state.entries).filter(
@@ -436,11 +491,37 @@ export const staleAssets = (
       const quote = latestQuote(entry.product, today);
       if (!quote) return [{ entry, last: undefined }];
       if (!isStaleQuote(quote, now)) return [];
-      const days = Math.max(0, Math.floor((now - quote.checkedAt) / DAY));
-      return [{ entry, last: { quote, days } }];
+      return [{ entry, last: { quote, days: daysSince(quote.checkedAt, now) } }];
     })
     .sort(
       (a, b) =>
         (a.last?.quote.checkedAt ?? 0) - (b.last?.quote.checkedAt ?? 0) ||
+        JAPANESE.compare(a.entry.product.name, b.entry.product.name),
+    );
+
+export interface StaleBalance {
+  readonly entry: ProductEntry;
+  /** 前の残高と、確かめてからの日数。まだ残高がなければ undefined */
+  readonly last: { readonly balance: Balance; readonly days: number } | undefined;
+}
+
+/** 残高を確かめ直すもの。まだ残高がないもの、確かめてから長くたったものの順 */
+export const staleBalances = (
+  state: Pick<LibraryState, 'entries' | 'vaults'>,
+  today: CalendarDate,
+  now: number,
+): StaleBalance[] =>
+  changeable(state)
+    .filter(({ product }) => needsBalance(product, now, today))
+    .map((entry): StaleBalance => {
+      const balance = latestBalance(entry.product, today);
+      return {
+        entry,
+        last: balance && { balance, days: daysSince(balance.checkedAt, now) },
+      };
+    })
+    .sort(
+      (a, b) =>
+        (a.last?.balance.checkedAt ?? 0) - (b.last?.balance.checkedAt ?? 0) ||
         JAPANESE.compare(a.entry.product.name, b.entry.product.name),
     );

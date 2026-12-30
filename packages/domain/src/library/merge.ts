@@ -8,6 +8,7 @@ import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
 import {
+  balanceKey,
   COIN_UNIT_FIELDS,
   itemKey,
   itemValue,
@@ -23,7 +24,7 @@ import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
 import { dividendRecordsWithin, stocksWithin, withinLimit } from './purchase-limit.ts';
 import { goneWithin } from './price-sheet.ts';
-import { newerQuote, quotesWithin } from './quote-limit.ts';
+import { datedWithin, newerQuote, quotesWithin } from './quote-limit.ts';
 import { isBenefitKind } from './benefit.ts';
 import {
   asCrypto,
@@ -55,6 +56,7 @@ import { withoutFetchedPicture, withoutPictureBeside } from './site-picture.ts';
 import {
   type AgentMark,
   type Asset,
+  type Balance,
   type Cancellation,
   type CareRecord,
   type CareTask,
@@ -404,6 +406,11 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
   );
   const quotes = mergeQuotes(versions);
   const keptQuotes = quotesWithin(quotes, mine, theirs);
+  const balances = mergeBalances(versions);
+  const keptBalances = datedWithin(
+    balances,
+    ...[mine, theirs].map((side) => side.balances?.length ?? 0),
+  );
   // 書いた順に人に聞くので、順番を変えない
   const optionalLists: { readonly [Item in OptionalListItem]: ListOf<Item> } = {
     link: mergeList('link'),
@@ -475,6 +482,7 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     benefits: listed('benefit'),
     quotes: keptQuotes.length > 0 || theirs.quotes?.length === 0 ? keptQuotes : undefined,
     quotesGone: mergeGone(mine, theirs),
+    balances: keptBalances.length > 0 || theirs.balances?.length === 0 ? keptBalances : undefined,
     fuelYears: fills.fuelYears,
     fuelFolded: fills.fuelFolded,
     tradeSums: sums.tradeSums,
@@ -507,6 +515,7 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     ...[...(mine.quotes ?? []), ...(theirs.quotes ?? [])]
       .filter(({ on }) => !keptQuotes.some((quote) => quote.on === on))
       .map(quoteKey),
+    ...balances.filter((balance) => !keptBalances.includes(balance)).map(balanceKey),
     // もう片方が買い増しを記録していれば、足さずに済ませたことにはならない
     ...[mine, theirs].flatMap((side) => [
       ...goneRounds(side, product),
@@ -1227,6 +1236,26 @@ function mergeQuotes(versions: Versions<Product>): readonly Quote[] {
     const side = changedSide(values);
     const found = side ? values[side] : newerQuote(values.mine, values.theirs);
     return found && !isErased(versions, found) ? [found] : [];
+  });
+}
+
+/**
+ * 残高は、日付ごとに 1 つ。同じ日に両方が違うものを入れていれば、後で確かめたほうを取り、人に聞かない。確かめた
+ * 時刻まで同じなら、どの端末でも同じになるように、多いほう。片方が消し、もう片方が入れ直していれば、入れ直したほうを残す
+ */
+function mergeBalances(versions: Versions<Product>): readonly Balance[] {
+  const lists = mapVersions(
+    versions,
+    ({ balances = [] }) => new Map(balances.map((balance) => [balance.on, balance])),
+  );
+  return [...new Set([...lists.theirs.keys(), ...lists.mine.keys()])].sort().flatMap((on) => {
+    const values = mapVersions(lists, (list) => list.get(on));
+    const side = changedSide(values);
+    if (side) return values[side] ?? [];
+    const { mine, theirs } = values;
+    if (!mine || !theirs) return mine ?? theirs ?? [];
+    const later = mine.checkedAt - theirs.checkedAt || mine.amount - theirs.amount;
+    return later > 0 ? mine : theirs;
   });
 }
 
