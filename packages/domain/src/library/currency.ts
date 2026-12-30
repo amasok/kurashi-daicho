@@ -1,5 +1,5 @@
 import type { Currency } from '../currency/index.ts';
-import type { AssetType } from './asset.ts';
+import { type AssetType, isCash } from './asset.ts';
 import type { Asset, HistoryEntry, NewerProduct, Payment, Product } from './product.ts';
 
 // 額の通貨と、記録の `format` (docs/assets.md の「ドル建ての記録」、docs/usd-contracts.md)。資産の通貨は銘柄に 1 つで、
@@ -27,17 +27,20 @@ export const isDollar = (asset: Pick<Asset, 'type' | 'currency'> | undefined): b
 
 /**
  * 額を円と読ませて直させないために、ドルがあるときだけ上げる。4 はドルの支払い。ドル建ての資産しか知らない
- * v0.6.0 も、「新しい記録」として読むだけにする。3 は値段の記録 (`price-sheet.ts`) が使っている
+ * v0.6.0 も、「新しい記録」として読むだけにする。3 は値段の記録 (`price-sheet.ts`) が使っている。
+ * 5 は現金・預金。前の版の画面が、持ち分のない資産とみなして、株などに替えたり、持ち分を足したりしないようにする
  */
 export const formatOf = ({
   asset,
   history = [],
 }: Pick<Product, 'asset' | 'history'>): Product['format'] =>
-  history.some(({ currency }) => currency !== undefined)
-    ? 4
-    : asset?.currency === undefined
-      ? 1
-      : 2;
+  isCash(asset)
+    ? 5
+    : history.some(({ currency }) => currency !== undefined)
+      ? 4
+      : asset?.currency === undefined
+        ? 1
+        : 2;
 /** 中身に合わせて `format` を付け直す。ドルをやめれば、前の版でも読める形に戻る */
 export const withFormat = (product: Product): Product => {
   const format = formatOf(product);
@@ -51,10 +54,11 @@ export const withFormat = (product: Product): Product => {
 export function isKnownFormat(product: Product | NewerProduct): product is Product {
   const { asset, history = [], format } = product;
   if (currencyOf(asset) === undefined) return false;
+  if (isCash(asset) !== (format === 5)) return false;
   return format === 4
     ? history.every(({ currency }) => currency === undefined || currency === 'usd')
     : history.every(({ currency }) => currency === undefined) &&
-        format === (isDollar(asset) ? 2 : 1);
+        (format === 5 || format === (isDollar(asset) ? 2 : 1));
 }
 
 /** ドルの支払いを入れられる種類か。契約だけ */

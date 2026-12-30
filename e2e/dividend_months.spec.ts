@@ -107,8 +107,9 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
   await register(page, 'みどり銀行', '100');
   await plan(page, '90', month);
   await record(page, today, '120', '12345');
-  // 手取りのない記録は、株数から計算する
-  await record(page, `${String(year - 1)}-06-10`, '55');
+  // 手取りのない記録は、株数から計算する。今月と先月の予定の分とみなされないように、離れた月に入れる
+  const apart = month >= 5 && month <= 8 ? 2 : 6;
+  await record(page, `${String(year - 1)}-0${String(apart)}-10`, '55');
   for (let past = 1; past < month; past += 1) {
     const on = `${String(year)}-${String(past).padStart(2, '0')}-05`;
     if (process.env.MONTH_SHOTS) await record(page, on, '10', String(past * past * 3210));
@@ -166,9 +167,10 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
   await expect(row(month)).toHaveText(['0', '29,000', '3,000', '32,000']);
   await look(page, 'next-year');
   await years.selectOption(String(year - 1));
-  await expect(row(6)).toHaveText(['約 5,500']);
+  await expect(row(apart)).toHaveText(['約 5,500']);
+  // 記録がなくても、去年の分は、予定の額で計算して残す
+  await expect(row(month)).toHaveText(['約 29,000']);
   await expect(monthly).toContainText('計算した額が約\u00a05,500円入っています');
-  await expect(monthly).toContainText('前の年の実績は、記録した分だけです');
   await expect(benefits).toHaveCount(0);
   await look(page, 'last-year');
 

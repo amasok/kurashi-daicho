@@ -110,10 +110,10 @@ describe('いま売ったときの税金', () => {
   });
 
   it('知らない種類と区分は、20.315% に入れない。差がなければ出さない', () => {
-    const cash = (cost: number) => entry('これからの種類', { type: 'cash' }, [lot(10, cost)]);
+    const later = (cost: number) => entry('これからの種類', { type: 'later' }, [lot(10, cost)]);
     const account = entry('知らない区分', { type: 'etf' }, [lot(10, 900, { wrapper: 'nisa-x' })]);
-    expect(found([cash(900), account])).toMatchObject({ taxed: undefined, unknown: 2000 });
-    expect(found([cash(1000)])).toBeUndefined();
+    expect(found([later(900), account])).toMatchObject({ taxed: undefined, unknown: 2000 });
+    expect(found([later(1000)])).toBeUndefined();
   });
 
   it('ドル建ては、買った日のレートで円にし、分からなければ、いまのレートの目安だと伝える', () => {

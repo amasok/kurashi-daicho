@@ -1,12 +1,12 @@
-import type { CalendarDate } from '@torisetsu/domain/library';
+import { type CalendarDate, oneLine } from '@torisetsu/domain/library';
 import { priceTitle } from '../application/asset-input.ts';
-import { staleAssets, staleRates } from '../application/assets.ts';
+import { staleAssets, staleBalances, staleRates } from '../application/assets.ts';
 import { askedAssets } from '../application/plan-input.ts';
 import { rateText } from '../application/price.ts';
-import { UnitPrice } from './amount.tsx';
+import { Amount, UnitPrice } from './amount.tsx';
 import type { ScreenProps } from './library-screens.tsx';
 import { calledName, dateText } from './messages.ts';
-import { askedPath, bondRatePath, MONEY_PATH, quotePath } from './navigation.ts';
+import { askedPath, balancePath, bondRatePath, MONEY_PATH, quotePath } from './navigation.ts';
 import { BackBar, Heading } from './parts.tsx';
 import { Icon } from './pictures.tsx';
 import { useNow } from './reminders.tsx';
@@ -21,7 +21,8 @@ export function StaleAssetsScreen({
   const stale = staleAssets(state, today, now);
   const rates = staleRates(state, today, now);
   const asked = askedAssets(state, today);
-  const count = stale.length + asked.length + rates.length;
+  const balances = staleBalances(state, today, now);
+  const count = stale.length + asked.length + rates.length + balances.length;
   return (
     <>
       <BackBar
@@ -58,6 +59,41 @@ export function StaleAssetsScreen({
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+        {balances.length > 0 && (
+          <section className="section" aria-label="残高の更新が要るもの">
+            <h2>残高の更新が要るもの</h2>
+            <ul className="rows">
+              {balances.map(({ entry: { id, product }, last }) => (
+                <li key={id}>
+                  <navigation.Link to={balancePath(id)}>
+                    <div>
+                      <strong>{calledName(product)}</strong>
+                      <span>
+                        {[
+                          '残高',
+                          ...(product.asset?.holder ? [oneLine(product.asset.holder)] : []),
+                        ].join('\u3000')}
+                        {last && (
+                          <>
+                            {'\u3000'}前は <Amount value={last.balance.amount} />
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <strong className="days-left" data-soon="true">
+                      {last ? (last.days > 0 ? `${String(last.days)} 日前` : '1 日以内') : 'まだ'}
+                    </strong>
+                    <Icon name="forward" size={20} />
+                  </navigation.Link>
+                </li>
+              ))}
+            </ul>
+            <p className="aside">
+              残高は、確かめてから 1
+              週間たつと、ここに出ます。同じ額でも、入れ直せば確かめたことになります。
+            </p>
           </section>
         )}
         {asked.length > 0 && (

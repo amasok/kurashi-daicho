@@ -18,11 +18,11 @@ interface HistoryEntry {
   readonly currency?: Currency; // 円なら入れない
 }
 interface Product {
-  readonly format: 1 | 2 | 4;
+  readonly format: 1 | 2 | 4 | 5;
 }
 ```
 
-- `currency` のある記録が 1 つでもあれば、`format` を **4** にする。なくなれば 1 に戻る。2 はドル建ての資産、3 は値段の記録 (`price-sheet.ts`) が使っている。決めるのは `formatOf` だけで、記録を変える所は `withFormat` を通す
+- `currency` のある記録が 1 つでもあれば、`format` を **4** にする。なくなれば 1 に戻る。2 はドル建ての資産、3 は値段の記録 (`price-sheet.ts`)、5 は現金・預金 ([assets.md](assets.md)) が使っている。決めるのは `formatOf` だけで、記録を変える所は `withFormat` を通す
 - v0.6.0 の画面とサーバーは、知らない `format` の支払いの額を読まず、合計にも入れず、「アプリを新しくすると出ます」と書く。直すこともできない。`before-usd-payments.fixture.ts` (v0.6.0 の計算の写し) を使って、テストで確かめる
 - 契約の `price` と `disposal.amount` は、v0.6.0 が、知らない `format` でも円として出す。ドルを入れない
 - 知らない通貨の文字列と、ドルがあるのに `format` が 4 でない記録は、額を読まず、直させない

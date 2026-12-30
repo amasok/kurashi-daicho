@@ -1,4 +1,5 @@
 import {
+  balanceKey,
   changedItems,
   enteredItems,
   itemKey,
@@ -12,7 +13,7 @@ import {
 import { droppedCareRecords } from './care-limit.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 import { droppedDividendRecords, droppedPurchases, droppedStocks } from './purchase-limit.ts';
-import { droppedQuotes } from './quote-limit.ts';
+import { droppedDated, droppedQuotes } from './quote-limit.ts';
 
 type Marked = Product | NewerProduct;
 
@@ -36,7 +37,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
- * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・入った配当と、合計にまとめた給油・売買は、消したことにしない。印が増え続けるため
+ * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・残高・入った配当と、合計にまとめた給油・売買は、消したことにしない。印が増え続けるため
  * @param others 値の違いからは分からない、確かめてもらう項目
  */
 export function editedByAgent(
@@ -56,6 +57,7 @@ export function editedByAgent(
     ...droppedCareRecords(before, after).map(({ id }) => itemKey('careLog', id)),
     ...droppedDividendRecords(before, after).map(({ id }) => itemKey('dividendLog', id)),
     ...droppedQuotes(before, after).map(quoteKey),
+    ...droppedDated(before.balances, after.balances).map(balanceKey),
     ...goneRounds(before, after),
   ];
   const unchecked = [

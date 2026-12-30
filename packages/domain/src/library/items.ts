@@ -1,5 +1,5 @@
 import { isEqual } from './equal.ts';
-import type { Product, Quote } from './product.ts';
+import type { Balance, Product, Quote } from './product.ts';
 import { enteredQuotes, isSplitCopy } from './stock-split.ts';
 
 /** 値が 1 つだけの項目。重なったときに、選んでもらう順に並べる */
@@ -67,6 +67,7 @@ const HAS_COIN_UNIT = {
   quotesGone: false,
   // 済んだ月だけ
   rounds: false,
+  balances: false,
   benefits: false,
   format: false,
   kind: false,
@@ -115,7 +116,7 @@ export const COIN_UNIT_FIELDS = (Object.keys(HAS_COIN_UNIT) as (keyof Product)[]
 
 type Items = Pick<
   Product,
-  SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual' | 'quotes'
+  SingleField | (typeof LISTS)[ListItem] | 'documents' | 'manual' | 'quotes' | 'balances'
 >;
 
 /** エージェントが渡した、説明書の URL の項目の名前 */
@@ -137,6 +138,10 @@ export const itemKey = (item: ListItem, id: string): string => `${item}:${id}`;
 /** 値段の項目の名前。ID がなく、日付で 1 つに決まる */
 const QUOTE_ITEM = 'quote:';
 export const quoteKey = ({ on }: Pick<Quote, 'on'>): string => `${QUOTE_ITEM}${on}`;
+
+/** 残高の項目の名前。値段と同じく、日付で決まる */
+const BALANCE_ITEM = 'balance:';
+export const balanceKey = ({ on }: Pick<Balance, 'on'>): string => `${BALANCE_ITEM}${on}`;
 
 /**
  * 買い増しを足さずに済んだことにした、再投資の 1 回の名前。値を持たないので `itemValue` は知らないものとして返し、
@@ -172,6 +177,7 @@ export const enteredItems = (product: Items): string[] => [
     ).map(({ id }) => itemKey(item, id)),
   ),
   ...enteredQuotes(product).map(quoteKey),
+  ...(product.balances ?? []).map(balanceKey),
   ...(manualSource(product) === undefined ? [] : [MANUAL_ITEM]),
 ];
 
@@ -185,6 +191,9 @@ export function itemValue(
   if (key === MANUAL_ITEM) return { known: true, value: manualSource(product) };
   if (key.startsWith(QUOTE_ITEM)) {
     return { known: true, value: product.quotes?.find((quote) => quoteKey(quote) === key) };
+  }
+  if (key.startsWith(BALANCE_ITEM)) {
+    return { known: true, value: product.balances?.find((each) => balanceKey(each) === key) };
   }
   const planned = lotOfPlanKey(key);
   if (planned !== undefined) {

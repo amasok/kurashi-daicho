@@ -1,4 +1,4 @@
-import { isAtPar, isBond, isCrypto, isGold, isStaleQuote, latestQuote } from './asset.ts';
+import { isAtPar, isBond, isCash, isCrypto, isGold, isStaleQuote, latestQuote } from './asset.ts';
 import { takesBenefits } from './benefit.ts';
 import { isMatured, needsRate } from './bond.ts';
 import { addMonths, type CalendarDate, dateInJapan, daysBetween } from './calendar-date.ts';
@@ -31,16 +31,17 @@ export const needsQuotes = (
 ): boolean => isQuoted(product.asset, today) && holdsAny(product);
 
 const isQuoted = (asset: AnyProduct['asset'], today: CalendarDate): boolean =>
-  !isAtPar(asset) && !isMatured(asset, today);
+  !isAtPar(asset) && !isCash(asset) && !isMatured(asset, today);
 
 /** 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、先のものも古いとみなす */
 const isOld = (checkedAt: number, now: number, days = FACTS_LIFETIME_DAYS): boolean =>
   Math.abs(now - checkedAt) >= days * DAY;
 
-/** 値段などを調べ直していく資産か。手放したものと、持ち分のないものは違う */
+/** 値段などを調べ直していく資産か。手放したものと、持ち分のないものと、現金は違う */
 export const isKeptPriced = (product: AnyProduct): boolean =>
   product.asset !== undefined &&
   accepts(kindOf(product), 'asset') &&
+  !isCash(product.asset) &&
   product.disposedOn === undefined &&
   product.deletedAt === undefined &&
   holdsAny(product);

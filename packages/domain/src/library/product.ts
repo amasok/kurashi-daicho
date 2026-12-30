@@ -79,8 +79,10 @@ export const MIN_FILLS = 10;
 export const MAX_FOLDED_FILLS = 30;
 /** 1 つの資産に入れられる持ち分の数 */
 export const MAX_LOTS = 20;
-/** 1 つの資産に入れられる値段の数。超えたら、古いものを間引く (`quote-limit.ts`) */
+/** 1 つの資産に入れられる値段と、1 つの口座に入れられる残高の数。超えたら、古いものを間引く (`quote-limit.ts`) */
 export const MAX_QUOTES = 40;
+/** 残高の上限 (円) */
+export const MAX_BALANCE = 9_999_999_999;
 /** 資産の、名前・口座・セクター・地域・店などの長さの上限 */
 export const MAX_ASSET_TEXT_LENGTH = 40;
 /** 会社のことの長さの上限 */
@@ -364,6 +366,8 @@ export interface Asset {
   readonly type: string;
   /** `stock-foreign` が、ETF でない海外株だと選んだもの。なければ、ETF と 1 つの種類だったころのもの */
   readonly typeChosen?: boolean;
+  /** 現金・預金だけ。だれのものか。ほかの種類は、持ち分ごとの `Lot.holder` */
+  readonly holder?: string;
   /** 値段・買値・売買・配当の通貨。円なら入れない。海外株と ETF だけ。読むときは `currencyOf` を使う */
   readonly currency?: Currency;
   /** 証券コードなど */
@@ -627,6 +631,16 @@ export interface CarriedFrom {
   readonly at: number;
 }
 
+/** 現金・預金の残高。日付ごとに 1 つ。範囲を外れた値の扱いは `balance.ts` */
+export interface Balance {
+  /** いつの残高か */
+  readonly on: CalendarDate;
+  /** 円の整数。0 も正しい */
+  readonly amount: number;
+  /** いつ確かめたか (ミリ秒) */
+  readonly checkedAt: number;
+}
+
 /** 値段の記録 (`price-sheet.ts`) にある値段を、人が消したこと。`at` までに確かめたものは使わない */
 export interface GoneQuote {
   readonly on: CalendarDate;
@@ -801,8 +815,8 @@ export interface Schedule {
  * 知らない項目も、どの深さでもそのまま持っている。直すときは `{ ...product, name }` のように写し、消さない。
  */
 export interface Product {
-  /** ドル建ての資産だけ 2、ドルの支払いがあるものだけ 4。`formatOf` で決める */
-  readonly format: 1 | 2 | 4;
+  /** ドル建ての資産だけ 2、ドルの支払いがあるものだけ 4、現金・預金だけ 5。`formatOf` で決める */
+  readonly format: 1 | 2 | 4 | 5;
   /** `car`・`home`・`contract`・`person`・`supply`・`asset`・`todo`。なければ製品。入れた後は変えない。知らない値も読む */
   readonly kind?: string;
   readonly name: string;
@@ -842,6 +856,8 @@ export interface Product {
   readonly quotes?: readonly Quote[];
   /** 40 まで。超えたら、先に消したものから外す */
   readonly quotesGone?: readonly GoneQuote[];
+  /** 現金・預金だけ */
+  readonly balances?: readonly Balance[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];
   readonly benefits?: readonly Benefit[];
@@ -877,7 +893,7 @@ type Fields = Readonly<Record<string, unknown>>;
 type Check = (value: unknown) => boolean;
 
 const MAX_PAGES = 100_000;
-const MAX_TIME = 8.64e15;
+export const MAX_TIME = 8.64e15;
 /** 知らない項目も、たどる処理があふれない深さまでにする */
 const MAX_DEPTH = 32;
 
@@ -1129,6 +1145,7 @@ const BOND = {
 const ASSET = {
   type: isAnyText,
   typeChosen: optional(isBoolean),
+  holder: optional(isAnyText),
   currency: optional(isAnyText),
   code: optional(isAnyText),
   sector: optional(isAnyText),
@@ -1214,6 +1231,12 @@ const QUOTE = {
 } satisfies Record<keyof Quote, Check>;
 
 const GONE_QUOTE = { on: isDate, at: isTime } satisfies Record<keyof GoneQuote, Check>;
+
+const BALANCE = {
+  on: isDate,
+  amount: isNumber,
+  checkedAt: isTime,
+} satisfies Record<keyof Balance, Check>;
 
 const DIVIDEND = {
   id: matches(CARE_ID),
@@ -1403,6 +1426,7 @@ const PRODUCT = {
   lots: optional(listOf(LOT)),
   quotes: optional(listOf(QUOTE, undefined, 'on')),
   quotesGone: optional(listOf(GONE_QUOTE, undefined, 'on')),
+  balances: optional(listOf(BALANCE, undefined, 'on')),
   dividends: optional(listOf(DIVIDEND)),
   dividendLog: optional(listOf(DIVIDEND_LOG)),
   benefits: optional(listOf(BENEFIT)),

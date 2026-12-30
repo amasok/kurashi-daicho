@@ -16,6 +16,7 @@ import {
   isBarWeight,
   isBond,
   isBondRate,
+  isCash,
   isCheapCoin,
   isCrypto,
   isDollar,
@@ -60,7 +61,7 @@ import { isDeleted, type ProductEntry } from './state.ts';
 // 資産の、銘柄のこと・持ち分・精錬分割・値段の入力 (docs/assets.md)。どれも文字列のまま持つ
 
 export type AssetFields = Readonly<
-  Record<'type' | 'code' | 'sector' | 'region' | 'purity', string>
+  Record<'type' | 'code' | 'sector' | 'region' | 'purity' | 'holder', string>
 > &
   BondFields & {
     /** `type` が海外株で、ETF と分ける前のまま、選び直していない */
@@ -138,6 +139,7 @@ export const assetFields = (asset: Asset | undefined): AssetFields => ({
   sector: asset?.sector ?? '',
   region: asset?.region ?? '',
   purity: asset?.purity ?? '',
+  holder: asset?.holder ?? '',
   ...bondFields(bondOf(asset)),
 });
 
@@ -225,6 +227,7 @@ export const toBondRate = (text: string): number | undefined => {
 
 /** 種類に合わない欄は、画面に出さない。前から入っていれば残す */
 export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => {
+  if (isCash(fields)) return { type: fields.type, holder: fields.holder };
   const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
   return {
     type: fields.type,
@@ -261,6 +264,7 @@ export const assetMistake = (
   fields: AssetFields,
   before: Asset | undefined,
 ): keyof AssetFields | null => {
+  if (isCash(fields)) return isTooLong(fields.holder, before?.holder) ? 'holder' : null;
   const long = (['code', 'sector', 'region', 'purity'] as const).find((name) =>
     isTooLong(fields[name], before?.[name]),
   );
@@ -546,7 +550,7 @@ export function assetNamesIn(
   const sorted = (names: readonly (string | undefined)[]) =>
     namesOf(names).sort((a, b) => a.localeCompare(b, 'ja'));
   return {
-    holders: sorted(lots.map(({ holder }) => holder)),
+    holders: sorted([...lots, ...products.map(({ asset }) => asset)].map((each) => each?.holder)),
     accounts: sorted(like.map(({ account }) => account)),
     shops: sorted(lots.flatMap(({ shop, split }) => [shop, split?.shop])),
     sectors: sorted(products.map((product) => product.asset?.sector)),

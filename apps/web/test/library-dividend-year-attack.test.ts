@@ -55,9 +55,9 @@ describe('年の変わり目', () => {
     });
   });
 
-  it('元日には、前の年の記録が実績になり、その年の予定はこれからになる', () => {
+  it('元日には、前の年の記録と過ぎた予定が実績になり、その年の予定はこれからになる', () => {
     expect(monthsOf(stock, '2027-01-01', 2026)).toEqual({
-      ...{ paid: [12], planned: [], assumed: [] },
+      ...{ paid: [1, 12], planned: [], assumed: [1] },
     });
     expect(monthsOf(stock, '2027-01-01', 2027)).toEqual({
       ...{ paid: [], planned: [1, 12], assumed: [] },
@@ -108,11 +108,24 @@ it('満期の日に返ってきた債券は、満期の月の利子も入れ、�
   expect(bond('2036-01-31', '2026-01-30')).toEqual([1, 7]);
 });
 
-it('年が替わって、去年の記録のない予定だけが残っても、月ごとの表は出さない', () => {
+it('持っていなかった年の、記録のない予定では、月ごとの表は出さない', () => {
   const keeps = keeperOf({ filter: {}, query: '' });
   const paid = (today: string) =>
-    showsPaid(listPaid([entry({ dividends: [plan(6)] })], [], day(today), [], keeps));
-  expect([paid('2026-12-31'), paid('2027-01-01')]).toEqual([true, false]);
+    showsPaid(
+      listPaid(
+        [
+          entry({
+            lots: [{ id: '000000000001', quantity: 100, boughtOn: day('2026-07-01') }],
+            dividends: [plan(6)],
+          }),
+        ],
+        [],
+        day(today),
+        [],
+        keeps,
+      ),
+    );
+  expect([paid('2027-06-30'), paid('2027-07-01')]).toEqual([false, true]);
 });
 
 it('今月の先の日付の記録は、実績にせず、予定を消さない', () => {

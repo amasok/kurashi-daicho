@@ -3,6 +3,7 @@ import {
   type CalendarDate,
   canChangeType,
   isBond,
+  isCash,
   isDollar,
   type Kind,
   KINDS,
@@ -98,6 +99,8 @@ import { OverlapPicker } from './overlap.tsx';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { Icon, ProductPicture } from './pictures.tsx';
 import { Missing } from './missing.tsx';
+import { BALANCE_MISTAKES, BalanceInputs } from './balance-form.tsx';
+import type { BalanceFields } from '../application/balance-input.ts';
 import { BOUGHT_MISTAKES, QuantityFields } from './purchase-form.tsx';
 import { STOCK_MISTAKES } from './stock-form.tsx';
 
@@ -247,7 +250,11 @@ function Form({
   const takes = (item: Parameters<typeof accepts>[1]) => accepts(kind, item);
   /** 登録は、名前だけで済む。直すときは、すべて見せる */
   const isTodo = kind === 'todo';
+  /** 現金・預金。登録では、名前・持ち主・残高だけを聞く */
+  const holdsCash = takes('asset') && isCash(input.asset);
   const [detailed, setDetailed] = useState(!isNew || isTodo);
+  /** 種類を替える前に打ったものは、隠れたまま保存しないように、見せておく */
+  const hidesDetails = isNew && holdsCash && !input.nickname.trim() && !input.note.trim();
   /**
    * 入れる保管庫。一度見せたら、保管庫を開き直しても、人が選び直すまで変えない。
    * 見せたものと違う保管庫に入れないため
@@ -370,7 +377,7 @@ function Form({
         found !== null &&
         !['name', 'vault', ...(isContract ? ['amount', 'dueOn'] : [])].includes(found) &&
         // 資産の、銘柄のことと持ち分は、畳まない
-        !(found in ASSET_MISTAKES || found.startsWith('lot '))
+        !(found in ASSET_MISTAKES || found.startsWith('lot ') || found.startsWith('balance '))
       ) {
         setDetailed(true);
       }
@@ -436,9 +443,9 @@ function Form({
             <ProductPicture name={input.name} kind={kind} asset={input.asset} width={76} />
             <TextField
               {...field('name')}
-              label={itemName('name', kind)}
+              label={holdsCash ? '口座の名前' : itemName('name', kind)}
               required
-              placeholder={isNew ? `例：${NAME_EXAMPLES[kind]}` : undefined}
+              placeholder={isNew ? `例：${holdsCash ? '生活費' : NAME_EXAMPLES[kind]}` : undefined}
               value={input.name}
               onChange={(name) => {
                 set({ name });
@@ -446,6 +453,11 @@ function Form({
             />
           </div>
           {kind === 'person' && <p className="note">番号や書類の画像は入れません。</p>}
+          {holdsCash && (
+            <p className="note">
+              自分で付けた名前を入れます。口座番号や支店名は、どこにも入れないでください。
+            </p>
+          )}
           {isNew && !isTodo && (
             <p className="aside">
               {takes('asset') && isBond(input.asset)
@@ -467,7 +479,10 @@ function Form({
                 }
                 if (input.first && chosen.id !== vault?.id) {
                   const { first } = input;
-                  set({ first: { ...first, lot: { ...first.lot, holder: '' } } });
+                  set({
+                    asset: { ...input.asset, holder: '' },
+                    first: { ...first, lot: { ...first.lot, holder: '' } },
+                  });
                 }
               }}
             />
@@ -538,7 +553,20 @@ function Form({
               }}
             />
           )}
-          {takes('asset') && input.first && (
+          {holdsCash && input.first && (
+            <BalanceInputs
+              value={input.first.balance}
+              field={(name) => field(`balance ${name}`)}
+              latest={today}
+              onChange={(part) => {
+                setInput(({ first, ...before }) => ({
+                  ...before,
+                  first: first && { ...first, balance: { ...first.balance, ...part } },
+                }));
+              }}
+            />
+          )}
+          {takes('asset') && !holdsCash && input.first && (
             <fieldset className="warranty">
               <legend>はじめの持ち分</legend>
               <LotFieldset
@@ -560,7 +588,7 @@ function Form({
               </p>
             </fieldset>
           )}
-          {isNew && !isTodo && (
+          {isNew && !isTodo && !holdsCash && (
             <button
               type="button"
               className="button button-text"
@@ -573,7 +601,7 @@ function Form({
               くわしく入れる
             </button>
           )}
-          <div id={detailsId} className="stack" hidden={!detailed}>
+          <div id={detailsId} className="stack" hidden={!detailed || hidesDetails}>
             {input.first && !isContract && (
               <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
             )}
@@ -821,13 +849,15 @@ function Form({
                         readLinkUrl(mistake === 'siteUrl' ? input.siteUrl : input.cancellation.url)
                           .problem ?? 'broken'
                       ]
-                    : mistake.startsWith('lot ')
-                      ? lotMistakes(enteredAsset(input.asset))[
-                          mistake.slice('lot '.length) as keyof LotFields
-                        ]
-                      : mistake === 'amount' && input.first?.currency === 'usd'
-                        ? amountMistake('usd', '')
-                        : MISTAKES[mistake.split(' ')[0] as Mistake]}
+                    : mistake.startsWith('balance ')
+                      ? BALANCE_MISTAKES[mistake.slice('balance '.length) as keyof BalanceFields]
+                      : mistake.startsWith('lot ')
+                        ? lotMistakes(enteredAsset(input.asset))[
+                            mistake.slice('lot '.length) as keyof LotFields
+                          ]
+                        : mistake === 'amount' && input.first?.currency === 'usd'
+                          ? amountMistake('usd', '')
+                          : MISTAKES[mistake.split(' ')[0] as Mistake]}
                 </p>
               )}
             </div>

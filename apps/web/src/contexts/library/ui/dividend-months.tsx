@@ -279,7 +279,7 @@ function Notes({
       </MissingList>
       {missing.past.length > 0 && (
         <p className="aside">
-          前の年の実績は、記録した分だけです。記録のない配当は入れていません。
+          この年の実績は、記録した分だけです。記録のない配当は入れていません。
         </p>
       )}
       {hasDollars && (
@@ -308,7 +308,7 @@ function Assumed({
       <p className="aside">
         実績には、予定の額で計算した分が約{'\u00a0'}
         <Amount value={assumedYen} />
-        入っています。実際の額を入れると、置き換わります。入れなかった分は、年が替わると出なくなります。
+        入っています。実際の額を入れると、置き換わります。記録がなくても出すのは、去年の分までです。
       </p>
       <details className="more-fields">
         <summary>予定の額で計算した {assumed.length} 件を見る</summary>

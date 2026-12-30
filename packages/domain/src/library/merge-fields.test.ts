@@ -88,7 +88,14 @@ const full = {
   fuelFolded: [{ id: careIdOf(32), year: 2025, price: 100, quantity: 1 }],
   asset: {
     ...{ type: 'etf', typeChosen: true, currency: 'usd', code: 'ZZZZ', sector: '業種' },
-    ...{ region: '米国', per: 1, purity: '99.99%', highDividend: true, payoutRatio: 30 },
+    ...{
+      region: '米国',
+      holder: 'はると',
+      per: 1,
+      purity: '99.99%',
+      highDividend: true,
+      payoutRatio: 30,
+    },
     ...{ earningsOn: day, earningsCheckedAt: 1 },
     ...{ dividendsCheckedAt: 1, benefitsCheckedAt: 1, settlesNextDay: true, rateCheckedAt: 1 },
     profile: { text: 'メモ', on: day },
@@ -116,6 +123,7 @@ const full = {
     },
   ],
   quotesGone: [{ on: date('2026-05-02'), at: 1 }],
+  balances: [{ on: date('2026-05-03'), amount: 1000, checkedAt: 1 }],
   dividends: [
     {
       ...{ id: careIdOf(51), amount: 1, month: 6, holdUntil: '03-29', notice: [7] },
@@ -289,7 +297,7 @@ it('両方が入れた、別々の知らない項目を、人に選ばせて捨�
   );
   expect([...new Set(silent)].sort()).toEqual([
     // どれも、人に聞かずにまとめるもの。入れ子の形を足して、ここに名前が出たら、`merge.ts` の `UNSEEN_VALUES` に足す
-    ...['agent', 'fuelFolded', 'manual'],
+    ...['agent', 'balances', 'fuelFolded', 'manual'],
     // 写真は、絵を見て選んでもらう
     'picture',
     ...['quotes', 'quotes.carried', 'quotesGone'],

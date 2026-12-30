@@ -259,6 +259,17 @@ export const dollar: Product = {
   ...{ warranties: [], documents: [], editedAt: 1000 },
 };
 
+/** 0 円の日もある口座 */
+export const cash: Product = {
+  ...{ format: 5, kind: 'asset', name: '生活費' },
+  asset: { type: 'cash', holder: 'はると' },
+  balances: [
+    { on: date('2026-12-14'), amount: 0, checkedAt: 1 },
+    { on: date('2026-12-28'), amount: 235_000, checkedAt: 2 },
+  ],
+  ...{ warranties: [], documents: [], editedAt: 1000 },
+};
+
 /** 2 人で持っている、個人向け国債の変動 10 年 */
 export const bond: Product = {
   format: 1,

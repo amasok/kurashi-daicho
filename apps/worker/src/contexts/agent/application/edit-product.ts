@@ -43,6 +43,7 @@ import {
 import { losesBenefits } from './benefits.ts';
 import { allRead } from './all-read.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
+import { hasAccountNumber } from './balances.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import {
   applyEntries,
@@ -524,6 +525,15 @@ function applyChange(
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const wrong = currencyProblem(product, change.currency, hasAmounts(change));
   if (wrong) return wrong;
+  // 新しく書く文だけを見る。人が打った文は、そのまま送り返されても断らない
+  const written = [
+    ...(['name', 'nickname', 'note'] as const).map((name) => [change[name], product[name]]),
+    ...(change.links ?? []).map(({ id, name }) => [
+      name,
+      product.links?.find((link) => link.id === id)?.name,
+    ]),
+  ].flatMap(([given, before]) => (sameToAgent(given, before) === before ? [] : [given]));
+  if (hasAccountNumber(product.asset, written)) return 'account-number';
   const entered = applyEntries(product, change, today);
   if (typeof entered === 'string') return entered;
   const supplied = applySupplies(entered, change, today);

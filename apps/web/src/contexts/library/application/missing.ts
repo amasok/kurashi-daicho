@@ -4,10 +4,12 @@ import {
   type CalendarDate,
   type HeldLot,
   isAtPar,
+  isCash,
   isDollar,
   isHolding,
   isSplitTaken,
   isUnitPrice,
+  latestBalance,
   latestQuote,
   oneLine,
   type Quote,
@@ -48,7 +50,7 @@ export interface MissingLots {
   readonly estimated: readonly LotOfAsset[];
 }
 
-/** 数え方は `assetTotal` と同じ。ドル円のレートがないだけのものは、`RateNote` が伝えるので、`unvalued` に入れない */
+/** 数え方は `assetTotal` と同じで、現金・預金は入れない (`missingBalances`)。ドル円のレートがないだけのものは、`RateNote` が伝えるので、`unvalued` に入れない */
 export function missingLots(
   rows: readonly Pick<AssetRow, 'entry' | 'lots' | 'figures' | 'estimated'>[],
   total: Pick<AssetTotal, 'value'>,
@@ -57,7 +59,7 @@ export function missingLots(
     .flatMap(({ entry, lots, figures, estimated }) =>
       lots.flatMap((lot, index) => {
         const figure = figures[index];
-        return figure && !figure.isEmpty
+        return figure && !figure.isEmpty && !figure.isCash
           ? [{ item: { entry, lot }, figure, isEstimated: estimated.includes(figure) }]
           : [];
       }),
@@ -97,6 +99,24 @@ export const oldestAssets = ({
       return quote && quote.on === oldest ? [{ entry, quote }] : [];
     })
     .sort(byEntryName);
+
+/** 残高をまだ入れていない口座と、残高がいちばん古い口座。名前の順 */
+export function missingBalances({
+  rows,
+  oldestBalance,
+  today,
+}: Pick<AssetList, 'rows' | 'oldestBalance' | 'today'>): {
+  readonly empty: readonly ProductEntry[];
+  readonly oldest: readonly ProductEntry[];
+} {
+  const accounts = rows
+    .map(({ entry }) => ({ entry, on: latestBalance(entry.product, today)?.on }))
+    .filter(({ entry }) => isCash(entry.product.asset))
+    .sort(byEntryName);
+  const pick = (day: CalendarDate | undefined) =>
+    accounts.flatMap(({ entry, on }) => (on === day ? [entry] : []));
+  return { empty: pick(undefined), oldest: oldestBalance === undefined ? [] : pick(oldestBalance) };
+}
 
 /**
  * 足りないものを入れる所

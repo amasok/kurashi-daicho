@@ -43,7 +43,7 @@ export const receivedYen = (
  * - `count`: 手取りがなく、もらえる日の株数も分からないので、計算できない
  * - `rate`: その日のレートが分からない
  * - `share`: しぼった分がいくらか、分けられない
- * - `past`: 去年の予定で、記録がない。予定は毎年変わるので、いまの予定からは計算しない
+ * - `past`: 去年より前の予定で、記録がない。予定は毎年変わるので、いまの予定からは計算しない
  */
 export type UnpaidReason = 'count' | 'rate' | 'share' | 'past';
 
@@ -140,7 +140,7 @@ function assumedIn(
   return nets.every(isKnown) ? { yen: sum(nets), way: 'assumed' } : { reason: 'count' };
 }
 
-/** 去年と今年の過ぎた月のうち、予定があって、その月に入った記録のないもの */
+/** 一昨年から今年までの過ぎた月のうち、予定があって、その月に入った記録のないもの */
 function unrecordedIn(
   entry: ProductEntry,
   log: readonly DividendRecord[],
@@ -150,8 +150,8 @@ function unrecordedIn(
   const dividends = dividendsOf(entry.product);
   const months = new Set(dividends.map(({ month }) => month));
   const logged = new Set(log.map(({ on }) => on.slice(0, 7)));
-  const start = `${String(yearOf(today) - 1)}-01-01` as CalendarDate;
-  return Array.from({ length: 12 + monthOf(today) - 1 }, (_, index) => addMonths(start, index))
+  const start = `${String(yearOf(today) - 2)}-01-01` as CalendarDate;
+  return Array.from({ length: 24 + monthOf(today) - 1 }, (_, index) => addMonths(start, index))
     .filter((first) => {
       if (!months.has(monthOf(first)) || first.slice(0, 7) > lastMonthOf(entry)) return false;
       // 予定の月とは 1 か月ずれて入ることがある。その月にも予定があれば、そちらの分とみなす
@@ -177,7 +177,7 @@ export const hasPaid = (entries: readonly ProductEntry[], today: CalendarDate): 
   entries.some((entry) => paidLogOf(entry, today).length > 0);
 
 /**
- * 実際に入った額。手放したものと、売り切ったものの分も入る。今年の過ぎた予定は、記録がなくても、もらえる日まで
+ * 実際に入った額。手放したものと、売り切ったものの分も入る。去年と今年の過ぎた予定は、記録がなくても、もらえる日まで
  * 持っていれば入れる
  * @param entries 絞っている保管庫のもの
  * @param chosen `holderChoice` の `chosen`
@@ -211,7 +211,7 @@ export function listPaid(
       })),
       ...unrecorded.map(({ on, plans }) => {
         const found = assumedIn(product, plans, on, isKept, rates, historyOf);
-        const isPast = found && yearOf(on) < yearOf(today);
+        const isPast = found && yearOf(on) < yearOf(today) - 1;
         return { on, recordId: undefined, found: isPast ? ({ reason: 'past' } as const) : found };
       }),
     ].flatMap(({ found, ...each }) => (found ? [{ entry, ...each, found }] : []));
@@ -223,11 +223,11 @@ const monthOf = (date: CalendarDate): number => Number(date.slice(5, 7));
 const inMonth = (year: number, month: number): string =>
   `${String(year)}-${String(month).padStart(2, '0')}`;
 
-/** 前の年の、記録のない予定のほかに、見せるものがあるか */
+/** 去年より前の、記録のない予定のほかに、見せるものがあるか */
 export const showsPaid = (paid: readonly PaidDividend[]): boolean =>
   paid.some((each) => !isFor(each, 'past'));
 
-/** 選べる年。記録のあるいちばん古い年から、来年まで */
+/** 選べる年。記録か、去年の予定から計算した分のある、いちばん古い年から、来年まで */
 export function dividendYears(paid: readonly PaidDividend[], today: CalendarDate): number[] {
   const now = yearOf(today);
   const first = paid

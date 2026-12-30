@@ -17,7 +17,7 @@ export {
   markItemChecked,
   uncheckedItems,
 } from './agent-mark.ts';
-export { agentText, hasHiddenText, sameToAgent } from './agent-text.ts';
+export { agentText, hasHiddenText, hasLongNumber, sameToAgent } from './agent-text.ts';
 export {
   addDays,
   addMonths,
@@ -169,6 +169,7 @@ export {
   isBarWeight,
   isAtPar,
   isBond,
+  isCash,
   isCrypto,
   isGold,
   isHolding,
@@ -195,6 +196,17 @@ export {
   WRAPPERS,
   wrappersFor,
 } from './asset.ts';
+export {
+  balanceChange,
+  type BalanceProblem,
+  balancesOf,
+  isBalance,
+  isStaleBalance,
+  latestBalance,
+  needsBalance,
+  removeBalance,
+  setBalance,
+} from './balance.ts';
 export {
   coinPerOf,
   hasUnits,
@@ -522,6 +534,7 @@ export {
   MANUAL_ITEM,
   manualSource,
   planKey,
+  balanceKey,
   quoteKey,
   roundOfKey,
 } from './items.ts';
@@ -634,6 +647,8 @@ export {
   MIN_FILLS,
   MIN_QUANTITY,
   type NewerProduct,
+  type Balance,
+  MAX_BALANCE,
   type ParsedProduct,
   type Loan,
   type Payment,

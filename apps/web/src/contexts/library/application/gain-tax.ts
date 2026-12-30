@@ -84,7 +84,8 @@ export function gainTaxIn(
     const { asset } = entry.product;
     lots.forEach((lot, index) => {
       const figure: LotFigures | undefined = figures[index];
-      if (!figure || figure.isEmpty) return;
+      // 現金・預金には、差がない
+      if (!figure || figure.isEmpty || figure.isCash) return;
       const { value, cost } = figure;
       if (value === undefined || cost === undefined) {
         excluded.push({ entry, lot });

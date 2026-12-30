@@ -4,7 +4,7 @@ import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { estimatesIn, listAssets } from '../src/contexts/library/application/assets.ts';
 import { gainTaxIn } from '../src/contexts/library/application/gain-tax.ts';
-import { missingLots } from '../src/contexts/library/application/missing.ts';
+import { missingBalances, missingLots } from '../src/contexts/library/application/missing.ts';
 import type { Holder } from '../src/contexts/library/application/ports.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 
@@ -27,7 +27,7 @@ const entry = (name: string, part: Partial<Product>): ProductEntry => ({
 const material = fc.record({
   type: fc.constantFrom(
     ...(['stock-jp', 'stock-foreign', 'etf', 'fund', 'bond', 'gold', 'crypto', 'other'] as const),
-    'cash',
+    ...(['cash', 'later'] as const),
   ),
   isDollars: fc.boolean(),
   isPriced: fc.boolean(),
@@ -63,14 +63,17 @@ it('性質: どの組み合わせでも、組の差を足すと「買った額�
               ...(type === 'gold' && { weight: 5 }),
             })),
             quotes: isPriced ? [{ on: TODAY, price: 1000, checkedAt: 1 }] : [],
+            ...(type === 'cash' &&
+              isPriced && { balances: [{ on: TODAY, amount: 1000, checkedAt: 1 }] }),
           });
         });
-        const { rows, total } = listAssets(entries, chosen, TODAY, hidden, RATES);
+        const list = listAssets(entries, chosen, TODAY, hidden, RATES);
+        const { rows, total } = list;
         // 並べた数も、合計が数えた数と同じ
         const missing = missingLots(rows, total);
         expect(missing.uncosted).toHaveLength(total.uncosted);
         expect(missing.unrated).toHaveLength(total.unrated);
-        expect(missing.unvalued).toHaveLength(total.unvalued);
+        expect(missing.unvalued.length + missingBalances(list).empty.length).toBe(total.unvalued);
         expect(missing.estimated).toHaveLength(
           estimatesIn(
             rows.flatMap(({ estimated }) => estimated),
@@ -86,7 +89,9 @@ it('性質: どの組み合わせでも、組の差を足すと「買った額�
           total.gain?.amount ?? 0,
         );
         if (!result) return;
-        const all = rows.flatMap(({ figures }) => figures).filter(({ isEmpty }) => !isEmpty);
+        const all = rows
+          .flatMap(({ figures }) => figures)
+          .filter(({ isEmpty, isCash }) => !isEmpty && !isCash);
         expect(result.excluded).toHaveLength(
           all.filter(({ value, cost }) => value === undefined || cost === undefined).length,
         );

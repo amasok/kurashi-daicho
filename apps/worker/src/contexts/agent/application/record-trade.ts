@@ -5,6 +5,7 @@ import {
   dateInJapan,
   heldLot,
   isDollar,
+  isCash,
   isGold,
   type Lot,
   type Product,
@@ -128,6 +129,7 @@ function planOf(
   { usdSen, now }: UsedRates,
   show: ShowPrices,
 ): TradePlan {
+  if (isCash(product.asset)) return { refusal: 'only-balance' };
   const input = inUnits(product, given);
   if (typeof input === 'string') return { refusal: input };
   // どれに足すかは、`recordToNamed` と `chooseLot` が使う。値段が分からないことは、`price` がないことで分かる

@@ -14,11 +14,13 @@ import { dividendRows, listYields } from '../src/contexts/library/application/di
 import {
   canFix,
   costGapOf,
+  missingBalances,
   missingLots,
   oldestAssets,
   rateGapOf,
   valueGapOf,
 } from '../src/contexts/library/application/missing.ts';
+import { gainTaxIn } from '../src/contexts/library/application/gain-tax.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 
 const day = (text: string) => text as CalendarDate;
@@ -212,4 +214,32 @@ it('直せないものと、見るだけの保管庫のものは、直す画面�
   expect(canFix({ vaults }, { ...mine, vaultId: 'theirs' }, true)).toBe(false);
   expect(canFix({ vaults }, { ...mine, locked: 'newer' }, true)).toBe(false);
   expect(canFix({ vaults }, entry('a', { disposedOn: TODAY }), true)).toBe(false);
+});
+
+describe('現金・預金', () => {
+  const account = (name: string, on?: string) => {
+    const balances = on === undefined ? [] : [{ on: day(on), amount: 1000, checkedAt: 1 }];
+    return entry(name, { format: 5, asset: { type: 'cash' }, quotes: [], balances });
+  };
+
+  it('値段や買値の分からない持ち分とは数えず、残高のない口座と、いちばん古い残高の口座を並べる', () => {
+    const accounts = [
+      account('旅行'),
+      account('貯金', '2026-12-01'),
+      account('生活費', '2026-12-20'),
+    ];
+    const stock = entry('みどり銀行', { lots: [lot({ cost: 900 })] });
+    const list = listAssets([...accounts, stock], [], TODAY, false, RATES);
+    expect(missingLots(list.rows, list.total)).toEqual({
+      ...{ unvalued: [], uncosted: [], unrated: [], estimated: [] },
+    });
+    const { empty, oldest } = missingBalances(list);
+    expect([empty, oldest].map((each) => each.map(({ id }) => id))).toEqual([['旅行'], ['貯金']]);
+    expect(gainTaxIn(list.rows)).toMatchObject({
+      taxed: { gain: 1000 },
+      excluded: [],
+      unknown: undefined,
+    });
+    expect(gainTaxIn(listAssets(accounts, [], TODAY, false, RATES).rows)).toBeUndefined();
+  });
 });
