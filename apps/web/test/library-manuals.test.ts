@@ -319,7 +319,7 @@ describe('書き出し', () => {
     const { files, json, ...result } = await exportedBy(second.exportAll());
     expect(result).toMatchObject({ count: 1, missing: 0, lost: 0 });
     expect(result.parts).toHaveLength(1);
-    expect(result.parts[0]).toMatch(/^torisetsu-\d{4}-\d{2}-\d{2}\.zip$/);
+    expect(result.parts[0]).toMatch(/^くらし台帳-\d{4}-\d{2}-\d{2}\.zip$/);
     expect([...files.keys()]).toEqual([
       'export.json',
       '自分/products.json',
