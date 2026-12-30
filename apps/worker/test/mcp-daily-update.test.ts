@@ -308,5 +308,8 @@ it('続きがあるページにも、決算と優待の案内を付ける', asyn
   expect(assets).toHaveLength(1);
   expect(message).toMatch(/cursor を付けて.*earnings のある.*benefitsChecked/);
   const last = await agent.read<Listed>('list_stale_assets', { cursor });
-  expect(last).toMatchObject({ assets: [], message: expect.stringContaining('前の結果') as string });
+  expect(last).toMatchObject({
+    assets: [],
+    message: expect.stringContaining('前の結果') as string,
+  });
 });
