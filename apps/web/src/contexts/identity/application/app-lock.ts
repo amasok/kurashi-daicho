@@ -37,6 +37,19 @@ export interface AppLockStore {
   update(accountId: string, change: (lock: AppLock) => AppLock | null): Promise<AppLock | null>;
 }
 
+/** 開いたまま離れた時刻。どのアカウントの設定で開いていたかも残す */
+export interface LeftOpen {
+  readonly accountId: string;
+  readonly at: number;
+}
+
+/** そのタブだけの控え。読み直しても残り、タブを閉じると消える。読み書きできなくても投げない */
+export interface LeftOpenNote {
+  /** 読んだら消す */
+  take(): LeftOpen | null;
+  keep(left: LeftOpen | null): void;
+}
+
 export interface AppLockPorts {
   readonly store: AppLockStore;
   readonly authenticator: Authenticator;
@@ -44,6 +57,7 @@ export interface AppLockPorts {
   readonly keys: () => Promise<AppLockKeys>;
   /** 同じ端末のほかのタブに、設定が変わったことだけを伝える */
   readonly tabs: { announce(): void; listen(listener: () => void): void };
+  readonly leftOpen: LeftOpenNote;
   readonly now: () => number;
   /** 時計を直しても戻らない経過 (ミリ秒) */
   readonly uptime: () => number;
@@ -91,7 +105,7 @@ const HOLDS_CONTENT: readonly View['screen'][] = [
  * - 確かめは、始めたものが最後の 1 つだけ効く。返ってこない認証器を待たずに、やり直せる
  */
 export function createAppLock(ports: AppLockPorts) {
-  const { store, tabs, now, uptime } = ports;
+  const { store, tabs, leftOpen, now, uptime } = ports;
   const listeners = new Set<() => void>();
   let state: AppLockState = {
     phase: 'checking',
@@ -158,6 +172,7 @@ export function createAppLock(ports: AppLockPorts) {
 
   function lockNow(): void {
     turn += 1;
+    leftOpen.keep(null);
     update({ phase: 'locked', covered: false, busy: null, problem: null });
   }
 
@@ -172,6 +187,18 @@ export function createAppLock(ports: AppLockPorts) {
     // 時計を戻されても、短く数えない
     const elapsed = Math.max(Math.abs(now() - away.at), uptime() - away.uptime);
     if (elapsed >= limit) lockNow();
+  }
+
+  /**
+   * 開いたまま読み直して、選んだ長さがたっていないか。見えない間に起動したときは、離れた時刻を
+   * 数え直して延ばさないように、求める
+   */
+  function isJustReloaded(found: AppLock): boolean {
+    const left = leftOpen.take();
+    if (!left || away || left.accountId !== found.accountId) return false;
+    // 時計を戻されたら、負の数になる
+    const elapsed = now() - left.at;
+    return elapsed >= 0 && elapsed < found.delay;
   }
 
   /** 本人が、このアカウントの鍵を開けることを、端末だけで確かめる。開いた鍵は、すぐに消す */
@@ -297,7 +324,7 @@ export function createAppLock(ports: AppLockPorts) {
       loaded = store.load().then(
         (found) => {
           if (state.phase !== 'checking') return;
-          adopt(found, { phase: found ? 'locked' : 'open' });
+          adopt(found, { phase: found && !isJustReloaded(found) ? 'locked' : 'open' });
         },
         (error: unknown) => {
           update({ unreadable: error instanceof StorageError ? error.code : 'storage' });
@@ -334,7 +361,10 @@ export function createAppLock(ports: AppLockPorts) {
       if (away) return;
       const onErrand = errand !== null && uptime() - errand.startedAt < ERRAND;
       away = { at: now(), uptime: uptime(), onErrand };
-      if (state.phase === 'open' && lock) update({ covered: true });
+      if (state.phase === 'open' && lock) {
+        leftOpen.keep({ accountId: lock.accountId, at: away.at });
+        update({ covered: true });
+      }
       check();
     },
     /** 見えないままでも、時間がたったら閉じる */
@@ -343,6 +373,7 @@ export function createAppLock(ports: AppLockPorts) {
     returned(): void {
       check();
       away = null;
+      leftOpen.keep(null);
       if (state.covered) update({ covered: false });
       void reread();
     },

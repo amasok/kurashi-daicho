@@ -1,8 +1,9 @@
-import type { AppLockPorts } from '../application/app-lock.ts';
+import type { AppLockPorts, LeftOpenNote } from '../application/app-lock.ts';
 import type { IdentityPorts, TabMessage } from '../application/ports.ts';
 
 const NAME = 'torisetsu-identity';
 const APP_LOCK = 'torisetsu-app-lock';
+const LEFT_OPEN = 'torisetsu-app-lock-left';
 
 /** 同じ端末で開いている、ほかのタブとのやりとり。鍵や ID は送らない */
 export function browserTabs(): Pick<IdentityPorts, 'tabs' | 'exclusive'> {
@@ -33,6 +34,30 @@ export function appLockTabs(): AppLockPorts['tabs'] {
       channel.addEventListener('message', () => {
         listener();
       });
+    },
+  };
+}
+
+/** 読み直しの前に開いていたことの控え。時刻とアカウントの ID だけで、読めなければ、閉じるほうに倒す */
+export function leftOpenNote(browser: Pick<Window, 'sessionStorage'> = window): LeftOpenNote {
+  return {
+    take: () => {
+      try {
+        const text = browser.sessionStorage.getItem(LEFT_OPEN);
+        browser.sessionStorage.removeItem(LEFT_OPEN);
+        const { accountId, at } = (JSON.parse(text ?? 'null') ?? {}) as Record<string, unknown>;
+        return typeof accountId === 'string' && typeof at === 'number' ? { accountId, at } : null;
+      } catch {
+        return null;
+      }
+    },
+    keep: (left) => {
+      try {
+        if (left) browser.sessionStorage.setItem(LEFT_OPEN, JSON.stringify(left));
+        else browser.sessionStorage.removeItem(LEFT_OPEN);
+      } catch {
+        // 控えられなければ、読み直したときに求める
+      }
     },
   };
 }

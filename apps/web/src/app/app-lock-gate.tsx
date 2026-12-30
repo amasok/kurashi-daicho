@@ -25,6 +25,7 @@ export function watchAway(lock: AppLockControl): void {
   document.addEventListener('visibilitychange', follow);
   window.addEventListener('pagehide', left);
   window.addEventListener('pageshow', follow);
+  if (document.visibilityState === 'hidden') left();
 
   const touched = () => {
     lock.touched();
