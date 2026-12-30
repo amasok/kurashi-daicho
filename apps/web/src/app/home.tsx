@@ -58,6 +58,7 @@ import {
 } from '../contexts/library/ui/navigation.ts';
 import { NoticeDeliveryProvider } from '../contexts/library/ui/notice.tsx';
 import { RemindersProvider } from '../contexts/library/ui/reminders.tsx';
+import { ScreenBoundary } from '../contexts/library/ui/screen-boundary.tsx';
 import type { Reminder, Signals } from '../contexts/reminder/index.ts';
 import { ReminderOffer } from '../contexts/reminder/ui/offer.tsx';
 import { showsReminders } from '../contexts/reminder/ui/reminder-section.tsx';
@@ -452,33 +453,35 @@ export function Home({
         ) : (
           <RemindersProvider value={reminders}>
             <NoticeDeliveryProvider value={noticeDelivery}>
-              <LibraryScreens
-                library={library}
-                state={products}
-                navigation={NAVIGATION}
-                path={path}
-                top={top}
-                bars={libraryBars(path)}
-                barsBehind={libraryBars(top)}
-                online={online}
-                // 端末に残せないときは、つながっているときだけ登録や編集ができる
-                writable={delivery !== 'never' && (products.kept || online)}
-                delivery={delivery}
-                PdfView={PdfView}
-                exportScreen={
-                  <ExportPage
-                    key={view.account.accountId}
-                    identity={identity}
-                    library={library}
-                    navigation={NAVIGATION}
-                    account={view.account}
-                    state={state}
-                    products={products}
-                    household={householdState}
-                    online={online}
-                  />
-                }
-              />
+              <ScreenBoundary place="library" path={path} bars={bars}>
+                <LibraryScreens
+                  library={library}
+                  state={products}
+                  navigation={NAVIGATION}
+                  path={path}
+                  top={top}
+                  bars={libraryBars(path)}
+                  barsBehind={libraryBars(top)}
+                  online={online}
+                  // 端末に残せないときは、つながっているときだけ登録や編集ができる
+                  writable={delivery !== 'never' && (products.kept || online)}
+                  delivery={delivery}
+                  PdfView={PdfView}
+                  exportScreen={
+                    <ExportPage
+                      key={view.account.accountId}
+                      identity={identity}
+                      library={library}
+                      navigation={NAVIGATION}
+                      account={view.account}
+                      state={state}
+                      products={products}
+                      household={householdState}
+                      online={online}
+                    />
+                  }
+                />
+              </ScreenBoundary>
             </NoticeDeliveryProvider>
           </RemindersProvider>
         )}

@@ -20,7 +20,7 @@ import {
   viewOnlyText,
   waitingText,
 } from './messages.ts';
-import { productPath } from './navigation.ts';
+import { editPath } from './navigation.ts';
 import { BackBar, Heading, ProblemText, useAction, useShown } from './parts.tsx';
 import { DoneButton, Refused, UNSENT_DONE, useNow, useReminders } from './reminders.tsx';
 import { VaultFacts } from './vault.tsx';
@@ -75,7 +75,7 @@ export function ReminderScreen({
             className="bar-action"
             aria-disabled={!canEdit}
             onClick={() => {
-              if (canEdit) navigation.goTo(`${productPath(id)}/edit`);
+              if (canEdit) navigation.goTo(editPath(id));
             }}
           >
             直す

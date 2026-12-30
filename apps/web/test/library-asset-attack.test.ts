@@ -227,7 +227,7 @@ describe('細工した記録を開く', () => {
   it('描けなくても、戻る道だけは残し、別の画面に移れば描き直す', () => {
     const props = {
       path: '/products/a',
-      isRecord: true,
+      place: 'record' as const,
       onBack: () => undefined,
       children: '中身',
     };
