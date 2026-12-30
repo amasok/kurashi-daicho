@@ -14,7 +14,7 @@
     "allowColor": false,
     "logTests": false,
     "reportTests": false,
-    "reportMutants": false
+    "reportMutants": true
   },
   "jsonReporter": { "fileName": "reports/mutation.json" }
 }
