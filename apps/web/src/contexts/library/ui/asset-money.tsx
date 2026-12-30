@@ -336,7 +336,7 @@ export function AssetMoney({
 const nameOfIncome = (rows: readonly DividendRow[]): string =>
   incomeName(rows.flatMap(({ entry, lots }) => (lots.length > 0 ? [entry.product] : [])));
 
-/** 配当の画面への入口。予定も高配当の印も優待もなければ、出さない */
+/** 配当の画面への入口。予定も高配当の印も優待も、入った額の記録もなければ、出さない */
 function DividendEntrances({
   library,
   state,
@@ -356,7 +356,16 @@ function DividendEntrances({
   const { rows, total, unplanned, benefits } = isHigh ? high : listYields(dividends, 'all', counts);
   const next = nextDividend(comingMonths(dividends, today, hidden));
   const isGiven = dividends.some(({ entry }) => hasBenefits(entry.product));
-  if (high.rows.length === 0 && !next && !isGiven) return null;
+  // 全部売ったか手放した後も、前に入った額を見られるようにする
+  const isPaid = state.entries.some(
+    ({ product }) => product.deletedAt === undefined && (product.dividendLog ?? []).length > 0,
+  );
+  const history = !next && (isPaid || isGiven) && (
+    <navigation.Link to={DIVIDENDS_PATH} className="section-action">
+      {isPaid ? '前に入った配当を月ごとに見る' : '優待を月ごとに見る'}
+    </navigation.Link>
+  );
+  if (high.rows.length === 0 && !next && !isGiven) return history;
   const income = nameOfIncome(dividends);
   // 債券には、高配当の印を付けられない
   const canPick = dividends.some(({ entry }) => plansDividends(entry.product));
@@ -430,6 +439,7 @@ function DividendEntrances({
           </ul>
         </section>
       )}
+      {history}
     </>
   );
 }

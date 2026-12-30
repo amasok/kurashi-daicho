@@ -45,11 +45,12 @@ test('前の版の行には選んだものがなく、後から選んだ「配�
     ).parts.libraryStore();
     await store.admit('hanako', ['b-vault']);
     const old = await store.preferences('hanako');
-    await store.keepPreferences('hanako', { countsBenefits: false });
+    await store.keepPreferences('hanako', { countsBenefits: false, stacksBenefits: false });
     await store.admit('hanako', ['a-vault', 'b-vault']);
     const kept = await store.preferences('hanako');
     return { old, kept };
   });
   expect(seen.old).not.toHaveProperty('countsBenefits');
-  expect(seen.kept).toMatchObject({ countsBenefits: false });
+  expect(seen.old).not.toHaveProperty('stacksBenefits');
+  expect(seen.kept).toMatchObject({ countsBenefits: false, stacksBenefits: false });
 });

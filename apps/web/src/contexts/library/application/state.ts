@@ -246,6 +246,7 @@ export const CLOSED: LibraryState = {
   holders: [],
   assetFilter: {},
   countsBenefits: true,
+  stacksBenefits: true,
   kept: false,
   order: 'deadline',
   storageFailed: false,

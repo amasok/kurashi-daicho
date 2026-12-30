@@ -4,7 +4,7 @@ import { addedByAgent, uncheckedItems } from './agent-mark.ts';
 import { canChangeType, withAsset } from './asset-record.ts';
 import { parseProduct as parsePrevious } from './before-place.fixture.ts';
 import { addBenefit, type BenefitInput, removeBenefit, replaceBenefit } from './benefit-record.ts';
-import { benefitWorth, benefitYear, yieldsWithBenefits } from './benefit.ts';
+import { benefitMonths, benefitWorth, benefitYear, yieldsWithBenefits } from './benefit.ts';
 import { dividendTotal, lotDividend } from './dividend.ts';
 import { type HeldLot, heldLots, lotFigures } from './holding.ts';
 import { mergeProducts } from './merge.ts';
@@ -396,5 +396,36 @@ describe('記録', () => {
     expect(uncheckedItems(changed)).toContain(two);
     expect(uncheckedItems(removeBenefit(marked, discount.id, 3000))).not.toContain(two);
     expect(first).toBe(voucher);
+  });
+});
+
+describe('月ごとの優待', () => {
+  const sum = (values: readonly number[]) => values.reduce((all, each) => all + each, 0);
+
+  it('権利が決まる月に置き、割引は月に分けない', () => {
+    const product: Product = {
+      ...stock,
+      lots: [
+        { id: careIdOf(1), holder: 'はると', quantity: 100 },
+        { id: careIdOf(2), holder: 'はると', quantity: 200 },
+        { id: careIdOf(3), holder: 'みお', quantity: 100 },
+      ],
+      benefits: [
+        { ...voucher, steps: [{ quantity: 100, value: 1001 }] },
+        { ...voucher, id: careIdOf(72), kind: 'yearly', steps: [{ quantity: 1, value: 500 }] },
+      ],
+    };
+    const year = yearOf(product);
+    const all = benefitMonths(year, () => true);
+    expect(all.byMonth.map((yen, index) => (yen ? [index + 1, yen] : [])).flat()).toEqual([
+      ...[3, 2002],
+      ...[9, 2002],
+    ]);
+    expect(all.undated).toBe(500);
+    // 1 つの持ち分だけにしても、足すと、その持ち分に分けた額になる
+    for (const only of [0, 1, 2]) {
+      const { byMonth, undated } = benefitMonths(year, (index) => index === only);
+      expect(sum(byMonth) + undated).toBe(year.byLot[only]);
+    }
   });
 });

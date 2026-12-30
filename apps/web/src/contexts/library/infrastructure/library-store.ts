@@ -139,6 +139,7 @@ export function libraryStore(): LibraryStore {
         const holders = chosen('holders');
         const assetFilter = chosen('assetFilter');
         const countsBenefits = chosen('countsBenefits');
+        const stacksBenefits = chosen('stacksBenefits');
         return {
           ...((order === 'purchase' || order === 'deadline') && { order }),
           ...(shownVault !== undefined && { shownVault }),
@@ -146,6 +147,7 @@ export function libraryStore(): LibraryStore {
           ...(holders !== undefined && { holders }),
           ...(assetFilter !== undefined && { assetFilter }),
           ...(typeof countsBenefits === 'boolean' && { countsBenefits }),
+          ...(typeof stacksBenefits === 'boolean' && { stacksBenefits }),
         };
       }),
 

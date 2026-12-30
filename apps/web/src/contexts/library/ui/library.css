@@ -791,33 +791,167 @@
   border-bottom: 1px solid var(--line);
 }
 
+.month-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 20px;
+  margin: 0;
+}
+
+.month-totals dt {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.month-totals dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.month-totals .month-part {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* 色だけに頼らず、塗りと斜線と枠でも見分ける。黄色だけでは、白の上で形が見えない */
+.month-part {
+  border: 1px solid var(--ink);
+}
+
+.month-part[data-part='paid'] {
+  background: var(--ink);
+}
+
+.month-part[data-part='planned'] {
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, var(--paper) 1px 4px);
+}
+
+.month-part[data-part='benefit'] {
+  background: var(--marker);
+}
+
 .month-bars {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 6px;
 }
 
-/* 棒の高さの割合は、月の数字を除いた所で決まる */
 .month-bars > div {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 4px;
+  min-width: 0;
+}
+
+/* 棒の高さの割合は、いちばん高い棒に載せる額の 2 行分を除いた所で決まる */
+.month-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   height: 140px;
+  padding-top: 32px;
 }
 
-.month-bars span {
-  align-self: end;
-  background: var(--ink);
-  border-radius: 3px 3px 0 0;
+/* 狭い画面では、単位を次の行に送って、隣の額と重ならないようにする */
+.month-yen {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
 }
 
-.month-bars span[data-empty='true'] {
+.month-yen > span {
+  display: block;
+}
+
+.month-stack {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column-reverse;
+  gap: 2px;
+  margin: 0 3px;
+}
+
+.month-stack[data-empty='true'] {
   background: var(--line);
 }
 
+.month-stack > .month-part {
+  flex: 0 1 0;
+  min-height: 4px;
+}
+
+.month-stack > .month-part:last-child {
+  border-radius: 3px 3px 0 0;
+}
+
 .month-bars small {
+  display: block;
   font-size: 12px;
   text-align: center;
+}
+
+/* 桁がとても多いときだけ、横に送る。数字の途中では折り返さない */
+.month-scroll {
+  overflow-x: auto;
+}
+
+.month-table {
+  width: 100%;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+
+.month-table caption {
+  padding: 0 0 6px;
+  font-weight: 700;
+  text-align: start;
+}
+
+.month-table :is(th, td) {
+  padding: 5px 0 5px 4px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.month-table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.month-table thead th {
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.month-table td[data-empty='true'] {
+  color: var(--quiet);
+}
+
+.month-table tfoot :is(th, td) {
+  font-weight: 700;
+  border-bottom: 0;
+}
+
+@media (width >= 480px) {
+  .month-totals {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .month-yen {
+    font-size: 12px;
+  }
+
+  .month-yen > span {
+    display: inline;
+  }
+
+  .month-table {
+    font-size: 13px;
+  }
 }
 
 .month-head {

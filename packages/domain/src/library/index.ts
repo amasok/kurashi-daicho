@@ -396,9 +396,12 @@ export {
   plansDividends,
   yearlyDividend,
 } from './dividend.ts';
+export { paidByLot } from './dividend-paid.ts';
 export {
   BENEFIT_KINDS,
   type BenefitKind,
+  benefitMonths,
+  type BenefitMonths,
   type BenefitRow,
   benefitWorth,
   benefitYear,

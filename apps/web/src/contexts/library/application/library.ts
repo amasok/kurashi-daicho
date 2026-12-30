@@ -485,7 +485,8 @@ export function createLibrary(ports: LibraryPorts) {
     if (opened && sameAccount(opened.account, account)) return;
     const before = opened?.account.accountId === account.accountId ? opened : null;
     const carried = before ? carriedFrom(before) : [];
-    const { order, shownVault, lastVault, holders, assetFilter, countsBenefits } = state;
+    const { order, shownVault, lastVault, holders, assetFilter } = state;
+    const { countsBenefits, stacksBenefits } = state;
     close();
     // 前の人に見えていた名前やできることを、次の人に使わない
     if (accessOf !== null && accessOf !== account.accountId) access = new Map();
@@ -527,7 +528,10 @@ export function createLibrary(ports: LibraryPorts) {
     update({
       ...CLOSED,
       status: 'opening',
-      ...(before && { order, shownVault, lastVault, holders, assetFilter, countsBenefits }),
+      ...(before && {
+        ...{ order, shownVault, lastVault, holders, assetFilter },
+        ...{ countsBenefits, stacksBenefits },
+      }),
     });
     mine.ready = openShelves(mine);
   }
