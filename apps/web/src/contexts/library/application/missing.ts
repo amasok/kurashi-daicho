@@ -6,6 +6,7 @@ import {
   isAtPar,
   isDollar,
   isHolding,
+  isSplitTaken,
   isUnitPrice,
   latestQuote,
   oneLine,
@@ -108,7 +109,15 @@ export type FixPlace = 'lot' | 'adjust' | 'quote' | { readonly tradeId: string }
 export interface Gap {
   /** 足りないもの */
   readonly lacks:
-    'cost' | 'folded-cost' | 'count' | 'price' | 'bought-on' | 'rate' | 'folded-rate' | 'rate-now';
+    | 'cost'
+    | 'folded-cost'
+    | 'count'
+    | 'price'
+    | 'bought-on'
+    | 'rate'
+    | 'average-rate'
+    | 'folded-rate'
+    | 'rate-now';
   /** 足りないものがある売買か、レートのない日。なければ undefined */
   readonly on?: CalendarDate | undefined;
   /** 直せる所がなければ undefined */
@@ -145,12 +154,26 @@ export function costGapOf({ entry: { product }, lot }: LotOfAsset): Gap {
   const known = used.findIndex(({ average }) => average !== undefined);
   const isStart = known < 0 && again < 0 && !isUnitPrice(start.cost);
   const item = isStart ? undefined : (known < 0 ? used.at(-1) : used[known - 1])?.item;
-  if (!item || 'split' in item) return { lacks: 'cost', at: 'lot' };
+  /** 後で精錬分割していれば、分けた分の買った額が変わるので、前の買値は直せない。いまの平均を入れてもらう */
+  const isSplitAfter = (day: CalendarDate | undefined) =>
+    (product.trades ?? []).some(
+      (trade) =>
+        trade.lotId === lot.id &&
+        isSplitTaken(product, trade) &&
+        (day === undefined || trade.on >= day),
+    );
+  if (!item || 'split' in item) {
+    return { lacks: 'cost', at: isSplitAfter(undefined) ? 'adjust' : 'lot' };
+  }
   if ('sum' in item) return { lacks: 'folded-cost', at: 'adjust' };
   const { trade } = item;
   return {
     ...{ lacks: 'cost', on: trade.on },
-    at: canEditTrade(product, trade) ? { tradeId: trade.id } : undefined,
+    at: isSplitAfter(trade.on)
+      ? 'adjust'
+      : canEditTrade(product, trade)
+        ? { tradeId: trade.id }
+        : undefined,
   };
 }
 
@@ -170,7 +193,8 @@ export function rateGapOf(
   if (at === 'adjust') return { lacks: 'folded-rate', at };
   const trade = product.trades?.find(({ id }) => id === at.tradeId);
   return {
-    lacks: 'rate',
+    // 数を合わせた日は、買った日ではない
+    lacks: trade?.kind === 'adjust' ? 'average-rate' : 'rate',
     on: trade?.on,
     at: trade && canEditTrade(product, trade) ? at : undefined,
   };

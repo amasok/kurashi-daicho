@@ -1,5 +1,6 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
 import type { UsdRate } from '@torisetsu/domain/rates';
+import { useMemo } from 'react';
 import type { AssetList } from '../application/assets.ts';
 import {
   canFix,
@@ -27,7 +28,10 @@ export function AssetMissing({
   Link: Navigation['Link'];
 }) {
   const { rows, total, oldest } = list;
-  const { unvalued, uncosted, unrated, estimated } = missingLots(rows, total);
+  const { unvalued, uncosted, unrated, estimated } = useMemo(
+    () => missingLots(rows, total),
+    [rows, total],
+  );
   const figure = total.value === undefined ? '買った額' : '差';
   const rateGap = (item: Parameters<typeof rateGapOf>[0]) => rateGapOf(item, rates, today);
   return (

@@ -1,7 +1,8 @@
-import type { CalendarDate } from '@torisetsu/domain/library';
-import type { ReactNode } from 'react';
+import { type CalendarDate, isSameHolder } from '@torisetsu/domain/library';
+import { type ReactNode, useMemo } from 'react';
 import type { AssetRow } from '../application/assets.ts';
 import { gainTaxIn, type TaxedGain } from '../application/gain-tax.ts';
+import type { Holder } from '../application/ports.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { holderName } from './filters.tsx';
 import { gapOf } from '../application/missing.ts';
@@ -22,22 +23,25 @@ const OTHER_NOTES: Partial<Record<string, string>> = {
  */
 export function GainTax({
   rows,
+  options,
   today,
   Link,
   ...fixing
 }: Fixing & {
   rows: readonly AssetRow[];
+  /** `holderChoice` の `options`。人の名前の書き方を、「だれの分」とそろえる */
+  options: readonly Holder[];
   today: CalendarDate;
   Link: Navigation['Link'];
 }) {
   const hidden = useAmountsHidden();
-  const found = gainTaxIn(rows);
+  const found = useMemo(() => gainTaxIn(rows), [rows]);
   if (!found) return null;
   const { taxed, nisa, ideco, others, unknown, excluded, isEstimated } = found;
   return (
     <section className="stack-groups" aria-label={TITLE}>
       <h2>{TITLE}</h2>
-      {taxed && <Taxed taxed={taxed} {...fixing} Link={Link} />}
+      {taxed && <Taxed {...{ taxed, options }} {...fixing} Link={Link} />}
       {(nisa !== undefined || ideco !== undefined || unknown !== undefined) && (
         <ul className="asset-groups">
           {nisa !== undefined && (
@@ -94,9 +98,14 @@ export function GainTax({
 
 function Taxed({
   taxed,
+  options,
   Link,
   ...fixing
-}: Fixing & { taxed: TaxedGain; Link: Navigation['Link'] }) {
+}: Fixing & {
+  taxed: TaxedGain;
+  options: readonly Holder[];
+  Link: Navigation['Link'];
+}) {
   const { gain, tax, net, people, isOffset, unwrapped } = taxed;
   // 内訳があることからも、損の出ている持ち分があると分かる
   const isSplit = !useAmountsHidden() && isOffset;
@@ -142,7 +151,11 @@ function Taxed({
               {people.map((person) => (
                 <Gain
                   key={person.holder ?? ''}
-                  name={holderName(person.holder ?? null)}
+                  name={holderName(
+                    options.find((option) => isSameHolder(option ?? undefined, person.holder)) ??
+                      person.holder ??
+                      null,
+                  )}
                   value={person.gain}
                 >
                   税金 <Amount value={person.tax} />

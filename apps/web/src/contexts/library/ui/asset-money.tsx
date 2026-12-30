@@ -204,7 +204,7 @@ export function AssetMoney({
           </div>
         )}
         {complete && hasLots && (
-          <GainTax rows={rows} {...{ state, writable, today }} Link={navigation.Link} />
+          <GainTax rows={rows} {...{ options, state, writable, today }} Link={navigation.Link} />
         )}
         {complete && hasLots && (
           <section className="stack-groups" aria-label="内訳">

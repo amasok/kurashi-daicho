@@ -75,7 +75,7 @@ export const lotItems = (
   lots.map((item) => {
     const { entry, lot } = item;
     const gap = gapOf?.(item);
-    const at = gap ? gap.at : 'lot';
+    const at = canFix(state, entry, writable) ? (gap ? gap.at : 'lot') : undefined;
     const place = [
       lot.holder?.trim() && oneLine(lot.holder),
       lot.account?.trim() && oneLine(lot.account),
@@ -83,13 +83,12 @@ export const lotItems = (
     ].filter((text) => text !== undefined && text !== '');
     return {
       ...{ key: `${entry.id} ${lot.id}`, entry },
-      to:
-        at !== undefined && canFix(state, entry, writable)
-          ? fixPath(entry.id, lot.id, at)
-          : productPath(entry.id),
+      to: at === undefined ? productPath(entry.id) : fixPath(entry.id, lot.id, at),
       details: [
         ...(place.length > 0 ? [place.join('\u3000')] : []),
         ...(gap ? [gapText(gap)] : []),
+        // 開いた画面は、買い増しから始まる
+        ...(at === 'adjust' ? ['「実際の数に合わせる」で直せます'] : []),
       ],
     };
   });
@@ -111,6 +110,8 @@ function gapText({ lacks, on }: Gap): string {
       return '買った日とレートがありません';
     case 'rate':
       return `${onText(on, 'の')}レートがありません`;
+    case 'average-rate':
+      return `${onText(on, 'に合わせた')}平均の買値に、レートがありません`;
     case 'folded-rate':
       return 'まとめた古い売買に、レートの分からないものがあります';
     case 'rate-now':

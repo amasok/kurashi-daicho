@@ -1,5 +1,12 @@
 // 計算に入れていないものが、どの持ち分のことか (docs/assets.md の「どの持ち分のことか」)。中身もレートも架空のもの
-import type { CalendarDate, Lot, Product, Trade } from '@torisetsu/domain/library';
+import {
+  addTrade,
+  type CalendarDate,
+  type Lot,
+  type Product,
+  splitLot,
+  type Trade,
+} from '@torisetsu/domain/library';
 import { describe, expect, it } from 'vitest';
 import { keeperOf } from '../src/contexts/library/application/asset-filter.ts';
 import { listAssets } from '../src/contexts/library/application/assets.ts';
@@ -147,6 +154,49 @@ describe('足りないものと、直す所', () => {
     // 買った日より前の買い増しも、日付のとおりに出す
     expect(rateGapOf(traded, RATES, TODAY)).toEqual({
       ...{ lacks: 'rate', on: '2020-01-06', at: { tradeId: trades[0]?.id } },
+    });
+  });
+
+  it('買った後で精錬分割していれば、前の買値は直せないので「実際の数に合わせる」へ。そこで直る', () => {
+    const saved = (next: Product | string) => {
+      if (typeof next === 'string') throw new Error(next);
+      return next;
+    };
+    const product: Product = {
+      ...{ format: 1, kind: 'asset', name: '金', warranties: [], documents: [], editedAt: 1 },
+      ...{ asset: { type: 'gold' }, lots: [lot({ weight: 100 })] },
+    };
+    const input = { id: 'b'.repeat(12), lotId: LOT, quantity: 10 };
+    const bought = saved(addTrade(product, { ...input, kind: 'buy', on: day('2026-02-02') }, 1));
+    const plan = { id: LOT, count: 1, into: 20, on: day('2026-03-02'), weight: 5 };
+    const split = saved(splitLot(bought, plan, 1));
+    const source = only(entry('金', split));
+    expect(source.lot.id).toBe(LOT);
+    expect(costGapOf(source).at).toBe('adjust');
+    const again = { ...input, id: 'c'.repeat(12), kind: 'adjust', cost: 100, on: TODAY } as const;
+    const fixed = entry('金', saved(addTrade(split, again, 2)));
+    const { rows, total } = listAssets([fixed], [], TODAY, false, RATES);
+    expect(missingLots(rows, total).uncosted.map((each) => each.lot.id)).not.toContain(LOT);
+  });
+
+  it('レート: 「実際の数に合わせる」の日は買った日ではないので、その日のレートとは言わない', () => {
+    const trades = [trade(1, 'adjust', { cost: 5 })];
+    const adjusted = only(entry('a', { asset: DOLLARS, lots: [lot()], trades }));
+    expect(rateGapOf(adjusted, RATES, TODAY)).toEqual({
+      ...{ lacks: 'average-rate', on: '2026-06-01', at: { tradeId: trades[0]?.id } },
+    });
+  });
+
+  it('まとめた売買に値段かレートのないものがあれば、「実際の数に合わせる」へ', () => {
+    const sum = {
+      ...{ id: 'a'.repeat(12), lotId: LOT, kind: 'buy', count: 2, quantity: '20000' },
+      ...{ amount: '200000000', from: day('2026-01-05'), to: day('2026-03-05') },
+    };
+    const priced = { lots: [lot({ cost: 5, usdSen: 14_000 })], tradeSums: [sum] };
+    const unpriced = { lots: [lot({ cost: 5 })], tradeSums: [{ ...sum, unpriced: 1 }] };
+    expect(costGapOf(only(entry('a', unpriced)))).toEqual({ lacks: 'folded-cost', at: 'adjust' });
+    expect(rateGapOf(only(entry('a', { asset: DOLLARS, ...priced })), RATES, TODAY)).toEqual({
+      ...{ lacks: 'folded-rate', at: 'adjust' },
     });
   });
 });

@@ -2,7 +2,6 @@
 import {
   addTrade,
   type CalendarDate,
-  heldLots,
   type Lot,
   type Product,
   replaceLot,
@@ -13,8 +12,6 @@ import {
 } from '@torisetsu/domain/library';
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
-import { craftedRecord } from '../../../packages/domain/src/library/record-property-support.ts';
-import { foldTrades } from '../../../packages/domain/src/library/trade-fold.ts';
 import { type LotOfAsset, listAssets } from '../src/contexts/library/application/assets.ts';
 import { dividendRows, listYields } from '../src/contexts/library/application/dividends.ts';
 import { gainTaxIn } from '../src/contexts/library/application/gain-tax.ts';
@@ -62,12 +59,11 @@ const history = fc.record({
     }),
     { nil: undefined },
   ),
-  keep: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
 });
 type History = typeof history extends fc.Arbitrary<infer T> ? T : never;
 
 function productOf(given: History): Product {
-  const { isDollars, isPriced, quantity, cost, boughtOn, operations, split, keep } = given;
+  const { isDollars, isPriced, quantity, cost, boughtOn, operations, split } = given;
   const lot: Lot = {
     ...{ id: LOT, quantity },
     ...(cost !== undefined && { cost }),
@@ -101,7 +97,7 @@ function productOf(given: History): Product {
       stockSplits: [{ id: hex(900), on: day(split.on), from, to, done: true, lots: [{ id: LOT }] }],
     };
   }
-  return keep === undefined ? product : foldTrades(product, keep);
+  return product;
 }
 
 const look = (product: Product) => {
@@ -222,12 +218,11 @@ const gold = fc.record({
     }),
     { maxLength: 2 },
   ),
-  keep: fc.option(fc.integer({ min: 0, max: 2 }), { nil: undefined }),
 });
 
 it('性質: 金の売買と精錬分割の後でも、直す所を順に直すと、並びから消える', async () => {
   await fc.assert(
-    fc.property(gold, ({ cost, quantity, operations, splits, keep }) => {
+    fc.property(gold, ({ cost, quantity, operations, splits }) => {
       let product: Product = {
         ...{ format: 1, kind: 'asset', name: '架空の金', warranties: [], documents: [] },
         ...{ editedAt: 1, asset: { type: 'gold' } },
@@ -244,12 +239,8 @@ it('性質: 金の売買と精錬分割の後でも、直す所を順に直す�
       });
       for (const { at, count, into, on } of splits) {
         const id = product.lots?.[at % (product.lots.length || 1)]?.id ?? LOT;
-        const held = heldLots(product).find((each) => each.id === id);
-        // 売買のある、買値の分からない持ち分を分割した後は、言われた所が断られる (不具合として報告する)
-        if (held?.isTraded === true && held.unitCost === undefined) continue;
         save(splitLot(product, { id, count, into, on: day(on), weight: 1 }, 1));
       }
-      if (keep !== undefined) product = foldTrades(product, keep);
       const { total, missing } = look(product);
       expect(missing.uncosted).toHaveLength(total.uncosted);
       expect(missing.unvalued).toHaveLength(total.unvalued);
@@ -263,10 +254,51 @@ it('性質: 金の売買と精錬分割の後でも、直す所を順に直す�
   );
 });
 
+/** 共有の相手が書ける、範囲を外れた数と値段、同じ ID の持ち分、合わない合計 */
+const odd = fc.constantFrom(undefined, 0, 1, 10, 0.00001, 1e12, -5);
+const broken = fc
+  .record({
+    type: fc.constantFrom('stock-jp', 'stock-foreign', 'gold', 'crypto', 'cash'),
+    isDollars: fc.boolean(),
+    price: odd,
+    lots: fc.array(
+      fc.record({ id: fc.constantFrom(LOT, hex(2)), quantity: odd, cost: odd, weight: odd }),
+      { maxLength: 3 },
+    ),
+    trades: fc.array(
+      fc.record({
+        ...{ kind: fc.constantFrom('buy', 'sell', 'adjust', '?'), quantity: odd, price: odd },
+        on: fc.constantFrom('2026-02-02', '2026-08-03'),
+      }),
+      { maxLength: 4 },
+    ),
+    sum: fc.option(fc.record({ kind: fc.constantFrom('buy', 'sell'), unpriced: fc.nat(2) }), {
+      nil: undefined,
+    }),
+  })
+  .map(
+    ({ type, isDollars, price, lots, trades, sum }) =>
+      ({
+        ...{ format: 1, kind: 'asset', name: '架空', warranties: [], documents: [], editedAt: 1 },
+        asset: { type, ...(isDollars && { currency: 'usd' }) },
+        quotes: [{ on: TODAY, price, checkedAt: 1 }],
+        lots,
+        trades: trades.map((each, at) => ({ ...each, id: hex(at + 100), lotId: LOT })),
+        ...(sum && {
+          tradeSums: [
+            {
+              ...{ id: hex(800), lotId: LOT, count: 2, quantity: '20000', amount: '200000000' },
+              ...{ ...sum, from: '2026-01-05', to: '2026-03-05' },
+            },
+          ],
+        }),
+      }) as unknown as Product,
+  );
+
 it('性質: おかしな値の記録でも、例外を投げず、数が合う', async () => {
   await fc.assert(
     fc.property(
-      fc.array(craftedRecord(), { minLength: 1, maxLength: 3 }),
+      fc.array(broken, { minLength: 1, maxLength: 3 }),
       fc.boolean(),
       (products, hasRates) => {
         const entries = products.map((product, at) =>
