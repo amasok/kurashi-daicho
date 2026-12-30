@@ -5,7 +5,7 @@ import type { CalendarDate } from './calendar-date.ts';
 import { afterTax } from './dividend.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
-import { itemKey, roundKey, roundOfKey } from './items.ts';
+import { itemKey, planKey, roundKey, roundOfKey } from './items.ts';
 import {
   type Distribution,
   type Lot,
@@ -378,8 +378,28 @@ export type PlanProblem =
   | 'too-many-terms'
   | 'too-large';
 
-/** 積立と再投資を決める。もう記録した月は変えない。まだ値段を待っている月は、前の設定のまま残す */
+/** 人が、積立と再投資を決める。変えた所は、確かめたことにする */
 export function setPlan(
+  product: Product,
+  lotId: string,
+  input: PlanInput,
+  now: number,
+): Product | PlanProblem {
+  const after = withPlan(product, lotId, input, now);
+  if (typeof after === 'string') return after;
+  const lotOf = ({ lots }: Product) => lots?.find(({ id }) => id === lotId);
+  const keys = [
+    ...(isEqual(lotOf(after), lotOf(product)) ? [] : [itemKey('lot', lotId), planKey(lotId)]),
+    ...(isEqual(after.asset, product.asset) ? [] : ['asset', planKey(lotId)]),
+  ];
+  return keys.reduce(markItemChecked, after);
+}
+
+/**
+ * 積立と再投資を決める。もう記録した月は変えない。まだ値段を待っている月は、前の設定のまま残す。人が確かめたことには
+ * しないので、エージェントの印は残す
+ */
+export function withPlan(
   product: Product,
   lotId: string,
   { plan, reinvest, distribution, settlesNextDay }: PlanInput,
@@ -414,10 +434,8 @@ export function setPlan(
     ...(plans && plans.length > 0 && { plans }),
     ...(reinvests && reinvests.length > 0 && { reinvests }),
   };
-  const lotMarked = isEqual(next, lot) ? product : markItemChecked(product, itemKey('lot', lotId));
-  const marked = isEqual(nextAsset, asset) ? lotMarked : markItemChecked(lotMarked, 'asset');
   const changed: Product = {
-    ...marked,
+    ...product,
     asset: nextAsset,
     lots: lots.map((each) => (each === lot ? next : each)),
     editedAt: now,

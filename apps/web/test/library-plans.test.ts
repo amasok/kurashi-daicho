@@ -233,6 +233,13 @@ describe('足りない日の値段', () => {
     expect(askedDates(held.product, TODAY).map(({ on }) => on)).toEqual(['2026-12-11']);
   });
 
+  it('エージェントが変えた設定を、確かめる項目に出す', () => {
+    const start = fund([LOT]);
+    const after = fund([SAVING]);
+    const product = editedByAgent(start, after, '架空', 5, undefined, [`plan:${LOT.id}`]);
+    expect(uncheckedText(product)).toBe('持ち分 1 つ、積立・再投資の設定 1 つ');
+  });
+
   it('買った日より前には直せない', () => {
     const product = fund([{ ...SAVING, boughtOn: day('2026-11-05') }]);
     expect(toMovedDate('2026-11-04', product, askedIn(product))).toBeUndefined();

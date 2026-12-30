@@ -51,6 +51,7 @@ import {
   type Product,
   type ProductDocument,
   itemValue,
+  lotOfPlanKey,
   MANUAL_ITEM,
   roundOfKey,
   type ManualFailure,
@@ -1268,10 +1269,17 @@ export function uncheckedText(product: Product | NewerProduct): string {
     ];
   });
   const rounds = keys.filter((key) => roundOfKey(key) !== undefined).length;
+  const plans = keys.filter((key) => lotOfPlanKey(key) !== undefined).length;
   const manual = keys.includes(MANUAL_ITEM) && DOCUMENT_NAMES.manual;
   // 新しい画面が足した項目は、名前が分からない
   return (
-    [...names, ...counts, rounds > 0 && `買い増さなかった再投資 ${String(rounds)} 回`, manual]
+    [
+      ...names,
+      ...counts,
+      plans > 0 && `積立・再投資の設定 ${String(plans)} つ`,
+      rounds > 0 && `買い増さなかった再投資 ${String(rounds)} 回`,
+      manual,
+    ]
       .filter(Boolean)
       .join('、') || 'ほかの項目'
   );

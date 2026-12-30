@@ -355,7 +355,7 @@ export async function writeEdit(
     readonly after: Product;
     readonly signal?: ProductEdit['signal'];
     /** 値の違いからは分からない、人に確かめてもらう項目 */
-    readonly unchecked?: readonly string[];
+    readonly unchecked?: readonly string[] | undefined;
     readonly at: number;
   },
 ) {

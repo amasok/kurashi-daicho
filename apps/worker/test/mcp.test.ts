@@ -417,6 +417,7 @@ describe('引数の間違い', () => {
       ['record_care', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['record_fuel', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['record_trade', expect.objectContaining({ type: 'object', required: ['kind', 'quantity'] })],
+      ['set_fund_plan', expect.objectContaining({ type: 'object', additionalProperties: false })],
       ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
       [
         'list_stale_assets',
