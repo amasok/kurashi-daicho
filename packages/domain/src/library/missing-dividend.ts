@@ -87,7 +87,9 @@ function unpaidMonths(
   for (const { month } of rounds) counts.set(month, (counts.get(month) ?? 0) + 1);
   const left = new Map<number, number>();
   const first = now - ASKED_MONTHS + 1;
-  const oldest = monthAt(first - 2);
+  // 延びたか早まったかは、その前の月の当て方で決まるので、頼む月より前から当てていく
+  const start = first - 3;
+  const oldest = monthAt(start - 1);
   for (const { on } of log) {
     // どの資産でも毎回通るので、使わない古い記録は、文字のまま比べて外す
     if (on < oldest) continue;
@@ -95,11 +97,13 @@ function unpaidMonths(
     left.set(index, (left.get(index) ?? 0) + 1);
   }
   const unpaid: number[] = [];
-  for (let index = first - 1; index <= now + 1; index += 1) {
+  for (let index = start; index <= now + 1; index += 1) {
     const count = counts.get(monthNumber(index));
     if (count === undefined) continue;
     let paid = left.get(index) ?? 0;
-    if (paid === 1 && unpaid.at(-1) === index - 1 && isPostponed(log, index)) {
+    // 前々月に余りがあれば、前の月の分は、早まって入っている
+    const isOpen = unpaid.at(-1) === index - 1 && (left.get(index - 2) ?? 0) === 0;
+    if (paid === 1 && isOpen && isPostponed(log, index)) {
       unpaid.pop();
       left.delete(index);
       paid = 0;
