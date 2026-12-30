@@ -64,6 +64,12 @@ import {
   TextField,
 } from './fields.tsx';
 import { KindChoice } from './kind-choice.tsx';
+import {
+  amountMistake,
+  CurrencyField,
+  EnteredYen,
+  PaymentAmountField,
+} from './payment-currency.tsx';
 import { ScheduleFields } from './reminder-form.tsx';
 import { useReminders } from './reminders.tsx';
 import type { ScreenProps } from './library-screens.tsx';
@@ -435,10 +441,16 @@ function Form({
           )}
           {isContract && input.first && (
             <>
+              <CurrencyField
+                value={input.first.currency}
+                onChange={(currency) => {
+                  setFirst({ currency });
+                }}
+              />
               <div className="field-pair">
-                <AmountField
+                <PaymentAmountField
                   {...field('amount')}
-                  label="金額"
+                  currency={input.first.currency}
                   value={input.first.amount}
                   onChange={(amount) => {
                     setFirst({ amount });
@@ -446,6 +458,11 @@ function Form({
                 />
                 <FirstDate {...{ kind, field }} first={input.first} onChange={setFirst} />
               </div>
+              <EnteredYen
+                amount={input.first.amount}
+                currency={input.first.currency}
+                today={today}
+              />
               <Radios
                 legend="払う間隔"
                 value={input.first.every === 1 ? 'month' : 'year'}
@@ -747,7 +764,9 @@ function Form({
                       ]
                     : mistake.startsWith('lot ')
                       ? lotMistakes(input.asset)[mistake.slice('lot '.length) as keyof LotFields]
-                      : MISTAKES[mistake.split(' ')[0] as Mistake]}
+                      : mistake === 'amount' && input.first?.currency === 'usd'
+                        ? amountMistake('usd', '')
+                        : MISTAKES[mistake.split(' ')[0] as Mistake]}
                 </p>
               )}
             </div>

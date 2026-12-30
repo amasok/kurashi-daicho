@@ -25,7 +25,15 @@ import {
   type Product,
   type Renewal,
 } from '@torisetsu/domain/library';
-import { parsePrice, parseRate, rateText } from './price.ts';
+import type { Currency } from '@torisetsu/domain/rates';
+import {
+  currencyPart,
+  parsePayment,
+  parsePrice,
+  parseRate,
+  paymentText,
+  rateText,
+} from './price.ts';
 import { isDateOrBlank } from './product-input.ts';
 
 // 期限・支払い・更新と金額の記録の入力。空の欄は、項目ごと外す。空のまま入れると、記録ごと読めなくなる
@@ -149,6 +157,8 @@ export interface LoanInput {
 /** 金額の入力 */
 export interface PriceInput {
   readonly amount: string;
+  /** なければ円 */
+  readonly currency?: Currency;
   readonly every: number;
   /** いつからか */
   readonly on: string;
@@ -188,7 +198,7 @@ function loanMistake(input: LoanInput, today: CalendarDate, seen?: Loan): LoanMi
   return parseRate(input.rate) === undefined ? 'rate' : null;
 }
 
-const isBlankLoan = (input: LoanInput): boolean =>
+export const isBlankLoan = (input: LoanInput): boolean =>
   Object.values(input).every((text: string) => text.trim() === '');
 
 /** 新しい画面が足した項目は残す */
@@ -220,8 +230,8 @@ export function toPayment(
   };
 }
 
-export function priceMistake({ amount, on }: PriceInput): 'amount' | 'on' | null {
-  if (parsePrice(amount) === undefined) return 'amount';
+export function priceMistake({ amount, currency, on }: PriceInput): 'amount' | 'on' | null {
+  if (parsePayment(amount, currency) === undefined) return 'amount';
   return parseCalendarDate(on) ? null : 'on';
 }
 
@@ -229,11 +239,11 @@ export function priceMistake({ amount, on }: PriceInput): 'amount' | 'on' | null
 export function toPriceEntry(
   id: string,
   paymentId: string,
-  { amount: text, every, on: date }: PriceInput,
+  { amount: text, currency, every, on: date }: PriceInput,
 ): HistoryEntry | null {
-  const [amount, on] = [parsePrice(text), parseCalendarDate(date)];
+  const [amount, on] = [parsePayment(text, currency), parseCalendarDate(date)];
   return amount !== undefined && on && isPeriod(every)
-    ? { id, on, paymentId, amount, every }
+    ? { id, on, paymentId, amount, ...currencyPart(currency), every }
     : null;
 }
 
@@ -261,6 +271,8 @@ export function renewalPayment(
 export interface HistoryInput {
   readonly on: string;
   readonly amount: string;
+  /** `amount` の通貨。なければ円 */
+  readonly currency?: Currency;
   readonly note: string;
 }
 export interface RenewalInput extends HistoryInput {
@@ -269,13 +281,15 @@ export interface RenewalInput extends HistoryInput {
 
 /** @param seen 直す前の記録。足すときは渡さない */
 export function historyMistake(
-  { on, amount, note }: HistoryInput,
+  { on, amount, currency, note }: HistoryInput,
   seen?: HistoryEntry,
 ): 'on' | 'amount' | 'note' | null {
   if (!parseCalendarDate(on)) return 'on';
   // 金額だけの記録は、金額を空にすると、何の記録でもなくなる
   const isPrice = seen !== undefined && isPriceOnly(seen);
-  if ((isPrice || amount.trim() !== '') && parsePrice(amount) === undefined) return 'amount';
+  if ((isPrice || amount.trim() !== '') && parsePayment(amount, currency) === undefined) {
+    return 'amount';
+  }
   // 前から入っている長いものは、断らずに残す
   const isLong = note.trim().length > MAX_SHORT_NOTE_LENGTH && note.trim() !== seen?.note?.trim();
   return isLong ? 'note' : null;
@@ -290,11 +304,11 @@ export function toRenewal(
 ): Renewal | null {
   const [dueOn, on] = [parseCalendarDate(next), parseCalendarDate(input.on)];
   if (!dueOn || !on || historyMistake(input) !== null) return null;
-  const amount = parsePrice(input.amount);
+  const amount = parsePayment(input.amount, input.currency);
   const note = input.note.trim();
   return {
     ...{ id, deadlineId, dueOn, on },
-    ...(amount !== undefined && { amount, ...linked }),
+    ...(amount !== undefined && { amount, ...currencyPart(input.currency), ...linked }),
     ...(note && { note }),
   };
 }
@@ -309,9 +323,10 @@ export interface HistoryEdit extends HistoryInput {
 export const hasCycle = ({ paymentId, every }: HistoryEntry): boolean =>
   paymentId !== undefined && every !== undefined;
 
-export const historyInput = ({ on, amount, every, note }: HistoryEntry): HistoryEdit => ({
+export const historyInput = ({ on, amount, currency, every, note }: HistoryEntry): HistoryEdit => ({
   on,
-  amount: amount === undefined ? '' : String(amount),
+  amount: amount === undefined ? '' : paymentText(amount),
+  ...currencyPart(currency),
   every,
   note: note ?? '',
 });
@@ -320,11 +335,11 @@ export const historyInput = ({ on, amount, every, note }: HistoryEntry): History
 export const isPriceOnly = ({ deadlineId, paymentId }: HistoryEntry): boolean =>
   deadlineId === undefined && paymentId !== undefined;
 
-/** 日・金額・払う間隔・メモだけを直す。どの期限と支払いのものかは変えない */
+/** 日・金額・通貨・払う間隔・メモだけを直す。どの期限と支払いのものかは変えない */
 export function toHistory(seen: HistoryEntry, input: HistoryEdit): HistoryEntry | null {
   const on = parseCalendarDate(input.on);
   if (!on || historyMistake(input, seen) !== null) return null;
-  const amount = parsePrice(input.amount);
+  const amount = parsePayment(input.amount, input.currency);
   const note = input.note.trim();
   const { id, deadlineId, previousDueOn, paymentId } = seen;
   const every = hasCycle(seen) ? (input.every ?? seen.every) : seen.every;
@@ -337,6 +352,7 @@ export function toHistory(seen: HistoryEntry, input: HistoryEdit): HistoryEntry 
     ...(amount !== undefined && {
       ...(paymentId !== undefined && { paymentId }),
       amount,
+      ...currencyPart(input.currency),
       ...(every !== undefined && { every }),
     }),
     ...(note && { note }),

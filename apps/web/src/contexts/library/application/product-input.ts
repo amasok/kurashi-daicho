@@ -26,7 +26,9 @@ import {
   type WarrantyType,
   withAsset,
   withStandard,
+  withFormat,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import {
   type AssetFields,
   assetFields,
@@ -38,7 +40,7 @@ import {
   toAsset,
   toLot,
 } from './asset-input.ts';
-import { parsePrice } from './price.ts';
+import { currencyPart, parsePayment, parsePrice } from './price.ts';
 import {
   isUnknown,
   scheduleInput,
@@ -92,6 +94,8 @@ export interface FirstEntries {
   readonly dueOn: string;
   /** 続く支払いの金額か、消耗品に払った額 */
   readonly amount: string;
+  /** 契約の、`amount` の通貨。なければ円 */
+  readonly currency?: Currency;
   /** 消耗品を買った日 */
   readonly boughtOn: string;
   /** 消耗品の、いま家にある量。単位を省けば、標準の単位 */
@@ -298,9 +302,11 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
     scheduled && accepts(kind, 'purchases') ? withSupply(scheduled, input, !base, now) : scheduled;
   const entire =
     supplied && accepts(kind, 'asset') ? withHolding(supplied, input, !base, now) : supplied;
+  // ドルの支払いがあるのに、前の版でも読める形にしてしまわない
+  const formatted = entire && withFormat(entire);
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
-  return entire && parseProduct(JSON.stringify(entire)).status === 'editable'
-    ? settled(markChecked(entire))
+  return formatted && parseProduct(JSON.stringify(formatted)).status === 'editable'
+    ? settled(markChecked(formatted))
     : null;
 }
 
@@ -389,12 +395,12 @@ function toCancellation(
 /** 登録と一緒に入れる、期限と支払い。入れていないものは作らない */
 function toFirstEntries(
   kind: Kind,
-  { ids, dueOn: text, amount: price, every, notifies, today }: FirstEntries,
+  { ids, dueOn: text, amount: price, currency, every, notifies, today }: FirstEntries,
 ): Pick<Product, 'deadlines' | 'payments' | 'history'> | null {
   const dueOn = parseCalendarDate(text);
   if (!dueOn && text !== '') return null;
   const form = FIRST_DEADLINES[kind];
-  const amount = accepts(kind, 'payments') ? parsePrice(price) : undefined;
+  const amount = accepts(kind, 'payments') ? parsePayment(price, currency) : undefined;
   if (amount === undefined && price.trim() !== '' && accepts(kind, 'payments')) return null;
   // 契約は、払う間隔で更新される
   const months = form?.action === 'auto' ? every : form && initialMonths(kind, form.name);
@@ -415,7 +421,16 @@ function toFirstEntries(
     ...(deadline && { deadlines: [deadline] }),
     ...(amount !== undefined && {
       payments: [payment],
-      history: [{ id: ids.history, on: today, paymentId: ids.payment, amount, every }],
+      history: [
+        {
+          id: ids.history,
+          on: today,
+          paymentId: ids.payment,
+          amount,
+          ...currencyPart(currency),
+          every,
+        },
+      ],
     }),
   };
 }
@@ -483,8 +498,9 @@ export function firstMistake(
       lot && today && !isBlankLot(lot, input.asset) && lotMistake(lot, input.asset, today);
     if (wrong) return { item: 'lot', id: wrong };
   }
-  const { amount, dueOn } = input.first ?? { amount: '', dueOn: '' };
-  if (amount.trim() !== '' && parsePrice(amount) === undefined) return { item: 'amount' };
+  const { amount, currency, dueOn } = input.first ?? { amount: '', dueOn: '' };
+  if (amount.trim() !== '' && parsePayment(amount, currency) === undefined)
+    return { item: 'amount' };
   if (!isDateOrBlank(dueOn)) return { item: 'dueOn' };
   if (!isDateOrBlank(input.purchasedOn)) return { item: 'purchasedOn' };
   for (const warranty of input.warranties) {

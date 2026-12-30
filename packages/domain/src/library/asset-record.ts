@@ -199,7 +199,7 @@ export function withAsset(
   };
   return sized(product, {
     ...markItemChecked(product, 'asset'),
-    format: formatOf({ asset }),
+    format: formatOf({ ...product, asset }),
     asset,
     editedAt: now,
   });

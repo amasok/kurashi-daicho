@@ -280,6 +280,8 @@ export type WriteProblem =
   | 'too-many-history'
   /** 直すと、見えているほかの記録と同じになる */
   | 'same-history'
+  /** ローンの返済に、ドルの金額を入れた */
+  | 'dollar-loan'
   /** 買った記録がいっぱいで、残っているどれよりも古い */
   | 'too-old'
   /** 家にある量の記録がいっぱいで、残っているどれよりも古い */

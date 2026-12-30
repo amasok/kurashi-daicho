@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   currentPrice,
   currentPriceEntry,
+  hasDollars,
   isEqual,
   kindOf,
   oneLine,
@@ -11,6 +12,7 @@ import {
 } from '@torisetsu/domain/library';
 import { type ReactNode, useState } from 'react';
 import {
+  isBlankLoan,
   paymentInput,
   type PaymentInput,
   paymentMistake,
@@ -19,12 +21,12 @@ import {
   toPayment,
   toPriceEntry,
 } from '../application/entry-input.ts';
+import { currencyPart } from '../application/price.ts';
 import type { Library } from '../application/library.ts';
 import { isDeleted, type ProductEntry, type WriteProblem } from '../application/state.ts';
 import { Amount } from './amount.tsx';
 import { Confirm } from './confirm.tsx';
 import {
-  AmountField,
   DateField,
   EntryPanel,
   EntryScreen,
@@ -37,12 +39,19 @@ import type { ScreenProps } from './library-screens.tsx';
 import { LoanFields, nextRepayment } from './loan.tsx';
 import { dateText, everyText, problemTextFor } from './messages.ts';
 import { historyPath, productPath } from './navigation.ts';
+import {
+  amountMistake,
+  choosesDollars,
+  CurrencyField,
+  EnteredYen,
+  PaymentAmountField,
+  priceShown,
+} from './payment-currency.tsx';
 import { NotFound, useShown } from './parts.tsx';
 import { Missing } from './product.tsx';
 
 const MISTAKES = {
   name: '何の支払いかを入れてください。',
-  amount: '金額は、「980」のように数字だけで入れてください。',
   on: 'いつからかを入れてください。',
   stoppedOn: '止めた日を確かめてください。',
   balance: 'ローンの残高を、「25000000」のように数字だけで入れてください。',
@@ -130,7 +139,7 @@ function PaymentForm({
     return problem;
   };
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: { ...MISTAKES, amount: amountMistake(price.currency, '980') },
     disabled: !writable,
     problemText: problemTextFor(product),
     check: () =>
@@ -145,6 +154,7 @@ function PaymentForm({
       }),
   });
   const { field } = form;
+  const isLoanBlank = isBlankLoan(input.loan);
   const renewed = (product.deadlines ?? []).filter(
     (deadline) => actionOf(deadline) !== 'end' || deadline.id === input.deadlineId,
   );
@@ -196,7 +206,15 @@ function PaymentForm({
           set({ name });
         }}
       />
-      {!seen && <PriceFields field={field} price={price} onChange={setPrice} />}
+      {!seen && (
+        <PriceFields
+          field={field}
+          price={price}
+          choosesCurrency={choosesDollars(product, undefined) && isLoanBlank}
+          today={today}
+          onChange={setPrice}
+        />
+      )}
       {renewed.length > 0 && (
         <SelectField
           label="一緒に払う更新"
@@ -221,15 +239,18 @@ function PaymentForm({
           }}
         />
       )}
-      <LoanFields
-        field={field}
-        loan={input.loan}
-        isOpen={seen?.loan !== undefined}
-        today={today}
-        onChange={(loan) => {
-          set({ loan });
-        }}
-      />
+      {/* 元金と利息の計算は、円だけ */}
+      {(!isLoanBlank || !(seen ? hasDollars(product, seen.id) : price.currency === 'usd')) && (
+        <LoanFields
+          field={field}
+          loan={input.loan}
+          isOpen={seen?.loan !== undefined}
+          today={today}
+          onChange={(loan) => {
+            set({ loan });
+          }}
+        />
+      )}
     </EntryScreen>
   );
 }
@@ -253,13 +274,13 @@ function CurrentPrice({
       <p className="aside">金額は、まだありません。詳細の「金額が変わった」で入れられます。</p>
     );
   }
-  const { id, on, amount, every } = entry;
+  const { id, on } = entry;
   return (
     <section className="current-price" aria-label="金額">
       <div>
         <p>
           <strong>
-            <Amount value={amount} every={every} />
+            <Amount {...priceShown(entry)} />
           </strong>
           （{dateText(on)}から）
         </p>
@@ -276,20 +297,33 @@ function PriceFields({
   field,
   price,
   startHint,
+  choosesCurrency,
+  today,
   onChange,
 }: {
   field: ReturnType<typeof useEntryForm>['field'];
   price: PriceInput;
   /** 「いつから」の下に出す説明 */
   startHint?: string | undefined;
+  /** 円かドルかを選ばせる */
+  choosesCurrency: boolean;
+  today: CalendarDate;
   onChange: (price: PriceInput) => void;
 }) {
   return (
     <>
+      {choosesCurrency && (
+        <CurrencyField
+          value={price.currency}
+          onChange={(currency) => {
+            onChange({ ...price, currency });
+          }}
+        />
+      )}
       <div className="field-pair">
-        <AmountField
+        <PaymentAmountField
           {...field('amount')}
-          label="金額"
+          currency={price.currency}
           required
           value={price.amount}
           onChange={(amount) => {
@@ -305,6 +339,7 @@ function PriceFields({
           }}
         />
       </div>
+      <EnteredYen amount={price.amount} currency={price.currency} today={today} />
       <DateField
         {...field('on')}
         label="いつから"
@@ -338,12 +373,13 @@ export function PricePanel({
   const [historyId] = useState(() => crypto.randomUUID());
   const [price, setPrice] = useState<PriceInput>(() => ({
     amount: '',
+    ...currencyPart(currentPriceEntry(product, payment.id, today)?.currency),
     every: currentPrice(product, payment.id, today)?.every ?? 1,
     // ローンは、この日から返済の日を数える。返済の日でない日にすると、1 回多く返した計算になる
     on: nextRepayment(product, payment, today) ?? today,
   }));
   const form = useEntryForm({
-    mistakes: MISTAKES,
+    mistakes: { ...MISTAKES, amount: amountMistake(price.currency, '980') },
     disabled,
     problemText: problemTextFor(product),
     check: () => priceMistake(price),
@@ -371,6 +407,8 @@ export function PricePanel({
       <PriceFields
         field={form.field}
         price={price}
+        choosesCurrency={choosesDollars(product, payment)}
+        today={today}
         startHint={
           payment.loan &&
           '新しい金額で、はじめて返済する日を入れます。返済の日は、この日から数えます。'

@@ -475,8 +475,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     today &&
       payingOf(product, today)
         .map(
-          ({ payment, amount, every }) =>
-            `${oneLine(payment.name)} ${String(amount)} 円 (${String(every)} か月ごと)`,
+          ({ payment, amount, currency, every }) =>
+            `${oneLine(payment.name)} ${String(amount)} ${currency === 'usd' ? 'ドル' : '円'} (${String(every)} か月ごと)`,
         )
         .join('\n') + (unknownPayments(product, today) > 0 ? UPDATE_FIRST : ''),
     product.disposedOn,

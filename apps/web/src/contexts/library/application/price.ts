@@ -1,4 +1,10 @@
-import { isUnitPrice, MAX_LOAN_RATE, MAX_PRICE, percentOfRate } from '@torisetsu/domain/library';
+import {
+  isPaymentAmount,
+  isUnitPrice,
+  MAX_LOAN_RATE,
+  MAX_PRICE,
+  percentOfRate,
+} from '@torisetsu/domain/library';
 import { type Currency, isUsdSen } from '@torisetsu/domain/rates';
 
 /**
@@ -36,6 +42,21 @@ export function parseUnitPrice(text: string, currency: Currency = 'jpy'): number
   const price = parseDecimal(text.normalize('NFKC').trim().replace(before, '').replace(after, ''));
   return isUnitPrice(price) ? price : undefined;
 }
+
+/** 続く支払いの額を読む。円は `parsePrice` と同じで、ドルは小数 2 桁まで */
+export function parsePayment(text: string, currency: Currency = 'jpy'): number | undefined {
+  if (currency === 'jpy') return parsePrice(text);
+  const [before, after] = MARKS.usd;
+  const amount = parseDecimal(text.normalize('NFKC').trim().replace(before, '').replace(after, ''));
+  return isPaymentAmount(amount, 'usd') ? amount : undefined;
+}
+/** `parsePayment` で読める形。「20」「12.50」 */
+export const paymentText = (amount: number): string =>
+  Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+
+/** 記録に入れる通貨。円なら、項目ごと入れない */
+export const currencyPart = (currency: Currency | undefined): { readonly currency?: Currency } =>
+  currency === 'usd' ? { currency } : {};
 
 /**
  * 1 ドルの円を読む。小数 2 桁まで

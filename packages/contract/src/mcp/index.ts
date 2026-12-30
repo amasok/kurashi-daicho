@@ -16,6 +16,7 @@ import {
   isBenefitValue,
   isBenefitYen,
   isSameName,
+  isPaymentAmount,
   isUnitPrice,
   isVisible,
   type Kind,
@@ -66,7 +67,7 @@ import {
   readFetchUrl,
   WRAPPERS,
 } from '@torisetsu/domain/library';
-import { CURRENCIES, isUsdSen } from '@torisetsu/domain/rates';
+import { CURRENCIES, type Currency, isUsdSen } from '@torisetsu/domain/rates';
 import { isSignalTime, MAX_AGAIN, readRound } from '@torisetsu/domain/reminder';
 import * as z from 'zod';
 import { idWithError } from '../encoding/index.ts';
@@ -287,7 +288,7 @@ const DEADLINE_ACTION = `deadlines の action は ${DEADLINE_ACTIONS.join('・')
 const DEADLINE_MONTHS = `deadlines の months は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
 const PAYMENTS = `payments は ${String(MAX_PAYMENTS)} 個までの並びにしてください`;
 const PAYMENT =
-  'payments の 1 つずつは name・amount・every・startsOn・loan だけで書き、name・amount・every はどれも渡してください';
+  'payments の 1 つずつは name・amount・currency・every・startsOn・loan だけで書き、name・amount・every はどれも渡してください';
 const AMOUNT = (name: string) => `${name} は 0 から ${String(MAX_PRICE)} までの整数にしてください`;
 const EVERY = (name: string) =>
   `${name} は 1 から ${String(MAX_PERIOD_MONTHS)} までの整数にしてください`;
@@ -322,7 +323,27 @@ const paymentNameSchema =
   lineOf('payments の name').describe('支払いの名前。「月額」「任意保険」など');
 const amountOf = (name: string) =>
   z.int(AMOUNT(name)).min(0, AMOUNT(name)).max(MAX_PRICE, AMOUNT(name));
-const paymentAmountSchema = amountOf('payments の amount').describe('1 回に払う額。税込みの円');
+const PAID = (name: string) =>
+  `${name} は、0 から ${String(MAX_PRICE)} までの数にしてください。円なら整数、ドルなら小数 2 桁までで、同じ所の currency に usd を付けます`;
+/** 円かドルの額。円なら整数かは、`currency` と一緒に `isPaid` で確かめる */
+const paidOf = (name: string) =>
+  z.number(PAID(name)).refine((amount) => isPaymentAmount(amount, 'usd'), PAID(name));
+const isPaid = ({
+  amount,
+  currency,
+}: {
+  amount?: number | undefined;
+  currency?: Currency | undefined;
+}): boolean => (amount === undefined ? currency === undefined : isPaymentAmount(amount, currency));
+const paidCurrencySchema = z
+  .enum(CURRENCIES, `currency は ${CURRENCIES.join('・')} のどちらかにしてください`)
+  .optional()
+  .describe(
+    'amount の通貨。契約をドルで払うなら usd を付け、円に直さずドルのまま渡す。円なら要らない。amount と一緒に渡す',
+  );
+const paymentAmountSchema = paidOf('payments の amount').describe(
+  '1 回に払う税込みの額。currency が usd ならドル、ほかは円',
+);
 const everyOf = (name: string) =>
   z.int(EVERY(name)).min(1, EVERY(name)).max(MAX_PERIOD_MONTHS, EVERY(name));
 const everySchema = everyOf('payments の every').describe(
@@ -753,20 +774,23 @@ export const addProductArgumentsSchema = z.strictObject(
       .describe('期限。製品の保証は、ここではなく warranties に入れる'),
     payments: z
       .array(
-        z.strictObject(
-          {
-            name: paymentNameSchema,
-            amount: paymentAmountSchema,
-            every: everySchema,
-            startsOn: priceStartsOnSchema
-              .optional()
-              .describe(
-                'この金額になった日。渡さなければ今日。ローンなら、返済の日をここから数えるので、この金額で返済した日を必ず渡す',
-              ),
-            loan: loanSchema.optional(),
-          },
-          PAYMENT,
-        ),
+        z
+          .strictObject(
+            {
+              name: paymentNameSchema,
+              amount: paymentAmountSchema,
+              currency: paidCurrencySchema,
+              every: everySchema,
+              startsOn: priceStartsOnSchema
+                .optional()
+                .describe(
+                  'この金額になった日。渡さなければ今日。ローンなら、返済の日をここから数えるので、この金額で返済した日を必ず渡す',
+                ),
+              loan: loanSchema.optional(),
+            },
+            PAYMENT,
+          )
+          .refine(isPaid, PAID('payments の amount')),
         PAYMENTS,
       )
       .max(MAX_PAYMENTS, PAYMENTS)
@@ -1411,14 +1435,14 @@ const removedSchema = (name: string, count = MAX_LINKS) =>
 const DEADLINE_CHANGE =
   'deadlines の 1 つずつは id・name・action・dueOn・months だけで書いてください。直すなら id を、足すなら id を付けずに name・action・dueOn を渡してください。months は、足すものが auto なら必ず渡し、end なら渡さないでください';
 const PAYMENT_CHANGE =
-  'payments の 1 つずつは id・name・amount・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください。日付の入れ間違いだけを直すなら、history の on を渡してください';
+  'payments の 1 つずつは id・name・amount・currency・every・startsOn・deadlineId・stoppedOn・loan だけで書いてください。直すなら id を、足すなら id を付けずに name・amount・every を渡してください。startsOn は、amount か every と一緒に渡してください。日付の入れ間違いだけを直すなら、history の on を渡してください';
 /** 1 度に直せる、更新と金額の記録の数。直すたびに、同じ記録がないかを見比べるので、少なくする */
 const MAX_HISTORY_CHANGES = 5;
 const HISTORIES = `history は ${String(MAX_HISTORY_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
 const HISTORY_CHANGE =
-  'history の 1 つずつは id・on・amount・every だけで書き、id は必ず渡してください。金額が変わったときは、history ではなく payments の amount を渡してください';
+  'history の 1 つずつは id・on・amount・currency・every だけで書き、id は必ず渡してください。金額が変わったときは、history ではなく payments の amount を渡してください';
 const RENEW =
-  'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・note で、deadlineId と dueOn はどちらも渡してください';
+  'renew は配列にせず、1 回に 1 つだけ渡してください。使えるのは deadlineId・dueOn・on・amount・currency・note で、deadlineId と dueOn はどちらも渡してください';
 /** 1 度に直せる、買った記録と、家にある量の、それぞれの数。1 つ直すたびに記録全体の大きさを測るので、多いと CPU の枠を超える */
 const MAX_PURCHASE_CHANGES = 5;
 const PURCHASES = `purchases は ${String(MAX_PURCHASE_CHANGES)} 個までの並びにして、多ければ分けて呼んでください`;
@@ -1585,6 +1609,7 @@ export const updateProductArgumentsSchema = z
                   ),
                 name: paymentNameSchema.optional(),
                 amount: paymentAmountSchema.optional(),
+                currency: paidCurrencySchema,
                 every: everySchema.optional(),
                 startsOn: priceStartsOnSchema
                   .optional()
@@ -1616,7 +1641,8 @@ export const updateProductArgumentsSchema = z
                 );
               }
               return startsOn === undefined || amount !== undefined || every !== undefined;
-            }, PAYMENT_CHANGE),
+            }, PAYMENT_CHANGE)
+            .refine(isPaid, PAID('payments の amount')),
           PAYMENTS,
         )
         .max(MAX_PAYMENTS, PAYMENTS)
@@ -1624,23 +1650,26 @@ export const updateProductArgumentsSchema = z
         .describe('直すか足す支払いだけを並べる。並べなかった支払いは、そのまま残る'),
       history: z
         .array(
-          z.strictObject(
-            {
-              id: idWithError(HISTORY_CHANGE),
-              on: dateOf('history の on')
-                .optional()
-                .describe(
-                  '更新した日か、その金額になった日 (ローンなら、返済の日をここから数える)',
-                ),
-              amount: amountOf('history の amount')
-                .optional()
-                .describe('払った額。税込みの円。金額のある記録だけ'),
-              every: everyOf('history の every')
-                .optional()
-                .describe('何か月ごとに払うか。続く支払いの金額の記録だけ'),
-            },
-            HISTORY_CHANGE,
-          ),
+          z
+            .strictObject(
+              {
+                id: idWithError(HISTORY_CHANGE),
+                on: dateOf('history の on')
+                  .optional()
+                  .describe(
+                    '更新した日か、その金額になった日 (ローンなら、返済の日をここから数える)',
+                  ),
+                amount: paidOf('history の amount')
+                  .optional()
+                  .describe('払った税込みの額。その記録の currency の額。金額のある記録だけ'),
+                currency: paidCurrencySchema,
+                every: everyOf('history の every')
+                  .optional()
+                  .describe('何か月ごとに払うか。続く支払いの金額の記録だけ'),
+              },
+              HISTORY_CHANGE,
+            )
+            .refine(isPaid, PAID('history の amount')),
           HISTORIES,
         )
         .max(MAX_HISTORY_CHANGES, HISTORIES)
@@ -1814,15 +1843,17 @@ export const updateProductArgumentsSchema = z
               '次の期限の日。いまの dueOn に months を足した日。証書などに別の日があれば、その日',
             ),
             on: dateOf('renew の on').optional().describe('更新した日。渡さなければ今日'),
-            amount: amountOf('renew の amount')
+            amount: paidOf('renew の amount')
               .optional()
               .describe(
-                '更新で払った額。税込みの円。渡さなければ、この期限と一緒に払う支払いの、いまの金額が入る',
+                '更新で払った税込みの額。一緒に払う支払いの currency の額で、なければ円。渡さなければ、この期限と一緒に払う支払いの、いまの金額が入る',
               ),
+            currency: paidCurrencySchema,
             note: lineOf('renew の note', MAX_SHORT_NOTE_LENGTH).optional().describe('更新のメモ'),
           },
           RENEW,
         )
+        .refine(isPaid, PAID('renew の amount'))
         .optional()
         .describe(
           '更新の手続きが済んだ期限 (action が renew のもの) を、次へ進め、記録 (history) を 1 つ足す',

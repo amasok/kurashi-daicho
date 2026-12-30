@@ -163,6 +163,7 @@ describe('消耗品の記録があるときの、画面の関数', () => {
       paying: [],
       changes: [],
       unknown: 0,
+      dollars: 0,
     });
     expect([hasMoney(entries), hasNotice(entries)]).toEqual([true, false]);
     expect(usedKinds(items)).toEqual(['supply']);

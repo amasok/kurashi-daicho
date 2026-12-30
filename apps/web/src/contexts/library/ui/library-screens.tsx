@@ -323,6 +323,7 @@ export function LibraryScreens({
         key={`history ${route.entryId}`}
         entry={entry}
         entryId={route.entryId}
+        today={today}
       />
     ) : route.screen === 'purchase' ? (
       <PurchaseScreen

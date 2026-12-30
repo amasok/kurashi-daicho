@@ -1,6 +1,6 @@
 # 設計
 
-2026-12-27 時点の方針。コードの分け方は [architecture.md](architecture.md)、できるようにすることは [requirements.md](requirements.md)、段階ごとの詳しい設計は [stage-2.md](stage-2.md) から [stage-8.md](stage-8.md) までと、消耗品の [supplies.md](supplies.md)、定期メンテと給油の [care.md](care.md)、資産の [assets.md](assets.md)、写真と PDF の守りは [file-security.md](file-security.md)、開発とリリースの進め方は [release.md](release.md)。
+2026-12-27 時点の方針。コードの分け方は [architecture.md](architecture.md)、できるようにすることは [requirements.md](requirements.md)、段階ごとの詳しい設計は [stage-2.md](stage-2.md) から [stage-8.md](stage-8.md) までと、消耗品の [supplies.md](supplies.md)、定期メンテと給油の [care.md](care.md)、資産の [assets.md](assets.md)、契約のドルの支払いの [usd-contracts.md](usd-contracts.md)、写真と PDF の守りは [file-security.md](file-security.md)、開発とリリースの進め方は [release.md](release.md)。
 
 ## 決めたこと
 

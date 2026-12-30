@@ -1,4 +1,5 @@
 import { markItemChecked } from './agent-mark.ts';
+import { withFormat } from './currency.ts';
 import { hidesShown, twinsOf } from './history.ts';
 import { itemKey, type ListItem, LISTS } from './items.ts';
 import {
@@ -28,7 +29,7 @@ export type EntryLimit = (typeof LIMITS)[Entry][0];
 const OPTIONAL = {
   deadline: ['months', 'notice'],
   payment: ['deadlineId', 'stoppedOn', 'loan'],
-  history: ['paymentId', 'amount', 'every', 'note'],
+  history: ['paymentId', 'amount', 'currency', 'every', 'note'],
 } as const satisfies { [Name in Entry]: readonly (keyof EntryOf[Name])[] };
 
 /** @returns 数の上限に達していれば、その名前 */
@@ -154,11 +155,11 @@ function withEntries(
 ): Product {
   const kept = without(product, [LISTS[item]]);
   // 並びの中身は、同じ種類の並びから作ったので、型はいつも合っている
-  return {
+  return withFormat({
     ...kept,
     ...(entries.length > 0 && { [LISTS[item]]: entries }),
     editedAt,
-  };
+  });
 }
 
 /** 項目を除いた写し */
