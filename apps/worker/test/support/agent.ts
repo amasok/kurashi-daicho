@@ -45,6 +45,8 @@ export async function newToken(
       keyVersion: 1,
       canAdd: true,
       canDelete: false,
+      // 道具のテストの多くが資産を使うので、すべて見せる。範囲は agent-asset-scope.test.ts で確かめる
+      assetScope: 'all',
       authKey: request.authKey,
       lookup: base64Url(await deriveAgentTokenLookup(token)),
       keyWrap: base64Url(

@@ -1,4 +1,4 @@
-import type { AgentIdleDays } from '@torisetsu/domain/agent';
+import type { AgentAssetScope, AgentIdleDays } from '@torisetsu/domain/agent';
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 // 列の形だけを写す。制約と索引は migrations/ が決める。
@@ -26,6 +26,7 @@ export const agentTokens = sqliteTable('agent_tokens', {
   countries: text(),
   anyCountry: integer('any_country', { mode: 'boolean' }).notNull().default(false),
   blockNotifiedAt: integer('block_notified_at'),
+  assetScope: text('asset_scope').$type<AgentAssetScope>(),
 });
 
 export const agentUses = sqliteTable(

@@ -89,6 +89,7 @@ export class FakeAgentServer {
           expiresAt: 1,
           lastUsedOn: null,
           sharedVaultIds: request.shared.map(({ vaultId }) => vaultId),
+          assetScope: request.assetScope,
           rest: { paused: null, idleDays: request.idleDays, triedOn: null, isOutdated: false },
           places: { anywhere: false, countries: null, blocked: [] },
         });
@@ -127,6 +128,7 @@ export class FakeAgentServer {
       pause: { rest: { ...rest, paused: 'person' as const, triedOn: null } },
       resume: { rest: { ...rest, paused: null, triedOn: null } },
       idle: { rest: { ...rest, ...('idleDays' in change && { idleDays: change.idleDays }) } },
+      assets: 'scope' in change ? { assetScope: change.scope } : {},
       ...('country' in change && {
         'allow-country': {
           places: {

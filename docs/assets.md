@@ -190,7 +190,9 @@ interface DividendRecord {
 | `update_product` | 銘柄・配当の予定・入った配当 (`dividendLog`) を直す。`lots` と `dividendLog` は、`id` があれば直し、なければ足す (5 個ずつまで) | 追加。空にすることと、`removeLotIds`・`removeDividendLogIds` には「削除」も |
 | `find_products`・`get_product` | `find_products` は銘柄・値段・評価額の合計。`get_product` は、持ち分・配当の予定と利回り・入った配当・前の値段も | 閲覧 |
 
-ほかの道具 (買った記録、手入れ、リマインダーなど) には、資産を出さない。開くのは `records.ts` の `openProduct` に `asset` を渡した所だけ。
+**どの道具も、持ち主がトークンに選んだ「資産を見せる範囲」の中だけで使える** ([stage-4.md](stage-4.md) の「資産を見せる範囲」)。はじめは「見せない」で、どれも使えない。「値段の更新だけ」では `list_stale_assets` と `update_assets` だけ、「全部」では表のすべてが使える。表の許可も、別に要る。
+
+ほかの道具 (買った記録、手入れ、リマインダーなど) には、資産を出さない。開くのは `records.ts` の `openProduct` に `asset` を渡した所だけ。`list_stale_assets` と `update_assets` は `asset-price` を渡し、「値段の更新だけ」でも開ける。
 
 ### 更新が要るもの (`list_stale_assets`)
 

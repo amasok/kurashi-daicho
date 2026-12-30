@@ -1,5 +1,6 @@
 import type { AccountKey, AuthKey, Bytes, PrfOutput } from '@torisetsu/crypto';
 import type {
+  AgentAssetScope,
   AgentIdleDays,
   AgentLoosening,
   AgentPermissions,
@@ -463,6 +464,8 @@ export interface NewAgent extends AgentPermissions {
   readonly name: string;
   /** 何日使わなかったら止めるか */
   readonly idleDays: AgentIdleDays;
+  /** 資産を見せる範囲 */
+  readonly assetScope: AgentAssetScope;
   /** 一緒に使う、共有の保管庫の ID */
   readonly shared: readonly string[];
 }

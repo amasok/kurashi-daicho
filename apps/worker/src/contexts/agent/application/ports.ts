@@ -1,4 +1,5 @@
 import type {
+  AgentAssetScope,
   AgentIdleDays,
   AgentPause,
   AgentPermissions,
@@ -27,6 +28,8 @@ export interface NewAgentToken extends SealedToken {
   /** 一緒に使う、共有の保管庫 */
   readonly shared: readonly SharedVaultKey[];
   readonly idleDays: AgentIdleDays;
+  /** null は、選んでいない */
+  readonly assetScope: AgentAssetScope | null;
 }
 
 /** トークンから導いた鍵で包んだ、共有の VK */
@@ -43,6 +46,8 @@ export interface AgentToken extends SealedToken {
   readonly lastUsedOn: string | null;
   /** いまの版の鍵を持っている、共有の保管庫 */
   readonly sharedVaultIds: readonly string[];
+  /** 資産を見せる範囲。持ち主がまだ選んでいなければ null (見せない) */
+  readonly assetScope: AgentAssetScope | null;
   readonly rest: {
     /** だれが止めたか。使えるなら null */
     readonly paused: AgentPause | null;
@@ -96,7 +101,7 @@ export interface AgentTokenStore {
   ): Promise<'stopped' | 'not-found' | 'unauthenticated'>;
 }
 
-/** 一時停止と使える国を変えられなかった理由 */
+/** 一時停止・資産を見せる範囲・使える国を変えられなかった理由 */
 export type RestRefusal =
   | SettingRefusal
   | Extract<CreateRefusal, 'vault-key-changed'>
@@ -105,7 +110,7 @@ export type RestRefusal =
 
 export interface AgentRestStore {
   /**
-   * 一時停止・再開・止まるまでの日数・使える国を変える。もうそうなっていれば、何も書かずに 'done' を返す。
+   * 一時停止・再開・止まるまでの日数・資産を見せる範囲・使える国を変える。もうそうなっていれば、何も書かずに 'done' を返す。
    * ほかの人のものは、ないのと同じにする
    * @param authKeyHash null なら、止めるほうの変更だけができる。渡せば、許すほうの変更として数える
    */
@@ -205,6 +210,8 @@ export interface AgentSession extends AgentPermissions, AgentVaultKey {
   readonly canWrite: boolean;
   /** 種類「人」を見せる。読む文と書く文も、いまも許しているかを確かめる */
   readonly showsPeople: boolean;
+  /** 資産を見せる範囲。読む文と書く文も、いまも狭まっていないかを確かめる */
+  readonly assetScope: AgentAssetScope;
   /** `keyVersion` の鍵で暗号化した、`previousVersion` の鍵。古い順。共有の保管庫だけ */
   readonly previousKeys: readonly PreviousKey[];
 }
@@ -252,7 +259,9 @@ export type CallOutcome =
   | 'daily-limit'
   | 'unauthenticated'
   /** その保管庫は使えない。どの条件のせいかは分けない */
-  | 'vault-unavailable';
+  | 'vault-unavailable'
+  /** 要求の途中で、持ち主が資産を見せる範囲を狭めた */
+  | 'assets-narrowed';
 
 export interface AgentSessionStore {
   /** 止めた・切れた・切り離した・知らないトークンは、どれも undefined */
@@ -272,11 +281,11 @@ export interface AgentSessionStore {
    * @param needsVault 使う保管庫がまだ使えることも確かめるか
    */
   countCall(session: AgentSession, now: number, needsVault?: boolean): Promise<CallOutcome>;
-  /** 読むか書く文が断ったときに、トークンと保管庫のどちらが使えないのかを確かめる */
+  /** 読むか書く文が断ったときに、何が使えなくなったのかを確かめる */
   whyClosed(
     session: AgentSession,
     now: number,
-  ): Promise<Extract<CallOutcome, 'unauthenticated' | 'vault-unavailable'>>;
+  ): Promise<Extract<CallOutcome, 'unauthenticated' | 'vault-unavailable' | 'assets-narrowed'>>;
 }
 
 /** 書くときに残す知らせ。中身は、使う保管庫の鍵で暗号化してある。共有の保管庫だけ */

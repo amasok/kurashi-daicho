@@ -19,6 +19,7 @@ const INPUT = {
   canDelete: false,
   shared: [],
   idleDays: 14 as const,
+  assetScope: 'none' as const,
 };
 
 const noLibrary = {

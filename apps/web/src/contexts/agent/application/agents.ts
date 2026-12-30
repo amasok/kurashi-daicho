@@ -1,5 +1,6 @@
 import { type AccountKey, deriveAuthKey } from '@torisetsu/crypto';
 import type {
+  AgentAssetScope,
   AgentLoosening,
   AgentPermissions,
   AgentTightening,
@@ -26,6 +27,8 @@ export interface Agent extends AgentPermissions {
   readonly lastUsedOn: string | null;
   /** 使える鍵を持っている、共有の保管庫。鍵を入れ替えると、なくなる */
   readonly sharedVaultIds: readonly string[];
+  /** 資産を見せる範囲。まだ選んでいなければ null (見せない)。サーバーがまだ知らなければ undefined */
+  readonly assetScope: AgentAssetScope | null | undefined;
   /** 一時停止のこと。サーバーがまだ知らなければ null */
   readonly rest: AgentRest | null;
   /** 使える国のこと。サーバーがまだ知らなければ null */
@@ -142,10 +145,10 @@ export function createAgents({
         agents: await Promise.all(
           agents.map(async (agent) => {
             const { id, canAdd, canDelete, expiresAt, lastUsedOn } = agent;
-            const { sharedVaultIds, rest, places } = agent;
+            const { sharedVaultIds, assetScope, rest, places } = agent;
             const name = await openName(agent, account.vaults);
             const shown = { id, name, canAdd, canDelete, expiresAt, lastUsedOn };
-            return { ...shown, sharedVaultIds, rest, places };
+            return { ...shown, sharedVaultIds, assetScope, rest, places };
           }),
         ),
       };
@@ -396,7 +399,7 @@ export function createAgents({
       });
     },
 
-    /** 一時停止するか、止まるまでの日数を短くするか、使える国を減らす。鍵は開かない。できたら null */
+    /** 一時停止するか、止まるまでの日数を短くするか、資産を見せる範囲を狭めるか、使える国を減らす。鍵は開かない。できたら null */
     async tighten(id: string, change: AgentTightening): Promise<AgentErrorCode | null> {
       const account = opened;
       update({ loosenProblem: null });
@@ -414,8 +417,8 @@ export function createAgents({
     },
 
     /**
-     * 開いてもらった AK で、再開するか、止まるまでの日数を長くするか、使える国を増やす。結果は
-     * `state` に出し、例外にしない
+     * 開いてもらった AK で、再開するか、止まるまでの日数を長くするか、資産を見せる範囲を広げるか、使える国を
+     * 増やす。結果は `state` に出し、例外にしない
      * @param accountKey 呼び出し側が消す
      */
     async loosen(
@@ -477,6 +480,8 @@ function changed(agent: Agent, change: Change): Agent {
       return withRest({ paused: null, triedOn: null });
     case 'idle':
       return withRest({ idleDays: change.idleDays });
+    case 'assets':
+      return { ...agent, assetScope: change.scope };
     case 'allow-country':
       return withPlaces(({ countries, blocked }) => ({
         countries: [...(countries ?? []), change.country],
@@ -497,7 +502,7 @@ function changed(agent: Agent, change: Change): Agent {
 function isMet(list: AgentsState['list'], id: string, change: Change): boolean {
   const agent = typeof list === 'object' ? list.agents.find((one) => one.id === id) : undefined;
   if (!agent) return false;
-  const { rest, places } = agent;
+  const { assetScope, rest, places } = agent;
   switch (change.change) {
     case 'pause':
       return rest !== null && rest.paused !== null;
@@ -505,6 +510,8 @@ function isMet(list: AgentsState['list'], id: string, change: Change): boolean {
       return rest?.paused === null;
     case 'idle':
       return rest?.idleDays === change.idleDays;
+    case 'assets':
+      return assetScope === change.scope;
     case 'allow-country':
       return places?.countries?.includes(change.country) === true;
     case 'forbid-country':

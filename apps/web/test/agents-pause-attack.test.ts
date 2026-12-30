@@ -17,6 +17,7 @@ const INPUT = {
   canDelete: false,
   shared: [],
   idleDays: 14 as const,
+  assetScope: 'none' as const,
 };
 
 const noLibrary = {
@@ -182,6 +183,9 @@ describe('サーバーに送る形・受ける形', () => {
         } as unknown as Parameters<typeof agentApi>[0],
         encoding,
       ).list();
+    const { agents } = await listOf(good);
+    // 1 つ前の Worker は、範囲を返さない。まだ選んでいないこと (null) と分ける
+    expect(agents[0]?.assetScope).toBeUndefined();
     for (const change of [{ paused: 'other' }, { idleDays: 5 }, { triedOn: '<b>x</b>' }]) {
       await expect(listOf({ ...good, ...change })).rejects.toThrow();
     }

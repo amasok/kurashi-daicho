@@ -1,5 +1,6 @@
 import {
   countryName,
+  DEFAULT_AGENT_ASSET_SCOPE,
   DEFAULT_AGENT_IDLE_DAYS,
   MAX_AGENT_NAME_LENGTH,
   MAX_AGENT_SHARED_VAULTS,
@@ -9,6 +10,7 @@ import type { Connection } from '../../identity/index.ts';
 import type { Agents, AgentsState, Connecting } from '../application/agents.ts';
 import { type AgentInput, parseAgentName } from '../application/sealed-token.ts';
 import type { AgentVault } from './agent-screens.tsx';
+import { AssetScopeField } from './assets.tsx';
 import { BLOCKED } from './messages.ts';
 import { BackBar, Heading, ProblemText } from './parts.tsx';
 import { IdleDaysField } from './rest.tsx';
@@ -35,16 +37,18 @@ export function NewAgentScreen({
   onSubmit: (input: AgentInput) => void;
 }) {
   const id = useId();
-  const [{ name, canAdd, canDelete, shared, idleDays }, setInput] = useState<AgentInput>(
-    () =>
-      agents.draft() ?? {
-        name: '',
-        canAdd: true,
-        canDelete: false,
-        shared: [],
-        idleDays: DEFAULT_AGENT_IDLE_DAYS,
-      },
-  );
+  const [{ name, canAdd, canDelete, shared, idleDays, assetScope }, setInput] =
+    useState<AgentInput>(
+      () =>
+        agents.draft() ?? {
+          name: '',
+          canAdd: true,
+          canDelete: false,
+          shared: [],
+          idleDays: DEFAULT_AGENT_IDLE_DAYS,
+          assetScope: DEFAULT_AGENT_ASSET_SCOPE,
+        },
+    );
   const [invalid, setInvalid] = useState(false);
   const blocked = BLOCKED[connection];
   // 入力の間に外れた保管庫は、頼まない
@@ -65,7 +69,7 @@ export function NewAgentScreen({
             const parsed = parseAgentName(name);
             setInvalid(parsed === null);
             if (parsed !== null && !busy && !blocked) {
-              onSubmit({ name: parsed, canAdd, canDelete, shared: chosen, idleDays });
+              onSubmit({ name: parsed, canAdd, canDelete, shared: chosen, idleDays, assetScope });
             }
           }}
         >
@@ -115,6 +119,12 @@ export function NewAgentScreen({
               日は戻せます。保証とリンクを消すことと、項目を空にすることもできます。これらは戻せません。
             </Permission>
           </fieldset>
+          <AssetScopeField
+            value={assetScope}
+            onChange={(scope) => {
+              change({ assetScope: scope });
+            }}
+          />
           {vaults.length > 0 && (
             <fieldset className="permissions">
               <legend>使う保管庫</legend>

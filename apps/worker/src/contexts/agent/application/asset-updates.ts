@@ -4,6 +4,7 @@ import {
   dateInJapan,
   type DatedPrice,
   fillRounds,
+  isKeptPriced,
   latestQuote,
   pastDates,
   type Product,
@@ -31,7 +32,7 @@ import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, isEditable, writeEdit } from './edit-product.ts';
 import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
 import { openPage, type ReadRefusal } from './products.ts';
-import { type AnyProduct, HIDDEN, openProduct } from './records.ts';
+import { type AnyProduct, HIDDEN, openProduct, refusesAssets } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 // 更新が要る資産を返し、値段・債券の利率・配当・会社のことを更新する (docs/assets.md の「エージェント」)
@@ -46,6 +47,7 @@ export async function listStaleAssets(
   token: AgentToken,
   cursor: string | undefined,
 ) {
+  if (session.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
   const at = now();
   // 書けないものを返しても、更新できない
   if (!session.canWrite) return { refusal: 'view-only' } as const;
@@ -60,7 +62,7 @@ export async function listStaleAssets(
   if (!page) return { refusal: await sessions.whyClosed(session, at) } as const;
 
   const today = dateInJapan(at);
-  const opened = await openPage(session, keys, page.products, ['asset']);
+  const opened = await openPage(session, keys, page.products, ['asset-price']);
   const last = page.products.at(-1);
   return {
     today,
@@ -82,6 +84,10 @@ const shownPastDates = (product: AnyProduct, today: CalendarDate) =>
   pastDates(product, today)
     .slice(0, SHOWN_DATES)
     .map(({ on, needsDistribution }) => ({ on, ...(needsDistribution && { needsDistribution }) }));
+
+/** 値段などが古くなったら、`listStaleAssets` が返すものか */
+const isListed = (product: AnyProduct, today: CalendarDate): boolean =>
+  isKeptPriced(product) || pastDates(product, today).length > 0;
 
 function staleOf(
   { id }: Pick<SealedProduct, 'id'>,
@@ -179,6 +185,7 @@ export async function updateAssets(
   token: AgentToken,
   updates: readonly AssetUpdate[],
 ) {
+  if (session.assetScope === 'none') return { refusal: 'assets-hidden' } as const;
   const { sessions, now } = dependencies;
   const at = now();
   if (!session.canWrite) return { refusal: 'view-only' } as const;
@@ -221,10 +228,12 @@ async function updateOne(
     const sealed = await products.find(session, update.id, at);
     if (sealed === undefined) return refuse(await sessions.whyClosed(session, at));
     if (!sealed || sealed.deleted) return refuse('not-found');
-    const product = await openProduct(session, keys, sealed, ['asset']);
+    const product = await openProduct(session, keys, sealed, ['asset-price']);
     if (product === HIDDEN) return refuse('not-found');
     if (!product || !isEditable(product)) return refuse('unreadable');
     if (!holdsAsset(product)) return refuse('not-asset');
+    // 値段の更新だけのトークンには、list_stale_assets が返さないものを、あるとも伝えない
+    if (refusesAssets(session) && !isListed(product, today)) return refuse('not-found');
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
 
     const isDropping = losesDividends(product, update.dividends);

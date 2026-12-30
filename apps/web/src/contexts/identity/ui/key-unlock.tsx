@@ -330,6 +330,14 @@ function loosenAgent(change: AgentLoosening): { readonly title: string; readonly
         title: '止まるまでの日数を変える',
         text: 'が止まるまでの日数を長くするときは、鍵を開いて確かめます。開くと、すぐに変えます。',
       };
+    case 'assets':
+      return {
+        title: '資産を見せる範囲を広げる',
+        text:
+          change.scope === 'all'
+            ? 'に、資産をすべて見せます。数・買値・持ち主・口座も読めるようになります。心当たりがなければ、戻ってください。開くと、すぐに変えます。'
+            : 'が、資産の名前と値段を見て、値段などを更新できるようになります。数・買値・持ち主・口座は見せません。心当たりがなければ、戻ってください。開くと、すぐに変えます。',
+      };
     case 'allow-country':
       return {
         title: '使える国を増やす',

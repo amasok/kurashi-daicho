@@ -27,6 +27,7 @@ const INPUT = {
   canDelete: false,
   shared: [],
   idleDays: 14 as const,
+  assetScope: 'none' as const,
 };
 
 /** 製品のほうは、ここでは見ない */
@@ -479,6 +480,30 @@ async function connected() {
   made.server.authKeys.length = 0;
   return { ...made, id, rest, places, loosen };
 }
+
+describe('資産を見せる範囲', () => {
+  it('作るときに選んだ範囲を送る。広げるのは鍵を開いてから、狭めるのは鍵を開かずに', async () => {
+    const { agents, server, id, loosen } = await connected();
+    const scope = () => {
+      const { list } = agents.state();
+      return typeof list === 'object' ? list.agents[0]?.assetScope : undefined;
+    };
+    expect([server.tokens.get(id)?.assetScope, scope()]).toEqual(['none', 'none']);
+    await loosen({ change: 'assets', scope: 'all' });
+    expect(scope()).toBe('all');
+    expect(server.authKeys).toHaveLength(1);
+    expect(zeros(server.authKeys)).toBe(true);
+    // 応答だけが届かなくても、聞き直して合わせる
+    server.lose('tighten');
+    expect(await agents.tighten(id, { change: 'assets', scope: 'prices' })).toBeNull();
+    expect(scope()).toBe('prices');
+    server.fail('loosen', 'daily-limit');
+    await loosen({ change: 'assets', scope: 'all' });
+    expect(agents.state().loosenProblem).toMatchObject({ id, problem: 'daily-limit' });
+    expect(scope()).toBe('prices');
+    expect(server.authKeys).toHaveLength(2);
+  });
+});
 
 describe('一時停止', () => {
   it('止めるのは鍵を開かずに、再開と長くするのは鍵を開いてから。証しは使い終わったら消す', async () => {

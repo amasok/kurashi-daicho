@@ -14,6 +14,7 @@ import {
   wrapSecret,
 } from '@torisetsu/crypto';
 import {
+  type AgentAssetScope,
   type AgentIdleDays,
   type AgentPermissions,
   MAX_AGENT_NAME_LENGTH,
@@ -28,6 +29,8 @@ export interface AgentInput extends AgentPermissions {
   readonly shared: readonly string[];
   /** 何日使わなかったら止めるか */
   readonly idleDays: AgentIdleDays;
+  /** 資産を見せる範囲 */
+  readonly assetScope: AgentAssetScope;
 }
 
 /** 前後の空白を除いた名前。空か、長すぎれば null */
@@ -76,12 +79,12 @@ export async function makeToken(
         return { vaultId, keyVersion, keyWrap: await wrapSecret(wrappingKey, context, key) };
       }),
     );
-    const { canAdd, canDelete, idleDays } = input;
+    const { canAdd, canDelete, idleDays, assetScope } = input;
     const lookup = await deriveAgentTokenLookup(token);
     return {
       input,
       text: formatAgentToken(token),
-      request: { id, ...sealed, lookup, canAdd, canDelete, shared, idleDays },
+      request: { id, ...sealed, lookup, canAdd, canDelete, shared, idleDays, assetScope },
       authKey: await deriveAuthKey(accountKey),
     };
   } finally {

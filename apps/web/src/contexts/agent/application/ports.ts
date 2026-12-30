@@ -1,5 +1,6 @@
 import type { AccountKey, AuthKey, Bytes, VaultKey } from '@torisetsu/crypto';
 import type {
+  AgentAssetScope,
   AgentIdleDays,
   AgentLoosening,
   AgentPause,
@@ -55,6 +56,7 @@ export interface NewAgentToken extends SealedAgent {
   /** 一緒に使う、共有の保管庫 */
   readonly shared: readonly SharedWrap[];
   readonly idleDays: AgentIdleDays;
+  readonly assetScope: AgentAssetScope;
 }
 
 /** トークンから導いた鍵で包んだ、共有の VK */
@@ -117,6 +119,8 @@ export interface StoredAgent extends SealedAgent {
   readonly lastUsedOn: string | null;
   /** いまの鍵の包みがある、共有の保管庫 */
   readonly sharedVaultIds: readonly string[];
+  /** 資産を見せる範囲。まだ選んでいなければ null (見せない)。1 つ前の Worker は返さず、undefined になる */
+  readonly assetScope: AgentAssetScope | null | undefined;
   /** 1 つ前の Worker は返さない。そのときは null */
   readonly rest: AgentRest | null;
   /** 1 つ前の Worker は返さない。そのときは null */
@@ -130,9 +134,9 @@ export interface AgentApi {
   stop(id: string): Promise<void>;
   /** 使った記録。新しい日が先 */
   uses(id: string): Promise<readonly AgentUse[]>;
-  /** 一時停止するか、止まるまでの日数を短くするか、使える国を減らす */
+  /** 一時停止するか、止まるまでの日数を短くするか、資産を見せる範囲を狭めるか、使える国を減らす */
   tighten(id: string, change: AgentTightening): Promise<void>;
-  /** 再開するか、止まるまでの日数を長くするか、使える国を増やす */
+  /** 再開するか、止まるまでの日数を長くするか、資産を見せる範囲を広げるか、使える国を増やす */
   loosen(id: string, change: AgentLoosening, authKey: AuthKey): Promise<void>;
   /** 自分だけの保管庫の、エージェントの設定 */
   vault(): Promise<AgentVaultSettings>;

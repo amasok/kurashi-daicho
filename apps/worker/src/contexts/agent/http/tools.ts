@@ -132,7 +132,18 @@ const FIELDS_BY_KIND = [
   })
   .join('、');
 
+/** 資産を見せる範囲を、どこで選ぶか */
+const CHOOSE_ASSETS =
+  '要るなら、アプリの「設定」の「AI のエージェント」で、このエージェントの「資産を見せる範囲」を選んでもらうように、人に伝えてください。';
+
+/** 資産を見せていないトークンの、探した結果に付ける。資産があってもなくても、同じに付ける */
+const ASSETS_LEFT_OUT = `資産 (kind が asset) は、持ち主が見せていないので、入れていません。登録されているかどうかも分かりません。${CHOOSE_ASSETS}`;
+
 const REFUSALS = {
+  'assets-hidden': `資産 (株・投資信託・債券・金など) を扱うことを、持ち主がアプリの設定で許していません。登録されているかどうかも分かりません。${CHOOSE_ASSETS}`,
+  'assets-prices-only': `このエージェントに持ち主が許しているのは、資産の値段などの更新 (list_stale_assets と update_assets) だけです。ほかの道具では、資産を見ることも、足す・直す・消すこともできません。${CHOOSE_ASSETS}`,
+  'assets-narrowed':
+    '途中で、持ち主が資産を見せる範囲を変えました。もう一度、はじめから呼んでください。',
   'vault-unavailable':
     'vault_unavailable: この保管庫は、いまエージェントからは使えません。アプリの、この保管庫の画面を見るように、人に伝えてください。使える保管庫は list_vaults があれば分かります。',
   'view-only':
@@ -576,6 +587,8 @@ const TOOLS: readonly Tool[] = [
         const { products, unreadable, cursor } = result;
         return data({
           products,
+          ...(session.assetScope !== 'all' &&
+            input.kind === undefined && { assetsNote: ASSETS_LEFT_OUT }),
           ...(unreadable > 0 && { unreadable }),
           ...(cursor !== undefined && { cursor, message: MORE }),
         });

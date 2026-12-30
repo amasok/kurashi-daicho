@@ -40,7 +40,7 @@ import type {
 import { detailOf, openPage, type ReadRefusal, summaryOf } from './products.ts';
 import { sealNotice } from './notice.ts';
 import { holdsPurchases, type NewPurchase, type NewStock, withNewPurchase } from './purchases.ts';
-import { openAgentName, sealProduct } from './records.ts';
+import { openAgentName, refusesAssets, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
 
 /** 形と長さは、もう確かめてある */
@@ -115,6 +115,8 @@ export async function addProduct(
   token: AgentToken,
   { cursor, ...input }: ProductToAdd & { readonly cursor?: string | undefined },
 ) {
+  const closed = input.kind === 'asset' ? refusesAssets(session) : undefined;
+  if (closed) return refuse(closed);
   // 引数の間違いなので、回数に数えない
   if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
   const at = now();

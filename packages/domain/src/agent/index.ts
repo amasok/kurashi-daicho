@@ -27,6 +27,22 @@ export const AGENT_VAULT_SETTINGS = [
 export type AgentVaultSetting = (typeof AGENT_VAULT_SETTINGS)[number];
 export type AgentVaultSettings = Readonly<Record<AgentVaultSetting, boolean>>;
 
+/** 資産 (株・投資信託・債券・金) を、エージェントにどこまで見せるか。狭い順 */
+export const AGENT_ASSET_SCOPES = [
+  /** 見せない。あることも伝えない */
+  'none',
+  /** 値段の更新に要るものだけ */
+  'prices',
+  'all',
+] as const;
+export type AgentAssetScope = (typeof AGENT_ASSET_SCOPES)[number];
+/** 新しくつなぐときの、はじめの値 */
+export const DEFAULT_AGENT_ASSET_SCOPE = 'none' satisfies AgentAssetScope;
+
+/** 見せる範囲を広げる変更か。鍵の証しが要る。null は、まだ選んでいない (見せない) */
+export const widensAssets = (from: AgentAssetScope | null, to: AgentAssetScope): boolean =>
+  AGENT_ASSET_SCOPES.indexOf(to) > AGENT_ASSET_SCOPES.indexOf(from ?? 'none');
+
 /** 使わなかったら止めるまでの日数の、選択肢 */
 export const AGENT_IDLE_DAYS = [3, 7, 14, 30] as const;
 /** null は、自動では止めない */
@@ -115,6 +131,7 @@ export const oldestAgentUseDay = (now: number): string =>
 export type AgentLoosening =
   | { readonly change: 'resume' }
   | { readonly change: 'idle'; readonly idleDays: AgentIdleDays }
+  | { readonly change: 'assets'; readonly scope: AgentAssetScope }
   | { readonly change: 'allow-country'; readonly country: string }
   /** どの国からでも使えるようにする */
   | { readonly change: 'anywhere' };
@@ -123,6 +140,7 @@ export type AgentLoosening =
 export type AgentTightening =
   | { readonly change: 'pause' }
   | { readonly change: 'idle'; readonly idleDays: AgentIdleDays }
+  | { readonly change: 'assets'; readonly scope: AgentAssetScope }
   | { readonly change: 'forbid-country'; readonly country: string }
   /** いつもの国からだけ使えるように戻す */
   | { readonly change: 'usual-countries' };

@@ -30,6 +30,7 @@ import {
   type AssetRefusal,
   isEmptyingAsset,
   losesDividends,
+  touchesAsset,
 } from './assets.ts';
 import { losesBenefits } from './benefits.ts';
 import { applyCare, type CareChanges, type CareProblem, isEmptyingCare } from './care.ts';
@@ -53,10 +54,12 @@ import type {
 import { detailOf } from './products.ts';
 import {
   type AnyProduct,
+  type AssetsRefusal,
   HIDDEN,
   type LimitedKind,
   openAgentName,
   openProduct,
+  refusesAssets,
   sealProduct,
 } from './records.ts';
 import {
@@ -113,6 +116,7 @@ type LinkChange = { readonly [Name in keyof LinkInput]?: LinkInput[Name] | undef
 
 export type EditProductRefusal =
   | Exclude<CallOutcome, 'counted'>
+  | AssetsRefusal
   | 'not-found'
   | 'unreadable'
   /** 追加の許可がない */
@@ -171,6 +175,9 @@ export async function updateProduct(
   token: AgentToken,
   change: ProductChange,
 ) {
+  // 直すものが資産かどうかは、見ずに断る
+  const closed = touchesAsset(change) ? refusesAssets(session) : undefined;
+  if (closed) return refuse(closed);
   const empties = isEmptying(change);
   if (empties && !session.canDelete) return refuse('cannot-delete');
   return rewrite(

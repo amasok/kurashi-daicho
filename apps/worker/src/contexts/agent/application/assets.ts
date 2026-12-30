@@ -394,6 +394,14 @@ export const assetProblemOr = (result: Product | Problem): Product | AssetRefusa
   typeof result === 'string' ? PROBLEMS[result] : result;
 
 /** 空にするか、消す。もう空かどうかは見ない。配当の予定が減ることは、`losesDividends` で見る */
+/** 資産だけの引数を、1 つでも渡しているか */
+export const touchesAsset = (change: AssetChanges): boolean =>
+  [
+    ...[change.asset, change.lots, change.trades, change.dividends, change.dividendLog],
+    ...[change.benefits, change.removeLotIds, change.removeTradeIds],
+    ...[change.removeDividendLogIds, change.removeBenefitIds],
+  ].some((value) => value !== undefined);
+
 export const isEmptyingAsset = (change: AssetChanges): boolean =>
   isEmptyingFacts(change) || isEmptyingBenefits(change);
 

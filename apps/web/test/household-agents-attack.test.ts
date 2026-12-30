@@ -22,7 +22,13 @@ afterEach(() => {
   unwrapped.length = 0;
 });
 
-const AGENT = { name: 'お手伝いさん', canAdd: true, canDelete: false, idleDays: 14 as const };
+const AGENT = {
+  name: 'お手伝いさん',
+  canAdd: true,
+  canDelete: false,
+  idleDays: 14 as const,
+  assetScope: 'none' as const,
+};
 const zeros = (values: readonly Uint8Array[]) =>
   values.every((value) => value.every((byte) => byte === 0));
 

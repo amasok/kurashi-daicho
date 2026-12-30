@@ -135,7 +135,8 @@ describe('デプロイの設定', () => {
         // 共有の保管庫 10 個分の包みも足す。残りの 6 行は、止まるまでの日数を証しなしで 4 回短くし、
         // 止めて、止まっている間に使おうとされた分。agent-pause.test.ts で測る。
         // 国を外す 1 行と、1 日に使われる分 (下) も足す。同じ日に作り直しても収まるように
-        AGENT_TOKEN_DAILY_LIMIT: 32 + 6 + 1 + ROWS_PER_USED_AGENT,
+        // 資産を見せる範囲を証しなしで 2 回狭める分も足す。agent-asset-scope.test.ts で測る
+        AGENT_TOKEN_DAILY_LIMIT: 32 + 6 + 1 + 2 + ROWS_PER_USED_AGENT,
         // 回数と、使った記録。agent-places.test.ts で測る
         AGENT_CALL_DAILY_LIMIT: 2,
         // エージェントが共有の保管庫に書くと、知らせと回数も書く。agent-shared.test.ts で測る
@@ -202,7 +203,7 @@ describe('デプロイの設定', () => {
       });
 
       it('2 つの環境を合わせても、無料の枠 (10 万行) に余裕を残す', () => {
-        expect(current).toBe(95_713);
+        expect(current).toBe(95_725);
         expect(current).toBeLessThanOrEqual(96_000);
       });
     });
