@@ -1,8 +1,12 @@
+import type { CalendarDate } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 import type { AssetRow } from '../application/assets.ts';
 import { gainTaxIn, type TaxedGain } from '../application/gain-tax.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { holderName } from './filters.tsx';
+import { gapOf } from '../application/missing.ts';
+import { type Fixing, lotItems, MissingList } from './missing-list.tsx';
+import type { Navigation } from './navigation.ts';
 
 const TITLE = 'いま売ったときの税金（目安）';
 
@@ -16,7 +20,16 @@ const OTHER_NOTES: Partial<Record<string, string>> = {
  * いま全部売ったときの、利益と税の目安。税額を出すのは 20.315% のものだけで、ほかは差だけを分けて出す。
  * 金額を隠している間は、得か損かで変わる文も出さない
  */
-export function GainTax({ rows }: { rows: readonly AssetRow[] }) {
+export function GainTax({
+  rows,
+  today,
+  Link,
+  ...fixing
+}: Fixing & {
+  rows: readonly AssetRow[];
+  today: CalendarDate;
+  Link: Navigation['Link'];
+}) {
   const hidden = useAmountsHidden();
   const found = gainTaxIn(rows);
   if (!found) return null;
@@ -24,7 +37,7 @@ export function GainTax({ rows }: { rows: readonly AssetRow[] }) {
   return (
     <section className="stack-groups" aria-label={TITLE}>
       <h2>{TITLE}</h2>
-      {taxed && <Taxed taxed={taxed} />}
+      {taxed && <Taxed taxed={taxed} {...fixing} Link={Link} />}
       {(nisa !== undefined || ideco !== undefined || unknown !== undefined) && (
         <ul className="asset-groups">
           {nisa !== undefined && (
@@ -61,11 +74,13 @@ export function GainTax({ rows }: { rows: readonly AssetRow[] }) {
         </>
       )}
       <div className="stack-tight">
-        {excluded.length > 0 && (
-          <p className="aside">
-            買った額か評価額の分からない持ち分が {excluded.length} つあり、入れていません。
-          </p>
-        )}
+        <MissingList
+          title="税金の計算に入れていない持ち分"
+          items={lotItems(fixing, excluded, (item) => gapOf(item, today))}
+          Link={Link}
+        >
+          買った額か評価額の分からない持ち分が {excluded.length} つあり、入れていません。
+        </MissingList>
         <p className="aside">
           どれも、買った額との差で計算した目安です。
           {isEstimated && '買った日のレートが分からないものは、いまのレートで計算しています。'}
@@ -77,7 +92,11 @@ export function GainTax({ rows }: { rows: readonly AssetRow[] }) {
   );
 }
 
-function Taxed({ taxed }: { taxed: TaxedGain }) {
+function Taxed({
+  taxed,
+  Link,
+  ...fixing
+}: Fixing & { taxed: TaxedGain; Link: Navigation['Link'] }) {
   const { gain, tax, net, people, isOffset, unwrapped } = taxed;
   // 内訳があることからも、損の出ている持ち分があると分かる
   const isSplit = !useAmountsHidden() && isOffset;
@@ -109,12 +128,9 @@ function Taxed({ taxed }: { taxed: TaxedGain }) {
           </dd>
         </div>
       </dl>
-      {unwrapped.length > 0 && (
-        <p className="aside">
-          口座の区分を入れていない持ち分が {unwrapped.length}{' '}
-          つあり、特定口座と同じに計算しています。
-        </p>
-      )}
+      <MissingList title="区分のない持ち分" items={lotItems(fixing, unwrapped)} Link={Link}>
+        口座の区分を入れていない持ち分が {unwrapped.length} つあり、特定口座と同じに計算しています。
+      </MissingList>
       {isSplit && (
         <>
           <p className="aside">

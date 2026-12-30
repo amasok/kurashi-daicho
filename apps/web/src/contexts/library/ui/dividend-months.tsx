@@ -8,11 +8,13 @@ import {
   yenOf,
 } from '../application/dividend-year.ts';
 import { benefitChoice, type DividendRow } from '../application/dividends.ts';
+import { canFix } from '../application/missing.ts';
 import { Amount, useAmountsHidden } from './amount.tsx';
 import { BenefitYen, Unpriced } from './benefits.tsx';
 import type { ScreenProps } from './library-screens.tsx';
-import { calledName, shortYen } from './messages.ts';
-import { productPath } from './navigation.ts';
+import { calledName, dateText, shortYen } from './messages.ts';
+import { type Fixing, type MissingItem, MissingList } from './missing-list.tsx';
+import { dividendPath, type Navigation, productPath } from './navigation.ts';
 import { SectionHead } from './sections.tsx';
 
 const PARTS = { paid: '実績', planned: '予想', benefit: '優待' } as const;
@@ -25,10 +27,11 @@ export function DividendMonths({
   library,
   state,
   navigation,
+  writable,
   rows,
   paid,
   today,
-}: Pick<ScreenProps, 'library' | 'state' | 'navigation'> & {
+}: Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   rows: readonly DividendRow[];
   paid: readonly PaidDividend[];
   today: CalendarDate;
@@ -145,7 +148,7 @@ export function DividendMonths({
           </tfoot>
         </table>
       </div>
-      <Notes shown={shown} />
+      <Notes {...{ shown, state, writable }} Link={navigation.Link} />
       <Assumed shown={shown} navigation={navigation} />
     </section>
   );
@@ -202,8 +205,26 @@ function ShortYen({ yen }: { yen: number }) {
   );
 }
 
+/** @param fixOf 直す画面。なければ、銘柄の画面へつなぐ */
+const paidItems = (
+  paid: readonly PaidDividend[],
+  fixOf: (each: PaidDividend) => string | null = () => null,
+): MissingItem[] =>
+  paid.map((each) => {
+    const { entry, on, recordId } = each;
+    return {
+      ...{ key: `${on} ${entry.id} ${recordId ?? ''}`, entry },
+      to: fixOf(each) ?? productPath(entry.id),
+      details: [recordId === undefined ? `${String(Number(on.slice(5, 7)))}月` : dateText(on)],
+    };
+  });
+
 /** 額の決め方と、入れていないもの */
-function Notes({ shown }: { shown: DividendYear }) {
+function Notes({
+  shown,
+  Link,
+  ...fixing
+}: Fixing & { shown: DividendYear; Link: Navigation['Link'] }) {
   const { isPlanned, isStacked, undated, unpriced, missing, computed, isShared, hasDollars } =
     shown;
   return (
@@ -214,7 +235,7 @@ function Notes({ shown }: { shown: DividendYear }) {
           あります。棒と合計には入れていません。
         </p>
       )}
-      <Unpriced count={unpriced} />
+      <Unpriced benefits={unpriced} {...fixing} Link={Link} />
       {computed > 0 && (
         <p className="aside">
           実績には、計算した額が約{'\u00a0'}
@@ -228,22 +249,35 @@ function Notes({ shown }: { shown: DividendYear }) {
           手取りの記録は銘柄ごとなので、しぼった分は、もらえる日の持ち分の割合で分けた目安です。
         </p>
       )}
-      {missing.count > 0 && (
-        <p className="aside">
-          もらえる日の株数が分からない配当が {missing.count} 件あり、実績に入れていません。
-        </p>
-      )}
-      {missing.rate > 0 && (
-        <p className="aside">
-          入った日のレートが分からないドルの配当が {missing.rate} 件あり、実績に入れていません。
-        </p>
-      )}
-      {missing.share > 0 && (
-        <p className="aside">
-          しぼった分がいくらか分からない記録が {missing.share} 件あり、実績に入れていません。
-        </p>
-      )}
-      {missing.past > 0 && (
+      <MissingList
+        title="株数の分からない配当"
+        unit="件"
+        items={paidItems(missing.count, ({ entry, recordId }) =>
+          // 手取りを入れれば、株数が分からなくても数えられる
+          canFix(fixing.state, entry, fixing.writable) ? dividendPath(entry.id, recordId) : null,
+        )}
+        Link={Link}
+      >
+        もらえる日の株数が分からない配当が {missing.count.length} 件あり、実績に入れていません。
+      </MissingList>
+      <MissingList
+        title="レートの分からない配当"
+        unit="件"
+        items={paidItems(missing.rate)}
+        Link={Link}
+      >
+        入った日のレートが分からないドルの配当が {missing.rate.length}{' '}
+        件あり、実績に入れていません。
+      </MissingList>
+      <MissingList
+        title="しぼった分の分からない記録"
+        unit="件"
+        items={paidItems(missing.share)}
+        Link={Link}
+      >
+        しぼった分がいくらか分からない記録が {missing.share.length} 件あり、実績に入れていません。
+      </MissingList>
+      {missing.past.length > 0 && (
         <p className="aside">
           前の年の実績は、記録した分だけです。記録のない配当は入れていません。
         </p>

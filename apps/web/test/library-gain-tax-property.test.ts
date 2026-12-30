@@ -2,8 +2,9 @@
 import type { CalendarDate, Lot, Product } from '@torisetsu/domain/library';
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
-import { listAssets } from '../src/contexts/library/application/assets.ts';
+import { estimatesIn, listAssets } from '../src/contexts/library/application/assets.ts';
 import { gainTaxIn } from '../src/contexts/library/application/gain-tax.ts';
+import { missingLots } from '../src/contexts/library/application/missing.ts';
 import type { Holder } from '../src/contexts/library/application/ports.ts';
 import type { ProductEntry } from '../src/contexts/library/index.ts';
 
@@ -65,6 +66,17 @@ it('性質: どの組み合わせでも、組の差を足すと「買った額�
           });
         });
         const { rows, total } = listAssets(entries, chosen, TODAY, hidden, RATES);
+        // 並べた数も、合計が数えた数と同じ
+        const missing = missingLots(rows, total);
+        expect(missing.uncosted).toHaveLength(total.uncosted);
+        expect(missing.unrated).toHaveLength(total.unrated);
+        expect(missing.unvalued).toHaveLength(total.unvalued);
+        expect(missing.estimated).toHaveLength(
+          estimatesIn(
+            rows.flatMap(({ estimated }) => estimated),
+            total,
+          ),
+        );
         const result = gainTaxIn(rows);
         const gains = [
           ...[result?.taxed?.gain, result?.nisa, result?.ideco, result?.unknown],

@@ -14,13 +14,11 @@ import {
   type AssetGroup,
   type AssetRow,
   type AssetWay,
-  estimatesIn,
   groupAssets,
   heldText,
   isInDollars,
   holderChoice,
   listAssets,
-  ratelessIn,
   staleAssets,
   staleRates,
 } from '../application/assets.ts';
@@ -46,11 +44,12 @@ import { AssetFigures, rateText } from './asset.tsx';
 import { ActiveConditions, AssetFind, type AssetSearch, useNarrowing } from './asset-filter.tsx';
 import { AssetHeatmap } from './asset-heatmap.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
-import { Excluded, Unplanned } from './dividends.tsx';
+import { ExcludedList } from './dividends.tsx';
 import { SectionHead } from './sections.tsx';
 import { HolderFilter, holderName } from './filters.tsx';
 import { GainTax } from './gain-tax.tsx';
-import { calledName, dateText, monthText } from './messages.ts';
+import { AssetMissing } from './asset-missing.tsx';
+import { calledName, monthText } from './messages.ts';
 import {
   DIVIDENDS_PATH,
   YIELDS_PATH,
@@ -125,16 +124,10 @@ export function AssetMoney({
       rates,
     [entries, vaults, today, now, rates],
   );
-  const { rows, total, oldest, dollar } = list;
+  const { rows, total, dollar } = list;
   const groups = useMemo(
     () => groupAssets(list, way, options, hidden),
     [list, way, options, hidden],
-  );
-  const rateless = ratelessIn(rows);
-  const unvalued = total.unvalued - rateless;
-  const estimated = estimatesIn(
-    rows.flatMap((row) => row.estimated),
-    total,
   );
   const dividends = useMemo(() => dividendRows(list), [list]);
   const plans = useMemo(() => planRows(rows, today), [rows, today]);
@@ -198,30 +191,11 @@ export function AssetMoney({
       <div className="list">
         {complete && hasLots && (
           <div className="stack-tight">
-            {oldest !== undefined && <p className="aside">いちばん古い値段は {dateText(oldest)}</p>}
-            {unvalued > 0 && (
-              <p className="aside">
-                値段か数の分からない持ち分が {unvalued} つあり、評価額に入れていません。
-              </p>
-            )}
-            {total.uncosted > 0 && (
-              <p className="aside">
-                買値の分からない持ち分が {total.uncosted} つあり、
-                {total.value === undefined ? '買った額' : '差'}に入れていません。
-              </p>
-            )}
-            {total.unrated > 0 && (
-              <p className="aside">
-                買った日のレートが分からない持ち分が {total.unrated} つあり、
-                {total.value === undefined ? '買った額' : '差'}に入れていません。
-              </p>
-            )}
-            {estimated > 0 && (
-              <p className="aside">
-                買った日のレートが分からない持ち分が {estimated} つあり、
-                {total.value === undefined ? '買った額' : '差'}は、いまのレートで計算した目安です。
-              </p>
-            )}
+            <AssetMissing
+              {...{ list, state, writable, today }}
+              rates={usdRates}
+              Link={navigation.Link}
+            />
             {dollar && (
               <RateNote rate={dollar.rate} today={today}>
                 {hasYields && '利回りは、いまのレートで計算しています。'}
@@ -229,7 +203,9 @@ export function AssetMoney({
             )}
           </div>
         )}
-        {complete && hasLots && <GainTax rows={rows} />}
+        {complete && hasLots && (
+          <GainTax rows={rows} {...{ state, writable, today }} Link={navigation.Link} />
+        )}
         {complete && hasLots && (
           <section className="stack-groups" aria-label="内訳">
             <h2>内訳</h2>
@@ -288,7 +264,9 @@ export function AssetMoney({
             </li>
           </ul>
         )}
-        {complete && <DividendEntrances {...{ library, state, dividends, today, navigation }} />}
+        {complete && (
+          <DividendEntrances {...{ library, state, writable, dividends, today, navigation }} />
+        )}
         {complete && <PlanEntrance rows={plans} Link={navigation.Link} />}
         <section aria-label="持っているもの">
           <h2>持っているもの</h2>
@@ -347,10 +325,11 @@ const nameOfIncome = (rows: readonly DividendRow[]): string =>
 function DividendEntrances({
   library,
   state,
+  writable,
   dividends,
   today,
   navigation,
-}: Pick<TopPaneProps, 'library' | 'state'> & {
+}: Pick<TopPaneProps, 'library' | 'state' | 'writable'> & {
   dividends: readonly DividendRow[];
   today: CalendarDate;
   navigation: TopPaneProps['navigation'];
@@ -360,7 +339,8 @@ function DividendEntrances({
   const high = listYields(dividends, 'high', counts);
   // 高配当の印がなくても、優待があれば、入れるかどうかを選んだ結果をここで見せる
   const isHigh = high.rows.length > 0 || !canChoose;
-  const { rows, total, unplanned, benefits } = isHigh ? high : listYields(dividends, 'all', counts);
+  const list = isHigh ? high : listYields(dividends, 'all', counts);
+  const { rows, total, benefits } = list;
   const next = nextDividend(comingMonths(dividends, today, hidden));
   const isGiven = dividends.some(({ entry }) => hasBenefits(entry.product));
   // 全部売った後も、前に入った額を見られるようにする
@@ -411,8 +391,7 @@ function DividendEntrances({
                 : `${income}${counts ? 'か優待' : ''}のある ${String(rows.length)} 銘柄。`}
               税を引く前。
             </p>
-            <Excluded total={total} />
-            <Unplanned count={unplanned} counts={counts} />
+            <ExcludedList {...{ list, counts, today, state, writable }} Link={navigation.Link} />
           </>
         ) : (
           <p className="aside">
@@ -421,7 +400,9 @@ function DividendEntrances({
               : '買った額と、いまの値段での利回りを見られます。'}
           </p>
         )}
-        {counts && <Unpriced count={benefits.unpriced} />}
+        {counts && (
+          <Unpriced benefits={benefits.unpriced} {...{ state, writable }} Link={navigation.Link} />
+        )}
       </section>
       {next && (
         <section aria-label={`次の${income}`}>

@@ -618,6 +618,7 @@ test('内訳をヒートマップで見る。四角を押すと額が出て、�
   await tab(page, 'お金').click();
   await expect(section(page, '内訳').getByRole('listitem').first()).toContainText('•••円');
   await expect(page.locator('[class*="heat"]')).toHaveCount(0);
-  await expect(page.getByRole('main')).not.toContainText(/\d円|%|増減/);
+  // 税率は、だれでも同じ
+  await expect(page.getByRole('main')).not.toContainText(/\d円|(?<!20\.315)%|増減/);
   expect(errors).toEqual([]);
 });

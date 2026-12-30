@@ -187,7 +187,7 @@ it('人・区分・保管庫のどれで分けても、足すと全体になる'
           }
           // 分けられないと分かった記録があるときは、足しても合わない
           const isWhole = [whole, ...parts].every(
-            ({ missing }) => missing.count === 0 && missing.share === 0,
+            ({ missing }) => missing.count.length === 0 && missing.share.length === 0,
           );
           if (isWhole) {
             for (let month = 0; month < 12; month += 1) {

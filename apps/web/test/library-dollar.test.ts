@@ -24,8 +24,8 @@ import {
   estimatesIn,
   groupAssets,
   listAssets,
-  ratelessIn,
 } from '../src/contexts/library/application/assets.ts';
+import { missingLots } from '../src/contexts/library/application/missing.ts';
 import { toDividendRecord } from '../src/contexts/library/application/dividend-input.ts';
 import {
   comingMonths,
@@ -352,7 +352,8 @@ describe('お金の合計', () => {
     const none = listAssets(ALL, [], TODAY, false, []);
     expect(none.total).toMatchObject({ value: 15_000, unvalued: 2, unrated: 1 });
     expect(none.dollar).toEqual({ rate: undefined });
-    expect(ratelessIn(none.rows)).toBe(2);
+    // 値段がないのではなく、レートがないだけ
+    expect(missingLots(none.rows, none.total).unvalued).toEqual([]);
     expect(dividendRows(none).flatMap(({ lots }) => lots)).toEqual([]);
   });
 

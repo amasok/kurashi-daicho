@@ -2,24 +2,18 @@ import {
   type GainGroup,
   gainGroupOf,
   gainsByPerson,
-  type HeldLot,
   type LotFigures,
   type PersonGain,
 } from '@torisetsu/domain/library';
 import { typeName } from './asset-input.ts';
-import type { AssetRow } from './assets.ts';
-import type { ProductEntry } from './state.ts';
+import type { AssetRow, LotOfAsset } from './assets.ts';
+import { byEntryName } from './missing.ts';
 
 // いま全部売ったときの利益と税の目安 (docs/assets.md の「いま売ったときの税金」)。差は `listAssets` の `figures` を
 // そのまま使うので、組の差を足すと「買った額との差」と必ず同じになる
 
 const JAPANESE = new Intl.Collator('ja');
 
-/** 1 つの銘柄の、1 つの持ち分 */
-export interface LotOfAsset {
-  readonly entry: ProductEntry;
-  readonly lot: HeldLot;
-}
 interface GainLot extends LotOfAsset {
   readonly gain: number;
 }
@@ -73,7 +67,7 @@ function taxedOf(lots: readonly GainLot[]): TaxedGain | undefined {
   return {
     ...{ gain, tax, net: gain - tax, people },
     isOffset: people.length > 1 && lots.some((each) => each.gain < 0),
-    unwrapped: lots.filter(({ lot }) => lot.wrapper === undefined),
+    unwrapped: lots.filter(({ lot }) => lot.wrapper === undefined).sort(byEntryName),
   };
 }
 
@@ -120,7 +114,7 @@ export function gainTaxIn(
   if (!hasAny) return undefined;
   return {
     ...found,
-    excluded,
+    excluded: excluded.sort(byEntryName),
     isEstimated: rows.some(({ estimated }) => estimated.some(({ value }) => value !== undefined)),
   };
 }

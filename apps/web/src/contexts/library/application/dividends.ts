@@ -1,4 +1,5 @@
 import {
+  type Benefit,
   benefitMonths,
   type BenefitMonths,
   benefitYear,
@@ -24,7 +25,7 @@ import {
   yieldsWithBenefits,
 } from '@torisetsu/domain/library';
 import type { UsdRate } from '@torisetsu/domain/rates';
-import { type AssetList, isInDollars, listAssets } from './assets.ts';
+import { type AssetList, isInDollars, listAssets, type LotOfAsset } from './assets.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
 
 // 配当の予定と、利回りの一覧 (docs/assets.md の A-3)。額の計算は domain の `dividend.ts`。持ち分は、選んだ人の
@@ -48,7 +49,7 @@ export interface DividendRow {
   /** `benefits.yen` を、権利が決まる月に分けたもの */
   readonly benefitMonths: BenefitMonths;
   /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
-  readonly yields: readonly LotYield[];
+  readonly yields: readonly (LotYield & { readonly lot: HeldLot })[];
   /** 高配当の印 */
   readonly isHigh: boolean;
 }
@@ -127,8 +128,8 @@ export const benefitChoice = ({
 export const countedLots = (
   { lots, yields }: Pick<DividendRow, 'lots' | 'yields'>,
   counts: boolean,
-): readonly Pick<LotYield, 'yearly' | 'gross' | 'net' | 'value' | 'cost'>[] =>
-  counts ? yields : lots.map(({ dividend }) => dividend);
+): readonly (LotYield & { readonly lot: HeldLot })[] =>
+  counts ? yields : lots.map(({ lot, dividend }) => ({ ...dividend, lot }));
 
 export interface YieldRow extends DividendRow {
   /** 選んだほうの合計 */
@@ -142,19 +143,39 @@ export interface YieldList {
   /** 利回りの高い順。計算に入れていないものは、最後 */
   readonly rows: readonly YieldRow[];
   readonly total: DividendTotal;
-  /** 配当の予定 (優待を入れるなら、数えた優待も) がなく、計算に入れていない銘柄の数 */
-  readonly unplanned: number;
+  /** 配当の予定 (優待を入れるなら、数えた優待も) がなく、計算に入れていない銘柄 */
+  readonly unplanned: readonly ProductEntry[];
+  /** 買った額が分からず、買った額での利回りに入れていない持ち分 */
+  readonly uncosted: readonly LotOfAsset[];
+  /** 評価額が分からず、いまの値段での利回りに入れていない持ち分 */
+  readonly unvalued: readonly LotOfAsset[];
   /** この一覧の、現金の配当の 1 年分 */
   readonly paid: number;
-  readonly benefits: Pick<BenefitYear, 'yen' | 'unpriced'>;
+  readonly benefits: BenefitSum;
 }
 
-/** 銘柄をまたいだ優待の合計と、円に直せずに入れていない優待の数 */
+export interface UnpricedBenefit {
+  readonly entry: ProductEntry;
+  readonly benefit: Benefit;
+}
+export interface BenefitSum {
+  readonly yen: number;
+  /** 円に直せずに入れていない優待 */
+  readonly unpriced: readonly UnpricedBenefit[];
+}
+
+/** 銘柄をまたいだ優待の合計 */
 export const benefitsOfRows = (
-  rows: readonly Pick<DividendRow, 'benefits'>[],
-): Pick<BenefitYear, 'yen' | 'unpriced'> => ({
+  rows: readonly Pick<DividendRow, 'entry' | 'benefits'>[],
+): BenefitSum => ({
   yen: rows.reduce((all, { benefits }) => all + benefits.yen, 0),
-  unpriced: rows.reduce((all, { benefits }) => all + benefits.unpriced, 0),
+  unpriced: rows
+    .flatMap(({ entry, benefits }) =>
+      benefits.rows.flatMap(({ benefit, state }) =>
+        state === 'unpriced' ? [{ entry, benefit }] : [],
+      ),
+    )
+    .sort(byName),
 });
 
 /**
@@ -173,7 +194,15 @@ export function listYields(
       return { ...row, shown: dividendTotal(counted), isCounted: counted.length > 0 };
     })
     .filter(({ isCounted }) => only === 'high' || isCounted);
-  const total = dividendTotal(rows.flatMap((row) => countedLots(row, counts)));
+  const lots = rows.flatMap((row) =>
+    countedLots(row, counts).map((each) => ({ entry: row.entry, ...each })),
+  );
+  const total = dividendTotal(lots);
+  const without = (name: 'value' | 'cost') =>
+    lots
+      .filter((each) => each[name] === undefined)
+      .map(({ entry, lot }) => ({ entry, lot }))
+      .sort(byName);
   const rank = ({ isCounted, shown: { onCost } }: Omit<YieldRow, 'share'>) =>
     isCounted ? (onCost ?? -1) : -2;
   return {
@@ -184,7 +213,11 @@ export function listYields(
           rank(b) - rank(a) || (b.shown.onValue ?? -1) - (a.shown.onValue ?? -1) || byName(a, b),
       ),
     total,
-    unplanned: rows.filter(({ isCounted }) => !isCounted).length,
+    unplanned: rows
+      .filter(({ isCounted }) => !isCounted)
+      .sort(byName)
+      .map(({ entry }) => entry),
+    ...{ uncosted: without('cost'), unvalued: without('value') },
     paid: totalOfRows(rows).yearly,
     // 円に直せない優待しかない銘柄は、一覧には出ないので、外す前に数える
     benefits: benefitsOfRows(wanted),

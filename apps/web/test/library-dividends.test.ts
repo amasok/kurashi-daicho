@@ -173,8 +173,8 @@ describe('一覧の並び', () => {
     expect(names(list.rows)).toEqual([
       ...['みどり銀行', '米国高配当株 ETF', 'あおぞら自動車', '世界の投資信託'],
     ]);
-    expect(list.unplanned).toBe(1);
-    expect(listYields(rowsOf(), 'all').unplanned).toBe(0);
+    expect(list.unplanned.map(({ id }) => id)).toEqual([fund.id]);
+    expect(listYields(rowsOf(), 'all').unplanned).toEqual([]);
     expect(listYields([], 'all')).toMatchObject({ rows: [], total: { onCost: undefined } });
   });
 

@@ -265,7 +265,7 @@ const endText = ({ until }: PlanTerm, next: PlanTerm | undefined): string =>
     ? ''
     : `${monthName(until)}の分まで`;
 
-function SavingLines({ saving: { now, later, shown, nextOn } }: { saving: Saving }) {
+function SavingLines({ saving: { now, later, shown, isReplaced, nextOn } }: { saving: Saving }) {
   const changes = now ? later : later.slice(1);
   const span = [now ? '' : `${monthName(shown.from)}の分から`, endText(shown, changes[0])].join('');
   return (
@@ -273,6 +273,8 @@ function SavingLines({ saving: { now, later, shown, nextOn } }: { saving: Saving
       <span>
         毎月 {shown.day} 日{span && <span className="whole">（{span}）</span>}
       </span>
+      {/* 合計の下に書いた数が、どれのことか分かるように */}
+      {isReplaced && <span>今月の分は済んでいます</span>}
       {nextOn !== undefined && (
         <span>
           次の約定は <span className="whole">{dateText(nextOn)}</span>

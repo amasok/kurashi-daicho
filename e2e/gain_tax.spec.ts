@@ -2,7 +2,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Lot, Product } from '../packages/domain/src/library/index.ts';
 import { fits, signUp } from './support/identity.ts';
-import { tab } from './support/library.ts';
+import { fill, pressReady, tab } from './support/library.ts';
 import { putProducts } from './support/put-products.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -31,6 +31,7 @@ const HOLDINGS: readonly Product[] = [
   held('あおば電機', { type: 'stock-jp' }, [
     { holder: 'みお', account: 'みなみ証券', wrapper: 'specific', quantity: 200, cost: 1500 },
     { holder: 'はると', quantity: 10, cost: 900 },
+    { holder: 'はると', account: 'きた証券', wrapper: 'general', quantity: 30 },
   ]),
   held('金地金', { type: 'gold' }, [
     { holder: 'はると', account: '貸金庫', quantity: 1, weight: 100, cost: 700 },
@@ -47,10 +48,13 @@ async function look(page: Page, name: string): Promise<void> {
   if (!directory) return;
   // 下の切り替えに隠れないように、縦を長くして撮る
   await page.setViewportSize({ width: 360, height: 2600 });
-  for (const summary of await page.locator('main details:not([open]) > summary').all()) {
-    await summary.click();
-  }
+  const open = (isOpen: boolean) =>
+    page.locator('main details').evaluateAll((all, isOpen) => {
+      for (const each of all) (each as HTMLDetailsElement).open = isOpen;
+    }, isOpen);
+  await open(true);
   await page.screenshot({ path: `${directory}/${name}.png` });
+  await open(false);
   await page.setViewportSize({ width: 360, height: 800 });
 }
 
@@ -77,6 +81,20 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   );
   await look(page, '01-tax');
 
+  // 数だけの注意書きを開くと、どの持ち分のことかが分かり、直す画面へ行ける
+  const missing = page.locator('details').filter({ hasText: '買値の分からない持ち分 1 つを見る' });
+  await missing.locator('summary').click();
+  const lot = missing.getByRole('link');
+  await expect(lot).toContainText('あおば電機');
+  await expect(lot).toContainText('はると　きた証券　一般口座');
+  await expect(lot).toContainText('買値がありません');
+  await lot.click();
+  await fill(page, { '買値（1 株、円）': '1000' });
+  await pressReady(page, '保存する');
+  await tab(page, 'お金').click();
+  await expect(tax).toBeVisible();
+  await expect(missing).toHaveCount(0);
+
   // 「だれの分」に合わせる。1 人なら、内訳は要らない
   await page.getByRole('checkbox', { name: 'みお', exact: true }).check();
   await expect(figure('税金（20.315%）')).toContainText('0円');
@@ -88,6 +106,6 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   await page.getByRole('switch', { name: /金額を隠す/ }).click();
   await tab(page, 'お金').click();
   await expect(figure('税引き後の利益')).toBeVisible();
-  await expect(tax).not.toContainText(/\d円|[+−]|人ごと/);
+  await expect(tax).not.toContainText(/\d円|[+−-]|人ごと/);
   await look(page, '02-hidden');
 });
