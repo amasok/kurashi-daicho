@@ -146,6 +146,21 @@ it.each(['JP', 'T1'])('エージェントが送る文と値は変わらない (%
   expect(sent).toMatchSnapshot();
 });
 
+it('許可の条件は、読める形でも控えておく', async () => {
+  // 上の控えは要約なので、条件のすべてが入る形の 1 回分だけ、文をそのまま残す
+  const { DB, take } = recordingD1();
+  const place = { country: 'JP', asn: 64_500, network: 'Example Network' };
+  const agent = mcpDependencies(recordingEnv(DB), () => NOW, place);
+  const session = sessionsOf().find(
+    ({ assetScope, showsPeople, isShared }) => assetScope === 'all' && showsPeople && isShared,
+  );
+  if (!session) throw new Error('unexpected sessions');
+  await agent.sessions.countCall(session, NOW);
+  const [, counted] = take();
+  expect(counted?.[0].replaceAll(/ (?=AND |OR |EXISTS |WHERE )/gi, '\n')).toMatchSnapshot();
+  expect(counted?.[1]).toMatchSnapshot();
+});
+
 it('2 人が同時に使っても、文も値も混ざらない', async () => {
   vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000000');
   /** その人の要求をすべて流して、送ったものを返す */

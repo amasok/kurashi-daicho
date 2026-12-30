@@ -28,9 +28,13 @@ export type Asked<Subject, Group, Form> = (
 ) => { readonly shape: Form; readonly values: Group };
 
 /** 使い回さない文に、値をそのまま入れる */
-export const inPlace = <Group extends object>(values: Group): Slots<Group> =>
+export const inPlace = <Group extends ValuesOf<Group>>(values: Group): Slots<Group> =>
   Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, sql`${value}`]),
+    Object.entries<Value | undefined>(values).map(([name, value]) => {
+      // drizzle は undefined を黙って抜くので、条件が欠けた文になる
+      if (value === undefined) throw new Error(`no value for a statement: ${name}`);
+      return [name, sql`${value}`];
+    }),
   ) as Slots<Group>;
 
 /** 1 つの文 */

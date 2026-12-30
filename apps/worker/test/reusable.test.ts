@@ -133,4 +133,6 @@ it('覚えておく形の数には上限があり、忘れた形も正しく組�
 it('使い回さない文にも、同じ枠の形で値を渡せる', () => {
   const { id, none } = inPlace({ id: 'one', none: null });
   expect([id, none].map((slot) => slot.queryChunks[1])).toEqual(['one', null]);
+  const forgotten = { id: undefined } as unknown as { id: string };
+  expect(() => inPlace(forgotten)).toThrow(/^no value for a statement: id$/);
 });

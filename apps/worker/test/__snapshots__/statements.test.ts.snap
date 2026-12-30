@@ -62,3 +62,110 @@ exports[`画面が製品を読み書きする文と値は変わらない 1`] = `
   "put と list": "102 3960f1d2c037b1abcb5fcf58",
 }
 `;
+
+exports[`許可の条件は、読める形でも控えておく 1`] = `
+"update "agent_tokens" set "last_used_day" = max(coalesce("agent_tokens"."last_used_day", ''), ?), "calls" = CASE WHEN "agent_tokens"."last_used_day" >= ? THEN "agent_tokens"."calls" + ? ELSE ? END, "writes" = CASE WHEN "agent_tokens"."last_used_day" >= ? THEN "agent_tokens"."writes" + ? ELSE ? END, "deletes" = CASE WHEN "agent_tokens"."last_used_day" >= ? THEN "agent_tokens"."deletes" + ? ELSE ? END, "countries" = coalesce("agent_tokens"."countries", ?)
+where ("agent_tokens"."id" = ?
+and
+EXISTS (SELECT 1 FROM "agent_tokens"
+WHERE ("agent_tokens"."id" = ?
+and "agent_tokens"."vault_id" = ?
+and (("agent_tokens"."stopped_at" is null
+and "agent_tokens"."expires_at" > ?
+and
+EXISTS (SELECT 1 FROM "accounts"
+WHERE ("accounts"."id" = "agent_tokens"."account_id"
+and "accounts"."disabled_at" is null
+and "accounts"."detached_at" is null))
+and
+EXISTS (SELECT 1 FROM vaults AS opened
+WHERE opened.id = "agent_tokens"."vault_id"
+AND opened.key_version = "agent_tokens"."key_version"
+AND opened.kind = 'personal'
+AND
+EXISTS (SELECT 1 FROM vault_key_wraps AS held
+WHERE held.holder_kind = 'account'
+AND held.holder_id = "agent_tokens"."account_id"
+AND held.vault_id = opened.id
+AND held.key_version = opened.key_version))
+and (SELECT "vault_key_wraps"."wrap" FROM "vault_key_wraps"
+WHERE "vault_key_wraps"."holder_kind" = 'agent'
+AND "vault_key_wraps"."holder_id" = "agent_tokens"."id"
+AND "vault_key_wraps"."vault_id" = "agent_tokens"."vault_id"
+AND "vault_key_wraps"."key_version" = "agent_tokens"."key_version") IS NOT NULL)
+and NOT ("agent_tokens"."paused_at" IS NOT NULL
+OR ((max("agent_tokens"."created_at", coalesce("agent_tokens"."resumed_at", 0), coalesce(unixepoch("agent_tokens"."last_used_day", '+1 day') * 1000, 0)) + "agent_tokens"."idle_days" * 86400000) <= ?) IS TRUE)
+and NOT ("agent_tokens"."any_country" = 0
+AND "agent_tokens"."countries" IS NOT NULL
+AND NOT instr(coalesce("agent_tokens"."countries", ''), ?) > 0))
+and coalesce("agent_tokens"."asset_scope", 'none') = 'all'
+and
+EXISTS (SELECT 1 FROM vaults AS opened
+WHERE opened.id = ?
+AND opened.key_version = ?
+AND coalesce(opened.agent_access, opened.kind = 'personal') = 1
+AND opened.agent_people = 1
+AND
+EXISTS (SELECT 1 FROM vault_key_wraps AS carried
+WHERE carried.holder_kind = 'agent'
+AND carried.holder_id = "agent_tokens"."id"
+AND carried.vault_id = opened.id
+AND carried.key_version = opened.key_version)
+AND CASE opened.kind WHEN 'personal' THEN
+EXISTS (SELECT 1 FROM vault_key_wraps AS held
+WHERE held.holder_kind = 'account'
+AND held.holder_id = "agent_tokens"."account_id"
+AND held.vault_id = opened.id
+AND held.key_version = opened.key_version) WHEN 'household' THEN (EXISTS (SELECT 1 FROM household_members AS member JOIN households AS host ON host.vault_id = member.vault_id
+WHERE member.vault_id = opened.id
+AND member.account_id = "agent_tokens"."account_id"
+AND member.ended_at IS NULL
+AND (host.check_due = 0
+OR host.manager_id = member.account_id))
+AND
+EXISTS (SELECT 1 FROM household_members AS lent JOIN households AS lender ON lender.vault_id = lent.vault_id
+WHERE lent.vault_id = opened.id
+AND lent.account_id = "agent_tokens"."account_id"
+AND lent.ended_at IS NULL
+AND (lender.manager_id = lent.account_id
+OR lent.agent_allowed = 1)
+AND
+EXISTS (SELECT 1 FROM "accounts"
+WHERE ("accounts"."id" = lender.manager_id
+and "accounts"."disabled_at" is null
+and "accounts"."detached_at" is null)))) ELSE 0 END)))
+and (SELECT coalesce(sum(used.calls), 0) FROM agent_tokens AS used
+WHERE used.last_used_day >= ?
+AND used.account_id = ?) < ?
+and (SELECT coalesce(sum(used.calls), 0) FROM agent_tokens AS used
+WHERE used.last_used_day >= ?) < ?) returning "id""
+`;
+
+exports[`許可の条件は、読める形でも控えておく 2`] = `
+[
+  "2026-06-15",
+  "2026-06-15",
+  1,
+  1,
+  "2026-06-15",
+  0,
+  0,
+  "2026-06-15",
+  0,
+  0,
+  "JP",
+  "token",
+  "token",
+  "home-vault",
+  1781492645000,
+  1781492645000,
+  "JP",
+  "shared-vault",
+  5,
+  "2026-06-15",
+  "account",
+  447,
+  "2026-06-15",
+  85,
+]
+`;
