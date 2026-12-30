@@ -6,24 +6,28 @@ import { addDays } from './calendar-date.ts';
 import { heldLots } from './holding.ts';
 import { mergeProducts } from './merge.ts';
 import { MAX_FOLDED_TRADE_IDS, parseProduct, type Product, type Trade } from './product.ts';
-import { careIdOf, date, stock } from './test-support.ts';
+import { careIdOf, date, dollar } from './test-support.ts';
 import { foldTrades } from './trade-fold.ts';
 
 const LOTS = [careIdOf(1), careIdOf(2)];
-const base: Product = { ...stock, lots: LOTS.map((id) => ({ id, quantity: 1000, cost: 10 })) };
+/** 円の額とレートの項目も確かめられるように、ドル建てにする */
+const base: Product = { ...dollar, lots: LOTS.map((id) => ({ id, quantity: 1000, cost: 10 })) };
 
 const part = fc.record({
-  day: fc.nat({ max: 60 }),
+  // 同じ日に、同じことの合計がいくつもできるように、狭い期間にも寄せる
+  day: fc.oneof(fc.nat({ max: 3 }), fc.nat({ max: 60 })),
   lot: fc.nat({ max: 1 }),
   isSale: fc.boolean(),
   price: fc.option(fc.integer({ min: 1, max: 1000 }), { nil: undefined }),
+  usdSen: fc.option(fc.integer({ min: 10_000, max: 20_000 }), { nil: undefined }),
 });
 type Part = typeof part extends fc.Arbitrary<infer Value> ? Value : never;
 /** 数を 2 の累乗にはせず、番号ごとに違う数にする。1 つでも抜けるか重なると、合計が変わる */
-const tradeOf = (number: number, { day, lot, isSale, price }: Part): Trade => ({
+const tradeOf = (number: number, { day, lot, isSale, price, usdSen }: Part): Trade => ({
   ...{ id: careIdOf(100 + number), lotId: LOTS[lot] ?? '', on: addDays(date('2025-01-01'), day) },
   ...{ kind: isSale ? 'sell' : 'buy', quantity: number + 1 },
   ...(price !== undefined && { price }),
+  ...(usdSen !== undefined && { usdSen }),
 });
 
 const versions = (max: number, maxAdded = 6) =>
@@ -54,21 +58,28 @@ const versions = (max: number, maxAdded = 6) =>
     });
 
 const units = (value: number): bigint => BigInt(value * 10_000);
-/** 持ち分と、買ったか売ったかごとの、件数・数・額。並びに残るものと、合計に入ったものを合わせる */
+/** 持ち分と、買ったか売ったかごとの、合計のすべての項目。並びに残るものと、合計に入ったものを合わせる */
 function totals({ trades = [], tradeSums = [] }: Product) {
-  const found = new Map<string, { count: number; quantity: bigint; amount: bigint }>();
-  const add = (key: string, count: number, quantity: bigint, amount: bigint) => {
-    const old = found.get(key) ?? { count: 0, quantity: 0n, amount: 0n };
-    found.set(key, {
-      count: old.count + count,
-      ...{ quantity: old.quantity + quantity, amount: old.amount + amount },
-    });
+  const found = new Map<string, Record<string, bigint>>();
+  const add = (key: string, values: Record<string, bigint>) => {
+    const old = found.get(key) ?? {};
+    const added = Object.entries(values).map(([name, value]) => [name, (old[name] ?? 0n) + value]);
+    found.set(key, Object.fromEntries(added) as Record<string, bigint>);
   };
-  for (const { lotId, kind, quantity, price = 0 } of trades) {
-    add(`${lotId} ${kind}`, 1, units(quantity), units(quantity) * units(price));
+  for (const { lotId, kind, quantity, price, usdSen } of trades) {
+    const amount = units(quantity) * units(price ?? 0);
+    add(`${lotId} ${kind}`, {
+      ...{ count: 1n, quantity: units(quantity), amount },
+      unpriced: price === undefined ? 1n : 0n,
+      yen: amount * BigInt(usdSen ?? 0),
+      unrated: price !== undefined && usdSen === undefined ? 1n : 0n,
+    });
   }
-  for (const { lotId, kind, count, quantity, amount } of tradeSums) {
-    add(`${lotId} ${kind}`, count, BigInt(quantity), BigInt(amount));
+  for (const { lotId, kind, unpriced = 0, yen = '0', unrated = 0, ...sum } of tradeSums) {
+    add(`${lotId} ${kind}`, {
+      ...{ count: BigInt(sum.count), quantity: BigInt(sum.quantity), amount: BigInt(sum.amount) },
+      ...{ unpriced: BigInt(unpriced), yen: BigInt(yen), unrated: BigInt(unrated) },
+    });
   }
   return Object.fromEntries([...found].sort(([a], [b]) => (a < b ? -1 : 1)));
 }

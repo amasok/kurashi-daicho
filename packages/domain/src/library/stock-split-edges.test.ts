@@ -221,6 +221,15 @@ describe('配当の予定', () => {
     expect(amounts(withSplitDividends(same))).toEqual([40, 40]);
   });
 
+  it('後の額が、前の分割を当てる前の額と同じでも、まとめるたびに動かない', () => {
+    // 1 つ目の分割 (40 → 8) の後で、人が 200 に直してから、2 つ目を当てた (200 → 40)
+    const once = split(paying(40), { on: date('2026-06-15') });
+    const twice = split(back(once, 200));
+    expect(amounts(twice)[0]).toBe(40);
+    expect(amounts(withSplitDividends(twice))[0]).toBe(40);
+    expect(amounts(withSplitDividends(back(twice, 200)))[0]).toBe(40);
+  });
+
   it('片方が 2 回の分割を入れ、もう片方が直した配当の予定を選んでも、2 回分を直す', () => {
     const base = paying(40);
     const mine = split(split(base, { on: date('2026-06-15') }), { to: 2 });

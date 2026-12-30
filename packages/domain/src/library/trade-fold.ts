@@ -1,5 +1,6 @@
 import { markItemChecked } from './agent-mark.ts';
 import { isBarCount, isGold, isHolding, isUnitPrice, scaled } from './asset.ts';
+import { daysBetween } from './calendar-date.ts';
 import { isUsdSen } from '../currency/index.ts';
 import { isDollar } from './currency.ts';
 import { without } from './entries.ts';
@@ -67,6 +68,20 @@ const plus = (a: Amount, b: Amount, sign: 1 | -1): Amount => ({
   yen: a.yen + BigInt(sign) * b.yen,
   unrated: a.unrated + sign * b.unrated,
 });
+
+/** 売買の組の合計として、ありえる値か。どれか 1 項目だけを、別の売買の分まで引いていれば、ありえない値になる */
+const isPossible = ({ count, quantity, amount, unpriced, yen, unrated }: Amount): boolean => {
+  const priced = count - unpriced;
+  const rated = priced - unrated;
+  return (
+    [count, unpriced, unrated, priced, rated].every((each) => each >= 0) &&
+    [quantity, amount, yen].every((each) => each >= 0n) &&
+    // 数のない売買は、まとめない
+    (count === 0) === (quantity === 0n) &&
+    (priced > 0 || amount === 0n) &&
+    (rated > 0 || yen === 0n)
+  );
+};
 
 /** 記録に置ける、いちばん大きい数 (`WHOLE`)。細工した記録を足しても、読めない形にしない */
 const MAX_WHOLE = 10n ** 40n - 1n;
@@ -147,17 +162,20 @@ function foldedLot(product: Product, lotId: string, gone: ReadonlySet<Trade>) {
 /**
  * 新しいものは値ごと、その前のものは ID だけを残す。新しい画面が上限を上げていて、もう超えていれば、その数までは残す
  * @param before 前から ID だけのもの
+ * @param faded 先に外す ID
  */
 function newest(
   before: readonly string[],
   entries: readonly FoldedTrade[],
+  faded: ReadonlySet<string>,
   ...versions: readonly Folded[]
 ): Pick<Product, 'tradeFolded' | 'tradeFoldedIds'> {
   const limitOf = (limit: number, countOf: (version: Folded) => number | undefined) =>
     Math.max(limit, ...versions.map((version) => countOf(version) ?? 0));
   const kept = entries.slice(-limitOf(MAX_FOLDED_TRADES, (each) => each.tradeFolded?.length));
   const older = entries.slice(0, entries.length - kept.length).map(({ id }) => id);
-  const ids = [...before, ...older].slice(
+  const all = [...before, ...older];
+  const ids = [...all.filter((id) => faded.has(id)), ...all.filter((id) => !faded.has(id))].slice(
     -limitOf(MAX_FOLDED_TRADE_IDS, (each) => each.tradeFoldedIds?.length),
   );
   return { tradeFolded: kept, ...(ids.length > 0 && { tradeFoldedIds: ids }) };
@@ -200,7 +218,7 @@ export function foldTrades(product: Product, keep: number): Product {
       ...tradeSums.filter(({ lotId }) => !lotIds.has(lotId)),
       ...folds.flatMap(({ sums }) => sums),
     ]),
-    ...newest(tradeFoldedIds, [...tradeFolded, ...entries], product),
+    ...newest(tradeFoldedIds, [...tradeFolded, ...entries], new Set(), product),
   };
 }
 
@@ -231,18 +249,100 @@ const ofLot = ({ tradeSums = [], tradeFolded = [] }: Folded, lotId: string): Lot
   const sums = tradeSums.filter((sum) => sum.lotId === lotId);
   return { sums, entries: tradeFolded.filter((entry) => sums.some(({ id }) => id === entry.sum)) };
 };
+/** 値はあるが、入れた合計が記録にないもの。前の版が残すことがある。値は使わず、まとめたことだけを覚えておく */
+const strayIdsOf = ({ tradeSums = [], tradeFolded = [] }: Folded): string[] => {
+  const sums = new Set(tradeSums.map(({ id }) => id));
+  return tradeFolded.flatMap(({ id, sum }) => (sums.has(sum) ? [] : [id]));
+};
 const foldedIdsOf = ({ tradeFoldedIds = [] }: Folded) => tradeFoldedIds;
+/** まとめたことは分かるが、値を使えないもの */
+const valuelessIdsOf = (version: Folded): string[] => [
+  ...foldedIdsOf(version),
+  ...strayIdsOf(version),
+];
 const countIn = ({ sums }: LotFold): number => sums.reduce((all, { count }) => all + count, 0);
 
 const isWithin = ({ from, to }: TradeSum, on: Trade['on']): boolean => from <= on && on <= to;
 
+/**
+ * 値の残っていない売買を入れたかもしれない合計。ありそうな順に並べる。日付を直してからまとめていれば、元の日付は
+ * どの合計にも入らない
+ */
+function sumsFor(sums: readonly TradeSum[], { kind, on, weight }: Trade): readonly TradeSum[] {
+  const same = sums.filter((each) => each.kind === kind);
+  const alike = same.filter((each) => each.weight === weight);
+  const found = alike.length > 0 ? alike : same;
+  return [
+    ...found.filter((each) => isWithin(each, on)),
+    ...found.filter((each) => !isWithin(each, on)),
+  ];
+}
+
 /** 値の残っていない、まとめた売買を、並びに残っていた値から作り直す */
 function entryIn(sums: readonly TradeSum[], trade: Trade): FoldedTrade[] {
-  const { kind, on } = trade;
-  const found = sums.filter((each) => each.kind === kind);
-  // 日付を直してからまとめていれば、元の日付はどの合計にも入らない
-  const sum = found.find((each) => isWithin(each, on)) ?? found[0];
+  const [sum] = sumsFor(sums, trade);
   return sum ? [foldedTrade(trade, sum.id)] : [];
+}
+
+/** 合計に入っている 1 つの売買。合計から引くときは、`value` のすべての項目を一緒に引く */
+interface Counted {
+  readonly id: string;
+  readonly sum: string;
+  readonly value: Amount;
+}
+const countedOf = (entry: FoldedTrade): Counted => ({
+  ...{ id: entry.id, sum: entry.sum, value: amountOf(entry) },
+});
+
+/**
+ * 値の残っていない売買が、どの合計に入っているかを決める。同じ日に合計が 2 つあると、日付だけでは決まらないので、
+ * 合計の残り (元の合計と、値の分かる売買を引いたもの) に、すべての項目が収まる所を選ぶ
+ */
+function placedIn(
+  after: LotFold,
+  before: LotFold,
+  fresh: readonly Counted[],
+  trades: readonly Trade[],
+): Counted[] {
+  const left = new Map(after.sums.map((sum) => [sum.id, amountIn(sum)]));
+  const take = (id: string, value: Amount) => {
+    const rest = left.get(id);
+    if (rest) left.set(id, plus(rest, value, -1));
+  };
+  for (const sum of before.sums) take(sum.id, amountIn(sum));
+  for (const { sum, value } of fresh) take(sum, value);
+  const placed = new Map<Trade, Counted>();
+  const place = (trade: Trade, sum: string, value: Amount) => {
+    take(sum, value);
+    placed.set(trade, { id: trade.id, sum, value });
+  };
+  const restOf = ({ id }: TradeSum): Amount => left.get(id) ?? NONE;
+  for (const trade of trades) {
+    const value = amountOf(trade);
+    const sum = sumsFor(after.sums, trade).find((each) =>
+      isPossible(plus(restOf(each), value, -1)),
+    );
+    if (sum) place(trade, sum.id, value);
+  }
+  // どこにも収まらないものが残るのは、先に別の合計へ入れてしまったか、数か値段を直してからまとめたとき。同じことの
+  // 残りを全部足しても収まらなければ、直したもので、合計の最後の 1 つなら、残りの全部がその売買の値
+  const others = trades.filter((trade) => !placed.has(trade));
+  const isEdited = ({ kind }: Trade): boolean => {
+    const rest = after.sums
+      .filter((sum) => sum.kind === kind)
+      .reduce((all, sum) => plus(all, restOf(sum), 1), NONE);
+    const asked = others.filter((each) => each.kind === kind);
+    return !isPossible(asked.reduce((all, each) => plus(all, amountOf(each), -1), rest));
+  };
+  const edited = new Set(others.filter(isEdited));
+  for (const trade of others) {
+    const sums = sumsFor(after.sums, trade);
+    const sum = sums.find((each) => restOf(each).count > 0) ?? sums[0];
+    if (!sum) continue;
+    const rest = restOf(sum);
+    place(trade, sum.id, edited.has(trade) && rest.count === 1 ? rest : amountOf(trade));
+  }
+  return trades.flatMap((trade) => placed.get(trade) ?? []);
 }
 
 /**
@@ -250,23 +350,33 @@ function entryIn(sums: readonly TradeSum[], trade: Trade): FoldedTrade[] {
  * いないので、値は元の並びから取る。ID も残っていないほど多くまとめていれば、合計の数の増え方から、足りない分を、
  * 元の並びにあって、いまの並びにないものから、まとめた順に補う
  */
-function foldedSince(base: WithTrades, version: WithTrades, lotId: string): FoldedTrade[] {
+function foldedSince(base: WithTrades, version: WithTrades, lotId: string): Counted[] {
   const [before, after] = [ofLot(base, lotId), ofLot(version, lotId)];
   const known = foldedTradeIds(base);
-  const fresh = after.entries.filter(({ id }) => !known.has(id));
-  const lost = countIn(after) - countIn(before) - fresh.length;
+  const entries = after.entries.filter(({ id }) => !known.has(id)).map(countedOf);
+  const lost = countIn(after) - countIn(before) - entries.length;
+  // 合計の増えた数より多ければ、その分は、元の記録がまとめて忘れたものを、前の版が新しいものとして戻したもの
+  const listedBefore = new Set(base.trades?.map(({ id }) => id));
+  const back = new Set(
+    entries.filter(({ id }) => !listedBefore.has(id)).slice(0, Math.max(0, -lost)),
+  );
+  const fresh = entries.filter((entry) => !back.has(entry));
   if (lost <= 0) return fresh;
   const listed = new Set([...(version.trades ?? []), ...fresh].map(({ id }) => id));
   const found = (base.trades ?? [])
     .filter((trade) => trade.lotId === lotId && !listed.has(trade.id) && !known.has(trade.id))
-    .sort(inTradeOrder)
-    .flatMap((trade) => entryIn(after.sums, trade));
-  const ids = new Set(version.tradeFoldedIds);
+    .filter(({ kind }) => after.sums.some((sum) => sum.kind === kind))
+    .sort(inTradeOrder);
+  const withFresh = (trades: readonly Trade[]) => [
+    ...placedIn(after, before, fresh, trades),
+    ...fresh,
+  ];
+  const ids = new Set(valuelessIdsOf(version));
   const sure = found.filter(({ id }) => ids.has(id));
-  if (ids.size < MAX_FOLDED_TRADE_IDS) return [...sure, ...fresh];
+  if (foldedIdsOf(version).length < MAX_FOLDED_TRADE_IDS) return withFresh(sure);
   const forgotten = forgottenSince(base, version);
   const others = found.filter(({ id }) => !ids.has(id) && forgotten.has(id));
-  return [...others.slice(0, lost - sure.length), ...sure, ...fresh];
+  return withFresh([...others.slice(0, Math.max(0, lost - sure.length)), ...sure]);
 }
 
 const countOfSums = ({ tradeSums = [] }: Folded) => countIn({ sums: tradeSums, entries: [] });
@@ -302,6 +412,21 @@ function forgottenSince(base: WithTrades, version: WithTrades): ReadonlySet<stri
 const lotIdsIn = (...versions: readonly Folded[]): ReadonlySet<string> =>
   new Set(versions.flatMap(({ tradeSums = [] }) => tradeSums.map(({ lotId }) => lotId)));
 
+/**
+ * まとめたことを、どちらかがもう忘れた ID。もう片方が覚えていても、いちばん古いものとして先に外す。新しいものとして
+ * 残すと、次に重ねるときに、元の記録より後にまとめたものと取り違え、忘れた売買の数を少なく見積もる
+ */
+function fadedIn(base: WithTrades, ...sides: readonly WithTrades[]): ReadonlySet<string> {
+  const known = [...foldedTradeIds(base)];
+  return new Set(
+    sides.filter(isForgetful).flatMap((side) => {
+      const ids = foldedTradeIds(side);
+      const since = [...lotIdsIn(side)].flatMap((lotId) => foldedSince(base, side, lotId));
+      return [...known, ...since.map(({ id }) => id)].filter((id) => !ids.has(id));
+    }),
+  );
+}
+
 /** どちらかがまとめた売買の ID。もう片方が直すか消していても、合計に入っているほうを正とする */
 export function foldedByEither({ base, mine, theirs }: TradeVersions): ReadonlySet<string> {
   const lost = base
@@ -323,12 +448,15 @@ export function mergeTradeSums(
   isKept: (lotId: string) => boolean,
   hasRates: boolean,
 ): Folded {
+  const isMineInTheirs = base !== null && isCovered(base, mine, theirs);
+  const isTheirsInMine = base !== null && isCovered(base, theirs, mine);
   const folds = [...lotIdsIn(theirs, mine)].filter(isKept).map((lotId): LotFold => {
     const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
     const has = ({ lots = [] }: WithTrades) => lots.some(({ id }) => id === lotId);
     // 片方が持ち分ごと消していたら、残したほうの合計だけを使う
     if (has(mine) !== has(theirs)) return has(mine) ? own : other;
-    if (isEqual(own, other)) return other;
+    if (isEqual(own, other) || isMineInTheirs) return other;
+    if (isTheirsInMine) return own;
     return base
       ? fromBase({ mine, theirs }, base, lotId, hasRates)
       : withoutBase({ mine, theirs }, lotId, hasRates);
@@ -337,24 +465,52 @@ export function mergeTradeSums(
   if (sums.length === 0) return {};
   const known = foldedTradeIds(base ?? {});
   const entries = folds.flatMap((fold) => fold.entries);
-  // 数を切るときに、新しくまとめたものを残すように、元からあるものを前に置く
-  const sorted = [
-    ...entries.filter(({ id }) => known.has(id)),
-    ...entries.filter(({ id }) => !known.has(id)),
-  ];
+  const faded = base ? fadedIn(base, mine, theirs) : new Set<string>();
+  // 数を切るときに、新しくまとめたものを残すように、片方が忘れたもの、元からあるもの、新しいものの順に置く
+  const rankOf = (id: string) => (faded.has(id) ? 0 : known.has(id) ? 1 : 2);
+  const sorted = [...entries].sort((a, b) => rankOf(a.id) - rankOf(b.id));
   // 片方では値も残っているものは、値のほうで残す
   const named = new Set(entries.map(({ id }) => id));
-  const ids = [...foldedIdsOf(theirs), ...foldedIdsOf(mine)].filter((id) => !named.has(id));
-  const older = [...new Set(ids)];
-  return {
-    tradeSums: sums,
-    ...newest(
-      [...older.filter((id) => known.has(id)), ...older.filter((id) => !known.has(id))],
-      sorted,
-      mine,
-      theirs,
-    ),
-  };
+  const ids = [theirs, mine].flatMap((each) => valuelessIdsOf(each)).filter((id) => !named.has(id));
+  const kept = newest(
+    [...new Set(ids)].sort((a, b) => rankOf(a) - rankOf(b)),
+    sorted,
+    faded,
+    mine,
+    theirs,
+  );
+  return { tradeSums: sums, ...kept };
+}
+
+/**
+ * `version` が元の記録より後にまとめたものが、すべて `other` にも入っていて、`other` の合計をそのまま使うしかないか。
+ * 送った後に返事が届かず、同じ元からもう 1 度重ねるときに起きる。両方に ID しか残っていない売買は、値が分からず引けない
+ */
+function isCovered(base: WithTrades, version: WithTrades, other: WithTrades): boolean {
+  const known = foldedTradeIds(base);
+  const since = [...foldedTradeIds(version)].filter((id) => !known.has(id));
+  const others = foldedTradeIds(other);
+  const listed = new Set(base.trades?.map(({ id }) => id));
+  const [here, there] = [version, other].map((each) => new Set(valuelessIdsOf(each)));
+  return (
+    since.some((id) => here?.has(id) && there?.has(id) && !listed.has(id)) &&
+    since.every((id) => others.has(id)) &&
+    // 忘れたものがあれば、確かめられない
+    countOfSums(version) - countOfSums(base) <= since.length
+  );
+}
+
+/** 元の記録より後にまとめたと分かる ID。値が残っていないものも入れる */
+function newIdsIn(
+  base: WithTrades,
+  version: WithTrades,
+  since: readonly Counted[],
+): ReadonlySet<string> {
+  const known = foldedTradeIds(base);
+  return new Set([
+    ...since.map(({ id }) => id),
+    ...valuelessIdsOf(version).filter((id) => !known.has(id)),
+  ]);
 }
 
 function fromBase(
@@ -366,19 +522,24 @@ function fromBase(
   const base = ofLot(from, lotId);
   const [mine, theirs] = [ofLot(sides.mine, lotId), ofLot(sides.theirs, lotId)];
   const others = new Set(theirs.entries.map(({ id }) => id));
-  const folded = new Set(foldedSince(from, sides.theirs, lotId).map(({ id }) => id));
-  const twice = foldedSince(from, sides.mine, lotId).filter(({ id }) => folded.has(id));
-  return {
-    sums: summed(
-      [...theirs.sums, ...mine.sums],
-      [
-        ...base.sums.map((sum) => [sum.id, amountIn(sum)] as const),
-        ...twice.map((entry) => [entry.sum, amountOf(entry)] as const),
-      ],
-      hasRates,
-    ),
-    entries: [...theirs.entries, ...mine.entries.filter(({ id }) => !others.has(id))],
-  };
+  const own = foldedSince(from, sides.mine, lotId);
+  const other = foldedSince(from, sides.theirs, lotId);
+  const [inMine, inTheirs] = [newIdsIn(from, sides.mine, own), newIdsIn(from, sides.theirs, other)];
+  const valued = new Set(own.map(({ id }) => id));
+  const twice = [
+    ...own.filter(({ id }) => inTheirs.has(id)),
+    // 値が片方にしか残っていないもの。返事が届かず、同じ元からもう 1 度重ねるときに起きる
+    ...other.filter(({ id }) => inMine.has(id) && !valued.has(id)),
+  ];
+  return summed(
+    {
+      sums: [...theirs.sums, ...mine.sums],
+      entries: [...theirs.entries, ...mine.entries.filter(({ id }) => !others.has(id))],
+    },
+    twice,
+    hasRates,
+    base.sums,
+  );
 }
 
 /**
@@ -392,7 +553,7 @@ function withoutBase(
 ): LotFold {
   const { mine, theirs } = sides;
   const [own, other] = [ofLot(mine, lotId), ofLot(theirs, lotId)];
-  const [ownIds, otherIds] = [new Set(foldedIdsOf(mine)), new Set(foldedIdsOf(theirs))];
+  const [ownIds, otherIds] = [new Set(valuelessIdsOf(mine)), new Set(valuelessIdsOf(theirs))];
   // どちらにも ID しか残っていないものは、値も、どの持ち分のものかも分からない
   if (isForgetful(mine) || isForgetful(theirs) || [...ownIds].some((id) => otherIds.has(id))) {
     return ontoLarger(sides, lotId, hasRates);
@@ -405,14 +566,14 @@ function withoutBase(
     ...own.entries.filter(({ id }) => inTheirs.has(id)),
     ...other.entries.filter(({ id }) => inMine.has(id) && !valued.has(id)),
   ];
-  return {
-    sums: summed(
-      [...other.sums, ...own.sums],
-      twice.map((entry) => [entry.sum, amountOf(entry)] as const),
-      hasRates,
-    ),
-    entries: [...other.entries, ...own.entries.filter(({ id }) => !known.has(id))],
-  };
+  return summed(
+    {
+      sums: [...other.sums, ...own.sums],
+      entries: [...other.entries, ...own.entries.filter(({ id }) => !known.has(id))],
+    },
+    twice.map(countedOf),
+    hasRates,
+  );
 }
 
 /**
@@ -430,7 +591,7 @@ function ontoLarger(
   const listed = (into.trades ?? []).filter((trade) => trade.lotId === lotId);
   const counted = foldedTradeIds(into);
   // ID しか残っていないものの値は、まだ並びにあるほうから取る
-  const older = new Set(foldedIdsOf(from));
+  const older = new Set(valuelessIdsOf(from));
   const left = [
     ...listed.filter(({ id }) => older.has(id)).flatMap((trade) => entryIn(smaller.sums, trade)),
     ...smaller.entries.filter(
@@ -442,36 +603,121 @@ function ontoLarger(
     const value = entries.reduce((all, entry) => plus(all, amountOf(entry), 1), NONE);
     return entries.length > 0 ? [withAmount(sum, value, hasRates)] : [];
   });
+  return summed(
+    { sums: [...larger.sums, ...added], entries: [...larger.entries, ...left] },
+    [],
+    hasRates,
+  );
+}
+
+interface Part {
+  readonly sum: TradeSum;
+  readonly value: Amount;
+}
+/** 1 つにしてよいか */
+const isAlike = ({ sum: a }: Part, { sum: b }: Part): boolean =>
+  a.kind === b.kind && a.weight === b.weight;
+const spanning = (sum: TradeSum, other: TradeSum): TradeSum => ({
+  ...sum,
+  ...{ from: earlier(sum.from, other.from), to: later(sum.to, other.to) },
+});
+
+/**
+ * ID ごとに足し引きし、何も残らないものは外す
+ * @param before 両方に入っているので、1 度引く、元の合計
+ */
+function summed(
+  { sums, entries }: LotFold,
+  twice: readonly Counted[],
+  hasRates: boolean,
+  before: readonly TradeSum[] = [],
+): LotFold {
+  const parts = new Map<string, Part>();
+  const add = (sum: TradeSum, sign: 1 | -1) => {
+    const found = parts.get(sum.id);
+    parts.set(sum.id, {
+      sum: found && sign > 0 ? spanning({ ...sum, ...found.sum }, sum) : (found?.sum ?? sum),
+      value: plus(found?.value ?? NONE, amountIn(sum), sign),
+    });
+  };
+  for (const sum of sums) add(sum, 1);
+  for (const sum of before) add(sum, -1);
+  for (const { sum, value } of twice) {
+    const found = parts.get(sum);
+    if (found) parts.set(sum, { ...found, value: plus(found.value, value, -1) });
+  }
+  const { settled, placeOf } = settle([...parts.values()]);
+  const left = settled.filter(({ value }) => value.count > 0);
+  /** 売買の残らない合計を指していれば、同じことの、いちばん近い合計を指す。指す先がないと、まとめたことを忘れる */
+  const targetOf = (id: string): string => {
+    const placed = placeOf(id);
+    const part = settled.find(({ sum }) => sum.id === placed);
+    if (!part || part.value.count > 0) return placed;
+    return (
+      nearest(
+        part,
+        left.filter((each) => isAlike(part, each)),
+      )?.sum.id ?? placed
+    );
+  };
   return {
-    sums: summed([...larger.sums, ...added], [], hasRates),
-    entries: [...larger.entries, ...left],
+    sums: left.map(({ sum, value }) => withAmount(sum, value, hasRates)),
+    entries: entries.map((entry) => {
+      const sum = targetOf(entry.sum);
+      return sum === entry.sum ? entry : { ...entry, sum };
+    }),
   };
 }
 
-/** ID ごとに足し引きする。何も残らないものは外す */
-function summed(
-  added: readonly TradeSum[],
-  subtracted: readonly (readonly [string, Amount])[],
-  hasRates: boolean,
-): TradeSum[] {
-  const sums = new Map<string, { readonly sum: TradeSum; readonly value: Amount }>();
-  for (const sum of added) {
-    const found = sums.get(sum.id);
-    sums.set(sum.id, {
-      sum: found
-        ? {
-            ...{ ...sum, ...found.sum },
-            ...{ from: earlier(sum.from, found.sum.from), to: later(sum.to, found.sum.to) },
-          }
-        : sum,
-      value: found ? plus(found.value, amountIn(sum), 1) : amountIn(sum),
-    });
+/**
+ * 値の残っていない売買を、別の合計から引いていれば、ありえない値になる。足りない項目だけを 0 にすると、その項目だけが
+ * ずれるので、同じことの、いちばん近い合計と 1 つにして、すべての項目を一緒に合わせる。全部を合わせてもありえない値
+ * なら、元の記録がおかしいので、そのまま残す
+ */
+function settle(all: readonly Part[]) {
+  let settled = all;
+  const moved = new Map<string, string>();
+  for (const first of all) {
+    const { sum } = first;
+    let wrong = settled.find((each) => each.sum.id === sum.id);
+    if (!wrong || isPossible(wrong.value)) continue;
+    const total = settled
+      .filter((each) => isAlike(first, each))
+      .reduce((sofar, { value }) => plus(sofar, value, 1), NONE);
+    if (!isPossible(total)) continue;
+    while (!isPossible(wrong.value)) {
+      const part: Part = wrong;
+      const others = settled.filter((each) => each !== part && isAlike(part, each));
+      const joinedWith = (near: Part): Part => ({
+        // 売買の残らない合計の期間は、引き継がない
+        sum: part.value.count > 0 ? spanning(near.sum, part.sum) : near.sum,
+        value: plus(near.value, part.value, 1),
+      });
+      const near =
+        nearest(
+          part,
+          others.filter((each) => isPossible(joinedWith(each).value)),
+        ) ?? nearest(part, others);
+      if (!near) break;
+      wrong = joinedWith(near);
+      const next = wrong;
+      settled = settled.flatMap((each) => (each === part ? [] : each === near ? [next] : [each]));
+      moved.set(part.sum.id, near.sum.id);
+    }
   }
-  for (const [id, value] of subtracted) {
-    const found = sums.get(id);
-    if (found) sums.set(id, { ...found, value: plus(found.value, value, -1) });
-  }
-  return [...sums.values()].flatMap(({ sum, value }) =>
-    value.count > 0 ? [withAmount(sum, value, hasRates)] : [],
+  const placeOf = (id: string): string => {
+    const next = moved.get(id);
+    return next === undefined ? id : placeOf(next);
+  };
+  return { settled, placeOf };
+}
+
+/** 期間がいちばん近い合計。同じ近さなら、どの端末でも同じになるように、並びの先のもの */
+function nearest({ sum }: Part, parts: readonly Part[]): Part | undefined {
+  const gapTo = ({ from, to }: TradeSum): number =>
+    Math.max(0, daysBetween(sum.to, from), daysBetween(to, sum.from));
+  const sorted = [...parts].sort(
+    (a, b) => gapTo(a.sum) - gapTo(b.sum) || (a.sum.id < b.sum.id ? -1 : 1),
   );
+  return sorted[0];
 }
