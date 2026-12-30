@@ -3,6 +3,8 @@ import type { Households } from '../application/household.ts';
 import type { HouseholdState, KeyState } from '../application/state.ts';
 import { departedText, vaultTitle, namesText, leftText } from './messages.ts';
 import { receivedPath, vaultPath } from './navigation.ts';
+// 後から読む保管庫の画面の分も、はじめに読む。順番が変わると、styles.css との強さが変わる
+import './household.css';
 
 /** 確かめられないのではなく、することがはっきりしているもの */
 const SETTLED: readonly KeyState[] = ['open', 'locked', 'check', 'checking'];

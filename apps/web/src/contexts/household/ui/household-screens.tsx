@@ -15,7 +15,6 @@ import { MemberScreen, NamesScreen } from './people.tsx';
 import { ReviewScreen } from './review.tsx';
 import { RotateScreen } from './rotate.tsx';
 import { SendingScreen } from './sending.tsx';
-import './household.css';
 
 /** どの画面も受け取るもの */
 export interface ScreenProps {

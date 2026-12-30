@@ -18,6 +18,7 @@ import { InstallBar } from './install-guide.tsx';
 import { useLeaveWarning } from './use-leave-warning.ts';
 import { Home } from './home.tsx';
 import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
+import { useReadAhead } from './read-ahead.ts';
 import type { Updates } from './service-worker.ts';
 import { goTo, usePath } from './use-path.ts';
 import { TrialNote, WAITLIST_PATH, WaitlistScreen } from './waitlist.tsx';
@@ -69,6 +70,7 @@ export function App({
   const { checking, left, count, recheck } = useLeftBehind(identity, library, view);
   const { hidden } = useSyncExternalStore(amounts.subscribe, amounts.state);
   const path = usePath();
+  useReadAhead(view.screen === 'open' ? products.status !== 'opening' : view.screen !== 'starting');
   const invited = householdState.joining !== null;
   // 読み直すと、入力した内容や、端末に残していない変更が消える
   const making =

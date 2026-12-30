@@ -21,7 +21,7 @@ import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/n
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import { Link } from './link.tsx';
-import { PEOPLE_PATH } from './people.tsx';
+import { PEOPLE_PATH } from './settings-paths.ts';
 import { SignOut } from './sign-out.tsx';
 import { VaultsSection } from './vaults.tsx';
 

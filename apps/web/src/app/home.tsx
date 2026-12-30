@@ -8,12 +8,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { Agents } from '../contexts/agent/index.ts';
-import { AgentScreens } from '../contexts/agent/ui/agent-screens.tsx';
 import { AGENTS_PATH, isAgentPath } from '../contexts/agent/ui/navigation.ts';
-import { PersonalAgents } from '../contexts/agent/ui/personal-vault.tsx';
 import type { Households } from '../contexts/household/index.ts';
 import { DepartedBar, HouseholdBar } from '../contexts/household/ui/bars.tsx';
-import { HouseholdScreens } from '../contexts/household/ui/household-screens.tsx';
 import {
   isVaultPath,
   JOIN_PATH,
@@ -32,8 +29,11 @@ import type {
 } from '../contexts/identity/index.ts';
 import { KEY_CHANGE_NOTICES } from '../contexts/identity/ui/messages.ts';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
-import { SecurityScreen } from '../contexts/identity/ui/security.tsx';
 import { useRemote } from '../contexts/identity/ui/use-remote.ts';
+import { LateScreen } from '../contexts/library/ui/late-screen.tsx';
+import { BackBar } from '../contexts/library/ui/parts.tsx';
+import { LATE_EXPORT, LATE_SETTINGS } from './late-screens.ts';
+import { PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import {
   hasMoney,
@@ -63,28 +63,18 @@ import { RemindersProvider } from '../contexts/library/ui/reminders.tsx';
 import { ScreenBoundary } from '../contexts/library/ui/screen-boundary.tsx';
 import type { Reminder, Signals } from '../contexts/reminder/index.ts';
 import { ReminderOffer } from '../contexts/reminder/ui/offer.tsx';
-import { showsReminders } from '../contexts/reminder/ui/reminder-section.tsx';
 import { joinedVaults } from '../contexts/vault/index.ts';
-import { AgentNote, agentVaults, usesAgents } from './agent-vaults.tsx';
-import { ExportPage } from './export.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import type { Install } from './install.ts';
 import { InstallBar, InstallGuide } from './install-guide.tsx';
-import { Reminders } from './reminders.tsx';
 import { delivers } from './delivers.ts';
-import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
 import { Cheer, cheer, SwipeDone, Tick } from './motion/done.tsx';
 import { watchEdge } from './motion/edge.ts';
 import { Sheet } from './motion/sheet.tsx';
 import { arrive, forget, slideTo, watchStage } from './motion/stage.ts';
 import { PdfView } from './pdf/pdf-view.tsx';
-import { PEOPLE_PATH, PeopleScreen } from './people.tsx';
-import { Settings } from './settings.tsx';
-import { StillConnectedNote } from './still-connected.tsx';
-import { WithdrawScreen } from './withdraw.tsx';
 import { goBack, goTo, isLeaving, usePath } from './use-path.ts';
-import { VaultContents } from './vaults.tsx';
 
 /** 結果の分からないものを確かめる画面。断られたときに、入力と理由を出せるところ */
 const SENDING_PATHS = {
@@ -101,8 +91,6 @@ const SENDING_PATHS = {
   'hand-over': vaultPath,
   disband: vaultPath,
 };
-const SECURITY_PATH = '/settings/security';
-const WITHDRAW_PATH = '/settings/withdraw';
 const NAVIGATION = { Link, goTo, goBack, slideTo, Sheet, SwipeDone, Cheer, cheer, Tick };
 
 const TABS = [
@@ -259,6 +247,13 @@ export function Home({
       (hasSignals && products.entries.some((entry) => isTodo(entry) && isInUse(entry))),
     [products.entries, hasSignals],
   );
+  const isSettings =
+    path === '/settings' ||
+    path === SECURITY_PATH ||
+    path === WITHDRAW_PATH ||
+    (path === PEOPLE_PATH && (self === null || self.isOperator)) ||
+    inVaults ||
+    inAgents;
   const { way } = useSyncExternalStore(install.subscribe, install.state);
   // iPhone と iPad では、ホーム画面のアプリだけが知らせを受け取れる。手順は「お知らせ」に出す
   const mustInstall = way === 'home-screen' || way === 'other-app';
@@ -305,152 +300,42 @@ export function Home({
     <div className="home">
       <span className="brand home-brand">{import.meta.env.APP_NAME}</span>
       <div className="home-content">
-        {path === '/settings' ? (
+        {isSettings ? (
           <>
             {bars}
-            <Settings
-              key={view.account.accountId}
-              identity={identity}
-              library={library}
-              agents={agentsState}
-              household={householdState}
-              self={self}
-              view={view}
-              state={state}
-              products={products}
-              signals={signals}
-              undone={Object.keys(signalsState.unsent).length}
-              available={available}
-              sendable={available && delivery === 'now'}
-              amounts={amounts}
-              reminders={
-                <Reminders
-                  reminder={reminder}
-                  state={reminderState}
-                  personalId={personalId}
-                  openedIds={openedIds}
-                  household={householdState}
-                  online={online}
-                  installGuide={mustInstall ? installGuide : null}
-                  hasSignals={hasSignals}
-                />
-              }
-              installGuide={!(mustInstall && showsReminders(reminderState)) && installGuide}
-            />
-          </>
-        ) : path === SECURITY_PATH ? (
-          <>
-            {bars}
-            <SecurityScreen
-              key={view.account.accountId}
-              identity={identity}
-              appLock={appLock}
-              state={state}
-              deviceId={view.account.deviceId}
-              online={online}
-              standing={standing}
-              afterKeyChange={
-                <StillConnectedNote identity={identity} agents={agents} online={online} />
-              }
-              onWithdraw={() => {
-                goTo(WITHDRAW_PATH);
+            <LateScreen
+              late={LATE_SETTINGS}
+              props={{
+                ...{ identity, appLock, library, agents, households, reminder, signals },
+                ...{ view, state, products, agentsState, householdState, reminderState },
+                ...{
+                  path,
+                  online,
+                  delivery,
+                  standing,
+                  personalId,
+                  openedIds,
+                  available,
+                  hasSignals,
+                },
+                ...{ amounts, installGuide, mustInstall },
+                undone: Object.keys(signalsState.unsent).length,
+                asked: askedSelf,
               }}
-              onBack={() => {
-                goTo('/settings', { back: true });
-              }}
-            />
-          </>
-        ) : path === PEOPLE_PATH && (self === null || self.isOperator) ? (
-          <>
-            {bars}
-            <PeopleScreen
-              key={view.account.accountId}
-              identity={identity}
-              state={state}
-              online={online}
-              operator={self ? 'yes' : askedSelf === 'failed' ? 'failed' : 'loading'}
-              onBack={() => {
-                goBack('/settings');
-              }}
-            />
-          </>
-        ) : path === WITHDRAW_PATH ? (
-          <>
-            {bars}
-            <WithdrawScreen
-              identity={identity}
-              library={library}
-              state={state}
-              products={products}
-              households={householdState}
-              online={online}
-              available={available}
-              detached={standing?.detached != null}
-              onBack={() => {
-                goBack(SECURITY_PATH);
-              }}
-            />
-          </>
-        ) : inVaults ? (
-          <>
-            {bars}
-            <HouseholdScreens
-              households={households}
-              state={householdState}
-              path={path}
-              personalId={personalId}
-              connection={view.connection}
-              writable={delivery !== 'never'}
-              busy={state.busy}
-              linkOf={inviteLink}
-              goTo={goTo}
-              onSubmit={(change) => {
-                void identity.keys.start({ kind: 'household', change });
-              }}
-              contents={(id) =>
-                openedIds.includes(id) && <VaultContents products={products} vaultId={id} />
-              }
-              unsentOf={(id) =>
-                products.entries.filter((entry) => entry.vaultId === id && entry.waiting).length
-              }
-              toUnsent={<Link to={UNSENT_PATH}>まだ送っていない変更を見る</Link>}
-              toPeople={self?.isOperator && <Link to={PEOPLE_PATH}>「使える人」を開く</Link>}
-              usesAgents={usesAgents(agentsState)}
-              agentNoteOf={(id) => <AgentNote state={agentsState} vaultId={id} />}
-              personalAgents={
-                usesAgents(agentsState) && (
-                  <PersonalAgents
-                    agents={agents}
-                    state={agentsState}
-                    connection={view.connection}
-                    writable={delivery !== 'never'}
-                    busy={state.busy}
-                    onAllow={(setting) => {
-                      void identity.keys.start({ kind: 'allow-agents', setting });
+              head={
+                path !== '/settings' && (
+                  <BackBar
+                    onBack={() => {
+                      goBack('/settings');
                     }}
                   />
                 )
               }
-            />
-          </>
-        ) : isAgentPath(path) ? (
-          <>
-            {bars}
-            <AgentScreens
-              agents={agents}
-              state={agentsState}
-              path={path}
-              vaults={agentVaults(householdState)}
-              connection={view.connection}
-              writable={delivery !== 'never'}
-              busy={state.busy}
-              goTo={goTo}
-              onSubmit={(agent) => {
-                void identity.keys.start({ kind: 'connect-agent', agent });
-              }}
-              onLoosen={(id, name, change) => {
-                void identity.keys.start({ kind: 'loosen-agent', id, name, change });
-              }}
+              note={
+                householdState.joining && (
+                  <p className="text">招待のリンクは、読み直した後に、もう一度開いてください。</p>
+                )
+              }
             />
           </>
         ) : (
@@ -471,16 +356,21 @@ export function Home({
                   delivery={delivery}
                   PdfView={PdfView}
                   exportScreen={
-                    <ExportPage
-                      key={view.account.accountId}
-                      identity={identity}
-                      library={library}
-                      navigation={NAVIGATION}
-                      account={view.account}
-                      state={state}
-                      products={products}
-                      household={householdState}
-                      online={online}
+                    <LateScreen
+                      late={LATE_EXPORT}
+                      props={{
+                        ...{ identity, library, state, products, online },
+                        navigation: NAVIGATION,
+                        account: view.account,
+                        household: householdState,
+                      }}
+                      head={
+                        <BackBar
+                          onBack={() => {
+                            goBack('/settings');
+                          }}
+                        />
+                      }
                     />
                   }
                 />

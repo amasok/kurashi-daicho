@@ -11,8 +11,6 @@ import { BackBar, Heading, MainButton, ProblemText } from '../contexts/identity/
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
 import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 
-export const PEOPLE_PATH = '/settings/people';
-
 const STATES: Record<AllowedPerson['state'], string> = {
   waiting: 'まだ登録していません',
   using: '使っています',
