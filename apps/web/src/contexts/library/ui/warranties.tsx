@@ -1,0 +1,405 @@
+import {
+  type CalendarDate,
+  documentsInUse,
+  linkHost,
+  linksOf,
+  MAX_WARRANTY_TEXT_LENGTH,
+  oneLine,
+  type Warranty,
+  warrantyExpiry,
+  type WarrantyGroup,
+  warrantyGroups,
+  warrantyLabel,
+  warrantyOf,
+  warrantyState,
+} from '@torisetsu/domain/library';
+import { useState } from 'react';
+import type { Library } from '../application/library.ts';
+import { toWarrantyNames } from '../application/product-input.ts';
+import { isDisposed, type ProductEntry } from '../application/state.ts';
+import { DocumentRows } from './documents.tsx';
+import { Done, SectionHead, type SectionProps, usePanel } from './entry-sections.tsx';
+import { EntryPanel, TextField, useEntryForm } from './fields.tsx';
+import type { ScreenProps } from './library-screens.tsx';
+import {
+  dateText,
+  DOCUMENT_NAMES,
+  monthsText,
+  problemTextFor,
+  WARRANTY_NAMES,
+  warrantyTitle,
+} from './messages.ts';
+import { newDocumentPath } from './navigation.ts';
+import { Stamp } from './parts.tsx';
+import { Icon } from './pictures.tsx';
+import { WarrantyChoice } from './warranty-choice.tsx';
+
+type Props = SectionProps & Pick<ScreenProps, 'state' | 'online'>;
+
+/** 保証ごとの、名前・期限・書類。名前も書類もない保証が 1 つだけなら出さない */
+export function Warranties(props: Props) {
+  const { library, entry, disabled, today } = props;
+  const { product } = entry;
+  const [section, panel, setPanel] = usePanel<'names' | 'papers'>();
+  const [done, setDone] = useState<string | null>(null);
+  const groups = warrantyGroups(product);
+  if (groups.length === 0) return null;
+  const unnamed = groups.flatMap(({ warranty }) =>
+    warrantyLabel(warranty) === undefined ? [warranty] : [],
+  );
+  const asksNames = groups.length > 1 && unnamed.length > 0;
+  const hasPapers = documentsInUse(product).length + linksOf(product).length > 0;
+  const close = () => {
+    setPanel(null);
+  };
+  const finish = (text: string) => {
+    setPanel(null, { returns: false });
+    setDone(text);
+  };
+  return (
+    <section className="section" aria-label="保証">
+      <SectionHead title="保証" />
+      <Done text={done} />
+      <div ref={section} className="stack">
+        {!disabled && panel === null && asksNames && (
+          <div className="note stack">
+            <p>名前を付けると、どの保証の期限と書類かが分かります。</p>
+            <button
+              type="button"
+              data-panel="names"
+              className="button"
+              onClick={() => {
+                setPanel('names');
+              }}
+            >
+              保証に名前を付ける
+            </button>
+          </div>
+        )}
+        {panel === 'names' && (
+          <NamesPanel
+            {...{ library, entry, today, disabled }}
+            warranties={unnamed}
+            onClose={close}
+            onDone={() => {
+              finish('保証に名前を付けました。');
+            }}
+          />
+        )}
+        {groups.map((group) => (
+          <WarrantyCard key={group.warranty.id} {...props} group={group} />
+        ))}
+        {!disabled && panel === null && hasPapers && (
+          <button
+            type="button"
+            data-panel="papers"
+            className="button"
+            onClick={() => {
+              setPanel('papers');
+            }}
+          >
+            入れてある書類を保証に分ける
+          </button>
+        )}
+        {panel === 'papers' && (
+          <PapersPanel
+            {...{ library, entry, disabled }}
+            onClose={close}
+            onDone={() => {
+              finish('書類を分けました。');
+            }}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WarrantyCard({
+  library,
+  state,
+  online,
+  navigation,
+  entry,
+  today,
+  disabled,
+  group: { warranty, documents, links },
+}: Props & { group: WarrantyGroup }) {
+  const { Link } = navigation;
+  const [card, panel, setPanel] = usePanel<'name'>();
+  const title = warrantyTitle(warranty);
+  const isLabelled = warrantyLabel(warranty) !== undefined;
+  const { name, maker, model } = warranty;
+  const expiresOn = warrantyExpiry(warranty, entry.product.purchasedOn);
+  // 名前がなければ、メーカーと型番は見出しに出ている
+  const facts = [
+    isLabelled && WARRANTY_NAMES[warranty.type],
+    name !== undefined && [maker, model].filter(Boolean).join(' '),
+  ].filter(Boolean);
+  const close = () => {
+    setPanel(null);
+  };
+  return (
+    <div ref={card} className="deadline warranty-card" role="group" aria-label={title}>
+      <div className="deadline-head">
+        <div>
+          <h3>{title}</h3>
+          {facts.length > 0 && <p className="aside">{oneLine(facts.join(' / '))}</p>}
+          <p className={expiresOn ? 'deadline-date' : 'aside'}>
+            {expiresOn
+              ? `${dateText(expiresOn)} まで`
+              : `${monthsText(warranty.months ?? 0)}。購入日を入れると、期限が出ます。`}
+          </p>
+        </div>
+        {expiresOn && !isDisposed(entry) && (
+          <Stamp state={warrantyState(expiresOn, today)} size="small" />
+        )}
+      </div>
+      {documents.length + links.length > 0 && (
+        <ul className="rows">
+          <DocumentRows {...{ state, online, Link, entry, disabled, documents, links }} />
+        </ul>
+      )}
+      {!disabled && panel === null && (
+        <div className="deadline-actions">
+          <Link
+            to={newDocumentPath(entry.id, warranty.id)}
+            className="button button-small"
+            aria-label={`${title}の書類を足す`}
+          >
+            <Icon name="add" size={20} />
+            書類を足す
+          </Link>
+          <button
+            type="button"
+            data-panel="name"
+            className="button button-small"
+            aria-label={`${title}の名前を${isLabelled ? '直す' : '付ける'}`}
+            onClick={() => {
+              setPanel('name');
+            }}
+          >
+            名前を{isLabelled ? '直す' : '付ける'}
+          </button>
+        </div>
+      )}
+      {panel === 'name' && (
+        <NamePanel
+          key={JSON.stringify(warranty)}
+          {...{ library, entry, disabled, warranty, title }}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
+interface PanelProps {
+  library: Library;
+  entry: ProductEntry;
+  disabled: boolean;
+  onClose: () => void;
+}
+
+/** 1 つの保証の、名前・メーカー・型番だけを変える。期限は入れ直さない */
+function NamePanel({
+  library,
+  entry: { id, product },
+  disabled,
+  warranty,
+  title,
+  onClose,
+}: PanelProps & { warranty: Warranty; title: string }) {
+  const [names, setNames] = useState(() => ({
+    name: warranty.name ?? '',
+    maker: warranty.maker ?? '',
+    model: warranty.model ?? '',
+  }));
+  const form = useEntryForm({
+    mistakes: {},
+    check: () => null,
+    disabled,
+    problemText: problemTextFor(product),
+    save: async () => {
+      const problem = await library.entries.nameWarranties(id, [
+        { seen: warranty, names: toWarrantyNames(names) },
+      ]);
+      if (!problem) onClose();
+      return problem;
+    },
+  });
+  return (
+    <EntryPanel
+      label={`${title}の名前`}
+      form={form}
+      disabled={disabled}
+      answer="保存する"
+      intro="どの機材の保証かが分かる名前を付けます。期限は変わりません。"
+      onClose={onClose}
+    >
+      {(
+        [
+          ['name', '保証の名前', '例：パネル'],
+          ['maker', 'メーカー', undefined],
+          ['model', '型番', undefined],
+        ] as const
+      ).map(([field, label, placeholder]) => (
+        <TextField
+          key={field}
+          {...form.field(field)}
+          label={label}
+          placeholder={placeholder}
+          maxLength={MAX_WARRANTY_TEXT_LENGTH}
+          value={names[field]}
+          onChange={(text) => {
+            setNames((before) => ({ ...before, [field]: text }));
+          }}
+        />
+      ))}
+    </EntryPanel>
+  );
+}
+
+/** 名前のない保証に、期限を見ながら、まとめて名前を付ける */
+function NamesPanel({
+  library,
+  entry: { id, product },
+  today,
+  disabled,
+  warranties,
+  onClose,
+  onDone,
+}: PanelProps & {
+  today: CalendarDate;
+  warranties: readonly Warranty[];
+  onDone: () => void;
+}) {
+  // 入れている間に、ほかで名前が付いても、欄を消さない
+  const [shown] = useState(warranties);
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const form = useEntryForm({
+    mistakes: {},
+    check: () => null,
+    disabled,
+    problemText: problemTextFor(product),
+    save: async () => {
+      const named = shown.flatMap((seen) => {
+        const name = names.get(seen.id)?.trim();
+        return name ? [{ seen, names: { name } }] : [];
+      });
+      const problem = named.length > 0 ? await library.entries.nameWarranties(id, named) : null;
+      if (problem) return problem;
+      if (named.length > 0) onDone();
+      else onClose();
+      return null;
+    },
+  });
+  return (
+    <EntryPanel
+      label="保証の名前"
+      form={form}
+      disabled={disabled}
+      answer="保存する"
+      intro="分かるものだけ、名前を付けてください。空の欄は、いままでどおりです。"
+      onClose={onClose}
+    >
+      {shown.map((warranty, index) => {
+        const expiresOn = warrantyExpiry(warranty, product.purchasedOn);
+        const isOver = expiresOn !== undefined && expiresOn < today;
+        const term = expiresOn
+          ? `${dateText(expiresOn)} ${isOver ? 'に終了' : 'まで'}`
+          : monthsText(warranty.months ?? 0);
+        return (
+          <TextField
+            key={warranty.id}
+            {...form.field(`name ${String(index)}`)}
+            label={`${WARRANTY_NAMES[warranty.type]}（${term}）`}
+            placeholder="例：パネル"
+            maxLength={MAX_WARRANTY_TEXT_LENGTH}
+            value={names.get(warranty.id) ?? ''}
+            onChange={(text) => {
+              setNames((before) => new Map(before).set(warranty.id, text));
+            }}
+          />
+        );
+      })}
+    </EntryPanel>
+  );
+}
+
+/** もう入れてある書類とリンクを、1 つずつ開かずに、続けて保証に結び付けるか外す */
+function PapersPanel({
+  library,
+  entry: { id, product },
+  disabled,
+  onClose,
+  onDone,
+}: PanelProps & { onDone: () => void }) {
+  const [papers] = useState(() =>
+    [
+      ...documentsInUse(product).filter((document) => document.id !== product.picture?.documentId),
+      ...linksOf(product),
+    ].map((item) => {
+      const { type, name } = item;
+      return {
+        id: item.id,
+        from: warrantyOf(product, item)?.id,
+        // 同じ種類が並ぶので、リンクは行き先も書く
+        label: [
+          name === DOCUMENT_NAMES[type] ? name : `${DOCUMENT_NAMES[type]} ${oneLine(name)}`,
+          'url' in item && `リンク ${linkHost(item.url) ?? ''}`,
+        ]
+          .filter(Boolean)
+          .join(' / '),
+      };
+    }),
+  );
+  /** 同じ見出しが並ぶときは、上から何番目かで見分ける */
+  const labelOf = (paper: (typeof papers)[number]): string => {
+    const same = papers.filter(({ label }) => label === paper.label);
+    return same.length > 1
+      ? `${paper.label}（${String(same.indexOf(paper) + 1)} つ目）`
+      : paper.label;
+  };
+  const [chosen, setChosen] = useState<ReadonlyMap<string, string | undefined>>(
+    () => new Map(papers.map((paper) => [paper.id, paper.from])),
+  );
+  const form = useEntryForm({
+    mistakes: {},
+    check: () => null,
+    disabled,
+    problemText: problemTextFor(product),
+    save: async () => {
+      const moves = papers
+        .map((paper) => ({ id: paper.id, from: paper.from, to: chosen.get(paper.id) }))
+        .filter(({ from, to }) => from !== to);
+      const problem = moves.length > 0 ? await library.entries.linkWarranties(id, moves) : null;
+      if (problem) return problem;
+      if (moves.length > 0) onDone();
+      else onClose();
+      return null;
+    },
+  });
+  return (
+    <EntryPanel
+      label="書類を保証に分ける"
+      form={form}
+      disabled={disabled}
+      answer="保存する"
+      intro="どの保証の書類かを選びます。「決めない」にすると、「書類」にまとめて出します。"
+      onClose={onClose}
+    >
+      {papers.map((paper) => (
+        <WarrantyChoice
+          key={paper.id}
+          product={product}
+          label={labelOf(paper)}
+          chosen={chosen.get(paper.id)}
+          onChoose={(warrantyId) => {
+            setChosen((before) => new Map(before).set(paper.id, warrantyId));
+          }}
+        />
+      ))}
+    </EntryPanel>
+  );
+}

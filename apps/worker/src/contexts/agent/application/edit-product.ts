@@ -15,6 +15,7 @@ import {
   isPriceLost,
   losesChecked,
   MAX_LINKS,
+  MAX_WARRANTIES,
   parseProduct,
   type Product,
   type ProductLink,
@@ -80,6 +81,7 @@ import {
 } from './purchases.ts';
 import { applyFuel, type FuelChanges, type FuelProblem, isEmptyingFuel } from './fuel.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
+import { hasWarranties, warrantyIdOf } from './warranty-ref.ts';
 
 interface Target {
   readonly id: string;
@@ -110,18 +112,25 @@ export interface ProductChange
   readonly disposalNote?: string | undefined;
   /** 説明書の PDF の URL。説明書がもうあれば、使わない */
   readonly manualUrl?: string | undefined;
+  /** その説明書を結び付ける保証の、ID か名前。`manualUrl` と一緒に渡す */
+  readonly manualWarranty?: string | undefined;
 }
 
 /** `months` と `endsOn` は、どちらかだけ。片方を渡すと、もう片方と入れ替わる */
 interface WarrantyChange {
   readonly id?: string | undefined;
   readonly type?: WarrantyType | undefined;
+  readonly name?: string | null | undefined;
+  readonly maker?: string | null | undefined;
+  readonly model?: string | null | undefined;
   readonly startsOn?: string | null | undefined;
   readonly months?: number | undefined;
   readonly endsOn?: string | undefined;
 }
 type LinkChange = { readonly [Name in keyof LinkInput]?: LinkInput[Name] | undefined } & {
   readonly id?: string | undefined;
+  /** 結び付ける保証の、ID か名前。null は外す */
+  readonly warranty?: string | null | undefined;
 };
 
 export type EditProductRefusal =
@@ -150,6 +159,9 @@ export type EditProductRefusal =
   /** この種類には入れられない項目 */
   | 'unsupported-item'
   | 'too-many-links'
+  | 'too-many-warranties'
+  /** 結び付ける保証が、ないか、1 つに決まらない */
+  | 'unknown-warranty'
   | 'name-mismatch'
   /** リマインダーが、読んだ後に変わっていた */
   | 'stale-reminder'
@@ -265,7 +277,12 @@ async function rewrite(
   { sessions, products, editor, manuals, rates, now }: McpDependencies,
   session: AgentSession,
   token: AgentToken,
-  { id, version, manualUrl }: Target & { readonly manualUrl?: string | undefined },
+  {
+    id,
+    version,
+    manualUrl,
+    manualWarranty,
+  }: Target & Pick<ProductChange, 'manualUrl' | 'manualWarranty'>,
   plan: (product: Product, today: CalendarDate, at: number) => Plan | Promise<Plan>,
   shows: readonly LimitedKind[],
 ) {
@@ -317,7 +334,12 @@ async function rewrite(
     // 外を見に行くのは、書くと決まってから、1 度だけ。2 度目に来るのは版が違うときで、上で終わる
     const { product: after, problem } =
       checks && manualUrl !== undefined
-        ? await attachManual(manuals, planned, manualUrl)
+        ? await attachManual(
+            manuals,
+            planned,
+            manualUrl,
+            manualWarranty === undefined ? undefined : warrantyIdOf(planned, manualWarranty),
+          )
         : { product: planned, problem: ignored(planned, manualUrl) };
     if (isSame && problem) {
       return { status: 'unchanged', ...current(), manualProblem: problem } as const;
@@ -446,7 +468,10 @@ export const isEditable = (product: AnyProduct): product is Product => isKnownFo
 const isEmptying = (change: ProductChange): boolean =>
   FIELDS.some((name) => change[name] === null) ||
   change.disposedOn === null ||
-  (change.warranties ?? []).some(({ startsOn }) => startsOn === null) ||
+  (change.warranties ?? []).some((item) =>
+    [item.startsOn, item.name, item.maker, item.model].includes(null),
+  ) ||
+  (change.links ?? []).some(({ warranty }) => warranty === null) ||
   [change.removeWarrantyIds, change.removeLinkIds].some((ids = []) => ids.length > 0) ||
   isEmptyingEntries(change) ||
   isEmptyingSupplies(change) ||
@@ -468,6 +493,8 @@ function applyChange(
   | FuelProblem
   | AssetRefusal
   | 'unsupported-item'
+  | 'unknown-warranty'
+  | 'too-many-warranties'
   | 'too-many-links' {
   if (hasUnsupported(kindOf(product), change)) return 'unsupported-item';
   const wrong = currencyProblem(product, change.currency, hasAmounts(change));
@@ -491,8 +518,16 @@ function applyChange(
     change.removeWarrantyIds,
     warrantyOf,
   );
-  const links = changeItems(before, change.links, change.removeLinkIds, linkOf);
-  if (!warranties || !links) return 'unknown-item';
+  if (!warranties) return 'unknown-item';
+  if (warranties.length > MAX_WARRANTIES && warranties.length > product.warranties.length) {
+    return 'too-many-warranties';
+  }
+  const given = [...(change.links ?? []).map(({ warranty }) => warranty), change.manualWarranty];
+  if (!hasWarranties({ warranties }, given)) return 'unknown-warranty';
+  const links = changeItems(before, change.links, change.removeLinkIds, (id, link, found) =>
+    linkOf(id, link, found, { warranties }),
+  );
+  if (!links) return 'unknown-item';
   // 2 台の分をまとめて超えていても、減らすか直すことはできる
   if (links.length > MAX_LINKS && links.length > before.length) return 'too-many-links';
   const fields = FIELDS.map((name) => {
@@ -501,7 +536,7 @@ function applyChange(
   });
   // 形は、書く前に parseProduct で確かめる
   const changed = compact({
-    ...parted,
+    ...withManualWarranty(parted, change, { warranties }),
     ...Object.fromEntries(fields),
     warranties,
     links: listOrNone(links, product.links),
@@ -510,6 +545,20 @@ function applyChange(
   return changed.siteUrl === product.siteUrl
     ? changed
     : withSitePictureWanted(changed, crypto.randomUUID());
+}
+
+/** 同じ URL の説明書を、もう待っているときの、結び付ける保証。新しい URL なら、確かめた後に `attachManual` が入れる */
+function withManualWarranty(
+  product: Product,
+  { manualUrl, manualWarranty }: ProductChange,
+  after: Pick<Product, 'warranties'>,
+): Product {
+  const { manual } = product;
+  if (!manual || manualUrl === undefined || manualWarranty === undefined) return product;
+  const warrantyId = warrantyIdOf(after, manualWarranty);
+  return warrantyId !== undefined && !needsCheck(product, manualUrl)
+    ? { ...product, manual: { ...manual, warrantyId } }
+    : product;
 }
 
 /** 画面の「手放した」「解約した」と「一覧に戻す」と同じにする。渡さなかったものは残す */
@@ -536,26 +585,42 @@ function applyDisposal(
 
 function warrantyOf(
   id: string,
-  { type, startsOn, months, endsOn }: WarrantyChange,
+  { type, name, maker, model, startsOn, months, endsOn }: WarrantyChange,
   found?: Warranty,
 ): Warranty {
   const ends = months === undefined && endsOn === undefined ? found : { months, endsOn };
+  const textOf = (given: string | null | undefined, before: string | undefined) =>
+    given === null ? undefined : (sameToAgent(given, before) ?? before);
   return {
     ...found,
     id,
     type: type ?? found?.type,
+    name: textOf(name, found?.name),
+    maker: textOf(maker, found?.maker),
+    model: textOf(model, found?.model),
     startsOn: startsOn === undefined ? found?.startsOn : (startsOn ?? undefined),
     months: ends?.months,
     endsOn: ends?.endsOn,
   } as unknown as Warranty;
 }
 
-function linkOf(id: string, { type, name, url }: LinkChange, found?: ProductLink): ProductLink {
+function linkOf(
+  id: string,
+  { type, name, url, warranty }: LinkChange,
+  found: ProductLink | undefined,
+  product: Pick<Product, 'warranties'>,
+): ProductLink {
   return {
     ...found,
     id,
     type: type ?? found?.type,
     name: sameToAgent(name, found?.name) ?? found?.name,
     url: url === undefined ? found?.url : readLinkUrl(url).url,
+    warrantyId:
+      warranty === undefined
+        ? found?.warrantyId
+        : warranty === null
+          ? undefined
+          : warrantyIdOf(product, warranty),
   } as unknown as ProductLink;
 }

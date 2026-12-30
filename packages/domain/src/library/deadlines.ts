@@ -8,7 +8,7 @@ import { maturityOf } from './bond.ts';
 import { holdDays } from './dividend.ts';
 import { type Kind, kindOf } from './kinds.ts';
 import { type Deadline, MAX_PERIOD_MONTHS, type NewerProduct, type Product } from './product.ts';
-import { WARRANTY_NAMES, warrantyExpiry } from './warranty.ts';
+import { warrantyExpiry, warrantyName } from './warranty.ts';
 
 type AnyProduct = Product | NewerProduct;
 
@@ -63,10 +63,10 @@ export function deadlinesOf(product: AnyProduct): ListedDeadline[] {
       };
     }),
     ...warranties.flatMap((warranty): ListedDeadline[] => {
-      const { id, type, notice } = warranty;
+      const { id, notice } = warranty;
       const dueOn = warrantyExpiry(warranty, purchasedOn);
       if (dueOn === undefined) return [];
-      const name = WARRANTY_NAMES[type];
+      const name = warrantyName(warranty);
       return [{ item: 'warranty', id, name, action: 'end', dueOn, ...(notice && { notice }) }];
     }),
     ...holdDays(product).map(({ dividend: { id, month }, day, notice }): ListedDeadline => {
@@ -139,16 +139,20 @@ export const usableNotice = (notice: readonly number[]): readonly number[] =>
     .filter((days) => Number.isInteger(days) && days >= 0 && days <= MAX_NOTICE_DAYS)
     .sort((a, b) => b - a);
 
-/** 何日前に知らせるか。遠い順。知らせないなら空 */
+/** 何日前に知らせるか。遠い順。知らせないなら空。保証の名前は見ない。名前を付けただけで、知らせる日が変わらないように */
 export function noticeDaysOf(
   product: Pick<AnyProduct, 'kind'>,
-  deadline: Pick<Deadline, 'name' | 'action' | 'months' | 'notice'>,
+  deadline: Pick<Deadline, 'name' | 'action' | 'months' | 'notice'> & {
+    readonly item?: ListedDeadline['item'];
+  },
 ): readonly number[] {
   if (deadline.notice) return usableNotice(deadline.notice);
   const kind = kindOf(product);
   if (actionOf(deadline) === 'auto' || kind === 'contract') return [];
   if (kind === 'person') return [365, 180, 90];
-  return deadline.name.includes('車検') ? [180, 90, 30, 7] : [90, 30, 7];
+  return deadline.item !== 'warranty' && deadline.name.includes('車検')
+    ? [180, 90, 30, 7]
+    : [90, 30, 7];
 }
 
 /** 期限を足すときに、はじめに入れておく長さ (月)。決まっていなければ undefined */

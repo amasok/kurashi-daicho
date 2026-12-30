@@ -10,7 +10,9 @@ import {
   oneLine,
   pictureOf,
   type ProductDocument,
+  type ProductLink,
   uncheckedItems,
+  warrantyGroups,
 } from '@torisetsu/domain/library';
 import { useId } from 'react';
 import type { Library } from '../application/library.ts';
@@ -76,7 +78,87 @@ function FullPicture({
   );
 }
 
-/** 製品の画面に出す、書類の一覧 */
+type DeviceState = ScreenProps['state'];
+
+const isHere = ({ files }: ProductDocument, { device }: DeviceState): boolean =>
+  files.every((file) => isOnDevice(device, file));
+
+/** つながっていないので、いまは開けない。端末に置けないときは、開いてみるまで分からない */
+const isAway = (document: ProductDocument, state: DeviceState, online: boolean): boolean =>
+  !online && state.kept && !isHere(document, state);
+
+/** 書類とリンクの行。`ul.rows` の中に並べる */
+export function DocumentRows({
+  state,
+  online,
+  Link,
+  entry: { id, unsentFiles },
+  disabled,
+  documents,
+  links,
+}: Pick<ScreenProps, 'state' | 'online'> & {
+  Link: ScreenProps['navigation']['Link'];
+  entry: ProductEntry;
+  disabled: boolean;
+  documents: readonly ProductDocument[];
+  links: readonly ProductLink[];
+}) {
+  const waits = ({ files }: ProductDocument) => files.some((file) => unsentFiles.includes(file.id));
+  const detailOf = (document: ProductDocument) =>
+    isAway(document, state, online)
+      ? 'この端末にはまだありません。つながると開けます'
+      : !online && state.kept
+        ? `この端末で読めます${waits(document) ? ' / まだ送っていません' : ''}`
+        : `${String(pagesOf(document))} ページ / ${bytesText(
+            document.files.reduce((total, { size }) => total + size, 0),
+          )}${waits(document) ? ' / まだ送っていません' : ''}`;
+  return (
+    <>
+      {documents.map((document) => (
+        <li key={document.id}>
+          <Link to={documentPath(id, document.id)}>
+            <Icon name={isAway(document, state, online) ? 'offline' : 'document'} />
+            <div>
+              <strong>{document.name}</strong>
+              <span>{detailOf(document)}</span>
+            </div>
+            <Icon name="forward" size={20} />
+          </Link>
+        </li>
+      ))}
+      {links.map((link) => {
+        const host = linkHost(link.url);
+        const name = oneLine(link.name);
+        return (
+          <li key={link.id}>
+            <a href={host && link.url} target="_blank" rel="noopener noreferrer">
+              <Icon name="link" />
+              <div>
+                <strong>{name}</strong>
+                <span>
+                  リンク / {host ?? '開けない URL です'}
+                  {host && !online && ' / つながると開けます'}
+                </span>
+                {host && <span className="visually-hidden">新しいタブで開きます</span>}
+              </div>
+            </a>
+            {!disabled && (
+              <Link
+                to={linkPath(id, link.id)}
+                className="row-action"
+                aria-label={`${name} のリンクを直す`}
+              >
+                直す
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </>
+  );
+}
+
+/** 製品の画面に出す、書類の一覧。保証に結び付けたものは、`Warranties` に出す */
 export function Documents({
   library,
   state,
@@ -102,22 +184,16 @@ export function Documents({
   const documents = documentsInUse(product);
   const picture = pictureOf(product);
   const progress = state.progress?.id === id ? state.progress : null;
-  const waits = ({ files }: ProductDocument) => files.some((file) => unsentFiles.includes(file.id));
-  const isHere = ({ files }: ProductDocument) =>
-    files.every((file) => isOnDevice(state.device, file));
-  /** つながっていないので、いまは開けない。端末に置けないときは、開いてみるまで分からない */
-  const isAway = (document: ProductDocument) => !online && state.kept && !isHere(document);
-  const manual = documents.find(({ type }) => type === 'manual');
-  const opensManual = manual && !isAway(manual);
-  const rest = documents.filter((document) => document !== manual || !opensManual);
-  const detailOf = (document: ProductDocument) =>
-    isAway(document)
-      ? 'この端末にはまだありません。つながると開けます'
-      : !online && state.kept
-        ? `この端末で読めます${waits(document) ? ' / まだ送っていません' : ''}`
-        : `${String(pagesOf(document))} ページ / ${bytesText(
-            document.files.reduce((total, { size }) => total + size, 0),
-          )}${waits(document) ? ' / まだ送っていません' : ''}`;
+  /** 保証に結び付けたものは、保証のまとまりに出す */
+  const grouped = new Set(
+    warrantyGroups(product).flatMap((group) =>
+      [...group.documents, ...group.links].map((item) => item.id),
+    ),
+  );
+  const loose = documents.filter((document) => !grouped.has(document.id));
+  const manual = loose.find(({ type }) => type === 'manual');
+  const opensManual = manual && !isAway(manual, state, online);
+  const rest = loose.filter((document) => document !== manual || !opensManual);
   if (
     (viewOnly || !accepts(kind, 'documents')) &&
     documents.length === 0 &&
@@ -193,46 +269,11 @@ export function Documents({
         )}
       </div>
       <ul className="rows">
-        {rest.map((document) => (
-          <li key={document.id}>
-            <Link to={documentPath(id, document.id)}>
-              <Icon name={isAway(document) ? 'offline' : 'document'} />
-              <div>
-                <strong>{document.name}</strong>
-                <span>{detailOf(document)}</span>
-              </div>
-              <Icon name="forward" size={20} />
-            </Link>
-          </li>
-        ))}
-        {linksOf(product).map((link) => {
-          const host = linkHost(link.url);
-          const name = oneLine(link.name);
-          return (
-            <li key={link.id}>
-              <a href={host && link.url} target="_blank" rel="noopener noreferrer">
-                <Icon name="link" />
-                <div>
-                  <strong>{name}</strong>
-                  <span>
-                    リンク / {host ?? '開けない URL です'}
-                    {host && !online && ' / つながると開けます'}
-                  </span>
-                  {host && <span className="visually-hidden">新しいタブで開きます</span>}
-                </div>
-              </a>
-              {!disabled && (
-                <Link
-                  to={linkPath(id, link.id)}
-                  className="row-action"
-                  aria-label={`${name} のリンクを直す`}
-                >
-                  直す
-                </Link>
-              )}
-            </li>
-          );
-        })}
+        <DocumentRows
+          {...{ state, online, Link, entry, disabled }}
+          documents={rest}
+          links={linksOf(product).filter((link) => !grouped.has(link.id))}
+        />
         {canAdd && (
           <>
             <li>
@@ -271,7 +312,7 @@ export function Documents({
           online={online}
           id={id}
           noun={nounOf(product)}
-          held={documents.every(isHere)}
+          held={documents.every((document) => isHere(document, state))}
         />
       )}
     </section>

@@ -25,10 +25,17 @@ export async function attachManual(
   manuals: ManualChecker,
   product: Product,
   manualUrl: string,
+  warrantyId?: string,
 ): Promise<{ readonly product: Product; readonly problem?: ManualProblem }> {
   const url = readFetchUrl(manualUrl);
   const problem = url === undefined ? 'unreachable' : await manuals.check(url);
   return url === undefined || problem
     ? { product, problem: problem ?? 'unreachable' }
-    : { product: withFoundManual(product, { url, documentId: crypto.randomUUID() }) };
+    : {
+        product: withFoundManual(product, {
+          url,
+          documentId: crypto.randomUUID(),
+          ...(warrantyId !== undefined && { warrantyId }),
+        }),
+      };
 }

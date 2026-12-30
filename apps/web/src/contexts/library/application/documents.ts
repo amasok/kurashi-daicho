@@ -31,6 +31,7 @@ import {
   type SitePictureFailure,
   sitePictureToFetch,
   type WaitingSitePicture,
+  warrantyOf,
   withFailedManual,
   withFailedSitePicture,
   withSitePictureTried,
@@ -72,6 +73,8 @@ export interface NewDocument {
   readonly pdf?: CheckedPdf;
   /** 製品の写真にするときの、一覧に出す小さな JPEG */
   readonly thumbnail?: Bytes;
+  /** 結び付ける保証の ID */
+  readonly warrantyId?: string | undefined;
 }
 
 /** 取ってきた説明書の名前 */
@@ -95,6 +98,15 @@ const isSeen = (product: Product, seen: ProductLink): boolean =>
     ({ id, type, name, url }) =>
       id === seen.id && type === seen.type && name === seen.name && url === seen.url,
   );
+
+/** 結び付ける保証。入れている間に消えていれば、結び付けずに足す */
+const linkedTo = (
+  product: Product,
+  warrantyId: string | undefined,
+): { readonly warrantyId?: string } => {
+  const id = warrantyOf(product, { warrantyId })?.id;
+  return id === undefined ? {} : { warrantyId: id };
+};
 
 /** まだ、その URL の説明書を待っているか */
 const isWaitingFor = (product: Product, { url, documentId }: FoundManual): boolean => {
@@ -178,7 +190,7 @@ export function createDocuments(host: {
   }
 
   async function add(productId: string, document: NewDocument): Promise<WriteProblem | null> {
-    const { type, thumbnail, pdf } = document;
+    const { type, thumbnail, pdf, warrantyId } = document;
     const contents = [
       ...document.pages.map((bytes) => ({ type: 'jpeg' as const, bytes, pages: 1 })),
       ...(pdf ? [{ type: 'pdf' as const, ...pdf }] : []),
@@ -211,13 +223,14 @@ export function createDocuments(host: {
         if (!file) return 'not-kept';
         sealed.push(file);
       }
-      const added = { id: crypto.randomUUID(), type, name, files: sealed };
+      const plain = { id: crypto.randomUUID(), type, name, files: sealed };
       const drawn = thumbnail && encodeBase64Url(thumbnail);
       // 断片をすべて置けてから、記録と一緒に送信待ちにする
       problem = await changeProduct(
         productId,
         (latest, shown) => {
           cancelled = [];
+          const added = { ...plain, ...linkedTo(latest, warrantyId) };
           const before = drawn === undefined ? undefined : pictureOf(latest)?.documentId;
           const found = documentsInUse(latest).find(({ id }) => id === before);
           // 1 度も送っていない前の写真を「消したもの」に残すと、ファイルがなく、戻しても開けない
@@ -285,6 +298,7 @@ export function createDocuments(host: {
         name: FETCHED_NAME,
         files: [file],
         sourceUrl,
+        ...linkedTo(product, manualToFetch(product)?.warrantyId),
       };
       return addDocument(product, document, now());
     });
@@ -422,7 +436,11 @@ export function createDocuments(host: {
       ),
 
     /** よそに置いてある書類の、リンクだけを足す。先のものは取りに行かない */
-    addLink: async (productId: string, input: LinkInput): Promise<WriteProblem | null> => {
+    addLink: async (
+      productId: string,
+      input: LinkInput,
+      warrantyId?: string,
+    ): Promise<WriteProblem | null> => {
       const link = checkLink(input);
       if (!link) return 'invalid';
       const added = { id: crypto.randomUUID(), ...link };
@@ -430,7 +448,7 @@ export function createDocuments(host: {
         if (!accepts(kindOf(product), 'links')) return 'invalid';
         return linksOf(product).length >= MAX_LINKS
           ? 'too-many-links'
-          : addLink(product, added, now());
+          : addLink(product, { ...added, ...linkedTo(product, warrantyId) }, now());
       });
     },
 

@@ -308,7 +308,12 @@ export function LibraryScreens({
     ) : route.screen === 'overlap' ? (
       <OverlapScreen {...screen} key={`overlap ${route.id}`} entry={entry} />
     ) : route.screen === 'new-document' ? (
-      <PhotoForm {...screen} key={`new-document ${route.id}`} entry={entry} />
+      <PhotoForm
+        {...screen}
+        key={`new-document ${route.id}`}
+        entry={entry}
+        warrantyId={route.warrantyId}
+      />
     ) : route.screen === 'picture' ? (
       <PhotoForm {...screen} key={`picture ${route.id}`} entry={entry} picture />
     ) : route.screen === 'link' ? (

@@ -8,9 +8,12 @@ import {
   KINDS,
   MAX_NOTE_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
+  MAX_WARRANTIES,
+  MAX_WARRANTY_TEXT_LENGTH,
   parseCalendarDate,
   type Product,
   readLinkUrl,
+  type Warranty,
   warrantyExpiry,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useId, useRef, useState } from 'react';
@@ -33,6 +36,7 @@ import {
   type ProductInput,
   toInput,
   toWarranty,
+  toWarrantyNames,
   type WarrantyInput,
 } from '../application/product-input.ts';
 import {
@@ -113,6 +117,7 @@ const MISTAKES = {
   purchasedOn: '購入日を確かめてください。',
   startsOn: '保証の始まりの日を確かめてください。',
   endsOn: '保証の終わりの日を入れてください。',
+  term: '保証の長さを選んでください。',
   price: '購入価格は、「12800」のように数字だけで入れてください。',
   siteUrl: URL_PROBLEMS.broken,
   leaveUrl: URL_PROBLEMS.broken,
@@ -286,7 +291,50 @@ function Form({
     problemId,
   });
   const purchasedOn = parseCalendarDate(input.purchasedOn);
-  const [maker, ...rest] = input.warranties;
+  /**
+   * 1 つ目の保証も、名前の欄がある囲みに出すか。ふつうの登録では、購入日の横に長さだけを出す。
+   * 入れている間に見た目が変わらないように、押したときだけ変える
+   */
+  const [framesFirst, setFramesFirst] = useState(() => {
+    const [first, ...others] = input.warranties;
+    return first !== undefined && (isNamed(first) || (others.length > 0 && first.term !== 'none'));
+  });
+  const [firstWarranty, ...otherWarranties] = input.warranties;
+  const plainWarranty = framesFirst ? undefined : firstWarranty;
+  const framedWarranties = framesFirst ? input.warranties : otherWarranties;
+  const nameWarranty = (id: string) => {
+    focusField(form.current, `warrantyName ${id}`);
+  };
+  /** 1 つ目をまだ入れていなければ、それを使う。2 つ目からは、前の保証の種類と始まりの日を引き継ぐ */
+  const addWarranty = () => {
+    const last = input.warranties.at(-1);
+    if (plainWarranty?.term === 'none' && input.warranties.length === 1) {
+      flushSync(() => {
+        setFramesFirst(true);
+      });
+      nameWarranty(plainWarranty.id);
+      return;
+    }
+    const added = {
+      ...blankWarranty(last?.type ?? 'maker'),
+      startsOn: last?.startsOn ?? '',
+    };
+    flushSync(() => {
+      if (plainWarranty && plainWarranty.term !== 'none') setFramesFirst(true);
+      set({ warranties: [...input.warranties, added] });
+    });
+    nameWarranty(added.id);
+  };
+  /** まだ保存していない保証をやめる。最後の 1 つなら、長さだけの欄に戻す */
+  const dropWarranty = (id: string) => {
+    const left = input.warranties.filter((warranty) => warranty.id !== id);
+    flushSync(() => {
+      if (left.length === 0) setFramesFirst(false);
+      set({ warranties: left.length === 0 ? [blankWarranty('maker')] : left });
+    });
+    addButton.current?.focus();
+  };
+  const addButton = useRef<HTMLButtonElement>(null);
   /** 契約だけは、金額と更新日も畳まない */
   const isContract = kind === 'contract';
   const choosesSchedule = isTodo && !isUnknown(editor.start?.schedule);
@@ -575,56 +623,66 @@ function Form({
                     set({ purchasedOn: date });
                   }}
                 />
-                {maker && <TermField label="保証の長さ" warranty={maker} onChange={setWarranty} />}
+                {plainWarranty && (
+                  <TermField
+                    {...field(`term ${plainWarranty.id}`)}
+                    label="保証の長さ"
+                    warranty={plainWarranty}
+                    onChange={setWarranty}
+                  />
+                )}
               </div>
             )}
-            {maker && (
+            {plainWarranty && (
               <WarrantyDates
-                warranty={maker}
+                warranty={plainWarranty}
                 purchasedOn={purchasedOn}
                 field={field}
                 onChange={setWarranty}
               />
             )}
-            {rest.map((warranty) => (
-              <fieldset key={warranty.id} className="warranty">
-                <legend>{WARRANTY_NAMES[warranty.type]}</legend>
-                <div className="field-pair">
-                  <DateField
-                    {...field(`startsOn ${warranty.id}`)}
-                    label="始まりの日"
-                    value={warranty.startsOn}
-                    onChange={(startsOn) => {
-                      setWarranty({ ...warranty, startsOn });
-                    }}
-                  />
-                  <TermField label="長さ" warranty={warranty} onChange={setWarranty} />
-                </div>
-                <p className="aside">
-                  {warranty.term === 'none'
-                    ? '長さを選ぶと、保存されます。'
-                    : '始まりの日を入れなければ、購入日から数えます。'}
-                </p>
-                <WarrantyDates
-                  warranty={warranty}
-                  purchasedOn={purchasedOn}
-                  field={field}
-                  onChange={setWarranty}
-                />
-              </fieldset>
+            {framedWarranties.map((warranty, index) => (
+              <WarrantyFieldset
+                key={warranty.id}
+                legend={`保証 ${String(index + 1)}`}
+                warranty={warranty}
+                saved={editor.start?.warranties.find(({ id }) => id === warranty.id)}
+                purchasedOn={purchasedOn}
+                field={field}
+                onChange={setWarranty}
+                onDrop={() => {
+                  dropWarranty(warranty.id);
+                }}
+              />
             ))}
-            {takes('warranties') && (
+            {plainWarranty && plainWarranty.term !== 'none' && (
               <button
                 type="button"
                 className="button button-text"
                 onClick={() => {
-                  set({ warranties: [...input.warranties, blankWarranty('extended')] });
+                  flushSync(() => {
+                    setFramesFirst(true);
+                  });
+                  nameWarranty(plainWarranty.id);
                 }}
               >
-                <Icon name="add" size={20} />
-                延長保証を足す
+                保証に名前を付ける
               </button>
             )}
+            {takes('warranties') &&
+              (input.warranties.length < MAX_WARRANTIES ? (
+                <button
+                  ref={addButton}
+                  type="button"
+                  className="button button-text"
+                  onClick={addWarranty}
+                >
+                  <Icon name="add" size={20} />
+                  保証を足す
+                </button>
+              ) : (
+                <p className="aside">保証は {MAX_WARRANTIES} 個までです。</p>
+              ))}
             {takes('purchases') && (
               <QuantityFields
                 field={field}
@@ -926,11 +984,115 @@ function CancellationFields({
   );
 }
 
+const isNamed = (warranty: WarrantyInput): boolean =>
+  Object.keys(toWarrantyNames(warranty)).length > 0;
+
+/** 名前のある保証か、2 つ目からの保証。メーカーと型番は、入れる人だけが開く */
+function WarrantyFieldset({
+  legend,
+  warranty,
+  saved,
+  purchasedOn,
+  field,
+  onChange,
+  onDrop,
+}: {
+  legend: string;
+  warranty: WarrantyInput;
+  /** 直し始めたときの保証。新しく足したものなら undefined */
+  saved: Warranty | undefined;
+  purchasedOn: CalendarDate | undefined;
+  field: (name: string) => FieldState;
+  onChange: (warranty: WarrantyInput) => void;
+  onDrop: () => void;
+}) {
+  const { id } = warranty;
+  return (
+    <fieldset className="warranty">
+      <legend>{legend}</legend>
+      <TextField
+        {...field(`warrantyName ${id}`)}
+        label="保証の名前"
+        placeholder="例：パネル"
+        maxLength={MAX_WARRANTY_TEXT_LENGTH}
+        value={warranty.name}
+        onChange={(name) => {
+          onChange({ ...warranty, name });
+        }}
+      />
+      <Radios
+        legend="保証の種類"
+        value={warranty.type}
+        options={[
+          ['maker', WARRANTY_NAMES.maker],
+          ['extended', WARRANTY_NAMES.extended],
+        ]}
+        onChange={(type) => {
+          onChange({ ...warranty, type });
+        }}
+      />
+      <div className="field-pair">
+        <DateField
+          {...field(`startsOn ${id}`)}
+          label="始まりの日"
+          value={warranty.startsOn}
+          onChange={(startsOn) => {
+            onChange({ ...warranty, startsOn });
+          }}
+        />
+        <TermField {...field(`term ${id}`)} label="長さ" warranty={warranty} onChange={onChange} />
+      </div>
+      <p className="aside">
+        {warranty.term !== 'none'
+          ? '始まりの日を入れなければ、購入日から数えます。'
+          : saved
+            ? '長さが「なし」のまま保存すると、この保証は消えます。書類は残ります。'
+            : '長さを選ぶと、保存されます。'}
+      </p>
+      <WarrantyDates {...{ warranty, purchasedOn, field, onChange }} />
+      <details
+        className="more-fields"
+        open={saved?.maker !== undefined || saved?.model !== undefined}
+      >
+        <summary>この保証のメーカーと型番</summary>
+        <div className="field-pair">
+          <TextField
+            {...field(`warrantyMaker ${id}`)}
+            label="保証のメーカー"
+            maxLength={MAX_WARRANTY_TEXT_LENGTH}
+            value={warranty.maker}
+            onChange={(maker) => {
+              onChange({ ...warranty, maker });
+            }}
+          />
+          <TextField
+            {...field(`warrantyModel ${id}`)}
+            label="保証の型番"
+            maxLength={MAX_WARRANTY_TEXT_LENGTH}
+            value={warranty.model}
+            onChange={(model) => {
+              onChange({ ...warranty, model });
+            }}
+          />
+        </div>
+      </details>
+      {!saved && (
+        <button type="button" className="button button-text" onClick={onDrop}>
+          この保証をやめる
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
 function TermField({
   label,
+  name,
+  invalid,
+  problemId,
   warranty,
   onChange,
-}: {
+}: FieldState & {
   label: string;
   warranty: WarrantyInput;
   onChange: (warranty: WarrantyInput) => void;
@@ -946,6 +1108,9 @@ function TermField({
       <label htmlFor={id}>{label}</label>
       <select
         id={id}
+        name={name}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? problemId : undefined}
         value={String(term)}
         onChange={({ target: { value } }) => {
           const chosen = value === 'none' || value === 'date' ? value : Number(value);

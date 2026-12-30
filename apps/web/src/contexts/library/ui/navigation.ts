@@ -68,7 +68,9 @@ export const DELETED_PATH = '/settings/deleted';
 export const EXPORT_PATH = '/settings/export';
 export const UNSENT_PATH = '/unsent';
 export const overlapPath = (id: string): string => `/products/${id}/overlap`;
-export const newDocumentPath = (id: string): string => `/products/${id}/documents/new`;
+/** @param warrantyId はじめに選んでおく、結び付ける保証 */
+export const newDocumentPath = (id: string, warrantyId?: string): string =>
+  `/products/${id}/documents/new${warrantyId === undefined ? '' : `/${warrantyId}`}`;
 export const documentPath = (id: string, documentId: string): string =>
   `/products/${id}/documents/${documentId}`;
 export const linkPath = (id: string, linkId: string): string => `/products/${id}/links/${linkId}`;
@@ -145,9 +147,10 @@ export type Route =
   /** `kind` は、もう決まっている種類 */
   | { readonly screen: 'new'; readonly kind?: Kind }
   | {
-      readonly screen: PartScreen | 'new-document';
+      readonly screen: PartScreen;
       readonly id: string;
     }
+  | { readonly screen: 'new-document'; readonly id: string; readonly warrantyId?: string }
   | { readonly screen: 'document'; readonly id: string; readonly documentId: string }
   | { readonly screen: 'link'; readonly id: string; readonly linkId: string }
   | { readonly screen: 'new-trade' | 'plan'; readonly id: string; readonly lotId: string }
@@ -192,6 +195,11 @@ export function routeOf(path: string): Route | null {
     return documentId === 'new'
       ? { screen: 'new-document', id: owner }
       : { screen: 'document', id: owner, documentId };
+  }
+  const [, adding, warrantyId] =
+    /^\/products\/([0-9a-f-]{36})\/documents\/new\/([0-9a-f-]{36})$/.exec(path) ?? [];
+  if (adding !== undefined && warrantyId !== undefined) {
+    return { screen: 'new-document', id: adding, warrantyId };
   }
   const [, pasted, linkId] =
     /^\/products\/([0-9a-f-]{36})\/links\/([0-9a-f-]{36})$/.exec(path) ?? [];

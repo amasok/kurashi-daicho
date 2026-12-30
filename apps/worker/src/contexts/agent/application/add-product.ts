@@ -17,6 +17,7 @@ import {
   PRODUCT_FORMAT,
   withFormat,
   similarTo,
+  type Warranty,
   type WarrantyType,
   withSitePictureWanted,
   type DollarProblem,
@@ -53,6 +54,7 @@ import { rateNow, ratesOnDates } from './rates.ts';
 import { holdsPurchases, type NewPurchase, type NewStock, withNewPurchase } from './purchases.ts';
 import { openAgentName, refusesAssets, sealProduct } from './records.ts';
 import { openVaultKeys, type VaultKeys } from './session.ts';
+import { hasWarranties, warrantyIdOf } from './warranty-ref.ts';
 
 /** 形と長さは、もう確かめてある */
 export interface ProductToAdd
@@ -73,6 +75,9 @@ export interface ProductToAdd
   readonly warranties?:
     | readonly {
         readonly type: WarrantyType;
+        readonly name?: string | undefined;
+        readonly maker?: string | undefined;
+        readonly model?: string | undefined;
         readonly startsOn?: string | undefined;
         readonly months?: number | undefined;
         readonly endsOn?: string | undefined;
@@ -86,9 +91,16 @@ export interface ProductToAdd
   readonly standard?: { readonly quantity: number; readonly unit?: string | undefined } | undefined;
   /** 消耗品の、いま家にある量。日付がなければ、日本の今日 */
   readonly stock?: (Omit<NewStock, 'on'> & { readonly on?: string | undefined }) | undefined;
-  readonly links?: readonly LinkInput[] | undefined;
+  readonly links?:
+    | readonly (LinkInput & {
+        /** 結び付ける、`warranties` の名前 */
+        readonly warranty?: string | undefined;
+      })[]
+    | undefined;
   /** 説明書の PDF の URL */
   readonly manualUrl?: string | undefined;
+  /** その説明書を結び付ける、`warranties` の名前 */
+  readonly manualWarranty?: string | undefined;
   /** 似ていても、別のものだと分かっている製品の ID */
   readonly notDuplicateOf?: readonly string[] | undefined;
 }
@@ -97,6 +109,8 @@ type Refusal =
   | Exclude<ReadRefusal, 'not-found' | 'unreadable'>
   /** この種類には入れられない項目 */
   | 'unsupported-item'
+  /** 結び付ける保証が、ないか、1 つに決まらない */
+  | 'unknown-warranty'
   | AssetRefusal
   /** 資産なのに、銘柄の種類がない */
   | 'asset-required'
@@ -131,6 +145,10 @@ export async function addProduct(
   if (closed) return refuse(closed);
   // 引数の間違いなので、回数に数えない
   if (hasUnsupported(input.kind ?? 'product', input)) return refuse('unsupported-item');
+  const linked = [...(input.links ?? []).map(({ warranty }) => warranty), input.manualWarranty];
+  if (!hasWarranties({ warranties: withIds(input.warranties) }, linked)) {
+    return refuse('unknown-warranty');
+  }
   const at = now();
   const today = dateInJapan(at);
   if (input.stock?.on !== undefined && input.stock.on > today) return refuse('future-date');
@@ -262,8 +280,15 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
   return [
     'add_product',
     ...[name, nickname, maker, model, purchasedOn, price, note, siteUrl],
-    warranties.map(({ type, startsOn, months, endsOn }) => [type, startsOn, months, endsOn]),
-    links.map(({ type, name: label, url }) => [type, label, url]),
+    // 名前も結び付きもなければ、前の版が渡した cursor と同じ並びにする
+    warranties.map(({ type, startsOn, months, endsOn, name: label, maker: by, model: number }) => [
+      ...[type, startsOn, months, endsOn],
+      ...([label, by, number].some((text) => text !== undefined) ? [label, by, number] : []),
+    ]),
+    links.map(({ type, name: label, url, warranty }) => [
+      ...[type, label, url],
+      ...(warranty === undefined ? [] : [warranty]),
+    ]),
     manualUrl,
     [...notDuplicateOf].sort(),
     input.kind,
@@ -280,6 +305,7 @@ const queryOf = (input: ProductToAdd): readonly unknown[] => {
     shownVehicle(input.vehicle ?? {}),
     [input.stock?.quantity, input.stock?.unit, input.stock?.on],
     input.place,
+    ...(input.manualWarranty === undefined ? [] : [{ manualWarranty: input.manualWarranty }]),
     // 資産でなければ、前の版が渡した cursor と同じ並びにする
     ...(input.kind === 'asset' ? [assetQueryOf(input)] : []),
   ];
@@ -340,7 +366,7 @@ export async function sealNew(
   const { product: entered, problem: manualProblem } = await withManual(
     manuals,
     withFirstPurchase(made, purchase),
-    input.manualUrl,
+    input,
   );
   return { ...(await sealAdded(session, token, keys, entered, at)), manualProblem };
 }
@@ -373,7 +399,7 @@ function withFirstPurchase(product: Product, purchase: NewPurchase | undefined):
 async function withManual(
   manuals: ManualChecker,
   product: Product,
-  manualUrl: string | undefined,
+  { manualUrl, manualWarranty }: Pick<ProductToAdd, 'manualUrl' | 'manualWarranty'>,
 ): Promise<{ readonly product: Product; readonly problem?: ManualUrlProblem }> {
   if (!accepts(kindOf(product), 'documents')) return { product };
   if (hasManual(product)) {
@@ -384,12 +410,19 @@ async function withManual(
     holdsPurchases(product) || holdsAsset(product)
       ? product
       : { ...product, manual: { status: 'not-found' } };
-  return manualUrl === undefined ? { product: waiting } : attachManual(manuals, waiting, manualUrl);
+  if (manualUrl === undefined) return { product: waiting };
+  const warrantyId = manualWarranty && warrantyIdOf(product, manualWarranty);
+  return attachManual(manuals, waiting, manualUrl, warrantyId);
 }
 
 function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Product | AssetRefusal {
   const { name, nickname, maker, model, place, purchasedOn, price, note, siteUrl } = input;
-  const links = (input.links ?? []).flatMap((link) => checkLink(link) ?? []);
+  const warranties = withIds(input.warranties);
+  const links = (input.links ?? []).flatMap((given) => {
+    const link = checkLink(given);
+    const warrantyId = given.warranty && warrantyIdOf({ warranties }, given.warranty);
+    return link ? [{ ...link, ...(warrantyId && { warrantyId }) }] : [];
+  });
   const { kind = 'product', deadlines, payments, standard, stock } = input;
   const today = dateInJapan(at);
   const cancellation = compact(input.cancellation ?? {});
@@ -398,10 +431,7 @@ function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Produ
     kind: kind === 'product' ? undefined : kind,
     ...{ name, nickname, maker, model, place, price, note, siteUrl },
     purchasedOn: purchasedOn as CalendarDate | undefined,
-    warranties: (input.warranties ?? []).map((warranty) => ({
-      id: crypto.randomUUID(),
-      ...warranty,
-    })),
+    warranties,
     ...newEntries(kind, deadlines, payments, today),
     standard,
     // 大きさは、暗号にした後に確かめる
@@ -418,6 +448,9 @@ function newProduct(input: ProductToAdd, at: number, usdSenOn?: UsdSenOn): Produ
   const { asset, lots, dividends, benefits } = input;
   return withNewAsset(made, { asset, lots, dividends, benefits }, today, at, usdSenOn);
 }
+
+const withIds = (warranties: ProductToAdd['warranties'] = []): readonly Warranty[] =>
+  warranties.map((warranty) => ({ id: crypto.randomUUID(), ...warranty }) as unknown as Warranty);
 
 /** 読めない記録を書くと、どの端末でも開けなくなる。渡さなかった項目も、ここでなくなる */
 function readable(product: Product): Product {

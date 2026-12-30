@@ -15,6 +15,7 @@ import {
   MAX_NOTE_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
+  MAX_WARRANTIES,
   NOTICE_WHEN_CHOSEN,
   parseCalendarDate,
   parseProduct,
@@ -23,6 +24,7 @@ import {
   readLinkUrl,
   settled,
   type Warranty,
+  type WarrantyNames,
   type WarrantyType,
   withAsset,
   withStandard,
@@ -63,6 +65,9 @@ import {
 export interface WarrantyInput {
   readonly id: string;
   readonly type: WarrantyType;
+  readonly name: string;
+  readonly maker: string;
+  readonly model: string;
   readonly startsOn: string;
   /** 終わりの決め方。`none` は、この保証がない */
   readonly term: 'none' | 'date' | number;
@@ -160,6 +165,7 @@ const ENTERED = [
 export const blankWarranty = (type: WarrantyType): WarrantyInput => ({
   id: crypto.randomUUID(),
   type,
+  ...{ name: '', maker: '', model: '' },
   startsOn: '',
   term: 'none',
   endsOn: '',
@@ -188,9 +194,12 @@ export const newInput = (kind: Kind, today: CalendarDate): ProductInput => ({
 /** 画面には、メーカーの保証の欄をいつも 1 つ出す。種類に合わない項目は、画面で直せないので空にする */
 export function toInput(product: Product | null): ProductInput {
   const warranties = (product?.warranties ?? []).map(
-    ({ id, type, startsOn, months, endsOn }): WarrantyInput => ({
+    ({ id, type, name, maker, model, startsOn, months, endsOn }): WarrantyInput => ({
       id,
       type,
+      name: name ?? '',
+      maker: maker ?? '',
+      model: model ?? '',
       startsOn: startsOn ?? '',
       term: months ?? 'date',
       endsOn: endsOn ?? '',
@@ -227,10 +236,31 @@ export function toInput(product: Product | null): ProductInput {
   };
 }
 
+/** 空の欄は、入れない */
+export function toWarrantyNames(
+  input: Pick<WarrantyInput, 'name' | 'maker' | 'model'>,
+): WarrantyNames {
+  const [name, maker, model] = [input.name.trim(), input.maker.trim(), input.model.trim()];
+  return { ...(name && { name }), ...(maker && { maker }), ...(model && { model }) };
+}
+
+/** 名前だけを入れて、長さを選んでいない、新しい保証。黙って捨てると、入れたつもりのものが残らない */
+const isUnfinished = (
+  warranty: WarrantyInput,
+  before: Pick<Product, 'warranties'> | null | undefined,
+): boolean =>
+  warranty.term === 'none' &&
+  Object.keys(toWarrantyNames(warranty)).length > 0 &&
+  !before?.warranties.some(({ id }) => id === warranty.id);
+
 /** 決まりに合う保証。入れていないか、足りなければ undefined */
 export function toWarranty(input: WarrantyInput): Warranty | undefined {
   const startsOn = parseCalendarDate(input.startsOn);
-  const from = { id: input.id, type: input.type, ...(startsOn && { startsOn }) };
+  const from = {
+    ...{ id: input.id, type: input.type },
+    ...toWarrantyNames(input),
+    ...(startsOn && { startsOn }),
+  };
   if (typeof input.term === 'number') return { ...from, months: input.term };
   const endsOn = input.term === 'date' ? parseCalendarDate(input.endsOn) : undefined;
   return endsOn && { ...from, endsOn };
@@ -246,15 +276,20 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   const kind = base ? kindOf(base) : input.kind;
   const warranties = new Map(base?.warranties.map((warranty) => [warranty.id, warranty]));
   for (const entered of accepts(kind, 'warranties') ? input.warranties : []) {
+    if (isUnfinished(entered, base)) return null;
     if (entered.term === 'none') {
       warranties.delete(entered.id);
       continue;
     }
     const warranty = toWarranty(entered);
     if (!warranty || !isDateOrBlank(entered.startsOn)) return null;
-    const kept = omit(warranties.get(entered.id), 'startsOn', 'months', 'endsOn');
+    const kept = omit(
+      warranties.get(entered.id),
+      ...['name', 'maker', 'model', 'startsOn', 'months', 'endsOn'],
+    );
     warranties.set(entered.id, { ...kept, ...warranty });
   }
+  if (warranties.size > Math.max(MAX_WARRANTIES, base?.warranties.length ?? 0)) return null;
   if (!isDateOrBlank(input.purchasedOn)) return null;
   const purchasedOn = parseCalendarDate(input.purchasedOn);
   const price = parsePrice(input.price);
@@ -456,7 +491,7 @@ function firstStockMistake({ stock, today }: FirstEntries): 'stock' | 'stockUnit
  */
 export function firstMistake(
   input: ProductInput,
-  before?: Pick<Product, 'standard' | 'schedule' | 'asset'> | null,
+  before?: Pick<Product, 'standard' | 'schedule' | 'asset' | 'warranties'> | null,
 ): {
   readonly item:
     | 'name'
@@ -470,6 +505,7 @@ export function firstMistake(
     | 'purchasedOn'
     | 'startsOn'
     | 'endsOn'
+    | 'term'
     | 'price'
     | 'note'
     | 'siteUrl'
@@ -508,6 +544,7 @@ export function firstMistake(
   if (!isDateOrBlank(dueOn)) return { item: 'dueOn' };
   if (!isDateOrBlank(input.purchasedOn)) return { item: 'purchasedOn' };
   for (const warranty of input.warranties) {
+    if (isUnfinished(warranty, before)) return { item: 'term', id: warranty.id };
     if (warranty.term === 'none') continue;
     if (!isDateOrBlank(warranty.startsOn)) return { item: 'startsOn', id: warranty.id };
     if (!toWarranty(warranty)) return { item: 'endsOn', id: warranty.id };

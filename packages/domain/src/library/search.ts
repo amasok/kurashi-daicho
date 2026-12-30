@@ -10,6 +10,7 @@ const TO_KATAKANA = 0x60;
 /** 探すときに比べる形にする。製品 1 つにつき 1 度だけ作り、メモリだけに置く */
 export function searchKeys(product: Product | NewerProduct): string[] {
   const {
+    warranties,
     name,
     nickname,
     maker,
@@ -35,6 +36,7 @@ export function searchKeys(product: Product | NewerProduct): string[] {
     ...[name, nickname, maker, model, place, note, siteUrl?.slice('https://'.length)],
     KINDS[kindOf(product)].name,
     ...[...deadlines, ...payments, ...care, ...documentsInUse(product)].map((item) => item.name),
+    ...warranties.flatMap((warranty) => [warranty.name, warranty.maker, warranty.model]),
     disposalOf(product)?.to,
     disposalOf(product)?.note,
     ...bought,
