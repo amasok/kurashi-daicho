@@ -93,7 +93,10 @@ const REACHED: Readonly<Record<ToolName, RegExp>> = {
 
 describe('起動のときの予行', () => {
   it('どの道具も、予行するか、しないわけを書いてある', () => {
-    const skipped = TOOL_NAMES.filter((name) => 'skipped' in factsOf(name).rehearsal);
+    const skipped = TOOL_NAMES.filter((name) => {
+      const { rehearsal } = factsOf(name);
+      return 'skipped' in rehearsal && rehearsal.skipped.trim() !== '';
+    });
     expect([...REHEARSALS.map(({ name }) => name), ...skipped].sort()).toEqual(
       [...TOOL_NAMES].sort(),
     );

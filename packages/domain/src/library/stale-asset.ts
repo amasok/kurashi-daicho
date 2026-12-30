@@ -37,9 +37,9 @@ const isOld = (checkedAt: number, now: number): boolean =>
 export const isKeptPriced = (product: AnyProduct): boolean =>
   product.asset !== undefined &&
   accepts(kindOf(product), 'asset') &&
-  holdsAny(product) &&
   product.disposedOn === undefined &&
-  product.deletedAt === undefined;
+  product.deletedAt === undefined &&
+  holdsAny(product);
 
 /**
  * 古いか、まだ入っていないもの。手放したものと、持ち分のないものには、何もない。
