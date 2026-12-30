@@ -51,7 +51,7 @@ export function StaleAssetsScreen({
                       </span>
                     </div>
                     <strong className="days-left" data-soon="true">
-                      {last ? `${String(last.days)} 日前` : 'まだ'}
+                      {last ? (last.days > 0 ? `${String(last.days)} 日前` : '1 日以内') : 'まだ'}
                     </strong>
                     <Icon name="forward" size={20} />
                   </navigation.Link>
@@ -115,8 +115,8 @@ export function StaleAssetsScreen({
         )}
         {count === 0 && state.complete && <p className="text">更新が要るものは、ありません。</p>}
         <p className="aside">
-          押すと、値段を入れられます。値段は、確かめてから 1
-          日たつと、またここに出ます。値段が同じでも、入れ直せば確かめたことになります。
+          押すと、値段を入れられます。値段は、確かめてから 18
+          時間たつと、またここに出ます。値段が同じでも、入れ直せば確かめたことになります。
         </p>
         {count > 0 && (
           <section className="section">

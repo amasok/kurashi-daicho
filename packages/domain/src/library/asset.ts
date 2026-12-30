@@ -259,12 +259,15 @@ export function quoteToCompare(
 export const assetPriceOf = (product: Priced, today: CalendarDate): number | undefined =>
   isAtPar(product.asset) ? PAR : latestQuote(product, today)?.price;
 
-/** 値段を、確かめてから古いとみなすまで (ミリ秒) */
-const QUOTE_LIFETIME = 24 * 60 * 60 * 1000;
+/**
+ * 値段を、確かめてから古いとみなすまで (ミリ秒)。毎日同じころに更新するとき、前の日より少し早くても漏れないように、
+ * 1 日より短くする
+ */
+const QUOTE_LIFETIME = 18 * 60 * 60 * 1000;
 
 /**
  * もう一度、値段を確かめるか。日付ではなく、確かめた時刻で決める。
- * 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、1 日以上先のものも古いとみなす
+ * 時計の進んだ端末で入れたものが、いつまでも新しく見えないように、18 時間以上先のものも古いとみなす
  */
 export const isStaleQuote = ({ checkedAt }: Pick<Quote, 'checkedAt'>, now: number): boolean =>
   Math.abs(now - checkedAt) >= QUOTE_LIFETIME;

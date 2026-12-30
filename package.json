@@ -17,7 +17,7 @@
     "build": "npm run build -w @torisetsu/web",
     "typegen": "npm run typegen -w @torisetsu/worker",
     "typecheck": "npm run typegen && npm run typecheck --workspaces && tsc -p tsconfig.json",
-    "lint": "npm run typegen && eslint . && npm run lint:deps",
+    "lint": "npm run typegen && eslint . --concurrency 3 && npm run lint:deps",
     "lint:deps": "depcruise --config .dependency-cruiser.mjs apps packages",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -277,9 +277,12 @@ describe('値段の更新が要るもの', () => {
   const checked = (name: string, ago: number, more: Partial<ProductEntry> = {}) =>
     entry(name, { quotes: [quote(100, '2026-12-20', NOW - ago)], lots: [lot(null, 1)] }, more);
 
-  it('ちょうど 24 時間から古い。時計の進んだ端末で入れたものも、残し続けない', () => {
+  const LIFETIME = 18 * 60 * 60 * 1000;
+  it('ちょうど 18 時間から古く、毎日少し早く確かめても漏れない。時計の進んだ端末で入れたものも、残し続けない', () => {
     expect(
-      [DAY - 1, DAY, -DAY + 1, -DAY].map((ago) => isStaleQuote(quote(1, '', NOW - ago), NOW)),
+      [LIFETIME - 1, LIFETIME, -LIFETIME + 1, -LIFETIME].map((ago) =>
+        isStaleQuote(quote(1, '', NOW - ago), NOW),
+      ),
     ).toEqual([false, true, false, true]);
   });
 

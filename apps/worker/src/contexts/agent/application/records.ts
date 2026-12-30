@@ -160,6 +160,13 @@ export async function openPriced(
   return refusesAssets(session) && !isListed(product, today) ? 'not-found' : product;
 }
 
+/**
+ * 持ち分と入った配当も使ってよい記録。`PricedProduct` から外した項目を読むときは、必ずここを通る
+ * @returns 値段の更新だけのトークンなら undefined
+ */
+export const wholeOf = (session: AgentSession, product: PricedProduct): Product | undefined =>
+  refusesAssets(session) ? undefined : product;
+
 /** 値段などが古くなったら、`list_stale_assets` が返すものか */
 const isListed = (product: Product, today: CalendarDate): boolean =>
   isKeptPriced(product) || pastDates(product, today).length > 0;

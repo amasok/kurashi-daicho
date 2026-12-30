@@ -2314,11 +2314,51 @@ export const listStaleAssetsArgumentsSchema = z.strictObject(
   '使える引数は cursor だけです',
 );
 
+/** 使う前提・使わない・メモは、人が決めるので受け取らない。`kind` を替えると、人が決めた額の意味が変わる */
+const FOUND_BENEFIT =
+  'benefits の 1 つずつは id・name・kind・months・steps・cap・valueChecked だけで書いてください。直すなら id と、変わった所だけを渡し、kind は渡さないでください。足すなら id と valueChecked を付けずに name・kind・months・steps を渡してください。spend・unused・note と、いまある優待の kind は、人に確かめてから update_product で直してください';
+const foundBenefitsSchema = z
+  .array(
+    z
+      .strictObject(
+        {
+          id: careIdOf(FOUND_BENEFIT).optional(),
+          name: benefitSchemas.name.optional(),
+          kind: benefitSchemas.kind.optional(),
+          months: benefitSchemas.months.optional(),
+          steps: benefitSchemas.steps.optional(),
+          cap: benefitSchemas.cap.optional(),
+          valueChecked: z
+            .boolean('benefits の valueChecked は true か false にしてください')
+            .optional()
+            .describe(
+              '入っている額を変えるとき、券やポイントの額面が変わったと会社の発表で確かめたときだけ true。品物の見積もりでは付けない',
+            ),
+        },
+        FOUND_BENEFIT,
+      )
+      .refine(
+        ({ id, valueChecked, ...fields }) =>
+          id === undefined
+            ? ![fields.name, fields.kind, fields.months, fields.steps].includes(undefined) &&
+              valueChecked === undefined
+            : fields.kind === undefined &&
+              Object.values(fields).some((value) => value !== undefined),
+        FOUND_BENEFIT,
+      ),
+    BENEFITS(MAX_ASSET_CHANGES),
+  )
+  .min(1, BENEFITS(MAX_ASSET_CHANGES))
+  .max(MAX_ASSET_CHANGES, BENEFITS(MAX_ASSET_CHANGES))
+  .describe(
+    `株主優待の、変わったものと新しいものだけ。${String(MAX_ASSET_CHANGES)} 個まで。渡せば、優待を確かめたことにもなる`,
+  );
+
 /** 1 度に更新できる資産の数。開発環境で測った CPU から決めた (docs/assets.md の「1 回の件数」) */
 export const MAX_ASSET_UPDATES = 1;
 const UPDATES = `updates に入れられる資産は、1 回に ${String(MAX_ASSET_UPDATES)} つだけです。いくつもあれば、1 つずつ分けて呼んでください`;
 const UPDATE =
-  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・payoutRatio・profile だけで書き、id と、price・dates・ratePercent・dividends・payoutRatio・profile のどれかを渡してください。price と priceOn は、いつも一緒に渡してください';
+  'updates の 1 つずつは id・currency・price・priceOn・priceChecked・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked だけで書き、id と、price・dates・ratePercent・dividends・paidDividends・payoutRatio・profile・earningsOn・earningsUndecided・benefits・removeBenefitIds・benefitsChecked のどれかを渡してください。price と priceOn は、いつも一緒に、earningsOn と earningsUndecided は片方だけを渡してください。benefits と removeBenefitIds に、同じ id を 2 つ入れないでください';
 
 /** 1 つの資産で、1 度に渡せる、前の日の数。計算の CPU から決めた (docs/assets.md の「1 回の件数」) */
 export const MAX_PAST_DATES = 3;
@@ -2373,6 +2413,35 @@ const pastDatesSchema = z
   .refine((dates) => new Set(dates.map(({ on }) => on)).size === dates.length, PAST_DATES)
   .describe('list_stale_assets の pastDates で頼まれた日の基準価額。古い日から順に渡す');
 
+/** `list_stale_assets` が 1 度に頼む月の数と同じ */
+const MAX_PAID_DIVIDENDS = 3;
+const PAID_DIVIDENDS = `paidDividends は 1 個以上 ${String(MAX_PAID_DIVIDENDS)} 個までの並びにして、同じ月の on を 2 つ入れないでください`;
+const PAID_DIVIDEND = 'paidDividends の 1 つずつは on と amount だけで書き、どちらも渡してください';
+const paidDividendsSchema = z
+  .array(
+    z.strictObject(
+      {
+        on: dateOf('paidDividends の on').describe(
+          '会社が実際に支払った日 (支払開始日)。今日までの日。予定の日は渡さない',
+        ),
+        amount: dividendAmountOf('paidDividends の amount').describe(
+          '1 株 (投資信託は 1 万口) あたりの、税を引く前の実際の額。資産の currency の額。受け取った合計ではない。もらえる日の後に株式分割があれば、分割の前の 1 株の額',
+        ),
+      },
+      PAID_DIVIDEND,
+    ),
+    PAID_DIVIDENDS,
+  )
+  .min(1, PAID_DIVIDENDS)
+  .max(MAX_PAID_DIVIDENDS, PAID_DIVIDENDS)
+  .refine(
+    (paid) => new Set(paid.map(({ on }) => on.slice(0, 7))).size === paid.length,
+    PAID_DIVIDENDS,
+  )
+  .describe(
+    'list_stale_assets の missingDividends で頼まれた、実際に支払われた配当。会社の発表だけで決め、証券口座への入金は確かめなくてよい。まだ支払われていないか、分からなければ渡さない',
+  );
+
 export const updateAssetsArgumentsSchema = z.strictObject(
   {
     updates: z
@@ -2401,8 +2470,30 @@ export const updateAssetsArgumentsSchema = z.strictObject(
                   '変動金利の債券の、次に入る利子の年の利率 (%)。税を引く前。stale に rate があるときだけ渡し、前と同じでも渡す',
                 ),
               dividends: dividendsSchema.optional(),
+              paidDividends: paidDividendsSchema.optional(),
               payoutRatio: payoutRatioSchema.optional(),
               profile: profileSchema.optional(),
+              earningsOn: dateOf('updates の earningsOn')
+                .optional()
+                .describe(
+                  '株だけ。次の決算発表日 (明日から 1 年先まで)。今日の決算がまだ出ていなければ、渡さない',
+                ),
+              earningsUndecided: z
+                .literal(true, 'updates の earningsUndecided は true だけです')
+                .optional()
+                .describe(
+                  '記録してある発表日の決算がもう出ていて、その次の発表日がまだ決まっていないと確かめたときだけ true。会社のことを確かめるときに、また調べる',
+                ),
+              benefits: foundBenefitsSchema.optional(),
+              removeBenefitIds: removedShortSchema('removeBenefitIds', MAX_BENEFITS).describe(
+                '会社が廃止を発表し、もう権利を取れないと確かめた優待の id (「削除」の許可が要る)',
+              ),
+              benefitsChecked: z
+                .literal(true, 'updates の benefitsChecked は true だけです')
+                .optional()
+                .describe(
+                  '優待を調べて、変わっていないか、1 つもないと分かったら true。調べられなかったときは渡さない',
+                ),
             },
             UPDATE,
           )
@@ -2414,16 +2505,34 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               dates,
               ratePercent,
               dividends,
+              paidDividends,
               payoutRatio,
               profile,
+              earningsOn,
+              earningsUndecided,
+              benefits,
+              removeBenefitIds,
+              benefitsChecked,
             }) =>
               (price === undefined) === (priceOn === undefined) &&
               (priceChecked === undefined || price !== undefined) &&
-              [price, dates, ratePercent, dividends, payoutRatio, profile].some(
-                (value) => value !== undefined,
-              ),
+              (earningsOn === undefined || earningsUndecided === undefined) &&
+              [
+                ...[price, dates, ratePercent, dividends, paidDividends, payoutRatio, profile],
+                ...[
+                  earningsOn,
+                  earningsUndecided,
+                  benefits,
+                  removeBenefitIds?.[0],
+                  benefitsChecked,
+                ],
+              ].some((value) => value !== undefined),
             UPDATE,
-          ),
+          )
+          .refine(({ benefits = [], removeBenefitIds = [] }) => {
+            const ids = [...benefits.flatMap(({ id }) => id ?? []), ...removeBenefitIds];
+            return new Set(ids).size === ids.length;
+          }, UPDATE),
         UPDATES,
       )
       .min(1, UPDATES)

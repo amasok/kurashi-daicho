@@ -206,9 +206,13 @@ export const changedItems = (before: Items, after: Items): string[] =>
     (key) => !isEqual(factsOf(itemValue(before, key).value), factsOf(itemValue(after, key).value)),
   );
 
-const CHECKED_AT = ['checkedAt', 'dividendsCheckedAt', 'rateCheckedAt'];
-/** 値段と配当と利率を確かめた時刻を除いた、人に見てもらう中身 */
+/** 確かめた時刻と、公開の予定で、額にも数にも使わない、次の決算発表日 */
+const NOT_FACTS = [
+  ...['checkedAt', 'dividendsCheckedAt', 'benefitsCheckedAt', 'rateCheckedAt'],
+  ...['earningsOn', 'earningsCheckedAt'],
+];
+/** 人に見てもらう中身 */
 function factsOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(value).filter(([name]) => !CHECKED_AT.includes(name)));
+  return Object.fromEntries(Object.entries(value).filter(([name]) => !NOT_FACTS.includes(name)));
 }

@@ -40,7 +40,10 @@ interface Stale {
 const STOCK = {
   kind: 'asset',
   name: 'ほしぞら自動車',
-  asset: { type: 'stock-jp', code: '0000', profile: { text: '車', on: '2026-12-20' } },
+  asset: {
+    ...{ type: 'stock-jp', code: '0000', benefitsCheckedAt: Date.UTC(2026, 11, 20) },
+    profile: { text: '車', on: '2026-12-20' },
+  },
   lots: [
     {
       ...{ id: '000000000001', holder: 'はると', account: 'ひかり証券', wrapper: 'specific' },
