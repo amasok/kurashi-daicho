@@ -27,6 +27,7 @@ import {
   setUp,
 } from './support/mcp.ts';
 import { meteredD1 } from './support/metered.ts';
+import { toolsShownTo } from './support/tools.ts';
 import { comeBack, DAY, remake, requestReset, resetOf, RESTORE } from './support/reset.ts';
 import { captureMail, Server } from './support/client.ts';
 
@@ -387,49 +388,47 @@ describe('引数の間違い', () => {
     const { result } = await (
       await agent.send(LIST)
     ).json<{ result: { tools: { name: string; inputSchema: object }[] } }>();
-    expect(result.tools.map(({ name, inputSchema }) => [name, inputSchema])).toEqual([
-      [
-        'find_products',
-        expect.objectContaining({
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            query: expect.objectContaining({ type: 'string', maxLength: 200 }) as unknown,
-            expiresWithinDays: expect.objectContaining({
-              type: 'integer',
-              minimum: 0,
-              maximum: 36_500,
-            }) as unknown,
-            kind: expect.objectContaining({
-              enum: ['product', 'car', 'home', 'contract', 'supply', 'asset'],
-            }) as unknown,
-            buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
-            careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
-            waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
-            cursor: expect.objectContaining({ type: 'string' }) as unknown,
-          },
-        }),
-      ],
-      ['get_product', expect.objectContaining({ type: 'object', required: ['id'] })],
-      ['add_product', expect.objectContaining({ type: 'object', required: ['name'] })],
-      ['record_purchase', expect.objectContaining({ type: 'object', additionalProperties: false })],
-      ['record_stock', expect.objectContaining({ type: 'object', required: ['quantity'] })],
-      ['record_care', expect.objectContaining({ type: 'object', additionalProperties: false })],
-      ['record_fuel', expect.objectContaining({ type: 'object', additionalProperties: false })],
-      ['record_trade', expect.objectContaining({ type: 'object', required: ['kind', 'quantity'] })],
-      [
-        'record_stock_split',
-        expect.objectContaining({ type: 'object', required: ['on', 'from', 'to'] }),
-      ],
-      ['set_fund_plan', expect.objectContaining({ type: 'object', additionalProperties: false })],
-      ['update_product', expect.objectContaining({ type: 'object', required: ['id', 'version'] })],
-      [
-        'list_stale_assets',
+    const shapes = new Map(result.tools.map(({ name, inputSchema }) => [name, inputSchema]));
+    expect([...shapes.keys()]).toEqual(toolsShownTo({}));
+    for (const [name, shape] of shapes) {
+      expect([name, shape]).toEqual([
+        name,
         expect.objectContaining({ type: 'object', additionalProperties: false }),
-      ],
-      ['update_assets', expect.objectContaining({ type: 'object', required: ['updates'] })],
-      ['update_prices', expect.objectContaining({ type: 'object', required: ['prices'] })],
-    ]);
+      ]);
+    }
+    expect(shapes.get('find_products')).toEqual(
+      expect.objectContaining({
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: expect.objectContaining({ type: 'string', maxLength: 200 }) as unknown,
+          expiresWithinDays: expect.objectContaining({
+            type: 'integer',
+            minimum: 0,
+            maximum: 36_500,
+          }) as unknown,
+          kind: expect.objectContaining({
+            enum: ['product', 'car', 'home', 'contract', 'supply', 'asset'],
+          }) as unknown,
+          buySoon: expect.objectContaining({ type: 'boolean' }) as unknown,
+          careSoon: expect.objectContaining({ type: 'boolean' }) as unknown,
+          waitingForManual: expect.objectContaining({ type: 'boolean' }) as unknown,
+          cursor: expect.objectContaining({ type: 'string' }) as unknown,
+        },
+      }),
+    );
+    for (const [name, required] of [
+      ['get_product', ['id']],
+      ['add_product', ['name']],
+      ['record_stock', ['quantity']],
+      ['record_trade', ['kind', 'quantity']],
+      ['record_stock_split', ['on', 'from', 'to']],
+      ['update_product', ['id', 'version']],
+      ['update_assets', ['updates']],
+      ['update_prices', ['prices']],
+    ] as const) {
+      expect(shapes.get(name)).toMatchObject({ required });
+    }
   });
 });
 

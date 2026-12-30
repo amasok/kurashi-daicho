@@ -2,7 +2,6 @@ import { errorResponseSchema, healthResponseSchema } from '@torisetsu/contract/s
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app/create-app.ts';
-import { rehearseMcp } from '../src/app/rehearse-mcp.ts';
 import { warmUp } from '../src/app/warm-up.ts';
 
 const ORIGIN = 'https://example.com';
@@ -84,26 +83,4 @@ it('起動のときの空の要求は、最後まで通り、ログも出さず�
   const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await expect(warmUp(createApp())).resolves.toBeUndefined();
   expect(logged).not.toHaveBeenCalled();
-});
-
-it('起動のときの MCP の予行は、架空の製品を開くところまで通る', async () => {
-  const found = JSON.stringify(await rehearseMcp('find_products'));
-  expect(found).toContain('warm-up');
-  expect(found).toContain('nextDeadline');
-  // 足すのと直すのは、起動中に作れない乱数の手前まで通る。ここでは乱数を作れるので、最後まで進む
-  expect(JSON.stringify(await rehearseMcp('add_product'))).toContain('added');
-  expect(JSON.stringify(await rehearseMcp('record_purchase', 1))).toMatch(/recorded\W+true/);
-  // 架空の製品は車なので、探し終わる所まで
-  expect(JSON.stringify(await rehearseMcp('record_stock', 1))).toContain('この名前の消耗品は');
-  expect(JSON.stringify(await rehearseMcp('update_product'))).toMatch(/updated\W+true/);
-  expect(JSON.stringify(await rehearseMcp('list_stale_assets', 1))).toMatch(/2700\.5.*2025-12-22/);
-  const updated = JSON.stringify(await rehearseMcp('update_assets', 1));
-  expect(updated).toMatch(/updated\W+true/);
-  expect(updated).not.toContain('ignoredDates');
-  expect(JSON.stringify(await rehearseMcp('update_prices', 1))).toMatch(/written\W+1/);
-  expect(JSON.stringify(await rehearseMcp('record_trade', 1))).toMatch(/recorded\W+true/);
-  expect(JSON.stringify(await rehearseMcp('record_stock_split', 1))).toMatch(/recorded\W+true/);
-  expect(JSON.stringify(await rehearseMcp('set_fund_plan', 1))).toMatch(/set\W+true/);
-  expect(JSON.stringify(await rehearseMcp('find_reminders', 2))).toContain('2026-01-05T07:15');
-  expect(JSON.stringify(await rehearseMcp('add_reminder', 1))).toMatch(/added\W+true/);
 });

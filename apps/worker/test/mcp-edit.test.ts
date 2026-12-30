@@ -17,6 +17,7 @@ import {
   setUp as setUpAdder,
 } from './support/mcp.ts';
 import { meteredD1 } from './support/metered.ts';
+import { toolsShownTo } from './support/tools.ts';
 
 interface Edited {
   readonly updated?: boolean;
@@ -381,48 +382,16 @@ describe('許可', () => {
   };
 
   it.each([
-    [{ canAdd: false, canDelete: false }, []],
-    [
-      { canAdd: true, canDelete: false },
-      [
-        'add_product',
-        'record_purchase',
-        'record_stock',
-        'record_care',
-        'record_fuel',
-        'record_trade',
-        'record_stock_split',
-        'set_fund_plan',
-        'update_product',
-        'list_stale_assets',
-        'update_assets',
-        'update_prices',
-      ],
-    ],
-    [{ canAdd: false, canDelete: true }, ['delete_product']],
-    [
-      { canAdd: true, canDelete: true },
-      [
-        'add_product',
-        'record_purchase',
-        'record_stock',
-        'record_care',
-        'record_fuel',
-        'record_trade',
-        'record_stock_split',
-        'set_fund_plan',
-        'update_product',
-        'delete_product',
-        'list_stale_assets',
-        'update_assets',
-        'update_prices',
-      ],
-    ],
-  ])('%j では、書く道具は %j だけ。ほかは、ない道具と同じに断る', async (permissions, allowed) => {
+    { canAdd: false, canDelete: false },
+    { canAdd: true, canDelete: false },
+    { canAdd: false, canDelete: true },
+    { canAdd: true, canDelete: true },
+  ])('%j では、使えない道具は、ない道具と同じに断る', async (permissions) => {
+    const allowed: readonly string[] = toolsShownTo(permissions);
     const { server, browser, account, register } = await setUp();
     const id = await register();
     const agent = new Agent(server, (await connect(browser, account, permissions)).text);
-    expect(await namesOf(agent)).toEqual(['find_products', 'get_product', ...allowed]);
+    expect(await namesOf(agent)).toEqual(allowed);
     const before = await dump();
     const unknown = await (await agent.call('unknown', {})).text();
     for (const [name, input] of [

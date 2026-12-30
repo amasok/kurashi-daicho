@@ -1,8 +1,8 @@
 import { answerMcp } from '../contexts/agent/http/mcp.ts';
+import { factsOf, type REHEARSALS, REHEARSED_ID as ID } from '../contexts/agent/http/tool-table.ts';
 
 // 起動中は乱数を作れず暗号化できないので、作っておいた暗号文を開く。
 // トークンも保管庫の鍵も 0 だけの 32 バイトで、だれのものでもない
-const ID = '00000000-0000-4000-8000-000000000000';
 const TOKEN = `trs_${'A'.repeat(43)}`;
 const KEY_WRAP =
   'AVFrI7ReNdfSDIC-3dvn3S6JLTEMbhyyVLtMj9PTbHM6zgbm4EO2UGBAjhp-m9GkjclEnwkqU3bZxtVTxA';
@@ -46,81 +46,26 @@ export const REHEARSED_SESSION = {
   notice: undefined,
 } as const;
 
-/** 探すのと足すのは、架空の製品のすべてと比べる */
-const CALLS = {
-  find_products: { query: 'warm', expiresWithinDays: 1000 },
-  add_product: {
-    name: 'rehearsal',
-    kind: 'car',
-    warranties: [{ type: 'maker', months: 12 }],
-    deadlines: [{ name: 'due', action: 'renew', dueOn: '2027-01-31' }],
-    payments: [{ name: 'fee', amount: 1000, every: 12 }],
-    manualUrl: 'https://example.com/a.pdf',
-  },
-  record_purchase: { name: 'rehearsal', price: 100, quantity: 1, createIfMissing: true },
-  record_stock: { name: 'rehearsal', quantity: 1 },
-  record_care: { name: 'rehearsal', task: 'rehearsal', odometer: 1000, createTask: {} },
-  record_fuel: { id: ID, on: '2025-12-31', price: 5000, quantity: 30, odometer: 1000, full: true },
-  // 足すものを渡すと、ID を作る所で終わり、比べるところまで進まない
-  update_product: {
-    ...{ id: ID, version: 1, note: 'rehearsal' },
-    deadlines: [{ id: ID, months: 12 }],
-    payments: [{ id: ID, name: 'rehearsal' }],
-  },
-  list_stale_assets: {},
-  update_assets: {
-    updates: [
-      {
-        ...{ id: ID, price: 2700.5, priceOn: '2026-01-01', payoutRatio: 40, profile: 'rehearsal' },
-        dividends: [
-          { amount: 50, month: 6 },
-          { amount: 50, month: 12 },
-        ],
-        dates: [
-          { on: '2025-11-10', price: 2600 },
-          { on: '2025-12-10', price: 2600 },
-          { on: '2025-12-22', price: 2600, distribution: 50 },
-        ],
-      },
-    ],
-  },
-  update_prices: { prices: [{ id: ID, price: 2701.5, priceOn: '2026-01-01' }] },
-  record_trade: {
-    id: ID,
-    kind: 'buy',
-    on: '2025-12-31',
-    quantity: 10,
-    price: 2700.5,
-    lotId: '000000000001',
-  },
-  record_stock_split: { id: ID, on: '2025-12-30', from: 1, to: 2, checked: true },
-  set_fund_plan: {
-    ...{ id: ID, lotId: '000000000001', pastChecked: true },
-    monthly: { amount: 12_345, day: 5 },
-    reinvest: { day: 20, months: [6, 12] },
-  },
-  find_reminders: { query: 'warm' },
-  add_reminder: { name: 'rehearsal', repeat: 'daily', time: '08:00' },
-} as const;
-
 /** 1 回で読む数 (AGENT_PAGE) より多い。繰り返すほど、JavaScript のエンジンが速い形に直す */
 const REHEARSED_PRODUCTS = 100;
-/** 資産の記録で通す道具 */
-const FOR_ASSETS: readonly string[] = [
-  'list_stale_assets',
-  'update_assets',
-  'update_prices',
-  'record_trade',
-  'record_stock_split',
-  'set_fund_plan',
-];
 
 /**
  * 架空の製品を、開いて比べるところまで通す。DB は呼ばない。足すのと直すのは、乱数を使う所で終わる
- * @param count 開く製品の数
  */
-export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS) {
-  const record = FOR_ASSETS.includes(name) ? ASSET_RECORD : RECORD;
+export function rehearseMcp({
+  name,
+  args,
+  opensMany,
+}: (typeof REHEARSALS)[number]): ReturnType<typeof answerMcp> {
+  const { assets, needs, needsShared = false } = factsOf(name);
+  const count = opensMany ? REHEARSED_PRODUCTS : 1;
+  const record = assets === 'only' || assets === 'prices' ? ASSET_RECORD : RECORD;
+  // 道具ごとに、要る許可だけを足す
+  const session = {
+    ...REHEARSED_SESSION,
+    canDelete: needs === 'canDelete',
+    hasShared: needsShared,
+  };
   const product = { id: ID, version: 1, keyVersion: 1, change: 1, record };
   const reminder = { ...product, record: REMINDER, signal: REMINDER_SIGNAL, doneThrough: null };
   const headers: Record<string, string> = {
@@ -128,11 +73,11 @@ export function rehearseMcp(name: keyof typeof CALLS, count = REHEARSED_PRODUCTS
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
-  const params = { name, arguments: CALLS[name] };
+  const params = { name, arguments: args };
   return answerMcp(
     {
       sessions: {
-        find: () => Promise.resolve(REHEARSED_SESSION),
+        find: () => Promise.resolve(session),
         noteTried: () => Promise.resolve(),
         countCall: () => Promise.resolve('counted'),
         choose: () => Promise.resolve(undefined),

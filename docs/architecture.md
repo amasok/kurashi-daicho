@@ -96,6 +96,15 @@ ui / http ──▶ application ──▶ packages/domain
 
 手元の workerd で、直す前と後を交互に測った 1 回の CPU 時間 (150 回の平均を 2 度。D1 は除く)。`find_products` は 3.7 から 1.5、`update_product` は 4.2 から 1.3、`update_prices` は 4.5 から 1.4、`record_trade` は 5.3 から 2.0 ミリ秒になった。ほかの作業で混んでいたので、比べるためだけの数。起動の予行は、手元の Node.js で 122 から 128 ミリ秒に延びた。開発環境では、まだ測っていない。
 
+### 道具の表
+
+道具の名前・すること (読む・書く・消す)・要る許可・資産との関わり・起動のときの予行の引数は、`contexts/agent/http/tool-table.ts` の 1 つの表に置く。一覧に並ぶ順も、この表で決まる。
+
+- 説明と処理は `tools.ts` に、表と同じ名前で書く。どちらかに書き忘れると、型エラーになる
+- 予行 (`app/rehearse-mcp.ts`・`app/warm-up.ts`) は、表から作る。予行しない道具には、引数の代わりに、そのわけ (`skipped`) を書く。予行が狙った所まで通ることは、`mcp-tool-table.test.ts` が道具ごとに確かめる
+- テストの一覧も、表から作る (`test/support/tools.ts`)。許可を書き間違えると、ほかのテストでは気づけないので、`mcp-tool-table.test.ts` だけは、手で書いた見本と比べる
+- `list_vaults`・`get_product`・`delete_product`・`update_reminder`・`complete_reminder` は、足したときから予行に入っておらず、わけも残っていなかった。手元の Node.js で測ると、入れても起動の予行は 112 ミリ秒のまま (差は 1 ミリ秒ほどで、測るたびの揺れより小さい) なので、いまはすべての道具を通す
+
 ### 2 つのコンテキストをまとめて書くとき
 
 登録では、`identity` のアカウントと `vault` の保管庫を、両方書くか、両方書かないかにする。このときは、各コンテキストが自分の表への書き込みの文を組み立てて返し、`app/` が 1 つの `batch` で流す (`apps/worker/src/app/registration.ts`)。相手の表は直接触らない。鍵をなくしたときの作り直し (同じファイル) と、切り離したアカウントの片付け (`apps/worker/src/app/cleanup.ts`。`library` の使用量も減らす) も同じ形にする。この形は、同時に書かないと壊れる所だけに使う。

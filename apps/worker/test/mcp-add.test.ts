@@ -18,6 +18,7 @@ import {
   setUp,
 } from './support/mcp.ts';
 import { meteredD1 } from './support/metered.ts';
+import { toolsShownTo } from './support/tools.ts';
 
 interface Added {
   readonly added: boolean;
@@ -419,24 +420,8 @@ describe('許可', () => {
       ).json<{ result: { tools: { name: string }[] } }>();
       return result.tools.map(({ name }) => name);
     };
-    expect(await namesOf(viewer)).toEqual(['find_products', 'get_product']);
-    expect(await namesOf(agent)).toEqual([
-      ...['find_products', 'get_product'],
-      ...[
-        'add_product',
-        'record_purchase',
-        'record_stock',
-        'record_care',
-        'record_fuel',
-        'record_trade',
-        'record_stock_split',
-        'set_fund_plan',
-        'update_product',
-        'list_stale_assets',
-        'update_assets',
-        'update_prices',
-      ],
-    ]);
+    expect(await namesOf(viewer)).toEqual(toolsShownTo({ canAdd: false }));
+    expect(await namesOf(agent)).toEqual(toolsShownTo({}));
     const before = await dump();
     const refused = await (await viewer.call('add_product', KETTLE)).text();
     expect(refused).toBe(await (await viewer.call('unknown', KETTLE)).text());

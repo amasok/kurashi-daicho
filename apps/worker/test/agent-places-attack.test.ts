@@ -2,6 +2,7 @@
 import { agentUsesResponseSchema } from '@torisetsu/contract/agent';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { factsOf, type ToolName } from '../src/contexts/agent/http/tool-table.ts';
 import { changeToken, listTokens, stopToken, TOKENS } from './support/agent.ts';
 import { addShared, setUpShared } from './support/agent-shared.ts';
 import { type Browser, captureMail, count } from './support/client.ts';
@@ -59,7 +60,7 @@ const FUND = {
 };
 const DAILY = { repeat: 'daily', time: '07:15' };
 
-type Call = readonly [name: string, input: object, kind: 'read' | 'write' | 'delete'];
+type Call = readonly [name: ToolName, input: object];
 
 /** すべての道具の、成り立つ呼び出し。先に記録を用意する */
 async function everyCall(
@@ -82,31 +83,30 @@ async function everyCall(
   };
   const [edited, done] = [await reminder('水やり'), await reminder('薬')];
   const calls: Call[] = [
-    ['find_products', { query: SECRET }, 'read'],
-    ['get_product', { id: plain }, 'read'],
-    ['list_stale_assets', {}, 'read'],
-    ['find_reminders', {}, 'read'],
-    ['add_product', { name: '架空の炊飯器' }, 'write'],
-    ['record_purchase', { id: supply, price: 100 }, 'write'],
-    ['record_stock', { id: battery, quantity: 2 }, 'write'],
-    ['record_care', { id: care, taskId: OIL }, 'write'],
-    ['record_fuel', { id: care, price: 3400, quantity: 20, odometer: 1300 }, 'write'],
+    ['find_products', { query: SECRET }],
+    ['get_product', { id: plain }],
+    ['list_stale_assets', {}],
+    ['find_reminders', {}],
+    ['add_product', { name: '架空の炊飯器' }],
+    ['record_purchase', { id: supply, price: 100 }],
+    ['record_stock', { id: battery, quantity: 2 }],
+    ['record_care', { id: care, taskId: OIL }],
+    ['record_fuel', { id: care, price: 3400, quantity: 20, odometer: 1300 }],
     [
       'record_trade',
       { id: stock, kind: 'buy', holder: 'はると', on: '2026-12-01', quantity: 1, price: 2000 },
-      'write',
     ],
-    ['set_fund_plan', { id: fund, monthly: { amount: 30_000, day: 10 } }, 'write'],
-    ['update_assets', { updates: [{ id: stock, price: 2700, priceOn: '2026-12-25' }] }, 'write'],
-    ['update_prices', { prices: [{ id: stock, price: 2710, priceOn: '2026-12-25' }] }, 'write'],
-    ['record_stock_split', { id: stock, on: '2027-01-15', from: 1, to: 2, checked: true }, 'write'],
-    ['update_product', { id: plain, version: 1, maker: '架空電機' }, 'write'],
-    ['add_reminder', { ...DAILY, name: '架空の掃除' }, 'write'],
-    ['update_reminder', { id: edited, version: 1, name: '違う文' }, 'write'],
-    ['complete_reminder', { id: done, round: '2026-12-27T07:15' }, 'write'],
-    ['delete_product', { id: removed, version: 1, name: `${SECRET}の扇風機` }, 'delete'],
+    ['set_fund_plan', { id: fund, monthly: { amount: 30_000, day: 10 } }],
+    ['update_assets', { updates: [{ id: stock, price: 2700, priceOn: '2026-12-25' }] }],
+    ['update_prices', { prices: [{ id: stock, price: 2710, priceOn: '2026-12-25' }] }],
+    ['record_stock_split', { id: stock, on: '2027-01-15', from: 1, to: 2, checked: true }],
+    ['update_product', { id: plain, version: 1, maker: '架空電機' }],
+    ['add_reminder', { ...DAILY, name: '架空の掃除' }],
+    ['update_reminder', { id: edited, version: 1, name: '違う文' }],
+    ['complete_reminder', { id: done, round: '2026-12-27T07:15' }],
+    ['delete_product', { id: removed, version: 1, name: `${SECRET}の扇風機` }],
   ];
-  return calls.map(([name, input, kind]) => [name, { ...vault, ...input }, kind]);
+  return calls.map(([name, input]) => [name, { ...vault, ...input }]);
 }
 
 async function toolNames(agent: Agent): Promise<string[]> {
@@ -147,11 +147,11 @@ describe.each([
     server.time = at('2026-12-26 12:00');
     const calls = await everyCall(agent, add, vault);
     server.time = at('2026-12-27 07:20');
-    const names = new Set(calls.map(([name]) => name));
+    const names = new Set<string>(calls.map(([name]) => name));
     expect((await toolNames(agent)).filter((name) => name !== 'list_vaults' && !names.has(name))) //
       .toEqual([]);
     const before = await written();
-    const listed: Call[] = 'vault' in vault ? [['list_vaults', {}, 'read'], ...calls] : calls;
+    const listed: Call[] = 'vault' in vault ? [['list_vaults', {}], ...calls] : calls;
 
     agent.cf = US;
     for (const [name, input] of listed) {
@@ -164,12 +164,12 @@ describe.each([
       "CREATE TRIGGER moved AFTER UPDATE OF calls ON agent_tokens BEGIN UPDATE agent_tokens SET countries = 'US' WHERE id = NEW.id; END",
     );
     try {
-      for (const [name, input, kind] of listed) {
+      for (const [name, input] of listed) {
         await run("UPDATE agent_tokens SET countries = 'JP'");
         const { text, isError } = await agent.result(name, input);
         expect([name, text.includes(SECRET), text.includes('架空の一家')]) //
           .toEqual([name, false, false]);
-        if (kind !== 'read') expect([name, isError]).toEqual([name, true]);
+        if (factsOf(name).effect !== 'read') expect([name, isError]).toEqual([name, true]);
       }
     } finally {
       await run('DROP TRIGGER moved');
@@ -180,12 +180,13 @@ describe.each([
     await run("UPDATE agent_tokens SET countries = 'JP'");
     server.time += DAY;
     const done = { reads: 0, writes: 0, deletes: 0 };
-    for (const [name, input, kind] of calls) {
+    for (const [name, input] of calls) {
+      const { effect } = factsOf(name);
       // 日を進めたので、済ませる回も次の日のもの
       const now = name === 'complete_reminder' ? { ...input, round: '2026-12-28T07:15' } : input;
       const answered = await agent.result(name, now);
       expect([name, answered.isError, answered.text]).toEqual([name, false, expect.any(String)]);
-      done[kind === 'read' ? 'reads' : kind === 'write' ? 'writes' : 'deletes'] += 1;
+      done[`${effect}s`] += 1;
     }
     const today = (await usesOf(browser, id)).filter(({ day }) => day === '2026-12-28');
     expect(today).toEqual([expect.objectContaining(done)]);

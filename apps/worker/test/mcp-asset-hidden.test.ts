@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addShared, allowVault, noticesOf, setUpShared } from './support/agent-shared.ts';
 import { type Agent, rpc } from './support/mcp.ts';
 import { ON } from './support/signals.ts';
+import { toolsWhere } from './support/tools.ts';
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -44,11 +45,7 @@ const toolNames = async (agent: Agent) => {
 };
 
 /** 資産を開く道具。`mcp-assets.test.ts` で確かめる */
-const OPENING = [
-  ...['list_vaults', 'find_products', 'get_product', 'add_product', 'update_product'],
-  ...['delete_product', 'list_stale_assets', 'update_assets', 'update_prices', 'record_trade'],
-  ...['record_stock_split', 'set_fund_plan'],
-];
+const OPENING = ['list_vaults', ...toolsWhere(({ assets }) => assets !== 'none')];
 const FINDS = [
   ['find_products', { kind: 'product' }],
   ['find_products', { kind: 'supply' }],
