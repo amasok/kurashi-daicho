@@ -11,7 +11,7 @@ import {
   Steps,
 } from './parts.tsx';
 
-const FILE_NAME = 'torisetsu-recovery-key.txt';
+const FILE_NAME = 'くらし台帳-復旧キー.txt';
 
 const stepsOf = ({ supportsPasskeys }: Identity) => (supportsPasskeys ? 3 : 2);
 

@@ -235,7 +235,7 @@ export function exportProducts(
         zip.add(LOST_LIST, utf8(`\ufeff${list}\r\n`));
       }
       return {
-        name: `torisetsu-${dayOf(at)}${isSplit ? `-${String(part)}` : ''}.zip`,
+        name: `くらし台帳-${dayOf(at)}${isSplit ? `-${String(part)}` : ''}.zip`,
         blob: zip.finish(),
         result: isLast ? summarize() : null,
       };
