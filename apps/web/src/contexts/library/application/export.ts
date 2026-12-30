@@ -36,7 +36,9 @@ import {
   stocksOf,
   tradeRows,
   warrantyExpiry,
-  type WarrantyType,
+  warrantyLabel,
+  warrantyName,
+  warrantyOf,
   WRAPPER_NAMES,
   unknownPayments,
 } from '@torisetsu/domain/library';
@@ -405,10 +407,6 @@ function toJson({ items, readable }: Folder, paths: Paths): string {
   return JSON.stringify({ products, missing: items.length - readable.length }, null, 2);
 }
 
-const WARRANTY_NAMES: Record<WarrantyType, string> = {
-  maker: 'メーカー保証',
-  extended: '延長保証',
-};
 const DOCUMENT_NAMES: Record<DocumentType, string> = {
   manual: '説明書',
   warranty: '保証書',
@@ -473,7 +471,12 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .map((warranty) => {
         const expiresOn = warrantyExpiry(warranty, product.purchasedOn);
         const period = expiresOn ? `${expiresOn} まで` : `${String(warranty.months ?? 0)} か月`;
-        return `${WARRANTY_NAMES[warranty.type]} ${period}`;
+        // 名前がなければ、メーカーと型番は、もう名前に出ている
+        const { name, maker, model } = warranty;
+        const device = name === undefined ? [] : [maker, model];
+        return [warrantyName(warranty), ...device, period]
+          .flatMap((text) => (text === undefined ? [] : [oneLine(text)]))
+          .join(' ');
       })
       .join('\n'),
     today && deadlineText(nearestDeadline(product, today)),
@@ -491,14 +494,17 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
     product.note,
     product.siteUrl,
     documentsInUse(product)
-      .flatMap(({ type, name, files }) =>
+      .flatMap(({ type, name, files, warrantyId }) =>
         files.map((file) =>
-          `${DOCUMENT_NAMES[type]} ${name} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
+          `${DOCUMENT_NAMES[type]} ${name}${itsWarranty(product, warrantyId)} ${paths.get(`${id} ${file.id}`) ?? ''}`.trimEnd(),
         ),
       )
       .join('\n'),
     linksOf(product)
-      .map(({ type, name, url }) => `${DOCUMENT_NAMES[type]} ${oneLine(name)} ${url}`)
+      .map(
+        ({ type, name, url, warrantyId }) =>
+          `${DOCUMENT_NAMES[type]} ${oneLine(name)}${itsWarranty(product, warrantyId)} ${url}`,
+      )
       .join('\n'),
     product.standard && quantityText(product.standard),
     purchasesOf(product)
@@ -745,6 +751,15 @@ const linesOf = (rows: readonly (readonly [string, string])[]): string =>
 
 const quantityText = ({ quantity, unit = '' }: { quantity: number; unit?: string }): string =>
   `${String(quantity)} ${oneLine(unit)}`.trimEnd();
+
+/** 「（パネルの保証）」。結び付けていなければ空 */
+function itsWarranty(
+  product: Parameters<typeof warrantyOf>[0],
+  warrantyId: string | undefined,
+): string {
+  const warranty = warrantyOf(product, { warrantyId });
+  return warranty ? `（${warrantyLabel(warranty) ?? warrantyName(warranty)}）` : '';
+}
 
 const deadlineText = (deadline: ReturnType<typeof nearestDeadline>): string | undefined =>
   deadline && `${deadline.dueOn} ${oneLine(deadline.name)}`;

@@ -108,6 +108,7 @@ export function LinkForm({
   product,
   start,
   type: firstType = 'manual',
+  choice,
   shared,
   writable,
   onBack,
@@ -120,6 +121,8 @@ export function LinkForm({
   start?: ProductLink;
   /** 足すときに、選んでおく種類 */
   type?: DocumentType;
+  /** 種類の下に出す、結び付ける保証の欄 */
+  choice?: ReactNode;
   /** 共有の保管庫に入れる */
   shared: boolean;
   writable: boolean;
@@ -161,6 +164,7 @@ export function LinkForm({
           }}
         >
           <TypeChoice type={type} onChoose={setType} />
+          {choice}
           <div className="field">
             <label htmlFor={`${id}-url`}>URL</label>
             <input

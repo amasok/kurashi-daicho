@@ -140,7 +140,7 @@ it('大きすぎるときは、いちばん場所を取っている欄を示す'
   const [one, two] = [blankWarranty('maker'), blankWarranty('extended')];
   expect(shorteningText({ note: 'あ'.repeat(500), warranties: [one, two] })).toContain('メモ');
   const many = Array.from({ length: 20 }, () => two);
-  expect(shorteningText({ note: 'あ', warranties: many })).toContain('延長保証');
+  expect(shorteningText({ note: 'あ', warranties: many })).toContain('保証を減らす');
   // 短いメモを減らしても、足しにならない
   expect(shorteningText({ note: 'あ', warranties: [one, two] })).toBe(
     '入れた内容を短くしてください。',

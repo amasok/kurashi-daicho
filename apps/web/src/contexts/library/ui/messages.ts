@@ -77,6 +77,9 @@ import {
   type UrlProblem,
   type Warranty,
   WARRANTY_NAMES,
+  warrantyLabel,
+  warrantyName,
+  warrantyOf,
   WRAPPER_NAMES,
 } from '@torisetsu/domain/library';
 import { bondTexts, holdingText, pricedUnitText } from '../application/asset-input.ts';
@@ -244,6 +247,9 @@ export const monthText = (date: CalendarDate): string =>
   `${String(Number(date.slice(0, 4)))}年${String(Number(date.slice(5, 7)))}月`;
 
 export { WARRANTY_NAMES };
+/** 保証のまとまりの見出し。名前がなければ、種類 */
+export const warrantyTitle = (warranty: Warranty): string =>
+  warrantyLabel(warranty) ?? WARRANTY_NAMES[warranty.type];
 
 export const ACTION_NAMES: Record<DeadlineAction, string> = {
   renew: '手続きして更新する',
@@ -748,7 +754,9 @@ export function shorteningText(product: Sized): string {
   if (files >= 1024 && files > Math.max(long, spare)) return '書類を減らしてください。';
   // ほかの項目が場所を取っている
   if (long + spare < 1024) return '入れた内容を短くしてください。';
-  return long >= spare ? '「メモ」を短くしてください。' : '「延長保証」を減らしてください。';
+  return long >= spare
+    ? '「メモ」を短くしてください。'
+    : '保証を減らすか、保証の名前を短くしてください。';
 }
 
 /** 消すときは、空きがあっても断られることがある */
@@ -774,7 +782,14 @@ function warrantyText(warranty: Warranty): string {
     warranty.endsOn === undefined
       ? monthsText(warranty.months)
       : `${dateText(warranty.endsOn)}まで`;
-  return `${WARRANTY_NAMES[warranty.type]} ${starts}${ends}${noticeText(warranty.notice)}`;
+  const { name, maker, model } = warranty;
+  const device = name === undefined ? [] : [maker, model].filter((text) => text !== undefined);
+  return (
+    linesOf(
+      `${warrantyName(warranty)} ${starts}${ends}`,
+      device.length > 0 && oneLine(device.join(' ')),
+    ) + noticeText(warranty.notice)
+  );
 }
 
 /** 初めの値のままなら、何も出さない */
@@ -807,13 +822,30 @@ type Named = Pick<
   | 'trades'
   | 'tradeSums'
   | 'stockSplits'
->;
+> &
+  Partial<Pick<Product, 'warranties'>>;
 
 /** 重なりの片方の記録と、もう片方の記録 */
 interface Sides {
   readonly own: Named;
   readonly other: Named;
   readonly side: Side;
+}
+
+/** 両方で違うときだけ、どの保証の書類かを書く。片方で消した保証は、もう片方の名前を出す */
+function itsWarrantyText(
+  item: { readonly warrantyId?: string },
+  { own, other }: Sides,
+  opposite: { readonly warrantyId?: string } | undefined,
+): string | undefined {
+  if (!opposite || item.warrantyId === opposite.warrantyId) return undefined;
+  const { warranties = [] } = own;
+  const all = [...warranties, ...(other.warranties ?? [])];
+  const found = warrantyOf(
+    { ...(own.kind !== undefined && { kind: own.kind }), warranties: all },
+    item,
+  );
+  return `保証：${found ? warrantyName(found) : 'なし'}`;
 }
 
 /**
@@ -1177,11 +1209,15 @@ export function sideText(
     }
     case 'document': {
       const document = conflict[side];
-      return document && document.deletedAt === undefined ? document.name : 'なし';
+      return document && document.deletedAt === undefined
+        ? linesOf(document.name, itsWarrantyText(document, sides, conflict[opposite]))
+        : 'なし';
     }
     case 'link': {
       const link = conflict[side];
-      return link ? linkText(link) : 'なし';
+      return link
+        ? linesOf(linkText(link), itsWarrantyText(link, sides, conflict[opposite]))
+        : 'なし';
     }
     case 'deadline': {
       const deadline = conflict[side];

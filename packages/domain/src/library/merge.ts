@@ -264,15 +264,18 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   const aligned = withAlignedSplits(all);
   const { sorted: typed, sortedBy } = withSortedCrypto(aligned) ?? withSortedType(aligned);
   const sorted = withOneCoinUnit(withOneCoinPer(typed), choices);
-  const { base, mine, theirs } = withoutStalePicture(
+  const joining = withoutStalePicture(
     withOneCurrency({ ...sorted, mine: withoutStaleFetch(sorted) }, choices),
   );
+  const { named, joinedBy } = withJoinedNames(joining);
+  const { base, mine, theirs } = named;
   const versions: Versions<Product> = { base: base ?? UNKNOWN, mine, theirs };
   const conflicts: Conflict[] = [];
   /** 知らない項目が重なった所 */
   const overlaps: string[] = [];
 
-  const deletion = mergeDeletion(versions);
+  // 名前をそろえた後の記録で比べると、名前だけを付けた側が、何も直していないように見える
+  const deletion = mergeDeletion({ ...joining, base: joining.base ?? UNKNOWN });
   const deletionChoice = deletion.deletedBy && choiceOf(choices, 'deletion');
   const discarded = deletion.deletedBy !== undefined && deletionChoice === deletion.deletedBy;
   if (deletion.deletedBy && !deletionChoice) {
@@ -480,6 +483,7 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
       return choiceOf(choices, chosen) !== undefined || dropped.includes(key);
     },
     sortedBy,
+    joinedBy,
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
   const merged = withCarriedAgain(
@@ -492,6 +496,66 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
     product: fittedRecord(withinTrades(withinFills(merged, mine, theirs), mine, theirs)),
   };
 }
+
+/** 保証・書類・リンクの中で、ほかの所と別に比べる項目 */
+const JOINED_FIELDS = {
+  warranties: ['name', 'maker', 'model'],
+  documents: ['warrantyId'],
+  links: ['warrantyId'],
+} as const;
+
+/**
+ * 同じ保証の、片方が名前を付け、もう片方が期限か知らせる日を直したら、両方を残す。書類とリンクの、結び付ける保証も
+ * 同じ。片方だけが変えた名前を、3 つの記録に先に入れておき、残りの違いだけを比べる。両方が別の名前にしたものと、
+ * 片方が消したものは、そのままにして人に聞く
+ * @returns `joinedBy` は、保証とリンクの項目の名前ごとの、名前か結び付きを変えた側
+ */
+function withJoinedNames(all: ProductVersions): {
+  readonly named: ProductVersions;
+  readonly joinedBy: ReadonlyMap<string, ReadonlySet<Side>>;
+} {
+  type Item = Fields & { readonly id: string };
+  const joinedBy = new Map<string, Set<Side>>();
+  const { base } = all;
+  if (!base) return { named: all, joinedBy };
+  const versions = { base, mine: all.mine, theirs: all.theirs };
+  const result: Record<keyof typeof versions, Product> = { ...versions };
+  for (const list of ['warranties', 'documents', 'links'] as const) {
+    const listOf = (product: Product) => (product[list] ?? []) as readonly unknown[] as Item[];
+    const [before, theirs] = [base, all.theirs].map(
+      (product) => new Map(listOf(product).map((item) => [item.id, item])),
+    );
+    const settled = new Map<string, Fields>();
+    for (const mine of listOf(all.mine)) {
+      const [old, other] = [before?.get(mine.id), theirs?.get(mine.id)];
+      if (!old || !other || [mine, other].some((item) => isEqual(item, old))) continue;
+      if (isEqual(mine, other) || !isEqual(mine.deletedAt, other.deletedAt)) continue;
+      const fields = JOINED_FIELDS[list].flatMap((name) => {
+        const values = { base: own(old, name), mine: own(mine, name), theirs: own(other, name) };
+        const side = changedSide(values);
+        if (!side) return [];
+        if (list !== 'documents' && !isEqual(values.base, values[side])) {
+          const key = itemKey(list === 'warranties' ? 'warranty' : 'link', mine.id);
+          joinedBy.set(key, (joinedBy.get(key) ?? new Set<Side>()).add(side));
+        }
+        return [[name, values[side]] as const];
+      });
+      settled.set(mine.id, Object.fromEntries(fields));
+    }
+    if (settled.size === 0) continue;
+    for (const side of ['base', 'mine', 'theirs'] as const) {
+      const items = listOf(versions[side]).map((item) => {
+        const fields = settled.get(item.id);
+        return fields ? withoutUndefined({ ...item, ...fields }) : item;
+      });
+      result[side] = { ...result[side], [list]: items };
+    }
+  }
+  return { named: result, joinedBy };
+}
+
+const withoutUndefined = (fields: Fields): Fields =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
 /**
  * 片方だけが、分ける前の「海外株・ETF」を海外株か ETF に選び直していれば、はじめからそうだったとみなして比べる。
@@ -692,12 +756,14 @@ function withoutFetchedChange(product: Product, base: Product): Product {
  * @param product まとめ終わった、ほかの項目
  * @param isSettled 重なりの画面で人が値を見て選んだか、数の上限で外したので、もう確かめなくてよい項目か
  * @param sortedBy 「海外株・ETF」を分け直した側。値は先にそろえてあるので、違いからは分からない
+ * @param joinedBy 保証の名前か、結び付ける保証を変えた側。`sortedBy` と同じく、先にそろえてある
  */
 function mergeAgent(
   { base, mine, theirs }: Versions<Product>,
   product: Product,
   isSettled: (key: string) => boolean,
   sortedBy: Side | undefined,
+  joinedBy: ReadonlyMap<string, ReadonlySet<Side>>,
 ): AgentMark | undefined {
   const latest = (mine.agent?.at ?? -1) > (theirs.agent?.at ?? -1) ? mine.agent : theirs.agent;
   if (!latest) return undefined;
@@ -706,6 +772,7 @@ function mergeAgent(
     if (isSettled(key)) return false;
     if (left.includes(key) && right.includes(key)) return true;
     const [marked, other] = left.includes(key) ? [theirs, mine] : [mine, theirs];
+    if (joinedBy.get(key)?.has(marked === mine ? 'mine' : 'theirs')) return true;
     const wasUnchecked = base !== UNKNOWN && uncheckedItems(base).includes(key);
     const isSorter = sortedBy !== undefined && marked === (sortedBy === 'mine' ? mine : theirs);
     // 元も選び直した形にそろえてあるので、中身の違いには出ない。前から印があれば、エージェントが書いたかを時刻で見る

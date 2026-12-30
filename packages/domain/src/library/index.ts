@@ -605,7 +605,9 @@ export {
   MAX_THUMBNAIL_BYTES,
   MAX_UNIT_LENGTH,
   MAX_VEHICLE_TEXT_LENGTH,
+  MAX_WARRANTIES,
   MAX_WARRANTY_MONTHS,
+  MAX_WARRANTY_TEXT_LENGTH,
   MIN_FILLS,
   MIN_QUANTITY,
   type NewerProduct,
@@ -640,6 +642,12 @@ export {
   nearestWarranty,
   WARRANTY_NAMES,
   warrantyExpiry,
+  type WarrantyGroup,
+  warrantyGroups,
+  warrantyLabel,
+  warrantyName,
+  warrantyOf,
   type WarrantyState,
   warrantyState,
 } from './warranty.ts';
+export { nameWarranty, type WarrantyNames, withWarrantyIds } from './warranty-names.ts';

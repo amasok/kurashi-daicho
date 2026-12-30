@@ -49,6 +49,7 @@ import { Icon, ProductPicture } from './pictures.tsx';
 import { Supply } from './supply.tsx';
 import { VehicleFacts } from './vehicle.tsx';
 import { VaultFacts } from './vault.tsx';
+import { Warranties } from './warranties.tsx';
 import { WaitingNote } from './waiting.tsx';
 
 /** 1 つの製品 */
@@ -122,16 +123,19 @@ export function ProductScreen({
   /** 満期の来た債券。することがあるので、上に出す */
   const isBack = dispose !== false && awaitsReturn(product, today);
   const documents = (
-    <Documents
-      library={library}
-      state={state}
-      online={online}
-      navigation={navigation}
-      entry={entry}
-      disabled={!canEdit}
-      viewOnly={viewOnly}
-      asking={!disposed}
-    />
+    <>
+      <Warranties {...sections} state={state} online={online} />
+      <Documents
+        library={library}
+        state={state}
+        online={online}
+        navigation={navigation}
+        entry={entry}
+        disabled={!canEdit}
+        viewOnly={viewOnly}
+        asking={!disposed}
+      />
+    </>
   );
   return (
     <>

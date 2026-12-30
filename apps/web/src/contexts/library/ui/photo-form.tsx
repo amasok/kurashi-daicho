@@ -8,6 +8,8 @@ import {
   linkHost,
   MAX_TEXT_LENGTH,
   pictureOf,
+  warrantyGroups,
+  warrantyOf,
 } from '@torisetsu/domain/library';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
@@ -47,6 +49,7 @@ import {
 import { PhotoEditor } from './photo-editor.tsx';
 import { Icon } from './pictures.tsx';
 import { Missing } from './product.tsx';
+import { WarrantyChoice } from './warranty-choice.tsx';
 
 /** 並べて見せるだけの写真の、長い辺の画素。大きいまま何枚も広げると、メモリが足りなくなる */
 const PREVIEW_SIDE = 640;
@@ -79,6 +82,8 @@ type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> 
   entry: ProductEntry | null;
   /** 製品の写真を 1 枚だけ選ぶ */
   picture?: boolean;
+  /** はじめに選んでおく、結び付ける保証 */
+  warrantyId?: string | undefined;
 };
 
 /** 書類か、製品の写真を足す。PDF と写真は、別の書類にする */
@@ -115,6 +120,14 @@ export function PhotoForm(props: Props) {
   return <Form {...props} entry={shown} />;
 }
 
+/** その保証の保証書が、もうあるか */
+const hasPaper = (product: ProductEntry['product'], warrantyId: string): boolean =>
+  warrantyGroups(product).some(
+    ({ warranty, documents, links }) =>
+      warranty.id === warrantyId &&
+      [...documents, ...links].some(({ type }) => type === 'warranty'),
+  );
+
 function Form({
   library,
   state,
@@ -122,11 +135,20 @@ function Form({
   writable,
   entry,
   picture = false,
+  warrantyId: firstWarranty,
 }: Props & { entry: ProductEntry }) {
   const { id, product, unsentFiles } = entry;
   const shared = vaultOf(state, entry)?.isPersonal === false;
   const [type, setType] = useState<DocumentType>(() =>
-    hasManual(product) ? 'warranty' : 'manual',
+    (firstWarranty === undefined ? hasManual(product) : !hasPaper(product, firstWarranty))
+      ? 'warranty'
+      : 'manual',
+  );
+  const [chosenWarranty, setWarranty] = useState(firstWarranty);
+  /** 選んでいる間に、ほかで消えた保証には結び付けない */
+  const warrantyId = warrantyOf(product, { warrantyId: chosenWarranty })?.id;
+  const warrantyChoice = !picture && (
+    <WarrantyChoice product={product} chosen={warrantyId} onChoose={setWarranty} />
   );
   /** 打っていなければ、種類の名前にする */
   const [name, setName] = useState<string | null>(null);
@@ -252,6 +274,7 @@ function Form({
           }
         : {
             type,
+            warrantyId,
             name: name ?? DOCUMENT_NAMES[type],
             pages: jpegs,
             ...(pdf && { pdf: { bytes: pdf.bytes, pages: pdf.pages } }),
@@ -282,13 +305,14 @@ function Form({
         title="リンクを貼る"
         product={product}
         type={type}
+        choice={warrantyChoice}
         shared={shared}
         writable={writable}
         onBack={() => {
           setLinking(false);
         }}
         onSave={async (input) => {
-          const found = await library.addLink(id, input);
+          const found = await library.addLink(id, input, warrantyId);
           if (!found && shown()) leave();
           return found;
         }}
@@ -337,6 +361,7 @@ function Form({
           </div>
         )}
         {!picture && <TypeChoice type={type} onChoose={setType} />}
+        {warrantyChoice}
         {picture && !taken && (
           <p className="text">
             {calledName(product)}の写真を 1 枚付けます。一覧で、絵の代わりに出します。

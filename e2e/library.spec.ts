@@ -379,13 +379,16 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
   await add(page, long);
   const product = new URL(page.url()).pathname;
   await pressReady(page, '編集');
-  await button(page, '延長保証を足す').click();
+  await button(page, '保証を足す').click();
+  await page.getByLabel('保証の名前').fill('W'.repeat(40));
   await page.getByLabel('長さ', { exact: true }).selectOption('終わりの日を入れる');
   const soon = await page.evaluate(() => new Date(Date.now() + 5 * 864e5).toISOString());
   await fill(page, { 保証の終わりの日: soon.slice(0, 10) });
-  await page.getByLabel('保証の長さ').selectOption('終わりの日を入れる');
-  await page.getByLabel('保証の終わりの日').first().fill('2099-12-31');
+  await button(page, '保証を足す').click();
+  await page.getByLabel('長さ', { exact: true }).last().selectOption('終わりの日を入れる');
+  await page.getByLabel('保証の終わりの日').last().fill('2099-12-31');
   await pressReady(page, '保存する');
+  // 保証の期限は、保証のまとまりだけに出る
   await expect(page.locator('.deadline')).toHaveCount(2);
 
   const paths = ['/', '/list', product, `${product}/edit`, '/settings'];
@@ -394,7 +397,7 @@ test('どの幅でも、横にはみ出さない', async ({ page }) => {
     for (const path of paths) {
       await page.goto(path);
       await expect(
-        path.endsWith('/edit') ? page.getByLabel('型番') : tab(page, '一覧'),
+        path.endsWith('/edit') ? page.getByLabel('型番', { exact: true }) : tab(page, '一覧'),
       ).toBeVisible();
       if (path === '/list') await page.getByRole('searchbox').fill('w');
       if (!path.startsWith('/settings')) {

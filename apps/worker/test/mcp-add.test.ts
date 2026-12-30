@@ -180,7 +180,7 @@ describe('足す', () => {
       ],
       [{ name: 'a', warranties: [{ type: 'ひみつ', months: 1 }] }, 'type'],
       [{ name: 'a', warranties: [{ type: 'maker', months: 1201 }] }, 'months'],
-      [{ name: 'a', warranties: Array(6).fill({ type: 'maker', months: 1 }) }, '5 個'],
+      [{ name: 'a', warranties: Array(11).fill({ type: 'maker', months: 1 }) }, '10 個'],
       [{ name: 'a', links: [{ ...link, url: 'http://example.com/ひみつ' }] }, 'url'],
       [{ name: 'a', links: [{ ...link, url: 'https://a:ひみつ@example.com/' }] }, 'url'],
       [{ name: 'a', links: [{ ...link, url: 'javascript:alert(1)' }] }, 'url'],

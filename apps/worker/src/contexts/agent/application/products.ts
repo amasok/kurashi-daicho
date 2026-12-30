@@ -16,6 +16,7 @@ import {
   searchKeys,
   sitePictureToFetch,
   warrantyExpiry,
+  warrantyOf,
 } from '@torisetsu/domain/library';
 import type { UsdRate } from '@torisetsu/domain/rates';
 import { assetOf, assetSummary, holdsAsset } from './assets.ts';
@@ -275,20 +276,24 @@ export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate,
     siteUrl,
     picture: pictureStatusOf(product),
     warranties: product.warranties.map((warranty) => {
-      const { id, type, startsOn, months, endsOn } = warranty;
+      const { id, type, name, maker, model, startsOn, months, endsOn } = warranty;
       const expiresOn = warrantyExpiry(warranty, purchasedOn);
-      return { id, type, startsOn, months, endsOn, expiresOn };
+      return { id, type, name, maker, model, startsOn, months, endsOn, expiresOn };
     }),
     ...entriesOf(product, today),
     ...suppliesOf(product, today),
     ...careOf(product, today),
     ...fuelOf(product, today),
     ...assetOf(product, today, rate),
-    documents: documentsInUse(product).map(({ type, name, files }) => ({
+    documents: documentsInUse(product).map(({ type, name, files, warrantyId }) => ({
       type,
       name,
+      warrantyId: warrantyOf(product, { warrantyId })?.id,
       pages: files.reduce((total, { pages }) => total + pages, 0),
     })),
-    links: linksOf(product).map(({ id, type, name, url }) => ({ id, type, name, url })),
+    links: linksOf(product).map(({ id, type, name, url, warrantyId }) => ({
+      ...{ id, type, name, url },
+      warrantyId: warrantyOf(product, { warrantyId })?.id,
+    })),
   };
 }

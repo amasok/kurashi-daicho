@@ -45,7 +45,7 @@ async function addPrice(page: Page, price: string, on: string): Promise<void> {
 test('分割と併合を入れ、前と後を確かめ、予定を消し、取り消す', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await signUp(page, 'e2e-470@example.com');
+  await signUp(page, 'e2e-472@example.com');
   await tab(page, '一覧').click();
   await startNew(page, '資産');
   await fill(page, { 名前: 'ほしぞら自動車', だれのもの: 'はると', '数（株）': '105' });

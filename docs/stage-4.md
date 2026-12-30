@@ -254,7 +254,7 @@
 |---|---|
 | `find_products` | `query`、`expiresWithinDays`、`buySoon` (そろそろ買う消耗品)、`careSoon` (そろそろやることのある車と家)、`waitingForManual`、`cursor` |
 | `get_product` | `id` |
-| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (5 個まで)、`deadlines`、`payments` (ローンなら `loan` も。[stage-6.md](stage-6.md))、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
+| `add_product` | `name` (必須)、`nickname`、`maker`、`model`、`place` (製品の設置場所)、`purchasedOn`、`price`、`note`、`siteUrl`、`warranties` (10 個まで)、`deadlines`、`payments` (ローンなら `loan` も。[stage-6.md](stage-6.md))、`standard` (消耗品の標準の量)、`stock` (家にある量。`quantity`・`unit`・`on`)、`care` (やること。12 個まで)、`vehicle` (車両情報)、`links` (20 個まで)、`manualUrl`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_purchase` | `id` か `name` の片方 (必須)、`price` か `priceUnknown` の片方 (必須)、`on`、`quantity`、`unit`、`shop`、`note`、`createIfMissing`、`notDuplicateOf` (100 個まで)、`cursor` |
 | `record_stock` | `id` か `name` の片方 (必須)、`quantity` (必須。0 もよい)、`unit`、`on`、`cursor` |
 | `record_care` | `id` か `name` の片方と、`taskId` か `task` の片方 (必須)、`on`、`price`、`shop`、`odometer`、`note`、`createTask` (`every`・`unit`・`distance`)、`odometerChecked`、`notDuplicateOf` (30 個まで)、`cursor` |
@@ -268,6 +268,7 @@
 | `set_fund_plan` | `id` か `name`、`lotId` か `holder`・`account`・`wrapper`、`monthly` (`amount`・`day`・`from`・`settlesNextDay` か、`stop`・`from`) と `reinvest` (`day`・`months`・`from` か、`stop`・`from`) の少なくとも片方、`pastChecked`・`cursor` |
 | `delete_product` | `id`、`version`、`name` (いまの名前と同じでなければ断る。見えない文字を落とした形で比べる) |
 
+- 保証には `name`・`maker`・`model` を付けられる。`links` の `warranty` と `manualWarranty` (`manualUrl` と一緒に渡す) で、書類をどの保証のものにするかを、保証の `id` か名前で指す。同じ呼び出しで足す保証は、名前で指す。ないか、同じ名前が 2 つあって決められなければ、何も書かずに断る。いまある保証に名前を付けるのも、いまあるリンクを結び付けるのも、`id` と、その項目だけを渡せばよい。`null` で名前か結び付きを外すには「削除」の許可が要る
 - 保証の終わり (`months` か `endsOn`) は、片方を渡すともう片方と入れ替わる。終わりのない保証は作れない
 - 「追加」だけのトークンでは、空文字・空白・見えない文字だけの値も断る。空の並び (`warranties: []` など) は「何も変えない」になる。許可のないことを 1 つでも混ぜたら、全体を断る
 - 手放した日 (`disposedOn`。契約なら解約した日) は、今日までの日付か、`null` (使っているものに戻す) を渡す。`disposalNote` は解約したときのメモで、契約だけ、`disposedOn` の日付と一緒に渡す。日付を付けることと直すことは「追加」で、`null` は「削除」でできる。支払いを止めた日 (`stoppedOn`) と同じ。`null` は、どうしたか・金額・相手・メモも消す
@@ -285,7 +286,7 @@
 ### 返すもの
 
 - 一覧は、ID・版・名前・呼び名・メーカー・型番・設置場所・購入日・期限・説明書の状態と、6-6 で足した種類・いまの支払いだけ。購入価格とメモは `get_product` だけが返す
-- `get_product` は、保証とリンクの ID も返す。`update_product` で指すため
+- `get_product` は、保証とリンクの ID も返す。`update_product` で指すため。書類とリンクには、結び付けた保証の ID (`warrantyId`) も付ける。その保証が消えていれば付けない
 - 消耗品には、次に買う目安 (`outlook`) を付ける。`get_product` は、標準の量・買った記録 (新しいものから 20 個)・家にある量 (`stocks`)・抜けているかもしれない分 (`stockGap`)・値上がり (`priceRise`) も返す。計算は [supplies.md](supplies.md) の「目安の計算」
 - 車と家には、そろそろやること (`careSoon`。やることの ID・名前・目安の日) を付ける。`get_product` は、やること (`care`) と目安・最後にやった日、やった記録 (`careLog`。新しいものから 20 個)、車なら車両情報 (`vehicle`) も返す。計算は [care.md](care.md) の「目安の計算」。知らせる日 (`notice`) は、期限と同じく、返さず、変えさせない
 - 書類は、種類・名前・ページ数だけ。ファイルの ID と鍵は、どの道具も返さない
