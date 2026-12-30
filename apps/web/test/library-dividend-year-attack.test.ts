@@ -74,6 +74,10 @@ describe('満期の月', () => {
     expect(monthsOf(bond('2026-09-20'), '2026-06-15', 2027).planned).toEqual([]);
   });
 
+  it('来年が満期なら、来年の満期の月の利子まで出す', () => {
+    expect(monthsOf(bond('2027-03-01'), '2026-06-15', 2027).planned).toEqual([3]);
+  });
+
   it('満期を過ぎた後の月は、「記録なし」にもしない', () => {
     expect(monthsOf(bond('2026-03-20'), '2026-12-15', 2026)).toMatchObject({
       ...{ planned: [], unrecorded: [3] },

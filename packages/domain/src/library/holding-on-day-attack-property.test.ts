@@ -25,6 +25,8 @@ const splits = fc.uniqueArray(
   fc.record({
     at: fc.nat({ max: DAYS }),
     ratio: fc.constantFrom([1, 2], [1, 3], [2, 1], [5, 1], [2, 3]),
+    // 当てていない持ち分は、分割の後の数で入れたもの
+    isCounted: fc.boolean(),
   }),
   { maxLength: 2, selector: ({ at }) => at },
 );
@@ -50,9 +52,9 @@ function productOf({ start, boughtAt, events: made, splits: cut }: History) {
   // アメリカの株は、効力の出る日がそのまま値段の日になる
   const stockSplits = cut
     .filter(({ at }) => at > (boughtAt ?? -1))
-    .map(({ at, ratio: [from = 1, to = 1] }, index): StockSplit => ({
+    .map(({ at, ratio: [from = 1, to = 1], isCounted }, index): StockSplit => ({
       ...{ id: careIdOf(500 + index), on: dayAt(at), from, to, done: true },
-      lots: [{ id: LOT }],
+      lots: isCounted ? [{ id: LOT }] : [],
     }));
   const product: Product = {
     ...{ format: 1, kind: 'asset', name: 'ほしぞら海外', asset: { type: 'stock-foreign' } },
@@ -70,10 +72,12 @@ function naive({ product, lot, trades, stockSplits }: ReturnType<typeof productO
       ...{ on: each.on, id: each.id, quantity: each.quantity, from: 1, to: 1 },
       kind: each.kind as 'buy' | 'sell' | 'adjust',
     })),
-    ...stockSplits.map(({ on, id, from, to }) => ({
-      ...{ on, id, from, to, quantity: 0 },
-      kind: 'split' as const,
-    })),
+    ...stockSplits
+      .filter(({ lots }) => lots?.length)
+      .map(({ on, id, from, to }) => ({
+        ...{ on, id, from, to, quantity: 0 },
+        kind: 'split' as const,
+      })),
   ].sort(
     (a, b) => a.on.localeCompare(b.on) || rank[a.kind] - rank[b.kind] || a.id.localeCompare(b.id),
   );
@@ -97,11 +101,15 @@ function naive({ product, lot, trades, stockSplits }: ReturnType<typeof productO
     if (product.lots?.[0]?.boughtOn !== undefined && lot.boughtOn && lot.boughtOn > on) return 0;
     const past = states.filter((state) => state.on <= on);
     const now = past.length > 0 ? past.at(-1)?.after : lot.quantity;
-    const isUnsure = states.some(
-      (state) =>
-        state.on > on &&
-        (state.after === undefined || (state.kind === 'adjust' && state.after !== state.before)),
-    );
+    // 当てていない分割より前の数は、分からない
+    const isBeforeEntry = stockSplits.some((split) => !split.lots?.length && split.on > on);
+    const isUnsure =
+      isBeforeEntry ||
+      states.some(
+        (state) =>
+          state.on > on &&
+          (state.after === undefined || (state.kind === 'adjust' && state.after !== state.before)),
+      );
     return { now, isUnsure };
   };
 }
