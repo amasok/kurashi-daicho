@@ -163,6 +163,11 @@ export const dollarsInYen = (
   usdSen !== undefined && isUsdSen(usdSen)
     ? roundedYen(top * BigInt(usdSen), bottom * 100n)
     : undefined;
+/** 入った配当のように、記録にあるままのドルの額を、その日のレートで円にする */
+export const dollarAmountInYen = (
+  dollars: number,
+  usdSen: number | undefined,
+): number | undefined => dollarsInYen(ratioOf([dollars], []), usdSen);
 /** ドルの額を、セントに四捨五入する */
 export const inCents = ({ top, bottom }: Fraction): number | undefined =>
   roundedYen(top * 100n, bottom);

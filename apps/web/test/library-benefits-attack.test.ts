@@ -51,7 +51,7 @@ const stripped: ProductEntry[] = ENTRIES.map((each) => ({
   ) as unknown as Product,
 }));
 const rowsOf = (entries: ProductEntry[], chosen: readonly Holder[]) =>
-  dividendRows(listAssets(entries, chosen, TODAY, false));
+  dividendRows(listAssets(entries, chosen, TODAY, false, []));
 
 describe('配当だけは、優待のない記録と同じ数', () => {
   it.each<[string, readonly Holder[]]>([
@@ -70,7 +70,7 @@ describe('配当だけは、優待のない記録と同じ数', () => {
     }
     const vaults = [{ id: 'mine', canChange: true }] as unknown as VaultChoice[];
     const rates = (entries: ProductEntry[]) =>
-      highChoices({ entries, vaults, countsBenefits: false }, TODAY).map(
+      highChoices({ entries, vaults, countsBenefits: false }, TODAY, []).map(
         ({ entry: { id }, onCost }) => [id, onCost],
       );
     expect(rates(ENTRIES)).toEqual(rates(stripped));

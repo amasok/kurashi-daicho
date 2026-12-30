@@ -6,7 +6,9 @@ import type { AppLockControl, Identity, View } from '../contexts/identity/index.
 import { IdentityScreens } from '../contexts/identity/ui/identity-screens.tsx';
 import type { Library } from '../contexts/library/index.ts';
 import { HiddenAmountsProvider } from '../contexts/library/ui/amount.tsx';
+import { RatesProvider } from '../contexts/library/ui/rates.tsx';
 import { DEADLINES_PATH, isForm } from '../contexts/library/ui/navigation.ts';
+import type { ShownRates } from '../contexts/rates/index.ts';
 import type { Reminder, Signals } from '../contexts/reminder/index.ts';
 import { Cover, LateCheck } from './cover.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
@@ -34,6 +36,7 @@ export function App({
   updates,
   install,
   amounts,
+  rates,
 }: {
   identity: Identity;
   appLock: AppLockControl;
@@ -45,6 +48,7 @@ export function App({
   updates: Updates | null;
   install: Install;
   amounts: HiddenAmounts;
+  rates: ShownRates;
 }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
   const updateReady = useSyncExternalStore(
@@ -90,20 +94,22 @@ export function App({
   return (
     <HiddenAmountsProvider value={hidden}>
       {view.screen === 'open' ? (
-        <Home
-          key={view.account.accountId}
-          identity={identity}
-          appLock={appLock}
-          library={library}
-          agents={agents}
-          households={households}
-          reminder={reminder}
-          signals={signals}
-          view={view}
-          state={state}
-          install={install}
-          amounts={amounts}
-        />
+        <RatesProvider value={rates}>
+          <Home
+            key={view.account.accountId}
+            identity={identity}
+            appLock={appLock}
+            library={library}
+            agents={agents}
+            households={households}
+            reminder={reminder}
+            signals={signals}
+            view={view}
+            state={state}
+            install={install}
+            amounts={amounts}
+          />
+        </RatesProvider>
       ) : view.screen === 'starting' ||
         view.screen === 'closed' ||
         view.screen === 'unreachable' ? (

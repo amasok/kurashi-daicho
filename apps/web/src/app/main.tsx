@@ -7,6 +7,7 @@ import { watchHiddenAmounts } from './hidden-amounts.ts';
 import { watchInstall } from './install.ts';
 import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
+import { showRates } from '../contexts/rates/index.ts';
 import './styles.css';
 
 // 招待の秘密を、ほかの何よりも先にアドレス欄から消す
@@ -23,10 +24,12 @@ const amounts = watchHiddenAmounts();
 const updates =
   'serviceWorker' in navigator && import.meta.env.PROD ? startServiceWorker(invite !== null) : null;
 
-const { identity, appLock, library, agents, households, reminder, signals } = startApp();
+const { identity, appLock, library, agents, households, reminder, signals, rates } = startApp();
 // 中身を描くより先に、文書から外せるようにする
 guardScreen(appLock, root);
 if (invite !== null) households.receiveFromUrl(invite);
+
+const shownRates = showRates(rates);
 
 createRoot(root).render(
   <StrictMode>
@@ -41,6 +44,7 @@ createRoot(root).render(
       updates={updates}
       install={install}
       amounts={amounts}
+      rates={shownRates}
     />
   </StrictMode>,
 );

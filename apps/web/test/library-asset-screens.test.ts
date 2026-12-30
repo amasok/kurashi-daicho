@@ -297,10 +297,10 @@ describe('精錬分割の入力', () => {
 
 describe('値段と会社のこと', () => {
   it('同じ日なら置き換え、確かめた時刻を付ける。先の日付は断る', async () => {
-    expect(toQuote({ on: '2026-12-29', price: '1' }, TODAY)).toBe('on');
-    expect(toQuote({ on: TODAY, price: '' }, TODAY)).toBe('price');
+    expect(toQuote({ on: '2026-12-29', price: '1' }, STOCK, TODAY)).toBe('on');
+    expect(toQuote({ on: TODAY, price: '' }, STOCK, TODAY)).toBe('price');
     const { held, entries } = device(asset({ quotes: [{ on: TODAY, price: 1, checkedAt: 1 }] }));
-    const quote = toQuote({ on: TODAY, price: '2,650.5' }, TODAY);
+    const quote = toQuote({ on: TODAY, price: '2,650.5' }, STOCK, TODAY);
     if (typeof quote === 'string') throw new Error(quote);
     expect(await entries.addQuote('p', quote)).toBeNull();
     const [seen] = held.product.quotes ?? [];

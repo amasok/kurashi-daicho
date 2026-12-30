@@ -1,5 +1,6 @@
 import type { Bytes } from '@torisetsu/crypto';
 import {
+  type Asset,
   assetTypeName,
   careLogOf,
   DISPOSAL_NAMES,
@@ -22,7 +23,8 @@ import {
   parseCalendarDate,
   payingOf,
   type Product,
-  PRODUCT_FORMAT,
+  isDollar,
+  isKnownFormat,
   type ProductDocument,
   type ProductFile,
   purchasesOf,
@@ -36,6 +38,7 @@ import {
 import { bondTexts, holdingText, pricedUnitText } from './asset-input.ts';
 import { benefitName, benefitTexts, benefitMonths } from './benefit-input.ts';
 import { planTexts, settlementTexts } from './plan-input.ts';
+import { usdRateText } from './price.ts';
 import { tradeName } from './trade-input.ts';
 import { careNameOf, intervalTexts } from './care-input.ts';
 import { contentMark } from './held.ts';
@@ -569,14 +572,14 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .join('\n'),
     [...(product.quotes ?? [])]
       .sort((a, b) => (a.on < b.on ? -1 : 1))
-      .map(({ on, price }) => `${on} ${pricedUnitText(product.asset)} ${String(price)} 円`)
+      .map(({ on, price }) => `${on} ${unitPriceText(product.asset, price)}`)
       .join('\n'),
     [...(product.dividends ?? [])]
       .sort((a, b) => a.month - b.month)
       .map(({ amount, month, holdUntil }) =>
         [
           `${String(month)}月ごろ`,
-          `${pricedUnitText(product.asset)} ${String(amount)} 円`,
+          unitPriceText(product.asset, amount),
           holdUntil !== undefined && `${oneLine(holdUntil)} まで持つ`,
         ]
           .filter(Boolean)
@@ -588,8 +591,8 @@ function toCsv({ name: vault, readable }: Folder, paths: Paths, at: Date): strin
       .map(({ on, amount, received }) =>
         [
           on,
-          `${pricedUnitText(product.asset)} ${String(amount)} 円`,
-          received !== undefined && `手取り ${String(received)} 円`,
+          unitPriceText(product.asset, amount),
+          received !== undefined && `手取り ${moneyText(product.asset, received)}`,
         ]
           .filter(Boolean)
           .join(' '),
@@ -626,14 +629,24 @@ const withoutUnknownMoney = <T extends Product | NewerProduct>(product: T): T =>
         benefits: [],
       }
     : product;
-const hasUnknownMoney = ({ kind, format }: Product | NewerProduct) =>
-  kind === 'asset' && format !== PRODUCT_FORMAT;
+const hasUnknownMoney = (product: Product | NewerProduct) =>
+  product.kind === 'asset' && !isKnownFormat(product);
+
+/** ドル建ての額は、円にしない。その日のレートで変わり、開くたびに合わなくなるため */
+const moneyText = (asset: Asset | undefined, amount: number): string =>
+  `${String(amount)} ${isDollar(asset) ? 'ドル' : '円'}`;
+const unitPriceText = (asset: Asset | undefined, price: number): string =>
+  `${pricedUnitText(asset)} ${moneyText(asset, price)}`;
+/** 買った日か、売った日のレート */
+const usdSenText = (asset: Asset | undefined, sen: number | undefined): string | false =>
+  isDollar(asset) && sen !== undefined && `1 ドル ${usdRateText(sen)} 円`;
 
 const assetText = ({ asset }: Pick<Product, 'asset'>): string => {
   if (!asset) return '';
   const { code, sector, region, purity, profile, highDividend, payoutRatio } = asset;
   return [
     assetTypeName(asset),
+    isDollar(asset) && 'ドル建て',
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)} %`,
@@ -652,12 +665,13 @@ function tradeTexts(
 ): string[] {
   const { asset } = product;
   const priceOf = (name: string, price: number | undefined) =>
-    price !== undefined && `${name} ${pricedUnitText(asset)} ${String(price)} 円`;
+    price !== undefined && `${name} ${unitPriceText(asset, price)}`;
   const { holder, account } = start;
   const owner = [holder, account].flatMap((text) => (text === undefined ? [] : [oneLine(text)]));
   return tradeRows(product, start)
     .reverse()
-    .map(({ item, gain }) => {
+    .map(({ item, gain, dollarGain }) => {
+      const difference = isDollar(asset) ? dollarGain && dollarGain / 100 : gain;
       const parts =
         'trade' in item
           ? [
@@ -667,7 +681,8 @@ function tradeTexts(
               priceOf('値段', item.trade.price),
               priceOf('平均の買値', item.trade.cost),
               item.trade.from === SPLIT_ORIGIN && '精錬分割に出した分',
-              gain !== undefined && `差 ${String(gain)} 円`,
+              usdSenText(asset, item.trade.usdSen),
+              difference !== undefined && `差 ${moneyText(asset, difference)}`,
             ]
           : [
               `${item.sum.from}〜${item.sum.to}`,
@@ -688,9 +703,10 @@ function lotText({ asset }: Pick<Product, 'asset'>, lot: HeldLot): string {
     account !== undefined && oneLine(account),
     wrapper !== undefined && (isKnownWrapper(wrapper) ? WRAPPER_NAMES[wrapper] : oneLine(wrapper)),
     holdingText(asset, lot),
-    cost !== undefined && `買値 ${pricedUnitText(asset)} ${String(cost)} 円`,
+    cost !== undefined && `買値 ${unitPriceText(asset, cost)}`,
+    !lot.isTraded && usdSenText(asset, start.usdSen),
     lot.isTraded &&
-      `(始まりは ${[holdingText(asset, start), start.cost !== undefined && `買値 ${String(start.cost)} 円`].filter(Boolean).join(' ')})`,
+      `(始まりは ${[holdingText(asset, start), start.cost !== undefined && `買値 ${moneyText(asset, start.cost)}`, usdSenText(asset, start.usdSen)].filter(Boolean).join(' ')})`,
     boughtOn !== undefined && `${boughtOn} に買った`,
     shop !== undefined && oneLine(shop),
     split && `${split.on} に ${holdingText(asset, split)}から精錬分割`,

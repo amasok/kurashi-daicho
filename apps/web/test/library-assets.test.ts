@@ -72,7 +72,7 @@ const GOLD = entry('金地金', {
 const UNPRICED = entry('みどり銀行', { lots: [lot('みお', 100, { cost: 1100 })] });
 const ALL = [UNPRICED, FUND, CAR, GOLD];
 const list = (chosen: readonly Holder[] = [], entries = ALL, isHidden = false) =>
-  listAssets(entries, chosen, TODAY, isHidden);
+  listAssets(entries, chosen, TODAY, isHidden, []);
 const choice = (holders: readonly Holder[], entries: readonly ProductEntry[] = ALL) =>
   holderChoice({ entries, holders });
 

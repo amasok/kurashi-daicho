@@ -75,7 +75,7 @@ describe('利回りと、だれの分', () => {
         });
       });
       const chosen = HOLDERS.filter(() => next(2) === 0).map((name) => name ?? null);
-      const rows = dividendRows(listAssets(entries, chosen, TODAY, false));
+      const rows = dividendRows(listAssets(entries, chosen, TODAY, false, []));
       const total = totalOfRows(rows);
 
       let [gross, onCost, cost, onValue, value] = [0, 0, 0, 0, 0];
@@ -135,7 +135,7 @@ describe('入力', () => {
       const asset = { type: 'stock-jp', ...(next(2) === 0 && { payoutRatio: -5 }) };
       const before = { ...stock, asset, dividends } as Product;
       const seen = seenDividends(before);
-      const plan = toPlan(planFields(seen), seen);
+      const plan = toPlan(planFields(seen), seen, undefined);
       if (typeof plan === 'string') throw new Error(`${plan} ${JSON.stringify(dividends)}`);
       expect(setDividends(before, plan, 9)).toEqual({
         ...before,

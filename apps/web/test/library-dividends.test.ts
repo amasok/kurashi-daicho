@@ -116,7 +116,7 @@ const FUND = entry('世界の投資信託', { type: 'fund' }, { lots: [lot('そ�
 const GOLD = entry('金地金', { type: 'gold' }, { lots: [lot('はると', 1, { weight: 100 })] });
 const ALL = [FUND, FOOD, ETF, GOLD, BANK, CAR];
 const rowsOf = (chosen: readonly Holder[] = [], entries = ALL, isHidden = false) =>
-  dividendRows(listAssets(entries, chosen, TODAY, isHidden));
+  dividendRows(listAssets(entries, chosen, TODAY, isHidden, []));
 const names = (rows: readonly { readonly entry: ProductEntry }[]) =>
   rows.map(({ entry }) => entry.id);
 
@@ -220,6 +220,7 @@ describe('一覧の並び', () => {
     const found = highChoices(
       { entries, vaults: [vault('mine', true), vault('theirs', false)], countsBenefits: true },
       TODAY,
+      [],
     );
     expect(names(found).sort()).toEqual([FUND, FOOD, ETF, BANK, CAR].map(({ id }) => id).sort());
     expect(found.find(({ entry }) => entry === FUND)).toMatchObject({
@@ -307,7 +308,11 @@ describe('入力', () => {
     const later = { ...pay(45, 12, '09-28'), notice: [30] };
     const seen = { dividends: [pay(45, 6, '03-29'), later] };
     const fields = planFields(seen);
-    const plan = toPlan({ ...fields, rounds: withRounds(withRounds(fields.rounds, 1), 2) }, seen);
+    const plan = toPlan(
+      { ...fields, rounds: withRounds(withRounds(fields.rounds, 1), 2) },
+      seen,
+      undefined,
+    );
     if (typeof plan === 'string') throw new Error(plan);
     expect(plan.dividends[1]).toMatchObject({ id: later.id, month: 12, notice: [30] });
   });
@@ -317,7 +322,7 @@ describe('入力', () => {
       dividends: [{ ...pay(1, 1, '01-31'), notice: [] }, pay(1, 7, '07-31')],
     };
     const save = (notifies: boolean) => {
-      const plan = toPlan({ ...planFields(seen), notifies }, seen);
+      const plan = toPlan({ ...planFields(seen), notifies }, seen, undefined);
       return typeof plan === 'string' ? plan : plan.dividends.map(({ notice }) => notice);
     };
     expect(save(true)).toEqual([[], undefined]);
@@ -327,7 +332,7 @@ describe('入力', () => {
   it('決まりに合わない欄の名前を返す', () => {
     const round = { amount: '45', holdUntil: '3月29日', month: '6' };
     const plan = (part: object, more = {}) =>
-      toPlan({ ...blank, rounds: [round, { ...round, ...part }], ...more }, {});
+      toPlan({ ...blank, rounds: [round, { ...round, ...part }], ...more }, {}, undefined);
     expect(plan({ amount: '0' })).toBe('1 amount');
     expect(plan({ amount: '' })).toBe('1 amount');
     expect(plan({ holdUntil: '2月30日' })).toBe('1 holdUntil');
@@ -348,7 +353,7 @@ describe('入力', () => {
       { ...pay(1, 1, '01-31'), notice: [] },
     ];
     const seen = { dividends, payoutRatio: -5 };
-    const plan = toPlan(planFields(seen), seen);
+    const plan = toPlan(planFields(seen), seen, undefined);
     if (typeof plan === 'string') throw new Error(plan);
     expect(plan.payoutRatio).toBe(-5);
     const byMonth = [...plan.dividends].sort((a, b) => b.month - a.month);
@@ -357,12 +362,12 @@ describe('入力', () => {
 
   it('入った額は、今日までの日付で、手取りはなくてもよい', () => {
     const input = { on: '2026-12-04', amount: '42.5', received: '' };
-    expect(toDividendRecord('x', input, TODAY)).toEqual({
+    expect(toDividendRecord('x', input, undefined, TODAY)).toEqual({
       ...{ id: 'x', on: '2026-12-04', amount: 42.5, received: undefined },
     });
-    expect(toDividendRecord('x', { ...input, on: '2026-12-30' }, TODAY)).toBe('on');
-    expect(toDividendRecord('x', { ...input, amount: '0' }, TODAY)).toBe('amount');
-    expect(toDividendRecord('x', { ...input, received: '1.5' }, TODAY)).toBe('received');
+    expect(toDividendRecord('x', { ...input, on: '2026-12-30' }, undefined, TODAY)).toBe('on');
+    expect(toDividendRecord('x', { ...input, amount: '0' }, undefined, TODAY)).toBe('amount');
+    expect(toDividendRecord('x', { ...input, received: '1.5' }, undefined, TODAY)).toBe('received');
     expect(recordFields(undefined, TODAY)).toEqual({ on: TODAY, amount: '', received: '' });
   });
 });

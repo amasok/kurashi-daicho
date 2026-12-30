@@ -21,7 +21,8 @@ import {
   takesBenefits,
   yieldsWithBenefits,
 } from '@torisetsu/domain/library';
-import { type AssetList, listAssets } from './assets.ts';
+import type { UsdRate } from '@torisetsu/domain/rates';
+import { type AssetList, isInDollars, listAssets } from './assets.ts';
 import { isInUse, type LibraryState, type ProductEntry, vaultOf } from './state.ts';
 
 // 配当の予定と、利回りの一覧 (docs/assets.md の A-3)。額の計算は domain の `dividend.ts`。持ち分は、選んだ人の
@@ -38,6 +39,8 @@ export interface DividendRow {
   readonly lots: readonly { readonly lot: HeldLot; readonly dividend: LotDividend }[];
   /** 現金の配当だけの合計 */
   readonly total: DividendTotal;
+  /** ドル建てだけ。1 年分のドル (セント)。税を引く前 */
+  readonly dollars: number | undefined;
   /** 選んだ人の持ち分でもらえる、株主優待 */
   readonly benefits: BenefitYear;
   /** 優待も入れた利回りに使う持ち分。配当の予定がなくても、優待があれば入る */
@@ -47,13 +50,14 @@ export interface DividendRow {
 }
 
 /** 選んだ人が持っている、金でないもの。配当の予定のないものも入る */
-export const dividendRows = ({ rows, today }: AssetList): DividendRow[] =>
+export const dividendRows = ({ rows, today, dollar }: AssetList): DividendRow[] =>
   rows
     .filter(({ entry, lots }) => paysDividends(entry.product) && lots.length > 0)
     .map(({ entry, lots, figures }) => {
       const held = lots.map((lot, index) => {
         const figure = figures[index] ?? { value: undefined, cost: undefined };
-        return { lot, figures: figure, dividend: lotDividend(entry.product, lot, figure, today) };
+        const dividend = lotDividend(entry.product, lot, figure, today, dollar?.rate?.sen);
+        return { lot, figures: figure, dividend };
       });
       const found = held.flatMap(({ lot, dividend }) => (dividend ? [{ lot, dividend }] : []));
       const benefits = benefitYear(entry.product, lots);
@@ -61,6 +65,9 @@ export const dividendRows = ({ rows, today }: AssetList): DividendRow[] =>
         entry,
         lots: found,
         total: dividendTotal(found.map(({ dividend }) => dividend)),
+        dollars: isInDollars(entry)
+          ? found.reduce((all, { dividend }) => all + (dividend.dollars ?? 0), 0)
+          : undefined,
         benefits,
         yields: yieldsWithBenefits(benefits, held),
         isHigh: entry.product.asset?.highDividend === true,
@@ -289,6 +296,7 @@ export interface HighChoice {
 export function highChoices(
   state: Pick<LibraryState, 'entries' | 'vaults' | 'countsBenefits'>,
   today: CalendarDate,
+  rates: readonly UsdRate[],
 ): HighChoice[] {
   const can = state.entries.filter(
     (entry) =>
@@ -300,7 +308,7 @@ export function highChoices(
   );
   const { counts } = benefitChoice(state);
   const planned = new Map(
-    dividendRows(listAssets(can, [], today, true)).map((row) => {
+    dividendRows(listAssets(can, [], today, true, rates)).map((row) => {
       const counted = countedLots(row, counts);
       return [row.entry.id, { onCost: dividendTotal(counted).onCost, count: counted.length }];
     }),

@@ -70,6 +70,7 @@ const entry = (product: Product): ProductEntry => ({
 });
 const fields = (part = {}) => ({
   ...{ kind: 'buy' as const, on: '2026-01-05', quantity: '100', price: '2,000' },
+  usdRate: 'kept' as const,
   ...part,
 });
 const NEW = { id: id(101), lotId: id(1) };
@@ -181,7 +182,7 @@ describe('保存', () => {
     if (typeof plan === 'string') throw new Error(plan);
     expect(await entries.splitLot('p', lot.start, plan)).toBeNull();
     const total = (product: Product) => {
-      const { rows } = listAssets([entry(product)], [], TODAY, false);
+      const { rows } = listAssets([entry(product)], [], TODAY, false, []);
       return rows[0]?.total.cost;
     };
     expect(total(held.product)).toBe(19_000_000);
@@ -208,7 +209,7 @@ describe('見せるもの', () => {
   it('売り切ったものは、資産の一覧と配当から外す。持ち分のないものは残す', () => {
     expect(hasLotOf(sold, [])).toBe(false);
     expect(hasLotOf(asset({ lots: [] }), [])).toBe(true);
-    const list = listAssets([entry(sold)], [], TODAY, false);
+    const list = listAssets([entry(sold)], [], TODAY, false, []);
     expect(list.rows).toEqual([]);
     expect(dividendRows(list)).toEqual([]);
   });
@@ -216,13 +217,13 @@ describe('見せるもの', () => {
   it('いまの数と平均の買値で、評価額と差を出す', () => {
     const quotes = [{ on: TODAY, price: 2500, checkedAt: 1 }];
     const product = asset({ trades: [trade(1)], quotes });
-    expect(listAssets([entry(product)], [], TODAY, false).total).toMatchObject({
+    expect(listAssets([entry(product)], [], TODAY, false, []).total).toMatchObject({
       ...{ value: 500_000, cost: 300_000 },
       gain: { amount: 200_000 },
     });
     // 数が合わなければ、入れずに数える
     const bad = asset({ trades: [trade(1, { kind: 'sell', quantity: 101 })], quotes });
-    expect(listAssets([entry(bad)], [], TODAY, false).total).toMatchObject({ unvalued: 1 });
+    expect(listAssets([entry(bad)], [], TODAY, false, []).total).toMatchObject({ unvalued: 1 });
   });
 
   it('グラフの印は、買った日と売った日。同じ日は 1 つで、数を合わせた日には付けない', () => {

@@ -263,7 +263,7 @@ describe('乱数で作った資産を、別に書いた計算と比べる', () =
         ];
       });
       const items = rows.flatMap((row) => row.items);
-      const list = listAssets(entries, chosen, TODAY, false);
+      const list = listAssets(entries, chosen, TODAY, false, []);
       const at = `seed ${String(seed)}`;
       expect(list.rows.map((row) => row.entry.id).sort(), at).toEqual(
         rows.map((row) => row.id).sort(),
@@ -328,7 +328,7 @@ describe('乱数で作った資産を、別に書いた計算と比べる', () =
       }));
       const shape = (found: ProductEntry[]) => {
         const { options } = holderChoice({ entries: found, holders: [] });
-        const list = listAssets(found, [], TODAY, true);
+        const list = listAssets(found, [], TODAY, true, []);
         return [
           list.rows.map((row) => row.entry.id),
           ...WAYS.map((way) => groupAssets(list, way, options, true).map((group) => group.name)),

@@ -4,7 +4,7 @@ import {
   heldLot,
   oneLine,
   type Product,
-  PRODUCT_FORMAT,
+  isKnownFormat,
   type Round,
   roundTradeId,
 } from '@torisetsu/domain/library';
@@ -93,8 +93,8 @@ function AskedForm({
   });
   // 新しい形の記録は、保存できない
   const filled =
-    typeof answer !== 'string' && product.format === PRODUCT_FORMAT
-      ? fillRounds(product as Product, [answer], today, product.editedAt)
+    typeof answer !== 'string' && isKnownFormat(product)
+      ? fillRounds(product, [answer], today, product.editedAt)
       : undefined;
   const after = filled && 'product' in filled ? filled.product : undefined;
   return (

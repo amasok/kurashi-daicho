@@ -139,7 +139,7 @@ it('NISA を選んでから債券に替えたら、区分の欄へ戻す。前�
 });
 
 describe('まとめ', () => {
-  const list = listAssets([retail, corporate], [], TODAY, false);
+  const list = listAssets([retail, corporate], [], TODAY, false, []);
   const names = (way: AssetWay) =>
     Object.fromEntries(groupAssets(list, way, [], false).map(({ name, value }) => [name, value]));
 
@@ -169,7 +169,7 @@ describe('まとめ', () => {
 });
 
 describe('利子', () => {
-  const rows = dividendRows(listAssets([retail, corporate, stock], [], TODAY, false));
+  const rows = dividendRows(listAssets([retail, corporate, stock], [], TODAY, false, []));
 
   it('満期の月までの利子を、月ごとに出す', () => {
     expect(
@@ -188,7 +188,7 @@ describe('利子', () => {
   });
 
   it('選んだ人の分だけになり、利回りは利率どおりの 1 年分で出す', () => {
-    const mine = dividendRows(listAssets([retail, corporate], ['みお'], TODAY, false));
+    const mine = dividendRows(listAssets([retail, corporate], ['みお'], TODAY, false, []));
     const { total } = listYields(mine, 'all');
     expect(total).toMatchObject({ gross: 8000, yearly: 16_000 });
     expect(total.onCost).toBeCloseTo(16_000 / 1_990_000, 12);
@@ -198,7 +198,11 @@ describe('利子', () => {
     expect(incomeName([stock.product])).toBe('配当');
     expect(incomeName([stock.product, retail.product])).toBe('配当・利子');
     expect([stock, retail].map(({ product }) => incomeOf(product))).toEqual(['配当', '利子']);
-    const found = highChoices({ entries: [retail, stock], vaults, countsBenefits: true }, TODAY);
+    const found = highChoices(
+      { entries: [retail, stock], vaults, countsBenefits: true },
+      TODAY,
+      [],
+    );
     expect(found.map((each) => each.entry.id)).toEqual(['あおぞら自動車']);
   });
 });

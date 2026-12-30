@@ -362,6 +362,10 @@
   flex: 1 1 0;
 }
 
+.asset-lot > .lot-notice {
+  flex-basis: 100%;
+}
+
 .asset-lot > .section-action {
   flex: none;
   margin-left: auto;

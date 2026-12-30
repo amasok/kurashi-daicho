@@ -1,5 +1,6 @@
 import {
   addMonths,
+  type Asset,
   type CalendarDate,
   type Dividend,
   type DividendPlan,
@@ -9,11 +10,12 @@ import {
   holdNoticeOf,
   isDividendAmount,
   isPayoutRatio,
-  isPrice,
+  isReceived,
   MAX_DIVIDENDS,
   parseCalendarDate,
   type Product,
 } from '@torisetsu/domain/library';
+import { currencyIn } from './asset-input.ts';
 import { parseDecimal, parsePrice, parseUnitPrice } from './price.ts';
 
 // 配当の予定と、実際に入った額の入力 (docs/assets.md の A-3)。どれも文字列のまま持つ
@@ -159,7 +161,11 @@ const read = <T>(text: string, shown: string, before: T, parse: (text: string) =
   text === shown ? before : parse(text);
 
 /** @returns 決まりに合わなければ、直してもらう欄。回の欄は「0 amount」のように、番号を付ける */
-export function toPlan(input: PlanFields, seen: SeenDividends): DividendPlan | string {
+export function toPlan(
+  input: PlanFields,
+  seen: SeenDividends,
+  asset: Asset | undefined,
+): DividendPlan | string {
   const dividends: DividendPlan['dividends'][number][] = [];
   const isChanged = input.notifies !== planFields(seen).notifies;
   /** なくしてから、同じ月に足し直したものは、前の予定を直したことにする */
@@ -172,7 +178,9 @@ export function toPlan(input: PlanFields, seen: SeenDividends): DividendPlan | s
     );
     const found =
       again >= 0 ? left.splice(again, 1)[0] : seen.dividends?.find(({ id }) => id === round.id);
-    const amount = read(round.amount, textOf(found?.amount), found?.amount, parseUnitPrice);
+    const amount = read(round.amount, textOf(found?.amount), found?.amount, (text) =>
+      parseUnitPrice(text, currencyIn(asset)),
+    );
     const month = read(round.month, textOf(found?.month), found?.month, (text) =>
       /^\d{1,2}$/.test(text) ? Number(text) : undefined,
     );
@@ -226,17 +234,23 @@ export const recordFields = (
 export function toDividendRecord(
   id: string,
   input: RecordFields,
+  asset: Asset | undefined,
   today: CalendarDate,
   before?: DividendRecord,
 ): DividendRecordInput | keyof RecordFields {
   const on = parseCalendarDate(input.on);
-  const amount = read(input.amount, textOf(before?.amount), before?.amount, parseUnitPrice);
-  const received = read(input.received, textOf(before?.received), before?.received, parsePrice);
+  const amount = read(input.amount, textOf(before?.amount), before?.amount, (text) =>
+    parseUnitPrice(text, currencyIn(asset)),
+  );
+  // 円の手取りは整数だけ。ドルはセントまである
+  const received = read(input.received, textOf(before?.received), before?.received, (text) =>
+    currencyIn(asset) === 'usd' ? parseUnitPrice(text, 'usd') : parsePrice(text),
+  );
   if (!on || (on > today && on !== before?.on)) return 'on';
   if (amount === undefined || !(isDividendAmount(amount) || amount === before?.amount)) {
     return 'amount';
   }
-  const isReceived = isPrice(received) || received === before?.received;
-  if (input.received.trim() !== '' && (received === undefined || !isReceived)) return 'received';
+  const isAccepted = isReceived(asset, received) || received === before?.received;
+  if (input.received.trim() !== '' && (received === undefined || !isAccepted)) return 'received';
   return { id, on, amount, received };
 }

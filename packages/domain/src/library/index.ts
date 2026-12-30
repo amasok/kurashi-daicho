@@ -147,6 +147,7 @@ export {
   ASSET_TYPES,
   assetTotal,
   type DollarFigures,
+  dollarAmountInYen,
   dollarsInYen,
   dollarTotal,
   yieldCostOf,

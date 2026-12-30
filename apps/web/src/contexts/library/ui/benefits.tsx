@@ -14,6 +14,7 @@ import { HistoryRow, SectionHead, type SectionProps } from './entry-sections.tsx
 import { Filter } from './filters.tsx';
 import { HIDDEN_AMOUNT, priceText } from './messages.ts';
 import { benefitPath } from './navigation.ts';
+import { useRatesFor } from './rates.tsx';
 import { yieldText } from './yield-text.ts';
 
 /** 利回りの数のそばに、いつも添える。優待の記録がなければ、分ける意味がないので添えない */
@@ -87,12 +88,13 @@ export function Benefits(props: SectionProps) {
   const { product } = entry;
   const hidden = useAmountsHidden();
   const countText = useCountText();
+  const { rates } = useRatesFor([entry]);
   const benefits = product.benefits ?? [];
   const isGone = isDisposed(entry);
   const canEdit = !disabled && !isGone;
   if (!takesBenefits(product) || (!canEdit && benefits.length === 0)) return null;
-  const [asset] = listAssets([entry], [], today, false).rows;
-  const [row] = isGone ? [] : dividendRows(listAssets([entry], [], today, false));
+  const [asset] = listAssets([entry], [], today, false, rates).rows;
+  const [row] = isGone ? [] : dividendRows(listAssets([entry], [], today, false, rates));
   const isHeld = asset?.lots.some((lot) => !isEmptied(lot)) === true;
   return (
     <section className="section" aria-label="株主優待">
