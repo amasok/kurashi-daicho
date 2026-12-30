@@ -86,7 +86,7 @@ export function AppLockChoice({
       </div>
       {isOn && (
         <fieldset className="role-choice lock-delays">
-          <legend>ほかのアプリから戻ったとき</legend>
+          <legend>ほかのアプリから戻ったとき・読み直したとき</legend>
           <div>
             {LOCK_DELAYS.map((delay) => (
               <label key={delay}>

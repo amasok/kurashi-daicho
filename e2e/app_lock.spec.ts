@@ -25,7 +25,17 @@ const shoot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 };
 
-async function signUpWithPasskey(page: Page, email: string): Promise<string> {
+async function signUpWithPasskey(
+  page: Page,
+  email: string,
+  { keepsNote = false } = {},
+): Promise<string> {
+  if (!keepsNote) {
+    // 読み直しも、新しく開いたのと同じにする (続けて開ける控えを消す)
+    await page.addInitScript(() => {
+      sessionStorage.removeItem('torisetsu-app-lock-left');
+    });
+  }
   await addAuthenticator(page);
   await page.goto('/');
   await enterByEmail(page, email);
@@ -143,6 +153,44 @@ test('離れて 1 分で閉じ、開くと、入力の途中から続けられ�
   // 開いた後は、いつもどおり戻れる
   await travel(page, -1);
   await expect(name).toHaveCount(0);
+});
+
+test('読み直しても、選んだ長さの間は求めない。過ぎるか、閉じた後か、別のタブでは求める', async ({
+  page,
+  context,
+}) => {
+  await signUpWithPasskey(page, 'e2e-479@example.com', { keepsNote: true });
+  await turnOn(page);
+  for (let count = 0; count < 2; count++) {
+    await page.reload();
+    await expect(heading(page, 'ログインと鍵')).toBeVisible();
+  }
+  const other = await context.newPage();
+  await other.goto('/');
+  await hidesContents(other);
+  // 同じタブでも、読み直しでなければ求める
+  await page.goto('/');
+  await hidesContents(page);
+  await press(page, 'パスキーで開く');
+  await openSecurity(page);
+
+  await turn(page, 'hidden');
+  // 1 分前に離れたことにする (偽の時計では、読み直しかどうかも読めなくなる)
+  await page.evaluate(() => {
+    const key = 'torisetsu-app-lock-left';
+    const left = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { at: number };
+    sessionStorage.setItem(key, JSON.stringify({ ...left, at: left.at - 60_000 }));
+  });
+  await page.reload();
+  await hidesContents(page);
+  await page.reload();
+  await hidesContents(page);
+  await press(page, 'パスキーで開く');
+  await expect(heading(page, 'ログインと鍵')).toBeVisible();
+  await page.getByLabel('すぐ').click();
+  await expect(page.getByLabel('すぐ')).toBeChecked();
+  await page.reload();
+  await hidesContents(page);
 });
 
 test('下から出るシートを開いたまま閉じても、同じところから続けられる', async ({ page }) => {
