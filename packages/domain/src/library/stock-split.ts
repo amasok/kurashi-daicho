@@ -1,0 +1,145 @@
+import { businessDaysBefore } from './business-day.ts';
+import { type CalendarDate, daysBetween } from './calendar-date.ts';
+import type {
+  Asset,
+  CarriedFrom,
+  Lot,
+  NewerProduct,
+  Product,
+  Quote,
+  StockSplit,
+  Trade,
+} from './product.ts';
+
+// 株式分割と併合の、読むときの決まり (docs/assets.md の「株式分割・併合」)。足す・直す・消すのは
+// `stock-split-record.ts`。数に当てるのは `holding.ts`、値段に当てるのは `asset.ts`
+
+type AnyProduct = Product | NewerProduct;
+
+const SPLIT_TYPES: readonly string[] = ['stock-jp', 'stock-foreign', 'etf', 'fund'];
+/** 分割と併合を入れられる種類か */
+export const takesStockSplits = (asset: Pick<Asset, 'type'> | undefined): boolean =>
+  asset !== undefined && SPLIT_TYPES.includes(asset.type);
+
+/** 前の版のために書く、売買の写しの印。新しい版は計算に使わない */
+export const SPLIT_COPY_ORIGIN = 'stock-split';
+export const isSplitCopy = ({ from }: Pick<Trade, 'from'>): boolean => from === SPLIT_COPY_ORIGIN;
+
+/** 前の版のために、分割の前の値段を直して書いたものか。後から入れ直したものは、本物 */
+export const isCarriedQuote = ({
+  carried,
+  checkedAt,
+}: {
+  readonly carried?: CarriedFrom | undefined;
+  readonly checkedAt: number;
+}): boolean => carried !== undefined && carried.at === checkedAt;
+
+/** 人かエージェントが入れた値段。入れたときの値のまま */
+export const enteredQuotes = ({ quotes = [] }: Pick<AnyProduct, 'quotes'>): readonly Quote[] =>
+  quotes.some(isCarriedQuote) ? quotes.filter((quote) => !isCarriedQuote(quote)) : quotes;
+
+/** 古い順 */
+export const stockSplitsOf = ({ stockSplits = [] }: Pick<AnyProduct, 'stockSplits'>) =>
+  [...stockSplits].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id < b.id ? -1 : 1));
+
+/** まだ来ていない予定 */
+export const comingSplits = (product: Pick<AnyProduct, 'stockSplits'>): StockSplit[] =>
+  stockSplitsOf(product).filter(({ done }) => !done);
+
+/** 東京で取引するものは、効力が出る日の 2 営業日前の権利落ち日から、値段が分割の後になる */
+const EX_DAYS = 2;
+const isInTokyo = (asset: Asset | undefined): boolean =>
+  asset?.type === 'stock-jp' ||
+  (asset?.type === 'etf' && asset.currency === undefined && !/^[a-z.\s]+$/i.test(asset.code ?? ''));
+
+/** 値段が、分割の後のものになる日 */
+export const splitPriceDay = (
+  { asset }: Pick<AnyProduct, 'asset'>,
+  { on }: Pick<StockSplit, 'on'>,
+): CalendarDate => (isInTokyo(asset) ? businessDaysBefore(on, EX_DAYS) : on);
+
+/** 掛けて割る比率 */
+export interface Ratio {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/**
+ * ある日の値段を、いまの数に掛けられる値段にする比率
+ * @param on 値段の日
+ */
+export function ratiosToHeld(
+  product: Pick<AnyProduct, 'asset' | 'stockSplits'>,
+  on: CalendarDate,
+): Ratio[] {
+  return (product.stockSplits ?? []).flatMap((split): Ratio[] => {
+    const isAfter = on >= splitPriceDay(product, split);
+    if (isAfter === (split.done ?? false)) return [];
+    return [
+      isAfter ? { top: split.to, bottom: split.from } : { top: split.from, bottom: split.to },
+    ];
+  });
+}
+
+/** ある日の値段を、その後の日の値段と比べられるようにする比率 */
+export const ratiosToDay = (
+  product: Pick<AnyProduct, 'asset' | 'stockSplits'>,
+  from: CalendarDate,
+  to: CalendarDate,
+): Ratio[] =>
+  (product.stockSplits ?? []).flatMap((split): Ratio[] => {
+    const day = splitPriceDay(product, split);
+    if (from < day && day <= to) return [{ top: split.from, bottom: split.to }];
+    if (to < day && day <= from) return [{ top: split.to, bottom: split.from }];
+    return [];
+  });
+
+/** その持ち分に当てた分割。古い順 */
+export const splitsOfLot = (
+  product: Pick<AnyProduct, 'stockSplits'>,
+  lot: Pick<Lot, 'id' | 'boughtOn'>,
+): StockSplit[] =>
+  product.stockSplits
+    ? stockSplitsOf(product).filter(
+        (split) =>
+          split.done &&
+          split.lots?.some(({ id }) => id === lot.id) &&
+          // 買った日を、分割の後に直した
+          isBeforeSplit(lot, split),
+      )
+    : [];
+
+/** 買った日が分割より前か、分からない持ち分。いまの数が、分割の前のものとみなす */
+export const isBeforeSplit = (
+  { boughtOn }: Pick<Lot, 'boughtOn'>,
+  { on }: Pick<StockSplit, 'on'>,
+): boolean => boughtOn === undefined || boughtOn < on;
+
+interface ComparedPrice {
+  readonly on: CalendarDate;
+  readonly price: number;
+}
+
+/** 1:2 か 2:1 に近いか。幅は、分割の日の値動きの分 */
+const HALF = { low: 0.45, high: 0.55, days: 31 };
+const TWO_THIRDS = { low: 0.633, high: 0.7, days: 7 };
+/** これより安い日本の株は、1 日に 30 % を超えて動ける */
+const WIDE_MOVES_BELOW = 300;
+
+/**
+ * 記録していない、株式分割か併合かもしれないか。2 倍を超えるか半分に満たないものは、別に確かめている
+ * @param last 前の値段。記録した分割で、`next` の日の値段にそろえてある
+ */
+export function mayBeSplit(
+  asset: Asset | undefined,
+  last: ComparedPrice,
+  next: ComparedPrice,
+): boolean {
+  if (!takesStockSplits(asset) || last.price <= 0 || next.price <= 0) return false;
+  const [low, high] = [Math.min(last.price, next.price), Math.max(last.price, next.price)];
+  const days = Math.abs(daysBetween(last.on, next.on));
+  const isNear = (each: typeof HALF) =>
+    days <= each.days && low / high >= each.low && low / high <= each.high;
+  const isWide = asset?.currency === undefined && last.price < WIDE_MOVES_BELOW;
+  return isNear(HALF) || (!isWide && isNear(TWO_THIRDS));
+}

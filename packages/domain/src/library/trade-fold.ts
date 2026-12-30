@@ -16,6 +16,7 @@ import {
   type TradeSum,
 } from './product.ts';
 import { SPLIT_ORIGIN } from './split-source.ts';
+import { isSplitCopy } from './stock-split.ts';
 
 // 古い売買は、消さずに、続けて買った分か、続けて売った分ごとの合計にまとめる。買った分どうし、売った分どうしは、
 // まとめて当てても結果が変わらないので、数も平均の買値も、まとめる前と同じになる。2 台が別々にまとめても、
@@ -160,17 +161,22 @@ function newest(
   return { tradeFolded: kept, ...(ids.length > 0 && { tradeFoldedIds: ids }) };
 }
 
+/** 株式分割の写しは、数えない */
+const countOf = ({ trades = [] }: Pick<Product, 'trades'>): number =>
+  trades.filter((trade) => !isSplitCopy(trade)).length;
+
 /**
  * 直近の `keep` 個を残し、それより古い売買を、合計にまとめる。「確かめていない」印も外す。
  * 入っているものだけで決まるので、どの端末でも同じものがまとまる
  */
 export function foldTrades(product: Product, keep: number): Product {
   const { trades = [] } = product;
-  if (trades.length <= keep) return product;
+  const count = countOf(product);
+  if (count <= keep) return product;
   const gone = trades
     .filter((trade) => isFoldable(product, trade))
     .sort(inTradeOrder)
-    .slice(0, trades.length - keep);
+    .slice(0, count - keep);
   if (gone.length === 0) return product;
   const chosen = new Set(gone);
   const lotIds = new Set(gone.map(({ lotId }) => lotId));
@@ -198,7 +204,7 @@ export function foldTrades(product: Product, keep: number): Product {
 
 /** 上限の数に収める。`versions` のどれかがもう超えていれば、その数までは残す */
 export const withinTrades = (product: Product, ...versions: readonly WithTrades[]): Product =>
-  foldTrades(product, Math.max(MAX_TRADES, ...versions.map(({ trades = [] }) => trades.length)));
+  foldTrades(product, Math.max(MAX_TRADES, ...versions.map(countOf)));
 
 /** まとめたばかりの売買の ID */
 export const foldedTradeIds = (...versions: readonly Folded[]): ReadonlySet<string> =>

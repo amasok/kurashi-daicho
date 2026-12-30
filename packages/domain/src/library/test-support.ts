@@ -182,6 +182,7 @@ export const everything: Product = {
     { id: careIdOf(64), sum: careIdOf(63), quantity: 1 },
   ],
   tradeFoldedIds: [careIdOf(65)],
+  stockSplits: [{ id: careIdOf(66), on: date('2030-04-01'), from: 1, to: 5, keepsDividends: true }],
   rounds: [
     {
       id: careIdOf(43),

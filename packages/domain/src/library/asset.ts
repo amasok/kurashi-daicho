@@ -12,6 +12,7 @@ import {
 } from './product.ts';
 import { oneLine } from './links.ts';
 import { nameKey } from './similar.ts';
+import { enteredQuotes, type Ratio, ratiosToDay, ratiosToHeld } from './stock-split.ts';
 
 // 資産の種類・値段・数の決まりと、額の合計 (docs/assets.md)。1 つの持ち分のいまの数と額は `holding.ts`、記録に
 // 足す・直すのは `asset-record.ts`
@@ -191,23 +192,54 @@ export const totalWeight = (weight: number, count: number): number =>
     ? Number(scaled(weight) * scaled(count)) / Number(ONE * ONE)
     : weight * count;
 
-/** 今日までの値段。古い順。範囲を外れたものは入れない */
-export const quotesOf = ({ quotes = [] }: Pick<AnyProduct, 'quotes'>, today: CalendarDate) =>
-  quotes
+/** 比率を掛けて、小数 4 桁に四捨五入する */
+export function timesRatios(price: number, ratios: readonly Ratio[]): number {
+  if (ratios.length === 0) return price;
+  const { top, bottom } = ratios.reduce<Fraction>(
+    (all, each) => ({
+      top: all.top * BigInt(each.top),
+      bottom: all.bottom * BigInt(each.bottom),
+    }),
+    { top: scaled(price), bottom: 1n },
+  );
+  return Number((top * 2n + bottom) / (bottom * 2n)) / Number(ONE);
+}
+
+type Priced = Pick<AnyProduct, 'asset' | 'quotes' | 'stockSplits'>;
+
+const usableQuotes = (product: Priced, today: CalendarDate): Quote[] =>
+  enteredQuotes(product)
     .filter(({ on, price }) => on <= today && isUnitPrice(price))
     .sort((a, b) => (a.on < b.on ? -1 : 1));
 
+/** 今日までの値段。古い順。範囲を外れたものは入れない。株式分割の前後の値段は、いまの数に掛けられるように直す */
+export const quotesOf = (product: Priced, today: CalendarDate): Quote[] =>
+  usableQuotes(product, today).map((quote) => {
+    const ratios = ratiosToHeld(product, quote.on);
+    return ratios.length === 0 ? quote : { ...quote, price: timesRatios(quote.price, ratios) };
+  });
+
 /** いまの値段 */
-export const latestQuote = (
-  product: Pick<AnyProduct, 'quotes'>,
+export const latestQuote = (product: Priced, today: CalendarDate): Quote | undefined =>
+  quotesOf(product, today).at(-1);
+
+/** いちばん新しい値段の、入れたときの値。株式分割で直さない */
+export const enteredQuote = (product: Priced, today: CalendarDate): Quote | undefined =>
+  usableQuotes(product, today).at(-1);
+
+/** いちばん新しい値段を、`on` の日に入れる値段と比べられるように直したもの */
+export function quoteToCompare(
+  product: Priced,
+  on: CalendarDate,
   today: CalendarDate,
-): Quote | undefined => quotesOf(product, today).at(-1);
+): Quote | undefined {
+  const last = enteredQuote(product, today);
+  return last && { ...last, price: timesRatios(last.price, ratiosToDay(product, last.on, on)) };
+}
 
 /** 評価額に使う、いまの値段。個人向け国債は、額面のまま */
-export const assetPriceOf = (
-  product: Pick<AnyProduct, 'asset' | 'quotes'>,
-  today: CalendarDate,
-): number | undefined => (isAtPar(product.asset) ? PAR : latestQuote(product, today)?.price);
+export const assetPriceOf = (product: Priced, today: CalendarDate): number | undefined =>
+  isAtPar(product.asset) ? PAR : latestQuote(product, today)?.price;
 
 /** 値段を、確かめてから古いとみなすまで (ミリ秒) */
 const QUOTE_LIFETIME = 24 * 60 * 60 * 1000;

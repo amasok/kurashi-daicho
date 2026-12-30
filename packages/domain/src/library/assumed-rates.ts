@@ -125,6 +125,11 @@ export function rateGaps({ product, by }: Assumed<Trading>, lot: Lot): RateGap[]
   /** 1 つ前の数 */
   let held: number | undefined = lot.quantity;
   for (const { item, quantity } of tradeRows(product, lot).reverse()) {
+    // 株式分割は、買った額を変えない
+    if ('split' in item) {
+      held = quantity;
+      continue;
+    }
     const { kind } = 'sum' in item ? item.sum : item.trade;
     // 全部売った後に買えば、前の買値は残らない。買わずに数を合わせたら、前の平均を引き継ぐ
     if (kind === 'buy' && held === 0) gaps = [];

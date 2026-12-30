@@ -1,5 +1,6 @@
 import { isEqual } from './equal.ts';
 import type { Product, Quote } from './product.ts';
+import { enteredQuotes, isSplitCopy } from './stock-split.ts';
 
 /** 値が 1 つだけの項目。重なったときに、選んでもらう順に並べる */
 export const SINGLE_FIELDS = [
@@ -41,6 +42,7 @@ export const LISTS = {
   dividendLog: 'dividendLog',
   benefit: 'benefits',
   trade: 'trades',
+  stockSplit: 'stockSplits',
 } as const satisfies Record<string, keyof Product>;
 export type ListItem = keyof typeof LISTS;
 const LIST_ITEMS = Object.keys(LISTS) as ListItem[];
@@ -96,8 +98,14 @@ export const lotOfPlanKey = (key: string): string | undefined =>
 /** 入っている項目の名前。書類は、エージェントが渡した説明書だけを入れる */
 export const enteredItems = (product: Items): string[] => [
   ...SINGLE_FIELDS.filter((name) => product[name] !== undefined),
-  ...LIST_ITEMS.flatMap((item) => (product[LISTS[item]] ?? []).map(({ id }) => itemKey(item, id))),
-  ...(product.quotes ?? []).map(quoteKey),
+  ...LIST_ITEMS.flatMap((item) =>
+    // 前の版のための写しは、入れたものに数えない
+    (item === 'trade'
+      ? (product.trades ?? []).filter((trade) => !isSplitCopy(trade))
+      : (product[LISTS[item]] ?? [])
+    ).map(({ id }) => itemKey(item, id)),
+  ),
+  ...enteredQuotes(product).map(quoteKey),
   ...(manualSource(product) === undefined ? [] : [MANUAL_ITEM]),
 ];
 
