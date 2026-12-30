@@ -38,7 +38,13 @@ import { isCrypto, isKnownAssetType, isKnownWrapper, isUnsorted, perOf } from '.
 import { isKnownFuel } from './vehicle.ts';
 import { isTradeKind } from './holding.ts';
 import { withRemoved } from './removed.ts';
-import { foldedByEither, foldedTradeIds, mergeTradeSums, withinTrades } from './trade-fold.ts';
+import {
+  foldedByEither,
+  foldedTradeIds,
+  mergeTradeSums,
+  withinTrades,
+  withoutStaleFolds,
+} from './trade-fold.ts';
 import { boughtRounds, mergeRounds, withFittedAgain } from './round-record.ts';
 import { shortHash } from './short-hash.ts';
 import { SPLIT_ORIGIN, splitSourceOf } from './split-source.ts';
@@ -265,7 +271,12 @@ const UNKNOWN = Symbol('unknown');
  * 3 つの記録を、項目ごとに比べてまとめる。保証・書類・リンク・期限・支払い・更新の記録・買った記録・家にある量・メンテ・給油・持ち分・配当・株主優待・売買・株式分割は、ID ごとに 1 つの項目とみなす。
  * choices には、同じ 3 つの記録から出た conflicts に対して人が選んだものだけを渡す。
  */
-export function mergeProducts(all: ProductVersions, choices: Choices = {}): MergeResult {
+export function mergeProducts(given: ProductVersions, choices: Choices = {}): MergeResult {
+  const all: ProductVersions = {
+    base: given.base && withoutStaleFolds(given.base),
+    mine: withoutStaleFolds(given.mine),
+    theirs: withoutStaleFolds(given.theirs),
+  };
   const aligned = withAlignedSplits(all);
   const { sorted: typed, sortedBy } = withSortedCrypto(aligned) ?? withSortedType(aligned);
   const sorted = withOneCoinUnit(withOneCoinPer(typed), choices);
@@ -507,7 +518,9 @@ export function mergeProducts(all: ProductVersions, choices: Choices = {}): Merg
   );
   // 片方が写真を消し、もう片方がその絵を選んでいた。説明書も、片方が付けていることがある
   const merged = withCarriedAgain(
-    withSplitDividends(settled(withFittedAgain({ ...product, ...(agent && { agent }) }))),
+    withoutStaleFolds(
+      withSplitDividends(settled(withFittedAgain({ ...product, ...(agent && { agent }) }))),
+    ),
     all.theirs,
     all.mine,
   );
