@@ -123,4 +123,9 @@ describe('証しが要る操作', () => {
       expect(schema.safeParse({ ...request, authKey }).success).toBe(false);
     }
   });
+
+  // 読み捨てると、送るつもりのなかったもの (鍵など) がサーバーに届いても気付けない
+  it.each(needed)('%sは、知らない項目があれば断る', (_, schema, request) => {
+    expect(schema.safeParse({ ...request, authKey: KEY, accountKey: KEY }).success).toBe(false);
+  });
 });
