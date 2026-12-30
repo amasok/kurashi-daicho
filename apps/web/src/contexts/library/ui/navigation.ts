@@ -112,6 +112,8 @@ const SCREENS = {
   dividends: view('/money/dividends', {}),
   yields: view('/money/yields', {}),
   'high-dividends': form('/money/high-dividends', {}),
+  /** 積立と再投資の設定の一覧 */
+  plans: view('/money/plans', {}),
   deleted: view('/settings/deleted', {}),
   export: view('/settings/export', {}),
   unsent: view('/unsent', {}),
@@ -230,6 +232,7 @@ export const STALE_ASSETS_PATH = pathTo('stale-assets', {});
 export const DIVIDENDS_PATH = pathTo('dividends', {});
 export const YIELDS_PATH = pathTo('yields', {});
 export const HIGH_DIVIDENDS_PATH = pathTo('high-dividends', {});
+export const PLANS_PATH = pathTo('plans', {});
 /** 下のメニューから開く、記録の画面。記録を開いている間も、その前に見ていたものを横に残す */
 const TOP_SCREENS = {
   [DEADLINES_PATH]: 'deadlines',
