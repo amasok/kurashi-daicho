@@ -2,7 +2,6 @@ import type { Bytes } from '@torisetsu/crypto';
 import {
   dateInJapan,
   isKnownFormat,
-  withDueSplits,
   writtenDueSplits,
   accepts,
   type CalendarDate,
@@ -1077,7 +1076,7 @@ export function createLibrary(ports: LibraryPorts) {
         for (const [id, { contents }] of shelf.products()) {
           const product = contents.copy?.product;
           if (!product || !isKnownFormat(product) || product.deletedAt !== undefined) continue;
-          if (withDueSplits(product, today) === product) continue;
+          if (withPrices(shelf, id, product).stockSplits === product.stockSplits) continue;
           await documents
             .amend(id, (latest) => {
               const written = writtenDueSplits(latest, withPrices(shelf, id, latest), today);

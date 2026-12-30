@@ -753,7 +753,8 @@ function sortedType(
   if (given === undefined) return product;
   if (given === 'crypto') {
     if (asset?.type !== 'other') return isCrypto(asset) ? product : 'fixed-type';
-    if (!canChangeType(product, given)) return 'dividends-on-crypto';
+    const isSet = asset.payoutRatio !== undefined || asset.highDividend !== undefined;
+    if (isSet || !canChangeType(product, given)) return 'dividends-on-crypto';
     return assetProblemOr(sortCrypto(product, at));
   }
   if (!isUnsorted(asset)) return asset?.type === given ? product : 'fixed-type';

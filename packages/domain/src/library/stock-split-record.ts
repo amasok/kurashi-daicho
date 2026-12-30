@@ -87,6 +87,7 @@ export function withDueSplits<T extends Product | NewerProduct>(
   product: T,
   today: CalendarDate,
 ): T {
+  if (!takesStockSplits(product.asset)) return product;
   const due = countedSplits(product).filter(
     (split) => !split.done && splitPriceDay(product, split) <= today,
   );

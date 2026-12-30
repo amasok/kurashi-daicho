@@ -246,6 +246,15 @@ describe('直す', () => {
     expect((await edit({ asset: { type: 'crypto' } })).isError).toBe(true);
     expect(await saved()).toEqual(before);
   });
+
+  it.each([{ payoutRatio: 40 }, { highDividend: true }])(
+    '人が入れた配当のこと (%j) を、黙って消さない',
+    async (facts) => {
+      const { edit, saved } = await start({ ...OTHER, asset: { ...OTHER.asset, ...facts } });
+      expect((await edit({ asset: { type: 'crypto' } })).isError).toBe(true);
+      expect((await saved()).asset).toMatchObject({ type: 'other', ...facts });
+    },
+  );
 });
 
 describe('復元用の単語', () => {
