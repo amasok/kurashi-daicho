@@ -40,6 +40,7 @@ import {
   withFormat,
 } from '@torisetsu/domain/library';
 import type { Currency } from '@torisetsu/domain/rates';
+import { allRead } from './all-read.ts';
 import { changeItems, compact, listOrNone } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -263,10 +264,13 @@ export interface LoanToSet {
 }
 
 /** 新しい画面が足した項目は残す */
-const loanOf = ({ balance, on, ratePercent }: LoanToSet, found?: Loan): Loan => ({
-  ...found,
-  ...{ balance, on: on as CalendarDate, rate: rateOfPercent(ratePercent) },
-});
+function loanOf({ balance, on, ratePercent, ...rest }: LoanToSet, found?: Loan): Loan {
+  allRead(rest);
+  return {
+    ...found,
+    ...{ balance, on: on as CalendarDate, rate: rateOfPercent(ratePercent) },
+  };
+}
 
 /** 先の日の残高では、いまの残りを出せない。前から入っているものは断らない */
 const isLoanAhead = (
@@ -375,15 +379,18 @@ export function applyEntries(
   change: EntryChanges,
   today: CalendarDate,
 ): Product | EntryProblem {
+  const { deadlines, history, payments, renew, cancellation, ...removals } = change;
+  const { removeDeadlineIds, removePaymentIds, removeHistoryIds, ...rest } = removals;
+  allRead(rest);
   const steps = [
-    (now: Product) => changeDeadlines(now, change.deadlines),
-    (now: Product) => changeHistory(now, change.history),
-    (now: Product) => changePayments(now, change.payments, today),
-    (now: Product) => renewed(now, change.renew, today),
+    (now: Product) => changeDeadlines(now, deadlines),
+    (now: Product) => changeHistory(now, history),
+    (now: Product) => changePayments(now, payments, today),
+    (now: Product) => renewed(now, renew, today),
   ];
   let after: Product = compact({
-    ...withoutRemoved(product, change),
-    cancellation: changedCancellation(product.cancellation, change.cancellation),
+    ...withoutRemoved(product, { removeDeadlineIds, removePaymentIds, removeHistoryIds }),
+    cancellation: changedCancellation(product.cancellation, cancellation),
   }) as Product;
   for (const step of steps) {
     const next = step(after);
@@ -480,17 +487,23 @@ function changeDeadlines(
   return { ...product, deadlines };
 }
 
-function deadlineOf(kind: Kind, id: string, change: DeadlineChange, found?: Deadline): Deadline {
-  const { dueOn = found?.dueOn, months } = change;
-  const name = sameToAgent(change.name, found?.name) ?? found?.name ?? '';
+function deadlineOf(
+  kind: Kind,
+  id: string,
+  change: Omit<DeadlineChange, 'id'>,
+  found?: Deadline,
+): Deadline {
+  const { name: given, action, dueOn = found?.dueOn, months, ...rest } = change;
+  allRead(rest);
+  const name = sameToAgent(given, found?.name) ?? found?.name ?? '';
   // 長さのない `auto` は `renew` と見せている。長さだけを渡されても、自動で続くものに変えない
   const kept = found && months !== undefined ? actionOf(found) : found?.action;
   const length = months ?? (found ? found.months : initialMonths(kind, name));
   return {
     ...found,
     ...{ id, name, dueOn },
-    action: change.action ?? kept,
-    months: change.action === 'end' ? undefined : length,
+    action: action ?? kept,
+    months: action === 'end' ? undefined : length,
   } as unknown as Deadline;
 }
 
@@ -503,7 +516,8 @@ function changeHistory(
   changes: EntryChanges['history'] = [],
 ): Product | EntryProblem {
   let after = product;
-  for (const { id, on, amount, currency, every } of changes) {
+  for (const { id, on, amount, currency, every, ...rest } of changes) {
+    allRead(rest);
     const { history = [] } = after;
     const found = history.find((entry) => entry.id === id);
     if (!found) return 'unknown-item';
@@ -561,11 +575,14 @@ function changePayments(
 /** 金額は支払いに持たず、記録に足す。前の金額は消さない */
 function changePayment(
   product: Product,
-  { id, name, amount, currency, every, startsOn, deadlineId, stoppedOn, loan }: PaymentChange,
+  change: PaymentChange,
   today: CalendarDate,
   isKnown: (id: string) => boolean,
   isComparable: (id: string) => boolean,
 ): { readonly product: Product; readonly matchedId: string | undefined } | EntryProblem {
+  const { id, name, amount, currency, every, startsOn, ...others } = change;
+  const { deadlineId, stoppedOn, loan, ...rest } = others;
+  allRead(rest);
   const { deadlines = [], payments = [] } = product;
   const on = (startsOn ?? today) as CalendarDate;
   /** 1 度に足すものどうしは比べない。新しいものが始まる日までに止めるものも、もう払っていないとみなす */
@@ -687,19 +704,20 @@ function renewed(
   today: CalendarDate,
 ): Product | EntryProblem {
   if (!renewal) return product;
-  const { deadlineId, amount, note } = renewal;
+  const { deadlineId, dueOn: renewedTo, on, amount, currency, note, ...rest } = renewal;
+  allRead(rest);
   const deadline = product.deadlines?.find(({ id }) => id === deadlineId);
   if (!deadline) return 'unknown-item';
-  const dueOn = renewal.dueOn as CalendarDate;
+  const dueOn = renewedTo as CalendarDate;
   if (deadline.dueOn === dueOn && isRecorded(product, renewal)) return product;
   const linked = payingOf(product, today).find(({ payment }) => payment.deadlineId === deadlineId);
   if (amount !== undefined) {
-    if (renewal.currency === undefined && linked?.currency === 'usd') return 'payment-currency';
-    if (currencyIn(renewal.currency) !== linked?.currency) return 'renew-currency';
+    if (currency === undefined && linked?.currency === 'usd') return 'payment-currency';
+    if (currencyIn(currency) !== linked?.currency) return 'renew-currency';
   }
   const paid = amount ?? linked?.amount;
   const entry = compact({
-    ...{ id: crypto.randomUUID(), deadlineId, dueOn, on: renewal.on ?? today },
+    ...{ id: crypto.randomUUID(), deadlineId, dueOn, on: on ?? today },
     ...{ paymentId: linked?.payment.id, amount: paid, every: linked?.every, note },
     currency: linked?.currency,
   }) as Parameters<typeof renewDeadline>[1];
@@ -732,7 +750,9 @@ export function newEntries(
   payments: readonly PaymentToAdd[] = [],
   today: CalendarDate,
 ): Pick<Product, 'deadlines' | 'payments' | 'history'> {
-  const priced = payments.map(({ name, amount, currency, every, startsOn = today, loan }) => {
+  const priced = payments.map((payment) => {
+    const { name, amount, currency, every, startsOn = today, loan, ...rest } = payment;
+    allRead(rest);
     const paymentId = crypto.randomUUID();
     const on = startsOn as CalendarDate;
     return {

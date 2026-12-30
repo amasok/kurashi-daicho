@@ -3,6 +3,8 @@ import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
   fittedRecord,
+  isKeptPriced,
+  isKnownFormat,
   isPriceSheet,
   type Kind,
   kindOf,
@@ -11,6 +13,7 @@ import {
   type NewerProduct,
   oneLine,
   parseProduct,
+  pastDates,
   type PriceSheet,
   type Product,
   readPriceSheet,
@@ -18,7 +21,7 @@ import {
   withDueSplits,
 } from '@torisetsu/domain/library';
 import { fromBase64Url, toBase64Url } from './encoding.ts';
-import type { AgentSession, SealedProduct } from './ports.ts';
+import type { AgentSession, CountedCall, SealedProduct } from './ports.ts';
 import { openRecordKey, type VaultKeys } from './session.ts';
 
 // 製品とトークンの名前の暗号文を、開くか作る。平文のバイト列は、使い終わったら 0 で埋める
@@ -54,11 +57,10 @@ const UNKNOWN_AGENT = 'AI のエージェント';
  */
 export const HIDDEN = 'hidden';
 
-/**
- * 決めた道具だけに見せる種類。道具が、見せると言ったときだけ開く。
- * `asset-price` は、資産の値段の更新に要るものだけを返す道具が使う
- */
-export type LimitedKind = 'asset' | 'asset-price' | 'todo';
+/** 決めた道具だけに見せる種類。道具が、見せると言ったときだけ開く */
+export type LimitedKind = 'asset' | 'todo';
+/** `asset-price` は、値段の更新のために `openPriced` だけが使う */
+type Shown = LimitedKind | 'asset-price';
 
 /** 資産の道具を、持ち主が許していない。登録したものは見ずに、トークンの範囲だけで決める */
 export type AssetsRefusal = 'assets-hidden' | 'assets-prices-only';
@@ -80,12 +82,20 @@ export const refusesAssets = ({
  * @returns 開けない・形が合わない・新しすぎて読めない、はどれも undefined。資産をすべては見せないトークンでは、
  * 資産でないと分かるものだけ。種類が分からないものは、資産かもしれないので `HIDDEN`
  */
-export async function openProduct(
-  { vaultId, showsPeople, assetScope }: AgentSession,
+export const openProduct = (
+  session: AgentSession,
   keys: VaultKeys,
   sealed: SealedProduct,
   today: CalendarDate | undefined,
   shows: readonly LimitedKind[] = [],
+): Promise<AnyProduct | typeof HIDDEN | undefined> => open(session, keys, sealed, today, shows);
+
+async function open(
+  { vaultId, showsPeople, assetScope }: AgentSession,
+  keys: VaultKeys,
+  sealed: SealedProduct,
+  today: CalendarDate | undefined,
+  shows: readonly Shown[],
 ): Promise<AnyProduct | typeof HIDDEN | undefined> {
   const json = await openText(vaultId, keys, sealed);
   if (json === undefined) return assetScope === 'all' ? undefined : HIDDEN;
@@ -116,6 +126,43 @@ export async function openProduct(
   if (isHidden(readable ? knownKind(readable) : kindIn(json))) return HIDDEN;
   return product && withoutNumbers(today ? withDueSplits(product, today) : product);
 }
+
+/**
+ * 値段の更新に要る項目だけ。持ち主・口座・数・買値・売買・入った配当・優待・メモは、型から外してある。
+ * 値段の更新だけを許したトークンの答えに、うっかり入れないため。外した項目も、書くときに消えないように、中身には残る。
+ * `Product` を受け取る関数には渡せてしまうので、答えに出ないことは test/mcp-prices-only-answers.test.ts でも確かめる
+ */
+export type PricedProduct = Pick<
+  Product,
+  | ('kind' | 'name' | 'disposedOn' | 'asset' | 'quotes' | 'quotesGone' | 'stockSplits')
+  | 'dividends'
+  | 'agent'
+  // どの記録にもあるもの。計算と書く関数に渡すのに要る
+  | ('format' | 'warranties' | 'documents' | 'editedAt')
+>;
+
+/**
+ * 値段を更新する資産を開く。値段の道具は、`openProduct` ではなく、どれもここを通る
+ * @returns 更新の相手でなければ、断る理由。値段の更新だけのトークンには、`list_stale_assets` が返さないものを、
+ * あるとも伝えない
+ */
+export async function openPriced(
+  session: AgentSession,
+  keys: VaultKeys,
+  sealed: SealedProduct,
+  today: CalendarDate,
+): Promise<PricedProduct | 'not-found' | 'unreadable' | 'not-asset'> {
+  const product = await open(session, keys, sealed, today, ['asset-price']);
+  if (product === HIDDEN) return 'not-found';
+  // 新しい形の記録は、ここでは書けない
+  if (!product || !isKnownFormat(product)) return 'unreadable';
+  if (!accepts(kindOf(product), 'asset')) return 'not-asset';
+  return refusesAssets(session) && !isListed(product, today) ? 'not-found' : product;
+}
+
+/** 値段などが古くなったら、`list_stale_assets` が返すものか */
+const isListed = (product: Product, today: CalendarDate): boolean =>
+  isKeptPriced(product) || pastDates(product, today).length > 0;
 
 /** 種類。書いていなければ製品。この版が知らなければ undefined */
 function knownKind(record: object): Kind | undefined {
@@ -232,7 +279,7 @@ const openedNames = new WeakMap<VaultKeys, Promise<string>>();
 
 /** トークンに付けた名前 */
 export function openAgentName(
-  session: AgentSession,
+  session: CountedCall,
   token: AgentToken,
   keys: VaultKeys,
 ): Promise<string> {
@@ -242,13 +289,14 @@ export function openAgentName(
 }
 
 async function readAgentName(
-  { id, accountId, home, isShared, name }: AgentSession,
+  session: CountedCall,
   token: AgentToken,
   keys: VaultKeys,
 ): Promise<string> {
+  const { id, home, isShared, name } = session;
   const { vaultId, keyVersion } = home;
   try {
-    const key = isShared ? await openRecordKey(home, accountId, token) : keys.current;
+    const key = isShared ? await openRecordKey(session, home, token) : keys.current;
     const context = { vault: vaultId, keyVersion, type: 'agent-token', id, version: 1 };
     const plaintext = await decryptRecord(key, context, fromBase64Url(name));
     const opened = oneLine(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)).trim();

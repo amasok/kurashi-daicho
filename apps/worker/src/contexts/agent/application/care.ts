@@ -21,6 +21,7 @@ import {
   type VehicleInput,
   withVehicle,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { compact } from './change-items.ts';
 import type { AnyProduct } from './records.ts';
 
@@ -116,12 +117,18 @@ export interface CareToAdd {
 }
 
 /** 新しい登録に入れるもの。大きさは、書く前に確かめる */
-export function newCare({ care = [], vehicle = {} }: CareToAdd) {
+export function newCare({ care = [], vehicle = {}, ...rest }: CareToAdd) {
+  allRead(rest);
   const known = compact(shownVehicle(vehicle));
   return {
-    care: care.length > 0 ? care.map((task) => ({ id: newCareId(), ...task })) : undefined,
+    care: care.length > 0 ? care.map(newTask) : undefined,
     vehicle: Object.keys(known).length > 0 ? known : undefined,
   };
+}
+
+function newTask({ name, every, unit, distance, ...rest }: TaskToAdd) {
+  allRead(rest);
+  return { id: newCareId(), name, every, unit, distance };
 }
 
 export const newCareId = (): string => careId(crypto.randomUUID());
@@ -188,9 +195,12 @@ export const isEmptyingCare = ({
  */
 export function applyCare(
   product: Product,
-  { care = [], careLog = [], vehicle, removeCareIds = [], removeCareLogIds = [] }: CareChanges,
+  change: CareChanges,
   today: CalendarDate,
 ): Product | CareProblem {
+  const { care = [], careLog = [], vehicle, ...removals } = change;
+  const { removeCareIds = [], removeCareLogIds = [], ...rest } = removals;
+  allRead(rest);
   const { agent, editedAt } = product;
   let after = product;
   for (const id of removeCareIds) after = removeCareTask(after, id, editedAt);
@@ -210,7 +220,8 @@ export function applyCare(
 
 function changedTask(product: Product, change: TaskChange): Product | CareProblem {
   const { care = [], editedAt } = product;
-  const { id, name, every, unit, distance } = change;
+  const { id, name, every, unit, distance, ...rest } = change;
+  allRead(rest);
   const twin = care.find((task) => task.id !== id && name && isSameName(task.name, name));
   if (id === undefined) {
     const interval = { every: every ?? undefined, unit: unit ?? undefined };
@@ -242,17 +253,19 @@ function changedRecord(
   change: RecordChange,
   today: CalendarDate,
 ): Product | CareProblem {
-  const found = product.careLog?.find(({ id }) => id === change.id);
+  const { id: recordId, taskId, on, price, shop, odometer, note, ...rest } = change;
+  allRead(rest);
+  const found = product.careLog?.find(({ id }) => id === recordId);
   if (!found) return 'unknown-item';
-  if (change.on !== undefined && change.on > today && change.on !== found.on) return 'future-date';
+  if (on !== undefined && on > today && on !== found.on) return 'future-date';
   const input = {
     id: found.id,
-    taskId: change.taskId ?? found.taskId,
-    on: (change.on ?? found.on) as CalendarDate,
-    price: changed(change.price, found.price),
-    shop: changed(change.shop, found.shop),
-    odometer: changed(change.odometer, found.odometer),
-    note: changed(change.note, found.note),
+    taskId: taskId ?? found.taskId,
+    on: (on ?? found.on) as CalendarDate,
+    price: changed(price, found.price),
+    shop: changed(shop, found.shop),
+    odometer: changed(odometer, found.odometer),
+    note: changed(note, found.note),
   };
   return problemOr(replaceCareRecord(product, input, product.editedAt));
 }

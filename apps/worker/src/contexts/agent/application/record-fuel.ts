@@ -6,6 +6,7 @@ import {
   type OdometerReading,
   type Product,
 } from '@torisetsu/domain/library';
+import { allRead } from './all-read.ts';
 import { newCareId } from './care.ts';
 import {
   type FuelProblem,
@@ -17,7 +18,7 @@ import {
   withRecentFuel,
 } from './fuel.ts';
 import { duplicatesSince, type RecordPlan, recordToNamed } from './named-target.ts';
-import type { AgentSession, McpDependencies, SealedProduct } from './ports.ts';
+import type { AgentSession, SealedProduct, ToolDependencies } from './ports.ts';
 import { summaryOf } from './products.ts';
 
 /** 形と長さは、もう確かめてある。`id` か `name` の片方だけと、`price` か `quantity` の、少なくとも片方がある */
@@ -55,7 +56,7 @@ type FuelPlan = RecordPlan<FuelProblem | 'not-car', FuelAnswer, ReturnType<typeo
 
 /** 車の給油を 1 つ足す (docs/care.md の「エージェント」)。確かめることがあれば、書かずに返す */
 export function recordFuel(
-  dependencies: McpDependencies,
+  dependencies: ToolDependencies,
   session: AgentSession,
   token: AgentToken,
   input: FuelToRecord,
@@ -75,14 +76,16 @@ export function recordFuel(
 function planOf(
   product: Product,
   sealed: SealedProduct,
-  input: FuelToRecord,
+  input: Omit<FuelToRecord, 'id' | 'name' | 'cursor'>,
   at: number,
   today: CalendarDate,
 ): FuelPlan {
-  const { price, quantity, odometer, full, shop, note } = input;
-  const on = (input.on ?? today) as CalendarDate;
+  const { on: givenOn, price, quantity, odometer, full, shop, note, ...checks } = input;
+  const { odometerChecked, notDuplicateOf, ...rest } = checks;
+  allRead(rest);
+  const on = (givenOn ?? today) as CalendarDate;
   const shown = { product: summaryOf(sealed, product, today) };
-  const [since, known] = [duplicatesSince(input.on, at), new Set(input.notDuplicateOf)];
+  const [since, known] = [duplicatesSince(givenOn, at), new Set(notDuplicateOf)];
   const seen = withRecentFuel(product);
   const duplicates = seen.fuel.filter(
     (each) => each.on >= since && each.on <= on && maybeSamePurchase(each, { price }),
@@ -93,7 +96,7 @@ function planOf(
   // 足したものが、範囲のいちばん古いものになることがある。送り直しを「足していない」と断らないように、二重を先に見る
   if (isTooOld(product, on)) return { refusal: 'old-fill' };
   const mismatch =
-    odometer === undefined || input.odometerChecked
+    odometer === undefined || odometerChecked
       ? undefined
       : odometerMismatch(seen, { on, odometer });
   if (mismatch) {

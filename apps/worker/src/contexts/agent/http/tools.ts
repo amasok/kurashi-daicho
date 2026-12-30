@@ -57,7 +57,7 @@ import type {
   AgentLogin,
   AgentReach,
   AgentSession,
-  McpDependencies,
+  ToolDependencies,
 } from '../application/ports.ts';
 import { findProducts, getProduct, type ReadRefusal } from '../application/products.ts';
 import { recordCare } from '../application/record-care.ts';
@@ -99,7 +99,7 @@ interface Tool {
   /** 共有の保管庫を使えるトークンにだけ、説明の後に付ける文 */
   readonly sharedNote?: string;
   readonly run: (
-    dependencies: McpDependencies,
+    dependencies: ToolDependencies,
     login: AgentLogin,
     token: AgentToken,
     input: unknown,
@@ -620,7 +620,7 @@ const namingVault = (message: string) => message.replace(/^使える引数は /,
 function withArguments<Schema extends z.ZodType>(
   schema: Schema,
   run: (
-    dependencies: McpDependencies,
+    dependencies: ToolDependencies,
     session: AgentSession,
     token: AgentToken,
     input: z.output<Schema>,
@@ -1213,7 +1213,7 @@ const TOOLS: readonly Tool[] = [
 
 type Holder = AgentPermissions & AgentReach;
 
-type Switches = Pick<McpDependencies, 'reminders'>;
+type Switches = Pick<ToolDependencies, 'reminders'>;
 
 const isAllowed = (
   { needs, needsShared, needsReminders }: Tool,
