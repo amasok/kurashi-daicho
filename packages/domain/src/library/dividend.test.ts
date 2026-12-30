@@ -343,6 +343,61 @@ describe('2 台の重なり', () => {
     expect(merged.product.dividends?.map(({ checkedAt }) => checkedAt)).toEqual([3000, 3000]);
   });
 
+  it('確かめた時刻だけが違えば、どちらの端末でまとめても、後で確かめたほうを残す', () => {
+    const base = done(setDividends(stock, { dividends: plan }, 1000));
+    const checked = (checkedAt: number): Product => ({
+      ...base,
+      dividends: (base.dividends ?? []).map((each) => ({ ...each, checkedAt })),
+    });
+    for (const [mine, theirs] of [
+      [checked(2000), checked(3000)],
+      [checked(3000), checked(2000)],
+      [checked(3000), base],
+    ] as const) {
+      const merged = merge(base, mine, theirs);
+      if (merged.status !== 'merged') throw new Error(merged.status);
+      expect(merged.product.dividends?.map(({ checkedAt }) => checkedAt)).toEqual([3000, 3000]);
+    }
+  });
+
+  it.each(['dividendsCheckedAt', 'rateCheckedAt'] as const)(
+    '資産の確かめた時刻 (%s) だけが違えば、後で確かめたほうを残す',
+    (key) => {
+      const checked = (at: number): Product => ({
+        ...stock,
+        asset: { type: 'stock-jp', ...stock.asset, [key]: at },
+      });
+      for (const [mine, theirs] of [
+        [checked(2000), checked(3000)],
+        [checked(3000), checked(2000)],
+      ] as const) {
+        expect(merge(checked(1000), mine, theirs)).toMatchObject({
+          status: 'merged',
+          product: { asset: { [key]: 3000 } },
+        });
+      }
+    },
+  );
+
+  it('片方が確かめ直しただけなら、もう片方が直した額を、聞かずに残す', () => {
+    const base = done(setDividends(stock, { dividends: plan }, 1000));
+    const [first, ...others] = base.dividends ?? [];
+    if (!first) throw new Error('予定がない');
+    const edited = { ...base, dividends: [{ ...first, amount: 50, checkedAt: 2000 }, ...others] };
+    const checked = {
+      ...base,
+      dividends: [first, ...others].map((each) => ({ ...each, checkedAt: 3000 })),
+    };
+    for (const [mine, theirs] of [
+      [edited, checked],
+      [checked, edited],
+    ] as const) {
+      const merged = merge(base, mine, theirs);
+      if (merged.status !== 'merged') throw new Error(JSON.stringify(merged));
+      expect(merged.product.dividends?.[0]).toEqual({ ...first, amount: 50, checkedAt: 2000 });
+    }
+  });
+
   it('違う回を直したら両方残り、同じ回を直したら選んでもらう', () => {
     const edit = (index: number, amount: number, now: number) =>
       done(

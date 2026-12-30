@@ -16,7 +16,7 @@ import {
   type Product,
 } from '@torisetsu/domain/library';
 import { currencyIn } from './asset-input.ts';
-import { parseDecimal, parsePrice, parseUnitPrice } from './price.ts';
+import { parsePercent, parsePrice, parseUnitPrice } from './price.ts';
 
 // 配当の予定と、実際に入った額の入力 (docs/assets.md の A-3)。どれも文字列のまま持つ
 
@@ -199,8 +199,11 @@ export function toPlan(
       ...(holdUntil !== undefined && { notice: noticeOf(found, input.notifies, isChanged) }),
     });
   }
-  const payoutRatio = read(input.payoutRatio, textOf(seen.payoutRatio), seen.payoutRatio, (text) =>
-    parseDecimal(text.replace(/\s*[%％]\s*$/, '')),
+  const payoutRatio = read(
+    input.payoutRatio,
+    textOf(seen.payoutRatio),
+    seen.payoutRatio,
+    parsePercent,
   );
   const isRatio = isPayoutRatio(payoutRatio) || payoutRatio === seen.payoutRatio;
   if (input.payoutRatio.trim() !== '' && (payoutRatio === undefined || !isRatio))

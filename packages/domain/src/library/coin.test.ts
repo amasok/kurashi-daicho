@@ -302,6 +302,73 @@ describe('2 台の重なり', () => {
     });
   });
 
+  describe('数を消してから 8 桁の持ち方の暗号資産に替え、もう片方は数を変えていない', () => {
+    const emptied = (from: Product, cheapCoin: boolean): Product =>
+      done(
+        withAsset(
+          { ...without(from, 'quotes', 'trades'), lots: [] },
+          { type: 'crypto', code: 'KKK', cheapCoin },
+          5,
+        ),
+      );
+    const small = held(blank, 3, 100, 200);
+    /** 100 万枚を単位にすると、値段が記録に収まらない */
+    const dear = held(blank, 3, 9_000_000, 15_000_000);
+    it.each([
+      ['数を直せる', small, false],
+      ['数を直せない', dear, true],
+    ])('選んだ持ち方のまま残る (%s)', (_, base, cheapCoin) => {
+      const mine = emptied(base, cheapCoin);
+      for (const theirs of [base, { ...base, note: '別の直し', editedAt: 6 }]) {
+        both(base, mine, theirs, (product) => {
+          expect(product.asset).toEqual(mine.asset);
+          expect(product.lots ?? []).toEqual([]);
+        });
+      }
+    });
+
+    it('もう片方が銘柄の記号だけを直していても、選んだ持ち方のまま残る', () => {
+      const from = held(coin(), 3, 100, 200);
+      const mine = emptied(from, true);
+      const theirs = { ...from, asset: { ...from.asset, type: 'crypto', code: 'NNN' } as Asset };
+      expect(perOf(mine.asset)).not.toBe(perOf(from.asset));
+      for (const versions of [
+        { base: from, mine, theirs },
+        { base: from, mine: theirs, theirs: mine },
+      ]) {
+        const key = Object.entries(versions).find(([, each]) => each === mine)?.[0] as 'mine';
+        const result = mergeProducts(versions, { asset: key });
+        expect(result).toMatchObject({
+          status: 'merged',
+          product: { asset: { per: perOf(mine.asset) } },
+        });
+      }
+    });
+
+    it('その持ち方で入れ直した数だけが残り、枚数と額が変わらない', () => {
+      for (const [base, cheapCoin] of [
+        [small, false],
+        [dear, true],
+      ] as const) {
+        const mine = held(emptied(base, cheapCoin), 5, 100, 200);
+        both(base, mine, { ...base, note: '別の直し', editedAt: 6 }, (product) => {
+          expect(product.asset).toEqual(mine.asset);
+          expect(product.lots).toEqual(mine.lots);
+          expect(valueNow(product)).toEqual(valueNow(mine));
+        });
+      }
+    });
+
+    it('もう片方も数を足していれば、どちらの枚数も額も変えずに、同じ持ち方にそろえる', () => {
+      const mine = emptied(small, false);
+      const more = quoted(traded(small, 2, 'buy', 0.25, 300), 400, '2026-12-26');
+      both(small, mine, more, (product) => {
+        expect(product.asset?.per).toBe(perOf(more.asset));
+        expect(valueNow(product)).toEqual(valueNow(more));
+      });
+    });
+  });
+
   describe('そろえられない持ち方', () => {
     const paid: Product = {
       ...held(blank, 3, 200, 300),
