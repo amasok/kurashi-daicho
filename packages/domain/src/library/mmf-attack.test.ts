@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { withAsset } from './asset-record.ts';
 import { setBalance } from './balance.ts';
-import { comingDividends } from './dividend.ts';
-import { addDividendRecord } from './dividend-record.ts';
+import { comingDividends, dividendsOf } from './dividend.ts';
+import { addDividendRecord, setDividends } from './dividend-record.ts';
 import { mergeProducts } from './merge.ts';
 import { mmfCost } from './mmf-cost.ts';
 import { withMmf } from './mmf-record.ts';
@@ -44,6 +44,32 @@ describe('日付の境目', () => {
     expect(cost(log(YEN, '2026-12-29', 1000))).toEqual({ state: 'known', yen: 900 });
   });
 
+  it('払った日の分配金は、足さない', () => {
+    expect(cost(log(YEN, '2026-12-01', 1000))).toEqual({ state: 'known', yen: 900 });
+    const grown = withLast(log(YEN, '2026-12-01', 1000), '2026-12-20', 1796);
+    expect(cost(grown)).toEqual({ state: 'moved' });
+  });
+
+  it('残高の日より後の分配金では、残高の差を説明しない', () => {
+    const grown = withLast(YEN, '2026-12-20', 1796);
+    expect(cost(log(grown, '2026-12-21', 1000))).toEqual({ state: 'moved' });
+  });
+
+  it.each([
+    [1794, 'known'],
+    [1798, 'known'],
+    [1793, 'moved'],
+    [1799, 'moved'],
+  ])('手取りのない分配金の後の残高 %d 円は、%s (ずれは 2 円まで)', (amount, state) => {
+    const grown = withLast(log(YEN, '2026-12-02', 1000), '2026-12-20', amount);
+    expect(cost(grown).state).toBe(state);
+  });
+
+  it('払った日の残高を直したら、後の残高が前の額のままでも、古い額を使わない', () => {
+    const later = withLast(YEN, '2026-12-20', 1000);
+    expect(cost(withLast(later, '2026-12-01', 900))).toEqual({ state: 'moved' });
+  });
+
   it('払った日の残高を直したら、古い額を使わない', () => {
     expect(cost(withLast(YEN, '2026-12-01', 1001))).toEqual({ state: 'moved' });
   });
@@ -62,6 +88,17 @@ describe('おかしな値の記録', () => {
   it.each([0, -1, 1.5, 1e300, MAX_BALANCE + 1])('払った額が %d なら、差に使わない', (yen) => {
     const asset = { type: 'mmf', paid: { yen, on: date('2026-12-01'), balance: 1000 } };
     expect(cost({ ...YEN, asset })).toEqual({ state: 'moved' });
+  });
+
+  it('残高が 0 なら、払った額を入れない', () => {
+    const empty = withLast(YEN, '2026-12-20', 0);
+    expect(withMmf(empty, { paidYen: 100 }, TODAY, NOW)).toBe('no-balance');
+  });
+
+  it('予定が書かれた記録でも、過ぎた予定として数えるものを返さない', () => {
+    const dividends = [{ id: careIdOf(9), amount: 100, month: 3, checkedAt: 1 }];
+    expect(dividendsOf({ ...YEN, dividends })).toEqual([]);
+    expect(setDividends(YEN, { dividends }, NOW)).toBe('invalid');
   });
 
   it.each([-1, 0.5, 100_001, 1e300])('利回りが %d なら、見込みを出さない', (yieldRate) => {
@@ -115,6 +152,17 @@ describe('2 台の重なり', () => {
     const mine = log(base, '2026-12-10', 1000, 1);
     const theirs = log(base, '2026-12-27', 1000, 2);
     expect(cost(merged(base, mine, theirs))).toEqual({ state: 'known', yen: 2492 });
+  });
+
+  it('元の記録がなくても、通貨を選んだ後に、同じ分配金を聞き直さない', () => {
+    const empty: Product = { ...without(YEN, 'balances'), asset: { type: 'mmf' } };
+    const yen = log(empty, '2026-12-10', 1000);
+    const dollar: Product = { ...yen, asset: { type: 'mmf', currency: 'usd' } };
+    const result = mergeProducts({ base: null, mine: dollar, theirs: yen }, { asset: 'mine' });
+    expect(result).toMatchObject({
+      status: 'merged',
+      product: { asset: { currency: 'usd' }, dividendLog: dollar.dividendLog },
+    });
   });
 
   it('残高のない口座で、1 台が通貨を替え、1 台が円の分配金を足したら、通貨を混ぜない', () => {

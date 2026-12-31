@@ -70,6 +70,19 @@ describe('合計と内訳', () => {
   });
 });
 
+describe('分けたときの名前と、だれの分', () => {
+  it.each(['nisa', 'region', 'sector'] as const)('%s では、種類の名前で 1 つにまとめる', (way) => {
+    const names = groupAssets(list(), way, [], false).map(({ name }) => name);
+    expect(names.sort()).toEqual(['MMF', '現金・預金']);
+  });
+
+  it('入った分配金は、口座の持ち主で、しぼれる', () => {
+    const paidFor = (name: string) => listPaid([DOLLAR], [name], TODAY, RATES, () => true);
+    expect(paidFor('みお')).toHaveLength(1);
+    expect(paidFor('はると')).toEqual([]);
+  });
+});
+
 describe('見込みと実績', () => {
   const year = (at: number) => {
     const rows = dividendRows(list([DOLLAR]));

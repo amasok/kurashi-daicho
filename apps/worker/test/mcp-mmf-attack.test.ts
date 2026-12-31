@@ -185,6 +185,15 @@ describe('書く直前に、人が変える', () => {
   });
 });
 
+describe('利回りだけを直す', () => {
+  it('残高が変わった後でも、払った額を結び付け直さない', async () => {
+    const balances = [...MMF.balances, balance('2026-12-20', 100)];
+    const { agent, id, saved } = await start({ ...MMF, balances });
+    await agent.result('update_product', { id, version: 1, asset: { yieldPercent: 3.9 } });
+    expect((await saved()).asset).toEqual({ ...MMF.asset, yieldRate: 3900 });
+  });
+});
+
 describe('円とドルを取り違えない', () => {
   const add = (asset: object) => ({
     ...{ kind: 'asset', name: 'みなも MMF' },
