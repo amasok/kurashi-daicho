@@ -53,6 +53,7 @@ test('残高だけで登録し、利回り・払った額・分配金・新し�
   await expect(main(page)).toContainText('ほかの種類に替えられません');
   await fill(page, { '年の利回り（%、なくてもよい）': '12' });
   await fill(page, { '円で払った額（円、なくてもよい）': '100000' });
+  await expect(main(page)).toContainText('の残高（1,000ドル）の分として');
   await look(page, '02-edit');
   await pressReady(page, '保存する');
   await expect(section(page, '分配金')).toContainText('12%');

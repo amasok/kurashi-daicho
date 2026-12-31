@@ -145,7 +145,7 @@ describe('足す', () => {
 describe('直す', () => {
   it('利回りと払った額を直すか、なくせる。払った額は、いまの残高に結び付く', async () => {
     const { edit, saved } = await start();
-    await edit({ asset: { paidYen: 155_000, yieldPercent: 3.8 } });
+    await edit({ asset: { paidYen: 155_000, paidOn: '2026-12-18', yieldPercent: 3.8 } });
     expect((await saved()).asset).toEqual({
       ...{ ...MMF.asset, yieldRate: 3800 },
       paid: { yen: 155_000, on: '2026-12-18', balance: 1003 },
@@ -177,6 +177,21 @@ describe('直す', () => {
     const { edit, id } = await start();
     expect(await edit(change)).toContain(expected);
     expect(await version(id)).toBe(1);
+  });
+
+  it('いちばん新しい残高の日と違う額は断り、読んだ額を送り返しても、結び付け直さない', async () => {
+    const { edit, id, update, saved } = await start();
+    await update({ balance: 5000, balanceOn: '2026-12-26', currency: 'usd' });
+    const read = { paidYen: 150_000, paidOn: '2026-12-01' };
+    expect(await edit({ asset: { ...read, yieldPercent: 3.9 } })).toContain('残高の日');
+    expect(await edit({ asset: { paidYen: 150_000 } })).toContain('paidOn を必ず');
+    expect(await edit({ asset: { paidOn: '2026-12-26' } })).toContain('paidOn を必ず');
+    expect(await version(id)).toBe(2);
+    expect((await saved()).asset).toEqual(MMF.asset);
+    await edit({ asset: { paidYen: 790_000, paidOn: '2026-12-26' } });
+    expect((await saved()).asset?.paid).toEqual({
+      ...{ yen: 790_000, on: '2026-12-26', balance: 5000 },
+    });
   });
 
   it('「削除」の許可がなければ、払った額を空にできない', async () => {

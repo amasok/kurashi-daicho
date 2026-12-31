@@ -169,20 +169,23 @@ export function valueGapOf({ entry: { product }, lot }: LotOfAsset, today: Calen
   return isDollar(product.asset) ? RATE_NOW : countGap(lot);
 }
 
-/** MMF の、円での取得額が出ないわけ */
+/**
+ * MMF の、円での取得額が出ないわけ
+ * @param rates なければ、どの日のレートがないかは分からない
+ */
 function mmfGap(
   product: ProductEntry['product'],
   today: CalendarDate,
-  rates: readonly UsdRate[] = [],
+  rates?: readonly UsdRate[],
 ): Gap {
-  const paid = mmfCost(product, today, (on) => rateOn(rates, on)?.sen);
+  const paid = mmfCost(product, today, (on) => rates && rateOn(rates, on)?.sen);
   switch (paid.state) {
     case 'none':
       return { lacks: 'paid', at: 'edit' };
     case 'moved':
       return { lacks: 'paid-moved', at: 'edit' };
     case 'rate':
-      return { lacks: 'rate', on: paid.on, at: 'edit' };
+      return { lacks: 'rate', on: rates && paid.on, at: undefined };
     case 'known':
       return RATE_NOW;
   }

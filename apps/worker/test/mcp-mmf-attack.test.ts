@@ -65,7 +65,7 @@ const calls = (id: string) =>
     ['update_prices', { prices: [{ id, price: 1, priceOn: '2026-12-26', currency: 'usd' }] }],
     ['update_assets', { updates: [{ id, price: 1, priceOn: '2026-12-26', priceChecked: true }] }],
     ['update_assets', { updates: [{ id, ...given }] }],
-    ['update_product', { id, version: 1, asset: { paidYen: 1 } }],
+    ['update_product', { id, version: 1, asset: { paidYen: 1, paidOn: '2026-12-01' } }],
     ['update_product', { id, version: 1, asset: { yieldPercent: 1 } }],
     [
       'update_product',
@@ -178,7 +178,7 @@ describe('書く直前に、人が変える', () => {
     );
     await made.agent.result('update_product', {
       ...{ id: made.id, version: 1 },
-      asset: { paidYen: 170_000 },
+      asset: { paidYen: 170_000, paidOn: '2026-12-01' },
     });
     expect((await made.saved()).asset?.paid).toEqual(PAID);
     expect(await version(made.id)).toBe(2);

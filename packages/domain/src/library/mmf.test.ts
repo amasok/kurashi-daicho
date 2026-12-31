@@ -216,7 +216,7 @@ describe('円での取得額', () => {
     expect(costOf(cash)).toEqual({ state: 'none' });
   });
 
-  it('入った日のレートがなければ、ほかの日のもので埋めない', () => {
+  it('入った日のレートが分からなければ、出さない', () => {
     expect(mmfCost(mmf, TODAY, () => undefined)).toEqual({ state: 'rate', on: '2026-11-30' });
   });
 
@@ -299,6 +299,17 @@ describe('2 台の重なり', () => {
       expect(merged.product.dividendLog).toEqual(mmf.dividendLog);
       expect(merged.product.asset?.currency).toBe(side === 'mine' ? undefined : 'usd');
     }
+  });
+
+  it('ドルの株の配当も、同じに 2 度聞かず、消えない', () => {
+    const dollars = {
+      ...without(mmf, 'balances'),
+      ...{ format: 2, asset: { type: 'stock-foreign', currency: 'usd' } },
+    } satisfies Product;
+    const mine = { ...dollars, format: 1, asset: { type: 'stock-foreign' } } satisfies Product;
+    const merged = mergeProducts({ base: null, mine, theirs: dollars }, { asset: 'theirs' });
+    if (merged.status !== 'merged') throw new Error(merged.status);
+    expect(merged.product.dividendLog).toEqual(mmf.dividendLog);
   });
 
   it('別の日の残高と、利回りは、混ぜても両方残る', () => {

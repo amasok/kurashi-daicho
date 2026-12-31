@@ -597,7 +597,7 @@ const ASSET_FACTS = 'code・sector・region・purity・highDividend・payoutRati
 const ASSET_ADD = `asset は type・currency・cheapCoin・${ASSET_FACTS}・holder・yieldPercent・paidYen・balance・balanceOn だけで書き、type は必ず渡し、balance と balanceOn は一緒に渡してください`;
 /** 後から選べる種類。海外株と ETF は分ける前のものだけ、暗号資産は「ほか」で入れたものだけ */
 const SORTED_TYPES = [...FOREIGN_TYPES, 'crypto'] as const;
-const ASSET_CHANGE = `asset は ${ASSET_FACTS}・holder・yieldPercent・paidYen と、振り分けるときの type だけで書いてください。type は stock-foreign か etf か crypto です`;
+const ASSET_CHANGE = `asset は ${ASSET_FACTS}・holder・yieldPercent・paidYen・paidOn と、振り分けるときの type だけで書き、paidYen の額には paidOn を必ず付けてください。type は stock-foreign か etf か crypto です`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe(
     '証券コード・ティッカーなど。暗号資産なら BTC などの記号。口座番号やアドレスではない',
@@ -2074,6 +2074,11 @@ export const updateProductArgumentsSchema = z
             holder: assetSchemas.holder.nullable().optional(),
             yieldPercent: assetSchemas.yieldPercent.nullable().optional(),
             paidYen: assetSchemas.paidYen.nullable().optional(),
+            paidOn: dateOf('asset の paidOn')
+              .optional()
+              .describe(
+                'paidYen が、いつの残高の分の額か。記録のいちばん新しい残高の日 (get_product の balance の on) と同じでなければ断る。違うなら、先に update_assets でその日の残高を入れる。前に読んだ paidYen を、日だけ替えて送り返さない',
+              ),
             bond: z
               .strictObject(bondSchemas, BOND_CHANGE)
               .partial()
@@ -2082,6 +2087,10 @@ export const updateProductArgumentsSchema = z
                 '債券のこと。渡した所だけが変わる。変動金利の新しい利率は、update_assets で入れる',
               ),
           },
+          ASSET_CHANGE,
+        )
+        .refine(
+          ({ paidYen, paidOn }) => (typeof paidYen === 'number') === (paidOn !== undefined),
           ASSET_CHANGE,
         )
         .optional()

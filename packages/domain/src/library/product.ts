@@ -873,7 +873,7 @@ export interface Product {
   readonly quotes?: readonly Quote[];
   /** 40 まで。超えたら、先に消したものから外す */
   readonly quotesGone?: readonly GoneQuote[];
-  /** 現金・預金だけ */
+  /** 現金・預金と MMF だけ */
   readonly balances?: readonly Balance[];
   readonly dividends?: readonly Dividend[];
   readonly dividendLog?: readonly DividendRecord[];

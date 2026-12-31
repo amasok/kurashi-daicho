@@ -32,6 +32,7 @@ import {
   isEqual,
   isBond,
   isMmf,
+  latestBalance,
   keepsBalance,
   isCheapCoin,
   isCrypto,
@@ -434,6 +435,8 @@ interface AssetFacts {
   readonly yieldPercent?: Given<number>;
   /** MMF だけ。いまの残高の分を、円で払った額 */
   readonly paidYen?: Given<number>;
+  /** `paidYen` が、いつの残高の分か。直すときだけ渡す */
+  readonly paidOn?: string | undefined;
   readonly highDividend?: boolean | undefined;
   /** % */
   readonly payoutRatio?: Given<number>;
@@ -540,6 +543,8 @@ export type AssetRefusal =
   | 'only-balance'
   /** MMF の残高がないか 0 なのに、払った額を渡した */
   | 'paid-without-balance'
+  /** 払った額の日が、いちばん新しい残高の日と違う */
+  | 'paid-other-day'
   /** 現金・預金か MMF の名前・呼び名・メモに、口座番号らしい数字がある */
   | 'account-number'
   /** 振り分けのほかで、種類を変えようとした */
@@ -835,7 +840,7 @@ function changedFacts(
   const { bond, highDividend, payoutRatio, profile, ...names } = facts;
   if (!asset || (bond && !isBond(asset))) return 'invalid-asset';
   const { type } = asset;
-  const { code, sector, region, purity, holder, yieldPercent, paidYen, ...rest } = names;
+  const { code, sector, region, purity, holder, yieldPercent, paidYen, paidOn, ...rest } = names;
   allRead(rest);
   const texts = {
     code: changed(code, asset.code),
@@ -847,6 +852,11 @@ function changedFacts(
   };
   let after = assetProblemOr(withAsset(product, { type, ...texts }, at));
   if (typeof after === 'string') return after;
+  // 入出金の前か後の額を、黙って、いまの残高に結び付けない
+  if (isMmf(asset) && paidOn !== undefined) {
+    const last = latestBalance(after, today);
+    if (last && last.on !== paidOn) return 'paid-other-day';
+  }
   if (yieldPercent !== undefined || paidYen !== undefined) {
     const yieldRate = typeof yieldPercent === 'number' ? rateOfPercent(yieldPercent) : yieldPercent;
     const entered = withMmf(after, { yieldRate, paidYen }, today, at);

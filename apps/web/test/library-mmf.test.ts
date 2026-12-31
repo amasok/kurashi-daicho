@@ -21,7 +21,7 @@ import { dividendYear, listPaid } from '../src/contexts/library/application/divi
 import { comingMonths, dividendRows } from '../src/contexts/library/application/dividends.ts';
 import { exportProducts } from '../src/contexts/library/application/export.ts';
 import { gainTaxIn } from '../src/contexts/library/application/gain-tax.ts';
-import { gapOf, missingLots } from '../src/contexts/library/application/missing.ts';
+import { gapOf, missingLots, rateGapOf } from '../src/contexts/library/application/missing.ts';
 import {
   firstMistake,
   newInput,
@@ -105,6 +105,24 @@ describe('お金のまとめ', () => {
       { lacks: 'paid-moved', at: 'edit' },
       { lacks: 'paid', at: 'edit' },
     ]);
+  });
+
+  it('レートのない日を、確かめずに名指ししない。画面で直せないので、直す所も示さない', () => {
+    const later = {
+      ...KNOWN.product,
+      dividendLog: [
+        { id: '000000000001', on: day('2026-12-02'), amount: 5, received: 4 },
+        { id: '000000000002', on: day('2026-12-20'), amount: 8, received: 6 },
+      ],
+    };
+    const [row] = list([{ ...KNOWN, product: later }]).rows;
+    const [lot] = row?.lots ?? [];
+    if (!row || !lot) throw new Error('ない');
+    const item = { entry: row.entry, lot };
+    expect(gapOf(item, TODAY)).toEqual({ lacks: 'rate', on: undefined, at: undefined });
+    expect(rateGapOf(item, RATES.slice(0, 1), TODAY)).toEqual({
+      ...{ lacks: 'rate', on: '2026-12-20', at: undefined },
+    });
   });
 
   it('いま売ったときの税は 20.315 %。区分を選べないので、区分のないものとしては数えない', () => {

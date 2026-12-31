@@ -1,5 +1,17 @@
-import { type CalendarDate, isMmf, mmfCost, type Product } from '@torisetsu/domain/library';
-import { type AssetFields, assetFields, type MmfFields } from '../application/asset-input.ts';
+import {
+  type CalendarDate,
+  isMmf,
+  latestBalance,
+  mmfCost,
+  type Product,
+} from '@torisetsu/domain/library';
+import {
+  type AssetFields,
+  assetFields,
+  currencyIn,
+  type MmfFields,
+} from '../application/asset-input.ts';
+import { Amount } from './amount.tsx';
 import { AmountField, type FieldState, TextField } from './fields.tsx';
 import { dateText } from './messages.ts';
 
@@ -22,6 +34,11 @@ export function MmfFieldset({
   const isKept = paid !== undefined && value.paidYen === assetFields(before?.asset).paidYen;
   // 合うかどうかは残高だけで決まるので、レートは要らない
   const isMoved = before !== null && mmfCost(before, today, () => undefined).state === 'moved';
+  /** 保存すると、払った額を結び付ける残高 */
+  const bound =
+    before && value.paidYen.trim() !== '' && (!isKept || value.rebindsPaid)
+      ? latestBalance(before, today)
+      : undefined;
   return (
     <>
       <TextField
@@ -44,7 +61,14 @@ export function MmfFieldset({
           onChange({ paidYen });
         }}
       />
-      {isKept && (
+      {bound && (
+        <p className="aside">
+          {dateText(bound.on)}の残高（
+          <Amount value={bound.amount} currency={currencyIn(before?.asset)} />
+          ）の分として覚えます。いまの残高と違えば、先に「残高を入れる」で直してください。
+        </p>
+      )}
+      {isKept && !value.rebindsPaid && (
         <p className="aside">
           {dateText(paid.on)}の残高の分です。
           {isMoved
