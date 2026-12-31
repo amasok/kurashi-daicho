@@ -444,7 +444,13 @@ export function withShownQuotes(product: Product, shown: AnyProduct): Product {
  * 人が、確かめてもらう項目を確かめる前の形。値段の記録にある、確かめてもらう値段だけは、確かめたことを残せるように、
  * 銘柄の記録に写す。それがなければ、そのまま返す
  */
-export const withAskedQuotes = (product: Product, shown: AnyProduct): Product =>
-  itemsToCheck(shown).every((key) => itemsToCheck(product).includes(key))
-    ? product
-    : withShownQuotes(product, shown);
+export function withAskedQuotes(product: Product, shown: AnyProduct): Product | 'too-large' {
+  const own = new Map(product.quotes?.map(({ on, price }) => [on, price]));
+  const asked = itemsToCheck(shown);
+  const isKept = (shown.quotes ?? []).every(
+    (quote) => !asked.includes(askKey(quoteKey(quote))) || own.get(quote.on) === quote.price,
+  );
+  if (isKept) return product;
+  const copied = withShownQuotes(product, shown);
+  return copied === product ? 'too-large' : copied;
+}

@@ -230,6 +230,18 @@ describe('確かめる', () => {
     expect(pricesIn(await elsewhere(second))).toEqual([BOTH[0]]);
   });
 
+  it('銘柄の記録にも確かめてもらう値段があり、まとめて入れた値段が違っても、1 回で消える', async () => {
+    const unchecked = ['quote:2027-01-15', 'ask:quote:2027-01-15'];
+    const agent = { name: '架空', at: 1, action: 'edited', unchecked };
+    const quotes = [OWN, quoteOf(9000, '2027-01-15', NOW - 2 * HOUR)];
+    await write(household, ID, 2, { ...STOCK, quotes, agent });
+    await write(household, SHEET, 2, put(sheet, quoteOf(9100), ID, true));
+    const library = await open();
+    expect(await library.confirm(entryIn(library))).toBeNull();
+    expect(isUnchecked(entryIn(library))).toBe(false);
+    expect(pricesIn(library).at(-1)).toEqual(['2027-01-15', 9100]);
+  });
+
   it('見せた後に値段が新しくなっていたら、確かめたことにしない', async () => {
     const library = await open();
     const seen = entryIn(library);

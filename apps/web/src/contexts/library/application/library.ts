@@ -10,7 +10,6 @@ import {
   documentsInUse,
   filesInUse,
   kindOf,
-  itemsToCheck,
   markSeen,
   type NewerProduct,
   type Product,
@@ -2227,7 +2226,7 @@ export function createLibrary(ports: LibraryPorts) {
         if (!sameContent(priced, seen as Product)) return 'changed';
         // エージェントがまとめて入れた値段に確かめてもらうものがあれば、確かめたものとして、この記録に写す
         const copied = withAskedQuotes(latest, priced);
-        if (itemsToCheck(priced).length > itemsToCheck(copied).length) return 'too-large';
+        if (copied === 'too-large') return copied;
         const { vault, checkedAt } = shelf;
         const checked = { ...markSeen(copied), editedAt: now() };
         const product = tidied(shown, checked, checkedAt());
