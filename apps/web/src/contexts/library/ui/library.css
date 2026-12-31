@@ -324,6 +324,26 @@
 
 /* 「お金」の「資産」 */
 
+/* 合計の帯の続き。畳んでおく */
+.tax-band {
+  padding: 0 20px 8px;
+  background: var(--marker);
+}
+
+.tax-band h2 {
+  display: inline;
+  font-size: 15px;
+}
+
+.tax-band .stack-groups {
+  padding: 4px 0 12px;
+}
+
+/* 薄い字は、黄色の上では読みにくい */
+.tax-band :is(.aside, dt, .rows span) {
+  color: inherit;
+}
+
 /* `.chips` より優先する */
 .chips.holder-filter {
   padding: 4px 20px 14px;
@@ -1516,4 +1536,65 @@
   gap: 4px;
   align-self: flex-start;
   margin-top: -8px;
+}
+
+/* エージェントが変えた項目の、前といま */
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.changes > li {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.note .changes p {
+  margin: 0;
+}
+
+.change-title {
+  overflow-wrap: anywhere;
+}
+
+.change-tag {
+  padding: 1px 8px;
+  margin-left: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+}
+
+.changes dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+
+.changes dl > div {
+  display: grid;
+  grid-template-columns: 2.5em minmax(0, 1fr);
+  gap: 8px;
+}
+
+.changes dt {
+  color: var(--quiet);
+}
+
+.changes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.changes summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
 }

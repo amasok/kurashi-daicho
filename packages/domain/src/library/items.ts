@@ -196,6 +196,10 @@ export const enteredItems = (product: Items): string[] => [
   ...(manualSource(product) === undefined ? [] : [MANUAL_ITEM]),
 ];
 
+/** ID ごとの並びの項目なら、その並び */
+export const listOfKey = (key: string): ListItem | undefined =>
+  LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
+
 /** 名前の指す項目の値。`known` は、この版が知っている名前か */
 export function itemValue(
   product: Items,
@@ -219,7 +223,7 @@ export function itemValue(
     const { plans, reinvests } = lot ?? {};
     return { known: true, value: lot && { plans, reinvests, settlesNextDay, distribution } };
   }
-  const item = LIST_ITEMS.find((name) => key.startsWith(itemKey(name, '')));
+  const item = listOfKey(key);
   if (item === undefined) return { known: false };
   const id = key.slice(itemKey(item, '').length);
   const list: readonly { readonly id: string }[] = product[LISTS[item]] ?? [];
@@ -238,7 +242,7 @@ const NOT_FACTS = [
   ...['earningsOn', 'earningsCheckedAt'],
 ];
 /** 人に見てもらう中身 */
-function factsOf(value: unknown): unknown {
+export function factsOf(value: unknown): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
   return Object.fromEntries(Object.entries(value).filter(([name]) => !NOT_FACTS.includes(name)));
 }

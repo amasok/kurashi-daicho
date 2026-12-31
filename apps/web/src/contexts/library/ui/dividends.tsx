@@ -124,7 +124,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
             {total && (
               <>
                 <div>
-                  <dt>買った額での利回り{basis}</dt>
+                  <dt>取得額での利回り{basis}</dt>
                   <dd>
                     <strong>{yieldText(total.onCost)}</strong>
                   </dd>
@@ -222,8 +222,8 @@ const ReceivedYen = ({ value }: { value: number | undefined }) =>
 
 const uncostedText = (count: number, onCost: number | undefined): string =>
   onCost === undefined
-    ? '買値を入れると、買った額での利回りが出ます。'
-    : `買値の分からない持ち分が ${String(count)} つあり、買った額での利回りに入れていません。`;
+    ? '買値を入れると、取得額での利回りが出ます。'
+    : `買値の分からない持ち分が ${String(count)} つあり、取得額での利回りに入れていません。`;
 const unvaluedText = (count: number, onValue: number | undefined): string =>
   onValue === undefined
     ? '値段を入れると、いまの値段での利回りが出ます。'

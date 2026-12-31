@@ -175,7 +175,7 @@ const PROBLEMS: Record<WriteProblem, string> = {
   'no-units':
     'この値段では、積立の額で 1 口も買えません。値段の桁を確かめてください。買われなかった月なら、下の「日付が違う・買われなかった」で飛ばせます。',
   'split-later':
-    '後で精錬分割した分の、買った額が変わります。先に、分割した持ち分の画面で、精錬分割を取り消してください。',
+    '後で精錬分割した分の、取得額が変わります。先に、分割した持ち分の画面で、精錬分割を取り消してください。',
   'adjusted-later':
     '分割の日より後に「実際の数に合わせる」の記録があるので、本数が合わなくなります。先に、その記録を消してください。',
   'split-lot': '精錬分割した持ち分には、買い足せません。別の持ち分として足してください。',
@@ -1043,7 +1043,11 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 type AmountText = (amount: number, digits?: number) => string;
 /** 値段か買値と、それがいくつ分か */
-const unitPriceText = (asset: Asset | undefined, price: number, amountText: AmountText): string =>
+export const unitPriceText = (
+  asset: Asset | undefined,
+  price: number,
+  amountText: AmountText,
+): string =>
   `${pricedUnitText(asset)} ${amountText(shownPrice(asset, price), priceDecimals(asset))}`;
 
 const assetText = (
@@ -1368,11 +1372,14 @@ export const agentName = ({ name }: AgentMark): string => oneLine(name);
 export const agentDeed = (agent: AgentMark): string =>
   `${agentName(agent)} が${agent.action === 'added' ? '登録' : '直した'}`;
 
-/** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」 */
-export function uncheckedText(product: Product | NewerProduct): string {
+/**
+ * 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」
+ * @param only 渡せば、この項目だけ
+ */
+export function uncheckedText(product: Product | NewerProduct, only?: readonly string[]): string {
   // 足したばかりなら、入れた値段と残高も並べる
   const isAdded = product.agent?.action === 'added';
-  const shown = isAdded ? uncheckedItems(product) : itemsToCheck(product);
+  const shown = only ?? (isAdded ? uncheckedItems(product) : itemsToCheck(product));
   const keys = [...new Set(shown.map((key) => askedKeyOf(key) ?? key))];
   const isGone = (key: string) => itemValue(product, key).value === undefined;
   const kind = kindOf(product);

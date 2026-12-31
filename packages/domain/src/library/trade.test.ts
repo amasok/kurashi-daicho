@@ -72,7 +72,7 @@ describe('いまの数と、平均の買値', () => {
     ]);
   });
 
-  it('途中では丸めない。割り切れない平均でも、買った額は合う', () => {
+  it('途中では丸めない。割り切れない平均でも、取得額は合う', () => {
     const three = having(
       only({ quantity: 1, cost: 100 }),
       { quantity: 1, price: 100 },
@@ -284,7 +284,7 @@ describe('金', () => {
     [1, 10],
     [4, 40],
   ])(
-    '売買のある持ち分から %i 本を分割しても、金の量と買った額は変わらず、取り消すと戻る',
+    '売買のある持ち分から %i 本を分割しても、金の量と取得額は変わらず、取り消すと戻る',
     (count, into) => {
       const bought = having(
         { ...gold, lots: (gold.lots ?? []).map((lot) => ({ ...lot, cost: 4300.0001 })) },
@@ -302,7 +302,7 @@ describe('金', () => {
       expect(one).toBe(Math.round(((3 * 4300.0001 + 3 * 6000.3333) / 6) * 100));
       // 元の履歴から、分割に出した分だけを消すことはできない
       expect(removeTrade(divided, divided.trades?.at(-1)?.id ?? '', NOW)).toBe('changed');
-      // 分割より前の買値を直すと、分けた分の買った額とずれるので断る
+      // 分割より前の買値を直すと、分けた分の取得額とずれるので断る
       const [buy] = divided.trades ?? [];
       if (!buy) throw new Error('買い増しがない');
       expect(replaceTrade(divided, { ...buy, kind: 'buy', price: 1 }, NOW)).toBe('split-later');

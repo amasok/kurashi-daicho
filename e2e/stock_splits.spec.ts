@@ -56,7 +56,7 @@ test('分割と併合を入れ、前と後を確かめ、予定を消し、取�
   await addPrice(page, '3600', await dayFrom(page, -40));
   await expect(totals(page)).toContainText('378,000円');
 
-  // 1 → 5。買った額も評価額も変わらない
+  // 1 → 5。取得額も評価額も変わらない
   await page.getByRole('link', { name: '分割・併合を入れる' }).click();
   await fill(page, { 効力が出る日: await dayFrom(page, -20), '後の数（株）': '5' });
   await expect(lots(page)).toContainText('105 株');

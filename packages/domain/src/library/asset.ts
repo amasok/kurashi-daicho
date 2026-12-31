@@ -285,41 +285,41 @@ export const isStaleQuote = (
 export interface LotFigures {
   /** いまの評価額 */
   readonly value: number | undefined;
-  /** 買った額 */
+  /** 取得額 */
   readonly cost: number | undefined;
   /** ドル建てだけ。`value` と `cost` は、いまのレートと、買った日のレートで円にしたもの */
   readonly dollars?: DollarFigures;
   /** 全部売ったか分割したので、額のないもの。合計では、ないものとして扱う */
   readonly isEmpty?: boolean;
-  /** 現金・預金。買った額というものがないので、差には入れず、「買値が分からない」とも数えない */
+  /** 現金・預金。取得額というものがないので、差には入れず、「買値が分からない」とも数えない */
   readonly isCash?: boolean;
 }
 
 export interface DollarFigures {
   /** いまの評価額 (セント) */
   readonly value: number | undefined;
-  /** 買った額 (セント) */
+  /** 取得額 (セント) */
   readonly cost: number | undefined;
-  /** 買った額を、いまのレートで円にしたもの。利回りの割り算だけに使う */
+  /** 取得額を、いまのレートで円にしたもの。利回りの割り算だけに使う */
   readonly costNow: number | undefined;
 }
 
-/** 利回りを割る、買った額 (円)。ドル建ては、為替の動きで利回りが変わらないように、分子と同じいまのレートで円にする */
+/** 利回りを割る、取得額 (円)。ドル建ては、為替の動きで利回りが変わらないように、分子と同じいまのレートで円にする */
 export const yieldCostOf = ({ cost, dollars }: LotFigures): number | undefined =>
   dollars ? dollars.costNow : cost;
 
 export interface AssetTotal {
   /** 評価額の合計。1 つも求められなければ undefined */
   readonly value: number | undefined;
-  /** 買った額の合計 */
+  /** 取得額の合計 */
   readonly cost: number | undefined;
-  /** 評価額と買った額の、両方が分かる持ち分だけの差。`rate` は買った額との比で、買った額が 0 なら undefined */
+  /** 評価額と取得額の、両方が分かる持ち分だけの差。`rate` は取得額との比で、取得額が 0 なら undefined */
   readonly gain: { readonly amount: number; readonly rate: number | undefined } | undefined;
   /** 評価額に入っていない持ち分の数 */
   readonly unvalued: number;
-  /** 買った額が分からず、差に入っていない持ち分の数。`unrated` は数えない */
+  /** 取得額が分からず、差に入っていない持ち分の数。`unrated` は数えない */
   readonly uncosted: number;
-  /** ドルの買った額は分かるが、買った日のレートが分からず、円の差に入っていない持ち分の数 */
+  /** ドルの取得額は分かるが、買った日のレートが分からず、円の差に入っていない持ち分の数 */
   readonly unrated: number;
 }
 

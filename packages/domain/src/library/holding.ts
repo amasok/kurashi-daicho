@@ -38,7 +38,7 @@ import {
   takesStockSplits,
 } from './stock-split.ts';
 
-// 持ち分の、いまの数・平均の買値・買った額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
+// 持ち分の、いまの数・平均の買値・取得額 (docs/assets.md の「売買の記録」)。`Lot` の `quantity` と `cost` は
 // 始まりのもので、いまの数ではない。いまの数を使う所は、どれも、ここの `HeldLot` を受け取る。`Lot` をそのまま
 // 渡すと、型が合わない
 
@@ -107,7 +107,7 @@ interface Applied {
   readonly step: Step;
   /** 当てた後の数。合わなければ undefined */
   readonly quantity: number | undefined;
-  /** 当てる前の、平均の買値。売っても変わらないので、売った分の買った額に使う */
+  /** 当てる前の、平均の買値。売っても変わらないので、売った分の取得額に使う */
   readonly before: UnitCosts;
   readonly after: UnitCosts;
 }
@@ -251,7 +251,7 @@ function splitTo(split: StockSplit, lotId: string, held: bigint): bigint {
     ? scaled(quantity)
     : splitQuantity(held, split);
 }
-/** 数を掛けた分だけ、買値を割る。分数のまま割るので、買った額は変わらない */
+/** 数を掛けた分だけ、買値を割る。分数のまま割るので、取得額は変わらない */
 const splitCost = (cost: Fraction | undefined, { from, to }: StockSplit): Fraction | undefined =>
   cost && { top: cost.top * BigInt(from), bottom: cost.bottom * BigInt(to) };
 
@@ -299,7 +299,7 @@ function applied(product: Trading, lot: Lot, steps: readonly Step[]): Applied[] 
 }
 
 /**
- * (前の買った額 + 今回の額) ÷ 合わせた数。1 つも持っていなければ、前の買値は残さない。約分は、桁の多い割り算を
+ * (前の取得額 + 今回の額) ÷ 合わせた数。1 つも持っていなければ、前の買値は残さない。約分は、桁の多い割り算を
  * 何百回も繰り返すので、しない。桁は、売買の数に比例して増えるだけ
  */
 function averageOf(
@@ -348,7 +348,7 @@ export function heldLot(product: Trading, lot: Lot, rowsOf = rowsIn(product)): H
 }
 
 /**
- * 売買のある持ち分から分割したものの買った額は、元の持ち分から出した分と、いつも同じにする。ほかの端末が、分割より
+ * 売買のある持ち分から分割したものの取得額は、元の持ち分から出した分と、いつも同じにする。ほかの端末が、分割より
  * 前の買い増しを足すと、平均の買値が変わるため。元の持ち分がなくなっていれば、分割したときの額を使う
  */
 function withPaid(
@@ -511,7 +511,7 @@ export function lotFigures(
   };
 }
 
-/** ドル建ての、丸める前の評価額と買った額 (ドル) と、買った日ごとのレートで円にした買った額 */
+/** ドル建ての、丸める前の評価額と取得額 (ドル) と、買った日ごとのレートで円にした取得額 */
 function dollarAmounts(
   asset: Asset | undefined,
   { quantity, unitCost, yenCost }: Pick<HeldLot, 'quantity' | 'unitCost' | 'yenCost'>,
@@ -547,7 +547,7 @@ function valueOf(
 }
 
 /**
- * 買った額。精錬分割したものは、分割する前の重さから求める。後の重さが少し減っても、買った額は変わらない。
+ * 取得額。精錬分割したものは、分割する前の重さから求める。後の重さが少し減っても、取得額は変わらない。
  * 受け取ったうちの一部を売っていれば、残っている本数の分だけにする
  */
 function costOf(
@@ -582,7 +582,7 @@ function costOf(
     : undefined;
 }
 
-/** 金の、1 本だけの持ち分にする。1 本の評価額と買った額を出すのに使う */
+/** 金の、1 本だけの持ち分にする。1 本の評価額と取得額を出すのに使う */
 export const oneBarOf = (lot: HeldLot): HeldLot => ({
   ...lot,
   quantity: 1,
@@ -596,10 +596,10 @@ export interface TradeRow {
   readonly quantity: number | undefined;
   /** その後の、平均の買値 */
   readonly average: number | undefined;
-  /** 売ったか、精錬分割に出した分の、買った額 (円) */
+  /** 売ったか、精錬分割に出した分の、取得額 (円) */
   readonly cost: number | undefined;
   /**
-   * 売った額と、その分の買った額との差 (円)。どちらかが分からなければ undefined。ドル建ては、売った日と買った日の
+   * 売った額と、その分の取得額との差 (円)。どちらかが分からなければ undefined。ドル建ては、売った日と買った日の
    * レートで円にした差で、為替の分も入る
    */
   readonly gain: number | undefined;

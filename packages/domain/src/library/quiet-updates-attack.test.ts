@@ -1,8 +1,8 @@
 // 「確かめてもらうもの」の印を壊しにいく (docs/assets.md)。製品は架空のもの
 import { describe, expect, it } from 'vitest';
+import { itemsToCheck } from './agent-before.ts';
 import {
   editedByAgent,
-  itemsToCheck,
   losesChecked,
   markItemChecked,
   markSeen,

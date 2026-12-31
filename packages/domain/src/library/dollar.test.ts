@@ -139,7 +139,7 @@ describe('記録の形', () => {
 });
 
 describe('額', () => {
-  it('評価額はいまのレート、買った額は買った日のレートで円にする', () => {
+  it('評価額はいまのレート、取得額は買った日のレートで円にする', () => {
     expect(figuresOf(dollar, 16_000)).toEqual([
       {
         ...{ value: 240_400, cost: 150_750 },
@@ -186,7 +186,7 @@ describe('額', () => {
 });
 
 describe('売買', () => {
-  it('円の買った額は、買った日ごとのレートで平均する。売っても変わらない', () => {
+  it('円の取得額は、買った日ごとのレートで平均する。売っても変わらない', () => {
     // 10 株 100.5 ドル 150 円 + 10 株 200 ドル 160 円
     const bought = adding(dollar, trade(0, { quantity: 10, price: 200 }));
     expect(figuresOf(bought, 16_000)[0]).toMatchObject({
@@ -207,7 +207,7 @@ describe('売買', () => {
     const sold = adding(dollar, sale);
     const [row] = tradeRows(sold, sold.lots?.[0] ?? one);
     expect(row).toMatchObject({ gain: undefined, dollarGain: -250 });
-    // 残りの円の買った額は、売った日のレートによらない
+    // 残りの円の取得額は、売った日のレートによらない
     expect(figuresOf(sold, 16_000)[0]?.cost).toBe(75_375);
   });
 
@@ -276,7 +276,7 @@ describe('配当と利回り', () => {
     expect(paid(undefined)).toEqual([undefined, undefined]);
   });
 
-  it('優待は円のまま足し、ドルの買った額とは、円にそろえてから割る', () => {
+  it('優待は円のまま足し、ドルの取得額とは、円にそろえてから割る', () => {
     const benefits: Product['benefits'] = [
       { id: A, name: '品', kind: 'amount', months: [3], steps: [{ quantity: 1, value: 1000 }] },
     ];

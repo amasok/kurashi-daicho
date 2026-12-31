@@ -33,7 +33,7 @@ function done(changed: Product | string): Product {
   return changed;
 }
 
-describe('評価額・買った額・差', () => {
+describe('評価額・取得額・差', () => {
   it('渡した持ち分だけで計算する', () => {
     expect(totalFor(stock)).toEqual({
       ...{ value: 3_975_000, cost: 3_200_000, unvalued: 0, uncosted: 0, unrated: 0 },
@@ -212,7 +212,7 @@ describe('精錬分割', () => {
   };
   const costOf = (product: Product) => totalFor(product).cost;
 
-  it('一部だけを分割しても、重さが減っても、買った額は変わらず、買ったときのことを引き継ぐ', () => {
+  it('一部だけを分割しても、重さが減っても、取得額は変わらず、買ったときのことを引き継ぐ', () => {
     const after = done(splitLot(gold, plan, 5));
     expect(after.lots).toHaveLength(2);
     expect(after.lots?.[0]).toEqual({ ...gold.lots?.[0], quantity: 2 });
@@ -238,7 +238,7 @@ describe('精錬分割', () => {
     expect(new Set(again.lots?.map(({ id }) => id)).size).toBe(3);
   });
 
-  it('受け取った本数のない記録でも、本数を減らすと、買った額は残りの分だけになる', () => {
+  it('受け取った本数のない記録でも、本数を減らすと、取得額は残りの分だけになる', () => {
     const [bar] = done(splitLot(gold, { ...plan, count: 3, into: 30 }, 5)).lots ?? [];
     if (!bar?.split) throw new Error('分割がない');
     const old = { ...bar, split: without(bar.split, 'into') };
@@ -254,7 +254,7 @@ describe('精錬分割', () => {
     expect(costOf(after)).toBe(costOf(gold));
   });
 
-  it('受け取ったうちの一部を売ると、買った額も、残りの分だけになる', () => {
+  it('受け取ったうちの一部を売ると、取得額も、残りの分だけになる', () => {
     const [bar] = done(splitLot(gold, { ...plan, count: 3, into: 30 }, 5)).lots ?? [];
     if (!bar) throw new Error('持ち分がない');
     const left = done(replaceLot({ ...gold, lots: [bar] }, { ...bar, quantity: 10 }, 5));

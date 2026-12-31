@@ -39,7 +39,7 @@ export type TradeLimit =
   | 'before-start'
   /** まとめた古い売買の途中に入る日で、順番が決まらない */
   | 'in-folded'
-  /** 後で精錬分割に出した分の、買った額が変わる */
+  /** 後で精錬分割に出した分の、取得額が変わる */
   | 'split-later'
   /** 精錬分割か取り消しの日より後に、実際の数に合わせてある。本数の増減が、いまの数に出ない */
   | 'adjusted-later';
@@ -99,7 +99,7 @@ export function tradeLimitOf(
   return isChanged ? 'split-later' : undefined;
 }
 
-/** 精錬分割に出した分の、買った額 */
+/** 精錬分割に出した分の、取得額 */
 const splitCosts = (product: Product, lot: Lot) =>
   tradeRows(product, lot).flatMap(({ item, cost }) =>
     'trade' in item && item.trade.from === SPLIT_ORIGIN ? [{ id: item.trade.id, cost }] : [],

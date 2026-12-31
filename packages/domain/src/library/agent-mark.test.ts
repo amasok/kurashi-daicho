@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { itemsToCheck } from './agent-before.ts';
 import {
   addedByAgent,
   deletedByAgent,
   deleterOf,
   editedByAgent,
   editorOf,
-  itemsToCheck,
   losesChecked,
   markChecked,
   markItemChecked,
@@ -121,6 +121,7 @@ describe('エージェントが直す・消す', () => {
     ).toEqual({
       ...agent(['name', 'model', 'future:1', 'price'], { at: 5000, action: 'edited' }),
       future: 1,
+      before: { at: 5000, added: true, items: [{ key: 'price' }] },
     });
   });
 

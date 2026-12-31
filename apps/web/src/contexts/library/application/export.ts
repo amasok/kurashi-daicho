@@ -41,6 +41,7 @@ import {
   warrantyLabel,
   warrantyName,
   warrantyOf,
+  withoutBefore,
   WRAPPER_NAMES,
   unknownPayments,
 } from '@torisetsu/domain/library';
@@ -394,6 +395,8 @@ const contentsOf = (folders: readonly Folder[], at: Date): string =>
 function toJson({ items, readable }: Folder, paths: Paths): string {
   const products = readable.map(({ id, product }) => ({
     ...product,
+    // エージェントが書き換える前の内容は、いまの記録ではない
+    ...(product.agent && { agent: withoutBefore(product.agent) }),
     documents: documentsInUse(product).map((document) => ({
       ...document,
       files: document.files.map((file) => ({

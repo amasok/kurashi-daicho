@@ -167,7 +167,7 @@ describe('保存', () => {
     expect(previewTrade({ ...product, format: 2 }, sold, true, [], TODAY)).toBeUndefined();
   });
 
-  it('買い増した金を分割しても、買った額と重さが変わらず、手に入れた流れに 1 回ずつ出る', async () => {
+  it('買い増した金を分割しても、取得額と重さが変わらず、手に入れた流れに 1 回ずつ出る', async () => {
     const bought = trade(1, { quantity: 1, weight: 1000, price: 7000 });
     const start = asset({ asset: GOLD, lots: [BAR], trades: [bought] });
     const { held, entries } = device(start);

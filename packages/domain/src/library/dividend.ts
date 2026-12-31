@@ -232,18 +232,18 @@ export interface DividendTotal {
   readonly gross: number;
   /** 税引き後の目安 */
   readonly net: number;
-  /** 買った額での利回り。0.042 なら 4.2 %。求められなければ undefined */
+  /** 取得額での利回り。0.042 なら 4.2 %。求められなければ undefined */
   readonly onCost: number | undefined;
   /** いまの値段での利回り */
   readonly onValue: number | undefined;
-  /** 買った額が分からず、買った額での利回りに入れていない持ち分の数 */
+  /** 取得額が分からず、取得額での利回りに入れていない持ち分の数 */
   readonly uncosted: number;
   /** 評価額が分からず、いまの値段での利回りに入れていない持ち分の数 */
   readonly unvalued: number;
 }
 
 /**
- * 渡した持ち分の合計。利回りは、銘柄ごとの平均ではなく、合計どうしで割る。買った額か評価額の分からない
+ * 渡した持ち分の合計。利回りは、銘柄ごとの平均ではなく、合計どうしで割る。取得額か評価額の分からない
  * 持ち分は、その利回りから、配当も一緒に外す
  */
 export function dividendTotal(

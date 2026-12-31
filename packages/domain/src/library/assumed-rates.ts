@@ -105,7 +105,7 @@ function ratedSum(sum: TradeSum, folded: readonly FoldedTrade[], sen: number): T
   return { ...without(sum, ['unrated']), yen: yen.toString() };
 }
 
-/** 円の買った額に使っていて、記録にはレートのない所 */
+/** 円の取得額に使っていて、記録にはレートのない所 */
 export interface RateGap {
   /** 直す所。始まりの持ち分か、売買か、まとめた合計 (実際の数に合わせて直す) */
   readonly at: 'lot' | 'adjust' | { readonly tradeId: string };
@@ -114,7 +114,7 @@ export interface RateGap {
 }
 
 /**
- * 1 つの持ち分の、いまの円の買った額に効いている、レートのない所。古い順
+ * 1 つの持ち分の、いまの円の取得額に効いている、レートのない所。古い順
  * @param lot `product` の中の持ち分
  */
 export function rateGaps({ product, by }: Assumed<Trading>, lot: Lot): RateGap[] {
@@ -125,7 +125,7 @@ export function rateGaps({ product, by }: Assumed<Trading>, lot: Lot): RateGap[]
   /** 1 つ前の数 */
   let held: number | undefined = lot.quantity;
   for (const { item, quantity } of tradeRows(product, lot).reverse()) {
-    // 株式分割は、買った額を変えない
+    // 株式分割は、取得額を変えない
     if ('split' in item) {
       held = quantity;
       continue;

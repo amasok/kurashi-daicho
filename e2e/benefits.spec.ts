@@ -110,8 +110,8 @@ test('優待を入れると、優待も入れた利回りと配当だけの利�
   await pressReady(page, '保存する');
   await expect(benefits).toContainText('約 2,000円分');
   // (3,000 + 2,000) ÷ 100,000。配当だけの分も、内訳に残る
-  await expect(dividends).toContainText('買った額での利回り（優待も入れて）5.0%');
-  await expect(dividends).toContainText('配当だけだと、買った額で 3.0%、いまの値段で 1.5%');
+  await expect(dividends).toContainText('取得額での利回り（優待も入れて）5.0%');
+  await expect(dividends).toContainText('配当だけだと、取得額で 3.0%、いまの値段で 1.5%');
   await sent(page);
   await look(page, '02-detail-both');
 
@@ -178,8 +178,8 @@ test('優待を入れると、優待も入れた利回りと配当だけの利�
   await page.getByRole('checkbox', { name: 'みんな', exact: true }).check();
   await only.click();
   await table.getByRole('link', { name: 'ほしぞら食品' }).click();
-  await expect(dividends).toContainText('買った額での利回り（配当だけ）3.0%');
-  await expect(dividends).toContainText('優待も入れると、買った額で 5.0%、いまの値段で 2.5%');
+  await expect(dividends).toContainText('取得額での利回り（配当だけ）3.0%');
+  await expect(dividends).toContainText('優待も入れると、取得額で 5.0%、いまの値段で 2.5%');
   await look(page, '09-detail-dividends');
 
   // 隠すと、優待の円・使う前提の額・株数が出ない。利回りは出る

@@ -184,7 +184,7 @@ describe('個人向け国債', () => {
     expect(figuresOf(quoted)[0]?.value).toBe(1_000_000);
   });
 
-  it('買い増した値段がなくても、買った額は額面のまま', () => {
+  it('買い増した値段がなくても、取得額は額面のまま', () => {
     const trade = { lotId: careIdOf(1), kind: 'buy' as const, quantity: 200_000 };
     const more = done(addTrade(bond, { id: careIdOf(9), on: TODAY, ...trade }, NOW));
     expect(figuresOf(more)[0]).toEqual({ value: 1_200_000, cost: 1_200_000 });

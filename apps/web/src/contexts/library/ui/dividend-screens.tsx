@@ -396,7 +396,7 @@ export function YieldScreen({ today, search, ...props }: Props) {
             <thead>
               <tr>
                 <th scope="col">銘柄</th>
-                <th scope="col">買った額で</th>
+                <th scope="col">取得額で</th>
                 <th scope="col">いまの値段で</th>
                 {!hidden && (
                   <th scope="col">{income === '配当' && !counts ? '配当の割合' : '割合'}</th>
@@ -432,8 +432,8 @@ export function YieldScreen({ today, search, ...props }: Props) {
       )}
       <div className="note">
         <p>
-          買った額での利回りは、1 年の{income}
-          {counts && 'と優待'} ÷ 買った額。
+          取得額での利回りは、1 年の{income}
+          {counts && 'と優待'} ÷ 取得額。
         </p>
         <p>
           いまの値段での利回りは、1 年の{income}
@@ -466,7 +466,7 @@ function YieldTotals({
     <div className="yield-totals">
       <dl className="totals">
         <div>
-          <dt>買った額での利回り</dt>
+          <dt>取得額での利回り</dt>
           <dd>{yieldText(onCost)}</dd>
         </div>
         <div>
@@ -583,7 +583,7 @@ export function HighDividendScreen({
                     typeName(entry.product.asset),
                     isPlanned
                       ? onCost !== undefined &&
-                        `買った額で ${yieldText(onCost)}${hasBenefits ? '（優待も入れて）' : ''}`
+                        `取得額で ${yieldText(onCost)}${hasBenefits ? '（優待も入れて）' : ''}`
                       : '配当の登録なし',
                   ]
                     .filter(Boolean)

@@ -2,7 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarDate } from './calendar-date.ts';
 import { mergeProducts, type Side } from './merge.ts';
-import { parseProduct, type Product, type ProductDocument, type Warranty } from './product.ts';
+import {
+  type AgentMark,
+  parseProduct,
+  type Product,
+  type ProductDocument,
+  type Warranty,
+} from './product.ts';
 import { careIdOf, date, id, without } from './test-support.ts';
 
 /** 省ける項目も、入れ子の中まで、すべて書いたもの。項目を足すと、下の `full` が型の誤りになる */
@@ -11,7 +17,9 @@ type Filled<T> = T extends string | number | boolean
   : T extends readonly (infer Item)[]
     ? readonly Filled<Item>[]
     : { readonly [Name in keyof Required<T>]: Filled<NonNullable<T[Name]>> };
-type FullProduct = Filled<Omit<Product, 'warranties' | 'documents'>> & {
+type FullProduct = Filled<Omit<Product, 'warranties' | 'documents' | 'agent'>> & {
+  /** 前の内容は、確かめてもらう項目の分だけを残し、ほかは捨てる (`agent-before.test.ts`) */
+  readonly agent: Filled<Omit<AgentMark, 'before'>>;
   /** 2 つ目は、消していない写真 */
   readonly documents: readonly [Filled<ProductDocument>, ...ProductDocument[]];
   /** 終わりは、長さか日付のどちらか */

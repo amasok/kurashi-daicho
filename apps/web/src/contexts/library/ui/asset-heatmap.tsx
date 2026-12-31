@@ -11,7 +11,7 @@ import { Icon } from './pictures.tsx';
 /** `.heat-map` の高さと同じ */
 const HEIGHT = 430;
 const UNKNOWN = '増減は不明';
-/** 現金・預金だけの四角。買った額というものがない */
+/** 現金・預金だけの四角。取得額というものがない */
 const STILL = '現金・預金';
 
 const KEYS = [
@@ -47,7 +47,7 @@ interface Whole {
 }
 
 /**
- * 内訳のヒートマップ。大きさが評価額、色が買った額との差の割合。
+ * 内訳のヒートマップ。大きさが評価額、色が取得額との差の割合。
  * どちらからも額が分かるので、金額を隠している間は、呼ぶ側で出さない
  */
 export function AssetHeatmap({
@@ -81,7 +81,7 @@ export function AssetHeatmap({
   if (picked !== undefined && width > 0 && !tile) setPicked(undefined);
   return (
     <div className="heat">
-      <p className="aside">四角の大きさは評価額の割合、色は買った額との差です。</p>
+      <p className="aside">四角の大きさは評価額の割合、色は取得額との差です。</p>
       <div ref={map} className="heat-map" role="group" aria-label="内訳のヒートマップ">
         {heads.map(({ name, box }) => (
           <span
@@ -176,7 +176,7 @@ function Tile({
     >
       <span className="visually-hidden">
         {name}、{group}、<Amount value={total.value ?? 0} />、
-        {isStill ? STILL : rate === undefined ? UNKNOWN : `買った額との差 ${gainText(rate)}`}
+        {isStill ? STILL : rate === undefined ? UNKNOWN : `取得額との差 ${gainText(rate)}`}
       </span>
       {width >= 50 && lines > 0 && (
         <span
@@ -224,10 +224,10 @@ function Facts({
           ? STILL
           : gain?.rate === undefined
             ? UNKNOWN
-            : `買った額との差 ${gainText(gain.rate)}`}
+            : `取得額との差 ${gainText(gain.rate)}`}
         {gain?.rate !== undefined &&
           uncosted > 0 &&
-          `（買った額かレートの分からない持ち分 ${String(uncosted)} つを除く）`}
+          `（取得額かレートの分からない持ち分 ${String(uncosted)} つを除く）`}
       </span>
     </>
   );

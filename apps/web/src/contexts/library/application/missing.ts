@@ -157,7 +157,7 @@ export function valueGapOf({ entry: { product }, lot }: LotOfAsset, today: Calen
   return isDollar(product.asset) ? RATE_NOW : countGap(lot);
 }
 
-/** 買った額が出ないわけ。平均の買値が分からなくなった、いちばん前の所を返す */
+/** 取得額が出ないわけ。平均の買値が分からなくなった、いちばん前の所を返す */
 export function costGapOf({ entry: { product }, lot }: LotOfAsset): Gap {
   const { start } = lot;
   if (!isHolding(lot.quantity)) return countGap(lot);
@@ -174,7 +174,7 @@ export function costGapOf({ entry: { product }, lot }: LotOfAsset): Gap {
   const known = used.findIndex(({ average }) => average !== undefined);
   const isStart = known < 0 && again < 0 && !isUnitPrice(start.cost);
   const item = isStart ? undefined : (known < 0 ? used.at(-1) : used[known - 1])?.item;
-  /** 後で精錬分割していれば、分けた分の買った額が変わるので、前の買値は直せない。いまの平均を入れてもらう */
+  /** 後で精錬分割していれば、分けた分の取得額が変わるので、前の買値は直せない。いまの平均を入れてもらう */
   const isSplitAfter = (day: CalendarDate | undefined) =>
     (product.trades ?? []).some(
       (trade) =>
@@ -197,7 +197,7 @@ export function costGapOf({ entry: { product }, lot }: LotOfAsset): Gap {
   };
 }
 
-/** 円の買った額が出ないか、目安になるわけ。その日のレートでは補えなかった所を返す */
+/** 円の取得額が出ないか、目安になるわけ。その日のレートでは補えなかった所を返す */
 export function rateGapOf(
   { entry: { product }, lot }: LotOfAsset,
   rates: readonly UsdRate[],

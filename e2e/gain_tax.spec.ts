@@ -52,6 +52,7 @@ async function look(page: Page, name: string): Promise<void> {
     page.locator('main details').evaluateAll((all, isOpen) => {
       for (const each of all) (each as HTMLDetailsElement).open = isOpen;
     }, isOpen);
+  await page.screenshot({ path: `${directory}/${name}-closed.png` });
   await open(true);
   await page.screenshot({ path: `${directory}/${name}.png` });
   await open(false);
@@ -67,6 +68,10 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   await tab(page, 'お金').click();
   const tax = page.getByRole('region', { name: 'いま売ったときの税金（目安）' });
   const figure = (name: string | RegExp) => tax.locator('dl > div').filter({ hasText: name });
+  const open = () => tax.getByText('いま売ったときの税金（目安）').click();
+  // 合計の帯の中で、畳んである
+  await expect(figure('税金（20.315%）')).toBeHidden();
+  await open();
   // はるとの得は 1,201,000 円、みおの損は 100,000 円
   await expect(figure('利益（NISA などを除く）')).toContainText('+1,101,000円');
   await expect(figure('税金（20.315%）')).toContainText('243,983円');
@@ -94,6 +99,7 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   await tab(page, 'お金').click();
   await expect(tax).toBeVisible();
   await expect(missing).toHaveCount(0);
+  await open();
 
   // 「だれの分」に合わせる。1 人なら、内訳は要らない
   await page.getByRole('checkbox', { name: 'みお', exact: true }).check();
@@ -105,6 +111,7 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   await tab(page, '設定').click();
   await page.getByRole('switch', { name: /金額を隠す/ }).click();
   await tab(page, 'お金').click();
+  await open();
   await expect(figure('税引き後の利益')).toBeVisible();
   await expect(tax).not.toContainText(/\d円|[+−-]|人ごと/);
   await look(page, '02-hidden');

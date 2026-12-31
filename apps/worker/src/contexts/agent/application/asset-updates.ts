@@ -3,6 +3,7 @@ import {
   askKey,
   type CalendarDate,
   changedItems,
+  changesToCheck,
   currencyOf,
   dateInJapan,
   earningsDayOf,
@@ -588,8 +589,16 @@ export function asksPrice(
   if (itemsToCheck(shown).includes(askKey(key))) return true;
   const trusted = trustedQuotes(shown, today).filter((quote) => quote.on < on);
   // どれも今日入れたものなら、はじめのものと比べる。1 つもなければ、はじめての値段
-  const oldest = enteredQuotes(shown).toSorted((a, b) => (a.on < b.on ? -1 : 1));
-  const quotes = trusted.length > 0 ? trusted : oldest.slice(0, 1);
+  const [oldest] = enteredQuotes(shown).toSorted((a, b) => (a.on < b.on ? -1 : 1));
+  if (trusted.length === 0 && oldest && itemsToCheck(shown).includes(askKey(quoteKey(oldest)))) {
+    // 書き換えた値段を元にすると、続けて書いた値段に印が付かない。人が入れていた値段と比べる
+    const before = changesToCheck(shown).changes.find(
+      ({ key }) => key === quoteKey(oldest),
+    )?.before;
+    if (before === undefined) return true;
+    trusted.push(before as Quote);
+  }
+  const quotes = trusted.length > 0 ? trusted : oldest ? [oldest] : [];
   const last = quoteToCompare({ ...shown, quotes }, on, today);
   return last !== undefined && isJump(price, last.price);
 }

@@ -19,7 +19,7 @@ const OTHER_NOTES: Partial<Record<string, string>> = {
 
 /**
  * いま全部売ったときの、利益と税の目安。税額を出すのは 20.315% のものだけで、ほかは差だけを分けて出す。
- * 金額を隠している間は、得か損かで変わる文も出さない
+ * 金額を隠している間は、得か損かで変わる文も出さない。合計の黄色い帯に続けて置き、ふだんは畳んでおく
  */
 export function GainTax({
   rows,
@@ -39,59 +39,65 @@ export function GainTax({
   if (!found) return null;
   const { taxed, nisa, ideco, others, unknown, excluded, isEstimated } = found;
   return (
-    <section className="stack-groups" aria-label={TITLE}>
-      <h2>{TITLE}</h2>
-      {taxed && <Taxed {...{ taxed, options }} {...fixing} Link={Link} />}
-      {(nisa !== undefined || ideco !== undefined || unknown !== undefined) && (
-        <ul className="asset-groups">
-          {nisa !== undefined && (
-            <Gain name="NISA" value={nisa}>
-              税金はかかりません。
-              {!hidden && nisa < 0 && 'この損は、ほかの利益から引けません。'}
-            </Gain>
+    <section className="tax-band" aria-label={TITLE}>
+      <details className="more-fields">
+        <summary>
+          <h2>{TITLE}</h2>
+        </summary>
+        <div className="stack-groups">
+          {taxed && <Taxed {...{ taxed, options }} {...fixing} Link={Link} />}
+          {(nisa !== undefined || ideco !== undefined || unknown !== undefined) && (
+            <ul className="asset-groups">
+              {nisa !== undefined && (
+                <Gain name="NISA" value={nisa}>
+                  税金はかかりません。
+                  {!hidden && nisa < 0 && 'この損は、ほかの利益から引けません。'}
+                </Gain>
+              )}
+              {ideco !== undefined && (
+                <Gain name="iDeCo" value={ideco}>
+                  売っただけでは税金はかからず、受け取るときに、別の決まりで計算します。
+                </Gain>
+              )}
+              {unknown !== undefined && (
+                <Gain name="そのほか" value={unknown}>
+                  種類か口座の区分が分からないので、税金を計算していません。
+                </Gain>
+              )}
+            </ul>
           )}
-          {ideco !== undefined && (
-            <Gain name="iDeCo" value={ideco}>
-              売っただけでは税金はかからず、受け取るときに、別の決まりで計算します。
-            </Gain>
+          {others.length > 0 && (
+            <>
+              <h3>金融所得でないもの</h3>
+              <ul className="asset-groups">
+                {others.map(({ name, type, gain }) => (
+                  <Gain key={type} name={name} value={gain}>
+                    {OTHER_NOTES[type]}
+                  </Gain>
+                ))}
+              </ul>
+              <p className="aside">
+                給与など、ほかの所得と合わせて計算し、人によって違うので、税額は出していません。
+              </p>
+            </>
           )}
-          {unknown !== undefined && (
-            <Gain name="そのほか" value={unknown}>
-              種類か口座の区分が分からないので、税金を計算していません。
-            </Gain>
-          )}
-        </ul>
-      )}
-      {others.length > 0 && (
-        <>
-          <h3>金融所得でないもの</h3>
-          <ul className="asset-groups">
-            {others.map(({ name, type, gain }) => (
-              <Gain key={type} name={name} value={gain}>
-                {OTHER_NOTES[type]}
-              </Gain>
-            ))}
-          </ul>
-          <p className="aside">
-            給与など、ほかの所得と合わせて計算し、人によって違うので、税額は出していません。
-          </p>
-        </>
-      )}
-      <div className="stack-tight">
-        <MissingList
-          title="税金の計算に入れていない持ち分"
-          items={lotItems(fixing, excluded, (item) => gapOf(item, today))}
-          Link={Link}
-        >
-          買った額か評価額の分からない持ち分が {excluded.length} つあり、入れていません。
-        </MissingList>
-        <p className="aside">
-          どれも、買った額との差で計算した目安です。
-          {isEstimated && '買った日のレートが分からないものは、いまのレートで計算しています。'}
-          {taxed &&
-            'その年に売った分の損得、配当との差し引き、繰り越した損、手数料は入れていません。'}
-        </p>
-      </div>
+          <div className="stack-tight">
+            <MissingList
+              title="税金の計算に入れていない持ち分"
+              items={lotItems(fixing, excluded, (item) => gapOf(item, today))}
+              Link={Link}
+            >
+              取得額か評価額の分からない持ち分が {excluded.length} つあり、入れていません。
+            </MissingList>
+            <p className="aside">
+              どれも、取得額との差で計算した目安です。
+              {isEstimated && '買った日のレートが分からないものは、いまのレートで計算しています。'}
+              {taxed &&
+                'その年に売った分の損得、配当との差し引き、繰り越した損、手数料は入れていません。'}
+            </p>
+          </div>
+        </div>
+      </details>
     </section>
   );
 }
@@ -169,7 +175,7 @@ function Taxed({
   );
 }
 
-/** 名前と、買った額との差 */
+/** 名前と、取得額との差 */
 function Gain({ name, value, children }: { name: string; value: number; children?: ReactNode }) {
   return (
     <li>

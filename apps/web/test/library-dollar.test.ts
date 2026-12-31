@@ -330,7 +330,7 @@ describe('お金の合計', () => {
     };
     expect(count(ALL)).toEqual([1, 260_000]);
     expect(count([entry(priceless), DOMESTIC])).toEqual([0, 5000]);
-    // 差がなければ、買った額の目安
+    // 差がなければ、取得額の目安
     expect(count([entry(priceless)])).toEqual([1, undefined]);
   });
 

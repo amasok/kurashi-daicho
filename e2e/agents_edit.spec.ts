@@ -45,8 +45,13 @@ test('エージェントが直した項目に印が付き、確かめると消�
   await fits(page);
   await row(page, KETTLE).click();
   await expect(note(page)).toContainText(`${AGENT} が直した`);
-  await expect(note(page)).toContainText('メーカー（空にした）、型番、保証 1 つ');
-  await expect(note(page)).toContainText('前の内容は残っていません');
+  const changed = note(page).getByRole('listitem');
+  await expect(changed).toHaveText([
+    /^メーカー削除前架空電機$/,
+    /^型番前KT-1いまKT-2$/,
+    /^保証追加いま/,
+  ]);
+  await expect(note(page)).not.toContainText('前の内容は残っていません');
   await fits(page);
   await pressReady(page, '合っています');
   await expect(note(page)).toHaveCount(0);
