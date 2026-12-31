@@ -177,6 +177,8 @@ export {
   isHolding,
   isKnownAssetType,
   isKnownWrapper,
+  isMmf,
+  keepsBalance,
   isSameHolder,
   isStaleQuote,
   isStock,
@@ -431,6 +433,9 @@ export {
   yearlyDividend,
 } from './dividend.ts';
 export { paidByLot, plannedByLot } from './dividend-paid.ts';
+export { isYieldRate } from './mmf.ts';
+export { type MmfCost, mmfCost } from './mmf-cost.ts';
+export { type MmfInput, isPaidYen, withMmf } from './mmf-record.ts';
 export { type GainGroup, gainGroupOf, gainsByPerson, type PersonGain } from './gain-tax.ts';
 export {
   BENEFIT_KINDS,

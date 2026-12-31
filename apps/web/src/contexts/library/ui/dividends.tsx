@@ -213,7 +213,7 @@ export function Dividends(props: SectionProps & { countsBenefits: boolean }) {
   );
 }
 
-const ReceivedYen = ({ value }: { value: number | undefined }) =>
+export const ReceivedYen = ({ value }: { value: number | undefined }) =>
   value !== undefined && (
     <span>
       <AboutYen value={value} />
@@ -254,7 +254,7 @@ export function ExcludedList({
     <>
       <MissingList
         title="買値の分からない持ち分"
-        items={lotItems(fixing, uncosted, costGapOf)}
+        items={lotItems(fixing, uncosted, (item) => costGapOf(item, today))}
         Link={Link}
       >
         {uncostedText(uncosted.length, total.onCost)}

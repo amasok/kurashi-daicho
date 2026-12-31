@@ -84,7 +84,7 @@ export function AssetMissing({
       </MissingList>
       <MissingList
         title="買値の分からない持ち分"
-        items={lotItems(fixing, uncosted, costGapOf)}
+        items={lotItems(fixing, uncosted, (item) => costGapOf(item, today))}
         Link={Link}
       >
         買値の分からない持ち分が {uncosted.length} つあり、{figure}に入れていません。

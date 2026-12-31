@@ -3,6 +3,7 @@ import {
   interestOf,
   isUntaxed,
   oneLine,
+  isMmf,
   plansDividends,
 } from '@torisetsu/domain/library';
 import { type ReactNode, useMemo, useState } from 'react';
@@ -168,7 +169,7 @@ export function DividendPlanScreen({ today, search, ...props }: Props) {
           <p className="text">
             {narrowed.isNarrowed
               ? 'しぼった条件に当てはまる配当の予定は、ありません。'
-              : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。債券の利子は、利率と月から計算します。'}
+              : '配当の予定は、まだありません。株・ETF・投資信託の画面の「配当を足す」から入れます。MMF の分配金は、年の利回りを入れると計算します。債券の利子は、利率と月から計算します。'}
           </p>
           {/* 全部売った後も、前に入った額は見られる */}
           {(showsPaid(paid) || yen > 0) && monthly}
@@ -274,6 +275,9 @@ export function DividendPlanScreen({ today, search, ...props }: Props) {
           </section>
           <div className="note">
             <p>登録した額で計算した目安です。配当は、変わったり、なくなったりします。</p>
+            {months.some(({ payments }) =>
+              payments.some(({ entry }) => isMmf(entry.product.asset)),
+            ) && <p>MMF の分配金は、いまの残高と利回りが 1 年続くとみなしています。</p>}
             {income !== '配当' && (
               <p>
                 利子は、いまの利率で計算しています。満期の後の分は入れていません。途中で買ったときの経過利子と、為替は計算していません。
@@ -307,8 +311,12 @@ function PaymentRow({
           <strong>{calledName(product)}</strong>
           {place !== '' && <span>{place}</span>}
           <span>
-            {countText(holdingText(product.asset, lot))}{' '}
-            {interest ? (
+            {!isMmf(product.asset) && `${countText(holdingText(product.asset, lot))} `}
+            {isMmf(product.asset) ? (
+              <span className="whole">
+                残高 × 年 {rateText(product.asset?.yieldRate ?? 0)}% ÷ 12 か月
+              </span>
+            ) : interest ? (
               <span className="whole">
                 × 年 {rateText(interest.rate)}% ÷ {interest.months.length} 回
               </span>

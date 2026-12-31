@@ -145,7 +145,7 @@ it('エージェントが書き換えた残高の前の内容を、ドルとし�
 
 it('円にできないドルの口座は、合計に入れず、数だけを数える。取得額の分からないものとは数えない', () => {
   const figure: LotFigures = {
-    ...{ value: undefined, cost: undefined, isCash: true },
+    ...{ value: undefined, cost: undefined, isCostless: true },
     dollars: { value: 1250, cost: undefined, costNow: undefined },
   };
   expect(assetTotal([figure])).toMatchObject({ value: undefined, unvalued: 1, uncosted: 0 });

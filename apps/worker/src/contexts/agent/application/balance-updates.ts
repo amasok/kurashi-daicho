@@ -5,6 +5,7 @@ import {
   type CalendarDate,
   currencyOf,
   isDollar,
+  isMmf,
   latestBalance,
   needsBalance,
   type Product,
@@ -15,7 +16,7 @@ import type { Currency } from '@torisetsu/domain/rates';
 import { type AssetRefusal, assetProblemOr, currencyProblem, isJustChecked } from './assets.ts';
 import type { GivenBalance } from './balances.ts';
 
-// 現金・預金の残高を、古くなったら返し、入れる (docs/assets.md の「現金・預金」)
+// 現金・預金と MMF の残高を、古くなったら返し、入れる (docs/assets.md の「現金・預金」)
 
 /** `list_stale_assets` が、更新を頼む項目 */
 export type StaleName = StaleItem | 'dividendPaid' | 'benefits' | 'balance';
@@ -24,7 +25,7 @@ interface StaleBalance {
   readonly id: string;
   readonly name: string;
   readonly nickname?: string | undefined;
-  readonly type: 'cash';
+  readonly type: 'cash' | 'mmf';
   readonly holder?: string | undefined;
   readonly currency: Currency | undefined;
   /** 前の残高の日。調べる間に外へ出さないように、額は返さない */
@@ -44,7 +45,8 @@ export function shownStaleBalance(
   if (!needsBalance(product, at, today)) return [];
   const { name, nickname, asset } = product;
   const lastOn = latestBalance(product, today)?.on;
-  const place = { id, name, nickname, type: 'cash', holder: asset?.holder } as const;
+  const type = isMmf(asset) ? 'mmf' : 'cash';
+  const place = { id, name, nickname, type, holder: asset?.holder } as const;
   return [{ ...place, currency: currencyOf(asset), lastOn, stale: ['balance'] }];
 }
 

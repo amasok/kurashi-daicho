@@ -88,7 +88,7 @@ export function BalanceScreen({ on, ...props }: ScreenOf & { on: string | null }
   return (
     <AssetScreen
       {...props}
-      forCash
+      holds="balance"
       found={found}
       missing={on !== null && !found ? 'この残高は見つかりません' : null}
     >

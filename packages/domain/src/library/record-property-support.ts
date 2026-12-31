@@ -60,7 +60,7 @@ export const SAMPLES: readonly Product[] = [
   samples.everything,
   { ...samples.everything, kind: 'asset' },
   ...[samples.stock, samples.dollar, samples.bond, samples.gold, samples.fund, samples.supply],
-  ...[splitting, other, loan, todo, samples.cash],
+  ...[splitting, other, loan, todo, samples.cash, samples.mmf],
 ];
 
 /** 読む所が迷いやすい値。記録として読めないものは、入れても使われない */
@@ -80,6 +80,7 @@ const VALUES: readonly Json[] = [
     'other',
     'foreign',
     'cash',
+    'mmf',
   ],
   ...['asset', 'car', 'home', 'contract', 'person', 'supply', 'todo', 'usd', 'jpy', 'eur'],
   ...['buy', 'sell', 'adjust', 'auto', 'renew', 'end', 'week', 'month', 'day', 'year'],

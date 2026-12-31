@@ -1,6 +1,6 @@
 import {
   type CalendarDate,
-  isCash,
+  keepsBalance,
   isUnsorted,
   oneLine,
   plansDividends,
@@ -504,7 +504,7 @@ function totalLabel(
 
 function Group({ group: { name, value, share, unvalued, holdings } }: { group: AssetGroup }) {
   const hidden = useAmountsHidden();
-  const holdsCash = holdings.every(({ entry }) => isCash(entry.product.asset));
+  const holdsBalance = holdings.every(({ entry }) => keepsBalance(entry.product.asset));
   const lacksYen = countWithoutYen(holdings) > 0;
   return (
     <li>
@@ -515,7 +515,7 @@ function Group({ group: { name, value, share, unvalued, holdings } }: { group: A
             {value === undefined ? (
               lacksYen ? (
                 NO_YEN
-              ) : holdsCash ? (
+              ) : holdsBalance ? (
                 NO_BALANCE
               ) : (
                 '値段がまだです'
@@ -551,11 +551,11 @@ function Row({
   const { asset } = entry.product;
   const [only, ...others] = lots;
   const { value, gain } = total;
-  const holdsCash = isCash(asset);
-  // 現金・預金の口座の名前は、題と同じ
+  const holdsBalance = keepsBalance(asset);
+  // 残高で持つものの口座の名前は、題と同じ
   const place =
     only &&
-    [only.holder, !holdsCash && only.account].flatMap((text) => (text ? [oneLine(text)] : []));
+    [only.holder, !holdsBalance && only.account].flatMap((text) => (text ? [oneLine(text)] : []));
   return (
     <li>
       <navigation.Link
@@ -567,7 +567,7 @@ function Row({
           <span>
             {[
               typeName(asset),
-              ...(only && !holdsCash ? [countText(heldText(asset, lots))] : []),
+              ...(only && !holdsBalance ? [countText(heldText(asset, lots))] : []),
             ].join(SPACE)}
           </span>
           {!place ? (
@@ -585,7 +585,7 @@ function Row({
                 <Amount value={value} />
               ) : dollars?.value !== undefined ? (
                 NO_YEN
-              ) : holdsCash ? (
+              ) : holdsBalance ? (
                 NO_BALANCE
               ) : lots.every(({ quantity }) => quantity === undefined) ? (
                 '出せません'

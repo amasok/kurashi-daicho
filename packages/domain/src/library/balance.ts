@@ -1,4 +1,4 @@
-import { isCash } from './asset.ts';
+import { keepsBalance } from './asset.ts';
 import { markItemChecked } from './agent-mark.ts';
 import type { Currency } from '../currency/index.ts';
 import type { CalendarDate } from './calendar-date.ts';
@@ -11,7 +11,7 @@ import { type Balance, MAX_BALANCE, MAX_TIME, type NewerProduct, type Product } 
 import { datedWithin } from './quote-limit.ts';
 import { sized } from './record-input.ts';
 
-// 現金・預金の残高 (docs/assets.md の「現金・預金」)。持ち分も値段も使わず、口座 1 つを 1 つの記録にする
+// 現金・預金と MMF の残高 (docs/assets.md の「現金・預金」)。持ち分も値段も使わず、口座 1 つを 1 つの記録にする
 
 type AnyProduct = Product | NewerProduct;
 type WithBalances = Pick<AnyProduct, 'asset' | 'balances'>;
@@ -28,12 +28,12 @@ export const isBalance = (
     ? toCents(amount) === amount
     : currency === 'jpy' && Number.isInteger(amount));
 
-/** 今日までの残高。古い順。額は `currencyOf` の通貨。範囲を外れたものは入れない。現金・預金でなければ空 */
+/** 今日までの残高。古い順。額は `currencyOf` の通貨。範囲を外れたものは入れない。残高で持つ種類でなければ空 */
 export const balancesOf = (
   { asset, balances = [] }: WithBalances,
   today: CalendarDate,
 ): Balance[] =>
-  isCash(asset)
+  keepsBalance(asset)
     ? balances
         .filter(({ on, amount }) => on <= today && isBalance(amount, currencyOf(asset)))
         .sort((a, b) => (a.on < b.on ? -1 : 1))
@@ -70,13 +70,13 @@ export const isStaleBalance = ({ checkedAt }: Pick<Balance, 'checkedAt'>, now: n
  */
 export function needsBalance(product: AnyProduct, now: number, today: CalendarDate): boolean {
   const { asset, disposedOn, deletedAt } = product;
-  if (!isCash(asset) || disposedOn !== undefined || deletedAt !== undefined) return false;
+  if (!keepsBalance(asset) || disposedOn !== undefined || deletedAt !== undefined) return false;
   const last = latestBalance(product, today);
   return !last || isStaleBalance(last, now);
 }
 
 export type BalanceProblem =
-  /** 現金・預金でないか、入れられない額 */
+  /** 残高で持つ種類でないか、入れられない額 */
   | 'invalid'
   /** 直すものがない */
   | 'changed'
@@ -95,7 +95,7 @@ export function setBalance(
   before?: CalendarDate,
 ): Product | BalanceProblem {
   const { asset, balances = [] } = product;
-  if (!accepts(kindOf(product), 'asset') || !isCash(asset)) return 'invalid';
+  if (!accepts(kindOf(product), 'asset') || !keepsBalance(asset)) return 'invalid';
   if (!isBalance(balance.amount, currencyOf(asset))) return 'invalid';
   if (before !== undefined && !balances.some(({ on }) => on === before)) return 'changed';
   const replaced = balances.filter(({ on }) => on === balance.on || on === before);

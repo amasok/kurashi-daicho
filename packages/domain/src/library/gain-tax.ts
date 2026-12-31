@@ -15,9 +15,9 @@ import { nameKey } from './similar.ts';
 export type GainGroup = 'taxed' | 'nisa' | 'ideco' | 'other' | 'unknown';
 
 /** 20.315 % がかかる種類。知らない種類が黙って入らないように、入れるものを並べる */
-const TAXED_TYPES: readonly string[] = ['stock-jp', 'stock-foreign', 'etf', 'fund', 'bond'];
+const TAXED_TYPES: readonly string[] = ['stock-jp', 'stock-foreign', 'etf', 'fund', 'bond', 'mmf'];
 
-/** 金と暗号資産に区分はない。「ほか」は、区分があれば、その決まりが先。区分のないものは、特定口座などと同じとみなす */
+/** 金と暗号資産と MMF に区分はない。「ほか」は、区分があれば、その決まりが先。区分のないものは、特定口座などと同じとみなす */
 export function gainGroupOf(
   asset: Pick<Asset, 'type'> | undefined,
   { wrapper }: Pick<Lot, 'wrapper'>,

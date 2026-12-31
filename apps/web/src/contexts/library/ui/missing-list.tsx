@@ -1,5 +1,5 @@
 import type { CalendarDate } from '@torisetsu/domain/library';
-import { oneLine } from '@torisetsu/domain/library';
+import { keepsBalance, oneLine } from '@torisetsu/domain/library';
 import type { ReactNode } from 'react';
 import type { LotOfAsset } from '../application/assets.ts';
 import { canFix, type Gap } from '../application/missing.ts';
@@ -78,9 +78,10 @@ export const lotItems = (
     const at = canFix(state, entry, writable) ? (gap ? gap.at : 'lot') : undefined;
     const place = [
       lot.holder?.trim() && oneLine(lot.holder),
-      lot.account?.trim() && oneLine(lot.account),
+      // 残高で持つものの口座の名前は、題と同じ
+      !keepsBalance(entry.product.asset) && lot.account?.trim() && oneLine(lot.account),
       lot.wrapper && wrapperText(lot.wrapper),
-    ].filter((text) => text !== undefined && text !== '');
+    ].filter((text) => text);
     return {
       ...{ key: `${entry.id} ${lot.id}`, entry },
       to: at === undefined ? productPath(entry.id) : fixPath(entry.id, lot.id, at),
@@ -116,5 +117,9 @@ function gapText({ lacks, on }: Gap): string {
       return 'まとめた古い売買に、レートの分からないものがあります';
     case 'rate-now':
       return 'いまのドル円のレートを読めません';
+    case 'paid':
+      return '円で払った額がありません';
+    case 'paid-moved':
+      return '残高が変わったので、円で払った額を入れ直してください';
   }
 }

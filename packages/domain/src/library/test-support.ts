@@ -270,6 +270,21 @@ export const cash: Product = {
   ...{ warranties: [], documents: [], editedAt: 1000 },
 };
 
+/** 利回りと、円で払った額と、分配金の記録があるドルの MMF */
+export const mmf: Product = {
+  ...{ format: 6, kind: 'asset', name: 'ひかりドルMMF' },
+  asset: {
+    ...{ type: 'mmf', holder: 'はると', currency: 'usd', yieldRate: 4200 },
+    paid: { yen: 1_500_000, on: date('2026-11-01'), balance: 10_000 },
+  },
+  balances: [
+    { on: date('2026-11-01'), amount: 10_000, checkedAt: 1 },
+    { on: date('2026-12-28'), amount: 10_028, checkedAt: 2 },
+  ],
+  dividendLog: [{ id: careIdOf(1), on: date('2026-11-30'), amount: 35.14, received: 28 }],
+  ...{ warranties: [], documents: [], editedAt: 1000 },
+};
+
 /** 2 人で持っている、個人向け国債の変動 10 年 */
 export const bond: Product = {
   format: 1,

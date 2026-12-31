@@ -106,6 +106,7 @@ const full = {
     },
     ...{ earningsOn: day, earningsCheckedAt: 1 },
     ...{ dividendsCheckedAt: 1, benefitsCheckedAt: 1, settlesNextDay: true, rateCheckedAt: 1 },
+    ...{ yieldRate: 4250, paid: { yen: 100, on: day, balance: 1 } },
     profile: { text: 'メモ', on: day },
     distribution: { day: 15, months: [3] },
     bond: {

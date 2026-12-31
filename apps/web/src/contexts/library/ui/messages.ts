@@ -27,6 +27,7 @@ import {
   isKnownWrapper,
   isKnownHow,
   isDollar,
+  keepsBalance,
   isTraded,
   type Kind,
   kindOf,
@@ -46,7 +47,6 @@ import {
   MAX_PAYMENTS,
   MAX_PURCHASES,
   MAX_QUOTES,
-  isCash,
   lotsLeftOut,
   MAX_STOCK_SPLITS,
   MAX_STOCKS,
@@ -1062,19 +1062,24 @@ const assetText = (
     profile,
     highDividend,
     payoutRatio,
+    yieldRate,
+    paid,
     ...others
   }: Asset,
   showsCurrency: boolean,
+  amountText: AmountText,
 ): string =>
   linesOf(
     assetTypeName({ type, ...(typeChosen && { typeChosen }) }),
     showsCurrency && (isDollar({ type, ...others }) ? 'ドル建て' : '円建て'),
     isCrypto({ type }) && `枚数は小数 ${String(quantityDecimals({ type, ...others }))} 桁まで`,
     isCheapCoin({ type, ...others }) && '1 枚の値段は 1 円未満',
-    isCash({ type }) && (holder === undefined ? '持ち主なし' : `${oneLine(holder)}の分`),
+    keepsBalance({ type }) && (holder === undefined ? '持ち主なし' : `${oneLine(holder)}の分`),
     ...[code, sector, region, purity].map((text) => text !== undefined && oneLine(text)),
     highDividend && '高配当の銘柄',
     payoutRatio !== undefined && `配当性向 ${String(payoutRatio)}%`,
+    yieldRate !== undefined && `年の利回り ${rateText(yieldRate)}%`,
+    paid && `円で払った額 ${amountText(paid.yen)}（${dateText(paid.on)}の残高の分）`,
     ...settlementTexts({ type, ...others }),
     ...bondTexts({ type, ...others }, dateText),
     profile?.text,
@@ -1213,6 +1218,8 @@ export function showsAmount(conflict: Conflict): boolean {
       return true;
     case 'payment':
       return [conflict.mine, conflict.theirs].some((value) => value?.loan !== undefined);
+    case 'asset':
+      return [conflict.mine, conflict.theirs].some((value) => value?.paid !== undefined);
     default:
       return false;
   }
@@ -1314,7 +1321,7 @@ export function sideText(
     case 'asset': {
       const asset = conflict[side];
       const showsCurrency = isDollar(asset) || isDollar(conflict[opposite]);
-      return asset ? assetText(asset, showsCurrency) : 'なし';
+      return asset ? assetText(asset, showsCurrency, amountText) : 'なし';
     }
     case 'lot': {
       const lot = conflict[side];

@@ -4,6 +4,7 @@ import {
   isCrypto,
   isGold,
   isHolding,
+  isMmf,
   isKnownWrapper,
   isUnitPrice,
   dollarsInYen,
@@ -21,6 +22,7 @@ import { addMonths, type CalendarDate, parseCalendarDate } from './calendar-date
 import { isDollar } from './currency.ts';
 import { type HeldLot, holdsAny } from './holding.ts';
 import { accepts, kindOf } from './kinds.ts';
+import { mmfPlans } from './mmf.ts';
 import type { Asset, Dividend, DividendRecord, Lot, NewerProduct, Product } from './product.ts';
 import { nameKey } from './similar.ts';
 
@@ -35,9 +37,9 @@ export const paysDividends = (product: Pick<AnyProduct, 'kind' | 'asset'>): bool
   !isGold(product.asset) &&
   !isCrypto(product.asset) &&
   !isCash(product.asset);
-/** 配当の予定と、高配当の印と、配当性向を入れられるか。債券の利子の予定は、利率から決まる */
+/** 配当の予定と、高配当の印と、配当性向を入れられるか。債券の利子と MMF の分配金の予定は、利率から決まる */
 export const plansDividends = (product: Pick<AnyProduct, 'kind' | 'asset'>): boolean =>
-  paysDividends(product) && !isBond(product.asset);
+  paysDividends(product) && !isBond(product.asset) && !isMmf(product.asset);
 
 /** 1 株あたりの額として使えるか */
 export const isDividendAmount = (amount: number | undefined): amount is number =>
@@ -74,11 +76,14 @@ function interestPlans({ asset }: Pick<AnyProduct, 'asset'>): Dividend[] {
   }));
 }
 
-/** 計算に使える予定。月の順。範囲を外れたものは入れない。債券なら、利率から求めた利子 */
+/**
+ * 計算に使える予定。月の順。範囲を外れたものは入れない。債券なら、利率から求めた利子。MMF の見込みは、いまの残高で
+ * これからの分だけを計算するので、`comingDividends` だけが返す
+ */
 export const dividendsOf = (
   product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends'>,
 ): Dividend[] => {
-  if (!paysDividends(product)) return [];
+  if (!paysDividends(product) || isMmf(product.asset)) return [];
   return isBond(product.asset)
     ? interestPlans(product)
     : (product.dividends ?? [])
@@ -113,11 +118,12 @@ export function nextPaidIn(
   return `${String(year + later)}-${String(month).padStart(2, '0')}-01` as CalendarDate;
 }
 
-/** これから 1 年に、1 回ずつ入る予定。債券の、満期の月より後の利子は入れない */
+/** これから 1 年に、1 回ずつ入る予定。MMF は、利回りからの見込み。債券の、満期の月より後の利子は入れない */
 export function comingDividends(
-  product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends' | 'dividendLog'>,
+  product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends' | 'dividendLog' | 'balances'>,
   today: CalendarDate,
 ): Dividend[] {
+  if (isMmf(product.asset)) return paysDividends(product) ? mmfPlans(product, today) : [];
   const dividends = dividendsOf(product);
   const last = bondOf(product.asset)?.maturesOn.slice(0, 7);
   return last === undefined
@@ -190,7 +196,7 @@ export interface LotDividend extends Pick<LotFigures, 'value' | 'cost'> {
  * @returns 予定がないか、ドル建てでレートが分からないか、いま持っている数が分からないか、もう持っていなければ undefined で、0 円とはみなさない
  */
 export function lotDividend(
-  product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends' | 'dividendLog'>,
+  product: Pick<AnyProduct, 'kind' | 'asset' | 'dividends' | 'dividendLog' | 'balances'>,
   lot: HeldLot,
   figures: LotFigures,
   today: CalendarDate,

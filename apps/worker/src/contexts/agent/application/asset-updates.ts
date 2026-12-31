@@ -25,7 +25,7 @@ import {
   type StaleItem,
   staleItemsOf,
   withRate,
-  isCash,
+  keepsBalance,
   enteredQuote,
   enteredQuotes,
   mayBeSplit,
@@ -167,7 +167,7 @@ function staleOf(
   at: number,
   today: CalendarDate,
 ) {
-  if (whole && isCash(whole.asset)) return shownStaleBalance(id, whole, at, today);
+  if (whole && keepsBalance(whole.asset)) return shownStaleBalance(id, whole, at, today);
   const items = staleItemsOf(product, at, today);
   const missing: readonly MissingDividend[] = whole ? missingDividends(whole, today) : [];
   const isUnchecked = whole ? needsBenefits(whole, at, today) : false;
@@ -361,18 +361,18 @@ async function updateOne(
     if (typeof product === 'string') return refuse(product);
     if (product.disposedOn !== undefined) return refuse('disposed-asset');
 
-    const cash = isCash(product.asset) ? wholeOf(session, product) : undefined;
-    if (cash) {
+    const account = keepsBalance(product.asset) ? wholeOf(session, product) : undefined;
+    if (account) {
       const { id, currency, balance: amount, balanceOn, ...others } = given;
       if (Object.values(others).some((value) => value !== undefined)) return refuse('only-balance');
       const amounts = { currency, balance: amount, balanceOn };
-      const entered = withGivenBalance(cash, amounts, today, at);
+      const entered = withGivenBalance(account, amounts, today, at);
       if ('refusal' in entered) return { status: 'refused', ...entered } as const;
       const { after, balance } = entered;
-      if (after === cash) return { status: 'unchanged', balance } as const;
+      if (after === account) return { status: 'unchanged', balance } as const;
       const target = { id, version: sealed.version, at };
       const written = await writeEdit(dependencies, session, token, keys, {
-        ...{ ...target, action: 'edit', before: cash, after },
+        ...{ ...target, action: 'edit', before: account, after },
       });
       if (written === 'conflict') continue;
       return 'refusal' in written

@@ -2,8 +2,8 @@ import {
   type Asset,
   type Assumed,
   type AssetTotal,
-  assetTotal,
   type Balance,
+  assetTotal,
   type CalendarDate,
   dollarAmountInYen,
   dollarTotal,
@@ -20,11 +20,14 @@ import {
   isEmptied,
   isGold,
   isHolding,
+  isMmf,
   isKnownWrapper,
   isSameHolder,
   isStaleQuote,
   latestBalance,
+  keepsBalance,
   latestQuote,
+  mmfCost,
   type Lot,
   type LotFigures,
   lotFigures,
@@ -39,7 +42,7 @@ import {
   withAssumedRates,
   assetPriceOf,
 } from '@torisetsu/domain/library';
-import { latestRate, type UsdRate } from '@torisetsu/domain/rates';
+import { latestRate, rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { gramsText, holdingText, isAsset, MISMATCHED, typeName } from './asset-input.ts';
 import type { Holder } from './ports.ts';
 import { rateGuide } from './rate-input.ts';
@@ -66,15 +69,17 @@ const keepsAll: AssetKeeper = () => true;
 
 /**
  * 売り切ったものを除いた持ち分。数が合わないものは残し、評価額に入れていないことを伝える。
- * 現金・預金は、口座 1 つを 1 つの持ち分とみなす。だれの分・口座・しぼり込みを、ほかの資産と同じ道に通すため
+ * 残高で持つものは、口座 1 つを 1 つの持ち分とみなす。だれの分・口座・しぼり込みを、ほかの資産と同じ道に通すため
  */
 export const lotsIn = (product: Held): readonly HeldLot[] =>
-  isCash(product.asset) ? [cashLot(product)] : heldLots(product).filter((lot) => !isEmptied(lot));
+  keepsBalance(product.asset)
+    ? [accountLot(product)]
+    : heldLots(product).filter((lot) => !isEmptied(lot));
 
 /** 数も買値もない持ち分。画面のまとめだけに使い、保存しない */
-function cashLot({ name, nickname, asset }: Held): HeldLot {
+function accountLot({ name, nickname, asset }: Held): HeldLot {
   const lot = {
-    id: 'cash',
+    id: 'account',
     ...(asset?.holder !== undefined && { holder: asset.holder }),
     account: nickname ?? name,
     quantity: 1,
@@ -237,8 +242,8 @@ export function listAssets(
       const price = assetPriceOf(product, today);
       const balance = latestBalance(product, today);
       const figures = lots.map((lot) =>
-        isCash(product.asset)
-          ? cashFigures(product.asset, balance, rate?.sen)
+        keepsBalance(product.asset)
+          ? balanceFigures(product, today, rates)
           : lotFigures(product, lot, price, rate?.sen),
       );
       const dollars = isInDollars(entry) ? dollarTotal(figures) : undefined;
@@ -273,19 +278,34 @@ export function listAssets(
   };
 }
 
-/** @param usdSen いまの、1 ドルの銭。ドルの口座だけに使い、なければ円の額は出さない */
-function cashFigures(
-  asset: Asset | undefined,
-  balance: Balance | undefined,
-  usdSen: number | undefined,
+/** 残高で持つものの額。ドルの口座は、いまのレートがなければ、円の額を出さない。取得額があるのは MMF だけ */
+function balanceFigures(
+  product: ProductEntry['product'],
+  today: CalendarDate,
+  rates: readonly UsdRate[],
 ): LotFigures {
-  const plain = { cost: undefined, isCash: true };
-  if (!isDollar(asset)) return { ...plain, value: balance?.amount };
-  const cents = balance && Math.round(balance.amount * 100);
+  const amount = latestBalance(product, today)?.amount;
+  const isUsd = isDollar(product.asset);
+  const value =
+    amount !== undefined && isUsd
+      ? dollarAmountInYen(amount, latestRate(rates, today)?.sen)
+      : amount;
+  const cents = isUsd && amount !== undefined ? Math.round(amount * 100) : undefined;
+  const paid = isMmf(product.asset)
+    ? mmfCost(product, today, (on) => rateOn(rates, on)?.sen)
+    : undefined;
+  const cost = paid?.state === 'known' ? paid.yen : undefined;
+  // 分配金の日のレートがないだけなら、「レートの分からない持ち分」に数える
+  const isCosted = cost !== undefined || paid?.state === 'rate';
   return {
-    ...plain,
-    value: balance && dollarAmountInYen(balance.amount, usdSen),
-    dollars: { value: cents, cost: undefined, costNow: undefined },
+    ...{ value, cost },
+    // 残高のないものに、取得額が足りないとは言わない
+    ...((!paid || (!amount && !isCosted)) && { isCostless: true }),
+    ...(isUsd && {
+      dollars: isCosted
+        ? { value: cents, cost: cents, costNow: value }
+        : { value: cents, cost: undefined, costNow: undefined },
+    }),
   };
 }
 
@@ -394,7 +414,7 @@ export function groupName(
 ): string {
   const written = (text: string | undefined, none: string) => (text?.trim() ? oneLine(text) : none);
   // 区分も地域もセクターもないので、1 つのまとまりにする
-  if (isCash(asset) && (way === 'nisa' || way === 'region' || way === 'sector')) {
+  if (keepsBalance(asset) && (way === 'nisa' || way === 'region' || way === 'sector')) {
     return typeName(asset);
   }
   switch (way) {

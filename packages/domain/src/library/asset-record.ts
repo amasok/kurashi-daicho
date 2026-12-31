@@ -6,7 +6,6 @@ import {
   isBarCount,
   isBarWeight,
   isBond,
-  isCash,
   isCrypto,
   isGold,
   isHolding,
@@ -14,6 +13,7 @@ import {
   isStock,
   isUnitPrice,
   isUnsorted,
+  keepsBalance,
   perOf,
   totalWeight,
   wrappersFor,
@@ -63,13 +63,14 @@ type InputOf<T, Required extends keyof T> = Pick<T, Required> & {
   readonly [Name in Exclude<keyof T, Required>]?: T[Name] | undefined;
 };
 export type BondInput = InputOf<Bond, 'rate' | 'months' | 'maturesOn'>;
-/** 省いた項目と、空の文字列は、なくす。`bond`・`typeChosen`・`currency` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts`、優待を確かめた時刻は `benefit-record.ts`、次の決算発表日は `earnings.ts` で変える */
+/** 省いた項目と、空の文字列は、なくす。`bond`・`typeChosen`・`currency` は、省いたら前のものを残す。会社のことは `withProfile`、高配当の印と配当性向は `dividend-record.ts`、約定と決算日は `round-record.ts`、MMF の利回りと払った額は `mmf-record.ts`、優待を確かめた時刻は `benefit-record.ts`、次の決算発表日は `earnings.ts` で変える */
 export type AssetInput = InputOf<
   Omit<
     Asset,
     | ('per' | 'profile' | 'highDividend' | 'payoutRatio' | 'dividendsCheckedAt')
     | ('settlesNextDay' | 'distribution' | 'bond' | 'rateCheckedAt' | 'currency')
     | ('benefitsCheckedAt' | 'earningsOn' | 'earningsCheckedAt')
+    | ('yieldRate' | 'paid')
   >,
   'type'
 > & {
@@ -120,7 +121,7 @@ const ASSET_TEXTS = ['code', 'sector', 'region', 'purity'] as const;
 /**
  * 種類を替えると、入っている数と値段の意味が変わるか。株の数は、金の本数にも、投資信託の口数にもならない。
  * 持ち分も値段も配当もなければ、自由に替えられる。株主優待があれば、株でない種類には替えられない。
- * 現金・預金は、ほかの種類とまったく違う形なので、入れた後は、どちらの向きにも替えられない。
+ * 現金・預金と MMF は、残高で持ち、ほかの種類とまったく違う形なので、入れた後は、どちらの向きにも替えられない。
  * 暗号資産には、「ほか」で入れたものだけを、入っている数と値段のまま替えられる。配当は使わないので、あれば替えられない
  */
 export const canChangeType = (
@@ -140,8 +141,8 @@ export const canChangeType = (
   !asset ||
   asset.type === type ||
   // ドルの数は、円だけの種類には残せない
-  (!isCash(asset) &&
-    !isCash({ type }) &&
+  (!keepsBalance(asset) &&
+    !keepsBalance({ type }) &&
     (asset.currency === undefined ||
       takesCurrency({ type }) ||
       !hasAmounts({ lots, quotes, dividends, dividendLog, trades, tradeSums })) &&
@@ -205,8 +206,9 @@ export function withAsset(
   }
   const holder = lineOf(input.holder);
   if (!fits(holder, MAX_ASSET_TEXT_LENGTH, before?.holder)) return 'invalid';
-  // 現金・預金は、だれのものかと、残高の通貨だけを持つ
-  if (isCash({ type }) ? texts.some(([, text]) => text !== '') : holder !== '') return 'invalid';
+  // 残高で持つものは、だれのものかと、残高の通貨だけを持つ
+  if (keepsBalance({ type }) ? texts.some(([, text]) => text !== '') : holder !== '')
+    return 'invalid';
   const currency = takesCurrency(input)
     ? (input.currency ?? currencyOf(before))
     : (input.currency ?? 'jpy');
@@ -223,6 +225,8 @@ export function withAsset(
       ...(isKept ? [] : TYPE_FIELDS),
       ...(isBond({ type }) ? [...DIVIDEND_FIELDS, 'rateCheckedAt' as const] : []),
       ...(isCrypto({ type }) ? DIVIDEND_FIELDS : []),
+      // 払った額は、前の通貨の残高の分
+      ...(currency === currencyOf(before) ? [] : ['paid' as const]),
     ]),
     type,
     // 新しく海外株にしたときは、ETF と分けた後の種類から選んでいる
@@ -346,7 +350,7 @@ export function withProfile(
 ): Product | 'invalid' | 'too-large' {
   const { asset } = product;
   const text = given.trim();
-  if (!asset || isCash(asset) || !fits(text, MAX_PROFILE_LENGTH, asset.profile?.text))
+  if (!asset || keepsBalance(asset) || !fits(text, MAX_PROFILE_LENGTH, asset.profile?.text))
     return 'invalid';
   return sized(product, {
     ...markItemChecked(product, 'asset'),
@@ -360,7 +364,7 @@ export function withProfile(
 
 export function addLot(product: Product, input: LotInput, now: number): Product | AssetProblem {
   const { asset, lots = [] } = product;
-  if (!accepts(kindOf(product), 'asset') || isCash(asset)) return 'invalid';
+  if (!accepts(kindOf(product), 'asset') || keepsBalance(asset)) return 'invalid';
   if (lots.some(({ id }) => id === input.id)) return 'changed';
   if (lots.length >= MAX_LOTS) return 'too-many';
   const lot = toLot(product, input, undefined);
@@ -607,7 +611,7 @@ export function setQuote(
 ): Product | AssetProblem {
   const { quotes = [] } = product;
   if (!accepts(kindOf(product), 'asset') || isAtPar(product.asset)) return 'invalid';
-  if (isCash(product.asset)) return 'invalid';
+  if (keepsBalance(product.asset)) return 'invalid';
   const source = quotes.find(({ on }) => on === (before ?? quote.on));
   if (before !== undefined && !source) return 'changed';
   if (!isUnitPrice(quote.price) && quote.price !== source?.price) return 'invalid';

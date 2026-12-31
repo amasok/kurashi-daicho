@@ -128,7 +128,7 @@ function fixed(product: Product, { entry, lot }: LotOfAsset, gap: Gap, step: num
       2,
     );
   }
-  if (!at) return 'no-place';
+  if (!at || at === 'edit') return 'no-place';
   const trade = product.trades?.find(({ id }) => id === at.tradeId);
   if (!trade) return 'no-trade';
   const amount =
@@ -170,7 +170,11 @@ it('性質: 買値・数・値段の直す所を順に直すと、並びから�
         (each) => look(each).missing.unvalued[0],
         (item) => valueGapOf(item, TODAY),
       );
-      repair(product, (each) => look(each).missing.uncosted[0], costGapOf);
+      repair(
+        product,
+        (each) => look(each).missing.uncosted[0],
+        (item) => costGapOf(item, TODAY),
+      );
       repair(
         product,
         (each) => gainTaxIn(look(each).rows)?.excluded[0],
@@ -249,7 +253,11 @@ it('性質: 金の売買と精錬分割の後でも、直す所を順に直す�
         (each) => look(each).missing.unvalued[0],
         (item) => valueGapOf(item, TODAY),
       );
-      repair(product, (each) => look(each).missing.uncosted[0], costGapOf);
+      repair(
+        product,
+        (each) => look(each).missing.uncosted[0],
+        (item) => costGapOf(item, TODAY),
+      );
     }),
   );
 });
@@ -309,7 +317,7 @@ it('性質: おかしな値の記録でも、例外を投げず、数が合う',
         const missing = missingLots(list.rows, list.total);
         expect(missing.uncosted).toHaveLength(list.total.uncosted);
         expect(missing.unrated).toHaveLength(list.total.unrated);
-        for (const item of missing.uncosted) costGapOf(item);
+        for (const item of missing.uncosted) costGapOf(item, TODAY);
         for (const item of missing.unvalued) valueGapOf(item, TODAY);
         for (const item of [...missing.unrated, ...missing.estimated]) {
           rateGapOf(item, rates, TODAY);

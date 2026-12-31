@@ -16,16 +16,20 @@ import {
   isBarWeight,
   isBond,
   isBondRate,
-  isCash,
   isCheapCoin,
   isCrypto,
   isDollar,
   isGold,
+  isMmf,
+  isPaidYen,
   isUnsorted,
+  isYieldRate,
+  keepsBalance,
   kindOf,
   type Lot,
   type LotInput,
   MAX_ASSET_TEXT_LENGTH,
+  type MmfInput,
   namesOf,
   parseCalendarDate,
   perOf,
@@ -70,7 +74,16 @@ export type AssetFields = Readonly<
     readonly currency: Currency;
     /** 暗号資産だけ。1 枚の値段が安いので、値段を細かく、枚数を大きく入れられるようにする */
     readonly cheapCoin: boolean;
-  };
+  } & MmfFields;
+/** MMF のこと */
+export interface MmfFields {
+  /** 年の利回り (%) */
+  readonly yieldRate: string;
+  /** 円で払った額 */
+  readonly paidYen: string;
+  /** 額はそのままで、いまの残高の分とする */
+  readonly rebindsPaid: boolean;
+}
 /** 債券のこと */
 export interface BondFields {
   readonly issue: 'retail' | 'other';
@@ -141,7 +154,10 @@ export const assetFields = (asset: Asset | undefined): AssetFields => ({
   purity: asset?.purity ?? '',
   holder: asset?.holder ?? '',
   ...bondFields(bondOf(asset)),
+  ...{ yieldRate: yieldText(asset), paidYen: textOf(asset?.paid?.yen), rebindsPaid: false },
 });
+const yieldText = (asset: Asset | undefined): string =>
+  asset?.yieldRate === undefined ? '' : rateText(asset.yieldRate);
 
 /** はじめに選んでおく通貨。海外株はドル、ETF は国内のものもあるので円 */
 const INITIAL_CURRENCIES: Partial<Record<string, Currency>> = { 'stock-foreign': 'usd' };
@@ -227,7 +243,7 @@ export const toBondRate = (text: string): number | undefined => {
 
 /** 種類に合わない欄は、画面に出さない。前から入っていれば残す */
 export const toAsset = (fields: AssetFields, before: Asset | undefined): AssetInput => {
-  if (isCash(fields)) {
+  if (keepsBalance(fields)) {
     return { type: fields.type, holder: fields.holder, currency: fields.currency };
   }
   const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
@@ -266,7 +282,11 @@ export const assetMistake = (
   fields: AssetFields,
   before: Asset | undefined,
 ): keyof AssetFields | null => {
-  if (isCash(fields)) return isTooLong(fields.holder, before?.holder) ? 'holder' : null;
+  if (keepsBalance(fields)) {
+    if (isTooLong(fields.holder, before?.holder)) return 'holder';
+    const mmf = isMmf(fields) ? toMmf(fields, before) : null;
+    return typeof mmf === 'string' ? mmf : null;
+  }
   const long = (['code', 'sector', 'region', 'purity'] as const).find((name) =>
     isTooLong(fields[name], before?.[name]),
   );
@@ -274,6 +294,22 @@ export const assetMistake = (
   const bond = isBond(fields) ? readBond(fields, bondOf(before)) : undefined;
   return typeof bond === 'string' ? bond : null;
 };
+
+/** @returns 触っていない欄は渡さず、空にした欄は null にする。決まりに合わなければ、直してもらう欄 */
+export function toMmf(
+  { yieldRate, paidYen, rebindsPaid }: MmfFields,
+  before: Asset | undefined,
+): MmfInput | keyof MmfFields {
+  const rate = yieldRate.trim() === '' ? null : parseRate(yieldRate);
+  const paid = paidYen.trim() === '' ? null : parseMoney(paidYen, 'jpy', 0);
+  const isRateKept = yieldRate === yieldText(before);
+  const isPaidKept = paidYen === textOf(before?.paid?.yen) && !(rebindsPaid && paid !== null);
+  if (!isRateKept && (rate === undefined || (rate !== null && !isYieldRate(rate)))) {
+    return 'yieldRate';
+  }
+  if (!isPaidKept && (paid === undefined || (paid !== null && !isPaidYen(paid)))) return 'paidYen';
+  return { ...(!isRateKept && { yieldRate: rate }), ...(!isPaidKept && { paidYen: paid }) };
+}
 
 /** 選んでいる途中の銘柄の、数と値段の読み方 */
 export const enteredAsset = (fields: AssetFields): AssetUnits & Pick<Asset, 'type'> => ({
@@ -637,6 +673,8 @@ export const unitOf = (asset: AssetType): string => {
 /** 値段がいくつ分か。「1 株」「1 万口」「1 g」 */
 export function pricedUnitText(asset: Pick<Asset, 'type' | 'per'> | undefined): string {
   if (isGold(asset)) return '1 g';
+  // 口数を持たないので、分配金は合計で入れる
+  if (isMmf(asset)) return '税を引く前の合計';
   if (isBond(asset)) return `額面 ${count(perOf(asset))} 円`;
   if (isCrypto(asset)) return '1 枚';
   const per = perOf(asset);

@@ -20,6 +20,7 @@ import {
   isSameName,
   isPaymentAmount,
   isUnitPrice,
+  isPaidYen,
   isVisible,
   type Kind,
   MAX_ASSET_TEXT_LENGTH,
@@ -171,7 +172,7 @@ export const findProductsArgumentsSchema = z.strictObject(
     kind: kindSchema
       .optional()
       .describe(
-        'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・現金と預金)',
+        'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・MMF・現金と預金)',
       ),
     buySoon: z
       .boolean('buySoon は true か false にしてください')
@@ -201,7 +202,7 @@ export const findPeopleArgumentsSchema = findProductsArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・現金と預金)、person は人',
+      'この種類だけを返す。product は製品、car は車、home は家、contract は契約、supply は消耗品、asset は資産 (株・投資信託・債券・金・MMF・現金と預金)、person は人',
     ),
 });
 
@@ -589,11 +590,14 @@ const bondSchemas = {
 const BOND_FIELDS = 'ratePercent・interestMonths・maturesOn・retail・floating';
 const BOND_ADD = `bond は ${BOND_FIELDS} だけで書き、ratePercent・interestMonths・maturesOn は必ず渡してください`;
 const BOND_CHANGE = `bond は ${BOND_FIELDS} だけで書いてください`;
+const PAID_YEN = `asset の paidYen は、1 から ${String(MAX_BALANCE)} までの整数の円にしてください`;
+const MMF_CURRENCY =
+  'MMF (mmf) では、asset の currency に jpy か usd を必ず渡してください。どちらか分からなければ、推し量らずに、人に聞いてください';
 const ASSET_FACTS = 'code・sector・region・purity・highDividend・payoutRatio・profile・bond';
-const ASSET_ADD = `asset は type・currency・cheapCoin・${ASSET_FACTS}・holder・balance・balanceOn だけで書き、type は必ず渡し、balance と balanceOn は一緒に渡してください`;
+const ASSET_ADD = `asset は type・currency・cheapCoin・${ASSET_FACTS}・holder・yieldPercent・paidYen・balance・balanceOn だけで書き、type は必ず渡し、balance と balanceOn は一緒に渡してください`;
 /** 後から選べる種類。海外株と ETF は分ける前のものだけ、暗号資産は「ほか」で入れたものだけ */
 const SORTED_TYPES = [...FOREIGN_TYPES, 'crypto'] as const;
-const ASSET_CHANGE = `asset は ${ASSET_FACTS}・holder と、振り分けるときの type だけで書いてください。type は stock-foreign か etf か crypto です`;
+const ASSET_CHANGE = `asset は ${ASSET_FACTS}・holder・yieldPercent・paidYen・paidOn と、振り分けるときの type だけで書き、paidYen の額には paidOn を必ず付けてください。type は stock-foreign か etf か crypto です`;
 const assetSchemas = {
   code: assetTextOf('asset の code').describe(
     '証券コード・ティッカーなど。暗号資産なら BTC などの記号。口座番号やアドレスではない',
@@ -606,8 +610,17 @@ const assetSchemas = {
     .boolean('asset の highDividend は true か false にしてください')
     .describe('高配当の銘柄として数えるか。人が決めるので、頼まれたときだけ渡す'),
   holder: unnumberedOf('asset の holder').describe(
-    '現金・預金 (cash) だけ。だれのものか。家の中での呼び方。ほかの資産では、lots の holder に入れる',
+    '現金・預金 (cash) と MMF (mmf) だけ。だれのものか。家の中での呼び方。ほかの資産では、lots の holder に入れる',
   ),
+  yieldPercent: rateOf('asset の yieldPercent').describe(
+    'MMF (mmf) だけ。年の利回り (%)。税を引く前。4.2 % なら 4.2。いまの残高から、毎月の分配金の見込みを計算する',
+  ),
+  paidYen: z
+    .number(PAID_YEN)
+    .refine(isPaidYen, PAID_YEN)
+    .describe(
+      'MMF (mmf) だけ。いまの残高の分を買うのに、円で払った額の合計 (証券会社の画面の、円での取得額)。再投資された分配金も入った額にする。ドルの口座でも円の整数。いちばん新しい残高の分として覚えるので、残高を直すなら、直した後に渡す。分からなければ渡さず、いまの評価額やレートから計算しない',
+    ),
 };
 const BALANCE = (name: string) =>
   `${name} は、0 から ${String(MAX_BALANCE)} までの数にしてください。円なら整数、ドルの口座なら小数 2 桁までで、currency に usd を付けます`;
@@ -710,13 +723,13 @@ const DIVIDEND_LOG = `dividendLog は ${String(MAX_ASSET_CHANGES)} 個までの�
 const recordSchemas = {
   on: dateOf('dividendLog の on').describe('入った日'),
   amount: dividendAmountOf('dividendLog の amount').describe(
-    '1 株 (投資信託は 1 万口、債券は額面 100 円) あたりの、税を引く前の額。資産の currency の額',
+    '1 株 (投資信託は 1 万口、債券は額面 100 円) あたりの、税を引く前の額。MMF (mmf) では、入った分配金の合計。資産の currency の額',
   ),
   received: z
     .number(AMOUNT('dividendLog の received'))
     .refine(isUnitPrice, AMOUNT('dividendLog の received'))
     .describe(
-      '手元に入った額の合計。税を引いた後。資産の currency の額で、円なら整数、ドルなら小数も渡せる',
+      '手元に入ったか、再投資された額の合計。税を引いた後。資産の currency の額で、円なら整数、ドルなら小数も渡せる',
     ),
 };
 
@@ -783,7 +796,7 @@ export const addProductArgumentsSchema = z.strictObject(
     kind: kindSchema
       .optional()
       .describe(
-        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・暗号資産・現金と預金)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
+        'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・暗号資産・MMF・現金と預金)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある',
       ),
     name: lineOf('name').describe('名前。製品なら「炊飯器」のような呼び方だけでもよい'),
     nickname: lineOf('nickname')
@@ -978,13 +991,13 @@ export const addProductArgumentsSchema = z.strictObject(
           type: z
             .enum(ASSET_TYPES, `asset の type は ${ASSET_TYPES.join('・')} のどれかにしてください`)
             .describe(
-              'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、crypto は暗号資産、cash は現金・預金 (口座 1 つを 1 つの資産にし、name に「生活費」「貯金」のような口座の呼び方を入れる。口座番号・支店名は入れない)、other はほか。後から変えられない',
+              'stock-jp は日本株、stock-foreign は海外の株、etf は ETF (国内のものも)、fund は投資信託、bond は債券、gold は金の現物、crypto は暗号資産、cash は現金・預金 (口座 1 つを 1 つの資産にし、name に「生活費」「貯金」のような口座の呼び方を入れる。口座番号・支店名は入れない)、mmf は MMF (外貨建て MMF など。口座ごと、銘柄ごとに 1 つの資産にし、口数や基準価額ではなく残高で持つ)、other はほか。後から変えられない',
             ),
           currency: z
             .enum(CURRENCIES, CURRENCY)
             .optional()
             .describe(
-              '値段・買値・配当を記録する通貨。米国の市場でドルで買った stock-foreign と etf か、ドルで持つ cash だけ usd にし、額はどれもドルのまま渡す。渡さなければ円 (jpy)。値段か買値か残高を入れた後は変えられない',
+              '値段・買値・配当を記録する通貨。米国の市場でドルで買った stock-foreign と etf か、ドルで持つ cash と mmf だけ usd にし、額はどれもドルのまま渡す。渡さなければ円 (jpy)。mmf では必ず渡す。値段か買値か残高を入れた後は変えられない',
             ),
           cheapCoin: z
             .boolean('asset の cheapCoin は true か false にしてください')
@@ -1000,10 +1013,12 @@ export const addProductArgumentsSchema = z.strictObject(
           payoutRatio: payoutRatioSchema.optional(),
           profile: profileSchema.optional(),
           holder: assetSchemas.holder.optional(),
+          yieldPercent: assetSchemas.yieldPercent.optional(),
+          paidYen: assetSchemas.paidYen.optional(),
           balance: balanceOf('asset の balance')
             .optional()
             .describe(
-              '現金・預金 (cash) だけ。残高。currency が usd ならドルのまま (小数 2 桁まで)、ほかは円の整数。株などの評価額を含む合計を入れない',
+              '現金・預金 (cash) と MMF (mmf) だけ。残高。currency が usd ならドルのまま (小数 2 桁まで)、ほかは円の整数。円に直した額をドルの残高として入れず、レートで割り戻しもしない。株などの評価額を含む合計を入れない',
             ),
           balanceOn: dateOf('asset の balanceOn')
             .optional()
@@ -1027,6 +1042,7 @@ export const addProductArgumentsSchema = z.strictObject(
         ASSET_ADD,
       )
       .refine(isBalanceIn, BALANCE('asset の balance'))
+      .refine(({ type, currency }) => type !== 'mmf' || currency !== undefined, MMF_CURRENCY)
       .optional()
       .describe(
         '銘柄のこと。kind が asset なら必ず渡す。いまの値段は、足した後に update_assets で入れる',
@@ -1095,7 +1111,7 @@ export const addPersonArgumentsSchema = addProductArgumentsSchema.extend({
   kind: peopleKindSchema
     .optional()
     .describe(
-      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・現金と預金)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
+      'product は製品、car は車、home は家、contract は契約 (サブスクリプション・保険・回線など)、supply は消耗品 (洗剤・電池など、買い足すもの)、asset は資産 (株・投資信託・債券・金・MMF・現金と預金)、person は人 (運転免許証・パスポートなどの期限)。渡さなければ製品。後から変えられない。種類によって、使えない項目がある。person に入れられるのは、name・nickname・deadlines だけ',
     ),
 });
 
@@ -2056,6 +2072,13 @@ export const updateProductArgumentsSchema = z
             payoutRatio: payoutRatioSchema.nullable().optional(),
             profile: profileSchema.nullable().optional(),
             holder: assetSchemas.holder.nullable().optional(),
+            yieldPercent: assetSchemas.yieldPercent.nullable().optional(),
+            paidYen: assetSchemas.paidYen.nullable().optional(),
+            paidOn: dateOf('asset の paidOn')
+              .optional()
+              .describe(
+                'paidYen が、いつの残高の分の額か。記録のいちばん新しい残高の日 (get_product の balance の on) と同じでなければ断る。違うなら、先に update_assets でその日の残高を入れる。前に読んだ paidYen を、日だけ替えて送り返さない',
+              ),
             bond: z
               .strictObject(bondSchemas, BOND_CHANGE)
               .partial()
@@ -2064,6 +2087,10 @@ export const updateProductArgumentsSchema = z
                 '債券のこと。渡した所だけが変わる。変動金利の新しい利率は、update_assets で入れる',
               ),
           },
+          ASSET_CHANGE,
+        )
+        .refine(
+          ({ paidYen, paidOn }) => (typeof paidYen === 'number') === (paidOn !== undefined),
           ASSET_CHANGE,
         )
         .optional()
@@ -2528,7 +2555,7 @@ export const updateAssetsArgumentsSchema = z.strictObject(
               balance: balanceOf('updates の balance')
                 .optional()
                 .describe(
-                  '現金・預金 (cash) だけ。いまの残高。list_stale_assets が返した currency の額で、usd ならドルのまま (小数 2 桁まで) 渡して currency に usd を付け、jpy なら円の整数。0 も正しい。その口座の預金か預り金の残高だけで、株や投資信託の評価額を含む合計を入れない。id・balanceOn・currency のほかの項目とは、一緒に渡さない',
+                  '現金・預金 (cash) と MMF (mmf) だけ。いまの残高。list_stale_assets が返した currency の額で、usd ならドルのまま (小数 2 桁まで) 渡して currency に usd を付け、jpy なら円の整数。円に直した額をドルの残高として入れず、レートで割り戻しもしない。0 も正しい。その口座の預金か預り金か、その MMF の残高だけで、株や投資信託の評価額を含む合計を入れない。id・balanceOn・currency のほかの項目とは、一緒に渡さない',
                 ),
               balanceOn: dateOf('updates の balanceOn')
                 .optional()

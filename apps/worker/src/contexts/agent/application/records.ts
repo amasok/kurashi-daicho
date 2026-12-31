@@ -3,7 +3,7 @@ import { MAX_AGENT_NAME_LENGTH } from '@torisetsu/domain/agent';
 import {
   accepts,
   fittedRecord,
-  isCash,
+  keepsBalance,
   isKeptPriced,
   isKnownFormat,
   isPriceSheet,
@@ -114,12 +114,12 @@ async function open(
       case 'asset':
         if (assetScope === 'all')
           return !(shows.includes('asset') || shows.includes('asset-price'));
-        // 中身を読めない資産は、値段の更新の相手かどうかも分からない。現金・預金には値段がないので、あるとも伝えない
+        // 中身を読めない資産は、値段の更新の相手かどうかも分からない。現金・預金と MMF には値段がないので、あるとも伝えない
         return !(
           assetScope === 'prices' &&
           shows.includes('asset-price') &&
           product &&
-          !isCash(product.asset)
+          !keepsBalance(product.asset)
         );
       case undefined:
         return assetScope !== 'all';
