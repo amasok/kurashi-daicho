@@ -182,7 +182,7 @@ describe('乱数で混ぜる', () => {
     expect(failures).toEqual([]);
   });
 
-  it('切り捨てが出なければ、足して消すと数と買値と買った額が元に戻る', () => {
+  it('切り捨てが出なければ、足して消すと数と買値と取得額が元に戻る', () => {
     const before = stock;
     const costs = (product: Product) =>
       heldLots(product).map((lot) => lotFigures(product, lot, undefined).cost);

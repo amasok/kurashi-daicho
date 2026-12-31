@@ -41,7 +41,7 @@ describe('ドル建ての額', () => {
   });
 });
 
-describe('精錬分割した金の、買った額', () => {
+describe('精錬分割した金の、取得額', () => {
   const bars = (part: Partial<Lot>, trades: readonly Trade[] = []): Product => ({
     ...gold,
     lots: [

@@ -44,7 +44,7 @@ function held(product: Product, quantity: number, cost: number, price: number, n
     ),
   );
 }
-/** 持ち分ごとの、1 枚を単位にした数と、評価額・買った額 */
+/** 持ち分ごとの、1 枚を単位にした数と、評価額・取得額 */
 const amounts = (product: Product) =>
   heldLots(product)
     .map((lot) => {

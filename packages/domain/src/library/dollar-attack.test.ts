@@ -281,7 +281,7 @@ const average = (product: Product, lot: Lot) => {
   return { quantity, unitCost: reduced(unitCost), yenCost: reduced(yenCost) };
 };
 
-describe('古い売買をまとめても、ドルと円の買った額が変わらない', () => {
+describe('古い売買をまとめても、ドルと円の取得額が変わらない', () => {
   it('どこまでまとめても同じ (300 通り)', () => {
     for (let seed = 1; seed <= 300; seed += 1) {
       const r = random(seed);

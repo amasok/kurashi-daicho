@@ -159,7 +159,7 @@ test('株を 2 人の持ち分で入れ、値段を入れると、評価額と�
   expect(errors).toEqual([]);
 });
 
-test('金を一部だけ精錬分割し、入れ間違いを取り消せる。買った額は変わらない', async ({ page }) => {
+test('金を一部だけ精錬分割し、入れ間違いを取り消せる。取得額は変わらない', async ({ page }) => {
   await signUp(page, 'e2e-208@example.com');
   const errors = watchErrors(page);
   await tab(page, '一覧').click();
@@ -510,7 +510,7 @@ test('内訳をヒートマップで見る。四角を押すと額が出て、�
 
   // 読み上げる名前に、まとまり・額・増減が入る。1 つの銘柄が 2 人の分でも、種類では 1 つの四角
   await expect(tile('ほしぞら自動車')).toHaveAccessibleName(
-    /^ほしぞら自動車、日本株、3,970,000円、買った額との差 \+32\.3%$/,
+    /^ほしぞら自動車、日本株、3,970,000円、取得額との差 \+32\.3%$/,
   );
   await expect(tile('こもれび食品')).toHaveAccessibleName(/−9\.9%$/);
   await expect(tile('Northwind Labs')).toHaveAccessibleName(/増減は不明$/);
@@ -555,7 +555,7 @@ test('内訳をヒートマップで見る。四角を押すと額が出て、�
   await expect(tile('あおば電機')).toHaveAttribute('aria-pressed', 'true');
   await expect(tile('あおば電機')).toBeFocused();
   await expect(pick).toContainText('2,860,000円（全体の 15.3%）');
-  await expect(pick).toContainText('買った額との差 +19.2%');
+  await expect(pick).toContainText('取得額との差 +19.2%');
   await page.keyboard.press('Space');
   await expect(pick).toContainText(GUIDE);
 

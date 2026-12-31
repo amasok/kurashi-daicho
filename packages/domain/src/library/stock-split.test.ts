@@ -77,7 +77,7 @@ const asBefore = (product: Product): Product => ({
 });
 
 describe('分割と併合を当てる', () => {
-  it('全員の数と平均の買値が直り、買った額は変わらない', () => {
+  it('全員の数と平均の買値が直り、取得額は変わらない', () => {
     const after = split(stock);
     expect(held(after)).toEqual([
       { quantity: 5000, average: 400 },
@@ -86,7 +86,7 @@ describe('分割と併合を当てる', () => {
     expect(costs(after)).toEqual(costs(stock));
   });
 
-  it('割り切れない比率でも、買った額が変わらない', () => {
+  it('割り切れない比率でも、取得額が変わらない', () => {
     const after = split(stock, { from: 2, to: 3 });
     expect(held(after)[0]).toEqual({ quantity: 1500, average: 1333.3333 });
     expect(costs(after)).toEqual(costs(stock));
@@ -189,7 +189,7 @@ describe('分割と併合を当てる', () => {
     expect(replaceTrade(after, { ...copy, kind: 'adjust', quantity: 1 }, NOW)).toBe('changed');
   });
 
-  it('ドル建ての、円の買った額も変わらない', () => {
+  it('ドル建ての、円の取得額も変わらない', () => {
     const [before, after] = [dollar, split(dollar)].map(
       (product) =>
         lotFigures(product, heldLot(product, must(product.lots?.[0])), undefined, 15_500).cost,

@@ -96,7 +96,7 @@ export function BenefitBreakdown({ row, counts }: { row: DividendRow; counts: bo
       <p className="aside">
         {counts ? '上は、優待も入れた利回りです。' : '上は、配当だけの利回りです。'}
         {hasOther &&
-          `${counts ? '配当だけだと' : '優待も入れると'}、買った額で ${yieldText(other.onCost)}、いまの値段で ${yieldText(other.onValue)}。`}
+          `${counts ? '配当だけだと' : '優待も入れると'}、取得額で ${yieldText(other.onCost)}、いまの値段で ${yieldText(other.onValue)}。`}
       </p>
       {yen > 0 && !hidden && (
         <p className="aside">

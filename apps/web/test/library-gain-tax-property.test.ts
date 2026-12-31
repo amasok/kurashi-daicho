@@ -43,7 +43,7 @@ const material = fc.record({
   ),
 });
 
-it('性質: どの組み合わせでも、組の差を足すと「買った額との差」になり、数えなかった分も合う', async () => {
+it('性質: どの組み合わせでも、組の差を足すと「取得額との差」になり、数えなかった分も合う', async () => {
   await fc.assert(
     fc.property(
       fc.array(material, { maxLength: 6 }),

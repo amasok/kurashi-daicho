@@ -515,7 +515,7 @@ export interface Split {
   readonly quantity: number;
   /** 受け取った本数。後で一部を売っても変えない。なければ、いまの本数 */
   readonly into?: number;
-  /** 前のバーの、買った額の合計 (円)。売買のある持ち分から分けたもので、平均の買値の端数を落とさないために残す */
+  /** 前のバーの、取得額の合計 (円)。売買のある持ち分から分けたもので、平均の買値の端数を落とさないために残す */
   readonly paid?: number;
 }
 

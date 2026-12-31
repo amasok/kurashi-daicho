@@ -324,6 +324,26 @@
 
 /* 「お金」の「資産」 */
 
+/* 合計の帯の続き。畳んでおく */
+.tax-band {
+  padding: 0 20px 8px;
+  background: var(--marker);
+}
+
+.tax-band h2 {
+  display: inline;
+  font-size: 15px;
+}
+
+.tax-band .stack-groups {
+  padding: 4px 0 12px;
+}
+
+/* 薄い字は、黄色の上では読みにくい */
+.tax-band :is(.aside, dt, .rows span) {
+  color: inherit;
+}
+
 /* `.chips` より優先する */
 .chips.holder-filter {
   padding: 4px 20px 14px;

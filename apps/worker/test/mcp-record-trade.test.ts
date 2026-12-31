@@ -315,7 +315,7 @@ describe('売買を直す・消す', () => {
     );
   });
 
-  it('売買のあるバーも、精錬分割できる。買った額は変わらない', async () => {
+  it('売買のあるバーも、精錬分割できる。取得額は変わらない', async () => {
     const { record, edit, detail } = await start({
       ...{ kind: 'asset', name: '金のバー', asset: { type: 'gold' } },
       lots: [{ id: LOT, quantity: 1, weight: 1000, cost: 10_000 }],

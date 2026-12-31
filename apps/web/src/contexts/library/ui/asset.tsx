@@ -122,7 +122,7 @@ export const profileName = (asset: Asset | undefined): string =>
 export const rateText = (rate: number): string =>
   `${(rate * 100).toLocaleString('ja-JP', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })}%`;
 
-/** 評価額と、買った額との差の帯。どちらも、分からなければ 0 円とみなさない */
+/** 評価額と、取得額との差の帯。どちらも、分からなければ 0 円とみなさない */
 export function AssetFigures({
   total: { value, cost, gain },
   label,
@@ -146,7 +146,7 @@ export function AssetFigures({
       </div>
       {gain ? (
         <div>
-          <dt>買った額との差</dt>
+          <dt>取得額との差</dt>
           <dd>
             <Amount value={gain.amount} isSigned />
             {/* 割合からも、額が分かる */}
@@ -158,7 +158,7 @@ export function AssetFigures({
         value === undefined &&
         cost !== undefined && (
           <div>
-            <dt>買った額</dt>
+            <dt>取得額</dt>
             <dd>
               <Amount value={cost} />
             </dd>
@@ -177,7 +177,7 @@ function DollarFigures({
   isEstimate,
   blank,
 }: {
-  /** 円の買った額に、いまのレートで補った分が入っている */
+  /** 円の取得額に、いまのレートで補った分が入っている */
   isEstimate: boolean;
   /** セント */
   total: AssetTotal;
@@ -200,7 +200,7 @@ function DollarFigures({
       </div>
       {gain ? (
         <div>
-          <dt>買った額との差</dt>
+          <dt>取得額との差</dt>
           <dd>
             <Dollars cents={gain.amount} isSigned />
             {gain.rate !== undefined && !hidden && <span>{rateText(gain.rate)}</span>}
@@ -216,7 +216,7 @@ function DollarFigures({
         value === undefined &&
         cost !== undefined && (
           <div>
-            <dt>買った額</dt>
+            <dt>取得額</dt>
             <dd>
               <Dollars cents={cost} />
               {yen.cost !== undefined && (
@@ -287,13 +287,13 @@ export function AssetTotals({ entry, today }: Pick<SectionProps, 'entry' | 'toda
       )}
       {uncosted > 0 && cost !== undefined && (
         <p className="aside">
-          買値のない持ち分が {uncosted} つあり、{gain ? '差' : '買った額'}に入れていません。
+          買値のない持ち分が {uncosted} つあり、{gain ? '差' : '取得額'}に入れていません。
         </p>
       )}
       {estimated > 0 && (
         <p className="aside">
           買った日のレートが分からない持ち分が {estimated} つあり、
-          {yen.gain ? '円での差' : '円での買った額'}は、いまのレートで計算した目安です。
+          {yen.gain ? '円での差' : '円での取得額'}は、いまのレートで計算した目安です。
         </p>
       )}
       {yen.unrated > 0 && (
@@ -866,7 +866,7 @@ function LotCard({ entry: { product }, lot, price, usdSen, assumed }: CardProps)
           <span>{place}</span>
           {gain !== undefined && (
             <span className="whole">
-              <span className="visually-hidden">買った額との差 </span>
+              <span className="visually-hidden">取得額との差 </span>
               {amountOf(gain, true)}
             </span>
           )}
@@ -956,7 +956,7 @@ function GoldCard({ entry: { product }, lot, price }: CardProps) {
           {one.cost !== undefined && (
             <div>
               <dt>
-                {each}買った額{lot.isTraded && !split && '（平均）'}
+                {each}取得額{lot.isTraded && !split && '（平均）'}
                 {split && '（分割前の買値から）'}
               </dt>
               <dd>
@@ -1064,7 +1064,7 @@ function GoldHistory(props: SectionProps) {
       </ul>
       {splits.length > 0 && (
         <p className="aside">
-          買った日と買値は、分割前のものを引き継ぎます。手数料は買った額に入れず、別に残します。
+          買った日と買値は、分割前のものを引き継ぎます。手数料は取得額に入れず、別に残します。
         </p>
       )}
     </section>

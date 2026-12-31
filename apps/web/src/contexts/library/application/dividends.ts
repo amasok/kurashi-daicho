@@ -145,7 +145,7 @@ export interface YieldList {
   readonly total: DividendTotal;
   /** 配当の予定 (優待を入れるなら、数えた優待も) がなく、計算に入れていない銘柄 */
   readonly unplanned: readonly ProductEntry[];
-  /** 買った額が分からず、買った額での利回りに入れていない持ち分 */
+  /** 取得額が分からず、取得額での利回りに入れていない持ち分 */
   readonly uncosted: readonly LotOfAsset[];
   /** 評価額が分からず、いまの値段での利回りに入れていない持ち分 */
   readonly unvalued: readonly LotOfAsset[];
@@ -318,7 +318,7 @@ export const listHolds = (rows: readonly DividendRow[], today: CalendarDate): Ho
 export interface HighChoice {
   readonly entry: ProductEntry;
   readonly isHigh: boolean;
-  /** 買った額での利回り。求められなければ undefined */
+  /** 取得額での利回り。求められなければ undefined */
   readonly onCost: number | undefined;
   /** 配当の予定 (優待を入れるなら、数えた優待も) がある */
   readonly isPlanned: boolean;

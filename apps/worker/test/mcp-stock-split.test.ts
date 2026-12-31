@@ -105,7 +105,7 @@ describe('record_stock_split', () => {
     expect(await saved()).toEqual(before);
   });
 
-  it('確かめたら 1 回で全部の持ち分が直り、買った額と評価額は変わらず、印が付く', async () => {
+  it('確かめたら 1 回で全部の持ち分が直り、取得額と評価額は変わらず、印が付く', async () => {
     const { split, saved, detail } = await start();
     const before = await detail();
     expect(await split({ ...SPLIT, checked: true })).toMatchObject({

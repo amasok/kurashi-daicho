@@ -157,7 +157,7 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   expect(errors).toEqual([]);
 });
 
-test('全部売ると、合計から外れる。金を買い増して分割しても、買った額は変わらない', async ({
+test('全部売ると、合計から外れる。金を買い増して分割しても、取得額は変わらない', async ({
   page,
 }) => {
   await signUp(page, 'e2e-211@example.com');

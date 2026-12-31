@@ -767,7 +767,7 @@ describe('持ち分を直す', () => {
     expect((await saved()).asset).toEqual(STOCK.asset);
   });
 
-  it('いまあるバーの一部を精錬分割できる。買った額は変わらない', async () => {
+  it('いまあるバーの一部を精錬分割できる。取得額は変わらない', async () => {
     const lots = [{ ...GOLD.lots[0], quantity: 2 }];
     const { id, agent, edit, detail, saved } = await start({ ...GOLD, lots });
     const split = { on: '2026-05-01', weight: 1000, quantity: 1, fee: 50_000 };

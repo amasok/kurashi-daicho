@@ -212,6 +212,9 @@ export function AssetMoney({
           )}
         </AssetFigures>
       )}
+      {complete && hasLots && (
+        <GainTax rows={rows} {...{ options, state, writable, today }} Link={navigation.Link} />
+      )}
       <div className="list">
         {complete && hasLots && (
           <div className="stack-tight">
@@ -226,9 +229,6 @@ export function AssetMoney({
               </RateNote>
             )}
           </div>
-        )}
-        {complete && hasLots && (
-          <GainTax rows={rows} {...{ options, state, writable, today }} Link={navigation.Link} />
         )}
         {complete && hasLots && (
           <section className="stack-groups" aria-label="内訳">
@@ -418,7 +418,7 @@ function DividendEntrances({
           <>
             <dl className="figures">
               <div>
-                <dt>買った額での利回り</dt>
+                <dt>取得額での利回り</dt>
                 <dd>
                   <strong>{yieldText(total.onCost)}</strong>
                 </dd>
@@ -443,7 +443,7 @@ function DividendEntrances({
           <p className="aside">
             {canPick
               ? '「利回りの一覧」から、高配当の銘柄に印を付けられます。'
-              : '買った額と、いまの値段での利回りを見られます。'}
+              : '取得額と、いまの値段での利回りを見られます。'}
           </p>
         )}
         {counts && (
@@ -593,7 +593,7 @@ function Row({
             )}
             {gain?.rate !== undefined && !hidden && (
               <span>
-                <span className="visually-hidden">買った額との差 </span>
+                <span className="visually-hidden">取得額との差 </span>
                 {rateText(gain.rate)}
               </span>
             )}

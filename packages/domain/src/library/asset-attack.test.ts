@@ -97,7 +97,7 @@ describe('精錬分割', () => {
     ).cost ?? 0;
   const plan = { id: careIdOf(1), on: date('2024-09-03') };
 
-  it('重さと本数と一部の数を変えても、買った額はずれず、取り消すと元に戻る', () => {
+  it('重さと本数と一部の数を変えても、取得額はずれず、取り消すと元に戻る', () => {
     const next = random(11);
     for (let turn = 0; turn < 500; turn += 1) {
       const [quantity, weight, cost] = [1 + next(9), (1 + next(1_000_000)) / 1000, next(1e8) / 1e4];
@@ -128,7 +128,7 @@ describe('精錬分割', () => {
     expect(done(undoSplit(whole, careIdOf(1), 3000)).lots).toEqual(full.lots);
   });
 
-  it('分割した後に一部を売ると、残りの分の買った額になる。受け取った数より多くはできない', () => {
+  it('分割した後に一部を売ると、残りの分の取得額になる。受け取った数より多くはできない', () => {
     const split = done(splitLot(gold, { ...plan, count: 3, into: 30, weight: 100 }, 2000));
     const [received] = split.lots ?? [];
     if (!received) throw new Error('none');
@@ -137,7 +137,7 @@ describe('精錬分割', () => {
     expect(replaceLot(sold, { ...received, quantity: 31 }, 4000)).toBe('invalid');
   });
 
-  it('受け取った本数より多く持っている記録は、買った額を出さない', () => {
+  it('受け取った本数より多く持っている記録は、取得額を出さない', () => {
     const split = { on: plan.on, weight: 1000, quantity: 1, into: 10 };
     const lot: Lot = { id: careIdOf(1), quantity: 11, weight: 100, cost: 4000, split };
     expect(lotFigures(gold, heldLot(gold, lot), 20_000)).toEqual({

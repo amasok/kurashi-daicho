@@ -174,7 +174,7 @@ describe('金の、買い増しと分割と取り消し', () => {
     );
 
   // 分けた分と残りを 1 つずつ円に丸めるので、4 回分けると数円ずれうる
-  it('割り切れない平均で 1 本ずつ分けても、重さは同じで、買った額の違いは丸めの数円まで。逆順に戻せる', () => {
+  it('割り切れない平均で 1 本ずつ分けても、重さは同じで、取得額の違いは丸めの数円まで。逆順に戻せる', () => {
     for (let price = 1001; price < 1200; price += 7) {
       const from = adding(bars, trade(1, { quantity: 4, price: price + 0.0001, weight: 1000 }));
       const steps = [from];
@@ -366,7 +366,7 @@ describe('精錬分割と、重なりと、実際の数に合わせること', (
   const grams = (product: Product) =>
     heldLots(product).reduce((all, lot) => all + (lot.quantity ?? NaN) * (lot.weight ?? NaN), 0);
 
-  it('片方が分割し、もう片方が分割より前の買い増しを入れても、買った額は減らない', () => {
+  it('片方が分割し、もう片方が分割より前の買い増しを入れても、取得額は減らない', () => {
     const mine = done(splitLot(traded, split, 2));
     const theirs = adding(traded, trade(1, { quantity: 3, price: 3000, weight: 1000 }));
     const product = merged(traded, mine, theirs);

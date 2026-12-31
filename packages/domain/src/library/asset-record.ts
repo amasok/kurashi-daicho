@@ -491,7 +491,7 @@ const isAdjusted = ({ trades = [] }: Product, lotId: string, since?: CalendarDat
       (since === undefined || trade.on >= since),
   );
 
-/** 売買のある持ち分の精錬分割。平均の買値は割り切れないことがあるので、買った額を `paid` に残す */
+/** 売買のある持ち分の精錬分割。平均の買値は割り切れないことがあるので、取得額を `paid` に残す */
 function splitTraded(
   product: Product,
   found: Lot,
@@ -657,7 +657,7 @@ function toLot(product: Product, input: LotInput, found: Lot | undefined): Lot |
     return undefined;
   }
   const { split } = found ?? {};
-  // 買った額を決める値を直したら、残しておいた額は使わない
+  // 取得額を決める値を直したら、残しておいた額は使わない
   const isPaid =
     isKept('cost') &&
     (!input.split ||

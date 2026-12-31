@@ -45,7 +45,7 @@ export function AssetMissing({
           : productPath(entry.id),
       };
     });
-  const figure = total.value === undefined ? '買った額' : '差';
+  const figure = total.value === undefined ? '取得額' : '差';
   const rateGap = (item: Parameters<typeof rateGapOf>[0]) => rateGapOf(item, rates, today);
   return (
     <>

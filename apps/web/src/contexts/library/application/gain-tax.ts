@@ -10,7 +10,7 @@ import type { AssetRow, LotOfAsset } from './assets.ts';
 import { byEntryName } from './missing.ts';
 
 // いま全部売ったときの利益と税の目安 (docs/assets.md の「いま売ったときの税金」)。差は `listAssets` の `figures` を
-// そのまま使うので、組の差を足すと「買った額との差」と必ず同じになる
+// そのまま使うので、組の差を足すと「取得額との差」と必ず同じになる
 
 const JAPANESE = new Intl.Collator('ja');
 
@@ -46,9 +46,9 @@ export interface GainTax {
   }[];
   /** 税の扱いの分からないもの。差がなければ undefined */
   readonly unknown: number | undefined;
-  /** 買った額か評価額が分からず、どの組にも入れていない持ち分 */
+  /** 取得額か評価額が分からず、どの組にも入れていない持ち分 */
   readonly excluded: readonly LotOfAsset[];
-  /** 買った額を、いまのレートで計算した持ち分が入っているか */
+  /** 取得額を、いまのレートで計算した持ち分が入っているか */
   readonly isEstimated: boolean;
 }
 
