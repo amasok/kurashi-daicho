@@ -117,10 +117,10 @@ test('積立の設定を、合計と一緒に一覧で見られ、しぼれて�
   await expect(section(page, '再投資だけ').getByRole('listitem')).toHaveCount(1);
   await look(page, '02-plans');
 
-  await page.getByRole('checkbox', { name: 'みお' }).check();
+  await page.getByRole('main').getByRole('checkbox', { name: 'みお' }).check();
   await expect(total).toContainText('30,000円');
   await expect(rows).toHaveCount(1);
-  await page.getByRole('checkbox', { name: 'みんな' }).check();
+  await page.getByRole('main').getByRole('checkbox', { name: 'みんな' }).check();
 
   // 直すと、一覧へ戻る。来月から額が変わっても、合計は今月の額
   await rows.nth(2).getByRole('link').click();
