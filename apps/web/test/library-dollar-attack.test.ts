@@ -9,8 +9,8 @@ import {
   groupAssets,
   holderChoice,
   listAssets,
-  ratelessIn,
 } from '../src/contexts/library/application/assets.ts';
+import { missingLots } from '../src/contexts/library/application/missing.ts';
 import {
   comingMonths,
   dividendRows,
@@ -122,7 +122,8 @@ describe('いまのレートがない', () => {
     const list = listAssets([usd], [], TODAY, false, rates);
     expect(list.total.value).toBeUndefined();
     expect(list.total.gain).toBeUndefined();
-    expect(ratelessIn(list.rows)).toBe(1);
+    // 値段がないのではなく、レートがないだけ
+    expect(missingLots(list.rows, list.total).unvalued).toEqual([]);
     for (const group of groupAssets(list, 'type', [], false)) {
       expect(group.value).toBeUndefined();
     }

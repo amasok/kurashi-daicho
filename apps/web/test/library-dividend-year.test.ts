@@ -164,7 +164,7 @@ describe('実績と予想', () => {
     expect(assumedIn(yearOf(entries))).toEqual(['2026-05-31 ほしぞら食品 2000']);
     const mine = yearOf(entries, { chosen: ['はると'] });
     expect(mine.total.paid).toBe(0);
-    expect(mine.missing).toEqual({ count: 0, rate: 0, share: 0, past: 0 });
+    expect(mine.missing).toEqual({ count: [], rate: [], share: [], past: [] });
   });
 
   it('前後の月に入っていれば、二重に数えない。その月に別の予定があれば、そちらの分とみなす', () => {
@@ -186,7 +186,12 @@ describe('実績と予想', () => {
     const entries = [entry('ほしぞら食品', { lots: [lot('はると', 100)], dividends: [pay(6)] })];
     const at = (today: string, year = 2026) => {
       const { total, missing, records } = yearOf(entries, { today: day(today), year });
-      return [total.paid, total.planned, missing.past, dividendYears(records, day(today))[0]];
+      return [
+        total.paid,
+        total.planned,
+        missing.past.length,
+        dividendYears(records, day(today))[0],
+      ];
     };
     expect(at('2026-06-30')).toEqual([0, 1000, 0, 2025]);
     expect(at('2026-07-01')).toEqual([1000, 0, 0, 2025]);
@@ -225,7 +230,7 @@ describe('実績と予想', () => {
       entry('ほしぞら食品', { lots, trades: [adjust], dividends: [pay(3)] }),
       entry('Hoshi Foods', { lots, dividends: [pay(1, 0.5), pay(4, 0.5)] }, usd),
     ]);
-    expect(shown.missing).toEqual({ count: 1, rate: 1, share: 0, past: 0 });
+    expect(shown.missing).toMatchObject({ count: [{}], rate: [{}], share: [], past: [] });
     // 50 ドル × 150 円から、10 % を引く
     expect(monthsOf(shown, 'paid')).toEqual({ 4: 6750 });
   });
@@ -279,7 +284,7 @@ describe('実績に入れる額', () => {
       // 持ち分を消していれば、だれも持っていない
       entry('みどり銀行', { dividendLog: [paid('2026-03-10')] }),
     ]);
-    expect(shown).toMatchObject({ computed: 0, total: { paid: 0 }, missing: { count: 2 } });
+    expect(shown).toMatchObject({ computed: 0, total: { paid: 0 }, missing: { count: [{}, {}] } });
   });
 
   it('ドルは、入った日のレートで円にし、レートがなければ数だけを返す', () => {
@@ -288,13 +293,13 @@ describe('実績に入れる額', () => {
     const dividendLog = [paid('2026-03-04', 12.5), paid('2026-01-04', 12.5), paid('2026-06-14')];
     const shown = yearOf([entry('あおぞら海外', { lots, dividendLog }, asset)]);
     expect(monthsOf(shown, 'paid')).toEqual({ 3: 1875, 6: 160_000 });
-    expect(shown).toMatchObject({ missing: { rate: 1 }, hasDollars: true });
+    expect(shown).toMatchObject({ missing: { rate: [{}] }, hasDollars: true });
     // その日に持っていなかった人の分なら、レートの分からない件数にも入れない
     const late = lot('みお', 100, { boughtOn: day('2026-05-01') });
     const mio = yearOf([entry('あおぞら海外', { lots: [...lots, late], dividendLog }, asset)], {
       chosen: ['みお'],
     });
-    expect(mio).toMatchObject({ missing: { rate: 0 }, total: { paid: 160_000 } });
+    expect(mio).toMatchObject({ missing: { rate: [] }, total: { paid: 160_000 } });
   });
 });
 
@@ -337,9 +342,9 @@ describe('しぼったとき', () => {
     });
     const haruto = yearOf([broken], { chosen: ['はると'] });
     // 計算した額は、ほかの人の数が分からなくても出せる
-    expect(haruto).toMatchObject({ total: { paid: 1000 }, missing: { share: 1, count: 0 } });
+    expect(haruto).toMatchObject({ total: { paid: 1000 }, missing: { share: [{}], count: [] } });
     const mio = yearOf([broken], { chosen: ['みお'] });
-    expect(mio).toMatchObject({ total: { paid: 0 }, missing: { share: 1, count: 1 } });
+    expect(mio).toMatchObject({ total: { paid: 0 }, missing: { share: [{}], count: [{}] } });
   });
 });
 
@@ -379,12 +384,12 @@ describe('優待', () => {
   it('権利が決まる月に置き、月の決まらない割引は別に返す', () => {
     const shown = yearOf([GIVEN]);
     expect(monthsOf(shown, 'benefit')).toEqual({ 3: 1000, 9: 1000 });
-    expect(shown).toMatchObject({ undated: 700, unpriced: 1, total: { total: 2000 } });
+    expect(shown).toMatchObject({ undated: 700, unpriced: [{}], total: { total: 2000 } });
   });
 
   it('積まなければ、どこにも入れない', () => {
     const shown = yearOf([GIVEN], { stacks: false });
-    expect(shown).toMatchObject({ undated: 0, unpriced: 0, total: { benefit: 0, total: 0 } });
+    expect(shown).toMatchObject({ undated: 0, unpriced: [], total: { benefit: 0, total: 0 } });
   });
 });
 

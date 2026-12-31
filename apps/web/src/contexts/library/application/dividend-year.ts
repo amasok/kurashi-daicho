@@ -18,7 +18,7 @@ import {
 } from '@torisetsu/domain/library';
 import { rateOn, type UsdRate } from '@torisetsu/domain/rates';
 import { type AssetKeeper, isOneOf, showsMoney } from './assets.ts';
-import type { DividendRow } from './dividends.ts';
+import { benefitsOfRows, type DividendRow, type UnpricedBenefit } from './dividends.ts';
 import type { Holder } from './ports.ts';
 import type { ProductEntry } from './state.ts';
 
@@ -56,6 +56,8 @@ export interface PaidDividend {
   readonly entry: ProductEntry;
   /** 記録がなければ、予定の月の終わりの日 */
   readonly on: CalendarDate;
+  /** 記録の ID。記録がなければ undefined */
+  readonly recordId?: string | undefined;
   /**
    * 円の手取りか、額に入れられないわけ
    * - `received`: 記録した手取り
@@ -204,15 +206,15 @@ export function listPaid(
     const historyOf = historiesIn(product);
     return [
       ...log.map((record) => ({
-        on: record.on,
+        ...{ on: record.on, recordId: record.id },
         found: foundIn(product, record, isKept, rates, historyOf),
       })),
       ...unrecorded.map(({ on, plans }) => {
         const found = assumedIn(product, plans, on, isKept, rates, historyOf);
         const isPast = found && yearOf(on) < yearOf(today) - 1;
-        return { on, found: isPast ? ({ reason: 'past' } as const) : found };
+        return { on, recordId: undefined, found: isPast ? ({ reason: 'past' } as const) : found };
       }),
-    ].flatMap(({ on, found }) => (found ? [{ entry, on, found }] : []));
+    ].flatMap(({ found, ...each }) => (found ? [{ entry, ...each, found }] : []));
   });
 }
 
@@ -258,10 +260,10 @@ export interface DividendYear {
   readonly isStacked: boolean;
   /** 月の決まらない優待の円。どの月にも、合計にも入れていない */
   readonly undated: number;
-  /** 円に直せない優待の数 */
-  readonly unpriced: number;
-  /** 額に入れられなかった記録と予定の数 */
-  readonly missing: Readonly<Record<UnpaidReason, number>>;
+  /** 円に直せない優待 */
+  readonly unpriced: readonly UnpricedBenefit[];
+  /** 額に入れられなかった記録と予定。古い月から */
+  readonly missing: Readonly<Record<UnpaidReason, readonly PaidDividend[]>>;
   /** `total.paid` のうち、手取りの記録がなく、計算した円 */
   readonly computed: number;
   /** 記録がなく、予定から計算して `total.paid` に入れたもの。古い月から */
@@ -306,10 +308,10 @@ export function dividendYear(
     };
   });
   const sumOf = (name: keyof Sums) => sum(months.map((each) => each[name]));
-  const count = (reason: UnpaidReason) => mine.filter((each) => isFor(each, reason)).length;
-  const assumed = mine
-    .filter((each) => isWay(each, 'assumed'))
-    .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const byDay = (keeps: (each: PaidDividend) => boolean) =>
+    mine.filter(keeps).sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const missing = (reason: UnpaidReason) => byDay((each) => isFor(each, reason));
+  const assumed = byDay((each) => isWay(each, 'assumed'));
   return {
     ...{ months, isPlanned, isStacked },
     total: {
@@ -317,10 +319,10 @@ export function dividendYear(
       ...{ benefit: sumOf('benefit'), total: sumOf('total') },
     },
     undated: isStacked ? sum(rows.map((row) => row.benefitMonths.undated)) : 0,
-    unpriced: isStacked ? sum(rows.map(({ benefits }) => benefits.unpriced)) : 0,
+    unpriced: isStacked ? benefitsOfRows(rows).unpriced : [],
     missing: {
-      ...{ count: count('count'), rate: count('rate') },
-      ...{ share: count('share'), past: count('past') },
+      ...{ count: missing('count'), rate: missing('rate') },
+      ...{ share: missing('share'), past: missing('past') },
     },
     assumed,
     assumedYen: sum(assumed.map(yenOf)),

@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
+import type { FixPlace } from '../application/missing.ts';
 
 /** 画面の移り方。app/ が決めて渡す */
 export interface Navigation {
@@ -290,6 +291,15 @@ export const paymentPath = (id: string, entryId = 'new'): string =>
   pathTo('payment', { id, entryId });
 export const carePath = (id: string, entryId = 'new'): string => pathTo('care', { id, entryId });
 export const lotPath = (id: string, entryId = 'new'): string => pathTo('lot', { id, entryId });
+/** 足りないものを入れる所 (`FixPlace`) */
+export const fixPath = (id: string, lotId: string, at: FixPlace): string =>
+  at === 'lot'
+    ? lotPath(id, lotId)
+    : at === 'adjust'
+      ? newTradePath(id, lotId)
+      : at === 'quote'
+        ? quotePath(id)
+        : tradePath(id, at.tradeId);
 export const balancePath = (id: string, entryId = 'new'): string =>
   pathTo('balance', { id, entryId });
 export const quotePath = (id: string, entryId = 'new'): string => pathTo('quote', { id, entryId });

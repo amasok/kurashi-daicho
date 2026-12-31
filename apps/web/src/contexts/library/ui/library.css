@@ -428,6 +428,11 @@
   gap: 14px;
 }
 
+.stack-groups > h3 {
+  margin: 6px 0 -4px;
+  font-size: 15px;
+}
+
 .asset-groups .breakdown-row > :first-child {
   flex-basis: 4em;
   overflow-wrap: anywhere;

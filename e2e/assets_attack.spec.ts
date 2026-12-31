@@ -154,10 +154,11 @@ test('保管庫と人の両方で絞る。選んだ名前は、端末にも通�
   for (const way of ['種類', '人', '口座', 'NISA', '地域', 'セクター']) {
     await button(page, way).click();
     await expect(page.locator('.meter, .share')).toHaveCount(0);
-    await expect(page.locator('.list')).not.toContainText(/\d円|%/);
+    // 税率は、だれでも同じ
+    await expect(page.locator('.list')).not.toContainText(/\d円|(?<!20\.315)%/);
   }
   const markup = await page.locator('.list').innerHTML();
-  expect(markup).not.toMatch(/width:|%|200,000|100,000/);
+  expect(markup).not.toMatch(/width:|(?<!20\.315)%|200,000|100,000/);
   expect(dialogs).toEqual([]);
 });
 

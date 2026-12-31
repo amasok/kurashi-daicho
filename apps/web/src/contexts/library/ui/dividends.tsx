@@ -1,7 +1,9 @@
 import {
+  type CalendarDate,
   comingDividends,
   type DividendRecord,
   dividendTotal,
+  type DividendTotal,
   dividendLogOf,
   isUntaxed,
   isBond,
@@ -17,7 +19,14 @@ import { currencyIn, pricedUnitText } from '../application/asset-input.ts';
 import { listAssets } from '../application/assets.ts';
 import { holdText } from '../application/dividend-input.ts';
 import { receivedYen } from '../application/dividend-year.ts';
-import { countedLots, dividendRows, hasBenefits, incomeOf } from '../application/dividends.ts';
+import {
+  countedLots,
+  dividendRows,
+  hasBenefits,
+  incomeOf,
+  type YieldList,
+} from '../application/dividends.ts';
+import { canFix, costGapOf, valueGapOf } from '../application/missing.ts';
 import { isDisposed } from '../application/state.ts';
 import { yieldText } from './yield-text.ts';
 import { AboutYen, Amount } from './amount.tsx';
@@ -25,7 +34,8 @@ import { useRatesFor } from './rates.tsx';
 import { BenefitBreakdown } from './benefits.tsx';
 import { HistoryRow, SectionHead, type SectionProps } from './sections.tsx';
 import { dateText, monthText, problemTextFor } from './messages.ts';
-import { DIVIDEND_PLAN, dividendPath } from './navigation.ts';
+import { type Fixing, lotItems, MissingList } from './missing-list.tsx';
+import { DIVIDEND_PLAN, dividendPath, type Navigation, productPath } from './navigation.ts';
 import { ProblemText, useAction } from './parts.tsx';
 
 /** すぐに見せる、入った配当の数 */
@@ -210,37 +220,69 @@ const ReceivedYen = ({ value }: { value: number | undefined }) =>
     </span>
   );
 
-/** 利回りに入れていない持ち分の数 */
-export function Excluded({
-  total: { uncosted, unvalued, onCost, onValue },
-}: {
-  total: Record<'uncosted' | 'unvalued', number> & Record<'onCost' | 'onValue', number | undefined>;
-}) {
-  const texts = [
-    uncosted > 0 &&
-      (onCost === undefined
-        ? '買値を入れると、買った額での利回りが出ます。'
-        : `買値の分からない持ち分が ${String(uncosted)} つあり、買った額での利回りに入れていません。`),
-    unvalued > 0 &&
-      (onValue === undefined
-        ? '値段を入れると、いまの値段での利回りが出ます。'
-        : `値段の分からない持ち分が ${String(unvalued)} つあり、いまの値段での利回りに入れていません。`),
-  ].filter((text) => text !== false);
-  return texts.map((text) => (
-    <p key={text} className="aside">
-      {text}
-    </p>
-  ));
-}
+const uncostedText = (count: number, onCost: number | undefined): string =>
+  onCost === undefined
+    ? '買値を入れると、買った額での利回りが出ます。'
+    : `買値の分からない持ち分が ${String(count)} つあり、買った額での利回りに入れていません。`;
+const unvaluedText = (count: number, onValue: number | undefined): string =>
+  onValue === undefined
+    ? '値段を入れると、いまの値段での利回りが出ます。'
+    : `値段の分からない持ち分が ${String(count)} つあり、いまの値段での利回りに入れていません。`;
 
-/** 計算に入れていない銘柄の数 */
-export const Unplanned = ({ count, counts }: { count: number; counts: boolean }) =>
-  count > 0 && (
-    <p className="aside">
-      {counts ? '配当の予定も、円に直せる優待もない' : '配当の予定のない'}銘柄が {count}{' '}
-      つあり、計算に入れていません。
-    </p>
+/** 1 つの銘柄の利回りに入れていない持ち分の数。どれかは、同じ画面の「持ち分」で分かる */
+const Excluded = ({ total: { uncosted, unvalued, onCost, onValue } }: { total: DividendTotal }) => (
+  <>
+    {uncosted > 0 && <p className="aside">{uncostedText(uncosted, onCost)}</p>}
+    {unvalued > 0 && <p className="aside">{unvaluedText(unvalued, onValue)}</p>}
+  </>
+);
+
+/** 一覧の利回りに入れていない持ち分と銘柄 */
+export function ExcludedList({
+  list: { total, uncosted, unvalued, unplanned },
+  counts,
+  today,
+  Link,
+  ...fixing
+}: Fixing & {
+  list: Pick<YieldList, 'total' | 'uncosted' | 'unvalued' | 'unplanned'>;
+  counts: boolean;
+  today: CalendarDate;
+  Link: Navigation['Link'];
+}) {
+  return (
+    <>
+      <MissingList
+        title="買値の分からない持ち分"
+        items={lotItems(fixing, uncosted, costGapOf)}
+        Link={Link}
+      >
+        {uncostedText(uncosted.length, total.onCost)}
+      </MissingList>
+      <MissingList
+        title="値段の分からない持ち分"
+        items={lotItems(fixing, unvalued, (item) => valueGapOf(item, today))}
+        Link={Link}
+      >
+        {unvaluedText(unvalued.length, total.onValue)}
+      </MissingList>
+      <MissingList
+        title="計算に入れていない銘柄"
+        items={unplanned.map((entry) => ({
+          ...{ key: entry.id, entry, details: [] },
+          to:
+            plansDividends(entry.product) && canFix(fixing.state, entry, fixing.writable)
+              ? dividendPath(entry.id, DIVIDEND_PLAN)
+              : productPath(entry.id),
+        }))}
+        Link={Link}
+      >
+        {counts ? '配当の予定も、円に直せる優待もない' : '配当の予定のない'}銘柄が{' '}
+        {unplanned.length} つあり、計算に入れていません。
+      </MissingList>
+    </>
   );
+}
 
 function HighDividend({ library, entry, canEdit }: SectionProps & { canEdit: boolean }) {
   const [busy, problem, run] = useAction();

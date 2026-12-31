@@ -33,7 +33,7 @@ import { wrapperText } from './asset-fields.tsx';
 import { taxNote } from './dividend-form.tsx';
 import { DividendMonths } from './dividend-months.tsx';
 import { basisText, BenefitSwitch, BenefitYen, Unpriced } from './benefits.tsx';
-import { Excluded, Unplanned } from './dividends.tsx';
+import { ExcludedList } from './dividends.tsx';
 import { SectionHead } from './sections.tsx';
 import { EntryScreen, useEntryForm } from './fields.tsx';
 import { Filter, HolderFilter } from './filters.tsx';
@@ -52,7 +52,7 @@ import { Icon } from './pictures.tsx';
 import { RateNote, useRatesFor } from './rates.tsx';
 import { yieldText } from './yield-text.ts';
 
-type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation'> & {
+type Props = Pick<ScreenProps, 'library' | 'state' | 'navigation' | 'writable'> & {
   today: CalendarDate;
   search: AssetSearch;
 };
@@ -331,7 +331,7 @@ function PaymentRow({
 
 /** 利回りの一覧 */
 export function YieldScreen({ today, search, ...props }: Props) {
-  const { library, state, navigation } = props;
+  const { library, state, navigation, writable } = props;
   const choice = useDividendRows({ ...props, today, search });
   const { rows, hidden, income } = choice;
   const hasHigh = rows.some(({ isHigh }) => isHigh);
@@ -344,6 +344,9 @@ export function YieldScreen({ today, search, ...props }: Props) {
   const list = listYields(rows, only, counts);
   const { total, paid, benefits } = list;
   const basis = canChoose ? basisText(counts, income) : null;
+  const unpriced = counts && (
+    <Unpriced benefits={benefits.unpriced} {...{ state, writable }} Link={navigation.Link} />
+  );
   return (
     <Frame {...props} title={income === '配当' ? '配当利回り' : '利回り'} choice={choice}>
       {canChoose && <BenefitSwitch {...{ library, counts, income }} />}
@@ -365,7 +368,7 @@ export function YieldScreen({ today, search, ...props }: Props) {
               ? '高配当の印を付けた銘柄が、ここにはありません。'
               : `配当の予定${counts ? 'か、円に直せる優待' : ''}を入れた銘柄が、ここにはありません。`}
           </p>
-          {counts && <Unpriced count={benefits.unpriced} />}
+          {unpriced}
         </>
       ) : (
         <>
@@ -386,9 +389,8 @@ export function YieldScreen({ today, search, ...props }: Props) {
               )}
             </p>
           </YieldTotals>
-          <Excluded total={total} />
-          <Unplanned count={list.unplanned} counts={counts} />
-          {counts && <Unpriced count={benefits.unpriced} />}
+          <ExcludedList {...{ list, counts, today, state, writable }} Link={navigation.Link} />
+          {unpriced}
           <table className="yield-table">
             {basis && <caption>{basis}</caption>}
             <thead>
