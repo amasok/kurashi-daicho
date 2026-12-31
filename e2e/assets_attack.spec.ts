@@ -5,8 +5,9 @@ import {
   button,
   fill,
   heldOnDevice,
-  PRODUCTS,
+  hideAmounts,
   pressReady,
+  PRODUCTS,
   sent,
   startNew,
   tab,
@@ -148,7 +149,7 @@ test('保管庫と人の両方で絞る。選んだ名前は、端末にも通�
 
   // 金額を隠すと、どの分け方でも、割合も棒も額も出ない
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await expect(band(page)).toContainText('•••円');
   for (const way of ['種類', '人', '口座', 'NISA', '地域', 'セクター']) {

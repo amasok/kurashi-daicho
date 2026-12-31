@@ -2,7 +2,15 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Product } from '../packages/domain/src/library/index.ts';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, heldOnDevice, pressReady, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  heldOnDevice,
+  hideAmounts,
+  pressReady,
+  tab,
+  title,
+} from './support/library.ts';
 import { putProducts } from './support/put-products.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -175,7 +183,7 @@ test('条件とキーワードでしぼる。配当の画面にも効き、端�
   await expect(band).toContainText('300,000円');
   await look(page, '07-word');
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await search.fill('みなみ');
   await expect(items).toHaveCount(2);

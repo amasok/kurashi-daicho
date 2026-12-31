@@ -4,6 +4,7 @@ import { press, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   sent,
@@ -169,10 +170,9 @@ async function noAmounts(page: Page, where: string): Promise<void> {
   expect(text, where).not.toMatch(/7351|6123|9001|22475|\d円|% 高い|％/);
 }
 
-async function hideAmounts(page: Page): Promise<void> {
+async function hideFromSettings(page: Page): Promise<void> {
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
-  await expect(page.getByRole('switch', { name: '金額を隠す' })).toBeChecked();
+  await hideAmounts(page);
 }
 
 test('金額を隠すと、詳細・給油の枠・1 件の画面・確かめの文・お金・期限・検索のどこの属性にも出ない', async ({
@@ -195,7 +195,7 @@ test('金額を隠すと、詳細・給油の枠・1 件の画面・確かめの
   await sent(page);
   const detail = new URL(page.url()).pathname;
   const link = await hrefOf(page, 1);
-  await hideAmounts(page);
+  await hideFromSettings(page);
 
   await page.goto(detail);
   await openRecords(page);

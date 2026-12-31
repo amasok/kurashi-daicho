@@ -5,6 +5,7 @@ import { fits, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   row,
@@ -148,7 +149,7 @@ test('株を 2 人の持ち分で入れ、値段を入れると、評価額と�
 
   // 金額を隠すと、割合からも、線の形からも分からない
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, 'ほしぞら自動車').click();
   await expect(totals(page)).toContainText('•••円');
@@ -393,7 +394,7 @@ test('お金の資産を、だれの分と内訳で見る。覚えて、隠せ�
   // 金額を隠すと、割合もヒートマップも出ない
   await expect(page.locator('.heat')).toBeVisible();
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await expect(band).toContainText('•••円');
   await expect(page.locator('[class*="heat"]')).toHaveCount(0);
@@ -614,7 +615,7 @@ test('内訳をヒートマップで見る。四角を押すと額が出て、�
   await expect(title(page, 'ほしぞら自動車')).toBeVisible();
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await expect(section(page, '内訳').getByRole('listitem').first()).toContainText('•••円');
   await expect(page.locator('[class*="heat"]')).toHaveCount(0);

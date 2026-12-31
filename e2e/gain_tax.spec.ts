@@ -2,7 +2,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Lot, Product } from '../packages/domain/src/library/index.ts';
 import { fits, signUp } from './support/identity.ts';
-import { fill, pressReady, tab } from './support/library.ts';
+import { fill, hideAmounts, pressReady, tab } from './support/library.ts';
 import { putProducts } from './support/put-products.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -109,7 +109,7 @@ test('利益と税の目安を、税の決まりごとに分けて出し、隠�
   await page.getByRole('checkbox', { name: 'みお', exact: true }).uncheck();
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await open();
   await expect(figure('税引き後の利益')).toBeVisible();

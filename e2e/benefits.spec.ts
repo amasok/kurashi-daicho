@@ -1,7 +1,16 @@
 // 株主優待と、優待も入れた利回り (docs/assets.md の「株主優待」)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, pressReady, sent, startNew, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  hideAmounts,
+  pressReady,
+  sent,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -184,7 +193,7 @@ test('優待を入れると、優待も入れた利回りと配当だけの利�
 
   // 隠すと、優待の円・使う前提の額・株数が出ない。利回りは出る
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   const main = page.getByRole('main');
   await tab(page, 'お金').click();
   await both.click();

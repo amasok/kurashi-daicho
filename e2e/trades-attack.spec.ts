@@ -1,7 +1,7 @@
 // 売買の記録を、金額を隠したまま見る。読み上げの名前と title にも、数と値段が出ないこと。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { signUp } from './support/identity.ts';
-import { fill, pressReady, row, startNew, tab, title } from './support/library.ts';
+import { fill, hideAmounts, pressReady, row, startNew, tab, title } from './support/library.ts';
 
 const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check();
 const trade = (page: Page) => page.getByRole('link', { name: /の売買を足す$/ }).first();
@@ -46,7 +46,7 @@ test('金の売買を隠すと、一覧・履歴・足す画面のどこにも�
   expect(await shown(page)).toMatch(SECRETS);
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, '金地金').click();
   await page.getByText(/^3 件.*を見る/).click();

@@ -1,7 +1,7 @@
 // 金額を隠したとき、株数が足りるかどうかが分からないこと。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { signUp } from './support/identity.ts';
-import { button, fill, pressReady, startNew, tab, title } from './support/library.ts';
+import { button, fill, hideAmounts, pressReady, startNew, tab, title } from './support/library.ts';
 
 const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check();
 
@@ -38,7 +38,7 @@ test('隠すと、足りる銘柄と足りない銘柄の優待の行が、同�
   await register(page, '足りる商店', '100');
   await register(page, '足りない商店', '50');
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   const region = page.getByRole('region', { name: '株主優待' });
   const open = async (name: string) => {
     await tab(page, '一覧').click();

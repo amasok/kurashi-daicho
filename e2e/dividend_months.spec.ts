@@ -1,7 +1,7 @@
 // 配当の、月ごとの棒と一覧 (docs/assets.md の「月ごとの棒」)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { fill, pressReady, sent, startNew, tab, title } from './support/library.ts';
+import { fill, hideAmounts, pressReady, sent, startNew, tab, title } from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -176,7 +176,7 @@ test('月ごとの棒と一覧が、実績・予想・優待に分かれ、年�
 
   // 隠すと、棒も一覧も出ない
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await tab(page, '配当の予定').click();
   await expect(page.locator('.totals')).toContainText('•••円');

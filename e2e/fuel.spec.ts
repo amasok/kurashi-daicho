@@ -5,6 +5,7 @@ import {
   button,
   exportedJson,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   row,
@@ -263,7 +264,7 @@ test('お金に「給油（実績）」が出て、合計には足さない。�
   await look(page, '07-money');
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await hideAmounts(page);
   for (const path of ['/money', detail, record ?? '']) {
     await page.goto(path);
     await expect(page.getByText('•••円').or(page.getByLabel('払った額')).first()).toBeVisible();

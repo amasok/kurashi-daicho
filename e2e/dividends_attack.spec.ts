@@ -4,6 +4,7 @@ import { press, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   pressReady,
   secondDevice,
   sent,
@@ -133,8 +134,7 @@ test('金額を隠すと、配当の画面・直す画面・精錬分割・変�
   await expect(other.getByRole('link', { name: /ほしぞら自動車/ })).toBeVisible();
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
-  await expect(page.getByRole('switch', { name: /金額を隠す/ })).toBeChecked();
+  await hideAmounts(page);
 
   const visit = async (path: string, ready: () => Promise<void>) => {
     await page.goto(path);

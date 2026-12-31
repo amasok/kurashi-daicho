@@ -1,7 +1,7 @@
 // 積立の一覧 (docs/assets.md の「積立の一覧」)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { fill, pressReady, startNew, tab, title } from './support/library.ts';
+import { fill, hideAmounts, pressReady, startNew, tab, title } from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -140,7 +140,7 @@ test('積立の設定を、合計と一緒に一覧で見られ、しぼれて�
   await look(page, '03-changing');
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   await entrance.click();
   await expect(rows.nth(2)).toContainText('ほしぞら全世界株式');

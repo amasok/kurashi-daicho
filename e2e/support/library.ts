@@ -21,6 +21,15 @@ export async function fill(page: Page, fields: Record<string, string>): Promise<
   }
 }
 
+/** 設定の画面で、金額を隠す。画面の切り替わりの途中に押すと効かないので、入るまで押す */
+export async function hideAmounts(page: Page): Promise<void> {
+  const hide = page.getByRole('switch', { name: '金額を隠す' });
+  await expect(async () => {
+    if (!(await hide.isChecked())) await hide.click();
+    await expect(hide).toBeChecked({ timeout: 1000 });
+  }).toPass();
+}
+
 /** まだ送っていない変更の印がない */
 export async function sent(page: Page): Promise<void> {
   await expect(page.locator('.waiting')).toHaveCount(0);

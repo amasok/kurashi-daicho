@@ -4,6 +4,7 @@ import { press, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   row,
@@ -52,10 +53,9 @@ async function noAmounts(page: Page, amounts: RegExp): Promise<void> {
   expect(text, page.url()).not.toMatch(amounts);
 }
 
-async function hideAmounts(page: Page): Promise<void> {
+async function hideFromSettings(page: Page): Promise<void> {
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
-  await expect(page.getByRole('switch', { name: '金額を隠す' })).toBeChecked();
+  await hideAmounts(page);
 }
 
 test('金額を隠すと、期限の枠の「買った」にも、欄の誤りの文にも、ほかで直された後の画面にも出ない', async ({
@@ -65,7 +65,7 @@ test('金額を隠すと、期限の枠の「買った」にも、欄の誤り�
   await signUp(page, 'e2e-360@example.com');
   await soon(page, 'ほしぞら洗剤', '73451');
   const detail = new URL(page.url()).pathname;
-  await hideAmounts(page);
+  await hideFromSettings(page);
   const amounts = /73451|48967|61234|\d\s*円\s*→/;
 
   await tab(page, '期限').click();
