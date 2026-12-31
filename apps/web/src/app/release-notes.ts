@@ -20,7 +20,7 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: 'v0.10.0',
-    date: null,
+    date: '2026-12-31',
     added: [
       'MMF を、円かドルの残高で登録できます。年の利回りを入れると、毎月の分配金の見込みが「配当」に出ます',
       'MMF に、円で払った額を入れると、為替も入れた差と、いま売ったときの税金の目安が出ます',
