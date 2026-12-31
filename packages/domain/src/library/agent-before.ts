@@ -350,10 +350,9 @@ export function changesToCheck(product: AnyProduct): {
   const changes = keysToCheck(product).map((key): ItemChange => {
     const now = itemValue(product, key).value;
     const item = found?.items.find((each) => each.key === key);
-    if (!item || !isReadableKey(product, key)) {
-      const isLost = !item && found?.lost && isReadableKey(product, key);
-      return { key, status: isLost ? 'lost' : 'unknown', now };
-    }
+    const isReadableName = isReadableKey(product, key);
+    if (item && !isReadableName) return { key, status: 'unreadable' };
+    if (!item) return { key, status: found?.lost && isReadableName ? 'lost' : 'unknown', now };
     const { value, unit } = item;
     if (value === undefined && !item.lost) {
       return { key, status: now === undefined ? 'same' : 'added', now };

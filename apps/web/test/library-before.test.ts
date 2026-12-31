@@ -99,7 +99,7 @@ describe('お知らせの文', () => {
         },
       } as unknown as Product;
       expect(rows(made)).toEqual([]);
-      expect(shown(made)).not.toMatch(/削除|NaN/);
+      expect(shown(made)).not.toMatch(/削除|NaN|残っていません/);
     },
   );
 
