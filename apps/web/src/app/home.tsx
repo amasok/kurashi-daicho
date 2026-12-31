@@ -33,7 +33,9 @@ import { useRemote } from '../contexts/identity/ui/use-remote.ts';
 import { LateScreen } from '../contexts/library/ui/late-screen.tsx';
 import { BackBar } from '../contexts/library/ui/parts.tsx';
 import { LATE_EXPORT, LATE_SETTINGS } from './late-screens.ts';
-import { PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
+import type { News } from './news.ts';
+import { NewsBar } from './news-bar.tsx';
+import { NEWS_PATH, PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
 import { standingMessage } from '../contexts/identity/ui/standing.tsx';
 import {
   hasMoney,
@@ -113,6 +115,8 @@ export function Home({
   state,
   install,
   amounts,
+  news,
+  updateReady,
 }: {
   identity: Identity;
   appLock: AppLockControl;
@@ -125,6 +129,9 @@ export function Home({
   state: IdentityState;
   install: Install;
   amounts: HiddenAmounts;
+  news: News;
+  /** 更新の案内が出ている。前の版の知らせは重ねない */
+  updateReady: boolean;
 }) {
   const path = usePath();
   useLayoutEffect(watchStage, []);
@@ -251,6 +258,7 @@ export function Home({
     path === '/settings' ||
     path === SECURITY_PATH ||
     path === WITHDRAW_PATH ||
+    path === NEWS_PATH ||
     (path === PEOPLE_PATH && (self === null || self.isOperator)) ||
     inVaults ||
     inAgents;
@@ -276,6 +284,7 @@ export function Home({
   const libraryBars = (place: string) => (
     <>
       {barsAt(place)}
+      {place === '/' && !updateReady && <NewsBar news={news} />}
       {place === '/' && <InstallBar install={install} unsent={toSend} />}
       {!isForm(place) && (
         <ReminderOffer
@@ -319,7 +328,7 @@ export function Home({
                     available,
                     hasSignals,
                   },
-                  ...{ amounts, installGuide, mustInstall },
+                  ...{ amounts, news, installGuide, mustInstall },
                   undone: Object.keys(signalsState.unsent).length,
                   asked: askedSelf,
                 }}

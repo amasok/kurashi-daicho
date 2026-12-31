@@ -1815,6 +1815,68 @@ ul.text {
   height: auto;
 }
 
+/* 新しくなったこと */
+
+.news-bar {
+  padding: 4px 12px 4px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.news-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 700;
+  color: inherit;
+  text-underline-offset: 4px;
+}
+
+.news {
+  gap: 0;
+}
+
+.news details {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.news summary {
+  padding: 14px 0 6px;
+  cursor: pointer;
+}
+
+.news h2 {
+  display: inline;
+  font-size: 18px;
+}
+
+.news time {
+  margin-left: 6px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+.news-mark {
+  padding: 2px 8px;
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--marker);
+  border-radius: 4px;
+}
+
+.news h3 {
+  margin: 10px 0 6px;
+  font-size: 15px;
+}
+
+.news ul {
+  padding-left: 1.4em;
+  margin: 0 0 12px;
+}
+
 /* インストールの案内 */
 
 .install {
@@ -1838,7 +1900,7 @@ ul.text {
   justify-content: space-between;
 }
 
-.install-close {
+.bar-close {
   flex: none;
   display: flex;
   align-items: center;

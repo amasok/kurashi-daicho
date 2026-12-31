@@ -18,6 +18,7 @@ import { InstallBar } from './install-guide.tsx';
 import { useLeaveWarning } from './use-leave-warning.ts';
 import { Home } from './home.tsx';
 import { LeftBehindScreen, useLeftBehind } from './left-behind.tsx';
+import type { News } from './news.ts';
 import { useReadAhead } from './read-ahead.ts';
 import type { Updates } from './service-worker.ts';
 import { goTo, usePath } from './use-path.ts';
@@ -37,6 +38,7 @@ export function App({
   updates,
   install,
   amounts,
+  news,
   rates,
 }: {
   identity: Identity;
@@ -49,6 +51,7 @@ export function App({
   updates: Updates | null;
   install: Install;
   amounts: HiddenAmounts;
+  news: News;
   rates: ShownRates;
 }) {
   const state = useSyncExternalStore(identity.subscribe, identity.state);
@@ -92,6 +95,12 @@ export function App({
     if (view.screen === 'open' && window.location.pathname === WAITLIST_PATH)
       goTo('/', { replace: true });
   }, [view.screen]);
+  // はじめて使う端末では、いまの版の知らせを出さない。中身に戻れるときと、
+  // ログインが切れたなどの知らせがあるときは、前から使っている端末
+  const isNewHere = view.screen === 'entry' && !view.canReturn && view.notice === null;
+  useEffect(() => {
+    if (isNewHere) news.begin();
+  }, [news, isNewHere]);
 
   return (
     <HiddenAmountsProvider value={hidden}>
@@ -110,6 +119,8 @@ export function App({
             state={state}
             install={install}
             amounts={amounts}
+            news={news}
+            updateReady={updateReady}
           />
         </RatesProvider>
       ) : view.screen === 'starting' ||

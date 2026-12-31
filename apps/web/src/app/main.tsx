@@ -6,6 +6,7 @@ import { startApp } from './compose.ts';
 import { watchHiddenAmounts } from './hidden-amounts.ts';
 import { LosingNote } from './losing-note.tsx';
 import { watchInstall } from './install.ts';
+import { watchNews } from './news.ts';
 import { takeInviteLink } from './invite-link.ts';
 import { startServiceWorker } from './service-worker.ts';
 import { ScreenBoundary } from '../contexts/library/ui/screen-boundary.tsx';
@@ -21,6 +22,7 @@ if (!root) throw new Error('#root がありません');
 // ブラウザは、画面ができる前に知らせてくることがある
 const install = watchInstall();
 const amounts = watchHiddenAmounts();
+const news = watchNews();
 
 // 招待の秘密は、もうアドレス欄にない
 const updates =
@@ -53,6 +55,7 @@ createRoot(root, errorHandlers).render(
         updates={updates}
         install={install}
         amounts={amounts}
+        news={news}
         rates={shownRates}
       />
     </ScreenBoundary>

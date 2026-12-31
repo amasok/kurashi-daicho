@@ -55,6 +55,17 @@ jobs:
             echo "host=kurashi.kounoco.net"
             echo "version=$GITHUB_REF_NAME"
           } >> "$GITHUB_OUTPUT"
+      # 「新しくなったこと」に、その版の分を書き忘れていたら、ここで止める。形を確かめた後の版だけを渡す
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.ref_type == 'tag'
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check the release notes
+        if: github.ref_type == 'tag'
+        run: node tools/release-notes/main.ts "$VERSION"
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
 
   # 画面の build は依存のパッケージを多く動かすので、秘密の値を渡すジョブと分ける
   build:
