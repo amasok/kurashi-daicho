@@ -20,7 +20,7 @@ export interface ReleaseNote {
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: 'v0.9.0',
-    date: null,
+    date: '2026-12-31',
     added: [
       '版ごとに「新しくなったこと」を、設定から見られます。新しい版になると、1 度だけ知らせます',
       '現金・預金を、ドルでも登録できます。いまのレートで円にして、合計に入れます',
