@@ -75,7 +75,7 @@ const LISTS: Record<string, Record<'change' | 'add' | 'remove', Make>> = {
     'lots',
     (n) => ({ id: A, quantity: n + 1, cost: n + 2 }),
     (n) => ({ id: A, quantity: n + 3, cost: n + 4 }),
-    (fields) => asset(usdType, fields),
+    (fields) => asset(usdType, { format: 2, ...fields }),
   ),
   金: list(
     'lots',
@@ -114,7 +114,7 @@ const LISTS: Record<string, Record<'change' | 'add' | 'remove', Make>> = {
     'dividendLog',
     (n) => ({ id: B, on: DAY, amount: n + 1, received: n + 2 }),
     (n) => ({ id: B, on: DAY, amount: n + 3, received: n + 4 }),
-    (fields) => asset(usdType, fields),
+    (fields) => asset(usdType, { format: 2, ...fields }),
   ),
   ...Object.fromEntries(
     ['amount', 'percent', 'yearly'].map((kind) => {

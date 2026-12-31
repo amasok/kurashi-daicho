@@ -43,7 +43,8 @@ export function sized(before: Product, after: Product): Product | 'too-large' {
  */
 export function fittedRecord(product: Product, reserved = 0): Product {
   const settled = settleSplits(product);
-  const hasBefore = settled.agent?.before !== undefined && settled.deletedAt === undefined;
+  // 消した記録でも捨てる。重なりをまとめた後に、前の内容のせいで送れなくしないため
+  const hasBefore = settled.agent?.before !== undefined;
   const excess = hasBefore ? sealedBytes(settled) + reserved - MAX_LIVE_RECORD_BYTES : 0;
   return fitted(
     fitted(withLessBefore(settled, excess), reserved, 'fuel', MIN_FILLS, foldFills),

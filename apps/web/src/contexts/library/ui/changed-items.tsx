@@ -12,9 +12,10 @@ const AROUND = 16;
 
 /** エージェントが変えた項目を、前といまを並べて出す */
 export function ChangedItems({ product }: { product: ProductEntry['product'] }) {
-  const { rows, unknown, isNew } = changedRows(product, useAmountsHidden());
+  const { rows, unknown, unreadable, isNew } = changedRows(product, useAmountsHidden());
   // 足さずに済ませた再投資には、前の内容がない
   const hasUnknown = unknown.some((key) => roundOfKey(key) === undefined);
+  const named = [...unknown, ...unreadable];
   const more = rows.slice(SHOWN);
   return (
     <>
@@ -25,9 +26,9 @@ export function ChangedItems({ product }: { product: ProductEntry['product'] }) 
           <Rows rows={more} />
         </details>
       )}
-      {unknown.length > 0 && (
+      {named.length > 0 && (
         <p>
-          {isNew ? '入れた項目' : '入れたか、変えた項目'}：{uncheckedText(product, unknown)}
+          {isNew ? '入れた項目' : '入れたか、変えた項目'}：{uncheckedText(product, named)}
           {hasUnknown && !isNew && (
             <>
               <br />

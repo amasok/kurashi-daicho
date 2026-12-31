@@ -87,6 +87,45 @@ describe('変わった所', () => {
 });
 
 describe('お知らせの文', () => {
+  it.each(['__proto__', 'constructor', 'newthing:1', 'futureField', 'quote:zzz'])(
+    '知らない項目 (%s) は、消したことにせず、題のない行も出さない',
+    (key) => {
+      const unchecked = [key, `ask:${key}`];
+      const made = {
+        ...base,
+        agent: {
+          ...{ name: '架空の係', at: 5, action: 'edited', unchecked },
+          before: { at: 5, items: [{ key, value: 'x' }, { key }] },
+        },
+      } as unknown as Product;
+      expect(rows(made)).toEqual([]);
+      expect(shown(made)).not.toMatch(/削除|NaN/);
+    },
+  );
+
+  it('新しい版の形式の記録は、額を読まず、項目名だけを出す', () => {
+    const asset = { type: 'stock-foreign', currency: 'eur' };
+    const from = { ...stock, format: 99, asset } as unknown as Product;
+    const html = shown(edit(from, { lots: [{ ...stock.lots?.[0], cost: 3000 }], deadlines: [{}] }));
+    expect(html).toContain('入れたか、変えた項目：');
+    expect(html).not.toMatch(/円|残っていません/);
+  });
+
+  it('持ち分の前の内容を残せなくても、積立の設定の変わった所は出す', () => {
+    const plans = [{ from: '2027-01', amount: 30_000, day: 5 }];
+    const fund = { ...stock, asset: { type: 'fund', per: 10_000 }, dividends: [] } as Product;
+    const made = edit(fund, { lots: [{ ...fund.lots?.[0], plans }] }, [`plan:${A}`]);
+    const before = made.agent?.before as { items: { key: string }[] };
+    const items = before.items.map((item) =>
+      item.key === `lot:${A}` ? { key: item.key, lost: true } : item,
+    );
+    const less = { ...made, agent: { ...made.agent, before: { ...before, items } } } as Product;
+    expect(rows(less)).toMatchObject([
+      { notes: ['前の内容は残せませんでした。'] },
+      { title: '積立・再投資の設定' },
+    ]);
+  });
+
   it('前の版が付けた印は、項目名と、残っていないことだけを出す', () => {
     const old = {
       ...{ ...base, model: 'B' },

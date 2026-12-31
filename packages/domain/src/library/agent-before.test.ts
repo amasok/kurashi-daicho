@@ -1,6 +1,11 @@
 // エージェントが書き換える前の内容 (docs/assets.md の「前の内容」)。製品は架空のもの
 import { describe, expect, it } from 'vitest';
-import { changesToCheck, type ItemChange, MAX_BEFORE_BYTES } from './agent-before.ts';
+import {
+  changesToCheck,
+  type ItemChange,
+  MAX_BEFORE_BYTES,
+  withLessBefore,
+} from './agent-before.ts';
 import {
   addedByAgent,
   deletedByAgent,
@@ -225,8 +230,11 @@ describe('大きさ', () => {
       name: `控え ${String(index)}`,
     }));
     const after = write({ ...plain, links }, { links: [] }, 2000);
-    expect(after.agent).not.toHaveProperty('before');
-    expect(changeOf(after, `link:${id(1000)}`)?.status).toBe('unknown');
+    expect(after.agent?.before).toEqual({ at: 2000, lost: true, items: [] });
+    expect(changeOf(after, `link:${id(1000)}`)?.status).toBe('lost');
+    const later = write(after, { model: 'A' }, 3000);
+    expect(changeOf(later, `link:${id(1000)}`)?.status).toBe('lost');
+    expect(changeOf(later, 'model')?.before).toBe('HZ-100');
   });
 
   it('記録が上限を超えるなら、前の内容を捨てて、本体を残す', () => {
@@ -270,6 +278,25 @@ describe('2 台のまとめ', () => {
     expect(changeOf(merged, 'model')?.before).toBe('HZ-100');
     expect(changeOf(merged, 'price')?.status).toBe('added');
     expect(changeOf(merged, 'note')?.before).toBe('人のメモ');
+  });
+
+  it('片方だけが大きさのために捨てていたら、残っているほうを使う', () => {
+    const less = withLessBefore(base, 60);
+    expect(changeOf(less, 'model')?.status).not.toBe('changed');
+    const mine = { ...less, nickname: '台所', editedAt: 2500 };
+    expect(changeOf(merge(mine, base), 'model')?.before).toBe('HZ-100');
+    expect(changeOf(merge(base, mine), 'model')?.before).toBe('HZ-100');
+  });
+
+  it('消した記録でも、前の内容のせいで送れなくならない', () => {
+    const from = { ...plain, note: 'う'.repeat(1200) };
+    const edited = write(from, { note: 'x' }, 2000);
+    const later = 'z'.repeat(MAX_LIVE_RECORD_BYTES - sealedBytes(edited));
+    const deleted = { ...edited, deletedAt: 3000, later } as Product;
+    expect(sealedBytes(deleted)).toBeGreaterThan(MAX_LIVE_RECORD_BYTES);
+    const less = fittedRecord(deleted);
+    expect(sealedBytes(less)).toBeLessThanOrEqual(MAX_LIVE_RECORD_BYTES);
+    expect(less).toMatchObject({ deletedAt: 3000, later });
   });
 
   it('同じものどうしなら、何も変わらない', () => {

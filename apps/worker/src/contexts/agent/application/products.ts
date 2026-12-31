@@ -12,7 +12,9 @@ import {
   matchesSearch,
   nearestDeadline,
   nearestWarranty,
+  type NewerProduct,
   pictureOf,
+  type Product,
   searchKeys,
   sitePictureToFetch,
   warrantyExpiry,
@@ -231,7 +233,7 @@ const pictureStatusOf = (product: AnyProduct) =>
         ? 'failed'
         : 'none';
 
-function headOf({ id, version }: Head, product: AnyProduct) {
+function headOf({ id, version }: Head, product: ShownProduct) {
   const { name, nickname, maker, model, place, purchasedOn, disposedOn } = product;
   const manual = manualStatusOf(product);
   const kind = shownKind(product);
@@ -250,10 +252,13 @@ function headOf({ id, version }: Head, product: AnyProduct) {
   } as const;
 }
 
+/** 答えを作るのに渡す記録。エージェントが書き換える前の内容 (`agent` の中) は、型から外して答えに入れない */
+type ShownProduct = Omit<Product, 'agent'> | Omit<NewerProduct, 'agent'>;
+
 /** @param rate ドル建てを円にする、いまのレート。なければ、円の額を返さない */
 export const summaryOf = (
   sealed: Head,
-  product: AnyProduct,
+  product: ShownProduct,
   today: CalendarDate,
   rate?: UsdRate,
 ) => ({
@@ -268,7 +273,7 @@ export const summaryOf = (
 });
 
 /** @param rate `summaryOf` と同じ */
-export function detailOf(sealed: Head, product: AnyProduct, today: CalendarDate, rate?: UsdRate) {
+export function detailOf(sealed: Head, product: ShownProduct, today: CalendarDate, rate?: UsdRate) {
   const { price, siteUrl, purchasedOn } = product;
   // 前の画面で「人」に入ったメモには、番号が書いてあるかもしれない
   const note = accepts(kindOf(product), 'note') ? product.note : undefined;

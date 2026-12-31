@@ -1,3 +1,5 @@
+import { parseCalendarDate } from './calendar-date.ts';
+import { isKnownFormat } from './currency.ts';
 import { isEqual } from './equal.ts';
 import {
   askedKeyOf,
@@ -15,6 +17,7 @@ import {
   SINGLE_FIELDS,
 } from './items.ts';
 import { jsonBytes } from './json-bytes.ts';
+
 import { isLinkUrl } from './link-url.ts';
 import {
   type AgentMark,
@@ -55,6 +58,8 @@ interface AgentBefore {
   readonly at: number;
   /** 足されてから、まだ人が確かめていない記録。ここに並ばない項目は、前はなかった */
   readonly added?: true;
+  /** 項目の名前だけで大きすぎて、すべて捨てた。ここに並ばない項目は、残せなかった */
+  readonly lost?: true;
   readonly items: readonly BeforeItem[];
 }
 
@@ -90,8 +95,13 @@ function rawBefore(agent: AgentMark | undefined): AgentBefore | undefined {
     (item): item is Fields & BeforeItem =>
       isFields(item) && typeof item.key === 'string' && keys.includes(item.key),
   );
-  return { at: agent.at, ...(before.added === true && { added: true }), items };
+  return { at: agent.at, ...flagsOf(before.added === true, before.lost === true), items };
 }
+
+const flagsOf = (isAdded: boolean, isLost: boolean) => ({
+  ...(isAdded && { added: true as const }),
+  ...(isLost && { lost: true as const }),
+});
 
 /** 額か数の意味が、銘柄の通貨と種類で変わる項目 */
 const IN_UNITS: readonly (ListItem | undefined)[] = [
@@ -160,7 +170,7 @@ export function withBefore(before: Product, mark: AgentMark, written?: Asset): A
     if (!item) return [];
     return [key === 'asset' && written && item.value ? withRoutineOf(item, written) : item];
   });
-  return withItems(mark, items, isAdded);
+  return withItems(mark, items, isAdded, found?.lost === true);
 }
 
 function withRoutineOf(item: BeforeItem, { profile, payoutRatio }: Asset): BeforeItem {
@@ -175,20 +185,21 @@ function withRoutineOf(item: BeforeItem, { profile, payoutRatio }: Asset): Befor
 const withItems = (
   mark: AgentMark,
   items: readonly BeforeItem[],
-  isAdded: boolean | undefined,
+  isAdded: boolean,
+  isLost: boolean,
 ): AgentMark =>
   replaced(
     mark,
     fitted(
       // 「登録」の印のままなら、書かなくても分かる
-      { at: mark.at, ...(isAdded && mark.action !== 'added' && { added: true }), items },
+      { at: mark.at, ...flagsOf(isAdded && mark.action !== 'added', isLost), items },
       MAX_BEFORE_BYTES,
     ),
   );
 
 const replaced = (mark: AgentMark, before: AgentBefore | undefined): AgentMark => ({
   ...withoutBefore(mark),
-  ...(before && (before.added || before.items.length > 0) && { before }),
+  ...(before && (before.added || before.lost || before.items.length > 0) && { before }),
 });
 
 /** 前の内容を外した印 */
@@ -199,12 +210,12 @@ export function withoutBefore(mark: AgentMark): Omit<AgentMark, 'before'> {
 }
 
 /**
- * 大きさに収める。大きい値から捨てて、残せなかったことだけを書く。それでも超えるなら、すべて捨てる。
- * 一部だけを捨てると、前はなかったものと見分けられなくなる
+ * 大きさに収める。大きい値から捨てて、残せなかったことだけを書く。それでも超えるなら、すべて捨てて、
+ * 捨てたことだけを書く。それも入らなければ undefined
  */
 function fitted(before: AgentBefore, limit: number): AgentBefore | undefined {
-  let left = before;
-  let bytes = jsonBytes(left);
+  const dropped = new Map<BeforeItem, BeforeItem>();
+  let bytes = jsonBytes(before);
   const largest = before.items
     .filter(({ value }) => value !== undefined)
     .map((item) => ({ item, bytes: jsonBytes(item) }))
@@ -214,10 +225,14 @@ function fitted(before: AgentBefore, limit: number): AgentBefore | undefined {
     const lost: BeforeItem = { key: item.key, lost: true };
     // 小さい値は、残せなかったと書くほうが大きい
     if (jsonBytes(lost) >= size) continue;
-    left = { ...left, items: left.items.map((each) => (each === item ? lost : each)) };
-    bytes = jsonBytes(left);
+    dropped.set(item, lost);
+    bytes -= size - jsonBytes(lost);
   }
-  return bytes <= limit ? left : undefined;
+  if (bytes <= limit) {
+    return { ...before, items: before.items.map((each) => dropped.get(each) ?? each) };
+  }
+  const none: AgentBefore = { ...before, lost: true, items: [] };
+  return jsonBytes(none) <= limit ? none : undefined;
 }
 
 /** 記録が大きすぎるときに、前の内容を `excess` バイトより多く減らす。減らせるものがなければ、そのまま返す */
@@ -268,9 +283,17 @@ export function withMergedBefore(
     ...{ product, keys: keysToCheck(product), before: rawBefore(product.agent) },
     at: product.agent?.at ?? -1,
   }));
-  const old = base && { keys: keysToCheck(base), before: rawBefore(base.agent) };
-  const find = (before: AgentBefore | undefined, key: string) =>
-    before?.items.find((item) => item.key === key);
+  const old = base && {
+    ...{ keys: keysToCheck(base), before: rawBefore(base.agent) },
+    at: base.agent?.at ?? -1,
+  };
+  // 同じ印でも、大きさのために片方だけが捨てていることがある。残っているほうを使う
+  const find = (from: (typeof sides)[number] | typeof old, key: string) => {
+    const [own, ...others] = [from, old, ...sides]
+      .filter((each) => each !== undefined && each.at === from?.at)
+      .map((each) => each?.before?.items.find((item) => item.key === key));
+    return [own, ...others].find((item) => item?.value !== undefined) ?? own;
+  };
   const items = keysToCheck({ agent: mark }).flatMap((key) => {
     const marked = sides.filter(({ keys }) => keys.includes(key));
     const other = sides.find(({ keys }) => !keys.includes(key));
@@ -278,36 +301,48 @@ export function withMergedBefore(
       return itemBefore(other.product, key) ?? [];
     }
     // 両方に印があれば、元から変えた側。両方が変えていれば、後で書いたほう
-    const changed = marked.filter(
-      ({ before }) => !isEqual(find(before, key), find(old?.before, key)),
-    );
+    const changed = marked.filter((side) => !isEqual(find(side, key), find(old, key)));
     const from = changed.length > 0 ? changed : marked;
     const [latest] = from.toSorted((a, b) => b.at - a.at);
-    return find(latest?.before, key) ?? [];
+    return find(latest, key) ?? [];
   });
   const waiting = sides.filter(({ keys }) => keys.length > 0);
   const isAdded =
     waiting.some(({ before }) => before?.added) &&
     waiting.every(({ before, product }) => before?.added || product.agent?.action === 'added');
-  return withItems(mark, items, isAdded);
+  const isLost = waiting.some(({ before }) => before?.lost);
+  return withItems(mark, items, isAdded, isLost);
 }
+
+/** この版が読める項目か。知らない名前を、消したものや、題のないものとして見せないため */
+const isReadableKey = (product: AnyProduct, key: string): boolean =>
+  itemValue(product, key).known &&
+  (!isRoutineKey(key) || parseCalendarDate(key.slice(key.indexOf(':') + 1)) !== undefined);
 
 /** 確かめてもらう項目の、前といま */
 export interface ItemChange {
   readonly key: string;
   /** `unknown` は、前の内容が残っていない。`lost` は、大きくて残せなかった。`same` は、変えた後に元へ戻った */
-  readonly status: 'added' | 'changed' | 'removed' | 'same' | 'lost' | 'unknown';
+  readonly status: 'added' | 'changed' | 'removed' | 'same' | 'lost' | 'unknown' | 'unreadable';
   readonly before?: unknown;
   readonly now?: unknown;
   /** 前の額と数を読むのに使う銘柄のこと */
   readonly asset?: Asset | undefined;
 }
 
-/** @returns `isNew` は、足されてから、まだ人が確かめていない記録。`unknown` の項目は、前はなかった */
+/**
+ * この版で読めない形式の記録では、項目の名前だけを返す (`unreadable`)。通貨や値の形が違うかもしれないため
+ * @returns `isNew` は、足されてから、まだ人が確かめていない記録。`unknown` の項目は、前はなかった
+ */
 export function changesToCheck(product: AnyProduct): {
   readonly changes: readonly ItemChange[];
   readonly isNew: boolean;
 } {
+  const isNew = rawBefore(product.agent)?.added ?? product.agent?.action === 'added';
+  if (!isKnownFormat(product)) {
+    const changes = keysToCheck(product).map((key) => ({ key, status: 'unreadable' as const }));
+    return { changes, isNew };
+  }
   const found = rawBefore(product.agent);
   const assets = [found?.items.find(({ key }) => key === 'asset')?.value, product.asset].filter(
     (asset): asset is Asset => isItemValue('asset', asset),
@@ -315,7 +350,10 @@ export function changesToCheck(product: AnyProduct): {
   const changes = keysToCheck(product).map((key): ItemChange => {
     const now = itemValue(product, key).value;
     const item = found?.items.find((each) => each.key === key);
-    if (!item) return { key, status: 'unknown', now };
+    if (!item || !isReadableKey(product, key)) {
+      const isLost = !item && found?.lost && isReadableKey(product, key);
+      return { key, status: isLost ? 'lost' : 'unknown', now };
+    }
     const { value, unit } = item;
     if (value === undefined && !item.lost) {
       return { key, status: now === undefined ? 'same' : 'added', now };
@@ -327,5 +365,5 @@ export function changesToCheck(product: AnyProduct): {
     const status = isSame ? 'same' : now === undefined ? 'removed' : 'changed';
     return { key, status, before: value, now, asset };
   });
-  return { changes, isNew: found?.added ?? product.agent?.action === 'added' };
+  return { changes, isNew };
 }

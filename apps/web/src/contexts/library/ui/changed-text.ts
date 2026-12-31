@@ -49,6 +49,8 @@ export interface ChangedRows {
   readonly rows: readonly ChangedRow[];
   /** 前の内容が残っていない項目の名前 */
   readonly unknown: readonly string[];
+  /** 新しい版の形で、前もいまも読めない項目の名前 */
+  readonly unreadable: readonly string[];
   /** 足されてから、まだ人が確かめていない記録 */
   readonly isNew: boolean;
 }
@@ -65,17 +67,23 @@ type AnyProduct = Product | NewerProduct;
 export function changedRows(product: AnyProduct, hidesAmounts: boolean): ChangedRows {
   const { changes, isNew } = changesToCheck(product);
   const past = pastOf(product, changes);
-  const known = changes.filter(({ status }) => status !== 'unknown');
+  const known = changes.filter(({ status }) => status !== 'unknown' && status !== 'unreadable');
+  const keysOf = (status: ItemChange['status']) =>
+    changes.flatMap((change) => (change.status === status ? [change.key] : []));
   const isTold = (key: string) => {
     // 積立の設定は、持ち分の変わった所にも出る
     const lotId = lotOfPlanKey(key);
-    return lotId !== undefined && known.some((change) => change.key === `lot:${lotId}`);
+    return (
+      lotId !== undefined &&
+      known.some(({ key: name, status }) => name === `lot:${lotId}` && status !== 'lost')
+    );
   };
   return {
     rows: known
       .filter(({ key }) => !isTold(key))
       .map((change) => rowOf(product, past, change, hidesAmounts)),
-    unknown: changes.flatMap(({ key, status }) => (status === 'unknown' ? [key] : [])),
+    unknown: keysOf('unknown'),
+    unreadable: keysOf('unreadable'),
     isNew,
   };
 }
