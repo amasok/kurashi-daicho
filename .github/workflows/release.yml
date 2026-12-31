@@ -16,7 +16,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # タグのコミットが、main に入ったときの確かめにすべて通っていれば、同じ確かめを繰り返さない。
+  # まだ終わっていないか、記録を読めなければ、いつもどおり全部を流す
+  tested:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.runs.outputs.passed }}
+    steps:
+      - id: runs
+        run: |
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success --jq .total_count) || count=0
+          if [[ "$count" =~ ^[1-9][0-9]*$ ]]; then echo "passed=true"; else echo "passed=false"; fi >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   ci:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.passed != 'true' }}
     uses: ./.github/workflows/ci.yml
 
   # 出す先と版を決める。タグは、形と、main に入ったコミットかどうかも確かめる
@@ -69,8 +90,11 @@ jobs:
 
   # 画面の build は依存のパッケージを多く動かすので、秘密の値を渡すジョブと分ける
   build:
-    needs: [ci, target]
-    if: vars.DEPLOY_ENABLED == 'true'
+    needs: [tested, ci, target]
+    # 飛ばしたジョブがあると、続くジョブも飛ばされるので、通ったことを自分で確かめる
+    if: >-
+      ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.target.result == 'success' &&
+      (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.tested.outputs.passed == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -99,7 +123,9 @@ jobs:
   deploy:
     needs: [target, build]
     # 秘密の値を置くまでは動かさない。置いたら、リポジトリの変数を true にする
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: >-
+      ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' &&
+      needs.target.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:

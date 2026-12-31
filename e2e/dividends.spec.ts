@@ -1,7 +1,17 @@
 // 配当の予定・利回りの一覧・高配当の銘柄 (docs/assets.md の A-3)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, pressReady, row, sent, startNew, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  hideAmounts,
+  pressReady,
+  row,
+  sent,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -171,7 +181,7 @@ test('配当を入れると、詳細・お金・配当の予定・利回りの�
 
   // 隠すと、額・数・棒・割合が出ない。利回りは出る
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, 'お金').click();
   const main = page.getByRole('main');
   await expect(band).toContainText('•••円');

@@ -1,7 +1,16 @@
 // ローンの返済の、元金と利息と残りの目安。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, pressReady, sent, startNew, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  hideAmounts,
+  pressReady,
+  sent,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 /** どの幅でもはみ出さないことを確かめ、LOAN_SHOTS に置き場所を渡したときだけ、写真を撮る */
 async function look(page: Page, name: string): Promise<void> {
@@ -71,7 +80,7 @@ test('ローンの残高と金利を入れると、次の返済の元金と利�
   await tab(page, 'お金').click();
   await expect(page.locator('.totals dd').first()).toHaveText('28,228円');
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await page.getByRole('link', { name: /ほしぞらの家/ }).click();
   await expect(payment).toContainText('次の返済の元金約 •••円');

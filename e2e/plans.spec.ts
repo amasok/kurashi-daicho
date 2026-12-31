@@ -1,7 +1,16 @@
 // 積立と再投資 (docs/assets.md の A-6)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, pressReady, row, startNew, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  hideAmounts,
+  pressReady,
+  row,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -128,7 +137,7 @@ test('積立と再投資を決めて、抜けた日の値段を入れる。飛�
   await look(page, '09-history');
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, 'ほしぞら全世界株式').click();
   await expect(section(page, '持ち分')).not.toContainText(/\d(円| 口)/);

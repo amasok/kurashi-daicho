@@ -5,6 +5,7 @@ import {
   button,
   exportedJson,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   row,
@@ -220,7 +221,7 @@ test('消耗品だけでも「お金」に月の平均が出て、合計には�
   await look(page, '09-money');
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await hideAmounts(page);
   // 払った額と、1 kg あたりの単価 (43,206円・55,245円)、月の平均、上がった割合 (28%)
   const hides = async () => {
     const text = await page.evaluate(() => {

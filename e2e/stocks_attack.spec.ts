@@ -4,9 +4,10 @@ import { press, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
-  PRODUCTS,
   pressReady,
+  PRODUCTS,
   sent,
   startNew,
   tab,
@@ -115,8 +116,7 @@ test('金額を隠していても、金額のない記録の数は出て、額�
   const detail = new URL(page.url()).pathname;
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
-  await expect(page.getByRole('switch', { name: '金額を隠す' })).toBeChecked();
+  await hideAmounts(page);
   const html = () => page.evaluate(() => document.documentElement.outerHTML.replaceAll(',', ''));
   await tab(page, 'お金').click();
   await expect(section(page, '消耗品（実績）')).toContainText(

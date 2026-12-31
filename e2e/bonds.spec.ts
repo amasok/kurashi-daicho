@@ -1,7 +1,16 @@
 // 債券 (docs/assets.md の A-7)。中身は架空のもの
 import { expect, type Page, test } from '@playwright/test';
 import { fits, signUp } from './support/identity.ts';
-import { button, fill, pressReady, row, startNew, tab, title } from './support/library.ts';
+import {
+  button,
+  fill,
+  hideAmounts,
+  pressReady,
+  row,
+  startNew,
+  tab,
+  title,
+} from './support/library.ts';
 
 test.beforeEach(async ({ page }) => {
   // 登録と鍵の計算を挟む
@@ -164,7 +173,7 @@ test('個人向け国債と社債を登録し、利子と満期を見て、利�
   await expect(page.locator('.next')).toHaveCount(0);
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, '個人向け国債 変動10年 第0回').click();
   await expect(section(page, '持ち分')).toBeVisible();

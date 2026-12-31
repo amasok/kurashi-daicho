@@ -7,6 +7,7 @@ import {
   downloaded,
   exportWithRecoveryKey,
   fill,
+  hideAmounts,
   pressReady,
   row,
   sent,
@@ -32,7 +33,7 @@ test('金額を隠していると、手放した金額は、詳細にも一覧�
   await sent(page);
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await hideAmounts(page);
   await page.goto(detail);
   await expect(page.getByText(/に手放しました（譲った、•••円、架空の知人）/)).toBeVisible();
   expect(await page.content()).not.toMatch(/7,?777/);

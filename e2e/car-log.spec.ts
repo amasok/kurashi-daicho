@@ -4,6 +4,7 @@ import { fits, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   sent,
@@ -151,7 +152,7 @@ test('金額を隠すと、額のグラフも店の値段も出さない。つ�
   await pressReady(page, '手放したものに移す');
   await sent(page);
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
+  await hideAmounts(page);
   await page.goto(path);
   await expect(summary(page)).toContainText('•••円');
   await expect(section(page, '燃費の動き（km/L）')).toBeVisible();

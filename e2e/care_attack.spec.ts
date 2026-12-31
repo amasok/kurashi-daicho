@@ -4,6 +4,7 @@ import { press, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   openDetails,
   pressReady,
   row,
@@ -449,10 +450,9 @@ async function noAmounts(page: Page, amounts: RegExp): Promise<void> {
   expect(text, page.url()).not.toMatch(amounts);
 }
 
-async function hideAmounts(page: Page): Promise<void> {
+async function hideFromSettings(page: Page): Promise<void> {
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: '金額を隠す' }).click();
-  await expect(page.getByRole('switch', { name: '金額を隠す' })).toBeChecked();
+  await hideAmounts(page);
 }
 
 test('金額を隠すと、期限の枠の「やった」にも、誤りの文や確かめにも、ほかで直された後にも出ない', async ({
@@ -470,7 +470,7 @@ test('金額を隠すと、期限の枠の「やった」にも、誤りの文�
   const detail = new URL(page.url()).pathname;
   await summary(page).click();
   const link = (await records(page).first().getByRole('link').getAttribute('href')) ?? '';
-  await hideAmounts(page);
+  await hideFromSettings(page);
   const amounts = /73451|61234/;
 
   await tab(page, '期限').click();
@@ -510,7 +510,7 @@ test('画面から入れた車両情報と記録が 2 台で重なると、選�
   await done(page, '洗車', { やった日: await dayBefore(page, 40), 払った額: '1000' });
   await sent(page);
   const detail = new URL(page.url()).pathname;
-  await hideAmounts(page);
+  await hideFromSettings(page);
   await page.goto(detail);
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });

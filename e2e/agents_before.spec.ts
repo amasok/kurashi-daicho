@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Product } from '../packages/domain/src/library/index.ts';
 import { AGENT, connectAgent, note } from './support/agents.ts';
 import { fits, press, signUp } from './support/identity.ts';
-import { button, pressReady, row, sent, tab } from './support/library.ts';
+import { button, hideAmounts, pressReady, row, sent, tab } from './support/library.ts';
 import { putProducts } from './support/put-products.ts';
 
 const NAME = 'ほしぞら自動車';
@@ -112,7 +112,7 @@ test('文章・配当の予定・優待・足したもの・消したものの�
 
   // 金額を隠すと、額も数も、増えたか減ったかも出ない
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, NAME).click();
   await expect(change(page, '持ち分：はるとの分')).toContainText('隠している金額か数が変わって');

@@ -4,6 +4,7 @@ import { fits, signUp } from './support/identity.ts';
 import {
   button,
   fill,
+  hideAmounts,
   pressReady,
   row,
   secondDevice,
@@ -143,7 +144,7 @@ test('買い増して、一部を売り、実際の数に合わせる。直し�
   await button(page, '戻る').click();
 
   await tab(page, '設定').click();
-  await page.getByRole('switch', { name: /金額を隠す/ }).click();
+  await hideAmounts(page);
   await tab(page, '一覧').click();
   await row(page, 'ほしぞら自動車').click();
   await page.getByText(/^3 件.*を見る/).click();
