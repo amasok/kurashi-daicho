@@ -20,6 +20,7 @@ import {
   SINGLE_FIELDS,
   type SingleField,
 } from './items.ts';
+import { withMergedBefore } from './agent-before.ts';
 import { goneRounds, markChecked, uncheckedItems } from './agent-mark.ts';
 import { withoutFetched } from './manual.ts';
 import { pictureOf } from './picture.ts';
@@ -892,7 +893,8 @@ function mergeAgent(
       isEqual(value, comparedValue(product, key))
     );
   };
-  return { ...latest, unchecked: [...new Set([...left, ...right])].filter(isUnchecked) };
+  const mark = { ...latest, unchecked: [...new Set([...left, ...right])].filter(isUnchecked) };
+  return withMergedBefore(base === UNKNOWN ? undefined : base, mine, theirs, mark);
 }
 
 /** 変えたのが片方だけか、両方が同じ値にしたなら、残す側。両方が別の値にしていれば undefined */

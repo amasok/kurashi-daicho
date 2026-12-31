@@ -1,9 +1,10 @@
 import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
-import { itemsToCheck, uncheckedItems } from './agent-mark.ts';
+import { itemsToCheck, withBefore } from './agent-before.ts';
+import { uncheckedItems } from './agent-mark.ts';
 import { isAtPar, isCrypto, isGold, isUnitPrice, perOf } from './asset.ts';
 import { removeQuote, setQuote } from './asset-record.ts';
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
-import { currencyOf } from './currency.ts';
+import { currencyOf, isKnownFormat } from './currency.ts';
 import { without } from './entries.ts';
 import { askKey, quoteKey } from './items.ts';
 import {
@@ -240,7 +241,8 @@ export function withSheets<T extends AnyProduct>(
           ...last.agent,
           ...{ at: last.at, action: 'edited', unchecked: [...marked, ...added] },
         };
-  return { ...shown, agent: mark };
+  // 知らない形の記録は、前の内容も分からない
+  return { ...shown, agent: isKnownFormat(product) ? withBefore(product, mark) : mark };
 }
 
 const agentOf = ({ agents, prices }: PriceSheet, id: string): SheetAgent => {

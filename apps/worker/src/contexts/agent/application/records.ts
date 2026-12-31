@@ -10,6 +10,7 @@ import {
   type Kind,
   kindOf,
   KINDS,
+  type AgentMark,
   MAX_LIVE_RECORD_BYTES,
   type NewerProduct,
   oneLine,
@@ -134,15 +135,16 @@ async function open(
 }
 
 /**
- * 値段の更新に要る項目だけ。持ち主・口座・数・買値・売買・入った配当・優待・メモは、型から外してある。
+ * 値段の更新に要る項目だけ。持ち主・口座・数・買値・売買・入った配当・優待・メモと、それらの前の内容は、型から外してある。
  * 値段の更新だけを許したトークンの答えに、うっかり入れないため。外した項目も、書くときに消えないように、中身には残る。
  * `Product` を受け取る関数には渡せてしまうので、答えに出ないことは test/mcp-prices-only-answers.test.ts でも確かめる
  */
-export type PricedProduct = Pick<
+export type PricedProduct = {
+  readonly agent?: Omit<AgentMark, 'before'>;
+} & Pick<
   Product,
   | ('kind' | 'name' | 'disposedOn' | 'asset' | 'quotes' | 'quotesGone' | 'stockSplits')
   | 'dividends'
-  | 'agent'
   // どの記録にもあるもの。計算と書く関数に渡すのに要る
   | ('format' | 'warranties' | 'documents' | 'editedAt')
 >;

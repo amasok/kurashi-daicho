@@ -1,3 +1,4 @@
+import { withBeforeId } from './agent-before.ts';
 import { type CalendarDate, daysBetween } from './calendar-date.ts';
 import { without } from './entries.ts';
 import { isEqual } from './equal.ts';
@@ -145,10 +146,13 @@ function withSplitAt(product: Product, old: StockSplit, next: StockSplit): Produ
         : split,
     ),
     ...(agent && {
-      agent: {
-        ...agent,
-        unchecked: agent.unchecked.map((key) => (key === oldKey ? nextKey : key)),
-      },
+      agent: withBeforeId(
+        {
+          ...agent,
+          unchecked: agent.unchecked.map((key) => (key === oldKey ? nextKey : key)),
+        },
+        ...(['stockSplit', old.id, next.id] as const),
+      ),
     }),
   };
 }

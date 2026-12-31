@@ -1043,7 +1043,11 @@ const linkText = ({ type, name, url }: ProductLink): string =>
 
 type AmountText = (amount: number, digits?: number) => string;
 /** 値段か買値と、それがいくつ分か */
-const unitPriceText = (asset: Asset | undefined, price: number, amountText: AmountText): string =>
+export const unitPriceText = (
+  asset: Asset | undefined,
+  price: number,
+  amountText: AmountText,
+): string =>
   `${pricedUnitText(asset)} ${amountText(shownPrice(asset, price), priceDecimals(asset))}`;
 
 const assetText = (
@@ -1368,11 +1372,14 @@ export const agentName = ({ name }: AgentMark): string => oneLine(name);
 export const agentDeed = (agent: AgentMark): string =>
   `${agentName(agent)} が${agent.action === 'added' ? '登録' : '直した'}`;
 
-/** 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」 */
-export function uncheckedText(product: Product | NewerProduct): string {
+/**
+ * 「製品の名前、型番（空にした）、保証 2 つ、消した保証 1 つ、説明書」
+ * @param only 渡せば、この項目だけ
+ */
+export function uncheckedText(product: Product | NewerProduct, only?: readonly string[]): string {
   // 足したばかりなら、入れた値段と残高も並べる
   const isAdded = product.agent?.action === 'added';
-  const shown = isAdded ? uncheckedItems(product) : itemsToCheck(product);
+  const shown = only ?? (isAdded ? uncheckedItems(product) : itemsToCheck(product));
   const keys = [...new Set(shown.map((key) => askedKeyOf(key) ?? key))];
   const isGone = (key: string) => itemValue(product, key).value === undefined;
   const kind = kindOf(product);

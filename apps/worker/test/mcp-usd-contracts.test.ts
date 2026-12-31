@@ -144,7 +144,8 @@ describe('直す', () => {
     await edit(id, 1, { history: [{ id: H1, amount: 3000, currency: 'jpy' }] });
     const yen = await record(id);
     expect(yen).toMatchObject({ format: 1, history: [{ amount: 3000 }, { amount: 9000 }] });
-    expect(JSON.stringify(yen)).not.toContain('currency');
+    // 前の内容 (`agent` の中) は、ドルのまま
+    expect(JSON.stringify(yen.history)).not.toContain('currency');
     await edit(id, 2, { payments: [{ id: P2, amount: 60, ...usd }] });
     expect(await record(id)).toMatchObject({
       format: 4,

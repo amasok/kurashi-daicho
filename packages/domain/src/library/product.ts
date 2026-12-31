@@ -746,6 +746,11 @@ export interface AgentMark {
   readonly unchecked: readonly string[];
   /** トークンの持ち主のアカウントの ID。共有の保管庫だけ */
   readonly by?: string;
+  /**
+   * 確かめてもらう項目の、前の内容。形は `agent-before.ts` が確かめる。合わなくても、記録は読む。
+   * エージェントの道具の答えには出さない
+   */
+  readonly before?: unknown;
 }
 
 /** 説明書の状態。説明書が付いたら消す */
@@ -1372,6 +1377,7 @@ const AGENT = {
   unchecked: (value) =>
     Array.isArray(value) && value.every(isText) && new Set(value).size === value.length,
   by: optional(isText),
+  before: () => true,
 } satisfies Record<keyof AgentMark, Check>;
 
 const MANUAL = {
@@ -1448,6 +1454,9 @@ const PRODUCT = {
 } satisfies Record<keyof Product, Check>;
 
 const PRODUCT_CHECKS = Object.entries(PRODUCT);
+
+/** 記録の項目 1 つの値として、形が合うか */
+export const isFieldValue = (name: keyof Product, value: unknown): boolean => PRODUCT[name](value);
 
 /** この版が知っている項目の名前。これ以外は、知らない項目として残す */
 export const KNOWN_FIELDS = {
@@ -1534,7 +1543,8 @@ function conforms(fields: Fields, checks: readonly (readonly [string, Check])[])
   return true;
 }
 
-function isWithin(value: unknown, depth: number): boolean {
+/** 入れ子が、決めた深さまでか */
+export function isWithin(value: unknown, depth: number): boolean {
   if (typeof value !== 'object' || value === null) return true;
   if (depth === 0) return false;
   // 文字と数は、呼び出さずに飛ばす。買った記録が多いと、ここで時間がかかる
