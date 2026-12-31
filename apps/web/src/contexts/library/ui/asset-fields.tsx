@@ -257,7 +257,7 @@ export function AssetFieldset({
 
 const CURRENCY_NAMES: Readonly<Record<Currency, string>> = { usd: 'ドル', jpy: '円' };
 
-/** 値段と買値を、どの通貨で入れるか。額が入っていれば、数の意味が変わるので替えられない */
+/** 値段と買値か、残高を、どの通貨で入れるか。額が入っていれば、数の意味が変わるので替えられない */
 function CurrencyChoice({
   value,
   before,
@@ -269,22 +269,29 @@ function CurrencyChoice({
   field: FieldState;
   onChange: (currency: Currency) => void;
 }) {
-  const options = (['usd', 'jpy'] as const).filter(
+  const holdsCash = isCash(value);
+  // はじめに選んであるほうを、先に並べる
+  const all = holdsCash ? (['jpy', 'usd'] as const) : (['usd', 'jpy'] as const);
+  const options = all.filter(
     (each) => each === value.currency || before === null || canChangeCurrency(before, each),
   );
   return (
     <>
       <Radios
         {...field}
-        legend="値段と買値の通貨"
+        legend={holdsCash ? '残高の通貨' : '値段と買値の通貨'}
         value={value.currency}
         options={options.map((each) => [each, CURRENCY_NAMES[each]])}
         onChange={onChange}
       />
       <p className="aside">
-        {options.length === 1
-          ? '買値か値段か配当が入っているので、通貨は替えられません。ほかの通貨の分は、別の銘柄として足します。'
-          : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : '海外のものは、円に直した値段を入れます。'}買値や値段を入れた後は、替えられません。`}
+        {holdsCash
+          ? options.length === 1
+            ? '残高が入っているので、通貨は替えられません。ほかの通貨の分は、別の口座として足します。'
+            : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : ''}残高を入れた後は、替えられません。`
+          : options.length === 1
+            ? '買値か値段か配当が入っているので、通貨は替えられません。ほかの通貨の分は、別の銘柄として足します。'
+            : `${value.currency === 'usd' ? 'いまのレートで計算した円も出ます。' : '海外のものは、円に直した値段を入れます。'}買値や値段を入れた後は、替えられません。`}
       </p>
     </>
   );

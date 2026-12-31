@@ -71,11 +71,12 @@ import {
 } from './benefits.ts';
 import {
   type EnteredBalance,
+  type LastBalance,
   shownStaleBalance,
   type StaleName,
   withGivenBalance,
 } from './balance-updates.ts';
-import type { GivenBalance, shownBalance } from './balances.ts';
+import type { GivenBalance } from './balances.ts';
 import { openCursor, sealCursor } from './cursor.ts';
 import { type EditProductRefusal, writeEdit } from './edit-product.ts';
 import type { AgentSession, SealedProduct, ToolDependencies, WritingSession } from './ports.ts';
@@ -288,7 +289,7 @@ type Result = { readonly id: string } & (
       /** 値段を比べた、前の値段 */
       readonly last?: ReturnType<typeof shownQuote>;
       /** 日付を比べた、いまの残高 */
-      readonly lastBalance?: ReturnType<typeof shownBalance>;
+      readonly lastBalance?: LastBalance;
       /** 断るもとになった、頼んだ日 */
       readonly date?: string | undefined;
     }

@@ -110,12 +110,19 @@ export function missingBalances({
   readonly oldest: readonly ProductEntry[];
 } {
   const accounts = rows
-    .map(({ entry }) => ({ entry, on: latestBalance(entry.product, today)?.on }))
     .filter(({ entry }) => isCash(entry.product.asset))
+    .map(({ entry, total }) => ({
+      ...{ entry, isCounted: total.value !== undefined },
+      on: latestBalance(entry.product, today)?.on,
+    }))
     .sort(byEntryName);
-  const pick = (day: CalendarDate | undefined) =>
-    accounts.flatMap(({ entry, on }) => (on === day ? [entry] : []));
-  return { empty: pick(undefined), oldest: oldestBalance === undefined ? [] : pick(oldestBalance) };
+  return {
+    empty: accounts.flatMap(({ entry, on }) => (on === undefined ? [entry] : [])),
+    // 円にできず、評価額に入れていないドルの口座は、日付が同じでも入れない
+    oldest: accounts.flatMap(({ entry, isCounted, on }) =>
+      isCounted && on === oldestBalance ? [entry] : [],
+    ),
+  };
 }
 
 /**

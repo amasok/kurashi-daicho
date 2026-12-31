@@ -2,11 +2,16 @@ import {
   balanceChange,
   balancesOf,
   type CalendarDate,
+  currencyOf,
+  dollarAmountInYen,
   hasLongNumber,
   isCash,
+  isDollar,
   latestBalance,
   type Product,
 } from '@torisetsu/domain/library';
+import type { UsdRate } from '@torisetsu/domain/rates';
+import { yenOfSen } from './rates.ts';
 import type { AnyProduct } from './records.ts';
 
 // 現金・預金の残高 (docs/assets.md の「現金・預金」)。資産をすべて見せるトークンにだけ使う
@@ -15,7 +20,7 @@ import type { AnyProduct } from './records.ts';
 const SHOWN_BALANCES = 10;
 
 export interface GivenBalance {
-  /** 円の整数。0 円も正しい */
+  /** 口座の通貨の額。円は整数、ドルは小数 2 桁まで。0 も正しい */
   readonly balance?: number | undefined;
   /** いつの残高か。`balance` と一緒に渡す */
   readonly balanceOn?: string | undefined;
@@ -26,20 +31,32 @@ export const shownBalance = (product: AnyProduct, today: CalendarDate) => {
   return last && { amount: last.amount, on: last.on };
 };
 
-/** 値段・持ち分・配当の項目は、ないことも返さない */
-export function cashSummary(product: AnyProduct, today: CalendarDate) {
+/**
+ * 値段・持ち分・配当の項目は、ないことも返さない
+ * @param rate ドルの口座を円にする、いまのレート。なければ、円の額を返さない
+ */
+export function cashSummary(product: AnyProduct, today: CalendarDate, rate: UsdRate | undefined) {
+  const { asset } = product;
   const balance = shownBalance(product, today);
   return {
-    asset: { type: 'cash', holder: product.asset?.holder, currency: 'jpy' },
+    asset: { type: 'cash', holder: asset?.holder, currency: currencyOf(asset) },
     balance,
     total: { value: balance?.amount },
+    ...(isDollar(asset) &&
+      balance &&
+      rate && {
+        totalInYen: {
+          value: dollarAmountInYen(balance.amount, rate.sen),
+          ...{ usdRate: yenOfSen(rate.sen), rateOn: rate.on },
+        },
+      }),
   } as const;
 }
 
-export function cashOf(product: AnyProduct, today: CalendarDate) {
+export function cashOf(product: AnyProduct, today: CalendarDate, rate: UsdRate | undefined) {
   const change = balanceChange(product, today);
   return {
-    ...cashSummary(product, today),
+    ...cashSummary(product, today, rate),
     balanceChange: change && { amount: change.amount, from: change.from.on },
     balances: balancesOf(product, today)
       .reverse()

@@ -368,7 +368,7 @@ export interface Asset {
   readonly typeChosen?: boolean;
   /** 現金・預金だけ。だれのものか。ほかの種類は、持ち分ごとの `Lot.holder` */
   readonly holder?: string;
-  /** 値段・買値・売買・配当の通貨。円なら入れない。海外株と ETF だけ。読むときは `currencyOf` を使う */
+  /** 値段・買値・売買・配当・残高の通貨。円なら入れない。海外株と ETF と、現金・預金だけ。読むときは `currencyOf` を使う */
   readonly currency?: Currency;
   /** 証券コードなど */
   readonly code?: string;
@@ -635,7 +635,7 @@ export interface CarriedFrom {
 export interface Balance {
   /** いつの残高か */
   readonly on: CalendarDate;
-  /** 円の整数。0 も正しい */
+  /** 通貨は `currencyOf`。円は整数、ドルは小数 2 桁まで。0 も正しい */
   readonly amount: number;
   /** いつ確かめたか (ミリ秒) */
   readonly checkedAt: number;

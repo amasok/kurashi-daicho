@@ -37,6 +37,7 @@ import {
   type AssetFields,
   assetFields,
   assetMistake,
+  currencyIn,
   enteredAsset,
   isBlankLot,
   type LotFields,
@@ -397,7 +398,7 @@ function withHolding(
   if (!isNew || !first) return named;
   if (isCash(named.asset)) {
     if (isBlankBalance(first.balance)) return named;
-    const balance = toBalance(first.balance, first.today);
+    const balance = toBalance(first.balance, first.today, currencyIn(named.asset));
     const counted = typeof balance === 'string' ? balance : setBalance(named, balance, now);
     return typeof counted === 'string' ? null : counted;
   }
@@ -547,7 +548,9 @@ export function firstMistake(
     const { lot, balance, today } = input.first ?? {};
     if (isCash(input.asset)) {
       const entered =
-        balance && today && !isBlankBalance(balance) ? toBalance(balance, today) : undefined;
+        balance && today && !isBlankBalance(balance)
+          ? toBalance(balance, today, currencyIn(input.asset))
+          : undefined;
       if (typeof entered === 'string') return { item: 'balance', id: entered };
     }
     const wrong =

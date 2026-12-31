@@ -352,7 +352,9 @@ export function assetTotal(all: readonly LotFigures[]): AssetTotal {
 /** 1 つのドル建ての銘柄の、ドルの合計 (セント)。円の銘柄の分は入れない */
 export const dollarTotal = (all: readonly LotFigures[]): AssetTotal =>
   assetTotal(
-    all.flatMap(({ dollars, isEmpty = false }) => (dollars ? [{ ...dollars, isEmpty }] : [])),
+    all.flatMap(({ dollars, isEmpty = false, isCash = false }) =>
+      dollars ? [{ ...dollars, isEmpty, isCash }] : [],
+    ),
   );
 
 const sum = (values: readonly number[]): number => values.reduce((total, each) => total + each, 0);

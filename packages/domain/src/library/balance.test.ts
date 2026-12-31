@@ -99,6 +99,7 @@ describe('現金・預金の資産', () => {
     expect(addLot(cash, { id: careIdOf(1), quantity: 1 }, NOW)).toBe('invalid');
     expect(setQuote(cash, { on: TODAY, price: 1, checkedAt: NOW }, NOW)).toBe('invalid');
     expect(withAsset(cash, { type: 'cash', sector: '銀行' }, NOW)).toBe('invalid');
+    // 円の残高が入っているので、ドルにはできない
     expect(withAsset(cash, { type: 'cash', currency: 'usd' }, NOW)).toBe('invalid');
     expect(withAsset(stock, { type: 'stock-jp', holder: 'みお' }, NOW)).toBe('invalid');
     for (const type of ['other', 'stock-jp', 'crypto'] as const) {

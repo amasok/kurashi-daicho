@@ -59,7 +59,7 @@ export const isPaymentAmount = (amount: number | undefined, currency: Currency =
   amount <= MAX_PRICE &&
   (currency === 'usd' ? toCents(amount) === amount : Number.isInteger(amount));
 /** 小数の計算のずれを、セントに丸めて消す */
-const toCents = (dollars: number): number => Math.round(dollars * 100) / 100;
+export const toCents = (dollars: number): number => Math.round(dollars * 100) / 100;
 
 const priceOf = ({ amount, currency, every }: Price): Price => ({
   amount,

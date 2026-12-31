@@ -5,13 +5,13 @@ import type { Asset, HistoryEntry, NewerProduct, Payment, Product } from './prod
 // 額の通貨と、記録の `format` (docs/assets.md の「ドル建ての記録」、docs/usd-contracts.md)。資産の通貨は銘柄に 1 つで、
 // 値段・買値・売買・配当は、どれもその通貨で読む。続く支払いの通貨は、金額の記録に 1 つずつ付ける
 
-/** 1 つだった「海外株・ETF」を分けた、2 つの種類。ドル建てにできるのも、この 2 つだけ */
+/** 1 つだった「海外株・ETF」を分けた、2 つの種類 */
 export const FOREIGN_TYPES = ['stock-foreign', 'etf'] as const satisfies readonly AssetType[];
 export type ForeignType = (typeof FOREIGN_TYPES)[number];
 
 /** 通貨を選べる種類か */
 export const takesCurrency = ({ type }: Pick<Asset, 'type'>): boolean =>
-  FOREIGN_TYPES.some((each) => each === type);
+  isCash({ type }) || FOREIGN_TYPES.some((each) => each === type);
 
 /** 額を読む通貨。知らない通貨か、選べない種類に入っていれば undefined で、円とみなさない */
 export const currencyOf = (
@@ -28,7 +28,8 @@ export const isDollar = (asset: Pick<Asset, 'type' | 'currency'> | undefined): b
 /**
  * 額を円と読ませて直させないために、ドルがあるときだけ上げる。4 はドルの支払い。ドル建ての資産しか知らない
  * v0.6.0 も、「新しい記録」として読むだけにする。3 は値段の記録 (`price-sheet.ts`) が使っている。
- * 5 は現金・預金。前の版の画面が、持ち分のない資産とみなして、株などに替えたり、持ち分を足したりしないようにする
+ * 5 は現金・預金。前の版の画面が、持ち分のない資産とみなして、株などに替えたり、持ち分を足したりしないようにする。
+ * ドルの口座も 5 のまま。円の口座しか知らない v0.8.0 は、`currency` のある現金・預金を直せる記録として読まない
  */
 export const formatOf = ({
   asset,

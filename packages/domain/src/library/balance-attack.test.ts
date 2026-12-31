@@ -63,7 +63,7 @@ describe('前の版 (v0.7.1) との混ざり', () => {
         },
       ],
     },
-    { ...CASH, asset: { type: 'cash', currency: 'usd' } },
+    { ...CASH, asset: { type: 'cash', currency: 'eur' } },
   ])('組み合わせの違う記録は、この版でも直さない: %j', (crafted) => {
     expect(parseProduct(JSON.stringify(crafted)).status).not.toBe('editable');
   });

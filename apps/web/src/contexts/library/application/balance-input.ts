@@ -4,6 +4,7 @@ import {
   isBalance,
   parseCalendarDate,
 } from '@torisetsu/domain/library';
+import type { Currency } from '@torisetsu/domain/rates';
 import { textOf } from './asset-input.ts';
 import { parseMoney } from './price.ts';
 
@@ -19,14 +20,24 @@ export const balanceFields = (
 /** 登録のときに、残高を入れていない。日付は、はじめから入っている */
 export const isBlankBalance = ({ amount }: BalanceFields): boolean => amount.trim() === '';
 
-/** @returns 決まりに合わなければ、直してもらう欄 */
+/** 打っている残高。円は整数、ドルは小数 2 桁まで。読めないか、範囲の外なら undefined */
+export function readBalance(text: string, currency: Currency): number | undefined {
+  const amount = parseMoney(text, currency, currency === 'usd' ? 2 : 0);
+  return isBalance(amount, currency) ? amount : undefined;
+}
+
+/**
+ * @param currency 口座の通貨
+ * @returns 決まりに合わなければ、直してもらう欄
+ */
 export function toBalance(
   fields: BalanceFields,
   today: CalendarDate,
+  currency: Currency,
   before?: Balance,
 ): Pick<Balance, 'on' | 'amount'> | keyof BalanceFields {
   const on = parseCalendarDate(fields.on);
-  const amount = parseMoney(fields.amount, 'jpy', 0);
-  if (!isBalance(amount)) return 'amount';
+  const amount = readBalance(fields.amount, currency);
+  if (amount === undefined) return 'amount';
   return !on || (on > today && on !== before?.on) ? 'on' : { on, amount };
 }

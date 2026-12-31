@@ -683,7 +683,7 @@ const COLUMNS: readonly {
     value: ({ product }) =>
       [...(product.balances ?? [])]
         .sort((a, b) => (a.on < b.on ? -1 : 1))
-        .map(({ on, amount }) => `${on} ${String(amount)} 円`)
+        .map(({ on, amount }) => `${on} ${moneyText(product.asset, amount)}`)
         .join('\n'),
   },
 ];
