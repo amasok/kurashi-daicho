@@ -90,7 +90,7 @@ describe('お知らせの文', () => {
   it.each(['__proto__', 'constructor', 'newthing:1', 'futureField', 'quote:zzz'])(
     '知らない項目 (%s) は、消したことにせず、題のない行も出さない',
     (key) => {
-      const unchecked = [key, `ask:${key}`];
+      const unchecked = key.startsWith('quote:') ? [key, `ask:${key}`] : [key];
       const made = {
         ...base,
         agent: {
