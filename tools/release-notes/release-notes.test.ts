@@ -51,5 +51,5 @@ it('本番に出すときは、build より前の、秘密の値のないジョ�
   expect(target).toContain('run: node tools/release-notes/main.ts "$VERSION"');
   expect(target).toContain('VERSION: ${{ steps.target.outputs.version }}');
   expect(target).not.toMatch(/secrets\.|permissions:/);
-  expect(workflow).toMatch(/\n {2}build:\n {4}needs: \[ci, target\]/);
+  expect(workflow).toMatch(/\n {2}build:\n {4}needs: \[tested, ci, target\]/);
 });
