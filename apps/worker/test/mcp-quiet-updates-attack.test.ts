@@ -179,3 +179,39 @@ describe('人が確かめた後の、同じ日の更新', () => {
     expect(itemsToCheck(await saved(id))).toEqual(['ask:quote:2026-12-25']);
   });
 });
+
+describe('人の値段が 1 つだけのとき、それを書き換えてから次の日付に書く', () => {
+  const FIRST = 'ask:quote:2026-12-24';
+  const NEXT = 'ask:quote:2026-12-25';
+
+  it.each([
+    ['書き換えた値段に近い', 15, [FIRST, NEXT]],
+    ['人の値段に近い', 2700, [FIRST]],
+  ])('%s値段は、人の値段と比べて決める', async (_label, price, expected) => {
+    const { add, update, saved } = await start();
+    const id = await add(STOCK);
+    await update(id, { price: 10, priceOn: '2026-12-24', priceChecked: true });
+    await update(id, { price, priceOn: '2026-12-25', priceChecked: true });
+    expect(itemsToCheck(await saved(id)).toSorted()).toEqual(expected);
+  });
+
+  it('値段の記録に書いても、頼む', async () => {
+    const { add, update, prices, saved, server } = await start();
+    const id = await add(STOCK);
+    await update(id, { price: 10, priceOn: '2026-12-24', priceChecked: true });
+    expect((await prices(id, 15, { priceChecked: true })).text).toContain('"written":1');
+    // 値段の記録の印を、同じ値で銘柄の記録に写す
+    server.time += 2 * HOUR;
+    await update(id, { price: 15, priceOn: '2026-12-25', priceChecked: true });
+    expect(itemsToCheck(await saved(id))).toContain(NEXT);
+  });
+
+  it('前の内容が残っていなければ、頼む', async () => {
+    const { add, update, saved } = await start();
+    const unchecked = ['quote:2026-12-24', FIRST];
+    const agent = { name: '架空のお手伝いさん', at: NOW - DAY, action: 'edited', unchecked };
+    const id = await add({ ...STOCK, quotes: [quote(10)], agent });
+    await update(id, { price: 15, priceOn: '2026-12-25' });
+    expect(itemsToCheck(await saved(id))).toContain(NEXT);
+  });
+});
