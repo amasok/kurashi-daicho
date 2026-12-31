@@ -5,7 +5,6 @@ import {
   expiredDocuments,
   filesInUse,
   fittedRecord,
-  itemsToCheck,
   markItemChecked,
   MAX_FILES,
   MAX_LIVE_RECORD_BYTES,
@@ -117,11 +116,7 @@ export function withDeletion(product: Product, deletedAt: number | null): Produc
   const marked = { ...product };
   delete marked.deletedAt;
   // 消したときに付いた印だけなら外す。残すと、上限に近い記録は大きすぎて戻せない
-  if (
-    deletedAt === null &&
-    marked.agent?.action === 'edited' &&
-    itemsToCheck(marked).length === 0
-  ) {
+  if (deletedAt === null && marked.agent?.action === 'edited' && !marked.agent.unchecked.length) {
     delete marked.agent;
   }
   return deletedAt === null ? marked : { ...marked, deletedAt };

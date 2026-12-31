@@ -459,6 +459,22 @@ describe('確かめてもらう値段', () => {
     expect(await askedIn(account)).toEqual([261226]);
   });
 
+  it('日が空いた間を 1 度に少しずつ埋めて動かしても、前の日までに入れた値段と比べる', async () => {
+    const { account, add, write } = await start();
+    const quotes = [{ on: '2026-12-10', price: 2650, checkedAt: NOW - 16 * DAY }];
+    const id = await add({ ...STOCK, quotes });
+    for (const [priceOn, price] of [
+      ...([
+        ['2026-12-23', 4500],
+        ['2026-12-24', 7600],
+        ['2026-12-25', 12_900],
+      ] as const),
+    ]) {
+      expect(await write([priceOf(id, price, { priceOn })])).toMatchObject({ written: 1 });
+    }
+    expect(await askedIn(account)).toEqual([261224, 261225]);
+  });
+
   it('人が同じ日に入れた値段を書き換えたら付ける。同じ値段なら付けない', async () => {
     const { account, add, write } = await start();
     const quotes = [{ on: '2026-12-25', price: 2690, checkedAt: NOW - DAY }];

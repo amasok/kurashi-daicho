@@ -92,6 +92,16 @@ describe('入る月が来たのに記録がない配当', () => {
     expect(await update(input)).toContain('"updated":true');
   });
 
+  it('入れたものを人が直した後に、同じ日と額が来たら、別の ID で足して、確かめてもらう', async () => {
+    const facts = { on: '2026-12-05' as CalendarDate, amount: 46 };
+    const fixed = { id: paidDividendId(facts), on: '2026-06-05', amount: 40 };
+    const { update, saved } = await start({ ...STOCK, dividendLog: [fixed] });
+    expect(await update(paid())).toContain('"updated":true');
+    const { dividendLog = [], agent } = await saved();
+    expect(dividendLog).toMatchObject([fixed, facts]);
+    expect(agent?.unchecked).toEqual([`dividendLog:${dividendLog[1]?.id ?? ''}`]);
+  });
+
   it('いっぱいでも、前にこの道具で入れたものは押し出して、更新を続ける', async () => {
     const dividendLog = Array.from({ length: 40 }, (_, index) => {
       const facts = { on: `${String(1980 + index)}-06-05` as CalendarDate, amount: 1 };

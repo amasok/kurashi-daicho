@@ -138,6 +138,26 @@ describe('update_assets の dates', () => {
     expect(agent?.unchecked.toSorted()).toEqual(doubted.toSorted());
   });
 
+  it('間違えた値段を先に入れて、それに合わせた値段で足しても、確かめてもらう', async () => {
+    const { update, saved, agent, id } = await start();
+    const wrong = { id, price: 250_000, priceOn: '2026-12-26', priceChecked: true };
+    await agent.result('update_prices', { prices: [wrong] });
+    expect(await update({ dates: PLANS.map(({ on }) => at(on, 250_000)) })).toMatchObject({
+      updated: true,
+    });
+    const { trades = [], agent: mark } = await saved();
+    expect(trades).toHaveLength(5);
+    expect(mark?.unchecked).toEqual(trades.map((trade) => `trade:${trade.id}`));
+  });
+
+  it('値段がまだないものを、いまの値段と一緒に入れた買い増しは、確かめてもらう', async () => {
+    const { update, saved } = await start({ ...FUND, quotes: undefined });
+    await update({ price: 250_000, priceOn: '2026-12-26', dates: [at('2026-10-13', 250_000)] });
+    const { trades = [], agent } = await saved();
+    expect(trades).toHaveLength(1);
+    expect(agent?.unchecked).toContain(`trade:${trades[0]?.id ?? '-'}`);
+  });
+
   it('今日の値段と一緒に入れられ、送り直しても増えない', async () => {
     const { update, saved } = await start();
     const input = { ...{ price: 25_500, priceOn: '2026-12-26' }, dates: PLANS };

@@ -14,6 +14,7 @@ import {
   type Quote,
   rateOfPercent,
   isRoutinePaid,
+  itemsToCheck,
   isStock,
   itemKey,
   quoteKey,
@@ -513,8 +514,14 @@ function withPastPrices(
   const lastFor = (date: string) => comparedPrice(shown, update, date, today);
   const doubtful = doubtfulDate(product.asset, wanted, lastFor);
   if (doubtful) return doubtful;
+  // 口数は、次に調べても直らない。信じてよい値段と比べられなければ、確かめてもらう
+  const trusted = { ...shown, quotes: trustedQuotes(shown, today) };
   const doubted = wanted
-    .filter((date) => doubtfulDate(product.asset, [{ ...date, priceChecked: false }], lastFor))
+    .filter((date) =>
+      doubtfulDate(product.asset, [{ ...date, priceChecked: false }], (on) =>
+        comparedQuote(trusted, on, today),
+      ),
+    )
     .map(({ on }) => on);
   // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
   const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
@@ -564,8 +571,8 @@ function routineItems(before: Product, after: Product, doubted: readonly string[
 }
 
 /**
- * まとめて入れても、人に確かめてもらう値段か。人が同じ日に入れた値段と違うか、前の日までの値段の 2 倍を超えるか
- * 半分に満たないとき。同じ日にもう確かめてもらっているなら、まだ確かめてもらう
+ * まとめて入れても、人に確かめてもらう値段か。人が同じ日に入れた値段と違うか、前の日までに入れた値段の 2 倍を
+ * 超えるか半分に満たないとき。同じ日にもう確かめてもらっているなら、まだ確かめてもらう
  * @param product 銘柄の記録のまま
  * @param shown まとめて入れた値段も合わせたもの
  */
@@ -578,11 +585,25 @@ export function asksPrice(
   const key = quoteKey({ on });
   const own = enteredQuotes(product).find((quote) => quote.on === on);
   if (own && !uncheckedItems(product).includes(key)) return own.price !== price;
-  if (uncheckedItems(shown).includes(askKey(key))) return true;
-  const earlier = { ...shown, quotes: (shown.quotes ?? []).filter((quote) => quote.on < on) };
-  const last = quoteToCompare(earlier, on, today) ?? quoteToCompare(shown, on, today);
+  if (itemsToCheck(shown).includes(askKey(key))) return true;
+  const trusted = trustedQuotes(shown, today).filter((quote) => quote.on < on);
+  // どれも今日入れたものなら、はじめのものと比べる。1 つもなければ、はじめての値段
+  const oldest = enteredQuotes(shown).toSorted((a, b) => (a.on < b.on ? -1 : 1));
+  const quotes = trusted.length > 0 ? trusted : oldest.slice(0, 1);
+  const last = quoteToCompare({ ...shown, quotes }, on, today);
   return last !== undefined && isJump(price, last.price);
 }
+
+/**
+ * 値段を比べる元にしてよいもの。人が入れたか確かめたものと、エージェントが前の日までに入れて、確かめてもらって
+ * いないもの。同じ日に入れたものと比べると、少しずつ何度も動かして、印を付けずに何倍にもできるため
+ */
+const trustedQuotes = (shown: Product, today: CalendarDate): Quote[] =>
+  enteredQuotes(shown).filter((quote) => {
+    const key = quoteKey(quote);
+    if (!uncheckedItems(shown).includes(key)) return true;
+    return !itemsToCheck(shown).includes(askKey(key)) && dateInJapan(quote.checkedAt) < today;
+  });
 
 /** 2 倍を超えるか、半分に満たない */
 const isJump = (price: number, last: number): boolean => price > last * 2 || price * 2 < last;

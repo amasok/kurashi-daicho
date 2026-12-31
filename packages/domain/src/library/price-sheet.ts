@@ -445,6 +445,6 @@ export function withShownQuotes(product: Product, shown: AnyProduct): Product {
  * 銘柄の記録に写す。それがなければ、そのまま返す
  */
 export const withAskedQuotes = (product: Product, shown: AnyProduct): Product =>
-  itemsToCheck(shown).every((key) => uncheckedItems(product).includes(key))
+  itemsToCheck(shown).every((key) => itemsToCheck(product).includes(key))
     ? product
     : withShownQuotes(product, shown);
