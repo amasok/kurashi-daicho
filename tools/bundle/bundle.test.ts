@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { RELEASE_NOTES } from '../../apps/web/src/app/release-notes.ts';
 
 /**
  * 縮めた後の大きさの上限 (KB)。超えたら、増えたものを後から読めないかを先に考え、
@@ -57,6 +58,17 @@ it('画面のコードは、決めた塊だけに分かれている', () => {
 it('最初に読む JS は、1 つだけ', async () => {
   const html = await readFile(join(dist, 'index.html'), 'utf8');
   expect(html.match(/[\w/-]+\.js/g)).toEqual([`/assets/${scripts.get('index') ?? ''}`]);
+});
+
+it('「新しくなったこと」の文は、設定の塊だけに入れる', async () => {
+  const text = RELEASE_NOTES.at(-1)?.added?.[0] ?? '';
+  expect(text).not.toBe('');
+  const holders = await Promise.all(
+    [...scripts].map(async ([name, file]) =>
+      (await readFile(join(dist, 'assets', file), 'utf8')).includes(text) ? [name] : [],
+    ),
+  );
+  expect(holders.flat()).toEqual(['settings-screens']);
 });
 
 it.each(Object.entries(LIMITS))('%s は %i KB まで', async (name, limit) => {

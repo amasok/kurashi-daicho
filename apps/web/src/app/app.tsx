@@ -95,8 +95,9 @@ export function App({
     if (view.screen === 'open' && window.location.pathname === WAITLIST_PATH)
       goTo('/', { replace: true });
   }, [view.screen]);
-  // はじめて使う端末では、いまの版の知らせを出さない。中身に戻れるのは、前から使っている端末
-  const isNewHere = view.screen === 'entry' && !view.canReturn;
+  // はじめて使う端末では、いまの版の知らせを出さない。中身に戻れるときと、
+  // ログインが切れたなどの知らせがあるときは、前から使っている端末
+  const isNewHere = view.screen === 'entry' && !view.canReturn && view.notice === null;
   useEffect(() => {
     if (isNewHere) news.begin();
   }, [news, isNewHere]);
