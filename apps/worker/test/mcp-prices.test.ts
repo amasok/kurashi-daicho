@@ -430,3 +430,84 @@ describe('費用と知らせ', () => {
     expect(guest).toBeDefined();
   });
 });
+
+describe('確かめてもらう値段', () => {
+  /** 値段の記録の、確かめてもらう印の付いた日 */
+  const askedIn = async (account: Account) =>
+    (await sheetsIn(account)).flatMap(({ sheet }) =>
+      Object.values(sheet.prices).flatMap(({ quotes }) =>
+        quotes.flatMap(([day, , , asks]) => (asks === 1 ? [day] : [])),
+      ),
+    );
+
+  it('いつもの値段には付けず、2 倍を超えた値段に付ける。同じ日に入れ直しても外れない', async () => {
+    const { account, add, write, server } = await start();
+    const id = await add();
+    await write([priceOf(id)]);
+    expect(await askedIn(account)).toEqual([]);
+    await write([priceOf(id, 27_000, { priceOn: TODAY, priceChecked: true })]);
+    expect(await askedIn(account)).toEqual([261226]);
+    server.time += 2 * HOUR;
+    await write([priceOf(id, 27_100, { priceOn: TODAY })]);
+    expect(await askedIn(account)).toEqual([261226]);
+  });
+
+  it('同じ日に少しずつ変えても、前の日までの値段と比べる', async () => {
+    const { account, add, write } = await start();
+    const id = await add();
+    for (const price of [4500, 8000]) await write([priceOf(id, price, { priceOn: TODAY })]);
+    expect(await askedIn(account)).toEqual([261226]);
+  });
+
+  it('日が空いた間を 1 度に少しずつ埋めて動かしても、前の日までに入れた値段と比べる', async () => {
+    const { account, add, write } = await start();
+    const quotes = [{ on: '2026-12-10', price: 2650, checkedAt: NOW - 16 * DAY }];
+    const id = await add({ ...STOCK, quotes });
+    for (const [priceOn, price] of [
+      ...([
+        ['2026-12-23', 4500],
+        ['2026-12-24', 7600],
+        ['2026-12-25', 12_900],
+      ] as const),
+    ]) {
+      expect(await write([priceOf(id, price, { priceOn })])).toMatchObject({ written: 1 });
+    }
+    expect(await askedIn(account)).toEqual([261224, 261225]);
+  });
+
+  it('人が同じ日に入れた値段を書き換えたら付ける。同じ値段なら付けない', async () => {
+    const { account, add, write } = await start();
+    const quotes = [{ on: '2026-12-25', price: 2690, checkedAt: NOW - DAY }];
+    const [same, other] = [await add({ ...STOCK, quotes }), await add({ ...STOCK, quotes })];
+    await write([priceOf(same, 2690)]);
+    expect(await askedIn(account)).toEqual([]);
+    await write([priceOf(other)]);
+    expect(await askedIn(account)).toEqual([261225]);
+  });
+
+  it('update_assets でも同じ。エージェントが入れたものを書き換えても付けない', async () => {
+    const { account, add, agent, server } = await start();
+    const quotes = [{ on: '2026-12-25', price: 2690, checkedAt: NOW - DAY }];
+    const [human, own, far] = [await add({ ...STOCK, quotes }), await add(), await add()];
+    const update = (id: string, price: number, more: object = {}) =>
+      agent.result('update_assets', { updates: [priceOf(id, price, more)] });
+    const marks = async (id: string) => (await openRecord(account, id)).agent?.unchecked;
+    await update(human, 2700);
+    expect(await marks(human)).toEqual(['quote:2026-12-25', 'ask:quote:2026-12-25']);
+    await update(own, 2700);
+    server.time += 2 * HOUR;
+    await update(own, 2710);
+    expect(await marks(own)).toEqual(['quote:2026-12-25']);
+    await update(far, 27_000, { priceChecked: true });
+    expect(await marks(far)).toEqual(['quote:2026-12-25', 'ask:quote:2026-12-25']);
+  });
+
+  it('値段の記録で確かめてもらっている日を update_assets で入れ直しても、外れない', async () => {
+    const { account, add, write, agent, server } = await start();
+    const id = await add();
+    await write([priceOf(id, 27_000, { priceChecked: true })]);
+    server.time += 2 * HOUR;
+    await agent.result('update_assets', { updates: [priceOf(id, 27_100)] });
+    expect((await openRecord(account, id)).agent?.unchecked).toContain('ask:quote:2026-12-25');
+  });
+});

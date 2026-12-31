@@ -10,11 +10,12 @@ import {
   documentsInUse,
   filesInUse,
   kindOf,
-  markChecked,
+  markSeen,
   type NewerProduct,
   type Product,
   type ProductFile,
   sameContent,
+  withAskedQuotes,
   withShownQuotes,
 } from '@torisetsu/domain/library';
 import { nextRound, readSignalSchedule } from '@torisetsu/domain/reminder';
@@ -2223,11 +2224,11 @@ export function createLibrary(ports: LibraryPorts) {
         if (!latest || hasUnread(shown)) return 'locked';
         const priced = withPrices(shelf, id, latest);
         if (!sameContent(priced, seen as Product)) return 'changed';
-        // エージェントがまとめて入れた値段は、確かめたものとして、この記録に写す
-        const copied = withShownQuotes(latest, priced);
-        if (copied === latest && priced !== latest) return 'too-large';
+        // エージェントがまとめて入れた値段に確かめてもらうものがあれば、確かめたものとして、この記録に写す
+        const copied = withAskedQuotes(latest, priced);
+        if (copied === 'too-large') return copied;
         const { vault, checkedAt } = shelf;
-        const checked = { ...markChecked(copied), editedAt: now() };
+        const checked = { ...markSeen(copied), editedAt: now() };
         const product = tidied(shown, checked, checkedAt());
         const queued = await enqueue(vault, shown, product);
         return saveProblem(queued, product, latest) ?? { put: [queued] };

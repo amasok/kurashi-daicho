@@ -35,7 +35,7 @@ async function look(page: Page, name: string): Promise<void> {
   }
 }
 
-test('まとめて入れた値段が評価額に出て、確かめると印が消え、消すと戻らない', async ({
+test('まとめて入れた値段が評価額に出て、大きく違うものだけを確かめ、消すと戻らない', async ({
   page,
   request,
 }) => {
@@ -71,12 +71,33 @@ test('まとめて入れた値段が評価額に出て、確かめると印が�
   await tab(page, 'お金').click();
   await row(page, 'ほしぞら自動車').click();
   await expect(page.locator('.asset-totals')).toContainText('27,500円');
-  await expect(note(page)).toContainText(AGENT);
-  await look(page, '01-unchecked');
+  // いつもの値段は、確かめてもらわない。だれが入れたかは分かる
+  await expect(main(page)).toContainText(`${AGENT} が更新`);
+  await expect(note(page)).toHaveCount(0);
+  await main(page).getByText('値段の記録 2 件を見る').click();
+  await expect(main(page).getByRole('link', { name: /2,750円/ })).toContainText(
+    'エージェントが入れた',
+  );
+  await look(page, '01-routine');
+  await tab(page, 'お金').click();
+  await expect(row(page, 'ほしぞら自動車')).toBeVisible();
+  await expect(page.getByRole('button', { name: /確かめるもの/ })).toHaveCount(0);
+
+  // 大きく違う値段は、確かめてもらう
+  const far = {
+    ...{ id: assets.find(({ currency }) => currency === 'jpy')?.id, currency: 'jpy' },
+    ...{ price: 27_500, priceOn: daysAgo(0), priceChecked: true },
+  };
+  expect(await call('update_prices', { prices: [far] })).toContain('"written":1');
+  await page.reload();
+  await row(page, 'ほしぞら自動車').click();
+  await expect(note(page)).toContainText('値段 1 つ');
+  await expect(note(page)).toContainText('前と大きく違う');
+  await look(page, '02-asked');
   await press(page, '合っています');
   await expect(note(page)).toHaveCount(0);
   await sent(page);
-  await expect(page.locator('.asset-totals')).toContainText('27,500円');
+  await expect(page.locator('.asset-totals')).toContainText('275,000円');
 
   await tab(page, 'お金').click();
   await row(page, 'あおぞら海外').click();

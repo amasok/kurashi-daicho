@@ -8,6 +8,7 @@ import { isKnownCareUnit } from './care-interval.ts';
 import { isKnownAction } from './deadlines.ts';
 import { isKnownHow } from './disposal.ts';
 import {
+  askedKeyOf,
   balanceKey,
   COIN_UNIT_FIELDS,
   itemKey,
@@ -526,10 +527,11 @@ export function mergeProducts(given: ProductVersions, choices: Choices = {}): Me
     versions,
     product,
     (key) => {
-      const lotId = lotOfPlanKey(key);
+      const item = askedKeyOf(key) ?? key;
+      const lotId = lotOfPlanKey(item);
       // 持ち分を選べば、その設定も見て選んだことになる
-      const chosen = lotId === undefined ? key : itemKey('lot', lotId);
-      return choiceOf(choices, chosen) !== undefined || dropped.includes(key);
+      const chosen = lotId === undefined ? item : itemKey('lot', lotId);
+      return choiceOf(choices, chosen) !== undefined || dropped.includes(item);
     },
     sortedBy,
     joinedBy,

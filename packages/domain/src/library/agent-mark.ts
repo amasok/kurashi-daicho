@@ -1,7 +1,10 @@
 import {
+  askedKeyOf,
+  askKey,
   balanceKey,
   changedItems,
   enteredItems,
+  isRoutineKey,
   itemKey,
   LISTS,
   lotOfPlanKey,
@@ -11,6 +14,7 @@ import {
   roundOfKey,
 } from './items.ts';
 import { droppedCareRecords } from './care-limit.ts';
+import { isRoutinePaid } from './paid-dividend.ts';
 import type { AgentMark, NewerProduct, Product } from './product.ts';
 import { droppedDividendRecords, droppedPurchases, droppedStocks } from './purchase-limit.ts';
 import { droppedDated, droppedQuotes } from './quote-limit.ts';
@@ -38,7 +42,9 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
 /**
  * エージェントが直したことにする。書き換えたか空にした項目を、まだ確かめていない項目に足す。
  * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・残高・入った配当と、合計にまとめた給油・売買は、消したことにしない。印が増え続けるため
+ * 人が入れた値段と残高を書き換えたら、確かめてもらう印も足す
  * @param others 値の違いからは分からない、確かめてもらう項目
+ * @param routine 頼むたびに回る更新で書いたので、確かめてもらわない項目。前からある印は残す
  */
 export function editedByAgent(
   before: Product,
@@ -47,6 +53,7 @@ export function editedByAgent(
   at: number,
   by?: string,
   others: readonly string[] = [],
+  routine: readonly string[] = [],
 ): Product {
   const dropped = [
     ...(after.fuelFolded ?? []).map(({ id }) => itemKey('fuel', id)),
@@ -60,9 +67,15 @@ export function editedByAgent(
     ...droppedDated(before.balances, after.balances).map(balanceKey),
     ...goneRounds(before, after),
   ];
+  const marked = uncheckedItems(before);
+  const changed = changedItems(before, after).filter((key) => !routine.includes(key));
+  const entered = enteredItems(before);
+  const overwritten = changed.filter(
+    (key) => isRoutineKey(key) && entered.includes(key) && !marked.includes(key),
+  );
   const unchecked = [
-    ...new Set([...uncheckedItems(before), ...changedItems(before, after), ...others]),
-  ].filter((key) => !dropped.includes(key));
+    ...new Set([...marked, ...changed, ...overwritten.map(askKey), ...others]),
+  ].filter((key) => !dropped.includes(askedKeyOf(key) ?? key));
   const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
   return withoutGoneManual({ ...after, editedAt: at, agent: signed(mark, name, at, by) });
 }
@@ -91,6 +104,19 @@ export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>
   agent?.unchecked ?? [];
 
+/**
+ * 人に確かめてもらう項目の名前。値段と残高は、確かめてもらう印 (`askKey`) が一緒にあるときだけ。
+ * 前の版が付けた印にも効くように、記録を書くときではなく、見せるときに決める
+ */
+export const itemsToCheck = (marked: Pick<Marked, 'agent'>): readonly string[] => {
+  const all = uncheckedItems(marked);
+  return all.filter((key) => {
+    const asked = askedKeyOf(key);
+    // 前の版の画面で人が直すと、いつもの印だけが外れる
+    return asked === undefined ? !isRoutineKey(key) : all.includes(asked);
+  });
+};
+
 /** 持ち分がなくなって、もう確かめられない、再投資の回と、積立・再投資の設定の印 */
 export const goneRounds = (
   marked: Pick<Marked, 'agent'>,
@@ -106,22 +132,33 @@ const LIMITED_LISTS = ['purchase', 'stock', 'careLog', 'dividendLog'] as const;
 
 /**
  * 書くと、人が入れたか確かめた、買った記録・家にある量・やった記録・入った配当のどれかがなくなるか。印は、書く前の
- * 記録で見る。書いた後の印は、外れた記録の分をもう除いてある
+ * 記録で見る。書いた後の印は、外れた記録の分をもう除いてある。「資産の更新」で入れたままの配当は、印がなくても
+ * 人のものではない
  */
 export const losesChecked = (before: Product, after: Product): boolean =>
   LIMITED_LISTS.some((item) => {
+    const isRoutine = (id: string) =>
+      item === 'dividendLog' &&
+      (before.dividendLog ?? []).some((record) => record.id === id && isRoutinePaid(record));
     const left = new Set((after[LISTS[item]] ?? []).map(({ id }) => id));
     return (before[LISTS[item]] ?? []).some(
-      ({ id }) => !left.has(id) && !uncheckedItems(before).includes(itemKey(item, id)),
+      ({ id }) =>
+        !left.has(id) && !uncheckedItems(before).includes(itemKey(item, id)) && !isRoutine(id),
     );
   });
 
-/** 人が確かめた。だれが登録したかは残す */
+/** 人が、確かめてもらう項目を見た。見せていない値段と残高は、エージェントが入れたことが分かるように残す */
+export const markSeen = (product: Product): Product => {
+  const seen = itemsToCheck(product);
+  return withUnchecked(product, (key) => isRoutineKey(key) && !seen.includes(askKey(key)));
+};
+
+/** どの項目も確かめたことにする。だれが登録したかは残す */
 export const markChecked = (product: Product): Product => withUnchecked(product, () => false);
 
 /** 人が直したか、外した項目だけを、確かめたことにする */
 export const markItemChecked = (product: Product, key: string): Product =>
-  withUnchecked(product, (other) => other !== key);
+  withUnchecked(product, (other) => (askedKeyOf(other) ?? other) !== key);
 
 /** 取ってきた説明書を人が消すか、別の説明書が付いたら、取得元を確かめてもらうことはもうない */
 export const withoutGoneManual = (product: Product): Product =>

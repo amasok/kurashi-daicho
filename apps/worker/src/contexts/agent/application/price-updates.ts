@@ -17,6 +17,7 @@ import {
 import type { Currency } from '@torisetsu/domain/rates';
 import { allRead } from './all-read.ts';
 import {
+  asksPrice,
   type AssetUpdateRefusal,
   checkedPrice,
   comparedQuote,
@@ -198,7 +199,8 @@ async function checkOne(
   if (unit === undefined || checkedAt === undefined || !fitsSheet(checked.on)) {
     return { refusal: 'use-update-assets' };
   }
-  return { price: { unit, quote: { ...checked, checkedAt } } };
+  const asks = asksPrice(product, shown, checked, today);
+  return { price: { unit, quote: { ...checked, checkedAt }, asks } };
 }
 
 /**

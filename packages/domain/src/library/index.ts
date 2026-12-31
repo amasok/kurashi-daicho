@@ -15,6 +15,8 @@ export {
   losesChecked,
   markChecked,
   markItemChecked,
+  markSeen,
+  itemsToCheck,
   uncheckedItems,
 } from './agent-mark.ts';
 export { agentText, hasHiddenText, hasLongNumber, sameToAgent } from './agent-text.ts';
@@ -385,6 +387,7 @@ export {
   sheetCheckedAt,
   type SheetPrice,
   withSheetPrices,
+  withAskedQuotes,
   withSheets,
   withShownQuotes,
 } from './price-sheet.ts';
@@ -536,6 +539,9 @@ export {
   planKey,
   balanceKey,
   quoteKey,
+  askedKeyOf,
+  askKey,
+  changedItems,
   roundOfKey,
 } from './items.ts';
 export {
@@ -689,3 +695,4 @@ export {
   warrantyState,
 } from './warranty.ts';
 export { nameWarranty, type WarrantyNames, withWarrantyIds } from './warranty-names.ts';
+export { isRoutinePaid, paidDividendId } from './paid-dividend.ts';

@@ -13,7 +13,7 @@ import {
   initialMonths,
   type Kind,
   kindOf,
-  markChecked,
+  markSeen,
   MAX_NOTE_LENGTH,
   MAX_SHORT_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
@@ -348,7 +348,7 @@ export function applyInput(base: Product | null, input: ProductInput, now: numbe
   const formatted = entire && withFormat(entire);
   // 公式サイトを替えたら、前のサイトの画像はもう待たない
   return formatted && parseProduct(JSON.stringify(formatted)).status === 'editable'
-    ? settled(markChecked(formatted))
+    ? settled(markSeen(formatted))
     : null;
 }
 

@@ -1,6 +1,8 @@
 import type { AgentToken } from '@torisetsu/crypto';
 import {
+  askKey,
   type CalendarDate,
+  changedItems,
   currencyOf,
   dateInJapan,
   earningsDayOf,
@@ -11,7 +13,12 @@ import {
   type Product,
   type Quote,
   rateOfPercent,
+  isRoutinePaid,
+  itemsToCheck,
   isStock,
+  itemKey,
+  quoteKey,
+  uncheckedItems,
   setEarningsDay,
   setQuote,
   type StaleItem,
@@ -19,6 +26,7 @@ import {
   withRate,
   isCash,
   enteredQuote,
+  enteredQuotes,
   mayBeSplit,
   type MissingDividend,
   missingDividends,
@@ -407,11 +415,19 @@ async function updateOne(
       ...(left.length > 0 && { pastDates: left }),
     };
     if (after === product) return { status: 'unchanged', ...rest } as const;
+    const priced = after.quotes?.find(
+      (quote) => !product.quotes?.some((before) => isEqualQuote(before, quote)),
+    );
+    const asked =
+      update.price !== undefined && priced && asksPrice(product, shown, priced, today)
+        ? [quoteKey(priced), askKey(quoteKey(priced))]
+        : [];
     const written = await writeEdit(dependencies, session, token, keys, {
       ...{ id: update.id, version: sealed.version, at },
       ...{ action: isDropping || isRemoving || isLosing ? 'empty' : 'edit', before: product },
       after: withShownPrice(after, show(update.id, after)),
-      unchecked: filled.empty,
+      unchecked: [...filled.empty, ...asked],
+      routine: routineItems(product, after, filled.doubted),
     });
     if (written === 'conflict') continue;
     return 'refusal' in written
@@ -487,16 +503,26 @@ function withPastPrices(
       readonly product: Product;
       readonly ignored: readonly string[];
       readonly empty: readonly string[];
+      /** `priceChecked` がなければ断っていた日 */
+      readonly doubted: readonly string[];
     }
   | { readonly refusal: AssetUpdateRefusal; readonly date?: string | undefined } {
   const { dates = [] } = update;
-  if (dates.length === 0) return { product, ignored: [], empty: [] };
+  if (dates.length === 0) return { product, ignored: [], empty: [], doubted: [] };
   const asked = new Set<string>(pastDates(product, today).map(({ on }) => on));
   const wanted = dates.filter(({ on }) => asked.has(on));
-  const doubtful = doubtfulDate(product.asset, wanted, (date) =>
-    comparedPrice(shown, update, date, today),
-  );
+  const lastFor = (date: string) => comparedPrice(shown, update, date, today);
+  const doubtful = doubtfulDate(product.asset, wanted, lastFor);
   if (doubtful) return doubtful;
+  // 口数は、次に調べても直らない。信じてよい値段と比べられなければ、確かめてもらう
+  const trusted = { ...shown, quotes: trustedQuotes(shown, today) };
+  const doubted = wanted
+    .filter((date) =>
+      doubtfulDate(product.asset, [{ ...date, priceChecked: false }], (on) =>
+        comparedQuote(trusted, on, today),
+      ),
+    )
+    .map(({ on }) => on);
   // 頼んだ日だけを使う。「ない」と返した次の営業日や、人が決めるのを待つ日は、値段を確かめていない
   const unasked = dates.flatMap(({ on }) => (asked.has(on) ? [] : [on]));
   const answers = wanted.map((date): DatedPrice => {
@@ -509,12 +535,75 @@ function withPastPrices(
   const filled = fillRounds(product, answers, today, at);
   if ('product' in filled) {
     const { empty } = filled;
-    return { product: filled.product, ignored: [...unasked, ...filled.ignored], empty };
+    return { product: filled.product, ignored: [...unasked, ...filled.ignored], empty, doubted };
   }
   const refusal = assetProblemOr(filled.problem);
   // 理由を渡したので、記録は返らない
   return { refusal: typeof refusal === 'string' ? refusal : 'busy', date: filled.on };
 }
+
+/**
+ * 頼むたびに回る更新で書いたので、人に確かめてもらわない項目の名前 (docs/assets.md の「確かめてもらうもの」)。
+ * 会社のことと配当性向、入った配当、予定どおりの積立と再投資の買い増し
+ * @param doubted 前の値段と大きく違う値段を入れた日。その日の買い増しは、次に調べても直らないので、確かめてもらう
+ */
+function routineItems(before: Product, after: Product, doubted: readonly string[]): string[] {
+  const isNew = (list: readonly { readonly id: string }[] = [], id: string) =>
+    !list.some((each) => each.id === id);
+  const others = ({ asset, ...product }: Product): Product => {
+    if (!asset) return product;
+    const left = { ...asset };
+    delete left.profile;
+    delete left.payoutRatio;
+    return { ...product, asset: left };
+  };
+  return [
+    ...(changedItems(others(before), others(after)).includes('asset') ? [] : ['asset']),
+    ...(after.dividendLog ?? [])
+      .filter((record) => isNew(before.dividendLog, record.id) && isRoutinePaid(record))
+      .map(({ id }) => itemKey('dividendLog', id)),
+    ...(after.trades ?? [])
+      .filter(({ id, on, from }) => {
+        return from !== undefined && isNew(before.trades, id) && !doubted.includes(on);
+      })
+      .map(({ id }) => itemKey('trade', id)),
+  ];
+}
+
+/**
+ * まとめて入れても、人に確かめてもらう値段か。人が同じ日に入れた値段と違うか、前の日までに入れた値段の 2 倍を
+ * 超えるか半分に満たないとき。同じ日にもう確かめてもらっているなら、まだ確かめてもらう
+ * @param product 銘柄の記録のまま
+ * @param shown まとめて入れた値段も合わせたもの
+ */
+export function asksPrice(
+  product: Product,
+  shown: Product,
+  { on, price }: Pick<Quote, 'on' | 'price'>,
+  today: CalendarDate,
+): boolean {
+  const key = quoteKey({ on });
+  const own = enteredQuotes(product).find((quote) => quote.on === on);
+  if (own && !uncheckedItems(product).includes(key)) return own.price !== price;
+  if (itemsToCheck(shown).includes(askKey(key))) return true;
+  const trusted = trustedQuotes(shown, today).filter((quote) => quote.on < on);
+  // どれも今日入れたものなら、はじめのものと比べる。1 つもなければ、はじめての値段
+  const oldest = enteredQuotes(shown).toSorted((a, b) => (a.on < b.on ? -1 : 1));
+  const quotes = trusted.length > 0 ? trusted : oldest.slice(0, 1);
+  const last = quoteToCompare({ ...shown, quotes }, on, today);
+  return last !== undefined && isJump(price, last.price);
+}
+
+/**
+ * 値段を比べる元にしてよいもの。人が入れたか確かめたものと、エージェントが前の日までに入れて、確かめてもらって
+ * いないもの。同じ日に入れたものと比べると、少しずつ何度も動かして、印を付けずに何倍にもできるため
+ */
+const trustedQuotes = (shown: Product, today: CalendarDate): Quote[] =>
+  enteredQuotes(shown).filter((quote) => {
+    const key = quoteKey(quote);
+    if (!uncheckedItems(shown).includes(key)) return true;
+    return !itemsToCheck(shown).includes(askKey(key)) && dateInJapan(quote.checkedAt) < today;
+  });
 
 /** 2 倍を超えるか、半分に満たない */
 const isJump = (price: number, last: number): boolean => price > last * 2 || price * 2 < last;

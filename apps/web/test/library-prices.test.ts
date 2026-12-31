@@ -15,7 +15,8 @@ import {
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { LibraryApi } from '../src/contexts/library/application/ports.ts';
 import { toInput } from '../src/contexts/library/application/product-input.ts';
-import type { ProductEntry } from '../src/contexts/library/application/state.ts';
+import { isUnchecked, type ProductEntry } from '../src/contexts/library/application/state.ts';
+import { uncheckedText } from '../src/contexts/library/ui/messages.ts';
 import type { Library, LibraryAccount, VaultAccess } from '../src/contexts/library/index.ts';
 import type { OpenedVault } from '../src/contexts/vault/index.ts';
 import { exportedBy, FakeDevice, FakeLibraryServer, flush } from './support/library.ts';
@@ -43,9 +44,14 @@ const STOCK = {
   quotes: [OWN],
 } as unknown as Product;
 
-function put(sheet: PriceSheet, quote: Quote, id = ID): PriceSheet {
+function put(sheet: PriceSheet, quote: Quote, id = ID, asks = false): PriceSheet {
   const unit = priceUnit(STOCK.asset) ?? '';
-  const next = withSheetPrices(sheet, [{ id, unit, quote }], { name: '架空のお手伝いさん' }, NOW);
+  const next = withSheetPrices(
+    sheet,
+    [{ id, unit, quote, asks }],
+    { name: '架空のお手伝いさん' },
+    NOW,
+  );
   return next ?? expect.fail('収まらない');
 }
 const EMPTY_SHEET = newPriceSheet(2027, NOW);
@@ -197,8 +203,23 @@ describe('直す', () => {
 });
 
 describe('確かめる', () => {
-  it('「合っています」で、見えている値段を写して、印を外す。その後に消しても戻らない', async () => {
+  it('いつもの値段だけなら頼まない。ほかの項目を保存しても、値段は写さず、だれが入れたかも残る', async () => {
     const library = await open();
+    expect(isUnchecked(entryIn(library))).toBe(false);
+    const editor = library.edit(ID);
+    expect(await editor.save({ ...toInput(editor.start), note: 'メモ' })).toMatchObject({
+      status: 'saved',
+    });
+    const second = await elsewhere(library);
+    expect(second.edit(ID).start?.quotes).toHaveLength(1);
+    expect(uncheckedItems(productIn(second))).toEqual(['quote:2027-01-15']);
+  });
+
+  it('確かめてもらう値段は、「合っています」で写して、印を外す。その後に消しても戻らない', async () => {
+    await write(household, SHEET, 2, put(sheet, quoteOf(9000), ID, true));
+    const library = await open();
+    expect(isUnchecked(entryIn(library))).toBe(true);
+    expect(uncheckedText(productIn(library))).toBe('値段 1 つ');
     expect(await library.confirm(entryIn(library))).toBeNull();
     expect(uncheckedItems(productIn(library))).toEqual([]);
     const second = await elsewhere(library);
@@ -207,6 +228,18 @@ describe('確かめる', () => {
     const seen = productIn(second).quotes?.at(-1) ?? expect.fail();
     expect(await second.entries.removeQuote(ID, seen)).toBeNull();
     expect(pricesIn(await elsewhere(second))).toEqual([BOTH[0]]);
+  });
+
+  it('銘柄の記録にも確かめてもらう値段があり、まとめて入れた値段が違っても、1 回で消える', async () => {
+    const unchecked = ['quote:2027-01-15', 'ask:quote:2027-01-15'];
+    const agent = { name: '架空', at: 1, action: 'edited', unchecked };
+    const quotes = [OWN, quoteOf(9000, '2027-01-15', NOW - 2 * HOUR)];
+    await write(household, ID, 2, { ...STOCK, quotes, agent });
+    await write(household, SHEET, 2, put(sheet, quoteOf(9100), ID, true));
+    const library = await open();
+    expect(await library.confirm(entryIn(library))).toBeNull();
+    expect(isUnchecked(entryIn(library))).toBe(false);
+    expect(pricesIn(library).at(-1)).toEqual(['2027-01-15', 9100]);
   });
 
   it('見せた後に値段が新しくなっていたら、確かめたことにしない', async () => {

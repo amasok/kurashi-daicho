@@ -84,6 +84,7 @@ import {
   type StockSplitProblem,
   splitPriceDay,
   stockSplitsOf,
+  paidDividendId,
 } from '@torisetsu/domain/library';
 import type { Currency, UsdRate } from '@torisetsu/domain/rates';
 import { allRead } from './all-read.ts';
@@ -1200,7 +1201,10 @@ export function withPaidDividends(
     if (product.dividendLog?.some((record) => record.on === on && record.amount === amount)) {
       continue;
     }
-    const next = addedRecord(after, { on, amount }, known, today, at);
+    const id = paidDividendId({ on: on as CalendarDate, amount });
+    // その ID のものを人が直していたら、乱数にして、確かめてもらう
+    const isTaken = after.dividendLog?.some((record) => record.id === id) ?? false;
+    const next = addedRecord(after, { on, amount }, known, today, at, isTaken ? undefined : id);
     if (typeof next === 'string') return next;
     after = next;
   }
@@ -1233,6 +1237,7 @@ function addedRecord(
   { product: before, allowed, matched }: Omit<Known, 'usdSenOn'>,
   today: CalendarDate,
   at: number,
+  id = newCareId(),
 ): Product | AssetRefusal {
   allRead(rest);
   const day = (on ?? today) as CalendarDate;
@@ -1254,6 +1259,6 @@ function addedRecord(
     (record) => !allowed.has(record.id) && record.on.slice(0, 7) === day.slice(0, 7),
   );
   if (isSameMonth) return 'same-dividend';
-  const input = { id: newCareId(), on: day, amount, received: received ?? undefined };
+  const input = { id, on: day, amount, received: received ?? undefined };
   return assetProblemOr(addDividendRecord(product, input, at));
 }

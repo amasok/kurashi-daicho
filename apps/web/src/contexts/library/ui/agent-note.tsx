@@ -4,12 +4,23 @@ import {
   emptyRounds,
   MANUAL_ITEM,
   oneLine,
+  quoteKey,
+  askKey,
+  balanceKey,
+  itemsToCheck,
   uncheckedItems,
 } from '@torisetsu/domain/library';
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
 import { monthName } from '../application/plan-input.ts';
-import { agentDeed, dateTimeText, problemTextFor, uncheckedText } from './messages.ts';
+import {
+  agentDeed,
+  agentName,
+  dateText,
+  dateTimeText,
+  problemTextFor,
+  uncheckedText,
+} from './messages.ts';
 import { ManualSource } from './manual.tsx';
 import { ProblemText, useAction } from './parts.tsx';
 
@@ -45,6 +56,7 @@ export function AgentNote({
         {agent.action === 'edited' && '前の内容は残っていません。'}
         違う所があれば、「編集」か、それぞれの欄で直してください。
       </p>
+      <AskedDays product={product} />
       {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       {emptyRounds(product).map((round) => {
         const { lotId, month, on } = round;
@@ -99,8 +111,40 @@ export function AgentNote({
   );
 }
 
+/** 確かめてもらう、値段か残高の日と、その理由 */
+function AskedDays({ product }: { product: ProductEntry['product'] }) {
+  const { quotes = [], balances = [] } = product;
+  const keys = itemsToCheck(product);
+  const daysOf = (all: readonly { readonly on: CalendarDate }[], keyOf: typeof quoteKey) =>
+    all
+      .filter((each) => keys.includes(askKey(keyOf(each))))
+      .map(({ on }) => dateText(on))
+      .join('、');
+  const [priced, held] = [daysOf(quotes, quoteKey), daysOf(balances, balanceKey)];
+  return (
+    <>
+      {priced && <p>{priced}の値段は、前と大きく違うか、手で入れたものを書き換えています。</p>}
+      {held && <p>{held}の残高は、手で入れたものを書き換えています。</p>}
+    </>
+  );
+}
+
 /** 「はるとの分の、2026年12月の再投資」 */
 function emptyRoundName({ lots }: ProductEntry['product'], { lotId, month }: EmptyRound): string {
   const holder = lots?.find(({ id }) => id === lotId)?.holder;
   return `${holder === undefined ? '' : `${oneLine(holder)}の分の、`}${monthName(month)}の再投資`;
+}
+
+/** 値段か残高の記録に添える、だれが入れたか。人が入れたか確かめたものには、何も出さない */
+export const enteredBy = (product: ProductEntry['product'], key: string): readonly string[] =>
+  uncheckedItems(product).includes(key) ? ['エージェントが入れた'] : [];
+
+/** 確かめてもらうもののない更新を、いつ、どのエージェントがしたか。その後に人が直していれば出さない */
+export function LastUpdate({ product: { agent, editedAt } }: { product: ProductEntry['product'] }) {
+  if (agent?.action !== 'edited' || agent.at < editedAt) return null;
+  return (
+    <p>
+      {agentName(agent)} が更新（{dateTimeText(agent.at)}）
+    </p>
+  );
 }

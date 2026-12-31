@@ -5,7 +5,9 @@ import {
   dateInJapan,
   deletedByAgent,
   disposalOf,
+  askedKeyOf,
   editedByAgent,
+  itemsToCheck,
   filesInUse,
   hasManual,
   isDollar,
@@ -328,10 +330,9 @@ async function rewrite(
     const current = () => ({ product: detailOf(sealed, show(id, product), today, rate) });
     const first = await plan(product, today, at);
     // まとめて入れた値段しかないと、暗号資産の持ち方が替わって、値段が消えて見える。写してから替える
-    const { action, after: planned } =
-      typeof first.after === 'object' && isPriceLost(product, first.after)
-        ? await plan(withShownQuotes(product, show(id, product)), today, at)
-        : first;
+    const isLost = typeof first.after === 'object' && isPriceLost(product, first.after);
+    const copied = isLost ? withShownQuotes(product, show(id, product)) : product;
+    const { action, after: planned } = isLost ? await plan(copied, today, at) : first;
     const isPlanned = typeof planned === 'object';
     const isSame = action !== 'delete' && isPlanned && sameContent(product, planned);
     const checks = isPlanned && needsCheck(planned, manualUrl);
@@ -369,6 +370,8 @@ async function rewrite(
     const written = await writeEdit({ sessions, editor }, session, token, keys, {
       ...{ id, version, action, at },
       ...{ before: product, after: withShownPrice(after, show(id, after)) },
+      // 写した値段に、確かめてもらうものがあれば、その印も写す
+      unchecked: itemsToCheck(copied).filter((key) => askedKeyOf(key) !== undefined),
     });
     if (written === 'conflict') continue;
     if ('refusal' in written) return written;
@@ -398,6 +401,7 @@ export async function writeEdit(
     after,
     signal,
     unchecked,
+    routine,
     at,
   }: Target & {
     readonly action: EditAction;
@@ -406,6 +410,8 @@ export async function writeEdit(
     readonly signal?: ProductEdit['signal'];
     /** 値の違いからは分からない、人に確かめてもらう項目 */
     readonly unchecked?: readonly string[] | undefined;
+    /** 「資産の更新」で書いたので、確かめてもらわない項目 */
+    readonly routine?: readonly string[] | undefined;
     readonly at: number;
   },
 ) {
@@ -418,7 +424,7 @@ export async function writeEdit(
   const written =
     action === 'delete'
       ? deletedByAgent(before, name, at, by)
-      : editedByAgent(before, settled(after), name, at, by, unchecked);
+      : editedByAgent(before, settled(after), name, at, by, unchecked, routine);
   // 読めない記録を書くと、どの端末でも開けなくなる
   const parsed = parseProduct(JSON.stringify(written));
   if (parsed.status !== 'editable') throw new Error('invalid product');

@@ -143,6 +143,21 @@ export const quoteKey = ({ on }: Pick<Quote, 'on'>): string => `${QUOTE_ITEM}${o
 const BALANCE_ITEM = 'balance:';
 export const balanceKey = ({ on }: Pick<Balance, 'on'>): string => `${BALANCE_ITEM}${on}`;
 
+/** 次に調べれば直るので、エージェントが入れても、それだけでは人に確かめてもらわない項目か */
+export const isRoutineKey = (key: string): boolean =>
+  key.startsWith(QUOTE_ITEM) || key.startsWith(BALANCE_ITEM);
+
+/**
+ * 値段か残高のうち、人に確かめてもらうものに、いつもの印と一緒に付ける名前。いつもの印だけでは確かめてもらわない。
+ * 分からない前の版の画面では、いつもの印のほうが出る
+ */
+const ASK_ITEM = 'ask:';
+export const askKey = (key: string): string => `${ASK_ITEM}${key}`;
+export function askedKeyOf(key: string): string | undefined {
+  const asked = key.startsWith(ASK_ITEM) ? key.slice(ASK_ITEM.length) : '';
+  return isRoutineKey(asked) ? asked : undefined;
+}
+
 /**
  * 買い増しを足さずに済んだことにした、再投資の 1 回の名前。値を持たないので `itemValue` は知らないものとして返し、
  * まとめるときは、どちらかが確かめれば外れる
@@ -188,6 +203,8 @@ export function itemValue(
 ): { readonly known: boolean; readonly value?: unknown } {
   const field = SINGLE_FIELDS.find((name) => name === key);
   if (field) return { known: true, value: product[field] };
+  const asked = askedKeyOf(key);
+  if (asked !== undefined) return itemValue(product, asked);
   if (key === MANUAL_ITEM) return { known: true, value: manualSource(product) };
   if (key.startsWith(QUOTE_ITEM)) {
     return { known: true, value: product.quotes?.find((quote) => quoteKey(quote) === key) };

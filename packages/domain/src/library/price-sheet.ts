@@ -1,11 +1,11 @@
 import { MAX_AGENT_NAME_LENGTH } from '../agent/index.ts';
-import { uncheckedItems } from './agent-mark.ts';
+import { itemsToCheck, uncheckedItems } from './agent-mark.ts';
 import { isAtPar, isCrypto, isGold, isUnitPrice, perOf } from './asset.ts';
 import { removeQuote, setQuote } from './asset-record.ts';
 import { type CalendarDate, parseCalendarDate } from './calendar-date.ts';
 import { currencyOf } from './currency.ts';
 import { without } from './entries.ts';
-import { quoteKey } from './items.ts';
+import { askKey, quoteKey } from './items.ts';
 import {
   type AgentMark,
   type GoneQuote,
@@ -39,8 +39,11 @@ const DAY = 24 * 60 * 60;
 
 type AnyProduct = Product | NewerProduct;
 
-/** 日付 (`261230`)、値段、その日の日本の 0 時から確かめた時刻までの秒 */
-type Entry = readonly [day: number, price: number, checked: number];
+/**
+ * 日付 (`261230`)、値段、その日の日本の 0 時から確かめた時刻までの秒。人に確かめてもらう値段なら、終わりに 1。
+ * 前の版は、4 つ目があっても残して読む
+ */
+type Entry = readonly [day: number, price: number, checked: number, asks?: number];
 
 interface SheetPrices {
   readonly unit: string;
@@ -152,11 +155,10 @@ const dayOf = (on: CalendarDate): number => Number(on.slice(2).replaceAll('-', '
 /** 値段の記録に入れられる日付か。年を下 2 けたで持つので、2000 年からの 100 年だけ */
 export const fitsSheet = (on: CalendarDate): boolean => on.startsWith('20');
 
-const entryOf = ({ on, price, checkedAt }: Quote): Entry => [
-  dayOf(on),
-  price,
-  Math.max(0, Math.ceil(checkedAt / 1000 - startOf(on))),
-];
+const entryOf = ({ on, price, checkedAt }: Quote, asks: boolean): Entry => {
+  const checked = Math.max(0, Math.ceil(checkedAt / 1000 - startOf(on)));
+  return asks ? [dayOf(on), price, checked, 1] : [dayOf(on), price, checked];
+};
 
 function quoteOf([day, price, checked]: Entry): Quote | undefined {
   const digits = String(day).padStart(6, '0');
@@ -167,17 +169,24 @@ function quoteOf([day, price, checked]: Entry): Quote | undefined {
 }
 
 /** その銘柄の分。単位が違うものは、ないのと同じ */
-function sheetQuotes(sheet: PriceSheet, id: string, unit: string): Quote[] {
+function sheetQuotes(
+  sheet: PriceSheet,
+  id: string,
+  unit: string,
+): { readonly quote: Quote; readonly asks: boolean }[] {
   const found = Object.hasOwn(sheet.prices, id) ? sheet.prices[id] : undefined;
   if (found?.unit !== unit) return [];
-  return found.quotes.map(quoteOf).filter((quote) => quote !== undefined);
+  return found.quotes.flatMap((entry) => {
+    const quote = quoteOf(entry);
+    return quote ? [{ quote, asks: entry[3] === 1 }] : [];
+  });
 }
 
 /** @param ids 銘柄の ID。移してきたものなら、前の ID も */
 type Ids = readonly string[];
 
 /**
- * 値段の記録を合わせて、画面と道具で見せる形にする。まだ人が確かめていない値段には印を付ける。
+ * 値段の記録を合わせて、画面と道具で見せる形にする。エージェントが入れた値段には印を付ける。
  * 返したものは、見せるためだけに使い、記録としては書かない
  * @returns 合わせるものがなければ、渡された記録をそのまま返す
  */
@@ -192,14 +201,17 @@ export function withSheets<T extends AnyProduct>(
   const own = new Map((product.quotes ?? []).map((quote) => [quote.on, quote]));
   const gone = new Map((product.quotesGone ?? []).map(({ on, at }) => [on, at]));
   const all = new Map(own);
+  const asking = new Set<CalendarDate>();
   let last: { readonly at: number; readonly agent: SheetAgent } | undefined;
   for (const sheet of sheets) {
     for (const id of ids) {
-      for (const quote of sheetQuotes(sheet, id, unit)) {
+      for (const { quote, asks } of sheetQuotes(sheet, id, unit)) {
         if (quote.checkedAt <= (gone.get(quote.on) ?? -1)) continue;
         const before = all.get(quote.on);
         if (newerQuote(quote, before) !== quote) continue;
         all.set(quote.on, { ...before, ...quote });
+        if (asks) asking.add(quote.on);
+        else asking.delete(quote.on);
         if (quote.checkedAt > (last?.at ?? -1)) {
           last = { at: quote.checkedAt, agent: agentOf(sheet, id) };
         }
@@ -211,7 +223,10 @@ export function withSheets<T extends AnyProduct>(
   const marked = uncheckedItems(product);
   const added = quotes
     .filter((quote) => own.get(quote.on)?.price !== quote.price)
-    .map(quoteKey)
+    .flatMap(({ on }) => {
+      const key = quoteKey({ on });
+      return asking.has(on) ? [key, askKey(key)] : [key];
+    })
     .filter((key) => !marked.includes(key));
   const shown = { ...product, quotes };
   if (added.length === 0) return shown;
@@ -244,6 +259,8 @@ export interface SheetPrice {
   readonly id: string;
   readonly unit: string;
   readonly quote: Quote;
+  /** 人に確かめてもらう */
+  readonly asks?: boolean | undefined;
 }
 
 /** 残す数。直近のものと、そのほかの月ごとの最後のもの。1 つ目から順に、大きさの上限に収まるまで試す */
@@ -266,9 +283,9 @@ export function withSheetPrices(
       renumbered(found, sheet.agents, agents),
     ]),
   );
-  for (const { id, unit, quote } of prices) {
+  for (const { id, unit, quote, asks = false } of prices) {
     const before = next[id]?.unit === unit ? next[id].quotes : [];
-    const entry = entryOf(quote);
+    const entry = entryOf(quote, asks);
     next[id] = {
       unit,
       ...(index !== undefined && { agent: index }),
@@ -421,4 +438,19 @@ export function withShownQuotes(product: Product, shown: AnyProduct): Product {
   const copied = sized(product, { ...product, quotes, ...(agent && { agent }) });
   if (copied === 'too-large') return product;
   return parseProduct(JSON.stringify(copied)).status === 'editable' ? copied : product;
+}
+
+/**
+ * 人が、確かめてもらう項目を確かめる前の形。値段の記録にある、確かめてもらう値段だけは、確かめたことを残せるように、
+ * 銘柄の記録に写す。それがなければ、そのまま返す
+ */
+export function withAskedQuotes(product: Product, shown: AnyProduct): Product | 'too-large' {
+  const own = new Map(product.quotes?.map(({ on, price }) => [on, price]));
+  const asked = itemsToCheck(shown);
+  const isKept = (shown.quotes ?? []).every(
+    (quote) => !asked.includes(askKey(quoteKey(quote))) || own.get(quote.on) === quote.price,
+  );
+  if (isKept) return product;
+  const copied = withShownQuotes(product, shown);
+  return copied === product ? 'too-large' : copied;
 }

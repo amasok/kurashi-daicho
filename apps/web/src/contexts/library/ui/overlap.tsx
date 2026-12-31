@@ -4,6 +4,7 @@ import {
   currencyOf,
   deleterOf,
   editorOf,
+  isEqual,
   isOtherCoinUnit,
   kindOf,
   type Side,
@@ -277,7 +278,14 @@ function agentOf(conflict: Conflict, theirs: Overlap['theirs']): AgentMark | und
   if (conflict.item === 'deletion') {
     return conflict.deletedBy === 'theirs' ? deleterOf(theirs) : editorOf(theirs);
   }
-  return uncheckedItems(theirs).includes(conflict.key) ? theirs.agent : undefined;
+  if (uncheckedItems(theirs).includes(conflict.key)) return theirs.agent;
+  // 会社のことと配当性向には、印が付かない
+  const isRoutine =
+    conflict.item === 'asset' &&
+    (['profile', 'payoutRatio'] as const).some(
+      (name) => !isEqual(conflict.mine?.[name], conflict.theirs?.[name]),
+    );
+  return isRoutine ? editorOf(theirs) : undefined;
 }
 
 function reasonOf(
