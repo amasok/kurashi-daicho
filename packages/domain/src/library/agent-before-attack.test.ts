@@ -176,6 +176,41 @@ describe('前の版と混ざる', () => {
   });
 });
 
+describe('2 台で、どちらも確かめてから書き換えた', () => {
+  const base = write(plain, { model: 'A' }, 2000);
+  /** 確かめて、人が直して、エージェントがまた書き換える */
+  const again = (value: string, at: number) =>
+    write({ ...markSeen(base), model: value }, { model: `${value}の後` }, at);
+
+  it.each([false, true])('後で書いた側の、確かめた内容を前にする (%s)', (swapped) => {
+    const [early, late] = [again('先', 3000), again('後', 4000)];
+    const result = mergeProducts({
+      base,
+      ...(swapped ? { mine: late, theirs: early } : { mine: early, theirs: late }),
+    });
+    if (result.status === 'merged') {
+      expect(changesToCheck(result.product).changes).toMatchObject([{ before: '後' }]);
+    } else {
+      // 型番が食い違うので、人に選んでもらう
+      expect(result.status).toBe('conflicted');
+    }
+  });
+
+  it.each([false, true])('別の項目の書き換えが後でも、同じ (%s)', (swapped) => {
+    const note = (value: string, at: number) =>
+      write({ ...markSeen(base), note: value }, { note: 'どちらも同じ' }, at);
+    const [early, late] = [note('先のメモ', 3000), note('後のメモ', 4000)];
+    const result = mergeProducts({
+      base,
+      ...(swapped ? { mine: late, theirs: early } : { mine: early, theirs: late }),
+    });
+    if (result.status !== 'merged') throw new Error(result.status);
+    expect(changesToCheck(result.product).changes).toMatchObject([
+      { key: 'note', before: '後のメモ' },
+    ]);
+  });
+});
+
 describe('値段の記録と株式分割との重なり', () => {
   it('前の版で確かめた後に、まとめて入れた値段が来ても、残っていた古い値段を「前」にしない', () => {
     const on = '2026-12-25' as CalendarDate;
