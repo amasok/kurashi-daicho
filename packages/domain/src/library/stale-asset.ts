@@ -56,7 +56,7 @@ export function staleItemsOf(product: AnyProduct, now: number, today: CalendarDa
   const quote = latestQuote(product, today);
   const stale: StaleItem[] =
     // 持っていることは、もう確かめてある
-    isQuoted(asset, today) && (!quote || isStaleQuote(quote, now)) ? ['price'] : [];
+    isQuoted(asset, today) && (!quote || isStaleQuote(quote, now, asset)) ? ['price'] : [];
   if (needsRate(product, now, today)) stale.push('rate');
   if (isGold(asset) || isBond(asset) || isCrypto(asset)) return stale;
   if (needsEarnings(product, today)) stale.push('earnings');

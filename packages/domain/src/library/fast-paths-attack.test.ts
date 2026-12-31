@@ -86,7 +86,7 @@ function productOf(r: Random): Product {
       ...(r.maybe(0.3) && { lots: [{ id: lotId(), held: amount(r), quantity: amount(r) }] }),
     })),
     quotes: list(40, () => ({
-      ...{ on: date(r), price: amount(r), checkedAt: NOW - r.below(5) * DAY },
+      ...{ on: date(r), price: amount(r), checkedAt: NOW - r.below(40) * DAY },
     })),
     dividends: list(3, (index) => ({
       ...{ id: `d${String(index)}`, amount: 10, month: 3, checkedAt: NOW - r.below(60) * DAY },
@@ -133,7 +133,8 @@ describe('架空の記録をたくさん作って、素直な決まりと比べ�
       expect(needsRate(product, NOW, TODAY)).toBe(has && needsRate(plain, NOW, TODAY));
       if (!has && needsRate(plain, NOW, TODAY)) rates += 1;
       const quote = quotesOf(product, TODAY).at(-1);
-      const isStale = !quote || Math.abs(NOW - quote.checkedAt) >= DAY;
+      const isStale =
+        !quote || Math.abs(NOW - quote.checkedAt) >= (asset?.type === 'bond' ? 30 : 1) * DAY;
       const items = staleItemsOf(product, NOW, TODAY);
       expect(items.includes('price')).toBe(has && disposedOn === undefined && isQuoted && isStale);
       const days = dividendsOf(product).flatMap((dividend) => {
