@@ -80,7 +80,7 @@ test('まとめて入れた値段が評価額に出て、大きく違うもの�
   );
   await look(page, '01-routine');
   await tab(page, 'お金').click();
-  await expect(page.getByText(/ほしぞら自動車/).first()).toBeVisible();
+  await expect(row(page, 'ほしぞら自動車')).toBeVisible();
   await expect(page.getByRole('button', { name: /確かめるもの/ })).toHaveCount(0);
 
   // 大きく違う値段は、確かめてもらう
