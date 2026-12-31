@@ -1,18 +1,12 @@
 import { type ReactNode, useId, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../contexts/identity/ui/pictures.tsx';
+import { focusHeading } from './focus-heading.ts';
 import type { Install, InstallWay } from './install.ts';
 
 interface Props {
   install: Install;
   /** この端末に残っていて、これから送れる変更の数 */
   unsent: number;
-}
-
-/** 押したボタンが消えたら、画面の見出しに移る */
-function focusHeading() {
-  requestAnimationFrame(() => {
-    if (document.activeElement === document.body) document.querySelector('h1')?.focus();
-  });
 }
 
 /** 入口と一覧に出す案内。閉じると、しばらく出さない */
@@ -23,7 +17,7 @@ export function InstallBar({ install, unsent }: Props) {
     <InstallGuide install={install} unsent={unsent}>
       <button
         type="button"
-        className="install-close"
+        className="bar-close"
         aria-label="インストールの案内を閉じる"
         onClick={() => {
           install.close();

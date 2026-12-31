@@ -29,6 +29,7 @@
     "test:room": "playwright test -c playwright.room.config.ts",
     "shots:about": "DEPLOY_ENVIRONMENT=production playwright test --project=shots",
     "account:disable": "node tools/disable-account/main.ts",
+    "release:notes": "node tools/release-notes/main.ts",
     "icons": "node tools/icons/generate.ts"
   },
   "devDependencies": {

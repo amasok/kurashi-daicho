@@ -25,9 +25,11 @@ import type { HiddenAmounts } from './hidden-amounts.ts';
 import { isVaultPath } from '../contexts/household/ui/navigation.ts';
 import { inviteLink } from './invite-link.ts';
 import { Link } from './link.tsx';
+import type { News } from './news.ts';
+import { NewsScreen } from './news-screen.tsx';
 import { PeopleScreen } from './people.tsx';
 import { Reminders } from './reminders.tsx';
-import { PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
+import { NEWS_PATH, PEOPLE_PATH, SECURITY_PATH, WITHDRAW_PATH } from './settings-paths.ts';
 import { Settings } from './settings.tsx';
 import { StillConnectedNote } from './still-connected.tsx';
 import { goBack, goTo } from './use-path.ts';
@@ -62,6 +64,7 @@ export function SettingsScreens({
   hasSignals,
   undone,
   amounts,
+  news,
   installGuide,
   mustInstall,
 }: {
@@ -94,6 +97,7 @@ export function SettingsScreens({
   /** まだ送っていない「やった」の数 */
   undone: number;
   amounts: HiddenAmounts;
+  news: News;
   installGuide: ReactNode;
   /** ホーム画面のアプリだけが、知らせを受け取れる */
   mustInstall: boolean;
@@ -129,6 +133,16 @@ export function SettingsScreens({
           />
         }
         installGuide={!(mustInstall && showsReminders(reminderState)) && installGuide}
+      />
+    );
+  }
+  if (path === NEWS_PATH) {
+    return (
+      <NewsScreen
+        news={news}
+        onBack={() => {
+          goBack('/settings');
+        }}
       />
     );
   }

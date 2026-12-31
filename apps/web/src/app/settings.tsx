@@ -21,7 +21,7 @@ import { DELETED_PATH, EXPORT_PATH, UNSENT_PATH } from '../contexts/library/ui/n
 import { Icon as LibraryIcon } from '../contexts/library/ui/pictures.tsx';
 import type { HiddenAmounts } from './hidden-amounts.ts';
 import { Link } from './link.tsx';
-import { PEOPLE_PATH } from './settings-paths.ts';
+import { NEWS_PATH, PEOPLE_PATH } from './settings-paths.ts';
 import { SignOut } from './sign-out.tsx';
 import { VaultsSection } from './vaults.tsx';
 
@@ -224,7 +224,12 @@ export function Settings({
           PDF を開く部品などの使用条件
         </a>
       </p>
-      <p className="version">版 {__APP_VERSION__}</p>
+      <div className="centered">
+        <Link to={NEWS_PATH} className="news-link">
+          新しくなったこと
+        </Link>
+        <p className="version">版 {__APP_VERSION__}</p>
+      </div>
     </main>
   );
 }
