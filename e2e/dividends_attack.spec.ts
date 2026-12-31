@@ -303,7 +303,7 @@ test('見るだけの保管庫・手放したもの・金では、配当を足�
   const metal = await gold(aoi.page, '金地金');
   await expect(section(aoi.page, '配当')).toHaveCount(0);
   await aoi.page.goto(`${metal}/dividends/new`);
-  await expect(aoi.page.getByText('配当は、株・ETF・投資信託に入れられます')).toBeVisible();
+  await expect(aoi.page.getByText('配当は、株・ETF・投資信託・MMF に入れられます')).toBeVisible();
   await cannotWrite(aoi.page, metal, ['new', 'plan']);
 
   // 手放すと、予定も足す道も出ない。入った額は残る
