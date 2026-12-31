@@ -490,7 +490,7 @@ export const staleAssets = (
     .flatMap((entry): StaleAsset[] => {
       const quote = latestQuote(entry.product, today);
       if (!quote) return [{ entry, last: undefined }];
-      if (!isStaleQuote(quote, now)) return [];
+      if (!isStaleQuote(quote, now, entry.product.asset)) return [];
       return [{ entry, last: { quote, days: daysSince(quote.checkedAt, now) } }];
     })
     .sort(
