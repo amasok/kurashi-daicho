@@ -1,3 +1,4 @@
+import { itemsToCheck, withBefore, withoutStaleBefore } from './agent-before.ts';
 import {
   askedKeyOf,
   askKey,
@@ -44,7 +45,7 @@ export const addedByAgent = (product: Product, name: string, at: number, by?: st
  * 前から残っているものは、そのまま残す。数の上限で外れた、買った記録・家にある量・やった記録・値段・残高・入った配当と、合計にまとめた給油・売買は、消したことにしない。印が増え続けるため
  * 人が入れた値段と残高を書き換えたら、確かめてもらう印も足す
  * @param others 値の違いからは分からない、確かめてもらう項目
- * @param routine 頼むたびに回る更新で書いたので、確かめてもらわない項目。前からある印は残す
+ * @param routine 頼むたびに回る更新で書いたので、確かめてもらわない項目。前からある印は残す。ほかの道具なら渡さない
  */
 export function editedByAgent(
   before: Product,
@@ -53,7 +54,7 @@ export function editedByAgent(
   at: number,
   by?: string,
   others: readonly string[] = [],
-  routine: readonly string[] = [],
+  routine?: readonly string[],
 ): Product {
   const dropped = [
     ...(after.fuelFolded ?? []).map(({ id }) => itemKey('fuel', id)),
@@ -68,7 +69,7 @@ export function editedByAgent(
     ...goneRounds(before, after),
   ];
   const marked = uncheckedItems(before);
-  const changed = changedItems(before, after).filter((key) => !routine.includes(key));
+  const changed = changedItems(before, after).filter((key) => !routine?.includes(key));
   const entered = enteredItems(before);
   const overwritten = changed.filter(
     (key) => isRoutineKey(key) && entered.includes(key) && !marked.includes(key),
@@ -77,7 +78,8 @@ export function editedByAgent(
     ...new Set([...marked, ...changed, ...overwritten.map(askKey), ...others]),
   ].filter((key) => !dropped.includes(askedKeyOf(key) ?? key));
   const mark: AgentMark = { ...before.agent, name, at, action: 'edited', unchecked };
-  return withoutGoneManual({ ...after, editedAt: at, agent: signed(mark, name, at, by) });
+  const agent = withBefore(before, signed(mark, name, at, by), routine && after.asset);
+  return withoutGoneManual({ ...after, editedAt: at, agent });
 }
 
 /**
@@ -89,7 +91,8 @@ export function deletedByAgent(product: Product, name: string, at: number, by?: 
   // 戻したときに、足したエージェントの名前が「直した」に変わらないようにする
   const action = agent?.name === name && agent.by === by ? agent.action : 'edited';
   const mark: AgentMark = { ...agent, name, at, action, unchecked: uncheckedItems(product) };
-  return { ...product, deletedAt: at, agent: signed(mark, name, at, by) };
+  // 日時が変わるので、前の内容も付け直す
+  return { ...product, deletedAt: at, agent: withBefore(product, signed(mark, name, at, by)) };
 }
 
 /** 製品を消したエージェント。人が消したか、消していなければ undefined */
@@ -103,19 +106,6 @@ export const editorOf = ({ agent, editedAt }: Marked): AgentMark | undefined =>
 /** エージェントが入れて、まだ人が確かめていない項目の名前 */
 export const uncheckedItems = ({ agent }: Pick<Marked, 'agent'>): readonly string[] =>
   agent?.unchecked ?? [];
-
-/**
- * 人に確かめてもらう項目の名前。値段と残高は、確かめてもらう印 (`askKey`) が一緒にあるときだけ。
- * 前の版が付けた印にも効くように、記録を書くときではなく、見せるときに決める
- */
-export const itemsToCheck = (marked: Pick<Marked, 'agent'>): readonly string[] => {
-  const all = uncheckedItems(marked);
-  return all.filter((key) => {
-    const asked = askedKeyOf(key);
-    // 前の版の画面で人が直すと、いつもの印だけが外れる
-    return asked === undefined ? !isRoutineKey(key) : all.includes(asked);
-  });
-};
 
 /** 持ち分がなくなって、もう確かめられない、再投資の回と、積立・再投資の設定の印 */
 export const goneRounds = (
@@ -170,5 +160,5 @@ function withUnchecked(product: Product, keeps: (key: string) => boolean): Produ
   const { agent } = product;
   if (!agent) return product;
   const marked: AgentMark = { ...agent, unchecked: agent.unchecked.filter(keeps) };
-  return { ...product, agent: marked };
+  return { ...product, agent: withoutStaleBefore(marked) };
 }

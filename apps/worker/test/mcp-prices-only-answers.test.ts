@@ -47,6 +47,20 @@ const FUND = {
   ],
   quotes: [{ on: '2026-12-25', price: 25_000, checkedAt: NOW }],
 };
+/** エージェントが書き換える前の内容。資産をすべて見せるトークンにも出さない */
+const PAST = ['まえのひみつ', 'まえのかぞく', '918273', '645546'];
+const PAST_LOT = { id: LOT, holder: PAST[1], quantity: 918_273, cost: 645_546 };
+const WRITTEN = {
+  ...{ name: '架空の前の係', at: OLD, action: 'edited' },
+  unchecked: ['note', `lot:${LOT}`],
+  before: {
+    at: OLD,
+    items: [
+      { key: 'note', value: PAST[0] },
+      { key: `lot:${LOT}`, value: PAST_LOT, unit: 'stock-jp' },
+    ],
+  },
+};
 const SECRETS = [
   ...['はると', 'ひかり証券', 'specific', '7139', '2003', '2024-02-03', 'こもれび支店'],
   ...['8461', '1907', '2025-03-04', '53617', '42729', '2026-06-07', 'ひみつのメモ'],
@@ -145,8 +159,8 @@ async function ready(assetScope: 'prices' | 'all') {
   const response = await agent.send(rpc('tools/list'));
   const { result } = await response.json<{ result: { tools: { name: string }[] } }>();
   const [stock, fund] = [
-    await addProduct(library, account, STOCK),
-    await addProduct(library, account, FUND),
+    await addProduct(library, account, { ...STOCK, agent: WRITTEN }),
+    await addProduct(library, account, { ...FUND, agent: WRITTEN }),
   ];
   return { agent, tools: result.tools.map(({ name }) => name), ids: { stock, fund } };
 }
@@ -164,9 +178,23 @@ describe('「値段の更新だけ」のトークンで', () => {
       expect(text).not.toContain('引数が違います');
       expect(text).toContain(expected);
       const shown = withoutIds(text);
-      expect([input, SECRETS.filter((secret) => shown.includes(secret))]).toEqual([input, []]);
+      expect([input, [...SECRETS, ...PAST].filter((secret) => shown.includes(secret))]).toEqual([
+        input,
+        [],
+      ]);
     }
   });
+
+  it.each(Object.entries(CALLS))(
+    '%s は、「すべて」のトークンにも、書き換える前の内容を出さない',
+    async (tool, calls) => {
+      const { agent, ids } = await ready('all');
+      for (const [input] of calls(ids)) {
+        const { text } = await agent.result(tool, input);
+        expect(PAST.filter((secret) => withoutIds(text).includes(secret))).toEqual([]);
+      }
+    },
+  );
 
   it('「すべて」のトークンには、同じものが出る', async () => {
     const { agent, ids } = await ready('all');

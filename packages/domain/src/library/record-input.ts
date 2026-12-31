@@ -1,7 +1,9 @@
 import { isUsdSen } from '../currency/index.ts';
 import { isDollar } from './currency.ts';
 import { oneLine } from './links.ts';
+import { withLessBefore } from './agent-before.ts';
 import { foldFills } from './fuel-fold.ts';
+import { jsonBytes } from './json-bytes.ts';
 import { MAX_LIVE_RECORD_BYTES, MIN_FILLS, MIN_TRADES, type Product } from './product.ts';
 import { settleSplits } from './stock-split-copy.ts';
 import { foldTrades } from './trade-fold.ts';
@@ -36,17 +38,21 @@ export function sized(before: Product, after: Product): Product | 'too-large' {
 /**
  * 大きさの上限を超えていれば、収まるまで、古い給油を年ごとの合計に、古い売買を持ち分ごとの合計にまとめる。
  * 直近の給油 10 回と、売買 12 個は残す。それでも収まらなければ、まとめても足しにならないので、そのまま返す。
- * その前に、前の版のための、株式分割の写しを作り直す
+ * その前に、前の版のための、株式分割の写しを作り直し、エージェントが書き換える前の内容を、大きいものから捨てる
  * @param reserved 空けておく大きさ (バイト)
  */
-export const fittedRecord = (product: Product, reserved = 0): Product =>
-  fitted(
-    fitted(settleSplits(product), reserved, 'fuel', MIN_FILLS, foldFills),
+export function fittedRecord(product: Product, reserved = 0): Product {
+  const settled = settleSplits(product);
+  const hasBefore = settled.agent?.before !== undefined && settled.deletedAt === undefined;
+  const excess = hasBefore ? sealedBytes(settled) + reserved - MAX_LIVE_RECORD_BYTES : 0;
+  return fitted(
+    fitted(withLessBefore(settled, excess), reserved, 'fuel', MIN_FILLS, foldFills),
     reserved,
     'trades',
     MIN_TRADES,
     foldTrades,
   );
+}
 
 function fitted(
   product: Product,
@@ -77,17 +83,5 @@ function fitted(
   return found;
 }
 
-/**
- * 暗号にした後の大きさ (バイト)。1 回の書き込みで何度も測るので、文字を 1 回なめるだけにする。
- * 対にならないサロゲートは、`JSON.stringify` が `\ud800` の形に直してある
- */
-export function sealedBytes(record: object): number {
-  const json = JSON.stringify(record);
-  let bytes = SEALED_OVERHEAD;
-  for (let index = 0; index < json.length; index += 1) {
-    const code = json.charCodeAt(index);
-    const isSurrogate = code >= 0xd800 && code <= 0xdfff;
-    bytes += code < 0x80 ? 1 : code < 0x800 || isSurrogate ? 2 : 3;
-  }
-  return bytes;
-}
+/** 暗号にした後の大きさ (バイト) */
+export const sealedBytes = (record: object): number => SEALED_OVERHEAD + jsonBytes(record);

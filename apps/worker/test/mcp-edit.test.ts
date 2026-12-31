@@ -120,6 +120,16 @@ describe('直す', () => {
         ...{ name: NAME, at: server.time, action: 'edited' },
         // 同じ値を渡したメーカーには付かない
         unchecked: ['name', 'price', `warranty:${W1}`, `link:${L1}`, `warranty:${added}`],
+        before: {
+          at: server.time,
+          items: [
+            { key: 'name', value: FULL.name },
+            { key: 'price', value: FULL.price },
+            { key: `warranty:${W1}`, value: FULL.warranties[0] },
+            { key: `link:${L1}`, value: FULL.links[0] },
+            { key: `warranty:${added}` },
+          ],
+        },
       },
     });
     expect(await editor.read('get_product', { id })).toEqual(product);

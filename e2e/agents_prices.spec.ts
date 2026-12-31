@@ -80,7 +80,7 @@ test('まとめて入れた値段が評価額に出て、大きく違うもの�
   );
   await look(page, '01-routine');
   await tab(page, 'お金').click();
-  await expect(page.getByText(/ほしぞら自動車/).first()).toBeVisible();
+  await expect(row(page, 'ほしぞら自動車')).toBeVisible();
   await expect(page.getByRole('button', { name: /確かめるもの/ })).toHaveCount(0);
 
   // 大きく違う値段は、確かめてもらう
@@ -91,7 +91,7 @@ test('まとめて入れた値段が評価額に出て、大きく違うもの�
   expect(await call('update_prices', { prices: [far] })).toContain('"written":1');
   await page.reload();
   await row(page, 'ほしぞら自動車').click();
-  await expect(note(page)).toContainText('値段 1 つ');
+  await expect(note(page)).toContainText('日の値段追加');
   await expect(note(page)).toContainText('前と大きく違う');
   await look(page, '02-asked');
   await press(page, '合っています');

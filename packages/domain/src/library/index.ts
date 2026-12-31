@@ -6,6 +6,7 @@ export {
   type RateGuide,
   withAssumedRates,
 } from './assumed-rates.ts';
+export { changesToCheck, type ItemChange, itemsToCheck, withoutBefore } from './agent-before.ts';
 export {
   addedByAgent,
   deletedByAgent,
@@ -16,7 +17,6 @@ export {
   markChecked,
   markItemChecked,
   markSeen,
-  itemsToCheck,
   uncheckedItems,
 } from './agent-mark.ts';
 export { agentText, hasHiddenText, hasLongNumber, sameToAgent } from './agent-text.ts';
@@ -533,6 +533,8 @@ export {
   enteredItems,
   itemKey,
   itemValue,
+  listOfKey,
+  LISTS,
   lotOfPlanKey,
   MANUAL_ITEM,
   manualSource,

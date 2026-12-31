@@ -13,6 +13,7 @@ import {
 import type { Library } from '../application/library.ts';
 import { isUnchecked, type ProductEntry } from '../application/state.ts';
 import { monthName } from '../application/plan-input.ts';
+import { ChangedItems } from './changed-items.tsx';
 import {
   agentDeed,
   agentName,
@@ -50,12 +51,12 @@ export function AgentNote({
         <br />
         {dateTimeText(agent.at)}
       </p>
-      <p>
-        {agent.action === 'added' ? '入れた項目' : '入れたか、変えた項目'}：{uncheckedText(product)}
-        <br />
-        {agent.action === 'edited' && '前の内容は残っていません。'}
-        違う所があれば、「編集」か、それぞれの欄で直してください。
-      </p>
+      {agent.action === 'added' ? (
+        <p>入れた項目：{uncheckedText(product)}</p>
+      ) : (
+        <ChangedItems product={product} />
+      )}
+      <p>違う所があれば、「編集」か、それぞれの欄で直してください。</p>
       <AskedDays product={product} />
       {uncheckedItems(product).includes(MANUAL_ITEM) && <ManualSource product={product} />}
       {emptyRounds(product).map((round) => {
